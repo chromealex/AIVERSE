@@ -1439,7 +1439,7 @@
   },
   "NEMI_VK_DEVICE": {
    "area": "engine/gfx",
-   "summary": "index or part of the name"
+   "summary": ""
   },
   "NEMI_VK_GPU_TIMING": {
    "area": "engine/gfx",

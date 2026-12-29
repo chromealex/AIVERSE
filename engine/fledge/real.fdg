@@ -21,6 +21,7 @@ interface Real {
 	fn floored(a: Self) -> long // the largest whole number that is not above a
 	fn cut(a: Self) -> long // without what is behind the point
 	fn float(a: Self) -> f64
+	fn read(a: Self, s: [u8], from, end: int) -> Self? // "-1.25"; none for an exponent or a number that does not fit
 
 	// Angles are in turns: 1 is all around.
 	fn sine(a: Self) -> Self
@@ -87,6 +88,12 @@ impl Real for Fix {
 	fn floored(a: Fix) -> long = a.raw>>16
 	fn cut(a: Fix) -> long = a.raw/65536
 	fn float(a: Fix) -> f64 = f64(a.raw)/65536.0
+	fn read(a: Fix, s: [u8], from, end: int) -> Fix? {
+		let d = _digits(s, from, end, 9)?
+		if d.large>=140737488355327.0 { return none }
+		let raw = d.whole*65536+(d.rest*65536+d.scale/2)/d.scale
+		return Fix { raw: d.below ? -raw : raw }
+	}
 	fn sine(a: Fix) -> Fix = Fix { raw: _wave(a.raw) }
 	fn cosine(a: Fix) -> Fix = Fix { raw: _wave((a.raw&65535)+16384) }
 	fn tangent(a: Fix) -> Fix {
@@ -111,6 +118,50 @@ impl Real for Fix {
 		let t = Fix { raw: 65536-r.raw }
 		return scale*t*t/r
 	}
+}
+
+// A decimal number: what is before the point, `large` for the case that it does not fit into `whole`, and rest/scale behind it.
+value struct _Digits {
+	below: bool
+	whole, rest, scale: long
+	large: f64
+}
+
+// `most`: digits behind the point that count.
+fn _digits(s: [u8], from, end, most: int) -> _Digits? {
+	let below = from<end&&s[from]=='-'
+	let first = below||from<end&&s[from]=='+' ? from+1 : from
+	var i = first
+	var whole: long = 0
+	while i<end&&i<first+18&&s[i]>='0'&&s[i]<='9' {
+		whole = whole*10+(int(s[i])-'0')
+		i++
+	}
+	var large = f64(whole)
+	if i==first+18 { // too many for a long: once more from the start, as C++ counted them
+		large = 0.0
+		i = first
+		while i<end&&s[i]>='0'&&s[i]<='9' {
+			large = large*10.0+f64(int(s[i])-'0')
+			i++
+		}
+	}
+	var count = i-first
+	var rest: long = 0
+	var scale: long = 1
+	if i<end&&s[i]=='.' {
+		i++
+		let point = i
+		while i<end&&s[i]>='0'&&s[i]<='9' {
+			if i-point<most {
+				rest = rest*10+(int(s[i])-'0')
+				scale = scale*10
+			}
+			i++
+		}
+		count += i-point
+	}
+	return i<end||count==0 ? none : _Digits { below: below, whole: whole, rest: rest, scale: scale, large: large }
 }
 
 fn _in_circle(a: Fix) -> Fix = Fix { raw: min(max(a.raw, -65536), 65536) }
@@ -205,6 +256,11 @@ impl Real for Float {
 	fn floored(a: Float) -> long = long(floor(a.v))
 	fn cut(a: Float) -> long = long(a.v)
 	fn float(a: Float) -> f64 = a.v
+	fn read(a: Float, s: [u8], from, end: int) -> Float? {
+		let d = _digits(s, from, end, 17)?
+		let size = d.large+f64(d.rest)/f64(d.scale)
+		return Float { v: d.below ? -size : size }
+	}
 	fn sine(a: Float) -> Float = Float { v: math.sin(a.v*_TURN) }
 	fn cosine(a: Float) -> Float = Float { v: math.cos(a.v*_TURN) }
 	fn tangent(a: Float) -> Float = Float { v: math.tan(a.v*_TURN) }

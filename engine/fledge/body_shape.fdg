@@ -1,0 +1,109 @@
+// Another shape of a body for a posed skeleton: heights and widths of its parts (look_fields, "body."). The space around the upright body is
+// stretched, and every joint and stiff mesh goes along with it.
+use look_fields
+use math
+use skin_pick
+use vectors
+
+struct _Body {
+	low: vectors.Vec
+	middle_x, middle_z, tall: f32
+	height, width, depth, hips, waist, chest, shoulders, head, neck, thighs, calves, legs, torso, knee_line, hip_line: f32
+	chest_z, waist_z, hips_z, neck_z, thighs_z, calves_z: f32
+	limbs: bool
+}
+
+fn _bell(y, middle, width: f32) -> f32 {
+	let d = (y-middle)/width
+	return math.expf(-d*d)
+}
+
+fn _part(x, low, high: f32) -> f32 = x<low ? low : high<x ? high : x
+
+fn _place(b: _Body, p: vectors.Vec) -> vectors.Vec {
+	let free = (p.y-b.low.y)/b.tall
+	let y = _part(free, 0.0, 1.0)
+	let hips = _bell(y, 0.49, 0.1)
+	let waist = _bell(y, 0.61, 0.07)
+	let chest = _bell(y, 0.73, 0.08)
+	let head = _bell(y, 0.94, 0.06)
+	let neck = b.limbs ? _bell(y, 0.865, 0.028) : f32(0.0)
+	let thigh = b.limbs ? _bell(y, 0.39, 0.075) : f32(0.0)
+	let calf = b.limbs ? _bell(y, 0.17, 0.065) : f32(0.0)
+	let width = b.width*(f32(1.0)+b.hips*hips+b.waist*waist+b.chest*chest+b.shoulders*_bell(y, 0.82, 0.06)+b.head*head+b.neck*neck+b.thighs*thigh+b.calves*calf)
+	let depth = (f32(1.0)+b.head*head+b.chest_z*chest+b.waist_z*waist+b.hips_z*hips+b.neck_z*neck+b.thighs_z*thigh+b.calves_z*calf)
+	// feet, upper chest and crown stay
+	var up = b.hip_line*_part((f32(0.86)-y)/f32(0.34), 0.0, 1.0)
+	if y<f32(0.28) { up = b.knee_line*y/f32(0.28) } else if y<f32(0.52) { up = _mixed(b.knee_line, b.hip_line, (y-f32(0.28))/f32(0.24)) }
+	let high = free+up+b.legs*min(free, f32(0.52))+b.torso*_part(free-f32(0.52), 0.0, 0.34)
+	return vectors.vec(b.middle_x+(p.x-b.middle_x)*width, b.low.y+b.tall*high*b.height, b.middle_z+(p.z-b.middle_z)*b.depth*depth)
+}
+
+// std::lerp for a t from 0 to 1.
+fn _mixed(a, b, t: f32) -> f32 {
+	if a<=0.0&&b>=0.0||a>=0.0&&b<=0.0 { return t*b+(f32(1.0)-t)*a }
+	let x = a+t*(b-a)
+	return b>a ? min(b, x) : max(b, x)
+}
+
+fn _body(values: [f32], low, high: vectors.Vec) -> _Body {
+	let v: fn(str) -> f32 = name => values[look_fields.place("body."+name)]
+	let less: fn(str) -> f32 = name => v(name)-f32(1.0)
+	let legs = v("legs")
+	let b = _Body {
+		low, middle_x: (low.x+high.x)*f32(0.5), middle_z: (low.z+high.z)*f32(0.5), tall: high.y-low.y
+		height: v("height"), width: v("width"), depth: v("depth"), hips: less("hips"), waist: less("waist"), chest: less("chest")
+		shoulders: less("shoulders"), head: less("head"), neck: less("neck"), thighs: less("thighs"), calves: less("calves")
+		legs: legs-f32(1.0), torso: less("torso"), knee_line: less("kneeLine")*f32(0.28)*legs, hip_line: less("hipLine")*f32(0.52)*legs
+		chest_z: less("chestDepth"), waist_z: less("waistDepth"), hips_z: less("hipDepth"), neck_z: less("neckDepth")
+		thighs_z: less("thighDepth"), calves_z: less("calfDepth"), limbs: false
+	}
+	b.limbs = b.neck!=0.0||b.neck_z!=0.0||b.thighs!=0.0||b.thighs_z!=0.0||b.calves!=0.0||b.calves_z!=0.0
+	return b
+}
+
+// Whether any part of the body has another shape than the model.
+fn changes(values: [f32]) -> bool {
+	for i in 0..len(values) {
+		if values[i]!=1.0&&starts_with(look_fields.key(i), "body.") { return true }
+	}
+	return false
+}
+
+// Moves the matrices whose `moves` is not 0. `middles` has the point of each that goes along: that of a joint is 0, that of a stiff mesh the
+// middle of its box. `low` and `high` are the box of the model.
+fn shape(values: [f32], low, high: vectors.Vec, moves: [u8], middles: [vectors.Vec], world: [skin_pick.SkinMatrix]) {
+	let b = _body(values, low, high)
+	let step = b.tall*f32(0.0001)
+	for i in 0..len(world) {
+		if moves[i]==0 { continue }
+		let m = world[i]
+		let at = middles[i]
+		let p = vectors.vec(m.dx+m.ax*at.x+m.bx*at.y+m.cx*at.z, m.dy+m.ay*at.x+m.by*at.y+m.cy*at.z, m.dz+m.az*at.x+m.bz*at.y+m.cz*at.z)
+		let q = _place(b, p)
+		let x = _turned(b, p, q, vectors.vec(m.ax, m.ay, m.az), step)
+		let y = _turned(b, p, q, vectors.vec(m.bx, m.by, m.bz), step)
+		let z = _turned(b, p, q, vectors.vec(m.cx, m.cy, m.cz), step)
+		world[i] = skin_pick.SkinMatrix {
+			ax: x.x, ay: x.y, az: x.z, aw: m.aw, bx: y.x, by: y.y, bz: y.z, bw: m.bw, cx: z.x, cy: z.y, cz: z.z, cw: m.cw
+			dx: q.x-x.x*at.x-y.x*at.y-z.x*at.z, dy: q.y-x.y*at.x-y.y*at.y-z.y*at.z, dz: q.z-x.z*at.x-y.z*at.y-z.z*at.z, dw: m.dw
+		}
+	}
+}
+
+// Where a direction at `p` points after the stretch; `q` is where p went.
+fn _turned(b: _Body, p, q, way: vectors.Vec, step: f32) -> vectors.Vec {
+	let r = _place(b, p+way*step)
+	return vectors.vec((r.x-q.x)/step, (r.y-q.y)/step, (r.z-q.z)/step)
+}
+
+test "a body with usual numbers stays" {
+	let values = map(look_fields.all(), f => f.range.usual)
+	assert !changes(values)
+	values[look_fields.place("body.height")] = 1.1
+	assert changes(values)
+	let m = skin_pick.SkinMatrix { ax: 1.0, ay: 0.0, az: 0.0, aw: 0.0, bx: 0.0, by: 1.0, bz: 0.0, bw: 0.0, cx: 0.0, cy: 0.0, cz: 1.0, cw: 0.0, dx: 0.2, dy: 1.0, dz: 0.0, dw: 1.0 }
+	let world = [m, m]
+	shape(values, vectors.vec(-0.5, 0.0, -0.2), vectors.vec(0.5, 2.0, 0.2), [1, 0], [vectors.up(0.0), vectors.up(0.0)], world)
+	assert abs(world[0].dy-f32(1.1))<f32(0.001)&&abs(world[0].dx-f32(0.2))<f32(0.001)&&world[1].dy==1.0
+}

@@ -10,6 +10,8 @@ Code: `engine/gfx` and the C++ of `engine/compute`; the shaders are with [render
 | Direct3D 11 and 9: device, window, target, resources, draws, reads | `engine/gfx/d3d/fledge/direct3d/*.fdg` over `com` of Fledge | C++ of `engine/gfx/d3d/` |
 | Metal device: window, buffers, textures, pipelines, draws, indirect draws from the CPU and the GPU, mesh shaders, compute, ray tracing, reads, times | `engine/gfx/metal/fledge/metal/*.fdg` over `objc` of Fledge | `engine/gfx/metal/GfxMetal.mm`, `MetalRayTracing.h` |
 | Backend without a GPU: triangles, texture filters, blending, depth | `engine/gfx/cpu/fledge/*.fdg` | C++ of `engine/gfx/cpu/` |
+| Where algorithms run, on the CPU or the GPU: budgets, switches, averages of the profiler | `engine/fledge/compute_policy.fdg` | C++ in `engine/compute/{ComputePolicy,ComputeProfile,ComputeRuntime}.h` |
+| Radix sort on the GPU: its plan and its passes | `engine/fledge/gpu_sort.fdg` | C++ of `engine/spatial/GpuRadixSort.h` |
 
 `engine/gfx/fledge` is a Fledge library of its own, `nemi_gfx_fdg`: its state lives as long as the device, not as long as a call. One call
 opens the device and gives back a function; every operation goes through it with a number of `GfxOp`. `VulkanDevice.cpp` is the
@@ -18,6 +20,18 @@ opens the device and gives back a function; every operation goes through it with
 Metal (`nemi_metal_fdg`, `MetalDevice.mm`) sends its messages with `metal/api.c`, which `bind.py` makes from `messages.txt`: a call of
 `objc_msgSend` with fixed types for each message. `MetalDevice.mm` keeps the packed shaders (`MetalShaderAssets.h`). It writes pipelines, textures, uniforms, buffers and draws into a list and sends
 that with one call, before any other operation or when the list is full: a call into Fledge costs more than most of them. GLSL is compiled by glslang there (`VkShaderCompiler.cpp`).
+
+## A graphics device for code in Fledge
+
+`engine/fledge/gpu.fdg` (buffers, computing, reads, frames, facts about the device, times), `gpu_draw.fdg` (textures, samplers, shaders,
+pipelines, passes, draws), `gpu_rays.fdg` (ray tracing, tables of textures) and `gpu_trace.fdg` (times of passes, counters, the native
+Vulkan) have every operation of `gfx::Device` under its name. What an operation does is written at the class in `engine/gfx/Gfx.h`.
+
+- An export takes `door: ptr`; the C++ that calls it has `gfx::DeviceDoor door(device);` (`engine/fledge/DeviceDoor.h`) and gives
+  `door.door()`. Keep the object as long as reads that take some frames are open: their tickets belong to it.
+- `engine/fledge/gpu_sort.fdg` is an example with computing, `gpu_check.fdg` one with a target, a texture, a pipeline and a read.
+- Do not name a parameter or a variable `gpu` in a file with `use gpu`.
+- The door calls the device in C++ now. It will write into the list of commands of a backend later, and the modules stay the same.
 
 ## Measurements and differences
 
@@ -107,6 +121,15 @@ Virtual textures, microseconds, with the calls of Fledge 89 (before it a call co
 | Pages for 64 regions | 2587 | 279 |
 | Reading what the GPU asks for, 320x180 | 2430 | 113 |
 
+Computing, with the whole catalogue of algorithms in the policy; and four operations (pipeline, vertices, uniforms, draw) on a device that does nothing:
+
+| Operation | C++ | Fledge |
+| --- | --- | --- |
+| `ComputeRuntime::frame`, microseconds | 16.9 | 4.3 |
+| Four operations of a device, nanoseconds | 6.7 | 17.7 |
+
+A call through the door costs 3 ns more than a virtual call in C++. A backend needs 230 ns and more for the same draw.
+
 - Shader text: a declaration inside the brackets of a `layout(...)` that stands before `uniform`, which no compiler takes, made the C++
   repeat a piece of the text; now it is left alone. Inputs of bytes at both locations 1 and 1x are filled: the C++ took the name of the
   first for a part of the other. Everything else is the same byte for byte, so the packs of WebGPU stay valid.
@@ -118,7 +141,9 @@ Virtual textures, microseconds, with the calls of Fledge 89 (before it a call co
 - Metal: `tests/fledge/gfx_metal.cpp` reads pictures and buffers back from the GPU. A run of it needs a Mac.
 - Direct3D is in Fledge for 64-bit Windows only, as `com` is; there is no build of the engine for 32-bit Windows.
 
+- The policy of `engine/compute` chooses the same on 60 random runs of 1500 frames as the C++ did, 3840 switches among them.
+
 GPU-TWIN: the CPU backend is itself the twin of what the GPU backends draw. For the rest none; text and calls of the driver run once per shader or draw and not over data that a shader could take. The table of pages is
-what shaders read; who gets a slot depends on the order of the requests, and the levels of a page are made where the page is loaded.
+what shaders read; the policy goes over the few hundred algorithms of the catalogue once per frame; who gets a slot depends on the order of the requests, and the levels of a page are made where the page is loaded.
 SIMD: the search for words and the copies of text use the vector code of Fledge itself (`split`, slices). The CPU
 backend has no vector code of its own, as before: its rows are plain loops over flat arrays, faster than those of the C++.

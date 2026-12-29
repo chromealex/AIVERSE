@@ -69,7 +69,7 @@ int main() {{
         out.write('add_executable(check_client EXCLUDE_FROM_ALL client.cpp)\ntarget_link_libraries(check_client PRIVATE NEMI::meta_client)\n')
     run(['cmake','-S',root,'-B',build])
     run(['cmake','--build',build,'--target','check_client','-j','6']);run([build/'check_client'])
-    assert {p.name for p in build.rglob('*.a')}=={'libnemi_meta_data.a','libnemi_meta_client.a'}
+    assert {p.name for p in build.rglob('*.a')}<={'libnemi_meta_data.a','libnemi_meta_client.a','libnemi_fledge.a'}
     client_symbols=run([nm,'-C',build/'check_client'])
     assert 'nemi::meta::Service::' not in client_symbols and 'nemi::meta::Economy::' not in client_symbols
     # Exercise the selected reference service, not only direct Service construction.

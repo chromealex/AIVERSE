@@ -59,8 +59,7 @@
       "status": "pass",
       "note": "Offline study of shared fit results. The server owns first attempts, routing and deployment.",
       "evidence": [
-        "docs/application-packages.md",
-        "engine/meta/DifficultyExperiment.h"
+        "docs/application-packages.md"
       ]
     },
     "native_api": {

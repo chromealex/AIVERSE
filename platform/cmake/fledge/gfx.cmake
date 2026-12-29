@@ -14,3 +14,5 @@ if(NEMI_PLATFORM STREQUAL "macos")
     add_test(NAME fledge_gfx_metal COMMAND nemi_fledge_gfx_metal_tests)
     set_tests_properties(fledge_gfx_metal PROPERTIES LABELS "GPU;METAL" SKIP_RETURN_CODE 77)
 endif()
+# Graphics from Fledge (engine/fledge/gpu.fdg): what each call gives to a device, and a picture where there is Vulkan.
+nemi_fledge_test(gpu_door)

@@ -67,7 +67,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_CONTENT_SOURCES` | engine/platform | `engine/platform/PlatformCommon.cpp` |  |
 | `NEMI_CPU_MDI_ADAPTIVE` | engine/render | `engine/render/Renderer3DCpuBatches.cpp` |  |
 | `NEMI_CPU_MDI_MAX_US_PER_COMMAND` | engine/render | `engine/render/Renderer3DCpuBatches.cpp` |  |
-| `NEMI_DEBUG_SSS` | engine/character | `engine/character/vivid/HumanMaterials.cpp` |  |
+| `NEMI_DEBUG_SSS` | engine/character | `engine/character/vivid/HumanAppearance.cpp` |  |
 | `NEMI_DEPTH_PREPASS` | engine/render | `engine/render/Renderer3DMainOpaque.cpp` |  |
 | `NEMI_DLSS_JITTER_SIGN` | engine/render | `engine/render/PrismaDlssNgx.cpp` |  |
 | `NEMI_DLSS_PROJECT_ID` | engine/render | `engine/render/PrismaDlssNgx.cpp` |  |
@@ -367,7 +367,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_VIVID_SEQUENCE_FIXTURE` | apps/studio-native | `apps/studio-native/StudioHost.cpp` |  |
 | `NEMI_VIVID_TIMINGS` | apps/studio-native | `apps/studio-native/StudioScene.cpp` |  |
 | `NEMI_VK_CACHE_DIR` | engine/gfx | `engine/gfx/fledge/VulkanDevice.cpp` |  |
-| `NEMI_VK_DEVICE` | engine/gfx | `engine/gfx/fledge/vulkan/open.fdg` | index or part of the name |
+| `NEMI_VK_DEVICE` | engine/gfx | `engine/gfx/fledge/vulkan/open.fdg` |  |
 | `NEMI_VK_GPU_TIMING` | engine/gfx | `engine/gfx/fledge/vulkan/open.fdg` |  |
 | `NEMI_VK_GPU_WAIT_SECONDS` | engine/gfx | `engine/gfx/fledge/vulkan/open.fdg` |  |
 | `NEMI_VK_NO_BINDLESS` | engine/gfx | `engine/gfx/fledge/vulkan/open.fdg` |  |

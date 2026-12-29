@@ -71,20 +71,23 @@ function(nemi_fledge_add_c target name file)
 endfunction()
 nemi_fledge_add_c(nemi_fledge nemi_fdg ${NEMI_FLEDGE_C})
 
-# The Fledge code of Studio and the editor tools (apps/editor/fledge): nemi_editor_fledge. A game never links it.
-file(GLOB _editor_parts CONFIGURE_DEPENDS ${NEMI_FLEDGE_ROOT}/apps/editor/fledge/*.cpp)
-add_library(nemi_editor_fledge STATIC EXCLUDE_FROM_ALL ${_editor_parts})
-target_include_directories(nemi_editor_fledge PUBLIC ${NEMI_FLEDGE_ROOT})
-target_compile_features(nemi_editor_fledge PUBLIC cxx_std_20)
-target_link_libraries(nemi_editor_fledge PUBLIC Threads::Threads)
-nemi_fledge_add_c(nemi_editor_fledge nemi_editor_fdg ${NEMI_FLEDGE_ROOT}/apps/editor/fledge/generated/nemi_editor_fdg.c)
+# An engine that is exported with a game has no tools (exportSources in tools/nemibuild/main.cpp).
+if(EXISTS ${NEMI_FLEDGE_ROOT}/tools/nemibuild/fledge)
+    # The Fledge code of Studio and the editor tools (apps/editor/fledge): nemi_editor_fledge. A game never links it.
+    file(GLOB _editor_parts CONFIGURE_DEPENDS ${NEMI_FLEDGE_ROOT}/apps/editor/fledge/*.cpp)
+    add_library(nemi_editor_fledge STATIC EXCLUDE_FROM_ALL ${_editor_parts})
+    target_include_directories(nemi_editor_fledge PUBLIC ${NEMI_FLEDGE_ROOT})
+    target_compile_features(nemi_editor_fledge PUBLIC cxx_std_20)
+    target_link_libraries(nemi_editor_fledge PUBLIC Threads::Threads)
+    nemi_fledge_add_c(nemi_editor_fledge nemi_editor_fdg ${NEMI_FLEDGE_ROOT}/apps/editor/fledge/generated/nemi_editor_fdg.c)
 
-# The part of it that runs programs (tools/nemibuild/fledge), only for computers: nemi_build_fledge.
-add_library(nemi_build_fledge STATIC EXCLUDE_FROM_ALL ${NEMI_FLEDGE_ROOT}/tools/nemibuild/fledge/BuildTools.cpp)
-target_include_directories(nemi_build_fledge PUBLIC ${NEMI_FLEDGE_ROOT})
-target_compile_features(nemi_build_fledge PUBLIC cxx_std_20)
-target_link_libraries(nemi_build_fledge PUBLIC Threads::Threads)
-nemi_fledge_add_c(nemi_build_fledge nemi_build_fdg ${NEMI_FLEDGE_ROOT}/tools/nemibuild/fledge/generated/nemi_build_fdg.c)
+    # The part of it that runs programs (tools/nemibuild/fledge), only for computers: nemi_build_fledge.
+    add_library(nemi_build_fledge STATIC EXCLUDE_FROM_ALL ${NEMI_FLEDGE_ROOT}/tools/nemibuild/fledge/BuildTools.cpp)
+    target_include_directories(nemi_build_fledge PUBLIC ${NEMI_FLEDGE_ROOT})
+    target_compile_features(nemi_build_fledge PUBLIC cxx_std_20)
+    target_link_libraries(nemi_build_fledge PUBLIC Threads::Threads)
+    nemi_fledge_add_c(nemi_build_fledge nemi_build_fdg ${NEMI_FLEDGE_ROOT}/tools/nemibuild/fledge/generated/nemi_build_fdg.c)
+endif()
 
 # Graphics backends (engine/gfx/fledge): only for programs with that backend, which add its C++ side themselves. The Vulkan of
 # Fledge has no 32-bit form.

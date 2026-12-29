@@ -7,7 +7,6 @@
 #ifndef _WIN32
 #include "engine/physis/PhysisJournalPosixIO.h"
 #endif
-#include "engine/core/Hash.h"
 #include "engine/net/Crypto.h"
 #include <algorithm>
 #include <cerrno>
@@ -35,8 +34,6 @@ namespace nemi::physis::remote {
 
 class FileJournal {
 public:
-    static constexpr std::uint32_t kJournalMagic=0x4a485950u;
-    static constexpr std::uint16_t kJournalVersion=1;
     static constexpr std::size_t kMaxDiskBytes=16u*1024u*1024u;
 #ifndef _WIN32
     static_assert(kMaxDiskBytes==posix_journal::kMaxJournalBytes,
@@ -45,62 +42,38 @@ public:
     explicit FileJournal(std::filesystem::path file):file_(std::move(file)){}
     const std::filesystem::path& path() const {return file_;}
 
+    // The bytes are written and read by engine/fledge/field_edits.fdg; here every record is held against its original request.
     static bool encodeEntries(const std::map<ServerGateway::Key,ServerGateway::Entry>& entries,
                               net::Bytes& output,std::string* error=nullptr) {
-        const auto fail=[&](const char* reason){
-            if(error)*error=reason;return false;
+        std::vector<fledge::edits::Record> rows;
+        std::vector<fledge::edits::Field> fields;
+        net::Bytes texts;
+        const auto put=[&](const auto& text,std::int32_t& at,std::int32_t& size) {
+            at=std::int32_t(texts.size());size=std::int32_t(text.size());
+            texts.insert(texts.end(),text.begin(),text.end());
         };
-        if(entries.size()>ServerGateway::kMaxEntries)return fail("PHYSIS journal too many records");
-        ByteWriter w;
-        w.u32(kJournalMagic);w.u16(kJournalVersion);
-        w.u32(std::uint32_t(entries.size()));
         for(const auto& [key,entry]:entries) {
-            if(key.principal.empty()||key.principal.size()>256 ||
-               !key.instance||!key.request||
-               entry.originalFrame.empty() ||
-               entry.originalFrame.size()>kMaxFrame ||
-               entry.receipt.detail.size()>kMaxText ||
-               !validResult(entry.receipt.result) ||
-               entry.desired.size()>2048)
-                return fail("PHYSIS journal entry exceeds limits");
-            Packet p;
-            FieldEditBatch batch;
-            if(!decode(entry.originalFrame,p) || p.kind!=Message::Submit ||
-               p.clientInstance!=key.instance || p.requestId!=key.request ||
-               !decodeFieldEditCommand(p.command,batch) ||
-               batch.expectedRevision!=entry.expectedRevision)
-                return fail("PHYSIS journal entry does not match original edit");
-            if(batch.desired.size()!=entry.desired.size())
-                return fail("PHYSIS journal fingerprint set has wrong size");
-            for(const auto& field:batch.desired) {
-                const auto it=entry.desired.find(field.id);
-                if(it==entry.desired.end() ||
-                   it->second.first!=field.kind ||
-                   it->second.second!=authoredFingerprint(field))
-                    return fail("PHYSIS journal fingerprint set mismatches request");
-            }
-            w.str(key.principal);
-            w.u64(key.instance);w.u64(key.request);
-            w.u32(std::uint32_t(entry.originalFrame.size()));
-            w.buf.insert(w.buf.end(),entry.originalFrame.begin(),entry.originalFrame.end());
-            w.u8(std::uint8_t(entry.receipt.result));
-            w.u32(entry.receipt.scheduledTick);
-            w.u64(entry.receipt.revision);
-            w.str(entry.receipt.detail);
-            w.u64(entry.expectedRevision);
-            w.u32(entry.observedTick);
-            w.u64(entry.lastTouchedMs);
-            w.u32(std::uint32_t(entry.desired.size()));
+            if(texts.size()>2*kMaxDiskBytes || rows.size()>ServerGateway::kMaxEntries)break; // too much in any case
+            fledge::edits::Record r;
+            r.editor=key.instance;r.request=key.request;
+            r.revision=entry.receipt.revision;r.expected=entry.expectedRevision;r.touched=entry.lastTouchedMs;
+            r.planned=entry.receipt.scheduledTick;r.seen=entry.observedTick;
+            r.result=std::int32_t(entry.receipt.result);
+            put(key.principal,r.who,r.whoSize);
+            put(entry.originalFrame,r.frame,r.frameSize);
+            put(entry.receipt.detail,r.text,r.textSize);
+            r.fields=std::int32_t(fields.size());r.many=std::int32_t(entry.desired.size());
             for(const auto& [id,typed]:entry.desired) {
-                w.str(id);w.u8(std::uint8_t(typed.first));
-                w.str(typed.second);
+                auto& f=fields.emplace_back();
+                put(id,f.id,f.idSize);put(typed.second,f.print,f.printSize);
+                f.kind=std::int32_t(typed.first);
             }
-            if(w.buf.size()>kMaxDiskBytes-8)return fail("PHYSIS journal file too large");
+            r.fault=unlike(key,entry);
+            rows.push_back(r);
         }
-        Hasher hash;
-        hash.bytes(w.buf.data(),w.buf.size());
-        w.u64(hash.value());
-        output=std::move(w.buf);
+        net::Bytes bytes;
+        if(const int fault=fledge::edits::journal(rows,fields,texts,bytes))return protocolError(error,fault);
+        output=std::move(bytes);
         if(error)error->clear();
         return true;
     }
@@ -108,90 +81,26 @@ public:
     static bool decodeEntries(const net::Bytes& buffer,
                               std::map<ServerGateway::Key,ServerGateway::Entry>& result,
                               std::string* error=nullptr) {
-        const auto fail=[&](const char* reason){
-            if(error)*error=reason;return false;
+        const auto text=[&](std::int32_t at,std::int32_t size) {
+            return std::string(reinterpret_cast<const char*>(buffer.data())+at,std::size_t(size));
         };
-        if(buffer.size()<18 || buffer.size()>kMaxDiskBytes)
-            return fail("PHYSIS journal length invalid");
-        Hasher hash;
-        hash.bytes(buffer.data(),buffer.size()-8);
-        ByteReader checksum(buffer.data()+buffer.size()-8,8);
-        if(checksum.u64()!=hash.value())
-            return fail("PHYSIS journal checksum mismatch");
-        ByteReader r(buffer.data(),buffer.size()-8);
-        if(r.u32()!=kJournalMagic || r.u16()!=kJournalVersion)
-            return fail("PHYSIS journal format mismatch");
-        const auto count=r.u32();
-        if(!r.ok() || count>ServerGateway::kMaxEntries)
-            return fail("PHYSIS journal count invalid");
         std::map<ServerGateway::Key,ServerGateway::Entry> temporary;
-        const auto readString=[&](std::string& out,std::size_t max) {
-            const auto length=r.u32();
-            if(!r.ok()||length>max)return false;
-            out.clear();out.reserve(length);
-            for(std::uint32_t i=0;i<length&&r.ok();++i)
-                out.push_back(char(r.u8()));
-            return r.ok();
-        };
-        for(std::uint32_t i=0;i<count;++i) {
-            ServerGateway::Key key;
+        for(const auto& r:fledge::edits::records(buffer)) {
+            if(r.fault)return protocolError(error,r.fault);
+            ServerGateway::Key key{text(r.who,r.whoSize),r.editor,r.request};
             ServerGateway::Entry entry;
-            if(!readString(key.principal,256) || key.principal.empty())
-                return fail("PHYSIS journal invalid principal");
-            key.instance=r.u64();key.request=r.u64();
-            const auto length=r.u32();
-            if(!r.ok() || !key.instance || !key.request ||
-               length==0 || length>kMaxFrame)
-                return fail("PHYSIS journal invalid request identity");
-            entry.originalFrame.reserve(length);
-            for(std::uint32_t j=0;j<length&&r.ok();++j)
-                entry.originalFrame.push_back(r.u8());
-            entry.receipt.result=Result(r.u8());
-            entry.receipt.scheduledTick=r.u32();
-            entry.receipt.revision=r.u64();
-            if(!readString(entry.receipt.detail,kMaxText))
-                return fail("PHYSIS journal invalid receipt text");
-            entry.expectedRevision=r.u64();
-            entry.observedTick=r.u32();
-            entry.lastTouchedMs=r.u64();
-            const auto desiredCount=r.u32();
-            if(!r.ok()||desiredCount>2048 ||
-               !validResult(entry.receipt.result))
-                return fail("PHYSIS journal invalid desired field count/status");
-            for(std::uint32_t j=0;j<desiredCount;++j) {
-                std::string id,fingerprint;
-                if(!readString(id,64))return fail("PHYSIS journal invalid field ID");
-                const auto kind=AuthoredFieldKind(r.u8());
-                if(!readString(fingerprint,1024) || !r.ok() ||
-                   (kind!=AuthoredFieldKind::Wind &&
-                    kind!=AuthoredFieldKind::Storm &&
-                    kind!=AuthoredFieldKind::Gravity))
-                    return fail("PHYSIS journal invalid field fingerprint/type");
-                if(!entry.desired.emplace(std::move(id),
-                    std::make_pair(kind,std::move(fingerprint))).second)
-                    return fail("PHYSIS journal duplicate field ID");
-            }
-            Packet original;
-            FieldEditBatch batch;
-            if(!decode(entry.originalFrame,original) ||
-               original.kind!=Message::Submit ||
-               original.clientInstance!=key.instance ||
-               original.requestId!=key.request ||
-               !decodeFieldEditCommand(original.command,batch) ||
-               batch.expectedRevision!=entry.expectedRevision ||
-               batch.desired.size()!=entry.desired.size())
-                return fail("PHYSIS journal original request invalid");
-            for(const auto& asset:batch.desired) {
-                const auto it=entry.desired.find(asset.id);
-                if(it==entry.desired.end() || it->second.first!=asset.kind ||
-                   it->second.second!=authoredFingerprint(asset))
-                    return fail("PHYSIS journal desired source fingerprint mismatch");
-            }
-            if(!temporary.emplace(std::move(key),std::move(entry)).second)
-                return fail("PHYSIS journal duplicate request identity");
+            const auto frame=std::span(buffer).subspan(std::size_t(r.frame),std::size_t(r.frameSize));
+            entry.originalFrame.assign(frame.begin(),frame.end());
+            entry.receipt={Result(r.result),std::uint32_t(r.planned),r.revision,text(r.text,r.textSize)};
+            entry.expectedRevision=r.expected;
+            entry.observedTick=std::uint32_t(r.seen);
+            entry.lastTouchedMs=r.touched;
+            for(const auto& f:fledge::edits::fields(buffer,r.fields,r.many))
+                if(!entry.desired.emplace(text(f.id,f.idSize),std::make_pair(AuthoredFieldKind(f.kind),text(f.print,f.printSize))).second)
+                    return protocolError(error,96);
+            if(const int fault=unlike(key,entry))return protocolError(error,fault==84 ? 98 : 97);
+            if(!temporary.emplace(std::move(key),std::move(entry)).second)return protocolError(error,99);
         }
-        if(!r.ok() || !r.atEnd())
-            return fail("PHYSIS journal contains trailing/corrupt data");
         result=std::move(temporary);
         if(error)error->clear();
         return true;
@@ -360,6 +269,22 @@ public:
     }
 
 private:
+    // Whether a record is the one of its original request: 0, or the number of a fault.
+    static int unlike(const ServerGateway::Key& key,const ServerGateway::Entry& entry) {
+        Packet p;
+        FieldEditBatch batch;
+        if(!decode(entry.originalFrame,p) || p.kind!=Message::Submit ||
+           p.clientInstance!=key.instance || p.requestId!=key.request ||
+           !decodeFieldEditCommand(p.command,batch) ||
+           batch.expectedRevision!=entry.expectedRevision)return 82;
+        if(batch.desired.size()!=entry.desired.size())return 83;
+        for(const auto& field:batch.desired) {
+            const auto it=entry.desired.find(field.id);
+            if(it==entry.desired.end() || it->second.first!=field.kind ||
+               it->second.second!=authoredFingerprint(field))return 84;
+        }
+        return 0;
+    }
     std::filesystem::path file_;
 };
 

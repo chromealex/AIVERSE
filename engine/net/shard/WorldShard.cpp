@@ -1,20 +1,41 @@
 #include "WorldShard.h"
 #include "engine/core/HashPrimitives.h"
 #include "engine/core/NumericMode.h"
+#include "engine/fledge/Call.h"
 #include <algorithm>
-#include <cmath>
+#include <bit>
 #include <set>
 
 namespace nemi::net::shard {
 namespace {
-constexpr uint32_t kMagic = 0x48535641; // "AVSH"
+using namespace fledge::detail;
 constexpr uint8_t kPart = 1, kAck = 2;
 constexpr uint64_t kResendMs = 200;
-constexpr size_t kAudits = 64;
+constexpr size_t kAudits = 64, kPacketHead = 31, kPacketEnd = 8;   // bytes around those of a packet
 
-int32_t floorDiv(int64_t a, int64_t b) { return int32_t(a >= 0 ? a / b : -((-a + b - 1) / b)); }
-uint64_t gridKey(int32_t x, int32_t z) { return uint64_t(uint32_t(x)) << 32 | uint32_t(z); }
-int32_t gridCell(Real v, Real size) { return int32_t((v / size).floorInt()); }
+template <class Regions> std::vector<ShardRegion> rows(const Regions& list) {
+    std::vector<ShardRegion> out;
+    out.reserve(list.size());
+    for (const auto& [cell, n] : list) out.push_back({cell.x, cell.y, cell.z, int32_t(n)});
+    return out;
+}
+
+// The region of each place with its server, and a bit for every server that owns something within `around` of it.
+struct Reach {
+    std::vector<ShardStand> stands;
+    std::vector<ShardRegion> at;
+    std::vector<uint64_t> hear;
+    void add(Vec3 p, Real around) {
+        const auto whole = [](Real v) { return int32_t(v.floorInt()); };
+        stands.push_back({whole(p.x), whole(p.z), whole(p.x - around), whole(p.z - around), whole(p.x + around), whole(p.z + around)});
+    }
+    void find(const RegionMap& map, int cellSize) {
+        const auto owners = rows(map.cells());
+        at.resize(stands.size());
+        hear.resize(stands.size());
+        nemi_fdg_shard_reach(items(std::span(stands)), items(std::span(owners)), cellSize, items(std::span(at)), items(std::span(hear)));
+    }
+};
 template <class T> std::string packed(T value) { std::string out; Archive a(&out); io(a, value); return out; }
 } // namespace
 
@@ -62,39 +83,17 @@ struct ShardCodec {
 
 RegionMap RegionMap::split(int servers, int reach) {
     RegionMap m;
-    const int side = int(std::lround(std::sqrt(double(servers)))), width = std::max(1, reach * 2);
-    const bool blocks = side * side == servers;
-    for (int x = -reach; x < reach; ++x) for (int z = -reach; z < reach; ++z) {
-        const int column = (x + reach) * (blocks ? side : servers) / width, row = blocks ? (z + reach) * side / width : 0;
-        m.set({x, 0, z}, uint16_t(blocks ? row * side + column : column));
-    }
+    std::vector<ShardRegion> all(reach > 0 ? size_t(reach) * size_t(reach) * 4 : 0);
+    nemi_fdg_shard_split(servers, reach, items(std::span(all)));
+    for (const auto& r : all) m.owners_.emplace_hint(m.owners_.end(), Cell{r.x, r.y, r.z}, uint16_t(r.server));
     return m;
 }
 
 std::optional<RegionMove> balanceMove(const RegionMap& map, int servers, const std::map<Cell, uint32_t>& load) {
-    std::vector<uint64_t> sum(size_t(servers), 0), regions(size_t(servers), 0);
-    uint64_t total = 0;
-    for (const auto& [cell, n] : load) { sum[map.ownerOf(cell)] += n; total += n; }
-    for (const auto& [cell, owner] : map.cells()) ++regions[owner];
-    const auto heavy = size_t(std::max_element(sum.begin(), sum.end()) - sum.begin());
-    if (sum[heavy] * uint64_t(servers) * 10 <= total * 11 || regions[heavy] < 2) return {};
-    std::optional<RegionMove> best;
-    uint64_t peak = sum[heavy];
-    for (const auto& [cell, owner] : map.cells()) {
-        const auto n = load.find(cell);
-        if (owner != heavy || n == load.end() || !n->second) continue;
-        for (size_t s = 0; s < sum.size(); ++s) {
-            if (s == heavy) continue;
-            bool touches = regions[s] == 0;
-            for (const Cell d : {Cell{1, 0, 0}, Cell{-1, 0, 0}, Cell{0, 0, 1}, Cell{0, 0, -1}}) {
-                const auto next = map.cells().find({cell.x + d.x, 0, cell.z + d.z});
-                touches |= next != map.cells().end() && next->second == s;
-            }
-            const uint64_t after = std::max(sum[heavy] - n->second, sum[s] + n->second);
-            if (touches && after < peak) { peak = after; best = RegionMove{cell, uint16_t(s)}; }
-        }
-    }
-    return best;
+    const ThreadMemory memory;
+    const auto owners = rows(map.cells()), many = rows(load);
+    const ShardRegion r = nemi_fdg_shard_balance(items(std::span(owners)), items(std::span(many)), servers);
+    return r.server < 0 ? std::optional<RegionMove>() : RegionMove{{r.x, r.y, r.z}, uint16_t(r.server)};
 }
 
 // ---- One tick as the game sees it ----
@@ -106,16 +105,10 @@ const Neighbour* ShardTick::find(EntityId id) const {
 void ShardTick::near(Vec3 at, Real radius, std::vector<Neighbour>& out) const {
     out.clear();
     if (radius > halo_) fault_ = "a step looked farther than the halo";
-    const auto cx = gridCell(at.x, halo_), cz = gridCell(at.z, halo_);
-    for (int32_t x = cx - 1; x <= cx + 1; ++x) for (int32_t z = cz - 1; z <= cz + 1; ++z) {
-        const auto cell = grid_->find(gridKey(x, z));
-        if (cell == grid_->end()) continue;
-        for (const uint32_t i : cell->second) {
-            const auto& n = (*list_)[i];
-            if ((n.at - at).lengthSq() <= radius * radius) out.push_back(n);
-        }
-    }
-    std::sort(out.begin(), out.end(), [](const Neighbour& a, const Neighbour& b) { return a.id < b.id; });
+    const auto find = pick<Real>(nemi_fdg_shard_near, nemi_fdg_shard_near_float);
+    const int n = find(items(std::span(places_)), items(std::span(squares_)), items(std::span(next_)), value(at), value(halo_), value(radius), items(std::span(found_)));
+    out.reserve(size_t(n));
+    for (int i = 0; i < n; ++i) out.push_back((*list_)[size_t(found_[size_t(i)])]);
 }
 void ShardTick::emit(EntityId source, EntityId target, uint32_t kind, std::string value) {
     effects_.push_back({target, source, emitted_[source]++, kind, std::move(value)});
@@ -178,8 +171,12 @@ bool WorldShard::start(const RegionMap& map, std::string& why) {
     });
     if (twice) { why = "the first world has an entity number that is zero, too large or used twice"; return false; }
     first_ = all.size();
+    Reach reach;
+    for (const auto& [id, e] : all) reach.add(rules_.position(world_, e), Real{});
+    reach.find(map_, rules_.cellSize);
+    size_t i = 0;
     for (const auto& [id, e] : all) {
-        if (map_.ownerOf(cellAt(rules_.position(world_, e))) == index_) owned_.emplace(id, e);
+        if (reach.at[i++].server == index_) owned_.emplace(id, e);
         else world_.destroy(e);
     }
     if (!journal_.replace(lease_, snapshot())) { why = "the journal cannot be written"; return false; }
@@ -291,9 +288,6 @@ Entity WorldShard::install(World& to, const EntityState& s, bool visibleOnly) co
     }
     return e;
 }
-Cell WorldShard::cellAt(Vec3 p) const {
-    return {floorDiv(p.x.floorInt(), rules_.cellSize), 0, floorDiv(p.z.floorInt(), rules_.cellSize)};
-}
 WorldAudit WorldShard::own() const {
     WorldAudit w{tick_, 0, owned_.size()};
     for (const auto& [id, e] : owned_) w.checksum += splitMix64(fnv1a64(ShardCodec::write(capture(id, e, false))));
@@ -317,26 +311,23 @@ void WorldShard::compose() {
     const auto servers = static_cast<size_t>(servers_);
     std::vector<std::vector<EntityState>> arrivals(servers), copies(servers);
     std::vector<EntityId> leaving;
-    std::vector<uint16_t> near;
     views_.clear();
+    Reach reach;
+    reach.stands.reserve(owned_.size());
+    for (const auto& [id, e] : owned_) reach.add(rules_.position(world_, e), rules_.halo);
+    reach.find(map_, rules_.cellSize);
+    size_t i = 0;
     for (const auto& [id, e] : owned_) {
-        const Vec3 p = rules_.position(world_, e);
-        const Cell cell = cellAt(p);
-        const uint16_t owner = map_.ownerOf(cell);
-        if (balance) ++common.load[cell];
-        near.assign(1, owner);
-        const Cell a = cellAt({p.x - rules_.halo, p.y, p.z - rules_.halo}), b = cellAt({p.x + rules_.halo, p.y, p.z + rules_.halo});
-        for (int32_t x = a.x; x <= b.x; ++x) for (int32_t z = a.z; z <= b.z; ++z) {
-            const uint16_t s = map_.ownerOf({x, 0, z});
-            if (std::find(near.begin(), near.end(), s) == near.end()) near.push_back(s);
-        }
-        if (owner != index_) { arrivals[owner].push_back(capture(id, e, false)); leaving.push_back(id); }
-        if (owner == index_ || near.size() > 1) {
-            const auto visible = capture(id, e, true);
-            for (const uint16_t s : near) {
-                if (s == index_) views_.push_back(visible);
-                else if (s != owner) { copies[s].push_back(visible); ++stats_.copies; }
-            }
+        const ShardRegion& at = reach.at[i];
+        const uint64_t hear = reach.hear[i++];
+        if (balance) ++common.load[{at.x, at.y, at.z}];
+        if (at.server != index_) { arrivals[size_t(at.server)].push_back(capture(id, e, false)); leaving.push_back(id); }
+        if (at.server != index_ && std::has_single_bit(hear)) continue;
+        const auto visible = capture(id, e, true);
+        for (uint64_t left = hear; left; left &= left - 1) {
+            const int s = std::countr_zero(left);
+            if (s == index_) views_.push_back(visible);
+            else if (s != at.server) { copies[size_t(s)].push_back(visible); ++stats_.copies; }
         }
     }
     for (const EntityId id : leaving) { world_.destroy(owned_.at(id)); owned_.erase(id); }
@@ -389,10 +380,15 @@ bool WorldShard::step() {
     if (!good) { fail("an entity has two owners or cannot be read"); return false; }
     if (audit.entities != first_ + spawned - removed) { fail("entities of the world were lost"); return false; }
 
-    std::unordered_map<uint64_t, std::vector<uint32_t>> grid;
-    for (size_t i = 0; i < list.size(); ++i) grid[gridKey(gridCell(list[i].at.x, rules_.halo), gridCell(list[i].at.z, rules_.halo))].push_back(uint32_t(i));
     ShardTick t;
-    t.tick_ = tick_; t.world_ = &world_; t.seen_ = &seen; t.owned_ = &owned_; t.list_ = &list; t.grid_ = &grid; t.halo_ = rules_.halo;
+    t.tick_ = tick_; t.world_ = &world_; t.seen_ = &seen; t.owned_ = &owned_; t.list_ = &list; t.halo_ = rules_.halo;
+    static_assert(sizeof(t.squares_[0]) == sizeof(ShardSquare));
+    t.places_.reserve(list.size());
+    for (const auto& n : list) t.places_.push_back(n.at);
+    t.squares_.resize(std::bit_ceil(list.size() * 2 + 8));
+    t.next_.resize(list.size());
+    t.found_.resize(list.size());
+    pick<Real>(nemi_fdg_shard_squares, nemi_fdg_shard_squares_float)(items(std::span(t.places_)), value(rules_.halo), items(std::span(t.squares_)), items(std::span(t.next_)));
     std::sort(effects.begin(), effects.end(), [](const Effect& a, const Effect& b) {
         return std::tie(a.target, a.source, a.order, a.kind, a.value) < std::tie(b.target, b.source, b.order, b.kind, b.value);
     });
@@ -448,17 +444,11 @@ void WorldShard::update(uint64_t nowMs, uint64_t goal) {
 // ---- Messages ----
 
 void WorldShard::send(uint16_t to, uint8_t kind, uint64_t tick, const char* data, size_t n, uint16_t part, uint16_t parts) {
-    std::string out;
-    Archive a(&out);
-    uint32_t magic = kMagic;
-    uint64_t contract = contract_;
-    uint16_t from = uint16_t(index_);
-    std::string body(data ? data : "", n);
-    a(magic, contract, from, kind, tick, part, parts, body);
-    uint64_t sum = fnv1a64(out);
-    io(a, sum);
+    std::vector<uint8_t> out(kPacketHead + n + kPacketEnd);
+    if (n) std::memcpy(out.data() + kPacketHead, data, n);
+    nemi_fdg_shard_seal({contract_, tick, index_, kind, part, parts, int32_t(n)}, items(std::span(out)));
     stats_.sentBytes += out.size();
-    packets_.push_back({to, {out.begin(), out.end()}});
+    packets_.push_back({to, std::move(out)});
 }
 bool WorldShard::poll(ShardPacket& out) {
     if (packets_.empty()) return false;
@@ -467,23 +457,21 @@ bool WorldShard::poll(ShardPacket& out) {
     return true;
 }
 void WorldShard::receive(const uint8_t* data, size_t n) {
-    if (!fault_.empty() || n < 8) return;
-    const std::string in(data, data + n);
-    Archive a(in);
-    uint32_t magic = 0;
-    uint64_t contract = 0, tick = 0, sum = 0;
-    uint16_t from = 0, part = 0, parts = 0;
-    uint8_t kind = 0;
-    std::string body;
-    a(magic, contract, from, kind, tick, part, parts, body, sum);
-    if (!a.ok() || a.remaining() || magic != kMagic || sum != fnv1a64(std::string_view(in).substr(0, n - 8))) return;
-    if (contract != contract_ || from >= servers_ || from == index_) { ++stats_.refused; return; }
-    if (kind == kAck) { std::erase_if(outbox_, [&](const Waiting& w) { return w.to == from && w.tick == tick; }); return; }
-    if (kind != kPart || !parts || part >= parts || tick > tick_ + 1) return;
-    if (tick < tick_) { acks_.emplace_back(from, tick); return; }
+    if (!fault_.empty()) return;
+    const ShardWord w = nemi_fdg_shard_open(items(std::span(data, n)));
+    if (w.kind < 0) return;
+    const auto from = uint16_t(w.from), part = uint16_t(w.part), parts = uint16_t(w.parts);
+    const uint64_t tick = w.tick;
+    switch (nemi_fdg_shard_heard(w, contract_, tick_, servers_, index_)) {
+    case 1: ++stats_.refused; return;
+    case 2: std::erase_if(outbox_, [&](const Waiting& o) { return o.to == from && o.tick == tick; }); return;
+    case 3: acks_.emplace_back(from, tick); return;
+    case 4: break;
+    default: return;
+    }
     auto& p = parts_[{from, tick}];
     if (p.count != parts) p = {parts, 0, std::vector<std::string>(parts)};
-    if (p.bytes[part].empty()) { p.bytes[part] = std::move(body); ++p.have; }
+    if (p.bytes[part].empty()) { p.bytes[part].assign(reinterpret_cast<const char*>(data) + kPacketHead, size_t(w.size)); ++p.have; }
     if (p.have < p.count) return;
     std::string whole;
     for (const auto& b : p.bytes) whole += b;

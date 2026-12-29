@@ -1,12 +1,10 @@
 // Player mods (engine/mods/Mods.h, docs/mods.md) for agents and Studio: the game's mod policy (game.json "mods"),
 // mod scaffolding and manifests, and the load order / conflicts a game would see for the mods in a project folder.
 // Files stay inside the project; reports name mod folders, never local paths.
-#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include "Workspace.h"
 #include "engine/mods/Mods.h"
-#include "engine/pack/Sha256.h"
 
 namespace nemi::editor {
 
@@ -25,42 +23,33 @@ fs::path inProject(const Workspace& ws, const std::string& relative) {
     return target;
 }
 
+bool readFile(const fs::path& p, std::string& out) {
+    std::ifstream f(p, std::ios::binary);
+    if (!f) return false;
+    out.assign(std::istreambuf_iterator<char>(f), {});
+    return true;
+}
+
 std::string readText(const fs::path& p) {
     std::string out;
-    diskReader()(p.string(), out);
+    readFile(p, out);
     return out;
 }
 
-Policy projectPolicy(const Workspace& ws, std::string* warning) {
-    std::string trust;
-    if (const std::string t = ws.project.manifest["mods"].getStr("trust"); !t.empty()) trust = readText(inProject(ws, t));
-    return policyFromGame(ws.project.manifest, trust, warning);
-}
-
-Json strings(const std::vector<std::string>& list) {
-    Json a = Json::array();
-    for (const auto& s : list) a.push(Json::string(s));
-    return a;
+Policy projectPolicy(const Workspace& ws) {
+    Policy policy{ws.project.manifest, {}};
+    if (const std::string t = ws.project.manifest["mods"].getStr("trust"); !t.empty()) policy.trust = readText(inProject(ws, t));
+    return policy;
 }
 
 Json policyState(const Workspace& ws) {
-    std::string warning;
-    const Policy p = projectPolicy(ws, &warning);
-    Json j = Json::object();
-    j.set("enabled", Json::fromBool(p.enabled));
-    j.set("allow", strings(permissionNames(p.allow)));
-    j.set("sandbox", strings(permissionNames(p.sandbox)));
-    j.set("allowUnsigned", Json::fromBool(p.unsigned_));
-    j.set("trustedAuthors", Json::number(int64_t(p.authors.size())));
-    Json names = Json::array();
-    for (const auto& a : p.authors) names.push(Json::string(a.name));
-    j.set("authorNames", names);
-    j.set("maxMods", Json::number(int64_t(p.maxMods)));
-    j.set("maxMegabytes", Json::number(int64_t(p.maxBytes >> 20)));
+    Json j = projectPolicy(ws).state();
+    const std::string warning = j.getStr("warning");
+    j.erase("warning");   // stays the last
     j.set("block", ws.project.manifest["mods"].isObject() ? ws.project.manifest["mods"] : Json::object());
     const bool protectedBuild = ws.project.manifest["protection"].getBool("encryptAssets", false);
     j.set("protectedBuild", Json::fromBool(protectedBuild));
-    if (protectedBuild && p.enabled)
+    if (protectedBuild && j.getBool("enabled", false))
         j.set("note", Json::string("Protected build: mods may add files, but the game's own encrypted files cannot be replaced or patched "
                                    "(also no data patches of its rules and no mod logic)."));
     if (!warning.empty()) j.set("warning", Json::string(warning));
@@ -68,24 +57,13 @@ Json policyState(const Workspace& ws) {
 }
 
 ModSet resolveFolder(const Workspace& ws, const Json& p) {
-    std::string warning;
-    Policy policy = projectPolicy(ws, &warning);
-    if (p.getBool("ignoreEnabled", true)) policy.enabled = true;   // preview what players would get once mods are on
-    UserOrder order;
-    for (const auto& id : p["order"].items()) order.order.push_back(id.str());
-    for (const auto& id : p["disabled"].items()) order.disabled.push_back(id.str());
+    Policy policy = projectPolicy(ws);
+    policy.always = p.getBool("ignoreEnabled", true);   // preview what players would get once mods are on
     const fs::path folder = inProject(ws, p.getStr("folder", "mods"));
-    if (!p.has("order")) order = parseUserOrder(readText(folder / "order.json"));
-    return resolve(policy, {folder.string()}, order);
-}
-
-bool validModId(const std::string& id) {
-    if (id.empty() || id.size() > 64) return false;
-    for (size_t i = 0; i < id.size(); ++i) {
-        const char c = id[i];
-        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || (i > 0 && (c == '-' || c == '_' || c == '.')))) return false;
-    }
-    return true;
+    Json order = Json::parse(cleanOrder(readText(folder / "order.json")));
+    for (const char* key : {"order", "disabled"})
+        if (p.has(key)) order.set(key, p[key]);
+    return resolve(policy, {folder.string()}, order.dump(-1));
 }
 } // namespace
 
@@ -111,8 +89,7 @@ void registerModsOps(Workspace& ws) {
             Json block = ws.project.manifest["mods"].isObject() ? ws.project.manifest["mods"] : Json::object();
             for (const char* key : {"enabled", "allow", "sandbox", "allowUnsigned", "authors", "trust", "maxMods", "maxMegabytes"})
                 if (p.has(key)) block.set(key, p[key]);
-            std::string why;
-            if (!validPolicyBlock(block, &why)) {
+            if (const std::string why = wrongPolicy(block); !why.empty()) {
                 Json r = Json::object();
                 r.set("ok", Json::fromBool(false));
                 r.set("error", Json::string(why));
@@ -150,7 +127,7 @@ void registerModsOps(Workspace& ws) {
             const ModSet set = resolveFolder(ws, p);
             const std::string rel = p.getStr("path");
             inProject(ws, rel);   // confinement check of the content path
-            FileReader base = [&ws](const std::string& r, std::string& out) { return diskReader()(inProject(ws, r).string(), out); };
+            FileReader base = [&ws](const std::string& r, std::string& out) { return readFile(inProject(ws, r), out); };
             std::string out;
             const bool fromMods = set.read(rel, base, out);
             if (!fromMods && !base(rel, out)) throw std::runtime_error("no such content file: " + rel);
@@ -173,27 +150,12 @@ void registerModsOps(Workspace& ws) {
             "folder":{"type":"string"}},"required":["id"]})"),
         [&ws](const Json& p) {
             const std::string id = p.getStr("id");
-            if (!validModId(id)) throw std::runtime_error("id: 1-64 characters a-z 0-9 - _ . starting with a letter or digit");
+            const std::string text = newManifest(id, p.getStr("title", id), p.getStr("author"), ws.project.manifest);
             const std::string folder = p.getStr("folder", "mods");
             const fs::path dir = inProject(ws, folder + "/" + id);
             if (fs::exists(dir / "mod.json")) throw std::runtime_error("the mod " + id + " already exists");
             for (const char* sub : {"files", "patches", "logic"}) fs::create_directories(dir / sub);
-            const std::string version = ws.project.manifest.getStr("version", "1.0.0");
-            const std::string major = version.substr(0, version.find('.'));
-            Json m = Json::object();
-            m.set("abi", Json::string(kModAbi));
-            m.set("id", Json::string(id));
-            m.set("version", Json::string("1.0.0"));
-            m.set("title", Json::string(p.getStr("title", id)));
-            if (p.has("author")) m.set("author", Json::string(p.getStr("author")));
-            Json game = Json::object();
-            game.set("id", Json::string(ws.project.manifest.getStr("id")));
-            if (!major.empty() && major.find_first_not_of("0123456789") == std::string::npos)
-                game.set("version", Json::string(">=" + major + ".0.0 <" + std::to_string(std::stoll(major) + 1) + ".0.0"));
-            m.set("game", game);
-            m.set("permissions", Json::array());
-            m.set("files", Json::object());
-            std::ofstream(dir / "mod.json", std::ios::binary) << m.dump(2) << "\n";
+            std::ofstream(dir / "mod.json", std::ios::binary) << text;
             Json r = Json::object();
             r.set("ok", Json::fromBool(true));
             r.set("mod", Json::string(folder + "/" + id));
@@ -208,45 +170,11 @@ void registerModsOps(Workspace& ws) {
         Json::parse(R"({"type":"object","properties":{"mod":{"type":"string"}},"required":["mod"]})"),
         [&ws](const Json& p) {
             const fs::path dir = inProject(ws, p.getStr("mod"));
-            const std::string before = readText(dir / "mod.json");
-            Json m;
-            try { m = Json::parse(before); } catch (const std::exception& e) { throw std::runtime_error(std::string("mod.json: ") + e.what()); }
-            Json files = Json::object();
-            uint32_t need = 0;
-            std::vector<std::string> paths;
-            for (auto it = fs::recursive_directory_iterator(dir); it != fs::recursive_directory_iterator(); ++it) {
-                if (!it->is_regular_file()) continue;
-                const std::string rel = it->path().lexically_relative(dir).generic_string();
-                if (rel == "mod.json" || rel == "mod.sig" || rel == "order.json") continue;
-                paths.push_back(rel);
-            }
-            std::sort(paths.begin(), paths.end());
-            for (const auto& rel : paths) {
-                const bool mounted = rel.rfind("files/", 0) == 0 || rel.rfind("patches/", 0) == 0 || rel.rfind("logic/", 0) == 0;
-                if (mounted) {
-                    const uint32_t bit = permissionForFile(rel);
-                    if (!bit) throw std::runtime_error("a mod may not ship " + rel);
-                    need |= bit;
-                } else if (rel.find('/') != std::string::npos) {
-                    throw std::runtime_error(rel + " is outside files/, patches/ and logic/");
-                }
-                const std::string data = readText(dir / rel);
-                const auto d = pack::sha256(data.data(), data.size());
-                files.set(rel, Json::string(pack::toHex(d.data(), d.size())));
-            }
-            m.set("files", files);
-            m.set("permissions", strings(permissionNames(need)));
-            const std::string after = m.dump(2) + "\n";
-            Manifest check;
-            std::string why;
-            if (!parseManifest(after, check, &why)) throw std::runtime_error(why);
-            if (after != before) std::ofstream(dir / "mod.json", std::ios::binary | std::ios::trunc) << after;
+            const Json listed = listFiles(dir.string());
             Json r = Json::object();
             r.set("ok", Json::fromBool(true));
-            r.set("files", Json::number(int64_t(paths.size())));
-            r.set("permissions", strings(permissionNames(need)));
-            r.set("changed", Json::fromBool(after != before));
-            if (after != before && fs::exists(dir / "mod.sig")) r.set("signatureStale", Json::fromBool(true));
+            for (const auto& [key, value] : listed.members()) r.set(key, value);
+            if (listed.getBool("changed", false) && fs::exists(dir / "mod.sig")) r.set("signatureStale", Json::fromBool(true));
             return r;
         }});
 }

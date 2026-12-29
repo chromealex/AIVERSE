@@ -484,6 +484,8 @@ endif()
 # Core: deterministic simulation (no platform code, no float in gameplay)
 # ---------------------------------------------------------------------------
 add_library(nemi_engine STATIC
+    engine/render/GeometryClipmap.cpp
+    engine/render/GeometryClipmapCoverage.cpp
     engine/world/heat/HeatField.cpp
     engine/world/heat/HeatEcs.cpp
     engine/world/ground/SoftGround.cpp
@@ -1042,7 +1044,7 @@ target_link_libraries(nemi_pack PRIVATE nemi_fledge)
 target_include_directories(nemi_pack PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 # Player mods (docs/mods.md): mod.json format, Ed25519 trust like Studio plugins, load order, conflicts and the
 # content overlay. Runtime library of the client; Workspace uses it for the mods_* MCP operations.
-add_library(nemi_mods STATIC engine/mods/Mods.cpp engine/mods/Ed25519.cpp)
+add_library(nemi_mods STATIC engine/mods/Mods.cpp)
 target_link_libraries(nemi_mods PUBLIC nemi_engine nemi_pack PRIVATE nemi_fledge)
 target_include_directories(nemi_mods PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(nemi_mods PUBLIC cxx_std_20)
@@ -1659,7 +1661,8 @@ if(NOT MSVC)
 endif()
 
 # Numbers of materials: light inside (docs/subsurface.md) and MACRO, also for programs that read no models.
-add_library(nemi_materials STATIC engine/render/Subsurface.cpp engine/render/MacroProfile.cpp)
+add_library(nemi_materials STATIC engine/render/Subsurface.cpp engine/render/MacroProfile.cpp engine/render/MacroOptics.cpp
+    engine/render/MacroGrains.cpp engine/render/MacroReliefRays.cpp)
 target_link_libraries(nemi_materials PUBLIC nemi_engine PRIVATE nemi_fledge)
 
 # Models (models agent): glTF / OBJ / procedural models, PBR materials, skeletal and procedural
@@ -1817,7 +1820,7 @@ endif()
 # Programmable presentation animation graphs reuse the existing model sampler and IK.
 target_sources(nemi_models PRIVATE engine/render/SurfaceLocomotion.cpp engine/render/AnimationContacts.cpp engine/render/FullBodyIK.cpp engine/render/AnimationGraph.cpp engine/render/AnimationRig.cpp engine/render/AnimationMotion.cpp)
 # Unity animation import (agent-unity-anim): clip sidecars and the Mecanim-style controller node.
-target_sources(nemi_models PRIVATE engine/render/ModelClips.cpp engine/render/AnimationController.cpp engine/render/Walks.cpp engine/render/WindRig.cpp)
+target_sources(nemi_models PRIVATE engine/render/ModelClips.cpp engine/render/AnimationController.cpp engine/render/Walks.cpp engine/render/WindRig.cpp engine/render/ModelCards.cpp engine/render/TerraWeaveHorizonModel.cpp engine/render/TerraWeaveHorizonUpdates.cpp)
 if((NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS) AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)
     add_executable(nemi_clipinfo tools/unity_anim/clipinfo.cpp)
     target_link_libraries(nemi_clipinfo PRIVATE nemi_models)
@@ -2780,6 +2783,7 @@ if(NEMI_VULKAN)
         target_link_libraries(nemi_fledge_gfx_vulkan_tests PRIVATE nemi_gfx_vulkan)
         add_test(NAME fledge_gfx_vulkan COMMAND nemi_fledge_gfx_vulkan_tests)
         set_tests_properties(fledge_gfx_vulkan PROPERTIES SKIP_RETURN_CODE 77 LABELS "Render")
+        target_link_libraries(nemi_fledge_gpu_door_tests PRIVATE nemi_gfx_vulkan)   # with a real picture
         # Ray tracing stage 0/1: real VK_KHR_ray_query (lavapipe in CI/dev), SKIP 77 without it.
         add_executable(nemi_rt_vulkan_accel_tests tests/render/rt_vulkan_accel.cpp engine/render/RtScene.cpp)
         target_link_libraries(nemi_rt_vulkan_accel_tests PRIVATE nemi_gfx_vulkan)
@@ -3862,6 +3866,9 @@ if(NEMI_BUILD_TESTS)
         target_link_libraries(nemi_battle_tests PRIVATE nemi_battle_load nemi_battle_units)
         target_compile_definitions(nemi_battle_tests PRIVATE NEMI_SOURCE_DIR="${NEMI_BAKED_SOURCE_DIR}")
         add_test(NAME nemi_battle_tests COMMAND nemi_battle_tests)
+        add_executable(nemi_fledge_hero_duel_tests tests/fledge/hero_duel.cpp)
+        target_link_libraries(nemi_fledge_hero_duel_tests PRIVATE nemi_battle_load)
+        add_test(NAME fledge_hero_duel COMMAND nemi_fledge_hero_duel_tests)
     endif()
     # Online backend: the C++ client against the reference server (tools/online/server.py) with a real battle server
     # allocation and tickets; the driver starts the servers and skips the meta part without the meta service binary.
@@ -4123,7 +4130,7 @@ endif()
 # ---------------------------------------------------------------------------
 add_library(nemi_atlas STATIC engine/atlas/AtlasFormat.cpp engine/atlas/ImageDecode.cpp engine/atlas/TextureLibrary.cpp)
 target_include_directories(nemi_atlas PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE third_party/stb)
-target_link_libraries(nemi_atlas PUBLIC nemi_engine)
+target_link_libraries(nemi_atlas PUBLIC nemi_engine PRIVATE nemi_fledge)
 foreach(t ${NEMI_GAME_CLIENT_TARGETS})
     if(TARGET ${t})
         target_link_libraries(${t} PRIVATE nemi_atlas)
@@ -4829,7 +4836,7 @@ endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_meta_tests tests/meta/tests.cpp)
     target_link_libraries(nemi_meta_tests PRIVATE nemi::meta)
-    add_test(NAME nemi_meta_tests COMMAND nemi_meta_tests)
+    add_test(NAME nemi_meta_tests COMMAND nemi_meta_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/meta/story.json)
 endif()
 
 if(NEMI_BUILD_TOOLS)
@@ -5166,12 +5173,12 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
 
     # Header-only, platform-independent geometry clipmap topology and plans.
     add_executable(nemi_geometry_clipmap_test tests/geometry_clipmap_test.cpp)
-    target_include_directories(nemi_geometry_clipmap_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_geometry_clipmap_test PRIVATE nemi_engine)
     add_test(NAME geometry_clipmap COMMAND nemi_geometry_clipmap_test)
     set_tests_properties(geometry_clipmap PROPERTIES LABELS "TerraWeave;Renderer3D;CPU")
 
     add_executable(nemi_geometry_clipmap_height_test tests/geometry_clipmap_height_test.cpp)
-    target_include_directories(nemi_geometry_clipmap_height_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_geometry_clipmap_height_test PRIVATE nemi_engine)
     add_test(NAME geometry_clipmap_height COMMAND nemi_geometry_clipmap_height_test)
     set_tests_properties(geometry_clipmap_height PROPERTIES LABELS "TerraWeave;Renderer3D;RHI;CPU")
 
@@ -5182,12 +5189,12 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     set_tests_properties(geometry_clipmap_gpu_contract PROPERTIES LABELS "TerraWeave;Renderer3D;RHI;CPU")
 
     add_executable(nemi_geometry_clipmap_coverage_test tests/geometry_clipmap_coverage_test.cpp)
-    target_include_directories(nemi_geometry_clipmap_coverage_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_geometry_clipmap_coverage_test PRIVATE nemi_engine)
     add_test(NAME geometry_clipmap_coverage COMMAND nemi_geometry_clipmap_coverage_test)
     set_tests_properties(geometry_clipmap_coverage PROPERTIES LABELS "TerraWeave;Renderer3D;CPU")
 
     add_executable(nemi_geometry_clipmap_masked_test tests/geometry_clipmap_masked_test.cpp)
-    target_include_directories(nemi_geometry_clipmap_masked_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_geometry_clipmap_masked_test PRIVATE nemi_engine)
     add_test(NAME geometry_clipmap_masked COMMAND nemi_geometry_clipmap_masked_test)
     set_tests_properties(geometry_clipmap_masked PROPERTIES LABELS "TerraWeave;Renderer3D;CPU")
 
@@ -6935,12 +6942,12 @@ if(NEMI_BUILD_TESTS AND NEMI_DESKTOP)
     add_executable(nemi_compute_profile_test tests/compute/compute_profile_test.cpp)
     target_include_directories(nemi_compute_profile_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_compute_profile_test PRIVATE cxx_std_20)
-    target_link_libraries(nemi_compute_profile_test PRIVATE Threads::Threads)
+    target_link_libraries(nemi_compute_profile_test PRIVATE nemi_fledge)
     add_test(NAME compute_profile COMMAND nemi_compute_profile_test)
     add_executable(nemi_compute_policy_test tests/compute/compute_policy_test.cpp)
     target_include_directories(nemi_compute_policy_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_compute_policy_test PRIVATE cxx_std_20)
-    target_link_libraries(nemi_compute_policy_test PRIVATE Threads::Threads)
+    target_link_libraries(nemi_compute_policy_test PRIVATE nemi_fledge)
     add_test(NAME compute_policy COMMAND nemi_compute_policy_test)
     # REEL video core (docs/video.md) and the ffmpeg cross-check (skipped when ffmpeg is not installed).
     add_executable(nemi_video_core_test tests/video/video_core_test.cpp)
@@ -9884,7 +9891,7 @@ endif()
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_rt_deform_visibility_caster_test tests/render/rt_deform_visibility_caster.cpp)
     target_include_directories(nemi_rt_deform_visibility_caster_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(nemi_rt_deform_visibility_caster_test PRIVATE nemi_client_runtime)
+    target_link_libraries(nemi_rt_deform_visibility_caster_test PRIVATE nemi_client_runtime nemi_models)
     add_test(NAME rt_deform_visibility_caster COMMAND nemi_rt_deform_visibility_caster_test)
     set_tests_properties(rt_deform_visibility_caster PROPERTIES LABELS "Lighting;RtDeform;CPU")
     if(NEMI_PLATFORM STREQUAL "macos" AND NEMI_BUILD_STRATA)

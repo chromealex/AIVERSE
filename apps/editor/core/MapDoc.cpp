@@ -1,6 +1,7 @@
 #include "apps/editor/core/DocumentLightIdentity.h"
 #include "MapDoc.h"
 #include "MapRowsJson.h"
+#include "apps/editor/fledge/MapCheck.h"
 #include "PreviewMapReadScope.h"
 #include "ProjectFileEdits.h"
 #include "engine/pack/Sha256.h"
@@ -16,6 +17,8 @@
 #include <memory>
 #include <mutex>
 #include <set>
+#include <string_view>
+#include <unordered_map>
 #include "engine/sim/Simulation.h"
 #include "engine/game/GameCore.h"
 #include <filesystem>
@@ -814,6 +817,29 @@ std::string MapDoc::ascii(int maxW) const {
     return out + fledge::mapLetters({d.cells, d.levels, d.fieldRes, d.fieldAmt}, d.w, d.h, step, things, names);
 }
 
+namespace {
+fledge::CheckedObjects objectsOf(const MapData& d, const game::Rules& rules) {
+    using Row = fledge::CheckedObjects;
+    Row out;
+    std::unordered_map<std::string_view, int> known;
+    for (const auto& e : d.entities) {
+        const auto [at, fresh] = known.try_emplace(e.type, -1);
+        if (fresh) at->second = rules.findType(e.type);
+        const auto* t = at->second < 0 ? nullptr : &rules.types[size_t(at->second)];
+        out.x.push_back(e.x);
+        out.z.push_back(e.z);
+        out.owner.push_back(e.owner);
+        out.kind.push_back(!t ? int32_t(Row::kUnknown) : (t->structure ? Row::kStructure : t->speed <= Real{} ? Row::kFixed : 0) |
+                                                             (t->layer & game::kLayerNaval ? Row::kNaval : 0) | (t->layer & game::kLayerAir ? Row::kAir : 0));
+        out.wide.push_back(t ? t->footprintW : 0);
+        out.tall.push_back(t ? t->footprintH : 0);
+        out.ids.push_back(e.id);
+        out.types.push_back(e.type);
+    }
+    return out;
+}
+} // namespace
+
 std::vector<Issue> MapDoc::validate(const game::Rules& rules, const Json& rulesJson) const {
     std::vector<Issue> out;
     const auto& d = data;
@@ -824,36 +850,21 @@ std::vector<Issue> MapDoc::validate(const game::Rules& rules, const Json& rulesJ
     if (real < 1 || (d.players.size() < 2 && !singlePlayerPlayable(d, rulesJson)))
         out.push_back({true, editorText("editor.map.need_players", "Нужно минимум 2 игрока (или одиночная карта: рейд, враждебные существа, "
                                                                    "волны, монстры или скрипты)"), -1, "editor.map.need_players"});
-    std::set<std::string> ids;
-    for (size_t i = 0; i < d.entities.size(); ++i) {
-        const auto& e = d.entities[i];
-        int ti = rules.findType(e.type);
-        std::string nm = e.id.empty() ? e.type : e.id;
-        if (ti < 0) { out.push_back({true, nm + ": неизвестный тип", int(i)}); continue; }
-        if (!e.id.empty() && !ids.insert(e.id).second) out.push_back({true, "Повторяющийся id: " + e.id, int(i)});
-        if ((e.owner < -1 || e.owner > int(d.players.size())) && !hostileOwner(e.owner)) out.push_back({true, nm + ": владелец вне диапазона", int(i)});
-        if (d.planet()) continue;   // positions checked by validateWorld, terrain by the loader below
-        if (e.x < 0 || e.z < 0 || e.x > d.w || e.z > d.h) out.push_back({true, nm + ": за пределами карты", int(i)});
-        const auto& t = rules.types[size_t(ti)];
-        char c = d.cell(int(std::floor(e.x)), int(std::floor(e.z)));
-        bool naval = t.layer & game::kLayerNaval, air = t.layer & game::kLayerAir;
-        // a unit that never moves (scenery, markers: move speed 0) stands wherever it is placed, as the loader allows
-        const bool fixedProp = !t.structure && t.speed <= Real{};
-        if (!air && !fixedProp && !d.roadsOnly && ((naval && c != '~' && c != '=') || (!naval && (c == '~' || c == '#'))))
-            out.push_back({true, nm + ": стоит на непроходимой клетке", int(i)});
+    const auto add = [&](std::vector<fledge::MapFinding>&& found) {
+        for (auto& f : found) out.push_back({f.error, std::move(f.text), f.object});
+    };
+    const fledge::CheckedObjects objects = objectsOf(d, rules);
+    add(fledge::checkMapObjects(objects, {d.cells, d.w, d.h, d.planet(), d.roadsOnly}, int(d.players.size())));
+    fledge::CheckedPlayers players;
+    players.scripted = rulesJson["scripts"].isArray() && rulesJson["scripts"].size() > 0;
+    for (const auto& p : d.players) {
+        using Row = fledge::CheckedPlayers;
+        players.names.push_back(p.name);
+        players.factions.push_back(p.faction);
+        players.flags.push_back((p.waves ? Row::kWaves : 0) | (p.hasStart ? Row::kStart : 0) |
+                                (!p.faction.empty() && rules.findFaction(p.faction) >= 0 ? Row::kFaction : 0));
     }
-    // A player without map objects or a start point is only a warning: scripts or triggers may create the army,
-    // and an empty side is a fine way to try a map out (with "noUnits" victory it simply loses at once).
-    const bool scripted = rulesJson["scripts"].isArray() && rulesJson["scripts"].size() > 0;
-    for (size_t p = 1; p <= d.players.size(); ++p) {
-        if (d.players[p - 1].waves) continue;
-        bool has = d.players[p - 1].hasStart;
-        for (auto& e : d.entities) if (e.owner == int(p)) has = true;
-        if (!has) out.push_back({false, "У игрока " + d.players[p - 1].name + " нет стартовых объектов или стартовой точки" +
-                                            (scripted ? std::string(" (их должны создать скрипты)") : std::string())});
-        if (!d.players[p - 1].faction.empty() && rules.findFaction(d.players[p - 1].faction) < 0)
-            out.push_back({true, "Игрок " + d.players[p - 1].name + ": неизвестная фракция " + d.players[p - 1].faction});
-    }
+    add(fledge::checkMapPlayers(players, objects));
     for (const auto& r : d.fieldResources)
         if (rules.findResource(r) < 0) out.push_back({true, "Поле ресурса: неизвестный ресурс " + r});
     if (d.detailScale > 0 && !d.detail.empty() && !d.planet()) { // visual detail vs the simulated ground (units would float / sink)
@@ -863,18 +874,7 @@ std::vector<Issue> MapDoc::validate(const game::Rules& rules, const Json& rulesJ
                                   " клетках (макс. " + std::to_string(int(dv.maxDev * 100) / 100.0).substr(0, 4) + ", напр. клетка " + std::to_string(dv.x) + "," +
                                   std::to_string(dv.y) + "): юниты будут висеть или проваливаться"});
     }
-    for (size_t i = 0; i < d.entities.size() && !d.planet(); ++i) {
-        int ti = rules.findType(d.entities[i].type);
-        if (ti < 0 || !rules.types[size_t(ti)].structure) continue;
-        for (size_t k = i + 1; k < d.entities.size(); ++k) {
-            int tk = rules.findType(d.entities[k].type);
-            if (tk < 0 || !rules.types[size_t(tk)].structure) continue;
-            const auto& a = rules.types[size_t(ti)];
-            const auto& b = rules.types[size_t(tk)];
-            if (std::fabs(d.entities[i].x - d.entities[k].x) * 2 < a.footprintW + b.footprintW && std::fabs(d.entities[i].z - d.entities[k].z) * 2 < a.footprintH + b.footprintH)
-                out.push_back({false, d.entities[i].type + " и " + d.entities[k].type + " перекрываются", int(i)});
-        }
-    }
+    if (!d.planet()) add(fledge::overlappingBuildings(objects));
     if (d.roadsOnly && d.roads.empty()) out.push_back({true, "Карта «только дороги», но дорог нет"});
     // heightfield terrain (rules terrain.model)
     if (rules.terrain.heightfield() && d.corners.empty() && !d.planet())

@@ -181,34 +181,13 @@ public:
         // Sparse facial targets are keyed by model-global vertex ID. Clone
         // every nonzero delta on a duplicated source so both primitive
         // halves retain exactly the same facial expression response.
-        std::vector<MorphTargetInput> targets;
-        targets.reserve(morph.targets());
-        for(std::size_t i=0;i<morph.targets();++i) {
-            MorphTargetInput target;
-            target.name=std::string(morph.targetName(i));
-            const auto range=morph.gpuRanges()[i];
-            for(std::uint32_t j=0;j<range.count;++j) {
-                const auto& gpu=morph.gpuDeltas()[range.first+j];
-                MorphDelta delta;
-                delta.vertex=gpu.vertex;
-                for(int axis=0;axis<3;++axis) {
-                    delta.position[axis]=gpu.position[axis];
-                    delta.normal[axis]=gpu.normal[axis];
-                    delta.tangent[axis]=gpu.tangent[axis];
-                }
-                target.deltas.push_back(delta);
-            }
-            const auto original=target.deltas;
-            for(const auto& clone:result.clones)
-                for(const auto& entry:original)
-                    if(entry.vertex==clone.source) {
-                        auto copied=entry;
-                        copied.vertex=clone.target;
-                        target.deltas.push_back(copied);
-                    }
-            targets.push_back(std::move(target));
+        std::vector<std::uint32_t> pairs;
+        pairs.reserve(result.clones.size()*2);
+        for(const auto& clone:result.clones) {
+            pairs.push_back(clone.source);
+            pairs.push_back(clone.target);
         }
-        auto expanded=SparseMorphLibrary::compile(vertices.size(),std::move(targets));
+        auto expanded=morph.doubled(pairs,vertices.size());
         // All may-throw operations completed. The four swaps publish
         // geometry, primitive ranges and morph CSR as one logical update.
         model.vertices.swap(vertices);

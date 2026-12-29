@@ -273,7 +273,7 @@ static void scenes(int count) {
 
 #endif
 
-int main(int argc, char** argv) {
+int main(int argc, char**) {
     const bool show = argc > 1;
     int wrong = 0;
     const auto run = [&](const char* name, auto&& what, int count, uint64_t expected) {

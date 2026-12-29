@@ -69,8 +69,6 @@ struct Match {
     size_t livePatchArgs = 0;
     // engine/fledge/match_queue.fdg counts the time.
     uint32_t nominal(uint64_t now, uint32_t tickRate) const;
-    // Up to which tick the input is final: before `ready` every player sent his, later ones need their time to be over. None from `last` on.
-    uint32_t doneTo(uint64_t now, const RoomSettings& s, uint32_t ready, uint32_t last) const;
     std::vector<MatchPlayer> players;
     std::map<uint8_t, uint64_t> keyBySlot; // rating identity, fixed at start: leaving must not dodge the loss
     std::vector<Member> members;
@@ -236,7 +234,6 @@ struct Server::Impl {
     void hostedUpdate();
     void hostedReport(Room& r, int32_t result, const NetText& reason, uint32_t endTick, uint64_t endHash, bool verified, bool aborted);
     void sendPayload(Room& r, Client& c);
-    bool filterHostedCommand(Room& r, Member& m, const Command& c, size_t acceptedThisTick);
 
     // matchmaking (Matchmaker.cpp)
     const QueueConfig* queue(const std::string& id) const;

@@ -5,6 +5,8 @@
 
 namespace nemi::roads::detail {
 
+// Asks a document of roads for every key that Fledge reads from it, for rules_lint and rules_schema, which listen to the loader.
+void markRead(const Json& roads);
 
 // A network as a row of numbers for road_rows.fdg, which reads it in the same order.
 struct Row {
@@ -33,6 +35,16 @@ struct Row {
             lanes(t.forward);
             lanes(t.backward);
         }
+        roads(n);
+    }
+
+    // The network alone. Its first number gives the others their type.
+    explicit Row(const RoadNetwork& n) {
+        count(0);
+        roads(n);
+    }
+
+    void roads(const RoadNetwork& n) {
         count(int64_t(n.nodes.size()));
         for (const auto& node : n.nodes) {
             count(node.id);
@@ -64,7 +76,7 @@ struct Row {
     }
 };
 
-// The shape that road_rows.fdg wrote.
+// What road_rows.fdg, road_types.fdg and road_data.fdg wrote.
 struct Reader {
     std::span<const Real> items;
     size_t at = 1;
@@ -81,6 +93,58 @@ struct Reader {
         out.resize(size_t(count()));
         for (auto& p : out) p = place();
         return out;
+    }
+
+    template <class E> E choice() { return E(count()); }
+
+    std::vector<RoadLaneDef> lanes() {
+        std::vector<RoadLaneDef> out;
+        out.resize(size_t(count()));
+        for (auto& l : out) {
+            l.use = choice<RoadLaneUse>();
+            l.width = real();
+        }
+        return out;
+    }
+
+    RoadSideDef side() {
+        RoadSideDef s;
+        s.curb = choice<RoadCurb>();
+        s.curbHeight = real();
+        s.shoulder = real();
+        s.shoulderSurface = choice<RoadSurface>();
+        s.sidewalk = real();
+        s.sidewalkSurface = choice<RoadSurface>();
+        s.barrier = choice<RoadBarrier>();
+        s.barrierHeight = real();
+        return s;
+    }
+
+    RoadEdge edge() {
+        RoadEdge e;
+        for (int32_t* x : {&e.id, &e.a, &e.b, &e.typeIndex}) *x = count();
+        e.curved = yes();
+        e.reversed = yes();
+        e.c1 = place();
+        e.c2 = place();
+        e.y1 = real();
+        e.y2 = real();
+        for (auto& at : e.attach) {
+            at.edge = count();
+            for (int8_t* x : {&at.dir, &at.lane0, &at.lane1}) *x = int8_t(count());
+        }
+        e.bays.resize(size_t(count()));
+        for (auto& b : e.bays) {
+            for (Real* x : {&b.at, &b.length, &b.taper, &b.width, &b.stall}) *x = real();
+            b.side = int8_t(count());
+            for (bool* x : {&b.shelter, &b.parking, &b.inside}) *x = yes();
+        }
+        e.driveways.resize(size_t(count()));
+        for (auto& d : e.driveways) {
+            for (Real* x : {&d.at, &d.width, &d.depth}) *x = real();
+            d.side = int8_t(count());
+        }
+        return e;
     }
 
     RoadEdgeGeom line() {

@@ -50,7 +50,9 @@ int main() {
             ++failures;
         }
     try {
-        simulateVolume({3}, {});
+        Lattice wrong;
+        wrong.cells = 3;
+        simulateVolume(wrong, {});
         ++failures;
     } catch (const std::invalid_argument&) {
     }

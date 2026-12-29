@@ -38,6 +38,9 @@ LIBRARIES = {
 ONLY_64_BITS = {"nemi_gfx_fdg", "nemi_d3d_fdg", "nemi_metal_fdg", "nemi_build_fdg"}
 # The compiler takes frameworks only for a target of Apple; the C is the same for a Mac and a phone.
 FOR_APPLE = {"nemi_metal_fdg"}
+# C that a library calls, and how its names start: a part of the file of the library, so whoever compiles that one file has it too, and
+# the compiler can inline it.
+WITH_C = {"nemi_fdg": ("engine/fledge/gpu.c", "nemi_gpu_")}
 LAYOUT = re.compile(r'^_Static_assert\((.*), "layout"\);$', re.M)
 VALUES = re.compile(r"^static ((?:S_\w+|u?int(?:8|32|64)_t|double|float) f_\w+\()", re.M)
 QUICK = re.compile(r"^(\s*)if \((.*\btn_fits\(.*)\) \{$", re.M)
@@ -86,6 +89,17 @@ def with_inlined_values(code):
     memory. Marked as in C++, code with vectors takes about two thirds of the time, and code with numbers a tenth less. The library does
     not grow by it. Clang does this without the mark."""
     return VALUES.sub(r"static inline \1", code)
+
+
+def with_c(code, file, start, source):
+    """The declarations of the C functions make place for the C file, which defines them under the names of the declarations."""
+    declared = re.compile(rf"^extern [^\n]* x_{start}\w+\([^\n]*__asm__[^\n]*;\n", re.M)
+    first = declared.search(code)
+    before = code[:first.start()] if first else ""
+    if not first or len(re.findall(r"^\s*#\s*if", before, re.M)) != len(re.findall(r"^\s*#\s*endif", before, re.M)):
+        sys.exit(f"no place for {file} found in the generated C: has the compiler changed?")
+    path = Path(os.path.relpath(ROOT / file, source / "generated")).as_posix()
+    return code[:first.start()] + f'#define NEMI_FLEDGE_PART\n#include "{path}"\n' + declared.sub("", code[first.start():])
 
 
 def stub_tools(folder):
@@ -184,6 +198,8 @@ def make(name, compiler, folder, made_by=""):
         sys.exit("no functions with struct results found in the generated C: has the compiler changed?")
     if name != "nemi_fdg":
         code = code.replace("tn_prog_files", f"{name}_files")  # the one global name that all libraries would have
+    if name in WITH_C:
+        code = with_c(code, *WITH_C[name], source)
     return {
         f"{name}.c": code,
         f"{name}.h": shared_vectors((folder / f"{name}.h").read_text(encoding="utf-8")),

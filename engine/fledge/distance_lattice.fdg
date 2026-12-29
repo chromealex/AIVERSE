@@ -1,0 +1,139 @@
+// A volume of signed distances: samples on a lattice of equal steps, x first, then y, then z. Outside of it nothing is known.
+use vectors
+
+const MOST = 128 // samples along a side
+const MOST_IN_TEXT = 32 // of one that is written as JSON: larger ones are files
+
+struct Lattice {
+	side: int
+	spacing: f32
+	origin: vectors.Vec
+}
+
+// What is at a place: how far the surface is and where away from it is.
+value struct Near {
+	inside: bool
+	far: f32
+	out: vectors.Vec
+}
+
+fn _mix(a, b, f: f32) -> f32 = a+(b-a)*f
+
+// The samples of `t` from `at` on; `per`: how many of them lie in a metre.
+fn near(t: [f32], at, side: int, per: f32, origin, p: vectors.Vec) -> Near {
+	let r = (p-origin)*per
+	let most = f32(side-1)
+	if !(r.x>=0.0&&r.y>=0.0&&r.z>=0.0&&r.x<=most&&r.y<=most&&r.z<=most) { return Near { inside: false, far: 0.0, out: vectors.vec(0.0, 0.0, 0.0) } }
+	let i = min(int(r.x), side-2)
+	let j = min(int(r.y), side-2)
+	let k = min(int(r.z), side-2)
+	let x = r.x-f32(i)
+	let y = r.y-f32(j)
+	let z = r.z-f32(k)
+	let s = at+(k*side+j)*side+i
+	let up = s+side*side
+	let a = t[s]
+	let b = t[s+1]
+	let c = t[s+side]
+	let d = t[s+side+1]
+	let e = t[up]
+	let f = t[up+1]
+	let g = t[up+side]
+	let h = t[up+side+1]
+	let out = vectors.vec(_mix(_mix(b-a, d-c, y), _mix(f-e, h-g, y), z), _mix(_mix(c-a, d-b, x), _mix(g-e, h-f, x), z), _mix(_mix(e-a, f-b, x), _mix(g-c, h-d, x), y))
+	return Near { inside: true, far: _mix(_mix(_mix(a, b, x), _mix(c, d, x), y), _mix(_mix(e, f, x), _mix(g, h, x), y), z), out: out*per }
+}
+
+fn _whole(x: f32) -> bool = x-x==0.0
+
+const _SIGN_OFF = 0x7fffffff
+const _FARTHEST = 0x47c35000 // the bits of 100000.0: larger numbers, infinite ones and those that are none have more
+
+// `bits`: the samples as whole numbers, so that many are looked at together.
+fn are_sound(bits: [int]) -> bool {
+	var wrong = 0
+	for b in bits { wrong = wrong|_FARTHEST-(b&_SIGN_OFF) }
+	return wrong>=0
+}
+
+// Whether a volume can be there: 3 to 128 samples a side, all of them inside a world of sound size.
+fn is_placed(l: Lattice, count: int) -> bool {
+	let n = l.side
+	if n<3||n>MOST||!_whole(l.spacing)||l.spacing<0.01||l.spacing>1000.0||count!=n*n*n { return false }
+	let size = l.spacing*f32(n-1)
+	for v in [l.origin.x, l.origin.y, l.origin.z] {
+		if !_whole(v)||abs(v)>1000000.0||abs(v+size)>1000000.0 { return false }
+	}
+	return true
+}
+
+fn is_sound(l: Lattice, bits: [int]) -> bool = is_placed(l, len(bits))&&are_sound(bits)
+
+// Which cells of a box of cells have their middle in a wall.
+fn walls(l: Lattice, samples: [f32], origin: vectors.Vec, cell: f32, side: int, to: [u8]) {
+	let per: f32 = 1.0/l.spacing
+	let n = l.side
+	let most = f32(n-1)
+	// Where the middles lie along x, y and z, in steps of the lattice; negative: outside.
+	let places: [f32] = array(3*side, 0.0)
+	for i in 0..side {
+		let step = (f32(i)+0.5)*cell
+		places[i] = (origin.x+step-l.origin.x)*per
+		places[side+i] = (origin.y+step-l.origin.y)*per
+		places[2*side+i] = (origin.z+step-l.origin.z)*per
+	}
+	for i in 0..3*side { if !(places[i]>=0.0&&places[i]<=most) { places[i] = -1.0 } }
+	for z in 0..side {
+		let rz = places[2*side+z]
+		for y in 0..side {
+			let ry = places[side+y]
+			let line = (z*side+y)*side
+			for x in 0..side { to[line+x] = 0 }
+			if rz<0.0||ry<0.0 { continue }
+			let k = min(int(rz), n-2)
+			let j = min(int(ry), n-2)
+			let v = ry-f32(j)
+			let w = rz-f32(k)
+			let low = (k*n+j)*n
+			let up = low+n*n
+			for x in 0..side {
+				let rx = places[x]
+				if rx<0.0 { continue }
+				let i = min(int(rx), n-2)
+				let u = rx-f32(i)
+				let near_side = _mix(_mix(samples[low+i], samples[low+i+1], u), _mix(samples[low+n+i], samples[low+n+i+1], u), v)
+				let far_side = _mix(_mix(samples[up+i], samples[up+i+1], u), _mix(samples[up+n+i], samples[up+n+i+1], u), v)
+				to[line+x] = _mix(near_side, far_side, w)<=0.0 ? 1 : 0
+			}
+		}
+	}
+}
+
+test "distances between samples" {
+	let l = Lattice { side: 3, spacing: 2.0, origin: vectors.vec(-2.0, -2.0, -2.0) }
+	let t = map(range(0, 27), i => f32(i/3%3)*2.0-2.0)
+	let there = near(t, 0, 3, 1.0/l.spacing, l.origin, vectors.vec(0.5, 1.0, -1.0))
+	assert there.inside&&there.far==1.0&&there.out.y==1.0&&there.out.x==0.0
+	assert !near(t, 0, 3, 1.0/l.spacing, l.origin, vectors.vec(2.1, 0.0, 0.0)).inside
+	let wall: [u8] = array(8, 7)
+	walls(l, t, vectors.vec(-1.0, -1.0, -1.0), 1.0, 2, wall)
+	assert join(map(wall, x => str(x)), "")=="11001100"
+}
+
+test "samples that cannot be used" {
+	let l = Lattice { side: 3, spacing: 1.0, origin: vectors.vec(0.0, 0.0, 0.0) }
+	let bits = array(27, 0x47c35000)
+	assert is_sound(l, bits)
+	bits[26] = -0x7fffffff-1|0x47c35000
+	assert is_sound(l, bits)
+	for bad in [0x47c35001, 0x7f800000, 0x7fc00000, -1] {
+		bits[5] = bad
+		assert !is_sound(l, bits)
+	}
+	bits[5] = 0
+	l.origin.y = 1000000.0
+	assert !is_sound(l, bits)
+	l.origin.y = 0.0
+	l.spacing = 0.0
+	assert !is_sound(l, bits)
+}

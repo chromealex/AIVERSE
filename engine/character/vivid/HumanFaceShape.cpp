@@ -7,7 +7,7 @@
 namespace nemi::vivid {
 using namespace render;
 namespace {
-constexpr AppearanceField fields[]={
+const AppearanceField fields[]={
  {"width","Ширина лица",-.3f,.3f,0},{"height","Высота лица",-.25f,.25f,0},
  {"jawWidth","Ширина челюсти",-.3f,.3f,0},{"chinLength","Длина подбородка",-.2f,.2f,0},
  {"chinForward","Выступ подбородка",-.2f,.2f,0},{"cheekWidth","Ширина скул",-.25f,.25f,0},

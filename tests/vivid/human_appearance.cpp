@@ -824,7 +824,7 @@ void appearance() {
         GroomSelfCollisionStats referenceStats;
         expect(GroomSelfCollision::resolve(reference,cfg,referenceStats),
                "reference particle broadphase failed");
-        GroomParticleWorkspace scratch;
+        GroomPoints scratch;
         auto first=fixture;
         GroomSelfCollisionStats stats;
         expect(GroomSelfCollision::resolve(first,cfg,stats,scratch),
@@ -840,21 +840,17 @@ void appearance() {
                                   fixture[i].position[0])<1.e-7f,
                    "particle broadphase changed corrections or moved roots");
         }
-        const auto particleCap=scratch.particles.capacity();
-        const auto entryCap=scratch.entries.capacity();
-        const auto correctionCap=scratch.corrections.capacity();
+        const auto capacity=scratch.position.capacity();
         auto second=fixture;
         GroomSelfCollisionStats again;
         expect(GroomSelfCollision::resolve(second,cfg,again,scratch) &&
-               scratch.particles.capacity()==particleCap &&
-               scratch.entries.capacity()==entryCap &&
-               scratch.corrections.capacity()==correctionCap &&
+               scratch.position.capacity()==capacity &&
                again.contacts==stats.contacts &&
                again.pairChecks==stats.pairChecks,
                "particle broadphase did not reuse capacity deterministically");
         scratch.reset();
-        expect(scratch.entries.empty() && scratch.particles.empty() &&
-               scratch.entries.capacity()==entryCap,
+        expect(scratch.position.empty() && scratch.firsts.empty() &&
+               scratch.position.capacity()==capacity,
                "particle workspace reset released capacity");
     }
     // The owner-held scratch must retain its capacity while frames reuse
@@ -873,36 +869,29 @@ void appearance() {
         settings.segmentEnabled=true;
         settings.separation=0.02f;
         settings.response=1.f;
-        GroomSegmentWorkspace scratch;
+        GroomPoints scratch;
         auto first=originals;
         GroomSelfCollisionStats firstStats;
         expect(GroomSegmentCollision::resolve(first,settings,
             firstStats,scratch) && firstStats.contacts==1,
             "reusable strand workspace failed initial contact");
-        const auto originalCapacity=scratch.cells.capacity();
-        const auto pairCapacity=scratch.pairs.capacity();
-        const auto segmentCapacity=scratch.segments.capacity();
-        expect(scratch.segments.size()==2 && segmentCapacity>=2,
-               "groom workspace did not retain segment snapshot");
+        const auto capacity=scratch.position.capacity();
+        expect(scratch.position.size()==4 && scratch.firsts.size()==3,
+               "groom workspace did not retain its points");
         auto second=originals;
         GroomSelfCollisionStats secondStats;
         expect(GroomSegmentCollision::resolve(second,settings,
             secondStats,scratch) &&
-            scratch.cells.capacity()==originalCapacity &&
-            scratch.pairs.capacity()==pairCapacity &&
-            scratch.segments.capacity()==segmentCapacity &&
-            scratch.segments.size()==2 &&
+            scratch.position.capacity()==capacity &&
+            scratch.position.size()==4 &&
             firstStats.contacts==secondStats.contacts &&
             firstStats.pairChecks==secondStats.pairChecks &&
             render::length(first[0].position[1]-second[0].position[1])<1.e-6f,
             "scratch capacity changed or reusable collision lost determinism");
         // Reset scratch and keep capacity; roots remain immutable.
         scratch.reset();
-        expect(scratch.cells.empty() && scratch.pairs.empty() &&
-            scratch.cells.capacity()==originalCapacity &&
-            scratch.segments.empty() &&
-            scratch.segments.capacity()==segmentCapacity,
-            "workspace reset unexpectedly freed reusable broadphase storage");
+        expect(scratch.position.empty() && scratch.position.capacity()==capacity,
+            "workspace reset unexpectedly freed reusable storage");
     }
     // Crossed line segments must repel even when their endpoint particles
     // are farther apart than the contact radius. This tests the continuous
@@ -1045,8 +1034,8 @@ void appearance() {
         cfg.segmentEnabled=true;
         cfg.separation=0.02f;
         cfg.maxPairChecks=1024;
-        GroomParticleWorkspace particleScratch;
-        GroomSegmentWorkspace segmentScratch;
+        GroomPoints particleScratch;
+        GroomPoints segmentScratch;
         const auto start=std::chrono::steady_clock::now();
         auto first=sparse;
         GroomSelfCollisionStats p1,s1;
@@ -1057,11 +1046,10 @@ void appearance() {
                p1.contacts==0 && s1.contacts==0 &&
                p1.pairChecks<=cfg.maxPairChecks &&
                s1.pairChecks<=cfg.maxPairChecks &&
-               segmentScratch.segments.size()==guideCount,
+               segmentScratch.position.size()==guideCount*2,
                "8192-guide sparse workload unexpectedly exceeded collision budgets");
-        const auto pCap=particleScratch.entries.capacity();
-        const auto sCap=segmentScratch.cells.capacity();
-        const auto segmentCap=segmentScratch.segments.capacity();
+        const auto pCap=particleScratch.position.capacity();
+        const auto sCap=segmentScratch.position.capacity();
         auto second=sparse;
         GroomSelfCollisionStats p2,s2;
         expect(GroomSelfCollision::resolve(second,cfg,p2,particleScratch) &&
@@ -1070,9 +1058,8 @@ void appearance() {
         expect(p1.pairChecks==p2.pairChecks &&
                s1.pairChecks==s2.pairChecks &&
                p1.contacts==p2.contacts && s1.contacts==s2.contacts &&
-               particleScratch.entries.capacity()==pCap &&
-               segmentScratch.cells.capacity()==sCap &&
-               segmentScratch.segments.capacity()==segmentCap,
+               particleScratch.position.capacity()==pCap &&
+               segmentScratch.position.capacity()==sCap,
                "8192-guide collision changed result or reallocated scratch");
         for(std::size_t i=0;i<guideCount;++i)
             expect(render::length(second[i].position[0]-sparse[i].root)<1.e-7f &&
@@ -1082,9 +1069,7 @@ void appearance() {
         const auto elapsed=std::chrono::duration<double,std::milli>(
             std::chrono::steady_clock::now()-start).count();
         std::cout<<"VIVID groom 8192 sparse x2 CPU ms="<<elapsed
-                 <<" particleEntries="<<particleScratch.entries.size()
-                 <<" segmentCells="<<segmentScratch.cells.size()
-                 <<" segmentPairs="<<segmentScratch.pairs.size()<<"\n";
+                 <<" points="<<particleScratch.position.size()<<"\n";
 
         // Every segment occupies the same small spatial region; the raw
         // candidate budget must skip this optional pass transactionally.
