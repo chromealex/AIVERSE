@@ -1,0 +1,20 @@
+// Objects in memory of their own that belong to code in Fledge, as C++ holds one (docs/fledge-in-engine.md, "Objects with state"): what such an object
+// makes goes with its room at once, and a loop in it that frees what it made does not free what somebody else kept while answering it.
+//
+//	o.room = rooms.room(0)
+//	rooms.inside(o.room, (door, a, b, at) => _make(o), gpu.nothing(), 0, 0, gpu.nothing())
+//	o.lies = rooms.door(rooms.here(), (what, a, b, at) => _answer(o, what, a, b, at)) // given to the object, which calls gpu.ask
+//
+// Keep the function values in a struct: C holds none of them. An owner whose object calls a function value answers in the memory of that object:
+// what it wants to keep it makes with `inside(own room, ...)`.
+link "gpu.c"
+
+extern fn room(bytes: long) -> ptr = "nemi_gpu_room"
+extern fn here() -> ptr = "nemi_gpu_room_here" // the memory in use now
+extern fn _end(room: ptr) -> int = "nemi_gpu_room_end"
+extern fn inside(room: ptr, f: fn(ptr, long, long, ptr) -> long, door: ptr, a, b: long, at: ptr) -> long = "nemi_gpu_inside"
+extern fn door(room: ptr, f: fn(int, long, long, ptr) -> long) -> ptr = "nemi_gpu_room_door"
+extern fn shut_door(door: ptr) = "nemi_gpu_room_door_end"
+
+// Everything in the room is gone after it.
+fn end(room: ptr) -> bool = _end(room)!=0
