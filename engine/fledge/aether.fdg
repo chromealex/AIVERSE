@@ -1,0 +1,83 @@
+// AETHER: smoke, poison and oxygen go from cell to cell of the world (libraries/include/nemilib/world/AetherEcs.h).
+use ecs
+use processes
+
+const CELL: long = 1000000000
+const DUCT: long = 10000000
+
+@c value struct GasCell {
+	smoke, toxin, oxygen: long
+	tick: u32
+	on: bool
+}
+
+@c value struct GasDuct {
+	source, target: ecs.Entity
+	most: long // goes through in a tick
+	one_way, on: bool
+}
+
+@c value struct GasFlux {
+	cell: ecs.Entity
+	smoke, toxin, oxygen: long
+	on: bool
+}
+
+// Whether a step may go. If so, `ways` gets the open ducts, by entity: room for two for each.
+fn ready(cells: ecs.Column[GasCell], ducts: ecs.Column[GasDuct], fluxes: int, ways: processes.Ways, many: [int], tick: long) -> int {
+	let n = len(cells.owner)
+	if n>8192||len(ducts.owner)>32768||fluxes>8192 { return processes.REFUSED }
+	var same = 0
+	for c in cells.data {
+		if !_cell(c) { return processes.REFUSED }
+		if long(c.tick)==tick { same += 1 }
+	}
+	let turn = processes.turn(same, n)
+	if turn!=processes.CHANGED { return turn }
+	for r in processes.in_order(ducts.owner) {
+		let d = ducts.data[r]
+		if !d.on { continue }
+		if !processes.within(d.most, DUCT) { return processes.REFUSED }
+		let a = ecs.row(cells, d.source)
+		let b = ecs.row(cells, d.target)
+		if a<0||b<0||a==b||!cells.data[a].on||!cells.data[b].on { continue }
+		_way(ways, many, a, b, d.most)
+		if !d.one_way { _way(ways, many, b, a, d.most) }
+	}
+	return turn
+}
+
+fn _way(ways: processes.Ways, many: [int], a, b: int, most: long) {
+	ways.from[many[0]] = a
+	ways.to[many[0]] = b
+	ways.cap[many[0]] = most
+	many[0] += 1
+}
+
+fn _cell(c: GasCell) -> bool = processes.within(c.smoke, CELL)&&processes.within(c.toxin, CELL)&&processes.within(c.oxygen, CELL)
+fn _rate(v: long) -> bool = processes.near(v, DUCT)
+
+// After `ready`, with its ways. `cells` are a copy.
+fn advance(cells: ecs.Column[GasCell], fluxes: ecs.Column[GasFlux], ways: processes.Ways, tick: long) -> bool {
+	let n = len(cells.owner)
+	let mass = array(3*n, long(0))
+	for i in 0..n {
+		mass[i] = cells.data[i].smoke
+		mass[n+i] = cells.data[i].toxin
+		mass[2*n+i] = cells.data[i].oxygen
+	}
+	if !processes.spread(mass, n, ways, [0, 0, 0]) { return false }
+	for r in processes.in_order(fluxes.owner) {
+		let f = fluxes.data[r]
+		if !f.on { continue }
+		if !_rate(f.smoke)||!_rate(f.toxin)||!_rate(f.oxygen) { return false }
+		let i = ecs.row(cells, f.cell)
+		if i<0||!cells.data[i].on { continue }
+		mass[i] += f.smoke
+		mass[n+i] += f.toxin
+		mass[2*n+i] += f.oxygen
+		if !processes.within(mass[i], CELL)||!processes.within(mass[n+i], CELL)||!processes.within(mass[2*n+i], CELL) { return false }
+	}
+	for i in 0..n { cells.data[i] = GasCell { smoke: mass[i], toxin: mass[n+i], oxygen: mass[2*n+i], tick: u32(tick), on: cells.data[i].on } }
+	return all(cells.data, c => _cell(c))
+}

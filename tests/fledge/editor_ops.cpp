@@ -26,11 +26,11 @@ void check(const std::string& got, const std::string& want) {
 
 int main() {
     std::set<std::string> names;
-    for (const char* group : {"balance", "battle", "branding", "building", "cloud", "curves", "documents", "fields", "fog", "fx", "haptics", "heat", "language", "lens", "light", "links", "map", "modeling", "mods", "motion", "net", "neural", "objects", "online", "overlay", "packages", "port", "project", "projects", "raid", "roads", "routes", "scenario", "schema", "scripts", "sound", "strategic", "terrain", "tiles", "ui", "voice", "water", "xr"})
+    for (const char* group : {"balance", "battle", "branding", "building", "cloud", "curves", "documents", "fields", "fog", "fx", "generator", "haptics", "heat", "language", "lens", "light", "links", "map", "modeling", "mods", "motion", "net", "neural", "objects", "online", "overlay", "packages", "planets", "port", "project", "projects", "raid", "roads", "routes", "scenario", "schema", "scripts", "sound", "strategic", "terrain", "tiles", "ui", "voice", "water", "xr"})
         for (const auto& op : fledge::editorOps(group)) {
             NEMI_TEST_CHECK(names.insert(op.name).second && !op.about.empty() && op.schema.starts_with("{"));
         }
-    NEMI_TEST_CHECK(names.size() == 409);
+    NEMI_TEST_CHECK(names.size() == 418);
     NEMI_TEST_CHECK(fledge::editorOps("none").empty());
 
     check(step("packages", "package_add", R"({"id":"stone@^1.0","force":true})"),
@@ -64,6 +64,19 @@ int main() {
     check(step("projects", "build_start", R"({"target":"web","protect":true,"markup":true})", R"({"dir":"/game"})"),
           "! protect: protected builds are Release-only (never with MARKUP / Debug)");
     check(step("projects", "build_start", R"({"target":"android","install":true})", R"({"dir":"/game"})"), R"({"ask":["game.build",["android","Release","--install"]]})");
+    check(step("terrain", "terrain_sculpt", R"({"body":"luna","op":"smooth","face":1,"x":2,"y":3.5})", R"({"dir":"/game","got":[{"scale":0}]})"),
+          R"({"ask":["planet.sculpt",{"body":"luna","op":"smooth","detail":false,"radius":4,"strength":0.5,"hardness":0.3,"seed":1,"face":1,"points":[[2,3.5]]}]})");
+    check(step("map", "terrain_paint", R"({"body":"luna","kind":"rock","dir":[0,1,0]})", R"({"dir":"/game"})"),
+          R"({"ask":["planet.paint",{"body":"luna","radius":3,"cell":"R","dir":[0,1,0]}]})");
+    const char* forest = R"({"dir":"/game","got":[{"mapPath":"m","revision":"4","forest":{"plants":[{"species":1,"key":1,"entity":"a"}]},"catalog":null}]})";
+    check(step("planets", "planet_forest_plant", R"({"mapPath":"m","expectedRevision":"4","species":1,"entity":"b"})", forest),
+          R"({"ask":["planet.plant",{"forest":{"plants":[{"species":1,"key":1,"entity":"a"},{"species":1,"key":2,"habit":"tree","entity":"b"}]},"catalog":null,"action":"plant"}]})");
+    check(step("planets", "planet_forest_remove", R"({"mapPath":"m","expectedRevision":"3","species":1,"key":1})", forest), "! Stale forest removal request");
+    check(step("generator", "map_generate", R"({"preset":"islands","seedText":"9223372036854775807","mode":"fixed"})", R"({"dir":"/game","got":[true]})"),
+          R"({"map":["generate","generated"],"value":[{"preset":"islands","seed":9223372036854775807,"players":2,"symmetry":"auto"},null],)"
+          R"x("note":"Генерация при старте матча: islands","result":{"ok":true,"summary":"Карта будет генерироваться при старте матча (islands)"}})x");
+    check(step("generator", "map_generate", R"({"preset":"islands","seedText":"9223372036854775808"})", R"({"dir":"/game"})"),
+          "! Seed must be a whole number between 0 and 9223372036854775807");
     check(step("links", "view_pick", "{}"), "! Open HTML5 Studio and connect its agent link to use this tool");
 
     // A secret is marked, so that the host does not put it into a command line.
