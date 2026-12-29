@@ -1,0 +1,66 @@
+// apps/battle/main.cpp. A reply contains the two streams without final line
+// breaks. The host writes nonempty streams and returns the status code.
+// GPU-TWIN and SIMD exempt for command dispatch and a single ordered report.
+use battle_commands as cli
+use battle_options
+use game/battle_duel_host
+use game/battle_load as battle
+use game/battle_project
+use game/rule_scripts
+use game_data as data
+use places
+
+fn _count(n: long) -> data.Node = data._plain(data.NUMBER, str(n))
+fn _number(x: f64, digits: int) -> data.Node = data._plain(data.NUMBER, places.text(x, digits))
+
+fn _json(r: battle.Result, line: str) -> str {
+	let j = data.new_object()
+	data.put(j, "matches", _count(r.matches))
+	data.put(j, "finished", _count(r.finished))
+	data.put(j, "consensus", _count(r.consensus))
+	data.put(j, "desyncs", _count(r.desyncs))
+	data.put(j, "rollbacks", _count(r.rollbacks))
+	data.put(j, "maxRollback", _count(r.max_rollback))
+	data.put(j, "aheadAvg", _number(r.ahead_avg, 2))
+	data.put(j, "aheadMax", _count(r.ahead_max))
+	data.put(j, "serverUpdateP99Ms", _number(r.update_ms[1], 3))
+	data.put(j, "serverCpuShare", _number(r.server_cpu_share, 4))
+	data.put(j, "upBytesPerSec", _number(r.up_bytes_per_sec, 0))
+	data.put(j, "downBytesPerSec", _number(r.down_bytes_per_sec, 0))
+	data.put(j, "corrections", _count(r.corrections))
+	data.put(j, "maxCorrection", _number(r.max_correction, 3))
+	data.put(j, "maxRawJump", _number(r.max_raw_jump, 3))
+	data.put(j, "maxDrawnJump", _number(r.max_drawn_jump, 3))
+	data.put(j, "summary", data.text_of(line))
+	return data.indented(j, 2)
+}
+
+fn report(r: battle.Result, json: bool) -> cli.BattleReply {
+	let line = battle.summary(r)
+	return cli.BattleReply {
+		code: r.desyncs!=0||r.finished<r.matches ? 1 : 0
+		out: json ? _json(r, line) : line
+		error: join(map(r.errors, why => "allocate: "+why), "\n")
+	}
+}
+
+fn _host(o: battle_options.LoadOptions, read: fn(str, str) -> str!, scripts: fn(str) -> rule_scripts.Scripts?) -> battle.Host! {
+	if o.project=="" { return battle_duel_host.host() }
+	let p = battle_project.load(file => read(o.project, file), o.map_file, "", o.rules_patch)?
+	return battle.unit(p, () => scripts(o.project))
+}
+
+// Arguments follow "load". The host resolves content names relative to the
+// selected project and supplies a separate compiled script instance per run.
+fn load(args: [str], read: fn(str, str) -> str!, scripts: fn(str) -> rule_scripts.Scripts?, random: fn([u8])) -> cli.BattleReply {
+	if let o = battle_options.load(args) {
+		if let h = _host(o, read, scripts) {
+			if let r = battle.run(o.config, h, random) { return report(r, o.json) } else why { return cli._error(why) }
+		} else why { return cli._error(why) }
+	} else why { return cli.BattleReply { code: 2, out: "", error: why } }
+}
+
+fn run(h: cli.BattleTools, cmd: str, args: [str], read: fn(str, str) -> str!, scripts: fn(str) -> rule_scripts.Scripts?) -> cli.BattleReply {
+	if cmd=="load" { return load(args, read, scripts, h.random) }
+	return cli.run(h, cmd, args)
+}
