@@ -48,26 +48,6 @@ struct GpuCandidate {
 };
 // Index of the GPU to use, -1 when none is usable. Equal candidates keep the driver's order. System takes the
 // first real GPU: a software rasterizer is never preferred over hardware.
-inline int chooseGpu(const std::vector<GpuCandidate>& gpus, GpuPreference pref) {
-    auto rank = [pref](GpuKind k) {
-        const bool low = pref == GpuPreference::LowPower;
-        switch (k) {
-            case GpuKind::Discrete: return low ? 3 : 4;
-            case GpuKind::Integrated: return pref == GpuPreference::HighPerformance ? 3 : 4;
-            case GpuKind::Virtual: return 2;
-            default: return 1;
-        }
-    };
-    int best = -1;
-    for (size_t i = 0; i < gpus.size(); ++i) {
-        if (!gpus[i].usable) continue;
-        if (best < 0) { best = int(i); continue; }
-        const GpuCandidate& a = gpus[i];
-        const GpuCandidate& b = gpus[size_t(best)];
-        const int ra = rank(a.kind), rb = rank(b.kind);
-        if (ra > rb || (ra == rb && pref == GpuPreference::HighPerformance && a.kind == b.kind && a.memoryBytes > b.memoryBytes)) best = int(i);
-    }
-    return best;
-}
+int chooseGpu(const std::vector<GpuCandidate>& gpus, GpuPreference pref);   // engine/fledge/gpu_choice.fdg
 
 } // namespace nemi::gfx
