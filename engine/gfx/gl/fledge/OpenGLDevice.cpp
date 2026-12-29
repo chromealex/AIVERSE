@@ -410,6 +410,8 @@ public:
 
     // ---- frames
     void beginFrame(int w, int h) override {
+        fbW_ = w;
+        fbH_ = h;
         op(GlOp_BEGIN_FRAME, w, h);
         tellAll();
     }

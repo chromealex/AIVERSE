@@ -1,7 +1,7 @@
 // Android: web requests and downloads into a file, which go on where they stopped, through Java's HttpURLConnection (the TLS of the system). The calls
 // are Fledge (engine/system/fledge/http_java.fdg); here are the threads, which attach themselves to the JavaVM that the platform layer hands over.
-#include "HttpRequest.h"
-#include "ThreadDownload.h"
+#include "engine/pack/http/HttpRequest.h"
+#include "engine/pack/http/ThreadDownload.h"
 
 #include "engine/system/fledge/Glue.h"
 

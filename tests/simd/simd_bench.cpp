@@ -7,7 +7,6 @@
 #include <functional>
 
 using namespace nemi;
-using nemi::simd::SimdBackend;
 using Clock=std::chrono::steady_clock;
 static uint32_t rng=12345u;
 static uint32_t next(){rng^=rng<<13u;rng^=rng>>17u;rng^=rng<<5u;return rng;}
@@ -16,13 +15,9 @@ static double medianUs(int runs,const std::function<void()>& fn){
     for(int r=0;r<runs;++r){auto s=Clock::now();fn();t.push_back(std::chrono::duration<double,std::micro>(Clock::now()-s).count());}
     std::sort(t.begin(),t.end());return t[t.size()/2];
 }
-static const SimdBackend kVector[]={SimdBackend::Sse2,SimdBackend::Avx2,SimdBackend::Neon,SimdBackend::Wasm128};
 static int bad=0;
-static void row(const char* kernel,const char* size,double before,SimdBackend be,double after){
-    std::printf("%s,%s,%.1f,%s,%.1f,%.2fx\n",kernel,size,before,nemi::simd::simdBackendName(be),after,before/after);
-}
 int main(){
-    std::printf("kernel,size,scalar_us,backend,simd_us,speedup\n");
+    std::printf("kernel,size,one_us,many_us,speedup\n");
     // SPATIUM flat query scan: 65536 boxes, AABB query and 6-plane frustum.
     {
         const uint32_t n=65536;std::vector<spatial::GpuBounds> b(n);
@@ -35,12 +30,9 @@ int main(){
                 for(int i=0;i<6;++i)for(int c=0;c<4;++c)p.planes[i][c]=pl[i][c];}
             std::vector<uint32_t> want,got;
             const double before=medianUs(15,[&]{want.clear();for(uint32_t i=0;i<n;++i)if(spatial::spatialVisibleSimd(b[i],p))want.push_back(i);});
-            for(auto be:kVector){
-                if(!nemi::simd::simdBackendAvailable(be))continue;
-                const double after=medianUs(15,[&]{got.clear();spatial::spatialQueryCollect(b,p,got,be);});
-                if(got!=want){++bad;std::printf("MISMATCH spatial %d %s\n",mode,nemi::simd::simdBackendName(be));}
-                row(mode==0?"spatium_query_aabb":"spatium_query_frustum6","65536",before,be,after);
-            }
+            const double after=medianUs(15,[&]{got.clear();spatial::spatialQueryCollect(b,p,got);});
+            if(got!=want){++bad;std::printf("MISMATCH spatial %d\n",mode);}
+            std::printf("%s,65536,%.1f,%.1f,%.2fx\n",mode==0?"spatium_query_aabb":"spatium_query_frustum6",before,after,before/after);
         }
     }
     return bad?1:0;

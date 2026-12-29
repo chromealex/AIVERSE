@@ -320,6 +320,7 @@ int main() {
         bool timerAvailable=false;
         for(uint64_t tag:{101u,102u}){
             dev->beginFrame(16,16);
+            require(dev->framebufferWidth()==16&&dev->framebufferHeight()==16,"size of the frame");
             const bool accepted=dev->timeGpuFrame(tag);
             if(accepted){
                 timerAvailable=true;

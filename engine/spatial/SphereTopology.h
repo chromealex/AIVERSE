@@ -1,11 +1,10 @@
 #pragma once
 #include "CubeSphere.h"
-#include "ExactIntegerMetric.h"
 #include "engine/fledge/Geodesic.h"
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 namespace nemi::spatial {
@@ -38,52 +37,25 @@ public:
     int64_t stepChord(int a, int b) const;
 };
 
-inline uint64_t sphereIsqrtU128(ExactU128 v) {   // floor(sqrt(v))
-    if (v.high == 0 && v.low < (uint64_t(1) << 52)) {
-        // Fast path: a double estimate, then exact integer correction, so the result is the same on every platform.
-        uint64_t r = uint64_t(std::sqrt(double(v.low)));
-        while (r * r > v.low) --r;
-        while ((r + 1) * (r + 1) <= v.low) ++r;
-        return r;
-    }
-    uint64_t r = 0;
-    for (int bit = 63; bit >= 0; --bit) {
-        const uint64_t c = r | (uint64_t(1) << bit);
-        if (exactMul64(c, c) <= v) r = c;
-    }
-    return r;
-}
-inline uint64_t sphereLength(int64_t x, int64_t y, int64_t z) {       // floor(|(x, y, z)|), |components| < 2^62
-    auto sq = [](int64_t a) { const uint64_t m = a < 0 ? uint64_t(-(a + 1)) + 1 : uint64_t(a); return exactMul64(m, m); };
-    return sphereIsqrtU128(exactAdd(exactAdd(sq(x), sq(y)), sq(z)));
-}
 // floor of the exact chord between two Q16 centres
-inline int64_t sphereCentreChord(const std::array<int32_t, 3>& p, const std::array<int32_t, 3>& q) {
-    return int64_t(sphereLength(int64_t(p[0]) - q[0], int64_t(p[1]) - q[1], int64_t(p[2]) - q[2]));
-}
+int64_t sphereCentreChord(const std::array<int32_t, 3>& p, const std::array<int32_t, 3>& q);
 inline int64_t SphereCellTopology::stepChord(int a, int b) const { return sphereCentreChord(cellCentre(a), cellCentre(b)); }
-// Twice the planar area of triangle (a, b, c) of Q16 points, in Q32 units.
-inline uint64_t sphereTriangleArea2(const std::array<int32_t, 3>& a, const std::array<int32_t, 3>& b, const std::array<int32_t, 3>& c) {
-    const int64_t ux = int64_t(b[0]) - a[0], uy = int64_t(b[1]) - a[1], uz = int64_t(b[2]) - a[2];
-    const int64_t vx = int64_t(c[0]) - a[0], vy = int64_t(c[1]) - a[1], vz = int64_t(c[2]) - a[2];
-    return sphereLength(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
-}
 
 class CubeSphereTopology final : public SphereCellTopology {
     CubeSphere cs_;
     std::vector<int64_t> area_;
 public:
     explicit CubeSphereTopology(int faceSize = 16) : cs_(faceSize) {
-        area_.resize(size_t(cs_.cellCount()));
+        std::vector<std::array<int32_t, 3>> corners;
+        corners.reserve(size_t(cs_.cellCount()) * 4);
         for (int id = 0; id < cs_.cellCount(); ++id) {
             const SphereCell c = cs_.cell(id);
-            auto corner = [&](int i, int j) {
+            for (const auto [i, j] : {std::pair{0, 0}, {1, 0}, {1, 1}, {0, 1}}) {
                 const Vec3 d = cs_.cornerDir(c.face, c.x + i, c.y + j);
-                return std::array<int32_t, 3>{int32_t(q16(d.x)), int32_t(q16(d.y)), int32_t(q16(d.z))};
-            };
-            const auto p00 = corner(0, 0), p10 = corner(1, 0), p11 = corner(1, 1), p01 = corner(0, 1);
-            area_[size_t(id)] = int64_t((sphereTriangleArea2(p00, p10, p11) + sphereTriangleArea2(p00, p11, p01)) / 2);
+                corners.push_back({int32_t(q16(d.x)), int32_t(q16(d.y)), int32_t(q16(d.z))});
+            }
         }
+        area_ = fledge::sphereQuadAreas(corners);
     }
     const CubeSphere& cubeSphere() const { return cs_; }
     int cellCount() const override { return cs_.cellCount(); }
@@ -110,9 +82,6 @@ public:
 private:
     int n_;
     fledge::Geodesic made_;                                    // built in Fledge (engine/fledge/geodesic.fdg)
-    static int64_t dot(const std::array<int32_t, 3>& a, const std::array<int64_t, 3>& d) {
-        return int64_t(a[0]) * d[0] + int64_t(a[1]) * d[1] + int64_t(a[2]) * d[2];
-    }
 public:
     explicit GeodesicSphere(int frequency = 8)
         : n_(std::clamp(frequency, 1, kMaxFrequency)), made_(fledge::geodesicSphere(n_)) {}
@@ -125,37 +94,8 @@ public:
         return c;
     }
     int64_t cellArea(int cell) const override { return made_.areas[size_t(cell)]; }
-    // Direction reduced so every component is below 2^24 (exact dots); the GPU twin does the same.
-    static std::array<int64_t, 3> reduceDir(Vec3 d) {
-        std::array<int64_t, 3> r{q16(d.x), q16(d.y), q16(d.z)};
-        auto big = [&] { for (auto x : r) if (x >= (int64_t(1) << 24) || x <= -(int64_t(1) << 24)) return true; return false; };
-        while (big()) for (auto& x : r) x >>= 1;                   // arithmetic shift (floor), as on the GPU
-        return r;
-    }
-    // isqrt(cells) / 2 + 16, the same integer formula on the GPU
-    static uint32_t walkLimit(uint32_t cells) {
-        uint32_t r = uint32_t(std::sqrt(double(cells)));
-        while (uint64_t(r) * r > cells) --r;
-        while (uint64_t(r + 1) * (r + 1) <= cells) ++r;
-        return r / 2 + 16;
-    }
-    int cellFromDir(Vec3 dir) const override {
-        const auto d = reduceDir(dir);
-        int face = 0;int64_t best = dot(made_.faceCentres[0], d);
-        for (int f = 1; f < 20; ++f) { const int64_t s = dot(made_.faceCentres[size_t(f)], d); if (s > best) { best = s; face = f; } }
-        uint32_t cur = made_.faceStarts[size_t(face)];
-        int64_t cd = dot(made_.centres[cur], d);
-        for (uint32_t step = 0, limit = walkLimit(uint32_t(made_.centres.size())); step < limit; ++step) {
-            uint32_t next = cur;int64_t nd = cd;
-            for (uint32_t j = made_.first[cur]; j < made_.first[cur + 1]; ++j) {
-                const uint32_t u = made_.next[j];const int64_t s = dot(made_.centres[u], d);
-                if (s > nd || (s == nd && u < next)) { next = u; nd = s; }
-            }
-            if (next == cur) break;
-            cur = next;cd = nd;
-        }
-        return int(cur);
-    }
+    // Any length: it is halved until every component is below 2^24 (exact dots); the GPU twin does the same.
+    int cellFromDir(Vec3 dir) const override { return fledge::sphereCellUnder(made_, {q16(dir.x), q16(dir.y), q16(dir.z)}); }
     const std::vector<std::array<int32_t, 3>>& centres() const { return made_.centres; }
     const std::vector<uint32_t>& neighbourFirst() const { return made_.first; }
     const std::vector<uint32_t>& neighbourList() const { return made_.next; }
