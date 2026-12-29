@@ -39,6 +39,8 @@
 #include "apps/studio-native/StudioHumanLookDocument.h"
 #include "apps/studio-native/StudioGameInput.h"
 #include "apps/studio-native/StudioMarkupDraft.h"
+#include "apps/editor/fledge/EditorOps.h"
+#include "apps/editor/fledge/StudioPanels.h"
 #include "apps/studio-native/StudioMarkupHistory.h"
 #if !defined(NDEBUG) && __has_include("StudioMarkupBuildIdentity.generated.h")
 #include "StudioMarkupBuildIdentity.generated.h"
@@ -314,17 +316,6 @@ std::string lowerExt(const fs::path& p) {
 bool finite(std::initializer_list<double> values) {
     for (double v : values) if (!std::isfinite(v)) return false;
     return true;
-}
-const std::set<std::string>& documentChangingMethods() {
-    static const std::set<std::string> methods = {
-        "studio.openMap", "studio.newMap", "studio.entityCreate", "studio.entityDelete", "studio.entityDuplicate",
-        "studio.mapPropertiesSet", "studio.mapPlayer", "studio.mapArea", "studio.mapRegionName", "studio.setProperty", "studio.save", "studio.undo", "studio.redo", "studio.nereidFlowSet",
-        "studio.planetForestPlant", "studio.planetForestMove", "studio.planetForestSet", "studio.renderLightingSet", "studio.lightingSet", "studio.lightAdd", "studio.lightUpdate", "studio.lightDelete",
-        "studio.materialPatch", "studio.materialCreate", "studio.buildingPublishMaterial", "studio.setProperties", "studio.componentAdd",
-        "studio.componentRemove", "studio.entityMove", "studio.entitiesAssign", "studio.entitiesDelete", "studio.entitiesDuplicate",
-        "studio.assetPlace", "studio.worldProcessAreaSet", "studio.worldProcessAreaBatchMove", "studio.worldProcessAreaBatchResize", "studio.entityFlags", "studio.rulesSet", "studio.rulesDocumentSave", "studio.entitiesAlign", "studio.historyJump",
-        "studio.projectHistoryStep", "studio.assetMetaPatch", "studio.assetHistoryStep", "studio.assetTransferCommit", "studio.assetDelete", "studio.assetFolderCreate", "studio.assetTrashApply", "studio.assetHistoryResetApply", "studio.agentHistoryStep", "studio.agentUndoAll", "studio.agentBatchApply"};
-    return methods;
 }
 } // namespace
 
@@ -7376,7 +7367,7 @@ void StudioHost::afterSessionReply(const Json& req, const Json& reply) {
         sendEvent("material.preview", req["params"].getStr("name"));
     }
     if(method=="studio.assetMetaPatch"||method=="studio.assetHistoryStep"||method=="studio.assetTransferCommit"||method=="studio.assetDelete"||method=="studio.assetFolderCreate"||method=="studio.assetTrashApply"||method=="studio.assetHistoryResetApply"||method=="studio.agentBatchApply"||(method=="studio.agentHistoryStep"&&req["params"].getStr("scope")=="assets"))sendEvent("assets.changed", "");
-    if (documentChangingMethods().count(method) || (method=="studio.projectRule" && req["params"].has("value")) || ((method == "studio.op" || method == "studio.contextAction") && reply["result"].getBool("changed")))
+    if (fledge::studioRequestChanges(method) || (method=="studio.projectRule" && req["params"].has("value")) || ((method == "studio.op" || method == "studio.contextAction") && reply["result"].getBool("changed")))
         sendEvent("document.changed", "");
 }
 Json StudioHost::openInstalledPreviewPackage(const Json& params){
@@ -7484,99 +7475,57 @@ void StudioHost::closePreviewWebView(StudioPreviewWebOwners::View sender){
     }
 }
 namespace {
+// What a page may ask of a preview is checked in apps/editor/fledge/studio_preview.fdg; the messages for the page come from there.
+Json previewStep(const char* name,const Json& asked){
+    try{return fledge::editorStep("studio_preview",name,asked)["result"];}
+    catch(const std::runtime_error& e){throw std::invalid_argument(e.what());}
+}
 StudioHost::PreviewId readPreviewId(const Json& p,const char* key){
-            const auto v=p.getStr(key);
-            if(!p[key].isString()||v.empty()||v.size()>16||v.find_first_not_of("0123456789")!=std::string::npos)
-                throw std::invalid_argument("Invalid preview session id");
-            const auto id=std::stoull(v);
-            if(!id||id>9007199254740991ULL)throw std::invalid_argument("Invalid preview session id");
-            return id;
+    Json asked=Json::object();asked.set("id",p[key]);
+    return StudioHost::PreviewId(previewStep("id",asked).toDouble());
 }
 StudioHost::PreviewCamera readPreviewCamera(const Json& p){
-            const auto& c=p["camera"];
-            if(!c.isObject())throw std::invalid_argument("Preview camera required");
-            StudioHost::PreviewCamera out;
-            auto number=[&](const char* key){
-                if(!c[key].isNumber())throw std::invalid_argument("Invalid preview camera field");
-                const auto n=c[key].toDouble();
-                if(!std::isfinite(n)||std::abs(n)>1000000)throw std::invalid_argument("Invalid preview camera extent");
-                return n;
-            };
-            out.x=number("x");out.y=number("y");out.z=number("z");out.distance=number("distance");
-            out.yaw=number("yaw");out.pitch=number("pitch");
-            if(c["ortho"].type()!=Json::Type::Bool)throw std::invalid_argument("Invalid preview projection");
-            out.ortho=c.getBool("ortho");
-            return out;
+    Json asked=Json::object();asked.set("camera",p["camera"]);
+    const auto c=previewStep("camera",asked);
+    StudioHost::PreviewCamera out;
+    out.x=c["x"].toDouble();out.y=c["y"].toDouble();out.z=c["z"].toDouble();out.distance=c["distance"].toDouble();
+    out.yaw=c["yaw"].toDouble();out.pitch=c["pitch"].toDouble();out.ortho=c.getBool("ortho");
+    return out;
 }
-
-platform::Key previewDomKey(const std::string& code){
+platform::Key previewKey(int place){
     using K=platform::Key;
-    if(code.size()==4&&code.rfind("Key",0)==0&&code[3]>='A'&&code[3]<='Z')return K(int(K::A)+code[3]-'A');
-    if(code=="ShiftLeft")return K::LeftShift;
-    if(code=="ShiftRight")return K::RightShift;
-    return K::Unknown;
+    return place<0?K::Unknown:place<26?K(int(K::A)+place):place==26?K::LeftShift:K::RightShift;
 }
+platform::Key previewDomKey(const std::string& code){return previewKey(fledge::studioPreviewKey(code));}
 std::vector<StudioPreviewInput::Sample> readPreviewInput(const Json& p){
-    const auto& samples=p["samples"];
-    if(samples.type()!=Json::Type::Array||samples.size()>64)throw std::invalid_argument("Invalid preview input batch");
+    StudioPreviewInput::Pad shape;
+    Json asked=Json::object(),layout=Json::array();
+    layout.push(Json::number(int64_t(shape.axes.size())));layout.push(Json::number(int64_t(shape.buttons.size())));
+    asked.set("samples",p["samples"]);asked.set("layout",std::move(layout));
+    const auto samples=previewStep("samples",asked);
     std::vector<StudioPreviewInput::Sample> out;
     for(const auto& item:samples.items()){
-        if(!item.isObject()||item["cancel"].type()!=Json::Type::Bool)throw std::invalid_argument("Invalid preview input sample");
-        StudioPreviewInput::Sample s;s.cancel=item.getBool("cancel");
-        if(s.cancel){out.push_back(s);continue;}
-        auto number=[&](const char* k){if(!item[k].isNumber())throw std::invalid_argument("Invalid preview input field");return item[k].toDouble();};
-        const double buttons=number("buttons");
-        if(!std::isfinite(buttons)||buttons<0||buttons>7||std::floor(buttons)!=buttons)throw std::invalid_argument("Invalid preview buttons");
-        s.buttons=unsigned(buttons);s.dx=number("dx");s.dy=number("dy");s.wheel=number("wheel");s.height=number("height");s.seconds=number("seconds");
-        const auto& keys=item["keys"];
-        if(keys.type()!=Json::Type::Array||keys.size()>32)throw std::invalid_argument("Invalid preview input keys");
-        for(const auto& key:keys.items()){
-            if(!key.isString())throw std::invalid_argument("Invalid preview key");
-            const auto code=previewDomKey(key.str());
-            if(code==platform::Key::Unknown)throw std::invalid_argument("Unsupported preview key");
-            s.keys[size_t(code)]=true;
-        }
+        auto& s=out.emplace_back();
+        s.cancel=item.getBool("cancel");
+        if(s.cancel)continue;
+        s.buttons=unsigned(item.getInt("buttons"));
+        s.dx=item["dx"].toDouble();s.dy=item["dy"].toDouble();s.wheel=item["wheel"].toDouble();
+        s.height=item["height"].toDouble();s.seconds=item["seconds"].toDouble();
+        for(const auto& key:item["keys"].items())s.keys[size_t(previewKey(int(key.toDouble())))]=true;
         if(item.has("touch")){
             const auto& t=item["touch"];
-            if(!t.isObject()||!t["id"].isNumber()||!t["x"].isNumber()||!t["y"].isNumber())
-                throw std::invalid_argument("Invalid preview touch");
-            StudioPreviewInput::Touch touch;
-            const auto phase=t.getStr("phase");
-            using P=StudioPreviewInput::Touch::Phase;
-            if(phase=="begin")touch.phase=P::Begin;
-            else if(phase=="move")touch.phase=P::Move;
-            else if(phase=="end")touch.phase=P::End;
-            else if(phase=="cancel")touch.phase=P::Cancel;
-            else throw std::invalid_argument("Unknown preview touch phase");
-            const double id=t["id"].toDouble();
-            if(!std::isfinite(id)||id<0||id>2147483647||std::floor(id)!=id)
-                throw std::invalid_argument("Invalid preview touch ID");
-            touch.id=int64_t(id);touch.x=t["x"].toDouble();touch.y=t["y"].toDouble();s.touch=touch;
+            auto& touch=s.touch.emplace();
+            touch.phase=StudioPreviewInput::Touch::Phase(t.getInt("phase"));
+            touch.id=int64_t(t["id"].toDouble());touch.x=t["x"].toDouble();touch.y=t["y"].toDouble();
         }
-        if(item.has("nativePad")){
-            if(item["nativePad"].type()!=Json::Type::Bool||item.has("pad"))throw std::invalid_argument("Invalid native pad request");
-            s.nativePad=item.getBool("nativePad");
-        }
+        s.nativePad=item.getBool("nativePad");
         if(item.has("pad")){
-            const auto& p=item["pad"];
-            if(!p.isObject()||p["connected"].type()!=Json::Type::Bool)throw std::invalid_argument("Invalid preview pad");
-            StudioPreviewInput::Pad pad;pad.connected=p.getBool("connected");
-            if(pad.connected){
-                const auto& axes=p["axes"];const auto& buttons=p["buttons"];
-                if(!axes.isArray()||axes.size()!=pad.axes.size()||!buttons.isArray()||buttons.size()!=pad.buttons.size())
-                    throw std::invalid_argument("Invalid preview pad layout");
-                for(size_t i=0;i<pad.axes.size();++i){
-                    if(!axes[i].isNumber())throw std::invalid_argument("Invalid preview pad axis");
-                    pad.axes[i]=axes[i].toDouble();
-                }
-                for(size_t i=0;i<pad.buttons.size();++i){
-                    if(!buttons[i].isNumber())throw std::invalid_argument("Invalid preview pad button");
-                    pad.buttons[i]=buttons[i].toDouble();
-                }
-            }
-            s.pad=pad;
+            auto& pad=s.pad.emplace();
+            pad.connected=item["pad"].getBool("connected");
+            const auto& axes=item["pad"]["axes"];const auto& buttons=item["pad"]["buttons"];
+            for(size_t i=0;pad.connected&&i<pad.axes.size();++i)pad.axes[i]=axes[i].toDouble();
+            for(size_t i=0;pad.connected&&i<pad.buttons.size();++i)pad.buttons[i]=buttons[i].toDouble();
         }
-        out.push_back(s);
     }
     return out;
 }
@@ -7670,15 +7619,9 @@ Json StudioHost::dispatchPreviewOperation(PreviewId owner,PreviewId id,const std
             else if(action=="close"){
                 closePreviewSession(owner,id);
             }else if(action=="submit"){
-                const auto dimension=[&](const char* key){
-                    const auto n=p[key].toDouble();
-                    if(!p[key].isNumber()||!std::isfinite(n)||n<2||n>512||std::floor(n)!=n)
-                        throw std::invalid_argument("Preview bridge dimensions must be integer 2..512");
-                    return int(n);
-                };
-                const int w=dimension("width"),h=dimension("height");
-                // Limit the encoded reply to one bounded image per request.
-                if(w*h>384*384)throw std::invalid_argument("Preview bridge pixel budget exceeded");
+                Json asked=Json::object();asked.set("width",p["width"]);asked.set("height",p["height"]);
+                const auto size=previewStep("size",asked);
+                const int w=int(size[0].toDouble()),h=int(size[1].toDouble());
                 auto& binding=requirePreviewBinding(owner,id);
                 const auto now=std::chrono::steady_clock::now();
                 std::optional<PreviewId> ticket;

@@ -20,6 +20,7 @@ use build_settings as asks
 use build_window
 use building_ops
 use building_requests
+use building_rooms
 use cell_rows
 use cells as layers
 use cloud_ops
@@ -48,13 +49,18 @@ use process_drag
 use scene_marks
 use studio_forms
 use studio_inspector
+use studio_map
+use studio_overlays
+use studio_preview
 use studio_telemetry
+use studio_tools
 use launch_look
 use launch_screens as launch
 use lens_ops
 use light_ops
 use map_check
 use map_tiles
+use markup_records
 use markup_words
 use material_rules
 use motion_ops
@@ -1515,6 +1521,9 @@ fn _ops(group: str) -> [ops.Op] {
 		"scene_marks" => scene_marks.table()
 		"studio_forms" => studio_forms.table()
 		"studio_inspector" => studio_inspector.table()
+		"studio_map" => studio_map.table()
+		"studio_overlays" => studio_overlays.table()
+		"studio_preview" => studio_preview.table()
 		"studio_telemetry" => studio_telemetry.table()
 		"material_rules" => material_rules.table()
 		"asset_repairs" => asset_repairs.table()
@@ -1557,6 +1566,39 @@ fn _ops(group: str) -> [ops.Op] {
 @export(nemi_editor_fdg_building_step) fn building_step(name: str, texts: [u8], spots: [int], second: int, rows: [int]) -> [str]! {
 	return _step(building_requests.table(), name, texts, spots, second, [], rows)
 }
+
+// The same for the rooms of a building (building_rooms.fdg).
+@export(nemi_editor_fdg_rooms_step) fn rooms_step(name: str, texts: [u8], spots: [int], rows: [int]) -> [str]! {
+	return _step(building_rooms.table(), name, texts, spots, 0, [], rows)
+}
+
+// Records of the MARKUP history (markup_records.fdg).
+@export(nemi_editor_fdg_markup_record) fn markup_record(surface: str, text, picture, second: [u8]) -> [u8]! {
+	return markup_records.encode(surface, text, picture, second)
+}
+
+@export(nemi_editor_fdg_markup_parts) fn markup_parts(record: [u8]) -> markup_records.Parts! {
+	return markup_records.decode(record)
+}
+
+@export(nemi_editor_fdg_markup_is_id) fn markup_is_id(id: str) -> bool = markup_records.is_id(id)
+
+@export(nemi_editor_fdg_markup_summary) fn markup_summary(text: str) -> str = markup_records.summary(text)
+
+// The panels of Studio (studio_tools.fdg).
+@export(nemi_editor_fdg_panel_ops) fn panel_ops(panel: str) -> [str] = studio_tools.of_panel(panel)
+
+@export(nemi_editor_fdg_panel_op_allowed) fn panel_op_allowed(op: str) -> bool = studio_tools.is_allowed(op)
+
+@export(nemi_editor_fdg_panel_op_reads) fn panel_op_reads(op: str) -> bool = studio_tools.only_reads(op)
+
+@export(nemi_editor_fdg_preview_key) fn preview_key(code: str) -> int = studio_preview.key_of(code)
+
+@export(nemi_editor_fdg_request_changes) fn request_changes(method: str) -> bool = studio_tools.changes_document(method)
+
+@export(nemi_editor_fdg_panel_op_label) fn panel_op_label(op: str) -> str = studio_tools.label(op)
+
+@export(nemi_editor_fdg_quoted_files) fn quoted_files(text: str) -> [str] = studio_tools.quoted_files(text)
 
 fn _step(table: [ops.Op], name: str, texts: [u8], spots: [int], second: int, file: [u8], rows: [int]) -> [str]! {
 	for op in table {

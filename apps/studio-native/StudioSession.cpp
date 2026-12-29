@@ -112,6 +112,8 @@ Json templateJson(const editor::TemplateInfo& t) {
     if(!t.previewUrl.empty())o.set("preview",str(t.previewUrl));
     return o;
 }
+// Map properties, players and the names of steps: apps/editor/fledge/studio_map.fdg.
+Json mapStep(const char* name, const Json& params) { return fledge::editorStep("studio_map", name, params)["result"]; }
 Json inspectorStep(const char* name, const Json& params) { return fledge::editorStep("studio_inspector", name, params)["result"]; }
 std::string nodeId(const editor::MapDoc& map,const editor::DocumentEntityRef& ref) { return studioDocumentId(map,ref); }
 // Resolve native picker/CLI inputs before locating the project-local journal.
@@ -832,110 +834,37 @@ Json StudioSession::mapProperties(const Json& params,bool write) {
             selectOnly(nodeId(doc,editor::DocumentEntityRef::mapEntity(index)));
             return snapshot();
         }
-        if(patch.has("removeRoad")){
-            const auto& index=patch["removeRoad"];
-            if(patch.size()!=1 || data.worldSpace || !index.isNumber() || index.toDouble()<0 ||
-               index.toDouble()>=data.roads.size() || index.toDouble()!=std::floor(index.toDouble()))
-                throw std::runtime_error("Invalid movement road");
-            doc.removeRoad(size_t(index.integer()));
-            return snapshot();
-        }
-        if(patch.has("appendScenario")){
-            const auto& change=patch["appendScenario"];
-            const auto group=change.getStr("group");
-            const auto& value=change["value"];
-            if(patch.size()!=1 || data.worldSpace || (group!="waves" && group!="triggers") ||
-               !value.isObject() || (data.extra.has(group) && !data.extra[group].isArray()))
-                throw std::runtime_error("Invalid map scenario record");
-            if(group=="triggers"){
-                const auto id=value.getStr("id");
-                if(id.empty())throw std::runtime_error("Missing trigger ID");
-                for(const auto& row:data.extra[group].items())
-                    if(row.getStr("id")==id)throw std::runtime_error("Trigger ID already exists");
-            }
-            doc.beginEdit();
-            if(!data.extra.has(group))data.extra.set(group,Json::array());
-            data.extra.member(group).push(value);
-            return snapshot();
-        }
+        Json now=Json::object(),size=Json::array();
+        now.set("name",str(data.name));now.set("world",Json::fromBool(data.worldSpace));now.set("planet",Json::fromBool(data.planet()));
+        size.push(num(data.w));size.push(num(data.h));
+        now.set("size",std::move(size));now.set("maxSize",num(game::kMaxMapSize));now.set("roads",num(int64_t(data.roads.size())));
+        now.set("roadsOnly",Json::fromBool(data.roadsOnly));now.set("victory",data.extra["victory"]);
+        if(patch.has("appendScenario") || patch.has("scenarioRecord"))for(const char* group:{"waves","triggers"})
+            if(data.extra.has(group))now.set(group,data.extra[group]);
         if(patch.has("extraBlock")){
-            const auto& block=patch["extraBlock"];
-            const auto key=block.getStr("key");
-            const bool remove=block.getBool("remove");
-            if(patch.size()!=1 || !inspectableMapBlock(data,key) || (remove ? block.has("text") : !block["text"].isString()))
-                throw std::runtime_error("Invalid map block change");
-            const auto value=remove?Json{}:Json::parse(block.getStr("text"));
-            const auto& source=data.extra[key];
-            if(block.has("index")){
-                const auto& index=block["index"];
-                if(!source.isArray() || !index.isNumber() || index.toDouble()!=index.integer() ||
-                   index.integer()<0 || size_t(index.integer())>=source.size())
-                    throw std::runtime_error("Invalid map block entry");
-                const size_t i=size_t(index.integer());
-                if(remove || source[i]!=value){
-                    doc.beginEdit();
-                    auto& array=data.extra.member(key);
-                    if(remove)array.eraseAt(i);
-                    else array.at(i)=value;
-                }
-            } else if(remove || source!=value){
-                doc.beginEdit();
-                if(remove)data.extra.erase(key);
-                else data.extra.set(key,value);
-            }
-            return snapshot();
+            const auto key=patch["extraBlock"].getStr("key");
+            if(inspectableMapBlock(data,key))now.set("block",data.extra[key]);
         }
-        if(patch.has("scenarioRecord")){
-            const auto& record=patch["scenarioRecord"];
-            const auto group=record.getStr("group");
-            const auto& index=record["index"];
-            const bool remove=record.getBool("remove");
-            const bool validAction=remove ? !record.has("value") : record["value"].isObject();
-            if(data.worldSpace || patch.size()!=1 || (group!="waves" && group!="triggers") ||
-               !index.isNumber() || index.toDouble()!=index.integer() || index.integer()<0 ||
-               !data.extra[group].isArray() || size_t(index.integer())>=data.extra[group].size() || !validAction)
-                throw std::runtime_error("Invalid map scenario record");
-            auto& current=data.extra.member(group).at(size_t(index.integer()));
-            if(!remove && group=="triggers" && current["id"]!=record["value"]["id"]){
-                const auto id=record["value"].getStr("id");
-                if(id.empty())throw std::runtime_error("Missing trigger ID");
-                for(const auto& row:data.extra[group].items())
-                    if(row.getStr("id")==id)throw std::runtime_error("Trigger ID already exists");
-            }
-            if(remove){
-                doc.beginEdit();
-                data.extra.member(group).eraseAt(size_t(index.integer()));
-            } else if(current!=record["value"]){
-                doc.beginEdit();
-                data.extra.member(group).at(size_t(index.integer()))=record["value"];
-            }
-            return snapshot();
+        Json asked=Json::object();
+        asked.set("changes",patch);asked.set("now",std::move(now));
+        const Json todo=mapStep("change",asked);
+        if(todo.has("road"))doc.removeRoad(size_t(todo["road"].integer()));
+        if(todo.has("block")){
+            doc.beginEdit();
+            if(todo["value"].isNull() && !todo.getBool("kept"))data.extra.erase(todo.getStr("block"));
+            else data.extra.set(todo.getStr("block"),todo["value"]);
         }
-        for(const auto& [key,value]:patch.members()){
-            if(key=="name" && value.isString() && !value.str().empty())continue;
-            if(data.worldSpace)throw std::runtime_error("Unsupported world-space scene property: "+key);
-            if(key=="roadsOnly" && value.type()==Json::Type::Bool)continue;
-            if(key=="victory" && (value.isNull() || value.isObject()))continue;
-            if(key=="size" && value.isArray() && value.size()==2 && !data.planet()){
-                const auto valid=[](const Json& n){return n.isNumber() && n.toDouble()>=8 && n.toDouble()<=game::kMaxMapSize && n.toDouble()==n.integer();};
-                if(valid(value[0]) && valid(value[1]))continue;
-            }
-            throw std::runtime_error("Invalid map property: "+key);
-        }
-        const bool resize=patch.has("size") && (patch["size"][0].integer()!=data.w || patch["size"][1].integer()!=data.h);
-        const bool victory=patch.has("victory") && (patch["victory"].isNull()?data.extra.has("victory"):patch["victory"]!=data.extra["victory"]);
-        if(resize || victory || (patch.has("name") && patch.getStr("name")!=data.name) ||
-           (patch.has("roadsOnly") && patch.getBool("roadsOnly")!=data.roadsOnly)){
-            if(resize)doc.resize(int(patch["size"][0].integer()),int(patch["size"][1].integer()));
+        if(const auto& set=todo["set"];set.isObject()){
+            if(set.has("size"))doc.resize(int(set["size"][0].integer()),int(set["size"][1].integer()));
             else doc.beginEdit();
-            if(patch.has("name")){
-                data.name=patch.getStr("name");
-                if(data.worldSpace)data.extra.set("name",patch["name"]);
+            if(set.has("name")){
+                data.name=set.getStr("name");
+                if(data.worldSpace)data.extra.set("name",set["name"]);
             }
-            if(patch.has("roadsOnly"))data.roadsOnly=patch.getBool("roadsOnly");
-            if(victory){
-                if(patch["victory"].isNull())data.extra.erase("victory");
-                else data.extra.set("victory",patch["victory"]);
+            if(set.has("roadsOnly"))data.roadsOnly=set.getBool("roadsOnly");
+            if(set.has("victory")){
+                if(set["victory"].isNull())data.extra.erase("victory");
+                else data.extra.set("victory",set["victory"]);
             }
         }
         return snapshot();
@@ -991,20 +920,9 @@ Json StudioSession::mapProperties(const Json& params,bool write) {
         out.set("roadIndex",std::move(roads));
     }
     if(params.getBool("scenarioIndex")){
-        Json records=Json::array();
-        for(const auto* group:{"waves","triggers"}){
-            const bool wave=std::string(group)=="waves";
-            const auto& rows=data.extra[group];
-            for(size_t i=0;i<rows.items().size();++i){
-                Json item=Json::object();
-                item.set("kind",str(wave?"wave":"trigger"));
-                item.set("index",num(int64_t(i)));
-                item.set("name",str(wave?"Wave "+std::to_string(i+1)+(rows[i]["time"].isNumber()?" · "+rows[i]["time"].dump(-1)+" s":""):
-                    rows[i].getStr("id","Trigger "+std::to_string(i+1))));
-                records.push(std::move(item));
-            }
-        }
-        out.set("scenarioIndex",std::move(records));
+        Json groups=Json::object();
+        for(const char* group:{"waves","triggers"})groups.set(group,data.extra[group]);
+        out.set("scenarioIndex",mapStep("scenario",groups));
     }
     if(params.has("scenarioGroup")){
         const auto group=params.getStr("scenarioGroup");
@@ -1068,45 +986,14 @@ Json StudioSession::mapPlayer(const Json& params){
     const auto& data=ws_.map.data;
     if(ws_.project.dir.empty() || data.worldSpace || !sameDocumentScope(params["scope"],graphDocumentScope()))
         throw std::runtime_error("Map changed. Reload the player list.");
-    const auto action=params.getStr("action");
-    const int count=int(data.players.size());
-    const int slot=params.getInt("slot");
-    if(!params["slot"].isNumber() || params["slot"].toDouble()!=slot || slot<1 ||
-       (action=="add" ? slot!=count+1 || count>=16 : slot>count))
-        throw std::runtime_error("Invalid player slot");
-    Json args=Json::object();
-    if(action=="edit"){
-        const auto& changes=params["changes"];
-        if(!changes.isObject() || changes.members().empty())throw std::runtime_error("Expected player changes");
-        for(const auto& [key,value]:changes.members()){
-            if(key=="name" && value.isString())continue;
-            if(key=="team" && value.isNumber() && value.toDouble()>=std::numeric_limits<int>::min() &&
-               value.toDouble()<=std::numeric_limits<int>::max() && value.toDouble()==value.integer())continue;
-            if(key=="waves" && value.type()==Json::Type::Bool)continue;
-            if(key=="faction" && value.isString() && (value.str().empty() || std::any_of(ws_.project.rules.factions.begin(),
-               ws_.project.rules.factions.end(),[&](const auto& f){return f.id==value.str();})))continue;
-            if(key=="start"){
-                const auto coord=[](const Json& v){return v.isNumber() && std::isfinite(float(v.toDouble()));};
-                if(value.isNull() || (!data.planet() && value.isArray() && value.size()==2 && coord(value[0]) && coord(value[1])))continue;
-                if(data.planet() && value.isObject())continue; // player_set validates body, face and bounds before opening an edit.
-            }
-            if(key=="resources" && value.isObject()){
-                for(const auto& [id,amount]:value.members()){
-                    if(!amount.isNumber() || !(amount.toDouble()>=0 && amount.toDouble()<=1e6) ||
-                       std::none_of(ws_.project.rules.resources.begin(),ws_.project.rules.resources.end(),
-                         [&](const auto& r){return r.id==id && r.kind!=game::ResourceKind::Capacity;}))
-                        throw std::runtime_error("Invalid starting resource: "+id);
-                }
-                continue;
-            }
-            throw std::runtime_error("Invalid player property: "+key);
-        }
-        args=changes;
-    }else if(action=="remove"){
-        if(count<=2)throw std::runtime_error("Keep at least two player slots");
-    }else if(action!="add")throw std::runtime_error("Unknown player action");
-    args.set("player",num(slot));
-    const auto result=ws_.call(action=="remove"?"player_remove":"player_set",args,"studio");
+    Json asked=params,now=Json::object(),factions=Json::array(),resources=Json::array();
+    for(const auto& f:ws_.project.rules.factions)factions.push(str(f.id));
+    for(const auto& r:ws_.project.rules.resources)if(r.kind!=game::ResourceKind::Capacity)resources.push(str(r.id));
+    now.set("count",num(int64_t(data.players.size())));now.set("planet",Json::fromBool(data.planet()));
+    now.set("factions",std::move(factions));now.set("resources",std::move(resources));
+    asked.set("now",std::move(now));
+    const Json todo=mapStep("player",asked);
+    const auto result=ws_.call(todo.getStr("op"),todo["args"],"studio");
     if(result.has("error"))throw std::runtime_error(result.getStr("error"));
     return snapshot();
 }
@@ -2005,7 +1892,7 @@ bool StudioSession::pollAgentLink() {
         const Json result=agentLinkedCall(name,args);
         // In a session the agent's map edits go out as its own changes (own undo stack, its name on them).
         if(collab_.active()&&name.rfind("collab_",0)!=0)
-            changed|=collab_.sync(ws_.map,!stroking_,"Agent · "+studioToolLabel(name),nemi::net::nowMs(),1);
+            changed|=collab_.sync(ws_.map,!stroking_,"Agent · "+fledge::studioOpLabel(name),nemi::net::nowMs(),1);
         agentBatchOwnerVersion_=batchOwnerVersion();
         if(name=="studio_agent_history_step"||name=="studio_agent_batch_apply"||name=="studio_owner_history_step"){
             const bool ownerChanged=ws_.map.historyMark()!=before||ws_.project.documentHistory.version()!=projectBefore||
@@ -2026,7 +1913,7 @@ bool StudioSession::pollAgentLink() {
         const bool sameProject=assetProjectBefore==ws_.project.dir;
         const bool sameMap=sameProject&&sourceMap==ws_.map.path&&sourceEpoch==ws_.map.historyEpoch();
         std::vector<std::pair<std::string,std::string>> links;
-        if(sameMap)labelNewHistory(before,"Agent · "+studioToolLabel(name));else syncHistoryLabels();
+        if(sameMap)labelNewHistory(before,"Agent · "+fledge::studioOpLabel(name));else syncHistoryLabels();
         if(sameMap)for(size_t i=0;i<ws_.map.undoDepth();++i)if(ws_.map.undoId(i)>before){
             const auto id=ws_.map.undoId(i);
             if(!failed)links.emplace_back("map",std::to_string(id));
@@ -3017,35 +2904,11 @@ Json StudioSession::buildRequest(const std::string& method, const Json& params) 
     return out;
 }
 std::string StudioSession::historyLabel(const std::string& method, const Json& params) {
-    const Json& values=params["values"];
-    auto has=[&](std::initializer_list<const char*> keys){for(const char* k:keys)if(values.has(k)||params.getStr("key")==k)return true;return false;};
-    if(method=="studio.entitiesAssign")return params.has("owner")?"Change owner":"Change type";
-    if(method=="studio.setProperties"||method=="studio.setProperty") {
-        if(has({"rotationX","rotationY","rotationZ"}))return "Rotate";
-        if(has({"scaleX","scaleY","scaleZ"}))return "Scale";
-        if(has({"x","y","z"}))return "Move";
-        const std::string key=params.getStr("key");
-        const std::string comp=params.getStr("componentId");
-        return key.empty() ? "Edit "+(comp.empty()?std::string("properties"):comp) : "Set "+key;
-    }
-    static const std::pair<const char*,const char*> names[]={
-        {"studio.selectedRoadSet","Edit movement road"},{"studio.mapRegionName","Rename map region"},{"studio.mapArea","Edit map area"},{"studio.mapPlayer","Edit map players"},{"studio.mapPropertiesSet","Edit map properties"},{"studio.entityCreate","Create object"},{"studio.entityDelete","Delete"},{"studio.entitiesDelete","Delete"},
-        {"studio.entityDuplicate","Duplicate"},{"studio.entitiesDuplicate","Duplicate"},{"studio.entityMove","Reorder"},
-        {"studio.assetPlace","Place asset"},{"studio.componentAdd","Add component"},{"studio.componentRemove","Remove component"},
-        {"studio.lightAdd","Add light"},{"studio.lightUpdate","Edit light"},{"studio.lightDelete","Delete light"},
-        {"studio.lightingSet","Edit lighting"},{"studio.renderLightingSet","Edit render lighting"},
-        {"studio.nereidFlowSet","Edit water"},{"studio.keepPlayChanges","Keep play changes"},{"studio.entitiesAlign","Align"},{"studio.newMap","New map"}};
-    for(const auto& [m,label]:names)if(method==m)return label;
-    if(method=="studio.planetForestPlant")return "Plant on planet";
-    if(method=="studio.planetForestMove")return "Move planetary plant";
-    if(method=="studio.planetForestSet")return "Edit planetary forest";
-    if(method=="studio.worldProcessAreaBatchMove")return "Move EVOLVE region group";
-    if(method=="studio.worldProcessAreaBatchResize")return "Resize EVOLVE region group";
-    if(method=="studio.worldProcessAreaSet")
-        return params.getStr("componentId")=="GranularField"?
-            "Resize GRANULAR field":"Resize EVOLVE gameplay area";
-    if(method=="studio.op")return studioToolLabel(params.getStr("op"));
-    return "Edit";
+    if(method=="studio.op")return fledge::studioOpLabel(params.getStr("op"));
+    Json asked=Json::object();
+    asked.set("method",str(method));asked.set("key",str(params.getStr("key")));asked.set("component",str(params.getStr("componentId")));
+    asked.set("values",params["values"]);asked.set("owner",Json::fromBool(params.has("owner")));
+    return mapStep("label",asked).str();
 }
 void StudioSession::syncHistoryLabels() {
     // MapDoc owns history identity; label lookup no longer guesses by stack depth.
@@ -3955,18 +3818,18 @@ Json StudioSession::dispatchImplCore(const Json& request) {
                 out.set("ops",Json::array());
                 reply.set("result",std::move(out));
             } else {
-            const StudioToolGroup* group=studioToolGroup(params.getStr("panel"));
-            if (!group) throw std::runtime_error("Unknown tool panel");
+            const auto names=fledge::studioPanelOps(params.getStr("panel"));
+            if (names.empty()) throw std::runtime_error("Unknown tool panel");
             Json ops=Json::array();
-            for (const char* name:group->ops)
+            for (const auto& name:names)
                 for (const auto& op:ws_.ops())
                     if (op.name==name) {
                         Json o=Json::object();
                         o.set("name",str(op.name));o.set("description",str(op.description));
-                        o.set("schema",op.schema);o.set("readOnly",Json::fromBool(studioToolReadOnly(op.name)));
+                        o.set("schema",op.schema);o.set("readOnly",Json::fromBool(fledge::studioPanelOnlyReads(op.name)));
                         ops.push(std::move(o));
                     }
-            Json out=Json::object();out.set("panel",str(group->panel));out.set("ops",ops);
+            Json out=Json::object();out.set("panel",str(params.getStr("panel")));out.set("ops",ops);
             if (params.getBool("includeExtension"))
                 if (auto web=editor::studioPluginExtension(params.getStr("panel")); web.isObject()) out.set("extension",std::move(web));
             reply.set("result",std::move(out));
@@ -3977,7 +3840,7 @@ Json StudioSession::dispatchImplCore(const Json& request) {
             const bool extensionOp=editor::dependentStudioOp(op);
             if(extensionOp && params.getStr("expectedProject")!=ws_.project.dir)
                 throw std::runtime_error("Extension project changed");
-            if (!extensionOp && !studioToolAllowed(op)) throw std::runtime_error("This operation is not available in Studio panels: "+op);
+            if (!extensionOp && !fledge::studioPanelMayRun(op)) throw std::runtime_error("This operation is not available in Studio panels: "+op);
             if(params.has("expectedDocumentEpoch") && params.getStr("expectedDocumentEpoch")!=std::to_string(graphDocumentEpoch_))
                 throw std::runtime_error("Graph document reopened; refresh the panel");
             if(params.has("expectedProject") && params.getStr("expectedProject")!=ws_.project.dir)
@@ -4047,7 +3910,7 @@ Json StudioSession::dispatchImplCore(const Json& request) {
             if(op=="terraweave_caverns_paint"&&!result.has("error"))result.set("mapRevisionText",str(std::to_string(ws_.map.revision)));
             if (result.has("error")) throw std::runtime_error(result.getStr("error"));
             const bool dirty=ws_.map.dirty||ws_.project.rulesDirty||ws_.project.manifestDirty;
-            const bool readOnly=extensionOp||studioToolReadOnly(op)||(groundCover&&!input.has("cover"))||(op=="motion_generate"&&input.getBool("dryRun",false))||(op=="terraweave_caverns_paint"&&(input.getStr("mode")=="get"||!result.getBool("changed",true)));
+            const bool readOnly=extensionOp||fledge::studioPanelOnlyReads(op)||(groundCover&&!input.has("cover"))||(op=="motion_generate"&&input.getBool("dryRun",false))||(op=="terraweave_caverns_paint"&&(input.getStr("mode")=="get"||!result.getBool("changed",true)));
             // A desync export writes a separate file. Only signal document.changed for
             // an actual document edit, while keeping the operation visibly writable.
             const bool changed=(!readOnly && op!="lockstep_desync_report") ||

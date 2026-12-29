@@ -84,6 +84,11 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Store, ads, analytics, achievements, notifications, links and consent of a game: the texts for their plugins, reading of the answers, the products, links | `engine/fledge/service_text.fdg` | `engine/services/{Store,Ads,Analytics,Social,Push,Links,Consent,Privacy}.cpp` (rest of them: state, calling back) |
 | Plugins that play a store, ads and the other services on a computer | `engine/fledge/service_mocks.fdg` | `engine/services/{MockPlugins,MockClientPlugins}.cpp` |
 | Smaller pictures in a game package | `apps/editor/fledge/pictures.fdg` (`shrunk`) | `tools/nemibuild/FileRules.cpp` |
+| Rooms of a building for Studio: checks, floors, links, ways from room to room | `apps/editor/fledge/building_rooms.fdg` (package `graphs`) | C++ of `apps/studio-native/StudioBuildingTopology.h` |
+| Records of MARKUP's history: their bytes, names and summary | `apps/editor/fledge/markup_records.fdg` | C++ of `apps/studio-native/StudioMarkupHistory.h` (rest of it: files) |
+| Panels of Studio with their operations, which of them only read, files that a script names, which requests change the document | `apps/editor/fledge/studio_tools.fdg` | `apps/studio-native/StudioTools.h`, C++ of `StudioSession.cpp`, `StudioHost.cpp` |
+| Properties of a map and its players, names of steps back, overlays in the preview | `apps/editor/fledge/{studio_map,studio_overlays}.fdg` | C++ of `StudioSession.cpp`, `StudioMapBlocks.h`, `StudioOverlayPlan.h` |
+| What a page asks of a private preview: camera, size, keys, touches, pads | `apps/editor/fledge/studio_preview.fdg` | C++ of `StudioHost.cpp` |
 | Who is out, who won, waves, automatic buildings, selling | `engine/fledge/match_rules.fdg` | `engine/game/lua/{victory,waves,commands}.lua` |
 
 ## The library of the editor
