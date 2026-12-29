@@ -15,7 +15,7 @@
 #include "engine/mechanics/fledge/Hands.h"
 namespace nemi::lib::mechanics {
 struct HullBlock {int64_t id=0;Vec3 position{};Real mass=100_fx,volume=Real::fromRatio(1,4);};   // volume in m^3 of displacement
-struct Hull {Real mass{};Vec3 centerOfMass{};Real inertia{};std::vector<Vec3> points;std::vector<Real> pointVolume;};
+struct Hull {Real mass{};Vec3 centerOfMass{};Real inertia{};std::vector<Vec3> points{};std::vector<Real> pointVolume{};};
 // The rules are in engine/fledge/boats.fdg.
 inline std::optional<Hull> assembleHull(std::span<const HullBlock> blocks){
     if(blocks.empty()||blocks.size()>4096)return std::nullopt;

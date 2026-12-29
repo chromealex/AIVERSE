@@ -1,0 +1,259 @@
+// What a thing needs on the screen before it is drawn: which squares it may touch, how many pixels a metre of it has at most, and which of the fine
+// parts of its MACRO material are worth drawing then. engine/render/MacroScreenDemand.h, MacroProjectedDetail.h
+use grain_shapes as shapes
+use macro_optics as optics
+use macro_profile as profile
+use math
+use screen_tiles as tiles
+
+const MOST_THINGS = 65536
+const HUGE: f64 = 1.0/0.0
+
+fn _finite(x: f64) -> bool = x-x==0.0
+
+fn _good_box(low, high: vec3) -> bool {
+	return shapes.finite3(low)&&shapes.finite3(high)&&low.x<=high.x&&low.y<=high.y&&low.z<=high.z
+}
+
+fn _good_matrix(m: mat4) -> bool {
+	for c in 0..4 {
+		let v = m[c]
+		if !_finite((f64(v.x)-f64(v.x))+(f64(v.y)-f64(v.y))+(f64(v.z)-f64(v.z))+(f64(v.w)-f64(v.w))) { return false }
+	}
+	return true
+}
+
+value struct Exact {
+	x, y, z, w: f64
+}
+
+fn _times(m: mat4, p: Exact) -> Exact {
+	let a = m[0]
+	let b = m[1]
+	let c = m[2]
+	let d = m[3]
+	return Exact {
+		x: 0.0+f64(a.x)*p.x+f64(b.x)*p.y+f64(c.x)*p.z+f64(d.x)*p.w,
+		y: 0.0+f64(a.y)*p.x+f64(b.y)*p.y+f64(c.y)*p.z+f64(d.y)*p.w,
+		z: 0.0+f64(a.z)*p.x+f64(b.z)*p.y+f64(c.z)*p.z+f64(d.z)*p.w,
+		w: 0.0+f64(a.w)*p.x+f64(b.w)*p.y+f64(c.w)*p.z+f64(d.w)*p.w
+	}
+}
+
+fn _corner(low, high: vec3, i: int) -> Exact {
+	return Exact { x: f64((i&1)!=0 ? high.x : low.x), y: f64((i&2)!=0 ? high.y : low.y), z: f64((i&4)!=0 ? high.z : low.z), w: 1.0 }
+}
+
+// ---- Squares
+
+enum NeedKind { Wrong, Outside, Seen }
+
+value struct NeedRect {
+	left, top, right, bottom: int // pixels, without the last ones
+	kind: NeedKind
+}
+
+fn _no_rect(kind: NeedKind) -> NeedRect = NeedRect { left: 0, top: 0, right: 0, bottom: 0, kind: kind }
+
+fn _low(p: f64, n: int) -> int = int(min(max(floor(p)-1.0, 0.0), f64(n)))
+
+fn _high(p: f64, n: int) -> int = int(min(max(math.ceil(p)+1.0, 0.0), f64(n)))
+
+// The pixels a box may touch, with one more around them. A box that crosses the plane of the eye may touch all of them; it is outside only if all
+// corners are on the outer side of one side of the view. `zero`: the depth goes from 0, not from -1.
+fn rect(m: mat4, low, high: vec3, width, height: int, zero: bool) -> NeedRect {
+	if !tiles.good_size(width, height)||!_good_box(low, high)||!_good_matrix(m) { return _no_rect(NeedKind.Wrong) }
+	var all = 63
+	var before = true
+	var left = 1.0
+	var bottom = 1.0
+	var right = -1.0
+	var top = -1.0
+	for i in 0..8 {
+		let q = _times(m, _corner(low, high, i))
+		let room = 0.0-0.0000001*max(max(max(max(abs(q.x), abs(q.y)), abs(q.z)), abs(q.w)), 1e-20)
+		var out = q.x+q.w<room ? 1 : 0
+		if q.w-q.x<room { out |= 2 }
+		if q.y+q.w<room { out |= 4 }
+		if q.w-q.y<room { out |= 8 }
+		if (zero ? q.z : q.z+q.w)<room { out |= 16 }
+		if q.w-q.z<room { out |= 32 }
+		all &= out
+		if q.w<=0.0-room {
+			before = false
+			continue
+		}
+		let x = min(max(q.x/q.w, -1.0), 1.0)
+		let y = min(max(q.y/q.w, -1.0), 1.0)
+		left = min(left, x)
+		right = max(right, x)
+		bottom = min(bottom, y)
+		top = max(top, y)
+	}
+	if all!=0 { return _no_rect(NeedKind.Outside) }
+	if !before { return NeedRect { left: 0, top: 0, right: width, bottom: height, kind: NeedKind.Seen } }
+	let w = f64(width)
+	let h = f64(height)
+	let r = NeedRect {
+		left: _low((left+1.0)*0.5*w, width), top: _low((1.0-top)*0.5*h, height), right: _high((right+1.0)*0.5*w, width), bottom: _high((1.0-bottom)*0.5*h, height),
+		kind: NeedKind.Seen
+	}
+	return r.left>=r.right||r.top>=r.bottom ? _no_rect(NeedKind.Outside) : r
+}
+
+value struct NeedCount {
+	seen, outside, wrong: int // things
+	squares, visited: int // `visited`: each square as often as a thing wanted it
+	skipped: int // things that did not get all their squares
+	cut, full: bool // `full`: too many things came
+}
+
+value struct NeedAsk {
+	width, height: int
+	most, visits: int // squares in all
+	priority: long
+	each: int // samples along the side of a pixel, 2 or 4
+	unused: int
+}
+
+// Adds the squares of a box. A square that is there keeps the greater wishes. `at` has for each square of the screen its place in `wishes`, from 1.
+fn add(m: mat4, low, high: vec3, zero: bool, a: NeedAsk, before: NeedCount, at: [int], wishes: [tiles.TileWish]) -> NeedCount {
+	var c = before
+	if c.seen+c.outside+c.wrong>=MOST_THINGS {
+		c.full = true
+		c.cut = true
+		return c
+	}
+	let r = rect(m, low, high, a.width, a.height, zero)
+	if r.kind==NeedKind.Wrong {
+		c.wrong += 1
+		c.cut = true
+		return c
+	}
+	if r.kind==NeedKind.Outside {
+		c.outside += 1
+		return c
+	}
+	c.seen += 1
+	let x0 = r.left/tiles.SIDE
+	let x1 = (r.right-1)/tiles.SIDE
+	let y0 = r.top/tiles.SIDE
+	let y1 = (r.bottom-1)/tiles.SIDE
+	let visits = (x1-x0+1)*(y1-y0+1)
+	if visits>a.visits-c.visited {
+		c.skipped += 1
+		c.cut = true
+		return c
+	}
+	c.visited += visits
+	let columns = (a.width+tiles.SIDE-1)/tiles.SIDE
+	var short = false
+	for y in y0..y1+1 {
+		for x in x0..x1+1 {
+			let id = y*columns+x
+			let i = at[id]-1
+			if i>=0 {
+				let w = wishes[i]
+				wishes[i] = tiles.TileWish { id: id, priority: max(long(w.priority), a.priority), each: max(int(w.each), a.each) }
+			} else if c.squares<a.most {
+				wishes[c.squares] = tiles.TileWish { id: id, priority: a.priority, each: a.each }
+				c.squares += 1
+				at[id] = c.squares
+			} else { short = true }
+		}
+	}
+	if short {
+		c.skipped += 1
+		c.cut = true
+	}
+	return c
+}
+
+// How to draw a square alone: places on the screen, times x and y and plus z and w of this times their own w.
+fn crop(width, height: int, t: tiles.PlacedTile) -> vec4 {
+	let w = f64(int(t.width))
+	let h = f64(int(t.height))
+	let x = f64(int(t.x))
+	let y = f64(int(t.y))
+	return vec4(f32(f64(width)/w), f32(f64(height)/h), f32((f64(width)-2.0*x-w)/w), f32((h-f64(height)+2.0*y)/h))
+}
+
+fn cropped(by, p: vec4) -> vec4 {
+	return vec4(f32(f64(by.x)*f64(p.x)+f64(by.z)*f64(p.w)), f32(f64(by.y)*f64(p.y)+f64(by.w)*f64(p.w)), p.z, p.w)
+}
+
+// ---- Pixels of a metre
+
+fn _long(a, b, c: f32) -> f64 {
+	let x = abs(f64(a))
+	let y = abs(f64(b))
+	let z = abs(f64(c))
+	let most = max(max(x, y), z)
+	if most==0.0 { return 0.0 }
+	let i = x/most
+	let j = y/most
+	let k = z/most
+	return most*sqrt(i*i+j*j+k*k)
+}
+
+// At most, for all of a box; infinite if it is not known: the box may be at the eye. 5 % more for how shaders measure it.
+fn pixels_of_metre(m, world: mat4, low, high: vec3, width, height: int) -> f64 {
+	if width<=0||height<=0||!_good_matrix(m)||!_good_matrix(world) { return HUGE }
+	if world[0].w!=0.0||world[1].w!=0.0||world[2].w!=0.0||world[3].w!=1.0||!_good_box(low, high) { return HUGE }
+	let far = _long(m[0].w, m[1].w, m[2].w)
+	var least = HUGE
+	var x = 0.0
+	var y = 0.0
+	if far==0.0 { least = f64(m[3].w) } else {
+		for i in 0..8 {
+			let q = _times(m, _times(world, _corner(low, high, i)))
+			if !_finite(q.x)||!_finite(q.y)||!_finite(q.w)||q.w<=0.00000001 { return HUGE }
+			least = min(least, q.w)
+			x = max(x, abs(q.x/q.w))
+			y = max(y, abs(q.y/q.w))
+		}
+	}
+	if !(least>0.00000001) { return HUGE }
+	let across = 0.5*f64(width)*(_long(m[0].x, m[1].x, m[2].x)+x*far)/least
+	let down = 0.5*f64(height)*(_long(m[0].y, m[1].y, m[2].y)+y*far)/least
+	let most = 1.05*max(across, down)
+	return _finite(most)&&most>0.0 ? most : HUGE
+}
+
+const COLOURS = 1
+const HEIGHTS = 2
+const GRAINS = 4
+
+fn _more(metres, pixels, scale: f64) -> bool = !_finite(scale)||scale<=0.0||metres*scale>pixels
+
+// Which parts are worth drawing at so many pixels for a metre: where the shaders fade them out to nothing. `width`, `height`: of the map of heights,
+// less than 2 if that is not known. A coat stays, as its mean colour is seen from far away.
+fn parts(p: profile.MacroMaterial, scale: f64, width, height: int) -> int {
+	let has = optics.features(p)
+	var out = 0
+	let layers = p.pattern==5||p.pattern==6
+	let looks = (has&optics.LOOKS)!=0&&(_more(f64(p.first), 2.0, scale)||layers&&_more(f64(max(p.tile_u, p.tile_v)), 1.0, scale))
+	if (has&optics.COATED)!=0||looks { out |= COLOURS }
+	if (has&optics.RELIEF)!=0&&(width<2||height<2||_more(min(f64(p.tile_u)/f64(width), f64(p.tile_v)/f64(height)), 1.0, scale)) { out |= HEIGHTS }
+	if p.mode==profile.MacroMode.Granular&&(has&optics.GRAINS)!=0&&_more(f64(shapes.widest(p)), p.layout==10 ? 0.45 : 2.0, scale) { out |= GRAINS }
+	return out
+}
+
+test "squares of a box" {
+	let m = mat4(1.0)
+	let r = rect(m, vec3(-0.25, -0.5, 0.2), vec3(0.25, 0.5, 0.5), 128, 96, true)
+	assert r.kind==NeedKind.Seen&&r.left==47&&r.right==81&&r.top==23&&r.bottom==73
+	assert rect(m, vec3(2.0, 0.0, 0.2), vec3(3.0, 0.1, 0.5), 128, 96, true).kind==NeedKind.Outside
+	assert rect(m, vec3(2.0, 0.0, 0.2), vec3(1.0, 0.1, 0.5), 128, 96, true).kind==NeedKind.Wrong
+	let at = array(9, 0)
+	let wishes = array(9, tiles.TileWish { id: 0, priority: 0, each: 0 })
+	let a = NeedAsk { width: 96, height: 96, most: 2, visits: 9, priority: 3, each: 4, unused: 0 }
+	let c = add(m, vec3(-1.0, -1.0, 0.5), vec3(1.0, 1.0, 0.5), true, a, NeedCount { seen: 0, outside: 0, wrong: 0, squares: 0, visited: 0, skipped: 0, cut: false, full: false }, at, wishes)
+	assert c.visited==9&&c.squares==2&&c.cut&&at[1]==2
+}
+
+test "pixels of a metre" {
+	let m = mat4(1.0)
+	assert abs(pixels_of_metre(m, m, vec3(0.0), vec3(1.0), 200, 100)-105.0)<0.0001
+	assert !_finite(pixels_of_metre(m, m, vec3(0.0), vec3(1.0), 0, 100))
+}

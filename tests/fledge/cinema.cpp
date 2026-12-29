@@ -222,10 +222,6 @@ QteOptions options(Rng &r) {
     o.accessibleWindowMilli = 900;
   return o;
 }
-void put(uint64_t &h, int64_t v) {
-  h = (h ^ uint64_t(v)) * 1099511628211ull;
-  h ^= h >> 29;
-}
 void presses(Rng &r, int size) {
   for (int k = 0; k < size * 3; k++) {
     auto q = keys(r, 1 + r.below(9));

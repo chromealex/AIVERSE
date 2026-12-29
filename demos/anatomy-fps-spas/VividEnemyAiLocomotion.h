@@ -112,7 +112,7 @@ struct VividEnemyAiLocomotion final {
                 physWorld && bundle && bundle->asset.head) {
                 k.ragdollHandoverPending = false;
                 const render::float3 sideW = bodyFrame.transformDir(
-                    {k.balanceShiftX * 0.65f, -1.45f, k.impactLocalDir.z * 0.55f});
+                    called::vec(nemi_anatomy_falls(0, k.balanceShiftX, k.impactLocalDir.z).ptr));
                 if (ragdoll.activate(*physWorld, *bundle->asset.head, ragdollSpecs, anatomy,
                                      modelWorld, facePose, !k.dead,
                                      sideW, k.impactZoneId, k.pendingImpactWorldImpulse * 0.45f)) {
@@ -278,50 +278,27 @@ struct VividEnemyAiLocomotion final {
         zoneToName.clear();
         zoneToAnchorNode.clear();
         std::map<std::string, int64_t> nameToZone;
+        std::vector<int64_t> ids;
+        std::string zones, names;
         for (const auto& [zoneId, def] : profile.zones) {
             zoneToName[zoneId] = def.name;
             if (!def.name.empty()) nameToZone[def.name] = zoneId;
+            if (!ids.empty()) zones += '\n';
+            zones += def.name;
+            ids.push_back(zoneId);
         }
-        auto findZone = [&](const char* semantic) -> int64_t {
-            const auto it = nameToZone.find(semantic);
-            return it == nameToZone.end() ? 0 : it->second;
-        };
-        auto matchNode = [&](const std::string& n) -> int64_t {
-            if (const auto it = nameToZone.find(n); it != nameToZone.end()) return it->second;
-            if (n == "head" || n == "jaw" || n == "nose" || n == "neck" || n == "teeth" || n == "tongue" ||
-                n.find("cheek") != std::string::npos || n.find("ear") != std::string::npos ||
-                n.find("Lip") != std::string::npos || n.find("eye") != std::string::npos ||
-                n.find("Eye") != std::string::npos || n.find("iris") != std::string::npos ||
-                n.find("cornea") != std::string::npos || n.find("lid") != std::string::npos ||
-                n.find("brow") != std::string::npos) return findZone("head");
-            if (n == "body.deltoid.L" || n == "body.upperarm.L") return findZone("upperarm_l");
-            if (n == "body.forearm.L") return findZone("lowerarm_l");
-            if (n == "body.hand.L") return findZone("hand_l") ? findZone("hand_l") : findZone("lowerarm_l");
-            if (n == "body.deltoid.R" || n == "body.upperarm.R") return findZone("upperarm_r");
-            if (n == "body.forearm.R") return findZone("lowerarm_r");
-            if (n == "body.hand.R") return findZone("hand_r") ? findZone("hand_r") : findZone("lowerarm_r");
-            if (n == "body.thigh.L") return findZone("thigh_l");
-            if (n == "body.shin.L" || n == "body.shoe.L") return findZone("calf_l");
-            if (n == "body.thigh.R") return findZone("thigh_r");
-            if (n == "body.shin.R" || n == "body.shoe.R") return findZone("calf_r");
-            if (n == "body.chest" || n == "body.yoke") return findZone("spine_03");
-            if (n == "body.belly") return findZone("spine_01") ? findZone("spine_01") : findZone("spine_03");
-            if (n == "body.hips") return findZone("pelvis");
-            return 0;
-        };
-
-        const auto& nodes = model.nodes;
-        for (std::size_t i = 0; i < nodes.size(); ++i) {
-            if (const auto exact = nameToZone.find(nodes[i].name); exact != nameToZone.end()) {
-                zoneToAnchorNode[exact->second] = static_cast<int>(i);
+        std::vector<int32_t> parents;
+        for (const render::Node& node : model.nodes) {
+            if (const auto exact = nameToZone.find(node.name); exact != nameToZone.end()) {
+                zoneToAnchorNode[exact->second] = static_cast<int>(parents.size());
             }
-            int64_t zid = matchNode(nodes[i].name);
-            int cur = nodes[i].parent;
-            while (zid == 0 && cur >= 0 && static_cast<std::size_t>(cur) < nodes.size()) {
-                zid = matchNode(nodes[static_cast<std::size_t>(cur)].name);
-                cur = nodes[static_cast<std::size_t>(cur)].parent;
-            }
-            if (zid > 0) zoneToNodes[zid].push_back(static_cast<int>(i));
+            if (!parents.empty()) names += '\n';
+            names += node.name;
+            parents.push_back(node.parent);
+        }
+        const fl_arr_int made = nemi_anatomy_nodes_zones(called::given(names), called::whole(parents), called::given(zones));
+        for (int64_t i = 0; i < made.len; ++i) {
+            if (made.ptr[i] >= 0) zoneToNodes[ids[static_cast<std::size_t>(made.ptr[i])]].push_back(static_cast<int>(i));
         }
     }
 };

@@ -136,7 +136,7 @@ bool sunVsmCollectStrataDemandHits(std::span<const SunVsmStrataLeaf> leaves, std
     std::array<SunSpot, 32> pages;
     const size_t count = std::min(requests.size(), pages.size());
     for (size_t i = 0; i < count; ++i) pages[i] = frame.contains(requests[i].page) ? spot(requests[i].page) : SunSpot{-1, 0, 0};
-    int64_t left[2] = {int64_t(std::min(remainingTests, size_t(1) << 40)), 0};
+    int64_t left[2] = {int64_t(std::min<uint64_t>(remainingTests, uint64_t(1) << 40)), 0};
     const int64_t before = left[0];
     const ThreadMemory memory;
     const fl_arr_ShadowHit list = nemi_fdg_shadow_leaves_hits(flat(leaves), rects(projected), {const_cast<int64_t*>(&frame.windows[0].minX), 16},

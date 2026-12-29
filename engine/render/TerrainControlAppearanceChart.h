@@ -10,30 +10,7 @@ namespace nemi::render {
 // and origin phase to each finer octave without adding large floats.
 using TerrainAppearanceOrigin = std::array<uint32_t,4>;
 
-inline void splitTerrainAppearanceAxis(int64_t numeratorCm,uint32_t divisor,float scale,
-                                       uint32_t& cell,uint32_t& fraction) {
-    // centimetres/(divisor * 100 * scale). The shader's scale is binary32;
-    // use its exact integer significand even for submicron pigments.
-    int exponent=0;
-    const auto mantissa=uint64_t(std::ldexp(std::frexp(double(scale),&exponent),24));
-    const auto denominator=mantissa*divisor*100;
-    const uint64_t magnitude=uint64_t(numeratorCm<0?-numeratorCm:numeratorCm);
-    uint64_t remainder=magnitude%denominator;
-    cell=uint32_t(magnitude/denominator);
-    auto digit=[&]() {
-        remainder*=2;
-        if(remainder<denominator)return 0u;
-        remainder-=denominator;
-        return 1u;
-    };
-    for(int i=0;i<24-exponent;++i)cell=cell*2u+digit();
-    fraction=0;
-    for(unsigned i=0;i<32;++i)fraction=fraction*2u+digit();
-    if(numeratorCm<0){
-        cell=0u-cell-uint32_t(fraction||remainder);
-        fraction=0u-fraction-uint32_t(remainder!=0);
-    }
-}
+void splitTerrainAppearanceAxis(int64_t numeratorCm,uint32_t divisor,float scale,uint32_t& cell,uint32_t& fraction);
 
 inline std::array<TerrainAppearanceOrigin,4> terrainAppearanceOrigins(
         int64_t xcm,int64_t zcm,const macro::AppearanceGpuParams& a) {

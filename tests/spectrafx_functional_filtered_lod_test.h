@@ -1,5 +1,5 @@
 #pragma once
-#include "examples/spectrafx/functional_fire.h"
+#include "tests/spectrafx_functional_fire.h"
 namespace nemi::spectra::functional::tests {
 template<class Check> void filteredLodContracts(Check check){
     Field f;check(f.compile(examples::fireNetwork()));

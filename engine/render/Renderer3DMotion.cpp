@@ -762,7 +762,7 @@ void Renderer3D::resolvePrisma() {
     if(focusTier&&!cam_.obliqueClip&&f.width>0&&f.height>0){
         const auto projection=cam_.proj(float(f.width)/float(f.height),dev_->info().clipDepthZeroToOne);
         const auto targetView=cam_.view()*float4{cam_.target.x,cam_.target.y,cam_.target.z,1.f};
-        f.macroFocus={focusTier,-targetView.z,std::abs(projection.at(1,1)),cam_.ortho,true};
+        f.macroFocus={-targetView.z,std::abs(projection.at(1,1)),focusTier,cam_.ortho,true};
     }
     section("post");
     post->resolve(*dev_, postOut_, f);

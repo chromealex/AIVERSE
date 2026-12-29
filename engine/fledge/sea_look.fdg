@@ -1,0 +1,186 @@
+// What the shaders of the open sea are told once a frame (engine/render/NereidSea.h): the lens, the round grid that goes with the eye and which
+// of its sectors the view can see, the colour of the water, and the places of the sheets of waves and of small noise.
+use math
+use sea_floor
+
+const RINGS = 1200
+const BLOCK = 32 // sectors
+const CLEAR_SIGHT: f64 = 45.0
+const TAU: f64 = 6.283185307179586
+
+value struct SeaView {
+	near, far, metre, reach: f64 // near, far and the numbers of the depth in units, and the metres in one; how far the surface goes, 0: to the horizon
+	high, wave, aside, bed: f64 // of the eye over the still sea; the surface over it; how far waves carry the water there; the ground
+	sea: f64 // from the middle of the body to the still sea, m
+	clarity, thin, sight, unsure: f64
+	width, tall: int
+	is_phone, is_flat, is_down, has_heights, is_under, is_windy: bool
+}
+
+struct SeaGrid {
+	sectors, blocks, rings, drawn: int
+	over, sun, sky_at, sky: f64 // water over the eye; how high the star is; the place and the number of the picture of the sky
+}
+
+fn _held(x, low, high: f64) -> f64 = x<low ? low : x>high ? high : x
+fn _rise(from, to, x: f64) -> f64 {
+	let t = _held((x-from)/(to-from), 0.0, 1.0)
+	return t*t*(3.0-2.0*t)
+}
+
+fn _between(a, b, t: f64) -> f64 {
+	if a<=0.0&&b>=0.0||a>=0.0&&b<=0.0 { return t*b+(1.0-t)*a }
+	if t==1.0 { return b }
+	let x = a+t*(b-a)
+	return (t>1.0)==(b>a) ? (b<x ? x : b) : (b>x ? x : b)
+}
+fn _led(a, least, b, k: f64) -> f32 = f32(math.exp(_between(math.log(max(a, least)), math.log(b), k)))
+
+fn _clear(way, i: int) -> f64 = [0.30, 0.050, 0.0215, 0.36, 0.082, 0.043][way*3+i]
+fn _green(way, i: int) -> f64 = [0.42, 0.105, 0.140, 0.66, 0.27, 0.33][way*3+i]
+fn _mix(way, i: int, rich: f64) -> f32 = f32(_clear(way, i)+(_green(way, i)-_clear(way, i))*rich)
+
+fn _row(out: [f32], at: int, a, b, c, d: f64) {
+	out[at] = f32(a)
+	out[at+1] = f32(b)
+	out[at+2] = f32(c)
+	out[at+3] = f32(d)
+}
+fn _pack(out: [f32], at: int, v: sea_floor.Spot, w: f64) { _row(out, at, v.x, v.y, v.z, w) }
+
+const LENS = 16
+const X = 20
+const Y = 24
+const Z = 28
+const DEPTH = 32
+const UP = 36
+const A = 40
+const B = 44
+const SUN = 48
+const GRID = 52
+const SIZE = 56
+const DAY = 60 // loss of daylight per metre of depth, and the water over the eye
+const LOST = 64 // loss along a ray
+const MORE = 68
+const ROWS = 72
+const TINT = 76
+
+// ways: the eye, the axes of the lens x, y and z, the star, the axes of the sea to the east and to the north. out: the block of the shaders
+// after its matrix; beds: where the eye is in each level of the bed.
+fn look(v: SeaView, ways: [f64], wide, colour, out, beds: [f32]) -> SeaGrid {
+	let eye = sea_floor.spot(ways, 0)
+	let back = sea_floor.spot(ways, 3)
+	let sun = sea_floor.spot(ways, 4)
+	let east = sea_floor.spot(ways, 5)
+	let north = sea_floor.spot(ways, 6)
+	let up = v.is_flat ? sea_floor.Spot { x: 0.0, y: 1.0, z: 0.0 } : sea_floor.unit(eye)
+	let lean = sea_floor.dot(east, up)
+	let a = sea_floor.unit(sea_floor.Spot { x: east.x-up.x*lean, y: east.y-up.y*lean, z: east.z-up.z*lean })
+	let b = sea_floor.cross(up, a)
+	for i in 0..4 { out[LENS+i] = wide[i] }
+	_row(out, DEPTH, v.near*v.far/(v.far-v.near), v.near/(v.far-v.near), 0.0, v.metre)
+	_pack(out, X, sea_floor.spot(ways, 1), 0.0)
+	_pack(out, Y, sea_floor.spot(ways, 2), 0.0)
+	_pack(out, Z, back, 0.0)
+	_row(out, ROWS, v.is_down ? 1.0 : 0.0, v.has_heights ? 0.0 : 1.0, v.unsure, 0.0)
+	let two: f32 = 2.0
+	let pixel = f64(two*wide[1]/f32(v.tall))
+	let gap = max(abs(v.high-v.wave), 0.02)
+	let sun_high = sea_floor.dot(up, sun)
+	_pack(out, UP, up, v.high)
+	_pack(out, A, a, v.sea)
+	_pack(out, B, b, pixel)
+	_pack(out, SUN, sun, sun_high)
+	// Rings: each wider than the last by as much as a sector is wide. They end behind the horizon.
+	// The flat ring in the middle stays small, or from orbit it cuts through the planet under its own sea.
+	// From orbit the waves are in the shader alone: wide rings and wide sectors keep the horizon round to a tenth of a pixel.
+	let sectors = (v.is_phone ? 256 : 512)>>(gap>3e5 ? 2 : gap>5e4 ? 1 : 0)
+	let blocks = sectors/BLOCK
+	let ratio = TAU/f64(sectors)
+	let first = floor(math.log(_held(gap*0.12, 0.03, 2e4))/ratio)
+	let top = max(abs(v.high), 0.0)+12.0
+	let last = v.reach>0.0 ? v.reach : v.sea*math.acos(v.sea/(v.sea+top))+v.sea*math.acos(v.sea/(v.sea+12.0))*0.5
+	let rings = max(min(int(math.ceil(math.log(last)/ratio-first))+1, RINGS), 8)
+	// Sectors the view can see. A wave carries the water sideways, by metres in a gale: where the view meets the surface nearer than
+	// that, the water there may belong to any sector, also to one behind the eye.
+	let ahead = sea_floor.scaled(back, -1.0)
+	let open = math.atan(math.hypot(f64(wide[0]+abs(wide[2])), f64(wide[1]+abs(wide[3]))))+0.04
+	let tilt = math.asin(_held(sea_floor.dot(ahead, up), -1.0, 1.0))
+	var from = 0
+	var drawn = blocks
+	let carried = v.aside*1.3+1.5
+	let facing = max((v.is_under ? tilt : -tilt)+open, 0.05)
+	let meets = facing<math.PI/2.0 ? gap/math.tan(facing) : 0.0
+	if abs(tilt)+open<math.PI/2.0-0.02&&carried<meets {
+		let half = math.asin(min(1.0, math.sin(open)/math.cos(tilt)))+0.02+math.asin(carried/meets)
+		let at = math.atan2(sea_floor.dot(ahead, b), sea_floor.dot(ahead, a))
+		let one = TAU/f64(blocks)
+		from = int(floor((at-half)/one))
+		drawn = min(blocks, int(floor((at+half)/one))-from+1)
+		from = (from%blocks+blocks)%blocks
+	}
+	_row(out, GRID, ratio, first, last, f64(from))
+	_row(out, SIZE, f64(v.width), f64(v.tall), f64(sectors), f64(rings))
+	let e = sea_floor.dot(eye, east)
+	let n = sea_floor.dot(eye, north)
+	for k in 0..sea_floor.LEVELS {
+		let c = sea_floor.cell(k)
+		let x = floor(e/c)
+		let y = floor(n/c)
+		_row(beds, k*4, e/c-x, n/c-y, f64(long(x)&127), f64(long(y)&127))
+	}
+	_colour(v, up, colour, out)
+	_row(out, MORE, 0.0, 0.0, v.high<2e5 ? 1.0 : 0.0, v.is_windy ? 1.0 : 0.0)
+	let place = min(max(v.high, 0.0), 3000.0)+2.0
+	return SeaGrid {
+		sectors: sectors, blocks: blocks, rings: rings, drawn: drawn, over: max(v.wave-v.high, 0.0), sun: sun_high, sky_at: place,
+		sky: _round(sun_high*4000.0)*64.0+_round(math.log2(place)*8.0)
+	}
+}
+
+fn _round(x: f64) -> f64 = x<0.0 ? -floor(-x+0.5) : floor(x+0.5)
+
+// Clear ocean and rich coastal water at 620, 545 and 465 nm (Jerlov 1976, Morel 1988, rounded): loss of daylight per metre of depth, loss along a ray.
+// Rich in cold seas and near their shores, clear in the tropics, clear again far below where nothing grows.
+fn _colour(v: SeaView, up: sea_floor.Spot, colour, out: [f32]) {
+	let deep = -v.bed
+	let lat = v.is_flat ? 34.0 : math.asin(_held(abs(up.y), 0.0, 1.0))*180.0/math.PI
+	let grown = v.clarity>=0.0 ? 1.0-min(v.clarity, 1.0) : min(1.0, 0.70*_rise(28.0, 58.0, lat)+0.30*_rise(120.0, 15.0, deep)*_rise(20.0, 40.0, lat)+0.04)
+	let rich = grown*(1.0-0.88*_rise(40.0, 220.0, -v.high))
+	// Deep down only light of 475 nm is left. An eye sees azure there and not the blue lamp of a screen, so some of the green stays.
+	let over = max(v.wave-v.high, 0.0)
+	let blue = _mix(0, 2, rich)
+	let way = f32(max(over, 1.0))
+	let red_left: f32 = 3.0
+	let green_left: f32 = 0.55
+	out[DAY] = min(_mix(0, 0, rich), blue+red_left/way)
+	out[DAY+1] = min(_mix(0, 1, rich), blue+green_left/way)
+	out[DAY+2] = blue
+	out[DAY+3] = f32(over)
+	for i in 0..3 { out[LOST+i] = _mix(1, i, rich) }
+	out[LOST+3] = v.is_under ? 1.0 : 0.0
+	out[TINT] = 0.05
+	out[TINT+1] = 0.50
+	out[TINT+2] = 0.924
+	out[TINT+3] = 0.0
+	// The clear sea is the water of the rule; from some 25 m of sight down it is led over to the measured one. Of the light scattered in it the most
+	// goes on, so by depth the day fades far more slowly than an object along a ray.
+	if v.sight>0.0&&v.sight<CLEAR_SIGHT {
+		let k = _rise(0.0, 0.35, math.log(CLEAR_SIGHT/v.sight)/math.log(CLEAR_SIGHT))
+		let loss = 3.9/max(v.sight, 0.2)
+		let best = max(max(f64(colour[0]), f64(colour[1])), max(f64(colour[2]), 1e-4))
+		for i in 0..3 {
+			let more = loss*min(math.pow(best/max(f64(colour[i]), 1e-4), 0.4), 2.5)
+			out[LOST+i] = _led(f64(out[LOST+i]), 1e-6, max(more, f64(out[LOST+i])), k)
+			out[DAY+i] = _led(f64(out[DAY+i]), 1e-6, max(more*0.16, f64(out[DAY+i])), k)
+			out[TINT+i] = _led(f64(out[TINT+i]), 1e-6, _held(f64(colour[i])*7.0, 0.004, 0.95), k)
+		}
+	}
+	if v.thin>0.0 {
+		for i in 0..3 { out[DAY+i] = f32(f64(out[DAY+i])*(1.0-v.thin)+1e-5) }
+		if over>61.0 { out[DAY+3] = _led(f64(out[DAY+3]), 1e-9, 61.0, v.thin) } // below 60 m no waves play on the bed
+		out[LOST] = _led(f64(out[LOST]), 1e-9, 0.0135, v.thin)
+		out[LOST+1] = _led(f64(out[LOST+1]), 1e-9, 0.0068, v.thin)
+		out[LOST+2] = _led(f64(out[LOST+2]), 1e-9, 0.0054, v.thin)
+	}
+}

@@ -1,0 +1,256 @@
+// Pictures of light as it is measured, much brighter than white: files of Radiance (.hdr), and the numbers of 16 bits that they become.
+// engine/render/HdrTexture.h
+use encoding
+use math
+
+const ONE_HALF = 15360 // 1.0 in 16 bits
+const MOST_HALF = 31743 // 65504, for all that is more
+const MOST_SIDE = 16384
+const MOST_BYTES: long = 536870912
+
+// To 16 bits, the nearest one; 0 for all that is not above 0.
+fn to_half(x: f32) -> int {
+	if !(x>0.0) { return 0 }
+	if x>=65504.0 { return MOST_HALF }
+	if x<6.1035156e-5 { return int(floor(f64(x)*16777216.0+0.5)) }
+	let bits = int(encoding.f32_bits(f64(x)))
+	return min(((bits-939524096)+4096)/8192, MOST_HALF)
+}
+
+// 0 for what is below 0 or not a number.
+fn from_half(h: int) -> f32 {
+	let e = (h>>10)&31
+	let m = h&1023
+	if (h&32768)!=0||e==31 { return 0.0 }
+	return e==0 ? f32(m)*5.9604645e-8 : f32(encoding.f32_from_bits(u64((e+112)*8388608+m*8192)))
+}
+
+// ---- Any number, also below 0 and not finite
+
+fn _of_bits(x: long) -> f32 = f32(encoding.f32_from_bits(u64(x)))
+
+fn open_half(h: int) -> f32 {
+	let e = h>>10&31
+	let m = h&1023
+	if e==0 { return f32(m)*5.9604645e-8*(h>=32768 ? -1.0 : 1.0) }
+	return _of_bits(long(h>>15)<<31|long(e==31 ? 255 : e+112)<<23|long(m)<<13)
+}
+
+// The nearest one, of two the even one; above 65519 there is no end.
+fn close_half(x: f32) -> int {
+	let bits = long(encoding.f32_bits(f64(x)))
+	let sign = int(bits>>31)<<15
+	let most = int(bits>>23&255)
+	let m = int(bits&8388607)
+	if most==255 { return sign|31744|(m!=0 ? 512|m>>13 : 0) }
+	let e = most-112
+	if e>=31 { return sign|31744 }
+	if e<-10 { return sign }
+	let all = e<=0 ? m|8388608 : m
+	let shift = e<=0 ? 14-e : 13
+	let h = (e<=0 ? 0 : e<<10)|all>>shift
+	let rest = all&(1<<shift)-1
+	let mid = 1<<(shift-1)
+	return sign|(rest>mid||rest==mid&&(h&1)==1 ? h+1 : h)
+}
+
+enum HdrFault { None, Sign, Cut, Colours, NoFormat, NoSize, Size, RunCut, RunLong, ValueCut, PartCut, RowCut, Old }
+
+fn fault(f: HdrFault) -> str {
+	return match f {
+		HdrFault.None => "",
+		HdrFault.Sign => "HDR: expected Radiance RGBE signature",
+		HdrFault.Cut => "HDR: truncated metadata header",
+		HdrFault.Colours => "HDR: unsupported pixel encoding",
+		HdrFault.NoFormat => "HDR: missing FORMAT=32-bit_rle_rgbe",
+		HdrFault.NoSize => "HDR: missing resolution line",
+		HdrFault.Size => "HDR: unsupported orientation, extent or memory budget",
+		HdrFault.RunCut => "HDR: truncated RLE packet",
+		HdrFault.RunLong => "HDR: invalid RLE packet length",
+		HdrFault.ValueCut => "HDR: truncated RLE run",
+		HdrFault.PartCut => "HDR: truncated RLE literal",
+		HdrFault.RowCut => "HDR: truncated flat RGBE row",
+		HdrFault.Old => "HDR: legacy repeat encoding is unsupported"
+	}
+}
+
+value struct HdrHead {
+	width, height: int
+	start: int // of the rows
+	fault: HdrFault
+	up, left: bool // the first row is the lowest one, the first point the one to the right
+}
+
+value struct _Line { from, to, next: int }
+
+// next -1: there is no end of it.
+fn _line(b: [u8], from: int) -> _Line {
+	var i = from
+	while i<len(b)&&b[i]!=10 { i += 1 }
+	if i>=len(b) { return _Line { from: from, to: from, next: -1 } }
+	return _Line { from: from, to: i>from&&b[i-1]==13 ? i-1 : i, next: i+1 }
+}
+
+fn _starts(b: [u8], l: _Line, with: str) -> bool {
+	if l.to-l.from<len(with) { return false }
+	for i in 0..len(with) {
+		if b[l.from+i]!=with[i] { return false }
+	}
+	return true
+}
+
+fn _is(b: [u8], l: _Line, text: str) -> bool = l.to-l.from==len(text)&&_starts(b, l, text)
+
+fn _space(c: int) -> bool = c==32||c>=9&&c<=13
+
+fn _skip(b: [u8], from, to: int) -> int {
+	var i = from
+	while i<to&&_space(int(b[i])) { i += 1 }
+	return i
+}
+
+value struct _Axis {
+	sign, letter: int
+	size: int // -1: wrong
+	next: int
+}
+
+// "-Y 512"
+fn _axis(b: [u8], from, to: int) -> _Axis {
+	let bad = _Axis { sign: 0, letter: 0, size: -1, next: to }
+	var i = _skip(b, from, to)
+	if i+2>to||_space(int(b[i+1])) { return bad }
+	let sign = int(b[i])
+	let letter = int(b[i+1])
+	i = _skip(b, i+2, to)
+	var minus = false
+	if i<to&&(b[i]==43||b[i]==45) {
+		minus = b[i]==45
+		i += 1
+	}
+	let first = i
+	var n = 0
+	while i<to&&b[i]>=48&&b[i]<=57 {
+		n = min(n*10+int(b[i])-48, 1000000)
+		i += 1
+	}
+	if i==first||minus||sign!=43&&sign!=45 { return bad }
+	return _Axis { sign: sign, letter: letter, size: n, next: i }
+}
+
+fn _bad(f: HdrFault) -> HdrHead = HdrHead { width: 0, height: 0, start: 0, fault: f, up: false, left: false }
+
+// `most`: bytes that the picture may take, 8 for a point.
+fn head(b: [u8], most: long) -> HdrHead {
+	var l = _line(b, 0)
+	if l.next<0||!_is(b, l, "#?RADIANCE")&&!_is(b, l, "#?RGBE") { return _bad(HdrFault.Sign) }
+	var known = false
+	var done = false
+	for _ in 0..128 {
+		l = _line(b, l.next)
+		if l.next<0 { return _bad(HdrFault.Cut) }
+		if l.to==l.from {
+			done = true
+			break
+		}
+		if _is(b, l, "FORMAT=32-bit_rle_rgbe") { known = true } else if _starts(b, l, "FORMAT=") { return _bad(HdrFault.Colours) }
+	}
+	if !done||!known { return _bad(HdrFault.NoFormat) }
+	l = _line(b, l.next)
+	if l.next<0 { return _bad(HdrFault.NoSize) }
+	let y = _axis(b, l.from, l.to)
+	let x = _axis(b, y.next, l.to)
+	if y.size<1||x.size<1||y.letter!=89||x.letter!=88||_skip(b, x.next, l.to)!=l.to { return _bad(HdrFault.Size) }
+	if x.size>MOST_SIDE||y.size>MOST_SIDE||long(x.size)*y.size*8>min(most, MOST_BYTES) { return _bad(HdrFault.Size) }
+	return HdrHead { width: x.size, height: y.size, start: l.next, fault: HdrFault.None, up: y.sign==43, left: x.sign==45 }
+}
+
+value struct _Read {
+	at: int
+	fault: HdrFault
+}
+
+// One of the four parts of a row, which is packed: more than 128 repeats the next byte, less copies as many.
+fn _part(b: [u8], from, width: int, row: [u8], channel: int) -> _Read {
+	var at = from
+	var x = 0
+	while x<width {
+		if at>=len(b) { return _Read { at: at, fault: HdrFault.RunCut } }
+		let code = int(b[at])
+		at += 1
+		let n = code>128 ? code-128 : code
+		if n==0||n>width-x { return _Read { at: at, fault: HdrFault.RunLong } }
+		if code>128 {
+			if at>=len(b) { return _Read { at: at, fault: HdrFault.ValueCut } }
+			let v = b[at]
+			at += 1
+			for i in 0..n { row[(x+i)*4+channel] = v }
+		} else {
+			if n>len(b)-at { return _Read { at: at, fault: HdrFault.PartCut } }
+			for i in 0..n { row[(x+i)*4+channel] = b[at+i] }
+			at += n
+		}
+		x += n
+	}
+	return _Read { at: at, fault: HdrFault.None }
+}
+
+fn _row(b: [u8], from, width: int, row: [u8]) -> _Read {
+	if width>=8&&from+4<=len(b)&&b[from]==2&&b[from+1]==2&&b[from+2]<128&&int(b[from+2])*256+int(b[from+3])==width {
+		var r = _Read { at: from+4, fault: HdrFault.None }
+		for channel in 0..4 {
+			if r.fault==HdrFault.None { r = _part(b, r.at, width, row, channel) }
+		}
+		return r
+	}
+	if width*4>len(b)-from { return _Read { at: from, fault: HdrFault.RowCut } }
+	for i in 0..width*4 { row[i] = b[from+i] }
+	for x in 0..width {
+		if row[x*4]==1&&row[x*4+1]==1&&row[x*4+2]==1 { return _Read { at: from, fault: HdrFault.Old } }
+	}
+	return _Read { at: from+width*4, fault: HdrFault.None }
+}
+
+// Four numbers of 16 bits for each point, the last one is 1.
+fn points(b: [u8], h: HdrHead, out: [u16]) -> HdrFault {
+	let row: [u8] = array(h.width*4, 0)
+	let scales = array(256, f32(0.0))
+	for i in 1..256 { scales[i] = f32(math.pow(2.0, f64(i-136))) }
+	var at = h.start
+	for y in 0..h.height {
+		let r = _row(b, at, h.width, row)
+		if r.fault!=HdrFault.None { return r.fault }
+		at = r.at
+		let first = (h.up ? h.height-1-y : y)*h.width
+		for x in 0..h.width {
+			let o = (first+(h.left ? h.width-1-x : x))*4
+			let scale = scales[int(row[x*4+3])]
+			out[o] = to_half(f32(int(row[x*4]))*scale)
+			out[o+1] = to_half(f32(int(row[x*4+1]))*scale)
+			out[o+2] = to_half(f32(int(row[x*4+2]))*scale)
+			out[o+3] = ONE_HALF
+		}
+	}
+	return HdrFault.None
+}
+
+test "sixteen bits" {
+	assert to_half(1.0)==ONE_HALF&&to_half(0.0)==0&&to_half(70000.0)==MOST_HALF&&to_half(3.0517578e-5)==512
+	for i in 0..MOST_HALF+1 { assert to_half(from_half(i))==i }
+}
+
+test "a small file" {
+	let text = "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 2\nabcdefgh"
+	let b: [u8] = array(len(text), 0)
+	for i in 0..len(b) { b[i] = text[i] }
+	let h = head(b, 1000)
+	assert h.fault==HdrFault.None&&h.width==2&&h.height==1&&len(b)-h.start==8
+	assert head(b, 15).fault==HdrFault.Size
+	let out: [u16] = array(8, 0)
+	assert points(b, h, out)==HdrFault.None&&out[3]==ONE_HALF
+}
+
+test "any number of sixteen bits" {
+	assert close_half(65520.0)==31744&&close_half(-2.0)==49152&&close_half(0.33333334)==13653
+	for i in 0..31745 { assert close_half(open_half(i))==i&&close_half(open_half(i+32768))==i+32768 }
+}
