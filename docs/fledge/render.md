@@ -73,6 +73,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Files of STRATA models that are ready to use (`.stratack`) | `strata_cook.fdg` | the code in `engine/render/StrataCooked.cpp` |
 | Archives of STRATA pages (`.strataidx`) | `strata_pages.fdg` | the format in `engine/render/StrataDiskPages.cpp` |
 | Triangles, leaves and relief that throw shadows, as rows for the card; rays through trees of them that see holes of leaves | `cast_rows.fdg` with `gi_tree.fdg` | the code in `LumaGpuAlphaPacket.h`, `LumaGpuReliefPacket.h`, `GiCpuAlphaVisibility.h`, `MacroUploadedRelief.h` |
+| The same grids on the card: pictures of their light, moving them, the light at points of a picture, which views have which | `probe_rooms.fdg` | `LumaWeaveDdgi{*Dispatch,*Resources,*Runtime,Metadata,ViewRegistry,Host,PbrResolve,CascadeCompose}.h`; moved, waits for the switch |
 | Grids of light probes around the eye: their levels, places in the picture, moving, rays of a frame, the budget, which views have one | `probe_grids.fdg` | the code in `LumaWeaveDdgi{Volume,Atlas,Cascades,Scroll,Rays,AdaptiveBudget,IrradianceDispatch,Metadata,ViewRegistry}.h` |
 | Dark corners from the shapes themselves: the least and the most that a picture of leaves covers, its pages and names; sizes of the pictures of depth and of the answers | `ao_covers.fdg`, `mixed_plan.fdg` | the code in `ModelAlphaCoverage.h`, `ModelAlphaSpatialCoverage.h`, `LumaWeaveHybridAo{AlphaAbi,AlphaRegistry,InstanceAbi}.h`, `LumaWeaveHybrid{Atlas,CompactAtlas,DepthScratch,Resolution,ResolutionGovernor}.h` |
 | What things need of MACRO on the screen: their rectangle, how large a point is, which parts of a material show; how many grains a camera sees | `screen_needs.fdg`, `grain_count.fdg` | the code in `MacroScreenDemand.h`, `MacroProjectedDetail.h`, `MacroFrustumEstimate.h` |
@@ -1087,9 +1088,14 @@ software, 736 by the hardware, 1392 with a history, 361 where the hardware check
 
 `GPU-TWIN`: the ambient occlusion kernels in `engine/compute/shaders`. `SIMD: exempt`: a few numbers for each call.
 
-## Ready, waits for its callers
+### Grids of probes on the card
 
-- `engine/render/LumaWeavePostProcess.h`: `ao_layer.fdg`
+`probe_rooms.fdg` drives the kernels of light probes: one grid, grids in grids, the views that have them, the share of rays of a frame. In 600 random games of
+400 steps, half of them with a card that fails, the calls of the card and all answers are those of the C++, GCC and Clang (5959 pictures of light, 262 moves
+of a grid, 661 views lit).
+
+`GPU-TWIN`: `engine/compute/shaders/probe_light.fdg`. `SIMD: exempt`: a few numbers for each call.
+
 ## Ready, waits for its callers
 
 The code is in Fledge and gives what the C++ gives; the C++ stays until nobody includes it.
@@ -1122,3 +1128,27 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/render/GiUpdateScheduler.h`: `gi_queue.fdg`
 - `engine/render/GiWorldDirtyAccumulator.h`: `gi_queue.fdg`
 - `engine/render/GpuResourceRetirement.h`: `gpu_owned.fdg`
+- `engine/render/LumaWeaveDdgiAdaptiveBudget.h`: `probe_grids.fdg`
+- `engine/render/LumaWeaveDdgiAtlas.h`: `probe_grids.fdg`
+- `engine/render/LumaWeaveDdgiCascadeCompose.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeaveDdgiCascadeRuntime.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeaveDdgiCascades.h`: `probe_grids.fdg`
+- `engine/render/LumaWeaveDdgiHistoryResources.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeaveDdgiHost.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeaveDdgiIrradiance.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeaveDdgiIrradianceDispatch.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeaveDdgiMetadata.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeaveDdgiPbrResolve.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeaveDdgiRays.h`: `probe_grids.fdg`
+- `engine/render/LumaWeaveDdgiSampleDispatch.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeaveDdgiSamplePass.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeaveDdgiScroll.h`: `probe_grids.fdg`
+- `engine/render/LumaWeaveDdgiScrollDispatch.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeaveDdgiTemporal.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeaveDdgiTemporalDispatch.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeaveDdgiViewRegistry.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeaveDdgiVisibility.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeaveDdgiVisibilityDispatch.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeaveDdgiVolume.h`: `probe_grids.fdg`
+- `engine/render/LumaWeaveDdgiVolumeRuntime.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeavePostProcess.h`: `ao_layer.fdg`

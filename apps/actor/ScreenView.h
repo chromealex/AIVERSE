@@ -7,7 +7,7 @@
 #include "engine/net/authority/Session.h"
 #include "engine/render/Renderer3D.h"
 #include "engine/mechanics/world/SpatialWorld.h"
-#include "third_party/imgui/imgui.h"
+#include "engine/render/FlatDraw.h"
 #include <algorithm>
 #include <cstdio>
 #include <string>
@@ -31,39 +31,36 @@ std::string markText(const i18n::Localization& lang,const screen::Mark& m,Weapon
     return lang.tr(words.key,args);
 }
 template<class Weapon>
-void drawMarks(ImDrawList* draw,const i18n::Localization& lang,std::span<const screen::Mark> marks,Weapon weapon){
+void drawMarks(render::FlatDraw& over,const i18n::Localization& lang,std::span<const screen::Mark> marks,Weapon weapon){
     using K=screen::Kind;std::string before;
     for(const auto& m:marks)switch(m.kind){
-        case K::Rect:draw->AddRectFilled({m.x0,m.y0},{m.x1,m.y1},m.color,m.w);break;
-        case K::Frame:draw->AddRect({m.x0,m.y0},{m.x1,m.y1},m.color,0,0,m.w);break;
-        case K::Disc:draw->AddCircleFilled({m.x0,m.y0},m.x1,m.color,m.with[0]);break;
-        case K::Ring:draw->AddCircle({m.x0,m.y0},m.x1,m.color,m.with[0],m.w);break;
-        case K::Triangle:draw->AddTriangleFilled({m.x0,m.y0},{m.x1,m.y1},{m.x2,m.y2},m.color);break;
-        case K::Quad:draw->AddQuadFilled({m.x0,m.y0},{m.x1,m.y1},{m.x2,m.y2},{m.w,m.z},m.color);break;
-        case K::Line:draw->AddLine({m.x0,m.y0},{m.x1,m.y1},m.color,m.w);break;
-        case K::Clip:draw->PushClipRect({m.x0,m.y0},{m.x1,m.y1},true);break;
-        case K::Unclip:draw->PopClipRect();break;
+        case K::Rect:over.rect(m.x0,m.y0,m.x1,m.y1,m.color,m.w);break;
+        case K::Frame:over.frame(m.x0,m.y0,m.x1,m.y1,m.color,0,m.w);break;
+        case K::Disc:over.disc(m.x0,m.y0,m.x1,m.color,m.with[0]);break;
+        case K::Ring:over.circle(m.x0,m.y0,m.x1,m.color,m.with[0],m.w);break;
+        case K::Triangle:{const float at[]{m.x0,m.y0,m.x1,m.y1,m.x2,m.y2};over.polygon(at,m.color);break;}
+        case K::Quad:{const float at[]{m.x0,m.y0,m.x1,m.y1,m.x2,m.y2,m.w,m.z};over.polygon(at,m.color);break;}
+        case K::Line:over.line(m.x0,m.y0,m.x1,m.y1,m.color,m.w);break;
+        case K::Clip:over.pushClip(m.x0,m.y0,m.x1,m.y1);break;
+        case K::Unclip:over.popClip();break;
         case K::Join:before=markText(lang,m,weapon)+"   ";break;
         case K::Text:{
             auto text=markText(lang,m,weapon);if(!before.empty()){text.insert(0,before);before.clear();}
-            auto size=ImGui::CalcTextSize(text.c_str());size.x*=m.w;size.y*=m.w;const float x=m.x0-size.x*m.x1;
-            if(m.back)draw->AddRectFilled({x-m.x2,m.y0-m.y2},{x+size.x+m.x2,m.y0+size.y+m.y2},m.back,m.z);
-            draw->AddText(ImGui::GetFont(),ImGui::GetFontSize()*m.w,{x,m.y0},m.color,text.c_str());break;
+            const auto size=over.textSize(over.fontSize()*m.w,text);const float x=m.x0-size.x*m.x1;
+            if(m.back)over.rect(x-m.x2,m.y0-m.y2,x+size.x+m.x2,m.y0+size.y+m.y2,m.back,m.z);
+            over.text(over.fontSize()*m.w,x,m.y0,m.color,text);break;
         }
         default:break;
     }
 }
-// `measure` gets the text that sets the size of the letters on a touch screen.
+// `measure` gets the text that sets the size of the letters on a touch screen and gives it, 1: as ever.
 template<class Weapon,class Measure>
-void drawPanel(const i18n::Localization& lang,std::span<const screen::Mark> marks,Weapon weapon,Measure measure){
+void drawPanel(render::FlatDraw& over,const i18n::Localization& lang,std::span<const screen::Mark> marks,Weapon weapon,Measure measure){
+    float scale=1;
     for(const auto& m:marks){
         const auto text=markText(lang,m,weapon);
-        if(m.kind==screen::Kind::Measure){measure(text);continue;}
-        if(m.w>0)ImGui::PushTextWrapPos(580);
-        if(m.color)ImGui::PushStyleColor(ImGuiCol_Text,m.color);
-        ImGui::TextUnformatted(text.c_str());
-        if(m.color)ImGui::PopStyleColor();
-        if(m.w>0)ImGui::PopTextWrapPos();
+        if(m.kind==screen::Kind::Measure){scale=measure(text);continue;}
+        over.row(text,m.color?m.color:~0u,m.w>0?580.f:0.f,scale);
     }
 }
 inline screen::Circle circleOf(const lib::mechanics::LastStandingCircle& c){return {c.center.x.toDouble(),c.center.y.toDouble(),c.radius.toDouble()};}
@@ -78,7 +75,7 @@ inline screen::Zone zoneOf(const LastStandingView& v,const CharacterSnapshot& se
     z.enabled=true;z.bombing=v.bombardment;z.door=v.doorOpen;z.outside=v.outside;z.finished=v.finished;
     return z;
 }
-inline void drawScreen(const i18n::Localization& lang,const screen::Hand& hand,const LastStandingView& v,const CharacterSnapshot& self,const Config& config){
+inline void drawScreen(render::FlatDraw& over,const i18n::Localization& lang,const screen::Hand& hand,const LastStandingView& v,const CharacterSnapshot& self,const Config& config){
     static thread_local std::vector<screen::Event> feed;static thread_local std::vector<double> crates;feed.clear();crates.clear();
     const auto zone=zoneOf(v,self,config);
     if(zone.enabled){
@@ -86,8 +83,7 @@ inline void drawScreen(const i18n::Localization& lang,const screen::Hand& hand,c
         for(const auto& e:v.feed)feed.push_back({e.kind<=K::TeamOut?int(e.kind):-1,int(e.subject),int(e.actor),int(e.value)});
         for(auto c:v.crates){crates.push_back(c.x.toDouble());crates.push_back(c.z.toDouble());}
     }
-    const auto size=ImGui::GetIO().DisplaySize;
-    drawMarks(ImGui::GetForegroundDrawList(),lang,screen::over(hand,zone,feed,crates,size.x,size.y,ImGui::GetFontSize()),[](int){return std::string();});
+    drawMarks(over,lang,screen::over(hand,zone,feed,crates,over.width(),over.height(),over.fontSize()),[](int){return std::string();});
 }
 // Wall segments of the current circle within `reach` metres of the viewer (the rest is too far to matter).
 template<class Visual>

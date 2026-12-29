@@ -461,7 +461,15 @@
     "engine/fledge/exports/view_interface.fdg",
     "engine/ui/fledge/Renderer.cpp",
     "engine/ui/fledge/Letters.cpp",
-    "engine/ui/fledge/Linear.cpp"
+    "engine/ui/fledge/Linear.cpp",
+    "engine/fledge/flat_draw.fdg",
+    "engine/fledge/exports/view_flat.fdg",
+    "engine/render/FlatDraw.h",
+    "engine/render/fledge/FlatDraw.cpp",
+    "engine/render/shaders/flat_draw.fdg",
+    "engine/fledge/gpu.fdg",
+    "engine/ui/RaceHud.h",
+    "engine/ui/TouchControls.h"
   ],
   "traits": {
     "editable": false,

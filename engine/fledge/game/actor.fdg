@@ -5,6 +5,7 @@ use game/actor_bots
 use game/actor_gear
 use game/actor_host as host
 use game/actor_houses
+use game/actor_modes
 use game/actor_people
 use game/actor_play
 use game/actor_rules
@@ -59,7 +60,7 @@ fn begin(g: game.Game, rules_text, map_text: str, teams: [int], shared: host_sys
 		spawns: array(3*count, num.zero()), blows: r.melee.enabled ? blows : [0], bots: array(count, 0), nobody: array(count, 0), teams, people: actor_people.crowd(count), who: [], gear: [],
 		shots: pools.pool(host.empty_shot), things: pools.pool(_nothing), cars: host.cars(), past: [], state: [1, 0], next: [1], round: array(8, num.zero()),
 		round4: array(16, 0), round1: array(64, 0), hurt_by: [], hurt_with: [], solids: world_solids.solids(32, num.zero()), made: [0], houses: [], soft: {}, first_things: [],
-		first_cars: host.cars(), shared, hits: [], buildings: {}, harms: [], last: none, rides: actor_vehicles.nothing(), minds: none, pace: array(6, 0)
+		first_cars: host.cars(), shared, hits: [], buildings: {}, harms: [], last: none, rides: actor_vehicles.nothing(), minds: none, modes: none, pace: array(6, 0)
 	}
 	h.round1[m.S_CARRIER] = 1
 	let b = actor_rules.book(map_text)?
@@ -74,6 +75,7 @@ fn begin(g: game.Game, rules_text, map_text: str, teams: [int], shared: host_sys
 		actor_play.equip(h, k)
 		push(h.who, pools.born(g.living))
 	}
+	actor_modes.begin(h, b)?
 	if r.mechanics.enabled {
 		_things(h, b)?
 		for t in lying {
@@ -520,4 +522,5 @@ fn sum_up(h: host.Host, s: fnv_sum.Sum) {
 		if !x.lost { actor_bots.bytes(a, x) }
 		fnv_sum.bytes(s, a.data)
 		} }
+	if let modes = h.modes { for w in modes.who { actor_modes.sum_up(s, w) } }
 }
