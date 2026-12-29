@@ -1,0 +1,50 @@
+// A stone gate: two pillars and a lintel on top, each cut into pieces that hold on to each other
+use math
+
+const NAMES = "pillar_l\npillar_r\nlintel"
+// Numbers of a block: low and high corner, pieces, seed of the cut
+const BLOCK = 8
+
+fn blocks() -> [f64] {
+	return [
+		0.0, 0.0, -0.5, 1.4, 3.0, 0.5, 12.0, 11.0,
+		5.6, 0.0, -0.5, 7.0, 3.0, 0.5, 12.0, 12.0,
+		0.0, 3.0, -0.5, 7.0, 4.0, 0.5, 14.0, 13.0,
+	]
+}
+
+const _TOP: f64 = 3.0
+
+fn _strength(v: f64) -> long { return max(long(1), long(math.floor(v+0.5))) }
+
+// Joints inside a block by their square metres. The lintel is laid in mortar: it snaps once a pillar goes
+fn strengths(areas: [f64], lintel: [int]) -> [long] {
+	let out: [long] = []
+	for i in 0..len(areas) { push(out, _strength(areas[i]*(lintel[i]!=0 ? 60.0 : 250.0))) }
+	return out
+}
+
+// Joints between the tops of the pillars and the lintel: lower piece, upper piece, strength. `boxes`: low and high corner of every piece
+fn seats(boxes: [f64]) -> [long] {
+	let out: [long] = []
+	let n = len(boxes)/6
+	for i in 0..n {
+		let a = 6*i
+		if boxes[a+4]!=_TOP||boxes[a+1]>=_TOP { continue }
+		for j in 0..n {
+			let b = 6*j
+			if boxes[b+1]!=_TOP||boxes[b+4]<=_TOP { continue }
+			let x = min(boxes[a+3], boxes[b+3])-max(boxes[a], boxes[b])
+			let z = min(boxes[a+5], boxes[b+5])-max(boxes[a+2], boxes[b+2])
+			if x>0.05&&z>0.05 {
+				push(out, long(i))
+				push(out, long(j))
+				push(out, _strength(x*z*30.0))
+			}
+		}
+	}
+	return out
+}
+
+// No two stones look quite alike: how much lighter piece `number` is
+fn tint(number: u32) -> f64 { return f64(unchecked(number*2654435761)%97)/97.0*0.08 }

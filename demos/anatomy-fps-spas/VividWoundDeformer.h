@@ -1,11 +1,12 @@
 #pragma once
 // Per-actor localized mesh wound deformer & bone-anchored PBR wound patch manager.
 // Uses Nemi's ModelDraw::vertexOverride (immutable Storage vertex buffer) + AlphaMode::Mask
-// vertex alpha cutout with canonical GPU-fenced retirement, per-zone vertex bucketing
-// (VividWoundMeshBrush), and upright bone-anchored patch rendering (VividWoundOverlayRenderer).
+// vertex alpha cutout with canonical GPU-fenced retirement and upright bone-anchored patch rendering
+// (VividWoundOverlayRenderer). Where the wounds are and what they do to the skin is in fledge/wounds.fdg.
 
+#include "Called.h"
 #include "VividEnemyTypes.h"
-#include "VividWoundMeshBrush.h"
+#include "VividMeshSlicer.h"
 #include "VividWoundOverlayRenderer.h"
 #include "engine/render/AsyncResourceRetirementQueue.h"
 #include "engine/render/GpuResourceRetirement.h"
@@ -13,7 +14,6 @@
 #include "engine/render/Renderer3D.h"
 #include <nemilib/mechanics/anatomy/Anatomy.h>
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -30,7 +30,13 @@ public:
         clearCpuState();
         if (bundle && bundle->isSkinnedActor && !bundle->baseVertices.empty()) {
             deformedVertices_ = bundle->baseVertices;
-            VividWoundMeshBrush::buildZoneVertexBuckets(*bundle, allWoundableVerts_, zoneWoundableVerts_);
+            std::vector<int32_t> zones;
+            if (bundle->asset.head && !bundle->asset.head->skins.empty()) {
+                zones = bodyZones(*bundle->asset.head, bundle->asset.head->skins[0].joints, 1);
+            }
+            const fl_arr_int made = nemi_anatomy_skin(
+                called::corners(bundle->baseVertices), called::bytes(bundle->woundableVertexMask), called::whole(zones));
+            skin_.assign(made.ptr, made.ptr + made.len);
         }
         if (device) {
             flushRetired(*device, true);
@@ -64,15 +70,43 @@ public:
                     bool enableMeshCutouts,
                     bool enableExitWounds) {
         if (!bundle.asset.head) return;
-        const WoundBindContext ctx = buildWoundContext(
-            bundle, wound, anchorNodeIdx, bodyToModel, nodeWorld, enableMeshCutouts);
-        const std::vector<uint32_t>& scanBucket = bucketForZone(wound.zoneId);
+        const render::Model& model = *bundle.asset.head;
+        render::mat4 toBind = bodyToModel;
+        if (const auto i = static_cast<std::size_t>(anchorNodeIdx);
+            anchorNodeIdx >= 0 && i < nodeWorld.size() && i < model.bindWorld.size()) {
+            toBind = model.bindWorld[i] * nodeWorld[i].inverse() * bodyToModel;
+        }
+        const auto numbers = [](const auto& v) {
+            return render::float3{float(v.x.toDouble()), float(v.y.toDouble()), float(v.z.toDouble())};
+        };
+        const render::float3 in = toBind.transformPoint(numbers(wound.localPoint));
+        const render::float3 normal = toBind.transformDir(numbers(wound.localNormal));
+        const render::float3 out = toBind.transformPoint(numbers(wound.exitLocalPoint));
 
-        render::float3 entryNormalBind{};
-        render::float3 entrySurfPos{};
-        applyEntryWound(bundle, wound, anchorNodeIdx, ctx, scanBucket, entryNormalBind, entrySurfPos);
-        if (enableExitWounds && wound.hasExit && !ctx.isArmor) {
-            applyExitWound(bundle, wound, anchorNodeIdx, ctx, scanBucket, entryNormalBind, entrySurfPos);
+        const bool whole = bundle.isSkinnedActor && !deformedVertices_.empty() &&
+            deformedVertices_.size() == bundle.woundableVertexMask.size();
+        const fl_arr_f32 made = nemi_anatomy_wound(
+            whole ? called::corners(bundle.baseVertices) : fl_arr_AnatomyCorner{}, whole ? called::numbers(deformedVertices_) : fl_arr_f32{},
+            whole ? called::colours(deformedVertices_) : fl_arr_int{}, called::whole(skin_), int(wound.zoneId), int(wound.kind),
+            wound.radiusMilli, wound.depthMilli, enableMeshCutouts, enableExitWounds && wound.hasExit,
+            bundle.modelScale > 1e-4f ? 1.0f / bundle.modelScale : 1.0f, in.x, in.y, in.z, normal.x, normal.y, normal.z,
+            out.x, out.y, out.z);
+        const int bits = int(made.ptr[0]);
+        if (bits & 1) dirty_ = hasDeformation_ = true;
+        if (bits & 2) hasCutoutHoles_ = true;
+        for (const float* row = made.ptr + 1; row < made.ptr + made.len; row += 9) {
+            ActiveWoundPatch patch;
+            patch.woundId = wound.woundId;
+            patch.zoneId = wound.zoneId;
+            patch.anchorNodeIdx = anchorNodeIdx;
+            patch.bindLocalPos = called::vec(row);
+            patch.bindLocalNormal = called::vec(row + 3);
+            patch.radiusMeters = row[6];
+            patch.isExit = row[7] != 0.0f;
+            patch.isCavity = row[8] != 0.0f;
+            patch.isFracture = !patch.isExit && wound.kind == lib::mechanics::AnatomyWoundKind::FractureOpening;
+            patches_.push_back(patch);
+            if (patches_.size() > kMaxWoundPatches) patches_.erase(patches_.begin());
         }
     }
 
@@ -116,195 +150,13 @@ public:
     bool hasCutoutHoles() const noexcept { return hasCutoutHoles_; }
 
 private:
-    static constexpr float kMinModelScale = 1e-4f;
-    static constexpr float kMinRadiusMeters = 0.012f;
-    static constexpr float kMaxRadiusMeters = 0.085f;
-    static constexpr float kMinDepthMeters = 0.003f;
-    static constexpr float kMaxDepthMeters = 0.018f;
-    static constexpr float kDepthMilliScale = 0.00025f;
-    static constexpr int32_t kCavityRadiusMilliThreshold = 26;
-    static constexpr float kExitMinSeparationMeters = 0.055f;
-    static constexpr float kExitRadiusScale = 1.28f;
-    static constexpr float kExitDepthScale = 0.85f;
-
-    struct WoundBindContext final {
-        render::mat4 toBind = render::mat4::identity();
-        float invScale = 1.0f;
-        float radiusMeters = 0.02f;
-        float radiusModel = 0.02f;
-        float depthModel = 0.005f;
-        bool hasSkinnedVerts = false;
-        bool isArmor = false;
-        bool isCavity = false;
-        bool carveHole = false;
-    };
-
-    template <typename FixedVec>
-    static render::float3 fixedVecToFloat3(const FixedVec& v) noexcept {
-        return {
-            static_cast<float>(v.x.toDouble()),
-            static_cast<float>(v.y.toDouble()),
-            static_cast<float>(v.z.toDouble())};
-    }
-
     void clearCpuState() {
         patches_.clear();
         deformedVertices_.clear();
-        allWoundableVerts_.clear();
-        for (auto& bucket : zoneWoundableVerts_) bucket.clear();
+        skin_.clear();
         dirty_ = false;
         hasDeformation_ = false;
         hasCutoutHoles_ = false;
-    }
-
-    const std::vector<uint32_t>& bucketForZone(int64_t zoneId) const noexcept {
-        if (zoneId >= 1 && zoneId <= VividWoundMeshBrush::kMaxZoneId) {
-            const auto& b = zoneWoundableVerts_[static_cast<std::size_t>(zoneId)];
-            if (!b.empty()) return b;
-        }
-        return allWoundableVerts_;
-    }
-
-    WoundBindContext buildWoundContext(const VividModelBundle& bundle,
-                                       const lib::mechanics::AnatomyWoundRecord& wound,
-                                       int anchorNodeIdx,
-                                       const render::mat4& bodyToModel,
-                                       const std::vector<render::mat4>& nodeWorld,
-                                       bool enableMeshCutouts) const noexcept {
-        using namespace lib::mechanics;
-        WoundBindContext ctx;
-        const auto& model = *bundle.asset.head;
-        ctx.hasSkinnedVerts = bundle.isSkinnedActor &&
-            !deformedVertices_.empty() &&
-            deformedVertices_.size() == bundle.woundableVertexMask.size();
-        ctx.toBind = bodyToModel;
-        if (anchorNodeIdx >= 0) {
-            const auto idx = static_cast<std::size_t>(anchorNodeIdx);
-            if (idx < nodeWorld.size() && idx < model.bindWorld.size()) {
-                ctx.toBind = model.bindWorld[idx] * nodeWorld[idx].inverse() * bodyToModel;
-            }
-        }
-        ctx.invScale = bundle.modelScale > kMinModelScale ? (1.0f / bundle.modelScale) : 1.0f;
-        ctx.radiusMeters = std::clamp(
-            static_cast<float>(wound.radiusMilli) * 0.001f, kMinRadiusMeters, kMaxRadiusMeters);
-        ctx.radiusModel = ctx.radiusMeters * ctx.invScale;
-        ctx.depthModel = std::clamp(
-            static_cast<float>(wound.depthMilli) * kDepthMilliScale,
-            kMinDepthMeters, kMaxDepthMeters) * ctx.invScale;
-        ctx.isArmor = (wound.kind == AnatomyWoundKind::ArmorBreach);
-        ctx.isCavity = !ctx.isArmor &&
-            (wound.kind == AnatomyWoundKind::Cavity ||
-             wound.kind == AnatomyWoundKind::FractureOpening ||
-             wound.radiusMilli >= kCavityRadiusMilliThreshold);
-        ctx.carveHole = enableMeshCutouts && ctx.isCavity;
-        return ctx;
-    }
-
-    void paintSurface(const VividModelBundle& bundle,
-                      const std::vector<uint32_t>& scanBucket,
-                      render::float3 center,
-                      render::float3 surfNrm,
-                      float radiusModel,
-                      float depthModel,
-                      bool carveHole,
-                      bool isArmor) {
-        if (VividWoundMeshBrush::paintAndDeformMesh(
-                bundle, scanBucket, deformedVertices_, center, surfNrm,
-                radiusModel, depthModel, carveHole, isArmor, hasCutoutHoles_)) {
-            dirty_ = true;
-            hasDeformation_ = true;
-        }
-    }
-
-    void applyEntryWound(const VividModelBundle& bundle,
-                         const lib::mechanics::AnatomyWoundRecord& wound,
-                         int anchorNodeIdx,
-                         const WoundBindContext& ctx,
-                         const std::vector<uint32_t>& scanBucket,
-                         render::float3& outEntryNormalBind,
-                         render::float3& outEntrySurfPos) {
-        using namespace render;
-        using Brush = VividWoundMeshBrush;
-        const float3 entryBind = ctx.toBind.transformPoint(fixedVecToFloat3(wound.localPoint));
-        float3 entryNrmBind = normalize(ctx.toBind.transformDir(fixedVecToFloat3(wound.localNormal)));
-        if (length(entryNrmBind) < VividWoundOverlayRenderer::kNormalMinLen) {
-            entryNrmBind = {0.0f, 0.0f, 1.0f};
-        }
-
-        float3 surfPos = entryBind;
-        float3 surfNrm = entryNrmBind;
-        if (ctx.hasSkinnedVerts) {
-            if (!Brush::findNearestSurfaceVertex(bundle, scanBucket, entryBind, entryNrmBind, 0.22f * ctx.invScale, surfPos, surfNrm)) {
-                (void)Brush::findNearestSurfaceVertex(bundle, allWoundableVerts_, entryBind, entryNrmBind, 0.24f * ctx.invScale, surfPos, surfNrm);
-            }
-            paintSurface(bundle, scanBucket, surfPos, surfNrm, ctx.radiusModel, ctx.depthModel, ctx.carveHole, ctx.isArmor);
-        }
-
-        ActiveWoundPatch patch;
-        patch.woundId = wound.woundId;
-        patch.zoneId = wound.zoneId;
-        patch.anchorNodeIdx = anchorNodeIdx;
-        patch.bindLocalPos = surfPos;
-        patch.bindLocalNormal = surfNrm;
-        patch.radiusMeters = ctx.isCavity
-            ? std::clamp(ctx.radiusMeters * 1.18f, 0.026f, 0.072f)
-            : std::clamp(ctx.radiusMeters * 1.50f, 0.020f, 0.042f);
-        patch.isExit = false;
-        patch.isCavity = ctx.carveHole;
-        patch.isFracture = (wound.kind == lib::mechanics::AnatomyWoundKind::FractureOpening);
-        patch.isArmor = ctx.isArmor;
-        pushPatch(patch);
-
-        outEntryNormalBind = entryNrmBind;
-        outEntrySurfPos = surfPos;
-    }
-
-    void applyExitWound(const VividModelBundle& bundle,
-                        const lib::mechanics::AnatomyWoundRecord& wound,
-                        int anchorNodeIdx,
-                        const WoundBindContext& ctx,
-                        const std::vector<uint32_t>& scanBucket,
-                        render::float3 entryNormalBind,
-                        render::float3 entrySurfPos) {
-        using namespace render;
-        using Brush = VividWoundMeshBrush;
-        const float3 exitBind = ctx.toBind.transformPoint(fixedVecToFloat3(wound.exitLocalPoint));
-        const float3 exitNrmBind = entryNormalBind * -1.0f;
-        float3 exitSurfPos = exitBind;
-        float3 exitSurfNrm = exitNrmBind;
-        bool foundBack = false;
-        if (ctx.hasSkinnedVerts) {
-            foundBack = Brush::findNearestSurfaceVertex(
-                bundle, scanBucket, exitBind, exitNrmBind, 0.24f * ctx.invScale, exitSurfPos, exitSurfNrm);
-            if (!foundBack) {
-                foundBack = Brush::findNearestSurfaceVertex(
-                    bundle, allWoundableVerts_, exitBind, exitNrmBind, 0.26f * ctx.invScale, exitSurfPos, exitSurfNrm);
-            }
-            if (foundBack && length(exitSurfPos - entrySurfPos) > kExitMinSeparationMeters * ctx.invScale) {
-                paintSurface(bundle, scanBucket, exitSurfPos, exitSurfNrm,
-                             ctx.radiusModel * kExitRadiusScale, ctx.depthModel * kExitDepthScale,
-                             ctx.carveHole, false);
-            }
-        }
-        if (ctx.hasSkinnedVerts &&
-            (!foundBack || length(exitSurfPos - entrySurfPos) <= kExitMinSeparationMeters * ctx.invScale)) {
-            return;
-        }
-        ActiveWoundPatch exitPatch;
-        exitPatch.woundId = wound.woundId;
-        exitPatch.zoneId = wound.zoneId;
-        exitPatch.anchorNodeIdx = anchorNodeIdx;
-        exitPatch.bindLocalPos = exitSurfPos;
-        exitPatch.bindLocalNormal = exitSurfNrm;
-        exitPatch.radiusMeters = std::clamp(ctx.radiusMeters * 1.62f, 0.024f, 0.060f);
-        exitPatch.isExit = true;
-        exitPatch.isCavity = ctx.carveHole;
-        pushPatch(exitPatch);
-    }
-
-    void pushPatch(const ActiveWoundPatch& patch) {
-        patches_.push_back(patch);
-        if (patches_.size() > kMaxWoundPatches) patches_.erase(patches_.begin());
     }
 
     void retireActiveBuffer(gfx::Device* device) {
@@ -350,8 +202,7 @@ private:
     }
 
     std::vector<render::ModelVertex> deformedVertices_;
-    std::vector<uint32_t> allWoundableVerts_;
-    std::array<std::vector<uint32_t>, 15> zoneWoundableVerts_{};
+    std::vector<int32_t> skin_; // the corners that can be wounded, by zone: a result of nemi_anatomy_skin
     std::vector<ActiveWoundPatch> patches_;
     gfx::BufferHandle activeVb_{};
     uint64_t activeVbBytes_ = 0u;

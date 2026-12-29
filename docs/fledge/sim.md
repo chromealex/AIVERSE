@@ -45,6 +45,9 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Bodies in layers: blows, wounds, fractures, limbs that come off, repairs; shots and blasts; profiles from files | `anatomy.fdg`, `anatomy_hits.fdg`, `anatomy_file.fdg` | the passes and checks in `nemilib/mechanics/anatomy` |
 | Survivors in the weather, populations, plants that grow again, animals that graze, hunt and flee | `life_body.fdg`, `ecology.fdg`, `animals.fdg` | the rules in `nemilib/mechanics/Survival.h`, `Ecology.h`, `EcologyResources.h`, `EcologyAnimals.h` |
 | Pipes with pressure, rooms with heat; herds and taming | `pipes.fdg`, `herds.fdg` | the steps in `nemilib/mechanics/UtilityNetworks.h`, `HerdsTaming.h` |
+| Carrying and throwing, pushing, ropes, doors, platforms that move, things that break | `handling.fdg` (what they share), `carrying.fdg`, `pushing.fdg`, `ropes.fdg`, `door_moves.fdg`, `platforms.fdg`, `breaking_things.fdg` | the rules in `nemilib/mechanics/Carry.h`, `Push.h`, `Ropes.h`, `Doors.h`, `Platforms.h`, `Breakables.h`, `InteractionConfig.h`, `PhysicalCommon.h` |
+| Boats and aircraft | `boats.fdg` | the steps in `nemilib/mechanics/Watercraft.h` |
+| What people of a settlement are to each other, the politics of a city, buses by a timetable, quests, matches of heroes | `relations.fdg`, `city_politics.fdg`, `transit.fdg`, `quests.fdg`, `hero_match.fdg` | the rules in `nemilib/mechanics/ColonistRelations.h`, `CityPolicy.h`, `TransitSchedules.h`, `QuestJournal.h`, `HeroMatch.h` |
 | Production while nobody plays, prestige in layers | `growth.fdg`, `prestige.fdg`, Fledge's package `bignum` | `nemilib/strategy/Offline.h`, `mechanics/prestige/PrestigeLayers.h` |
 | How mobs behave: wandering, hunting, fleeing, keeping apart | `mobs.fdg` | the step in `mechanics/MobBehaviour.h` |
 | Buildings that break: blows, blasts, what holds up what, pieces that fall | `structures.fdg` | the step in `mechanics/StructureDestruction.h` |
@@ -159,6 +162,12 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | One tick of populations and of plants in 8 regions with 8 kinds | 7.5 us, 2.3 us | 5.1 us, 2.3 us |
 | One tick of up to 64 animals, of 4 | 18.0 us, 0.78 us | 14.4 us, 0.94 us |
 | One tick of 40 pipe nodes, of 40 rooms, of 4 herds with up to 40 animals | 31.9 us, 10.3 us, 17.3 us | 9.3 us, 5.7 us, 8.3 us |
+| One tick of 40 ropes, of an aircraft, of a boat with 40 blocks | 109 us, 0.27 us, 0.78 us | 86 us, 0.24 us, 0.75 us |
+| One idle tick of 40 doors, 40 things to push, 40 platforms | 3.1 us, 1.9 us, 3.7 us | 2.7 us, 1.7 us, 4.6 us |
+| One idle tick of 40 carried things, 40 things that break; with work in it | 1.1 us, 1.1 us; 6.7 us, 5.0 us | 2.1 us, 1.8 us; 6.8 us, 6.2 us: the maps of the state become rows and back, about 20 ns for a thing |
+| One tick of a single thing: carried, pushed, a door, a platform, one that breaks | 0.06, 0.04, 0.08, 0.10, 0.07 us | 0.22, 0.12, 0.17, 0.22, 0.20 us: the way from C++ |
+| One tick of a settlement of 40 people, a city of 80 lots, 40 lines of buses, 40 quests, 41 heroes | 10.3, 3.6, 61, 11.9, 9.5 us | 3.3, 2.9, 35, 6.8, 6.9 us |
+| The same with 2 people, 4 lots, 2 lines, 2 quests, 3 heroes | 0.34, 0.42, 0.65, 0.83, 0.69 us | 0.78, 0.61, 1.04, 0.69, 0.83 us: the way from C++ and the maps of its state |
 | Errands of 400 people for a day, those that begin now | 1.57, 0.042 us | 1.67, 0.092 us |
 | Clock, shift, next shift, need, weather | 0.003, 0.003, 0.003, 0.001, 0.035 us | 0.025, 0.018, 0.020, 0.018, 0.064 us: the way from C++, which ends with the C++ |
 | 448 bridges of all kinds | 146 ms | 114 ms |

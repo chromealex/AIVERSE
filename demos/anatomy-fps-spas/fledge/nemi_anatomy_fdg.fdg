@@ -1,6 +1,8 @@
 // What the demo anatomy-fps-spas has in Fledge. Every @export is a C function; demos/anatomy-fps-spas/Drawn.h calls them.
+use air
 use arena
 use armoury
+use cuts
 use doll
 use gunfit
 use loose
@@ -12,7 +14,9 @@ use shots
 use sounds
 use spatter
 use surfaces
+use things
 use walking
+use wounds
 use yard
 
 // A picture by name: the bytes of its colours, directions and roughness, those of the three that it has
@@ -122,8 +126,8 @@ use yard
 		_ => shots.push_splinter(weapon)
 	}
 }
-@export(nemi_anatomy_told) fn told(weapon, zones, layer: str, armour: bool, wounds, fractures, severed, gibs: int) -> str {
-	return shots.told(weapon, zones, layer, armour, wounds, fractures, severed, gibs)
+@export(nemi_anatomy_told) fn told(weapon, zones, layer: str, armour: bool, hurts, fractures, severed, gibs: int) -> str {
+	return shots.told(weapon, zones, layer, armour, hurts, fractures, severed, gibs)
 }
 @export(nemi_anatomy_told_blast) fn told_blast(severed, gibs, shards: int) -> str { return shots.told_blast(severed, gibs, shards) }
 
@@ -144,3 +148,40 @@ use yard
 @export(nemi_anatomy_gun_go) fn gun_go(g: armoury.AnatomyGun, dt, walk: f32) -> armoury.AnatomyGun { return armoury.go(g, dt, walk) }
 @export(nemi_anatomy_gun_step) fn gun_step(g: armoury.AnatomyGun, dt: f32) -> armoury.AnatomyGun { return armoury.step(g, dt) }
 @export(nemi_anatomy_gun_hold) fn gun_hold(g: armoury.AnatomyGun) -> armoury.AnatomyHold { return armoury.hold(g) }
+
+// Zones of a body: of the joints of a skin, the skin cut into them and into three pieces each, see cuts.fdg
+@export(nemi_anatomy_zones) fn zones(names: str, parents, joints: [int], other: int) -> [int] { return cuts.zones(names, parents, joints, other) }
+@export(nemi_anatomy_cut) fn cut(corners: [shapes.AnatomyCorner], indices, parts, palette, of: [int], middles: [f32]) -> [int] {
+	return cuts.cut(corners, indices, parts, palette, of, middles)
+}
+@export(nemi_anatomy_shoes) fn shoes(corners: [f32], kinds: [u8]) { cuts.fit_shoes(corners, kinds) }
+
+// Wounds in the skin, see wounds.fdg
+@export(nemi_anatomy_skin) fn skin(corners: [shapes.AnatomyCorner], can: [u8], of: [int]) -> [int] { return wounds.lists(corners, can, of) }
+@export(nemi_anatomy_wound) fn wound(before: [shapes.AnatomyCorner], now: [f32], colours, of: [int], zone, kind, radius, deep: int, carve, through: bool, scale, px, py, pz, nx, ny, nz, qx, qy, qz: f32) -> [f32] {
+	return wounds.wound(before, now, colours, of, zone, kind, radius, deep, carve, through, scale, vec3(px, py, pz), vec3(nx, ny, nz), vec3(qx, qy, qz))
+}
+@export(nemi_anatomy_on_wound) fn on_wound(px, py, pz, nx, ny, nz, up_x, up_y, up_z, to_x, to_y, to_z, radius: f32, what: int) -> [f32] {
+	return wounds.marks(vec3(px, py, pz), vec3(nx, ny, nz), vec3(up_x, up_y, up_z), vec3(to_x, to_y, to_z), radius, what)
+}
+
+// The light of the yard, see air.fdg
+@export(nemi_anatomy_air) fn air_of(when: int) -> air.AnatomyAir { return air.air(when) }
+@export(nemi_anatomy_lamps) fn lamps(when: int, x, y, z, flash: f32) -> [f32] { return air.lamps(when, x, y, z, flash) }
+
+// Things that break, and lines around the zones of a body, see things.fdg
+@export(nemi_anatomy_meet) fn meet(corners: [things.AnatomyBreakCorner], triangles: [things.AnatomyBreakTriangle], x, y, z, dx, dy, dz, reach: f32) -> things.AnatomyMeet {
+	return things.meet(corners, triangles, vec3(x, y, z), vec3(dx, dy, dz), reach)
+}
+@export(nemi_anatomy_spin) fn spin(s: [long]) -> [f32] { return things.spin(s) }
+@export(nemi_anatomy_shard) fn shard(s: [long], glass: bool, x, y, z, low: f32, border: bool, hx, hy, hz, dx, dy, dz, speed: f32) -> [f32] {
+	return things.shard(s, glass, vec3(x, y, z), low, border, vec3(hx, hy, hz), vec3(dx, dy, dz), speed)
+}
+@export(nemi_anatomy_ball) fn ball(x, y, z, radius: f32) -> [f32] { return things.ball(vec3(x, y, z), radius) }
+@export(nemi_anatomy_rod) fn rod(x, y, z, to_x, to_y, to_z, radius: f32) -> [f32] { return things.rod(vec3(x, y, z), vec3(to_x, to_y, to_z), radius) }
+@export(nemi_anatomy_box) fn box(at: [f32]) -> [f32] {
+	return things.box(vec3(at[0], at[1], at[2]), vec3(at[3], at[4], at[5]), vec3(at[6], at[7], at[8]), vec3(at[9], at[10], at[11]))
+}
+@export(nemi_anatomy_square) fn square(at: [f32]) -> [f32] {
+	return things.square(vec3(at[0], at[1], at[2]), vec3(at[3], at[4], at[5]), vec3(at[6], at[7], at[8]))
+}

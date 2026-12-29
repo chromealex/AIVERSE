@@ -95,44 +95,9 @@ std::string status(const World& world, bool ru) {
 }
 void draw(const World& world, Set& s) {
     world.eachExistingConst<Bridge>([&](Entity id, const Bridge& bridge) {
-        const auto* state = world.tryGetConst<StructureState>(id);
-        const bool intact = bridge.link.enabled;
-        const Paint accent{intact ? mint : coral, .6f};
-        const Set::Place middle(s, Set::at({-3.75f, 0, -1.2f}, 0, 1.25f)); // the span is 6 m, piers at 0 and 6
-        // The river never stops: neither damage nor the snapshot touches it.
-        s.box({3, .02f, 1}, {5.6f, .12f, 9.f}, {0x3d86ad, .08f, 1, .9f});
-        for (int i = 0; i < 26; ++i) {
-            const float z = -3.3f + float(std::fmod(1.7 * i + s.seconds * (.9 + .05 * (i % 5)), 8.4)), x = .45f + .2f * float((i * 11) % 26);
-            s.ellipsoid({x, .085f, z}, {.045f, .02f, .32f}, {0xd8f1ff, .25f});
-        }
-        for (float x : {-.35f, 6.35f}) for (int i = 0; i < 9; ++i) // stones of the banks
-            s.ellipsoid({x + .12f * std::sin(float(i) * 7), .08f, -3.2f + float(i) * 1.02f}, {.32f, .22f, .42f}, i % 2 ? stone : slate);
-        for (float side : {-1.f, 1.f}) {
-            const float x = side < 0 ? -.5f : 6.5f;
-            for (int i = 0; i < 6; ++i) s.box({x, .25f + .5f * float(i), 1}, {1.f - .02f * float(i % 2), .48f, 2.05f - .04f * float(i % 2)}, i % 2 ? stone : 0x7b7f8a);
-            s.box({x + side * 1.6f, 3.5f, 1}, {4.2f, 1.f, 2.2f}, slate, 0, .08f); // road to the span
-            s.box({x + side * 2.6f, 1.5f, 1}, {1.2f, 3.f, 1.6f}, 0x6b7280);
-            for (float z : {.15f, 1.85f}) {
-                s.rod({x + side * .6f, 4, z}, {x + side * .6f, 5.f, z}, .06f, ink);
-                s.ball({x + side * .6f, 5.1f, z}, .16f, accent);
-            }
-        }
-        const auto deck = [&](float top, bool ghost) {
-            const Paint body{ghost ? mint : 0x2c9486u, ghost ? .3f : 0, ghost ? .16f : 1};
-            s.box({3, top - .14f, 1}, {6.9f, .26f, 2.f}, body);
-            if (ghost) return;
-            for (float z : {.08f, 1.92f}) for (int i = 0; i < 8; ++i) {
-                const float x = -.2f + .8f * float(i);
-                s.rod({x, top - .95f, z}, {x + .4f, top - .2f, z}, .045f, steel);
-                s.rod({x + .4f, top - .2f, z}, {x + .8f, top - .95f, z}, .045f, steel);
-                s.rod({x + .4f, top, z}, {x + .4f, top + .5f, z}, .035f, steel);
-            }
-            for (float z : {.08f, 1.92f}) { s.rod({-.2f, top - .95f, z}, {6.2f, top - .95f, z}, .055f, steel); s.rod({-.2f, top + .5f, z}, {6.2f, top + .5f, z}, .045f, amber); }
-        };
-        float top = 4;
-        if (!intact && !state->debris.empty()) top = 1 + num(state->debris.begin()->second.box.min.y);
-        deck(intact ? 4.f : top, false);
-        if (!intact) deck(4, true); // the snapshot
+        const auto& debris = world.tryGetConst<StructureState>(id)->debris;
+        const float top = bridge.link.enabled || debris.empty() ? 4.f : 1 + num(debris.begin()->second.box.min.y);
+        s.add(nemi_demos_lab_palimpsest(s.seconds, bridge.link.enabled, top));
     });
 }
 } // namespace

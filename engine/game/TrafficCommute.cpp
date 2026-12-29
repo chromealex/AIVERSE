@@ -43,20 +43,7 @@ Real nearestSq(const std::vector<Vec2>& foci, Vec2 p) {
 
 // The nearest sidewalk cell; with `mainFirst` one of the city's connected sidewalks when there is one in range (a
 // door onto a park path or a fenced yard nobody could walk to).
-int trSidewalkNear(const TrafficData& T, Vec2 p, int radius, bool mainFirst) {
-    const int cx = int(p.x.floorInt()), cz = int(p.y.floorInt());
-    for (int pass = mainFirst ? 0 : 1; pass < 2; ++pass)
-    for (int r = 0; r <= radius; ++r)
-        for (int dz = -r; dz <= r; ++dz)
-            for (int dx = -r; dx <= r; ++dx) {
-                if (std::max(dx < 0 ? -dx : dx, dz < 0 ? -dz : dz) != r) continue;   // the ring only
-                const int x = cx + dx, z = cz + dz;
-                if (x < 0 || z < 0 || x >= T.net.w || z >= T.net.h || !T.side[size_t(z * T.net.w + x)]) continue;
-                if (pass == 0 && T.island[size_t(z * T.net.w + x)] != T.mainIsland) continue;
-                return z * T.net.w + x;
-            }
-    return -1;
-}
+int trSidewalkNear(const TrafficData& T, Vec2 p, int radius, bool mainFirst) { return fledge::pavementNear(T, p, radius, mainFirst); }
 
 // Per stop the sidewalk cell people wait on; per place its bus stop and the kerb its cars stand at.
 void trSetupCommute(TrafficData& T) {
@@ -70,10 +57,9 @@ void trSetupCommute(TrafficData& T) {
             const Real d = (T.stops[i].kerb - pl.pos).lengthSq();
             if (d < best) { best = d; pl.stop = int32_t(i); }
         }
-        if (!trRoadSpot(T, pl.pos, 8, pl.piece, pl.along)) { pl.piece = -1; continue; }
-        const auto& P = T.net.pieces[size_t(pl.piece)];
-        const bool high = tl::trafficAcrossOf(P, pl.pos) >= P.centre();   // the place's side of the road
-        pl.dir = int8_t((tl::trafficLaneAcross(T.net, P, 1, 0) >= P.centre()) == high ? 1 : -1);
+        const auto d = fledge::roadDoor(T, pl.pos, 8);
+        pl.piece = d.road;
+        if (d.road >= 0) { pl.along = d.along; pl.dir = int8_t(d.way); }   // the place's side of the road
     }
 }
 
@@ -390,79 +376,6 @@ void trBusGone(Simulation& sim, TrafficStore& st, Entity bus) {
 }
 
 // ----------------------------------------------------------------- bus lines
-
-// The lines: given ones (through the road pieces nearest to their points) or laid out over the driven roads: nine
-// anchors on a 3 x 3 grid of the network's extent, then a ring through the corners, the middle row and column,
-// the diagonals, the top and the bottom row. A bus goes from point to point by the shortest roads and round again.
-void trSetupLines(TrafficData& T) {
-    T.lines.clear();
-    if (T.rules.buses.empty() || T.rules.maxBuses <= 0) return;
-    auto driven = [&](const tl::TrafficPiece& P) { return P.lanes > 0 && P.length() >= 5; };
-    if (!T.rules.lineDefs.empty()) {
-        for (auto& d : T.rules.lineDefs) {
-            TrafficBusLine L; L.id = d.id;
-            for (Vec2 q : d.via) { int32_t piece; Real along; if (trRoadSpot(T, q, 12, piece, along) && (L.via.empty() || L.via.back() != piece)) L.via.push_back(piece); }
-            if (L.via.size() >= 2) T.lines.push_back(std::move(L));
-        }
-    } else if (T.rules.autoLines > 0) {
-        int x0 = INT32_MAX, z0 = INT32_MAX, x1 = -1, z1 = -1;
-        auto mid = [&](const tl::TrafficPiece& P) { return tl::trafficDetail::at(P, Real::fromRatio(P.along0 + P.along1 + 1, 2), P.centre()); };
-        for (auto& P : T.net.pieces) {
-            if (!driven(P)) continue;
-            const Vec2 mp = mid(P);
-            x0 = std::min(x0, int(mp.x.floorInt())); x1 = std::max(x1, int(mp.x.floorInt()));
-            z0 = std::min(z0, int(mp.y.floorInt())); z1 = std::max(z1, int(mp.y.floorInt()));
-        }
-        if (x1 < 0) return;
-        int32_t anchor[9];
-        for (int g = 0; g < 9; ++g) {
-            const Vec2 at{Real::fromInt(x0) + Real::fromInt(x1 - x0) * Real::fromRatio(g % 3, 2), Real::fromInt(z0) + Real::fromInt(z1 - z0) * Real::fromRatio(g / 3, 2)};
-            anchor[g] = -1;
-            Real best{};
-            for (size_t pi = 0; pi < T.net.pieces.size(); ++pi) {
-                if (!driven(T.net.pieces[pi])) continue;
-                const Real d = (mid(T.net.pieces[pi]) - at).lengthSq();
-                if (anchor[g] < 0 || d < best) { best = d; anchor[g] = int32_t(pi); }
-            }
-        }
-        static const int kShape[7][4] = {{0, 2, 8, 6}, {3, 4, 5, -1}, {1, 4, 7, -1}, {0, 4, 8, -1}, {2, 4, 6, -1}, {0, 1, 2, -1}, {6, 7, 8, -1}};
-        for (int li = 0; li < 7 && int(T.lines.size()) < T.rules.autoLines; ++li) {
-            TrafficBusLine L; L.id = std::to_string(T.lines.size() + 1);
-            for (int k = 0; k < 4 && kShape[li][k] >= 0; ++k) {
-                const int32_t a = anchor[kShape[li][k]];
-                if (a >= 0 && std::find(L.via.begin(), L.via.end(), a) == L.via.end()) L.via.push_back(a);
-            }
-            bool same = false;   // a small network gives the same points again
-            for (auto& o : T.lines) same = same || o.via == L.via;
-            if (L.via.size() >= 2 && !same) T.lines.push_back(std::move(L));
-        }
-    }
-    // the loop each line drives (the same choices Traffic::extendRoute makes), and the stops on it
-    for (auto& L : T.lines) {
-        std::vector<TrafficBusLine::Step> walk;
-        int32_t piece = L.via[0]; int dir = 1; size_t leg = 1 % L.via.size();
-        size_t loopFrom = 0;
-        for (size_t guard = 0; guard < T.net.pieces.size() * 4 + 16; ++guard) {
-            for (size_t n = 0; n < L.via.size() && L.via[leg] == piece; ++n) leg = (leg + 1) % L.via.size();
-            bool seen = false;
-            for (size_t i = 0; i < walk.size() && !seen; ++i) if (walk[i].piece == piece && walk[i].dir == dir && walk[i].leg == leg) { seen = true; loopFrom = i; }
-            if (seen) break;
-            walk.push_back({piece, int8_t(dir), uint16_t(leg)});
-            const auto& P = T.net.pieces[size_t(piece)];
-            const int J = P.junction[dir > 0 ? 1 : 0];
-            if (J < 0) { dir = -dir; continue; }   // dead end: back the way it came
-            const int inSide = tl::trafficSideOf(P, dir > 0 ? 1 : 0);
-            const int out = trExitToward(T, J, inSide, piece, L.via[leg]);
-            if (out != inSide) piece = T.net.junctions[size_t(J)].piece[size_t(out)];
-            dir = tl::trafficExitDirAt(T.net, J, out);
-        }
-        L.path.assign(walk.begin() + long(loopFrom), walk.end());
-        for (auto& stp : L.path)
-            for (size_t si = 0; si < T.stops.size(); ++si)
-                if (T.stops[si].piece == stp.piece && T.stops[si].dir == stp.dir && std::find(L.stops.begin(), L.stops.end(), int32_t(si)) == L.stops.end()) L.stops.push_back(int32_t(si));
-    }
-    T.lines.erase(std::remove_if(T.lines.begin(), T.lines.end(), [](const TrafficBusLine& L) { return L.path.empty() || L.stops.size() < 2; }), T.lines.end());
-}
 
 // ----------------------------------------------------------------- by car
 

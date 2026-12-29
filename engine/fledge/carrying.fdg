@@ -1,0 +1,250 @@
+// Things that are picked up, carried and thrown (nemilib/mechanics/Carry.h). What is held follows a place before the one who carries it and is let go when
+// something is in the way; a throw gets its force from how long it was charged and flies until it touches something.
+use handling as hands
+use real
+use space
+
+const PICKED = 1
+const REFUSED = 2
+const DROPPED = 3
+const LOST = 4
+const THROWN = 5
+const LANDED = 6
+const FADED = 7
+
+const TOO_HEAVY = 1
+const TOO_FAR = 2
+const BUSY = 3
+
+// A thing: id, collider, 1 if it can be thrown, 1 if it calls itself otherwise; mass and half.
+const THING = 4
+const THING_NUMBERS = 4
+
+// Who holds: id, thing (0 for none any more), since when, when the charge began, 1 for charging; where the thing is.
+const HELD = 5
+const HELD_NUMBERS = 3
+
+// What flies: thing, who threw it, their collider, for how many ticks (-1 for none any more); where and how fast.
+const FLYING = 4
+const FLYING_NUMBERS = 6
+
+// Who carries, in this tick: id, collider, what to pick up, 1 to drop, 1 to charge; where, how fast, turn and pitch.
+const HANDS = 5
+const HANDS_NUMBERS = 8
+
+// What they do: thing, speed and charge in thousandths; where the thing is and where it is held.
+const DOES = 3
+const DOES_NUMBERS = 6
+
+struct Things[T] {
+	words: [long]
+	numbers: [T]
+}
+
+// `held` and `flying` have room behind `many_held` and `many_flying` for those that come.
+struct Carried[T] {
+	held, flying: [long]
+	held_at, flying_at: [T]
+	many_held, many_flying: int
+}
+
+fn sound_thing[T: real.Real](t: Things[T], i: int) -> bool {
+	let n = THING_NUMBERS*i
+	return t.words[THING*i]>0&&t.words[THING*i+3]==0&&real.whole(t.numbers[n], 0)<t.numbers[n]&&!(real.whole(t.numbers[n], hands.HEAVIEST)<t.numbers[n])&&hands.sound_half(t.numbers, n+1)
+}
+
+fn sound_things[T: real.Real](t: Things[T]) -> bool {
+	if len(t.words)>THING*hands.MANY { return false }
+	for i in 0..len(t.words)/THING { if !sound_thing(t, i) { return false } }
+	return true
+}
+
+fn sound[T: real.Real](c: Carried[T], t: Things[T], last: long) -> bool {
+	if c.many_held>hands.MANY||c.many_flying>hands.MANY { return false }
+	let taken = array(c.many_held+c.many_flying, long(0))
+	for i in 0..c.many_held {
+		let a = HELD*i
+		if c.held[a]<=0||hands.find(t.words, THING, c.held[a+1])<0||!hands.limited(c.held_at, HELD_NUMBERS*i, hands.FAR)||c.held[a+2]>last||c.held[a+4]!=0&&c.held[a+3]>last { return false }
+		taken[i] = c.held[a+1]
+	}
+	for i in 0..c.many_flying {
+		let a = FLYING*i
+		let n = FLYING_NUMBERS*i
+		if hands.find(t.words, THING, c.flying[a])<0||!hands.limited(c.flying_at, n, hands.FAR)||!hands.limited(c.flying_at, n+3, hands.FASTEST)||c.flying[a+1]<0 { return false }
+		taken[c.many_held+i] = c.flying[a]
+	}
+	sort(taken)
+	for i in 1..len(taken) { if taken[i]==taken[i-1] { return false } }
+	return true
+}
+
+fn _anchor[T: real.Real](n: [T], where: space.Three[T]) -> space.Three[T] = space.Three { x: where.x, y: where.y+n[hands.HOLD_HEIGHT], z: where.z }
+
+// The place before someone where a thing is held.
+fn hold[T: real.Real](n: [T], where: space.Three[T], yaw, pitch: T) -> space.Three[T] = space.plus(_anchor(n, where), space.scaled(hands.forward(yaw, pitch), n[hands.HOLD_AHEAD]))
+
+fn speed[T: real.Real](c: [long], mass: T) -> long = max(c[hands.LEAST_SPEED], 1000-min(real.cut(mass*real.whole(mass, c[hands.SLOWED])), 1000))
+fn charged(c: [long], charging: bool, since, tick: long) -> long = !charging||tick<since ? 0 : min(1000, (tick-since)*1000/c[hands.CHARGE])
+fn force[T: real.Real](n: [T], charge: long) -> T = n[hands.LEAST_THROW]+(n[hands.MOST_THROW]-n[hands.LEAST_THROW])*real.ratio(n[0], max(0, min(charge, 1000)), 1000)
+fn thrown[T: real.Real](n: [T], mass, yaw, pitch: T, own: space.Three[T], charge: long) -> space.Three[T] =
+	hands.slowed(space.plus(space.scaled(hands.forward(yaw, pitch), force(n, charge)/mass), own))
+
+// One tick of a flight, in place: -1 for on its way, -2 for too long, else what it hit.
+fn fly[T: real.Real](n: [T], c: [long], t: Things[T], thing: int, w: [long], f: [T], i: int, world: hands.World[T], dt: T) -> long {
+	let a = FLYING*i
+	let p = FLYING_NUMBERS*i
+	let was = hands.at(f, p+3)
+	let v = hands.slowed(space.Three { x: was.x, y: was.y-n[hands.GRAVITY]*dt, z: was.z })
+	let m = hands.moved(world, hands.at(f, p), space.scaled(v, dt), t.numbers, THING_NUMBERS*thing+1, t.words[THING*thing+1], w[a+2], n[hands.SKIN])
+	hands.put(f, p, m.to)
+	hands.put(f, p+3, m.hit>=0 ? hands.nothing(dt) : v)
+	let age = w[a+3]+1&0xFFFFFFFF
+	w[a+3] = age
+	return m.hit>=0 ? m.hit : age>=c[hands.FLIGHT] ? -2 : -1
+}
+
+// The way of a throw, one place for each tick, until it lands or `most` places are there. Gives how many, and in `told` 1 for landed and what it hit.
+fn foresee[T: real.Real](n: [T], c: [long], t: Things[T], w: [long], f: [T], world: hands.World[T], dt: T, most: long, places: [T], told: [long]) -> int {
+	if !hands.sound(n, c)||!sound_thing(t, 0)||!hands.sound_time(dt)||!hands.limited(f, 0, hands.FAR) { return 0 }
+	hands.put(f, 3, hands.slowed(hands.at(f, 3)))
+	var many = 0
+	while many<int(min(most, c[hands.FLIGHT])) {
+		let hit = fly(n, c, t, 0, w, f, 0, world, dt)
+		hands.put(places, 3*many, hands.at(f, 0))
+		many += 1
+		if hit>=0 {
+			told[0] = 1
+			told[1] = hit
+			return many
+		}
+		if hit==-2 { return many }
+	}
+	return many
+}
+
+fn _busy(held, flying: [long], many_held, many_flying: int, thing: long) -> bool {
+	for i in 0..many_held { if held[HELD*i+1]==thing { return true } }
+	for i in 0..many_flying { if flying[FLYING*i]==thing&&flying[FLYING*i+3]>=0 { return true } }
+	return false
+}
+
+fn _does[T](does: [long], at: [T], i: int, thing, speed, charge: long, where, hold: space.Three[T]) {
+	does[DOES*i+2] = charge
+	does[DOES*i+1] = speed
+	does[DOES*i] = thing
+	hands.put(at, DOES_NUMBERS*i+3, hold)
+	hands.put(at, DOES_NUMBERS*i, where)
+}
+
+// One tick, in place: what flies, then those who carry, rising by id. `free` has the ids of what lies about, rising, and where. Gives false, and nothing
+// is to be kept, if something is wrong.
+fn step[T: real.Real](n: [T], c: [long], t: Things[T], s: Carried[T], last, tick: long, dt: T, who: Things[T], free: Things[T], world: hands.World[T], does: Things[T], many: [int], told: hands.Told[T]) -> bool {
+	if !hands.sound(n, c)||!hands.sound_time(dt)||!sound_things(t)||!sound(s, t, last)||len(who.words)>HANDS*hands.MANY||len(free.words)>hands.MANY { return false }
+	for i in 0..len(who.words)/HANDS {
+		let a = HANDS*i
+		let p = HANDS_NUMBERS*i
+		if who.words[a]<=0||i>0&&who.words[a-HANDS]==who.words[a]||!hands.limited(who.numbers, p, hands.FAR)||!hands.limited(who.numbers, p+3, hands.FASTEST) { return false }
+		if who.words[a+2]<0||who.words[a+2]>0&&hands.find(t.words, THING, who.words[a+2])<0 { return false }
+	}
+	for i in 0..len(free.words) { if hands.find(t.words, THING, free.words[i])<0||!hands.limited(free.numbers, 3*i, hands.FAR)||i>0&&free.words[i]==free.words[i-1] { return false } }
+
+	let none_at = hands.nothing(dt)
+	for i in 0..s.many_flying {
+		let a = FLYING*i
+		let p = FLYING_NUMBERS*i
+		let fast = hands.thousandths(hands.length(hands.at(s.flying_at, p+3)))
+		let hit = fly(n, c, t, hands.find(t.words, THING, s.flying[a]), s.flying, s.flying_at, i, world, dt)
+		if hit>=0 { hands.tell(told, LANDED, s.flying[a], s.flying[a+1], fast, hit, hands.at(s.flying_at, p)) } else if hit==-2 { hands.tell(told, FADED, s.flying[a], s.flying[a+1], 0, 0, hands.at(s.flying_at, p)) }
+		if hit!=-1 { s.flying[a+3] = -1 }
+	}
+	let before = s.many_held
+	var held = s.many_held
+	var flying = s.many_flying
+	var next = 0
+	for i in 0..len(who.words)/HANDS {
+		let a = HANDS*i
+		let p = HANDS_NUMBERS*i
+		let id = who.words[a]
+		let yaw = who.numbers[p+6]
+		let pitch = who.numbers[p+7]
+		let own = hands.at(who.numbers, p)
+		let ahead = hold(n, own, yaw, pitch)
+		while next<before&&s.held[HELD*next]<id { next += 1 }
+		var h = next<before&&s.held[HELD*next]==id ? next : -1
+		if h>=0 {
+			let b = HELD*h
+			let thing = hands.find(t.words, THING, s.held[b+1])
+			let place = hands.at(s.held_at, HELD_NUMBERS*h)
+			if who.words[a+3]!=0 {
+				hands.tell(told, DROPPED, s.held[b+1], id, 0, 0, place)
+				s.held[b+1] = 0
+				_does(does.words, does.numbers, i, 0, 1000, 0, none_at, ahead)
+				continue
+			}
+			if s.held[b+4]!=0&&who.words[a+4]==0 {
+				let charge = charged(c, true, s.held[b+3], tick)
+				let f = FLYING*flying
+				s.flying[f+3] = 0
+				s.flying[f+2] = who.words[a+1]
+				s.flying[f+1] = id
+				s.flying[f] = s.held[b+1]
+				hands.put(s.flying_at, FLYING_NUMBERS*flying+3, thrown(n, t.numbers[THING_NUMBERS*thing], yaw, pitch, hands.at(who.numbers, p+3), charge))
+				hands.put(s.flying_at, FLYING_NUMBERS*flying, place)
+				flying += 1
+				hands.tell(told, THROWN, s.held[b+1], id, hands.thousandths(force(n, charge)), 0, place)
+				s.held[b+1] = 0
+				_does(does.words, does.numbers, i, 0, 1000, 0, none_at, ahead)
+				continue
+			}
+			if who.words[a+4]!=0&&s.held[b+4]==0&&t.words[THING*thing+2]!=0 {
+				s.held[b+4] = 1
+				s.held[b+3] = tick
+			}
+		} else if who.words[a+2]>0 {
+			let wanted = who.words[a+2]
+			let lies = hands.find(free.words, 1, wanted)
+			let place = lies<0 ? none_at : hands.at(free.numbers, 3*lies)
+			let mass = t.numbers[THING_NUMBERS*hands.find(t.words, THING, wanted)]
+			var why = 0
+			if _busy(s.held, s.flying, held, flying, wanted) { why = BUSY } else if n[hands.MOST_MASS]<mass { why = TOO_HEAVY } else if lies<0||n[hands.REACH]<hands.length(space.gap(place, _anchor(n, own))) { why = TOO_FAR }
+			if why>0 {
+				hands.tell(told, REFUSED, wanted, id, long(why), 0, place)
+				_does(does.words, does.numbers, i, 0, 1000, 0, none_at, ahead)
+				continue
+			}
+			h = held
+			held += 1
+			let b = HELD*h
+			s.held[b+4] = 0
+			s.held[b+3] = 0
+			s.held[b+2] = tick
+			s.held[b+1] = wanted
+			s.held[b] = id
+			hands.put(s.held_at, HELD_NUMBERS*h, place)
+			hands.tell(told, PICKED, wanted, id, 0, 0, place)
+		}
+		if h<0 {
+			_does(does.words, does.numbers, i, 0, 1000, 0, none_at, ahead)
+			continue
+		}
+		let b = HELD*h
+		let thing = hands.find(t.words, THING, s.held[b+1])
+		let from = hands.at(s.held_at, HELD_NUMBERS*h)
+		var way = space.gap(ahead, from)
+		let far = hands.length(way)
+		let most = n[hands.FOLLOW]*dt
+		if most<far { way = space.scaled(way, most/far) }
+		let m = hands.moved(world, from, way, t.numbers, THING_NUMBERS*thing+1, t.words[THING*thing+1], who.words[a+1], n[hands.SKIN])
+		hands.put(s.held_at, HELD_NUMBERS*h, m.to)
+		if m.hit>=0&&n[hands.LET_GO]<hands.length(space.gap(ahead, m.to)) {
+			hands.tell(told, LOST, s.held[b+1], id, 0, m.hit, m.to)
+			s.held[b+1] = 0
+			_does(does.words, does.numbers, i, 0, 1000, 0, none_at, ahead)
+			continue
+		}
+		_does(does.words, does.numbers, i, s.held[b+1], speed(c, t.numbers[THING_NUMBERS*thing]), charged(c, s.held[b+4]!=0, s.held[b+3], tick), m.to, ahead)
+	}
+	many[1] = flying
+	many[0] = held
+	return true
+}

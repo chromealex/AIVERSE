@@ -153,7 +153,9 @@ public:
     bool setInteriorVolumes(const std::vector<InteriorVolume>& volumes) {
         if (volumes.size() > size_t(kMaxInteriorVolumes)) return false;
         for (const auto& v : volumes) if (!interior_volume::validate(v).empty()) return false;
-        interiorVolumes_ = volumes; return true;
+        interiorVolumes_ = volumes;
+        interior_volume::pack(interiorVolumes_, u_.interiorInfo, u_.interior);
+        return true;
     }
     const std::vector<InteriorVolume>& interiorVolumes() const { return interiorVolumes_; }
     void setUnlitTint(float3 t) { unlitTint_ = t; }  // 2D sprites have no sun: day/night is a tint
@@ -168,8 +170,8 @@ public:
         struct Contact {
             float3 center;
             float halfX=0, halfZ=0, strength=0;
-            bool box=false;
             float softness=0.5f;
+            bool box=false; // last: lamp_frame.fdg reads the memory as it is
         };
         std::vector<PointLight> lights;
         std::vector<Contact> contacts;
@@ -312,13 +314,12 @@ private:
     std::vector<PointLight> lights_;
     std::vector<PointLight> haloOnly_;   // addHalo: glow sprites without light
     std::vector<PreparedFrame::Contact> contacts_;
-    std::vector<uint8_t> perPixel_;
-    std::vector<uint32_t> prevKeys_;   // per-pixel set of the last frame (sorted)
+    uint32_t keptKeys_[kMaxPixelLights]{};  // keys of the per-pixel set of the last frame, 0 = none
+    std::vector<int32_t> routes_, drawn_;    // for each light, and for each one in the map: its entry in localVsmMap_ or -1
     std::vector<MapVertex> verts_;
-    std::vector<HaloVertex> halos_, decals_;
+    std::vector<HaloVertex> glows_;   // corners of what is drawn next: dark spots, beams or halos
     gfx::ShaderHandle decalShader_, beamShader_;
     gfx::PipelineHandle decalPipe_, beamPipe_;
-    std::vector<HaloVertex> beams_;
     gfx::BufferHandle beamVB_;
     gfx::BufferHandle decalVB_;
     bool contact_ = true;

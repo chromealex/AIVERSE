@@ -1,0 +1,318 @@
+// The ways of cars through a city (engine/game/Traffic.cpp): which way out of a junction, and the points that a car drives through.
+use chances
+use graphs
+use real
+use traffic
+use traffic_map as streets
+use traffic_turns
+
+// Five numbers for each point of a route: x and y; at the line before a junction the number of the junction and by which axis the car comes
+// there (0 x, 1 y), else -1 and 0; 1 in a turn.
+const STEP = 5
+
+// Points one after another in memory that is there from the start, more only when it is full.
+struct Points[T] {
+	items: [T]
+	many: int // numbers
+}
+
+fn _points[T: real.Real](some: T) -> Points[T] = Points { items: array(160, some), many: 0 }
+
+fn _step[T: real.Real](out: Points[T], p: real.Flat[T], junction, axis, turn: int) {
+	let n = out.many
+	let to = out.items
+	while len(to)<n+STEP { push(to, p.x) }
+	to[n] = p.x
+	to[n+1] = p.y
+	to[n+2] = real.whole(p.x, long(junction))
+	to[n+3] = real.whole(p.x, long(axis))
+	to[n+4] = real.whole(p.x, long(turn))
+	out.many = n+STEP
+}
+
+// Where a route ends: the road, which way, and the lane.
+struct Tail {
+	road, way, lane: int
+}
+
+// The side to leave a junction by on the way with the fewest roads to another road; `enter` if it is behind.
+fn toward[T: real.Real](s: streets.Streets[T], j, enter, from, to: int) -> int {
+	if from==to { return enter }
+	let steps = array(len(s.junctions)/traffic.JUNCTION, 0) // from 1, 0 where it did not come yet
+	let queue = array(len(steps), 0)
+	var many = 0
+	for end in 0..2 {
+		let k = streets.junction(s, to, end)
+		if k>=0&&steps[k]==0 {
+			steps[k] = 1
+			queue[many] = k
+			many++
+		}
+	}
+	let links = s.links
+	var head = 0
+	while head<many&&steps[j]==0 {
+		let a = queue[head]
+		head++
+		for i in 4*a..4*a+4 {
+			let b = links[i]
+			if b<0||steps[b]!=0 { continue }
+			steps[b] = steps[a]+1
+			queue[many] = b
+			many++
+		}
+	}
+	var best = enter
+	var least = 2147483647
+	for side in 0..4 {
+		let id = streets.arm(s, j, side)
+		if side==enter||id<0||streets.lanes_both(s, id)<=0 { continue }
+		let b = s.links[4*j+side]
+		let cost = id==to ? 0 : b>=0&&steps[b]>0 ? steps[b] : 2147483646
+		if cost<least {
+			least = cost
+			best = side
+		}
+	}
+	return best
+}
+
+// How wide the part of a road between its kerbs is, without a cell for them.
+fn _carriageway[T: real.Real](s: streets.Streets[T], id: int) -> T {
+	let row = traffic.ROAD*id
+	if s.roads[row]<2 { return real.whole(s.lane, long(s.roads[row+4])-long(s.roads[row+3])+1) }
+	let own = s.shape[streets.SHAPE*id+1]
+	let wide = real.whole(own, 0)<own ? own : s.lane
+	let half = real.part(s.shape[streets.SHAPE*id+2], 2)
+	let edge = real.ratio(s.lane, 1, 2)
+	let up = half+real.times(wide, long(streets.lanes(s, id, s.left ? -1 : 1)))+edge
+	let down = half+real.times(wide, long(streets.lanes(s, id, s.left ? 1 : -1)))+edge
+	return up-real.minus(down)-real.whole(s.lane, 1)
+}
+
+// The same for large cars: over roads at least as wide as `least`, apart from the first and the last one; `otherwise` if there is no way.
+fn toward_wide[T: real.Real](s: streets.Streets[T], j, enter, from, to, otherwise: int, least: T) -> int {
+	let many = len(s.junctions)/traffic.JUNCTION
+	if from==to||j<0||j>=many { return otherwise }
+	let near: [[int]] = map(range(0, many+1), i => _none())
+	for id in 0..len(s.roads)/traffic.ROAD {
+		if streets.lanes_both(s, id)<=0||id!=from&&id!=to&&_carriageway(s, id)<least { continue }
+		let a = streets.junction(s, id, 0)
+		let b = streets.junction(s, id, 1)
+		if a>=0&&b>=0 {
+			push(near[a], b)
+			push(near[b], a)
+		}
+		if id==to {
+			if a>=0 { push(near[many], a) }
+			if b>=0 { push(near[many], b) }
+		}
+	}
+	if let ways = graphs.bfs(near, many) { return _widest_exit(s, ways.distance, j, enter, to, otherwise, least) }
+	return otherwise
+}
+
+fn _widest_exit[T: real.Real](s: streets.Streets[T], far_at: [long], j, enter, to, otherwise: int, least: T) -> int {
+	var best = graphs.INFINITE
+	var exit = otherwise
+	for side in 0..4 {
+		let id = streets.arm(s, j, side)
+		if side==enter||id<0||streets.lanes_both(s, id)<=0||id!=to&&_carriageway(s, id)<least { continue }
+		if id==to { return side }
+		let k = s.links[4*j+side]
+		if k<0 { continue }
+		let far = far_at[k]
+		if far<far_at[j]&&far<best {
+			best = far
+			exit = side
+		}
+	}
+	return exit
+}
+
+fn _none() -> [int] = []
+
+// What a driver wants at the next junctions.
+struct Wish[T] {
+	to: int // the road of an address, or -1
+	wide: bool // by wide roads
+	loop: [int] // the roads of a bus line, one after another and again from the first; the one it goes to is `next`
+	next: int
+	straight, turn: int // else how likely each is
+	dead: [u8] // roads that lead nowhere, see traffic_walks
+	stream: [long] // for chances.fdg
+	radius: T // of the tightest turn the car can take, 0 for a short car
+}
+
+fn _exit[T: real.Real](s: streets.Streets[T], w: Wish[T], j, enter, from: int) -> int {
+	if w.to>=0 {
+		let side = toward(s, j, enter, from, w.to)
+		return w.wide ? toward_wide(s, j, enter, from, w.to, side, real.whole(s.lane, 4)) : side
+	}
+	if len(w.loop)>0 {
+		for _ in 0..len(w.loop) { if w.loop[w.next%len(w.loop)]==from { w.next = (w.next+1)%len(w.loop) } }
+		return toward(s, j, enter, from, w.loop[w.next%len(w.loop)])
+	}
+	let share = array(4, 0)
+	var all_ways = 0
+	var good = 0
+	for side in 0..4 {
+		let id = streets.arm(s, j, side)
+		if side==enter||id<0||streets.lanes_both(s, id)<=0||streets.lanes(s, id, streets.leaves(s, j, side))<=0 { continue }
+		share[side] = (side^1)==enter ? w.straight : w.turn
+		all_ways += share[side]
+		if !_leads_nowhere(s, w, j, side) { good += share[side] }
+	}
+	if all_ways<=0 { return enter }
+	// Nobody drives to a dead end without an address there, unless there is nothing else.
+	var left = int(chances.below(w.stream, long(good>0 ? good : all_ways)))
+	for side in 0..4 {
+		if share[side]<=0||good>0&&_leads_nowhere(s, w, j, side) { continue }
+		if left<share[side] { return side }
+		left -= share[side]
+	}
+	return enter
+}
+
+fn _leads_nowhere[T: real.Real](s: streets.Streets[T], w: Wish[T], j, side: int) -> bool {
+	return len(w.dead)>0&&w.dead[2*streets.arm(s, j, side)+(streets.leaves(s, j, side)>0 ? 1 : 0)]!=0
+}
+
+fn _add[T: real.Real](out: Points[T], points: [T], turn: int) {
+	for i in 0..len(points)/2 { _step(out, real.Flat { x: points[2*i], y: points[2*i+1] }, -1, 0, turn) }
+}
+
+// Along the lane of a road from a place to its end.
+fn _follow[T: real.Real](out: Points[T], s: streets.Streets[T], r: streets.Road[T], t: Tail, from: T) {
+	let across = streets.across_lane(s, r, t.way, t.lane)
+	let to = streets.end_of(r, t.way)
+	if r.curved { _add(out, traffic.lane_line(r.points, r.at, r.size, across, from, to, t.way), 0) }
+	let end = t.way>0 ? 1 : 0
+	let p = streets.place(r, to, across)
+	_step(out, p, streets.junction(s, r.id, end), streets.arrives(s, r.id, end), 0)
+}
+
+fn _half[T: real.Real](a, b: real.Flat[T]) -> real.Flat[T] = real.scaled(real.plus(a, b), real.ratio(a.x, 1, 2))
+
+// Goes on with a route until it has six points more than the `have` in front of the car, for at most four roads. `last` is its last point if it
+// has any. `rings` are those of traffic_walks.
+fn extend[T: real.Real](s: streets.Streets[T], rings: [int], w: Wish[T], t: Tail, have: int, last: real.Flat[T]?) -> Points[T] {
+	let out = _points(s.lane)
+	for _ in 0..4 {
+		if have+out.many/STEP>=6||t.road<0||t.road>=len(s.roads)/traffic.ROAD { break }
+		let r = streets.road_of(s, t.road)
+		let end = t.way>0 ? 1 : 0
+		let edge = streets.end_of(r, t.way)
+		var a = last??streets.place(r, edge, streets.across_lane(s, r, t.way, t.lane))
+		if out.many>0 { a = real.Flat { x: out.items[out.many-STEP], y: out.items[out.many-STEP+1] } }
+		let j = streets.junction(s, t.road, end)
+		if j<0 { // no way on: round on the road
+			let size = r.curved ? r.size : real.whole(r.size, long(r.high)-long(r.low)+1)
+			let from = edge-real.times(real.least(real.whole(r.size, 2), size), long(t.way))
+			let ahead = streets.heading(r, edge, t.way)
+			t.way = -t.way
+			t.lane = min(t.lane, max(r.lanes-1, 0))
+			let c = streets.place(r, from, streets.across_lane(s, r, t.way, t.lane))
+			let b = real.plus(_half(a, c), real.scaled(ahead, real.ratio(r.size, 1, 2)))
+			_add(out, traffic.bend(a, b, c, 5), 1)
+			_follow(out, s, r, t, from)
+			continue
+		}
+		let enter = streets.side_at(s, t.road, end)
+		let exit = _exit(s, w, j, enter, t.road)
+		let next = exit==enter ? t.road : streets.arm(s, j, exit)
+		let q = next==t.road ? r : streets.road_of(s, next)
+		let way = streets.leaves(s, j, exit)
+		let lane = max(0, min(t.lane, streets.lanes(s, next, way)-1))
+		let from = streets.start_of(q, way)
+		let c = streets.place(q, from, streets.across_lane(s, q, way, lane))
+		let island = rings[4*j+2]>rings[4*j]
+		let straight = !r.curved&&!q.curved
+		var points = [c.x, c.y]
+		if island {
+			let low = real.Flat { x: real.ratio(a.x, long(rings[4*j]), 2), y: real.ratio(a.x, long(rings[4*j+1]), 2) }
+			let high = real.Flat { x: real.ratio(a.x, long(rings[4*j+2]), 2), y: real.ratio(a.x, long(rings[4*j+3]), 2) }
+			points = traffic_turns.round(low, high, enter, exit, s.left)
+			push(points, c.x)
+			push(points, c.y)
+		} else if next==t.road { // back
+			let row = traffic.JUNCTION*j+r.axis
+			let deep = real.whole(a.x, long(s.junctions[row+2])-long(s.junctions[row])+1)*real.ratio(a.x, 3, 4)
+			points = traffic.bend(a, real.plus(_half(a, c), real.scaled(streets.heading(r, edge, t.way), deep)), c, 6)
+		} else if straight&&q.axis!=r.axis {
+			let corner = r.axis==0 ? real.Flat { x: c.x, y: a.y } : real.Flat { x: a.x, y: c.y }
+			points = traffic.bend(a, traffic_turns.widened(a, corner, c, w.radius), c, 6)
+		} else if !straight {
+			points = traffic_turns.between(a, c, streets.heading(r, edge, t.way), streets.heading(q, from, way), w.radius)
+		}
+		let through = straight ? q.axis==r.axis : (exit^1)==enter
+		_add(out, points, through&&next!=t.road&&!island ? 0 : 1)
+		t.road = next
+		t.way = way
+		t.lane = lane
+		_follow(out, s, q, t, from)
+	}
+	return out
+}
+
+fn _driven[T: real.Real](s: streets.Streets[T], id: int) -> bool = id>=0&&streets.lanes_both(s, id)>0
+
+// A new route for a car that left its own: along the road near it, the way it mostly heads, or by the arm of the junction that it faces.
+// Empty where there is none.
+fn rejoin[T: real.Real](s: streets.Streets[T], p, ahead: real.Flat[T], t: Tail) -> Points[T] {
+	let out = _points(s.lane)
+	let c = streets.around(s.wide, s.high, streets.cell_x(p), streets.cell_y(p), 2, i => s.junction_at[i]>=0||_driven(s, s.road_at[i]))
+	if c<0 { return out }
+	let id = s.road_at[c]
+	if !_driven(s, id) { return _rejoin_junction(s, s.junction_at[c], ahead, t) }
+	let r = streets.road_of(s, id)
+	let at = streets.spot(r, p)
+	var way = real.dot(streets.heading(r, at.x, 1), ahead)<real.whole(p.x, 0) ? -1 : 1
+	if streets.lanes(s, id, way)<=0 { way = -way }
+	if streets.lanes(s, id, way)<=0 { return out }
+	var lane = 0
+	var best = at.x
+	for k in 0..streets.lanes(s, id, way) {
+		let d = real.size(streets.across_lane(s, r, way, k)-at.y)
+		if k==0||d<best {
+			best = d
+			lane = k
+		}
+	}
+	let from = real.within(at.x+real.times(real.ratio(p.x, 3, 2), long(way)), streets.start_of(r, 1), streets.end_of(r, 1))
+	let q = streets.place(r, from, streets.across_lane(s, r, way, lane))
+	_step(out, q, -1, 0, 0)
+	t.road = id
+	t.way = way
+	t.lane = lane
+	_follow(out, s, r, t, from)
+	return out
+}
+
+fn _rejoin_junction[T: real.Real](s: streets.Streets[T], j: int, ahead: real.Flat[T], t: Tail) -> Points[T] {
+	let out = _points(s.lane)
+	var best = ahead.x
+	var side = -1
+	for k in 0..4 {
+		let id = streets.arm(s, j, k)
+		if id<0||streets.lanes_both(s, id)<=0 { continue }
+		let way = streets.leaves(s, j, k)
+		if streets.lanes(s, id, way)<=0 { continue }
+		let r = streets.road_of(s, id)
+		let d = real.dot(streets.heading(r, streets.start_of(r, way), way), ahead)
+		if side<0||best<d {
+			best = d
+			side = k
+		}
+	}
+	if side<0 { return out }
+	t.road = streets.arm(s, j, side)
+	t.way = streets.leaves(s, j, side)
+	t.lane = 0
+	let r = streets.road_of(s, t.road)
+	let from = streets.start_of(r, t.way)
+	let q = streets.place(r, from, streets.across_lane(s, r, t.way, 0))
+	_step(out, q, -1, 0, 1)
+	_follow(out, s, r, t, from)
+	return out
+}

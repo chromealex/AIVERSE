@@ -181,15 +181,7 @@ void frame(gfx::Device&, double) {
     render::ModelDraw d; d.model = plate.get();
     stage.renderer.drawModel(d);
     if (grid) stage.renderer.drawMesh(lines, {}, {.45f, 1, .85f, 1}, render::kDrawNoCastShadow | render::kDrawNoReceiveShadow, 0, .7f);
-    demo::Shapes s;
-    constexpr uint32_t slate = 0x4c5f78, steel = 0x96aec9;
-    for (float x : {-2.5f, 2.5f}) { // the stand holds the plate by its middle
-        s.box({x, .12f, -.75f}, {.9f, .24f, 1.7f}, slate, 0, .06f);
-        s.rod({x, .2f, -.75f}, {x, kMiddle, -.75f}, .12f, {steel, 0, 1, .7f});
-        s.rod({x, kMiddle, -.75f}, {x, kMiddle, -.1f}, .09f, {steel, 0, 1, .7f});
-        s.rod({x, .5f, -1.45f}, {x, kMiddle - .5f, -.75f}, .06f, slate);
-    }
-    view.draw(stage.renderer, s);
+    view.draw(stage.renderer, nemi_demos_plate_stand(kMiddle));
 }
 }
 DEMO_API void control(int device, int widget, float value) { command(device, widget, value); }

@@ -15,45 +15,20 @@ int material = 0, form = 0;
 float height = 2;
 enum Widget { Material, Shape, Height, Drop, Play, Clear, Many };
 
-demo::float3 to(b3Vec3 v) { return {v.x, v.y, v.z}; }
 b3Vec3 from(demo::float3 v) { return {v.x, v.y, v.z}; }
-demo::Paint paint(int m, float light) {
-    static const demo::Paint all[]{{0xaeb9c4, 0, 1, .95f}, {0x9fe3e0, .05f, .5f, 1}, {0xb07a45, 0, 1, .3f}, {0x8e8a84, 0, 1, .12f}, {0xff6b4a, 0, 1, .6f}, {0x33363c, 0, 1, .15f}};
-    demo::Paint p = all[m];
-    p.glow = std::min(1.f, p.glow + .75f * light);
-    return p;
+// One thing: the axes and the middle of its frame, its size, material, form and light.
+void put(std::vector<float>& out, const Workshop::Object& o) {
+    const auto r = b3MakeMatrixFromQuat(shop->scene().rotation(o.body));
+    const auto p = shop->scene().position(o.body);
+    for (b3Vec3 v : {r.cx, r.cy, r.cz, b3Vec3{p.x, p.y, p.z}, o.size}) out.insert(out.end(), {v.x, v.y, v.z});
+    out.insert(out.end(), {float(o.material), float(o.form), o.light});
 }
-demo::mat4 place(physics::BodyHandle h) {
-    const auto r = b3MakeMatrixFromQuat(shop->scene().rotation(h));
-    const auto p = shop->scene().position(h);
-    demo::mat4 m;
-    const b3Vec3 axes[]{r.cx, r.cy, r.cz};
-    for (int i = 0; i < 3; ++i) { m.at(0, i) = axes[i].x; m.at(1, i) = axes[i].y; m.at(2, i) = axes[i].z; }
-    m.at(0, 3) = p.x; m.at(1, 3) = p.y; m.at(2, 3) = p.z;
-    return m;
-}
-void draw(demo::Shapes& s) {
-    for (const auto& o : shop->objects()) {
-        const demo::Shapes::Place here(s, place(o.body));
-        const auto p = paint(o.material, o.light);
-        const demo::float3 e = to(o.size);
-        if (o.form == Form::Ball) { s.ball({}, e.x / 2, p); if (e.x > .1f) s.ring({}, {0, 1, 0}, e.x / 2, .004f, {0x20262e}); }
-        else if (o.form == Form::Crate) {            // a frame shows that it is hollow
-            s.box({}, {e.x * .96f, e.y * .96f, e.z * .96f}, p, 0, .02f);
-            for (float x : {-1.f, 1.f}) for (float z : {-1.f, 1.f}) s.box({x * (e.x / 2 - .02f), 0, z * (e.z / 2 - .02f)}, {.045f, e.y, .045f}, {0x2a323c, 0, 1, .5f}, 0, .01f);
-        } else s.box({}, e, p, 0, .008f);
-    }
-    // the instrument: two rails, eight bars
-    const float z = barPlace(0).z, half = .17f * kBars * .5f;
-    for (float side : {-1.f, 1.f}) {
-        s.box({0, kTable - .045f, z + side * .105f}, {2 * half + .1f, .05f, .03f}, {0x4a3527, 0, 1, .4f}, 0, .008f);
-        for (float x : {-1.f, 1.f}) s.box({x * half, (kTable - .07f) / 2, z + side * .105f}, {.05f, kTable - .07f, .05f}, {0x4a3527, 0, 1, .4f}, 0, .008f);
-    }
-    for (const auto& b : shop->bars()) { const demo::Shapes::Place here(s, place(b.body)); s.box({}, to(b.size), paint(b.material, b.light), 0, .006f); }
-    for (const auto& r : shop->ripples()) {
-        const float t = r.age / .5f;
-        s.ring({r.point.x, r.point.y + .015f, r.point.z}, {0, 1, 0}, .05f + .7f * t * r.strength, .012f * (1 - t) + .001f, {0x65efc3, .9f * (1 - t)});
-    }
+demo::Shapes picture() {
+    std::vector<float> things, bars, ripples;
+    for (const auto& o : shop->objects()) put(things, o);
+    for (const auto& b : shop->bars()) put(bars, b);
+    for (const auto& r : shop->ripples()) ripples.insert(ripples.end(), {r.point.x, r.point.y, r.point.z, r.age, r.strength});
+    return nemi_demos_workshop(demo::row(things), demo::row(bars), demo::row(ripples), barPlace(0).z, .17f * kBars * .5f);
 }
 void report() {
 #ifdef __EMSCRIPTEN__
@@ -101,9 +76,7 @@ void frame(gfx::Device&, double dt) {
     sound.setListener(audio::ListenerPose{{eye.x, eye.y, eye.z}, {look.x, look.y, look.z}, {0, 1, 0}, 1});
     sound.update(dt);
     ground.draw(stage, {1.02f, 1.f, .92f, 1}, {0, 0, 0, 0}, {});
-    demo::Shapes shapes;
-    draw(shapes);
-    view.draw(stage.renderer, shapes);
+    view.draw(stage.renderer, picture());
     report();
 }
 } // namespace

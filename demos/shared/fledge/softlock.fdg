@@ -1,0 +1,111 @@
+// The vault of the softlock demo: walls, gates, a key, a lever, the treasure and the hero
+use palette
+use solids
+
+const WIDTH = 20
+const HEIGHT = 9
+const _DARK = 0x2a323c
+const _GOLD = 0xffc24d
+const _CORAL = 0xff5a48
+const _STEEL = 0x8d9aa8
+const _WALL: f32 = 0.95
+
+// `grille` and `gate` 1 when they are down, `treasure` the lid, `key` its size, `pull` the lever, `red` the light on a trap: all 0..1
+value struct DemosVault {
+	grille, gate, treasure, key, pull, red: f32
+	hero_x, hero_z, heading: f32
+	key_x, key_z: int
+	has_key, lever, finished, walking: bool
+}
+
+// The middle of a cell
+fn _at(x, z: int, y: f32) -> vec3 { return vec3(f32(x)-9.5, y, f32(z)-4.0) }
+
+fn _spot(x, z, y: f32) -> vec3 { return vec3(x-10.0, y, z-4.5) }
+
+// A gate of steel bars that comes down from its frame
+fn _bars(s: solids.Solids, p: vec3, shut: f32) {
+	for each_side in solids.SIDES {
+		let side: f32 = each_side
+		solids.box(s, vec3(p.x, 0.72, p.z+side*0.47), vec3(0.26, 1.44, 0.12), solids.paint(_DARK, 0.0, 1.0, 0.6))
+	}
+	solids.box(s, vec3(p.x, 1.46, p.z), vec3(0.30, 0.16, 1.06), solids.paint(_DARK, 0.0, 1.0, 0.6))
+	let up: f32 = (1.0-shut)*1.16
+	for i in -2..3 {
+		if shut>0.02 {
+			solids.rod(s, vec3(p.x, up+0.02, p.z+f32(i)*0.17), vec3(p.x, 1.38, p.z+f32(i)*0.17), 0.035, solids.paint(_STEEL, 0.0, 1.0, 0.8))
+		}
+	}
+	solids.ball(s, vec3(p.x, 1.62, p.z), 0.09, solids.lit(shut>0.5 ? _CORAL : palette.MINT, 0.9))
+}
+fn _plate(s: solids.Solids, x, z: int, rgb: int, glow: f32) {
+	solids.rod(s, _at(x, z, 0.02), _at(x, z, 0.07), 0.40, solids.paint(_DARK, 0.0, 1.0, 0.5))
+	solids.rod(s, _at(x, z, 0.07), _at(x, z, 0.09), 0.32, solids.lit(rgb, glow))
+}
+
+// `walls`: 1 for a wall, row by row. `trapped`: x and z of each cell where the player is locked in, `trail`: of each step of the hero, in cells
+fn picture(s: solids.Solids, time: f32, now: DemosVault, walls, trapped: [int], trail: [f32]) {
+	for z in 0..HEIGHT {
+		for x in 0..WIDTH {
+			if walls[z*WIDTH+x]==0 {
+				continue
+			}
+			let edge = x==0||z==0||x==WIDTH-1||z==HEIGHT-1
+			let h: f32 = _WALL+0.06*f32((x*7+z*13)%5)*0.5
+			solids.block(s, _at(x, z, h/2.0), vec3(0.98, h, 0.98), solids.paint(edge ? 0x9c8c78 : 0xb7a58c, 0.0, 1.0, 0.15), 0.0, 0.06)
+		}
+	}
+	if now.red>0.02 {
+		for i in 0..len(trapped)/2 {
+			solids.bar(s, _at(trapped[i*2], trapped[i*2+1], 0.035), vec3(0.94, 0.03, 0.94), solids.glass(_CORAL, 0.25+0.3*now.red, 1.0))
+		}
+	}
+	// what each place does
+	_plate(s, 9, 3, _CORAL, 0.5)
+	_plate(s, 14, 4, now.has_key ? palette.MINT : _GOLD, 0.5)
+	_bars(s, _at(7, 3, 0.0), now.grille)
+	_bars(s, _at(15, 4, 0.0), now.gate)
+	// the key
+	if now.key>0.03 {
+		let p = _at(now.key_x, now.key_z, 0.0)
+		let y: f32 = 0.55+0.06*solids.sin(time*2.0)
+		let a: f32 = time*1.2
+		let k = now.key
+		let before = solids.enter(s, solids.sized(vec3(p.x, y, p.z), a, k))
+		solids.ring(s, vec3(0.0, 0.22, 0.0), vec3(0.0, 0.0, 1.0), 0.13, 0.04, solids.paint(_GOLD, 0.45, 1.0, 0.9))
+		solids.rod(s, vec3(0.0, 0.10, 0.0), vec3(0.0, -0.26, 0.0), 0.035, solids.paint(_GOLD, 0.45, 1.0, 0.9))
+		for each_d in solids.each([-0.12, -0.22]) {
+			let d: f32 = each_d
+			solids.block(s, vec3(0.07, d, 0.0), vec3(0.13, 0.05, 0.05), solids.paint(_GOLD, 0.45, 1.0, 0.9), 0.0, 0.01)
+		}
+		s.here = before
+	}
+	solids.ring(s, _at(now.key_x, now.key_z, 0.05), vec3(0.0, 1.0, 0.0), 0.34, 0.02, solids.lit(_GOLD, 0.6))
+	if now.lever {
+		let p = _at(12, 1, 0.0)
+		solids.box(s, vec3(p.x, 0.14, p.z-0.2), vec3(0.46, 0.28, 0.34), solids.paint(_DARK, 0.0, 1.0, 0.6))
+		let a: f32 = -0.6+1.2*now.pull
+		let tip = vec3(p.x+0.5*solids.sin(a), 0.28+0.5*solids.cos(a), p.z-0.2)
+		solids.rod(s, vec3(p.x, 0.26, p.z-0.2), tip, 0.04, solids.paint(_STEEL, 0.0, 1.0, 0.8))
+		solids.ball(s, tip, 0.09, solids.lit(palette.MINT, 0.7))
+	}
+	// the treasure
+	let p = _at(17, 4, 0.0)
+	solids.box(s, vec3(p.x+0.1, 0.2, p.z), vec3(0.5, 0.4, 0.74), solids.paint(0x7a4a26, 0.0, 1.0, 0.4))
+	let before = solids.enter(s, solids.leaned(vec3(p.x+0.35, 0.4, p.z), -1.3*now.treasure))
+	solids.box(s, vec3(-0.25, 0.08, 0.0), vec3(0.52, 0.16, 0.76), solids.paint(0x8f5a30, 0.0, 1.0, 0.4))
+	solids.box(s, vec3(-0.50, 0.02, 0.0), vec3(0.05, 0.16, 0.14), solids.paint(_GOLD, 0.3, 1.0, 0.9))
+	s.here = before
+	if now.treasure>0.05 {
+		for i in 0..9 {
+			let a: f32 = f32(i)*2.4+time*0.7
+			let r: f32 = 0.1+0.035*f32(i)
+			solids.ball(s, vec3(p.x+0.1+r*solids.cos(a), 0.42+now.treasure*(0.12+0.1*f32(i)), p.z+r*solids.sin(a)), 0.055, solids.paint(_GOLD, 0.8, 1.0, 0.9))
+		}
+	}
+	for i in 0..len(trail)/2 {
+		solids.rod(s, _spot(trail[i*2], trail[i*2+1], 0.05), _spot(trail[i*2], trail[i*2+1], 0.075), 0.07, solids.lit(0xffffff, 0.5))
+	}
+	solids.robot(s, _spot(now.hero_x, now.hero_z, 0.02), now.heading, solids.paint(now.finished ? palette.MINT : 0x4fa3ff, 0.0, 1.0, 0.5), now.walking ? time*9.0 : 0.0, 0.55)
+	s.here = before
+}
