@@ -8,6 +8,8 @@ use face_routes
 use face_shapes
 use flights
 use follow_rig
+use forest_view
+use forest_wind
 use game_data
 use gpu
 use ground_stream
@@ -20,6 +22,7 @@ use match_people
 use match_saved
 use model_draft
 use morph_bounds
+use owned_ground
 use people_edits
 use people_places
 use people_show
@@ -476,3 +479,29 @@ fn _edits_book(texts: [u8], spots: [game_data.TextSpot]) -> rules_doc.Book[real.
 @export(nemi_fdg_snow_cover_buckets) fn snow_cover_buckets(depth: [u16], n: int, out: [u8]) -> bool = snow_cover.buckets(depth, n, out)
 @export(nemi_fdg_snow_cover_bucket) fn snow_cover_bucket(a, b, c: int) -> int = snow_cover.bucket(a, b, c)
 @export(nemi_fdg_snow_cover_buries) fn snow_cover_buries(high: f32, depth: int, wind: bool) -> bool = snow_cover.buries(high, depth, wind)
+
+// A forest (engine/world/TerraWeaveWind.h, TerraWeaveWindField.h, VegetationOwnershipCatalog.h, TerraWeaveFlora.h, TerraWeaveForestPlants.h).
+@export(nemi_fdg_forest_wind_good) fn forest_wind_good(w: forest_wind.ForestWind) -> bool = forest_wind.good(w)
+@export(nemi_fdg_forest_wind_lean) fn forest_wind_lean(w: forest_wind.ForestWind, tick, tree: u64) -> forest_wind.TreeLean = forest_wind.lean(w, tick, tree)
+@export(nemi_fdg_forest_wind_grid_good) fn forest_wind_grid_good(g: forest_wind.WindGrid, points: [int]) -> int = forest_wind.good_grid(g, points)
+@export(nemi_fdg_forest_wind_at) fn forest_wind_at(g: forest_wind.WindGrid, points: [int], x, z: long, around: forest_wind.ForestWind) -> forest_wind.ForestWind = forest_wind.at(g, points, x, z, around)
+@export(nemi_fdg_forest_wind_mixed) fn forest_wind_mixed(near, far: forest_wind.ForestWind, share: int) -> forest_wind.ForestWind = forest_wind.mixed(near, far, share)
+@export(nemi_fdg_owned_sound) fn owned_sound(area, rows: [long]) -> bool = owned_ground.sound(area, rows)
+@export(nemi_fdg_owned_of_cells) fn owned_of_cells(area: [long], side: long, cells: [long]) -> [long] = owned_ground.of_cells(area, side, cells)
+@export(nemi_fdg_owned_covered) fn owned_covered(rows: [long], side: long, cells: [long]) -> bool = owned_ground.covered(rows, side, cells)
+@export(nemi_fdg_owned_row_at) fn owned_row_at(area, rows: [long], x, z: long) -> int = owned_ground.row_at(area, rows, x, z)
+fn _forest(cut, fallen, dead, growing, care, roots: [u64], tick: u64) -> forest_view.ForestState = forest_view.ForestState { cut, fallen, dead, growing, care, roots, tick }
+@export(nemi_fdg_forest_rows) fn forest_rows(rows: [u64], width: int, n: [int]) -> bool = forest_view.put_in_order(rows, width, n)
+@export(nemi_fdg_forest_shown) fn forest_shown(p, cut, fallen, dead, growing, care, roots: [u64], tick: u64, out: [u64], had: int) -> int = forest_view.shown(p, _forest(cut, fallen, dead, growing, care, roots, tick), out, had)
+@export(nemi_fdg_forest_nearest) fn forest_nearest(p, cut, fallen, dead, growing, care, roots: [u64], tick: u64, x, z, radius: long, known: bool, best: [u64], far: [long]) -> int = forest_view.nearest(p, _forest(cut, fallen, dead, growing, care, roots, tick), x, z, radius, known, best, far)
+@export(nemi_fdg_forest_inside) fn forest_inside(p, cut, fallen, dead, growing, care, roots: [u64], tick: u64, x0, z0, x1, z1: long, room: int, fault: [int]) -> [u64] = forest_view.inside(p, _forest(cut, fallen, dead, growing, care, roots, tick), x0, z0, x1, z1, room, fault)
+@export(nemi_fdg_forest_reach) fn forest_reach(p, cut, fallen, dead, growing, care, roots: [u64], tick: u64, kinds: [u64], radii: [f32], origin: [long], blows: f64, most: f32, box: [f32], who: [u64]) -> int {
+	return forest_view.reach(p, _forest(cut, fallen, dead, growing, care, roots, tick), kinds, radii, origin[0], origin[1], origin[2], blows, most, box, who)
+}
+@export(nemi_fdg_forest_sorted) fn forest_sorted(p: [u64]) { forest_view.sorted(p) }
+@export(nemi_fdg_forest_batches) fn forest_batches(p: [u64], b: forest_view.ForestBands, fault: [int], tell: fn(long, int, int)) -> [u64] = forest_view.batches(p, b, fault, tell)
+@export(nemi_fdg_forest_squares) fn forest_squares(x, z: long, side: int, radius, most: int, only: [long]) -> [long] = forest_view.squares(x, z, side, radius, most, only)
+@export(nemi_fdg_forest_growth_good) fn forest_growth_good(species, first: long, since, grown: u64) -> bool = forest_view.good_growth(species, first, since, grown)
+@export(nemi_fdg_forest_plants_good) fn forest_plants_good(p, species: [u64]) -> bool = forest_view.good_plants(p, species)
+@export(nemi_fdg_forest_placed) fn forest_placed(p: [u64], side: int) -> [long] = forest_view.placed(p, side)
+@export(nemi_fdg_forest_on_squares) fn forest_on_squares(p: [u64], places: [long], x0, z0, x1, z1: long) -> [u64] = forest_view.on_squares(p, places, x0, z0, x1, z1)
