@@ -1,0 +1,204 @@
+use archive as ar
+use fs
+use game/archive as save
+use game/components as unit
+use game/game
+use game/gather_module as gather
+use game/gather_slots as slots
+use game/match_run as run
+use game/match_setup as setup
+use game/native
+use game/num
+use game/pairs
+use game/pools
+use game/simulation
+use game_data as data
+use mind_turns as turns
+use process
+use sightings
+use stock
+
+fn _lease(actor, object: pools.Entity, ticket, key: long) -> slots.Lease = slots.Lease {
+	ticket,owner:slots.owner_id(actor),key,actor,slot:object,object,action:1,revision:2,acquired:3,expires:5
+}
+
+test "one canonical capacity book, exact release, dead actor and exclusive expiry" {
+	let g = game.new_game()
+	let a = game.create(g)
+	let b = game.create(g)
+	let ore = game.create(g)
+	let other = game.create(g)
+	let x = slots.fresh(g)
+	let r = run.run_of(g,29,20,true,run.Role.Offline)
+	slots.install(x,g,r.parts,[ore,other])
+	let book = pairs.the(x.book)
+	let scope = pairs.the(x.scope)
+	let first = _lease(a,ore,33,1)
+	assert slots.acquire(book,scope,x.capacity,first)
+	assert stock.give_back(book.rows,33,slots.owner_id(a))==stock.OK
+	assert !slots.acquire(book,scope,x.capacity,_lease(b,ore,21,1))
+	assert !slots.acquire(book,scope,x.capacity,_lease(a,other,22,2))
+	assert slots.acquire(book,scope,x.capacity,_lease(b,other,21,2))
+	assert scope.leases[0].ticket==21&&book.rows[0]==21&&book.rows[5]==33
+	assert !slots.release(book,scope,b,33)
+	assert slots.validate(x,l=>l.object==l.slot)==""
+	let bytes = save.writer()
+	slots.book_part(bytes,book)
+	slots.scope_part(bytes,scope)
+	assert bytes.ok&&len(bytes.data)==8+2*(24+72)
+	let read = save.reader(bytes.data)
+	let loaded_book = slots.book_part(read,slots.Book { rows:[] })
+	let loaded_scope = slots.scope_part(read,slots.Scope { leases:[] })
+	assert read.ok&&save.left(read)==0&&len(loaded_book.rows)==10&&len(loaded_scope.leases)==2
+	x.book = loaded_book
+	x.scope = loaded_scope
+	loaded_book.rows[1]++
+	assert slots.validate(x,l=>true)=="Gather reservation scope differs"
+	loaded_book.rows[1]--
+	assert slots.validate(x,l=>l.key==1)=="Gather lease outside authored scope"
+	g.tick = 4
+	game.destroy(g,b)
+	let replacement = game.create(g)
+	assert replacement!=b
+	assert slots.reconcile(g,x,loaded_book,loaded_scope,l=>true)
+	assert len(loaded_scope.leases)==1&&loaded_scope.leases[0].actor==a
+	assert len(loaded_book.rows)==5&&loaded_book.rows[0]==33
+	g.tick = 5
+	assert slots.reconcile(g,x,loaded_book,loaded_scope,l=>true)
+	assert len(loaded_scope.leases)==0&&len(loaded_book.rows)==0
+	// Corrupt the second ticket to sort before the first.
+	bytes.data[28] = 1
+	let bad = save.reader(bytes.data)
+	slots.book_part(bad,slots.Book { rows:[] })
+	assert !bad.ok
+}
+
+test "GatherProgress matches the wire fields, bounded memory and saturated retry time" {
+	let p = gather.initial()
+	assert p.candidate_tick==turns.NEVER&&p.revision==1
+	p.object = pools.Entity { index:2,gen:1 }
+	p.slot = p.object
+	p.key = 1
+	p.in_flight = true
+	p.accepted = 1
+	let row = sightings.Sighting { who:slots.owner_id(p.object),x:800,y:0,z:-400,threat:0,seen:17 }
+	push(p.memory,row)
+	let bytes = ar.writer()
+	gather.progress_part(bytes,p)
+	assert bytes.ok&&len(bytes.data)==53+48
+	let read = ar.reader(bytes.data)
+	let q = gather.progress_part(read,gather.initial())
+	assert read.ok&&q.in_flight&&q.slot==p.slot&&q.memory[0].z==-400&&q.memory[0].seen==17
+	assert gather.after(turns.NEVER-4,10)==turns.NEVER
+	let bad = ar.writer()
+	push(p.memory,row)
+	gather.progress_part(bad,p)
+	assert !bad.ok
+	pop(p.memory)
+	p.delivered = 2
+	let over = ar.writer()
+	gather.progress_part(over,p)
+	assert !over.ok
+}
+
+fn _read(name: str) -> str! {
+	let file = (process.env("CPATH")??"../..")+"/examples/native/universal_ai_gather/"+name
+	return fs.read(file,0,fs.info(file)?.size)?
+}
+fn _last(m: run.Run, staged: [run.System]) { for system in staged { push(m.systems,system) } }
+fn _disabled(l: gather.Lab) -> gather.Hooks! { fail("unexpected community") }
+fn _attach(m: run.Run, cfg: data.Node, found: [gather.Lab]) -> ! {
+	let start = len(m.systems)
+	push(found,gather.install(m,m.g.unit.owner[..],cfg,_disabled)?)
+	let staged = m.systems[start..]
+	m.systems = m.systems[..start]
+	push(m.on_ready,()=>_last(m,staged))
+	push(m.g.core.native.entries,native.Entry {
+		id:"ai_gather_lab",version:1,command:0,config:data.write(cfg),fields:{},valid:(a,b)=>len(b)==0
+	})
+}
+
+// Native reference configuration for the non-community path. Keep the
+// authored definitions, map, three worker types and two ore deposits.
+fn _match(found: [gather.Lab], bad: int) -> setup.Played! {
+	let rules = data.parse(_read("rules.json")?)?
+	let entry = data.member(rules,"nativeModules").items[0]
+	let cfg = data.without(data.member(entry,"config"),"community")
+	let first = data.member(cfg,"actors").items[0]
+	if bad!=1 { data.put(first,"definition",data.number_of(1)) }
+	if bad==2 { data.put(first,"placedIndex",data.number_of(3)) }
+	if bad==3 { data.member(cfg,"nodes").items[1] = data.number_of(5) }
+	if bad==4 { data.put(cfg,"base",data.number_of(0)) }
+	if bad==5 { data.put(data.member(cfg,"planning"),"capture",data.parse("{\"labels\":[1]}")?) }
+	data.put(entry,"config",cfg)
+	let host = setup.Host { characters:false,begin:(s,m)=>_attach(m,cfg,found) }
+	return setup.begin(setup.Wish {
+		rules:data.write(rules),map_:_read("maps/gather.json")?,seed:29,rate:20,ways:-1,host,script:none,delay:0,record:true,role:run.Role.Offline
+	})?
+}
+
+test "bare Gather Lab rejects a creative worker, duplicate placements, wrong depot and capture" {
+	for i in 1..6 {
+		let found: [gather.Lab] = []
+		if let _ = _match(found,i) { assert false } else why { assert why!="" }
+	}
+}
+test "only owner deposits at the configured base are consumed once per tick" {
+	let found: [gather.Lab] = []
+	let m = _match(found,0)?
+	let l = found[0]
+	let cursor = gather.Cursor { tick:0,initialized:false }
+	let a = l.agents[0].actor
+	let emit = simulation.sim_event_with3
+	m.g.events = [
+		emit(unit.EV_GATHERED,2,a,l.slots[0].object,l.resource),
+		emit(unit.EV_GATHERED,1,a,l.base,l.resource),
+		emit(unit.EV_GATHERED,2,a,l.base,l.resource+1),
+		emit(unit.EV_GATHERED,2,a,l.base,l.resource),
+		emit(unit.EV_GATHERED,2,l.base,l.base,l.resource)
+	]
+	let events = gather.deposits(l,cursor)?
+	assert len(events)==1&&events[0].ordinal==3&&events[0].actor==a
+	if let _ = gather.deposits(l,cursor) { assert false } else why { assert why!="" }
+	m.g.tick = 1
+	m.g.events = map(range(0,4097),i=>simulation.new_sim_event())
+	if let _ = gather.deposits(l,cursor) { assert false } else why { assert why!="" }
+	assert cursor.tick==0
+}
+
+test "real gathering competes for two ore nodes, restores occupied slots and credits only deposits" {
+	let found: [gather.Lab] = []
+	let m = _match(found,0)?
+	let l = found[0]
+	assert len(l.agents)==3&&len(l.slots)==2&&!l.community.enabled&&l.community.deliveries==3
+	let deposits = [0,0,0]
+	var peak = 0
+	var saw_return = false
+	for i in 1..2401 {
+		assert run.step(m.run)
+		let scope = pairs.the(l.access.scope)
+		let book = pairs.the(l.access.book)
+		assert len(scope.leases)<=2&&len(book.rows)==5*len(scope.leases)
+		peak = max(peak,len(scope.leases))
+		for k in 0..3 {
+			let actor = l.agents[k].actor
+			let p = pairs.the(gather.progress(l,k))
+			for ev in m.g.events {
+				if ev.type_==unit.EV_GATHERED&&ev.a==actor&&ev.player==2&&ev.b==l.base&&ev.value_==l.resource { deposits[k]++ }
+			}
+			assert p.delivered==deposits[k]&&p.accepted>=p.delivered
+			if p.in_flight&&!slots.held(scope,actor)&&pools.get(m.g.cargo,actor).amount>num.zero() { saw_return = true }
+			if i==1 { assert p.delivered==0 }
+		}
+		if i==1 {
+			assert len(scope.leases)>0
+			let expected = run.checksum(m.run)
+			let bytes = run.write(m.run)
+			assert run.step(m.run)
+			assert run.read(m.run,bytes)==""&&run.checksum(m.run)==expected
+		}
+		if all(deposits,n=>n==3) { break }
+	}
+	assert peak==2&&saw_return&&all(deposits,n=>n==3)
+	assert len(pairs.the(l.access.book).rows)==0
+}

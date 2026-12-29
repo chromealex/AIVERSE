@@ -496,3 +496,7 @@ Record only confirmed planner actions when both the project and its
 planning configuration authorize capture. Keep native sample IDs, labels
 and signed features in the persistent ECS archive. Check the original
 capacity-five example in both numeric modes, including restore.
+
+### Gather Lab
+
+[Gather orders](../agent-handoffs/fledge-world-gather-module.md) use the host's visibility, path, command and deposit events. The same persistent reservation book supplies available capacity to ranking and dispatch. A pending movement or a released slot gives no delivery credit. Community extensions share this stage through callbacks. Comparison with native matches is pending.

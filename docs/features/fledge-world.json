@@ -663,6 +663,10 @@
     "tests/world_processes_gamecore_native_test.cpp",
     "tools/fledge/generate.py",
     "tools/layers/check_layers.py",
+    "engine/fledge/game/gather_module.fdg",
+    "engine/fledge/game/gather_slots.fdg",
+    "tests/fledge/modules/gather_module_test.fdg",
+    "docs/agent-handoffs/fledge-world-gather-module.md",
     "tools/layers/subsystems.json"
   ],
   "traits": {
