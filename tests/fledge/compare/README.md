@@ -30,3 +30,12 @@ device, and compare what they print. `metal_mock` pretends Metal on Linux (`buil
 
 A new comparison is best begun from `trees`: `Out` in `t.cpp` takes numbers and texts, `_give` in `trial.fdg` says them in the same order.
 Never put two calls of the dice into the arguments of one call or operands of one `+`: GCC and Clang order them differently.
+
+## Others
+
+- `by_script/`: animation and rigid bodies, cases written to a file that both sides play; one command, see its README.
+- `neural_gpu`, `capture_gpu`, `cloth_gpu`, `wrecks`: what goes to the graphics card, call by call, over a device that writes the calls down (`dev.h`, `tests/fledge/recorder.h`). `old.cpp` prints
+  the sums of the old C++, `new.cpp` those of `lab.fdg`, built as a static library with `--emit-c lab.c` beside the modules of `engine/fledge`. No build script: they were linked by hand and
+  not built again from here. The old side of `cloth_gpu` and `wrecks` is in the folder (`OldCloth.cpp`, `old.h`).
+- `old_sums/`: programs over the old headers that print the numbers which stand as `assert` in the tests of the modules (capture, sessions and policies of networks, view of roads, `engine/spatial`).
+  `boxes.cpp` wants `AdaptiveSpatial.h` and `SortedCellGrid.h` of `e7e67f6e37^:engine/spatial` in a folder `old/`. Linked by hand, not built again from here.
