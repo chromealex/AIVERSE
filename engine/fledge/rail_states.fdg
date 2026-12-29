@@ -1,0 +1,165 @@
+// Trains and who holds which block (RailState of engine/mechanics/Railways.h), with saves. The rules are rails.fdg.
+//
+// GPU-TWIN: exempt. The trains of one owner, one after the other.
+use archive
+use rails
+use real
+use state_saves
+
+struct Segment[T] {
+	id, block, station: long // station 0: none
+	length, limit: T
+}
+
+struct TrainRules[T] {
+	id: long
+	route: [long]
+	speed, faster, slower: T
+	stands: long // ticks at a station
+}
+
+struct Net[T] {
+	tracks, trains, route: [long]
+	n, t: [T]
+}
+
+// Both lists in rising order of their ids.
+fn net[T: real.Real](segments: [Segment[T]], trains: [TrainRules[T]], like: T) -> Net[T] {
+	let zero = real.whole(like, 0)
+	let g: Net[T] = Net { tracks: [], trains: [], route: [], n: [], t: [] }
+	for s in segments {
+		for v in [s.id, s.block, s.station, 0, 0] { push(g.tracks, v) }
+		for v in [zero, zero, zero, s.length, s.limit] { push(g.n, v) }
+	}
+	for x in trains {
+		for v in [x.id, len(g.route), len(x.route), x.stands, 0, 0, 0] { push(g.trains, v) }
+		for v in [zero, zero, zero, zero, x.speed, x.faster, x.slower] { push(g.t, v) }
+		for v in x.route { push(g.route, v) }
+	}
+	return g
+}
+
+fn _once[T](g: Net[T]) -> rails.Net[T] = rails.Net { words: g.tracks, n: g.n, trains: g.trains, t: g.t, route: copy(g.route) } // the route is changed by a step
+
+fn sound_net[T: real.Real](g: Net[T]) -> bool = rails.sound(_once(g))
+
+struct Trains[T] {
+	s: [long] // rails.STATE numbers for each, rising
+	y: [T]
+	first: [long] // the block of each at the beginning
+	blocks: [long] // a block and its train, for each that is held, rising
+	last: long
+	begun: bool
+}
+
+fn new_trains[T]() -> Trains[T] = Trains { s: [], y: [], first: [], blocks: [], last: 0, begun: false }
+
+fn _sorted(pairs: [long]) -> [long] {
+	let order = map(range(0, len(pairs)/2), i => 2*i)
+	sort_by(order, i => pairs[i])
+	let out: [long] = []
+	for i in order {
+		push(out, pairs[i])
+		push(out, pairs[i+1])
+	}
+	return out
+}
+
+// Each train at the beginning of its route; none if two would share a block.
+fn place[T: real.Real](g: Net[T], like: T) -> Trains[T]? {
+	let first = rails.poses(_once(g))
+	if len(first)>0&&first[0]<0 { return none }
+	let x: Trains[T] = new_trains()
+	let pairs: [long] = []
+	for i in 0..len(first) {
+		let id = g.trains[rails.TRAIN*i]
+		_add(x, id, real.whole(like, 0))
+		push(x.first, first[i])
+		push(pairs, first[i])
+		push(pairs, id)
+	}
+	x.blocks = _sorted(pairs)
+	return x
+}
+
+fn _add[T](x: Trains[T], id: long, zero: T) {
+	for k in 0..rails.STATE {
+		push(x.s, k==0 ? id : 0)
+		push(x.y, zero)
+	}
+}
+
+struct RailTold {
+	tracks: [long] // where each train is
+	events: [long] // kind, train, track, station
+}
+
+fn step[T: real.Real](g: Net[T], x: Trains[T], tick: long, dt: T) -> RailTold? {
+	if !(real.whole(dt, 0)<dt)||real.whole(dt, 1)<dt||x.begun&&tick<=x.last { return none }
+	let s = copy(x.s)
+	let y = copy(x.y)
+	let told = rails.step(_once(g), s, y, x.blocks, tick, dt)
+	if told[0]<0 { return none }
+	x.s = s
+	x.y = y
+	x.last = tick
+	x.begun = true
+	let many = len(s)/rails.STATE
+	let end = 1+many+4*int(told[0])
+	x.blocks = _sorted(told[end..len(told)])
+	return RailTold { tracks: told[1..1+many], events: told[1+many..end] }
+}
+
+const TRAINS = 213 // kind of the save
+
+fn sound[T](x: Trains[T]) -> bool {
+	for i in 0..len(x.s)/rails.STATE { if x.s[rails.STATE*i]<=0 { return false } }
+	for i in 0..len(x.blocks)/2 {
+		var known = false
+		for k in 0..len(x.s)/rails.STATE { if x.s[rails.STATE*k]==x.blocks[2*i+1] { known = true } }
+		if x.blocks[2*i]<=0||!known { return false }
+	}
+	return true
+}
+
+fn _go[T: real.Real](a: archive.Archive, x: Trains[T], zero: T) {
+	let many = archive.count(a, len(x.s)/rails.STATE, 44)
+	for i in 0..many {
+		let at = rails.STATE*i
+		let id = archive.wide(a, a.writing ? x.s[at] : 0, 8)
+		if !a.ok { return }
+		if !a.writing {
+			if i>0&&id<=x.s[at-rails.STATE] { a.ok = false }
+			_add(x, id, zero)
+			push(x.first, 0)
+		}
+		x.s[at+rails.S_LEG] = archive.wide(a, x.s[at+rails.S_LEG], 8)
+		x.y[at+rails.S_AT] = archive.number(a, x.y[at+rails.S_AT])
+		x.y[at+rails.S_SPEED] = archive.number(a, x.y[at+rails.S_SPEED])
+		x.s[at+rails.S_UNTIL] = archive.wide(a, x.s[at+rails.S_UNTIL], 4)
+		x.first[i] = archive.wide(a, x.first[i], 8)
+		state_saves.row(a, x.s, at+rails.S_STANDS, [0, 0, 0])
+	}
+	state_saves.rows(a, x.blocks, [8, 8], true)
+	x.last = archive.wide(a, x.last, 4)
+	x.begun = archive.flag(a, x.begun)
+}
+
+fn save[T: real.Real](x: Trains[T], like: T) -> [u8] = state_saves.save(TRAINS, x, v => sound(v), (a, v) => _go(a, v, real.whole(like, 0)))
+fn load[T: real.Real](data: [u8], like: T) -> Trains[T]? = state_saves.load(TRAINS, data, new_trains[T](), v => sound(v), (a, v) => _go(a, v, real.whole(like, 0)))
+// 0 of trains that make no sense.
+fn sum_of[T: real.Real](x: Trains[T], like: T) -> u64 = state_saves.sum_of_save(save(x, like))
+
+test "a train goes round and is kept" {
+	let zero = real.Fix { raw: 0 }
+	let one = real.whole(zero, 1)
+	let two = real.whole(zero, 2)
+	let track: fn(long) -> Segment[real.Fix] = id => Segment { id, block: id, station: 0, length: two, limit: two }
+	let g = net([track(1), track(2)], [TrainRules { id: 1, route: [1, 2], speed: two, faster: two, slower: two, stands: 1 }], zero)
+	let x = place(g, zero)??new_trains[real.Fix]()
+	assert sound_net(g)&&x.blocks[0]==1&&x.first[0]==1
+	for tick in 1..4 { assert step(g, x, tick, one)!=none }
+	assert step(g, x, 3, one)==none&&len(x.blocks)==2
+	let again = load(save(x, zero), zero)??new_trains[real.Fix]()
+	assert again.s[1]==x.s[1]&&again.last==3&&sum_of(again, zero)==sum_of(x, zero)
+}
