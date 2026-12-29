@@ -106,6 +106,7 @@ struct Mesh {
 
 struct Node {
 	mesh, skin: int // or -1
+	loose: bool // the game moves it in the model itself
 	bent: [f32]
 }
 
@@ -150,6 +151,7 @@ struct Model {
 	baked_rate: f32
 	baked: [BakedClip]
 	has_baked: bool
+	shape_change, look_change: u64 // counted by who changes the nodes and meshes, or the materials
 }
 
 struct Baked {
@@ -218,7 +220,8 @@ struct Draw {
 	chosen_parts, chosen_shadows: [Chosen]
 	layers: long
 	clip_id: u64 // of a receiver of shadows that has no `id`
-	packed: bool // it has a revision for rows that are kept
+	change: u64 // counted by who changes what else is here; 0: nobody counts, so nothing of it is kept
+	owner, owner_change: u64 // of `looks`, if somebody counts their changes; else 0
 }
 
 fn is_blended(l: Look) -> bool = l.alpha!=model_draft.Alpha.Opaque&&l.alpha!=model_draft.Alpha.Mask
@@ -230,31 +233,78 @@ fn point(m: mat4, p: vec3) -> vec3 {
 
 fn times(a, b: mat4) -> mat4 = mat4(a*b[0], a*b[1], a*b[2], a*b[3])
 
+fn same_place(a, b: mat4) -> bool = same4(a[0], b[0])&&same4(a[1], b[1])&&same4(a[2], b[2])&&same4(a[3], b[3])
+
 // The box in the space that `m` leads from is seen by the picture that it leads to.
 fn is_seen(m: mat4, low, high: vec3) -> bool = !screen_box.outside(m, low, high, false)
 
-fn _same_vec(a, b: vec4) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w
-fn _same3(a, b: vec3) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z
+fn same4(a, b: vec4) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w
+fn same3(a, b: vec3) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z
 fn _same2(a, b: vec2) -> bool = a.x==b.x&&a.y==b.y
 
 fn _same_block(a, b: subsurface.Block) -> bool {
-	return a.mode==b.mode&&a.preset==b.preset&&_same3(a.colour, b.colour)&&_same3(a.free, b.free)&&a.strength==b.strength&&
-		a.backlight==b.backlight&&a.falloff==b.falloff&&a.wrap==b.wrap&&a.thin==b.thin&&_same3(a.tint, b.tint)&&a.thickness==b.thickness&&
+	return a.mode==b.mode&&a.preset==b.preset&&same3(a.colour, b.colour)&&same3(a.free, b.free)&&a.strength==b.strength&&
+		a.backlight==b.backlight&&a.falloff==b.falloff&&a.wrap==b.wrap&&a.thin==b.thin&&same3(a.tint, b.tint)&&a.thickness==b.thickness&&
 		a.picture==b.picture&&a.channel==b.channel&&a.forward==b.forward&&a.bends==b.bends&&a.lamps==b.lamps&&a.ambient==b.ambient&&a.occluded==b.occluded
 }
 
 fn _in_batches(l: Look) -> bool = !l.relief&&l.grains==none&&!l.pinned&&l.graph==none&&l.alpha==model_draft.Alpha.Opaque&&!l.clear
 
 // They differ at most in colour, metal and roughness.
-fn like(a, b: Look) -> bool {
-	return _in_batches(a)&&_in_batches(b)&&a.light==b.light&&a.bumps==b.bumps&&a.occlusion==b.occlusion&&_same3(a.glow, b.glow)&&
+fn like(a, b: Look) -> bool = _in_batches(a)&&_in_batches(b)&&_same_make(a, b)
+
+fn _same_make(a, b: Look) -> bool {
+	return a.light==b.light&&a.bumps==b.bumps&&a.occlusion==b.occlusion&&same3(a.glow, b.glow)&&
 		a.glow_strength==b.glow_strength&&a.both_sides==b.both_sides&&a.own_shade==b.own_shade&&a.back_shade==b.back_shade&&
 		a.vertex_colours==b.vertex_colours&&a.casts==b.casts&&a.takes_shadow==b.takes_shadow&&a.team==b.team&&a.team_strength==b.team_strength&&
 		a.picture==b.picture&&a.metal_picture==b.metal_picture&&a.normals==b.normals&&a.occlusion_picture==b.occlusion_picture&&
 		a.glow_picture==b.glow_picture&&a.team_picture==b.team_picture&&_same2(a.uv_at, b.uv_at)&&_same2(a.uv_size, b.uv_size)&&
-		a.uv_turn==b.uv_turn&&_same_vec(a.fixed_light, b.fixed_light)&&a.through==b.through&&a.shadow_spread==b.shadow_spread&&
-		_same2(a.fixed_shade, b.fixed_shade)&&a.scatter==b.scatter&&_same3(a.scatter_colour, b.scatter_colour)&&a.scatter_wide==b.scatter_wide&&
-		a.scatter_deep==b.scatter_deep&&_same2(a.human, b.human)&&_same_vec(a.eye, b.eye)&&_same_block(a.block, b.block)
+		a.uv_turn==b.uv_turn&&same4(a.fixed_light, b.fixed_light)&&a.through==b.through&&a.shadow_spread==b.shadow_spread&&
+		_same2(a.fixed_shade, b.fixed_shade)&&a.scatter==b.scatter&&same3(a.scatter_colour, b.scatter_colour)&&a.scatter_wide==b.scatter_wide&&
+		a.scatter_deep==b.scatter_deep&&_same2(a.human, b.human)&&same4(a.eye, b.eye)&&_same_block(a.block, b.block)
+}
+
+fn _same_graph(a, b: Graph?) -> bool {
+	if let x = a {
+		if let y = b { return x.kind==y.kind&&x.quality==y.quality&&x.moves==y.moves&&x.pictures==y.pictures }
+		return false
+	}
+	return b==none
+}
+
+fn _same_grains(a, b: Grains?) -> bool {
+	if let x = a {
+		if let y = b { return x.material==y.material&&x.seed==y.seed&&x.part==y.part&&x.cell==y.cell&&x.by_alpha==y.by_alpha }
+		return false
+	}
+	return b==none
+}
+
+// Nothing tells them apart.
+fn same(a, b: Look) -> bool {
+	return _same_make(a, b)&&same4(a.colour, b.colour)&&a.metal==b.metal&&a.rough==b.rough&&a.alpha==b.alpha&&a.cutoff==b.cutoff&&
+		a.pinned==b.pinned&&a.clear==b.clear&&a.fringe==b.fringe&&a.relief==b.relief&&_same2(a.tile, b.tile)&&_same_graph(a.graph, b.graph)&&
+		_same_grains(a.grains, b.grains)
+}
+
+// The same material that a change of `l` does not reach.
+fn copied(l: Look) -> Look {
+	let b = l.block
+	let block = subsurface.Block { mode: b.mode, preset: b.preset, colour: b.colour, free: b.free, strength: b.strength, backlight: b.backlight,
+		falloff: b.falloff, wrap: b.wrap, thin: b.thin, tint: b.tint, thickness: b.thickness, picture: b.picture, channel: b.channel,
+		forward: b.forward, bends: b.bends, lamps: b.lamps, ambient: b.ambient, occluded: b.occluded }
+	var graph: Graph? = none
+	if let g = l.graph { graph = Graph { kind: g.kind, quality: g.quality, moves: g.moves, pictures: g.pictures } }
+	var grains: Grains? = none
+	if let g = l.grains { grains = Grains { material: g.material, seed: g.seed, part: g.part, cell: g.cell, by_alpha: g.by_alpha } }
+	return Look { light: l.light, graph: graph, pinned: l.pinned, colour: l.colour, metal: l.metal, rough: l.rough, bumps: l.bumps,
+		occlusion: l.occlusion, glow: l.glow, glow_strength: l.glow_strength, alpha: l.alpha, cutoff: l.cutoff, both_sides: l.both_sides,
+		own_shade: l.own_shade, back_shade: l.back_shade, vertex_colours: l.vertex_colours, casts: l.casts, takes_shadow: l.takes_shadow,
+		clear: l.clear, fringe: l.fringe, team: l.team, team_strength: l.team_strength, picture: l.picture, metal_picture: l.metal_picture,
+		normals: l.normals, occlusion_picture: l.occlusion_picture, glow_picture: l.glow_picture, team_picture: l.team_picture,
+		uv_at: l.uv_at, uv_size: l.uv_size, uv_turn: l.uv_turn, fixed_light: l.fixed_light, fixed_shade: l.fixed_shade,
+		shadow_spread: l.shadow_spread, through: l.through, scatter: l.scatter, scatter_colour: l.scatter_colour, scatter_wide: l.scatter_wide,
+		scatter_deep: l.scatter_deep, block: block, human: l.human, eye: l.eye, relief: l.relief, tile: l.tile, grains: grains }
 }
 
 const MOST_BATCH_LOOKS = 64
