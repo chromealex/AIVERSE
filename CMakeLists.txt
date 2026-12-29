@@ -3516,7 +3516,7 @@ if(NEMI_BUILD_TOOLS OR NEMI_BUILD_STUDIO_HTML5)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/TimeTravelOps.cpp)     # timetravel_* (engine/net/lockstep/TimeTravel.h)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/TerraWeaveOps.cpp)     # terraweave_* (engine/world/TerraWeave*.h)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/GroundOps.cpp)         # ground_* (engine/world/ground)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/MechanicComposerOps.cpp)       # mechanic_* (docs/mechanic-composer.md)
+    target_sources(nemi_editor_core PRIVATE apps/editor/core/MechanicOps.cpp)       # mechanic_* (docs/mechanic-composer.md)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/NeuralMaterialOps.cpp) # neural_material_* (docs/neural-materials.md)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/WorldShardOps.cpp)     # world_shard_trial (docs/distributed-world.md)
     target_link_libraries(nemi_editor_core PRIVATE nemi_world_shard)
@@ -4321,7 +4321,7 @@ endif()
 # Material library and procedural textures (models agent): material_* / texture_* editor operations
 # (materials.json, rules view "materials" / "assign"); the Materials window previews them.
 if(TARGET nemi_editor_core)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/AnimationOps.cpp apps/editor/core/MaterialOps.cpp apps/editor/core/ShaderGraphOps.cpp apps/editor/core/GeometryOps.cpp tools/nemibuild/TextureCompress.cpp)
+    target_sources(nemi_editor_core PRIVATE apps/editor/core/AiGraphOps.cpp apps/editor/core/AnimationOps.cpp apps/editor/core/MaterialOps.cpp apps/editor/core/ShaderGraphOps.cpp apps/editor/core/GeometryOps.cpp tools/nemibuild/TextureCompress.cpp)
     target_link_libraries(nemi_editor_core PUBLIC nemi_models nemi_pack)
 endif()
 if(TARGET nemimcp)
@@ -5994,13 +5994,12 @@ endif()
 if(NEMI_DESKTOP AND (TARGET nemi_editor_core OR NEMI_BUILD_TESTS))
     add_library(nemi_modeling STATIC libraries/modeling/Inspector.cpp libraries/modeling/Geometry.cpp
         libraries/modeling/Document.cpp libraries/modeling/Export.cpp
-        libraries/modeling/Clips.cpp libraries/modeling/Recipes.cpp libraries/modeling/MeshOps.cpp
+        libraries/modeling/Clips.cpp libraries/modeling/Recipes.cpp
         libraries/modeling/Script.cpp
         libraries/modeling/Viewport.cpp libraries/modeling/Describe.cpp
         libraries/modeling/Collision.cpp libraries/modeling/Fracture.cpp libraries/modeling/Destruction.cpp
         libraries/modeling/Edges.cpp
         libraries/modeling/Joints.cpp
-        libraries/modeling/TextureBake.cpp
         libraries/modeling/Sculpt.cpp)
     # 3D text and logos, model from a picture (docs/modeling.md); built-in fonts embedded at configure time.
     include(cmake/ModelingEmbedFonts.cmake)

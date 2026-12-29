@@ -1,4 +1,5 @@
 #include "FledgeOps.h"
+#include "AiGraphOps.h"
 #include "AnimationOps.h"
 #include "BalanceOps.h"
 #include "BattleNetOps.h"
@@ -21,6 +22,7 @@
 #include "LocalizationOps.h"
 #include "LockstepOps.h"
 #include "MapOps.h"
+#include "MechanicOps.h"
 #include "ModelingOps.h"
 #include "ModsOps.h"
 #include "MotionDirectorOps.h"
@@ -37,6 +39,7 @@
 #include "ScenarioOps.h"
 #include "SchemaOps.h"
 #include "ScriptOps.h"
+#include "ShellCommand.h"
 #include "SimTools.h"
 #include "SoundGenOps.h"
 #include "StrategicOps.h"
@@ -124,6 +127,31 @@ Json askScript(const Workspace& ws, const std::string& script, const Json& list)
     return runPythonJsonTool(ws.engineDir, script, args);
 }
 
+// The analyzer of recordings. Which files it reads is only in the environment of this program ("needs"); "args" are a view and whole numbers.
+Json askPulse(const Workspace& ws, const Json& with) {
+    for (const auto& name : with["needs"].items())
+        if (!std::getenv(name.str().c_str())) throw std::runtime_error("Set " + name.str() + " on the server");
+    if (ws.engineDir.empty()) throw std::runtime_error("Missing engine root");
+    std::error_code ec;
+    const auto script = fs::absolute(fs::path(ws.engineDir) / "tools/pulse/query.py", ec);
+    if (ec || !fs::is_regular_file(script, ec)) throw std::runtime_error("PULSE analyzer unavailable");
+    std::string cmd = quoted(python()) + " -I -B " + quoted(script.string());
+    for (const auto& arg : with["args"].items()) cmd += " " + arg.str();
+#if defined(_WIN32)
+    cmd = "\"" + cmd + "\"";
+#endif
+    std::FILE* pipe = shellOpen(cmd);
+    if (!pipe) throw std::runtime_error("PULSE analyzer unavailable");
+    std::string out;
+    constexpr size_t most = 256 * 1024;
+    char part[4096];
+    while (const size_t n = std::fread(part, 1, sizeof part, pipe))
+        if (out.size() <= most) out.append(part, n);
+    if (shellClose(pipe) != 0 || out.empty() || out.size() > most)
+        throw std::runtime_error("PULSE query failed. Check Python, capture, limits and requested frame");
+    return Json::parse(out);
+}
+
 Json find(Workspace& ws, const std::string& what, Json with, const Json& params) {
     if (with.has("from")) with.set("text", params[with.getStr("from")]);
     if (what == "fights") return balanceFights(ws, with);
@@ -131,7 +159,8 @@ Json find(Workspace& ws, const std::string& what, Json with, const Json& params)
     if (what == "trial") return balanceTrial(ws, with);
     if (what == "advice") return balanceAdvice(with);
     if (what == "online") return onlineClient(ws, with);
-    if (what == "operation") return ws.call(with.items()[0].str(), with.items()[1]);
+    if (what == "operation") return ws.call(with[size_t(0)].str(), with[size_t(1)], with.size() > 2 ? with[size_t(2)].str() : "editor");
+    if (what == "pulse") return askPulse(ws, with);
     if (auto answer = projectAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = fxAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = uiAnswer(what, with)) return *std::move(answer);
@@ -157,6 +186,8 @@ Json find(Workspace& ws, const std::string& what, Json with, const Json& params)
     if (auto answer = gameAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = generatorAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = planetAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = aiAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = mechanicAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = animationAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = checkAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = timeAnswer(ws, what, with)) return *std::move(answer);
@@ -306,6 +337,7 @@ Json around(Workspace& ws, const std::string& needs, Json& params, std::string& 
         else if (need.starts_with("names:")) out.set(need, namesIn(ws, need.substr(6)));
         else if (need == "map.relief") out.set(need, mapRelief(ws.map.data));
         else if (need == "stamp") out.set(need, newLightStamp());
+        else if (need == "lifetime") out.set(need, Json::string(std::to_string(ws.projectLifetime())));
         else if (need == "map.entities") out.set(need, mapEntities(ws));
         else if (need.starts_with("map.")) out.set(need, mapNeed(ws, need.substr(4)));
         else if (!open || need == "simulation" || need == "window" || need == "link") continue;
@@ -337,6 +369,7 @@ Json make(Workspace& ws, const Json& step, const Json& params) {
     if (step.has("map") || step.has("things")) changeMap(ws, step);
     if (step.has("log")) ws.log("mcp", step.getStr("log"));
     Json out = step["result"];
+    if (step.has("revision")) out.set(step.getStr("revision"), mapNeed(ws, "revision"));
     if (step.has("file")) out.set("text", Json::string(engineFile(ws, step.getStr("file"))));
     if (step.has("read")) out.set("text", Json::string(readProjectText(ws, step.getStr("read"))));
     return out;

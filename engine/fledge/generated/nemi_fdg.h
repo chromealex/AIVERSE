@@ -2138,101 +2138,6 @@ FL_STATIC_ASSERT(offsetof(Mended, leaves) == 0);
 FL_STATIC_ASSERT(offsetof(Mended, parents) == 4);
 FL_STATIC_ASSERT(offsetof(Mended, roots) == 8);
 FL_STATIC_ASSERT(offsetof(Mended, all) == 12);
-typedef struct MortonStamp { uint64_t scene; uint64_t storage; uint64_t topology; uint64_t geometry; uint64_t previous; uint32_t count; } MortonStamp; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(MortonStamp) == 48);
-FL_STATIC_ASSERT(FL_ALIGNOF(MortonStamp) == 8);
-FL_STATIC_ASSERT(offsetof(MortonStamp, scene) == 0);
-FL_STATIC_ASSERT(offsetof(MortonStamp, storage) == 8);
-FL_STATIC_ASSERT(offsetof(MortonStamp, topology) == 16);
-FL_STATIC_ASSERT(offsetof(MortonStamp, geometry) == 24);
-FL_STATIC_ASSERT(offsetof(MortonStamp, previous) == 32);
-FL_STATIC_ASSERT(offsetof(MortonStamp, count) == 40);
-typedef struct MortonUpdate { MortonStamp stamp; uint32_t dirty; bool complete; bool rebuild; } MortonUpdate; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(MortonUpdate) == 56);
-FL_STATIC_ASSERT(FL_ALIGNOF(MortonUpdate) == 8);
-FL_STATIC_ASSERT(offsetof(MortonUpdate, stamp) == 0);
-FL_STATIC_ASSERT(offsetof(MortonUpdate, dirty) == 48);
-FL_STATIC_ASSERT(offsetof(MortonUpdate, complete) == 52);
-FL_STATIC_ASSERT(offsetof(MortonUpdate, rebuild) == 53);
-typedef struct TrialLimits { uint64_t visits; uint64_t bytes; uint32_t gap; uint32_t tries; uint32_t window; uint32_t instances; } TrialLimits; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(TrialLimits) == 32);
-FL_STATIC_ASSERT(FL_ALIGNOF(TrialLimits) == 8);
-FL_STATIC_ASSERT(offsetof(TrialLimits, visits) == 0);
-FL_STATIC_ASSERT(offsetof(TrialLimits, bytes) == 8);
-FL_STATIC_ASSERT(offsetof(TrialLimits, gap) == 16);
-FL_STATIC_ASSERT(offsetof(TrialLimits, tries) == 20);
-FL_STATIC_ASSERT(offsetof(TrialLimits, window) == 24);
-FL_STATIC_ASSERT(offsetof(TrialLimits, instances) == 28);
-typedef struct TrialState { uint64_t window; uint64_t last; uint32_t tries; } TrialState; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(TrialState) == 24);
-FL_STATIC_ASSERT(FL_ALIGNOF(TrialState) == 8);
-FL_STATIC_ASSERT(offsetof(TrialState, window) == 0);
-FL_STATIC_ASSERT(offsetof(TrialState, last) == 8);
-FL_STATIC_ASSERT(offsetof(TrialState, tries) == 16);
-typedef struct WayKey { uint64_t workload; uint64_t epoch; uint64_t frame; uint32_t count; uint32_t liked; } WayKey; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(WayKey) == 32);
-FL_STATIC_ASSERT(FL_ALIGNOF(WayKey) == 8);
-FL_STATIC_ASSERT(offsetof(WayKey, workload) == 0);
-FL_STATIC_ASSERT(offsetof(WayKey, epoch) == 8);
-FL_STATIC_ASSERT(offsetof(WayKey, frame) == 16);
-FL_STATIC_ASSERT(offsetof(WayKey, count) == 24);
-FL_STATIC_ASSERT(offsetof(WayKey, liked) == 28);
-typedef struct WayCost { double cpu; double gpu; uint64_t frame; uint32_t samples; } WayCost; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(WayCost) == 32);
-FL_STATIC_ASSERT(FL_ALIGNOF(WayCost) == 8);
-FL_STATIC_ASSERT(offsetof(WayCost, cpu) == 0);
-FL_STATIC_ASSERT(offsetof(WayCost, gpu) == 8);
-FL_STATIC_ASSERT(offsetof(WayCost, frame) == 16);
-FL_STATIC_ASSERT(offsetof(WayCost, samples) == 24);
-typedef struct BoxWork { uint64_t platform; uint64_t kind; uint32_t objects; uint32_t changed; uint32_t queries; uint8_t semantics; uint8_t input; uint8_t output; bool rebuild; } BoxWork; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(BoxWork) == 32);
-FL_STATIC_ASSERT(FL_ALIGNOF(BoxWork) == 8);
-FL_STATIC_ASSERT(offsetof(BoxWork, platform) == 0);
-FL_STATIC_ASSERT(offsetof(BoxWork, kind) == 8);
-FL_STATIC_ASSERT(offsetof(BoxWork, objects) == 16);
-FL_STATIC_ASSERT(offsetof(BoxWork, changed) == 20);
-FL_STATIC_ASSERT(offsetof(BoxWork, queries) == 24);
-FL_STATIC_ASSERT(offsetof(BoxWork, semantics) == 28);
-FL_STATIC_ASSERT(offsetof(BoxWork, input) == 29);
-FL_STATIC_ASSERT(offsetof(BoxWork, output) == 30);
-FL_STATIC_ASSERT(offsetof(BoxWork, rebuild) == 31);
-typedef struct BoxCost { BoxWork work; uint64_t last; double recurring; double change; uint32_t samples; uint8_t backend; } BoxCost; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(BoxCost) == 64);
-FL_STATIC_ASSERT(FL_ALIGNOF(BoxCost) == 8);
-FL_STATIC_ASSERT(offsetof(BoxCost, work) == 0);
-FL_STATIC_ASSERT(offsetof(BoxCost, last) == 32);
-FL_STATIC_ASSERT(offsetof(BoxCost, recurring) == 40);
-FL_STATIC_ASSERT(offsetof(BoxCost, change) == 48);
-FL_STATIC_ASSERT(offsetof(BoxCost, samples) == 56);
-FL_STATIC_ASSERT(offsetof(BoxCost, backend) == 60);
-typedef struct BoxRoute { double cost; uint8_t backend; uint8_t reason; } BoxRoute; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(BoxRoute) == 16);
-FL_STATIC_ASSERT(FL_ALIGNOF(BoxRoute) == 8);
-FL_STATIC_ASSERT(offsetof(BoxRoute, cost) == 0);
-FL_STATIC_ASSERT(offsetof(BoxRoute, backend) == 8);
-FL_STATIC_ASSERT(offsetof(BoxRoute, reason) == 9);
-typedef struct BoxWay { uint64_t cpu; uint64_t gpu; uint64_t work; uint8_t backend; bool usable; } BoxWay; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(BoxWay) == 32);
-FL_STATIC_ASSERT(FL_ALIGNOF(BoxWay) == 8);
-FL_STATIC_ASSERT(offsetof(BoxWay, cpu) == 0);
-FL_STATIC_ASSERT(offsetof(BoxWay, gpu) == 8);
-FL_STATIC_ASSERT(offsetof(BoxWay, work) == 16);
-FL_STATIC_ASSERT(offsetof(BoxWay, backend) == 24);
-FL_STATIC_ASSERT(offsetof(BoxWay, usable) == 25);
-typedef struct BoxPolicy { uint64_t cpu; uint64_t gpu; uint64_t work; uint64_t dwell; uint64_t age; double win; uint32_t samples; uint32_t horizon; bool allow_gpu; bool authoritative; uint8_t fallback; } BoxPolicy; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(BoxPolicy) == 64);
-FL_STATIC_ASSERT(FL_ALIGNOF(BoxPolicy) == 8);
-FL_STATIC_ASSERT(offsetof(BoxPolicy, cpu) == 0);
-FL_STATIC_ASSERT(offsetof(BoxPolicy, gpu) == 8);
-FL_STATIC_ASSERT(offsetof(BoxPolicy, work) == 16);
-FL_STATIC_ASSERT(offsetof(BoxPolicy, dwell) == 24);
-FL_STATIC_ASSERT(offsetof(BoxPolicy, age) == 32);
-FL_STATIC_ASSERT(offsetof(BoxPolicy, win) == 40);
-FL_STATIC_ASSERT(offsetof(BoxPolicy, samples) == 48);
-FL_STATIC_ASSERT(offsetof(BoxPolicy, horizon) == 52);
-FL_STATIC_ASSERT(offsetof(BoxPolicy, allow_gpu) == 56);
-FL_STATIC_ASSERT(offsetof(BoxPolicy, authoritative) == 57);
-FL_STATIC_ASSERT(offsetof(BoxPolicy, fallback) == 58);
 typedef struct Errors { int64_t cells; int64_t distances; int64_t seeds; double most; double mean; } Errors; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(Errors) == 40);
 FL_STATIC_ASSERT(FL_ALIGNOF(Errors) == 8);
@@ -17747,36 +17652,6 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_RelayDo_int_long_str__long) == FL_ALIGNOF(void
 typedef struct { void (*fn)(void *ctx, RelaySay, int32_t, int32_t, fl_str); void *ctx; } fl_fn_RelaySay_int_int_str__void;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_RelaySay_int_int_str__void) == FL_ALIGNOF(void *));
 #endif
-#ifndef FL_TYPE_fl_arr_MortonUpdate
-#define FL_TYPE_fl_arr_MortonUpdate
-typedef struct { MortonUpdate *ptr; int64_t len; } fl_arr_MortonUpdate;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_MortonUpdate) == FL_ALIGNOF(int64_t));
-#endif
-#ifndef FL_TYPE_fl_arr_TrialState
-#define FL_TYPE_fl_arr_TrialState
-typedef struct { TrialState *ptr; int64_t len; } fl_arr_TrialState;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_TrialState) == FL_ALIGNOF(int64_t));
-#endif
-#ifndef FL_TYPE_fl_arr_WayKey
-#define FL_TYPE_fl_arr_WayKey
-typedef struct { WayKey *ptr; int64_t len; } fl_arr_WayKey;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_WayKey) == FL_ALIGNOF(int64_t));
-#endif
-#ifndef FL_TYPE_fl_arr_WayCost
-#define FL_TYPE_fl_arr_WayCost
-typedef struct { WayCost *ptr; int64_t len; } fl_arr_WayCost;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_WayCost) == FL_ALIGNOF(int64_t));
-#endif
-#ifndef FL_TYPE_fl_arr_BoxCost
-#define FL_TYPE_fl_arr_BoxCost
-typedef struct { BoxCost *ptr; int64_t len; } fl_arr_BoxCost;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_BoxCost) == FL_ALIGNOF(int64_t));
-#endif
-#ifndef FL_TYPE_fl_arr_BoxWay
-#define FL_TYPE_fl_arr_BoxWay
-typedef struct { BoxWay *ptr; int64_t len; } fl_arr_BoxWay;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_BoxWay) == FL_ALIGNOF(int64_t));
-#endif
 #ifndef FL_TYPE_fl_arr_PageSlot
 #define FL_TYPE_fl_arr_PageSlot
 typedef struct { PageSlot *ptr; int64_t len; } fl_arr_PageSlot;
@@ -23759,22 +23634,6 @@ bool nemi_fdg_curve_inverse(fl_arr_long keys, fl_arr_u32 a1);
 Mended nemi_fdg_curve_mend(fl_arr_u32 entries, fl_arr_u32 nodes, fl_arr_f32 boxes, fl_arr_u32 bits, fl_arr_u32 inverse, fl_arr_u32 dirty);
 void nemi_fdg_mask(fl_arr_u32 list, fl_arr_u32 counters, fl_arr_u32 a2);
 void nemi_fdg_ray_hits(fl_arr_f32 boxes, fl_arr_f32 rays, fl_arr_long a2);
-int32_t nemi_fdg_morton_route(bool ready, MortonStamp old, MortonUpdate next);
-bool nemi_fdg_morton_step(fl_arr_u64 old_names, fl_arr_f32 old_boxes, uint64_t old_source, MortonStamp stamp, fl_arr_u64 names, fl_arr_f32 boxes, uint64_t source, uint64_t scene, uint64_t storage, fl_arr_f32 space, fl_arr_u32 dirty, fl_arr_MortonUpdate a11);
-bool nemi_fdg_trials_fine(TrialLimits l);
-bool nemi_fdg_trial(fl_arr_TrialState state, TrialLimits l, uint64_t frame, int64_t instances, uint64_t nodes, int64_t ranges);
-bool nemi_fdg_way_prepare(fl_arr_WayKey key, fl_arr_WayCost costs, WayKey asked);
-bool nemi_fdg_way_record(fl_arr_WayKey key, fl_arr_WayCost costs, WayKey asked, int32_t way, int32_t source, double cpu_ms, double gpu_ms);
-WayCost nemi_fdg_way_estimate(WayKey key, fl_arr_WayCost costs, int32_t way);
-bool nemi_fdg_way_prefer(fl_arr_WayKey key, fl_arr_WayCost costs, int32_t way, bool allowed);
-bool nemi_fdg_work_class_fine(fl_arr_u32 kind);
-bool nemi_fdg_work_class(fl_arr_f32 boxes, fl_arr_f32 cells, fl_arr_u32 words, fl_arr_f32 matrix, int64_t width, int64_t height, fl_arr_u32 a6);
-int32_t nemi_fdg_work_place(fl_arr_u32 kinds, fl_arr_u32 kind);
-int32_t nemi_fdg_work_use(fl_arr_u32 kinds, fl_arr_u64 used, fl_arr_u32 kind, uint64_t frame, bool create);
-bool nemi_fdg_box_work_fine(BoxWork w);
-int32_t nemi_fdg_box_measure(fl_arr_BoxCost costs, int32_t count, BoxWork w, int32_t backend, int32_t source, fl_arr_f64 cost, uint64_t tick, uint64_t gap);
-int32_t nemi_fdg_box_measured(fl_arr_BoxCost costs, BoxWork w, int32_t backend, uint64_t now, int64_t samples, uint64_t age);
-BoxRoute nemi_fdg_box_route(BoxWork w, fl_arr_BoxWay ways, fl_arr_BoxCost costs, BoxPolicy p, int32_t current, uint64_t now, uint64_t changed);
 bool nemi_fdg_box_gpu_supported(void *door, int32_t buffers, bool resident);
 bool nemi_fdg_box_gpu_search(void *door, BoxSearch what, fl_arr_u32 kernels, fl_arr_int buffers, fl_arr_f32 cells, fl_arr_u32 words);
 bool nemi_fdg_box_gpu_mark(void *door, fl_arr_u32 kernels, int32_t indices, int32_t counters, int32_t mask, int64_t count);

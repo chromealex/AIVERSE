@@ -1,0 +1,14 @@
+// What a tool asks of a model (docs/modeling.md), by the name of the request.
+// GPU-TWIN: exempt: once for a request.
+use answer
+use game_data as data
+use model_inspect
+use model_scene
+
+fn seen(what: str, s: model_scene.Scene, given: [data.Node]) -> data.Node! {
+	if what=="inspect" {
+		let time: f32 = answer.small_of(given[1], 0.0, "time")?
+		return model_inspect.inspect(s, given[0], time)
+	}
+	fail("unknown request '"+what+"'")
+}
