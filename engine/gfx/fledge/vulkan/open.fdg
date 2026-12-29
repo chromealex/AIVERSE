@@ -822,7 +822,7 @@ fn _empty(host: s.Host, m, seen: ptr) -> s.Device {
 		shared_samplers: [], passes: [], frames: [], frame_count: 0, configs: [], in_pass: false, skipped: false, hdr: false,
 		several: false, pass_colors: 1, pass_samples: 1, pass_resolve: 0, pass_width: 0, pass_height: 0,
 		pass_formats: array(s.COLORS, 0), pass_depth: 0, scoped_frame: n, scoped_views: array(2*s.COLORS+1, vk.null()),
-		scoped_count: 0, pipeline: 0, bound: false, bound_textures: array(s.TEXTURE_SLOTS, 0),
+		scoped_count: 0, pipeline: 0, bound: false, vertices: 0, vertex_at: 0, indices: 0, index_at: 0, bound_textures: array(s.TEXTURE_SLOTS, 0),
 		bound_views: array(s.TEXTURE_SLOTS, 0), bound_samplers: array(s.TEXTURE_SLOTS, 0), dirty: true, has_set: false,
 		set_shadows: 0, computing: 0, compute_valid: false, compute_table: 0, compute_accel: 0, compute_images: array(4, 0),
 		compute_sampled: array(12, 0), compute_buffers: array(32, 0), compute_reads: array(32, false),

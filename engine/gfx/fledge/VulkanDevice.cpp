@@ -129,7 +129,7 @@ public:
     uint64_t gpuSubmissionFence() const override { return seen_[Recording] ? frameSerial() : 0; }
     uint64_t gpuCompletedFence() const override { return completedFrameSerial(); }
     bool gpuHealthy() const override { return seen_[Healthy] != 0; }
-    const std::string& lastError() const override { return error_; }
+    const std::string& lastError() const override { play(); return error_; }
     bool supports(PixelFormat f) const override { return op(GfxOp_SUPPORTS, int(f)) != 0; }
     bool supportsCompute() const override { return facts_[2] && gpuHealthy(); }
     bool supportsStorageTexture(PixelFormat f, TextureDimension d) const override {
@@ -552,35 +552,39 @@ public:
         return op(GfxOp_BEGIN_TARGETS, 0, 0, row.data()) != 0;
     }
     void endPass() override { op(GfxOp_END_PASS); }
-    void setViewport(const Rect& r) override { op(GfxOp_VIEWPORT, pair(r.x, r.y), pair(r.w, r.h)); }
-    void setScissor(const Rect& r) override { op(GfxOp_SCISSOR, pair(r.x, r.y), pair(r.w, r.h)); }
-    void setPipeline(PipelineHandle h) override { op(GfxOp_SET_PIPELINE, h.id); }
+    void setViewport(const Rect& r) override { add(Viewport, 0, pair(r.x, r.y), pair(r.w, r.h)); }
+    void setScissor(const Rect& r) override { add(Scissor, 0, pair(r.x, r.y), pair(r.w, r.h)); }
+    void setPipeline(PipelineHandle h) override { add(Pipeline, h.id); }
     bool setPipelineChecked(PipelineHandle h) override { return op(GfxOp_SET_PIPELINE, h.id) != 0; }
-    void setVertexBuffer(BufferHandle h, size_t offset) override { draw_.set(0, h.id); draw_.set(1, offset); }
-    void setIndexBuffer(BufferHandle h, size_t offset) override { draw_.set(2, h.id); draw_.set(3, offset); }
-    void setTexture(int slot, TextureHandle h) override { op(GfxOp_SET_TEXTURE, slot, h.id); }
-    void setUniforms(int slot, const void* data, size_t size) override { op(GfxOp_SET_UNIFORMS, slot, int64_t(size), given(data)); }
-    void draw(uint32_t count, uint32_t first) override {
-        draw_.set(4, count);
-        draw_.set(5, first);
-        op(GfxOp_DRAW, 0, 0, draw_.data());
+    void setVertexBuffer(BufferHandle h, size_t offset) override { add(Vertices, h.id, int64_t(offset)); }
+    void setIndexBuffer(BufferHandle h, size_t offset) override { add(Indices, h.id, int64_t(offset)); }
+    void setTexture(int slot, TextureHandle h) override { add(Texture, slot, h.id); }
+    void setUniforms(int slot, const void* data, size_t size) override {
+        const size_t room = (size + 7) & ~size_t(7);
+        if (bytes_.size() - used_ < room) {   // the commands before point into it
+            play();
+            if (bytes_.size() < room) bytes_.resize(2 * room);
+        }
+        if (data) std::memcpy(bytes_.data() + used_, data, size);
+        add(Uniforms, slot, Row<1>::cell(bytes_.data() + used_), data ? int64_t(size) : 0);
+        used_ += room;
     }
+    void draw(uint32_t count, uint32_t first) override { add(Draw, count, first); }
     void drawIndexed(uint32_t count, uint32_t first, int32_t base, uint32_t instances) override {
-        indexed(count, first, base, instances, false, false);
+        add(DrawIndexed, count, pair(first, instances), base);
     }
     void drawIndexedCanonical(uint32_t count, uint32_t first, int32_t base, uint32_t instances) override {
-        indexed(count, first, base, instances, true, false);
+        add(DrawCanonical, count, pair(first, instances), base);
     }
     bool drawIndexedChecked(uint32_t count, uint32_t first, int32_t base, uint32_t instances, bool canonical) override {
-        return indexed(count, first, base, instances, canonical, true);
+        return op(GfxOp_DRAW_CHECKED, pair(count, instances), pair(first, base), canonical ? this : nullptr) != 0;
     }
     bool drawIndexedIndirect(BufferHandle commands, size_t offset, uint32_t count, uint32_t stride) override {
-        draw_.set(4, count);
-        draw_.set(5, stride);
-        return op(GfxOp_DRAW_INDIRECT, commands.id, int64_t(offset), draw_.data()) != 0;
+        Row row(count, stride);
+        return op(GfxOp_DRAW_INDIRECT, commands.id, int64_t(offset), row.data()) != 0;
     }
     bool drawIndexedGpuIndirect(BufferHandle commands, size_t offset) override {
-        return op(GfxOp_DRAW_GPU_INDIRECT, commands.id, int64_t(offset), draw_.data()) != 0;
+        return op(GfxOp_DRAW_GPU_INDIRECT, commands.id, int64_t(offset)) != 0;
     }
 
     // ---- ray tracing
@@ -655,7 +659,25 @@ private:
         Bytes bytes;
     };
 
-    int64_t op(GfxOp what, int64_t a = 0, int64_t b = 0, void* p = nullptr) const { return call_.fn(call_.ctx, what, a, b, p); }
+    // Commands of `play` in vulkan/draw.fdg. They go to Fledge together, before any other operation.
+    enum Command { Pipeline, Texture, Uniforms, Vertices, Indices, Draw, DrawIndexed, DrawCanonical, Viewport, Scissor };
+    static constexpr size_t kCommands = 256;
+    void add(Command what, int64_t x, int64_t a = 0, int64_t b = 0) {
+        if (count_ == kCommands) play();
+        int64_t* c = &list_[3 * count_++];
+        c[0] = pair(what, x);
+        c[1] = a;
+        c[2] = b;
+    }
+    void play() const {
+        const size_t n = count_;
+        count_ = used_ = 0;
+        if (n) call_.fn(call_.ctx, GfxOp_PLAY, int64_t(n), 0, list_.data());
+    }
+    int64_t op(GfxOp what, int64_t a = 0, int64_t b = 0, void* p = nullptr) const {
+        play();
+        return call_.fn(call_.ctx, what, a, b, p);
+    }
     static uint32_t id(int64_t v) { return uint32_t(v); }
     static void* pointer(int64_t v) { return reinterpret_cast<void*>(intptr_t(v)); }
     // An operation that starts anew: the text of an older error goes.
@@ -718,16 +740,6 @@ private:
         if (h.valid()) sources_[h.id] = std::move(source);
         else error_ = "vkCreateShaderModule failed";
         return h;
-    }
-
-    bool indexed(uint32_t count, uint32_t first, int32_t base, uint32_t instances, bool canonical, bool checked) {
-        draw_.set(4, count);
-        draw_.set(5, first);
-        draw_.set(6, base);
-        draw_.set(7, instances);
-        draw_.set(8, canonical);
-        draw_.set(9, checked);
-        return op(GfxOp_DRAW_INDEXED, 0, 0, draw_.data()) != 0;
     }
 
     static int64_t limit(uint64_t bytes) { return int64_t(std::min<uint64_t>(bytes, INT64_MAX)); }
@@ -828,7 +840,9 @@ private:
     fl_fn_GfxOp_long_long_ptr__long call_{};
     std::array<int64_t, SeenCount> seen_{};
     Row<13> facts_;   // GfxOp_INFO
-    mutable Row<10> draw_;
+    mutable std::array<int64_t, 3 * kCommands> list_;
+    mutable size_t count_ = 0, used_ = 0;       // commands, bytes of their uniforms
+    std::vector<char> bytes_ = std::vector<char>(1 << 16);
     DeviceInfo info_;
     std::string error_, answer_, glslPrelude_;
     mutable std::string noTables_;
