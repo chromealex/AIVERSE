@@ -4,6 +4,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| Wind on crowns near the camera, on distant cards and in a sampled wind field | [`crown_wind.fdg`](../../engine/render/shaders/crown_wind.fdg) | Restore the three graph calls in `TerraWeaveVertexWind.h` and verify [their emitted shaders](../agent-handoffs/fledge-render-crown-graphs.md) |
 | Textures in blocks (ETC2, EAC, BC1 to BC5, BC7) and their files: KTX2, DDS, BLP with its JPEG | `texture_blocks.fdg`, `texture_files.fdg`, `texture_blp.fdg` | `engine/render/TextureCodec.cpp`, `ImageDds.cpp`, `ImageBlp.cpp` |
 | Pictures packed in BC1, BC3, BC4 and BC5, smaller levels, DDS files of them | `texture_pack.fdg` | the code in `engine/render/TextureBcEncode.h` |
 | Files of models: OBJ with its materials, PLY, STL, 3DS; tangents | `model_draft.fdg` (what a reader makes, shared calculations), `model_obj.fdg`, `model_ply.fdg`, `model_stl.fdg`, `model_3ds.fdg` | `engine/render/ModelObj.cpp`, `ModelPly.cpp`, `Model3ds.cpp`, `generateTangents` in `Model.cpp` |
