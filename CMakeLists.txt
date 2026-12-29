@@ -2673,25 +2673,19 @@ else()
 endif()
 
 # Phone AR (roadmap xr-ar X8, docs/agents/xr.md): the device's own AR backend behind engine/xr/ArNativeBackend.h.
-# Opt-in so games without AR keep their size and permissions. ARCore needs ARCORE_SDK_DIR with include/arcore_c_api.h
-# and jni/<abi>/libarcore_sdk_c.so (the native part of the com.google.ar:core AAR); ARKit links ARKit.framework.
+# Opt-in so games without AR keep their size and permissions. ARCore needs jni/<abi>/libarcore_sdk_c.so (the native part of the
+# com.google.ar:core AAR; its header is not needed); ARKit links ARKit.framework.
 # Without them (and on every other platform) ArNativeNone.cpp answers "no native AR" and the game runs without AR.
 set(_nemi_ar_native OFF)
 if(NEMI_PLATFORM STREQUAL "android")
-    option(NEMI_ARCORE "Android: ARCore phone AR backend (needs ARCORE_SDK_DIR)" OFF)
+    option(NEMI_ARCORE "Android: ARCore phone AR backend (needs ARCORE_LIB_DIR or ARCORE_SDK_DIR)" OFF)
     if(NEMI_ARCORE)
-        # ARCORE_INCLUDE_DIR: arcore_c_api.h (arcore-android-sdk libraries/include). ARCORE_LIB_DIR: <abi>/libarcore_sdk_c.so
-        # (the jni/ folder of the com.google.ar:core AAR; nemibuild --ar extracts it in Gradle). ARCORE_SDK_DIR
-        # fills both for a hand-made layout (include/ or libraries/include/, jni/).
-        set(ARCORE_SDK_DIR "$ENV{ARCORE_SDK_DIR}" CACHE PATH "ARCore C SDK folder (fallback for the two below)")
-        set(_arcore_inc "${ARCORE_SDK_DIR}/include")
-        if(NOT EXISTS "${_arcore_inc}/arcore_c_api.h")
-            set(_arcore_inc "${ARCORE_SDK_DIR}/libraries/include")
-        endif()
-        set(ARCORE_INCLUDE_DIR "${_arcore_inc}" CACHE PATH "Folder with arcore_c_api.h")
+        # ARCORE_LIB_DIR: <abi>/libarcore_sdk_c.so (the jni/ folder of the com.google.ar:core AAR; nemibuild --ar extracts it in Gradle).
+        # ARCORE_SDK_DIR fills it for a hand-made layout (jni/).
+        set(ARCORE_SDK_DIR "$ENV{ARCORE_SDK_DIR}" CACHE PATH "ARCore C SDK folder (fallback for ARCORE_LIB_DIR)")
         set(ARCORE_LIB_DIR "${ARCORE_SDK_DIR}/jni" CACHE PATH "Folder with <abi>/libarcore_sdk_c.so")
-        if(NOT EXISTS "${ARCORE_INCLUDE_DIR}/arcore_c_api.h" OR NOT EXISTS "${ARCORE_LIB_DIR}/${ANDROID_ABI}/libarcore_sdk_c.so")
-            message(FATAL_ERROR "NEMI_ARCORE=ON needs ARCORE_INCLUDE_DIR/arcore_c_api.h and ARCORE_LIB_DIR/${ANDROID_ABI}/libarcore_sdk_c.so")
+        if(NOT EXISTS "${ARCORE_LIB_DIR}/${ANDROID_ABI}/libarcore_sdk_c.so")
+            message(FATAL_ERROR "NEMI_ARCORE=ON needs ARCORE_LIB_DIR/${ANDROID_ABI}/libarcore_sdk_c.so")
         endif()
         list(APPEND NEMI_RUNTIME_SRC engine/xr/ArCoreBackend.cpp)
         set(_nemi_ar_native arcore)
@@ -2699,7 +2693,7 @@ if(NEMI_PLATFORM STREQUAL "android")
 elseif(NEMI_PLATFORM STREQUAL "ios")
     option(NEMI_ARKIT "iOS: ARKit phone AR backend" OFF)
     if(NEMI_ARKIT)
-        list(APPEND NEMI_RUNTIME_SRC engine/xr/ArKitBackend.mm)
+        list(APPEND NEMI_RUNTIME_SRC engine/xr/ArKitBackend.cpp)
         set(_nemi_ar_native arkit)
         # Info.plist (platform/ios/Info.plist.in): ARKit needs the camera; games may override the text with a plugin key.
         set(NEMI_IOS_AR_PLIST "<key>NSCameraUsageDescription</key><string>Augmented reality uses the camera to place the game in your room.</string>")
@@ -3066,7 +3060,6 @@ if(APPLE)
         # UIKit no longer re-exports CoreGraphics to the linker; GfxMetal and views use its rectangles.
         target_link_libraries(nemi_runtime PUBLIC "-framework UIKit" "-framework CoreGraphics")
         if(_nemi_ar_native STREQUAL "arkit")
-            set_source_files_properties(engine/xr/ArKitBackend.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
             target_link_libraries(nemi_runtime PUBLIC "-framework ARKit" "-framework AVFoundation")
             target_compile_definitions(nemi_runtime PUBLIC NEMI_ARKIT=1)
         endif()
@@ -3078,7 +3071,6 @@ elseif(NEMI_PLATFORM STREQUAL "android")
     target_compile_options(native_app_glue PRIVATE -w)   # NDK sample source (unused parameters under -Werror)
     target_link_libraries(nemi_runtime PUBLIC native_app_glue android EGL GLESv3 log)
     if(_nemi_ar_native STREQUAL "arcore")
-        target_include_directories(nemi_runtime PRIVATE "${ARCORE_INCLUDE_DIR}")
         target_link_libraries(nemi_runtime PUBLIC "${ARCORE_LIB_DIR}/${ANDROID_ABI}/libarcore_sdk_c.so")
         target_compile_definitions(nemi_runtime PUBLIC NEMI_ARCORE=1)
     endif()

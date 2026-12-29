@@ -1,5 +1,6 @@
 // The window, input, clipboard, permissions, speech, gamepads and haptics of macOS and iOS. A library of its own, since no other system can link it.
 // Who calls it: engine/platform/{macos,ios,apple}/*.cpp (docs/fledge/media.md).
+use apple/ar as ar
 use apple/haptics as haptics
 use apple/http as http
 use apple/mac as mac
@@ -100,3 +101,33 @@ use apple/small as small
 @export(nemi_apple_fdg_plugin_event) fn plugin_event(plugin, event, data: ptr, tell: fn(str, str, str)) { plugins.event(plugin, event, data, tell) }
 
 @export(nemi_apple_fdg_plugin_presenter) fn plugin_presenter() -> ptr { return plugins.presenter() }
+
+@export(nemi_apple_fdg_ar_supported) fn ar_supported() -> bool { return ar.supported() }
+
+@export(nemi_apple_fdg_ar_start) fn ar_start(horizontal, vertical, light, depth: bool) -> ptr { return ar.start(horizontal, vertical, light, depth) }
+
+@export(nemi_apple_fdg_ar_stop) fn ar_stop(session: ptr) { ar.stop(session) }
+
+@export(nemi_apple_fdg_ar_poll) fn ar_poll(
+	session: ptr,
+	next: [long],
+	last: f64,
+	width, height: int,
+	row: [f32],
+	head: fn(int, int),
+	light: fn(f32, f32),
+	plane: fn(long, int, int),
+	anchor: fn(long, bool)
+) -> f64 { return ar.poll(session, next, last, width, height, row, head, ar.Tell { light, plane, anchor }) }
+
+@export(nemi_apple_fdg_ar_add) fn ar_add(session: ptr, next: [long], place: [f32]) -> long { return ar.add(session, next, place) }
+
+@export(nemi_apple_fdg_ar_remove) fn ar_remove(session: ptr, number: long) { ar.remove(session, number) }
+
+@export(nemi_apple_fdg_ar_picture) fn ar_picture(session: ptr, width, height: int, six: [f32], take: fn(ptr, ptr, int, int, int, int)) {
+	ar.picture(session, width, height, six, take)
+}
+
+@export(nemi_apple_fdg_ar_depth) fn ar_depth(session: ptr, width, height: int, six: [f32], far, sure: fn(ptr, int, int, int)) {
+	ar.depth(session, width, height, six, far, sure)
+}

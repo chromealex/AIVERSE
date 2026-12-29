@@ -114,6 +114,41 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_str) == FL_ALIGNOF(int64_t));
 typedef struct { void (*fn)(void *ctx, fl_str, fl_str, fl_str); void *ctx; } fl_fn_str_str_str__void;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_str_str_str__void) == FL_ALIGNOF(void *));
 #endif
+#ifndef FL_TYPE_fl_arr_long
+#define FL_TYPE_fl_arr_long
+typedef struct { int64_t *ptr; int64_t len; } fl_arr_long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_long) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_fn_int_int__void
+#define FL_TYPE_fl_fn_int_int__void
+typedef struct { void (*fn)(void *ctx, int32_t, int32_t); void *ctx; } fl_fn_int_int__void;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_int__void) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_f32_f32__void
+#define FL_TYPE_fl_fn_f32_f32__void
+typedef struct { void (*fn)(void *ctx, float, float); void *ctx; } fl_fn_f32_f32__void;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_f32_f32__void) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_long_int_int__void
+#define FL_TYPE_fl_fn_long_int_int__void
+typedef struct { void (*fn)(void *ctx, int64_t, int32_t, int32_t); void *ctx; } fl_fn_long_int_int__void;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_long_int_int__void) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_long_bool__void
+#define FL_TYPE_fl_fn_long_bool__void
+typedef struct { void (*fn)(void *ctx, int64_t, bool); void *ctx; } fl_fn_long_bool__void;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_long_bool__void) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_ptr_ptr_int_int_int_int__void
+#define FL_TYPE_fl_fn_ptr_ptr_int_int_int_int__void
+typedef struct { void (*fn)(void *ctx, void *, void *, int32_t, int32_t, int32_t, int32_t); void *ctx; } fl_fn_ptr_ptr_int_int_int_int__void;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_ptr_ptr_int_int_int_int__void) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_ptr_int_int_int__void
+#define FL_TYPE_fl_fn_ptr_int_int_int__void
+typedef struct { void (*fn)(void *ctx, void *, int32_t, int32_t, int32_t); void *ctx; } fl_fn_ptr_int_int_int__void;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_ptr_int_int_int__void) == FL_ALIGNOF(void *));
+#endif
 
 /* the library: nemi_apple_fdg_init is optional (the first call does it); see spec/export.md */
 #define FLEDGE_NEMI_APPLE_FDG_ABI_VERSION 1u
@@ -162,6 +197,14 @@ bool nemi_apple_fdg_plugin_available(fl_str name);
 void nemi_apple_fdg_plugin_call(void *calls, fl_str name, fl_str method, void *args, int64_t size, int64_t number);
 void nemi_apple_fdg_plugin_event(void *plugin, void *event, void *data, fl_fn_str_str_str__void tell);
 void *nemi_apple_fdg_plugin_presenter(void);
+bool nemi_apple_fdg_ar_supported(void);
+void *nemi_apple_fdg_ar_start(bool horizontal, bool vertical, bool light, bool depth);
+void nemi_apple_fdg_ar_stop(void *session);
+double nemi_apple_fdg_ar_poll(void *session, fl_arr_long next, double last, int32_t width, int32_t height, fl_arr_f32 row, fl_fn_int_int__void head, fl_fn_f32_f32__void light, fl_fn_long_int_int__void plane, fl_fn_long_bool__void anchor);
+int64_t nemi_apple_fdg_ar_add(void *session, fl_arr_long next, fl_arr_f32 place);
+void nemi_apple_fdg_ar_remove(void *session, int64_t number);
+void nemi_apple_fdg_ar_picture(void *session, int32_t width, int32_t height, fl_arr_f32 six, fl_fn_ptr_ptr_int_int_int_int__void take);
+void nemi_apple_fdg_ar_depth(void *session, int32_t width, int32_t height, fl_arr_f32 six, fl_fn_ptr_int_int_int__void far, fl_fn_ptr_int_int_int__void sure);
 
 #ifdef __cplusplus
 }

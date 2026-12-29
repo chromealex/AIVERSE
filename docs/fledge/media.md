@@ -78,7 +78,7 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 - Films of a room are written without spaces and line ends. A number that is none is 0 in them; the C++ wrote "nan", which nobody could read.
   Ids above 2^53 lose their last digits; phones count from 1. A plane whose kind changes is reported as changed; the C++ was silent.
 - A page whose frame is broken leaves the last frame as it was; the C++ had half of the new one by then.
-- ARKit, ARCore, WebXR and OpenXR stay calls to the platform: `ArKitBackend.mm`, `ArCoreBackend.cpp`, `WebXrHost.cpp`, `OpenXrInput.cpp`.
+- WebXR and OpenXR stay calls to the platform: `WebXrHost.cpp`, `OpenXrInput.cpp`. ARKit and ARCore have a section below.
 - `GPU-TWIN: exempt` for headsets and rooms: some planes and poses for each frame. The picture of the camera is turned to colours by a shader.
 - The clock and random numbers of the system stay C++ (`Udp.cpp`, `Crypto.cpp`): they call the platform.
 - Packets and tickets are locked by `sealing.fdg` and `blake.fdg` of the area core. Keys pass through Fledge only in memory of the host, which
@@ -287,4 +287,19 @@ finds the classes of the frameworks while the program runs, so one C file serves
 - `tests/fledge/apple_window.mm` and `apple_services.mm` run on a Mac only: the window beyond all screens with events of the test's own, and requests to a
   server of the test, downloads and a plugin.
 - Not run yet: everything here on a Mac or a phone. The C and C++ files compile for arm64 and x86-64 with the headers that Zig brings.
+- `GPU-TWIN: exempt` and `SIMD: exempt`: calls of the system.
+
+### Augmented reality of phones
+
+- `engine/system/fledge/arcore.fdg` calls the C library of ARCore, which it finds while the program runs. Its header is not needed any more: CMake asks
+  only for `ARCORE_LIB_DIR`. `ArCoreBackend.cpp` keeps the addresses that ARCore gave and fills the frame.
+- `engine/platform/apple/fledge/apple/ar.fdg` sends the messages of ARKit. What a session knows by number hangs on the session object. `head.c` has the
+  messages with matrices. `ArKitBackend.cpp` fills the frame.
+- A frame is filled in place now (`arClearFrame`, `arNextPlane`), so the outlines keep their memory from frame to frame.
+- `tests/fledge/android_ar.cpp` runs on Linux with an ARCore of the test's own (`played_arcore.cpp`) and the Java of the computer: 40 sessions of 60
+  frames with planes that come, go and swallow each other, anchors, pictures, depth, refusals and errors. The 55,535 lines that old and new gave are the
+  same, and nothing stays held at the end.
+- A frame with 20 planes and 4 anchors takes 2.2 µs, 2.7 µs before.
+- `tests/fledge/apple_ar.mm` runs on a Mac with an ARKit of the test's own (`played_arkit.h`). Not run yet; the C and C++ files compile with Zig.
+- Not tried: a phone.
 - `GPU-TWIN: exempt` and `SIMD: exempt`: calls of the system.

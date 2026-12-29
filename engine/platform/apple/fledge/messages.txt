@@ -206,3 +206,27 @@ json = class NSJSONSerialization dataWithJSONObject:options:error: olp -> get
 long_of = class NSNumber numberWithLongLong: l -> get
 is_key = isKeyWindow -> b
 new_text = alloc initWithData:encoding: ol -> new
+
+# augmented reality of iOS
+is_supported = isSupported -> b
+can_see = supportsFrameSemantics: l -> b
+set_seen = setFrameSemantics: l
+set_planes = setPlaneDetection: l
+set_light = setLightEstimationEnabled: b
+run_session = runWithConfiguration:options: ol
+add_anchor = addAnchor: o
+remove_anchor = removeAnchor: o
+taken_at = timestamp -> d
+tracking = trackingState -> l
+brightness = ambientIntensity -> d
+warmth = ambientColorTemperature -> d
+picture = capturedImage -> p
+depth_map = depthMap -> p
+sureness = confidenceMap -> p
+alignment = alignment -> l
+class_of_plane = classification -> l
+wide = width -> f
+high = height -> f
+is_tracked = isTracked -> b
+orientation = interfaceOrientation -> l
+remove = removeObjectForKey: o

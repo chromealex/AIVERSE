@@ -112,3 +112,68 @@ void *nemi_apple_claim(void *o, void *name) {
     objc_sync_exit(o);
     return v;
 }
+
+// ---- augmented reality: matrices of 4 x 4 numbers and points, which travel in registers for vectors
+typedef float Four __attribute__((vector_size(16))); // simd_float4; simd_float3 travels like it
+typedef struct { Four columns[4]; } Matrix; // simd_float4x4
+typedef struct { double a, b, c, d, x, y; } Affine; // CGAffineTransform
+#if defined(__x86_64__)
+#define SEND_BIG objc_msgSend_stret
+#else
+#define SEND_BIG objc_msgSend
+#endif
+void nemi_apple_transform(void *o, float *row, int32_t at) {
+    SELECTOR("transform");
+    const Matrix m = ((Matrix (*)(id, SEL))SEND_BIG)((id)o, s);
+    if (o) memcpy(row + at, &m, sizeof(m));
+}
+void nemi_apple_projection(void *o, int64_t orientation, double w, double h, double from, double to, float *row, int32_t at) {
+    SELECTOR("projectionMatrixForOrientation:viewportSize:zNear:zFar:");
+    const Matrix m = ((Matrix (*)(id, SEL, int64_t, Pair, double, double))SEND_BIG)((id)o, s, orientation, (Pair){w, h}, from, to);
+    if (o) memcpy(row + at, &m, sizeof(m));
+}
+void nemi_apple_picture_place(void *o, int64_t orientation, double w, double h, float *six) {
+    SELECTOR("displayTransformForOrientation:viewportSize:");
+    const Affine t = ((Affine (*)(id, SEL, int64_t, Pair))SEND_BIG)((id)o, s, orientation, (Pair){w, h});
+    const double all[6] = {t.a, t.b, t.c, t.d, t.x, t.y};
+    for (int i = 0; i < 6; ++i) six[i] = (float)all[i];
+}
+void nemi_apple_point(void *o, void *s, float *row, int32_t at) {
+    const Four p = ((Four (*)(id, SEL))objc_msgSend)((id)o, (SEL)s);
+    for (int i = 0; i < 3; ++i) row[at + i] = p[i];
+}
+void *nemi_apple_anchor(void *of, const float *place) {
+    Matrix m;
+    memcpy(&m, place, sizeof(m));
+    SELECTOR("initWithTransform:");
+    return ((id (*)(id, SEL, Matrix))objc_msgSend)(fresh(of), s, m);
+}
+// The outline of a plane as pairs x, z; gives how many
+int32_t nemi_apple_outline(void *geometry, float *row, int32_t at, int32_t most) {
+    static SEL count, points;
+    if (!points) count = sel_registerName("boundaryVertexCount"), points = sel_registerName("boundaryVertices");
+    const int64_t n = ((int64_t (*)(id, SEL))objc_msgSend)((id)geometry, count);
+    const Four *all = ((const Four *(*)(id, SEL))objc_msgSend)((id)geometry, points);
+    const int32_t given = !all ? 0 : n < most ? (int32_t)n : most;
+    for (int32_t i = 0; i < given; ++i) row[at + 2 * i] = all[i][0], row[at + 2 * i + 1] = all[i][2];
+    return given;
+}
+// The bytes of a CVPixelBuffer, whose functions a framework brought into the program. `sizes` gets width, height and bytes from line to line of the
+// picture, or with `planes` those of its first two. False when it is not such a picture; after true `unlock` is due.
+static int64_t video(const char *name, void *buffer, size_t plane) {
+    int64_t (*f)(void *, size_t) = (int64_t (*)(void *, size_t))dlsym(RTLD_DEFAULT, name);
+    return f ? f(buffer, plane) : 0;
+}
+_Bool nemi_apple_lock(void *buffer, _Bool planes, int64_t format, int32_t *sizes) {
+    if (!buffer || (format && (video("CVPixelBufferGetPixelFormatType", buffer, 0) & 0xffffffff) != format)) return 0;
+    if (planes && video("CVPixelBufferGetPlaneCount", buffer, 0) < 2) return 0;
+    if ((int32_t)video("CVPixelBufferLockBaseAddress", buffer, 1)) return 0;
+    const char *const whole[3] = {"CVPixelBufferGetWidth", "CVPixelBufferGetHeight", "CVPixelBufferGetBytesPerRow"};
+    const char *const part[3] = {"CVPixelBufferGetWidthOfPlane", "CVPixelBufferGetHeightOfPlane", "CVPixelBufferGetBytesPerRowOfPlane"};
+    for (int i = 0; i < (planes ? 6 : 3); ++i) sizes[i] = (int32_t)video((planes ? part : whole)[i % 3], buffer, (size_t)(i / 3));
+    return 1;
+}
+void nemi_apple_unlock(void *buffer) { video("CVPixelBufferUnlockBaseAddress", buffer, 1); }
+void *nemi_apple_pixels(void *buffer, _Bool planes, int32_t plane) {
+    return (void *)(intptr_t)video(planes ? "CVPixelBufferGetBaseAddressOfPlane" : "CVPixelBufferGetBaseAddress", buffer, (size_t)plane);
+}

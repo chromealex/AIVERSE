@@ -32,18 +32,36 @@ XrPose arDisplayOrientedCamera(const XrPose& sensorCamera, int quarterTurns) {
 float arPolygonWindingArea(const std::vector<ArVec2>& poly) { return nemi_fdg_ar_area(rows::numbers(poly)) * 0.5f; }
 void arNormalizeWinding(std::vector<ArVec2>& poly) { nemi_fdg_ar_wind(rows::numbers(poly)); }
 
-ArPlaneState arPlaneFromNative(std::uint64_t id, ArPlaneKind kind, const XrPose& anchorPose, const float* xz, int points, float extentX,
-                               float extentZ, XrVec3 centreOffset, ArTracking tracking) {
-    ArPlaneState p;
+void arPlaneFromNative(ArPlaneState& p, std::uint64_t id, ArPlaneKind kind, const XrPose& anchorPose, const float* xz, int points, float extentX,
+                       float extentZ, XrVec3 centreOffset, ArTracking tracking) {
     p.id = id;
     p.kind = kind;
     p.tracking = tracking;
     p.extentX = extentX;
     p.extentZ = extentZ;
+    p.subsumedBy = 0;
     p.polygon.resize(std::size_t(std::max(points, 0)));
     p.pose = rows::pose(nemi_fdg_ar_sheet(rows::stand(anchorPose), centreOffset.x, centreOffset.y, centreOffset.z,
                                           {const_cast<float*>(xz), int64_t(p.polygon.size() * 2)}, rows::numbers(p.polygon)));
+}
+ArPlaneState arPlaneFromNative(std::uint64_t id, ArPlaneKind kind, const XrPose& anchorPose, const float* xz, int points, float extentX,
+                               float extentZ, XrVec3 centreOffset, ArTracking tracking) {
+    ArPlaneState p;
+    arPlaneFromNative(p, id, kind, anchorPose, xz, points, extentX, extentZ, centreOffset, tracking);
     return p;
+}
+
+ArPlaneState& arNextPlane(ArFrame& frame, std::size_t& used) {
+    if (used == frame.planes.size()) frame.planes.emplace_back();
+    return frame.planes[used++];
+}
+void arClearFrame(ArFrame& frame, double time) {
+    frame.time = time;
+    frame.tracking = ArTracking::NotTracking;
+    frame.camera = {};
+    frame.fov = {};
+    frame.anchors.clear();
+    frame.light = {};
 }
 
 ArLightEstimate arLightFromArCore(float pixelIntensity, const float colour[4]) {

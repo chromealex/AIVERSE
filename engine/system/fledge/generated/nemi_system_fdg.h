@@ -149,6 +149,26 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_str_str_int__void) == FL_ALIGNOF(void *));
 typedef struct { void (*fn)(void *ctx, void *, void *, int32_t, int32_t, int32_t, int32_t, int32_t, int64_t); void *ctx; } fl_fn_ptr_ptr_int_int_int_int_int_long__void;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_ptr_ptr_int_int_int_int_int_long__void) == FL_ALIGNOF(void *));
 #endif
+#ifndef FL_TYPE_fl_fn_long_int_int_int_long__void
+#define FL_TYPE_fl_fn_long_int_int_int_long__void
+typedef struct { void (*fn)(void *ctx, int64_t, int32_t, int32_t, int32_t, int64_t); void *ctx; } fl_fn_long_int_int_int_long__void;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_long_int_int_int_long__void) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_int_int__void
+#define FL_TYPE_fl_fn_int_int__void
+typedef struct { void (*fn)(void *ctx, int32_t, int32_t); void *ctx; } fl_fn_int_int__void;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_int__void) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_f32_f32_f32_f32__void
+#define FL_TYPE_fl_fn_f32_f32_f32_f32__void
+typedef struct { void (*fn)(void *ctx, float, float, float, float); void *ctx; } fl_fn_f32_f32_f32_f32__void;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_f32_f32_f32_f32__void) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_ptr_ptr_ptr_int_int_int_int_int__void
+#define FL_TYPE_fl_fn_ptr_ptr_ptr_int_int_int_int_int__void
+typedef struct { void (*fn)(void *ctx, void *, void *, void *, int32_t, int32_t, int32_t, int32_t, int32_t); void *ctx; } fl_fn_ptr_ptr_ptr_int_int_int_int_int__void;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_ptr_ptr_ptr_int_int_int_int_int__void) == FL_ALIGNOF(void *));
+#endif
 
 /* the library: nemi_system_fdg_init is optional (the first call does it); see spec/export.md */
 #define FLEDGE_NEMI_SYSTEM_FDG_ABI_VERSION 1u
@@ -294,6 +314,18 @@ void nemi_system_fdg_apple_cameras(bool computer, fl_fn_str_str_int__void found,
 fl_str nemi_system_fdg_apple_camera_start(fl_arr_long row, bool computer, fl_str id, int32_t width, int32_t height, int32_t fps, void *viewer);
 void nemi_system_fdg_apple_camera_stop(fl_arr_long row);
 void nemi_system_fdg_apple_camera_picture(fl_arr_long row, void *sample, fl_fn_ptr_ptr_int_int_int_int_int_long__void take);
+/* the result lives until the call after next on this thread: copy it, or call nemi_system_fdg_keep() to keep it until nemi_system_fdg_thread_end() */
+fl_str nemi_system_fdg_arcore_find(fl_arr_long row, int64_t vm, int64_t game);
+/* the result lives until the call after next on this thread: copy it, or call nemi_system_fdg_keep() to keep it until nemi_system_fdg_thread_end() */
+fl_str nemi_system_fdg_arcore_start(fl_arr_long row, fl_arr_long planes, fl_arr_long anchors, int64_t vm, int64_t game, bool horizontal, bool vertical, bool light, bool depth);
+void nemi_system_fdg_arcore_stop(fl_arr_long row, fl_arr_long planes, fl_arr_long anchors);
+void nemi_system_fdg_arcore_display(fl_arr_long row, int32_t turn, int32_t width, int32_t height);
+int32_t nemi_system_fdg_arcore_update(fl_arr_long row);
+void nemi_system_fdg_arcore_read(fl_arr_long row, fl_arr_long planes, fl_arr_long anchors, int32_t n, fl_arr_f32 numbers, fl_fn_int__void camera, fl_fn_long_int_int_int_long__void plane, fl_fn_int_int__void anchor, fl_fn_f32_f32_f32_f32__void light);
+int64_t nemi_system_fdg_arcore_add(fl_arr_long row, fl_arr_long planes, int64_t plane, fl_arr_f32 pose);
+void nemi_system_fdg_arcore_drop(fl_arr_long row, int64_t anchor);
+void nemi_system_fdg_arcore_picture(fl_arr_long row, fl_arr_f32 six, fl_fn_ptr_ptr_ptr_int_int_int_int_int__void take);
+void nemi_system_fdg_arcore_depth(fl_arr_long row, fl_arr_f32 six, fl_fn_ptr_int_int_int__void take);
 
 #ifdef __cplusplus
 }

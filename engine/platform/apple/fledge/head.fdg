@@ -55,3 +55,14 @@ fn plugin_call(plugin, method, args, reply: objc.id) -> objc.id { return objc.ta
 extern fn _claim(o: objc.id, name: ptr) -> ptr = "nemi_apple_claim"
 fn claim(o: objc.id, name: ptr) -> objc.id { return objc.own(_claim(o, name)) }
 fn utf8_text(data: objc.id) -> str { return objc.text(new_text(objc.cls("NSString"), data, 4)) } // NSUTF8StringEncoding
+// matrices go to `row` from `at` on, column by column
+extern fn transform(o: objc.id, row: [f32], at: int) = "nemi_apple_transform"
+extern fn projection(o: objc.id, orientation: long, width, height, near, far: f64, row: [f32], at: int) = "nemi_apple_projection"
+extern fn picture_place(o: objc.id, orientation: long, width, height: f64, six: [f32]) = "nemi_apple_picture_place"
+extern fn point(o: objc.id, name: ptr, row: [f32], at: int) = "nemi_apple_point"
+extern fn _anchor(of: objc.id, place: [f32]) -> ptr = "nemi_apple_anchor"
+fn anchor(of: objc.id, place: [f32]) -> objc.id { return objc.own(_anchor(of, place)) }
+extern fn outline(geometry: objc.id, row: [f32], at, most: int) -> int = "nemi_apple_outline"
+extern fn lock(picture: ptr, planes: bool, format: long, sizes: [int]) -> bool = "nemi_apple_lock"
+extern fn unlock(picture: ptr) = "nemi_apple_unlock"
+extern fn pixels(picture: ptr, planes: bool, plane: int) -> ptr = "nemi_apple_pixels"

@@ -49,11 +49,20 @@ int64_t nemi_system_call_table(int64_t of, int32_t i, int64_t a, int64_t b, int6
 // A function that gives a float
 float nemi_system_call_float(int64_t f, int64_t a, int64_t b, int64_t c) { return ((float(*)(cell, cell, cell))(cell)f)((cell)a, (cell)b, (cell)c); }
 
+// A function that takes two floats among its numbers
+void nemi_system_call_floats(int64_t f, int64_t a, int64_t b, float x, float y, int64_t c) { ((void (*)(cell, cell, float, float, cell))(cell)f)((cell)a, (cell)b, x, y, (cell)c); }
+
 // The same for the long lists of Windows: 12 numbers
 int64_t nemi_system_call_row(int64_t f, const int64_t *a) {
     typedef cell (*many)(cell, cell, cell, cell, cell, cell, cell, cell, cell, cell, cell, cell);
     return (int64_t)((many)(cell)f)((cell)a[0], (cell)a[1], (cell)a[2], (cell)a[3], (cell)a[4], (cell)a[5], (cell)a[6], (cell)a[7], (cell)a[8],
                                     (cell)a[9], (cell)a[10], (cell)a[11]);
+}
+
+// Many questions about one thing at the price of one call: rows of a function and its three arguments, of which 0 as the second is `item`
+void nemi_system_call_all(const int64_t *rows, int32_t n, int64_t item) {
+    typedef void (*question)(cell, cell, cell);
+    for (const int64_t *r = rows, *end = rows + 4 * (int64_t)n; r < end; r += 4) ((question)(cell)r[0])((cell)r[1], (cell)(r[2] ? r[2] : item), (cell)r[3]);
 }
 
 int32_t nemi_system_cell(void) { return sizeof(cell); }

@@ -343,7 +343,7 @@
     "engine/voice/fledge/VoiceNet.cpp",
     "engine/voice/fledge/VoiceSound.cpp",
     "engine/xr/ArCoreBackend.cpp",
-    "engine/xr/ArKitBackend.mm",
+    "engine/xr/ArKitBackend.cpp",
     "engine/xr/ArNativeMapping.cpp",
     "engine/xr/ArNativeMapping.h",
     "engine/xr/ArProbe.cpp",
@@ -488,7 +488,15 @@
     "tests/render/sun_virtual_shadows_gpu.cpp",
     "tests/render/sun_vsm_depth_atlas_gpu.cpp",
     "tests/render/sun_vsm_renderer_casters_gpu.cpp",
-    "tests/tools/ios_scene_lifecycle_test.py"
+    "tests/tools/ios_scene_lifecycle_test.py",
+    "docs/agent-handoffs/fledge-media-phone-ar.md",
+    "engine/platform/apple/fledge/apple/ar.fdg",
+    "engine/system/fledge/arcore.fdg",
+    "tests/fledge/android_ar.cpp",
+    "tests/fledge/apple_ar.mm",
+    "tests/fledge/played_arcore.cpp",
+    "tests/fledge/played_arcore.h",
+    "tests/fledge/played_arkit.h"
   ],
   "traits": {
     "editable": false,
@@ -574,7 +582,7 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "docs/agent-handoffs/fledge-media-sound.md, fledge-media-voice-net.md, fledge-media-video.md, fledge-media-net-link.md, fledge-media-net-message.md, fledge-media-contact.md, fledge-media-speech.md, fledge-media-net-secure.md, fledge-media-apple.md, fledge-media-apple-window.md",
+      "note": "docs/agent-handoffs/fledge-media-sound.md, fledge-media-voice-net.md, fledge-media-video.md, fledge-media-net-link.md, fledge-media-net-message.md, fledge-media-contact.md, fledge-media-speech.md, fledge-media-net-secure.md, fledge-media-apple.md, fledge-media-apple-window.md, fledge-media-phone-ar.md",
       "evidence": []
     },
     "documentation": {

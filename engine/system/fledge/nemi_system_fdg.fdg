@@ -3,6 +3,7 @@
 // be called from any thread. An address of the network is the `sockaddr` of the system in 128 bytes, a socket its handle, -1 for none.
 // docs/fledge/media.md
 use activity
+use arcore
 use android_input
 use android_start
 use camera_ndk
@@ -476,3 +477,36 @@ use window_x11
 @export fn nemi_system_fdg_apple_camera_stop(row: [long]) { camera_apple.stop(row) }
 
 @export fn nemi_system_fdg_apple_camera_picture(row: [long], sample: ptr, take: fn(ptr, ptr, int, int, int, int, int, long)) { camera_apple.picture(row, sample, take) }
+
+// ---------------------------------------------------------------- augmented reality of Android, for engine/xr/ArCoreBackend.cpp
+// `row`: 76 numbers that the host keeps for a session, zeros at first but for the time of the last frame, -1 (70), and the number of the next plane, 1
+// (71). `planes`: two for each plane that `arcore_update` asks room for. `anchors`: what `arcore_add` gave.
+@export fn nemi_system_fdg_arcore_find(row: [long], vm, game: long) -> str { return arcore.find(row, vm, game) }
+
+@export fn nemi_system_fdg_arcore_start(row, planes, anchors: [long], vm, game: long, horizontal, vertical, light, depth: bool) -> str {
+	return arcore.start(row, planes, anchors, vm, game, horizontal, vertical, light, depth)
+}
+
+@export fn nemi_system_fdg_arcore_stop(row, planes, anchors: [long]) { arcore.stop(row, planes, anchors) }
+
+@export fn nemi_system_fdg_arcore_display(row: [long], turn, width, height: int) { arcore.display(row, turn, width, height) }
+
+@export fn nemi_system_fdg_arcore_update(row: [long]) -> int { return arcore.update(row) }
+
+@export fn nemi_system_fdg_arcore_read(
+	row, planes, anchors: [long],
+	n: int,
+	numbers: [f32],
+	camera: fn(int),
+	plane: fn(long, int, int, int, long),
+	anchor: fn(int, int),
+	light: fn(f32, f32, f32, f32)
+) { arcore.read(row, planes, anchors, n, numbers, arcore.Tell { camera, plane, anchor, light }) }
+
+@export fn nemi_system_fdg_arcore_add(row, planes: [long], plane: long, pose: [f32]) -> long { return arcore.add(row, planes, plane, pose) }
+
+@export fn nemi_system_fdg_arcore_drop(row: [long], anchor: long) { arcore.drop(row, anchor) }
+
+@export fn nemi_system_fdg_arcore_picture(row: [long], six: [f32], take: fn(ptr, ptr, ptr, int, int, int, int, int)) { arcore.picture(row, six, take) }
+
+@export fn nemi_system_fdg_arcore_depth(row: [long], six: [f32], take: fn(ptr, int, int, int)) { arcore.depth(row, six, take) }

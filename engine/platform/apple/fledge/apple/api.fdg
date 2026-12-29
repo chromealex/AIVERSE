@@ -55,7 +55,17 @@ fn plugin_call(plugin, method, args, reply: objc.id) -> objc.id { return objc.ta
 extern fn _claim(o: objc.id, name: ptr) -> ptr = "nemi_apple_claim"
 fn claim(o: objc.id, name: ptr) -> objc.id { return objc.own(_claim(o, name)) }
 fn utf8_text(data: objc.id) -> str { return objc.text(new_text(objc.cls("NSString"), data, 4)) } // NSUTF8StringEncoding
-
+// matrices go to `row` from `at` on, column by column
+extern fn transform(o: objc.id, row: [f32], at: int) = "nemi_apple_transform"
+extern fn projection(o: objc.id, orientation: long, width, height, near, far: f64, row: [f32], at: int) = "nemi_apple_projection"
+extern fn picture_place(o: objc.id, orientation: long, width, height: f64, six: [f32]) = "nemi_apple_picture_place"
+extern fn point(o: objc.id, name: ptr, row: [f32], at: int) = "nemi_apple_point"
+extern fn _anchor(of: objc.id, place: [f32]) -> ptr = "nemi_apple_anchor"
+fn anchor(of: objc.id, place: [f32]) -> objc.id { return objc.own(_anchor(of, place)) }
+extern fn outline(geometry: objc.id, row: [f32], at, most: int) -> int = "nemi_apple_outline"
+extern fn lock(picture: ptr, planes: bool, format: long, sizes: [int]) -> bool = "nemi_apple_lock"
+extern fn unlock(picture: ptr) = "nemi_apple_unlock"
+extern fn pixels(picture: ptr, planes: bool, plane: int) -> ptr = "nemi_apple_pixels"
 extern fn count(o: objc.id) -> long = "nemi_apple_count"
 extern fn _at(o: objc.id, a0: long) -> ptr = "nemi_apple_at"
 fn at(o: objc.id, a0: long) -> objc.id { return objc.take(_at(o, a0)) }
@@ -291,3 +301,25 @@ fn long_of(a0: long) -> objc.id { return objc.take(_long_of(a0)) }
 extern fn is_key(o: objc.id) -> bool = "nemi_apple_is_key"
 extern fn _new_text(o: objc.id, a0: objc.id, a1: long) -> ptr = "nemi_apple_new_text"
 fn new_text(o: objc.id, a0: objc.id, a1: long) -> objc.id { return objc.own(_new_text(o, a0, a1)) }
+extern fn is_supported(o: objc.id) -> bool = "nemi_apple_is_supported"
+extern fn can_see(o: objc.id, a0: long) -> bool = "nemi_apple_can_see"
+extern fn set_seen(o: objc.id, a0: long) = "nemi_apple_set_seen"
+extern fn set_planes(o: objc.id, a0: long) = "nemi_apple_set_planes"
+extern fn set_light(o: objc.id, a0: bool) = "nemi_apple_set_light"
+extern fn run_session(o: objc.id, a0: objc.id, a1: long) = "nemi_apple_run_session"
+extern fn add_anchor(o: objc.id, a0: objc.id) = "nemi_apple_add_anchor"
+extern fn remove_anchor(o: objc.id, a0: objc.id) = "nemi_apple_remove_anchor"
+extern fn taken_at(o: objc.id) -> f64 = "nemi_apple_taken_at"
+extern fn tracking(o: objc.id) -> long = "nemi_apple_tracking"
+extern fn brightness(o: objc.id) -> f64 = "nemi_apple_brightness"
+extern fn warmth(o: objc.id) -> f64 = "nemi_apple_warmth"
+extern fn picture(o: objc.id) -> ptr = "nemi_apple_picture"
+extern fn depth_map(o: objc.id) -> ptr = "nemi_apple_depth_map"
+extern fn sureness(o: objc.id) -> ptr = "nemi_apple_sureness"
+extern fn alignment(o: objc.id) -> long = "nemi_apple_alignment"
+extern fn class_of_plane(o: objc.id) -> long = "nemi_apple_class_of_plane"
+extern fn wide(o: objc.id) -> f32 = "nemi_apple_wide"
+extern fn high(o: objc.id) -> f32 = "nemi_apple_high"
+extern fn is_tracked(o: objc.id) -> bool = "nemi_apple_is_tracked"
+extern fn orientation(o: objc.id) -> long = "nemi_apple_orientation"
+extern fn remove(o: objc.id, a0: objc.id) = "nemi_apple_remove"
