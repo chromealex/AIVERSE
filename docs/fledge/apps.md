@@ -313,6 +313,21 @@ The order of writes with `fs.sync` is still C++ only, and so is the match that `
 - `apps/studio-native/StudioPlanetProcessOverlays.h`: `planet_marks.fdg`
 - `apps/studio-native/StudioPlanetGravityEditing.h`: `planet_marks.fdg`
 - `apps/studio-native/StudioPlanetRegionEditing.h`: `planet_marks.fdg`
+- `apps/studio-native/StudioProjectFolder.h`: `studio_files.fdg`
+- `apps/studio-native/StudioFacialRigDocument.h`: `studio_files.fdg`
+- `apps/studio-native/StudioWebAsset.h`: `studio_files.fdg`
+- `apps/studio-native/StudioOverlayImages.h`: `studio_files.fdg`
+- `apps/studio-native/StudioPlanetForestTextures.h`: `studio_files.fdg`
+- `apps/editor/core/PreviewMapReadScope.h`: `studio_files.fdg`
+- `apps/studio-native/StudioHumanLookDocument.h`: `character_files.fdg`
+- `apps/studio-native/StudioHumanPackage.h`: `character_files.fdg`
+- `apps/studio-native/StudioDocumentVisuals.h`: `scene_boxes.fdg`
+- `apps/studio-native/StudioDocumentIds.h`: `scene_boxes.fdg`
+- `apps/studio-native/StudioPulseMap.h`: `pulse_map.fdg`
+- `apps/studio-native/StudioMarkupNativeIdentity.h`: `markup_scope.fdg`
+- `apps/studio-native/StudioPreviewPackagePage.h`: `preview_page.fdg`
+- `apps/studio-native/StudioNatureLayers.h`: `studio_layers.fdg`
+- `apps/studio-native/StudioWorldProcessLiveOptions.h`: `studio_layers.fdg`
 
 `apps/editor/core/MapDoc.cpp` is `map_doc.fdg`, `map_edits.fdg` and `map_issues.fdg` but for that match.
 
