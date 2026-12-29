@@ -133,12 +133,7 @@ inline void stormForcing(const World& world, const WindRows& rows, const ForcedC
 }
 
 // Moves tracks once after climate has consumed their previous-tick positions.
-inline void advanceStormTracks(World& world, std::uint64_t processedTick) {
-    world.eachExisting<StormEvent>([&](Entity, StormEvent& event) {
-        if (stormActive(event, processedTick))
-            event.center = event.center + event.driftPerTick;
-    });
-}
+void advanceStormTracks(World& world, std::uint64_t processedTick);
 
 // Single climate tick, including pressure/rain from storms, no physics step.
 inline void advanceEnvironmentWithStorms(World& world) {

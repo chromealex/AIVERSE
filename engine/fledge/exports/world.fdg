@@ -13,6 +13,7 @@ use cave_index
 use cave_mesh
 use cave_rim
 use cave_seam
+use campaign
 use campaign_treaties
 use cube_sphere
 use dead_wood
@@ -80,6 +81,7 @@ use plant_far
 use plant_macro
 use plant_soil
 use pose
+use progression_rules
 use real
 use ripples
 use rival_ground
@@ -100,6 +102,7 @@ use slopes
 use snow_grid
 use snow_ground
 use soft_ground
+use softlock_map
 use sprig
 use sprig_picture
 use terrain_patch
@@ -123,6 +126,7 @@ use water
 use water_files
 use water_cells
 use water_sheet
+use world_block
 use world_solids
 use zones
 
@@ -1945,6 +1949,34 @@ fn _face_fits[T: real.Real](v: [T]) -> bool = world_solids.bounds(world_solids.F
 @export(nemi_fdg_lanes_door_float) fn lanes_door_float(n: [real.Float], left, top, wide, high: int, planet: bool, ask: fn(int, int, int) -> bool) { lanes.door(n, left, top, wide, high, planet, ask) }
 @export(nemi_fdg_lanes_make_float) fn lanes_make_float(n, way, end: [real.Float], left, right: int, planet: bool, ask: fn(int, int, int) -> bool) -> [real.Float] = lanes.lanes(n, way, end, left, right, planet, ask)
 
+// The block "world" of a map: world_block.fdg for engine/game/Planets.cpp.
+@export(nemi_fdg_world_bodies) fn world_bodies(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str)) -> [long]! = world_block.bodies(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell))?
+@export(nemi_fdg_world_corners) fn world_corners(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), body, side: int, out: [i16]) -> bool! = world_block.corners(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), body, side, out)?
+@export(nemi_fdg_world_cells) fn world_cells(
+	texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), body, side, row, wide: int, n: [long], flags: [u8], level: [i8], dig: [u8], hard: [real.Fix], res: [i16], much: [real.Fix]
+) -> bool! = world_block.cells(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), body, side, row, world_block.known(n, real.Fix { raw: 0 }), world_block.WorldCells { wide, flags, level, dig, hard, res, much })?
+@export(nemi_fdg_world_place) fn world_place(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), names: [str], sides: [int], start: int) -> [long]! = world_block.place(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), names, sides, start)?
+@export(nemi_fdg_world_bodies_float) fn world_bodies_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str)) -> [long]! = world_block.bodies(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell))?
+@export(nemi_fdg_world_corners_float) fn world_corners_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), body, side: int, out: [i16]) -> bool! = world_block.corners(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), body, side, out)?
+@export(nemi_fdg_world_cells_float) fn world_cells_float(
+	texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), body, side, row, wide: int, n: [long], flags: [u8], level: [i8], dig: [u8], hard: [real.Float], res: [i16], much: [real.Float]
+) -> bool! = world_block.cells(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), body, side, row, world_block.known(n, real.Float { v: 0.0 }), world_block.WorldCells { wide, flags, level, dig, hard, res, much })?
+@export(nemi_fdg_world_place_float) fn world_place_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), names: [str], sides: [int], start: int) -> [long]! = world_block.place(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), names, sides, start)?
+// Campaigns: campaign.fdg for engine/game/Strategic.h. `n` is all of a campaign, as `campaign_read` gives it.
+@export(nemi_fdg_campaign_read) fn campaign_read(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), seed: long) -> [long]! = campaign.read(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), seed)?
+@export(nemi_fdg_campaign_write) fn campaign_write(n: [long]) -> [int] = campaign.write(n, real.Fix { raw: 0 })
+@export(nemi_fdg_campaign_act) fn campaign_act(n: [long], what, player, a, b: int, kind: str, results: [long]) -> [long] = campaign.act(n, what, player, a, b, kind, results, real.Fix { raw: 0 })
+@export(nemi_fdg_campaign_request) fn campaign_request(n: [long], player: int, texts: [u8], spots: [game_data.TextSpot]) -> [long]! = campaign.request(n, player, game_rows.Doc { text: texts, plain: texts, rows: spots }, real.Fix { raw: 0 })?
+@export(nemi_fdg_campaign_view) fn campaign_view(n: [long]) -> [int] = campaign.view(n, real.Fix { raw: 0 })
+@export(nemi_fdg_campaign_entry) fn campaign_entry(n: [long], player, place: int) -> int = campaign.entry(n, player, place, real.Fix { raw: 0 })
+@export(nemi_fdg_campaign_battle_map) fn campaign_battle_map(n, sides: [long]) -> [int] = campaign.battle_map(n, sides, real.Fix { raw: 0 })
+@export(nemi_fdg_campaign_read_float) fn campaign_read_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), seed: long) -> [long]! = campaign.read(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), seed)?
+@export(nemi_fdg_campaign_write_float) fn campaign_write_float(n: [long]) -> [int] = campaign.write(n, real.Float { v: 0.0 })
+@export(nemi_fdg_campaign_act_float) fn campaign_act_float(n: [long], what, player, a, b: int, kind: str, results: [long]) -> [long] = campaign.act(n, what, player, a, b, kind, results, real.Float { v: 0.0 })
+@export(nemi_fdg_campaign_request_float) fn campaign_request_float(n: [long], player: int, texts: [u8], spots: [game_data.TextSpot]) -> [long]! = campaign.request(n, player, game_rows.Doc { text: texts, plain: texts, rows: spots }, real.Float { v: 0.0 })?
+@export(nemi_fdg_campaign_view_float) fn campaign_view_float(n: [long]) -> [int] = campaign.view(n, real.Float { v: 0.0 })
+@export(nemi_fdg_campaign_entry_float) fn campaign_entry_float(n: [long], player, place: int) -> int = campaign.entry(n, player, place, real.Float { v: 0.0 })
+@export(nemi_fdg_campaign_battle_map_float) fn campaign_battle_map_float(n, sides: [long]) -> [int] = campaign.battle_map(n, sides, real.Float { v: 0.0 })
 // Diplomacy of campaigns: campaign_treaties.fdg for engine/game/StrategicDiplomacy.h.
 @export(nemi_fdg_treaties_read) fn treaties_read(texts: [u8], spots: [game_data.TextSpot], players, round: long) -> [long]! = campaign_treaties.read(game_rows.Doc { text: texts, plain: texts, rows: spots }, players, round)
 @export(nemi_fdg_treaties_write) fn treaties_write(n: [long]) -> [int] = campaign_treaties.write(n)
@@ -2047,6 +2079,18 @@ fn _face_fits[T: real.Real](v: [T]) -> bool = world_solids.bounds(world_solids.F
 @export(nemi_fdg_rules_environment_float) fn rule_environment_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [long]) -> [long]! = rules_read.environment(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), n)
 @export(nemi_fdg_rules_computer_player_float) fn rule_computer_player_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), where: str) -> [long]! = rules_read.computer_player(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), where)
 @export(nemi_fdg_routes_rules_float) fn routes_rules_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [long]) -> [long]! = rules_read.route_rules(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), n)
+// What the engine adds to the progression of a match: first the document for the reader of the library, then the rest.
+@export(nemi_fdg_progression_library) fn progression_library(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str)) -> str! = progression_rules.library(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), game_rows.At { row: 0 })?
+@export(nemi_fdg_progression_rules) fn progression_extra(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [long]) -> [long]! = progression_rules.extra(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), game_rows.At { row: 0 }, n)?
+@export(nemi_fdg_progression_library_float) fn progression_library_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str)) -> str! = progression_rules.library(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), game_rows.At { row: 0 })?
+@export(nemi_fdg_progression_rules_float) fn progression_extra_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [long]) -> [long]! = progression_rules.extra(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), game_rows.At { row: 0 }, n)?
+// A map as the model of the check for dead ends: see softlock_map.fdg.
+@export(nemi_fdg_softlock_model) fn softlock_model(
+	texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [long], ask: fn(int, long, long, long, long) -> long, puzzle: fn(str) -> str
+) -> [long]! = softlock_map.model(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), n, ask, puzzle)?
+@export(nemi_fdg_softlock_model_float) fn softlock_model_float(
+	texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [long], ask: fn(int, long, long, long, long) -> long, puzzle: fn(str) -> str
+) -> [long]! = softlock_map.model(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), n, ask, puzzle)?
 @export(nemi_fdg_rules_stat) fn rule_stat(name: str) -> int = rules_read.stat(name)
 @export(nemi_fdg_rules_preset) fn rule_preset(name: str) -> bool = rules_game.is_ai_preset(name)
 

@@ -1,0 +1,184 @@
+// Which things are known to throw the shadow of the sun: the box around all of them, the ground that changes its shape with the distance, and the
+// list of figures of a picture, where each has to be drawn once (engine/render/SunShadow*.h).
+// CPU-ONLY: a few boxes and names a picture, before the shadows are drawn
+
+use sun_shadow
+
+const _BOXES = 65536
+const _PIECES = 16384 // of figures: weapons, bags
+const _SLACK: f32 = 0.01 // metres: a transform of two steps may be rounded in another way
+
+// The box around the boxes so far.
+value struct Envelope {
+	low, high: vec3
+	count: int
+	good: bool
+}
+
+// With `low`..`high` moved by `world`. A single bad box spoils the whole.
+fn with(e: Envelope, low, high: vec3, world: mat4) -> Envelope {
+	let bad = Envelope { low: e.low, high: e.high, count: e.count, good: false }
+	if !e.good||e.count>=_BOXES { return bad }
+	let b = sun_shadow.moved(low, high, world)
+	if !b.good { return bad }
+	if e.count==0 { return Envelope { low: b.low, high: b.high, count: 1, good: true } }
+	return Envelope { low: min(e.low, b.low), high: max(e.high, b.high), count: e.count+1, good: true }
+}
+
+fn whole(e: Envelope) -> sun_shadow.ShadowBox {
+	if !e.good||e.count==0||!sun_shadow.good_box(e.low, e.high) { return sun_shadow.ShadowBox { low: vec3(0.0), high: vec3(0.0), good: false } }
+	let slack = vec3(_SLACK, _SLACK, _SLACK)
+	let edge = vec3(sun_shadow.WORLD, sun_shadow.WORLD, sun_shadow.WORLD)
+	let low = max(e.low-slack, -edge)
+	let high = min(e.high+slack, edge)
+	return sun_shadow.ShadowBox { low, high, good: sun_shadow.good_box(low, high) }
+}
+
+fn inside(low, high, out_low, out_high: vec3) -> bool {
+	if !sun_shadow.good_box(low, high)||!sun_shadow.good_box(out_low, out_high) { return false }
+	return low.x>=out_low.x&&low.y>=out_low.y&&low.z>=out_low.z&&high.x<=out_high.x&&high.y<=out_high.y&&high.z<=out_high.z
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn finite_point(v: vec3) -> bool = _finite(v.x)&&_finite(v.y)&&_finite(v.z)
+
+// ---- ground
+
+// The box of ground whose vertices move up and down to those of the next level: vertex i has its place at i*step and the other height `other`
+// numbers after it.
+fn ground_box(numbers: [f32], step, other: int, sides: [int]) -> sun_shadow.ShadowBox {
+	let none = sun_shadow.ShadowBox { low: vec3(0.0), high: vec3(0.0), good: false }
+	let count = len(numbers)/step
+	if count==0||len(sides)==0||len(sides)%3!=0 { return none }
+	for i in sides {
+		if i<0||i>=count { return none }
+	}
+	var low = vec3(1e30, 1e30, 1e30)
+	var high = vec3(-1e30, -1e30, -1e30)
+	for i in 0..count {
+		let at = i*step
+		let p = vec3(numbers[at], numbers[at+1], numbers[at+2])
+		let q = vec3(p.x, numbers[at+other], p.z)
+		if !finite_point(p)||!_finite(q.y) { return none }
+		low = min(low, min(p, q))
+		high = max(high, max(p, q))
+	}
+	return sun_shadow.ShadowBox { low, high, good: sun_shadow.good_box(low, high) }
+}
+
+fn _far(a, b: vec3) -> f32 {
+	let d = a-b
+	return sqrt(d.x*d.x+d.y*d.y+d.z*d.z)
+}
+
+value struct GroundLevel {
+	level: int
+	start, end: f32 // metres from the eye between which the level turns into the next one
+}
+
+// By the distance to the box of a piece; each level reaches twice as far as the one before.
+fn ground_level(eye, low, high: vec3, levels: int, reach: f32) -> GroundLevel {
+	if levels<=1 { return GroundLevel { level: 0, start: 1e9, end: 2e9 } }
+	let d = _far(max(low, min(eye, high)), eye)
+	var range = reach
+	var level = 0
+	while level+1<levels&&d>=range {
+		level += 1
+		range = range*2.0
+	}
+	return level+1<levels ? GroundLevel { level, start: range*f32(0.75), end: range } : GroundLevel { level, start: 1e9, end: 2e9 }
+}
+
+// The height that the vertex shader gives.
+fn ground_height(p: vec3, next: f32, eye: vec3, start, end: f32) -> f32 {
+	let k = min(max((_far(eye, p)-start)/max(end-start, f32(0.001)), f32(0.0)), f32(1.0))
+	return p.y*(f32(1.0)-k)+next*k
+}
+
+// The level next to `wanted` that is in memory, a coarser one first, or -1. Bit i of `there`: level i is.
+fn level_there(wanted, levels: int, there: long) -> int {
+	if wanted<0||wanted>=levels { return -1 }
+	for k in wanted..levels {
+		if there>>k&1!=0 { return k }
+	}
+	var k = wanted-1
+	while k>=0 {
+		if there>>k&1!=0 { return k }
+		k -= 1
+	}
+	return -1
+}
+
+// ---- figures
+
+// Sorts the names. Each may be there once and none is zero.
+fn names_good(names: [u64]) -> bool {
+	sort(names)
+	for i in 0..len(names) {
+		if names[i]==0||(i>0&&names[i]==names[i-1]) { return false }
+	}
+	return true
+}
+
+fn _find(names: [u64], name: u64) -> int {
+	var a = 0
+	var b = len(names)
+	while a<b {
+		let m = (a+b)>>1
+		if names[m]<name { a = m+1 } else { b = m }
+	}
+	return a<len(names)&&names[a]==name ? a : -1
+}
+
+// A figure is drawn: false if it is not in the list or was drawn already.
+fn figure(names: [u64], seen: [u8], name: u64) -> bool {
+	let i = _find(names, name)
+	if i<0||seen[i]!=0 { return false }
+	seen[i] = 1
+	return true
+}
+
+// A thing that a figure carries, by its name and the number of the thing.
+@c value struct FigurePiece {
+	name: u64
+	slot: u32
+}
+
+// Where the piece has to be put into the sorted `pieces`, or -1 if its figure was not drawn before it, or the piece was.
+fn piece(names: [u64], seen: [u8], pieces: [FigurePiece], name: u64, slot: long) -> int {
+	let i = _find(names, name)
+	if i<0||seen[i]==0||len(pieces)>=_PIECES { return -1 }
+	var a = 0
+	var b = len(pieces)
+	while a<b {
+		let m = (a+b)>>1
+		let p = pieces[m]
+		if p.name<name||(p.name==name&&long(p.slot)<slot) { a = m+1 } else { b = m }
+	}
+	return a<len(pieces)&&pieces[a].name==name&&long(pieces[a].slot)==slot ? -1 : a
+}
+
+fn all_seen(seen: [u8]) -> bool {
+	for s in seen {
+		if s!=1 { return false }
+	}
+	return true
+}
+
+fn same_numbers(a, b: [f32]) -> bool {
+	if len(a)!=len(b) { return false }
+	var same = true
+	for i in 0..len(a) { same = same&&a[i]==b[i] }
+	return same
+}
+
+// ---- how a drawn thing gets into the rays
+
+// 0 not at all, 1 by its triangles that the CPU keeps, 2 by vertices that somebody made for it, 3 by the pose on the graphics card, 4 refused.
+fn way_to_rays(custom, posed, baked, kept, own, card: bool) -> int {
+	let on_card = card&&own ? 3 : 4
+	if custom { return !card||!own||baked ? 4 : (posed ? 3 : 2) }
+	if baked||(posed&&on_card==3) { return on_card }
+	return kept ? 1 : on_card
+}

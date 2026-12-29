@@ -59,6 +59,9 @@ inline void climateForcing(const World& world, const ForcedCells& cells, std::sp
 }
 
 // extraForcing(ForcedCells, span<Forcing>) writes what else acts on the air of the cells.
+// All fronts go on by one tick.
+void moveFronts(World& world);
+
 template<class SurfaceProvider, class ExtraForcingProvider>
 inline void advanceClimateWithSurfaceAndForcing(World& world,
                                                  SurfaceProvider&& surfaceProvider,
@@ -70,9 +73,7 @@ inline void advanceClimateWithSurfaceAndForcing(World& world,
         climateForcing(static_cast<const World&>(world), cells, fronts, base);
         extraForcing(cells, more);
     }, surfaceProvider);
-    world.eachExisting<WeatherFront>([](Entity, WeatherFront& front) {
-        front.center += front.velocity;
-    });
+    moveFronts(world);
 }
 
 template<class SurfaceProvider>

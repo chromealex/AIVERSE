@@ -7,11 +7,16 @@
 #include "DocumentLightIdentity.h"
 #include "FieldOps.h"
 #include "FxOps.h"
+#include "CheckOps.h"
 #include "GameDocuments.h"
 #include "GenOps.h"
+#include "GeometryOps.h"
+#include "GroundOps.h"
 #include "HeatOps.h"
 #include "PlanetOps.h"
+#include "TimeTravelOps.h"
 #include "LensOps.h"
+#include "LiquaOps.h"
 #include "LocalizationOps.h"
 #include "LockstepOps.h"
 #include "MapOps.h"
@@ -35,6 +40,7 @@
 #include "SoundGenOps.h"
 #include "StrategicOps.h"
 #include "StudioPlugin.h"
+#include "SurfaceProxyOps.h"
 #include "TerrainOps.h"
 #include "TileOps.h"
 #include "UiOps.h"
@@ -136,6 +142,10 @@ Json find(Workspace& ws, const std::string& what, Json with, const Json& params)
     if (auto answer = overlayAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = raidAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = heatAnswer(what, with)) return *std::move(answer);
+    if (auto answer = liquaAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = softGroundAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = geometryAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = proxyAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = languageAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = modelAnswer(ws, what, with)) return *std::move(answer);
 #ifdef NEMI_MOTION_DIRECTOR
@@ -145,6 +155,8 @@ Json find(Workspace& ws, const std::string& what, Json with, const Json& params)
     if (auto answer = gameAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = generatorAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = planetAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = checkAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = timeAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = mapAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = groundAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = roadAnswer(ws, what, with)) return *std::move(answer);

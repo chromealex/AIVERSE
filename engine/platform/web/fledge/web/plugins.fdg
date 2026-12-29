@@ -1,0 +1,112 @@
+// Plugins in JavaScript: window.NemiPlugins.register(name, { init(config), products(args), ... }). A method gives a value or a promise; an error
+// or a refused promise is a failed call. The page has a small NemiPlugins of its own, so that plugins can come before the engine.
+use c
+use js
+use web/page
+use web/tools
+
+fn open(home: ptr, host: page.Host) {
+	let bag: [ptr] = []
+	let on = tools.field(bag, home, "on")
+	tools.give(on, "run", js.callback(args => _run(home, host, js.at(args, 0))))
+	tools.give(on, "good", js.callback(args => _good(host, js.at(args, 0), js.at(args, 1))))
+	tools.give(on, "bad", js.callback(args => _bad(host, js.at(args, 0), js.at(args, 1))))
+	let window = tools.global(bag, "globalThis")
+	var all = tools.field(bag, window, "NemiPlugins")
+	if c.is_null(all) {
+		all = tools.mine(bag, js.new_object())
+		js.set(window, "NemiPlugins", all)
+	}
+	if c.is_null(tools.field(bag, all, "plugins")) { tools.give(all, "plugins", js.new_object()) }
+	if !tools.is_function(all, "register") { tools.give(all, "register", js.callback(args => _register(args))) }
+	tools.give(all, "emit", js.callback(args => _emit(host, args)))
+	let queue = tools.field(bag, all, "queue")
+	tools.give(all, "queue", js.new_array())
+	for i in 0..js.length(queue) { _emit(host, tools.mine(bag, js.at(queue, i))) }
+	tools.let_go(bag)
+}
+
+fn _plugins(bag: [ptr]) -> ptr { return tools.field(bag, tools.global(bag, "NemiPlugins"), "plugins") }
+
+fn _register(args: ptr) {
+	let bag: [ptr] = []
+	js.set(_plugins(bag), js.to_str(tools.mine(bag, js.at(args, 0))), tools.mine(bag, js.at(args, 1)))
+	tools.let_go(bag)
+}
+
+fn _emit(host: page.Host, args: ptr) {
+	let bag: [ptr] = []
+	let data = tools.mine(bag, js.at(args, 2))
+	host.news(js.to_str(tools.mine(bag, js.at(args, 0))), js.to_str(tools.mine(bag, js.at(args, 1))), c.is_null(data) ? "{}" : js.stringify(data))
+	tools.let_go(bag)
+}
+
+fn has(name: str) -> bool {
+	let bag: [ptr] = []
+	let plugins = _plugins(bag)
+	let there = !c.is_null(plugins)&&!c.is_null(tools.field(bag, plugins, name))
+	tools.let_go(bag)
+	return there
+}
+
+// The answer comes later, also that of a plugin which answers at once.
+fn call(home: ptr, name, method, args: str, id: long) {
+	let bag: [ptr] = []
+	let what = tools.mine(bag, js.new_object())
+	js.set_str(what, "name", name)
+	js.set_str(what, "method", method)
+	js.set_str(what, "args", args=="" ? "{}" : args)
+	js.set_num(what, "id", f64(id))
+	let now = js.call0(tools.global(bag, "Promise"), "resolve")
+	tools.when(now, tools.bind(page.handler(bag, home, "run"), what), js.keep(page.handler(bag, home, "nothing")))
+	tools.let_go(bag)
+}
+
+fn _answer(host: page.Host, call: ptr, good: bool, words: str) { host.answer(long(js.get_num(call, "id")), good, words) }
+
+fn _run(home: ptr, host: page.Host, call: ptr) {
+	let bag: [ptr] = [call]
+	let promise = _promise(bag, call)
+	tools.when(promise, tools.bind(page.handler(bag, home, "good"), call), tools.bind(page.handler(bag, home, "bad"), call))
+	tools.let_go(bag)
+}
+
+fn _promise(bag: [ptr], call: ptr) -> ptr {
+	let promises = tools.global(bag, "Promise")
+	let name = js.get_str(call, "name")
+	let method = js.get_str(call, "method")
+	let plugin = tools.field(bag, _plugins(bag), name)
+	if c.is_null(plugin) { return js.call(promises, "reject", [tools.text(bag, $"plugin '{name}' is not in this build")]) }
+	if !tools.is_function(plugin, method) {
+		if method=="init"||method=="lifecycle" { return js.call0(promises, "resolve") }    // a plugin need not have these
+		return js.call(promises, "reject", [tools.text(bag, $"{name}: unknown method {method}")])
+	}
+	var made = tools.mine(bag, tools.attempt_call(tools.global(bag, "JSON"), "parse", [tools.field(bag, call, "args")]))
+	if js.length(made)==1 { made = tools.mine(bag, tools.attempt_call(plugin, method, [tools.mine(bag, js.at(made, 0))])) }
+	if js.length(made)==1 { return js.call(promises, "resolve", [tools.mine(bag, js.at(made, 0))]) }
+	return js.call(promises, "reject", [tools.mine(bag, js.at(made, 1))])
+}
+
+fn _good(host: page.Host, call, value: ptr) {
+	let bag: [ptr] = [call, value]
+	let json = tools.mine(bag, tools.attempt_call(tools.global(bag, "JSON"), "stringify", [value]))
+	let words = js.to_str(tools.mine(bag, js.at(json, 0)))
+	if js.length(json)==1 {
+		_answer(host, call, true, words=="" ? "null" : words)
+	} else {
+		_answer(host, call, false, _words(tools.mine(bag, js.at(json, 1))))
+	}
+	tools.let_go(bag)
+}
+
+fn _bad(host: page.Host, call, error: ptr) {
+	_answer(host, call, false, _words(error))
+	js.release(error)
+	js.release(call)
+}
+
+fn _words(error: ptr) -> str {
+	if c.is_null(error) { return "undefined" }
+	let message = js.get_str(error, "message")
+	return message=="" ? js.to_str(error) : message
+}

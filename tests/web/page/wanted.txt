@@ -1,0 +1,321 @@
+==== computer
+-- start
+init kept ''
+news early {"a":[1,"ш"]}
+-- size
+size 400 300 400 300 scale 1 safe 0 0 0 0 touch 0
+-- move
+event 2 at 80 70 wheel 0 0 moved 100 100 button 0 key 0 char 0 touch 0 mods 0 again 0
+event 2 at 110 60 wheel 0 0 moved 30 -10 button 0 key 0 char 0 touch 0 mods 0 again 0
+-- buttons
+event 0 at 110 60 wheel 0 0 moved 0 0 button 0 key 0 char 0 touch 0 mods 0 again 0
+event 1 at 109.5 60 wheel 0 0 moved 0 0 button 0 key 0 char 0 touch 0 mods 0 again 0
+event 0 at 110 60 wheel 0 0 moved 0 0 button 1 key 0 char 0 touch 0 mods 0 again 0
+event 1 at 109.5 60 wheel 0 0 moved 0 0 button 1 key 0 char 0 touch 0 mods 0 again 0
+event 0 at 110 60 wheel 0 0 moved 0 0 button 2 key 0 char 0 touch 0 mods 0 again 0
+event 1 at 109.5 60 wheel 0 0 moved 0 0 button 2 key 0 char 0 touch 0 mods 0 again 0
+-- drag out
+event 4 at 0 0 wheel 0 0 moved 0 0 button 0 key 52 char 0 touch 0 mods 1 again 0
+event 0 at 110 60 wheel 0 0 moved 0 0 button 0 key 0 char 0 touch 0 mods 1 again 0
+event 1 at 679.5 470 wheel 0 0 moved 0 0 button 0 key 0 char 0 touch 0 mods 1 again 0
+event 5 at 0 0 wheel 0 0 moved 0 0 button 0 key 52 char 0 touch 0 mods 0 again 0
+-- wheel
+event 2 at 80 70 wheel 0 0 moved -600 -400 button 0 key 0 char 0 touch 0 mods 0 again 0
+event 3 at 80 70 wheel -0.3 1.2 moved 0 0 button 0 key 0 char 0 touch 0 mods 0 again 0
+-- wheel of lines
+event 3 at 40 40 wheel -1 -3 moved 0 0 button 0 key 0 char 0 touch 0 mods 0 again 0
+stopped true
+-- a
+event 4 at 0 0 wheel 0 0 moved 0 0 button 0 key 1 char 0 touch 0 mods 0 again 0
+event 6 at 0 0 wheel 0 0 moved 0 0 button 0 key 0 char 97 touch 0 mods 0 again 0
+event 5 at 0 0 wheel 0 0 moved 0 0 button 0 key 1 char 0 touch 0 mods 0 again 0
+-- Z
+event 4 at 0 0 wheel 0 0 moved 0 0 button 0 key 26 char 0 touch 0 mods 0 again 0
+event 6 at 0 0 wheel 0 0 moved 0 0 button 0 key 0 char 90 touch 0 mods 0 again 0
+event 5 at 0 0 wheel 0 0 moved 0 0 button 0 key 26 char 0 touch 0 mods 0 again 0
+-- Digit5
+event 4 at 0 0 wheel 0 0 moved 0 0 button 0 key 32 char 0 touch 0 mods 0 again 0
+event 6 at 0 0 wheel 0 0 moved 0 0 button 0 key 0 char 53 touch 0 mods 0 again 0
+event 5 at 0 0 wheel 0 0 moved 0 0 button 0 key 32 char 0 touch 0 mods 0 again 0
+-- Space
+event 4 at 0 0 wheel 0 0 moved 0 0 button 0 key 43 char 0 touch 0 mods 0 again 0
+event 6 at 0 0 wheel 0 0 moved 0 0 button 0 key 0 char 32 touch 0 mods 0 again 0
+event 5 at 0 0 wheel 0 0 moved 0 0 button 0 key 43 char 0 touch 0 mods 0 again 0
+-- Enter
+event 4 at 0 0 wheel 0 0 moved 0 0 button 0 key 38 char 0 touch 0 mods 0 again 0
+event 5 at 0 0 wheel 0 0 moved 0 0 button 0 key 38 char 0 touch 0 mods 0 again 0
+-- Tab
+event 4 at 0 0 wheel 0 0 moved 0 0 button 0 key 39 char 0 touch 0 mods 0 again 0
+event 5 at 0 0 wheel 0 0 moved 0 0 button 0 key 39 char 0 touch 0 mods 0 again 0
+-- Backspace
+event 4 at 0 0 wheel 0 0 moved 0 0 button 0 key 40 char 0 touch 0 mods 0 again 0
+event 5 at 0 0 wheel 0 0 moved 0 0 button 0 key 40 char 0 touch 0 mods 0 again 0
+-- ArrowLeft
+event 4 at 0 0 wheel 0 0 moved 0 0 button 0 key 44 char 0 touch 0 mods 0 again 0
+event 5 at 0 0 wheel 0 0 moved 0 0 button 0 key 44 char 0 touch 0 mods 0 again 0
+-- F5
+event 4 at 0 0 wheel 0 0 moved 0 0 button 0 key 64 char 0 touch 0 mods 0 again 0
+event 5 at 0 0 wheel 0 0 moved 0 0 button 0 key 64 char 0 touch 0 mods 0 again 0
+-- Escape
+event 4 at 0 0 wheel 0 0 moved 0 0 button 0 key 37 char 0 touch 0 mods 0 again 0
+event 5 at 0 0 wheel 0 0 moved 0 0 button 0 key 37 char 0 touch 0 mods 0 again 0
+-- Shift+Slash
+event 4 at 0 0 wheel 0 0 moved 0 0 button 0 key 52 char 0 touch 0 mods 1 again 0
+event 4 at 0 0 wheel 0 0 moved 0 0 button 0 key 80 char 0 touch 0 mods 1 again 0
+event 6 at 0 0 wheel 0 0 moved 0 0 button 0 key 0 char 63 touch 0 mods 0 again 0
+event 5 at 0 0 wheel 0 0 moved 0 0 button 0 key 80 char 0 touch 0 mods 1 again 0
+event 5 at 0 0 wheel 0 0 moved 0 0 button 0 key 52 char 0 touch 0 mods 0 again 0
+-- russian letter
+event 4 at 0 0 wheel 0 0 moved 0 0 button 0 key 6 char 0 touch 0 mods 0 again 1
+event 6 at 0 0 wheel 0 0 moved 0 0 button 0 key 0 char 1092 touch 0 mods 0 again 0
+keydown stopped true
+event 5 at 0 0 wheel 0 0 moved 0 0 button 0 key 6 char 0 touch 0 mods 0 again 1
+keyup stopped true
+-- picture letter
+event 4 at 0 0 wheel 0 0 moved 0 0 button 0 key 6 char 0 touch 0 mods 0 again 0
+event 6 at 0 0 wheel 0 0 moved 0 0 button 0 key 0 char 128512 touch 0 mods 0 again 0
+keydown stopped true
+event 5 at 0 0 wheel 0 0 moved 0 0 button 0 key 6 char 0 touch 0 mods 0 again 0
+keyup stopped true
+-- dead key
+event 4 at 0 0 wheel 0 0 moved 0 0 button 0 key 5 char 0 touch 0 mods 0 again 0
+keydown stopped true
+event 5 at 0 0 wheel 0 0 moved 0 0 button 0 key 5 char 0 touch 0 mods 0 again 0
+keyup stopped true
+-- command
+event 4 at 0 0 wheel 0 0 moved 0 0 button 0 key 18 char 0 touch 0 mods 2 again 0
+keydown stopped false
+event 5 at 0 0 wheel 0 0 moved 0 0 button 0 key 18 char 0 touch 0 mods 2 again 0
+keyup stopped false
+-- paste key
+keydown stopped false
+keyup stopped false
+-- paste
+event 4 at 0 0 wheel 0 0 moved 0 0 button 0 key 22 char 0 touch 0 mods 9 again 0
+event 5 at 0 0 wheel 0 0 moved 0 0 button 0 key 22 char 0 touch 0 mods 9 again 0
+stopped true
+-- clip
+clip буфер €😀
+-- unknown code
+event 4 at 0 0 wheel 0 0 moved 0 0 button 0 key 0 char 0 touch 0 mods 0 again 0
+event 6 at 0 0 wheel 0 0 moved 0 0 button 0 key 0 char 43 touch 0 mods 0 again 0
+keydown stopped true
+event 5 at 0 0 wheel 0 0 moved 0 0 button 0 key 0 char 0 touch 0 mods 0 again 0
+keyup stopped true
+-- copy
+copied скопировано
+-- clip
+clip скопировано
+-- open
+open https://example.org/a?b,_blank,noopener
+1 0
+-- title
+-- pointer
+pointer 1 0
+-- page
+Игра
+url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAMUlEQVR4AYTIIRIAIAgEQIYxGA0Go8FgJBCI9/9PHZVG2LIqY3Ltw/s+zYMKQFD0kQAAAP//BYX55QAAAAZJREFUAwAdrg5VQnUcswAAAABJRU5ErkJggg==") 1 2, auto
+-- no pointer
+-- page
+[]
+-- locked
+locked 0
+-- click
+event 2 at 80 70 wheel 0 0 moved 0 0 button 0 key 0 char 0 touch 0 mods 0 again 0
+event 0 at 80 70 wheel 0 0 moved 0 0 button 0 key 0 char 0 touch 0 mods 0 again 0
+event 1 at 79.5 70 wheel 0 0 moved 0 0 button 0 key 0 char 0 touch 0 mods 0 again 0
+-- lock
+lock 1
+event 2 at 80 70 wheel 0 0 moved 0 0 button 0 key 0 char 0 touch 0 mods 0 again 0
+-- locked
+locked 1
+-- unlock
+unlock 1
+-- locked
+locked 0
+-- plugins
+has 1 0
+answer products 1 {"got":{"q":"я"},"n":1}|
+answer nothing 1 null|
+answer throws 0 null|no money
+answer refuses 0 null|closed
+answer unknown 0 null|shop: unknown method unknown
+answer init 1 null|
+answer later 1 "soon"|
+-- news
+news bought {"id":7}
+news bare {}
+-- pads
+pad 0  0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+pad 1 Gamepad 0 0 0 0 0 0 0 1 0 0 1 0 0 1 0 0.25 -0.5 1 0 0.375 0
+pad 0  0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+pad 0  0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+-- haptics
+device 1 Gamepad 1 1
+device 4 navigator.vibrate 0 0
+motors dual-rumble 0,250,0.5,1
+motors reset
+motors reset
+vibrate 100,0,0,50,10,10,5,0,0,30
+vibrate 0,40
+vibrate 0
+-- speech
+cancel
+speak Привет|ru
+speech 1 1 0
+speak two|
+cancel
+-- resize
+event 11 at 0 0 wheel 0 0 moved 0 0 button 0 key 0 char 0 touch 0 mods 0 again 0
+-- canvas changes
+event 11 at 0 0 wheel 0 0 moved 0 0 button 0 key 0 char 0 touch 0 mods 0 again 0
+-- size
+size 300 300 300 300 scale 1 safe 0 0 0 0 touch 0
+-- small
+-- again
+event 11 at 0 0 wheel 0 0 moved 0 0 button 0 key 0 char 0 touch 0 mods 0 again 0
+-- size
+size 310 300 124 120 scale 0.4 safe 0 0 0 0 touch 0
+-- budget
+-- again
+event 11 at 0 0 wheel 0 0 moved 0 0 button 0 key 0 char 0 touch 0 mods 0 again 0
+-- size
+size 320 300 178 167 scale 0.559017 safe 0 0 0 0 touch 0
+-- free
+-- again
+event 11 at 0 0 wheel 0 0 moved 0 0 button 0 key 0 char 0 touch 0 mods 0 again 0
+-- size
+size 330 300 330 300 scale 1 safe 0 0 0 0 touch 0
+-- type
+-- focus
+BODY
+-- save
+warnings 0
+==== computer again
+-- start
+init kept 'kept'
+news early {"a":[1,"ш"]}
+-- size
+size 400 300 400 300 scale 1 safe 0 0 0 0 touch 0
+warnings 0
+==== phone
+-- start
+init kept ''
+news early {"a":[1,"ш"]}
+-- size
+size 400 300 960 720 scale 2.4 safe 0 0 0 0 touch 1
+-- tap
+event 7 at 80 90 wheel 0 0 moved 0 0 button 0 key 0 char 0 touch 0 mods 0 again 0
+event 9 at 80 90 wheel 0 0 moved 0 0 button 0 key 0 char 0 touch 0 mods 0 again 0
+-- two fingers
+event 7 at 60 60 wheel 0 0 moved 0 0 button 0 key 0 char 0 touch 3 mods 0 again 0
+event 7 at 30 30 wheel 0 0 moved 0 0 button 0 key 0 char 0 touch 7 mods 0 again 0
+touchstart stopped true
+event 8 at 60 60 wheel 0 0 moved 0 0 button 0 key 0 char 0 touch 3 mods 0 again 0
+touchmove stopped true
+event 10 at 60 60 wheel 0 0 moved 0 0 button 0 key 0 char 0 touch 3 mods 0 again 0
+touchcancel stopped true
+event 9 at 30 30 wheel 0 0 moved 0 0 button 0 key 0 char 0 touch 7 mods 0 again 0
+touchend stopped true
+-- size
+size 400 300 960 720 scale 2.4 safe 0 0 0 0 touch 1
+-- type
+-- field
+INPUT 30.5,50,100,24 ' ' 1 type,autocomplete,autocorrect,autocapitalize,spellcheck,enterkeyhint,aria-hidden
+-- typed
+event 6 at 0 0 wheel 0 0 moved 0 0 button 0 key 0 char 98 touch 0 mods 0 again 0
+event 4 at 0 0 wheel 0 0 moved 0 0 button 0 key 40 char 0 touch 0 mods 0 again 0
+event 5 at 0 0 wheel 0 0 moved 0 0 button 0 key 40 char 0 touch 0 mods 0 again 0
+event 4 at 0 0 wheel 0 0 moved 0 0 button 0 key 44 char 0 touch 0 mods 0 again 0
+event 5 at 0 0 wheel 0 0 moved 0 0 button 0 key 44 char 0 touch 0 mods 0 again 0
+event 4 at 0 0 wheel 0 0 moved 0 0 button 0 key 38 char 0 touch 0 mods 0 again 0
+event 5 at 0 0 wheel 0 0 moved 0 0 button 0 key 38 char 0 touch 0 mods 0 again 0
+INPUT 30.5,50,100,24 ' ' 1 type,autocomplete,autocorrect,autocapitalize,spellcheck,enterkeyhint,aria-hidden
+-- word
+event 6 at 0 0 wheel 0 0 moved 0 0 button 0 key 0 char 1089 touch 0 mods 0 again 0
+event 6 at 0 0 wheel 0 0 moved 0 0 button 0 key 0 char 1083 touch 0 mods 0 again 0
+event 6 at 0 0 wheel 0 0 moved 0 0 button 0 key 0 char 1086 touch 0 mods 0 again 0
+event 6 at 0 0 wheel 0 0 moved 0 0 button 0 key 0 char 1074 touch 0 mods 0 again 0
+event 6 at 0 0 wheel 0 0 moved 0 0 button 0 key 0 char 1086 touch 0 mods 0 again 0
+event 6 at 0 0 wheel 0 0 moved 0 0 button 0 key 0 char 32 touch 0 mods 0 again 0
+event 6 at 0 0 wheel 0 0 moved 0 0 button 0 key 0 char 128512 touch 0 mods 0 again 0
+INPUT 30.5,50,100,24 ' ' 1 type,autocomplete,autocorrect,autocapitalize,spellcheck,enterkeyhint,aria-hidden
+-- composition
+composing  かな
+event 6 at 0 0 wheel 0 0 moved 0 0 button 0 key 0 char 12363 touch 0 mods 0 again 0
+event 6 at 0 0 wheel 0 0 moved 0 0 button 0 key 0 char 12394 touch 0 mods 0 again 0
+after  
+-- keyboard up
+event 16 at 0 0 wheel 0 0 moved 0 0 button 0 key 0 char 0 touch 0 mods 0 again 0
+-- type
+-- again
+INPUT 30.5,50,100,24 ' ' 1 type,autocomplete,autocorrect,autocapitalize,spellcheck,enterkeyhint,aria-hidden
+-- stop typing
+event 16 at 0 0 wheel 0 0 moved 0 0 button 0 key 0 char 0 touch 0 mods 0 again 0
+-- focus
+CANVAS
+-- type
+-- closed by the player
+event 15 at 0 0 wheel 0 0 moved 0 0 button 0 key 0 char 0 touch 0 mods 0 again 0
+-- tap
+event 7 at 80 90 wheel 0 0 moved 0 0 button 0 key 0 char 0 touch 0 mods 0 again 0
+event 9 at 80 90 wheel 0 0 moved 0 0 button 0 key 0 char 0 touch 0 mods 0 again 0
+-- full
+event 11 at 0 0 wheel 0 0 moved 0 0 button 0 key 0 char 0 touch 0 mods 0 again 0
+-- is full
+full 1
+-- window
+event 11 at 0 0 wheel 0 0 moved 0 0 button 0 key 0 char 0 touch 0 mods 0 again 0
+-- is full
+full 0
+-- F11
+event 4 at 0 0 wheel 0 0 moved 0 0 button 0 key 70 char 0 touch 0 mods 0 again 0
+event 5 at 0 0 wheel 0 0 moved 0 0 button 0 key 70 char 0 touch 0 mods 0 again 0
+event 11 at 0 0 wheel 0 0 moved 0 0 button 0 key 0 char 0 touch 0 mods 0 again 0
+-- is full
+full 1
+warnings 0
+==== graphics lost ru-RU
+-- start
+init kept ''
+news early {"a":[1,"ш"]}
+-- lost
+shutdown
+-- nothing yet
+-- notice
+no notice
+-- notice
+nemi-context-lost Сбой видеодрайвера|Браузер отключил WebGL. Перезапустите браузер и откройте игру снова.|Перезагрузить position: fixed; inset: 0px; z-index: 2147483647; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgb(17, 20, 24); color: rgb(232, 234, 237); font: 16px / 1.5 system-ui, sans-serif; text-align: center; DIVmax-width: 420px;,DIVfont-size: 20px; font-weight: 600; margin-bottom: 8px;,DIV,BUTTONmargin-top: 16px; padding: 8px 20px; font: inherit; border: 0px; border-radius: 6px; background: rgb(59, 130, 246); color: rgb(255, 255, 255); cursor: pointer;
+-- back
+init kept ''
+-- notice
+no notice
+warnings 0
+==== graphics lost en-US
+-- start
+init kept ''
+news early {"a":[1,"ш"]}
+-- lost
+shutdown
+-- nothing yet
+-- notice
+no notice
+-- notice
+nemi-context-lost Graphics driver error|The browser turned off WebGL. Restart the browser and open the game again.|Reload position: fixed; inset: 0px; z-index: 2147483647; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgb(17, 20, 24); color: rgb(232, 234, 237); font: 16px / 1.5 system-ui, sans-serif; text-align: center; DIVmax-width: 420px;,DIVfont-size: 20px; font-weight: 600; margin-bottom: 8px;,DIV,BUTTONmargin-top: 16px; padding: 8px 20px; font: inherit; border: 0px; border-radius: 6px; background: rgb(59, 130, 246); color: rgb(255, 255, 255); cursor: pointer;
+-- back
+init kept ''
+-- notice
+no notice
+warnings 0
+==== WebGPU
+-- start
+WebGPU asked
+init kept ''
+news early {"a":[1,"ш"]}
+-- size
+size 400 300 400 300 scale 1 safe 0 0 0 0 touch 0
+-- again
+init kept ''
+news early {"a":[1,"ш"]}
+?gfx=webgl2&map=3
+warnings 0

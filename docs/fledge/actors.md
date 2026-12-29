@@ -19,3 +19,6 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
 - What somebody changes on a digital person by hand (`people_edits.fdg`: files of weights, joints, shapes and ways of the face, lists of changes, the
   description of the window) gives the same documents and texts of errors on 45,600 random ones (`tests/fledge/people_edits.cpp`), in about the same time:
   a list of changes 84 instead of 73, 65,536 weights are read in 33.8 ms instead of 30.9 and written in 33.3 ms instead of 41.2.
+- How a person is shown (`people_show.fdg`: settings of a preview and of the quality, the way between faces, soft edges of hair cards, coarse levels) is the
+  same to the bit on random settings, materials and models (`tests/fledge/people_show.cpp`). Levels take as long as before. Slower: a step between faces
+  with its shapes 3.6 instead of 1.8, the edges of a set of cards 5.3 instead of 3.5, a document of settings 5.3 instead of 4.1.

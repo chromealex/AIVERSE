@@ -1,0 +1,456 @@
+// Rules of the progression of a match (engine/game/ProgressionData.h, docs/progression.md): what the engine adds to the definitions of perks and units
+// (rule_perks.fdg), settings, and the flights of shots for each set of perks.
+use game_data as data
+use game_rows as doc
+use packet
+use perks
+use real
+use rule_perks
+use rule_rows
+use rules_data
+use rules_doc as rules
+use rules_effects
+use rules_names
+use rules_packets
+
+fn _library() -> [str] = ["stats", "perks", "units", "deck", "xp", "offers", "summonPoints"]
+const _HERO = 1
+const _ALLY = 2
+const _MOST_VARIANTS = 126
+const _MOST_BULLET_PERKS = 6
+const _MOST_MODIFIERS = 16
+
+struct Perk[T] {
+	id: long
+	bearer: long
+	slot: bool
+	units: [long]
+	most: long
+	bullets: [rules_data.ProjectileModifier[T]]
+	on_hit: int
+	chance: T
+	every: long
+	extended: bool
+}
+
+struct Weapon[T] {
+	flies: bool
+	flight: rules_data.ProjectileFlight[T]
+}
+
+struct Kind[T] {
+	id: str
+	weapons: [Weapon[T]]
+	unit: long
+}
+
+struct Unit {
+	id: long
+	hero: bool
+}
+
+// What the C++ side knows about the rules, and the definitions of the library.
+struct Known[T] {
+	kinds: [Kind[T]]
+	units: [Unit]
+	perks: [Perk[T]]
+	hits: [int]
+	pickup: [T]
+	follow: T
+}
+
+fn _bad(where, what: str) -> str = "progression"+(len(where)==0 ? "" : ".")+where+": "+what
+
+fn _only[T: real.Real](b: rules.Book[T], j: doc.At, where: str, names: [str]) -> ! {
+	if !rules.is_object(b, j) { fail(_bad(where, "expected an object")) }
+	for m in rules.members(b, j) {
+		if !contains(names, m.name) { fail(_bad(where, "unknown key '"+m.name+"' ("+join(names, ", ")+")")) }
+	}
+}
+
+// Asks for every key, so that a check of the rules sees that they are known: the reader of the library refuses unknown ones itself.
+fn _touch[T: real.Real](b: rules.Book[T], j: doc.At) {
+	if rules.is_object(b, j) {
+		for m in rules.members(b, j) { _touch(b, rules.at(b, j, m.name)) }
+	} else {
+		for x in rules.items(b, j) { _touch(b, x) }
+	}
+}
+
+// The object without some of its keys.
+fn _without[T: real.Real](b: rules.Book[T], j: doc.At, names: [str]) -> str {
+	if !rules.is_object(b, j) { return rules.json(b, j) }
+	let left = filter(rules.members(b, j), m => !contains(names, m.name))
+	return "{"+join(map(left, m => data.quoted(m.name)+":"+rules.json(b, m.value)), ",")+"}"
+}
+
+fn _part[T: real.Real](b: rules.Book[T], j: doc.At, key: str) -> str {
+	let v = rules.at(b, j, key)
+	if !rules.is_list(b, v)||key!="units"&&key!="perks" { return rules.json(b, v) }
+	let own = key=="units" ? ["type"] : ["bullet", "onHit", "onHitChance", "everyNth"]
+	return "["+join(map(rules.items(b, v), x => _without(b, x, own)), ",")+"]"
+}
+
+// The definitions for the reader of the library, without the keys of the engine.
+fn library[T: real.Real](b: rules.Book[T], j: doc.At) -> str! {
+	if !rules.is_object(b, j) { fail(_bad("", "expected an object")) }
+	_only(b, j, "", ["stats", "perks", "units", "deck", "xp", "offers", "summonPoints", "players", "killXp", "orbs", "orbOwner", "autoOpen", "offerChoices", "offerRerolls", "rerollAvoidsRepeat", "maxLevel", "xpGrowthPerLevel", "maxRecruitsPerSlot", "maxSquad", "pickups", "summons", "squad", "critDamage", "decks", "defaultDeck", "offerAt", "pauseOnOffer"])?
+	let units = rules.items(b, rules.at(b, j, "units"))
+	for i in 0..len(units) {
+		if rules.is_object(b, units[i])&&!rules.is_text(b, rules.at(b, units[i], "type")) { fail(_bad($"units[{i}].type", "expected the unit type id")) }
+	}
+	let parts = filter(_library(), key => rules.has(b, j, key))
+	return "{"+join(map(parts, key => data.quoted(key)+":"+_part(b, j, key)), ",")+"}"
+}
+
+fn _seconds[T: real.Real](b: rules.Book[T], j: doc.At, key: str, other: T, where: str) -> T! {
+	let v = rules.at(b, j, key)
+	if v.row<0 { return other }
+	if !rules.is_number(b, v) { fail(_bad(where+"."+key, "expected seconds")) }
+	let x = rules.as_real(b, v, other)?
+	if x<real.whole(b.one, 0)||real.whole(b.one, 100000)<x { fail(_bad(where+"."+key, "must be 0..100000 seconds")) }
+	return x
+}
+
+fn _thousandths[T: real.Real](v: T) -> long = (real.steps(v)*1000+(v<real.whole(v, 0) ? -32768 : 32768))/65536
+
+// The match turns thousandths of a second into ticks when it starts.
+fn _time[T: real.Real](b: rules.Book[T], j: doc.At, key: str, other: long, where: str) -> long! = _thousandths(_seconds(b, j, key, real.whole(b.one, other), where)?)
+
+fn _count[T: real.Real](b: rules.Book[T], j: doc.At, key: str, other, low, high: long, where: str) -> long! {
+	let v = rules.at(b, j, key)
+	if v.row<0 { return other }
+	if !rules.is_number(b, v) { fail(_bad(where+key, "expected a number")) }
+	let x = rules.as_whole(b, v, other)?
+	if x<low||x>high { fail(_bad(where+key, $"must be {low}..{high}")) }
+	return x
+}
+
+fn _kind_named[T: real.Real](k: Known[T], id: str) -> int {
+	for i in 0..len(k.kinds) { if k.kinds[i].id==id { return i } }
+	return -1
+}
+
+// Which kind of unit each unit of a deck is.
+fn _units[T: real.Real](b: rules.Book[T], j: doc.At, k: Known[T]) -> [int]! {
+	let of: [int] = []
+	for u in filter(rules.items(b, rules.at(b, j, "units")), x => rules.is_object(b, x)) {
+		let id = rules.as_whole(b, rules.at(b, u, "id"), 0)?
+		let name = rules.as_text(b, rules.at(b, u, "type"), "")
+		let kind = _kind_named(k, name)
+		if kind<0 { fail(_bad("units", $"unit {id}: unknown type '{name}'")) }
+		if k.kinds[kind].unit!=0 { fail(_bad("units", $"type '{name}' is used by two deck units")) }
+		k.kinds[kind].unit = id
+		push(of, kind)
+	}
+	if len(k.units)==0 { fail("progression.units: at least one deck unit (the hero: "+"{"+"\"id\": 1, \"type\": \"...\", \"hero\": true})") }
+	return of
+}
+
+fn _perk_of[T: real.Real](k: Known[T], id: long) -> Perk[T]? {
+	for p in k.perks { if p.id==id { return p } }
+	return none
+}
+
+// What the engine adds to a perk.
+fn _extend[T: real.Real](b: rules.Book[T], raw: doc.At, k: Known[T], hit: int) -> bool! {
+	let keys = ["bullet", "onHit", "onHitChance", "everyNth"]
+	if !any(keys, key => rules.has(b, raw, key)) { return false }
+	let id = rules.as_whole(b, rules.at(b, raw, "id"), 0)?
+	let where = $"perk {id}"
+	let p = _perk_of(k, id)??k.perks[0]
+	p.extended = true
+	if rules.has(b, raw, "bullet") {
+		let bullet = rules.at(b, raw, "bullet")
+		_only(b, bullet, where+".bullet", ["modifiers"])?
+		p.bullets = rules_effects.read_flight(b, bullet, "progression."+where+".bullet")?.modifiers
+		if len(p.bullets)==0 { fail(_bad(where+".bullet", "expected modifiers")) }
+	}
+	let hits = rules.has(b, raw, "onHit")
+	if hits { p.on_hit = k.hits[hit] }
+	if rules.has(b, raw, "onHitChance") {
+		p.chance = rules.as_real(b, rules.at(b, raw, "onHitChance"), real.whole(b.one, 0))?
+		if p.chance<real.whole(b.one, 0)||real.whole(b.one, 1)<p.chance { fail(_bad(where+".onHitChance", "must be 0..1")) }
+	}
+	if rules.has(b, raw, "everyNth") {
+		let v = rules.at(b, raw, "everyNth")
+		let n = rules.as_whole(b, v, 0)?
+		if n<1||n>1000 { fail(_bad(where+".everyNth", "must be 1..1000 (shots)")) }
+		if !rules.has(b, raw, "bullet")&&!hits { fail(_bad(where+".everyNth", "needs a \"bullet\" or \"onHit\" (stat effects apply to every shot)")) }
+		p.every = n>1 ? n : 0
+	}
+	return hits
+}
+
+fn _choice[T: real.Real](b: rules.Book[T], j: doc.At, key, usual, other: str) -> bool! {
+	let word = rules.text(b, j, key, usual)
+	if word!=usual&&word!=other { fail(_bad(key, $"expected '{usual}' or '{other}'")) }
+	return word==other
+}
+
+fn _bits(n: long) -> int {
+	var left = n
+	var count = 0
+	while left!=0 {
+		left &= left-1
+		count += 1
+	}
+	return count
+}
+
+struct Variant[T] {
+	kind: int
+	weapon: int
+	mask: long
+	flight: rules_data.ProjectileFlight[T]
+	perk_of: [int] // which of the bullet perks a change of the flight is from, -1 for the weapon itself
+	counts: [int]
+}
+
+struct Variants[T] {
+	masks: [long]
+	limited: bool
+	all: [Variant[T]]
+}
+
+// The perks with bullets that can reach a kind of unit: never one of the other bearer, nor one for other units of the deck.
+fn _reach[T: real.Real](k: Known[T], unit: long, bullets: [Perk[T]]) -> long {
+	let hero = any(k.units, u => u.id==unit&&u.hero)
+	var mask: long = 0
+	for i in 0..len(bullets) {
+		let p = bullets[i]
+		if p.bearer!=0&&p.bearer!=(hero ? _HERO : _ALLY) { continue }
+		if p.slot&&len(p.units)>0&&!contains(p.units, unit) { continue }
+		mask |= long(1)<<i
+	}
+	return mask
+}
+
+fn _combined[T: real.Real](kind, weapon: int, mask: long, own: rules_data.ProjectileFlight[T], bullets: [Perk[T]]) -> Variant[T] {
+	let f = rules_data.new_projectile_flight(own.radius)
+	if own.enabled {
+		f.homing = own.homing
+		f.block_terrain = own.block_terrain
+		f.radius = own.radius
+		f.max_distance = own.max_distance
+		f.lifetime = own.lifetime
+		f.gravity = own.gravity
+		f.vertical_speed = own.vertical_speed
+		f.split_budget = own.split_budget
+		f.modifiers = copy(own.modifiers)
+		f.arc = own.arc
+		f.arc_height = own.arc_height
+		f.arc_height_per_distance = own.arc_height_per_distance
+	} else { f.homing = true } // such a shot stays one that follows its target
+	f.enabled = true
+	let v = Variant { kind, weapon, mask, flight: f, perk_of: map(f.modifiers, _ => -1), counts: map(f.modifiers, m => m.count) }
+	for i in 0..len(bullets) {
+		if mask>>i&1==0 { continue }
+		let stack = bullets[i].most==0 ? 32 : min(bullets[i].most, 32)
+		for m in bullets[i].bullets {
+			push(v.perk_of, i)
+			push(v.counts, m.count)
+			let added = rules_data.new_projectile_modifier(m.factor)
+			added.kind = m.kind
+			added.factor = m.factor
+			added.radius = m.radius
+			added.angle = m.angle
+			added.after = m.after
+			added.timed = m.timed
+			added.count = m.kind==rules_data.ProjectileModKind.Ricochet||m.kind==rules_data.ProjectileModKind.FlyThrough ? min(32, m.count*int(stack)) : m.count
+			push(f.modifiers, added)
+		}
+	}
+	return v
+}
+
+// Every weapon that shoots, of each kind of unit in a deck, with every set of perks that change bullets.
+fn _variants[T: real.Real](k: Known[T], bullets: [Perk[T]]) -> Variants[T]! {
+	let out: Variants[T] = Variants { masks: array(len(k.kinds), long(0)), limited: false, all: [] }
+	let n = len(bullets)
+	if n==0 { return out }
+	var all = 0
+	var own = 0
+	for t in 0..len(k.kinds) {
+		let kind = k.kinds[t]
+		if kind.unit==0 { continue }
+		out.masks[t] = _reach(k, kind.unit, bullets)
+		let shoot = len(filter(kind.weapons, w => w.flies))
+		all += shoot*((1<<n)-1)
+		own += shoot*((1<<_bits(out.masks[t]))-1)
+	}
+	// Within the limit all sets keep the numbers they always had; past it only those that a unit can own are made.
+	out.limited = all>_MOST_VARIANTS&&own<all
+	for t in 0..len(k.kinds) {
+		let kind = k.kinds[t]
+		if kind.unit==0 { continue }
+		for w in 0..len(kind.weapons) {
+			if !kind.weapons[w].flies { continue }
+			for mask in 1..1<<n {
+				if out.limited&&(long(mask)&~out.masks[t])!=0 { continue }
+				let v = _combined(t, w, long(mask), kind.weapons[w].flight, bullets)
+				if len(v.flight.modifiers)>_MOST_MODIFIERS { fail(_bad("perks", $"type '{kind.id}' weapon {w}: its flight modifiers plus the bullet perks exceed 16 entries")) }
+				if len(out.all)>=_MOST_VARIANTS { fail(_bad("perks", "too many bullet perk combinations (at most 126 weapon x perk-set variants of the bullet perks each unit can own; use fewer bullet perks, limit them to units / a bearer, or tier chains)")) }
+				push(out.all, v)
+			}
+		}
+	}
+	return out
+}
+
+fn _taken[T: real.Real+packet.Sent](n: [long], one: T) -> Known[T] {
+	let p = packet.opened(n)
+	return Known {
+		kinds: map(range(0, packet.number(p)), _ => Kind { id: packet.word(p), weapons: map(range(0, packet.number(p)), _ => Weapon { flies: packet.truth(p), flight: rules_packets.take_projectile_flight(p, one) }), unit: 0 })
+		units: map(range(0, packet.number(p)), _ => Unit { id: packet.take(p), hero: packet.truth(p) })
+		perks: map(range(0, packet.number(p)), _ => Perk { id: packet.take(p), bearer: packet.take(p), slot: packet.truth(p), units: map(range(0, packet.number(p)), _ => packet.take(p)), most: packet.take(p), bullets: [], on_hit: -1, chance: real.whole(one, 1), every: 0, extended: false })
+		hits: map(range(0, packet.number(p)), _ => packet.number(p))
+		pickup: map(range(0, 5), _ => packet.real_in(p, one))
+		follow: packet.real_in(p, one)
+	}
+}
+
+fn _put_all(p: packet.Packet, all: [long]) {
+	packet.put(p, len(all))
+	for x in all { packet.put(p, x) }
+}
+
+fn _pickups[T: real.Real+packet.Sent](b: rules.Book[T], j: doc.At, k: Known[T], p: packet.Packet) -> ! {
+	let there = rules.has(b, j, "pickups")
+	let o = rules.at(b, j, "pickups")
+	if there { _only(b, o, "pickups", ["radius", "magnetRadius", "grabRadius", "attractSpeed", "attractAccel", "maxSpeed", "lifetime", "landing", "maxOrbs"])? }
+	let keys = ["radius", "magnetRadius", "grabRadius", "attractSpeed", "attractAccel"]
+	for i in 0..len(keys) { packet.real_out(p, there ? rules.number(b, o, keys[i], k.pickup[i])? : k.pickup[i]) }
+	let most = real.whole(b.one, 40)
+	packet.real_out(p, there ? rules.number(b, o, "maxSpeed", most)? : most)
+	packet.put(p, there ? _time(b, o, "lifetime", 0, "pickups")? : 0)
+	packet.put(p, there ? _time(b, o, "landing", 0, "pickups")? : 0)
+	packet.put(p, there ? _count(b, o, "maxOrbs", 1024, 1, 65536, "pickups.")? : 1024)
+}
+
+fn _summons[T: real.Real](b: rules.Book[T], j: doc.At, p: packet.Packet) -> ! {
+	if !rules.has(b, j, "summons") {
+		for x in [9000, 0, 15, 0, 0, 1] { packet.put(p, x) }
+		return
+	}
+	let o = rules.at(b, j, "summons")
+	_only(b, o, "summons", ["progress", "cooldown", "maxAllies", "charges", "chargeRecharge", "resetOnExit"])?
+	packet.put(p, _time(b, o, "progress", 9, "summons")?)
+	packet.put(p, _time(b, o, "cooldown", 0, "summons")?)
+	packet.put(p, _count(b, o, "maxAllies", 15, 0, 65536, "summons.")?)
+	packet.put(p, _count(b, o, "charges", 0, 0, 1000, "summons.")?)
+	packet.put(p, _time(b, o, "chargeRecharge", 0, "summons")?)
+	packet.flag(p, rules.flag(b, o, "resetOnExit", true))
+}
+
+fn _squad[T: real.Real+packet.Sent](b: rules.Book[T], j: doc.At, k: Known[T], p: packet.Packet) -> ! {
+	let there = rules.has(b, j, "squad")
+	let o = rules.at(b, j, "squad")
+	if there { _only(b, o, "squad", ["follow", "lifetime"])? }
+	packet.real_out(p, there ? rules.number(b, o, "follow", k.follow)? : k.follow)
+	let life = there ? _seconds(b, o, "lifetime", real.whole(b.one, 0), "squad")? : real.whole(b.one, 0)
+	packet.real_out(p, life)
+	return
+}
+
+// The slots of the players who take part, in order.
+fn _players[T: real.Real](b: rules.Book[T], j: doc.At) -> [long]! {
+	let slots: [long] = []
+	for s in rules.items(b, rules.at(b, j, "players")) {
+		let v = rules.as_whole(b, s, 0)?
+		if v<1||v>64 { fail(_bad("players", "player slots 1..64")) }
+		if !contains(slots, v) { push(slots, v) }
+	}
+	sort(slots)
+	return slots
+}
+
+// How much a kill of each kind of unit gives.
+fn _kills[T: real.Real](b: rules.Book[T], j: doc.At, k: Known[T]) -> [long]! {
+	let most: long = 1000000000
+	let o = rules.at(b, j, "killXp")
+	if o.row<0 { return array(len(k.kinds), long(0)) }
+	if rules.is_number(b, o) { return array(len(k.kinds), _count(b, j, "killXp", 0, 0, most, "")?) }
+	if !rules.is_object(b, o) { fail("progression.killXp: expected xp per kill or "+"{"+"\"default\": n, \"<type>\": n}") }
+	let xp: [long] = array(len(k.kinds), _count(b, o, "default", 0, 0, most, "killXp.")?)
+	for m in rules.members(b, o) {
+		if m.name=="default" { continue }
+		let kind = _kind_named(k, m.name)
+		if kind<0 { fail(_bad("killXp", "unknown type '"+m.name+"'")) }
+		xp[kind] = _count(b, o, m.name, 0, 0, most, "killXp.")?
+	}
+	return xp
+}
+
+fn _check_deck[T: real.Real](b: rules.Book[T], deck: doc.At) -> ! {
+	let s = rule_rows.sheet(b.doc, true)
+	rule_perks.battle_deck(s, deck)
+	if len(s.r.wrong)>0 { fail(_bad("defaultDeck", s.r.wrong)) }
+}
+
+// The rest of the rules; the order of the numbers is that of `Extra` in ProgressionData.cpp.
+fn extra[T: real.Real+packet.Sent](b: rules.Book[T], j: doc.At, n: [long]) -> [long]! {
+	let k = _taken(n, b.one)
+	let p = packet.new_packet()
+	if b.hears { _touch(b, j) }
+	let kinds = _units(b, j, k)?
+	var hit = 0
+	for raw in rules.items(b, rules.at(b, j, "perks")) {
+		if rules.is_object(b, raw)&&_extend(b, raw, k, hit)? { hit += 1 }
+	}
+	let changed = filter(k.perks, x => len(x.bullets)>0) // in the order of their numbers, as the C++ side gives them
+	if len(changed)>_MOST_BULLET_PERKS { fail(_bad("perks", "at most 6 perks with bullet modifiers")) }
+	let choices = _count(b, j, "offerChoices", 3, 1, 8, "")?
+	let again = _count(b, j, "offerRerolls", 0, 0, 100, "")?
+	let fresh = rules.flag(b, j, "rerollAvoidsRepeat", true)
+	let top = _count(b, j, "maxLevel", 0, 0, 1000, "")?
+	let growth = _count(b, j, "xpGrowthPerLevel", 0, 0, 1000000000, "")?
+	let recruits = _count(b, j, "maxRecruitsPerSlot", 0, 0, 1000, "")?
+	let squad = _count(b, j, "maxSquad", 15, 0, 1000, "")?
+	let wrong = perks.config_wrong(choices, again, top, recruits, squad, growth)
+	if len(wrong)>0 { fail(_bad("", wrong)) }
+	for x in [choices, again, top, recruits, squad, fresh ? 1 : 0, growth] { packet.put(p, x) }
+	_pickups(b, j, k, p)?
+	_summons(b, j, p)?
+	_squad(b, j, k, p)?
+	packet.put(p, _count(b, j, "critDamage", 2000, 0, 1000000, "")?)
+	_put_all(p, _players(b, j)?)
+	_put_all(p, _kills(b, j, k)?)
+	packet.flag(p, rules.flag(b, j, "orbs", true))
+	packet.flag(p, _choice(b, j, "orbOwner", "anyone", "killer")?)
+	packet.flag(p, rules.flag(b, j, "autoOpen", true))
+	packet.flag(p, rules.flag(b, j, "pauseOnOffer", false))
+	packet.flag(p, _choice(b, j, "offerAt", "anywhere", "summonPoints")?)
+	let decks = rules.at(b, j, "decks")
+	if decks.row>=0&&!rules.is_object(b, decks)&&!rules.is_list(b, decks) { fail("progression.decks: expected payloads by player ("+"{"+"\"1\": "+"{"+"...}}) or a list with \"player\"") }
+	rules.send(b, p, decks)
+	let usual = rules.at(b, j, "defaultDeck")
+	if !rules.is_null(b, usual) { _check_deck(b, usual)? }
+	rules.send(b, p, usual)
+	_put_all(p, map(kinds, x => long(x)))
+	_put_all(p, map(k.kinds, x => x.unit))
+	let more = filter(k.perks, x => x.extended)
+	packet.put(p, len(more))
+	for x in more {
+		packet.put(p, x.id)
+		packet.put(p, len(x.bullets))
+		for m in x.bullets { rules_packets.put_projectile_modifier(b, p, m) }
+		packet.put(p, x.on_hit)
+		packet.real_out(p, x.chance)
+		packet.put(p, x.every)
+	}
+	_put_all(p, map(changed, x => x.id))
+	let made = _variants(k, changed)?
+	_put_all(p, made.masks)
+	packet.flag(p, made.limited)
+	packet.put(p, len(made.all))
+	for v in made.all {
+		packet.put(p, v.kind)
+		packet.put(p, v.weapon)
+		packet.put(p, v.mask)
+		rules_packets.put_projectile_flight(b, p, v.flight)
+		_put_all(p, map(v.perk_of, x => long(x)))
+		_put_all(p, map(v.counts, x => long(x)))
+	}
+	return p.n
+}
