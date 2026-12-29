@@ -497,7 +497,7 @@ vertex float4 vs_main(In v [[stage_in]],constant float4x4& vp [[buffer(1)]]) {
 };
 }
 #if defined(NEMI_SUN_VSM_TEST_METAL) && defined(__APPLE__)
-// nemi_client_runtime brings PlatformMac.mm, whose main() calls nemiMain: the test body becomes nemiMain.
+// nemi_client_runtime brings PlatformMac.cpp, whose main() calls nemiMain: the test body becomes nemiMain.
 #define main() nemiMain(int,char**)
 #endif
 int main() {

@@ -66,8 +66,13 @@ def build(out, physical):
         obj = out / f"{src.stem}.o"
         run(*apple, "clang", *flags, *fledge, "-c", src.relative_to(ROOT).as_posix(), "-o", str(obj), timeout=600)
         objects.append(str(obj))
+    apple_code = ROOT / "engine/platform/apple/fledge"
+    for src in (apple_code / "generated/nemi_apple_fdg.c", apple_code / "apple/api.c"):
+        obj = out / f"apple_{src.stem}.o"
+        run(*apple, "clang", *flags, *fledge, "-c", src.relative_to(ROOT).as_posix(), "-o", str(obj), timeout=600)
+        objects.append(str(obj))
     sources = ["tests/pulse/ios_metal.mm", "engine/gfx/metal/GfxMetal.mm",
-               "engine/pack/http/HttpApple.mm", "engine/core/Fixed.cpp", "engine/data/Json.cpp",
+               "engine/pack/http/HttpApple.cpp", "engine/core/Fixed.cpp", "engine/data/Json.cpp",
                "engine/fledge/Zstd.cpp", "engine/fledge/Secrets.cpp",
                "engine/gfx/fledge/GpuShares.cpp"]
     sources += [f"engine/platform/{name}.cpp" for name in ("PlatformCommon", "Plugins", "PluginJson")]

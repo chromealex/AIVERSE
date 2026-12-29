@@ -11,7 +11,7 @@
     "engine/platform/PlatformCommon.cpp",
     "engine/platform/windows/PlatformWin32.cpp",
     "engine/platform/linux/PlatformLinux.cpp",
-    "engine/platform/macos/PlatformMac.mm"
+    "engine/platform/macos/PlatformMac.cpp"
   ],
   "traits": {
     "editable": false,

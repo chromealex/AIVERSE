@@ -1,0 +1,232 @@
+Messages that the platform sends; bind.py explains the form.
+
+# lists and texts
+count = count -> l
+at = objectAtIndex: l -> get
+list = class NSMutableArray array -> get
+add = addObject: o
+value_of = objectForKey: o -> get
+dictionary_of = class NSDictionary dictionaryWithObject:forKey: oo -> get
+utf8 = lengthOfBytesUsingEncoding: l -> l
+length = length -> l
+unit = characterAtIndex: l -> i
+joined = stringByAppendingPathComponent: o -> get
+path_exists = fileExistsAtPath: o -> b
+data = class NSData dataWithBytes:length: pl -> get
+url = class NSURL URLWithString: o -> get
+is_file = isFileURL -> b
+
+# the program
+application = class NSApplication sharedApplication -> get
+set_policy = setActivationPolicy: l -> b
+set_menu = setMainMenu: o
+set_submenu = setSubmenu: o
+new_menu_item = alloc initWithTitle:action:keyEquivalent: opo -> new
+add_item = addItem: o
+set_delegate = setDelegate: o
+activate = activateIgnoringOtherApps: b
+is_active = isActive -> b
+register_defaults = registerDefaults: o
+open_url = openURL: o -> b
+begin_activity = beginActivityWithOptions:reason: lo -> get
+end_activity = endActivity: o
+timer = class NSTimer timerWithTimeInterval:target:selector:userInfo:repeats: dopob -> get
+add_timer = addTimer:forMode: oo
+
+# windows and views of macOS
+new_window = alloc initWithContentRect:styleMask:backing:defer: rllb -> new
+new_view = alloc initWithFrame: r -> new
+new_area = alloc initWithRect:options:owner:userInfo: rloo -> new
+add_area = addTrackingArea: o
+first_front = orderFrontRegardless
+center = center
+hide = class NSCursor hide
+unhide = class NSCursor unhide
+set_least_size = setContentMinSize: z
+set_aspect = setContentAspectRatio: z
+set_behavior = setCollectionBehavior: l
+set_title = setTitle: o
+set_released = setReleasedWhenClosed: b
+set_moves = setAcceptsMouseMovedEvents: b
+set_background = setBackgroundColor: o
+color = class NSColor colorWithSRGBRed:green:blue:alpha: dddd -> get
+set_view = setContentView: o
+content_view = contentView -> get
+frame = frame -> rect
+visible_frame = visibleFrame -> rect
+bounds = bounds -> rect
+set_origin = setFrameOrigin: z
+set_frame = setFrame:display: rb
+order_back = orderBack: o
+order_front = makeKeyAndOrderFront: o
+make_first = makeFirstResponder: o -> b
+toggle_fullscreen = toggleFullScreen: o
+style = styleMask -> l
+is_miniaturized = isMiniaturized -> b
+is_visible = isVisible -> b
+window_of = window -> get
+screen_of = screen -> get
+scale_of = backingScaleFactor -> d
+layer_of = layer -> get
+set_layer_scale = setContentsScale: d
+set_wants_layer = setWantsLayer: b
+set_redraw = setLayerContentsRedrawPolicy: l
+set_sync = setDisplaySyncEnabled: b
+safe_insets = safeAreaInsets -> rect
+add_cursor_area = addCursorRect:cursor: ro
+renew_cursors = invalidateCursorRectsForView: o
+
+# events of macOS
+place_of = locationInWindow -> pair
+place_in = convertPoint:fromView: zo -> pair
+flags = modifierFlags -> l
+delta_x = deltaX -> d
+delta_y = deltaY -> d
+scroll_x = scrollingDeltaX -> d
+scroll_y = scrollingDeltaY -> d
+is_precise = hasPreciseScrollingDeltas -> b
+magnification = magnification -> d
+key_code = keyCode -> i
+is_repeat = isARepeat -> b
+characters = characters -> get
+
+# the pointer and the clipboard
+new_bitmap = alloc initWithBitmapDataPlanes:pixelsWide:pixelsHigh:bitsPerSample:samplesPerPixel:hasAlpha:isPlanar:colorSpaceName:bitmapFormat:bytesPerRow:bitsPerPixel: pllllbbolll -> new
+bitmap_data = bitmapData -> p
+new_image = alloc initWithSize: z -> new
+add_picture = addRepresentation: o
+new_cursor = alloc initWithImage:hotSpot: oz -> new
+text_of_kind = stringForType: o -> get
+clear = clearContents -> l
+set_text = setString:forType: oo -> b
+set_data = setData:forType: oo -> b
+
+# speech, permissions
+is_speaking = isSpeaking -> b
+stop_speaking = stopSpeakingAtBoundary: l -> b
+utterance = class AVSpeechUtterance speechUtteranceWithString: o -> get
+voice = class AVSpeechSynthesisVoice voiceWithLanguage: o -> get
+set_voice = setVoice: o
+speak = speakUtterance: o
+voice_over = isVoiceOverEnabled -> b
+allowed = class AVCaptureDevice authorizationStatusForMediaType: o -> l
+ask_for = class AVCaptureDevice requestAccessForMediaType:completionHandler: oo
+
+# gamepads
+is_pressed = isPressed -> b
+value = value -> f
+name_of = vendorName -> get
+
+# views and touches of iOS
+new_phone_window = alloc initWithWindowScene: o -> new
+new_recognizer = alloc initWithTarget:action: op -> new
+add_recognizer = addGestureRecognizer: o
+set_scrolls = setAllowedScrollTypesMask: l
+set_touches = setAllowedTouchTypes: o
+set_many_touches = setMultipleTouchEnabled: b
+set_content_scale = setContentScaleFactor: d
+native_scale = nativeScale -> d
+place_of_touch = locationInView: o -> pair
+moved_by = translationInView: o -> pair
+set_moved_by = setTranslation:inView: zo
+touch_type = type -> l
+buttons = buttonMask -> l
+hid_code = keyCode -> l
+is_first = isFirstResponder -> b
+become_first = becomeFirstResponder -> b
+resign_first = resignFirstResponder -> b
+observe = addObserver:selector:name:object: opoo
+rect_of = CGRectValue -> rect
+rect_from = convertRect:fromCoordinateSpace: ro -> rect
+display_link = class CADisplayLink displayLinkWithTarget:selector: op -> get
+add_link = addToRunLoop:forMode: oo
+set_paused = setPaused: b
+layout_now = layoutIfNeeded
+set_scene = setWindowScene: o
+set_root = setRootViewController: o
+show_window = makeKeyAndVisible
+later = performSelectorOnMainThread:withObject:waitUntilDone: pob
+answers = respondsToSelector: p -> b
+number_of = class NSNumber numberWithBool: b -> get
+put = setObject:forKeyedSubscript: oo
+open_in_place = openInPlace -> b
+give_url = application:openURL:options: ooo -> b
+give_activity = application:continueUserActivity:restorationHandler: ooo -> b
+open_outside = openURL:options:completionHandler: ooo
+paste = setString: o
+paste_data = setData:forPasteboardType: oo
+
+# haptics
+contains = containsObject: o -> b
+set_only = setPlaysHapticsOnly: b
+set_shutdown = setAutoShutdownEnabled: b
+start_engine = startAndReturnError: p -> b
+new_engine = alloc initAndReturnError: p -> new
+engine_for = createEngineWithLocality: o -> get
+new_parameter = alloc initWithParameterID:value: of -> new
+new_change = alloc initWithParameterID:value:relativeTime: ofd -> new
+new_event = alloc initWithEventType:parameters:relativeTime:duration: oodd -> new
+new_pattern = alloc initWithEvents:parameters:error: oop -> new
+looped_player = createAdvancedPlayerWithPattern:error: op -> get
+player_of = createPlayerWithPattern:error: op -> get
+set_loop = setLoopEnabled: b
+play = startAtTime:error: dp -> b
+stop_player = stopAtTime:error: dp -> b
+change = sendParameters:atTime:error: odp -> b
+has_haptics = supportsHaptics -> b
+end_engine = stopWithCompletionHandler: o
+
+# web requests
+request = class NSMutableURLRequest requestWithURL:cachePolicy:timeoutInterval: old -> get
+set_method = setHTTPMethod: o
+set_header = setValue:forHTTPHeaderField: oo
+set_body = setHTTPBody: o
+set_cookies = setHTTPShouldSetCookies: b
+set_credentials = setURLCredentialStorage: o
+set_cache = setURLCache: o
+set_most_time = setTimeoutIntervalForResource: d
+session = class NSURLSession sessionWithConfiguration:delegate:delegateQueue: ooo -> get
+data_task = dataTaskWithRequest: o -> get
+set_note = setTaskDescription: o
+note = taskDescription -> get
+as_number = longLongValue -> l
+expected = expectedContentLength -> l
+status = statusCode -> l
+header = objectForKey: o -> get
+bytes = bytes -> p
+error_code = code -> l
+cancel = cancel
+
+# plugins
+info = objectForInfoDictionaryKey: o -> get
+conforms = conformsToProtocol: p -> b
+new_object = new -> new
+of_json = class NSJSONSerialization JSONObjectWithData:options:error: olp -> get
+json = class NSJSONSerialization dataWithJSONObject:options:error: olp -> get
+long_of = class NSNumber numberWithLongLong: l -> get
+is_key = isKeyWindow -> b
+new_text = alloc initWithData:encoding: ol -> new
+
+# augmented reality of iOS
+is_supported = isSupported -> b
+can_see = supportsFrameSemantics: l -> b
+set_seen = setFrameSemantics: l
+set_planes = setPlaneDetection: l
+set_light = setLightEstimationEnabled: b
+run_session = runWithConfiguration:options: ol
+add_anchor = addAnchor: o
+remove_anchor = removeAnchor: o
+taken_at = timestamp -> d
+tracking = trackingState -> l
+brightness = ambientIntensity -> d
+warmth = ambientColorTemperature -> d
+picture = capturedImage -> p
+depth_map = depthMap -> p
+sureness = confidenceMap -> p
+alignment = alignment -> l
+class_of_plane = classification -> l
+wide = width -> f
+high = height -> f
+is_tracked = isTracked -> b
+orientation = interfaceOrientation -> l
+remove = removeObjectForKey: o

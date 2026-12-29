@@ -227,15 +227,50 @@ const SIN = 192
 const GAIN = 256
 const HEAR = 320
 const PART = 384
-const BANK = 448
+const BANK = 640
 
-// For every sample: turn (x+force*gain, y), and add y*hear of all of them.
+// For every sample: turn (x+force*gain, y), and add y*hear of all of them. Four samples at a time, so that most of the numbers
+// need not be read again.
 fn _bank(b: [f32], padded: int, force: [f32], from: int, total: [f32], at, count: int) {
 	if padded>ROW { return }
-	for k in padded..ROW { b[k+PART] = 0.0 }
-	for i in 0..count {
+	let n = padded/4*4 // it is that already; so the C compiler knows it too
+	for r in 0..4 {
+		for k in n..ROW { b[k+PART+r*ROW] = 0.0 }
+	}
+	var i = 0
+	while i+3<count {
+		let f0 = force[from+i]
+		let f1 = force[from+i+1]
+		let f2 = force[from+i+2]
+		let f3 = force[from+i+3]
+		for k in 0..n {
+			let c = b[k+COS]
+			let s = b[k+SIN]
+			let g = b[k+GAIN]
+			let h = b[k+HEAR]
+			let y0 = b[k+Y]
+			let x1 = b[k]+f0*g
+			let y1 = s*x1+c*y0
+			let x2 = c*x1-s*y0+f1*g
+			let y2 = s*x2+c*y1
+			let x3 = c*x2-s*y1+f2*g
+			let y3 = s*x3+c*y2
+			let x4 = c*x3-s*y2+f3*g
+			let y4 = s*x4+c*y3
+			b[k] = c*x4-s*y3
+			b[k+Y] = y4
+			b[k+PART] = y1*h
+			b[k+(PART+64)] = y2*h
+			b[k+(PART+128)] = y3*h
+			b[k+(PART+192)] = y4*h
+		}
+		_fold(b, n)
+		for r in 0..4 { total[at+i+r] += (b[r*64+PART]+b[r*64+(PART+1)])+(b[r*64+(PART+2)]+b[r*64+(PART+3)]) }
+		i += 4
+	}
+	while i<count {
 		let f = force[from+i]
-		for k in 0..padded {
+		for k in 0..n {
 			let x = b[k]+f*b[k+GAIN]
 			let y = b[k+Y]
 			let now = b[k+SIN]*x+b[k+COS]*y
@@ -243,10 +278,43 @@ fn _bank(b: [f32], padded: int, force: [f32], from: int, total: [f32], at, count
 			b[k+Y] = now
 			b[k+PART] = now*b[k+HEAR]
 		}
-		for k in 0..32 { b[k+PART] += b[k+PART+32] }
-		for k in 0..16 { b[k+PART] += b[k+PART+16] }
-		for k in 0..8 { b[k+PART] += b[k+PART+8] }
-		total[at+i] += ((b[PART]+b[PART+4])+(b[PART+1]+b[PART+5]))+((b[PART+2]+b[PART+6])+(b[PART+3]+b[PART+7]))
+		_fold(b, n)
+		total[at+i] += (b[PART]+b[PART+1])+(b[PART+2]+b[PART+3])
+		i += 1
+	}
+}
+
+// Adds halves of the four rows of sums to each other until four numbers of each are left. The numbers from n on are 0.
+fn _fold(b: [f32], n: int) {
+	if n>32 {
+		for k in 0..32 {
+			b[k+PART] += b[k+(PART+32)]
+			b[k+(PART+64)] += b[k+(PART+96)]
+			b[k+(PART+128)] += b[k+(PART+160)]
+			b[k+(PART+192)] += b[k+(PART+224)]
+		}
+	}
+	if n>16 {
+		for k in 0..16 {
+			b[k+PART] += b[k+(PART+16)]
+			b[k+(PART+64)] += b[k+(PART+80)]
+			b[k+(PART+128)] += b[k+(PART+144)]
+			b[k+(PART+192)] += b[k+(PART+208)]
+		}
+	}
+	if n>8 {
+		for k in 0..8 {
+			b[k+PART] += b[k+(PART+8)]
+			b[k+(PART+64)] += b[k+(PART+72)]
+			b[k+(PART+128)] += b[k+(PART+136)]
+			b[k+(PART+192)] += b[k+(PART+200)]
+		}
+	}
+	for k in 0..4 {
+		b[k+PART] += b[k+(PART+4)]
+		b[k+(PART+64)] += b[k+(PART+68)]
+		b[k+(PART+128)] += b[k+(PART+132)]
+		b[k+(PART+192)] += b[k+(PART+196)]
 	}
 }
 

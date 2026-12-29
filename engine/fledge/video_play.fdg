@@ -17,16 +17,17 @@ value struct MediaTime {
 
 fn _wrapped(was: MediaTime) -> MediaTime {
 	var t = was
-	if t.duration<=0 {
+	let whole = t.duration
+	if whole<=0 {
 		t.position = max(t.position, long(0))
 		return t
 	}
-	if t.position>=t.duration {
+	if t.position>=whole {
 		if t.loop {
-			t.loops = unchecked(t.loops+int(t.position/t.duration))
-			t.position = t.position%t.duration
+			t.loops = unchecked(t.loops+int(t.position/whole))
+			t.position = t.position%whole
 		} else {
-			t.position = t.duration
+			t.position = whole
 			t.ended = true
 			t.playing = false
 		}
@@ -72,9 +73,10 @@ fn follow(was: MediaTime, heard: long) -> MediaTime {
 	if !was.playing { return was }
 	var t = was
 	let us = max(heard, long(0))
-	if t.loop&&t.duration>0 {
-		t.loops = unchecked(int(us/t.duration))
-		t.position = us%t.duration
+	let whole = t.duration
+	if t.loop&&whole>0 {
+		t.loops = unchecked(int(us/whole))
+		t.position = us%whole
 		return t
 	}
 	t.position = us

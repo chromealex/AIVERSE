@@ -223,7 +223,8 @@ std::string inside(const ImportOptions& opt, const std::string& path) { return o
 int addTree(const std::string& root, const ImportOptions& opt, PackWriter& w, const IgnoreRules* rules, std::string* error) {
     std::vector<std::string> files;
     {
-        GivenTexts keep(opt.include), without(rules ? rules->patterns() : std::vector<std::string>{});
+        const std::vector<std::string> patterns = rules ? rules->patterns() : std::vector<std::string>{};   // `without` only points at them
+        GivenTexts keep(opt.include), without(patterns);
         const BuildMemory memory;
         fl_arr_str found{};
         if (!worked(nemi_build_fdg_folder_files(given(root), keep, without, &found), error)) return -1;

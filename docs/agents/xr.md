@@ -35,7 +35,7 @@ or `engine/render/OpenXrStereo.*`. InputFlow rules (`docs/agents/inputflow.md`) 
 | `engine/xr/XrTools.h` | tool-time inspection of small recordings (I/O) |
 | `engine/xr/ArNativeMapping.h` | per-frame conversion of one camera pose, a handful of planes and one light estimate |
 | `engine/xr/ArNativeBackend.h`, `ArNativeNone.cpp` | backend selection, no computation |
-| `engine/xr/ArCoreBackend.cpp`, `ArKitBackend.mm` | SDK glue: a handful of planes and anchors per frame |
+| `engine/xr/ArCoreBackend.cpp`, `ArKitBackend.cpp` | SDK glue: a handful of planes and anchors per frame |
 | `engine/xr/ArProbe.h` | device diagnostics: one ray against a handful of planes per frame |
 | `engine/xr/ArCameraBackground.h` | rendering: the YCbCr→RGB conversion runs in its shader; `arCameraRgb` is the CPU test reference |
 
@@ -263,14 +263,14 @@ XR devices, gestures, `xrReference()` preset, simulator. Details in `docs/enhanc
   poses, simd column-major transforms, ARKit's sensor-frame camera turned to the interface orientation, plane outlines
   re-centred (ARKit `center`) and normalised to the engine's counter-clockwise winding, ARCore pixel intensity and
   colour correction, ARKit lumens and Kelvin.
-- `engine/xr/ArCoreBackend.cpp` (CMake `NEMI_ARCORE`, Android): ArSession with plane finding, ambient light,
+- `engine/xr/ArCoreBackend.cpp` with `engine/system/fledge/arcore.fdg` (CMake `NEMI_ARCORE`, Android): ArSession with plane finding, ambient light,
   optional depth; camera feed bound to an external OES texture the backend creates (needs the GL renderer, Vulkan
   games get no Android AR yet); planes by ArTrackable identity, subsumed planes, anchors on a plane or free.
-  Build needs `ARCORE_SDK_DIR` with `include/arcore_c_api.h` and `jni/<abi>/libarcore_sdk_c.so`. The APK also needs
+  Build needs `ARCORE_LIB_DIR` with `<abi>/libarcore_sdk_c.so`; the C header is not needed since 6.0.0. The APK also needs
   Gradle `com.google.ar:core`, `android.permission.CAMERA`, `<uses-feature android:name="android.hardware.camera.ar"
   android:required="false"/>` and `<meta-data android:name="com.google.ar.core" android:value="optional"/>` so phones
   without ARCore still install. The game must request the camera permission before `start()`.
-- `engine/xr/ArKitBackend.mm` (CMake `NEMI_ARKIT`, iOS, ARC): ARWorldTrackingConfiguration, polled
+- `engine/xr/ArKitBackend.cpp` with `engine/platform/apple/fledge/apple/ar.fdg` (CMake `NEMI_ARKIT`, iOS): ARWorldTrackingConfiguration, polled
   `currentFrame`; planes keyed by anchor UUID, ceilings as HorizontalDown, iOS 16 `planeExtent`; anchors are ARAnchor.
   Info.plist needs `NSCameraUsageDescription`; do not list `arkit` in UIRequiredDeviceCapabilities.
 - Not yet: camera background and depth occlusion (render stage, compared by PSNR), nemibuild switches for the

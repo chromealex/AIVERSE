@@ -34,12 +34,16 @@ static void packets() {
     }
 }
 
+// A codec that takes every packet, so that only the choice of the next frame counts.
+static int64_t takesAll(void*, uint8_t what, int64_t, void*, int32_t, void*, int32_t) { return what == 6 ? kVoiceFrameSamples : 1; }   // 6: READ
+
 static void waiting() {
+    std::vector<float> sound(kVoiceFrameSamples);
     for (int round = 0; round < 60; ++round) {
         JitterSettings s;
         s.minFrames = 1 + int(below(4));
         s.maxFrames = s.minFrames + int(below(12));
-        JitterQueue queue(s);
+        JitterBuffer queue(s, takesAll);
         std::vector<std::pair<uint64_t, VoicePacket>> air;
         uint64_t now = below(100000);
         auto seq = uint16_t(below(65536));
@@ -61,7 +65,7 @@ static void waiting() {
                 queue.push(one.second, one.first);
                 return true;
             });
-            add(uint64_t(queue.next().kind));
+            add(uint64_t(queue.pull(sound)));
             const auto& n = queue.stats();
             for (const uint32_t x : {n.received, n.decoded, n.fec, n.concealed, n.late, n.duplicates, n.dropped, n.talkSpurts, n.held}) add(x);
             add(uint64_t(n.targetFrames * 100 + n.bufferedFrames));

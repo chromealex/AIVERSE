@@ -1,7 +1,7 @@
 // The server of replication (engine/net/replica/Replica.h): which objects each client gets, and what it does not have of them yet.
 // For each client and object there is a track: the numbers sent last, and for each field the snapshot that carried it. A field goes
 // again when its number changed or that snapshot was lost. An object goes whole until a snapshot with it has arrived, and its
-// removal goes until that has. Nothing is kept here: the rows belong to the host.
+// removal goes until that has. What a server keeps is in replica_host.fdg.
 // GPU-TWIN: exempt — bits of some hundred objects for each client, one after the other.
 // SIMD: exempt — the same.
 use math
@@ -667,8 +667,8 @@ fn _write(t: Turn, b: wire.BitsOut, out: [u8], p: ReplicaPick) {
 }
 
 // The next snapshot of a client, in `out`. If `now` says so, `found` is what `look` gave; else `changes` are the objects that changed
-// since the last one. The host sends what `events` say before it.
-fn snapshot(things: [ReplicaThing], sights: [ReplicaSight], classes: [wire.ReplicaClass], fields: [wire.ReplicaField], numbers: [u64], tracks: [ReplicaTrack], peer: [ReplicaPeer], listed, works, leaves: [int], data: [u64], free: [int], sent: [ReplicaSent], found, changes: [int], viewers: [f32], now: [ReplicaTurn], picks: [ReplicaPick], ranks: [ReplicaRank], events: [ReplicaEvent], out: [u8], made: [ReplicaMade]) {
+// since the last one, those after `from`. The host sends what `events` say before it.
+fn snapshot(things: [ReplicaThing], sights: [ReplicaSight], classes: [wire.ReplicaClass], fields: [wire.ReplicaField], numbers: [u64], tracks: [ReplicaTrack], peer: [ReplicaPeer], listed, works, leaves: [int], data: [u64], free: [int], sent: [ReplicaSent], found, changes: [int], from: int, viewers: [f32], now: [ReplicaTurn], picks: [ReplicaPick], ranks: [ReplicaRank], events: [ReplicaEvent], out: [u8], made: [ReplicaMade]) {
 	let t = Turn {
 		things, classes, fields, numbers, tracks, listed, works, leaves, data, free, sent, picks, events, peer: peer[0], now: now[0], count: 0,
 		differences: 0, looked: 0
@@ -682,7 +682,8 @@ fn snapshot(things: [ReplicaThing], sights: [ReplicaSight], classes: [wire.Repli
 		for i in 0..found[0] { _comes(t, found[i+2]) }
 	} else {
 		t.peer.stamp++
-		for id in changes {
+		for i in from..len(changes) {
+			let id = changes[i]
 			if tracks[id].stamp==t.peer.stamp { continue }
 			tracks[id].stamp = t.peer.stamp
 			checks++
@@ -867,8 +868,8 @@ fn arrived(peer: [ReplicaPeer], sent: [ReplicaSent], newest, bits: long, now: u6
 }
 
 // The numbers of a new object, whose values are all 0.
-fn begin(c: wire.ReplicaClass, fields: [wire.ReplicaField], numbers: [u64], thing: [ReplicaThing], epoch: u64) {
-	let at = thing[0].at
+fn begin(c: wire.ReplicaClass, fields: [wire.ReplicaField], numbers: [u64], things: [ReplicaThing], id: int, epoch: u64) {
+	let at = things[id].at
 	let zero = wire.ReplicaValue { whole: 0, x: 0.0, y: 0.0, z: 0.0, w: 0.0, field: 0, thing: 0 }
 	for i in 0..c.fields {
 		let f = fields[c.first+i]
@@ -876,8 +877,8 @@ fn begin(c: wire.ReplicaClass, fields: [wire.ReplicaField], numbers: [u64], thin
 	}
 	numbers[at+c.slots-1] = 0
 	for k in 0..c.snaps+1 { numbers[at+c.slots+k] = epoch }
-	thing[0].changed = epoch
-	place(c, fields, numbers, thing, 0)
+	things[id].changed = epoch
+	place(c, fields, numbers, things, id)
 }
 
 // Takes the place of an object from its numbers.
@@ -890,20 +891,19 @@ fn place(c: wire.ReplicaClass, fields: [wire.ReplicaField], numbers: [u64], thin
 	things[i].z = v.z
 }
 
-// Puts values into the numbers of their objects, each field with the time of its last change. `log` gets the objects that changed,
-// each once in a time (`logged`: when it got there last); the result is how many.
-fn change(things: [ReplicaThing], classes: [wire.ReplicaClass], fields: [wire.ReplicaField], numbers: [u64], values: [wire.ReplicaValue], epoch: u64, logged: [u64], log: [int]) -> int {
-	let row: [u64] = array(3, 0)
-	var count = 0
-	for v in values {
+// Puts the first `count` values into the numbers of their objects, each field with the time of its last change. `log` gets the objects that changed,
+// each once in a time (`logged`: when it got there last). `row` has room for three numbers.
+fn change(things: [ReplicaThing], classes: [wire.ReplicaClass], fields: [wire.ReplicaField], numbers: [u64], values: [wire.ReplicaValue], count: int, epoch: u64, logged: [u64], log: [int], row: [u64]) {
+	for i in 0..count {
+		let v = values[i]
 		let c = classes[things[v.thing].kind]
 		let at = things[v.thing].at
 		let f = fields[c.first+v.field]
 		wire.press(f, v, row, 0)
 		var changed = false
-		for i in 0..f.parts {
-			if numbers[at+f.slot+i]!=row[i] {
-				numbers[at+f.slot+i] = row[i]
+		for k in 0..f.parts {
+			if numbers[at+f.slot+k]!=row[k] {
+				numbers[at+f.slot+k] = row[k]
 				changed = true
 			}
 		}
@@ -913,11 +913,9 @@ fn change(things: [ReplicaThing], classes: [wire.ReplicaClass], fields: [wire.Re
 		things[v.thing].changed = epoch
 		if logged[v.thing]!=epoch {
 			logged[v.thing] = epoch
-			log[count] = v.thing
-			count++
+			push(log, v.thing)
 		}
 	}
-	return count
 }
 
 // Whether a viewer went farther than `slack` since all objects were looked at.

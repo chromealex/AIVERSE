@@ -17,7 +17,7 @@
     "engine/agent_bridge/DeviceClient.h",
     "engine/agent_bridge/ProposalAuth.h",
     "engine/pack/http/HttpAndroid.cpp",
-    "engine/pack/http/HttpApple.mm",
+    "engine/pack/http/HttpApple.cpp",
     "engine/pack/http/HttpCurl.cpp",
     "engine/pack/http/HttpRequest.h",
     "engine/pack/http/HttpWeb.cpp",
