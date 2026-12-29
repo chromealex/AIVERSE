@@ -5,6 +5,7 @@
   "changed_paths": [
     "engine/fledge/game/gather_community.fdg",
     "engine/fledge/game/gather_lab.fdg",
+    "docs/agent-handoffs/fledge-core-gather-advice.md",
     "tests/fledge/modules/gather_lab_test.fdg",
     "docs/agent-handoffs/fledge-core-gather-lab.md",
     "engine/fledge/game/ai_experience.fdg",

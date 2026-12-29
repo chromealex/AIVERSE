@@ -436,3 +436,6 @@ projects. Check that the same receipt cannot affect memory or mood twice.
 Wire the shared budget, offices, story, knowledge and trials to the actual
 depot and its three gatherers. Test the enabled community through the
 project installer, including trip outcomes and the election.
+
+Connect optional dialogue and strategy requests to one speaker and one
+bridge. Test individual switches, budget admission, expiry and restore.

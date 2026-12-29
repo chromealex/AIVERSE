@@ -39,9 +39,13 @@ fn _install(m: run.Run, cfg: data.Node, found: [gather.Lab]) -> ! {
 	})
 }
 
-fn _match(low: str) -> gather.Lab! {
+fn _match(low: str) -> gather.Lab! = _configured(low,false,false)
+fn _configured(low: str, reply, strategy: bool) -> gather.Lab! {
 	let rules = data.parse(_read("rules.json")?)?
 	let cfg = data.member(data.member(rules,"nativeModules").items[0],"config")
+	let community = data.member(cfg,"community")
+	if reply { data.put(community,"llmReplyTicks",data.number_of(2)) }
+	if strategy { data.put(community,"llmStrategyTicks",data.number_of(2)) }
 	if low!="" {
 		let budget = data.member(data.member(cfg,"planning"),"sharedBudget")
 		data.put(budget,low,data.number_of(1))
@@ -142,4 +146,30 @@ test "shipped worker community credits actual deposits, completes a review and r
 	let digest = run.checksum(m)
 	assert run.read(m,bytes)==""&&run.checksum(m)==digest
 	_review(l)?
+}
+
+test "advice intervals register one speaker and only the requested archives" {
+	for i in 0..4 {
+		let reply = (i&1)!=0
+		let strategy = (i&2)!=0
+		let l = _configured("",reply,strategy)?
+		let m = l.m
+		assert has(m.shared,gather_lab.REPLY)==(i!=0)
+		assert any(m.parts.all,p=>p.id=="demo.ai.community.llm-dialogue")==reply
+		assert any(m.parts.all,p=>p.id=="demo.ai.community.llm-strategy")==strategy
+		assert any(m.parts.all,p=>p.id=="ai.llm.bridge")==(i!=0)
+		if i!=0 {
+			let a = _pool(m,"ai.llm.bridge")?
+			assert ar.count(a,0,8)==1&&ecs.same(ar.entity(a,ecs.nobody()),pools.in_world(l.agents[0].actor))
+		}
+		if i==3 {
+			let bytes = run.write(m)
+			let digest = run.checksum(m)
+			assert len(bytes)>0&&run.step(m)
+			assert run.read(m,bytes)==""&&run.checksum(m)==digest
+		}
+	}
+	if let _ = _configured("llmBridge",true,true) { assert false } else why {
+		assert why=="gatherLab.community: LLM bridge cap insufficient"
+	}
 }
