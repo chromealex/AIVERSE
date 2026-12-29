@@ -50,6 +50,9 @@ fn inside(m: Machine, dir, parts: str) -> str {
 	return dir+(_is_mark(m, dir[len(dir)-1]) ? "" : m.mark)+replace(parts, "/", m.mark)
 }
 
+// A path for a command line.
+fn quoted(m: Machine, path: str) -> str = m.mark=="\\" ? "\""+path+"\"" : "'"+replace(path, "'", "'\\''")+"'"
+
 fn _cut(m: Machine, path: str) -> int {
 	var i = len(path)-1
 	while i>=0&&!_is_mark(m, path[i]) { i -= 1 }
@@ -194,13 +197,20 @@ fn program_in(m: Machine, dir, name: str) -> str {
 	return ""
 }
 
-fn program(m: Machine, name: str) -> str {
+// Only where the shell finds it too.
+fn on_path(m: Machine, name: str) -> str {
 	for dir in split(variable(m, "PATH"), _windows(m) ? ";" : ":") {
 		// python.exe of the Windows Store opens the Store
 		if _windows(m)&&find(dir, "WindowsApps")>=0 { continue }
 		let path = program_in(m, dir, name)
 		if path!="" { return path }
 	}
+	return ""
+}
+
+fn program(m: Machine, name: str) -> str {
+	let here = on_path(m, name)
+	if here!="" { return here }
 	for dir in _more_folders(m) {
 		let path = program_in(m, dir, name)
 		if path!="" { return path }
@@ -444,7 +454,7 @@ const BUILD_TOOLS = "build-tools;35.0.0"
 const NDK = "ndk;27.0.12077973"
 const SDK_CMAKE = "cmake;3.22.1"
 
-fn _android_sdk(m: Machine) -> str {
+fn android_sdk(m: Machine) -> str {
 	let places = [variable(m, "ANDROID_HOME"), variable(m, "ANDROID_SDK_ROOT"), inside(m, own_folder(m), "android-sdk")]
 	if m.home!="" {
 		for x in ["Library/Android/sdk", "Android/Sdk", "Android/sdk"] { push(places, inside(m, m.home, x)) }
@@ -455,6 +465,12 @@ fn _android_sdk(m: Machine) -> str {
 		if x!=""&&any(["platforms", "cmdline-tools", "platform-tools", "ndk"], part => _there(inside(m, x, part))) { return x }
 	}
 	return ""
+}
+
+// The name of the newest version in a part of the SDK, or an empty text.
+fn newest_in(m: Machine, sdk, part: str) -> str {
+	let all = _folders(m, inside(m, sdk, part))
+	return len(all)==0 ? "" : last_part(m, all[len(all)-1])
 }
 
 fn _newest(m: Machine, n: Need, sdk, part: str) {
@@ -468,7 +484,7 @@ fn _newest(m: Machine, n: Need, sdk, part: str) {
 }
 
 fn _android(st: Status, m: Machine) {
-	let found = _android_sdk(m)
+	let found = android_sdk(m)
 	let sdk = _need("android-sdk", "Android SDK (platform 35, build-tools, platform-tools)")
 	sdk.automatic = true
 	sdk.install = "Android command line tools + sdkmanager: platform-tools, "+PLATFORM+", "+BUILD_TOOLS+" в "+(found=="" ? inside(m, own_folder(m), "android-sdk") : found)+" (лицензии принимаются автоматически)"

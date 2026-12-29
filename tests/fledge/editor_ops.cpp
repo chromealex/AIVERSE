@@ -1,6 +1,8 @@
 // Operations of the editor in Fledge (apps/editor/fledge/EditorOps.h): what they are called, what they ask for, and what they refuse. The
 // steps were compared with the C++ operations from before over 43000 random calls.
 #include "apps/editor/fledge/EditorOps.h"
+#include "apps/editor/fledge/HeardKeys.h"
+#include "apps/editor/fledge/WorldTree.h"
 #include "tests/TestCheck.h"
 #include <cstdio>
 #include <set>
@@ -237,5 +239,52 @@ int main() {
                                           R"("{\"id\":\"aa\",\"abi\":\"aiverse-studio-plugin-1\",\"version\":\"1.0.0\",\"trust\":\"trusted\",\"entry\":{\"ui\":\"m.js\"}}"}]})",
                "{}"), "[]");
     check(step("studio_plugins", "arguments", R"({"action":"install","id":"A"})", "{}"), "! Invalid plugin id");
+    // What a loader asks for (heard_keys.fdg).
+    const Json map = Json::parse("{}");
+    Json rules = Json::parse(R"({"types":{"a":{"helth":5,"range":2,"speed":1},"b":{"speed":1}}})");
+    JsonAccessLog log;
+    Json::setAccessLog(&log);
+    for (const auto& [name, type] : rules["types"].members()) {
+        type.getInt("health", 1);
+        type.getInt("speed", 1);
+    }
+    rules["types"].members()[0].second.getInt("range", 3);
+    Json::setAccessLog(nullptr);
+    const fledge::HeardKeys heard({&rules, &map}, log);
+    const auto issues = heard.unread();
+    NEMI_TEST_CHECK(issues.size() == 1 && issues[0].path == "types.a.helth" && issues[0].suggest == "health");
+    fledge::HeardKeys::Blocks blocks;
+    heard.addTo(blocks);
+    const auto keys = fledge::formatKeys(blocks, "types.", "The speed and the range.");
+    NEMI_TEST_CHECK(keys.keys.size() == 3 && keys.keys[0].first == "types.*" && keys.unnamed == std::vector<std::string>{"health"});
+    Json written = rules;
+    const auto dropped = fledge::HeardKeys({&rules}, log).dropUsual(
+        written, log, [](const Json& value, const std::string& usual) { return "i" + std::to_string(value.integer(-1)) == usual; }, false);
+    NEMI_TEST_CHECK(dropped.size() == 2 && dropped[1].path == "types.b.speed" && dropped[1].value.integer() == 1);
+    NEMI_TEST_CHECK(written.dump(-1) == Json::parse(R"({"types":{"a":{"helth":5,"range":2},"b":{}}})").dump(-1));
+    // Objects of a running world (world_tree.fdg).
+    const std::string one("{\1\0\0\0\0\0\0\0" "s\2\0\0\0\0\0\0\0hpi\7\0\0\0\0\0\0\0", 29);
+    NEMI_TEST_CHECK(fledge::scriptData(one).dump(-1) == Json::parse(R"({"hp":7})").dump(-1) && fledge::scriptData(one.substr(0, 20)).size() == 0);
+    const auto values = fledge::scriptValues(one);
+    NEMI_TEST_CHECK(values.size() == 1 && values[0].first == "hp" && values[0].second == "7");
+    const auto matches = [](const char* query) {
+        fledge::WorldRowTexts row;
+        row.start(query);
+        for (const char* text : {"tank", "Tank", "", "Wave #3", "Units", "Blue", "1", "", "9", "", "", "unit", "Unit", "hp", "7"}) row.add(text);
+        return row.match(2);
+    };
+    NEMI_TEST_CHECK(matches("t:tank p:blue") && matches("wave  #3 c:unit d:7") && matches("#9") && !matches("wave #4") && !matches("p:red"));
+    check(step("world_tree", "settings", R"({"editor":{"hierarchy":{"label":"name","previewTicks":900,"groupings":[{"title":"A","by":["owner","x"]}]}}})", "{}"),
+          R"x({"errors":["editor.hierarchy.groupings: unknown key 'x' (owner, type, kind, category, origin, region, parent, tag, component, data:<key>)"],)x"
+          R"("previewTicks":600,"label":"name","categories":[],"groupings":[{"title":"A","by":["owner"]}]})");
+    // Drafts of graphs and what they refer to (graph_drafts.fdg, graph_links.fdg).
+    const char* graph = R"("graph":{"nodes":[{"id":"a","op":"constant"},{"id":"b","op":"sampleTexture","texture":"x.png","inputs":[""]}],"outputs":{}})";
+    check(step("graph_drafts", "edits", (std::string(R"({"family":"shader","edits":[{"action":"connect","from":"a","to":"b","index":0},{"action":"deleteNode","node":"a"}],)") + graph + "}").c_str()),
+          R"({"nodes":[{"id":"b","op":"sampleTexture","texture":"x.png","inputs":["a"]}],"outputs":{}})");
+    check(step("graph_drafts", "edits", (std::string(R"({"family":"shader","edits":[{"action":"connect","from":"c","to":"b","index":0}],)") + graph + "}").c_str()), "! source node missing");
+    check(step("graph_drafts", "animation", R"({"action":"sort","graph":{"nodes":[{"id":"b","kind":"rig","input":"a"},{"id":"a","kind":"rig","input":"b"}]}})"), "! animation document: cycle");
+    check(step("graph_links", "links", R"({"family":"texture","graph":{"nodes":[{"id":"b","inputs":["a"]}]}})"), R"([{"from":"a","to":"b","kind":"texture-input"}])");
+    check(step("graph_links", "references", (std::string(R"({"family":"shader",)") + graph + "}").c_str()),
+          R"({"references":[{"owner":"b","kind":"texture","reference":"x.png","status":""}],"issues":[]})");
     std::puts("editor ops: ok");
 }

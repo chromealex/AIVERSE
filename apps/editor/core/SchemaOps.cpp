@@ -9,10 +9,9 @@
 // Presentation-only blocks (view, sprite, visual terrain/fog keys, lights, ...) are read by the
 // view, not the simulation loader, so they are skipped.
 #include "SchemaOps.h"
-#include "apps/editor/fledge/Names.h"
+#include "apps/editor/fledge/HeardKeys.h"
 #include "engine/data/JsonCompose.h"
 #include <algorithm>
-#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -30,26 +29,8 @@ using namespace nemi::game;
 namespace {
 Json str(const std::string& s) { return Json::string(s); }
 
-// Keys read by the view / UI / tools, never by the simulation loader (anywhere in the tree).
-const std::set<std::string> kPresentationKeys = {
-    "view", "sprite", "name", "description", "comment", "_comment", "//", "notes", "note", "icon", "portrait", "hotkey",
-    "tooltip", "lore", "label", "color", "colour", "sound", "sounds", "voice", "music", "ui", "hud", "card", "help", "title",
-    "detail", "detailLook", "style",   // visual terrain detail (docs/terrain.md; planets: world body terrain)
-};
-// Top-level blocks whose other keys are visual (the sim reads only some of them).
-const std::set<std::string> kMixedBlocks = {"terrain", "fogOfWar"};
-// Map keys owned by the editor / view.
-const std::set<std::string> kMapPresentation = {"lights", "lighting", "tiles", "camera", "world", "author", "preview", "editor", "version", "tileset", "decals", "props"};
-
-struct Access {
-    std::set<std::pair<const Json*, std::string>> keys;
-    std::map<const Json*, std::vector<std::string>> askedAt;   // keys looked up per object (present or not)
-    std::set<const Json*> iterated;
-    std::set<std::string> anyName;                              // every key name asked for anywhere
-};
-
-Access record(const Json& rules, const Json& map, std::string* err) {
-    JsonAccessLog log;
+// Loads the game while `log` listens.
+void listen(const Json& rules, const Json& map, JsonAccessLog& log, std::string* err) {
     Json::setAccessLog(&log);
     try {
         SimConfig cfg;
@@ -59,82 +40,6 @@ Access record(const Json& rules, const Json& map, std::string* err) {
         if (err) *err = e.what();
     }
     Json::setAccessLog(nullptr);
-    Access a;
-    for (auto& [obj, key] : log.keys) {
-        if (a.keys.insert({obj, key}).second) a.askedAt[obj].push_back(key);
-        a.anyName.insert(key);
-    }
-    a.iterated.insert(log.iterated.begin(), log.iterated.end());
-    return a;
-}
-
-void lintWalk(const Access& a, const Json& j, const std::string& path, bool isMap, int depth, Json& out) {
-    if (j.isArray()) {
-        for (size_t i = 0; i < j.items().size(); ++i) lintWalk(a, j.items()[i], path + "[" + std::to_string(i) + "]", isMap, depth + 1, out);
-        return;
-    }
-    if (!j.isObject()) return;
-    const bool iterated = a.iterated.count(&j) > 0;
-    auto asked = a.askedAt.find(&j);
-    std::set<std::string> present;
-    for (auto& [k, v] : j.members()) present.insert(k);
-    for (auto& [k, v] : j.members()) {
-        const std::string sub = path.empty() ? k : path + "." + k;
-        if (depth == 0 && k == "viewScripts") continue;   // ViewScripts::load reads the rules and map roots
-        if (kPresentationKeys.count(k)) continue;   // the view reads these blocks, read or not by the loader
-        const bool read = iterated || a.keys.count({&j, k});
-        if (read) { lintWalk(a, v, sub, isMap, depth + 1, out); continue; }
-        if (depth == 0 && (isMap ? kMapPresentation.count(k) > 0 : kMixedBlocks.count(k) > 0)) continue;
-        if (depth == 1 && kMixedBlocks.count(path)) continue;
-        if (sub.find(".levels[") != std::string::npos) continue;   // level overrides are merged into copies before parsing
-        if (out.size() >= 200) return;
-        Json issue = Json::object();
-        issue.set("path", str((isMap ? "map." : "") + sub));
-        std::string hint = asked != a.askedAt.end() ? fledge::meantName(asked->second, k) : "";
-        if (!hint.empty() && present.count(hint)) issue.set("problem", str("unknown key, a misspelt duplicate of '" + hint + "' (which is set here too)?"));
-        else if (!hint.empty()) issue.set("problem", str("unknown key, did you mean '" + hint + "'?"));
-        else if (a.anyName.count(k)) issue.set("problem", str("not read here (the loader reads '" + k + "' in other blocks)"));
-        else issue.set("problem", str("unknown key: the loader never reads it"));
-        if (!hint.empty()) issue.set("suggest", str(hint));
-        out.push(issue);
-    }
-}
-
-// ---------------------------------------------------------------- schema
-struct Schema {
-    std::map<std::string, std::set<std::string>> keys;   // normalized path -> keys asked there
-    std::set<std::string> games;
-    std::set<std::string> ids;   // data ids (resources, types, techs, rooms, map chars...): keys that are values, not fields
-};
-
-void addIds(Schema& s, const Json& rules) {
-    for (const char* block : {"resources", "types", "techs", "rooms", "diggable", "statuses", "factions", "armorTypes", "damageTable"})
-        for (auto& [k, v] : rules[block].members()) {
-            s.ids.insert(k);
-            if (std::string(block) == "damageTable") for (auto& [k2, v2] : v.members()) s.ids.insert(k2);
-        }
-    for (auto& a : rules["armorTypes"].items()) s.ids.insert(a.str());
-}
-
-void schemaWalk(const Access& a, const Json& j, const std::string& path, std::map<const Json*, std::string>& paths) {
-    if (j.isArray()) { for (auto& v : j.items()) schemaWalk(a, v, path + "[]", paths); return; }
-    if (!j.isObject()) return;
-    paths[&j] = path;
-    auto asked = a.askedAt.find(&j);
-    const bool idMap = a.iterated.count(&j) && asked == a.askedAt.end();
-    for (auto& [k, v] : j.members())
-        schemaWalk(a, v, idMap ? (path.empty() ? "*" : path + ".*") : (path.empty() ? k : path + "." + k), paths);
-}
-
-void addSchema(Schema& s, const Access& a, const Json& rules, const Json& map) {
-    std::map<const Json*, std::string> paths;
-    schemaWalk(a, rules, "", paths);
-    schemaWalk(a, map, "map", paths);
-    for (auto& [obj, ks] : a.askedAt) {
-        auto it = paths.find(obj);
-        if (it == paths.end()) continue;
-        for (auto& k : ks) s.keys[it->second.empty() ? "(top)" : it->second].insert(k);
-    }
 }
 
 std::string readText(const std::string& f) {
@@ -159,12 +64,13 @@ std::vector<std::string> gameMaps(const fs::path& dir, const Json& manifest) {
 }
 
 Json schemaJson(Workspace& ws, const std::string& prefix) {
-    Schema s;
+    fledge::HeardKeys::Blocks all;
+    std::set<std::string> games;
     auto add = [&](const std::string& id, const Json& rules, const Json& map) {
-        Access a = record(rules, map, nullptr);
-        addSchema(s, a, rules, map);
-        addIds(s, rules);
-        s.games.insert(id);
+        JsonAccessLog log;
+        listen(rules, map, log, nullptr);
+        fledge::HeardKeys({&rules, &map}, log).addTo(all);
+        games.insert(id);
     };
     for (auto& gi : ws.listGames()) {
         try {
@@ -181,27 +87,21 @@ Json schemaJson(Workspace& ws, const std::string& prefix) {
     }
     if (!ws.project.dir.empty()) add("(open game)", ws.project.rulesJson, ws.map.toJson());
 
-    const std::string doc = readText(ws.engineDir + "/docs/game-format.md");
+    const auto found = fledge::formatKeys(all, prefix, readText(ws.engineDir + "/docs/game-format.md"));
     Json blocks = Json::object();
-    std::set<std::string> undocumented;   // all of them, until the text is read
-    for (auto& [path, ks] : s.keys) {
-        if (!prefix.empty() && path.rfind(prefix, 0) != 0) continue;
-        Json arr = Json::array();
-        for (auto& k : ks) {
-            if (s.ids.count(k) || (k.size() == 1 && std::isupper((unsigned char)k[0]))) continue;   // ids and map characters
-            arr.push(str(k));
-            if (!doc.empty()) undocumented.insert(k);
-        }
-        if (arr.size()) blocks.set(path, arr);
+    for (size_t i = 0; i < found.keys.size();) {
+        const std::string& path = found.keys[i].first;
+        Json keys = Json::array();
+        for (; i < found.keys.size() && found.keys[i].first == path; ++i) keys.push(str(found.keys[i].second));
+        blocks.set(path, std::move(keys));
     }
     Json r = Json::object();
     r.set("blocks", blocks);
     Json u = Json::array();
-    const std::vector<std::string> words(undocumented.begin(), undocumented.end());
-    for (const int32_t i : fledge::missingWords(doc, words)) u.push(str(words[size_t(i)]));
+    for (auto& key : found.unnamed) u.push(str(key));
     r.set("undocumented", u);
     Json g = Json::array();
-    for (auto& id : s.games) g.push(str(id));
+    for (auto& id : games) g.push(str(id));
     r.set("fromGames", g);
     r.set("note", str("Keys the real loader asks for at each block path ('*' = any id, '[]' = array items), collected by loading every game "
                       "in templates/. Blocks no game uses yet show only their top key; their fields are in the doc text."));
@@ -231,10 +131,16 @@ Json lintGameData(const Json& rulesIn, const Json& map, std::string* loadError) 
         try { expanded = game::expandDesigns(rules0); } catch (const std::exception& e) { if (loadError) *loadError = e.what(); return Json::array(); }
     }
     const Json& rules = rules0.has("designs") ? expanded : rules0;
-    Access a = record(rules, map, loadError);
+    JsonAccessLog log;
+    listen(rules, map, log, loadError);
     Json issues = Json::array();
-    lintWalk(a, rules, "", false, 0, issues);
-    lintWalk(a, map, "", true, 0, issues);
+    for (auto& one : fledge::HeardKeys({&rules, &map}, log).unread()) {
+        Json issue = Json::object();
+        issue.set("path", str(one.path));
+        issue.set("problem", str(one.problem));
+        if (!one.suggest.empty()) issue.set("suggest", str(one.suggest));
+        issues.push(std::move(issue));
+    }
     return issues;
 }
 
