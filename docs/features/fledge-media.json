@@ -758,11 +758,11 @@
     "tests/fledge/modules/graph_ways_test.fdg",
     "tests/fledge/modules/air_ways_test.fdg",
     "docs/agent-handoffs/fledge-media-nav.md",
-    "docs/fledge/caves.md",
-    "engine/fledge/cave_walk.fdg",
     "engine/fledge/cave_ways.fdg",
     "engine/fledge/game/cave_floors.fdg",
-    "engine/fledge/game/cave_trials.fdg"
+    "engine/fledge/game/cave_trials.fdg",
+    "engine/fledge/cave_walkers.fdg",
+    "tests/fledge/modules/cave_walkers_test.fdg"
   ],
   "traits": {
     "editable": false,
