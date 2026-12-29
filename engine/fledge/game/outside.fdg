@@ -1134,7 +1134,7 @@ const SCRIPT_DATA = 3
 fn archive_part(g: game.Game, a: archive.Archive, which: int) {
 	let me = pairs.the(g.core.script)
 	if let s = me.rules {
-		if which==SCRIPTS { rule_scripts.io(a, s, sides.slots(g)-1) }
+		if which==SCRIPTS { rule_scripts.io(a, s, sides.slots(g)-1, me.user) }
 		if which==SCRIPT_DATA { rule_scripts.io_data(g, a, s) }
 		if which!=NATIVE { return }
 	}
@@ -1181,14 +1181,17 @@ fn native_serialize(g: game.Game, me: native.NativeModules, a: archive.Archive) 
 	return a.ok
 }
 
-// A match without scripts and modules has nothing to say here.
-fn _hash_part(g: game.Game, h: digest.Hasher, which: int) { if g.core.script!=none { h.at = script.ask(pairs.the(g.core.script), script.HASH, [which, h.at]) } }
+// A match without scripts and modules has nothing to say here, and rules in Fledge have no host whose parts count.
+fn _hash_part(g: game.Game, h: digest.Hasher, which: int) {
+	if let me = g.core.script { if me.rules==none { h.at = script.ask(me, script.HASH, [which, h.at]) } }
+}
 
 fn native_native_modules_hash(g: game.Game, me: native.NativeModules, h: digest.Hasher) { _hash_part(g, h, NATIVE) }
 
 fn system_registration_hash_state(g: game.Game, me: system_registration.SystemRegistration, h: digest.Hasher) { _hash_part(g, h, HOST) }
 
 fn script_engine_script_store_hash(g: game.Game, h: digest.Hasher) {
+	if g.core.script==none { return }
 	if let s = pairs.the(g.core.script).rules {
 		rule_scripts.hash(h, s, pairs.the(g.core.script).user)
 		rule_scripts.hash_data(h, s)

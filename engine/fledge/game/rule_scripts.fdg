@@ -847,7 +847,17 @@ fn _list[T](a: archive.Archive, list: [T], least: int, blank: fn() -> T, each: f
 	return out
 }
 
-fn io(a: archive.Archive, s: Scripts, seats: int) {
+// A game without scripts of its own saves only when its commands may be given again, and since version 19.
+fn io(a: archive.Archive, s: Scripts, seats: int, own: bool) {
+	if !own {
+		if a.format_version<19||a.native_timers==2 {
+			if !a.writing { s.ready = [] }
+			return
+		}
+		if !a.writing&&(a.format_version==20||a.format_version==21) { a.native_timers = 1 }
+		_io_ready(a, s, seats)
+		return
+	}
 	let bytes = archive.text(a, a.writing ? tables.as_bytes(s.state) : "")
 	if !a.writing { s.state = tables.table_of(bytes) }
 	s.started = archive.flag(a, s.started)

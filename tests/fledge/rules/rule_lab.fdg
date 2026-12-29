@@ -1,0 +1,86 @@
+// A match without C++: rules and map from files, the checksums of its steps as nemi_headless --checksum-log writes them.
+// python3 tools/fledge/run.py tests/fledge/rules/rule_lab.fdg RULES MAP SEED SECONDS [lab|- TICK OLD_SAVE]
+use fs
+use game/computer_player_host
+use game/digest
+use game/match_run
+use game/match_setup
+use game/rule_scripts
+use lab_rules
+use bake_files
+
+fn _file(path: str) -> str! = str(fs.read(path, 0, fs.info(path)?.size)?)
+
+fn _sum(r: match_run.Run) -> str = bake_files.hex(unchecked(u64(match_run.checksum(r))))
+
+struct _Part { name: str, words: [long] }
+
+fn _parts(r: match_run.Run) -> [_Part] {
+	let h = digest.new_hasher()
+	h.by_parts = true
+	match_run.hash(r, h, true)
+	let out: [_Part] = []
+	var i = 0
+	while i<len(h.said) {
+		let kind = int(h.said[i])
+		if kind<digest.TEXT {
+			push(out[len(out)-1].words, h.said[i+1])
+			i += 2
+			continue
+		}
+		let many = int(h.said[i+1])
+		let name: [u8] = []
+		for b in 0..many { push(name, int(unchecked(h.said[i+2+b/8]>>(8*(b%8)))&255)) }
+		i += 2+(many+7)/8
+		if kind==digest.SECTION {
+			push(out, _Part { name: $"{str(name)} {h.said[i]} {h.said[i+1]}", words: [] })
+			i += 2
+		} else if len(out)>0 { for b in name { push(out[len(out)-1].words, b) } }
+	}
+	return out
+}
+
+fn _some(a: [long], from: int) -> str = join(map(a[from..min(from+8, len(a))], x => str(x)), " ")
+
+// Which parts of the state differ from a save of the old engine at the same step.
+fn _compare(r: match_run.Run, save: str) -> ! {
+	let mine = _parts(r)
+	let bytes: [u8] = []
+	for b in save { push(bytes, b) }
+	let why = match_run.read(r, bytes)
+	if why!="" { fail("the save: "+why) }
+	let old = _parts(r)
+	print($"parts {len(mine)} {len(old)}")
+	for i in 0..min(len(mine), len(old)) {
+		let a = mine[i]
+		let b = old[i]
+		var at = 0
+		while at<len(a.words)&&at<len(b.words)&&a.words[at]==b.words[at] { at += 1 }
+		if a.name!=b.name||at<len(a.words)||at<len(b.words) {
+			print($"{a.name}|{b.name}: {len(a.words)} {len(b.words)} words, from {at}: {_some(a.words, at)} {_some(b.words, at)}")
+		}
+	}
+}
+
+fn main() {
+	let a = args()
+	let seconds = int(a[3])
+	let s = rule_scripts.scripts()
+	if len(a)>4&&a[4]=="lab" { lab_rules.register(s) }
+	let w = match_setup.Wish {
+		rules: _file(a[0])?, map_: _file(a[1])?, seed: u64(a[2]), rate: 20, ways: -1, host: none, script: s, delay: 2, record: true,
+		role: match_run.Role.Offline
+	}
+	let m = match_setup.begin(w)?
+	print($"0 {_sum(m.run)}")
+	for _ in 0..seconds*20 {
+		if len(a)>5&&m.g.tick==int(a[5]) {
+			_compare(m.run, _file(a[6])?)?
+			return
+		}
+		for x in match_run.seats(m.run) { computer_player_host.computer_player_update(m.g, x.slot, long(a[2])) }
+		match_run.step(m.run)
+		if m.g.tick%20==0 { print($"{m.g.tick} {_sum(m.run)}") }
+	}
+	for x in s.said { print($"# {x.tick} {x.wrong} {x.text}") }
+}

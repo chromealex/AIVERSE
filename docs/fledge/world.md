@@ -288,6 +288,12 @@ C++ that calls these moves soon itself, so nothing in C++ calls them yet. The ol
 `engine/fledge/archive.fdg` is the bytes of a save, for `engine/core/Archive.h`. Its test holds the bytes that the C++ gave. Everyone who
 reads or writes a save in Fledge takes this module instead of a reader of their own.
 
+- `engine/game/Script.h`: `game/rule_scripts.fdg`
+- `engine/game/ScriptEngine.cpp`: `game/rule_scripts.fdg`
+- `engine/game/ScriptInternal.h`: `game/rule_scripts.fdg`
+- `engine/game/ScriptCommands.cpp`: `game/script_commands.fdg`, `game/rule_scripts.fdg`
+- `engine/game/ScriptCommandWire.h`: `game/rule_scripts.fdg`
+- `engine/game/ScriptTerritory.cpp`: `game/rule_api.fdg`
 - `engine/core/Archive.h`: `archive.fdg`, `game/archive.fdg`
 - `engine/game/Save.cpp`: `game/save.fdg`
 - `engine/game/Save.h`: `game/save.fdg`
@@ -313,6 +319,8 @@ reads or writes a save in Fledge takes this module instead of a reader of their 
 - `engine/sim/SharedStaticPersistence.h`: `game/shared_values.fdg`
 - `engine/sim/RecurringWork.h`: `game/recurring_work.fdg`
 - `engine/game/ColliderShape.h`: `game/collider_shape.fdg`
+
+Rules of a game are Fledge files now, see [rule-scripts.md](rule-scripts.md). `Script.cpp` (Lua itself) goes away with the last Lua file.
 
 `match_run.fdg` is the match itself. Whoever sets one up makes it by `match_run.new_run`, adds its systems by `add_core` and `add`, and ends by
 `finish_setup`. What it does not do yet:

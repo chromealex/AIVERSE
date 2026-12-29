@@ -20,7 +20,9 @@ Mended in what a match does already: sleeping cars asked for a square of the spe
 list of the living when a save was loaded, triggers without a memory of their own, a draw as the result of a match.
 Functions of `engine/fledge/game/` that were the same but for their names are one now: 3900 lines less.
 
-NOT RUN: the whole file of a save (`match_run.write`, `match_run.read`) against C++, whole steps of 336 tests, bytes of replays and timelines against C++, float mode, exported games, Metal, WebAssembly, MSVC, macOS, iOS, Android, GPU, Studio tests.
+Later the whole file of a save was compared on 376 tests and whole steps on 336 more: the same but for what `fledge-world-rule-scripts.md` names.
+
+NOT RUN: bytes of replays and timelines against C++, float mode, exported games, Metal, WebAssembly, MSVC, macOS, iOS, Android, GPU, Studio tests.
 
 Next: the setup of a match by the game clients thread calls `match_run`; then `MatchCrossing.cpp`, `MatchSession.cpp`, `Save.cpp` and
 `Simulation.cpp` go.
