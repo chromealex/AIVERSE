@@ -1,0 +1,103 @@
+// How somebody goes a way through a building step by step (engine/toolkit/BuildingRouteExecutor.h): on foot, over stairs, and with the lift: called,
+// waited for, entered, told where to go, left. Who moves the body says when it has arrived; nothing here moves it.
+
+// Phases, as BuildingRoutePhase.
+const IDLE = 0
+const WALK = 1
+const STAIRS = 2
+const CALL = 3
+const WAIT = 4
+const BOARD = 5
+const CHOOSE = 6
+const RIDE = 7
+const LEAVE = 8
+const DONE = 9
+const BLOCKED = 10
+
+// Actions of a step and kinds of connections, both in this order.
+const ON_FOOT = 0
+const OVER_STAIRS = 1
+const BY_LIFT = 2
+
+struct Rooms {
+	names: [str]
+	ids, from, to: [str] // of the connections
+	kinds: [int]
+	lifts: [str] // names of the places of lifts
+}
+
+struct Way {
+	ids, from, to: [str]
+	actions: [int]
+}
+
+fn _at(all: [str], name: str) -> int {
+	for i in 0..len(all) {
+		if all[i]==name { return i }
+	}
+	return -1
+}
+
+// The number of the lift of a connection "vertical/<number>/...", which must be the place "lift/<number>/..." of a lift; -1 for all others.
+fn lift(id: str, lifts: [str]) -> int {
+	if !starts_with(id, "vertical/") { return -1 }
+	var i = 9
+	var out = 0
+	while i<len(id)&&id[i]!='/' {
+		if id[i]<'0'||id[i]>'9'||i>=16 { return -1 }
+		out = out*10+int(id[i]-'0')
+		i += 1
+	}
+	return i==9||i>=len(id)||_at(lifts, "lift/"+id[9..len(id)])<0 ? -1 : out
+}
+
+fn first(action: int) -> int = action==OVER_STAIRS ? STAIRS : action==BY_LIFT ? CALL : WALK
+
+// Why a way can not be gone from the room `start`, or nothing.
+fn fault(rooms: Rooms, way: Way, start: str) -> str {
+	if start==""||_at(rooms.names, start)<0 { return "Route is not reachable or building graph is invalid" }
+	var now = start
+	for i in 0..len(way.ids) {
+		if way.from[i]!=now { return "Route edge is not continuous: "+way.ids[i] }
+		let e = _at(rooms.ids, way.ids[i])
+		let next = way.to[i]
+		if e<0||_at(rooms.names, next)<0||!(rooms.from[e]==now&&rooms.to[e]==next||rooms.to[e]==now&&rooms.from[e]==next) {
+			return "Route connection does not join the requested rooms"
+		}
+		let same = rooms.kinds[e]==way.actions[i]
+		if way.actions[i]==BY_LIFT {
+			if !same||lift(way.ids[i], rooms.lifts)<0 { return "Route references an invalid lift connection" }
+		} else if way.actions[i]==OVER_STAIRS {
+			if !same { return "Route has a non-stair stair action" }
+		} else if !same||way.actions[i]!=ON_FOOT { return "Route has an unsupported movement action" }
+		now = next
+	}
+	return ""
+}
+
+// The next phase with a lift that works. `ready`: does it stand open at a floor; `call` and `go` send it, if it can go.
+// The lift is entered and left by the body itself, so those phases stay.
+fn pump(phase, from, to: int, ready, call, go: fn(int) -> bool) -> int {
+	if phase==CALL { return ready(from) ? BOARD : call(from) ? WAIT : CALL }
+	if phase==WAIT&&ready(from) { return BOARD }
+	if phase==CHOOSE&&go(to) { return RIDE }
+	if phase==RIDE&&ready(to) { return LEAVE }
+	return phase
+}
+
+test "a way through rooms" {
+	let rooms = Rooms { names: ["a", "b", "c"], ids: ["d1", "vertical/12/0/1"], from: ["b", "b"], to: ["a", "c"], kinds: [0, 2], lifts: ["lift/12/0/1"] }
+	let way = Way { ids: ["d1", "vertical/12/0/1"], from: ["a", "b"], to: ["b", "c"], actions: [0, 2] }
+	assert fault(rooms, way, "a")==""
+	assert fault(rooms, way, "b")=="Route edge is not continuous: d1"
+	assert fault(rooms, Way { ids: ["d1"], from: ["a"], to: ["b"], actions: [1] }, "a")=="Route has a non-stair stair action"
+	assert fault(rooms, Way { ids: ["d1"], from: ["a"], to: ["c"], actions: [0] }, "a")=="Route connection does not join the requested rooms"
+	assert lift("vertical/12/0/1", rooms.lifts)==12&&lift("vertical/13/0/1", rooms.lifts)== -1&&lift("vertical/12345678/0", ["lift/12345678/0"])== -1
+}
+
+test "a ride" {
+	let no: fn(int) -> bool = f => false
+	let at_two: fn(int) -> bool = f => f==2
+	assert pump(CALL, 1, 2, no, at_two, no)==CALL&&pump(CALL, 2, 1, no, at_two, no)==WAIT&&pump(WAIT, 2, 1, at_two, no, no)==BOARD
+	assert pump(BOARD, 2, 1, at_two, no, no)==BOARD&&pump(CHOOSE, 1, 2, no, no, at_two)==RIDE&&pump(RIDE, 1, 2, at_two, no, no)==LEAVE
+}
