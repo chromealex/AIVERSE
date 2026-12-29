@@ -18,7 +18,7 @@ inline constexpr int kZoneTypes=5,kIncomeClasses=3;
 struct Lot {int64_t id=0;ZoneType zone=ZoneType::None;int32_t level=0,maxLevel=3;Vec3 position{};int64_t landValue=500;};   // landValue milli
 struct ServiceBuilding {int64_t id=0,service=0;Vec3 position{};Real radius=30_fx;int64_t capacity=1000,upkeep=10000;};    // capacity: residents served
 struct Policy {int64_t id=0,upkeep=0;std::map<int64_t,int64_t> factionDelta;int64_t demandDelta[kZoneTypes]{};int64_t crimeDelta=0;};   // per-faction approval change (milli)
-struct Faction {int64_t id=0;int64_t weight=1000;std::map<int64_t,int64_t> serviceWeight;int64_t taxSensitivity=500;};   // weight: share of voters (milli)
+struct Faction {int64_t id=0;int64_t weight=1000;std::map<int64_t,int64_t> serviceWeight{};int64_t taxSensitivity=500;};   // weight: share of voters (milli)
 struct CityConfig {int64_t residentsPerLevel=20,jobsPerLevel=15,taxBaseCents=500;uint32_t ticksPerDay=1440,reviewDays=1,electionDays=365;int64_t interestMilliPerDay=1;
     int64_t growThreshold=100,shrinkThreshold=-200;};
 struct CityData {std::map<int64_t,ServiceBuilding> services;std::map<int64_t,Policy> policies;std::map<int64_t,Faction> factions;};

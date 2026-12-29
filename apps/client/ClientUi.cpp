@@ -1,3 +1,4 @@
+#include "engine/fledge/Lobby.h"
 #include "engine/fledge/ClientMarks.h"
 #include "engine/view/PortraitOptions.h"
 // Client UI: the "game" data model behind engine/assets/ui/{menu,hud,lobby}.rml.
@@ -38,12 +39,6 @@ namespace nemi::client {
 using i18n::Args;
 
 namespace {
-
-std::string clockText(int64_t seconds) {
-    char b[32];
-    std::snprintf(b, sizeof b, "%lld:%02lld", (long long)(seconds / 60), (long long)(seconds % 60));
-    return b;
-}
 
 std::string fmt(const char* f, auto... args) {
     char b[256];
@@ -535,7 +530,7 @@ void GameClient::updateUi() {
             const bool won = !spectator_ && res > 0 && me && me->team == res;
             if (playback_ && res == 0) s.overTitle = tr("matchfiles.finished");
             else s.overTitle = tr(spectator_ ? "pause.match_over" : won ? "pause.victory" : "pause.defeat");
-            s.overTime = tr("pause.time", Args().str("time", clockText(sim_->tick() / sim_->tickRate())));
+            s.overTime = tr("pause.time", Args().str("time", fledge::lobby::clock(sim_->tick() / sim_->tickRate())));
         }
         // minimap image
         auto& gs = mod().state(*sim_);
@@ -654,7 +649,7 @@ void GameClient::buildTopBar(UiState& s) {
             s.top.push_back({fmt("%lld", (long long)gs.score[t].toInt()), "", cssColor(GameView::playerColor(uint8_t(t))), false});
     if (vic.mode == VictoryMode::Survive || vic.mode == VictoryMode::Score) {
         int64_t left = std::max<int64_t>(0, (vic.surviveSeconds * int64_t(sim_->tickRate())).toInt() - int64_t(sim_->tick())) / sim_->tickRate();
-        s.top.push_back({tr("hud.time_left", Args().str("time", clockText(left))), "", "", left < 30});
+        s.top.push_back({tr("hud.time_left", Args().str("time", fledge::lobby::clock(left))), "", "", left < 30});
     }
     if (uint32_t wt = mod().ticksUntilWave(*sim_)) s.top.push_back({tr("hud.wave_in", Args().num("count", wt / sim_->tickRate() + 1)), "", "", false});
     if (!gs.regions.empty() && !spectator_) {
@@ -673,7 +668,7 @@ void GameClient::buildTopBar(UiState& s) {
         a.id = addAction([this] { Command c; c.type = kCmdAutoBuild; c.param = -1; issue(c); });
         s.topActions.push_back(a);
     }
-    s.clock = fmt("%u:%02u", sim_->tick() / sim_->tickRate() / 60, sim_->tick() / sim_->tickRate() % 60);
+    s.clock = fledge::lobby::clock(sim_->tick() / sim_->tickRate());
 }
 
 void GameClient::layoutCommandCard(UiState& state) {

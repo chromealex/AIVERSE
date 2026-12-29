@@ -28,33 +28,7 @@ static_assert(sizeof(TerrainControlMacroGrainGpuUniforms)==4096&&
 // a huge floating quotient then fract() it. Long division preserves the
 // integer remainder and the low 32 bits of the quotient on platforms
 // where long double == double (including Apple Silicon).
-inline bool splitTerrainMacroGrainAxis(int64_t deltaCm,float cellMetres,
-        uint32_t& cell,float& phase) noexcept {
-    if(deltaCm< -2*kGeometryClipmapLimitCm||deltaCm>2*kGeometryClipmapLimitCm||
-       !std::isfinite(cellMetres)||cellMetres<1e-6f||cellMetres>1e3f)return false;
-    int exponent=0;
-    const double significand=std::frexp(double(cellMetres),&exponent);
-    const uint64_t denominator=100ull*uint64_t(std::ldexp(significand,24));
-    const int shift=24-exponent;
-    if(!denominator||shift<0||shift>63)return false;
-    const uint64_t magnitude=uint64_t(deltaCm<0?-deltaCm:deltaCm);
-    uint32_t q=uint32_t(magnitude/denominator);
-    uint64_t remainder=magnitude%denominator;
-    for(int bit=0;bit<shift;++bit){
-        remainder*=2;
-        q=q*2u+uint32_t(remainder/denominator);
-        remainder%=denominator;
-    }
-    if(deltaCm<0){
-        q=0u-q;
-        if(remainder){--q;remainder=denominator-remainder;}
-    }
-    float f=float(double(remainder)/double(denominator));
-    // Keep the true floor identity even if the fraction rounds to 1.
-    // The local shader carries that last bit into the next cell itself.
-    if(f>=1.f)f=std::nextafter(1.f,0.f);
-    cell=q;phase=f;return true;
-}
+bool splitTerrainMacroGrainAxis(int64_t deltaCm,float cellMetres,uint32_t& cell,float& phase) noexcept;
 
 inline bool packTerrainMacroGrainCharts(TerrainControlMacroGrainGpuUniforms& u,
         const TerrainControlMacroPalette& palette,GeometryClipmapRenderOriginCm origin) noexcept {

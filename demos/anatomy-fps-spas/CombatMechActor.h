@@ -89,9 +89,8 @@ public:
         RangeTargetHudStatus st;
         st.kind = RangeTargetKind::CombatMech;
         st.displayName = "Combat Mech (Mk-IV)";
-        st.stateTag = isObliterated() ? "WRECKED"
-            : (dead_ ? (isRagdollActive() ? "DESTROYED/TOPPL" : "DESTROYED")
-                : (isRagdollActive() ? "TOPPLED" : (poseCtrl_.speedMultiplier() < 0.9f ? "LIMPING" : "OPERATIONAL")));
+        st.stateTag = called::text(nemi_anatomy_state(1, int(dead_) | int(isRagdollActive()) << 1 |
+                                                             int(poseCtrl_.speedMultiplier() < 0.9f) << 4 | int(isObliterated()) << 5));
         st.woundOrShardCount = debris_.armorHoleCount() + debris_.detachedPartCount();
         st.locomotionMilli = static_cast<int32_t>(std::round(poseCtrl_.speedMultiplier() * 1000.0f));
         st.supportActive = (anatomy_.zones.contains(5) && anatomy_.zones.at(5).isAlive() ? 1 : 0) +

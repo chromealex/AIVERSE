@@ -161,7 +161,7 @@ int main(int argc, char**) {
     same("view", d.view, 0x52546f36cf7db699), same("looks", d.looks, 0x73e071f5bc257fbf), same("effects", d.effects, 0x2f71792416afee1d), same("sounds", d.sounds, 0x3cf5162f310a45d8);
 
     uint64_t texts = kFnv64Offset;
-    for (const std::string text : {world::physisFlameEffectJson(), world::physisSmokeEffectJson(), world::physisTornadoEffectJson(), world::physisTornadoDebrisEffectJson(),
+    for (const std::string& text : {world::physisFlameEffectJson(), world::physisSmokeEffectJson(), world::physisTornadoEffectJson(), world::physisTornadoDebrisEffectJson(),
                                    world::physisTornadoFireEffectJson(), world::physisTornadoSprayEffectJson(), world::physisTornadoEmberEffectJson(),
                                    world::physisTornadoScarEffectJson()})
         for (const char c : Json::parse(text).dump()) add(texts, c);

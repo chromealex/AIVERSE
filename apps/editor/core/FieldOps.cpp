@@ -1,5 +1,6 @@
 #include "FieldOps.h"
 #include "engine/view/game/GameView.h"
+#include "SoundGenOps.h"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -8,7 +9,6 @@ namespace nemi::editor {
 
 namespace {
 Json str(const std::string& s) { return Json::string(s); }
-void needProject(const Workspace& ws) { if (ws.project.dir.empty()) throw std::runtime_error("no game is open: call open_game first"); }
 
 Json mapView(const MapDoc& doc) {   // the map keys the field parser reads
     Json m = Json::object();
@@ -115,185 +115,114 @@ void FieldPreview::fill(const game::Rules& rules, const MapDoc& doc, game::GameS
     }
 }
 
-void registerFieldOps(Workspace& ws) {
-    Workspace* w = &ws;
-    auto add = [&ws](const char* name, const char* desc, const char* schema, Workspace::OpFn fn) {
-        ws.registerOp({name, desc, Json::parse(schema), std::move(fn), false});
-    };
-    add("field_list",
-        "Grid fields of the open game (rules.json \"fields\" + map \"gridFields\" overrides, docs/fields.md): per-cell int / fixed "
-        "layers updated by C++ kernels (decay, diffuse, spread, flow, consume) with per-cell effects (damage, speed, blockMove, "
-        "blockVision, status, yield, reveal). For each: type, resolution, perPlayer, default/min/max, kernels, effects, size in "
-        "field cells and the map's initial values (non-default cells, max).",
-        "{}", [w](const Json&) {
-            needProject(*w);
-            auto defs = mapFieldDefs(w->project.rules, w->map);
-            Json arr = Json::array();
-            static const char* kk[] = {"decay", "diffuse", "spread", "flow", "consume"};
-            static const char* ek[] = {"damage", "speed", "blockMove", "blockVision", "status", "yield", "reveal"};
-            for (auto& d : defs) {
-                Json j = Json::object();
-                j.set("id", str(d.id));
-                j.set("type", str(d.fixed ? "fixed" : "int"));
-                j.set("resolution", Json::number(int64_t(d.resolution)));
-                j.set("perPlayer", Json::fromBool(d.perPlayer));
-                j.set("default", num(d, d.def));
-                if (d.min != INT32_MIN) j.set("min", num(d, d.min));
-                if (d.max != INT32_MAX) j.set("max", num(d, d.max));
-                Json k = Json::array(); for (auto& x : d.kernels) k.push(str(kk[int(x.kind)]));
-                Json e = Json::array(); for (auto& x : d.effects) e.push(str(ek[int(x.kind)]));
-                j.set("kernels", k); j.set("effects", e);
-                j.set("origin", str(findDef(w->project.rules.gridFields, d.id) >= 0 ? (w->map.data.extra["gridFields"].has(d.id) ? "rules+map" : "rules") : "map"));
-                const int layers = fieldLayers(d, w->map);
-                auto v = decode(d, w->map, layers);
-                int64_t nonDef = 0; int32_t mx = d.def;
-                for (int32_t x : v) { if (x != d.def) ++nonDef; mx = std::max(mx, x); }
-                Json sz = Json::array();
-                sz.push(Json::number(int64_t(game::fieldCellsW(d, w->map.data.w)))); sz.push(Json::number(int64_t((w->map.data.h + d.resolution - 1) / d.resolution)));
-                j.set("size", sz);
-                j.set("layers", Json::number(int64_t(layers)));
-                j.set("initialCells", Json::number(nonDef));
-                j.set("initialMax", num(d, mx));
-                arr.push(j);
-            }
-            Json r = Json::object();
-            r.set("fields", arr);
-            return r;
-        });
-    add("field_get",
-        "Initial values of a grid field on the open map: 'rect' [x, z, w, h] in field cells (at most 64 x 64) gives 'rows' of numbers; "
-        "without rect an ASCII preview of the whole field ('ascii': '.' default, 1-9 by value, '#' max), at most 96 columns. "
-        "player = layer of a per-player field. With 'live': true and a running play-test, the current simulation values.",
-        R"({"properties": {"id": {"type": "string"}, "rect": {"type": "array", "items": {"type": "integer"}}, "player": {"type": "integer"},
-            "live": {"type": "boolean"}}, "required": ["id"]})",
-        [w](const Json& p) {
-            needProject(*w);
-            auto defs = mapFieldDefs(w->project.rules, w->map);
-            const int fi = findDef(defs, p.getStr("id"));
-            if (fi < 0) throw std::runtime_error("unknown field '" + p.getStr("id") + "' (field_list)");
-            const auto& d = defs[size_t(fi)];
-            const int layers = fieldLayers(d, w->map);
-            const int layer = d.perPlayer ? int(p.getInt("player", 1)) : 0;
-            if (layer < 0 || layer >= layers) throw std::runtime_error("player out of range");
-            auto v = decode(d, w->map, layers);
-            const int fw = game::fieldCellsW(d, w->map.data.w), fh = (w->map.data.h + d.resolution - 1) / d.resolution;
-            const size_t cells = size_t(fw) * size_t(fh);
-            Json r = Json::object();
-            r.set("id", str(d.id));
-            Json sz = Json::array(); sz.push(Json::number(int64_t(fw))); sz.push(Json::number(int64_t(fh)));
-            r.set("size", sz);
-            if (const Json& rc = p["rect"]; rc.isArray() && rc.size() == 4) {
-                const int x0 = std::max<int>(0, int(rc[size_t(0)].integer())), z0 = std::max<int>(0, int(rc[size_t(1)].integer()));
-                const int x1 = std::min<int>(fw, x0 + std::min<int>(64, int(rc[size_t(2)].integer()))), z1 = std::min<int>(fh, z0 + std::min<int>(64, int(rc[size_t(3)].integer())));
-                Json rows = Json::array();
-                for (int z = z0; z < z1; ++z) {
-                    Json row = Json::array();
-                    for (int x = x0; x < x1; ++x) row.push(num(d, v[size_t(layer) * cells + size_t(z * fw + x)]));
-                    rows.push(row);
-                }
-                r.set("rows", rows);
-                return r;
-            }
-            const int step = std::max(1, (fw + 95) / 96);
-            const double lo = units(d, d.def), hi = std::max(lo + 1e-9, d.max != INT32_MAX ? units(d, d.max) : lo + 100);
-            std::string ascii;
-            for (int z = 0; z < fh; z += step) {
-                for (int x = 0; x < fw; x += step) {
-                    int32_t best = d.def;
-                    for (int dz = 0; dz < step && z + dz < fh; ++dz) for (int dx = 0; dx < step && x + dx < fw; ++dx)
-                        best = std::max(best, v[size_t(layer) * cells + size_t((z + dz) * fw + x + dx)]);
-                    if (best == d.def) { ascii += '.'; continue; }
-                    const double t = (units(d, best) - lo) / (hi - lo);
-                    ascii += t >= 0.999 ? '#' : char('1' + std::clamp(int(t * 9), 0, 8));
-                }
-                ascii += '\n';
-            }
-            r.set("ascii", str(ascii));
-            return r;
-        });
-    add("field_paint",
-        "Paint initial values of a grid field on the open map (saved in the map's \"gridFields\".<id>.values as RLE; undoable). "
-        "x, z (map cells) + radius (map cells, 0 = one field cell) or rect [x, z, w, h] (map cells); value in field units "
-        "(fixed fields: decimals); mode set | add | max | erase (back to the default). player = layer of per-player fields.",
-        R"({"properties": {"id": {"type": "string"}, "x": {"type": "integer"}, "z": {"type": "integer"}, "radius": {"type": "integer"},
-            "rect": {"type": "array", "items": {"type": "integer"}}, "value": {"type": "number"},
-            "mode": {"type": "string", "enum": ["set", "add", "max", "erase"]}, "player": {"type": "integer"}}, "required": ["id"]})",
-        [w](const Json& p) {
-            needProject(*w);
-            const std::string ms = p.getStr("mode", "set");
-            const int mode = ms == "add" ? 1 : ms == "max" ? 2 : ms == "erase" ? 3 : 0;
-            if (ms != "set" && ms != "add" && ms != "max" && ms != "erase") throw std::runtime_error("mode: set, add, max or erase");
-            const double value = p["value"].toDouble(0);
-            const int player = int(p.getInt("player", 1));
-            w->map.beginEdit();
-            int n = 0;
-            std::string err;
-            if (const Json& rc = p["rect"]; rc.isArray() && rc.size() == 4) {
-                const int rect[4] = {int(rc[size_t(0)].integer()), int(rc[size_t(1)].integer()), std::max<int>(1, int(rc[size_t(2)].integer())),
-                                     std::max<int>(1, int(rc[size_t(3)].integer()))};
-                n = paintMapField(w->map, w->project.rules, p.getStr("id"), 0, 0, 0, value, mode, player, &err, rect);
-                if (n < 0) throw std::runtime_error(err);
-            } else {
-                n = paintMapField(w->map, w->project.rules, p.getStr("id"), int(p.getInt("x")), int(p.getInt("z")), int(p.getInt("radius", 0)), value, mode, player, &err);
-                if (n < 0) throw std::runtime_error(err);
-            }
-            const int x = int(p.getInt("x")), z = int(p.getInt("z")), rr = int(p.getInt("radius", 0));
-            w->note({Change::Cells, x - rr, z - rr, x + rr, z + rr, -1, "Поле " + p.getStr("id") + ": " + std::to_string(n) + " клеток"});
-            Json r = Json::object();
-            r.set("ok", Json::fromBool(true));
-            r.set("cells", Json::number(int64_t(n)));
-            r.set("summary", str("Поле " + p.getStr("id") + ": изменено клеток " + std::to_string(n)));
-            return r;
-        });
-    add("field_set_rules",
-        "Add / replace / delete a grid field definition (docs/fields.md): target 'rules' (default) writes rules.json \"fields\".<id>, "
-        "target 'map' writes the open map's \"gridFields\".<id> parameters (overrides of a rules field, or a map-only field; "
-        "initial values are kept). 'field' = the definition {type, resolution, default, min, max, perPlayer, kernels, effects, view}; "
-        "merge=true merges keys into the existing entry; delete=true removes it. Validated against the game's rules before saving.",
-        R"({"properties": {"id": {"type": "string"}, "field": {"type": "object"}, "target": {"type": "string", "enum": ["rules", "map"]},
-            "merge": {"type": "boolean"}, "delete": {"type": "boolean"}}, "required": ["id"]})",
-        [w](const Json& p) {
-            needProject(*w);
-            const std::string id = p.getStr("id");
-            if (id.empty()) throw std::runtime_error("id expected");
-            const bool toMap = p.getStr("target", "rules") == "map";
-            const bool del = p.getBool("delete");
-            const Json& f = p["field"];
-            if (!del && !f.isObject()) throw std::runtime_error("pass 'field' (object) or delete=true");
-            auto merged = [&](const Json* old) {
-                Json e = old && p.getBool("merge") ? *old : Json::object();
-                if (f.isObject()) for (auto& [k, v] : f.members()) if (!(toMap && k == "values")) e.set(k, v);
-                if (toMap && old && old->has("values")) e.set("values", (*old)["values"]);
-                if (toMap && old && old->has("fill")) e.set("fill", (*old)["fill"]);
-                return e;
-            };
-            if (toMap) {
-                w->map.beginEdit();
-                Json& g = w->map.data.extra.member("gridFields");
-                if (del) g.erase(id);
-                else { const Json* old = g.find(id); Json e = merged(old); g.set(id, e); }
-                if (g.size() == 0) w->map.data.extra.erase("gridFields");
-                mapFieldDefs(w->project.rules, w->map);   // validate (throws: the snapshot is still there to undo)
-                w->map.touched();
-                w->note({Change::Map, 0, 0, -1, -1, -1, "Поле карты: " + id});
-            } else {
-                Json rules = w->project.rulesJson;
-                Json& fields = rules.member("fields");
-                if (del) fields.erase(id);
-                else { const Json* old = fields.find(id); Json e = merged(old); fields.set(id, e); }
-                if (fields.size() == 0) rules.erase("fields");
-                game::loadRules(rules);   // throws a readable error, nothing saved
-                w->project.rulesJson = rules;
-                std::string err;
-                if (!w->project.saveRules(&err)) throw std::runtime_error(err);
-                w->project.reloadRules();
-                w->note({Change::Rules, 0, 0, -1, -1, -1, "Поле: " + id});
-            }
-            Json r = Json::object();
-            r.set("ok", Json::fromBool(true));
-            r.set("summary", str(std::string(del ? "Поле удалено: " : "Поле сохранено: ") + id + (toMap ? " (карта)" : " (rules.json)")));
-            return r;
-        });
+namespace {
+
+struct FieldOnMap {
+    const game::GridFieldDef& def;
+    int wide, tall, layers;
+    std::vector<int32_t> values;
+
+    FieldOnMap(const game::GridFieldDef& d, const MapDoc& doc)
+        : def(d), wide(game::fieldCellsW(d, doc.data.w)), tall((doc.data.h + d.resolution - 1) / d.resolution), layers(fieldLayers(d, doc)),
+          values(decode(d, doc, layers)) {}
+    Json size() const {
+        Json out = Json::array();
+        out.push(Json::number(int64_t(wide)));
+        out.push(Json::number(int64_t(tall)));
+        return out;
+    }
+};
+
+Json list(const Workspace& ws) {
+    static constexpr const char* kernels[] = {"decay", "diffuse", "spread", "flow", "consume"};
+    static constexpr const char* effects[] = {"damage", "speed", "blockMove", "blockVision", "status", "yield", "reveal"};
+    Json out = Json::array();
+    for (const auto& d : mapFieldDefs(ws.project.rules, ws.map)) {
+        Json j = Json::object(), k = Json::array(), e = Json::array();
+        j.set("id", str(d.id));
+        j.set("type", str(d.fixed ? "fixed" : "int"));
+        j.set("resolution", Json::number(int64_t(d.resolution)));
+        j.set("perPlayer", Json::fromBool(d.perPlayer));
+        j.set("default", num(d, d.def));
+        if (d.min != INT32_MIN) j.set("min", num(d, d.min));
+        if (d.max != INT32_MAX) j.set("max", num(d, d.max));
+        for (const auto& x : d.kernels) k.push(str(kernels[int(x.kind)]));
+        for (const auto& x : d.effects) e.push(str(effects[int(x.kind)]));
+        j.set("kernels", std::move(k));
+        j.set("effects", std::move(e));
+        const FieldOnMap field(d, ws.map);
+        const auto& v = field.values;
+        j.set("size", field.size());
+        j.set("layers", Json::number(int64_t(field.layers)));
+        j.set("initialCells", Json::number(int64_t(v.size()) - int64_t(std::count(v.begin(), v.end(), d.def))));
+        j.set("initialMax", num(d, v.empty() ? d.def : std::max(d.def, *std::max_element(v.begin(), v.end()))));
+        out.push(std::move(j));
+    }
+    return out;
+}
+
+// The cells of "rect" [x, z, w, h] as they are shown, or the greatest value of each square, "columns" of them at most, as it is.
+Json values(const Workspace& ws, const Json& with) {
+    const auto defs = mapFieldDefs(ws.project.rules, ws.map);
+    const std::string id = with.getStr("id");
+    const int at = findDef(defs, id);
+    if (at < 0) throw std::runtime_error("unknown field '" + id + "' (field_list)");
+    const auto& d = defs[size_t(at)];
+    const int layer = d.perPlayer ? int(with.getInt("player")) : 0;
+    if (layer < 0 || layer >= fieldLayers(d, ws.map)) throw std::runtime_error("player out of range");
+    const FieldOnMap field(d, ws.map);
+    const int32_t* v = field.values.data() + size_t(layer) * size_t(field.wide) * size_t(field.tall);
+    const bool picture = with.has("columns");
+    const auto side = [&with](size_t i) { return int(with["rect"][i].integer()); };
+    const int step = picture ? std::max(1, int((field.wide + with.getInt("columns") - 1) / with.getInt("columns"))) : 1;
+    const int x0 = picture ? 0 : side(0), z0 = picture ? 0 : side(1);
+    const int x1 = picture ? field.wide : int(std::min<int64_t>(field.wide, int64_t(x0) + side(2)));
+    const int z1 = picture ? field.tall : int(std::min<int64_t>(field.tall, int64_t(z0) + side(3)));
+    Json rows = Json::array(), out = Json::object();
+    for (int z = z0; z < z1; z += step) {
+        Json row = Json::array();
+        for (int x = x0; x < x1; x += step) {
+            int32_t best = v[z * field.wide + x];
+            for (int j = z; j < std::min(z + step, field.tall); ++j)
+                for (int i = x; i < std::min(x + step, field.wide); ++i) best = std::max(best, v[j * field.wide + i]);
+            row.push(picture ? exactNumber(units(d, std::max(best, d.def))) : num(d, best));
+        }
+        rows.push(std::move(row));
+    }
+    out.set("id", str(d.id));
+    out.set("size", field.size());
+    out.set("rows", std::move(rows));
+    out.set("default", exactNumber(units(d, d.def)));
+    if (d.max != INT32_MAX) out.set("max", exactNumber(units(d, d.max)));
+    return out;
+}
+
+Json paint(Workspace& ws, const Json& p) {
+    const std::string mode = p.getStr("mode", "set");
+    const Json& given = p["rect"];
+    const bool whole = given.isArray() && given.size() == 4;
+    int rect[4] = {};
+    for (size_t i = 0; whole && i < 4; ++i) rect[i] = std::max(int(given[i].integer()), i < 2 ? INT32_MIN : 1);
+    ws.map.beginEdit();
+    std::string error;
+    const int cells = paintMapField(ws.map, ws.project.rules, p.getStr("id"), int(p.getInt("x")), int(p.getInt("z")), int(p.getInt("radius", 0)), p["value"].toDouble(0),
+                                    mode == "add" ? 1 : mode == "max" ? 2 : mode == "erase" ? 3 : 0, int(p.getInt("player", 1)), &error, whole ? rect : nullptr);
+    if (cells < 0) throw std::runtime_error(error);
+    return Json::number(int64_t(cells));
+}
+
+} // namespace
+
+std::optional<Json> fieldAnswer(Workspace& ws, const std::string& what, const Json& with) {
+    if (what == "field.list") return list(ws);
+    if (what == "field.get") return values(ws, with);
+    if (what == "field.paint") return paint(ws, with);
+    if (what != "field.check") return std::nullopt;
+    auto defs = ws.project.rules.gridFields;
+    Json map = Json::object();
+    if (with.isObject()) map.set("gridFields", with);
+    game::applyMapGridFields(defs, map, ws.project.rules); // says what is wrong
+    return Json::object();
 }
 
 } // namespace nemi::editor

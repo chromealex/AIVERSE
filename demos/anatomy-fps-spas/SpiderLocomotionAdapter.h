@@ -54,12 +54,9 @@ public:
             return false;
         }
 
-        minSupport_ = (config_.minSupport > 0)
-            ? std::clamp(config_.minSupport, 1, legCount - 1)
-            : std::max(1, legCount / 2);
-        maxSwing_ = (config_.maxSwing > 0)
-            ? std::clamp(config_.maxSwing, 1, std::max(1, legCount - minSupport_))
-            : std::clamp(legCount >= 8 ? 2 : 1, 1, std::max(1, legCount - minSupport_));
+        const AnatomyLegs legs = nemi_anatomy_legs(legCount, config_.minSupport, config_.maxSwing);
+        minSupport_ = legs.hold;
+        maxSwing_ = legs.swing;
 
         std::vector<ArticulatedRagdoll::SpiderLegChainDesc> ragChains;
         const Json unit = buildSurfaceLocomotionJson(model, ragChains);
@@ -174,11 +171,6 @@ private:
     static constexpr int kMinLegs = 3;
     static constexpr int kMaxLegs = 16;
     static constexpr float kTiltSmoothRate = 8.0f;
-    static constexpr float kImpactImpulseScale = 0.015f;
-    static constexpr float kMinImpactImpulse = 4.0f;
-    static constexpr float kMaxImpactImpulse = 28.0f;
-    static constexpr float kRolloverPitchTorque = 9.5f;
-    static constexpr float kRolloverRollTorque = 11.0f;
 
     static int resolveBodyNode(const render::Model& model, const std::string& preferred) {
         int idx = model.findNode(preferred);
@@ -283,18 +275,9 @@ private:
                                  const render::mat4& modelWorld,
                                  const std::vector<render::mat4>& liveNodeWorld) {
         using namespace render;
-        const float3 impactLocal{
-            static_cast<float>(support.lastImpactDirection.x.toDouble()),
-            static_cast<float>(support.lastImpactDirection.y.toDouble()),
-            static_cast<float>(support.lastImpactDirection.z.toDouble())
-        };
-        const float3 worldImpactDir = (length(impactLocal) > 1e-4f)
-            ? normalize(bodyWorld.transformDir(impactLocal))
-            : bodyWorld.transformDir({0.0f, 0.0f, -1.0f});
-        const float impulseMag = std::clamp(
-            static_cast<float>(support.lastImpactImpulseMilli) * kImpactImpulseScale,
-            kMinImpactImpulse, kMaxImpactImpulse);
-        const float3 worldImpulse = worldImpactDir * impulseMag + float3{0.0f, 1.5f, 0.0f};
+        const AnatomyHurt hurt = called::hurt(2, support);
+        const float3 worldImpactDir = normalize(bodyWorld.transformDir({hurt.x, hurt.y, hurt.z}));
+        const float3 worldImpulse = worldImpactDir * hurt.force + float3{0.0f, hurt.lift, 0.0f};
 
         if (ragdoll_.active()) {
             ragdoll_.setAliveMuscleTone(!dead);
@@ -310,8 +293,7 @@ private:
         collapsed_ = true;
         params_.set("adhesion", 0.0f);
         params_.set("velocity", float3{0.0f, 0.0f, 0.0f});
-        const float3 worldTorque = bodyWorld.transformDir(
-            {shiftDir.z * kRolloverPitchTorque, 0.0f, -shiftDir.x * kRolloverRollTorque});
+        const float3 worldTorque = bodyWorld.transformDir(called::vec(nemi_anatomy_falls(2, shiftDir.x, shiftDir.z).ptr + 3));
         if (physWorld != nullptr && !ragdollSpecs_.empty()) {
             (void)ragdoll_.activate(
                 *physWorld, model, ragdollSpecs_, anatomy, modelWorld, liveNodeWorld,

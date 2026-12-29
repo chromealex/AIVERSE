@@ -14,24 +14,9 @@ struct AtlasLayout {
 };
 // RG32F, explicit ceil-sized levels packed vertically.
 // Returns no plan when device dimensions or memory budget cannot admit it.
-inline std::optional<AtlasLayout> planAtlas(uint32_t w,uint32_t h,
-    uint32_t maxTextureSize,uint64_t maxBytes) noexcept {
-    if(!w||!h||w>16384||h>16384||w>maxTextureSize||h>maxTextureSize)
-        return std::nullopt;
-    AtlasLayout p{};
-    p.width=w;
-    for(;;) {
-        if(p.count==p.levels.size() || h>maxTextureSize-p.height)
-            return std::nullopt;
-        p.levels[p.count++]={w,h,p.height,(w+7)/8,(h+7)/8};
-        p.height+=h;
-        if(w==1&&h==1) break;
-        w=(w+1)/2; h=(h+1)/2;
-    }
-    p.bytes=uint64_t(p.width)*p.height*8;
-    if(p.bytes>maxBytes) return std::nullopt;
-    return p;
-}
+// engine/fledge/mixed_plan.fdg
+std::optional<AtlasLayout> planAtlas(uint32_t w,uint32_t h,
+    uint32_t maxTextureSize,uint64_t maxBytes) noexcept;
 struct ViewResourceKey {
     uint64_t world{}, camera{}, deviceGeneration{};
     uint32_t width{},height{};

@@ -418,7 +418,7 @@ std::string ClientFx::graphSourceAsset(const std::string& name,bool allowGpu) {
         if(compiled.particleMaterial.enabled){
             registerBranch();
             if(compiled.volume){
-                graphHybridDefinitions_[name]={std::move(compiled.particleGraph),compiled.coupling,compiled.particleMaterial.depthAware};
+                graphHybridDefinitions_[name]={std::move(compiled.particleGraph),compiled.coupling,compiled.particleMaterial.depthAware!=0};
                 graphVolumeAssets_[name]=std::move(compiled.volumeAsset);
                 return {};
             }
