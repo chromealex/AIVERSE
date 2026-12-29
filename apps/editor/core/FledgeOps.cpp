@@ -7,6 +7,7 @@
 #include "DocumentLightIdentity.h"
 #include "FieldOps.h"
 #include "FxOps.h"
+#include "GameDocuments.h"
 #include "HeatOps.h"
 #include "LensOps.h"
 #include "LocalizationOps.h"
@@ -139,6 +140,7 @@ Json find(Workspace& ws, const std::string& what, Json with, const Json& params)
     if (auto answer = motionAnswer(ws, what, with)) return *std::move(answer);
 #endif
     if (auto answer = fieldAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = gameAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = mapAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = groundAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = roadAnswer(ws, what, with)) return *std::move(answer);
@@ -286,8 +288,10 @@ Json around(Workspace& ws, const std::string& needs, Json& params, std::string& 
         else if (need == "stamp") out.set(need, newLightStamp());
         else if (need == "map.entities") out.set(need, mapEntities(ws));
         else if (need.starts_with("map.")) out.set(need, mapNeed(ws, need.substr(4)));
-        else if (!open || need == "simulation" || need == "window") continue;
+        else if (!open || need == "simulation" || need == "window" || need == "link") continue;
         else if (need.starts_with("text:")) out.set(need, projectAnswer(ws, "texts", Json::parse("[" + Json::string(need.substr(5)).dump(-1) + "]"))->items()[0]);
+        else if (need == "manifest") out.set(need, ws.project.manifest);
+        else if (need == "original") out.set(need, Json::string(ws.project.manifest.dump()));
         else if (need == "unsaved") out.set(need, Json::fromBool(ws.project.manifestDirty));
         else if (need == "game.types") out.set(need, balanceTypes(ws));
         else if (need == "game.armorTypes") out.set(need, balanceArmorTypes(ws));
@@ -343,7 +347,7 @@ void registerFledgeOps(Workspace& ws, const char* group) {
             tell(ws, step);
             return out;
         };
-        Workspace::Op made{std::move(op.name), withSimNames(std::move(op.about)), Json::parse(op.schema), run, op.needs == "window"};
+        Workspace::Op made{std::move(op.name), withSimNames(std::move(op.about)), Json::parse(op.schema), run, op.needs == "window", op.needs == "link"};
         if (op.needs.starts_with("simulation")) registerNativeSimulationCheck(ws, std::move(made));
         else ws.registerOp(std::move(made));
     }

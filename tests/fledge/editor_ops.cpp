@@ -26,11 +26,11 @@ void check(const std::string& got, const std::string& want) {
 
 int main() {
     std::set<std::string> names;
-    for (const char* group : {"balance", "battle", "branding", "building", "cloud", "curves", "fields", "fog", "fx", "haptics", "heat", "language", "lens", "light", "map", "modeling", "mods", "motion", "net", "neural", "objects", "online", "overlay", "packages", "port", "project", "raid", "roads", "routes", "scenario", "schema", "scripts", "sound", "strategic", "terrain", "tiles", "ui", "voice", "water", "xr"})
+    for (const char* group : {"balance", "battle", "branding", "building", "cloud", "curves", "documents", "fields", "fog", "fx", "haptics", "heat", "language", "lens", "light", "links", "map", "modeling", "mods", "motion", "net", "neural", "objects", "online", "overlay", "packages", "port", "project", "projects", "raid", "roads", "routes", "scenario", "schema", "scripts", "sound", "strategic", "terrain", "tiles", "ui", "voice", "water", "xr"})
         for (const auto& op : fledge::editorOps(group)) {
             NEMI_TEST_CHECK(names.insert(op.name).second && !op.about.empty() && op.schema.starts_with("{"));
         }
-    NEMI_TEST_CHECK(names.size() == 321);
+    NEMI_TEST_CHECK(names.size() == 409);
     NEMI_TEST_CHECK(fledge::editorOps("none").empty());
 
     check(step("packages", "package_add", R"({"id":"stone@^1.0","force":true})"),
@@ -51,6 +51,20 @@ int main() {
     check(step("objects", "entity_delete", R"({"all":true,"type":"box"})", R"({"dir":"","got":[[{"index":0,"type":"box"},{"index":1,"type":"a"},{"index":2,"type":"box"}]]})"),
           R"({"result":{"ok":true,"removed":2,"summary":"Удалено объектов: 2"},"things":{"remove":[2,0]},"kind":"map","note":"Удалено объектов: 2"})");
     check(step("objects", "player_set", R"({"player":17})", R"({"dir":"","map.players":[]})"), "! player out of range");
+
+    // A change of a document asks for its part, then puts that part back.
+    check(step("documents", "rules_set", R"({"path":"types.a.hp","value":5})", R"({"dir":"/game","got":[]})"),
+          R"({"ask":["game.part",{"document":"rules","member":"types","resolved":false}]})");
+    check(step("documents", "rules_set", R"({"path":"types.a.hp","value":5})", R"({"dir":"/game","got":[{"part":{"types":{"a":{"hp":1,"b":2}}},"files":[]}]})"),
+          R"({"ask":["game.put",{"document":"rules","member":"types","history":"Правила: types.a.hp","value":{"a":{"hp":5,"b":2}}}]})");
+    check(step("documents", "rules_delete", R"({"path":"types"})", R"({"dir":"/game","got":[{"part":{"types":{}},"files":[]}]})"),
+          R"({"ask":["game.put",{"document":"rules","member":"types","history":"Правила: удалено types"}]})");
+    check(step("documents", "set_manifest", R"({"path":"name","value":1,"expectedManifest":"{}"})", R"({"dir":"/game","original":"{1}"})"),
+          "! Project settings changed; reload before saving");
+    check(step("projects", "build_start", R"({"target":"web","protect":true,"markup":true})", R"({"dir":"/game"})"),
+          "! protect: protected builds are Release-only (never with MARKUP / Debug)");
+    check(step("projects", "build_start", R"({"target":"android","install":true})", R"({"dir":"/game"})"), R"({"ask":["game.build",["android","Release","--install"]]})");
+    check(step("links", "view_pick", "{}"), "! Open HTML5 Studio and connect its agent link to use this tool");
 
     // A secret is marked, so that the host does not put it into a command line.
     check(step("cloud", "cloud_build_login", R"({"token":"t"})"), R"({"tool":"tools/cloudbuild/cloud_build.py","args":["login","--token-file",{"secret":"t"}]})");

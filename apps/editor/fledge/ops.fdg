@@ -37,7 +37,7 @@ struct Op {
 	needs: str // of the project, with spaces between: "rules.NAME", "manifest.NAME", or "game.types" and the like, one "file:PATH" for a file of the engine;
 	// "names:DIR" for the names in a folder of the engine, "text:PATH" for the text of a file of the project, null without one;
 	// "bytes:NAME" gives a text parameter as `file`, "held:NAME" leaves it with the host, and it is "" in the parameters for both;
-	// "window": only a window can do it, `run` answers without one
+	// "manifest" is all of game.json and "original" its text; "window" and "link": only an open Studio can do it, `run` answers without one
 	run: fn(Ask) -> data.Node!
 }
 
