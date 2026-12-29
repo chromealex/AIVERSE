@@ -1,0 +1,9 @@
+// The menus of a game around its matches, for engine/ui/GameMenus.cpp. A library of its own, as the host frees its whole memory
+// from time to time: then it takes the state as text and opens the menus again with it. docs/fledge/clients.md
+use menus
+
+// asks, a name and JSON -> whether it went well. `state` is "" or what the ask "state" gave
+@export(nemi_menus_fdg_open) fn game_menus(state: str) -> fn(str, str, str) -> bool {
+	let m = menus.start(state)
+	return (ask, name, value) => menus.on_ask(m, ask, name, value)
+}

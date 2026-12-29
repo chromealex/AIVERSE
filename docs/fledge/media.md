@@ -27,6 +27,7 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 | Fingers, spoken commands and the hands of a headset as controls | `engine/fledge/touch_motion.fdg`, `voice_command.fdg`, `xr_hands.fdg` | C++ of `EnhancedInputAdapter.h`, `input/VoiceInput.h`, `input/XrInput.h`, but for events of the system |
 | Sounds of a game from audio.json: which one plays, how loud, limits, settings; the lines that characters speak | `engine/fledge/sound_bank.fdg`, `sound_choice.fdg`, `speech_line.fdg` | C++ of `engine/audio/AudioEngine.cpp`, `SpeechPlayer.cpp`, but for files, handles and devices |
 | A player in a headset: steps, turns, jumps along an arc, things held and thrown, panels of the interface under a ray or a finger | `engine/fledge/xr_pose.fdg`, `xr_rig.fdg`, `xr_panel.fdg`, `xr_sim.fdg` | C++ of `engine/xr/XrRig.h`, `XrGrab.h`, `XrTeleport.h`, `XrWorldUi.h`, `XrPanelView.h`, but for entities and drawing |
+| The room that a phone sees: planes, what a ray meets, things kept in place; the camera, its picture, the light and the distances; films of all that; frames of WebXR; what OpenXR is asked for; the player in Studio | `engine/fledge/ar.fdg`, `ar_camera.fdg`, `ar_record.fdg`, `webxr.fdg`, `xr_runtime.fdg`, `xr_tools.fdg`, `places.fdg` | C++ of `engine/xr/ArSession.h`, `ArNativeMapping.h`, `ArProbe.h`, `WebXrProtocol.h`, `XrTools.h`, `XrHaptics.h`, `OpenXrBindings.h`, but for entities and the calls of ARKit, ARCore, WebXR and OpenXR |
 
 ## Measurements and differences
 
@@ -57,6 +58,14 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 - Messages of a match: ticks without commands are written in 0.07 µs (C++ 0.10) and read in 0.05 µs (0.01), 500 commands (60 KB) in 28 µs
   (56) and 46 µs (33). Writing and reading together take less time than in the C++. A refused message leaves the struct as it was; the C++
   left half of it there.
+- Rooms of a phone: a film of 2.5 MB is read in 13 ms (C++ 43), a frame is recorded in 0.05 ms (0.19 to 0.3), a camera picture of 1280x720 is
+  packed in 0.09 ms (0.15), a frame of WebXR with 10 planes read in 1.5 µs (1.9 to 2.8), one without planes in 0.23 µs (0.18 to 0.25). Single
+  poses take 20 to 30 ns (0 to 9): that is the price of a call from C++.
+- Films of a room are written without spaces and line ends. A number that is none is 0 in them; the C++ wrote "nan", which nobody could read.
+  Ids above 2^53 lose their last digits; phones count from 1. A plane whose kind changes is reported as changed; the C++ was silent.
+- A page whose frame is broken leaves the last frame as it was; the C++ had half of the new one by then.
+- ARKit, ARCore, WebXR and OpenXR stay calls to the platform: `ArKitBackend.mm`, `ArCoreBackend.cpp`, `WebXrHost.cpp`, `OpenXrInput.cpp`.
+- `GPU-TWIN: exempt` for headsets and rooms: some planes and poses for each frame. The picture of the camera is turned to colours by a shader.
 - Sockets, the clock and random numbers of the system stay C++ (`Socket.cpp`, `Udp.cpp`, `Crypto.cpp`): they call the platform.
 - Packets and tickets are locked by `sealing.fdg` and `blake.fdg` of the area core. Keys pass through Fledge only in memory of the host, which
   wipes it.

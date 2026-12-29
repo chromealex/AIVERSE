@@ -26,70 +26,89 @@ value struct Item {
 	extra: int // the type of an EXT; what the trouble is
 }
 
-fn _put(out: [u8], v: long, bytes: int) {
-	for i in 0..bytes { push(out, int(v>>8*(bytes-1-i)&255)) }
+// The functions below write at `n` and give the place behind what they wrote.
+fn _byte(out: [u8], n, v: int) -> int {
+	out[n] = v
+	return n+1
 }
 
-fn _whole(out: [u8], v: long, negative: bool) {
+// A first byte, then the lowest bytes of v, the highest first.
+fn _marked(out: [u8], n, mark: int, v: long, bytes: int) -> int {
+	out[n] = mark
+	if bytes==8 {
+		out[n+1] = int(v>>56&255)
+		out[n+2] = int(v>>48&255)
+		out[n+3] = int(v>>40&255)
+		out[n+4] = int(v>>32&255)
+	}
+	let end = n+bytes
+	if bytes>=4 {
+		out[end-3] = int(v>>24&255)
+		out[end-2] = int(v>>16&255)
+	}
+	if bytes>=2 { out[end-1] = int(v>>8&255) }
+	out[end] = int(v&255)
+	return end+1
+}
+
+fn _whole(out: [u8], at: int, v: long, negative: bool) -> int {
 	if !negative {
-		if v>=0&&v<128 { push(out, int(v)) }
-		else if v>=0&&v<256 { _marked(out, 0xcc, v, 1) }
-		else if v>=0&&v<65536 { _marked(out, 0xcd, v, 2) }
-		else if v>=0&&v<=0xffffffff { _marked(out, 0xce, v, 4) }
-		else { _marked(out, 0xcf, v, 8) }
-	} else if v>=-32 { push(out, int(v&255)) }
-	else if v>=-128 { _marked(out, 0xd0, v, 1) }
-	else if v>=-32768 { _marked(out, 0xd1, v, 2) }
-	else if v>=-2147483648 { _marked(out, 0xd2, v, 4) }
-	else { _marked(out, 0xd3, v, 8) }
-}
-
-fn _marked(out: [u8], mark: int, v: long, bytes: int) {
-	push(out, mark)
-	_put(out, v, bytes)
+		if v>=0&&v<128 { return _byte(out, at, int(v)) }
+		else if v>=0&&v<256 { return _marked(out, at, 0xcc, v, 1) }
+		else if v>=0&&v<65536 { return _marked(out, at, 0xcd, v, 2) }
+		else if v>=0&&v<=0xffffffff { return _marked(out, at, 0xce, v, 4) }
+		else { return _marked(out, at, 0xcf, v, 8) }
+	} else if v>=-32 { return _byte(out, at, int(v&255)) }
+	else if v>=-128 { return _marked(out, at, 0xd0, v, 1) }
+	else if v>=-32768 { return _marked(out, at, 0xd1, v, 2) }
+	else if v>=-2147483648 { return _marked(out, at, 0xd2, v, 4) }
+	else { return _marked(out, at, 0xd3, v, 8) }
 }
 
 // How long text, bytes and containers are: `small` for one byte, or 0 where the format has none.
-fn _size(out: [u8], n: long, small, middle, large: int) {
-	if n<=255&&small!=0 { _marked(out, small, n, 1) }
-	else if n<=65535 { _marked(out, middle, n, 2) }
-	else { _marked(out, large, n, 4) }
+fn _size(out: [u8], at: int, n: long, small, middle, large: int) -> int {
+	if n<=255&&small!=0 { return _marked(out, at, small, n, 1) }
+	else if n<=65535 { return _marked(out, at, middle, n, 2) }
+	else { return _marked(out, at, large, n, 4) }
 }
 
-fn _text_size(out: [u8], n: long, old: bool) {
-	if n<=31 { push(out, 0xa0|int(n)) } else { _size(out, n, old ? 0 : 0xd9, 0xda, 0xdb) }
+fn _text_size(out: [u8], at: int, n: long, old: bool) -> int {
+	if n<=31 { return _byte(out, at, 0xa0|int(n)) } else { return _size(out, at, n, old ? 0 : 0xd9, 0xda, 0xdb) }
 }
 
-fn _ext_size(out: [u8], n: long, kind: int) {
-	let fixed = n==1 ? 0xd4 : n==2 ? 0xd5 : n==4 ? 0xd6 : n==8 ? 0xd7 : n==16 ? 0xd8 : 0
-	if fixed!=0 { push(out, fixed) } else { _size(out, n, 0xc7, 0xc8, 0xc9) }
-	push(out, kind&255)
+fn _ext_size(out: [u8], at: int, size: long, kind: int) -> int {
+	let fixed = size==1 ? 0xd4 : size==2 ? 0xd5 : size==4 ? 0xd6 : size==8 ? 0xd7 : size==16 ? 0xd8 : 0
+	let n = fixed!=0 ? _byte(out, at, fixed) : _size(out, at, size, 0xc7, 0xc8, 0xc9)
+	return _byte(out, n, kind&255)
 }
 
-fn _count(out: [u8], n: long, few, middle, large: int) {
-	if n<=15 { push(out, few|int(n)) } else { _size(out, n, 0, middle, large) }
+fn _count(out: [u8], at: int, n: long, few, middle, large: int) -> int {
+	if n<=15 { return _byte(out, at, few|int(n)) } else { return _size(out, at, n, 0, middle, large) }
 }
 
 // `old`: the format before 2013, where text and bytes are the same and EXT is only its bytes.
 fn write(items: [Item], bytes: [u8], old: bool) -> [u8] {
-	let out: [u8] = []
+	let out: [u8] = array(len(items)*9+len(bytes), 0) // no item has more than 9 bytes before its text
+	var n = 0
 	for v in items {
-		if v.kind==NIL { push(out, 0xc0) }
-		else if v.kind==BOOL { push(out, v.bits!=0 ? 0xc3 : 0xc2) }
-		else if v.kind==INT||v.kind==UINT { _whole(out, v.bits, v.kind==INT&&v.bits<0) }
-		else if v.kind==FLOAT32 { _marked(out, 0xca, v.bits, 4) }
-		else if v.kind==FLOAT64 { _marked(out, 0xcb, v.bits, 8) }
-		else if v.kind==ARRAY { _count(out, v.bits, 0x90, 0xdc, 0xdd) }
-		else if v.kind==MAP { _count(out, v.bits, 0x80, 0xde, 0xdf) }
-		else {
-			if v.kind==STR||old { _text_size(out, v.size, old) }
-			else if v.kind==BIN { _size(out, v.size, 0xc4, 0xc5, 0xc6) }
-			else { _ext_size(out, v.size, v.extra) }
+		if v.kind==STR||v.kind==BIN||v.kind==EXT {
+			if v.kind==STR||old { n = _text_size(out, n, v.size, old) }
+			else if v.kind==BIN { n = _size(out, n, v.size, 0xc4, 0xc5, 0xc6) }
+			else { n = _ext_size(out, n, v.size, v.extra) }
 			let from = int(v.bits)
-			for i in from..from+int(v.size) { push(out, bytes[i]) }
+			let size = int(v.size)
+			for i in 0..size { out[n+i] = bytes[from+i] }
+			n += size
 		}
+		else if v.kind==INT||v.kind==UINT { n = _whole(out, n, v.bits, v.kind==INT&&v.bits<0) }
+		else if v.kind==FLOAT64 { n = _marked(out, n, 0xcb, v.bits, 8) }
+		else if v.kind==FLOAT32 { n = _marked(out, n, 0xca, v.bits, 4) }
+		else if v.kind==BOOL { n = _byte(out, n, v.bits!=0 ? 0xc3 : 0xc2) }
+		else if v.kind==ARRAY { n = _count(out, n, v.bits, 0x90, 0xdc, 0xdd) }
+		else if v.kind==MAP { n = _count(out, n, v.bits, 0x80, 0xde, 0xdf) }
+		else { n = _byte(out, n, 0xc0) }
 	}
-	return out
+	return out[..n]
 }
 
 fn _number(b: [u8], at, bytes: int) -> long {
