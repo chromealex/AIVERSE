@@ -48,28 +48,7 @@ struct ClipFrame {
 
 // Box-filter downscale of a tightly packed RGBA8 image so the longer side is
 // at most maxSide (never upscales). Alpha forced opaque.
-inline std::optional<ClipFrame> clipDownscale(std::span<const std::uint8_t> rgba,int w,int h,int maxSide) {
-    if(w<=0||h<=0||w>4096||h>4096||maxSide<16||maxSide>1024||rgba.size()!=std::size_t(w)*h*4)return {};
-    const int longer=std::max(w,h);
-    const int factor=std::max(1,(longer+maxSide-1)/maxSide);
-    // Round up so the partial box at the right/bottom is not discarded.
-    ClipFrame f;f.width=(w+factor-1)/factor;f.height=(h+factor-1)/factor;
-    f.rgba.resize(std::size_t(f.width)*f.height*4);
-    for(int y=0;y<f.height;++y)for(int x=0;x<f.width;++x) {
-        std::uint32_t sum[3]{};
-        int n=0;
-        for(int dy=0;dy<factor;++dy)for(int dx=0;dx<factor;++dx) {
-            const int sx=x*factor+dx,sy=y*factor+dy;
-            if(sx>=w||sy>=h)continue;
-            const auto* p=rgba.data()+(std::size_t(sy)*w+sx)*4;
-            sum[0]+=p[0];sum[1]+=p[1];sum[2]+=p[2];++n;
-        }
-        auto* o=f.rgba.data()+(std::size_t(y)*f.width+x)*4;
-        for(int i=0;i<3;++i)o[i]=std::uint8_t((sum[i]+std::uint32_t(n/2))/std::uint32_t(n));
-        o[3]=255;
-    }
-    return f;
-}
+std::optional<ClipFrame> clipDownscale(std::span<const std::uint8_t> rgba,int w,int h,int maxSide);
 
 class ClipRing {
 public:
@@ -87,21 +66,7 @@ public:
         return std::isfinite(now)&&now>=0&&limits_.maxFrames>0&&limits_.maxBytes>0&&
             (frames_.empty()||now-frames_.back().seconds>=limits_.minInterval);
     }
-    bool push(ClipFrame f) {
-        if(f.width<=0||f.height<=0||f.width>1024||f.height>1024||
-           f.rgba.size()!=std::size_t(f.width)*f.height*4||!f.serial||
-           !std::isfinite(f.seconds)||f.seconds<0||!limits_.maxFrames||f.rgba.size()>limits_.maxBytes)return false;
-        if(!frames_.empty()&&(f.serial<=frames_.back().serial||f.seconds<frames_.back().seconds))return false;
-        const auto incoming=f.rgba.size();
-        // Evict before storing; subtraction avoids overflow in the byte budget.
-        while(!frames_.empty()&&(frames_.size()>=limits_.maxFrames||bytes_>limits_.maxBytes-incoming||
-              f.seconds-frames_.front().seconds>limits_.seconds)) {
-            bytes_-=frames_.front().rgba.size();frames_.pop_front();
-        }
-        frames_.push_back(std::move(f));
-        bytes_+=incoming;
-        return true;
-    }
+    bool push(ClipFrame f);
     void clear(){frames_.clear();bytes_=0;}
     std::size_t size()const noexcept{return frames_.size();}
     std::size_t bytes()const noexcept{return bytes_;}
