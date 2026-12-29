@@ -1,0 +1,93 @@
+// Character (engine/fledge/Minds.h): traits that last, feelings that fade, and which goal wins by both and by what is remembered. A trait goes from 0 to 1000
+// with 500 as the middle, a feeling from 0 to 1000. The memory of C++ is read in place. A person: 16 bit numbers 0 to 5 the traits, 6 how much a feeling fades
+// in a tick, 20 to 23 the feelings; the same memory as 64 bit ones: 2 revision, 3 the last event, 4 its tick.
+use memories
+
+const TRAITS = 6
+const FEELINGS = 4
+const FEELS = 20
+
+fn sound(small: [u16], big: [u64]) -> bool {
+	if small[6]>1000 { return false }
+	var most = 0
+	var felt = 0
+	for i in 0..TRAITS { most = max(most, small[i]) }
+	for i in 0..FEELINGS { felt = max(felt, small[FEELS+i]) }
+	return most<=1000&&felt<=1000&&(big[2]!=0||big[3]==0&&big[4]==0&&felt==0)
+}
+
+// How much of a feeling is left.
+fn _fades(small: [u16], big: [u64], now: u64) -> int = int(min(now-big[4], u64(1000)))*small[6]
+
+// The feelings now.
+fn feelings(small: [u16], big: [u64], now: u64, out: [u16]) -> bool {
+	if !sound(small, big)||now<big[4] { return false }
+	let gone = _fades(small, big, now)
+	for i in 0..FEELINGS { out[i] = max(small[FEELS+i]-gone, 0) }
+	return true
+}
+
+fn feel(small: [u16], big: [u64], expected, id: u64, impulse: [i16], confidence: int, now: u64) -> bool {
+	if expected!=big[2]||big[2]==memories.LAST||id<=big[3]||confidence==0||confidence>1000 { return false }
+	for i in 0..FEELINGS { if impulse[i]<-1000||impulse[i]>1000 { return false } }
+	if !sound(small, big)||now<big[4] { return false }
+	let gone = _fades(small, big, now)
+	for i in 0..FEELINGS { small[FEELS+i] = min(max(max(small[FEELS+i]-gone, 0)+impulse[i]*confidence/1000, 0), 1000) }
+	big[2] += 1
+	big[3] = id
+	big[4] = now
+	return true
+}
+
+// A goal in the memory of C++, 48 bytes: as 32 bit numbers 0 its id, 1 what it is worth to anybody, 10 the topic of the memory that matters; as 16 bit ones 4 to
+// 9 the weights of the traits, 10 to 13 those of the feelings, 22 that of the memory; as 64 bit ones 4 whom it is about; byte 46 is 1 for one that is possible.
+fn choose(small: [u16], big: [u64], recalls: bool, head: [u64], limits: [u32], episodes: [memories.MindEpisode], ids: [u32], words: [int], weights: [i16], subjects: [u64], now: u64, work: long, out: [long]) -> bool {
+	let mood: [u16] = [0, 0, 0, 0]
+	let goals = len(ids)/12
+	if !feelings(small, big, now, mood)||goals>128||work<=0||work>65536 { return false }
+	if recalls&&(!memories.sound(head, limits, episodes, len(episodes))||now<head[4]) { return false }
+	if long(goals)>work/(1+len(episodes)) { return false }
+	var last: long = 0
+	var best: long = 0
+	var most: long = 0
+	for g in 0..goals {
+		let id: long = ids[12*g]
+		let base = words[12*g+1]
+		let w = 24*g
+		let own = weights[w+22]
+		if id<=last||base<-1000000||base>1000000||own<-1000||own>1000||own!=0&&ids[12*g+10]==0 { return false }
+		for i in w+4..w+14 { if weights[i]<-1000||weights[i]>1000 { return false } }
+		last = id
+		if weights[w+23]&255==0 { continue }
+		var score: long = base
+		for i in 0..TRAITS { score += (small[i]-500)*weights[w+4+i]/500 }
+		for i in 0..FEELINGS { score += mood[i]*weights[w+10+i]/1000 }
+		if recalls&&own!=0 {
+			var strongest: long = 0 // counts once, or many small events would win over a big one
+			let topic = ids[12*g+10]
+			let whom = subjects[6*g+4]
+			for e in episodes {
+				if e.topic==topic&&(whom==0||e.subject==whom) { strongest = max(strongest, memories.strength(e, limits[1], limits[2]&65535, now)) }
+			}
+			score += strongest*own/1001000
+		}
+		if best==0||score>most {
+			best = id
+			most = score
+		}
+	}
+	out[0] = best
+	out[1] = most
+	return true
+}
+
+test "feelings" {
+	let small: [u16] = [900, 500, 500, 500, 500, 500, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+	let big: [u64] = [0, 0, 0, 0, 0, 0]
+	assert feel(small, big, 0, 1, [800, 0, 0, -5], 500, 100)
+	assert !feel(small, big, 1, 1, [800, 0, 0, 0], 500, 100)
+	assert small[20]==400&&small[23]==0
+	let now: [u16] = [0, 0, 0, 0]
+	assert feelings(small, big, 130, now)&&now[0]==100
+	assert !feelings(small, big, 99, now)
+}

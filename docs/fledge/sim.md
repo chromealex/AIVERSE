@@ -33,6 +33,13 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Perks: stats, choices, experience, checks of a definition, decks of a battle | `perks.fdg` | the rules in `mechanics/Perks.h`, `BattleDeck.h` |
 | Statuses of an actor: slow, held, stunned, burning | `status_rules.fdg` | the rules in `mechanics/StatusEffects.h` |
 | When bosses come, what a boss does | `boss_schedule.fdg`, `boss_brain.fdg` | the steps in `mechanics/BossSchedule.h`, `BossEncounter.h` |
+| What characters remember, feel and want | `memories.fdg`, `temper.fdg`, `small_talk.fdg` | `nemilib/BehaviorMemory.h`, `BehaviorPersonality.h`, `BehaviorDialogue.h` |
+| Groups with a leader, offices, customs, rumours, stories | `teams.fdg`, `offices.fdg`, `culture.fdg`, `rumours.fdg`, `tales.fdg` | `nemilib/BehaviorGroup.h`, `BehaviorOrganization.h`, `BehaviorCulture.h`, `BehaviorIntelligence.h`, `BehaviorEmergentStory.h` |
+| Learning, strategies, forecasts, how hard a match is | `habits.fdg`, `strategies.fdg`, `forecast.fdg`, `tension.fdg` | `nemilib/BehaviorLearning.h`, `BehaviorCapture.h`, `BehaviorEvolution.h`, `BehaviorPrediction.h`, `BehaviorCounterfactual.h`, `BehaviorAdaptive.h` |
+| What a group knows, places to go, the budget of thinking | `whereabouts.fdg`, `attention.fdg` | `nemilib/BehaviorContext.h`, `BehaviorAdmission.h` |
+| What a character does next: plans to a goal, tasks, behaviour trees, several plans, whose turn it is | `plans.fdg`, Fledge's package `planning`, `attention.fdg` | `nemilib/BehaviorPlanning.h`, `BehaviorHtn.h`, `BehaviorRuntime.h`, `BehaviorCreativity.h`, `BehaviorSimulationLod.h` |
+| The clock of a world: weekdays, shifts of work, needs, errands; weather for its look | `daybook.fdg`, `showers.fdg` | `nemilib/systems/Calendar.h`, `WeatherTimeline.h` |
+| Production while nobody plays, prestige in layers | `growth.fdg`, `prestige.fdg`, Fledge's package `bignum` | `nemilib/strategy/Offline.h`, `mechanics/prestige/PrestigeLayers.h` |
 | How mobs behave: wandering, hunting, fleeing, keeping apart | `mobs.fdg` | the step in `mechanics/MobBehaviour.h` |
 | Buildings that break: blows, blasts, what holds up what, pieces that fall | `structures.fdg` | the step in `mechanics/StructureDestruction.h` |
 | Wounds, bleeding, illnesses and their cure | `wounds.fdg` | the step in `mechanics/WoundsDisease.h` |
@@ -127,6 +134,23 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | Settlement: check of a state, files of laws, planner, grid | 0.41, 13.0, 9.6, 6.7 us | 0.81, 22.9, 15.7, 11.0 us |
 | Power grid: a tick with 14 parts, with 50 to 600, what is connected | 1.2, 91, 10.0 us | 0.80, 32, 8.0 us |
 | Jobs: a worker takes one, with a condition | 0.040, 0.041 us | 0.061, 0.068 us |
+| Minds: remember, recall, what to expect of somebody | 0.17, 0.24, 0.29 us | 0.14, 0.20, 0.22 us |
+| Minds: a goal of up to 8, of 60 to 130, a line of a dialogue | 0.28, 2.4, 0.29 us | 0.28, 2.0, 0.29 us |
+| Minds: a group of up to 9, larger, an office, a story | 0.55, 2.5, 0.44, 0.55 us | 0.48, 1.7, 0.40, 0.44 us |
+| Minds: learning from examples, 40 and 300 | 10.1, 13.1 us | 6.3, 5.7 us |
+| Minds: 300 to 2000 places, influence of 200 | 65, 72 us | 19, 20 us |
+| Minds: a forecast of up to 4 actions, of up to 32 | 0.37, 1.8 us | 0.41, 2.2 us |
+| Minds: a feeling, a fitness, the director, a grant | 0.047, 0.072, 0.054, 0.044 us | 0.063, 0.099, 0.069, 0.063 us: the way from C++ |
+| Plans: to a goal with up to 12 actions, with 20 to 60, tasks | 0.83, 1.76, 0.81 us | 0.81, 1.39, 0.79 us |
+| Plans: a behaviour tree of up to 20 nodes, of 60 to 300 | 0.13, 0.66 us | 0.16, 0.72 us |
+| Plans: a decision by a goal, tasks, a tree | 0.46, 1.18, 0.31 us | 0.48, 0.68, 0.30 us |
+| Plans: several good ones, whose turn it is among 3000 | 0.95, 0.92 us | 1.02, 0.59 us |
+| Plans: state of an action, a look at the distance, a check of a sequence | 0.030, 0.032, 0.052 us | 0.051, 0.051, 0.095 us: the way from C++ |
+| Plans to a goal while a debugger looks on | 1.11 us | 1.37 us |
+| 700 ticks of production at once, small and large | 720 us, 273 ms | 317 us, 233 ms |
+| Prestige: check of the layers, add to a value, gain, prestige | 1.26, 0.28, 0.97, 2.5 us | 1.62, 0.53, 0.81, 1.8 us |
+| Errands of 400 people for a day, those that begin now | 1.57, 0.042 us | 1.67, 0.092 us |
+| Clock, shift, next shift, need, weather | 0.003, 0.003, 0.003, 0.001, 0.035 us | 0.025, 0.018, 0.020, 0.018, 0.064 us: the way from C++, which ends with the C++ |
 
 The temperature of one cell costs a call (0.06 us), so code that reads many takes `HeatField::temperatures()` once.
 
@@ -158,6 +182,9 @@ https://github.com/chromealex/fledge/pull/86; the one in `generated/VERSION` is 
 
 - `stepColony` gives `nullopt` and leaves the state as it was when laws or a state name something that is not there; before it threw
   `std::out_of_range` halfway. Settlement files with a number such as `00` are refused.
+
+- `advanceOffline` works with the amounts and not with a matrix for all amounts, so it also gives a result where only that matrix would have had more than 4104 digits.
+- `planDailyErrands` takes the engine's `Random` and no other generator.
 
 - MIMIC: `smoothTrack(track, settings)` smooths all joints; `smoothJoint` is gone.
 

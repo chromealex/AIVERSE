@@ -1,0 +1,67 @@
+// How much thinking each character gets in a tick (engine/fledge/Minds.h). The work of all of them comes out of one budget, in kinds of thinking (channels), and
+// those far away think less often. The memory of C++ in place.
+
+const CHANNELS = 19
+const ALL: long = 524287 // a bit for each channel
+
+// The work that one character may do in a tick, or -1 if the settings make no sense: 32 bit numbers 0 work for all in a tick, 1 ticks between turns, then the
+// most for each channel.
+fn turn(c: [u32]) -> long {
+	if c[0]==0||c[1]==0||c[1]>65536 { return -1 }
+	var sum: long = 0
+	for i in 2..2+CHANNELS {
+		if c[i]>131072 { return -1 }
+		sum += c[i]
+	}
+	return sum==0||sum>c[0] ? -1 : sum
+}
+
+// Whether a character may use a channel for so much work. `g`: what it was given and what it used, a bit for each channel (32 bit numbers 2 and 3).
+fn use_channel(g, c: [u32], channel: int, work: long) -> bool {
+	let given: long = g[2]
+	let used: long = g[3]
+	if given==0||given&~ALL!=0||used&~given!=0||channel<0||channel>=CHANNELS { return false }
+	let bit = long(1)<<channel
+	if work==0||given&bit==0||used&bit!=0||work>c[2+channel]||turn(c)<0 { return false }
+	g[3] = used|bit
+	return true
+}
+
+// ---- Those far away ----
+
+// 32 bit numbers: 0 (a byte) how near it is (0 to 2, 0 is near), 1 ticks between thoughts, 2 when that was looked at, 3 its last turn, 4 bytes: whether it was looked
+// at, ever had a turn, came nearer since.
+fn sound(s: [u32]) -> bool {
+	let near = s[0]&255==0
+	let looked = s[4]&255!=0
+	return s[0]&255<=2&&s[1]>=1&&s[1]<=120&&(!near||s[1]==1)&&(looked||near&&s[1]==1&&s[2]==0&&s[4]>>16&255==0)&&(s[4]>>8&255!=0||s[3]==0)
+}
+
+fn look(s: [u32], tier: int, period, now: long) -> bool {
+	let looked = s[4]&255!=0
+	if !sound(s)||looked&&now<=s[2]||s[4]>>8&255!=0&&now<=s[3] { return false }
+	let nearer = looked&&(period<s[1]||tier<s[0]&255)
+	s[4] = s[4]&65280|1|(nearer||s[4]>>16&255!=0 ? 65536 : 0)
+	s[0] = tier
+	s[1] = period
+	s[2] = now
+	return true
+}
+
+fn due(s: [u32], now: long) -> bool {
+	if !sound(s)||s[4]&255==0||s[2]!=now||s[4]>>8&255==0||now<s[3] { return true }
+	return now!=s[3]&&(s[4]>>16&255!=0||now-s[3]>=s[1])
+}
+
+fn had_turn(s: [u32], now: long) -> bool {
+	if !sound(s)||s[4]>>8&255!=0&&now<=s[3]||s[4]&255!=0&&now<s[2] { return false }
+	s[4] = s[4]&255|256
+	s[3] = now
+	return true
+}
+
+test "far away" {
+	let s: [u32] = [0, 1, 0, 0, 0]
+	assert sound(s)&&look(s, 1, 4, 10)&&due(s, 10)&&had_turn(s, 10)&&!due(s, 10)
+	assert look(s, 1, 4, 12)&&!due(s, 12)&&look(s, 0, 1, 13)&&due(s, 13)&&s[4]==65793
+}

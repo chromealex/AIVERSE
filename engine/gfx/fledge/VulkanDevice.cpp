@@ -6,6 +6,7 @@
 #if INTPTR_MAX == INT64_MAX   // Vulkan of Fledge's std has 64-bit handles in pointers
 #include "engine/gfx/GpuPreference.h"
 #include "engine/gfx/RayTracing.h"
+#include "engine/gfx/fledge/CallerMemory.h"
 #include "engine/gfx/fledge/Commands.h"
 #include "engine/pulse/PlatformTiming.h"
 #include "generated/nemi_gfx_fdg.h"
@@ -52,8 +53,6 @@ bool firstDevice() {
     return count++ == 0;
 }
 
-thread_local int liveDevices = 0;
-
 // Swapchain pixel -> logical (landscape) screen -> bottom-up back buffer.
 constexpr const char* kTurn = R"(#version 450
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -79,7 +78,7 @@ public:
     ~VulkanDevice() override {
         if (!call_.fn) return;
         op(GfxOp_CLOSE);
-        if (--liveDevices == 0) nemi_gfx_fdg_thread_end();
+        if (--CallerMemory::users == 0) nemi_gfx_fdg_thread_end();
     }
 
     bool init(const VulkanWindow& window, const std::string& folder, std::string& error) {
@@ -90,7 +89,7 @@ public:
                                     {room, this}, row.data(), text(folder), text(lines(asked.instance)), text(lines(asked.device)));
         nemi_gfx_fdg_keep();
         if (!call_.fn) { error = "Vulkan: the backend failed to start"; return false; }
-        ++liveDevices;
+        ++CallerMemory::users;
         if (!seen_[Open]) { error = error_; return false; }
         describe();
         buildStats_.cacheBytesLoaded = uint64_t(seen_[CacheBytes]);

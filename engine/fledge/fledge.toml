@@ -16,3 +16,4 @@ graphs = { git = "https://github.com/chromealex/fledge", path = "packages/graphs
 zstd = { git = "https://github.com/chromealex/fledge", path = "packages/zstd", rev = "0fdacc9fe30bd498eceac260557599742204d4e7" }
 navigation = { git = "https://github.com/chromealex/fledge", path = "packages/navigation", rev = "0fdacc9fe30bd498eceac260557599742204d4e7" }
 spatial = { git = "https://github.com/chromealex/fledge", path = "packages/spatial", rev = "0fdacc9fe30bd498eceac260557599742204d4e7" }
+planning = { git = "https://github.com/chromealex/fledge", path = "packages/planning", rev = "9d3479dc57961751a0c9cf64a3db8c70620242bb" }
