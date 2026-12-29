@@ -164,7 +164,6 @@
     "engine/fledge/svg.fdg",
     "engine/fledge/solids.fdg",
     "engine/fledge/triangle_order.fdg",
-    "engine/i18n/FontSet.cpp",
     "engine/nav/NavMesh.h",
     "engine/render/AutoLodRuntime.cpp",
     "engine/render/LightmapUv.h",
