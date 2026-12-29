@@ -1,0 +1,280 @@
+// Sums that an author writes into a node "expression" of a shader graph, for example `mix(a, b, sin(time)*0.5+0.5)`. They are read into words, and the
+// shader gets lines that are made here: no word of an author reaches a shader, because names are from a closed list and numbers are written again.
+//
+// A value is a vec4 like everywhere in a graph; a number fills all four.
+//   names      a b c d (what comes into the node), pi, time
+//   signs      + - * / and brackets; a division keeps away from 0 as the nodes do
+//   parts      x y z w or r g b a: one letter fills all four, four letters change the order
+//   functions  sin cos tan abs sign floor ceil fract sqrt exp exp2 log log2 normalize saturate, length dot, min max step pow mod atan2,
+//              mix clamp smoothstep, vec4(x) and vec4(x, y, z, w) of the first part of each
+//
+// GPU-TWIN: exempt: writes text. SIMD: exempt: the same.
+use answer
+use game_data as data
+
+const MOST_BYTES = 2048
+const MOST_WORDS = 512
+const MOST_DEPTH = 24
+const MOST_LINES = 256
+
+const _NUMBER = 0
+const _NAME = 1
+const _SIGN = 2
+
+struct _Word { kind: int, text: str, value: f64 }
+
+struct _Sum {
+	words: [_Word]
+	inputs: [str]
+	metal: bool
+	prefix: str
+	code: [str] // lines for the shader
+	at, lines: int
+}
+
+fn _digit(c: int) -> bool = c>='0'&&c<='9'
+
+fn _letter(c: int) -> bool = c>='a'&&c<='z'||c>='A'&&c<='Z'||c=='_'
+
+// "12", "1.5", ".5", "2.", "1e-3" as a number.
+fn _number(text: str) -> f64! {
+	let parts = split(replace(text, "E", "e"), "e")
+	let sides = split(parts[0], ".")
+	if len(sides)<=2 {
+		let whole = sides[0]=="" ? "0" : sides[0]
+		let rest = len(sides)<2||sides[1]=="" ? "0" : sides[1]
+		let all = whole+"."+rest+(len(parts)>1 ? "e"+parts[1] : "")
+		if is_f64(all) {
+			let v = f64(all)
+			if abs(v)<=1000000.0 { return v }
+		}
+	}
+	fail($"bad number '{text}'")
+}
+
+fn _words(source: str) -> [_Word]! {
+	let s = data.bytes_of(source)
+	if len(s)==0||len(s)>MOST_BYTES { fail($"source must be 1..{MOST_BYTES} bytes") }
+	let all: [_Word] = []
+	var i = 0
+	while i<len(s) {
+		let c = int(s[i])
+		if c==' '||c=='\t'||c=='\n'||c=='\r' {
+			i += 1
+			continue
+		}
+		if len(all)>=MOST_WORDS { fail("too many tokens") }
+		var end = i
+		if _digit(c)||c=='.'&&i+1<len(s)&&_digit(s[i+1]) {
+			while end<len(s)&&(_digit(s[end])||s[end]=='.') { end += 1 }
+			if end<len(s)&&(s[end]=='e'||s[end]=='E') {
+				end += 1
+				if end<len(s)&&(s[end]=='+'||s[end]=='-') { end += 1 }
+				while end<len(s)&&_digit(s[end]) { end += 1 }
+			}
+			let text = str(s[i..end])
+			push(all, _Word { kind: _NUMBER, text, value: _number(text)? })
+		} else if _letter(c) {
+			while end<len(s)&&(_letter(s[end])||_digit(s[end])) { end += 1 }
+			if end-i>32 { fail("name too long") }
+			push(all, _Word { kind: _NAME, text: str(s[i..end]), value: 0.0 })
+		} else {
+			end += 1
+			if c>=128||!contains("+-*/(),.", str(s[i..end])) { fail("unexpected character") }
+			push(all, _Word { kind: _SIGN, text: str(s[i..end]), value: 0.0 })
+		}
+		i = end
+	}
+	if len(all)==0 { fail("empty") }
+	return all
+}
+
+fn _next(s: _Sum, sign: str) -> bool = s.at<len(s.words)&&s.words[s.at].kind==_SIGN&&s.words[s.at].text==sign
+
+fn _expect(s: _Sum, sign: str) -> ! {
+	if !_next(s, sign) { fail($"expected '{sign}'") }
+	s.at += 1
+}
+
+fn _four(s: _Sum) -> str = s.metal ? "float4" : "vec4"
+
+// Each step has a name of its own, so nothing is written twice into the shader.
+fn _line(s: _Sum, value: str) -> str! {
+	s.lines += 1
+	if s.lines>MOST_LINES { fail("too complex") }
+	let name = $"{s.prefix}_e{s.lines}"
+	push(s.code, $"{_four(s)} {name} = {value};\n")
+	return name
+}
+
+fn _plain(s: _Sum, v: f64) -> str = $"{_four(s)}({answer.fixed(v, 8)})"
+
+// Never nearer to 0 than 0.00001, with the sign of `x`.
+fn _away(s: _Sum, x: str) -> str! {
+	let v = _four(s)
+	return _line(s, $"mix({v}(-1.0),{v}(1.0),step({v}(0.0),{x}))*max(abs({x}),{v}(0.00001))")
+}
+
+fn _sum(s: _Sum, depth: int) -> str! {
+	if depth>MOST_DEPTH { fail("nested too deeply") }
+	var l = _product(s, depth)?
+	while _next(s, "+")||_next(s, "-") {
+		let sign = s.words[s.at].text
+		s.at += 1
+		let r = _product(s, depth)?
+		l = _line(s, $"{l} {sign} {r}")?
+	}
+	return l
+}
+
+fn _product(s: _Sum, depth: int) -> str! {
+	var l = _signed(s, depth)?
+	while _next(s, "*")||_next(s, "/") {
+		let times = s.words[s.at].text=="*"
+		s.at += 1
+		var r = _signed(s, depth)?
+		if !times { r = _away(s, r)? }
+		l = _line(s, times ? $"{l} * {r}" : $"{l} / {r}")?
+	}
+	return l
+}
+
+fn _signed(s: _Sum, depth: int) -> str! {
+	var below = 0
+	var deep = depth
+	while _next(s, "-")||_next(s, "+") {
+		if s.words[s.at].text=="-" { below += 1 }
+		s.at += 1
+		deep += 1
+	}
+	var e = _parts(s, deep)?
+	for _ in 0..below { e = _line(s, $"-{e}")? }
+	return e
+}
+
+// `mask` as letters of `xyzw`, or "" if it is none of the two alphabets.
+fn _order(mask: str) -> str {
+	for letters in ["xyzw", "rgba"] {
+		let out: [str] = []
+		for i in 0..len(mask) {
+			for k in 0..4 {
+				if mask[i..i+1]==letters[k..k+1] { push(out, "xyzw"[k..k+1]) }
+			}
+		}
+		if len(out)==len(mask) { return join(out, "") }
+	}
+	return ""
+}
+
+fn _parts(s: _Sum, depth: int) -> str! {
+	var e = _one(s, depth)?
+	while _next(s, ".") {
+		s.at += 1
+		if s.at>=len(s.words)||s.words[s.at].kind!=_NAME { fail("swizzle letters expected") }
+		let order = _order(s.words[s.at].text)
+		s.at += 1
+		if len(order)!=1&&len(order)!=4 { fail("swizzle is one or four of xyzw / rgba") }
+		e = _line(s, len(order)==1 ? $"{_four(s)}({e}.{order})" : $"{e}.{order}")?
+	}
+	return e
+}
+
+fn _given(s: _Sum, depth: int) -> [str]! {
+	_expect(s, "(")?
+	let all: [str] = []
+	if !_next(s, ")") {
+		push(all, _sum(s, depth+1)?)
+		while _next(s, ",") {
+			s.at += 1
+			push(all, _sum(s, depth+1)?)
+		}
+	}
+	_expect(s, ")")?
+	return all
+}
+
+fn _one(s: _Sum, depth: int) -> str! {
+	if s.at>=len(s.words) { fail("unexpected end") }
+	let w = s.words[s.at]
+	s.at += 1
+	if w.kind==_NUMBER { return _line(s, _plain(s, w.value)) }
+	let n = w.text
+	if w.kind==_SIGN {
+		if n!="(" { fail($"unexpected '{n}'") }
+		let e = _sum(s, depth+1)?
+		_expect(s, ")")?
+		return e
+	}
+	if _next(s, "(") { return _call(s, n, _given(s, depth)?) }
+	if len(n)==1&&contains("abcd", n) {
+		let k = n=="a" ? 0 : n=="b" ? 1 : n=="c" ? 2 : 3
+		if k>=len(s.inputs) { fail($"input '{n}' is not connected") }
+		return s.inputs[k]
+	}
+	if n=="pi" { return _line(s, _plain(s, 3.14159265358979)) }
+	if n=="time" { return _line(s, $"{_four(s)}(sg_time)") }
+	fail($"unknown name '{n}'")
+}
+
+fn _takes(name: str) -> int = match name {
+	"sin"|"cos"|"abs"|"sign"|"floor"|"ceil"|"fract"|"tan"|"sqrt"|"exp"|"exp2"|"log"|"log2"|"normalize"|"saturate"|"length" => 1,
+	"dot"|"min"|"max"|"step"|"pow"|"mod"|"atan2" => 2,
+	"mix"|"clamp"|"smoothstep" => 3,
+	"vec4" => 4,
+	_ => 0
+}
+
+fn _call(s: _Sum, n: str, a: [str]) -> str! {
+	let count = _takes(n)
+	if count==0 { fail($"unknown function '{n}'") }
+	if n=="vec4"&&len(a)==1 { return a[0] }
+	if len(a)!=count { fail($"{n} takes {count} argument(s)") }
+	let v = _four(s)
+	let x = a[0]
+	if n=="tan" {
+		let below = _away(s, $"cos({x})")?
+		return _line(s, $"sin({x})/{below}")
+	}
+	if n=="mod" {
+		let below = _away(s, a[1])?
+		return _line(s, $"{x}-{below}*floor({x}/{below})")
+	}
+	if n=="atan2" {
+		let below = _away(s, a[1])?
+		return _line(s, (s.metal ? "atan2" : "atan")+$"({x},{below})")
+	}
+	let value = match n {
+		"sqrt" => $"sqrt(max({x},{v}(0.0)))",
+		"exp"|"exp2" => $"{n}(clamp({x},{v}(-80.0),{v}(80.0)))",
+		"log"|"log2" => $"{n}(max({x},{v}(0.00001)))",
+		"normalize" => $"({x}/max(length({x}),0.00001))",
+		"saturate" => $"clamp({x},{v}(0.0),{v}(1.0))",
+		"length" => $"{v}(length({x}))",
+		"dot" => $"{v}(dot({x},{a[1]}))",
+		"pow" => $"exp(clamp(log(max(abs({x}),{v}(0.00001)))*{a[1]},{v}(-80.0),{v}(80.0)))",
+		"vec4" => $"{v}({x}.x,{a[1]}.x,{a[2]}.x,{a[3]}.x)",
+		_ => $"{n}({join(a, ",")})"
+	}
+	return _line(s, value)
+}
+
+// Adds lines to `code` and gives the name of the vec4 with the result. `inputs`: the names of what comes in.
+fn compile(source: str, inputs: [str], metal: bool, prefix: str, code: [str]) -> str! {
+	let s = _Sum { words: _words(source)?, inputs, metal, prefix, code, at: 0, lines: 0 }
+	let r = _sum(s, 0)?
+	if s.at<len(s.words) { fail($"unexpected '{s.words[s.at].text}'") }
+	return r
+}
+
+test "sums become lines" {
+	let code: [str] = []
+	if let name = compile("a.x*2-1", ["p"], false, "n", code) { assert name=="n_e5" } else { assert false }
+	assert join(code, "")=="vec4 n_e1 = vec4(p.x);\nvec4 n_e2 = vec4(2.00000000);\nvec4 n_e3 = n_e1 * n_e2;\nvec4 n_e4 = vec4(1.00000000);\nvec4 n_e5 = n_e3 - n_e4;\n"
+}
+
+test "words of an author go no further" {
+	for bad in ["", " ", "a; discard", "foo(a)", "sg_uv", "c", "a.xyz", "a.q", "a +", "(a", "a)", "vec4(a,b)", "1e9", "1.2.3", "1e", "a[0]", "while"] {
+		let code: [str] = []
+		if let _ = compile(bad, ["p", "q"], true, "n", code) { assert false }
+	}
+}
