@@ -241,6 +241,15 @@ struct Draw {
 	owner, owner_change: u64 // of `looks`, if somebody counts their changes; else 0
 }
 
+// A model as it is, once.
+fn new_draw(m: Model, world: mat4) -> Draw {
+	return Draw { model: m, traced: none, id: 0, world: world, places: [], looks: [], node_looks: [], shapes: [], baked: none, tint: vec4(1.0),
+		team: vec3(1.0), team_glow: 0.0, flash: 0.0, flash_colour: 0, burnt: 0.0, outline: vec4(0.0), flags: 0, variant: -1, only_material: -1,
+		materials: [], nodes: [], moves: false, motion: vec4(0.0), most_motion: 0.0, level: -1, level_shown: -1.0, own_level: false, stream: none,
+		still: none, promise: none, sure: Sure { stream: false, moves: false, wind: false, card: false }, chosen: none, chosen_parts: [],
+		chosen_shadows: [], layers: 1, clip_id: 0, change: 0, owner: 0, owner_change: 0 }
+}
+
 fn is_blended(l: Look) -> bool = l.alpha!=model_draft.Alpha.Opaque&&l.alpha!=model_draft.Alpha.Mask
 
 fn point(m: mat4, p: vec3) -> vec3 {
