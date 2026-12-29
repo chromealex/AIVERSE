@@ -842,3 +842,16 @@ agent, slot and preference archives. Position and movement stay with
 GameCore. The optional support check samples PHYSIS and the terrain
 normal at both endpoints. Three planetary and five flat checks passed
 in fixed and float modes.
+
+### Planet bank soil and erosion plans
+
+Persist the spherical NEREID bank in cubic centimetres. Preview erosion
+and deposition on a copy of the canonical Surface using the shared
+shoreline policy, corner aliases and quantized triangle volumes.
+Keep terrain publication in the host's completed-tick transaction.
+
+`process_bank.install` registers `nereid.planet_bank_soil` v1.
+`process_bank.plan` returns the next soil and optional candidate surface
+without changing either live value. Four checks passed in fixed and
+float modes, including exact cut/fill conservation at a cube corner
+and a retry with a smaller volume budget.
