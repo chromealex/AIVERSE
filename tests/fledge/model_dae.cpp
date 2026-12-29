@@ -117,7 +117,7 @@ static string geometry(int g) {
     return e("geometry", a("id", n) + (below(2) ? a("name", "G" + n) : ""), rare() ? e("convex_mesh", "", s) : e("mesh", "", s));
 }
 
-static int nodes = 0, bones = 0;
+static int nodes = 0;
 static bool byId = false;
 static string bindings() {
     if (rare()) return "";
