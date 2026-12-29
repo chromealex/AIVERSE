@@ -1,5 +1,4 @@
-#include "engine/render/PrismaFrame.h"
-#include "engine/fledge/Call.h"
+#include "PrismaGiven.h"
 
 namespace nemi::render {
 using namespace fledge::detail;
@@ -64,25 +63,12 @@ PrismaUnderwaterBudget prismaUnderwaterBudget(PrismaQuality quality) {
     return {b.distortion, b.scattering, b.crossing, uint32_t(b.samples)};
 }
 
-// The camera for post_frame.fdg: its matrix, the inverse, where it is.
-struct View {
-    float v[35];
-    View(const mat4& m, const mat4& inverse, float3 at) {
-        std::memcpy(v, m.m, sizeof m.m), std::memcpy(v + 16, inverse.m, sizeof inverse.m);
-        v[32] = at.x, v[33] = at.y, v[34] = at.z;
-    }
-};
-
 PrismaSunPlace prismaSunPlace(const mat4& viewProj, const mat4& inverse, float3 camera, float3 sun, float intensity) {
     View view(viewProj, inverse, camera);
     const SunPlace s = nemi_fdg_post_sun_place({view.v, 35}, {sun.x, sun.y, sun.z}, intensity);
     return {s.x, s.y, s.strength};
 }
 
-constexpr size_t kNumbers = 64; // as post_effects.MOST
-static void copyNumbers(float* to, const PrismaEffect& e) {
-    if (!e.values.empty()) std::memcpy(to, e.values.data(), std::min(e.values.size(), kNumbers) * sizeof(float));
-}
 // Effects as post_frame.fdg and post_chain.fdg take them.
 struct Effects {
     int32_t kinds[size_t(PrismaType::Count)] = {};
@@ -112,10 +98,7 @@ void prismaMeterSteps(PrismaMeterSteps& out, const PrismaEffect& exposure, int w
     copyNumbers(values, exposure);
     PostSource s{};
     s.width = width, s.height = height, s.flipped = flipped;
-    MeterRegion r{};
-    r.x = region.centerX, r.y = region.centerY, r.radius = region.radius, r.feather = region.feather, r.outside = region.outsideWeight;
-    r.half_width = region.halfWidth, r.half_height = region.halfHeight, r.on = region.enabled, r.box = region.box;
-    const Metered m = nemi_fdg_post_meter_steps({&out.steps[0].program, 17 * 6}, {&out.numbers[0][0], 17 * 20}, {values, kNumbers}, s, r, histogram);
+    const Metered m = nemi_fdg_post_meter_steps({&out.steps[0].program, 17 * 6}, {&out.numbers[0][0], 17 * 20}, {values, kNumbers}, s, given(region), histogram);
     out.count = m.steps, out.bins = m.bins;
 }
 
@@ -137,20 +120,7 @@ PrismaComposeRows composePrisma(const PrismaComposeInput& in) {
     return out;
 }
 
-static PassView given(const PrismaPassView& s) {
-    PassView out{};
-    out.depth_from = s.depthNear, out.depth_to = s.depthFar, out.seed = s.seed, out.width = s.width, out.height = s.height, out.level = int32_t(s.quality);
-    out.flipped = s.flipped, out.straight = s.orthographic, out.deep = s.depthZeroToOne;
-    return out;
-}
-// The numbers of one effect.
-struct Numbers {
-    float v[kNumbers] = {};
-    explicit Numbers(const PrismaEffect* e) { if (e) copyNumbers(v, *e); }
-    operator fl_arr_f32() { return {v, kNumbers}; }
-};
 template <size_t N> static fl_arr_f32 all(float (&rows)[N][4]) { return {rows[0], int64_t(N * 4)}; }
-static fl_arr_f32 numbers(const mat4& m) { return {const_cast<float*>(&m.m[0]), 16}; }
 
 void prismaCornerRows(PrismaSpaceRows (&rows)[2], const PrismaEffect& e, const PrismaPassView& s) {
     View view(s.viewProj, s.inverse, s.camera);
@@ -178,9 +148,7 @@ void prismaShutterRows(float (&rows)[5][4], const PrismaEffect& e, const PrismaP
     nemi_fdg_post_shutter(all(rows), Numbers(&e), given(s), reactive);
 }
 PrismaFocused prismaFocusRows(float (&rows)[4][4], const PrismaEffect& e, const PrismaPassView& s, const Prisma::DepthOfFieldOverride* lens) {
-    ViewLens l{};
-    if (lens) l.distance = lens->focusDistance, l.range = lens->focusRangeMeters, l.blur = lens->maxBlur, l.set = true;
-    const Focused f = nemi_fdg_post_focus(all(rows), Numbers(&e), given(s), l);
+    const Focused f = nemi_fdg_post_focus(all(rows), Numbers(&e), given(s), given(lens));
     return {f.asked, f.used};
 }
 void prismaTogetherRows(float (&rows)[13][4], const PrismaEffect& e, const PrismaPassView& s, const mat4& before, const PrismaTogether& t) {
