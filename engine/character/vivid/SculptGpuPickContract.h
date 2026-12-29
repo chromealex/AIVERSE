@@ -120,75 +120,12 @@ public:
 // The GPU ID pass must use exactly the same model, LOD, vertex override and
 // published face/skin pose. This does only one triangle intersection: if
 // CPU/GPU deformation or camera rays do not match, fail closed.
-inline SculptPick resolveSculptGpuTriangle(
+SculptPick resolveSculptGpuTriangle(
         const render::Model& model,
         const SkinnedWeightSurface& surface,
         std::uint32_t triangleOrdinal,
         render::float3 origin,render::float3 direction,
         std::size_t sourceVertexCount,
-        std::span<const std::uint32_t> authorIds={}) noexcept {
-    using namespace render;
-    SculptPick result;
-    if(!surface.ready || surface.mesh>=model.meshes.size() ||
-       sourceVertexCount==0 || sourceVertexCount>model.vertices.size() ||
-       surface.world.size()!=model.vertices.size() ||
-       surface.included.size()!=model.vertices.size() ||
-       (!authorIds.empty() && authorIds.size()!=model.vertices.size()) ||
-       !std::isfinite(origin.x)||!std::isfinite(origin.y)||
-       !std::isfinite(origin.z)||!std::isfinite(direction.x)||
-       !std::isfinite(direction.y)||!std::isfinite(direction.z))
-        return result;
-    std::size_t ordinal=triangleOrdinal;
-    for(const auto& primitive:model.meshes[surface.mesh].primitives) {
-        const auto begin=std::size_t(primitive.firstIndex);
-        if(begin>model.indices.size() ||
-           primitive.indexCount>model.indices.size()-begin ||
-           primitive.indexCount%3u)return {};
-        const auto count=std::size_t(primitive.indexCount)/3;
-        if(ordinal>=count){ordinal-=count;continue;}
-        const auto start=begin+ordinal*3u;
-        const auto ia=model.indices[start],ib=model.indices[start+1],
-                   ic=model.indices[start+2];
-        if(ia>=surface.world.size()||ib>=surface.world.size()||
-           ic>=surface.world.size()||
-           !surface.included[ia]||!surface.included[ib]||
-           !surface.included[ic])return {};
-        const auto sa=authorIds.empty()?ia:authorIds[ia];
-        const auto sb=authorIds.empty()?ib:authorIds[ib];
-        const auto sc=authorIds.empty()?ic:authorIds[ic];
-        if(sa>=sourceVertexCount||sb>=sourceVertexCount||
-           sc>=sourceVertexCount)return {};
-        const float magnitude=length(direction);
-        if(!(magnitude>1.e-8f)||!std::isfinite(magnitude))return {};
-        direction=direction*(1.f/magnitude);
-        const auto a=surface.world[ia],b=surface.world[ib],
-                   c=surface.world[ic];
-        for(const auto vertex:{a,b,c})
-            if(!std::isfinite(vertex.x)||!std::isfinite(vertex.y)||
-               !std::isfinite(vertex.z))return {};
-        const auto ab=b-a,ac=c-a;
-        const auto p=cross(direction,ac);
-        const float det=dot(ab,p);
-        if(std::fabs(det)<=1.e-8f)return {};
-        const float inv=1.f/det;
-        const auto tvec=origin-a;
-        const float u=dot(tvec,p)*inv;
-        if(u<0.f||u>1.f)return {};
-        const auto q=cross(tvec,ab);
-        const float v=dot(direction,q)*inv;
-        if(v<0.f||u+v>1.f)return {};
-        const float distance=dot(ac,q)*inv;
-        if(!std::isfinite(distance)||distance<=1.e-5f)return {};
-        const auto hit=origin+direction*distance;
-        const float da=length(hit-a),db=length(hit-b),dc=length(hit-c);
-        result.hit=true;
-        result.rayDistance=distance;
-        if(da<=db&&da<=dc){result.vertex=sa;result.worldPosition=a;}
-        else if(db<=dc){result.vertex=sb;result.worldPosition=b;}
-        else{result.vertex=sc;result.worldPosition=c;}
-        return result;
-    }
-    return {};
-}
+        std::span<const std::uint32_t> authorIds={}) noexcept;
 
 } // namespace nemi::vivid

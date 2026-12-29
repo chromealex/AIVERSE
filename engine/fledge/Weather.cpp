@@ -146,7 +146,7 @@ template <class S> void windLoads(std::span<S> out, std::span<const S> bodies, s
 
 template <class S, size_t N, class List> std::array<S, N> numbers(const List& list) {
     std::array<S, N> out{};
-    if (size_t(list.len) == N) std::memcpy(out.data(), list.ptr, sizeof out);
+    if (size_t(list.len) == N) std::memcpy(static_cast<void*>(out.data()), list.ptr, sizeof out);
     return out;
 }
 #define BANKS(b) items(b.banks), items(b.words)

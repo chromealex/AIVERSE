@@ -78,7 +78,9 @@ int main(int argc, char**) {
     std::printf("%d made, %d refused, hash %08x\n", made, refused, hash);
     if (std::getenv("NEMI_TIME")) {
         const auto pixels = normals(512, 512, 40, false);
-        NormalTileInput in{512, 512, pixels};
+        NormalTileInput in;
+        in.width = in.height = 512;
+        in.normalRgba = pixels;
         in.maxIterations = 2048;
         auto start = std::chrono::steady_clock::now();
         const auto spent = [&] {

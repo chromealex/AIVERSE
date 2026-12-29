@@ -35,7 +35,7 @@ Grid::Grid(Settings s):settings(s){
     for(float v:{s.stretchCompliance,s.bendCompliance,s.damping,s.thickness})if(!std::isfinite(v)||v<0)throw std::invalid_argument("cloth material range");
     static_assert(sizeof(Edge)==sizeof(fledge::ClothLink)&&offsetof(Edge,bend)==offsetof(fledge::ClothLink,over));
     const auto points=fledge::clothPoints(traits(s));
-    rest.resize(points.size()/3);std::memcpy(rest.data(),points.data(),points.size()*sizeof(float));
+    rest.resize(points.size()/3);std::memcpy(static_cast<void*>(rest.data()),points.data(),points.size()*sizeof(float));
     const auto links=fledge::clothLinks(traits(s),points);
     edges.resize(links.size());std::memcpy(static_cast<void*>(edges.data()),links.data(),links.size()*sizeof(Edge));
 }

@@ -258,14 +258,6 @@ void Server::Impl::sendPayload(Room& r, Client& c) {
     send(c, encode(p));
 }
 
-bool Server::Impl::filterHostedCommand(Room& r, Member& m, const Command& c, size_t accepted) {
-    const MatchAllocation& a = r.hosted->alloc;
-    const bool typeOk = a.allowedCommands.empty() || std::find(a.allowedCommands.begin(), a.allowedCommands.end(), c.type) != a.allowedCommands.end();
-    if (typeOk && (!a.maxCommandsPerTick || accepted < a.maxCommandsPerTick)) return true;
-    ++m.droppedCommands;
-    return false;
-}
-
 void Server::Impl::hostedUpdate() {
     for (auto it = hostedRooms.begin(); it != hostedRooms.end();) {
         Room* r = room(it->second);

@@ -181,30 +181,78 @@ fn merged(t, over: Tree) -> Tree {
 }
 
 const _HALVES = 134217729.0 // 2^27+1: splits an f64 into two halves of 26 bits
+const _NINE: long = 1000000000
+// From here on a f64 has a long that stands for it, but no long for its half.
+const _WHOLE = 9007199254740992.0
 
-// The number with at most six places after the point, as `%.6f` gives it, but without zeros at the end. `x` is below 2^53/10^6.
-fn decimal(x: f64) -> Tree {
+// The number with at most six places after the point, as `%.6f` gives it, but without zeros at the end.
+fn decimal(x: f64) -> Tree = decimals(x, 6)
+
+fn decimals(x: f64, most: int) -> Tree = literal(places(x, most))
+
+// The same with at most `most` places, from 1 to 9.
+fn places(x: f64, most: int) -> str {
+	var scale = 1
+	for _ in 0..most { scale = scale*10 }
+	let times = f64(scale)
 	let size = abs(x)
-	let product = size*1000000.0
+	let product = size*times
+	if !(product<_WHOLE) { return (x<0.0 ? "-" : "")+_large(size, most) }
 	// What the product lost: `part-0.5` alone would take the wrong side next to a tie.
 	let c = _HALVES*size
 	let high = c-(c-size)
 	let low = size-high
-	let lost = high*1000000.0-product+low*1000000.0
+	let lost = high*times-product+low*times
 	var whole = long(floor(product))
 	let over = product-floor(product)-0.5
 	if over+lost>0.0||over+lost==0.0&&whole%2==1 { whole += 1 }
 	let sign = x<0.0&&whole!=0 ? "-" : ""
-	var rest = int(whole%1000000)
-	let head = sign+str(whole/1000000)
-	if rest==0 { return literal(head) }
-	var digits = 6
+	var rest = int(whole%scale)
+	let head = sign+str(whole/scale)
+	if rest==0 { return head }
+	var digits = most
 	while rest%10==0 {
 		rest = rest/10
 		digits -= 1
 	}
 	let tail = str(rest)
-	return literal(head+"."+slice("000000", 0, digits-len(tail))+tail)
+	return head+"."+slice("000000000", 0, digits-len(tail))+tail
+}
+
+// `places` of a number that is too large for a `long` with these places: with parts of nine digits, the lowest first.
+fn _large(size: f64, most: int) -> str {
+	if size-size!=0.0 { return size==size ? "inf" : "nan" }
+	if size<_WHOLE {
+		let whole = floor(size)
+		let rest = places(size-whole, most)
+		if rest=="1" { return str(long(whole)+1) }
+		return str(long(whole))+slice(rest, 1, len(rest))
+	}
+	var high = size
+	var doublings = 0
+	while high>=_WHOLE {
+		high = high*0.5
+		doublings += 1
+	}
+	let parts = [long(high)%_NINE, long(high)/_NINE]
+	while doublings>0 {
+		let by = min(doublings, 29)
+		doublings -= by
+		var over: long = 0
+		for i in 0..len(parts) {
+			let part = parts[i]*(1<<by)+over
+			parts[i] = part%_NINE
+			over = part/_NINE
+		}
+		if over>0 { push(parts, over) }
+	}
+	while parts[len(parts)-1]==0 { pop(parts) }
+	var out = str(parts[len(parts)-1])
+	for i in 1..len(parts) {
+		let part = str(parts[len(parts)-1-i])
+		out += slice("000000000", 0, 9-len(part))+part
+	}
+	return out
 }
 
 test "a document stays as it was written" {
@@ -224,4 +272,9 @@ test "objects on top of others" {
 
 test "six places" {
 	assert decimal(1.0/3.0).text=="0.333333"&&decimal(-0.0000001).text=="0"&&decimal(-2.05).text=="-2.05"&&decimal(7.0).text=="7"
+	assert places(f64("99999999999999999999"), 5)=="100000000000000000000"&&places(-9007199254740994.0, 1)=="-9007199254740994"
+	assert places(5000000000000.25, 6)=="5000000000000.25"&&places(1099511627776.0, 6)=="1099511627776"
+	assert places(4503599627370495.5, 1)=="4503599627370495.5"&&places(4503599627370497.0, 6)=="4503599627370497"
+	assert places(0.123456789, 9)=="0.123456789"&&places(-1.000000001, 9)=="-1.000000001"
+	assert places(0.3, 5)=="0.3"&&places(1.0000152587890625, 5)=="1.00002"&&places(-0.000001, 5)=="0"&&places(1.0/3.0, 5)=="0.33333"
 }

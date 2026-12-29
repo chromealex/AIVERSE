@@ -1,0 +1,262 @@
+// The regions of a world that runs on several servers (engine/net/shard/WorldShard.h, docs/distributed-world.md): which server owns which
+// region, which one moves when a server has too much to do, who must hear of an entity near a border, what is near a point, and the
+// packets between the servers.
+// GPU-TWIN: exempt, bookkeeping of owners and packets.
+use encoding
+use math
+use real
+use space
+
+const PACKET: u64 = 0x48535641 // "AVSH"
+const HEAD = 31 // mark, contract, from, kind, tick, part, parts, size
+const PART = 1
+const HEARD = 2
+
+// A region with its server, or with the entities in it. Lists are in the order of x, y, z.
+value struct ShardRegion {
+	x: int
+	y: int
+	z: int
+	server: int
+}
+
+// The columns from -reach to reach-1, in strips, or in blocks for a square number of servers.
+fn split(servers, reach: int, out: [ShardRegion]) {
+	let side = int(math.round(math.sqrt(f64(servers))))
+	let width = max(1, reach*2)
+	let blocks = side*side==servers
+	var n = 0
+	for x in -reach..reach {
+		let column = (x+reach)*(blocks ? side : servers)/width
+		for z in -reach..reach {
+			out[n] = ShardRegion { x: x, y: 0, z: z, server: blocks ? (z+reach)*side/width*side+column : column }
+			n += 1
+		}
+	}
+}
+
+fn _before(a: ShardRegion, x, y, z: int) -> bool = a.x!=x ? a.x<x : a.y!=y ? a.y<y : a.z<z
+
+// The place of a region in a sorted list, or -1.
+fn _find(map: [ShardRegion], x, y, z: int) -> int {
+	var first = 0
+	var end = len(map)
+	while first<end {
+		let half = (first+end)/2
+		if _before(map[half], x, y, z) { first = half+1 } else { end = half }
+	}
+	return first<len(map)&&map[first].x==x&&map[first].y==y&&map[first].z==z ? first : -1
+}
+
+fn owner(map: [ShardRegion], x, y, z: int) -> int {
+	let i = _find(map, x, y, z)
+	return i<0 ? 0 : map[i].server
+}
+
+// The region that is worth moving from the server with the most to do to a neighbour. `load`: how many entities each region has.
+// `server` is -1 if nothing is to move.
+fn balance(map: [ShardRegion], load: [ShardRegion], servers: int) -> ShardRegion {
+	let none = ShardRegion { x: 0, y: 0, z: 0, server: -1 }
+	var sum: [long] = array(servers, 0)
+	var regions = array(servers, 0)
+	var total: long = 0
+	for c in load {
+		sum[owner(map, c.x, c.y, c.z)] += c.server
+		total += c.server
+	}
+	for c in map { regions[c.server] += 1 }
+	var heavy = 0
+	for s in 1..servers {
+		if sum[s]>sum[heavy] { heavy = s }
+	}
+	if sum[heavy]*servers*10<=total*11||regions[heavy]<2 { return none }
+	var best = none
+	var peak = sum[heavy]
+	for c in map {
+		if c.server!=heavy { continue }
+		let at = _find(load, c.x, c.y, c.z)
+		let many: long = at<0 ? 0 : load[at].server
+		if many==0 { continue }
+		let beside = [_find(map, c.x+1, 0, c.z), _find(map, c.x-1, 0, c.z), _find(map, c.x, 0, c.z+1), _find(map, c.x, 0, c.z-1)]
+		for s in 0..servers {
+			if s==heavy { continue }
+			var touches = regions[s]==0
+			for b in beside { touches = touches||b>=0&&map[b].server==s }
+			let after = max(sum[heavy]-many, sum[s]+many)
+			if touches&&after<peak {
+				peak = after
+				best = ShardRegion { x: c.x, y: c.y, z: c.z, server: s }
+			}
+		}
+	}
+	return best
+}
+
+// ---- Who must hear of an entity ----
+
+// Where an entity stands and how far a step may look around it, in whole metres.
+value struct ShardStand {
+	x: int
+	z: int
+	low_x: int
+	low_z: int
+	high_x: int
+	high_z: int
+}
+
+fn _floor(a, b: int) -> int = a>=0 ? a/b : -((-a+b-1)/b)
+
+// Gives each entity its region and the server of it, and in `hear` one bit for each server with a region that it can be seen from.
+fn reach(stands: [ShardStand], map: [ShardRegion], size: int, regions: [ShardRegion], hear: [u64]) {
+	var last = ShardRegion { x: 0, y: 0, z: 0, server: owner(map, 0, 0, 0) }
+	for i in 0..len(stands) {
+		let s = stands[i]
+		let x = _floor(s.x, size)
+		let z = _floor(s.z, size)
+		if x!=last.x||z!=last.z { last = ShardRegion { x: x, y: 0, z: z, server: owner(map, x, 0, z) } }
+		regions[i] = last
+		var all: u64 = u64(1)<<last.server
+		let to_x = _floor(s.high_x, size)
+		let to_z = _floor(s.high_z, size)
+		for a in _floor(s.low_x, size)..to_x+1 {
+			for b in _floor(s.low_z, size)..to_z+1 {
+				if a!=x||b!=z { all |= u64(1)<<owner(map, a, 0, b) }
+			}
+		}
+		hear[i] = all
+	}
+}
+
+// ---- What is near a point ----
+
+// Entities by the square of the halo they stand in: a table whose size is a power of two, and for each entity the next one there.
+value struct ShardSquare {
+	x: int
+	z: int
+	first: int // entity, -1: free
+}
+
+// Whole squares, around the end of the numbers for places that no world has.
+fn _square[T: real.Real](x, halo: T) -> int = int((real.floored(x/halo)&0xffffffff^0x80000000)-0x80000000)
+
+fn _mixed(x: int) -> u64 = u64(x)*0x9e3779b97f4a7c15
+
+// `h`: x, mixed.
+fn _slot(table: [ShardSquare], h: u64, x, z: int) -> int {
+	let mask = len(table)-1
+	var i = int(long((h^u64(z)*0xc2b2ae3d27d4eb4f)>>33))&mask
+	while table[i].first>=0&&(table[i].x!=x||table[i].z!=z) { i = i+1&mask }
+	return i
+}
+
+fn squares[T: real.Real](places: [space.Three[T]], halo: T, table: [ShardSquare], next: [int]) {
+	for i in 0..len(table) { table[i] = ShardSquare { x: 0, z: 0, first: -1 } }
+	for k in 0..len(places) {
+		let i = len(places)-1-k
+		let x = _square(places[i].x, halo)
+		let z = _square(places[i].z, halo)
+		let s = _slot(table, _mixed(x), x, z)
+		next[i] = table[s].first
+		table[s] = ShardSquare { x: x, z: z, first: i }
+	}
+}
+
+// Fills `out` with the entities within `radius` of a point, the lowest first, and says how many they are.
+fn near[T: real.Real](places: [space.Three[T]], table: [ShardSquare], next: [int], at: space.Three[T], halo, radius: T, out: [int]) -> int {
+	let x = _square(at.x, halo)
+	let z = _square(at.z, halo)
+	let most = radius*radius
+	var n = 0
+	for a in x-1..x+2 {
+		let h = _mixed(a)
+		for b in z-1..z+2 {
+			var i = table[_slot(table, h, a, b)].first
+			if i<0 { continue }
+			let start = n
+			while i>=0 {
+				let d = space.gap(places[i], at)
+				let far = space.dot(d, d)
+				if far<most||far==most {
+					out[n] = i
+					n += 1
+				}
+				i = next[i]
+			}
+			if start>0&&n>start { _merge(out, start, n) }
+		}
+	}
+	return n
+}
+
+// Two sorted parts of a list become one.
+fn _merge(out: [int], half, end: int) {
+	if out[half-1]<out[half] { return }
+	let right = out[half..end]
+	var a = half-1
+	var b = len(right)-1
+	var to = end-1
+	while b>=0 {
+		if a>=0&&out[a]>right[b] {
+			out[to] = out[a]
+			a -= 1
+		} else {
+			out[to] = right[b]
+			b -= 1
+		}
+		to -= 1
+	}
+}
+
+// ---- Packets between servers ----
+
+value struct ShardWord {
+	contract: u64 // of the rules: servers with others are refused
+	tick: u64
+	from: int
+	kind: int     // PART, HEARD, -1: not ours or damaged
+	part: int
+	parts: int
+	size: int     // of the bytes behind the head
+}
+
+fn _sum(d: [u8], size: int) -> u64 {
+	var h: u64 = 14695981039346656037
+	for i in 0..size { h = (h^u64(d[i]))*1099511628211 }
+	return h
+}
+
+// Puts the head and the sum around the bytes that are there already.
+fn seal(w: ShardWord, out: [u8]) {
+	encoding.put_le(out, 0, PACKET, 4)
+	encoding.put_le(out, 4, w.contract, 8)
+	encoding.put_le(out, 12, u64(w.from), 2)
+	out[14] = w.kind
+	encoding.put_le(out, 15, w.tick, 8)
+	encoding.put_le(out, 23, u64(w.part), 2)
+	encoding.put_le(out, 25, u64(w.parts), 2)
+	encoding.put_le(out, 27, u64(w.size), 4)
+	encoding.put_le(out, HEAD+w.size, _sum(out, HEAD+w.size), 8)
+}
+
+fn open(d: [u8]) -> ShardWord {
+	var w = ShardWord { contract: 0, tick: 0, from: 0, kind: -1, part: 0, parts: 0, size: 0 }
+	let size = len(d)
+	if size<HEAD+8||encoding.get_le(d, 0, 4)!=PACKET||encoding.get_le(d, 27, 4)!=u64(size-HEAD-8)||encoding.get_le(d, size-8, 8)!=_sum(d, size-8) { return w }
+	w.contract = encoding.get_le(d, 4, 8)
+	w.from = int(encoding.get_le(d, 12, 2))
+	w.kind = d[14]
+	w.tick = encoding.get_le(d, 15, 8)
+	w.part = int(encoding.get_le(d, 23, 2))
+	w.parts = int(encoding.get_le(d, 25, 2))
+	w.size = size-HEAD-8
+	return w
+}
+
+// What a server that is at tick `now` does with a packet: 0 nothing, 1 it belongs to another world, 2 the other server has our message
+// of that tick, 3 say again that the tick is done, 4 keep the part.
+fn heard(w: ShardWord, contract, now: u64, servers, me: int) -> int {
+	if w.contract!=contract||w.from>=servers||w.from==me { return 1 }
+	if w.kind==HEARD { return 2 }
+	if w.kind!=PART||w.parts==0||w.part>=w.parts||w.tick>now+1 { return 0 }
+	return w.tick<now ? 3 : 4
+}

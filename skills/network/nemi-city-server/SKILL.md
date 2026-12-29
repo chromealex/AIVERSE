@@ -5,7 +5,7 @@ description: Run a Nemi city world as one persistent server world for many playe
 
 # city-server
 
-Behaviour: `docs/city-server.md`. Code: `engine/net/city/` (`CityNet.h`, `CityMeta.h`, `CityMirror.h`), tool `apps/city`, meta module `engine/meta/ServiceWorld.cpp`, client `apps/client/ClientCity.cpp`. Tests: `nemi_tests city_server`, `nemi_tests city_accounts`, `nemi_meta_service_tests`.
+Behaviour: `docs/city-server.md`. Code: `engine/net/city/` (`CityNet.h`, `CityMeta.h`, `CityMirror.h`), tool `apps/city`, meta module `engine/fledge/meta_people.fdg`, client `apps/client/ClientCity.cpp`. Tests: `nemi_tests city_server`, `nemi_tests city_accounts`, `nemi_meta_service_tests`.
 
 1. Not lockstep and not the actor authority session: the server alone simulates; clients get entities within `radius` (changed ones, standing ones once), incidents, simulation events, premises and the account.
 2. Rules need `"commerce": {"accounts": "external"}`; traffic limits are per player and scale with `trafficPerPlayer` up to `trafficMaxScale`.

@@ -5,8 +5,11 @@
 #include <functional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 #include "engine/core/Fixed.h"
+
+namespace nemi { struct JsonRows; }
 
 namespace nemi::fledge {
 
@@ -25,5 +28,16 @@ std::vector<uint8_t> roadCells(std::span<const S> net, std::span<const std::stri
 template <class S>
 std::vector<S> roadChanged(std::span<const S> net, std::span<const S> order, std::span<const std::string> kinds, std::span<const uint8_t> wet,
                            int wide, std::string& error);
+
+// The kinds of roads in a document of rules "roadTypes" as road_types.row gives them; `texts` gets their names and words. All four throw
+// std::runtime_error with what is wrong with the data.
+template <class S> std::vector<S> roadTypesRow(std::string_view rules, std::vector<std::string>& texts);
+template <class S> std::string roadTypesSaid(std::string_view rules); // the list for the editor, JSON
+
+// The network of a map as road_data.read gives it, and its document again. `lanes`: forward and backward of each kind.
+template <class S>
+std::vector<S> roadNetworkRow(const JsonRows& network, std::span<const std::string_view> kinds, std::span<const int32_t> lanes,
+                              std::vector<std::string>& texts);
+template <class S> std::string roadNetworkText(std::span<const S> row, std::span<const std::string_view> texts);
 
 } // namespace nemi::fledge

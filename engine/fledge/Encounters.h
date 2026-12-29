@@ -81,7 +81,7 @@ template <class S> struct MobRun {
     std::span<S, 4> ways;
     std::span<const int64_t, 5> self;
     std::span<const S, 7> places;
-    EncounterMemory seen, near;
+    EncounterMemory seen, around;
     std::span<int64_t, 2> chance;
 };
 template <class S> bool soundMobs(const MobRules<S>& r);

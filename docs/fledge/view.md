@@ -197,6 +197,57 @@ Effects out of sight are put in order only if there is room left for them. With 
 
 The last two are the price of one call each, for each field and picture; [Fledge PR 89](https://github.com/chromealex/fledge/pull/89) lowers it.
 
+### Volumes of distances and little clouds
+
+`distance_lattice.fdg` has the lattice (`fx_step.fdg` and the gas use it too), `volume_files.fdg` the files SDFB and SPVT and the bricks for
+the GPU. 3000 random and damaged volumes and files gave the same bytes, numbers and messages. Milliseconds, 64 samples a side:
+
+| Work | Before | Now, GCC | Ratio | Ratio with Clang |
+| --- | --- | --- | --- | --- |
+| check the values | 0.23 | 0.06 | 0.26 | 0.19 |
+| cells of gas in a wall | 3.13 | 1.75 | 0.56 | 0.65 |
+| write SDFB | 4.47 | 3.08 | 0.69 | 0.44 |
+| read SDFB | 3.03 | 2.05 | 0.68 | 0.47 |
+| as JSON, 16 a side | 0.55 | 0.37 | 0.68 | 0.66 |
+| write SPVT | 2.46 | 1.06 | 0.43 | 0.28 |
+| read SPVT | 2.16 | 0.72 | 0.33 | 0.27 |
+| bricks | 1.53 | 0.69 | 0.45 | 0.74 |
+
+`digests.crc32` takes eight bytes at a time now, for all who use it.
+
+### Files with the state of particles
+
+`checkpoint_files.fdg` writes, checks and reads SPFX (to look for faults), SPFR (to go on from) and SPFT (a moment of a preview), and makes the
+report and the archive for a report of a fault. 2700 random states, sound and spoiled, and their damaged files gave the same bytes, counts and
+answers. One difference: a number with a point in the report has the fewest digits that name it, so `0.1`, not `0.100000001`.
+Microseconds, 4096 slots:
+
+| Work | Before | Now, GCC | Ratio | Ratio with Clang |
+| --- | --- | --- | --- | --- |
+| check the owned slots | 65.6 | 51.4 | 0.78 | 0.89 |
+| write SPFX | 1308 | 1082 | 0.83 | 0.73 |
+| inspect, reports, archive | 1177 | 407 | 0.35 | 0.30 |
+| write SPFR | 1614 | 1164 | 0.72 | 0.67 |
+| read SPFR | 1246 | 635 | 0.51 | 0.46 |
+| write SPFT | 1163 | 482 | 0.41 | 0.27 |
+| read SPFT | 1187 | 344 | 0.29 | 0.25 |
+
+### Fog of war
+
+`fog_look.fdg` has the named looks, reads the block `fogOfWar` of a game and packs a look for the shaders. `fog_field.fdg` fades and blurs the cells,
+and makes the sheet over the map. `VisibilityLook` is the row itself: C++ gives its memory. 38000 checks of random looks, fields and maps gave the same
+bytes, with GCC and with Clang. Microseconds, 256 by 256 cells:
+
+| Work | Before | Now, GCC | Ratio | Ratio with Clang |
+| --- | --- | --- | --- | --- |
+| nothing changed | 39.7 | 10.7 | 0.27 | 0.45 |
+| fade and blur | 504 | 216 | 0.43 | 0.50 |
+| fade | 295 | 56.3 | 0.19 | 0.24 |
+| sheet | 1544 | 767 | 0.50 | 0.83 |
+| read a look | 0.93 | 1.51 | 1.6 | 1.6 |
+
+A look is read once when a game starts. Its 0.6 us more are the text that carries the values from the C++ `Json` to Fledge; they go when `Json` does.
+
 ### 2D skeletons
 
 12200 random skeletons with every kind of constraint, attachment, curve and animation were read, played, mixed and drawn by the old C++ and

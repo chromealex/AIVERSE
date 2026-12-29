@@ -9,7 +9,7 @@ namespace nemi::fledge {
 
 struct MotionWay {
     std::span<const render::float3> points;
-    std::span<const float> far; // how far each measured place is from the start
+    std::span<const float> lengths; // how far each measured place is from the start
     bool smooth = false, closed = false;
 };
 bool measureWay(const MotionWay& w, std::span<float> to);
@@ -91,7 +91,7 @@ struct MotionAsked {
 };
 struct MotionMiss {
     int32_t kind = 0, which = 0; // 0: of a track, 1: of a key pose, 2: of the root
-    float time = 0, far = 0;
+    float time = 0, off = 0;
     int32_t met = 0;
 };
 // `room` keeps the memory between calls.

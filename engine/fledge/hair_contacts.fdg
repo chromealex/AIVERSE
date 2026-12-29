@@ -1,0 +1,418 @@
+// Strands of hair that push each other away: first their points, then the lines between them.
+use vectors
+
+value struct HairContacts {
+	points, lines: int // whether each is looked at
+	most: int // pairs
+	apart, response, rub, bend: f32
+}
+
+value struct HairReport {
+	pairs, contacts: int
+	spent, good: int // whether some pairs were left out, and whether all places are good
+}
+
+fn nothing() -> HairReport = HairReport { pairs: 0, contacts: 0, spent: 0, good: 1 }
+
+fn failed(r: HairReport) -> HairReport = HairReport { pairs: r.pairs, contacts: r.contacts, spent: r.spent, good: 0 }
+
+fn sum(a, b: HairReport) -> HairReport = HairReport { pairs: a.pairs+b.pairs, contacts: a.contacts+b.contacts, spent: a.spent|b.spent, good: a.good&b.good }
+
+const _MOST_LINES = 16384
+const _MOST_ENTRIES = 524288
+const _MOST_PAIRS: long = 1000000
+
+value struct _Cell {
+	x, y, z: int
+}
+
+value struct _Line {
+	strand, first: int
+}
+
+// What stays the same between two steps.
+struct Room {
+	strands: [int] // of each point, -1 for a root
+	lines: [_Line]
+	push: [vectors.Vec]
+	weight: [f32]
+}
+
+fn room(firsts: [int], c: HairContacts) -> Room {
+	let n = c.points!=0 ? firsts[len(firsts)-1] : 0
+	let r = Room { strands: array(n, -1), lines: [], push: array(n, vectors.up(0.0)), weight: array(n, 0.0) }
+	if n==0 { return r }
+	for i in 0..len(firsts)-1 {
+		for k in firsts[i]+1..firsts[i+1] {
+			r.strands[k] = i
+			if c.lines!=0 { push(r.lines, _Line { strand: i, first: k-1 }) }
+		}
+	}
+	return r
+}
+
+fn _finite(v: vectors.Vec) -> bool = abs(v.x)<=f32(3.4028235e38)&&abs(v.y)<=f32(3.4028235e38)&&abs(v.z)<=f32(3.4028235e38)
+
+fn _near(v: f32) -> bool = abs(v)<=f32(1000000.0)
+
+// The cell of a place; false in `state` when it is too far away.
+fn _cell(p: vectors.Vec, size: f32, state: [bool]) -> _Cell {
+	let x = floor(p.x/size)
+	let y = floor(p.y/size)
+	let z = floor(p.z/size)
+	if !_near(x)||!_near(y)||!_near(z) {
+		state[0] = false
+		return _Cell { x: 0, y: 0, z: 0 }
+	}
+	return _Cell { x: int(x), y: int(y), z: int(z) }
+}
+
+// Numbers for cells in the order x, y, z, with a free cell around.
+value struct _Numbers {
+	tall, deep: long // how many cells there are along y and z
+	x, y, z: int // the first ones
+}
+
+fn _numbers(cells, others: [_Cell]) -> _Numbers {
+	var x = cells[0].x
+	var y0 = cells[0].y
+	var y1 = y0
+	var z0 = cells[0].z
+	var z1 = z0
+	for c in cells {
+		x = min(x, c.x)
+		y0 = min(y0, c.y)
+		z0 = min(z0, c.z)
+	}
+	for c in others {
+		y1 = max(y1, c.y)
+		z1 = max(z1, c.z)
+	}
+	return _Numbers { tall: long(y1-y0+3), deep: long(z1-z0+3), x: x-1, y: y0-1, z: z0-1 }
+}
+
+fn _number(n: _Numbers, x, y, z: int) -> long = (long(x-n.x)*n.tall+long(y-n.y))*n.deep+long(z-n.z)
+
+// Cells that something stands in, in their order, and what stands in them, ascending.
+struct _Filled {
+	keys: [long]
+	starts: [int] // and the end
+	ids: [int]
+}
+
+// `keys` and `ids` have a pair for each entry, the ids of a key ascending.
+fn _fill(keys: [long], ids: [int], many: int) -> _Filled {
+	var most: long = 0
+	for k in keys { most = max(most, k) }
+	let out = _Filled { keys: [], starts: [], ids: array(len(keys), 0) }
+	if most<long(4611686018427387904)/long(many) {
+		for i in 0..len(keys) { keys[i] = keys[i]*long(many)+long(ids[i]) }
+		sort(keys)
+		for i in 0..len(keys) {
+			out.ids[i] = int(keys[i]%long(many))
+			keys[i] = keys[i]/long(many)
+		}
+	} else {
+		// so far apart that a number has no room for both
+		let order = range(0, len(keys))
+		sort_by(order, (a, b) => keys[a]<keys[b]||keys[a]==keys[b]&&ids[a]<ids[b])
+		let sorted = map(order, i => keys[i])
+		for i in 0..len(keys) {
+			out.ids[i] = ids[order[i]]
+			keys[i] = sorted[i]
+		}
+	}
+	for i in 0..len(keys) {
+		if i==0||keys[i]!=keys[i-1] {
+			push(out.keys, keys[i])
+			push(out.starts, i)
+		}
+	}
+	push(out.starts, len(keys))
+	return out
+}
+
+fn _shift(push: vectors.Vec, weight, most: f32) -> vectors.Vec {
+	let by = push*(f32(1.0)/weight)
+	let far = sqrt(vectors.dot(by, by))
+	return far>most ? by*(most/far) : by
+}
+
+// Points of different strands that are too near to each other share the way apart. Roots do not take part.
+fn push_points(r: Room, now, before: [vectors.Vec], c: HairContacts) -> HairReport {
+	let points: [int] = []
+	let cells: [_Cell] = []
+	let state = [true]
+	for k in 0..len(now) {
+		if r.strands[k]<0 { continue }
+		if !_finite(now[k]) { return failed(nothing()) }
+		push(points, k)
+		push(cells, _cell(now[k], c.apart, state))
+	}
+	if !state[0]||len(points)>131072 { return failed(nothing()) }
+	if len(points)==0 { return nothing() }
+	let n = _numbers(cells, cells)
+	let grid = _fill(map(cells, p => _number(n, p.x, p.y, p.z)), range(0, len(points)), len(points))
+	let many = len(grid.keys)
+	// the cells of a point and, side by side, those before and after it along z, in nine rows
+	let rows = array(many*18, 0)
+	for row in 0..9 {
+		let off = (long(row/3-1)*n.tall+long(row%3-1))*n.deep
+		var low = 0
+		var high = 0
+		for i in 0..many {
+			let key = grid.keys[i]+off
+			while low<many&&grid.keys[low]<key-1 { low++ }
+			if high<low { high = low }
+			while high<many&&grid.keys[high]<=key+1 { high++ }
+			rows[i*18+row*2] = grid.starts[low]
+			rows[i*18+row*2+1] = grid.starts[high]
+		}
+	}
+	let home = array(len(points), 0)
+	for i in 0..many {
+		for k in grid.starts[i]..grid.starts[i+1] { home[grid.ids[k]] = i }
+	}
+	let stand = map(grid.ids, i => now[points[i]])
+	let strands = map(grid.ids, i => r.strands[points[i]])
+	let push_by = r.push
+	let weight = r.weight
+	for i in 0..len(points) {
+		push_by[i] = vectors.up(0.0)
+		weight[i] = 0.0
+	}
+	var pairs = 0
+	var contacts = 0
+	var spent = 0
+	let near = c.apart*c.apart
+	for i in 0..len(points) {
+		let p = now[points[i]]
+		let strand = r.strands[points[i]]
+		for row in 0..9 {
+			for k in rows[home[i]*18+row*2]..rows[home[i]*18+row*2+1] {
+				let j = grid.ids[k]
+				if j<=i||strands[k]==strand { continue }
+				if pairs>=c.most {
+					spent = 1
+					break
+				}
+				pairs++
+				let d = stand[k]-p
+				let square = vectors.dot(d, d)
+				if !(square<near) { continue }
+				let far = sqrt(square)
+				let normal = far>f32(1e-7) ? d*(f32(1.0)/far) : (i+j)%2==1 ? vectors.vec(1.0, 0.0, 0.0) : vectors.vec(0.0, 0.0, 1.0)
+				let by = normal*((c.apart-far)*c.response*f32(0.5))
+				push_by[i] = push_by[i]-by
+				push_by[j] = push_by[j]+by
+				weight[i] += 1.0
+				weight[j] += 1.0
+				contacts++
+			}
+			if spent!=0 { break }
+		}
+		if spent!=0 { break }
+	}
+	let report = HairReport { pairs, contacts, spent, good: 1 }
+	if contacts==0 { return report }
+	for i in 0..len(points) {
+		if weight[i]>0.0&&!_finite(now[points[i]]+_shift(push_by[i], weight[i], c.apart)) { return failed(report) }
+	}
+	for i in 0..len(points) {
+		if weight[i]<=0.0 { continue }
+		let by = _shift(push_by[i], weight[i], c.apart)
+		now[points[i]] = now[points[i]]+by
+		before[points[i]] = before[points[i]]+by
+	}
+	return report
+}
+
+value struct _Shares {
+	s, t: f32
+}
+
+fn _part(x: f32) -> f32 = x<0.0 ? f32(0.0) : x>1.0 ? f32(1.0) : x
+
+// How far along each of two lines they are nearest to each other.
+fn _nearest(p0, p1, q0, q1: vectors.Vec) -> _Shares {
+	let u = p1-p0
+	let v = q1-q0
+	let w = p0-q0
+	let a = vectors.dot(u, u)
+	let b = vectors.dot(u, v)
+	let c = vectors.dot(v, v)
+	let d = vectors.dot(u, w)
+	let e = vectors.dot(v, w)
+	let none_left = f32(1e-12)
+	if a<=none_left&&c<=none_left { return _Shares { s: 0.0, t: 0.0 } }
+	if a<=none_left { return _Shares { s: 0.0, t: _part(e/c) } }
+	if c<=none_left { return _Shares { s: _part(-d/a), t: 0.0 } }
+	let det = a*c-b*b
+	var s: f32 = 0.0
+	if det>none_left { s = _part((b*e-c*d)/det) }
+	s = _part((b*_part((b*s+e)/c)-d)/a)
+	return _Shares { s, t: _part((b*s+e)/c) }
+}
+
+// Pairs of lines of different strands that share a cell, as first<<20|second, ascending; none in `state` when there would be too many.
+fn _pairs(r: Room, now: [vectors.Vec], size: f32, state: [bool], spent: [bool]) -> [long] {
+	let lines = r.lines
+	let lows: [_Cell] = []
+	let highs: [_Cell] = []
+	for l in lines {
+		let a = now[l.first]
+		let b = now[l.first+1]
+		push(lows, _cell(vectors.vec(min(a.x, b.x)-size, min(a.y, b.y)-size, min(a.z, b.z)-size), size, state))
+		push(highs, _cell(vectors.vec(max(a.x, b.x)+size, max(a.y, b.y)+size, max(a.z, b.z)+size), size, state))
+		if !state[0] { return [] }
+	}
+	var entries = 0
+	for i in 0..len(lines) {
+		let many = long(highs[i].x-lows[i].x+1)*long(highs[i].y-lows[i].y+1)
+		if many>long(_MOST_ENTRIES)||many*long(highs[i].z-lows[i].z+1)>long(_MOST_ENTRIES-entries) {
+			spent[0] = true
+			return []
+		}
+		entries += int(many)*(highs[i].z-lows[i].z+1)
+	}
+	let n = _numbers(lows, highs)
+	let keys = array(entries, long(0))
+	let ids = array(entries, 0)
+	var at = 0
+	for i in 0..len(lines) {
+		for x in lows[i].x..highs[i].x+1 {
+			for y in lows[i].y..highs[i].y+1 {
+				let row = _number(n, x, y, 0)
+				for z in lows[i].z..highs[i].z+1 {
+					keys[at] = row+long(z)
+					ids[at] = i
+					at++
+				}
+			}
+		}
+	}
+	let grid = _fill(keys, ids, len(lines))
+	let out: [long] = []
+	var met: long = 0
+	for i in 0..len(grid.keys) {
+		let first = grid.starts[i]
+		let end = grid.starts[i+1]
+		let here = long(end-first)
+		if here>1&&here*(here-1)/2>_MOST_PAIRS-met {
+			spent[0] = true
+			return []
+		}
+		let rest = grid.keys[i]/n.deep
+		let z = int(grid.keys[i]%n.deep)+n.z
+		let y = int(rest%n.tall)+n.y
+		let x = int(rest/n.tall)+n.x
+		for k in first..end {
+			let a = grid.ids[k]
+			let low = lows[a]
+			let strand = lines[a].strand
+			for m in k+1..end {
+				let b = grid.ids[m]
+				if lines[b].strand==strand { continue }
+				met++
+				// two lines share many cells, only the first of these gives the pair
+				let other = lows[b]
+				if max(low.x, other.x)==x&&max(low.y, other.y)==y&&max(low.z, other.z)==z { push(out, long(a)<<20|long(b)) }
+			}
+		}
+	}
+	sort(out)
+	return out
+}
+
+fn _add(r: Room, line: _Line, end: int, by: vectors.Vec, share: f32) {
+	let k = line.first+end
+	if share==0.0||r.strands[k]<0 { return }
+	r.push[k] = r.push[k]+by*share*abs(share)
+	r.weight[k] += abs(share)
+}
+
+// Lines of different strands that are too near to each other. When there are too many, nothing is moved.
+fn push_lines(r: Room, now, before: [vectors.Vec], c: HairContacts) -> HairReport {
+	if len(r.lines)>131072 { return failed(nothing()) }
+	for k in 0..len(now) {
+		r.push[k] = vectors.up(0.0)
+		r.weight[k] = 0.0
+		if !_finite(now[k]) { return failed(nothing()) }
+	}
+	let left_out = HairReport { pairs: 0, contacts: 0, spent: 1, good: 1 }
+	if len(r.lines)>_MOST_LINES { return left_out }
+	if len(r.lines)==0 { return nothing() }
+	let state = [true]
+	let spent = [false]
+	let pairs = _pairs(r, now, c.apart, state, spent)
+	if !state[0] { return failed(nothing()) }
+	if spent[0] { return left_out }
+	let most = min(len(pairs), c.most)
+	var contacts = 0
+	for i in 0..most {
+		let first = int(pairs[i]>>20)
+		let second = int(pairs[i]&0xfffff)
+		let p = r.lines[first]
+		let q = r.lines[second]
+		let p0 = now[p.first]
+		let q0 = now[q.first]
+		let near = _nearest(p0, now[p.first+1], q0, now[q.first+1])
+		let d = q0+(now[q.first+1]-q0)*near.t-(p0+(now[p.first+1]-p0)*near.s)
+		let square = vectors.dot(d, d)
+		if !(square<c.apart*c.apart) { continue }
+		let far = sqrt(square)
+		let normal = far>f32(1e-7) ? d*(f32(1.0)/far) : (first+second)%2==1 ? vectors.vec(1.0, 0.0, 0.0) : vectors.vec(0.0, 0.0, 1.0)
+		let depth = (c.apart-far)*c.response
+		let a0 = r.strands[p.first]<0 ? f32(0.0) : f32(1.0)-near.s
+		let b0 = r.strands[q.first]<0 ? f32(0.0) : f32(1.0)-near.t
+		let all = a0*a0+near.s*near.s+b0*b0+near.t*near.t
+		if all<=f32(1e-8) { continue }
+		let by = normal*(depth/all)
+		_add(r, p, 0, by, -a0)
+		_add(r, p, 1, by, -near.s)
+		_add(r, q, 0, by, b0)
+		_add(r, q, 1, by, near.t)
+		contacts++
+	}
+	let report = HairReport { pairs: most, contacts, spent: int(most<len(pairs)), good: 1 }
+	if contacts==0 { return report }
+	for k in 0..len(now) {
+		if r.weight[k]>0.0&&!_finite(now[k]+_shift(r.push[k], r.weight[k], c.apart)) { return failed(report) }
+	}
+	for k in 0..len(now) {
+		if r.weight[k]<=0.0 { continue }
+		let moved = now[k]-before[k]
+		now[k] = now[k]+_shift(r.push[k], r.weight[k], c.apart)
+		before[k] = now[k]-moved*(f32(1.0)-c.rub)
+	}
+	return report
+}
+
+fn _crossed(z: f32) -> [vectors.Vec] = [vectors.vec(-0.04, 0.0, 0.0), vectors.vec(0.04, 0.0, 0.0), vectors.vec(0.0, -0.04, z), vectors.vec(0.0, 0.04, z)]
+
+test "lines that cross push each other away, though their points are far from each other" {
+	let c = HairContacts { points: 1, lines: 1, most: 1024, apart: 0.02, response: 1.0, rub: 0.0, bend: 0.0 }
+	let now = _crossed(0.004)
+	let before = copy(now)
+	let r = room([0, 2, 4], c)
+	assert push_points(r, now, before, c).contacts==0
+	let report = push_lines(r, now, before, c)
+	assert report.good==1&&report.pairs==1&&report.contacts==1
+	assert now[0].z==0.0&&now[1].z<0.0&&now[2].z==f32(0.004)&&now[3].z>f32(0.004)
+	let far = _crossed(0.03)
+	assert push_lines(r, far, before, c).contacts==0
+}
+
+test "the search finds all pairs of points that are near" {
+	let c = HairContacts { points: 1, lines: 0, most: 2000000, apart: 0.1, response: 1.0, rub: 0.0, bend: 0.0 }
+	let now = map(range(0, 600), i => vectors.vec(f32(i*37%101)/f32(100.0), f32(i*53%97)/f32(100.0)-f32(0.5), f32(i*71%89)/f32(100.0)))
+	var near = 0
+	for i in 0..600 {
+		for j in i+1..600 {
+			let d = now[j]-now[i]
+			near += int(i%2==1&&j%2==1&&vectors.dot(d, d)<f32(0.1)*f32(0.1))
+		}
+	}
+	let r = room(map(range(0, 301), i => i*2), c)
+	assert near>100&&push_points(r, now, copy(now), c).contacts==near
+}

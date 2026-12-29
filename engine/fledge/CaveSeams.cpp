@@ -174,7 +174,12 @@ CaveLodPlan planCaveSeamSafeLod(std::vector<CaveLodEntry> entries) {
         const int64_t size = int64_t(e.resolution) * e.spacingCm;
         if (!span) span = size;
         require(size == span && (chunks.empty() || !(ChunkKey3{chunks.back().x, chunks.back().y, chunks.back().z} == e.key)), "Caverns inconsistent LOD chunk");
-        chunks.push_back({.x = e.key.x, .y = e.key.y, .z = e.key.z, .n = int32_t(e.resolution), .size = e.spacingCm});
+        auto& chunk = chunks.emplace_back();
+        chunk.x = e.key.x;
+        chunk.y = e.key.y;
+        chunk.z = e.key.z;
+        chunk.n = int32_t(e.resolution);
+        chunk.size = e.spacingCm;
     }
     const ThreadMemory memory;
     const auto r = nemi_fdg_cave_finest(items(std::span(chunks)));

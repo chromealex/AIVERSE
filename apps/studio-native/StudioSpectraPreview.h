@@ -82,7 +82,7 @@ public:
         if(action=="checkpointFileAppend"){
             if(fileImportPending_||transferId<=0||uint64_t(transferId)!=importLease_.id)return transferStatus("Stale or pending import transfer");
             const auto chunk=input.getStr("chunk");
-            if(chunk.empty()||chunk.size()>65536||chunk.size()%2||importLease_.bytes.size()+chunk.size()/2>spectra::kRestoreCheckpointMaxBytes+sizeof(spectra::TimelineCheckpointHeader))return transferStatus("Invalid checkpoint chunk size");
+            if(chunk.empty()||chunk.size()>65536||chunk.size()%2||importLease_.bytes.size()+chunk.size()/2>spectra::kRestoreCheckpointMaxBytes+spectra::kTimelineCheckpointHeaderBytes)return transferStatus("Invalid checkpoint chunk size");
             if(input["offset"].integer(-1)!=int64_t(importLease_.bytes.size()))return transferStatus("Checkpoint chunk offset mismatch");
             std::string decoded;
             try{decoded=fledge::hexToBytes(chunk);}catch(const std::runtime_error&){return transferStatus("Invalid checkpoint hex");}
