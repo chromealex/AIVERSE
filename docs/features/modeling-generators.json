@@ -4,7 +4,7 @@
   "owner": "studio",
   "changed_paths": [
     "CMakeLists.txt",
-    "apps/editor/core/ModelingGeneratorOps.cpp",
+    "apps/editor/core/ModelPartOps.cpp",
     "apps/editor/core/ModelingOps.cpp",
     "apps/editor/core/ModelingOps.h",
     "apps/studio-native/StudioTools.h",
@@ -81,7 +81,7 @@
       "status": "pass",
       "note": "modeling_generators, modeling_generate (save with name, replace needs expectedRevision), modeling_variants; covered in tests/modeling/modeling.cpp.",
       "evidence": [
-        "apps/editor/core/ModelingGeneratorOps.cpp",
+        "apps/editor/core/ModelPartOps.cpp",
         "tests/modeling/modeling.cpp"
       ]
     },

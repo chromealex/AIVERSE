@@ -117,6 +117,7 @@ use markup_words
 use material_rules
 use mechanic_ops
 use map_strew
+use model_part_ops
 use modeling_ops
 use mods_ops
 use motion_ops
@@ -1727,6 +1728,7 @@ fn _ops(group: str) -> [ops.Op] {
 		"light" => light_ops.table()
 		"light_rules" => light_ops.rules()
 		"modeling" => modeling_ops.table()
+		"modelparts" => model_part_ops.table()
 		"motion" => motion_ops.table()
 		"overlay" => overlay_ops.table()
 		"raid" => raid_ops.table()
