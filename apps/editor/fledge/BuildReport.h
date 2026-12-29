@@ -48,7 +48,7 @@ std::string splitText(const SplitReport& split, const std::string& content); // 
 
 struct PackedFileReport {
     std::string_view path; // of a name that lives until the report is written
-    uint64_t raw = 0, stored = 0;
+    uint64_t whole = 0, stored = 0;
     bool packed = false, copy = false;
 };
 
@@ -60,7 +60,7 @@ struct ChangedFileReport { // by a rule of the game
 struct PackReport {
     std::vector<PackedFileReport> files;
     std::vector<ChangedFileReport> changed;
-    uint64_t raw = 0, packed = 0, copies = 0;
+    uint64_t whole = 0, packed = 0, copies = 0;
     std::string target;
     int level = 0;
 };

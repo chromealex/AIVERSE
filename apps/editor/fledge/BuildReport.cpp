@@ -56,7 +56,7 @@ std::string packJson(const PackReport& pack, const AtlasReport& atlas, const Spl
     std::vector<ChangedFile> changes;
     for (const auto& f : pack.files) {
         names.push_back(given(f.path));
-        files.push_back({int64_t(f.raw), int64_t(f.stored), f.packed, f.copy});
+        files.push_back({int64_t(f.whole), int64_t(f.stored), f.packed, f.copy});
     }
     for (const auto& c : pack.changed) {
         changed.push_back(given(c.path));
@@ -64,7 +64,7 @@ std::string packJson(const PackReport& pack, const AtlasReport& atlas, const Spl
         changes.push_back({int64_t(c.before), int64_t(c.after)});
     }
     const std::string sheets = atlasJson(atlas);
-    std::vector<int64_t> numbers{int64_t(pack.raw), int64_t(pack.packed), int64_t(pack.copies), pack.level};
+    std::vector<int64_t> numbers{int64_t(pack.whole), int64_t(pack.packed), int64_t(pack.copies), pack.level};
     Parts parts;
     GivenTexts sources;
     if (split) {
