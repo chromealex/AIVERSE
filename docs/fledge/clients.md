@@ -817,3 +817,15 @@ the six cube faces, seam crossing and rejection of invalid body IDs.
 On planets it rejects unused body bands before the clamping cell lookup
 and reuses the canonical east, up and south directions. Three tests
 passed in both numeric modes including a cross-face neighbor.
+
+### Planetary GRANULAR fields
+
+Select the Surface gravity adapter at installation. Resolve each enabled
+field's current Transform at the tick, use the local PHYSIS acceleration
+for settlement and preserve the existing mass and source archives.
+Check seam-spanning vertical patches against the native planet fixture.
+
+`process_granular.install` now registers one settlement system in either
+mode. `surface_cell` and `surface_patch` expose the same radial section
+geometry without changing terrain. The planetary checks and the flat
+map save/rollback test passed in both numeric modes.
