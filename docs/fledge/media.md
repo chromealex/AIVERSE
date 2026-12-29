@@ -17,7 +17,7 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 | Messages of a match: layouts, limits, what is refused | `engine/fledge/net_message.fdg` | `engine/net/Protocol.cpp`, `BattleProtocol.cpp` |
 | The encrypted way to a battle server: open parts of packets, numbers seen before, tickets | `engine/fledge/net_secure.fdg` | C++ of `engine/net/SecureUdp.cpp`, `MatchTicket.cpp`, but for sessions, sockets and locks |
 | A bad network for tests and hosts in the local network | `engine/fledge/net_air.fdg`, `net_lan.fdg` | C++ of `engine/net/SimNet.cpp`, `Loopback.cpp`, `LanDiscovery.cpp`, but for queues and sockets |
-| Sounds of blows, scraping and rolling: vibrations of a shape, materials, the force, the resonators | `engine/fledge/contact_modes.fdg`, `contact_sound.fdg` | `engine/audio/contact/ModalShape.cpp` and C++ of `ContactSound.cpp`, but for JSON |
+| Sounds of blows, scraping and rolling: vibrations of a shape, materials, the force, the resonators | `engine/fledge/contact_modes.fdg`, `contact_sound.fdg` | `engine/audio/contact/ModalShape.cpp` and C++ of `ContactSound.cpp` |
 | Speech from text: numbers, stress and sounds in Russian and English, melody, letters of the IPA, shapes of the mouth, the voice | `engine/fledge/speech_words.fdg`, `speech_plan.fdg`, `speech_ipa.fdg`, `speech_voice.fdg` | `engine/audio/speech/SpeechText.cpp`, `SpeechIpa.cpp`, `SpeechRender.cpp` |
 | Objects that a server shows to its clients: layout of the fields, who sees what, snapshots, what is shown between them, the clock | `engine/fledge/replica_layout.fdg`, `replica_server.fdg`, `replica_client.fdg` | C++ of `engine/net/replica/ReplicaServer.cpp`, `ReplicaClient.cpp`, `ReplicaSchema.cpp`, but for messages, input frames and callbacks |
 | Reports of desyncs, traces of checksums and their comparison; the pace of a match with rollback and the offsets after a correction | `engine/fledge/desync.fdg`, `net_pace.fdg` | C++ of `engine/net/lockstep/Desync.cpp`, `TimeTravel.cpp`, `engine/net/Rollback.cpp`, `Smoothing.h`, but for what runs a simulation |
@@ -30,6 +30,7 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 | Sounds of a game from audio.json: which one plays, how loud, limits, settings; the lines that characters speak | `engine/fledge/sound_bank.fdg`, `sound_choice.fdg`, `speech_line.fdg` | C++ of `engine/audio/AudioEngine.cpp`, `SpeechPlayer.cpp`, but for files, handles and devices |
 | Voice chat: what the player set, as text and back, and how loud he is | `engine/fledge/voice_settings.fdg` | C++ of `engine/voice/VoiceChat.cpp`, but for sound, links and speakers |
 | A city on a server: what moves and what stands, what is near each player, all packets, tickets, the hero drawn ahead of the server | `engine/fledge/city.fdg` | C++ of `engine/net/city/CityNet.cpp`, `CityMirror.cpp`, but for the world, accounts and connections |
+| Descriptions of synthetic sounds and contacts in audio.json, the sound of a physics scene, neural voices: their settings, letters, pieces of a line, times | `engine/fledge/synth_file.fdg`, `contact_file.fdg`, `physics_sound.fdg`, `neural_lines.fdg` | C++ of `engine/audio/Synth.cpp`, `contact/ContactSound.cpp`, `contact/PhysicsSound.cpp`, `speech/NeuralVoice.cpp`, but for bodies, streams and the model |
 | The server of matches: its clock, who plays with whom, the seats, ratings after a match | `engine/fledge/match_queue.fdg` | C++ of `engine/net/server/Matchmaker.cpp`, `ServerMatch.cpp`, but for rooms and connections |
 | A player in a headset: steps, turns, jumps along an arc, things held and thrown, panels of the interface under a ray or a finger | `engine/fledge/xr_pose.fdg`, `xr_rig.fdg`, `xr_panel.fdg`, `xr_sim.fdg` | C++ of `engine/xr/XrRig.h`, `XrGrab.h`, `XrTeleport.h`, `XrWorldUi.h`, `XrPanelView.h`, but for entities and drawing |
 | The room that a phone sees: planes, what a ray meets, things kept in place; the camera, its picture, the light and the distances; films of all that; frames of WebXR; what OpenXR is asked for; the player in Studio | `engine/fledge/ar.fdg`, `ar_camera.fdg`, `ar_record.fdg`, `webxr.fdg`, `xr_runtime.fdg`, `xr_tools.fdg`, `places.fdg` | C++ of `engine/xr/ArSession.h`, `ArNativeMapping.h`, `ArProbe.h`, `WebXrProtocol.h`, `XrTools.h`, `XrHaptics.h`, `OpenXrBindings.h`, but for entities and the calls of ARKit, ARCore, WebXR and OpenXR |
@@ -88,7 +89,16 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
   mix comes from the rounding, in the C++ too. It is another one now, and the peak or the friction of these bodies can be louder or
   quieter (0 to 3 % for a blow on a ball, up to 80 % for the very quiet friction of a small capsule).
 - `GPU-TWIN: exempt` for contact: every sample of a resonator needs the one before; an analysis runs once for each shape when it is loaded.
-- Reading "contact" of audio.json stays C++ (`ContactSound.cpp`) until JSON is Fledge, and so does `PhysicsSound.cpp`, which asks the physics.
+- A description of a sound is read in 0.7 µs (C++ 0.08 to 0.24), because `Json` of C++ goes to Fledge as text; its sound takes 90 µs to make. A
+  bank of 40 such sounds loads in the same time (1.00 to 1.02).
+- Numbers of synthetic sounds keep all their digits; the C++ rounded them to 1/65536. Of two equal keys in a description the last one counts,
+  so `{"box": …, "box": …}` is no fault any more.
+- The sound of a physics scene chooses the same blows and streams. 60 rolling bodies take 7.0 µs for each tick (C++ 8.0) without the sound
+  itself, which takes 240 µs for five streams in both.
+- Neural voices: the same numbers for the model and the same times. For a line of 80 letters the numbers take 2.0 µs (C++ 1.6), the times
+  1.0 µs (1.0); the settings of a voice 7.5 µs (7.3). The model then needs some 100 ms. A symbol of a voice has 8 bytes at most; a sound of
+  speech has 4. The change of the graph of Kokoro (`kokoroAngleFix`) stays C++ until the models of `engine/neural` move.
+- A line that a character says again is found in 0.08 µs (C++ 0.14), a long one in 0.19 µs (0.25).
 - Speech: the same sounds, times and samples to the bit with the same C library. A line takes 0.8 times as long to plan as in the C++, the
   table of the voice 0.96 times, the samples 1.01 times.
 - Speech: a value in brackets such as `[rate 1.2]` is a decimal number; `inf`, `nan` and hexadecimal numbers are passed over now.
