@@ -31,6 +31,8 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Goals of a match: zones, a cart, lives, ways out, a bomb, gates, the clock, whom one watches | `objectives.fdg` | the steps in `mechanics/MatchObjectives.h` |
 | Races over checkpoints: laps, order, the wrong way, starting again | `race.fdg` | the step in `mechanics/RaceCourse.h` |
 | Perks: stats, choices, experience, checks of a definition, decks of a battle | `perks.fdg` | the rules in `mechanics/Perks.h`, `BattleDeck.h` |
+| Supports of a structure (FRACTURE), power in a net | `supports.fdg`, `support_graph.fdg` | `world/FractureEcs.h`, `core/GraphSupportCache.h`, `core/GraphPowerAllocation.h` |
+| Processes of the world: ECHO, AETHER, CIRCUIT, CROWD, EVOLVE, GRANULAR, IMPRINT, MORPH, SOCIETY | `processes.fdg` and a file with the name of each | `world/WorldProcesses.h`, `world/*Ecs.h` (their old place in `nemilib/world` leads there) |
 | Statuses of an actor: slow, held, stunned, burning | `status_rules.fdg` | the rules in `mechanics/StatusEffects.h` |
 | When bosses come, what a boss does | `boss_schedule.fdg`, `boss_brain.fdg` | the steps in `mechanics/BossSchedule.h`, `BossEncounter.h` |
 | What characters remember, feel and want | `memories.fdg`, `temper.fdg`, `small_talk.fdg` | `nemilib/BehaviorMemory.h`, `BehaviorPersonality.h`, `BehaviorDialogue.h` |
@@ -247,6 +249,15 @@ scene data and components, as they stand on the ECS and on NEREID.
 
 The small ticks (character, blows, vehicles, drivers, perks, summons) are measured with the compiler of
 https://github.com/chromealex/fledge/pull/86; the one in `generated/VERSION` is a little slower until it is raised.
+
+## Processes of the world
+
+Microseconds for a tick, C++ and Fledge, with 4,000 cells (CROWD 1,500 people, GRANULAR 16 fields of 128 x 128): IMPRINT 2880 and 411, EVOLVE 1015 and 92, SOCIETY 2312 and
+107, CROWD 3005 and 1665, ECHO 3595 and 1226, CIRCUIT 1235 and 164, GRANULAR 2780 and 2345, MORPH 2603 and 541, AETHER 2555 and 860. FRACTURE with 10,000 members at rest
+2065 and 268, with a bond that breaks 2650 and 348; power in a net of 10,000 at rest 1237 and 536. They were slow because each tick sorted copies of all rows and made a
+`std::map` of them; `ecs.row` finds the row at once, and rows are sorted only when their order can be seen in the result and they are not in order already.
+
+A step works on a copy of its rows (`engine/core/Staged.h`), so one that is refused leaves the World as it was.
 
 ## Slow places left for the end of the move
 
