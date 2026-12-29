@@ -318,8 +318,8 @@ static inline S_real_Float f___real_n_8(S_real_Float v0, S_real_Float v1);
 static inline uint8_t f___real_n_9(S_real_Float v0, S_real_Float v1);
 static inline float f_sinf(float v0);
 static inline float f_cosf(float v0);
-static inline float f_tanf(float v0);
-static inline float f_acosf(float v0);
+static inline float f_tanf_math(float v0);
+static inline float f_acosf_math(float v0);
 static inline float f_atan2f_math(float v0, float v1);
 static inline float f_between_view_ground(float v0, float v1, float v2, float v3, float v4, float v5);
 static inline int32_t f_side_view_planet(S_view_planet_Orb * v0);
@@ -956,8 +956,8 @@ return ((uint8_t)tn_lt_f64(t_1, t_2));
 }
 static inline float f_sinf(float v0) { return x_sinf(v0); }
 static inline float f_cosf(float v0) { return x_cosf(v0); }
-static inline float f_tanf(float v0) { return x_tanf(v0); }
-static inline float f_acosf(float v0) { return x_acosf(v0); }
+static inline float f_tanf_math(float v0) { return x_tanf(v0); }
+static inline float f_acosf_math(float v0) { return x_acosf(v0); }
 static inline float f_atan2f_math(float v0, float v1) { return x_atan2f(v0, v1); }
 static inline float f_between_view_ground(float v0, float v1, float v2, float v3, float v4, float v5) {
 if ((v4 >= v5)) {
@@ -1000,8 +1000,8 @@ return t_3;
 static inline S_vec3 f_way_to(int32_t v0, int32_t v1, float v2, float v3) {
 float v4;
 float v5;
-v4 = (f_tanf((((((2.0f) * v2) / ((float)v0)) - (1.0f)) * (0.7853982f))));
-v5 = (f_tanf((((((2.0f) * v3) / ((float)v0)) - (1.0f)) * (0.7853982f))));
+v4 = (f_tanf_math((((((2.0f) * v2) / ((float)v0)) - (1.0f)) * (0.7853982f))));
+v5 = (f_tanf_math((((((2.0f) * v3) / ((float)v0)) - (1.0f)) * (0.7853982f))));
 if ((v1 <= 0)) {
 S_vec3 t_1 = f_shader_new_vec3_float_float_float((1.0f), ((0.0f) - v5), ((0.0f) - v4));
 S_vec3 t_2 = f_unit_view_planet(t_1);
@@ -6939,7 +6939,7 @@ S_vec3 t_2 = f_unit_view_marks(v2);
 v4 = t_2;
 float t_3 = f_shader_fn_dot_vec3_vec3(v3, v4);
 float t_4 = f_limit_view_marks(t_3, (-1.0f), (1.0f));
-v5 = (f_acosf(t_4));
+v5 = (f_acosf_math(t_4));
 float t_5 = f_shader_fn_length_vec3(v1);
 int32_t t_6 = tn_f2i32(((v5 * t_5) * (2.0f)));
 int32_t t_7; if (__builtin_expect(__builtin_add_overflow(t_6, 1, &t_7), 0)) tn_panic(217, 30702305448, 0, 0);

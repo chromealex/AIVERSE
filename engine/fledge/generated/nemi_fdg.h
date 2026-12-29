@@ -6737,6 +6737,92 @@ FL_STATIC_ASSERT(sizeof(PostWork) == 8);
 FL_STATIC_ASSERT(FL_ALIGNOF(PostWork) == 4);
 FL_STATIC_ASSERT(offsetof(PostWork, reads) == 0);
 FL_STATIC_ASSERT(offsetof(PostWork, passes) == 4);
+typedef struct PostScale { uint64_t last; float scale; int32_t slow; int32_t fast; int32_t pause; bool part; bool ready; } PostScale; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(PostScale) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(PostScale) == 8);
+FL_STATIC_ASSERT(offsetof(PostScale, last) == 0);
+FL_STATIC_ASSERT(offsetof(PostScale, scale) == 8);
+FL_STATIC_ASSERT(offsetof(PostScale, slow) == 12);
+FL_STATIC_ASSERT(offsetof(PostScale, fast) == 16);
+FL_STATIC_ASSERT(offsetof(PostScale, pause) == 20);
+FL_STATIC_ASSERT(offsetof(PostScale, part) == 24);
+FL_STATIC_ASSERT(offsetof(PostScale, ready) == 25);
+typedef struct PostSample { double ms; uint64_t done; float target; float least; float most; int32_t priority; bool tight; bool part; } PostSample; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(PostSample) == 40);
+FL_STATIC_ASSERT(FL_ALIGNOF(PostSample) == 8);
+FL_STATIC_ASSERT(offsetof(PostSample, ms) == 0);
+FL_STATIC_ASSERT(offsetof(PostSample, done) == 8);
+FL_STATIC_ASSERT(offsetof(PostSample, target) == 16);
+FL_STATIC_ASSERT(offsetof(PostSample, least) == 20);
+FL_STATIC_ASSERT(offsetof(PostSample, most) == 24);
+FL_STATIC_ASSERT(offsetof(PostSample, priority) == 28);
+FL_STATIC_ASSERT(offsetof(PostSample, tight) == 32);
+FL_STATIC_ASSERT(offsetof(PostSample, part) == 33);
+typedef struct LensWet { float wetness; float age; bool under; } LensWet; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(LensWet) == 12);
+FL_STATIC_ASSERT(FL_ALIGNOF(LensWet) == 4);
+FL_STATIC_ASSERT(offsetof(LensWet, wetness) == 0);
+FL_STATIC_ASSERT(offsetof(LensWet, age) == 4);
+FL_STATIC_ASSERT(offsetof(LensWet, under) == 8);
+typedef struct Underwater { float blend; float red; float green; float blue; float absorption; float depth; float distortion; float scattering; float crossing; float surface; float offset; bool under; } Underwater; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Underwater) == 48);
+FL_STATIC_ASSERT(FL_ALIGNOF(Underwater) == 4);
+FL_STATIC_ASSERT(offsetof(Underwater, blend) == 0);
+FL_STATIC_ASSERT(offsetof(Underwater, red) == 4);
+FL_STATIC_ASSERT(offsetof(Underwater, green) == 8);
+FL_STATIC_ASSERT(offsetof(Underwater, blue) == 12);
+FL_STATIC_ASSERT(offsetof(Underwater, absorption) == 16);
+FL_STATIC_ASSERT(offsetof(Underwater, depth) == 20);
+FL_STATIC_ASSERT(offsetof(Underwater, distortion) == 24);
+FL_STATIC_ASSERT(offsetof(Underwater, scattering) == 28);
+FL_STATIC_ASSERT(offsetof(Underwater, crossing) == 32);
+FL_STATIC_ASSERT(offsetof(Underwater, surface) == 36);
+FL_STATIC_ASSERT(offsetof(Underwater, offset) == 40);
+FL_STATIC_ASSERT(offsetof(Underwater, under) == 44);
+typedef struct UnderBudget { float distortion; float scattering; float crossing; int32_t samples; } UnderBudget; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(UnderBudget) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(UnderBudget) == 4);
+FL_STATIC_ASSERT(offsetof(UnderBudget, distortion) == 0);
+FL_STATIC_ASSERT(offsetof(UnderBudget, scattering) == 4);
+FL_STATIC_ASSERT(offsetof(UnderBudget, crossing) == 8);
+FL_STATIC_ASSERT(offsetof(UnderBudget, samples) == 12);
+typedef struct SunPlace { float x; float y; float strength; } SunPlace; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(SunPlace) == 12);
+FL_STATIC_ASSERT(FL_ALIGNOF(SunPlace) == 4);
+FL_STATIC_ASSERT(offsetof(SunPlace, x) == 0);
+FL_STATIC_ASSERT(offsetof(SunPlace, y) == 4);
+FL_STATIC_ASSERT(offsetof(SunPlace, strength) == 8);
+typedef struct Composed { int32_t does; int32_t more; } Composed; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Composed) == 8);
+FL_STATIC_ASSERT(FL_ALIGNOF(Composed) == 4);
+FL_STATIC_ASSERT(offsetof(Composed, does) == 0);
+FL_STATIC_ASSERT(offsetof(Composed, more) == 4);
+typedef struct PostView { float seconds; float seed; float jitter_x; float jitter_y; float bloom_share; float shaft_red; float shaft_green; float shaft_blue; float gain; int32_t width; int32_t height; int32_t scene_width; int32_t scene_height; int32_t out_width; int32_t level; int32_t has; int32_t table; bool flipped; bool hdr; bool tone; bool straight; bool deep; bool depth; } PostView; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(PostView) == 76);
+FL_STATIC_ASSERT(FL_ALIGNOF(PostView) == 4);
+FL_STATIC_ASSERT(offsetof(PostView, seconds) == 0);
+FL_STATIC_ASSERT(offsetof(PostView, seed) == 4);
+FL_STATIC_ASSERT(offsetof(PostView, jitter_x) == 8);
+FL_STATIC_ASSERT(offsetof(PostView, jitter_y) == 12);
+FL_STATIC_ASSERT(offsetof(PostView, bloom_share) == 16);
+FL_STATIC_ASSERT(offsetof(PostView, shaft_red) == 20);
+FL_STATIC_ASSERT(offsetof(PostView, shaft_green) == 24);
+FL_STATIC_ASSERT(offsetof(PostView, shaft_blue) == 28);
+FL_STATIC_ASSERT(offsetof(PostView, gain) == 32);
+FL_STATIC_ASSERT(offsetof(PostView, width) == 36);
+FL_STATIC_ASSERT(offsetof(PostView, height) == 40);
+FL_STATIC_ASSERT(offsetof(PostView, scene_width) == 44);
+FL_STATIC_ASSERT(offsetof(PostView, scene_height) == 48);
+FL_STATIC_ASSERT(offsetof(PostView, out_width) == 52);
+FL_STATIC_ASSERT(offsetof(PostView, level) == 56);
+FL_STATIC_ASSERT(offsetof(PostView, has) == 60);
+FL_STATIC_ASSERT(offsetof(PostView, table) == 64);
+FL_STATIC_ASSERT(offsetof(PostView, flipped) == 68);
+FL_STATIC_ASSERT(offsetof(PostView, hdr) == 69);
+FL_STATIC_ASSERT(offsetof(PostView, tone) == 70);
+FL_STATIC_ASSERT(offsetof(PostView, straight) == 71);
+FL_STATIC_ASSERT(offsetof(PostView, deep) == 72);
+FL_STATIC_ASSERT(offsetof(PostView, depth) == 73);
 typedef struct PostZone { vec3 at; vec3 half; float radius; float fade; float weight; int32_t priority; int32_t layers; int32_t shape; int32_t flags; int32_t hdr; int32_t first; int32_t count; } PostZone; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(PostZone) == 64);
 FL_STATIC_ASSERT(FL_ALIGNOF(PostZone) == 4);
@@ -19796,6 +19882,15 @@ PostSize nemi_fdg_post_scaled(int32_t width, int32_t height, float scale);
 PostWork nemi_fdg_post_base(void);
 PostWork nemi_fdg_post_work(int32_t kind, bool on, int32_t least, fl_arr_f32 values, fl_str text, int32_t nodes, int32_t level, bool always);
 float nemi_fdg_post_ms(PostWork work, int32_t width, int32_t height, float read_ms, float pass_ms);
+float nemi_fdg_post_scale_step(float scale);
+PostScale nemi_fdg_post_scale_from(float scale);
+PostScale nemi_fdg_post_scale_next(PostScale before, PostSample m);
+LensWet nemi_fdg_post_lens_next(LensWet before, bool under, float seconds, float dry_seconds);
+Underwater nemi_fdg_post_under_next(Underwater before, Underwater want, float seconds);
+float nemi_fdg_post_under_part(float a, float b);
+UnderBudget nemi_fdg_post_under_budget(int32_t level);
+SunPlace nemi_fdg_post_sun_place(fl_arr_f32 view, vec3 sun, float light);
+Composed nemi_fdg_post_compose(fl_arr_f32 to, fl_arr_int kinds, fl_arr_f32 values, fl_arr_f32 view, fl_arr_f32 waves, Underwater water, LensWet wet, PostView f);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_str nemi_fdg_post_devices(fl_arr_int numbers, fl_arr_f32 times);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */

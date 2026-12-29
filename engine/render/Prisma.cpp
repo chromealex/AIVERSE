@@ -1,4 +1,5 @@
 #include "Prisma.h"
+#include "PrismaFrame.h"
 #include "LocalFogData.h"
 #include "PrismaCompositor.h"
 #include <array>
@@ -52,16 +53,7 @@ bool prismaOptIn(const char* key) {
     return flag && std::strcmp(flag, "1") == 0;
 }
 
-// Composite feature bits (also the shader cache key).
-enum : uint32_t {
-    kPfPixelate = 1u << 0, kPfCa = 1u << 1, kPfSharpen = 1u << 2, kPfTilt = 1u << 3, kPfBloom = 1u << 4,
-    kPfShafts = 1u << 5, kPfGrade = 1u << 6, kPfLut = 1u << 7, kPfPosterize = 1u << 8, kPfVignette = 1u << 9,
-    kPfGrain = 1u << 10, kPfFade = 1u << 11, kPfLetterbox = 1u << 12,
-    kPfAutoExposure = 1u << 13,
-    kPfUnderwater = 1u << 14, kPfUnderwaterDepth = 1u << 15, kPfLensWater = 1u << 16, kPfWaterline = 1u << 17,
-    kPfDistort = 1u << 18, kPfHaze = 1u << 19, kPfShock = 1u << 20, kPfFlare = 1u << 21, kPfDirtTex = 1u << 22,
-    kPfStreaks = 1u << 23, kPfHalation = 1u << 24,
-};
+// Names of the bits of the last pass (PrismaDoes), also the shader cache key.
 const char* kPfNames[] = {"PF_PIXELATE", "PF_CA", "PF_SHARPEN", "PF_TILT", "PF_BLOOM", "PF_SHAFTS", "PF_GRADE",
                           "PF_LUT", "PF_POSTERIZE", "PF_VIGNETTE", "PF_GRAIN", "PF_FADE", "PF_LETTERBOX", "PF_AUTO_EXPOSURE", "PF_UNDERWATER", "PF_UNDERWATER_DEPTH", "PF_LENS_WATER", "PF_WATERLINE",
                           "PF_DISTORT", "PF_HAZE", "PF_SHOCK", "PF_FLARE", "PF_DIRT_TEX", "PF_STREAKS", "PF_HALATION"};
@@ -145,11 +137,6 @@ struct VirtualTriangleReceiverTemporalUniforms {
     float4 page{};
 };
 static_assert(sizeof(VirtualTriangleReceiverTemporalUniforms)==3216u);
-struct CompositeU {
-    float px[4], grade0[4], grade1[4], lift[4], gamma[4], gain[4], filt[4], vig[4], bloom[4], shafts[4], tilt[4], fade[4], lut[4], lbox[4], graphFrame[4], underwater0[4], underwater1[4], underwater2[4], inverseViewProj0[4], inverseViewProj1[4], inverseViewProj2[4], inverseViewProj3[4], underwaterCamera[4], lensWater0[4], lensWater1[4], lensWater2[4], waterline0[4], waterline1[4];
-    // 2026-11-22: lensDistortion, heatHaze + shockwaves, lensFlare (+ dirt), anamorphicStreaks, halation.
-    float distort0[4], distort1[4], haze[4], shock0[4], shock1[4], shock2[4], shock3[4], shockS[4], flare[4], streaks[4], halation[4];
-};
 // Shared uniform block Space of shaders/post.fdg.
 struct ExtraU {
     float px[4], p0[4], p1[4], p2[4], p3[4];
@@ -2426,12 +2413,12 @@ Prisma::Target Prisma::runCompositor(Sized& sized, Target scene, const PrismaCom
         put(u.p0, cmd.op == Op::BlurY ? 0.f : cmd.amount,
             cmd.op == Op::BlurY ? cmd.amount : cmd.op == Op::Bright ? 0.5f : 0.f, 0, 0);
         if (cmd.op == Op::ShaderGraph) {
-            CompositeU uniforms{};
-            put(uniforms.px, 1.f / input.w, 1.f / input.h, flip, 0);
+            PrismaComposeRows uniforms{};
+            put(uniforms.rows[0], 1.f / input.w, 1.f / input.h, flip, 0);
             const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
             if (graphEpoch_ < 0) graphEpoch_ = now;
-            uniforms.graphFrame[0] = float(now - graphEpoch_);
-            draw(sized, output, pipelines[id], &uniforms, sizeof uniforms, {{0,input.tex}},
+            uniforms.rows[14][0] = float(now - graphEpoch_); // FRAME of post_frame.fdg
+            draw(sized, output, pipelines[id], uniforms.rows, sizeof uniforms.rows, {{0,input.tex}},
                  {images[id].data(), cmd.textures.size()});
         } else if (cmd.op == Op::Add)
             draw(sized, output, pipelines[id], &u, sizeof u, {{0, input.tex}, {1, resources[pass.reads[1]].tex}});
@@ -4477,32 +4464,13 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     float shaftColor[3] = {0, 0, 0};
     const PrismaEffect* shafts = find(PrismaType::SunShafts);
     if (shafts && program(kShaftsPre).valid() && program(kShafts).valid()) {
-        const float3 sd = normalize(f.lighting.sunDir);
-        const float4 c = f.viewProj * float4{sd.x, sd.y, sd.z, 0.0f};   // direction: the sun at infinity
-        float nx = 0, ny = 0;
-        bool placed = false;
-        if (c.w > 1e-4f && std::max(std::fabs(c.x / c.w), std::fabs(c.y / c.w)) < 1.3f) { nx = c.x / c.w; ny = c.y / c.w; placed = true; }
-        else {
-            const mat4 inv = f.viewProj.inverse();
-            const float4 m = inv * float4{0, 0, 0.5f, 1};
-            if (std::fabs(m.w) > 1e-6f) {
-                const float3 p0{m.x / m.w, m.y / m.w, m.z / m.w};
-                const float3 p1 = p0 + sd * std::max(1.0f, length(p0 - f.cameraPos) * 0.25f);
-                const float4 a0 = f.viewProj * float4{p0.x, p0.y, p0.z, 1}, a1 = f.viewProj * float4{p1.x, p1.y, p1.z, 1};
-                if (a0.w > 1e-4f && a1.w > 1e-4f) {
-                    float dx = a1.x / a1.w - a0.x / a0.w, dy = a1.y / a1.w - a0.y / a0.w;
-                    const float l = std::sqrt(dx * dx + dy * dy);
-                    if (l > 1e-5f) { nx = dx / l * 1.35f; ny = dy / l * 1.35f; placed = true; }
-                }
-            }
-        }
-        // a sun far outside the frustum to the side fades out instead of streaking from the screen edge (#477)
-        const float vis = placed ? std::clamp(f.lighting.sunIntensity, 0.0f, 1.0f) * std::clamp(sd.y * 4.0f + 0.2f, 0.0f, 1.0f) *
-                                   shaftsOffscreenFade(c.x, c.y, c.w) : 0.0f;
+        const PrismaSunPlace sun = prismaSunPlace(f.viewProj, inverseViewProjFrame, f.cameraPos, f.lighting.sunDir, f.lighting.sunIntensity);
+        const float vis = sun.strength;
         {
             if (vis > 0.01f) {
                 const ShaftsPlan plan = shaftsPlan(quality_);
-                float sx = nx * 0.5f + 0.5f, sy = ny * 0.5f + 0.5f;
+                const float sx = sun.x;
+                float sy = sun.y;
                 if (flip > 0.5f) sy = 1.0f - sy;
                 const Target a = target(set, kShaft0, w / plan.div, h / plan.div), b = target(set, kShaft1, w / plan.div, h / plan.div);
                 SimpleU u{};
@@ -4673,16 +4641,16 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     }
     dev.setGpuPassLabel("post.composite");
     // ---- composite into the caller's pass (left open)
-    CompositeU u{};
+    PrismaComposeInput last{};
     const double now=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
     if(graphEpoch_<0)graphEpoch_=now;
-    u.graphFrame[0]=float(now-graphEpoch_);
+    last.seconds=float(now-graphEpoch_);
     // If a temporal pass fails AFTER jittered scene encoding, present the
     // current frame at stable pixel coordinates. This cancellation does not
     // require an extra target or GPU flush and keeps the HUD untouched.
     if (!temporalResolved && (fallbackJitter.x!=0 || fallbackJitter.y!=0)) {
-        u.graphFrame[2]=fallbackJitter.x;
-        u.graphFrame[3]=fallbackJitter.y;
+        last.jitterX=fallbackJitter.x;
+        last.jitterY=fallbackJitter.y;
         stats_.temporalFallback=true;
     }
     stats_.adaptiveResolution=adaptiveViews_.count(viewId_)!=0;
@@ -4708,233 +4676,38 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         (outW > w || outH > h) && program(kFsrEasu).valid() && program(kFsrRcas).valid();
     const int compW = fsrUp ? w : outW, compH = fsrUp ? h : outH;
     stats_.spatialUpscaled = fsrUp;
-    uint32_t mask = 0;
-    put(u.px, 1.0f / float(compW), 1.0f / float(compH), flip, seed);
-    put(u.grade1, 1, 1, 1, 1);
-    put(u.gamma, 1, 1, 1, 0.5f);
-    put(u.gain, 1, 1, 1, 0);
-    put(u.grade0, 0, 1, 1, 8);
     const bool liveToneMapping=liveTuning_.outputToneMapping(viewId_,f.lighting.tonemap);
-    put(u.filt, hdrFrame_ ? 1.0f : 0.0f, liveToneMapping ? 1.0f : 0.0f, 1, 1);
-    for (auto* e : active) {
-        switch (e->type) {
-        case PrismaType::Pixelate: mask |= kPfPixelate; u.grade1[3] = std::max(1.0f, e->get("size")); break;
-        case PrismaType::ChromaticAberration: mask |= kPfCa; u.vig[3] = e->get("intensity"); break;
-        case PrismaType::Sharpen: mask |= kPfSharpen; u.bloom[3] = e->get("amount"); break;
-        case PrismaType::TiltShift:
-            if (tiltTex.valid()) { mask |= kPfTilt; put(u.tilt, e->get("focus"), e->get("width"), e->get("falloff"), 0); }
-            break;
-        case PrismaType::Bloom:
-            if (bloomTex.valid()) {
-                mask |= kPfBloom;
-                const float* t = e->color("tint");
-                const float k = e->get("intensity") / std::max(bloomNorm, 1.0f);
-                for (int i = 0; i < 3; ++i) u.bloom[i] = t[i] * k;
-            }
-            break;
-        case PrismaType::SunShafts:
-            if (shaftTex.valid()) { mask |= kPfShafts; for (int i = 0; i < 3; ++i) u.shafts[i] = shaftColor[i]; }
-            break;
-        case PrismaType::ColorGrade: {
-            mask |= kPfGrade;
-            const float exposure = std::exp2(e->get("exposure"));
-            const float ex = hdrFrame_ ? 1.0f : exposure;
-            if (hdrFrame_) u.filt[2] = exposure;
-            const float t = e->get("temperature"), ti = e->get("tint");
-            const float* fl = e->color("filter");
-            const float wb[3] = {1.0f + 0.25f * t + 0.1f * ti, 1.0f - 0.2f * ti, 1.0f - 0.25f * t + 0.1f * ti};
-            for (int i = 0; i < 3; ++i) u.grade1[i] = ex * wb[i] * fl[i];
-            const float* li = e->color("lift");
-            const float* ga = e->color("gamma");
-            const float* gn = e->color("gain");
-            for (int i = 0; i < 3; ++i) { u.lift[i] = li[i]; u.gamma[i] = 1.0f / std::max(ga[i], 0.05f); u.gain[i] = gn[i]; }
-            u.grade0[1] = e->get("contrast");
-            u.grade0[2] = e->get("saturation");
-            break;
-        }
-        case PrismaType::Lut:
-            if (const Lut* l = lut(e->text)) { mask |= kPfLut; u.lut[0] = float(l->n); u.lut[1] = e->get("flipY"); u.shafts[3] = e->get("intensity"); }
-            break;
-        case PrismaType::Posterize: mask |= kPfPosterize; u.grade0[3] = std::max(2.0f, e->get("levels")); break;
-        case PrismaType::Vignette: {
-            mask |= kPfVignette;
-            u.lift[3] = e->get("intensity");
-            u.gamma[3] = e->get("softness");
-            const float* c = e->color("color");
-            for (int i = 0; i < 3; ++i) u.vig[i] = c[i];
-            break;
-        }
-        case PrismaType::Grain:
-            mask |= kPfGrain;
-            u.gain[3] = e->get("intensity");
-            u.filt[3] = std::max(1.0f, e->get("size"));
-            if (e->get("animated") < 0.5f) u.px[3] = 0;
-            break;
-        case PrismaType::Fade: { mask |= kPfFade; const float* c = e->color("color"); put(u.fade, c[0], c[1], c[2], e->get("amount")); break; }
-        case PrismaType::Letterbox: { mask |= kPfLetterbox; const float* c = e->color("color"); put(u.lbox, c[0], c[1], c[2], e->get("amount")); break; }
-        case PrismaType::LensFlare:
-            if (flareTex.valid()) {
-                mask |= kPfFlare;
-                const float* t = e->color("tint");
-                const float k = e->get("intensity");
-                put(u.flare, t[0] * k, t[1] * k, t[2] * k, e->get("dirt"));
-                if (!e->text.empty() && imageTexture(e->text).valid()) mask |= kPfDirtTex;
-            }
-            break;
-        case PrismaType::AnamorphicStreaks:
-            if (streakTex.valid()) {
-                mask |= kPfStreaks;
-                const float* t = e->color("tint");
-                const float k = e->get("intensity");
-                put(u.streaks, t[0] * k, t[1] * k, t[2] * k, 0);
-            }
-            break;
-        case PrismaType::Halation:
-            if (haloTex.valid()) {
-                mask |= kPfHalation;
-                const float* t = e->color("tint");
-                const float k = e->get("intensity");
-                put(u.halation, t[0] * k, t[1] * k, t[2] * k, 0);
-            }
-            break;
-        case PrismaType::LensDistortion: {
-            const bool any = std::fabs(e->get("distortion")) > 1e-4f || e->get("panini") > 1e-4f ||
-                             std::fabs(e->get("scale") - 1.0f) > 1e-4f || e->get("chromatic") > 1e-4f;
-            if (!any) break;
-            mask |= kPfDistort;
-            // Half-FOV tangents from the frame's inverse view-projection (orthographic: 1).
-            float tanX = 1.0f, tanY = 1.0f;
-            if (!f.orthographic) {
-                const float nz = dev.info().clipDepthZeroToOne ? 0.0f : -1.0f;
-                auto dirAt = [&](float x, float y) {
-                    const float4 a = inverseViewProjFrame * float4{x, y, nz, 1};
-                    const float4 b = inverseViewProjFrame * float4{x, y, 1, 1};
-                    if (std::fabs(a.w) < 1e-8f || std::fabs(b.w) < 1e-8f) return float3{0, 0, 0};
-                    return normalize(float3{b.x / b.w - a.x / a.w, b.y / b.w - a.y / a.w, b.z / b.w - a.z / a.w});
-                };
-                const float3 c = dirAt(0, 0), rx = dirAt(1, 0), uy = dirAt(0, 1);
-                const float cx = std::clamp(dot(c, rx), -1.0f, 1.0f), cy = std::clamp(dot(c, uy), -1.0f, 1.0f);
-                if (cx > 0.05f && cx < 0.99999f) tanX = std::tan(std::acos(cx));
-                if (cy > 0.05f && cy < 0.99999f) tanY = std::tan(std::acos(cy));
-            }
-            float lensScale = e->get("scale");
-            if (e->get("autoScale") > 0.5f) lensScale = std::clamp(std::max(lensScale, prismaLensAutoScale(e->get("distortion"))), 0.5f, 2.0f);
-            put(u.distort0, e->get("distortion"), e->get("panini"), lensScale, float(compW) / float(compH));
-            put(u.distort1, tanX, tanY, e->get("chromatic"), 0);
-            break;
-        }
-        case PrismaType::HeatHaze: {
-            if (e->get("amplitude") > 1e-4f) {
-                mask |= kPfHaze;
-                put(u.haze, e->get("amplitude") * float(compW) / float(std::max(1, outW)), e->get("scale"),
-                    e->get("speed"), e->get("screenTop"));
-            }
-            const auto waves = shockwaves_.find(viewId_);
-            if (waves == shockwaves_.end() || e->get("shockwaveStrength") <= 0) break;
-            float* slots[4] = {u.shock0, u.shock1, u.shock2, u.shock3};
-            int n = 0;
-            const float aspect = float(compW) / float(compH);
-            for (const auto& wave : waves->second) {
-                if (n >= 4) break;
-                const float4 c = f.viewProj * float4{wave.position.x, wave.position.y, wave.position.z, 1};
-                if (c.w <= 1e-4f) continue;
-                const float sx = c.x / c.w * 0.5f + 0.5f, sy = c.y / c.w * 0.5f + 0.5f;
-                // Ring radius on screen: project a point offset sideways from the view ray.
-                float3 viewDir = wave.position - f.cameraPos;
-                const float len = length(viewDir);
-                viewDir = len > 1e-5f ? viewDir * (1.0f / len) : float3{0, 0, -1};
-                float3 side = cross(viewDir, float3{0, 1, 0});
-                if (length(side) < 1e-3f) side = cross(viewDir, float3{1, 0, 0});
-                side = normalize(side);
-                const float3 edge = wave.position + side * wave.radius;
-                const float4 ce = f.viewProj * float4{edge.x, edge.y, edge.z, 1};
-                if (ce.w <= 1e-4f) continue;
-                const float ex = ce.x / ce.w * 0.5f + 0.5f - sx, ey = ce.y / ce.w * 0.5f + 0.5f - sy;
-                const float radiusUv = std::sqrt(ex * ex * aspect * aspect + ey * ey);
-                if (!(radiusUv > 1e-4f) || radiusUv > 4.0f) continue;
-                put(slots[n], sx, sy, radiusUv, radiusUv * std::max(wave.thickness, 0.01f) / std::max(wave.radius, 0.01f));
-                const float k = std::clamp(wave.strength, 0.0f, 1.0f) * e->get("shockwaveStrength") * 0.03f;
-                u.shockS[n] = k;
-                ++n;
-            }
-            if (n > 0) mask |= kPfShock;
-            break;
-        }
-        default: break;
-        }
-    }
-    // Fixed cinematic EV is a scene-linear multiplier in the existing
-    // final HDR composite, BEFORE ACES/sRGB/grade/LUT/Shader Graph.
-    // No exposure history, sampled texture, extra sampler or pipeline
-    // variant is needed. ColorGrade's artistic exposure composes with it.
-    if (manualSelected) u.filt[2] *= std::exp2(manualEV);
-    // Camera at the surface: split frame along the waterline (lensWater
-    // "waterline"). Underwater optics then apply at full strength below the
-    // line only, instead of tinting the whole screen by the soft blend.
-    const auto* lensEffect=find(PrismaType::LensWater);
-    const bool waterline=lensEffect && lensEffect->get("waterline")>.5f &&
-        underwater_.blend>0.001f && quality_!=PrismaQuality::Off;
-    if(underwater_.blend>0.001f && quality_!=PrismaQuality::Off) {
-        mask|=kPfUnderwater;
-        put(u.underwater0,underwater_.tintR,underwater_.tintG,
-            underwater_.tintB,waterline?1.f:underwater_.blend);
-        const auto budget=prismaUnderwaterBudget(quality_);
-        put(u.underwater1,underwater_.absorption,
-            underwater_.depthMetres,
-            underwater_.distortion*budget.distortion,
-            underwater_.scattering*budget.scattering);
-        put(u.underwater2,budget.crossing,budget.scattering,
-            float(budget.samples),underwater_.surfaceOffset);
-        u.graphFrame[1]=underwater_.crossing*budget.crossing;
-        ++stats_.effects;
-    }
-    if(waterline) {
-        mask|=kPfWaterline;
-        const float lensScale=float(w)/std::max(1,compW);
-        put(u.waterline0,underwater_.surfaceOffset,lensEffect->get("waveHeight"),
-            lensEffect->get("waveLength"),lensEffect->get("waveSpeed"));
-        put(u.waterline1,lensEffect->get("meniscus")*lensScale,lensEffect->get("lensDistance"),
-            lensEffect->get("glint"),dev.info().clipDepthZeroToOne?1.f:0.f);
-        const auto inv=f.viewProj.inverse();
-        for(int n=0;n<4;++n) {
-            float* dst=n==0?u.inverseViewProj0:n==1?u.inverseViewProj1:
-                       n==2?u.inverseViewProj2:u.inverseViewProj3;
-            for(int j=0;j<4;++j)dst[j]=inv.m[n*4+j];
-        }
-        put(u.underwaterCamera,f.cameraPos.x,f.cameraPos.y,
-            f.cameraPos.z,dev.info().clipDepthZeroToOne?1.f:0.f);
-    }
-    if(const auto* effect=find(PrismaType::LensWater)) {
-        const auto it=lensWaterViews_.find(viewId_);
-        // Dry camera: whole lens wet. At the surface (waterline) the emerged
-        // part already carries drops; the shader masks the covered part.
-        if(it!=lensWaterViews_.end()&&(!it->second.submerged||waterline)&&it->second.wetness>0&&effect->get("amount")>0){
-            mask|=kPfLensWater;
-            const float lensScale=float(w)/std::max(1,compW);
-            put(u.lensWater0,effect->get("amount")*it->second.wetness,effect->get("dropSize")*lensScale,effect->get("density"),effect->get("distortion")*lensScale);
-            put(u.lensWater1,effect->get("flowSpeed")*lensScale,it->second.age,effect->get("film"),float(h)*compW/(float(std::max(1,compH))*std::max(1,w)));
-            put(u.lensWater2,effect->get("streaks"),effect->get("glint"),effect->get("sheetTime"),effect->get("sheet"));
-            ++stats_.effects;
-        }
-    }
     const auto* graphEffect = find(PrismaType::ShaderGraph);
     // Depth sampling is enabled only after the scene pass has ended.
     // ShaderGraph owns tex5+, so avoid conflicting with its inputs.
     const auto depthTex=depthFor(set,w,h);
-    const bool depthSafe=(mask & kPfUnderwater) &&
-        quality_>=PrismaQuality::Medium && !graphEffect &&
-        depthTex.valid() && depthTex != out.depthTarget;
-    if(depthSafe) {
-        mask |= kPfUnderwaterDepth;
-        const auto inv=f.viewProj.inverse();
-        for(int n=0;n<4;++n) {
-            float* dst=n==0?u.inverseViewProj0:n==1?u.inverseViewProj1:
-                       n==2?u.inverseViewProj2:u.inverseViewProj3;
-            for(int j=0;j<4;++j)dst[j]=inv.m[n*4+j];
-        }
-        put(u.underwaterCamera,f.cameraPos.x,f.cameraPos.y,
-            f.cameraPos.z,dev.info().clipDepthZeroToOne?1.f:0.f);
-    }
+    last.effects = active;
+    if (const auto waves = shockwaves_.find(viewId_); waves != shockwaves_.end()) last.waves = waves->second;
+    last.water = underwater_;
+    if (const auto it = lensWaterViews_.find(viewId_); it != lensWaterViews_.end()) last.lens = it->second;
+    last.viewProj = f.viewProj;
+    last.inverse = inverseViewProjFrame;
+    last.camera = f.cameraPos;
+    last.shafts = {shaftColor[0], shaftColor[1], shaftColor[2]};
+    last.seed = seed;
+    last.bloomShare = bloomNorm;
+    // Fixed cinematic EV is a scene-linear multiplier in the existing final HDR composite, BEFORE ACES/sRGB/grade/LUT/Shader Graph.
+    // ColorGrade's artistic exposure composes with it.
+    last.gain = manualSelected ? std::exp2(manualEV) : 1.0f;
+    last.width = compW, last.height = compH, last.sceneWidth = w, last.sceneHeight = h, last.outWidth = outW;
+    last.quality = quality_;
+    last.has = (tiltTex.valid() ? kHasTilt : 0) | (bloomTex.valid() ? kHasBloom : 0) | (shaftTex.valid() ? kHasShafts : 0) |
+               (flareTex.valid() ? kHasFlare : 0) | (streakTex.valid() ? kHasStreaks : 0) | (haloTex.valid() ? kHasHalation : 0);
+    if (flareTex.valid())
+        if (const auto* e = find(PrismaType::LensFlare); e && !e->text.empty() && imageTexture(e->text).valid()) last.has |= kHasDirt;
+    if (const auto* e = find(PrismaType::Lut))
+        if (const Lut* l = lut(e->text)) last.tableSide = l->n;
+    last.flipped = flip > 0.5f, last.hdr = hdrFrame_, last.tone = liveToneMapping, last.orthographic = f.orthographic;
+    last.depthZeroToOne = dev.info().clipDepthZeroToOne;
+    last.depthReadable = depthTex.valid() && depthTex != out.depthTarget;
+    PrismaComposeRows u = composePrisma(last);
+    uint32_t mask = u.does;
+    stats_.effects += u.waterEffects;
     const Json* graphData = graphEffect ? &graphEffect->shaderGraph : nullptr;
     // Serialize the graph once per frame; every composite() lookup below
     // reuses this key instead of dumping the JSON again.
@@ -5052,7 +4825,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     if (pipe.valid()) {
         dev.setPipeline(pipe);
         dev.setVertexBuffer(triangle_);
-        dev.setUniforms(0, &u, sizeof u);
+        dev.setUniforms(0, u.rows, sizeof u.rows);
         dev.setTexture(0, src.tex);
         dev.setTexture(1, bloomTex.valid() ? bloomTex : black_);
         dev.setTexture(2, tiltTex.valid() ? tiltTex : black_);

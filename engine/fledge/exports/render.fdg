@@ -68,6 +68,7 @@ use pose_rules as rules
 use pose_search as motion
 use post_cost
 use post_effects
+use post_frame
 use post_settings
 use post_volumes
 use quality_steps
@@ -2665,6 +2666,28 @@ fn _post_settings(kind: int, on: bool, least: int, values: [f32], text: str) -> 
 
 @export(nemi_fdg_post_ms) fn post_ms(work: post_cost.PostWork, width, height: int, read_ms, pass_ms: f32) -> f32 {
 	return post_cost.ms(work, width, height, read_ms, pass_ms)
+}
+
+@export(nemi_fdg_post_scale_step) fn post_scale_step(scale: f32) -> f32 { return post_frame.step_of(scale) }
+
+@export(nemi_fdg_post_scale_from) fn post_scale_from(scale: f32) -> post_frame.PostScale { return post_frame.scale_from(scale) }
+
+@export(nemi_fdg_post_scale_next) fn post_scale_next(before: post_frame.PostScale, m: post_frame.PostSample) -> post_frame.PostScale { return post_frame.scale_next(before, m) }
+
+@export(nemi_fdg_post_lens_next) fn post_lens_next(before: post_frame.LensWet, under: bool, seconds, dry_seconds: f32) -> post_frame.LensWet {
+	return post_frame.lens_next(before, under, seconds, dry_seconds)
+}
+
+@export(nemi_fdg_post_under_next) fn post_under_next(before, want: post_frame.Underwater, seconds: f32) -> post_frame.Underwater { return post_frame.under_next(before, want, seconds) }
+
+@export(nemi_fdg_post_under_part) fn post_under_part(a, b: f32) -> f32 { return post_frame.under_part(a, b) }
+
+@export(nemi_fdg_post_under_budget) fn post_under_budget(level: int) -> post_frame.UnderBudget { return post_frame.under_budget(level) }
+
+@export(nemi_fdg_post_sun_place) fn post_sun_place(view: [f32], sun: vec3, light: f32) -> post_frame.SunPlace { return post_frame.sun_place(view, sun, light) }
+
+@export(nemi_fdg_post_compose) fn post_compose(to: [f32], kinds: [int], values, view, waves: [f32], water: post_frame.Underwater, wet: post_frame.LensWet, f: post_frame.PostView) -> post_frame.Composed {
+	return post_frame.compose(to, kinds, values, view, waves, water, wet, f)
 }
 
 // The name and the label of each class of devices, then its three sizes and its two times.

@@ -354,7 +354,7 @@ static tn_arr * f_tile_view_shores(int32_t v0, int32_t v1);
 static tn_arr * f_shore_mesh(tn_arr * v0, tn_arr * v1, tn_arr * v2, tn_arr * v3, tn_arr * v4, tn_arr * v5, void * v6, uint8_t v7, float v8, float v9, void * v10, void * v11, void * v12);
 static inline double f_round(double v0);
 static inline float f_sinf(float v0);
-static inline float f_tanf(float v0);
+static inline float f_tanf_math(float v0);
 static inline S_road_shapes__Vec f__vec_road_shapes(float v0, float v1, float v2);
 static void f__triangle_road_shapes(S_road_shapes__Shape * v0, int32_t v1, S_road_shapes__Vec v2, S_road_shapes__Vec v3, S_road_shapes__Vec v4);
 static void f__quad_road_shapes(S_road_shapes__Shape * v0, int32_t v1, S_road_shapes__Vec v2, S_road_shapes__Vec v3, S_road_shapes__Vec v4, S_road_shapes__Vec v5);
@@ -562,7 +562,7 @@ return t_3;
 }
 static inline double f_round(double v0) { return x_round(v0); }
 static inline float f_sinf(float v0) { return x_sinf(v0); }
-static inline float f_tanf(float v0) { return x_tanf(v0); }
+static inline float f_tanf_math(float v0) { return x_tanf(v0); }
 static inline S_road_shapes__Vec f__vec_road_shapes(float v0, float v1, float v2) {
 return ((S_road_shapes__Vec){ .f0 = v0, .f1 = v1, .f2 = v2 });
 }
@@ -2841,7 +2841,7 @@ int32_t t_13 = v3->f5;
 int32_t t_14; if (__builtin_expect(__builtin_add_overflow(t_12, t_13, &t_14), 0)) tn_panic(217, 9781117360, 0, 0);
 float t_15 = f_wave((t_10 / (17.0f)), t_14);
 v12 = (((t_7 + ((t_8 - t_9) * t_15)) * (3.1415927f)) / (180.0f));
-v13 = (f_tanf(v12));
+v13 = (f_tanf_math(v12));
 v14 = (((v11 / v9) / v13) * v9);
 float t_16 = v4.f4;
 int32_t t_17 = v3->f4;
@@ -5675,7 +5675,7 @@ return t_1;
 }
 static inline float f__tan(float v0) {
 float v1;
-v1 = (f_tanf(v0));
+v1 = (f_tanf_math(v0));
 return v1;
 }
 static inline float f__bend_view_shores(float v0, float v1, float v2, float v3, float v4) {
@@ -7384,17 +7384,17 @@ int32_t t_2 = tn_f2i32(v1);
 v5 = t_2;
 v6 = (v0 - ((float)v4));
 v7 = (v1 - ((float)v5));
-if (__builtin_expect(v2 == 0, 0)) tn_panic(2, 12029263889, 0, 0);
-if (__builtin_expect(v2 == -1 && v4 == INT32_MIN, 0)) tn_panic(3, 12029263889, 0, 0);
+if (__builtin_expect(v2 == 0, 0)) tn_panic(2, 12046041105, 0, 0);
+if (__builtin_expect(v2 == -1 && v4 == INT32_MIN, 0)) tn_panic(3, 12046041105, 0, 0);
 v8 = (v4 % v2);
-int32_t t_3; if (__builtin_expect(__builtin_add_overflow(v4, 1, &t_3), 0)) tn_panic(217, 12029263890, 0, 0);
-if (__builtin_expect(v2 == 0, 0)) tn_panic(2, 12029263890, 0, 0);
+int32_t t_3; if (__builtin_expect(__builtin_add_overflow(v4, 1, &t_3), 0)) tn_panic(217, 12046041106, 0, 0);
+if (__builtin_expect(v2 == 0, 0)) tn_panic(2, 12046041106, 0, 0);
 v9 = (t_3 % v2);
-if (__builtin_expect(v2 == 0, 0)) tn_panic(2, 12029263891, 0, 0);
-if (__builtin_expect(v2 == -1 && v5 == INT32_MIN, 0)) tn_panic(3, 12029263891, 0, 0);
+if (__builtin_expect(v2 == 0, 0)) tn_panic(2, 12046041107, 0, 0);
+if (__builtin_expect(v2 == -1 && v5 == INT32_MIN, 0)) tn_panic(3, 12046041107, 0, 0);
 v10 = (v5 % v2);
-int32_t t_4; if (__builtin_expect(__builtin_add_overflow(v5, 1, &t_4), 0)) tn_panic(217, 12029263892, 0, 0);
-if (__builtin_expect(v2 == 0, 0)) tn_panic(2, 12029263892, 0, 0);
+int32_t t_4; if (__builtin_expect(__builtin_add_overflow(v5, 1, &t_4), 0)) tn_panic(217, 12046041108, 0, 0);
+if (__builtin_expect(v2 == 0, 0)) tn_panic(2, 12046041108, 0, 0);
 v11 = (t_4 % v2);
 v12 = ((v6 * v6) * ((3.0f) - ((2.0f) * v6)));
 v13 = ((v7 * v7) * ((3.0f) - ((2.0f) * v7)));
