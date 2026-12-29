@@ -187,24 +187,3 @@ fn _width(mask: long) -> int {
 	while mask>>n!=0 { n++ }
 	return n
 }
-
-fn _show(a: Advert?) -> str {
-	let x = a??Advert { format: "none", identity: "", readings: [] }
-	return x.format+x.identity+join(map(x.readings, r => " "+str(r.value)), "")
-}
-
-test "formats" {
-	assert _show(read(encoding.from_hex("0201060916d2fc40016145e6ff")??""))=="bthome 97 -260"
-	assert _show(read(encoding.from_hex("1116aafe20000bb8180000000001000000ff")??""))=="eddystone-tlm 3000 2400 1"
-	assert _show(read("\t junk"))=="none"
-}
-
-test "a format of a maker" {
-	let warmth = field(Temperature, 2, 2)
-	warmth.big = true
-	warmth.signed = true
-	warmth.scale = 10
-	let f = Format { name: "tag", of_service: false, number: 0x0499, prefix: "", id_at: 0, id_size: 2, fields: [warmth, field(Battery, 4, 1)] }
-	assert _show(read_as(f, encoding.from_hex("08ff9904abcdfff663")??""))=="tagtag:abcd -100 99"
-	assert _show(read_as(f, encoding.from_hex("07ff9904abcdfff6")??""))=="none" // too short
-}

@@ -1,0 +1,188 @@
+// Pieces of worlds of blocks as bytes, for saves, files and the net: the kinds in it, then runs of equal blocks and runs of what they carry. Equal pieces give equal
+// bytes everywhere. A region holds the bytes of many pieces and a sum over all of them.
+const SIZE = 4096
+const _FORMAT = 1
+const _FAR: long = 134217728 // blocks from the middle of the world
+
+fn _number(out: [u8], n: long) {
+	var v = u64(n)
+	while v>=0x80 {
+		push(out, int(v&0x7f)|0x80)
+		v = v>>7
+	}
+	push(out, int(v))
+}
+
+// With a sign, small ones short.
+fn _signed(out: [u8], n: long) { _number(out, n<<1^(n<0 ? -1 : 0)) }
+
+fn pack(blocks: [u16], carried: [u8], version: long) -> [u8] {
+	let out: [u8] = ['V', 'C', _FORMAT]
+	let kinds = _kinds(blocks)
+	_number(out, long(len(kinds)))
+	for k in kinds { _number(out, long(k)) }
+	var i = 0
+	while i<SIZE {
+		var end = i+1
+		while end<SIZE&&blocks[end]==blocks[i] { end++ }
+		_number(out, long(_place(kinds, int(blocks[i]))))
+		_number(out, long(end-i))
+		i = end
+	}
+	i = 0
+	while i<SIZE {
+		var end = i+1
+		while end<SIZE&&carried[end]==carried[i] { end++ }
+		push(out, carried[i])
+		_number(out, long(end-i))
+		i = end
+	}
+	_number(out, version)
+	return out
+}
+
+// Each kind once, in order.
+fn _kinds(blocks: [u16]) -> [int] {
+	let out: [int] = []
+	var last = -1
+	for b in blocks {
+		if int(b)==last { continue }
+		last = int(b)
+		let at = _place(out, last)
+		if at==len(out)||out[at]!=last { insert(out, at, last) }
+	}
+	return out
+}
+
+// The first one that is not below k.
+fn _place(kinds: [int], k: int) -> int {
+	var low = 0
+	var high = len(kinds)
+	while low<high {
+		let middle = (low+high)/2
+		if kinds[middle]<k { low = middle+1 } else { high = middle }
+	}
+	return low
+}
+
+struct Taker { b: [u8], at, end: int, ok: bool }
+
+fn _byte(t: Taker) -> int {
+	if t.at>=t.end {
+		t.ok = false
+		return 0
+	}
+	t.at += 1
+	return int(t.b[t.at-1])
+}
+
+fn _take(t: Taker) -> u64 {
+	var v = u64(0)
+	for i in 0..10 {
+		let b = _byte(t)
+		if !t.ok { return 0 }
+		v |= u64(b&0x7f)<<(7*i)
+		if b<0x80 { return v }
+	}
+	t.ok = false
+	return 0
+}
+
+fn _take_signed(t: Taker) -> long {
+	let v = _take(t)
+	return long(v>>1)^-long(v&1)
+}
+
+fn _head(t: Taker, second: int) -> bool = _byte(t)=='V'&&_byte(t)==second&&_byte(t)==_FORMAT
+
+// Fills `blocks` and `carried`; the version of the piece, or -1 if the bytes are broken or know a block that the world does not.
+fn unpack(b: [u8], from, end: int, known: long, blocks: [u16], carried: [u8]) -> long {
+	let t = Taker { b, at: from, end, ok: true }
+	if !_head(t, 'C') { return -1 }
+	let count = _take(t)
+	if !t.ok||count==0||count>u64(SIZE) { return -1 }
+	let kinds: [int] = []
+	for i in 0..int(count) {
+		let k = _take(t)
+		if !t.ok||k>=u64(min(known, 65536))||i>0&&k<=u64(kinds[i-1]) { return -1 }
+		push(kinds, int(k))
+	}
+	var i = 0
+	while i<SIZE {
+		let k = _take(t)
+		let run = _take(t)
+		if !t.ok||k>=count||run==0||run>u64(SIZE-i) { return -1 }
+		let block = kinds[int(k)]
+		for n in i..i+int(run) { blocks[n] = block }
+		i += int(run)
+	}
+	i = 0
+	while i<SIZE {
+		let what = _byte(t)
+		let run = _take(t)
+		if !t.ok||run==0||run>u64(SIZE-i) { return -1 }
+		for n in i..i+int(run) { carried[n] = what }
+		i += int(run)
+	}
+	let version = _take(t)
+	return t.ok&&t.at==t.end&&version<=0xffffffff ? long(version) : -1
+}
+
+fn count(blocks: [u16]) -> int {
+	var n = 0
+	for b in blocks { if b!=0 { n++ } }
+	return n
+}
+
+fn _sum(b: [u8], end: int) -> u64 {
+	var h = u64(1469598103934665603)
+	for i in 0..end { h = (h^u64(b[i]))*1099511628211 }
+	return h
+}
+
+// The places of the pieces (three numbers each), where the bytes of each end, and all the bytes one after another.
+fn pack_region(places, ends: [int], bytes: [u8]) -> [u8] {
+	let out: [u8] = ['V', 'R', _FORMAT]
+	_number(out, long(len(ends)))
+	var from = 0
+	for i in 0..len(ends) {
+		for k in 0..3 { _signed(out, long(places[i*3+k])) }
+		_number(out, long(ends[i]-from))
+		for n in from..ends[i] { push(out, bytes[n]) }
+		from = ends[i]
+	}
+	let sum = _sum(out, len(out))
+	for i in 0..8 { push(out, int(sum>>(8*i)&255)) }
+	return out
+}
+
+// Place, first byte and size of each piece; none for a broken region.
+fn unpack_region(b: [u8], known, most: long) -> [int]? {
+	let end = len(b)-8
+	if end<3 { return none }
+	var told = u64(0)
+	for i in 0..8 { told |= u64(b[end+i])<<(8*i) }
+	if told!=_sum(b, end) { return none }
+	let t = Taker { b, at: 0, end, ok: true }
+	if !_head(t, 'R') { return none }
+	let count = _take(t)
+	if !t.ok||count>u64(most) { return none }
+	let out: [int] = []
+	let seen: {str: bool} = {}
+	let blocks: [u16] = array(SIZE, 0)
+	let carried: [u8] = array(SIZE, 0)
+	for _ in 0..int(count) {
+		let x = _take_signed(t)
+		let y = _take_signed(t)
+		let z = _take_signed(t)
+		let size = _take(t)
+		if !t.ok||size>u64(end-t.at)||max(max(x, y), z)>_FAR||min(min(x, y), z)<-_FAR { return none }
+		let from = t.at
+		t.at += int(size)
+		let place = $"{x} {y} {z}"
+		if unpack(b, from, t.at, known, blocks, carried)<0||has(seen, place) { return none }
+		seen[place] = true
+		for n in [int(x), int(y), int(z), from, int(size)] { push(out, n) }
+	}
+	return t.at==end ? out : none
+}
