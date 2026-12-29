@@ -1,0 +1,310 @@
+// The picture of the device: made, cleared, shown in a window, read back.
+use com
+use direct3d/state as s
+use direct3d/windows as w
+use math
+
+fn empty(width, height: int) -> s.Target {
+	let none_ = com.null()
+	return s.Target { width, height, active: false, filled: false, color: none_, view: none_, staging: none_, chain: none_, window: none_, owned: none_ }
+}
+
+fn _texture_desc(width, height, format, bind: int) -> w.D3D11_TEXTURE2D_DESC {
+	let desc = w.new_D3D11_TEXTURE2D_DESC()
+	desc.Width = width
+	desc.Height = height
+	desc.MipLevels = 1
+	desc.ArraySize = 1
+	desc.Format = format
+	desc.SampleDesc.Count = 1
+	desc.BindFlags = bind
+	return desc
+}
+
+// data: null or tightly packed pixels.
+fn texture(d: s.Device, width, height, format, bind: int, data: ptr, what: str) -> ptr {
+	let desc = com.scratch(64)
+	w.write_D3D11_TEXTURE2D_DESC(desc, _texture_desc(width, height, format, bind))
+	var first = com.null()
+	if !com.is_null(data) {
+		first = com.scratch(16)
+		w.write_D3D11_SUBRESOURCE_DATA(first, w.D3D11_SUBRESOURCE_DATA { pSysMem: data, SysMemPitch: width*4, SysMemSlicePitch: 0 })
+	}
+	let place = s.slot()
+	return s.made(d, w._ID3D11Device_CreateTexture2D(d.device, desc, first, place), place, what)
+}
+
+fn _swap_chain_9(d: s.Device, width, height: int, window: ptr) -> ptr {
+	let how = com.scratch(64)
+	let p = w.new_D3DPRESENT_PARAMETERS()
+	p.Windowed = 1
+	p.BackBufferWidth = width
+	p.BackBufferHeight = height
+	p.SwapEffect = w.D3DSWAPEFFECT_DISCARD
+	p.hDeviceWindow = window
+	p.PresentationInterval = 1
+	w.write_D3DPRESENT_PARAMETERS(how, p)
+	let place = s.slot()
+	return s.made(d, w._IDirect3DDevice9_CreateAdditionalSwapChain(d.device, how, place), place, "CreateAdditionalSwapChain")
+}
+
+fn _resize_11(d: s.Device, width, height: int) -> bool {
+	let t = d.target
+	let color = texture(d, width, height, w.DXGI_FORMAT_R8G8B8A8_UNORM, w.D3D11_BIND_RENDER_TARGET, com.null(), "CreateTexture2D(target)")
+	if com.is_null(color) { return false }
+	let place = s.slot()
+	let view = s.made(d, w._ID3D11Device_CreateRenderTargetView(d.device, color, com.null(), place), place, "CreateRenderTargetView")
+	var staging = com.null()
+	if !com.is_null(view) {
+		let desc = _texture_desc(width, height, w.DXGI_FORMAT_R8G8B8A8_UNORM, 0)
+		desc.Usage = w.D3D11_USAGE_STAGING
+		desc.CPUAccessFlags = w.D3D11_CPU_ACCESS_READ
+		let memory = com.scratch(64)
+		w.write_D3D11_TEXTURE2D_DESC(memory, desc)
+		let other = s.slot()
+		staging = s.made(d, w._ID3D11Device_CreateTexture2D(d.device, memory, com.null(), other), other, "CreateTexture2D(readback)")
+	}
+	if com.is_null(staging)||
+		!com.is_null(t.chain)&&!s.ok(d, w._IDXGISwapChain_ResizeBuffers(t.chain, 0, width, height, w.DXGI_FORMAT_UNKNOWN, 0), "ResizeBuffers") {
+		s.drop(staging)
+		s.drop(view)
+		s.drop(color)
+		return false
+	}
+	s.drop(t.color)
+	s.drop(t.view)
+	s.drop(t.staging)
+	t.color = color
+	t.view = view
+	t.staging = staging
+	return true
+}
+
+fn _resize_9(d: s.Device, width, height: int) -> bool {
+	let t = d.target
+	let nothing = com.null()
+	let place = s.slot()
+	let color = s.made(d, w._IDirect3DDevice9_CreateRenderTarget(d.device, width, height, w.D3DFMT_A8R8G8B8, w.D3DMULTISAMPLE_NONE, 0, 0, place, nothing), place, "CreateRenderTarget")
+	if com.is_null(color) { return false }
+	let other = s.slot()
+	let staging = s.made(d, w._IDirect3DDevice9_CreateOffscreenPlainSurface(d.device, width, height, w.D3DFMT_A8R8G8B8, s.SYSTEM_MEMORY, other, nothing), other, "CreateOffscreenPlainSurface")
+	var chain = nothing
+	if !com.is_null(staging)&&!com.is_null(t.window) { chain = _swap_chain_9(d, width, height, t.window) }
+	if com.is_null(staging)||com.is_null(chain)&&!com.is_null(t.window) {
+		s.drop(staging)
+		s.drop(color)
+		return false
+	}
+	s.drop(t.color)
+	s.drop(t.staging)
+	s.drop(t.chain)
+	t.color = color
+	t.staging = staging
+	t.chain = chain
+	return true
+}
+
+fn resize(d: s.Device, width, height: int) -> bool {
+	let t = d.target
+	if t.active||!s.fits(width, height) {
+		return s.no(d, d.modern ? "invalid Direct3D 11 target resize" : "invalid Direct3D 9 target resize")
+	}
+	if !(d.modern ? _resize_11(d, width, height) : _resize_9(d, width, height)) { return false }
+	t.width = width
+	t.height = height
+	t.filled = false
+	return true
+}
+
+fn _attach_11(d: s.Device, window: ptr) -> bool {
+	let t = d.target
+	if let dxgi = com.query(d.device, w.IDXGIDevice_kind()) {
+		let place = s.slot()
+		let adapter = s.made(d, w._IDXGIDevice_GetAdapter(dxgi.raw, place), place, "GetAdapter")
+		com.release(dxgi.raw)
+		if com.is_null(adapter) { return false }
+		let parent = w.IDXGIAdapter_GetParent(w.IDXGIAdapter { raw: adapter }, w.IDXGIFactory_kind())
+		com.release(adapter)
+		if let factory = parent {
+			let desc = w.new_DXGI_SWAP_CHAIN_DESC()
+			desc.BufferDesc.Width = t.width
+			desc.BufferDesc.Height = t.height
+			desc.BufferDesc.Format = w.DXGI_FORMAT_R8G8B8A8_UNORM
+			desc.SampleDesc.Count = 1
+			desc.BufferUsage = 0x20 // DXGI_USAGE_RENDER_TARGET_OUTPUT
+			desc.BufferCount = 1
+			desc.Windowed = 1
+			desc.OutputWindow = window
+			desc.SwapEffect = w.DXGI_SWAP_EFFECT_DISCARD
+			let memory = com.scratch(128)
+			w.write_DXGI_SWAP_CHAIN_DESC(memory, desc)
+			let other = s.slot()
+			t.chain = s.made(d, w._IDXGIFactory_CreateSwapChain(factory.raw, d.device, memory, other), other, "CreateSwapChain")
+			com.release(factory.raw)
+			return !com.is_null(t.chain)
+		} else e {
+			return s.no(d, s.failed(com.code(e), "GetParent(IDXGIFactory)"))
+		}
+	} else e {
+		return s.no(d, s.failed(com.code(e), "QueryInterface(IDXGIDevice)"))
+	}
+}
+
+fn attach(d: s.Device, window: ptr, exists: bool) -> bool {
+	let t = d.target
+	if t.active||!com.is_null(t.chain)||!exists {
+		return s.no(d, d.modern ? "invalid Direct3D 11 presentation window" : "invalid Direct3D 9 presentation window")
+	}
+	if d.modern { return _attach_11(d, window) }
+	t.chain = _swap_chain_9(d, t.width, t.height, window)
+	if com.is_null(t.chain) { return false }
+	t.window = window
+	return true
+}
+
+fn present(d: s.Device) -> bool {
+	let t = d.target
+	if t.active||!t.filled||com.is_null(t.chain) {
+		return s.no(d, d.modern ? "no presentable Direct3D 11 frame" : "no presentable Direct3D 9 frame")
+	}
+	let nothing = com.null()
+	if d.modern {
+		if let back = w.IDXGISwapChain_GetBuffer(w.IDXGISwapChain { raw: t.chain }, 0, w.ID3D11Texture2D_kind()) {
+			w._ID3D11DeviceContext_CopyResource(d.context, back.raw, t.color)
+			com.release(back.raw)
+		} else e {
+			return s.no(d, s.failed(com.code(e), "GetBuffer(swapchain)"))
+		}
+		return s.ok(d, w._IDXGISwapChain_Present(t.chain, 1, 0), "Present(DXGI)")
+	}
+	let place = s.slot()
+	let back = s.made(d, w._IDirect3DSwapChain9_GetBackBuffer(t.chain, 0, w.D3DBACKBUFFER_TYPE_MONO, place), place, "GetBackBuffer")
+	if com.is_null(back) { return false }
+	let copied = s.ok(d, w._IDirect3DDevice9_StretchRect(d.device, t.color, nothing, back, nothing, w.D3DTEXF_NONE), "StretchRect(backbuffer)")
+	com.release(back)
+	return copied&&s.ok(d, w._IDirect3DSwapChain9_Present(t.chain, nothing, nothing, nothing, nothing, 0), "Present(D3D9)")
+}
+
+fn _clear_11(d: s.Device, color: ptr) { w._ID3D11DeviceContext_ClearRenderTargetView(d.context, d.target.view, color) }
+
+fn _clear_9(d: s.Device, argb: long, what: str) -> bool {
+	return s.ok(d, w._IDirect3DDevice9_Clear(d.device, 0, com.null(), s.CLEAR_TARGET, argb, 1.0, 0), what)
+}
+
+fn viewport_11(d: s.Device, x, y, width, height: int) {
+	let v = d.cell
+	com.put_f32(v, 0, f32(x))
+	com.put_f32(v, 4, f32(y))
+	com.put_f32(v, 8, f32(width))
+	com.put_f32(v, 12, f32(height))
+	com.put_f32(v, 16, 0.0)
+	com.put_f32(v, 20, 1.0)
+	w._ID3D11DeviceContext_RSSetViewports(d.context, 1, v)
+}
+
+// Keeps the pixels. depth: the surface of a pass of the device, or null.
+fn load(d: s.Device, depth: ptr) -> bool {
+	let t = d.target
+	if t.active { return s.no(d, d.modern ? "Direct3D 11 pass already active" : "Direct3D 9 pass already active") }
+	if d.modern {
+		com.put_ptr(d.cell, 0, t.view)
+		w._ID3D11DeviceContext_OMSetRenderTargets(d.context, 1, d.cell, depth)
+		viewport_11(d, 0, 0, t.width, t.height)
+		if !t.filled {
+			com.put_i64(d.cell, 0, 0)
+			com.put_i64(d.cell, 8, 0)
+			_clear_11(d, d.cell)
+		}
+	} else {
+		if !s.ok(d, w._IDirect3DDevice9_SetDepthStencilSurface(d.device, com.null()), "UnbindDepth")||
+			!s.ok(d, w._IDirect3DDevice9_SetRenderTarget(d.device, 0, t.color), "SetRenderTarget")||
+			!s.ok(d, w._IDirect3DDevice9_BeginScene(d.device), "BeginScene") { return false }
+		if !t.filled&&!_clear_9(d, 0, "Clear(initial target)") {
+			w._IDirect3DDevice9_EndScene(d.device)
+			return false
+		}
+	}
+	t.filled = true
+	t.active = true
+	d.fault("")
+	return true
+}
+
+fn _byte(v: f32) -> long { return long(math.floor(v*255.0+0.5)) }
+
+// color: four floats.
+fn begin(d: s.Device, color, depth: ptr) -> bool {
+	let t = d.target
+	if t.active { return load(d, depth) }
+	for i in 0..4 {
+		let v = com.get_f32(color, i*4)
+		if !(v>=0.0&&v<=1.0) { return s.no(d, "clear color must contain four finite values in [0,1]") }
+	}
+	if !load(d, depth) { return false }
+	if d.modern {
+		_clear_11(d, color)
+		return true
+	}
+	let argb = _byte(com.get_f32(color, 12))<<24|_byte(com.get_f32(color, 0))<<16|_byte(com.get_f32(color, 4))<<8|_byte(com.get_f32(color, 8))
+	if _clear_9(d, argb, "Clear") { return true }
+	t.active = false
+	w._IDirect3DDevice9_EndScene(d.device)
+	return false
+}
+
+fn end(d: s.Device) -> bool {
+	let t = d.target
+	if !t.active { return s.no(d, d.modern ? "no active Direct3D 11 pass" : "no active Direct3D 9 pass") }
+	t.active = false
+	if d.modern {
+		w._ID3D11DeviceContext_OMSetRenderTargets(d.context, 0, com.null(), com.null())
+	} else if !s.ok(d, w._IDirect3DDevice9_EndScene(d.device), "EndScene") {
+		return false
+	}
+	return true
+}
+
+// The red and the blue of n pixels change places, two pixels at a time.
+fn swap(to, from: ptr, n: int) {
+	for i in 0..n/2 {
+		let v = com.get_i64(from, i*8)
+		com.put_i64(to, i*8, v&-0xff00ff00ff0100|v>>16&0xff000000ff|(v&0xff000000ff)<<16)
+	}
+	if n%2!=0 {
+		let v = com.get_u32(from, n*4-4)
+		com.put_u32(to, n*4-4, v&0xff00ff00|v>>16&0xff|(v&0xff)<<16)
+	}
+}
+
+// The first row is the upper one, RGBA8.
+fn read(d: s.Device, to: ptr) -> bool {
+	let t = d.target
+	if !t.filled { return s.no(d, "no rendered Direct3D content") }
+	if t.active&&!end(d) { return false }
+	let row = t.width*4
+	let mapped = com.scratch(16)
+	if d.modern {
+		w._ID3D11DeviceContext_CopyResource(d.context, t.staging, t.color)
+		if !s.ok(d, w._ID3D11DeviceContext_Map(d.context, t.staging, 0, w.D3D11_MAP_READ, 0, mapped), "Map(readback)") { return false }
+		let from = com.get_ptr(mapped, 0)
+		let pitch = com.get_u32(mapped, 8)
+		for y in 0..t.height { s.copy(com.offset(to, long(y)*row), com.offset(from, y*pitch), row) }
+		w._ID3D11DeviceContext_Unmap(d.context, t.staging, 0)
+		return true
+	}
+	if !s.ok(d, w._IDirect3DDevice9_GetRenderTargetData(d.device, t.color, t.staging), "GetRenderTargetData")||
+		!s.ok(d, w._IDirect3DSurface9_LockRect(t.staging, mapped, com.null(), s.READ_ONLY), "LockRect(readback)") { return false }
+	let from = com.get_ptr(mapped, 8)
+	let pitch = com.get_i32(mapped, 0)
+	for y in 0..t.height { swap(com.offset(to, long(y)*row), com.offset(from, long(y)*pitch), t.width) }
+	return s.ok(d, w._IDirect3DSurface9_UnlockRect(t.staging), "UnlockRect(readback)")
+}
+
+fn close(d: s.Device) {
+	let t = d.target
+	if t.active&&!d.modern { w._IDirect3DDevice9_EndScene(d.device) }
+	s.drop(t.chain)
+	s.drop(t.staging)
+	s.drop(t.view)
+	s.drop(t.color)
+}
