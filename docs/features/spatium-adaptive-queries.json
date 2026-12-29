@@ -273,8 +273,6 @@
     "engine/spatial/SortedCellGrid.h",
     "engine/spatial/SweepAndPrune.h",
     "engine/spatial/DynamicAabbTree.h",
-    "engine/spatial/NeighborList.h",
-    "engine/spatial/ParallelQueryBatch.h",
     "engine/spatial/GpuRadixSort.h",
     "engine/spatial/GpuNeighborGrid.h",
     "tests/libraries/spatium_segment_cells.cpp",

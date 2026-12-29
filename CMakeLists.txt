@@ -9432,7 +9432,6 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     # Debug builds of the heavier CPU oracles run close to the 60 s default
     # (structures44: 53 s on the Mac Debug gate); give them headroom.
     set_tests_properties(spatium_structures44 spatium_structures45 spatium_queries45 PROPERTIES TIMEOUT 240)
-    target_link_libraries(nemi_spatium_trees_lists_tests PRIVATE Threads::Threads)
     target_link_libraries(nemi_spatium_structures45_tests PRIVATE nemi_fledge)
     # Stage 48: sphere index over the cube-sphere (links the cube-sphere and fixed-point sources).
     add_executable(nemi_spatium_structures48_tests tests/libraries/spatium_structures48.cpp

@@ -164,7 +164,7 @@ Reuse these before writing a new broad phase or neighbour search:
 - Pairs: `Bvh::overlappingPairs/selfPairs` (dual-tree). All pairs again and again, and boxes that move all the time: the Fledge package `spatial` (`fledge add https://github.com/chromealex/fledge --path packages/spatial`), `use spatial/sweep` (`sweep`, `update`, `pairs`) and `use spatial/moving` (`tree(margin)`, `put`, `erase`, `query`, answers for boxes with their margin). It has the answers of the C++ `SweepAndPrune.h`, `IncrementalSap.h` and `DynamicAabbTree.h`, which are gone.
 - kNN: `SpatialGrid::nearest` uses exact Chebyshev shell expansion; `Bvh::nearest(p,k,out)` is branch-and-bound. Both are exact with stable-ID ties.
 - `Bvh::build(entries,leaf,BvhBuildPolicy::Sah)` (integer binned SAH) and `rebuildIfDegraded(percent)`; `AdaptiveSpatial::Config::{bvhPolicy,rebuildPercent}`.
-- `NeighborList.h` `VerletNeighborList` (radius + skin); `ParallelQueryBatch.h` (deterministic batch over any parallelFor).
+- Lists of who is near whom that last for some steps: `spatial/neighbors` of Fledge (radius and skin). Many questions at once: `parallel for` over them, one slot for each answer.
 - Moving camera: `RegionClass` classifiers, `Bvh::visitVisible/visitVisibilityDelta`; in Fledge `visible` and `moved` of `spatial/bvh`. Bump the tree revision after any refit/rebuild.
 - GPU: `GpuRadixSort.h` (stable 4-bit LSD, portable, no subgroups); Morton build uses it when `GpuMortonBuffers::radixScratch` is set. `GpuNeighborGrid.h` gives exact integer fixed-radius neighbour rows with `gpuNeighborReference` as CPU fallback. Flat query compaction aggregates per workgroup; grid query runs one workgroup per block.
 
