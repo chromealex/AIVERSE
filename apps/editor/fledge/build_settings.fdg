@@ -67,6 +67,8 @@ fn shader_warmup(game: data.Node, asked: str) -> str! {
 	return way
 }
 
+const WEBGPU_PACK = "webgpu/shaders.wgslpack" // of a project: its shaders for WebGPU
+
 // "auto", "webgpu" or "webgl2". A text for all platforms names the backend of the desktop: that is "auto" here.
 fn web_graphics(game: data.Node) -> str {
 	let g = data.member(game, "graphics")

@@ -18568,17 +18568,17 @@ break;
 }
 }
 v3 = t_1;
-if (__builtin_expect(v1 == 0, 0)) tn_panic(2, 108078825518, 0, 0);
-if (__builtin_expect(v1 == -1 && v0 == INT64_MIN, 0)) tn_panic(3, 108078825518, 0, 0);
-v4 = (v0 / v1);
-if (__builtin_expect(v1 == 0, 0)) tn_panic(2, 108078825519, 0, 0);
-if (__builtin_expect(v1 == -1 && v0 == INT64_MIN, 0)) tn_panic(3, 108078825519, 0, 0);
-v5 = ((v0 % v1) * v3);
 if (__builtin_expect(v1 == 0, 0)) tn_panic(2, 108078825520, 0, 0);
-if (__builtin_expect(v1 == -1 && v5 == INT64_MIN, 0)) tn_panic(3, 108078825520, 0, 0);
-v6 = (v5 / v1);
+if (__builtin_expect(v1 == -1 && v0 == INT64_MIN, 0)) tn_panic(3, 108078825520, 0, 0);
+v4 = (v0 / v1);
 if (__builtin_expect(v1 == 0, 0)) tn_panic(2, 108078825521, 0, 0);
-if (__builtin_expect(v1 == -1 && v5 == INT64_MIN, 0)) tn_panic(3, 108078825521, 0, 0);
+if (__builtin_expect(v1 == -1 && v0 == INT64_MIN, 0)) tn_panic(3, 108078825521, 0, 0);
+v5 = ((v0 % v1) * v3);
+if (__builtin_expect(v1 == 0, 0)) tn_panic(2, 108078825522, 0, 0);
+if (__builtin_expect(v1 == -1 && v5 == INT64_MIN, 0)) tn_panic(3, 108078825522, 0, 0);
+v6 = (v5 / v1);
+if (__builtin_expect(v1 == 0, 0)) tn_panic(2, 108078825523, 0, 0);
+if (__builtin_expect(v1 == -1 && v5 == INT64_MIN, 0)) tn_panic(3, 108078825523, 0, 0);
 v7 = ((v5 % v1) * INT64_C(2));
 uint8_t t_3 = (v7 > v1);
 if (!t_3) {
@@ -18592,11 +18592,11 @@ t_3 = t_4;
 if (t_3) {
 v6 = (v6 + INT64_C(1));
 }
-if (__builtin_expect(v3 == 0, 0)) tn_panic(2, 108078825523, 0, 0);
-if (__builtin_expect(v3 == -1 && v6 == INT64_MIN, 0)) tn_panic(3, 108078825523, 0, 0);
+if (__builtin_expect(v3 == 0, 0)) tn_panic(2, 108078825525, 0, 0);
+if (__builtin_expect(v3 == -1 && v6 == INT64_MIN, 0)) tn_panic(3, 108078825525, 0, 0);
 v8 = (v4 + (v6 / v3));
-if (__builtin_expect(v3 == 0, 0)) tn_panic(2, 108078825524, 0, 0);
-if (__builtin_expect(v3 == -1 && v6 == INT64_MIN, 0)) tn_panic(3, 108078825524, 0, 0);
+if (__builtin_expect(v3 == 0, 0)) tn_panic(2, 108078825526, 0, 0);
+if (__builtin_expect(v3 == -1 && v6 == INT64_MIN, 0)) tn_panic(3, 108078825526, 0, 0);
 v9 = (v6 % v3);
 _Alignas(8) char b_6[72];
 tn_str * t_7 = tn_str_int_at(b_6, v8);
