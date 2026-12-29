@@ -19,7 +19,8 @@ Date: 2026-12-29. Branch: `claude/project-thread-gwrynk`, stages go into `claude
 - Times are in `docs/fledge/sim.md`. Slower than before: calls of less than 0.1 us (the way from C++, see PR 89 of Fledge) and planning
   while a debugger looks on.
 
-RESULTS
+- Linux, release build: 15 of 15 CTests pass (`fledge_minds`, `fledge_plans`, `library_behavior_data`, `library_behavior_cli`, `nemi_library_tests`,
+  `ecs_library_access_test` and nine `ecs_ai_*` tests).
 
 ## Not run
 
