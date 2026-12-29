@@ -3587,7 +3587,7 @@ endif()
 if(NEMI_BUILD_TOOLS OR NEMI_BUILD_STUDIO_HTML5)
     # MCP server for AI agents: drives the running editor live, or edits project files directly.
     add_executable(nemimcp tools/mcp/main.cpp)
-    target_link_libraries(nemimcp PRIVATE nemi_editor_core)
+    target_link_libraries(nemimcp PRIVATE nemi_editor_core nemi_build_fledge)
     target_compile_definitions(nemimcp PRIVATE NEMI_SOURCE_DIR="${NEMI_BAKED_SOURCE_DIR}")
 endif()
 
