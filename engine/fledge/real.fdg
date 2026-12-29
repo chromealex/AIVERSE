@@ -1,6 +1,7 @@
 // The number of the simulation, as engine/core/Fixed.h has it: `Fix` in builds where every machine must get the same
 // result to the bit, `Float` in the others. Code for both is generic: `fn f[T: real.Real](x: T)`.
 
+use encoding
 use math
 
 interface Real {
@@ -21,6 +22,8 @@ interface Real {
 	fn floored(a: Self) -> long // the largest whole number that is not above a
 	fn cut(a: Self) -> long // without what is behind the point
 	fn float(a: Self) -> f64
+	fn held(a: Self, bits: long) -> Self // the number that a struct of C++ keeps in these 8 bytes
+	fn bits(a: Self) -> long // and back
 	fn read(a: Self, s: [u8], from, end: int) -> Self? // "-1.25"; none for an exponent or a number that does not fit
 
 	// Angles are in turns: 1 is all around.
@@ -87,6 +90,8 @@ impl Real for Fix {
 	}
 	fn floored(a: Fix) -> long = a.raw>>16
 	fn cut(a: Fix) -> long = a.raw/65536
+	fn held(a: Fix, bits: long) -> Fix = Fix { raw: bits }
+	fn bits(a: Fix) -> long = a.raw
 	fn float(a: Fix) -> f64 = f64(a.raw)/65536.0
 	fn read(a: Fix, s: [u8], from, end: int) -> Fix? {
 		let d = _digits(s, from, end, 9)?
@@ -255,6 +260,8 @@ impl Real for Float {
 	fn ratio(a: Float, n, d: long) -> Float = Float { v: f64(n)/f64(d) }
 	fn floored(a: Float) -> long = long(floor(a.v))
 	fn cut(a: Float) -> long = long(a.v)
+	fn held(a: Float, bits: long) -> Float = Float { v: encoding.f64_from_bits(u64(bits)) }
+	fn bits(a: Float) -> long = long(encoding.f64_bits(a.v))
 	fn float(a: Float) -> f64 = a.v
 	fn read(a: Float, s: [u8], from, end: int) -> Float? {
 		let d = _digits(s, from, end, 17)?

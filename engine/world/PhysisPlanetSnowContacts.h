@@ -134,19 +134,7 @@ inline Real samplePlanetSnowTrackRelief(const World& world,const game::Surface& 
     const auto* state=world.resourceConst<SnowContactState>();
     const auto* snow=world.resourceConst<PlanetSnowpackState>();
     if(!location||!state||!snow||state->lastTick!=snow->lastTick)return {};
-    const int64_t one=kQ16One,n=state->config.subdivisions;
-    const int64_t gu=int64_t(location->uRaw)*n,gv=int64_t(location->vRaw)*n;
-    const auto floor=[](int64_t x,int64_t d){return x/d-(x%d<0?1:0);};
-    const int64_t x=floor(gu-one/2,one),y=floor(gv-one/2,one);
-    const int64_t u=gu-one/2-x*one,v=gv-one/2-y*one;
-    const auto at=[&](int64_t i,int64_t j)->int64_t{
-        if(i<0||j<0||i>=n||j>=n)return 0;
-        return snowTrackDepthRaw(*state,{location->site.column,uint16_t(i),uint16_t(j)});
-    };
-    const int64_t a=at(x,y)*(one-u)+at(x+1,y)*u;
-    const int64_t b=at(x,y+1)*(one-u)+at(x+1,y+1)*u;
-    const int64_t depth=(a*(one-v)+b*v+one*one/2)/(one*one);
-    const int64_t taper=std::min({one,2*gu,2*gv,2*(n*one-gu),2*(n*one-gv)});
-    return fromQ16(depth*taper/one);
+    return fromQ16(fledge::trackRelief(snowTrackWords(state->tracks),location->site.column.packed(),
+        location->uRaw,location->vRaw,int32_t(state->config.subdivisions)));
 }
 } // namespace nemi::physis
