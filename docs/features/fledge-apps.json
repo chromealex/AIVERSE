@@ -463,7 +463,10 @@
     "docs/agent-handoffs/fledge-apps-authored.md",
     "apps/editor/core/ModelingOps.cpp",
     "apps/editor/core/ModelingOps.h",
-    "apps/editor/fledge/modeling_ops.fdg"
+    "apps/editor/fledge/modeling_ops.fdg",
+    "apps/editor/core/LocalizationOps.cpp",
+    "apps/editor/core/LocalizationOps.h",
+    "apps/editor/fledge/language_ops.fdg"
   ],
   "traits": {
     "editable": false,

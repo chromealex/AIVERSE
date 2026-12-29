@@ -7,6 +7,7 @@
 #include "FxOps.h"
 #include "HeatOps.h"
 #include "LensOps.h"
+#include "LocalizationOps.h"
 #include "ModelingOps.h"
 #include "MotionDirectorOps.h"
 #include "NativeBuildOps.h"
@@ -115,6 +116,7 @@ Json find(Workspace& ws, const std::string& what, Json with, const Json& params)
     if (auto answer = overlayAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = raidAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = heatAnswer(what, with)) return *std::move(answer);
+    if (auto answer = languageAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = modelAnswer(ws, what, with)) return *std::move(answer);
 #ifdef NEMI_MOTION_DIRECTOR
     if (auto answer = motionAnswer(ws, what, with)) return *std::move(answer);

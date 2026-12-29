@@ -1,4 +1,4 @@
-# fledge-apps, stages 96 and 97: sequences of Motion Director, models
+# fledge-apps, stages 96-98: sequences of Motion Director, models, languages
 
 Owner: apps. Branch `claude/project-thread-cysi54`, after docs/agent-handoffs/fledge-apps-buildings.md, target `6.0.0`.
 
@@ -30,5 +30,11 @@ Slower, to tune at the end of the port: a change of a model with a file of 1 MB 
 the state goes to Fledge once more with every answer.
 
 Not run: Studio, Windows, macOS, the web.
+
+## Stage 98: languages of a game
+
+`apps/editor/fledge/language_ops.fdg` holds i18n_* (seven operations); `LocalizationOps.cpp` reads tables and fonts and starts the game.
+Checked: 180 random calls of the old and the new server, answers and files are the same. The start of the game for i18n_fit_check was only
+compared where it cannot start (no display). In Fledge a text with `{x}` after `?` needs parentheses: `a ? ($"{x}") : b`.
 
 Next step: scenarios, materials after `fs.is_link` of Fledge.
