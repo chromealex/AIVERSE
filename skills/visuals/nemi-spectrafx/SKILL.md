@@ -2279,8 +2279,8 @@ identity/pose/quality rules remain. Native Studio preview uses shared
 HDR batch renderer, existing timeline with authored time, play/pause/
 step/seek/restart/clear; no simulation checkpoints or parameter overrides.
 Preview uses shared material/settings, no separate GPU engine.
-Six native starting definitions in SpectraFunctionalPresets.h, existing
-fire example aliases them. Export/CPU preview examples available.
+Six native starting definitions in engine/fledge/field_presets.fdg
+(makeFunctionalPreset in C++). Export/CPU preview examples available.
 Standalone exact JSON parser + minimal dependency subset: 1262504 new
 assertions PASS; six serialized-graph CPU previews. 301234 scene/batch/
 tile regression assertions PASS. Native client/Studio build, web inspector,

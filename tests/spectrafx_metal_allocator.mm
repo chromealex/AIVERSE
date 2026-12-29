@@ -6,7 +6,7 @@
 #include "engine/fx/SpectraGpuParticles.h"
 #include "engine/fx/SpectraSceneVolumeWorld.h"
 #include "engine/fx/SpectraSceneVolumetricParticles.h"
-#include "engine/fx/SpectraFunctionalPresets.h"
+#include "engine/fx/SpectraFunctionalAssetTypes.h"
 #include <cstring>
 #include <algorithm>
 #include <chrono>
@@ -551,9 +551,9 @@ void functionalGasHybrid(gfx::Device& d){
     namespace vol=nemi::spectra::volume;namespace fn=nemi::spectra::functional;
     if(!vol::supportsVolumeRender(d)){std::puts("SKIP functional hybrid HDR capability");return;}
     // Exactly the fx_graph_edit sequence: newFunctional fire, then addVolume smoke.
-    fn::SceneFunctionalAsset fire;std::string error;std::vector<std::string> errors;
+    std::string error;std::vector<std::string> errors;
     Json graph=Json::object();
-    require(fn::presets::make("fire",fire)&&fn::writeFunctionalGraph(fire,graph,error),"functional fire graph");
+    require(fledge::editGraph(graph,"newFunctional",Json::parse(R"({"preset":"fire"})"),error),"functional fire graph");
     require(fledge::editGraph(graph,"addVolume",Json::parse(R"({"preset":"smoke"})"),error),"functional fire + gas smoke graph");
     vol::PresentationGraph compiled;
     require(vol::compilePresentationGraph(graph,Json::object(),compiled,errors)&&

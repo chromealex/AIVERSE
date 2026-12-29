@@ -1,0 +1,355 @@
+// Walks for the joints of any model: made by rule (engine/render/WalkCycleGenerator.h), or a whole captured motion as it is (BvhWalkRetarget.h).
+// GPU-TWIN: exempt (runs once when a model is loaded)
+use math
+use model_draft
+use motion_capture
+use pose
+use walk_loop
+
+const _ROUND: f32 = 6.2831855
+const _HALF: f32 = 3.1415927
+const _ON_GROUND: f32 = 0.6 // part of a cycle
+
+struct Figure {
+	bind: [pose.Row]
+	parents, order: [int]
+}
+
+fn _world(f: Figure) -> [mat4] {
+	let world = array(len(f.bind), mat4(1.0))
+	pose.place(f.bind, f.parents, f.order, world)
+	return world
+}
+
+fn _is(f: Figure, node: int) -> bool {
+	return node>=0&&node<len(f.bind)
+}
+
+// How an arm hangs at rest.
+enum ArmRest { Unknown, Relaxed, Half, Level }
+
+// The arm goes from the shoulder to the elbow.
+fn _arm(world: [mat4], shoulder, elbow: int) -> vec3 {
+	return world[elbow][3].xyz-world[shoulder][3].xyz
+}
+
+fn arm_rest(f: Figure, shoulder, elbow: int) -> ArmRest {
+	return _is(f, shoulder)&&_is(f, elbow) ? _rest_of(_arm(_world(f), shoulder, elbow)) : ArmRest.Unknown
+}
+
+fn _rest_of(arm: vec3) -> ArmRest {
+	if walk_loop.size_of(arm)<0.000001 { return ArmRest.Unknown }
+	let down = -pose.direction(arm).y
+	if down>=0.8660254 { return ArmRest.Relaxed } // up to 30 degrees from straight down
+	return down>=0.3420201 ? ArmRest.Half : ArmRest.Level // up to 70
+}
+
+// A direction of the model as the node sees it at rest.
+fn _axis(f: Figure, node: int, axis: vec3) -> vec3 {
+	let way: [int] = []
+	var n = node
+	while n>=0 {
+		push(way, n)
+		n = f.parents[n]
+	}
+	var turn = model_draft.no_turn()
+	for i in 1..len(way)+1 { turn = walk_loop.times(turn, f.bind[way[len(way)-i]].turn) }
+	return model_draft.turned(walk_loop.back(turn), axis)
+}
+
+// Lets an arm hang that does not at rest.
+fn _lowered(f: Figure, world: [mat4], shoulder, elbow: int) -> vec4 {
+	if !_is(f, elbow) { return model_draft.no_turn() }
+	let arm = _arm(world, shoulder, elbow)
+	let rest = _rest_of(arm)
+	if rest==ArmRest.Unknown||rest==ArmRest.Relaxed { return model_draft.no_turn() }
+	let from = pose.direction(arm)
+	let side: f32 = from.x>=0.0 ? 0.18 : -0.18
+	let to = pose.direction(vec3(side, -1.0, 0.0))
+	let axis = cross(from, to)
+	if walk_loop.size_of(axis)<0.000001 { return model_draft.no_turn() }
+	return pose.around(_axis(f, shoulder, pose.direction(axis)), math.acos(walk_loop.limited(dot(from, to), -1.0, 1.0)))
+}
+
+value struct WalkBones {
+	root: int
+	left_hip, left_knee, left_ankle, right_hip, right_knee, right_ankle: int
+	left_shoulder, right_shoulder, left_elbow, right_elbow: int
+	neck, head, torso: int
+}
+
+value struct WalkMaking {
+	length: f32 // seconds
+	hips, knees, arms: f32 // how far they turn
+	bob: f32 // in lengths of a leg
+	speed: f32 // of the root
+	keys: int // the last is the first again
+}
+
+fn _within(v, most: f32) -> bool {
+	return v>=0.0&&v<=most
+}
+
+const TURNS = 14 // at most
+
+// For each key the turns of `nodes`: legs, shoulders, the pelvis, and then what is there of torso, neck, head and elbows; then the places of the root and
+// of the pelvis.
+fn made(f: Figure, b: WalkBones, m: WalkMaking, nodes: [int]) -> [f32]! {
+	for n in [b.root, b.left_hip, b.left_knee, b.left_ankle, b.right_hip, b.right_knee, b.right_ankle, b.left_shoulder, b.right_shoulder] {
+		if !_is(f, n) { fail("walk cycle: missing rig joint") }
+	}
+	let up = f.parents
+	if b.left_hip==b.right_hip||b.left_knee==b.right_knee||b.left_ankle==b.right_ankle||b.left_shoulder==b.right_shoulder||up[b.left_knee]!=b.left_hip||
+		up[b.left_ankle]!=b.left_knee||up[b.right_knee]!=b.right_hip||up[b.right_ankle]!=b.right_knee { fail("walk cycle: invalid leg chains") }
+	if !(m.length>0.0)||m.length-m.length!=0.0||!_within(m.hips, 1.2)||!_within(m.knees, 1.5)||!_within(m.arms, 1.2)||!_within(m.bob, 0.1)||
+		!_within(m.speed, 1000.0)||m.keys<5||m.keys>257 { fail("walk cycle: invalid settings") }
+	let pelvis = up[b.left_hip]
+	if pelvis<0||up[b.right_hip]!=pelvis { fail("walk cycle: legs need a shared pelvis") }
+	let rest = _world(f)
+	let hips = [b.left_hip, b.right_hip]
+	let knees = [b.left_knee, b.right_knee]
+	let ankles = [b.left_ankle, b.right_ankle]
+	let legs: [f32] = [0.0, 0.0]
+	for i in 0..2 { legs[i] = walk_loop.size_of(_arm(rest, hips[i], knees[i]))+walk_loop.size_of(_arm(rest, knees[i], ankles[i])) }
+	let leg = min(legs[0], legs[1])
+	let above: mat4 = up[pelvis]>=0 ? rest[up[pelvis]] : mat4(1.0)
+	let across = walk_loop.size_of(pose.way(above, vec3(1.0, 0.0, 0.0)))
+	let upward = walk_loop.size_of(pose.way(above, vec3(0.0, 1.0, 0.0)))
+	if leg<0.0001||across<0.00001||upward<0.00001 { fail("walk cycle: invalid leg or pelvis scale") }
+
+	let swings = [b.left_hip, b.left_knee, b.left_ankle, b.right_hip, b.right_knee, b.right_ankle, b.left_shoulder, b.right_shoulder]
+	let still = map(swings, n => f.bind[n].turn)
+	still[6] = walk_loop.times(still[6], _lowered(f, rest, b.left_shoulder, b.left_elbow))
+	still[7] = walk_loop.times(still[7], _lowered(f, rest, b.right_shoulder, b.right_elbow))
+	let axes = map(swings, n => _axis(f, n, vec3(1.0, 0.0, 0.0)))
+	for i in 0..8 { nodes[i] = swings[i] }
+	nodes[8] = pelvis
+	let kinds: [int] = []
+	var count = 9
+	let others = [b.torso, b.neck, b.head, b.left_elbow, b.right_elbow]
+	for i in 0..5 {
+		if !_is(f, others[i]) { continue }
+		nodes[count] = others[i]
+		push(kinds, i)
+		count++
+	}
+	let frames: [_Axes] = []
+	for i in 8..count {
+		let n = nodes[i]
+		push(frames, _Axes { x: _axis(f, n, vec3(1.0, 0.0, 0.0)), y: _axis(f, n, vec3(0.0, 1.0, 0.0)), z: _axis(f, n, vec3(0.0, 0.0, 1.0)) })
+	}
+	let width = count*4+6
+	let out: [f32] = array(width*m.keys, 0.0)
+	for k in 0..m.keys {
+		let part = f32(k)/f32(m.keys-1)
+		let phase = _ROUND*f32(k)/f32(m.keys-1)
+		let swing = sin(phase)
+		let left = max(0.0, -swing)
+		let right = max(0.0, swing)
+		let arm = m.arms*sin(phase-0.18)
+		let angles: [f32] = [m.hips*swing, m.knees*left, -0.5*m.knees*left-0.35*m.hips*swing, -m.hips*swing, m.knees*right,
+			-0.5*m.knees*right+0.35*m.hips*swing, -arm, arm]
+		let row = k*width
+		for i in 0..8 { walk_loop.put(out, row+i*4, walk_loop.times(still[i], pose.around(axes[i], angles[i]))) }
+		let hip = f.bind[pelvis]
+		walk_loop.put(out, row+32, walk_loop.times(walk_loop.times(hip.turn, pose.around(frames[0].y, 0.045*swing)), pose.around(frames[0].z, -0.025*swing)))
+		for i in 9..count { walk_loop.put(out, row+i*4, _small(f.bind[nodes[i]].turn, frames[i-8], kinds[i-9], phase)) }
+		let at = f.bind[b.root].place
+		let time = m.length*f32(k)/f32(m.keys-1)
+		let p = row+count*4
+		walk_loop.put(out, p, vec4(at.x, at.y, at.z+m.speed*time, hip.place.x-leg*0.024*swing/across))
+		out[p+4] = hip.place.y+leg*m.bob*(1.0-cos(2.0*phase))*0.5/upward
+		out[p+5] = hip.place.z
+	}
+
+	// The feet on the ground stay where they are: they go back by what the root goes ahead.
+	let rows = walk_loop.map_rows(f.bind)
+	let world = _world(f)
+	let limb = pose.Limb { rows: rows, world: world, parents: f.parents, order: f.order }
+	let start = rest[b.root][3].xyz
+	rows[b.root].place.z += m.speed*m.length
+	pose.place(rows, f.parents, f.order, world)
+	let travel = world[b.root][3].xyz-start
+	let far = walk_loop.size_of(travel)
+	let ahead = pose.direction(far>0.00001 ? travel : pose.way(rest[b.root], vec3(0.0, 0.0, 1.0)))
+	if leg<0.0001 { fail("walk cycle: zero-length leg") }
+	let stride: f32 = far>0.00001 ? far*_ON_GROUND : 0.4*leg
+	for k in 0..m.keys {
+		let row = k*width
+		pose.rest(rows, f.bind)
+		for i in 0..count {
+			let turn = walk_loop.four(out, row+i*4)
+			rows[nodes[i]].turn = k==0||k==m.keys-1 ? turn : walk_loop.unit(turn)
+		}
+		let p = row+count*4
+		rows[b.root].place = vec3(out[p], out[p+1], out[p+2])
+		rows[pelvis].place = vec3(out[p+3], out[p+4], out[p+5])
+		pose.place(rows, f.parents, f.order, world)
+		let moved = world[b.root][3].xyz-start
+		let targets = [vec3(0.0), vec3(0.0)]
+		var lower: f32 = 0.0
+		for i in 0..2 {
+			var phase = f32(k)/f32(m.keys-1)+f32(i)*0.5
+			if phase>=1.0 { phase -= 1.0 }
+			var offset = stride*(0.5-phase/_ON_GROUND)
+			var lift: f32 = 0.0
+			if phase>=_ON_GROUND {
+				let part = (phase-_ON_GROUND)/(1.0-_ON_GROUND)
+				offset = stride*(-0.5+0.5-0.5*cos(_HALF*part))
+				lift = legs[i]*0.075*pow(sin(_HALF*part), 1.25)
+			}
+			targets[i] = rest[ankles[i]][3].xyz+moved+ahead*offset+vec3(0.0, lift, 0.0)
+			if phase>=_ON_GROUND { continue }
+			let hip = world[hips[i]][3].xyz
+			let side = walk_loop.flat(targets[i]-hip)
+			let reach = max(0.0, legs[i]-0.01)
+			lower = max(lower, hip.y-targets[i].y-sqrt(max(0.0, reach*reach-dot(side, side))))
+		}
+		let size: f32 = up[pelvis]>=0 ? pose.way(world[up[pelvis]], vec3(0.0, 1.0, 0.0)).y : 1.0
+		if lower>0.0&&size>0.00001 {
+			rows[pelvis].place.y -= lower/size
+			pose.refresh(limb, pelvis)
+		}
+		for i in 0..2 {
+			pose.reach(limb, hips[i], knees[i], ankles[i], targets[i], targets[i]+ahead*legs[i]+vec3(0.0, legs[i]*0.2, 0.0), 1.0)
+			rows[ankles[i]].turn = walk_loop.times(walk_loop.back(pose.turn_of(world[knees[i]])), pose.turn_of(rest[ankles[i]]))
+			pose.refresh(limb, ankles[i])
+		}
+		for i in 0..6 { walk_loop.put(out, row+i*4, rows[swings[i]].turn) }
+		let place = rows[pelvis].place
+		out[p+3] = place.x
+		out[p+4] = place.y
+		out[p+5] = place.z
+	}
+	return out
+}
+
+value struct _Axes {
+	x, y, z: vec3
+}
+
+// The small motions of torso, neck, head and elbows, by `kind` in this order.
+fn _small(rest: vec4, a: _Axes, kind: int, phase: f32) -> vec4 {
+	if kind>=3 {
+		let own = phase+f32(kind-3)*_HALF
+		return walk_loop.times(rest, pose.around(a.x, 0.1*(1.0-cos(own))))
+	}
+	let torso = 0.055*sin(phase)
+	let late = 0.018*(sin(phase-0.35)-sin(f32(-0.35)))
+	let nod = 0.012*(cos(2.0*phase-0.6)-cos(f32(-0.6)))
+	var yaw = torso
+	var pitch = -nod*0.6
+	var roll = 0.014*sin(phase)
+	if kind==1 { yaw = -torso*0.45+late*0.6 }
+	if kind==2 { yaw = -torso*0.35+late*0.4 }
+	if kind>0 {
+		pitch = kind==2 ? nod : 0.0
+		roll = 0.0
+	}
+	return walk_loop.times(walk_loop.times(walk_loop.times(rest, pose.around(a.y, yaw)), pose.around(a.x, pitch)), pose.around(a.z, roll))
+}
+
+// Which joints of a capture are which nodes of the model. -1: not there.
+struct Borrowed {
+	hips, thigh, knee, ankle: int // of the left leg, in the capture
+	root, hips_to, thigh_to, knee_to, ankle_to, other_ankle_to: int // in the model
+	from, to: [int] // each node only once
+}
+
+// The whole motion: for each frame the turns of the nodes `b.to`, the place of the root and that of the hips.
+fn borrowed(f: Figure, c: motion_capture.Capture, b: Borrowed) -> [f32]! {
+	let frames = c.width>0 ? len(c.numbers)/c.width : 0
+	if frames<2||!_is(f, b.root) { fail("BVH retarget: missing motion or root") }
+	if min(min(b.hips, b.thigh), min(b.knee, b.ankle))<0||!_is(f, b.hips_to)||!_is(f, b.thigh_to)||!_is(f, b.knee_to)||!_is(f, b.ankle_to) {
+		fail("BVH retarget: missing leg mapping")
+	}
+	let rest = _world(f)
+	let source_leg = walk_loop.size_of(c.places[b.knee])+walk_loop.size_of(c.places[b.ankle])
+	let leg = walk_loop.size_of(_arm(rest, b.knee_to, b.thigh_to))+walk_loop.size_of(_arm(rest, b.ankle_to, b.knee_to))
+	if source_leg<0.00001||leg<0.00001 { fail("BVH retarget: zero-length leg") }
+	let scale = leg/source_leg
+	let root_up = f.parents[b.root]
+	let hips_up = f.parents[b.hips_to]
+	let root_above: mat4 = root_up<0 ? mat4(1.0) : rest[root_up]
+	let hips_above: mat4 = hips_up<0 ? mat4(1.0) : rest[hips_up]
+	let across = walk_loop.size_of(pose.way(root_above, vec3(1.0, 0.0, 0.0)))
+	let along = walk_loop.size_of(pose.way(root_above, vec3(0.0, 0.0, 1.0)))
+	let upward = walk_loop.size_of(pose.way(hips_above, vec3(0.0, 1.0, 0.0)))
+	if across<0.00001||upward<0.00001||along<0.00001 { fail("BVH retarget: invalid parent scale") }
+
+	let joints = len(c.parents)
+	let turns = array(joints, vec4(0.0))
+	let places = array(joints, vec3(0.0))
+	let rest_turns = walk_loop.map_turns(rest)
+	let count = len(b.to)
+	let width = count*4+6
+	let out: [f32] = array(width*frames, 0.0)
+	var first = vec3(0.0)
+	for k in 0..frames {
+		motion_capture.pose_at(c, k, turns, places, 0)
+		let row = k*width
+		for i in 0..count {
+			let n = b.to[i]
+			let j = b.from[i]
+			let up: vec4 = c.parents[j]<0 ? model_draft.no_turn() : turns[c.parents[j]]
+			let by = walk_loop.times(walk_loop.times(up, motion_capture.own_turn(c, k, j)), walk_loop.back(up))
+			let own = walk_loop.times(walk_loop.times(walk_loop.times(f.bind[n].turn, walk_loop.back(rest_turns[n])), by), rest_turns[n])
+			walk_loop.put(out, row+i*4, walk_loop.unit(own))
+		}
+		let at = motion_capture.own_place(c, k, b.hips)
+		if k==0 { first = at }
+		let by = (at-first)*scale
+		let root = f.bind[b.root].place
+		let hips = f.bind[b.hips_to].place
+		let p = row+count*4
+		walk_loop.put(out, p, vec4(root.x+by.x/across, root.y, root.z+by.z/along, hips.x))
+		out[p+4] = hips.y+by.y/upward
+		out[p+5] = hips.z
+	}
+
+	// In each frame the lower foot comes to the ground, flat.
+	let other = b.other_ankle_to
+	let two = _is(f, other)
+	let ground: f32 = two ? min(rest[b.ankle_to][3].y, rest[other][3].y) : rest[b.ankle_to][3].y
+	let rows = walk_loop.map_rows(f.bind)
+	let world = _world(f)
+	let length = f32(frames-1)*c.step
+	for k in 0..frames {
+		let row = k*width
+		// The last frame is seen a moment before it ends.
+		let time = min(f32(k)*c.step, length-c.step*0.001)
+		var from = k
+		var part: f32 = 0.0
+		if k>0&&time<f32(k)*c.step {
+			from = k-1
+			let before = f32(k-1)*c.step
+			part = (time-before)/(f32(k)*c.step-before)
+		}
+		let whole = k==0||k==frames-1&&from==k
+		let next = whole||from==frames-1 ? from : from+1
+		for i in 0..count {
+			let a = walk_loop.four(out, from*width+i*4)
+			rows[b.to[i]].turn = whole ? a : pose.between(a, walk_loop.four(out, next*width+i*4), part)
+		}
+		let p = from*width+count*4
+		let q = next*width+count*4
+		rows[b.root].place = _part(out, p, q, part)
+		rows[b.hips_to].place = _part(out, p+3, q+3, part)
+		pose.place(rows, f.parents, f.order, world)
+		var stands = b.ankle_to
+		if two&&world[other][3].y<world[stands][3].y { stands = other }
+		out[row+count*4+4] += (ground-world[stands][3].y)/upward
+		let up = f.parents[stands]
+		if up<0 { continue }
+		for i in 0..count {
+			if b.to[i]!=stands { continue }
+			walk_loop.put(out, row+i*4, walk_loop.unit(walk_loop.times(walk_loop.back(pose.turn_of(world[up])), rest_turns[stands])))
+		}
+	}
+	return out
+}
+
+fn _part(out: [f32], a, b: int, part: f32) -> vec3 {
+	let from = vec3(out[a], out[a+1], out[a+2])
+	return from+(vec3(out[b], out[b+1], out[b+2])-from)*part
+}
