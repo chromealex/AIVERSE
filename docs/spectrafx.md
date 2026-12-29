@@ -1133,7 +1133,7 @@ are `{"$node":"math"}` and `{"$param":"wind"}`.
 Data links can connect math nodes to other math nodes, with cycle
 validation even for disconnected data branches.
 
-The new `engine/fx/SpectraValueGraph.h` implements a bounded
+`engine/fledge/graph_values.fdg` implements a bounded
 constant-expression DAG of literal values, typed exposed parameters,
 scalar/vector math, comparisons and `Select` operations.
 Representative nodes: `Float`, `Integer`, `Bool`,
@@ -1155,7 +1155,7 @@ kernel. Math expressions without an age dependency are resolved
 at graph compile time; sampled curves are evaluated during
 the already-existing particle lifetime LUT update.
 
-The new `engine/fx/SpectraGraphV2.h` compiler lowers module-stage
+The compiler `engine/fledge/effect_graph.fdg` lowers module-stage
 nodes to existing strict `Update` module properties:
 `NoiseModule`, `CollisionModule`, `TrailModule`,
 `LightModule`, `ForceModule`, `VelocityModule`,

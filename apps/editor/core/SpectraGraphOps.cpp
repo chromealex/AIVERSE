@@ -1211,7 +1211,7 @@ void registerSpectraGraphOps(Workspace& ws) {
                 if(n->getStr("type")=="VolumeDomain"&&key=="obstacle"&&p["value"].isString()&&p["value"].str().empty()){
                     props.erase(key);ok=true;
                 }else{
-                    ok=fx::vfx2::nestedSet(props,key,p["value"]);
+                    ok=fledge::placeAt(props,key,p["value"]);
                     if(ok&&n->getStr("type")=="VolumeSource"&&key=="mode"&&p["value"].str()=="continuous")props.erase("duration");
                 }
                 if(ok)n->set("properties",std::move(props));

@@ -109,8 +109,8 @@ inline const NodeInfo* findInfo(std::string_view type) {
     for(const auto& n:nodeCatalog())if(type==n.type)return &n;
     return nullptr;
 }
-inline bool isData(const std::string& type) {return fx::vfx2::valueNodeType(type);}
-inline bool isOutput(const std::string& type) {return type=="FunctionalVolumeOutput"||type=="VolumeOutput"||type=="VolumetricParticleOutput"||fx::vfx2::isOutput(type);}
+inline bool isData(const std::string& type) {return fledge::graphNode(type)==fledge::GraphNode::Value;}
+inline bool isOutput(const std::string& type) {return type=="FunctionalVolumeOutput"||type=="VolumeOutput"||type=="VolumetricParticleOutput"||fledge::graphNode(type)==fledge::GraphNode::Output;}
 inline Json* node(Json& graph,const std::string& id) {
     Json* nodes=graph.find("nodes");
     if(!nodes || !nodes->isArray())return nullptr;
@@ -194,7 +194,7 @@ inline bool connectData(Json& graph,const std::string& from,
     }
     if(volume::stage(dest->getStr("type"))>=0||dest->getStr("type")=="VolumetricParticleOutput"||dest->getStr("type")=="FunctionalVolumeOutput"){error="volume data ports are not implemented";return false;}
     Json probe=Json::object();
-    if(!fx::vfx2::nestedSet(probe,input,Json::number(int64_t(0)))) {
+    if(!fledge::placeAt(probe,input,Json::number(int64_t(0)))) {
         error="invalid data property name";return false;
     }
     Json links=Json::array();

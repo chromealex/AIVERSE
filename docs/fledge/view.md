@@ -10,6 +10,9 @@ Code: `view`, `fx`, `ui`, `splash`, `spine`. Rules: [Fledge in the engine](../fl
 | Interface: words of the screen reader | `ui_reader.fdg` | `UiScreenReader.cpp` |
 | Picture of a flat map: ground, fog, dots, marks, frame | `minimap.fdg` | the drawing in `PlanarMinimap.h` |
 | Particles: descriptions of effects, reading and writing | `fx_effect.fdg`, `fx_read.fdg`, `fx_write.fdg` | the reading, checks and writing in `FxEffect.cpp` |
+| Graphs of effects: values and functions | `graph_values.fdg`, `json_tree.fdg` | `SpectraValueGraph.h` |
+| Graphs of effects: modules, links, programs, the way of particles | `effect_graph.fdg` | `VfxGraph.h`, `SpectraGraphV2.h`, `SpectraRuntimeCodegen.h` |
+| Graphs of effects: inputs from the game and their sources | `graph_inputs.fdg` | the readers in `SpectraInstanceParameters.h`, `SpectraDataInterfaces.h` |
 | Particles: built-in forms and pictures | `fx_shapes.fdg` | `FxMeshes.cpp`, the pictures in `FxNoise.h` |
 | Particles: effects as rows of numbers | `fx_table.fdg` | the curves and tables that `ParticleSystem.cpp` prepared |
 | Particles: births, forms, bursts, rates | `fx_spawn.fdg` | `FxEmit.cpp` |
@@ -46,11 +49,21 @@ Linux, x64, Release, GCC. Every result is equal to that of the C++ in every bit:
 | Form of a particle, once at start | 0.3 to 4.2 us | 0.2 to 2.4 us |
 
 These numbers are with the cheaper calls of chromealex/fledge PR 89. A move of a finger is slower by the call itself; the memory of the
-finger is one row for that reason. An effect from a `Json` is slower because it becomes a text first. Only graphs of effects and the editor
-have a `Json`; the game reads files. The way goes when the graphs are in Fledge too.
+finger is one row for that reason. An effect from a `Json` is slower because it becomes a text first. Only the editor has a `Json`; the game
+reads files, and graphs give a text.
 
 Differences in the descriptions of effects: a number with an exponent is taken (before, it threw), a limit of a million is written
 `1000000` in a fault and not `1e+06`, and faults of shader graphs, particle programs and files of distances come after the others.
+
+### Graphs of effects
+
+175000 graphs of a random generator, about 60 % of them with faults, gave the same effect or the same errors as the C++. From a `Json` of a graph to
+the effect it takes 0.69 of the time for the examples in `examples/spectrafx` (930 us before, 637 now for all): 0.37 with functions, 0.71 to
+0.84 for most. Only the refusal of a graph that the C++ refused at its first key is slower, 6 to 33 us, because the graph is read as a whole.
+
+Differences: a function may stand in the arguments of a call of itself, `twice(twice(x))`, which the C++ took for a recursion; a number with an
+exponent is taken, where the C++ threw. The memory of a graph's values is one map by node and age, as before, so shared values are
+calculated once.
 
 ### Steps of particles
 

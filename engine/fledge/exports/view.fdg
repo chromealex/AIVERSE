@@ -85,39 +85,33 @@ struct EffectFile {
 // Whether a graph or, without `dash`, one of its inputs may have this name.
 @export(nemi_fdg_effect_graph_name) fn effect_graph_name(name: str, dash: bool) -> bool = dash ? name!=""&&len(name)<=64&&graph_values.is_id(name) : graph_inputs.is_name(name)
 
-// Inputs and their sources, each 4 numbers in the order of the document (graph_inputs.fdg), and what is wrong with them.
-struct Inputs {
-	error: str
-	numbers: [f32]
-}
-
-@export(nemi_fdg_effect_inputs) fn effect_inputs(text: str) -> [u8] {
-	let numbers: [f32] = []
+// Inputs and their sources (graph_inputs.fdg): `out` gets 4 numbers for each, in the order of the document. Gives what is wrong, or "".
+@export(nemi_fdg_effect_inputs) fn effect_inputs(text: str, out: [f32]) -> str {
 	if let rows = _inputs(text) {
-		for r in rows { _four(numbers, f32(r.slot), r.initial, r.low, r.high) }
-		return reflect.encode(Inputs { error: "", numbers })
-	} else e { return reflect.encode(Inputs { error: e, numbers }) }
-}
-
-fn _four(numbers: [f32], a, b, c, d: f32) {
-	push(numbers, a)
-	push(numbers, b)
-	push(numbers, c)
-	push(numbers, d)
+		for i in 0..len(rows) { _four(out, i, f32(rows[i].slot), rows[i].initial, rows[i].low, rows[i].high) }
+		return ""
+	} else e { return e }
 }
 
 fn _inputs(text: str) -> [graph_inputs.Input]! = graph_inputs.inputs(json_tree.read(text)?)
 
-@export(nemi_fdg_effect_sources) fn effect_sources(text: str, names: [str], inputs: [f32]) -> [u8] {
-	let numbers: [f32] = []
+// `inputs` has the numbers from above for the inputs with these names.
+@export(nemi_fdg_effect_sources) fn effect_sources(text: str, names: [str], inputs, out: [f32]) -> str {
 	let known = map(range(0, len(names)), i => graph_inputs.Input { slot: int(inputs[4*i]), initial: inputs[4*i+1], low: inputs[4*i+2], high: inputs[4*i+3] })
 	if let rows = _sources(text, names, known) {
-		for r in rows { _four(numbers, r.scale, r.offset, r.other, r.needed ? 1.0 : 0.0) }
-		return reflect.encode(Inputs { error: "", numbers })
-	} else e { return reflect.encode(Inputs { error: e, numbers }) }
+		for i in 0..len(rows) { _four(out, i, rows[i].scale, rows[i].offset, rows[i].other, rows[i].needed ? 1.0 : 0.0) }
+		return ""
+	} else e { return e }
 }
 
 fn _sources(text: str, names: [str], known: [graph_inputs.Input]) -> [graph_inputs.Source]! = graph_inputs.sources(json_tree.read(text)?, names, known)
+
+fn _four(out: [f32], i: int, a, b, c, d: f32) {
+	out[4*i] = a
+	out[4*i+1] = b
+	out[4*i+2] = c
+	out[4*i+3] = d
+}
 
 // Empty for bytes that are no effect.
 @export(nemi_fdg_effect_write) fn effect_write(effect: [u8]) -> str {
@@ -145,7 +139,6 @@ fn _sources(text: str, names: [str], known: [graph_inputs.Input]) -> [graph_inpu
 	return len(errors)>0 ? errors[0] : particle_program.card_fault(p, birth_random, true)
 }
 
-@export(nemi_fdg_fx_program_field) fn fx_program_field(name: str) -> bool = particle_program.known(name)
 @export(nemi_fdg_fx_program_run) fn fx_program_run(program: [f32], stage: int, row, stack: [f32]) -> bool {
 	return particle_program.run(program, 0, stage, row, 0, stack)
 }

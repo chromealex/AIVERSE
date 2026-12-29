@@ -2,7 +2,6 @@
 #include "engine/fx/SpectraFX.h"
 #include "engine/fx/SpectraModuleSchema.h"
 #include "engine/fx/ParticleSystem.h"
-#include "engine/fx/SpectraValueGraph.h"
 #include <chrono>
 #include <iostream>
 #include <stdexcept>
@@ -181,38 +180,34 @@ int main() {
     // thread); it must now be linear and produce the same values.
     {
         const auto chain=[](int n) {
-            Json nodes=Json::array();
-            nodes.push(Json::parse(R"JSON({"id":"n0","type":"AgeNormalized"})JSON"));
+            Json graph=Json::parse(R"JSON({"version":2,"nodes":[
+                {"id":"n0","type":"AgeNormalized"},
+                {"id":"sp","type":"Spawn","properties":{"burst":1}},
+                {"id":"init","type":"Initialize","properties":{"life":1,"speed":0,"size":1}},
+                {"id":"out","type":"SpriteOutput","properties":{"texture":"builtin:soft"}}],
+                "links":[{"from":"sp","to":"init"},{"from":"init","to":"out"}],"outputs":["out"]})JSON");
+            Json& nodes=*graph.find("nodes");
             for(int i=1;i<=n;++i) {
                 const std::string prev="n"+std::to_string(i-1);
                 nodes.push(Json::parse("{\"id\":\"n"+std::to_string(i)+
                     "\",\"type\":\"Add\",\"properties\":{\"a\":{\"$node\":\""+prev+
                     "\"},\"b\":{\"$node\":\""+prev+"\"}}}"));
             }
-            return nodes;
+            nodes.at(2).find("properties")->set("sizeOverLife",Json::parse("{\"$curve\":\"n"+std::to_string(n)+"\",\"samples\":64}"));
+            return graph;
         };
-        const Json noParams=Json::object();
         for(const int n:{19,30}) {
-            const Json nodes=chain(n);
-            std::vector<std::string> valueErrors;
-            fx::vfx2::ValueGraph graph(nodes,noParams,noParams,valueErrors);
-            check(graph.initialize() && graph.validateAll(),"value chain validates");
-            const Json curve=Json::parse("{\"$curve\":\"n"+std::to_string(n)+"\",\"samples\":64}");
-            Json sampled;
             const auto start=std::chrono::steady_clock::now();
-            const bool ok=graph.resolve(curve,sampled);
+            const bool ok=spectra::compileGraph(chain(n),effect,errors);
             const double seconds=std::chrono::duration<double>(
                 std::chrono::steady_clock::now()-start).count();
             check(seconds<5.0,"shared value references are not re-evaluated exponentially");
             if(n==19) {
-                check(ok && sampled.size()==64,"memoized chain samples the curve");
-                check(sampled[size_t(63)][size_t(1)].integer()==int64_t(1)<<19,
-                      "memoized chain keeps exact values");
-                check(sampled[size_t(32)][size_t(1)].toDouble()>0,
-                      "memo distinguishes sampling ages");
+                check(ok && effect.emitters[0].sizeOverLife.size()==64,"memoized chain samples the curve");
+                check(effect.emitters[0].sizeOverLife[63].k==float(1<<19),"memoized chain keeps exact values");
+                check(effect.emitters[0].sizeOverLife[32].k>0,"memo distinguishes sampling ages");
             } else {
-                check(!ok && !valueErrors.empty() &&
-                      valueErrors.back().find("depth")!=std::string::npos,
+                check(!ok && !errors.empty() && errors.back().find("depth")!=std::string::npos,
                       "over-deep chain fails with a readable depth error");
             }
         }
