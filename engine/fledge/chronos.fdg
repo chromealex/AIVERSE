@@ -1,0 +1,114 @@
+// Doubles that do again what somebody did (nemilib/mechanics/portals-rewind/Chronos.h, ChronosEcs.h): the last half minute of commands is kept, one for
+// each tick, and a double of its own gives them out again. The owner of the actions still checks each one.
+use real
+
+const FASTEST_RATE = 120 // ticks in a second
+const SECONDS = 30
+const MOST_DOUBLES = 8
+const _TICKS: long = 4294967296 // there are no more
+
+// A recording as words; an entity is one word, its index in the lower half: who did it, player, ticks in a second, tick of the first frame, place of the
+// oldest one, how many there are, the double or nobody, the tick when it began, how many frames it did.
+const SOURCE = 0
+const PLAYER = 1
+const RATE = 2
+const FIRST = 3
+const OLDEST = 4
+const MANY = 5
+const ACTOR = 6
+const START = 7
+const DONE = 8
+
+const NOBODY = 0xFFFFFFFF
+
+// A frame lies in the memory of the owner: six words, the first is the kind of the command (16 bits), its flags (8), and the index of the target from bit 32
+// on; the lower half of the second is the generation of the target; then the place and the parameter. Kind 0 is a tick without a command.
+const FRAME = 6
+
+// Commands that can not be done again: they belong to the system (engine/sim/Command.h).
+const _SEAT = 0x7FFF
+const _LIVE_EDIT = 0x7FFE
+
+const _FLAGS = 1|4 // queued, at a place
+
+fn _exists(e: long) -> bool = (e&0xFFFFFFFF)!=NOBODY
+fn target(f: [long], i: int) -> long = f[FRAME*i]>>32&0xFFFFFFFF|(f[FRAME*i+1]&0xFFFFFFFF)<<32
+
+// `n` is the same memory as numbers of the simulation.
+fn sound_frame[T: real.Real](f: [long], n: [T], i: int) -> bool {
+	let a = FRAME*i
+	let kind = f[a]&0xFFFF
+	let zero = real.whole(n[a+2], 0)
+	if kind==0 { return (f[a]>>16&0xFF)==0&&target(f, i)==NOBODY&&n[a+2]==zero&&n[a+3]==zero&&n[a+4]==zero&&f[a+5]==0 }
+	if kind==_SEAT||kind==_LIVE_EDIT||(f[a]>>16&0xFF&~_FLAGS)!=0||!_exists(target(f, i))&&target(f, i)!=NOBODY { return false }
+	let most = real.whole(zero, 100000)
+	let least = real.minus(most)
+	for k in a+2..a+5 { if !((least<n[k]||least==n[k])&&(n[k]<most||n[k]==most)) { return false } }
+	return true
+}
+
+fn sound_frames[T: real.Real](f: [long], n: [T]) -> bool {
+	for i in 0..len(f)/FRAME { if !sound_frame(f, n, i) { return false } }
+	return true
+}
+
+fn _room(c: [long]) -> long = c[RATE]*SECONDS
+
+fn shaped(c: [long]) -> bool {
+	if !_exists(c[SOURCE])||c[PLAYER]==0||c[RATE]==0||c[RATE]>FASTEST_RATE { return false }
+	let many = c[MANY]
+	if many>_room(c)||c[OLDEST]>=_room(c)||many<_room(c)&&c[OLDEST]!=0||c[FIRST]+many>_TICKS { return false }
+	if !_exists(c[ACTOR]) { return c[ACTOR]==NOBODY&&c[DONE]==0&&c[START]==0 }
+	return many>0&&c[ACTOR]!=c[SOURCE]&&c[DONE]<=many&&c[START]>=c[FIRST]+many&&c[START]+many<=_TICKS
+}
+
+// Is this the tick of the next frame?
+fn records(c: [long], tick: long) -> bool = shaped(c)&&!_exists(c[ACTOR])&&c[FIRST]+c[MANY]==tick
+
+// The place of the next frame; it takes that of the oldest one if there is no more room.
+fn place(c: [long]) -> int {
+	if c[MANY]<_room(c) {
+		c[MANY] += 1
+		return int(c[MANY]-1)
+	}
+	let at = int(c[OLDEST])
+	c[OLDEST] = (c[OLDEST]+1)%_room(c)
+	c[FIRST] += 1
+	return at
+}
+
+// Sets off a double, whose frames are sound.
+fn starts(c: [long], actor, tick: long) -> bool {
+	if !shaped(c)||c[MANY]==0||_exists(c[ACTOR])||actor==c[SOURCE]||tick<c[FIRST]+c[MANY]||tick+c[MANY]>_TICKS { return false }
+	c[ACTOR] = actor
+	c[START] = tick
+	return true
+}
+
+// The place of the frame for this tick, or -1.
+fn next(c: [long], tick: long) -> int = !shaped(c)||c[DONE]>=c[MANY]||c[START]+c[DONE]!=tick ? -1 : int((c[OLDEST]+c[DONE])%c[MANY])
+
+// Whom a frame is meant for: what the source did to itself the double does to itself.
+fn aims(c: [long], to: long) -> long = to==c[SOURCE] ? c[ACTOR] : to
+
+// May a double of this recording be made now? Gives the tick when it begins, or -1. The command may follow another one of the source in the same tick.
+fn doubles(c: [long], source, player, rate, tick, limit: long) -> long {
+	if c[SOURCE]!=source||_exists(c[ACTOR])||c[PLAYER]!=player||c[RATE]!=rate||limit==0||limit>MOST_DOUBLES||c[MANY]==0||!shaped(c) { return -1 }
+	let end = c[FIRST]+c[MANY]
+	return end<tick||end>tick+1||end+c[MANY]>_TICKS ? -1 : end
+}
+
+// Is the double through, or has it missed its tick?
+fn over(c: [long], rate, tick: long) -> bool = c[RATE]!=rate||c[DONE]>=c[MANY]||c[START]+c[DONE]<=tick
+
+test "the oldest frame makes room" {
+	let c: [long] = [4, 1, 1, 100, 0, 0, NOBODY, 0, 0]
+	for t in 100..135 {
+		assert records(c, t)
+		assert place(c)==(t-100)%30
+	}
+	assert c[FIRST]==105&&c[OLDEST]==5&&c[MANY]==30
+	assert doubles(c, 4, 1, 1, 134, 1)==135&&doubles(c, 4, 1, 1, 136, 1)==-1
+	assert starts(c, 9, 135)&&next(c, 135)==5&&next(c, 136)==-1
+	assert aims(c, 4)==9&&aims(c, 6)==6
+}

@@ -1,0 +1,135 @@
+// A video that plays (engine/video/VideoPlayer.h): when a picture is decoded, which one is shown, loops and jumps. The host has the file,
+// the decoder and the pictures; it keeps them in the order in which they came, and this side knows their times. It lives in a memory of its
+// own. Several threads of the host may call it, one at a time.
+// GPU-TWIN: exempt — control of some videos. SIMD: exempt — a short queue of times.
+use math
+use video_play as play
+
+const AHEAD = 64 // the most pictures that wait
+
+// Written in place, so the host reads it at any time.
+value struct PlayerSeen {
+	serial: long  // of the picture that is shown: it grows with each one
+	dropped: long // pictures that came too late
+	decoded: long
+	shown: bool   // is there a picture?
+}
+
+enum PlayerOp {
+	WANT       // for the thread that decodes ahead: is a picture needed? -1 no, 0 yes, 1 yes, and from the start again after the last
+	WANT_DUE   // the same without such a thread: only up to the first picture behind the clock
+	GOT        // what came of it (PlayerCame), time of the picture: 1 keep it at the end of the queue, 0 forget it, -1 nothing came
+	JUMP       // to a time: from where to read. No picture waits any more
+	LOOP       // 1 or 0
+	STEP       // how much time went by, what is heard of the sound or -1
+	SHOW       // how many pictures at the start of the queue are too late; the one behind them is shown. -1: none is due
+}
+
+enum PlayerCame {
+	END     // there are no more
+	LATER   // the decoder needs time
+	PICTURE
+	AGAIN   // a picture, after the clip began again
+}
+
+struct Player {
+	clock: [play.MediaTime]
+	seen: [PlayerSeen]
+	times: [long] // a ring; over all loops
+	first, waiting, most: int
+	pass: long // of the pictures that are read
+	turn, asked: long // a jump makes what is being decoded worthless
+	loops, ended: bool
+}
+
+fn _time_at(p: Player, i: int) -> long = p.times[(p.first+i)%len(p.times)]
+
+fn _passes(p: Player) -> long = long(p.clock[0].loops)&0xffffffff
+
+fn _now(p: Player) -> long = _passes(p)*p.clock[0].duration+p.clock[0].position
+
+fn _asked(p: Player) -> long {
+	p.asked = p.turn
+	return p.loops ? 1 : 0
+}
+
+fn _due(p: Player) -> bool {
+	if p.waiting==0 { return true }
+	return p.waiting<len(p.times)&&_time_at(p, p.waiting-1)<=_now(p)
+}
+
+fn _got(p: Player, came: PlayerCame, us: long) -> long {
+	if p.asked!=p.turn { return 0 }
+	if came==LATER { return -1 }
+	if came==END {
+		p.ended = true
+		return -1
+	}
+	if came==AGAIN { p.pass = (p.pass+1)&0xffffffff }
+	p.times[(p.first+p.waiting)%len(p.times)] = p.pass*p.clock[0].duration+us
+	p.waiting++
+	p.seen[0].decoded++
+	return 1
+}
+
+fn _jump(p: Player, us: long) -> long {
+	p.clock[0] = play.seek(p.clock[0], us)
+	p.waiting = 0
+	p.ended = false
+	p.turn++
+	p.pass = _passes(p) // the clock keeps its count
+	p.seen[0].shown = false
+	return p.clock[0].position
+}
+
+fn _show(p: Player) -> long {
+	let now = _now(p)
+	var at = -1
+	for i in 0..p.waiting {
+		if _time_at(p, i)>now { break }
+		at = i
+	}
+	if at<0&&!p.seen[0].shown&&p.waiting>0 { at = 0 } // the first picture need not wait for the clock
+	if at<0 { return -1 }
+	p.first = (p.first+at+1)%len(p.times)
+	p.waiting -= at+1
+	p.seen[0].dropped += at
+	p.seen[0].serial++
+	p.seen[0].shown = true
+	return at
+}
+
+fn _call(p: Player, op: PlayerOp, x, y: long) -> long {
+	match op {
+		WANT => return p.ended||p.waiting>=p.most ? -1 : _asked(p)
+		WANT_DUE => return p.ended||!_due(p) ? -1 : _asked(p)
+		GOT => return _got(p, x==0 ? END : x==1 ? LATER : x==2 ? PICTURE : AGAIN, y)
+		JUMP => return _jump(p, x)
+		LOOP => {
+			p.clock[0].loop = x!=0
+			p.loops = x!=0
+			if x!=0 { p.ended = false }
+			return 0
+		}
+		STEP => {
+			p.clock[0] = y>=0 ? play.follow(p.clock[0], y) : play.advance(p.clock[0], x)
+			return 0
+		}
+		SHOW => return _show(p)
+	}
+}
+
+// `ahead`: how many pictures wait at most when a thread decodes; without one it may be four times as many.
+fn open(clock: [play.MediaTime], seen: [PlayerSeen], ahead: int) -> fn(PlayerOp, long, long) -> long {
+	let most = math.clamp(ahead, 1, AHEAD)
+	let p = Player { clock, seen, times: array(most*4, long(0)), first: 0, waiting: 0, most, pass: 0, turn: 0, asked: 0, loops: clock[0].loop, ended: false }
+	return (op, x, y) => _call(p, op, x, y)
+}
+
+// How many samples of the sound come before the picture begins; -1 for a table that makes no sense.
+fn sound_before(offset: long, rate, scale: long) -> long {
+	if scale<=0 { return -1 }
+	if offset<=0 { return 0 }
+	if rate<=0||offset>9223372036854775807/rate { return -1 }
+	return offset*rate/scale
+}

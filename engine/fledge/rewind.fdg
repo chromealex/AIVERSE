@@ -1,0 +1,139 @@
+// Turning time back (nemilib/mechanics/PortalsRewind.h, portals-rewind/Palimpsest.h): what is kept of the ticks before, what it costs to go back to one,
+// and whether a piece of a building may come back as it was in an earlier tick. The owner keeps the snapshots.
+
+// The rules: how many ticks are kept, most energy, energy for each tick, most bytes.
+const TICKS = 0
+const MOST_ENERGY = 1
+const REFILL = 2
+const MOST_BYTES = 3
+
+// The state: energy, the last tick, bytes, 1 once something is there.
+const ENERGY = 0
+const LAST = 1
+const BYTES = 2
+const BEGUN = 3
+
+fn sound_rules(c: [long]) -> bool = c[TICKS]>0&&c[TICKS]<=1000000&&c[MOST_ENERGY]<=1000000&&c[REFILL]<=c[MOST_ENERGY]+1&&c[MOST_BYTES]>0
+
+// Takes in a snapshot of `size` bytes. False, and nothing changes, if it can not be.
+fn record(c, s: [long], tick, size: long) -> bool {
+	if !sound_rules(c)||s[BEGUN]!=0&&tick<=s[LAST]||size<=0||size>c[MOST_BYTES] { return false }
+	let had = s[BEGUN]!=0 ? s[ENERGY] : c[MOST_ENERGY]
+	s[ENERGY] = min(c[MOST_ENERGY], had+c[REFILL]&0xFFFFFFFF)
+	s[LAST] = tick
+	s[BYTES] += size
+	s[BEGUN] = 1
+	return true
+}
+
+// Must the oldest snapshot go? Then its bytes are taken off.
+fn drops(c, s: [long], oldest, size: long) -> bool {
+	if (s[LAST]-oldest&0xFFFFFFFF)<c[TICKS]&&s[BYTES]<=c[MOST_BYTES] { return false }
+	s[BYTES] -= size
+	return true
+}
+
+// Goes back to the snapshot of tick `to` and gives what it costs; -1 if there is not enough energy.
+fn back(s: [long], to: long) -> long {
+	let cost = s[LAST]-to&0xFFFFFFFF
+	if cost>s[ENERGY] { return -1 }
+	s[ENERGY] -= cost
+	s[LAST] = to
+	return cost
+}
+
+// ---- What a piece of a building was in a tick: 1 for there, health, armour, 1 for held by the ground.
+
+const SAMPLE = 18 // bytes
+const MOST_KEPT = 3600 // ticks
+const HEALTHY = 1000000000
+
+fn _sound(w: [long]) -> bool = w[0]!=0 ? w[1]>=1&&w[1]<=HEALTHY&&w[2]>=0 : w[1]==0&&w[2]==0&&w[3]==0
+
+fn _write(out: [u8], at: int, v: long) { for i in 0..8 { out[at+i] = int(v>>8*i&255) } }
+
+fn _read(from: [u8], at: int) -> long {
+	var v: long = 0
+	for i in 0..8 { v = v|long(from[at+i])<<8*i }
+	return v
+}
+
+fn write(w: [long], out: [u8]) {
+	out[0] = w[0]!=0 ? 1 : 0
+	_write(out, 1, w[1])
+	_write(out, 9, w[2])
+	out[17] = w[3]!=0 ? 1 : 0
+}
+
+fn read(from: [u8], w: [long]) -> bool {
+	if len(from)!=SAMPLE||from[0]>1||from[17]>1 { return false }
+	w[0] = long(from[0])
+	w[1] = _read(from, 1)
+	w[2] = _read(from, 9)
+	w[3] = long(from[17])
+	return _sound(w)
+}
+
+// The rules and the state of a history of samples; `first` and `newest` are the ticks of its first and last one.
+fn sound_history(window: long, s: [long], many: int, first, newest: long) -> bool =
+	window>0&&window<=MOST_KEPT&&s[BEGUN]!=0&&s[ENERGY]==0&&many>0&&many<=window&&newest==s[LAST]&&(s[LAST]-first&0xFFFFFFFF)<window
+
+fn in_window(window, sample, now: long) -> bool = sample<=now&&now-sample<window
+
+const FINE = 0
+const PRESENT = 2 // it is there already
+const NO_TEMPLATE = 3
+const NO_DEBRIS = 4
+const TWO_DEBRIS = 5
+const DENIED = 6
+const OCCUPIED = 7
+const UNSUPPORTED = 8
+const FULL = 9
+
+// What is asked of the owner: may the one who asks have this debris (its place in the rows)? Is something in the way? Would the piece stand?
+const ALLOWED = 0
+const BLOCKED = 1
+const STANDS = 2
+
+struct Verdict {
+	reason, debris: int // the row of the debris, or -1
+}
+
+// May the piece come back? `facts`: 1 if it is there, 1 if there is no room, 1 if the rules or the template are not sound, its id, the next id, the tick of the
+// sample, the last tick, the next id of debris, 1 if it needs no support. `debris`: key, id, piece and first tick of each.
+fn restores(facts, debris: [long], ask: fn(int, int) -> bool) -> Verdict {
+	if facts[0]!=0 { return Verdict { reason: PRESENT, debris: -1 } }
+	if facts[1]!=0 { return Verdict { reason: FULL, debris: -1 } }
+	let id = facts[3]
+	if facts[2]!=0||id>=facts[4] { return Verdict { reason: NO_TEMPLATE, debris: -1 } }
+	var found = -1
+	for i in 0..len(debris)/4 {
+		if debris[4*i+2]!=id { continue }
+		if found>=0 { return Verdict { reason: TWO_DEBRIS, debris: -1 } }
+		let key = debris[4*i]
+		if key<=0||key>=facts[7]||debris[4*i+1]!=key||debris[4*i+3]<=facts[5]||debris[4*i+3]>facts[6] { return Verdict { reason: NO_DEBRIS, debris: -1 } }
+		found = i
+	}
+	if found<0 { return Verdict { reason: NO_DEBRIS, debris: -1 } }
+	if !ask(ALLOWED, found) { return Verdict { reason: DENIED, debris: -1 } }
+	if ask(BLOCKED, found) { return Verdict { reason: OCCUPIED, debris: -1 } }
+	return facts[8]==0&&!ask(STANDS, found) ? Verdict { reason: UNSUPPORTED, debris: -1 } : Verdict { reason: FINE, debris: found }
+}
+
+test "going back costs a tick for a tick" {
+	let c: [long] = [100, 30, 1, 1000]
+	let s: [long] = [0, 0, 0, 0]
+	for t in 1..121 { assert record(c, s, t, 5) }
+	assert !record(c, s, 120, 5)&&s[BYTES]==600
+	assert drops(c, s, 20, 5)&&!drops(c, s, 21, 5)
+	assert back(s, 40)==-1&&back(s, 100)==20&&s[ENERGY]==10&&s[LAST]==100
+}
+
+test "a sample comes back as it was" {
+	let bytes: [u8] = array(SAMPLE, 0)
+	let w: [long] = [0, 0, 0, 0]
+	write([1, 700, 3, 1], bytes)
+	assert read(bytes, w)&&w[1]==700&&w[2]==3&&w[3]==1
+	bytes[0] = 0
+	assert !read(bytes, w)
+}

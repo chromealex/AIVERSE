@@ -36,6 +36,7 @@ use net_message
 use net_pace
 use net_secure
 use net_web
+use online
 use plugin_text
 use real
 use reflect
@@ -65,6 +66,7 @@ use video_codec
 use video_colour
 use video_planes
 use video_play
+use video_player
 use voice_command
 use voice_chat
 use voice_ends
@@ -2240,3 +2242,73 @@ struct HapticsEffect {
 @export(nemi_fdg_net_door) fn net_door_of(ask: fn(net_door.DoorAsk, long, ptr, ptr, long) -> long, safe: bool, most: int, counts: [net_door.DoorCounts]) -> fn(net_door.DoorOp, long, long) -> long {
 	return net_door.open(ask, safe, most, counts)
 }
+
+// The online service of a game (engine/net/online/Online.h): what to send and what an answer means. Texts come back as a list and
+// numbers go into `n`, both in the order of the struct that the function of online.fdg gives.
+@export(nemi_fdg_online_request) fn online_request(call: online.OnlineCall, words: [str], n, format: long) -> [str] {
+	let r = online.request(call, words, n, format)
+	return [r.method, r.path, r.body]
+}
+
+@export(nemi_fdg_online_answer) fn online_answer(status: int, timeout: bool, failure, body: str, n: [long]) -> [str] {
+	let a = online.answer(status, timeout, failure, body)
+	n[0] = a.status
+	n[1] = a.readable ? 1 : 0
+	return [a.code, a.detail]
+}
+
+@export(nemi_fdg_online_session) fn online_session(body: str, n: [long]) -> [str] {
+	let s = online.session(body)
+	n[0] = s.guest ? 1 : 0
+	n[1] = s.expires
+	return [s.account, s.name, s.display, s.token]
+}
+
+@export(nemi_fdg_online_save) fn online_save(body: str, n: [long]) -> [str] {
+	let s = online.save(body)
+	n[0] = s.revision
+	n[1] = s.updated
+	n[2] = s.size
+	n[3] = s.format
+	n[4] = s.floats ? 1 : 0
+	return [s.slot, s.build, s.label, s.sha256]
+}
+
+@export(nemi_fdg_online_unreadable) fn online_unreadable(saved, build: bool) -> str = online.unreadable(saved, build)
+
+@export(nemi_fdg_online_save_header) fn online_save_header(b: [u8], mark: long) -> long = online.save_header(b, mark)
+
+@export(nemi_fdg_online_match) fn online_match(body: str, n: [long]) -> [str] {
+	let m = online.found(body)
+	n[0] = m.slot
+	n[1] = m.team
+	n[2] = m.waited
+	n[3] = m.in_queue
+	return [m.request, m.queue, m.state, m.match_id, m.server, m.ticket]
+}
+
+@export(nemi_fdg_online_party) fn online_party(body: str, member: fn(str, str, bool, bool), n: [long]) -> [str] {
+	let p = online.party(body, member)
+	n[0] = p.most
+	n[1] = p.voice ? 1 : 0
+	return [p.party, p.leader, p.code, p.room, p.room_queue, p.request, p.request_queue, p.request_state]
+}
+
+@export(nemi_fdg_online_voice) fn online_voice(body: str, n: [long]) -> [str] {
+	let v = online.voice(body)
+	n[0] = v.seconds
+	return [v.party, v.room, v.relay, v.ticket]
+}
+
+@export(nemi_fdg_online_port) fn online_port(address: str, colon: int) -> int = online.port_of(address, colon)
+
+@export(nemi_fdg_online_measure) fn online_measure(best: [int], now: fn() -> long, ping: fn(int), heard: fn(int) -> int, rest: fn()) {
+	online.measure(best, now, ping, heard, rest)
+}
+
+// A video that plays (engine/video/VideoPlayer.h): video_player.fdg.
+@export(nemi_fdg_video_player) fn video_player_of(clock: [video_play.MediaTime], seen: [video_player.PlayerSeen], ahead: int) -> fn(video_player.PlayerOp, long, long) -> long {
+	return video_player.open(clock, seen, ahead)
+}
+
+@export(nemi_fdg_video_sound_before) fn video_sound_before(offset: long, rate, scale: long) -> long = video_player.sound_before(offset, rate, scale)
