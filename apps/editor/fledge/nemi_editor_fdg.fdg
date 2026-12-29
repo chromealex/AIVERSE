@@ -120,7 +120,8 @@ use water_ops
 use map_tiles
 use markup_records
 use markup_words
-use material_rules
+use material_library
+use material_ops
 use mechanic_ops
 use map_strew
 use model_part_ops
@@ -1773,7 +1774,8 @@ fn _ops(group: str) -> [ops.Op] {
 		"wizard" => wizard_ops.table()
 		"wizard_work" => wizard_work.table()
 		"studio_telemetry" => studio_telemetry.table()
-		"material_rules" => material_rules.table()
+		"material_library" => material_library.table()
+		"materials" => material_ops.table()
 		"asset_repairs" => asset_repairs.table()
 		"replay_presets" => replay_presets.table()
 		"sound" => sound_ops.table()

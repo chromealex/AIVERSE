@@ -96,6 +96,8 @@
     "apps/editor/fledge/proxy_ops.fdg",
     "apps/editor/fledge/terraweave_ops.fdg",
     "apps/editor/fledge/animation_ops.fdg",
+    "apps/editor/fledge/material_ops.fdg",
+    "apps/editor/fledge/material_library.fdg",
     "apps/editor/fledge/wizard_work.fdg",
     "apps/editor/fledge/wizard_ops.fdg",
     "apps/editor/fledge/agent_cli.fdg",
