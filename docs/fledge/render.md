@@ -35,6 +35,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | PRISMA, the numbers of a frame: scale of the scene by the time of the GPU, water on the lens and over the camera, shafts of the sun, everything the last pass gives its shader, the chain of passes from the glow to the shafts, measuring the light, and the numbers of shaded corners, reflections, movement, shutter, focus, frames brought together, SMAA and FSR; the size of the scene, the memory a view may have, the shifts of its frames | `post_frame.fdg`, `post_chain.fdg`, `post_passes.fdg`, `post_view.fdg` | the same code of `Prisma.cpp`, `PrismaAdaptiveResolution.h`, `PrismaLensWater.h` |
 | The passes of models: the maps of the shadow of the sun, how long the steps of a pass take, the order of drawing and which models of one page of memory go together, whether indirect commands pay off | `sun_fit.fdg`, `stage_times.fdg`, `draw_order.fdg`, `batch_choice.fdg` | the same code of `Renderer3DShadows.cpp`, `Renderer3DCpuBatches.cpp`, `Renderer3DModelPass.cpp`, `StaticCrossModelBatchPolicy.h`, `AutoCpuBatchPolicy.h`, `CpuMdiAdaptivePolicy.h` |
 | Rays: the pass of reflections, taking the noise out of them, buffers with the vertices of models that bend | `ray_mirror.fdg`, `ray_smooth.fdg`, `ray_pose.fdg` | the same code of `RtReflections.cpp`, `RtDenoise.cpp`, `RtDeform.cpp`, `RtDeformVisibilityValidation.h` |
+| Draws whose arguments the graphics card writes, what hides them behind others, which things of a scene are seen; memory of the card that an owner has, things that wait until the card is done | `draw_commands.fdg`, `draw_hiding.fdg`, `depth_chain.fdg`, `gpu_owned.fdg` | the code of `GpuSceneDrawCommands.h`, `GpuTwoPassOcclusion.h`, `GpuSceneCulling.h`, `GpuOwnedMemory.h`, `GpuResourceRetirement.h` |
 | Light inside of materials: presets, reading, rows for the shader | `subsurface.fdg` | the code in `engine/render/Subsurface.h` |
 | Clusters and levels of detail of STRATA and the check of their edges | `strata.fdg` | the code in `engine/render/StrataBuilder.cpp`, `StrataSeamTopology.cpp` |
 | Poses, clips, layers of an animator, motions by rule, legs that reach a place, the baked table | `pose.fdg`, `pose_play.fdg`, `pose_rules.fdg` | the code in `engine/render/Animation.cpp` |
@@ -710,6 +711,16 @@ vertices of ground 15 / 29; a level of the ground 0.003 / 0.014; 400 figures wit
 | a model put in and taken out | 53.0 | 54.2 | 52.4 | 53.9 |
 
 Bold: slower, for the work on speed before 6.0.0 (the rows of a material could be kept from one frame to the next).
+
+## Draws that the graphics card decides
+
+`draw_commands.fdg` sends the records of draws that changed and starts the kernel that writes the commands; `draw_hiding.fdg` divides them by the depth of
+the last picture and looks again with that of this one; `depth_chain.fdg` keeps the pictures of depth. The rows live in `engine/render/fledge/GpuCommands.cpp`.
+The same calls and bytes as before for 700 owners of 14 frames with refusals, and for 900 lists of things that wait (`tests/fledge/gpu_commands.cpp`).
+One fault of the old code is gone: if the memory for commands could not be had after that for records had grown, the next frame took old records for sent.
+
+Making the commands, us, Clang, before and now: 10 records 0.06 / 1.73, 1000 records 4.0 / 6.1, a tenth of them new 9.3 / 10.1, 10000 records 130 / 142 (slower,
+to be made faster before 6.0.0). `GPU-TWIN: exempt`: this code gives the graphics card its work.
 
 ## Sprites on the graphics card
 
