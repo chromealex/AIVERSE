@@ -218,11 +218,11 @@ fn open(usual: mixer.MixAir, order: fn(long) -> MixOrder, shorts: fn(long, long)
 	}
 	for _ in 0..KEPT { push(s.clips, s.no_pcm) }
 	for _ in 0..LINES { push(s.lines, mixer.MixEcho { at: 0, size: 0, pos: 0, kept: 0.0 }) }
-	push(s.next, _no_order(usual))
+	push(s.next, no_order(usual))
 	return (op, x, y, p) => _call(s, usual, op, x, y, p)
 }
 
-fn _no_order(air: mixer.MixAir) -> MixOrder {
+fn no_order(air: mixer.MixAir) -> MixOrder {
 	let at = _spot(0.0, 0.0, 0.0)
 	let d = mixer.MixDistance { least: 0.0, most: 0.0, rolloff: 0.0, air: 0.0, reverb: 0.0, model: 0 }
 	return MixOrder {

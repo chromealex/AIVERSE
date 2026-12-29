@@ -21,7 +21,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def test(compiler, folder, name, *options):
-    run = subprocess.run([compiler, "test", *options, name], cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    # CPATH: tests/fledge/system/*.c and SoundDevice.c take headers of the engine
+    run = subprocess.run([compiler, "test", *options, name], cwd=folder, env={**os.environ, "CPATH": str(ROOT)}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     lines = run.stdout.splitlines()
     good = run.returncode == 0 and bool(lines) and json.loads(lines[-1]).get("ok")
     print(f"{' '.join([name, *options])}: {'passed' if good else run.stdout}")
@@ -51,7 +52,7 @@ def main():
         for path in [*(ROOT / "engine/fledge").glob("*.fdg"), *(ROOT / "engine/fledge").glob("fledge.*"), *(ROOT / "engine/fledge").glob("*.c"), *tests.glob("*.fdg"), *tests.glob("*.c"), *tests.glob("*.txt")]:
             shutil.copy(path, folder)
         if of_system & set(names):
-            for path in [*(ROOT / "engine/system/fledge").glob("*.fdg"), *(ROOT / "engine/system/fledge").glob("*.c"), *system.glob("*.fdg")]:
+            for path in [*(ROOT / "engine/system/fledge").glob("*.fdg"), *(ROOT / "engine/system/fledge").glob("*.c"), *system.glob("*.*"), ROOT / "tests/data/audio/tone.ogg"]:
                 shutil.copy(path, folder)
         shutil.copytree(ROOT / "engine/fledge/game", Path(folder) / "game")
         subprocess.run([compiler, "fetch"], cwd=folder, check=True, stdout=subprocess.DEVNULL)

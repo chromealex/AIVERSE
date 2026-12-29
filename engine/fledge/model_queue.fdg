@@ -117,7 +117,7 @@ fn twin(it: Item) -> Item {
 // A part of a model alone, with nothing said about it: to ask what programs it needs.
 fn plain_item(m: drawn_model.Model, look: drawn_model.Look) -> Item {
 	let o = vec3(0.0)
-	let nothing = drawn_model.Part { first: 0, count: 0, first_vertex: 0, vertices: 0, material: 0, joints: [], looks: [], low: o, high: o, shapes: 0,
+	let nothing = drawn_model.Part { first: 0, count: 0, first_vertex: 0, vertices: 0, material: 0, joints: [], looks: [], low: o, high: o, shapes: 0, first_shape: 0,
 		has_page: false, in_shadow_batch: false, groups: drawn_model.no_groups() }
 	return Item { model: m, part: nothing, look: look, looks: [], stream: none, chosen: none, chosen_shadow: none, n: ItemNumbers {
 		world: mat4(1.0), tint: vec4(1.0), motion: vec4(0.0), outline: vec4(0.0), grains: vec4(0.0), level_low: o, level_high: o, team: o, id: 0,
@@ -125,7 +125,7 @@ fn plain_item(m: drawn_model.Model, look: drawn_model.Look) -> Item {
 		team_glow: 0.0, joints: -1, shapes: -1, fade: 1.0, level: -1.0, depth: 0.0, light: 0, page: -1, colour_role: WHOLE, shadow_role: WHOLE, side: 0,
 		card_first: 0, card_count: 0, card_mesh: 0, card_part: 0, card_pixels: 0.0, card_error: 0.0, card_fade: 0.0, card_shadow: 0.0, fades_out: false,
 		traced_grains: false, bends: false, rigid: false, casts: true, baked: false, in_view: true, in_shadow: true, sure_stream: false, sure_pose: false,
-		sure_wind: false } }
+		sure_wind: false, sun_role: 0 } }
 }
 
 value struct ItemNumbers {
@@ -161,6 +161,7 @@ value struct ItemNumbers {
 	rigid, casts, baked: bool
 	in_view, in_shadow: bool
 	sure_stream, sure_pose, sure_wind: bool
+	sun_role: int // which of two shapes of the same thing it is: 1 throws the shadow, 2 is seen; 0: both
 }
 
 fn new_queue() -> Queue {
@@ -267,7 +268,7 @@ fn stream_trouble(d: drawn_model.Draw, ready: bool) -> str {
 
 fn stream_fits(m: drawn_model.Model, s: drawn_model.Stream) -> bool {
 	if s.buffer==0||s.count==0||m.vertices==0||m.indices==0 { return false }
-	if m.pool||m.base_vertex!=0||m.first_index!=0||m.in_clusters { return false }
+	if m.page!=0||m.base_vertex!=0||m.first_index!=0||m.in_clusters { return false }
 	var end: long = 0
 	for mesh in m.meshes {
 		for p in mesh.parts {
@@ -927,7 +928,7 @@ fn _item(q: Queue, a: Asked, s: Shown, p: _Piece, part: drawn_model.Part, in_sha
 			card_error: card ? length(base.high-base.low) : 0.0, card_fade: card ? _card_fade(q, a, s) : 0.0, card_shadow: card ? s.held_pixels : 0.0,
 			level_low: card ? base.low : vec3(0.0), level_high: card ? base.high : vec3(0.0), fades_out: changes&&!p.second, traced_grains: false,
 			bends: a.moves, rigid: s.rigid, casts: casts, baked: baked, in_view: in_view&&shadow_role!=BATCH,
-			in_shadow: s.in_shadow&&casts&&(p.only_shadow||!s.shadow_apart), sure_stream: sure_stream, sure_pose: sure_pose, sure_wind: sure_wind } }
+			in_shadow: s.in_shadow&&casts&&(p.only_shadow||!s.shadow_apart), sure_stream: sure_stream, sure_pose: sure_pose, sure_wind: sure_wind, sun_role: 0 } }
 	_grains(q, a, item)
 	push(q.items, item)
 }

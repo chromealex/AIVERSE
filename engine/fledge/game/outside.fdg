@@ -173,15 +173,7 @@ fn call_items2(list: [int]) -> call.Items {
 	return call.new_items()
 }
 
-fn road_rows_make_row(n: road_net.RoadNetwork, types: [road_net.RoadTypeDef], step: num.Num, cell_metres: num.Num) -> road_rows.Row {
-	pairs.stop("road_rows_make_row")
-	return road_rows.new_row()
-}
 
-fn traffic_net_road_streets(net: [num.Num], kinds: [str], wide: int, high: int, lane: num.Num, parking: int, decks: [num.Num], piece_at: [int], junction_at: [int], sidewalk: [u8]) -> [num.Num] {
-	pairs.stop("traffic_net_road_streets")
-	return []
-}
 
 fn road_rows_count_(me: road_rows.Reader) -> int {
 	pairs.stop("road_rows_count_")
@@ -427,6 +419,11 @@ fn map_fields_field_box(field: map_fields.FieldBoard, x0, y0, x1, y1, layer, v, 
 fn map_fields_field_circle(field: map_fields.FieldBoard, x, z, radius: num.Num, cell_size, layer, v, mode: int) -> map_fields.FieldChanges {
 	let log = engine_fields.start()
 	engine_fields.fill_circle(_board(field, -1, log), x, z, radius, cell_size, layer, v, mode)
+	return _field_changes(log)
+}
+fn map_fields_field_take(field: map_fields.FieldBoard, values: [int]) -> map_fields.FieldChanges {
+	let log = engine_fields.start()
+	engine_fields.take(_board(field, -1, log), values)
 	return _field_changes(log)
 }
 fn map_fields_field_cells(field: map_fields.FieldBoard, least: int, each: bool) -> [int] = engine_fields.cells_from(_field(field), field.values, field.live, least, each)
@@ -765,6 +762,7 @@ fn script_engine_queue_effect(me: script.ScriptEngine, e: ability_data.EffectDef
 }
 // The module may change the command: the numbers come back in place.
 fn native_filter_command(g: game.Game, me: native.NativeModules, cmd: command.Command) -> bool {
+	if g.core.script==none { return true }
 	let o = script.order(cmd)
 	if script.ask(pairs.the(g.core.script), script.FILTER, o)==0 { return false }
 	cmd.flags = int(o[2])
@@ -776,7 +774,7 @@ fn native_filter_command(g: game.Game, me: native.NativeModules, cmd: command.Co
 	for i in 0..int(o[10]) { push(cmd.units, pools.unpacked(unchecked(u64(o[11+i])))) }
 	return true
 }
-fn native_native_modules_command(g: game.Game, me: native.NativeModules, cmd: command.Command) { script.ask(pairs.the(g.core.script), script.MODULE, script.order(cmd)) }
+fn native_native_modules_command(g: game.Game, me: native.NativeModules, cmd: command.Command) { if g.core.script!=none { script.ask(pairs.the(g.core.script), script.MODULE, script.order(cmd)) } }
 
 // Values of Json that are made here.
 fn json_object() -> json_values.Json = json_values.of_tree(json_tree.object([], []))
@@ -846,7 +844,7 @@ fn traffic_pursue(p: vec.V2, points: [vec.V2], ahead: num.Num) -> vec.V2 = _of_f
 fn traffic_walk_field(wide, high: int, walk: [u8], start: int, steps, before: [int], most: int) { engine_traffic.walk_field(wide, high, walk, start, steps, before, most) }
 fn traffic_walk_way(wide, high: int, walk: [u8], start, goal: int, seen: [int], stamp: int, steps, before: [int], most: int) -> [int] =
 	engine_traffic.walk_way(wide, high, walk, start, goal, seen, stamp, steps, before, most)??[]
-fn _streets(t: traffic.TrafficData) -> streets.Streets[num.Num] {
+fn traffic_streets(t: traffic.TrafficData) -> streets.Streets[num.Num] {
 	let n = t.net
 	let r = t.rows
 	return streets.Streets {
@@ -874,7 +872,7 @@ fn traffic_ways_extend_route(t: traffic.TrafficData, route: [traffic.TrafficWayp
 	let end = engine_routes.Tail { road: tail.road, way: tail.way, lane: tail.lane }
 	let w = engine_routes.Wish { to: wish.to, wide: wish.by_wide, loop: wish.loop, next: tail.next, straight: t.rules.straight, turn: t.rules.turn, dead: t.dead_end, stream: chances.state, radius: wish.radius }
 	let from: real.Flat[num.Num]? = len(route)>0 ? _some_flat(route[len(route)-1].p) : none
-	_add_steps(route, engine_routes.extend(_streets(t), t.rows.rings, w, end, have, from))
+	_add_steps(route, engine_routes.extend(traffic_streets(t), t.rows.rings, w, end, have, from))
 	tail.road = end.road
 	tail.way = end.way
 	tail.lane = end.lane
@@ -883,21 +881,21 @@ fn traffic_ways_extend_route(t: traffic.TrafficData, route: [traffic.TrafficWayp
 fn traffic_ways_rejoin_route(t: traffic.TrafficData, route: [traffic.TrafficWaypoint], tail: traffic_ways.RouteTail, p, ahead: vec.V2) -> bool {
 	let end = engine_routes.Tail { road: tail.road, way: tail.way, lane: tail.lane }
 	pairs.clear(route)
-	_add_steps(route, engine_routes.rejoin(_streets(t), _flat(p), _flat(ahead), end))
+	_add_steps(route, engine_routes.rejoin(traffic_streets(t), _flat(p), _flat(ahead), end))
 	tail.road = end.road
 	tail.way = end.way
 	tail.lane = end.lane
 	return len(route)>0
 }
 fn traffic_ways_road_door(t: traffic.TrafficData, p: vec.V2, most: int) -> traffic_ways.RoadDoor {
-	let d = engine_stops.door(_streets(t), _flat(p), most)
+	let d = engine_stops.door(traffic_streets(t), _flat(p), most)
 	return traffic_ways.RoadDoor { along: d.along, road: d.road, way: d.way }
 }
 fn traffic_ways_pavement_near(t: traffic.TrafficData, p: vec.V2, most: int, largest: bool) -> int =
 	engine_walks.near(t.net.w, t.net.h, t.side, t.island, largest ? t.main_island : -1, int(num.floored(p.x)), int(num.floored(p.y)), most)
 fn traffic_ways_traffic_stops(t: traffic.TrafficData, signs: [vec.V2]) {
 	pairs.clear(t.stops)
-	for h in engine_stops.stops(_streets(t), _numbers(signs), t.rules.auto_stops) { push(t.stops, traffic.TrafficBusStop { piece: h.road, dir: h.way, along: h.along, kerb: vec.V2 { x: h.x, y: h.y } }) }
+	for h in engine_stops.stops(traffic_streets(t), _numbers(signs), t.rules.auto_stops) { push(t.stops, traffic.TrafficBusStop { piece: h.road, dir: h.way, along: h.along, kerb: vec.V2 { x: h.x, y: h.y } }) }
 }
 
 fn _to_int(a: num.Num) -> int = int(num.cut(a))
@@ -921,6 +919,7 @@ fn encounters_step_boss(b: encounters.BossBook, state: [long], now: encounters.B
 
 // engine/fledge/cube_sphere.fdg
 fn _cube(s: cube_sphere.CubeSphere) -> engine_sphere.CubeSphere[num.Num] = engine_sphere.CubeSphere { side: s.n, edges: s.warp }
+fn cube_sphere_edges(n: int) -> [num.Num] = engine_sphere.sphere(n, num.zero()).edges
 fn _three(v: vec.V3) -> engine_space.Three[num.Num] = engine_space.Three { x: v.x, y: v.y, z: v.z }
 fn _of_three(v: engine_space.Three[num.Num]) -> vec.V3 = vec.V3 { x: v.x, y: v.y, z: v.z }
 fn cube_sphere_edges(side: int) -> [num.Num] = engine_sphere.sphere(side, num.zero()).edges
@@ -1144,7 +1143,8 @@ fn native_serialize(g: game.Game, me: native.NativeModules, a: archive.Archive) 
 	return a.ok
 }
 
-fn _hash_part(g: game.Game, h: digest.Hasher, which: int) { h.at = script.ask(pairs.the(g.core.script), script.HASH, [which, h.at]) }
+// A match without scripts and modules has nothing to say here.
+fn _hash_part(g: game.Game, h: digest.Hasher, which: int) { if g.core.script!=none { h.at = script.ask(pairs.the(g.core.script), script.HASH, [which, h.at]) } }
 
 fn native_native_modules_hash(g: game.Game, me: native.NativeModules, h: digest.Hasher) { _hash_part(g, h, NATIVE) }
 

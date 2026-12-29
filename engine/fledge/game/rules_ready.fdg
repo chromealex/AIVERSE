@@ -1,0 +1,229 @@
+// What becomes of the document with the rules of a game before anything reads it: entries that extend others are whole, a map has its say,
+// designs of units are types, characters have a type of their own.
+use game_data as data
+use game/map_rules
+use game/num
+use json_tree
+use project_keys
+use real
+
+fn _no(where, what: str) -> ! { fail(where+": "+what) }
+
+fn _object(names: [str], items: [data.Node]) -> data.Node = data.Node { kind: data.OBJECT, text: "", names, items }
+fn _own(x: data.Node) -> data.Node = data.Node { kind: x.kind, text: x.text, names: copy(x.names), items: copy(x.items) }
+fn _count(n: int) -> data.Node = data.number_of(n)
+
+// `into` with `from` over it: objects under one name become one, all else is replaced.
+fn _merged(into, from: data.Node) -> data.Node {
+	if into.kind!=data.OBJECT||from.kind!=data.OBJECT { return from }
+	let out = _own(into)
+	for i in 0..len(from.names) { data.put(out, from.names[i], _merged(data.member(into, from.names[i]), from.items[i])) }
+	return out
+}
+
+// The same, but nothing in `from` takes a name away.
+fn _patched(into, from: data.Node) -> data.Node {
+	var out = _own(into)
+	for i in 0..len(from.names) {
+		let name = from.names[i]
+		let v = from.items[i]
+		if v.kind==data.NOTHING {
+			out = data.without(out, name)
+			continue
+		}
+		let now = data.member(out, name)
+		data.put(out, name, v.kind==data.OBJECT&&now.kind==data.OBJECT ? _patched(now, v) : v)
+	}
+	return out
+}
+
+let _CONTROL = ["respawn", "move", "aim", "abilities", "squad", "escape", "autoFire", "bot"]
+let _WHOLE = ["raid", "progression", "encounters"]
+
+// The rules as this map has them; the rules themselves stay.
+fn for_map(rules_, map_: data.Node) -> data.Node! {
+	let patch = data.member(map_, "rules")
+	if patch.kind==data.NOTHING { return rules_ }
+	if patch.kind!=data.OBJECT { fail("map rules: expected an object of rules blocks to override") }
+	var out = _own(project_keys.upgrade(rules_, project_keys.DIRECT_CONTROL, project_keys.OLD_CONTROL)?)
+	project_keys.upgrade(patch, project_keys.DIRECT_CONTROL, project_keys.OLD_CONTROL)?
+	for i in 0..len(patch.names) {
+		let block = patch.names[i]==project_keys.OLD_CONTROL ? project_keys.DIRECT_CONTROL : patch.names[i]
+		let v = patch.items[i]
+		let control = block==project_keys.DIRECT_CONTROL
+		if !control&&!contains(_WHOLE, block) { fail("map rules."+block+": this block cannot be overridden per map (allowed: "+map_rules.map_rules_allowed()+")") }
+		if v.kind==data.NOTHING {
+			out = data.without(out, block)
+			continue
+		}
+		if v.kind!=data.OBJECT { fail("map rules."+block+": expected an object (or null to drop the block)") }
+		for name in v.names {
+			if control&&!contains(_CONTROL, name) { fail("map rules."+block+"."+name+": this key cannot be overridden per map (allowed: "+map_rules.map_rules_allowed()+")") }
+		}
+		let now = data.member(out, block)
+		if now.kind==data.OBJECT {
+			data.put(out, block, _patched(now, v))
+		} else if out.kind==data.OBJECT {
+			data.put(out, block, v)
+		}
+	}
+	return out
+}
+
+// ---- Designs: {"chassis": {id: type}, "parts": {id: what it adds}}; a type with "design" is a chassis with its parts.
+
+fn _value(x: data.Node) -> num.Num! {
+	let text = data.bytes_of(x.text)
+	if let v = real.read(num.zero(), text, 0, len(text)) { return v }
+	fail("number '"+x.text+"' is not a plain decimal (exponents are not allowed in game data)")
+}
+
+// Adds to the number at a path with dots; what is not there counts as zero.
+fn _added(at: data.Node, path: str, v: data.Node, where: str) -> data.Node! {
+	if v.kind!=data.NUMBER { _no(where, "add values are numbers")? }
+	return _added_at(at, split(path, "."), 0, path, v, where)?
+}
+
+fn _added_at(at: data.Node, names: [str], i: int, path: str, v: data.Node, where: str) -> data.Node! {
+	let name = names[i]
+	if name=="" { _no(where, "bad path '"+path+"'")? }
+	let out = at.kind==data.OBJECT ? _own(at) : data.new_object()
+	let now = data.member(out, name)
+	if i+1<len(names) {
+		if now.kind!=data.OBJECT&&data.has_name(out, name) { _no(where, "'"+path+"' crosses a non-object")? }
+		data.put(out, name, _added_at(now, names, i+1, path, v, where)?)
+		return out
+	}
+	if now.kind!=data.NUMBER&&now.kind!=data.NOTHING { _no(where, "'"+path+"' is not a number")? }
+	let base = now.kind==data.NUMBER ? _value(now)? : num.zero()
+	data.put(out, name, data.Node { kind: data.NUMBER, text: json_tree.places(num.float(base+_value(v)?), 5), names: [], items: [] })
+	return out
+}
+
+fn _with_part(t, part: data.Node, where: str) -> data.Node! {
+	var out = _own(t)
+	for i in 0..len(part.names) {
+		let name = part.names[i]
+		let v = part.items[i]
+		if name=="slot"||name=="name" { continue }
+		if name=="add" {
+			for k in 0..len(v.names) { out = _added(out, v.names[k], v.items[k], where+".add")? }
+			continue
+		}
+		var now = data.member(out, name)
+		if name=="cost"||name=="upkeep" {
+			if !data.has_name(out, name) { now = data.new_object() }
+			for k in 0..len(v.names) { now = _added(now, v.names[k], v.items[k], where+"."+name)? }
+			data.put(out, name, now)
+		} else if name=="weapons"||name=="tags"||name=="abilities"||name=="upgrades" {
+			let all = data.new_list()
+			if now.kind==data.LIST { all.items = copy(now.items) }
+			if v.kind==data.LIST { for x in v.items { push(all.items, x) } }
+			data.put(out, name, all)
+		} else {
+			data.put(out, name, now.kind==data.OBJECT ? _merged(now, v) : v)
+		}
+	}
+	return out
+}
+
+fn _whole(x: data.Node, other: long) -> long! = x.kind==data.NUMBER ? num.cut(_value(x)?) : other
+
+fn _designed(id: str, own, chassis, parts: data.Node) -> data.Node! {
+	let where = "type '"+id+"' design"
+	let design = data.member(own, "design")
+	let body = data.text_in(design, "chassis", "")
+	if !data.has_name(chassis, body) { fail(where+".chassis: unknown chassis '"+body+"'") }
+	let base = data.member(chassis, body)
+	let slots = data.member(base, "slots")
+	var t = data.without(base, "slots")
+	let used: {str: long} = {}
+	let list = data.member(design, "parts")
+	var total: long = 0
+	for x in list.items {
+		let name = x.kind==data.TEXT ? x.text : ""
+		if !data.has_name(parts, name) { fail(where+".parts: unknown part '"+name+"'") }
+		let part = data.member(parts, name)
+		total++
+		if slots.kind==data.OBJECT {
+			let kind = data.text_in(part, "slot", "any")
+			let n = get(used, kind, 0)+1
+			used[kind] = n
+			let room = _whole(data.member(slots, kind), 0)?
+			if n>room { fail(where+$".parts: chassis '{body}' has {room} '{kind}' slot(s)") }
+		} else if slots.kind==data.NUMBER {
+			let room = _whole(slots, 0)?
+			if total>room { fail(where+$".parts: chassis '{body}' has {room} slot(s)") }
+		}
+		t = _with_part(t, part, where+" part '"+name+"'")?
+	}
+	return _merged(t, data.without(own, "design"))
+}
+
+fn designs(rules_: data.Node) -> data.Node! {
+	if !data.has_name(rules_, "designs") { return rules_ }
+	let own = data.member(rules_, "designs")
+	if own.kind!=data.OBJECT { fail("designs: expected an object with chassis and parts") }
+	let out = _own(data.without(rules_, "designs"))
+	let types = data.member(out, "types")
+	if types.kind!=data.OBJECT { return out }
+	let all = _own(types)
+	for i in 0..len(all.names) {
+		if all.items[i].kind==data.OBJECT&&data.has_name(all.items[i], "design") { all.items[i] = _designed(all.names[i], all.items[i], data.member(own, "chassis"), data.member(own, "parts"))? }
+	}
+	data.put(out, "types", all)
+	return out
+}
+
+// Rules with characters and types of units have a type of the characters even when the project does not tell of one: every reader sees the same
+// types. Without a model it is not drawn.
+fn characters(rules_: data.Node) -> data.Node {
+	let actor = data.member(rules_, "actor")
+	let types = data.member(rules_, "types")
+	if actor.kind!=data.OBJECT||data.has_name(actor, "unitType")||types.kind!=data.OBJECT||len(types.names)==0||data.has_name(types, "character") { return rules_ }
+	let motor = data.member(actor, "motor")
+	let radius = data.has_name(motor, "radius") ? data.member(motor, "radius") : data.Node { kind: data.NUMBER, text: "0.3", names: [], items: [] }
+	let move_ = _object(["speed", "radius"], [_count(0), radius])
+	let off = data.Node { kind: data.TRUTH, text: "false", names: [], items: [] }
+	let all = _own(types)
+	data.put(all, "character", _object(["name", "selectable", "health", "move"], [data.text_of("Character"), off, _object(["max"], [_count(100)]), move_]))
+	let out = _own(rules_)
+	data.put(out, "types", all)
+	return out
+}
+
+let _BLOCKS = ["encounters", "arsenal", "careers", "commerce"]
+
+fn _blocks_of(rules_: data.Node) -> [str] {
+	let out = copy(_BLOCKS)
+	insert(out, 1, data.has_name(rules_, project_keys.OLD_CONTROL) ? project_keys.OLD_CONTROL : project_keys.DIRECT_CONTROL)
+	return out
+}
+
+// A block that came as a text would switch its part of the game off without a word.
+fn blocks(rules_: data.Node) -> ! {
+	for name in _blocks_of(rules_) {
+		let v = data.member(rules_, name)
+		if v.kind!=data.NOTHING&&v.kind!=data.OBJECT { fail(name+": expected an object") }
+	}
+	return
+}
+// The rules as the readers of types take them.
+fn whole(rules_: data.Node) -> data.Node! {
+	let out = characters(designs(data.resolve(rules_)?)?)
+	blocks(out)?
+	return out
+}
+
+fn _of(text: str) -> data.Node! = data.parse(text)?
+
+test "designs, maps and characters" {
+	let game = "{\"designs\":{\"chassis\":{\"car\":{\"slots\":{\"gun\":1},\"health\":{\"max\":100},\"tags\":[\"a\"]}},\"parts\":{\"gun\":{\"slot\":\"gun\",\"cost\":{\"ore\":2.5},\"tags\":[\"b\"]},\"plate\":{\"slot\":\"x\",\"add\":{\"health.max\":-10.25}}}},"
+	let one = whole(_of(game+"\"types\":{\"t\":{\"design\":{\"chassis\":\"car\",\"parts\":[\"gun\"]},\"health\":{\"armor\":1}}}}")?)?
+	assert data.write(one)=="{\"types\":{\"t\":{\"health\":{\"max\":100,\"armor\":1},\"tags\":[\"a\",\"b\"],\"cost\":{\"ore\":2.5}}}}"
+	if let _ = whole(_of(game+"\"types\":{\"t\":{\"design\":{\"chassis\":\"car\",\"parts\":[\"plate\"]}}}}")?) { assert false } else why { assert contains(why, "has 0 'x' slot(s)") }
+	let mapped = for_map(_of("{\"raid\":{\"a\":1,\"b\":{\"c\":2}},\"topDown\":{}}")?, _of("{\"rules\":{\"raid\":{\"a\":null,\"b\":{\"d\":3}}}}")?)?
+	assert data.write(mapped)=="{\"raid\":{\"b\":{\"c\":2,\"d\":3}},\"directControl\":{}}"
+	let people = characters(_of("{\"actor\":{\"motor\":{\"radius\":0.4}},\"types\":{\"x\":{}}}")?)
+	assert contains(data.write(people), "\"character\":{\"name\":\"Character\",\"selectable\":false,\"health\":{\"max\":100},\"move\":{\"speed\":0,\"radius\":0.4}}")
+}
