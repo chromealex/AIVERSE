@@ -3199,7 +3199,7 @@ explored never show resources / territory.
 | `pulse`, `pulseMin` | alpha pulse in Hz down to `pulseMin`; `rotate` radians / s (rings, icons) |
 | `fadeIn`, `fadeOut`, `fade` | seconds (conditions of non-entity anchors, event popups) |
 | `onTop` | drawn over everything (no depth test); `additive` / `blend: "add"` glows |
-| `space` | `ground` (draped over the terrain), `billboard` (faces the camera), `screen` (ImGui overlay), `minimap` (rings / discs / rects on the client minimap) |
+| `space` | `ground` (draped over the terrain), `billboard` (faces the camera), `screen` (over the picture), `minimap` (rings / discs / rects on the client minimap) |
 | `ground` | `follow` (each vertex on the terrain, default), `flat` (height under the anchor), `zero` |
 | `lift`, `segments`, `offset` | height above the ground; ring segments; screen offset `[x, y]` |
 | `background`, `backgroundShade`, `backgroundAlpha`, `padding`, `rounding`, `border`, `shadow` | text / bar boxes |
