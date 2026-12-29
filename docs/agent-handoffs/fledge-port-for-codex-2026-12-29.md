@@ -14,7 +14,7 @@ Until today about 20 agents worked on it side by side. Their split is below, and
 
 ## Where it stands
 
-`python3 tools/fledge/progress.py` on 2026-12-29, 18:15 UTC: **31.4 % moved** (the C++ is deleted), **54.4 % written** (the Fledge is there and equals the old
+`python3 tools/fledge/progress.py` on 2026-12-29, 18:50 UTC: **31.2 % moved** (the C++ is deleted), **55.4 % written** (the Fledge is there and equals the old
 code, but C++ still calls the old one). Shaders: 93 %.
 
 | Area | Lines at the start | Not written yet | Where most of it is |
@@ -104,9 +104,18 @@ Programs that compared earlier parts are listed under "Programs that compare wit
 - Tests of Vulkan and OpenGL ES run without a graphics card: `VK_ICD_FILENAMES` to `lvp_icd.json` of Mesa, `EGL_PLATFORM=surfaceless`. Some need `xvfb-run -a`.
 - After a failed run repeat only what failed. Compare with GCC and with Clang: they evaluate arguments in another order.
 
+### Open pull requests in chromealex/fledge
+
+On 2026-12-29, 18:45 UTC all were open, their checks queued, running or cancelled. Merge each when its checks are green; start cancelled ones again.
+
+- 133 is the largest and holds 77, 88, 103, 124, 125 and 139 (compared by commits): with it in `main` those need nothing more. 88, 103 and 124 each have one failed job of their own; look at 133, do not mend them apart.
+- 145, 148, 149: Box3D; 149 holds the other two.
+- 146, on top of 139: the mode of a file (for journals). 140, 144: small fields of value structs, generic functions with the name of a plain one.
+- 54 is the owner's.
+
 ## Next steps
 
-1. **Finish the check of the last full build** (section "Open checks"), so that the branch is known to be whole.
+1. **Build the whole tip and run its tests** (section "Open checks"), so that the branch is known to be whole.
 2. **Raise the compiler** when pull requests 145, 148 and 149 of chromealex/fledge are merged (their checks waited in the queue on 2026-12-29). Add `box3d` to `engine/fledge/fledge.toml`. Then
    `engine/physics` can land at once: it is written and equals the old code. After it `third_party/box3d` goes with its last callers.
 3. **The switch**, in the order of `docs/agent-handoffs/fledge-switch-map.md`: first the files that nothing needs, then a match without a picture (`apps/headless`), then a game with a
@@ -127,25 +136,25 @@ them when you begin with its part.
 | Worker | Has | Handoff `docs/agent-handoffs/` | Unfinished code |
 | --- | --- | --- | --- |
 | Core, whole builds, tests | `engine/core`, `bake`, STRATA, `Renderer3DRipples/Transparent/Surfaces/Water`, version of the compiler, full builds | `fledge-core-*.md`, the last one `fledge-core-render-surfaces.md` | none |
-| Render | `Luma*`, `GeometryScene*`, `CameraRenderPipeline.h`, sky, fog, weather, materials of the ground (`TerrainControl*`) | `fledge-render-to-codex.md` first | `nbcijd`: `ground_*.fdg`, compiled, not compared |
-| Passes and FBX | `Prisma*`, `Renderer3DModel*`, `MainOpaque`, `OpaqueReplay`, `Submission*` | `fledge-passes-*.md` | `uonxyl`, being finished now |
+| Render | `Luma*`, `GeometryScene*`, `CameraRenderPipeline.h`, sky, fog, weather | `fledge-render-to-codex.md` | `nbcijd`: materials of the ground (`ground_*.fdg`), not compared |
+| Passes and FBX | `Prisma*`, `Renderer3DModel*`, `MainOpaque`, `OpaqueReplay`, `Submission*` | `fledge-passes-continue.md` | none |
 | Rays, shadows, reflections | `Renderer3DMotion`, `Reactive`, `RayTracing`, `Trace`, `RtHitShading.h`, `Probes`, `ReflectionProbes.h`, `Mirror`, `Reflect`, `VirtualShadows`, `Renderer3DShadows.cpp` | `fledge-rays-to-codex.md` | none; only the first two are written |
 | Graphics APIs, models | `engine/gfx`, `engine/compute`, `Gi*`, `Macro*`, `SunShadow*`, `Model*`, `WindRig*`, trees | `fledge-gfx-codex.md` | none |
 | Effects and interface | `engine/view`, `engine/fx`, `engine/ui` | `fledge-view-handover.md` | none; stage 62 is planned there |
 | View of planets and land | `engine/view/game/caverns`, planets, terrain, `GameShoreView`, `GameLiquids`, `GameSprites`, `Game2DView` | `fledge-planets-codex.md` | `fwo2q4`: planets, not compared |
 | Look and motion of models | `MotionWeave*`, attachments, `Appearance*`, `TextureGraphGpuOwner.h`, `VisibilityField.*`, `ModelComposition.h`, `GameViewScript`, `ScriptSound`, `GameAudio` | `fledge-view-scenes.md` | `lgj2ak`: `View.h` and its neighbours, not compared |
-| Simulation | PHYSIS, `mechanics`, `fluid`, World Processes | `fledge-sim-*.md` | `gwrynk`, being finished now |
-| Physics, animation, networks | `engine/physics`, `animation`, `neural`, `roads`, `cloth`, `destruction`, `libraries/modeling` | `fledge-sim-*.md` | `5t7520`, being finished now |
+| Simulation | PHYSIS, `mechanics`, `fluid`, World Processes | `fledge-sim-handover.md` | `gwrynk`, folder `tests/fledge/lab/keeps`: states of Last Standing and of senses, not compared |
+| Physics, animation, networks | `engine/physics`, `animation`, `neural`, `roads`, `cloth`, `destruction`, `libraries/modeling` | `fledge-motion-codex.md` | `5t7520`: rigid bodies, equal to the old code, wait for a compiler with `box3d`; `field_changes.fdg` (fields of PHYSIS), never run |
 | Behaviour of characters | `nemilib/Behavior*.h`, `mechanics/Spectra*.h`, `EcsVfxPresentation.h`, `mechanics/project/*`, `nemilib/{app,net,devices,runtime}` | `fledge-minds-1-turns-plans-groups.md` | none; the first of eight groups is written |
 | Game logic and world | `engine/game`, `engine/sim`, `engine/core/ECS.h`, `CubeSphere`, `SphereTopology`, water in a match | `fledge-world-codex.md` | `1rl4ex`: people beside a grid as systems of a match, only `fledge check` |
-| Characters and actors | `engine/actor`, `buildings`, land and forest of `engine/world` | `fledge-actors-*.md` | `otji7q`, being finished now |
+| Characters and actors | `engine/actor`, `buildings`, land and forest of `engine/world` | `fledge-actors-to-codex.md` | none |
 | Sound, net, platforms | `audio`, `voice`, `video`, `net`, `platform`, `xr`, `pack`, `nav`, caves | `fledge-media-to-codex.md` | none |
-| Game clients and Lua | `apps/client` and the small clients, `games`, `examples`, `tools`, start of a match | `fledge-clients-*.md` | `y0t1j4`, being finished now |
+| Game clients and Lua | `apps/client` and the small clients, `games`, `examples`, `tools`, start of a match | `fledge-clients-to-codex.md` | none |
 | Studio and the editor | `apps/editor`, `engine/data/Json*`, `CameraPresets.h`, assets of `apps/studio-native` | `fledge-apps-takeover.md` | `cysi54`: references between assets, not compared |
 | Studio shells and services | `apps/studio-native`, `apps/renderbench`, services | `fledge-apps-studio-codex.md` | `mg3t7w`: starting a game from Studio, borders, migration, marks, lamps, font; not compared |
 | Editor operations and examples | `MocapOps`, `VideoOps`, `SplatOps`, `PhotoFoliageOps`, `NeuralMaterialOps`, `PrismaOps`, `HumanCreatorOps`, `PhysisOps` and `PhysisNaturePreview.h`, `TerraWeaveForestPreview.h`, `PhysisLiveEdit.h`, `PhysisRemoteEdit.h` of `apps/editor`, C++ of `examples` | none | none; nothing was begun |
 | Switch | the order of the switch | `fledge-switch-map.md` | none; nothing deleted yet |
-| Box3D | package `box3d` | `fledge-box3d-package.md`, `fledge-box3d-*.md` | none here; package in chromealex/fledge `claude/box3d-package` |
+| Box3D | package `box3d` | `fledge-box3d-to-next-agent.md` | none here; package in chromealex/fledge `claude/box3d-package` |
 
 ### Programs that compare with the old code
 
@@ -155,9 +164,12 @@ them when you begin with its part.
 | `tests/fledge/compare/core/run.sh` | water and side pictures of the renderer |
 | `tests/fledge/compare/trail` | movement and covers of the renderer, pattern for rays, probes and shadows |
 | `tests/fledge/compare/{media,editor,studio}` | each has a README |
+| `tests/fledge/compare/passes` | queue, batches, draws and clusters of the card, PRISMA, FBX |
 | `tests/fledge/view_compare` | effects, interface, view |
 | `tests/fledge/lab_minds/compare.sh` | behaviour of characters in a real `Simulation` |
-| `tests/fledge/rules`, `tools/fledge/compare_match.py` | whole matches |
+| `tools/fledge/compare_match/`, `tests/fledge/compare/actors`, `tests/fledge/rules` | whole matches |
+| `tests/fledge/lab/README.md` | mechanics, PHYSIS, World Processes |
+| `tests/fledge/compare/by_script/run.sh` | animation and rigid bodies |
 
 ## Open checks
 
@@ -170,8 +182,12 @@ them when you begin with its part.
   `region_rest`, `atlas`, `people_show`, `people_edits`, `match_config`, `match_people`, `goals`, `encounters`, `progression`, `harm`, `vehicle_care`, `race_driver`, `diplomacy`, `capture`,
   `soft_ground`, `liquid`, `texture_files` (all `fledge_*`). 35 tests give other sums on ARM than on x86-64: not decided what to do. Others: `fledge_metal_texts` (`sin` is ambiguous in
   `engine_graph_crown_far`), `geometry_clipmap_gpu_contract`, `terraweave_grass_meadow`, `bunker_wars_mind`, `world_shard_processes`, `online_backend`, `authority_server_handoff`.
-- A build of 9e9efd7398 was at 3,000 of 3,739 steps when this was written. It found four tests that did not build; they are mended in 333e614fc2 and 93a2843f38 and pass
-  (`luma_screen`, `cave_show`, `markup_causes`; `terraweave_native_micro_compile_test` compiles, it was not run). Generated files are whole at 3930e19e82.
+- Linux, commit 9e9efd7398: the build was at 3,150 of 3,739 steps on 2026-12-29, 18:55 UTC, its tests were not run yet. Six programs did not build:
+  - `luma_screen`, `cave_show`, `markup_causes` are mended (333e614fc2) and pass; `terraweave_native_micro_compile_test` (93a2843f38) compiles, it was not run.
+  - **Open:** `tests/game/prompt_ecs.cpp` calls `consumePrompt` and `apps/battle/UnitBattle.cpp` calls `directControlBotCommand`. Both functions left the C++ with d5df4972c4 (systems of a match in
+    Fledge: `game/prompts.fdg`, `game/direct_control.fdg`, `game/computer_player.fdg`). The test should become one of `prompts.fdg`; `apps/battle` should be written in Fledge on `match_run` with
+    `game/computer_player_host.fdg` (step 2 of the switch). Until then the target `nemi_battle` does not build.
+- Generated files are whole at e45e8761ed (compiler daf7494932). This commit has not been built as a whole: it is the first thing to do.
 - The lock files kept old hashes until 02a6e025a8, so old machines built old packages (`unwrap`, `glyphs`, `geometry`, `linear`, `spatial`, `bignum`). Results that use them (baked light, fonts,
   meshes, ways) can differ now: compare them in the next full build before recording sums again.
 
