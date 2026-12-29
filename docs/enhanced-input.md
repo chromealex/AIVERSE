@@ -568,7 +568,7 @@ xr.focusLost();                     // headset off / XR focus lost: Canceled for
   secondary, M = menu, arrows = thumbstick. `step(dt)` returns an `XrFrame` for `XrInput::submit`.
   `XrSimulator::syntheticHand()` builds test skeletons.
 - OpenXR (stage X2): `engine/xr/OpenXrInput` suggests bindings for khr/simple, oculus/touch, valve/index,
-  htc/vive, microsoft/motion, pico4 and hand_interaction profiles (table in `engine/xr/OpenXrBindings.h`), reads
+  htc/vive, microsoft/motion, pico4 and hand_interaction profiles (table in `engine/fledge/xr_runtime.fdg`), reads
   `XR_EXT_hand_tracking` joints and vibrates controllers (`vibrate(hand, amplitude, seconds, hz)`). With LENS
   OpenXR output, call `OpenXrStereo::attachInput(&xr)`; every `frame()` then submits controllers, hands and the head
   pose, and focus loss cancels held actions.

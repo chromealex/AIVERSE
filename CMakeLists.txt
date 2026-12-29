@@ -503,10 +503,17 @@ add_library(nemi_engine STATIC
     engine/sim/ReplayKeyframes.cpp
     engine/sim/ScenarioTimeline.cpp
     engine/sim/ProjectileData.cpp
+    engine/xr/ArNativeMapping.cpp
+    engine/xr/ArProbe.cpp
+    engine/xr/ArRecording.cpp
+    engine/xr/ArSession.cpp
+    engine/xr/OpenXrBindings.cpp
+    engine/xr/WebXrProtocol.cpp
     engine/xr/XrGrab.cpp
     engine/xr/XrPanelView.cpp
     engine/xr/XrRig.cpp
     engine/xr/XrTeleport.cpp
+    engine/xr/XrTools.cpp
     engine/xr/XrWorldUi.cpp)
 target_include_directories(nemi_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 include(platform/cmake/Fledge.cmake)
