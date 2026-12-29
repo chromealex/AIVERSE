@@ -1,0 +1,517 @@
+// Roads of splines on a map for agents and the window «Дороги» (docs/roads.md): the "roadNetwork" of the map and the kinds in rules
+// "roadTypes". Shapes of roads, junctions and what joins them are made by the host, see apps/editor/core/RoadOps.cpp.
+use game_data as data
+use ops
+
+const _CLOSED = "no game is open: call open_game first"
+const _NONE = -2147483647-1 // NONE of road_edit.fdg
+const _DRAW = 0 // what road_edit.fdg is asked to do
+const _CUT = 1
+const _REMOVE = 2
+const _MOVE = 3
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", "road."+what, with)
+
+// ---- kinds
+
+fn _types(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	if let types = ops.answer(a) { return ops.result(types) }
+	return _ask("types", data.nothing())
+}
+
+fn _type_set(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	let id = ops.text_param(a, "id", "")
+	if id==""||starts_with(id, "_") { fail("id: a name like \"my_street\"") }
+	let old = data.member(a.around, "rules.roadTypes")
+	let all = ops.with_all(data.new_object(), old)
+	let kind = data.member(a.params, "type")
+	let next = kind.kind==data.NOTHING ? data.without(all, id) : all
+	if kind.kind!=data.NOTHING { data.put(next, id, kind) }
+	if len(ops.answers(a))==0 { return _ask("check", next) }
+	let with = data.new_object()
+	data.put(with, "path", data.text_of("roadTypes"))
+	data.put(with, "value", next)
+	return ops.hand_over("call", "rules_set", with)
+}
+
+// ---- the network
+
+fn _known(a: ops.Ask) -> data.Node = data.member(a.around, "map.roadNetwork")
+
+fn _shown(seen: data.Node) -> data.Node = ops.with_all(ops.with_all(data.new_object(), data.member(seen, "network")), data.member(seen, "about"))
+
+fn _network(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	if let seen = ops.answer(a) { return ops.result(_shown(seen)) }
+	return _ask("look", _known(a))
+}
+
+// Puts what the host made of the network on the map.
+fn _saved(seen: data.Node, note: str) -> data.Node {
+	let network = data.member(seen, "network")
+	let some = len(data.member(network, "nodes").items)+len(data.member(network, "edges").items)>0
+	return ops.map_part("roadNetwork", some ? network : data.nothing(), [], note, _shown(seen))
+}
+
+fn _said(number: str) -> data.Node = data.Node { kind: data.NUMBER, text: number, names: [], items: [] }
+
+fn _whole(list: data.Node, n: long) { push(list.items, ops.whole_node(n)) }
+
+// The host reads the items of `order` as road_edit.fdg takes them: numbers, the name of a kind, null for the usual height of bridges.
+fn _changed(network, order: data.Node) -> data.Node {
+	let with = data.new_object()
+	data.put(with, "network", network)
+	data.put(with, "order", order)
+	return _ask("change", with)
+}
+
+fn _new_order(what: int) -> data.Node {
+	let out = data.new_list()
+	_whole(out, what)
+	return out
+}
+
+fn _number(x: data.Node, what: str) -> data.Node! {
+	if x.kind!=data.NUMBER { fail(what+": a number") }
+	return x
+}
+
+fn _need_place(x: data.Node, what: str) -> ! { if x.kind!=data.LIST||len(x.items)<2 { fail(what+": [x, z] or [x, z, height]") } }
+
+fn _put_place(to, x: data.Node, what: str) -> ! {
+	_need_place(x, what)?
+	push(to.items, _number(x.items[0], what)?)
+	push(to.items, _number(x.items[1], what)?)
+}
+
+// On which lanes of another road an end lies.
+fn _put_lanes(to, end: data.Node) {
+	if end.kind!=data.OBJECT {
+		for n in [_NONE, 1, 0, 0] { _whole(to, n) }
+		return
+	}
+	let lanes = data.member(end, "lanes")
+	let list = lanes.kind==data.LIST ? lanes.items : [lanes]
+	let first = len(list)>0 ? ops.whole_of(list[0], 0) : long(0)
+	_whole(to, ops.whole_of(data.member(end, "edge"), data.has_name(end, "edge") ? 0 : -1))
+	_whole(to, ops.whole_of(data.member(end, "dir"), 1)<0 ? -1 : 1)
+	_whole(to, first)
+	_whole(to, len(list)>1 ? ops.whole_of(list[1], 0) : first)
+}
+
+fn _draw(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	let kind = ops.text_param(a, "type", "")
+	if let seen = ops.answer(a) {
+		let step = _saved(seen, "Дорога: "+kind)
+		data.put(data.member(step, "result"), "added", data.member(seen, "made"))
+		return step
+	}
+	let points = data.member(a.params, "points")
+	if points.kind!=data.LIST||len(points.items)<2 { fail("points: at least two") }
+	let curve = ops.text_param(a, "curve", "straight")
+	let way = curve=="straight" ? 0 : curve=="smooth" ? 1 : curve=="bezier" ? 2 : -1
+	if way<0 { fail("curve: straight | smooth | bezier") }
+	if way==2&&len(points.items)!=4 { fail("curve \"bezier\": points [a, c1, c2, b]") }
+	let order = _new_order(_DRAW)
+	push(order.items, data.text_of(kind))
+	_whole(order, way)
+	_whole(order, ops.flag_param(a, "reversed") ? 1 : 0)
+	push(order.items, ops.has_param(a, "snap") ? data.member(a.params, "snap") : _said("1.5"))
+	push(order.items, data.nothing())
+	for end in ["fromLanes", "toLanes"] { _put_lanes(order, data.member(a.params, end)) }
+	_whole(order, len(points.items))
+	for p in points.items {
+		if p.kind==data.NUMBER {
+			for n in [ops.whole_of(p, 0), long(0), long(0), long(0)] { _whole(order, n) }
+			continue
+		}
+		_whole(order, _NONE)
+		_put_place(order, p, "points")?
+		push(order.items, len(p.items)>2 ? (_number(p.items[2], "height")?) : data.number_of(0))
+	}
+	return _changed(_known(a), order)
+}
+
+fn _index(list: [data.Node], id: long) -> int {
+	for i in 0..len(list) { if ops.whole_of(data.member(list[i], "id"), -1)==id { return i } }
+	return -1
+}
+
+fn _node(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	let id = ops.whole_param(a, "node", -1)
+	if let seen = ops.answer(a) { return _saved(seen, $"Узел дороги {id}") }
+	let nodes = data.member(_known(a), "nodes").items
+	let at = _index(nodes, id)
+	if at<0 { fail($"no road node {id}") }
+	let order = _new_order(_MOVE)
+	_whole(order, id)
+	for key in ["x", "z", "y"] {
+		let x = ops.has_param(a, key) ? data.member(a.params, key) : data.member(nodes[at], key)
+		push(order.items, x.kind==data.NUMBER ? x : data.number_of(0))
+	}
+	return _changed(_known(a), order)
+}
+
+fn _split(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	if let seen = ops.answer(a) {
+		let step = _saved(seen, "Дорога разделена")
+		data.put(data.member(step, "result"), "node", data.member(seen, "made").items[0])
+		return step
+	}
+	let order = _new_order(_CUT)
+	_whole(order, ops.whole_param(a, "edge", -1))
+	let place = ops.has_param(a, "at")
+	_whole(order, place ? 1 : 0)
+	if place {
+		_whole(order, 0)
+		_put_place(order, data.member(a.params, "at"), "at")?
+	} else {
+		push(order.items, ops.has_param(a, "t") ? data.member(a.params, "t") : _said("0.5"))
+		for _ in 0..2 { _whole(order, 0) }
+	}
+	return _changed(_known(a), order)
+}
+
+fn _delete(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	if let seen = ops.answer(a) { return _saved(seen, "Дороги удалены") }
+	let order = _new_order(_REMOVE)
+	for key in ["edges", "nodes"] {
+		let ids = data.member(a.params, key).items
+		_whole(order, len(ids))
+		for id in ids { _whole(order, ops.whole_of(id, 0)) }
+	}
+	return _changed(ops.flag_param(a, "all") ? data.nothing() : _known(a), order)
+}
+
+// ---- one road
+
+// A copy of the network and its road; the road can be changed.
+struct _Road {
+	network: data.Node
+	edge: data.Node
+}
+
+fn _road(a: ops.Ask) -> _Road! {
+	let id = ops.whole_param(a, "edge", -1)
+	let network = ops.with_all(data.new_object(), _known(a))
+	let old = data.member(network, "edges").items
+	let at = _index(old, id)
+	if at<0 { fail($"no road edge {id}") }
+	let edges = data.new_list()
+	for i in 0..len(old) { push(edges.items, i==at ? ops.with_all(data.new_object(), old[i]) : old[i]) }
+	data.put(network, "edges", edges)
+	return _Road { network, edge: edges.items[at] }
+}
+
+fn _drop(from: data.Node, name: str) {
+	for i in 0..len(from.names) {
+		if from.names[i]==name {
+			remove(from.names, i)
+			remove(from.items, i)
+			return
+		}
+	}
+}
+
+// A point that bends a road: its height stays where none is given.
+fn _bend(edge, given, straight: data.Node, end: int) -> ! {
+	let key = $"c{end}"
+	let height = $"y{end}"
+	let old = data.member(edge, key)
+	if !data.has_name(edge, height)&&len(old.items)>2 { data.put(edge, height, old.items[2]) }
+	let next = data.new_list()
+	if given.kind==data.NOTHING {
+		let from = len(old.items)>1 ? old : straight
+		for i in 0..2 { push(next.items, from.items[i]) }
+	} else {
+		_put_place(next, given, key)?
+		if len(given.items)>2 { data.put(edge, height, given.items[2]) }
+	}
+	data.put(edge, key, next)
+}
+
+fn _unbend(edge: data.Node) {
+	for end in 1..3 {
+		let old = data.member(edge, $"c{end}")
+		if !data.has_name(edge, $"y{end}")&&len(old.items)>2 { data.put(edge, $"y{end}", old.items[2]) }
+		_drop(edge, $"c{end}")
+	}
+}
+
+fn _bridge(edge, given: data.Node) -> ! {
+	if given.kind==data.NOTHING {
+		_drop(edge, "bridge")
+		return
+	}
+	if given.kind!=data.OBJECT { fail("bridge must be an object or null") }
+	let next = ops.with_all(data.new_object(), data.member(edge, "bridge"))
+	for key in ["scheme", "material", "open", "waterLevel"] { if data.has_name(given, key) { data.put(next, key, data.member(given, key)) } }
+	if data.has_name(given, "spans") {
+		data.put(next, "spans", ops.whole_node(min(max(ops.whole_of(data.member(given, "spans"), 0), long(0)), long(12))))
+	}
+	data.put(edge, "bridge", next)
+}
+
+fn _edge(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	let got = ops.answers(a)
+	let id = ops.whole_param(a, "edge", -1)
+	let road = _road(a)?
+	let edge = road.edge
+	if ops.has_param(a, "type") { data.put(edge, "type", data.text_of(ops.text_param(a, "type", ""))) }
+	if ops.flag_param(a, "straight") { _unbend(edge) }
+	var asked = 0
+	if ops.has_param(a, "c1")||ops.has_param(a, "c2") {
+		var straight = data.nothing()
+		if !data.has_name(edge, "c1")&&!(ops.has_param(a, "c1")&&ops.has_param(a, "c2")) {
+			if len(got)==0 { return _ask("straight", _one_of(road.network, id)) }
+			straight = got[0]
+			asked = 1
+		}
+		for end in 1..3 { _bend(edge, data.member(a.params, $"c{end}"), straight.kind==data.LIST ? straight.items[end-1] : straight, end)? }
+	}
+	for key in ["y1", "y2"] { if ops.has_param(a, key) { data.put(edge, key, data.member(a.params, key)) } }
+	if ops.has_param(a, "reversed") { data.put(edge, "reversed", ops.truth(ops.flag_param(a, "reversed"))) }
+	if ops.has_param(a, "bridge") { _bridge(edge, data.member(a.params, "bridge"))? }
+	if len(got)==asked { return _ask("look", road.network) }
+	return _saved(got[asked], $"Дорога {id}")
+}
+
+fn _one_of(network: data.Node, id: long) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "network", network)
+	data.put(out, "edge", ops.whole_node(id))
+	return out
+}
+
+// ---- along a road: bays and entrances
+
+struct _Place {
+	at: data.Node // 0 to 1 along the road
+	side: int
+	asked: int // answers of the host that this took, -1: it has to look first
+}
+
+fn _place(a: ops.Ask) -> _Place! {
+	var at = ops.has_param(a, "at") ? data.member(a.params, "at") : _said("0.5")
+	var side = ops.whole_param(a, "side", 1)<0 ? -1 : 1
+	if !ops.has_param(a, "point") { return _Place { at: _within(at), side, asked: 0 } }
+	let got = ops.answers(a)
+	if len(got)==0 {
+		_put_place(data.new_list(), data.member(a.params, "point"), "point")?
+		return _Place { at, side, asked: -1 }
+	}
+	if !ops.has_param(a, "side") { side = int(ops.whole_of(data.member(got[0], "side"), 1)) }
+	return _Place { at: _within(data.member(got[0], "at")), side, asked: 1 }
+}
+
+fn _value(x: data.Node, otherwise: f64) -> f64 = x.kind==data.NUMBER ? f64(x.text) : otherwise
+
+fn _within(at: data.Node) -> data.Node {
+	let x = _value(at, 0.0)
+	return x<=0.0 ? data.number_of(0) : x>=1.0 ? data.number_of(1) : at
+}
+
+// Takes the one nearest to `at` out of a list of the road.
+fn _without_nearest(edge: data.Node, key: str, at: data.Node, missing: str) -> ! {
+	let old = data.member(edge, key).items
+	var best = -1
+	var least = 0.0
+	for i in 0..len(old) {
+		let far = abs(_value(data.member(old[i], "at"), 0.5)-_value(at, 0.0))
+		if best<0||far<least {
+			best = i
+			least = far
+		}
+	}
+	if best<0 { fail(missing) }
+	let next = data.new_list()
+	for i in 0..len(old) { if i!=best { push(next.items, old[i]) } }
+	if len(next.items)>0 { data.put(edge, key, next) } else { _drop(edge, key) }
+}
+
+fn _with(edge: data.Node, key: str, one: data.Node) {
+	let next = data.new_list()
+	for x in data.member(edge, key).items { push(next.items, x) }
+	push(next.items, one)
+	data.put(edge, key, next)
+}
+
+fn _at_place(a: ops.Ask, p: _Place, sizes: [str]) -> data.Node {
+	let one = data.new_object()
+	data.put(one, "at", p.at)
+	data.put(one, "side", data.number_of(p.side))
+	for key in sizes { if ops.has_param(a, key) { data.put(one, key, data.member(a.params, key)) } }
+	return one
+}
+
+fn _along(a: ops.Ask, key: str, one_of: fn(ops.Ask, _Place) -> data.Node, missing, removed, added: str) -> data.Node! {
+	let road = _road(a)?
+	let p = _place(a)?
+	if p.asked<0 {
+		let with = _one_of(road.network, ops.whole_param(a, "edge", -1))
+		data.put(with, "point", data.member(a.params, "point"))
+		return _ask("nearest", with)
+	}
+	let gone = ops.flag_param(a, "remove")
+	if gone { _without_nearest(road.edge, key, p.at, missing)? } else { _with(road.edge, key, one_of(a, p)) }
+	let got = ops.answers(a)
+	return len(got)==p.asked ? _ask("look", road.network) : _saved(got[p.asked], gone ? removed : added)
+}
+
+fn _bay(a: ops.Ask, p: _Place) -> data.Node {
+	let one = _at_place(a, p, ["length", "taper", "width"])
+	if data.member(a.params, "shelter").text=="false" { data.put(one, "shelter", ops.truth(false)) }
+	return one
+}
+
+fn _parking(a: ops.Ask, p: _Place) -> data.Node = _at_place(a, p, ["length", "taper", "width", "stall"])
+fn _entrance(a: ops.Ask, p: _Place) -> data.Node = _at_place(a, p, ["width", "depth"])
+
+fn _stop(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	if ops.flag_param(a, "parking") {
+		return _along(a, "parking", _parking, "this edge has no parking zones", "Парковка удалена", "Парковочная зона")
+	}
+	return _along(a, "stops", _bay, "this edge has no bus stop bays", "Остановка удалена", "Остановка с карманом")
+}
+
+fn _driveway(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	return _along(a, "driveways", _entrance, "this edge has no driveways", "Заезд удалён", "Заезд во двор")
+}
+
+test "a road that is bent keeps its heights" {
+	let edge = data.parse(@"{""id"":1,""c1"":[1,2,7],""c2"":[3,4,8]}")?
+	_bend(edge, data.parse("[5,6]")?, data.nothing(), 1)?
+	_bend(edge, data.nothing(), data.nothing(), 2)?
+	assert data.write(edge)==@"{""id"":1,""c1"":[5,6],""c2"":[3,4],""y1"":7,""y2"":8}"
+	_unbend(edge)
+	assert data.write(edge)==@"{""id"":1,""y1"":7,""y2"":8}"
+}
+
+test "the nearest goes" {
+	let edge = data.parse(@"{""stops"":[{""at"":0.1},{},{""at"":0.9}]}")?
+	_without_nearest(edge, "stops", _said("0.45"), "")?
+	assert data.write(edge)==@"{""stops"":[{""at"":0.1},{""at"":0.9}]}"
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "road_types",
+			about: "Road types for spline roads (docs/roads.md): the built-in library (city streets, avenues, boulevard, one-way, "+
+				"highways and ramps, rural roads, gravel / dirt roads, paths) plus rules \"roadTypes\". Each: id, name, category,"+
+				" lanes per direction (use, width in cells), median, curbs / sidewalks / barriers per side, surface, width, "+
+				"props.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _types,
+		},
+		ops.Op {
+			name: "road_type_set",
+			about: "Add or change a road type in rules \"roadTypes\" (metres, km/h). 'id', 'type': {\"extends\": \"street_2\", "+
+				"\"name\", \"lanes\": {\"forward\": 2 | [\"car\", \"bus\", \"parking\"], \"backward\": .., \"width\": 3.5}, "+
+				"\"median\": {\"width\", \"surface\", \"barrier\", \"curb\"}, \"sides\" / \"left\" / \"right\": {\"curb\": "+
+				"none|low|high|sloped|shoulder, \"sidewalk\", \"shoulder\", \"shoulderSurface\", \"barrier\": "+
+				"none|guardrail|concrete|fence|wall|hedge}, \"surface\", \"centre\": none|dashed|solid|double|yellow, \"speed\", "+
+				"\"props\": [{\"shape\": lamp|tree|bush|flowerbed|bollard|pole|bench|sign or \"model\" or \"type\", \"side\": "+
+				"-1|0|1|2, \"spacing\", \"phase\", \"offset\"}]}. null removes the game's type.",
+			schema: @"{""properties"":{""id"":{""type"":""string""},""type"":{}},""required"":[""id""]}",
+			needs: "rules.roadTypes",
+			run: _type_set,
+		},
+		ops.Op {
+			name: "road_network",
+			about: "The open map's spline road network (map \"roadNetwork\"): nodes (id, x, z, y = metres over the ground), edges "+
+				"(id, a, b, type, c1 / c2 Bezier control points [x, z, height], attachA / attachB = lanes of another edge the "+
+				"end leaves from), per-edge length / bridges / tunnels, junctions (arms, signal) and problems.",
+			schema: @"{""properties"":{}}",
+			needs: "map.roadNetwork",
+			run: _network,
+		},
+		ops.Op {
+			name: "road_add",
+			about: "Draw a road: 'points' [[x, z] or [x, z, height], ...] (2 or more; heights in metres over the ground: > 1.5 "+
+				"makes a bridge, < -2.5 a tunnel) or node ids; 'type' (road_types); 'curve': \"straight\" (a polyline, default), "+
+				"\"smooth\" (one smooth spline through the points) or \"bezier\" (exactly [a, c1, c2, b]). Ends snap to nodes "+
+				"and edges within 'snap' cells (default 1.5): a road ending on an edge splits it into a junction. 'fromLanes' "+
+				"{\"edge\": id, \"lanes\": [first, last], \"dir\": 1|-1} starts the road on those lanes of a road (a ramp / "+
+				"branch, the first point on that road); 'toLanes' likewise for the end (a merge). 'reversed' for one-way types.",
+			schema: @"{""properties"":{""points"":{""type"":""array""},""type"":{""type"":""string""},""curve"":{""type"":""string""},"+
+				@"""snap"":{""type"":""number""},""fromLanes"":{""type"":""object""},""toLanes"":{""type"":""object""},"+
+				@"""reversed"":{""type"":""boolean""}},""required"":[""points"",""type""]}",
+			needs: "map.roadNetwork",
+			run: _draw,
+		},
+		ops.Op {
+			name: "road_node_set",
+			about: "Move a road node: 'node' id, 'x', 'z' (cells), 'y' (metres over the ground: bridges / tunnels). The control "+
+				"points next to it follow.",
+			schema: @"{""properties"":{""node"":{""type"":""integer""},""x"":{""type"":""number""},""z"":{""type"":""number""},"+
+				@"""y"":{""type"":""number""}},""required"":[""node""]}",
+			needs: "map.roadNetwork",
+			run: _node,
+		},
+		ops.Op {
+			name: "road_edge_set",
+			about: "Change a road edge: 'edge' id; 'type'; 'c1' / 'c2' ([x, z] or [x, z, height]) to bend it, 'straight': true to "+
+				"straighten; 'y1' / 'y2' heights of the control points; 'reversed'; 'bridge': {\"scheme\", \"material\", "+
+				"\"spans\", \"open\", \"waterLevel\"} (or null to clear) to assign any of the 16 ARCHON bridge schemes.",
+			schema: @"{""properties"":{""edge"":{""type"":""integer""},""type"":{""type"":""string""},""c1"":{""type"":""array""},"+
+				@"""c2"":{""type"":""array""},""straight"":{""type"":""boolean""},""y1"":{""type"":""number""},"+
+				@"""y2"":{""type"":""number""},""reversed"":{""type"":""boolean""},""bridge"":{""type"":[""object"",""null""]}},"+
+				@"""required"":[""edge""]}",
+			needs: "map.roadNetwork",
+			run: _edge,
+		},
+		ops.Op {
+			name: "road_stop_set",
+			about: "Bus stop bay (\"карман\") on a road edge: the carriageway widens at the kerb, the sidewalk gives way, a shelter "+
+				"stands behind it. 'edge' id; 'at' (0..1 along the edge) or 'point' [x, z] (its nearest place, and the side it "+
+				"is on); 'side' 1 right / -1 left of a -> b; 'length' / 'taper' metres (default 18 / 12); 'width' metres "+
+				"(default: the kerb lane); 'shelter' (default true). 'remove': true deletes the bay nearest to 'at' / 'point'. "+
+				"'parking': true makes a parking zone instead (marked spaces, 'stall' metres each, default 6; width 2.5 m, taper "+
+				"5 m, length 24 m): in the parking lane where the road has one on that side, else a bay cut into the sidewalk.",
+			schema: @"{""properties"":{""edge"":{""type"":""integer""},""at"":{""type"":""number""},""point"":{""type"":""array""},"+
+				@"""side"":{""type"":""integer""},""length"":{""type"":""number""},""taper"":{""type"":""number""},"+
+				@"""width"":{""type"":""number""},""shelter"":{""type"":""boolean""},""remove"":{""type"":""boolean""},"+
+				@"""parking"":{""type"":""boolean""},""stall"":{""type"":""number""}},""required"":[""edge""]}",
+			needs: "map.roadNetwork",
+			run: _stop,
+		},
+		ops.Op {
+			name: "road_driveway_set",
+			about: "Driveway (\"заезд во двор\") on a road edge: the kerb and sidewalk come down over short flares, an asphalt "+
+				"apron crosses the sidewalk and runs on into the yard. 'edge' id; 'at' (0..1) or 'point' [x, z] (its nearest "+
+				"place, and the side it is on); 'side' 1 right / -1 left of a -> b; 'width' metres (default 3.5); 'depth' metres "+
+				"into the yard behind the sidewalk (default 6). 'remove': true deletes the driveway nearest to 'at' / 'point'.",
+			schema: @"{""properties"":{""edge"":{""type"":""integer""},""at"":{""type"":""number""},""point"":{""type"":""array""},"+
+				@"""side"":{""type"":""integer""},""width"":{""type"":""number""},""depth"":{""type"":""number""},"+
+				@"""remove"":{""type"":""boolean""}},""required"":[""edge""]}",
+			needs: "map.roadNetwork",
+			run: _driveway,
+		},
+		ops.Op {
+			name: "road_split",
+			about: "Split a road edge into two at a point ('at' [x, z]) or Bezier parameter 't' (0..1); returns the new node.",
+			schema: @"{""properties"":{""edge"":{""type"":""integer""},""at"":{""type"":""array""},""t"":{""type"":""number""}},"+
+				@"""required"":[""edge""]}",
+			needs: "map.roadNetwork",
+			run: _split,
+		},
+		ops.Op {
+			name: "road_delete",
+			about: "Delete road edges ('edges': ids) and / or nodes with their edges ('nodes': ids); 'all': true clears the network.",
+			schema: @"{""properties"":{""edges"":{""type"":""array""},""nodes"":{""type"":""array""},""all"":{""type"":""boolean""}}}",
+			needs: "map.roadNetwork",
+			run: _delete,
+		},
+	]
+}
