@@ -3,6 +3,10 @@
 // GPU-TWIN and SIMD exempt for serial publication of up to 16 edits.
 use ecs_world as world
 use fracture
+use forest
+use nature_falls as terra
+use game/process_forest_authority as authority
+use game/process_roots as roots
 use game/archive as ar
 use game/crossing
 use game/game
@@ -40,6 +44,8 @@ struct Runtime {
 	soils: pools.Pool[bank.Soil]
 	rows: pools.Pool[sediment.Transport]
 	status: Status?
+	trees: authority.Runtime?
+	roots_owner: roots.Runtime?
 }
 
 fn fresh() -> Status = Status {attempt:processes.NEVER,success:processes.NEVER,rejected:0,completed:0,moved:0,transported:0}
@@ -99,6 +105,41 @@ fn _order(g: game.Game,p: Runtime,s: surface.Surface) -> [settings.Entry]? {
 
 // No geometry copy on a quiet step. Preserve canonical bindings and terrain
 // caches as well as sea volume residuals when rolling back a later failure.
+struct RootState {
+	land: terra.Land
+	delivery: roots.Delivery
+	plants: [terra.Rooted]
+	revision: u64
+	events: [roots.Record]
+}
+
+// Re-read owners after every restore. Root reconciliation replaces the
+// plant and receipt lists, so retaining their old references suffices.
+fn _capture(p: Runtime,all: [RootState]) -> bool {
+	if let trees = p.trees {
+		if let state_ = trees.state {
+			let land = state_.land
+			if len(land.plants)==0 { return true }
+			if !p.cfg.root_falls { return false }
+			if let owner = p.roots_owner {
+				if let d = owner.delivery {
+					if len(land.plants)!=len(d.bindings) { return false }
+					let ids = map(land.plants,x=>x.id)
+					sort_by(ids,(a,b)=>forest.plant_before(a,b))
+					let bindings = roots._sorted(d.bindings)
+					for i in 0..len(ids) {
+						if i>0&&roots._same(ids[i-1],ids[i])||!roots._same(ids[i],bindings[i].id) { return false }
+					}
+					push(all,RootState {land,delivery:d,plants:land.plants,revision:land.revision,events:d.events})
+					return true
+				}
+			}
+			return false
+		}
+	}
+	return true
+}
+
 struct Undo {
 	words: [long]
 	surf: surface.Surface?
@@ -144,7 +185,7 @@ fn _undo(g: game.Game,p: Runtime,u: Undo) {
 	}
 }
 
-fn _batch(g: game.Game,p: Runtime,undos: [Undo]) -> Status? {
+fn _batch(g: game.Game,p: Runtime,undos: [Undo],trees: [RootState]) -> Status? {
 	let gs = g.state?
 	if !gs.grid.hf { return none }
 	let order = _order(g,p,gs.grid.surf?)?
@@ -164,6 +205,9 @@ fn _batch(g: game.Game,p: Runtime,undos: [Undo]) -> Status? {
 				preserve = change.preserve_pose
 			}
 			if !planets.reconcile_planet_ground_units(g,s,preserve)||moved>MAXIMUM-geo.moved { return none }
+			for t in trees {
+				if roots.reconcile(g,gs.grid.surf?,t.land,t.delivery,t.delivery.bindings,revision+1,tick)==none { return none }
+			}
 			moved += geo.moved
 		}
 		pools.put(p.soils,entry.entity,edit.bank)
@@ -178,14 +222,20 @@ fn advance(g: game.Game,p: Runtime) -> bool {
 	let st = pairs.the(p.status)
 	if st.attempt!=processes.NEVER&&st.attempt>=g.tick { return false }
 	st.attempt = g.tick
-	if st.completed!=MAXIMUM {
+	let trees: [RootState] = []
+	if st.completed!=MAXIMUM&&_capture(p,trees) {
 		let soils = copy(p.soils.data)
 		let undos: [Undo] = []
-		if let done = _batch(g,p,undos) {
+		if let done = _batch(g,p,undos,trees) {
 			p.status = done
 			return true
 		}
 		p.soils.data = soils
+		for t in trees {
+			t.land.plants = t.plants
+			t.land.revision = t.revision
+			t.delivery.events = t.events
+		}
 		for undo in undos { _undo(g,p,undo) }
 	}
 	if st.rejected!=MAXIMUM { st.rejected += 1 }
@@ -196,8 +246,9 @@ fn _set(p: Runtime,x: Status?) { p.status = x }
 fn _tick(g: game.Game,p: Runtime) { advance(g,p) }
 
 fn install(r: run.Run,cfg: settings.Config,graph: fracture.Structure?) -> Runtime! {
-	if cfg.root_falls { fail("planetBanks.rootFalls requires the planetary root delivery owner") }
-	let p = Runtime {cfg,graph,soils:bank.install(r),rows:sediment.install(r),status:fresh()}
+	var owner: roots.Runtime? = none
+	if cfg.root_falls { owner = roots.install(r)? }
+	let p = Runtime {cfg,graph,soils:bank.install(r),rows:sediment.install(r),status:fresh(),trees:none,roots_owner:owner}
 	kept.resource(r.parts,ID,1,()=>p.status,x=>_set(p,x),fresh,io)
 	for b in cfg.banks {
 		pools.put(p.soils,b.entity,bank.copy_soil(b.soil))

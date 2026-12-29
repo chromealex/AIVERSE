@@ -1,3 +1,7 @@
+use game/process_roots as roots
+use game/process_forest_authority as auth
+use game/surface
+use plant_soil as soil
 use game/game_state as state
 use game/num
 use game/pairs
@@ -99,12 +103,26 @@ fn _same(a,b:[u8],tick:int) -> ! {
 fn _capture(r: run.Run,m: data.Node,placed: [pools.Entity],cfg: data.Node,all: [banks.Runtime]) -> ! {
 	let plan = doc.prepare(r.g.living,m,data.new_object(),placed,(e,k)=>false)?
 	let graph = structure.bind(r,plan.items)?
-	push(all,banks.install(r,settings.parse(r.g,m,cfg,placed,graph)?,graph)?)
+	let p = banks.install(r,settings.parse(r.g,m,cfg,placed,graph)?,graph)?
+	push(all,p)
+	if let owner = p.roots_owner {
+		let s = pairs.the(pairs.the(r.g.state).grid.surf)
+		let b = p.cfg.banks[0].soil
+		let at = surface.cell_center(s,b.cell)
+		var plant = auth.fresh()
+		plant.id = soil.PlantId {key:42,species:1}
+		plant.planted = roots._cm(surface.altitude(s,at))
+		let a = auth.install(r,"test",[plant])?
+		p.trees = a
+		let row = roots.Binding {id:plant.id,body_id:b.body_id,planted:at}
+		assert roots.set_bindings(pairs.the(owner.delivery),pairs.the(a.state).land,s,[row])
+	}
 }
 
 test "scheduled planet banks undo a terrain edit after transport refusal" {
 	let w = _wish(true)?
 	let cfg = data.member(data.member(data.parse(w.rules)?,"nativeModules").items[0],"config")
+	data.put(data.member(cfg,"planetBanks"),"rootFalls",data.parse("true")?)
 	let all: [banks.Runtime] = []
 	let m = setup.begin_with(w,(r,s,defs,map_,placed)=>_capture(r,map_,placed,data.member(cfg,"planetBanks"),all))?
 	let p = all[0]
@@ -117,13 +135,21 @@ test "scheduled planet banks undo a terrain edit after transport refusal" {
 	let edit = pairs.the(bank.plan(g,surf,b,revision,g.tick,p.cfg.ms,num.zero(),0,0,0))
 	if edit.geometry==none { fail($"no edit demand {edit.bank.demand} wet bank {b.cell}") }
 	pools.get(p.rows,e).tick = g.tick
+	let land = pairs.the(pairs.the(p.trees).state).land
+	let d = pairs.the(pairs.the(p.roots_owner).delivery)
+	let bindings = d.bindings
+	d.bindings = []
+	assert !banks.advance(g,p)&&land.revision==0
+	d.bindings = bindings
+	p.status = banks.fresh()
 	let before = run.write(m.run)
 	assert !banks.advance(g,p)
 	assert state.planet_surface_state2(g).revision==revision
-	assert pairs.the(p.status).rejected==1
+	assert pairs.the(p.status).rejected==1&&land.revision==0&&len(d.events)==0
 	p.status = banks.fresh()
 	_same(before,run.write(m.run),0)?
 	pools.get(p.rows,e).tick = 4294967295
 	assert banks.advance(g,p)
+	assert land.revision==1
 	assert state.planet_surface_state2(g).revision>revision&&pairs.the(p.status).moved>0
 }

@@ -157,6 +157,12 @@ triangles. `tests/fledge/strata_draw.cpp` has the result of the old C++; 12,000 
 
 ## Ready, waits for its callers
 
+- `engine/world/EvolvePlanetRootSupport.h` uses `game/process_roots.fdg` for root support and fall delivery.
+- `libraries/include/nemilib/world/FracturePlanetFoundation.h` uses `game/process_foundation.fdg` for anchor reconciliation.
+- `libraries/include/nemilib/world/NereidPlanetSedimentTransport.h` uses `game/process_sediment.fdg` and `shore.fdg`.
+- `libraries/include/nemilib/world/NereidPlanetBankErosion.h` uses `game/process_bank.fdg` and `game/process_banks.fdg`.
+- `libraries/include/nemilib/world/WorldProcessesPlanetBankPipeline.h` uses `game/process_bank_config.fdg` and `game/process_banks.fdg`.
+
 - `engine/world/PlanetTerrainWater.h` uses `game/nereid_sphere_water.fdg` and `game/process_water.fdg`. Native bank and sea consumers still include the header.
 
 - `engine/world/WorldProcessSurfaceFrame.h` uses `game/process_frame.fdg` in planetary matches. Native callers still include the header.
@@ -548,3 +554,9 @@ Validate cadence, terrain, water ownership and authored foundations against map 
 ### Bank cadence and rollback
 
 Run scheduled erosion, reconcile foundations and ground units, then transport sediment. Reject a batch without leaving partial changes.
+
+### Bank erosion under planted trees
+
+Share the root delivery resource with the forest installer. Require complete
+bindings before erosion and roll back support changes and fall receipts
+when a later edit or transport rejects the batch.
