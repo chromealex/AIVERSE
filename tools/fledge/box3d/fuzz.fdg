@@ -1,0 +1,327 @@
+use encoding
+use types
+use maths
+use hulls
+use meshes
+use height_fields
+use spheres
+use capsules
+use distances
+use convex_manifolds
+use triangle_manifolds
+use mesh_contacts
+
+struct Rnd { s: long }
+let R = Rnd { s: 1 }
+fn rnd(a: f32, b: f32) -> f32 {
+	R.s = (R.s*1103515245+12345)%2147483648
+	let f = f32((R.s/256)%65536)/65535.0
+	return a+(b-a)*f
+}
+struct Out { h: u64, show: bool, line: str }
+let K = Out { h: 0, show: false, line: "" }
+fn o(x: f32) {
+	K.h = (K.h^encoding.f32_bits(f64(x)))*1099511628211
+	if K.show { K.line = $"{K.line} {f64(x)}" }
+}
+fn n(x: int) {
+	K.h = (K.h^u64(long(x)&0xffffffff))*1099511628211
+	if K.show { K.line = $"{K.line} {x}" }
+}
+fn o3(v: vec3) {
+	o(v.x)
+	o(v.y)
+	o(v.z)
+}
+fn r3(s: f32) -> vec3 {
+	let x = rnd(-s, s)
+	let y = rnd(-s, s)
+	let z = rnd(-s, s)
+	return vec3(x, y, z)
+}
+fn qr() -> types.Quat {
+	let axis = maths.unit(r3(1.0))
+	return maths.make_quat_from_axis_angle(axis, rnd(-3.0, 3.0))
+}
+fn xf(s: f32) -> types.Transform {
+	let p = r3(s)
+	if rnd(0.0, 1.0)<0.2 { return types.Transform { p, q: maths.QUAT_IDENTITY } }
+	return types.Transform { p, q: qr() }
+}
+fn sphere() -> types.Sphere {
+	let c = r3(0.2)
+	return types.Sphere { center: c, radius: rnd(0.1, 0.8) }
+}
+fn capsule() -> types.Capsule {
+	let a = r3(0.8)
+	let b = r3(0.8)
+	return types.Capsule { center1: a, center2: b, radius: rnd(0.1, 0.5) }
+}
+fn hull() -> types.HullData {
+	let kind = int(rnd(0.0, 4.99))
+	if kind==0 { return hulls.create_cylinder(1.0, 0.4, 0.0, 12) }
+	if kind==1 { return hulls.create_cone(1.0, 0.5, 0.2, 10) }
+	if kind==2 {
+		let points: [vec3] = []
+		let count = 8+int(rnd(0.0, 30.0))
+		for _i in 0..count { push(points, r3(0.7)) }
+		return hulls.create_hull(points, count, 32)
+	}
+	let x = rnd(0.1, 0.8)
+	let y = rnd(0.1, 0.8)
+	let z = rnd(0.1, 0.8)
+	return hulls.make_box_hull(x, y, z)
+}
+fn proxy() -> types.ShapeProxy {
+	let count = 1+int(rnd(0.0, 7.99))
+	let points: [vec3] = []
+	for _i in 0..count { push(points, r3(0.7)) }
+	return types.ShapeProxy { points, count, radius: rnd(0.0, 1.0)<0.5 ? 0.0 : rnd(0.0, 0.3) }
+}
+fn small(t: types.Transform) -> types.Transform {
+	let d = r3(0.01)
+	return types.Transform { p: t.p+d, q: t.q }
+}
+fn new_out() -> types.LocalManifold {
+	let m = types.new_local_manifold()
+	m.points = array(32, types.new_local_manifold_point())
+	return m
+}
+fn show(m: types.LocalManifold) {
+	n(m.point_count)
+	if m.point_count==0 { return }
+	o3(m.normal)
+	for i in 0..m.point_count {
+		let p = m.points[i]
+		o3(p.point)
+		o(p.separation)
+		n(p.pair.owner1*16777216+p.pair.index1*65536+p.pair.owner2*256+p.pair.index2)
+	}
+}
+fn cast_out(c: types.CastOutput) {
+	n(c.hit ? 1 : 0)
+	n(c.iterations)
+	if c.hit {
+		o(c.fraction)
+		o3(c.point)
+		o3(c.normal)
+		n(c.triangle_index)
+	}
+}
+struct Things { mesh: types.MeshData, wave: types.MeshData, field: types.HeightFieldData }
+fn things() -> Things {
+	return Things { mesh: meshes.create_torus_mesh(16, 12, 2.0, 0.7), wave: meshes.create_wave_mesh(10, 10, 1.0, 0.5, 0.1, 0.07), field: height_fields.create_wave(12, 12, vec3(1.0, 1.0, 1.0), 0.1, 0.07, true) }
+}
+let T = things()
+
+fn case(kind: int) {
+	if kind==0 {
+		let h = hull()
+		n(h.vertex_count)
+		n(h.edge_count)
+		n(h.face_count)
+		o(h.volume)
+		o(h.surface_area)
+		o(h.inner_radius)
+		o3(h.center)
+		o3(h.central_inertia.cx)
+		o3(h.central_inertia.cy)
+		o3(h.central_inertia.cz)
+		for i in 0..h.vertex_count { o3(h.points[i]) }
+		for i in 0..h.face_count {
+			o3(h.planes[i].normal)
+			o(h.planes[i].offset)
+		}
+		for i in 0..h.edge_count { n(h.edges[i].next*65536+h.edges[i].twin*256+h.edges[i].origin) }
+		return
+	}
+	if kind<10 {
+		let t = xf(1.0)
+		let u = small(t)
+		let m = new_out()
+		if kind==1 {
+			let a = sphere()
+			let b = sphere()
+			convex_manifolds.collide_spheres(m, 32, a, b, t)
+			show(m)
+		} else if kind==2 {
+			let a = capsule()
+			let b = sphere()
+			convex_manifolds.collide_capsule_and_sphere(m, 32, a, b, t)
+			show(m)
+		} else if kind==3 {
+			let a = hull()
+			let b = sphere()
+			let c = types.new_simplex_cache()
+			convex_manifolds.collide_hull_and_sphere(m, 32, a, b, t, c)
+			show(m)
+			convex_manifolds.collide_hull_and_sphere(m, 32, a, b, u, c)
+			show(m)
+		} else if kind==4 {
+			let a = capsule()
+			let b = capsule()
+			convex_manifolds.collide_capsules(m, 32, a, b, t)
+			show(m)
+		} else if kind==5 {
+			let a = hull()
+			let b = capsule()
+			let c = types.new_simplex_cache()
+			convex_manifolds.collide_hull_and_capsule(m, 32, a, b, t, c)
+			show(m)
+			convex_manifolds.collide_hull_and_capsule(m, 32, a, b, u, c)
+			show(m)
+		} else if kind==6 {
+			let a = hull()
+			let b = hull()
+			let c = types.new_sat_cache()
+			convex_manifolds.collide_hulls(m, 32, a, b, t, c)
+			show(m)
+			n(c.type)
+			n(c.index_a)
+			n(c.index_b)
+			o(c.separation)
+			convex_manifolds.collide_hulls(m, 32, a, b, u, c)
+			show(m)
+		} else {
+			let v1 = r3(1.5)
+			let v2 = r3(1.5)
+			let v3 = r3(1.5)
+			let tri = [v1, v2, v3]
+			if kind==7 {
+				let b = sphere()
+				triangle_manifolds.collide_triangle_and_sphere(m, 32, tri, 0, b)
+				show(m)
+			} else if kind==8 {
+				let b = capsule()
+				let c = types.new_simplex_cache()
+				triangle_manifolds.collide_triangle_and_capsule(m, 32, tri, 0, b, c)
+				show(m)
+				triangle_manifolds.collide_triangle_and_capsule(m, 32, tri, 0, b, c)
+				show(m)
+			} else {
+				let b = hull()
+				let c = types.new_sat_cache()
+				triangle_manifolds.collide_triangle_and_hull(m, 32, v1, v2, v3, b, c, true)
+				show(m)
+				triangle_manifolds.collide_triangle_and_hull(m, 32, v1, v2, v3, b, c, true)
+				show(m)
+			}
+		}
+		return
+	}
+	if kind==10 {
+		let i = types.new_distance_input()
+		i.proxy_a = proxy()
+		i.proxy_b = proxy()
+		i.transform = xf(2.0)
+		i.use_radii = rnd(0.0, 1.0)<0.5
+		let c = types.new_simplex_cache()
+		for _k in 0..2 {
+			let d = distances.shape_distance(i, c, [], 0)
+			o3(d.point_a)
+			o3(d.point_b)
+			o3(d.normal)
+			o(d.distance)
+			n(d.iterations)
+			n(d.simplex_count)
+			i.transform = small(i.transform)
+		}
+	} else if kind==11 {
+		let a = proxy()
+		let b = proxy()
+		let t = xf(3.0)
+		let i = types.ShapeCastPairInput { proxy_a: a, proxy_b: b, transform: t, translation_b: r3(4.0)-t.p, max_fraction: 1.0, can_encroach: rnd(0.0, 1.0)<0.5 }
+		cast_out(distances.shape_cast(i))
+	} else if kind==12 {
+		let a = proxy()
+		let b = proxy()
+		let q1 = qr()
+		let q2 = qr()
+		let c1 = r3(3.0)
+		let c2 = r3(3.0)
+		let sa = types.Sweep { local_center: vec3(0.0, 0.0, 0.0), c1: vec3(0.0, 0.0, 0.0), c2: vec3(0.1, 0.0, 0.0), q1: maths.QUAT_IDENTITY, q2: maths.QUAT_IDENTITY }
+		let sb = types.Sweep { local_center: vec3(0.1, 0.0, 0.0), c1, c2, q1, q2 }
+		let d = distances.time_of_impact(types.TOIInput { proxy_a: a, proxy_b: b, sweep_a: sa, sweep_b: sb, max_fraction: 1.0 })
+		n(d.state)
+		o(d.fraction)
+		o(d.distance)
+		o3(d.point)
+		o3(d.normal)
+		n(d.distance_iterations)
+		n(d.root_iterations)
+	} else if kind<=17 {
+		let p = r3(4.0)
+		let q = r3(4.0)
+		let i = types.RayCastInput { origin: p, translation: q-p, max_fraction: 1.0 }
+		if kind==13 {
+			cast_out(spheres.ray_cast_sphere(sphere(), i))
+		} else if kind==14 {
+			cast_out(capsules.ray_cast_capsule(capsule(), i))
+		} else if kind==15 {
+			cast_out(hulls.ray_cast_hull(hull(), i))
+		} else if kind==16 {
+			let j = types.Mesh { data: T.mesh, scale: vec3(1.0, 1.0, 1.0) }
+			cast_out(meshes.ray_cast_mesh(j, i))
+		} else {
+			let from = vec3(p.x+6.0, p.y, p.z+6.0)
+			cast_out(height_fields.ray_cast_height_field(T.field, types.RayCastInput { origin: from, translation: q-p, max_fraction: 1.0 }))
+		}
+	} else if kind<=19 {
+		let p = r3(4.0)
+		let i = types.ShapeCastInput { proxy: proxy(), translation: p, max_fraction: 1.0, can_encroach: false }
+		if kind==18 {
+			cast_out(meshes.shape_cast_mesh(types.Mesh { data: T.mesh, scale: vec3(1.0, 1.5, 1.0) }, i))
+		} else {
+			for k in 0..i.proxy.count { i.proxy.points[k] = i.proxy.points[k]+vec3(6.0, 1.0, 6.0) }
+			cast_out(height_fields.shape_cast_height_field(T.field, i))
+		}
+	} else if kind<=21 {
+		let t = xf(2.0)
+		let pr = proxy()
+		if kind==20 {
+			n(meshes.overlap_mesh(types.Mesh { data: T.mesh, scale: vec3(1.0, 1.0, 1.0) }, t, pr) ? 1 : 0)
+		} else {
+			n(height_fields.overlap_height_field(T.field, types.Transform { p: t.p-vec3(6.0, 0.0, 6.0), q: maths.QUAT_IDENTITY }, pr) ? 1 : 0)
+		}
+	} else {
+		let t = xf(2.0)
+		let ms = array(64, 0)
+		let list = map(ms, _i => types.new_manifold())
+		let mesh = types.Mesh { data: rnd(0.0, 1.0)<0.5 ? T.mesh : T.wave, scale: vec3(1.0, 1.0, 1.0) }
+		var count = 0
+		if kind==22 {
+			let b = hull()
+			count = mesh_contacts.collide_mesh_and_hull(list, 64, mesh, b, t, true, true)
+		} else {
+			let b = sphere()
+			count = mesh_contacts.collide_mesh_and_sphere(list, 64, mesh, b, t, true, true)
+		}
+		n(count)
+		for i in 0..count {
+			let m = list[i]
+			o3(m.normal)
+			n(m.point_count)
+			for j in 0..m.point_count {
+				o3(m.points[j].anchor_a)
+				o(m.points[j].separation)
+				n(m.points[j].feature_id)
+				n(m.points[j].triangle_index)
+			}
+		}
+	}
+}
+
+fn main() {
+	// kind from to show
+	let a = args()
+	let kind = int(a[0])
+	K.show = int(a[3])!=0
+	for i in int(a[1])..int(a[2]) {
+		R.s = long(i)*7919+17
+		K.h = 14695981039346656037
+		K.line = ""
+		case(kind)
+		if K.show { print(K.line) }
+		print($"{i} {K.h}")
+	}
+}
