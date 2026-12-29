@@ -11,6 +11,7 @@ Code: `engine/gfx` and the C++ of `engine/compute`; the shaders are with [render
 | Direct3D 11 and 9: device, window, target, resources, draws, reads | `engine/gfx/d3d/fledge/direct3d/*.fdg` over `com` of Fledge | C++ of `engine/gfx/d3d/` |
 | Backend without a GPU: triangles, texture filters, blending, depth | `engine/gfx/cpu/fledge/*.fdg` | C++ of `engine/gfx/cpu/` |
 | Where algorithms run, on the CPU or the GPU: budgets, switches, averages of the profiler | `engine/fledge/compute_policy.fdg` | C++ in `engine/compute/{ComputePolicy,ComputeProfile,ComputeRuntime}.h` |
+| What the users of one device share: memory that is waited for, work in the background and for a picture, GPU times for each client | `engine/fledge/{gpu_budget,gpu_times}.fdg` | C++ of `engine/gfx/{GpuAllocationBudget,GpuBackgroundWorkBudget,GpuPresentationWorkBudget,GpuTimingRouter}.h` |
 | Radix sort on the GPU: its plan and its passes | `engine/fledge/gpu_sort.fdg` | C++ of `engine/spatial/GpuRadixSort.h` |
 
 `engine/gfx/fledge` is a Fledge library of its own, `nemi_gfx_fdg`: its state lives as long as the device, not as long as a call. One call
@@ -117,6 +118,17 @@ Computing, with the whole catalogue of algorithms in the policy; and four operat
 | `ComputeRuntime::frame`, microseconds | 16.9 | 4.3 |
 | Four operations of a device, nanoseconds | 6.7 | 17.7 |
 
+What the users of a device share, nanoseconds, with the calls of the pinned version and of Fledge 89. Each is called a few times in a frame, and
+nearly all of it is the call from C++, which goes when the callers are in Fledge:
+
+| Operation | C++ | Fledge | Fledge 89 |
+| --- | --- | --- | --- |
+| GPU times of a frame for two clients | 117 | 255 | 150 |
+| GPU times of two parts of a frame | 77 to 100 | 250 | 128 |
+| Memory of two buffers, taken and given back | 34 | 147 | 67 |
+| Work in the background | 0.3 | 24 | 11 |
+| Work for a picture | 0.8 | 24 | 11 |
+
 A call through the door costs 3 ns more than a virtual call in C++. A backend needs 230 ns and more for the same draw.
 
 - Shader text: a declaration inside the brackets of a `layout(...)` that stands before `uniform`, which no compiler takes, made the C++
@@ -129,6 +141,8 @@ A call through the door costs 3 ns more than a virtual call in C++. A backend ne
   and `tests/fledge/gfx_cpu.cpp` have the hashes of the C++). A texture, pipeline or render state that is set already is not set again.
 - Direct3D is in Fledge for 64-bit Windows only, as `com` is; there is no build of the engine for 32-bit Windows.
 
+- What the users of a device share gives the same as the C++ on 1500 random runs (`tests/fledge/gpu_shares.cpp` has its hashes). Counts of 2^63
+  bytes and more are held at 2^63-1.
 - The policy of `engine/compute` chooses the same on 60 random runs of 1500 frames as the C++ did, 3840 switches among them.
 
 GPU-TWIN: the CPU backend is itself the twin of what the GPU backends draw. For the rest none; text and calls of the driver run once per shader or draw and not over data that a shader could take. The table of pages is
