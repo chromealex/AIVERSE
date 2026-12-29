@@ -2,8 +2,8 @@
 # factories and Lua sources, neither of which the standalone compiler reads.
 function(nemi_headless_default result)
     set(${result} OFF PARENT_SCOPE)
-    # The catalog opening check covers deterministic mode. Keep the
-    # established float default for skirmish only.
+    # The opening catalog and the actor and voxel interoperability checks
+    # cover deterministic mode. Keep the float default for skirmish only.
     set(templates skirmish)
     if(NEMI_NUMERIC_MODE STREQUAL "deterministic")
         set(templates
@@ -11,7 +11,8 @@ function(nemi_headless_default result)
             frostcrown hearthhaul holdtheline ironfront km2d laneclash lastcolony
             metaltide mushrooms perk_arena planets road_race scripted showcase
             shroomwars skirmish spellbunkers sporelanes starfall tiles2d topdown_arena
-            underlord wildfire)
+            underlord wildfire
+            fps_training fps_arena fps_tactical fps_survival racing voxel_sandbox)
     endif()
     get_filename_component(name "${NEMI_CONTENT_DIR}" NAME)
     list(LENGTH CMAKE_OSX_ARCHITECTURES arch_count)

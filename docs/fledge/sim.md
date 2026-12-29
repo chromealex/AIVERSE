@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Headless actor and voxel templates](../agent-handoffs/fledge-sim-headless-six.md) | `apps/headless/fledge/Default.cmake` | Fresh supported deterministic builds of five actor templates and `voxel_sandbox` now select the standalone Fledge runner |
 | [Garrison collector allocation](../agent-handoffs/fledge-sim-garrison.md) | `game/economy.fdg` | `sysGarrison` growth and route group cleanup in the former `engine/game/Economy.cpp` |
 | [Network bot](../agent-handoffs/fledge-sim-netbot.md) | `game/netbot.fdg` and `apps/netbot/fledge/main.fdg` | `apps/netbot/main.cpp` lobby, match and computer players |
 | [Forest capsule delivery](../agent-handoffs/fledge-sim-process-forest-delivery.md) | `game/process_forest_falls.fdg` and `game/process_consequences.fdg` | Physical receipt delivery in `WorldProcessesPlanetForestPipeline.h` |

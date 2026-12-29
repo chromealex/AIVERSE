@@ -3,6 +3,9 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "apps/headless/fledge/Default.cmake",
+    "tests/tools/fledge_headless_default.cmake",
+    "docs/agent-handoffs/fledge-sim-headless-six.md",
     "engine/fledge/game/economy.fdg",
     "engine/fledge/game/clones.fdg",
     "tests/fledge/modules/garrison_test.fdg",
