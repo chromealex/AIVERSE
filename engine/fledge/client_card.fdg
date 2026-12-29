@@ -1,0 +1,108 @@
+// The card of commands in pages of cells (apps/client/ClientUi.cpp)
+use places
+
+fn _parent(path: str) -> str {
+	for i in 0..len(path) {
+		let at = len(path)-1-i
+		if path[at..at+1]=="/" { return path[0..at] }
+	}
+	return ""
+}
+
+// The last name of a path
+fn name(path: str) -> str {
+	let up = _parent(path)
+	return len(up)>0||path[0..min(1, len(path))]=="/" ? path[len(up)+1..len(path)] : path
+}
+
+// Which page is open: `wanted` if there is such a page, else the first one. After it the pages that it leads to, in order.
+// `used`: the pages on which commands lie; a page lies on the one before its last slash
+fn pages(used: [str], wanted: str) -> [str] {
+	let all: [str] = []
+	for page in used {
+		var path = page
+		while len(path)>0&&!_has(all, path) {
+			push(all, path)
+			path = _parent(path)
+		}
+	}
+	sort(all)
+	let open = _has(all, wanted) ? wanted : ""
+	let out = [open]
+	for path in all {
+		if _parent(path)==open { push(out, path) }
+	}
+	return out
+}
+
+fn _has(list: [str], what: str) -> bool {
+	for s in list {
+		if s==what { return true }
+	}
+	return false
+}
+
+// Where the page before this one lies
+fn back(page: str) -> str { return _parent(page) }
+
+// A cell for each command. `at`: column and row that each asks for, less than 0 for none. Of two that ask for the same the first gets it, all
+// others the first cells that are free. Gives the number of columns and rows, then column and row of each
+fn cells(columns: int, at: [int]) -> [int] {
+	var wide = max(1, min(16, columns))
+	let count = len(at)/2
+	for i in 0..count { wide = max(wide, at[i*2]+1) }
+	let out = [wide, 0]
+	let taken: [int] = []
+	for i in 0..count {
+		let cell = at[i*2]<0||at[i*2+1]<0 ? -1 : at[i*2+1]*wide+at[i*2]
+		if cell<0||_in(taken, cell) {
+			push(out, -1)
+			push(out, -1)
+		} else {
+			push(taken, cell)
+			push(out, at[i*2])
+			push(out, at[i*2+1])
+		}
+	}
+	var next = 0
+	for i in 0..count {
+		if out[2+i*2]<0 {
+			while _in(taken, next) { next += 1 }
+			push(taken, next)
+			out[2+i*2] = next%wide
+			out[3+i*2] = next/wide
+		}
+		out[1] = max(out[1], out[3+i*2]+1)
+	}
+	return out
+}
+
+fn _in(list: [int], what: int) -> bool {
+	for v in list {
+		if v==what { return true }
+	}
+	return false
+}
+
+const CELL = 52
+
+fn cell_style(column, row, columns: int) -> str {
+	return $"left: {places.fixed(100.0*f64(column)/f64(columns), 4)}%; top: {row*CELL}dp; width: {places.fixed(100.0/f64(columns), 4)}%;"
+}
+
+fn card_style(rows: int) -> str { return $"height: {rows*CELL}dp;" }
+
+test "pages" {
+	let p = pages(["build/walls", "", "army", "build/walls"], "none")
+	assert len(p)==3&&p[0]==""&&p[1]=="army"&&p[2]=="build"
+	let q = pages(["build/walls", "army"], "build")
+	assert len(q)==2&&q[0]=="build"&&q[1]=="build/walls"
+	assert name("build/walls")=="walls"&&name("army")=="army"&&back("build/walls")=="build"&&back("army")==""
+}
+
+test "cells" {
+	let c = cells(4, [0, 0, -1, -1, 0, 0, 5, 1, 2, -1])
+	assert c[0]==6&&c[1]==2
+	assert c[2]==0&&c[3]==0&&c[4]==1&&c[5]==0&&c[6]==2&&c[7]==0&&c[8]==5&&c[9]==1&&c[10]==3&&c[11]==0
+	assert cell_style(1, 2, 3)=="left: 33.3333%; top: 104dp; width: 33.3333%;"
+}

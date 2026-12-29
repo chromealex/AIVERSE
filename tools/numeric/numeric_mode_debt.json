@@ -32,7 +32,7 @@
   "apps/editor/core/MapDoc.cpp": 2,
   "apps/editor/core/PhysisOps.cpp": 1,
   "apps/editor/core/PruneOps.cpp": 1,
-  "apps/editor/core/RaidOps.cpp": 3,
+  "apps/editor/core/RaidOps.cpp": 1,
   "apps/editor/core/RouteOps.cpp": 2,
   "apps/editor/core/ScenarioOps.cpp": 2,
   "apps/editor/core/SimTools.cpp": 4,

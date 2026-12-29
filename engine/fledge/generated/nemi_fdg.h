@@ -1048,6 +1048,43 @@ FL_STATIC_ASSERT(offsetof(CityThumb, chance) == 8);
 FL_STATIC_ASSERT(offsetof(CityThumb, angle) == 16);
 FL_STATIC_ASSERT(offsetof(CityThumb, mag) == 20);
 FL_STATIC_ASSERT(offsetof(CityThumb, fire) == 24);
+typedef struct DealDoor { int64_t price; int64_t rent; int64_t sells; int64_t debt; int64_t credit; int64_t stash; int64_t net; int64_t wage; int64_t manager_wage; int32_t staff; int32_t needed; int32_t at_work; bool owes; bool saved; bool city; bool mine; bool free; bool rented; bool home; bool armed; bool works; bool managed; } DealDoor; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(DealDoor) == 96);
+FL_STATIC_ASSERT(FL_ALIGNOF(DealDoor) == 8);
+FL_STATIC_ASSERT(offsetof(DealDoor, price) == 0);
+FL_STATIC_ASSERT(offsetof(DealDoor, rent) == 8);
+FL_STATIC_ASSERT(offsetof(DealDoor, sells) == 16);
+FL_STATIC_ASSERT(offsetof(DealDoor, debt) == 24);
+FL_STATIC_ASSERT(offsetof(DealDoor, credit) == 32);
+FL_STATIC_ASSERT(offsetof(DealDoor, stash) == 40);
+FL_STATIC_ASSERT(offsetof(DealDoor, net) == 48);
+FL_STATIC_ASSERT(offsetof(DealDoor, wage) == 56);
+FL_STATIC_ASSERT(offsetof(DealDoor, manager_wage) == 64);
+FL_STATIC_ASSERT(offsetof(DealDoor, staff) == 72);
+FL_STATIC_ASSERT(offsetof(DealDoor, needed) == 76);
+FL_STATIC_ASSERT(offsetof(DealDoor, at_work) == 80);
+FL_STATIC_ASSERT(offsetof(DealDoor, owes) == 84);
+FL_STATIC_ASSERT(offsetof(DealDoor, saved) == 85);
+FL_STATIC_ASSERT(offsetof(DealDoor, city) == 86);
+FL_STATIC_ASSERT(offsetof(DealDoor, mine) == 87);
+FL_STATIC_ASSERT(offsetof(DealDoor, free) == 88);
+FL_STATIC_ASSERT(offsetof(DealDoor, rented) == 89);
+FL_STATIC_ASSERT(offsetof(DealDoor, home) == 90);
+FL_STATIC_ASSERT(offsetof(DealDoor, armed) == 91);
+FL_STATIC_ASSERT(offsetof(DealDoor, works) == 92);
+FL_STATIC_ASSERT(offsetof(DealDoor, managed) == 93);
+typedef struct DealWare { int64_t number; int32_t what; int32_t index; } DealWare; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(DealWare) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(DealWare) == 8);
+FL_STATIC_ASSERT(offsetof(DealWare, number) == 0);
+FL_STATIC_ASSERT(offsetof(DealWare, what) == 8);
+FL_STATIC_ASSERT(offsetof(DealWare, index) == 12);
+typedef struct Deal { int64_t worth; int32_t what; int32_t career; } Deal; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Deal) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(Deal) == 8);
+FL_STATIC_ASSERT(offsetof(Deal, worth) == 0);
+FL_STATIC_ASSERT(offsetof(Deal, what) == 8);
+FL_STATIC_ASSERT(offsetof(Deal, career) == 12);
 typedef struct PackHead { int64_t toc_at; int64_t toc_stored; int64_t toc_raw; int64_t toc_hash; int64_t content; int64_t chunk_table; int64_t version; int64_t flags; int64_t count; } PackHead; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(PackHead) == 72);
 FL_STATIC_ASSERT(FL_ALIGNOF(PackHead) == 8);
@@ -13224,6 +13261,16 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_PadSaid) == FL_ALIGNOF(int64_t));
 typedef struct { CityThumb *ptr; int64_t len; } fl_arr_CityThumb;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_CityThumb) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_arr_DealWare
+#define FL_TYPE_fl_arr_DealWare
+typedef struct { DealWare *ptr; int64_t len; } fl_arr_DealWare;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_DealWare) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_Deal
+#define FL_TYPE_fl_arr_Deal
+typedef struct { Deal *ptr; int64_t len; } fl_arr_Deal;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Deal) == FL_ALIGNOF(int64_t));
+#endif
 #ifndef FL_TYPE_fl_fn_Fix_Fix__Fix
 #define FL_TYPE_fl_fn_Fix_Fix__Fix
 typedef struct { Fix (*fn)(void *ctx, Fix, Fix); void *ctx; } fl_fn_Fix_Fix__Fix;
@@ -17655,6 +17702,45 @@ fl_str nemi_fdg_match_profile(fl_arr_str names, fl_arr_long ns, int64_t ticks);
 fl_str nemi_fdg_match_group(fl_str kind, bool planet, fl_arr_long n, double ms);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_str nemi_fdg_match_player(fl_str name, fl_arr_long n, fl_arr_str resources);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_str nemi_fdg_card_pages(fl_arr_str used, fl_str wanted);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_card_name(fl_str page);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_card_back(fl_str page);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_int nemi_fdg_card_cells(int32_t columns, fl_arr_int at);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_card_cell(int32_t column, int32_t row, int32_t columns);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_card_size(int32_t rows);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_mark_frame(float x0, float y0, float x1, float y1, float k);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_mark_counter(float x, float y, float k);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_mark_button(float x, float y, float wide, float high, float k);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_str nemi_fdg_mark_flag(float x, float y, float k, vec3 colour);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_str nemi_fdg_mark_strokes(fl_arr_f32 rows, float k, vec3 colour);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_mark_ring(float x, float y, float k, bool goes);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_mark_sent(float x, float y, float wide, float high, float k, bool valid, bool good);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_mark_line(float x0, float y0, float x1, float y1, float k);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_mark_hint(float x, float y, float wide, float high, float k, float below, bool still);
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_place_settings(fl_arr_u8 texts, fl_arr_TextSpot spots, fl_arr_f32 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_place_delivery(fl_arr_u8 texts, fl_arr_TextSpot spots, int32_t ticks, fl_arr_int *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_str nemi_fdg_city_deals(fl_str kind, fl_str business, DealDoor door, fl_arr_DealWare wares, fl_arr_str names, fl_arr_Deal deals);
+int32_t nemi_fdg_city_door(fl_arr_long far, int64_t reach);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_u8 nemi_fdg_zip_pack(fl_arr_str names, fl_arr_u8 files, fl_arr_int sizes);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_u8 nemi_fdg_road_tile(int32_t mat, int32_t size);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
