@@ -4,7 +4,7 @@
 
 #include "apps/editor/core/MapDoc.h"
 #include "apps/editor/TerraWeaveForestTiles.h"
-#include "apps/editor/core/TerraWeaveOps.h"
+#include "apps/editor/core/TerraWeaveRecipe.h"
 #include "apps/editor/TerraWeavePlacementMask.h"
 #include "engine/render/TerraWeaveForestAdapter.h"
 #include "engine/world/TerraWeaveBotanicalAppearance.h"
@@ -120,7 +120,8 @@ public:
         const int kRadiusInTiles = horizonEnabled_ ? 8 : 2;
         // Camera/render coordinates are map-local; generator coordinates are
         // world-absolute and may have a nonzero origin in the saved recipe.
-        const auto origin = terraweave_ops_detail::origin(recipe);
+        const auto hills = terraWeaveRecipe(recipe);
+        const auto& origin = hills.origin;
         // cameraXcm/Zcm are map-local render units (100 cm per cell).
         // A recipe may sample each authored corner at a different world spacing.
         const int64_t globalCameraXcm = terraWeaveWorldFromEditorCm(
@@ -144,7 +145,7 @@ public:
             tiles_.retain(tx, tz, kRadiusInTiles);
             cachedRadius_ = kRadiusInTiles;
             placements_.clear();
-            const auto t = terraweave_ops_detail::terrain(recipe);
+            const auto& t = hills.terrain;
             const auto b = terraweave::BiomeSettings{};
             // The existing map's cell size controls its generated extent.
             // Clamp each preview tile to the current 2D authored map bounds.
@@ -158,20 +159,20 @@ public:
                 terraweave::biomeBit(terraweave::Biome::Tundra) |
                 terraweave::biomeBit(terraweave::Biome::Alpine);
             // Map-saved forest recipe (terraweave_forest_set); defaults otherwise.
-            const auto forestRecipe = terraweave_ops_detail::forestRecipe(doc.data.extra["terraweaveForest"]);
+            const auto forestRecipe = terraWeaveForest(doc.data.extra["terraweaveForest"]);
             std::vector<terraweave::FoliageSpecies> species;
             for (const auto& [id, weight] : speciesWeights_) {
                 terraweave::FoliageSpecies f;
                 f.id = id;
                 f.biomeMask = forestBiomes;
                 f.weight = weight;
-                f.maxSlopePermille = forestRecipe.maxSlopePermille;
+                f.maxSlopePermille = int32_t(forestRecipe.getInt("maxSlopePermille"));
                 species.push_back(f);
             }
             terraweave::ScatterSettings scatter;
-            scatter.seed = (t.seed ^ 0x5457464f52455354ULL) + uint64_t(forestRecipe.seedOffset);
-            scatter.spacingCm = forestRecipe.spacingCm;
-            scatter.densityPermille = forestRecipe.enabled ? uint32_t(forestRecipe.densityPermille) : 0u;
+            scatter.seed = (t.seed ^ 0x5457464f52455354ULL) + uint64_t(forestRecipe.getInt("seedOffset"));
+            scatter.spacingCm = int32_t(forestRecipe.getInt("spacingCm"));
+            scatter.densityPermille = forestRecipe.getBool("enabled") ? uint32_t(forestRecipe.getInt("densityPermille")) : 0u;
             // Deterministic world-lattice generation, independent of camera/tile order.
             for (int iz = -kRadiusInTiles; iz <= kRadiusInTiles; ++iz)
                 for (int ix = -kRadiusInTiles; ix <= kRadiusInTiles; ++ix) {
@@ -232,7 +233,7 @@ public:
                 const terraweave::HorizonSettings hs = editorHorizonSettings(
                     doc.data.w, doc.data.h, origin.cellSizeCm);
                 horizon_ = std::make_unique<terraweave::TerraWeaveHorizonScene>(
-                    terraweave_ops_detail::terrain(recipe), terraweave::BiomeSettings{}, hs);
+                    hills.terrain, terraweave::BiomeSettings{}, hs);
                 horizonRecipe_ = recipeKey;
             }
             horizon_->update(device, {globalCameraXcm, globalCameraZcm});

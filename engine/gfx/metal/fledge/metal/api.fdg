@@ -49,6 +49,10 @@ extern fn _new_depth_state(o: objc.id, a0: objc.id) -> ptr = "nemi_mtl_new_depth
 fn new_depth_state(o: objc.id, a0: objc.id) -> objc.id { return objc.own(_new_depth_state(o, a0)) }
 extern fn _new_library(o: objc.id, a0: objc.id, a1: objc.id, a2: ptr) -> ptr = "nemi_mtl_new_library"
 fn new_library(o: objc.id, a0: objc.id, a1: objc.id, a2: ptr) -> objc.id { return objc.own(_new_library(o, a0, a1, a2)) }
+extern fn _new_packed(o: objc.id, a0: objc.id, a1: ptr) -> ptr = "nemi_mtl_new_packed"
+fn new_packed(o: objc.id, a0: objc.id, a1: ptr) -> objc.id { return objc.own(_new_packed(o, a0, a1)) }
+extern fn _new_archive(o: objc.id, a0: objc.id, a1: ptr) -> ptr = "nemi_mtl_new_archive"
+fn new_archive(o: objc.id, a0: objc.id, a1: ptr) -> objc.id { return objc.own(_new_archive(o, a0, a1)) }
 extern fn _new_function(o: objc.id, a0: objc.id) -> ptr = "nemi_mtl_new_function"
 fn new_function(o: objc.id, a0: objc.id) -> objc.id { return objc.own(_new_function(o, a0)) }
 extern fn _new_compute_state(o: objc.id, a0: objc.id, a1: ptr) -> ptr = "nemi_mtl_new_compute_state"
@@ -422,3 +426,16 @@ const COMMAND_DRAW_INDEXED: long = 2
 const ACCEL_REFIT: long = 1
 const ACCEL_FAST_BUILD: long = 2
 const INSTANCE_USER_ID: long = 1
+extern fn _copied(o: objc.id) -> ptr = "nemi_mtl_copied"
+fn copied(o: objc.id) -> objc.id { return objc.own(_copied(o)) }
+extern fn set_url(o: objc.id, a0: objc.id) = "nemi_mtl_set_url"
+extern fn set_archives(o: objc.id, a0: objc.id) = "nemi_mtl_set_archives"
+extern fn add_pipeline(o: objc.id, a0: objc.id, a1: ptr) -> bool = "nemi_mtl_add_pipeline"
+extern fn write_archive(o: objc.id, a0: objc.id, a1: ptr) -> bool = "nemi_mtl_write_archive"
+extern fn _vertex_function(o: objc.id) -> ptr = "nemi_mtl_vertex_function"
+fn vertex_function(o: objc.id) -> objc.id { return objc.take(_vertex_function(o)) }
+extern fn _fragment_function(o: objc.id) -> ptr = "nemi_mtl_fragment_function"
+fn fragment_function(o: objc.id) -> objc.id { return objc.take(_fragment_function(o)) }
+extern fn _new_data(o: objc.id, a0: ptr, a1: long) -> ptr = "nemi_mtl_new_data"
+fn new_data(o: objc.id, a0: ptr, a1: long) -> objc.id { return objc.take(_new_data(o, a0, a1)) }
+extern fn write_file(o: objc.id, a0: objc.id, a1: bool) -> bool = "nemi_mtl_write_file"
