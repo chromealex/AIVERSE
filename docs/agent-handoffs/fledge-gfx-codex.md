@@ -40,7 +40,8 @@ the trees: 31.4 % of the engine moved, 54.3 % written.
 
 The engine is pinned to daf7494932 (`engine/fledge/generated/VERSION`). Pull requests 88 (libraries for Emscripten) and 125 (threads in them, a GL context for a task) of
 chromealex/fledge are open, 125 stands on 88. On 29 December, 18:20 UTC, no check of 125 had failed, but `windows-arm64`, `linux-x86-64` and `windows-x64` were not
-done, and 88 was in conflict with main. When all are green merge 125, 88 is in it. The C of the engine compiles for the web only with 125.
+done, and 88 was in conflict with main. `windows-x64-graphics` failed on 88 alone (head b2571a09dd) and is green on 125, which has all
+commits of 88. When all of 125 are green merge 125, 88 is in it. The C of the engine compiles for the web only with 125.
 
 ## How a part is checked
 
