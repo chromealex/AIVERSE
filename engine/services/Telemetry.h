@@ -18,6 +18,7 @@
 #pragma once
 #include "TelemetryReport.h"
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <functional>
@@ -70,7 +71,7 @@ struct SessionStatus {
     std::string session;
     uint32_t sentReports = 0, failedSends = 0, queued = 0;
     int lastStatus = 0;
-    IntervalStats current;       // the interval being recorded
+    uint64_t frames = 0;         // of the interval being recorded
 };
 
 // One play session. Main thread only (the Sender's completion may come from another thread; it is picked up on the
@@ -105,7 +106,6 @@ public:
     std::vector<std::string> queuedFiles() const;
 
 private:
-    void sampleVitals(double nowSec, const VitalsSample& v);
     void closeInterval(double nowSec);
     void enqueue(const std::string& body, const char* kind);
     void pump(double nowSec);
@@ -117,18 +117,14 @@ private:
     Sender send_;
     std::string id_;
     uint32_t seq_ = 0, fileSeq_ = 0;
-    IntervalStats cur_;
-    double intervalStart_ = -1, lastSample_ = -1, lastSend_ = -1e9, backoffSec_ = 5;
+    // The numbers of the session, which engine/fledge/device_session.fdg describes, and the frames of the interval by their time.
+    static constexpr size_t kFrames = 1, kLooked = 18, kSlowed = 20, kSent = 28, kFailed = 29, kAnswer = 30;
+    std::array<double, 31> row_{};
+    FrameSteps steps_{};
     Thermal lastThermal_ = Thermal::Unknown;
     bool throttledNow_ = false;
-    // throttling heuristic: mean frame time per 10 s window vs the best window of the session
-    double winStart_ = -1, winSumMs_ = 0, bestWinMs_ = 0;
-    uint32_t winFrames_ = 0;
-    bool winSlow_ = false;
     struct InFlight { std::atomic<int> status{-1}; std::string file; };
     std::shared_ptr<InFlight> inFlight_;
-    uint32_t sent_ = 0, failed_ = 0;
-    int lastStatus_ = 0;
 };
 
 }  // namespace nemi::telemetry

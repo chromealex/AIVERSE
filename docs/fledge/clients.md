@@ -23,6 +23,10 @@ Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. R
 | The players without a person that load a city server, the times of its steps and the texts about a run | `engine/fledge/city_load.fdg`, called through `engine/fledge/CityLoad.h` | The same in `apps/city/main.cpp` |
 | What a place server, its players without a person and its load test tell | `engine/fledge/place_report.fdg`, called through `engine/fledge/PlaceReport.h` | The same in `apps/place/{main,PlaceSim}.cpp` |
 | What a match without a screen tells: the state of players, benches of ways and groups, the profile | `engine/fledge/headless_report.fdg`, called through `engine/fledge/MatchReport.h` | The same in `apps/headless/main.cpp` |
+| The card of commands of a match: which pages it has, where each button lies; the frame of a choice, flags, strokes, rings, lines and hints over the picture | `engine/fledge/{client_card,client_marks}.fdg`, called through `engine/fledge/ClientMarks.h` | The same in `apps/client/ClientUi.cpp` |
+| The ZIP that the page of `examples/ui-sprites` gives | `engine/fledge/zip_store.fdg` | The same in `examples/ui-sprites/generator.cpp` |
+| The settings of a place that its server reads from the scene, and how much it sends | `engine/fledge/place_config.fdg`, called through `engine/fledge/PlaceSettings.h` | The same in `apps/place/PlaceServer.cpp` |
+| What a player can do at the doors of a city with an economy: the nearest door, titles and deals | `engine/fledge/city_deals.fdg`, called through `engine/fledge/CityDeals.h` | The same in `apps/client/ClientCommerce.cpp` |
 
 ## View scripts
 

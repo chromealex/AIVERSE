@@ -95,7 +95,7 @@ Json runPythonJsonTool(const std::string& engineDir, const std::string& relative
             + (tail.empty() ? std::string(output.empty() ? "(no output; check that " + std::string(python) + " runs)" : "") : " " + tail));
     }
     if (r.has("error")) throw std::runtime_error(r["error"].str(relativeScript + " failed"));
-    return r["result"];
+    return r.has("result") ? r["result"] : r; // some scripts print the answer alone
 }
 
 } // namespace nemi::editor

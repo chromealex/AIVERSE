@@ -53,6 +53,16 @@ struct Room {
 };
 }  // namespace
 
+void FrameHistogram::add(double ms) {
+    std::array<double, 6> row{0, double(count), sumMs, maxMs, double(over33), double(over50)};
+    nemi_fdg_device_count_frame(items(std::span(row)), items(std::span(bucket)), ms);
+    count = uint64_t(row[1]);
+    sumMs = row[2];
+    maxMs = row[3];
+    over33 = uint32_t(row[4]);
+    over50 = uint32_t(row[5]);
+}
+
 int FrameHistogram::index(double ms) { return nemi_fdg_device_step(ms); }
 
 double FrameHistogram::percentile(double q) const {
@@ -65,21 +75,12 @@ std::string scrubPaths(std::string_view in) {
     return room.text(0, nemi_fdg_device_without_paths(bytes(in), room.view()));
 }
 
-json::Value num(double v, int decimals) {
-    const BriefMemory memory;
-    return json::Value::number(text(nemi_fdg_device_decimal(v, decimals)));
-}
-
-std::string intervalJson(const std::string& session, uint32_t seq, const BuildInfo& b, const DeviceInfo& d, const IntervalStats& s) {
+std::string intervalJson(const std::string& session, uint32_t seq, const BuildInfo& b, const DeviceInfo& d, const FrameSteps& steps,
+                         std::span<const double> numbers) {
     About about(b, d);
-    const FrameHistogram& f = s.frames;
-    std::array<double, 17> row{s.durationSec, double(f.count), f.sumMs, f.maxMs, double(f.over33), double(f.over50),
-                               double(s.memoryKnown), s.rssMiB, s.peakRssMiB, s.availMiB, double(s.thermalKnown)};
-    std::copy(s.thermalSec.begin(), s.thermalSec.end(), row.begin() + 11);
-    row[16] = s.throttleSec;
     const BriefMemory memory;
     return text(nemi_fdg_device_interval(given(session), seq, items(std::span(about.texts)), items(std::span(about.size)),
-                                         view(std::span<const uint32_t>(f.bucket)), items(std::span(row))));
+                                         view(std::span<const uint32_t>(steps)), items(numbers)));
 }
 
 std::string crashJson(const CrashRecord& c, const BuildInfo& b, const DeviceInfo& d) {

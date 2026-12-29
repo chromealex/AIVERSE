@@ -346,7 +346,7 @@ private:
         return a.min.x==b.min.x&&a.min.y==b.min.y&&a.min.z==b.min.z&&
                a.max.x==b.max.x&&a.max.y==b.max.y&&a.max.z==b.max.z;
     }
-    static bool colliderEquals(const std::map<uint32_t,world::Collider>& colliders,
+    static bool colliderEquals(const world::SpatialWorld::Colliders& colliders,
                                uint32_t id,const world::Bounds& b,bool absent){
         const auto it=colliders.find(id);
         return absent?it==colliders.end():

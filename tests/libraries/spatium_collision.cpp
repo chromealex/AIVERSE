@@ -1,4 +1,5 @@
 #include "engine/mechanics/world/SpatialWorld.h"
+#include "engine/spatial/Spatial.h"
 #include <cstdlib>
 #include <iostream>
 #include <limits>

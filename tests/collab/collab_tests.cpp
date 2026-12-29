@@ -18,7 +18,6 @@ using namespace nemi::collab;
 
 namespace {
 Json J(const char* text) { return Json::parse(text); }
-Path P(const char* text) { Path p; CHECK(parsePath(text, p)); return p; }
 
 // In-memory session: per-link FIFO queues, like TCP; delivery order across links is up to the test.
 struct Net {
@@ -79,72 +78,79 @@ struct Net {
 const char* kScene = R"({"name":"Map","settings":{"fog":1,"sky":"day"},
   "entities":[{"id":"e1","type":"tree","x":1,"z":1},{"id":"e2","type":"rock","x":2,"z":2},{"id":"e3","type":"house","x":3,"z":3}]})";
 
+std::string id(const Json& item) { return item["id"].str(); }
+bool has(const Json& list, const std::string& wanted) {
+    for (const Json& item : list.items())
+        if (id(item) == wanted) return true;
+    return false;
+}
+// Does one operation; whether anything changed.
+bool did(Json& doc, const Json& op) { return !apply(doc, operations({op})).items().empty(); }
+template <class F> bool throws(F&& f) {
+    try { f(); } catch (const JsonError&) { return true; }
+    return false;
+}
+
 void testPaths() {
-    Path p = P("/entities/#e~12/x");
-    CHECK(p.size() == 3 && p[1].byId && p[1].key == "e/2" && !p[2].byId);
-    CHECK(pathText(p) == "/entities/#e~12/x");
-    Path hashKey{{"#tag", false}, {"a~b", false}};
-    Path back;
-    CHECK(parsePath(pathText(hashKey), back) && back == hashKey);
-    CHECK(parsePath("", back) && back.empty());
-    CHECK(!parsePath("entities", back));
-    CHECK(!parsePath("/#", back));
-    CHECK(!parsePath("/a~", back));
-    CHECK(!parsePath("/a~9", back));
+    Json doc = J(R"({"entities":[{"id":"e/2","x":1}],"#tag":{"a~b":1}})");
+    CHECK(did(doc, Op::set("/entities/#e~12/x", J("2"))) && doc["entities"][0].getInt("x") == 2);
+    CHECK(did(doc, Op::set("/~2tag/a~0b", J("3"))) && doc["#tag"].getInt("a~b") == 3);
+    // What `diff` writes leads to the same place.
+    Json other = doc;
+    other.member("#tag").set("a~b", J("4"));
+    const Json ops = diff(doc, other);
+    CHECK(ops.size() == 1 && ops[0].getStr("p") == "/~2tag/a~0b");
+    CHECK(did(doc, Op::set("", J("{}"))) && doc.isObject() && doc.size() == 0);
     std::string deep;
     for (int i = 0; i < 40; ++i) deep += "/k";
-    CHECK(!parsePath(deep, back));
+    for (const std::string& bad : {std::string("entities"), std::string("/#"), std::string("/a~"), std::string("/a~9"), std::string("/a~2"), deep})
+        CHECK(throws([&] { did(doc, Op::set(bad, J("1"))); }));
 }
 
 void testApplyAndInverse() {
     Json doc = J(kScene);
     const Json before = doc;
-    std::vector<Op> ops = {
-        Op::set(P("/entities/#e2/x"), J("9")),
-        Op::set(P("/settings/new/deep"), J("true")),
-        Op::erase(P("/settings/sky")),
-        Op::insert(P("/entities"), J(R"({"id":"e4","type":"lamp"})"), "e1"),
-        Op::move(P("/entities"), "e3", ""),
-        Op::remove(P("/entities"), "e1"),
-    };
-    std::vector<std::vector<Op>> inverses;
-    for (const auto& op : ops) { inverses.push_back(inverse(doc, op)); CHECK(apply(doc, op)); CHECK(effectHolds(doc, op)); }
-    CHECK(doc["entities"].items().size() == 3);
-    CHECK(elementId(doc["entities"][0]) == "e3" && elementId(doc["entities"][1]) == "e4");
+    const Json back = apply(doc, operations({
+        Op::set("/entities/#e2/x", J("9")),
+        Op::set("/settings/new/deep", J("true")),
+        Op::erase("/settings/sky"),
+        Op::insert("/entities", J(R"({"id":"e4","type":"lamp"})"), "e1"),
+        Op::move("/entities", "e3", ""),
+        Op::remove("/entities", "e1"),
+    }));
+    CHECK(back.size() == 6);
+    CHECK(doc["entities"].size() == 3 && id(doc["entities"][0]) == "e3" && id(doc["entities"][1]) == "e4");
     CHECK(doc["settings"]["new"].getBool("deep") && !doc["settings"].has("sky"));
-    for (size_t i = ops.size(); i-- > 0;) for (const auto& inv : inverses[i]) CHECK(apply(doc, inv));
+    CHECK(apply(doc, back).size() == 6);
     CHECK(equivalent(doc, before));
 
     // A removed element ignores later writes into it; an existing id is not inserted twice.
     Json d = J(kScene);
-    CHECK(apply(d, Op::remove(P("/entities"), "e2")));
-    CHECK(!apply(d, Op::set(P("/entities/#e2/x"), J("5"))));
-    CHECK(!apply(d, Op::insert(P("/entities"), J(R"({"id":"e1"})"), "")));
-    CHECK(!apply(d, Op::set(P("/entities/#e1"), J(R"({"id":"other"})"))));   // id must stay
-    CHECK(inverse(d, Op::remove(P("/entities"), "e2")).empty());
+    CHECK(did(d, Op::remove("/entities", "e2")));
+    CHECK(!did(d, Op::set("/entities/#e2/x", J("5"))));
+    CHECK(!did(d, Op::set("/entities/#e2/deep/x", J("5"))));
+    CHECK(!did(d, Op::set("/new/#e2", J(R"({"id":"e2"})"))) && !d.has("new"));   // nothing is left of a write that cannot be done
+    CHECK(!did(d, Op::insert("/entities", J(R"({"id":"e1"})"), "")));
+    CHECK(!did(d, Op::set("/entities/#e1", J(R"({"id":"other"})"))));   // id must stay
+    CHECK(!did(d, Op::remove("/entities", "e2")));
     // A missing anchor appends.
-    CHECK(apply(d, Op::insert(P("/entities"), J(R"({"id":"e9"})"), "gone")));
-    CHECK(elementId(d["entities"][d["entities"].items().size() - 1]) == "e9");
+    CHECK(did(d, Op::insert("/entities", J(R"({"id":"e9"})"), "gone")));
+    CHECK(id(d["entities"][d["entities"].size() - 1]) == "e9");
 }
 
 void testDiff() {
-    Json a = J(kScene);
-    Json b = J(R"({"name":"Map 2","settings":{"fog":1,"rain":true},
+    const Json a = J(kScene);
+    const Json b = J(R"({"name":"Map 2","settings":{"fog":1,"rain":true},
       "entities":[{"id":"e3","type":"house","x":3,"z":4},{"id":"e5","type":"well"},{"id":"e1","type":"tree","x":1,"z":1}],
       "grid":[1,2,3]})");
-    auto ops = diff(a, b);
+    const Json ops = diff(a, b);
     Json c = a;
-    for (const auto& op : ops) apply(c, op);
+    apply(c, ops);
     CHECK(equivalent(c, b));
     // Element edits stay element-scoped (no whole-array Set) so concurrent edits merge.
-    for (const auto& op : ops) CHECK(!(op.kind == OpKind::Set && pathText(op.path) == "/entities"));
-    CHECK(diff(a, a).empty());
-    // Round trip through the wire codec.
-    for (const auto& op : ops) {
-        Op back;
-        CHECK(decodeOp(Json::parse(encodeOp(op).dump(-1)), back));
-        CHECK(back.kind == op.kind && back.path == op.path && back.id == op.id && back.after == op.after && equivalent(back.value, op.value));
-    }
+    for (const Json& op : ops.items()) CHECK(!(op.getStr("k") == "set" && op.getStr("p") == "/entities"));
+    CHECK(diff(a, a).size() == 0);
+    CHECK(equivalent(J("[1,{\"a\":1.0,\"b\":-0.50}]"), J("[1.0,{\"b\":-0.5,\"a\":1}]")) && !equivalent(J("[1]"), J("[10]")) && !equivalent(J("1"), J("\"1\"")));
 }
 
 void testMergeAndRebase() {
@@ -152,11 +158,11 @@ void testMergeAndRebase() {
     const size_t a = net.add("Anna"), b = net.add("Claude", "agent");
     net.flush();
     CHECK(net.c(a).joined() && net.c(b).joined() && net.c(a).actor() != net.c(b).actor());
-    CHECK(net.c(a).peers().size() == 1 && net.c(a).peers().begin()->second.kind == "agent");
+    CHECK(net.c(a).peers().size() == 1 && net.c(a).peers()[0].getStr("kind") == "agent");
 
     // Different fields of one object and different objects: both survive.
-    net.send(a, net.c(a).edit({Op::set(P("/entities/#e1/x"), J("10"))}, "move tree"));
-    net.send(b, net.c(b).edit({Op::set(P("/entities/#e1/z"), J("20")), Op::set(P("/entities/#e2/type"), J("\"boulder\""))}, "agent"));
+    net.send(a, net.c(a).edit(operations({Op::set("/entities/#e1/x", J("10"))}), "move tree"));
+    net.send(b, net.c(b).edit(operations({Op::set("/entities/#e1/z", J("20")), Op::set("/entities/#e2/type", J("\"boulder\""))}), "agent"));
     // Before confirmation each side sees its own edit only.
     CHECK(net.c(a).document()["entities"][0].getInt("x") == 10 && net.c(a).document()["entities"][0].getInt("z") == 1);
     CHECK(net.c(a).pending() == 1);
@@ -168,8 +174,8 @@ void testMergeAndRebase() {
     CHECK(net.host.document()["entities"][0].getInt("x") == 10 && net.host.document()["entities"][0].getInt("z") == 20);
 
     // The same field: the later write in host order wins; the loser's own pending value does not flicker.
-    net.send(a, net.c(a).edit({Op::set(P("/settings/fog"), J("2"))}, "fog A"));
-    net.send(b, net.c(b).edit({Op::set(P("/settings/fog"), J("3"))}, "fog B"));
+    net.send(a, net.c(a).edit(operations({Op::set("/settings/fog", J("2"))}), "fog A"));
+    net.send(b, net.c(b).edit(operations({Op::set("/settings/fog", J("3"))}), "fog B"));
     net.deliverUp(a); net.deliverUp(b);   // host order: A then B
     net.deliverDown(b);                   // B receives A's op while its own is pending
     CHECK(net.c(b).document()["settings"].getInt("fog") == 3);
@@ -178,17 +184,17 @@ void testMergeAndRebase() {
     CHECK(equivalent(net.c(a).document(), net.host.document()));
 
     // Remove beats a concurrent edit of the removed object.
-    net.send(a, net.c(a).edit({Op::remove(P("/entities"), "e3")}, "delete house"));
-    net.send(b, net.c(b).edit({Op::set(P("/entities/#e3/x"), J("99"))}, "move house"));
+    net.send(a, net.c(a).edit(operations({Op::remove("/entities", "e3")}), "delete house"));
+    net.send(b, net.c(b).edit(operations({Op::set("/entities/#e3/x", J("99"))}), "move house"));
     net.flush();
-    CHECK(find(net.host.document(), P("/entities/#e3")) == nullptr);
+    CHECK(!has(net.host.document()["entities"], "e3"));
     CHECK(equivalent(net.c(b).document(), net.host.document()));
 
     // Concurrent inserts after the same anchor both survive.
-    net.send(a, net.c(a).edit({Op::insert(P("/entities"), J(R"({"id":"a1"})"), "e1")}, "add"));
-    net.send(b, net.c(b).edit({Op::insert(P("/entities"), J(R"({"id":"b1"})"), "e1")}, "add"));
+    net.send(a, net.c(a).edit(operations({Op::insert("/entities", J(R"({"id":"a1"})"), "e1")}), "add"));
+    net.send(b, net.c(b).edit(operations({Op::insert("/entities", J(R"({"id":"b1"})"), "e1")}), "add"));
     net.flush();
-    CHECK(find(net.host.document(), P("/entities/#a1")) && find(net.host.document(), P("/entities/#b1")));
+    CHECK(has(net.host.document()["entities"], "a1") && has(net.host.document()["entities"], "b1"));
     CHECK(equivalent(net.c(a).document(), net.c(b).document()));
 }
 
@@ -196,9 +202,9 @@ void testUndoPerAuthor() {
     Net net(J(kScene));
     const size_t a = net.add("Anna"), b = net.add("Boris");
     net.flush();
-    net.send(a, net.c(a).edit({Op::set(P("/entities/#e1/x"), J("5"))}, "A x"));
+    net.send(a, net.c(a).edit(operations({Op::set("/entities/#e1/x", J("5"))}), "A x"));
     net.flush();
-    net.send(b, net.c(b).edit({Op::set(P("/entities/#e2/x"), J("7"))}, "B x"));
+    net.send(b, net.c(b).edit(operations({Op::set("/entities/#e2/x", J("7"))}), "B x"));
     net.flush();
     // A's undo reverts A's edit only.
     auto r = net.c(a).undo();
@@ -214,9 +220,9 @@ void testUndoPerAuthor() {
     CHECK(net.host.document()["entities"][0].getInt("x") == 5);
 
     // Someone overwrote the field afterwards: the undo skips it and says so.
-    net.send(a, net.c(a).edit({Op::set(P("/settings/sky"), J("\"night\"")), Op::set(P("/settings/fog"), J("4"))}, "A sky"));
+    net.send(a, net.c(a).edit(operations({Op::set("/settings/sky", J("\"night\"")), Op::set("/settings/fog", J("4"))}), "A sky"));
     net.flush();
-    net.send(b, net.c(b).edit({Op::set(P("/settings/sky"), J("\"dusk\""))}, "B sky"));
+    net.send(b, net.c(b).edit(operations({Op::set("/settings/sky", J("\"dusk\""))}), "B sky"));
     net.flush();
     auto u = net.c(a).undo();
     CHECK(u.applied == 1 && u.skipped == 1);
@@ -225,21 +231,21 @@ void testUndoPerAuthor() {
     CHECK(net.host.document()["settings"].getStr("sky") == "dusk" && net.host.document()["settings"].getInt("fog") == 1);
 
     // Undo of a delete restores the element in place, with its fields.
-    net.send(b, net.c(b).edit({Op::remove(P("/entities"), "e2")}, "B delete"));
+    net.send(b, net.c(b).edit(operations({Op::remove("/entities", "e2")}), "B delete"));
     net.flush();
     auto ud = net.c(b).undo();
     CHECK(ud.done);
     net.send(b, ud.line);
     net.flush();
-    CHECK(elementId(net.host.document()["entities"][1]) == "e2" && net.host.document()["entities"][1].getInt("x") == 7);
+    CHECK(id(net.host.document()["entities"][1]) == "e2" && net.host.document()["entities"][1].getInt("x") == 7);
     for (size_t i : {a, b}) CHECK(equivalent(net.c(i).document(), net.host.document()));
 
     // The local agent working through A's Studio has its own undo stack and its name on its changes.
     net.c(a).setAgentName("Claude");
-    net.send(a, net.c(a).edit({Op::set(P("/settings/fog"), J("8"))}, "person"));
-    net.send(a, net.c(a).edit({Op::set(P("/name"), J("\"Agent map\""))}, "agent", 1));
+    net.send(a, net.c(a).edit(operations({Op::set("/settings/fog", J("8"))}), "person"));
+    net.send(a, net.c(a).edit(operations({Op::set("/name", J("\"Agent map\""))}), "agent", 1));
     net.flush();
-    CHECK(net.c(b).recent().back().by == "Claude" && net.c(b).recent().back().label == "agent");
+    CHECK(net.c(b).recent().items().back().getStr("by") == "Claude" && net.c(b).recent().items().back().getStr("label") == "agent");
     CHECK(net.c(a).canUndo(1) && net.c(a).undoLabel(1) == "agent" && net.c(a).undoLabel() == "person");
     auto ua = net.c(a).undo(1);
     net.send(a, ua.line);
@@ -254,13 +260,13 @@ void testReconnect() {
     net.flush();
     const ActorId first = net.c(a).actor();
     // An edit reaches the host but its echo is lost; another is lost on the way up; one is made offline.
-    net.send(a, net.c(a).edit({Op::set(P("/entities/#e1/x"), J("11"))}, "1"));
+    net.send(a, net.c(a).edit(operations({Op::set("/entities/#e1/x", J("11"))}), "1"));
     net.deliverUp(a);
-    net.send(a, net.c(a).edit({Op::set(P("/entities/#e1/z"), J("12"))}, "2"));
+    net.send(a, net.c(a).edit(operations({Op::set("/entities/#e1/z", J("12"))}), "2"));
     net.drop(a);
-    CHECK(net.c(a).edit({Op::set(P("/name"), J("\"Offline\""))}, "3").empty());
+    CHECK(net.c(a).edit(operations({Op::set("/name", J("\"Offline\""))}), "3").empty());
     CHECK(net.c(a).pending() == 3);
-    net.send(b, net.c(b).edit({Op::set(P("/entities/#e2/x"), J("13"))}, "B"));
+    net.send(b, net.c(b).edit(operations({Op::set("/entities/#e2/x", J("13"))}), "B"));
     net.flush();
     net.connect(a);
     net.flush();
@@ -309,7 +315,7 @@ void testHostileInput() {
     // A client survives a hostile host line.
     Client c("A");
     CHECK(c.onLine("garbage").empty() && !c.lastError().empty());
-    CHECK(c.edit({Op::set(P("/x"), J("1"))}, "before join").empty());
+    CHECK(c.edit(operations({Op::set("/x", J("1"))}), "before join").empty());
 }
 
 void testPresence() {
@@ -319,19 +325,19 @@ void testPresence() {
     net.send(a, net.c(a).setPresence(J(R"({"cursor":{"x":1,"y":0,"z":2},"selection":["entity:@e1"],"camera":{"pos":[0,10,0],"target":[0,0,0],"fov":60},"evil":{"x":1},"panel":"Inspector"})")));
     CHECK(net.c(a).setPresence(J(R"({"cursor":{"x":1,"y":0,"z":2},"selection":["entity:@e1"],"camera":{"pos":[0,10,0],"target":[0,0,0],"fov":60},"panel":"Inspector"})")).empty());   // unchanged
     net.flush();
-    const auto& seen = net.c(b).peers().at(net.c(a).actor());
-    CHECK(seen.name == "Anna" && seen.state["selection"][0].str() == "entity:@e1" && !seen.state.has("evil"));
-    CHECK(seen.color == defaultColor(net.c(a).actor()));
+    const Json& seen = net.c(b).peers()[0];
+    CHECK(seen.getStr("name") == "Anna" && seen["state"]["selection"][0].str() == "entity:@e1" && !seen["state"].has("evil"));
+    CHECK(seen.getInt("actor") == net.c(a).actor() && seen.getStr("color") == "#ff6b5b");
     net.send(b, net.c(b).setPresence(J(R"({"status":"Placing 40 trees","lease":["entity:@e2"]})")));
     net.flush();
-    CHECK(net.c(a).peers().at(net.c(b).actor()).state.getStr("status") == "Placing 40 trees");
+    CHECK(net.c(a).peers()[0]["state"].getStr("status") == "Placing 40 trees");
     // A late joiner receives everyone already present.
     const size_t c = net.add("Vera");
     net.flush();
     CHECK(net.c(c).peers().size() == 2);
     net.drop(b);
     net.flush();
-    CHECK(net.c(a).peers().count(net.c(b).actor()) == 0);
+    CHECK(net.c(a).peers().size() == 1 && net.c(a).peers()[0].getStr("name") == "Vera");
     // Oversized state keeps the small fields.
     Json big = Json::object();
     Json sel = Json::array();
@@ -353,25 +359,25 @@ void testConvergence(uint32_t seed, int steps) {
         const size_t i = pick(net.peers.size());
         Client& cl = net.c(i);
         const int action = int(pick(100));
-        const Json& doc = cl.document();
+        const Json doc = cl.document();
         const auto& ents = doc["entities"].items();
-        auto someId = [&]() { return ents.empty() ? std::string("none") : elementId(ents[pick(ents.size())]); };
+        auto someId = [&]() { return ents.empty() ? std::string("none") : id(ents[pick(ents.size())]); };
         if (action < 30) {
             const char* fields[] = {"x", "z", "type"};
-            net.send(i, cl.edit({Op::set(P(("/entities/#" + someId() + "/" + fields[pick(3)]).c_str()), Json::number(int64_t(rng() % 100)))}, "set"));
+            net.send(i, cl.edit(operations({Op::set("/entities/#" + someId() + "/" + fields[pick(3)], Json::number(int64_t(rng() % 100)))}), "set"));
         } else if (action < 38) {
             Json e = Json::object();
             e.set("id", Json::string("n" + std::to_string(i) + "-" + std::to_string(++serial)));
             e.set("x", Json::number(int64_t(pick(50))));
-            net.send(i, cl.edit({Op::insert(P("/entities"), e, pick(3) ? someId() : std::string())}, "insert"));
+            net.send(i, cl.edit(operations({Op::insert("/entities", e, pick(3) ? someId() : std::string())}), "insert"));
         } else if (action < 44) {
-            net.send(i, cl.edit({Op::remove(P("/entities"), someId())}, "remove"));
+            net.send(i, cl.edit(operations({Op::remove("/entities", someId())}), "remove"));
         } else if (action < 50) {
-            net.send(i, cl.edit({Op::move(P("/entities"), someId(), pick(4) ? someId() : std::string())}, "move"));
+            net.send(i, cl.edit(operations({Op::move("/entities", someId(), pick(4) ? someId() : std::string())}), "move"));
         } else if (action < 56) {
             const std::string k = "/settings/k" + std::to_string(pick(4));
-            net.send(i, pick(3) ? cl.edit({Op::set(P(k.c_str()), Json::number(int64_t(pick(9))))}, "setting")
-                                : cl.edit({Op::erase(P(k.c_str()))}, "erase"));
+            net.send(i, pick(3) ? cl.edit(operations({Op::set(k, Json::number(int64_t(pick(9))))}), "setting")
+                                : cl.edit(operations({Op::erase(k)}), "erase"));
         } else if (action < 60) {
             Json after = doc;
             after.set("name", Json::string("name" + std::to_string(pick(5))));
