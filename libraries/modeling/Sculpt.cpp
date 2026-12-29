@@ -1,7 +1,8 @@
 // Modeling library: sculpt brushes on model documents (docs/modeling.md, "Sculpting").
-// The brush math is Sculpt.h (CPU reference) with its GPU twin GpuSculpt.h (catalog modeling.sculpt, Tolerance). This
-// file is document plumbing: stroke JSON, the "sculpt" modifier replay, appending strokes and turning a stroke drawn
-// on the preview into node-local surface points (control code, one ray per input sample).
+// The brush math is Sculpt.h (CPU reference) with its GPU twin GpuSculpt.h (catalog modeling.sculpt, Tolerance), the "sculpt"
+// modifier is in engine/fledge/mesh_change.fdg. This file appends strokes to documents and turns a stroke drawn on the preview
+// into node-local surface points (control code, one ray per input sample).
+#include "FledgeMesh.h"
 #include <nemilib/modeling/SculptDocument.h>
 #include <algorithm>
 #include <cmath>
@@ -23,56 +24,16 @@ float numberIn(const Json &v, float fallback, float lo, float hi, const std::str
     require(std::isfinite(x) && x >= lo && x <= hi, what + " must be in [" + std::to_string(lo) + "," + std::to_string(hi) + "]");
     return x;
 }
-uint32_t symmetryBits(const Json &v) {
-    if (v.isNull()) return 0;
-    require(v.isString() && v.str().size() <= 3, "sculpt symmetry is a string of axes such as \"x\" or \"xz\"");
-    uint32_t bits = 0;
-    for (char c : v.str()) {
-        require(c == 'x' || c == 'y' || c == 'z', "sculpt symmetry axes are x, y and z");
-        bits |= 1u << (c - 'x');
-    }
-    return bits;
-}
 Json num(float v) { return Json::number(double(v), 6); }
 } // namespace
 
 SculptStroke sculptStroke(const Json &j) {
-    require(j.isObject(), "sculpt stroke must be an object");
-    SculptStroke s;
-    const auto brush = j.getStr("brush", "pull");
-    const BrushName *found = nullptr;
-    for (const auto &b : kBrushes)
-        if (brush == b.name) found = &b;
-    require(found != nullptr, "sculpt brush is push, pull, smooth, flatten, mask, unmask, maskInvert or maskClear");
-    s.brush = found->brush;
-    s.sign = found->sign;
-    if (s.brush == SculptBrush::MaskInvert || s.brush == SculptBrush::MaskClear) return s;
-    s.radius = numberIn(j["radius"], .1f, 1e-5f, 1000, "sculpt radius");
-    s.strength = numberIn(j["strength"], .5f, 0, 1, "sculpt strength");
-    s.spacing = numberIn(j["spacing"], .25f, .05f, 4, "sculpt spacing");
-    s.symmetry = symmetryBits(j["symmetry"]);
-    const auto &pts = j["points"];
-    require(pts.isArray() && pts.size() >= 1 && pts.size() <= 4096, "sculpt stroke needs 1..4096 points");
-    s.points.reserve(pts.size());
-    for (const auto &p : pts.items()) {
-        require(p.isArray() && (p.size() == 3 || p.size() == 6 || p.size() == 7),
-                "sculpt point is [x,y,z], [x,y,z,nx,ny,nz] or [x,y,z,nx,ny,nz,pressure]");
-        float c[7] = {0, 0, 0, 0, 1, 0, 1};
-        for (size_t k = 0; k < p.size(); ++k) {
-            require(p[k].isNumber(), "sculpt point values must be numbers");
-            c[k] = float(p[k].toDouble());
-            require(std::isfinite(c[k]) && std::fabs(c[k]) <= 1e6f, "sculpt point values must be finite");
-        }
-        SculptPoint q;
-        q.position = {c[0], c[1], c[2]};
-        q.normal = {c[3], c[4], c[5]};
-        require(render::length(q.normal) > 1e-6f, "sculpt point normal must not be zero");
-        q.normal = render::normalize(q.normal);
-        require(c[6] >= 0 && c[6] <= 1, "sculpt pressure must be in [0,1]");
-        q.pressure = c[6];
-        s.points.push_back(q);
-    }
-    return s;
+    const Asked asked(j);
+    const fledge::detail::ThreadMemory memory;
+    fledge::BrushStroke s{};
+    fl_arr_BrushPoint points{};
+    need(nemi_fdg_brush_asked(asked.texts(), asked.rows(), one(s), &points));
+    return {SculptBrush(s.brush), s.sign, s.radius, s.strength, s.spacing, s.symmetry, fledge::detail::copiedAs<SculptPoint>(points)};
 }
 
 Json sculptStrokeJson(const SculptStroke &s) {
@@ -95,42 +56,6 @@ Json sculptStrokeJson(const SculptStroke &s) {
     }
     j.set("points", pts);
     return j;
-}
-
-bool sculptOperation(Mesh &m, const Json &op) {
-    if (op.getStr("kind") != "sculpt") return false;
-    const auto &strokes = op["strokes"];
-    require(strokes.isNull() || (strokes.isArray() && strokes.size() <= 4096), "sculpt strokes must be an array of at most 4096 strokes");
-    if (m.indices.empty()) return true;
-    const auto topology = meshTopology(m);
-    std::vector<SculptDab> dabs;
-    if (strokes.isArray())
-        for (const auto &j : strokes.items()) {
-            const auto d = sculptDabs(sculptStroke(j));
-            dabs.insert(dabs.end(), d.begin(), d.end());
-            require(dabs.size() <= kSculptMaxDabs, "sculpt modifier exceeds 65536 dabs; add a new sculpt modifier after remeshing");
-        }
-    require(double(dabs.size()) * double(topology.positions.size()) <= kSculptMaxWork,
-            "sculpt work budget exceeded (welded vertices x dabs > 5e8)");
-    const auto state = sculptApply(topology, sculptState(topology.positions), dabs);
-    std::vector<render::float3> moved(state.size());
-    for (size_t i = 0; i < state.size(); ++i) moved[i] = {state[i].x, state[i].y, state[i].z};
-    scatterPositions(m, topology, moved);
-    if (op.getBool("showMask", false))
-        for (size_t i = 0; i < m.vertices.size(); ++i) {
-            // Masked areas tinted towards dark red (RGBA8 linear), for authoring views only.
-            const float k = .7f * state[topology.remap[i]].w;
-            auto &c = m.vertices[i].color;
-            const float tint[3] = {.75f, .12f, .12f};
-            uint32_t out = c & 0xff000000u;
-            for (int ch = 0; ch < 3; ++ch) {
-                const float v = float((c >> (8 * ch)) & 0xffu) / 255.f;
-                out |= uint32_t(std::lround(std::clamp(v + (tint[ch] - v) * k, 0.f, 1.f) * 255.f)) << (8 * ch);
-            }
-            c = out;
-        }
-    modifier(m, Json::parse(R"({"kind":"normals"})"));
-    return true;
 }
 
 Json sculptDocument(const Json &document, const std::string &nodeId, const Json &stroke) {

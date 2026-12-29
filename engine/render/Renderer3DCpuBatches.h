@@ -42,20 +42,7 @@ public:
         double adaptiveBudgetUs = 0.0;
         uint64_t adaptiveScope = 0;
     };
-    static constexpr size_t kCpuMdiRollingWindow = 120;
-    // Diagnostic heuristic, not a performance target. Require enough
-    // samples and both relative and absolute P95 excursion to avoid
-    // alarming about nanosecond-scale noise on otherwise quiet stages.
-    static constexpr size_t kCpuMdiSpikeMinSamples = 30;
-    static constexpr double kCpuMdiSpikeMinP95Ms = 0.25;
-    static constexpr double kCpuMdiSpikeMinExcessMs = 0.15;
-    static constexpr double kCpuMdiSpikeP95ToMeanRatio = 1.8;
-    // Independent steady-cost heuristic: a high median indicates that
-    // at least half of the sampled invocations spend real CPU time here.
-    // Also require material share of the mean *whole* model pass. These
-    // limits diagnose candidates only and never change batching policy.
-    static constexpr double kCpuMdiSustainedMinMedianMs = 0.35;
-    static constexpr double kCpuMdiSustainedMinMeanShare = 0.15;
+    static constexpr size_t kCpuMdiRollingWindow = 120;   // the limits of the diagnosis: engine/fledge/stage_times.fdg
     // The eight independent CPU durations are: total model pass,
     // visibility selection, material grouping+sort, candidate scanning,
     // CPU command packing, pipeline setup, indirect buffer update, backend

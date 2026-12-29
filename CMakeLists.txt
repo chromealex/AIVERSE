@@ -1680,6 +1680,7 @@ add_library(nemi_models STATIC
     engine/render/Model.cpp
     engine/render/ModelMerge.cpp   # static batching of parts that share a material
     engine/render/GlobalGeometryPool.cpp
+    engine/render/GrassPatch.cpp engine/render/RockModel.cpp engine/render/TerrainLod.cpp engine/render/TreeModel.cpp
     engine/render/PictureStones.cpp   # stones of a ground picture: finder and places
     engine/render/ModelFiles.cpp   # readers in Fledge: OBJ, PLY, STL, 3DS
     engine/render/GltfDress.cpp
@@ -2788,7 +2789,7 @@ if(NEMI_VULKAN)
         endif()
         # Ray tracing stage 0/1: real VK_KHR_ray_query (lavapipe in CI/dev), SKIP 77 without it.
         add_executable(nemi_rt_vulkan_accel_tests tests/render/rt_vulkan_accel.cpp engine/render/RtScene.cpp)
-        target_link_libraries(nemi_rt_vulkan_accel_tests PRIVATE nemi_gfx_vulkan)
+        target_link_libraries(nemi_rt_vulkan_accel_tests PRIVATE nemi_gfx_vulkan nemi_fledge)
         add_test(NAME rt_vulkan_accel COMMAND nemi_rt_vulkan_accel_tests)
         set_tests_properties(rt_vulkan_accel PROPERTIES SKIP_RETURN_CODE 77 LABELS "Render")
         # GL_EXT_ray_query debug kernel -> SPIR-V 1.4 and the debug blit, CPU only (vendored glslang).
@@ -4549,7 +4550,7 @@ endif()
 
 # Project import (shared Python pipeline + editor/MCP bridge).
 if(TARGET nemi_editor_core)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/PortOps.cpp apps/editor/core/FledgeOps.cpp
+    target_sources(nemi_editor_core PRIVATE apps/editor/core/PortOps.cpp apps/editor/core/FledgeOps.cpp apps/editor/core/MapOps.cpp
         apps/editor/core/PackageTool.cpp)
 endif()
 if(NEMI_BUILD_TESTS AND Python3_Interpreter_FOUND)
@@ -5994,13 +5995,12 @@ endif()
 # CPU tests. Link it as NEMI::lib_modeling. Header: <nemilib/modeling/Modeling.h>.
 if(NEMI_DESKTOP AND (TARGET nemi_editor_core OR NEMI_BUILD_TESTS))
     add_library(nemi_modeling STATIC libraries/modeling/Inspector.cpp libraries/modeling/VolumeCsg.cpp
-        libraries/modeling/Cable.cpp libraries/modeling/Geometry.cpp libraries/modeling/Boolean.cpp
-        libraries/modeling/Advanced.cpp libraries/modeling/Document.cpp libraries/modeling/Export.cpp
+        libraries/modeling/Cable.cpp libraries/modeling/Geometry.cpp
+        libraries/modeling/Document.cpp libraries/modeling/Export.cpp
         libraries/modeling/Clips.cpp libraries/modeling/Recipes.cpp libraries/modeling/MeshOps.cpp
         libraries/modeling/Parts.cpp libraries/modeling/Script.cpp
         libraries/modeling/Viewport.cpp libraries/modeling/Describe.cpp
         libraries/modeling/Collision.cpp libraries/modeling/Fracture.cpp libraries/modeling/Destruction.cpp
-        libraries/modeling/Curves.cpp
         libraries/modeling/Edges.cpp
         libraries/modeling/Joints.cpp
         libraries/modeling/TextureBake.cpp
@@ -6092,6 +6092,9 @@ if(NEMI_BUILD_TESTS AND TARGET nemi_editor_core)
     add_executable(nemi_modeling_mesh_ops_tests tests/modeling/mesh_ops.cpp)
     target_link_libraries(nemi_modeling_mesh_ops_tests PRIVATE nemi_modeling)
     add_test(NAME modeling_mesh_ops COMMAND nemi_modeling_mesh_ops_tests)
+    add_executable(nemi_fledge_model_shapes_tests tests/fledge/model_shapes.cpp)
+    target_link_libraries(nemi_fledge_model_shapes_tests PRIVATE nemi_modeling)
+    add_test(NAME fledge_model_shapes COMMAND nemi_fledge_model_shapes_tests ${CMAKE_CURRENT_SOURCE_DIR}/examples/modeling)
     add_executable(nemi_modeling_parts_tests tests/modeling/parts.cpp)
     target_link_libraries(nemi_modeling_parts_tests PRIVATE nemi_modeling)
     add_test(NAME modeling_parts COMMAND nemi_modeling_parts_tests)
@@ -7589,6 +7592,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     # and fragment-only Shader Graph pipeline identity (no native GPU needed).
     add_executable(nemi_gpu_icb_material_contract_test tests/render/gpu_icb_material_contract.cpp)
     target_include_directories(nemi_gpu_icb_material_contract_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_gpu_icb_material_contract_test PRIVATE nemi_macro nemi_models)
     add_test(NAME gpu_icb_material_contract COMMAND nemi_gpu_icb_material_contract_test)
     # Optional shader compiler: do not fail platforms that do not ship
     # glslangValidator, but register a real failing test when it is present.
@@ -9327,7 +9331,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         target_include_directories(nemi_lighting_${lighting_fixture}_test
                                    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         # fixtures may use engine/data/Json (VirtualShadowHostSettings.h)
-        target_link_libraries(nemi_lighting_${lighting_fixture}_test PRIVATE nemi_materials nemi_engine)
+        target_link_libraries(nemi_lighting_${lighting_fixture}_test PRIVATE nemi_models nemi_materials nemi_engine)
         add_test(NAME lighting_${lighting_fixture}
                  COMMAND nemi_lighting_${lighting_fixture}_test)
         set_tests_properties(lighting_${lighting_fixture} PROPERTIES LABELS "Lighting")

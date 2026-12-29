@@ -1,6 +1,6 @@
 // engine/world/TerraWeaveGrassSpecies.h in Fledge: meadow.fdg.
 #include "engine/world/TerraWeaveGrassSpecies.h"
-#include "engine/fledge/Call.h"
+#include "engine/world/fledge/Meadow.h"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -42,12 +42,6 @@ GrassSpecies species(std::string name, const int32_t* from) {
     return s;
 }
 int32_t whole(uint32_t v) { return int32_t(std::min(v, 0x7fffffffu)); }
-MeadowRules rules(const GrassMeadow& m) {
-    return {.seed = m.worldSeed, .spacing = whole(m.clumps.spacingCm), .radius = whole(m.clumps.radiusCm), .radius_vary = whole(m.clumps.radiusVariationPermille),
-            .clumped = whole(m.clumps.clumpedPermille), .gap = whole(m.clumps.gapPermille), .mix = whole(m.clumps.mixPermille),
-            .centre = whole(m.clumps.centreDensityPermille), .fill = whole(m.clumps.fillHeightPermille), .period = whole(m.field.periodCm),
-            .thin = whole(m.field.densityContrastPermille), .tall = whole(m.field.heightContrastPermille), .dry = whole(m.field.dryPatchPermille)};
-}
 struct Kinds {
     std::array<MeadowKind, kMaxGrassSpecies> list;
     size_t count;
@@ -58,6 +52,21 @@ struct Kinds {
     std::span<const MeadowKind> span() const { return {list.data(), count}; }
 };
 } // namespace
+
+MeadowRules meadowRules(const GrassMeadow& m) {
+    return {.seed = m.worldSeed, .spacing = whole(m.clumps.spacingCm), .radius = whole(m.clumps.radiusCm), .radius_vary = whole(m.clumps.radiusVariationPermille),
+            .clumped = whole(m.clumps.clumpedPermille), .gap = whole(m.clumps.gapPermille), .mix = whole(m.clumps.mixPermille),
+            .centre = whole(m.clumps.centreDensityPermille), .fill = whole(m.clumps.fillHeightPermille), .period = whole(m.field.periodCm),
+            .thin = whole(m.field.densityContrastPermille), .tall = whole(m.field.heightContrastPermille), .dry = whole(m.field.dryPatchPermille)};
+}
+std::vector<int32_t> meadowNumbers(const GrassMeadow& m) {
+    std::vector<int32_t> out;
+    for (const auto& s : m.species) {
+        const Row r = row(s);
+        out.insert(out.end(), r.begin(), r.end());
+    }
+    return out;
+}
 
 void validateGrassMeadow(const GrassMeadow& m) {
     if (m.species.empty()) return;
@@ -71,7 +80,7 @@ void validateGrassMeadow(const GrassMeadow& m) {
         any = any || s.weightPermille;
     }
     if (!any) throw std::invalid_argument("TerraWeave grass meadow: all species weights are 0");
-    if (const int bad = nemi_fdg_meadow_good(rules(m)))
+    if (const int bad = nemi_fdg_meadow_good(meadowRules(m)))
         throw std::invalid_argument(bad == 1 ? "TerraWeave grass meadow: clumps out of range" : "TerraWeave grass meadow: field out of range");
 }
 
@@ -131,7 +140,7 @@ GrassRgb GrassSpecies::* grassSpeciesColor(std::string_view field) {
 
 GrassFieldSample sampleGrassField(const GrassMeadow& m, int64_t x, int64_t z) {
     const SmallMemory memory;
-    return std::bit_cast<GrassFieldSample>(nemi_fdg_meadow_field(rules(m), x, z));
+    return std::bit_cast<GrassFieldSample>(nemi_fdg_meadow_field(meadowRules(m), x, z));
 }
 uint32_t pickGrassSpecies(const GrassMeadow& m, uint32_t field, uint64_t roll) {
     const SmallMemory memory;
@@ -139,18 +148,18 @@ uint32_t pickGrassSpecies(const GrassMeadow& m, uint32_t field, uint64_t roll) {
 }
 GrassClump grassClumpCentre(const GrassMeadow& m, int64_t cx, int64_t cz) {
     const SmallMemory memory;
-    return std::bit_cast<GrassClump>(nemi_fdg_meadow_middle(rules(m), cx, cz));
+    return std::bit_cast<GrassClump>(nemi_fdg_meadow_middle(meadowRules(m), cx, cz));
 }
 GrassClump grassClumpAt(const GrassMeadow& m, int64_t cx, int64_t cz) {
     const SmallMemory memory;
-    return std::bit_cast<GrassClump>(nemi_fdg_meadow_tuft(rules(m), items(Kinds(m).span()), cx, cz));
+    return std::bit_cast<GrassClump>(nemi_fdg_meadow_tuft(meadowRules(m), items(Kinds(m).span()), cx, cz));
 }
 void placeMeadowBlades(const GrassMeadow& m, const RectCm& bounds, std::span<const uint64_t> hashes, std::span<GrassBladeSite> out) {
     static_assert(sizeof(GrassBladeSite) == sizeof(MeadowBlade) && offsetof(GrassBladeSite, clumpHash) == offsetof(MeadowBlade, tuft) &&
                   offsetof(GrassBladeSite, outwardX) == offsetof(MeadowBlade, east) && offsetof(GrassBladeSite, placed) == offsetof(MeadowBlade, there));
     if (hashes.size() != out.size()) throw std::invalid_argument("TerraWeave grass meadow: a site for each hash");
     const SmallMemory memory;
-    nemi_fdg_meadow_blades(rules(m), items(Kinds(m).span()), {.x0 = bounds.minX, .z0 = bounds.minZ, .x1 = bounds.maxX, .z1 = bounds.maxZ}, items(hashes), items(out));
+    nemi_fdg_meadow_blades(meadowRules(m), items(Kinds(m).span()), {.x0 = bounds.minX, .z0 = bounds.minZ, .x1 = bounds.maxX, .z1 = bounds.maxZ}, items(hashes), items(out));
 }
 std::optional<GrassBladeSite> placeMeadowBlade(const GrassMeadow& m, const RectCm& bounds, uint64_t hash) {
     GrassBladeSite site;

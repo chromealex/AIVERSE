@@ -22,15 +22,8 @@ struct alignas(16) GpuGeneratorParams {
 };
 
 namespace gpu_generators_detail {
-inline std::array<uint32_t, 4> cornerTable() {
-    std::array<uint32_t, 4> t{};
-    for (uint32_t idx = 0; idx < 24; ++idx) {
-        const auto& c = gen_detail::kCorner[idx];
-        const uint32_t code = (c[0] > 0 ? 1u : 0u) | (c[1] > 0 ? 2u : 0u) | (c[2] > 0 ? 4u : 0u);
-        t[idx / 8] |= code << ((idx % 8) * 3);
-    }
-    return t;
-}
+// The corners as in element_mesh.fdg.
+inline constexpr std::array<uint32_t, 4> kCornerTable{0x5a0ecdu, 0x9484feu, 0x681decu, 0};
 } // namespace gpu_generators_detail
 
 // Element buffers: 4 vec4 per element.
@@ -68,7 +61,7 @@ public:
             return false;
         GpuGeneratorParams p;
         p.info = {uint32_t(vertices), uint32_t(kind), sides, per};
-        p.table = gpu_generators_detail::cornerTable();
+        p.table = gpu_generators_detail::kCornerTable;
         return set_.encode(d, 0, {elements, pos, nrm}, &p, sizeof p, uint32_t(vertices));
     }
     void shutdown(gfx::Device& d) { set_.shutdown(d); }
