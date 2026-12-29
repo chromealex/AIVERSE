@@ -582,12 +582,15 @@ fn _one_file(path: str) -> [u8]? {
 	return game_data.bytes_of("{\"emitters\": [{\"burst\": 5, \"life\": [1, 1], \"subEmitters\": [{\"on\": \"death\", \"effect\": \"b\"}]}]}")
 }
 
+fn _keep(kind, id: int) {}
+
 test "effects by their names, without a device" {
 	let none_of = FxShaders { vertex: [], fragment: [], metal: [] }
-	let e = effects(gpu.Gpu { door: gpu.nothing() }, true, none_of, FxLoaders { picture: n => none, shape: n => none, file: p => _one_file(p), retire: (k, i) => {} })
+	let e = effects(gpu.Gpu { door: gpu.nothing() }, true, none_of, FxLoaders { picture: n => none, shape: n => none, file: p => _one_file(p), retire: (k, i) => _keep(k, i) })
 	let here = vectors.vec(0.0, 1.0, 0.0)
 	assert play_named(e, "c", here, here, 1.0, [1.0, 1.0, 1.0, 1.0])==0
 	assert e.errors[0]=="fx/c.json: file not found"
+	set_quality(e, 3)
 	let h = play_named(e, "a", here, here, 1.0, [1.0, 1.0, 1.0, 1.0])
 	update(e, 0.1)
 	assert h!=0&&is_alive(e, h)&&count(e, fx_show.PARTICLES)==5&&snapshot(e)==5
