@@ -8,7 +8,7 @@
 #include "apps/editor/core/BuildFixes.h"
 #include "StudioOrientedCollider.h"
 #include "StudioEntityNesting.h"
-#include "nemilib/world/EvolveAreaScaleMath.h"
+#include "apps/editor/fledge/AreaEdit.h"
 #include <regex>
 #include "apps/editor/core/GraphAssetTransaction.h"
 #include <fstream>
@@ -6297,13 +6297,8 @@ Json StudioSession::dispatchImplCore(const Json& request) {
                 candidate.extra.set("components",std::move(components));
                 pending.emplace_back(std::size_t(index),std::move(candidate));
             }
-            const auto mean=[](const std::vector<std::int64_t>& values){
-                long double sum=0;
-                for(auto v:values)sum+=v;
-                return std::llround(sum/values.size());
-            };
-            const std::int64_t sharedX=pivot=="custom"?pivotX.integer():mean(centersX);
-            const std::int64_t sharedZ=pivot=="custom"?pivotZ.integer():mean(centersZ);
+            const std::int64_t sharedX=pivot=="custom"?pivotX.integer():fledge::middleOf(centersX);
+            const std::int64_t sharedZ=pivot=="custom"?pivotZ.integer():fledge::middleOf(centersZ);
             for(std::size_t i=0;i<pending.size();++i){
                 auto& candidate=pending[i].second;
                 Json components=candidate.extra["components"];
@@ -6318,10 +6313,8 @@ Json StudioSession::dispatchImplCore(const Json& request) {
                     const auto half=area[halfKey].integer();
                     const auto oldCenter=x?centersX[i]:centersZ[i];
                     const auto pivotCenter=x?sharedX:sharedZ;
-                    evolve::scale_math::AxisResult transformed;
-                    if(!evolve::scale_math::transform(
-                           oldCenter,half,pivotCenter,scaleN,scaleD,
-                           pivot=="individual",transformed))
+                    const auto transformed=fledge::scaledArea({oldCenter,half},{pivotCenter,scaleN,scaleD},pivot=="individual");
+                    if(!transformed)
                         throw std::runtime_error("Invalid EVOLVE group scale");
                     const auto newHalf=transformed.half;
                     const auto nextCenter=transformed.center;
@@ -6335,12 +6328,8 @@ Json StudioSession::dispatchImplCore(const Json& request) {
                     throw std::runtime_error("Invalid resized EVOLVE area");
                 const auto cx=std::llround(double(candidate.x)*100.)+area["offsetXcm"].integer();
                 const auto cz=std::llround(double(candidate.z)*100.)+area["offsetZcm"].integer();
-                if(!evolve::scale_math::withinBounds(
-                       cx,area["halfWidthCm"].integer(),
-                       evolve::kAreaCoordinateCm,50,evolve::kAreaMaxHalfExtentCm)||
-                   !evolve::scale_math::withinBounds(
-                       cz,area["halfDepthCm"].integer(),
-                       evolve::kAreaCoordinateCm,50,evolve::kAreaMaxHalfExtentCm))
+                if(!fledge::areaIsInside(cx,area["halfWidthCm"].integer())||
+                   !fledge::areaIsInside(cz,area["halfDepthCm"].integer()))
                     throw std::runtime_error("EVOLVE resized area exceeds world bounds");
                 components.set("EvolveArea",std::move(area));
                 candidate.extra.set("components",std::move(components));
@@ -6395,10 +6384,8 @@ Json StudioSession::dispatchImplCore(const Json& request) {
                               area["offsetXcm"].integer();
                 const auto cz=std::llround(double(candidate.z)*100.)+
                               area["offsetZcm"].integer();
-                if(!evolve::scale_math::withinBounds(cx,area["halfWidthCm"].integer(),
-                       evolve::kAreaCoordinateCm,50,evolve::kAreaMaxHalfExtentCm)||
-                   !evolve::scale_math::withinBounds(cz,area["halfDepthCm"].integer(),
-                       evolve::kAreaCoordinateCm,50,evolve::kAreaMaxHalfExtentCm))
+                if(!fledge::areaIsInside(cx,area["halfWidthCm"].integer())||
+                   !fledge::areaIsInside(cz,area["halfDepthCm"].integer()))
                     throw std::runtime_error("EVOLVE batch world bounds exceeded");
                 Json components=candidate.extra["components"];
                 components.set("EvolveArea",std::move(area));
@@ -6475,22 +6462,7 @@ Json StudioSession::dispatchImplCore(const Json& request) {
                     const char* centerKey=xAxis?"offsetXcm":"offsetZcm";
                     const int64_t center=next[centerKey].integer();
                     const int64_t half=next[key].integer();
-                    const int64_t opposite=side=="positive"?center-half:center+half;
-                    // Clamp edge while holding opposite side fixed. Both
-                    // center and half-width are exact integral centimetres.
-                    // Enforce even span by rounding the requested edge inward.
-                    const int64_t minSpan=100;
-                    const int64_t maxSpan=2*evolve::kAreaMaxHalfExtentCm;
-                    int64_t edge=extent;
-                    if(side=="positive"){
-                        edge=std::clamp(edge,opposite+minSpan,opposite+maxSpan);
-                        if((edge-opposite)%2!=0)--edge;
-                    }else{
-                        edge=std::clamp(edge,opposite-maxSpan,opposite-minSpan);
-                        if((opposite-edge)%2!=0)++edge;
-                    }
-                    const int64_t newCenter=(edge+opposite)/2;
-                    const int64_t newHalf=std::abs(edge-opposite)/2;
+                    const auto [newCenter,newHalf]=fledge::draggedArea({center,half},side=="positive"?1:-1,extent,false);
                     if(newCenter < -evolve::kAreaCoordinateCm ||
                        newCenter > evolve::kAreaCoordinateCm)
                         throw std::runtime_error("EVOLVE edge exceeds coordinate budget");
@@ -6513,10 +6485,8 @@ Json StudioSession::dispatchImplCore(const Json& request) {
                 const auto centerZ=worldZ+next["offsetZcm"].integer();
                 const auto halfX=next["halfWidthCm"].integer();
                 const auto halfZ=next["halfDepthCm"].integer();
-                if(!evolve::scale_math::withinBounds(centerX,halfX,
-                       evolve::kAreaCoordinateCm,50,evolve::kAreaMaxHalfExtentCm)||
-                   !evolve::scale_math::withinBounds(centerZ,halfZ,
-                       evolve::kAreaCoordinateCm,50,evolve::kAreaMaxHalfExtentCm))
+                if(!fledge::areaIsInside(centerX,halfX)||
+                   !fledge::areaIsInside(centerZ,halfZ))
                     throw std::runtime_error("EVOLVE area exceeds world coordinate budget");
                 if(!(original==next)){
                     auto candidate=source;
