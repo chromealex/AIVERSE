@@ -136,12 +136,6 @@ fn _texture_cells(d: TextureDesc, given: long) -> [long] {
 	return cells
 }
 
-// The bytes of level 0 at an address inside an array.
-fn create_texture_at(g: gpu.Gpu, d: TextureDesc, data: ptr, bytes: long) -> int {
-	let cells: [long] = [d.width, d.height, d.format, d.flags, d.dimension, d.depth, d.layers, d.levels, d.samples, 0]
-	return int(gpu.make(g.door, CREATE_TEXTURE, 0, cells, data, bytes, d.label))
-}
-
 fn destroy_texture(g: gpu.Gpu, texture: int) {
 	gpu.ask(g.door, DESTROY_TEXTURE, texture, 0)
 }
