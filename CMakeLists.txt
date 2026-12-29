@@ -1707,17 +1707,9 @@ if(NOT NEMI_LEGACY_MODELS)
 endif()
 # baked lighting, CPU side (agent-lightbake): lightmap UVs of models (+ .lmuv sidecars), bake folder reader
 target_sources(nemi_models PRIVATE engine/render/LightmapUv.cpp engine/bake/LightmapData.cpp)
-# ufbx (MIT / public domain): FBX parser, compiled as its own C library without warnings.
-# NEMI_FBX=OFF keeps it out of size-sensitive builds (FBX files then fail with a readable error).
-option(NEMI_FBX "FBX import in the runtime (ufbx, ~0.5 MB of code)" ON)
-if(NEMI_FBX)
-    add_library(nemi_ufbx STATIC third_party/ufbx/ufbx.c)
-    if(NOT MSVC)
-        target_compile_options(nemi_ufbx PRIVATE -w)
-    endif()
-    target_sources(nemi_models PRIVATE engine/render/ModelFbx.cpp)
-    target_link_libraries(nemi_models PUBLIC nemi_ufbx)
-else()
+# NEMI_FBX=OFF: FBX files fail with a readable error.
+option(NEMI_FBX "Runtime FBX model import" ON)
+if(NOT NEMI_FBX)
     target_compile_definitions(nemi_models PRIVATE NEMI_NO_FBX=1)
 endif()
 # nemi_fledge reads KTX2, DDS and BLP (TextureCodec.h) and models (ModelFiles.cpp)

@@ -701,11 +701,15 @@ fn _bake(b: _Baking) -> [Other] {
 	let s = b.plans.scene
 	let all = _sorted(s, b.plans.layers)
 	let weights: [_Time] = []
+	var weighs = false
 	for m in all {
 		if s.place[m.object]>=0 { b.wanted[s.place[m.object]] = true }
-		if m.name=="Weight"&&s.objects.all[m.object].kind==fbx_objects.Kind.layer { _add_times(weights, m.value, true, 0) }
+		if m.name=="Weight"&&s.objects.all[m.object].kind==fbx_objects.Kind.layer {
+			_add_times(weights, m.value, true, 0)
+			weighs = true
+		}
 	}
-	if len(weights)>0 { b.weights = _finish(b, weights) }
+	if weighs { b.weights = _finish(b, weights) }
 	let others: [Other] = []
 	var i = 0
 	while i<len(all) {

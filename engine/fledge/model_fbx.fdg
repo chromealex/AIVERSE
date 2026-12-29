@@ -242,9 +242,12 @@ fn _basis(c: fbx_skin.Channel, value: f64, out: [f32]) {
 	out[from+n-1] = 1.0
 }
 
+// What belongs to a mesh; before version 7 its node has it.
+fn _parts(s: fbx_scene.Scene, mesh: int, kind: fbx_objects.Kind) -> [int] = fbx_scene.given(s, mesh, kind, s.objects.version<7000, true)
+
 fn _channels(m: _Made, mesh: int) -> [fbx_skin.Channel] {
 	let out: [fbx_skin.Channel] = []
-	for d in fbx_scene.given(m.s, mesh, fbx_objects.Kind.morph, true, true) {
+	for d in _parts(m.s, mesh, fbx_objects.Kind.morph) {
 		for c in fbx_scene.given(m.s, d, fbx_objects.Kind.channel, false, true) { push(out, m.channels.all[m.channels.place[c]]) }
 	}
 	return out
@@ -579,10 +582,10 @@ fn _mesh(m: _Made, object: int, number: int) -> ! {
 		let nodes = filter(map(users, u => _node(m, u)), n => n>=0)
 		let out = model_draft.mesh(name)
 		let shapes = _shapes(m, out, _channels(m, object), where)?
-		let skins = fbx_scene.given(s, object, fbx_objects.Kind.skin, true, true)
+		let skins = _parts(s, object, fbx_objects.Kind.skin)
 		var skin = -1
 		for i in 0..len(m.skins) { if len(skins)>0&&m.skins[i].object==skins[0] { skin = i } }
-		if len(fbx_scene.given(s, object, fbx_objects.Kind.points_file, true, true))>0 { _warn(m, where+": vertex caches are ignored") }
+		if len(_parts(s, object, fbx_objects.Kind.points_file))>0 { _warn(m, where+": vertex caches are ignored") }
 		if len(from.uvs)>2 { _warn(m, where+": only the first two UV sets are used (the second is the lightmap set)") }
 		if len(from.colours)>1 { _warn(m, where+": only the first vertex colour set is used") }
 		if len(skins)>1 { _warn(m, where+": only the first skin deformer is used") }
@@ -603,7 +606,8 @@ fn _mesh(m: _Made, object: int, number: int) -> ! {
 		for n in nodes {
 			let node = m.d.nodes[n]
 			node.mesh = len(m.d.meshes)
-			node.bent = copy(out.bent)
+			// one with several meshes keeps what the last does not set
+			for i in 0..len(out.bent) { if i<len(node.bent) { node.bent[i] = out.bent[i] } else { push(node.bent, out.bent[i]) } }
 			if skin>=0 { node.skin = skin }
 		}
 		push(m.d.meshes, out)
@@ -667,7 +671,7 @@ fn _weights(m: _Made, clip: model_draft.Clip, a: fbx_motion.Motion) -> {int: boo
 	let bent: {int: bool} = {}
 	let meshes = fbx_scene.objects_of(m.s, fbx_objects.Kind.mesh)
 	let channels = map(meshes, i => _channels(m, i))
-	if !any(meshes, i => len(fbx_scene.given(m.s, i, fbx_objects.Kind.morph, true, true))>0) { return bent }
+	if !any(meshes, i => len(_parts(m.s, i, fbx_objects.Kind.morph))>0) { return bent }
 	if !_is_number(a.length)||a.length<0.0||a.length>1800.0 { fail("FBX blendshape animation duration is invalid or too long") }
 	for list in channels { for c in list { bent[c.object] = true } }
 	if len(bent)==0 { return bent }

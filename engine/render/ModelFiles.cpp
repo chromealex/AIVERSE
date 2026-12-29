@@ -412,6 +412,12 @@ std::unique_ptr<Model> loadObj(const std::string& path, const std::string& bytes
 }
 #endif
 
+#if !defined(NEMI_NO_FBX)
+std::unique_ptr<Model> loadFbx(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings) {
+    return load(ModelFormat_Fbx, path, bytes, read, warnings);
+}
+#endif
+
 #if !defined(NEMI_NO_LEGACY_MODELS)
 std::unique_ptr<Model> load3do(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings) {
     return load(ModelFormat_Ta3do, path, bytes, read, warnings);
