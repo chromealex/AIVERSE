@@ -1,5 +1,5 @@
-// Builds a tree of boxes by joining neighbours along a Z curve that are cheap to join (engine/spatial/GpuPlocTypes.h,
-// GpuPlocBuild.h). All costs are whole numbers, so that every device builds the same tree.
+// Builds a tree of boxes by joining neighbours along a Z curve that are cheap to join (the steps:
+// engine/fledge/ploc_rows.fdg). All costs are whole numbers, so that every device builds the same tree.
 //
 // work: sums for radix_sort, the nearest of each cluster, two lists of clusters, then the state: clusters left, nodes made, nodes
 // and trees of the flat forest, and for each round the first and the end of the nodes it made.
@@ -7,7 +7,7 @@ use bounds
 use morton
 
 const TINY = 1.17549435e-38
-const RADIUS = 8 // kPlocRadius
+const RADIUS = 8 // of clusters to each side
 
 struct Node {
 	low: vec4

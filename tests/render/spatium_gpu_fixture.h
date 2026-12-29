@@ -11,8 +11,6 @@
 #include "resonance_gpu_fixture.h"
 #include "spatium_gpu_ray_fixture.h"
 #include "spatium_gpu_jfa_fixture.h"
-#include "spatium_gpu_ploc_fixture.h"
-#include "spatium_gpu_cwbvh_fixture.h"
 #include "spatium_gpu45_fixture.h"
 #include "spatium_gpu48_fixture.h"
 #include "spatium_gpu49_fixture.h"
@@ -137,8 +135,6 @@ inline int run(gfx::Device& d) {
         runHzb(d);
         runRays(d);
         runJumpFlood(d);
-        ploc(d);
-        cwbvh(d);
         test45::runStage45(d);
         test48::runStage48(d);
         test49::runStage49(d);

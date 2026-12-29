@@ -49,7 +49,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("spatial.morton_maintenance", "spatial", "engine/spatial/GpuMortonMaintenanceTypes.h", "engine/spatial/GpuMortonMaintenance.h", BitExact) \
     X("spatial.neighbor_grid", "spatial", "engine/spatial/GpuNeighborGrid.h", "engine/spatial/GpuNeighborGrid.h", BitExact) \
     X("spatial.occlusion_raster", "spatial", "engine/spatial/CpuOcclusionRaster.h", "engine/spatial/GpuOcclusionRaster.h", Conservative) \
-    X("spatial.ploc_build", "spatial", "engine/spatial/GpuPlocTypes.h", "engine/spatial/GpuPlocBuild.h", BitExact) \
+    X("spatial.ploc_build", "spatial", "tests/fledge/kernels/ploc.fdg", "engine/compute/shaders/ploc_tree.fdg", BitExact) \
     X("spatial.portal_visibility", "spatial", "engine/spatial/PortalVisibility.h", "engine/spatial/GpuPortalVisibility.h", Conservative) \
     X("spatial.box_query", "spatial", "engine/spatial/GpuQueryTypes.h", "engine/spatial/GpuQuery.h", Tolerance) \
     X("spatial.radix_sort", "spatial", "engine/spatial/GpuMortonBvhTypes.h", "engine/spatial/GpuRadixSort.h", BitExact) \
@@ -61,7 +61,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("spatial.sphere_index", "spatial", "engine/spatial/SphereIndex.h", "engine/spatial/GpuSphereIndex.h", BitExact) \
     X("spatial.swept_contacts", "spatial", "tests/fledge/kernels/box_trees.fdg", "engine/compute/shaders/swept_boxes.fdg", BitExact) \
     X("spatial.temporal_visibility", "spatial", "engine/spatial/TemporalVisibilityTypes.h", "engine/spatial/GpuTemporalVisibility.h", BitExact) \
-    X("spatial.wide_bvh_query", "spatial", "engine/spatial/CompressedWideBvh.h", "engine/spatial/GpuWideBvhQuery.h", Tolerance) \
+    X("spatial.wide_bvh_query", "spatial", "tests/fledge/kernels/ways.fdg", "engine/spatial/GpuWideBvhQuery.h", Tolerance) \
     X("nav.circles", "nav", "tests/fledge/kernels/circles.fdg", "engine/compute/shaders/circles.fdg", BitExact) \
     X("nav.corridor", "nav", "tests/fledge/kernels/corridor.fdg", "engine/compute/shaders/corridor.fdg", BitExact) \
     X("nav.layers", "nav", "tests/fledge/kernels/nav_layers.fdg", "engine/compute/shaders/nav_layers.fdg", BitExact) \

@@ -9418,7 +9418,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         metal_icb_instance_rows metal_icb_roster metal_icb_reservations metal_frame_cost
         presentation_work_budget ddgi_cell_range exact_metric segment_cells pairs_knn trees_lists hzb
         cpu_occlusion treelet curves shadow_casters portals
-        structures44 lights_jfa44 gpu_builds44_cpu queries45 structures45)
+        structures44 lights_jfa44 queries45 structures45)
         add_executable(nemi_spatium_${_spatium_fixture}_tests tests/libraries/spatium_${_spatium_fixture}.cpp)
         target_include_directories(nemi_spatium_${_spatium_fixture}_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_features(nemi_spatium_${_spatium_fixture}_tests PRIVATE cxx_std_20)

@@ -1,6 +1,10 @@
-// The kernels of engine/compute/shaders/ray_boxes.fdg and shape_cast.fdg, with trees of engine/fledge/space_rows.fdg, against
+// The kernels of engine/compute/shaders/ray_boxes.fdg, packed_bvh.fdg and shape_cast.fdg, with trees of
+// engine/fledge/space_rows.fdg and packed_rows.fdg, against
 // geometry/space, all on the CPU.
+use bounds
 use geometry/space
+use packed_bvh
+use packed_rows
 use ray_boxes
 use record
 use shape_cast
@@ -85,6 +89,38 @@ fn _right(hit: uvec2, times: [f64?]) {
 
 fn math_far() -> f64 { return 1e30 }
 
+// The same rays through the packed tree.
+fn _packed(name: str, items: [spatial.Item], rays: [ray_boxes.Ray]) -> [uvec2] {
+	let asked = len(rays)
+	let hits = array(asked, uvec2(0, 0))
+	if let p = packed_rows.pack(items) {
+		let boxes: [bounds.Item] = []
+		for place in p.order {
+			let i: int = place
+			push(boxes, bounds.Item { low: _float(items[i].box.low), high: _float(items[i].box.high), info: uvec4(u32(i), 0, 0, 0) })
+		}
+		let nodes: int = len(p.words)/packed_rows.WORDS
+		assert(p.depth<=packed_rows.DEEPEST&&len(p.order)==len(items))
+		let depth: int = p.depth
+		let info = uvec4(u32(asked), u32(len(boxes)), u32(nodes), u32(depth))
+		let q = packed_bvh.Params { info: info }
+		let own = map(rays, r => packed_bvh.Ray { origin: r.origin, way: r.way })
+		let rows: [uvec4] = []
+		for b in boxes {
+			push(rows, record.bits(b.low))
+			push(rows, record.bits(b.high))
+			push(rows, b.info)
+		}
+		record.numbers($"packed{name}", p.words)
+		record.buffer($"items{name}", rows)
+		record.numbers($"first{name}", array(2*asked, u32(0)))
+		for i in 0..asked { packed_bvh.first_hits(uvec3(u32(i), 0, 0), p.words, boxes, own, hits, q) }
+		record.run("packed_bvh firstHits", asked, [info], $"packed{name} items{name} rays{name} first{name}")
+		record.near($"first{name}", 0.0001, _pairs(hits))
+	}
+	return hits
+}
+
 fn _rays(name: str, count, asked, extent, size: int) {
 	let d = words.Dice { x: 400+count }
 	let s = _scene(name, d, count, extent, size)
@@ -105,6 +141,7 @@ fn _rays(name: str, count, asked, extent, size: int) {
 	record.numbers($"hits{name}", array(2*asked, u32(0)))
 	record.run("ray_boxes firstHits", asked, [p.info], $"nodes{name} boxes{name} rays{name} hits{name}")
 	record.near($"hits{name}", 0.0001, _pairs(hits))
+	let packed = _packed(name, s.items, rays)
 	var found = 0
 	for i in 0..asked {
 		let ray = space.Ray { origin: _wide(rays[i].origin), direction: _wide(rays[i].way) }
@@ -118,6 +155,7 @@ fn _rays(name: str, count, asked, extent, size: int) {
 			push(times, time)
 		}
 		_right(hits[i], times)
+		_right(packed[i], times)
 		if hits[i].x!=4294967295 { found++ }
 	}
 	assert(count==1||found>10&&found<asked)

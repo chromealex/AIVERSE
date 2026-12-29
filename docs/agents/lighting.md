@@ -311,7 +311,7 @@ Available in `engine/spatial`, not yet wired into the lighting pipeline: `engine
 the kernel `light_clusters.fdg` (which lights reach which part of the view, balls and cones),
 `geometry/delaunay` of Fledge (Delaunay + point location with barycentric weights for probe blending), `JumpFlood.h` +
 `GpuJumpFlood.h` (GPU distance fields / Voronoi), `SparseBrickVolume.h` (sparse 8^3 bricks with ray march),
-`GpuPlocBuild.h` (GPU BVH build/refit) and `CompressedWideBvh.h`. `LocalFog.cpp` box distance now calls
+`engine/fledge/ploc_rows.fdg` (a tree of boxes built and refitted on the GPU) and `packed_rows.fdg` (a tree in few bytes). `LocalFog.cpp` box distance now calls
 `spatial::obbSignedDistance` (bit-identical, `spatium_lod_obb44`). See
 `docs/agent-handoffs/spatium-stage44-algorithms.md`.
 ## Virtual sun shadows — clipmap CPU foundation (2026-12-06)
