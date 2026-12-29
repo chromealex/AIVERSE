@@ -13,5 +13,5 @@ Owner: render. Branch `claude/project-thread-nbcijd`, target `6.0.0`. After docs
 Compared with the C++ before, on random and spoiled inputs, with GCC and with Clang: the same bits, but for the reset of the governor (docs/fledge/render.md).
 Digests: tests/fledge/frame_choices.cpp.
 
-RESULTS
+RUN: cloud Linux x64, GCC, build with the engine: ctest 199 of 199 selected tests (rendering, MACRO, shadows, cameras, games, Fledge); nemi_tests 280962 checks and nemi_gameplay_tests without a failure.
 NOT RUN: Studio, the client, MSVC, macOS, iOS, Android, WebAssembly. Next: rays of MACRO at terrain, sun shadows.

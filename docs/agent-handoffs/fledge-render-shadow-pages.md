@@ -11,5 +11,5 @@ Owner: render. Branch `claude/project-thread-nbcijd`, target `6.0.0`. After docs
 Compared with the C++ before, on random and spoiled inputs, with GCC and with Clang: the same digests (only the sign of a zero differs in places).
 Digests: tests/fledge/shadow_maps.cpp. Speeds: docs/fledge/render.md.
 
-RESULTS
+RUN: cloud Linux x64, GCC, build with the engine: ctest 199 of 199 selected tests (rendering, MACRO, shadows, cameras, games, Fledge); nemi_tests 280962 checks and nemi_gameplay_tests without a failure.
 NOT RUN: Studio, the client, MSVC, macOS, iOS, Android, WebAssembly.

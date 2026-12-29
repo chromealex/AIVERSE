@@ -400,16 +400,25 @@ bool localShadowProjectBoxes(const LocalShadowProjectionSet& set, std::span<cons
     std::array<LampView, kLocalShadowLayers> views;
     std::array<bool, kLocalShadowLayers> live;
     for (size_t i = 0; i < views.size(); ++i) views[i] = flat(set.projections[i]), live[i] = set.frame.maps[i].valid();
+    static_assert(sizeof(LocalShadowCoveredBox) == sizeof(LampTouch) && offsetof(LocalShadowCoveredBox, layer) == offsetof(LampTouch, layer));
     const ThreadMemory memory;
     const fl_arr_LampTouch list = nemi_fdg_lamp_map_rects(items(std::span(views)), items(std::span(live)),
                                                           {reinterpret_cast<vec3*>(const_cast<LocalShadowWorldBounds*>(boxes.data())), int64_t(boxes.size() * 2)});
     if (list.len == 1 && list.ptr[0].layer < 0) return false;
-    out.reserve(size_t(list.len));
-    for (int64_t i = 0; i < list.len; ++i) {
-        const LampTouch& t = list.ptr[i];
-        out.push_back({bounds(set.frame.maps[size_t(t.layer)], t.rect), size_t(t.box), t.layer});
-    }
+    if (list.len) out.assign(reinterpret_cast<const LocalShadowCoveredBox*>(list.ptr), reinterpret_cast<const LocalShadowCoveredBox*>(list.ptr) + list.len);
     return true;
+}
+
+size_t localShadowTouching(std::span<const LocalShadowCoveredBox> covered, LocalShadowPage page, std::vector<int>& boxes) {
+    boxes.clear();
+    if (!page.valid()) return 0;
+    static thread_local std::vector<ShadowCast> found;
+    found.resize(covered.size());
+    int tested = 0;
+    const SmallMemory memory;
+    const int count = nemi_fdg_shadow_casters_lamp_cast({}, {}, {}, {}, {}, items(covered), page.layer, page.x, page.y, 0, items(std::span(found)), {&tested, 1});
+    for (int i = 0; i < count; ++i) boxes.push_back(found[size_t(i)].at);
+    return size_t(tested);
 }
 
 float localShadowVisibility(const LocalShadowSampleUniforms& u, float3 world, float bias, const LocalShadowFetch& fetch) {

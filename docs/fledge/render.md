@@ -23,6 +23,8 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | What is chosen for a frame: the quality of a slow device, the lens of close views, squares of the screen for MACRO, lamps and their cells, rooms with mirrors | `quality_steps.fdg`, `lens_focus.fdg`, `screen_tiles.fdg`, `lamp_cells.fdg`, `mirror_rooms.fdg` | the code in `QualityGovernor.cpp`, `MacroFocus.h`, `MacroScreenTiles.h`, `MacroAdaptiveReplay.h`, `MacroReplayFairness.h`, `MacroScreenResolve.h`, `LumaWeaveLights.h`, `LumaWeaveClusters.h`, `ReflectionProbes.h` |
 | Movements of a camera: behind a character, on a boom, on rails, around a planet, shaking, by mouse, for two eyes | `camera_ground.fdg`, `camera_boom.fdg`, `camera_rail.fdg`, `camera_planet.fdg`, `camera_lens.fdg`, `camera_rig.fdg` | the code in `Camera*.h` of `engine/render` and in `Camera.h`, `ThirdPersonCamera.h` of `engine/gameplay` |
 | Shadow maps in pages, for the sun and for lamps: which pages a picture reads, which are drawn again, the filter | `shadow_pages.fdg`, `shadow_wishes.fdg`, `sun_shadow.fdg`, `lamp_shadow.fdg` | the code in `SunShadow*.h`, `SunVirtualShadows.h`, `VirtualShadow*.h` |
+| What throws shadows: the casters of a frame and what changed among them, the leaves of STRATA models that a page draws | `shadow_casters.fdg`, `shadow_leaves.fdg` | the code in `SunShadowCasterPages.h`, `SunShadowStrataLeaves.h`, `VirtualShadowLocalCasterPages.h`, `VirtualShadowLocalRaster.h` |
+| PRISMA, the effects over a finished picture: the list of effects and ready looks, settings of a game and a map, what effects cost, zones around the camera, the order of passes and shared pictures | `post_effects.fdg`, `post_styles.fdg`, `post_settings.fdg`, `post_cost.fdg`, `post_volumes.fdg`, `frame_plan.fdg` | the code of `PrismaData.cpp`, `PrismaVolumeData.cpp`, `PrismaVolumes.h`, `PrismaRenderGraph.h`, `PrismaStylePresets.h` |
 | Light inside of materials: presets, reading, rows for the shader | `subsurface.fdg` | the code in `engine/render/Subsurface.h` |
 | Clusters and levels of detail of STRATA and the check of their edges | `strata.fdg` | the code in `engine/render/StrataBuilder.cpp`, `StrataSeamTopology.cpp` |
 | Poses, clips, layers of an animator, motions by rule, legs that reach a place, the baked table | `pose.fdg`, `pose_play.fdg`, `pose_rules.fdg` | the code in `engine/render/Animation.cpp` |
@@ -233,8 +235,60 @@ Nanoseconds of one call before and now, GCC / Clang:
 Pages are looked up in one table by their place, before they were sorted again and again: that is the frame of the pages.
 What one pixel or one box asks costs the way into the library; the shaders do this work for a picture, and whole lists of boxes go through one call.
 
-The filters are the reference for the shaders of the renderer. Still C++: which objects cast into which pages (`*CasterPages.h`, `SunShadowStrataLeaves.h`),
-and the packets for the graphics card.
+The filters are the reference for the shaders of the renderer. Still C++: the packets for the graphics card.
+
+## Casters of shadows in detail
+
+Nanoseconds of one call before and now, GCC / Clang:
+
+| | GCC | Clang |
+| --- | --- | --- |
+| the leaves of a model of 8192 triangles | 1367347 / 455224 | 1327918 / 473272 |
+| 512 leaves in the map of the sun | 54180 / 38726 | 45332 / 29239 |
+| a tree over them | 31713 / 24452 | 41220 / 25070 |
+| what a page draws of them, by the tree | 1676 / 1134 | 1519 / 928 |
+| the same one by one | 9087 / 3704 | 8304 / 3193 |
+| where that lies on the graphics card | 309 / 258 | 394 / 308 |
+| 512 leaves in the map of a lamp | 132714 / 102485 | 123875 / 82954 |
+| what a page of it draws | 2491 / 1206 | 2391 / 1306 |
+| which leaves 32 pages would like | 169428 / 58739 | 163484 / 30951 |
+| whether a rigid caster is valid | 24 / 74 | 18 / 79 |
+| whether a moving caster is valid | 1006 / 610 | 747 / 504 |
+| the place of a caster | 166 / 157 | 55 / 136 |
+| a frame of 1000 casters, 400 move | 1579972 / 1341296 | 1709847 / 1015621 |
+| what a page draws of 1000 | 16230 / 8708 | 15197 / 3728 |
+| a frame of 600 rigid casters | 261727 / 350583 | 326075 / 162998 |
+| what a page draws of 600 | 7147 / 5503 | 6840 / 2120 |
+| the same casters for lamps | 1391021 / 1094029 | 1542316 / 815613 |
+
+A frame hands all its casters over at once: they are flat records now, and a page asks once which of them it draws, and which of them together.
+What one caster asks alone costs the way into the library.
+
+Different from before: when more than 256 casters change for lamps, everything is drawn again only if the further ones touch a map of a lamp; when a
+frame is refused, its counts stay 0. Still C++: the packets for the graphics card, the sources of casters (`SunShadow*Source.h`) and the drawing itself.
+
+## PRISMA in detail
+
+Nanoseconds of one call before and now, GCC / Clang:
+
+| | GCC | Clang |
+| --- | --- | --- |
+| the look "cinematic" read | 6412 / 5367 | 6455 / 5411 |
+| settings of 4 to 8 effects read | 15392 / 11958 | 15284 / 11745 |
+| the same repaired | 1571 / 519 | 1379 / 467 |
+| the same written | 6575 / 7951 | 6720 / 7755 |
+| their cost for the editor | 36563 / 37462 | 39203 / 37462 |
+| zones mixed for a camera | 3707 / 3762 | 3611 / 3452 |
+| work of one effect | 7.0 / 48 | 7.0 / 49 |
+| one plan | 3.0 / 3.0 | 3.0 / 3.0 |
+| a number of an effect by name | 25 / 15 | 25 / 12 |
+| a frame of 14 passes planned | 2961 / 2655 | 2602 / 2393 |
+
+The settings of a game are read in one call. C++ keeps the list of effects it was given once, because the renderer asks for numbers by name.
+What one effect costs is asked by the editor only; most of its time is the way into the library.
+
+Still C++: that a shader graph compiles (`graph/ShaderGraph.cpp`), the frame compositor, live tuning (`PrismaLiveTuning.h`) and the renderer `Prisma.cpp`.
+`tools/prisma/make_style_presets.py` writes `post_styles.fdg` now.
 
 ## STRATA
 

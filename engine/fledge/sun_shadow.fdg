@@ -201,8 +201,14 @@ fn good_box(low, high: vec3) -> bool {
 }
 
 fn moved(low, high: vec3, world: mat4) -> ShadowBox {
+	let b = good_box(low, high) ? carried(low, high, world) : ShadowBox { low: vec3(0.0), high: vec3(0.0), good: false }
+	return ShadowBox { low: b.low, high: b.high, good: b.good&&good_box(b.low, b.high) }
+}
+
+// The same for boxes that may be large, as those of a model that is scaled down.
+fn carried(low, high: vec3, world: mat4) -> ShadowBox {
 	let none = ShadowBox { low: vec3(0.0), high: vec3(0.0), good: false }
-	if !good_box(low, high) { return none }
+	if !_finite3(low)||!_finite3(high)||low.x>high.x||low.y>high.y||low.z>high.z { return none }
 	for i in 0..4 {
 		let c = world[i]
 		if !_finite3(c.xyz)||c.w!=(i==3 ? f32(1.0) : f32(0.0)) { return none }
@@ -216,7 +222,7 @@ fn moved(low, high: vec3, world: mat4) -> ShadowBox {
 		least = min(least, p)
 		most = max(most, p)
 	}
-	return ShadowBox { low: least, high: most, good: good_box(least, most) }
+	return ShadowBox { low: least, high: most, good: true }
 }
 
 // The inverse of a matrix whose product with it is one to 0.02.

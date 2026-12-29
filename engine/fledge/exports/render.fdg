@@ -13,6 +13,7 @@ use decimate
 use encoding
 use far_ground
 use far_updates
+use frame_plan
 use grain_rays
 use grain_shapes
 use graph
@@ -21,6 +22,7 @@ use ground_cover
 use ground_heights
 use ground_rings
 use json
+use json_tree
 use lamp_cells
 use lamp_shadow
 use lens_focus
@@ -48,12 +50,18 @@ use pose_play as plays
 use pose_rig as rigs
 use pose_rules as rules
 use pose_search as motion
+use post_cost
+use post_effects
+use post_settings
+use post_volumes
 use quality_steps
 use reach_body as limbs
 use relief_rays
 use rig_settings
 use screen_box
 use screen_tiles
+use shadow_casters
+use shadow_leaves
 use shadow_pages
 use shadow_wishes
 use splat_aspl
@@ -2395,3 +2403,292 @@ value struct CrystalSpan {
 }
 
 @export(nemi_fdg_lamp_map_all_good) fn lamp_map_all_good(views: [lamp_shadow.LampView], live: [bool]) -> bool { return lamp_shadow.all_good(views, live) }
+
+// ---- what casts shadows, and its leaves
+
+@export(nemi_fdg_shadow_leaves_build) fn shadow_leaves_build(nodes: [int], numbers: [f32], roots: [int], boxes: [f32], indices, model: [int], vertices: [f32], wide: int) -> [shadow_leaves.ShadowLeaf] {
+	return shadow_leaves.build(nodes, numbers, roots, boxes, indices, model, vertices, wide)
+}
+
+@export(nemi_fdg_shadow_leaves_coarse) fn shadow_leaves_coarse(nodes: [int], boxes: [f32], indices, model: [int], vertices: [f32], wide: int, budget: long) -> shadow_leaves.ShadowCoarse {
+	return shadow_leaves.coarse(nodes, boxes, indices, model, vertices, wide, budget)
+}
+
+@export(nemi_fdg_shadow_leaves_sun) fn shadow_leaves_sun(leaves: [shadow_leaves.ShadowLeaf], world: mat4, a: sun_shadow.SunAxes, out: [sun_shadow.ShadowRect]) -> bool {
+	return shadow_leaves.sun_rects(leaves, world, a, out)
+}
+
+@export(nemi_fdg_shadow_leaves_lamp) fn shadow_leaves_lamp(leaves: [shadow_leaves.ShadowLeaf], world: mat4, v: lamp_shadow.LampView, out: [lamp_shadow.LampRect]) -> bool {
+	return shadow_leaves.lamp_rects(leaves, world, v, out)
+}
+
+@export(nemi_fdg_shadow_leaves_sun_ranges) fn shadow_leaves_sun_ranges(leaves: [shadow_leaves.ShadowLeaf], rects: [sun_shadow.ShadowRect], level, x, y: int, out: [shadow_leaves.ShadowRange]) -> int {
+	return shadow_leaves.sun_ranges(leaves, rects, shadow_leaves.square(level, x, y), out)
+}
+
+@export(nemi_fdg_shadow_leaves_lamp_ranges) fn shadow_leaves_lamp_ranges(leaves: [shadow_leaves.ShadowLeaf], rects: [lamp_shadow.LampRect], x, y: int, out: [shadow_leaves.ShadowRange]) -> int {
+	return shadow_leaves.lamp_ranges(leaves, rects, shadow_leaves.square(-1, x, y), out)
+}
+
+@export(nemi_fdg_shadow_leaves_resolve) fn shadow_leaves_resolve(leaves: [shadow_leaves.ShadowLeaf], held: [shadow_leaves.ShadowRange], base: int, ranges, out: [shadow_leaves.ShadowRange], most: int) -> int {
+	return shadow_leaves.resolve(leaves, held, base, ranges, out, most)
+}
+
+@export(nemi_fdg_shadow_leaves_hits) fn shadow_leaves_hits(leaves: [shadow_leaves.ShadowLeaf], rects: [sun_shadow.ShadowRect], windows: [long], pages: [sun_shadow.SunSpot], most: int, left: [long]) -> [shadow_leaves.ShadowHit] {
+	return shadow_leaves.hits(leaves, rects, windows, pages, most, left)
+}
+
+@export(nemi_fdg_shadow_leaves_grow) fn shadow_leaves_grow(leaves: [shadow_leaves.ShadowLeaf], rects: [sun_shadow.ShadowRect], twigs: [shadow_leaves.ShadowTwig], order: [int]) -> int {
+	return shadow_leaves.grow(leaves, rects, twigs, order)
+}
+
+@export(nemi_fdg_shadow_leaves_tree_ranges) fn shadow_leaves_tree_ranges(leaves: [shadow_leaves.ShadowLeaf], rects: [sun_shadow.ShadowRect], twigs: [shadow_leaves.ShadowTwig], order: [int], spot: sun_shadow.SunSpot, out: [shadow_leaves.ShadowRange], most: long, visits: [long]) -> int {
+	return shadow_leaves.tree_ranges(leaves, rects, twigs, order, shadow_leaves.square(spot.level, spot.x, spot.y), out, most, visits)
+}
+
+@export(nemi_fdg_shadow_caster_good) fn shadow_caster_good(c: shadow_casters.ShadowCaster, words: [int], numbers, looks: [f32]) -> bool {
+	return shadow_casters.good(c, words, numbers, looks)
+}
+
+@export(nemi_fdg_shadow_caster_moves) fn shadow_caster_moves(ways, canopy: int, words: [int], numbers: [f32]) -> bool {
+	return shadow_casters.good_packet(ways, canopy, words, numbers, 0)
+}
+
+@export(nemi_fdg_shadow_caster_placed) fn shadow_caster_placed(c: shadow_casters.ShadowCaster, words: [int], numbers, looks: [f32], low, high: vec3, world: mat4) -> shadow_casters.ShadowPlaced {
+	return shadow_casters.placed(c, words, numbers, looks, low, high, world)
+}
+
+@export(nemi_fdg_shadow_caster_within) fn shadow_caster_within(low, high, box_low, box_high: vec3) -> bool {
+	return shadow_casters.within(low, high, box_low, box_high)
+}
+
+@export(nemi_fdg_shadow_caster_many) fn shadow_caster_many(c: shadow_casters.ShadowCaster) -> bool { return shadow_casters.many(c) }
+
+@export(nemi_fdg_shadow_casters_compare) fn shadow_casters_compare(a_list: [shadow_casters.ShadowCaster], a_order, a_words: [int], a_numbers, a_looks: [f32], b_list: [shadow_casters.ShadowCaster], b_order, b_words: [int], b_numbers, b_looks: [f32]) -> int {
+	return shadow_casters.compare(shadow_casters.Casters { list: a_list, order: a_order, words: a_words, numbers: a_numbers, looks: a_looks }, shadow_casters.Casters { list: b_list, order: b_order, words: b_words, numbers: b_numbers, looks: b_looks }, 0, 0)
+}
+
+@export(nemi_fdg_shadow_casters_together) fn shadow_casters_together(a_list: [shadow_casters.ShadowCaster], a_order, a_words: [int], a_numbers, a_looks: [f32], b_list: [shadow_casters.ShadowCaster], b_order, b_words: [int], b_numbers, b_looks: [f32]) -> bool {
+	return shadow_casters.together(shadow_casters.Casters { list: a_list, order: a_order, words: a_words, numbers: a_numbers, looks: a_looks }, 0, shadow_casters.Casters { list: b_list, order: b_order, words: b_words, numbers: b_numbers, looks: b_looks }, 0)
+}
+
+@export(nemi_fdg_shadow_casters_seal) fn shadow_casters_seal(now_list: [shadow_casters.ShadowCaster], now_order, now_words: [int], now_numbers, now_looks: [f32], old_list: [shadow_casters.ShadowCaster], old_order, old_words: [int], old_numbers, old_looks: [f32], known: bool, a: sun_shadow.SunAxes, low, high: vec3, excluded: [vec3], rects, without, out: [sun_shadow.ShadowRect], n: [int]) -> bool {
+	return shadow_casters.seal(shadow_casters.Casters { list: now_list, order: now_order, words: now_words, numbers: now_numbers, looks: now_looks }, shadow_casters.Casters { list: old_list, order: old_order, words: old_words, numbers: old_numbers, looks: old_looks }, known, a, low, high, excluded, rects, without, out, n)
+}
+
+@export(nemi_fdg_shadow_casters_lamp_seal) fn shadow_casters_lamp_seal(now_list: [shadow_casters.ShadowCaster], now_order, now_words: [int], now_numbers, now_looks: [f32], old_list: [shadow_casters.ShadowCaster], old_order, old_words: [int], old_numbers, old_looks: [f32], known: bool, views: [lamp_shadow.LampView], live: [bool], low, high: vec3, excluded: [vec3], out: [lamp_shadow.LampTouch], n: [int]) -> bool {
+	return shadow_casters.lamp_seal(shadow_casters.Casters { list: now_list, order: now_order, words: now_words, numbers: now_numbers, looks: now_looks }, shadow_casters.Casters { list: old_list, order: old_order, words: old_words, numbers: old_numbers, looks: old_looks }, known, views, live, low, high, excluded, out, n)
+}
+
+@export(nemi_fdg_shadow_casters_same) fn shadow_casters_same(a_list: [shadow_casters.ShadowCaster], a_order, a_words: [int], a_numbers, a_looks: [f32], b_list: [shadow_casters.ShadowCaster], b_order, b_words: [int], b_numbers, b_looks: [f32]) -> bool {
+	return shadow_casters.same(shadow_casters.Casters { list: a_list, order: a_order, words: a_words, numbers: a_numbers, looks: a_looks }, shadow_casters.Casters { list: b_list, order: b_order, words: b_words, numbers: b_numbers, looks: b_looks })
+}
+
+@export(nemi_fdg_shadow_casters_same_boxes) fn shadow_casters_same_boxes(a, b: [vec3]) -> bool { return shadow_casters.same_boxes(a, b) }
+
+@export(nemi_fdg_shadow_casters_cast) fn shadow_casters_cast(c_list: [shadow_casters.ShadowCaster], c_order, c_words: [int], c_numbers, c_looks: [f32], rects: [sun_shadow.ShadowRect], spot: sun_shadow.SunSpot, which, most: int, out: [shadow_casters.ShadowCast], n: [int]) -> int {
+	return shadow_casters.cast(shadow_casters.Casters { list: c_list, order: c_order, words: c_words, numbers: c_numbers, looks: c_looks }, rects, shadow_leaves.square(spot.level, spot.x, spot.y), which, most, out, n)
+}
+
+@export(nemi_fdg_shadow_casters_lamp_cast) fn shadow_casters_lamp_cast(c_list: [shadow_casters.ShadowCaster], c_order, c_words: [int], c_numbers, c_looks: [f32], touches: [lamp_shadow.LampTouch], layer, x, y, most: int, out: [shadow_casters.ShadowCast], n: [int]) -> int {
+	return shadow_casters.lamp_cast(shadow_casters.Casters { list: c_list, order: c_order, words: c_words, numbers: c_numbers, looks: c_looks }, touches, layer, shadow_leaves.square(-1, x, y), most, out, n)
+}
+
+@export(nemi_fdg_shadow_still_share) fn shadow_still_share(total: int, known: bool, still_missing, moving_missing: int, still_dirty, moving_dirty: bool) -> int {
+	return shadow_casters.still_share(total, known, still_missing, moving_missing, still_dirty, moving_dirty)
+}
+
+@export(nemi_fdg_shadow_rest) fn shadow_rest(total, used: int) -> int { return shadow_casters.rest(total, used) }
+
+@export(nemi_fdg_shadow_sun_share) fn shadow_sun_share(total: int, sun, lamps, even: bool) -> int { return shadow_casters.sun_share(total, sun, lamps, even) }
+
+// ---- effects of the picture
+
+// Of an effect for C: its texts, then the name, the help and the label of each field; numbers[]: its cost, its least level, and for each
+// field its kind; ranges[]: five numbers for each field.
+@export(nemi_fdg_post_effect) fn post_effect(kind: int, numbers: [int], ranges: [f32]) -> [str] {
+	let e = post_effects.effect(kind)
+	let out = [e.key, e.label, e.help]
+	numbers[0] = e.cost
+	numbers[1] = e.least
+	for i in 0..len(e.fields) {
+		let f = e.fields[i]
+		push(out, f.key)
+		push(out, f.help)
+		push(out, f.label)
+		numbers[2+i] = f.kind
+		ranges[5*i] = f.usual.x
+		ranges[5*i+1] = f.usual.y
+		ranges[5*i+2] = f.usual.z
+		ranges[5*i+3] = f.low
+		ranges[5*i+4] = f.high
+	}
+	return out
+}
+
+@export(nemi_fdg_post_order) fn post_order() -> [int] { return post_effects.order() }
+
+// Four texts for each ready list.
+@export(nemi_fdg_post_presets) fn post_presets() -> [str] {
+	let out: [str] = []
+	for p in post_effects.presets() {
+		push(out, p.key)
+		push(out, p.label)
+		push(out, p.help)
+		push(out, p.effects)
+	}
+	return out
+}
+
+@export(nemi_fdg_post_clean) fn post_clean(kind: int, values: [f32]) { post_effects.clean(post_effects.effect(kind), values, 0) }
+
+fn _read_tree(text: str) -> json_tree.Tree! = text=="" ? json_tree.nothing() : json_tree.read(text)
+
+fn _post_values(s: post_settings.Settings, head: [int], values: [f32], at, from: int) {
+	head[at] = s.kind
+	head[at+1] = s.on ? 1 : 0
+	head[at+2] = s.least
+	head[at+3] = len(s.values)
+	for i in 0..len(s.values) { values[from+i] = s.values[i] }
+}
+
+// The settings of a game and of a map on top. head[]: whether effects are on, hdr, whose compositor, how many effects, how many issues come
+// before theirs and after; then five for each effect: those of post_read and how many issues. Its values begin at 64 times its place. The
+// texts: the issues before and after, then for each effect its text and its issues, or the whole effect if it is a shader graph.
+@export(nemi_fdg_post_merge) fn post_merge(game, map: str, head: [int], values: [f32]) -> [str]! {
+	let m = post_settings.merge(_read_tree(game)?, _read_tree(map)?)
+	head[0] = m.on ? 1 : 0
+	head[1] = m.hdr
+	head[2] = m.compositor
+	head[3] = len(m.effects)
+	head[4] = len(m.issues)
+	head[5] = len(m.strangers)
+	let out = m.issues
+	for i in m.strangers { push(out, i) }
+	for i in 0..len(m.effects) {
+		let at = 6+5*i
+		if json_tree.text_of(m.effects[i], "type", "")==post_effects.name_of(post_effects.SHADER_GRAPH) {
+			head[at] = post_effects.SHADER_GRAPH
+			head[at+4] = 0
+			push(out, json_tree.write(m.effects[i]))
+			continue
+		}
+		let s = post_settings.read(m.effects[i], "")?
+		_post_values(s, head, values, at, i*post_effects.MOST)
+		head[at+4] = len(s.issues)
+		push(out, s.text)
+		for k in s.issues { push(out, k) }
+	}
+	return out
+}
+
+// head[]: the kind, whether it is on, its least level, how many numbers. The text of the effect, then what is wrong.
+@export(nemi_fdg_post_read) fn post_read(effect, trouble: str, head: [int], values: [f32]) -> [str]! {
+	let s = post_settings.read(json_tree.read(effect)?, trouble)?
+	_post_values(s, head, values, 0, 0)
+	let out = [s.text]
+	for i in s.issues { push(out, i) }
+	return out
+}
+
+fn _post_settings(kind: int, on: bool, least: int, values: [f32], text: str) -> post_settings.Settings {
+	return post_settings.Settings { values, issues: [], text, kind, least, on }
+}
+
+// Names and values by turns, see post_settings.write.
+@export(nemi_fdg_post_write) fn post_write(kind: int, on: bool, least: int, values: [f32], text: str) -> [str] {
+	return post_settings.write(_post_settings(kind, on, least, values, text))
+}
+
+@export(nemi_fdg_post_quality) fn post_quality(name: str) -> int { return post_settings.quality(name) }
+
+@export(nemi_fdg_post_quality_name) fn post_quality_name(level: int) -> str { return post_settings.quality_name(level) }
+
+@export(nemi_fdg_post_choose) fn post_choose(values: [f32], level: int) -> str { return post_settings.choose_quality(values, level) }
+
+@export(nemi_fdg_post_plan) fn post_plan(level: int) -> post_cost.PostPlan { return post_cost.plan(level) }
+
+@export(nemi_fdg_post_rays) fn post_rays(kind: int, values: [f32], full: bool, width, height, level: int) -> post_cost.PostRays {
+	return post_cost.rays(_post_settings(kind, true, 0, values, full ? "full" : ""), width, height, level)
+}
+
+@export(nemi_fdg_post_shafts_fade) fn post_shafts_fade(x, y, w: f32) -> f32 { return post_cost.shafts_fade(x, y, w) }
+
+@export(nemi_fdg_post_lens_zoom) fn post_lens_zoom(distortion: f32) -> f32 { return post_cost.lens_zoom(distortion) }
+
+@export(nemi_fdg_post_scaled) fn post_scaled(width, height: int, scale: f32) -> post_cost.PostSize { return post_cost.scaled_size(width, height, scale) }
+
+@export(nemi_fdg_post_base) fn post_base() -> post_cost.PostWork { return post_cost.base() }
+
+@export(nemi_fdg_post_work) fn post_work(kind: int, on: bool, least: int, values: [f32], text: str, nodes, level: int, always: bool) -> post_cost.PostWork {
+	return post_cost.work(_post_settings(kind, on, least, values, text), nodes, level, always)
+}
+
+@export(nemi_fdg_post_ms) fn post_ms(work: post_cost.PostWork, width, height: int, read_ms, pass_ms: f32) -> f32 {
+	return post_cost.ms(work, width, height, read_ms, pass_ms)
+}
+
+// The name and the label of each class of devices, then its three sizes and its two times.
+@export(nemi_fdg_post_devices) fn post_devices(numbers: [int], times: [f32]) -> [str] {
+	let out: [str] = []
+	let all = post_cost.devices()
+	for i in 0..len(all) {
+		push(out, all[i].key)
+		push(out, all[i].label)
+		numbers[3*i] = all[i].width
+		numbers[3*i+1] = all[i].height
+		numbers[3*i+2] = all[i].level
+		times[2*i] = all[i].read_ms
+		times[2*i+1] = all[i].pass_ms
+	}
+	return out
+}
+
+@export(nemi_fdg_post_warning) fn post_warning(kind, least: int, values: [f32], text: str, nodes: int) -> str {
+	return post_cost.warning(_post_settings(kind, true, least, values, text), nodes)
+}
+
+// heads[]: four for each effect, as in post_read; its numbers one after another in `values`, its text and its graph in `texts`.
+@export(nemi_fdg_post_report) fn post_report(on: bool, hdr: int, heads: [int], values: [f32], texts: [str], composes: bool, passes: [int]) -> str! {
+	let items: [post_cost.Item] = []
+	var at = 0
+	for i in 0..len(heads)/4 {
+		let own = values[at..at+heads[4*i+3]]
+		at += heads[4*i+3]
+		push(items, post_cost.Item { settings: _post_settings(heads[4*i], heads[4*i+1]!=0, heads[4*i+2], own, texts[2*i]), graph: _read_tree(texts[2*i+1])? })
+	}
+	return json_tree.write(post_cost.report(on, hdr, items, composes, passes))
+}
+
+@export(nemi_fdg_post_influence) fn post_influence(zone: post_volumes.PostZone, camera: vec3, layers: int) -> f32 { return post_volumes.influence(zone, camera, layers) }
+
+@export(nemi_fdg_post_mix) fn post_mix(zones: [post_volumes.PostZone], camera: vec3, layers: int, uses: [post_volumes.PostUse], base: int, values: [f32], marks: [u8], head: [int], out: [f32]) -> [post_volumes.PostUse] {
+	return post_volumes.mix(zones, camera, layers, uses, base, values, marks, head, out)
+}
+
+// The name of each zone and what is wrong with it. again[]: whether the name stands there twice.
+@export(nemi_fdg_post_zones) fn post_zones(block, scope: str, zones: [post_volumes.PostZone], again: [int]) -> [str]! {
+	let out: [str] = []
+	let list = post_volumes.read(json_tree.part(json_tree.read(block)?, "volumes"), scope)
+	for i in 0..len(list) {
+		push(out, list[i].name)
+		push(out, list[i].trouble)
+		zones[i] = list[i].zone
+		again[i] = list[i].again ? 1 : 0
+	}
+	return out
+}
+
+@export(nemi_fdg_post_said) fn post_said(profile: str) -> [int]! { return post_volumes.said(json_tree.read(profile)?) }
+
+@export(nemi_fdg_post_new_zone) fn post_new_zone(name: str, shape: int, at: vec3) -> str! { return json_tree.write(post_volumes.made(name, shape, at)?) }
+
+// bytes[]: of all slots, then how many slots. The order of the passes; the uses and slots go to the caller, as many as there are pictures.
+@export(nemi_fdg_frame_plan) fn frame_plan_of(pictures: [frame_plan.FramePicture], names, passes: [str], links: [int], uses: [frame_plan.FrameUse], slots: [frame_plan.FrameSlot], bytes: [long]) -> [int]! {
+	let p = frame_plan.plan(pictures, names, passes, links)?
+	for i in 0..len(p.uses) { uses[i] = p.uses[i] }
+	for i in 0..len(p.slots) { slots[i] = p.slots[i] }
+	bytes[0] = p.bytes
+	bytes[1] = long(len(p.slots))
+	return p.order
+}
