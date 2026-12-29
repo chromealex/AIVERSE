@@ -2,6 +2,7 @@
 // sum was recorded with the C++ that engine/fledge/post_*.fdg replaced. `wide` scenes also have the lens of close views, traced reflections, what
 // moves by itself and a foreign program that makes pictures larger.
 #include "recorder.h"
+#include "engine/platform/Platform.h"
 #include "engine/render/Prisma.h"
 #include "engine/render/PrismaData.h"
 #include "engine/render/RtReflections.h"
@@ -304,7 +305,7 @@ int run(bool wide, int count, bool each, uint32_t want) {
     return 0;
 }
 
-int main(int argc, char** argv) {
+int nemiMain(int argc, char** argv) { // the platform layer of nemi_runtime has main()
     if (argc > 1) return run(argc > 2, std::atoi(argv[1]), true, 0);
     const int plain = run(false, 400, false, 0x8a7e0673u);
     return run(true, 400, false, 0x24bfaafcu) + plain;

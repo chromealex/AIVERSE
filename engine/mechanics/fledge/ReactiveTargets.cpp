@@ -150,7 +150,7 @@ void addReactiveRangeSystems(Simulation& sim, const std::string& prefix) {
 
 Vec2 reactiveShotSpread(uint32_t shotId, uint64_t seed) {
     const uint64_t x = nemi_fdg_plate_stray(shotId, seed);
-    const auto unit = [](uint32_t v) { return fromQ16(int64_t(v % 131073u) - 65536); };
+    const auto unit = [](uint32_t v) { return Real::fromRatio(int64_t(v % 131073u) - 65536, 65536); };
     return {unit(uint32_t(x)), unit(uint32_t(x >> 32))};
 }
 

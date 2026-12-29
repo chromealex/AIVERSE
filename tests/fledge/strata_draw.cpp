@@ -2,6 +2,7 @@
 // StrataDebugView.h). The recorded result is that of the C++ that the Fledge code took the place of: every primitive, every copy to the graphics
 // card and every line must be the same.
 #include "engine/render/StrataPortableRender.h"
+#include "engine/render/StrataGpuScene.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -313,6 +314,21 @@ static void rounds(int count) {
     }
 }
 
+// The rows of a model for the graphics card, or why there are none.
+static uint32_t packed = 0;
+static void rows(int count) {
+    std::vector<uint8_t> out;
+    for (int round = 0; round < count; ++round) {
+        Scene s = scene(1 + below(60), 1 + below(12));
+        if (!below(3)) spoil(s.asset);
+        if (!below(40)) s.asset.primitives.back().primitive = 0, s.asset.primitives.back().mesh = 0;
+        std::string error;
+        const bool good = packGpuMetadata(s.asset, out, &error);
+        packed += good;
+        add(good), add(error), add(out.data(), out.size());
+    }
+}
+
 template <class F> static void time(const char* name, int times, F&& f) {
     double best = 1e9;
     for (int round = 0; round < 7; ++round) {
@@ -327,6 +343,8 @@ static void times() {
     size_t nodes = 0;
     for (const auto& p : s.asset.primitives) nodes += p.geometry.nodes.size();
     std::printf("%zu clusters\n", nodes);
+    std::vector<uint8_t> packedRows;
+    time("rows for the card", 20, [&](int) { packGpuMetadata(s.asset, packedRows); });
     std::vector<std::vector<PortablePassView>> passes(16);
     for (auto& p : passes) p = views();
     for (const bool compact : {false, true}) {
@@ -348,6 +366,10 @@ int main(int count, char** list) {
     if (count > 1 && !std::strcmp(list[1], "time")) return times(), 0;
     rounds(count > 1 ? std::atoi(list[1]) : 400);
     std::printf("%08x: %u drawn, %u as one buffer, %u updates, %u models refused\n", hash, prepared, compacted, streamed, refused);
+    const uint32_t drawn = hash;
+    hash = 2166136261u;
+    rows(count > 1 ? std::atoi(list[1]) * 10 : 400);
+    std::printf("%08x: %u models as rows of the graphics card\n", hash, packed);
     if (count > 1) return 0;
-    return hash == 0x29bbc3c1u ? 0 : 1;
+    return drawn == 0x29bbc3c1u && hash == 0x2d5cac24u ? 0 : 1;
 }

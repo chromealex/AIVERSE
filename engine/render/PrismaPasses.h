@@ -19,6 +19,17 @@ struct PrismaRan {
 Prisma::EffectExecution prismaTold(const PrismaRan&, std::span<const gfx::PipelineHandle> pipelines, const PrismaEffect&, const std::string& traced,
                                    const std::string& foreign);
 
+// As much as the card can do in time: changes the numbers of the effect. See post_traced.govern.
+struct PrismaTracedTimes {
+    uint64_t view = 0, frame = 0;
+    double viewMs = 0, frameMs = 0;
+    int tier = 0;
+    bool hasView = false, hasFrame = false, full = false;
+};
+
+// From a picture of distances, see post_traced.paths.
+void prismaTracedPaths(const std::vector<uint8_t>& points, size_t count, float& share, float& length);
+
 struct PrismaDrawing {
     gfx::Device* device = nullptr;
     PrismaStore& store;
@@ -70,6 +81,25 @@ struct PrismaDrawing {
     };
     Lens lens(const macro::MacroFocusFrame&, const macro::MacroFocusSettings&, const PrismaPassView&, const LensAsk&, PrismaLensEye&, macro::MacroBokehGovernor&,
               void* self, bool (*program)(void*, int32_t)) const;
+
+    // Reflections with rays, see post_traced.fdg.
+    struct TracedAsk {
+        const Lighting& lighting;
+        const RtFrameResources* scene = nullptr;             // of this frame, if there is one
+        gfx::TextureHandle picture, depth, surface, weight, around;
+        int surfaceWidth = 0, surfaceHeight = 0, shineWidth = 0, shineHeight = 0, turn = 0;
+        float cornerRadius = 1;
+        bool governorOff = false, deviceOff = false, full = false, screen = false;
+    };
+    struct Traced {
+        gfx::TextureHandle picture;                          // none: nothing was drawn
+        int width = 0, height = 0, samples = 0, bounces = 0, askedBounces = 0, smoothPasses = 0, kernels = 0, lights = 0;
+        bool scene = false, traced = false, mixed = false, together = false, smoothed = false, reset = false, fallsBack = false, glass = false, corners = false,
+             shadows = false;
+        std::string why, whyNoisy;
+    };
+    Traced traced(const PrismaEffect&, const PrismaEffect& screen, const PrismaPassView&, const TracedAsk&, std::map<uint64_t, Prisma::RtView>&, uint64_t view, RtReflectionPass&,
+                  RtDenoisePass&, void* self, bool (*program)(void*, int32_t)) const;
 
     struct Ending {
         int width = 1, height = 1, outWidth = 1, outHeight = 1;   // of the picture that is made, of what the caller draws into

@@ -53,6 +53,8 @@
 #include "UiOps.h"
 #include "WaterOps.h"
 #include "WorldPersistenceOps.h"
+#include "LightBakeOps.h"
+#include "ShaderGraphOps.h"
 #include "XrOps.h"
 #include "apps/editor/fledge/EditorOps.h"
 
@@ -166,6 +168,9 @@ Json find(Workspace& ws, const std::string& what, Json with, const Json& params)
     if (what == "pulse") return askPulse(ws, with);
     if (auto answer = projectAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = fxAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = fxFileAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = bakeAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = shaderAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = uiAnswer(what, with)) return *std::move(answer);
     if (auto answer = soundAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = speechAnswer(ws, what, with)) return *std::move(answer);

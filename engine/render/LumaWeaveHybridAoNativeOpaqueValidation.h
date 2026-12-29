@@ -89,31 +89,9 @@ inline gfx::ComputeHandle createHybridAoNativeOpaqueQuery(gfx::Device& d){
  desc.localSizeX=64;desc.localSizeY=1;return d.createCompute(desc);
 #endif
 }
-inline bool dispatchHybridAoNativeOpaqueQuery(gfx::Device& d,gfx::ComputeHandle pipeline,
+bool dispatchHybridAoNativeOpaqueQuery(gfx::Device& d,gfx::ComputeHandle pipeline,
  const HybridAoNativeOpaquePublication& scene,uint64_t world,uint64_t token,
- HybridLightingBuffer rays,HybridLightingBuffer hits,uint32_t count,uint64_t workBudget){
- const uint64_t fence=d.gpuSubmissionFence();
- const auto backend=d.info().backend;
- gfx::AccelStructureInfo info{};
- if(!pipeline.valid()||!d.gpuHealthy()||!d.supportsCompute()||!d.info().rayTracing||!d.info().rayTracingHardware||
-    (backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan)||!count||count>workBudget||fence<=d.gpuCompletedFence()||
-    !scene.matches(world,token,fence)||!d.accelInfo(scene.tlas,info)||!info.topLevel||!info.buildFence||info.buildFence>fence||
-    (info.state!=gfx::AccelState::Encoded&&info.state!=gfx::AccelState::Built)||info.primitives!=scene.instances||
-    !hybridAoNativeCheckBuffer(d,rays,uint64_t(count)*32)||!hybridAoNativeCheckBuffer(d,hits,uint64_t(count)*32)||
-    !hybridAoNativeCheckBuffer(d,scene.globalValidity,4))return false;
- const HybridLightingBuffer all[]={rays,hits,scene.globalValidity,scene.validity};
- for(unsigned i=0;i<4;++i)for(unsigned j=0;j<i;++j)if(all[i].handle.id==all[j].handle.id)return false;
- if(!d.beginCompute(pipeline))return false;
- bool encoded=false;
- {
-  struct End{gfx::Device& d;~End(){d.endCompute();}} end{d};
-  d.setComputeBuffer(0,rays.handle);d.setComputeBuffer(1,hits.handle);d.setComputeBuffer(2,scene.globalValidity.handle);
-  const uint32_t u[]={count,uint32_t(gfx::kAccelMaskOpaque),scene.instances,scene.triangles};
-  d.setComputeUniforms(u,sizeof u);
-  encoded=d.bindComputeAccel(backend==gfx::Backend::Metal?1:0,scene.tlas)&&d.dispatchChecked(count);
- }
- return encoded&&d.gpuHealthy()&&d.gpuSubmissionFence()==fence;
-}
+ HybridLightingBuffer rays,HybridLightingBuffer hits,uint32_t count,uint64_t workBudget);
 // Hardware candidate vs the independently conservative software traversal
 // of the SAME rays. An accepted candidate copies the software evidence
 // exactly (including distance). This is an image/evidence validation path,
@@ -121,11 +99,6 @@ inline bool dispatchHybridAoNativeOpaqueQuery(gfx::Device& d,gfx::ComputeHandle 
 // Unknown reference never becomes known. Known disagreement sets conflict;
 // unavailable/invalid native coverage remains unknown. The caller retains
 // the independent reference for fallback; no second HDR application.
-struct alignas(16) HybridAoNativeOpaqueCompareParams {
- uint32_t counts[4]{}; // rays, instances, unique triangles, reserved
- float settings[4]{}; // distance guard, maximum distance discrepancy, barycentric guard, reserved
-};
-static_assert(sizeof(HybridAoNativeOpaqueCompareParams)==32);
 inline gfx::ComputeHandle createHybridAoNativeOpaqueCompare(gfx::Device& d){
  if(!hybridAoComputeBackend(d,5))return {};
  return compute::createPipeline(d,compute::ao_hardware::compare(),"Native AO software concordance");
@@ -133,50 +106,8 @@ inline gfx::ComputeHandle createHybridAoNativeOpaqueCompare(gfx::Device& d){
 struct HybridAoNativeOpaqueValidationBuffers {
  HybridLightingBuffer rays{},hits{},reference{},accepted{};
 };
-inline bool validateHybridAoNativeOpaqueBuffers(gfx::Device& d,const HybridAoNativeOpaquePublication& native,
- const HybridAoSoftwareScene& software,const HybridAoNativeOpaqueValidationBuffers& b,uint32_t count){
- const HybridLightingBuffer all[]={b.rays,b.hits,b.reference,b.accepted,native.globalValidity,native.validity,
-                                   software.triangles,software.nodes,software.instances};
- const uint64_t n=uint64_t(count)*32;
- const uint64_t sizes[]={n,n,n,n,4,uint64_t(native.triangles)*4,uint64_t(software.triangleCount)*48,
-                        uint64_t(software.nodeCount)*48,uint64_t(software.instanceCount)*64};
- for(unsigned i=0;i<9;++i){
-  if(!hybridAoNativeCheckBuffer(d,all[i],sizes[i]))return false;
-  for(unsigned j=0;j<i;++j)if(all[i].handle.id==all[j].handle.id)return false;
- }
- return true;
-}
-inline bool encodeHybridAoNativeOpaqueValidation(gfx::Device& d,
+bool encodeHybridAoNativeOpaqueValidation(gfx::Device& d,
  gfx::ComputeHandle query,gfx::ComputeHandle softwareTrace,gfx::ComputeHandle compare,
  const HybridAoNativeOpaquePublication& native,const HybridAoSoftwareScene& software,uint64_t token,
- const HybridAoNativeOpaqueValidationBuffers& b,uint32_t count,float error,float tolerance,uint64_t workBudget){
- const uint64_t fence=d.gpuSubmissionFence();
- if(!query.valid()||!softwareTrace.valid()||!compare.valid()||!count||
-    !native.matches(software.sourceId,token,fence)||software.sourceGeometryRevision!=native.geometryRevision||
-    !software.matchesView(token,fence)||software.historySource!=5||software.cutout()||software.transmission()||
-    !fence||fence<=d.gpuCompletedFence()||!d.gpuHealthy()||!d.info().rayTracingHardware||
-    !(error>=software.distanceError&&error<=1e6f&&tolerance>=0&&tolerance<=1e6f))return false;
- for(float x:software.origin)if(x!=0.f)return false;
- // Logical units: full reference traversal plus query and concordance.
- const uint64_t perRay=software.visitWork()*software.maxVisits;
- if(uint64_t(count)>workBudget/(perRay+2)||
-    !validateHybridAoNativeOpaqueBuffers(d,native,software,b,count))return false;
- // Reference remains independently usable if the optional query/comparison
- // fails later. No resource may be released until this fence is complete.
- if(!dispatchHybridAoSoftwareTrace(d,softwareTrace,software,b.rays,b.reference,count,error,tolerance,
-       uint64_t(count)*perRay)||!d.gpuHealthy()||d.gpuSubmissionFence()!=fence)return false;
- if(!dispatchHybridAoNativeOpaqueQuery(d,query,native,software.sourceId,token,b.rays,b.hits,count,count))return false;
- HybridAoNativeOpaqueCompareParams u{{count,native.instances,native.triangles,0},
-     {error,tolerance,software.barycentricGuard,0}};
- if(!d.beginCompute(compare))return false;
- bool encoded=false;
- {
-  struct End{gfx::Device& d;~End(){d.endCompute();}} end{d};
-  d.setComputeBuffer(0,b.rays.handle);d.setComputeBuffer(1,b.hits.handle);
-  d.setComputeBuffer(2,b.reference.handle);d.setComputeBuffer(3,native.globalValidity.handle);
-  d.setComputeBuffer(4,b.accepted.handle);d.setComputeUniforms(&u,sizeof u);
-  encoded=d.dispatchChecked(count);
- }
- return encoded&&d.gpuHealthy()&&d.gpuSubmissionFence()==fence;
-}
+ const HybridAoNativeOpaqueValidationBuffers& b,uint32_t count,float error,float tolerance,uint64_t workBudget);
 }

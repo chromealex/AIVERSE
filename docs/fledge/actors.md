@@ -56,3 +56,12 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
   squares are left out of the shadows; `wind_sway.fdg`: the numbers that the shaders of the wind get) is the same to the bit in 6000 frames with wrong trees
   among them, 60,000 winds and 4000 lists of squares (`tests/fledge/forest_draw.cpp`). 2000 trees with parts that the card bends take 268 instead of 298.
   Slower: 2000 trees with branches 1594 instead of 1317, 2000 cards 513 instead of 462, the wind of one crown 0.021 instead of 0.016.
+- What a large ground has to do when it changes or the eye moves (`ground_tasks.fdg`: tiles that a change touches, tiles to build now or later, IDs kept
+  for fine snow, the highest and lowest point of a tile and the box around it, grass near the eye) is the same to the bit in 90,000 random cases with wrong
+  ones among them (`tests/fledge/ground_tasks.cpp`). Slower: a change on 256 tiles 2.8 instead of 0.6, a step of the eye over 256 tiles 36 instead of 14,
+  400 pieces of grass 20 instead of 5, the heights of a tile 10 instead of 2.6 (each height is a call).
+- People whom the computer leads through a house (`house_walker.fdg`: doors, stairs and lifts of generated houses; `house_rider.fdg`: a lift that somebody
+  made) ask the same questions in the same order in 6000 random lives, 420,000 steps in all. The same to the bit are also news about changed houses,
+  linked rooms, cells of a map that a change touches (`house_links.fdg`), ground to stand on (`house_ground.fdg`), pieces of a house and what stays up
+  (`house_damage.fdg`), cabins of lifts and the corners of models (`lift_frame.fdg`), all in `tests/fledge/house_people.cpp`. A step of a walker takes
+  1.7 instead of 1.8. Slower: a step of a rider 0.31 instead of 0.27, news to eight owners 0.14 instead of 0.10, a house to break 7.4 instead of 7.0.

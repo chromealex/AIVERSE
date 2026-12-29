@@ -4,6 +4,8 @@
 #pragma once
 #include "WorldProcessGravity.h"
 #include "engine/core/FixedMath.h"
+#include "engine/fledge/InPlace.h"
+#include "engine/fledge/PlanetSites.h"
 #include "engine/sim/CommonComponents.h"
 #include <array>
 
@@ -34,14 +36,9 @@ inline std::optional<SurfaceGrainCell> sampleValidated(
         const SurfaceFieldPlacement& placement,
         const lib::worldprocess::SurfaceFrame& frame,uint16_t x,uint16_t row){
     const auto radius=surface.bodies[size_t(frame.body)].radius;
-    if(radius <= Real{}||Real::fromRatio(int64_t(field.width)*placement.cellSizeCm,200)>=
-        radius*spatial::kFxTwoPi/4)return {};
-    const auto offset=Real::fromRatio(
-        (int64_t(2)*x+1-field.width)*placement.cellSizeCm,200);
-    const auto turns=offset/(radius*spatial::kFxTwoPi);
-    // One local patch must not wrap around the body or reach its antipode.
-    if(fxAbs(turns)>=Real::fromRatio(1,4))return {};
-    const auto direction=fxNormalize(frame.up*fxCosTurns(turns)+frame.east*fxSinTurns(turns));
+    const std::array<Real,6> way{frame.up.x,frame.up.y,frame.up.z,frame.east.x,frame.east.y,frame.east.z};
+    Vec3 direction;
+    if(!fledge::sectionColumn<Real>(way,radius,{field.width,placement.cellSizeCm},x,fledge::inPlace<Real,3>(direction)))return {};
     const auto ground=surface.project(game::Surface::anchor(frame.body)+direction*radius);
     const auto height=Real::fromRatio(
         int64_t(2)*placement.bottomClearanceCm+

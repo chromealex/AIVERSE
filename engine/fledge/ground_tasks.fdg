@@ -1,0 +1,250 @@
+// What a large ground has to do when it changes or the eye moves (engine/world/TerraWeaveTerrainRuntime.h): which tiles are built again, which wait
+// until somebody needs them, which grass grows near the eye, how high a tile reaches for shadows, whether tiles with snow get their names.
+//
+// Tiles are pairs or triples of whole numbers in order; a tile is `metres` wide.
+//
+// GPU-TWIN: exempt. Lists of a few hundred tiles, looked at when something changed.
+
+const _METRE: long = 100
+
+fn _down(v, by: long) -> long = v/by-(v%by<0 ? 1 : 0)
+
+// Which of the tiles (x and z of each) one of the rectangles touches. With `edges` a common edge is enough. With `step` a tile counts as far as the
+// points of a lattice reach that it is made of.
+fn touched(tiles: [int], metres, step: int, rects: [long], edges: bool) -> [int] {
+	let out: [int] = []
+	let wide = metres*_METRE
+	for t in 0..len(tiles)/2 {
+		var x0 = tiles[2*t]*wide
+		var z0 = tiles[2*t+1]*wide
+		var x1 = x0+wide
+		var z1 = z0+wide
+		if step>0 {
+			let s = long(step)
+			x0 = _down(x0, s)*s
+			z0 = _down(z0, s)*s
+			x1 = (_down(x1, s)+1)*s
+			z1 = (_down(z1, s)+1)*s
+		}
+		for i in 0..len(rects)/4 {
+			let r = 4*i
+			let hit = edges ? x0<=rects[r+2]&&x1>=rects[r]&&z0<=rects[r+3]&&z1>=rects[r+1] : x0<rects[r+2]&&x1>rects[r]&&z0<rects[r+3]&&z1>rects[r+1]
+			if hit {
+				push(out, t)
+				break
+			}
+		}
+	}
+	return out
+}
+
+value struct _Grass {
+	far, key: u64
+	at: int
+}
+
+fn _nearer(a, b: _Grass) -> bool = a.far!=b.far ? a.far<b.far : a.key<b.key
+
+// The pieces of grass in an area, those next to its middle first, `most` at most. `boxes` has their low and high sides.
+fn grass_near(boxes: [long], keys: [u64], area: [long], most: int) -> [int] {
+	let cx = area[0]+(area[2]-area[0])/2
+	let cz = area[1]+(area[3]-area[1])/2
+	let near: [_Grass] = []
+	for i in 0..len(keys) {
+		let x0 = boxes[4*i]
+		let z0 = boxes[4*i+1]
+		let x1 = boxes[4*i+2]
+		let z1 = boxes[4*i+3]
+		if x0>=area[2]||x1<=area[0]||z0>=area[3]||z1<=area[1] { continue }
+		let dx = x0+(x1-x0)/2-cx
+		let dz = z0+(z1-z0)/2-cz
+		push(near, _Grass { far: u64(dx*dx)+u64(dz*dz), key: keys[i], at: i })
+	}
+	sort_by(near, _nearer)
+	let out: [int] = []
+	for i in 0..min(most, len(near)) { push(out, near[i].at) }
+	return out
+}
+
+fn _tile_before(a: [long], i: int, b: [long], j: int) -> bool {
+	if a[i]!=b[j] { return a[i]<b[j] }
+	return a[i+1]!=b[j+1] ? a[i+1]<b[j+1] : a[i+2]<b[j+2]
+}
+
+// Where the tile that begins at `rows[at]` is in `list`, or -1. `list` has rows of `width` in order.
+fn _find(list: [long], width: int, rows: [long], at: int) -> int {
+	var low = 0
+	var high = len(list)/width
+	while low<high {
+		let m = (low+high)/2
+		if _tile_before(list, m*width, rows, at) { low = m+1 } else { high = m }
+	}
+	return low*width<len(list)&&!_tile_before(rows, at, list, low*width) ? low*width : -1
+}
+
+fn _put(to, from: [long], at: int, revision: long, kind: int) {
+	for k in 0..3 { push(to, from[at+k]) }
+	push(to, revision)
+	push(to, kind)
+}
+
+// Rows of `queue`: tile, revision, kind.
+const BUILT = 0
+const PARKED = 1
+
+// Tiles that wait to be built when `needed` changes. One that nobody needs leaves the list, so that it holds up nobody; if its old form is still there,
+// it is kept apart until it is needed again. One that is new begins with revision `now`. `waiting` and `parked` have the revision behind the tile.
+fn queue(needed, here, waiting, parked: [long], now: long) -> [long] {
+	let out: [long] = []
+	for i in 0..len(waiting)/4 {
+		let w = 4*i
+		if _find(needed, 3, waiting, w)>=0 {
+			_put(out, waiting, w, waiting[w+3], BUILT)
+			continue
+		}
+		if _find(here, 3, waiting, w)<0 { continue }
+		let old = _find(parked, 4, waiting, w)
+		_put(out, waiting, w, old>=0 ? max(parked[old+3], waiting[w+3]) : waiting[w+3], PARKED)
+	}
+	for i in 0..len(needed)/3 {
+		let n = 3*i
+		if _find(waiting, 4, needed, n)>=0 { continue }
+		if _find(here, 3, needed, n)<0 {
+			_put(out, needed, n, now, BUILT)
+			continue
+		}
+		let old = _find(parked, 4, needed, n)
+		if old>=0 { _put(out, needed, n, parked[old+3], BUILT) }
+	}
+	for i in 0..len(parked)/4 {
+		let p = 4*i
+		if _find(needed, 3, parked, p)<0&&(_find(waiting, 4, parked, p)<0||_find(here, 3, parked, p)<0) { _put(out, parked, p, parked[p+3], PARKED) }
+	}
+	return out
+}
+
+const FINE = 0
+const MANY_TRIANGLES = 1
+const BAD_NAMES = 2 // of the things one bumps into
+const OTHER_NAMES = 3 // than the tile has now
+const TAKEN = 4 // by somebody else
+const MANY_LEFT = 5 // triangles of tiles that are still there
+const NAMES_MEET = 6
+
+const _TRIANGLES: long = 4000000
+const _ALL_NAMES: long = 4294967296
+const _TILE = 6
+
+// Can tiles with fine snow have the names that are kept for them? A row for each, first all that are needed: first name, triangles, the first name and
+// the number it has now (or -1 and 0), 1 if it may be there at all, 1 if it is needed. `from` gives the first name from there on that is in use, or -1.
+fn names_fine(rows: [long], each: long, from: fn(long) -> long) -> int {
+	var all_: long = 0
+	let starts: [long] = []
+	for i in 0..len(rows)/_TILE {
+		let r = _TILE*i
+		let start = rows[r]
+		let has = rows[r+3]
+		if rows[r+5]!=0 {
+			let high = max(rows[r+1], has)
+			if rows[r+1]==0||high>each||all_+high>_TRIANGLES { return MANY_TRIANGLES }
+			all_ += high
+		}
+		let end = start+each
+		if start==0||end>_ALL_NAMES||rows[r+4]==0||any(starts, s => s==start) { return BAD_NAMES }
+		push(starts, start)
+		if rows[r+2]>=0&&(rows[r+2]!=start||has>each) { return OTHER_NAMES }
+		if start+has<end {
+			let other = from(start+has)
+			if other>=0&&other<end { return TAKEN }
+		}
+		if rows[r+5]==0 {
+			if all_+has>_TRIANGLES { return MANY_LEFT }
+			all_ += has
+		}
+	}
+	sort(starts)
+	return all(range(1, len(starts)), i => starts[i]>=starts[i-1]+each) ? FINE : NAMES_MEET
+}
+
+// The lowest and the highest point of the lattice a tile is made of, to `out`. Gives how many there are, or -1 if that is more than `most`.
+fn heights(x, z: long, metres, step: int, most: long, out: [int], ask: fn(long, long) -> int) -> long {
+	let wide = metres*_METRE
+	let x0 = _down(x*wide, step)
+	let x1 = _down(x*wide+wide, step)+1
+	let z0 = _down(z*wide, step)
+	let z1 = _down(z*wide+wide, step)+1
+	let count = (x1-x0+1)*(z1-z0+1)
+	if count>most { return -1 }
+	out[0] = 2147483647
+	out[1] = -2147483648
+	for j in z0..z1+1 {
+		for i in x0..x1+1 {
+			let h = ask(i, j)
+			out[0] = min(out[0], h)
+			out[1] = max(out[1], h)
+		}
+	}
+	return count
+}
+
+const _ROOM: f32 = 0.05 // for what is lost where numbers are rounded
+
+// The box around a tile in metres from the origin of the picture.
+fn box(x, z: long, metres, low, high: int, from: [long], out: [f32]) {
+	let wide = metres*_METRE
+	out[0] = f32(x*wide-from[0])*f32(0.01)-_ROOM
+	out[1] = f32(low-from[1])*f32(0.01)-_ROOM
+	out[2] = f32(z*wide-from[2])*f32(0.01)-_ROOM
+	out[3] = f32(x*wide+wide-from[0])*f32(0.01)+_ROOM
+	out[4] = f32(high-from[1])*f32(0.01)+_ROOM
+	out[5] = f32(z*wide+wide-from[2])*f32(0.01)+_ROOM
+}
+
+const CHANGE = 9 // tile, rectangle, revision, epoch
+
+// Adds what changed on tiles that are gone to what nobody has fetched yet. The same rectangle of the same tile stays one: the later epoch counts, even if
+// its revision is older, and within an epoch the later revision.
+fn changes(kept, more: [long]) -> [long] {
+	let out = copy(kept)
+	for i in 0..len(more)/CHANGE {
+		let m = CHANGE*i
+		var k = 0
+		while k<len(out)&&!all(range(0, 7), a => out[k+a]==more[m+a]) { k += CHANGE }
+		if k==len(out) {
+			for a in 0..CHANGE { push(out, more[m+a]) }
+		} else if more[m+8]>out[k+8] {
+			out[k+7] = more[m+7]
+			out[k+8] = more[m+8]
+		} else if more[m+8]==out[k+8] { out[k+7] = max(out[k+7], more[m+7]) }
+	}
+	return out
+}
+
+test "tiles that a change touches" {
+	let tiles: [int] = [0, 0, 1, 0, -1, 0]
+	let rect: [long] = [100, 0, 150, 50]
+	assert len(touched(tiles, 1, 0, rect, true))==2&&len(touched(tiles, 1, 0, rect, false))==1&&len(touched(tiles, 1, 30, rect, true))==2
+}
+
+test "a tile that nobody needs waits apart" {
+	let a: [long] = [1, 0, 0]
+	let out = queue([], a, [1, 0, 0, 7], [], 9)
+	assert len(out)==5&&out[3]==7&&out[4]==PARKED
+	let back = queue(a, a, [], [1, 0, 0, 7], 9)
+	assert len(back)==5&&back[3]==7&&back[4]==BUILT
+	let fresh = queue(a, [], [], [], 9)
+	assert len(fresh)==5&&fresh[3]==9
+}
+
+test "names of tiles" {
+	assert names_fine([1, 10, -1, 0, 1, 1, 11, 10, -1, 0, 1, 1], 10, n => -1)==FINE
+	assert names_fine([1, 10, -1, 0, 1, 1, 10, 10, -1, 0, 1, 1], 10, n => -1)==NAMES_MEET
+	assert names_fine([1, 10, -1, 0, 1, 1], 10, n => n+3)==TAKEN
+}
+
+test "changes of tiles that are gone" {
+	let one: [long] = [0, 0, 0, 1, 1, 2, 2, 9, 1]
+	let two: [long] = [0, 0, 0, 1, 1, 2, 2, 5, 2, 0, 0, 1, 1, 1, 2, 2, 5, 2]
+	let all_ = changes(one, two)
+	assert len(all_)==18&&all_[7]==5&&all_[8]==2
+}

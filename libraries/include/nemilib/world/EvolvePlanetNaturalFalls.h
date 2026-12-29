@@ -3,6 +3,9 @@
 #pragma once
 #include "engine/world/EvolvePlanetDeadwood.h"
 #include "engine/world/PlanetConsequenceOwner.h"
+#include "engine/fledge/InPlace.h"
+#include "engine/fledge/PlanetSites.h"
+#include <array>
 namespace nemi::evolve {
 // Opt-in policy: standing dead wood topples once it reaches the configured
 // remaining mass fraction. Fully spent wood needs no physical consequence.
@@ -33,10 +36,7 @@ inline std::optional<PlanetRootSupportOutcome> reconcilePlanetNaturalFalls(
             const auto it=std::lower_bound(wood->ledger.logs.begin(),wood->ledger.logs.end(),history.id,
                 [](const auto& record,auto id){return record.id<id;});
             if(it==wood->ledger.logs.end()||it->id!=history.id||!it->remainingUnits||!it->initialUnits)continue;
-            // Exact threshold without multiplying a potentially large uint64.
-            const uint64_t limit=(it->initialUnits/1000)*remainingThreshold+
-                (it->initialUnits%1000)*remainingThreshold/1000;
-            if(it->remainingUnits>limit)continue;
+            if(!fledge::woodSpent(it->initialUnits,it->remainingUnits,remainingThreshold))continue;
             const auto& binding=*bindings.at(history.id);
             const auto frame=wp::surfaceFrame(&surface,binding.plantedPosition);
             if(!frame||surface.bodies[size_t(frame->body)].id!=binding.bodyId)return {};
@@ -47,13 +47,9 @@ inline std::optional<PlanetRootSupportOutcome> reconcilePlanetNaturalFalls(
             // Prefer actual tangential acceleration. Symmetric/radial/zero
             // gravity leaves zero direction for the existing stable azimuth.
             const auto gravity=physis::gravityAt(world,binding.plantedPosition);
-            const auto tangent=gravity-frame->up*gravity.dot(frame->up);
-            state.fallDirectionXPermille=state.fallDirectionZPermille=0;
-            if(tangent.lengthSq()>Real::fromRatio(1,10000)){
-                const auto direction=fxNormalize(tangent);
-                state.fallDirectionXPermille=int32_t(std::clamp<int64_t>((direction.dot(frame->east)*1000).toInt(),-1000,1000));
-                state.fallDirectionZPermille=int32_t(std::clamp<int64_t>((direction.dot(frame->south)*1000).toInt(),-1000,1000));
-            }
+            const std::array<Vec3,3> axes{frame->up,frame->east,frame->south};std::array<int64_t,2> lean;
+            fledge::treeLeans<Real>(fledge::inPlace<const Real,3>(gravity),fledge::inPlace<const Real,9>(axes),lean);
+            state.fallDirectionXPermille=int32_t(lean[0]);state.fallDirectionZPermille=int32_t(lean[1]);
             candidates.emplace(history.id,state);
         }
         if(candidates.empty())return result;
@@ -109,14 +105,10 @@ inline bool deliverPlanetForestCapsule(World& world,const game::Surface& surface
     return evolve::commitPlanetPlantFall(world,fall,tick,[&](World& staged,const auto& event){
         const auto frame=surfaceFrame(&surface,event.plantedPosition);
         if(!frame||surface.bodies[size_t(frame->body)].id!=event.bodyId)return false;
-        const auto tangent=event.tangentDirection-frame->up*event.tangentDirection.dot(frame->up);
-        if(tangent.lengthSq()<=Real::fromRatio(1,10000))return false;
-        const auto heading=fxNormalize(tangent);
-        // Small deterministic lean, not a synthesized velocity or gravity solver.
-        const auto up=fxNormalize(frame->up+heading*Real::fromRatio(1,8));
-        const auto forward=fxNormalize(heading-up*heading.dot(up));
-        const auto right=fxNormalize(fxCross(up,forward));
-        const auto rotation=fxQuaternionFromBasis({right,up,forward});
+        std::array<Vec3,3> axes; // right, up, forward: a small lean, no made up velocity and no solver for gravity
+        if(!fledge::trunkFrame<Real>(fledge::inPlace<const Real,3>(frame->up),fledge::inPlace<const Real,3>(event.tangentDirection),fledge::inPlace<Real,9>(axes)))return false;
+        const auto up=axes[1];
+        const auto rotation=fxQuaternionFromBasis({axes[0],up,axes[2]});
         if(!rotation)return false;
         ConsequenceBody body;body.key=consequenceKey(event);body.body=event.bodyId;
         body.shape=ConsequenceShape::Capsule;body.dimensions={recipe.radius,recipe.halfHeight,recipe.radius};

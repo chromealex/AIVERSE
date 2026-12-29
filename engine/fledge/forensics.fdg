@@ -1,0 +1,73 @@
+// SOCIETY: who had a thing, and what witnesses say about it (nemilib/world/SocietyForensics.h). Entities are packed numbers: gen, then index.
+
+const MOST = 16 // transfers and claims of a thing
+const NEVER = 4294967295
+const NOBODY = 4294967295 // the index of no entity
+const MOST_LEVEL = 1000000
+
+// How a thing went from hand to hand.
+const T_ID = 0
+const T_TICK = 1
+const T_FROM = 2
+const T_TO = 3
+const T_ACTOR = 4
+const T_CELL = 5
+const T_KIND = 6
+const T_FOOT = 7
+const T_SCENT = 8
+const T_REST = 9
+const TRANSFER = 10
+
+// What a witness says.
+const C_TOPIC = 0
+const C_CASE = 1 // the id of a transfer
+const C_WITNESS = 2
+const C_SUSPECT = 3
+const C_KIND = 4
+const C_HAD = 5 // ticks that the suspect had
+const C_NEEDED = 6 // ticks that the way takes at least
+const CLAIM = 7
+
+const ACCUSES = 0
+const NO_ACCESS = 1
+const ALIBI = 2
+
+fn _someone(e: long) -> bool = (e&NOBODY)!=NOBODY
+fn _level(v: long) -> bool = v>=0&&v<=MOST_LEVEL
+
+// Whether `t` can come after the `many` transfers so far, of which `last` is the last.
+fn sound_transfer(t: [long], many: int, last: [long]) -> bool {
+	if many>=MOST||t[T_ID]==0||t[T_TICK]==NEVER||!_someone(t[T_FROM])||!_someone(t[T_TO])||t[T_FROM]==t[T_TO]||!_someone(t[T_ACTOR])||!_someone(t[T_CELL]) { return false }
+	if t[T_KIND]>2||!_level(t[T_FOOT])||!_level(t[T_SCENT])||!_level(t[T_REST]) { return false }
+	return many==0||u64(t[T_ID])>u64(last[T_ID])&&t[T_TICK]>=last[T_TICK]&&t[T_FROM]==last[T_TO]
+}
+
+// Whether `c` can come after the claims so far; `cases`: the ids of the transfers.
+fn sound_claim(cases, claims, c: [long]) -> bool {
+	let topic = u64(c[C_TOPIC])
+	if len(cases)>MOST||len(claims)>=MOST*CLAIM||topic==0||(topic&(topic-1))!=0||!_someone(c[C_WITNESS])||!_someone(c[C_SUSPECT])||c[C_KIND]>ALIBI { return false }
+	var known = false
+	for id in cases { if id==c[C_CASE] { known = true } }
+	if !known { return false }
+	for i in 0..len(claims)/CLAIM {
+		let o = CLAIM*i
+		if claims[o]==c[C_TOPIC]||claims[o+C_CASE]==c[C_CASE]&&claims[o+C_SUSPECT]==c[C_SUSPECT]&&claims[o+C_WITNESS]==c[C_WITNESS] { return false }
+	}
+	return true
+}
+
+// What someone who knows the topics `known` can count about a case: accusations, and 256 for each claim that speaks against them.
+fn counted(claims: [long], id, suspect, known: long) -> int {
+	var sum = 0
+	for i in 0..len(claims)/CLAIM {
+		let o = CLAIM*i
+		if claims[o+C_CASE]!=id||claims[o+C_SUSPECT]!=suspect||(known&claims[o])==0 { continue }
+		let kind = claims[o+C_KIND]
+		if kind==ACCUSES { sum += 1 }
+		if kind==NO_ACCESS||kind==ALIBI&&claims[o+C_NEEDED]>claims[o+C_HAD] { sum += 256 }
+	}
+	return sum
+}
+
+// Thousandths, no probability: a lone accusation gives 500.
+fn support(accusations, against: int) -> int = 1000*accusations/(1+accusations+against)

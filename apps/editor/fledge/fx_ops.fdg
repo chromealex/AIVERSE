@@ -7,7 +7,7 @@ use ops
 
 const _BINDINGS = "fx/fx.json"
 
-fn _is_name(s: str) -> bool {
+fn is_name(s: str) -> bool {
 	if len(s)<1||len(s)>48 { return false }
 	for c in s { if !(c>='a'&&c<='z'||c>='0'&&c<='9'||c=='_') { return false } }
 	return true
@@ -15,7 +15,7 @@ fn _is_name(s: str) -> bool {
 
 fn _name(a: ops.Ask, key: str) -> str! {
 	let name = ops.text_param(a, key, "")
-	if !_is_name(name) { fail("'"+key+"' must be an effect name: a-z, 0-9, _ (got '"+name+"')") }
+	if !is_name(name) { fail("'"+key+"' must be an effect name: a-z, 0-9, _ (got '"+name+"')") }
 	return name
 }
 
