@@ -4,12 +4,14 @@ use game/actor_bots
 use game/actor_gear
 use game/actor_modes
 use game/actor_people
+use game/actor_regions
 use game/actor_rules
 use game/actor_standing
 use game/actor_vehicles
 use game/game
 use game/host_systems
 use game/num
+use game/pairs
 use game/pools
 use game/projectile_data
 use game/projectile_program
@@ -116,6 +118,7 @@ struct Host {
 	rides: actor_vehicles.Rides // cars with a type, and the race
 	minds: actor_bots.Bots? // players of the computer that think
 	modes: actor_modes.Modes? // ways of moving
+	regions: actor_regions.Regions? // of a large world: who owns what, and what sleeps
 	pace: [long] // of the last tick: its number, bots near, farther and far from players, thoughts, thoughts put off
 }
 
@@ -191,7 +194,13 @@ fn throw(h: Host, s: Shot) {
 	pools.put(h.shots, pools.born(h.g.living), s)
 }
 
-fn lay(h: Host, t: Lying) { pools.put(h.things, pools.born(h.g.living), t) }
+fn blank_thing() -> Lying = Lying { id: 0, pos: vec.new_v3(), kind: 0, count: 1, ammo: 0, reserve: 0, extras: 0 }
+
+fn lay(h: Host, t: Lying) {
+	let e = pools.born(h.g.living)
+	pools.put(h.things, e, t)
+	actor_regions.mark(h, e, actor_regions.SPAWNED)
+}
 
 fn end_shot(h: Host, e: pools.Entity) {
 	pools.drop(h.shots, e)
@@ -199,6 +208,7 @@ fn end_shot(h: Host, e: pools.Entity) {
 }
 
 fn end_thing(h: Host, e: pools.Entity) {
+	actor_regions.mark(h, e, actor_regions.RETIRED)
 	pools.drop(h.things, e)
 	pools.gone(h.g.living, e)
 }
@@ -217,6 +227,34 @@ fn park(h: Host, pos: vec.V3, speed: num.Num) {
 	c.w[r*m.CAR4+m.C_HEALTH] = CAR_HEALTH
 	actor_people.put(c.n, r*m.CAR+m.C_AT, pos)
 	c.n[r*m.CAR+m.C_SPEED] = speed
+}
+
+fn _car_part(c: Cars, r: int) -> Cars =
+	Cars { owner: [c.owner[r]], n: c.n[r*m.CAR..(r+1)*m.CAR], w: c.w[r*m.CAR4..(r+1)*m.CAR4], b: c.b[r*m.CAR1..(r+1)*m.CAR1] }
+
+fn blank_car() -> Cars = Cars { owner: [pools.nobody()], n: array(m.CAR, num.zero()), w: array(m.CAR4, 0), b: array(m.CAR1, 0) }
+
+// Takes a car out of the match, the last one gets its row; and puts it back.
+fn take_car(h: Host, r: int) -> Cars {
+	let c = h.cars
+	let out = _car_part(c, r)
+	let last = len(c.owner)-1
+	c.owner[r] = c.owner[last]
+	for i in 0..m.CAR { c.n[r*m.CAR+i] = c.n[last*m.CAR+i] }
+	for i in 0..m.CAR4 { c.w[r*m.CAR4+i] = c.w[last*m.CAR4+i] }
+	for i in 0..m.CAR1 { c.b[r*m.CAR1+i] = c.b[last*m.CAR1+i] }
+	pop(c.owner)
+	for _ in 0..m.CAR { pop(c.n) }
+	for _ in 0..m.CAR4 { pop(c.w) }
+	for _ in 0..m.CAR1 { pop(c.b) }
+	return out
+}
+
+fn bring_car(h: Host, one: Cars) {
+	push(h.cars.owner, one.owner[0])
+	pairs.append(h.cars.n, one.n)
+	pairs.append(h.cars.w, one.w)
+	pairs.append(h.cars.b, one.b)
 }
 
 fn car_id(c: Cars, r: int) -> long = actor_people.as_long(c.w[r*m.CAR4])
