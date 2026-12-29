@@ -712,6 +712,9 @@ but still go on. Particles of a graph that are made again no longer start with t
   (`SpectraSharedSdfGpuCache.h`): they hold the grids, the graphs and the buffers. 11,100 random scenarios of 40 to 120 frames with refusals of
   the device and wrong sources, every call to the device the same. Microseconds for a frame: four volumes that follow and tick 52 (56 before),
   four volumes with a picture 70 (72), 16 clouds 21.6 (19.1).
+- Programs of particles without an emitter: `program_alone.fdg` has the sources, the places of particles and the pass on the graphics card.
+  `kept_files.fdg` keeps files of a project in memory, `graph_library.fdg` puts functions of a library into a graph. C++ sides `ProgramAlone.cpp` and
+  `KeptFiles.cpp`. 16,000 random scenarios, no difference. To do: a particle in and out takes 0.17 us instead of 0.01.
 
 Memory: the objects above answer in rounds that free what an operation makes (docs/fledge-in-engine.md, "Objects"). Until stage 40 they did not: a
 question to C++ went through a function value, and an object of the graph particles or of the pool grew with each frame. Now questions go through
