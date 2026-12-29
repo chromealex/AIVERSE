@@ -5,7 +5,7 @@
 #include "ActorHitboxSync.h"
 #include "ArticulatedRagdoll.h"
 #include "VividActorLoader.h"
-#include "VividEnemyPose.h"
+#include "JointMoves.h"
 #include "VividGoreSpawner.h"
 #include "engine/character/vivid/Face.h"
 #include "engine/character/vivid/HumanIdleFace.h"
@@ -22,15 +22,9 @@
 namespace nemi::demo::anatomy_fps {
 
 namespace vivid_ai {
-constexpr float kPi = 3.14159265f;
-constexpr float kTwoPi = 6.2831853f;
 constexpr float kCollapseSpeedPerSec = 1.72f;
 constexpr float kRagdollHandoverProgress = 0.36f;
 constexpr float kBleedDripIntervalSec = 2.2f;
-constexpr float kActorCollisionRadius = 0.45f;
-constexpr float kPatrolRadiusX = 3.4f;
-constexpr float kPatrolRadiusZ = 1.8f;
-constexpr float kAdvanceStopDist = 2.4f;
 } // namespace vivid_ai
 
 struct VividEnemyKinematicsState {
@@ -98,14 +92,6 @@ struct VividEnemyAiLocomotion final {
                (anatomy.zones.contains(lower) && !anatomy.zones.at(lower).isAlive());
     }
 
-    static void steerYawToward(float& yawRad, float dx, float dz, float rate, float dt) noexcept {
-        const float targetYaw = std::atan2(dx, dz);
-        float diff = targetYaw - yawRad;
-        while (diff > vivid_ai::kPi) diff -= vivid_ai::kTwoPi;
-        while (diff < -vivid_ai::kPi) diff += vivid_ai::kTwoPi;
-        yawRad += diff * std::min(1.0f, dt * rate);
-    }
-
     static void stepCollapseState(float dt,
                                   EnemyReactionMode reactionMode,
                                   SchismPhysicsWorld* physWorld,
@@ -147,59 +133,47 @@ struct VividEnemyAiLocomotion final {
         }
     }
 
-    template <typename SlideFn>
     static void stepStandingMovement(float dt,
                                      const render::float3& playerPos,
                                      EnemyBehaviorMode behavior,
                                      const VividModelBundle* bundle,
                                      VividEnemyKinematicsState& k,
-                                     SlideFn&& slideOnYard) {
+                                     const SofArenaLevel& level) {
         k.movingRatio = 0.0f;
         k.advancingMode = false;
         if (k.dead || k.fallState != EnemyFallState::Standing || behavior == EnemyBehaviorMode::StandTarget) {
             // StandTarget preserves spawn facing so rear exit wounds can be inspected cleanly.
             return;
         }
-        const float speedFactor = static_cast<float>(k.lastLocomotionMilli) / 1000.0f;
-        const float limpSlow = 1.0f - k.limpFactor * 0.42f;
-        const float walkSpeed = (bundle && bundle->hasMocapWalk && bundle->mocapWalk.speed > 0.1f)
-            ? std::clamp(bundle->mocapWalk.speed * bundle->modelScale, 0.85f, 1.85f)
-            : 1.15f;
-        const float advanceSpeed = (bundle && bundle->hasMocapAdvance && bundle->mocapAdvance.speed > 0.1f)
-            ? std::clamp(bundle->mocapAdvance.speed * bundle->modelScale, 1.35f, 2.85f)
-            : (walkSpeed * 1.45f);
+        k.advancingMode = behavior == EnemyBehaviorMode::AdvanceToPlayer;
+        const float legs = static_cast<float>(k.lastLocomotionMilli) / 1000.0f;
+        const float ease = nemi_anatomy_ease(0, legs, k.limpFactor);
+        const float walk = bundle && bundle->hasMocapWalk && bundle->mocapWalk.speed > 0.1f ? bundle->mocapWalk.speed * bundle->modelScale : 0.0f;
+        const float run = bundle && bundle->hasMocapAdvance && bundle->mocapAdvance.speed > 0.1f
+            ? bundle->mocapAdvance.speed * bundle->modelScale : 0.0f;
+        const float speed = k.staggerTimer > 0.0f ? 0.0f : nemi_anatomy_person_speed(walk, run, k.advancingMode, legs, k.limpFactor);
+        if (level.walk(0, behavior, playerPos, k.homePos, speed, ease, dt, k.worldPos, k.yawRad, k.patrolPhase)) {
+            k.walkTime += dt * std::max(k.advancingMode ? 0.45f : 0.42f, legs * ease);
+            k.movingRatio = 1.0f;
+        }
+    }
 
-        if (behavior == EnemyBehaviorMode::PatrolYard && k.staggerTimer <= 0.0f) {
-            const float moveSpeed = walkSpeed * std::max(0.32f, speedFactor * limpSlow);
-            k.patrolPhase += dt * 0.55f * limpSlow;
-            const render::float3 target{
-                k.homePos.x + std::sin(k.patrolPhase) * vivid_ai::kPatrolRadiusX,
-                0.0f,
-                k.homePos.z + std::cos(k.patrolPhase * 0.7f) * vivid_ai::kPatrolRadiusZ
-            };
-            const render::float3 delta = target - k.worldPos;
-            const float dist = std::hypot(delta.x, delta.z);
-            if (dist > 0.08f) {
-                steerYawToward(k.yawRad, delta.x, delta.z, 5.0f, dt);
-                k.worldPos.x += (delta.x / dist) * moveSpeed * dt;
-                k.worldPos.z += (delta.z / dist) * moveSpeed * dt;
-                k.worldPos = slideOnYard(k.worldPos, vivid_ai::kActorCollisionRadius);
-                k.walkTime += dt * std::max(0.42f, speedFactor * limpSlow);
-                k.movingRatio = 1.0f;
-            }
-        } else if (behavior == EnemyBehaviorMode::AdvanceToPlayer) {
-            k.advancingMode = true;
-            const render::float3 toP = playerPos - k.worldPos;
-            const float dist = std::hypot(toP.x, toP.z);
-            if (dist > 0.05f) steerYawToward(k.yawRad, toP.x, toP.z, 6.5f, dt);
-            if (dist > vivid_ai::kAdvanceStopDist && k.staggerTimer <= 0.0f) {
-                const float moveSpeed = advanceSpeed * std::max(0.32f, speedFactor * limpSlow);
-                k.worldPos.x += (toP.x / dist) * moveSpeed * dt;
-                k.worldPos.z += (toP.z / dist) * moveSpeed * dt;
-                k.worldPos = slideOnYard(k.worldPos, vivid_ai::kActorCollisionRadius);
-                k.walkTime += dt * std::max(0.45f, speedFactor * limpSlow);
-                k.movingRatio = 1.0f;
-            }
+    // The limp and the shaking after a hit of someone who stands, or the fall.
+    static void applyHurtPose(const render::Model& model, const JointRig& rig, const lib::mechanics::AnatomyBodyState& anatomy,
+                              const VividEnemyKinematicsState& k, float modelScale, render::Pose& pose) {
+        const float unit = modelScale > 1e-4f ? 1.0f / modelScale : 1.0f;
+        if (k.fallState == EnemyFallState::Standing) {
+            if (k.dead) return;
+            JointMoves::apply(model, rig, nemi_anatomy_standing(k.limpFactor, k.limpSideSign, k.walkTime, k.locoBlend, k.staggerTimer,
+                int(k.impactZoneId), k.impactLocalDir.x, k.impactLocalDir.z, unit), pose);
+        } else if (k.fallState != EnemyFallState::RagdollActive) {
+            const int pelvis = rig[0];
+            const float high = pelvis >= 0 && static_cast<std::size_t>(pelvis) < model.bindWorld.size()
+                ? model.bindWorld[static_cast<std::size_t>(pelvis)].m[13] - model.boundsMin.y : 0.94f * unit;
+            const int lost = int(isLegLost(anatomy, 11, 12)) | int(isLegLost(anatomy, 13, 14)) << 1 |
+                             int(isLegLost(anatomy, 5, 6)) << 2 | int(isLegLost(anatomy, 8, 9)) << 3;
+            JointMoves::apply(model, rig, nemi_anatomy_falling(k.collapseProgress, high, k.balanceShiftX, k.impactLocalDir.z, k.animTime,
+                k.deathHeadRollSign, k.dead, lost, unit), pose);
         }
     }
 
@@ -241,7 +215,7 @@ struct VividEnemyAiLocomotion final {
                                  const VividModelBundle& bundle,
                                  const render::AnimClip& idleClip,
                                  const render::AnimClip& walkClip,
-                                 const VividRigHandles& rig,
+                                 const JointRig& rig,
                                  const lib::mechanics::AnatomyBodyState& anatomy,
                                  const VividEnemyKinematicsState& k,
                                  const render::mat4& modelToBody,
@@ -271,8 +245,8 @@ struct VividEnemyAiLocomotion final {
                 const auto& mocap = useAdv ? bundle.mocapAdvance : bundle.mocapWalk;
                 const float ct = std::fmod(k.walkTime, mocap.clip.duration);
                 sampleClip(mocap.clip, ct, pose, k.locoBlend);
-                if (rig.root >= 0 && static_cast<std::size_t>(rig.root) < pose.size()) {
-                    pose[static_cast<std::size_t>(rig.root)].t = model.nodes[static_cast<std::size_t>(rig.root)].t;
+                if (const int root = model.findNode("root"); root >= 0 && static_cast<std::size_t>(root) < pose.size()) {
+                    pose[static_cast<std::size_t>(root)].t = model.nodes[static_cast<std::size_t>(root)].t;
                 }
                 const std::array<float, 2> w{
                     bvhWalkStanceAt(mocap.stance, mocap.keyTime, mocap.clip.duration, 0, ct) * k.locoBlend,
@@ -287,16 +261,7 @@ struct VividEnemyAiLocomotion final {
         if (ragdoll.active()) {
             ragdoll.syncToPose(dt, model, modelWorld, pose);
         } else {
-            const VividPoseState poseSt{
-                k.fallState, k.dead, k.animTime, k.walkTime, k.locoBlend,
-                k.collapseProgress, k.balanceShiftX,
-                k.impactLocalDir.x, k.impactLocalDir.z, k.impactZoneId,
-                k.staggerTimer, k.limpFactor, k.limpSideSign,
-                isLegLost(anatomy, 11, 12), isLegLost(anatomy, 13, 14),
-                isLegLost(anatomy, 5, 6), isLegLost(anatomy, 8, 9),
-                bundle.modelScale, k.deathHeadRollSign
-            };
-            VividEnemyPose::applyCombatTraumaPose(model, rig, poseSt, pose);
+            applyHurtPose(model, rig, anatomy, k, bundle.modelScale, pose);
         }
 
         worldMatrices(model, pose, nodeWorld);

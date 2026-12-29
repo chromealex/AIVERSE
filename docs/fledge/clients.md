@@ -17,7 +17,7 @@ Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. R
 | The gamepad that plays like a mouse: cursor, what it holds on to, buttons and pairs of buttons | `engine/fledge/pad_cursor.fdg`, called through `engine/fledge/PadCursor.h` | Code in `apps/client/ClientGamepad.cpp` |
 | Files of saved and recorded matches, and a recorded way of the camera that a PULSE run plays again | `engine/fledge/{match_file,pulse_route}.fdg`, called through `engine/fledge/ClientFiles.h` | Their readers and writers in `apps/client/MatchFiles.h` and `ClientPulseRoute.h` |
 | The computer players of Bunker Wars: AI6, Bishop, Ashley, the state of the map, losses at towers, where and when skills are cast, openings, triggers, giving up | `games/bunker-wars/fledge/{battle,ranks,bishop,ashley,skills,script}.fdg`, called through `native/bw-ai/BwAIFledge.h` | Their decisions in `BwAI.cpp`, `BwAIBots.cpp`, `BwAIScript.cpp`, `BwAISkills.cpp` and `BwAIWorld.cpp` |
-| The demo `anatomy-fps-spas`: 28 pictures, 23 sounds, its weapons, the machine and the spider, what is left after a hit, the yard, how surfaces look | `demos/anatomy-fps-spas/fledge/*.fdg`, called through `Drawn.h` of the demo | The code that made them in `Schism*Textures.h`, `SofArenaTextures.h`, `SpasAudioSynths.h`, `OrganicGore*.h`, `ArchetypeRigBuilders.h`, `Weapon*.h` and `SofArena*.h` |
+| The demo `anatomy-fps-spas`: 28 pictures, 23 sounds, its weapons, the machine and the spider, what is left after a hit, the yard, how surfaces look; how people and machines limp, fall and walk, their bodies for the physics, shots, grenades, blood and pieces, the weapons in the hands | `demos/anatomy-fps-spas/fledge/*.fdg`, called through `Drawn.h`, `Called.h` and `JointMoves.h` of the demo | The code that made them in `Schism*Textures.h`, `SofArenaTextures.h`, `SpasAudioSynths.h`, `OrganicGore*.h`, `ArchetypeRigBuilders.h`, `Weapon*.h`, `SofArena*.h`, `VividEnemyPose.h` and in the headers that now call it |
 
 ## View scripts
 
@@ -132,18 +132,33 @@ A library of its own as well, `nemi_anatomy_fdg` (`demos/anatomy-fps-spas/fledge
 the materials. `Drawn.cpp` turns what comes back into models, pictures and sounds of the engine.
 
 - Pictures are the same bytes as before, corners the same numbers (one differs by 3e-8). Samples of sounds differ by at most 1 of 32 000,
-  about one in 800.
+  breaking glass by up to 6: its tones of thousands of turns were rounded before.
+- `poses.fdg` gives moves of joints by number, `JointMoves.h` puts them on a pose. `doll.fdg` has the bodies for the physics,
+  `walking.fdg` and `yard.fdg` the ways of three kinds of enemies and what stops them, `loose.fdg` what flies, `spatter.fdg` what comes off,
+  `shots.fdg` and `armoury.fdg` the weapons. Rows of numbers lie in the structs of C++ and are changed there.
+- Random numbers are drawn one after another in the order of the text. The C++ before left the order to the compiler where a factor and a
+  vector were both drawn, so with GCC its sparks and drops flew elsewhere; with Clang they are the same.
 - An ask for the corners, triangles or parts of a thing makes it anew, as only one array comes back from a call.
-- `fledge_anatomy` checks sizes, order of corners and the mean of pictures and sounds.
+- `fledge_anatomy` checks sizes, order of corners, the mean of pictures and sounds, and sums over poses, bodies, ways, what flies, shots and
+  the weapons in the hands.
 
 | Milliseconds, once at the start, x64, Release | C++ before | Fledge |
 | --- | --- | --- |
 | Pictures of the materials, 256x256 | 163 to 195 | 117 to 132 |
 | Pictures of the yard | 42 to 48 | 22 to 25 |
 | Pictures of the four weapons | 4.3 | 1.7, drawn once for all |
-| Sounds | 10.9 to 14.1 | 11.4 to 14.7 |
+| Sounds | 12.8 to 14.1 | 10.0 to 11.7 |
 
-Still C++: shots, wounds, ragdolls, how enemies walk and aim, the armory, the panel and the scripted runs.
+| Microseconds a call, x64, Release (GCC) | C++ before | Fledge |
+| --- | --- | --- |
+| Pose of a person, of the machine | 1.25 to 2.0, 0.73 to 1.4 | 1.35 to 1.5, 0.81 to 0.84 |
+| Step of who walks, moved out of boxes, a ray among 40 boxes | 0.16 to 0.20, 0.20 to 0.25, 0.35 to 0.44 | 0.21, 0.24 to 0.26, 0.41 |
+| 40 sparks, 60 drops, 8 lumps | 0.7 to 1.1, 1.4 to 1.8, 0.7 to 1.1 | 1.2, 1.7, 1.0 to 1.2 |
+| The weapon in the hands, a frame | 0.13 to 0.18 | 0.33 to 0.36 |
+
+What is still slower there is the call itself, 0.03 to 0.05 a call: light calls (Fledge PR 87) take that away. A frame has some dozens of them.
+
+Still C++: cuts and wounds in meshes, how ragdolls and shards are bound to the physics, the panel, the light of the yard and the scripted runs.
 
 ## Place servers
 

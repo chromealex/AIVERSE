@@ -30,30 +30,6 @@ public:
 
     bool active() const noexcept { return active_; }
 
-    static std::vector<RagdollPartSpec> buildHumanoidSpecs(const VividRigHandles& rig) {
-        return RagdollArchetypeSpecs::buildHumanoid(rig);
-    }
-
-    static std::vector<RagdollPartSpec> buildCombatMechSpecs(
-        const render::Model& model,
-        const lib::mechanics::AnatomyProfileDef& profile) {
-        return RagdollArchetypeSpecs::buildCombatMech(model, profile);
-    }
-
-    static std::vector<RagdollPartSpec> buildSpiderSpecs(
-        const render::Model& model,
-        const std::vector<SpiderLegChainDesc>& legChains,
-        int64_t bodyZoneId = 1) {
-        return RagdollArchetypeSpecs::buildSpider(model, legChains, bodyZoneId);
-    }
-
-    static std::vector<RagdollPartSpec> buildSpiderSpecs(
-        const render::Model& model,
-        const std::vector<int64_t>& legZoneIds,
-        int64_t bodyZoneId = 1) {
-        return RagdollArchetypeSpecs::buildSpider(model, legZoneIds, bodyZoneId);
-    }
-
     void deactivate() {
         if (!active_) return;
         for (auto& p : parts_) {
