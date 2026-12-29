@@ -70,7 +70,7 @@ if(NEMI_BUILD_TESTS AND APPLE AND NEMI_SPATIUM_METAL_GPU_TESTS)
     # Directory-scoped source property: GfxMetal.mm needs ARC here too (see engine/cloth/CMakeLists.txt).
     set_source_files_properties(${PROJECT_SOURCE_DIR}/tests/fluid/liqua_render_metal.mm ${PROJECT_SOURCE_DIR}/engine/gfx/metal/GfxMetal.mm
         PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-    target_link_libraries(nemi_liqua_render_metal PRIVATE NEMI::fluid_render "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+    target_link_libraries(nemi_liqua_render_metal PRIVATE nemi_fledge NEMI::fluid_render "-framework Metal" "-framework QuartzCore" "-framework Foundation")
     add_test(NAME liqua_render_metal COMMAND nemi_liqua_render_metal ${CMAKE_CURRENT_BINARY_DIR})
     set_tests_properties(liqua_render_metal PROPERTIES LABELS "GPU;METAL;LIQUA" TIMEOUT 600 SKIP_RETURN_CODE 77)
 endif()
