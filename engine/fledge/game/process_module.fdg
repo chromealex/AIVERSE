@@ -1,0 +1,33 @@
+// The regular world_processes native installer. No schemas on an empty map.
+use game/match_run as run
+use game/pools
+use game/process_map as doc
+use game/process_echo
+use game/process_fracture
+use game/process_aether
+use game_data as data
+
+const ID = "world_processes"
+
+fn install(r: run.Run,cfg,map_: data.Node,placed: [pools.Entity]) -> ! {
+	let suite = data.new_object()
+	for key in cfg.names {
+		if key!="planetForest"&&key!="planetBanks"&&key!="planetForestPhysics" { data.put(suite,key,data.member(cfg,key)) }
+	}
+	if data.has_name(cfg,"planetForestPhysics")&&data.member(cfg,"planetForestPhysics").kind!=data.TRUTH {
+		fail("planetForestPhysics requires Boolean")
+	}
+	let world = data.member(map_,"world")
+	let forest = data.has_name(world,"planetForest") ? data.member(world,"planetForest") : data.member(cfg,"planetForest")
+	if forest.kind!=data.NOTHING||data.has_name(cfg,"planetBanks")||doc.flag(cfg,"planetForestPhysics") {
+		fail("World Processes: planetary pipelines require a linked planetary host")
+	}
+	// The three opt-in schema groups are owned exclusively by this installer.
+	let plan = doc.prepare(r.g.living,map_,suite,placed,(e,k)=>false)?
+	for key in keys(plan.flags) {
+		if plan.flags[key] { fail("World Processes: missing installer for "+key) }
+	}
+	process_echo.install(r,plan.items)?
+	process_fracture.install(r,plan.items)?
+	process_aether.install(r,plan.items)?
+}

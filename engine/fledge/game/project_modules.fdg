@@ -8,6 +8,7 @@ use game/match_run
 use game/outpost_rules
 use game/pools
 use game/native
+use game/process_module
 use game/resource_goal
 use game/rule_scripts
 use game/selection_rules
@@ -31,6 +32,8 @@ fn _install(r: match_run.Run, s: rule_scripts.Scripts, id: str, config,map_: dat
 		gather_module.install(r, placed, config, connect)?
 	} else if id=="ai_waypoints" {
 		waypoint_module.install(r, placed, config)?
+	} else if id==process_module.ID {
+		process_module.install(r,config,map_,placed)?
 	} else if id==workshop_module.ID {
 		workshop_module.install(r,s,config,map_,placed)?
 	} else if id=="selection_range" {
@@ -79,7 +82,7 @@ fn attach_with(r: match_run.Run, s: rule_scripts.Scripts, rules,map_: data.Node,
 		let prefix = "native module '"+id+"': "
 		if has(ids, id) { fail(prefix+"duplicate id") }
 		ids[id] = true
-		if id!="fogtour"&&id!="encounter"&&id!="courtyard"&&id!="selection_range"&&id!=workshop_module.ID&&id!="ai_gather_lab"&&id!="ai_director_lab"&&id!="ai_waypoints"&&!wave_rules.handles(id)&&!resource_goal.handles(id) { fail(prefix+"not compiled into this build") }
+		if id!=process_module.ID&&id!="fogtour"&&id!="encounter"&&id!="courtyard"&&id!="selection_range"&&id!=workshop_module.ID&&id!="ai_gather_lab"&&id!="ai_director_lab"&&id!="ai_waypoints"&&!wave_rules.handles(id)&&!resource_goal.handles(id) { fail(prefix+"not compiled into this build") }
 		if data.text_in(item, "modTwin", "")!="" { fail(prefix+"Lua mod twins are unavailable in standalone matches") }
 		let config = data.has_name(item, "config") ? data.member(item, "config") : data.new_object()
 		if config.kind!=data.OBJECT { fail(prefix+"config must be an object") }

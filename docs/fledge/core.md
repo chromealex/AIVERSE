@@ -482,3 +482,7 @@ Route courtyard, encounter and fogtour through shared match setup. Verify the tr
 ### World Processes map preflight
 
 Validate authored components, ECS references and suite flags before registration. Cover disabled links, dead targets and budgets.
+
+### World Processes in standalone matches
+
+Install ECHO, FRACTURE and AETHER from resolved map placements. Compare the native combined fixture and opt-out saves.
