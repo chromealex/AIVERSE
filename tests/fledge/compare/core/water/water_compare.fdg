@@ -1,0 +1,8 @@
+use gpu
+use water_programs
+use water_trial
+@export(water_scene) fn water_scene(seed: int) -> [f64] = water_trial.scene(seed)
+@export(water_run) fn water_run(door: ptr, cells: [f64], phone: bool, texts: str, pick, cull: ptr) -> [long] {
+	let t = split(texts, "\r")
+	return water_trial.run(gpu.Gpu { door: door }, cells, phone, t[0..3], t[3..6], water_programs.Kernels { pick, cull })
+}
