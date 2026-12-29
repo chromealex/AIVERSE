@@ -6381,8 +6381,10 @@ endif()
 
 option(NEMI_BUILD_ANATOMY_FPS_DEMO "Build the interactive 3D SPAS-12 anatomy dismemberment FPS demo" OFF)
 if(NEMI_BUILD_ANATOMY_FPS_DEMO AND NEMI_DESKTOP)
-    add_executable(nemi_demo_anatomy_fps_spas demos/anatomy-fps-spas/main.cpp)
+    include(demos/anatomy-fps-spas/fledge/Library.cmake)
+    add_executable(nemi_demo_anatomy_fps_spas demos/anatomy-fps-spas/main.cpp demos/anatomy-fps-spas/Drawn.cpp)
     target_link_libraries(nemi_demo_anatomy_fps_spas PRIVATE
+        nemi_anatomy_fledge
         nemi_runtime
         nemi_audio
         NEMI::vivid_human

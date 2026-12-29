@@ -120,8 +120,8 @@ public:
         sync_.resetShatterDestructible();
 
         PropPiece piece = makePiece(fledge::wholePiece((kind_ == RangeTargetKind::GlassPaneProp)
-            ? ArchetypeRigBuilders::buildTemperedGlassPaneMesh()
-            : ArchetypeRigBuilders::buildDestructibleWallMesh()), 0u);
+            ? drawn::breakable("pane")
+            : drawn::breakable("wall")), 0u);
         sync_.addAnchoredPiece(std::move(piece), bodyFrameMatrix());
         if (device && bank_) sync_.rebuildPackedModel(*device, nullptr, inverseBodyFrameMatrix());
     }
