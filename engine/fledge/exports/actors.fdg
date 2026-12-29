@@ -1,0 +1,116 @@
+// People that are put together from several skeletons and what actors do (engine/character/vivid, engine/actor).
+use people_studio
+use people_walk
+use model_draft
+use pose
+use sculpt_draw
+use vectors
+
+// Walks (engine/character/vivid/HumanWalkPreview.h).
+@export(nemi_fdg_people_walk_roots) fn people_walk_roots(names: [str]) -> [int] = people_walk.roots(names)
+@export(nemi_fdg_people_walkers) fn people_walkers(names: [str], parents: [int], root: int, out: [int]) -> bool {
+	return people_walk.walkers(names, parents, root, out)
+}
+@export(nemi_fdg_people_captured) fn people_captured(names: [str], parents: [int], root: int, joint: fn(str, int)) {
+	people_walk.captured(names, parents, root, joint)
+}
+@export(nemi_fdg_people_walk_partial) fn people_walk_partial(names: [str], parents: [int], root: int, nodes, paths: [int]) -> [people_walk.WalkLoan] {
+	return people_walk.partial(names, parents, root, nodes, paths)
+}
+@export(nemi_fdg_people_holds_head) fn people_holds_head(name: str) -> bool = people_walk.holds_head(name)
+@export(nemi_fdg_people_walk_parts) fn people_walk_parts(
+	names: [str], parents: [int], root: int, spots: [int], part: fn(str, int, str, int, str, int, str, int)
+) -> bool {
+	return people_walk.parts(names, parents, root, spots, p => part(p.source, p.target, p.aim, p.to, p.left, p.to_left, p.right, p.to_right))
+}
+@export(nemi_fdg_people_walk_twins) fn people_walk_twins(
+	names: [str], parents: [int], bind: [pose.Row], root, reference: int, nodes, out: [int]
+) -> bool {
+	return people_walk.twins(names, parents, bind, root, reference, nodes, out)
+}
+@export(nemi_fdg_people_walk_beside) fn people_walk_beside(
+	names: [str], bind: [pose.Row], parents, order: [int], world: [mat4], root, reference: int, clip: [pose.ClipTrack], numbers: [f32], threes: [vec3],
+	fours: [vec4], length: f32, times: [f32], members: [int]
+) -> [f32] {
+	let b = people_walk.WalkBody { names, bind: pose.Pose { rows: bind, numbers: [] }, parents, order, world }
+	let n = pose.ClipNumbers { times: numbers, values: numbers, threes, fours }
+	return people_walk.beside(b, root, reference, clip, n, length, times, members)
+}
+@export(nemi_fdg_people_walk_arms) fn people_walk_arms(
+	bind: [pose.Row], clip: [pose.ClipTrack], numbers: [f32], threes: [vec3], fours: [vec4], length, step: f32, frames: int
+) -> [f32] {
+	return people_walk.arms(bind, clip, pose.ClipNumbers { times: numbers, values: numbers, threes, fours }, length, step, frames)
+}
+
+// Light of the studio and pictures of hair (engine/character/vivid/HumanStudioLighting.h, HumanHairFringe.h).
+@export(nemi_fdg_people_studio_ids) fn people_studio_ids() -> [str] = people_studio.ids()
+@export(nemi_fdg_people_studio_labels) fn people_studio_labels() -> [str] = people_studio.labels()
+@export(nemi_fdg_people_studio_rig) fn people_studio_rig(id: str, out: [f32]) -> bool {
+	if let r = people_studio.rig(id) {
+		people_studio.numbers(r, out)
+		return true
+	}
+	return false
+}
+@export(nemi_fdg_people_studio_set_up) fn people_studio_set_up(id: str, degrees, gain: f32, foot: vec3, height: f32, out: [f32]) -> bool {
+	if let r = people_studio.rig(id) {
+		people_studio.numbers(people_studio.set_up(r, degrees, gain, foot, height), out)
+		return true
+	}
+	return false
+}
+@export(nemi_fdg_people_studio_in_hall) fn people_studio_in_hall(
+	id: str, degrees, gain: f32, foot: vec3, height, yaw, away: f32, out: [people_studio.HallLamp]
+) -> bool {
+	if let r = people_studio.rig(id) {
+		people_studio.in_hall(r, degrees, gain, foot, height, yaw, away, out)
+		return true
+	}
+	return false
+}
+@export(nemi_fdg_people_studio_wall) fn people_studio_wall(foot: vec3, height: f32, out: [f32], corners: [int]) {
+	people_studio.wall(foot, height, out, corners)
+}
+@export(nemi_fdg_people_card_picture) fn people_card_picture(rgba: [u8]) -> int = people_studio.card_picture(rgba)
+
+// What the GPU draws to find the triangle that an author points at (engine/character/vivid/SculptGpu*.h).
+@export(nemi_fdg_sculpt_triangles) fn sculpt_triangles(parts: [sculpt_draw.SculptPart], indices, before, most: int) -> int {
+	return sculpt_draw.triangles(parts, indices, before, most)
+}
+@export(nemi_fdg_sculpt_corners) fn sculpt_corners(
+	world: [vectors.Vec], used: [u8], vertices: [model_draft.DraftVertex], indices: [int], parts: [sculpt_draw.SculptPart], ids: [int], sources: int,
+	choose: bool, out: [sculpt_draw.SculptCorner], holes: [sculpt_draw.SculptHoleCorner]
+) -> bool {
+	return sculpt_draw.corners(world, used, vertices, indices, parts, ids, sources, choose, out, holes)
+}
+@export(nemi_fdg_sculpt_hiding) fn sculpt_hiding(
+	points: [vectors.Vec], vertices: [model_draft.DraftVertex], indices: [int], world: mat4, out: [sculpt_draw.SculptCorner]
+) -> int {
+	return sculpt_draw.hiding(points, vertices, indices, world, out)
+}
+@export(nemi_fdg_sculpt_skin) fn sculpt_skin(
+	vertices: [model_draft.DraftVertex], indices: [int], parts: [sculpt_draw.SculptPart], palettes: [int], joints: int, out: [sculpt_draw.SculptSkin]
+) -> bool {
+	return sculpt_draw.skin(vertices, indices, parts, palettes, joints, out)
+}
+@export(nemi_fdg_sculpt_joints) fn sculpt_joints(world, back: [mat4], nodes: [int], out: [mat4]) -> bool = sculpt_draw.joints(world, back, nodes, out)
+@export(nemi_fdg_sculpt_numbered) fn sculpt_numbered(
+	indices: [int], parts: [sculpt_draw.SculptPart], vertices: int, ids: [int], sources: int, out: [sculpt_draw.SculptIndex]
+) -> bool {
+	return sculpt_draw.numbered(indices, parts, vertices, ids, sources, out)
+}
+@export(nemi_fdg_sculpt_holes) fn sculpt_holes(vertices: [model_draft.DraftVertex], part: sculpt_draw.SculptPart, out: [sculpt_draw.SculptHole]) -> bool {
+	return sculpt_draw.holes(vertices, part, out)
+}
+@export(nemi_fdg_sculpt_usable) fn sculpt_usable(
+	matrices: [mat4], places: [sculpt_draw.SculptHole], indices: [sculpt_draw.SculptIndex], skins: [sculpt_draw.SculptSkin], joints, vertices: int
+) -> bool {
+	return sculpt_draw.usable(matrices, places, indices, skins, joints, vertices)
+}
+@export(nemi_fdg_sculpt_sure) fn sculpt_sure(matrices: [mat4]) -> bool = sculpt_draw.sure_all(matrices)
+@export(nemi_fdg_sculpt_rows) fn sculpt_rows(matrices: [mat4], out: [f32]) { sculpt_draw.rows(matrices, out) }
+@export(nemi_fdg_sculpt_seen) fn sculpt_seen(
+	list: [sculpt_draw.SculptSeen], node_meshes: [int], parts: [sculpt_draw.SculptPart], mesh: int, owners, found: [int]
+) -> sculpt_draw.SeenAs {
+	return sculpt_draw.seen(list, node_meshes, parts, mesh, owners, found)
+}

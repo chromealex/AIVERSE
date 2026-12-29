@@ -1,0 +1,296 @@
+// What a pass of the GPU draws to find the triangle of a person that an author points at: corners with the number of their triangle, corners of
+// parts with holes in their picture, and the skin of the vertices that the GPU moves itself (engine/character/vivid/SculptGpu*.h).
+// GPU-TWIN: exempt (it feeds shaders/sculpt_id.fdg, sculpt_mask.fdg and compute/shaders/vivid.fdg)
+use model_draft
+use vectors
+
+// Triangles of one material: a range of the indices.
+value struct SculptPart {
+	first, count: int
+	holes: bool // its picture has holes, which the shader cuts out
+	solid: bool // one can point at it
+	colours: bool // the alpha of its vertices counts
+	palette, joints: int // a range of the palettes, for skin that the GPU moves
+}
+
+value struct SculptCorner {
+	x, y, z: f32
+	id: int // 1 for the first triangle, 0 for one that only hides others
+}
+
+// The same for a part with holes, and where it is in the picture.
+value struct SculptHoleCorner {
+	x, y, z: f32
+	id: int
+	u, v, alpha, zero: f32
+}
+
+const MOST = 1000000 // triangles
+
+fn sure(x: f32) -> bool = x-x==0.0
+
+fn _sure_vec(p: vectors.Vec) -> bool = sure(p.x)&&sure(p.y)&&sure(p.z)
+
+fn sure_all(m: [mat4]) -> bool {
+	for a in m {
+		for k in 0..4 {
+			let c = a[k]
+			if !sure(c.x)||!sure(c.y)||!sure(c.z)||!sure(c.w) { return false }
+		}
+	}
+	return true
+}
+
+fn _alpha(v: model_draft.DraftVertex, p: SculptPart) -> f32 = p.colours ? f32(v.colour>>24&255)/f32(255.0) : f32(1.0)
+
+fn _same_side(ids: [int], id: int, sources: int) -> bool {
+	let source = len(ids)==0 ? id : ids[id]
+	return source>=0&&source<sources
+}
+
+// How many triangles the parts have, -1 when a range is wrong or there are more than `most` together with `before`.
+fn triangles(parts: [SculptPart], indices, before, most: int) -> int {
+	var count = 0
+	for p in parts {
+		if p.first<0||p.first>indices||p.count<0||p.count>indices-p.first||p.count%3!=0 { return -1 }
+		count += p.count/3
+		if count>most||before>most-count { return -1 }
+	}
+	return count
+}
+
+// The corners of a mesh where they stand. With `choose` its triangles have numbers, else they only hide others. `ids` tells the vertex of
+// the author for each one here, none of them when both are the same; triangles with a vertex from `sources` on have no number.
+// False when an index or a place is wrong.
+fn corners(
+	world: [vectors.Vec], used: [u8], vertices: [model_draft.DraftVertex], indices: [int], parts: [SculptPart], ids: [int], sources: int, choose: bool,
+	out: [SculptCorner], holes: [SculptHoleCorner]
+) -> bool {
+	var number = 0
+	var solid = 0
+	var open = 0
+	for p in parts {
+		for t in 0..p.count/3 {
+			let first = p.first+t*3
+			var good = choose&&(p.holes||p.solid)
+			for k in 0..3 {
+				let id = indices[first+k]
+				if id<0||id>=len(world)||used[id]==0||!_sure_vec(world[id]) { return false }
+				if !_same_side(ids, id, sources) { good = false }
+			}
+			number++
+			let mark = good&&number<=MOST ? number : 0
+			for k in 0..3 {
+				let id = indices[first+k]
+				let w = world[id]
+				if p.holes {
+					let v = vertices[id]
+					if !sure(v.u)||!sure(v.v) { return false }
+					holes[open] = SculptHoleCorner { x: w.x, y: w.y, z: w.z, id: mark, u: v.u, v: v.v, alpha: _alpha(v, p), zero: 0.0 }
+					open++
+				} else {
+					out[solid] = SculptCorner { x: w.x, y: w.y, z: w.z, id: mark }
+					solid++
+				}
+			}
+		}
+	}
+	return true
+}
+
+fn _put(m: mat4, x, y, z: f32) -> vectors.Vec {
+	let p = m*vec4(x, y, z, 1.0)
+	return vectors.Vec { x: p.x, y: p.y, z: p.z }
+}
+
+// Triangles of something else in the scene, which only hides what is behind it. Gives how many corners are right before a wrong one.
+fn hiding(points: [vectors.Vec], vertices: [model_draft.DraftVertex], indices: [int], world: mat4, out: [SculptCorner]) -> int {
+	let n = max(len(points), len(vertices))
+	for i in 0..len(indices) {
+		let id = indices[i]
+		if id<0||id>=n { return i }
+		let p = len(points)>0 ? _put(world, points[id].x, points[id].y, points[id].z) : _put(world, vertices[id].x, vertices[id].y, vertices[id].z)
+		if !_sure_vec(p) { return i }
+		out[i] = SculptCorner { x: p.x, y: p.y, z: p.z, id: 0 }
+	}
+	return len(indices)
+}
+
+// Skin that the GPU moves
+
+value struct SculptSkin {
+	a, b, c, d: int
+	wa, wb, wc, wd: f32
+}
+
+value struct SculptIndex {
+	vertex, id: int
+}
+
+value struct SculptHole {
+	u, v, alpha, zero: f32
+}
+
+fn _palette_same(palettes: [int], a, b: SculptPart) -> bool {
+	if a.joints!=b.joints { return false }
+	for i in 0..a.joints {
+		if palettes[a.palette+i]!=palettes[b.palette+i] { return false }
+	}
+	return true
+}
+
+// What holds each vertex, for a skin of `joints` joints. False when an index, a palette or a weight is wrong, or two parts hold one vertex
+// by different palettes.
+fn skin(vertices: [model_draft.DraftVertex], indices: [int], parts: [SculptPart], palettes: [int], joints: int, out: [SculptSkin]) -> bool {
+	let owner = array(len(vertices), -1)
+	for i in 0..len(parts) {
+		let p = parts[i]
+		for k in p.first..p.first+p.count {
+			let id = indices[k]
+			if id<0||id>=len(vertices) { return false }
+			if owner[id]>=0 {
+				if owner[id]!=i&&!_palette_same(palettes, parts[owner[id]], p) { return false }
+				continue
+			}
+			owner[id] = i
+			let v = vertices[id]
+			let at = [0, 0, 0, 0]
+			let held: [f32] = [0.0, 0.0, 0.0, 0.0]
+			var sum: f32 = 0.0
+			for j in 0..4 {
+				let w = v.weights>>(8*j)&255
+				if w==0 { continue }
+				let local = v.joints>>(8*j)&255
+				if local>=p.joints { return false }
+				let joint = palettes[p.palette+local]
+				if joint<0||joint>=joints { return false }
+				at[j] = joint
+				held[j] = f32(w)/255.0
+				sum += held[j]
+			}
+			if !(sum>0.0) { return false }
+			out[id] = SculptSkin { a: at[0], b: at[1], c: at[2], d: at[3], wa: held[0], wb: held[1], wc: held[2], wd: held[3] }
+		}
+	}
+	return true
+}
+
+// The matrices of a skin: where its joints are, from where they rest.
+fn joints(world, back: [mat4], nodes: [int], out: [mat4]) -> bool {
+	for i in 0..len(nodes) {
+		if nodes[i]<0||nodes[i]>=len(world) { return false }
+		out[i] = world[nodes[i]]*back[i]
+	}
+	return sure_all(out)
+}
+
+// Each corner with the number of its triangle.
+fn numbered(indices: [int], parts: [SculptPart], vertices: int, ids: [int], sources: int, out: [SculptIndex]) -> bool {
+	var n = 0
+	for p in parts {
+		for t in 0..p.count/3 {
+			var good = true
+			for k in 0..3 {
+				let id = indices[p.first+t*3+k]
+				if id<0||id>=vertices { return false }
+				if !_same_side(ids, id, sources) { good = false }
+			}
+			for k in 0..3 { out[n*3+k] = SculptIndex { vertex: indices[p.first+t*3+k], id: good ? n+1 : 0 } }
+			n++
+		}
+	}
+	return true
+}
+
+// Where each vertex is in the picture with holes.
+fn holes(vertices: [model_draft.DraftVertex], part: SculptPart, out: [SculptHole]) -> bool {
+	for i in 0..len(vertices) {
+		let v = vertices[i]
+		if !sure(v.u)||!sure(v.v) { return false }
+		out[i] = SculptHole { u: v.u, v: v.v, alpha: _alpha(v, part), zero: 0.0 }
+	}
+	return true
+}
+
+// Whether the GPU can take all of it: indices of vertices, weights from 0 to 1 on joints that are there.
+fn usable(matrices: [mat4], places: [SculptHole], indices: [SculptIndex], skins: [SculptSkin], joints, vertices: int) -> bool {
+	if !sure_all(matrices) { return false }
+	for p in places {
+		if !sure(p.u)||!sure(p.v)||!sure(p.alpha)||!sure(p.zero) { return false }
+	}
+	for i in indices {
+		if i.vertex<0||i.vertex>=vertices { return false }
+	}
+	for s in skins {
+		let at = [s.a, s.b, s.c, s.d]
+		let held = [s.wa, s.wb, s.wc, s.wd]
+		for k in 0..4 {
+			if !(held[k]>=0.0&&held[k]<=1.0) { return false }
+			if held[k]>0.0&&(at[k]<0||at[k]>=joints) { return false }
+		}
+	}
+	return true
+}
+
+// The first three rows of each matrix, as shaders of skin take them: 12 numbers.
+fn rows(m: [mat4], out: [f32]) {
+	for i in 0..len(m) {
+		for c in 0..4 {
+			let v = m[i][c]
+			out[i*12+c] = v.x
+			out[i*12+4+c] = v.y
+			out[i*12+8+c] = v.z
+		}
+	}
+}
+
+// What a view has drawn
+
+// One part of a model that a view has drawn.
+value struct SculptSeen {
+	draw: long // which call of the view, 0 is none
+	node, mesh, part, first, count: int
+	ours: bool // of the model that is asked about
+	plain: bool // seen in the picture as it is: no blend of distances, no batch, no movement in the shader
+	stream: bool // from vertices that the GPU has made
+	whole_stream: bool
+}
+
+enum SeenAs { Good, WrongFrame, NoModel, Unsupported, NoMesh, OtherIndices, ManyOwners, NoSuchMesh, Incomplete }
+
+// Whether the view has drawn each part of the mesh `mesh` once, whole and in one place. `owners` gets for each mesh of the model the node that
+// was drawn, -1 for none; `found` that of the mesh, and 1 if it comes from a stream of the GPU.
+fn seen(list: [SculptSeen], node_meshes: [int], parts: [SculptPart], mesh: int, owners: [int], found: [int]) -> SeenAs {
+	let taken = array(len(parts), false)
+	let draws = array(len(owners), long(0))
+	for i in 0..len(owners) { owners[i] = -1 }
+	found[0] = -1
+	found[1] = 0
+	for p in list {
+		if !p.ours||p.node<0||p.node>=len(node_meshes)||p.mesh<0||p.mesh>=len(owners) { return NoSuchMesh }
+		if !p.plain||p.count==0||p.draw==0||node_meshes[p.node]!=p.mesh { return Unsupported }
+		if owners[p.mesh]>=0&&owners[p.mesh]!=p.node||draws[p.mesh]!=0&&draws[p.mesh]!=p.draw { return ManyOwners }
+		owners[p.mesh] = p.node
+		draws[p.mesh] = p.draw
+		if p.mesh!=mesh { continue }
+		if p.part<0||p.part>=len(parts)||parts[p.part].first!=p.first||parts[p.part].count!=p.count { return OtherIndices }
+		if taken[p.part] { return Incomplete }
+		taken[p.part] = true
+		found[0] = p.node
+		if p.stream { found[1] = 1 }
+		if p.stream&&!p.whole_stream { return Unsupported }
+	}
+	if found[0]<0 { return NoMesh }
+	return all(taken, t => t) ? Good : Incomplete
+}
+
+test "triangles get numbers" {
+	let world = [vectors.Vec { x: 0.0, y: 0.0, z: 0.0 }, vectors.Vec { x: 1.0, y: 0.0, z: 0.0 }, vectors.Vec { x: 0.0, y: 1.0, z: 0.0 }]
+	let part = SculptPart { first: 0, count: 3, holes: false, solid: true, colours: false, palette: 0, joints: 0 }
+	let out = array(6, SculptCorner { x: 0.0, y: 0.0, z: 0.0, id: 9 })
+	assert triangles([part, part], 3, 0, 10)==2&&triangles([part], 2, 0, 10)<0&&triangles([part], 3, 10, 10)<0
+	assert corners(world, [1, 1, 1], [], [0, 1, 2], [part, part], [], 3, true, out, [])
+	assert out[0].id==1&&out[5].id==2
+	assert corners(world, [1, 1, 1], [], [0, 1, 2], [part], [], 2, true, out, [])&&out[0].id==0
+	assert !corners(world, [1, 0, 1], [], [0, 1, 2], [part], [], 3, true, out, [])
+}
