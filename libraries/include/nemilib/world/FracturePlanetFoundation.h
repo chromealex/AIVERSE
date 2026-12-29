@@ -2,6 +2,7 @@
 // No new ECS component, solver or terrain authority. Input must be recorded
 // with the authoritative terrain command; never infer supports from graphics.
 #pragma once
+#include "engine/fledge/PlanetSteps.h"
 #include "engine/world/FractureEcs.h"
 #include "engine/spatial/Surface.h"
 #include "engine/world/MorphPhysisGravity.h"
@@ -39,32 +40,31 @@ inline std::optional<PlanetFoundationChange> reconcilePlanetFoundations(
     PlanetFoundationChange result;
     size_t total=0;
     std::vector<uint64_t> seen;
+    std::vector<Real> gaps; // of every foot, before and after
     for(const auto& foundation:foundations){
         const auto* member=read.tryGetConst<Member>(foundation.member);
         if(!member||!read.alive(foundation.member)||foundation.bodyId.empty()||
            foundation.feet.empty()||foundation.feet.size()>kMaxFeetPerFoundation||
            foundation.minimumContacts<1||foundation.minimumContacts>foundation.feet.size()||
-           foundation.maximumGap<Real{}||foundation.maximumGap>Real::fromInt(4)||
+           !fledge::soundGap(foundation.maximumGap)||
            foundation.feet.size()>kMaxFoundationSamples-total)return {};
         total+=foundation.feet.size();
         seen.push_back(foundation.member.packed());
         result.preservePose.push_back(foundation.member.packed());
         const int body=previous.findBody(foundation.bodyId);
         if(body<0||!previous.bodies[size_t(body)].hasSurface())return {};
-        size_t beforeContacts=0,afterContacts=0;
+        gaps.clear();
         for(const auto& foot:foundation.feet){
             const auto frame=lib::worldprocess::surfaceFrame(&previous,foot);
             if(!frame||frame->body!=body)return {};
             const auto altitude=previous.altitude(foot);
-            const auto beforeGap=altitude-previous.heightAt(foot);
-            const auto afterGap=altitude-next.heightAt(foot);
-            // Require meaningful initial contact, not a deeply buried point.
-            if(fxAbs(beforeGap)<=foundation.maximumGap)++beforeContacts;
-            if(afterGap<=foundation.maximumGap)++afterContacts;
+            gaps.push_back(altitude-previous.heightAt(foot));
+            gaps.push_back(altitude-next.heightAt(foot));
         }
         if(!member->anchored||member->broken||member->detached)continue;
-        if(beforeContacts<foundation.minimumContacts)return {};
-        if(afterContacts<foundation.minimumContacts)result.lostAnchors.push_back(foundation.member);
+        const auto footing=fledge::footing<Real>(gaps,foundation.maximumGap,foundation.minimumContacts);
+        if(footing==fledge::Footing::NeverStood)return {};
+        if(footing==fledge::Footing::Loses)result.lostAnchors.push_back(foundation.member);
     }
     std::sort(seen.begin(),seen.end());
     if(std::adjacent_find(seen.begin(),seen.end())!=seen.end())return {};

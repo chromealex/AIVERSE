@@ -3,6 +3,7 @@
 // The existing NEREID material policy proposes height demand; only the
 // canonical GameCore Surface edit determines the committed sediment volume.
 #pragma once
+#include "engine/fledge/PlanetSteps.h"
 #include "engine/game/GameCore.h"
 #include "engine/world/PlanetTerrainWater.h"
 #include "engine/world/nereid/NereidShorelineSystems.h"
@@ -65,15 +66,14 @@ inline std::optional<PlanetBankErosionPlan> planPlanetBankErosion(
     if(!shore)return {};
     PlanetBankErosionPlan result{bank,{}};result.bank.lastTick=tick;
     if(!shore->forcing.wetContactPermille||shore->water.body!=bank.waterBody||bank.soil==ShoreSoil::Rock)return result;
-    const auto cm=[](int16_t h){return int32_t(h)*100/16;};
     int16_t minCorner=INT16_MAX,maxCorner=INT16_MIN;
     for(const auto& c:footprint->corners){
         minCorner=std::min(minCorner,c.beforeHeight16);maxCorner=std::max(maxCorner,c.beforeHeight16);
     }
     if(minCorner<bank.bedrock16||maxCorner>bank.ceiling16)return {};
     ShoreErosionCell virtualSoil;
-    virtualSoil.soil=bank.soil;virtualSoil.groundCm=cm(minCorner);
-    virtualSoil.bedrockCm=cm(bank.bedrock16);
+    virtualSoil.soil=bank.soil;virtualSoil.groundCm=fledge::heightCm(minCorner);
+    virtualSoil.bedrockCm=fledge::heightCm(bank.bedrock16);
     virtualSoil.suspendedCm=bank.suspendedCm3?1000u:0u;
     virtualSoil.erosionCarryMilliCm=bank.erosionCarryMilliCm;
     virtualSoil.depositionCarryMilliCm=bank.depositionCarryMilliCm;
@@ -81,11 +81,9 @@ inline std::optional<PlanetBankErosionPlan> planPlanetBankErosion(
     const auto demand=erodeShore(virtualSoil,shore->forcing,dtMs,bank.settings);
     result.bank.erosionCarryMilliCm=demand.cell.erosionCarryMilliCm;
     result.bank.depositionCarryMilliCm=demand.cell.depositionCarryMilliCm;
-    result.bank.demand100=std::clamp(bank.demand100+
-        (int32_t(demand.depositedCm)-int32_t(demand.removedCm))*16,-3200,3200);
+    result.bank.demand100=fledge::bankWish(bank.demand100,int32_t(demand.depositedCm),int32_t(demand.removedCm));
     const bool fill=result.bank.demand100>0;
-    const int availableQuanta=fill?int(bank.ceiling16)-maxCorner:int(minCorner)-bank.bedrock16;
-    const int quanta=std::min({std::abs(result.bank.demand100)/100,availableQuanta,32});
+    const int quanta=fledge::bankSteps(result.bank.demand100,minCorner,maxCorner,bank.bedrock16,bank.ceiling16);
     if(!quanta)return result;
     granular::PlanetSoilTarget target;
     target.body=body;target.bodyId=bank.bodyId;target.surfaceCell=bank.surfaceCell;
