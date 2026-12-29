@@ -15,36 +15,9 @@ struct CaveDistanceLodSettings {
     uint32_t maxLod=3;
     uint32_t hysteresisChunks=1;
 };
-inline void validateCaveDistanceLod(CaveDistanceLodSettings c){
-    if(c.maxLod>4||c.hysteresisChunks>4)
-        throw std::invalid_argument("Caverns distance LOD limits");
-    for(size_t i=0;i<c.transitionChunks.size();++i)
-        if(!c.transitionChunks[i]||c.transitionChunks[i]>128||
-           (i && c.transitionChunks[i]<=c.transitionChunks[i-1]))
-            throw std::invalid_argument("Caverns distance LOD cutoffs");
-}
-inline uint32_t caveDistanceLod(
-    uint64_t distanceChunks,uint32_t prior,
-    CaveDistanceLodSettings settings={}) {
-    validateCaveDistanceLod(settings);
-    uint32_t desired=0;
-    while(desired<settings.maxLod &&
-          distanceChunks>=settings.transitionChunks[desired])
-        ++desired;
-    if(prior>settings.maxLod)return desired;
-    if(desired>prior) {
-        const uint64_t downThreshold=
-            uint64_t(settings.transitionChunks[prior])+
-            settings.hysteresisChunks;
-        if(distanceChunks<downThreshold)return prior;
-    } else if(desired<prior) {
-        const uint64_t upThreshold=
-            uint64_t(settings.transitionChunks[desired])+
-            settings.hysteresisChunks;
-        if(distanceChunks>=upThreshold)return prior;
-    }
-    return desired;
-}
+void validateCaveDistanceLod(CaveDistanceLodSettings c);
+// How coarse a chunk is; `prior` is what it was, or more than the most.
+uint32_t caveDistanceLod(uint64_t distanceChunks,uint32_t prior,CaveDistanceLodSettings settings={});
 struct CaveVisualLodMeshSpec {
     uint32_t resolution=0;
     int32_t spacingCm=0;

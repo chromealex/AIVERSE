@@ -231,7 +231,7 @@ fn _painted(m: data.Node, name: str, set, maps: data.Node) -> str {
 		if map.kind!=data.TEXT { return "Texture must be an Assets GUID, not a path" }
 		// Materials are saved with paths; the catalog of the host gives their GUIDs.
 		let path = starts_with(map.text, "content/") ? map.text[8..] : ""
-		if map.text!=""&&!_is_guid(map.text) {
+		if map.text!=""&&!is_guid(map.text) {
 			if !starts_with(map.text, "content/") { return "Material texture must be an Assets GUID or content path" }
 			if path==""||contains(path, "..")||path[0]=='/'||contains(path, "\\") { return "Unsafe material texture reference" }
 		}
@@ -240,7 +240,7 @@ fn _painted(m: data.Node, name: str, set, maps: data.Node) -> str {
 	return ""
 }
 
-fn _is_guid(s: str) -> bool {
+fn is_guid(s: str) -> bool {
 	for c in s { if !(c>='0'&&c<='9'||c>='a'&&c<='f') { return false } }
 	return len(s)==32
 }
@@ -312,19 +312,19 @@ fn _names(q: data.Node) -> data.Node! {
 	return out
 }
 
-fn _part_of(name: str, run: fn(data.Node) -> data.Node!) -> ops.Op {
+fn part_of(name: str, run: fn(data.Node) -> data.Node!) -> ops.Op {
 	return ops.Op { name: name, about: "", schema: "{}", needs: "", run: a => run(a.params) }
 }
 
 // The functions by their names. They have an entry of their own, so that the page of examples/world/building-caverns-web holds nothing else.
 fn table() -> [ops.Op] {
 	return [
-		_part_of("building", _building),
-		_part_of("bridge", _bridge),
-		_part_of("recipe", _recipe),
-		_part_of("paint", _paint),
-		_part_of("names", _names),
-		_part_of("is_style", q => ops.truth(_is_id(data.text_in(q, "id", "")))),
-		_part_of("is_material", q => ops.truth(_is_material(data.text_in(q, "id", "")))),
+		part_of("building", _building),
+		part_of("bridge", _bridge),
+		part_of("recipe", _recipe),
+		part_of("paint", _paint),
+		part_of("names", _names),
+		part_of("is_style", q => ops.truth(_is_id(data.text_in(q, "id", "")))),
+		part_of("is_material", q => ops.truth(_is_material(data.text_in(q, "id", "")))),
 	]
 }

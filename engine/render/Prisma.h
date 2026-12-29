@@ -822,6 +822,7 @@ private:
     gfx::TextureHandle specularWeight_, specularEnvironment_;
     int specularW_ = 0, specularH_ = 0;
     std::shared_ptr<RtReflectionPass> rtPass_;
+    friend struct PrismaDrawing;
     struct RtView {
         gfx::TextureHandle reflection, aux, history[2];
         int width = 0, height = 0, current = 0;
@@ -836,13 +837,13 @@ private:
     std::map<uint64_t, RtView> rtViews_;
     // Per-view RT quality governor (QualityGovernor.h): device tier ceiling + load steps from the view's
     // completed GPU timings (acceptViewGpuTiming). Without timings it stays at the authored settings.
+    // The same as post_traced.TracedGovernor.
     struct RtGovernorView {
-        RtQualityGovernor governor;
-        RtReflectionSettings authored{};
-        gfx::RayTracingTier ceiling = gfx::RayTracingTier::Full;
-        uint64_t lastSample = 0, lastFrameSample = 0;
-        bool initialized = false;
+        RtQualityGovernor::State state;
+        uint64_t seenView = 0, seenFrame = 0;   // the last measurements that counted
+        bool known = false;
     };
+    void governTraced(RtGovernorView&, PrismaEffect&, const struct PrismaTracedTimes&);
     std::map<uint64_t, RtGovernorView> rtGovernors_;
     // Whole-frame GPU timings for the governor where the host feeds no per-view scoped timing (renderbench, game
     // client, tools): one request per view and device frame through the device's GpuTimingRouter (Metal command
@@ -862,6 +863,8 @@ private:
     std::shared_ptr<RtPathStats> rtPathStats_;
     bool rtFrameFresh_ = false;   // acceptRayTracing since the last resolve
     void releaseRtView(RtView& v);
+    gfx::TextureHandle bringTogether(const struct PrismaDrawing&, const PrismaEffect&, const struct PrismaPassView&, const PostFrame&, const struct PrismaTogetherAsk&);
+    void readTracedPaths(gfx::Device&, gfx::TextureHandle distances, float shadowFactor, int samples);
     gfx::ShaderHandle shaders_[kProgCount];
     gfx::PipelineHandle pipes_[kProgCount];
     bool failed_[kProgCount] = {};

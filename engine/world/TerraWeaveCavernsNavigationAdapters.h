@@ -27,12 +27,7 @@ public:
     }
     void spans(int32_t x,int32_t z,std::vector<nav::Span>& output)const{
         if(x<0||z<0||x>=config_.width||z>=config_.depth)return;
-        std::vector<PointCm> walk;
-        sampleColumn(x,z,walk);
-        for(const auto& point:walk) {
-            const auto info=provider_->sample(point,agent_);
-            output.push_back({Real::fromRatio(point.y,100),info.area});
-        }
+        for(const auto& [y,area]:column(x,z))output.push_back({Real::fromRatio(y,100),area});
     }
     bool link(int32_t x0,int32_t z0,uint32_t a,
               int32_t x1,int32_t z1,uint32_t b)const{
@@ -41,37 +36,23 @@ public:
            z0>=config_.depth||z1>=config_.depth||
            std::abs(int64_t(x0)-x1)+std::abs(int64_t(z0)-z1)!=1)
             return false;
-        std::vector<PointCm> from,to;
-        sampleColumn(x0,z0,from);
-        sampleColumn(x1,z1,to);
+        const auto from=column(x0,z0),to=column(x1,z1);
         if(a>=from.size()||b>=to.size())return false;
-        if(std::abs(from[a].y-to[b].y)>config_.maxStepCm)
+        if(std::abs(from[a].first-to[b].first)>config_.maxStepCm)
             return false;
-        return provider_->canTraverse(from[a],to[b],agent_,true);
+        return provider_->canTraverse(at(x0,z0,from[a].first),at(x1,z1,to[b].first),agent_,true);
     }
     uint64_t sourceRevision()const noexcept{return provider_->revision();}
 private:
-    void sampleColumn(int32_t x,int32_t z,
-                      std::vector<PointCm>& out)const{
-        out.clear();
-        const int64_t px=config_.originXcm+
-            int64_t(x)*config_.columnCm+config_.columnCm/2;
-        const int64_t pz=config_.originZcm+
-            int64_t(z)*config_.columnCm+config_.columnCm/2;
-        bool previous=false;
-        for(int64_t y=config_.minYcm;y<=config_.maxYcm;
-            y+=config_.verticalStepCm){
-            const PointCm p{px,y,pz};
-            const bool yes=provider_->chartYCompatible(p,agent_)&&provider_->sample(p,agent_).traversable;
-            if(yes&&!previous){
-                out.push_back(p);
-                if(out.size()>config_.maxSpansPerColumn)
-                    throw std::length_error(
-                        "Caverns shared NavMesh vertical span budget");
-            }
-            previous=yes;
-            if(config_.maxYcm-y<config_.verticalStepCm)break;
-        }
+    PointCm at(int32_t x,int32_t z,int64_t y)const{
+        return {config_.originXcm+int64_t(x)*config_.columnCm+config_.columnCm/2,y,
+                config_.originZcm+int64_t(z)*config_.columnCm+config_.columnCm/2};
+    }
+    std::vector<std::pair<int64_t,uint16_t>> column(int32_t x,int32_t z)const{
+        const PointCm p=at(x,z,0);
+        auto floors=provider_->floors(p.x,p.z,config_.minYcm,config_.maxYcm,config_.verticalStepCm,config_.maxSpansPerColumn,agent_);
+        if(floors.size()>config_.maxSpansPerColumn)throw std::length_error("Caverns shared NavMesh vertical span budget");
+        return floors;
     }
     std::shared_ptr<const CaveNavigationDataProvider> provider_;
     CaveNavConfig config_{};

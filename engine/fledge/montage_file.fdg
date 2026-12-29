@@ -1,0 +1,64 @@
+// Montages as documents (libraries/include/nemilib/animation/AnimationAssetLoader.h).
+// GPU-TWIN: exempt: once for a file that is loaded.
+use figure_roles
+use game_data as data
+
+struct MontageFile {
+	slot: str
+	mask: int // the bone from which on it plays, -1 for the whole figure
+	blend_in, blend_out: f32
+	names: [str]
+	clips, next: [int]
+	begin, end: [f32]
+	many: [int] // marks of each section
+	marks: [str]
+	times: [f32]
+}
+
+fn _number(x: data.Node, other: f32) -> f32! {
+	if x.kind==data.NOTHING { return other }
+	if x.kind!=data.NUMBER||!is_f64(x.text) { fail("animation number expected") }
+	let v = f64(x.text)
+	if !(abs(v)<=1000000.0) { fail("nonfinite or excessive animation number") }
+	return f32(v)
+}
+
+fn _whole(x: data.Node, other: long) -> long {
+	if x.kind!=data.NUMBER { return other }
+	if is_long(x.text) { return long(x.text) }
+	return is_f64(x.text) ? long(min(max(f64(x.text), -4000000000.0), 4000000000.0)) : 0
+}
+
+fn read(d: data.Node, bones: figure_roles.Bones, clip_named: fn(str) -> int) -> MontageFile! {
+	let sections = data.member(d, "sections")
+	if d.kind!=data.OBJECT||sections.kind!=data.LIST { fail("montage asset must contain sections") }
+	let out = MontageFile { slot: data.text_in(d, "slot", "UpperBody"), mask: -1, blend_in: _number(data.member(d, "blendIn"), 0.1)?, blend_out: _number(data.member(d, "blendOut"), 0.1)?,
+		names: [], clips: [], next: [], begin: [], end: [], many: [], marks: [], times: [] }
+	let mask = data.text_in(d, "maskRoot", "")
+	if mask!="" {
+		out.mask = figure_roles.find(bones, mask)?
+		if out.mask<0 { fail("montage mask bone not found: "+mask) }
+	}
+	for s in sections.items {
+		if s.kind!=data.OBJECT { fail("montage section must be an object") }
+		let clip = data.text_in(s, "clip", "")
+		let c = clip_named(clip)
+		if c<0 { fail("montage clip not found: "+clip) }
+		push(out.names, data.text_in(s, "name", ""))
+		push(out.clips, c)
+		push(out.begin, _number(data.member(s, "begin"), 0.0)?)
+		push(out.end, _number(data.member(s, "end"), 0.0)?)
+		let next = _whole(data.member(s, "next"), -1)
+		if next< -1||next>2147483647 { fail("invalid montage next section") }
+		push(out.next, int(next))
+		let marks = data.member(s, "notifies")
+		if marks.kind!=data.NOTHING&&marks.kind!=data.LIST { fail("montage notifies must be an array") }
+		for m in marks.items {
+			if m.kind!=data.OBJECT { fail("invalid montage notify") }
+			push(out.times, _number(data.member(m, "time"), -1.0)?)
+			push(out.marks, data.text_in(m, "name", ""))
+		}
+		push(out.many, len(marks.items))
+	}
+	return out
+}

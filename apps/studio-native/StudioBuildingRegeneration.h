@@ -20,22 +20,8 @@ inline std::filesystem::path studioBuildingRecipeFile(
     namespace fs=std::filesystem;
     const fs::path root=studioContentRoot(project);
     const fs::path path(relative);
-    if(relative.size()>240||path.is_absolute()||path.has_root_path())
-        throw std::runtime_error("Building recipe path outside project Assets");
-    const auto it=path.begin();
-    if(it==path.end()||it->string()!="GeneratedBuildings")
-        throw std::runtime_error("Building recipe must belong to GeneratedBuildings");
-    auto part=it;++part;
-    if(part==path.end()||++part!=path.end())
-        throw std::runtime_error("Building recipe must be directly in GeneratedBuildings");
-    const std::string filename=path.filename().string();
-    constexpr const char* suffix=".glb.recipe.json";
-    if(filename.size()<=std::char_traits<char>::length(suffix)||
-       filename.substr(filename.size()-std::char_traits<char>::length(suffix))!=suffix)
-        throw std::runtime_error("Expected a generated .glb.recipe.json file");
-    for(const auto& segment:path)
-        if(segment==".."||segment=="."||segment.empty())
-            throw std::runtime_error("Invalid building recipe path components");
+    Json asked=Json::object();asked.set("path",Json::string(path.generic_string()));
+    fledge::buildingStep("recipe_path",asked);
     auto resolved=root;
     std::error_code ec;
     for(const auto& segment:path){

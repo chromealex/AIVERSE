@@ -145,7 +145,6 @@ public:
     // Settings of a ladder level (capped by the ceiling); level 7 / ceiling Off -> tier Off.
     RtReflectionSettings settingsAt(int level) const;
     bool offAt(int level) const { return level >= kLevels - 1 || state_.ceiling == gfx::RayTracingTier::Off; }
-private:
     // The same fields in the same order as RayState of engine/fledge/quality_steps.fdg.
     struct State {
         double smooth = 0;
@@ -153,7 +152,9 @@ private:
         int level = 0, slow = 0, quick = 0, sinceChange = 0, penalty = 1, changes = 0, lastUp = -1;
         gfx::RayTracingTier ceiling = gfx::RayTracingTier::Full;
         bool started = false, locked = false;
-    } state_;
+    };
+private:
+    State state_;
 };
 
 } // namespace nemi::render

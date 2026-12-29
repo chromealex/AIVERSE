@@ -1,0 +1,349 @@
+// Whether the graphics card can move and draw the particles of an effect (engine/fx/SpectraGraphRuntime.h). It has a small part of what an emitter may
+// have; an effect with anything else stays on the processor as it is, and nothing is left out silently.
+//
+// SIMD, GPU-TWIN: exempt: asked once for an effect.
+use amounts
+use encoding
+use fx_effect as fx
+use fx_write
+use game_data as data
+use game_rows as doc
+use math
+
+const _MOST_KEYS = 64
+const _CURVE_ROWS = 32
+const _MOST_PLACES = 262144
+
+// Bits: what C++ knows of an effect and what its owner allows.
+const HAS_LOOK = 1 // a graph for how its particles look
+const HAS_INPUTS = 2 // of that graph
+const HAS_PROGRAM = 4
+const HAS_LATTICE = 8 // distances to a solid
+const LATTICE_SOUND = 16
+const LOOKS_ALLOWED = 32
+const PROGRAMS_ALLOWED = 64
+const CLOUDS = 128 // particles that are little clouds
+const CLOUD_SOUND = 256
+const REPORTS = 512 // what its particles hit
+const ON_CARD_ONLY = 1024
+const COLOURED = 2048
+const DEPTH = 4096 // particles hit what the picture shows
+
+fn _is_finite(x: f32) -> bool = x-x==0.0
+
+// Rows of a time and numbers of 0 or more. The times go on from 0 to 1.
+fn _are_sound(list: [f32], width: int, most: f32) -> bool {
+	if len(list)>_MOST_KEYS*width { return false }
+	var last: f32 = -1.0
+	for i in 0..len(list)/width {
+		let t = list[i*width]
+		if !(t>=0.0&&t<=1.0&&t>last) { return false }
+		last = t
+		for k in 1..width { if !(list[i*width+k]>=0.0&&list[i*width+k]<=most) { return false } }
+	}
+	return true
+}
+
+fn sound_sizes(list: [f32]) -> bool = _are_sound(list, 2, 1000.0)
+
+fn sound_drags(list: [f32]) -> bool = _are_sound(list, 2, 50.0)
+
+fn sound_colours(list: [f32]) -> bool = _are_sound(list, 5, 1.0)
+
+fn _is_like(list, other: [f32]) -> bool = len(list)==len(other)&&all(range(0, len(list)), i => list[i]==other[i])
+
+fn _is_usual_size(list: [f32]) -> bool = len(list)==0||_is_like(list, [0.0, 1.0, 1.0, 1.0])
+
+fn _is_usual_colour(list: [f32]) -> bool = _is_like(list, [0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0])
+
+fn _keys(list: [fx.Key]) -> [f32] {
+	let out: [f32] = []
+	for k in list {
+		push(out, k.t)
+		push(out, k.k)
+	}
+	return out
+}
+
+fn _colours(list: [fx.ColourKey]) -> [f32] {
+	let out: [f32] = []
+	for k in list {
+		push(out, k.t)
+		push(out, k.colour.r)
+		push(out, k.colour.g)
+		push(out, k.colour.b)
+		push(out, k.colour.a)
+	}
+	return out
+}
+
+// Bits of `customs`.
+const OWN_SIZE = 1
+const OWN_COLOUR = 2
+const OWN_DRAG = 4
+
+// Which curves of an emitter are not the usual ones.
+fn customs(e: fx.Emitter) -> int {
+	return (_is_usual_size(_keys(e.size_over_life)) ? 0 : OWN_SIZE)|(_is_usual_colour(_colours(e.colour)) ? 0 : OWN_COLOUR)|(fx.curved(e.drag) ? OWN_DRAG : 0)
+}
+
+fn _is_one(r: fx.Range) -> bool = !fx.curved(r)&&r.low==r.high
+
+// Why the card cannot have an effect, or "". `look` and `program`: why it cannot have the graph and the program of the emitter.
+fn fault(all: fx.Effect, has: int, look, program: str) -> str {
+	if len(all.emitters)!=1 { return "GPU v1 needs exactly one sprite emitter" }
+	if len(all.fields)>0 { return "GPU v1 has no effect force fields" }
+	let e = all.emitters[0]
+	if has&(HAS_LOOK|HAS_INPUTS)!=0 {
+		if has&LOOKS_ALLOWED==0||has&HAS_LOOK==0 { return "shaderGraph requires opt-in gpuMaterial and a complete particle material" }
+		if look!="" { return look }
+	}
+	if has&HAS_PROGRAM!=0 {
+		if has&PROGRAMS_ALLOWED==0 { return "particle VM needs explicit GPU program opt-in; CPU fallback" }
+		if program!="" { return program }
+	}
+	if e.burst<=0||e.burst>64 { return "GPU v1 supports only one-shot bursts of 1..64 particles" }
+	if !_is_one(e.life)||!_is_one(e.speed)||!_is_one(e.size)||!_is_one(e.drag)&&!fx.curved(e.drag) { return "GPU v1 cannot execute randomized or emitter-time birth ranges" }
+	if e.blend_space==1 { return "display-space blending uses the CPU presentation path" }
+	if e.texture!="builtin:soft"||e.blend!=fx.ADDITIVE||e.align!=0||e.shape!=0 { return "GPU v1 supports only additive soft camera-facing point sprites" }
+	let c = e.collision
+	let ball = c.on&&c.sphere_radius>0.0
+	let lattice = c.on&&has&HAS_LATTICE!=0
+	if has&LATTICE_SOUND==0 { return "invalid static SDF volume" }
+	if c.on&&(ball==lattice||c.ground||c.scene||len(c.planes)>0||c.height!=0.0||c.life_loss!=0.0||c.min_kill_speed!=0.0||c.max_kill_speed!=0.0||has&HAS_PROGRAM!=0||e.drag.low!=0.0) {
+		return "GPU static collision requires exactly one sphere or sampled SDF, no drag, VM, scene/ground or lifetime response"
+	}
+	if e.hidden||fx.noisy(e.noise)||e.trail.on||e.light.on||e.trigger.on||len(e.sub_emitters)>0||e.force.on||e.velocity_over_life.on||e.inherit.on||len(e.meshes)>0||len(e.sprites)>0 {
+		return "GPU v1 cannot execute custom shaders, modules, trails or sub-effects"
+	}
+	if len(e.life.lower)+len(e.speed.lower)+len(e.size.lower)+len(e.drag.lower)>0 { return "GPU v1 cannot execute MinMaxCurve variants" }
+	if e.spread!=0.0 { return "GPU v1 has no spread/random direction" }
+	if e.gravity.x!=0.0||e.gravity.z!=0.0 { return "GPU v1 implements only world Y gravity" }
+	if !sound_sizes(_keys(e.size_over_life))||!sound_colours(_colours(e.colour))||!sound_drags(_keys(e.drag.curve))||len(e.colour_min)>0||len(e.size_over_life_min)>0 {
+		return "GPU legacy curves require finite ordered deterministic keys"
+	}
+	if customs(e)!=0&&(c.on||has&(CLOUDS|REPORTS)!=0) { return "GPU legacy curves require non-colliding billboard particles" }
+	if fx_write.write(all)!=fx_write.write(_only_known(e, ball||lattice)) { return "GPU v1 cannot preserve every emitter module; use the full CPU effect" }
+	return ""
+}
+
+// An effect with nothing but what the card has of an emitter: if a file would say more about the emitter, the card cannot have it.
+fn _only_known(e: fx.Emitter, hits: bool) -> fx.Effect {
+	let all = fx.effect()
+	let k = fx.emitter(0)
+	k.burst = e.burst
+	k.life = e.life
+	k.speed = e.speed
+	k.size = e.size
+	k.spread = 0.0
+	k.gravity = e.gravity
+	k.drag = e.drag
+	k.size_over_life = e.size_over_life
+	k.colour = e.colour
+	if hits { k.collision = e.collision }
+	push(all.emitters, k)
+	return all
+}
+
+// ---- the settings of the card
+
+// Of `numbers`.
+const _LIFE = 0
+const _SPEED = 1
+const _SIZE = 2
+const _GRAVITY = 3
+const _DRAG = 4
+const _BALL = 5
+const _BALL_AT = 6
+const _BOUNCE = 9
+const _DAMPEN = 10
+const _REACH = 11
+
+fn _in(x, low, high: f32) -> bool = x>=low&&x<=high
+
+// What is wrong with the settings of an emitter of the card, or "". `room`: how many particles it may have.
+fn settings_fault(room, burst: long, has: int, n: [f32], sizes, colours, drags: [f32]) -> str {
+	let is_cloud = has&CLOUDS!=0
+	let on_card = has&ON_CARD_ONLY!=0
+	let ball = n[_BALL]>0.0
+	let lattice = has&HAS_LATTICE!=0
+	if has&CLOUD_SOUND==0||is_cloud&&(!on_card||has&(LOOKS_ALLOWED|HAS_LOOK|HAS_INPUTS)!=0) { return "Volumetric particles require dedicated GPU material and RequireGpu" }
+	if room==0||room>_MOST_PLACES { return "GPU emitter capacity exceeds allocation safety ceiling" }
+	if burst==0||burst>64 { return "GPU emitter burst must be 1..64" }
+	if !_in(n[_LIFE], 0.01, 60.0) { return "invalid lifetime" }
+	if !_in(n[_SPEED], 0.0, 500.0) { return "invalid speed" }
+	if !(n[_SIZE]>0.0&&n[_SIZE]<=100.0) { return "invalid size" }
+	if !_in(n[_GRAVITY], -1000.0, 1000.0) { return "invalid gravity" }
+	if !_in(n[_DRAG], 0.0, 50.0) { return "invalid drag" }
+	if !sound_sizes(sizes)||!sound_colours(colours)||!sound_drags(drags)||has&COLOURED==0&&len(colours)>0 { return "invalid deterministic legacy curves" }
+	if (len(sizes)>0||has&COLOURED!=0||len(drags)>0)&&(has&(CLOUDS|DEPTH|REPORTS)!=0||lattice||ball) {
+		return "legacy curves require independent non-colliding billboard particles"
+	}
+	if burst>room { return "one burst exceeds available slots" }
+	for i in _BALL_AT.._BALL_AT+3 { if !_in(n[i], -1000000.0, 1000000.0) { return "invalid analytic sphere collision" } }
+	if !_in(n[_BALL], 0.0, 10000.0)||!_in(n[_BOUNCE], 0.0, 2.0)||!_in(n[_DAMPEN], 0.0, 1.0)||!_in(n[_REACH], 0.0, 10.0) { return "invalid analytic sphere collision" }
+	if has&DEPTH!=0&&(!on_card||lattice||ball||has&HAS_PROGRAM!=0) { return "depth collision requires native RequireGpu and no static/VM collision" }
+	if has&LATTICE_SOUND==0||lattice&&ball { return "invalid or combined static SDF volume" }
+	return ""
+}
+
+// A number of a curve with rows of a time and `width-1` numbers.
+fn _at(list: [f32], width, k: int, t, other: f32) -> f32 {
+	let n = len(list)/width
+	if n==0 { return other }
+	if t<=list[0] { return list[k] }
+	for i in 1..n {
+		let a = (i-1)*width
+		let b = i*width
+		if t<list[b] { return list[a+k]+(list[b+k]-list[a+k])*((t-list[a])/max(f32(0.000001), list[b]-list[a])) }
+	}
+	return list[(n-1)*width+k]
+}
+
+// The curves for the shader: rows of a size and a colour, how many keys the drag has, and these. Empty if a curve is not sound.
+fn curves(sizes, colours, drags: [f32]) -> [f32] {
+	if !sound_sizes(sizes)||!sound_colours(colours)||!sound_drags(drags) { return [] }
+	let out: [f32] = []
+	for i in 0.._CURVE_ROWS {
+		let t = f32(i)/f32(_CURVE_ROWS-1)
+		push(out, _at(sizes, 2, 1, t, 1.0))
+		for k in 1..5 { push(out, _at(colours, 5, k, t, 1.0)) }
+	}
+	push(out, f32(encoding.f32_from_bits(u64(len(drags)/2))))
+	for x in drags { push(out, x) }
+	return out
+}
+
+// ---- how particles look
+
+const _LANES = 4
+const _NODES = " constant parameter input uv texture vertexColor particleAge particleLifetime particleAge01 particleRandom add subtract multiply min max clamp oneMinus mix red green blue alpha combine setAlpha "
+
+// Where a number of a graph comes from, or -1.
+fn _source(name: str) -> int {
+	match name {
+		"age" => { return 0 }
+		"lifetime" => { return 1 }
+		"random" => { return 2 }
+		"zero" => { return 3 }
+		_ => {}
+	}
+	for slot in 0..8 {
+		if name==$"attribute{slot}" { return 4+slot }
+		if name==$"param{slot}" { return 12+slot }
+	}
+	return -1
+}
+
+// What is wrong with a graph before it is compiled, or "": `d` is a list of the graph and its inputs. `sources` gets where its four numbers come from.
+fn look_fault(d: doc.Doc, birth_random: bool, sources: [int]) -> str {
+	let parts = doc.list_of(d, doc.At { row: 0 })
+	let graph = parts[0]
+	let inputs = parts[1]
+	if _whole(d, doc.value_of(d, graph, "version"))!=1||doc.word(d, doc.value_of(d, graph, "domain"), "")!="particle" {
+		return "GPU material needs a particle-domain shaderGraph version 1"
+	}
+	let nodes = doc.value_of(d, graph, "nodes")
+	let count = doc.kind_of(d, nodes)==data.LIST ? d.rows[nodes.row].count : 0
+	if count==0||count>32 { return "GPU material graph supports 1..32 pure fragment nodes" }
+	let outputs = doc.value_of(d, graph, "outputs")
+	if doc.kind_of(d, outputs)!=data.OBJECT||d.rows[outputs.row].count!=1||doc.kind_of(d, doc.value_of(d, outputs, "color"))!=data.TEXT {
+		return "GPU material supports only the fragment color output"
+	}
+	for node in doc.list_of(d, nodes) {
+		let op = doc.word(d, doc.value_of(d, node, "op"), "")
+		if op==""||contains(op, " ")||!contains(_NODES, " "+op+" ") { return "GPU material does not support graph node '"+op+"'" }
+		if op=="particleRandom"&&doc.kind_of(d, inputs)==data.NOTHING { return "GPU material needs explicit graphInputs for the particleRandom lane" }
+	}
+	let usual = [0, 1, 3, 3]
+	for i in 0.._LANES { sources[i] = usual[i] }
+	if doc.kind_of(d, inputs)==data.NOTHING { return "" }
+	let lanes = doc.kind_of(d, inputs)==data.LIST ? doc.list_of(d, inputs) : []
+	if len(lanes)!=_LANES { return "GPU material graphInputs requires exactly four source strings" }
+	for i in 0.._LANES {
+		if doc.kind_of(d, lanes[i])!=data.TEXT { return "GPU material source must be a string" }
+		let name = doc.text_of(d, lanes[i].row)
+		sources[i] = _source(name)
+		if sources[i]==2&&!birth_random { return "stable particle random source is not implemented in GPU VM" }
+		if sources[i]<0 { return "unsupported GPU material graph input '"+name+"'" }
+	}
+	return ""
+}
+
+fn _whole(d: doc.Doc, at: doc.At) -> int {
+	let x = doc.number(d, at)
+	return abs(x)<2000000000.0 ? int(x) : 0
+}
+
+// ---- who plays a graph
+
+// As ComputePreference.
+const CPU_ONLY = 1
+const REQUIRE = 3
+
+// What the owner wants, once the graph is known: clouds are only for the card, and names of numbers are for its programs (`serves`) or for the
+// processor. -1 or -2 if that cannot be.
+fn choice(wants: int, is_cloud, has_names, serves: bool) -> int {
+	if is_cloud&&wants==CPU_ONLY { return -1 }
+	let now = is_cloud ? REQUIRE : wants
+	if !has_names||serves { return now }
+	return now==REQUIRE ? -2 : CPU_ONLY
+}
+
+fn choice_fault(n: int) -> str {
+	return n==-1 ? "Volumetric particles require GPU" : "runtime instance parameters need an enabled GPU VM program; RequireGpu rejected"
+}
+
+// ---- which checkpoints belong to a graph
+
+fn _six(x: f32) -> str = (x==0.0&&1.0/x<0.0 ? "-" : "")+amounts.decimal(f64(x), 6)
+
+// The name of a graph with its settings for the card. `flags`: room, quality, and whether programs, graphs of looks and births with random numbers are
+// allowed; `cloud`: the numbers of a cloud, or none, of which those with a bit in `whole` are whole; `volume`: the sum of its file, or below 0.
+fn card_name(graph, changes: str, flags: [long], owned: bool, cloud: [f32], whole: int, volume: long) -> str {
+	var s = "SPFR1|"
+	for x in flags { s += str(x)+"|" }
+	s += graph+"\n"+changes
+	if owned { s += "\nallocator=owned-v2" }
+	if len(cloud)>0 { s += "\nvolume="+join(map(range(0, len(cloud)), i => whole>>i&1!=0 ? str(long(cloud[i])) : _six(cloud[i])), ",") }
+	if volume>=0 { s += "\nSPVT="+str(volume) }
+	return s
+}
+
+// Two sums of all bytes, one after the other.
+value struct Sums { a, b: u64 }
+
+fn _add(s: Sums, bytes: [u8]) -> Sums {
+	var a = s.a
+	var b = s.b
+	for c in bytes {
+		unchecked {
+			a = (a^u64(c))*1099511628211
+			b = (b^u64(c))*14029467366897019727
+		}
+	}
+	return Sums { a, b }
+}
+
+// `files`: the names and the bytes of all other files that the graph is made of.
+fn fingerprint(name: str, files: [u8]) -> str {
+	let s = _add(_add(Sums { a: 14695981039346656037, b: 7809847782465536322 }, data.bytes_of(name)), files)
+	return "SPFR1-fingerprint|"+str(s.a)+"|"+str(s.b)
+}
+
+test "an emitter that the card can have" {
+	let all = fx.effect()
+	let e = fx.emitter(0)
+	e.burst = 8
+	e.spread = 0.0
+	e.life = fx.only(1.0)
+	e.speed = fx.only(3.0)
+	e.size = fx.only(0.5)
+	push(all.emitters, e)
+	assert fault(all, LATTICE_SOUND, "", "")==""&&customs(e)==0
+	e.stretch = 1.0
+	assert starts_with(fault(all, LATTICE_SOUND, "", ""), "GPU v1 cannot preserve")
+	e.stretch = 0.0
+	e.collision.on = true
+	assert starts_with(fault(all, LATTICE_SOUND, "", ""), "GPU static collision")
+}

@@ -82,6 +82,51 @@ fn _source(v: jt.Tree, of: Input) -> Source? {
 	return abs(scale)<=1000.0&&other>=of.low&&other<=of.high ? Source { scale, offset, other, needed: false } : none
 }
 
+// Seven numbers for a source in use.
+const TAKE = 7 // slot, lowest, highest, scale, offset, the usual number, whether it is needed
+
+// What the sources give goes into the slots of `next`; `given` is no number (NaN) where there is nothing. `counts` gets how many gave something, how
+// many had to take the usual number, and how many are missing. The first one that is needed and missing, or -1; `next` is not to be used then.
+fn take(rows, given, next: [f32], counts: [int]) -> int {
+	for i in 0..3 { counts[i] = 0 }
+	for i in 0..len(rows)/TAKE {
+		let r = i*TAKE
+		let x = f64(given[i])*f64(rows[r+3])+f64(rows[r+4])
+		if x>=f64(rows[r+1])&&x<=f64(rows[r+2])&&abs(x)<=_FAR {
+			counts[0] += 1
+			next[int(rows[r])] = f32(x)
+		} else if rows[r+6]!=0.0 {
+			counts[2] += 1
+			return i
+		} else {
+			counts[1] += 1
+			next[int(rows[r])] = rows[r+5]
+		}
+	}
+	return -1
+}
+
+fn is_inside(x, low, high: f32) -> bool = x>=low&&x<=high
+
+// Whether what plays can go on with other inputs. `old` has slot, lowest, highest and the new slot (or -1), lowest and highest for each input that
+// it has; `new` has slot, first number, lowest, highest and whether it is new. The numbers of new inputs go into `values`.
+fn go_on(old, new, values: [f32]) -> bool {
+	for i in 0..len(old)/6 {
+		let r = i*6
+		if !(old[r]>=0.0&&old[r]<f32(_MOST)) { return false }
+		let x = values[int(old[r])]
+		if !is_inside(x, old[r+1], old[r+2])||old[r+3]!=old[r]||old[r+4]>old[r+1]||old[r+5]<old[r+2]||!is_inside(x, old[r+4], old[r+5]) { return false }
+	}
+	var used = 0
+	for i in 0..len(new)/5 {
+		let r = i*5
+		if !(new[r]>=0.0&&new[r]<f32(_MOST))||used>>int(new[r])&1!=0||!is_inside(new[r+1], new[r+2], new[r+3]) { return false }
+		used = used|1<<int(new[r])
+	}
+	for i in 0..len(new)/5 { if new[i*5+4]!=0.0 { values[int(new[i*5])] = new[i*5+1] } }
+	return true
+}
+
 test "limits of inputs" {
 	let good = inputs(jt.read("{\"lift\":{\"slot\":3,\"default\":2,\"min\":0,\"max\":25}}")?)?
 	assert len(good)==1&&good[0].slot==3&&good[0].high==25.0

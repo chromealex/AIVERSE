@@ -407,7 +407,8 @@ if(MSVC)
     add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/Zc:preprocessor>)
     add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
 else()
-    add_compile_options(-Wall -Wextra -fno-fast-math)
+    # Clang makes one operation of a*b+c on ARM, which rounds otherwise than on x86-64.
+    add_compile_options(-Wall -Wextra -fno-fast-math -ffp-contract=off)
     add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-Wpedantic>)
     if(WIN32)
         add_compile_options(-Wno-cast-function-type) # GetProcAddress casts are intended
@@ -1633,7 +1634,7 @@ target_link_libraries(nemi_video_runtime PUBLIC nemi_video nemi_audio)
 add_library(nemi_fx STATIC engine/fx/FxEffect.cpp engine/fx/fledge/ParticleSystem.cpp)
 # Metal compute subset + portable CPU fallback (opt-in SpectraFX v1).
 target_sources(nemi_fx PRIVATE engine/fx/fledge/GraphParticles.cpp)
-target_sources(nemi_fx PRIVATE engine/fx/SpectraGraphRuntime.cpp engine/fx/EffectVolumes.cpp engine/fx/EffectFlames.cpp
+target_sources(nemi_fx PRIVATE engine/fx/fledge/GraphRuntime.cpp engine/fx/fledge/GraphOnCard.cpp engine/fx/EffectVolumes.cpp engine/fx/EffectFlames.cpp
                                  engine/fx/GasGrid.cpp)
 # Shared presentation world unifies compatible effects across graph instances.
 target_sources(nemi_fx PRIVATE engine/fx/SpectraBatchWorld.cpp)
@@ -1642,7 +1643,6 @@ target_sources(nemi_fx PRIVATE engine/fx/SpectraFxFiles.cpp engine/fx/SpectraFxG
 target_sources(nemi_fx PRIVATE engine/fx/fledge/CueScheduler.cpp engine/fx/fledge/GraphPool.cpp
                                  engine/fx/fledge/GpuArena.cpp engine/fx/fledge/GpuEmitter.cpp engine/fx/fledge/HybridPlayback.cpp
                                  engine/fx/fledge/EntityEffects.cpp)
-target_sources(nemi_fx PRIVATE engine/fx/SpectraGpuCueBridge.cpp)
 target_link_libraries(nemi_fx PUBLIC nemi_engine nemi_shader_graph)
 # SpectraFX is the official public name; retain nemi_fx for existing clients.
 add_library(NEMI::spectrafx ALIAS nemi_fx)
@@ -8245,7 +8245,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME gl_program_build_pool COMMAND nemi_gl_program_build_pool)
 endif()
 
-# Versioned VFX graph assets, CPU fallback, exposed parameters and live reload.
+# Files that graphs of effects name.
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_vfx_assets_tests tests/vfx_graph_assets_test.cpp)
     target_include_directories(nemi_vfx_assets_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

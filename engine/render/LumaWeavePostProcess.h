@@ -1141,7 +1141,7 @@ public:
                     uint32_t(viewWidth_),uint32_t(viewHeight_));
                 nativeAoStats_=nativeAoOwner_.run(device,hybridNativeScene_,scene_.depthTarget,
                     hybridSurface_,receiver,request,++nativeAoFrame_,
-                    [&](gfx::Device& d,hybrid::HybridLightingBuffer ao,uint32_t w,uint32_t h){
+                    [&](gfx::Device& d,hybrid::HybridLightingBuffer ao,hybrid::HybridLightingBuffer,uint32_t w,uint32_t h){
                         if(composite.exactLobe)return composeNativeAo(d,ao,receiver,composite,w,h,scene_.colorTarget,scene_.depthTarget,hybridSurface_);
                         return consumer && consumer(d,ao,w,h);
                     });

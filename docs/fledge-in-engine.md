@@ -119,6 +119,7 @@ percentage.
 | [sim](fledge/sim.md) | `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `destruction`, `vehicles`, `neural`, `toolkit`, `animation`, `scene`, `libraries`, `plugins` |
 | [world](fledge/world.md) | `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots` |
 | [water](fledge/water.md) | drawn water of `render` and `world` |
+| [caves](fledge/caves.md) | where bodies go in caves, loading, edits |
 | [media](fledge/media.md) | `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr` |
 | [apps](fledge/apps.md) | Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` and the other `apps` |
 | [clients](fledge/clients.md) | `apps/client`, `apps/actor`, `games`, `examples` and their Lua |

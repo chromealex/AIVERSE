@@ -2,6 +2,7 @@
 #include "engine/fledge/Call.h"
 #include "engine/fledge/generated/nemi_fdg.h"
 #include "engine/fx/SpectraDataInterfaces.h"
+#include <limits>
 #include <sstream>
 
 namespace nemi::fledge {
@@ -96,6 +97,62 @@ bool loadDataInterfaceBindings(const Json& authored, const InstanceParameterTabl
         output.emplace(name, DataInterfaceBinding{item["provider"].str(), item["channel"].str(), n[0], n[1], n[2], n[3] != 0});
         n += 4;
     }
+    return true;
+}
+
+std::vector<float> dataInterfaceRows(const DataInterfaceBindings& bindings, const InstanceParameterTable& parameters) {
+    std::vector<float> rows;
+    for (const auto& [name, b] : bindings) {
+        const auto found = parameters.find(name);
+        if (found == parameters.end() || found->second.slot >= 8) return {};
+        const auto& p = found->second;
+        rows.insert(rows.end(), {float(p.slot), p.minimum, p.maximum, b.scale, b.offset, b.fallback, b.required ? 1.f : 0.f});
+    }
+    return rows;
+}
+
+bool sampleDataInterfaces(const DataInterfaceBindings& bindings, const InstanceParameterTable& parameters, const DataInterfaceRegistry* registry,
+                          render::float3 at, const std::array<float, 8>& previous, std::array<float, 8>& out, std::string& error,
+                          DataInterfaceSampleStats* stats) {
+    std::array<int32_t, 3> counts{};
+    int missing = -1;
+    if (!bindings.empty()) {
+        auto rows = dataInterfaceRows(bindings, parameters);
+        if (rows.empty()) {
+            error = "SpectraFX dataInterfaces: invalid parameter slot";
+            if (stats) *stats = {};
+            return false;
+        }
+        std::vector<float> given;
+        for (const auto& [name, b] : bindings) {
+            float value = 0;
+            given.push_back(registry && registry->sample(b.provider, b.channel, at, value) ? value : std::numeric_limits<float>::quiet_NaN());
+        }
+        std::array<float, 8> next = previous;
+        const SmallMemory memory;
+        missing = nemi_fdg_graph_take(view(rows), view(given), view(next), items(std::span(counts)));
+        if (missing < 0) out = next;
+    } else out = previous;
+    if (stats) *stats = {uint32_t(counts[0]), uint32_t(counts[1]), uint32_t(counts[2])};
+    if (missing < 0) error.clear();
+    else error = "SpectraFX dataInterfaces: required provider/channel or value unavailable for '" + std::next(bindings.begin(), missing)->first + "'";
+    return missing < 0;
+}
+
+bool migrateLiveInstanceParameters(const InstanceParameterTable& before, const InstanceParameterTable& after, const std::array<float, 8>& current,
+                                   std::array<float, 8>& migrated) noexcept {
+    std::vector<float> old, now;
+    for (const auto& [name, p] : before) {
+        const auto found = after.find(name);
+        const bool stays = found != after.end();
+        old.insert(old.end(), {float(p.slot), p.minimum, p.maximum, stays ? float(found->second.slot) : -1.f, stays ? found->second.minimum : 0.f,
+                               stays ? found->second.maximum : 0.f});
+    }
+    for (const auto& [name, p] : after) now.insert(now.end(), {float(p.slot), p.initial, p.minimum, p.maximum, before.count(name) ? 0.f : 1.f});
+    auto next = current;
+    const SmallMemory memory;
+    if (!nemi_fdg_graph_inputs_go_on(view(old), view(now), view(next))) return false;
+    migrated = next;
     return true;
 }
 
