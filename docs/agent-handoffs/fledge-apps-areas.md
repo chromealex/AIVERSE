@@ -3,7 +3,7 @@
 - `apps/editor/fledge/area_edit.fdg`: dragging the centre or an edge of an EVOLVE area, scaling a group around a pivot, snapping to edges of
   neighbours, what a handle says for a place of the mouse, the points nearest to the mouse. C++ side: `apps/editor/fledge/AreaEdit.{h,cpp}`.
 - `StudioWorldProcessesEditing.h` (479 to 336 lines) and the operations of `StudioSession.cpp` call the same functions, so the preview and the
-  committed edit cannot differ. `libraries/include/nemilib/world/EvolveAreaScaleMath.h` is gone; it had no other users.
+  committed edit cannot differ. Regions of planets (`StudioPlanetRegionEditing.h`) use the same dragging. `libraries/include/nemilib/world/EvolveAreaScaleMath.h` is gone; it had no other users.
 - Test `tests/fledge/area_edit.cpp`; the stage before got its own, `tests/fledge/map_check.cpp`.
 
 Compared outside of the tree with the header from before, 24000 questions for each of eight functions: no differences except one that is
