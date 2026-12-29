@@ -211,7 +211,7 @@ const STEERED = 2
 fn think[T: real.Real](t: [DuelThumbs], chance: [long], slot: int, now: u64, at: [T], f: [int]) -> int {
 	var out = 0
 	if now>=t[0].next_turn {
-		let a = f32(chances.below(chance, 3600))/3600.0*6.2831853
+		let a = f32(chances.below(chance, 3600))/3600.0*6.2831855
 		let stop = chances.below(chance, 5)==0
 		t[0].x = stop ? 0.0 : math.cosf(a)
 		t[0].z = stop ? 0.0 : math.sinf(a)

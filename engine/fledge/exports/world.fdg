@@ -1,5 +1,6 @@
 // C functions of the parts that belong to game logic and the world.
 use body_shape
+use card_ways
 use cave_body
 use cave_chart
 use cave_field
@@ -12,9 +13,13 @@ use city_fill
 use city_plan
 use cube_sphere
 use dead_wood
+use dressed_body
 use earthworks
-use flood
+use face_form
+use face_idle
+use face_mix
 use face_shapes
+use flood
 use fog_sight
 use forest
 use globe
@@ -28,30 +33,35 @@ use land
 use leaf
 use look_fields
 use look_graph
-use map_fill
 use map_cells
 use map_fields
+use map_fill
 use map_ground
 use map_join
 use map_noise
 use map_shape
+use metahuman
 use model_draft
 use mountains
+use mouth_shade
+use near_surface
 use people_look
+use people_motion
 use people_surfaces
 use planet_fill
 use planet_land
-use near_surface
 use planet_sight
 use plant_far
 use plant_macro
 use plant_soil
+use pose
 use real
-use skin_pick
-use skin_weights
 use road_rows
 use rocks
 use shore
+use skin_pick
+use skin_repair
+use skin_weights
 use soft_ground
 use sprig
 use sprig_picture
@@ -1116,3 +1126,136 @@ fn _surface(nodes: [near_surface.NearNode], points: [vectors.Vec], corners, ids:
 	look_graph.draw(w.graph, w.colour, source, source_width, source_height, over, width, height, out)
 	return w.roughness>=0
 }
+
+// The mixer of a face (engine/character/vivid/Face.h), what a face does by itself and the faces to try a character with.
+@export(nemi_fdg_face_names) fn face_names() -> [str] = face_mix.names()
+@export(nemi_fdg_face_show) fn face_show(wishes: [f32], there: [u8], layer, shape: int, amount: f32) { face_mix.show(wishes, there, layer, shape, amount) }
+@export(nemi_fdg_face_speak) fn face_speak(wishes: [f32], there: [u8], mouths: [f32], amount: f32) { face_mix.speak(wishes, there, mouths, amount) }
+@export(nemi_fdg_face_mix) fn face_mixed(wishes: [f32], there: [u8], weights: [f32], seconds, response: f32, face: [f32]) {
+	face_mix.mix(wishes, there, weights, seconds, response, face)
+}
+@export(nemi_fdg_face_try) fn face_try(name: str, time: f32, out: [f32]) -> bool = face_mix.try_face(name, time, out)
+@export(nemi_fdg_face_cross) fn face_cross(from, to: [f32], since: f32, out: [f32]) { face_mix.cross(from, to, since, out) }
+@export(nemi_fdg_face_idle) fn face_idle_at(wishes: [f32], there: [u8], time: f32, idle: face_idle.IdleFace) { face_idle.face(wishes, there, time, idle) }
+@export(nemi_fdg_idle_hash) fn idle_hash(seed: u64, index: long) -> f32 = face_idle.hash(seed, index)
+@export(nemi_fdg_idle_glance) fn idle_glance(time: f32, seed: u64) -> face_idle.Glance = face_idle.glance(time, seed)
+@export(nemi_fdg_idle_blink) fn idle_blink(time: f32) -> f32 = face_idle.blink(time)
+@export(nemi_fdg_idle_natural_blink) fn idle_natural_blink(time: f32, seed: u64) -> f32 = face_idle.natural_blink(time, seed)
+@export(nemi_fdg_idle_drift) fn idle_drift(time: f32, seed: u64, channel: int) -> f32 = face_idle.drift(time, seed, channel)
+@export(nemi_fdg_idle_mild_mood) fn idle_mild_mood(time: f32, idle: face_idle.IdleFace) -> face_idle.Glance = face_idle.mild_mood(time, idle)
+
+// The face of a person (engine/character/vivid/HumanFaceShape.h). Of each control its key and its label.
+@export(nemi_fdg_face_controls) fn face_controls() -> [str] {
+	let out: [str] = []
+	for c in face_form.controls() {
+		push(out, c.key)
+		push(out, c.label)
+	}
+	return out
+}
+@export(nemi_fdg_face_ranges) fn face_ranges() -> [face_form.FaceRange] = map(face_form.controls(), c => c.range)
+@export(nemi_fdg_face_form) fn face_formed(
+	vertices: [model_draft.DraftVertex], indices: [int], spans: [face_form.FaceSpan], spots: [mat4], values: [f32], moves: [face_form.FaceMove], head: bool, turns: [face_form.FaceTurn]
+) -> int {
+	return face_form.form(vertices, indices, spans, spots, values, moves, head, turns)
+}
+@export(nemi_fdg_face_form_targets) fn face_form_targets(turns: [face_form.FaceTurn], first, count: int, ways: [face_form.FaceWay]) { face_form.form_targets(turns, first, count, ways) }
+@export(nemi_fdg_face_blend) fn face_blend(
+	vertices: [model_draft.DraftVertex], first, count: int, targets: [int], weights: [f32], ways: [face_form.FaceWay], taken: [u8], eyes: bool
+) -> bool {
+	return face_form.blend(vertices, first, count, targets, weights, ways, taken, eyes)
+}
+@export(nemi_fdg_face_cornea) fn face_cornea(vertices: [model_draft.DraftVertex], indices: [int], first_index, corners, first, count: int) {
+	face_form.cornea(vertices, indices, first_index, corners, first, count)
+}
+// `box` gets the two corners of the box, `fault` what is wrong.
+@export(nemi_fdg_face_board) fn face_board(
+	vertices: [model_draft.DraftVertex], indices: [int], spans: [face_form.FaceSpan], spots: [mat4], box: [vec3], fault: [int]
+) -> [vec3] {
+	let b = face_form.board(vertices, indices, spans, spots)
+	box[0] = b.low
+	box[1] = b.high
+	fault[0] = b.fault
+	return b.corners
+}
+@export(nemi_fdg_face_touch) fn face_touch(corners: [face_form.FaceCorners], low, high, from, way: vec3) -> face_form.FaceTouch = face_form.touch(corners, low, high, from, way)
+@export(nemi_fdg_face_skin_at) fn face_skin_at(
+	vertices: [model_draft.DraftVertex], indices: [int], spans: [face_form.FaceSpan], spots: [mat4], skin: [u8], x, y: f32
+) -> int {
+	return face_form.skin_at(vertices, indices, spans, spots, skin, x, y)
+}
+// Places of the head and where they lie on the scan. Without enough of them `fault` says why, 0 if it is only the scan.
+@export(nemi_fdg_face_fit) fn face_fit(
+	vertices: [model_draft.DraftVertex], indices: [int], spans: [face_form.FaceSpan], spots: [mat4], scan: [model_draft.DraftVertex], scan_indices: [int],
+	scan_spans: [face_form.FaceSpan], scan_spots: [mat4], most: f32, fault: [int]
+) -> [face_form.FaceFit] {
+	return face_form.fit_scan(vertices, indices, spans, spots, scan, scan_indices, scan_spans, scan_spots, most, fault)
+}
+
+// People from MetaHuman (engine/character/vivid/MetaHumanAdapter.h).
+@export(nemi_fdg_meta_bone) fn meta_bone(name: str) -> str = metahuman.bone(name)
+@export(nemi_fdg_meta_corrective) fn meta_corrective(name: str) -> bool = metahuman.corrective(name)
+@export(nemi_fdg_meta_card) fn meta_card(name: str) -> bool = metahuman.card(name)
+@export(nemi_fdg_meta_level) fn meta_level(name: str) -> int = metahuman.level(name)
+@export(nemi_fdg_meta_face_mesh) fn meta_face_mesh(name: str) -> int = metahuman.face_mesh(name)
+@export(nemi_fdg_meta_role) fn meta_role(name: str) -> str = metahuman.role(name)
+@export(nemi_fdg_meta_head) fn meta_head(name: str) -> bool = metahuman.head(name)
+@export(nemi_fdg_meta_skin) fn meta_skin(name: str, face: bool) -> bool = metahuman.skin(name, face)
+@export(nemi_fdg_meta_follow) fn meta_follow(name: str) -> str = metahuman.follow(metahuman.bone(name)).base
+// How many thirds of the roll it takes, -1 for half of the turn.
+@export(nemi_fdg_meta_rolls) fn meta_rolls(name: str) -> int {
+	let f = metahuman.follow(metahuman.bone(name))
+	return f.rolls ? f.thirds : -1
+}
+@export(nemi_fdg_meta_iris) fn meta_iris(pixels: [u8], width, height: int) -> f32 = metahuman.iris(pixels, width, height)
+@export(nemi_fdg_meta_solid) fn meta_solid(pixels: [u8]) -> bool = metahuman.solid(pixels)
+@export(nemi_fdg_meta_dye) fn meta_dye(shares: [u8], channel: int, first, second: [f32], out: [u8]) { metahuman.dye(shares, channel, first, second, out) }
+@export(nemi_fdg_dress_hide) fn dress_hide(
+	vertices: [model_draft.DraftVertex], indices: [int], parts: [dressed_body.DressPart], spots: [skin_pick.SkinMatrix], radius, seen: f32, counts: [int]
+) -> int {
+	return dressed_body.hide(vertices, indices, parts, spots, radius, seen, counts)
+}
+@export(nemi_fdg_skin_repair) fn skin_repaired(
+	vertices: [model_draft.DraftVertex], indices: [int], pieces: [skin_weights.SkinPiece], firsts, counts, palettes: [int], most, rounds: int
+) -> bool {
+	return skin_repair.repair(vertices, indices, pieces, firsts, counts, palettes, most, rounds)
+}
+@export(nemi_fdg_card_comb) fn card_comb(
+	vertices: [model_draft.DraftVertex], indices: [int], first, count, first_vertex, many: int, middle: vectors.Vec
+) -> int {
+	return card_ways.comb(vertices, indices, first, count, first_vertex, many, middle)
+}
+
+// Previews of people, skeletons that follow (engine/character/vivid/HumanMotion.h, ScalpSkinning.h) and mouths (HumanMouth.h, ActorMouth.h).
+@export(nemi_fdg_people_joint) fn people_joint(name: str) -> str = people_motion.known_as(name)
+@export(nemi_fdg_people_preview) fn people_preview(
+	names: [str], bind: [pose.Row], numbers: [f32], parents, order: [int], world: [mat4], shapes: [str], counts: [int], height: f32, posing: int, face: bool,
+	tracks: [people_motion.MotionTrack], count: [int]
+) -> [f32] {
+	let p = people_motion.Person { names, bind: pose.Pose { rows: bind, numbers }, parents, order, world, shapes, counts, height }
+	return people_motion.preview(p, posing, face, tracks, count)
+}
+@export(nemi_fdg_people_follow) fn people_follow(names: [str], parents: [int], world: [mat4], with: [int], offsets: [mat4], after, counts: [int]) -> int {
+	return people_motion.follow(names, parents, world, with, offsets, after, counts)
+}
+@export(nemi_fdg_people_keep) fn people_keep(rows: [pose.Row], parents, order, after, with: [int], offsets, world: [mat4]) {
+	people_motion.keep_with(rows, parents, order, after, with, offsets, world)
+}
+@export(nemi_fdg_people_scalp_holds) fn people_scalp_holds(
+	vertices: [model_draft.DraftVertex], indices: [int], parts: [skin_pick.SkinPart], palettes: [int], joints: int, ids: [int], out: [skin_pick.SkinHold]
+) -> int {
+	return people_motion.scalp_holds(vertices, indices, parts, palettes, joints, ids, out)
+}
+@export(nemi_fdg_people_scalp) fn people_scalp(
+	hold: [skin_pick.SkinHold], points: [vectors.Vec], used: [u8], nodes: [int], back, world: [mat4], head: mat4, out: [vectors.Vec]
+) -> bool {
+	return people_motion.scalp(hold, points, used, nodes, back, world, head, out)
+}
+@export(nemi_fdg_mouth_shade) fn mouth_shaded(vertices: [model_draft.DraftVertex], parts: [mouth_shade.MouthPart], light: mouth_shade.MouthLight) -> int {
+	return mouth_shade.shade(vertices, parts, light)
+}
+@export(nemi_fdg_mouth_seam) fn mouth_seam(vertices: [model_draft.DraftVertex], first, count: int, moves: [f32], shapes: int, out: [f32]) -> bool {
+	return mouth_shade.seam(vertices, first, count, moves, shapes, out)
+}
+@export(nemi_fdg_mouth_opening) fn mouth_opening(gaps, weights: [f32]) -> f32 = mouth_shade.opening(gaps, weights)
+@export(nemi_fdg_mouth_seen) fn mouth_seen(gap: f32, teeth: bool) -> f32 = mouth_shade.seen(gap, teeth)

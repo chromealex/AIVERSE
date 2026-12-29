@@ -129,10 +129,6 @@
    "area": "apps/renderbench",
    "summary": ""
   },
-  "NEMI_BONES": {
-   "area": "engine/render",
-   "summary": ""
-  },
   "NEMI_BRIDGE_ORIGIN_E2E": {
    "area": "apps/client",
    "summary": ""
@@ -168,10 +164,6 @@
   "NEMI_CAPTURE_YAW": {
    "area": "apps/modelview",
    "summary": "model capture camera yaw, radians (default 0.55)"
-  },
-  "NEMI_CHECKED_": {
-   "area": "engine/render",
-   "summary": ""
   },
   "NEMI_CITY": {
    "area": "apps/client",
@@ -381,10 +373,6 @@
    "area": "engine/platform",
    "summary": ""
   },
-  "NEMI_GIQ": {
-   "area": "engine/render",
-   "summary": ""
-  },
   "NEMI_GL": {
    "area": "engine/platform",
    "summary": ""
@@ -461,10 +449,6 @@
    "area": "engine/render",
    "summary": ""
   },
-  "NEMI_GRAPH": {
-   "area": "engine/render",
-   "summary": ""
-  },
   "NEMI_GROUNDFX": {
    "area": "engine/view",
    "summary": ""
@@ -513,49 +497,9 @@
    "area": "engine/gfx",
    "summary": ""
   },
-  "NEMI_INST": {
-   "area": "engine/render",
-   "summary": ""
-  },
   "NEMI_INTRO": {
    "area": "apps/client",
    "summary": "Override the intro video content path or use off to skip it."
-  },
-  "NEMI_LAND_CANDIDATE": {
-   "area": "engine/render",
-   "summary": ""
-  },
-  "NEMI_LAND_CENTRE": {
-   "area": "engine/render",
-   "summary": ""
-  },
-  "NEMI_LAND_FAR": {
-   "area": "engine/render",
-   "summary": ""
-  },
-  "NEMI_LAND_LAMPS": {
-   "area": "engine/render",
-   "summary": ""
-  },
-  "NEMI_LAND_LOOK": {
-   "area": "engine/render",
-   "summary": ""
-  },
-  "NEMI_LAND_PAGES": {
-   "area": "engine/render",
-   "summary": ""
-  },
-  "NEMI_LAND_SEAM": {
-   "area": "engine/render",
-   "summary": ""
-  },
-  "NEMI_LAND_TILE": {
-   "area": "engine/render",
-   "summary": ""
-  },
-  "NEMI_LAND_TRACE": {
-   "area": "engine/render",
-   "summary": ""
   },
   "NEMI_LANG": {
    "area": "engine/i18n",
@@ -625,10 +569,6 @@
    "area": "engine/render",
    "summary": ""
   },
-  "NEMI_MACRO": {
-   "area": "engine/render",
-   "summary": ""
-  },
   "NEMI_MACRO_AUTO_DETAIL": {
    "area": "engine/render",
    "summary": ""
@@ -637,35 +577,7 @@
    "area": "engine/render",
    "summary": ""
   },
-  "NEMI_MACRO_GRAPH": {
-   "area": "engine/render",
-   "summary": ""
-  },
-  "NEMI_MACRO_KIND": {
-   "area": "engine/render",
-   "summary": ""
-  },
   "NEMI_MACRO_LOCAL_TILES": {
-   "area": "engine/render",
-   "summary": ""
-  },
-  "NEMI_MACRO_OWNER": {
-   "area": "engine/render",
-   "summary": ""
-  },
-  "NEMI_MACRO_OWNER_KIND": {
-   "area": "engine/render",
-   "summary": ""
-  },
-  "NEMI_MACRO_SEDIMENT": {
-   "area": "engine/render",
-   "summary": ""
-  },
-  "NEMI_MACRO_SIDE": {
-   "area": "engine/render",
-   "summary": ""
-  },
-  "NEMI_MACRO_SLAB": {
    "area": "engine/render",
    "summary": ""
   },
@@ -889,10 +801,6 @@
    "area": "apps/client",
    "summary": ""
   },
-  "NEMI_MOBILE_SINGLE_COMPARE": {
-   "area": "engine/render",
-   "summary": ""
-  },
   "NEMI_MOCK_ADS": {
    "area": "engine/services",
    "summary": ""
@@ -937,24 +845,12 @@
    "area": "engine/render",
    "summary": ""
   },
-  "NEMI_MODEL_ENVIRONMENT": {
-   "area": "engine/render",
-   "summary": ""
-  },
   "NEMI_MODEL_LOD": {
    "area": "engine/view",
    "summary": "PULSE model detail override low|medium|high (0.5|0.75|1.0 screen scale and authored distance multiplier)"
   },
   "NEMI_MODEL_SSR": {
    "area": "apps/renderbench",
-   "summary": ""
-  },
-  "NEMI_MODEL_VT": {
-   "area": "engine/render",
-   "summary": ""
-  },
-  "NEMI_MODEL_VT_LEVELS": {
-   "area": "engine/render",
    "summary": ""
   },
   "NEMI_MODS_DIR": {
@@ -1025,18 +921,6 @@
    "area": "engine/platform",
    "summary": "agent / test runs: window shown but never takes keyboard focus (WindowPresence.h)"
   },
-  "NEMI_OLD_POSE": {
-   "area": "engine/render",
-   "summary": ""
-  },
-  "NEMI_OPAQUE_UNLIT": {
-   "area": "engine/render",
-   "summary": ""
-  },
-  "NEMI_ORDINARY": {
-   "area": "engine/render",
-   "summary": ""
-  },
   "NEMI_OSK": {
    "area": "engine/ui",
    "summary": ""
@@ -1047,10 +931,6 @@
   },
   "NEMI_PACKAGES_HOME": {
    "area": "engine/pack",
-   "summary": ""
-  },
-  "NEMI_PAGE_LAMPS": {
-   "area": "engine/render",
    "summary": ""
   },
   "NEMI_PARTICLES": {
@@ -1213,10 +1093,6 @@
    "area": "apps/editor",
    "summary": ""
   },
-  "NEMI_Q": {
-   "area": "engine/render",
-   "summary": ""
-  },
   "NEMI_REFLECTION_PROBES": {
    "area": "apps/renderbench",
    "summary": ""
@@ -1288,14 +1164,6 @@
   "NEMI_SEED": {
    "area": "apps/client",
    "summary": "testing: reproducible matches"
-  },
-  "NEMI_SG_ICB_GRAPH": {
-   "area": "engine/render",
-   "summary": ""
-  },
-  "NEMI_SG_TEXTURE_COUNT": {
-   "area": "engine/render",
-   "summary": ""
   },
   "NEMI_SHADER_CORPUS_DIR": {
    "area": "engine/gfx",
@@ -1473,22 +1341,6 @@
    "area": "apps/studio-native",
    "summary": ""
   },
-  "NEMI_SUBSURFACE": {
-   "area": "engine/render",
-   "summary": ""
-  },
-  "NEMI_SUN_PAGES": {
-   "area": "engine/render",
-   "summary": ""
-  },
-  "NEMI_SUN_PAGES_SPLIT": {
-   "area": "engine/render",
-   "summary": ""
-  },
-  "NEMI_SURFACES": {
-   "area": "engine/render",
-   "summary": ""
-  },
   "NEMI_TELEMETRY_ENDPOINT": {
    "area": "engine/services",
    "summary": ""
@@ -1523,10 +1375,6 @@
   },
   "NEMI_TEXTURE_GRAPH_REQUIRE_GPU_TIMINGS": {
    "area": "engine/gfx",
-   "summary": ""
-  },
-  "NEMI_TILE_PASS": {
-   "area": "engine/render",
    "summary": ""
   },
   "NEMI_TIME_OF_DAY": {
@@ -1565,10 +1413,6 @@
    "area": "engine/pack",
    "summary": ""
   },
-  "NEMI_VERTEX_GRAPH": {
-   "area": "engine/render",
-   "summary": ""
-  },
   "NEMI_VIEW_PROFILE": {
    "area": "apps/client",
    "summary": "testing: view script cost per frame"
@@ -1593,11 +1437,47 @@
    "area": "engine/gfx",
    "summary": ""
   },
+  "NEMI_VK_DEVICE": {
+   "area": "engine/gfx",
+   "summary": ""
+  },
+  "NEMI_VK_GPU_TIMING": {
+   "area": "engine/gfx",
+   "summary": ""
+  },
+  "NEMI_VK_GPU_WAIT_SECONDS": {
+   "area": "engine/gfx",
+   "summary": ""
+  },
+  "NEMI_VK_NO_BINDLESS": {
+   "area": "engine/gfx",
+   "summary": ""
+  },
+  "NEMI_VK_NO_USCALED": {
+   "area": "engine/gfx",
+   "summary": ""
+  },
+  "NEMI_VK_PRE_ROTATE": {
+   "area": "engine/gfx",
+   "summary": ""
+  },
+  "NEMI_VK_RAYTRACING": {
+   "area": "engine/gfx",
+   "summary": ""
+  },
+  "NEMI_VK_ROBUST": {
+   "area": "engine/gfx",
+   "summary": ""
+  },
   "NEMI_VK_SPV_DIR": {
    "area": "engine/gfx",
    "summary": ""
   },
   "NEMI_VK_SPV_OPT": {
+   "area": "engine/gfx",
+   "summary": ""
+  },
+  "NEMI_VK_VALIDATION": {
    "area": "engine/gfx",
    "summary": ""
   },
@@ -1663,7 +1543,54 @@
   }
  },
  "not_flags": [
+  "NEMI_BONES",
   "NEMI_CAMERA_BOOKMARKS_V1",
-  "NEMI_MARKUP_E2E_COMMENT_"
+  "NEMI_CHECKED_",
+  "NEMI_CLIENT_WITH_VOICE",
+  "NEMI_GAME_WITH_",
+  "NEMI_GIQ",
+  "NEMI_GRAPH",
+  "NEMI_INST",
+  "NEMI_LAND_CANDIDATE",
+  "NEMI_LAND_CENTRE",
+  "NEMI_LAND_FAR",
+  "NEMI_LAND_LAMPS",
+  "NEMI_LAND_LOOK",
+  "NEMI_LAND_PAGES",
+  "NEMI_LAND_SEAM",
+  "NEMI_LAND_TILE",
+  "NEMI_LAND_TRACE",
+  "NEMI_MACRO",
+  "NEMI_MACRO_GRAPH",
+  "NEMI_MACRO_KIND",
+  "NEMI_MACRO_OWNER",
+  "NEMI_MACRO_OWNER_KIND",
+  "NEMI_MACRO_SEDIMENT",
+  "NEMI_MACRO_SIDE",
+  "NEMI_MACRO_SLAB",
+  "NEMI_MARKUP_E2E_COMMENT_",
+  "NEMI_MOBILE_SINGLE_COMPARE",
+  "NEMI_MODEL_ENVIRONMENT",
+  "NEMI_MODEL_VT",
+  "NEMI_MODEL_VT_LEVELS",
+  "NEMI_OLD_POSE",
+  "NEMI_OPAQUE_UNLIT",
+  "NEMI_ORDINARY",
+  "NEMI_PAGE_LAMPS",
+  "NEMI_PLUGIN_FRAMEWORKS",
+  "NEMI_PLUGIN_INCLUDE_DIRS",
+  "NEMI_PLUGIN_LIBRARIES",
+  "NEMI_PLUGIN_NAMES",
+  "NEMI_PLUGIN_RUNTIME_FILES",
+  "NEMI_Q",
+  "NEMI_SCENE_CLIENT",
+  "NEMI_SG_ICB_GRAPH",
+  "NEMI_SG_TEXTURE_COUNT",
+  "NEMI_SUBSURFACE",
+  "NEMI_SUN_PAGES",
+  "NEMI_SUN_PAGES_SPLIT",
+  "NEMI_SURFACES",
+  "NEMI_TILE_PASS",
+  "NEMI_VERTEX_GRAPH"
  ]
 }

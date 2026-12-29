@@ -105,6 +105,8 @@ limit, write down what exactly it lacks.
 Several sessions move code at the same time. Each works on its own branch in the code of its area and brings every
 finished stage to the shared branch of the port. The first table above has the parts from before the split.
 
+`tools/fledge/translate.py` turns plain C++ into a first Fledge version: [translate.md](fledge/translate.md).
+
 `python3 tools/fledge/progress.py` counts how much of each area has moved. Every report to the owner names the whole
 percentage.
 

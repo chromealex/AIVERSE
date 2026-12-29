@@ -1,0 +1,506 @@
+// How people stand and breathe in a preview, and how the skeletons of clothes and of a face follow that of the body
+// (engine/character/vivid/HumanPreviewAnimation.h, HumanWalkPreview.h, ScalpSkinning.h).
+// GPU-TWIN: exempt (clips are made once, the rest is a few joints of one person)
+use face_idle
+use math
+use model_draft
+use pose
+use skin_pick
+use vector
+use vectors
+
+const _ROUND: f32 = 6.2831855
+const KEYS = 121 // of a clip of 6 s
+const _STEP: f32 = 0.05
+
+fn _digit(c: int) -> bool = c>='0'&&c<='9'
+
+// The name of a joint without its path.
+fn own_name(name: str) -> str {
+	var from = 0
+	for i in 0..len(name) {
+		if name[i]=='/' { from = i+1 }
+	}
+	return name[from..len(name)]
+}
+
+// The name that joints of different makers get here.
+fn known_as(name: str) -> str {
+	var n = own_name(name)
+	if any(["spine_01", "spine_02", "spine_03", "neck_01"], s => s==n) { return n }
+	var end = len(n)
+	while end>0&&_digit(n[end-1]) { end-- }
+	if end<len(n)&&end>0&&n[end-1]=='_' { n = n[0..end-1] }
+	let theirs = [
+		"Root", "Spine", "Spine1", "Spine2", "Neck", "LeftArm", "RightArm", "LeftForeArm", "RightForeArm", "LeftShoulder", "RightShoulder",
+		"LeftHand", "RightHand"
+	]
+	let ours = [
+		"root", "spine_01", "spine_02", "spine_03", "neck_01", "upperarm_l", "upperarm_r", "lowerarm_l", "lowerarm_r", "clavicle_l", "clavicle_r",
+		"hand_l", "hand_r"
+	]
+	for i in 0..len(theirs) {
+		if theirs[i]==n { return ours[i] }
+	}
+	return n
+}
+
+enum _Joint { Other, Arm, Neck, Spine, Shoulder, Elbow, Hand }
+
+fn _joint(name: str) -> _Joint {
+	match name {
+		"upperarm_l" | "upperarm_r" => return _Joint.Arm
+		"neck_01" => return _Joint.Neck
+		"spine_01" | "spine_02" | "spine_03" => return _Joint.Spine
+		"clavicle_l" | "clavicle_r" => return _Joint.Shoulder
+		"lowerarm_l" | "lowerarm_r" => return _Joint.Elbow
+		"hand_l" | "hand_r" => return _Joint.Hand
+		_ => return _Joint.Other
+	}
+}
+
+// Poses of a preview.
+const RELAXED = 0
+const HALF = 1
+const LEVEL = 2
+const PORTRAIT = 3
+
+// A channel of a clip: `keys` times from `first` on, then `width` numbers for each key.
+value struct MotionTrack {
+	node: int
+	path: int // 0: place, 1: turn, 2: shapes of its mesh
+	width, keys, first: int
+}
+
+struct Person {
+	names: [str]
+	bind: pose.Pose
+	parents, order: [int]
+	world: [mat4]
+	shapes: [str] // of the meshes of all nodes
+	counts: [int] // how many of them each node has
+	height: f32
+}
+
+struct _Clip {
+	tracks: [MotionTrack]
+	numbers: [f32]
+}
+
+fn _track(c: _Clip, node, path, width, keys: int) -> int {
+	let first = len(c.numbers)
+	push(c.tracks, MotionTrack { node, path, width, keys, first })
+	for _ in 0..keys*(width+1) { push(c.numbers, 0.0) }
+	return first
+}
+
+fn _put(c: _Clip, first, key, keys: int, time: f32, turn: vec4) {
+	c.numbers[first+key] = time
+	let at = first+keys+4*key
+	c.numbers[at] = turn.x
+	c.numbers[at+1] = turn.y
+	c.numbers[at+2] = turn.z
+	c.numbers[at+3] = turn.w
+}
+
+fn _length(v: vec3) -> f32 = sqrt(dot(v, v))
+
+fn _times(a, b: vec4) -> vec4 = vector.quat_mul(a, b)
+
+fn _back(q: vec4) -> vec4 = vec4(-q.x, -q.y, -q.z, q.w)
+
+fn _about(x, y, z, angle: f32) -> vec4 = pose.around(vec3(x, y, z), angle)
+
+fn _near(a, b: f32) -> bool = !(abs(a-b)>f32(1e-3)*(f32(1.0)+abs(b)))
+
+fn _alike(a, b: vec4) -> bool = _near(a.x, b.x)&&_near(a.y, b.y)&&_near(a.z, b.z)&&_near(a.w, b.w)
+
+// Do two joints stand at the same place?
+fn _same_place(a, b: mat4) -> bool = _alike(a[0], b[0])&&_alike(a[1], b[1])&&_alike(a[2], b[2])&&_alike(a[3], b[3])
+
+fn _below(p: Person, node, other: int) -> bool {
+	var n = p.parents[node]
+	while n>=0 {
+		if n==other { return true }
+		n = p.parents[n]
+	}
+	return false
+}
+
+// Where the upper arms point, all 0 when nobody knows. A head of its own may have shoulders without lower arms: it takes the direction of an
+// arm at the same place, and never of one that is somewhere else.
+fn _arms(p: Person, names: [str]) -> [vec3] {
+	let out = array(len(names), vec3(0.0))
+	let whole = array(len(names), false)
+	for i in 0..len(names) {
+		if _joint(names[i])!=_Joint.Arm { continue }
+		let elbow = names[i]=="upperarm_l" ? "lowerarm_l" : "lowerarm_r"
+		for k in 0..len(names) {
+			if names[k]!=elbow||!_below(p, k, i) { continue }
+			let d = p.world[k][3].xyz-p.world[i][3].xyz
+			if _length(d)>f32(1e-6) {
+				out[i] = pose.direction(d)
+				whole[i] = true
+			}
+			break
+		}
+	}
+	for i in 0..len(names) {
+		if whole[i]||_joint(names[i])!=_Joint.Arm { continue }
+		var found = false
+		var unsure = false
+		var way = vec3(0.0)
+		for j in 0..len(names) {
+			if !whole[j]||names[i]!=names[j]||!_same_place(p.world[i], p.world[j]) { continue }
+			if found&&dot(way, out[j])<f32(0.999) { unsure = true }
+			way = out[j]
+			found = true
+		}
+		if found&&!unsure { out[i] = way }
+	}
+	return out
+}
+
+fn _arm_turn(from: vec3, posing: int) -> vec4 {
+	let side: f32 = from.x<0.0 ? -1.0 : 1.0
+	var wish = vec3(side*0.18, -1.0, 0.0)
+	if posing==LEVEL { wish = vec3(side, 0.0, 0.0) }
+	if posing==HALF { wish = vec3(side*0.7, -0.7, 0.0) }
+	let to = pose.direction(wish)
+	let axis = cross(from, to)
+	if !(_length(axis)>f32(1e-5)) { return vec4(0.0, 0.0, 0.0, 1.0) }
+	return pose.around(axis, math.acosf(min(max(dot(from, to), f32(-1.0)), f32(1.0))))
+}
+
+// Both eyes look at the same places, and get there quickly.
+fn _eyes(c: _Clip, node: int, turn: vec4) {
+	let keys: [f32] = [
+		0.0, 0.0, 0.0, 0.9, 0.002, -0.002, 0.98, 0.036, -0.012, 2.1, 0.033, -0.01, 2.17, -0.014, 0.007, 3.5, -0.011, 0.005, 3.58, -0.041, -0.014,
+		4.82, -0.038, -0.011, 4.9, 0.002, 0.001, 6.0, 0.0, 0.0
+	]
+	let many = len(keys)/3
+	let first = _track(c, node, 1, 4, many)
+	for k in 0..many {
+		let q = _times(_times(turn, _about(0.0, 1.0, 0.0, keys[3*k+1])), _about(1.0, 0.0, 0.0, keys[3*k+2]))
+		_put(c, first, k, many, keys[3*k], model_draft.unit_turn(q))
+	}
+}
+
+// Breath in the upper body and arms that settle a little later. Legs stay, so that feet do not slide.
+fn _joint_moves(c: _Clip, p: Person, node: int, joint: _Joint, posing: int, arm: vec4) {
+	let first = _track(c, node, 1, 4, KEYS)
+	let up = p.parents[node]
+	let parent = up<0 ? vec4(0.0, 0.0, 0.0, 1.0) : pose.turn_of(p.world[up])
+	let still = posing==RELAXED||posing==PORTRAIT
+	let part: f32 = still ? 1.0 : 0.0
+	for frame in 0..KEYS {
+		let t = f32(frame)*_STEP
+		let slow = t*_ROUND/6.0
+		let wave = sin(slow)
+		let breath = sin(t*_ROUND/3.0)
+		var turn = arm
+		match joint {
+			_Joint.Arm => turn = _times(_times(_about(0.0, 0.0, 1.0, part*(0.025*wave)), _about(1.0, 0.0, 0.0, part*(0.035*sin(slow+0.4)))), arm)
+			_Joint.Neck => {
+				let aside: f32 = posing==PORTRAIT ? 0.14 : 0.0
+				turn = _times(_about(0.0, 1.0, 0.0, aside+0.025*wave), _about(1.0, 0.0, 0.0, 0.012*breath))
+			}
+			_Joint.Shoulder => turn = _about(0.0, 0.0, 1.0, part*(0.012*breath))
+			_Joint.Elbow => turn = _about(0.0, 1.0, 0.0, part*(0.025*sin(slow+0.8)))
+			_Joint.Hand => turn = _about(1.0, 0.0, 0.0, part*(0.018*sin(slow+1.2)))
+			_ => {
+				let deep: f32 = still ? 0.012 : 0.004
+				let lean = _times(_about(1.0, 0.0, 0.0, deep*breath), _about(0.0, 0.0, 1.0, part*(0.008*wave)))
+				turn = _times(lean, _about(0.0, 1.0, 0.0, part*(0.009*sin(slow+0.3))))
+			}
+		}
+		let all = _times(_times(_times(_back(parent), turn), parent), p.bind.rows[node].turn)
+		_put(c, first, frame, KEYS, t, model_draft.unit_turn(all))
+	}
+}
+
+fn _shape(name: str, own, t: f32) -> f32 {
+	let slow = t*_ROUND/6.0
+	match name {
+		"eyeBlinkLeft" | "eyeBlinkRight" => return face_idle.blink(t)
+		"mouthSmileLeft" | "mouthSmileRight" => return 0.035+0.025*(1.0-cos(slow))
+		"browInnerUp" => return 0.015*(1.0-cos(slow))
+		"eyeLookInLeft" | "eyeLookOutRight" => return 0.12*math.powf(max(f32(0.0), sin(slow)), 2.0)
+		"eyeLookOutLeft" | "eyeLookInRight" => return 0.12*math.powf(max(f32(0.0), -sin(slow)), 2.0)
+		"eyeLookUpLeft" | "eyeLookUpRight" => return 0.035*(1.0-cos(t*_ROUND/3.0))
+		_ => return own
+	}
+}
+
+fn _shapes_move(c: _Clip, p: Person, node, from, many: int, face: bool) {
+	let first = _track(c, node, 2, many, KEYS)
+	for frame in 0..KEYS {
+		let t = f32(frame)*_STEP
+		c.numbers[first+frame] = t
+		for k in 0..many {
+			let own = p.bind.numbers[node*pose.ROW+10+k]
+			c.numbers[first+KEYS+frame*many+k] = face ? _shape(p.shapes[from+k], own, t) : own
+		}
+	}
+}
+
+struct _Leg {
+	thigh, knee, foot: int
+}
+
+fn _child(names: [str], parents: [int], name: str, parent: int) -> int {
+	var out = -1
+	for k in 0..len(names) {
+		if names[k]==name&&parents[k]==parent { out = k }
+	}
+	return out
+}
+
+fn _legs(p: Person, names: [str], hip: int) -> [_Leg] {
+	let out: [_Leg] = []
+	for side in ["l", "r"] {
+		let thigh = _child(names, p.parents, "thigh_"+side, hip)
+		if thigh<0 { continue }
+		let knee = _child(names, p.parents, "calf_"+side, thigh)
+		if knee<0 { continue }
+		let foot = _child(names, p.parents, "foot_"+side, knee)
+		if foot>=0 { push(out, _Leg { thigh, knee, foot }) }
+	}
+	return out
+}
+
+// Moves the weight a little from one leg to the other: the hips go, the feet stay. A head without legs goes with a body at the same place.
+fn _shift(c: _Clip, p: Person, names: [str], hip: int) {
+	let legs = _legs(p, names, hip)
+	if len(legs)!=2 {
+		var with = false
+		for other in 0..len(names) {
+			if other!=hip&&names[other]=="pelvis"&&_same_place(p.world[hip], p.world[other])&&len(_legs(p, names, other))==2 { with = true }
+		}
+		if !with { return }
+		while len(legs)>0 { pop(legs) }
+	}
+	let move = _track(c, hip, 0, 3, KEYS)
+	let turns: [int] = []
+	for g in legs {
+		for node in [g.thigh, g.knee, g.foot] { push(turns, _track(c, node, 1, 4, KEYS)) }
+	}
+	let up = p.parents[hip]
+	let back: mat4 = up<0 ? model_draft.same() : model_draft.inverse(p.world[up])
+	let limb = pose.Limb { rows: map(p.bind.rows, r => r), world: copy(p.world), parents: p.parents, order: p.order }
+	for frame in 0..KEYS {
+		let t = f32(frame)*_STEP
+		let phase = t*_ROUND/6.0
+		pose.rest(limb.rows, p.bind.rows)
+		let shift = pose.way(back, vec3(p.height*0.006*sin(phase), -p.height*0.002*(1.0-cos(phase*2.0)), 0.0))
+		limb.rows[hip].place += shift
+		pose.place(limb.rows, p.parents, p.order, limb.world)
+		for i in 0..len(legs) {
+			let g = legs[i]
+			let pole = p.world[g.knee][3].xyz+vec3(0.0, 0.0, p.height)
+			pose.reach(limb, g.thigh, g.knee, g.foot, p.world[g.foot][3].xyz, pole, 1.0)
+			limb.rows[g.foot].turn = model_draft.unit_turn(_times(_back(pose.turn_of(limb.world[g.knee])), pose.turn_of(p.world[g.foot])))
+			pose.refresh(limb, g.foot)
+			_put(c, turns[3*i], frame, KEYS, t, limb.rows[g.thigh].turn)
+			_put(c, turns[3*i+1], frame, KEYS, t, limb.rows[g.knee].turn)
+			_put(c, turns[3*i+2], frame, KEYS, t, limb.rows[g.foot].turn)
+		}
+		c.numbers[move+frame] = t
+		let place = limb.rows[hip].place
+		c.numbers[move+KEYS+3*frame] = place.x
+		c.numbers[move+KEYS+3*frame+1] = place.y
+		c.numbers[move+KEYS+3*frame+2] = place.z
+	}
+}
+
+// The clip of a preview. `tracks` has room for 2 of each node and 7 more of each hip; `count` gets how many there are.
+fn preview(p: Person, posing: int, face: bool, tracks: [MotionTrack], count: [int]) -> [f32] {
+	let names = map(p.names, n => known_as(n))
+	let c = _Clip { tracks: [], numbers: [] }
+	let arms = _arms(p, names)
+	var shapes = 0
+	for i in 0..len(names) {
+		let from = shapes
+		shapes += p.counts[i]
+		if face&&(p.names[i]=="VividEye_l"||p.names[i]=="VividEye_r") { _eyes(c, i, p.bind.rows[i].turn) }
+		let joint = _joint(names[i])
+		if joint==_Joint.Arm {
+			if !(_length(arms[i])<f32(0.5)) { _joint_moves(c, p, i, joint, posing, _arm_turn(arms[i], posing)) }
+		} else if joint!=_Joint.Other { _joint_moves(c, p, i, joint, posing, vec4(0.0, 0.0, 0.0, 1.0)) }
+		if p.counts[i]>0 { _shapes_move(c, p, i, from, min(p.counts[i], pose.BENDS), face) }
+	}
+	if posing==RELAXED||posing==PORTRAIT {
+		for hip in 0..len(names) {
+			if names[hip]=="pelvis" { _shift(c, p, names, hip) }
+		}
+	}
+	count[0] = len(c.tracks)
+	for i in 0..min(len(c.tracks), len(tracks)) { tracks[i] = c.tracks[i] }
+	return c.numbers
+}
+
+// Skeletons that follow
+
+fn _is_root(name: str) -> bool {
+	let n = known_as(name)
+	return n=="root"||starts_with(n, "root.")
+}
+
+// Finds the skeleton that has both legs. `with` gets for each joint of the others the one of the same name there, or -1; `turns` the turn and
+// place from the one to the other; `after` the joints that have to be placed, parents first. Gives the first joint of that skeleton, or -1.
+fn follow(names: [str], parents: [int], world: [mat4], with: [int], offsets: [mat4], after: [int], counts: [int]) -> int {
+	let n = len(names)
+	let roots = filter(range(0, n), i => _is_root(names[i]))
+	if len(roots)<2 { return -1 }
+	let is_root = array(n, false)
+	for r in roots { is_root[r] = true }
+	let root = array(n, -1)
+	let depth = array(n, 0)
+	for i in 0..n {
+		var c = i
+		while c>=0&&!is_root[c] { c = parents[c] }
+		root[i] = c
+		c = parents[i]
+		while c>=0 {
+			depth[i]++
+			c = parents[c]
+		}
+	}
+	let own = map(names, s => own_name(s))
+	var first = -1
+	for r in roots {
+		var legs = 0
+		for want in ["thigh_l", "calf_l", "foot_l", "thigh_r", "calf_r", "foot_r"] {
+			if any(range(0, n), i => root[i]==r&&own[i]==want) { legs++ }
+		}
+		if legs==6 {
+			first = r
+			break
+		}
+	}
+	if first<0 { return -1 }
+	let there: {str: int} = {}
+	for i in 0..n {
+		if root[i]==first&&!has(there, own[i]) { there[own[i]] = i }
+	}
+	let list: [int] = []
+	var joints = 0
+	for i in 0..n {
+		if root[i]<0||root[i]==first { continue }
+		push(list, i)
+		let c = i==root[i] ? first : has(there, own[i]) ? there[own[i]] : -1
+		if c<0 { continue }
+		with[i] = c
+		offsets[i] = model_draft.inverse(world[c])*world[i]
+		joints++
+	}
+	sort_by(list, i => depth[i])
+	for k in 0..len(list) { after[k] = list[k] }
+	counts[0] = joints>0 ? len(list) : 0
+	counts[1] = len(roots)-1
+	counts[2] = joints
+	return first
+}
+
+// Puts the joints of the other skeletons where those of the first one are.
+fn keep_with(rows: [pose.Row], parents, order, after, with: [int], offsets, world: [mat4]) {
+	pose.place(rows, parents, order, world)
+	for n in after {
+		let parent: mat4 = parents[n]<0 ? model_draft.same() : world[parents[n]]
+		if with[n]>=0 {
+			let own = model_draft.inverse(parent)*(world[with[n]]*offsets[n])
+			rows[n].turn = model_draft.unit_turn(pose.turn_of(own))
+			rows[n].place = own[3].xyz
+		}
+		world[n] = parent*pose.local(rows[n].place, rows[n].turn, rows[n].size)
+	}
+}
+
+// What holds some vertices of a skinned mesh: `ids` has those of the model. Other vertices may be wrong. 0, or what is wrong: 1 a vertex that is
+// not there, 2 one given twice, 3 a part without joints or outside of the model, 4 a joint that is not there, 5 two parts hold a vertex by
+// different joints, 6 nothing holds it.
+fn scalp_holds(
+	vertices: [model_draft.DraftVertex], indices: [int], parts: [skin_pick.SkinPart], palettes: [int], joints: int, ids: [int], out: [skin_pick.SkinHold]
+) -> int {
+	let place = array(len(vertices), -1)
+	for i in 0..len(ids) {
+		if ids[i]<0||ids[i]>=len(vertices) { return 1 }
+		if place[ids[i]]>=0 { return 2 }
+		place[ids[i]] = i
+	}
+	let held = array(len(ids), false)
+	for part in parts {
+		if part.joints==0||part.first<0||part.count<0||part.first>len(indices)-part.count { return 3 }
+		for i in part.first..part.first+part.count {
+			let v = indices[i]
+			if v<0||v>=len(vertices) { return 1 }
+			if place[v]<0 { continue }
+			let from: [int] = [0, 0, 0, 0]
+			let shares: [f32] = [0.0, 0.0, 0.0, 0.0]
+			var many = 0
+			var sum: f32 = 0.0
+			for k in 0..4 {
+				let w = vertices[v].weights>>(8*k)&255
+				if w==0 { continue }
+				let slot = vertices[v].joints>>(8*k)&255
+				if slot>=part.joints { return 4 }
+				let j = palettes[part.palette+slot]
+				if j<0||j>=joints { return 4 }
+				from[many] = j
+				shares[many] = f32(w)
+				sum += f32(w)
+				many++
+			}
+			if many==0 { return 6 }
+			let h = skin_pick.SkinHold {
+				a: from[0], b: from[1], c: from[2], d: from[3], wa: shares[0]/sum, wb: shares[1]/sum, wc: shares[2]/sum, wd: shares[3]/sum
+			}
+			let o = out[place[v]]
+			if held[place[v]]&&(o.a!=h.a||o.b!=h.b||o.c!=h.c||o.d!=h.d) { return 5 }
+			held[place[v]] = true
+			out[place[v]] = h
+		}
+	}
+	return all(held, h => h) ? 0 : 6
+}
+
+// Moves points with the joints that hold them and gives them as the head sees them. `nodes` and `back`: the node and the matrix to its own space
+// of each joint of the skin. False, and nothing written, when a number is not finite or the head is flat.
+fn scalp(
+	hold: [skin_pick.SkinHold], points: [vectors.Vec], used: [u8], nodes: [int], back, world: [mat4], head: mat4, out: [vectors.Vec]
+) -> bool {
+	if !_finite(head)||!(abs(dot(head[0].xyz, cross(head[1].xyz, head[2].xyz)))>=f32(1e-7)) { return false }
+	let joints: [mat4] = []
+	for i in 0..len(nodes) {
+		if used[i]!=0&&(nodes[i]>=len(world)||!_finite(back[i])||!_finite(world[nodes[i]])) { return false }
+		push(joints, used[i]!=0 ? world[nodes[i]]*back[i] : model_draft.same())
+	}
+	let to_head = model_draft.inverse(head)
+	let made: [vectors.Vec] = []
+	for i in 0..len(hold) {
+		let h = hold[i]
+		let p = vec3(points[i].x, points[i].y, points[i].z)
+		var sum = pose.point(joints[h.a], p)*h.wa
+		if h.wb!=0.0 { sum += pose.point(joints[h.b], p)*h.wb }
+		if h.wc!=0.0 { sum += pose.point(joints[h.c], p)*h.wc }
+		if h.wd!=0.0 { sum += pose.point(joints[h.d], p)*h.wd }
+		let own = pose.point(to_head, sum)
+		if own.x-own.x!=0.0||own.y-own.y!=0.0||own.z-own.z!=0.0 { return false }
+		push(made, vectors.vec(own.x, own.y, own.z))
+	}
+	for i in 0..len(made) { out[i] = made[i] }
+	return true
+}
+
+fn _finite(m: mat4) -> bool {
+	for k in 0..4 {
+		let c = m[k]
+		if c.x-c.x!=0.0||c.y-c.y!=0.0||c.z-c.z!=0.0||c.w-c.w!=0.0 { return false }
+	}
+	return true
+}
+
+test "names of joints" {
+	assert known_as("a/LeftForeArm_12")=="lowerarm_l"&&known_as("spine_02")=="spine_02"&&known_as("head_7")=="head"&&known_as("x_")=="x_"
+	assert known_as("Spine1")=="spine_02"&&known_as("root.001_5")=="root.001"&&known_as("Neck_3")=="neck_01"&&known_as("a12")=="a12"
+}

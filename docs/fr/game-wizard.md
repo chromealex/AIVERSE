@@ -46,7 +46,7 @@ Code : `apps/editor/core/GameWizard*.cpp` (sans UI), `apps/editor/core/WizardOps
   et la flèche sont dessinés par le script de vue, les ressources de l’étape sont complétées pour qu’on ne reste pas bloqué.
   Pas pour les économies de routes à la Knights and Merchants (forme générique là-bas).
 - **Tutoriel discret** : des conseils uniques (caméra, ouvriers inactifs, ressources insuffisantes, limite de
-  ravitaillement, armée, garnisons, attaque en cours) depuis `scripts/wizard/hints_config.lua` ; les conseils vus sont
+  ravitaillement, armée, garnisons, attaque en cours) depuis `scripts/wizard/hints.json` ; les conseils vus sont
   mémorisés dans le profil, les réglages les désactivent.
 - **Niveaux** : `maps/wiz_level_N.json` = la carte de base + `generate` (le preset du modèle, un seed par niveau, la carte de
   base comme modèle) ; difficulté 0..2 selon la courbe, un boss tous les N niveaux ; récompenses, récompenses de première

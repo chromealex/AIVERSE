@@ -1,0 +1,175 @@
+// Who leads a group and who does which task (engine/fledge/Minds.h). All tasks get somebody who can do them if that is possible at all; those of a higher
+// priority choose first. Only advice: nobody is told anything here. The memory of C++ is read in place. A member, 48 bytes: as 64 bit numbers 0 its id; as 16
+// bit ones 4 how well it leads, 5 (a byte) whether it may, 8 to 23 how well it suits each task; as 32 bit ones 3 the tasks it can do, a bit for each. A task, 16
+// bytes: its id and as 16 bit number 4 its priority.
+
+const MEMBERS = 32
+const TASKS = 16
+const INVALID = 0
+const TOO_MUCH = 1
+const IMPOSSIBLE = 2
+const COMPLETE = 3
+
+value struct MindDuty {
+	task, member: u64
+}
+
+fn _milli(v: int) -> bool = v>=-1000&&v<=1000
+
+struct _Search {
+	fits: [i16]
+	can: [u32]
+	wishes: [int] // the members for each task, those who suit it best first
+	held: [int] // the task of each member or -1
+	many: int
+	budget, looked: long
+	exhausted: bool
+	seen: long
+}
+
+fn _fill(s: _Search, task: int) -> bool {
+	for pass in 0..2 { // those who are free come first
+		for k in 0..s.many {
+			if s.looked==s.budget {
+				s.exhausted = true
+				return false
+			}
+			s.looked += 1
+			let i = s.wishes[MEMBERS*task+k]
+			let bit = long(1)<<i
+			if s.seen&bit!=0||s.can[12*i+3]&(long(1)<<task)==0||(pass==0 ? s.held[i]>=0 : s.held[i]<0) { continue }
+			s.seen |= bit
+			if s.held[i]<0||_fill(s, s.held[i]) {
+				s.held[i] = task
+				return true
+			}
+			if s.exhausted { return false }
+		}
+	}
+	return false
+}
+
+// `had` is the leader until now if `led`; it stays unless another is better by more than `margin`. `duties` gets one for each task. `told`: the leader's
+// place, how many times somebody was looked at. Gives one of the four words above.
+fn assign(ids: [u64], fits: [i16], can: [u32], tasks: [u64], ranks: [i16], led: bool, had: u64, margin: int, budget: long, duties: [MindDuty], told: [long]) -> int {
+	let many = len(ids)/6
+	let jobs = len(tasks)/2
+	told[0] = -1
+	told[1] = 0
+	if many==0||many>MEMBERS||jobs>TASKS||margin>2000||budget==0||budget>65536 { return INVALID }
+	for r in 0..jobs { if tasks[2*r]==0||!_milli(ranks[8*r+4])||r>0&&tasks[2*r-2]>=tasks[2*r] { return INVALID } }
+	var leader = -1
+	var before = -1
+	for i in 0..many {
+		let m = 24*i
+		if i>0&&ids[6*i-6]>=ids[6*i]||!_milli(fits[m+4])||can[12*i+3]>>jobs!=0 { return INVALID }
+		for k in m+8..m+24 { if !_milli(fits[k]) { return INVALID } }
+		if fits[m+5]&255!=0 {
+			if leader<0||fits[m+4]>fits[24*leader+4] { leader = i }
+			if led&&ids[6*i]==had { before = i }
+		}
+	}
+	if leader<0||jobs>many { return IMPOSSIBLE }
+	if before>=0&&fits[24*leader+4]-fits[24*before+4]<=margin { leader = before }
+	if jobs==0 {
+		told[0] = leader
+		return COMPLETE
+	}
+	let wishes = array(MEMBERS*jobs, 0)
+	let order = array(jobs, 0)
+	for r in 0..jobs {
+		var k = r
+		while k>0&&ranks[8*order[k-1]+4]<ranks[8*r+4] {
+			order[k] = order[k-1]
+			k -= 1
+		}
+		order[k] = r
+		let row = MEMBERS*r
+		for i in 0..many {
+			let fit = fits[24*i+8+r]
+			var at = row+i
+			while at>row&&fits[24*wishes[at-1]+8+r]<fit {
+				wishes[at] = wishes[at-1]
+				at -= 1
+			}
+			wishes[at] = i
+		}
+	}
+	let s = _Search { fits, can, wishes, held: array(many, -1), many, budget, looked: 0, exhausted: false, seen: 0 }
+	for r in order {
+		s.seen = 0
+		if !_fill(s, r) {
+			told[1] = s.looked
+			return s.exhausted ? TOO_MUCH : IMPOSSIBLE
+		}
+	}
+	for i in 0..many { if s.held[i]>=0 { duties[s.held[i]] = MindDuty { task: tasks[2*s.held[i]], member: ids[6*i] } } }
+	told[0] = leader
+	told[1] = s.looked
+	return COMPLETE
+}
+
+// A plan that was made known: 64 bit numbers revision, since, until, goal, leader. It is advice that runs out, never a right to something.
+fn sound(plan: [u64], duties: [MindDuty], active: bool) -> bool {
+	if !active { return plan[3]==0&&plan[4]==0&&plan[2]==0&&len(duties)==0&&(plan[0]!=0||plan[1]==0) }
+	return _good(plan[0], plan[1], plan[2], plan[3], duties)
+}
+fn _good(revision, since, until, goal: u64, duties: [MindDuty]) -> bool {
+	if revision==0||goal==0||until<=since||len(duties)>TASKS { return false }
+	for i in 0..len(duties) {
+		let d = duties[i]
+		if d.task<=(i>0 ? duties[i-1].task : 0) { return false }
+		for k in 0..i { if duties[k].member==d.member { return false } }
+	}
+	return true
+}
+
+fn _may(plan: [u64], duties: [MindDuty], active: bool, expected, now: u64) -> bool = sound(plan, duties, active)&&expected==plan[0]&&plan[0]!=18446744073709551615&&now>=plan[1]
+
+// Whether a new plan with the duties `next` takes its place; then `plan` is the new one.
+fn publish(plan: [u64], duties: [MindDuty], active: bool, expected, goal, now, lasts: u64, complete: bool, leader: u64, next: [MindDuty]) -> bool {
+	if !_may(plan, duties, active, expected, now)||goal==0||lasts==0||lasts>18446744073709551615-now||!complete { return false }
+	if !_good(plan[0]+1, now, now+lasts, goal, next) { return false }
+	plan[0] += 1
+	plan[1] = now
+	plan[2] = now+lasts
+	plan[3] = goal
+	plan[4] = leader
+	return true
+}
+
+fn clear(plan: [u64], duties: [MindDuty], active: bool, expected, now: u64) -> bool {
+	if !_may(plan, duties, active, expected, now) { return false }
+	plan[0] += 1
+	plan[1] = now
+	for i in 2..5 { plan[i] = 0 }
+	return true
+}
+
+fn current(plan: [u64], duties: [MindDuty], active: bool, now: u64) -> bool = active&&now>=plan[1]&&now<plan[2]&&sound(plan, duties, active)
+
+test "assign" {
+	let ids: [u64] = [1, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0]
+	let fits: [i16] = array(48, 0)
+	let can: [u32] = array(24, 0)
+	fits[4] = 5
+	fits[5] = 1
+	fits[8] = 9
+	fits[9] = 9
+	fits[28] = 7
+	fits[29] = 1
+	fits[32] = 1
+	can[3] = 3
+	can[15] = 1
+	let ranks: [i16] = array(16, 0)
+	ranks[4] = 2
+	let duties = array(2, MindDuty { task: 0, member: 0 })
+	let told: [long] = [0, 0]
+	assert assign(ids, fits, can, [10, 0, 11, 0], ranks, false, 0, 0, 99, duties, told)==COMPLETE
+	assert told[0]==1&&duties[0].member==2&&duties[1].member==1 // only the first can do the second task
+	assert assign(ids, fits, can, [10, 0, 11, 0], ranks, true, 1, 2, 99, duties, told)==COMPLETE&&told[0]==0
+	assert assign(ids, fits, can, [10, 0, 11, 0], ranks, true, 1, 2, 1, duties, told)==TOO_MUCH
+	let plan: [u64] = [0, 0, 0, 0, 0]
+	assert publish(plan, [], false, 0, 5, 10, 20, true, 2, duties)&&current(plan, duties, true, 29)&&!current(plan, duties, true, 30)
+	assert clear(plan, duties, true, 1, 40)&&sound(plan, [], false)
+}

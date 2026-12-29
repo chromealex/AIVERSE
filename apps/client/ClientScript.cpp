@@ -630,15 +630,18 @@ void GameClient::initMenus() {
             answer("restored", "", "list", all);
         });
         else if (what == "notice") notice(id, 2.5f, "");
+        else if (what == "sound") { if (scriptSound_) scriptSound_->play(id, {}); }
+        else if (what == "interstitial") ads::show(ads::Format::Interstitial, [](const ads::ShowResult&) {}, id);
         else if (what == "howto") howtoOpen_ = true;
         else if (what == "language") applyLanguage(id, true);
         else if (what == "start") {
-            const size_t map = size_t(std::strtoul(id.c_str(), nullptr, 10));
+            const Json asked = Json::parse(id);
+            const size_t map = size_t(asked.isObject() ? asked.getInt("map") : asked.fx().toInt());
             if (map < 1 || map > maps_.size() || uiPreview_) return;   // previews never start a match
             startRuleSets_.clear();
             startPlayers_ = startDeck_ = Json();
             difficulty_ = std::clamp(done, 0, 2);
-            startMatch(map - 1, Json());
+            startMatch(map - 1, asked.isObject() ? asked["initialVars"] : Json());
         }
         else if (what == "watch") ads::show(ads::Format::Rewarded, [alive, answer, id](const ads::ShowResult& r) { if (*alive) answer("watched", id, "rewarded", Json::fromBool(r.rewarded)); }, id);
     };

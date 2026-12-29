@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <set>
 #include <sstream>
 #include "engine/data/Json.h"
 #include "engine/game/GameCore.h"
@@ -15,6 +16,9 @@
 #include "engine/view/game/GameOverlayData.h"
 #include "engine/view/game/GameViewScript.h"
 #include "engine/view/game/ScriptSound.h"
+extern "C" {
+#include <lua.h>
+}
 
 namespace nemi::platform {
 bool readContentFile(const std::string&, std::string&) { return false; }   // no content pack in this test
@@ -85,7 +89,76 @@ struct Speech final : game::ScriptSound {
     std::string line;
 };
 
+// The menus around a match that hints ask, for scripts in Lua and in Fledge
+struct Menus {
+    std::set<std::string> seen;
+    std::string log;
+    bool on = true, there = true;
+    std::string text(const std::string& key) const { return key == "no.text" ? key : "T:" + key; }
+    Json act(const std::string& action, const Json& args) {
+        if (action == "wizard.hints_on") return Json::fromBool(on);
+        const std::string id = args.items().empty() || !args.items()[0].isString() ? "" : args.items()[0].str();
+        if (action == "wizard.hint_seen") return Json::fromBool(seen.count(id) != 0);
+        if (action == "wizard.hint_shown") { seen.insert(id); log += "shown " + id + "\n"; }
+        if (action == "wizard.hints_set") { on = args.items()[0].boolean(); log += on ? "hints on\n" : "hints off\n"; }
+        return Json();
+    }
+    int lua(lua_State* L) {
+        const std::string name = lua_tostring(L, 1);
+        if (!there) { lua_pushboolean(L, 0); lua_pushstring(L, "no UI"); return 2; }
+        lua_pushboolean(L, 1);
+        if (name == "game.tr") { lua_pushstring(L, text(lua_tostring(L, 2)).c_str()); return 2; }
+        Json args = Json::array();
+        if (lua_isboolean(L, 2)) args.push(Json::fromBool(lua_toboolean(L, 2)));
+        else if (lua_isstring(L, 2)) args.push(Json::string(lua_tostring(L, 2)));
+        const Json answer = act(name == "WizMeta.hintsOn" ? "wizard.hints_on" : name == "WizMeta.hintSeen" ? "wizard.hint_seen" : name == "WizMeta.hintShown" ? "wizard.hint_shown" : "wizard.hints_set", args);
+        if (answer.isNull()) return 1;
+        lua_pushboolean(L, answer.boolean());
+        return 2;
+    }
+};
+
+// What the game wizard writes for its two view scripts, and a match for them
+const char* const kSimulation = R"lua(
+local lesson = LESSON
+local n = 0
+on("start", function() state.other = {1, 2, {deep = "text"}} state[3] = true state.wave = -7 end)
+every(1, function()
+  n = n + 1
+  if not lesson or n < 3 then return end
+  local t = {i = 1 + n // 9 % 6, n = n % 4}
+  if n % 3 > 0 then t.need = 4 end
+  if n % 5 > 0 then t.x, t.z = fx(n % 8) + fx(1) / 3, fx(3) - fx(n) / 7 end
+  if n > 60 and n < 70 then t.over = true end
+  state.wiz_tut = t
+end)
+)lua";
+const char* const kSteps = R"lua(return {player = 1, mode = MODE, steps = {{text = "one", done = {next = true}}, {title = "two.title", text = "no.text", sound = "ping"},
+  {text = "three", done = {event = "trained", count = 4}}, {id = "four"}, {text = "five", done = {next = false}}}})lua";
+const char* const kHints = R"({"duration":2,"hints":[{"id":"camera","text":"c","when":"start","delay":2},{"id":"known","text":"k","when":"start","delay":1},
+    {"id":"workers","text":"no.text","title":"w","when":"idle","type":["tower","scout"],"after":4,"duration":1.5},{"id":"one","text":"o","when":"idle","type":"scout"},
+    {"id":"order","text":"o","when":"event","event":"order"},{"id":"enemy","text":"e","when":"event","event":"order","owner":"enemy"},
+    {"id":"death","text":"d","when":"event","event":"unit_died","owner":"enemy","type":["scout","tower"]},{"id":"mine","text":"m","when":"event","event":"unit_died","type":"scout"},
+    {"id":"supply","text":"s","when":"supply"},{"id":"gold","text":"g","when":"resource","resource":"gold","below":600},{"id":"poor","text":"p","when":"resource","resource":"gold"}]})";
+// The fields of an object of Lua have no order
+Json sorted(const Json& j) {
+    if (!j.isObject()) return j;
+    auto members = j.members();
+    std::sort(members.begin(), members.end(), [](auto& a, auto& b) { return a.first < b.first; });
+    Json out = Json::object();
+    for (auto& [k, v] : members) out.set(k, sorted(v));
+    return out;
+}
+std::string luaOf(const Json& j) {
+    if (j.isArray()) { std::string out = "{"; for (const Json& v : j.items()) out += luaOf(v) + ","; return out + "}"; }
+    if (j.isObject()) { std::string out = "{"; for (const auto& [k, v] : j.members()) out += k + "=" + luaOf(v) + ","; return out + "}"; }
+    return j.dump(-1);
+}
+struct Kit { std::string mode; bool lesson = false; };
+const Kit* kit = nullptr;   // of the next match, which has the files of the wizard then
+
 struct Match {
+    Menus menus;
     Json rules, map;
     Simulation sim{SimConfig{}, std::make_unique<game::GameCore>()};
     game::ViewScripts view;
@@ -98,6 +171,16 @@ struct Match {
         Json files = Json::array(), sources = Json::object();
         files.push(Json::string(file));
         sources.set(file, Json::string(text));
+        if (kit) {
+            std::string steps = kSteps, simulation = kSimulation;
+            steps.replace(steps.find("MODE"), 4, kit->mode);
+            simulation.replace(simulation.find("LESSON"), 6, kit->lesson ? "true" : "false");
+            sources.set("scripts/lesson.lua", Json::string(simulation));
+            sources.set("scripts/wizard/tutorial_steps.lua", Json::string(steps));
+            sources.set("scripts/wizard/hints_config.lua", Json::string("return " + luaOf(Json::parse(kHints))));
+            rules.set("scripts", Json::parse(R"(["scripts/lesson.lua"])"));
+            menus.seen.insert("known");
+        }
         rules.set("viewScripts", files);
         rules.set("$scriptSources", sources);
         map = Json::parse(R"({"size":[8,8],"players":[{"name":"A","team":1},{"name":"B","team":2}],
@@ -110,6 +193,10 @@ struct Match {
             at = {float(unit % 7) * 3.1f - 6, .25f, float(unit % 5) * 2.3f - 4};
             return unit != 6;
         });
+        view.setContentReader([](const std::string& path, std::string& out) { out = kHints; return path == "scripts/wizard/hints.json"; });
+        view.setUiCall([this](lua_State* L) { return menus.lua(L); });
+        view.setMenus([this](const std::string& key) { return menus.there ? menus.text(key) : std::string(); },
+                      [this](const std::string& action, const Json& args) { return menus.there ? menus.act(action, args) : Json(); });
         CHECK(view.load(sim, rules, map, 1));
         view.attach(sim);
     }
@@ -124,7 +211,7 @@ struct Match {
             std::stable_sort(from, to, [](auto& a, auto& b) { return a.key < b.key; });
             from = to == ui.end() ? to : to + 1;
         }
-        for (auto& r : ui) out << "ui " << int(r.kind) << ' ' << r.key << ' ' << r.value.dump(0) << '\n';
+        for (auto& r : ui) out << "ui " << int(r.kind) << ' ' << r.key << ' ' << sorted(r.value).dump(0) << '\n';
         for (auto& r : view.takeRequests()) out << "view " << int(r.kind) << ' ' << r.text << ' ' << r.duration << ' ' << r.style << '\n';
         game::ViewCameraRequest c;
         if (view.takeCameraRequest(c)) out << "camera " << c.x << ' ' << c.z << ' ' << c.zoom << ' ' << c.pitch << ' ' << c.yaw << '\n';
@@ -142,7 +229,8 @@ struct Match {
             out << std::defaultfloat << '\n';
         }
         for (auto& e : view.log()) out << (e.error ? "error " : "log ") << e.text << '\n';
-        out << speech.log;
+        out << menus.log << speech.log;
+        menus.log.clear();
         speech.log.clear();
         return out.str();
     }
@@ -266,7 +354,35 @@ void playCommunity(Match& m, std::string& out) {
     community = someCommunity(5);   // for frameTime
 }
 
-struct Script { const char* path; Step play; const char* some; };
+void playHints(Match& m, std::string& out) {
+    out += m.asked();
+    const auto second = [&](int n) { for (int i = 0; i < n * 60; ++i) { frame(m, out); } };
+    second(3);
+    press(m, out, "wiz_hint_close", "[]");
+    m.order(game::kCmdMove);
+    second(8);
+    m.view.setScreen("paused");
+    second(2);
+    m.view.setScreen("playing");
+    int number = 0;
+    std::vector<Entity> gone;
+    m.sim.world().eachExistingConst<game::Unit>([&](Entity e, const game::Unit&) { gone.push_back(e); });
+    for (Entity e : gone) if (++number > 1) m.sim.world().tryGet<game::Unit>(e)->hp = Real{};
+    for (int i = 0; i < 40; ++i) { m.sim.step(); frame(m, out); }
+    second(60);
+    press(m, out, "wiz_hint_close", "[]");
+    m.order(game::kCmdAttack);
+    frame(m, out);
+    press(m, out, "wiz_hints_off", "[]");
+    second(12);
+}
+void playLesson(Match& m, std::string& out) {
+    out += m.asked();
+    for (int i = 0; i < 1800; ++i) { m.sim.step(); frame(m, out, 14.0f + float(i % 5)); }
+}
+const Kit kHard{"\"hard\", color = 0x40FF20C0", true}, kSoft{"\"soft\"", true}, kNoDim{"\"hard\", dim = false, skippable = false", true}, kMatch{"\"soft\"", false};
+
+struct Script { const char* path; Step play; const char* some; const Kit* kit = nullptr; };
 const Script kScripts[] = {
     {"demos/order-upgrade/scripts/view/orders", playOrders, "view 0 Order: attack 2.5"},
     {"demos/client-command-controls/scripts/view/controls", playControls, "keydown=1\nselect "},
@@ -274,19 +390,29 @@ const Script kScripts[] = {
     {"demos/model-triplanar/scripts/view/gallery", playGallery, "camera 10 10 22 49 25"},
     {"demos/voce-speech/scripts/view/speech", playSpeech, "neural_en_m"},
     {"examples/native/universal_ai_gather/scripts/view/community", playCommunity, "draw 10 0x"},
+    {"tools/wizard/kit/scripts/view/wizard/hints", playHints, "shown death", &kMatch},
+    {"tools/wizard/kit/scripts/view/wizard/hints", playHints, "hint {", &kSoft},
+    {"tools/wizard/kit/scripts/view/wizard/tutorial_view", playLesson, "draw 50 -0x", &kHard},
+    {"tools/wizard/kit/scripts/view/wizard/tutorial_view", playLesson, "T:two.title", &kSoft},
+    {"tools/wizard/kit/scripts/view/wizard/tutorial_view", playLesson, "draw 50 0x", &kNoDim},
 };
 
 std::string run(const Script& script, const std::string& name, const std::string& text) {
+    kit = script.kit;
     Match m(name, text);
+    kit = nullptr;
     const auto before = m.sim.checksum();
     std::string out;
     script.play(m, out);
-    CHECK(m.sim.checksum() == before);
+    CHECK(script.kit || m.sim.checksum() == before);
     return out;
 }
 
-double frameTime(const std::string& name, const std::string& text) {
+double frameTime(const Script& script, const std::string& name, const std::string& text) {
+    kit = script.kit;
     Match m(name, text);
+    kit = nullptr;
+    for (int i = 0; script.kit && i < 5; ++i) m.sim.step();
     m.speech.line = "Hello, traveller";
     double best = 1e9;
     for (int round = 0; round < 5; ++round) {
@@ -312,7 +438,7 @@ int main(int count, char** given) {
         const std::string old = read(lua / (std::filesystem::path(script.path).filename().string() + ".lua"));
         const std::string want = run(script, "scripts/view/a.lua", old);
         std::printf("%s: %s, frame %.0f ns, Lua %.0f ns\n", script.path, got == want ? "same as Lua" : "DIFFERS",
-                    frameTime("a.fdg", text), frameTime("a.lua", old));
+                    frameTime(script, "a.fdg", text), frameTime(script, "a.lua", old));
         if (got != want) {
             ++failures;
             std::istringstream a(got), b(want);
@@ -333,6 +459,15 @@ int main(int count, char** given) {
     CHECK(unknown.asked().find("tools/fledge/scripts.py") != std::string::npos);
     std::string out;
     frame(unknown, out);
+    {   // no menus: the tutorial lets the player go
+        kit = &kHard;
+        Match alone("a.fdg", read(root / "tools/wizard/kit/scripts/view/wizard/tutorial_view.fdg"));
+        kit = nullptr;
+        alone.menus.there = false;
+        std::string said;
+        for (int i = 0; i < 90; ++i) { alone.sim.step(); frame(alone, said); }
+        CHECK(said.find("no such command") != std::string::npos);
+    }
     // two hosts on one thread: the end of one leaves the memory of the other
     {
         const std::string text = read(root / "demos/order-upgrade/scripts/view/orders.fdg");

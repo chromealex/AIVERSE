@@ -1,7 +1,9 @@
-// The C++ side of engine/fledge/cue_graph.fdg and emitter_files.fdg: graphs of cues, their order, and files of emitters.
+// The C++ side of engine/fledge/cue_graph.fdg, emitter_files.fdg and effect_routes.fdg: graphs of cues, their order, files of emitters
+// and the routes of events.
 #include "SpectraFxCuePriority.h"
 #include "SpectraFxEmitterAsset.h"
 #include "SpectraFxGpuEmitterAsset.h"
+#include "SpectraFxGpuRoutes.h"
 #include "SpectraFxGraphAsset.h"
 #include "SpectraFxGraphAuthoring.h"
 #include "engine/fledge/Call.h"
@@ -325,6 +327,50 @@ bool SpectraFxGpuEmitterAsset::read(const Json& doc, SpectraFxHybridEmitter::Con
 
 bool SpectraFxGpuEmitterAsset::readText(const std::string& text, SpectraFxHybridEmitter::Config& output, std::string* error) {
     return readGpu(output, error, &text, [&](fl_arr_GpuEmitter to) { return nemi_fdg_emitter_gpu_read_text(letters(text), to); });
+}
+
+namespace {
+template<class Call> bool readRoutes(SpectraFxGpuRouteAsset::Routes& result, std::string* error, SpectraFxGpuBudgetGovernor::Config* gpuBudget,
+                                     std::optional<FxQuality>* sceneQuality, SpectraFxSignificance::Config* cuePriority, const std::string* text_, Call call) {
+    SpectraFxGpuBudgetGovernor::Config budget;
+    SpectraFxSignificance::Config rank;
+    EffectLimits l{-1, 0, budget.targetFrameMs, budget.minSpawnScale, rank.nearDistance, rank.farDistance, rank.targetRadiusPixels,
+                   rank.peripheralMultiplier, rank.behindMultiplier};
+    Room<EffectRoute, 64> rows;
+    const ThreadMemory memory;
+    const fl_arr_str texts = call(fl_arr_EffectLimits{&l, 1}, fl_arr_EffectRoute{rows.data(), 64});
+    if ((text_ && !isDocument(texts, *text_, error)) || !good(texts, error)) return false;
+    SpectraFxGpuRouteAsset::Routes next;
+    for (int64_t i = 0; i < texts.len / 2; ++i) {
+        const EffectRoute& r = rows[size_t(i)];
+        auto& entry = next[uint16_t(r.event)];
+        entry.eventType = uint16_t(r.event);
+        entry.importance = r.weight;
+        entry.playback = {text(texts.ptr[1 + 2 * i]), r.is_on != 0, r.seconds, text(texts.ptr[2 + 2 * i]), uint32_t(r.room)};
+    }
+    result = std::move(next);
+    budget.targetFrameMs = l.frame;
+    budget.minSpawnScale = l.least;
+    if (gpuBudget) *gpuBudget = budget;
+    if (sceneQuality) *sceneQuality = l.quality < 0 ? std::nullopt : std::optional(FxQuality(l.quality));
+    if (cuePriority) *cuePriority = {l.ranks != 0, l.near, l.far, l.pixels, l.beside, l.behind};
+    return true;
+}
+} // namespace
+
+bool SpectraFxGpuRouteAsset::read(const Json& doc, Routes& result, std::string* error, SpectraFxGpuBudgetGovernor::Config* gpuBudget,
+                                  std::optional<FxQuality>* sceneQuality, SpectraFxSignificance::Config* cuePriority) {
+    const JsonRows rows = rowsOf(doc);
+    return readRoutes(result, error, gpuBudget, sceneQuality, cuePriority, nullptr, [&](fl_arr_EffectLimits limits, fl_arr_EffectRoute to) {
+        return nemi_fdg_effect_routes_read(letters(rows), all(rows.rows), limits, to);
+    });
+}
+
+bool SpectraFxGpuRouteAsset::readText(const std::string& text, Routes& routes, std::string* error, SpectraFxGpuBudgetGovernor::Config* gpuBudget,
+                                      std::optional<FxQuality>* sceneQuality, SpectraFxSignificance::Config* cuePriority) {
+    return readRoutes(routes, error, gpuBudget, sceneQuality, cuePriority, &text, [&](fl_arr_EffectLimits limits, fl_arr_EffectRoute to) {
+        return nemi_fdg_effect_routes_read_text(letters(text), limits, to);
+    });
 }
 
 } // namespace nemi::fx

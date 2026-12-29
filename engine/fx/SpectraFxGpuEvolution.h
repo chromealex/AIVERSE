@@ -10,8 +10,8 @@
 //
 // CPU twin mode (init(..., cpuTwin=true), chosen automatically by
 // SpectraFxHybridEmitter when compute is unavailable or the asset asks for
-// "cpu"): the SAME seeds are integrated by spectraFxEvolveParticle (the C++
-// copy of the compute kernel) and the live particles are uploaded into a
+// "cpu"): the SAME seeds are moved by the same Fledge module on the CPU
+// (SpectraFxEvolutionKernel.h) and the live particles are uploaded into a
 // plain RGBA32F texture ring that the SAME billboard renderer samples. The
 // upload is packed (live particles only, back-to-front when a sort view is
 // set), so the twin needs neither GPU compaction nor GPU sorting.
@@ -23,7 +23,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <numeric>
+#include <span>
 #include <string>
 #include <vector>
 #include "../gfx/Gfx.h"
@@ -501,15 +501,12 @@ private:
         p.collideGround=env.collideGround;p.groundHeight=env.groundHeight;
         p.restitution=env.restitution;p.tangentRetention=env.tangentRetention;
         twinImpacts_.clear();
-        remaining_.resize(count_);
-        for(uint32_t i=0;i<count_;++i) {
-            float remaining=0;
-            const bool hit=spectraFxEvolveParticle(cpuPosition_[i],cpuVelocity_[i],
-                                                   p,remaining);
-            remaining_[i]=remaining;
-            if(hit && env.reportImpacts && twinImpacts_.size()<512)
-                twinImpacts_.push_back({i,{cpuPosition_[i].x,cpuPosition_[i].y,
-                                           cpuPosition_[i].z}});
+        std::array<uint32_t,512> hits;
+        const size_t hit=spectraFxMoveParticles(cpuPosition_,cpuVelocity_,p,
+            std::span(hits).first(env.reportImpacts?hits.size():0));
+        for(size_t k=0;k<hit;++k) {
+            const auto& at=cpuPosition_[hits[k]];
+            twinImpacts_.push_back({hits[k],{at.x,at.y,at.z}});
         }
         if(uploadTwin())return true;
         if(identityEnabled_){
@@ -527,38 +524,14 @@ private:
             identityReady_=false;
             if(!device_->canUpdateSharedBuffers())return false;
         }
-        order_.clear();
-        if(remaining_.size()!=count_) remaining_.assign(count_,0.0f);
-        for(uint32_t i=0;i<count_;++i) {
-            const auto& v=cpuVelocity_[i];
-            const auto& a=cpuPosition_[i];
-            if(v.w>0.0f && a.w<v.w) {
-                remaining_[i]=std::clamp((v.w-a.w)/v.w,0.0f,1.0f);
-                if(remaining_[i]>0.0f) order_.push_back(i);
-            }
-        }
-        const float fl=render::length(sortForward_);
-        if(fl>1e-6f && order_.size()>1) {
-            const render::float3 f=sortForward_*(1.0f/fl);
-            auto depth=[&](uint32_t i) {
-                const auto& a=cpuPosition_[i];
-                return (a.x-sortEye_.x)*f.x+(a.y-sortEye_.y)*f.y+(a.z-sortEye_.z)*f.z;
-            };
-            std::stable_sort(order_.begin(),order_.end(),[&](uint32_t l,uint32_t r) {
-                return depth(l)>depth(r); // farthest first
-            });
-        }
-        drawCount_=uint32_t(order_.size());
+        order_.resize(count_);
+        drawCount_=uint32_t(spectraFxDrawnParticles(cpuPosition_,cpuVelocity_,sortEye_,sortForward_,order_,upload_));
         if(drawCount_==0){
             if(identityEnabled_)identityReady_=true;
             return true;
         }
-        for(uint32_t k=0;k<drawCount_;++k) {
-            const uint32_t i=order_[k];
-            const auto& a=cpuPosition_[i];
-            upload_[k]={a.x,a.y,a.z,remaining_[i]};
-            if(identityEnabled_)identityPacked_[k]=identitySlots_[i];
-        }
+        if(identityEnabled_)
+            for(uint32_t k=0;k<drawCount_;++k)identityPacked_[k]=identitySlots_[order_[k]];
         const size_t nextRing=(ringIndex_+1)%kTwinRing;
         const int rows=int((drawCount_+kTextureWidth-1)/kTextureWidth);
         if(identityEnabled_){
@@ -594,7 +567,6 @@ private:
     bool ownsShader_=false;
     bool twin_=false;
     std::vector<render::float4> cpuPosition_,cpuVelocity_,upload_;
-    std::vector<float> remaining_;
     std::vector<uint32_t> order_;
     std::vector<TwinImpact> twinImpacts_;
     render::float3 sortEye_{},sortForward_{};

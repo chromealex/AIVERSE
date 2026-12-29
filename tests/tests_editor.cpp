@@ -1566,11 +1566,11 @@ TEST(game_wizard_makes_a_playable_project) {
     const std::string steps_ = slurp(dir / "scripts/wizard/tutorial_steps.lua");
     CHECK(steps_.find("id = \"gather\"") != std::string::npos && steps_.find("param = \"barracks\"") != std::string::npos);
     Json tm = Json::parseFile((dir / "maps/wiz_tutorial.json").string());
-    CHECK(tm["scripts"][0].str() == "scripts/wizard/tutorial.lua" && tm["viewScripts"][0].str() == "scripts/view/wizard/tutorial_view.lua");
+    CHECK(tm["scripts"][0].str() == "scripts/wizard/tutorial.lua" && tm["viewScripts"][0].str() == "scripts/view/wizard/tutorial_view.fdg");
     Json rules = Json::parseFile((dir / "rules.json").string());
     CHECK(!rules["commands"]["wiz_tut_next"].getBool("card", true));
     bool hints = false, bonus = false;
-    for (auto& v : rules["viewScripts"].items()) hints |= v.str() == "scripts/view/wizard/hints.lua";
+    for (auto& v : rules["viewScripts"].items()) hints |= v.str() == "scripts/view/wizard/hints.fdg";
     for (auto& v : rules["scripts"].items()) bonus |= v.str() == "scripts/wizard/meta_bonus.lua";
     CHECK(hints && bonus);
     // meta
@@ -1579,8 +1579,8 @@ TEST(game_wizard_makes_a_playable_project) {
     CHECK(w["ads"].getBool("rewardedDouble") && w["daily"]["rewards"].size() == 7);
     Json sj = Json::parseFile((dir / "ui/screens.json").string());
     CHECK(sj.getStr("start") == "home" && sj.getStr("afterMatch") == "result");
-    for (const char* f : {"ui/screens/home.rml", "ui/screens/levels.rml", "ui/screens/upgrades.rml", "ui/screens/result.rml", "ui/wizard_meta.lua",
-                          "ui/hud/wiz_tutorial.rml", "ui/hud/wiz_hint.rml", "ui/main.lua", "WIZARD.md", "content/art/key_art.png", "docs/gdd.md"})
+    for (const char* f : {"ui/screens/home.rml", "ui/screens/levels.rml", "ui/screens/upgrades.rml", "ui/screens/result.rml", "scripts/wizard/hints.json",
+                          "ui/hud/wiz_tutorial.rml", "ui/hud/wiz_hint.rml", "WIZARD.md", "content/art/key_art.png", "docs/gdd.md"})
         CHECK(fs::exists(dir / f));
     Json ru = Json::parseFile((dir / "lang/ru.json").string());
     CHECK(ru.getStr("game.name") == "Wizard Test" && ru.has("wiz.tut.gather") && ru.has("wiz.hint.camera") && ru.has("wiz.levels"));
