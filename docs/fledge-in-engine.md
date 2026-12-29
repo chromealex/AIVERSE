@@ -144,7 +144,8 @@ A part goes there as soon as it is ready; nobody builds the whole engine for it.
 2. Its own tests pass: `fledge test` of the module and `tests/fledge/NAME.cpp`.
 3. `tools/fledge/land.sh` merges the shared branch, makes the generated files, checks the syntax of all generated C and of the C++ sides that
    the branch changed, and pushes the sources. If somebody pushed in between, it merges again. Never force a push there.
-4. The report and the handoff say that the whole was not built.
+4. Every stage has a handoff of its own, `docs/agent-handoffs/fledge-AREA-NAME.md`, pushed in the same commit as the stage (rule of the owner, 2026-12-29): commits, files,
+   results, what was not run, the next step. It and the report say that the whole was not built.
 
 ### No sides in C++ that will not stay
 
@@ -199,6 +200,11 @@ cd engine/fledge && fledge fmt *.fdg exports/*.fdg && fledge test nemi_fdg.fdg
 fledge test not_called.fdg                        # modules that no C++ code calls yet
 cd ../.. && python3 tools/fledge/generate.py      # --check only compares
 ```
+
+GitHub builds with warnings as errors, with GCC, Clang and MSVC. Do the same before a push: `cmake --preset linux-release
+-DCMAKE_COMPILE_WARNING_AS_ERROR=ON`. Common faults of new parts: a name that nobody uses after the port, a list `{.a = 1}` without the last
+fields of a struct of Fledge, `memcpy` into a type with constructors (cast to `void*`), `size_t(1) << 40` where `size_t` has 32 bits,
+`__attribute__` in a test without `#ifdef __GNUC__`.
 
 `engine/fledge/generated/VERSION` names the compiler that made the files. It is a commit of the branch `claude/engine-next` of
 chromealex/fledge, which joins the pull requests that the port waits for (`git fetch origin claude/engine-next && git checkout COMMIT && cargo build --release`).

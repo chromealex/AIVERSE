@@ -217,6 +217,11 @@ engine knows is a function that Fledge calls. Nanoseconds of one call before and
 What is still slower are calls that calculate little: 30 to 60 ns of each are the way into the library. The requests 83, 86, 87 and 89 of the Fledge repository cut that.
 The star of layout 9 has its own way through the 19 prisms in `grain_shapes.fdg`, 20 times faster than that of the shaders; a test compares the two.
 
+Squares of the screen on the card are `macro_tiles.fdg`: the kernels and their checks, a square drawn three times from the draws of the scene, pictures and
+buffers for eight squares, the list of draws, wishes, turns of views. `macro_sites.fdg` has the same for single places on the CPU, and the numbers for
+the kernels. 30,000 random games of eight frames (181,000 squares drawn, 20 million calls of the device, a third with refusals) give the same calls and
+answers as the C++. A device is known by its address, not by a lease: whoever makes a new device closes the rooms first.
+
 ## Choices of a frame in detail
 
 Nanoseconds of one call before and now, GCC / Clang:
@@ -1126,6 +1131,20 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/render/GiTextureBudget.h`: `gi_frames.fdg`
 - `engine/render/GiTraceGeometry.h`: `gi_world.fdg`
 - `engine/render/GiUpdateScheduler.h`: `gi_queue.fdg`
+- `engine/render/GiWorldDirtyAccumulator.h`: `gi_queue.fdg`
+- `engine/render/GpuResourceRetirement.h`: `gpu_owned.fdg`
+- `engine/render/LumaWeavePostProcess.h`: `ao_layer.fdg`
+- `engine/render/MacroAdaptiveReplay.h`: `macro_tiles.fdg`
+- `engine/render/MacroGpuScreen.cpp`: `macro_tiles.fdg`
+- `engine/render/MacroGpuScreen.h`: `macro_tiles.fdg`
+- `engine/render/MacroReplayFairness.h`: `macro_tiles.fdg`
+- `engine/render/MacroScreenDemand.h`: `macro_tiles.fdg`
+- `engine/render/MacroScreenTiles.h`: `macro_tiles.fdg`
+- `engine/render/MacroTileCapture.h`: `macro_sites.fdg`
+- `engine/render/MacroTileComposition.h`: `macro_sites.fdg`
+- `engine/render/MacroTileFeather.h`: `macro_sites.fdg`
+- `engine/render/MacroTileReplay.h`: `macro_tiles.fdg`
+- `engine/render/MacroTileScratchPool.h`: `macro_tiles.fdg`ue.fdg`
 - `engine/render/GiWorldDirtyAccumulator.h`: `gi_queue.fdg`
 - `engine/render/GpuResourceRetirement.h`: `gpu_owned.fdg`
 - `engine/render/LumaWeaveDdgiAdaptiveBudget.h`: `probe_grids.fdg`
