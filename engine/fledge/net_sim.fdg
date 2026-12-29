@@ -1,0 +1,272 @@
+// A network made up for tests and load runs (engine/net/SimNet.h): losses, delays, copies, new addresses and apps in the background, on a clock
+// that the test moves and from one seed, so that every run is the same. `Worse` puts the same weather before a real port.
+//
+//   let n = net_sim.new_network(7)
+//   let server = net_sim.open(n, net_sim.address(10, 0, 0, 1, 7000), net_sim.clean())
+//   let phone = net_sim.open(n, net_sim.address(10, 0, 0, 2, 5000), net_air.link("3g", known))
+//   n.now += 16
+// GPU-TWIN: exempt — made up packets of a test.
+// SIMD: exempt — the same.
+use net_air
+use net_udp
+
+extern fn _copy(to, from: ptr, n: long) = "memcpy"
+
+extern fn _at(a: [u8], from: long) -> ptr = "fdg_c_offset"
+
+struct Counts { sent, dropped, delivered, twice, bytes: long }
+
+struct _Packet {
+	at: long
+	address: [u8]
+	data: [u8]
+}
+
+struct Place {
+	address: [u8]
+	number: int
+	air: net_air.AirLink
+	burst: u32
+	off: bool // the app is in the background
+	closed: bool
+	items: [_Packet]
+}
+
+struct Network {
+	places: [Place]
+	chance: [net_air.AirChance]
+	bursts: [u32]
+	now: long
+	counts: Counts
+}
+
+fn clean() -> net_air.AirLink = net_air.AirLink { loss: 0, burst: 0, burst_length: 0, delay: 0, uneven: 0, twice: 0 }
+
+fn new_network(seed: u64) -> Network = Network { places: [], chance: [net_air.begin(seed)], bursts: [0, 0], now: 0, counts: _none() }
+
+fn _none() -> Counts = Counts { sent: 0, dropped: 0, delivered: 0, twice: 0, bytes: 0 }
+
+// Of the fourth version, as the system would write it on Linux.
+fn address(a, b, c, d, port: int) -> [u8] {
+	let to: [u8] = array(net_udp.ADDRESS, 0)
+	to[0] = 2
+	to[2] = port>>8&255
+	to[3] = port&255
+	to[4] = a
+	to[5] = b
+	to[6] = c
+	to[7] = d
+	to[128] = 16
+	return to
+}
+
+fn text(a: [u8]) -> str = $"{a[4]}.{a[5]}.{a[6]}.{a[7]}:{int(a[2])<<8|int(a[3])}"
+
+fn _set(to, from: [u8]) { for i in 0..net_udp.ADDRESS { to[i] = from[i] } }
+
+fn _own(a: [u8]) -> [u8] {
+	let b: [u8] = array(net_udp.ADDRESS, 0)
+	_set(b, a)
+	return b
+}
+
+fn _taken(p: ptr, n: int) -> [u8] {
+	let d: [u8] = array(n, 0)
+	if n>0 { _copy(_at(d, 0), p, n) }
+	return d
+}
+
+// By time, those of one moment in the order they were sent.
+fn _queue(items: [_Packet], at: long, address: [u8], data: [u8]) {
+	var i = len(items)
+	while i>0&&items[i-1].at>at { i -= 1 }
+	insert(items, i, _Packet { at, address: _own(address), data })
+}
+
+fn open(n: Network, a: [u8], air: net_air.AirLink) -> net_udp.Port {
+	let p = Place { address: _own(a), number: int(a[2])<<8|int(a[3]), air, burst: 0, off: false, closed: false, items: [] }
+	push(n.places, p)
+	return net_udp.Port { post: (to, d, size) => _post(n, p, to, d, size), receive: (from, d, size) => _receive(n, p, from, d, size), number: p.number, text, close: () => _shut(p) }
+}
+
+fn _shut(p: Place) { p.closed = true }
+
+fn find(n: Network, a: [u8]) -> Place? {
+	for p in n.places { if !p.closed&&net_udp.same_address(p.address, a) { return p } }
+	return none
+}
+
+// From Wi-Fi to the phone network: the place has a new address, and what was on its way to the old one is lost.
+fn rebind(p: Place, a: [u8]) {
+	_set(p.address, a)
+	p.items = []
+}
+
+fn _post(n: Network, from: Place, to: [u8], d: ptr, size: int) -> bool {
+	n.counts.sent += 1
+	n.counts.bytes += size
+	let target = find(n, to)
+	n.bursts[0] = from.burst
+	n.bursts[1] = 0
+	var air = clean()
+	var off = true
+	if let t = target {
+		air = t.air
+		off = t.off
+		n.bursts[1] = t.burst
+	}
+	let fate = net_air.between(from.air, air, from.off, off, n.chance, n.bursts)
+	from.burst = n.bursts[0]
+	if let t = target {
+		t.burst = n.bursts[1]
+		if !fate.lost {
+			let data = _taken(d, size)
+			if fate.again>0 {
+				n.counts.twice += 1
+				_queue(t.items, n.now+fate.delay+fate.again, from.address, data)
+			}
+			_queue(t.items, n.now+fate.delay, from.address, data)
+			return true
+		}
+	}
+	n.counts.dropped += 1
+	return true
+}
+
+fn _receive(n: Network, p: Place, from: [u8], to: ptr, most: int) -> int {
+	while len(p.items)>0&&p.items[0].at<=n.now {
+		let i = remove(p.items, 0)
+		if p.off {
+			n.counts.dropped += 1
+			continue
+		}
+		n.counts.delivered += 1
+		return _hand(i, from, to, most)
+	}
+	return -1
+}
+
+fn _hand(i: _Packet, from: [u8], to: ptr, most: int) -> int {
+	_set(from, i.address)
+	let size = min(most, len(i.data))
+	if size>0 { _copy(to, _at(i.data, 0), size) }
+	return size
+}
+
+// ---- bad weather before a real port. Call `advance` before the connections are updated.
+
+const _MOST_PACKETS = 2048
+const _MOST_BYTES = 4194304
+const _BATCH = 512
+const _LARGEST = 65535
+
+struct _Line {
+	items: [_Packet]
+	bytes: long
+}
+
+struct Worse {
+	port: net_udp.Port
+	air: net_air.AirLink
+	chance: [net_air.AirChance]
+	burst: [u32]
+	incoming, outgoing: _Line
+	now: long
+	on: bool
+	counts: Counts
+	buffer: [u8]
+	from: [u8]
+}
+
+fn worse(port: net_udp.Port, seed: u64) -> Worse {
+	return Worse {
+		port, air: clean(), chance: [net_air.begin(seed)], burst: [0], incoming: _Line { items: [], bytes: 0 }, outgoing: _Line { items: [], bytes: 0 }, now: 0, on: false,
+		counts: _none(), buffer: array(_LARGEST, 0), from: array(net_udp.ADDRESS, 0)
+	}
+}
+
+fn port_of(w: Worse) -> net_udp.Port {
+	return net_udp.Port { post: (to, d, n) => _worse_post(w, to, d, n), receive: (from, d, n) => _worse_receive(w, from, d, n), number: w.port.number, text: w.port.text, close: w.port.close }
+}
+
+// What is on its way keeps its time. Without any trouble packets go straight through.
+fn change(w: Worse, air: net_air.AirLink) {
+	if air.burst!=w.air.burst||air.burst_length!=w.air.burst_length { w.burst[0] = 0 }
+	w.air = air
+	w.on = air.loss>0||air.burst>0||air.delay>0||air.uneven>0||air.twice>0
+}
+
+fn advance(w: Worse, now: long) {
+	w.now = max(w.now, now)
+	var n = 0
+	while n<_BATCH&&_ready(w.outgoing, w.now) {
+		let p = _first(w.outgoing)
+		_transmit(w, p.address, _at(p.data, 0), len(p.data))
+		n += 1
+	}
+	if !w.on { return }
+	for i in 0.._BATCH {
+		let size = w.port.receive(w.from, _at(w.buffer, 0), _LARGEST)
+		if size<0 { return }
+		_route(w, false, w.from, _at(w.buffer, 0), size)
+	}
+}
+
+fn _ready(l: _Line, now: long) -> bool = len(l.items)>0&&l.items[0].at<=now
+
+fn _first(l: _Line) -> _Packet {
+	let p = remove(l.items, 0)
+	l.bytes -= len(p.data)
+	return p
+}
+
+fn _transmit(w: Worse, to: [u8], d: ptr, n: int) -> bool {
+	let sent = w.port.post(to, d, n)
+	if sent { w.counts.delivered += 1 } else { w.counts.dropped += 1 }
+	return sent
+}
+
+fn _wait(w: Worse, l: _Line, delay: long, address: [u8], d: ptr, n: int) {
+	if len(l.items)>=_MOST_PACKETS||n>_MOST_BYTES-l.bytes {
+		w.counts.dropped += 1
+		return
+	}
+	_queue(l.items, w.now+delay, address, _taken(d, n))
+	l.bytes += n
+}
+
+// To the caller a lost packet looks like a sent one.
+fn _route(w: Worse, out: bool, address: [u8], d: ptr, n: int) -> bool {
+	w.counts.sent += 1
+	w.counts.bytes += n
+	if !w.on { return _transmit(w, address, d, n) }
+	let fate = net_air.cross(w.air, w.chance, w.burst)
+	if fate.lost {
+		w.counts.dropped += 1
+		return true
+	}
+	let l = out ? w.outgoing : w.incoming
+	if out&&fate.delay==0 { if !_transmit(w, address, d, n) { return false } } else { _wait(w, l, fate.delay, address, d, n) }
+	if fate.again>0 {
+		w.counts.twice += 1
+		_wait(w, l, fate.delay+fate.again, address, d, n)
+	}
+	return true
+}
+
+fn _worse_post(w: Worse, to: [u8], d: ptr, n: int) -> bool = w.on&&n>_LARGEST ? false : _route(w, true, to, d, n)
+
+fn _worse_receive(w: Worse, from: [u8], to: ptr, most: int) -> int {
+	if _ready(w.incoming, w.now) {
+		w.counts.delivered += 1
+		return _hand(_first(w.incoming), from, to, most)
+	}
+	if w.on { return -1 }
+	let n = w.port.receive(from, to, most)
+	if n>=0 {
+		w.counts.sent += 1
+		w.counts.bytes += n
+		w.counts.delivered += 1
+	}
+	return n
+}

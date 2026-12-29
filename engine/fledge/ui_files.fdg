@@ -1,0 +1,35 @@
+// Where the interface finds its files, and texts of documents that stand for a line of a table of texts.
+
+// The file of a game "ui/<name>" goes before the one of the engine "engine/ui/<name>", whichever of them is asked for.
+fn places(path: str) -> [str] {
+	let name = starts_with(path, _ENGINE) ? path[len(_ENGINE)..] : starts_with(path, _GAME) ? path[len(_GAME)..] : ""
+	return name==""&&path!=_ENGINE&&path!=_GAME ? [path] : [_GAME+name, _ENGINE+name]
+}
+
+const _ENGINE = "engine/ui/"
+const _GAME = "ui/"
+
+fn _is_blank(c: int) -> bool = c==' '||c=='\t'||c=='\r'||c=='\n'
+
+// "menu.play" of " @menu.play\n", "" for a text that is shown as it is.
+fn key_of(text: str) -> str {
+	var from = 0
+	var end = len(text)
+	while from<end&&_is_blank(int(text[from])) { from++ }
+	while end>from&&_is_blank(int(text[end-1])) { end-- }
+	if end-from<2||text[from]!='@' { return "" }
+	for i in from+1..end {
+		let c = int(text[i])
+		if !(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='.'||c=='_'||c=='-') { return "" }
+	}
+	return text[from+1..end]
+}
+
+test "files" {
+	assert join(places("engine/ui/a/b.rml"), " ")=="ui/a/b.rml engine/ui/a/b.rml"&&join(places("ui/x"), " ")=="ui/x engine/ui/x"&&join(places("fonts/a.ttf"), " ")=="fonts/a.ttf"
+	assert len(places(""))==1&&places("ui/")[0]=="ui/"&&places("engine/ui/")[1]=="engine/ui/"
+}
+
+test "texts of a table" {
+	assert key_of(" \n@menu.play-2_b\t")=="menu.play-2_b"&&key_of("@")==""&&key_of("@a b")==""&&key_of("a@b")==""&&key_of("")==""&&key_of("@ж")==""&&key_of("@a@b")==""
+}
