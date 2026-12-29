@@ -6,10 +6,9 @@
 // exposure.json is written.
 //
 // GPU-TWIN: exempt — files.
-use asset_repairs as repairs
+use asset_references as references
 use fs
 use game_data as data
-use game_rows as rows
 use material_library as materials
 use ops
 use project_journal as journal
@@ -219,21 +218,6 @@ fn _blocked(list: data.Node, kind, owner: str) {
 	push(list.items, row)
 }
 
-// The library and the models of the types, as `named_files` reads them.
-fn _named(library, rules: data.Node) -> [str]! {
-	let models = data.new_object()
-	let types = data.member(rules, "types")
-	for i in 0..len(types.names) {
-		let model = data.member(data.member(types.items[i], "view"), "model")
-		if model.kind!=data.NOTHING { data.put(models, types.names[i], model) }
-	}
-	let both = data.new_list()
-	push(both.items, library)
-	push(both.items, models)
-	let text = data.write(both)
-	return repairs.named_files(rows.read(map(range(0, len(text)), i => int(text[i])))?)
-}
-
 fn _guids(at: str) -> [str]! {
 	let out: [str] = []
 	if !_is_there(at+"/assets.json", _MOST_EVIDENCE) { return out }
@@ -253,12 +237,11 @@ fn _preview(project, name: str, rules, map_now: data.Node) -> data.Node! {
 	let prefix = _PLACE+"/"+name+"/"
 	let is_in_library = data.has_name(library, name)
 	if is_in_library { _blocked(blockers, "material_exists", name) }
-	let named = _named(library, rules)?
-	for i in 0..len(named)/4 {
-		let field = named[i*4+1]
-		let path = named[i*4+2]
-		if field==""||!starts_with(path, "content/"+prefix)&&!starts_with(path, prefix) { continue }
-		_blocked(blockers, "known_asset_reference", (starts_with(field, "view.") ? "rules.json:" : "materials.json:")+named[i*4]+":"+field)
+	let named = references.typed(library, rules, {})?
+	for i in 0..references.count(named) {
+		let path = named.links.path[i]
+		if !starts_with(path, "content/"+prefix)&&!starts_with(path, prefix) { continue }
+		_blocked(blockers, "known_asset_reference", named.links.document[i]+":"+named.about.owner[i]+":"+named.about.field[i])
 	}
 	let needle = "\""+name+"\""
 	let needles = [prefix, needle]

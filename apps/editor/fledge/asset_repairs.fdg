@@ -98,14 +98,14 @@ fn _wavefront(owner, target, slot: str) -> str! {
 fn _copied(list: data.Node) -> data.Node = data.Node { kind: list.kind, text: list.text, names: [], items: copy(list.items) }
 
 // `node` with another value of a member that it has.
-fn _other(node: data.Node, name: str, value: data.Node) -> data.Node {
+fn other(node: data.Node, name: str, value: data.Node) -> data.Node {
 	let out = data.Node { kind: node.kind, text: node.text, names: copy(node.names), items: copy(node.items) }
 	data.put(out, name, value)
 	return out
 }
 
 // {"buffers", "images", "links": [[place, link before, link after]]}: the two lists with the new links.
-fn _model(q: data.Node) -> data.Node! {
+fn model(q: data.Node) -> data.Node! {
 	let out = data.new_object()
 	for group in _GROUPS {
 		if data.has_name(q, group) { data.put(out, group, _copied(data.member(q, group))) }
@@ -116,13 +116,13 @@ fn _model(q: data.Node) -> data.Node! {
 		let at = len(way)==4 ? int(way[2]) : -1
 		if at<0||at>=len(list.items) { fail("Unknown glTF repair slot") }
 		if data.text_in(list.items[at], "uri", "")!=x.items[1].text { fail("glTF URI changed during repair planning") }
-		list.items[at] = _other(list.items[at], "uri", x.items[2])
+		list.items[at] = other(list.items[at], "uri", x.items[2])
 	}
 	return out
 }
 
 // {"source", "buffers", "images"}: the two lists with the files that the links mean.
-fn _model_files(q: data.Node) -> data.Node! {
+fn model_files(q: data.Node) -> data.Node! {
 	let source = data.text_in(q, "source", "")
 	let out = data.new_object()
 	for group in _GROUPS {
@@ -131,7 +131,7 @@ fn _model_files(q: data.Node) -> data.Node! {
 		let now = _copied(list)
 		for i in 0..len(list.items) {
 			let path = links.gltf_path(source, data.text_in(list.items[i], "uri", ""))
-			if path!="" { now.items[i] = _other(list.items[i], "uri", data.text_of(path)) }
+			if path!="" { now.items[i] = other(list.items[i], "uri", data.text_of(path)) }
 		}
 		data.put(out, group, now)
 	}
@@ -139,7 +139,7 @@ fn _model_files(q: data.Node) -> data.Node! {
 }
 
 // {"path", "slots": [[place, link]]}: what the links of an OBJ, MTL or DAE file mean, by their places.
-fn _text_files(q: data.Node) -> data.Node! {
+fn text_files(q: data.Node) -> data.Node! {
 	let path = data.text_in(q, "path", "")
 	let out = data.new_object()
 	for x in data.member(q, "slots").items {
@@ -277,7 +277,7 @@ fn page(all: links.Links, owners: Owners, w: Wish, coverage: str) -> str! {
 		if x.side=="incoming" { incoming++ }
 		if x.side=="outgoing" { outgoing++ }
 		if w.direction!="all"&&w.direction!=x.side { continue }
-		if total>=w.from&&len(items.items)<w.count { push(items.items, _row(all, owners, x)) }
+		if total>=w.from&&len(items.items)<w.count { push(items.items, x.depth==0 ? row(all, owners, x.link) : row_on_way(all, owners, x.link, x.depth, x.cycle, x.side)) }
 		total++
 	}
 	let token = str(digests.hex(digests.sha256(data.bytes_of(join(map(whole, s => str(len(s))+":"+s), ""))), false))
@@ -294,19 +294,24 @@ fn page(all: links.Links, owners: Owners, w: Wish, coverage: str) -> str! {
 	return data.write(out)
 }
 
-fn _row(all: links.Links, owners: Owners, x: _Found) -> data.Node {
+// One link for the window.
+fn row(all: links.Links, owners: Owners, i: int) -> data.Node {
 	let row = data.new_object()
-	data.put(row, "document", data.text_of(all.document[x.link]))
-	data.put(row, "owner", data.text_of(owners.owner[x.link]))
-	data.put(row, "field", data.text_of(owners.field[x.link]))
-	data.put(row, "path", data.text_of(all.path[x.link]))
-	data.put(row, "guid", data.text_of(owners.guid[x.link]))
-	data.put(row, "writable", ops.truth(owners.writable[x.link]!=0))
-	if x.depth>0 {
-		data.put(row, "direction", data.text_of(x.side))
-		data.put(row, "depth", data.number_of(x.depth))
-		data.put(row, "cycle", ops.truth(x.cycle!=0))
-	}
+	data.put(row, "document", data.text_of(all.document[i]))
+	data.put(row, "owner", data.text_of(owners.owner[i]))
+	data.put(row, "field", data.text_of(owners.field[i]))
+	data.put(row, "path", data.text_of(all.path[i]))
+	data.put(row, "guid", data.text_of(owners.guid[i]))
+	data.put(row, "writable", ops.truth(owners.writable[i]!=0))
+	return row
+}
+
+// The same for one that was found `depth` files away.
+fn row_on_way(all: links.Links, owners: Owners, i, depth, cycle: int, side: str) -> data.Node {
+	let row = row(all, owners, i)
+	data.put(row, "direction", data.text_of(side))
+	data.put(row, "depth", data.number_of(depth))
+	data.put(row, "cycle", ops.truth(cycle!=0))
 	return row
 }
 
@@ -319,9 +324,9 @@ fn _part_of(name: str, run: fn(data.Node) -> data.Node!) -> ops.Op {
 // The functions by their names, as a group of ops.fdg that is not in the list of operations.
 fn table() -> [ops.Op] {
 	return [
-		_part_of("model", _model),
-		_part_of("model_files", _model_files),
-		_part_of("text_files", _text_files),
+		_part_of("model", model),
+		_part_of("model_files", model_files),
+		_part_of("text_files", text_files),
 	]
 }
 

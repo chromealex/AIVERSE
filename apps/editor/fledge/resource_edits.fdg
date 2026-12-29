@@ -86,7 +86,8 @@ fn _exact(path: str, at, count: long) -> str! {
 	return s
 }
 
-fn _chunks(path: str, from, size: long) -> bool! {
+// The chunks of a GLB file after its JSON.
+fn check_chunks(path: str, from, size: long) -> bool! {
 	var at = from
 	var count = 0
 	while at<size {
@@ -112,7 +113,7 @@ fn read_start(path: str, take: fn(str) -> bool) -> Start! {
 	let start = _exact(path, 0, repair.HEAD+json)?
 	let tail = was.size-len(start)
 	start_json(start, tail)?
-	_chunks(path, len(start), was.size)?
+	check_chunks(path, len(start), was.size)?
 	let state = digests.sha_start()
 	let kept: [u8] = array(64, 0)
 	var at = long(len(start))

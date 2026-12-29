@@ -1,0 +1,733 @@
+// Which files of a project name which assets, and what is written when assets move: materials, types of units, maps, models. Maps and rules are
+// looked at with care: every text in them that is the name of a file counts. A script that makes a name is not found, so a list of this module is
+// never a proof that nothing uses a file.
+//
+// The rules of links are in asset_links.fdg, the new texts of models and materials in asset_repairs.fdg; here are the files.
+// GPU-TWIN: exempt — files.
+use asset_links as links
+use asset_repairs as repairs
+use fs
+use game_data as data
+use game_rows as rows
+use ops
+use resource_edits as edits
+use resource_repair as repair
+use safe_files as files
+use xml
+
+const _MOST_LINKS = 32768
+const _MOST_MAPS = 512
+const _MOST_MAP_BYTES: long = 67108864
+const _MOST_ENTRIES = 100000
+const _MOST_MODELS = 2048
+const _MOST_MODEL: long = 16777216
+const _MOST_MODEL_BYTES: long = 67108864
+const _MOST_PROBE = 4096
+const _MOST_REPAIRED = 32
+const _HALF: long = 4194304 // of the bytes that a step of the history keeps: before, and after
+const _LARGE: long = 1048576 // from here on only the start of a GLB file is kept
+const _CACHE = ".aiverse-cache"
+let _NOT_READ = [".fbx", ".3ds", ".3do", ".mdl", ".mdx", ".w3d", ".ply", ".vox"]
+
+// Links and what stands around them.
+struct References {
+	links: links.Links
+	about: repairs.Owners // `writable`: Studio may change it in materials.json
+	held, slot: [str] // the text file that has the link of a model, and the place in it
+}
+
+fn _none() -> References = References {
+	links: links.Links { kind: [], document: [], path: [], link: [] },
+	about: repairs.Owners { owner: [], field: [], guid: [], writable: [] },
+	held: [],
+	slot: [],
+}
+
+fn count(r: References) -> int = len(r.links.path)
+
+struct _Link {
+	kind: int
+	document, path, link, owner, field, guid: str
+	is_writable: bool
+	held, slot: str
+}
+
+fn _add(r: References, x: _Link) {
+	push(r.links.kind, x.kind)
+	push(r.links.document, x.document)
+	push(r.links.path, x.path)
+	push(r.links.link, x.link)
+	push(r.about.owner, x.owner)
+	push(r.about.field, x.field)
+	push(r.about.guid, x.guid)
+	push(r.about.writable, x.is_writable ? 1 : 0)
+	push(r.held, x.held)
+	push(r.slot, x.slot)
+}
+
+fn _add_all(r, more: References) -> ! {
+	if count(more)>_MOST_LINKS-count(r) { fail("Asset reference result budget exceeded") }
+	for i in 0..count(more) {
+		let l = more.links
+		let a = more.about
+		_add(r, _Link {
+			kind: l.kind[i],
+			document: l.document[i],
+			path: l.path[i],
+			link: l.link[i],
+			owner: a.owner[i],
+			field: a.field[i],
+			guid: a.guid[i],
+			is_writable: a.writable[i]!=0,
+			held: more.held[i],
+			slot: more.slot[i],
+		})
+	}
+}
+
+// Paths in the order of their parts: what is in a folder stays together.
+fn _by_parts(paths: [str]) -> [str] {
+	let keys = map(paths, p => join(split(p, "/"), "\t"))
+	sort(keys)
+	return map(keys, k => join(split(k, "\t"), "/"))
+}
+
+// ---- materials and types
+
+fn _rows(j: data.Node) -> rows.Doc! = rows.read(data.bytes_of(data.write(j)))?
+
+fn _library_and_models(library, rules: data.Node) -> data.Node {
+	let models = data.new_object()
+	let types = data.member(rules, "types")
+	for i in 0..len(types.names) {
+		let model = data.member(data.member(types.items[i], "view"), "model")
+		if model.kind!=data.NOTHING { data.put(models, types.names[i], model) }
+	}
+	let both = data.new_list()
+	push(both.items, library)
+	push(both.items, models)
+	return both
+}
+
+// What the materials of a library and the types of the rules name. `guids`: the assets that are known, by their paths from "content/" on.
+fn typed(library, rules: data.Node, guids: {str: str}) -> References! {
+	let named = repairs.named_files(_rows(_library_and_models(library, rules))?)
+	let r = _none()
+	for i in 0..len(named)/4 {
+		let field = named[i*4+1]
+		let path = named[i*4+2]
+		if field=="" { continue }
+		_add(r, _Link {
+			kind: links.OTHER,
+			document: starts_with(field, "view.") ? "rules.json" : "materials.json",
+			path,
+			link: "",
+			owner: named[i*4],
+			field,
+			guid: get(guids, path, ""),
+			is_writable: named[i*4+3]!="",
+			held: "",
+			slot: "",
+		})
+	}
+	return r
+}
+
+// Gives the materials of a library their new paths; how many changed. The library itself changes, the materials in it are new.
+fn relink(library: data.Node, m: links.Moves) -> int! {
+	if len(m.from)==0 { return 0 }
+	let made = repairs.relinked(_rows(_library_and_models(library, data.nothing()))?, m)
+	for i in 0..len(made)/3 {
+		let name = made[i*3]
+		let field = made[i*3+1]
+		let path = data.text_of(made[i*3+2])
+		if field=="" {
+			data.put(library, name, path)
+			continue
+		}
+		let old = data.member(library, name)
+		if field=="aiverseMacro.heightTexture" {
+			data.put(library, name, repairs.other(old, "aiverseMacro", repairs.other(data.member(old, "aiverseMacro"), "heightTexture", path)))
+		} else { data.put(library, name, repairs.other(old, field, path)) }
+	}
+	return len(made)/3
+}
+
+// ---- maps
+
+// The maps of a project as they are saved, those of its manifest and all in "maps", by their paths; each is a plain file inside.
+fn _maps(project: str, manifest: data.Node) -> [str]! {
+	let root = fs.real(project)?
+	let found: {str: bool} = {}
+	for x in data.member(manifest, "maps").items {
+		let file = data.text_in(x, "file", "")
+		if file!="" { _add_map(root, file, found)? }
+	}
+	if fs.exists(root+"/maps") {
+		if !files.is_folder(root+"/maps") { fail("Unsafe maps folder") }
+		_maps_in(root, "maps", found)?
+	}
+	return _by_parts(keys(found))
+}
+
+fn _maps_in(root, folder: str, found: {str: bool}) -> ! {
+	for name in fs.list(root+"/"+folder)? {
+		if name==_CACHE { continue }
+		let path = folder+"/"+name
+		if fs.is_link(root+"/"+path) { fail("Symlink in maps folder") }
+		if fs.is_dir(root+"/"+path) { _maps_in(root, path, found)? } else if fs.ext(name)==".json"&&files.is_plain(root+"/"+path) { _add_map(root, path, found)? }
+	}
+}
+
+fn _add_map(root, file: str, found: {str: bool}) -> ! {
+	let unsafe = "Unsafe saved map dependency"
+	if starts_with(file, "/")||!files.is_plain(root+"/"+file) { fail(unsafe) }
+	let path = data.clean(file)
+	if path==""||path=="."||path==".."||starts_with(path, "../")||starts_with(path, "/") { fail(unsafe) }
+	if has(found, path) { return }
+	if len(found)>=_MOST_MAPS { fail("Too many map documents to validate asset references") }
+	var at = root
+	for part in split(path, "/") {
+		at += "/"+part
+		if fs.is_link(at) { fail("Symlink in saved map dependency") }
+	}
+	found[path] = true
+}
+
+// Documents one after the other, with their names.
+struct _Documents {
+	all: links.Texts
+	names: [str]
+}
+
+fn _add_document(d: _Documents, name, text: str) {
+	for c in data.bytes_of(text) { push(d.all.s, c) }
+	push(d.all.ends, len(d.all.s))
+	push(d.all.labels, name)
+	push(d.names, name)
+}
+
+fn _documents() -> _Documents = _Documents { all: links.Texts { s: [], ends: [], labels: [] }, names: [] }
+
+fn _add_saved(d: _Documents, project: str, manifest: data.Node) -> ! {
+	var room = _MOST_MAP_BYTES
+	for path in _maps(project, manifest)? {
+		let size = fs.info(project+"/"+path)?.size
+		if size>room { fail("Saved map validation budget exceeded") }
+		room -= size
+		_add_document(d, path, files.read(project+"/"+path)?)
+	}
+}
+
+// Does a document name the file, or for a folder something in it, with or without "content/"?
+fn names_asset(document: data.Node, path: str, is_folder: bool) -> bool! {
+	let d = _documents()
+	_add_document(d, "", data.write(document))
+	return len(links.named(d.all, [path], [is_folder ? 1 : 0])?)>0
+}
+
+// ---- models
+
+// What was seen and what not.
+struct Coverage {
+	gltf, glb, obj, dae, opaque_glb, unsupported_models, symlinks, unsupported_uris, missing_libraries, embedded: int
+}
+
+fn coverage() -> Coverage = Coverage {
+	gltf: 0, glb: 0, obj: 0, dae: 0, opaque_glb: 0, unsupported_models: 0, symlinks: 0, unsupported_uris: 0, missing_libraries: 0, embedded: 0
+}
+
+fn coverage_node(c: Coverage) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "gltf", data.number_of(c.gltf))
+	data.put(out, "glb", data.number_of(c.glb))
+	data.put(out, "obj", data.number_of(c.obj))
+	data.put(out, "dae", data.number_of(c.dae))
+	data.put(out, "opaqueGlb", data.number_of(c.opaque_glb))
+	data.put(out, "unsupportedModels", data.number_of(c.unsupported_models))
+	data.put(out, "symlinks", data.number_of(c.symlinks))
+	data.put(out, "unsupportedUris", data.number_of(c.unsupported_uris))
+	data.put(out, "missingLibraries", data.number_of(c.missing_libraries))
+	data.put(out, "embedded", data.number_of(c.embedded))
+	data.put(out, "complete", ops.truth(false))
+	data.put(out, "note", data.text_of("Known typed edges and conservative map candidates only. DAE includes declared images; dynamic references and unhandled formats are not resolved."))
+	return out
+}
+
+// A search through the models of a project.
+struct _Search {
+	root: str
+	guids: {str: str}
+	is_all: bool // also links of OBJ files that lead nowhere
+	seen: Coverage
+	out: References
+	room: long // bytes of texts that may still be read
+	entries: int
+}
+
+fn _take(s: _Search, size: long) -> ! {
+	if size>_MOST_MODEL||size>s.room { fail("Model dependency byte budget exceeded") }
+	s.room -= size
+}
+
+fn _text(s: _Search, path: str) -> str! {
+	_take(s, fs.info(s.root+"/"+path)?.size)?
+	return files.read(s.root+"/"+path)?
+}
+
+fn _models_in(s: _Search, folder: str, out: [str]) -> ! {
+	for name in fs.list(s.root+"/"+folder)? {
+		s.entries++
+		if s.entries>_MOST_ENTRIES { fail("glTF dependency directory budget exceeded") }
+		let path = folder+"/"+name
+		let at = s.root+"/"+path
+		if fs.is_link(at) {
+			s.seen.symlinks++
+			continue
+		}
+		if name==_CACHE||starts_with(name, ".aiverse-save-") { continue }
+		if fs.is_dir(at) {
+			_models_in(s, path, out)?
+			continue
+		}
+		if !files.is_plain(at) { continue }
+		let end = lower(fs.ext(name))
+		if end!=".gltf"&&end!=".glb"&&end!=".obj"&&end!=".dae" {
+			if contains(_NOT_READ, end) { s.seen.unsupported_models++ }
+			continue
+		}
+		if len(out)>=_MOST_MODELS { fail("glTF dependency file budget exceeded") }
+		push(out, path)
+	}
+}
+
+// Whether the file is there; fails if it is no plain file or a link is on the way.
+fn _is_safe(root, path: str) -> bool! {
+	var at = root
+	for part in split(path, "/") {
+		at += "/"+part
+		if fs.is_link(at) { fail("Symlink in model dependency path") }
+		if !fs.exists(at) { return false }
+	}
+	if !files.is_plain(at) { fail("Invalid model dependency file") }
+	return true
+}
+
+fn _word(s: str, at: int) -> long = long(s[at])|long(s[at+1])<<8|long(s[at+2])<<16|long(s[at+3])<<24
+
+// The JSON of a glTF or GLB file, never the rest of it; an empty list for a file that only has the name of one.
+fn _gltf_text(s: _Search, path: str, is_binary: bool) -> [str]! {
+	if !is_binary { return [_text(s, path)?] }
+	let at = s.root+"/"+path
+	let size = fs.info(at)?.size
+	let head = fs.read(at, 0, min(size, 20))?
+	if len(head)<4||head[..4]!="glTF" {
+		// The game also takes a glTF text with this name.
+		let start = fs.read(at, 0, min(size, _MOST_PROBE+1))?
+		var i = 0
+		while i<len(start)&&(start[i]==' '||start[i]>=9&&start[i]<=13) { i++ }
+		if i>_MOST_PROBE { fail("GLB text probe budget exceeded") }
+		if i==len(start)||start[i]!='{' { return [] }
+		return [_text(s, path)?]
+	}
+	if len(head)<20||_word(head, 4)!=2||_word(head, 8)!=size { fail("Invalid GLB dependency header") }
+	let length = _word(head, 12)
+	if _word(head, 16)!=repair.JSON_CHUNK||length==0||length%4!=0||length>size-20 { fail("Invalid GLB JSON chunk") }
+	_take(s, length)?
+	let text = fs.read(at, 20, length)?
+	if len(text)!=length { fail("Truncated GLB JSON chunk") }
+	// A second JSON would hide the links of the first.
+	edits.check_chunks(at, 20+length, size)?
+	return [text]
+}
+
+fn _found(s: _Search, x: _Link) -> ! {
+	if x.path=="" {
+		if x.link!="" { if starts_with(x.link, "data:") { s.seen.embedded++ } else { s.seen.unsupported_uris++ } }
+		if !s.is_all||x.kind!=links.OBJ { return }
+	}
+	if count(s.out)>=_MOST_LINKS { fail("Model dependency result budget exceeded") }
+	x.guid = get(s.guids, x.path, "")
+	_add(s.out, x)
+}
+
+fn _link(kind: int, document, held, slot, field, link, path: str) -> _Link {
+	let owner = kind==links.OBJ ? "OBJ resource" : kind==links.DAE ? "DAE resource" : "glTF resource"
+	return _Link { kind, document, path, link, owner, field, guid: "", is_writable: false, held, slot }
+}
+
+fn _look_dae(s: _Search, source: str) -> ! {
+	s.seen.dae++
+	let doc = xml.read(xml.utf8(_text(s, source)?))?
+	if doc.name!="COLLADA" { fail("Invalid DAE dependency root") }
+	// All pictures that the file names, also those of effects that nothing uses.
+	var index = 0
+	for library in xml.all(doc, "library_images") {
+		for image in xml.all(library, "image") {
+			let field = $"/library_images/image/{index}/init_from"
+			index++
+			if let init = xml.child(image, "init_from") {
+				let link = (xml.child(init, "ref")??init).text
+				_found(s, _link(links.DAE, source, source, field, field, link, links.dae_path(source, link)))?
+			} else { s.seen.embedded++ }
+		}
+	}
+}
+
+fn _look_obj(s: _Search, source: str) -> ! {
+	s.seen.obj++
+	let libraries = links.of_wavefront(_text(s, source)?, true)?
+	for i in 0..len(libraries)/3 {
+		let line = libraries[i*3]
+		let library = links.obj_path(source, libraries[i*3+2])
+		_found(s, _link(links.OBJ, source, source, line+"/mtllib", "line "+line+" / mtllib", libraries[i*3+2], library))?
+		if library=="" { continue }
+		if !_is_safe(s.root, library)? {
+			s.seen.missing_libraries++
+			continue
+		}
+		let pictures = links.of_wavefront(_text(s, library)?, false)?
+		for k in 0..len(pictures)/3 {
+			let at = pictures[k*3]
+			let key = pictures[k*3+1]
+			let link = pictures[k*3+2]
+			_found(s, _link(links.OBJ, source, library, at+"/"+key, library+":"+at+" / "+key, link, links.obj_path(source, link)))?
+		}
+	}
+}
+
+fn _look_gltf(s: _Search, source: str, is_binary: bool) -> ! {
+	let text = _gltf_text(s, source, is_binary)?
+	if len(text)>0 {
+		let found = links.of_gltf(source, source+": ", data.bytes_of(text[0]))?
+		if is_binary { s.seen.glb++ } else { s.seen.gltf++ }
+		s.seen.embedded += int(found[0])
+		for i in 0..(len(found)-1)/3 {
+			let field = found[i*3+1]
+			_found(s, _link(links.GLTF, source, source, field, field, found[i*3+2], found[i*3+3]))?
+		}
+	} else { s.seen.opaque_glb++ }
+}
+
+// The files that the models of a project name. `is_all`: also links of OBJ files that lead nowhere, for repairs.
+fn of_models(project: str, guids: {str: str}, seen: Coverage, is_all: bool) -> References! {
+	let s = _Search { root: fs.real(project)?, guids, is_all, seen, out: _none(), room: _MOST_MODEL_BYTES, entries: 0 }
+	let content = s.root+"/content"
+	if !files.is_taken(content) { return s.out }
+	if !files.is_folder(content) { fail("Unsafe content dependency root") }
+	let models: [str] = []
+	_models_in(s, "content", models)?
+	for source in _by_parts(models) {
+		match lower(fs.ext(source)) {
+			".dae" => _look_dae(s, source)?
+			".obj" => _look_obj(s, source)?
+			".glb" => _look_gltf(s, source, true)?
+			_ => _look_gltf(s, source, false)?
+		}
+	}
+	return s.out
+}
+
+// ---- all together
+
+// What the materials, the types, the open map, the saved maps and the models of a project name.
+fn of_project(project: str, library, rules, map_now, manifest: data.Node, guids: {str: str}, seen: Coverage) -> References! {
+	let r = typed(library, rules, guids)?
+	if count(r)>_MOST_LINKS { fail("Asset reference result budget exceeded") }
+	let d = _documents()
+	_add_document(d, "", data.write(map_now))
+	d.names[0] = "current map"
+	_add_saved(d, project, manifest)?
+	let named = links.candidates(d.all, keys(guids), _MOST_LINKS-count(r))?
+	for i in 0..len(named)/3 {
+		let path = named[i*3+2]
+		_add(r, _Link {
+			kind: links.OTHER,
+			document: d.names[int(named[i*3])],
+			path,
+			link: "",
+			owner: "map",
+			field: named[i*3+1],
+			guid: get(guids, path, ""),
+			is_writable: false,
+			held: "",
+			slot: "",
+		})
+	}
+	_add_all(r, of_models(project, guids, seen, false)?)?
+	return r
+}
+
+fn _is_resource(r: References, i: int) -> bool = r.links.kind[i]!=links.OTHER
+
+// The links from and to one asset, or a folder with all in it; `path` is without "content/".
+fn edges(r: References, path: str, is_folder: bool) -> [int] {
+	let at = links.ROOT+path
+	return filter(range(0, count(r)), i => links.is_in(r.links.path[i], at, is_folder)||links.is_in(r.links.document[i], at, is_folder))
+}
+
+// The rows of links for the window of an asset.
+fn listed(r: References, which: [int]) -> data.Node {
+	let out = data.new_list()
+	for i in which { push(out.items, repairs.row(r.links, r.about, i)) }
+	return out
+}
+
+// What leads to an asset and what it leads to, over at most `depth` files, the nearest first.
+fn traversal(r: References, path: str, is_folder: bool, depth: int) -> data.Node! {
+	if depth<1||depth>16 { fail("Invalid dependency depth") }
+	let out = data.new_list()
+	let graph = links.graph(r.links.document, r.links.path)
+	for side in ["incoming", "outgoing"] {
+		let way = links.reached(graph, links.ROOT+path, is_folder, side=="incoming", depth)
+		for i in 0..len(way)/3 { push(out.items, repairs.row_on_way(r.links, r.about, way[i*3], way[i*3+1], way[i*3+2], side)) }
+	}
+	return out
+}
+
+fn page(r: References, wish: repairs.Wish, seen: data.Node) -> str! = repairs.page(r.links, r.about, wish, data.write(seen))?
+
+// ---- before assets move
+
+// {"items": [{"id", "from", "to", "directory", "conflict"}]}, paths without "content/": the links that a move may break, for the window that asks.
+// The move itself looks at everything again.
+fn impact(transfer: data.Node, r: References) -> data.Node {
+	let out = data.new_list()
+	let ids: [data.Node] = []
+	let free: [int] = []
+	let m = links.Moves { from: [], to: [], folder: [] }
+	let usual = links.Moves { from: [], to: [], folder: [] }
+	let items = data.member(transfer, "items").items
+	for x in items {
+		if data.member(x, "from").kind!=data.TEXT||data.member(x, "to").kind!=data.TEXT { continue }
+		let from = links.ROOT+data.text_in(x, "from", "")
+		let to = links.ROOT+data.text_in(x, "to", "")
+		let is_folder = data.member(x, "directory").kind==data.TRUTH&&data.member(x, "directory").text=="true" ? 1 : 0
+		let is_open = data.text_in(x, "conflict", "")==""
+		if is_open { _add_move(usual, from, to, is_folder) }
+		if data.member(x, "id").kind!=data.NUMBER { continue }
+		push(ids, data.member(x, "id"))
+		push(free, is_open ? 1 : 0)
+		_add_move(m, from, to, is_folder)
+	}
+	if len(ids)==0 { return out }
+	let found = links.broken(r.links, m, usual, free, len(items)==1)
+	for n in 0..len(found)/3 {
+		let k = found[n*3]
+		let i = found[n*3+1]
+		let bits = found[n*3+2]
+		let path = r.links.path[i]
+		let row = data.new_object()
+		data.put(row, "id", ids[k])
+		data.put(row, "document", data.text_of(r.links.document[i]))
+		data.put(row, "owner", data.text_of(r.about.owner[i]))
+		data.put(row, "field", data.text_of(r.about.field[i]))
+		data.put(row, "from", data.text_of(path))
+		data.put(row, "to", data.text_of(bits&links.TARGET_MOVES!=0 ? m.to[k]+path[len(m.from[k])..] : path))
+		data.put(row, "writable", ops.truth(r.about.writable[i]!=0))
+		if _is_resource(r, i) {
+			data.put(row, "validateOnApply", ops.truth(true))
+			data.put(row, "preservesDefault", ops.truth(bits&links.STAYS!=0))
+			data.put(row, "repairCandidate", ops.truth(bits&links.TOUCHED!=0&&edits.is_repaired(r.held[i])))
+		}
+		push(out.items, row)
+	}
+	return out
+}
+
+fn _add_move(m: links.Moves, from, to: str, is_folder: int) {
+	push(m.from, from)
+	push(m.to, to)
+	push(m.folder, is_folder)
+}
+
+// Fails if a link of a model comes from or leads to one of `paths` (without "content/") or, for folders, something in them.
+fn check_models(project: str, paths: [str], folder: [int]) -> ! {
+	if len(paths)==0 { return }
+	let r = of_models(project, {}, coverage(), false)?
+	for i in 0..count(r) {
+		for k in 0..len(paths) {
+			let at = links.ROOT+paths[k]
+			if links.is_in(r.links.path[i], at, folder[k]!=0)||links.is_in(r.links.document[i], at, folder[k]!=0) {
+				fail("Asset operation blocked by glTF resource: "+r.links.document[i]+" "+r.about.field[i])
+			}
+		}
+	}
+}
+
+// Fails if a link of a model would lead to another file after the moves.
+fn check_moves(project: str, m: links.Moves) -> ! {
+	if len(m.from)==0 { return }
+	let r = of_models(project, {}, coverage(), false)?
+	let stay = links.all_stay(r.links, m)
+	for i in 0..count(r) {
+		if stay[i]==0 { fail("Asset move would change model resource resolution: "+r.links.document[i]+" "+r.about.field[i]) }
+	}
+}
+
+fn _check_named(d: _Documents, paths: [str], folder: [int]) -> ! {
+	let found = links.named(d.all, paths, folder)?
+	if len(found)>0 { fail("Asset move blocked by "+d.names[found[1]]+" reference: "+paths[found[0]]) }
+}
+
+// Fails if a map or the rules name one of `paths`; with `has_models` also if a model does.
+fn check_maps(project: str, map_now, rules, manifest: data.Node, paths: [str], folder: [int], has_models: bool) -> ! {
+	if len(paths)==0 { return }
+	let open = _documents()
+	_add_document(open, "", data.write(map_now))
+	_add_document(open, "", data.write(rules))
+	open.names[0] = "current map"
+	open.names[1] = "rules"
+	_check_named(open, paths, folder)?
+	let saved = _documents()
+	_add_saved(saved, project, manifest)?
+	_check_named(saved, paths, folder)?
+	if has_models { check_models(project, paths, folder)? }
+}
+
+// ---- new links in files
+
+struct _File {
+	path: str
+	is_model: bool
+	changes: [[str]] // the place, the link before and after
+}
+
+// A glTF or GLB file with other links.
+fn _model_edit(root: str, f: _File, is_large: bool) -> edits.Edit! {
+	let at = root+"/"+f.path
+	var before = ""
+	var digest = ""
+	var tail: long = 0
+	if is_large {
+		let start = edits.read_start(at, _ => true)?
+		before = start.bytes
+		digest = start.digest
+		tail = start.tail
+	} else { before = files.read(at)? }
+	let m = is_large ? edits.Model { json: edits.start_json(before, tail)?, tail: "", binary: true } : (edits.model(f.path, before)?)
+	let q = data.new_object()
+	for group in ["buffers", "images"] { if data.has_name(m.json, group) { data.put(q, group, data.member(m.json, group)) } }
+	let list = data.new_list()
+	for x in f.changes {
+		let row = data.new_list()
+		for text in x { push(row.items, data.text_of(text)) }
+		push(list.items, row)
+	}
+	data.put(q, "links", list)
+	let now = repairs.model(q)?
+	for i in 0..len(now.names) { data.put(m.json, now.names[i], now.items[i]) }
+	let after = is_large ? (edits.start_bytes(m.json, tail)?) : (edits.model_bytes(m)?)
+	return edits.Edit { path: f.path, before, after, tail_digest: digest, tail }
+}
+
+// An OBJ, MTL or DAE file with other links.
+fn _text_edit(root: str, f: _File) -> edits.Edit! {
+	let before = files.read(root+"/"+f.path)?
+	let all = edits.slots(f.path, before)?
+	let now: {str: str} = {}
+	for x in f.changes {
+		let same = filter(all, s => s.key==x[0])
+		if len(same)==0||same[0].value!=x[1] { fail("Text resource changed during repair planning") }
+		if !has(now, x[0]) { now[x[0]] = fs.ext(f.path)==".dae" ? repair.escaped(x[2]) : x[2] }
+	}
+	return edits.whole(f.path, before, edits.patched(f.path, before, all, now)?)
+}
+
+// The files of materials with other links, after the `out` that are there already.
+fn _material_edits(root: str, m: links.Moves, out: [edits.Edit]) -> ! {
+	if !files.is_plain(root+"/materials.json") { return }
+	var room = _HALF*2
+	for e in out { room -= len(e.before)+len(e.after) }
+	let index = data.member(data.parse(files.read(root+"/materials.json")?)?, "materials")
+	let seen: {str: bool} = {}
+	for i in 0..len(index.names) {
+		let path = index.items[i].text
+		if index.kind!=data.OBJECT||index.items[i].kind!=data.TEXT||has(seen, path) { continue }
+		seen[path] = true
+		if !edits.is_material(path)||!_is_safe(root, path)? { fail("Invalid indexed material: "+index.names[i]) }
+		let before = files.read(root+"/"+path)?
+		let material = data.parse(before)?
+		if material.kind!=data.OBJECT { fail("Invalid material: "+index.names[i]) }
+		let only = data.new_object()
+		data.put(only, index.names[i], material)
+		if relink(only, m)?==0 { continue }
+		let after = data.indented(only.items[0], 2)+"\n"
+		if len(out)>=_MOST_REPAIRED||len(before)+len(after)>room { fail("Material repair history budget exceeded") }
+		room -= len(before)+len(after)
+		push(out, edits.whole(path, before, after))
+	}
+}
+
+// What has to be written so that all links of models and materials lead to the same files after the moves, by the paths of the files before them.
+// `replay`: the edits of a step of the history that is made again or taken back; their files are written in the same way.
+fn repaired(project: str, m: links.Moves, replay: [edits.Edit]) -> [edits.Edit]! {
+	let root = fs.real(project)?
+	let out: [edits.Edit] = []
+	if len(m.from)==0 { return out }
+	let r = of_models(project, {}, coverage(), true)?
+	let made = repairs.plan(r.links, r.held, r.slot, m, map(replay, e => e.path))?
+	let plan: {str: _File} = {}
+	for i in 0..(len(made)-1)/4 {
+		let path = made[i*4+1]
+		if !has(plan, path) { plan[path] = _File { path, is_model: false, changes: [] } }
+		plan[path].is_model = i<int(made[0])
+		if made[i*4+2]!="" { push(plan[path].changes, [made[i*4+2], made[i*4+3], made[i*4+4]]) }
+	}
+	if len(plan)>_MOST_REPAIRED { fail("Resource repair document count exceeded") }
+	let paths = keys(plan)
+	sort(paths)
+	let much = "Resource repair history budget exceeded"
+	var before: long = 0
+	var after: long = 0
+	for path in paths {
+		let f = plan[path]
+		if !edits.is_repaired(path)||!_is_safe(root, path)? { fail("Model resource cannot be repaired safely: "+path) }
+		let size = fs.info(root+"/"+path)?.size
+		var is_large = f.is_model&&size>_LARGE&&fs.ext(path)==".glb"&&edits.is_glb_file(root+"/"+path)
+		if f.is_model { for e in replay { if e.path==path { is_large = edits.is_streamed(e) } } }
+		if !is_large&&size>_HALF-before { fail(much) }
+		let e = f.is_model ? (_model_edit(root, f, is_large)?) : (_text_edit(root, f)?)
+		before += len(e.before)
+		after += len(e.after)
+		if before>_HALF||after>_HALF { fail(much) }
+		push(out, e)
+	}
+	_material_edits(root, m, out)?
+	sort_by(out, e => e.path)
+	return out
+}
+
+// A file with the links as the paths of the files that they mean: two spellings of the same links give the same text, everything else in the
+// file counts as it is.
+fn canonical(path, bytes, tail_digest: str, tail: long) -> str! {
+	if edits.is_material(path) {
+		let doc = data.parse(bytes)?
+		if doc.kind!=data.OBJECT||tail_digest!=""||tail!=0 { fail("Invalid material repair") }
+		return data.write(doc)
+	}
+	let q = data.new_object()
+	if !edits.is_gltf(path) {
+		let all = edits.slots(path, bytes)?
+		let list = data.new_list()
+		for x in all {
+			let row = data.new_list()
+			push(row.items, data.text_of(x.key))
+			push(row.items, data.text_of(x.value))
+			push(list.items, row)
+		}
+		data.put(q, "path", data.text_of(path))
+		data.put(q, "slots", list)
+		let means = repairs.text_files(q)?
+		let now: {str: str} = {}
+		for i in 0..len(means.names) { now[means.names[i]] = means.items[i].text }
+		return edits.patched(path, bytes, all, now)?
+	}
+	let m = tail_digest=="" ? (edits.model(path, bytes)?) : edits.Model { json: edits.start_json(bytes, tail)?, tail: tail_digest, binary: true }
+	for group in ["buffers", "images"] { if data.has_name(m.json, group) { data.put(q, group, data.member(m.json, group)) } }
+	data.put(q, "source", data.text_of(path))
+	let means = repairs.model_files(q)?
+	for i in 0..len(means.names) { data.put(m.json, means.names[i], means.items[i]) }
+	let text = data.write(m.json)
+	return (m.binary ? "glb:" : "text:")+str(len(text))+":"+text+m.tail
+}
