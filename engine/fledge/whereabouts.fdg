@@ -1,0 +1,194 @@
+// What a group knows together, the best places to go, and where friends and threats have influence (engine/fledge/Minds.h). The game measures ways and what can be seen;
+// this weighs them.
+
+value struct MindPlace {
+	id, tags: u64 // bits of the game, such as cover
+	path, exposure, value: int
+	reachable: bool
+}
+
+value struct MindWish {
+	with, without: u64 // tags
+	most_path, most_exposure: int
+	path, exposure, value: int // weights
+}
+
+value struct MindForce {
+	id: u64
+	strength: int // below 0 for threats
+	falloff: u32
+}
+
+value struct MindReach {
+	source, cell: u64
+	cost: u32
+}
+
+const MILLION = 1000000
+const LAST: u64 = 18446744073709551615
+
+fn _bounded(v: int) -> bool = v>=0&&v<=MILLION
+
+// ---- What is known ----
+
+// Whether the board of `many` facts may change. `first` is the lowest number of a fact.
+fn sound_board(many: long, revision: u64, first: long) -> bool = many<=128&&(many==0||revision!=0&&first!=0)
+
+fn may_write(many: long, revision: u64, first: long, expected: u64, fact: long, there: bool, until, now: u64) -> bool =
+	fact!=0&&sound_board(many, revision, first)&&expected==revision&&revision!=LAST&&(until==0||until>now)&&(there||many<128)
+
+fn may_erase(many: long, revision: u64, first: long, expected: u64, fact: long, there: bool) -> bool =
+	fact!=0&&there&&sound_board(many, revision, first)&&expected==revision&&revision!=LAST
+
+// ---- Places ----
+
+const COMPLETE = 0
+const INVALID = 1
+const TOO_MANY = 2
+
+fn sound_wish(q: MindWish, budget, most: long) -> bool =
+	q.with&q.without==0&&_bounded(q.most_path)&&_bounded(q.most_exposure)&&_bounded(q.path)&&_bounded(q.exposure)&&_bounded(q.value)&&budget>0&&budget<=65536&&most>0&&most<=1024
+
+// Of places by any ids the best ones, the best first: pairs of the place in the list and the score. `told`: one of the words above.
+fn rank(places: [MindPlace], q: MindWish, budget, most: long, told: [int]) -> [long] {
+	told[0] = INVALID
+	let out: [long] = []
+	if !sound_wish(q, budget, most) { return out }
+	let many = len(places)
+	if long(many)>budget {
+		told[0] = TOO_MANY
+		return out
+	}
+	var rising = true
+	var last: u64 = 0
+	for p in places {
+		if p.id==0||!_bounded(p.path)||!_bounded(p.exposure)||p.value<-MILLION||p.value>MILLION { return out }
+		if p.id<=last { rising = false }
+		last = p.id
+	}
+	var order: [int] = []
+	if !rising {
+		order = range(0, many)
+		sort_by(order, i => places[i].id)
+		for i in 1..many { if places[order[i]].id==places[order[i-1]].id { return out } }
+	}
+	told[0] = COMPLETE
+	let few = int(min(most, long(many)))
+	let rows = array(2*few, long(0))
+	var n = 0
+	for k in 0..many {
+		let i = rising ? k : order[k]
+		let p = places[i]
+		if !p.reachable||p.tags&q.with!=q.with||p.tags&q.without!=0||p.path>q.most_path||p.exposure>q.most_exposure { continue }
+		let s = long(p.value)*q.value-long(p.path)*q.path-long(p.exposure)*q.exposure
+		// A heap of the best with the worst on top: equal ones of lower ids are better.
+		if n<few {
+			var c = n
+			n += 1
+			while c>0 {
+				let up = (c-1)/2
+				if !_worse(s, long(k), rows[2*up], rows[2*up+1]) { break }
+				rows[2*c] = rows[2*up]
+				rows[2*c+1] = rows[2*up+1]
+				c = up
+			}
+			rows[2*c] = s
+			rows[2*c+1] = k
+		} else if s>rows[0] { _sink(rows, n, s, long(k)) }
+	}
+	var left = n
+	while left>1 { // the worst goes to the end
+		left -= 1
+		let s = rows[2*left]
+		let k = rows[2*left+1]
+		rows[2*left] = rows[0]
+		rows[2*left+1] = rows[1]
+		_sink(rows, left, s, k)
+	}
+	for i in 0..n {
+		let s = rows[2*i]
+		let k = int(rows[2*i+1])
+		rows[2*i] = rising ? k : order[k]
+		rows[2*i+1] = s
+	}
+	return n==few ? rows : rows[..2*n]
+}
+
+fn _worse(s, k, s2, k2: long) -> bool = s<s2||s==s2&&k>k2
+
+fn _sink(rows: [long], n: int, s, k: long) {
+	var at = 0
+	while true {
+		var c = 2*at+1
+		if c>=n { break }
+		if c+1<n&&_worse(rows[2*c+2], rows[2*c+3], rows[2*c], rows[2*c+1]) { c += 1 }
+		if !_worse(rows[2*c], rows[2*c+1], s, k) { break }
+		rows[2*at] = rows[2*c]
+		rows[2*at+1] = rows[2*c+1]
+		at = c
+	}
+	rows[2*at] = s
+	rows[2*at+1] = k
+}
+
+// ---- Influence ----
+
+// The influence in each cell that a source reaches: pairs of cell and sum by rising cells. What a source gives sinks with the cost of the way.
+fn influence(sources: [MindForce], links: [MindReach], budget: long, told: [int]) -> [long] {
+	told[0] = INVALID
+	let out: [long] = []
+	if budget<=0||budget>65536||len(sources)>4096 { return out }
+	let many = len(links)
+	if long(many)>budget {
+		told[0] = TOO_MANY
+		return out
+	}
+	let by_id = range(0, len(sources))
+	sort_by(by_id, i => sources[i].id)
+	var last: u64 = 0
+	for i in by_id {
+		let s = sources[i]
+		if s.id<=last||s.strength<-MILLION||s.strength>MILLION||s.falloff>MILLION { return out }
+		last = s.id
+	}
+	// Cell by cell; within one by sources, so that the same link twice is seen.
+	let order = range(0, many)
+	sort_by(order, i => links[i].source)
+	let place = array(many, 0)
+	var at = 0
+	for i in order {
+		let l = links[i]
+		while at<len(by_id)&&sources[by_id[at]].id<l.source { at += 1 }
+		if l.cell==0||at==len(by_id)||sources[by_id[at]].id!=l.source { return out }
+		place[i] = by_id[at]
+	}
+	sort_by(order, i => links[i].cell)
+	let rows = array(2*many, long(0))
+	var n = 0
+	var cell: u64 = 0
+	var source: u64 = 0
+	for i in order {
+		let l = links[i]
+		if l.cell!=cell {
+			cell = l.cell
+			rows[2*n] = long(cell)
+			n += 1
+		} else if l.source==source { return out }
+		source = l.source
+		let s = sources[place[i]]
+		let far = max(abs(long(s.strength))-long(l.cost)*long(s.falloff), 0)
+		rows[2*n-1] += s.strength<0 ? -far : far
+	}
+	told[0] = COMPLETE
+	return rows[..2*n]
+}
+
+test "places" {
+	let told = [0]
+	let q = MindWish { with: 1, without: 2, most_path: 100, most_exposure: 100, path: 1, exposure: 1, value: 10 }
+	let places = map([7, 3, 5, 9], i => MindPlace { id: u64(i), tags: i==9 ? 3 : 1, path: 10, exposure: 0, value: i==5 ? 9 : 4, reachable: true })
+	assert join(map(rank(places, q, 9, 2, told), v => str(v)), " ")=="2 80 1 30"&&told[0]==COMPLETE
+	let forces = [MindForce { id: 4, strength: 100, falloff: 10 }, MindForce { id: 2, strength: -50, falloff: 10 }]
+	let links = [MindReach { source: 4, cell: 8, cost: 3 }, MindReach { source: 2, cell: 8, cost: 1 }, MindReach { source: 2, cell: 6, cost: 9 }]
+	assert join(map(influence(forces, links, 9, told), v => str(v)), " ")=="6 0 8 30"
+}

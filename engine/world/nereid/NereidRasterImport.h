@@ -3,7 +3,7 @@
 // Its input is a row-major binary raster, independent of games and renderer.
 #pragma once
 #include "NereidWater.h"
-#include "engine/fledge/WaterSheet.h"
+#include "engine/world/fledge/WaterSheet.h"
 #include <algorithm>
 #include <cstring>
 #include <cstddef>

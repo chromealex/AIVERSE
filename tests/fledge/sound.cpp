@@ -1,4 +1,4 @@
-// Generated sounds and the microphone (engine/fledge/Sound.cpp, SoundWords.cpp, VoiceSound.cpp). The digests are those of the C++ that the Fledge code took
+// Generated sounds and the microphone (engine/audio/fledge/Sound.cpp, SoundWords.cpp, VoiceSound.cpp). The digests are those of the C++ that the Fledge code took
 // the place of. They cover what does not call sin, pow or exp, whose last bits belong to the C library of the platform; for the rest
 // the loudness is recorded.
 #include "engine/audio/Synth.h"

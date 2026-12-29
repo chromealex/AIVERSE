@@ -28,6 +28,7 @@ public:
 
 private:
     friend class BigFloat;
+    friend struct BigNumberAccess;
     friend std::string formatNumber(const BigNumber&, const struct NumberFormat&);
     std::vector<uint32_t> limbs_; // the lowest first, no 0 at the end
 };

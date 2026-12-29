@@ -1,5 +1,5 @@
 // SpectraFX view-distance scalability for presentation-only GPU effects.
-// Pure math: no graphics device access, no ECS/authoritative gameplay state.
+// The range and the share are in engine/fledge/emitter_files.fdg. No graphics device access, no ECS/authoritative gameplay state.
 #pragma once
 #include <algorithm>
 #include <cmath>
@@ -13,24 +13,8 @@ struct SpectraFxGpuLodSettings {
     float farSpawnScale=0.15f;
     bool cullBeyondFar=true;
 
-    bool validate() const {
-        return std::isfinite(nearDistance) &&
-               std::isfinite(farDistance) &&
-               std::isfinite(farSpawnScale) &&
-               nearDistance>=0 && farDistance>=0 &&
-               (farDistance==0 || farDistance>nearDistance) &&
-               farSpawnScale>=0 && farSpawnScale<=1;
-    }
-
-    float spawnScale(float distance) const {
-        if(!validate() || farDistance==0) return 1.0f;
-        if(!std::isfinite(distance)) return 0;
-        if(distance<=nearDistance) return 1.0f;
-        if(distance>=farDistance)
-            return cullBeyondFar ? 0.0f : farSpawnScale;
-        const float t=(distance-nearDistance)/(farDistance-nearDistance);
-        return 1.0f+(farSpawnScale-1.0f)*std::clamp(t,0.0f,1.0f);
-    }
+    bool validate() const;
+    float spawnScale(float distance) const; // the share of new particles
     bool visible(float distance) const {
         return validate() && (farDistance==0 || !cullBeyondFar ||
                               (std::isfinite(distance)&&distance<=farDistance));

@@ -17,7 +17,7 @@
 #include "engine/animation/capture/CaptureSkeleton.h"
 #include <algorithm>
 #include <array>
-#include "engine/fledge/Capture.h"
+#include "engine/animation/fledge/Capture.h"
 #include "engine/fledge/InPlace.h"
 #include <cstdint>
 #include <vector>

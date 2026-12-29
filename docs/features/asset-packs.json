@@ -7,7 +7,7 @@
     "tools/pkg/nemi_pkg.py",
     "tools/pkg/test_asset_packs.py",
     "tools/vivid-dna-import/catalog_packs.py",
-    "apps/editor/core/PackageOps.cpp",
+    "apps/editor/fledge/package_ops.fdg",
     "apps/studio-web/src/panels/assetPacks.ts",
     "apps/studio-web/src/panels/generated/CatalogPanel.tsx",
     "apps/studio-web/src/panels/generated/CatalogPanel.css",
@@ -44,9 +44,9 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "Workspace ops pack_assets, pack_copy, scene_add_from_pack and extended package_search/package_remove in PackageOps.cpp (used by Studio and nemimcp).",
+      "note": "Workspace ops pack_assets, pack_copy, scene_add_from_pack and extended package_search/package_remove in package_ops.fdg (used by Studio and nemimcp).",
       "evidence": [
-        "apps/editor/core/PackageOps.cpp"
+        "apps/editor/fledge/package_ops.fdg"
       ]
     },
     "skill": {
@@ -60,7 +60,7 @@
       "status": "pass",
       "note": "nemimcp tools/list includes pack_assets, pack_copy, scene_add_from_pack; pack_copy of vivid-heads/looks/ama followed by human_look_get returned the look (Linux, nemimcp Release build).",
       "evidence": [
-        "apps/editor/core/PackageOps.cpp"
+        "apps/editor/fledge/package_ops.fdg"
       ]
     },
     "studio": {

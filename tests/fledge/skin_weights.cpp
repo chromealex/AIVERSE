@@ -34,7 +34,6 @@ struct Digest {
         for (const auto& c : all) add(c.vertex), add(c.firstMesh), add(c.firstPrimitive), add(c.otherMesh), add(c.otherPrimitive);
     }
 };
-float number(Random& r, float most) { return (float(r.below(200001)) / 100000.0f - 1.0f) * most; }
 
 void grid(render::Model& m, Random& r, uint32_t w, uint32_t h, size_t mesh, bool torn) {
     const uint32_t base = uint32_t(m.vertices.size());

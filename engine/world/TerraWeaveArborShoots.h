@@ -1,7 +1,7 @@
 // Tree-local centimetres; botanical presentation derived from TreeSkeleton.
 #pragma once
 #include "TerraWeaveBotanicalAppearance.h"
-#include "engine/fledge/TreeShoots.h"
+#include "engine/world/fledge/TreeShoots.h"
 
 namespace nemi::terraweave {
 using ArborShootVector=arbor_detail::V3;

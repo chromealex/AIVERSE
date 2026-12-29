@@ -56,4 +56,24 @@ The second run (52434924332, 9333969c1) got further. Repaired since:
 
 All 170 tests of parts in Fledge passed on Linux after merge 5fd9743a6. After the later merges only the tests of changed parts ran.
 
-"Layer dependencies" still fails: `engine/fledge` counts as `foundation` and its headers for C++ include higher layers. That needs a decision.
+The third run (52445481950, 72cb3e09f) found, repaired since:
+
+- `takeAll` in `CardGame.cpp` that nobody calls and a list without `slots` in `CaveBodies.cpp`: warnings, which are errors there.
+- `Call.h` for Windows: `SmallMemory` is another name of `ThreadMemory` there and may not also be named as a friend.
+- `GpuVolumeMesh.h` gave its own field to `gpuCaveCompact`, which took only caves since ce8e0f781. Both ways exist again
+  (`nemi_fdg_cave_edges_by`).
+- Found by the way: the list of kernels in `SpectraGpuParticles.cpp` could outlive its memory. It is a plain loop now.
+- "Plugins (Android SDKs)" failed again because the repository of RuStore did not serve its files.
+
+"Layer dependencies": about 80 C++ files of parts lie in `engine/<folder>/fledge` of the folder that owns their headers now
+(docs/architecture-layers.md#tiers-inside-the-engine). `check_layers.py` finds no inversions. No branch on GitHub had changes in these
+files that were not merged. The other sessions of the port were not told: they could not be reached.
+
+After the merges with the other sessions (2341d8070):
+
+- All 212 tests of parts in Fledge pass on Linux.
+- `nemi_compute_gpu_vulkan` did not link: it lacked `nemi_video` and `nemi_fx`. It does now and passes on lavapipe, with the meshes of volumes
+  from `nemi_fdg_cave_edges_by` equal to those of the CPU.
+- Every `.cpp` that calls Fledge was checked with a compiler for 32 bits (`i686-w64-mingw32-g++-posix -fsyntax-only`), which finds the faults of
+  the web build in minutes: `GeometryClipmapHeightUpload`, `Minds.cpp`, `Plans.cpp` are repaired.
+- NOT RUN: builds for macOS, iOS, Android, Emscripten and MSVC with these repairs. The fourth run on GitHub is 52458559344.

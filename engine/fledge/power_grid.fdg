@@ -1,4 +1,4 @@
-// Power, water or gas (engine/fledge/Colony.h): all that links join shares what it makes. Where it is not enough, storage helps out, then
+// Power, water or gas (engine/toolkit/fledge/Colony.h): all that links join shares what it makes. Where it is not enough, storage helps out, then
 // the least important consumers go dark.
 use graphs
 

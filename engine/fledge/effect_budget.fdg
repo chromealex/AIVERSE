@@ -1,0 +1,97 @@
+// How many effects there may be: births by the time that the GPU took for the last frames (engine/fx/SpectraFxGpuBudgetGovernor.h), and how
+// much an effect matters to who looks (SpectraFxSignificance.h). Only pictures: nothing of the game depends on them.
+//
+// SIMD: exempt: one frame or one effect at a time. GPU-TWIN: exempt: it decides what the GPU gets.
+use math
+use vectors
+
+// `frame` 0 is no limit.
+value struct EffectBudget { frame, least, falls, rises, smooth: f32 }
+
+fn _within(x, low, high: f32) -> bool = x>=low&&x<=high
+
+fn is_budget(b: EffectBudget) -> bool {
+	return _within(b.frame, 0.0, 1000.0)&&_within(b.least, 0.0, 1.0)&&_within(b.falls, 0.0, 100.0)&&_within(b.rises, 0.0, 100.0)&&b.smooth>0.0&&b.smooth<=60.0
+}
+
+const NOTHING = 0
+const WRONG = 1 // there is no time of the GPU, or the step is no step
+const SEEN = 2
+const FELL = 3
+const ROSE = 4
+
+// `state`: the smooth time of a frame, below 0 before the first one, and the share of births, which this changes.
+fn observe(b: EffectBudget, state: [f32], frame, dt: f32) -> int {
+	if b.frame<=0.0 { return NOTHING }
+	if !_within(dt, 0.0, 0.25) { return WRONG }
+	if dt==0.0 { return NOTHING }
+	if !(frame>0.0&&frame<=1000.0) { return WRONG }
+	let old = state[0]
+	let now = old<0.0 ? frame : old+(1.0-math.exp(-dt/b.smooth))*(frame-old)
+	state[0] = now
+	// The room between the limits keeps it from swinging, and lets a single slow frame pass.
+	if now>b.frame*1.1 {
+		state[1] = max(b.least, state[1]-b.falls*dt)
+		return FELL
+	}
+	if now<b.frame*0.8 {
+		state[1] = min(1.0, state[1]+b.rises*dt)
+		return ROSE
+	}
+	return SEEN
+}
+
+// Until `near` an effect matters fully, from `far` on least; `pixels`: the size on the screen from which on it does not grow. `beside` and
+// `behind`: how much is left of it outside the picture.
+value struct EffectWeights { near, far, pixels, beside, behind: f32 }
+
+fn is_weights(w: EffectWeights) -> bool {
+	return w.near>0.0&&w.far>w.near&&w.far<=1000000.0&&w.pixels>0.0&&w.pixels<=10000.0&&_within(w.beside, 0.0, 1.0)&&_within(w.behind, 0.0, 1.0)
+}
+
+fn _is_finite(x: f32) -> bool = x-x==0.0
+
+fn _are_finite(v: vectors.Vec) -> bool = _is_finite(v.x)&&_is_finite(v.y)&&_is_finite(v.z)
+
+fn _length(v: vectors.Vec) -> f32 = math.sqrt(vectors.dot(v, v))
+
+// `view`: the eye, the ways ahead, to the right and up, 3 numbers each; `zoom` is what the projection makes of a height.
+fn weight(w: EffectWeights, view: [f32], zoom, wide, high: f32, at: vectors.Vec, size, own: f32) -> f32 {
+	let eye = vectors.vec(view[0], view[1], view[2])
+	let ahead = vectors.vec(view[3], view[4], view[5])
+	let right = vectors.vec(view[6], view[7], view[8])
+	let up = vectors.vec(view[9], view[10], view[11])
+	let a = _length(ahead)
+	let r = _length(right)
+	let u = _length(up)
+	if !(wide>0.0&&high>0.0&&zoom>0.0&&_is_finite(zoom)&&_are_finite(eye)&&_are_finite(ahead)&&_are_finite(right)&&_are_finite(up)&&a>0.000001&&r>0.000001&&u>0.000001) { return own }
+	let way = at-eye
+	let far = vectors.dot(way, way)
+	let depth = vectors.dot(way, ahead)/a
+	let x = vectors.dot(way, right)/r
+	let y = vectors.dot(way, up)/u
+	if !_is_finite(far)||!_is_finite(depth)||!_is_finite(x)||!_is_finite(y) { return 0.0 }
+	let z = max(0.01, depth)
+	let radius = (size>0.0 ? size : 0.0)*high*zoom/(2.0*z)
+	let is_beside = abs(x*zoom*high/(z*wide))>1.25||abs(y*zoom/z)>1.25
+	let seen = depth<=0.0 ? w.behind : is_beside ? w.beside : 1.0
+	let near = 1.0-min(max((math.sqrt(far)-w.near)/(w.far-w.near), 0.0), 1.0)
+	let all = own*(0.1+0.9*near)*(0.2+0.8*min(radius/w.pixels, 1.0))*seen
+	return _is_finite(all) ? all : 0.0
+}
+
+test "births follow the time of a frame" {
+	let b = EffectBudget { frame: 10.0, least: 0.25, falls: 1.0, rises: 0.5, smooth: 0.5 }
+	let state: [f32] = [-1.0, 1.0]
+	assert is_budget(b)&&observe(b, state, 20.0, 0.1)==FELL&&abs(state[1]-0.9)<0.0001&&observe(b, state, 0.0, 0.1)==WRONG&&observe(b, state, 5.0, 0.0)==NOTHING
+	state[0] = 5.0
+	assert observe(b, state, 5.0, 0.1)==ROSE&&abs(state[1]-0.95)<0.0001&&observe(b, [10.0, 1.0], 10.0, 0.1)==SEEN
+}
+
+test "what is near and in the picture matters more" {
+	let w = EffectWeights { near: 12.0, far: 250.0, pixels: 24.0, beside: 0.25, behind: 0.05 }
+	let view: [f32] = [0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+	let near = weight(w, view, 1.0, 800.0, 600.0, vectors.vec(0.0, 0.0, -5.0), 1.0, 1.0)
+	assert is_weights(w)&&near==1.0&&weight(w, view, 1.0, 800.0, 600.0, vectors.vec(0.0, 0.0, -100.0), 1.0, 1.0)<near
+	assert abs(weight(w, view, 1.0, 800.0, 600.0, vectors.vec(0.0, 0.0, 5.0), 1.0, 2.0)-0.1)<0.0001
+}
