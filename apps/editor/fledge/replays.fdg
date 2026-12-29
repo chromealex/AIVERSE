@@ -8,6 +8,7 @@ const MOST_FILES = 64
 const DEEPEST = 64
 const MOST_PATH = 520
 const MOST_LINK = 512
+const MIX_START: u64 = 0xcbf29ce484222325
 const MOST_GLB_TEXT = 1048576
 
 struct _Found { all: [str] }

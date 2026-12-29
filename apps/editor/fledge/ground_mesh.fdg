@@ -1,0 +1,293 @@
+// The mesh of the ground in the editor: two triangles for each square, without the holes where shafts of caves come out.
+use cave_field
+use cave_hole
+
+const MOST = 600000 // triangles
+const _MOST_WORK = 262144
+const _SIDES = 16 // of a hole
+
+// What can go wrong.
+const GOOD = 0
+const TOO_LONG = 1 // to look at all shafts
+const TOO_MANY = 2 // triangles
+const NOT_CUT = 3 // a part of the ground cannot be cut into triangles
+
+// Lines of squares over a map of w by h cells: `scale` steps to a cell, each `step`-th line is there and the last one. `heights` are those of all corners.
+struct Squares {
+	w, h, scale, step: int
+	heights: [f32]
+}
+
+fn _columns(s: Squares) -> int = (s.w*s.scale+s.step-1)/s.step
+fn _rows(s: Squares) -> int = (s.h*s.scale+s.step-1)/s.step
+
+// As the renderer has it.
+value struct MeshCorner {
+	x, y, z: f32
+	nx, ny, nz: f32
+	colour: int
+}
+
+fn colour(letter: int) -> int {
+	return match chr(letter) {
+		"~" => _rgb(36, 87, 137) // water
+		"=" => _rgb(65, 116, 150) // shallow
+		"#" => _rgb(105, 113, 127) // a cliff
+		"R" => _rgb(112, 102, 94) // stone
+		"," => _rgb(154, 128, 79) // nobody builds here
+		"/" => _rgb(118, 130, 107) // a ramp
+		"+" => _rgb(113, 103, 89) // a road
+		_ => _rgb(86, 122, 98)
+	}
+}
+fn _rgb(r, g, b: int) -> int = r|g<<8|b<<16|255<<24
+
+// Four corners of a square: 00, 10, 11 and 01.
+fn _square(s: Squares, i, j: int, out: [f32]) {
+	let columns = _columns(s)
+	let k = f32(s.scale)
+	let x0 = f32(i*s.step)/k
+	let x1 = f32(min((i+1)*s.step, s.w*s.scale))/k
+	let z0 = f32(j*s.step)/k
+	let z1 = f32(min((j+1)*s.step, s.h*s.scale))/k
+	let at = j*(columns+1)+i
+	out[0] = x0
+	out[1] = s.heights[at]
+	out[2] = z0
+	out[3] = x1
+	out[4] = s.heights[at+1]
+	out[5] = z0
+	out[6] = x1
+	out[7] = s.heights[at+columns+2]
+	out[8] = z1
+	out[9] = x0
+	out[10] = s.heights[at+columns+1]
+	out[11] = z1
+}
+
+// Its two triangles in centimetres.
+fn _in_cm(v: [f32], out: [f64]) {
+	var n = 0
+	for c in [0, 2, 1, 0, 3, 2] {
+		for d in 0..3 { out[n+d] = f64(v[c*3+d])*100.0 }
+		n += 3
+	}
+}
+
+// ---- holes
+
+struct Holes {
+	wrong: int
+	refused: int // shafts that stay closed
+	squares: [int] // with holes, in their order
+	counts: [int] // of triangles in each
+	tris: [f32]
+}
+
+struct _Mouths {
+	first: [int] // of each square, in `next`; -1: none
+	next, shaft: [int]
+	refused, taken: int
+}
+
+// From rows of numbers: x, z, top, floor and radius; x, y, z and radius.
+fn shafts_of(rows: [long]) -> [cave_field.CaveShaft] {
+	return map(range(0, len(rows)/5), i => cave_field.CaveShaft { id: 0, x: rows[i*5], z: rows[i*5+1], top: rows[i*5+2], floor: rows[i*5+3], radius: int(rows[i*5+4]) })
+}
+fn balls_of(rows: [long]) -> [cave_field.CaveBall] {
+	return map(range(0, len(rows)/4), i => cave_field.CaveBall { id: 0, x: rows[i*4], y: rows[i*4+1], z: rows[i*4+2], radius: int(rows[i*4+3]), fill: true })
+}
+
+// The squares in which each shaft opens. A shaft stays closed if a part of its mouth is outside of the map, if it does not reach the ground or if a filled ball
+// may close it. False: too much work.
+fn _open(s: Squares, shafts: [cave_field.CaveShaft], filled: [cave_field.CaveBall], m: _Mouths) -> bool {
+	let columns = _columns(s)
+	let rows = _rows(s)
+	let size = long(s.step)*100
+	let v: [f32] = array(12, 0.0)
+	let cm: [f64] = array(18, 0.0)
+	var squares: long = 0
+	var balls = 0
+	for n in 0..len(shafts) {
+		let e = shafts[n]
+		let x0 = e.x-e.radius
+		let z0 = e.z-e.radius
+		let x1 = e.x+e.radius+1
+		let z1 = e.z+e.radius+1
+		if x0<0||z0<0||x1>long(s.w)*100+1||z1>long(s.h)*100+1 { continue }
+		let i0 = int(x0*s.scale/size)
+		let j0 = int(z0*s.scale/size)
+		let i1 = int(min(long(columns)-1, (x1*s.scale-1)/size))
+		let j1 = int(min(long(rows)-1, (z1*s.scale-1)/size))
+		if i0>i1||j0>j1 { continue }
+		squares += long(i1-i0+1)*(j1-j0+1)
+		if squares>_MOST_WORK { return false }
+		var good = true
+		var low: f64 = 1.0e300
+		var high: f64 = -1.0e300
+		for j in j0..j1+1 {
+			for i in i0..i1+1 {
+				if !good { break }
+				_square(s, i, j, v)
+				_in_cm(v, cm)
+				for c in 0..6 {
+					low = min(low, cm[c*3+1])
+					high = max(high, cm[c*3+1])
+				}
+				good = cave_hole.reaches(cm[0..9], e, _SIDES)&&cave_hole.reaches(cm[9..18], e, _SIDES)
+			}
+		}
+		for b in filled {
+			if !good { break }
+			balls += 1
+			if balls>_MOST_WORK { return false }
+			let r = long(b.radius)
+			good = !(b.x+r>=x0&&b.x-r<=x1&&b.z+r>=z0&&b.z-r<=z1&&f64(b.y+r)>=low&&f64(b.y-r)<=high)
+		}
+		if !good { continue }
+		m.taken += 1
+		for j in j0..j1+1 {
+			for i in i0..i1+1 {
+				push(m.next, m.first[j*columns+i])
+				push(m.shaft, n)
+				m.first[j*columns+i] = len(m.shaft)-1
+			}
+		}
+	}
+	m.refused = len(shafts)-m.taken
+	return true
+}
+
+// The triangles of the squares with holes. If something is wrong all shafts stay closed.
+fn holes(s: Squares, shafts: [cave_field.CaveShaft], filled: [cave_field.CaveBall]) -> Holes {
+	let columns = _columns(s)
+	let all = columns*_rows(s)
+	let m = _Mouths { first: array(all, -1), next: [], shaft: [], refused: 0, taken: 0 }
+	if !_open(s, shafts, filled, m) { return _closed(TOO_LONG, len(shafts)) }
+	let out = Holes { wrong: GOOD, refused: m.refused, squares: [], counts: [], tris: [] }
+	if m.taken==0 { return out }
+	let v: [f32] = array(12, 0.0)
+	let cm: [f64] = array(18, 0.0)
+	var count = 0 // of all triangles up to here
+	for at in 0..all {
+		if m.first[at]<0 {
+			count += 2
+			continue
+		}
+		var here: [cave_field.CaveShaft] = []
+		var k = m.first[at]
+		while k>=0 {
+			push(here, shafts[m.shaft[k]])
+			k = m.next[k]
+		}
+		reverse(here)
+		_square(s, at%columns, at/columns, v)
+		_in_cm(v, cm)
+		let cut = cave_hole.carve(cm, here, _SIDES, MOST)
+		if len(cut)==1&&cut[0]!=0.0 { return _closed(int(cut[0])==cave_hole.TOO_MANY ? TOO_MANY : NOT_CUT, len(shafts)) }
+		if (len(cut)-1)/9>MOST-count { return _closed(TOO_MANY, len(shafts)) }
+		let before = len(out.tris)
+		for t in 0..(len(cut)-1)/9 {
+			let from = len(out.tris)
+			for d in 0..9 { push(out.tris, f32(cut[1+t*9+d]*0.01)) }
+			if _is_line(out.tris, from) { for _ in 0..9 { pop(out.tris) } }
+		}
+		push(out.squares, at)
+		push(out.counts, (len(out.tris)-before)/9)
+		count += (len(out.tris)-before)/9
+	}
+	return count>MOST ? _closed(TOO_MANY, len(shafts)) : out
+}
+
+fn _closed(wrong, shafts: int) -> Holes = Holes { wrong, refused: shafts, squares: [], counts: [], tris: [] }
+
+fn _is_line(t: [f32], i: int) -> bool {
+	let c = _across(t[i+3]-t[i], t[i+4]-t[i+1], t[i+5]-t[i+2], t[i+6]-t[i], t[i+7]-t[i+1], t[i+8]-t[i+2])
+	return c.x*c.x+c.y*c.y+c.z*c.z<=1.0e-16
+}
+
+// ---- meshes
+
+value struct _Way { x, y, z: f32 }
+
+fn _across(ax, ay, az, bx, by, bz: f32) -> _Way = _Way { x: ay*bz-az*by, y: az*bx-ax*bz, z: ax*by-ay*bx }
+
+fn _unit(c: _Way) -> _Way {
+	let l = sqrt(c.x*c.x+c.y*c.y+c.z*c.z)
+	if l<=1.0e-8 { return _Way { x: 0.0, y: 1.0, z: 0.0 } }
+	let k = 1.0/l
+	return _Way { x: c.x*k, y: c.y*k, z: c.z*k }
+}
+
+// Triangles with nine numbers each, from the one of number `from`; their corners follow each other from corner `at`.
+fn triangles(t: [f32], from, count, colour: int, corners: [MeshCorner], at: int) {
+	for k in 0..count {
+		let i = (from+k)*9
+		let n = _unit(_across(t[i+3]-t[i], t[i+4]-t[i+1], t[i+5]-t[i+2], t[i+6]-t[i], t[i+7]-t[i+1], t[i+8]-t[i+2]))
+		for c in 0..3 {
+			corners[at+k*3+c] = MeshCorner { x: t[i+c*3], y: t[i+c*3+1], z: t[i+c*3+2], nx: n.x, ny: n.y, nz: n.z, colour }
+		}
+	}
+}
+
+// Fills the corners and numbers of a mesh, whose corners before are `base`. `cells`: the letter of each cell of the map.
+fn mesh(s: Squares, cells: [u8], h: Holes, base: int, corners: [MeshCorner], numbers: [int]) {
+	let columns = _columns(s)
+	let rows = _rows(s)
+	let colours = map(range(0, 256), i => colour(i))
+	let steps = f32(s.scale)
+	var at = 0
+	var n = 0
+	var hole = 0
+	var tri = 0
+	for j in 0..rows {
+		let line = long(j*s.step/s.scale)*s.w
+		let z0 = f32(j*s.step)/steps
+		let z1 = f32(min((j+1)*s.step, s.h*s.scale))/steps
+		for i in 0..columns {
+			let cell = line+i*s.step/s.scale
+			let c = colours[cell<len(cells) ? int(cells[int(cell)]) : 46]
+			if hole<len(h.squares)&&h.squares[hole]==j*columns+i {
+				let count = h.counts[hole]
+				triangles(h.tris, tri, count, c, corners, at)
+				for k in 0..count*3 { numbers[n+k] = base+at+k }
+				tri += count
+				hole += 1
+				at += count*3
+				n += count*3
+				continue
+			}
+			let x0 = f32(i*s.step)/steps
+			let x1 = f32(min((i+1)*s.step, s.w*s.scale))/steps
+			let low = j*(columns+1)+i
+			let y00 = s.heights[low]
+			let y10 = s.heights[low+1]
+			let y11 = s.heights[low+columns+2]
+			let y01 = s.heights[low+columns+1]
+			let w = _unit(_across(x1-x0, y11-y00, z1-z0, x1-x0, y10-y00, 0.0))
+			corners[at] = MeshCorner { x: x0, y: y00, z: z0, nx: w.x, ny: w.y, nz: w.z, colour: c }
+			corners[at+1] = MeshCorner { x: x1, y: y10, z: z0, nx: w.x, ny: w.y, nz: w.z, colour: c }
+			corners[at+2] = MeshCorner { x: x1, y: y11, z: z1, nx: w.x, ny: w.y, nz: w.z, colour: c }
+			corners[at+3] = MeshCorner { x: x0, y: y01, z: z1, nx: w.x, ny: w.y, nz: w.z, colour: c }
+			numbers[n] = base+at
+			numbers[n+1] = base+at+2
+			numbers[n+2] = base+at+1
+			numbers[n+3] = base+at
+			numbers[n+4] = base+at+3
+			numbers[n+5] = base+at+2
+			at += 4
+			n += 6
+		}
+	}
+}
+
+test "a shaft opens in the ground that it reaches" {
+	let s = Squares { w: 8, h: 8, scale: 1, step: 1, heights: array(81, 0.0) }
+	let near = cave_field.CaveShaft { id: 1, x: 400, z: 400, top: 0, floor: -500, radius: 100 }
+	let deep = cave_field.CaveShaft { id: 2, x: 600, z: 200, top: -900, floor: -1500, radius: 100 }
+	let edge = cave_field.CaveShaft { id: 3, x: 50, z: 400, top: 0, floor: -500, radius: 100 }
+	let h = holes(s, [near, deep, edge], [])
+	assert h.wrong==GOOD&&h.refused==2&&len(h.squares)==9&&h.squares[0]==27&&h.squares[8]==45
+	let ball = cave_field.CaveBall { id: 4, x: 400, y: 0, z: 400, radius: 50, fill: true }
+	assert holes(s, [near], [ball]).refused==1
+}

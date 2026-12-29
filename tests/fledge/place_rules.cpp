@@ -1,5 +1,5 @@
 // The door of a place server, a player's link to it and players without a person (PlaceRules.h).
-#include "engine/fledge/PlaceRules.h"
+#include "engine/spatial/fledge/PlaceRules.h"
 #include "tests/TestCheck.h"
 #include <cmath>
 #include <cstdio>

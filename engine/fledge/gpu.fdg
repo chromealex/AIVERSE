@@ -1,6 +1,6 @@
 // A graphics device for code in Fledge: buffers, computing, reads, time. Pictures and drawing are in gpu_draw.fdg, ray tracing in
 // gpu_rays.fdg. What an operation does and when it may be called is written at gfx::Device in engine/gfx/Gfx.h: the names are the same.
-// C++ gives the device as a `ptr`, see engine/fledge/DeviceDoor.h. Ids are 0 for nothing.
+// C++ gives the device as a `ptr`, see engine/compute/fledge/DeviceDoor.h. Ids are 0 for nothing.
 link "gpu.c"
 
 extern fn ask(door: ptr, op: int, a, b: long) -> long = "nemi_gpu_ask"
@@ -22,7 +22,7 @@ extern fn number(bits: long) -> f32 = "nemi_gpu_float"
 extern fn address(p: ptr) -> long = "nemi_gpu_address"
 extern fn nothing() -> ptr = "nemi_gpu_none"
 
-// The order is that of the enum in engine/fledge/DeviceDoor.cpp.
+// The order is that of the enum in engine/compute/fledge/DeviceDoor.cpp.
 const CREATE_BUFFER = 0
 const UPDATE_BUFFER = 1
 const UPDATE_SHARED = 2

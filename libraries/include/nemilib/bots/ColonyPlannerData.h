@@ -4,6 +4,6 @@
 //   "when":[{"metric":"stockPerColonist","ref":3,"below":true,"threshold":3000}],"cooldownTicks":0,"maxOpen":1,"stockpile":1}]}
 // actions: build | bill | gather | priority; metrics: stockPerColonist | stock | powerDeficit | coldColonists | needLow |
 // structures | openJobs | alerts | colonists | custom. Errors: JsonError("planner.<path>: ...").
-// readColonyPlanner is in engine/fledge/Colony.h.
+// readColonyPlanner is in engine/toolkit/fledge/Colony.h.
 #include "ColonyPlanner.h"
 #include "engine/data/Json.h"

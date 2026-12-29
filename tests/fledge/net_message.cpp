@@ -1,4 +1,4 @@
-// Messages of a match as bytes, whole and damaged (engine/fledge/NetMessage.cpp). The digest is that of the C++ that the Fledge code
+// Messages of a match as bytes, whole and damaged (engine/net/fledge/NetMessage.cpp). The digest is that of the C++ that the Fledge code
 // took the place of.
 #include "engine/net/BattleProtocol.h"
 #include <cstdio>

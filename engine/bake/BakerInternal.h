@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <vector>
 #include "BakeScene.h"
-#include "engine/fledge/RayTree.h"
+#include "engine/spatial/fledge/RayTree.h"
 
 namespace nemi::bake::detail {
 

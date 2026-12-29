@@ -105,6 +105,8 @@ limit, write down what exactly it lacks.
 Several sessions move code at the same time. Each works on its own branch in the code of its area and brings every
 finished stage to the shared branch of the port. The first table above has the parts from before the split.
 
+`tools/fledge/translate.py` turns plain C++ into a first Fledge version: [translate.md](fledge/translate.md).
+
 `python3 tools/fledge/progress.py` counts how much of each area has moved. Every report to the owner names the whole
 percentage.
 
@@ -124,7 +126,7 @@ So that the work of two areas does not meet in one file, each area has its own:
 
 - `engine/fledge/exports/<area>.fdg`: its `@export` functions. `nemi_fdg.fdg` only names these files; do not add functions there.
 - `platform/cmake/fledge/<area>.cmake`: its tests, one line each: `nemi_fledge_test(name)`. CMake finds the `.cpp` files of `engine/fledge`
-  itself.
+  and `engine/*/fledge` itself.
 - `docs/fledge/<area>.md`: its table of parts, its measurements and its differences from the C++.
 - `docs/features/fledge-<area>.json`: its manifest. `docs/agent-handoffs/fledge-<area>-<stage>.md`: its handoffs.
 
@@ -147,6 +149,9 @@ sessions first, as every one of them has to make the generated files again.
   no Fledge compiler. Do not edit it.
 - C++ code does not call the C functions. It uses a small header next to them, such as `engine/fledge/MeshReduce.h`,
   which checks the input, copies the results and frees the memory of the thread.
+- A header or `.cpp` that includes something above the lowest tier lies in the folder that owns it: `engine/world/fledge/Rocks.h`,
+  `engine/audio/fledge/Speech.cpp`. The `.fdg` files, the exports and `Call.h` stay in `engine/fledge`.
+  `tools/layers/check_layers.py` finds files in the wrong place.
 - The CMake target is `nemi_fledge` (`platform/cmake/Fledge.cmake`).
 - Studio and the editor have a second library, `apps/editor/fledge` ([apps](fledge/apps.md#the-library-of-the-editor)).
 

@@ -1,5 +1,5 @@
 // GPU block-compressed textures (CPU side): KTX 2.0 container reader and CPU fallback decoders. The code is Fledge
-// (engine/fledge/texture_*.fdg); engine/fledge/TextureFiles.cpp calls it.
+// (engine/fledge/texture_*.fdg); engine/render/fledge/TextureFiles.cpp calls it.
 //
 // parseKtx2 extracts the raw block data of every mip level so the RHI can upload it as-is when the
 // GPU supports the format (ETC2/EAC on GLES3/WebGL2 mobile, BC on desktop, ASTC on Apple/Android).

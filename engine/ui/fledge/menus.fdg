@@ -4,6 +4,9 @@
 use json
 use profiles
 use ready
+use texts
+use wizard
+use wizard_rows
 
 extern fn nemi_menu_load(name: str) -> long
 extern fn nemi_menu_show(id: long, visible: bool)
@@ -29,18 +32,26 @@ extern fn nemi_menu_event(name: str, json: str)
 extern fn nemi_menu_current(name: str)
 extern fn nemi_menu_answer(json: str)
 extern fn nemi_menu_done(done: int, json: str)
-// a data file of the game, or "saved", "game", "languages" and "safe": JSON or ""
+// a data file of the game, or "saved", "game", "languages" and "safe": JSON or ""; "today": "2026-12-29"
 extern fn nemi_menu_data(what: str) -> str
-extern fn nemi_menu_text(key: str, name: str, n: f64) -> str
-extern fn nemi_menu_has_text(key: str) -> bool
 // "store", "ads", "preview"
 extern fn nemi_menu_is(what: str) -> bool
 extern fn nemi_menu_engine_menu(on: bool)
 extern fn nemi_menu_now() -> f64
 // "products", "buy", "finish", "restore", "watch": the result comes as an ask with the same `done`;
-// "notice" with a text, "howto", "language" with a tag, "start" with a map and its difficulty as `done`
+// "notice" with a text, "howto", "language" with a tag, "sound" with a name, "interstitial" with a place for the ad,
+// "start" with a map, or {"map", "initialVars"}, and its difficulty as `done`
 extern fn nemi_menu_service(what: str, id: str, done: int)
 extern fn nemi_menu_log(text: str)
+
+// The place of the ad that gives the reward of a match again
+let DOUBLE = "double_reward"
+
+// An ad that runs for the reward of a match again
+struct Doubling {
+	match_number: long
+	reward: json.Value
+}
 
 struct Offer {
 	id: str
@@ -65,6 +76,14 @@ struct Menus {
 	// for ready screens, the value "menu" of the model
 	ready: {str: json.Value}
 	counts_stars: bool
+	// ui/wizard.json, and whether its screens are the ready ones of the engine
+	made: json.Value
+	wizard: bool
+	// what the last match gave
+	outcome: wizard.Outcome?
+	doubled: bool
+	matches: long
+	doubling: [Doubling]
 	stack: [str]
 	popups: [str]
 	// screens show on the menu screen of the host only
@@ -76,6 +95,8 @@ fn read_data(what: str) -> json.Value {
 	return json.parse(nemi_menu_data(what))??json.Obj({})
 }
 
+fn read_file(what: str) -> json.Value = json.parse(nemi_menu_data(what))??json.Null
+
 fn start(state: str) -> Menus {
 	if state!="" { return json.read(Menus, state)??fresh_start() }
 	return fresh_start()
@@ -83,7 +104,7 @@ fn start(state: str) -> Menus {
 
 fn fresh_start() -> Menus {
 	let saved = json.Obj(profiles.named(read_data("saved")))
-	let m = Menus { data: profiles.named(saved), defaults: read_data("ui/profile.json"), catalog: read_data("ui/shop.json"), by_id: {}, prices: {}, offers: [], docs: {}, shown: {}, params: {}, parts: {}, ready: {}, counts_stars: false, stack: [], popups: [], active: true, preview: false }
+	let m = Menus { data: profiles.named(saved), defaults: read_data("ui/profile.json"), catalog: read_data("ui/shop.json"), by_id: {}, prices: {}, offers: [], docs: {}, shown: {}, params: {}, parts: {}, ready: {}, counts_stars: false, made: read_file("ui/wizard.json"), wizard: false, outcome: none, doubled: false, matches: 0, doubling: [], stack: [], popups: [], active: true, preview: false }
 	profiles.fill(saved, m.defaults)
 	for kind in ["items", "products", "rewarded"] {
 		for it in json.items(m.catalog[kind]) { m.by_id[json.str_of(it["id"])] = it }
@@ -97,6 +118,10 @@ fn fresh_start() -> Menus {
 	update_safe()
 	prepare(m)
 	send_shop(m)
+	if !profiles.missing(m.made) {
+		send_wizard(m)
+		nemi_menu_value("wizResult", json.write(wizard_rows.outcome_shown(wizard.settle({}, json.Null, json.Obj({"spectator": json.Bool(true)})), false)))
+	}
 	return m
 }
 
@@ -119,35 +144,19 @@ fn send_shop(m: Menus) {
 fn changed(m: Menus) {
 	send_profile(m)
 	send_shop(m)
+	if m.wizard { send_wizard(m) }
 	nemi_menu_event("profile", "")
 }
 
+fn send_wizard(m: Menus) {
+	nemi_menu_value("wizCur", json.write(wizard_rows.currencies(m.data, m.made)))
+	nemi_menu_value("wizLevels", json.write(wizard_rows.levels(m.data, m.made, read_data("game")["maps"])))
+	nemi_menu_value("wizUpgrades", json.write(wizard_rows.upgrades(m.data, m.made)))
+	nemi_menu_value("wizDaily", json.write(wizard_rows.daily(m.data, m.made, nemi_menu_data("today"))))
+	nemi_menu_value("wiz", json.write(wizard.about(m.data, m.made)))
+}
+
 // ------------------------------------------------------------------ shop
-
-// "@key": the text of the game in the player's language
-fn local_text(v: json.Value) -> json.Value {
-	let s = json.str_of(v)
-	return starts_with(s, "@") ? json.Str(nemi_menu_text(s[1..], "", 0.0)) : v
-}
-
-fn price_text(price: json.Value) -> str {
-	let all = profiles.named(price)
-	let names = keys(all)
-	sort(names)
-	let parts: [str] = []
-	for k in names {
-		if nemi_menu_has_text("price."+k) {
-			push(parts, nemi_menu_text("price."+k, "count", profiles.number(all[k])))
-		} else {
-			let shown = match all[k] {
-				json.Str(s) => s
-				_ => json.write(all[k])
-			}
-			push(parts, shown+" "+(nemi_menu_has_text("currency."+k) ? nemi_menu_text("currency."+k, "", 0.0) : k))
-		}
-	}
-	return join(parts, "  ")
-}
 
 fn owned(m: Menus, it: json.Value) -> bool {
 	if !profiles.truth(it["once"]) { return false }
@@ -165,16 +174,14 @@ fn cooldown(m: Menus, id: str) -> f64 {
 	return max(0.0, profiles.number(last)+profiles.number(wait)-nemi_menu_now())
 }
 
-fn or(v: json.Value, other: json.Value) -> json.Value = profiles.missing(v) ? other : v
-
 // The rows of the shop as far as they stay the same until the language changes: the rest is written after each change of the
 // profile
 fn prepare(m: Menus) {
 	m.offers = []
 	for kind in ["item", "product", "rewarded"] {
 		for it in json.items(m.catalog[kind=="rewarded" ? kind : kind+"s"]) {
-			let row = {"id": it["id"], "kind": json.Str(kind), "name": local_text(or(it["name"], it["id"])), "description": local_text(or(it["description"], json.Str(""))), "icon": or(it["icon"], json.Str("")), "price": or(it["price"], json.Obj({})), "give": or(it["give"], json.Obj({}))}
-			if kind=="item" { row["priceText"] = json.Str(price_text(it["price"])) }
+			let row = {"id": it["id"], "kind": json.Str(kind), "name": texts.local(profiles.or(it["name"], it["id"])), "description": texts.local(profiles.or(it["description"], json.Str(""))), "icon": profiles.or(it["icon"], json.Str("")), "price": profiles.or(it["price"], json.Obj({})), "give": profiles.or(it["give"], json.Obj({}))}
+			if kind=="item" { row["priceText"] = json.Str(texts.price(it["price"])) }
 			let text = json.write(row)
 			push(m.offers, Offer { id: json.str_of(it["id"]), kind: kind, text: text[..len(text)-1] })
 		}
@@ -197,7 +204,7 @@ fn rows(m: Menus, kind: str) -> str {
 			out += $",\"priceText\":{price},\"owned\":{owned(m, it)},\"affordable\":{sells}}}"
 		} else {
 			let left = cooldown(m, offer.id)
-			let label = left>0.0 ? json.Str(nemi_menu_text("shop.wait", "minutes", -floor(-left/60.0))) : local_text(or(it["label"], json.Str("@shop.watch")))
+			let label = left>0.0 ? json.Str(texts.counted("shop.wait", "minutes", -floor(-left/60.0))) : texts.local(profiles.or(it["label"], json.Str("@shop.watch")))
 			let sees = left<=0.0&&nemi_menu_is("ads")
 			out += $",\"priceText\":{json.write(label)},\"ready\":{left<=0.0},\"affordable\":{sees}}}"
 		}
@@ -285,6 +292,7 @@ fn load(m: Menus, name: str) -> bool {
 	let part = nemi_menu_part(id)
 	if part!="" { m.parts[name] = part }
 	if part=="levels" { m.counts_stars = true }
+	if part!=""&&!profiles.missing(m.made) { m.wizard = true }
 	if part=="shop" { show_ready(m, "tab", json.Str("item")) }
 	return true
 }
@@ -441,16 +449,41 @@ fn show_ready(m: Menus, key: str, value: json.Value) {
 
 fn result_rules() -> json.Value = read_data("ui/screens.json")["result"]
 
+fn show_level(m: Menus) {
+	show_ready(m, "level", ready.level(m.data, m.wizard ? wizard.rules(m.made) : result_rules()))
+}
+
 // A ready screen opens
 fn fill_part(m: Menus, name: str) {
+	if m.wizard {
+		fresh(m)
+		send_wizard(m)
+	}
 	match get(m.parts, name, "") {
+		"wizard.home" => {
+			if wizard.daily_waits(m.data, m.made, nemi_menu_data("today"))&&wizard.tutorial_done(m.data, m.made)&&!popup(m, "daily", "{}", false) { no_screen("daily") }
+		}
+		"wizard.result" => {
+			let params = profiles.named(json.parse(get(m.params, name, "{}"))??json.Null)
+			let result = get(params, "result", json.Null)
+			// once, also when the screen opens again
+			if !profiles.missing(result)&&!profiles.truth(get(params, "rewarded", json.Null)) {
+				params["rewarded"] = json.Bool(true)
+				m.params[name] = json.write(params)
+				m.outcome = wizard.settle(m.data, m.made, result)
+				m.doubled = false
+				if !profiles.truth(result["spectator"]) { m.matches += 1 }
+				changed(m)
+			}
+			show_outcome(m)
+		}
 		"levels" => {
 			fresh(m)
 			show_ready(m, "levels", json.parse(json.write(ready.levels(m.data, read_data("game")["maps"])))??json.Null)
 		}
 		"profile" => {
 			fresh(m)
-			show_ready(m, "level", ready.level(m.data, result_rules()))
+			show_level(m)
 		}
 		"settings" => show_ready(m, "languages", read_data("languages"))
 		"result" => {
@@ -469,12 +502,16 @@ fn fill_part(m: Menus, name: str) {
 	}
 }
 
+fn show_outcome(m: Menus) {
+	if let o = m.outcome { nemi_menu_value("wizResult", json.write(wizard_rows.outcome_shown(o, m.doubled))) }
+}
+
 // The end of a purchase or an ad. -1: a ready shop asked, which only thanks
 fn done_with(done: int, fine: bool, answer: str) {
 	if done>0 {
 		nemi_menu_done(done, answer)
 	} else if done<0&&fine {
-		nemi_menu_service("notice", nemi_menu_text("meta.thanks", "", 0.0), 0)
+		nemi_menu_service("notice", texts.word("meta.thanks"), 0)
 	}
 }
 
@@ -511,12 +548,22 @@ fn act(m: Menus, name: str, args: [json.Value]) {
 		"profile.rename" => {
 			if id=="" { return }
 			on_goods(m, "set", "name", json.Str(id))
-			show_ready(m, "level", ready.level(m.data, result_rules()))
+			show_level(m)
+		}
+		"settings.language" => {
+			let all = json.items(read_data("languages"))
+			let now = json.str_of(read_data("game")["language"])
+			for i in 0..len(all) {
+				if json.str_of(all[i]["id"])==now||i==len(all)-1 {
+					nemi_menu_service("language", json.str_of(all[(i+1)%len(all)]["id"]), 0)
+					return
+				}
+			}
 		}
 		"shop.tab" => show_ready(m, "tab", json.Str(id))
 		"shop.buy" => {
 			fresh(m)
-			if buy(m, id)=="[false,\"price\"]" { nemi_menu_service("notice", nemi_menu_text("meta.not_enough", "", 0.0), 0) }
+			if buy(m, id)=="[false,\"price\"]" { nemi_menu_service("notice", texts.word("meta.not_enough"), 0) }
 		}
 		"shop.buyReal" => on_goods(m, "buyReal", id, json.Num(-1.0))
 		"shop.watch" => on_goods(m, "watch", id, json.Num(0.0))
@@ -526,7 +573,7 @@ fn act(m: Menus, name: str, args: [json.Value]) {
 			act(m, kind=="item" ? "shop.buy" : kind=="product" ? "shop.buyReal" : "shop.watch", args)
 		}
 		"settings.reset" => {
-			let params = {"title": json.Str(nemi_menu_text("meta.reset", "", 0.0)), "text": json.Str(nemi_menu_text("meta.reset_confirm", "", 0.0)), "ok": json.Str("profile.reset")}
+			let params = {"title": json.Str(texts.word("meta.reset")), "text": json.Str(texts.word("meta.reset_confirm")), "ok": json.Str("profile.reset")}
 			if !popup(m, "dialog", json.write(params), false) { no_screen("dialog") }
 		}
 		"dialog.close" => {
@@ -535,8 +582,105 @@ fn act(m: Menus, name: str, args: [json.Value]) {
 			let _ = close_popup(m, popup)
 			if what!="" { call(m, what) } else { nemi_menu_choice(popup, id) }
 		}
-		_ => nemi_menu_log("call: no function "+name)
+		_ => {
+			if !starts_with(name, "wizard.")||!act_wizard(m, name[7..], args) { nemi_menu_log("call: no function "+name) }
+		}
 	}
+}
+
+fn answer_bool(yes: bool) {
+	nemi_menu_answer(str(yes))
+}
+
+// Actions of the screens of the game wizard; hints_on, hint_seen, hint_shown and hints_set are for the hints of a match
+fn act_wizard(m: Menus, name: str, args: [json.Value]) -> bool {
+	fresh(m)
+	let id = text_arg(args, 0)
+	match name {
+		"play" => play_next(m)
+		"home_play" => {
+			act(m, "ui.home", [])
+			play_next(m)
+		}
+		"level" => play_level(m, long(profiles.number(arg(args, 0))))
+		"tutorial" => play_tutorial(m)
+		"tutorial_again" => {
+			profiles.put(m.data, "tutorial.done", json.Bool(false))
+			profiles.put(m.data, "hints", json.Obj({}))
+			changed(m)
+			play_tutorial(m)
+		}
+		// home, and the level after the one that was won
+		"next" => {
+			let result = (json.parse(get(m.params, current(m), "{}"))??json.Null)["result"]
+			act(m, "ui.home", [])
+			let levels = json.items(m.made["levels"])
+			for i in 0..len(levels)-1 {
+				if profiles.truth(result["won"])&&profiles.number(levels[i]["map"])==profiles.number(result["map"]) {
+					play_level(m, i+2)
+					return true
+				}
+			}
+		}
+		"buy" => {
+			if wizard.buy(m.data, m.made, id) {
+				changed(m)
+				nemi_menu_service("sound", "wiz_buy", 0)
+			}
+		}
+		"claim" => {
+			if wizard.claim(m.data, m.made, nemi_menu_data("today")) {
+				changed(m)
+				let _ = close_popup(m, "daily")
+			}
+		}
+		"double" => {
+			if let o = m.outcome {
+				let waits = len(filter(m.doubling, d => d.match_number==m.matches))>0
+				if !waits&&!m.doubled&&len(profiles.named(o.reward))>0&&nemi_menu_is("ads")&&!nemi_menu_is("preview") {
+					push(m.doubling, Doubling { match_number: m.matches, reward: o.reward })
+					nemi_menu_service("watch", DOUBLE, 0)
+				}
+			}
+		}
+		"hints" => set_hints(m, !wizard.hints_on(m.data, m.made))
+		"hints_set" => set_hints(m, profiles.truth(arg(args, 0)))
+		"hints_on" => answer_bool(wizard.hints_on(m.data, m.made))
+		"hint_seen" => answer_bool(profiles.truth(profiles.find_value(m.data, "hints."+id)))
+		"hint_shown" => {
+			profiles.put(m.data, "hints."+id, json.Bool(true))
+			changed(m)
+		}
+		_ => return false
+	}
+	return true
+}
+
+fn set_hints(m: Menus, on: bool) {
+	profiles.put(m.data, "settings.hints", json.Bool(on))
+	changed(m)
+}
+
+fn play_tutorial(m: Menus) {
+	if wizard.has_tutorial(m.made) { nemi_menu_service("start", json.write(wizard.match_of(m.data, m.made, m.made["tutorial"]["map"], 0)), 0) }
+}
+
+fn play_level(m: Menus, number: long) {
+	let levels = json.items(m.made["levels"])
+	if number<1||number>len(levels)||wizard.locked(m.data, m.made, int(number-1)) { return }
+	let level = levels[int(number-1)]
+	let difficulty = profiles.or(level["difficulty"], profiles.or(profiles.find_value(m.data, "difficulty"), json.Num(1.0)))
+	nemi_menu_service("start", json.write(wizard.match_of(m.data, m.made, level["map"], number)), int(profiles.number(difficulty)))
+}
+
+// The tutorial while the game wants it first, else the first level without stars, else the list of levels
+fn play_next(m: Menus) {
+	if !profiles.off(m.made["tutorial"]["forced"])&&!wizard.tutorial_done(m.data, m.made) {
+		play_tutorial(m)
+		return
+	}
+	let level = wizard.next_level(m.data, m.made)
+	if level>0 { play_level(m, level) } else if !open(m, "levels", "{}", false) { no_screen("levels") }
 }
 
 fn play(m: Menus, map: long) {
@@ -558,6 +702,7 @@ fn on_event(m: Menus, event: str, value: str) {
 				fresh(m)
 				if ready.stars(m.data, json.parse(value)??json.Null, result_rules()) { changed(m) }
 			}
+			if m.wizard&&wizard.ad_due(m.data, m.made, m.matches)&&nemi_menu_is("ads")&&!nemi_menu_is("preview") { nemi_menu_service("interstitial", "between_matches", 0) }
 		}
 		"back" => { let _ = back(m) }
 		"resize" => update_safe()
@@ -571,6 +716,7 @@ fn on_event(m: Menus, event: str, value: str) {
 			fresh(m)
 			prepare(m)
 			send_shop(m)
+			if m.wizard { send_wizard(m) }
 			if current(m)!="" { enter(m, current(m)) }
 		}
 		_ => {}
@@ -672,6 +818,17 @@ fn on_goods(m: Menus, ask: str, name: str, value: json.Value) {
 		}
 		"watched" => {
 			let seen = profiles.truth(value["rewarded"])
+			if name==DOUBLE&&!has(m.by_id, name) {
+				// other matches may have ended since the ad began
+				if len(m.doubling)==0 { return }
+				let of = remove(m.doubling, 0)
+				if !seen { return }
+				if of.match_number==m.matches { m.doubled = true }
+				profiles.give(m.data, of.reward)
+				changed(m)
+				show_outcome(m)
+				return
+			}
 			if seen { watched(m, name) }
 			done_with(int(profiles.number(value["done"])), seen, seen ? "[true]" : "[false]")
 			return

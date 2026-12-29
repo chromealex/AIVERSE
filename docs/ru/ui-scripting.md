@@ -41,8 +41,11 @@
 | `profile` | `menu.level` с `{initial, need, fill}`: первая буква имени, опыт до следующего уровня и стиль полосы |
 | `settings` | `menu.languages` с `{id, name}` |
 | `result` | Матч учитывается в `profile.stats`, награда выдаётся один раз, уровень растёт. В `menu.reward` лежит выданное |
+| `wizard`, `wizard.home`, `wizard.result` | Игры мастера (`ui/wizard.json`): `wizCur`, `wizLevels`, `wizUpgrades`, `wizDaily`, `wiz`, `wizResult`. `wizard.home` предлагает обучение или награду дня, `wizard.result` учитывает матч |
 
 Действия для `call(...)`: `ui.open`, `replace`, `reset`, `popup`, `home`, `back`, `closePopup`; `shop.tab(kind)`, `shop.press(id, kind)`, `shop.buy(id)`, `buyReal`, `watch`, `restore`; `levels.play(index)`, `game.start(map)`, `game.setLanguage(id)`, `game.howto(true)`, `game.notice(text)`; `profile.rename(name)`, `profile.reset`, `settings.reset` (спрашивает в окне `dialog`), `dialog.close('ok' | 'cancel')`. Функция Lua игры с тем же именем важнее. В `ok` и `cancel` окна передайте функцию Lua или имя действия.
+
+В играх мастера есть ещё `wizard.play`, `home_play`, `level(n)`, `next`, `tutorial`, `tutorial_again`, `buy(id)`, `claim`, `double`, `hints`, `hints_set(on)` и `settings.language(id)`.
 
 Награды задаются в `ui/screens.json`, обычные значения такие: `"result": {"win": {"gold": 100, "xp": 50}, "loss": {"gold": 20, "xp": 15}, "levelXp": 100, "stars": [300, 600]}`. В `stars` указаны секунды для трёх и двух звёзд, следующий уровень требует `level * levelXp` опыта. Экраны из прежних шаблонов продолжают работать со своими скриптами.
 

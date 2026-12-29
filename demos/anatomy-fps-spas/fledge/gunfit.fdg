@@ -1,0 +1,63 @@
+// A weapon from a file of any size, turned so that it points where the demo's own weapons do.
+
+const LONG: f32 = 0.66
+
+// Turn by `yaw`, make `scale` times as large, after moving x y z to the middle. `muzzle`: how high the barrel is then
+value struct AnatomyFit {
+	yaw, scale: f32
+	x, y, z: f32
+	muzzle: f32
+}
+
+struct _End {
+	low, top, sum: f32
+	count: int
+}
+
+fn _add(e: _End, y: f32) {
+	e.low = min(e.low, y)
+	e.top = max(e.top, y)
+	e.sum += y
+	e.count++
+}
+
+fn _tall(e: _End, all: f32) -> f32 { return e.count>0 ? e.top-e.low : all }
+
+fn _middle(e: _End, other: f32) -> f32 { return e.count>0 ? e.sum/f32(e.count) : other }
+
+// `corners`: numbers of the corners, `stride` for each and the place first. The thinner end has the muzzle
+fn fit(corners: [f32], stride: int, low, top: vec3) -> AnatomyFit {
+	let x = max(0.01, top.x-low.x)
+	let y = max(0.01, top.y-low.y)
+	let z = max(0.01, top.z-low.z)
+	let along_x = x>z*1.2
+	let long: f32 = along_x ? x : z
+	let from: f32 = along_x ? low.x : low.z
+	let to: f32 = along_x ? top.x : top.z
+	let axis = along_x ? 0 : 2
+	let near = _End { low: 1000000.0, top: -1000000.0, sum: 0.0, count: 0 }
+	let far = _End { low: 1000000.0, top: -1000000.0, sum: 0.0, count: 0 }
+	for i in 0..len(corners)/stride {
+		let at = corners[i*stride+axis]
+		if at<from+long*0.14 {
+			_add(near, corners[i*stride+1])
+		} else if at>to-long*0.14 {
+			_add(far, corners[i*stride+1])
+		}
+	}
+	let ahead = far.count>0&&_tall(far, y)<_tall(near, y)*0.85
+	let half = (low.y+top.y)*0.5
+	let muzzle: f32 = ahead ? _middle(far, half) : _middle(near, half)
+	let scale = LONG/long
+	let middle = low.y+y*0.52
+	let turned: f32 = ahead ? 1.5707963 : -1.5707963
+	let back: f32 = ahead ? 3.1415927 : 0.0
+	return AnatomyFit { yaw: along_x ? turned : back, scale: scale, x: (low.x+top.x)*0.5, y: middle, z: (low.z+top.z)*0.5, muzzle: (muzzle-middle)*scale+0.006 }
+}
+
+test "the thin end points ahead" {
+	// a stock of 0.4 at x -1 and a barrel of 0.1 at x 1
+	let gun: [f32] = [-1.0, 0.0, 0.0, -1.0, 0.4, 0.0, 1.0, 0.3, 0.0, 1.0, 0.4, 0.0]
+	let f = fit(gun, 3, vec3(-1.0, 0.0, 0.0), vec3(1.0, 0.4, 0.0))
+	assert(f.yaw>1.57&&abs(f.scale-0.33)<0.001&&f.muzzle>0.0)
+}

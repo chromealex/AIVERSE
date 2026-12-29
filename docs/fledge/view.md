@@ -270,6 +270,45 @@ queues, a third of them broken, gave the same results and the same reasons, with
 A third of writing is Fledge, the rest reads the text into the C++ `Json` again. Checking stages is one call of 15 ns when an emitter is defined.
 With Clang, before the last changes: a cue 0.99, the orders 0.34 and 0.39; the files were 0.83 to 1.4 from a `Json`, texts are not measured.
 
+### Emitters on the GPU
+
+`gpu_particles.fdg` tells which particles are born in a step and moves the particles on the CPU where there are no compute shaders. The step itself is
+`engine/compute/shaders/particle_move.fdg`, one module for the shader and the CPU, in place of a copy in C++. `effect_budget.fdg` lowers births by the time of the
+GPU and weighs cues for the camera, `effect_routes.fdg` reads `fx/gpu/routes.json`. 36080 random and broken inputs gave the same results; only a priority number between
+one and ten million is refused with other words ("out of range"). Nanoseconds, GCC, the calls of the pinned Fledge and with those of
+[Fledge PR 89](https://github.com/chromealex/fledge/pull/89):
+
+| Work | Before | Now, ratio | With PR 89, ratio |
+| --- | --- | --- | --- |
+| move 4096 particles | 15473 | 0.73 | 0.76 |
+| pack 4096 | 10488 | 0.73 | 0.73 |
+| sort and pack 4096 | 244693 | 0.41 | 0.41 |
+| read the routes | 3115 | 0.86 | 0.81 |
+| births, 10 in a step | 62 | 1.99 | 1.45 |
+| births on a disc | 217 | 1.31 | 1.20 |
+| a step without births | 11 | 5.6 | 3.1 |
+| weight of a cue | 21 | 1.85 | 1.18 |
+| time of a frame | 5 | 5.8 | 3.3 |
+| share by distance | 1.5 | 12.8 | 5.5 |
+
+The last ones are the price of a call, 6 to 23 ns with PR 89, once for an emitter in a frame; a birth costs what it did. They still have to become faster.
+
+### The loading screen
+
+`splash_file.fdg` reads the block "splash" of game.json and decides which screen a project gets, `splash_play.fdg` tells which pictures stand where at a time,
+the engine's own mark too. 4800 random blocks, a third of them broken, gave the same screens, pictures and reasons. Nanoseconds, GCC, the calls of the pinned Fledge:
+
+| Work | Before | Now | Ratio |
+| --- | --- | --- | --- |
+| choose the block | 1187 | 712 | 0.60 |
+| read the block | 3074 | 3606 | 1.17 |
+| three layers at a time | 79 | 118 | 1.50 |
+| the engine's mark at a time | 87 | 130 | 1.49 |
+| least time | 2 | 25 | 11 |
+| bytes of a colour | 9 | 20 | 2.3 |
+
+What is slower is the price of a call, about 20 ns with the pinned Fledge, once or twice in a frame of the loading screen.
+
 ### 2D skeletons
 
 12200 random skeletons with every kind of constraint, attachment, curve and animation were read, played, mixed and drawn by the old C++ and

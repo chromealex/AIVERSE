@@ -4,7 +4,7 @@
 #include "FxEffect.h"
 #include "SpectraDataInterfaces.h"
 #include "SpectraParticleProgram.h"
-#include "engine/fledge/EffectGraph.h"
+#include "engine/fx/fledge/EffectGraph.h"
 #include <string>
 #include <vector>
 

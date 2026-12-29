@@ -33,7 +33,9 @@ struct ThreadMemory {
     ThreadMemory& operator=(const ThreadMemory&) = delete;
 
 private:
+#ifndef _WIN32 // there SmallMemory is another name of this struct
     friend struct SmallMemory;
+#endif
     static inline thread_local int open = 0;
 };
 

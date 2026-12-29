@@ -11,7 +11,7 @@ const _HOW = @"## Как работать
 5. Проверяй всё: rules_lint, map_validate, match_run на каждой карте (матч должен заканчиваться), balance_* для баланса.
 6. Не ломай то, что сделал мастер, а приведи под новую игру:
    - обучение: scripts/wizard/tutorial_steps.lua — шаги ссылаются на id типов и команды; формат описан в начале scripts/wizard/tutorial.lua; тексты шагов — lang/*.json `wiz.tut.<id>`;
-   - подсказки: scripts/wizard/hints_config.lua (`wiz.hint.*`);
+   - подсказки: scripts/wizard/hints.json (`wiz.hint.*`);
    - мета: ui/wizard.json (валюты, уровни, награды, улучшения: stat maxHp / damage / speed, resource), scripts/wizard/meta_config.lua, ui/shop.json, ui/profile.json;
    - тексты: lang/<язык>.json — имена всех типов (`type.<id>`), ресурсов (`resource.<id>`), карт, `game.name` на всех языках игры ("
 
@@ -24,7 +24,7 @@ const _RULES = @").
 
 const _WISHES = @"## Пожелания к мете (как дал пользователь)
 
-Сделай мету такой: меню, прогрессия, награды, магазин, события — всё из этого списка, на основе ui/wizard.json, ui/wizard_meta.lua, ui/screens/*.rml, ui/shop.json, ui/profile.json (экраны — RmlUi + Lua, справка ui_api; проверка ui_validate и ui_preview). Чего нет в наборе мастера — добавь своими экранами и Lua.
+Сделай мету такой: меню, прогрессия, награды, магазин, события — всё из этого списка, на основе ui/wizard.json, ui/screens/*.rml, ui/shop.json, ui/profile.json (экраны — RmlUi + Lua, справка ui_api; проверка ui_validate и ui_preview). Действия готовых экранов — docs/ui-scripting.md. Чего нет в наборе мастера — добавь своими экранами и Lua.
 
 "
 

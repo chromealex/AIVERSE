@@ -8,7 +8,7 @@
 // GPU-TWIN: exempt — live One Euro (a per-joint recurrence over time, 26 joints per frame), outlier medians and gap
 // runs are sequential / selection work (catalog animation.capture_one_euro).
 #include "engine/animation/capture/CaptureSkeleton.h"
-#include "engine/fledge/Capture.h"
+#include "engine/animation/fledge/Capture.h"
 #include "engine/fledge/InPlace.h"
 #include <algorithm>
 

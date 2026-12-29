@@ -18,16 +18,7 @@ namespace nemi::view {
 
 struct VisibilityLook;
 
-// Named looks (VisibilityField.cpp applyFogPreset); "preset" in rules / game.json "fogOfWar".
-struct FogPresetInfo { const char* id; const char* name; const char* description; };
-inline constexpr FogPresetInfo kFogPresets[] = {
-    {"classic", "Classic", "dark cover over the unknown, dimmed explored ground"},
-    {"memory", "Grey memory", "remembered ground greyed and cold, live colour only in sight"},
-    {"clouds", "Clouds", "drifting clouds over the unknown, haze over the remembered"},
-    {"paper", "Paper map", "parchment with an ink edge, memory in sepia"},
-    {"tactical", "Tactical", "dark grid over the unknown, hologram memory, glowing sight rim"},
-    {"pixel", "Pixel cells", "hard cells with dithered edges, retro"},
-};
+// Named looks: "preset" in rules / game.json "fogOfWar" (VisibilityField.cpp applyFogPreset, names in apps/editor/fledge/fog_ops.fdg).
 
 // std140-compatible: 7 x vec4, the same order in every uniform block that embeds it.
 struct FogStyleGpu {

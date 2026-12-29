@@ -1,0 +1,259 @@
+// Learning (engine/fledge/Minds.h): choosing by weights, learning them from examples, and from the own results in a game. Whole numbers only. A situation is
+// eight numbers from -1000 to 1000. An action of a policy is nine 32 bit numbers: id and eight weights, by rising ids.
+
+const SITUATION = 8
+const ACTION = 9
+const ACTIONS = 32
+const CONTEXTS: long = 6561 // 3 to the power of 8
+const WEIGHT = 1000000
+const LAST: u64 = 18446744073709551615
+
+fn sound_situation(f: [int], from: int) -> bool {
+	for i in from..from+SITUATION { if f[i]<-1000||f[i]>1000 { return false } }
+	return true
+}
+
+fn sound_policy(version: long, ids: [u32], actions: [int]) -> bool {
+	let many = len(ids)/ACTION
+	if version!=1||many==0||many>ACTIONS { return false }
+	var last: long = 0
+	for a in 0..many {
+		if ids[ACTION*a]<=last { return false }
+		last = ids[ACTION*a]
+		for i in ACTION*a+1..ACTION*a+ACTION { if actions[i]<-WEIGHT||actions[i]>WEIGHT { return false } }
+	}
+	return true
+}
+
+fn score(actions: [int], action: int, f: [int], from: int) -> long {
+	var sum: long = 0
+	let a = ACTION*action+1
+	for i in 0..SITUATION { sum += long(actions[a+i])*f[from+i] }
+	return sum
+}
+
+// The place of the action that `may` allows and that fits best, the first of several; -1 for none.
+fn choose(version: long, ids: [u32], actions: [int], f: [int], may: fn(long) -> long) -> int {
+	if !sound_policy(version, ids, actions)||!sound_situation(f, 0) { return -1 }
+	var best = -1
+	var most: long = 0
+	for a in 0..len(ids)/ACTION {
+		if may(long(ids[ACTION*a]))==0 { continue }
+		let s = score(actions, a, f, 0)
+		if best<0||s>most {
+			best = a
+			most = s
+		}
+	}
+	return best
+}
+
+// A row of examples, 48 bytes each: id as a 64 bit number, then as 32 bit ones 2 to 9 the situation and 10 what was done. Changes the weights so that the
+// policy does the same; false if something is not sound.
+fn imitate(version: long, ids: [u32], actions: [int], names: [u64], samples: [int], done: [u32], times: long, rate: int) -> bool {
+	let rows = len(names)/6
+	if !sound_policy(version, ids, actions)||rows==0||rows>4096||times==0||times>16||rate<=0||rate>100 { return false }
+	let many = len(ids)/ACTION
+	let order = array(rows, 0)
+	var rising = true
+	for i in 0..rows {
+		order[i] = i
+		if i>0&&names[6*i-6]>=names[6*i] { rising = false }
+	}
+	if !rising { sort_by(order, i => names[6*i]) }
+	let right = array(rows, -1)
+	var last: u64 = 0
+	for i in order {
+		if names[6*i]<=last||!sound_situation(samples, 12*i+2) { return false }
+		last = names[6*i]
+		for a in 0..many { if ids[ACTION*a]==done[12*i+10] { right[i] = a } }
+		if right[i]<0 { return false }
+	}
+	for _ in 0..int(times) {
+		for i in order {
+			var best = 0
+			var most = score(actions, 0, samples, 12*i+2)
+			for a in 1..many {
+				let s = score(actions, a, samples, 12*i+2)
+				if s>most {
+					best = a
+					most = s
+				}
+			}
+			if best==right[i] { continue }
+			for k in 0..SITUATION {
+				let by = rate*samples[12*i+2+k]
+				let good = ACTION*right[i]+1+k
+				let bad = ACTION*best+1+k
+				actions[good] = min(max(actions[good]+by, -WEIGHT), WEIGHT)
+				actions[bad] = min(max(actions[bad]-by, -WEIGHT), WEIGHT)
+			}
+		}
+	}
+	return true
+}
+
+// ---- From the own results ----
+
+// The memory of C++. 16 bit numbers: 0 how many results are kept, 1 how fast they change (thousandths), 2 what is new is worth more. 32 bit ones: 2 how long a
+// result may take, 10 when the trial began, 11 its situation, 12 its action, 13 (a byte) whether there is one. 64 bit ones: 2 revision, 3 the last receipt, 4
+// that of the trial. A result, 24 bytes: 32 bit numbers situation, action, visits, reward and a 64 bit one (2): the receipt; by rising situations and actions.
+fn context(f: [int]) -> long {
+	var key: long = 0
+	for i in 0..SITUATION { key = key*3+(f[i]<-333 ? 0 : f[i]>333 ? 2 : 1) }
+	return key
+}
+
+fn sound(small: [u16], mid: [u32], big: [u64], results: [u32], receipts: [u64], many: int) -> bool {
+	if small[0]==0||small[0]>128||small[1]==0||small[1]>1000||small[2]>1000||mid[2]==0||many>small[0] { return false }
+	let trial = mid[13]&255!=0
+	if big[2]==0&&(big[3]!=0||trial||many>0) { return false }
+	if trial {
+		if big[4]==0||big[4]!=big[3]||mid[12]==0||mid[11]>=CONTEXTS { return false }
+	} else if big[4]!=0||mid[10]!=0||mid[11]!=0||mid[12]!=0 { return false }
+	var last: long = -1
+	for i in 0..many {
+		let r = 6*i
+		let reward = results[r+3]
+		let key = results[r]*4294967296+results[r+1]
+		let receipt = receipts[3*i+2]
+		if results[r]>=CONTEXTS||results[r+1]==0||results[r+2]==0||reward>1000&&reward<4294966296||receipt==0||receipt>big[3]||trial&&receipt==big[4]||key<=last { return false }
+		last = key
+	}
+	return true
+}
+
+// The first result that is not before this situation and action.
+fn _at(results: [u32], many: int, key: long) -> int {
+	var low = 0
+	var high = many
+	while low<high {
+		let mid = (low+high)/2
+		if results[6*mid]*4294967296+results[6*mid+1]<key { low = mid+1 } else { high = mid }
+	}
+	return low
+}
+
+// The action to do now: the best results, or what the policy says of actions that were not tried yet. 0 for none.
+fn decide(version: long, ids: [u32], actions: [int], small: [u16], mid: [u32], big: [u64], results: [u32], rewards: [int], receipts: [u64], f: [int], may: fn(long) -> long) -> long {
+	let many = len(receipts)/3
+	if !sound_policy(version, ids, actions)||!sound(small, mid, big, results, receipts, many)||!sound_situation(f, 0)||mid[13]&255!=0 { return 0 }
+	let now = context(f)
+	var best: long = 0
+	var most: long = 0
+	for a in 0..len(ids)/ACTION {
+		let id: long = ids[ACTION*a]
+		if may(id)==0 { continue }
+		let k = _at(results, many, now*4294967296+id)
+		let known = k<many&&results[6*k]==now&&results[6*k+1]==id
+		let s = known ? rewards[6*k+3]+small[2]/(results[6*k+2]+1) : score(actions, a, f, 0)/8000000+small[2]
+		if best==0||s>most {
+			best = id
+			most = s
+		}
+	}
+	return best
+}
+
+fn begin(small: [u16], mid: [u32], big: [u64], results: [u32], receipts: [u64], expected, receipt: u64, tick, action: long, f: [int]) -> bool {
+	if expected!=big[2]||big[2]==LAST||mid[13]&255!=0||receipt<=big[3]||action==0||!sound_situation(f, 0) { return false }
+	if !sound(small, mid, big, results, receipts, len(receipts)/3) { return false }
+	big[4] = receipt
+	mid[10] = tick
+	mid[11] = context(f)
+	mid[12] = action
+	mid[13] = 1
+	big[3] = receipt
+	big[2] += 1
+	return true
+}
+
+fn _over(mid: [u32], big: [u64]) {
+	big[4] = 0
+	for i in 10..14 { mid[i] = 0 }
+	big[2] += 1
+}
+
+// The trial gave this reward. There is room for one result more than `many`. Gives how many there are then, -1 if something is not sound.
+fn finish(small: [u16], mid: [u32], big: [u64], results: [u32], rewards: [int], receipts: [u64], many: int, expected, receipt: u64, tick: long, reward: int) -> int {
+	if !sound(small, mid, big, results, receipts, many)||expected!=big[2]||big[2]==LAST||mid[13]&255==0||big[4]!=receipt||tick<=mid[10]||tick-mid[10]>=mid[2]||reward<-1000||reward>1000 { return -1 }
+	let where = mid[11]
+	let action = mid[12]
+	let key = where*4294967296+action
+	var k = _at(results, many, key)
+	var n = many
+	if k<many&&results[6*k]==where&&results[6*k+1]==action {
+		let more = reward-rewards[6*k+3]
+		let by = more*small[1]/1000
+		rewards[6*k+3] += by==0 ? (more>0 ? 1 : more<0 ? -1 : 0) : by
+		if results[6*k+2]!=4294967295 { results[6*k+2] += 1 }
+	} else {
+		if many==small[0] { // the one that was not seen for the longest time goes
+			var oldest = 0
+			for i in 1..many { if receipts[3*i+2]<receipts[3*oldest+2] { oldest = i } }
+			for i in 3*oldest..3*many-3 { receipts[i] = receipts[i+3] }
+			n -= 1
+			if oldest<k { k -= 1 }
+		}
+		var i = 3*n+2
+		while i>3*k+2 {
+			receipts[i] = receipts[i-3]
+			i -= 1
+		}
+		n += 1
+		results[6*k] = where
+		results[6*k+1] = action
+		results[6*k+2] = 1
+		rewards[6*k+3] = reward
+	}
+	receipts[3*k+2] = receipt
+	_over(mid, big)
+	return n
+}
+
+// Nothing came of the trial in time: that is no result, and the receipt is used up.
+fn expire(small: [u16], mid: [u32], big: [u64], results: [u32], receipts: [u64], expected: u64, tick: long) -> bool {
+	if !sound(small, mid, big, results, receipts, len(receipts)/3)||expected!=big[2]||big[2]==LAST||mid[13]&255==0||tick<mid[10]||tick-mid[10]<mid[2] { return false }
+	_over(mid, big)
+	return true
+}
+
+// ---- Examples ----
+
+const RECORDED = 0
+const TWICE = 1
+const STALE = 2
+const WRONG = 3
+const FULL = 4
+
+fn _label(labels: [u32], v: long) -> bool {
+	for l in labels { if l==v { return true } }
+	return false
+}
+
+fn sound_examples(most: long, labels: [u32], names: [u64], samples: [int], done: [u32]) -> bool {
+	let rows = len(names)/6
+	if most==0||most>4096||len(labels)==0||len(labels)>32||labels[0]==0||long(rows)>most { return false }
+	for i in 1..len(labels) { if labels[i]<=labels[i-1] { return false } }
+	var last: u64 = 0
+	for i in 0..rows {
+		if names[6*i]<=last||!sound_situation(samples, 12*i+2)||!_label(labels, long(done[12*i+10])) { return false }
+		last = names[6*i]
+	}
+	return true
+}
+
+// What to do with one more example.
+fn record(most: long, labels: [u32], names: [u64], samples: [int], done: [u32], id: u64, f: [int], action: long) -> int {
+	if !sound_examples(most, labels, names, samples, done)||id==0||!sound_situation(f, 0)||!_label(labels, action) { return WRONG }
+	let rows = len(names)/6
+	if rows>0&&id<=names[6*rows-6] {
+		for i in 0..rows {
+			if names[6*i]!=id { continue }
+			for k in 0..SITUATION { if samples[12*i+2+k]!=f[k] { return WRONG } }
+			return done[12*i+10]==action ? TWICE : WRONG
+		}
+		return STALE
+	}
+	return long(rows)==most ? FULL : RECORDED
+}

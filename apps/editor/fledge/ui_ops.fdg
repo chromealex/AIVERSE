@@ -1,0 +1,596 @@
+// The game's own screens (menus: home, levels, shop, profile, settings, windows over them): ui/screens/<name>.rml, ui/screens.json and the
+// data files that they need (docs/ui-scripting.md). The host draws a screen for ui_preview and knows the syntax of Lua.
+use game_data as data
+use names
+use ops
+
+const _SETTINGS = "ui/screens.json"
+const _PROFILE = "ui/profile.json"
+const _SHOP = "ui/shop.json"
+const _TEMPLATES = "engine/ui/templates"
+
+const _API = @"{
+  ""files"": {
+    ""ui/screens/<name>.rml"": ""one screen (RmlUi HTML/CSS); links ../theme.rcss, ../screens.rcss, ../skin.rcss; <div class=\""root\"" data-model=\""meta\""> around the content"",
+    ""ui/screens.json"": ""{\""start\"": \""home\"", \""afterMatch\"": \""result\"", \""screens\"": {\""dialog\"": {\""popup\"": true}}}: start replaces the engine main menu; \""result\"": {\""win\"": {\""gold\"": 100, \""xp\"": 50}, \""loss\"": {...}, \""levelXp\"": 100, \""stars\"": [300, 600]}: what a match gives"",
+    ""ui/profile.json"": ""default player profile (any JSON): currencies, level, unlocks; saved per player"",
+    ""ui/shop.json"": ""{items: [{id, name, description, icon, price: {gold: 100}, give: {gems: 10, \""skins.red\"": true}, once}], products: [{id (game.json store.products), name, give}], rewarded: [{id, name, give, cooldown (s)}]}"",
+    ""ui/main.lua"": ""optional: runs once at start (globals, event handlers); require('x') loads ui/x.lua"",
+    ""lang/<language>.json"": ""texts: \""@key\"" in documents (whole text node or attribute), game.tr('key', {n = 1}) in Lua""
+  },
+  ""dataModel meta"": {
+    ""profile"": ""the profile table: {{profile.gold}}, {{profile.stats.wins}}"",
+    ""params"": ""parameters of the current screen (ui.open(name, params))"", ""screen"": ""current screen name"",
+    ""shop"": ""rows of shop.list(): id, kind (item|product|rewarded), name, description, icon, priceText, owned, affordable, ready"",
+    ""game"": ""{name, maps, language, touch}"", ""state"": ""free table; ui.set(key, value) adds any top-level key ({{key}})"",
+    ""menu"": ""of a ready screen without scripts, <body menu=\""shop|levels|profile|settings|result\"">: shop: tab (item|product|rewarded); levels: levels [{index, title, stars, locked}]; profile: level {initial, need, fill}; settings: languages [{id, name}]; result: reward (the match is counted once)"",
+    ""actions of call"": ""without Lua: ui.open, ui.replace, ui.reset, ui.popup, ui.home, ui.back, ui.closePopup, shop.tab(kind), shop.press(id, kind), shop.buy(id), shop.buyReal, shop.watch, shop.restore, levels.play(index), game.start(map), game.setLanguage(id), game.howto(true), game.notice(text), profile.rename(name), profile.reset, settings.reset (asks in the popup dialog: create that screen too), dialog.close('ok'|'cancel')"",
+    ""call(fn, ...)"": ""data-event-click=\""call('shop.buy', it.id)\"": calls a global Lua function by dotted name"",
+    ""open(name)"": ""data-event-click=\""open('shop')\"""", ""back()"": ""data-event-click=\""back()\""""
+  },
+  ""lua"": {
+    ""ui"": ""open(name, params), back(), replace(name, params), reset(name, params), home(), popup(name, params), closePopup(name?), current(), root(), params(name?), document(name?), isOpen(name), set(key, value), get(key), refresh(key), screen(name, {open = fn(params, doc), close = fn(doc), back = fn() -> handled}), start(name)"",
+    ""profile"": ""get(path, default), set(path, v), add(path, n), can(costs), spend(costs) -> ok, missing, give(gifts), merge(t), reset(), save(), data; paths are dotted ('stats.wins')"",
+    ""shop"": ""list(kind?), buy(id) -> ok, reason, buyReal(productId, fn(ok, state)), watch(rewardedId, fn(ok)), restore(fn), cooldown(id)"",
+    ""game"": ""tr(key, args), hasText(key), language(), languages(), setLanguage(tag), name(), maps(), start(i, {difficulty, spectate, initialVars, ruleSets, players = {[slot] = {deck, ...}}, deck}), difficulty(n?), screen(), pause(), resume(), menu(), online(), connect(address, queue?), joinBattle(ticket, {name, compatKey}), howto(open?), engineMenu(on?), notice(text), lastResult(), touch(), platform(), preview(), time(), json('ui/x.json'), decode(text), encode(v), log(...), on(event, fn), off(event, fn)"",
+    ""events"": ""screen (menu|lobby|playing|paused|over), open / close {screen}, matchEnd {won, seconds, map, mapTitle, difficulty, spectator, online}, language, purchase, profile, shop {id, ok, reason}, update (dt), back"",
+    ""storage"": ""load(name) -> table, save(name, table), erase(name) (per game, user folder)"",
+    ""store"": ""available(), provider(), products(fn(list, err)), buy(id, fn(p)), finish(token), restore(fn(list, err)) — shop.buyReal wraps them"",
+    ""ads"": ""available(), ready(fmt), preload(fmt), show('rewarded'|'interstitial', fn({shown, rewarded, error}), placement), banner(show, top), enabled(on?)"",
+    ""rmlui"": ""RmlUi Lua API: document:GetElementById(id).inner_rml = '...', element:SetClass(c, on), element.style.color, ..."",
+    ""sandbox"": ""no io / os.execute / package / debug / dofile; os.time / os.date / os.clock are there""
+  },
+  ""events in documents"": ""onclick=\""ui.open('shop')\"" (Lua; element, event, document are set); data-event-click=\""call('fn', it.id)\"" inside data-for"",
+  ""css"": ""screens.rcss: .screen > .screen-header (.screen-title, button.back) + .screen-body + .screen-footer; .currencies .currency; .tabs; .cards .card (.card-title .card-text .card-icon); .list .list-row(.locked); .stats .stat (.stat-value .stat-label); .progress-bar > .progress-fill; .badge; .avatar; button.primary / .secondary / .big; .popup-bg > .popup.panel; .row .grow .center .muted .spacer. Portrait: @media (orientation: portrait). Phones: .touch on the root."",
+  ""rmlui limits"": ""flexbox and data bindings work; no box-shadow / filter / linear-gradient: decorator: vertical-gradient(#a #b) | horizontal-gradient; images: <img src=\""../../images/x.png\""/> (asset_import); fonts: fonts/ui.ttf, fonts/title.ttf (family title)"",
+  ""workflow"": ""ui_screen_create {name, template} -> game_file_read / game_file_write ui/screens/<name>.rml -> ui_validate -> ui_preview {screen, device} (look at it) -> repeat""
+}"
+
+// Data files of a template; written only when the game has none yet.
+const _PLAYER = @"{
+  ""name"": ""Player"",
+  ""level"": 1,
+  ""xp"": 0,
+  ""gold"": 100,
+  ""gems"": 5,
+  ""stats"": {""matches"": 0, ""wins"": 0},
+  ""stars"": {}
+}
+"
+
+const _GOODS = @"{
+  ""items"": [
+    {""id"": ""gold_pack"", ""name"": ""Gold pack"", ""description"": ""+300 gold"", ""price"": {""gems"": 3}, ""give"": {""gold"": 300}},
+    {""id"": ""banner"", ""name"": ""Banner"", ""description"": ""A banner for your castle"", ""price"": {""gold"": 100}, ""give"": {""cosmetics.banner"": true}, ""once"": true}
+  ],
+  ""products"": [
+    {""id"": ""gems_100"", ""name"": ""100 gems"", ""give"": {""gems"": 100}}
+  ],
+  ""rewarded"": [
+    {""id"": ""free_gold"", ""name"": ""Free gold"", ""description"": ""+50 gold"", ""give"": {""gold"": 50}, ""cooldown"": 600}
+  ]
+}
+"
+
+fn _open(a: ops.Ask) -> str! = ops.project(a, "no game is open (open_game)")
+
+fn _path(screen: str) -> str = "ui/screens/"+screen+".rml"
+
+fn _is_screen(name: str) -> bool = names.is_name(names.SCREEN, data.bytes_of(name))
+
+fn _put_text(to: data.Node, key, value: str) { data.put(to, key, data.text_of(value)) }
+
+// The texts of files, null for one that is not there. "engine:" in front of a path is a file of the engine.
+fn _texts(paths: [str]) -> data.Node = ops.hand_over("ask", "texts", ops.words(paths))
+
+// ui/screens.json, empty without one that can be read.
+fn _settings(a: ops.Ask) -> data.Node {
+	let text = data.member(a.around, "text:"+_SETTINGS)
+	if text.kind==data.TEXT { if let doc = data.parse(text.text) { if doc.kind==data.OBJECT { return doc } } }
+	return data.new_object()
+}
+
+fn _own(at: data.Node, key: str) -> data.Node {
+	let found = data.member(at, key)
+	if found.kind==data.OBJECT { return found }
+	let out = data.new_object()
+	data.put(at, key, out)
+	return out
+}
+
+fn _file(doc: data.Node) -> str = data.indented(doc, 2)+"\n"
+
+fn _templates(a: ops.Ask) -> data.Node {
+	let out = data.new_list()
+	for x in data.member(a.around, "names:"+_TEMPLATES).items {
+		if ends_with(x.text, ".rml")&&len(x.text)>4 { push(out.items, data.text_of(x.text[..len(x.text)-4])) }
+	}
+	return out
+}
+
+// The paths under ui/, a folder before what follows it in the alphabet.
+fn _files(found: data.Node) -> [str] {
+	let out = map(found.items, x => replace(x.text, "/", "\t"))
+	sort(out)
+	return map(out, x => replace(x, "\t", "/"))
+}
+
+// The name of a path that is a screen, or "".
+fn _screen_of(path: str) -> str {
+	if !starts_with(path, "ui/screens/")||!ends_with(path, ".rml") { return "" }
+	let name = path[11..len(path)-4]
+	return contains(name, "/") ? "" : name
+}
+
+fn _api(a: ops.Ask) -> data.Node! {
+	let whole = ops.flag_param(a, "full")
+	let got = ops.answers(a)
+	if whole&&len(got)==0 { return _texts(["engine:docs/ui-scripting.md"]) }
+	let out = data.parse(_API)?
+	data.put(out, "templates", _templates(a))
+	if whole { _put_text(out, "doc", got[0].items[0].text) }
+	_put_text(out, "summary", "UI API: экраны ui/screens/*.rml + Lua (ui, profile, shop, game, store, ads)")
+	return ops.result(out)
+}
+
+// ---- screens
+
+fn _title(text: str) -> str? {
+	var at = 0
+	while at<len(text) {
+		at = _find(text, "<title>", at)
+		if at<0 { return none }
+		let from = at+7
+		at = from
+		while at<len(text)&&text[at]!='<' { at++ }
+		if _stands(text, "</title>", at) { return text[from..at] }
+	}
+	return none
+}
+
+fn _list(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	let got = ops.answers(a)
+	if len(got)==0 { return ops.hand_over("ask", "files", data.text_of("ui")) }
+	let files = _files(got[0])
+	let shown = filter(files, x => _screen_of(x)!="")
+	if len(got)==1&&len(shown)>0 { return _texts(shown) }
+	let screens = data.new_list()
+	for i in 0..len(shown) {
+		let text = got[1].items[i].text
+		let one = data.new_object()
+		_put_text(one, "name", _screen_of(shown[i]))
+		_put_text(one, "path", shown[i])
+		if let title = _title(text) { _put_text(one, "title", title) }
+		data.put(one, "bytes", data.number_of(len(text)))
+		push(screens.items, one)
+	}
+	let out = data.new_object()
+	data.put(out, "screens", screens)
+	data.put(out, "config", _settings(a))
+	let there = data.new_object()
+	for x in [_PROFILE, _SHOP, "ui/main.lua"] { data.put(there, x, ops.truth(len(filter(files, y => y==x))>0)) }
+	data.put(out, "files", there)
+	data.put(out, "templates", _templates(a))
+	_put_text(out, "summary", $"Экранов: {len(shown)}")
+	return ops.result(out)
+}
+
+fn _usual_title(template, name: str) -> str = match template {
+	"home"|"levels" => "@meta.play"
+	"shop"|"profile"|"settings" => "@meta."+template
+	_ => name
+}
+
+fn _is_there(a: ops.Ask, path: str) -> bool = data.member(a.around, "text:"+path).kind==data.TEXT
+
+fn _create(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	let name = ops.text_param(a, "name", "")
+	let template = ops.text_param(a, "template", "blank")
+	if !_is_screen(name) { fail("screen name: letters, digits, '_' or '-' (got '"+name+"')") }
+	let path = _path(name)
+	let got = ops.answers(a)
+	if len(got)==0 { return _texts(["engine:"+_TEMPLATES+"/"+template+".rml", path]) }
+	let found = got[0].items
+	if found[0].kind!=data.TEXT { fail("unknown template '"+template+"' (ui_api lists them)") }
+	if found[1].kind==data.TEXT&&!ops.flag_param(a, "overwrite") { fail(path+" exists (overwrite: true replaces it)") }
+	let given = ops.text_param(a, "title", "")
+	let title = given=="" ? _usual_title(template, name) : given
+	let paths = [path]
+	let texts = [replace(replace(found[0].text, "$NAME", name), "$TITLE", title)]
+
+	let settings = _settings(a)
+	var changed = !_is_there(a, _SETTINGS)
+	let asked = data.member(a.params, "popup")
+	let popup = asked.kind==data.TRUTH ? asked.text=="true" : template=="dialog"
+	if popup {
+		data.put(_own(_own(settings, "screens"), name), "popup", ops.truth(true))
+		changed = true
+	} else if template!="result"&&(ops.flag_param(a, "start")||!data.has_name(settings, "start")) {
+		_put_text(settings, "start", name)
+		changed = true
+	}
+	if template=="result"&&!data.has_name(settings, "afterMatch") {
+		_put_text(settings, "afterMatch", name)
+		changed = true
+	}
+	if changed {
+		push(paths, _SETTINGS)
+		push(texts, _file(settings))
+	}
+	if template!="blank"&&template!="dialog"&&!_is_there(a, _PROFILE) {
+		push(paths, _PROFILE)
+		push(texts, _PLAYER)
+	}
+	if template=="shop"&&!_is_there(a, _SHOP) {
+		push(paths, _SHOP)
+		push(texts, _GOODS)
+	}
+	let out = data.new_object()
+	data.put(out, "ok", ops.truth(true))
+	data.put(out, "created", ops.words(paths))
+	data.put(out, "config", settings)
+	_put_text(out, "summary", "Создан экран "+name+" из шаблона "+template)
+	return ops.logged(ops.publish(paths, texts, "", out), "Экран "+name+" ("+template+")")
+}
+
+fn _delete(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	let name = ops.text_param(a, "name", "")
+	if !_is_screen(name) { fail("bad screen name") }
+	let got = ops.answers(a)
+	if len(got)==0 { return ops.hand_over("ask", "exist", ops.words([_path(name)])) }
+	if got[0].items[0].text!="true" { fail("no screen '"+name+"'") }
+	let paths: [str] = []
+	let texts: [str] = []
+	if _is_there(a, _SETTINGS) {
+		var settings = _settings(a)
+		for key in ["start", "afterMatch"] { if data.text_in(settings, key, "")==name { settings = data.without(settings, key) } }
+		let screens = data.member(settings, "screens")
+		if screens.kind==data.OBJECT { data.put(settings, "screens", data.without(screens, name)) }
+		push(paths, _SETTINGS)
+		push(texts, _file(settings))
+	}
+	let step = ops.publish(paths, texts, "", ops.done("Удалён экран "+name))
+	_put_text(step, "remove", _path(name))
+	return step
+}
+
+fn _configure(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	let asked: [str] = []
+	for key in ["start", "afterMatch"] { push(asked, ops.text_param(a, key, "")) }
+	let popups = data.member(a.params, "popups")
+	let over = popups.kind==data.LIST ? popups.items : []
+	for x in over { push(asked, x.kind==data.TEXT ? x.text : "") }
+	let got = ops.answers(a)
+	if len(got)==0 { return ops.hand_over("ask", "exist", ops.words(map(asked, x => _path(x)))) }
+	let there = map(got[0].items, x => x.text=="true")
+
+	var settings = _settings(a)
+	for i in 0..2 {
+		let key = i==0 ? "start" : "afterMatch"
+		if !ops.has_param(a, key) { continue }
+		if asked[i]=="" {
+			settings = data.without(settings, key)
+			continue
+		}
+		if !there[i] { fail(key+": no screen '"+asked[i]+"'") }
+		_put_text(settings, key, asked[i])
+	}
+	if ops.has_param(a, "popups") {
+		if !data.has_name(settings, "screens") { data.put(settings, "screens", data.new_object()) }
+		let screens = data.member(settings, "screens")
+		for i in 0..len(screens.items) {
+			if screens.items[i].kind==data.OBJECT { screens.items[i] = data.without(screens.items[i], "popup") }
+		}
+		for i in 2..len(asked) {
+			if !there[i] { fail("popups: no screen '"+asked[i]+"'") }
+			data.put(_own(_own(settings, "screens"), asked[i]), "popup", ops.truth(true))
+		}
+	}
+	let out = data.new_object()
+	data.put(out, "config", settings)
+	_put_text(out, "summary", _SETTINGS+" обновлён")
+	return ops.publish([_SETTINGS], [_file(settings)], "", out)
+}
+
+// ---- checks
+
+fn _stands(t, word: str, at: int) -> bool {
+	if at+len(word)>len(t) { return false }
+	for i in 0..len(word) { if t[at+i]!=word[i] { return false } }
+	return true
+}
+
+// Where the word stands at `from` or later, or -1.
+fn _find(t, word: str, from: int) -> int {
+	let first = word[0]
+	for i in from..len(t) { if t[i]==first&&_stands(t, word, i) { return i } }
+	return -1
+}
+
+fn _blank(c: int) -> bool = c==' '||c>=9&&c<=13
+
+fn _skip(t: str, from: int) -> int {
+	var i = from
+	while i<len(t)&&_blank(t[i]) { i++ }
+	return i
+}
+
+fn _letter(c: int) -> bool = c>='a'&&c<='z'||c>='A'&&c<='Z'
+
+fn _in_name(c: int) -> bool = _letter(c)||c>='0'&&c<='9'||c=='_'||c=='-'
+
+// The end of a name at `from`; the name of a text has points too.
+fn _name_end(t: str, from: int, points: bool) -> int {
+	var i = from
+	while i<len(t)&&(_in_name(t[i])||points&&t[i]=='.') { i++ }
+	return i
+}
+
+fn _quote(t: str, i: int) -> bool = i<len(t)&&(t[i]=='"'||t[i]=='\'')
+
+// What the screens and scripts of a game use: names of screens, and texts with the first file of each.
+struct _Used { screens: {str: bool}, texts: {str: str} }
+
+// The first argument of a call whose bracket is before `from`: a name between quotes, or "".
+fn _argument(t: str, from: int, points: bool) -> str {
+	let i = _skip(t, from)
+	if !_quote(t, i) { return "" }
+	let end = _name_end(t, i+1, points)
+	return end>i+1&&_quote(t, end) ? t[i+1..end] : ""
+}
+
+let _OPENING = ["open", "popup", "replace", "reset", "start", "preview"]
+
+fn _scan(u: _Used, path, t: str) {
+	var free = 0 // the texts of documents do not share their marks
+	for i in 0..len(t) {
+		let c = t[i]
+		if c=='u' {
+			if !_stands(t, "ui.", i) { continue }
+			for word in _OPENING {
+				if !_stands(t, word, i+3) { continue }
+				let at = _skip(t, i+3+len(word))
+				let name = at<len(t)&&t[at]=='(' ? _argument(t, at+1, false) : ""
+				if name!="" { u.screens[name] = true }
+			}
+		} else if c=='o' {
+			if !_stands(t, "open(", i) { continue }
+			let name = _argument(t, i+5, false)
+			if name!=""&&_stands(t, "'"+name+"'", _skip(t, i+5)) { u.screens[name] = true }
+		} else if c=='s' {
+			if _stands(t, "settings.reset", i) { u.screens["dialog"] = true } // it asks in this screen
+		} else if c=='g' {
+			if _stands(t, "game.tr(", i) { _uses(u, path, _argument(t, i+8, true)) }
+		} else if i>=free&&(c=='>'||c=='"'||c=='\'') {
+			let at = _skip(t, i+1)
+			if at+1>=len(t)||t[at]!='@'||!_letter(t[at+1]) { continue }
+			let end = _name_end(t, at+1, true)
+			let after = _skip(t, end)
+			if after<len(t)&&(t[after]=='<'||_quote(t, after)) {
+				_uses(u, path, t[at+1..end])
+				free = after+1
+			}
+		}
+	}
+}
+
+fn _uses(u: _Used, path, key: str) { if key!=""&&!has(u.texts, key) { u.texts[key] = path } }
+
+// A piece of Lua of a file, with its name in messages and the words before a mistake in it.
+struct _Piece { path, before, name, code: str }
+
+fn _scripts(out: [_Piece], path, t: str) {
+	var at = _find(t, "<script>", 0)
+	while at>=0 {
+		let end = _find(t, "</script>", at+8)
+		if end<0 { break }
+		var lines = ""
+		for i in 0..at { if t[i]=='\n' { lines += "\n" } } // so that the line of a mistake is the one in the document
+		push(out, _Piece { path: path, before: "Lua <script>: ", name: "@"+path, code: lines+t[at+8..end] })
+		at = _find(t, "<script>", end+9)
+	}
+}
+
+fn _plain(code: str) -> str = replace(replace(replace(replace(code, "&quot;", "\""), "&amp;", "&"), "&lt;", "<"), "&gt;", ">")
+
+// Attributes such as onclick="...".
+fn _events(out: [_Piece], path, t: str) {
+	var i = 0
+	while i<len(t) {
+		if !_blank(t[i])||!_stands(t, "on", i+1) {
+			i++
+			continue
+		}
+		var name = i+3
+		while name<len(t)&&t[name]>='a'&&t[name]<='z' { name++ }
+		if name==i+3||!_stands(t, "=\"", name) {
+			i++
+			continue
+		}
+		var end = name+2
+		while end<len(t)&&t[end]!='"' { end++ }
+		if end>=len(t) { break }
+		push(out, _Piece { path: path, before: "Lua event: ", name: "="+path+" "+t[i+1..name], code: _plain(t[name+2..end]) })
+		i = end+1
+	}
+}
+
+fn _pieces(path, t: str) -> [_Piece] {
+	let out: [_Piece] = []
+	if ends_with(path, ".lua") { push(out, _Piece { path: path, before: "Lua: ", name: "@"+path, code: t }) }
+	if ends_with(path, ".rml") {
+		_scripts(out, path, t)
+		_events(out, path, t)
+	}
+	return out
+}
+
+// The names of the texts of a language file with points between the levels; the forms of a plural are one text.
+fn _names_in(at: data.Node, before: str, out: {str: bool}) {
+	for i in 0..len(at.names) {
+		let name = at.names[i]
+		if name!=""&&name[0]=='@' { continue }
+		let below = at.items[i]
+		if below.kind==data.OBJECT&&!data.has_name(below, "other")&&!data.has_name(below, "one") {
+			_names_in(below, before+name+".", out)
+		} else {
+			out[before+name] = true
+		}
+	}
+}
+
+fn _languages(a: ops.Ask) -> [str] {
+	let list = data.member(a.around, "manifest.languages")
+	let out = list.kind==data.LIST ? map(list.items, x => x.kind==data.TEXT ? x.text : "") : []
+	return len(out)>0 ? out : [data.text_in(a.around, "manifest.sourceLanguage", "en")]
+}
+
+fn _kind_of(path: str) -> bool {
+	for x in [".lua", ".rml", ".json"] { if ends_with(path, x)&&!ends_with(path, "/"+x) { return true } }
+	return false
+}
+
+fn _issue(to: data.Node, path, text: str) {
+	let one = data.new_object()
+	_put_text(one, "file", path)
+	_put_text(one, "issue", text)
+	push(to.items, one)
+}
+
+fn _validate(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	let got = ops.answers(a)
+	if len(got)==0 { return ops.hand_over("ask", "files", data.text_of("ui")) }
+	let files = _files(got[0])
+	let read = filter(files, x => _kind_of(x))
+	let languages = _languages(a)
+	if len(got)==1 {
+		let paths = map(read, x => x)
+		for x in languages {
+			push(paths, "engine:engine/assets/lang/"+x+".json")
+			push(paths, "lang/"+x+".json")
+		}
+		return _texts(paths)
+	}
+	let texts = got[1].items
+	if len(got)==2 {
+		let code = data.new_list()
+		for i in 0..len(read) { for x in _pieces(read[i], texts[i].text) { push(code.items, ops.words([x.name, x.code])) } }
+		return ops.hand_over("ask", "lua", code)
+	}
+
+	let issues = data.new_list()
+	let used = _Used { screens: {}, texts: {} }
+	var piece = 0
+	for i in 0..len(read) {
+		let path = read[i]
+		let text = texts[i].text
+		if ends_with(path, ".json") {
+			let bad = data.fault(data.bytes_of(text))
+			if bad!="" { _issue(issues, path, "JSON: "+bad) }
+			continue
+		}
+		for x in _pieces(path, text) {
+			let bad = got[2].items[piece].text
+			if bad!="" { _issue(issues, path, x.before+bad) }
+			piece++
+		}
+		if ends_with(path, ".rml")&&starts_with(path, "ui/screens/")&&!contains(text, "data-model=") {
+			_issue(issues, path, "no data-model: put <div class=\"root\" data-model=\"meta\"> around the content")
+		}
+		_scan(used, path, text)
+	}
+
+	let screens = filter(map(files, x => _screen_of(x)), x => x!="")
+	let settings = _settings(a)
+	for key in ["start", "afterMatch"] { if data.has_name(settings, key) { used.screens[data.text_in(settings, key, "")] = true } }
+	for x in screens { used.screens[x] = false }
+	for x in _in_order(keys(used.screens)) {
+		if used.screens[x] { _issue(issues, "ui", "screen '"+x+"' is used but "+_path(x)+" does not exist") }
+	}
+	let wanted = _in_order(keys(used.texts))
+	for i in 0..len(languages) {
+		let there: {str: bool} = {}
+		for j in 0..2 { if let doc = data.parse(texts[len(read)+2*i+j].text) { _names_in(doc, "", there) } }
+		for x in wanted { if !has(there, x) { _issue(issues, used.texts[x], "text '"+x+"' is missing in lang/"+languages[i]+".json") } }
+	}
+	let out = data.new_object()
+	data.put(out, "issues", issues)
+	data.put(out, "screens", data.number_of(len(screens)))
+	let count = len(issues.items)
+	_put_text(out, "summary", count==0 ? "UI: ошибок нет" : "UI: замечаний "+str(count))
+	return ops.result(out)
+}
+
+fn _in_order(list: [str]) -> [str] {
+	let out = map(list, x => x)
+	sort(out)
+	return out
+}
+
+// ---- the table
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "ui_api",
+			about: "Reference for building the game's own screens (meta menus: home, levels, shop, profile, settings, rewards, "+
+				"popups): files, the Lua API (ui / profile / shop / game / store / ads), the data model \"meta\" bound in "+
+				"documents, CSS classes of screens.rcss, events and templates. Read it before ui_screen_create / game_file_write.",
+			schema: @"{""properties"":{""full"":{""type"":""boolean"",""description"":""also return docs/ui-scripting.md""}}}",
+			needs: "names:engine/ui/templates",
+			run: _api,
+		},
+		ops.Op {
+			name: "ui_screen_list",
+			about: "The game's own screens: ui/screens/*.rml (name, title, size), ui/screens.json (start, afterMatch, popups), whether "+
+				"ui/profile.json, ui/shop.json, ui/main.lua exist, and the templates ui_screen_create can use.",
+			schema: @"{""properties"":{}}",
+			needs: "names:engine/ui/templates text:ui/screens.json",
+			run: _list,
+		},
+		ops.Op {
+			name: "ui_screen_create",
+			about: "Create a screen ui/screens/<name>.rml from a template (blank, home, levels, shop, profile, settings, result, "+
+				"dialog — ui_api lists them). Also writes what it needs when the game has none yet: ui/screens.json (the first "+
+				"screen or start:true becomes the start screen, replacing the engine main menu; template result becomes afterMatch; "+
+				"popup:true or template dialog registers a popup), ui/profile.json, ui/shop.json. Then edit the file with "+
+				"game_file_write and check it with ui_preview.",
+			schema: @"{""properties"":{""name"":{""type"":""string"",""description"":""letters, digits, _ -""},"+
+				@"""template"":{""type"":""string""},""title"":{""type"":""string"",""description"":""header text or @lang.key""},"+
+				@"""start"":{""type"":""boolean""},""popup"":{""type"":""boolean""},""overwrite"":{""type"":""boolean""}},"+
+				@"""required"":[""name""]}",
+			needs: "text:ui/screens.json text:ui/profile.json text:ui/shop.json",
+			run: _create,
+		},
+		ops.Op {
+			name: "ui_screen_delete",
+			about: "Delete ui/screens/<name>.rml (and its entries in ui/screens.json).",
+			schema: @"{""properties"":{""name"":{""type"":""string""}},""required"":[""name""]}",
+			needs: "text:ui/screens.json",
+			run: _delete,
+		},
+		ops.Op {
+			name: "ui_screens_config",
+			about: "Edit ui/screens.json: start (first screen; replaces the engine main menu; \"\" removes it and brings the engine "+
+				"menu back), afterMatch (screen opened after every match with params.result), popup screens.",
+			schema: @"{""properties"":{""start"":{""type"":""string""},""afterMatch"":{""type"":""string""},"+
+				@"""popups"":{""type"":""array"",""items"":{""type"":""string""}}}}",
+			needs: "text:ui/screens.json",
+			run: _configure,
+		},
+		ops.Op {
+			name: "ui_validate",
+			about: "Check the game's screens and UI scripts: Lua syntax of ui/**/*.lua and every <script> in ui/**/*.rml, screens "+
+				"named in ui.open / popup / replace / reset / start and screens.json exist, \"@key\" and game.tr('key') texts exist "+
+				"in every language of the game (engine keys count), JSON data files parse. Returns issues (empty = fine).",
+			schema: @"{""properties"":{}}",
+			needs: "text:ui/screens.json manifest.languages manifest.sourceLanguage",
+			run: _validate,
+		},
+	]
+}

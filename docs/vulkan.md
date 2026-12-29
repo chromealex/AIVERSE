@@ -52,8 +52,8 @@ run unchanged (`DeviceInfo::clipDepthZeroToOne = false`, `renderTargetFlipY = fa
 ## Shaders: GLSL compiled at run time
 
 `ShaderDesc::glslVertex` / `glslFragment` (the same GLSL ES 3.00 bodies GL uses) are translated
-(`VkShaderCompiler.cpp: translateGlsl`) and compiled to SPIR-V with the vendored glslang
-(`third_party/glslang`, 16.6.0):
+(`engine/fledge/glsl_text.fdg`) and compiled to SPIR-V with the vendored glslang
+(`third_party/glslang`, 16.6.0, called by `engine/gfx/fledge/vulkan/shaders.fdg`):
 
 - `#version 450`, `NEMI_VULKAN` defined, then the colour prefix of `ColorSpace.h`;
 - uniform block `U<slot>` → `layout(std140, set = 0, binding = <slot>)`; sampler `tex<slot>` →
@@ -78,8 +78,9 @@ STRATA 20-sphere test 47 → 60 fps). `NEMI_VK_SPV_OPT=0` turns the passes off a
 
 SPIR-V is cached in memory by source hash (a shader recreated with the same text compiles once) and on disk when
 the platform gives a folder (`VulkanWindow::shaderCacheDir`; Android: `<internal data>/vk-shader-cache`). An entry
-is keyed by the GLSL, the target, the optimizer setting and `kSpirvCacheVersion` (bump it when the translation or
-the compiler output changes). Galaxy A05s, STRATA test: first frame 15.7 s on the first launch, 9.4 s with the cache.
+is keyed by the GLSL, the target, the optimizer setting and `FORMAT` of `shaders.fdg` (change it when the translation or
+the compiler output changes). Compute shaders are in the same folder since 6.0: 173 kernels are there in 17 ms, compiling them takes
+414 ms. Up to four shaders compile at the same time. Galaxy A05s, STRATA test: first frame 15.7 s on the first launch, 9.4 s with the cache.
 
 Diagnostics: `NEMI_VK_GPU_TIMING=1` logs GPU time per render pass and present every 120 frames (`[vk-gpu]`);
 `NEMI_VK_SPV_DIR=<dir>` writes every program's SPIR-V there and loads `<key>.vert.opt.spv` / `.frag.opt.spv`
