@@ -64,7 +64,7 @@ Write new small fixed-size nests on members the same way, or use the explicit SI
 | Contact sound: bank of resonators | `engine/fledge/contact_sound.fdg` `_bank` | the same loop, made into vectors by the C compiler | `fledge_contact` | exempt: every sample needs the one before it |
 | Contact sound: steps of the shape analysis (double) | `engine/fledge/contact_modes.fdg` `_add`, `_scale` | the same loops, made into vectors by the C compiler | `fledge_contact` | exempt: a sequential direct solve |
 
-Callers: the full refresh of `TemporalVisibilityCpu` (engine/spatial/TemporalVisibilityTypes.h) uses the batch query.
+The same in Fledge, which also keeps the answers between frames: `engine/fledge/kept_seen.fdg`.
 
 ## Measurements
 

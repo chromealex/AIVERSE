@@ -29,64 +29,64 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
 
 // Keep one entry per line: the catalog guard parses this list.
 #define NEMI_COMPUTE_TWINS(X) \
-    X("spatial.bvh_rotations", "spatial", "engine/spatial/BvhRotations.h", "engine/spatial/GpuBvhRotations.h", BitExact) \
+    X("spatial.bvh_rotations", "spatial", "tests/fledge/kernels/fields.fdg", "engine/compute/shaders/box_rotations.fdg", BitExact) \
     X("spatial.candidate_mask", "spatial", "engine/spatial/GpuCandidateMaskTypes.h", "engine/spatial/GpuCandidateMask.h", BitExact) \
-    X("spatial.cascaded_shadow_cull", "spatial", "engine/spatial/CascadedShadowCulling.h", "engine/spatial/GpuCascadedShadowCull.h", Conservative) \
-    X("spatial.clustered_lights", "spatial", "engine/spatial/ClusteredLightGrid.h", "engine/spatial/GpuClusteredLights.h", Conservative) \
-    X("spatial.convex_hull", "spatial", "engine/spatial/ConvexHull3.h", "engine/spatial/GpuConvexHull.h", BitExact) \
-    X("spatial.convex_query", "spatial", "engine/fledge/Convex.h", "engine/spatial/GpuConvexQuery.h", Tolerance) \
+    X("spatial.cascaded_shadow_cull", "spatial", "tests/fledge/kernels/seen.fdg", "engine/compute/shaders/shadow_casters.fdg", Conservative) \
+    X("spatial.clustered_lights", "spatial", "engine/fledge/light_cells.fdg", "engine/compute/shaders/light_clusters.fdg", Conservative) \
+    X("spatial.convex_hull", "spatial", "tests/fledge/kernels/bodies.fdg", "engine/compute/shaders/convex_hull.fdg", BitExact) \
+    X("spatial.convex_query", "spatial", "tests/fledge/kernels/convex.fdg", "engine/compute/shaders/convex_pairs.fdg", Tolerance) \
     X("spatial.cube_sphere", "spatial", "engine/spatial/CubeSphere.h", "engine/spatial/GpuCubeSphere.h", BitExact) \
-    X("spatial.delaunay2", "spatial", "engine/spatial/Delaunay2.h", "engine/spatial/GpuDelaunay2.h", BitExact) \
+    X("spatial.delaunay2", "spatial", "tests/fledge/kernels/points.fdg", "engine/compute/shaders/delaunay_fan.fdg", BitExact) \
     X("spatial.geodesic_sphere", "spatial", "engine/spatial/SphereTopology.h", "engine/spatial/GpuGeodesicSphere.h", BitExact) \
     X("spatial.grid_query", "spatial", "engine/spatial/GpuGridTypes.h", "engine/spatial/GpuGridQuery.h", Conservative) \
-    X("spatial.hierarchical_grid", "spatial", "engine/spatial/HierarchicalSpatial.h", "engine/spatial/GpuHierarchicalGrid.h", BitExact) \
-    X("spatial.hzb_occlusion", "spatial", "engine/spatial/HzbOcclusion.h", "engine/spatial/GpuHzbOcclusion.h", Conservative) \
+    X("spatial.hierarchical_grid", "spatial", "tests/fledge/kernels/box_trees.fdg", "engine/compute/shaders/level_grid.fdg", BitExact) \
+    X("spatial.hzb_occlusion", "spatial", "tests/fledge/kernels/seen.fdg", "engine/compute/shaders/depth_pyramid.fdg", Conservative) \
     X("spatial.jump_flood", "spatial", "engine/spatial/JumpFlood.h", "engine/spatial/GpuJumpFlood.h", BitExact) \
-    X("spatial.kd_tree_knn", "spatial", "engine/fledge/SpaceIndex.h", "engine/spatial/GpuKdTreeKnn.h", BitExact) \
-    X("spatial.mesh_sdf", "spatial", "engine/spatial/MeshSdf.h", "engine/spatial/GpuMeshSdf.h", Tolerance) \
-    X("spatial.mesh_voxelizer", "spatial", "engine/spatial/ConvexDecomposition.h", "engine/spatial/GpuMeshVoxelizer.h", BitExact) \
+    X("spatial.kd_tree_knn", "spatial", "tests/fledge/kernels/points.fdg", "engine/compute/shaders/near_points.fdg", BitExact) \
+    X("spatial.mesh_sdf", "spatial", "tests/fledge/kernels/distances.fdg", "engine/compute/shaders/mesh_distance.fdg", Tolerance) \
+    X("spatial.mesh_voxelizer", "spatial", "tests/fledge/kernels/bodies.fdg", "engine/compute/shaders/mesh_voxels.fdg", BitExact) \
     X("spatial.morton_bvh_build", "spatial", "engine/spatial/GpuMortonBvhTypes.h", "engine/spatial/GpuMortonBvhBuild.h", BitExact) \
     X("spatial.morton_maintenance", "spatial", "engine/spatial/GpuMortonMaintenanceTypes.h", "engine/spatial/GpuMortonMaintenance.h", BitExact) \
     X("spatial.neighbor_grid", "spatial", "engine/spatial/GpuNeighborGrid.h", "engine/spatial/GpuNeighborGrid.h", BitExact) \
-    X("spatial.occlusion_raster", "spatial", "engine/spatial/CpuOcclusionRaster.h", "engine/spatial/GpuOcclusionRaster.h", Conservative) \
-    X("spatial.ploc_build", "spatial", "engine/spatial/GpuPlocTypes.h", "engine/spatial/GpuPlocBuild.h", BitExact) \
-    X("spatial.portal_visibility", "spatial", "engine/spatial/PortalVisibility.h", "engine/spatial/GpuPortalVisibility.h", Conservative) \
+    X("spatial.occlusion_raster", "spatial", "tests/fledge/kernels/seen.fdg", "engine/compute/shaders/occluders.fdg", Conservative) \
+    X("spatial.ploc_build", "spatial", "tests/fledge/kernels/ploc.fdg", "engine/compute/shaders/ploc_tree.fdg", BitExact) \
+    X("spatial.portal_visibility", "spatial", "tests/fledge/kernels/seen.fdg", "engine/compute/shaders/portals.fdg", Conservative) \
     X("spatial.box_query", "spatial", "engine/spatial/GpuQueryTypes.h", "engine/spatial/GpuQuery.h", Tolerance) \
     X("spatial.radix_sort", "spatial", "engine/spatial/GpuMortonBvhTypes.h", "engine/spatial/GpuRadixSort.h", BitExact) \
     X("spatial.ray_query", "spatial", "engine/spatial/GpuRayQuery.h", "engine/spatial/GpuRayQuery.h", Tolerance) \
-    X("spatial.box_tree", "spatial", "engine/fledge/SpaceIndex.h", "engine/spatial/GpuBoxTree.h", BitExact) \
-    X("spatial.sdf_primitive_bvh", "spatial", "engine/spatial/SdfPrimitiveBvh.h", "engine/spatial/GpuSdfPrimitiveBvh.h", Tolerance) \
-    X("spatial.shape_cast", "spatial", "engine/spatial/ShapeCast.h", "engine/spatial/GpuShapeCast.h", Tolerance) \
-    X("spatial.sparse_voxel_octree", "spatial", "engine/spatial/SparseVoxelOctree.h", "engine/spatial/GpuSparseVoxelOctree.h", BitExact) \
-    X("spatial.sphere_index", "spatial", "engine/spatial/SphereIndex.h", "engine/spatial/GpuSphereIndex.h", BitExact) \
-    X("spatial.swept_contacts", "spatial", "engine/fledge/SpaceIndex.h", "engine/spatial/GpuSweptContacts.h", BitExact) \
-    X("spatial.temporal_visibility", "spatial", "engine/spatial/TemporalVisibilityTypes.h", "engine/spatial/GpuTemporalVisibility.h", BitExact) \
-    X("spatial.wide_bvh_query", "spatial", "engine/spatial/CompressedWideBvh.h", "engine/spatial/GpuWideBvhQuery.h", Tolerance) \
+    X("spatial.box_tree", "spatial", "tests/fledge/kernels/box_trees.fdg", "engine/compute/shaders/loose_tree.fdg", BitExact) \
+    X("spatial.sdf_primitive_bvh", "spatial", "tests/fledge/kernels/fields.fdg", "engine/compute/shaders/sdf_bvh.fdg", Tolerance) \
+    X("spatial.shape_cast", "spatial", "tests/fledge/kernels/ways.fdg", "engine/compute/shaders/shape_cast.fdg", Tolerance) \
+    X("spatial.sparse_voxel_octree", "spatial", "tests/fledge/kernels/spaces.fdg", "engine/compute/shaders/voxel_tree.fdg", BitExact) \
+    X("spatial.sphere_index", "spatial", "tests/fledge/kernels/fields.fdg", "engine/compute/shaders/sphere_index.fdg", BitExact) \
+    X("spatial.swept_contacts", "spatial", "tests/fledge/kernels/box_trees.fdg", "engine/compute/shaders/swept_boxes.fdg", BitExact) \
+    X("spatial.temporal_visibility", "spatial", "engine/fledge/kept_seen.fdg", "engine/compute/shaders/kept_query.fdg", BitExact) \
+    X("spatial.wide_bvh_query", "spatial", "tests/fledge/kernels/ways.fdg", "engine/spatial/GpuWideBvhQuery.h", Tolerance) \
     X("nav.circles", "nav", "tests/fledge/kernels/circles.fdg", "engine/compute/shaders/circles.fdg", BitExact) \
     X("nav.corridor", "nav", "tests/fledge/kernels/corridor.fdg", "engine/compute/shaders/corridor.fdg", BitExact) \
     X("nav.layers", "nav", "tests/fledge/kernels/nav_layers.fdg", "engine/compute/shaders/nav_layers.fdg", BitExact) \
     X("nav.static_mesh_scene", "nav", "engine/nav/StaticMeshScene.h", "", Exempt) \
-    X("nav.cell_search", "nav", "engine/fledge/MapWays.h", "engine/nav/GpuCellSearch.h", BitExact) \
-    X("nav.graph_search", "nav", "engine/nav/GraphSearch.h", "engine/nav/GpuGraphSearch.h", BitExact) \
-    X("nav.grid_pathfinding", "nav", "engine/nav/GridPathfinding.h", "engine/nav/GpuGridNavigation.h", BitExact) \
-    X("nav.grid_path_queries", "nav", "engine/fledge/GridWays.h", "engine/nav/GpuGridPathQueries.h", BitExact) \
-    X("nav.funnel", "nav", "engine/nav/NavMesh.h", "engine/nav/GpuNavFunnel.h", BitExact) \
-    X("nav.groups", "nav", "engine/fledge/Crowd.h", "engine/nav/GpuNavGroups.h", BitExact) \
+    X("nav.cell_search", "nav", "tests/fledge/kernels/cells.fdg", "engine/compute/shaders/cell_search.fdg", BitExact) \
+    X("nav.graph_search", "nav", "engine/nav/GraphSearch.h", "engine/compute/shaders/graph_field.fdg", BitExact) \
+    X("nav.grid_pathfinding", "nav", "tests/fledge/kernels/grids.fdg", "engine/compute/shaders/grid_field.fdg", BitExact) \
+    X("nav.grid_path_queries", "nav", "tests/fledge/kernels/grids.fdg", "engine/compute/shaders/grid_paths.fdg", BitExact) \
+    X("nav.funnel", "nav", "engine/nav/NavMesh.h", "engine/compute/shaders/nav_funnel.fdg", BitExact) \
+    X("nav.groups", "nav", "engine/fledge/Crowd.h", "engine/compute/shaders/groups.fdg", BitExact) \
     X("nav.orca", "nav", "engine/fledge/Crowd.h", "engine/nav/GpuOrca.h", BitExact) \
-    X("nav.sparse_volume_any_angle", "nav", "engine/fledge/SpaceWays.h", "engine/nav/GpuSparseVolumeAnyAngle.h", BitExact) \
-    X("nav.sparse_volume_flow_field", "nav", "engine/fledge/SpaceWays.h", "engine/nav/GpuSparseVolumeFlowField.h", BitExact) \
-    X("nav.sparse_volume_hierarchy", "nav", "engine/fledge/SpaceWays.h", "engine/nav/GpuSparseVolumeHierarchy.h", BitExact) \
-    X("nav.sphere_navigation", "nav", "engine/fledge/SphereWays.h", "engine/nav/GpuSphereNavigation.h", BitExact) \
-    X("nav.sphere_navigation_lod", "nav", "engine/fledge/SphereWays.h", "engine/nav/GpuSphereNavigation.h", BitExact) \
-    X("nav.sphere_route", "nav", "engine/fledge/SphereWays.h", "engine/nav/GpuSphereNavigation.h", Tolerance) \
-    X("nav.volume_navigation", "nav", "engine/nav/VolumeNavigation.h", "engine/nav/GpuVolumeNavigation.h", BitExact) \
+    X("nav.sparse_volume_any_angle", "nav", "engine/fledge/SpaceWays.h", "engine/compute/shaders/sparse_paths.fdg", BitExact) \
+    X("nav.sparse_volume_flow_field", "nav", "engine/fledge/SpaceWays.h", "engine/compute/shaders/brick_field.fdg", BitExact) \
+    X("nav.sparse_volume_hierarchy", "nav", "engine/fledge/SpaceWays.h", "engine/compute/shaders/brick_paths.fdg", BitExact) \
+    X("nav.sphere_navigation", "nav", "tests/fledge/kernels/cells.fdg", "engine/compute/shaders/sphere_lines.fdg", BitExact) \
+    X("nav.sphere_navigation_lod", "nav", "tests/fledge/kernels/cells.fdg", "engine/compute/shaders/sphere_levels.fdg", BitExact) \
+    X("nav.sphere_route", "nav", "tests/fledge/kernels/sphere_walks.fdg", "engine/compute/shaders/sphere_route.fdg", Tolerance) \
+    X("nav.volume_navigation", "nav", "engine/nav/VolumeNavigation.h", "engine/compute/shaders/volume_paths.fdg", BitExact) \
     X("noise.integer_noise", "noise", "engine/fledge/Noise.h", "libraries/include/nemilib/algorithms/GpuNoise.h", BitExact) \
     X("grid.fields", "grid", "engine/fledge/Grid.h", "libraries/include/nemilib/algorithms/GpuGridFields.h", BitExact) \
     X("texture.bc_encode", "texture", "engine/render/TextureBcEncode.h", "engine/render/TextureBcGpu.h", BitExact) \
     X("texture.mip_downsample", "texture", "engine/render/TextureBcEncode.h", "engine/render/TextureBcGpu.h", Tolerance) \
     X("gen.map_noise", "gen", "engine/game/gen/GenNoise.h", "engine/game/gen/GpuGen.h", BitExact) \
     X("gen.water_distance", "gen", "engine/game/gen/GenDistance.h", "engine/game/gen/GpuGen.h", BitExact) \
-    X("bake.mesh_distance_grid", "bake", "engine/bake/MeshDistanceGrid.h", "engine/bake/GpuMeshDistanceGrid.h", Tolerance) \
+    X("bake.mesh_distance_grid", "bake", "engine/fledge/mesh_field.fdg", "engine/bake/GpuMeshDistanceGrid.h", Tolerance) \
     X("bake.lightmap", "bake", "engine/bake/BakeScene.h", "engine/bake/GpuBaker.h", Tolerance) \
     X("video.yuv_to_rgb", "video", "engine/video/VideoColor.h", "engine/video/GpuVideoColor.h", BitExact) \
     X("video.rgb_to_nv12", "video", "engine/video/VideoColor.h", "engine/video/GpuVideoColor.h", BitExact) \

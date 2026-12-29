@@ -18,17 +18,17 @@ static void waves() {
         const double a=std::fmod(i*2.399963,6.2831853),k=.0005+i*.00031;
         w.add(k*std::cos(a),k*std::sin(a),std::cos(a),std::sin(a),.03+i*.0007,std::fmod(i*.618034,1.),.7/(1+i*.05));
     }
-    w.near=401;w.pad();
-    check(w.size()==1004&&w.near==404,"padding");
+    w.near=404;
+    check(w.size()==1004&&w.waves==1003,"padding");
     for(const double e:{0.,-52341.7,1e6})for(const double t:{0.,17.25,1023.9})for(const size_t n:{w.near,w.size()}) {
-        const auto a=sea::sumWaves(w,n,e,e*.31-7,t,simd::SimdBackend::Scalar);
-        for(const auto b:{simd::SimdBackend::Auto,simd::SimdBackend::Sse2,simd::SimdBackend::Avx2,simd::SimdBackend::Neon,simd::SimdBackend::Wasm128}) {
-            const auto c=sea::sumWaves(w,n,e,e*.31-7,t,b);
-            check(!std::memcmp(&a,&c,sizeof(a)),"every path gives the bits of the scalar loop");
+        const auto a=sea::sumWaves(w,n,e,e*.31-7,t);
+        double up=0,east=0,north=0;
+        for(size_t i=0;i<n;++i) {
+            const auto& f=w.fours[i/4];const size_t l=i%4;
+            const double turns=6.283185307179586*(f.kx[l]*e+f.ky[l]*(e*.31-7)-f.pace[l]*t+f.phase[l]);
+            up+=std::cos(turns)*f.height[l];east-=std::sin(turns)*f.height[l]*f.dx[l];north-=std::sin(turns)*f.height[l]*f.dy[l];
         }
-        double up=0;
-        for(size_t i=0;i<n;++i)up+=std::cos(6.283185307179586*(w.kx[i]*e+w.ky[i]*(e*.31-7)-w.pace[i]*t+w.phase[i]))*w.height[i];
-        check(std::fabs(up-a.up)<.03,"the quick sine follows the true one");
+        check(std::fabs(up-a.up)<.03&&std::fabs(east-a.east)<.03&&std::fabs(north-a.north)<.03,"the quick sine follows the true one");
     }
 }
 // The starting waves: a few rows at a time or all at once, the same bits; the numbers of the first version, worked out in one piece.
@@ -39,7 +39,7 @@ static void spectrum() {
         b.begin(wind,n);int steps=1;while(!b.step())check(++steps<40,"the steps come to an end");
         check(n==128||steps>9,"no step does much of the work");
         check(a.start==b.start&&!std::memcmp(a.scale,b.scale,sizeof(a.scale))&&!std::memcmp(a.steep,b.steep,sizeof(a.steep))&&a.rest==b.rest,"steps change nothing");
-        size_t waves=0;for(size_t i=0;i<a.big.size();++i){waves+=a.big[i].size();check(a.big[i].height==b.big[i].height&&a.big[i].phase==b.big[i].phase&&a.big[i].near==b.big[i].near,"nor the waves a body rides on");}
+        size_t waves=0;for(size_t i=0;i<a.big.size();++i){waves+=a.big[i].size();check(a.big[i].size()==b.big[i].size()&&!std::memcmp(a.big[i].fours.data(),b.big[i].fours.data(),a.big[i].fours.size()*sizeof(sea::FourWaves))&&a.big[i].near==b.big[i].near,"nor the waves a body rides on");}
         check(waves>800&&a.start.size()==size_t(n)*size_t(n)*sea::kSeaBands*4,"size");
         for(int band=0;band<sea::kSeaBands;++band) {
             const size_t y=5,x=9,at=(y*size_t(n)*sea::kSeaBands+size_t(band*n)+x)*4,other=((size_t(n)-y)*size_t(n)*sea::kSeaBands+size_t(band*n+n)-x)*4;

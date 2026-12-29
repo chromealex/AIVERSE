@@ -1,0 +1,146 @@
+// The kernels of engine/compute/shaders/delaunay_fan.fdg and near_points.fdg against geometry/delaunay and spatial/kd, all on the CPU.
+use boxes
+use delaunay_fan
+use geometry/delaunay
+use near_points
+use record
+use spatial/kd
+use words
+
+const NEIGHBOURS = 32 // near_points gives a point at most
+
+fn _spread(d: words.Dice, size: int) -> int { return words.roll(d, 2*size+1)-size }
+
+fn _same(a, b: delaunay.Corners) -> bool { return a.a==b.a&&a.b==b.b&&a.c==b.c }
+
+// Triangles of the kernel in the order of delaunay.plane; empty if a point has too many neighbours.
+fn _fans(name: str, points: [delaunay.Dot], most: int) -> [delaunay.Corners] {
+	let n = len(points)
+	let at = map(points, p => ivec2(p.x, p.y))
+	let triangles = array(n*most, uvec2(0, 0))
+	let counts: [u32] = array(n, u32(0))
+	record.numbers($"points{name}", map(range(0, 2*n), i => i%2==0 ? u32(points[i/2].x) : u32(points[i/2].y)))
+	record.numbers($"triangles{name}", array(2*n*most, u32(0)))
+	record.numbers($"counts{name}", counts)
+	// In two parts, as a phone does with many points.
+	for part in 0..2 {
+		let first = part*(n/2)
+		let part_size: int = part==0 ? n/2 : n-n/2
+		if part_size==0 { continue }
+		let p = delaunay_fan.Params { info: uvec4(u32(n), u32(most), u32(first), u32(part_size)) }
+		for i in 0..part_size { delaunay_fan.fans(uvec3(u32(i), 0, 0), at, triangles, counts, p) }
+		record.run("delaunay_fan fans", part_size, [p.info], $"points{name} triangles{name} counts{name}")
+	}
+	record.check_numbers($"triangles{name}", map(range(0, 2*n*most), i => i%2==0 ? triangles[i/2].x : triangles[i/2].y))
+	record.check_numbers($"counts{name}", counts)
+	let out: [delaunay.Corners] = []
+	for i in 0..n {
+		if long(counts[i])>=2147483648 { return [] }
+		for j in 0..int(counts[i]) {
+			let t = triangles[i*most+j]
+			push(out, delaunay.Corners { a: i, b: int(t.x), c: int(t.y) })
+		}
+	}
+	sort_by(out, t => t.c)
+	sort_by(out, t => long(t.a)<<32|long(t.b))
+	return out
+}
+
+test "triangles of points" {
+	let d = words.Dice { x: 451 }
+	let sizes = [1, 2, 3, 4, 9, 40, 150]
+	for i in 0..len(sizes) {
+		let points: [delaunay.Dot] = []
+		while len(points)<sizes[i] {
+			let x = _spread(d, 8192)
+			push(points, delaunay.Dot { x: x, y: _spread(d, 8192) })
+		}
+		// A point that is there twice counts once.
+		if sizes[i]>=9 { push(points, points[4]) }
+		let made = _fans($"{i}", points, 16)
+		let right = delaunay.plane(points)
+		assert(len(made)==len(right))
+		for j in 0..len(right) { assert(_same(made[j], right[j])) }
+	}
+}
+
+test "points on one line have no triangle" {
+	assert(len(_fans("line", map(range(0, 20), i => delaunay.Dot { x: i*3, y: i*5-40 }), 8))==0)
+}
+
+test "a point with too many neighbours says so" {
+	let points = [delaunay.Dot { x: 0, y: 0 }]
+	let d = words.Dice { x: 5 }
+	while len(points)<30 {
+		let x = _spread(d, 50)
+		let y = _spread(d, 50)
+		if x*x+y*y>1800&&x*x+y*y<2500 { push(points, delaunay.Dot { x: x*7, y: y*7 }) }
+	}
+	assert(len(delaunay.plane(points))>10)
+	assert(len(_fans("many", points, 2))==0)
+}
+
+fn _four(p: ivec4) -> uvec4 = uvec4(u32(p.x), u32(p.y), u32(p.z), 0)
+fn _bits(p: vec4) -> uvec4 = uvec4(bitcast_u32(p.x), bitcast_u32(p.y), bitcast_u32(p.z), bitcast_u32(p.w))
+fn _place(p: ivec4) -> kd.Vec = kd.Vec { x: f64(p.x), y: f64(p.y), z: f64(p.z) }
+fn _link(i: int) -> u32 { return i<0 ? boxes.none() : u32(i) }
+
+fn _near(name: str, points, queries: [ivec4], most: int) {
+	let tree = kd.tree(map(points, p => _place(p)))
+	assert(tree!=none)
+	if let t = tree {
+		let nodes: [boxes.Node] = []
+		let words_of: [uvec4] = []
+		for n in t.nodes {
+			let low = vec4(float(n.low.x), float(n.low.y), float(n.low.z), 0.0)
+			let high = vec4(float(n.high.x), float(n.high.y), float(n.high.z), 0.0)
+			let first: int = n.first
+			let count: int = n.count
+			let info = uvec4(u32(first), u32(count), _link(n.left), _link(n.right))
+			push(nodes, boxes.Node { low: low, high: high, info: info })
+			push(words_of, _bits(low))
+			push(words_of, _bits(high))
+			push(words_of, info)
+		}
+		let order: [u32] = map(t.order, i => _link(i))
+		let rows = array(len(queries)*most, uvec2(0, 0))
+		record.buffer($"nodes{name}", words_of)
+		record.numbers($"order{name}", order)
+		record.buffer($"points{name}", map(points, p => _four(p)))
+		record.buffer($"queries{name}", map(queries, p => _four(p)))
+		record.numbers($"rows{name}", array(2*len(rows), u32(0)))
+		let p = near_points.Params { info: uvec4(u32(len(queries)), u32(most), u32(len(nodes)), u32(len(points))) }
+		for i in 0..len(queries) { near_points.nearest(uvec3(u32(i), 0, 0), nodes, order, points, queries, rows, p) }
+		record.run("near_points nearest", len(queries), [p.info], $"nodes{name} order{name} points{name} queries{name} rows{name}")
+		record.check_numbers($"rows{name}", map(range(0, 2*len(rows)), i => i%2==0 ? rows[i/2].x : rows[i/2].y))
+		for i in 0..len(queries) {
+			let right = kd.nearest(t, _place(queries[i]), most)
+			for j in 0..most {
+				let r = rows[i*most+j]
+				if j<len(right) {
+					assert(int(r.x)==right[j].id&&f64(r.y)==right[j].square)
+				} else {
+					assert(r.x==boxes.none()&&r.y==boxes.none())
+				}
+			}
+		}
+	}
+}
+
+fn _some(d: words.Dice, n, size: int) -> [ivec4] {
+	let out: [ivec4] = []
+	while len(out)<n {
+		let x = _spread(d, size)
+		let y = _spread(d, size)
+		push(out, ivec4(x, y, _spread(d, size), 0))
+	}
+	return out
+}
+
+test "nearest points" {
+	let d = words.Dice { x: 77 }
+	_near("Far", _some(d, 700, 16384), _some(d, 48, 16384), 8)
+	// Close together: many are as far, and the lowest number comes first.
+	_near("Close", _some(d, 500, 6), _some(d, 48, 8), NEIGHBOURS)
+	_near("Few", _some(d, 5, 100), _some(d, 8, 100), 7)
+}

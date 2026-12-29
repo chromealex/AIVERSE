@@ -1,5 +1,5 @@
 // shaders.py: exact
-// Groups on the way: a flock, places in a formation and paths that meet (engine/nav/NavGroups.h, GpuNavGroups.h).
+// Groups on the way: a flock, places in a formation and paths that meet (engine/fledge/Crowd.h, package `navigation/crowd`).
 use number
 use plane
 

@@ -4,6 +4,8 @@
 #include "engine/compute/shaders/generated/all.h"
 #include "engine/spatial/GpuComputeKernel.h"
 #include <algorithm>
+#include <bit>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -45,7 +47,7 @@ class RecordedKernels {
     void drop(const std::string& name) {
         if (const auto old = buffers_.find(name); old != buffers_.end()) device_.destroyBuffer(old->second), buffers_.erase(old);
     }
-    void run(const std::string& name, uint32_t threads, const std::vector<uint32_t>& params, const std::vector<gfx::BufferHandle>& buffers) {
+    void run(const std::string& name, uint32_t threads, uint32_t rows, const std::vector<uint32_t>& params, const std::vector<gfx::BufferHandle>& buffers) {
         const auto kernel = kernels_.find(name);
         need(kernel != kernels_.end() && kernel->second.buffers == buffers.size(), "no kernel " + name + " with these buffers");
         auto& set = sets_[name];
@@ -53,7 +55,7 @@ class RecordedKernels {
             set = std::make_unique<spatial::GpuKernelSet>();
             need(set->initialize(device_, {kernel->second}, name.c_str()), name + " does not compile: " + device_.lastError());
         }
-        submit(name, [&] { return set->encode(device_, 0, buffers.data(), buffers.size(), params.data(), params.size() * 4, threads); });
+        submit(name, [&] { return set->encode(device_, 0, buffers.data(), buffers.size(), params.data(), params.size() * 4, threads, rows); });
         ++runs_;
     }
     void check(const std::string& name, size_t count, uint64_t digest) {
@@ -62,6 +64,18 @@ class RecordedKernels {
         uint64_t h = 7;
         for (const uint32_t w : found) h = (h * 1000003 + w) % 1099511627689ull;
         need(h == digest, "check " + std::to_string(checks_) + ", " + name + ": not what the CPU gave");
+        ++checks_;
+    }
+    void near(const std::string& name, float tolerance, const std::vector<uint32_t>& right) {
+        std::vector<uint32_t> found(right.size());
+        need(tolerance > 0 && device_.readBuffer(buffers_.at(name), found.data(), found.size() * 4), "read " + name);
+        for (size_t i = 0; i < right.size(); ++i) {
+            if (found[i] == right[i] || right[i] == 0x7fc0dead) continue; // record.any_word
+            const float a = std::bit_cast<float>(found[i]), b = std::bit_cast<float>(right[i]);
+            const bool whole = found[i] < 0x800000 && right[i] < 0x800000;
+            need(!whole && std::fabs(a - b) <= tolerance * (1 + std::fabs(b)),
+                 name + " word " + std::to_string(i) + ": " + std::to_string(a) + ", on the CPU " + std::to_string(b));
+        }
         ++checks_;
     }
 
@@ -92,12 +106,17 @@ public:
                 need(buffers_[name].valid(), "buffer " + name);
             } else if (what == "run") {
                 std::string entry, buffer;
-                uint32_t threads = 0;
+                uint32_t threads = 0, rows = 1;
                 line >> entry >> threads;
+                if (line.peek() == 'x') line.get(), line >> rows; // record.run_flat
                 const auto params = words(line);
                 std::vector<gfx::BufferHandle> buffers;
                 while (line >> buffer) buffers.push_back(buffers_.at(buffer));
-                run(name + " " + entry, threads, params, buffers);
+                run(name + " " + entry, threads, rows, params, buffers);
+            } else if (what == "near") {
+                float tolerance = 0;
+                line >> tolerance;
+                near(name, tolerance, words(line));
             } else {
                 size_t count = 0;
                 uint64_t digest = 0;

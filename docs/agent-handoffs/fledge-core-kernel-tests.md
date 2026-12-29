@@ -28,3 +28,18 @@ Next: the GPU version of the mesh from triangles (`nav_layers.fdg`), the path sc
   with the kernels `line_cube` and `walk_cube`; `geometry/hull` and `geometry/parts` in place of `ConvexHull3.h` and `ConvexDecomposition.h`.
 
 `nemi_compute_gpu_vulkan` (lavapipe) and `nemi_compute_gpu_gles` (llvmpipe) with the mesh: pass, 236 more recorded runs, same buffers.
+
+## Navigation without C++ wrappers
+
+- Every kernel of navigation is compared in Fledge with the packages: `grids.fdg` (fields, clusters, cheapest, free turns, jump points, from
+  both ends, pulls, planners that are kept), `cells.fdg` (searches over the map and over spheres, coarser spheres), `crowds.fdg` (flocks,
+  places, meetings, funnels), `graph_ways.fdg`, `spaces.fdg` (also a small dense volume), `sphere_walks.fdg` (also routes).
+- Deleted: `GpuCellSearch.h`, `GpuGraphSearch.h`, `GpuGridNavigation.h`, `GpuGridPathQueries.h`, `GpuNavFunnel.h`, `GpuNavGroups.h`,
+  `GpuVolumeNavigation.h`, `GpuSphereNavigation.h`, `GridPathfinding.h` of `engine/nav`, `GridWays`, `SphereWays` and the tables of `MapWays`
+  in `engine/fledge`, ten GPU fixtures and the parts of the C++ tests that only called the package. `VolumeNavigation.h` stays for the bots library.
+- `volume_paths` numbers cells as the package does (z first), so equal ways are chosen alike; its kernel `line` is gone (`sparse_paths` has it).
+- Found by these tests: `~x` of a u32 on the CPU was negative in Fledge. Fixed in the second pull request to chromealex/fledge.
+- Results (Linux container): grids 25, cells 27, crowds 22, graph_ways 12, spaces 30, sphere_walks 23 passed; `nav_search`, `nav_links`,
+  `nav_groups`, `nav_composite` passed, compiled by hand with the library of this commit. NOT RUN: the records on a GPU, the whole build, Metal,
+  MSVC, macOS, iOS, Android, WebAssembly.
+- Next: merge after pull request 78 and the second one of chromealex/fledge.

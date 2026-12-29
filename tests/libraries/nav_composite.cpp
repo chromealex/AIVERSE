@@ -1,5 +1,5 @@
-// NAV composite planner: different algorithms for different parts of one map. Checks: grid quadrants solved by
-// grid A*, JPS, Theta* and the navigation mesh joined by grid transitions (reachability equals a whole-grid A*,
+// NAV composite planner: different algorithms for different parts of one map. Checks: quadrants solved on
+// a grid and on the navigation mesh joined by grid transitions (reachability equals a a search over the whole grid,
 // every segment walkable, costs between the straight distance and the grid path, abstract A* equals Dijkstra);
 // off-mesh links (teleport, disabled, one-way); a dirty region
 // recomputed after an edit equals a fresh planner; string pulling across regions keeps link ends.
@@ -42,7 +42,7 @@ bool walkable(const NavGrid& g, Vec2 a, Vec2 b) {
     return true;
 }
 
-// 64 x 48 grid with random walls; quadrants: 0 grid A*, 1 JPS, 2 Theta*, 3 navmesh.
+// 64 x 48 grid with random walls; quadrants: 0 inside its part of the grid, 1 and 2 over the whole grid, 3 navmesh.
 struct Quad {
     NavGrid g{64, 48};
     CompositeGridFrame f;
@@ -55,13 +55,13 @@ struct Quad {
     explicit Quad(uint32_t seed) {
         Rng r(seed);
         for (uint32_t i = 0; i < g.cells(); ++i) if (r.next() % 100 < 18) g.cost[i] = 0;
-        for (uint32_t y = 4; y < 40; ++y) g.cost[y * 64 + 20] = 0;   // a long wall in the A* quadrant
+        for (uint32_t y = 4; y < 40; ++y) g.cost[y * 64 + 20] = 0;   // a long wall in the first quadrant
         Config c; c.width = 64; c.depth = 48; c.tile = 16;
         GridSource src(g);
         mesh.build(src, c);
-        CompositeGridRegion r0{g, f, CompositeGridRegion::AStar, 0, 0, 32, 24};
-        CompositeGridRegion r1{g, f, CompositeGridRegion::JumpPoint, 32, 0, 64, 24};
-        CompositeGridRegion r2{g, f, CompositeGridRegion::ThetaStar, 0, 24, 32, 48};
+        CompositeGridRegion r0{{g, 0, 0, 32, 24}, f};
+        CompositeGridRegion r1{{g, 0, 0, 64, 48}, f};
+        CompositeGridRegion r2{{g, 0, 0, 64, 48}, f};
         Query q; q.margin = Real::fromRatio(1, 4);
         CompositeMeshRegion r3{mesh, q};
         buildComposite(p, {r0, r1, r2, r3}, [&](Vec2 v) { uint32_t c2 = 0; return f.cellOf(g, v, c2) ? regionOfCell(c2) : kCompositeNone; }, transitions());
@@ -81,8 +81,8 @@ void quadrants() {
             const Vec2 pa = Q.f.center(a % 64, a / 64), pb = Q.f.center(b % 64, b / 64);
             CompositeQuery cq;
             const auto path = Q.p.findPath(pa, pb, cq);
-            const auto ref = gridAStar(Q.g, a, b);
-            if (path.reached != ref.found()) ++mismatch;
+            const auto ref = findGraphDijkstra(NavGridPart{Q.g, 0, 0, 64, 48}, a, b, 1u << 20);
+            if (path.reached != ref.reached) ++mismatch;
             if (!path.reached) { ++unreach; continue; }
             ++routes;
             CHECK(path.points.front() == pa && path.points.back() == pb);
@@ -97,7 +97,7 @@ void quadrants() {
             CHECK(sum == path.cost);
             const double straight = std::hypot(D(pb.x) - D(pa.x), D(pb.y) - D(pa.y)) * 256;
             CHECK(path.cost + 1 >= straight);
-            if (ref.found()) worst = std::max(worst, double(path.cost) / (double(ref.cost) * 25.6 + 1));
+            if (ref.reached) worst = std::max(worst, double(path.cost) / (double(ref.cost) * 25.6 + 1));
             // abstract A* = Dijkstra over the same graph
             auto s = Q.p.prepare(pa, pb, cq);
             const auto dj = findGraphDijkstra(withLinks(s.graph, s.links), s.start, s.goal, 1u << 20);
@@ -105,13 +105,13 @@ void quadrants() {
         }
     }
     CHECK(routes > 120 && used.size() == 4 && mismatch * 50 <= routes && worst < 1.5);
-    std::printf("composite quadrants PASS (%u routes, %u unreachable, %u reachability differences from whole-grid A*, %zu algorithms, worst cost / grid A* %.3f)\n",
+    std::printf("composite quadrants PASS (%u routes, %u unreachable, %u reachability differences from the whole grid, %zu regions, worst cost / whole grid %.3f)\n",
                 routes, unreach, mismatch, used.size(), worst);
 }
 
 void links() {
     Quad Q(9);
-    // wall off column 40..41 fully: the JPS quadrant's east side is reachable from the west only through the link
+    // wall off column 40..41 fully: the second quadrant's east side is reachable from the west only through the link
     for (uint32_t y = 0; y < 48; ++y) { Q.g.cost[y * 64 + 40] = 0; Q.g.cost[y * 64 + 41] = 0; }
     Q.g.cost[5 * 64 + 5] = 1; Q.g.cost[5 * 64 + 50] = 1; Q.g.cost[10 * 64 + 8] = 1; Q.g.cost[10 * 64 + 55] = 1;
     { GridSource src(Q.g); Q.mesh.markDirty(0, 0, 63, 47); CHECK(Q.mesh.refresh(src)); }
@@ -148,7 +148,7 @@ void dirtyRegion() {
     }
     for (auto& [a, b] : qs) Q.p.findPath(a, b);   // fill the cache
     const size_t cached = Q.p.cachedLegs();
-    for (uint32_t y = 2; y < 22; ++y) Q.g.cost[y * 64 + 44] = 0;   // edit inside region 1 (JPS)
+    for (uint32_t y = 2; y < 22; ++y) Q.g.cost[y * 64 + 44] = 0;   // edit inside region 1
     Q.p.markDirty(1);
     Q.p.setTransitions(Q.transitions());
     Quad F(4);

@@ -180,39 +180,4 @@ int mapDown(const MapLand& l, int cell, uint32_t cost, const std::array<uint32_t
     return nemi_fdg_map_down(Numbers(l, {size, -1, -1, {}, {}}, {}), bytes(l.steps), numbers(l.beside), cell, int64_t(cost), items(std::span(around)), bytes(room));
 }
 
-namespace {
-MapTable tableOf(const fl_arr_int& row) {
-    MapTable t;
-    const size_t nodes = size_t(row.ptr[0]);
-    t.first.assign(row.ptr + 1, row.ptr + 2 + nodes);
-    for (int64_t i = int64_t(nodes) + 2; i < row.len; i += 2) t.steps.push_back({uint32_t(row.ptr[i]), uint32_t(row.ptr[i + 1])});
-    return t;
-}
-
-MapTable table(int kind, const MapLand& l, const MapBody& b, const MapTiles& t, const MapDoors& d, int tile) {
-    const ThreadMemory memory;
-    return tableOf(nemi_fdg_map_table(kind, Numbers(l, b, {}), bytes(l.steps), bytes(b.room), bytes(b.taken), numbers(l.beside), numbers(t.of), numbers(t.parts), numbers(d.at),
-                                      numbers(d.data), tile));
-}
-} // namespace
-
-MapTable mapCellTable(const MapLand& l, const MapBody& b) { return table(0, l, b, {}, MapDoors(), 0); }
-MapTable mapTileTable(const MapLand& l, const MapTiles& t, int tile) { return table(1, l, {}, t, MapDoors(), tile); }
-MapTable mapBackTable(const MapLand& l, const MapTiles& t, int tile, int size, std::span<const uint8_t> room) { return table(2, l, {size, -1, -1, room, {}}, t, MapDoors(), tile); }
-MapTable mapDoorTable(const MapLand& l, const MapTiles& t, const MapDoors& d) { return table(3, l, {}, t, d, 0); }
-
-MapRouteTable mapRouteTable(const MapLand& l, const MapTiles& t, const MapDoors& d, const MapAim& a, int body, int start, int goal) {
-    const ThreadMemory memory;
-    const std::array<int32_t, 4> ask{t.first[size_t(body)], t.first[size_t(body) + 1], start, goal};
-    const auto call = [&](int kind) {
-        return CALL(map_route_table)(kind, Numbers(l, {}, a), bytes(l.steps), numbers(l.beside), numbers(t.of), numbers(t.parts), numbers(d.at), numbers(d.data), items(l.middles),
-                                     items(std::span(a.through)), numbers(ask));
-    };
-    MapRouteTable out;
-    out.table = tableOf(call(4));
-    const fl_arr_int cells = call(5);
-    for (int64_t i = 0; i < cells.len; i += 2) { out.cells.push_back(cells.ptr[i]); out.guess.push_back(uint32_t(cells.ptr[i + 1])); }
-    return out;
-}
-
 } // namespace nemi::fledge

@@ -20,42 +20,19 @@ public:
     // The full geometry and motion binding are still validated by attach().
     static std::optional<Ids> planIds(const Json& doc,uint32_t feature,
                                       uint64_t first,uint64_t last){
-        if(!first||first>last||last>UINT32_MAX||
-           doc["format"].str()!="aiverse-lift-collision-layout"||
-           !doc["schema"].isNumber()||doc["schema"].numberLiteral()!="1"||
-           !doc["synthetic"].boolean())return {};
+        if(!first||first>last||last>UINT32_MAX)return {};
         const auto layout=BuildingLiftAuthoredLayout::read(doc["motion"],feature);
         if(!layout)return {};
-        Controller controller;
-        if(!layout->initialize(controller))return {};
-        const auto frame=layout->project(controller);
-        if(!frame)return {};
-        const auto& rows=doc["boxes"];
-        if(!rows.isArray()||rows.size()!=frame->nodes.size())return {};
-        std::map<std::string,size_t> counts;
+        const auto boxes=readBoxes(doc,*layout);
+        if(!boxes)return {};
         size_t total=0;
-        try{
-            for(const auto& row:rows.items()){
-                auto id=row["id"].str();
-                const auto& boxes=row["boundsMm"];
-                if(id.empty()||id.size()>96||!boxes.isArray()||!boxes.size()||
-                   boxes.size()>4096-total||!counts.emplace(id,boxes.size()).second)return {};
-                total+=boxes.size();
-                for(const auto& box:boxes.items()){
-                    if(!box.isArray()||box.size()!=6)return {};
-                    std::array<Real,6> b;
-                    for(size_t i=0;i<6;++i)b[i]=Real::fromRatio(integer(box[i]),1000);
-                    if(!valid({{b[0],b[1],b[2]},{b[3],b[4],b[5]}}))return {};
-                }
-            }
-        }catch(const std::invalid_argument&){return {};}
+        for(const auto& [id,local]:*boxes)total+=local.size();
         if(total>last-first+1)return {};
-        for(const auto& node:frame->nodes)if(!counts.contains(node.id))return {};
         Ids result;
-        for(const auto& [id,count]:counts){
+        for(const auto& [id,local]:*boxes){
             auto& slice=result[id];
-            slice.reserve(count);
-            for(size_t i=0;i<count;++i)slice.push_back(uint32_t(first++));
+            slice.reserve(local.size());
+            for(size_t i=0;i<local.size();++i)slice.push_back(uint32_t(first++));
         }
         return result;
     }
@@ -76,33 +53,12 @@ public:
                 const Controller& controller,const Ids& ids,const Dirty& dirty){
         if(spatial_||faulted_||!dirty)return false;
         auto layout=BuildingLiftAuthoredLayout::read(doc["motion"],feature);
-        if(doc["format"].str()!="aiverse-lift-collision-layout"||
-           !doc["schema"].isNumber()||doc["schema"].numberLiteral()!="1"||
-           !doc["synthetic"].boolean()||!layout)return false;
+        if(!layout)return false;
         auto frame=layout->project(controller);
         if(!frame)return false;
-        LocalBoxes boxes;
-        try{
-            const auto& nodes=doc["boxes"];
-            if(!nodes.isArray()||nodes.size()!=frame->nodes.size())return false;
-            size_t total=0;
-            for(const auto& row:nodes.items()){
-                auto id=row["id"].str();
-                const auto& values=row["boundsMm"];
-                if(id.empty()||id.size()>96||!values.isArray()||!values.size()||
-                   values.size()>4096-total||boxes.contains(id))return false;
-                total+=values.size();
-                auto& local=boxes[id];
-                for(const auto& value:values.items()){
-                    if(!value.isArray()||value.size()!=6)return false;
-                    std::array<Real,6> b;
-                    for(size_t i=0;i<6;++i)b[i]=Real::fromRatio(integer(value[i]),1000);
-                    world::Bounds bounds{{b[0],b[1],b[2]},{b[3],b[4],b[5]}};
-                    if(!valid(bounds))return false;
-                    local.push_back(bounds);
-                }
-            }
-        }catch(const std::invalid_argument&){return false;}
+        auto read=readBoxes(doc,*layout);
+        if(!read)return false;
+        auto& boxes=*read;
         if(ids.size()!=boxes.size())return false;
         std::map<uint32_t,world::Bounds> desired;
         if(!build(*frame,boxes,ids,desired))return false;
@@ -406,14 +362,8 @@ private:
         }
         return MotionCheck::Clear;
     }
-    static int64_t integer(const Json& j){
-        if(!j.isNumber())throw std::invalid_argument("expected millimetre integer");
-        const auto& s=j.numberLiteral();int64_t x=0;
-        const auto r=std::from_chars(s.data(),s.data()+s.size(),x);
-        if(r.ec!=std::errc{}||r.ptr!=s.data()+s.size()||x<-100000000||x>100000000)
-            throw std::invalid_argument("millimetre limit");
-        return x;
-    }
+    // The boxes of every part of the layout around its origin; none for a wrong document. engine/fledge/lift_layout.fdg
+    static std::optional<LocalBoxes> readBoxes(const Json& doc,const BuildingLiftAuthoredLayout& layout);
     // A rigid rider translation: the same delta on both corners. Exact in the deterministic mode; in the float mode
     // (min + dy) - min and (max + dy) - max differ by rounding, so they agree within a nanometre.
     static bool sameDelta(Real a,Real b){

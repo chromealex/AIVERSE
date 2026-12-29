@@ -33,7 +33,7 @@ limit, write down what exactly it lacks.
 | Curves, sweep, loft and lathe of the modeling library | `engine/fledge/curves.fdg` | C++ of `libraries/modeling` |
 | Plain shapes, modifiers and collision fits of the modeling library | `engine/fledge/shapes.fdg` | C++ of `libraries/modeling` |
 | Smooth subdivision and bevels of convex meshes | `engine/fledge/rounding.fdg` | C++ of `libraries/modeling` |
-| Delaunay triangulations in the plane and in space, exact signs | `engine/fledge/delaunay.fdg`, `exact.fdg` | C++ of `engine/spatial` |
+| Delaunay triangulations in the plane and in space, exact signs | package `geometry` (`delaunay`, `exact`) | C++ of `engine/spatial` |
 | Sphere of nearly equal cells, steps between the cells of a sphere | `engine/fledge/geodesic.fdg` | C++ of `engine/spatial/SphereTopology.h` |
 | Generators of houses, rooms, stairs, fences, trees, bushes and rocks | `engine/fledge/generators.fdg`, `buildings.fdg`, `plants.fdg`, `model_text.fdg` | C++ of `libraries/modeling` |
 | Silhouettes of pictures: clean masks, outlines, turned profiles | `engine/fledge/silhouettes.fdg` | C++ of `libraries/modeling` |
@@ -130,7 +130,8 @@ So that the work of two areas does not meet in one file, each area has its own:
 - `docs/fledge/<area>.md`: its table of parts, its measurements and its differences from the C++.
 - `docs/features/fledge-<area>.json`: its manifest. `docs/agent-handoffs/fledge-<area>-<stage>.md`: its handoffs.
 
-`engine/fledge/generated` belongs to nobody. A stage brings it along; when two meet there, Git keeps one side and reports a conflict:
+`engine/fledge/generated` belongs to nobody. A stage brings it along; where two meet in one unit, Git keeps one side and reports a conflict. Make
+the files again after every merge, also without a conflict, as the header and `nemi_fdg.c` have something of all areas:
 
 ```sh
 git fetch origin claude/project-thread-85kgdi && git merge FETCH_HEAD
@@ -147,6 +148,10 @@ sessions first, as every one of them has to make the generated files again.
   next to it. `fledge.toml` and `fledge.lock` pin the packages.
 - `engine/fledge/generated` holds the C that the compiler makes from it. It is committed, so building the engine needs
   no Fledge compiler. Do not edit it.
+- That C is in units, one for each area: `nemi_fdg_<area>.c` has what the exports of `exports/<area>.fdg` need, `nemi_fdg_base.c` those of
+  `nemi_fdg.fdg`, and `nemi_fdg.c` the state of the runtime that all share (`tools/fledge/units.py`). They are compiled side by side, and a change of one
+  area changes and compiles only its own unit, and the small `nemi_fdg.c`. A change of a module that several areas use changes the units of them.
+  Scripts that compile a few engine files by hand get all of it as one object from `tools/fledge/object.sh`.
 - C++ code does not call the C functions. It uses a small header next to them, such as `engine/fledge/MeshReduce.h`,
   which checks the input, copies the results and frees the memory of the thread.
 - A header or `.cpp` that includes something above the lowest tier lies in the folder that owns it: `engine/world/fledge/Rocks.h`,
@@ -200,6 +205,13 @@ fn open(out: fn(ptr, int), facts: ptr) -> fn(NetOp, long, long, ptr) -> long {
 The first one in the common library is a connection (messages in order, and snapshots of which the newest counts). On Linux with gcc, two sides and one
 tick each: with nothing to say 0.065 microseconds instead of 0.160 with the old C++, a message of 60 bytes 0.33 instead of 0.35, 20,000 bytes 5.0 instead of 17.3. It lands with the
 compiler that has Fledge 103.
+
+### Functions of the system
+
+A library that the system may not have, or that only one system has, needs no C++: `engine/net/fledge/native.fdg` looks for it while the program runs
+and calls its functions with numbers and addresses (`tls_openssl.fdg`, `tls_schannel.fdg`). A struct of C is then an array of `long`, whose layout a test
+holds against the header (`tests/fledge/tls_layout.cpp`). Take a result that is an `int` in C through `small`: the rest of it is undefined. Floats
+and variadic functions cannot go this way.
 
 ## Numbers of the simulation
 

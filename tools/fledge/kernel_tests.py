@@ -19,6 +19,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+HOSTS = ROOT / "engine/fledge"
 KERNELS = ROOT / "engine/compute/shaders"
 TESTS = ROOT / "tests/fledge/kernels"
 
@@ -38,7 +39,7 @@ def main():
     failed = False
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
-        for path in [*KERNELS.glob("*.fdg"), *TESTS.glob("fledge.*")]:
+        for path in [*HOSTS.glob("*.fdg"), *KERNELS.glob("*.fdg"), *TESTS.glob("fledge.*")]:  # a kernel wins over a module of its name
             shutil.copy(path, folder)
         for name, path in sources.items():
             shutil.copy(path, folder / (f"{name}_test.fdg" if name in tests else path.name))

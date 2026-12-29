@@ -1,0 +1,173 @@
+// How the files of buildings are read: objects with known keys, numbers with limits, and one text for the first thing that is wrong. After that the
+// rest is still read, but what comes out is of no use.
+use game_data as data
+use game_rows as doc
+use house_kit
+
+struct Reader {
+	doc: doc.Doc
+	exact: bool // numbers of the simulation are fixed point numbers
+	materials: {str: int}
+	wrong: str // the first fault
+}
+
+// An object of the file and where it stands.
+struct Place { o: doc.Object, path: str }
+
+fn reader(d: doc.Doc, exact: bool) -> Reader = Reader { doc: d, exact, materials: {}, wrong: "" }
+
+fn say(r: Reader, what: str) { if r.wrong=="" { r.wrong = what } }
+
+fn has(p: Place, key: str) -> bool = doc.get(p.o, key).row>=0
+
+fn at(p: Place, key: str) -> doc.At = doc.get(p.o, key)
+
+fn kind(r: Reader, v: doc.At) -> int = doc.kind_of(r.doc, v)
+
+fn is_number(r: Reader, v: doc.At) -> bool = kind(r, v)==data.NUMBER
+
+fn is_text(r: Reader, v: doc.At) -> bool = kind(r, v)==data.TEXT
+
+fn word(r: Reader, v: doc.At) -> str = doc.word(r.doc, v, "")
+
+// An object. With `known` keys no others may stand in it.
+fn place(r: Reader, v: doc.At, path: str, known: [str]) -> Place {
+	if kind(r, v)!=data.OBJECT { say(r, path+": expected object") }
+	let p = Place { o: doc.object_of(r.doc, v), path }
+	if len(known)==0 { return p }
+	var next = 0 // most files have their keys in the usual order
+	for row in p.o.names {
+		var tries = 0
+		while tries<len(known)&&!doc.says(r.doc, row, known[next]) {
+			tries++
+			next = next+1<len(known) ? next+1 : 0
+		}
+		if tries==len(known) { say(r, path+": unknown key '"+doc.text_of(r.doc, row)+"'") }
+	}
+	return p
+}
+
+fn below(r: Reader, p: Place, key: str, known: [str]) -> Place = place(r, at(p, key), p.path+"."+key, known)
+
+// The items of a list of `count`, or of any length with -1; `what` it should have been otherwise.
+fn items(r: Reader, p: Place, key: str, count: int, what: str) -> [doc.At] {
+	let v = at(p, key)
+	let ok = kind(r, v)==data.LIST&&(count<0||doc.size_of(r.doc, v)==count)
+	if !ok { say(r, p.path+"."+key+": expected "+what) }
+	return ok ? doc.list_of(r.doc, v) : []
+}
+
+// A decimal number as the simulation reads it: a fixed point number has steps of 1/65536.
+fn decimal(r: Reader, v: doc.At) -> f64 {
+	let x = r.doc.rows[v.row]
+	let text = r.doc.text
+	var i = x.from
+	let minus = i<x.to&&text[i]=='-'
+	if i<x.to&&(minus||text[i]=='+') { i++ }
+	var digits = 0
+	var whole: long = 0
+	var big = 0.0
+	while i<x.to&&text[i]>='0'&&text[i]<='9' {
+		let d = int(text[i])-'0'
+		if whole<=140737488355327 { whole = whole*10+d }
+		big = big*10.0+f64(d)
+		digits++
+		i++
+	}
+	var part: long = 0
+	var scale: long = 1
+	let most: long = r.exact ? 1000000000 : 100000000000000000
+	if i<x.to&&text[i]=='.' {
+		i++
+		while i<x.to&&text[i]>='0'&&text[i]<='9' {
+			if scale<most {
+				part = part*10+(int(text[i])-'0')
+				scale *= 10
+			}
+			digits++
+			i++
+		}
+	}
+	let steps = r.exact ? (part*65536+scale/2)/scale : 0
+	if i!=x.to||digits==0||r.exact&&whole>(9223372036854775807-steps)>>16 {
+		say(r, "number '"+doc.text_of(r.doc, v.row)+"' is not a plain decimal (exponents are not allowed in game data)")
+		return 0.0
+	}
+	let size = r.exact ? f64(whole*65536+steps)/65536.0 : big+f64(part)/f64(scale)
+	return minus&&(size!=0.0||!r.exact) ? -size : size // a fixed point number has no -0
+}
+
+// A number of the simulation at `path`.
+fn number_at(r: Reader, v: doc.At, path: str) -> f64 {
+	if is_number(r, v) { return decimal(r, v) }
+	say(r, path+": expected number")
+	return 0.0
+}
+
+fn size_at(r: Reader, v: doc.At, path: str) -> f32 = f32(number_at(r, v, path))
+
+fn size(r: Reader, p: Place, key: str, now: f32) -> f32 {
+	let v = at(p, key)
+	if is_number(r, v) { return f32(decimal(r, v)) }
+	if v.row>=0 { say(r, p.path+"."+key+": expected number") }
+	return now
+}
+
+fn flag(r: Reader, p: Place, key: str, now: bool) -> bool {
+	let v = at(p, key)
+	if v.row<0 { return now }
+	if kind(r, v)!=data.TRUTH { say(r, p.path+"."+key+": expected boolean") }
+	return doc.flag(r.doc, v, now)
+}
+
+// A number, or the lowest and the highest one.
+fn range_at(r: Reader, v: doc.At, path, what: str) -> house_kit.StyleRange {
+	if is_number(r, v) {
+		let x = f32(decimal(r, v))
+		return house_kit.StyleRange { lo: x, hi: x }
+	}
+	let list = doc.list_of(r.doc, v)
+	if len(list)!=2 {
+		say(r, path+": expected number or [min, max]"+what)
+		return house_kit.StyleRange { lo: 0.0, hi: 0.0 }
+	}
+	let lo = size_at(r, list[0], path+"[0]")
+	let hi = size_at(r, list[1], path+"[1]")
+	if hi<lo { say(r, path+": max below min") }
+	return house_kit.StyleRange { lo, hi }
+}
+
+fn range(r: Reader, p: Place, key: str, now: house_kit.StyleRange) -> house_kit.StyleRange {
+	let v = at(p, key)
+	return v.row<0 ? now : range_at(r, v, p.path+"."+key, "")
+}
+
+// The number of a material of the style, -1 without one.
+fn material(r: Reader, p: Place, key: str) -> int {
+	let v = at(p, key)
+	if v.row<0 { return -1 }
+	let name = word(r, v)
+	let found = get(r.materials, name, -1)
+	if found<0 { say(r, p.path+"."+key+": unknown material '"+name+"'") }
+	return found
+}
+
+// Which of the words stands there: `now` without one; anything else is wrong as `fault` says.
+fn choice(r: Reader, p: Place, key: str, words: [str], now: int, fault: str) -> int {
+	let v = at(p, key)
+	if v.row<0 { return now }
+	if is_text(r, v) { for i in 0..len(words) { if doc.says(r.doc, v.row, words[i]) { return i } } }
+	say(r, p.path+"."+key+": "+fault)
+	return max(now, 0)
+}
+
+// Limits that allow for the steps of fixed point numbers.
+fn within(v, low, high: f32) -> bool = v>=low-1.0/65536.0&&v<=high+1.0/65536.0
+
+// A whole number from `low` to `high`, however it is written.
+fn whole(r: Reader, v: doc.At, low, high: f64, fault: str) -> int {
+	let x = doc.number(r.doc, v)
+	if is_number(r, v)&&x>=low&&x<=high&&floor(x)==x { return int(x) }
+	say(r, fault)
+	return 0
+}

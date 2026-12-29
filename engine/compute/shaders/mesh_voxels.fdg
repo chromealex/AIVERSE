@@ -1,4 +1,4 @@
-// A closed mesh as a grid of full and empty cells (engine/spatial/ConvexDecomposition.h, GpuMeshVoxelizer.h). A thread has a
+// A closed mesh as a grid of full and empty cells (geometry/parts of the Fledge package on the CPU). A thread has a
 // column of cells along z: it takes the triangles that own the middle of the column and counts the crossings above each cell.
 // All of it is exact whole numbers, so the CPU gets the same.
 use wide

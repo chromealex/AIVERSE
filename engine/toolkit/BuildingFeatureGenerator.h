@@ -6,7 +6,6 @@
 
 #include "BuildingStructure.h"
 #include "BuildingStructureGraph.h"
-#include "archon/buildings/FunctionalRecipeReader.h"
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -36,11 +35,9 @@ struct FunctionalBuildingResult {
     }
 };
 
-// Portable JSON recipe reader facade (delegates to archon::FunctionalRecipeReader).
-inline FunctionalBuildingRecipe readFunctionalBuildingRecipe(
-    const Json& json, const std::string& path = "building.features") {
-    return archon::FunctionalRecipeReader::read(json, path);
-}
+// Reads and checks a portable recipe (engine/fledge/recipe_file.fdg).
+FunctionalBuildingRecipe readFunctionalBuildingRecipe(
+    const Json& json, const std::string& path = "building.features");
 
 // Presentation, collision and anchors of a building with rooms (engine/fledge/house_feature.fdg).
 FunctionalBuildingResult generateFunctionalBuilding(

@@ -29,3 +29,19 @@ Metal, WebAssembly, MSVC, macOS, iOS, Android and the whole suite.
 
 Still C++ in `engine/toolkit`: pictures of surfaces and signs (`BuildingSurfacePattern.h`), lifts and ways in buildings (`BuildingCirculationRuntime.h`), the JSON
 readers of styles, recipes and specs, the caches.
+
+## Second stage: surfaces, signs, lifts, ways
+
+- `house_surface.fdg` makes the heights of a pattern once for a picture (the C++ made them anew for each neighbour), `house_sign.fdg` writes signs.
+- `building_lift.fdg` has the rules of a lift, `building_route.fdg` the way through rooms. `BuildingLiftController` keeps the cabin in its ECS component.
+- `tests/fledge/building_lifts.cpp` has the digests of the C++. 2416 pictures of random arguments were equal byte for byte.
+- Linux/gcc: 18 of 18 CTests of buildings passed (`ctest -R "fledge_houses|building"`). Not run: the whole suite, other systems.
+- `BuildingRouteExecutor.h` and the caches are still C++.
+
+## Third stage: files of styles, recipes, bridges
+
+- A file crosses as the rows of its `Json` (`JsonRows`). `file_kit.fdg` keeps the first fault and reads on, `style_file.fdg` and `recipe_file.fdg` read,
+  `house_rows.fdg` writes the result as the row that the generators also take. `HouseFiles.cpp` is the shell, `HouseRows.h` has the rows for both shells.
+- 215200 comparisons with the C++ on the files of `engine/assets`, whole and spoiled at random: same results and same texts of faults, except for bridge
+  numbers too big for any whole number type (31 cases). `tests/fledge/house_files.cpp` has the digests for both numeric modes.
+- Linux/gcc: 29 of 29 built CTests of buildings and bridges passed (`ctest -R "fledge_house|building|bridge"`); `vivid_motionweave_bridge` was not built.

@@ -10,7 +10,7 @@ Owner: render. Branch `claude/project-thread-nbcijd`, target `6.0.0`. After docs
 - `graph_plan.fdg`: how long values are needed, which places one shader makes, stores, the order of passes, what has to run again, names of results.
 - `macro_fields.fdg`: the settings of fine structure; it works with `engine/render/shaders/macro_morph.fdg` itself (four `float` types were written
   out there, the shaders made of it are the same).
-- C++ that is left: `engine/render/graph/TextureGraph.cpp` and `engine/fledge/{GraphPlan,TextureGraphKernels}.cpp` hand the numbers over.
+- C++ that is left: `engine/render/graph/TextureGraph.cpp` and `engine/render/fledge/{GraphPlan,TextureGraphKernels}.cpp` hand the numbers over.
   `TextureGraphCustomCompute.h` is gone; its cases are in the tests of `texture_formulas.fdg` and in tests/fledge/texture_graphs.cpp.
 - Next: the rays of MACRO to the ground (`MacroSurfaceRay*.h`), which still write shader text in C++, then the passes of the renderer.
 

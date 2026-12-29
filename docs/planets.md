@@ -178,7 +178,7 @@ Face order and basis (cubemap convention). A face point is `n + u * s' + v * t'`
 | fog per body | `GameCore::cellVision(sim, player, body, face, x, y)` (0/1/2), or `GameState::vision[player][surface->gridCell(body, face, x, y)]` |
 | place players / objects (generator, map JSON) | `"at": {"body", "face", "x", "y"}` on entities / players' `start` / waves (`GameCore::mapPos`); fields per face |
 | sphere paths (fair starts) | `MapGrid::findPath(fromPos, toPos, layer, out, maxNodes)` (HPA\* on big bodies; raw cells: `sphereCellPath(s, g, layer, hpa, cells)`) with positions from `Surface::cellCenter(gridCell(...))` or `anchor(b) + facePoint(...)`; after `Simulation::setup`, the module's `state(sim).grid` |
-| cube-sphere maths | `spatial::CubeSphere` (`engine/spatial/CubeSphere.h`, SPATIUM): cells, dirs, seams, `offset`, corners; GPU `GpuCubeSphere.h`; points on a sphere `SphereIndex.h`; any sphere grid through `SphereTopology.h` (cube-sphere default, `GeodesicSphere` alternative) |
+| cube-sphere maths | `spatial::CubeSphere` (`engine/spatial/CubeSphere.h`, SPATIUM): cells, dirs, seams, `offset`, corners; GPU `GpuCubeSphere.h`; points on a sphere: `groups` of `engine/fledge/space_rows.fdg` with the kernel `sphere_index.fdg`; any sphere grid through `SphereTopology.h` (cube-sphere default, `GeodesicSphere` alternative) |
 
 ## 4. Terrain generation (agent-terrain-gen)
 

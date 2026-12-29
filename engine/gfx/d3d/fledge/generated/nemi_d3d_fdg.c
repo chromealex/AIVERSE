@@ -17451,7 +17451,7 @@ if (__builtin_expect((int32_t)v7 != v7, 0)) tn_panic(17, 67109194, v7, 4);
 f_draw(v0, t639, v6, ((int32_t)v7), 1);
 break;
 }
-case INT64_C(7):
+case INT64_C(8):
 {
 int32_t t640 = f_low(v6);
 int32_t t641 = f_high(v6);
@@ -17460,7 +17460,7 @@ int32_t t643 = f_high(v7);
 f_viewport(v0, t640, t641, t642, t643);
 break;
 }
-case INT64_C(8):
+case INT64_C(9):
 {
 int32_t t644 = f_low(v6);
 int32_t t645 = f_high(v6);
@@ -17469,18 +17469,18 @@ int32_t t647 = f_high(v7);
 f_scissor(v0, ((int64_t)t644), ((int64_t)t645), ((int64_t)t646), ((int64_t)t647));
 break;
 }
-case INT64_C(9):
+case INT64_C(10):
 {
 void * t648 = f_ptr_at(v1, ((INT64_C(3) * ((int64_t)v3)) + INT64_C(1)));
 f_begin_pass(v0, t648);
 break;
 }
-case INT64_C(10):
+case INT64_C(11):
 {
 f_end_pass(v0);
 break;
 }
-case INT64_C(12):
+case INT64_C(13):
 {
 int32_t t649 = f_low(v6);
 int32_t t650 = f_high(v6);

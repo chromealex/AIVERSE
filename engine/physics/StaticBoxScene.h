@@ -1,6 +1,8 @@
 #pragma once
 #include "engine/physics/Scene.h"
 #include "engine/physics/StaticBoxBatch.h"
+#include <algorithm>
+#include <cmath>
 
 namespace nemi::physics {
 // Adapter to the existing optional NEMI::physics target; creates one

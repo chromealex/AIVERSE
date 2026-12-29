@@ -1,0 +1,721 @@
+// The ground of a map as the view shows it (docs/terrain.md): its height from the cells, the colours of the cells and the triangles of its squares.
+// Only for the picture; the rules of a game never read it. The heights are those of engine/view/game/GameTerrainSurface.h.
+//
+// GPU-TWIN: exempt, made once when a piece of the map changes.
+use math
+
+const UNIT: f32 = 0.0625 // of a height
+const APRON: f32 = -0.05 // the height of the ground around the map
+
+// Bits of a cell
+const WALK = 1
+const WATER = 2
+const NO_BUILD = 4
+const RAMP = 8
+const ROCK = 16
+
+// Kinds of cells
+const GRASS = 0
+const SAND = 1
+const PACKED = 2
+const PLATE = 3
+const BLOCKED = 4
+const LAKEBED = 5
+const SHALLOWS = 6
+const DUG = 7
+
+// `corner` is empty for a map of levels, `raised` is the height of a level. `dig` tells the cells that others draw as blocks, empty if nobody does.
+struct Ground {
+	w, h: int
+	flags: [u8]
+	level: [i8]
+	height: [i16]
+	dig: [u8]
+	corner: [i16]
+	raised: f32
+}
+
+value struct GroundPoint {
+	x, y, z, nx, ny, nz: f32
+	rgba: u32
+	coarse, spare: f32 // `coarse`: its height one step coarser
+}
+
+value struct GroundTint {
+	r, g, b: f32
+}
+
+value struct Dir {
+	x, y, z: f32
+}
+
+// Points and triangles, as far as they are filled.
+struct Sheet {
+	points: [GroundPoint]
+	corners: [u32]
+	n, m: int
+}
+
+fn is_dug(g: Ground, i: int) -> bool = len(g.dig)>0&&g.dig[i]!=0
+
+fn inside(g: Ground, x, y: int) -> bool = x>=0&&y>=0&&x<g.w&&y<g.h
+
+fn cell(g: Ground, x, y: int) -> int = min(max(y, 0), g.h-1)*g.w+min(max(x, 0), g.w-1)
+
+fn kind(flags: int, dug: bool) -> int {
+	if flags&WALK==0&&flags&WATER!=0 { return LAKEBED }
+	if dug { return DUG }
+	if flags&WALK==0 { return BLOCKED }
+	if flags&ROCK!=0 { return PLATE }
+	if flags&RAMP!=0 { return PACKED }
+	if flags&WATER!=0 { return SHALLOWS }
+	return flags&NO_BUILD!=0 ? SAND : GRASS
+}
+
+// The ground of a cell without its level: water lies lower, rock that stops you higher.
+fn fine(g: Ground, i: int) -> f32 {
+	let h = f32(g.height[i])*UNIT
+	let f = int(g.flags[i])
+	if f&WALK!=0||is_dug(g, i) { return h }
+	return h+(f&WATER!=0 ? -0.45 : 0.9)
+}
+
+// Maps of levels: the height of a cell at one of its corners (cx, cy: 0 or 1), the mean of the cells there on the same level.
+// Corners of a ramp rise to higher ground that they touch.
+fn at_corner(g: Ground, x, y, cx, cy: int) -> f32 {
+	let i = cell(g, x, y)
+	let mine = int(g.level[i])
+	let ramp = int(g.flags[i])&RAMP!=0
+	var sum: f32 = 0.0
+	var count: f32 = 0.0
+	var highest = mine
+	for ny in max(y+cy-1, 0)..min(y+cy+1, g.h) {
+		for nx in max(x+cx-1, 0)..min(x+cx+1, g.w) {
+			let n = ny*g.w+nx
+			let level = int(g.level[n])
+			let other = int(g.flags[n])&RAMP!=0
+			if level==mine||(ramp&&other&&abs(level-mine)<=1) {
+				sum += fine(g, n)
+				count += 1.0
+			}
+			if !other { highest = max(highest, level) }
+		}
+	}
+	let h = (count>0.0 ? sum/count : fine(g, i))+f32(mine)*g.raised
+	return ramp&&highest>mine ? h+f32(highest-mine)*g.raised : h
+}
+
+fn corner(g: Ground, x, y: int) -> f32 = f32(g.corner[min(max(y, 0), g.h)*(g.w+1)+min(max(x, 0), g.w)])*UNIT
+
+// One height for a corner of the grid, also of a map of levels: the mean of the cells there.
+fn grid_corner(g: Ground, x, y: int) -> f32 {
+	if len(g.corner)>0 { return corner(g, x, y) }
+	var sum: f32 = 0.0
+	var count: f32 = 0.0
+	for cy in max(y-1, 0)..min(y+1, g.h) {
+		for cx in max(x-1, 0)..min(x+1, g.w) {
+			sum += at_corner(g, cx, cy, x-cx, y-cy)
+			count += 1.0
+		}
+	}
+	return count>0.0 ? sum/count : 0.0
+}
+
+// Inside a square that is cut from its first to its last corner.
+fn between(h00, h10, h01, h11, x, z: f32) -> f32 {
+	if x>=z { return h00+(h10-h00)*x+(h11-h10)*z }
+	return h00+(h11-h01)*x+(h01-h00)*z
+}
+
+fn below(x: f32) -> int { // the whole number that is not above x
+	let i = int(x)
+	return f32(i)>x ? i-1 : i
+}
+
+fn _on_corners(g: Ground, x0, z0: f32) -> f32 {
+	let x = min(max(x0, 0.0), f32(g.w))
+	let z = min(max(z0, 0.0), f32(g.h))
+	let cx = min(int(x), g.w-1)
+	let cz = min(int(z), g.h-1)
+	return between(corner(g, cx, cz), corner(g, cx+1, cz), corner(g, cx, cz+1), corner(g, cx+1, cz+1), x-f32(cx), z-f32(cz))
+}
+
+// Maps of levels: flat in each cell, ramps rise to their highest neighbour.
+fn on_levels(g: Ground, x, z: f32) -> f32 {
+	let cx = min(max(below(x), 0), g.w-1)
+	let cz = min(max(below(z), 0), g.h-1)
+	let i = cz*g.w+cx
+	let mine = int(g.level[i])
+	let h = f32(g.height[i])*UNIT+f32(mine)*g.raised
+	if int(g.flags[i])&RAMP==0 { return h }
+	let fx = x-f32(cx)
+	let fz = z-f32(cz)
+	var best = mine
+	var t: f32 = 0.5
+	if cx+1<g.w&&int(g.level[i+1])>best {
+		best = int(g.level[i+1])
+		t = fx
+	}
+	if cx>0&&int(g.level[i-1])>best {
+		best = int(g.level[i-1])
+		t = 1.0-fx
+	}
+	if cz+1<g.h&&int(g.level[i+g.w])>best {
+		best = int(g.level[i+g.w])
+		t = fz
+	}
+	if cz>0&&int(g.level[i-g.w])>best {
+		best = int(g.level[i-g.w])
+		t = 1.0-fz
+	}
+	return h+f32(best-mine)*g.raised*t
+}
+
+fn height(g: Ground, x, z: f32) -> f32 {
+	if g.w==0 { return 0.0 }
+	return len(g.corner)>0 ? _on_corners(g, x, z) : on_levels(g, x, z)
+}
+
+// A number from 0 to 1 for a cell.
+fn chance(x, y: int) -> f32 {
+	var h = (unchecked(x*73856093))^(unchecked(y*19349663))
+	h = h^((h>>13)&0x7ffff)
+	h = unchecked(h*0x5bd1e995)
+	return f32((h^((h>>15)&0x1ffff))&255)/255.0
+}
+
+// Colours of the kinds: red, green and blue, then 1 if the game has set it.
+fn colour(g: Ground, kinds: [f32], i, x, y: int) -> GroundTint {
+	let c = tint(kinds, kind(int(g.flags[i]), is_dug(g, i)), chance(x, y))
+	if len(g.corner)>0 { return c }
+	let s: f32 = 1.0+f32(g.level[i])*0.05 // higher levels are a bit brighter
+	return GroundTint { r: c.r*s, g: c.g*s, b: c.b*s }
+}
+
+// The colour of a cell of kind `k`; `n` from 0 to 1 makes neighbours differ a little.
+fn tint(kinds: [f32], k: int, n: f32) -> GroundTint {
+	if kinds[k*4+3]!=0.0 {
+		let s: f32 = 0.96+n*0.08
+		return GroundTint { r: kinds[k*4]*s, g: kinds[k*4+1]*s, b: kinds[k*4+2]*s }
+	}
+	var c = GroundTint { r: 0.0, g: 0.0, b: 0.0 }
+	if k==GRASS { c = GroundTint { r: 0.33+n*0.05, g: 0.52+n*0.06, b: 0.24+n*0.03 } }
+	else if k==LAKEBED { c = GroundTint { r: 0.32, g: 0.40, b: 0.30 } }
+	else if k==DUG { c = GroundTint { r: 0.46+n*0.04, g: 0.41+n*0.03, b: 0.34 } }
+	else if k==BLOCKED { c = GroundTint { r: 0.47+n*0.05, g: 0.45+n*0.05, b: 0.42 } }
+	else if k==PLATE { c = GroundTint { r: 0.56+n*0.04, g: 0.50+n*0.04, b: 0.44 } }
+	else if k==PACKED { c = GroundTint { r: 0.55+n*0.03, g: 0.50, b: 0.36 } }
+	else if k==SHALLOWS { c = GroundTint { r: 0.42, g: 0.55, b: 0.50 } }
+	else { c = GroundTint { r: 0.60+n*0.04, g: 0.52, b: 0.38 } }
+	return c
+}
+
+fn byte(v: f32) -> int = v<=0.0 ? 0 : v>=1.0 ? 255 : int(v*255.0+0.5)
+
+fn packed(c: GroundTint) -> int = byte(c.r)|byte(c.g)<<8|byte(c.b)<<16
+
+// The colours of the cells from x0, y0 to x1, y1.
+fn colours(g: Ground, kinds: [f32], x0, y0, x1, y1: int, out: [GroundTint]) {
+	var n = 0
+	for y in y0..y1 {
+		for x in x0..x1 {
+			out[n] = colour(g, kinds, y*g.w+x, x, y)
+			n += 1
+		}
+	}
+}
+
+fn _wall(x, y: int) -> long {
+	let n = chance(unchecked(x*3), unchecked(y*7))
+	return long(packed(GroundTint { r: 0.42+n*0.06, g: 0.38+n*0.05, b: 0.33+n*0.04 }))|0xff000000
+}
+
+const START: u64 = 1469598103934665603
+
+fn mixed(h, v: u64) -> u64 {
+	let a = unchecked((h^v)*1099511628211)
+	return a^a>>32
+}
+
+// A number for all that the triangles and colours of a piece depend on. It stays inside the program.
+fn mark(g: Ground, x0, y0, x1, y1: int) -> u64 {
+	var h = START
+	if len(g.corner)>0 {
+		for y in max(0, y0-1)..min(g.h, y1+1)+1 {
+			for x in max(0, x0-1)..min(g.w, x1+1)+1 { h = mixed(h, u64(int(g.corner[y*(g.w+1)+x])&0xffff)) }
+		}
+	}
+	for y in max(0, y0-2)..min(g.h, y1+2) {
+		for x in max(0, x0-2)..min(g.w, x1+2) {
+			let i = y*g.w+x
+			let v = int(g.flags[i])&(WALK|WATER|NO_BUILD|RAMP|ROCK)|(int(g.level[i])&255)<<8|(is_dug(g, i) ? 128 : 0)
+			h = mixed(h, u64(v)|u64(int(g.height[i])&0xffff)<<16)
+		}
+	}
+	return h
+}
+
+fn unit(x, y, z: f32) -> Dir {
+	let l = math.sqrt(x*x+y*y+z*z)
+	if l>1e-8 {
+		let s: f32 = 1.0/l
+		return Dir { x: x*s, y: y*s, z: z*s }
+	}
+	return Dir { x: 0.0, y: 1.0, z: 0.0 }
+}
+
+fn point(x, y, z: f32, n: Dir, rgba: long, coarse: f32) -> GroundPoint {
+	return GroundPoint { x: x, y: y, z: z, nx: n.x, ny: n.y, nz: n.z, rgba: rgba, coarse: coarse, spare: 0.0 }
+}
+
+fn _triangle(s: Sheet, a, b, c: int) {
+	s.corners[s.m] = a
+	s.corners[s.m+1] = b
+	s.corners[s.m+2] = c
+	s.m += 3
+}
+
+value struct Spot {
+	x, y, z: f32
+}
+
+fn _spot(x, y, z: f32) -> Spot = Spot { x: x, y: y, z: z }
+
+// Whether the triangle a, b, c shows its front to n.
+fn _is_front(a, b, c: Spot, n: Dir) -> bool {
+	let ux = b.x-a.x
+	let uy = b.y-a.y
+	let uz = b.z-a.z
+	let vx = c.x-a.x
+	let vy = c.y-a.y
+	let vz = c.z-a.z
+	return (uy*vz-uz*vy)*n.x+(uz*vx-ux*vz)*n.y+(ux*vy-uy*vx)*n.z>=0.0
+}
+
+// Two triangles with sharp edges.
+fn _quad(s: Sheet, a, b, c, d: Spot, n: Dir, ca, cb, cc, cd: long) {
+	let i = s.n
+	s.points[i] = point(a.x, a.y, a.z, n, ca, a.y)
+	s.points[i+1] = point(b.x, b.y, b.z, n, cb, b.y)
+	s.points[i+2] = point(c.x, c.y, c.z, n, cc, c.y)
+	s.points[i+3] = point(d.x, d.y, d.z, n, cd, d.y)
+	s.n += 4
+	if _is_front(a, c, b, n) { _triangle(s, i, i+2, i+1) } else { _triangle(s, i, i+1, i+2) }
+	if _is_front(b, c, d, n) { _triangle(s, i+1, i+2, i+3) } else { _triangle(s, i+1, i+3, i+2) }
+}
+
+fn _wall_quad(s: Sheet, a, b, c, d: Spot, n: Dir, rgba: long) { _quad(s, a, b, c, d, n, rgba, rgba, rgba, rgba) }
+
+fn _box(s: Sheet, box: [f32]) {
+	box[0] = 1e9
+	box[1] = 1e9
+	box[2] = 1e9
+	box[3] = -1e9
+	box[4] = -1e9
+	box[5] = -1e9
+	for i in 0..s.n {
+		let p = s.points[i]
+		box[0] = min(box[0], p.x)
+		box[1] = min(box[1], p.y)
+		box[2] = min(box[2], p.z)
+		box[3] = max(box[3], p.x)
+		box[4] = max(box[4], p.y)
+		box[5] = max(box[5], p.z)
+	}
+}
+
+fn _east() -> Dir = Dir { x: 1.0, y: 0.0, z: 0.0 }
+fn _west() -> Dir = Dir { x: -1.0, y: 0.0, z: 0.0 }
+fn _south() -> Dir = Dir { x: 0.0, y: 0.0, z: 1.0 }
+fn _north() -> Dir = Dir { x: 0.0, y: 0.0, z: -1.0 }
+
+// How many points and corners of triangles a piece of a map of levels has at most.
+fn levels_points(wide, high: int) -> int = 4*(3*wide*high+2*(wide+high))
+
+// A piece of a map of levels: a square for each cell with sharp edges, walls where neighbours do not meet, and walls down at the border of the map.
+// `box`: its lowest and highest point.
+fn levels(s: Sheet, g: Ground, kinds: [f32], x0, y0, x1, y1: int, box: [f32]) {
+	let ex = min(g.w, x1+1)
+	let ey = min(g.h, y1+1)
+	let wide = ex-x0
+	let tops: [f32] = array(wide*(ey-y0)*4, 0.0)
+	var t = 0
+	for y in y0..ey {
+		for x in x0..ex {
+			tops[t] = at_corner(g, x, y, 0, 0)
+			tops[t+1] = at_corner(g, x, y, 1, 0)
+			tops[t+2] = at_corner(g, x, y, 0, 1)
+			tops[t+3] = at_corner(g, x, y, 1, 1)
+			t += 4
+		}
+	}
+	let cx0 = max(0, x0-1)
+	let cy0 = max(0, y0-1)
+	let cx1 = min(g.w, x1+1)
+	let cy1 = min(g.h, y1+1)
+	let across = cx1-cx0
+	let cells: [GroundTint] = array(across*(cy1-cy0), GroundTint { r: 0.0, g: 0.0, b: 0.0 })
+	colours(g, kinds, cx0, cy0, cx1, cy1, cells)
+	for y in y0..y1 {
+		for x in x0..x1 {
+			let k = ((y-y0)*wide+x-x0)*4
+			let a = tops[k]
+			let b = tops[k+1]
+			let c = tops[k+2]
+			let d = tops[k+3]
+			let n = unit(a+c-(b+d), 2.0, a+b-(c+d))
+			let at = (y-cy0)*across+x-cx0
+			let l = f32(x)
+			let r = f32(x+1)
+			let f = f32(y)
+			let e = f32(y+1)
+			_quad(s, _spot(l, a, f), _spot(r, b, f), _spot(l, c, e), _spot(r, d, e), n, _shared(g, cells, at, across, x, y, 0, 0), _shared(g, cells, at, across, x, y, 1, 0), _shared(g, cells, at, across, x, y, 0, 1),
+				_shared(g, cells, at, across, x, y, 1, 1))
+		}
+	}
+	for y in y0..y1 {
+		for x in x0..x1 {
+			let k = ((y-y0)*wide+x-x0)*4
+			let z = f32(y)
+			let e = f32(y+1)
+			let l = f32(x)
+			let r = f32(x+1)
+			if x+1<g.w {
+				let ta = tops[k+1]
+				let tb = tops[k+3]
+				let ua = tops[k+4]
+				let ub = tops[k+6]
+				if abs(ta-ua)>0.05||abs(tb-ub)>0.05 {
+					if ta+tb>ua+ub { _wall_quad(s, _spot(r, ta, z), _spot(r, tb, e), _spot(r, ua, z), _spot(r, ub, e), _east(), _wall(x, y)) }
+					else { _wall_quad(s, _spot(r, ub, e), _spot(r, ua, z), _spot(r, tb, e), _spot(r, ta, z), _west(), _wall(x+1, y)) }
+				}
+			}
+			if y+1<g.h {
+				let ta = tops[k+2]
+				let tb = tops[k+3]
+				let ua = tops[k+wide*4]
+				let ub = tops[k+wide*4+1]
+				if abs(ta-ua)>0.05||abs(tb-ub)>0.05 {
+					if ta+tb>ua+ub { _wall_quad(s, _spot(r, tb, e), _spot(l, ta, e), _spot(r, ub, e), _spot(l, ua, e), _south(), _wall(x, y)) }
+					else { _wall_quad(s, _spot(l, ua, e), _spot(r, ub, e), _spot(l, ta, e), _spot(r, tb, e), _north(), _wall(x, y+1)) }
+				}
+			}
+		}
+	}
+	for x in x0..x1 {
+		let l = f32(x)
+		let r = f32(x+1)
+		if y0==0 {
+			let k = (x-x0)*4
+			if tops[k]>0.0||tops[k+1]>0.0 { _wall_quad(s, _spot(r, tops[k+1], 0.0), _spot(l, tops[k], 0.0), _spot(r, APRON, 0.0), _spot(l, APRON, 0.0), _north(), _wall(x, 0)) }
+		}
+		if y1==g.h {
+			let k = ((y1-1-y0)*wide+x-x0)*4
+			let e = f32(g.h)
+			if tops[k+2]>0.0||tops[k+3]>0.0 { _wall_quad(s, _spot(l, tops[k+2], e), _spot(r, tops[k+3], e), _spot(l, APRON, e), _spot(r, APRON, e), _south(), _wall(x, g.h-1)) }
+		}
+	}
+	for y in y0..y1 {
+		let z = f32(y)
+		let e = f32(y+1)
+		if x0==0 {
+			let k = (y-y0)*wide*4
+			if tops[k]>0.0||tops[k+2]>0.0 { _wall_quad(s, _spot(0.0, tops[k], z), _spot(0.0, tops[k+2], e), _spot(0.0, APRON, z), _spot(0.0, APRON, e), _west(), _wall(0, y)) }
+		}
+		if x1==g.w {
+			let k = ((y-y0)*wide+x1-1-x0)*4
+			let r = f32(g.w)
+			if tops[k+1]>0.0||tops[k+3]>0.0 { _wall_quad(s, _spot(r, tops[k+3], e), _spot(r, tops[k+1], z), _spot(r, APRON, e), _spot(r, APRON, z), _east(), _wall(g.w-1, y)) }
+		}
+	}
+	_box(s, box)
+}
+
+// The mean colour of the cells around a corner on the level of x, y, so that cliffs stay sharp. The upper byte tells which cells those are: the
+// shader adds what changes on them.
+fn _shared(g: Ground, cells: [GroundTint], at, across, x, y, cx, cy: int) -> long {
+	let mine = g.level[y*g.w+x]
+	var r: f32 = 0.0
+	var gr: f32 = 0.0
+	var b: f32 = 0.0
+	var count: f32 = 0.0
+	var mask = 0
+	for j in 0..2 {
+		let ny = y+cy-1+j
+		if ny<0||ny>=g.h { continue }
+		for i in 0..2 {
+			let nx = x+cx-1+i
+			if nx<0||nx>=g.w||g.level[ny*g.w+nx]!=mine { continue }
+			let c = cells[at+(cy-1+j)*across+cx-1+i]
+			r += c.r
+			gr += c.g
+			b += c.b
+			count += 1.0
+			mask = mask|1<<(i+2*j)
+		}
+	}
+	let part: f32 = 1.0/count // x, y itself is always one of them
+	return long(packed(GroundTint { r: r*part, g: gr*part, b: b*part }))|long(mask)<<24
+}
+
+// The places of the points along a side: every `step`, and the end.
+fn stations(from, to, step: int) -> int = (to-from+step-1)/step+1
+fn station(from, to, step, i: int) -> int = min(from+i*step, to)
+
+// Triangles of a grid of points, cut from the first to the last corner of each square.
+fn grid(s: Sheet, wide, high: int) { s.m = squares(s.corners, s.m, wide, high) }
+
+// The same into a list from `m` on; the place after them.
+fn squares(corners: [u32], from, wide, high: int) -> int {
+	var m = from
+	for j in 0..high-1 {
+		for i in 0..wide-1 {
+			let a = j*wide+i
+			corners[m] = a
+			corners[m+1] = a+wide+1
+			corners[m+2] = a+1
+			corners[m+3] = a
+			corners[m+4] = a+wide
+			corners[m+5] = a+wide+1
+			m += 6
+		}
+	}
+	return m
+}
+
+// Two triangles down from the edge from a to b, that show their front to `out`.
+fn _down(s: Sheet, a, b, c, d: GroundPoint, out: Dir) {
+	let i = s.n
+	s.points[i] = a
+	s.points[i+1] = b
+	s.points[i+2] = c
+	s.points[i+3] = d
+	s.n += 4
+	if (b.z-a.z)*out.x-(b.x-a.x)*out.z>=0.0 {
+		_triangle(s, i, i+2, i+1)
+		_triangle(s, i+1, i+2, i+3)
+	} else {
+		_triangle(s, i, i+1, i+2)
+		_triangle(s, i+1, i+3, i+2)
+	}
+}
+
+// A strip of ground below the edge between two points, over the cracks to a piece with other steps.
+fn _skirt(s: Sheet, a, b: int, out: Dir, deep: f32) {
+	let p = s.points[a]
+	let q = s.points[b]
+	var c = p
+	var d = q
+	c.y -= deep
+	d.y -= deep
+	c.coarse -= deep
+	d.coarse -= deep
+	_down(s, p, q, c, d, out)
+}
+
+// A wall from the edge between two points down to the ground around the map.
+fn _border(s: Sheet, xa, za, xb, zb, ha, hb: f32, out: Dir, rgba: long) {
+	_down(s, point(xa, ha, za, out, rgba, ha), point(xb, hb, zb, out, rgba, hb), point(xa, APRON, za, out, rgba, APRON), point(xb, APRON, zb, out, rgba, APRON), out)
+}
+
+fn heights_points(wide, high: int) -> int = wide*high+16*(wide+high)
+
+// The height between the points that a grid with twice the step has.
+fn _coarser(g: Ground, x, y, step: int) -> f32 {
+	let s = 2*step
+	let xa = x/s*s
+	let ya = y/s*s
+	if xa==x&&ya==y { return corner(g, x, y) }
+	let xb = min(xa+s, g.w)
+	let yb = min(ya+s, g.h)
+	let fx: f32 = xb>xa ? f32(x-xa)/f32(xb-xa) : 0.0
+	let fz: f32 = yb>ya ? f32(y-ya)/f32(yb-ya) : 0.0
+	return between(corner(g, xa, ya), corner(g, xb, ya), corner(g, xa, yb), corner(g, xb, yb), fx, fz)
+}
+
+// A piece of a map with heights at the corners, with a point for every `step` of them. The colours are those of the corners from x0, y0 to x1, y1
+// (`corner_colours`). `last`: nothing is coarser, `alone`: every piece has these steps. The box counts for a step of 1.
+fn heights(s: Sheet, g: Ground, tints: [u32], x0, y0, x1, y1, step: int, last, alone: bool, box: [f32]) {
+	let wide = stations(x0, x1, step)
+	let high = stations(y0, y1, step)
+	for j in 0..high {
+		let y = station(y0, y1, step, j)
+		for i in 0..wide {
+			let x = station(x0, x1, step, i)
+			let h = corner(g, x, y)
+			let n = unit(corner(g, x-1, y)-corner(g, x+1, y), 2.0, corner(g, x, y-1)-corner(g, x, y+1))
+			s.points[s.n] = point(f32(x), h, f32(y), n, tints[(y-y0)*(x1-x0+1)+x-x0], last ? h : _coarser(g, x, y, step))
+			s.n += 1
+		}
+	}
+	if step==1 { _box(s, box) }
+	grid(s, wide, high)
+	if !alone { skirts(s, wide, high, 0.3+0.25*f32(step)) }
+	for i in 0..wide-1 {
+		let xa = station(x0, x1, step, i)
+		let xb = station(x0, x1, step, i+1)
+		if y0==0 { _edge(s, g, xa, 0, xb, 0, _north(), xa, 0) }
+		if y1==g.h { _edge(s, g, xa, g.h, xb, g.h, _south(), xa, g.h-1) }
+	}
+	for j in 0..high-1 {
+		let ya = station(y0, y1, step, j)
+		let yb = station(y0, y1, step, j+1)
+		if x0==0 { _edge(s, g, 0, ya, 0, yb, _west(), 0, ya) }
+		if x1==g.w { _edge(s, g, g.w, ya, g.w, yb, _east(), g.w-1, ya) }
+	}
+}
+
+fn _edge(s: Sheet, g: Ground, xa, ya, xb, yb: int, out: Dir, cx, cy: int) {
+	let ha = corner(g, xa, ya)
+	let hb = corner(g, xb, yb)
+	if ha>0.0||hb>0.0 { _border(s, f32(xa), f32(ya), f32(xb), f32(yb), ha, hb, out, _wall(cx, cy)) }
+}
+
+// Skirts on all four sides of a grid of points.
+fn skirts(s: Sheet, wide, high: int, deep: f32) {
+	let below = (high-1)*wide
+	for i in 0..wide-1 {
+		_skirt(s, i, i+1, _north(), deep)
+		_skirt(s, below+i, below+i+1, _south(), deep)
+	}
+	for j in 0..high-1 {
+		_skirt(s, j*wide, (j+1)*wide, _west(), deep)
+		_skirt(s, j*wide+wide-1, (j+1)*wide+wide-1, _east(), deep)
+	}
+}
+
+// The same for a piece of which some sides are the border of the map: there the strips are walls that end at the ground around it.
+fn edges(s: Sheet, wide, high: int, deep: f32, west, north, east, south: bool) {
+	let below = (high-1)*wide
+	for i in 0..wide-1 {
+		_side(s, i, i+1, _north(), deep, north)
+		_side(s, below+i, below+i+1, _south(), deep, south)
+	}
+	for j in 0..high-1 {
+		_side(s, j*wide, (j+1)*wide, _west(), deep, west)
+		_side(s, j*wide+wide-1, (j+1)*wide+wide-1, _east(), deep, east)
+	}
+}
+
+fn _side(s: Sheet, a, b: int, out: Dir, deep: f32, border: bool) {
+	if !border {
+		_skirt(s, a, b, out, deep)
+		return
+	}
+	let p = s.points[a]
+	let q = s.points[b]
+	if p.y<=APRON+1e-3&&q.y<=APRON+1e-3 { return }
+	let rgba = long(packed(GroundTint { r: 0.42, g: 0.38, b: 0.33 }))|0xff000000
+	_down(s, point(p.x, p.y, p.z, out, rgba, p.coarse), point(q.x, q.y, q.z, out, rgba, q.coarse), point(p.x, APRON, p.z, out, rgba, APRON), point(q.x, APRON, q.z, out, rgba, APRON), out)
+}
+
+// For each corner from x0, y0 to x1, y1 the mean colour of the cells there, with a bit for each of them in the upper byte.
+fn corner_colours(g: Ground, kinds: [f32], x0, y0, x1, y1: int, out: [u32]) {
+	let cx0 = max(0, x0-1)
+	let cy0 = max(0, y0-1)
+	let cx1 = min(g.w, x1+1)
+	let cy1 = min(g.h, y1+1)
+	let across = cx1-cx0
+	let cells: [GroundTint] = array(across*(cy1-cy0), GroundTint { r: 0.0, g: 0.0, b: 0.0 })
+	colours(g, kinds, cx0, cy0, cx1, cy1, cells)
+	var n = 0
+	for y in y0..y1+1 {
+		for x in x0..x1+1 {
+			var r: f32 = 0.0
+			var gr: f32 = 0.0
+			var b: f32 = 0.0
+			var count: f32 = 0.0
+			var mask = 0
+			for k in 0..4 {
+				let nx = x-1+(k&1)
+				let ny = y-1+(k>>1)
+				if !inside(g, nx, ny) { continue }
+				let c = cells[(ny-cy0)*across+nx-cx0]
+				r += c.r
+				gr += c.g
+				b += c.b
+				count += 1.0
+				mask = mask|1<<k
+			}
+			let part: f32 = 1.0/count
+			out[n] = long(packed(GroundTint { r: r*part, g: gr*part, b: b*part }))|long(mask)<<24
+			n += 1
+		}
+	}
+}
+
+// The ground around the map, `far` cells wide.
+fn around(s: Sheet, w, h, far: f32) {
+	let tint = long(packed(GroundTint { r: 0.30, g: 0.45, b: 0.24 }))|0xff000000
+	_flat(s, -far, -far, w+far, 0.0, tint)
+	_flat(s, -far, h, w+far, h+far, tint)
+	_flat(s, -far, 0.0, 0.0, h, tint)
+	_flat(s, w, 0.0, w+far, h, tint)
+}
+
+fn _flat(s: Sheet, x0, z0, x1, z1: f32, rgba: long) {
+	let up = Dir { x: 0.0, y: 1.0, z: 0.0 }
+	let i = s.n
+	s.points[i] = point(x0, APRON, z0, up, rgba, APRON)
+	s.points[i+1] = point(x1, APRON, z0, up, rgba, APRON)
+	s.points[i+2] = point(x0, APRON, z1, up, rgba, APRON)
+	s.points[i+3] = point(x1, APRON, z1, up, rgba, APRON)
+	s.n += 4
+	_triangle(s, i, i+2, i+1)
+	_triangle(s, i+1, i+2, i+3)
+}
+
+fn _ground(w, h: int) -> Ground {
+	return Ground { w: w, h: h, flags: array(w*h, 1), level: array(w*h, 0), height: array(w*h, 0), dig: [], corner: [], raised: 1.5 }
+}
+
+fn _sheet(points: int) -> Sheet {
+	let none = point(0.0, 0.0, 0.0, _east(), 0, 0.0)
+	return Sheet { points: array(points, none), corners: array(points*6, 0), n: 0, m: 0 }
+}
+
+test "a cliff between two levels has one wall" {
+	let g = _ground(4, 2)
+	for i in [2, 3, 6, 7] { g.level[i] = 1 }
+	assert height(g, 0.5, 0.5)==0.0&&height(g, 2.5, 1.5)==1.5
+	let s = _sheet(levels_points(4, 2))
+	let box: [f32] = array(6, 0.0)
+	levels(s, g, array(32, 0.0), 0, 0, 4, 2, box)
+	// 8 tops, 2 walls at the cliff, and around the map 2 cells at the north and south and 2 at the east.
+	assert s.n==4*(8+2+2+2+2)&&s.m==s.n/4*6
+	assert box[1]==APRON&&box[4]==1.5
+}
+
+test "a ramp rises to the higher cell" {
+	let g = _ground(3, 1)
+	g.level[2] = 1
+	g.flags[1] = 9
+	assert height(g, 1.25, 0.5)==0.375
+	assert at_corner(g, 1, 0, 1, 0)==1.5&&at_corner(g, 1, 0, 0, 0)==0.0
+}
+
+test "a grid with a step of two meets the one with a step of one" {
+	let g = _ground(4, 4)
+	let corners: [i16] = array(25, 0)
+	for i in 0..25 { corners[i] = i*7%11 }
+	g.corner = corners
+	let tints: [u32] = array(25, 0)
+	corner_colours(g, array(32, 0.0), 0, 0, 4, 4, tints)
+	assert long(tints[0])>>24==8&&long(tints[12])>>24==15
+	let s = _sheet(heights_points(5, 5))
+	let box: [f32] = array(6, 0.0)
+	heights(s, g, tints, 0, 0, 4, 4, 1, false, false, box)
+	assert s.points[1].coarse==(corner(g, 0, 0)+corner(g, 2, 0))/2.0
+	assert s.points[2].coarse==s.points[2].y
+	assert box[3]==4.0
+}
+
+test "a change of one cell changes the mark of its piece" {
+	let g = _ground(40, 40)
+	let before = mark(g, 0, 0, 32, 32)
+	g.height[33] = 1
+	assert mark(g, 0, 0, 32, 32)!=before
+	let near = mark(g, 0, 0, 32, 32)
+	g.height[36] = 1
+	assert mark(g, 0, 0, 32, 32)==near
+}

@@ -1,5 +1,4 @@
-// Which cascades of the sun's shadow does a box throw a shadow into (engine/spatial/CascadedShadowCulling.h,
-// GpuCascadedShadowCull.h)?
+// Which cascades of the sun's shadow does a box throw a shadow into (engine/fledge/sun_parts.fdg)?
 
 const FAR = 3.4e38
 

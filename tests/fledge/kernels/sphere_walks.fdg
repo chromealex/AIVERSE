@@ -1,0 +1,286 @@
+// The kernels of engine/compute/shaders/sphere_lines.fdg and sphere_route.fdg that walk over a sphere, both kinds of cells, against
+// navigation/sphere and navigation/sphere_route on the CPU, and those of cube_sphere.fdg and geodesic_sphere.fdg that find the cell of a
+// direction. Prints some runs for the GPU.
+use cube_sphere
+use geodesic_sphere
+use navigation
+use navigation/flock
+use navigation/sphere
+use navigation/sphere_route
+use record
+use sphere_lines
+use sphere_route as route_kernels
+use words
+
+// A sphere as the kernels take it.
+struct _Rows {
+	centres, faces: [uvec4]
+	steps, first, beside: [u32]
+	warp: [uvec2]
+}
+
+fn _whole(v: long) -> uvec2 {
+	if v<0 { return uvec2(u32(v), 4294967295) }
+	return uvec2(u32(v), 0)
+}
+
+fn _three(p: sphere._Point, last: int) -> uvec4 = uvec4(u32(p.x), u32(p.y), u32(p.z), u32(last))
+
+fn _rows(s: sphere.Sphere) -> _Rows {
+	let n = sphere.cells(s)
+	let steps: [u32] = array(n+1, u32(0))
+	let beside: [u32] = []
+	for c in 0..n {
+		steps[c] = u32(len(steps))
+		for j in s._first[c]..s._first[c+1] {
+			let v: int = s._to[j]
+			push(beside, u32(v))
+			if s.grid.cost[v]==0||!sphere._passes(s, j) { continue }
+			let cost: long = (s._far[j]+1)*s.grid.cost[v]
+			push(steps, u32(v))
+			push(steps, u32(cost))
+		}
+	}
+	steps[n] = u32(len(steps))
+	return _Rows {
+		centres: map(s._center, p => _three(p, 0)), faces: map(range(0, len(s._faces)), i => _three(s._faces[i], s._starts[i])), steps: steps,
+		first: map(s._first, i => u32(i)), beside: beside, warp: map(s._edges, e => _whole(e))
+	}
+}
+
+fn _tell(r: _Rows) {
+	record.buffer("centres", r.centres)
+	record.buffer("faces", r.faces)
+	record.numbers("steps", r.steps)
+	record.numbers("first", r.first)
+	record.numbers("beside", r.beside)
+	let warp: [u32] = []
+	for w in r.warp {
+		push(warp, w.x)
+		push(warp, w.y)
+	}
+	record.numbers("warp", warp)
+}
+
+fn _blocked(s: sphere.Sphere, d: words.Dice, part: int) {
+	for c in 0..sphere.cells(s) {
+		let x = words.roll(d, 100)
+		s.grid.cost[c] = x<part ? 0 : 1+x%3
+	}
+}
+
+// Runs one of the two kernels of each file; the results of all of `n` walks.
+fn _run(s: sphere.Sphere, r: _Rows, n: int, lines: [uvec4], route: [u32], told: bool) -> [uvec4] {
+	let results: [uvec4] = array(n, uvec4(0))
+	let cube = len(s._edges)>0
+	let size: int = cube ? s.frequency : sphere.cells(s)
+	let step: int = int(s._shortest)
+	if len(route)>0 {
+		let p = route_kernels.Params { info: uvec4(u32(n), u32(len(route)-4*n), u32(step), 4), extra: uvec4(u32(size), 0, 0, 0) }
+		for i in 0..n {
+			let id = uvec3(u32(i), 0, 0)
+			if cube { route_kernels.walk_cube(id, route, r.steps, r.warp, results, p) } else { route_kernels.walk_geodesic(id, r.centres, route, r.steps, r.faces, r.first, r.beside, results, p) }
+		}
+		if told {
+			record.numbers("route", route)
+			record.numbers("results", array(4*n, u32(0)))
+			record.run(cube ? "sphere_route walkCube" : "sphere_route walkGeodesic", n, [p.info, p.extra], cube ? "route steps warp results" : "centres route steps faces first beside results")
+		}
+	} else {
+		let p = sphere_lines.Params { info: uvec4(u32(n), u32(size), u32(step), 4), extra: uvec4(16383, 0, 0, 0) }
+		for i in 0..n {
+			let id = uvec3(u32(i), 0, 0)
+			if cube { sphere_lines.line_cube(id, r.centres, lines, r.steps, r.warp, results, p) } else { sphere_lines.line_geodesic(id, r.centres, lines, r.steps, r.faces, r.first, r.beside, results, p) }
+		}
+		if told {
+			record.buffer("lines", lines)
+			record.numbers("results", array(4*n, u32(0)))
+			record.run(cube ? "sphere_lines lineCube" : "sphere_lines lineGeodesic", n, [p.info, p.extra], cube ? "centres lines steps warp results" : "centres lines steps faces first beside results")
+		}
+	}
+	if told { record.check("results", results) }
+	return results
+}
+
+fn _spheres() -> [sphere.Sphere] {
+	let out: [sphere.Sphere] = []
+	for n in [5, 8, 11] {
+		if let s = sphere.sphere(n) { push(out, s) }
+		if let s = sphere.cube(n) { push(out, s) }
+	}
+	return out
+}
+
+test "straight walks are those of the package" {
+	let d = words.Dice { x: 77 }
+	let all = _spheres()
+	assert len(all)==6
+	var clear = 0
+	for i in 0..len(all) {
+		let s = all[i]
+		_blocked(s, d, 6)
+		let r = _rows(s)
+		if i<2 { _tell(r) }
+		let lines: [uvec4] = []
+		while len(lines)<(i<2 ? 60 : 400) {
+			let a = words.roll(d, sphere.cells(s))
+			let b = words.roll(d, sphere.cells(s))
+			if s.grid.cost[a]!=0&&s.grid.cost[b]!=0 { push(lines, uvec4(u32(a), u32(b), 0, 0)) }
+		}
+		let results = _run(s, r, len(lines), lines, [], i<2)
+		for k in 0..len(lines) {
+			let w = sphere.walk(s, int(lines[k].x), int(lines[k].y))
+			let last = w.cells[len(w.cells)-1]
+			assert (results[k].x==1)==w.clear&&int(results[k].y)==last&&long(results[k].z)==w.cost&&int(results[k].w)==len(w.cells)-1
+			if w.clear { clear++ }
+		}
+	}
+	assert clear>300&&clear<1500
+}
+
+fn _add(out: [u32], x: f64) {
+	let w = _whole(long(floor(x*65536.0+0.5)))
+	push(out, w.x)
+	push(out, w.y)
+}
+
+fn _pieces(out: [u32], r: sphere_route.Route) {
+	for p in r._pieces {
+		for v in [p.a, p.b, p.c, p.normal] {
+			_add(out, v.x)
+			_add(out, v.y)
+			_add(out, v.z)
+		}
+		for x in [p.weight, p.from, p.to, p.start, p.length] { _add(out, x) }
+		let kind: int = p.kind
+		push(out, u32(kind))
+		push(out, u32(0))
+	}
+}
+
+test "round ways can be walked" {
+	let d = words.Dice { x: 78 }
+	let all = _spheres()
+	var walks = 0
+	var other = 0
+	for i in 0..len(all) {
+		let s = all[i]
+		_blocked(s, d, 12)
+		let r = _rows(s)
+		if i<2 { _tell(r) }
+		let out: [u32] = []
+		let ways: [u32] = []
+		let expected: [int] = []
+		for k in 0..(i<2 ? 8 : 60) {
+			let a = words.roll(d, sphere.cells(s))
+			let b = words.roll(d, sphere.cells(s))
+			if a==b { continue }
+			if let p = sphere.path(s, a, b, 100000) {
+				if !p.reached { continue }
+				let way = sphere_route.route(s, sphere.pull(s, p, 32), 0.1)
+				for w in [len(out)/36, len(way._pieces), a, b] { push(ways, u32(w)) }
+				_pieces(out, way)
+				push(expected, len(way.cells)-1)
+			}
+		}
+		for w in ways { push(out, w) }
+		let results = _run(s, r, len(expected), [], out, i<2)
+		for k in 0..len(expected) {
+			walks++
+			if results[k].x!=1||int(results[k].w)!=expected[k] { other++ }
+		}
+	}
+	// The kernel calculates with 65536ths, so a way that touches a corner of a cell can go through another one.
+	assert walks>150&&other*20<walks
+}
+
+test "places on round ways" {
+	let d = words.Dice { x: 79 }
+	let zero = uvec4(0, 0, 0, 0)
+	var turns = 0
+	var ends = 0
+	for s in _spheres() {
+		_blocked(s, d, 25)
+		for k in 0..6 {
+			let a = words.roll(d, sphere.cells(s))
+			let b = words.roll(d, sphere.cells(s))
+			if a==b { continue }
+			if let p = sphere.path(s, a, b, 100000) {
+				let way = sphere_route.route(s, sphere.pull(s, p, 32), 0.1)
+				if len(way._pieces)==0 { continue }
+				let route: [u32] = []
+				_pieces(route, way)
+				let total = int(way.length*65536.0+0.5)
+				let distances: [uvec4] = []
+				for i in 0..40 { push(distances, words.one(total/36*(i-1))) }
+				let q = route_kernels.Params { info: uvec4(40, u32(len(way._pieces)), 0, 0), extra: words.one(total) }
+				let out = array(160, zero)
+				for i in 0..40 {
+					route_kernels.places(uvec3(u32(i), 0, 0), route, distances, out, q)
+					let want = sphere_route.at(way, f64(total/36*(i-1))/65536.0)
+					let one = flock.vec(words.number(out[4*i].x, out[4*i].y), words.number(out[4*i].z, out[4*i].w), words.number(out[4*i+1].x, out[4*i+1].y))
+					let two = flock.vec(words.number(out[4*i+1].z, out[4*i+1].w), words.number(out[4*i+2].x, out[4*i+2].y), words.number(out[4*i+2].z, out[4*i+2].w))
+					// 3 of 1000: a heading comes from the corner of a turn, whose places are rounded to 65536ths.
+					assert(flock.length(one-want.direction)<0.001&&flock.length(two-want.heading)<0.003)
+					let state = int(out[4*i+3].y)
+					if i<36 { assert((state%2==1)==want.end) }
+					if state%2==1 { ends++ }
+					if state/2==1 { turns++ }
+				}
+				if k==0 {
+					record.numbers("route", route)
+					record.buffer("distances", distances)
+					record.buffer("results", array(160, zero))
+					record.run("sphere_route places", 40, [q.info, q.extra], "route distances results")
+					record.check("results", out)
+				}
+			}
+		}
+	}
+	assert(turns>50&&ends>30)
+}
+
+// Directions as whole 65536ths of any length.
+test "the cell of a direction" {
+	let d = words.Dice { x: 80 }
+	for s in _spheres() {
+		let r = _rows(s)
+		let n = 300
+		let rows: [uvec4] = []
+		let want: [int] = []
+		for i in 0..n {
+			let size = [50, 5000, 200000][i%3]
+			let x = words.roll(d, 2*size+1)-size
+			let y = i%11==0 ? 0 : words.roll(d, 2*size+1)-size
+			let z = i%13==0 ? 0 : words.roll(d, 2*size+1)-size
+			if x==0&&y==0&&z==0 { continue }
+			push(rows, words.pair(x, y))
+			push(rows, words.one(z))
+			push(want, sphere.cell_at(s, flock.vec(f64(x)/65536.0, f64(y)/65536.0, f64(z)/65536.0)))
+		}
+		let asked = len(want)
+		let out: [u32] = array(asked, u32(0))
+		let cube = len(s._edges)>0
+		let size: int = cube ? s.frequency : sphere.cells(s)
+		let info = uvec4(u32(asked), u32(size), 0, 0)
+		var other = 0
+		for i in 0..asked {
+			let id = uvec3(u32(i), 0, 0)
+			if cube {
+				cube_sphere.cells(id, rows, r.warp, out, cube_sphere.Params { info: info })
+			} else {
+				geodesic_sphere.cells(id, rows, r.centres, r.faces, r.first, r.beside, out, geodesic_sphere.Params { info: info })
+			}
+			if int(out[i])!=want[i] { other++ }
+		}
+		// On a border between two cells the package, which has more digits, may take the other one.
+		assert(other*50<=asked)
+		if s.frequency==8 {
+			_tell(r)
+			record.buffer("directions", rows)
+			record.numbers("cells", array(asked, u32(0)))
+			record.run(cube ? "cube_sphere cells" : "geodesic_sphere cells", asked, [info], cube ? "directions warp cells" : "directions centres faces first beside cells")
+			record.check_numbers("cells", out)
+		}
+	}
+}

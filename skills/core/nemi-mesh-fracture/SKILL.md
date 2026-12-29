@@ -23,7 +23,7 @@ Use this skill when a mesh has to fall into pieces or be cut while the game runs
 ## Limits
 
 - Float numbers for pictures and rigid bodies: do not give corners back to a simulation that has to be the same on every machine. Its own breaking is SHATTER (`docs/agents/destruction.md`).
-- Boxes that are turned to fit, convex hulls and convex parts are in `engine/spatial` (`OrientedBox.h`, `ConvexHull3.h`, `ConvexDecomposition.h`).
+- Boxes that are turned to fit, convex hulls and convex parts are in the package `geometry` of Fledge: `geometry/fit`, `geometry/hull`, `geometry/parts`.
 
 ## Check
 

@@ -1,0 +1,555 @@
+// The search of cell_search.fdg over tables of steps, on the CPU: against the searches over a map (map_ways.fdg, map_flow.fdg, with the
+// tables of map_tables.fdg) and over a sphere (navigation/sphere, with the tables of sphere_tables.fdg). For the sphere also
+// sphere_levels.fdg, which makes coarser spheres.
+use cell_search
+use collections
+use map_flow
+use map_steps
+use map_tables
+use map_ways
+use navigation
+use navigation/sphere
+use record
+use sphere_levels
+use sphere_tables
+use words
+
+const NONE: long = 4294967295
+
+fn _at(x: int) -> uvec3 = uvec3(u32(x), 0, 0)
+fn _word(x: long) -> u32 { return u32(x) }
+fn _four(a, b, c, d: long) -> uvec4 = uvec4(u32(a), u32(b), u32(c), u32(d))
+fn _blank(n: int) -> [u32] = array(n, u32(0))
+
+// ---- Searches ----
+
+struct Asked {
+	data: [u32]
+	rows: [uvec4]
+	nodes, room: int // the most of all searches
+}
+
+struct Found {
+	results: [uvec4]
+	cost, path: [u32]
+	nodes: int
+}
+
+fn _new() -> Asked = Asked { data: [], rows: [], nodes: 1, room: 1 }
+
+// Puts a table of map_tables.fdg behind the others: the kernel takes places in the whole buffer.
+fn _table(a: Asked, t: [int]) -> int {
+	let at = len(a.data)
+	let n = t[0]
+	for v in 0..n+1 { push(a.data, _word(at+n+1+2*t[1+v])) }
+	for i in n+2..len(t) { push(a.data, _word(t[i])) }
+	a.room = max(a.room, len(t)+n)
+	return at
+}
+
+fn _search(a: Asked, table, nodes: int, start, goal: long, most, how, arg: int) {
+	push(a.rows, _four(table, nodes, start, goal))
+	push(a.rows, _four(most, 0, how, arg))
+	push(a.rows, _four(0, 0, 0, 0))
+	a.nodes = max(a.nodes, nodes)
+}
+
+// From many cells with costs; no goal.
+fn _seeds(a: Asked, table, nodes: int, seeds: [long]) {
+	push(a.rows, _four(table, nodes, 0, NONE))
+	push(a.rows, _four(NONE, len(seeds), 0, 0))
+	push(a.rows, _four(len(a.data), 0, 0, 0))
+	for s in seeds {
+		push(a.data, _word(s>>32))
+		push(a.data, _word(s&NONE))
+	}
+	a.nodes = max(a.nodes, nodes)
+	a.room = max(a.room, len(seeds)+a.room)
+}
+
+fn _run(a: Asked, name: str) -> Found {
+	let n = len(a.rows)/3
+	let stride = 2*a.nodes
+	let scratch = _blank(stride*n)
+	let items = array(a.room*n, _four(0, 0, 0, 0))
+	let results = array(n, _four(0, 0, 0, 0))
+	let path = _blank(a.nodes*n)
+	let p = cell_search.Params { info: _four(n, stride, a.room, a.nodes), extra: _four(0, 0, 0, 0) }
+	for i in 0..n {
+		cell_search.search(_at(i), a.data, a.rows, scratch, items, results, path, p)
+		assert(int(results[i].w)==0)
+	}
+	if name!="" {
+		record.numbers($"data{name}", a.data)
+		record.buffer($"rows{name}", a.rows)
+		record.numbers($"scratch{name}", _blank(stride*n))
+		record.buffer($"items{name}", array(a.room*n, _four(0, 0, 0, 0)))
+		record.buffer($"results{name}", array(n, _four(0, 0, 0, 0)))
+		record.numbers($"path{name}", _blank(a.nodes*n))
+		record.run("cell_search search", n, [p.info, p.extra], $"data{name} rows{name} scratch{name} items{name} results{name} path{name}")
+		record.check($"results{name}", results)
+		record.check_numbers($"scratch{name}", scratch)
+		record.check_numbers($"path{name}", path)
+	}
+	return Found { results: results, cost: scratch, path: path, nodes: a.nodes }
+}
+
+fn _cost(f: Found, i, node: int) -> long = f.cost[2*f.nodes*i+node]
+fn _way(f: Found, i: int) -> [int] = map(range(0, int(f.results[i].z)), k => int(f.path[f.nodes*i+k]))
+
+fn _same(a, b: [int]) -> bool = len(a)==len(b)&&all(range(0, len(a)), i => a[i]==b[i])
+
+// ---- A map ----
+
+struct Scene {
+	tiles: map_ways.Tiles
+	doors: map_ways.Doors
+	open, room, taken: [u8]
+	round: bool
+}
+
+// Levels, ramps, closed cells, cells to avoid; `round` closes the map around its sides.
+fn _scene(d: words.Dice, width, height: int, round: bool) -> Scene {
+	let n = width*height
+	let open: [u8] = []
+	let ramp: [u8] = []
+	let room: [u8] = []
+	let taken: [u8] = []
+	let level: [i8] = array(n, 0)
+	for k in 0..n/90 {
+		let x0 = words.roll(d, width)
+		let y0 = words.roll(d, height)
+		let up = words.roll(d, 3)
+		let x1 = min(width, x0+3+words.roll(d, 9))
+		for y in y0..min(height, y0+3+words.roll(d, 9)) {
+			for x in x0..x1 { level[y*width+x] = up }
+		}
+	}
+	for c in 0..n {
+		push(open, words.roll(d, 100)<9 ? 0 : 1)
+		push(ramp, words.roll(d, 3)==0 ? 1 : 0)
+		push(room, words.roll(d, 4))
+		push(taken, words.roll(d, 100)<6 ? 1 : 0)
+	}
+	let beside: [int] = []
+	let of: [int] = []
+	let parts: [int] = []
+	if round {
+		for c in 0..n {
+			for way in 0..8 {
+				let x = (c%width+map_steps._right(way)+width)%width
+				let y = c/width+map_steps._down(way)
+				push(beside, y<0||y>=height ? -1 : y*width+x)
+			}
+		}
+		let across = (width+15)/16
+		for c in 0..n { push(of, c/width/16*across+c%width/16) }
+		for tile in 0..across*((height+15)/16) {
+			let x = tile%across*16
+			let y = tile/across*16
+			for v in [x, y, min(16, width-x), min(16, height-y)] { push(parts, v) }
+		}
+	}
+	let steps: [u8] = array(n, 0)
+	let ground = map_steps.Ground { width: width, height: height, beside: beside, open: open, level: level, ramp: ramp, by_level: true }
+	if round { map_steps.find_round_steps(ground, steps, []) } else { map_steps.find_steps(ground, steps, 0, 0, width-1, height-1) }
+	let t = map_ways.Tiles { land: map_steps.land(width, steps, beside), height: height, of: of, parts: parts }
+	let doors = map_ways.Doors { at: array(map_ways.count(t), 0), data: [] }
+	let all: [u8] = array(map_ways.count(t), 1)
+	let made = map_ways.rebuild(t, all)
+	var i = 0
+	while i<len(made) {
+		doors.at[made[i]] = len(doors.data)
+		for k in i+2..i+2+made[i+1] { push(doors.data, made[k]) }
+		i += 2+made[i+1]
+	}
+	return Scene { tiles: t, doors: doors, open: open, room: room, taken: taken, round: round }
+}
+
+fn _open(d: words.Dice, open: [u8]) -> int {
+	while true {
+		let c = words.roll(d, len(open))
+		if open[c]!=0 { return c }
+	}
+	return 0
+}
+
+fn _scenes() -> [Scene] {
+	let d = words.Dice { x: 400 }
+	return [_scene(d, 40, 33, false), _scene(d, 37, 40, true), _scene(d, 53, 42, false)]
+}
+
+test "ways of bodies over a map" {
+	let d = words.Dice { x: 401 }
+	var reached = 0
+	var near = 0
+	let scenes = _scenes()
+	for round in 0..3 {
+		let s = scenes[round]
+		let l = s.tiles.land
+		let n = len(s.open)
+		let a = _new()
+		let want: [map_ways.Search] = []
+		for i in 0..5 {
+			let from = _open(d, s.open)
+			let to = _open(d, s.open)
+			let most = i%6==1 ? 20+words.roll(d, 60) : 40000
+			let body = map_steps.Body { size: round, room: s.room, taken: i%2==0 ? s.taken : [], start: from, goal: to }
+			let aim = map_ways.Straight { width: l.width, x: to%l.width, y: to/l.width }
+			let marks = _blank(n)
+			let walk = map_ways.search(_blank(n), marks, array(n, -1), 1, from, to, most, aim)
+			let _ = map_ways.go_on(walk, l, body, aim, 1000000)
+			push(want, walk)
+			let table = _table(a, map_tables.cells(l, body))
+			if i%3==0 {
+				// The same guess from a table.
+				let at = len(a.data)
+				for c in 0..n { push(a.data, _word(map_ways.from(aim, c))) }
+				_search(a, table, n, from, to, most, 2, at)
+			} else {
+				_search(a, table, n, from, to, most, 1, l.width)
+			}
+		}
+		let f = _run(a, round==0 ? "1" : "")
+		for i in 0..5 {
+			assert(int(f.results[i].x)==(want[i].state==map_ways.FOUND ? 1 : 0))
+			assert(_same(_way(f, i), map_ways.cells(want[i])))
+			if want[i].state==map_ways.FOUND { reached++ } else { near++ }
+		}
+	}
+	assert(reached>5)
+	assert(near>0)
+}
+
+test "from door to door and over tiles" {
+	let d = words.Dice { x: 402 }
+	var pairs = 0
+	var routes = 0
+	for s in _scenes() {
+		let t = s.tiles
+		let w = t.land.width
+		let a = _new()
+		let who: [int] = []
+		for tile in 0..map_ways.count(t) {
+			if map_ways.doors(s.doors, tile)==0 { continue }
+			let table = map_tables.tile(t, tile)
+			let at = _table(a, table)
+			for i in 0..map_ways.doors(s.doors, tile) {
+				if i%4!=0 { continue }
+				_search(a, at, table[0], map_ways.inside(map_ways.part(t, tile), w, map_ways.door(s.doors, tile, i)), NONE, 100000, 0, 0)
+				push(who, tile)
+				push(who, i)
+			}
+		}
+		let f = _run(a, "")
+		for q in 0..len(who)/2 {
+			let tile = who[2*q]
+			for j in 0..map_ways.doors(s.doors, tile) {
+				let cost = _cost(f, q, map_ways.inside(map_ways.part(t, tile), w, map_ways.door(s.doors, tile, j)))
+				assert((cost==NONE ? -1 : cost)==long(map_ways.between(s.doors, tile, who[2*q+1], j)))
+				pairs++
+			}
+		}
+		for i in 0..5 {
+			let from = _open(d, s.open)
+			let to = _open(d, s.open)
+			if map_ways.tile_of(t, from)==map_ways.tile_of(t, to) { continue }
+			let aim = map_ways.Straight { width: w, x: to%w, y: to/w }
+			let end = map_ways.count(t)
+			let want = map_ways.over_tiles(t, s.doors, 0, end, from, to, aim)
+			let r = map_ways.route(t, s.doors, 0, end, from, to)
+			let table = map_tables.route(t, s.doors, r)
+			let n = table[0]
+			let one = _new()
+			let at = _table(one, table)
+			let guess = len(one.data)
+			let cells = map(range(0, n), id => map_ways.cell_of(s.doors, r, id, from, to))
+			for c in cells { push(one.data, _word(map_ways.from(aim, c))) }
+			_search(one, at, n, n-2, n-1, 1000000, 2, guess)
+			let g = _run(one, "")
+			assert(int(g.results[0].x)==(len(want)==0 ? 0 : 1))
+			if len(want)>0 {
+				assert(_same(map(_way(g, 0), id => cells[id]), want))
+				routes++
+			}
+		}
+	}
+	assert(pairs>500&&routes>10)
+}
+
+test "costs to goals and the way down" {
+	let d = words.Dice { x: 403 }
+	var downs = 0
+	let scenes = _scenes()
+	for round in 0..3 {
+		let s = scenes[round]
+		let t = s.tiles
+		let l = t.land
+		let n = len(s.open)
+		let goals = [_open(d, s.open), _open(d, s.open), _open(d, s.open)]
+		let seeds = map(goals, c => map_flow.by_cell(c, 0))
+		let want = map_flow.costs(t, -1, seeds, round, s.room)
+		let a = _new()
+		_seeds(a, _table(a, map_tables.back(t, -1, round, s.room)), n, seeds)
+		let f = _run(a, "")
+		for c in 0..n { assert(_cost(f, 0, c)==long(want[c])) }
+
+		let down = _new()
+		let table = map_tables.down(l, round, s.room)
+		let _ = _table(down, table)
+		let out = _blank(n)
+		let p = cell_search.Params { info: _four(n, 0, 0, 0), extra: _four(0, 0, 0, 0) }
+		for c in 0..n {
+			cell_search.descend(_at(c), down.data, want, out, p)
+			let around: [u32] = array(8, 0)
+			let place = array(8, -1)
+			var e = table[1+c]
+			for way in 0..8 {
+				if !map_steps.can(l, c, way) { continue }
+				place[way] = e
+				around[way] = want[map_steps.after(l, c, way)]
+				e++
+			}
+			let way = map_flow.down(l, c, want[c], around, round, s.room)
+			assert(long(out[c])==(way<0 ? NONE : long(place[way])))
+			if way>=0 { downs++ }
+		}
+		if round==1 {
+			record.numbers("table", down.data)
+			record.numbers("costs", want)
+			record.numbers("out", _blank(n))
+			record.run("cell_search descend", n, [p.info, p.extra], "table costs out")
+			record.check_numbers("out", out)
+		}
+
+		// First the doors, then the cells of each tile.
+		let base = map_ways.numbers(s.doors, 0, map_ways.count(t))
+		let known = base[len(base)-1]
+		let field = map_flow.Field { tiles: t, doors: s.doors, base: base, goals: goals, cost: array(known, u32(4294967295)), done: array(known, 0), open: collections.heap[long]() }
+		map_flow.start(field)
+		let near: [long] = []
+		for id in 0..known {
+			if long(field.cost[id])!=NONE { push(near, map_flow.by_cell(id, long(field.cost[id]))) }
+		}
+		let parts = _new()
+		let right: [[u32]] = []
+		for tile in 0..map_ways.count(t) {
+			let from = map_flow.seeds(field, tile)
+			if len(from)==0 { continue }
+			let part = map_ways.part(t, tile)
+			let inside = map(from, x => map_flow.by_cell(map_ways.inside(part, l.width, int(x>>32)), x&NONE))
+			let back = map_tables.back(t, tile, 0, [])
+			_seeds(parts, _table(parts, back), back[0], inside)
+			push(right, map_flow.costs(t, tile, from, 0, []))
+		}
+		let g = _run(parts, round==0 ? "2" : "")
+		for q in 0..len(right) {
+			for c in 0..len(right[q]) { assert(_cost(g, q, c)==long(right[q][c])) }
+		}
+		let between = _new()
+		_seeds(between, _table(between, map_tables.doors(t, s.doors)), known, near)
+		let h = _run(between, "")
+		for tile in 0..map_ways.count(t) { map_flow.settle(field, tile) }
+		for id in 0..known { assert(_cost(h, 0, id)==long(field.cost[id])) }
+	}
+	assert(downs>2000)
+}
+
+// ---- A sphere ----
+
+struct Globe {
+	frequency: int
+	cost: [u8]
+	links: [long]
+	s: sphere.Sphere
+}
+
+fn _globe(d: words.Dice, frequency, blocked, joins: int) -> Globe {
+	let cost: [u8] = []
+	for c in 0..10*frequency*frequency+2 { push(cost, words.roll(d, 100)<blocked ? 0 : 1+words.roll(d, 4)/3*words.roll(d, 4)) }
+	let links: [long] = []
+	for i in 0..joins {
+		let from = _open(d, cost)
+		var to = _open(d, cost)
+		while to==from { to = _open(d, cost) }
+		for v in [from, to, 50+words.roll(d, 60000), 1-i%2, 1, i%7==3 ? 0 : 1] { push(links, v) }
+	}
+	while true {
+		if let s = sphere_tables.sphere_of(frequency, cost, links) { return Globe { frequency: frequency, cost: cost, links: links, s: s } }
+	}
+}
+
+fn _add(a: Asked, rows: [u32]) -> int {
+	let at = len(a.data)
+	for w in rows { push(a.data, w) }
+	return at
+}
+
+fn _check(f: Found, i: int, p: sphere.Path) {
+	assert(int(f.results[i].x)==(p.reached ? 1 : 0)&&_same(_way(f, i), p.cells))
+	assert(_cost(f, i, p.cells[len(p.cells)-1])==p.cost)
+}
+
+test "ways over a sphere" {
+	let d = words.Dice { x: 404 }
+	var partly = 0
+	for round in 0..2 {
+		let g = _globe(d, 10, 12+13*round, 16*round)
+		let n = len(g.cost)
+		let a = _new()
+		let steps = sphere_tables.steps(sphere_tables.ALL, 0, g.frequency, g.cost, g.links)
+		let table = _add(a, steps)
+		a.room = len(steps)
+		let want: [sphere.Path] = []
+		for i in 0..16 {
+			let from = _open(d, g.cost)
+			let to = _open(d, g.cost)
+			let most = i%5==2 ? 10+words.roll(d, 80) : 1000000
+			_search(a, table, n, from, to, most, 2, _add(a, sphere_tables.bounds(0, g.frequency, g.cost, g.links, [to])))
+			if let p = sphere.path(g.s, from, to, most) { push(want, p) }
+		}
+		assert(len(want)==16)
+		let f = _run(a, round==1 ? "3" : "")
+		for i in 0..16 {
+			_check(f, i, want[i])
+			assert(int(f.results[i].y)==want[i].looked)
+			if !want[i].reached { partly++ }
+		}
+		for many in [1, 3, 5] {
+			let goals = filter(map(range(0, many), i => _open(d, g.cost)), c => c>=0)
+			let far = sphere.distances(g.s, goals)
+			let b = _new()
+			let back = sphere_tables.steps(sphere_tables.BACK, 0, g.frequency, g.cost, g.links)
+			b.room = len(back)
+			_seeds(b, _add(b, back), n, map(goals, c => map_flow.by_cell(c, 0)))
+			let h = _run(b, "")
+			let values: [u32] = []
+			for c in 0..n {
+				push(values, _word(_cost(h, 0, c)))
+				assert(_cost(h, 0, c)==(far[c]==navigation.INFINITE ? NONE : far[c]))
+			}
+			let out = _blank(n)
+			let p = cell_search.Params { info: _four(n, 0, 0, 0), extra: _four(0, 0, 0, 0) }
+			for c in 0..n {
+				cell_search.descend(_at(c), steps, values, out, p)
+				assert((long(out[c])==NONE ? -1 : int(steps[int(steps[0])+2*int(out[c])]))==sphere.next(g.s, far, c))
+			}
+		}
+	}
+	assert(partly>3)
+}
+
+// The cells of each row one after another, as sphere_levels.fdg takes lists.
+fn _lists(rows: [[int]]) -> [u32] {
+	let out: [u32] = []
+	var at = len(rows)+1
+	for row in rows {
+		push(out, _word(at))
+		at += len(row)
+	}
+	push(out, _word(at))
+	for row in rows {
+		for c in row { push(out, _word(c)) }
+	}
+	return out
+}
+
+test "far ways, first over a coarser sphere" {
+	let d = words.Dice { x: 405 }
+	var far = 0
+	for round in 0..2 {
+		let g = _globe(d, 28, 12+13*round, 16*round)
+		let n = len(g.cost)
+		let l = sphere.levels(g.s)
+		assert(len(l._coarse)==3)
+		let fine: [u32] = map(g.cost, c => _word(c))
+		for k in 0..3 {
+			let many = sphere.cells(l._coarse[k])
+			let rows: [[int]] = map(range(0, many), c => [])
+			for c in 0..n { push(rows[l._up[k][c]], c) }
+			let members = _lists(rows)
+			let out = _blank(many)
+			let info = _four(many, 0, 0, 0)
+			for c in 0..many { sphere_levels.aggregate(_at(c), members, fine, out, sphere_levels.Params { info: info }) }
+			for c in 0..many { assert(int(out[c])==int(l._coarse[k].grid.cost[c])) }
+			if round==0&&k==1 {
+				record.numbers("members", members)
+				record.numbers("fine", fine)
+				record.numbers("coarse", _blank(many))
+				record.run("sphere_levels aggregate", many, [info], "members fine coarse")
+				record.check_numbers("coarse", out)
+			}
+		}
+		let c = l._coarse[0]
+		let many = sphere.cells(c)
+		let up: [u32] = map(l._up[0], x => _word(x))
+		let rough = sphere_tables.steps(sphere_tables.ALL, 1, g.frequency, g.cost, g.links)
+		let steps = sphere_tables.steps(sphere_tables.ALL, 0, g.frequency, g.cost, g.links)
+		let beside = _lists(map(range(0, many), x => sphere.neighbours(c, x)))
+		for i in 0..6 {
+			let from = _open(d, g.cost)
+			let to = _open(d, g.cost)
+			let apart = sphere._distance(g.s._center[from], g.s._center[to])/g.s._shortest
+			// Only for these the package takes the first coarser sphere.
+			if apart<32||apart>=64 { continue }
+			let a = _new()
+			a.room = len(rough)
+			_search(a, _add(a, rough), many, l._up[0][from], l._up[0][to], 1000000, 2, _add(a, sphere_tables.bounds(1, g.frequency, g.cost, g.links, [l._up[0][to]])))
+			let way = _run(a, "")
+			if int(way.results[0].x)==0 { continue }
+			let marked = _blank(many)
+			for x in _way(way, 0) { marked[x] = 1 }
+			let wide = _blank(many)
+			let info = _four(many, 0, 0, 0)
+			for x in 0..many { sphere_levels.dilate(_at(x), beside, marked, wide, sphere_levels.Params { info: info }) }
+			let kept = _blank(len(steps))
+			let all = _four(n, 0, 0, 0)
+			for x in 0..n { sphere_levels.mask(_at(x), steps, up, wide, kept, sphere_levels.Params { info: all }) }
+			if far==0 {
+				record.numbers("beside", beside)
+				record.numbers("marked", marked)
+				record.numbers("wide", _blank(many))
+				record.run("sphere_levels dilate", many, [info], "beside marked wide")
+				record.check_numbers("wide", wide)
+			}
+			let b = _new()
+			b.room = len(steps)
+			_search(b, _add(b, kept), n, from, to, 1000000, 2, _add(b, sphere_tables.bounds(0, g.frequency, g.cost, g.links, [to])))
+			let f = _run(b, "")
+			if int(f.results[0].x)==0 { continue }
+			if let p = sphere.far_path(l, from, to, 1000000) { _check(f, 0, p) } else { assert(false) }
+			far++
+		}
+	}
+	assert(far>2)
+}
+
+test "steps that stay near a way" {
+	let d = words.Dice { x: 406 }
+	let g = _globe(d, 10, 12, 8)
+	let l = sphere.levels(g.s)
+	let n = len(g.cost)
+	let steps = sphere_tables.steps(sphere_tables.ALL, 0, g.frequency, g.cost, g.links)
+	let marked: [u32] = map(range(0, sphere.cells(l._coarse[0])), x => _word(words.roll(d, 2)))
+	let up: [u32] = map(l._up[0], x => _word(x))
+	let kept = _blank(len(steps))
+	let info = _four(n, 0, 0, 0)
+	for x in 0..n { sphere_levels.mask(_at(x), steps, up, marked, kept, sphere_levels.Params { info: info }) }
+	let near: fn(int) -> bool = x => int(marked[l._up[0][x]])==1
+	for x in 0..n {
+		assert(long(kept[x])==long(steps[x]))
+		for w in int(steps[x])..int(steps[x+1]) {
+			if (w-n-1)%2==1 {
+				assert(long(kept[w])==long(steps[w]))
+			} else {
+				assert(int(kept[w])==(near(x)&&near(int(steps[w])) ? int(steps[w]) : x))
+			}
+		}
+	}
+	record.numbers("steps", steps)
+	record.numbers("up", up)
+	record.numbers("near", marked)
+	record.numbers("kept", _blank(len(steps)))
+	record.run("sphere_levels mask", n, [info], "steps up near kept")
+	record.check_numbers("kept", kept)
+}

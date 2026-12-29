@@ -75,9 +75,10 @@ fn object_of(d: Doc, at: At) -> Object {
 
 fn get(o: Object, name: str) -> At {
 	let rows = o.doc.rows
+	let size = len(name)
 	for i in 0..len(o.names) {
 		let x = rows[o.names[i]]
-		if x.to-x.from==len(name)&&says(o.doc, o.names[i], name) { return o.values[i] }
+		if x.to-x.from==size&&(size==0||(x.count>0 ? o.doc.plain : o.doc.text)[x.from]==name[0])&&says(o.doc, o.names[i], name) { return o.values[i] }
 	}
 	return At { row: -1 }
 }

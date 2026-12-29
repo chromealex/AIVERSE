@@ -1,5 +1,6 @@
 // Pictures and drawing on a graphics device (gpu.fdg): textures, samplers, shaders, pipelines, passes, draws.
 use gpu
+use gpu_list
 
 // They go on after those of gpu.fdg.
 const CREATE_TEXTURE = 64
@@ -469,16 +470,16 @@ fn end_pass(g: gpu.Gpu) {
 
 // From the top left corner.
 fn viewport(g: gpu.Gpu, x, y, w, h: int) {
-	gpu.ask(g.door, VIEWPORT, gpu.pair(x, y), gpu.pair(w, h))
+	if !gpu_list.set(g.door, gpu_list.VIEWPORT, 0, gpu.pair(x, y), gpu.pair(w, h)) { gpu.ask(g.door, VIEWPORT, gpu.pair(x, y), gpu.pair(w, h)) }
 }
 
 // No width: everything again.
 fn scissor(g: gpu.Gpu, x, y, w, h: int) {
-	gpu.ask(g.door, SCISSOR, gpu.pair(x, y), gpu.pair(w, h))
+	if !gpu_list.set(g.door, gpu_list.SCISSOR, 0, gpu.pair(x, y), gpu.pair(w, h)) { gpu.ask(g.door, SCISSOR, gpu.pair(x, y), gpu.pair(w, h)) }
 }
 
 fn set_pipeline(g: gpu.Gpu, pipeline: int) {
-	gpu.ask(g.door, SET_PIPELINE, pipeline, 0)
+	if !gpu_list.act(g.door, gpu_list.PIPELINE, pipeline, 0, 0) { gpu.ask(g.door, SET_PIPELINE, pipeline, 0) }
 }
 
 // False if the pass cannot draw with it now.
@@ -487,15 +488,15 @@ fn set_pipeline_checked(g: gpu.Gpu, pipeline: int) -> bool {
 }
 
 fn set_vertices(g: gpu.Gpu, buffer: int, at: long) {
-	gpu.ask(g.door, SET_VERTICES, buffer, at)
+	if !gpu_list.set(g.door, gpu_list.VERTICES, buffer, at, 0) { gpu.ask(g.door, SET_VERTICES, buffer, at) }
 }
 
 fn set_indices(g: gpu.Gpu, buffer: int, at: long) {
-	gpu.ask(g.door, SET_INDICES, buffer, at)
+	if !gpu_list.set(g.door, gpu_list.INDICES, buffer, at, 0) { gpu.ask(g.door, SET_INDICES, buffer, at) }
 }
 
 fn set_texture(g: gpu.Gpu, slot, texture: int) {
-	gpu.ask(g.door, SET_TEXTURE, slot, texture)
+	if !gpu_list.texture(g.door, slot, texture) { gpu.ask(g.door, SET_TEXTURE, slot, texture) }
 }
 
 fn set_view(g: gpu.Gpu, slot, view, sampler: int) -> bool {
@@ -503,21 +504,23 @@ fn set_view(g: gpu.Gpu, slot, view, sampler: int) -> bool {
 }
 
 fn set_floats(g: gpu.Gpu, slot: int, data: [f32]) {
-	gpu.float_uniforms(g.door, SET_UNIFORMS, slot, data, 4*long(len(data)))
+	if !gpu_list.floats(g.door, slot, data) { gpu.float_uniforms(g.door, SET_UNIFORMS, slot, data, 4*long(len(data))) }
 }
 
 fn set_words(g: gpu.Gpu, slot: int, data: [u32]) {
-	gpu.word_uniforms(g.door, SET_UNIFORMS, slot, data, 4*long(len(data)))
+	if !gpu_list.words(g.door, slot, data) { gpu.word_uniforms(g.door, SET_UNIFORMS, slot, data, 4*long(len(data))) }
 }
 
 // ---- draws
 
 fn draw(g: gpu.Gpu, vertices, first: long) {
-	gpu.ask(g.door, DRAW, vertices, first)
+	if !gpu_list.act(g.door, gpu_list.DRAW, vertices, first&0xFFFFFFFF, 0) { gpu.ask(g.door, DRAW, vertices, first) }
 }
 
 fn draw_indexed(g: gpu.Gpu, count, first, base, instances: long) {
-	gpu.ask(g.door, DRAW_INDEXED, gpu.pair(count, instances), gpu.pair(first, base))
+	if !gpu_list.act(g.door, gpu_list.DRAW_INDEXED, count, gpu.pair(first, instances), base) {
+		gpu.ask(g.door, DRAW_INDEXED, gpu.pair(count, instances), gpu.pair(first, base))
+	}
 }
 
 // The same where the device adds `base` to what the vertex shader sees too.

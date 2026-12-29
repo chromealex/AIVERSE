@@ -336,6 +336,34 @@ fn rules[T: real.Real](n: [T], counts: [int]) -> Rules[T] = Rules {
 	radius: n[14], height: n[15]
 }
 
+// Writes what a style wants (window width, height, sill, spacing, door width, height, storey; `wants`: which of window, door and storey, fewest and
+// most floors) into the numbers of a house. False, and nothing changed, if such a house cannot be built.
+fn furnish[T: real.Real](n: [T], counts: [int], style: [T], wants: [int], one: T) -> bool {
+	var d = rules(n, counts)
+	d.floors = min(max(counts[0], wants[3]), wants[4])
+	if wants[0]!=0 {
+		d.window_width = style[0]
+		d.window_height = style[1]
+		d.sill = style[2]
+		d.spacing = style[3]
+	}
+	if wants[1]!=0 {
+		d.door_width = style[4]
+		d.door_height = style[5]
+	}
+	if wants[2]!=0 { d.storey = style[6] }
+	if !valid(d, one) { return false }
+	n[10] = d.spacing
+	n[9] = d.sill
+	n[8] = d.window_height
+	n[7] = d.window_width
+	n[6] = d.door_height
+	n[5] = d.door_width
+	n[2] = d.storey
+	counts[0] = d.floors
+	return true
+}
+
 fn _put[T: real.Real](out: [T], at: int, more: [T]) -> int {
 	for i in 0..len(more) { out[at+i] = more[i] }
 	return at+len(more)

@@ -109,9 +109,9 @@
     "docs/evidence/vivid-window-mac.json",
     "docs/evidence/vivid-window-mac.log.txt",
     "docs/features/coordinate-frames.json",
-    "engine/core/CoordinateFrames.h",
+    "engine/fledge/frames.fdg",
     "skills/core/nemi-math/SKILL.md",
-    "tests/coordinate_frames_test.cpp"
+    "tests/fledge/modules/frames_test.fdg"
   ],
   "traits": {
     "editable": false,
@@ -124,8 +124,8 @@
       "status": "pass",
       "note": "Calibrated four landmarks, mapped points and displacements, checked world identity and tick history.",
       "evidence": [
-        "engine/core/CoordinateFrames.h",
-        "tests/coordinate_frames_test.cpp",
+        "engine/fledge/frames.fdg",
+        "tests/fledge/modules/frames_test.fdg",
         "docs/evidence/inspector-mac.log.txt"
       ]
     },
@@ -133,15 +133,15 @@
       "status": "pass",
       "note": "No scene writer. Caller owns per-frame history. Derived matrices use shared Fixed math.",
       "evidence": [
-        "engine/core/CoordinateFrames.h"
+        "engine/fledge/frames.fdg"
       ]
     },
     "native_api": {
       "status": "pass",
       "note": "Frame::calibrate, aligned, toWorld, fromWorld, mapTo and History compiled in C++20.",
       "evidence": [
-        "engine/core/CoordinateFrames.h",
-        "tests/coordinate_frames_test.cpp",
+        "engine/fledge/frames.fdg",
+        "tests/fledge/modules/frames_test.fdg",
         "docs/evidence/inspector-mac.log.txt"
       ]
     },
@@ -172,8 +172,8 @@
       "status": "pass",
       "note": "Archive v1 restores full capacity, rejects truncations and malformed second records without overwriting state.",
       "evidence": [
-        "engine/core/CoordinateFrames.h",
-        "tests/coordinate_frames_test.cpp",
+        "engine/fledge/frames.fdg",
+        "tests/fledge/modules/frames_test.fdg",
         "docs/evidence/inspector-mac.log.txt"
       ]
     },
@@ -186,8 +186,8 @@
       "status": "pass",
       "note": "No allocation per mapping. Binary search over at most 4096 records. Full history round trip and capacity rejection exercised on CPU.",
       "evidence": [
-        "engine/core/CoordinateFrames.h",
-        "tests/coordinate_frames_test.cpp",
+        "engine/fledge/frames.fdg",
+        "tests/fledge/modules/frames_test.fdg",
         "docs/evidence/inspector-mac.log.txt"
       ]
     },
@@ -202,7 +202,7 @@
       "status": "pass",
       "note": "Reuses Fixed.cpp, FixedLinear, FixedMatrix, PhysicalUnits and Archive. Standalone CTest build without renderer.",
       "evidence": [
-        "engine/core/CoordinateFrames.h",
+        "engine/fledge/frames.fdg",
         "CMakeLists.txt",
         "docs/evidence/inspector-mac.log.txt"
       ]
@@ -219,14 +219,14 @@
       "note": "Device, object and anisotropic image examples tested with physical lengths and reflected axes.",
       "evidence": [
         "skills/core/nemi-math/SKILL.md",
-        "tests/coordinate_frames_test.cpp"
+        "tests/fledge/modules/frames_test.fdg"
       ]
     },
     "tests": {
       "status": "pass",
       "note": "Two filtered tests and optimized UBSan passed. Worst oblique sample error 5 Q16 steps in 289 trials. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration. Rechecked with Hospital Lab on macOS. Rechecked with the VIVID portrait update. Rechecked with the VIVID shape update. Rechecked with the VIVID skin update. Rechecked with the VIVID head library. Rechecked with the VIVID actor library. Rechecked with portrait material changes. Rechecked with the fitted hair archives. Rechecked with VIVID hair motion. Rechecked with VIVID skin detail. Rechecked with VIVID eyes and character transfer. Rechecked with VIVID portrait refinements. Rechecked with VIVID speech.",
       "evidence": [
-        "tests/coordinate_frames_test.cpp",
+        "tests/fledge/modules/frames_test.fdg",
         "docs/evidence/inspector-mac.log.txt",
         "docs/evidence/clinical-workspace-docs.log.txt",
         "docs/evidence/clinical-workspace-mac.log.txt",
@@ -294,7 +294,7 @@
       "note": "Documented unit landmarks, bounds, archive ownership and error tolerances.",
       "evidence": [
         "skills/core/nemi-math/SKILL.md",
-        "engine/core/CoordinateFrames.h"
+        "engine/fledge/frames.fdg"
       ]
     },
     "publishing": {
