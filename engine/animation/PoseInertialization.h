@@ -2,7 +2,7 @@
 // relative velocity and zero residual/velocity at the end of the transition.
 // The numbers are in engine/fledge/pose_change.fdg. Presentation-only: host provides source/target pose and optional velocities.
 #pragma once
-#include "engine/fledge/PoseChange.h"
+#include "engine/animation/fledge/PoseChange.h"
 #include <array>
 #include <algorithm>
 #include <cmath>

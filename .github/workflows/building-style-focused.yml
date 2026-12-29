@@ -53,7 +53,7 @@ jobs:
         run: |
           set -euo pipefail
           bash tools/fledge/object.sh /tmp/nemi_fdg.o
-          FLEDGE="engine/fledge/Digests.cpp /tmp/nemi_fdg.o"   # the PNG of the textures is written by Fledge
+          FLEDGE="engine/pack/fledge/Digests.cpp /tmp/nemi_fdg.o"   # the PNG of the textures is written by Fledge
           g++ -std=c++20 -O1 -Wno-misleading-indentation -I. -Ilibraries/include \
             tools/buildings/building_style_export.cpp engine/core/Fixed.cpp engine/data/Json.cpp $FLEDGE \
             -o /tmp/nemi_building_export
@@ -149,7 +149,7 @@ jobs:
         run: |
           set -euo pipefail
           bash tools/fledge/object.sh /tmp/nemi_fdg.o
-          FLEDGE="engine/fledge/Digests.cpp /tmp/nemi_fdg.o"   # the PNG of the textures is written by Fledge
+          FLEDGE="engine/pack/fledge/Digests.cpp /tmp/nemi_fdg.o"   # the PNG of the textures is written by Fledge
           FLAGS="-std=c++20 -O1 -Wall -Wextra -Werror -Wno-misleading-indentation -pedantic -I. -Ilibraries/include"
           g++ $FLAGS tests/libraries/building_tests.cpp engine/core/Fixed.cpp engine/data/Json.cpp $FLEDGE -o /tmp/nemi_building_tests
           g++ $FLAGS tests/libraries/building_style_tests.cpp engine/core/Fixed.cpp engine/data/Json.cpp $FLEDGE -o /tmp/nemi_building_style_tests
@@ -209,7 +209,7 @@ jobs:
           set -euo pipefail
           FLAGS="-std=c++20 -O1 -Wall -Wextra -Werror -Wno-misleading-indentation -pedantic -I. -Ilibraries/include"
           bash tools/fledge/object.sh /tmp/nemi_fdg.o
-          FLEDGE="engine/fledge/Digests.cpp /tmp/nemi_fdg.o"
+          FLEDGE="engine/pack/fledge/Digests.cpp /tmp/nemi_fdg.o"
           g++ $FLAGS tests/studio/BuildingGenerationTests.cpp apps/studio-native/StudioAssetCatalog.cpp \
             engine/core/Fixed.cpp engine/data/Json.cpp $FLEDGE -lsqlite3 \
             -o /tmp/nemi_studio_building_tests

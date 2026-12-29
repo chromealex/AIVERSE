@@ -1930,7 +1930,7 @@ fn _fight(s: tactics_turns.Scene, units: [tactics_turns.TacticsFighter], speeds:
 @export(nemi_fdg_job_finish) fn job_finish(list: [work_items.WorkItem], worker: long) -> bool = work_items.finish(list, worker)
 @export(nemi_fdg_job_release) fn job_release(list: [work_items.WorkItem], worker: long) { work_items.release(list, worker) }
 
-// Settlements: settlement.fdg, settlement_bot.fdg, settlement_files.fdg and power_grid.fdg for engine/fledge/Colony.h.
+// Settlements: settlement.fdg, settlement_bot.fdg, settlement_files.fdg and power_grid.fdg for engine/toolkit/fledge/Colony.h.
 fn _laws(config: settlement.SettleConfig, rest: long, needs: [settlement.SettleNeed], restores, meals: [long], trades: [settlement.SettleTrade], recipes: [settlement.SettleRecipe], plans: [settlement.SettlePlan], gathers: [settlement.SettleGather], hauls: [settlement.SettleHaul], dangers: [settlement.SettleDanger], pairs: [long]) -> settlement.Laws {
 	return settlement.Laws { c: config, rest, needs, restores, meals, trades, recipes, plans, gathers, hauls, dangers, pairs }
 }

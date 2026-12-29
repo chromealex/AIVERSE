@@ -7,7 +7,7 @@
 // simulation state. Root deltas are visual unless the host forwards them to its own motor.
 #pragma once
 #include "engine/animation/AnimationPlayback.h"
-#include "engine/fledge/Figures.h"
+#include "engine/animation/fledge/Figures.h"
 #include <algorithm>
 #include <cmath>
 #include <functional>

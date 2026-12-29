@@ -1,5 +1,5 @@
 // Export native starting definitions using the same codec as client/Studio.
-#include "engine/fledge/EffectGraph.h"
+#include "engine/fx/fledge/EffectGraph.h"
 #include "engine/fx/SpectraFunctionalAssetTypes.h"
 #include <fstream>
 #include <iostream>

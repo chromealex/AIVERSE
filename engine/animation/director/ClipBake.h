@@ -4,7 +4,7 @@
 // Shared by providers, the retarget operation and the editor bake path.
 #include "../../data/Json.h"
 #include "../../render/Animation.h"
-#include "engine/fledge/MotionDirector.h"
+#include "engine/animation/fledge/MotionDirector.h"
 #include <algorithm>
 #include <cmath>
 #include <cstddef>

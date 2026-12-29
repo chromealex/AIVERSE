@@ -16,7 +16,7 @@
 // their own policies. Pure function of (preset profile, seed, state):
 // deterministic, no clocks, no global state.
 #pragma once
-#include "engine/fledge/TreeLife.h"
+#include "engine/world/fledge/TreeLife.h"
 #include "engine/world/TerraWeaveArborMesh.h"
 #include "engine/world/TerraWeaveTreePresets.h"
 #include <algorithm>

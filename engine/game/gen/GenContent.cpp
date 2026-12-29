@@ -2,7 +2,7 @@
 // the template, engine/fledge/map_fill.fdg finds places for them, and the result is written to the map. Fairness is checked with the
 // engine's pathfinder. Integer / fixed only.
 #include "GenFledge.h"
-#include "engine/fledge/MapMake.h"
+#include "engine/game/fledge/MapMake.h"
 #include <cstdlib>
 #include <map>
 

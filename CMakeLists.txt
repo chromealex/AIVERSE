@@ -1489,7 +1489,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
 endif()
 
 # VOCE speech synthesis (presentation only): text -> phonemes -> prosody -> closed-form harmonic + noise renderer.
-# The code is Fledge (engine/fledge/Speech.cpp).
+# The code is Fledge (engine/audio/fledge/Speech.cpp).
 add_library(nemi_speech INTERFACE)
 target_include_directories(nemi_speech INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(nemi_speech INTERFACE cxx_std_20)

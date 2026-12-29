@@ -3,7 +3,7 @@
 #include "Face.h"
 #include "HumanAppearance.h"
 #include "engine/spatial/CenterCellClusters.h"
-#include "engine/fledge/RayTree.h"
+#include "engine/spatial/fledge/RayTree.h"
 #include <algorithm>
 #include <cctype>
 #include <regex>

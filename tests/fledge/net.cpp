@@ -1,4 +1,4 @@
-// Messages over a bad network and HTTP texts (engine/fledge/NetLink.cpp, NetWeb.cpp). The digest is that of the C++ that the Fledge code
+// Messages over a bad network and HTTP texts (engine/net/fledge/NetLink.cpp, NetWeb.cpp). The digest is that of the C++ that the Fledge code
 // took the place of.
 #include "engine/net/LatestChannel.h"
 #include "engine/net/PlainHttp.h"

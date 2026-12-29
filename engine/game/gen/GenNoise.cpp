@@ -1,7 +1,7 @@
 // The noise is in engine/fledge/map_noise.fdg.
 #include "GenNoise.h"
 #include "engine/core/HashPrimitives.h"
-#include "engine/fledge/MapMake.h"
+#include "engine/game/fledge/MapMake.h"
 
 namespace nemi::gen {
 using fledge::MapNoise;
