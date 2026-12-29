@@ -1,0 +1,69 @@
+use game/server_session as session
+use game_data as data
+use match_host as host
+use server_options as options
+
+fn _read(name:str) -> str! {
+	if name=="cfg" { return "{\"name\":\"custom\"}" }
+	fail("missing file")
+}
+fn _random(b:[u8]) {}
+fn _configured(config:data.Node,cfg:host.Settings,events:[str]) -> session.Extension! {
+	push(events,"configure")
+	cfg.name = data.text_in(config,"name","default")
+	return session.Extension {start:s=>_start(s,events),update:t=>push(events,"extension")}
+}
+fn _start(s:host.Server,events:[str]) -> ! {
+	push(events,"start")
+	if s.settings.name=="default" { fail("missing name") }
+}
+fn _listen(s:host.Server,events:[str]) -> session.Listeners! {
+	assert s.settings.judge!=none
+	push(events,"listen "+s.settings.name)
+	return session.Listeners {udp:12,web:13,secure:14,control:15,
+		fence:()=>push(events,"control"),update:t=>_update(s,t,events),close:()=>push(events,"close")}
+}
+fn _update(s:host.Server,t:long,events:[str]) {
+	push(events,"server")
+	host.update(s,t)
+}
+fn _open(ext:str,events,lines:[str],status:[int]) -> session.Session! {
+	let a = options.parse(["--extension",ext,"--battle-port","14","--hosted-only"],_read,_random)?
+	let factory = session.Factory {name:"test",configure:(d,c)=>_configured(d,c,events)}
+	return session.open(a,[factory],_read,"build",99,(s,x)=>_listen(s,events),line=>push(lines,line),status)?
+}
+
+test "server session configures before listening and fences before simulation" {
+	let events:[str] = []
+	let lines:[str] = []
+	let status = [1]
+	let s = _open("test=cfg",events,lines,status)?
+	assert status[0]==0&&join(events,",")=="configure,listen custom,start"
+	assert lines[0]=="battle mode: secure udp 14, control 15, capacity 64 matches, hosted only"
+	assert lines[1]=="extension test: started"
+	assert lines[2]=="custom: udp 12, websocket 13, 1 queue(s)"
+	session.update(s,60098,x=>push(lines,x))
+	assert len(lines)==3
+	session.update(s,60099,x=>push(lines,x))
+	assert lines[3]=="stats: 0 clients, 0 rooms, 0 matches running, 0 queued, 0 started, 0 finished, 0 desyncs"
+	session.close(s)
+	session.close(s)
+	session.update(s,180000,x=>push(lines,x))
+	assert join(events,",")=="configure,listen custom,start,control,server,extension,control,server,extension,close"
+}
+
+test "server session startup failure closes listeners exactly once" {
+	let events:[str] = []
+	let lines:[str] = []
+	let status = [0]
+	if let _ = _open("other",events,lines,status) { assert false } else why {
+		assert status[0]==2&&why=="error: no server extension 'other' in this build (have: test)"
+	}
+	if let _ = _open("test=gone",events,lines,status) { assert false } else why {
+		assert status[0]==2&&why=="extension test: missing file"&&len(events)==0
+	}
+	if let _ = _open("test",events,lines,status) { assert false } else why {
+		assert status[0]==1&&why=="error: extension test: missing name"
+	}
+	assert join(events,",")=="configure,listen default,start,close"
+}

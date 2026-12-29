@@ -588,3 +588,9 @@ the ordinary project installer with replay and save continuation.
 Keep the durable capsule ledger in the same commit as the forest update.
 Verify a fallen tree, restore, single delivery and rejection of physics on
 a peer without the single-authority host.
+
+### Dedicated server lifecycle
+
+Configure extensions before creating the server, update control leases
+before simulation, then update extensions. Test the order, startup errors,
+stats cadence and shutdown with in-memory transports.

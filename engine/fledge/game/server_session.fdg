@@ -1,0 +1,104 @@
+// apps/server/main.cpp. GPU-TWIN and SIMD exempt for host orchestration.
+use game/server_data
+use game_data as data
+use match_host as host
+use server_options as options
+
+struct Extension {
+	start:fn(host.Server)->!
+	update:fn(long)
+}
+
+struct Factory {
+	name:str
+	configure:fn(data.Node,host.Settings)->Extension!
+}
+
+struct Listeners {
+	udp,web,secure,control:int
+	fence:fn()
+	update:fn(long)
+	close:fn()
+}
+
+struct Session {
+	server:host.Server
+	ports:Listeners
+	all:[Extension]
+	last:long
+	closed:bool
+}
+
+fn _configure(a:options.Args,registry:[Factory],read:fn(str)->str!) -> [Extension]! {
+	let all:[Extension] = []
+	for arg in a.extensions {
+		let factories = filter(registry,x=>x.name==arg.name)
+		if len(factories)==0 {
+			let known = len(registry)==0 ? "none" : join(map(registry,x=>x.name),", ")
+			fail($"error: no server extension '{arg.name}' in this build (have: {known})")
+		}
+		let configure = factories[0].configure
+		let prefix = "extension "+arg.name+": "
+		var config = data.parse("null")?
+		if arg.file!="" {
+			let text = match read(arg.file) { ok(s)=>s,err(why)=>fail(prefix+why) }
+			config = match data.parse(text) { ok(doc)=>doc,err(why)=>fail(prefix+why) }
+		}
+		if let ext = configure(config,a.settings) { push(all,ext) } else why { fail(prefix+why) }
+	}
+	return all
+}
+
+fn close(s:Session) {
+	if s.closed { return }
+	s.closed = true
+	host.close(s.server)
+	s.ports.close()
+}
+
+fn open(a:options.Args,registry:[Factory],read:fn(str)->str!,build:str,now:long,
+	listen:fn(host.Server,options.Args)->Listeners!,out:fn(str),status:[int]) -> Session! {
+	status[0] = 2
+	let cfg = a.settings
+	cfg.build = build
+	cfg.judge = server_data.arbiter(cfg.games,read,4)
+	cfg.log = out
+	let all = _configure(a,registry,read)?
+	let server = host.new_server(cfg)
+	status[0] = 1
+	let ports = match listen(server,a) {
+		ok(p)=>p
+		err(why)=>{
+			host.close(server)
+			fail(why)
+		}
+	}
+	let s = Session {server,ports,all,last:now,closed:false}
+	if a.battle_port!=0 {
+		let mode = cfg.hosted_only ? ", hosted only" : ""
+		out($"battle mode: secure udp {ports.secure}, control {ports.control}, capacity {a.max_matches} matches{mode}")
+	}
+	for i in 0..len(all) {
+		let name = a.extensions[i].name
+		if let _ = all[i].start(server) { out($"extension {name}: started") } else why {
+			close(s)
+			fail($"error: extension {name}: {why}")
+		}
+	}
+	let folder = cfg.replays=="" ? "" : ", replays in "+cfg.replays
+	out($"{cfg.name}: udp {ports.udp}, websocket {ports.web}, {len(cfg.queues)} queue(s){folder}")
+	status[0] = 0
+	return s
+}
+
+fn update(s:Session,now:long,out:fn(str)) {
+	if s.closed { return }
+	s.ports.fence()
+	s.ports.update(now)
+	for e in s.all { e.update(now) }
+	if now-s.last>=60000 {
+		s.last = now
+		let n = host.stats(s.server)
+		out($"stats: {n.clients} clients, {n.rooms} rooms, {n.matches} matches running, {n.queued} queued, {n.started} started, {n.finished} finished, {n.desyncs} desyncs")
+	}
+}
