@@ -3,6 +3,8 @@
   "id": "fledge-media",
   "owner": "engine",
   "changed_paths": [
+    "tests/tools/fledge_land.sh",
+    "docs/agent-handoffs/fledge-media-land-mac.md",
     "docs/agent-handoffs/fledge-media-caverns-streaming.md",
     "tests/caverns/CMakeLists.txt",
     "CMakeLists.txt",

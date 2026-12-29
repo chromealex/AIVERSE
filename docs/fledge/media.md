@@ -2,6 +2,8 @@
 
 Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+The [Mac landing check](../agent-handoffs/fledge-media-land-mac.md) runs with the system Bash and xargs.
+
 The [Caverns streaming check](../agent-handoffs/fledge-media-caverns-streaming.md) links the same surface queries as the `cave_show` test while the planet adapter still calls C++.
 
 | Part | In Fledge | It took the place of |

@@ -7,13 +7,20 @@
 set -eo pipefail
 cd "$(dirname "$0")/../.."
 target=${1:-claude/project-thread-85kgdi}
-mapfile -t made < <(git ls-files '*/fledge/generated/VERSION' | xargs -n1 dirname)
+# Bash 3.2 on macOS has no mapfile. Read into the same array on every join.
+read_generated_dirs() {
+	local dir
+	made=()
+	while IFS= read -r dir; do made+=("$dir"); done
+}
+jobs=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1)
+read_generated_dirs < <(git ls-files '*/fledge/generated/VERSION' | xargs -n1 dirname)
 [ -z "$(git status --porcelain --untracked-files=no -- . "${made[@]/#/:!}")" ] || { echo "commit your work first"; exit 1; }
 git checkout -q -- "${made[@]}"
 
 join() {
 	git fetch -q origin "$target"
-	mapfile -t made < <(git ls-files "*/fledge/generated/VERSION" --with-tree=FETCH_HEAD | xargs -n1 dirname | sort -u | while read -r d; do ! git cat-file -e "FETCH_HEAD:$d" 2>/dev/null || echo "$d"; done)   # a new library of this branch stays
+	read_generated_dirs < <(git ls-files "*/fledge/generated/VERSION" --with-tree=FETCH_HEAD | xargs -n1 dirname | sort -u | while read -r d; do ! git cat-file -e "FETCH_HEAD:$d" 2>/dev/null || echo "$d"; done)   # a new library of this branch stays
 	local before; before=$(git rev-parse HEAD)
 	git clean -fdq -- "${made[@]}"   # files that generate.py made here and the shared branch may have by now
 	if ! git merge -q --no-edit FETCH_HEAD; then
@@ -40,13 +47,13 @@ join() {
 join
 python3 tools/fledge/generate.py | tail -1 | cut -c1-300
 # Modules that nothing calls yet are in no generated file.
-git diff --name-only --diff-filter=d FETCH_HEAD HEAD -- 'engine/fledge/*.fdg' ':!engine/fledge/exports' ':!engine/fledge/game' | xargs -P "$(nproc)" -I{} bash -c '
-	said=$("${FLEDGE:-fledge}" check "$1" 2>&1) || { echo "$1: ${said:0:600}"; exit 1; }' _ {} || { echo "modules: not pushed"; exit 1; }
+git diff --name-only --diff-filter=d FETCH_HEAD HEAD -- 'engine/fledge/*.fdg' ':!engine/fledge/exports' ':!engine/fledge/game' | xargs -r -P "$jobs" -n1 bash -c '
+	said=$("${FLEDGE:-fledge}" check "$1" 2>&1) || { echo "$1: ${said:0:600}"; exit 1; }' _ || { echo "modules: not pushed"; exit 1; }
 {
 	git diff --name-only --diff-filter=d FETCH_HEAD HEAD -- 'engine/fledge/*.cpp' 'engine/*/fledge/*.cpp' 'tests/fledge/*.cpp' ':!tests/fledge/compare' ':!tests/fledge/lab' | sort -u
 	ls engine/fledge/generated/nemi_fdg*.c
-} | xargs -P "$(nproc)" -I{} bash -c '
-	case {} in *.c) gcc -std=gnu11 -fsyntax-only -w {} ;; *) g++ -std=c++20 -fsyntax-only -w -I. -Iengine -Ilibraries/include -isystem third_party -isystem third_party/box3d/include -isystem third_party/rmlui/Include -isystem third_party/stb {} ;; esac' ||
+} | xargs -r -P "$jobs" -n1 bash -c '
+	case "$1" in *.c) gcc -std=gnu11 -fsyntax-only -w "$1" ;; *) g++ -std=c++20 -fsyntax-only -w -I. -Iengine -Ilibraries/include -isystem third_party -isystem third_party/box3d/include -isystem third_party/rmlui/Include -isystem third_party/stb "$1" ;; esac' _ ||
 	{ echo "syntax: not pushed"; exit 1; }
 if [ -n "$GENERATED" ]; then
 	git add -A -- "${made[@]}"
