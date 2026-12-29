@@ -1,5 +1,5 @@
-// The particles of SpectraFX that live on the GPU: engine/fx/SpectraFxEvolutionKernel.h is the same step on the CPU. A particle is
-// {place, age} and {velocity, how long it lives}, 0 for a free one.
+// The particles of SpectraFX that live on the GPU: their step (particle_move.fdg), what is seen of them and its order.
+use particle_move
 
 struct Params {
 	count: u32
@@ -11,28 +11,20 @@ struct Params {
 }
 
 // Moves one particle. The result is what is drawn: the place and how much of its life is left.
-fn moved(places, speeds, hits: [vec4], params: Params, i: u32) -> vec4 {
+fn move_one(places, speeds, hits: [vec4], params: Params, i: u32) -> vec4 {
 	var at = places[i]
-	let speed = speeds[i]
+	var speed = speeds[i]
 	var hit = 0.0
-	if speed.w>0.0&&at.w<speed.w {
-		var v = (speed.xyz+params.pull.xyz*params.step)*params.keep
-		at = vec4(at.xyz+v*params.step, at.w)
-		if params.ground.w>0.5&&at.y<params.ground.x {
-			at.y = params.ground.x
-			if v.y<0.0 {
-				hit = 1.0
-				v = vec3(v.x*params.ground.z, -v.y*params.ground.y, v.z*params.ground.z)
-			}
-		}
-		at.w = min(at.w+params.step, speed.w)
-		speeds[i] = vec4(v, speed.w)
+	if particle_move.is_live(at, speed) {
+		let next = particle_move.moved(at, speed, params.step, params.keep, params.pull, params.ground)
+		at = next.at
+		speed = next.speed
+		hit = next.hit
+		places[i] = at
+		speeds[i] = speed
 	}
-	places[i] = at
 	if params.report>0.5 { hits[i] = vec4(at.xyz, hit) }
-	var left = 0.0
-	if speed.w>0.0 { left = clamp((speed.w-at.w)/speed.w, 0.0, 1.0) }
-	return vec4(at.xyz, left)
+	return vec4(at.xyz, particle_move.life_left(at, speed))
 }
 
 fn pixel(i: u32, width: int) -> ivec2 { return ivec2(int(i)%width, int(i)/width) }
@@ -40,14 +32,14 @@ fn pixel(i: u32, width: int) -> ivec2 { return ivec2(int(i)%width, int(i)/width)
 @compute(64)
 fn move_to_image(@builtin(global_invocation_id) id: uvec3, @format(rgba32float) drawn: image2d, places, speeds, hits: [vec4], params: Params) {
 	if id.x>=params.count||id.y!=0 { return }
-	store(drawn, pixel(id.x, size(drawn).x), moved(places, speeds, hits, params, id.x))
+	store(drawn, pixel(id.x, size(drawn).x), move_one(places, speeds, hits, params, id.x))
 }
 
 // For OpenGL ES, that copies the buffer to the texture.
 @compute(64)
 fn move_to_buffer(@builtin(global_invocation_id) id: uvec3, places, speeds, hits, drawn: [vec4], params: Params) {
 	if id.x>=params.count||id.y!=0 { return }
-	drawn[id.x] = moved(places, speeds, hits, params, id.x)
+	drawn[id.x] = move_one(places, speeds, hits, params, id.x)
 }
 
 struct Pack {
