@@ -1,0 +1,196 @@
+// Which kernels LUMA has made for a card, under what name, and which cards can have them (the create* functions of engine/render/LumaWeave*.h and
+// LumaScreen.cpp). The other modules ask for a kernel by their own number; here it gets its text. 0: the card cannot have it.
+// GPU-TWIN: these are the kernels of engine/compute/shaders. SIMD: exempt, no arithmetic.
+use ao_build as trees
+use ao_frames as frames
+use ao_hardware as hard
+use ao_layer
+use ao_owners
+use ao_scene as scene
+use gpu
+use luma_screen
+use mixed_rays
+use mixed_screen
+use probe_rooms
+
+const _RAY_QUERY = 3 // VulkanComputeLayout::TextureResourcesRayQuery
+
+struct RayText { // of a program that sends rays through the hardware's own tree; empty: not in this build
+	metal, glsl: str
+}
+
+struct LumaTexts {
+	source: fn(str) -> ptr // a Kernel of engine/compute/Pipeline.h by its file and its function: "ao_screen.ask"
+	rays: fn(str, int) -> RayText // "opaque", "native", or "material" for so many textures
+}
+
+fn _modern(g: gpu.Gpu) -> bool {
+	let b = gpu.fact(g, gpu.BACKEND)
+	return gpu.healthy(g)&&gpu.can(g, gpu.COMPUTE)&&(b==gpu.METAL||b==gpu.VULKAN)
+}
+
+fn _make(g: gpu.Gpu, t: LumaTexts, can: bool, name, label: str) -> int = can ? gpu.create_kernel(g, t.source(name), gpu.PLAIN, label) : 0
+
+fn _make_pictures(g: gpu.Gpu, t: LumaTexts, can: bool, name, label: str) -> int = can ? gpu.create_kernel(g, t.source(name), gpu.PICTURES, label) : 0
+
+fn _make_rays(g: gpu.Gpu, t: LumaTexts, can: bool, name: str, textures: int, label: str) -> int {
+	if !can { return 0 }
+	let x = t.rays(name, textures)
+	if len(x.metal)==0&&len(x.glsl)==0 { return 0 }
+	let d = gpu.compute_desc(x.metal, x.glsl, label)
+	d.layout = _RAY_QUERY
+	d.table = textures
+	return gpu.create_compute(g, d)
+}
+
+// Trees in software: `copies` with places of their own, `holes` in leaves, light that goes `through`.
+fn _trace(g: gpu.Gpu, t: LumaTexts, copies, holes, through: bool) -> int {
+	let can = scene.works(g, 4+(copies ? 1 : 0)+(holes ? 2 : 0), 0)
+	if through {
+		return copies ? _make(g, t, can, "ao_trace.traceCopiesThrough", "LumaWeave instanced transmission BVH AO") :
+		_make(g, t, can, "ao_trace.traceThrough", "LumaWeave transmission BVH AO")
+	}
+	if holes {
+		return copies ? _make(g, t, can, "ao_trace.traceCopiesHoles", "LumaWeave instanced cutout BVH AO") :
+		_make(g, t, can, "ao_trace.traceHoles", "LumaWeave cutout BVH AO")
+	}
+	return copies ? _make(g, t, can, "ao_trace.traceCopies", "LumaWeave instanced software BVH AO") :
+	_make(g, t, can, "ao_trace.trace", "LumaWeave software BVH AO")
+}
+
+fn _places(g: gpu.Gpu, t: LumaTexts) -> int = _make_pictures(g, t, scene.works(g, 1, 2), "ao_screen.ask", "Hybrid AO G-buffer receivers")
+
+fn _spread(g: gpu.Gpu, t: LumaTexts) -> int = _make(g, t, scene.works(g, 3, 0), "ao_screen.spread", "Hybrid AO rays")
+
+fn _sums(g: gpu.Gpu, t: LumaTexts) -> int = _make(g, t, scene.works(g, 4, 0), "ao_screen.sums", "Weighted AO and bent normal")
+
+// By the numbers of ao_frames.fdg.
+fn ao_rays(g: gpu.Gpu, t: LumaTexts, which: int) -> int {
+	if which==frames.PLACES { return _places(g, t) }
+	if which==frames.RAYS { return _spread(g, t) }
+	if which==frames.SUMS { return _sums(g, t) }
+	if which==frames.MIX { return _make(g, t, scene.works(g, 5, 0), "ao_screen.steady", "Hybrid AO temporal reprojection") }
+	if which==frames.POSED { return _make(g, t, scene.works(g, 2, 0), "ao_screen.poseBoxes", "Hybrid AO exact posed history bounds") }
+	if which==frames.MOVED { return ao_moved(g, t) }
+	let how = which-frames.TRACE
+	if how<0||how>7 { return 0 }
+	return _trace(g, t, how%2==1, how>1, how>3)
+}
+
+fn ao_moved(g: gpu.Gpu, t: LumaTexts) -> int = _make(g, t, _modern(g), "ao_screen.moved", "Native AO rigid motion guide")
+
+fn ao_put(g: gpu.Gpu, t: LumaTexts) -> int = _make_pictures(g, t, ao_layer.can_put(g), "ao_screen.apply", "Hybrid guided AO diffuse replacement")
+
+// By the numbers of ao_build.fdg. Whoever asks has looked whether the card can make trees.
+fn ao_trees(g: gpu.Gpu, t: LumaTexts, which: int) -> int {
+	if which==trees.GATHER { return _make(g, t, true, "ao_tree.gather", "Hybrid AO GPU triangle gather") }
+	if which==trees.LEVELS { return _make(g, t, true, "ao_tree.boxes", "Hybrid AO GPU BVH level") }
+	if which==trees.HOLES { return _make(g, t, true, "ao_tree.gatherHoles", "Hybrid AO cutout gather") }
+	if which==trees.TOP { return _make(g, t, true, "ao_tree.joins", "Hybrid AO regional TLAS") }
+	if which==trees.LEAVES { return _make(g, t, true, "ao_tree.copies", "Hybrid AO instance leaves") }
+	if which==trees.KEYS { return _make(g, t, true, "ao_tree.keys", "AO Morton keys") }
+	if which==trees.MERGE { return _make(g, t, true, "ao_tree.merge", "AO Morton merge") }
+	if which==trees.SCATTER { return _make(g, t, true, "ao_tree.placePairs", "AO Morton scatter") }
+	if which==trees.COMPACT { return _make(g, t, true, "ao_tree.numbers", "AO Morton compact permutation") }
+	if which==trees.PLACE { return _make(g, t, true, "ao_tree.placeNumbers", "AO Morton ordinal scatter") }
+	return _make(g, t, which==trees.QUALITY, "ao_tree.quality", "Hybrid AO BVH quality")
+}
+
+// By the numbers of ao_hardware.fdg.
+fn ao_hard(g: gpu.Gpu, t: LumaTexts, which: int) -> int {
+	let rays = gpu.fact(g, gpu.RAY_HARDWARE)!=0
+	if which==hard.GATHER { return ao_trees(g, t, trees.GATHER) }
+	if which==hard.PACK { return _make(g, t, rays&&scene.works(g, 3, 0), "ao_hardware.indexTriangles", "Hybrid AO native safe index staging") }
+	if which==hard.ALL_RIGHT { return _make(g, t, scene.works(g, 2, 0), "ao_hardware.allRight", "Native AO global staged triangle validity") }
+	if which==hard.QUERY { return _make_rays(g, t, hard.hardware(g), "opaque", 0, "Native opaque AO guarded hardware candidates") }
+	if which==hard.SHORTER { return _make(g, t, rays&&scene.works(g, 3, 0), "ao_hardware.shorter", "Native AO prefix rays") }
+	if which==hard.TRACE { return _trace(g, t, true, false, false) }
+	if which==hard.HINTED { return _make(g, t, rays&&_modern(g), "ao_trace.traceHint", "LumaWeave native-assisted nearest AO") }
+	if which==hard.COUNT { return _make(g, t, scene.works(g, 2, 0), "ao_hardware.decisions", "Native AO actual prefix decision counts") }
+	if which==hard.COMPARE { return _make(g, t, scene.works(g, 5, 0), "ao_hardware.compare", "Native AO software concordance") }
+	return _make(g, t, which==hard.ANSWERS&&scene.works(g, 3, 0), "ao_hardware.answers", "Native AO diagnostic counts")
+}
+
+// By the numbers of mixed_rays.fdg. `textures`: how many the materials have together.
+fn mixed(g: gpu.Gpu, t: LumaTexts, which, textures: int) -> int {
+	if which==mixed_rays.QUERY {
+		let can = gpu.healthy(g)&&gpu.can(g, gpu.COMPUTE)&&gpu.can(g, gpu.RAYS)&&textures>0&&gpu.can(g, gpu.TABLES)&&textures<=gpu.fact(g, gpu.TABLE_TEXTURES)
+		return _make_rays(g, t, can, "material", textures, "Hybrid material query")
+	}
+	if which==mixed_rays.PACK { return _make(g, t, _modern(g), "mixed_rays.hardwareAnswers", "Hybrid native evidence packing") }
+	if which==mixed_rays.FUSE { return _make(g, t, _modern(g), "mixed_rays.fuse", "Hybrid evidence fusion") }
+	if which==mixed_rays.PLACES { return _places(g, t) }
+	if which==mixed_rays.RAYS { return _spread(g, t) }
+	if which==mixed_rays.ONE_DISTANCE { return _make(g, t, _modern(g), "mixed_rays.oneDistance", "Hybrid AO evidence conversion") }
+	return which==mixed_rays.SUMS ? _sums(g, t) : 0
+}
+
+// Rays that only look for triangles, without materials.
+fn native_query(g: gpu.Gpu, t: LumaTexts) -> int = _make_rays(g, t, _modern(g)&&gpu.can(g, gpu.RAYS), "native", 0, "Hybrid native triangle query")
+
+// What an answer says as light, or, for `field`, as a hit or a miss of a field of distances.
+fn light_of(g: gpu.Gpu, t: LumaTexts, field: bool) -> int {
+	return field ? _make(g, t, _modern(g), "field_trace.answers", "SDF evidence") : _make(g, t, _modern(g), "mixed_rays.lightOf", "Hybrid lighting")
+}
+
+// By the numbers of mixed_screen.fdg.
+fn screen(g: gpu.Gpu, t: LumaTexts, which: int) -> int {
+	let can = _modern(g)
+	if which==mixed_screen.STREAMING { return _make(g, t, can, "mixed_screen.makeLevel", "Hybrid streaming depth") }
+	if which==mixed_screen.DEPTH { return _make(g, t, can, "depth_levels.nearestAndFarthest", "LumaWeave hybrid depth") }
+	if which==mixed_screen.PACK { return _make(g, t, can, "mixed_screen.placeLevel", "LumaWeave compact atlas pack") }
+	if which==mixed_screen.TRACE { return _make(g, t, can, "mixed_screen.screenRays", "LumaWeave fused hybrid trace") }
+	if which==mixed_screen.COLOURS { return _make(g, t, can, "mixed_screen.colours", "LumaWeave hybrid resolve") }
+	if which!=mixed_screen.GUIDED&&which!=mixed_screen.PLAIN { return 0 }
+	let guided = which==mixed_screen.GUIDED||gpu.fact(g, gpu.BACKEND)==gpu.METAL
+	return _make(g, t, can, guided ? "mixed_screen.composeGuided" : "mixed_screen.compose", "Hybrid PBR composite")
+}
+
+// The rays of the screen that also stay in a buffer.
+fn kept_rays(g: gpu.Gpu, t: LumaTexts) -> int = _make(g, t, _modern(g), "mixed_screen.screenRaysKept", "LumaWeave fused hybrid trace")
+
+// By the numbers of probe_rooms.fdg.
+fn probes(g: gpu.Gpu, t: LumaTexts, which: int) -> int {
+	let can = _modern(g)
+	if which==probe_rooms.LIGHT { return _make(g, t, can, "probe_light.intoLight", "DDGI irradiance") }
+	if which==probe_rooms.DISTANCES { return _make(g, t, can, "probe_light.intoDistances", "DDGI visibility") }
+	if which==probe_rooms.BLEND { return _make(g, t, can, "probe_light.blend", "DDGI temporal") }
+	if which==probe_rooms.MOVE { return _make(g, t, can, "probe_light.scroll", "DDGI atlas scroll") }
+	if which==probe_rooms.ASK { return _make(g, t, can, "probe_light.ask", "DDGI spatial sample") }
+	if which==probe_rooms.JOIN { return _make(g, t, can, "probe_light.twoGrids", "DDGI cascade compose") }
+	return _make(g, t, can&&which==probe_rooms.CHANGES, "probe_light.changes", "DDGI diffuse PBR delta")
+}
+
+// By the numbers of luma_screen.fdg, which looks what the card can.
+fn lamps(g: gpu.Gpu, t: LumaTexts, which: int) -> int {
+	if which==luma_screen.DIRECT { return _make(g, t, true, "luma_direct.direct", "LumaWeave screen direct") }
+	if which==luma_screen.DENOISE { return _make(g, t, true, "luma_denoise.denoise", "LumaWeave screen denoiser") }
+	if which==luma_screen.SHADED { return _make(g, t, true, "luma_direct.directShaded", "LumaWeave screen direct GGX") }
+	if which==luma_screen.DENOISE_SHADED { return _make(g, t, true, "luma_denoise.denoiseShaded", "LumaWeave GGX surface-normal temporal resolve") }
+	if which==luma_screen.MAPS { return _make(g, t, true, "luma_direct.directMaps", "Luma VSM hybrid diffuse") }
+	if which==luma_screen.MAPS+1 { return _make(g, t, true, "luma_direct.directShadedMaps", "Luma VSM hybrid GGX") }
+	if which==luma_screen.MAPS+2 { return _make(g, t, true, "luma_direct.directMapsCounted", "Luma VSM hybrid diffuse") }
+	if which==luma_screen.MAPS+3 { return _make(g, t, true, "luma_direct.directShadedMapsCounted", "Luma VSM hybrid GGX") }
+	if which==luma_screen.EXPAND { return _make(g, t, true, "ray_casters.fromVertices", "Luma GPU caster expansion") }
+	if which==luma_screen.REFIT { return _make(g, t, true, "ray_casters.refit", "Luma GPU caster refit") }
+	if which==luma_screen.SHADED_STATE { return _make(g, t, true, "luma_direct.directShadedStatus", "Luma GPU status-gated direct GGX") }
+	if which==luma_screen.ALPHA { return _make(g, t, true, "luma_direct.directAlpha", "Luma UV-aware checked direct GGX") }
+	if which==luma_screen.ALPHA_STATE { return _make(g, t, true, "luma_direct.directAlphaStatus", "Luma UV-aware status-gated direct GGX") }
+	if which==luma_screen.RELIEF { return _make(g, t, true, "luma_direct.directRelief", "Luma ALR2 checked direct GGX") }
+	if which==luma_screen.RELIEF_STATE { return _make(g, t, true, "luma_direct.directReliefStatus", "Luma ALR2 status-gated direct GGX") }
+	if which==luma_screen.LAND { return _make(g, t, true, "luma_direct.directTerrain", "Luma ALR3 checked direct GGX") }
+	if which==luma_screen.LAND_STATE { return _make(g, t, true, "luma_direct.directTerrainStatus", "Luma ALR3 status-gated direct GGX") }
+	if which==luma_screen.SCAN { return _make(g, t, true, "ray_casters.scan", "Luma GPU cluster caster scan") }
+	return _make(g, t, which==luma_screen.CLUSTERS, "ray_casters.fromClusters", "Luma GPU cluster caster expansion")
+}
+
+// All that dark corners need, for ao_owners.owners.
+fn ao(g: gpu.Gpu, t: LumaTexts) -> ao_owners.AoKernels {
+	let rays: fn(int) -> int = which => ao_rays(g, t, which)
+	let made: fn(int) -> int = which => ao_trees(g, t, which)
+	let hardware: fn(int) -> int = which => ao_hard(g, t, which)
+	let both: fn(int, int) -> int = (which, textures) => mixed(g, t, which, textures)
+	let moved: fn() -> int = () => ao_moved(g, t)
+	let put: fn() -> int = () => ao_put(g, t)
+	return ao_owners.AoKernels { rays, trees: made, hardware, mixed: both, moved, put }
+}

@@ -1,0 +1,518 @@
+// New materials of buildings that are not half there after a crash: a folder in the cache says what is being made and what files it has. Another
+// program may still be at it, and other files may name what was made: so looking changes nothing, and nothing here removes a texture or a material.
+//
+// .aiverse-cache/material-publications/NAME/{intent,recipe,candidate,assets,exposure}.json and stage/; the textures go to
+// content/GeneratedBuildingMaterials/NAME, the material to materials.json. "version" 2 of the intent: nothing is outside of the cache before
+// exposure.json is written.
+//
+// GPU-TWIN: exempt — files.
+use asset_repairs as repairs
+use fs
+use game_data as data
+use game_rows as rows
+use material_library as materials
+use ops
+use project_journal as journal
+use publications as made
+use replays
+use safe_files as files
+use studio_forms as forms
+use text_scan as scan
+
+const _KIND = "material-publications"
+const _PLACE = "GeneratedBuildingMaterials"
+const _MOST_SMALL: long = 4096
+const _MOST_EVIDENCE: long = 65536
+const _MOST_LIBRARY: long = 16777216
+const _MOST_ROWS = 256
+const _MOST_BLOCKERS = 200
+const _MOST_SCANNED = 40000
+let _TEXTURES = ["base-color.png", "metallic-roughness.png", "normal.png", "occlusion.png"]
+
+fn _is_true(row: data.Node, key: str) -> bool = data.member(row, key).text=="true"&&data.member(row, key).kind==data.TRUTH
+
+fn _is_there(path: str, most: long) -> bool {
+	if !files.is_plain(path) { return false }
+	if let info = fs.info(path) { return info.size<=most }
+	return false
+}
+
+fn _is_same(a, b: data.Node) -> bool = data.write(a)==data.write(b)
+
+// materials.json with every material of it, or an empty object.
+fn _library(project, wrong: str) -> data.Node! {
+	let path = project+"/materials.json"
+	if !fs.exists(path) { return data.new_object() }
+	return materials.all(project, made.parsed(path, _MOST_LIBRARY, wrong)?, _MOST_LIBRARY)?
+}
+
+// Fails if anything of the material may be outside of its journal, the folder `at`.
+fn _must_be_inside(project, name, at: str) -> ! {
+	if !forms.is_name(name) { fail("Invalid material publication identity") }
+	let wrong = "Invalid material publication journal"
+	if !files.is_folder(at) { fail(wrong) }
+	let j = made.parsed(at+"/intent.json", _MOST_SMALL, wrong)?
+	if made.version(j)!=2||data.text_in(j, "kind", "")!="building-material"||files.is_taken(at+"/exposure.json") {
+		fail("Publication may have exposed assets; manual review required")
+	}
+	let parent = project+"/content/"+_PLACE
+	if fs.is_link(project+"/content")||fs.is_link(parent)||files.is_taken(parent+"/"+name)||files.is_taken(parent+"/"+name+".meta") {
+		fail("Material content destination already exists")
+	}
+	let library = project+"/materials.json"
+	if fs.is_link(library) { fail("Unsafe material library") }
+	if fs.exists(library) {
+		let all = data.member(made.parsed(library, _MOST_LIBRARY, "Invalid material library")?, "materials")
+		if all.kind!=data.OBJECT||data.has_name(all, name) { fail("Material already exists or library invalid") }
+	}
+}
+
+fn _recipe(at, name: str) -> data.Node! {
+	let j = made.parsed(at+"/recipe.json", _MOST_SMALL, "Original publication recipe unavailable")?
+	if data.text_in(j, "name", "")!=name||!forms.is_name(data.text_in(j, "style", ""))||!forms.is_name(data.text_in(j, "slot", "")) {
+		fail("Invalid publication recipe")
+	}
+	let size = ops.whole_of(data.member(j, "resolution"), 0)
+	if size!=128&&size!=256&&size!=512 { fail("Invalid publication resolution") }
+	return j
+}
+
+// The material of a folder among those put aside, NAME-NUMBER.
+fn _name_of(slot: str) -> str! {
+	var at = len(slot)
+	while at>0&&slot[at-1]>='0'&&slot[at-1]<='9' { at-- }
+	if at<2||slot[at-1]!='-'||at==len(slot)||len(slot)-at>4 { fail("Invalid material quarantine slot") }
+	if !forms.is_name(slot[..at-1]) { fail("Invalid material quarantine name") }
+	return slot[..at-1]
+}
+
+// ---- looking
+
+// The row of one texture that assets.json has; `is_good` says whether all of it is as written there.
+struct _Checked {
+	row: data.Node
+	is_good: bool
+}
+
+fn _checked(project, name, file: str, asset, candidate: data.Node, is_in_library: bool) -> _Checked {
+	let rel = _PLACE+"/"+name+"/"+file
+	let content = project+"/content"
+	let at = content+"/"+rel
+	let is_safe = !fs.is_link(content)&&!fs.is_link(content+"/"+_PLACE)&&!fs.is_link(content+"/"+_PLACE+"/"+name)
+	let is_present = is_safe&&files.is_plain(at)
+	let has_record = is_present&&files.is_plain(at+".meta")
+	let said = data.member(asset, "metadata")
+	let guid = data.text_in(asset, "guid", "")
+	let record = has_record ? (made.parsed(at+".meta", _MOST_EVIDENCE, "")??data.nothing()) : data.nothing()
+	let is_guid = guid!=""&&data.text_in(record, "guid", "")==guid
+	let row = data.new_object()
+	data.put(row, "path", data.text_of(rel))
+	data.put(row, "present", ops.truth(is_present))
+	data.put(row, "metadataPresent", ops.truth(has_record))
+	data.put(row, "guidMatches", ops.truth(is_guid))
+	let hash = data.text_in(asset, "sha256", "")
+	let is_hash = len(hash)==64&&is_present&&made.hash(at)??""==hash
+	if len(hash)==64 { data.put(row, "hashMatches", ops.truth(is_hash)) }
+	let channel = data.text_in(asset, "channel", "")
+	let is_whole = said.kind==data.OBJECT&&_is_same(record, said)
+	let is_named = forms.is_picture(channel)&&data.text_in(candidate, channel, "")=="content/"+rel
+	data.put(row, "recoverable", ops.truth(is_in_library&&is_present&&!has_record&&is_hash&&said.kind==data.OBJECT))
+	return _Checked { row, is_good: is_hash&&is_guid&&is_whole&&replays.is_guid(guid)&&is_named }
+}
+
+fn _entry(project, name, at: str, library: data.Node) -> data.Node! {
+	let row = data.new_object()
+	data.put(row, "name", data.text_of(name))
+	var candidate = data.nothing()
+	var status = "incomplete_or_active"
+	if _is_there(at+"/candidate.json", _MOST_EVIDENCE) {
+		candidate = made.parsed(at+"/candidate.json", _MOST_EVIDENCE, "")?
+		let now = data.member(library, name)
+		if now.kind==data.OBJECT { status = _is_same(now, candidate) ? "material_committed" : "material_conflict" }
+	}
+	let is_in_library = status=="material_committed"
+	data.put(row, "status", data.text_of(status))
+	if let _ = _must_be_inside(project, name, at) {
+		data.put(row, "quarantinable", ops.truth(true))
+		if let _ = _recipe(at, name) { data.put(row, "retryable", ops.truth(true)) }
+	}
+	let checks = data.new_list()
+	let seen: {str: bool} = {}
+	var is_whole = false
+	if _is_there(at+"/assets.json", _MOST_EVIDENCE) {
+		let assets = made.parsed(at+"/assets.json", _MOST_EVIDENCE, "")?
+		is_whole = assets.kind==data.LIST&&len(assets.items)<=4
+		if is_whole {
+			for asset in assets.items {
+				let rel = data.text_in(asset, "path", "")
+				let file = fs.base(rel)
+				if !contains(_TEXTURES, file)||rel!=_PLACE+"/"+name+"/"+file {
+					is_whole = false
+					continue
+				}
+				let c = _checked(project, name, file, asset, candidate, is_in_library)
+				is_whole = is_whole&&!has(seen, rel)&&c.is_good
+				seen[rel] = true
+				push(checks.items, c.row)
+			}
+		}
+	}
+	// A texture that the material names and assets.json does not.
+	if candidate.kind==data.OBJECT {
+		for i in 0..len(candidate.names) {
+			let x = candidate.items[i]
+			if !forms.is_picture(candidate.names[i])||x.kind!=data.TEXT||!starts_with(x.text, "content/"+_PLACE+"/"+name+"/") { continue }
+			if !has(seen, x.text[8..]) { is_whole = false }
+		}
+	}
+	data.put(row, "finalizable", ops.truth(is_in_library&&is_whole&&len(checks.items)>0))
+	data.put(row, "assets", checks)
+	return row
+}
+
+// What is being made, or was when the program ended.
+fn inspect(project: str) -> data.Node! {
+	let out = data.new_list()
+	let root = made.root(project, _KIND)?
+	if !fs.exists(root) { return out }
+	let library = _library(project, "Unsafe material library for publication inspection")?
+	for name in fs.list(root)? {
+		if files.is_folder(root+"/"+name)&&forms.is_name(name) { push(out.items, _entry(project, name, root+"/"+name, library)?) }
+	}
+	return out
+}
+
+fn _must_be_restorable(project, slot, at: str, row: data.Node) -> ! {
+	let name = _name_of(slot)?
+	data.put(row, "name", data.text_of(name))
+	_must_be_inside(project, name, at)?
+	if files.is_taken(made.root(project, _KIND)?+"/"+name) { fail("Active publication already exists") }
+}
+
+// What was put aside.
+fn quarantined(project: str) -> data.Node! {
+	let out = data.new_list()
+	let aside = made.aside(project, _KIND)?
+	if !fs.exists(aside) { return out }
+	for slot in fs.list(aside)? {
+		if len(out.items)>=_MOST_ROWS { break }
+		let at = aside+"/"+slot+"/journal"
+		if !files.is_folder(aside+"/"+slot)||!fs.exists(at) { continue }
+		let row = data.new_object()
+		data.put(row, "id", data.text_of(slot))
+		data.put(row, "restorable", ops.truth(false))
+		if let _ = _must_be_restorable(project, slot, at, row) { data.put(row, "restorable", ops.truth(true)) } else why {
+			data.put(row, "reason", data.text_of(why))
+		}
+		push(out.items, row)
+	}
+	return out
+}
+
+// ---- what a material that did not get finished left behind
+
+fn _blocked(list: data.Node, kind, owner: str) {
+	if len(list.items)>=_MOST_BLOCKERS { return }
+	let row = data.new_object()
+	data.put(row, "kind", data.text_of(kind))
+	data.put(row, "owner", data.text_of(owner))
+	push(list.items, row)
+}
+
+// The library and the models of the types, as `named_files` reads them.
+fn _named(library, rules: data.Node) -> [str]! {
+	let models = data.new_object()
+	let types = data.member(rules, "types")
+	for i in 0..len(types.names) {
+		let model = data.member(data.member(types.items[i], "view"), "model")
+		if model.kind!=data.NOTHING { data.put(models, types.names[i], model) }
+	}
+	let both = data.new_list()
+	push(both.items, library)
+	push(both.items, models)
+	let text = data.write(both)
+	return repairs.named_files(rows.read(map(range(0, len(text)), i => int(text[i])))?)
+}
+
+fn _guids(at: str) -> [str]! {
+	let out: [str] = []
+	if !_is_there(at+"/assets.json", _MOST_EVIDENCE) { return out }
+	let assets = made.parsed(at+"/assets.json", _MOST_EVIDENCE, "")?
+	if assets.kind!=data.LIST||len(assets.items)>4 { return out }
+	for x in assets.items { if replays.is_guid(data.text_in(x, "guid", "")) { push(out, data.text_in(x, "guid", "")) } }
+	return out
+}
+
+fn _preview(project, name: str, rules, map_now: data.Node) -> data.Node! {
+	if !forms.is_name(name) { fail("Invalid material publication identity") }
+	let at = made.root(project, _KIND)?+"/"+name
+	if !files.is_folder(at) { fail("Unknown material publication") }
+	if fs.is_link(project+"/materials.json") { fail("Unsafe material library") }
+	let library = _library(project, "Invalid material library")?
+	let blockers = data.new_list()
+	let prefix = _PLACE+"/"+name+"/"
+	let is_in_library = data.has_name(library, name)
+	if is_in_library { _blocked(blockers, "material_exists", name) }
+	let named = _named(library, rules)?
+	for i in 0..len(named)/4 {
+		let field = named[i*4+1]
+		let path = named[i*4+2]
+		if field==""||!starts_with(path, "content/"+prefix)&&!starts_with(path, prefix) { continue }
+		_blocked(blockers, "known_asset_reference", (starts_with(field, "view.") ? "rules.json:" : "materials.json:")+named[i*4]+":"+field)
+	}
+	let needle = "\""+name+"\""
+	let needles = [prefix, needle]
+	for guid in _guids(at)? { push(needles, guid) }
+	let found = scan.scan(project, needles)
+	for i in 0..len(found.files) { _blocked(blockers, "text_reference", found.files[i]+": "+found.needles[i]) }
+	let map_text = data.write(map_now)
+	if contains(map_text, prefix)||contains(map_text, needle) { _blocked(blockers, "open_map_reference", "current map") }
+	let rules_text = data.write(rules)
+	if contains(rules_text, prefix)||contains(rules_text, needle) { _blocked(blockers, "merged_rules_reference", "current rules") }
+	let content = project+"/content"
+	let folder = content+"/"+_PLACE+"/"+name
+	let is_left = fs.is_link(content)||fs.is_link(content+"/"+_PLACE)||files.is_taken(folder)||files.is_taken(folder+".meta")
+	if is_left { _blocked(blockers, "content_requires_manual_review", prefix) }
+	let out = data.new_object()
+	data.put(out, "name", data.text_of(name))
+	data.put(out, "blockers", blockers)
+	// Only the journal may go, and only when no material and no file is left. A text that does not name them proves nothing: a script may make names.
+	data.put(out, "journalOnlyRollbackAllowed", ops.truth(!is_in_library&&!is_left))
+	data.put(out, "contentRollbackAllowed", ops.truth(false))
+	let coverage = data.new_object()
+	data.put(coverage, "visited", data.number_of(found.visited))
+	data.put(coverage, "scanned", data.number_of(found.scanned))
+	data.put(coverage, "skipped", data.number_of(found.skipped))
+	data.put(coverage, "truncated", ops.truth(found.is_cut))
+	data.put(coverage, "dynamicReferencesVerified", ops.truth(false))
+	data.put(out, "coverage", coverage)
+	return out
+}
+
+// ---- changes; the caller has the lock
+
+fn _finalized(project, name: str) -> ! {
+	if !forms.is_name(name) { fail("Invalid publication name") }
+	for row in inspect(project)?.items {
+		if data.text_in(row, "name", "")!=name { continue }
+		if !_is_true(row, "finalizable") { fail("Material publication evidence incomplete or mismatched") }
+		made.archive(made.root(project, _KIND)?+"/"+name)?
+		return
+	}
+	fail("Unknown material publication")
+}
+
+fn _put_aside(project, name: str) -> str! {
+	if !forms.is_name(name) { fail("Invalid material publication identity") }
+	let at = made.root(project, _KIND)?+"/"+name
+	_must_be_inside(project, name, at)?
+	let slot = made.filed(at, made.aside(project, _KIND)?)?
+	if slot=="" { fail("Material quarantine exhausted") }
+	return slot
+}
+
+fn _restored(project, slot: str) -> ! {
+	let name = _name_of(slot)?
+	let folder = made.aside(project, _KIND)?+"/"+slot
+	if !files.is_folder(folder) { fail("Invalid material quarantine slot") }
+	_must_be_restorable(project, slot, folder+"/journal", data.new_object())?
+	let root = made.root(project, _KIND)?
+	fs.make_dir(root)?
+	fs.rename(folder+"/journal", root+"/"+name)?
+	made.drop_slot(folder)
+}
+
+fn _rolled_back(project, name: str, rules, map_now: data.Node) -> ! {
+	if !_is_true(_preview(project, name, rules, map_now)?, "journalOnlyRollbackAllowed") {
+		fail("Rollback would affect material or content; manual review required")
+	}
+	made.archive(made.root(project, _KIND)?+"/"+name)?
+}
+
+// Fails if a record of the project has this GUID.
+fn _must_be_new(folder, guid: str, seen: [int]) -> ! {
+	for name in fs.list(folder)? {
+		seen[0] += 1
+		if seen[0]>_MOST_SCANNED { fail("Recovery scan limit exceeded") }
+		let at = folder+"/"+name
+		if fs.is_link(at) { continue }
+		if fs.is_dir(at) { _must_be_new(at, guid, seen)? } else if fs.ext(name)==".meta"&&files.is_plain(at) {
+			if data.text_in(made.parsed(at, _MOST_EVIDENCE, "Invalid recovery document")?, "guid", "")==guid { fail("Recovery GUID already exists") }
+		}
+	}
+}
+
+fn _record_back(project, name, file: str) -> ! {
+	if !forms.is_name(name)||!contains(_TEXTURES, file) { fail("Invalid publication recovery identity") }
+	let at = made.root(project, _KIND)?+"/"+name
+	if !files.is_folder(at) { fail("Missing publication journal") }
+	let wrong = "Invalid recovery document"
+	let candidate = made.parsed(at+"/candidate.json", _MOST_EVIDENCE, wrong)?
+	let library = materials.all(project, made.parsed(project+"/materials.json", _MOST_LIBRARY, wrong)?, _MOST_LIBRARY)?
+	let now = data.member(library, name)
+	if candidate.kind!=data.OBJECT||now.kind!=data.OBJECT||!_is_same(now, candidate) { fail("Recovery requires matching committed material") }
+	let assets = made.parsed(at+"/assets.json", _MOST_EVIDENCE, wrong)?
+	if assets.kind!=data.LIST||len(assets.items)>4 { fail("Invalid asset evidence") }
+	let rel = _PLACE+"/"+name+"/"+file
+	let same = filter(assets.items, x => data.text_in(x, "path", "")==rel)
+	let lost = "Missing or invalid recovery metadata evidence"
+	if len(same)!=1 { fail(lost) }
+	let guid = data.text_in(same[0], "guid", "")
+	let record = data.member(same[0], "metadata")
+	let channel = data.text_in(same[0], "channel", "")
+	if !replays.is_guid(guid)||record.kind!=data.OBJECT||data.text_in(record, "guid", "")!=guid||ops.whole_of(data.member(record, "schemaVersion"), 0)!=1 {
+		fail(lost)
+	}
+	if data.text_in(record, "importer", "")!="texture"||data.member(record, "settings").kind!=data.OBJECT { fail(lost) }
+	if !forms.is_picture(channel)||data.text_in(candidate, channel, "")!="content/"+rel { fail(lost) }
+	let content = project+"/content"
+	if fs.is_link(content) { fail("project/content must be a real directory, not a symbolic link") }
+	if fs.is_link(content+"/"+_PLACE)||!files.is_folder(content+"/"+_PLACE+"/"+name) { fail("Unsafe generated asset folder") }
+	let target = content+"/"+rel+".meta"
+	let hash = data.text_in(same[0], "sha256", "")
+	if files.is_taken(target)||len(hash)!=64||made.hash(content+"/"+rel)?!=hash { fail("Existing metadata or texture integrity mismatch") }
+	_must_be_new(content, guid, [0])?
+	let stage = target+".aiverse-tmp"
+	if files.is_taken(stage) { fail("Metadata recovery staging busy") }
+	fs.make_dir(stage)?
+	let done = _linked(stage+"/payload", target, data.indented(record, 2)+"\n")
+	if let _ = fs.remove(stage) {}
+	done?
+}
+
+// A new file, never in the place of another.
+fn _linked(beside, path, text: str) -> ! {
+	fs.write(beside, text)?
+	fs.link(beside, path)?
+}
+
+// ---- for callers, each with the lock
+
+// The recipe of a material that did not get finished, to make it again.
+fn recipe_of(project, name: str, disk: journal.Disk) -> data.Node! {
+	let lock = made.take(project, disk)?
+	let done = _recipe_inside(project, name)
+	disk.unlock(lock)
+	return done?
+}
+
+fn _recipe_inside(project, name: str) -> data.Node! {
+	let at = made.root(project, _KIND)?+"/"+name
+	_must_be_inside(project, name, at)?
+	return _recipe(at, name)?
+}
+
+// The material and its textures are at their places: its journal goes to the finished ones.
+fn finalize(project, name: str, disk: journal.Disk) -> ! {
+	let lock = made.take(project, disk)?
+	let done = _finalized(project, name)
+	disk.unlock(lock)
+	done?
+}
+
+// Puts a journal aside, with what it holds; the name it has there.
+fn quarantine(project, name: str, disk: journal.Disk) -> str! {
+	let lock = made.take(project, disk)?
+	let done = _put_aside(project, name)
+	disk.unlock(lock)
+	return done?
+}
+
+// The other way.
+fn restore(project, slot: str, disk: journal.Disk) -> ! {
+	let lock = made.take(project, disk)?
+	let done = _restored(project, slot)
+	disk.unlock(lock)
+	done?
+}
+
+// What names the material, and whether its journal may go.
+fn rollback_preview(project, name: str, rules, map_now: data.Node, disk: journal.Disk) -> data.Node! {
+	let lock = made.take(project, disk)?
+	let done = _preview(project, name, rules, map_now)
+	disk.unlock(lock)
+	return done?
+}
+
+// The journal of a material that left nothing behind goes to the finished ones.
+fn rollback(project, name: str, rules, map_now: data.Node, disk: journal.Disk) -> ! {
+	let lock = made.take(project, disk)?
+	let done = _rolled_back(project, name, rules, map_now)
+	disk.unlock(lock)
+	done?
+}
+
+// Writes the lost record (.meta) of one texture again.
+fn restore_record(project, name, file: str, disk: journal.Disk) -> ! {
+	let lock = made.take(project, disk)?
+	let done = _record_back(project, name, file)
+	disk.unlock(lock)
+	done?
+}
+
+// ---- a new material
+
+// Says what is going to be made: the folder of its journal. `is_isolated`: the textures wait in `stage` of it.
+fn begin(project, name: str, is_isolated: bool) -> str! {
+	if !forms.is_name(name) { fail("Invalid publication journal name") }
+	let root = made.root(project, _KIND)?
+	fs.make_dir(root)?
+	let folder = root+"/"+name
+	if files.is_taken(folder) { fail("Publication already pending; inspect recovery journal") }
+	fs.make_dir(folder)?
+	let j = data.new_object()
+	data.put(j, "version", data.number_of(is_isolated ? 2 : 1))
+	data.put(j, "kind", data.text_of("building-material"))
+	if let _ = made.put_json(folder+"/intent", j) { return folder } else why {
+		finish(folder)
+		fail(why)
+	}
+}
+
+// How it is made; the material; its textures; and that they begin to leave the cache.
+fn recipe(folder: str, j: data.Node) -> ! { made.put_json(folder+"/recipe", j)? }
+
+fn candidate(folder: str, material: data.Node) -> ! { made.put_json(folder+"/candidate", material)? }
+
+fn assets(folder: str, list: data.Node) -> ! { made.put_json(folder+"/assets", list)? }
+
+fn begin_exposure(folder: str) -> ! {
+	let j = data.new_object()
+	data.put(j, "started", ops.truth(true))
+	made.put_json(folder+"/exposure", j)?
+}
+
+fn finish(folder: str) { if let _ = fs.remove(folder) {} }
+
+fn _done() -> ! {}
+
+fn _nothing() {}
+
+test "a material that a crash left half made" {
+	let disk = journal.Disk { lock: p => _done(), unlock: p => _nothing(), set_mode: (p, m) => _done() }
+	let dir = fs.real(fs.temp_dir()?)?
+	let folder = begin(dir, "brick", true)?
+	recipe(folder, data.parse("{\"name\":\"brick\",\"style\":\"old\",\"slot\":\"wall\",\"resolution\":256}")?)?
+	assert _is_true(inspect(dir)?.items[0], "retryable")
+	assert quarantine(dir, "brick", disk)?=="brick-0"
+	assert _is_true(quarantined(dir)?.items[0], "restorable")
+	restore(dir, "brick-0", disk)?
+	begin_exposure(folder)?
+	let guid = "0123456789abcdef0123456789abcdef"
+	let at = "GeneratedBuildingMaterials/brick/normal.png"
+	let record = $"{{\"schemaVersion\":1,\"guid\":\"{guid}\",\"importer\":\"texture\",\"settings\":{{}}}}"
+	let material = "{\"normalMap\":\"content/"+at+"\"}"
+	fs.make_dir(dir+"/content/GeneratedBuildingMaterials/brick")?
+	fs.write(dir+"/content/"+at, "abc")?
+	candidate(folder, data.parse(material)?)?
+	assets(folder, data.parse($"[{{\"path\":\"{at}\",\"guid\":\"{guid}\",\"channel\":\"normalMap\",\"sha256\":\"{journal.digest("abc")}\",\"metadata\":{record}}}]")?)?
+	fs.write(dir+"/materials.json", "{\"materials\":{\"brick\":"+material+"}}")?
+	let row = inspect(dir)?.items[0]
+	assert data.text_in(row, "status", "")=="material_committed"&&!_is_true(row, "finalizable")&&_is_true(data.member(row, "assets").items[0], "recoverable")
+	let what = rollback_preview(dir, "brick", data.new_object(), data.new_object(), disk)?
+	assert !_is_true(what, "journalOnlyRollbackAllowed")&&len(data.member(what, "blockers").items)>=3
+	restore_record(dir, "brick", "normal.png", disk)?
+	finalize(dir, "brick", disk)?
+	assert len(inspect(dir)?.items)==0
+	fs.remove(dir)?
+}
