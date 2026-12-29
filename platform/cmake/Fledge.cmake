@@ -147,6 +147,15 @@ if(EXISTS ${_dir} AND NOT NEMI_PLATFORM STREQUAL "ios")
     endif()
 endif()
 
+# WebGPU of the browser (engine/gfx/webgpu/fledge), without its C++ side, which the runtime and the test page have themselves.
+if(EMSCRIPTEN)
+    set(_dir ${NEMI_FLEDGE_ROOT}/engine/gfx/webgpu/fledge/generated)
+    file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/fledge/webgpu.cpp CONTENT "// a library needs a file of its own\n")
+    add_library(nemi_gfx_webgpu STATIC EXCLUDE_FROM_ALL ${CMAKE_BINARY_DIR}/fledge/webgpu.cpp)
+    nemi_fledge_add_c(nemi_gfx_webgpu nemi_webgpu_fdg ${_dir}/nemi_webgpu_fdg.c)
+    target_link_options(nemi_gfx_webgpu PUBLIC "SHELL:--js-library ${_dir}/nemi_webgpu_fdg.js")
+endif()
+
 # The codecs of Windows (engine/video/windows/fledge), whose C++ side the target has too.
 function(nemi_fledge_add_codecs target)
     set(_dir ${NEMI_FLEDGE_ROOT}/engine/video/windows/fledge)

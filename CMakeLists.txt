@@ -3096,8 +3096,9 @@ elseif(NEMI_PLATFORM STREQUAL "web")
     # a WGSL pack (NEMI_WEBGPU_PACK), WebGL2 otherwise and as the fallback.
     option(NEMI_WEBGPU "Web: compile the WebGPU backend next to WebGL2 (emdawnwebgpu port)" OFF)
     set(NEMI_WEBGPU_PACK "" CACHE FILEPATH "Web: WGSL pack (tools/webgpu/wgsl_pack.py) copied next to index.html of game builds")
-    target_sources(nemi_runtime PRIVATE engine/gfx/webgpu/GfxWebGPU.cpp)   # without the option: stubs only
+    target_sources(nemi_runtime PRIVATE engine/gfx/webgpu/fledge/WebGPUDevice.cpp)   # without the option: stubs only
     if(NEMI_WEBGPU)
+        target_link_libraries(nemi_runtime PUBLIC nemi_gfx_webgpu)
         target_compile_definitions(nemi_runtime PUBLIC NEMI_WITH_WEBGPU=1)
         # Engine headers keep their WebGPU compute bodies (GiGpuVulkanShaders.h, engine/compute/shaders/generated/particles.h):
         # every target of the build must see the same definitions.
@@ -7388,12 +7389,13 @@ if(NEMI_PLATFORM STREQUAL "web")   # without NEMI_WEBGPU it exercises the WebGL2
     # The page fetches shaders.wgslpack next to it (tools/webgpu/compute_web.mjs records and packs it).
     if(NEMI_WEBGPU)
         add_executable(nemi_compute_gpu_web EXCLUDE_FROM_ALL tests/webgpu/compute_gpu_web.cpp engine/game/gen/GenNoise.cpp
-            engine/world/heat/HeatField.cpp engine/world/ground/SoftGround.cpp engine/core/Fixed.cpp engine/gfx/webgpu/GfxWebGPU.cpp)
+            engine/world/heat/HeatField.cpp engine/world/ground/SoftGround.cpp engine/core/Fixed.cpp
+            engine/gfx/webgpu/fledge/WebGPUDevice.cpp)
         target_include_directories(nemi_compute_gpu_web PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_definitions(nemi_compute_gpu_web PRIVATE NEMI_WITH_WEBGPU=1)
         target_compile_features(nemi_compute_gpu_web PRIVATE cxx_std_20)
         target_compile_options(nemi_compute_gpu_web PRIVATE -fexceptions --use-port=emdawnwebgpu)
-        target_link_libraries(nemi_compute_gpu_web PRIVATE nemi_engine nemi_video nemi_speech nemi_neural nemi_fledge)
+        target_link_libraries(nemi_compute_gpu_web PRIVATE nemi_engine nemi_video nemi_speech nemi_neural nemi_gfx_webgpu nemi_fledge)
         # Neural model fixtures need a larger regular C++ stack, separate from the Asyncify buffer.
         target_link_options(nemi_compute_gpu_web PRIVATE --use-port=emdawnwebgpu -fexceptions -sASYNCIFY=1 -sASYNCIFY_STACK_SIZE=1048576 -sSTACK_SIZE=2097152
             -sINITIAL_MEMORY=268435456 -sEXIT_RUNTIME=1)
@@ -7407,12 +7409,8 @@ if(NEMI_PLATFORM STREQUAL "web")   # without NEMI_WEBGPU it exercises the WebGL2
     endif()
 endif()
 
-# WebGPU web backend: WGSL pack reader and binding parser (CPU).
+# Texts of shaders for WebGPU, and the settings of a project. The pack reader has tests/fledge/modules/wgsl_pack_test.fdg.
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
-    add_executable(nemi_wgsl_pack_test tests/webgpu/wgsl_pack_test.cpp)
-    target_include_directories(nemi_wgsl_pack_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_features(nemi_wgsl_pack_test PRIVATE cxx_std_20)
-    add_test(NAME webgpu_wgsl_pack COMMAND nemi_wgsl_pack_test)
     add_executable(nemi_glsl_text_test tests/webgpu/glsl_text_test.cpp)
     target_link_libraries(nemi_glsl_text_test PRIVATE nemi_fledge)
     target_include_directories(nemi_glsl_text_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
