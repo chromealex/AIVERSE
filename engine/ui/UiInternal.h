@@ -100,7 +100,7 @@ private:
     std::unique_ptr<State> state_;
 };
 
-// Text that overflows its box or is clipped, for every visible document (UiTextFit.cpp).
+// Text that overflows its box or is clipped, for every visible document (fledge/Tree.cpp).
 std::vector<UiLayer::TextOverflow> collectTextOverflows(Rml::Context& context);
 
 } // namespace nemi::ui

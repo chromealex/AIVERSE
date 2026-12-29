@@ -1,0 +1,207 @@
+// The sound of a physics scene through the whole sound engine: 300 steps of eight bodies that move, meet and rub at random. body_lines.txt has
+// what the C++ gave for the same ones: hashes of every sample, counts, the blows that were played. And sounds that stay with things.
+use body_sounds
+use contact_modes
+use encoding
+use json
+use mixer
+use mixer_clip
+use physics_sound
+use sound_device
+use sound_emitters
+use sound_engine
+use sound_field
+
+link "SoundDevice.c"
+link "MiniaudioHere.c"
+
+struct Trial {
+	states: [body_sounds.BodyState]
+	valid: [bool]
+	touches: [[physics_sound.RubTouch]]
+	seed: long
+}
+
+value struct Three {
+	x: f32
+	y: f32
+	z: f32
+}
+
+fn _rnd(t: Trial, n: int) -> int {
+	t.seed = (t.seed*1103515245+12345)&0xFFFFFFFF
+	return int((t.seed>>8)%long(n))
+}
+
+fn _part(t: Trial, n: int) -> f32 = f32(_rnd(t, 2*n+1)-n)*f32(0.001)
+
+fn _three(t: Trial, n: int) -> Three {
+	let x = _part(t, n)
+	let y = _part(t, n)
+	return Three { x, y, z: _part(t, n) }
+}
+
+fn _still() -> Three = Three { x: 0.0, y: 0.0, z: 0.0 }
+
+fn _way(t: Trial) -> Three {
+	return match _rnd(t, 4) {
+		0 => Three { x: 0.0, y: 1.0, z: 0.0 }
+		1 => Three { x: 1.0, y: 0.0, z: 0.0 }
+		2 => Three { x: 0.0, y: 0.0, z: -1.0 }
+		_ => Three { x: 0.6, y: 0.8, z: 0.0 }
+	}
+}
+
+fn _bits(x: f32) -> str = str(encoding.f32_bits(f64(x)))
+
+fn _sum(x: [f32]) -> long {
+	var h: long = 2166136261
+	for v in x {
+		let b = long(encoding.f32_bits(f64(v)))
+		for i in 0..4 { h = (h^(b>>(i*8)&255))*16777619&0xFFFFFFFF }
+	}
+	return h
+}
+
+fn _engine() -> sound_engine.SoundEngine {
+	let e = sound_engine.new_engine(sound_device.door())
+	let s = sound_engine.usual_setup()
+	s.device = false
+	s.voices = 12
+	s.rate = 48000
+	sound_engine.open(e, s)
+	sound_engine.listen(e, mixer.MixEar { at: sound_field.spot(0.0, 1.6, 6.0), ahead: sound_field.spot(0.0, 0.0, -1.0), up: sound_field.spot(0.0, 1.0, 0.0), hearing: 1.0 })
+	return e
+}
+
+fn _shape(id: long) -> contact_modes.ContactShape? {
+	if id==8 { return none }
+	var s = contact_modes.ContactShape { x: 0.5, y: 0.25, z: 0.5, radius: 0.5, height: 1.0, wall: 0.0, kind: contact_modes.ContactKind.Box }
+	if id==3 { s = contact_modes.ContactShape { x: 1.0, y: 1.0, z: 1.0, radius: 0.15, height: 1.0, wall: 0.0, kind: contact_modes.ContactKind.Sphere } }
+	if id==4 { s = contact_modes.ContactShape { x: 1.0, y: 1.0, z: 1.0, radius: 0.1, height: 0.7, wall: 0.0, kind: contact_modes.ContactKind.Capsule } }
+	return s
+}
+
+fn _add(t: Trial, id: int, out: [physics_sound.RubTouch]) { for x in t.touches[id] { push(out, x) } }
+
+fn _door(t: Trial) -> body_sounds.BodyDoor {
+	return body_sounds.BodyDoor {
+		is_valid: id => id>0&&id<len(t.valid)&&t.valid[int(id)], state: id => t.states[int(id)],
+		touches: (id, out, most) => _add(t, int(id), out), shape: _shape, find: name => len(name)==2&&name[0]==98 ? long(name[1]-48) : 0,
+		hits: [], tick: 0, rate: 60
+	}
+}
+
+fn _move(t: Trial) {
+	for i in 1..9 {
+		let p = _three(t, 4000)
+		let v = _rnd(t, 3)!=0 ? _three(t, 3000) : _still()
+		let awake = _rnd(t, 5)!=0
+		let q = _rnd(t, 3)
+		t.states[i] = body_sounds.BodyState {
+			x: p.x, y: p.y, z: p.z, i: q==1 ? 0.5 : 0.0, j: q==1 ? 0.5 : q==2 ? 0.6 : 0.0, k: q==1 ? 0.5 : 0.0, s: q==0 ? 1.0 : q==1 ? 0.5 : 0.8,
+			vx: v.x, vy: v.y, vz: v.z, motion: t.states[i].motion, awake
+		}
+	}
+}
+
+fn _rub(t: Trial) {
+	for i in 1..9 {
+		if _rnd(t, 4)!=0 { continue }
+		t.touches[i] = []
+		for k in 0.._rnd(t, 4) {
+			let other = 1+_rnd(t, 8)
+			let p = _three(t, 4000)
+			let n = _way(t)
+			let s = _rnd(t, 2)!=0 ? _three(t, 2000) : _still()
+			push(t.touches[i], physics_sound.RubTouch { other, px: p.x, py: p.y, pz: p.z, nx: n.x, ny: n.y, nz: n.z, sx: s.x, sy: s.y, sz: s.z, force: f32(_rnd(t, 200)) })
+		}
+	}
+}
+
+fn _hits(t: Trial) -> [body_sounds.BodyHit] {
+	let out: [body_sounds.BodyHit] = []
+	if _rnd(t, 3)!=0 { return out }
+	for k in 0.._rnd(t, 6) {
+		let a = 1+_rnd(t, 8)
+		let b = 1+_rnd(t, 8)
+		if a==b { continue }
+		let p = _three(t, 4000)
+		let n = _way(t)
+		push(out, body_sounds.BodyHit { a, b, x: p.x, y: p.y, z: p.z, nx: n.x, ny: n.y, nz: n.z, speed: f32(1+_rnd(t, 8000))*f32(0.001) })
+	}
+	return out
+}
+
+const FILE = "{\"bodies\":[{\"id\":\"b1\",\"sound\":\"stone\"},{\"id\":\"b2\",\"sound\":{\"material\":\"wood\",\"wall\":0.02}},{\"id\":\"b3\",\"sound\":\"aluminium\"},{\"id\":\"b4\",\"sound\":\"glass\"},{\"id\":\"b5\",\"sound\":{\"material\":\"steel\",\"shape\":{\"cylinder\":[0.1,0.4]}}},{\"id\":\"b6\"},{\"id\":\"b7\",\"sound\":{\"material\":\"wood\",\"wall\":0.02}},{\"id\":\"b8\",\"sound\":\"ice\"},{\"id\":\"x\",\"sound\":\"ice\"}]}"
+
+fn _fault(s: body_sounds.BodySounds, door: body_sounds.BodyDoor, text: str) -> str {
+	match body_sounds.bind_file(s, door, json.parse(text)??json.Value.Null) {
+		ok(n) => return ""
+		err(why) => return why
+	}
+}
+
+test "bodies that meet and rub sound as in C++" {
+	let lines = split(trim(read_file("body_lines.txt")), "\n")
+	let e = _engine()
+	let rest = body_sounds.BodyState { x: 0.0, y: 0.0, z: 0.0, i: 0.0, j: 0.0, k: 0.0, s: 1.0, vx: 0.0, vy: 0.0, vz: 0.0, motion: body_sounds.Motion.Dynamic, awake: true }
+	let t = Trial { states: array(9, rest), valid: array(9, true), touches: [], seed: 7 }
+	for i in 0..9 { push(t.touches, []) }
+	t.valid[0] = false
+	t.states[1].motion = body_sounds.Motion.Static
+	t.states[8].motion = body_sounds.Motion.Kinematic
+	let setup = body_sounds.usual_setup()
+	setup.blows = 3
+	setup.streams = 2
+	setup.rate = 16000
+	setup.kept = 12
+	let s = body_sounds.new_sounds(e, setup)
+	let door = _door(t)
+	assert $"bind {body_sounds.bind_file(s, door, json.parse(FILE)?)?}"==lines[0]
+	assert _fault(s, door, "{\"bodies\":[{\"id\":\"b6\",\"sound\":\"jelly\"}]}")==lines[1]
+	assert _fault(s, door, "{\"bodies\":[{\"id\":\"b6\",\"sound\":{\"material\":\"ice\",\"shape\":{\"cone\":1}}}]}")==lines[2]
+	let out = array(1600, f32(0.0))
+	for tick in 1..301 {
+		door.tick = tick
+		if tick%40==1 { _move(t) }
+		_rub(t)
+		door.hits = _hits(t)
+		if tick==150 { t.valid[4] = false }
+		if tick==180 { body_sounds.unbind(s, 3) }
+		if tick==200 { body_sounds.ground(s, body_sounds.stuff("wood")?) }
+		if tick==280 { body_sounds.stop(s) }
+		body_sounds.update(s, door)
+		sound_engine.update(e, 1.0/60.0)
+		sound_engine.render(e, out, 800)
+		let z = s.stats
+		var line = $"{tick} {_sum(out)} {z.bodies} {z.blows} {z.skipped} {z.computed} {z.cached} {z.streams}"
+		for x in s.played { line += $" {x.body}:{x.other}:{_bits(x.speed)}:{_bits(x.decibels)}:{len(x.clip.samples)}" }
+		assert line==lines[tick+2]
+	}
+}
+
+test "sounds that stay with things" {
+	let e = _engine()
+	sound_engine.load(e, json.parse("{\"sounds\":{\"fire\":{\"contact\":{\"material\":\"wood\",\"shape\":{\"sphere\":0.1}}},\"mill\":{\"contact\":{\"material\":\"steel\",\"shape\":{\"sphere\":0.1}}}}}")?, path => none)?
+	let all = sound_emitters.new_emitters()
+	let fire = sound_engine.find(e, "fire")
+	let mill = sound_engine.find(e, "mill")
+	let out = array(1600, f32(0.0))
+	sound_emitters.refresh(all, e, 7, fire, 1.0, 0.0, 0.0)
+	sound_emitters.refresh(all, e, 9, mill, 2.0, 0.0, 0.0)
+	sound_emitters.finish(all, e)
+	sound_engine.render(e, out, 800)
+	let voice = all.rows[7].voice
+	assert len(all.rows)==2&&sound_engine.state(e, voice).playing
+	sound_emitters.refresh(all, e, 7, fire, 3.0, 0.0, 0.0)
+	sound_emitters.finish(all, e)
+	assert len(all.rows)==1&&all.rows[7].voice==voice&&all.rows[7].x==3.0
+	sound_emitters.refresh(all, e, 7, mill, 3.0, 0.0, 0.0)
+	assert all.rows[7].voice!=voice&&all.rows[7].sound==mill
+	sound_emitters.finish(all, e)
+	sound_emitters.finish(all, e)
+	assert len(all.rows)==0
+	for i in 0..20 { sound_engine.render(e, out, 800) }
+	assert sound_engine.active(e)==0
+}

@@ -6,6 +6,7 @@ use encoding
 use json
 use json_values as js
 use math
+use speech
 use speech_plan
 use speech_voice
 
@@ -29,6 +30,31 @@ struct SpokenBank {
 	voices: [SpokenVoice]
 }
 
+// ---- lines of neural voices
+
+struct LineOrder {
+	model: str // path of the .onnx
+	text: str
+	voice: speech_voice.SpeechVoice
+	language: int
+	speaker: int
+	style: str // path of the style pack of a Kokoro voice, or ""
+}
+
+struct LineMade {
+	done: bool // false: not yet
+	line: speech.Spoken?
+	fault: str
+}
+
+// Who renders lines: `open` of neural_voices.fdg, or a test.
+struct LineMaker {
+	submit: fn(LineOrder) -> long // a ticket, 0: refused
+	take: fn(long) -> LineMade    // once done, the ticket is forgotten
+	render: fn(LineOrder) -> LineMade // waits
+	close: fn()
+}
+
 const _KEYS = " preset pitch pitchRange formantScale rate breathiness roughness tilt volume whisper robot seed vary sound lang baked neural speaker style "
 
 fn read(v: json.Value) -> SpokenBank {
@@ -47,7 +73,7 @@ fn read(v: json.Value) -> SpokenBank {
 		Null => {}
 		Obj(m) => {
 			for name in keys(m) {
-				let s = _new(name)
+				let s = new_voice(name)
 				let wrong = _voice(m[name], s)
 				if wrong!="" {
 					b.fault = "voice '"+name+"': "+wrong
@@ -61,7 +87,8 @@ fn read(v: json.Value) -> SpokenBank {
 	return b
 }
 
-fn _new(name: str) -> SpokenVoice {
+// The usual voice of a man.
+fn new_voice(name: str) -> SpokenVoice {
 	let plain = speech_voice.SpeechVoice { pitch: 0.0, range: 0.0, formant: 0.0, rate: 0.0, breath: 0.0, rough: 0.0, tilt: 0.0, volume: 0.0, seed: 1, whisper: false, robot: false }
 	return SpokenVoice { name, voice: speech_voice.preset("male", plain), language: 0, vary: false, sound: "", baked: "", neural: "", speaker: 0, style: "" }
 }
@@ -117,6 +144,14 @@ fn _voice(v: json.Value, s: SpokenVoice) -> str {
 	}
 	let wrong = speech_voice.wrong(s.voice)
 	return wrong=="" ? "" : "'"+wrong+"' out of range"
+}
+
+// One voice of the part "speech": for tools that change it.
+fn voice_of(v: json.Value, name: str) -> SpokenVoice! {
+	let s = new_voice(name)
+	let wrong = _voice(v, s)
+	if wrong!="" { fail(wrong) }
+	return s
 }
 
 // The name of the file of a recorded line: 16 digits of FNV-1a over the text, in which one space stands for any number of blanks.

@@ -1,0 +1,174 @@
+// The open project for its operations: parts of the rules and of the manifest, what the game made of them, the history, files that come in.
+//
+// GPU-TWIN: exempt — once for a call of a person or an agent.
+use fs
+use game/num
+use game_data as data
+use loaded_rules
+use open_project
+use ops
+use rules_data
+use workspace as space
+
+const _MOST_FILES = 2000
+
+fn _object(names: str, items: [data.Node]) -> data.Node = data.Node { kind: data.OBJECT, text: "", names: split(names, " "), items }
+
+fn _list(items: [data.Node]) -> data.Node = data.Node { kind: data.LIST, text: "", names: [], items }
+
+fn _is_on(at: data.Node, name: str) -> bool {
+	let x = data.member(at, name)
+	return x.kind==data.TRUTH&&x.text=="true"
+}
+
+// ---- rules.json and game.json
+
+fn _part(w: space.Workspace, with: data.Node) -> data.Node! {
+	let is_rules = data.text_in(with, "document", "")=="rules"
+	let document = is_rules ? space.rules(w) : space.manifest(w)
+	let from = is_rules&&_is_on(with, "resolved") ? data.resolve(document)? : document
+	let member = data.text_in(with, "member", "")
+	var part = data.twin(from)
+	if member!="" {
+		part = data.new_object()
+		if data.has_name(from, member) { data.put(part, member, data.twin(data.member(from, member))) }
+	}
+	var files: [str] = []
+	if is_rules { if let p = w.project { if len(p.files)>1 { files = p.files } } }
+	return _object("part files", [part, ops.words(files)])
+}
+
+// Puts a part back and saves; a document that the game cannot load, or that cannot be written, stays as it was.
+fn _put(w: space.Workspace, with: data.Node) -> ! {
+	let p = space.project(w)?
+	let is_rules = data.text_in(with, "document", "")=="rules"
+	let member = data.text_in(with, "member", "")
+	let label = data.text_in(with, "history", "")
+	let before = is_rules ? p.rules : p.manifest
+	let was_dirty = p.rules_dirty
+	let value = data.twin(data.member(with, "value"))
+	let next = member=="" ? value : data.has_name(with, "value") ? data.with_member(before, member, value) : data.without(before, member)
+	if !is_rules {
+		p.manifest = next
+		if let _ = open_project.save_manifest(p, label) {} else e {
+			p.manifest = before
+			fail(e)
+		}
+		return
+	}
+	p.rules = next
+	p.rules_dirty = true
+	var fault = ""
+	if open_project.reload(p) { if let _ = open_project.save_rules(p, label, []) {} else e { fault = e } } else { fault = "rules rejected by the loader: "+p.fault }
+	if fault=="" { return }
+	p.rules = before
+	let _ = open_project.reload(p)
+	p.rules_dirty = was_dirty
+	fail(fault)
+}
+
+// ---- what the game made of the rules
+
+fn _kind(t: rules_data.UnitType[num.Num]) -> str = t.structure ? "structure" : t.resource_node>=0 ? "resource" : num.zero()<t.speed ? "unit" : "object"
+
+fn _types(r: rules_data.Rules[num.Num]) -> data.Node {
+	let types: [data.Node] = []
+	for t in r.types {
+		let cost: [data.Node] = []
+		for c in t.cost {
+			let much = loaded_rules.exact(c.value)
+			push(cost, ops.whole_node(long(much)))
+			push(cost, data.text_of(r.resources[c.res].id))
+		}
+		push(types, _object("id name kind cost", [data.text_of(t.id), data.text_of(t.name), data.text_of(_kind(t)), _list(cost)]))
+	}
+	return _object("resources types techs", [ops.words(map(r.resources, x => x.id)), _list(types), ops.words(map(r.techs, x => x.id))])
+}
+
+fn _counts(w: space.Workspace) -> data.Node {
+	let r = space.facts(w)
+	let counts = _object("resources types techs factions", [
+		data.number_of(len(r.resources)), data.number_of(len(r.types)), data.number_of(len(r.techs)), data.number_of(len(r.factions))
+	])
+	var fault = ""
+	if let p = w.project { fault = p.fault }
+	return _object("counts error", [counts, data.text_of(fault)])
+}
+
+fn _exact(x: num.Num) -> data.Node = data.Node { kind: data.NUMBER, text: str(loaded_rules.exact(x)), names: [], items: [] }
+
+fn _against(r: rules_data.Rules[num.Num], damage, armor: int) -> num.Num {
+	if damage<len(r.damage_table)&&armor<len(r.damage_table[damage]) { return r.damage_table[damage][armor] }
+	return num.one()
+}
+
+fn _weapon(r: rules_data.Rules[num.Num], w: rules_data.WeaponDef[num.Num]) -> data.Node {
+	let against = map(range(0, max(1, len(r.armor_types))), i => _exact(_against(r, w.damage_type, i)))
+	return _object("damage cooldown range against", [_exact(w.damage), _exact(w.cooldown), _exact(w.range), _list(against)])
+}
+
+// What the balance of a game needs of its types.
+fn fighters(r: rules_data.Rules[num.Num]) -> data.Node {
+	let out: [data.Node] = []
+	for t in r.types {
+		let cost = _list(map(t.cost, c => _list([data.text_of(r.resources[c.res].id), _exact(c.value)])))
+		push(out, _object("id name structure cost hp armor armorType speed time supply radius weapons", [
+			data.text_of(t.id), data.text_of(t.name), ops.truth(t.structure), cost, _exact(t.max_hp), _exact(t.armor), data.number_of(t.armor_type), _exact(t.speed),
+			_exact(t.build_time), _exact(t.supply_used), _exact(t.radius), _list(map(t.weapons, x => _weapon(r, x)))
+		]))
+	}
+	return _list(out)
+}
+
+// ---- the rest
+
+fn _original(w: space.Workspace, file: str) -> data.Node {
+	var bytes: long = 0
+	if let info = fs.info(space.dir(w)+"/"+file) { if info.is_file { bytes = info.size } }
+	return _object("text bytes", [data.text_of(data.indented(space.manifest(w), 2)), ops.whole_node(bytes)])
+}
+
+fn _history(w: space.Workspace, step: data.Node) -> data.Node! {
+	let p = space.project(w)?
+	if step.kind==data.LIST { open_project.step(p, step.items[0].text=="redo", step.items[1].text)? }
+	return open_project.status(p)
+}
+
+// Changes that are not saved, or a build, stand in the way of a change of all files.
+fn _state(w: space.Workspace) -> data.Node {
+	let dir = space.dir(w)
+	let is_template = w.host.templates!=""&&(dir==w.host.templates||starts_with(dir, w.host.templates+"/"))
+	var is_busy = w.map.doc.dirty||_is_on(w.host.state(), "building")
+	if let p = w.project { is_busy = is_busy||p.manifest_dirty||p.rules_dirty }
+	return _object("template busy", [ops.truth(is_template), ops.truth(is_busy)])
+}
+
+fn _assets(w: space.Workspace, folder: str) -> data.Node! {
+	let out: [data.Node] = []
+	let root = folder=="" ? space.dir(w) : space.dir(w)+"/"+folder
+	if fs.is_dir(root) {
+		for f in fs.walk_info(root)? {
+			if len(out)>_MOST_FILES { break }
+			if f.info.is_file { push(out, _object("path bytes", [data.text_of(space.relative(w, f.path)), ops.whole_node(f.info.size)])) }
+		}
+	}
+	return _list(out)
+}
+
+// `what` without "game." in front.
+fn answer(w: space.Workspace, what: str, with: data.Node) -> data.Node! {
+	if what=="part" { return _part(w, with)? }
+	if what=="put" {
+		_put(w, with)?
+		return ops.truth(true)
+	}
+	if what=="history" { return _history(w, with)? }
+	if what=="assets" { return _assets(w, with.text)? }
+	return match what {
+		"types" => _types(space.facts(w))
+		"counts" => _counts(w)
+		"original" => _original(w, with.text)
+		"state" => _state(w)
+		_ => w.host.other(w, "game."+what, with)?
+	}
+}

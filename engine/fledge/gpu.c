@@ -68,3 +68,11 @@ NEMI_GPU(int64_t, two)(NemiGpuDoor *d, int32_t op, const int64_t *row, const uin
     return d->call(d, op, 0, 0, &more);
 }
 NEMI_GPU(const char *, name)(NemiGpuDoor *d, int32_t op, int64_t a, int64_t b) { return (const char *)(intptr_t)d->call(d, op, a, b, 0); }
+NEMI_GPU(const char *, word)(NemiGpuDoor *d, int32_t op, int64_t a, const char *asked) {
+    const NemiGpuMore more = {.text = {asked}};
+    return (const char *)(intptr_t)d->call(d, op, a, 0, &more);
+}
+NEMI_GPU(int64_t, tell)(NemiGpuDoor *d, int32_t op, int64_t a, int64_t b, const char *said) {
+    const NemiGpuMore more = {.text = {said}};
+    return d->call(d, op, a, b, &more);
+}

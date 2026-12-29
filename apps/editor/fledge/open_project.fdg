@@ -20,6 +20,7 @@ struct Project {
 	manifest: data.Node
 	rules: data.Node // of all files together; "extends" stays as written
 	loaded: data.Node // those that the game loaded last; a change that it refuses leaves them
+	loads: int // how often it did
 	origin: str // which part is from which file, see `split_up`
 	files: [str] // of the rules, the first one is the main one; paths from the folder of the project
 	texts: [str] // as they are on the disk
@@ -82,7 +83,7 @@ fn opened(dir: str, host: ProjectHost) -> Project! {
 	let r = _all_rules(dir, _rules_of(manifest), host.read)?
 	_check(host, manifest, r.doc)?
 	let p = Project {
-		host, dir, manifest, rules: r.doc, loaded: r.doc, origin: r.origin, files: r.files, texts: r.texts, plain: _parts(r.doc, r.origin, len(r.files))?, manifest_text: text, fault: "",
+		host, dir, manifest, rules: r.doc, loaded: r.doc, loads: 1, origin: r.origin, files: r.files, texts: r.texts, plain: _parts(r.doc, r.origin, len(r.files))?, manifest_text: text, fault: "",
 		rules_dirty: false, manifest_dirty: false, history: history.empty(host.epoch()), checkpoint: [], warning: "", needs_reload: false
 	}
 	if let saved = host.read(dir+"/"+history.CHECKPOINT) {
@@ -106,6 +107,7 @@ fn reload(p: Project) -> bool {
 	p.fault = ""
 	if let _ = _check(p.host, p.manifest, p.rules) {
 		p.loaded = p.rules
+		p.loads += 1
 		return true
 	} else e {
 		p.fault = e
@@ -294,6 +296,7 @@ fn step(p: Project, forward: bool, seen: str) -> ! {
 	p.manifest_text = after["game.json"]
 	p.rules = r.doc
 	p.loaded = r.doc
+	p.loads += 1
 	p.origin = r.origin
 	p.texts = r.texts
 	p.plain = made
