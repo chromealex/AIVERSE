@@ -108,7 +108,8 @@ Programs that compared earlier parts are listed under "Programs that compare wit
 
 On 2026-12-29, 18:45 UTC all were open, their checks queued, running or cancelled. Merge each when its checks are green; start cancelled ones again.
 
-- 78 (zstd, circles, meshes, boxes, rays, rooms) was green and is merged since 20:47 UTC; 133 holds it too.
+- 78 (zstd, circles, meshes, boxes, rays, rooms) was green and is merged since 20:45 UTC. 133 holds a later state of it. **133 (`claude/last-1229`) does not merge into `main` by itself now**: it met `main` in
+  `CHANGELOG.md` before, since that merge also in `packages/navigation/sphere.fdg`, `packages/spatial/cells.fdg` and `spatial.fdg`. For the three packages the side of 133 is the newer one. Join `main` into its branch.
 - 133 is the largest and holds 77, 88, 103, 124, 125 and 139 (compared by commits): with it in `main` those need nothing more. 88, 103 and 124 each have one failed job of their own; look at 133, do not mend them apart.
 - 145, 148, 149: Box3D; 149 holds the other two.
 - 146, on top of 139: the mode of a file (for journals). 140, 144: small fields of value structs, generic functions with the name of a plain one.
