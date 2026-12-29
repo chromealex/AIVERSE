@@ -1,0 +1,2018 @@
+use game/ability_data
+use game/arsenal
+use game/attack_timing
+use game/clones
+use game/colliders
+use game/combat
+use game/command
+use game/common_components
+use game/components
+use game/deformation_collision
+use game/direct_control_input
+use game/driving
+use game/effects
+use game/encounters
+use game/events
+use game/game
+use game/game_core
+use game/game_data
+use game/helpers
+use game/hero_input
+use game/map_grid
+use game/melee
+use game/num
+use game/outside
+use game/pairs
+use game/planets
+use game/pools
+use game/progression
+use game/projectile_programs
+use game/sides
+use game/simulation
+use game/telegraphs
+use game/units
+use game/vec
+use game/weapon_cadence
+
+fn skin() -> num.Num = num.ratio(1, 64)
+
+struct DirectControlPilot {
+	hero: pools.Entity
+	hero_type: int
+	home: vec.V3
+	respawn_at: long
+	input: hero_input.Input
+	input_tick: long
+	control_held: bool
+	vel: vec.V3
+	target_: pools.Entity
+	retarget_at: long
+	held: int
+	held_angle: int
+	held_dir: bool
+	casting: int
+	cast_at: long
+	cast_target: pools.Entity
+	cast_point: vec.V3
+	escape_ready_at: long
+	squad: [pools.Entity]
+}
+
+struct DirectControlConfig {
+	rules: DirectControlRules
+}
+
+enum RetargetMode { Nearest, Keep }
+
+fn ordinal_retarget_mode(x: RetargetMode) -> int {
+	return match x {
+		Nearest => 0
+		Keep => 1
+	}
+}
+
+fn retarget_mode_of(n: int) -> RetargetMode {
+	if n==1 { return RetargetMode.Keep }
+	return RetargetMode.Nearest
+}
+
+struct Near {
+	e: pools.Entity
+	p: vec.V3
+	r: num.Num
+	forward: vec.V3
+	half_length: num.Num
+	half_width: num.Num
+}
+
+struct DirectControlStore {
+	active: int
+}
+
+struct DirectControlCast {
+	index: int
+	target_: pools.Entity
+	point: vec.V3
+	have_point: bool
+	have_dir: bool
+	angle: int
+	distance: int
+}
+
+struct DirectControlRules {
+	enabled: bool
+	hero_types: [u16]
+	respawn: num.Num
+	accel: num.Num
+	decel: num.Num
+	turn_rate: num.Num
+	collide_units: bool
+	sectors: int
+	magnitude_steps: int
+	deadzone: int
+	snap_cos: num.Num
+	snap_on: bool
+	aim_fires: bool
+	face_target: bool
+	aim_range: num.Num
+	auto_fire: bool
+	fire_while_moving: bool
+	line_of_fire: bool
+	prefer_armed: bool
+	auto_cos: num.Num
+	auto_range: num.Num
+	retarget: RetargetMode
+	retarget_seconds: num.Num
+	retarget_ticks: long
+	switch_margin: num.Num
+	priority: [u16]
+	moving_speed: num.Num
+	free_fire: bool
+	hold_ids: [str]
+	root_while_casting: bool
+	squad: Squad
+	escape: Escape
+	bot_progression: bool
+	bot: Bot
+	extended: bool
+}
+
+struct Squad {
+	enabled: bool
+	types: [u16]
+	size: int
+	radius: num.Num
+	tolerance: num.Num
+	rotate: bool
+	fire_while_moving: bool
+	repath_ticks: long
+	repath_seconds: num.Num
+}
+
+struct Escape {
+	enabled: bool
+	duration: num.Num
+	cooldown: num.Num
+	pause: bool
+}
+
+struct Bot {
+	orb_range: num.Num
+	orb_weapon: bool
+	swarm_health_milli: long
+	swarm_count: int
+	hit_share_milli: long
+	margin: num.Num
+	pickups: [BotPickup]
+	path_check: bool
+}
+
+struct DirectControlAimCandidate {
+	e: pools.Entity
+	pos: vec.V3
+	dist: num.Num
+}
+
+struct Cand {
+	d: num.Num
+	index: long
+	at: vec.V3
+	r: num.Num
+}
+
+struct BotPickup {
+	type_: int
+	hurt_below_milli: long
+	range_: num.Num
+}
+
+fn new_near() -> Near {
+	return Near {
+		e: pools.new_entity(),
+		p: vec.new_v3(),
+		r: num.zero(),
+		forward: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		half_length: num.zero(),
+		half_width: num.zero()
+	}
+}
+
+fn new_direct_control_rules() -> DirectControlRules {
+	return DirectControlRules {
+		enabled: false,
+		hero_types: [],
+		respawn: num.zero(),
+		accel: num.of(40),
+		decel: num.of(60),
+		turn_rate: num.zero(),
+		collide_units: true,
+		sectors: 0,
+		magnitude_steps: 0,
+		deadzone: 50,
+		snap_cos: num.zero(),
+		snap_on: true,
+		aim_fires: true,
+		face_target: false,
+		aim_range: num.zero(),
+		auto_fire: true,
+		fire_while_moving: false,
+		line_of_fire: true,
+		prefer_armed: false,
+		auto_cos: num.of(-2),
+		auto_range: num.zero(),
+		retarget: RetargetMode.Nearest,
+		retarget_seconds: num.zero(),
+		retarget_ticks: 0,
+		switch_margin: num.zero(),
+		priority: [],
+		moving_speed: num.ratio(1, 10),
+		free_fire: false,
+		hold_ids: [],
+		root_while_casting: false,
+		squad: new_squad(),
+		escape: new_escape(),
+		bot_progression: false,
+		bot: new_bot(),
+		extended: false
+	}
+}
+
+fn new_squad() -> Squad {
+	return Squad {
+		enabled: false,
+		types: [],
+		size: 0,
+		radius: num.of(2),
+		tolerance: num.ratio(1, 2),
+		rotate: true,
+		fire_while_moving: false,
+		repath_ticks: 5,
+		repath_seconds: num.ratio(1, 4)
+	}
+}
+
+fn new_bot() -> Bot {
+	return Bot {
+		orb_range: num.of(14),
+		orb_weapon: false,
+		swarm_health_milli: 600,
+		swarm_count: 6,
+		hit_share_milli: 50,
+		margin: num.ratio(5, 2),
+		pickups: [],
+		path_check: false
+	}
+}
+
+fn new_direct_control_cast() -> DirectControlCast {
+	return DirectControlCast {
+		index: -1,
+		target_: pools.nobody(),
+		point: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		have_point: false,
+		have_dir: false,
+		angle: 0,
+		distance: 0
+	}
+}
+
+fn new_escape() -> Escape {
+	return Escape {
+		enabled: false,
+		duration: num.of(5),
+		cooldown: num.of(30),
+		pause: true
+	}
+}
+
+fn clone_near(x: Near) -> Near = Near { e: x.e, p: x.p, r: x.r, forward: x.forward, half_length: x.half_length, half_width: x.half_width }
+
+fn become_near(x, from: Near) {
+	x.e = from.e
+	x.p = from.p
+	x.r = from.r
+	x.forward = from.forward
+	x.half_length = from.half_length
+	x.half_width = from.half_width
+}
+
+fn clone_direct_control_cast(x: DirectControlCast) -> DirectControlCast = DirectControlCast { index: x.index, target_: x.target_, point: x.point, have_point: x.have_point, have_dir: x.have_dir, angle: x.angle, distance: x.distance }
+
+fn become_direct_control_cast(x, from: DirectControlCast) {
+	x.index = from.index
+	x.target_ = from.target_
+	x.point = from.point
+	x.have_point = from.have_point
+	x.have_dir = from.have_dir
+	x.angle = from.angle
+	x.distance = from.distance
+}
+
+fn near_with(e: pools.Entity, p: vec.V3, r: num.Num) -> Near {
+	let it = new_near()
+	it.e = e
+	it.p = p
+	it.r = r
+	return it
+}
+
+fn direct_control_rules_with(hero_types: [u16], priority: [u16], hold_ids: [str], squad: Squad, escape: Escape, bot: Bot) -> DirectControlRules {
+	let it = new_direct_control_rules()
+	it.hero_types = hero_types
+	it.priority = priority
+	it.hold_ids = hold_ids
+	it.squad = squad
+	it.escape = escape
+	it.bot = bot
+	return it
+}
+
+fn squad_with(types: [u16]) -> Squad {
+	let it = new_squad()
+	it.types = types
+	return it
+}
+
+fn bot_with(pickups: [BotPickup]) -> Bot {
+	let it = new_bot()
+	it.pickups = pickups
+	return it
+}
+
+fn new_direct_control_pilot() -> DirectControlPilot {
+	return DirectControlPilot {
+		hero: pools.nobody(),
+		hero_type: 65535,
+		home: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		respawn_at: 0,
+		input: hero_input.new_input(),
+		input_tick: 0,
+		control_held: false,
+		vel: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		target_: pools.nobody(),
+		retarget_at: 0,
+		held: -1,
+		held_angle: 0,
+		held_dir: false,
+		casting: -1,
+		cast_at: 0,
+		cast_target: pools.nobody(),
+		cast_point: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		escape_ready_at: 0,
+		squad: []
+	}
+}
+
+fn type_index(ids: [str], id: str, where: str) -> int {
+	for i in 0..len(ids) {
+		if ids[i]==id {
+			return i
+		}
+	}
+	pairs.stop(where+": unknown type '"+id+"'")
+	return 0
+}
+
+fn cos_degrees(deg: num.Num) -> num.Num {
+	return num.cosine(num.part(deg, 360))
+}
+
+fn dc_body_line(g: game.Game, from: vec.V3, to: vec.V3, radius: num.Num, layer: int) -> bool {
+	let g_ = game_core.state(g).grid
+	let d = helpers.flat(to-from)
+	let len_ = vec.length(d)
+	if len_<=num.zero() {
+		return true
+	}
+	let side = vec.V3 { x: -d.z, y: num.zero(), z: d.x }/len_*radius
+	for o in [vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }, side, vec.V3 { x: -side.x, y: num.zero(), z: -side.z }] {
+		let a = from+o
+		let b = to+o
+		if !map_grid.line_walkable(g_, map_grid.cell_x(g_, a.x), map_grid.cell_y(g_, a.z), map_grid.cell_x(g_, b.x), map_grid.cell_y(g_, b.z), layer) {
+			return false
+		}
+	}
+	return true
+}
+
+fn dc_walk_dir(g: game.Game, e: pools.Entity, to: vec.V3) -> vec.V3 {
+	let t = direct_control_config_of(g)
+	let pos = g.transform.data[pools.row(g.transform, e)].pos
+	let t2 = game_core.rules(g).types[g.unit.data[pools.row(g.unit, e)].type_]
+	let g_ = game_core.state(g).grid
+	if t.rules.bot.path_check {
+		// the whole body must fit the straight line (its two edges too), else follow a path
+		if dc_body_line(g, pos, to, t2.radius, t2.path_layer) {
+			return helpers.flat(to-pos)
+		}
+	} else if map_grid.line_walkable(g_, map_grid.cell_x(g_, pos.x), map_grid.cell_y(g_, pos.z), map_grid.cell_x(g_, to.x), map_grid.cell_y(g_, to.z), t2.path_layer) {
+		return helpers.flat(to-pos)
+	}
+	let path: [vec.V3] = []
+	let gx: [int] = [map_grid.cell_x(g_, to.x)]
+	let gy: [int] = [map_grid.cell_y(g_, to.z)]
+	// structures stand on blocked cells: walk to a free one next to it
+	var goal = to
+	if !map_grid.passable(g_, gx[0], gy[0], t2.path_layer)&&map_grid.nearest_passable(g_, gx, gy, t2.path_layer, 12) {
+		goal = map_grid.cell_center(g_, gx[0], gy[0])
+	}
+	if map_grid.find_path(g_, pos, goal, t2.path_layer, path, 4000, map_grid.clearance_for(t2.radius), false) {
+		for wp in path {
+			if helpers.dist2_d(wp, pos)>helpers.half() {
+				return helpers.flat(wp-pos)
+			}
+		}
+	}
+	return vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+}
+
+fn _step(g: game.Game, e: pools.Entity, owner: int, r2: num.Num, cone_dir: vec.V3, cone_cos: num.Num, t: DirectControlConfig, r: game_data.Rules, best: [pools.Entity], best_rank: [int], best_d: [num.Num], cand: pools.Entity) {
+	var d = num.zero()
+	let at_d = [d]
+	let so = !dc_valid_target(g, e, owner, cand, r2, cone_dir, cone_cos, at_d)
+	d = at_d[0]
+	if so {
+		return
+	}
+	let ct = g.unit.data[pools.row(g.unit, cand)].type_
+	var rank = (pairs.place(t.rules.priority, ct)-0)*2
+	if t.rules.prefer_armed&&len(r.types[ct].weapons)==0 {
+		rank += 1
+	}
+	if !(best[0].index!=4294967295)||rank<best_rank[0]||rank==best_rank[0]&&(d<best_d[0]||d==best_d[0]&&cand.index<best[0].index) {
+		best[0] = cand
+		best_d[0] = d
+		best_rank[0] = rank
+	}
+}
+
+fn _search(g: game.Game, pos: vec.V3, e: pools.Entity, owner: int, t: DirectControlConfig, r: game_data.Rules, r2: num.Num, cone_dir: vec.V3, cone_cos: num.Num, best_d: [num.Num]) -> pools.Entity {
+	let best: [pools.Entity] = [pools.new_entity()]
+	let best_rank: [int] = [0]
+	map_grid.query7(g, game_core.state(g).hash_, pos, r2+num.of(6), p1 => _step(g, e, owner, r2, cone_dir, cone_cos, t, r, best, best_rank, best_d, p1))
+	return best[0]
+}
+
+fn dc_aim_hero(g: game.Game, p: DirectControlPilot, owner: int) {
+	let t = direct_control_config_of(g)
+	let e = p.hero
+	let c = pools.find(g.combat, e)
+	if c==none {
+		return
+	}
+	pairs.the(c).auto_target = false
+	let u = pools.row(g.unit, e)
+	let pos = g.transform.data[pools.row(g.transform, e)].pos
+	let range_ = dc_weapon_range(g, e)
+	let r = game_core.rules(g)
+	// best target in range / cone: priority types first, armed before harmless (preferArmed), then the nearest
+	let moving = vec.length(p.vel)>t.rules.moving_speed
+	if p.input.aim {
+		// manual aim: snap to the nearest target in the cone around the stick
+		var want = pools.new_entity()
+		if t.rules.aim_fires||p.input.fire {
+			let bd: [num.Num] = [num.zero()]
+			let r2 = t.rules.aim_range>num.zero() ? t.rules.aim_range : range_
+			want = _search(g, pos, e, owner, t, r, r2, direct_control_input.direct_control_direction(p.input.aim_angle), t.rules.snap_on ? t.rules.snap_cos : num.of(1), bd)
+		}
+		p.target_ = want
+		p.retarget_at = 0
+	} else if t.rules.auto_fire&&(t.rules.fire_while_moving||!moving)||p.input.fire {
+		let r2 = t.rules.auto_range>num.zero() ? t.rules.auto_range : range_
+		var cur_d = num.zero()
+		let at_cur_d = [cur_d]
+		let cur_ok = dc_valid_target(g, e, owner, p.target_, r2, g.unit.data[u].facing, t.rules.auto_cos, at_cur_d)
+		cur_d = at_cur_d[0]
+		let hold = cur_ok&&(t.rules.retarget==RetargetMode.Keep||g.tick<p.retarget_at)
+		if !hold {
+			let bd: [num.Num] = [num.zero()]
+			let best = _search(g, pos, e, owner, t, r, r2, g.unit.data[u].facing, t.rules.auto_cos, bd)
+			// nearest: switch only to a target that is closer by more than switchMargin (same priority class)
+			let stay = cur_ok&&best.index!=4294967295&&best!=p.target_&&bd[0]+t.rules.switch_margin>=cur_d&&pairs.place(t.rules.priority, g.unit.data[pools.row(g.unit, best)].type_)==pairs.place(t.rules.priority, g.unit.data[pools.row(g.unit, p.target_)].type_)
+			if !stay {
+				p.target_ = best
+			}
+			p.retarget_at = g.tick+t.rules.retarget_ticks
+		}
+	} else {
+		p.target_ = pools.nobody()
+	}
+	pairs.the(c).target_ = p.target_
+	// free fire: aiming (with aimFires) or fire held, nothing to shoot at -> the weapons fire along the aim
+	if t.rules.free_fire&&!(p.target_.index!=4294967295)&&(p.input.aim&&t.rules.aim_fires||p.input.fire) {
+		dc_free_fire(g, p, owner)
+	}
+}
+
+fn dc_valid_target(g: game.Game, hero: pools.Entity, owner: int, c: pools.Entity, range_: num.Num, cone_dir: vec.V3, cone_cos: num.Num, dist: [num.Num]) -> bool {
+	let t = direct_control_config_of(g)
+	if c==hero||!pools.alive(g.living, c) {
+		return false
+	}
+	let cu = pools.row(g.unit, c)
+	let co = pools.row(g.owner, c)
+	if cu<0||co<0||g.unit.data[cu].hp<=num.zero()||(g.unit.data[cu].flags&components.UNIT_OFF_MAP)!=0 {
+		return false
+	}
+	let r = game_core.rules(g)
+	let ct = r.types[g.unit.data[cu].type_]
+	if ct.invulnerable||!game_core.hostile(g, owner, g.owner.data[co].player) {
+		return false
+	}
+	let weapons_ = r.types[g.unit.data[pools.row(g.unit, hero)].type_].weapons
+	if len(weapons_)>0&&!any(weapons_, wd => game_data.weapon_target_matches(wd, ct.layer, ct.tags)) {
+		return false
+	}
+	let cp = g.transform.data[pools.row(g.transform, c)].pos
+	if r.advanced_effects {
+		let f = effects.status_flags(g, c)
+		if (f&ability_data.ST_INVISIBLE)!=0&&(f&ability_data.ST_REVEALED)==0 {
+			return false
+		}
+	}
+	if !game_core.is_visible(g, owner, cp) {
+		return false
+	}
+	let d = game_core.contact_distance(g, hero, c)
+	if d>range_ {
+		return false
+	}
+	let hp = g.transform.data[pools.row(g.transform, hero)].pos
+	if cone_cos>=num.of(-1) {
+		let off = helpers.flat(cp-hp)
+		let l = vec.length(off)
+		if l>num.zero()&&vec.dot(off, cone_dir)<cone_cos*l {
+			return false
+		}
+	}
+	if t.rules.line_of_fire&&!dc_line_of_fire(g, hp, c) {
+		return false
+	}
+	if len(dist)>0 {
+		dist[0] = d
+	}
+	return true
+}
+
+fn _opaque(g: game.Game, fp: int, g_: map_grid.MapGrid, cx: int, cy: int) -> bool {
+	if fp>=0&&cx>=g.footprint.data[fp].x&&cx<g.footprint.data[fp].x+g.footprint.data[fp].w&&cy>=g.footprint.data[fp].y&&cy<g.footprint.data[fp].y+g.footprint.data[fp].h {
+		return false
+	}
+	return !map_grid.passable(g_, cx, cy, game_data.LAYER_GROUND)&&!map_grid.passable(g_, cx, cy, game_data.LAYER_NAVAL)
+}
+
+fn dc_line_of_fire(g: game.Game, from: vec.V3, target_: pools.Entity) -> bool {
+	let g_ = game_core.state(g).grid
+	let to = g.transform.data[pools.row(g.transform, target_)].pos
+	let fp = pools.row(g.footprint, target_)
+	var x = map_grid.cell_x(g_, from.x)
+	var y = map_grid.cell_y(g_, from.z)
+	let x1 = map_grid.cell_x(g_, to.x)
+	let y1 = map_grid.cell_y(g_, to.z)
+	let dx = abs(x1-x)
+	let dy = abs(y1-y)
+	let sx = x<x1 ? 1 : -1
+	let sy = y<y1 ? 1 : -1
+	var err_ = dx-dy
+	// walls: cells neither ground nor water units can enter (rock, structures); the target's own cells don't count
+	while x!=x1||y!=y1 {
+		let e2 = 2*err_
+		if e2>-dy {
+			err_ -= dy
+			x += sx
+		}
+		if e2<dx {
+			err_ += dx
+			y += sy
+		}
+		if (x!=x1||y!=y1)&&_opaque(g, fp, g_, x, y) {
+			return false
+		}
+	}
+	return true
+}
+
+fn dc_weapon_range(g: game.Game, hero: pools.Entity) -> num.Num {
+	let t = game_core.rules(g).types[g.unit.data[pools.row(g.unit, hero)].type_]
+	return helpers.max_weapon_range(t)+game_core.stat(g, hero, game_data.Stat.Range)
+}
+
+fn _box_free(g: game.Game, free3d: bool, g_: map_grid.MapGrid, r: num.Num, t2: game_data.UnitType, q: vec.V3) -> bool {
+	if free3d {
+		return q.x>=num.zero()&&q.z>=num.zero()&&q.x<num.of(g_.w)&&q.z<num.of(g_.h)
+	}
+	let x0 = map_grid.cell_x(g_, q.x-r)
+	let x1 = map_grid.cell_x(g_, q.x+r)
+	let y0 = map_grid.cell_y(g_, q.z-r)
+	let y1 = map_grid.cell_y(g_, q.z+r)
+	for y in y0..y1+1 {
+		for x in x0..x1+1 {
+			if !map_grid.passable(g_, x, y, t2.path_layer) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+fn _step_ok(g: game.Game, free3d: bool, g_: map_grid.MapGrid, r: num.Num, t2: game_data.UnitType, from: vec.V3, to: vec.V3) -> bool {
+	if free3d {
+		return _box_free(g, free3d, g_, r, t2, to)
+	}
+	let cx0 = map_grid.cell_x(g_, from.x)
+	let cy0 = map_grid.cell_y(g_, from.z)
+	let cx = map_grid.cell_x(g_, to.x)
+	let cy = map_grid.cell_y(g_, to.z)
+	if !map_grid.passable(g_, cx, cy, t2.path_layer) {
+		return false
+	}
+	if cx!=cx0||cy!=cy0 {
+		if cx!=cx0&&cy!=cy0 {
+			if !map_grid.can_step(g_, cx0, cy0, cx, cy0, t2.path_layer)||!map_grid.can_step(g_, cx, cy0, cx, cy, t2.path_layer) {
+				return false
+			}
+		} else if map_grid.passable(g_, cx0, cy0, t2.path_layer)&&!map_grid.can_step(g_, cx0, cy0, cx, cy, t2.path_layer) {
+			return false
+		}
+	}
+	return _box_free(g, free3d, g_, r, t2, to)||!_box_free(g, free3d, g_, r, t2, from)
+}
+
+fn _step_dc_move_hero(g: game.Game, e: pools.Entity, air: bool, near: [Near], o: pools.Entity) {
+	if o==e {
+		return
+	}
+	let ou = pools.row(g.unit, o)
+	if ou<0||g.unit.data[ou].hp<=num.zero()||(g.unit.data[ou].flags&components.UNIT_OFF_MAP)!=0 {
+		return
+	}
+	let ot = game_core.rules(g).types[g.unit.data[ou].type_]
+	if ot.structure||((ot.layer&game_data.LAYER_AIR)!=0 ? 1 : 0)!=(air ? 1 : 0) {
+		return
+	}
+	let body = near_with(o, g.transform.data[pools.row(g.transform, o)].pos, ot.radius)
+	let driving_ = driving.driving_data(g)
+	if driving_!=none {
+		for vehicle_ in pairs.the(driving_).rules.vehicles {
+			if vehicle_.type_==g.unit.data[ou].type_ {
+				body.forward = g.unit.data[ou].facing
+				body.half_length = num.part(vehicle_.length, 2)
+				body.half_width = num.part(vehicle_.width, 2)
+				break
+			}
+		}
+	}
+	push(near, clone_near(body))
+}
+
+fn _step_dc_move_hero2(g: game.Game, pos: [vec.V3], t2: game_data.UnitType, u: int, free3d: bool, g_: map_grid.MapGrid, r: num.Num, p: DirectControlPilot, unused: int, c: colliders.Item) {
+	let delta = vec.V3 { x: pos[0].x-c.p.x, y: num.zero(), z: pos[0].z-c.p.y }
+	let dist = vec.length(delta)
+	let min_d = t2.radius+c.r
+	if dist>=min_d {
+		return
+	}
+	let nrm = dist>num.zero() ? delta/dist : g.unit.data[u].facing
+	let np = pos[0]+nrm*(min_d-dist)
+	if _step_ok(g, free3d, g_, r, t2, pos[0], np) {
+		pos[0] = np
+	}
+	let into = -vec.dot(p.vel, nrm)
+	if into>num.zero() {
+		p.vel += nrm*into
+	}
+}
+
+fn dc_move_hero(g: game.Game, p: DirectControlPilot) {
+	let t = direct_control_config_of(g)
+	let gs = game_core.state(g)
+	let g_ = gs.grid
+	let e = p.hero
+	let u = pools.row(g.unit, e)
+	let tr = pools.row(g.transform, e)
+	let t2 = game_core.rules(g).types[g.unit.data[u].type_]
+	let dt = g.dt
+	let b = pools.find(g.buffs, e)
+	let fl: long = game_core.rules(g).advanced_effects ? effects.status_flags(g, e) : long(0)
+	let stunned = b!=none&&pairs.the(b).stun_until>g.tick||(fl&ability_data.ST_STUN)!=0
+	let rooted = stunned||(fl&ability_data.ST_ROOT)!=0
+	// velocity toward the stick: accelerate up, brake (decel) when slowing down or reversing
+	var wish = vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+	let cast_root = t.rules.root_while_casting&&p.casting>=0
+	if !rooted&&!cast_root&&p.input.move_mag>0 {
+		wish = direct_control_input.direct_control_direction(p.input.move_angle)*num.part(num.times(game_core.stat(g, e, game_data.Stat.Speed), p.input.move_mag), hero_input.MAG_MAX)
+	}
+	if true {
+		let dv = wish-p.vel
+		let dl = vec.length(dv)
+		let speed_up = vec.square(wish)>=vec.square(p.vel)&&vec.dot(wish, p.vel)>=num.zero()
+		let rate = speed_up ? t.rules.accel : t.rules.decel
+		if rate<=num.zero()||dl<=rate*dt {
+			p.vel = wish
+		} else {
+			p.vel += dv*(rate*dt/dl)
+		}
+	}
+	// movement over the grid: the body box must stay on passable cells (cliffs: canStep between centre cells);
+	// a blocked axis is dropped (slide along walls). A hero inside a blocked cell may walk out over passable centres.
+	let free3d = (t2.layer&game_data.LAYER_AIR)!=0&&!g_.air_solid
+	let r = num.most(t2.radius-skin(), num.zero())
+	let pos: [vec.V3] = [g.transform.data[tr].pos]
+	let d = helpers.flat(p.vel*dt)
+	let dlen = vec.length(d)
+	if dlen>num.zero() {
+		let n = min(1+int(num.cut(num.times(dlen, 4))), 16)
+		// sub-steps of at most a quarter cell
+		let s = d/num.of(n)
+		for i in 0..n {
+			let nx = pos[0]+vec.V3 { x: s.x, y: num.zero(), z: num.zero() }
+			let nz = pos[0]+vec.V3 { x: num.zero(), y: num.zero(), z: s.z }
+			if _step_ok(g, free3d, g_, r, t2, pos[0], pos[0]+s) {
+				pos[0] = pos[0]+s
+			} else if s.x!=num.zero()&&_step_ok(g, free3d, g_, r, t2, pos[0], nx) {
+				pos[0] = nx
+				p.vel.z = num.zero()
+			} else if s.z!=num.zero()&&_step_ok(g, free3d, g_, r, t2, pos[0], nz) {
+				pos[0] = nz
+				p.vel.x = num.zero()
+			} else {
+				p.vel = vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+				break
+			}
+		}
+	}
+	// bodies: push out of overlapping units of the same layer (structures block through the grid)
+	if t.rules.collide_units {
+		let near: [Near] = []
+		let air = (t2.layer&game_data.LAYER_AIR)!=0
+		map_grid.query8(g, gs.hash_, pos[0], deformation_collision.contact_span(g, t2.radius+num.of(2), t2.radius), p1 => _step_dc_move_hero(g, e, air, near, p1))
+		pairs.sort_with(near, (a, c) => a.e.index<c.e.index)
+		for o in near {
+			let delta = helpers.flat(pos[0]-o.p)
+			if o.half_length>num.zero() {
+				let right = vec.V3 { x: o.forward.z, y: num.zero(), z: -o.forward.x }
+				let x = vec.dot(delta, right)
+				let z = vec.dot(delta, o.forward)
+				let separation = right*(x-num.within(x, -o.half_width, o.half_width))+o.forward*(z-num.within(z, -o.half_length, o.half_length))
+				let distance = vec.length(separation)
+				var depth = t2.radius-distance
+				var normal = vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+				if distance>num.zero() {
+					normal = separation/distance
+				} else {
+					let dx = o.half_width-num.size(x)
+					let dz = o.half_length-num.size(z)
+					normal = dx<dz ? right*num.of(x<num.zero() ? -1 : 1) : o.forward*num.of(z<num.zero() ? -1 : 1)
+					depth = t2.radius+num.least(dx, dz)
+				}
+				if depth>num.zero() {
+					let np = pos[0]+normal*depth
+					if _step_ok(g, free3d, g_, r, t2, pos[0], np) {
+						pos[0] = np
+					}
+					let into = -vec.dot(p.vel, normal)
+					if into>num.zero() {
+						p.vel += normal*into
+					}
+				}
+				continue
+			}
+			let dist = vec.length(delta)
+			let min_d = deformation_collision.radius(deformation_collision.deformation_contact(g, game_core.rules(g), e, none), delta*num.of(-1), t2.radius)+deformation_collision.radius(deformation_collision.deformation_contact(g, game_core.rules(g), o.e, none), delta, o.r)
+			if dist>=min_d {
+				continue
+			}
+			let nrm = dist>num.zero() ? delta/dist : g.unit.data[u].facing
+			let np = pos[0]+nrm*(min_d-dist)
+			if _step_ok(g, free3d, g_, r, t2, pos[0], np) {
+				pos[0] = np
+			}
+			let into = -vec.dot(p.vel, nrm)
+			if into>num.zero() {
+				p.vel += nrm*into
+			}
+			// no velocity left pushing into the body
+		}
+		// static colliders (Colliders.h): bodies that never move, after the units in map order
+		let colliders_ = game_core.state(g).colliders
+		if !colliders.static_colliders_empty(colliders_) {
+			colliders.query(colliders_, vec.ground(pos[0]), t2.radius, t2.layer, (p1, p2) => _step_dc_move_hero2(g, pos, t2, u, free3d, g_, r, p, p1, p2))
+		}
+	}
+	g.transform.data[tr].pos = pos[0]
+	let mb = pools.find(g.mobile, e)
+	if mb!=none {
+		pairs.the(mb).moving = false
+		pairs.the(mb).vel = p.vel
+	}
+	// facing: the aim, else (aim.faceTarget) the auto-fire target, else the way it moves; turnRate limits the turn
+	// per tick. Without faceTarget a hero that walks and shoots sideways turns to the target on every shot and back
+	// to the walk in between: the body (and the strafe blend of its legs) twitches.
+	var want = vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+	if p.input.aim {
+		want = direct_control_input.direct_control_direction(p.input.aim_angle)
+	} else if t.rules.face_target&&p.target_.index!=4294967295&&pools.alive(g.living, p.target_)&&pools.has(g.transform, p.target_) {
+		want = g.transform.data[pools.row(g.transform, p.target_)].pos-g.transform.data[tr].pos
+		want.y = num.zero()
+		if want.x==num.zero()&&want.z==num.zero()&&vec.length(p.vel)>t.rules.moving_speed {
+			want = p.vel
+		}
+	} else if vec.length(p.vel)>t.rules.moving_speed {
+		want = p.vel
+	}
+	if stunned||want.x==num.zero()&&want.z==num.zero() {
+		return
+	}
+	let goal = direct_control_input.direct_control_angle_of(want)
+	if t.rules.turn_rate<=num.zero() {
+		g.unit.data[u].facing = direct_control_input.direct_control_direction(goal)
+		return
+	}
+	let cur = direct_control_input.direct_control_angle_of(g.unit.data[u].facing)
+	var diff = ((goal-cur)%65536+65536+32768)%65536-32768
+	let max_step = int(max(num.steps(t.rules.turn_rate*dt), 1))
+	// turns raw == binary steps
+	diff = min(max(diff, -max_step), max_step)
+	g.unit.data[u].facing = direct_control_input.direct_control_direction(cur+diff)
+}
+
+fn _step_dc_free_fire(g: game.Game, e: pools.Entity, owner: int, wd: game_data.WeaponDef, q: vec.V3, hit: [pools.Entity], best_d: [num.Num], cand: pools.Entity) {
+	if cand==e||!pools.alive(g.living, cand) {
+		return
+	}
+	let cu = pools.row(g.unit, cand)
+	let co = pools.row(g.owner, cand)
+	if cu<0||co<0||g.unit.data[cu].hp<=num.zero()||(g.unit.data[cu].flags&components.UNIT_OFF_MAP)!=0 {
+		return
+	}
+	let ct = game_core.rules(g).types[g.unit.data[cu].type_]
+	if ct.invulnerable||!game_core.hostile(g, owner, g.owner.data[co].player)||!game_data.weapon_target_matches(wd, ct.layer, ct.tags) {
+		return
+	}
+	let d = helpers.dist2_d(g.transform.data[pools.row(g.transform, cand)].pos, q)
+	if d>ct.radius+num.ratio(1, 4) {
+		return
+	}
+	if !(hit[0].index!=4294967295)||d<best_d[0]||d==best_d[0]&&cand.index<hit[0].index {
+		hit[0] = cand
+		best_d[0] = d
+	}
+}
+
+// Aiming (or fire held) with nothing to shoot at: the weapons fire along the aim. A weapon with a flight program
+// flies it (the program stops on bodies / walls); otherwise the shot travels to the first hostile body on the line
+// or the first wall, whichever comes first, within the weapon range.
+fn dc_free_fire(g: game.Game, p: DirectControlPilot, owner: int) {
+	let e = p.hero
+	let c = pools.find(g.combat, e)
+	if c==none {
+		return
+	}
+	let b = pools.find(g.buffs, e)
+	if b!=none&&pairs.the(b).stun_until>g.tick {
+		return
+	}
+	if game_core.rules(g).advanced_effects&&(effects.status_flags(g, e)&(ability_data.ST_STUN|ability_data.ST_DISARM))!=0 {
+		return
+	}
+	let u = pools.row(g.unit, e)
+	let t = game_core.rules(g).types[g.unit.data[u].type_]
+	let pos = g.transform.data[pools.row(g.transform, e)].pos
+	let dir = p.input.aim ? direct_control_input.direct_control_direction(p.input.aim_angle) : g.unit.data[u].facing
+	let g_ = game_core.state(g).grid
+	let mult = game_core.stat(g, e, game_data.Stat.Damage)
+	let bonus = game_core.stat(g, e, game_data.Stat.Range)
+	var i = 0
+	while i<len(t.weapons)&&i<4 {
+		let wd = t.weapons[i]
+		if pairs.the(c).cooldown[i]>num.zero() {
+			i += 1
+			continue
+		}
+		if pairs.the(c).attack_timing[i].phase!=attack_timing.WeaponAttackPhase.Idle {
+			i += 1
+			continue
+		}
+		// Arsenal owns its hero's opted-in firing; do not also consume a free-fire slot.
+		if wd.precise_cooldown&&arsenal.arsenal_rules(g)!=none {
+			i += 1
+			continue
+		}
+		let precise = wd.precise_cooldown&&wd.charge_time<=num.zero()
+		let budget: long = precise ? weapon_cadence.MAX_CADENCE_SHOTS_PER_TICK : long(1)
+		var shot_index: long = 0
+		while shot_index<budget&&weapon_cadence.cadence_ready(pairs.the(c).cooldown[i]) {
+			if precise&&g.unit.data[u].hp<=num.zero() {
+				break
+			}
+			let range_ = wd.range_+bonus
+			// march the line in quarter cells: the first wall ends it; the first hostile body on it is hit
+			let hit: [pools.Entity] = [pools.new_entity()]
+			var end = pos+dir*range_
+			let n = min(1+int(num.cut(num.times(range_, 4))), 1024)
+			let air = (t.layer&game_data.LAYER_AIR)!=0&&!g_.air_solid
+			var k = 1
+			while k<=n&&!(hit[0].index!=4294967295) {
+				let q = pos+dir*num.part(num.times(range_, k), n)
+				let cx = map_grid.cell_x(g_, q.x)
+				let cy = map_grid.cell_y(g_, q.z)
+				if !map_grid.inside(g_, cx, cy)||!air&&!map_grid.passable(g_, cx, cy, game_data.LAYER_GROUND)&&!map_grid.passable(g_, cx, cy, game_data.LAYER_NAVAL) {
+					end = pos+dir*num.part(num.times(range_, k-1), n)
+					break
+				}
+				let best_d: [num.Num] = [num.zero()]
+				map_grid.query9(g, game_core.state(g).hash_, q, num.of(2), p1 => _step_dc_free_fire(g, e, owner, wd, q, hit, best_d, p1))
+				if hit[0].index!=4294967295 {
+					end = helpers.flat(g.transform.data[pools.row(g.transform, hit[0])].pos)
+				}
+				k += 1
+			}
+			pairs.the(c).cooldown[i] = weapon_cadence.accept_cadence_shot(pairs.the(c).cooldown[i], wd.cooldown, precise)
+			events.emit(g, simulation.sim_event_with(components.EV_ATTACK, owner, e, hit[0], i, pos))
+			let dmg = wd.damage*mult
+			let prog = progression.progression_config(g)
+			// perks on free-fire shots too
+			if prog!=none {
+				progression.progression_on_shot(g, e)
+			}
+			let volley = prog!=none ? progression.progression_fire_count(g, e) : 1
+			if wd.projectile_speed<=num.zero()&&!wd.flight.enabled {
+				// instant weapons hit at once
+				if hit[0].index!=4294967295 {
+					for k2 in 0..volley {
+						combat.deal_damage(g, hit[0], dmg, wd.damage_type, e, owner, wd)
+					}
+				}
+				shot_index += 1
+				continue
+			}
+			let pr = components.new_projectile()
+			pr.source = e
+			pr.speed = wd.projectile_speed>num.zero() ? wd.projectile_speed : num.of(20)
+			pr.damage = dmg
+			pr.splash = wd.splash
+			pr.damage_type = wd.damage_type
+			pr.owner = owner
+			pr.layers = wd.targets
+			pr.source_type = g.unit.data[u].type_
+			pr.weapon = i
+			pr.target_ = wd.flight.enabled ? pools.nobody() : hit[0]
+			// programs find their own victims
+			pr.aim = planets.lift(g, wd.flight.enabled ? pos+dir*range_ : end, num.ratio(4, 10))
+			let start0 = planets.lift(g, pos, num.ratio(6, 10))
+			if prog!=none {
+				progression.progression_before_shot(g, pr)
+			}
+			// bullet perks, splash, on-hit
+			let side = vec.V3 { x: -dir.z, y: num.zero(), z: dir.x }
+			for k2 in 0..volley {
+				// fireCount: parallel bullets a quarter cell apart
+				let start = k2!=0 ? start0+side*num.times(num.ratio((k2+1)/2, 4), (k2&1)!=0 ? 1 : -1) : start0
+				let shot = components.clone_projectile(pr)
+				let pe = game.create(g)
+				pools.put(g.transform, pe, common_components.Transform { pos: start, prev_pos: start, yaw: num.zero() })
+				projectile_programs.init_projectile_program(g, shot, start)
+				if prog!=none {
+					progression.progression_after_shot(g, shot)
+				}
+				pools.place(g.projectile, pe, components.clone_projectile(shot))
+				pools.put(g.owner, pe, common_components.Owner { player: owner })
+			}
+			shot_index += 1
+		}
+		if precise {
+			pairs.the(c).cooldown[i] = weapon_cadence.finish_weapon_cadence(pairs.the(c).cooldown[i])
+		}
+		i += 1
+	}
+}
+
+fn dc_tick_squad(g: game.Game, p: DirectControlPilot, unused: int) {
+	let t = direct_control_config_of(g)
+	if len(p.squad)==0||!pools.alive(g.living, p.hero) {
+		return
+	}
+	let centre = g.transform.data[pools.row(g.transform, p.hero)].pos
+	let facing = t.rules.squad.rotate ? direct_control_input.direct_control_angle_of(g.unit.data[pools.row(g.unit, p.hero)].facing) : 0
+	let hero_moving = vec.length(p.vel)>t.rules.moving_speed
+	let n = len(p.squad)
+	for i in 0..n {
+		let e = p.squad[i]
+		if !pools.alive(g.living, e) {
+			continue
+		}
+		if hero_moving&&!t.rules.squad.fire_while_moving {
+			// squad.fireWhileMoving off: the group holds fire while it moves
+			let c = pools.find(g.combat, e)
+			if c!=none {
+				pairs.the(c).target_ = pools.nobody()
+			}
+		}
+		let mob = pools.find(g.mobile, e)
+		if mob==none {
+			continue
+		}
+		let r = game_core.rules(g).types[g.unit.data[pools.row(g.unit, e)].type_].radius
+		let slot = direct_control_squad_slot(g, centre, facing, i, n, r)
+		let d = helpers.dist2_d(g.transform.data[pools.row(g.transform, e)].pos, slot)
+		if d<=t.rules.squad.tolerance {
+			if pairs.the(mob).moving {
+				units.stop_moving(g, e)
+			}
+			continue
+		}
+		let drifted = helpers.dist2_d(pairs.the(mob).goal, slot)>t.rules.squad.tolerance
+		if !pairs.the(mob).moving||drifted&&(g.tick+i)%t.rules.squad.repath_ticks==0 {
+			units.move_to(g, e, slot, num.part(t.rules.squad.tolerance, 2))
+		}
+	}
+}
+
+fn _step_dc_adopt_squad(g: game.Game, pl: int, e: pools.Entity) -> bool {
+	let u = pools.alive(g.living, e) ? pools.row(g.unit, e) : -1
+	return u<0||g.unit.data[u].hp<=num.zero()||g.owner.data[pools.row(g.owner, e)].player!=pl
+}
+
+fn dc_adopt_squad(g: game.Game, unused: DirectControlStore) {
+	let t = direct_control_config_of(g)
+	for pl in 1..sides.sides_of(g, g.direct_control_pilot) {
+		let p = sides.of(g, g.direct_control_pilot, pl)
+		// alive members stay in order at the front; the dead drop out (their slots close up)
+		pairs.drop_where(p.squad, p1 => _step_dc_adopt_squad(g, pl, p1))
+		if t.rules.squad.size>0&&len(p.squad)>=t.rules.squad.size {
+			continue
+		}
+		if g.tick%20!=0&&g.tick!=0 {
+			continue
+		}
+		// new / trained members join within a second
+		for i in 0..len(g.unit.owner) {
+			if i>=len(g.unit.owner) { break }
+			let e = g.unit.owner[i]
+			let o = pools.row_at(g.owner, e.index)
+			if o<0 { continue }
+			if g.owner.data[o].player!=pl||g.unit.data[i].hp<=num.zero()||e==p.hero {
+				continue
+			}
+			if (g.unit.data[i].flags&(components.UNIT_OFF_MAP|components.UNIT_UNDER_CONSTRUCTION|components.UNIT_POSSESSED|components.UNIT_FOLLOWER))!=0 {
+				continue
+			}
+			if t.rules.squad.size>0&&len(p.squad)>=t.rules.squad.size {
+				continue
+			}
+			if pairs.place(t.rules.squad.types, g.unit.data[i].type_)==len(t.rules.squad.types) {
+				continue
+			}
+			if game_core.rules(g).types[g.unit.data[i].type_].structure||!pools.has(g.mobile, e) {
+				continue
+			}
+			g.unit.data[i].flags = g.unit.data[i].flags|(components.UNIT_FOLLOWER|components.UNIT_HOLD)
+			// hold: fights from its slot, never chases
+			let o2 = pools.find(g.orders, e)
+			if o2!=none {
+				pairs.clear(pairs.the(o2).queue)
+			}
+			push(p.squad, e)
+		}
+	}
+}
+
+fn dc_walkable(g: game.Game, from: vec.V3, to: vec.V3, radius: num.Num, layer: int, stop: [vec.V3]) -> bool {
+	let g_ = game_core.state(g).grid
+	let d = helpers.flat(to-from)
+	let len_ = vec.length(d)
+	if len(stop)>0 {
+		stop[0] = to
+	}
+	if len_<=num.zero() {
+		return true
+	}
+	let n = min(1+int(num.cut(num.times(len_, 4))), 512)
+	// quarter-cell steps
+	var last = from
+	for i in 1..n+1 {
+		let q = from+d*num.ratio(i, n)
+		let cx = map_grid.cell_x(g_, q.x)
+		let cy = map_grid.cell_y(g_, q.z)
+		if !map_grid.inside(g_, cx, cy)||!map_grid.passable(g_, cx, cy, layer) {
+			if len(stop)>0 {
+				// back off the body radius from the last free point (never behind the start)
+				let back = helpers.flat(last-from)
+				let bl = vec.length(back)
+				stop[0] = bl>radius&&bl>num.zero() ? from+back*((bl-radius)/bl) : from
+			}
+			return false
+		}
+		last = q
+	}
+	return true
+}
+
+fn _place(g: game.Game, player: int, h: pools.Entity, g_: map_grid.MapGrid, e: pools.Entity, from_at: vec.V3) {
+	var at = from_at
+	let tr = pools.row(g.transform, e)
+	events.emit(g, simulation.sim_event_with(components.EV_GROUP_TELEPORT, player, e, h, 2, helpers.flat(g.transform.data[tr].pos)))
+	// value 2: departure (the effect at the old spot)
+	at = helpers.flat(at)
+	if g_.hf {
+		at.y = map_grid.surface_height(g_, at.x, at.z)
+	} else {
+		at.y = g.transform.data[tr].pos.y
+	}
+	g.transform.data[tr].pos = at
+	g.transform.data[tr].prev_pos = at
+	if pools.has(g.mobile, e) {
+		units.stop_moving(g, e)
+	}
+	let cb = pools.find(g.combat, e)
+	if cb!=none {
+		pairs.the(cb).target_ = pools.nobody()
+	}
+	events.emit(g, simulation.sim_event_with(components.EV_GROUP_TELEPORT, player, e, h, 0, at))
+}
+
+fn dc_do_escape(g: game.Game, p: DirectControlPilot, player: int, to: vec.V3) {
+	let t = direct_control_config_of(g)
+	if !direct_control_escape_allowed(g, player, to, []) {
+		return
+	}
+	let g_ = game_core.state(g).grid
+	let h = p.hero
+	// value 2: departure (the effect at the old spot)
+	_place(g, player, h, g_, h, to)
+	p.vel = vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+	p.target_ = pools.nobody()
+	p.casting = -1
+	let n = len(p.squad)
+	let facing = t.rules.squad.rotate ? direct_control_input.direct_control_angle_of(g.unit.data[pools.row(g.unit, h)].facing) : 0
+	for i in 0..n {
+		let mate = p.squad[i]
+		if !pools.alive(g.living, mate) {
+			continue
+		}
+		let r = game_core.rules(g).types[g.unit.data[pools.row(g.unit, mate)].type_].radius
+		_place(g, player, h, g_, mate, direct_control_squad_slot(g, to, facing, i, n, r))
+	}
+	p.escape_ready_at = g.tick+max(num.cut(num.times(t.rules.escape.cooldown, outside.simulation_tick_rate(g))), 1)
+}
+
+fn dc_tick_casts(g: game.Game, p: DirectControlPilot) {
+	let e = p.hero
+	if p.casting>=0 {
+		let idx = p.casting
+		if !pools.alive(g.living, e)||g.unit.data[pools.row(g.unit, e)].hp<=num.zero()||!combat.can_cast(g, e, idx) {
+			p.casting = -1
+			return
+		}
+		// stunned / silenced
+		if g.tick<p.cast_at {
+			return
+		}
+		p.casting = -1
+		let t = game_core.rules(g).types[g.unit.data[pools.row(g.unit, e)].type_]
+		let a = game_core.rules(g).advanced_effects ? effects.ability_for(g, e, idx) : t.abilities[idx]
+		var target_ = p.cast_target
+		var point = p.cast_point
+		if a.target_==ability_data.TargetKind.None||a.target_==ability_data.TargetKind.Self {
+			target_ = e
+			point = g.transform.data[pools.row(g.transform, e)].pos
+		} else if a.target_==ability_data.TargetKind.Unit {
+			if !pools.alive(g.living, target_)||!pools.has(g.unit, target_)||g.unit.data[pools.row(g.unit, target_)].hp<=num.zero() {
+				return
+			}
+			// the target died during the windup
+			if game_core.contact_distance(g, e, target_)>a.range_+num.of(1) {
+				return
+			}
+			point = g.transform.data[pools.row(g.transform, target_)].pos
+		}
+		p.cast_target = pools.nobody()
+		p.cast_point = vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+		let c = new_direct_control_cast()
+		c.index = idx
+		c.target_ = target_
+		c.point = point
+		dc_cast_now(g, p, c)
+		return
+	}
+	if p.held>=0&&dc_holds(g, e, p.held)&&combat.can_cast(g, e, p.held) {
+		// hold buttons repeat while held
+		let c = new_direct_control_cast()
+		c.index = p.held
+		c.have_dir = p.held_dir
+		c.angle = p.held_angle
+		dc_request_cast(g, p, c)
+	}
+}
+
+fn dc_cast_now(g: game.Game, p: DirectControlPilot, c: DirectControlCast) {
+	combat.cast_ability(g, p.hero, c.index, c.target_, c.point)
+}
+
+fn _step_dc_request_cast(g: game.Game, e: pools.Entity, owner: int, a: ability_data.AbilityDef, cone_dir: vec.V3, cone_cos: num.Num, best: [pools.Entity], best_d: [num.Num], cand: pools.Entity) {
+	var d = num.zero()
+	let at_d = [d]
+	let so = !dc_valid_target(g, e, owner, cand, a.range_, cone_dir, cone_cos, at_d)
+	d = at_d[0]
+	if so {
+		return
+	}
+	if !(best[0].index!=4294967295)||d<best_d[0]||d==best_d[0]&&cand.index<best[0].index {
+		best[0] = cand
+		best_d[0] = d
+	}
+}
+
+fn _nearest(g: game.Game, pos: vec.V3, a: ability_data.AbilityDef, e: pools.Entity, owner: int, cone_dir: vec.V3, cone_cos: num.Num) -> pools.Entity {
+	// auto-aim: nearest valid target inside the ability's range
+	let best: [pools.Entity] = [pools.new_entity()]
+	let best_d: [num.Num] = [num.zero()]
+	map_grid.query10(g, game_core.state(g).hash_, pos, a.range_+num.of(4), p1 => _step_dc_request_cast(g, e, owner, a, cone_dir, cone_cos, best, best_d, p1))
+	return best[0]
+}
+
+// Resolves where / at whom an ability goes (button stick, given point / target, aim, current or nearest target),
+// then starts its windup (castTime) or casts at once. false: nothing valid to cast at.
+fn dc_request_cast(g: game.Game, p: DirectControlPilot, req: DirectControlCast) -> bool {
+	let t = direct_control_config_of(g)
+	let e = p.hero
+	if !pools.alive(g.living, e)||p.casting>=0 {
+		return false
+	}
+	// one windup at a time
+	let idx = req.index
+	if idx<0||idx>=8||!combat.can_cast(g, e, idx) {
+		return false
+	}
+	let t2 = game_core.rules(g).types[g.unit.data[pools.row(g.unit, e)].type_]
+	if idx>=len(t2.abilities) {
+		return false
+	}
+	let a = game_core.rules(g).advanced_effects ? effects.ability_for(g, e, idx) : t2.abilities[idx]
+	let pos = g.transform.data[pools.row(g.transform, e)].pos
+	let c = clone_direct_control_cast(req)
+	if a.target_==ability_data.TargetKind.None||a.target_==ability_data.TargetKind.Self {
+		c.target_ = e
+		c.point = pos
+	} else {
+		let owner = g.owner.data[pools.row(g.owner, e)].player
+		let aim_dir = c.have_dir ? direct_control_input.direct_control_direction(c.angle) : (p.input.aim ? direct_control_input.direct_control_direction(p.input.aim_angle) : g.unit.data[pools.row(g.unit, e)].facing)
+		if a.target_==ability_data.TargetKind.Unit {
+			var target_ = c.target_
+			// auto-aim: nearest valid target inside the ability's range
+			if !(target_.index!=4294967295)&&c.have_dir {
+				target_ = _nearest(g, pos, a, e, owner, aim_dir, t.rules.snap_on ? t.rules.snap_cos : num.of(1))
+			}
+			if !(target_.index!=4294967295)&&dc_valid_target(g, e, owner, p.target_, a.range_, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }, num.of(-2), []) {
+				target_ = p.target_
+			}
+			if !(target_.index!=4294967295) {
+				target_ = _nearest(g, pos, a, e, owner, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }, num.of(-2))
+			}
+			if !(target_.index!=4294967295)||game_core.contact_distance(g, e, target_)>a.range_+helpers.half() {
+				return false
+			}
+			c.target_ = target_
+			c.point = g.transform.data[pools.row(g.transform, target_)].pos
+		} else {
+			var point = c.target_.index!=4294967295 ? g.transform.data[pools.row(g.transform, c.target_)].pos : c.point
+			if !(c.target_.index!=4294967295)&&(c.have_dir||!c.have_point) {
+				// along the stick (or the aim / facing)
+				let reach = c.have_dir&&c.distance>0 ? num.part(num.times(a.range_, c.distance), hero_input.MAG_MAX) : a.range_
+				point = pos+aim_dir*reach
+			}
+			let off = helpers.flat(point-pos)
+			let len_ = vec.length(off)
+			if len_>a.range_&&len_>num.zero() {
+				point = pos+off*(a.range_/len_)
+			}
+			// skill shots stop at their range
+			c.target_ = pools.nobody()
+			c.point = helpers.flat(point)
+		}
+	}
+	if a.cast_time>num.zero() {
+		// windup: the stick keeps steering (unless rootWhileCasting); stun / silence cancel it
+		p.casting = idx
+		p.cast_at = g.tick+max(num.cut(num.times(a.cast_time, outside.simulation_tick_rate(g))), 1)
+		p.cast_target = c.target_==e ? pools.nobody() : c.target_
+		p.cast_point = c.point
+		events.emit(g, simulation.sim_event_with(components.EV_CAST_START, g.owner.data[pools.row(g.owner, e)].player, e, c.target_, idx, c.point))
+		return true
+	}
+	dc_cast_now(g, p, c)
+	return true
+}
+
+fn dc_holds(g: game.Game, hero: pools.Entity, index: int) -> bool {
+	let t = direct_control_config_of(g)
+	if len(t.rules.hold_ids)==0||index<0||!pools.alive(g.living, hero) {
+		return false
+	}
+	let t2 = game_core.rules(g).types[g.unit.data[pools.row(g.unit, hero)].type_]
+	if index>=len(t2.abilities) {
+		return false
+	}
+	return !(pairs.place(t.rules.hold_ids, t2.abilities[index].id)==len(t.rules.hold_ids))
+}
+
+fn dc_respawn_and_adopt(g: game.Game, unused: DirectControlStore) {
+	let t = direct_control_config_of(g)
+	let tick = g.tick
+	for pl in 1..sides.sides_of(g, g.direct_control_pilot) {
+		let p = sides.of(g, g.direct_control_pilot, pl)
+		if p.hero.index!=4294967295 {
+			let u = pools.alive(g.living, p.hero) ? pools.row(g.unit, p.hero) : -1
+			if u>=0&&g.unit.data[u].hp>num.zero() {
+				continue
+			}
+			p.hero = pools.nobody()
+			p.target_ = pools.nobody()
+			p.vel = vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+			if t.rules.respawn>num.zero() {
+				p.respawn_at = tick+max(num.cut(num.times(t.rules.respawn, outside.simulation_tick_rate(g))), 1)
+			}
+			continue
+		}
+		let pi = outside.simulation_player(g, pl)
+		if pi==none||!pairs.the(pi).alive {
+			continue
+		}
+		if p.respawn_at!=0 {
+			if tick<p.respawn_at {
+				continue
+			}
+			p.respawn_at = 0
+			let e = game_core.spawn_(g, p.hero_type, pl, p.home, false)
+			if pools.alive(g.living, e) {
+				dc_adopt(g, p, e)
+				continue
+			}
+		}
+		if tick%20!=0&&tick!=0 {
+			continue
+		}
+		// a trained / placed hero is picked up within a second
+		let found: [pools.Entity] = [pools.new_entity()]
+		for i in 0..len(g.unit.owner) {
+			if i>=len(g.unit.owner) { break }
+			let e = g.unit.owner[i]
+			let o = pools.row_at(g.owner, e.index)
+			if o<0 { continue }
+			if found[0].index!=4294967295||g.owner.data[o].player!=pl||g.unit.data[i].hp<=num.zero()||(g.unit.data[i].flags&(components.UNIT_OFF_MAP|components.UNIT_UNDER_CONSTRUCTION|components.UNIT_POSSESSED))!=0 {
+				continue
+			}
+			if !(pairs.place(t.rules.hero_types, g.unit.data[i].type_)==len(t.rules.hero_types)) {
+				found[0] = e
+			}
+		}
+		if found[0].index!=4294967295 {
+			dc_adopt(g, p, found[0])
+		}
+	}
+}
+
+fn dc_adopt(g: game.Game, p: DirectControlPilot, e: pools.Entity) {
+	let u = pools.row(g.unit, e)
+	p.hero = e
+	p.hero_type = g.unit.data[u].type_
+	p.home = g.transform.data[pools.row(g.transform, e)].pos
+	p.vel = vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+	p.target_ = pools.nobody()
+	p.retarget_at = 0
+	g.unit.data[u].flags = g.unit.data[u].flags|components.UNIT_POSSESSED
+	let o = pools.find(g.orders, e)
+	if o!=none {
+		pairs.clear(pairs.the(o).queue)
+	}
+	if pools.has(g.mobile, e) {
+		units.stop_moving(g, e)
+	}
+	let c = pools.find(g.combat, e)
+	if c!=none {
+		pairs.the(c).target_ = pools.nobody()
+		pairs.the(c).auto_target = false
+	}
+}
+
+fn direct_control_config_of(g: game.Game) -> DirectControlConfig {
+	// no "directControl": rules off
+	let c = g.direct_control_config
+	return c!=none ? pairs.the(c) : DirectControlConfig { rules: direct_control_rules_with([], [], [], squad_with([]), new_escape(), bot_with([])) }
+}
+
+fn _step_direct_control_aim_candidates(g: game.Game, e: pools.Entity, player: int, r: num.Num, out: [DirectControlAimCandidate], c: pools.Entity) {
+	var d = num.zero()
+	let at_d = [d]
+	let so = dc_valid_target(g, e, player, c, r, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }, num.of(-2), at_d)
+	d = at_d[0]
+	if so {
+		push(out, DirectControlAimCandidate { e: c, pos: g.transform.data[pools.row(g.transform, c)].pos, dist: d })
+	}
+}
+
+fn direct_control_aim_candidates(g: game.Game, player: int, range_: num.Num) -> [DirectControlAimCandidate] {
+	let t = direct_control_config_of(g)
+	let out: [DirectControlAimCandidate] = []
+	let e = direct_control_hero_of(g, player)
+	if !(e.index!=4294967295)||!pools.alive(g.living, e) {
+		return out
+	}
+	let u = pools.row(g.unit, e)
+	if u<0||g.unit.data[u].hp<=num.zero()||(g.unit.data[u].flags&components.UNIT_OFF_MAP)!=0 {
+		return out
+	}
+	let r = range_>num.zero() ? range_ : (t.rules.aim_range>num.zero() ? t.rules.aim_range : dc_weapon_range(g, e))
+	let pos = g.transform.data[pools.row(g.transform, e)].pos
+	map_grid.query61(g, game_core.state(g).hash_, pos, r+num.of(6), p1 => _step_direct_control_aim_candidates(g, e, player, r, out, p1))
+	pairs.sort_with(out, (a, b) => a.e.index<b.e.index)
+	return out
+}
+
+fn direct_control_squad_slot(g: game.Game, centre: vec.V3, facing_angle: int, i: int, n: int, member_radius: num.Num) -> vec.V3 {
+	let t = direct_control_config_of(g)
+	if n<=0 {
+		return centre
+	}
+	// ring around the hero, member 0 straight behind it (spread over the alive members)
+	let angle = int((facing_angle+32768+i*hero_input.ANGLE_STEPS/n)&0xFFFF)
+	let slot = helpers.flat(centre)+direct_control_input.direct_control_direction(angle)*t.rules.squad.radius
+	let layer = len(t.rules.squad.types)==0 ? game_data.LAYER_GROUND : game_core.rules(g).types[t.rules.squad.types[0]].path_layer
+	var stop = slot
+	let at_stop = [stop]
+	dc_walkable(g, helpers.flat(centre), slot, member_radius, layer, at_stop)
+	stop = at_stop[0]
+	// a wall in between: the slot moves in front of it
+	return stop
+}
+
+fn direct_control_escape_ready_at(g: game.Game, player: int) -> long {
+	let st = direct_control_store(g)
+	return st!=none&&player<sides.sides_of(g, g.direct_control_pilot) ? sides.of(g, g.direct_control_pilot, player).escape_ready_at : long(0)
+}
+
+fn _fail(g: game.Game, why: [str], w: str) -> bool {
+	if len(why)>0 {
+		why[0] = w
+	}
+	return false
+}
+
+fn direct_control_escape_allowed(g: game.Game, player: int, to: vec.V3, why: [str]) -> bool {
+	let t = direct_control_config_of(g)
+	if !t.rules.escape.enabled {
+		return _fail(g, why, "escape is off")
+	}
+	let h = direct_control_hero_of(g, player)
+	if !(h.index!=4294967295)||g.unit.data[pools.row(g.unit, h)].hp<=num.zero() {
+		return _fail(g, why, "no hero")
+	}
+	if g.tick<direct_control_escape_ready_at(g, player) {
+		return _fail(g, why, "cooling down")
+	}
+	let t2 = game_core.rules(g).types[g.unit.data[pools.row(g.unit, h)].type_]
+	let g_ = game_core.state(g).grid
+	let from = g.transform.data[pools.row(g.transform, h)].pos
+	let budget = direct_control_escape_budget(g, player)
+	if helpers.dist2_d(from, to)>budget+helpers.half() {
+		return _fail(g, why, "too far")
+	}
+	let cx = map_grid.cell_x(g_, to.x)
+	let cy = map_grid.cell_y(g_, to.z)
+	if !map_grid.inside(g_, cx, cy)||!map_grid.passable(g_, cx, cy, t2.path_layer) {
+		return _fail(g, why, "blocked")
+	}
+	if (t2.layer&game_data.LAYER_AIR)!=0&&!g_.air_solid {
+		return true
+	}
+	// the preview walks: the way there must exist and fit the budget (walls are kept)
+	if dc_walkable(g, from, to, num.zero(), t2.path_layer, []) {
+		return true
+	}
+	let path: [vec.V3] = []
+	if !map_grid.find_path(g_, from, to, t2.path_layer, path, 4000, map_grid.clearance_for(t2.radius), false) {
+		return _fail(g, why, "unreachable")
+	}
+	var len_ = num.zero()
+	var at = from
+	for wp in path {
+		len_ += helpers.dist2_d(at, wp)
+		at = wp
+	}
+	if len_>budget+num.of(1) {
+		return _fail(g, why, "too far to walk")
+	}
+	return true
+}
+
+fn direct_control_escape_budget(g: game.Game, player: int) -> num.Num {
+	let t = direct_control_config_of(g)
+	if !t.rules.escape.enabled {
+		return num.zero()
+	}
+	let h = direct_control_hero_of(g, player)
+	if !(h.index!=4294967295) {
+		return num.zero()
+	}
+	return game_core.stat(g, h, game_data.Stat.Speed)*t.rules.escape.duration
+}
+
+fn direct_control_is_follower(g: game.Game, e: pools.Entity) -> bool {
+	let t = direct_control_config_of(g)
+	if !t.rules.squad.enabled||!pools.alive(g.living, e) {
+		return false
+	}
+	let u = pools.row(g.unit, e)
+	return u>=0&&(g.unit.data[u].flags&components.UNIT_FOLLOWER)!=0
+}
+
+fn direct_control_squad_of(g: game.Game, player: int) -> [pools.Entity] {
+	let st = direct_control_store(g)
+	let out: [pools.Entity] = []
+	if st==none||player>=sides.sides_of(g, g.direct_control_pilot) {
+		return out
+	}
+	for e in sides.of(g, g.direct_control_pilot, player).squad {
+		if pools.alive(g.living, e) {
+			push(out, e)
+		}
+	}
+	return out
+}
+
+fn direct_control_reachable(g: game.Game, e: pools.Entity, to: vec.V3) -> bool {
+	let t = direct_control_config_of(g)
+	if !t.rules.bot.path_check||!pools.alive(g.living, e) {
+		return true
+	}
+	let pos = g.transform.data[pools.row(g.transform, e)].pos
+	let t2 = game_core.rules(g).types[g.unit.data[pools.row(g.unit, e)].type_]
+	if (t2.layer&game_data.LAYER_AIR)!=0&&!game_core.state(g).grid.air_solid {
+		return true
+	}
+	if dc_body_line(g, pos, to, t2.radius, t2.path_layer) {
+		return true
+	}
+	let g_ = game_core.state(g).grid
+	let path: [vec.V3] = []
+	return map_grid.find_path(g_, pos, helpers.flat(to), t2.path_layer, path, 4000, map_grid.clearance_for(t2.radius), false)
+}
+
+fn direct_control_bot_pickup_goal(g: game.Game, player: int, goal: [vec.V3], stand: [num.Num]) -> bool {
+	let t = direct_control_config_of(g)
+	if len(t.rules.bot.pickups)==0 {
+		return false
+	}
+	let h = direct_control_hero_of(g, player)
+	if !(h.index!=4294967295) {
+		return false
+	}
+	let hu = pools.row(g.unit, h)
+	let max_hp = game_core.stat(g, h, game_data.Stat.MaxHp)
+	let pos = g.transform.data[pools.row(g.transform, h)].pos
+	let cands: [Cand] = []
+	for pk in t.rules.bot.pickups {
+		if pk.hurt_below_milli<1000&&num.times(g.unit.data[hu].hp, 1000)>=num.times(max_hp, pk.hurt_below_milli) {
+			continue
+		}
+		// not hurt enough for this one
+		for i in 0..len(g.unit.owner) {
+			if i>=len(g.unit.owner) { break }
+			let c = g.unit.owner[i]
+			let tr = pools.row_at(g.transform, c.index)
+			if tr<0 { continue }
+			if g.unit.data[i].type_!=pk.type_||g.unit.data[i].hp<=num.zero()||(g.unit.data[i].flags&components.UNIT_OFF_MAP)!=0 {
+				continue
+			}
+			let d = helpers.dist2_d(g.transform.data[tr].pos, pos)
+			if d<=pk.range_ {
+				push(cands, Cand { d: d, index: c.index, at: g.transform.data[tr].pos, r: game_core.rules(g).types[g.unit.data[i].type_].radius })
+			}
+		}
+	}
+	pairs.sort_with(cands, (a, b) => a.d!=b.d ? a.d<b.d : a.index<b.index)
+	var i = 0
+	while i<len(cands)&&i<4 {
+		if direct_control_reachable(g, h, cands[i].at) {
+			goal[0] = cands[i].at
+			stand[0] = num.ratio(1, 4)
+			return true
+		}
+		i += 1
+	}
+	return false
+}
+
+fn direct_control_bot_orb_range(g: game.Game, player: int) -> num.Num {
+	let t = direct_control_config_of(g)
+	if !t.rules.bot.orb_weapon {
+		return t.rules.bot.orb_range
+	}
+	let h = direct_control_hero_of(g, player)
+	return h.index!=4294967295 ? dc_weapon_range(g, h) : t.rules.bot.orb_range
+}
+
+fn _step_direct_control_steer_command(g: game.Game, player: int, kite: num.Num, t: DirectControlConfig, e: pools.Entity, pos: vec.V3, swarm_away: [vec.V3], swarm: [int], max_hp: num.Num, away: [vec.V3], threats: [int], c: pools.Entity) {
+	let cu = pools.row(g.unit, c)
+	let co = pools.row(g.owner, c)
+	if cu<0||co<0||g.unit.data[cu].hp<=num.zero()||(g.unit.data[cu].flags&components.UNIT_OFF_MAP)!=0||g.owner.data[co].player==0||!game_core.hostile(g, player, g.owner.data[co].player) {
+		return
+	}
+	let ct = game_core.rules(g).types[g.unit.data[cu].type_]
+	if len(ct.weapons)==0 {
+		return
+	}
+	var reach = num.zero()
+	var hit = num.zero()
+	for wd in ct.weapons {
+		reach = num.most(reach, wd.range_)
+		hit = num.most(hit, wd.damage)
+	}
+	let keep = kite>num.zero() ? kite : reach+t.rules.bot.margin
+	let d = game_core.contact_distance(g, e, c)
+	if d>=keep {
+		return
+	}
+	let off = helpers.flat(pos-g.transform.data[pools.row(g.transform, c)].pos)
+	let l = vec.length(off)
+	if l<=num.zero() {
+		return
+	}
+	let push_ = off/l*(keep-d+num.ratio(1, 4))
+	// order-independent sums (fixed point, exact)
+	swarm_away[0] += push_
+	swarm[0] += 1
+	if kite>num.zero()||num.times(hit, 1000)>=num.times(max_hp, t.rules.bot.hit_share_milli) {
+		away[0] += push_
+		threats[0] += 1
+	}
+}
+
+fn direct_control_steer_command(g: game.Game, player: int, goal: vec.V3, stand: num.Num, out: command.Command, kite: num.Num) -> bool {
+	let t = direct_control_config_of(g)
+	let st = direct_control_store(g)
+	if st==none||player==0||player>=sides.sides_of(g, g.direct_control_pilot) {
+		return false
+	}
+	let p = sides.of(g, g.direct_control_pilot, player)
+	if !pools.alive(g.living, p.hero) {
+		return false
+	}
+	let e = p.hero
+	let pos = g.transform.data[pools.row(g.transform, e)].pos
+	var in_ = hero_input.new_input()
+	var dir = vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+	if helpers.dist2_d(pos, helpers.flat(goal))>num.most(stand, num.ratio(1, 4)) {
+		dir = dc_walk_dir(g, e, helpers.flat(goal))
+	}
+	// kite: dangerous foes about to reach the hero push the way out (away from all of them, nearer ones weigh more,
+	// still drifting toward the goal); a wall ahead turns the escape by 45 / 90 / 135 degrees to the open side.
+	// Dangerous = a single hit of at least 5% of the hero's health (telegraphed heavy hits), or,
+	// below 60% health, a swarm (6+ armed foes in reach). A foe is "about to reach" inside its weapon range + 2.5 (kite > 0: inside
+	// `kite`). Otherwise the hero stands and shoots or walks on.
+	let max_hp = game_core.stat(g, e, game_data.Stat.MaxHp)
+	let away: [vec.V3] = [vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }]
+	let swarm_away: [vec.V3] = [vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }]
+	let threats: [int] = [0]
+	let swarm: [int] = [0]
+	map_grid.query62(g, game_core.state(g).hash_, pos, num.of(12), p1 => _step_direct_control_steer_command(g, player, kite, t, e, pos, swarm_away, swarm, max_hp, away, threats, p1))
+	// order-independent sums (fixed point, exact)
+	let hurt = num.times(g.unit.data[pools.row(g.unit, e)].hp, 1000)<num.times(max_hp, t.rules.bot.swarm_health_milli)
+	// below 60% (bot.kite): a swarm is a threat too
+	if threats[0]==0&&swarm[0]>=t.rules.bot.swarm_count&&hurt {
+		away[0] = swarm_away[0]
+		threats[0] = swarm[0]
+	}
+	// telegraphs (rules "encounters"): standing in a hostile area in windup / active steps out of it first
+	var dodge = vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+	if encounters.encounter_config(g)!=none {
+		let casts = g.encounter_casts
+		if casts!=none {
+			let mine = encounters.enc_team_key(g, player)
+			let r = game_core.rules(g).types[g.unit.data[pools.row(g.unit, e)].type_].radius+num.of(1)
+			let me = vec.V2 { x: pos.x, y: pos.z }
+			for id in pairs.the(casts).order {
+				// ascending instance id: deterministic
+				let c = pairs.the(pools.look(g.enc_cast, id))
+				let v = encounters.enc_view(g, c, g.tick)
+				if !v.live||v.team==mine||v.phase!=melee.AttackPhase.Windup&&v.phase!=melee.AttackPhase.Active {
+					continue
+				}
+				let a = telegraphs.new_area_def()
+				a.shape = v.shape
+				a.radius = v.radius
+				a.inner = v.inner
+				a.half_angle = v.half_angle
+				a.length = v.length
+				a.half_width = v.half_width
+				if !telegraphs.area_hits(a, v.pose, me, r, num.of(1)) {
+					continue
+				}
+				var out2 = me-v.pose.origin
+				if v.shape==telegraphs.AreaShape.Line {
+					// sideways off the line
+					let right = telegraphs.area_right(v.pose.yaw)
+					out2 = vec.dot2(out2, right)>=num.zero() ? right : vec.V2 { x: -right.x, y: -right.y }
+				} else if v.shape==telegraphs.AreaShape.Ring {
+					// the nearer edge: inward or outward
+					let d = vec.length2(out2)
+					if d-v.inner<v.radius-d {
+						out2 = vec.V2 { x: -out2.x, y: -out2.y }
+					}
+				}
+				let ol = vec.length2(out2)
+				if ol<=num.zero() {
+					out2 = telegraphs.area_right(v.pose.yaw)
+				} else {
+					out2 = vec.V2 { x: out2.x/ol, y: out2.y/ol }
+				}
+				dodge += vec.V3 { x: out2.x, y: num.zero(), z: out2.y }
+			}
+		}
+	}
+	if dodge.x!=num.zero()||dodge.z!=num.zero() {
+		away[0] += dodge*num.of(8)
+		threats[0] += 1
+	}
+	// dodging outweighs kiting
+	if threats[0]!=0 {
+		let al = vec.length(away[0])
+		let dl = vec.length(dir)
+		var flee = al>num.zero() ? away[0]/al*num.of(2) : vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+		if dl>num.zero() {
+			flee += dir/dl
+		}
+		if flee.x!=num.zero()||flee.z!=num.zero() {
+			let t2 = game_core.rules(g).types[g.unit.data[pools.row(g.unit, e)].type_]
+			let base = direct_control_input.direct_control_angle_of(flee)
+			let probe = num.most(num.of(2), num.times(t2.radius, 3))
+			let turns = [0, 8192, -8192, 16384, -16384, 24576, -24576]
+			dir = flee
+			// nothing open: flee anyway (movement slides along walls)
+			let g_ = game_core.state(g).grid
+			if !((t2.layer&game_data.LAYER_AIR)!=0&&!g_.air_solid) {
+				for tr in turns {
+					let ang = (base+tr)&0xFFFF
+					if dc_walkable(g, pos, pos+direct_control_input.direct_control_direction(ang)*probe, num.zero(), t2.path_layer, []) {
+						dir = direct_control_input.direct_control_direction(ang)
+						break
+					}
+				}
+			}
+		}
+	}
+	if dir.x!=num.zero()||dir.z!=num.zero() {
+		in_.move_angle = direct_control_input.direct_control_angle_of(dir)
+		in_.move_mag = int(hero_input.MAG_MAX)
+	}
+	in_ = direct_control_input.direct_control_requantize(t.rules, hero_input.clone_input(in_))
+	if clones.same_input(in_, p.input) {
+		return false
+	}
+	command.become_command(out, command.command_with([], []))
+	out.type_ = components.CMD_DIRECT_CONTROL
+	out.player = player
+	out.param = hero_input.pack(in_)
+	return true
+}
+
+fn direct_control_bot_command(g: game.Game, player: int, out: command.Command) -> bool {
+	let t = direct_control_config_of(g)
+	let st = direct_control_store(g)
+	if st==none||player==0||player>=sides.sides_of(g, g.direct_control_pilot) {
+		return false
+	}
+	let p = sides.of(g, g.direct_control_pilot, player)
+	if !pools.alive(g.living, p.hero) {
+		return false
+	}
+	let e = p.hero
+	let pos = g.transform.data[pools.row(g.transform, e)].pos
+	// nearest hostile thing (heroes and armed units count as nearer: they shoot back)
+	let foe: [pools.Entity] = [pools.new_entity()]
+	let foe_d: [num.Num] = [num.zero()]
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let c = g.unit.owner[i]
+		let co = pools.row_at(g.owner, c.index)
+		if co<0 { continue }
+		let ct = pools.row_at(g.transform, c.index)
+		if ct<0 { continue }
+		if g.unit.data[i].hp<=num.zero()||(g.unit.data[i].flags&components.UNIT_OFF_MAP)!=0||g.owner.data[co].player==0||!game_core.hostile(g, player, g.owner.data[co].player) {
+			continue
+		}
+		let ty = game_core.rules(g).types[g.unit.data[i].type_]
+		if ty.invulnerable {
+			continue
+		}
+		let d = helpers.dist2_d(g.transform.data[ct].pos, pos)+(len(ty.weapons)==0 ? num.of(4) : num.zero())
+		if !(foe[0].index!=4294967295)||d<foe_d[0] {
+			foe[0] = c
+			foe_d[0] = d
+		}
+	}
+	var in_ = hero_input.new_input()
+	if foe[0].index!=4294967295 {
+		let range_ = dc_weapon_range(g, e)
+		let d = game_core.contact_distance(g, e, foe[0])
+		let fp = g.transform.data[pools.row(g.transform, foe[0])].pos
+		let armed = len(game_core.rules(g).types[g.unit.data[pools.row(g.unit, foe[0])].type_].weapons)>0
+		var dir = vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+		if d>range_*num.ratio(85, 100)||t.rules.line_of_fire&&!dc_line_of_fire(g, pos, foe[0]) {
+			dir = dc_walk_dir(g, e, fp)
+		} else if armed&&d<range_*num.ratio(35, 100) {
+			dir = helpers.flat(pos-fp)
+			// too close to something that shoots back: give ground
+		}
+		if dir.x!=num.zero()||dir.z!=num.zero() {
+			in_.move_angle = direct_control_input.direct_control_angle_of(dir)
+			in_.move_mag = int(hero_input.MAG_MAX)
+		}
+	}
+	in_ = direct_control_input.direct_control_requantize(t.rules, hero_input.clone_input(in_))
+	if clones.same_input(in_, p.input) {
+		return false
+	}
+	command.become_command(out, command.command_with([], []))
+	out.type_ = components.CMD_DIRECT_CONTROL
+	out.player = player
+	out.param = hero_input.pack(in_)
+	return true
+}
+
+fn direct_control_hero_velocity(g: game.Game, e: pools.Entity, vel: [vec.V3]) -> bool {
+	let st = direct_control_store(g)
+	if st==none {
+		return false
+	}
+	for at_p in sides.all(g, g.direct_control_pilot) {
+		let p = sides.of(g, g.direct_control_pilot, at_p)
+		if p.hero==e {
+			vel[0] = p.vel
+			return true
+		}
+	}
+	return false
+}
+
+fn direct_control_is_hero(g: game.Game, e: pools.Entity) -> bool {
+	let st = direct_control_store(g)
+	if st==none {
+		return false
+	}
+	for at_p in sides.all(g, g.direct_control_pilot) {
+		let p = sides.of(g, g.direct_control_pilot, at_p)
+		if p.hero==e {
+			return true
+		}
+	}
+	return false
+}
+
+fn direct_control_hero_of(g: game.Game, player: int) -> pools.Entity {
+	let st = direct_control_store(g)
+	if st==none||player>=sides.sides_of(g, g.direct_control_pilot) {
+		return pools.nobody()
+	}
+	let e = sides.of(g, g.direct_control_pilot, player).hero
+	return pools.alive(g.living, e) ? e : pools.nobody()
+}
+
+fn direct_control_store(g: game.Game) -> DirectControlStore? {
+	let t = direct_control_config_of(g)
+	return t.rules.enabled ? g.direct_control_store : none
+}
+
+fn tick_direct_control(g: game.Game) {
+	let t = direct_control_config_of(g)
+	let st = direct_control_store(g)
+	if st==none {
+		return
+	}
+	dc_respawn_and_adopt(g, pairs.the(st))
+	if t.rules.squad.enabled {
+		dc_adopt_squad(g, pairs.the(st))
+	}
+	for pl in 1..sides.sides_of(g, g.direct_control_pilot) {
+		let p = sides.of(g, g.direct_control_pilot, pl)
+		if !pools.alive(g.living, p.hero)||g.unit.data[pools.row(g.unit, p.hero)].hp<=num.zero() {
+			p.casting = -1
+			p.held = -1
+			continue
+		}
+		if pools.has(g.in_custody, p.hero)||pools.has(g.stand_in, p.hero) {
+			p.input = hero_input.new_input()
+			p.vel = vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+			p.target_ = pools.nobody()
+			continue
+		}
+		// held (ServiceState.h)
+		if driving.driving_data(g)!=none&&driving.driving_is_driving(g, p.hero) {
+			continue
+		}
+		// at the wheel: Driving.cpp reads the stick
+		if t.rules.extended {
+			dc_tick_casts(g, p)
+		}
+		dc_move_hero(g, p)
+		dc_aim_hero(g, p, pl)
+		if t.rules.squad.enabled {
+			dc_tick_squad(g, p, pl)
+		}
+	}
+}
+
+fn direct_control_command(g: game.Game, cmd: command.Command) -> bool {
+	let t = direct_control_config_of(g)
+	if cmd.type_!=components.CMD_DIRECT_CONTROL&&cmd.type_!=components.CMD_DIRECT_CONTROL_ABILITY {
+		return false
+	}
+	let st = direct_control_store(g)
+	if st==none||cmd.player==0||cmd.player>=sides.sides_of(g, g.direct_control_pilot) {
+		return true
+	}
+	let p = sides.of(g, g.direct_control_pilot, cmd.player)
+	if cmd.type_==components.CMD_DIRECT_CONTROL {
+		if p.control_held {
+			p.input_tick = g.tick
+			return true
+		}
+		// somebody else moves him (DirectControlPilot::controlHeld)
+		p.input = direct_control_input.direct_control_requantize(t.rules, hero_input.unpack(cmd.param))
+		p.input_tick = g.tick
+		return true
+	}
+	// kCmdDirectControlAbility: direct_control::Ability (old clients: param = ability index = a tap); target / point optional
+	let ab = hero_input.unpack_ability(cmd.param)
+	if ab.index<0 {
+		return true
+	}
+	let point_given = ab.has_point||cmd.point!=vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+	if ab.index==hero_input.ESCAPE_ABILITY {
+		// the destination the player picked in the escape preview
+		if !t.rules.escape.enabled||!pools.alive(g.living, p.hero)||ab.phase!=hero_input.Phase.Tap&&ab.phase!=hero_input.Phase.Release {
+			return true
+		}
+		var to = cmd.point
+		if !point_given&&ab.has_angle {
+			let budget = direct_control_escape_budget(g, cmd.player)
+			to = g.transform.data[pools.row(g.transform, p.hero)].pos+direct_control_input.direct_control_direction(ab.angle)*(ab.distance>0 ? num.part(num.times(budget, ab.distance), hero_input.MAG_MAX) : budget)
+		} else if !point_given {
+			return true
+		}
+		dc_do_escape(g, p, cmd.player, helpers.flat(to))
+		return true
+	}
+	if ab.index>=8||!pools.alive(g.living, p.hero) {
+		return true
+	}
+	let c = new_direct_control_cast()
+	c.index = ab.index
+	c.target_ = pools.alive(g.living, cmd.target_)&&pools.has(g.unit, cmd.target_) ? cmd.target_ : pools.nobody()
+	c.point = cmd.point
+	c.have_point = point_given
+	c.have_dir = ab.has_angle
+	c.angle = ab.angle
+	c.distance = ab.distance
+	if !t.rules.extended {
+		// plain games: every button event that casts is a tap (no hold state to keep)
+		if ab.phase==hero_input.Phase.Tap||ab.phase==hero_input.Phase.Release {
+			dc_request_cast(g, p, c)
+		}
+		return true
+	}
+	if ab.phase==hero_input.Phase.Tap {
+		dc_request_cast(g, p, c)
+	} else if ab.phase==hero_input.Phase.Press {
+		p.held = ab.index
+		p.held_dir = ab.has_angle
+		p.held_angle = ab.angle
+		if dc_holds(g, p.hero, ab.index) {
+			dc_request_cast(g, p, c)
+		}
+	} else if ab.phase==hero_input.Phase.Release {
+		// hold: the first shot at once, then repeats
+		let was_held = p.held==ab.index
+		if was_held {
+			p.held = -1
+			p.held_dir = false
+			p.held_angle = 0
+		}
+		if !dc_holds(g, p.hero, ab.index) {
+			dc_request_cast(g, p, c)
+		}
+		// aimed buttons cast on release, along their stick
+	} else if ab.phase==hero_input.Phase.Cancel {
+		if p.held==ab.index {
+			p.held = -1
+			p.held_dir = false
+			p.held_angle = 0
+		}
+	}
+	return true
+}
+
+fn direct_control_rules(g: game.Game) -> DirectControlRules? {
+	let c = g.direct_control_config
+	return c!=none ? pairs.the(c).rules : none
+}

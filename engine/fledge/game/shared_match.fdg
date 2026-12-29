@@ -1,0 +1,358 @@
+use game/ability_data
+use game/combat
+use game/components
+use game/effects
+use game/game
+use game/game_core
+use game/game_data
+use game/host_systems
+use game/map_grid
+use game/mech_units
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/sides
+use game/system_registration
+use game/vec
+
+const MOVING = 2
+const ATTACKING = 4
+const SOLID = 8
+const PROJECTILE = 1
+
+struct GridObject {
+	entity: pools.Entity
+	type_: int
+	owner: int
+	flags: int
+	weapon: int
+	hp: int
+	build: int
+	pos: vec.V3
+	facing: vec.V3
+	body: host_systems.GridBody
+}
+
+fn new_grid_object() -> GridObject {
+	return GridObject {
+		entity: pools.new_entity(),
+		type_: 0xffff,
+		owner: 0,
+		flags: 0,
+		weapon: -1,
+		hp: 255,
+		build: 255,
+		pos: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		facing: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		body: host_systems.new_grid_body()
+	}
+}
+
+struct CharacterType {
+	type_: int
+}
+
+// The grid changed hp: the same change for the character, by its own rules (armour, knockdown, its vehicle).
+fn apply_unit_health(g: game.Game) {
+	let host = host_systems2(g)
+	let t = pairs.the(g.core.rules).types[pairs.the(g.character_type).type_]
+	let characters = outside.system_registration_characters(g, host)
+	let units_ = character_units(g, len(characters))
+	var changed = false
+	for c in characters {
+		let e = units_[c.slot-1]
+		if !(e.index!=4294967295)||c.health<=0 {
+			continue
+		}
+		let health = health_of(g.unit.data[pools.row(g.unit, e)].hp, t)
+		if health==c.health {
+			continue
+		}
+		outside.system_registration_hurt_character(g, host, c.slot, c.health-health)
+		changed = true
+	}
+	if !changed {
+		return
+	}
+	for c in outside.system_registration_characters(g, host) {
+		// what the character's own rules made of it
+		let e = units_[c.slot-1]
+		if !(e.index!=4294967295) {
+			continue
+		}
+		let now = pools.row(g.unit, e)
+		if health_of(g.unit.data[now].hp, t)==c.health||c.health<=0&&g.unit.data[now].hp<=num.zero() {
+			continue
+		}
+		let u = pools.row(g.unit, e)
+		g.unit.data[u].hp = hp_of(c.health, t)
+		if c.health>0 {
+			g.unit.data[u].flags = g.unit.data[u].flags&~components.UNIT_SILENT
+		}
+	}
+}
+
+// Unit per slot (index 0 = slot 1); kNullEntity where a character has none.
+fn character_units(g: game.Game, count_: int) -> [pools.Entity] {
+	let units_ = array(count_, pools.new_entity())
+	for i in 0..len(g.character_unit.owner) {
+		if i>=len(g.character_unit.owner) { break }
+		let e = g.character_unit.owner[i]
+		if g.character_unit.data[i].slot>=1&&g.character_unit.data[i].slot<=count_&&pools.has(g.unit, e) {
+			units_[g.character_unit.data[i].slot-1] = e
+		}
+	}
+	return units_
+}
+
+fn health_of(hp: num.Num, t: game_data.UnitType) -> int {
+	if hp<=num.zero() {
+		return hp<num.times(t.max_hp, -10) ? -1000 : int(num.floored(num.times(hp, 100)/t.max_hp))
+	}
+	let points = num.times(hp, 100)/t.max_hp-num.ratio(1, 1000)
+	// a rounded whole value stays that value
+	return min(int(num.floored(points))+1, 100)
+}
+
+fn hp_of(health: int, t: game_data.UnitType) -> num.Num {
+	return num.part(num.times(t.max_hp, health), 100)
+}
+
+fn host_systems2(g: game.Game) -> system_registration.SystemRegistration {
+	return pairs.the(game_core.systems(g))
+}
+
+fn _sight(g: game.Game, grid: map_grid.MapGrid, vision_: [u8], p: vec.V3) -> int {
+	let x = int(num.floored(p.x))
+	let y = int(num.floored(p.z))
+	return map_grid.inside(grid, x, y) ? vision_[map_grid.index(grid, x, y)] : 0
+}
+
+fn _near(g: game.Game, center: vec.V3, radius: num.Num, p: vec.V3) -> bool {
+	return vec.square2(vec.ground(p-center))<=radius*radius
+}
+
+fn _closer(g: game.Game, center: vec.V3, a: GridObject, b: GridObject) -> bool {
+	let da = vec.square(a.pos-center)
+	let db = vec.square(b.pos-center)
+	return da!=db ? da<db : a.entity.index<b.entity.index
+}
+
+fn grid_objects(g: game.Game, viewer: int, center: vec.V3, radius: num.Num, limit: int) -> [GridObject] {
+	let out: [GridObject] = []
+	if false||!game_core.has_grid(g)||g.shared_match==none||viewer==0 {
+		return out
+	}
+	let rules = game_core.rules(g)
+	let grid = game_core.state(g).grid
+	let vision_ = sides.of(g, g.side_vision, viewer).cells
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let owner = pools.row(g.owner, e)
+		let tr = pools.row(g.transform, e)
+		if owner<0||tr<0||g.unit.data[i].hp<=num.zero()||(g.unit.data[i].flags&(components.UNIT_IN_CARGO|components.UNIT_HIDDEN))!=0||pools.has(g.character_unit, e)||!_near(g, center, radius, g.transform.data[tr].pos) {
+			continue
+		}
+		let t = rules.types[g.unit.data[i].type_]
+		if g.owner.data[owner].player!=viewer&&!outside.simulation_allied(g, g.owner.data[owner].player, viewer) {
+			if !mech_units.can_see(g, e, viewer) {
+				continue
+			}
+			let seen = _sight(g, grid, vision_, g.transform.data[tr].pos)
+			if seen!=2&&!(t.structure&&g.owner.data[owner].player==0&&seen==1) {
+				continue
+			}
+			let status = effects.status_flags(g, e)
+			if t.trap>=0&&(status&ability_data.ST_INVISIBLE)!=0&&(status&ability_data.ST_REVEALED)==0 {
+				continue
+			}
+		}
+		let o = new_grid_object()
+		o.entity = e
+		o.type_ = g.unit.data[i].type_
+		o.owner = g.owner.data[owner].player
+		o.pos = g.transform.data[tr].pos
+		o.facing = g.unit.data[i].facing
+		o.hp = int(min(max(t.max_hp>num.zero() ? num.floored(num.times(g.unit.data[i].hp, 255)/t.max_hp) : long(255), 1), 255))
+		let c = pools.row(g.construction, e)
+		if c>=0 {
+			o.build = int(min(max(num.floored(num.times(g.construction.data[c].progress, 255)), 0), 254))
+		}
+		let m = pools.look(g.mobile, e)
+		if m!=none&&pairs.the(m).moving {
+			o.flags = o.flags|MOVING
+		}
+		let c2 = pools.look(g.combat, e)
+		if c2!=none&&pairs.the(c2).target_.index!=4294967295&&pools.alive(g.living, pairs.the(c2).target_) {
+			o.flags = o.flags|ATTACKING
+		}
+		let b = pools.row(g.grid_body, e)
+		if b>=0 {
+			o.flags = o.flags|SOLID
+			o.body = g.grid_body.data[b]
+		}
+		push(out, o)
+	}
+	for i in 0..len(g.projectile.owner) {
+		if i>=len(g.projectile.owner) { break }
+		let e = g.projectile.owner[i]
+		let p = pools.look_at(g.projectile, i)
+		let tr = pools.row(g.transform, e)
+		if tr<0||!_near(g, center, radius, g.transform.data[tr].pos)||_sight(g, grid, vision_, g.transform.data[tr].pos)!=2 {
+			continue
+		}
+		let o = new_grid_object()
+		o.entity = e
+		o.owner = p.owner
+		o.pos = g.transform.data[tr].pos
+		o.weapon = p.weapon
+		o.type_ = p.source_type
+		let source = pools.alive(g.living, p.source) ? pools.row(g.unit, p.source) : -1
+		if o.type_>=len(rules.types)&&source>=0 {
+			o.type_ = g.unit.data[source].type_
+		}
+		o.flags = PROJECTILE
+		let step = g.transform.data[tr].pos==g.transform.data[tr].prev_pos ? p.aim-g.transform.data[tr].pos : g.transform.data[tr].pos-g.transform.data[tr].prev_pos
+		let length = vec.length(step)
+		if length>num.zero() {
+			o.facing = step/length
+		}
+		push(out, o)
+	}
+	if len(out)>limit {
+		// the nearest ones
+		pairs.sort_with(out, (a, b) => _closer(g, center, a, b))
+		pairs.resize_with(out, limit, () => new_grid_object())
+	}
+	pairs.sort_with(out, (a, b) => a.entity.index<b.entity.index)
+	return out
+}
+
+fn character_in_sight(g: game.Game, from: vec.V3, target_: pools.Entity) -> bool {
+	let c = pools.row(g.character_unit, target_)
+	if c<0 {
+		return true
+	}
+	// Chest of the shooter to chest of the character, wherever it stands (a roof, a storey).
+	let up = vec.V3 { x: num.zero(), y: num.one(), z: num.zero() }
+	let host = host_systems2(g)
+	let characters = outside.system_registration_characters(g, host)
+	return outside.system_registration_line_clear(host, from+up, characters[g.character_unit.data[c].slot-1].pos+up)
+}
+
+fn sys_shared_damage(g: game.Game) {
+	apply_unit_health(g)
+}
+
+fn sys_shared_characters(g: game.Game) {
+	let type_ = pairs.the(g.character_type).type_
+	let t = pairs.the(g.core.rules).types[type_]
+	let characters = outside.system_registration_characters(g, host_systems2(g))
+	let units_ = character_units(g, len(characters))
+	let grid = game_core.state(g).grid
+	for c in characters {
+		let at = c.slot-1
+		if !(units_[at].index!=4294967295) {
+			if c.health<=0 {
+				continue
+			}
+			units_[at] = game_core.spawn_(g, type_, c.slot, c.pos, false)
+			pools.put(g.character_unit, units_[at], components.CharacterUnit { slot: c.slot })
+		}
+		let u = pools.row(g.unit, units_[at])
+		if health_of(g.unit.data[u].hp, t)!=c.health&&!(c.health<=0&&g.unit.data[u].hp<=num.zero()) {
+			// the host's own hits and heals
+			g.unit.data[u].hp = hp_of(c.health, t)
+			if c.health<=0 {
+				g.unit.data[u].last_attacker = 0
+				g.unit.data[u].last_hit_by = pools.nobody()
+			}
+		}
+		if g.owner.data[pools.row(g.owner, units_[at])].player!=c.slot {
+			g.owner.data[pools.row(g.owner, units_[at])].player = c.slot
+		}
+		g.unit.data[u].facing = vec.V3 { x: num.sine(c.yaw), y: num.zero(), z: num.cosine(c.yaw) }
+		let cx: [int] = [0]
+		let cy: [int] = [0]
+		map_grid.cell_xy(grid, c.pos, cx, cy)
+		let on_map = map_grid.inside(grid, cx[0], cy[0])&&c.pos.x>=num.zero()&&c.pos.z>=num.zero()
+		g.unit.data[u].flags = on_map ? (g.unit.data[u].flags&~components.UNIT_IN_HAND) : (g.unit.data[u].flags|components.UNIT_IN_HAND)
+		if on_map {
+			g.transform.data[pools.row(g.transform, units_[at])].pos = vec.V3 { x: c.pos.x, y: grid.hf ? map_grid.surface_height(grid, c.pos.x, c.pos.z) : num.zero(), z: c.pos.z }
+		}
+	}
+	let hits: [host_systems.GridHit] = []
+	pairs.swap(hits, pairs.the(g.grid_hits).queue)
+	for hit in hits {
+		if pools.alive(g.living, hit.target_)&&pools.has(g.unit, hit.target_) {
+			combat.deal_damage(g, hit.target_, num.of(hit.amount), hit.damage_type==host_systems.NO_DAMAGE_TYPE ? game_data.DAMAGE_PURE : hit.damage_type, units_[hit.slot-1], hit.slot, none)
+		}
+	}
+}
+
+fn sys_shared_bodies(g: game.Game) {
+	apply_unit_health(g)
+	let entities: [pools.Entity] = []
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		push(entities, e)
+	}
+	for e in entities {
+		let now = body_of(g, e, pools.row(g.unit, e))
+		let old = pools.row(g.grid_body, e)
+		if now==none {
+			if old>=0 {
+				pools.drop(g.grid_body, e)
+			}
+		} else if old<0 {
+			pools.put(g.grid_body, e, pairs.the(now))
+		} else if !_same_body(g.grid_body.data[old], pairs.the(now)) {
+			g.grid_body.data[pools.row(g.grid_body, e)] = pairs.the(now)
+		}
+	}
+}
+
+// What characters can meet of a unit or building right now; nothing for units off the map, open gates and laid bridges.
+fn body_of(g: game.Game, e: pools.Entity, u: int) -> host_systems.GridBody? {
+	let owner = pools.row(g.owner, e)
+	let tr = pools.row(g.transform, e)
+	if owner<0||tr<0||g.unit.data[u].hp<=num.zero()||(g.unit.data[u].flags&components.UNIT_OFF_MAP)!=0||pools.has(g.character_unit, e) {
+		return none
+	}
+	let rules = pairs.the(g.core.rules)
+	let t = rules.types[g.unit.data[u].type_]
+	var b = host_systems.new_grid_body()
+	b.team = g.owner.data[owner].player==game_data.HOSTILE_NEUTRAL ? 255 : (g.owner.data[owner].player!=0 ? game_core.match_team(g, g.owner.data[owner].player) : 0)
+	var base = g.transform.data[tr].pos
+	if t.structure {
+		let f = pools.row(g.footprint, e)
+		let gate = pools.look(g.bridge_laid, e)
+		if f<0||gate!=none&&pairs.the(gate).laid {
+			return none
+		}
+		b.structure = true
+		base.y = game_core.ground_height(g, base)
+		b.min_ = vec.V3 { x: num.of(g.footprint.data[f].x), y: base.y, z: num.of(g.footprint.data[f].y) }
+		b.max_ = vec.V3 { x: num.of(g.footprint.data[f].x+g.footprint.data[f].w), y: base.y+t.body_height, z: num.of(g.footprint.data[f].y+g.footprint.data[f].h) }
+		return b
+	}
+	// Without simulated altitude air units fly where they are drawn (view.flyHeight).
+	if !(rules.mech.altitude&&t.mech.alt_max>num.zero()) {
+		base.y = game_core.ground_height(g, base)+((t.layer&game_data.LAYER_AIR)!=0 ? _fly_height(t) : num.zero())
+	}
+	b.radius = t.radius
+	b.min_ = base-vec.V3 { x: t.radius, y: num.zero(), z: t.radius }
+	b.max_ = base+vec.V3 { x: t.radius, y: t.body_height, z: t.radius }
+	return b
+}
+
+// The rules do not come here with how a unit is drawn yet.
+fn _fly_height(t: game_data.UnitType) -> num.Num {
+	pairs.stop("how high a unit of a shared match is drawn")
+	return num.zero()
+}
+fn _same_body(a, b: host_systems.GridBody) -> bool = a.team==b.team&&a.structure==b.structure&&a.radius==b.radius&&_same(a.min_, b.min_)&&_same(a.max_, b.max_)
+fn _same(a, b: vec.V3) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z

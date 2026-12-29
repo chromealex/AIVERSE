@@ -53,48 +53,13 @@ public:
     explicit CaveGpuUploadBudget(CaveGpuUploadLimits limits={}):limits_(limits){
         validateCaveGpuUploadLimits(limits_);
     }
-    bool admitLive(uint64_t currentBytes,size_t liveScenes,uint64_t candidateBytes){
-        if(candidateBytes&&(liveScenes>=limits_.maxLiveScenes||
-           currentBytes>limits_.maxLiveSourceBytes||
-           candidateBytes>limits_.maxLiveSourceBytes-currentBytes)){
-            ++stats_.refusedLiveBudget;return false;
-        }
-        return true; // empty retirement adds no GPU owner
-    }
+    // engine/fledge/cave_show.fdg decides. An empty scene adds nothing that stays.
+    bool admitLive(uint64_t currentBytes,size_t liveScenes,uint64_t candidateBytes);
     // Reserve before GeometryScene::loadPrepared. Failed uploads still
     // consume the current frame's budget and can retry on a later frame.
-    bool admit(uint64_t frame,uint64_t estimatedBytes,size_t retiredScenes){
-        if(!frame || !estimatedBytes || estimatedBytes>limits_.maxSourceBytesPerFrame){
-            ++stats_.refusedBytes;
-            return false;
-        }
-        if(stats_.frame!=frame){
-            stats_.frame=frame;stats_.sourceBytes=0;stats_.uploads=0;
-        }
-        if(retiredScenes>=limits_.maxRetiredScenes){
-            ++stats_.refusedPressure;return false;
-        }
-        if(stats_.uploads>=limits_.maxShardsPerFrame ||
-           estimatedBytes>limits_.maxSourceBytesPerFrame-stats_.sourceBytes){
-            ++stats_.refusedBytes;return false;
-        }
-        stats_.sourceBytes+=estimatedBytes;
-        ++stats_.uploads;
-        return true;
-    }
+    bool admit(uint64_t frame,uint64_t estimatedBytes,size_t retiredScenes);
     // No new Model upload for empty scene retirement.
-    bool admitEmpty(uint64_t frame,size_t retiredScenes){
-        if(!frame)return false;
-        if(stats_.frame!=frame){
-            stats_.frame=frame;stats_.sourceBytes=0;stats_.uploads=0;
-        }
-        if(retiredScenes>=limits_.maxRetiredScenes){
-            ++stats_.refusedPressure;return false;
-        }
-        if(stats_.uploads>=limits_.maxShardsPerFrame)return false;
-        ++stats_.uploads;
-        return true;
-    }
+    bool admitEmpty(uint64_t frame,size_t retiredScenes);
     CaveGpuUploadStats stats()const noexcept{return stats_;}
     CaveGpuUploadLimits limits()const noexcept{return limits_;}
 private:

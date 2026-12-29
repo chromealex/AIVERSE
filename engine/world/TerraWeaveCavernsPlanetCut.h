@@ -11,6 +11,15 @@ struct CavePlanetSurfaceSlotKey {
     int face=0,x=0,z=0,size=0,level=0;
     auto operator<=>(const CavePlanetSurfaceSlotKey&)const=default;
 };
+// Whether that is a square of a face, and whether it lies over one of a list (engine/fledge/cave_planet.fdg).
+bool isPlanetLeaf(const CavePlanetSurfaceSlotKey& key);
+bool planetLeafCovered(std::span<const CavePlanetSurfaceSlotKey> list,const CavePlanetSurfaceSlotKey& key);
+template<class Map>
+bool planetLeafCovered(const Map& leaves,const CavePlanetSurfaceSlotKey& key){
+    std::vector<CavePlanetSurfaceSlotKey> list;list.reserve(leaves.size());
+    for(const auto& [k,value]:leaves){(void)value;list.push_back(k);}
+    return planetLeafCovered(std::span<const CavePlanetSurfaceSlotKey>(list),key);
+}
 struct CavePlanetSurfaceSlot {
     CavePlanetSurfaceSlotKey key;
     std::vector<world::Triangle> bodyTriangles; // actual selected source, no skirts

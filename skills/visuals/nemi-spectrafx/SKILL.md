@@ -1148,24 +1148,11 @@ Do not claim Stage 104 native acceptance before fresh Mac Studio logs.
 
 ## Stage 29: GPU pool committed-tick one-shot cues
 
-Use `spectra::GpuCueBridge` over an already initialized
-`spectra::GpuPoolWorld` to route bounded gameplay cues into
-shared GPU emitters or lossless shared CPU fallback. Bind each
-game-defined event type to a graph name, call `accept(tick,events)`
-**once per committed simulation tick**, and call `flush()`
-between the pool's `beginPresentationFrame` and `step` operations.
-Native games include `<nemilib/mechanics/SpectraFX.h>` and use
-`acceptSimGpuCueTick` to convert existing `SimEvent` positions;
-no VFX state or handles enter authoritative ECS.
-
-Budget limits cover queued events, per-tick admissions and
-per-frame submissions, in addition to global pool burst limits.
-After gameplay rollback, call `bridge.resetForRollback()` only
-outside active render/compute encoders, then replay committed
-ticks. This clears the **whole** `GpuPoolWorld`; never share
-the pool with unrelated rollback owners if independent retention
-is required. Rejected reset preserves pending cues and tick
-cursor so callers can retry safely.
+Use `shots` of `engine/fledge/fx_signals.fdg` for one-shot signals of a game: `bind` a number to
+an effect, `accept(shots, tick, list)` **once per committed simulation tick**, `fire(shots, burst)`
+between the beginning of the frame and the step of the pool. The bounds are for waiting signals,
+those of a tick and those of a frame. After the pool went back in time call `rewind`, then repeat
+the ticks. No state of effects enters the simulation.
 
 **Only one-shots are supported**. For continuous ECS-attached
 sources with lifecycle/pose updates use existing CPU `CueScheduler`
@@ -1188,7 +1175,7 @@ before scene rendering: it emits bounded births and simulates.
 GPU/CPU particles without clearing unrelated pooled effects.
 `retireSource` releases its generation-safe presentation handle.
 A committed-tick rollback still invalidates all pool-source handles,
-and the existing `GpuCueBridge` continues to handle one-shots.
+and `shots` of `fx_signals.fdg` handles one-shots.
 
 The GPU backend tags physical particles with a unique pool source token;
 selective kill uploads dead-state ranges before subsequent GPU dispatch.
@@ -1507,9 +1494,9 @@ particle values, ages and CPU-lifetime mirror differences.
 Do NOT interpret diagnostic data as authoritative ECS,
 GPU restore state, portable savegame or replayable timeline.
 
-For an immediate offline report, build the single-file C++20
-`tools/spectrafx/inspect_spfx.cpp` utility from the repository
-root with `-I.` and run `inspect_spfx --json path/to/file.spfx`.
+For an immediate offline report, build the Fledge utility
+`tools/programs/fledge/inspect_spfx.fdg` from the repository root as
+`tools/spectrafx/README.md` shows and run `inspect_spfx --json path/to/file.spfx`.
 Read `tools/spectrafx/README.md` for exact build/exit-code
 and security limits. Do not ask an agent to invent a new
 binary parser, serialization format or GPU readback loop
@@ -1567,7 +1554,7 @@ call with the corresponding
 `includeGpuIdentifiers` explicitly set to true. Never make
 those opt-ins the default.
 
-The offline `tools/spectrafx/inspect_spfx.cpp` CLI now emits
+The offline `tools/programs/fledge/inspect_spfx.fdg` CLI now emits
 redacted text and `--json` by default.
 `--report <safe.json>` saves a local, redacted JSON report
 only on user request. `--include-coordinates` and
@@ -1635,7 +1622,7 @@ safe bundle; `GpuDiagnosticReportPrivacy` overrides
 cannot change this rule.
 
 The offline utility
-`tools/spectrafx/inspect_spfx.cpp` supports an
+`tools/programs/fledge/inspect_spfx.fdg` supports an
 explicit `--bundle <safe.zip>` destination, and the
 editor exposes a distinct **Save SAFE ZIP bundle** action.
 Both require a complete V2 source checkpoint and
@@ -1694,7 +1681,7 @@ The source-only Stage 41–43 V2 diagnostics now have
 **actually executed standalone C++20 verification**.
 Use the genre-neutral regression
 `tests/vfx_spfx_diagnostics_test.cpp` and offline
-`tools/spectrafx/inspect_spfx.cpp` rather than
+`tools/programs/fledge/inspect_spfx.fdg` rather than
 rewriting custom binary/ZIP parsers.
 
 Standalone development commands, from the Nemi
@@ -1705,8 +1692,8 @@ c++ -std=c++20 -Wall -Wextra -Werror -O2 -I. \
   tests/vfx_spfx_diagnostics_test.cpp -o vfx_spfx_diagnostics_test
 ./vfx_spfx_diagnostics_test fixture.spfx fixture.zip
 
-c++ -std=c++20 -Wall -Wextra -Werror -O2 -I. \
-  tools/spectrafx/inspect_spfx.cpp -o inspect_spfx
+bash tools/fledge/object.sh nemi_tools_fdg.o tools
+cc -DNEMI_TOOL='"inspect_spfx"' tools/programs/fledge/main.c nemi_tools_fdg.o -lm -lpthread -o inspect_spfx
 ./inspect_spfx --json --report report.json --bundle support.zip fixture.spfx
 
 # Existing CMake/CTest integration:

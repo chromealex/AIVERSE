@@ -1,0 +1,17 @@
+use game/num
+
+@c value struct WaterBuoyancyComponent {
+	buoyancy_acceleration: num.Num
+	linear_drag: num.Num
+	immersion_height: num.Num
+	enabled: bool
+}
+
+fn new_water_buoyancy_component() -> WaterBuoyancyComponent {
+	return WaterBuoyancyComponent {
+		buoyancy_acceleration: num.of(20),
+		linear_drag: num.of(2),
+		immersion_height: num.of(2),
+		enabled: true
+	}
+}

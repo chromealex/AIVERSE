@@ -30,33 +30,9 @@ std::optional<CaveRayHit> raycastCaveSurface(const CaveSnapshotSpatialIndex& ind
 struct CaveDirtyBounds {
     int64_t minX=0,minY=0,minZ=0,maxX=0,maxY=0,maxZ=0;
 };
-inline CaveDirtyBounds dirtyBoundsForStamp(CaveSphereStamp stamp,int32_t haloCm=100){
-    if(stamp.radiusCm<1||haloCm<0||haloCm>100000)
-        throw std::invalid_argument("Caverns dirty brush settings");
-    const int64_t radius=int64_t(stamp.radiusCm)+haloCm;
-    return {stamp.center.x-radius,stamp.center.y-radius,stamp.center.z-radius,
-            stamp.center.x+radius+1,stamp.center.y+radius+1,
-            stamp.center.z+radius+1};
-}
-inline std::vector<ChunkKey3> dirtyCaveChunks(CaveDirtyBounds b,
-                                     uint32_t resolution,int32_t spacingCm,
-                                     size_t maxChunks=4096){
-    if(!resolution||resolution>128||spacingCm<1||maxChunks==0||
-       b.maxX<=b.minX||b.maxY<=b.minY||b.maxZ<=b.minZ)
-        throw std::invalid_argument("Caverns invalid dirty region");
-    const int64_t span=int64_t(resolution)*spacingCm;
-    std::array<int64_t,3> lo{},hi{};
-    // Half-open dirty world region becomes an inclusive integer range.
-    const auto count=spatial::boundedCellRange(
-        std::array<int64_t,3>{b.minX,b.minY,b.minZ},
-        std::array<int64_t,3>{b.maxX-1,b.maxY-1,b.maxZ-1},
-        span,maxChunks,lo,hi);
-    if(!count)throw std::length_error("Caverns dirty chunk budget");
-    std::vector<ChunkKey3> keys;
-    keys.reserve(count);
-    spatial::visitCellRange(lo,hi,[&](const auto& cell){
-        keys.push_back({cell[0],cell[1],cell[2]});
-    });
-    return keys;
-}
+// All are worked out by engine/fledge/cave_plan.fdg.
+CaveDirtyBounds bothBounds(const CaveDirtyBounds& a,const CaveDirtyBounds& b);
+CaveDirtyBounds dirtyBoundsForStamp(CaveSphereStamp stamp,int32_t haloCm=100);
+// The chunks of a half-open region, x fastest.
+std::vector<ChunkKey3> dirtyCaveChunks(CaveDirtyBounds b,uint32_t resolution,int32_t spacingCm,size_t maxChunks=4096);
 } // namespace nemi::terraweave::caverns

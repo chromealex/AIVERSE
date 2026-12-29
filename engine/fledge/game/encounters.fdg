@@ -1,0 +1,1335 @@
+use game/ability_data
+use game/boss_encounter
+use game/boss_schedule
+use game/chance
+use game/combat
+use game/combat_actions
+use game/command
+use game/components
+use game/direct_control
+use game/effects
+use game/encounter_pacing
+use game/events
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/helpers
+use game/map_grid
+use game/mob_behaviour
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/race_bot
+use game/simulation
+use game/telegraphs
+use game/units
+use game/vec
+use game/wounds_disease
+
+fn no_encounters() -> EncounterConfig = EncounterConfig { rules: encounter_rules_with([], {}, [], {}, [], boss_schedule.schedule_def_with([]), [], []), monsters: [], status_kinds: [] }
+
+struct EncounterCasts {
+	order: [pools.Entity]
+}
+
+struct EncBossDef {
+	type_: int
+	engage: num.Num
+	lose: num.Num
+	approach: num.Num
+	immune: [i16]
+	weapon_damage: bool
+}
+
+struct EncMobState {
+	brain: mob_behaviour.MobState
+	priority: u64
+	home: vec.V3
+	goal: vec.V3
+	order: int
+	ready_at: long
+}
+
+struct EncMobDef {
+	type_: int
+	cfg: mob_behaviour.MobBehaviourConfig
+	attack: int
+	think: long
+	flow_distance: num.Num
+	prefer_tags: u64
+	prefer_range: num.Num
+}
+
+struct MobRun {
+	state: [long]
+	ways: [num.Num]
+	self_: [long]
+	places: [num.Num]
+	seen: EncounterMemory
+	around: EncounterMemory
+	chance: [long]
+}
+
+struct EncounterMemory {
+	data: int
+	words: int
+}
+
+struct MobRules {
+	words: [long]
+	numbers: [num.Num]
+}
+
+struct EncounterStore {
+	next_cast: long
+	schedule: boss_schedule.ScheduleState
+}
+
+struct EncBossState {
+	brain: boss_encounter.BossState
+	target_: u64
+	participant: int
+	window: long
+	engaged: bool
+	defeated: bool
+	damage_milli: long
+	speed_milli: long
+	goal: vec.V3
+}
+
+struct BossWindows {
+	all_: EncounterMemory
+	size: int
+	marks: int
+}
+
+struct BossMoment {
+	tick: long
+	health: long
+	most: long
+	there: bool
+	busy: bool
+	rest: long
+}
+
+struct BossBook {
+	id: long
+	phases: [long]
+	attacks: [long]
+	ranges: [num.Num]
+	waves: [long]
+	rings: [num.Num]
+	rage: [long]
+}
+
+@c value struct EncAdd {
+	boss: u64
+	phase: u32
+	wave: u32
+}
+
+struct BossPlan {
+	rules: [long]
+	windows: [long]
+	variants: [long]
+}
+
+struct EncounterConfig {
+	rules: EncounterRules
+	monsters: [u8]
+	status_kinds: [EncStatusKind]
+}
+
+struct EncounterRules {
+	enabled: bool
+	max_wave_rest_ticks: long
+	attacks: [EncAttack]
+	telegraphs: {long: telegraphs.TelegraphDef}
+	bosses: [EncBossDef]
+	boss_set: {long: boss_encounter.BossDef}
+	mobs: [EncMobDef]
+	schedule: boss_schedule.ScheduleDef
+	spawn_min: num.Num
+	spawn_max: num.Num
+	boss_of_type: [i16]
+	mob_of_type: [i16]
+	speed_mods: bool
+	damage_mods: bool
+	prefer_any: u64
+}
+
+enum EncStatusKind { Other, Slow, Root, Stun, Burn }
+
+fn ordinal_enc_status_kind(x: EncStatusKind) -> int {
+	return match x {
+		Other => 0
+		Slow => 1
+		Root => 2
+		Stun => 3
+		Burn => 4
+	}
+}
+
+fn enc_status_kind_of(n: int) -> EncStatusKind {
+	if n==1 { return EncStatusKind.Slow }
+	if n==2 { return EncStatusKind.Root }
+	if n==3 { return EncStatusKind.Stun }
+	if n==4 { return EncStatusKind.Burn }
+	return EncStatusKind.Other
+}
+
+struct EncCast {
+	t: telegraphs.TelegraphInstance
+	caster: u64
+	owner: int
+	attack: int
+	damage_milli: long
+}
+
+struct EncAttack {
+	id: str
+	statuses: [EncStatusHit]
+	damage_type: int
+	ability: str
+	reach: num.Num
+	decal: bool
+}
+
+struct EncStatusHit {
+	status: int
+	duration: num.Num
+}
+
+fn new_enc_add() -> EncAdd {
+	return EncAdd {
+		boss: 0,
+		phase: 0,
+		wave: 0
+	}
+}
+
+fn new_encounter_rules() -> EncounterRules {
+	return EncounterRules {
+		enabled: false,
+		max_wave_rest_ticks: 0,
+		attacks: [],
+		telegraphs: {},
+		bosses: [],
+		boss_set: {},
+		mobs: [],
+		schedule: boss_schedule.new_schedule_def(),
+		spawn_min: num.of(8),
+		spawn_max: num.of(12),
+		boss_of_type: [],
+		mob_of_type: [],
+		speed_mods: false,
+		damage_mods: false,
+		prefer_any: 0
+	}
+}
+
+fn new_enc_mob_state() -> EncMobState {
+	return EncMobState {
+		brain: mob_behaviour.new_mob_state(),
+		priority: 0,
+		home: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		goal: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		order: 0,
+		ready_at: 0
+	}
+}
+
+fn new_enc_boss_state() -> EncBossState {
+	return EncBossState {
+		brain: boss_encounter.new_boss_state(),
+		target_: 0,
+		participant: 0,
+		window: 0,
+		engaged: false,
+		defeated: false,
+		damage_milli: 1000,
+		speed_milli: 1000,
+		goal: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+	}
+}
+
+fn new_enc_cast() -> EncCast {
+	return EncCast {
+		t: telegraphs.new_telegraph_instance(),
+		caster: 0,
+		owner: 0,
+		attack: 0,
+		damage_milli: 1000
+	}
+}
+
+fn encounter_rules_with(attacks: [EncAttack], telegraphs_: {long: telegraphs.TelegraphDef}, bosses: [EncBossDef], boss_set: {long: boss_encounter.BossDef}, mobs: [EncMobDef], schedule: boss_schedule.ScheduleDef, boss_of_type: [i16], mob_of_type: [i16]) -> EncounterRules {
+	let it = new_encounter_rules()
+	it.attacks = attacks
+	it.telegraphs = telegraphs_
+	it.bosses = bosses
+	it.boss_set = boss_set
+	it.mobs = mobs
+	it.schedule = schedule
+	it.boss_of_type = boss_of_type
+	it.mob_of_type = mob_of_type
+	return it
+}
+
+struct EncPreferred {
+	list: [pools.Entity]
+}
+
+fn _step(g: game.Game, targets: [telegraphs.TelegraphTarget], rules: game_data.Rules, x: pools.Entity) {
+	if !pools.alive(g.living, x)||!pools.has(g.unit, x)||len(targets)>=telegraphs.TELEGRAPH_MAX_TARGETS {
+		return
+	}
+	let xu = pools.row(g.unit, x)
+	if (g.unit.data[xu].flags&components.UNIT_OFF_MAP)!=0 {
+		return
+	}
+	let xt = rules.types[g.unit.data[xu].type_]
+	let xo = g.owner.data[pools.row(g.owner, x)].player
+	let tt = telegraphs.new_telegraph_target()
+	tt.id = id_of(x)
+	tt.team = enc_team_key(g, xo)
+	tt.position = vec.ground(g.transform.data[pools.row(g.transform, x)].pos)
+	tt.radius = num.least(xt.radius, combat_actions.combat_size_limit())
+	tt.targetable = g.unit.data[xu].hp>num.zero()&&!xt.invulnerable
+	push(targets, telegraphs.clone_telegraph_target(tt))
+}
+
+fn tick_casts(g: game.Game, casts: EncounterCasts) {
+	let ec = rules_of__encounters(g)
+	let gs = game_core.state(g)
+	let tick = g.tick
+	let rules = game_core.rules(g)
+	var i = 0
+	let count_ = len(casts.order)
+	while i<count_ {
+		let cast_id = casts.order[i]
+		let c = pools.get(g.enc_cast, cast_id)
+		if !c.t.live {
+			i += 1
+			continue
+		}
+		let def = ec.rules.telegraphs[c.attack+1]
+		let ce = pools.unpacked(c.caster)
+		let alive = live_unit(g, ce)
+		let pose = telegraphs.CasterPose { position: c.t.caster, yaw: c.t.pose.yaw, alive: alive }
+		if alive {
+			pose.position = vec.ground(g.transform.data[pools.row(g.transform, ce)].pos)
+			pose.yaw = yaw_of(g.unit.data[pools.row(g.unit, ce)].facing)
+		}
+		var aim: vec.V2? = none
+		if def.track_aim {
+			let te = entity_of(c.t.target_)
+			if live_unit(g, te) {
+				aim = vec.ground(g.transform.data[pools.row(g.transform, te)].pos)
+			}
+		}
+		let targets: [telegraphs.TelegraphTarget] = []
+		let origin = vec.V3 { x: c.t.pose.origin.x, y: num.zero(), z: c.t.pose.origin.y }
+		map_grid.query3(g, gs.hash_, origin, area_extent(def)+num.of(2), p1 => _step(g, targets, rules, p1))
+		pairs.sort_with(targets, (a, b) => a.id<b.id)
+		let step = telegraphs.step_telegraph(ec.rules.telegraphs, c.t, tick, pose, aim, targets)
+		if step==none {
+			c.t.live = false
+			i += 1
+			continue
+		}
+		let aim_target = entity_of(c.t.target_)
+		for ev in pairs.the(step).events {
+			if ev==telegraphs.TelegraphEvent.Started {
+				events.emit(g, simulation.sim_event_with(components.EV_TELEGRAPH_START, c.owner, ce, aim_target, c.attack, origin))
+			} else if ev==telegraphs.TelegraphEvent.Ended||ev==telegraphs.TelegraphEvent.Cancelled {
+				events.emit(g, simulation.sim_event_with(components.EV_TELEGRAPH_END, c.owner, ce, aim_target, c.attack|((ev==telegraphs.TelegraphEvent.Cancelled ? 1 : 0)<<16), origin))
+			}
+		}
+		let at = ec.rules.attacks[c.attack]
+		// A hit can run a script that starts another cast and grows the pool.
+		let owner = c.owner
+		let attack = c.attack
+		let damage_milli = c.damage_milli
+		for h in pairs.the(step).hits {
+			let te = entity_of(h.target_)
+			if !live_unit(g, te) {
+				continue
+			}
+			let dmg = num.ratio(h.damage*damage_milli/1000, 1000)
+			let tp = g.transform.data[pools.row(g.transform, te)].pos
+			if dmg>num.zero() {
+				combat.deal_damage(g, te, dmg, at.damage_type, alive ? ce : pools.nobody(), owner, none)
+			}
+			events.emit(g, simulation.sim_event_with(components.EV_TELEGRAPH_STRIKE, owner, ce, te, attack|(num.floored(dmg)<<16), tp))
+			if !pools.alive(g.living, te)||len(at.statuses)==0 {
+				continue
+			}
+			let tb = pools.look(g.enc_boss_state, te)
+			var tdef: EncBossDef? = none
+			if tb!=none {
+				let k = ec.rules.boss_of_type[g.unit.data[pools.row(g.unit, te)].type_]
+				if k>=0 {
+					tdef = ec.rules.bosses[k]
+				}
+			}
+			let ctx = game_state.new_effect_ctx()
+			ctx.caster = alive ? ce : pools.nobody()
+			ctx.owner = owner
+			ctx.target_ = te
+			ctx.point = tp
+			ctx.origin = origin
+			if alive {
+				ctx.source_type = g.unit.data[pools.row(g.unit, ce)].type_
+			}
+			for slot in h.statuses {
+				let sh = at.statuses[int(slot-1)]
+				if tdef!=none&&pairs.in_order(pairs.the(tdef).immune, sh.status) {
+					continue
+				}
+				effects.add_status(g, te, sh.status, sh.duration, ctx)
+			}
+		}
+		if alive {
+			let current = pools.get(g.enc_cast, cast_id)
+			// charges: the caster rides the sweeping line; otherwise windup / recovery pin it
+			if def.sweep&&current.t.released&&current.t.live {
+				let reach = telegraphs.sweep_reach(ec.rules.telegraphs, current.t, tick)
+				let f = forward_of__encounters(current.t.pose.yaw)
+				let to = vec.V3 { x: current.t.pose.origin.x+f.x*reach, y: g.transform.data[pools.row(g.transform, ce)].pos.y, z: current.t.pose.origin.y+f.y*reach }
+				let cx = map_grid.cell_x(gs.grid, to.x)
+				let cy = map_grid.cell_y(gs.grid, to.z)
+				if map_grid.inside(gs.grid, cx, cy)&&map_grid.passable(gs.grid, cx, cy, rules.types[g.unit.data[pools.row(g.unit, ce)].type_].path_layer) {
+					g.transform.data[pools.row(g.transform, ce)].pos = to
+				}
+			}
+			if telegraphs.telegraph_locks_movement(ec.rules.telegraphs, current.t, tick) {
+				let mb = pools.find(g.mobile, ce)
+				if mb!=none&&pairs.the(mb).moving {
+					units.stop_moving(g, ce)
+				}
+			}
+		}
+		i += 1
+	}
+	retire_finished_casts(g, casts)
+}
+
+fn _step_tick_mob(g: game.Game, e: pools.Entity, cands: [mob_behaviour.MobCandidate], owner: int, pos: vec.V3, look: num.Num, in_bite: [bool], bite: num.Num, c: pools.Entity) {
+	if c==e||!live_unit(g, c)||len(cands)>=mob_behaviour.MOB_MAX_CANDIDATES {
+		return
+	}
+	if !game_core.hostile(g, owner, g.owner.data[pools.row(g.owner, c)].player) {
+		return
+	}
+	let cp = g.transform.data[pools.row(g.transform, c)].pos
+	if helpers.dist2_d(cp, pos)>look {
+		return
+	}
+	let ct = game_core.rules(g).types[g.unit.data[pools.row(g.unit, c)].type_]
+	push(cands, mob_behaviour.MobCandidate { id: id_of(c), position: vec.ground(cp), hostile: true, targetable: !ct.invulnerable })
+	in_bite[0] = (!ct.invulnerable&&helpers.dist2_d(cp, pos)-ct.radius<=bite ? 1 : 0)!=0||in_bite[0]
+}
+
+fn _step_tick_mob2(g: game.Game, e: pools.Entity, neigh: [mob_behaviour.MobNeighbour], owner: int, pos: vec.V3, near: num.Num, c: pools.Entity) {
+	if c==e||len(neigh)>=mob_behaviour.MOB_MAX_NEIGHBOURS||!live_unit(g, c)||g.owner.data[pools.row(g.owner, c)].player!=owner||!pools.has(g.mobile, c) {
+		return
+	}
+	let cp = g.transform.data[pools.row(g.transform, c)].pos
+	if helpers.dist2_d(cp, pos)>near {
+		return
+	}
+	push(neigh, mob_behaviour.MobNeighbour { id: id_of(c), position: vec.ground(cp), radius: num.least(game_core.rules(g).types[g.unit.data[pools.row(g.unit, c)].type_].radius, combat_actions.combat_size_limit()) })
+}
+
+fn _walkable(g: game.Game, g_: map_grid.MapGrid, t: game_data.UnitType, from: vec.V2, to: vec.V2) -> bool {
+	let x1 = map_grid.cell_x(g_, to.x)
+	let y1 = map_grid.cell_y(g_, to.y)
+	return map_grid.inside(g_, x1, y1)&&map_grid.passable(g_, x1, y1, t.path_layer)&&map_grid.line_walkable(g_, map_grid.cell_x(g_, from.x), map_grid.cell_y(g_, from.y), x1, y1, t.path_layer)
+}
+
+fn _stop(g: game.Game, ord: components.Orders?, e: pools.Entity, ms: EncMobState) {
+	if ord!=none&&len(pairs.the(ord).queue)>0 {
+		pairs.clear(pairs.the(ord).queue)
+	}
+	let mb = pools.find(g.mobile, e)
+	if mb!=none&&pairs.the(mb).moving {
+		units.stop_moving(g, e)
+	}
+	ms.order = 0
+}
+
+fn tick_mob(g: game.Game, e: pools.Entity, ms: EncMobState, d: EncMobDef) {
+	let ec = rules_of__encounters(g)
+	let u = pools.row(g.unit, e)
+	let t = game_core.rules(g).types[g.unit.data[u].type_]
+	let pos = g.transform.data[pools.row(g.transform, e)].pos
+	let owner = g.owner.data[pools.row(g.owner, e)].player
+	let tick = g.tick
+	let gs = game_core.state(g)
+	var locked = false
+	var committed: u64 = 0
+	let at_locked = [locked]
+	let at_committed = [committed]
+	let busy = cast_busy(g, rules_of__encounters(g), pairs.the(g.encounter_casts), pools.packed(e), tick, at_locked, at_committed)
+	locked = at_locked[0]
+	committed = at_committed[0]
+	let flags = effects.status_flags(g, e)
+	// priority: the participant hero of the personal boss whose add this is
+	ms.priority = 0
+	let a = pools.row(g.enc_add, e)
+	if a>=0 {
+		let b = pools.look(g.enc_boss_state, pools.unpacked(g.enc_add.data[a].boss))
+		if b!=none&&pairs.the(b).participant!=0 {
+			let h = anchor_of(g, pairs.the(b).participant)
+			if h.index!=4294967295 {
+				ms.priority = pools.packed(h)
+			}
+		}
+	}
+	let self_ = mob_behaviour.new_mob_self()
+	self_.id = id_of(e)
+	self_.position = vec.ground(pos)
+	self_.home = vec.ground(ms.home)
+	self_.anchor = vec.ground(ms.home)
+	self_.radius = num.least(t.radius, combat_actions.combat_size_limit())
+	let max_hp = game_core.stat(g, e, game_data.Stat.MaxHp)
+	self_.hp_milli = max_hp>num.zero() ? min(max(num.steps(g.unit.data[u].hp)*1000/num.steps(max_hp), 0), 1000) : long(1000)
+	self_.committed = committed!=0 ? long(committed)+1 : long(0)
+	self_.movement_locked = locked||(flags&(ability_data.ST_STUN|ability_data.ST_ROOT))!=0
+	let cands: [mob_behaviour.MobCandidate] = []
+	let neigh: [mob_behaviour.MobNeighbour] = []
+	let look = num.most(num.most(d.cfg.lose_range, d.cfg.flee_range), d.cfg.aggro_range)
+	// bite reach: its telegraph attack, else its weapons (preferTags yield to a hostile this close)
+	let bite = d.attack>=0 ? ec.rules.attacks[d.attack].reach : (len(t.weapons)==0 ? t.radius : helpers.max_weapon_range(t))+t.radius
+	let in_bite: [bool] = [false]
+	map_grid.query4(g, gs.hash_, pos, look, p1 => _step_tick_mob(g, e, cands, owner, pos, look, in_bite, bite, p1))
+	// preferred target (rules preferTags): the nearest hostile unit with such a tag, unless a hostile is in bite reach
+	if ms.priority==0&&d.prefer_tags!=0&&!in_bite[0] {
+		var best = pools.new_entity()
+		var bd = num.zero()
+		for c in pairs.the(g.enc_preferred).list {
+			if !live_unit(g, c)||(game_core.rules(g).types[g.unit.data[pools.row(g.unit, c)].type_].tags&d.prefer_tags)==0||!game_core.hostile(g, owner, g.owner.data[pools.row(g.owner, c)].player) {
+				continue
+			}
+			let dd = helpers.dist2_d(g.transform.data[pools.row(g.transform, c)].pos, pos)
+			if d.prefer_range>num.zero()&&dd>d.prefer_range||dd>=combat_actions.combat_coord_limit() {
+				continue
+			}
+			if !(best.index!=4294967295)||dd<bd {
+				best = c
+				bd = dd
+			}
+		}
+		if best.index!=4294967295 {
+			ms.priority = pools.packed(best)
+		}
+	}
+	self_.priority = ms.priority!=0 ? long(ms.priority)+1 : long(0)
+	// priority / committed targets count even beyond the query radius
+	for id in [self_.priority, self_.committed] {
+		let c = entity_of(id)
+		if id==0||!live_unit(g, c)||any(cands, x => x.id==id) {
+			continue
+		}
+		let cp = g.transform.data[pools.row(g.transform, c)].pos
+		if helpers.dist2_d(cp, pos)<combat_actions.combat_coord_limit() {
+			push(cands, mob_behaviour.MobCandidate { id: id, position: vec.ground(cp), hostile: game_core.hostile(g, owner, g.owner.data[pools.row(g.owner, c)].player), targetable: true })
+		}
+	}
+	pairs.sort_with(cands, (a2, b) => a2.id<b.id)
+	let near = (num.times(self_.radius, 2)+num.one())*num.ratio(d.cfg.spacing_milli, 1000)+d.cfg.look_ahead
+	map_grid.query5(g, gs.hash_, pos, near, p1 => _step_tick_mob2(g, e, neigh, owner, pos, near, p1))
+	pairs.sort_with(neigh, (a2, b) => a2.id<b.id)
+	let g_ = gs.grid
+	let dec = mob_behaviour.step_mob(d.cfg, ms.brain, tick, self_, cands, neigh, g.chance, (p1, p2) => _walkable(g, g_, t, p1, p2))
+	if dec==none||self_.movement_locked {
+		return
+	}
+	let tgt = entity_of(pairs.the(dec).target_)
+	let tgt_ok = live_unit(g, tgt)
+	let tpos = tgt_ok ? g.transform.data[pools.row(g.transform, tgt)].pos : pos
+	let flow_on = game_data.enabled(game_core.rules(g).movement.flow)&&(t.layer&game_data.LAYER_AIR)==0
+	let ord = pools.find(g.orders, e)
+	let kind = pairs.the(dec).mode
+	if kind==mob_behaviour.MobMode.Hunt {
+		if !tgt_ok {
+		} else {
+			let edge = helpers.dist2_d(tpos, pos)-game_core.rules(g).types[g.unit.data[pools.row(g.unit, tgt)].type_].radius
+			if d.attack>=0&&!busy&&tick>=ms.ready_at&&edge<=ec.rules.attacks[d.attack].reach {
+				if enc_cast(g, e, d.attack, tpos, tgt, 1000) {
+					let td = ec.rules.telegraphs[d.attack+1]
+					ms.ready_at = tick+telegraphs.telegraph_length(td)+td.cooldown
+					_stop(g, ord, e, ms)
+				} else {
+					let armed = len(t.weapons)>0&&pools.has(g.combat, e)
+					if !pairs.the(dec).approach {
+						if !armed {
+							_stop(g, ord, e, ms)
+						} else if ms.order!=3||ord==none||len(pairs.the(ord).queue)==0||pairs.the(ord).queue[0].target_!=tgt {
+							order(g, e, ms, 3, tpos, tgt, false)
+						}
+					} else {
+						var goal = tpos
+						if pairs.the(dec).correction.x!=num.zero()||pairs.the(dec).correction.y!=num.zero() {
+							// swarm pressure: shift the goal around the crowd
+							let s = num.times(t.radius, 2)+num.one()
+							goal = vec.V3 { x: goal.x+pairs.the(dec).correction.x*s, y: goal.y, z: goal.z+pairs.the(dec).correction.y*s }
+						}
+						let dist = helpers.dist2_d(tpos, pos)
+						if flow_on&&dist>d.flow_distance {
+							if ms.order!=2||ord==none||len(pairs.the(ord).queue)==0||helpers.dist2_d(ms.goal, goal)>num.of(2) {
+								order(g, e, ms, 2, goal, pools.nobody(), true)
+							}
+						} else if armed {
+							if ms.order!=3||ord==none||len(pairs.the(ord).queue)==0||pairs.the(ord).queue[0].target_!=tgt {
+								order(g, e, ms, 3, tpos, tgt, false)
+							}
+						} else if ms.order!=1||ord==none||len(pairs.the(ord).queue)==0||helpers.dist2_d(ms.goal, goal)>helpers.half() {
+							order(g, e, ms, 1, goal, pools.nobody(), false)
+						}
+					}
+				}
+			} else {
+				let armed = len(t.weapons)>0&&pools.has(g.combat, e)
+				if !pairs.the(dec).approach {
+					if !armed {
+						_stop(g, ord, e, ms)
+					} else if ms.order!=3||ord==none||len(pairs.the(ord).queue)==0||pairs.the(ord).queue[0].target_!=tgt {
+						order(g, e, ms, 3, tpos, tgt, false)
+					}
+				} else {
+					var goal = tpos
+					if pairs.the(dec).correction.x!=num.zero()||pairs.the(dec).correction.y!=num.zero() {
+						let s = num.times(t.radius, 2)+num.one()
+						goal = vec.V3 { x: goal.x+pairs.the(dec).correction.x*s, y: goal.y, z: goal.z+pairs.the(dec).correction.y*s }
+					}
+					let dist = helpers.dist2_d(tpos, pos)
+					if flow_on&&dist>d.flow_distance {
+						if ms.order!=2||ord==none||len(pairs.the(ord).queue)==0||helpers.dist2_d(ms.goal, goal)>num.of(2) {
+							order(g, e, ms, 2, goal, pools.nobody(), true)
+						}
+					} else if armed {
+						if ms.order!=3||ord==none||len(pairs.the(ord).queue)==0||pairs.the(ord).queue[0].target_!=tgt {
+							order(g, e, ms, 3, tpos, tgt, false)
+						}
+					} else if ms.order!=1||ord==none||len(pairs.the(ord).queue)==0||helpers.dist2_d(ms.goal, goal)>helpers.half() {
+						order(g, e, ms, 1, goal, pools.nobody(), false)
+					}
+				}
+			}
+		}
+	} else if kind==mob_behaviour.MobMode.Wander||kind==mob_behaviour.MobMode.Return||kind==mob_behaviour.MobMode.Flee {
+		let goal = vec.V3 { x: pairs.the(dec).goal.x, y: num.zero(), z: pairs.the(dec).goal.y }
+		if !pairs.the(dec).approach {
+			_stop(g, ord, e, ms)
+		} else {
+			if ms.order!=1||ord==none||len(pairs.the(ord).queue)==0||helpers.dist2_d(ms.goal, goal)>helpers.half() {
+				order(g, e, ms, 1, goal, pools.nobody(), false)
+			}
+		}
+	} else if kind==mob_behaviour.MobMode.Idle {
+		if ms.order==1||ms.order==2 {
+			_stop(g, ord, e, ms)
+		}
+	}
+}
+
+fn memory_of2(list: [mob_behaviour.MobNeighbour]) -> EncounterMemory {
+	return EncounterMemory { data: 0, words: 0 }
+}
+
+fn memory_of(list: [mob_behaviour.MobCandidate]) -> EncounterMemory {
+	return EncounterMemory { data: 0, words: 0 }
+}
+
+fn _hold(g: game.Game, ord: components.Orders?, mob: components.Mobile?, e: pools.Entity) {
+	if ord!=none&&len(pairs.the(ord).queue)>0 {
+		pairs.clear(pairs.the(ord).queue)
+	}
+	if pairs.the(mob).moving {
+		units.stop_moving(g, e)
+	}
+}
+
+fn tick_boss(g: game.Game, st: EncounterStore, e: pools.Entity, b: EncBossState) {
+	let ec = rules_of__encounters(g)
+	let initial = pools.row(g.unit, e)
+	if b.defeated||initial<0 {
+		return
+	}
+	let type_ = g.unit.data[initial].type_
+	let hp = g.unit.data[initial].hp
+	let bi = ec.rules.boss_of_type[type_]
+	if bi<0 {
+		return
+	}
+	let d = ec.rules.bosses[bi]
+	let pos = g.transform.data[pools.row(g.transform, e)].pos
+	let owner = g.owner.data[pools.row(g.owner, e)].player
+	let tick = g.tick
+	// target: the participant's hero (personal boss) > the current one in reach > the nearest hostile
+	var tgt = pools.new_entity()
+	if b.participant!=0 {
+		let a = anchor_of(g, b.participant)
+		if a.index!=4294967295 {
+			tgt = a
+		}
+	}
+	if !(tgt.index!=4294967295) {
+		let cur = b.target_!=0 ? pools.unpacked(b.target_) : pools.nobody()
+		if b.engaged&&live_unit(g, cur)&&game_core.hostile(g, owner, g.owner.data[pools.row(g.owner, cur)].player)&&helpers.dist2_d(g.transform.data[pools.row(g.transform, cur)].pos, pos)<=d.lose {
+			tgt = cur
+		} else {
+			tgt = nearest_hostile(g, e, b.engaged ? d.lose : d.engage)
+		}
+	}
+	b.target_ = tgt.index!=4294967295 ? pools.packed(tgt) : u64(0)
+	if !b.engaged {
+		if hp<=num.zero()||!(tgt.index!=4294967295) {
+			return
+		}
+		b.engaged = true
+	}
+	var locked = false
+	var cast_target: u64 = 0
+	let flags = effects.status_flags(g, e)
+	let stunned = (flags&ability_data.ST_STUN)!=0
+	let at_locked = [locked]
+	let at_cast_target = [cast_target]
+	let busy = cast_busy(g, rules_of__encounters(g), pairs.the(g.encounter_casts), pools.packed(e), tick, at_locked, at_cast_target)||stunned
+	locked = at_locked[0]
+	cast_target = at_cast_target[0]
+	let bd = ec.rules.boss_set[b.brain.boss]
+	let alive: [u32] = []
+	if b.brain.initialized&&b.brain.phase<len(bd.phases) {
+		pairs.assign(alive, len(bd.phases[b.brain.phase].adds), 0)
+		for ae in pools.by_packed(g.enc_add) {
+			let a = pools.row(g.enc_add, ae)
+			if g.enc_add.data[a].boss==pools.packed(e)&&g.enc_add.data[a].phase==b.brain.phase&&g.enc_add.data[a].wave<len(alive)&&live_unit(g, ae) {
+				alive[g.enc_add.data[a].wave] += 1
+			}
+		}
+	}
+	let in_ = boss_encounter.new_boss_input()
+	in_.max_hp = max(num.steps(game_core.stat(g, e, game_data.Stat.MaxHp)), 1)
+	in_.hp = min(max(num.steps(hp), 0), in_.max_hp)
+	let tpos = tgt.index!=4294967295 ? g.transform.data[pools.row(g.transform, tgt)].pos : pos
+	if tgt.index!=4294967295 {
+		in_.target_distance = num.least(helpers.dist2_d(tpos, pos), combat_actions.combat_coord_limit())
+	}
+	in_.busy = busy
+	in_.alive_adds = alive
+	let step = boss_encounter.step_boss(ec.rules.boss_set, ec.rules.telegraphs, b.brain, tick, in_, g.chance)
+	if step==none {
+		return
+	}
+	b.damage_milli = pairs.the(step).damage_milli
+	b.speed_milli = pairs.the(step).speed_milli
+	for ev in pairs.the(step).events {
+		if ev.kind==boss_encounter.BossEventKind.Engaged {
+			events.emit(g, simulation.sim_event_with(components.EV_BOSS_ENGAGED, owner, e, tgt, type_, pos))
+		} else if ev.kind==boss_encounter.BossEventKind.PhaseEntered {
+			events.emit(g, simulation.sim_event_with(components.EV_BOSS_PHASE, owner, e, tgt, ev.value_-1, pos))
+		} else if ev.kind==boss_encounter.BossEventKind.Enraged {
+			events.emit(g, simulation.sim_event_with(components.EV_BOSS_ENRAGED, owner, e, tgt, type_, pos))
+		} else if ev.kind==boss_encounter.BossEventKind.Attack {
+			enc_cast(g, e, int(ev.value_-1), tpos, tgt, pairs.the(step).damage_milli)
+		} else if ev.kind==boss_encounter.BossEventKind.SpawnAdds {
+			spawn_adds(g, st, e, b, ev)
+		} else if ev.kind==boss_encounter.BossEventKind.Defeated {
+			b.defeated = true
+			if b.window!=0 {
+				boss_schedule.mark_boss_defeated(ec.rules.schedule, st.schedule, id_of(e), tick)
+			}
+			events.emit(g, simulation.sim_event_with(components.EV_BOSS_DEFEATED, g.unit.data[pools.row(g.unit, e)].last_attacker, e, pools.nobody(), type_, pos))
+		}
+	}
+	// Spawning adds may have relocated the ECS unit pool.
+	if b.defeated||g.unit.data[pools.row(g.unit, e)].hp<=num.zero() {
+		return
+	}
+	// movement: hold still while an attack winds up / recovers, during a phase transition and while stunned.
+	// Walking uses a move order: the weapon system neither stops nor redirects a unit with orders, so a boss whose
+	// weapons outrange its pattern bands still closes in; in reach the queue is empty and its weapons fight as usual.
+	let mob = pools.find(g.mobile, e)
+	let ord = pools.find(g.orders, e)
+	if mob==none {
+		return
+	}
+	if locked||stunned||pairs.the(step).transitioning||busy {
+		_hold(g, ord, mob, e)
+		return
+	}
+	if !(tgt.index!=4294967295) {
+		return
+	}
+	let dist = helpers.dist2_d(tpos, pos)
+	if dist>d.approach {
+		if !pairs.the(mob).moving||ord==none||len(pairs.the(ord).queue)==0||helpers.dist2_d(b.goal, tpos)>num.one() {
+			let o = components.new_order()
+			o.type_ = components.OrderType.Move
+			o.point = tpos
+			game_core.issue(g, e, o, false)
+			b.goal = tpos
+		}
+	} else {
+		_hold(g, ord, mob, e)
+		let dir = tpos-pos
+		if dir.x!=num.zero()||dir.z!=num.zero() {
+			let f = forward_of__encounters(yaw_of(dir))
+			g.unit.data[pools.row(g.unit, e)].facing = vec.V3 { x: f.x, y: num.zero(), z: f.y }
+		}
+	}
+}
+
+fn memory_of3(list: [boss_schedule.EncounterRequest]) -> EncounterMemory {
+	return EncounterMemory { data: 0, words: 0 }
+}
+
+fn memory_of4(list: [boss_schedule.EncounterWindowDef]) -> EncounterMemory {
+	return EncounterMemory { data: 0, words: 0 }
+}
+
+fn spawn_adds(g: game.Game, st: EncounterStore, boss: pools.Entity, b: EncBossState, ev: boss_encounter.BossEvent) {
+	let ec = rules_of__encounters(g)
+	let at = g.transform.data[pools.row(g.transform, boss)].pos
+	let owner = g.owner.data[pools.row(g.owner, boss)].player
+	let type_ = int(ev.unit-1)
+	if type_>=len(game_core.rules(g).types) {
+		return
+	}
+	let g_ = game_core.state(g).grid
+	let layer = game_core.rules(g).types[type_].path_layer
+	var made = 0
+	for i in 0..ev.count_ {
+		let f = forward_of__encounters(chance.unit(g.chance))
+		let d = ev.min_radius+(ev.max_radius-ev.min_radius)*chance.unit(g.chance)
+		var p = vec.V3 { x: at.x+f.x*d, y: num.zero(), z: at.z+f.y*d }
+		let cx: [int] = [map_grid.cell_x(g_, p.x)]
+		let cy: [int] = [map_grid.cell_y(g_, p.z)]
+		if !map_grid.inside(g_, cx[0], cy[0])||!map_grid.passable(g_, cx[0], cy[0], layer) {
+			cx[0] = min(max(cx[0], 0), g_.w-1)
+			cy[0] = min(max(cy[0], 0), g_.h-1)
+			if !map_grid.nearest_passable(g_, cx, cy, layer, 6) {
+				continue
+			}
+			p = map_grid.cell_center(g_, cx[0], cy[0])
+		}
+		let e = game_core.spawn_(g, type_, owner, p, false)
+		if !(e.index!=4294967295) {
+			continue
+		}
+		made += 1
+		var a = new_enc_add()
+		a.boss = pools.packed(boss)
+		a.phase = b.brain.phase
+		a.wave = ev.value_
+		pools.put(g.enc_add, e, a)
+		if ec.rules.mob_of_type[type_]>=0&&enc_monster_player(g, owner)&&!pools.has(g.enc_mob_state, e) {
+			let m = new_enc_mob_state()
+			m.home = p
+			pools.place(g.enc_mob_state, e, m)
+		}
+	}
+	if made!=0 {
+		events.emit(g, simulation.sim_event_with(components.EV_BOSS_ADDS, owner, boss, pools.nobody(), type_|(made<<16), at))
+	}
+}
+
+fn tick_schedule(g: game.Game, st: EncounterStore) {
+	let ec = rules_of__encounters(g)
+	if len(ec.rules.schedule.windows)==0 {
+		return
+	}
+	let participants: [long] = []
+	for seat in 0..len(pairs.the(g.player_roster).by_slot) {
+		let p = pools.get(g.player_info, pairs.the(g.player_roster).by_slot[seat])
+		if p.alive&&!enc_monster_player(g, p.slot)&&anchor_of(g, p.slot).index!=4294967295 {
+			push(participants, p.slot)
+		}
+	}
+	sort(participants)
+	let evs = boss_schedule.step_schedule(ec.rules.schedule, st.schedule, g.tick, participants, g.chance)
+	if evs==none {
+		return
+	}
+	for ev in pairs.the(evs) {
+		let wi = ev.window-1
+		if ev.kind==boss_schedule.ScheduleEventKind.WindowOpened {
+			events.emit(g, simulation.sim_event_with(components.EV_BOSS_WINDOW, 0, pools.nobody(), pools.nobody(), wi, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+			continue
+		}
+		if ev.kind==boss_schedule.ScheduleEventKind.Expired {
+			events.emit(g, simulation.sim_event_with(components.EV_BOSS_WINDOW, int(ev.participant), pools.nobody(), pools.nobody(), wi|(2<<16), vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+			continue
+		}
+		// Pending: try to place the boss on a free cell of the ring around the participant (shared: the first one)
+		let who = int(ev.participant!=0 ? ev.participant : (len(participants)==0 ? long(0) : participants[0]))
+		let anchor = anchor_of(g, who)
+		if !(anchor.index!=4294967295) {
+			continue
+		}
+		let type_ = int(ev.boss-1)
+		let t = game_core.rules(g).types[type_]
+		let g_ = game_core.state(g).grid
+		let at = g.transform.data[pools.row(g.transform, anchor)].pos
+		var spot = vec.new_v3()
+		var ok_ = false
+		var attempt = 0
+		while attempt<8&&!ok_ {
+			let f = forward_of__encounters(chance.unit(g.chance))
+			let d = ec.rules.spawn_min+(ec.rules.spawn_max-ec.rules.spawn_min)*chance.unit(g.chance)
+			spot = vec.V3 { x: at.x+f.x*d, y: num.zero(), z: at.z+f.y*d }
+			let cx = map_grid.cell_x(g_, spot.x)
+			let cy = map_grid.cell_y(g_, spot.z)
+			ok_ = map_grid.inside(g_, cx, cy)&&map_grid.passable(g_, cx, cy, t.path_layer)
+			attempt += 1
+		}
+		if !ok_ {
+			continue
+		}
+		// try again next tick
+		let e = game_core.spawn_(g, type_, len(ec.monsters)==0 ? game_data.HOSTILE_NEUTRAL : ec.monsters[0], spot, false)
+		if !(e.index!=4294967295) {
+			continue
+		}
+		boss_schedule.mark_boss_spawned(st.schedule, ev.window, ev.participant, id_of(e), g.tick)
+		let b = new_enc_boss_state()
+		b.brain.boss = ev.boss
+		b.participant = who
+		b.window = ev.window
+		pools.place(g.enc_boss_state, e, b)
+		events.emit(g, simulation.sim_event_with(components.EV_BOSS_WINDOW, who, e, anchor, wi|(1<<16), spot))
+	}
+}
+
+fn discover(g: game.Game, unused: EncounterStore) {
+	let ec = rules_of__encounters(g)
+	if len(ec.rules.bosses)==0&&len(ec.rules.mobs)==0 {
+		return
+	}
+	let found: [pools.Entity] = []
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		if g.unit.data[i].hp<=num.zero()||(g.unit.data[i].flags&components.UNIT_OFF_MAP)!=0||!enc_monster_player(g, g.owner.data[o].player) {
+			continue
+		}
+		if ec.rules.boss_of_type[g.unit.data[i].type_]>=0||ec.rules.mob_of_type[g.unit.data[i].type_]>=0 {
+			push(found, e)
+		}
+	}
+	for e in found {
+		let type_ = g.unit.data[pools.row(g.unit, e)].type_
+		if ec.rules.boss_of_type[type_]>=0 {
+			if pools.has(g.enc_boss_state, e) {
+				continue
+			}
+			let b = new_enc_boss_state()
+			b.brain.boss = type_+1
+			pools.place(g.enc_boss_state, e, b)
+		} else if !pools.has(g.enc_mob_state, e) {
+			let m = new_enc_mob_state()
+			m.home = g.transform.data[pools.row(g.transform, e)].pos
+			pools.place(g.enc_mob_state, e, m)
+		}
+	}
+}
+
+fn cast_busy(g: game.Game, ec: EncounterConfig, casts: EncounterCasts, caster: u64, tick: long, locked: [bool], target_: [u64]) -> bool {
+	var busy = false
+	for id in casts.order {
+		let c = pairs.the(pools.look(g.enc_cast, id))
+		if c.caster!=caster||!c.t.live {
+			continue
+		}
+		busy = true
+		if len(locked)>0&&telegraphs.telegraph_locks_movement(ec.rules.telegraphs, c.t, tick) {
+			locked[0] = true
+		}
+		if len(target_)>0&&c.t.target_>0 {
+			target_[0] = u64(c.t.target_-1)
+		}
+	}
+	return busy
+}
+
+fn _step_nearest_hostile(g: game.Game, self_: pools.Entity, owner: int, p: vec.V3, range_: num.Num, best: [pools.Entity], best_d: [num.Num], c: pools.Entity) {
+	if c==self_||!live_unit(g, c)||!game_core.hostile(g, owner, g.owner.data[pools.row(g.owner, c)].player) {
+		return
+	}
+	if game_core.rules(g).types[g.unit.data[pools.row(g.unit, c)].type_].invulnerable {
+		return
+	}
+	let d = helpers.dist2_d(g.transform.data[pools.row(g.transform, c)].pos, p)
+	if d>range_ {
+		return
+	}
+	if !(best[0].index!=4294967295)||d<best_d[0]||d==best_d[0]&&pools.packed(c)<pools.packed(best[0]) {
+		best[0] = c
+		best_d[0] = d
+	}
+}
+
+fn nearest_hostile(g: game.Game, self_: pools.Entity, range_: num.Num) -> pools.Entity {
+	let p = g.transform.data[pools.row(g.transform, self_)].pos
+	let owner = g.owner.data[pools.row(g.owner, self_)].player
+	let best: [pools.Entity] = [pools.new_entity()]
+	let best_d: [num.Num] = [num.zero()]
+	map_grid.query6(g, game_core.state(g).hash_, p, range_, p1 => _step_nearest_hostile(g, self_, owner, p, range_, best, best_d, p1))
+	return best[0]
+}
+
+fn anchor_of(g: game.Game, player: int) -> pools.Entity {
+	if player==0 {
+		return pools.nobody()
+	}
+	let td = direct_control.direct_control_rules(g)
+	if td!=none {
+		let h = direct_control.direct_control_hero_of(g, player)
+		if live_unit(g, h) {
+			return h
+		}
+	}
+	let found: [pools.Entity] = [pools.new_entity()]
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		if found[0].index!=4294967295||g.owner.data[o].player!=player||g.unit.data[i].hp<=num.zero()||(g.unit.data[i].flags&components.UNIT_OFF_MAP)!=0||!pools.has(g.mobile, e) {
+			continue
+		}
+		found[0] = e
+	}
+	return found[0]
+}
+
+fn rules_of__encounters(g: game.Game) -> EncounterConfig {
+	let r = encounter_config(g)
+	return r!=none ? pairs.the(r) : no_encounters()
+}
+
+fn area_extent(d: telegraphs.TelegraphDef) -> num.Num {
+	let off = num.size(d.offset.x)+num.size(d.offset.y)
+	return (d.area.shape==telegraphs.AreaShape.Line ? d.area.length : d.area.radius)+off
+}
+
+fn live_unit(g: game.Game, e: pools.Entity) -> bool {
+	if !pools.alive(g.living, e) {
+		return false
+	}
+	let u = pools.row(g.unit, e)
+	return u>=0&&g.unit.data[u].hp>num.zero()&&(g.unit.data[u].flags&components.UNIT_OFF_MAP)==0
+}
+
+fn entity_of(id: long) -> pools.Entity {
+	return id>0 ? pools.unpacked(u64(id-1)) : pools.nobody()
+}
+
+fn forward_of__encounters(turns: num.Num) -> vec.V2 {
+	return vec.V2 { x: num.sine(turns), y: num.cosine(turns) }
+}
+
+fn status_idx(r: game_data.Rules, id: str, where: str) -> int {
+	let s = game_data.find_status(r, id)
+	if s<0||s>=r.user_statuses {
+		fail_(where, "unknown status '"+id+"' (rules \"statuses\")")
+	}
+	return s
+}
+
+fn type_idx(r: game_data.Rules, id: str, where: str) -> int {
+	let t = game_data.find_type(r, id)
+	if t<0 {
+		fail_(where, "unknown unit type '"+id+"'")
+	}
+	return t
+}
+
+fn ticks_of(s: num.Num, rate: long) -> long {
+	return s<=num.zero() ? long(0) : num.floored(num.times(s, rate)+helpers.half())
+}
+
+fn order(g: game.Game, e: pools.Entity, ms: EncMobState, kind: int, goal: vec.V3, target_: pools.Entity, flow: bool) {
+	let o = components.new_order()
+	o.type_ = kind==3 ? components.OrderType.Attack : (kind==2 ? components.OrderType.AttackMove : components.OrderType.Move)
+	o.point = goal
+	o.target_ = kind==3 ? target_ : pools.nobody()
+	o.flow = flow
+	game_core.issue(g, e, o, false)
+	ms.order = kind
+	ms.goal = goal
+}
+
+fn memory_of6(list: [wounds_disease.Contact]) -> EncounterMemory {
+	return EncounterMemory { data: 0, words: 0 }
+}
+
+fn memory_of5(list: [wounds_disease.NewWound]) -> EncounterMemory {
+	return EncounterMemory { data: 0, words: 0 }
+}
+
+fn memory_of7(list: [race_bot.RaceBotOpponent]) -> EncounterMemory {
+	return EncounterMemory { data: 0, words: 0 }
+}
+
+fn enc_wave_challenge_allowed(g: game.Game, player: int) -> bool {
+	let ec = rules_of__encounters(g)
+	let seat = outside.simulation_player(g, player)
+	if encounter_config(g)==none||ec.rules.max_wave_rest_ticks==0||seat==none||!pairs.the(seat).alive||pairs.the(seat).controller==command.SeatController.Empty||enc_monster_player(g, player) {
+		return false
+	}
+	let pacing = g.wave_pacing_state
+	return pacing!=none&&pairs.the(pacing).max_rest_ticks==ec.rules.max_wave_rest_ticks&&!encounter_pacing.wave_rest_pending_or_active(pairs.the(pacing), player, g.tick)&&enc_waves_allowed(g, player)
+}
+
+fn enc_request_wave_rest(g: game.Game, player: int, duration: long) -> bool {
+	let ec = rules_of__encounters(g)
+	let seat = outside.simulation_player(g, player)
+	if encounter_config(g)==none||ec.rules.max_wave_rest_ticks==0||seat==none||!pairs.the(seat).alive||pairs.the(seat).controller==command.SeatController.Empty||enc_monster_player(g, player) {
+		return false
+	}
+	let pacing = g.wave_pacing_state
+	if pacing==none||pairs.the(pacing).max_rest_ticks!=ec.rules.max_wave_rest_ticks {
+		return false
+	}
+	let write = g.wave_pacing_state
+	return write!=none&&encounter_pacing.begin_wave_rest(pairs.the(write), player, g.tick, duration)
+}
+
+fn enc_waves_allowed(g: game.Game, player: int) -> bool {
+	let ec = rules_of__encounters(g)
+	if encounter_config(g)==none {
+		return true
+	}
+	let st = g.encounter_store
+	if st!=none&&!boss_schedule.ordinary_waves_allowed(ec.rules.schedule, pairs.the(st).schedule, g.tick, player) {
+		return false
+	}
+	if ec.rules.max_wave_rest_ticks==0 {
+		return true
+	}
+	let pacing = g.wave_pacing_state
+	return pacing!=none&&pairs.the(pacing).max_rest_ticks==ec.rules.max_wave_rest_ticks&&!encounter_pacing.wave_rest_active(pairs.the(pacing), player, g.tick)
+}
+
+fn memory_of8(list: [boss_schedule.EncounterRequest]) -> EncounterMemory {
+	return EncounterMemory { data: 0, words: 0 }
+}
+
+fn enc_status_kind(g: game.Game, status: int) -> EncStatusKind {
+	let ec = encounter_config(g)
+	return ec!=none&&status>=0&&status<len(pairs.the(ec).status_kinds) ? pairs.the(ec).status_kinds[status] : EncStatusKind.Other
+}
+
+fn enc_view(g: game.Game, c: EncCast, tick: long) -> telegraphs.TelegraphView {
+	let ec = rules_of__encounters(g)
+	return telegraphs.telegraph_view(ec.rules.telegraphs, c.t, tick)
+}
+
+fn enc_cast(g: game.Game, caster: pools.Entity, attack: int, aim: vec.V3, target_: pools.Entity, damage_milli: long) -> bool {
+	let ec = rules_of__encounters(g)
+	let st = encounter_store(g)
+	if st==none||pairs.the(st).next_cast==9223372036854775807||attack<0||attack>=len(ec.rules.attacks)||!live_unit(g, caster) {
+		return false
+	}
+	let u = pools.row(g.unit, caster)
+	let p = g.transform.data[pools.row(g.transform, caster)].pos
+	let owner = g.owner.data[pools.row(g.owner, caster)].player
+	let pose = telegraphs.CasterPose { position: vec.ground(p), yaw: yaw_of(g.unit.data[u].facing), alive: true }
+	let team = enc_team_key(g, owner)
+	let inst: telegraphs.TelegraphInstance? = telegraphs.begin_telegraph(ec.rules.telegraphs, attack+1, pairs.the(st).next_cast, g.tick, id_of(caster), team, pose, vec.ground(aim), pools.alive(g.living, target_) ? id_of(target_) : long(0))
+	if inst==none {
+		return false
+	}
+	let c = new_enc_cast()
+	c.t = pairs.the(inst)
+	c.caster = pools.packed(caster)
+	c.owner = owner
+	c.attack = attack
+	c.damage_milli = min(max(damage_milli, 0), 100000)
+	append_encounter_cast(g, pairs.the(g.encounter_casts), c)
+	pairs.the(st).next_cast += 1
+	let d = aim-p
+	if d.x!=num.zero()||d.z!=num.zero() {
+		let f = forward_of__encounters(yaw_of(vec.V3 { x: d.x, y: num.zero(), z: d.z }))
+		g.unit.data[u].facing = vec.V3 { x: f.x, y: num.zero(), z: f.y }
+	}
+	return true
+}
+
+fn enc_on_ability(g: game.Game, caster: pools.Entity, index: int, target_: pools.Entity, point: vec.V3) {
+	let ec = rules_of__encounters(g)
+	if encounter_config(g)==none||!pools.alive(g.living, caster) {
+		return
+	}
+	let t = game_core.rules(g).types[g.unit.data[pools.row(g.unit, caster)].type_]
+	if index<0||index>=len(t.abilities) {
+		return
+	}
+	let id = t.abilities[index].id
+	for a in 0..len(ec.rules.attacks) {
+		if ec.rules.attacks[a].ability==id {
+			enc_cast(g, caster, a, point, target_==caster ? pools.nobody() : target_, 1000)
+		}
+	}
+}
+
+fn enc_damage_mul(g: game.Game, e: pools.Entity) -> num.Num {
+	let ec = rules_of__encounters(g)
+	let st = encounter_store(g)
+	if st==none {
+		return num.of(1)
+	}
+	let b = pools.look(g.enc_boss_state, e)
+	if b==none||pairs.the(b).damage_milli==1000 {
+		return num.of(1)
+	}
+	let u = pools.row(g.unit, e)
+	if u<0||g.unit.data[u].type_>=len(ec.rules.boss_of_type)||ec.rules.boss_of_type[g.unit.data[u].type_]<0 {
+		return num.of(1)
+	}
+	if !ec.rules.bosses[ec.rules.boss_of_type[g.unit.data[u].type_]].weapon_damage {
+		return num.of(1)
+	}
+	return num.ratio(pairs.the(b).damage_milli, 1000)
+}
+
+fn enc_speed_mul(g: game.Game, e: pools.Entity) -> num.Num {
+	let st = encounter_store(g)
+	if st==none {
+		return num.one()
+	}
+	let b = pools.look(g.enc_boss_state, e)
+	return b!=none&&pairs.the(b).speed_milli!=1000 ? num.ratio(pairs.the(b).speed_milli, 1000) : num.one()
+}
+
+fn enc_team_key(g: game.Game, owner: int) -> long {
+	if owner==0 {
+		return 0
+	}
+	// passive neutral: unaffiliated
+	if owner==game_data.HOSTILE_NEUTRAL {
+		return 256
+	}
+	// creeps: one side of their own (never hit each other)
+	return game_core.team_of(g, owner)
+}
+
+fn enc_drives(g: game.Game, owner: int, type_: int) -> bool {
+	let ec = encounter_config(g)
+	return ec!=none&&type_<len(pairs.the(ec).rules.mob_of_type)&&(pairs.the(ec).rules.boss_of_type[type_]>=0||pairs.the(ec).rules.mob_of_type[type_]>=0)&&enc_monster_player(g, owner)
+}
+
+// Hostile creeps (owner 255) are always monsters: no computer player owns them.
+fn enc_monster_player(g: game.Game, slot: int) -> bool {
+	let ec = rules_of__encounters(g)
+	return slot==game_data.HOSTILE_NEUTRAL||pairs.in_order(ec.monsters, slot)
+}
+
+fn tick_encounters(g: game.Game) {
+	let ec = rules_of__encounters(g)
+	let st = encounter_store(g)
+	if st==none {
+		return
+	}
+	discover(g, pairs.the(st))
+	pairs.clear(pairs.the(g.enc_preferred).list)
+	if ec.rules.prefer_any!=0 {
+		// preferred targets of mobs (preferTags): few units, collected once per tick
+		let rules = game_core.rules(g)
+		for i in 0..len(g.unit.owner) {
+			if i>=len(g.unit.owner) { break }
+			let e = g.unit.owner[i]
+			if g.unit.data[i].hp>num.zero()&&(g.unit.data[i].flags&components.UNIT_OFF_MAP)==0&&(rules.types[g.unit.data[i].type_].tags&ec.rules.prefer_any)!=0 {
+				push(pairs.the(g.enc_preferred).list, e)
+			}
+		}
+	}
+	tick_schedule(g, pairs.the(st))
+	for e in pools.by_packed(g.enc_boss_state) {
+		let b = pools.find(g.enc_boss_state, e)
+		if b!=none {
+			tick_boss(g, pairs.the(st), e, pairs.the(b))
+		}
+	}
+	let tick = g.tick
+	for e in pools.by_packed(g.enc_mob_state) {
+		if !live_unit(g, e)||!pools.has(g.enc_mob_state, e) {
+			continue
+		}
+		let k = ec.rules.mob_of_type[g.unit.data[pools.row(g.unit, e)].type_]
+		if k<0 {
+			continue
+		}
+		let d = ec.rules.mobs[k]
+		if (tick+e.index)%d.think!=0 {
+			continue
+		}
+		tick_mob(g, e, pools.get(g.enc_mob_state, e), d)
+	}
+	tick_casts(g, pairs.the(g.encounter_casts))
+	// forget the dead (adds: also those that left), keep the order
+	for e in pools.by_packed(g.enc_boss_state) {
+		if pools.get(g.enc_boss_state, e).defeated&&!live_unit(g, e) {
+			pools.drop(g.enc_boss_state, e)
+		}
+	}
+	for e in pools.by_packed(g.enc_mob_state) {
+		if !live_unit(g, e) {
+			pools.drop(g.enc_mob_state, e)
+		}
+	}
+	for e in pools.by_packed(g.enc_add) {
+		if !live_unit(g, e) {
+			pools.drop(g.enc_add, e)
+		}
+	}
+}
+
+fn encounter_store(g: game.Game) -> EncounterStore? {
+	return encounter_config(g)!=none ? g.encounter_store : none
+}
+
+fn encounter_config(g: game.Game) -> EncounterConfig? {
+	return g.encounter_config
+}
+
+fn yaw_of(facing: vec.V3) -> num.Num {
+	return facing.x==num.zero()&&facing.z==num.zero() ? num.zero() : num.bearing(facing.x, facing.z)
+}
+
+fn id_of(e: pools.Entity) -> long {
+	return long(pools.packed(e))+1
+}
+
+fn fail_(where: str, what: str) {
+	pairs.stop(where+": "+what)
+	return
+}
+
+fn append_encounter_cast(g: game.Game, casts: EncounterCasts, cast: EncCast) -> pools.Entity {
+	let id = pools.born(g.casting)
+	pools.place(g.enc_cast, id, cast)
+	push(casts.order, id)
+	return id
+}
+
+fn _finished(g: game.Game, id: pools.Entity) -> bool {
+	if pools.get(g.enc_cast, id).t.live {
+		return false
+	}
+	pools.drop(g.enc_cast, id)
+	pools.gone(g.casting, id)
+	return true
+}
+
+fn retire_finished_casts(g: game.Game, casts: EncounterCasts) {
+	pairs.drop_where(casts.order, p1 => _finished(g, p1))
+}

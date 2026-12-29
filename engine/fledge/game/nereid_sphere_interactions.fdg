@@ -1,0 +1,18 @@
+use game/nereid_buoyancy_systems
+use game/nereid_interactions
+
+struct SphereWaterActorOptions {
+	buoyancy: bool
+	buoyancy_params: nereid_buoyancy_systems.WaterBuoyancyComponent
+	interactions: bool
+	interaction: nereid_interactions.WaterInteractionComponent
+}
+
+fn new_sphere_water_actor_options() -> SphereWaterActorOptions {
+	return SphereWaterActorOptions {
+		buoyancy: false,
+		buoyancy_params: nereid_buoyancy_systems.new_water_buoyancy_component(),
+		interactions: true,
+		interaction: nereid_interactions.new_water_interaction_component()
+	}
+}

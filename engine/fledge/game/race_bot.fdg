@@ -1,0 +1,161 @@
+use game/encounters
+use game/in_place
+use game/num
+use game/outside
+use game/pairs
+use game/race_driver
+use race_driver as engine_driver
+use game/vec
+use game/vehicle_controllers
+
+const RACE_BOT_MAX_POINTS: int = 4096
+
+struct RaceBotState {
+	segment: long
+	last_tick: long
+	lane: num.Num
+	lane_target: num.Num
+	overtaking: long
+	initialized: bool
+}
+
+struct RaceBotConfig {
+	lookahead: num.Num
+	lookahead_time: num.Num
+	max_speed: num.Num
+	corner_accel: num.Num
+	brake_decel: num.Num
+	brake_horizon: num.Num
+	speed_margin: num.Num
+	steer_gain: num.Num
+	max_steer: num.Num
+	lane_offset: num.Num
+	lane_step: num.Num
+	overtake_distance: num.Num
+	lane_width: num.Num
+	car_length: num.Num
+	car_width: num.Num
+	follow_distance: num.Num
+	handbrake_angle: num.Num
+	handbrake_speed: num.Num
+	skill_milli: long
+	rubber_band_milli: long
+}
+
+struct RaceLine {
+	points: [vec.V3]
+	distance: [num.Num]
+	curvature: [num.Num]
+	length: num.Num
+}
+
+struct RaceBotOpponent {
+	id: long
+	position: vec.V3
+	velocity: vec.V3
+}
+
+struct RaceBotView {
+	position: vec.V3
+	velocity: vec.V3
+	yaw: num.Num
+	place: long
+	racers: long
+	opponents: [RaceBotOpponent]
+}
+
+struct RaceBotOutput {
+	input: vehicle_controllers.VehicleInput
+	target_: vec.V3
+	target_speed: num.Num
+	overtaking: long
+}
+
+fn new_race_bot_output() -> RaceBotOutput {
+	return RaceBotOutput {
+		input: vehicle_controllers.new_vehicle_input(),
+		target_: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		target_speed: num.zero(),
+		overtaking: 0
+	}
+}
+
+fn new_race_bot_state() -> RaceBotState {
+	return RaceBotState {
+		segment: 0,
+		last_tick: 0,
+		lane: num.zero(),
+		lane_target: num.zero(),
+		overtaking: 0,
+		initialized: false
+	}
+}
+
+fn clone_race_bot_state(x: RaceBotState) -> RaceBotState = RaceBotState { segment: x.segment, last_tick: x.last_tick, lane: x.lane, lane_target: x.lane_target, overtaking: x.overtaking, initialized: x.initialized }
+
+fn become_race_bot_state(x, from: RaceBotState) {
+	x.segment = from.segment
+	x.last_tick = from.last_tick
+	x.lane = from.lane
+	x.lane_target = from.lane_target
+	x.overtaking = from.overtaking
+	x.initialized = from.initialized
+}
+
+fn valid(s: RaceBotState) -> bool {
+	return vehicle_controllers.vehicle_nonneg(num.size(s.lane), num.of(100))&&num.size(s.lane_target)<=num.of(100)&&s.overtaking>=0
+}
+
+fn rules(c: RaceBotConfig) -> race_driver.RaceDriverRules {
+	return race_driver.RaceDriverRules { numbers: outside.in_place_in_place7(c.lookahead), skill: c.skill_milli, band: c.rubber_band_milli }
+}
+
+fn track(l: RaceLine) -> race_driver.RaceTrack {
+	return race_driver.RaceTrack { points: numbers(l.points), distances: l.distance, bends: l.curvature, length: l.length }
+}
+
+fn valid3(l: RaceLine) -> bool {
+	return len(l.points)>=3&&len(l.points)<=RACE_BOT_MAX_POINTS&&len(l.distance)==len(l.points)&&len(l.curvature)==len(l.points)&&l.length>num.zero()
+}
+
+fn numbers(points: [vec.V3]) -> [num.Num] {
+	let out: [num.Num] = []
+	for p in points { pairs.append(out, [p.x, p.y, p.z]) }
+	return out
+}
+fn _settings(c: RaceBotConfig) -> [num.Num] = [c.lookahead, c.lookahead_time, c.max_speed, c.corner_accel, c.brake_decel, c.brake_horizon, c.speed_margin, c.steer_gain, c.max_steer, c.lane_offset, c.lane_step, c.overtake_distance, c.lane_width, c.car_length, c.car_width, c.follow_distance, c.handbrake_angle, c.handbrake_speed]
+fn valid2(c: RaceBotConfig) -> bool = engine_driver.sound(_settings(c), c.skill_milli, c.rubber_band_milli)
+
+fn step_race_bot(c: RaceBotConfig, line: RaceLine, s: RaceBotState, tick: long, view: RaceBotView) -> RaceBotOutput? {
+	if s.initialized&&tick<=s.last_tick { return none }
+	let words: [long] = [s.segment, s.overtaking, s.initialized ? 1 : 0]
+	let lane = [s.lane, s.lane_target]
+	let car = [view.position.x, view.position.y, view.position.z, view.velocity.x, view.velocity.y, view.velocity.z, view.yaw]
+	let ids = array(7*len(view.opponents), long(0))
+	let others = array(7*len(view.opponents), num.zero())
+	for i in 0..len(view.opponents) {
+		let x = view.opponents[i]
+		ids[7*i] = x.id
+		others[7*i+1] = x.position.x
+		others[7*i+2] = x.position.y
+		others[7*i+3] = x.position.z
+		others[7*i+4] = x.velocity.x
+		others[7*i+5] = x.velocity.y
+		others[7*i+6] = x.velocity.z
+	}
+	let told = array(7, num.zero())
+	let on = engine_driver.Line { points: numbers(line.points), far: line.distance, bends: line.curvature, long: line.length }
+	let did = engine_driver.drive(_settings(c), c.skill_milli, c.rubber_band_milli, on, words, lane, car, view.place, view.racers, ids, others, told)
+	if did==0 { return none }
+	become_race_bot_state(s, RaceBotState { segment: words[0], last_tick: tick, lane: lane[0], lane_target: lane[1], overtaking: words[1], initialized: true })
+	let out = new_race_bot_output()
+	out.input.throttle = told[0]
+	out.input.brake = told[1]
+	out.input.steer = told[2]
+	out.input.handbrake = did==3
+	out.target_ = vec.V3 { x: told[3], y: told[4], z: told[5] }
+	out.target_speed = told[6]
+	out.overtaking = s.overtaking
+	return out
+}
+// deep

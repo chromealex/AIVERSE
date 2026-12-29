@@ -1,0 +1,192 @@
+// The entities of a match and the columns of their components. A column is `slot` (the row of an entity by its index, -1 for none), `owner` (whose row it
+// is) and `data`. While the World is C++, `slot`, `owner` and the components of numbers are its own memory (`lend` brings them, and does what adds or
+// removes rows), and a component with lists or texts is brought when it is first asked for.
+@c value struct Entity {
+	index: u32
+	gen: u32
+}
+
+const NONE = 4294967295
+
+fn ==(a: Entity, b: Entity) -> bool = a.index==b.index&&a.gen==b.gen
+fn new_entity() -> Entity = Entity { index: NONE, gen: 0 }
+fn nobody() -> Entity = Entity { index: NONE, gen: 0 }
+fn packed(e: Entity) -> u64 = u64(e.gen)<<32|u64(e.index)
+fn unpacked(n: u64) -> Entity = Entity { index: long(n&4294967295), gen: long(n>>32) }
+
+struct Living {
+	gens: [u32]
+	alive: [u8]
+	free: [u32]
+	later: [Entity]
+}
+
+fn new_living() -> Living = Living { gens: [], alive: [], free: [], later: [] }
+
+enum Ask { PUT, DROP, LEND }
+
+struct Pool[T] {
+	slot: [i32]
+	owner: [Entity]
+	data: [T]
+	neutral: [T] // of side 0, for what every side has; empty while the feature is off
+	fresh: fn() -> T
+	lend: fn(Ask, Entity) -> int // of the C++ World; gives the row
+	bring: fn(T, int) // fills a component from its row there
+	whole: bool // all of `data` is here
+	here: [u8] // which rows are, if not all
+	native: bool // no C++ behind it
+}
+
+fn pool[T](fresh: fn() -> T) -> Pool[T] = Pool { slot: [], owner: [], data: [], neutral: [], fresh: fresh, lend: (a, e) => -1, bring: (x, r) => _nothing(), whole: true, here: [], native: true }
+
+fn _nothing() { return }
+
+fn row_at[T](p: Pool[T], index: long) -> int = index<len(p.slot) ? p.slot[int(index)] : -1
+
+// The row of a component; -1 if there is none, or the entity is gone.
+fn row[T](p: Pool[T], e: Entity) -> int {
+	if e.index>=len(p.slot) { return -1 }
+	let r = p.slot[int(e.index)]
+	return r>=0&&p.owner[r].gen==e.gen ? r : -1
+}
+
+fn has[T](p: Pool[T], e: Entity) -> bool = row(p, e)>=0
+
+// The component of a row.
+fn at[T](p: Pool[T], r: int) -> T {
+	if !p.whole { _bring(p, r) }
+	return p.data[r]
+}
+
+fn _bring[T](p: Pool[T], r: int) {
+	while len(p.data)<len(p.owner) {
+		push(p.data, p.fresh())
+		push(p.here, 0)
+	}
+	if p.here[r]==0 {
+		p.bring(p.data[r], r)
+		p.here[r] = 1
+	}
+}
+
+fn get[T](p: Pool[T], e: Entity) -> T = at(p, row(p, e))
+
+fn of_index[T](p: Pool[T], index: long) -> T = at(p, p.slot[int(index)])
+
+fn find[T](p: Pool[T], e: Entity) -> T? {
+	let r = row(p, e)
+	if r<0 { return none }
+	return at(p, r)
+}
+
+// The same for those who only look.
+fn look_at[T](p: Pool[T], r: int) -> T = at(p, r)
+fn look[T](p: Pool[T], e: Entity) -> T? = find(p, e)
+
+// Gives the entity a component, or another value to the one it has. Its row.
+fn put[T](p: Pool[T], e: Entity, value: T) -> int {
+	var r = row(p, e)
+	if r<0 {
+		if p.native {
+			while len(p.slot)<=e.index { push(p.slot, -1) }
+			r = len(p.owner)
+			push(p.owner, e)
+			p.slot[int(e.index)] = r
+			push(p.data, value)
+			return r
+		}
+		r = p.lend(Ask.PUT, e)
+	}
+	if !p.whole { _bring(p, r) }
+	p.data[r] = value
+	return r
+}
+
+fn place[T](p: Pool[T], e: Entity, value: T) -> T {
+	put(p, e, value)
+	return value
+}
+
+// Takes the component away: the last row comes to its place.
+fn drop[T](p: Pool[T], e: Entity) {
+	let r = row(p, e)
+	if r<0 { return }
+	let last = len(p.owner)-1
+	if p.native {
+		if r!=last {
+			p.owner[r] = p.owner[last]
+			p.data[r] = p.data[last]
+			p.slot[int(p.owner[r].index)] = r
+		}
+		pop(p.owner)
+		pop(p.data)
+		p.slot[int(e.index)] = -1
+		return
+	}
+	if !p.whole {
+		_bring(p, last)
+		p.data[r] = p.data[last]
+		p.here[r] = 1
+		pop(p.data)
+		pop(p.here)
+	}
+	p.lend(Ask.DROP, e)
+}
+
+// Who has the component, by index.
+fn by_index[T](p: Pool[T]) -> [Entity] {
+	let all = p.owner[..]
+	sort_by(all, e => e.index)
+	return all
+}
+
+// The same by generation first.
+fn by_packed[T](p: Pool[T]) -> [Entity] {
+	let all = p.owner[..]
+	sort_by(all, e => packed(e))
+	return all
+}
+
+// Another entity.
+fn born(w: Living) -> Entity {
+	if len(w.free)>0 {
+		let i = pop(w.free)
+		w.alive[i] = 1
+		return Entity { index: i, gen: w.gens[i] }
+	}
+	push(w.gens, 0)
+	push(w.alive, 1)
+	return Entity { index: len(w.gens)-1, gen: 0 }
+}
+
+fn gone(w: Living, e: Entity) {
+	w.alive[int(e.index)] = 0
+	w.gens[int(e.index)] = long(w.gens[int(e.index)])+1&4294967295
+	push(w.free, e.index)
+}
+
+fn alive(w: Living, e: Entity) -> bool = e.index<len(w.gens)&&w.alive[int(e.index)]!=0&&w.gens[int(e.index)]==e.gen
+
+test "a column" {
+	let p = pool(() => 0)
+	let a = Entity { index: 0, gen: 0 }
+	let b = Entity { index: 5, gen: 2 }
+	assert put(p, a, 4)==0
+	put(p, b, 6)
+	assert get(p, b)==6
+	assert !has(p, Entity { index: 5, gen: 1 })
+	drop(p, a)
+	assert row(p, b)==0
+	assert unpacked(packed(b))==b
+}
+
+// Rows by a bare index, for tables that stand apart from the match.
+fn drop_index[T](p: Pool[T], index: long) {
+	let r = row_at(p, index)
+	if r>=0 { drop(p, p.owner[r]) }
+}
+
+fn empty[T](p: Pool[T]) {
+	while len(p.owner)>0 { drop(p, p.owner[len(p.owner)-1]) }
+}

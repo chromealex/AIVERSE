@@ -1,6 +1,7 @@
 #pragma once
 #include "engine/mechanics/Polaris.h"
 #include "engine/physics/Scene.h"
+#include "engine/physics/fledge/BodyRules.h"
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -58,11 +59,11 @@ inline std::optional<PolarisReport> applyPolaris(nemi::World& world, Scene& scen
         if (body.dynamic && link.maxAcceleration > 0_fx && bindings.size() > 1) {
             // Reserve equal headroom for every possible partner. The shared
             // kernel takes the lower force limit, preserving paired reactions.
-            const double mass = b3Body_GetMass(scene.native(link.body));
-            if (!std::isfinite(mass) || mass <= 0) return {};
-            const double cap = (mass * link.maxAcceleration.toDouble()) / (bindings.size()-1);
-            if (cap < 0.001) body.magnet.susceptibility = {};
-            else if (cap < m->maxForceN.toDouble()) body.magnet.maxForceN = realFromDouble(cap);
+            const double own = m->maxForceN.toDouble();
+            const double most = fledge::magnetLimit(b3Body_GetMass(scene.native(link.body)), link.maxAcceleration.toDouble(), bindings.size()-1, own);
+            if (most < 0) return {};
+            if (most == 0) body.magnet.susceptibility = {};
+            else if (most < own) body.magnet.maxForceN = realFromDouble(most);
         }
         if (!bodies.emplace(link.body,body).second) return {};
     }

@@ -1,0 +1,111 @@
+// Shots without physics: they are at their aim after so many ticks, or follow it by a step in each tick (engine/mechanics/EcsKinematicProjectileSystems.h).
+// A shot is a row of the World, seen as numbers of the simulation, as words of 4 bytes and as bytes.
+use ecs
+use real
+use space
+
+const SHOT = 15 // of 8 bytes: from where, where it is, the aim, two entities, words, the step, bytes
+const _AT = 3
+const _AIM = 6
+const _STEP = 13
+const _WORDS = 2*SHOT
+const _AGE = 23
+const _LASTS = 24
+const _BYTES = 8*SHOT
+const _FOLLOWS = 112
+const _LIVES = 113
+const _THERE = 114
+
+const MOST_TICKS = 100000
+
+const WRONG = -1
+const FLIES = 0
+const ENDED = 1
+const LANDED = 2
+
+struct Shots[T] {
+	n: [T]
+	w: [u32]
+	b: [u8]
+}
+
+fn _three[T](n: [T], i: int) -> space.Three[T] = space.Three { x: n[i], y: n[i+1], z: n[i+2] }
+fn _put[T](n: [T], i: int, v: space.Three[T]) {
+	n[i] = v.x
+	n[i+1] = v.y
+	n[i+2] = v.z
+}
+
+// One shot for a tick. A shot that lives no more is left alone, like one that is WRONG.
+fn step[T: real.Real](s: Shots[T], i: int) -> int {
+	let at = SHOT*i
+	let life = s.w[_WORDS*i+_LASTS]
+	let age = s.w[_WORDS*i+_AGE]
+	let follows = s.b[_BYTES*i+_FOLLOWS]==1
+	let far = s.n[at+_STEP]
+	if s.b[_BYTES*i+_LIVES]==0||life==0||life>MOST_TICKS||age>life||follows&&(far<real.whole(far, 0)||far==real.whole(far, 0)) { return WRONG }
+	s.b[_BYTES*i+_THERE] = 0
+	if age==life {
+		s.b[_BYTES*i+_LIVES] = 0
+		return ENDED
+	}
+	let now = age+1
+	s.w[_WORDS*i+_AGE] = now
+	let aim = _three(s.n, at+_AIM)
+	var there = false
+	if follows {
+		let from = _three(s.n, at+_AT)
+		let way = space.gap(aim, from)
+		let left = real.root(space.dot(way, way))
+		there = !(far<left)||left==real.whole(left, 0)
+		_put(s.n, at+_AT, there ? aim : space.plus(from, space.scaled(way, far/left)))
+	} else {
+		let from = _three(s.n, at)
+		_put(s.n, at+_AT, space.plus(from, space.scaled(space.gap(aim, from), real.ratio(far, long(now), long(life)))))
+		there = now==life
+	}
+	if there { s.b[_BYTES*i+_THERE] = 1 }
+	if !there&&now!=life { return FLIES }
+	s.b[_BYTES*i+_LIVES] = 0
+	return there ? LANDED : ENDED
+}
+
+// All shots for a tick. `gone` gets the rows of those that are over, also of those that were before; `landed` who arrived, by entity.
+// `many`: how many of each.
+fn fly[T: real.Real](s: Shots[T], owner: [ecs.Entity], gone, landed, many: [int]) {
+	many[0] = 0
+	many[1] = 0
+	for i in 0..len(owner) {
+		let how = s.b[_BYTES*i+_LIVES]==0 ? ENDED : step(s, i)
+		if how<=FLIES { continue }
+		gone[many[0]] = i
+		many[0] += 1
+		if how==LANDED {
+			landed[many[1]] = i
+			many[1] += 1
+		}
+	}
+	in_order(owner, landed, many[1])
+}
+
+// The first `many` rows by the index of their entity.
+fn in_order(owner: [ecs.Entity], list: [int], many: int) {
+	var rising = true
+	for k in 1..many { if owner[list[k]].index<owner[list[k-1]].index { rising = false } }
+	if rising { return }
+	let keys = array(many, long(0))
+	for k in 0..many { keys[k] = long(owner[list[k]].index)<<32|long(list[k]) }
+	sort(keys)
+	for k in 0..many { list[k] = int(keys[k]&0xffffffff) }
+}
+
+// A thing that rolls: what is left of its speed after it touched something, and how much of the way it goes. `n`: speed, the way out of what it
+// touched, by what to divide the speed, how much of the way it stays short.
+fn bounce[T: real.Real](n: [T], part: T, out: [T]) {
+	let speed = _three(n, 0)
+	let out_of = _three(n, 3)
+	let into = space.dot(speed, out_of)
+	let two = real.whole(part, 2)
+	_put(out, 0, space.over(space.gap(speed, space.scaled(space.scaled(out_of, into), two)), n[6]))
+	out[3] = real.most(real.whole(part, 0), part-n[7])
+}

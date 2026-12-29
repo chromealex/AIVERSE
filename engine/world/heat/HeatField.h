@@ -18,6 +18,7 @@
 #include <string_view>
 #include <vector>
 
+namespace nemi { struct MatchCrossing; }
 namespace nemi::heat {
 
 struct HeatMaterial {
@@ -106,6 +107,7 @@ public:
     }
 
 private:
+    friend struct ::nemi::MatchCrossing;   // engine/game/fledge
     bool restore();
     void rates();
     void fill(std::array<int, 3> from, std::array<int, 3> to, uint8_t material, float kelvin);

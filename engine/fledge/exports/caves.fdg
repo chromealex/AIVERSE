@@ -1,7 +1,11 @@
 // Caves beyond their walls: where bodies walk (engine/world/fledge/CaveWalk.cpp). The walls are in world.fdg.
 use cave_field
 use cave_index
+use cave_plan
+use cave_planet
+use cave_show
 use cave_walk
+use real
 
 // One cave, one body and what the game knows.
 @c value struct CaveScene {
@@ -57,3 +61,109 @@ const _PASSES_UPRIGHT = 6
 	g: cave_walk.CaveCells, block: int
 ) -> [int] = cave_walk.gates(_walk(s, shafts, balls, index, axes, ask, cave_walk.cell(g, 0)), g, block)
 @export(nemi_fdg_cave_between) fn between(a, b: cave_field.CavePoint, size, margin, most: int) -> cave_walk.CaveCells = cave_walk.between(a, b, size, margin, most)
+
+// ---- which chunks are made, what an edit touches (engine/world/fledge/CavePlan.cpp)
+
+@export(nemi_fdg_cave_far) fn far_is_sound(f: cave_plan.CaveFar) -> bool = cave_plan.is_sound(f)
+@export(nemi_fdg_cave_detail) fn detail(f: cave_plan.CaveFar, far, now: long) -> int = cave_plan.detail(f, far, now)
+@export(nemi_fdg_cave_details) fn details(keys: [cave_field.CavePoint], exact: [bool], eye: cave_field.CavePoint, now: [int]) -> [int] {
+	return cave_plan.details(keys, exact, eye, now)
+}
+@export(nemi_fdg_cave_stream) fn stream(
+	list: [cave_plan.CaveSlot], f: cave_plan.CaveStream, eye: cave_field.CavePoint, revision: u64, coarse: int, count: [u64], counts: [int]
+) -> [cave_plan.CaveSlot] = cave_plan.stream(list, f, eye, revision, coarse, count, counts)
+@export(nemi_fdg_cave_keep) fn keep(
+	list: [cave_plan.CaveSlot], f: cave_plan.CaveStream, eye: cave_field.CavePoint, revision: u64, coarse: int, far: cave_plan.CaveFar, by_distance: bool,
+	demand: [cave_field.CavePoint], fine: [int], count: [u64], counts: [int]
+) -> [cave_plan.CaveSlot] = cave_plan.keep(list, f, eye, revision, coarse, far, by_distance, demand, fine, count, counts)
+@export(nemi_fdg_cave_renew) fn renew(list: [cave_plan.CaveSlot], revision: u64, coarse: int, count: [u64]) = cave_plan.renew(list, revision, coarse, count)
+@export(nemi_fdg_cave_hold) fn hold(list: [cave_plan.CaveSlot], key: cave_field.CavePoint, revision: u64, coarse: int, count: [u64]) -> [cave_plan.CaveSlot] {
+	return cave_plan.hold(list, key, revision, coarse, count)
+}
+@export(nemi_fdg_cave_let_go) fn let_go(list: [cave_plan.CaveSlot], key: cave_field.CavePoint) = cave_plan.let_go(list, key)
+@export(nemi_fdg_cave_answer) fn answer(list: [cave_plan.CaveSlot], o: cave_plan.CaveSlot, what: int, count: [u64]) -> int = cave_plan.answer(list, o, what, count)
+@export(nemi_fdg_cave_counted) fn counted(list: [cave_plan.CaveSlot], out: [int]) = cave_plan.counted(list, out)
+@export(nemi_fdg_cave_around) fn box_around(b: cave_field.CaveBall, halo: int) -> cave_plan.CaveBox = cave_plan.around(b, halo)
+@export(nemi_fdg_cave_touched) fn touched(b: cave_plan.CaveBox, span: long, most: int) -> [cave_field.CavePoint] = cave_plan.touched(b, span, most)
+@export(nemi_fdg_cave_mark) fn mark(
+	list: [cave_plan.CaveDirty], b: cave_plan.CaveBox, span: long, revision: u64, most: int, count: [u64]
+) -> [cave_plan.CaveDirty] {
+	let keys = cave_plan.touched(b, span, most)
+	return len(keys)==0 ? [] : cave_plan.mark(list, keys, revision, most, count)
+}
+@export(nemi_fdg_cave_both) fn both(a, b: cave_plan.CaveBox) -> cave_plan.CaveBox = cave_plan.both(a, b)
+@export(nemi_fdg_cave_marked) fn marked(list: [cave_plan.CaveDirty], d: cave_plan.CaveDirty) -> int = cave_plan.find_dirty(list, d)
+@export(nemi_fdg_cave_box_cells) fn box_cells(b: cave_plan.CaveBox, g: cave_walk.CaveCells, halo, by: int, out: [int]) -> bool {
+	return cave_plan.cells(b, cave_field.CavePoint { x: g.x, y: g.y, z: g.z }, g.size, g.wide, g.high, g.deep, halo, by, out)
+}
+@export(nemi_fdg_cave_change) fn change(list: [cave_plan.CaveGroup], key: cave_field.CavePoint, count: [u64]) -> [cave_plan.CaveGroup] = cave_plan.change(list, key, count)
+@export(nemi_fdg_cave_send) fn send(list: [cave_plan.CaveGroup], most: int) -> [int] = cave_plan.send(list, most)
+@export(nemi_fdg_cave_sent) fn sent(list: [cave_plan.CaveGroup], key: cave_field.CavePoint, order: u64, done, is_empty: bool) -> int {
+	return cave_plan.sent(list, key, order, done, is_empty)
+}
+@export(nemi_fdg_cave_old_groups) fn old_groups(list: [cave_plan.CaveGroup]) -> int = cave_plan.old_groups(list)
+@export(nemi_fdg_cave_room) fn room(lent: [cave_plan.CaveLent], first, count, want: long) -> long = cave_plan.room(lent, first, count, want)
+@export(nemi_fdg_cave_pairs) fn pairs(list: [cave_plan.CaveShown]) -> [int] = cave_plan.pairs(list)
+@export(nemi_fdg_cave_faces) fn faces(list: [cave_plan.CaveShown], pairs, fits: [int]) -> [cave_plan.CaveFace] = cave_plan.faces(list, pairs, fits)
+@export(nemi_fdg_cave_repairs) fn repairs(
+	list: [cave_plan.CaveShown], faces: [cave_plan.CaveFace], now: [cave_plan.CaveRepair], count: [u64], counts: [int]
+) -> [cave_plan.CaveRepair] = cave_plan.repairs(list, faces, now, count, counts)
+@export(nemi_fdg_cave_oldest) fn oldest(now: [cave_plan.CaveRepair], most: int) -> [cave_plan.CaveRepair] = cave_plan.oldest(now, most)
+@export(nemi_fdg_cave_without) fn without(faces: [cave_plan.CaveFace], key: cave_field.CavePoint) -> [cave_plan.CaveFace] = cave_plan.without(faces, key)
+@export(nemi_fdg_cave_may_show) fn may_show(
+	list: [cave_plan.CaveShown], faces: [cave_plan.CaveFace], now: [cave_plan.CaveRepair], key: cave_field.CavePoint, shown: u64
+) -> bool = cave_plan.may_show(list, faces, now, key, shown)
+@export(nemi_fdg_cave_check) fn check(shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], sorted: bool, above: u64) -> int {
+	return cave_plan.check(shafts, balls, sorted, above)
+}
+@export(nemi_fdg_cave_settle) fn settle(shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall]) = cave_plan.settle(shafts, balls)
+@export(nemi_fdg_cave_in_chart) fn is_in_chart(shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], half: long) -> bool {
+	return cave_plan.is_in_chart(shafts, balls, half)
+}
+@export(nemi_fdg_cave_edit) fn edit(balls: [cave_field.CaveBall], edits: [cave_plan.CaveEdit], halo: int, next: [u64], bounds: [long]) -> [cave_field.CaveBall] {
+	return cave_plan.edit(balls, edits, halo, next, bounds)
+}
+@export(nemi_fdg_cave_read) fn read(a: [long], revision: [u64]) -> cave_plan.CaveEdit = cave_plan.read(a, revision)
+// Of a column of air: `own` knows the walls itself.
+@export(nemi_fdg_cave_pieces) fn pieces(
+	f: cave_field.CaveForm, shafts: [cave_field.CaveShaft], x, z, low, high: long, step, tall, most: int, ground: long, is_own: bool, own: fn(long) -> long
+) -> [long] {
+	if is_own { return cave_walk.pieces(low, high, step, tall, most, ground, own) }
+	let o = cave_index.probe(f, shafts, [], cave_index.build(shafts, [], f.cell), cave_field.CavePoint { x, y: low, z })
+	return cave_walk.pieces(low, high, step, tall, most, ground, y => cave_index.at(o, x, y, z))
+}
+
+// ---- planets (engine/world/fledge/CavePlanets.cpp)
+
+@export(nemi_fdg_cave_chart_axes) fn chart_axes(face: int, place, out: [real.Fix]) -> bool = cave_planet.chart_axes(face, place, out)
+@export(nemi_fdg_cave_chart_axes_float) fn chart_axes_float(face: int, place, out: [real.Float]) -> bool = cave_planet.chart_axes(face, place, out)
+@export(nemi_fdg_cave_moving_axes) fn moving_axes(pull, east, south, out: [real.Fix]) -> bool = cave_planet.moving_axes(pull, east, south, out)
+@export(nemi_fdg_cave_moving_axes_float) fn moving_axes_float(pull, east, south, out: [real.Float]) -> bool = cave_planet.moving_axes(pull, east, south, out)
+@export(nemi_fdg_cave_may_touch) fn may_touch(a, b: [real.Fix], one, two: int) -> bool = cave_planet.may_touch(a, b, one, two)
+@export(nemi_fdg_cave_may_touch_float) fn may_touch_float(a, b: [real.Float], one, two: int) -> bool = cave_planet.may_touch(a, b, one, two)
+@export(nemi_fdg_cave_nearest) fn nearest(axes, places: [real.Fix], half: int, out: [real.Fix]) = cave_planet.nearest(axes, places, half, out)
+@export(nemi_fdg_cave_nearest_float) fn nearest_float(axes, places: [real.Float], half: int, out: [real.Float]) = cave_planet.nearest(axes, places, half, out)
+@export(nemi_fdg_cave_cell_size) fn cell_size(half, cells: int) -> long = cave_planet.cell_size(half, cells)
+@export(nemi_fdg_cave_inner) fn inner_blocks(half, cells, size, most: int, state: [int]) -> [cave_field.CavePoint] = cave_planet.inner_blocks(half, cells, size, most, state)
+@export(nemi_fdg_cave_chosen) fn chosen(list: [cave_planet.CaveWish], charts, blocks: int) -> [int] = cave_planet.chosen(list, charts, blocks)
+@export(nemi_fdg_cave_is_leaf) fn is_leaf(a: cave_planet.CaveLeaf) -> bool = cave_planet.is_leaf(a)
+@export(nemi_fdg_cave_over) fn leaf_over(list: [cave_planet.CaveLeaf], one: cave_planet.CaveLeaf) -> int = cave_planet.over(list, one)
+@export(nemi_fdg_cave_cost) fn place_cost(base, more, most, grip: long) -> long = cave_planet.place_cost(base, more, most, grip)
+
+// ---- the way to the graphics card (engine/render/fledge/CaveShow.cpp)
+
+@export(nemi_fdg_cave_has_place) fn has_place(l: [cave_show.CaveLoad], m: cave_show.CaveLoadLimits, bytes, scenes, more: u64) -> bool = cave_show.has_place(l, m, bytes, scenes, more)
+@export(nemi_fdg_cave_may_bring) fn may_bring(l: [cave_show.CaveLoad], m: cave_show.CaveLoadLimits, frame, bytes, waiting: u64, is_empty: bool) -> bool {
+	return cave_show.may_bring(l, m, frame, bytes, waiting, is_empty)
+}
+@export(nemi_fdg_cave_may_try) fn may_try(p: cave_show.CavePace, epoch, frame: u64) -> bool = cave_show.may_try(p, epoch, frame)
+@export(nemi_fdg_cave_after) fn after_try(p: cave_show.CavePace, frame: u64, is_good: bool) -> cave_show.CavePace = cave_show.after(p, frame, is_good)
+@export(nemi_fdg_cave_begun) fn begun(d: cave_show.CaveDrawn, order, revision, shown: u64) -> cave_show.CaveDrawn = cave_show.begun(d, order, revision, shown)
+@export(nemi_fdg_cave_happened) fn happened(list: [cave_show.CaveDrawn], what: int, yes: bool) -> bool = cave_show.happened(list, what, yes)
+@export(nemi_fdg_cave_begins) fn begins(counts, out: [u32]) -> long = cave_show.begins(counts, out)
+@export(nemi_fdg_cave_edge_table) fn edges(masks, table: [u32]) -> [u32] = cave_show.edges(masks, table)
+@export(nemi_fdg_cave_between_cm) fn between_cm(edges, corners: [int]) -> long = cave_show.between(edges, corners)
+@export(nemi_fdg_cave_shaft_wall) fn shaft_wall(s: cave_field.CaveShaft, sides, rings: int, ground: fn(long, long) -> f64, faces: [int]) -> [f64] {
+	return cave_show.shaft(s, sides, rings, ground, faces)
+}
+@export(nemi_fdg_cave_ground) fn drawn_ground(tris: [f64], ox, oz: f64, scale: f32) -> [f32] = cave_show.ground(tris, ox, oz, scale)

@@ -2,6 +2,7 @@
 // PHYSIS engine/physis core has NO dependency on physics or a game.
 #pragma once
 #include "Scene.h"
+#include "engine/physics/fledge/BodyRules.h"
 #include "../physis/PhysisForces.h"
 #include <cmath>
 #include <cstdint>
@@ -71,16 +72,7 @@ inline bool applyPhysisToBody(Scene& scene, const nemi::World& physisWorld,
     Vec3 nativeGravity{};
     if (!physisVec3(b3World_GetGravity(scene.world()), nativeGravity))
         return false;
-    const Real mass = fxClamp(receiver.massKg, Real{}, Real::fromInt(100000));
-    const Real scale = fxClamp(receiver.gravityScale,
-                                 Real::fromInt(-100), Real::fromInt(100));
-    const Vec3 deltaGravity = (load.gravityAcceleration - nativeGravity) *
-                              mass * scale;
-    const Real cap = Real::fromInt(10000000);
-    const Vec3 force = load.aerodynamicForce + deltaGravity;
-    const Vec3 bounded{fxClamp(force.x, -cap, cap),
-                       fxClamp(force.y, -cap, cap),
-                       fxClamp(force.z, -cap, cap)};
+    const Vec3 bounded = fledge::weatherForce(load.aerodynamicForce, load.gravityAcceleration, nativeGravity, receiver.massKg, receiver.gravityScale);
     return scene.applyForce(handle, physisB3(bounded));
 }
 

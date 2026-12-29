@@ -1,0 +1,1117 @@
+use game/command
+use game/components
+use game/events
+use game/game
+use game/game_core
+use game/game_data
+use game/helpers
+use game/map_grid
+use game/mech_battle
+use game/mech_data
+use game/mech_economy
+use game/mech_groups
+use game/mech_logistics
+use game/mech_society
+use game/mech_space
+use game/mech_turns
+use game/mech_units
+use game/mech_world
+use game/num
+use game/originals
+use game/outside
+use game/pairs
+use game/pools
+use game/simulation
+use game/units
+use game/vec
+
+struct ItemBag {
+	items: [i16]
+	charges: [i16]
+}
+
+struct Transport {
+	cargo: [pools.Entity]
+	used: int
+	unload_at: vec.V3
+	unloading: bool
+	unload_at_point: bool
+	next_unload: long
+}
+
+enum MoraleMode { Steady, Wavering, Routing }
+
+fn ordinal_morale_mode(x: MoraleMode) -> int {
+	return match x {
+		Steady => 0
+		Wavering => 1
+		Routing => 2
+	}
+}
+
+fn morale_mode_of(n: int) -> MoraleMode {
+	if n==1 { return MoraleMode.Wavering }
+	if n==2 { return MoraleMode.Routing }
+	return MoraleMode.Steady
+}
+
+@c value struct Altitude {
+	target_: num.Num
+	y: num.Num
+}
+
+struct MechState {
+	prices: [num.Num]
+	ground_items: [GroundItem]
+	cycle_phase: [int]
+	next_group: long
+	objectives: [Objective]
+	dialogs: [Dialog]
+	next_mission: str
+	mission_result: int
+	cover: [u8]
+	bounties: [Bounty]
+	round_phase: int
+	round_index: int
+	phase_end: long
+	round_snapshot: [RoundUnit]
+	group_speed: [pairs.Pair[long, num.Num]]
+	belt_res: [i16]
+	belt_amt: [num.Num]
+	belt_prog: [num.Num]
+	belt_plan: [pairs.Pair[int, int]]
+	turn_player: int
+	turn_index: long
+	turn_start: long
+}
+
+@c value struct TurnBudget {
+	move: num.Num
+	shots: int
+	last_pos: vec.V3
+	turn: u32
+}
+
+@c value struct Belt {
+	dir: u8
+}
+
+struct Crafter {
+	in_: [num.Num]
+	out: [num.Num]
+	timer: num.Num
+	out_timer: num.Num
+}
+
+@c value struct Morale {
+	value_: num.Num
+	fatigue: num.Num
+	run: num.Num
+	last_pos: vec.V3
+	charge_tick: u32
+	last_charge: u32
+	last_fire: u32
+	state: u8
+	init: bool
+	out_of_supply: bool
+}
+
+struct Bounty {
+	pos: vec.V3
+	target_: pools.Entity
+	player: int
+	res: int
+	reward: num.Num
+}
+
+@c value struct GrowState {
+	timer: num.Num
+}
+
+struct RoundUnit {
+	owner: int
+	type_: int
+	pos: vec.V3
+}
+
+@c value struct Suppression {
+	value_: num.Num
+}
+
+struct Turret {
+	dir: [vec.V3]
+	init: bool
+}
+
+struct Objective {
+	id: str
+	text: str
+	state: int
+	player: int
+	primary: bool
+}
+
+struct Dialog {
+	speaker: str
+	portrait: str
+	voice: str
+	text: str
+	duration: num.Num
+}
+
+@c value struct Trader {
+	home: pools.Entity
+	dest: pools.Entity
+	loaded: bool
+}
+
+struct GroundItem {
+	pos: vec.V3
+	item: int
+	charges: int
+}
+
+struct BridgeLaid {
+	laid: bool
+	cells: [int]
+}
+
+struct Ammo {
+	left: [int]
+	init: bool
+}
+
+@c value struct Formation {
+	group: u32
+	shape: u8
+	offset: vec.V3
+}
+
+@c value struct Merging {
+	partner: pools.Entity
+}
+
+@c value struct Veteran {
+	level: int
+	xp: num.Num
+	last_hit: pools.Entity
+}
+
+struct RallyPath {
+	points: [vec.V3]
+}
+
+@c value struct Boarded {
+	carrier: pools.Entity
+	fires: bool
+}
+
+@c value struct Stance {
+	mode: u8
+	home: vec.V3
+	home_set: bool
+}
+
+@c value struct Retreating {
+	to: pools.Entity
+	point: vec.V3
+}
+
+fn new_stance() -> Stance {
+	return Stance {
+		mode: 0,
+		home: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		home_set: false
+	}
+}
+
+fn new_grow_state() -> GrowState {
+	return GrowState {
+		timer: num.zero()
+	}
+}
+
+fn new_turn_budget() -> TurnBudget {
+	return TurnBudget {
+		move: num.zero(),
+		shots: 0,
+		last_pos: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		turn: 0
+	}
+}
+
+fn new_retreating() -> Retreating {
+	return Retreating {
+		to: pools.nobody(),
+		point: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+	}
+}
+
+fn new_suppression() -> Suppression {
+	return Suppression {
+		value_: num.zero()
+	}
+}
+
+fn new_veteran() -> Veteran {
+	return Veteran {
+		level: 1,
+		xp: num.zero(),
+		last_hit: pools.nobody()
+	}
+}
+
+fn new_turret() -> Turret {
+	return Turret {
+		dir: array(4, vec.new_v3()),
+		init: false
+	}
+}
+
+fn new_ammo() -> Ammo {
+	return Ammo {
+		left: [0, 0, 0, 0],
+		init: false
+	}
+}
+
+fn new_boarded() -> Boarded {
+	return Boarded {
+		carrier: pools.nobody(),
+		fires: false
+	}
+}
+
+fn new_item_bag() -> ItemBag {
+	return ItemBag {
+		items: [],
+		charges: []
+	}
+}
+
+fn new_formation() -> Formation {
+	return Formation {
+		group: 0,
+		shape: 0,
+		offset: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+	}
+}
+
+fn new_trader() -> Trader {
+	return Trader {
+		home: pools.nobody(),
+		dest: pools.nobody(),
+		loaded: false
+	}
+}
+
+fn new_bounty() -> Bounty {
+	return Bounty {
+		pos: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		target_: pools.nobody(),
+		player: 0,
+		res: -1,
+		reward: num.zero()
+	}
+}
+
+fn new_transport() -> Transport {
+	return Transport {
+		cargo: [],
+		used: 0,
+		unload_at: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		unloading: false,
+		unload_at_point: false,
+		next_unload: 0
+	}
+}
+
+fn new_crafter() -> Crafter {
+	return Crafter {
+		in_: [],
+		out: [],
+		timer: num.zero(),
+		out_timer: num.zero()
+	}
+}
+
+fn new_bridge_laid() -> BridgeLaid {
+	return BridgeLaid {
+		laid: false,
+		cells: []
+	}
+}
+
+fn new_morale() -> Morale {
+	return Morale {
+		value_: num.zero(),
+		fatigue: num.zero(),
+		run: num.zero(),
+		last_pos: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		charge_tick: 0,
+		last_charge: 0,
+		last_fire: 0,
+		state: 0,
+		init: false,
+		out_of_supply: false
+	}
+}
+
+fn clone_ammo(x: Ammo) -> Ammo = Ammo { left: x.left[..], init: x.init }
+
+fn become_ammo(x, from: Ammo) {
+	x.left = from.left[..]
+	x.init = from.init
+}
+
+fn clone_item_bag(x: ItemBag) -> ItemBag = ItemBag { items: x.items[..], charges: x.charges[..] }
+
+fn become_item_bag(x, from: ItemBag) {
+	x.items = from.items[..]
+	x.charges = from.charges[..]
+}
+
+fn clone_bounty(x: Bounty) -> Bounty = Bounty { pos: x.pos, target_: x.target_, player: x.player, res: x.res, reward: x.reward }
+
+fn become_bounty(x, from: Bounty) {
+	x.pos = from.pos
+	x.target_ = from.target_
+	x.player = from.player
+	x.res = from.res
+	x.reward = from.reward
+}
+
+fn clone_crafter(x: Crafter) -> Crafter = Crafter { in_: x.in_[..], out: x.out[..], timer: x.timer, out_timer: x.out_timer }
+
+fn become_crafter(x, from: Crafter) {
+	x.in_ = from.in_[..]
+	x.out = from.out[..]
+	x.timer = from.timer
+	x.out_timer = from.out_timer
+}
+
+fn transport_with(cargo: [pools.Entity]) -> Transport {
+	let it = new_transport()
+	it.cargo = cargo
+	return it
+}
+
+fn new_altitude() -> Altitude {
+	return Altitude {
+		target_: num.zero(),
+		y: num.zero()
+	}
+}
+
+fn new_belt() -> Belt {
+	return Belt {
+		dir: 1
+	}
+}
+
+fn new_merging() -> Merging {
+	return Merging {
+		partner: pools.nobody()
+	}
+}
+
+fn new_rally_path() -> RallyPath {
+	return RallyPath {
+		points: []
+	}
+}
+
+fn refresh_gunners(g: game.Game, r: game_data.Rules, carrier: pools.Entity, tp: Transport) {
+	let d = r.types[g.unit.data[pools.row(g.unit, carrier)].type_].mech.transport
+	var shooters = d.weapon_from_cargo ? max(d.fire_from, 1) : d.fire_from
+	for p in tp.cargo {
+		let b = pools.row(g.boarded, p)
+		if b<0 {
+			continue
+		}
+		g.boarded.data[b].fires = shooters>0&&len(r.types[g.unit.data[pools.row(g.unit, p)].type_].weapons)>0
+		if g.boarded.data[b].fires {
+			shooters -= 1
+		}
+	}
+}
+
+fn own(g: game.Game, e: pools.Entity, player: int) -> bool {
+	return pools.alive(g.living, e)&&pools.has(g.unit, e)&&pools.has(g.owner, e)&&g.owner.data[pools.row(g.owner, e)].player==player
+}
+
+fn nearest_retreat_point(g: game.Game, owner: int, from: vec.V3) -> pools.Entity {
+	let best = array(3, pools.new_entity())
+	let bd = array(3, num.zero())
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let t = pools.row_at(g.transform, e.index)
+		if t<0 { continue }
+		if g.owner.data[o].player!=owner||g.unit.data[i].hp<=num.zero()||(g.unit.data[i].flags&components.UNIT_UNDER_CONSTRUCTION)!=0 {
+			continue
+		}
+		let ut = pairs.the(g.core.rules).types[g.unit.data[i].type_]
+		let rank = ut.mech.retreat_point ? 0 : (ut.key ? 1 : (ut.structure&&len(ut.produces)>0 ? 2 : -1))
+		if rank<0 {
+			continue
+		}
+		let d = helpers.dist2_d(g.transform.data[t].pos, from)
+		if !(best[rank].index!=4294967295)||d<bd[rank] {
+			best[rank] = e
+			bd[rank] = d
+		}
+	}
+	for b in best {
+		if b.index!=4294967295 {
+			return b
+		}
+	}
+	return pools.nobody()
+}
+
+fn accepts(g: game.Game, carrier: pools.Entity, p: pools.Entity) -> bool {
+	if !pools.alive(g.living, carrier)||!pools.alive(g.living, p)||!pools.has(g.unit, carrier)||!pools.has(g.unit, p) {
+		return false
+	}
+	let cu = pools.row(g.unit, carrier)
+	let pu = pools.row(g.unit, p)
+	let d = pairs.the(g.core.rules).types[g.unit.data[cu].type_].mech.transport
+	let pt = pairs.the(g.core.rules).types[g.unit.data[pu].type_]
+	if d.slots==0||g.unit.data[cu].hp<=num.zero()||g.unit.data[pu].hp<=num.zero()||(g.unit.data[cu].flags&(components.UNIT_UNDER_CONSTRUCTION|components.UNIT_OFF_MAP))!=0||(g.unit.data[pu].flags&components.UNIT_OFF_MAP)!=0 {
+		return false
+	}
+	if pt.structure||!pools.has(g.mobile, p)||pt.mech.transport.slots>0 {
+		return false
+	}
+	if g.owner.data[pools.row(g.owner, carrier)].player!=g.owner.data[pools.row(g.owner, p)].player {
+		return false
+	}
+	if (pt.layer&d.accept_layers)==0 {
+		return false
+	}
+	if d.accept_tags!=0&&(pt.tags&d.accept_tags)==0 {
+		return false
+	}
+	var used = 0
+	let tp = pools.find(g.transport, carrier)
+	if tp!=none {
+		used = pairs.the(tp).used
+	}
+	return used+pt.mech.cargo_size<=d.slots
+}
+
+fn unload_one(g: game.Game, carrier: pools.Entity, index: int) {
+	let tp = pools.get(g.transport, carrier)
+	if index>=len(tp.cargo) {
+		return
+	}
+	let p = tp.cargo[index]
+	remove(tp.cargo, index)
+	if !pools.alive(g.living, p)||!pools.has(g.unit, p) {
+		refresh_gunners(g, pairs.the(g.core.rules), carrier, tp)
+		return
+	}
+	let u = pools.row(g.unit, p)
+	let t = pairs.the(g.core.rules).types[g.unit.data[u].type_]
+	tp.used = max(tp.used-t.mech.cargo_size, 0)
+	g.unit.data[u].flags = g.unit.data[u].flags&components.k_keep_flags(~components.UNIT_IN_CARGO)
+	if pools.has(g.boarded, p) {
+		pools.drop(g.boarded, p)
+	}
+	var at = vec.new_v3()
+	if pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, carrier)].type_].structure {
+		at = game_core.free_spot_near(g, carrier, t.layer, [])
+	} else {
+		// a ring around the carrier, one spot per passenger already out (deterministic)
+		let k = len(tp.cargo)%8
+		let r = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, carrier)].type_].radius+t.radius+num.ratio(1, 5)
+		at = g.transform.data[pools.row(g.transform, carrier)].pos+vec.V3 { x: num.times(r, [1, 0, -1, 0, 1, -1, -1, 1][k]), y: num.zero(), z: num.times(r, [0, 1, 0, -1, 1, 1, -1, -1][k]) }
+		at = helpers.flat(at)
+	}
+	let pt = pools.row(g.transform, p)
+	g.transform.data[pt].prev_pos = at
+	g.transform.data[pt].pos = g.transform.data[pt].prev_pos
+	refresh_gunners(g, pairs.the(g.core.rules), carrier, tp)
+	events.emit(g, simulation.sim_event_with(components.EV_UNLOADED, g.owner.data[pools.row(g.owner, p)].player, p, carrier, len(tp.cargo), at))
+}
+
+fn board(g: game.Game, p: pools.Entity, carrier: pools.Entity) -> bool {
+	if !accepts(g, carrier, p) {
+		return false
+	}
+	if !pools.has(g.transport, carrier) {
+		pools.place(g.transport, carrier, transport_with([]))
+	}
+	if !pools.has(g.boarded, p) {
+		pools.put(g.boarded, p, new_boarded())
+	}
+	g.boarded.data[pools.row(g.boarded, p)] = Boarded { carrier: carrier, fires: false }
+	units.stop_moving(g, p)
+	let ord = pools.find(g.orders, p)
+	if ord!=none {
+		pairs.clear(pairs.the(ord).queue)
+	}
+	let c = pools.find(g.combat, p)
+	if c!=none {
+		pairs.the(c).target_ = pools.nobody()
+	}
+	let u = pools.row(g.unit, p)
+	g.unit.data[u].flags = (g.unit.data[u].flags|components.UNIT_IN_CARGO)&components.k_keep_flags(~components.UNIT_HOLD)
+	let tp = pools.get(g.transport, carrier)
+	push(tp.cargo, p)
+	tp.used += pairs.the(g.core.rules).types[g.unit.data[u].type_].mech.cargo_size
+	refresh_gunners(g, pairs.the(g.core.rules), carrier, tp)
+	let pt = pools.row(g.transform, p)
+	g.transform.data[pt].prev_pos = g.transform.data[pools.row(g.transform, carrier)].pos
+	g.transform.data[pt].pos = g.transform.data[pt].prev_pos
+	events.emit(g, simulation.sim_event_with(components.EV_LOADED, g.owner.data[pools.row(g.owner, p)].player, p, carrier, len(tp.cargo), g.transform.data[pt].pos))
+	return true
+}
+
+fn mech_on_death(g: game.Game, e: pools.Entity) {
+	mech_units.mech_veteran_kill(g, e)
+	if pairs.the(g.core.rules).mech.morale {
+		mech_battle.mech_morale_death(g, e)
+	}
+	if pairs.the(g.core.rules).mech.has_items {
+		mech_economy.mech_drop_items(g, e)
+	}
+	if pairs.the(g.core.rules).mech.bridges&&pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_].mech.bridge||pairs.the(g.core.rules).mech.gates&&pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_].mech.gate!=0 {
+		mech_world.mech_bridge_died(g, e)
+	}
+	// gates too: keep the block count
+	let b = pools.row(g.boarded, e)
+	if b>=0 {
+		// a passenger died inside
+		let tp: Transport? = pools.alive(g.living, g.boarded.data[b].carrier) ? pools.find(g.transport, g.boarded.data[b].carrier) : none
+		if tp!=none {
+			let it = pairs.place_where(pairs.the(tp).cargo, it => it==e)
+			if !(it==len(pairs.the(tp).cargo)) {
+				remove(pairs.the(tp).cargo, it)
+				pairs.the(tp).used = max(pairs.the(tp).used-pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_].mech.cargo_size, 0)
+				refresh_gunners(g, pairs.the(g.core.rules), g.boarded.data[b].carrier, pairs.the(tp))
+			}
+		}
+		return
+	}
+	let tp = pools.find(g.transport, e)
+	if tp==none||len(pairs.the(tp).cargo)==0 {
+		return
+	}
+	let d = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_].mech.transport
+	let n = len(pairs.the(tp).cargo)
+	let kill = min(max(int(num.floored(num.times(d.kill_on_death, n))), 0), n)
+	let victims = pairs.the(tp).cargo[..kill]
+	for p in victims {
+		if !pools.alive(g.living, p) {
+			continue
+		}
+		g.unit.data[pools.row(g.unit, p)].hp = num.zero()
+		// dies with the carrier (next death pass, at the carrier's position)
+	}
+	pairs.cut(pairs.the(tp).cargo, 0, kill)
+	for p in victims {
+		if pools.alive(g.living, p)&&pools.has(g.boarded, p) {
+			g.boarded.data[pools.row(g.boarded, p)].fires = false
+		}
+	}
+	while len(pairs.the(tp).cargo)>0 {
+		unload_one(g, e, 0)
+	}
+}
+
+fn run_unload(g: game.Game, e: pools.Entity, o: components.Order) -> bool {
+	let tp = pools.find(g.transport, e)
+	if tp==none||len(pairs.the(tp).cargo)==0 {
+		return true
+	}
+	let m = pools.find(g.mobile, e)
+	if o.state==0 {
+		if m!=none {
+			units.move_to(g, e, o.point, num.ratio(1, 2))
+		}
+		o.state = 1
+		return false
+	}
+	if m!=none&&pairs.the(m).moving {
+		return false
+	}
+	pairs.the(tp).unloading = true
+	pairs.the(tp).next_unload = g.tick
+	return true
+}
+
+fn run_board(g: game.Game, e: pools.Entity, o: components.Order) -> bool {
+	if !accepts(g, o.target_, e) {
+		return true
+	}
+	let range_ = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, o.target_)].type_].mech.transport.load_range
+	if game_core.contact_distance(g, e, o.target_)<=range_ {
+		board(g, e, o.target_)
+		return true
+	}
+	let m = pools.find(g.mobile, e)
+	if m==none {
+		return true
+	}
+	let tp = g.transform.data[pools.row(g.transform, o.target_)].pos
+	if !pairs.the(m).moving||helpers.dist2_d(pairs.the(m).goal, tp)>num.one()||(g.tick+e.index)%20==0 {
+		units.move_to(g, e, tp, range_)
+	}
+	return false
+}
+
+fn mech_may_chase(g: game.Game, e: pools.Entity, target_pos: vec.V3) -> bool {
+	let st = pools.row(g.stance, e)
+	if st<0||g.stance.data[st].mode!=mech_data.ordinal_stance_mode(mech_data.StanceMode.Defensive)||!g.stance.data[st].home_set {
+		return true
+	}
+	if helpers.dist2_d(target_pos, g.stance.data[st].home)<=pairs.the(g.core.rules).mech.defend_radius {
+		return true
+	}
+	if helpers.dist2_d(g.transform.data[pools.row(g.transform, e)].pos, g.stance.data[st].home)>num.one() {
+		units.move_to(g, e, g.stance.data[st].home, helpers.half())
+	}
+	return false
+}
+
+fn mech_can_acquire(g: game.Game, e: pools.Entity) -> bool {
+	let u = pools.row(g.unit, e)
+	if (g.unit.data[u].flags&components.UNIT_IN_CARGO)!=0 {
+		let b = pools.row(g.boarded, e)
+		return b>=0&&g.boarded.data[b].fires
+	}
+	let st = pools.row(g.stance, e)
+	if st>=0&&g.stance.data[st].mode==mech_data.ordinal_stance_mode(mech_data.StanceMode.Passive) {
+		return false
+	}
+	if pairs.the(g.core.rules).mech.rounds&&pairs.the(g.state).mech.round_phase==0 {
+		return false
+	}
+	// rounds: no fighting while preparing
+	if pools.has(g.retreating, e) {
+		return false
+	}
+	if pairs.the(g.core.rules).mech.morale&&mech_battle.mech_routing(g, e) {
+		return false
+	}
+	// routing: runs, does not fight
+	if pairs.the(g.core.rules).mech.turns&&g.owner.data[pools.row(g.owner, e)].player!=pairs.the(g.state).mech.turn_player {
+		return false
+	}
+	// not its turn
+	return true
+}
+
+fn _step(g: game.Game, lv: [int], p: vec.V3, s: pools.Entity) {
+	if !pools.has(g.unit, s) {
+		return
+	}
+	let st = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, s)].type_]
+	if st.mech.gives_cover>lv[0]&&helpers.dist2_d(g.transform.data[pools.row(g.transform, s)].pos, p)<=num.ratio(st.footprint_w+3, 2) {
+		lv[0] = st.mech.gives_cover
+	}
+}
+
+fn mech_damage_taken(g: game.Game, e: pools.Entity, source: pools.Entity) -> num.Num {
+	var mul = pools.has(g.retreating, e) ? pairs.the(g.core.rules).mech.retreat_damage_taken : num.one()
+	let t = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_]
+	let m = pairs.the(g.core.rules).mech
+	// cover: the cell's level, or a structure that gives cover next to it
+	if len(m.cover_levels)>0&&!t.structure&&(m.cover_tags==0||(t.tags&m.cover_tags)!=0) {
+		let gs = pairs.the(g.state)
+		let p = g.transform.data[pools.row(g.transform, e)].pos
+		let x: [int] = [0]
+		let y: [int] = [0]
+		map_grid.cell_xy(gs.grid, p, x, y)
+		let lv: [int] = [0]
+		if map_grid.inside(gs.grid, x[0], y[0])&&map_grid.index(gs.grid, x[0], y[0])<len(gs.mech.cover) {
+			lv[0] = gs.mech.cover[map_grid.index(gs.grid, x[0], y[0])]
+		}
+		map_grid.query55(g, gs.hash_, p, num.of(2), p1 => _step(g, lv, p, p1))
+		if lv[0]>0&&lv[0]<len(m.cover_levels) {
+			mul = mul*m.cover_levels[lv[0]]
+		}
+	}
+	// a charging attacker hits harder on the first blow (stage 4)
+	if pairs.the(g.core.rules).mech.charge&&pools.alive(g.living, source) {
+		let sm = pools.row(g.morale, source)
+		if sm>=0&&g.morale.data[sm].charge_tick==g.tick&&g.morale.data[sm].charge_tick!=0 {
+			mul = mul*pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, source)].type_].mech.charge_bonus
+		}
+	}
+	// directional armor: hits from the side / rear (by the target's facing)
+	if t.mech.arcs&&pools.alive(g.living, source)&&pools.has(g.transform, source) {
+		let d = helpers.flat(g.transform.data[pools.row(g.transform, source)].pos-g.transform.data[pools.row(g.transform, e)].pos)
+		let len_ = vec.length(d)
+		if len_>num.zero() {
+			let c = vec.dot(d/len_, g.unit.data[pools.row(g.unit, e)].facing)
+			// 1 = from the front
+			if c<-num.ratio(1, 2) {
+				mul = mul*t.mech.arc_rear
+			} else if c<num.ratio(1, 2) {
+				mul = mul*t.mech.arc_side
+			}
+		}
+	}
+	return mul
+}
+
+fn mech_stat_mod(g: game.Game, e: pools.Entity, s: game_data.Stat, add: [num.Num], mul: [num.Num]) {
+	if mech_data.battle(pairs.the(g.core.rules).mech) {
+		mech_battle.mech_battle_stat(g, e, s, mul)
+	}
+	// stage 4: morale, fatigue, charge, supply
+	if pairs.the(g.core.rules).mech.turns {
+		mech_turns.mech_turn_stat(g, e, s, mul)
+	}
+	if s==game_data.Stat.Speed&&pools.has(g.retreating, e) {
+		mul[0] = mul[0]*pairs.the(g.core.rules).mech.retreat_speed
+	}
+	if s==game_data.Stat.Damage {
+		let tp = pools.find(g.transport, e)
+		if tp!=none {
+			let per = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_].mech.transport.damage_per_cargo
+			if per>num.zero() {
+				mul[0] = mul[0]*(num.one()+num.times(per, len(pairs.the(tp).cargo)))
+			}
+		}
+	}
+	let sp = pools.row(g.suppression, e)
+	if sp>=0&&g.suppression.data[sp].value_>=pairs.the(g.core.rules).mech.sup_suppressed {
+		// suppressed / pinned
+		if s==game_data.Stat.Speed {
+			mul[0] = g.suppression.data[sp].value_>=pairs.the(g.core.rules).mech.sup_pinned ? num.zero() : mul[0]*pairs.the(g.core.rules).mech.sup_speed
+		}
+		if s==game_data.Stat.AttackSpeed {
+			mul[0] = mul[0]*pairs.the(g.core.rules).mech.sup_attack
+		}
+	}
+	if pairs.the(g.core.rules).mech.staffing&&(s==game_data.Stat.ProductionSpeed||s==game_data.Stat.GatherRate)&&pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_].mech.staff>0 {
+		mul[0] = mul[0]*mech_society.staff_fraction(g, e)
+	}
+	let inv = pools.find(g.item_bag, e)
+	if inv!=none {
+		// items carried
+		for it in pairs.the(inv).items {
+			if it<0 {
+				continue
+			}
+			for pl in pairs.the(g.core.rules).mech.items[it].mods {
+				if pl.stat==s {
+					add[0] += pl.add
+					mul[0] = mul[0]*pl.mul
+				}
+			}
+		}
+	}
+	if s==game_data.Stat.Speed {
+		let fm = pools.row(g.formation, e)
+		if fm>=0 {
+			// a marching formation keeps the pace of its slowest member
+			let ord = pools.find(g.orders, e)
+			let own2 = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_].speed
+			if ord!=none&&len(pairs.the(ord).queue)>0&&(pairs.the(ord).queue[0].type_==components.OrderType.Move||pairs.the(ord).queue[0].type_==components.OrderType.AttackMove)&&own2>num.zero() {
+				for row in pairs.the(g.state).mech.group_speed {
+					if row.a==g.formation.data[fm].group&&row.b<own2 {
+						mul[0] = mul[0]*(row.b/own2)
+					}
+				}
+			}
+		}
+	}
+	let v = pools.row(g.veteran, e)
+	if v>=0&&g.veteran.data[v].level>1 {
+		let mt = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_].mech
+		let tab = mt.veterancy==1 ? mt.vet_table : pairs.the(g.core.rules).mech.vet
+		for pl in tab.per_level {
+			if pl.stat==s {
+				add[0] += num.times(pl.add, g.veteran.data[v].level-1)
+				for k in 1..g.veteran.data[v].level {
+					mul[0] = mul[0]*pl.mul
+				}
+			}
+		}
+	}
+}
+
+fn sys_mech(g: game.Game) {
+	if !game_core.mech_on(g) {
+		return
+	}
+	let rules = pairs.the(g.core.rules)
+	mech_units.mech_tick(g)
+	// MechUnits.cpp: veterans, toggles, ...
+	mech_world.mech_tick_world(g)
+	mech_economy.mech_tick_economy(g)
+	mech_groups.mech_tick_groups(g)
+	let add_stance: [pools.Entity] = []
+	let drop_retreat: [pools.Entity] = []
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		if g.unit.data[i].hp<=num.zero() {
+			continue
+		}
+		let t = rules.types[g.unit.data[i].type_]
+		let st = pools.row(g.stance, e)
+		if st<0&&t.mech.stance_set&&!t.structure {
+			push(add_stance, e)
+			continue
+		}
+		let ord = pools.find(g.orders, e)
+		let idle = ord==none||len(pairs.the(ord).queue)==0
+		if st>=0&&(g.unit.data[i].flags&components.UNIT_OFF_MAP)==0 {
+			if g.stance.data[st].mode==mech_data.ordinal_stance_mode(mech_data.StanceMode.Hold)&&idle {
+				g.unit.data[i].flags = g.unit.data[i].flags|components.UNIT_HOLD
+			}
+			if g.stance.data[st].mode==mech_data.ordinal_stance_mode(mech_data.StanceMode.Defensive)&&idle {
+				let m = pools.find(g.mobile, e)
+				let c = pools.find(g.combat, e)
+				if (m==none||!pairs.the(m).moving)&&(c==none||!pools.alive(g.living, pairs.the(c).target_)) {
+					g.stance.data[st].home = g.transform.data[tr].pos
+					g.stance.data[st].home_set = true
+				}
+			}
+		}
+		let rt = pools.row(g.retreating, e)
+		if rt>=0 {
+			if idle||pairs.the(ord).queue[0].type_!=components.OrderType.Move||pairs.the(ord).queue[0].point!=g.retreating.data[rt].point {
+				push(drop_retreat, e)
+			} else {
+				let c = pools.find(g.combat, e)
+				if c!=none {
+					pairs.the(c).target_ = pools.nobody()
+				}
+			}
+		}
+	}
+	for e in add_stance {
+		var s = new_stance()
+		s.mode = mech_data.ordinal_stance_mode(rules.types[g.unit.data[pools.row(g.unit, e)].type_].mech.stance)
+		s.home = g.transform.data[pools.row(g.transform, e)].pos
+		s.home_set = true
+		pools.put(g.stance, e, s)
+	}
+	for e in drop_retreat {
+		pools.drop(g.retreating, e)
+	}
+	if !rules.mech.transports {
+		return
+	}
+	let unload_now: [pools.Entity] = []
+	let dt = g.dt
+	for i in 0..len(g.transport.owner) {
+		if i>=len(g.transport.owner) { break }
+		let c = g.transport.owner[i]
+		let tp = pools.at(g.transport, i)
+		let u = pools.row_at(g.unit, c.index)
+		if u<0 { continue }
+		let tr = pools.row_at(g.transform, c.index)
+		if tr<0 { continue }
+		pairs.drop_where(tp.cargo, p => !pools.alive(g.living, p)||!pools.has(g.unit, p))
+		let d = rules.types[g.unit.data[u].type_].mech.transport
+		var used = 0
+		for p in tp.cargo {
+			let pu = pools.row(g.unit, p)
+			used += rules.types[g.unit.data[pu].type_].mech.cargo_size
+			let pt = pools.row(g.transform, p)
+			g.transform.data[pt].prev_pos = g.transform.data[pt].pos
+			g.transform.data[pt].pos = g.transform.data[tr].pos
+			if d.heal>num.zero()&&g.unit.data[pu].hp>num.zero() {
+				g.unit.data[pu].hp = num.least(game_core.stat(g, p, game_data.Stat.MaxHp), g.unit.data[pu].hp+d.heal*dt)
+			}
+		}
+		tp.used = used
+		if tp.unloading {
+			if len(tp.cargo)==0 {
+				tp.unloading = false
+			} else if g.tick>=tp.next_unload {
+				push(unload_now, c)
+				tp.next_unload = g.tick+max(num.floored(num.times(d.unload_interval, outside.simulation_tick_rate(g))), 1)
+			}
+		}
+	}
+	for c in unload_now {
+		if pools.alive(g.living, c) {
+			unload_one(g, c, 0)
+		}
+	}
+}
+
+fn apply_mech_command(g: game.Game, cmd: command.Command) -> bool {
+	if pairs.the(g.core.rules).mech.turns&&mech_turns.mech_turn_command(g, cmd) {
+		return true
+	}
+	// turn-based mode
+	if pairs.the(g.core.rules).mech.altitude {
+		mech_space.mech_altitude_command(g, cmd)
+	}
+	// 3D flight: the point's y is the altitude
+	if cmd.type_==components.CMD_STANCE {
+		game_core.state(g).mech_active = true
+		let mode = int(min(max(cmd.param, 0), 3))
+		let add: [pools.Entity] = []
+		for e in cmd.units {
+			if !own(g, e, cmd.player)||pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_].structure||(g.unit.data[pools.row(g.unit, e)].flags&components.UNIT_OFF_MAP)!=0 {
+				continue
+			}
+			if !pools.has(g.stance, e) {
+				push(add, e)
+			}
+		}
+		for e in add {
+			pools.put(g.stance, e, new_stance())
+		}
+		for e in cmd.units {
+			let st = pools.alive(g.living, e) ? pools.row(g.stance, e) : -1
+			if st<0||!own(g, e, cmd.player) {
+				continue
+			}
+			g.stance.data[st].mode = mode
+			g.stance.data[st].home = g.transform.data[pools.row(g.transform, e)].pos
+			g.stance.data[st].home_set = true
+			let u = pools.row(g.unit, e)
+			if mode==mech_data.ordinal_stance_mode(mech_data.StanceMode.Hold) {
+				g.unit.data[u].flags = g.unit.data[u].flags|components.UNIT_HOLD
+				units.stop_moving(g, e)
+			} else {
+				g.unit.data[u].flags = g.unit.data[u].flags&components.k_keep_flags(~components.UNIT_HOLD)
+			}
+			let ord = pools.find(g.orders, e)
+			if mode==mech_data.ordinal_stance_mode(mech_data.StanceMode.Passive) {
+				let c = pools.find(g.combat, e)
+				if c!=none&&pairs.the(c).auto_target {
+					pairs.the(c).target_ = pools.nobody()
+					if ord==none||len(pairs.the(ord).queue)==0 {
+						units.stop_moving(g, e)
+					}
+					// was chasing on its own
+				}
+			}
+		}
+		return true
+	} else if cmd.type_==components.CMD_RETREAT {
+		if !pairs.the(g.core.rules).mech.retreat {
+			return true
+		}
+		game_core.state(g).mech_active = true
+		let go: [pairs.Pair[pools.Entity, pools.Entity]] = []
+		for e in cmd.units {
+			if !own(g, e, cmd.player)||!pools.has(g.mobile, e)||(g.unit.data[pools.row(g.unit, e)].flags&components.UNIT_OFF_MAP)!=0 {
+				continue
+			}
+			let to = nearest_retreat_point(g, cmd.player, g.transform.data[pools.row(g.transform, e)].pos)
+			if to.index!=4294967295 {
+				push(go, pairs.Pair { a: e, b: to })
+			}
+		}
+		for row in go {
+			let o = components.new_order()
+			o.type_ = components.OrderType.Move
+			o.point = helpers.flat(g.transform.data[pools.row(g.transform, row.b)].pos)
+			o.param = len(go)
+			game_core.issue(g, row.a, o, false)
+			if !pools.has(g.retreating, row.a) {
+				pools.put(g.retreating, row.a, new_retreating())
+			}
+			g.retreating.data[pools.row(g.retreating, row.a)] = Retreating { to: row.b, point: o.point }
+		}
+		return true
+	} else if cmd.type_==components.CMD_LOAD {
+		// an empty crewed vehicle (Z, killsCrew): the first selected unit that may man it goes in (Originals.cpp)
+		if pairs.the(g.core.rules).originals&&pools.alive(g.living, cmd.target_)&&pools.has(g.unit, cmd.target_)&&pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, cmd.target_)].type_].crewed&&g.owner.data[pools.row(g.owner, cmd.target_)].player==0 {
+			for p in cmd.units {
+				if !own(g, p, cmd.player)||!originals.can_crew(g, p, cmd.target_) {
+					continue
+				}
+				let o = components.new_order()
+				o.type_ = components.OrderType.Enter
+				o.target_ = cmd.target_
+				game_core.issue(g, p, o, false)
+				break
+			}
+			return true
+		}
+		if !pairs.the(g.core.rules).mech.transports {
+			return true
+		}
+		var passengers = cmd.units[..]
+		var carrier = cmd.target_
+		// transports selected, a unit clicked: that unit boards the first transport with room
+		if len(passengers)>0&&own(g, passengers[0], cmd.player)&&pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, passengers[0])].type_].mech.transport.slots>0&&own(g, cmd.target_, cmd.player)&&pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, cmd.target_)].type_].mech.transport.slots==0 {
+			let p = cmd.target_
+			carrier = pools.nobody()
+			for c in passengers {
+				if own(g, c, cmd.player)&&accepts(g, c, p) {
+					carrier = c
+					break
+				}
+			}
+			passengers = [p][..]
+		}
+		if !own(g, carrier, cmd.player) {
+			return true
+		}
+		for p in passengers {
+			if p==carrier||!own(g, p, cmd.player)||!accepts(g, carrier, p) {
+				continue
+			}
+			let o = components.new_order()
+			o.type_ = components.OrderType.Board
+			o.target_ = carrier
+			game_core.issue(g, p, o, (cmd.flags&command.CMD_QUEUE)!=0)
+		}
+		return true
+	} else if cmd.type_==components.CMD_UNLOAD {
+		for c in cmd.units {
+			if !own(g, c, cmd.player) {
+				continue
+			}
+			if pairs.the(g.core.rules).mech.tunnels&&pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, c)].type_].mech.tunnel>=0 {
+				mech_world.mech_tunnel_gather(g, c)
+			}
+			let tp = pools.find(g.transport, c)
+			if tp==none||len(pairs.the(tp).cargo)==0 {
+				continue
+			}
+			if cmd.param==1&&pools.has(g.mobile, c) {
+				let o = components.new_order()
+				o.type_ = components.OrderType.Unload
+				o.point = helpers.flat(cmd.point)
+				game_core.issue(g, c, o, (cmd.flags&command.CMD_QUEUE)!=0)
+			} else {
+				pairs.the(tp).unloading = true
+				pairs.the(tp).next_unload = g.tick
+			}
+		}
+		return true
+	} else if cmd.type_==components.CMD_SMART {
+		// right click on an own transport with room: board it
+		if !pairs.the(g.core.rules).mech.transports||!own(g, cmd.target_, cmd.player)||len(cmd.units)==0 {
+			return false
+		}
+		if pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, cmd.target_)].type_].mech.transport.slots==0 {
+			return false
+		}
+		var any_ = false
+		for p in cmd.units {
+			if p!=cmd.target_&&own(g, p, cmd.player)&&accepts(g, cmd.target_, p) {
+				any_ = true
+			}
+		}
+		if !any_ {
+			return false
+		}
+		let c = command.clone_command(cmd)
+		c.type_ = components.CMD_LOAD
+		return apply_mech_command(g, c)
+	} else {
+		return mech_units.apply_mech_command2(g, cmd)||mech_groups.apply_mech_command3(g, cmd)||mech_society.apply_mech_society_command(g, cmd)||mech_logistics.apply_mech_logistics_command(g, cmd)
+	}
+}

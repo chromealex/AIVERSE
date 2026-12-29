@@ -1,0 +1,660 @@
+// What rays for shadows in corners can meet, taken from the things as they are drawn (engine/render/LumaWeaveHybridAoRendererCapture.h): each shape once,
+// where its copies stand, and what of it is the same as in the picture before. It is all or nothing: one thing that is not certain gives the picture up.
+// The arrays belong to C and stay there from picture to picture.
+// CPU-ONLY: a list with an entry for each thing drawn. SIMD: exempt, tables and tests
+use ao_build
+use ao_covers
+use ao_policy
+use ao_ranges
+use ao_regions
+use gpu
+
+const KEY = 31 // numbers that tell shapes apart
+const _MOST_SHAPES = 8192
+const _STAY: long = 120 // pictures that a shape is known for without being drawn
+const PASTS = 8 // worlds and cameras that are known at once
+const PAST_THINGS = 1024
+const BOXES = 8
+const POSES = 128
+
+// HybridAoCaptureRejection
+const _MAKER = 1
+const _BAD_SOURCE = 7
+const _BAD_BUFFER = 8
+const _BAD_POSE = 9
+const _POSE_ROOM = 10
+const _BAD_PLACE = 11
+const _WHO = 12
+const _ROOM = 13
+const _NOTHING = 15
+const _LATE = 16
+
+// HybridAoStaticMaterialIdentity
+@c value struct AoMatter {
+	model, owner, revision: u64
+	material, normals, rough: u32
+}
+
+// HybridAoAutomaticCaptureStats
+@c value struct AoCaptured {
+	things, shapes, bent, left_out, holes, through: u32
+	pose_bytes, pose_points: long
+	texels, pages, fine_pages: u32
+	refused, published: bool
+	why: u8
+	steady: u64
+	steady_same: bool
+	moving: u64
+	boxes, poses: u32
+	hardware: bool
+	hardware_triangles, hardware_copies: u32
+}
+
+@c value struct AoCaptureState {
+	epoch, last_id: long
+	draws, fence: long
+	shapes: int // that are known
+	things: int
+	active, failed, sealed: bool
+}
+
+// What the scene asks for: HybridAoAutomaticCaptureSettings without what C keeps.
+@c value struct AoCaptureRules {
+	world: u64
+	about: ao_policy.AoCertificate
+	region: ao_policy.AoRegion
+	quality: ao_build.AoWorthRules
+	origin: vec3
+	halo: f32
+	triangles, nodes, places, most: u32
+	pose_bytes, pose_points: long
+	order: u8
+	own_sources, others, pages, page_rules: bool // pages: holes are looked up in pictures by itself; page_rules: they make sense
+	atlas, atlas_good, asks: bool // pictures of holes from the scene, and it says which
+	steady, moving, bent, hardware: bool
+}
+
+const _MORTON = 1
+
+fn rules_good(r: AoCaptureRules) -> bool {
+	var c = r.about
+	if r.world==0||c.upload!=0 { return false }
+	c.upload = 1
+	if !ao_policy.certified(c)||!ao_policy.region_good(r.region)||r.region.on&&(r.own_sources||r.others||c.holes) { return false }
+	if r.moving {
+		if !r.steady||r.region.on||r.own_sources||r.others||c.holes||!(r.halo>0.0&&r.halo<=1024.0) { return false }
+	} else if r.halo!=0.0||r.bent { return false }
+	if !r.page_rules||r.pages&&r.atlas||(r.atlas||r.pages)!=c.holes||r.asks!=r.atlas||r.atlas&&!r.atlas_good { return false }
+	let triangles = long(r.triangles)
+	let nodes = long(r.nodes)
+	if triangles<1||triangles>4000000||nodes<1||nodes>4000000||long(r.places)<1||long(r.places)>65536||long(r.most)<1||long(r.most)>1024 { return false }
+	if int(r.order)>_MORTON||!ao_build.rules_good(r.quality)||r.quality.enabled&&int(r.order)!=_MORTON { return false }
+	return abs(r.origin.x)<=1000000.0&&abs(r.origin.y)<=1000000.0&&abs(r.origin.z)<=1000000.0
+}
+
+// A shape that is known: its key is in `keys`, the next one with the same start of the table is `next` (-1: none).
+value struct AoShape {
+	id, seen: long
+	next, start: int
+}
+
+value struct AoThing {
+	id, revision, order: u64
+	world: mat4
+	look: AoMatter
+	box: ao_ranges.AoBox
+	corners: u32
+	boxed, bends, solid, holes, posed: bool
+}
+
+// A picture before of a world: `last` is its number and `revision` that of the first one since when all is the same.
+value struct AoBefore {
+	world: u64
+	revision, last, seen: long
+	numbers: vec4
+	origin: vec3
+	visits: u32
+	halo: f32
+	things: int
+	on_card: bool
+}
+
+value struct AoBeforeThing {
+	id: u64
+	world: mat4
+	look: AoMatter
+	box: ao_ranges.AoBox
+	changes: bool // nobody knows whether it is the same
+}
+
+struct Capture {
+	r: AoCaptureRules
+	s: [AoCaptureState]
+	n: [AoCaptured]
+	shapes: [AoShape]
+	keys: [u64]
+	starts: [int] // 0: none, else one more than the shape
+	things: [AoThing]
+	steady: [AoBefore]
+	steady_things: [AoBeforeThing]
+	moving: [AoBefore]
+	moving_things: [AoBeforeThing]
+}
+
+fn _forget_world(pasts: [AoBefore], world: u64) {
+	for i in 0..len(pasts) {
+		if pasts[i].world==world { pasts[i].world = 0 }
+	}
+}
+
+fn _forget(o: Capture) {
+	_forget_world(o.steady, o.r.world)
+	_forget_world(o.moving, o.r.world)
+}
+
+fn refuse(o: Capture, why: int) {
+	if !o.n[0].refused { o.n[0].why = why }
+	o.s[0].failed = true
+	o.n[0].refused = true
+	_forget(o)
+}
+
+fn _refused(o: Capture, why: int) -> bool {
+	refuse(o, why)
+	return false
+}
+
+// Shapes
+
+fn _start(o: Capture, keys: [u64], at: int) -> int {
+	var h: u64 = 1469598103934665603
+	for k in 0..KEY { h = (h^keys[at+k])*1099511628211 }
+	return unchecked(int((h^(h>>32))&2147483647))%len(o.starts)
+}
+
+fn _link(o: Capture, i: int) {
+	let start = o.shapes[i].start
+	o.shapes[i].next = o.starts[start]-1
+	o.starts[start] = i+1
+}
+
+fn _identity(o: Capture, key: [u64]) -> long {
+	let start = _start(o, key, 0)
+	var i = o.starts[start]-1
+	while i>=0 {
+		var same = true
+		for k in 0..KEY {
+			if o.keys[i*KEY+k]!=key[k] {
+				same = false
+				break
+			}
+		}
+		if same {
+			o.shapes[i].seen = o.s[0].epoch
+			return o.shapes[i].id
+		}
+		i = o.shapes[i].next
+	}
+	let n = o.s[0].shapes
+	if n>=_MOST_SHAPES { return 0 }
+	o.s[0].last_id += 1
+	o.s[0].shapes = n+1
+	for k in 0..KEY { o.keys[n*KEY+k] = key[k] }
+	o.shapes[n] = AoShape { id: o.s[0].last_id, seen: o.s[0].epoch, next: -1, start }
+	_link(o, n)
+	return o.s[0].last_id
+}
+
+// A shape that comes back later gets a new number, so that nothing old is taken for it.
+fn _tidy(o: Capture) {
+	let n = o.s[0].shapes
+	var kept = 0
+	for i in 0..n {
+		if o.s[0].epoch-o.shapes[i].seen>_STAY { continue }
+		if kept!=i {
+			o.shapes[kept] = o.shapes[i]
+			for k in 0..KEY { o.keys[kept*KEY+k] = o.keys[i*KEY+k] }
+		}
+		kept += 1
+	}
+	if kept==n { return }
+	o.s[0].shapes = kept
+	relink(o)
+}
+
+// Also when the table of starts has grown.
+fn relink(o: Capture) {
+	for i in 0..len(o.starts) { o.starts[i] = 0 }
+	for i in 0..o.s[0].shapes {
+		o.shapes[i].start = _start(o, o.keys, i*KEY)
+		_link(o, i)
+	}
+}
+
+fn begin(o: Capture, fence: long) {
+	o.s[0].fence = fence
+	o.s[0].epoch += 1
+	o.s[0].active = true
+	_tidy(o)
+}
+
+fn forget_all(o: Capture) {
+	o.s[0].shapes = 0
+	relink(o)
+	for i in 0..len(o.steady) { o.steady[i].world = 0 }
+	for i in 0..len(o.moving) { o.moving[i].world = 0 }
+}
+
+// Who is drawn: a table with free places (0), at least half of them.
+
+fn note(ids: [u64], id: u64) -> bool {
+	var i = unchecked(int(((id*11400714819323198485)>>33)&2147483647))%len(ids)
+	while ids[i]!=0 {
+		if ids[i]==id { return false }
+		i = i+1==len(ids) ? 0 : i+1
+	}
+	ids[i] = id
+	return true
+}
+
+fn noted(ids: [u64], id: u64) -> bool {
+	if id==0||len(ids)==0 { return false }
+	var i = unchecked(int(((id*11400714819323198485)>>33)&2147483647))%len(ids)
+	while ids[i]!=0 {
+		if ids[i]==id { return true }
+		i = i+1==len(ids) ? 0 : i+1
+	}
+	return false
+}
+
+// Things
+
+// RtSourceItem and what C knows about it.
+@c value struct AoDrawn {
+	owner, owner_revision, part, person: u64
+	vertices, indices: u32 // buffers
+	vertex_at, index_at: long
+	stride, points, corners: u32
+	mask: u8
+	node: int
+	floats, words, solid, lost, bends, boxed: bool
+	model, rigid, posed_box: bool // of a model; its box is right; the card knows the box of the pose
+	job: bool
+	job_source: u32
+	job_at: long
+	job_points, job_moved: u32
+	box: ao_ranges.AoBox
+	world: mat4
+	look: AoMatter
+}
+
+const _MASK_OPAQUE = 1
+const _MASK_HOLES = 4
+const _MASK_THROUGH = 2
+const _POINT: long = 60 // bytes of a point of a model
+
+fn _float(x: f32) -> u64 = u64(gpu.bits(x))
+
+// `texels` are in the pictures of holes, `other`: it is another card than at the beginning.
+fn add(o: Capture, g: gpu.Gpu, d: AoDrawn, h: ao_build.AoHoles, texels: long, other: bool) -> bool {
+	if !o.s[0].active||o.s[0].sealed||o.s[0].failed { return false }
+	let through = ao_build.fractional(h)
+	let mask = h.enabled ? (through ? _MASK_THROUGH : _MASK_HOLES) : _MASK_OPAQUE
+	let stride = long(d.stride)
+	let corners = long(d.corners)
+	let at = o.s[0].things
+	if other||gpu.fence(g)!=o.s[0].fence||o.s[0].fence<=gpu.done_fence(g)||d.model&&(d.owner==0||d.owner_revision==0||d.part==0)||
+		int(d.mask)!=mask||d.solid==h.enabled||d.lost||through&&!o.r.about.through||
+		h.enabled&&(!d.model||texels==0||!ao_build.holes_good(h, texels, stride/4))||!d.words||!d.floats||corners==0||corners%3!=0||at>=long(o.r.most) {
+		return _refused(o, _BAD_SOURCE)
+	}
+	if d.bends&&(!d.model||!d.job||long(d.job_moved)==0||long(d.job_points)==0) { return _refused(o, _BAD_POSE) }
+	let source = d.bends ? d.job_source : d.vertices
+	let source_at = d.bends ? d.job_at : d.vertex_at
+	let points = d.bends ? long(d.job_points) : long(d.points)
+	if !_readable(g, source, d.indices, source_at, points, stride, d.index_at, corners) { return _refused(o, _BAD_BUFFER) }
+	if d.bends {
+		let bytes = points*_POINT
+		let moved = long(d.job_moved)
+		if o.n[0].pose_bytes>o.r.pose_bytes||bytes>o.r.pose_bytes-o.n[0].pose_bytes||o.n[0].pose_points>o.r.pose_points||moved>o.r.pose_points-o.n[0].pose_points {
+			return _refused(o, _POSE_ROOM)
+		}
+		o.n[0].pose_bytes += bytes
+		o.n[0].pose_points += moved
+	}
+	if ao_covers.place(d.world, o.r.origin).good==0 { return _refused(o, _BAD_PLACE) }
+	// A thing that bends has a shape of its own in each draw. The others share one if all that makes it is the same.
+	let key: [u64] = array(KEY, 0)
+	key[0] = o.r.world
+	key[1] = d.model ? 1 : 2
+	key[2] = d.owner
+	key[3] = d.model ? d.owner_revision : 0
+	key[4] = d.part
+	key[5] = u64(source)
+	key[6] = u64(d.indices)
+	key[7] = u64(source_at)
+	key[8] = u64(d.index_at)
+	key[9] = (u64(stride)<<32)|u64(points)
+	key[10] = u64(corners)
+	if d.bends {
+		key[11] = d.person
+		key[12] = u64(o.s[0].draws)
+		key[13] = u64(d.node<0 ? long(d.node)+4294967296 : long(d.node))+1
+	}
+	if h.enabled {
+		let words = [u64(h.first), u64(h.width), u64(h.height), u64(h.uv_word), u64(h.alpha_word), u64(h.flags), _float(h.u.x), _float(h.u.y), _float(h.u.z),
+			_float(h.v.x), _float(h.v.y), _float(h.v.z), _float(h.factor), _float(h.edge), _float(h.uv_error), _float(h.alpha_error)]
+		key[14] = 1
+		for i in 0..len(words) { key[15+i] = words[i] }
+	}
+	let id = _identity(o, key)
+	if id==0 { return _refused(o, _WHO) }
+	let plain = d.model&&!d.bends&&!h.enabled
+	var box = ao_ranges.AoBoxFound { box: d.box, good: false }
+	if o.r.moving&&d.rigid&&plain&&d.boxed { box = ao_ranges.moved_box(d.world, d.box, o.r.halo) }
+	o.things[at] = AoThing {
+		id: u64(id), revision: u64(d.bends||!d.model ? o.s[0].epoch : 1), order: d.model ? 1 : 0, world: d.world, look: d.look, box: box.box, corners: d.corners,
+		boxed: box.good, bends: o.r.bent&&d.posed_box&&d.model&&d.bends&&!h.enabled, solid: o.r.hardware&&plain&&d.rigid&&d.look.model!=0, holes: h.enabled,
+		posed: d.bends
+	}
+	o.s[0].things = at+1
+	o.n[0].things = at+1
+	if d.bends { o.n[0].bent += 1 }
+	if h.enabled { o.n[0].holes += 1 }
+	if through { o.n[0].through += 1 }
+	return true
+}
+
+fn _readable(g: gpu.Gpu, vertices, indices: u32, at, points, stride, index_at, corners: long) -> bool {
+	if vertices==0||indices==0||points==0||stride<12||stride%4!=0||at%4!=0||index_at%4!=0 { return false }
+	if let v = gpu.buffer_info(g, int(vertices)) {
+		if let i = gpu.buffer_info(g, int(indices)) {
+			if int(gpu.fact(g, gpu.BACKEND))!=gpu.METAL&&!(v.storage&&i.storage) { return false }
+			return at<=v.bytes&&points<=(v.bytes-at)/stride&&index_at<=i.bytes&&corners*4<=i.bytes-index_at
+		}
+	}
+	return false
+}
+
+// The scene
+
+// Three numbers of 21 bits, bit by bit.
+fn _spread(v: long) -> u64 {
+	var x = u64(v)
+	x = (x|(x<<32))&8725724278095871
+	x = (x|(x<<16))&8725728556220671
+	x = (x|(x<<8))&1157144660301377551
+	x = (x|(x<<4))&1207822528635744451
+	return (x|(x<<2))&1317624576693539401
+}
+
+fn _cell(x, origin: f32) -> long = long(min(max(floor(f64(x)-f64(origin)), -1048576.0), 1048575.0)+1048576.0)
+
+// Only an order that keeps near things together. Boxes say what a ray meets.
+fn _curve(m: mat4, origin: vec3) -> u64 = _spread(_cell(m[3].x, origin.x))|(_spread(_cell(m[3].y, origin.y))<<1)|(_spread(_cell(m[3].z, origin.z))<<2)
+
+// Each shape once (`first`: a thing that has it) and every copy. Gives the number of shapes, 0 if there is no scene.
+fn lay_out(o: Capture, g: gpu.Gpu, token: u64, other: bool, shapes: [ao_regions.AoWish], copies: [ao_regions.AoCopy]) -> int {
+	if !o.s[0].active||o.s[0].sealed||o.s[0].failed { return 0 }
+	o.s[0].sealed = true
+	let fence = gpu.fence(g)
+	if token==0||token!=o.r.about.token||other||!gpu.healthy(g)||fence==0||fence!=o.s[0].fence||fence<=gpu.done_fence(g) {
+		refuse(o, _LATE)
+		return 0
+	}
+	let count = o.s[0].things
+	if count==0 {
+		refuse(o, _NOTHING)
+		return 0
+	}
+	var nodes = 2*long(count)-1
+	var triangles: long = 0
+	if long(count)>long(o.r.places)||nodes>long(o.r.nodes) {
+		refuse(o, _ROOM)
+		return 0
+	}
+	var made = 0
+	let place_of: {u64: int} = {}
+	for i in 0..count {
+		let id = o.things[i].id
+		let n = long(o.things[i].corners)/3
+		let k = get(place_of, id, -1)
+		if k>=0 {
+			if shapes[k].revision!=o.things[i].revision||long(shapes[k].triangles)!=n {
+				refuse(o, _WHO)
+				return 0
+			}
+		} else {
+			let tree = ao_build.tree_of(n)
+			triangles += n
+			nodes += tree.nodes
+			if tree.triangles==0||triangles>long(o.r.triangles)||nodes>long(o.r.nodes) {
+				refuse(o, _ROOM)
+				return 0
+			}
+			place_of[id] = made
+			shapes[made] = ao_regions.AoWish { id, revision: o.things[i].revision, key: 0, order: o.things[i].order, triangles: int(n), first: i, count: 1, none: 0 }
+			made += 1
+		}
+		copies[i] = ao_regions.AoCopy { id: u64(i)+1, part: id, key: _curve(o.things[i].world, o.r.origin), world: o.things[i].world }
+	}
+	return made
+}
+
+// What was there before
+
+fn _same_look(a, b: AoMatter) -> bool {
+	return a.model==b.model&&a.owner==b.owner&&a.revision==b.revision&&a.material==b.material&&a.normals==b.normals&&a.rough==b.rough
+}
+
+fn _same_world(a, b: mat4) -> bool {
+	for c in 0..4 {
+		if a[c].x!=b[c].x||a[c].y!=b[c].y||a[c].z!=b[c].z||a[c].w!=b[c].w { return false }
+	}
+	return true
+}
+
+fn _same_point(a, b: vec3) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z
+
+fn _same_rules(a, b: AoBefore) -> bool {
+	return _same_point(a.origin, b.origin)&&a.visits==b.visits&&a.halo==b.halo&&a.on_card==b.on_card&&a.numbers.x==b.numbers.x&&a.numbers.y==b.numbers.y&&
+		a.numbers.z==b.numbers.z&&a.numbers.w==b.numbers.w
+}
+
+fn _past(o: Capture, token: long) -> AoBefore {
+	let c = o.r.about
+	return AoBefore {
+		world: o.r.world, revision: token, last: token, seen: o.s[0].epoch, numbers: vec4(c.padding, c.distance, c.inside, c.parallel), origin: o.r.origin,
+		visits: c.visits, halo: 0.0, things: 0, on_card: false
+	}
+}
+
+fn _find(pasts: [AoBefore], world: u64) -> int {
+	for i in 0..len(pasts) {
+		if pasts[i].world==world { return i }
+	}
+	return -1
+}
+
+// A free place, or that of the world that was not seen for the longest time.
+fn _room(pasts: [AoBefore]) -> int {
+	var oldest = 0
+	for i in 0..len(pasts) {
+		if pasts[i].world==0 { return i }
+		if pasts[i].seen<pasts[oldest].seen { oldest = i }
+	}
+	return oldest
+}
+
+fn _closed(o: Capture) -> bool = !o.r.region.on&&!o.r.own_sources&&!o.r.others&&!o.r.about.holes&&long(o.n[0].left_out)==0&&o.s[0].things>0
+
+fn _plain(t: AoThing) -> bool = t.order==1&&t.revision==1&&!t.posed&&!t.holes
+
+// The number of the picture since when nothing at all has changed, 0 if that cannot be told.
+fn steady(o: Capture, token: long) -> long {
+	let count = o.s[0].things
+	var sure = o.r.steady&&_closed(o)
+	if sure {
+		for i in 0..count {
+			if !_plain(o.things[i])||o.things[i].look.model==0 {
+				sure = false
+				break
+			}
+		}
+	}
+	if !sure {
+		_forget_world(o.steady, o.r.world)
+		return 0
+	}
+	var now = _past(o, token)
+	now.things = count
+	var at = _find(o.steady, o.r.world)
+	var same = false
+	if at>=0 {
+		let old = o.steady[at]
+		same = old.revision!=0&&token>old.last&&_same_rules(old, now)&&old.things==count
+		if same {
+			let from = at*PAST_THINGS
+			for i in 0..count {
+				if o.steady_things[from+i].id!=o.things[i].id||!_same_world(o.steady_things[from+i].world, o.things[i].world)||
+					!_same_look(o.steady_things[from+i].look, o.things[i].look) {
+					same = false
+					break
+				}
+			}
+		}
+		if same { now.revision = old.revision }
+	} else { at = _room(o.steady) }
+	o.steady[at] = now
+	if !same {
+		let from = at*PAST_THINGS
+		for i in 0..count {
+			o.steady_things[from+i] = AoBeforeThing { id: o.things[i].id, world: o.things[i].world, look: o.things[i].look, box: o.things[i].box, changes: false }
+		}
+	}
+	o.n[0].steady = u64(now.revision)
+	o.n[0].steady_same = same
+	return now.revision
+}
+
+// HybridAoReactiveHistory without its boxes.
+@c value struct AoChange {
+	world, revision, sequence, before: u64
+	halo: f32
+	count: u32
+	on_card: bool
+	poses: u32
+}
+
+fn no_moved() -> AoChange = AoChange { world: 0, revision: 0, sequence: 0, before: 0, halo: 0.0, count: 0, on_card: false, poses: 0 }
+
+fn moved_good(m: AoChange, boxes: [ao_ranges.AoBox]) -> bool {
+	let count = long(m.count)
+	let poses = long(m.poses)
+	if m.world==0 { return m.revision==0&&m.sequence==0&&m.before==0&&m.halo==0.0&&count==0&&!m.on_card&&poses==0 }
+	if m.revision==0||m.sequence==0||m.revision>m.sequence||!(m.halo>0.0&&m.halo<=1024.0)||count>len(boxes)||poses>POSES||!m.on_card&&poses!=0 { return false }
+	if m.before!=0 {
+		if m.before!=m.sequence-1||m.revision>m.before { return false }
+	} else if m.revision!=m.sequence||count!=0 { return false }
+	for i in 0..int(count) {
+		if !ao_ranges.box_good(boxes[i], 2000000.0) { return false }
+	}
+	return true
+}
+
+fn joined(a, b: ao_ranges.AoBox) -> ao_ranges.AoBox = ao_ranges.AoBox { low: min(a.low, b.low), high: max(a.high, b.high) }
+
+// Never leaves a box out: one that has no place makes the last one larger. Gives the count.
+fn put_box(boxes: [ao_ranges.AoBox], count: int, b: ao_ranges.AoBox) -> int {
+	if count<len(boxes) {
+		boxes[count] = b
+		return count+1
+	}
+	boxes[count-1] = joined(boxes[count-1], b)
+	return count
+}
+
+fn _same_box(a, b: ao_ranges.AoBox) -> bool = _same_point(a.low, b.low)&&_same_point(a.high, b.high)
+
+fn _same_thing(a, b: AoBeforeThing) -> bool {
+	return a.id==b.id&&_same_world(a.world, b.world)&&_same_look(a.look, b.look)&&_same_box(a.box, b.box)&&!a.changes&&!b.changes
+}
+
+// Where things have moved, appeared or gone since the picture before, as boxes that hold all that they can darken. The world is 0 if that cannot be told.
+fn moving(o: Capture, token: long, boxes: [ao_ranges.AoBox], poses: [u64]) -> AoChange {
+	let count = o.s[0].things
+	var sure = o.r.moving&&_closed(o)
+	var bent = 0
+	let things: [AoBeforeThing] = []
+	if sure {
+		for i in 0..count {
+			let t = o.things[i]
+			if t.bends&&t.posed&&!t.holes {
+				// The card finds its box from the number of the copy.
+				if bent>=POSES {
+					sure = false
+					break
+				}
+				poses[bent] = u64(i)+1
+				bent += 1
+				continue
+			}
+			if !t.boxed||!_plain(t) {
+				sure = false
+				break
+			}
+			push(things, AoBeforeThing { id: t.id, world: t.world, look: t.look, box: t.box, changes: t.look.model==0 })
+		}
+	}
+	if !sure {
+		_forget_world(o.moving, o.r.world)
+		return no_moved()
+	}
+	var now = _past(o, token)
+	now.halo = o.r.halo
+	now.on_card = o.r.bent
+	now.things = len(things)
+	var out = AoChange { world: o.r.world, revision: u64(token), sequence: u64(token), before: 0, halo: now.halo, count: 0, on_card: now.on_card, poses: bent }
+	var at = _find(o.moving, o.r.world)
+	var found = 0
+	if at>=0 {
+		let old = o.moving[at]
+		let from = at*PAST_THINGS
+		if old.revision!=0&&token==old.last+1&&_same_rules(old, now) {
+			now.revision = old.revision
+			out.revision = u64(old.revision)
+			out.before = u64(old.last)
+			let common = min(old.things, now.things)
+			for i in 0..common {
+				if !_same_thing(o.moving_things[from+i], things[i]) { found = put_box(boxes, found, joined(o.moving_things[from+i].box, things[i].box)) }
+			}
+			for i in common..old.things { found = put_box(boxes, found, o.moving_things[from+i].box) }
+			for i in common..now.things { found = put_box(boxes, found, things[i].box) }
+		}
+	} else { at = _room(o.moving) }
+	out.count = found
+	if !moved_good(out, boxes) {
+		o.moving[at].world = 0
+		return no_moved()
+	}
+	o.moving[at] = now
+	let from = at*PAST_THINGS
+	for i in 0..now.things { o.moving_things[from+i] = things[i] }
+	o.n[0].moving = out.revision
+	o.n[0].boxes = out.count
+	o.n[0].poses = out.poses
+	return out
+}
+
+fn all_solid(o: Capture) -> bool {
+	if !o.r.hardware||!_closed(o) { return false }
+	for i in 0..o.s[0].things {
+		if !o.things[i].solid { return false }
+	}
+	return true
+}
+
+test "people that are drawn" {
+	let ids: [u64] = array(8, 0)
+	assert note(ids, 5)&&note(ids, 13)&&!note(ids, 5)&&noted(ids, 13)&&!noted(ids, 6)&&!noted(ids, 0)
+}

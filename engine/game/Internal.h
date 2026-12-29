@@ -19,8 +19,6 @@ inline bool hasNativeCooldowns(const World& world) {
 }
 // Declared access of GameCore's tick systems by system name (GameCoreAccess.cpp); throws for an unknown name.
 SystemAccess coreSystemAccess(const std::string& name);
-void sysFields(Simulation& sim);
-void sysTargeting(Simulation& sim);
 // Characters of a shared match among units (SharedMatch.cpp); called only when the host systems have characters.
 void setupSharedCharacters(Simulation& sim, const Json& rules);
 void sysSharedBodies(Simulation& sim);       // before the host's systems
@@ -28,35 +26,8 @@ void sysSharedCharacters(Simulation& sim);   // right after them
 void sysSharedDamage(Simulation& sim);       // before "death"
 SystemAccess sharedAccess(const GameCore& core, const char* name);
 // False when the host's own walls stand between a unit and the character `target`; true for any other target.
-bool characterInSight(Simulation& sim, Vec3 from, Entity target);
-void sysWeapons(Simulation& sim);
-void sysProjectiles(Simulation& sim);
-void sysAbilities(Simulation& sim);
-void sysDeath(Simulation& sim);
-void sysProjectilePrograms(Simulation& sim, const std::vector<Entity>& projectiles);
-void sysMovement(Simulation& sim);
-void sysMech(Simulation& sim);
-void sysFidelity(Simulation& sim);
-void sysOriginals(Simulation& sim);
-void sysModes(Simulation& sim);
-void sysEconomy(Simulation& sim);
-void sysProduction(Simulation& sim);
-void sysGarrison(Simulation& sim);
-void sysSettlers(Simulation& sim);
-void sysDungeon(Simulation& sim);
-void sysSendGroups(Simulation& sim);
-void sysConstruction(Simulation& sim);
-void sysNeutrals(Simulation& sim);
-void sysOrders(Simulation& sim);
-void sysEffects(Simulation& sim);
-void sysLanes(Simulation& sim);
-void sysRoutes(Simulation& sim);
-void sysCreep(Simulation& sim);
-void sysTransit(Simulation& sim);
 void sysMatchStats(Simulation& sim, bool pointStats);
-void sysCapture(Simulation& sim);
 void sysVision(Simulation& sim);
-void updateFogMemory(Simulation& sim, const Rules& rules, const GameCore& queries);
 uint8_t matchTeam(Simulation& sim, uint8_t player);
 int mapRegionAt(const GameState& state, Vec3 point);
 // Legacy ABI v2 offers and replay must agree on the installed ECS declaration.

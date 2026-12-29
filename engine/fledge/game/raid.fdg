@@ -1,0 +1,1355 @@
+use game/chance
+use game/command
+use game/components
+use game/events
+use game/game
+use game/game_core
+use game/game_data
+use game/helpers
+use game/json_values
+use game/mech
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/raid_data
+use game/raid_queries
+use game/script
+use game/sides
+use game/simulation
+use game/vec
+
+fn no_raid() -> raid_data.RaidRules = raid_data.raid_rules_with([], [], [], [], [], raid_data.raid_point_def_with("", [], ""), [], [])
+const RAID_CALL = 1
+const RAID_ABANDON = 2
+
+enum RaidStatus { Waiting, InRaid, Extracted, Dead, TimedOut, Abandoned, Failed }
+
+fn ordinal_raid_status(x: RaidStatus) -> int {
+	return match x {
+		Waiting => 0
+		InRaid => 1
+		Extracted => 2
+		Dead => 3
+		TimedOut => 4
+		Abandoned => 5
+		Failed => 6
+	}
+}
+
+fn raid_status_of(n: int) -> RaidStatus {
+	if n==1 { return RaidStatus.InRaid }
+	if n==2 { return RaidStatus.Extracted }
+	if n==3 { return RaidStatus.Dead }
+	if n==4 { return RaidStatus.TimedOut }
+	if n==5 { return RaidStatus.Abandoned }
+	if n==6 { return RaidStatus.Failed }
+	return RaidStatus.Waiting
+}
+
+struct Done {
+	e: pools.Entity
+	user: int
+	type_: int
+	pos: vec.V3
+	by: pools.Entity
+}
+
+enum RaidChannelEv { Start, Interrupted, Done }
+
+fn ordinal_raid_channel_ev(x: RaidChannelEv) -> int {
+	return match x {
+		Start => 0
+		Interrupted => 1
+		Done => 2
+	}
+}
+
+fn raid_channel_ev_of(n: int) -> RaidChannelEv {
+	if n==1 { return RaidChannelEv.Interrupted }
+	if n==2 { return RaidChannelEv.Done }
+	return RaidChannelEv.Start
+}
+
+@c value struct RaidUse {
+	user: u8
+	progress: num.Num
+	done: int
+	ready_at: u32
+}
+
+struct RaidPlayer {
+	slot: int
+	team: int
+	status: int
+	end_tick: long
+	point: int
+	killer: int
+	kills: int
+	had_raider: bool
+	secured: [pairs.Pair[int, int]]
+	lost: [pairs.Pair[int, int]]
+	carried_res: [num.Num]
+	secured_res: [num.Num]
+	obj_progress: [int]
+	obj_done: [u8]
+	hp_sum: num.Num
+	hit: bool
+	receipt: str
+}
+
+enum RaidPointPhase { Locked, Sleep, Inbound, Open, Departing }
+
+fn ordinal_raid_point_phase(x: RaidPointPhase) -> int {
+	return match x {
+		Locked => 0
+		Sleep => 1
+		Inbound => 2
+		Open => 3
+		Departing => 4
+	}
+}
+
+fn raid_point_phase_of(n: int) -> RaidPointPhase {
+	if n==1 { return RaidPointPhase.Sleep }
+	if n==2 { return RaidPointPhase.Inbound }
+	if n==3 { return RaidPointPhase.Open }
+	if n==4 { return RaidPointPhase.Departing }
+	return RaidPointPhase.Locked
+}
+
+struct RaidPointState {
+	phase: int
+	until: long
+	fill: num.Num
+	used: int
+	caller: int
+	x: num.Num
+	z: num.Num
+}
+
+struct RaidChannel {
+	player: int
+	point: int
+	progress: num.Num
+}
+
+enum RaidPhase { Briefing, Running, Over }
+
+fn ordinal_raid_phase(x: RaidPhase) -> int {
+	return match x {
+		Briefing => 0
+		Running => 1
+		Over => 2
+	}
+}
+
+fn raid_phase_of(n: int) -> RaidPhase {
+	if n==1 { return RaidPhase.Running }
+	if n==2 { return RaidPhase.Over }
+	return RaidPhase.Briefing
+}
+
+struct RaidStore {
+	phase: int
+	phase_tick: long
+	end_tick: long
+	winner_team: int
+	points: [RaidPointState]
+	channels: [RaidChannel]
+	match_id: u64
+}
+
+fn new_raid_use() -> RaidUse {
+	return RaidUse {
+		user: 0,
+		progress: num.zero(),
+		done: 0,
+		ready_at: 0
+	}
+}
+
+fn clone_raid_channel(x: RaidChannel) -> RaidChannel = RaidChannel { player: x.player, point: x.point, progress: x.progress }
+
+fn become_raid_channel(x, from: RaidChannel) {
+	x.player = from.player
+	x.point = from.point
+	x.progress = from.progress
+}
+
+fn new_raid_player() -> RaidPlayer {
+	return RaidPlayer {
+		slot: 0,
+		team: 0,
+		status: 0,
+		end_tick: 0,
+		point: -1,
+		killer: 0,
+		kills: 0,
+		had_raider: false,
+		secured: [],
+		lost: [],
+		carried_res: [],
+		secured_res: [],
+		obj_progress: [],
+		obj_done: [],
+		hp_sum: num.zero(),
+		hit: false,
+		receipt: ""
+	}
+}
+
+fn add_sorted(v: [pairs.Pair[int, int]], item: int, n: int) {
+	let it = pairs.lower_by(v, item, (a, k) => a.a<k)
+	if !(it==len(v))&&v[it].a==item {
+		v[it].b += n
+	} else {
+		insert(v, it, pairs.Pair { a: item, b: n })
+	}
+}
+
+fn tick_defend(g: game.Game, k: int) {
+	let rd = rules_of__raid(g)
+	let o = rd.objectives[k]
+	for at_p in sides.having(g, g.raid_player) {
+		let p = sides.of(g, g.raid_player, at_p)
+		if p.status!=ordinal_raid_status(RaidStatus.InRaid)||p.obj_done[k]!=0 {
+			continue
+		}
+		let alive = defenders(g, p.slot, o.type_)
+		if alive>p.obj_progress[k] {
+			p.obj_progress[k] = min(alive, o.count_)
+		}
+		if p.obj_progress[k]<o.count_||alive>=o.count_ {
+			continue
+		}
+		p.obj_done[k] = 2
+		events.emit(g, simulation.sim_event_with(components.EV_RAID_OBJECTIVE, p.slot, pools.nobody(), pools.nobody(), k|(2<<16), vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+		raid_resolve(g, p.slot, RaidStatus.Failed)
+	}
+}
+
+// Defend objectives: progress = the most defended units (own or allied, alive) seen at once; once `count` were there,
+// fewer than `count` fails the raid for that player (status "failed", objective "lost"). Extracting with them alive
+// completes it (raidResolve).
+fn defenders(g: game.Game, player: int, type_: int) -> int {
+	let n: [int] = [0]
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		if g.unit.data[i].type_==type_&&g.unit.data[i].hp>num.zero()&&(g.unit.data[i].flags&components.UNIT_OFF_MAP)==0&&!game_core.hostile(g, player, g.owner.data[o].player) {
+			n[0] += 1
+		}
+	}
+	return n[0]
+}
+
+fn tick_objectives(g: game.Game) {
+	let rd = rules_of__raid(g)
+	for k in 0..len(rd.objectives) {
+		let o = rd.objectives[k]
+		if o.kind==raid_data.RaidObjKind.Defend {
+			tick_defend(g, k)
+			continue
+		}
+		if o.kind!=raid_data.RaidObjKind.Reach&&o.kind!=raid_data.RaidObjKind.Collect {
+			continue
+		}
+		for at_p in sides.having(g, g.raid_player) {
+			let p = sides.of(g, g.raid_player, at_p)
+			if p.status!=ordinal_raid_status(RaidStatus.InRaid)||p.obj_done[k]!=0 {
+				continue
+			}
+			var have = 0
+			for e in raid_queries.raiders_of(g, p.slot) {
+				if o.kind==raid_data.RaidObjKind.Reach {
+					if within(g.transform.data[pools.row(g.transform, e)].pos, o.x, o.z, o.radius) {
+						have = o.count_
+					}
+					continue
+				}
+				let bag = pools.find(g.item_bag, e)
+				if bag!=none {
+					for it in pairs.the(bag).items {
+						have += it==o.item ? 1 : 0
+					}
+				}
+			}
+			if o.kind==raid_data.RaidObjKind.Collect {
+				for row in p.secured {
+					if row.a==o.item {
+						have += row.b
+					}
+				}
+			}
+			if have>p.obj_progress[k] {
+				raid_progress(g, p.slot, k, have-p.obj_progress[k])
+			}
+		}
+	}
+}
+
+fn tick_pickup(g: game.Game) {
+	let rd = rules_of__raid(g)
+	if rd.pickup_radius<=num.zero() {
+		return
+	}
+	let ms = game_core.state(g).mech
+	if len(ms.ground_items)==0 {
+		return
+	}
+	for at_p in sides.having(g, g.raid_player) {
+		let p = sides.of(g, g.raid_player, at_p)
+		if p.status!=ordinal_raid_status(RaidStatus.InRaid) {
+			continue
+		}
+		for e in raid_queries.raiders_of(g, p.slot) {
+			let bag = pools.find(g.item_bag, e)
+			if bag==none {
+				continue
+			}
+			let slot = pairs.place(pairs.the(bag).items, -1)
+			if slot==len(pairs.the(bag).items) {
+				continue
+			}
+			let at = g.transform.data[pools.row(g.transform, e)].pos
+			var best = len(ms.ground_items)
+			var bd = num.zero()
+			for i in 0..len(ms.ground_items) {
+				let d = helpers.dist2_d(ms.ground_items[i].pos, at)
+				if d<=rd.pickup_radius&&(best==len(ms.ground_items)||d<bd) {
+					best = i
+					bd = d
+				}
+			}
+			if best==len(ms.ground_items) {
+				continue
+			}
+			let si = slot-0
+			pairs.the(bag).items[si] = ms.ground_items[best].item
+			pairs.the(bag).charges[si] = ms.ground_items[best].charges
+			events.emit(g, simulation.sim_event_with(components.EV_ITEM, p.slot, e, pools.nobody(), ms.ground_items[best].item, at))
+			remove(ms.ground_items, best)
+			if len(ms.ground_items)==0 {
+				return
+			}
+		}
+	}
+}
+
+// ---------------------------------------------------------------- interactables (hold to use)
+fn tick_interact(g: game.Game) {
+	let rd = rules_of__raid(g)
+	if !rd.any_interact {
+		return
+	}
+	let now = g.tick
+	let rules = game_core.rules(g)
+	let done: [Done] = []
+	let users: [pairs.Pair[int, pools.Entity]] = []
+	// per raid player: its raider in range
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let t = pools.row_at(g.transform, e.index)
+		if t<0 { continue }
+		if g.unit.data[i].type_>=len(rd.interact)||!rd.interact[g.unit.data[i].type_].on||g.unit.data[i].hp<=num.zero() {
+			continue
+		}
+		let d = rd.interact[g.unit.data[i].type_]
+		var use_ = pools.row(g.raid_use, e)
+		if use_>=0&&d.uses>0&&g.raid_use.data[use_].done>=d.uses {
+			continue
+		}
+		// spent (kept: consume false)
+		pairs.clear(users)
+		let reach = d.range_+rules.types[g.unit.data[i].type_].radius
+		for at_p in sides.having(g, g.raid_player) {
+			let p = sides.of(g, g.raid_player, at_p)
+			if p.status!=ordinal_raid_status(RaidStatus.InRaid) {
+				continue
+			}
+			for r in raid_queries.raiders_of(g, p.slot) {
+				if within(g.transform.data[pools.row(g.transform, r)].pos, g.transform.data[t].pos.x, g.transform.data[t].pos.z, reach+rules.types[g.unit.data[pools.row(g.unit, r)].type_].radius) {
+					push(users, pairs.Pair { a: p.slot, b: r })
+					break
+				}
+			}
+		}
+		if len(users)==0||d.single&&len(users)>1 {
+			if use_>=0&&g.raid_use.data[use_].progress>num.zero()&&(d.leave==raid_data.RaidLeave.Reset||len(users)>1) {
+				events.emit(g, simulation.sim_event_with(components.EV_RAID_INTERACT, g.raid_use.data[use_].user, pools.nobody(), e, g.unit.data[i].type_|(ordinal_raid_channel_ev(RaidChannelEv.Interrupted)<<16), g.transform.data[t].pos))
+				g.raid_use.data[use_].progress = num.zero()
+			}
+			continue
+		}
+		if use_<0 {
+			use_ = pools.put(g.raid_use, e, new_raid_use())
+		}
+		if now<g.raid_use.data[use_].ready_at {
+			continue
+		}
+		// the current user keeps it while in range; else the lowest slot
+		var cur = pairs.place_where(users, x => x.a==g.raid_use.data[use_].user)
+		if cur==len(users) {
+			cur = 0
+			g.raid_use.data[use_].user = users[cur].a
+			g.raid_use.data[use_].progress = num.zero()
+		}
+		let p = sides.maybe(g, g.raid_player, users[cur].a)
+		if d.interrupt_on_damage&&pairs.the(p).hit {
+			if g.raid_use.data[use_].progress>num.zero() {
+				events.emit(g, simulation.sim_event_with(components.EV_RAID_INTERACT, pairs.the(p).slot, users[cur].b, e, g.unit.data[i].type_|(ordinal_raid_channel_ev(RaidChannelEv.Interrupted)<<16), g.transform.data[t].pos))
+			}
+			g.raid_use.data[use_].progress = num.zero()
+			continue
+		}
+		if g.raid_use.data[use_].progress==num.zero() {
+			events.emit(g, simulation.sim_event_with(components.EV_RAID_INTERACT, pairs.the(p).slot, users[cur].b, e, g.unit.data[i].type_|(ordinal_raid_channel_ev(RaidChannelEv.Start)<<16), g.transform.data[t].pos))
+		}
+		g.raid_use.data[use_].progress += g.dt
+		if g.raid_use.data[use_].progress<d.hold {
+			continue
+		}
+		g.raid_use.data[use_].progress = num.zero()
+		g.raid_use.data[use_].done += 1
+		g.raid_use.data[use_].ready_at = now+ticks_of__raid(d.cooldown, outside.simulation_tick_rate(g))
+		push(done, Done { e: e, user: pairs.the(p).slot, type_: g.unit.data[i].type_, pos: g.transform.data[t].pos, by: users[cur].b })
+	}
+	// effects after the loop (loot, objectives, Lua, removal)
+	for d in done {
+		let def = rd.interact[d.type_]
+		events.emit(g, simulation.sim_event_with(components.EV_RAID_INTERACT, d.user, d.by, d.e, d.type_|(ordinal_raid_channel_ev(RaidChannelEv.Done)<<16), d.pos))
+		if def.loot>=0 {
+			raid_spawn_loot(g, def.loot, d.pos, d.user)
+		}
+		if !(def.objective=="") {
+			raid_progress(g, d.user, raid_queries.find_objective(rd, def.objective), 1)
+		}
+		for k in 0..len(rd.objectives) {
+			let o = rd.objectives[k]
+			if o.kind==raid_data.RaidObjKind.Interact&&o.type_==d.type_&&o.id!=def.objective {
+				raid_progress(g, d.user, k, 1)
+			}
+		}
+		if !(def.fn_=="")&&game_core.scripts(g)!=none {
+			let args_ = outside.json_object()
+			outside.json_json_set(args_, "target", outside.json_number(long(pools.packed(d.e))))
+			outside.script_engine_call_action(g, pairs.the(game_core.scripts(g)), def.fn_, args_, d.user, d.by, d.pos, "raid")
+		}
+		let it = pools.row(g.raid_use, d.e)
+		if def.consume&&def.uses>0&&it>=0&&g.raid_use.data[it].done>=def.uses&&pools.alive(g.living, d.e) {
+			let u = pools.row(g.unit, d.e)
+			g.unit.data[u].hp = num.zero()
+			g.unit.data[u].flags = g.unit.data[u].flags|components.UNIT_SILENT
+		}
+	}
+	// objects that are gone took their RaidUse with them
+}
+
+fn secure_carried(g: game.Game, p: RaidPlayer) {
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		if g.owner.data[o].player!=p.slot||g.unit.data[i].hp<=num.zero() {
+			continue
+		}
+		let bag = pools.find(g.item_bag, e)
+		if bag!=none {
+			for i2 in 0..len(pairs.the(bag).items) {
+				if pairs.the(bag).items[i2]>=0 {
+					add_sorted(p.secured, pairs.the(bag).items[i2], 1)
+					pairs.the(bag).items[i2] = -1
+				}
+			}
+		}
+	}
+	for r in 0..len(p.carried_res) {
+		p.secured_res[r] += p.carried_res[r]
+		p.carried_res[r] = num.zero()
+	}
+}
+
+fn _vetoed(g: game.Game, se: script.ScriptEngine?, rd: raid_data.RaidRules, player: int, i: int) -> bool {
+	if se==none {
+		return false
+	}
+	let d = rd.points[i]
+	if !(d.fn_=="")&&!outside.script_engine_allow_named(g, pairs.the(se), d.fn_, player, d.id) {
+		return true
+	}
+	return !outside.script_engine_allow_named(g, pairs.the(se), "raid_can_extract", player, d.id)
+}
+
+fn _contested(g: game.Game, ps: RaidPointState, d: raid_data.RaidPointDef, slot: int) -> bool {
+	for at_q in sides.having(g, g.raid_player) {
+		let q = sides.of(g, g.raid_player, at_q)
+		if q.slot==slot||q.status!=ordinal_raid_status(RaidStatus.InRaid)||!game_core.hostile(g, slot, q.slot) {
+			continue
+		}
+		for e in raid_queries.raiders_of(g, q.slot) {
+			if within(g.transform.data[pools.row(g.transform, e)].pos, ps.x, ps.z, d.radius) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+fn tick_channels(g: game.Game) {
+	let rd = rules_of__raid(g)
+	let st = pairs.the(raid_store(g))
+	let dt = g.dt
+	let se = game_core.scripts(g)
+	for i in 0..len(rd.points) {
+		let d = rd.points[i]
+		let ps = st.points[i]
+		let open = ps.phase==ordinal_raid_point_phase(RaidPointPhase.Open)
+		// who is inside (slot order)
+		let inside: [u8] = []
+		let hostile_in: [u8] = []
+		for at_p in sides.having(g, g.raid_player) {
+			let p = sides.of(g, g.raid_player, at_p)
+			if p.status!=ordinal_raid_status(RaidStatus.InRaid) {
+				continue
+			}
+			var in_ = false
+			for e in raid_queries.raiders_of(g, p.slot) {
+				in_ = (within(g.transform.data[pools.row(g.transform, e)].pos, ps.x, ps.z, d.radius) ? 1 : 0)!=0||in_
+			}
+			if !in_ {
+				continue
+			}
+			if raid_can_use_point(g, p.slot, i) {
+				push(inside, p.slot)
+			}
+		}
+		if d.scope==raid_data.RaidScope.Point {
+			if !open {
+				continue
+			}
+			if len(inside)==0 {
+				if d.leave==raid_data.RaidLeave.Reset {
+					ps.fill = num.zero()
+				}
+				continue
+			}
+			var block = false
+			var reset = false
+			for s in inside {
+				if _contested(g, ps, d, s) {
+					block = (d.contest==raid_data.RaidContest.Block ? 1 : 0)!=0||block
+					reset = (d.contest==raid_data.RaidContest.Reset ? 1 : 0)!=0||reset
+				}
+				if d.interrupt_on_damage&&pairs.the(sides.maybe(g, g.raid_player, s)).hit {
+					reset = true
+				}
+			}
+			if reset {
+				if ps.fill>num.zero() {
+					events.emit(g, simulation.sim_event_with(components.EV_RAID_CHANNEL, inside[0], pools.nobody(), pools.nobody(), i|(ordinal_raid_channel_ev(RaidChannelEv.Interrupted)<<16), vec.V3 { x: ps.x, y: num.zero(), z: ps.z }))
+				}
+				ps.fill = num.zero()
+				continue
+			}
+			if block {
+				continue
+			}
+			if ps.fill==num.zero() {
+				events.emit(g, simulation.sim_event_with(components.EV_RAID_CHANNEL, inside[0], pools.nobody(), pools.nobody(), i|(ordinal_raid_channel_ev(RaidChannelEv.Start)<<16), vec.V3 { x: ps.x, y: num.zero(), z: ps.z }))
+			}
+			ps.fill += dt
+			if ps.fill>=d.channel {
+				ps.fill = num.zero()
+				for s in inside {
+					if d.capacity>0&&ps.used>=d.capacity {
+						break
+					}
+					if !_vetoed(g, se, rd, s, i) {
+						raid_extract(g, s, i)
+					}
+				}
+			}
+			continue
+		}
+		// per-player channels
+		for at_p in sides.having(g, g.raid_player) {
+			let p = sides.of(g, g.raid_player, at_p)
+			var it = pairs.place_where(st.channels, c => c.player==p.slot&&c.point==i)
+			let in_ = open&&!(pairs.place(inside, p.slot)==len(inside))
+			if !in_ {
+				if !(it==len(st.channels))&&(d.leave==raid_data.RaidLeave.Reset||!open||p.status!=ordinal_raid_status(RaidStatus.InRaid)) {
+					events.emit(g, simulation.sim_event_with(components.EV_RAID_CHANNEL, p.slot, pools.nobody(), pools.nobody(), i|(ordinal_raid_channel_ev(RaidChannelEv.Interrupted)<<16), vec.V3 { x: ps.x, y: num.zero(), z: ps.z }))
+					remove(st.channels, it)
+				}
+				continue
+			}
+			if it==len(st.channels) {
+				let c = RaidChannel { player: p.slot, point: i, progress: num.zero() }
+				let at = pairs.upper_by(st.channels, c, (a, b) => a.player!=b.player ? a.player<b.player : a.point<b.point)
+				insert(st.channels, at, clone_raid_channel(c))
+				it = at
+				events.emit(g, simulation.sim_event_with(components.EV_RAID_CHANNEL, p.slot, pools.nobody(), pools.nobody(), i|(ordinal_raid_channel_ev(RaidChannelEv.Start)<<16), vec.V3 { x: ps.x, y: num.zero(), z: ps.z }))
+			}
+			if _contested(g, ps, d, p.slot) {
+				if d.contest==raid_data.RaidContest.Block {
+					continue
+				}
+				if d.contest==raid_data.RaidContest.Reset {
+					st.channels[it].progress = num.zero()
+					continue
+				}
+			}
+			if d.interrupt_on_damage&&p.hit&&st.channels[it].progress>num.zero() {
+				st.channels[it].progress = num.zero()
+				events.emit(g, simulation.sim_event_with(components.EV_RAID_CHANNEL, p.slot, pools.nobody(), pools.nobody(), i|(ordinal_raid_channel_ev(RaidChannelEv.Interrupted)<<16), vec.V3 { x: ps.x, y: num.zero(), z: ps.z }))
+				continue
+			}
+			st.channels[it].progress += dt
+			if st.channels[it].progress>=d.channel&&!(d.capacity>0&&ps.used>=d.capacity) {
+				if _vetoed(g, se, rd, p.slot, i) {
+					st.channels[it].progress = num.zero()
+					continue
+				}
+				let slot = p.slot
+				remove(st.channels, it)
+				raid_extract(g, slot, i)
+			}
+		}
+	}
+}
+
+fn _open_now(g: game.Game, d: raid_data.RaidPointDef, i: int, now: long, rate: long) {
+	if d.arrival>num.zero() {
+		set_point_phase(g, i, RaidPointPhase.Inbound, now+ticks_of__raid(d.arrival, rate))
+	} else {
+		set_point_phase(g, i, RaidPointPhase.Open, d.open>num.zero() ? now+ticks_of__raid(d.open, rate) : long(0))
+	}
+}
+
+// ---------------------------------------------------------------- extraction points
+fn tick_points(g: game.Game) {
+	let rd = rules_of__raid(g)
+	let st = pairs.the(raid_store(g))
+	let now = g.tick
+	let rate = outside.simulation_tick_rate(g)
+	let elapsed = now-st.phase_tick&4294967295
+	for i in 0..len(rd.points) {
+		let d = rd.points[i]
+		let ps = st.points[i]
+		let due = ps.until!=0&&now>=ps.until
+		let kind = raid_point_phase_of(ps.phase)
+		if kind==RaidPointPhase.Locked {
+			if elapsed>=ticks_of__raid(d.opens_at, rate) {
+				if d.call {
+					set_point_phase(g, i, RaidPointPhase.Sleep, 0)
+				} else {
+					_open_now(g, d, i, now, rate)
+				}
+			}
+		} else if kind==RaidPointPhase.Sleep {
+			if due&&!d.call {
+				_open_now(g, d, i, now, rate)
+			}
+		} else if kind==RaidPointPhase.Inbound {
+			if due {
+				set_point_phase(g, i, RaidPointPhase.Open, d.open>num.zero() ? now+ticks_of__raid(d.open, rate) : long(0))
+			}
+		} else if kind==RaidPointPhase.Open {
+			if due||d.capacity>0&&ps.used>=d.capacity {
+				set_point_phase(g, i, RaidPointPhase.Departing, now+max(ticks_of__raid(d.departure, rate), 1))
+			}
+		} else if kind==RaidPointPhase.Departing {
+			if due {
+				if d.call {
+					set_point_phase(g, i, RaidPointPhase.Sleep, 0)
+				} else if d.open>num.zero() {
+					if d.sleep>num.zero() {
+						set_point_phase(g, i, RaidPointPhase.Sleep, now+ticks_of__raid(d.sleep, rate))
+					} else {
+						_open_now(g, d, i, now, rate)
+					}
+				} else {
+					set_point_phase(g, i, RaidPointPhase.Sleep, 0)
+				}
+				// a spent permanent point closes
+			}
+		}
+		// follow points stay around the caller's raider while called
+		if d.follow&&ps.caller!=0&&(ps.phase==ordinal_raid_point_phase(RaidPointPhase.Inbound)||ps.phase==ordinal_raid_point_phase(RaidPointPhase.Open)) {
+			let ok_: [bool] = [false]
+			let at = raider_pos(g, ps.caller, ok_)
+			if ok_[0] {
+				ps.x = at.x
+				ps.z = at.z
+			}
+		}
+	}
+}
+
+// ---------------------------------------------------------------- deaths (before the "death" system)
+fn tick_deaths(g: game.Game) {
+	let rd = rules_of__raid(g)
+	let dying: [pools.Entity] = []
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		if g.unit.data[i].hp<=num.zero()&&(g.unit.data[i].flags&components.UNIT_SILENT)==0 {
+			push(dying, e)
+		}
+	}
+	for e in dying {
+		let u = pools.row(g.unit, e)
+		let owner = g.owner.data[pools.row(g.owner, e)].player
+		let killer = sides.maybe(g, g.raid_player, g.unit.data[u].last_attacker)
+		if killer!=none&&pairs.the(killer).status==ordinal_raid_status(RaidStatus.InRaid)&&game_core.hostile(g, g.unit.data[u].last_attacker, owner) {
+			pairs.the(killer).kills += 1
+			for k in 0..len(rd.objectives) {
+				let o = rd.objectives[k]
+				if o.kind==raid_data.RaidObjKind.Kill&&(o.type_==0xFFFF||o.type_==g.unit.data[u].type_) {
+					raid_progress(g, pairs.the(killer).slot, k, 1)
+				}
+			}
+		}
+		let p = sides.maybe(g, g.raid_player, owner)
+		if p==none||pairs.the(p).status!=ordinal_raid_status(RaidStatus.InRaid)||!raid_queries.is_raider(g, e) {
+			continue
+		}
+		let bag = pools.find(g.item_bag, e)
+		if bag!=none {
+			for i in 0..len(pairs.the(bag).items) {
+				if pairs.the(bag).items[i]>=0 {
+					add_sorted(pairs.the(p).lost, pairs.the(bag).items[i], 1)
+					if rd.loss==raid_data.RaidLoss.Destroy {
+						pairs.the(bag).items[i] = -1
+					}
+					// else the item system drops it
+				}
+			}
+		}
+		if len(raid_queries.raiders_of(g, owner))==0 {
+			pairs.the(p).killer = g.unit.data[u].last_attacker
+			raid_resolve(g, owner, RaidStatus.Dead)
+		}
+	}
+}
+
+fn set_point_phase(g: game.Game, i: int, ph: RaidPointPhase, until: long) {
+	let ps = pairs.the(raid_store(g)).points[i]
+	if ps.phase==ordinal_raid_point_phase(ph)&&ps.until==until {
+		return
+	}
+	ps.phase = ordinal_raid_point_phase(ph)
+	ps.until = until
+	if ph==RaidPointPhase.Open {
+		ps.fill = num.zero()
+		ps.used = 0
+	}
+	if ph==RaidPointPhase.Sleep {
+		ps.caller = 0
+	}
+	events.emit(g, simulation.sim_event_with(components.EV_RAID_POINT, ps.caller, pools.nobody(), pools.nobody(), ordinal_raid_point_phase(ph)|(i<<8), vec.V3 { x: ps.x, y: num.zero(), z: ps.z }))
+}
+
+fn raider_pos(g: game.Game, player: int, ok_: [bool]) -> vec.V3 {
+	let rs = raid_queries.raiders_of(g, player)
+	ok_[0] = len(rs)>0
+	return ok_[0] ? g.transform.data[pools.row(g.transform, rs[0])].pos : vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+}
+
+fn rules_of__raid(g: game.Game) -> raid_data.RaidRules {
+	let r = raid_queries.raid_rules(g)
+	return r!=none ? pairs.the(r) : no_raid()
+}
+
+fn resolved(s: int) -> bool {
+	return s>=ordinal_raid_status(RaidStatus.Extracted)
+}
+
+fn status_name(s: int) -> str {
+	return s<7 ? ["waiting", "in_raid", "extracted", "dead", "timeout", "abandoned", "failed"][s] : "?"
+}
+
+fn within(a: vec.V3, x: num.Num, z: num.Num, r: num.Num) -> bool {
+	return sq(a.x-x)+sq(a.z-z)<=sq(r)
+}
+
+fn sq(v: num.Num) -> num.Num {
+	return v*v
+}
+
+fn ticks_of__raid(s: num.Num, rate: long) -> long {
+	return s<=num.zero() ? long(0) : num.cut(s*num.of(rate))
+}
+
+fn finish(g: game.Game) {
+	let rd = rules_of__raid(g)
+	let st = pairs.the(raid_store(g))
+	for at_p in sides.having(g, g.raid_player) {
+		let p = sides.of(g, g.raid_player, at_p)
+		if !resolved(p.status) {
+			raid_resolve(g, p.slot, RaidStatus.TimedOut)
+		}
+	}
+	// winner: the team that brought out the most (value + one per extracted raider); nobody out: the hostiles (PvE)
+	let score: [pairs.Pair[int, long]] = []
+	// team -> score
+	for at_p in sides.having(g, g.raid_player) {
+		let p = sides.of(g, g.raid_player, at_p)
+		if p.status!=ordinal_raid_status(RaidStatus.Extracted) {
+			continue
+		}
+		var it = pairs.place_where(score, x => x.a==p.team)
+		if it==len(score) {
+			push(score, pairs.Pair { a: p.team, b: 0 })
+			it = len(score)-1
+		}
+		score[it].b += raid_secured_value(g, p)+1
+	}
+	pairs.sort_with(score, (a, b) => a.a<b.a||a.a==b.a&&a.b<b.b)
+	var winner = 0
+	var best: long = -1
+	var tie = false
+	for row in score {
+		if row.b>best {
+			best = row.b
+			winner = row.a
+			tie = false
+		} else if row.b==best {
+			tie = true
+		}
+	}
+	if tie {
+		winner = 0
+	}
+	if len(score)==0&&!rd.pvp {
+		for seat in 0..len(pairs.the(g.player_roster).by_slot) {
+			let pi = pools.get(g.player_info, pairs.the(g.player_roster).by_slot[seat])
+			if pi.alive&&sides.maybe(g, g.raid_player, pi.slot)==none&&pi.team!=0 {
+				var foe = false
+				for at_p in sides.having(g, g.raid_player) {
+					let p = sides.of(g, g.raid_player, at_p)
+					foe = (game_core.hostile(g, pi.slot, p.slot) ? 1 : 0)!=0||foe
+				}
+				if foe {
+					winner = pi.team
+					break
+				}
+			}
+		}
+	}
+	st.winner_team = winner
+	st.phase = ordinal_raid_phase(RaidPhase.Over)
+	for at_p in sides.having(g, g.raid_player) {
+		let p = sides.of(g, g.raid_player, at_p)
+		p.receipt = raid_receipt_json(g, p)
+	}
+	game_core.state(g).winner_team = winner
+	// result(): 0 = draw
+	events.emit(g, simulation.sim_event_with(components.EV_RAID_PHASE, 0, pools.nobody(), pools.nobody(), ordinal_raid_phase(RaidPhase.Over), vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+}
+
+fn raid_give(g: game.Game, player: int, item: int, count_: int, secured: bool) -> bool {
+	let p: RaidPlayer? = raid_store(g)!=none ? sides.maybe(g, g.raid_player, player) : none
+	if p==none||item<0||item>=len(game_core.rules(g).mech.items)||count_<=0 {
+		return false
+	}
+	if secured {
+		add_sorted(pairs.the(p).secured, item, count_)
+		return true
+	}
+	var given = 0
+	for e in raid_queries.raiders_of(g, player) {
+		let bag = pools.find(g.item_bag, e)
+		if bag==none {
+			continue
+		}
+		var i = 0
+		while i<len(pairs.the(bag).items)&&given<count_ {
+			if pairs.the(bag).items[i]<0 {
+				pairs.the(bag).items[i] = item
+				pairs.the(bag).charges[i] = game_core.rules(g).mech.items[item].charges
+				given += 1
+			}
+			i += 1
+		}
+	}
+	return given==count_
+}
+
+fn raid_spawn_loot(g: game.Game, table: int, at: vec.V3, player: int) -> int {
+	let rd = rules_of__raid(g)
+	if table<0||table>=len(rd.loot) {
+		return 0
+	}
+	let t = rd.loot[table]
+	let ms = game_core.state(g).mech
+	let p: RaidPlayer? = raid_store(g)!=none ? sides.maybe(g, g.raid_player, player) : none
+	let rolls = t.rolls_min==t.rolls_max ? t.rolls_min : chance.between(g.chance, t.rolls_min, t.rolls_max)
+	var placed = 0
+	// ground spots around the container: a fixed ring, so the layout is part of the rules, not of the rng
+	for r in 0..rolls {
+		if t.total==0 {
+			break
+		}
+		var pick = chance.below(g.chance, t.total)
+		var e: raid_data.RaidLootEntry? = none
+		for x in t.entries {
+			if pick<x.weight {
+				e = x
+				break
+			}
+			pick = pick-x.weight&4294967295
+		}
+		if e==none {
+			continue
+		}
+		let count_ = pairs.the(e).count_min==pairs.the(e).count_max ? pairs.the(e).count_min : chance.between(g.chance, pairs.the(e).count_min, pairs.the(e).count_max)
+		if pairs.the(e).res>=0 {
+			if p!=none&&pairs.the(p).status==ordinal_raid_status(RaidStatus.InRaid) {
+				let it = pairs.the(p)
+				let at2 = pairs.the(e).res
+				it.carried_res[at2] += num.times(pairs.the(e).amount, count_)
+			}
+			events.emit(g, simulation.sim_event_with(components.EV_RAID_LOOT, player, pools.nobody(), pools.nobody(), pairs.the(e).res|(count_<<16)|(1<<40), at))
+			continue
+		}
+		if pairs.the(e).item<0 {
+			continue
+		}
+		for c in 0..count_ {
+			let k = len(ms.ground_items)%8
+			var pos = at
+			pos.x += num.ratio([[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [-1, -1], [1, -1]][k][0]*3, 4)
+			pos.z += num.ratio([[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [-1, -1], [1, -1]][k][1]*3, 4)
+			push(ms.ground_items, mech.GroundItem { pos: pos, item: pairs.the(e).item, charges: game_core.rules(g).mech.items[pairs.the(e).item].charges })
+			placed += 1
+		}
+		events.emit(g, simulation.sim_event_with(components.EV_RAID_LOOT, player, pools.nobody(), pools.nobody(), pairs.the(e).item|(count_<<16), at))
+	}
+	return placed
+}
+
+fn raid_progress(g: game.Game, player: int, k: int, amount: int) {
+	let rd = rules_of__raid(g)
+	let st = raid_store(g)
+	let p: RaidPlayer? = st!=none ? sides.maybe(g, g.raid_player, player) : none
+	if p==none||k<0||k>=len(rd.objectives)||pairs.the(p).obj_done[k]!=0||resolved(pairs.the(p).status) {
+		return
+	}
+	let o = rd.objectives[k]
+	pairs.the(p).obj_progress[k] = max(min(o.count_, pairs.the(p).obj_progress[k]+amount), 0)
+	if pairs.the(p).obj_progress[k]<o.count_ {
+		return
+	}
+	let team = pairs.the(p).team
+	for at_q in sides.having(g, g.raid_player) {
+		let q = sides.of(g, g.raid_player, at_q)
+		if q.slot!=player&&!(o.shared&&q.team==team&&!resolved(q.status)) {
+			continue
+		}
+		if q.obj_done[k]!=0 {
+			continue
+		}
+		q.obj_done[k] = 1
+		q.obj_progress[k] = o.count_
+		events.emit(g, simulation.sim_event_with(components.EV_RAID_OBJECTIVE, q.slot, pools.nobody(), pools.nobody(), k|(1<<16), vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+	}
+}
+
+fn raid_resolve(g: game.Game, player: int, s: RaidStatus) -> bool {
+	let rd = rules_of__raid(g)
+	let st = raid_store(g)
+	let p: RaidPlayer? = st!=none ? sides.maybe(g, g.raid_player, player) : none
+	if p==none||resolved(pairs.the(p).status) {
+		return false
+	}
+	if s!=RaidStatus.Extracted {
+		// what was still carried is lost (dead raiders' bags were recorded in tickDeaths)
+		for i in 0..len(g.unit.owner) {
+			if i>=len(g.unit.owner) { break }
+			let e = g.unit.owner[i]
+			let o = pools.row_at(g.owner, e.index)
+			if o<0 { continue }
+			if g.owner.data[o].player!=player||g.unit.data[i].hp<=num.zero() {
+				continue
+			}
+			let bag = pools.find(g.item_bag, e)
+			if bag!=none {
+				for i2 in 0..len(pairs.the(bag).items) {
+					if pairs.the(bag).items[i2]>=0 {
+						add_sorted(pairs.the(p).lost, pairs.the(bag).items[i2], 1)
+						if s==RaidStatus.Abandoned {
+							pairs.the(bag).items[i2] = -1
+						}
+					}
+				}
+			}
+			if s==RaidStatus.Abandoned {
+				g.unit.data[i].hp = num.zero()
+				g.unit.data[i].flags = g.unit.data[i].flags|components.UNIT_SILENT
+			}
+		}
+		let it = pairs.the(p)
+		for at_r in 0..len(it.carried_res) {
+			it.carried_res[at_r] = num.zero()
+		}
+	}
+	if s==RaidStatus.Extracted {
+		complete_defend(g, rd, pairs.the(p), t => defenders(g, player, t))
+	}
+	pairs.drop_where(pairs.the(st).channels, c => c.player==player)
+	pairs.the(p).status = ordinal_raid_status(s)
+	pairs.the(p).end_tick = g.tick
+	events.emit(g, simulation.sim_event_with(components.EV_RAID_PLAYER, player, pools.nobody(), pools.nobody(), pairs.the(p).status, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+	return true
+}
+
+// defend objectives whose units (own / allied, alive) are all there: done (the player gets out with them)
+fn complete_defend(g: game.Game, r: raid_data.RaidRules, p: RaidPlayer, alive: fn(int) -> int) {
+	for k in 0..len(r.objectives) {
+		let o = r.objectives[k]
+		if o.kind!=raid_data.RaidObjKind.Defend||p.obj_done[k]!=0||alive(o.type_)<o.count_ {
+			continue
+		}
+		p.obj_done[k] = 1
+		p.obj_progress[k] = o.count_
+		events.emit(g, simulation.sim_event_with(components.EV_RAID_OBJECTIVE, p.slot, pools.nobody(), pools.nobody(), k|(1<<16), vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+	}
+}
+
+fn raid_extract(g: game.Game, player: int, point: int) -> bool {
+	let rd = rules_of__raid(g)
+	let st = raid_store(g)
+	let p: RaidPlayer? = st!=none ? sides.maybe(g, g.raid_player, player) : none
+	if p==none||pairs.the(p).status!=ordinal_raid_status(RaidStatus.InRaid) {
+		return false
+	}
+	secure_carried(g, pairs.the(p))
+	complete_defend2(g, rd, pairs.the(p), t => defenders(g, player, t))
+	// before the extraction takes the defended units off the map
+	let body: [pools.Entity] = [pools.nobody()]
+	let at: [vec.V3] = [vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }]
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		if g.owner.data[o].player!=player||g.unit.data[i].hp<=num.zero()||!rd.remove_all&&!raid_queries.is_raider(g, e) {
+			continue
+		}
+		if !(body[0].index!=4294967295)&&raid_queries.is_raider(g, e) {
+			body[0] = e
+			at[0] = g.transform.data[pools.row(g.transform, e)].pos
+		}
+		g.unit.data[i].hp = num.zero()
+		g.unit.data[i].flags = g.unit.data[i].flags|components.UNIT_SILENT
+		// leaves with the helicopter: no death effects, nothing dropped
+	}
+	pairs.the(p).point = point
+	if point>=0&&point<len(pairs.the(st).points) {
+		pairs.the(st).points[point].used += 1
+	}
+	events.emit(g, simulation.sim_event_with(components.EV_RAID_EXTRACTED, player, body[0], pools.nobody(), point, at[0]))
+	raid_resolve(g, player, RaidStatus.Extracted)
+	return true
+}
+
+// defend objectives whose units (own / allied, alive) are all there: done (the player gets out with them)
+fn complete_defend2(g: game.Game, r: raid_data.RaidRules, p: RaidPlayer, alive: fn(int) -> int) {
+	for k in 0..len(r.objectives) {
+		let o = r.objectives[k]
+		if o.kind!=raid_data.RaidObjKind.Defend||p.obj_done[k]!=0||alive(o.type_)<o.count_ {
+			continue
+		}
+		p.obj_done[k] = 1
+		p.obj_progress[k] = o.count_
+		events.emit(g, simulation.sim_event_with(components.EV_RAID_OBJECTIVE, p.slot, pools.nobody(), pools.nobody(), k|(1<<16), vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+	}
+}
+
+fn _items(g: game.Game, rules: game_data.Rules, v: [pairs.Pair[int, int]]) -> json_values.Json {
+	let o = outside.json_object()
+	for row in v {
+		outside.json_json_set(o, rules.mech.items[row.a].id, outside.json_number(row.b))
+	}
+	return o
+}
+
+fn _add(g: game.Game, bundle: [pairs.Pair[str, long]], a: str, n: long) {
+	if n<=0 {
+		return
+	}
+	let it = pairs.place_where(bundle, x => x.a==a)
+	if it==len(bundle) {
+		push(bundle, pairs.Pair { a: a, b: n })
+	} else {
+		bundle[it].b += n
+	}
+}
+
+fn raid_receipt_json(g: game.Game, p: RaidPlayer) -> str {
+	let rd = rules_of__raid(g)
+	let rules = game_core.rules(g)
+	let st = pairs.the(raid_store(g))
+	let id = "raid-"+hex(st.match_id)+"-p"+str(p.slot)
+	let out = p.status==ordinal_raid_status(RaidStatus.Extracted)
+	let j = outside.json_object()
+	outside.json_json_set(j, "schema", outside.json_number(1))
+	outside.json_json_set(j, "id", outside.json_string(id))
+	// the meta operation id: consume once
+	outside.json_json_set(j, "match", outside.json_string(hex(st.match_id)))
+	outside.json_json_set(j, "mode", outside.json_string(rd.pvp ? "pvp" : "pve"))
+	outside.json_json_set(j, "player", outside.json_number(p.slot))
+	outside.json_json_set(j, "team", outside.json_number(p.team))
+	outside.json_json_set(j, "outcome", outside.json_string(status_name(p.status)))
+	outside.json_json_set(j, "final", outside.json_from_bool(st.phase==ordinal_raid_phase(RaidPhase.Over)))
+	if out&&p.point>=0&&p.point<len(rd.points) {
+		outside.json_json_set(j, "point", outside.json_string(rd.points[p.point].id))
+	}
+	let end: long = p.end_tick!=0 ? p.end_tick : g.tick
+	outside.json_json_set(j, "ms", outside.json_number((end>=st.phase_tick ? (end-st.phase_tick&4294967295) : long(0))*1000/outside.simulation_tick_rate(g)))
+	// raid time
+	outside.json_json_set(j, "winner", outside.json_from_bool(st.phase==ordinal_raid_phase(RaidPhase.Over)&&st.winner_team>0&&st.winner_team==p.team))
+	var req = out
+	for k in 0..len(rd.objectives) {
+		if rd.objectives[k].required&&p.obj_done[k]!=1 {
+			req = false
+		}
+	}
+	outside.json_json_set(j, "completed", outside.json_from_bool(req))
+	outside.json_json_set(j, "value", outside.json_number(raid_secured_value(g, p)))
+	outside.json_json_set(j, "secured", _items(g, rules, p.secured))
+	outside.json_json_set(j, "lost", _items(g, rules, p.lost))
+	let res = outside.json_object()
+	for r in 0..len(p.secured_res) {
+		if num.steps(p.secured_res[r])!=0 {
+			outside.json_json_set(res, rules.resources[r].id, outside.json_json_number(p.secured_res[r]))
+		}
+	}
+	outside.json_json_set(j, "resources", res)
+	let objs = outside.json_object()
+	for k in 0..len(rd.objectives) {
+		let o = outside.json_object()
+		outside.json_json_set(o, "done", outside.json_from_bool(p.obj_done[k]==1))
+		if p.obj_done[k]==2 {
+			outside.json_json_set(o, "lost", outside.json_from_bool(true))
+		}
+		outside.json_json_set(o, "progress", outside.json_number(p.obj_progress[k]))
+		outside.json_json_set(o, "count", outside.json_number(rd.objectives[k].count_))
+		outside.json_json_set(objs, rd.objectives[k].id, o)
+	}
+	outside.json_json_set(j, "objectives", objs)
+	outside.json_json_set(j, "kills", outside.json_number(p.kills))
+	if p.status==ordinal_raid_status(RaidStatus.Dead) {
+		outside.json_json_set(j, "killer", outside.json_number(p.killer))
+	}
+	if p.status==ordinal_raid_status(RaidStatus.Failed) {
+		// why: the first lost defend objective
+		for k in 0..len(rd.objectives) {
+			if p.obj_done[k]==2 {
+				outside.json_json_set(j, "reason", outside.json_string(rd.objectives[k].id))
+				break
+			}
+		}
+	}
+	// reward bundle for the meta (asset id -> amount): only what was brought out
+	let bundle: [pairs.Pair[str, long]] = []
+	if out {
+		for row in p.secured {
+			_add(g, bundle, rd.item_asset[row.a], row.b)
+		}
+		for r in 0..len(p.secured_res) {
+			_add(g, bundle, rules.resources[r].id, num.cut(p.secured_res[r]))
+		}
+		for k in 0..len(rd.objectives) {
+			if p.obj_done[k]==1 {
+				for row in rd.objectives[k].reward {
+					_add(g, bundle, row.a, row.b)
+				}
+			}
+		}
+	}
+	pairs.sort_with(bundle, (a, b) => a.a<b.a||a.a==b.a&&a.b<b.b)
+	let rw = outside.json_object()
+	for row in bundle {
+		outside.json_json_set(rw, row.a, outside.json_number(row.b))
+	}
+	outside.json_json_set(j, "reward", rw)
+	return outside.json_dump(j, -1)
+}
+
+// ---------------------------------------------------------------- end of the raid, receipts
+fn raid_secured_value(g: game.Game, p: RaidPlayer) -> long {
+	let rd = rules_of__raid(g)
+	var v: long = 0
+	for row in p.secured {
+		v += rd.item_value[row.a]*row.b
+	}
+	for r in 0..len(p.secured_res) {
+		v += num.cut(p.secured_res[r])
+	}
+	return v
+}
+
+// ---------------------------------------------------------------- objectives
+fn raid_objective_done(g: game.Game, player: int, k: int) -> bool {
+	let st = raid_store(g)
+	let p: RaidPlayer? = st!=none ? sides.maybe(g, g.raid_player, player) : none
+	return p!=none&&k>=0&&k<len(pairs.the(p).obj_done)&&pairs.the(p).obj_done[k]==1
+}
+
+fn raid_can_use_point(g: game.Game, player: int, point: int) -> bool {
+	let rd = rules_of__raid(g)
+	let st = raid_store(g)
+	if st==none||point<0||point>=len(rd.points) {
+		return false
+	}
+	let d = rd.points[point]
+	if d.team>0&&game_core.team_of(g, player)!=d.team {
+		return false
+	}
+	if d.follow&&pairs.the(st).points[point].caller!=0&&pairs.the(st).points[point].caller!=player {
+		return false
+	}
+	for q in d.requires {
+		if !raid_objective_done(g, player, raid_queries.find_objective(rd, q)) {
+			return false
+		}
+	}
+	return true
+}
+
+fn raid_store(g: game.Game) -> RaidStore? {
+	return g.raid_store
+}
+
+// ---------------------------------------------------------------- commands
+fn raid_command(g: game.Game, cmd: command.Command) -> bool {
+	let rd = rules_of__raid(g)
+	let st = raid_store(g)
+	let p: RaidPlayer? = st!=none ? sides.maybe(g, g.raid_player, cmd.player) : none
+	if p==none||pairs.the(p).status!=ordinal_raid_status(RaidStatus.InRaid)||pairs.the(st).phase!=ordinal_raid_phase(RaidPhase.Running) {
+		return true
+	}
+	let op = cmd.param&0xFF
+	if op==RAID_ABANDON {
+		raid_resolve(g, cmd.player, RaidStatus.Abandoned)
+		return true
+	}
+	if op!=RAID_CALL {
+		return true
+	}
+	let ok_: [bool] = [false]
+	let at = raider_pos(g, cmd.player, ok_)
+	if !ok_[0] {
+		return true
+	}
+	var want = int(cmd.param>>8)
+	if want<0 {
+		// the nearest callable point
+		var bd = num.zero()
+		for i in 0..len(rd.points) {
+			if !rd.points[i].call||pairs.the(st).points[i].phase!=ordinal_raid_point_phase(RaidPointPhase.Sleep)||!raid_can_use_point(g, cmd.player, i) {
+				continue
+			}
+			let d = rd.points[i].follow ? num.zero() : sq(at.x-pairs.the(st).points[i].x)+sq(at.z-pairs.the(st).points[i].z)
+			if want<0||d<bd {
+				want = i
+				bd = d
+			}
+		}
+	}
+	if want<0||want>=len(rd.points) {
+		return true
+	}
+	let d = rd.points[want]
+	let ps = pairs.the(st).points[want]
+	if !d.call||ps.phase!=ordinal_raid_point_phase(RaidPointPhase.Sleep)||!raid_can_use_point(g, cmd.player, want) {
+		return true
+	}
+	if game_core.scripts(g)!=none&&(!(d.fn_=="")&&!outside.script_engine_allow_named(g, pairs.the(game_core.scripts(g)), d.fn_, cmd.player, d.id)||!outside.script_engine_allow_named(g, pairs.the(game_core.scripts(g)), "raid_can_extract", cmd.player, d.id)) {
+		return true
+	}
+	if d.follow {
+		ps.x = at.x
+		ps.z = at.z
+	}
+	let now = g.tick
+	let rate = outside.simulation_tick_rate(g)
+	if d.arrival>num.zero() {
+		set_point_phase(g, want, RaidPointPhase.Inbound, now+ticks_of__raid(d.arrival, rate))
+	} else {
+		set_point_phase(g, want, RaidPointPhase.Open, d.open>num.zero() ? now+ticks_of__raid(d.open, rate) : long(0))
+	}
+	ps.caller = cmd.player
+	return true
+}
+
+fn tick_raid(g: game.Game) {
+	let rd = rules_of__raid(g)
+	let sp = raid_store(g)
+	if sp==none||pairs.the(sp).phase==ordinal_raid_phase(RaidPhase.Over) {
+		return
+	}
+	if pairs.the(sp).phase==ordinal_raid_phase(RaidPhase.Briefing) {
+		if g.tick<ticks_of__raid(rd.start_delay, outside.simulation_tick_rate(g)) {
+			return
+		}
+		start(g)
+	}
+	// damage this tick (interrupt rules): compare the raiders' hp with the last tick
+	for at_p in sides.having(g, g.raid_player) {
+		let p = sides.of(g, g.raid_player, at_p)
+		var cur = num.zero()
+		for e in raid_queries.raiders_of(g, p.slot) {
+			cur += g.unit.data[pools.row(g.unit, e)].hp
+		}
+		p.hit = cur<p.hp_sum
+		p.hp_sum = cur
+	}
+	tick_deaths(g)
+	tick_points(g)
+	tick_interact(g)
+	tick_pickup(g)
+	tick_objectives(g)
+	tick_channels(g)
+	let st = pairs.the(raid_store(g))
+	var all_ = true
+	var any_ = false
+	for at_p in sides.having(g, g.raid_player) {
+		let p = sides.of(g, g.raid_player, at_p)
+		all_ = (resolved(p.status) ? 1 : 0)!=0&&all_
+		any_ = (p.status==ordinal_raid_status(RaidStatus.Extracted) ? 1 : 0)!=0||any_
+	}
+	if all_||st.end_tick!=0&&g.tick>=st.end_tick||rd.end_on_first_extract&&any_ {
+		finish(g)
+	}
+}
+
+fn start(g: game.Game) {
+	let rd = rules_of__raid(g)
+	let st = pairs.the(raid_store(g))
+	st.phase = ordinal_raid_phase(RaidPhase.Running)
+	st.phase_tick = g.tick
+	st.end_tick = rd.duration>num.zero() ? g.tick+ticks_of__raid(rd.duration, outside.simulation_tick_rate(g)) : long(0)
+	for at_p in sides.having(g, g.raid_player) {
+		let p = sides.of(g, g.raid_player, at_p)
+		p.status = ordinal_raid_status(RaidStatus.InRaid)
+		events.emit(g, simulation.sim_event_with(components.EV_RAID_PLAYER, p.slot, pools.nobody(), pools.nobody(), p.status, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+	}
+	events.emit(g, simulation.sim_event_with(components.EV_RAID_PHASE, 0, pools.nobody(), pools.nobody(), ordinal_raid_phase(RaidPhase.Running), vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+}
+
+fn hex(v: u64) -> str {
+	var text = ""
+	for i in 0..16 {
+		let d = int(v>>(60-4*i)&15)
+		text += "0123456789abcdef"[d..d+1]
+	}
+	return text
+}

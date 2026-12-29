@@ -29,7 +29,7 @@ fn _unit[T: real.Real](v: space.Three[T]) -> space.Three[T] {
 
 fn _held[T: real.Real](v: space.Three[T], most: T) -> bool {
 	let least = real.minus(most)
-	return !(v.x<least)&&!(most<v.x)&&!(v.y<least)&&!(most<v.y)&&!(v.z<least)&&!(most<v.z)
+	return real.in_range(v.x, least, most)&&real.in_range(v.y, least, most)&&real.in_range(v.z, least, most)
 }
 
 fn _around[T: real.Real](radius: T) -> T = radius*real.from_steps(radius, 411775) // 2 pi
@@ -50,7 +50,7 @@ fn hold[T: real.Real](pull, outward: [T], clearance: T, rules, out: [T]) -> int 
 	let n = _way(outward, 0)
 	let two = real.whole(zero, 2)
 	let far = real.whole(zero, 200)
-	if rules[0]<zero||two<rules[0]||!(zero<rules[1])||far<rules[1]||!(zero<rules[2])||real.whole(zero, 1)<rules[2] { return UNSOUND }
+	if !real.in_range(rules[0], zero, two)||!(zero<rules[1])||far<rules[1]||!(zero<rules[2])||real.whole(zero, 1)<rules[2] { return UNSOUND }
 	if !_held(g, far)||!_held(n, two)||space.dot(n, n)<real.ratio(zero, 1, 4) { return UNSOUND }
 	let normal = _unit(n)
 	let inward = real.minus(space.dot(g, normal))

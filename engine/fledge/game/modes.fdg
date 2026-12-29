@@ -1,0 +1,808 @@
+use game/components
+use game/effects
+use game/events
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/modes_data
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/routes
+use game/sides
+use game/simulation
+use game/vec
+
+// Rect of a zone chain at `t` seconds.
+fn zone_at(m: modes_data.ModesRules, z: modes_data.ZoneState, t: num.Num) {
+	if z.start<0 {
+		return
+	}
+	var el = m.zone_start[z.start]
+	var cur = -1
+	var rect = modes_data.clone_mode_rect(pairs.the(el).rect)
+	var d = t
+	while d>num.zero() {
+		d -= pairs.the(el).stay
+		if d<=num.zero() {
+			break
+		}
+		// stays on the current rect
+		if d-pairs.the(el).move<num.zero() {
+			// fading to the next rect
+			let nx: modes_data.ZoneStep? = pairs.the(el).next<0 ? el : m.zone_steps[pairs.the(el).next]
+			rect = lerp_rect(pairs.the(el).rect, pairs.the(nx).rect, d/pairs.the(el).move)
+			break
+		}
+		if pairs.the(el).next==-1 {
+			break
+		}
+		// the last rect: stays
+		d -= pairs.the(el).move
+		cur = pairs.the(el).next
+		el = m.zone_steps[cur]
+		rect = modes_data.clone_mode_rect(pairs.the(el).rect)
+	}
+	z.cur = cur
+	z.rect = modes_data.clone_mode_rect(rect)
+}
+
+fn neutral_owner(p: int) -> bool {
+	return p==0||p==game_data.HOSTILE_NEUTRAL
+}
+
+fn is_wave_player(gs: game_state.GameState, slot: int) -> bool {
+	return !(pairs.place(gs.wave_players, slot)==len(gs.wave_players))
+}
+
+fn lerp_rect(a: modes_data.ModeRect, b: modes_data.ModeRect, t: num.Num) -> modes_data.ModeRect {
+	return modes_data.ModeRect { x: a.x+(b.x-a.x)*t, z: a.z+(b.z-a.z)*t, w: a.w+(b.w-a.w)*t, h: a.h+(b.h-a.h)*t }
+}
+
+fn in_rect(r: modes_data.ModeRect, p: vec.V3) -> bool {
+	return p.x>=r.x&&p.x<r.x+r.w&&p.z>=r.z&&p.z<r.z+r.h
+}
+
+fn _ok(g: game.Game, np: int, p: int) -> bool {
+	return p>0&&p<np
+}
+
+fn sys_match_stats(g: game.Game, point_stats: bool) {
+	let gs = pairs.the(g.state)
+	let rules = pairs.the(g.core.rules)
+	let modes_ = game_core.modes_rules(g)
+	let ms = gs.modes
+	if sides.sides_of(g, g.side_match)==0 {
+		return
+	}
+	let np = sides.sides_of(g, g.side_match)
+	for ev in outside.simulation_events(g) {
+		if ev.type_==components.EV_DIED {
+			if ev.value_<0||int(ev.value_)>=len(rules.types)||rules.types[int(ev.value_)].structure {
+			} else {
+				if _ok(g, np, ev.player) {
+					sides.of(g, g.side_match, ev.player).stats[modes_data.MS_LOST] += 1
+				}
+				if pools.alive(g.living, ev.b) {
+					let o = pools.row(g.owner, ev.b)
+					if o>=0&&_ok(g, np, g.owner.data[o].player)&&g.owner.data[o].player!=ev.player {
+						sides.of(g, g.side_match, g.owner.data[o].player).stats[modes_data.MS_KILLS] += 1
+					}
+				}
+				if point_stats&&pools.alive(g.living, ev.b)&&pools.has(g.garrison, ev.b) {
+					// a tower's kills (controllers with pointStats)
+					let ps = pools.row(g.mode_point_stats, ev.b)
+					if ps>=0 {
+						g.mode_point_stats.data[ps].kills += 1
+					} else {
+						pools.put(g.mode_point_stats, ev.b, modes_data.ModePointStats { produced: 0, kills: 1 })
+					}
+				}
+			}
+		} else if ev.type_==components.EV_TRAIN_DONE {
+			if _ok(g, np, ev.player) {
+				sides.of(g, g.side_match, ev.player).stats[modes_data.MS_PRODUCED] += 1
+			}
+		} else if ev.type_==components.EV_CAPTURED {
+			if pools.alive(g.living, ev.a) {
+				// a captured point starts counting again
+				let ps = pools.row(g.mode_point_stats, ev.a)
+				if ps>=0 {
+					g.mode_point_stats.data[ps] = modes_data.new_mode_point_stats()
+				}
+			}
+			if _ok(g, np, ev.player) {
+				sides.of(g, g.side_match, ev.player).stats[ev.value_==0 ? modes_data.MS_CAPTURED_NEUTRAL : modes_data.MS_CAPTURED] += 1
+			}
+			if ev.value_>0&&ev.value_<np&&ev.value_!=ev.player {
+				sides.of(g, g.side_match, int(ev.value_)).stats[modes_data.MS_STRUCTURES_LOST] += 1
+			}
+		} else if ev.type_==components.EV_UPGRADED {
+			if _ok(g, np, ev.player) {
+				sides.of(g, g.side_match, ev.player).stats[modes_data.MS_UPGRADES] += 1
+			}
+		} else if ev.type_==components.EV_PLAYER_ABILITY {
+			if !_ok(g, np, ev.player) {
+				break
+			}
+			sides.of(g, g.side_match, ev.player).stats[modes_data.MS_ABILITIES] += 1
+			if ev.value_>=0&&int(ev.value_)<len(sides.of(g, g.side_match, ev.player).ability_uses) {
+				sides.of(g, g.side_match, ev.player).ability_uses[int(ev.value_)] += 1
+			}
+		} else {
+		}
+	}
+	let units_: [long] = array(np, 0)
+	let points: [long] = array(np, 0)
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		if !_ok(g, np, g.owner.data[o].player)||g.unit.data[i].hp<=num.zero() {
+			continue
+		}
+		let t = rules.types[g.unit.data[i].type_]
+		if !t.structure {
+			if (g.unit.data[i].flags&components.UNIT_OFF_MAP)==0 {
+				units_[g.owner.data[o].player] += 1
+			}
+			continue
+		}
+		if modes_.garrison_points ? pools.has(g.garrison, e) : t.counts_for_victory {
+			points[g.owner.data[o].player] += 1
+		}
+	}
+	for p in 1..np {
+		let s = sides.of(g, g.side_match, p).stats
+		s[modes_data.MS_MAX_UNITS] = max(s[modes_data.MS_MAX_UNITS], units_[p])
+		s[modes_data.MS_POINTS] = points[p]
+		s[modes_data.MS_MAX_POINTS] = max(s[modes_data.MS_MAX_POINTS], points[p])
+		let t = game_core.match_team(g, p)
+		if modes_.koh&&t<len(ms.koh_score) {
+			s[modes_data.MS_MODE_SCORE] = num.steps(ms.koh_score[t])
+		}
+	}
+}
+
+fn _team_of_slot(g: game.Game, p: int) -> int {
+	return game_core.match_team(g, p)
+}
+
+fn _is_point(g: game.Game, m: modes_data.ModesRules, rules: game_data.Rules, e: pools.Entity) -> bool {
+	let u = pools.row(g.unit, e)
+	if g.unit.data[u].hp<=num.zero() {
+		return false
+	}
+	return m.garrison_points ? pools.has(g.garrison, e) : rules.types[g.unit.data[u].type_].structure&&rules.types[g.unit.data[u].type_].counts_for_victory
+}
+
+fn _in_zone(g: game.Game, m: modes_data.ModesRules, owner: int, pos: vec.V3) -> bool {
+	// a point outside its owner's zone / screen does not count
+	if !m.zones {
+		return routes.on_screen(g, pos)
+	}
+	// multiscreen / map scroller (Routes.cpp)
+	if owner>=sides.sides_of(g, g.side_match)||!sides.of(g, g.side_match, owner).zone.on {
+		return true
+	}
+	return in_rect(sides.of(g, g.side_match, owner).zone.rect, pos)
+}
+
+fn _defeat_team(g: game.Game, gs: game_state.GameState, team: int) {
+	for seat in 0..len(pairs.the(g.player_roster).by_slot) {
+		let p = pools.get(g.player_info, pairs.the(g.player_roster).by_slot[seat])
+		if p.team==team&&!is_wave_player(gs, p.slot) {
+			if !game_core.defeat_allowed(g, p.slot) {
+				continue
+			}
+			// game code may keep a side in the match (DefeatGuard)
+			if p.slot<sides.sides_of(g, g.side_match)&&sides.of(g, g.side_match, p.slot).outcome==0 {
+				sides.of(g, g.side_match, p.slot).outcome = 2
+			}
+			if !p.alive {
+				continue
+			}
+			p.alive = false
+			events.emit(g, simulation.sim_event_with(components.EV_PLAYER_DEFEATED, p.slot, pools.nobody(), pools.nobody(), components.DEFEAT_MODE, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+		}
+	}
+}
+
+fn _mark_team(g: game.Game, team: int, outcome: int) {
+	for seat in 0..len(pairs.the(g.player_roster).by_slot) {
+		let p = pools.get(g.player_info, pairs.the(g.player_roster).by_slot[seat])
+		if p.team==team&&p.slot<sides.sides_of(g, g.side_match) {
+			sides.of(g, g.side_match, p.slot).outcome = outcome
+		}
+	}
+}
+
+fn _win_team(g: game.Game, gs: game_state.GameState, teams: [int], team: int) {
+	gs.winner_team = team
+	_mark_team(g, team, 1)
+	for t2 in teams {
+		if t2!=team {
+			_defeat_team(g, gs, t2)
+		}
+	}
+}
+
+fn _draw_all(g: game.Game, gs: game_state.GameState, teams: [int]) {
+	gs.winner_team = 0
+	for t2 in teams {
+		_mark_team(g, t2, 3)
+	}
+}
+
+fn _points_of_teams(g: game.Game, m: modes_data.ModesRules, rules: game_data.Rules) -> [pairs.Pair[int, int]] {
+	// team -> points owned, only teams owning any
+	let n: [pairs.Pair[int, int]] = []
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		if neutral_owner(g.owner.data[o].player)||!_is_point(g, m, rules, e) {
+			continue
+		}
+		let t2 = _team_of_slot(g, g.owner.data[o].player)
+		let it = pairs.place_where(n, x => x.a==t2)
+		if it==len(n) {
+			push(n, pairs.Pair { a: t2, b: 1 })
+		} else {
+			n[it].b += 1
+		}
+	}
+	pairs.sort_with(n, (a, b) => a.a<b.a||a.a==b.a&&a.b<b.b)
+	return n
+}
+
+fn sys_modes(g: game.Game) {
+	let rules = pairs.the(g.core.rules)
+	let gs = pairs.the(g.state)
+	let ms = gs.modes
+	let m = game_core.modes_rules(g)
+	let dt = g.dt
+	let np = sides.slots(g)
+	ms.real_time += dt/num.most(ms.speed, num.ratio(1, 100))
+	// one tick lasts 1 / speed real ticks
+	let t = ms.real_time
+	// a point outside its owner's zone / screen does not count
+	// multiscreen / map scroller (Routes.cpp)
+	// sides still playing (non-wave players), ascending team id
+	let teams: [int] = []
+	for seat in 0..len(pairs.the(g.player_roster).by_slot) {
+		let p = pools.get(g.player_info, pairs.the(g.player_roster).by_slot[seat])
+		if !is_wave_player(gs, p.slot)&&pairs.place(teams, p.team)==len(teams) {
+			push(teams, p.team)
+		}
+	}
+	sort(teams)
+	let decided0 = gs.winner_team>=0
+	// game code may keep a side in the match (DefeatGuard)
+	// team -> points owned, only teams owning any
+	// ---- mode points: hold timers, king of the hill score
+	for mp in ms.points {
+		if !pools.alive(g.living, mp.e)||!pools.has(g.owner, mp.e) {
+			continue
+		}
+		let owner = g.owner.data[pools.row(g.owner, mp.e)].player
+		if owner!=mp.last_owner {
+			mp.last_owner = owner
+			mp.hold = m.dom_hold
+		}
+		if neutral_owner(owner) {
+			continue
+		}
+		if mp.kind==1 {
+			if mp.hold>num.zero() {
+				mp.hold = mp.hold-dt
+			}
+		} else if mp.kind==2&&_in_zone(g, m, owner, g.transform.data[pools.row(g.transform, mp.e)].pos) {
+			let t2 = _team_of_slot(g, owner)
+			if t2>=len(ms.koh_score) {
+				continue
+			}
+			let old = ms.koh_score[t2]
+			ms.koh_score[t2] = num.most(num.zero(), old-dt*m.koh_rate)
+			if old>m.koh_alarm&&ms.koh_score[t2]<=m.koh_alarm&&ms.koh_alarmed[t2]==0 {
+				ms.koh_alarmed[t2] = 1
+				events.emit(g, simulation.sim_event_with(components.EV_MODE_PHASE, owner, mp.e, pools.nobody(), components.MODE_KOH_ALARM, g.transform.data[pools.row(g.transform, mp.e)].pos))
+			}
+		}
+	}
+	// king of the hill scores as trigger variables for scripts and computer players (koth_<slot>, koth_max)
+	if m.koh {
+		for seat in 0..len(pairs.the(g.player_roster).by_slot) {
+			let p = pools.get(g.player_info, pairs.the(g.player_roster).by_slot[seat])
+			let t2 = _team_of_slot(g, p.slot)
+			if t2<len(ms.koh_score) {
+				game_state.trigger_state(g).vars["koth_"+str(p.slot)] = ms.koh_score[t2]
+			}
+		}
+		game_state.trigger_state(g).vars["koth_max"] = len(ms.koh_score)==0 ? num.zero() : num.most(m.koh_score, m.koh_team_score)
+	}
+	// ---- zones: the rect chain follows real time; points outside their owner's rect turn neutral
+	if m.zones {
+		for p in 1..np {
+			let z = sides.of(g, g.side_match, p).zone
+			if !z.on {
+				continue
+			}
+			let before = z.cur
+			zone_at(m, z, t)
+			if z.cur!=before {
+				events.emit(g, simulation.sim_event_with(components.EV_MODE_PHASE, p, pools.nobody(), pools.nobody(), components.MODE_ZONE_CHANGED, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+			}
+		}
+		let out: [pools.Entity] = []
+		for i in 0..len(g.unit.owner) {
+			if i>=len(g.unit.owner) { break }
+			let e = g.unit.owner[i]
+			let o = pools.row_at(g.owner, e.index)
+			if o<0 { continue }
+			let tr = pools.row_at(g.transform, e.index)
+			if tr<0 { continue }
+			if !neutral_owner(g.owner.data[o].player)&&_is_point(g, m, rules, e)&&!_in_zone(g, m, g.owner.data[o].player, g.transform.data[tr].pos) {
+				push(out, e)
+			}
+		}
+		for e in out {
+			let o = pools.row(g.owner, e)
+			let old = g.owner.data[o].player
+			let ty = g.unit.data[pools.row(g.unit, e)].type_
+			if old<sides.slots(g)&&len(sides.of(g, g.player_economy, old).type_count_all)>0&&sides.of(g, g.player_economy, old).type_count_all[ty]>0 {
+				sides.of(g, g.player_economy, old).type_count_all[ty] -= 1
+			}
+			g.owner.data[o].player = 0
+			let pr = pools.find(g.production, e)
+			if pr!=none {
+				pairs.clear(pairs.the(pr).queue)
+			}
+			let pos = g.transform.data[pools.row(g.transform, e)].pos
+			events.emit(g, simulation.sim_event_with(components.EV_CAPTURED, 0, e, pools.nobody(), old, pos))
+			events.emit(g, simulation.sim_event_with(components.EV_MODE_PHASE, old, e, pools.nobody(), components.MODE_ZONE_LOST, pos))
+			if m.zone_neutral_type!=0xFFFF {
+				effects.change_unit_type(g, e, m.zone_neutral_type)
+			}
+		}
+	}
+	// ---- timed rules: player statuses on / off by time slots
+	if len(m.timed_rules)>0 {
+		var best = -1
+		for r in 0..len(m.timed_rules) {
+			let tr = m.timed_rules[r]
+			if tr.level_res>=0 {
+				best = -1
+				for p in 1..np {
+					best = max(best, mode_level(g, p, tr.level_res))
+				}
+			}
+			for p in 1..np {
+				let pi = outside.simulation_player(g, p)
+				var valid = pi!=none&&pairs.the(pi).alive
+				if valid&&len(tr.slots)>0 {
+					valid = false
+					for s in tr.slots {
+						var ok_ = true
+						var decided = false
+						if s.every_abilities>0 {
+							let v: long = sides.sides_of(g, g.side_match)==0 ? long(0) : sides.of(g, g.side_match, p).stats[modes_data.MS_ABILITIES]
+							if v<=0||v%s.every_abilities!=0 {
+								ok_ = false
+								decided = true
+							}
+						}
+						if !decided&&s.level_behind&&s.behind!=best-mode_level(g, p, tr.level_res) {
+							ok_ = false
+							decided = true
+						}
+						if !decided&&s.check_time {
+							if s.inverse {
+								if t<s.from||t>s.to {
+									ok_ = false
+									decided = true
+								}
+							} else if t>=s.from&&t<=s.to {
+								ok_ = true
+								decided = true
+							}
+						}
+						if !decided&&s.iterate&&t>num.zero()&&num.from_steps(num.steps(t)%num.steps(s.every))<=s.duration {
+							ok_ = true
+							decided = true
+						}
+						if !decided {
+							ok_ = !s.check_time&&!s.iterate
+						}
+						if ok_ {
+							valid = true
+							break
+						}
+					}
+				}
+				let it = sides.of(g, g.side_match, p)
+				let at = r
+				if valid&&it.rule_on[at]==0 {
+					it.rule_on[at] = 1
+					let ctx = game_state.new_effect_ctx()
+					ctx.owner = 0
+					effects.add_player_status(g, p, tr.status, num.zero(), ctx)
+				} else if !valid&&it.rule_on[at]!=0 {
+					it.rule_on[at] = 0
+					for in_ in sides.of(g, g.player_economy, p).statuses {
+						if in_.def==tr.status&&in_.owner==0&&!(in_.source.index!=4294967295)&&in_.until==4294967295 {
+							in_.until = g.tick
+							break
+						}
+					}
+				}
+			}
+		}
+	}
+	// ---- resource levels: decay after a quiet period (Player.UpdateMorale / SubtractMoralePoints(checkTime))
+	for l in 0..len(m.levels) {
+		let rl = m.levels[l]
+		let floor_ = rules.resources[rl.res].min_
+		for p in 1..np {
+			let it = sides.of(g, g.player_economy, p)
+			let at = rl.res
+			if it.stock[at]>sides.of(g, g.side_match, p).last_stock[l] {
+				sides.of(g, g.side_match, p).last_gain[l] = g.tick
+			}
+			let lv = mode_level(g, p, l)
+			if lv>=0 {
+				let d = rl.levels[lv]
+				if d.decay_every>num.zero() {
+					let it2 = sides.of(g, g.side_match, p)
+					let at2 = l
+					it2.decay_timer[at2] += dt
+					if sides.of(g, g.side_match, p).decay_timer[l]>=d.decay_every {
+						let it3 = sides.of(g, g.side_match, p)
+						let at3 = l
+						it3.decay_timer[at3] -= d.decay_every
+						let quiet = num.times(dt, g.tick-sides.of(g, g.side_match, p).last_gain[l]&4294967295)
+						if quiet>d.decay_after&&it.stock[at]>floor_ {
+							it.stock[at] = num.most(floor_, it.stock[at]-d.decay_amount)
+						}
+					}
+				}
+			}
+			let now = mode_level(g, p, l)
+			if sides.sides_of(g, g.side_match)!=0&&now!=sides.of(g, g.side_match, p).level[l] {
+				let it2 = sides.of(g, g.side_match, p)
+				let at2 = now>sides.of(g, g.side_match, p).level[l] ? modes_data.MS_LEVEL_UPS : modes_data.MS_LEVEL_DOWNS
+				it2.stats[at2] += abs(now-sides.of(g, g.side_match, p).level[l])
+				sides.of(g, g.side_match, p).stats[modes_data.MS_MAX_LEVEL] = max(sides.of(g, g.side_match, p).stats[modes_data.MS_MAX_LEVEL], now)
+			}
+			sides.of(g, g.side_match, p).level[l] = now
+			sides.of(g, g.side_match, p).last_stock[l] = it.stock[at]
+		}
+	}
+	// ---- time limit (TimeMod): countdown in game time, speed steps, the side with most points wins at zero
+	if m.time_limit {
+		if ms.time_left>num.zero() {
+			ms.time_left -= dt
+			for i in 0..len(m.time_speed) {
+				if i>ms.time_index&&ms.time_left<=m.time_speed[i].a {
+					ms.time_index = i
+					ms.time_speed = m.time_speed[i].b
+					events.emit(g, simulation.sim_event_with(components.EV_MODE_PHASE, 0, pools.nobody(), pools.nobody(), components.MODE_TIME_STEP, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+				}
+			}
+			if ms.time_index<0 {
+				ms.time_speed = num.one()
+			}
+			if ms.time_left<=num.zero()&&gs.winner_team<0 {
+				events.emit(g, simulation.sim_event_with(components.EV_MODE_PHASE, 0, pools.nobody(), pools.nobody(), components.MODE_TIME_UP, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+				let n = _points_of_teams(g, m, rules)
+				var mx = -1
+				for row in n {
+					mx = max(mx, row.b)
+				}
+				if m.time_win==modes_data.TimeWin.MaxPoints {
+					var cnt = 0
+					var win = -1
+					for row in n {
+						if row.b==mx {
+							cnt += 1
+							win = row.a
+						}
+					}
+					if cnt>1 {
+						_draw_all(g, gs, teams)
+					} else if cnt==1 {
+						gs.winner_team = win
+						_mark_team(g, win, 1)
+						for row in n {
+							if row.a!=win {
+								_defeat_team(g, gs, row.a)
+							}
+						}
+					}
+				} else if len(n)>0 {
+					var cnt = 0
+					var win = -1
+					for row in n {
+						if num.times(m.time_coef, row.b)>num.of(mx) {
+							cnt += 1
+							win = row.a
+						}
+					}
+					if cnt!=1 {
+						_draw_all(g, gs, teams)
+					} else {
+						// several or none qualifying: a draw
+						gs.winner_team = win
+						_mark_team(g, win, 1)
+						for row in n {
+							if row.a!=win {
+								_defeat_team(g, gs, row.a)
+							}
+						}
+					}
+				}
+			}
+		} else if len(m.time_speed)>0 {
+			ms.time_speed = m.time_speed[len(m.time_speed)-1].b
+		}
+	}
+	// ---- domination: every domination point held (timers run out) -> sides holding none are out (free-for-all) /
+	// one side holding them all wins (teams)
+	if m.domination&&gs.winner_team<0 {
+		var ready = false
+		var abort = false
+		let held: [int] = []
+		for mp in ms.points {
+			if mp.kind!=1||!pools.alive(g.living, mp.e)||!pools.has(g.owner, mp.e) {
+				continue
+			}
+			ready = true
+			if mp.hold>num.zero() {
+				abort = true
+				break
+			}
+			let owner = g.owner.data[pools.row(g.owner, mp.e)].player
+			if !_in_zone(g, m, owner, g.transform.data[pools.row(g.transform, mp.e)].pos) {
+				continue
+			}
+			if neutral_owner(owner) {
+				abort = true
+				break
+			}
+			let t2 = _team_of_slot(g, owner)
+			if pairs.place(held, t2)==len(held) {
+				push(held, t2)
+			}
+		}
+		if ready&&!abort&&len(held)>0 {
+			var rule = m.dom_rule
+			if rule==modes_data.DominationRule.Auto {
+				var ffa = true
+				for t2 in teams {
+					var n = 0
+					for seat in 0..len(pairs.the(g.player_roster).by_slot) {
+						let p = pools.get(g.player_info, pairs.the(g.player_roster).by_slot[seat])
+						if p.team==t2 {
+							n += 1
+						}
+					}
+					ffa = ffa&&n<=1
+				}
+				rule = ffa ? modes_data.DominationRule.HoldAny : modes_data.DominationRule.HoldAll
+			}
+			if rule==modes_data.DominationRule.HoldAny {
+				for t2 in teams {
+					if pairs.place(held, t2)==len(held) {
+						_defeat_team(g, gs, t2)
+					}
+				}
+			} else if len(held)==1 {
+				events.emit(g, simulation.sim_event_with(components.EV_MODE_PHASE, 0, pools.nobody(), pools.nobody(), components.MODE_DOM_HELD, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+				_win_team(g, gs, teams, held[0])
+			}
+		}
+	}
+	// ---- king of the hill: the first side whose score reaches zero wins
+	if m.koh&&gs.winner_team<0 {
+		var win = -1
+		for t2 in teams {
+			if t2<len(ms.koh_score)&&ms.koh_score[t2]<=num.zero()&&(win<0||ms.koh_score[t2]<ms.koh_score[win]) {
+				win = t2
+			}
+		}
+		if win>=0 {
+			_win_team(g, gs, teams, win)
+		}
+	}
+	// ---- sudden death: counter, slowed preview, factor status for everyone, optional end by points
+	if m.sudden_death {
+		let at = m.sd_at+(m.zones ? m.zone_sd_delay : num.zero())
+		let start = at+m.sd_preview
+		let end = start+m.sd_end
+		if ms.sd_phase==0 {
+			if m.sd_counter>num.zero()&&!ms.sd_counter&&t>=at-m.sd_counter&&t<at {
+				ms.sd_counter = true
+				events.emit(g, simulation.sim_event_with(components.EV_MODE_PHASE, 0, pools.nobody(), pools.nobody(), components.MODE_SD_COUNTER, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+			}
+			if t>=at {
+				ms.sd_phase = 1
+				ms.sd_counter = false
+				ms.sd_speed = m.sd_preview_speed
+				events.emit(g, simulation.sim_event_with(components.EV_MODE_PHASE, 0, pools.nobody(), pools.nobody(), components.MODE_SD_PREVIEW, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+			}
+		}
+		if ms.sd_phase==1&&t>=start {
+			ms.sd_phase = 2
+			ms.sd_speed = num.one()
+			if m.sd_status>=0 {
+				for p in 1..np {
+					let ctx = game_state.new_effect_ctx()
+					ctx.owner = 0
+					effects.add_player_status(g, p, m.sd_status, num.zero(), ctx)
+				}
+			}
+			events.emit(g, simulation.sim_event_with(components.EV_MODE_PHASE, 0, pools.nobody(), pools.nobody(), components.MODE_SD_START, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+		}
+		if ms.sd_phase==2&&m.sd_end>num.zero() {
+			if m.sd_counter>num.zero()&&!ms.sd_counter&&t>=end-m.sd_counter&&t<end {
+				ms.sd_counter = true
+				events.emit(g, simulation.sim_event_with(components.EV_MODE_PHASE, 0, pools.nobody(), pools.nobody(), components.MODE_SD_COUNTER, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+			}
+			if t>=end {
+				ms.sd_phase = 3
+				ms.sd_counter = false
+				events.emit(g, simulation.sim_event_with(components.EV_MODE_PHASE, 0, pools.nobody(), pools.nobody(), components.MODE_SD_END, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+				if gs.winner_team<0 {
+					// sides with the most points win; all equal -> draw; a tie of some ->
+					// they win and the others draw (one winning team here: the match result is a draw)
+					let sum_: [pairs.Pair[int, int]] = []
+					for t2 in teams {
+						push(sum_, pairs.Pair { a: t2, b: 0 })
+					}
+					for row in _points_of_teams(g, m, rules) {
+						for s in sum_ {
+							if s.a==row.a {
+								s.b = row.b
+							}
+						}
+					}
+					var mx = -1
+					for s in sum_ {
+						mx = max(mx, s.b)
+					}
+					let win: [int] = []
+					for s in sum_ {
+						if s.b==mx {
+							push(win, s.a)
+						}
+					}
+					if len(win)==len(sum_) {
+						_draw_all(g, gs, teams)
+					} else if len(win)>1 {
+						gs.winner_team = 0
+						for s in sum_ {
+							_mark_team(g, s.a, !(pairs.place(win, s.a)==len(win)) ? 1 : 3)
+						}
+					} else if len(win)==1 {
+						_win_team(g, gs, teams, win[0])
+					}
+				}
+			}
+		}
+	}
+	ms.speed = ms.time_speed*ms.sd_speed
+	let it = "timeScale"
+	if !!has(game_state.trigger_state(g).vars, it)&&game_state.trigger_state(g).vars[it]>num.zero() {
+		ms.speed = ms.speed*game_state.trigger_state(g).vars[it]
+	}
+	// trigger timeScale
+	// ---- HUD / script / AI view of the modes as trigger variables (overlays: "{var:mode_time_left}", conditions)
+	let v = game_state.trigger_state(g).vars
+	if m.time_limit||m.sudden_death {
+		v["mode_speed"] = ms.speed
+	}
+	if m.time_limit {
+		v["mode_time_left"] = num.most(num.zero(), ms.time_left)
+	}
+	if m.sudden_death {
+		let at = m.sd_at+(m.zones ? m.zone_sd_delay : num.zero())
+		let next = ms.sd_phase==0 ? at : (ms.sd_phase==1 ? at+m.sd_preview : (m.sd_end>num.zero() ? at+m.sd_preview+m.sd_end : num.zero()))
+		v["mode_sd_phase"] = num.of(ms.sd_phase)
+		v["mode_sd_left"] = next>num.zero()&&ms.sd_phase<3 ? num.most(num.zero(), next-t) : num.zero()
+		v["mode_sd_counter"] = num.of(ms.sd_counter ? 1 : 0)
+	}
+	if m.domination {
+		let held = array(np, 0)
+		for mp in ms.points {
+			if mp.kind==1&&pools.alive(g.living, mp.e)&&pools.has(g.owner, mp.e)&&g.owner.data[pools.row(g.owner, mp.e)].player<np&&mp.hold<=num.zero() {
+				held[g.owner.data[pools.row(g.owner, mp.e)].player] += 1
+			}
+		}
+		for p in 1..np {
+			v["dom_"+str(p)] = num.of(held[p])
+		}
+	}
+	if m.zones {
+		for p in 1..np {
+			let z = sides.of(g, g.side_match, p).zone
+			if !z.on {
+				continue
+			}
+			let k = "zone_"+str(p)+"_"
+			v[k+"x"] = z.rect.x
+			v[k+"z"] = z.rect.z
+			v[k+"w"] = z.rect.w
+			v[k+"h"] = z.rect.h
+		}
+	}
+}
+
+// stat mods of the player's current levels
+fn modes_level_stat(g: game.Game, player: int, type_: int, s: game_data.Stat, mul: [num.Num]) -> num.Num {
+	var add = num.zero()
+	for l in 0..len(pairs.the(g.core.modes).levels) {
+		let lv = mode_level(g, player, l)
+		if lv<0 {
+			continue
+		}
+		let d = pairs.the(g.core.modes).levels[l].levels[lv]
+		for k in 0..len(d.mod_stat) {
+			if game_data.stat_of(d.mod_stat[k])!=s||d.mod_tags[k]!=0&&(pairs.the(g.core.rules).types[type_].tags&d.mod_tags[k])==0 {
+				continue
+			}
+			add += d.mod_add[k]
+			mul[0] = mul[0]*d.mod_mul[k]
+		}
+	}
+	return add
+}
+
+// level index of `player` in levels entry `l`: the last level reached, -1 below the first
+fn mode_level(g: game.Game, player: int, l: int) -> int {
+	let gs = g.state
+	if gs==none||l<0||l>=len(pairs.the(g.core.modes).levels)||player>=sides.slots(g) {
+		return -1
+	}
+	let rl = pairs.the(g.core.modes).levels[l]
+	let v = sides.of(g, g.player_economy, player).stock[rl.res]
+	var idx = -1
+	for i in 0..len(rl.levels) {
+		if v<rl.levels[i].at {
+			break
+		}
+		idx = i
+	}
+	return idx
+}
+
+fn match_stat(g: game.Game, player: int, key: int) -> long {
+	let gs = g.state
+	if gs==none||player>=sides.sides_of(g, g.side_match)||key>=modes_data.MS_COUNT {
+		return 0
+	}
+	return sides.of(g, g.side_match, player).stats[key]
+}
+
+fn mode_zone(g: game.Game, player: int, out: modes_data.ModeRect) -> bool {
+	let gs = g.state
+	if gs==none||!pairs.the(g.core.modes).zones||player>=sides.sides_of(g, g.side_match)||!sides.of(g, g.side_match, player).zone.on {
+		return false
+	}
+	modes_data.become_mode_rect(out, modes_data.clone_mode_rect(sides.of(g, g.side_match, player).zone.rect))
+	return true
+}
+
+fn speed_scale(g: game.Game) -> f64 {
+	if !g.core.grid {
+		return 1.0
+	}
+	if !pairs.the(g.core.modes).any_ {
+		return 1.0
+	}
+	let gs = g.state
+	return gs!=none ? num.float(pairs.the(gs).modes.speed) : 1.0
+}

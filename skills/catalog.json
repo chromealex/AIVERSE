@@ -1361,7 +1361,7 @@
       "target": null,
       "dependencies": [],
       "backendDependencies": [],
-      "source": "engine/game/MechAI.cpp",
+      "source": "engine/fledge/game/computer_player.fdg",
       "keywords": [
         "bot",
         "bots",

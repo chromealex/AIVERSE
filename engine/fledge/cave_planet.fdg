@@ -1,0 +1,160 @@
+// Caves in planets (engine/world/TerraWeaveCavernsPlanet*.h): the axes of a chart and of somebody who moves there, how charts are cut into blocks, which are
+// loaded. Numbers of the simulation; lists have three for each place or direction.
+use cave_field
+use cube_sphere
+use real
+use space
+
+fn _three[T: real.Real](a: [T], i: int) -> space.Three[T] = space.Three { x: a[i], y: a[i+1], z: a[i+2] }
+fn _put[T: real.Real](a: [T], i: int, v: space.Three[T]) {
+	a[i] = v.x
+	a[i+1] = v.y
+	a[i+2] = v.z
+}
+fn _flat[T: real.Real](v, up: space.Three[T]) -> space.Three[T] = space.gap(v, space.scaled(up, space.dot(v, up)))
+
+// Whether three directions have the length 1 and stand upright on each other, up to 1/slack.
+fn _is_square[T: real.Real](a, b, c: space.Three[T], slack: int) -> bool {
+	let one = real.whole(a.x, 1)
+	let most = real.ratio(a.x, 1, slack)
+	for v in [a, b, c] { if most<real.size(space.dot(v, v)-one) { return false } }
+	return !(most<real.size(space.dot(a, b)))&&!(most<real.size(space.dot(b, c)))&&!(most<real.size(space.dot(a, c)))
+}
+
+// The axes of a chart at a place of the face of a planet: east, up, south.
+fn chart_axes[T: real.Real](face: int, place, out: [T]) -> bool {
+	let up = cube_sphere.unit(_three(place, 0))
+	let first = cube_sphere.unit(_flat(cube_sphere.along(face, 1, up), up))
+	let south = cube_sphere.unit(space.cross(first, up))
+	let east = cube_sphere.unit(space.cross(up, south))
+	_put(out, 0, east)
+	_put(out, 3, up)
+	_put(out, 6, south)
+	return _is_square(east, up, south, 256)
+}
+
+// The axes of somebody whom `pull` draws down: right, up, back and how strong it is. East of the chart says where right is, or south where east points up.
+// False: nobody stands here.
+fn moving_axes[T: real.Real](pull, east, south, out: [T]) -> bool {
+	let down = _three(pull, 0)
+	let force = cube_sphere.long_of(down)
+	out[9] = force
+	if !(real.ratio(force, 1, 100)<force) { return false }
+	let up = cube_sphere.unit(space.scaled(down, real.whole(force, -1)))
+	var side = _flat(_three(east, 0), up)
+	if space.dot(side, side)<real.ratio(force, 1, 64) { side = _flat(_three(south, 0), up) }
+	let back = cube_sphere.unit(space.cross(cube_sphere.unit(side), up))
+	let right = cube_sphere.unit(space.cross(up, back))
+	_put(out, 0, right)
+	_put(out, 3, up)
+	_put(out, 6, back)
+	return _is_square(right, up, back, 128)
+}
+
+// Whether the balls around two charts may touch; sizes are in centimetres.
+fn may_touch[T: real.Real](a, b: [T], one, two: int) -> bool {
+	let gap = space.gap(_three(a, 0), _three(b, 0))
+	let far = real.ratio(a[0], long(one)+two, 100)*real.ratio(a[0], 1733, 1000)+real.ratio(a[0], 5, 100)
+	return !(far*far<space.dot(gap, gap))
+}
+
+// How far the nearest of some places is from a chart, whose axes are x, y, z; at most 100000. Places that are more than 4096 away along an axis of the planet do
+// not count.
+fn nearest[T: real.Real](axes, places: [T], half: int, out: [T]) {
+	let size = real.ratio(axes[0], half, 100)
+	let most = real.whole(axes[0], 4096)
+	var best = real.whole(axes[0], 100000)
+	for k in 0..len(places)/3 {
+		let p = _three(places, k*3)
+		if most<real.size(p.x)||most<real.size(p.y)||most<real.size(p.z) { continue }
+		var far = real.whole(best, 0)
+		for i in 0..3 {
+			let d = real.size(space.dot(p, _three(axes, i*3)))-size
+			if far<d { far = d }
+		}
+		if far<best { best = far }
+	}
+	out[0] = best
+}
+
+// ---- blocks of a chart
+
+// The size of a cell when nobody says one, or 0 if the chart is too small.
+fn cell_size(half, cells: int) -> long {
+	let n = 25*(long(half)/(25*long(cells)+13))
+	return n>10000 ? 0 : n
+}
+
+const GOOD = 0
+const UNEVEN = 1 // the corner of a block would not be a number of the simulation
+const TOO_MANY = 2
+
+// The blocks that are in a chart with all that they need around them.
+fn inner_blocks(half, cells, size, most: int, state: [int]) -> [cave_field.CavePoint] {
+	let out: [cave_field.CavePoint] = []
+	let span = long(cells)*size
+	if span*65536%100!=0 {
+		state[0] = UNEVEN
+		return out
+	}
+	let n = int((long(half)-max(1, size/2))/span)
+	if n<1||n>2||8*n*n*n>most {
+		state[0] = TOO_MANY
+		return out
+	}
+	for x in -n..n { for y in -n..n { for z in -n..n { push(out, cave_field.CavePoint { x, y, z }) } } }
+	return out
+}
+
+// ---- which charts are loaded
+
+@c value struct CaveWish {
+	id: u64
+	far: f64
+	blocks: int
+	is_held: bool
+}
+
+// 1 for each that there is room for: held ones first, then the nearest.
+fn chosen(list: [CaveWish], charts, blocks: int) -> [int] {
+	let order = range(0, len(list))
+	sort_by(order, (a, b) => _is_first(list[a], list[b]))
+	let out = array(len(list), 0)
+	var n = 0
+	var room = blocks
+	for i in order {
+		if n>=charts||list[i].blocks>room { continue }
+		out[i] = 1
+		n += 1
+		room -= list[i].blocks
+	}
+	return out
+}
+fn _is_first(a, b: CaveWish) -> bool = a.is_held!=b.is_held ? a.is_held : (a.far!=b.far ? a.far<b.far : a.id<b.id)
+
+// ---- squares of a face
+
+@c value struct CaveLeaf {
+	face, x, z, size, level: int
+}
+fn is_leaf(a: CaveLeaf) -> bool = a.face>=0&&a.face<6&&a.x>=0&&a.z>=0&&a.size>0&&a.level>=0
+fn _meet(a, b: CaveLeaf) -> bool {
+	return a.face==b.face&&a.x<long(b.x)+b.size&&b.x<long(a.x)+a.size&&a.z<long(b.z)+b.size&&b.z<long(a.z)+a.size
+}
+// The first in a list that lies over a square, or -1.
+fn over(list: [CaveLeaf], one: CaveLeaf) -> int {
+	for i in 0..len(list) { if _meet(list[i], one) { return i } }
+	return -1
+}
+
+// ---- what a step costs
+
+// `grip` is how well the ground holds, in 65536ths; negative: that does not matter here.
+fn place_cost(base, more, most, grip: long) -> long {
+	var cost = base+more
+	if grip>=0 {
+		let hold = max(1, grip)
+		cost = max(cost, (base*65536+hold-1)/hold)
+	}
+	return min(cost, most)
+}

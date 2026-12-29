@@ -360,6 +360,7 @@ bool Simulation::restorePlayerSeatsAfterLoad(const std::vector<PlayerInfo>& seat
 }
 
 Entity Simulation::playerEntity(uint8_t slot) const {
+    settle();
     const auto* r = world_.resourceConst<PlayerRoster>();
     return r && slot >= 1 && slot <= r->bySlot.size() ? r->bySlot[slot - 1] : kNullEntity;
 }
@@ -466,7 +467,16 @@ void Simulation::AccessDiscoveryLog::flush() {
 
 void Simulation::step() { (void)stepWithInput({}); }
 
+void Simulation::takeStateBack() {
+    const auto who = std::move(lentTo_);
+    takeBack_(*this, who.get());
+}
+
 void Simulation::runSystem(System& s) {
+    // Between two systems in Fledge the state stays there, unless somebody looks at it.
+    if (!s.fledge) settle();
+    struct Stay { bool& on; ~Stay() { on = false; } } stay{mayStayLent_};
+    mayStayLent_ = s.fledge && loansAllowed();
     // Includes access auditing when enabled. The existing per-step profiler
     // remains independent and, unlike this scope, also measures world.flush().
     pulse::SourceScopes::System observation(s.name);
@@ -556,6 +566,7 @@ bool Simulation::stepWithInput(const std::function<void()>& prepareInput) {
                 }
                 if(executionTrace_)executionTrace_->begin(*this,{},&c);
                 const auto shared=sharedCommands_.find(c.type);
+                if(isLiveDataCommand(c)||c.type==kLiveEditCommand||shared!=sharedCommands_.end())settle();
                 if(isLiveDataCommand(c))runLiveDataChunk(c);   // Stage 33: chunks of one reload, applied at the last
                 else if(c.type==kLiveEditCommand){
                     // Replay of a LivePatch object edit: same writer, same tick; never forwarded to the module,
@@ -564,13 +575,14 @@ bool Simulation::stepWithInput(const std::function<void()>& prepareInput) {
                     if(!c.player&&agreedLiveEdits()){const auto n=events_.size();(void)runLiveEdit(c,nullptr);events_.resize(n);world_.flush();}
                 }
                 else if(shared!=sharedCommands_.end())shared->second(*this,c);
-                else module_.applyCommand(*this, c);
+                else { mayStayLent_ = loansAllowed(); module_.applyCommand(*this, c); mayStayLent_ = false; }
                 if(!isLiveDataCommand(c))liveDataAssembly_.reset();   // a reload's chunks are consecutive
                 if(executionTrace_)executionTrace_->end(*this);
                 if (cfg_.recordCommands) executed_.push_back(std::move(c));
             }
         };
         runSystem(commandSystem_);
+        settle();
         commandSystem_.fn = nullptr;
         liveDataAssembly_.reset();
         world_.flush();
@@ -582,7 +594,7 @@ bool Simulation::stepWithInput(const std::function<void()>& prepareInput) {
             const int64_t t0 = profClock_();
             if(executionTrace_)executionTrace_->begin(*this,systems_[i].name);
             runSystem(systems_[i]);
-            world_.flush();
+            if (!lentTo_) world_.flush();
             if(executionTrace_)executionTrace_->end(*this);
             profNs_[i] += profClock_() - t0;
         }
@@ -590,10 +602,11 @@ bool Simulation::stepWithInput(const std::function<void()>& prepareInput) {
         for (auto& s : systems_) {
             if(executionTrace_)executionTrace_->begin(*this,s.name);
             runSystem(s);
-            world_.flush();
+            if (!lentTo_) world_.flush();
             if(executionTrace_)executionTrace_->end(*this);
         }
     }
+    settle();
     ++tick_;
     if (stepMilliseconds) *stepMilliseconds += std::chrono::duration<double, std::milli>(Clock::now() - start).count();
     if(captureStep&&profileWindowActive()){

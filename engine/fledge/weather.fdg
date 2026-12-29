@@ -111,7 +111,7 @@ fn drop_speed[T: real.Real](a: [T]) -> T {
 	return v
 }
 
-fn _in[T: real.Real](v, low, high: T) -> bool = !(v<low)&&!(high<v)
+fn _in[T: real.Real](v, low, high: T) -> bool = real.in_range(v, low, high)
 
 fn sound_air[T: real.Real](a: [T], kind: int) -> bool {
 	let zero = real.whole(a[0], 0)

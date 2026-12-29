@@ -2034,62 +2034,25 @@ VM GPU/CPU и рендерера не было продемонстрирова�
 
 ## Stage 29 — общий мост сигналов зафиксированных тиков для пула GPU (функциональные исходники, тесты отложены)
 
-`spectra::GpuCueBridge` адаптирует ограниченные одноразовые события представления
-к существующему `spectra::GpuPoolWorld`. Он **не** создаёт собственный
-симулятор частиц, группу GPU, ресурсы RHI или игровые компоненты ECS.
-Пул продолжает объединять совместимые политики графа/материала/VM
-в общие группы `ComputeParticles` и использует исходный общий CPU
-`BatchWorld` для неподдерживаемых эффектов.
+`Shots` из `engine/fledge/fx_signals.fdg` принимает одноразовые сигналы игры по тикам и запускает
+их в пуле эффектов. Своих частиц, групп и ресурсов видеокарты не создаёт.
 
-```cpp
-#include <nemilib/mechanics/SpectraFX.h>
-nemi::spectra::GpuPoolWorld pool;
-pool.init(device);
-pool.defineGraph("impact", graphJson, nemi::Json::object(), options);
+```rust
+import fx_signals as signals
 
-nemi::spectra::GpuCueBridge cues(pool);
-cues.bind(42, "impact");
-
-// Once AFTER a committed gameplay simulation tick:
-nemi::spectra::acceptSimGpuCueTick(cues, tick, simEvents);
-
-// Per render frame, after Device::beginFrame and before its scene pass:
-pool.beginPresentationFrame(camera, viewProjection, width, height);
-cues.flush(); // queues are bounded; effects route to GPU/CPU via pool
-pool.step(dt);
-// Within the open render pass:
-pool.draw(fog);
-// After the render pass:
-pool.endPresentationFrame();
-
-// On a gameplay rollback: outside GPU render/compute passes,
-// before replaying any restored committed tick:
-if (!cues.resetForRollback()) { /* handle cues.reason() */ }
+let shots = signals.shots(1024, 256, 64) // waiting, taken in a tick, started in a frame
+signals.bind(shots, 42, "impact")
+// Once after a committed tick of the simulation:
+signals.accept(shots, tick, list) // [Shot]: a signal and the eight numbers of its programs
+// In a frame, between the beginning of the frame and the step of the pool:
+signals.fire(shots, burst) // burst: fn(str, Signal, [f32]) -> bool
+// After the pool went back in time, before ticks are repeated:
+signals.rewind(shots)
 ```
 
-`GpuCueBudgets` управляет `queued`, `acceptedPerTick` и
-`dispatchedPerFrame` независимо от глобального
-`maxBurstsPerFrame` пула. `accept(tick, span<GpuCueEvent>)` отклоняет
-дублирующиеся или убывающие тики. Принятые сигналы захватывают **имя**
-эффекта в момент допуска, так что последующая перепривязка типа события
-не меняет события в очереди. Мост отслеживает допуски, отбрасывания,
-успешные запуски и отказы на уровне мира. Сбои во время
-`flush` не считаются испущенными и отбрасываются, а не
-блокируют будущие кадры. `GpuCueEvent` опционально предоставляет
-ключ поколения источника, направление, оттенок и снимок восьми
-значений `param0..7`.
-
-`resetForRollback()` вызывает `GpuPoolWorld::resetForRollback()`
-**до** очистки событий в очереди и своего курсора тиков. Отклонённый
-сброс оставляет состояние моста нетронутым, так что возможна безопасная повторная попытка.
-Этот сброс очищает **весь пул**, а не только частицы
-моста: хост должен выделить пул под ту же область отката
-представления.
-
-Нативные проекты ECS используют
-`libraries/include/nemilib/mechanics/SpectraGpuCueEcsAdapter.h`
-и `acceptSimGpuCueTick` для существующего типа `SimEvent`.
-Адаптер работает только на чтение и не делает никаких предположений о FPS/RTS/жанре.
+Повторный тик не принимается. Сигнал сохраняет эффект, который был у его номера в момент приёма.
+Сигналы сверх границ, без эффекта или с нечисловыми значениями считаются и отбрасываются. То, что
+пул не принял, ждёт следующего кадра на своём месте, не больше четырёх раз.
 
 **Важная функциональная граница:** этот мост обрабатывает только
 **одноразовые** эффекты. Пул сейчас не предоставляет дескриптор частиц GPU
@@ -2970,12 +2933,13 @@ CTest, запуск редактора/снимки экрана, тесты п�
 успех НЕ подтверждает численный паритет CPU/Metal или
 корректное игровое состояние.
 
-Переиспользуемый офлайн-CLI `tools/spectrafx/inspect_spfx.cpp`
+Переиспользуемый офлайн-CLI `tools/programs/fledge/inspect_spfx.fdg`
 требует лишь нативного компилятора C++20 и заголовков
 репозитория:
 
 ```sh
-c++ -std=c++20 -O2 -I. tools/spectrafx/inspect_spfx.cpp -o inspect_spfx
+bash tools/fledge/object.sh nemi_tools_fdg.o tools
+cc -DNEMI_TOOL='"inspect_spfx"' tools/programs/fledge/main.c nemi_tools_fdg.o -lm -lpthread -o inspect_spfx
 ./inspect_spfx path/to/checkpoint.spfx
 ./inspect_spfx --json path/to/checkpoint.spfx
 ```
@@ -3096,7 +3060,7 @@ privacy.includeWorldBounds=true;
 privacy.includeGpuIdentifiers=true;
 ```
 
-`tools/spectrafx/inspect_spfx.cpp` теперь по умолчанию выводит отредактированный текст
+`tools/programs/fledge/inspect_spfx.fdg` теперь по умолчанию выводит отредактированный текст
 и `--json`. Явный аргумент `--report <safe.json>`
 создаёт один локальный JSON-отчёт, никогда не выгружается автоматически и не
 включает автоматически сырую контрольную точку. Необязательные флаги CLI
@@ -3234,7 +3198,7 @@ GPU-кадра, и отказывается перезаписывать сущ�
 очищенных счётчиков выборок; внешние GPU-пулы не
 наследуют не относящуюся к ним историю превью редактора.
 
-Офлайн-утилита `tools/spectrafx/inspect_spfx.cpp` теперь
+Офлайн-утилита `tools/programs/fledge/inspect_spfx.fdg` теперь
 также поддерживает:
 
 ```sh

@@ -1,0 +1,971 @@
+use game/arsenal
+use game/command
+use game/components
+use game/direct_control
+use game/game
+use game/game_core
+use game/helpers
+use game/map_grid
+use game/num
+use game/pairs
+use game/pools
+use game/sides
+use game/vec
+
+fn no_commerce() -> CommerceRules = commerce_rules_with([], [])
+
+struct CommerceStore {
+	premises: [Premise]
+	accounts: [CommerceAccount]
+	slot_rec: [u16]
+}
+
+struct Premise {
+	id: str
+	kind: str
+	at: vec.V3
+	price: num.Num
+	rent_week: num.Num
+	traffic: num.Num
+	owner: int
+	tenant: int
+	business: int
+	last_net: num.Num
+	total: num.Num
+	is_public: bool
+	staff: int
+	attendance: num.Num
+	manager: bool
+	visited: bool
+	served: num.Num
+	stash_cash: num.Num
+	stash_ammo: [int]
+}
+
+struct CommerceRules {
+	enabled: bool
+	currency: int
+	day_ticks: long
+	week_days: int
+	day_minutes: num.Num
+	range_: num.Num
+	sell_share: num.Num
+	rate_week: num.Num
+	unsecured: num.Num
+	collateral_share: num.Num
+	term_weeks: int
+	grace_weeks: int
+	manager_wage_week: num.Num
+	unmanaged_share: num.Num
+	external_accounts: bool
+	absent_days: int
+	storage: [str]
+	businesses: [BusinessType]
+	offers: [CommerceOffer]
+}
+
+struct BusinessType {
+	id: str
+	name: str
+	kinds: [str]
+	setup: num.Num
+	income_day: num.Num
+	cost_day: num.Num
+	staff: int
+	wage_week: num.Num
+	ticket: num.Num
+}
+
+struct CommerceAccount {
+	id: u64
+	slot: int
+	wallet: num.Num
+	last_seen_day: long
+	debt: num.Num
+	missed: int
+	day_net: num.Num
+	week_net: num.Num
+	last_week_net: num.Num
+	last_rent: num.Num
+	last_loan_payment: num.Num
+	last_wages: num.Num
+	cars: [pools.Entity]
+}
+
+enum CommerceOp { None, Rent, Leave, Buy, Sell, Open, Close, Borrow, Repay, Hire, Fire, Manager, Purchase, Stash, Unstash, StashWeapons, TakeWeapons }
+
+fn ordinal_commerce_op(x: CommerceOp) -> int {
+	return match x {
+		None => 0
+		Rent => 1
+		Leave => 2
+		Buy => 3
+		Sell => 4
+		Open => 5
+		Close => 6
+		Borrow => 7
+		Repay => 8
+		Hire => 9
+		Fire => 10
+		Manager => 11
+		Purchase => 12
+		Stash => 13
+		Unstash => 14
+		StashWeapons => 15
+		TakeWeapons => 16
+	}
+}
+
+fn commerce_op_of(n: int) -> CommerceOp {
+	if n==1 { return CommerceOp.Rent }
+	if n==2 { return CommerceOp.Leave }
+	if n==3 { return CommerceOp.Buy }
+	if n==4 { return CommerceOp.Sell }
+	if n==5 { return CommerceOp.Open }
+	if n==6 { return CommerceOp.Close }
+	if n==7 { return CommerceOp.Borrow }
+	if n==8 { return CommerceOp.Repay }
+	if n==9 { return CommerceOp.Hire }
+	if n==10 { return CommerceOp.Fire }
+	if n==11 { return CommerceOp.Manager }
+	if n==12 { return CommerceOp.Purchase }
+	if n==13 { return CommerceOp.Stash }
+	if n==14 { return CommerceOp.Unstash }
+	if n==15 { return CommerceOp.StashWeapons }
+	if n==16 { return CommerceOp.TakeWeapons }
+	return CommerceOp.None
+}
+
+struct CommerceOffer {
+	id: str
+	name: str
+	kinds: [str]
+	price: num.Num
+	weapon: str
+	ammo: int
+	vehicle: int
+}
+
+fn new_commerce_rules() -> CommerceRules {
+	return CommerceRules {
+		enabled: false,
+		currency: -1,
+		day_ticks: 0,
+		week_days: 7,
+		day_minutes: num.of(24),
+		range_: num.of(3),
+		sell_share: num.ratio(8, 10),
+		rate_week: num.ratio(2, 100),
+		unsecured: num.of(2000),
+		collateral_share: num.ratio(6, 10),
+		term_weeks: 20,
+		grace_weeks: 2,
+		manager_wage_week: num.of(400),
+		unmanaged_share: num.ratio(1, 2),
+		external_accounts: false,
+		absent_days: 0,
+		storage: ["flat"][..],
+		businesses: [],
+		offers: []
+	}
+}
+
+fn new_commerce_account() -> CommerceAccount {
+	return CommerceAccount {
+		id: 0,
+		slot: 0,
+		wallet: num.zero(),
+		last_seen_day: 0,
+		debt: num.zero(),
+		missed: 0,
+		day_net: num.zero(),
+		week_net: num.zero(),
+		last_week_net: num.zero(),
+		last_rent: num.zero(),
+		last_loan_payment: num.zero(),
+		last_wages: num.zero(),
+		cars: []
+	}
+}
+
+fn commerce_rules_with(businesses: [BusinessType], offers: [CommerceOffer]) -> CommerceRules {
+	let it = new_commerce_rules()
+	it.businesses = businesses
+	it.offers = offers
+	return it
+}
+
+fn end_week(g: game.Game, st: CommerceStore) {
+	let r = rules_of__commerce(g)
+	for pl in 1..len(st.accounts) {
+		let a = st.accounts[pl]
+		let who = pl
+		a.last_rent = num.zero()
+		a.last_loan_payment = num.zero()
+		a.last_wages = num.zero()
+		for p in st.premises {
+			// wages first: people before the landlord and the bank
+			if p.business<0||run_by(p)!=who {
+				continue
+			}
+			let wages = num.times(r.businesses[p.business].wage_week, p.staff)+(p.manager ? r.manager_wage_week : num.zero())
+			pay(g, who, num.zero()-wages)
+			a.last_wages += wages
+		}
+		for p in st.premises {
+			if p.tenant!=who {
+				continue
+			}
+			if cash_of(g, who)>=p.rent_week {
+				pay(g, who, num.zero()-p.rent_week)
+				a.last_rent += p.rent_week
+			} else {
+				p.tenant = 0
+				close_business(p)
+				vacate(g, p, who)
+			}
+			// evicted
+		}
+		if a.debt>num.zero() {
+			let interest = a.debt*r.rate_week
+			let due = num.least(a.debt, num.most(num.part(a.debt, r.term_weeks), num.of(1)))+interest
+			a.debt += interest
+			let paid = num.least(due, num.most(cash_of(g, who), num.zero()))
+			a.debt -= paid
+			pay(g, who, num.zero()-paid)
+			a.last_loan_payment = paid
+			a.missed = paid<due ? min(a.missed+1, 255) : 0
+			if a.missed>r.grace_weeks {
+				// the bank takes property, in map order
+				for p in st.premises {
+					if a.debt<=num.zero() {
+						break
+					}
+					if p.owner!=who {
+						continue
+					}
+					p.owner = 0
+					if p.tenant==0 {
+						close_business(p)
+						vacate(g, p, who)
+					}
+					a.debt -= p.price*r.collateral_share
+				}
+				if a.debt<=num.zero() {
+					pay(g, who, num.zero()-a.debt)
+					a.debt = num.zero()
+					a.missed = 0
+				}
+			}
+		}
+		a.last_week_net = a.week_net
+		a.week_net = num.zero()
+	}
+}
+
+fn run_by(me: Premise) -> int {
+	return me.tenant!=0 ? me.tenant : me.owner
+}
+
+fn end_day(g: game.Game, st: CommerceStore) {
+	let r = rules_of__commerce(g)
+	for a in st.accounts {
+		a.day_net = num.zero()
+	}
+	for p in st.premises {
+		let who = run_by(p)
+		if p.business<0||who==0 {
+			continue
+		}
+		let b = r.businesses[p.business]
+		// walk-in customers already paid `served`; the rest of the day's trade is booked now
+		let rest = num.most(expected(r, p)-p.served, num.zero())
+		let net = p.served+rest-b.cost_day
+		pay(g, who, rest-b.cost_day)
+		p.served = num.zero()
+		p.visited = false
+		p.last_net = net
+		p.total += net
+		st.accounts[who].day_net += net
+		st.accounts[who].week_net += net
+	}
+	if r.absent_days>0 {
+		// whoever has been away too long is sold out: the money waits in his wallet
+		for i in 1..len(st.accounts) {
+			let a = st.accounts[i]
+			if a.slot!=0||commerce_day(g)<a.last_seen_day+r.absent_days {
+				continue
+			}
+			var holds = false
+			for p in st.premises {
+				holds = holds||p.owner==i||p.tenant==i
+			}
+			if holds {
+				liquidate(g, st, i)
+			}
+		}
+	}
+}
+
+fn expected(r: CommerceRules, p: Premise) -> num.Num {
+	if p.business<0 {
+		return num.zero()
+	}
+	let b = r.businesses[p.business]
+	var income = b.income_day*p.traffic
+	if b.staff>0 {
+		income = num.part(num.times(income, min(p.staff, b.staff)), b.staff)*num.within(p.attendance, num.zero(), num.of(1))
+	}
+	if !p.manager&&!p.visited {
+		income = income*r.unmanaged_share
+	}
+	return income
+}
+
+fn vacate(g: game.Game, p: Premise, who: int) {
+	pay(g, who, p.stash_cash)
+	p.stash_cash = num.zero()
+	pairs.clear(p.stash_ammo)
+}
+
+fn close_business(p: Premise) {
+	p.business = -1
+	p.last_net = num.zero()
+	p.total = num.zero()
+	p.staff = 0
+	p.manager = false
+	p.served = num.zero()
+	p.attendance = num.of(1)
+}
+
+fn liquidate(g: game.Game, st: CommerceStore, rec: int) {
+	let r = rules_of__commerce(g)
+	let a = st.accounts[rec]
+	for p in st.premises {
+		if p.tenant==rec {
+			p.tenant = 0
+			close_business(p)
+			vacate(g, p, rec)
+		}
+		if p.owner!=rec {
+			continue
+		}
+		p.owner = 0
+		if p.tenant==0 {
+			close_business(p)
+			vacate(g, p, rec)
+		}
+		pay(g, rec, p.price*r.sell_share)
+	}
+	let back = num.least(a.debt, num.most(cash_of(g, rec), num.zero()))
+	// the bank first
+	if back>num.zero() {
+		a.debt -= back
+		pay(g, rec, num.zero()-back)
+	}
+	if a.debt<=num.zero() {
+		a.debt = num.zero()
+		a.missed = 0
+	}
+	pairs.clear(a.cars)
+}
+
+fn limit_of(r: CommerceRules, st: CommerceStore, rec: int) -> num.Num {
+	if rec==0||rec>=len(st.accounts) {
+		return num.zero()
+	}
+	var owned = num.zero()
+	for p in st.premises {
+		if p.owner==rec {
+			owned += p.price
+		}
+	}
+	return r.unsecured+owned*r.collateral_share
+}
+
+fn cash_of(g: game.Game, rec: int) -> num.Num {
+	let st = commerce_store(g)
+	if st==none||rec==0||rec>=len(pairs.the(st).accounts) {
+		return num.zero()
+	}
+	let a = pairs.the(st).accounts[rec]
+	return a.slot!=0 ? commerce_cash(g, a.slot) : a.wallet
+}
+
+fn offer_index(r: CommerceRules, id: str) -> int {
+	for i in 0..len(r.offers) {
+		if r.offers[i].id==id {
+			return i
+		}
+	}
+	return -1
+}
+
+fn business_index(r: CommerceRules, id: str) -> int {
+	for i in 0..len(r.businesses) {
+		if r.businesses[i].id==id {
+			return i
+		}
+	}
+	return -1
+}
+
+fn rec_of(st: CommerceStore, slot: int) -> int {
+	return slot<len(st.slot_rec) ? st.slot_rec[slot] : 0
+}
+
+fn rules_of__commerce(g: game.Game) -> CommerceRules {
+	let r = commerce_rules(g)
+	return r!=none ? pairs.the(r) : no_commerce()
+}
+
+fn fits(b: BusinessType, kind: str) -> bool {
+	return len(b.kinds)==0||!(pairs.place(b.kinds, kind)==len(b.kinds))
+}
+
+fn pay(g: game.Game, rec: int, amount: num.Num) {
+	let r = rules_of__commerce(g)
+	let st = commerce_store(g)
+	if st==none||rec==0||rec>=len(pairs.the(st).accounts)||amount==num.zero() {
+		return
+	}
+	let a = pairs.the(st).accounts[rec]
+	if amount>num.zero() {
+		if a.slot!=0 {
+			game_core.add_resource(g, a.slot, r.currency, amount)
+		} else {
+			a.wallet += amount
+		}
+		return
+	}
+	var have = a.slot!=0 ? sides.of(g, g.player_economy, a.slot).stock[r.currency] : a.wallet
+	let need = num.zero()-amount
+	let taken = num.least(need, num.most(have, num.zero()))
+	have -= taken
+	a.debt += need-taken
+	// what he could not cover is owed to the bank
+}
+
+fn commerce_day(g: game.Game) -> long {
+	let r = commerce_rules(g)
+	return r!=none&&pairs.the(r).day_ticks!=0 ? g.tick/pairs.the(r).day_ticks : long(0)
+}
+
+fn commerce_expected_today(g: game.Game, p: Premise) -> num.Num {
+	return expected(rules_of__commerce(g), p)
+}
+
+fn commerce_visit(g: game.Game, premise: int) -> bool {
+	let r = rules_of__commerce(g)
+	let st = commerce_store(g)
+	if st==none||premise<0||premise>=len(pairs.the(st).premises) {
+		return false
+	}
+	let p = pairs.the(st).premises[premise]
+	let who = run_by(p)
+	if p.business<0||who==0 {
+		return false
+	}
+	let ticket = r.businesses[p.business].ticket
+	if ticket<=num.zero()||p.served+ticket>num.part(num.times(expected(r, p), 3), 2) {
+		return false
+	}
+	p.served += ticket
+	pay(g, who, ticket)
+	return true
+}
+
+fn commerce_offer(g: game.Game, id: str) -> int {
+	return offer_index(rules_of__commerce(g), id)
+}
+
+fn commerce_business(g: game.Game, id: str) -> int {
+	return business_index(rules_of__commerce(g), id)
+}
+
+fn commerce_premise(g: game.Game, id: str) -> int {
+	let st = commerce_store(g)
+	if st!=none {
+		for i in 0..len(pairs.the(st).premises) {
+			if pairs.the(st).premises[i].id==id {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+fn commerce_credit_limit(g: game.Game, player: int) -> num.Num {
+	let r = rules_of__commerce(g)
+	let st = commerce_store(g)
+	return st!=none ? limit_of(r, pairs.the(st), rec_of(pairs.the(st), player)) : num.zero()
+}
+
+fn commerce_slot_of(g: game.Game, record: int) -> int {
+	let st = commerce_store(g)
+	return st!=none&&record<len(pairs.the(st).accounts) ? pairs.the(st).accounts[record].slot : 0
+}
+
+fn commerce_account_by_id(g: game.Game, id: u64) -> CommerceAccount? {
+	let st = commerce_store(g)
+	if st!=none&&id!=0 {
+		for i in 1..len(pairs.the(st).accounts) {
+			if pairs.the(st).accounts[i].id==id {
+				return pairs.the(st).accounts[i]
+			}
+		}
+	}
+	return none
+}
+
+fn commerce_account(g: game.Game, player: int) -> CommerceAccount? {
+	let st = commerce_store(g)
+	let rec = st!=none ? rec_of(pairs.the(st), player) : 0
+	return rec!=0 ? pairs.the(st).accounts[rec] : none
+}
+
+fn commerce_sell_out(g: game.Game, id: u64) -> bool {
+	let st = commerce_store(g)
+	if st==none||id==0 {
+		return false
+	}
+	for i in 1..len(pairs.the(st).accounts) {
+		if pairs.the(st).accounts[i].id==id {
+			liquidate(g, pairs.the(st), i)
+			return true
+		}
+	}
+	return false
+}
+
+fn commerce_unbind(g: game.Game, slot: int) {
+	let r = rules_of__commerce(g)
+	let st = commerce_store(g)
+	let rec = st!=none ? rec_of(pairs.the(st), slot) : 0
+	if rec==0 {
+		return
+	}
+	let a = pairs.the(st).accounts[rec]
+	let it = sides.of(g, g.player_economy, slot)
+	let at = r.currency
+	a.wallet = it.stock[at]
+	it.stock[at] = num.zero()
+	a.slot = 0
+	a.last_seen_day = commerce_day(g)
+	pairs.the(st).slot_rec[slot] = 0
+}
+
+fn commerce_bind(g: game.Game, slot: int, id: u64) -> bool {
+	let r = rules_of__commerce(g)
+	let st = commerce_store(g)
+	if st==none||slot==0||slot>=len(pairs.the(st).slot_rec)||id==0 {
+		return false
+	}
+	var rec = 0
+	for i in 1..len(pairs.the(st).accounts) {
+		if pairs.the(st).accounts[i].id==id {
+			rec = i
+		}
+	}
+	if rec!=0&&pairs.the(st).accounts[rec].slot==slot {
+		return true
+	}
+	if rec!=0&&pairs.the(st).accounts[rec].slot!=0 {
+		return false
+	}
+	// he sits in another slot
+	if rec==0&&len(pairs.the(st).accounts)>=65000 {
+		return false
+	}
+	commerce_unbind(g, slot)
+	if rec==0 {
+		push(pairs.the(st).accounts, new_commerce_account())
+		rec = len(pairs.the(st).accounts)-1
+		pairs.the(st).accounts[rec].id = id
+	}
+	let a = pairs.the(st).accounts[rec]
+	a.slot = slot
+	a.last_seen_day = commerce_day(g)
+	pairs.the(st).slot_rec[slot] = rec
+	sides.of(g, g.player_economy, slot).stock[r.currency] = a.wallet
+	a.wallet = num.zero()
+	return true
+}
+
+fn commerce_cash(g: game.Game, player: int) -> num.Num {
+	let rp = commerce_rules(g)
+	return rp!=none&&player<sides.slots(g) ? sides.of(g, g.player_economy, player).stock[pairs.the(rp).currency] : num.zero()
+}
+
+fn commerce_fine(g: game.Game, player: int, amount: num.Num) {
+	let st = commerce_store(g)
+	if st!=none&&amount>num.zero() {
+		pay(g, rec_of(pairs.the(st), player), num.zero()-amount)
+	}
+}
+
+fn commerce_act(g: game.Game, slot: int, op: CommerceOp, premise: int, value_: long) -> bool {
+	let r = rules_of__commerce(g)
+	if commerce_refusal(g, slot, op, premise, value_)!="" {
+		return false
+	}
+	let st = pairs.the(commerce_store(g))
+	let player = rec_of(st, slot)
+	let acc = st.accounts[player]
+	if op==CommerceOp.Borrow {
+		acc.debt += num.of(value_)
+		pay(g, player, num.of(value_))
+		return true
+	}
+	if op==CommerceOp.Repay {
+		let amount = num.least(num.least(num.of(value_), acc.debt), cash_of(g, player))
+		acc.debt -= amount
+		// first, so that pay() has nothing to add back
+		pay(g, player, num.zero()-amount)
+		if acc.debt<=num.zero() {
+			acc.debt = num.zero()
+			acc.missed = 0
+		}
+		return true
+	}
+	let p = st.premises[premise]
+	if op==CommerceOp.Rent {
+		pay(g, player, num.zero()-p.rent_week)
+		p.tenant = player
+	} else if op==CommerceOp.Leave {
+		// the first week up front
+		p.tenant = 0
+		close_business(p)
+	} else if op==CommerceOp.Buy {
+		pay(g, player, num.zero()-p.price)
+		p.owner = player
+		p.tenant = 0
+	} else if op==CommerceOp.Sell {
+		// a tenant who buys keeps his business
+		p.owner = 0
+		close_business(p)
+		pay(g, player, p.price*r.sell_share)
+	} else if op==CommerceOp.Open {
+		pay(g, player, num.zero()-r.businesses[int(value_)].setup)
+		p.business = int(value_)
+		p.last_net = num.zero()
+		p.total = num.zero()
+	} else if op==CommerceOp.Close {
+		close_business(p)
+	} else if op==CommerceOp.Stash {
+		let amount = num.least(num.of(value_), cash_of(g, player))
+		pay(g, player, num.zero()-amount)
+		p.stash_cash += amount
+	} else if op==CommerceOp.Unstash {
+		let amount = num.least(num.of(value_), p.stash_cash)
+		p.stash_cash -= amount
+		pay(g, player, amount)
+	} else if op==CommerceOp.StashWeapons||op==CommerceOp.TakeWeapons {
+		let ar = arsenal.arsenal_rules(g)
+		let ammo = pairs.the(arsenal.arsenal_store(g)).hands[slot].ammo
+		let ws = pairs.the(ar).weapons
+		pairs.resize(p.stash_ammo, len(ammo), 0)
+		var s = 0
+		while s<len(ammo)&&s<len(ws) {
+			if ammo[s]<0 {
+				s += 1
+				continue
+			}
+			// unlimited: nothing to store
+			if op==CommerceOp.StashWeapons {
+				p.stash_ammo[s] += ammo[s]
+				ammo[s] = 0
+			} else {
+				let n = min(p.stash_ammo[s], ws[s].max_-ammo[s])
+				ammo[s] += n
+				p.stash_ammo[s] -= n
+			}
+			s += 1
+		}
+	} else if op==CommerceOp.Hire {
+		p.staff += 1
+	} else if op==CommerceOp.Fire {
+		p.staff -= 1
+	} else if op==CommerceOp.Manager {
+		p.manager = !p.manager
+	} else if op==CommerceOp.Purchase {
+		let o = r.offers[int(value_)]
+		pay(g, player, num.zero()-o.price)
+		let seller = run_by(p)
+		if seller!=0&&seller!=player {
+			pay(g, seller, o.price)
+		}
+		if !(o.weapon=="") {
+			let ar = arsenal.arsenal_rules(g)
+			let ws = pairs.the(ar).weapons
+			var slot2 = 0
+			while ws[slot2].weapon!=o.weapon {
+				slot2 += 1
+			}
+			let it = pairs.the(arsenal.arsenal_store(g))
+			let at = slot2
+			let at2 = slot2
+			it.hands[at].ammo[at2] = min(ws[slot2].max_, it.hands[at].ammo[at2]+o.ammo)
+		} else {
+			// the car waits at the kerb next to the door: the first free spot of a small ring
+			let g_ = game_core.state(g).grid
+			let vt = game_core.rules(g).types[o.vehicle]
+			var at = p.at
+			for d in [[1, 0], [-1, 0], [0, 1], [0, -1], [2, 0], [-2, 0], [0, 2], [0, -2]] {
+				let c = p.at+vec.V3 { x: num.of(d[0]), y: num.zero(), z: num.of(d[1]) }
+				if map_grid.passable_at(g_, c, vt.path_layer) {
+					at = c
+					break
+				}
+			}
+			let car = game_core.spawn_(g, o.vehicle, 0, at, false)
+			if car.index!=4294967295 {
+				push(acc.cars, car)
+			}
+		}
+	} else {
+		return false
+	}
+	return true
+}
+
+fn commerce_refusal(g: game.Game, slot: int, op: CommerceOp, premise: int, value_: long) -> str {
+	let r = rules_of__commerce(g)
+	let st = commerce_store(g)
+	if st==none {
+		return "no commerce in this game"
+	}
+	let player = rec_of(pairs.the(st), slot)
+	// from here on "player" is his account record
+	if player==0 {
+		return "no such player"
+	}
+	let acc = pairs.the(st).accounts[player]
+	let money = cash_of(g, player)
+	if op==CommerceOp.Borrow||op==CommerceOp.Repay {
+		if value_<=0||value_>1000000000 {
+			return "bad amount"
+		}
+		let amount = num.of(value_)
+		if op==CommerceOp.Borrow {
+			return acc.debt+amount>limit_of(r, pairs.the(st), player) ? "over the credit limit" : ""
+		}
+		if acc.debt<=num.zero() {
+			return "nothing to repay"
+		}
+		return money<=num.zero() ? "not enough money" : ""
+	}
+	if premise<0||premise>=len(pairs.the(st).premises) {
+		return "no such premises"
+	}
+	let p = pairs.the(st).premises[premise]
+	if r.range_>num.zero()&&direct_control.direct_control_rules(g)!=none {
+		let hero = direct_control.direct_control_hero_of(g, slot)
+		if hero.index!=4294967295&&pools.alive(g.living, hero)&&vec.length(helpers.flat(g.transform.data[pools.row(g.transform, hero)].pos-p.at))>r.range_ {
+			return "too far"
+		}
+	}
+	if p.is_public&&op!=CommerceOp.Purchase {
+		return "not for sale"
+	}
+	if op==CommerceOp.Stash||op==CommerceOp.Unstash||op==CommerceOp.StashWeapons||op==CommerceOp.TakeWeapons {
+		if run_by(p)!=player {
+			return "not your home"
+		}
+		if pairs.place(r.storage, p.kind)==len(r.storage) {
+			return "no stash here"
+		}
+		if op==CommerceOp.Stash {
+			return value_<=0 ? "bad amount" : (money<=num.zero() ? "not enough money" : "")
+		}
+		if op==CommerceOp.Unstash {
+			return value_<=0 ? "bad amount" : (p.stash_cash<=num.zero() ? "the stash is empty" : "")
+		}
+		let ar = arsenal.arsenal_rules(g)
+		let hand: arsenal.ArsenalHand? = ar!=none ? arsenal.arsenal_hand(g, slot) : none
+		if hand==none||len(pairs.the(hand).ammo)==0 {
+			return "no weapons in this game"
+		}
+		var any_ = false
+		for s in 0..len(pairs.the(hand).ammo) {
+			any_ = any_||(op==CommerceOp.StashWeapons ? pairs.the(hand).ammo[s]>0 : s<len(p.stash_ammo)&&p.stash_ammo[s]>0)
+		}
+		return any_ ? "" : (op==CommerceOp.StashWeapons ? "nothing to put away" : "the stash is empty")
+	} else if op==CommerceOp.Hire||op==CommerceOp.Fire||op==CommerceOp.Manager {
+		if run_by(p)!=player {
+			return "not yours"
+		}
+		if p.business<0 {
+			return "no business here"
+		}
+		let b = r.businesses[p.business]
+		if op==CommerceOp.Hire {
+			return p.staff>=b.staff ? "fully staffed" : ""
+		}
+		if op==CommerceOp.Fire {
+			return p.staff==0 ? "nobody to fire" : ""
+		}
+		return ""
+	} else if op==CommerceOp.Purchase {
+		if value_<0||value_>=len(r.offers) {
+			return "no such offer"
+		}
+		let o = r.offers[int(value_)]
+		if len(o.kinds)>0&&pairs.place(o.kinds, p.kind)==len(o.kinds) {
+			return "not sold here"
+		}
+		if !p.is_public&&p.business<0 {
+			return "closed"
+		}
+		if money<o.price {
+			return "not enough money"
+		}
+		if !(o.weapon=="") {
+			let ar = arsenal.arsenal_rules(g)
+			let hand: arsenal.ArsenalHand? = ar!=none ? arsenal.arsenal_hand(g, slot) : none
+			if hand==none||len(pairs.the(hand).ammo)==0 {
+				return "no weapons in this game"
+			}
+			let ws = pairs.the(ar).weapons
+			var slot2 = 0
+			while slot2<len(ws)&&ws[slot2].weapon!=o.weapon {
+				slot2 += 1
+			}
+			if slot2>=len(ws)||slot2>=len(pairs.the(hand).ammo) {
+				return "unknown weapon"
+			}
+			if pairs.the(hand).ammo[slot2]<0||pairs.the(hand).ammo[slot2]>=ws[slot2].max_ {
+				return "you carry all you can"
+			}
+		}
+		return ""
+	} else if op==CommerceOp.Rent {
+		if p.owner==player {
+			return "you own it"
+		}
+		if p.owner!=0 {
+			return "not for rent"
+		}
+		if p.tenant!=0 {
+			return p.tenant==player ? "already rented" : "taken"
+		}
+		return money<p.rent_week ? "not enough money" : ""
+	} else if op==CommerceOp.Leave {
+		if p.tenant!=player {
+			return "not your lease"
+		}
+		return stash_empty(p) ? "" : "empty the stash first"
+	} else if op==CommerceOp.Buy {
+		if p.owner==player {
+			return "you own it"
+		}
+		if p.owner!=0 {
+			return "not for sale"
+		}
+		if p.tenant!=0&&p.tenant!=player {
+			return "taken"
+		}
+		return money<p.price ? "not enough money" : ""
+	} else if op==CommerceOp.Sell {
+		if p.owner!=player {
+			return "not yours"
+		}
+		if !stash_empty(p) {
+			return "empty the stash first"
+		}
+		return acc.debt>limit_of(r, pairs.the(st), player)-p.price*r.collateral_share ? "pledged to the bank" : ""
+	} else if op==CommerceOp.Open {
+		if run_by(p)!=player {
+			return "not yours"
+		}
+		if p.business>=0 {
+			return "already in business"
+		}
+		if value_<0||value_>=len(r.businesses) {
+			return "no such business"
+		}
+		let b = r.businesses[int(value_)]
+		if !fits(b, p.kind) {
+			return "does not fit here"
+		}
+		return money<b.setup ? "not enough money" : ""
+	} else if op==CommerceOp.Close {
+		if run_by(p)!=player {
+			return "not yours"
+		}
+		return p.business<0 ? "nothing to close" : ""
+	} else {
+		return "unknown deal"
+	}
+}
+
+fn stash_empty(me: Premise) -> bool {
+	for n in me.stash_ammo {
+		if n>0 {
+			return false
+		}
+	}
+	return me.stash_cash<=num.zero()
+}
+
+fn tick_commerce(g: game.Game) {
+	let r = rules_of__commerce(g)
+	let st = commerce_store(g)
+	if st==none {
+		return
+	}
+	if g.tick%10==0&&direct_control.direct_control_rules(g)!=none {
+		// who came by his business today
+		for pl in 1..len(pairs.the(st).slot_rec) {
+			let rec = pairs.the(st).slot_rec[pl]
+			if rec==0 {
+				continue
+			}
+			let hero = direct_control.direct_control_hero_of(g, pl)
+			if !(hero.index!=4294967295)||!pools.alive(g.living, hero) {
+				continue
+			}
+			let hp = g.transform.data[pools.row(g.transform, hero)].pos
+			let reach = num.most(r.range_, num.of(2))
+			for p in pairs.the(st).premises {
+				if p.business>=0&&!p.visited&&run_by(p)==rec&&vec.length(helpers.flat(hp-p.at))<=reach {
+					p.visited = true
+				}
+			}
+		}
+		for a in pairs.the(st).accounts {
+			// wrecked cars leave the books
+			pairs.drop_where(a.cars, e => !pools.alive(g.living, e))
+		}
+	}
+	if g.tick==0||g.tick%r.day_ticks!=0 {
+		return
+	}
+	end_day(g, pairs.the(st))
+	if commerce_day(g)%r.week_days==0 {
+		end_week(g, pairs.the(st))
+	}
+}
+
+fn commerce_command(g: game.Game, cmd: command.Command) -> bool {
+	if cmd.type_!=components.CMD_COMMERCE {
+		return false
+	}
+	if commerce_rules(g)==none||cmd.param<0 {
+		return true
+	}
+	commerce_act(g, cmd.player, commerce_op_of(int(cmd.param&0xFF)), int((cmd.param>>8)&0xFFFF), cmd.param>>24)
+	return true
+}
+
+fn commerce_store2(g: game.Game) -> CommerceStore? {
+	return commerce_rules(g)!=none ? g.commerce_store : none
+}
+
+fn commerce_store(g: game.Game) -> CommerceStore? {
+	return commerce_rules(g)!=none ? g.commerce_store : none
+}
+
+fn commerce_rules(g: game.Game) -> CommerceRules? {
+	return g.commerce_rules
+}

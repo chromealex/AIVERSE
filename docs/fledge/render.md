@@ -37,6 +37,8 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Trees of boxes for shadows in corners (LUMA) that the graphics card builds: work of the kernels, room for sorting, how good trees stay, one tree of a scene, trees of its parts with one above them | `ao_build.fdg`, `ao_scratch.fdg`, `ao_meshes.fdg`, `ao_regions.fdg` | the code in `LumaWeaveHybridAo{GpuBuild,GpuMorton,AlphaGather,RegionalArena,InstanceBuild,Quality,MortonScratch,GpuGeometryOwner,RegionalOwner}.h` |
 | Pictures with shadows in corners (LUMA): the passes from the depth to the light of the scene, room for rays, what earlier pictures showed, trees of the processor on the card | `ao_passes.fdg`, `ao_frames.fdg`, `ao_steady.fdg`, `ao_ring.fdg` | the code in `LumaWeaveHybridAo{Receivers,Rays,Weighted,SoftwareTrace,SoftwareOwner,Temporal,PoseHistoryBounds,RigidMotion,Composite,GeometryRing}.h`, `LumaWeaveHybridSdfBvhUpload.h` |
 | Shadows in corners with ray tracing hardware (LUMA): copies of the models for the card, trees of the card, checks of its answers, whether it is worth it | `ao_hardware.fdg`, `ao_ahead.fdg` | the code in `LumaWeaveHybridAoNative{OpaquePlan,OpaqueValidity,OpaqueOwner,OpaqueValidation,Assist,AssistAdaptive,Diagnostic}.h` |
+| Rays along the screen for reflections, light around and small shadows (LUMA hybrid); rays with several sources of answers; shadows in corners with ray tracing hardware alone | `mixed_screen.fdg`, `mixed_rays.fdg` | the code in `LumaWeaveHybrid{DepthDispatch,DepthPass,DepthResources,AtlasPack,StreamingDepth,FusedDispatch,Resolve,Composite,CompositeBridge,ViewRuntime,PipelineOwner,Coordinator}.h` and `LumaWeaveHybrid{BackendPolicy,LightingDispatch,EvidenceFusion,EvidenceConvert,MaterialQuery,NativeQuery,NativeBatch,NativeRuntime,NativeAoFrame,TraceFrame,AoRuntime,AoOwner}.h` |
+| Shadows in corners for a whole scene: what they may cost, the things that are drawn as a scene for rays, where their triangles come from | `ao_policy.fdg`, `ao_capture.fdg`, `ao_sources.fdg` | the code in `HybridAoScenePolicy.h`, `HybridAoReceiverRegion.h`, `HybridAoReactiveHistory.h`, `LumaWeaveHybridAo{RendererCapture,GpuSources,GeometryCooker,SoftwarePublication}.h` |
 | What throws shadows: the casters of a frame and what changed among them, the leaves of STRATA models that a page draws | `shadow_casters.fdg`, `shadow_leaves.fdg` | the code in `SunShadowCasterPages.h`, `SunShadowStrataLeaves.h`, `VirtualShadowLocalCasterPages.h`, `VirtualShadowLocalRaster.h` |
 | PRISMA, the effects over a finished picture: the list of effects and ready looks, settings of a game and a map, what effects cost, zones around the camera, the order of passes and shared pictures | `post_effects.fdg`, `post_styles.fdg`, `post_settings.fdg`, `post_cost.fdg`, `post_volumes.fdg`, `frame_plan.fdg` | the code of `PrismaData.cpp`, `PrismaVolumeData.cpp`, `PrismaVolumes.h`, `PrismaRenderGraph.h`, `PrismaStylePresets.h` |
 | PRISMA, the numbers of a frame: scale of the scene by the time of the GPU, water on the lens and over the camera, shafts of the sun, everything the last pass gives its shader, the chain of passes from the glow to the shafts, measuring the light, and the numbers of shaded corners, reflections, movement, shutter, focus, frames brought together, SMAA and FSR; the size of the scene, the memory a view may have, the shifts of its frames | `post_frame.fdg`, `post_chain.fdg`, `post_passes.fdg`, `post_view.fdg` | the same code of `Prisma.cpp`, `PrismaAdaptiveResolution.h`, `PrismaLensWater.h` |
@@ -94,6 +96,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | What throws the shadow of the sun: the box of all, ground with levels, the list of figures; how a thing gets into the rays | `sun_sources.fdg` | the code in `SunShadow{Projection,RigidPose,TerrainSource,ActorSource}.h`, `LumaCasterDrawRoute.h` |
 | Draws that MACRO and its rays repeat: numbers of surfaces, whether a draw is good, its price | `selected_draws.fdg` | the code in `MacroSelectedCommands.h`, `MacroTileReplay.h` |
 | A triangle of the ground on the screen, vertices of a seam | `ground_triangle.fdg` | the code in `GeometryClipmapSurfaceSource.h` |
+| Pictures of models on the way to the card: as blocks, unpacked, smaller, with copies that keep holes of leaves; which pictures are kept for clicks and rays; faces in one texture; settings beside a model; heads of KTX2 files | `image_upload.fdg`, `model_upload.fdg`, `model_batching.fdg`, `ktx2_check.fdg` | the code in `Model.cpp`, `AlphaCoverageMips.h`, `Ktx2Transcode.h`, `ModelImageUploadTransaction.h`; `MaterialTechniqueData.h` |
 | What a model needs before it is drawn: the order of its nodes, boxes, names of clips, tables for the graphics card | `model_rows.fdg` | the code in `Model.cpp`, `ModelMerge.cpp` |
 | How far the nearest triangle of a scene is, for software shadows of corners: a tree that moves with its triangles, packed for the card | `distance_tree.fdg` | the code in `engine/render/LumaWeaveHybridSdfBvh.h`, `LumaWeaveHybridSdfBvhController.h`, `LumaWeaveHybridSdfBvhCompose.h` |
 | Points of lit surfaces in a table of cells for the card; what an answer of the ray tracing of the card proves | `surface_table.fdg`, `card_hits.fdg` | `LumaWeaveDdgiSpatial{Index,Materials}.h`, `LumaWeaveHybridNativeEvidence.h` |
@@ -913,6 +916,22 @@ A GLB of 700 x 700 places, 29 MB: 90 to 97 / 90, with a skin 1590 / 436.
 
 `GPU-TWIN: exempt`: work at load time on files. `SIMD: exempt`: text and small pieces of bytes.
 
+## Models and their pictures on the way to the graphics card
+
+`way` of `image_upload.fdg` says how a picture goes to the card; if that fails, it is asked again and gives the next way. `engine/render/fledge/Uploads.cpp`
+does it and keeps what belongs to C++ objects: handles, the alpha that rays read, receipts of what was sent. `ModelResourceCache.h`, `TextureCache.cpp` and
+`ModelTextureCache` only own such objects and go with their callers.
+
+PNG and JPEG are still read by `stb_image`. Module `image` of Fledge has the same readers, but its C code lies in the runtime library of the compiler and
+the C that Fledge writes for the engine does not have it: a pull request to Fledge has to come first. The same holds for the atlas, the interface, video and bake.
+
+The same as before on 6000 random pictures and 5000 models with a device that refuses at times, 4000 texts of settings, 40000 heads of KTX2
+(tests/fledge/model_upload.cpp). Different: of two equal keys in a file of settings the last counts, the first did before; messages about text that is not JSON.
+Microseconds before and now: a picture of 1024 x 1024 2000 / 1450, with holes 32900 / 34800, made smaller 1770 / 1120, with its alpha 13800 / 12200;
+300 small models 3200 / 3500. The call itself costs 0.4 more per picture.
+
+`GPU-TWIN: exempt` for reading settings and heads; copies of pictures are made once at load. The loops over pixels have no checks inside.
+
 ## FBX files
 
 `engine/fledge/model_fbx.fdg` makes the `Draft` of an FBX file of versions 3 to 7.7, as bytes or as text. It took the place of `ModelFbx.cpp` and of the
@@ -983,3 +1002,31 @@ pictures of trials (tests/fledge/ao_hardware.cpp, GCC and Clang). The device the
 Microseconds before and now, a scene of 43 models that is new in every tenth picture: GCC 21 / 16, Clang 15 / 16.
 
 `GPU-TWIN`: the passes of the card itself. `SIMD: exempt`: lists of commands.
+
+## Light from several kinds of rays
+
+`mixed_screen.fdg` makes the depth smaller level by level into one picture, lets rays along the screen run through it, takes the colour of the scene where
+they end and puts that over the light; it keeps the pictures of up to 32 cameras. `mixed_rays.fdg` asks the screen, ray tracing hardware and fields about the
+same rays, makes one answer of the four, and draws shadows in corners with hardware alone. A device gets the same calls as from the C++: 1060000 for
+30000 pictures of 500 games, 459000 for 24000 pictures with corners, 524000 in 60000 single steps (tests/fledge/mixed_light.cpp, GCC and Clang).
+Where the picture that is written is also the depth or the surface, nothing is begun; the C++ began a kernel and ended it without work.
+
+**Slower, for the work on speed before 6.0.0**, microseconds before and now: the calls of one picture along the screen GCC 5.1 / 5.7, Clang 4.6 / 5.7 to 8.8;
+shadows in corners GCC 1.2 / 1.7, Clang 1.0 / 2.0.
+
+`GPU-TWIN`: `engine/compute/shaders/mixed_screen.fdg`, `depth_levels.fdg`, `mixed_rays.fdg`, `ao_screen.fdg`. `SIMD: exempt`: a few numbers for each call.
+
+## Shadows in corners for a whole scene
+
+`ao_policy.fdg` says which settings make sense, how small the picture of the rays has to be to fit the budget, and tells about a picture in one line of
+text. `ao_capture.fdg` takes each thing as it is drawn, keeps every shape once, and knows from the picture before what is still the same and where things
+have moved. `ao_sources.fdg` finds the triangles and holes of a model in the buffers of the card. The answers are those of the C++: 100000 settings, 20000
+lines of text, 30000 materials and buffers, 9600 pictures of 160 games with up to 11 cameras, wrong things and a card that fails, and 6000 trees made by the
+processor (tests/fledge/ao_capture.cpp, GCC and Clang). Buffers of poses that are no longer used may go in another order.
+
+`HybridAoSceneHost.h` still passes settings from one C++ class to another. It goes with `LumaHost.h`.
+
+**Slower, for the work on speed before 6.0.0**, microseconds before and now: begin a picture GCC 2.1 / 5.0, Clang 1.7 / 4.7; a thing GCC 0.66 / 0.73,
+Clang 0.37 / 0.60; a plan 0.03 / 0.07. A scene of 400 things takes as long as before: 98 / 94 to 106 with Clang.
+
+`CPU-ONLY`: lists with an entry for each thing drawn. The rays themselves have their kernels.

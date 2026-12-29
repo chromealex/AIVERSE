@@ -16,6 +16,10 @@
 
 namespace nemi::terraweave::caverns {
 
+struct CaveFaceKey {
+    ChunkKey3 negative{},positive{};
+    constexpr bool operator==(const CaveFaceKey&)const=default;
+};
 struct CaveMixedLodFace {
     CaveFaceKey keys{};
     unsigned axis=0;

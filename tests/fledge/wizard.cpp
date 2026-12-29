@@ -1,17 +1,24 @@
-// The decisions of the game wizard (Wizard.h): template, what a file becomes, tutorial, levels, menus, shop, texts.
-#include "apps/editor/fledge/Wizard.h"
+// The decisions of the game wizard (wizard_work.fdg): template, what a file becomes, tutorial, levels, menus, shop, texts.
+#include "apps/editor/fledge/EditorOps.h"
 #include "engine/data/Json.h"
 #include "tests/TestCheck.h"
 #include <cstdint>
 #include <stdexcept>
 #include <vector>
-using nemi::fledge::wizardSkin;
 
 namespace {
+using nemi::Json;
 std::string wizardPart(std::string_view part, const std::string& game) {
-    nemi::JsonRows rows;
-    rows.add(nemi::Json::parse(game));
-    return nemi::fledge::wizardPart(part, rows);
+    Json with = Json::object();
+    with.set("part", Json::string(std::string(part)));
+    with.set("game", Json::parse(game));
+    return nemi::fledge::editorStep("wizard_work", "decision", with)["result"].dump(-1);
+}
+Json wizardSkin(const std::vector<uint8_t>& px, const char* key, const char* menu) {
+    Json with = Json::object();
+    with.set("key", Json::string(key));
+    with.set("menu", Json::string(menu));
+    return nemi::fledge::editorStep("wizard_work", "skin", with, Json::object(), {reinterpret_cast<const char*>(px.data()), px.size()})["result"];
 }
 bool has(const std::string& text, std::string_view part) { return text.find(part) != std::string::npos; }
 
@@ -59,8 +66,8 @@ int main() {
 
     std::vector<uint8_t> px;
     for (int i = 0; i < 64; ++i) px.insert(px.end(), {uint8_t(i < 40 ? 240 : 20), uint8_t(i < 40 ? 120 : 20), 30, 255});
-    NEMI_TEST_CHECK(has(wizardSkin(px, "a.png", "wiz_bg.png"), R"({"accent":"#f0781e")"));
-    NEMI_TEST_CHECK(wizardSkin(std::vector<uint8_t>(64, 128), "a", "b").empty());
+    NEMI_TEST_CHECK(wizardSkin(px, "a.png", "wiz_bg.png").getStr("accent") == "#f0781e");
+    NEMI_TEST_CHECK(wizardSkin(std::vector<uint8_t>(64, 128), "a", "b").size() == 0);
 
     for (const char* wrong : {"no such part", "pick"}) {
         bool refused = false;

@@ -33,7 +33,7 @@ const CELL_TICKS = 4
 const ROUNDS = 5
 const DAMPING = 6
 
-fn _between[T: real.Real](v, low, high: T) -> bool = !(v<low)&&!(high<v)
+fn _between[T: real.Real](v, low, high: T) -> bool = real.in_range(v, low, high)
 
 fn fault[T: real.Real](n: [T], c: [long]) -> str {
 	let zero = real.whole(n[0], 0)

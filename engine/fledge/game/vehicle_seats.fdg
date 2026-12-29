@@ -1,0 +1,103 @@
+use game/clones
+use game/num
+use game/vec
+
+struct VehicleSeatsDef {
+	seats: [VehicleSeatDef]
+	max_enter_speed: num.Num
+	max_exit_speed: num.Num
+}
+
+struct VehicleSeatState {
+	occupants: {long: long}
+	team: long
+	last_request: long
+	last_tick: long
+	locked: bool
+	initialized: bool
+}
+
+struct VehicleSeatRequest {
+	id: long
+	actor: long
+	action: VehicleSeatAction
+	seat: long
+	preferred: VehicleSeatRole
+	actor_position: vec.V3
+	team: long
+}
+
+struct VehicleSeatDef {
+	id: long
+	role: VehicleSeatRole
+	entry: vec.V3
+	enter_radius: num.Num
+	exits: [vec.V3]
+}
+
+enum VehicleSeatAction { Enter, Exit, Switch, Eject, Lock, Unlock }
+
+fn ordinal_vehicle_seat_action(x: VehicleSeatAction) -> int {
+	return match x {
+		Enter => 0
+		Exit => 1
+		Switch => 2
+		Eject => 3
+		Lock => 4
+		Unlock => 5
+	}
+}
+
+fn vehicle_seat_action_of(n: int) -> VehicleSeatAction {
+	if n==1 { return VehicleSeatAction.Exit }
+	if n==2 { return VehicleSeatAction.Switch }
+	if n==3 { return VehicleSeatAction.Eject }
+	if n==4 { return VehicleSeatAction.Lock }
+	if n==5 { return VehicleSeatAction.Unlock }
+	return VehicleSeatAction.Enter
+}
+
+enum VehicleSeatRole { Driver, Passenger, Gunner }
+
+fn ordinal_vehicle_seat_role(x: VehicleSeatRole) -> int {
+	return match x {
+		Driver => 0
+		Passenger => 1
+		Gunner => 2
+	}
+}
+
+fn vehicle_seat_role_of(n: int) -> VehicleSeatRole {
+	if n==1 { return VehicleSeatRole.Passenger }
+	if n==2 { return VehicleSeatRole.Gunner }
+	return VehicleSeatRole.Driver
+}
+
+fn new_vehicle_seat_state() -> VehicleSeatState {
+	return VehicleSeatState {
+		occupants: {},
+		team: 0,
+		last_request: 0,
+		last_tick: 0,
+		locked: false,
+		initialized: false
+	}
+}
+
+fn clone_vehicle_seats_def(x: VehicleSeatsDef) -> VehicleSeatsDef = VehicleSeatsDef { seats: clones.clone_list_vehicle_seat_def(x.seats), max_enter_speed: x.max_enter_speed, max_exit_speed: x.max_exit_speed }
+
+fn become_vehicle_seats_def(x, from: VehicleSeatsDef) {
+	x.seats = clones.clone_list_vehicle_seat_def(from.seats)
+	x.max_enter_speed = from.max_enter_speed
+	x.max_exit_speed = from.max_exit_speed
+}
+
+fn clone_vehicle_seat_def(x: VehicleSeatDef) -> VehicleSeatDef = VehicleSeatDef { id: x.id, role: x.role, entry: x.entry, enter_radius: x.enter_radius, exits: x.exits[..] }
+
+fn become_vehicle_seat_def(x, from: VehicleSeatDef) {
+	x.id = from.id
+	x.role = from.role
+	x.entry = from.entry
+	x.enter_radius = from.enter_radius
+	x.exits = from.exits[..]
+}

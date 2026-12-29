@@ -1,0 +1,152 @@
+use game/ability_data
+use game/command
+use game/components
+use game/game
+use game/game_core
+use game/game_data
+use game/modes_data
+use game/num
+use game/originals
+use game/pairs
+use game/pools
+use game/routes
+use game/sides
+
+// kCmdSend from a structure the sender does not own: allowed while it carries a "hypnotised" status the sender
+// applied. The units stay the owner's (or become the sender's with captureSent); the status ends with the send.
+// Returns true when the command was such a send.
+fn hypnotised_send(g: game.Game, cmd: command.Command) -> bool {
+	if !pairs.the(g.core.rules).advanced_effects||cmd.type_!=components.CMD_SEND {
+		return false
+	}
+	var handled = false
+	for e in cmd.units {
+		if !pools.alive(g.living, e)||!pools.has(g.garrison, e)||!pools.has(g.owner, e)||g.owner.data[pools.row(g.owner, e)].player==cmd.player {
+			continue
+		}
+		let st = pools.find(g.statuses, e)
+		if st==none {
+			continue
+		}
+		var hyp: components.StatusInst? = none
+		for in_ in pairs.the(st).list {
+			if (pairs.the(g.core.rules).statuses[in_.def].flags&ability_data.ST_HYPNOTISED)!=0&&in_.owner==cmd.player&&in_.until>g.tick {
+				hyp = in_
+				break
+			}
+		}
+		if hyp==none {
+			continue
+		}
+		handled = true
+		let sd = pairs.the(g.core.rules).statuses[pairs.the(hyp).def]
+		if !pools.alive(g.living, cmd.target_)||cmd.target_==e||!pools.has(g.garrison, cmd.target_) {
+			continue
+		}
+		let t = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_]
+		if t.spawn_unit==game_data.NO_TYPE {
+			continue
+		}
+		if !routes.can_send(g, e, cmd.target_) {
+			continue
+		}
+		let g_ = pools.row(g.garrison, e)
+		let share = int(num.floored(num.of(g.garrison.data[g_].count_)*num.within(sd.send_share, num.zero(), num.of(1))))
+		let n = cmd.param<0 ? int(min(share, -cmd.param)) : int(share*min(max(cmd.param, 1), 100)/100)
+		if n<=0 {
+			continue
+		}
+		let owner = g.owner.data[pools.row(g.owner, e)].player
+		pairs.the(hyp).until = g.tick
+		// one group per hypnosis
+		if pairs.the(g.core.rules).routes.groups {
+			routes.send_along_route(g, e, cmd.target_, owner, n)
+			if sd.capture_sent {
+				for sg in game_core.state(g).routes.groups {
+					if sg.from==e&&sg.to==cmd.target_&&sg.owner==owner {
+						sg.owner = cmd.player
+						sg.payer = owner
+					}
+				}
+			}
+			continue
+		}
+		g.garrison.data[g_].count_ -= n
+		g.garrison.data[g_].pending_out += n
+		g.garrison.data[g_].pending_target = cmd.target_
+		g.garrison.data[g_].pending_group = game_core.state(g).next_group_id
+		game_core.state(g).next_group_id += 1
+	}
+	return handled
+}
+
+fn note_point_produced(g: game.Game, e: pools.Entity, n: int) {
+	if g.core.ai_kind==none||!pairs.the(g.core.ai_kind).point_stats {
+		return
+	}
+	// only games whose controller asks for them keep (and hash) the counters
+	if sides.sides_of(g, g.side_match)==0||!pools.alive(g.living, e) {
+		return
+	}
+	let ps = pools.row(g.mode_point_stats, e)
+	if ps>=0 {
+		g.mode_point_stats.data[ps].produced += n
+	} else {
+		pools.put(g.mode_point_stats, e, modes_data.ModePointStats { produced: n, kills: 0 })
+	}
+}
+
+// Player-wide stat of a type (no entity): GameCore::stat without the per-entity parts. moraleDelta adds that many
+// levels of the perUnit resources (morale), clamped to their storage.
+fn type_stat_with_morale(g: game.Game, owner: int, type_: int, s: game_data.Stat, morale_delta: int) -> num.Num {
+	let t = pairs.the(g.core.rules).types[type_]
+	let k_one = num.of(1)
+	let base = s==game_data.Stat.Speed ? t.speed : (s==game_data.Stat.GarrisonCap ? num.of(t.garrison_max) : (s==game_data.Stat.Range ? num.zero() : k_one))
+	var add = num.zero()
+	let mul: [num.Num] = [k_one]
+	if owner<sides.slots(g)&&len(sides.of(g, g.player_economy, owner).mods)>0 {
+		let m = sides.of(g, g.player_economy, owner).mods[type_]
+		add += m.add[game_data.ordinal_stat(s)]
+		mul[0] = mul[0]*m.mul[game_data.ordinal_stat(s)]
+	}
+	if pairs.the(g.core.rules).advanced_effects&&owner<sides.slots(g) {
+		for in_ in sides.of(g, g.player_economy, owner).statuses {
+			for m in pairs.the(g.core.rules).statuses[in_.def].mods {
+				if m.stat==s {
+					add += num.times(m.add, in_.stacks)
+					for k in 0..in_.stacks {
+						mul[0] = mul[0]*m.mul
+					}
+				}
+			}
+		}
+	}
+	if pairs.the(g.core.rules).originals {
+		add += originals.player_mods_stat(g, owner, type_, s, mul)
+		if morale_delta!=0&&owner!=0&&owner<sides.slots(g) {
+			for r in pairs.the(g.core.rules).per_unit_resources {
+				let eco = sides.of(g, g.player_economy, owner)
+				let n = int(num.floored(num.most(num.zero(), eco.stock[r])))
+				let cap = eco.cap[r]>num.zero() ? eco.cap[r] : pairs.the(g.core.rules).resources[r].storage
+				var to = max(n+morale_delta, 0)
+				if cap>num.zero() {
+					to = min(to, int(num.floored(cap)))
+				}
+				let extra = to-n
+				if extra<=0 {
+					continue
+				}
+				for row in pairs.the(g.core.rules).resources[r].per_unit_mods {
+					if row.b.stat!=s||row.a!=0&&(t.tags&row.a)==0 {
+						continue
+					}
+					add += num.times(row.b.add, extra)
+					for k in 0..extra {
+						mul[0] = mul[0]*row.b.mul
+					}
+				}
+			}
+		}
+	}
+	return (base+add)*mul[0]
+}

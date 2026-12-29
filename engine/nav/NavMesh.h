@@ -27,6 +27,7 @@
 #include "engine/fledge/NavRooms.h"
 #include "engine/spatial/IntegerCellRange.h"
 
+namespace nemi { struct MatchCrossing; }
 namespace nemi::nav {
 
 struct Span {
@@ -379,6 +380,7 @@ public:
     }
 
 private:
+    friend struct ::nemi::MatchCrossing;   // engine/game/fledge
     struct Tile {
         int32_t x0 = 0, z0 = 0, w = 0, d = 0;
         bool dirty = true, coarse = false;

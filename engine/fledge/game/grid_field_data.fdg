@@ -1,0 +1,133 @@
+use game/json_values
+use game/num
+
+enum FieldEffectKind { Damage, Speed, BlockMove, BlockVision, Status, Yield, Reveal }
+
+fn ordinal_field_effect_kind(x: FieldEffectKind) -> int {
+	return match x {
+		Damage => 0
+		Speed => 1
+		BlockMove => 2
+		BlockVision => 3
+		Status => 4
+		Yield => 5
+		Reveal => 6
+	}
+}
+
+fn field_effect_kind_of(n: int) -> FieldEffectKind {
+	if n==1 { return FieldEffectKind.Speed }
+	if n==2 { return FieldEffectKind.BlockMove }
+	if n==3 { return FieldEffectKind.BlockVision }
+	if n==4 { return FieldEffectKind.Status }
+	if n==5 { return FieldEffectKind.Yield }
+	if n==6 { return FieldEffectKind.Reveal }
+	return FieldEffectKind.Damage
+}
+
+struct FieldEffectDef {
+	kind: FieldEffectKind
+	above: int
+	period: long
+	per_second: num.Num
+	damage_type: int
+	mul: num.Num
+	height: num.Num
+	status: int
+	seconds: num.Num
+	resource: int
+	scaled: bool
+	who: FieldWho
+	tags: u64
+	not_tags: u64
+	units: bool
+	structures: bool
+	all_: bool
+}
+
+struct GridFieldDef {
+	id: str
+	fixed: bool
+	resolution: int
+	def: int
+	min_: int
+	max_: int
+	per_player: bool
+	kernels: [FieldKernelDef]
+	effects: [FieldEffectDef]
+	view: json_values.Json
+	initial: json_values.Json
+}
+
+enum FieldWho { Any, Enemies, Own }
+
+fn ordinal_field_who(x: FieldWho) -> int {
+	return match x {
+		Any => 0
+		Enemies => 1
+		Own => 2
+	}
+}
+
+fn field_who_of(n: int) -> FieldWho {
+	if n==1 { return FieldWho.Enemies }
+	if n==2 { return FieldWho.Own }
+	return FieldWho.Any
+}
+
+enum FieldKernelKind { Decay, Diffuse, Spread, Flow, Consume }
+
+fn ordinal_field_kernel_kind(x: FieldKernelKind) -> int {
+	return match x {
+		Decay => 0
+		Diffuse => 1
+		Spread => 2
+		Flow => 3
+		Consume => 4
+	}
+}
+
+fn field_kernel_kind_of(n: int) -> FieldKernelKind {
+	if n==1 { return FieldKernelKind.Diffuse }
+	if n==2 { return FieldKernelKind.Spread }
+	if n==3 { return FieldKernelKind.Flow }
+	if n==4 { return FieldKernelKind.Consume }
+	return FieldKernelKind.Decay
+}
+
+struct FieldEmitDef {
+	field: int
+	amount: int
+	radius: num.Num
+	mode: int
+	period: long
+	while_building: bool
+}
+
+struct FieldKernelDef {
+	kind: FieldKernelKind
+	period: long
+	phase: long
+	amount: int
+	percent: int
+	rate: int
+	eight: bool
+	above: int
+	below: int
+	set: int
+	chance: int
+	fuel_chance: int
+	fuel: FieldFuelDef
+	units_per_height: long
+	min_depth: int
+	fuel_field: int
+	out: int
+}
+
+struct FieldFuelDef {
+	field: int
+	field_min: int
+	materials: [u8]
+	terrain: str
+	tags: u64
+}
