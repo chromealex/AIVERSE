@@ -3,6 +3,9 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/process_sediment.fdg",
+    "tests/fledge/modules/process_sediment_test.fdg",
+    "docs/agent-handoffs/fledge-sim-process-sediment.md",
     "tests/fledge/modules/process_evolve_surface_test.fdg",
     "docs/agent-handoffs/fledge-sim-process-evolve-surface.md",
     "docs/handoffs/world-processes-stage23-evolve-surface-fledge-2026-12-30.md",

@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Planetary sediment transport](../agent-handoffs/fledge-sim-process-sediment.md) | `game/process_sediment.fdg` and `shore.leaves` | `NereidPlanetSedimentTransport.h` |
 | [EVOLVE planetary regions](../agent-handoffs/fledge-sim-process-evolve-surface.md) | `game/process_evolve.fdg` and `game/process_frame.fdg` | `EvolveSurfaceRegions.h` and planetary placement in `WorldProcessesNativeModule.h` |
 | [EVOLVE regions, pressures and weather](../agent-handoffs/fledge-sim-process-evolve.md) | `game/process_evolve.fdg` | `EvolveEcs.h`, `EvolvePhysisBridge.h` and flat `EvolveArea.h` |
 | [SOCIETY and NPC reactions](../agent-handoffs/fledge-sim-process-society.md) | `game/process_society.fdg` and the shared pools in `game/gather_society.fdg` | `SocietyEcs.h` and `SocietyNpcTriggers.h` for standalone World Processes |
