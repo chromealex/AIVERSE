@@ -1,0 +1,199 @@
+// Descriptions of effects as files (engine/fx/FxEffect.h): `fx_read` reads what stands in one, this adds the parts with languages of their own
+// (graphs of shaders, programs of particles) and volumes of distances, which are files next to it. Also how long an effect lasts.
+use distance_lattice as lattices
+use effect_graph
+use encoding
+use fx_effect as fx
+use fx_read
+use fx_write
+use game_data
+use json
+use json_values as js
+use particle_program
+use shader_graph
+use vectors
+use volume_files
+use volume_records
+
+// Of each emitter: JSON of its program and of the graph of its shader, "" for none, and what that shader gets, 4 names or none.
+struct FxParts {
+	program, graph: str
+	lanes: [str]
+}
+
+struct FxFile {
+	effect: fx.Effect
+	parts: [FxParts]
+}
+
+const _MOST_FILE = volume_files.HEAD+4*2097152+4 // bytes of a volume of 128*128*128
+const _MOST_READ: long = 33554576 // 4 of them: of all volumes of an effect
+
+fn no_parts() -> FxParts = FxParts { program: "", graph: "", lanes: [] }
+
+fn empty() -> FxFile = FxFile { effect: fx.effect(), parts: [] }
+
+// JSON that people write may have comments.
+fn _json(text: str) -> json.Value! {
+	if let v = json.parse(text) { return v }
+	return json.parse(game_data.write(game_data.parse(text)?))
+}
+
+fn _volume(c: fx.Collision, read: fn(str) -> [u8]?, room: [long]) -> str {
+	let path = c.distances_file
+	c.distances_file = ""
+	if !volume_records.is_path(path, ".sdfbin") { return "unsafe SDF resource path" }
+	let bytes = read(path)??[]
+	if len(bytes)==0||len(bytes)>_MOST_FILE||long(len(bytes))>room[0] { return "cannot read SDF binary" }
+	room[0] -= len(bytes)
+	let count = volume_files.distances_in(bytes)
+	if count<=0 { return volume_files.fault(-count) }
+	let head: [int] = array(4, 0)
+	let words: [int] = array(count, 0)
+	volume_files.read_distances(bytes, head, words)
+	let side = volume_files.side_of(bytes)
+	let at = map(head, x => _float(x))
+	if !lattices.is_sound(lattices.Lattice { origin: vectors.vec(at[0], at[1], at[2]), spacing: at[3], side }, words) { return volume_files.fault(volume_files.VALUES) }
+	c.distances = fx.Distances { origin: fx.point(at[0], at[1], at[2]), spacing: at[3], dimension: side, samples: map(words, x => _float(x)) }
+	c.distances_file = path
+	return ""
+}
+
+fn _float(bits: int) -> f32 = f32(encoding.f32_from_bits(u64(unchecked(long(bits))&0xffffffff)))
+
+// The effect in `v`. What is wrong goes to `errors`, each text begins with `place`; the rest of the effect is good.
+fn of_json(v: json.Value, place: str, exact: bool, read: fn(str) -> [u8]?, errors: [str]) -> FxFile {
+	let effect = fx_read.read(v, place, exact, errors)
+	let parts: [FxParts] = []
+	let room = [_MOST_READ]
+	for e in effect.emitters {
+		let own = no_parts()
+		push(parts, own)
+		let here = $"{place}.emitters[{e.index}]"
+		if e.compiled {
+			let from = json.at(v["emitters"], e.index)
+			if js.has_key(from, "shaderGraph") {
+				let text = json.write(from["shaderGraph"])
+				if let _p = compiled(text) { own.graph = text } else fault { push(errors, $"{here}.shaderGraph: {fault}") }
+			}
+			if e.inputs { own.lanes = map(json.items(from["graphInputs"]), x => js.text(x, "")) }
+			if js.has_key(from, "particleProgram") {
+				let faults: [str] = []
+				particle_program.compile(from["particleProgram"], faults)
+				if len(faults)==0 { own.program = json.write(from["particleProgram"]) }
+				for fault in faults { push(errors, $"{here}.particleProgram: {fault}") }
+			}
+		}
+		if e.collision.distances_file!="" {
+			let fault = _volume(e.collision, read, room)
+			if fault!="" { push(errors, $"{here}.collision.staticSdf.staticSdf: {fault}") }
+		}
+	}
+	return FxFile { effect, parts }
+}
+
+// The graph of the shader of an emitter.
+fn compiled(graph: str) -> shader_graph.ShaderProgram! {
+	let tree = game_data.parse(graph)?
+	if let p = shader_graph.compile(tree, "particle", true) { return p } else e { fail("shader graph: "+e) }
+}
+
+fn of_text(text, place: str, exact: bool, read: fn(str) -> [u8]?, errors: [str]) -> FxFile! = of_json(_json(text)?, place, exact, read, errors)
+
+// The effect that a graph of nodes describes; `overrides`: JSON with values of its parameters.
+fn of_graph(graph, overrides: str, exact: bool, read: fn(str) -> [u8]?, errors: [str]) -> FxFile! {
+	if let text = effect_graph.compiled(graph, overrides) { return of_text(text, "vfx graph", exact, read, errors) } else e {
+		for line in split(e, "\n") { push(errors, line) }
+		fail(e)
+	}
+}
+
+// ---- how long
+
+fn end_time(e: fx.Emitter) -> f32 {
+	let flows = fx.continuous(e)
+	if e.loop&&(flows||len(e.bursts)>0) { return 1.0/0.0 }
+	var t = flows ? e.duration : 0.0
+	// A burst belongs to the step that has its time inside: an end at just that time would lose it.
+	for b in e.bursts { t = max(t, b.cycles>0 ? b.time+f32(b.cycles-1)*b.interval+0.00001 : max(e.duration, b.time+0.00001)) }
+	return e.delay.high+t
+}
+
+fn is_looping(e: fx.Effect) -> bool = e.model.source!=""&&e.model.loop||any(e.emitters, x => x.loop&&(fx.continuous(x)||len(x.bursts)>0))
+
+// Seconds until nothing of it is seen any more, or without end.
+fn lifetime(effect: fx.Effect) -> f32 {
+	var t: f32 = effect.model.source=="" ? 0.0 : effect.model.loop ? 1.0/0.0 : effect.model.duration
+	for e in effect.emitters {
+		var life = e.life.high
+		if e.life_by_speed.on { for k in e.life_by_speed.keys { life = max(life, e.life.high*k.k) } }
+		let stays = e.trail.on&&!e.trail.die_with_particles
+		let more: f32 = !stays ? 0.0 : e.trail.life_fraction>0.0 ? e.trail.life_fraction*life : e.trail.time
+		t = max(t, end_time(e)+life+more)
+	}
+	return t
+}
+
+// ---- back to JSON
+
+// `distances`: with the volumes, small ones as they are and large ones as the name of their file, which they must have.
+fn write(f: FxFile, distances: bool) -> str! {
+	let was: [fx.Distances] = []
+	let files: [str] = []
+	for e in f.effect.emitters {
+		let c = e.collision
+		push(was, c.distances)
+		push(files, c.distances_file)
+		let filed = c.distances.dimension>lattices.MOST_IN_TEXT
+		if distances&&filed&&!volume_records.is_path(c.distances_file, ".sdfbin") { fail("High-resolution SDF requires external asset export") }
+	}
+	for e in f.effect.emitters {
+		let c = e.collision
+		let filed = c.distances.dimension>lattices.MOST_IN_TEXT
+		if !distances||filed { c.distances = fx.no_distances() }
+		if !distances||!filed { c.distances_file = "" }
+	}
+	let text = fx_write.write(f.effect)
+	for i in 0..len(was) {
+		f.effect.emitters[i].collision.distances = was[i]
+		f.effect.emitters[i].collision.distances_file = files[i]
+	}
+	if !any(f.parts, p => p.graph!=""||p.program!=""||len(p.lanes)>0) { return text }
+	let tree = game_data.parse(text)?
+	let list = game_data.member(tree, "emitters").items
+	for i in 0..len(f.parts) {
+		let p = f.parts[i]
+		let at = list[i]
+		var k = 0
+		if p.graph!="" { k = _first(at, k, "shaderGraph", game_data.parse(p.graph)?) }
+		if len(p.lanes)>0 {
+			let lanes = game_data.new_list()
+			for x in p.lanes { push(lanes.items, game_data.text_of(x)) }
+			k = _first(at, k, "graphInputs", lanes)
+		}
+		if p.program!="" { _first(at, k, "particleProgram", game_data.parse(p.program)?) }
+	}
+	return game_data.write(tree)
+}
+
+fn _first(at: game_data.Node, k: int, name: str, value: game_data.Node) -> int {
+	insert(at.names, k, name)
+	insert(at.items, k, value)
+	return k+1
+}
+
+fn _nobody(path: str) -> [u8]? = none
+
+test "an effect with a program, and faults of its parts" {
+	let errors: [str] = []
+	let text = "{\"emitters\": [{\"burst\": 3, \"graphInputs\": [\"age\", \"random\", \"zero\", \"param1\"]}, 7, {\"particleProgram\": 5, // no\n \"shaderGraph\": {}, \"loop\": true, \"rate\": 5}]}"
+	let f = of_text(text, "fx/a.json", true, _nobody, errors)??empty()
+	assert len(f.parts)==2&&f.parts[0].lanes[3]=="param1"&&f.parts[1].program==""&&f.parts[1].graph==""
+	assert errors[0]=="fx/a.json.emitters[1]: expected an object"
+	assert starts_with(errors[1], "fx/a.json.emitters[2].shaderGraph: ")&&starts_with(errors[2], "fx/a.json.emitters[2].particleProgram: ")
+	assert is_looping(f.effect)&&lifetime(f.effect)>1e30
+	pop(f.effect.emitters)
+	pop(f.parts)
+	assert !is_looping(f.effect)&&lifetime(f.effect)<100.0
+	assert starts_with(write(f, true)??"", "{\"emitters\":[{\"graphInputs\":[\"age\",\"random\",\"zero\",\"param1\"],\"blend\"")
+}
