@@ -1,5 +1,10 @@
 // C functions of the parts that belong to the graphics interfaces Vulkan, GLES, Metal and WebGPU.
 use glsl_text
+use page_archive
+use page_mips
+use texture_residency
+use virtual_pages
+use virtual_prefetch
 
 // Shaders as text for Vulkan and WebGPU (engine/gfx/vulkan/VkGlslText.h). `shadow` has one place.
 @export(nemi_fdg_glsl_translated) fn glsl_translated(body, head: str, vertex: bool, shadow: [long]) -> str {
@@ -12,4 +17,138 @@ use glsl_text
 
 @export(nemi_fdg_glsl_hash) fn glsl_hash(text: [u8]) -> u64 {
 	return glsl_text.hash_of(text)
+}
+
+// ---- pages of virtual textures (engine/gfx/VirtualTexturePages.h, VirtualTexturePageTable.h)
+
+@export(nemi_fdg_pages_clear) fn pages_clear(head: [long], slots: [virtual_pages.PageSlot], index: [int], changes: [long]) {
+	virtual_pages.clear(virtual_pages.Pages { head, slots, index, changes })
+}
+
+@export(nemi_fdg_pages_reserve) fn pages_reserve(
+	head: [long], slots: [virtual_pages.PageSlot], index: [int], changes: [long],
+	level, x, y, layer: int,
+	pin: bool
+) -> virtual_pages.Allocation {
+	let p = virtual_pages.Pages { head, slots, index, changes }
+	if !virtual_pages.valid(head, level, x, y, layer) { return virtual_pages.Allocation { slot: -1, generation: 0, ready: false, upload: false } }
+	return virtual_pages.reserve(p, virtual_pages.key_of(level, x, y, layer), pin)
+}
+
+@export(nemi_fdg_pages_complete) fn pages_complete(
+	head: [long], slots: [virtual_pages.PageSlot], index: [int], changes: [long],
+	level, x, y, layer, slot: int,
+	generation: long,
+	ok: bool
+) -> bool {
+	let p = virtual_pages.Pages { head, slots, index, changes }
+	return virtual_pages.valid(head, level, x, y, layer)&&virtual_pages.complete(p, virtual_pages.key_of(level, x, y, layer), slot, generation, ok)
+}
+
+// What to do with a page: 0 touch, 1 pin, 2 unpin, 3 evict.
+@export(nemi_fdg_pages_mark) fn pages_mark(
+	head: [long], slots: [virtual_pages.PageSlot], index: [int], changes: [long],
+	level, x, y, layer, what: int
+) -> bool {
+	let p = virtual_pages.Pages { head, slots, index, changes }
+	if !virtual_pages.valid(head, level, x, y, layer) { return false }
+	let key = virtual_pages.key_of(level, x, y, layer)
+	if what==0 { return virtual_pages.touch(p, key) }
+	return what==3 ? virtual_pages.evict(p, key) : virtual_pages.pin(p, key, what==1)
+}
+
+// The slot of a finished page or -1; with `up` also that of a coarser one.
+@export(nemi_fdg_pages_resolve) fn pages_resolve(
+	slots: [virtual_pages.PageSlot], index: [int],
+	level, x, y, layer: int
+) -> int {
+	return virtual_pages.resolve_one(slots, index, level, x, y, layer)
+}
+
+@export(nemi_fdg_pages_resolve_up) fn pages_resolve_up(
+	head: [long], slots: [virtual_pages.PageSlot], index: [int],
+	level, x, y, layer: int
+) -> int {
+	if !virtual_pages.valid(head, level, x, y, layer) { return -1 }
+	return virtual_pages.resolve_up(head, slots, index, level, x, y, layer)
+}
+
+@export(nemi_fdg_pages_changes) fn pages_changes(
+	head: [long], slots: [virtual_pages.PageSlot], index: [int], changes: [long],
+	revision: long,
+	most: int
+) -> int {
+	return virtual_pages.changes_since(virtual_pages.Pages { head, slots, index, changes }, revision, most)
+}
+
+@export(nemi_fdg_pages_table) fn pages_table(
+	head: [long], slots: [virtual_pages.PageSlot], index: [int], changes: [long],
+	cells: [int],
+	dirty: [bool],
+	width, height, selectors: int,
+	since: long
+) -> long {
+	let table = virtual_pages.Table { cells, dirty, width, height, selectors }
+	return virtual_pages.rebuild(table, virtual_pages.Pages { head, slots, index, changes }, since)
+}
+
+@export(nemi_fdg_page_mip_bytes) fn page_mip_bytes(side, levels: int) -> long { return page_mips.chain_bytes(side, levels) }
+
+@export(nemi_fdg_page_mips) fn page_mips_build(out: [u8], side, levels: int, srgb: bool) { page_mips.build(out, side, levels, srgb) }
+
+// ---- what to load (engine/gfx/VirtualTexturePrefetch.h, VirtualTextureFeedback.h, VirtualTexturePrefetchWrap.h)
+
+@export(nemi_fdg_prefetch_plan) fn prefetch_plan(
+	regions: [virtual_prefetch.Region],
+	tiles_x, tiles_y, levels, layers, most_regions, candidates, examined, requests: int,
+	pin_coarsest: bool,
+	resident: fn(long) -> bool,
+	numbers: [long]
+) -> [virtual_prefetch.Request] {
+	let limits = virtual_prefetch.Limits { tiles_x, tiles_y, levels, layers, regions: most_regions, candidates, examined, requests, pin_coarsest }
+	return virtual_prefetch.plan(regions, limits, resident, numbers)
+}
+
+@export(nemi_fdg_feedback_decode) fn feedback_decode(
+	texels: [int],
+	tiles_x, tiles_y, levels, layers, unique, most: int,
+	numbers: [long]
+) -> [virtual_prefetch.Region] {
+	let limits = virtual_prefetch.Limits { tiles_x, tiles_y, levels, layers, regions: 0, candidates: 0, examined: 0, requests: 0, pin_coarsest: false }
+	return virtual_prefetch.decode(texels, limits, unique, most, numbers)
+}
+
+@export(nemi_fdg_feedback_page_at) fn feedback_page_at(u, v: f64, level, layer, tiles_x, tiles_y, mode_u, mode_v: int) -> long {
+	return virtual_prefetch.page_at(u, v, level, layer, tiles_x, tiles_y, mode_u, mode_v)
+}
+
+// The regions inside 0..1, or one of the layer -1 if that is not possible.
+@export(nemi_fdg_prefetch_wrapped) fn prefetch_wrapped(regions: [virtual_prefetch.Region], mode_u, mode_v, most: int) -> [virtual_prefetch.Region] {
+	let out: [virtual_prefetch.Region] = []
+	if virtual_prefetch.wrapped(regions, mode_u, mode_v, most, out) { return out }
+	return [virtual_prefetch.Region { u0: 0.0, v0: 0.0, u1: 0.0, v1: 0.0, layer: -1, level: 0, priority: 0 }]
+}
+
+// ---- levels of streamed textures (engine/gfx/TextureMipResidency.h)
+
+@export(nemi_fdg_residency_next) fn residency_next(states: [u8], levels, layers: int) -> int {
+	return texture_residency.next(states, levels, layers)
+}
+
+@export(nemi_fdg_residency_whole) fn residency_whole(states: [u8], level, layers: int) -> bool {
+	return texture_residency.whole(states, level, layers)
+}
+
+@export(nemi_fdg_residency_finest) fn residency_finest(states: [u8], levels, layers: int) -> int {
+	return texture_residency.finest(states, levels, layers)
+}
+
+// ---- pictures as pages (engine/gfx/VirtualTexturePageArchiveWriter.h)
+
+@export(nemi_fdg_page_cut) fn page_cut(image: [u8], w, h: int, out: [u8], side, gutter, x, y, mode_u, mode_v: int) {
+	page_archive.cut(image, w, h, out, side, gutter, x, y, mode_u, mode_v)
+}
+
+@export(nemi_fdg_page_halve) fn page_halve(image: [u8], w, h: int, out: [u8], mode_u, mode_v: int) {
+	page_archive.halve(image, w, h, out, mode_u, mode_v)
 }

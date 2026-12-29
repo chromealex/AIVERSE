@@ -534,6 +534,10 @@ struct Device {
 	scoped_views: [ptr]
 	scoped_count: int
 	pipeline: int
+	vertices: int // the buffers of the next draw and where it starts in them
+	vertex_at: long
+	indices: int
+	index_at: long
 	bound: bool
 	bound_textures: [int]
 	bound_views: [int]

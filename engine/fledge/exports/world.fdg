@@ -1,1 +1,595 @@
 // C functions of the parts that belong to game logic and the world.
+use dead_wood
+use earthworks
+use flood
+use forest
+use globe
+use grass_cover
+use grass_picture
+use grass_tuft
+use horizon
+use land
+use leaf
+use map_ground
+use map_noise
+use map_shape
+use mountains
+use plant_far
+use plant_macro
+use plant_soil
+use real
+use rocks
+use shore
+use soft_ground
+use sprig
+use sprig_picture
+use tree_curves
+use tree_foliage
+use tree_life
+use tree_mesh
+use tree_shoots
+use tree_species
+use trees
+use vectors
+use water
+use water_cells
+use water_sheet
+
+// Trees (engine/fledge/Trees.h). A form, a recipe, a growth and a skeleton are each one list, see trees.fdg.
+@export(nemi_fdg_tree_species_texts) fn tree_species_texts() -> [str] {
+	let out: [str] = []
+	for s in tree_species.all() {
+		push(out, s.name)
+		push(out, s.leaf)
+		push(out, s.bark)
+	}
+	return out
+}
+
+// Of each species its form, then size of a sprig, sides and size of a bough.
+@export(nemi_fdg_tree_species_numbers) fn tree_species_numbers() -> [int] {
+	let out: [int] = []
+	for s in tree_species.all() {
+		for n in s.form { push(out, n) }
+		for n in [s.sprig, s.sides, s.bough] { push(out, n) }
+	}
+	return out
+}
+
+@export(nemi_fdg_tree_species_tints) fn tree_species_tints() -> [f32] {
+	let out: [f32] = []
+	for s in tree_species.all() {
+		for n in [s.red, s.green, s.blue] { push(out, n) }
+	}
+	return out
+}
+
+@export(nemi_fdg_tree_sound) fn tree_sound(form: [int]) -> bool = trees.sound(trees.form_of(form))
+
+@export(nemi_fdg_tree_sized) fn tree_sized(form: [int], low, high, trunk, crown, kind: long, seed: u64) -> [int] {
+	return trees.sized(form, low, high, trunk, crown, kind, seed)
+}
+
+// Nothing for a form that is not sound.
+@export(nemi_fdg_tree_grow) fn tree_grow(form: [int], seed: u64) -> [int] {
+	let f = trees.form_of(form)
+	return trees.sound(f) ? trees.row(trees.grow(f, seed)) : []
+}
+
+// The thickest branches of a form that grows, of a growth from C++ (both lists have room for one more than `most`).
+@export(nemi_fdg_tree_skeleton) fn tree_skeleton(form: [int], seed: u64, most: int, branches: [trees.Bough], leaves: [trees.Tuft]) -> int {
+	let f = trees.form_of(form)
+	if !trees.sound(f) { return -1 }
+	let w = trees.grow(f, seed)
+	return trees.thick(w, seed, most, array(trees.chains(w), 0), branches, leaves)
+}
+
+// `owner` gets the branch of each chain.
+@export(nemi_fdg_tree_thick) fn tree_thick(growth: [int], seed: u64, most: int, owner: [int], branches: [trees.Bough], leaves: [trees.Tuft]) -> int {
+	return trees.thick(trees.of_row(growth), seed, most, owner, branches, leaves)
+}
+
+@export(nemi_fdg_tree_recipe_size) fn tree_recipe_size(recipe: [int], kind: long, seed: u64, detail: int) -> trees.Size {
+	return trees.recipe_size(trees.recipe_of(recipe), kind, seed, detail)
+}
+
+@export(nemi_fdg_tree_recipe) fn tree_recipe(recipe: [int], kind: long, seed: u64, detail: int, branches: [trees.Bough], leaves: [trees.Tuft]) {
+	trees.recipe(trees.recipe_of(recipe), kind, seed, detail, branches, leaves)
+}
+
+@export(nemi_fdg_tree_age) fn tree_age(branches: [trees.Bough], leaves: [trees.Tuft], seed: u64, dead: int) -> int {
+	return trees.age(branches, leaves, seed, dead)
+}
+
+// Pictures of grown trees (engine/fledge/TreeFoliage.h); a growth is the list of trees.row.
+@export(nemi_fdg_tree_detail) fn tree_detail(level: int, size: f32, shoots: int) -> tree_foliage.Detail = tree_foliage.detail(level, size, shoots)
+
+@export(nemi_fdg_tree_bare) fn tree_bare(level: int, trunk: f32) -> tree_foliage.Detail = tree_foliage.bare(level, trunk)
+
+@export(nemi_fdg_tree_sprigs) fn tree_sprigs(growth, form: [int], seed: u64, owner: [int], pictures: int) -> [tree_foliage.Sprig] {
+	return tree_foliage.sprigs(trees.of_row(growth), trees.form_of(form), seed, owner, pictures)
+}
+
+value struct TreeFace {
+	a, b, c: int
+}
+
+fn _give_corners(corners: [int], face: fn(TreeFace)) {
+	for i in 0..len(corners)/3 { face(TreeFace { a: corners[3*i], b: corners[3*i+1], c: corners[3*i+2] }) }
+}
+
+// Gives the points and calls `face` for each triangle.
+@export(nemi_fdg_tree_dressed) fn tree_dressed(growth, form: [int], seed: u64, owner: [int], sprigs: [tree_foliage.Sprig], d: tree_foliage.Detail, face: fn(TreeFace)) -> [tree_foliage.Skin] {
+	let m = tree_foliage.dressed(trees.of_row(growth), trees.form_of(form), seed, owner, sprigs, d)
+	_give_corners(m.corners, face)
+	return m.points
+}
+
+@export(nemi_fdg_tree_wood) fn tree_wood(growth, form: [int], seed: u64, owner: [int], d: tree_foliage.Detail, face: fn(TreeFace)) -> [tree_foliage.Skin] {
+	let m = tree_foliage.Mesh { points: [], corners: [] }
+	tree_foliage.wood(m, trees.of_row(growth), trees.form_of(form), seed, owner, d)
+	_give_corners(m.corners, face)
+	return m.points
+}
+
+// The older trees (engine/fledge/TreeMesh.h). `problem` gets the number of what is wrong with the input, and 0 if nothing is:
+const _BAD_LOOK = 1
+const _BAD_AGE = 2
+const _BAD_ORDER = 3
+
+// A tree with what `dead` leaves of it, or nothing for a branch before its parent.
+fn _living(branches: [trees.Bough], leaves: [trees.Tuft], seed: u64, height: f32, dead: int) -> tree_mesh.Tree? {
+	if dead==0||len(branches)==0 { return tree_mesh.Tree { branches, leaves, seed, height } }
+	let wood = copy(branches)
+	let tufts = copy(leaves)
+	let left = trees.age(wood, tufts, seed, dead)
+	return left<0 ? none : tree_mesh.Tree { branches: wood, leaves: tufts[0..left], seed, height }
+}
+
+@export(nemi_fdg_tree_mesh) fn tree_mesh_of(branches: [trees.Bough], leaves: [trees.Tuft], seed: u64, height: f32, look: tree_curves.Look, only: int, outer: bool, face: fn(TreeFace), problem: [int]) -> [tree_foliage.Skin] {
+	problem[0] = tree_mesh.sound(look)&&only>=-1&&only<len(branches) ? 0 : _BAD_LOOK
+	if problem[0]!=0 { return [] }
+	if let tree = _living(branches, leaves, seed, height, look.dead) {
+		if let m = tree_mesh.mesh(tree, look, only, outer, tree_mesh.whole(), false) {
+			_give_corners(m.corners, face)
+			return m.points
+		}
+	}
+	problem[0] = _BAD_ORDER
+	return []
+}
+
+@export(nemi_fdg_tree_mesh_at_age) fn tree_mesh_at_age(branches: [trees.Bough], leaves: [trees.Tuft], seed: u64, height: f32, look: tree_curves.Look, visible, from, to, taper, leaf_at, leaf_size: [f32],
+	bark, tint: [u32], moss_colour: long, moss: f32, face: fn(TreeFace), problem: [int]) -> [tree_foliage.Skin] {
+	let age = tree_mesh.Age { visible, from, to, taper, leaf_at, leaf_size, bark, tint, moss_colour, moss }
+	problem[0] = !tree_mesh.sound_age(age, look, len(branches), len(leaves)) ? _BAD_AGE : !tree_mesh.sound(look) ? _BAD_LOOK : 0
+	if problem[0]!=0 { return [] }
+	if let m = tree_mesh.mesh(tree_mesh.Tree { branches, leaves, seed, height }, look, -1, false, age, true) {
+		_give_corners(m.corners, face)
+		return m.points
+	}
+	problem[0] = _BAD_ORDER
+	return []
+}
+
+@export(nemi_fdg_tree_capsules) fn tree_capsules(branches: [trees.Bough], leaves: [trees.Tuft], seed: u64, look: tree_curves.Look, hard: tree_mesh.Hard, aged: bool, visible, from, to, taper, leaf_at, leaf_size: [f32], problem: [int]) -> [tree_mesh.Capsule] {
+	let age = tree_mesh.Age { visible, from, to, taper, leaf_at, leaf_size, bark: [], tint: [], moss_colour: 0, moss: 0.0 }
+	problem[0] = aged&&!tree_mesh.sound_age(age, look, len(branches), len(leaves)) ? _BAD_AGE : 0
+	if problem[0]!=0 { return [] }
+	if let tree = _living(branches, leaves, seed, 0.0, aged ? 0 : look.dead) {
+		if let out = tree_mesh.capsules(tree, look, hard, age, aged) { return out }
+	}
+	problem[0] = _BAD_ORDER
+	return []
+}
+
+// Of each curve where it starts, how many rings it has and how they are spaced, then of each of its points the place and where it is.
+@export(nemi_fdg_tree_curves) fn tree_curves_of(branches: [trees.Bough], seed: u64, look: tree_curves.Look, problem: [int]) -> [f32] {
+	let out: [f32] = []
+	problem[0] = _BAD_ORDER
+	if let c = tree_curves.curves(branches, seed, look) {
+		problem[0] = 0
+		for i in 0..len(branches) {
+			let s = c.start[i]
+			for n in [s.x, s.y, s.z, f32(c.rings[i]), f32(c.spacing[i])] { push(out, n) }
+			for k in c.first[i]..c.first[i]+c.rings[i]+1 {
+				let p = c.points[k]
+				for n in [c.at[k], p.x, p.y, p.z] { push(out, n) }
+			}
+		}
+	}
+	return out
+}
+
+@export(nemi_fdg_tree_curve_at) fn tree_curve_at(points: [f32], spacing: int, t: f32) -> vectors.Vec = tree_curves.of_points(points, spacing, t)
+
+// Shoots, leaves and cones of a crown (engine/fledge/TreeShoots.h). Gives the shoots and calls `give` for each leaf.
+@export(nemi_fdg_tree_shoots) fn tree_shoots_of(branches: [trees.Bough], leaves: [trees.Tuft], seed: u64, look: tree_curves.Look, name: str, most: int, give: fn(tree_shoots.TreeShoot), problem: [int]) -> [tree_shoots.ShootLeaf] {
+	problem[0] = _BAD_ORDER
+	if let tree = _living(branches, leaves, seed, 0.0, look.dead) {
+		if let crown = tree_shoots.layout(tree, tree_shoots.kind_of(name), look, most) {
+			problem[0] = 0
+			for s in crown.shoots { give(s) } // leaves are many more, and a list is quicker than a call for each
+			return crown.leaves
+		}
+	}
+	return []
+}
+
+@export(nemi_fdg_tree_shoot_at) fn tree_shoot_at(shoot: [tree_shoots.TreeShoot], station: f32) -> vectors.Vec = tree_shoots.point(shoot[0], station)
+
+@export(nemi_fdg_tree_sprig_copies) fn tree_sprig_copies(shoots: [tree_shoots.TreeShoot], leaves: [tree_shoots.ShootLeaf], name: str) -> [tree_shoots.SprigCopy] {
+	return tree_shoots.copies(tree_shoots.Layout { shoots, leaves }, tree_shoots.kind_of(name))
+}
+
+// Trees bear cones from a third of the way to their maturity; `mature` 0 is a grown tree.
+@export(nemi_fdg_tree_cones) fn tree_cones(shoots: [tree_shoots.TreeShoot], name: str, age, mature: u64) -> [tree_shoots.SeedCone] {
+	return mature>0&&age<mature/3 ? [] : tree_shoots.cones(shoots, name)
+}
+
+// The whole life of a tree (engine/fledge/TreeLife.h). Writes to all lists after `seed`; `times` are low, trunk and span of a Plan.
+@export(nemi_fdg_tree_life) fn tree_life_of(branches: [trees.Bough], leaves: [trees.Tuft], seed: u64, lives: [tree_life.LifeBranch], leaf_at, order, times: [f32]) -> bool {
+	if let p = tree_life.plan(branches, leaves, seed) {
+		for i in 0..len(branches) { lives[i] = p.branches[i] }
+		for i in 0..len(leaves) {
+			leaf_at[i] = p.leaf_at[i]
+			order[i] = p.order[i]
+		}
+		times[0] = p.low
+		times[1] = p.trunk
+		times[2] = p.span
+		return true
+	}
+	return false
+}
+
+value struct TreeMoss {
+	colour: long
+	amount: f32
+}
+
+// Shares of 1000 for how far it has grown, how many leaves it has, how old and how dead it is. Writes to the lists after them.
+@export(nemi_fdg_tree_life_view) fn tree_life_view(branches: [trees.Bough], leaves: [trees.Tuft], lives: [tree_life.LifeBranch], leaf_at, order, times: [f32], grown, cover, aging, dead: int, visible, from, to, taper, at, size: [f32], bark,
+	tint: [u32]) -> TreeMoss {
+	let p = tree_life.Plan { branches: lives, leaf_at, order, low: times[0], trunk: times[1], span: times[2] }
+	let age = tree_mesh.Age { visible, from, to, taper, leaf_at: at, leaf_size: size, bark, tint, moss_colour: 0, moss: 0.0 }
+	tree_life.view(branches, leaves, p, tree_life.State { grown, cover, aging, dead }, age)
+	return TreeMoss { amount: age.moss, colour: age.moss_colour }
+}
+
+@export(nemi_fdg_tree_life_bark) fn tree_life_bark(grown, aging, dead: int) -> tree_life.BarkLight {
+	return tree_life.bark(tree_life.State { grown, cover: 0, aging, dead })
+}
+
+@export(nemi_fdg_tree_life_ages) fn tree_life_ages(mature, lifespan: u64, last: f32, count: int) -> [f32] {
+	return tree_life.key_ages(mature, lifespan, last, count)
+}
+
+// Leaves, sprigs, grass and their pictures (engine/fledge/Plants.h). A sprig is made again from its species and seed where it is needed;
+// with `sides` above 0 it is a bough. Pictures are written to lists of C++, four bytes a pixel.
+@export(nemi_fdg_leaf_form) fn leaf_form(species: str) -> leaf.LeafForm = leaf.form_of(species)
+
+@export(nemi_fdg_leaf_look) fn leaf_look(form: leaf.LeafForm, t, x: f32, seed: u64) -> leaf.LeafPoint = leaf.look(leaf.leaf(form), t, x, seed)
+
+@export(nemi_fdg_leaf_half_width) fn leaf_half_width(form: leaf.LeafForm, t: f32) -> f32 = leaf.half_width(leaf.leaf(form), t)
+
+@export(nemi_fdg_sprig_size) fn sprig_size(species: str, seed: u64, sides: int, length: f32) -> f32 = sprig.card(species, seed, sides, length).size
+
+@export(nemi_fdg_sprig_paint) fn sprig_paint(species: str, seed: u64, sides: int, length: f32, size: int, colour, normal, surface: [u8], left, top, wide, high: int, width: f32, samples: int) {
+	sprig_picture.paint(sprig_picture.Atlas { size, colour, normal, surface }, sprig.card(species, seed, sides, length), left, top, wide, high, width, samples)
+}
+
+@export(nemi_fdg_sprig_bleed) fn sprig_bleed(size: int, colour, normal, surface: [u8]) {
+	sprig_picture.bleed(sprig_picture.Atlas { size, colour, normal, surface })
+}
+
+@export(nemi_fdg_sprig_macro) fn sprig_macro(species: str, seed: u64, sides: int, length: f32, face: fn(TreeFace)) -> [tree_foliage.Skin] {
+	let m = plant_macro.mesh(sprig.card(species, seed, sides, length))
+	_give_corners(m.corners, face)
+	return m.points
+}
+
+@export(nemi_fdg_leaf_sheet) fn leaf_sheet(species: str, seed: u64, sides: int, length: f32, size: int, colour, normal, surface: [u8], first, last: int) {
+	plant_macro.paint_sheet(sprig_picture.Atlas { size, colour, normal, surface }, sprig.card(species, seed, sides, length), first, last)
+}
+
+@export(nemi_fdg_leaf_micro) fn leaf_micro(size: int, colour, normal: [u8], blade: bool) {
+	plant_macro.paint_leaf(sprig_picture.Atlas { size, colour, normal, surface: [] }, blade)
+}
+
+@export(nemi_fdg_bark_micro) fn bark_micro(size: int, colour, normal: [u8], rough: f32, seed: u64) {
+	plant_macro.paint_bark(sprig_picture.Atlas { size, colour, normal, surface: [] }, rough, seed)
+}
+
+@export(nemi_fdg_palm_bark) fn palm_bark(size: int, colour, normal: [u8], width: f32, rings: int, seed: u64) {
+	plant_macro.paint_palm(sprig_picture.Atlas { size, colour, normal, surface: [] }, width, rings, seed)
+}
+
+@export(nemi_fdg_bark_colour) fn bark_colour(tile: [u8], red, green, blue: f32, colour, surface: [u8]) {
+	plant_macro.colour_bark(tile, vectors.vec(red, green, blue), colour, surface)
+}
+
+@export(nemi_fdg_plant_photograph) fn plant_photograph(points: [tree_foliage.Skin], corners: [int], sprig_size: int, sprig_colour, sprig_surface: [u8], size: int, colour, normal, surface: [u8], frames: int, bark, cutoff: f32, samples, first, last: int) -> [f32] {
+	let sprigs = sprig_picture.Atlas { size: sprig_size, colour: sprig_colour, normal: [], surface: sprig_surface }
+	let f = plant_far.photograph(points, corners, sprigs, sprig_picture.Atlas { size, colour, normal, surface }, frames, bark, cutoff, samples, first, last)
+	return [f.centre, f.radius, f.crown, f.height, f.bright, f.light, f.cover, f.mean_height]
+}
+
+@export(nemi_fdg_plant_direction) fn plant_direction(i, j, n: int) -> vectors.Vec = plant_far.direction(i, j, n)
+@export(nemi_fdg_plant_right) fn plant_right(d: vectors.Vec) -> vectors.Vec = plant_far.right_of(d)
+
+// Of each kind of tuft its name and the species of its broad leaves.
+@export(nemi_fdg_tuft_names) fn tuft_names() -> [str] {
+	let out: [str] = []
+	for k in grass_tuft.all() {
+		push(out, k.name)
+		push(out, k.broad)
+	}
+	return out
+}
+@export(nemi_fdg_tuft_forms) fn tuft_forms() -> [grass_tuft.TuftForm] = map(grass_tuft.all(), k => k.form)
+@export(nemi_fdg_tuft_tier) fn tuft_tier(level: int) -> grass_tuft.TuftTier = grass_tuft.tier(level)
+
+@export(nemi_fdg_tuft) fn tuft_of(form: grass_tuft.TuftForm, broad: str, seed: u64, tier: grass_tuft.TuftTier, face: fn(TreeFace)) -> [tree_foliage.Skin] {
+	let m = grass_tuft.tuft(form, broad, seed, tier)
+	_give_corners(m.corners, face)
+	return m.points
+}
+
+@export(nemi_fdg_grass_paint) fn grass_paint(size: int, colour, normal, surface: [u8], broad: str, seed: u64, samples, first, last: int) {
+	grass_picture.paint(sprig_picture.Atlas { size, colour, normal, surface }, broad, seed, samples, first, last)
+}
+
+// Rocks (engine/fledge/Rocks.h). `height` gives rocks.NOWHERE where there is no ground.
+@export(nemi_fdg_rock_kind) fn rock_kind(cx, cz: long, seed: u64, kinds: int) -> int = rocks.kind(cx, cz, seed, kinds)
+@export(nemi_fdg_rocks) fn rocks_of(x0, z0, x1, z1: long, rules: rocks.RockRules, height: fn(long, long) -> int, found: fn(rocks.RockSpot)) {
+	rocks.scatter(x0, z0, x1, z1, rules, height, found)
+}
+
+// Water of the simulation: water.fdg for engine/fledge/Water.h.
+@export(nemi_fdg_water_covers) fn water_covers(nodes: [real.Fix], river: bool, x, z: real.Fix) -> bool = water.covers(nodes, river, x, z)
+@export(nemi_fdg_water_covers_float) fn water_covers_float(nodes: [real.Float], river: bool, x, z: real.Float) -> bool = water.covers(nodes, river, x, z)
+@export(nemi_fdg_water_bank) fn water_bank(nodes: [real.Fix], river: bool, x, z: real.Fix, out: [real.Fix]) -> bool = water.bank(nodes, river, x, z, out)
+@export(nemi_fdg_water_bank_float) fn water_bank_float(nodes: [real.Float], river: bool, x, z: real.Float, out: [real.Float]) -> bool = water.bank(nodes, river, x, z, out)
+@export(nemi_fdg_water_box_bank) fn water_box_bank(x, z, half_x, half_z: real.Fix) -> real.Fix = water.box_bank(x, z, half_x, half_z)
+@export(nemi_fdg_water_box_bank_float) fn water_box_bank_float(x, z, half_x, half_z: real.Float) -> real.Float = water.box_bank(x, z, half_x, half_z)
+@export(nemi_fdg_water_current) fn water_current(flow, nodes, currents: [real.Fix], fade, x, z: real.Fix) { water.current(flow, nodes, currents, fade, x, z) }
+@export(nemi_fdg_water_current_float) fn water_current_float(flow, nodes, currents: [real.Float], fade, x, z: real.Float) { water.current(flow, nodes, currents, fade, x, z) }
+@export(nemi_fdg_water_swirl) fn water_swirl(flow, eddies: [real.Fix], x, z: real.Fix) { water.swirl(flow, eddies, x, z) }
+// Both at once.
+@export(nemi_fdg_water_flow) fn water_flow(flow, nodes, currents: [real.Fix], fade: real.Fix, eddies: [real.Fix], x, z: real.Fix) {
+	water.current(flow, nodes, currents, fade, x, z)
+	water.swirl(flow, eddies, x, z)
+}
+@export(nemi_fdg_water_swirl_float) fn water_swirl_float(flow, eddies: [real.Float], x, z: real.Float) { water.swirl(flow, eddies, x, z) }
+@export(nemi_fdg_water_flow_float) fn water_flow_float(flow, nodes, currents: [real.Float], fade: real.Float, eddies: [real.Float], x, z: real.Float) {
+	water.current(flow, nodes, currents, fade, x, z)
+	water.swirl(flow, eddies, x, z)
+}
+@export(nemi_fdg_water_slope) fn water_slope(grade, nodes: [real.Fix], river, flows: bool, x, z: real.Fix, level, flow: [real.Fix]) { water.slope(grade, nodes, river, flows, x, z, level, flow) }
+@export(nemi_fdg_water_slope_float) fn water_slope_float(grade, nodes: [real.Float], river, flows: bool, x, z: real.Float, level, flow: [real.Float]) { water.slope(grade, nodes, river, flows, x, z, level, flow) }
+@export(nemi_fdg_water_deflect) fn water_deflect(flow, at: [real.Fix], passes, turns: int, name: u64, x, z: real.Fix) { water.deflect(flow, at, passes, turns, name, x, z) }
+@export(nemi_fdg_water_deflect_float) fn water_deflect_float(flow, at: [real.Float], passes, turns: int, name: u64, x, z: real.Float) { water.deflect(flow, at, passes, turns, name, x, z) }
+@export(nemi_fdg_water_mouth) fn water_mouth(dx, dz, radius, blend: real.Fix) -> real.Fix = water.mouth(dx, dz, radius, blend)
+@export(nemi_fdg_water_mouth_float) fn water_mouth_float(dx, dz, radius, blend: real.Float) -> real.Float = water.mouth(dx, dz, radius, blend)
+@export(nemi_fdg_water_mix) fn water_mix(flow, mouths: [real.Fix], names: [u64]) { water.mix(flow, mouths, names) }
+@export(nemi_fdg_water_mix_float) fn water_mix_float(flow, mouths: [real.Float], names: [u64]) { water.mix(flow, mouths, names) }
+@export(nemi_fdg_water_good_fall) fn water_good_fall(points: [real.Fix], axis_x, axis_z, foam, speed: real.Fix) -> bool = water.good_fall(points, axis_x, axis_z, foam, speed)
+@export(nemi_fdg_water_good_fall_float) fn water_good_fall_float(points: [real.Float], axis_x, axis_z, foam, speed: real.Float) -> bool = water.good_fall(points, axis_x, axis_z, foam, speed)
+@export(nemi_fdg_water_heading) fn water_heading(points: [real.Fix], axis_x, axis_z: real.Fix, foot: bool, out: [real.Fix]) { water.heading(points, axis_x, axis_z, foot, out) }
+@export(nemi_fdg_water_heading_float) fn water_heading_float(points: [real.Float], axis_x, axis_z: real.Float, foot: bool, out: [real.Float]) { water.heading(points, axis_x, axis_z, foot, out) }
+@export(nemi_fdg_water_push) fn water_push(depth, high, lift, drag: real.Fix, up, speed, flow, out: [real.Fix]) { water.push(depth, high, lift, drag, up, speed, flow, out) }
+@export(nemi_fdg_water_push_float) fn water_push_float(depth, high, lift, drag: real.Float, up, speed, flow, out: [real.Float]) { water.push(depth, high, lift, drag, up, speed, flow, out) }
+@export(nemi_fdg_water_sea) fn water_sea(s, waves, at: [real.Fix], seconds: real.Fix, out: [real.Fix]) -> int = water.sea(s, waves, at, seconds, out)
+@export(nemi_fdg_water_sea_float) fn water_sea_float(s, waves, at: [real.Float], seconds: real.Float, out: [real.Float]) -> int = water.sea(s, waves, at, seconds, out)
+
+// Floods and banks: flood.fdg, shore.fdg.
+@export(nemi_fdg_flood_check) fn flood_check(side: int, x, z: long, cells, ports: [int], store: long) -> int = flood.check(flood.Grid { side, x, z, cells, ports }, store)
+// What went wrong goes to the end of `report`. Gives the edges over which water ran.
+@export(nemi_fdg_flood_step) fn flood_step(side: int, x, z: long, cells, ports: [int], rules: flood.FloodRules, store: long, report: [long], resists: fn(int, int, long, long, int) -> int) -> [flood.FloodEdge] {
+	let edges: [flood.FloodEdge] = []
+	report[flood.REPORT] = flood.step(flood.Grid { side, x, z, cells, ports }, rules, store, report, edges, resists)
+	return edges
+}
+@export(nemi_fdg_shore_speed) fn shore_speed(x, z: long) -> int = shore.speed(x, z)
+@export(nemi_fdg_shore_good) fn shore_good(place: [int], force: shore.ShoreForce) -> bool = shore.good(place, force)
+@export(nemi_fdg_shore_erode) fn shore_erode(place: [int], force: shore.ShoreForce, x, z: long) -> int = shore.erode(place, force, x, z)
+@export(nemi_fdg_shore_order) fn shore_order(cells: [long], names: [u64], from: [int]) -> bool = shore.order(cells, names, from)
+@export(nemi_fdg_shore_carry) fn shore_carry(cells: [long], names, links: [u64], side, ms, most: int) -> [int] = shore.carry(cells, names, links, side, ms, most)
+@export(nemi_fdg_shore_leaves) fn shore_leaves(amount, v: long, side, ms: int, rest: [long]) -> long = shore.leaves(amount, v, side, ms, rest, 0)
+
+// What may be asked of the shapes and currents before they are used.
+@export(nemi_fdg_water_good_shape) fn water_good_shape(nodes: [real.Fix], river: bool) -> bool = water.good_shape(nodes, river)
+@export(nemi_fdg_water_good_shape_float) fn water_good_shape_float(nodes: [real.Float], river: bool) -> bool = water.good_shape(nodes, river)
+@export(nemi_fdg_water_good_current) fn water_good_current(nodes, currents: [real.Fix], fade: real.Fix) -> bool = water.good_current(nodes, currents, fade)
+@export(nemi_fdg_water_good_current_float) fn water_good_current_float(nodes, currents: [real.Float], fade: real.Float) -> bool = water.good_current(nodes, currents, fade)
+@export(nemi_fdg_water_good_eddies) fn water_good_eddies(eddies: [real.Fix]) -> bool = water.good_eddies(eddies)
+@export(nemi_fdg_water_good_eddies_float) fn water_good_eddies_float(eddies: [real.Float]) -> bool = water.good_eddies(eddies)
+@export(nemi_fdg_water_good_slope) fn water_good_slope(grade: [real.Fix]) -> bool = water.good_slope(grade)
+@export(nemi_fdg_water_good_slope_float) fn water_good_slope_float(grade: [real.Float]) -> bool = water.good_slope(grade)
+@export(nemi_fdg_water_boxes) fn water_boxes(cells: [u8], width, height, most: int) -> [int] = water_cells.boxes(cells, width, height, most)
+
+// Drawn water: water_sheet.fdg for engine/fledge/WaterSheet.h. `slope` has its start (x, z) and what it rises for a metre of x and z.
+@export(nemi_fdg_water_sheet) fn water_sheet_of(kind: int, nodes: [f64], look: water_sheet.SheetLook, slope: [f64], face: fn(TreeFace), part: fn(water_sheet.SheetPart)) -> [water_sheet.SheetPoint] {
+	let s = water_sheet.sheet(kind, nodes, look)
+	if len(slope)==4 { water_sheet.lean(s.points, look.x, look.z, slope[0], slope[1], slope[2], slope[3]) }
+	_give_corners(s.corners, face)
+	for p in s.parts { part(p) }
+	return s.points
+}
+@export(nemi_fdg_water_ring_levels) fn water_ring_levels(cell: f64, half: int, radius: f64) -> int = water_sheet.ring_levels(cell, half, radius)
+@export(nemi_fdg_water_ring_middle) fn water_ring_middle(camera, step: f64) -> f64 = water_sheet.ring_middle(camera, step)
+@export(nemi_fdg_water_morph) fn water_morph(x, z, share: f32) -> water_sheet.SheetPlace = water_sheet.morph(x, z, share)
+@export(nemi_fdg_water_morph_share) fn water_morph_share(step: int) -> f32 = water_sheet.morph_share(step)
+@export(nemi_fdg_water_morph_next) fn water_morph_next(detail, step, wanted: int) -> int = water_sheet.morph_next(detail, step, wanted)
+@export(nemi_fdg_water_optics) fn water_optics(style: [f32]) { water_sheet.optics(style) }
+@export(nemi_fdg_water_fall) fn water_fall(points: [f64], axis_x, axis_z, foam, x, y, z: f64, steps: int, uv: f32) -> [water_sheet.FallPoint] = water_sheet.fall(points, axis_x, axis_z, foam, x, y, z, steps, uv)
+
+// Plants in the ground (engine/fledge/Forest.h): plant_soil.fdg, forest.fdg, dead_wood.fdg.
+// Size 0: no plant can be like that.
+@export(nemi_fdg_plant_look) fn plant_look(c: plant_soil.PlantCare) -> plant_soil.PlantLook {
+	return plant_soil.good_care(c) ? plant_soil.look(c) : plant_soil.PlantLook { size: 0, leaves: 0, vigour: 0, ageing: 0 }
+}
+@export(nemi_fdg_roots_good) fn roots_good(r: plant_soil.RootForm) -> bool = plant_soil.good_roots(r)
+@export(nemi_fdg_roots_hold) fn roots_hold(x, z: long, planted: int, r: plant_soil.RootForm, ground: fn(long, long) -> int) -> plant_soil.RootHold {
+	return plant_soil.hold(x, z, planted, r, ground)
+}
+@export(nemi_fdg_roots_fall) fn roots_fall(id: plant_soil.PlantId) -> int = plant_soil.falls_to(id)
+@export(nemi_fdg_roots_way) fn roots_way(k: int, south: bool) -> int = south ? plant_soil.south(k) : plant_soil.east(k)
+@export(nemi_fdg_roots_bare) fn roots_bare(id: plant_soil.PlantId, r: plant_soil.RootForm, lost: int) -> [plant_soil.BareRoot] = plant_soil.bare(id, r, lost)
+// How many blades a patch has now; -1: there is no such patch.
+value struct GrassDraw {
+	blades, size: int // blades -1: no patch can be like that
+}
+@export(nemi_fdg_grass_draw) fn grass_draw(g: plant_soil.GrassArea, c: plant_soil.PlantCare) -> GrassDraw {
+	return plant_soil.good_grass(g, c) ? GrassDraw { blades: plant_soil.blades(g, c), size: int(plant_soil.look(c).size) } : GrassDraw { blades: -1, size: 0 }
+}
+@export(nemi_fdg_grass_good) fn grass_good(areas: [plant_soil.GrassArea], cares: [plant_soil.PlantCare]) -> bool = plant_soil.all_good(areas, cares)
+@export(nemi_fdg_grass_blade) fn grass_blade(g: plant_soil.GrassArea, c: plant_soil.PlantCare, key, seed: u64, i: int) -> plant_soil.GrassSpot {
+	return plant_soil.blade(g, c, key, seed, i)
+}
+
+@export(nemi_fdg_grass_crowded) fn grass_crowded(areas: [plant_soil.GrassArea]) -> bool = grass_cover.crowded(areas)
+@export(nemi_fdg_grass_dig) fn grass_dig(areas: [plant_soil.GrassArea], edits: [grass_cover.EarthEdit], side: int) -> [int] = grass_cover.dig(areas, edits, side)
+@export(nemi_fdg_grass_shields) fn grass_shields(areas: [plant_soil.GrassArea], keeps: [int], places: [long]) -> [int] = grass_cover.shields(areas, keeps, places)
+@export(nemi_fdg_grass_recover) fn grass_recover(
+	state: [grass_cover.ShorePatch], covered: [int], air: [grass_cover.ShoreAir], rules: grass_cover.ShoreRules, periods: int, ticks: u64
+) -> bool = grass_cover.recover(state, covered, air, rules, periods, ticks)
+@export(nemi_fdg_earth_check) fn earth_check(b: earthworks.EarthBrush, side: int) -> int = earthworks.check(b, side)
+@export(nemi_fdg_earth_stroke) fn earth_stroke(b: earthworks.EarthBrush, side, rock: int, height: fn(long, long) -> int) -> [grass_cover.EarthEdit] {
+	return earthworks.stroke(b, side, rock, height)
+}
+
+@export(nemi_fdg_forest_species) fn forest_species(s: forest.ForestSpecies) -> bool = forest.good_species(s)
+@export(nemi_fdg_forest_rules) fn forest_rules(r: forest.ForestRules) -> bool = forest.good_rules(r)
+@export(nemi_fdg_forest_lives) fn forest_lives(lives: [forest.ForestLife], inherits, begun: bool, now: u64) -> bool = forest.good_lives(lives, inherits, begun, now)
+@export(nemi_fdg_forest_step) fn forest_step(
+	plants: [forest.ForestPlant], n: int, lives, lives_out: [forest.ForestLife], kinds: [forest.ForestSpecies], rules: forest.ForestRules, now, since, cursor: u64,
+	weather: fn(int) -> forest.ForestWeather, ground: fn(long, long) -> int, light: fn(int, int) -> int, spot: fn(int, u64, long, long) -> forest.ForestSpot,
+	marks: [int], report: [long]
+) {
+	forest.step(plants, n, lives, lives_out, kinds, rules, now, since, cursor, forest.Places { weather, ground, light, spot }, marks, report)
+}
+// The light of each plant under `suns`; then for each x, z, space in `places` 1 if it is crowded there and 2 if it is taken.
+@export(nemi_fdg_forest_canopy) fn forest_canopy(plants: [forest.ForestPlant], kinds: [forest.ForestSpecies], dead: [bool], suns: [int], places: [long]) -> [int] {
+	let c = forest.canopy(plants, len(plants), kinds, i => dead[i])
+	let out = map(range(0, len(suns)), i => forest.light(c, plants[i], i, suns[i]))
+	for i in 0..len(places)/3 {
+		let x = places[3*i]
+		let z = places[3*i+1]
+		push(out, (forest.crowded(c, x, z) ? 1 : 0)+(forest.taken(c, x, z, int(places[3*i+2])) ? 2 : 0))
+	}
+	return out
+}
+
+@export(nemi_fdg_wood_good) fn wood_good(logs: [dead_wood.DeadLog], soil, wet: [dead_wood.SoilFood], fine: [dead_wood.WaterFood], book: [u64]) -> bool {
+	return dead_wood.check(logs, soil, wet, fine, book)
+}
+@export(nemi_fdg_wood_fertile) fn wood_fertile(soil: [dead_wood.SoilFood], x, z: long, ground: int) -> int = dead_wood.fertile(soil, x, z, ground)
+@export(nemi_fdg_wood_matter) fn wood_matter(radius: int, tree: bool) -> int = dead_wood.matter(radius, tree)
+@export(nemi_fdg_wood_rots) fn wood_rots(w: dead_wood.WoodWeather) -> int = dead_wood.rots(w)
+@export(nemi_fdg_wood_rot) fn wood_rot(
+	logs: [dead_wood.DeadLog], soil: [dead_wood.SoilFood], book: [u64], now, latest: u64, weather: fn(int) -> dead_wood.WoodWeather, gone: [int], report: [u64]
+) -> [dead_wood.SoilFood] = dead_wood.rot(logs, soil, book, now, latest, weather, gone, report)
+@export(nemi_fdg_wood_feed) fn wood_feed(
+	soil: [dead_wood.SoilFood], wet: [dead_wood.WaterFood], links: [dead_wood.FoodLink], rules: dead_wood.FoodRules, book: [u64], now: u64,
+	soil_at: fn(long, long) -> dead_wood.FoodPlace, water_at: fn(long, long, u64) -> dead_wood.FoodPlace,
+	way_of: fn(long, long, dead_wood.FoodPlace) -> dead_wood.FoodWay, report: [u64]
+) -> [dead_wood.WaterFood] = dead_wood.feed(soil, wet, links, rules, book, now, soil_at, water_at, way_of, report)
+
+// Generated landscapes (engine/fledge/Land.h).
+@export(nemi_fdg_land_noise) fn land_noise(x, z: long, period: int, seed: u64) -> long = land.noise(x, z, period, seed)
+@export(nemi_fdg_land_height) fn land_height(s: land.LandShape, x, z: long) -> int = land.height(s, x, z)
+@export(nemi_fdg_land_slope) fn land_slope(s: land.LandShape, x, z: long, step: int) -> int = land.slope(s, x, z, step)
+@export(nemi_fdg_land_climate) fn land_climate(s: land.LandShape, a: land.LandAir, x, z: long) -> land.LandClimate {
+	return land.climate(a, x, z, land.height(s, x, z))
+}
+@export(nemi_fdg_land_heights) fn land_heights(s: land.LandShape, x0, z0: long, across, along, step: int) -> [int] {
+	return land.heights(s, land.steps(x0, across, step), land.steps(z0, along, step))
+}
+@export(nemi_fdg_land_piece) fn land_piece(s: land.LandShape, a: land.LandAir, x0, z0: long, side, step: int) -> [int] {
+	return land.piece(s, a, x0, z0, side, step)
+}
+@export(nemi_fdg_land_check) fn land_check(b: land.LandBox, r: land.LandSpread, species: [land.LandSpecies]) -> int = land.check(b, r, species)
+@export(nemi_fdg_land_plants) fn land_plants(
+	s: land.LandShape, a: land.LandAir, r: land.LandSpread, b: land.LandBox, species: [land.LandSpecies], free: [land.LandBox]
+) -> [land.LandPlant] = land.plants(s, a, r, b, species, free)
+@export(nemi_fdg_mountains) fn mountain_height(s: land.LandShape, list: [mountains.Mountain], x, z: long, valley, blend: int) -> int {
+	return mountains.height(s, list, x, z, valley, blend)
+}
+@export(nemi_fdg_globe_height) fn globe_height(s: land.LandShape, p: globe.GlobePlace) -> int = globe.height(s, p)
+@export(nemi_fdg_globe_climate) fn globe_climate(g: globe.GlobeShape, a: land.LandAir, p: globe.GlobePlace, height: int) -> land.LandClimate {
+	return globe.climate(g, a, p, height)
+}
+@export(nemi_fdg_globe_plant) fn globe_plant(
+	g: globe.GlobeShape, a: land.LandAir, p: globe.GlobePlace, height, steep: int, key: u64, density: int, species: [land.LandSpecies]
+) -> globe.GlobePlant = globe.plant(g, a, p, height, steep, key, density, species)
+
+// What lies on the horizon (engine/fledge/Horizon.h). Land that the caller does not know is as it was generated.
+fn view_of(s: land.LandShape, a: land.LandAir, own_height, own_kind: bool, height, kind: fn(long, long) -> int, allowed: fn(long, long) -> bool) -> horizon.HorizonView {
+	let made: fn(long, long) -> int = (x, z) => land.height(s, x, z)
+	let given: fn(long, long, int) -> int = (x, z, h) => kind(x, z)
+	let grown: fn(long, long, int) -> int = (x, z, h) => land.climate(a, x, z, h).kind
+	let alone: fn(long, long, int) -> int = (x, z, h) => land.climate(a, x, z, land.height(s, x, z)).kind
+	let none: fn([long], [long]) -> [int] = (xs, zs) => []
+	let all: fn([long], [long]) -> [int] = (xs, zs) => land.heights(s, xs, zs)
+	return horizon.HorizonView {
+		height: own_height ? height : made, heights: own_height ? none : all
+		kind: own_kind ? given : (own_height ? alone : grown), counts: !own_kind&&!own_height, allowed
+	}
+}
+@export(nemi_fdg_horizon_ring) fn horizon_ring(
+	r: horizon.HorizonRules, g: horizon.HorizonRing, s: land.LandShape, a: land.LandAir, own_height, own_kind: bool, height, kind: fn(long, long) -> int,
+	allowed: fn(long, long) -> bool, again: bool, edited: [land.LandBox], before: [horizon.HorizonCard], picture: [u8]
+) -> [horizon.HorizonCard] = horizon.ring(r, g, view_of(s, a, own_height, own_kind, height, kind, allowed), again, edited, before, picture)
+@export(nemi_fdg_horizon_ground) fn horizon_ground(
+	net: horizon.HorizonNet, s: land.LandShape, a: land.LandAir, own_height, own_kind: bool, height, kind: fn(long, long) -> int, again: bool, edited: [land.LandBox],
+	points: [horizon.HorizonPoint]
+) {
+	horizon.ground(net, s.seed, view_of(s, a, own_height, own_kind, height, kind, (x, z) => true), again, edited, points)
+}
+@export(nemi_fdg_horizon_near) fn horizon_near(
+	net: horizon.HorizonNet, again: bool, edited: [land.LandBox], owns: fn(long, long, long, long) -> bool, squares: [u8]
+) { horizon.near_squares(net, again, edited, owns, squares) }
+
+// Maps made from a seed (engine/fledge/MapMake.h).
+@export(nemi_fdg_map_noise) fn map_noise_at(kind: int, x, y, z: long, seed: u64, f: map_noise.NoiseForm) -> int {
+	if kind==0 { return map_noise.value(x, y, seed) }
+	if kind==1 { return map_noise.slope(x, y, seed) }
+	if kind==2 { return map_noise.slope3(x, y, z, seed) }
+	return kind==3 ? map_noise.layered(x, y, seed, f) : map_noise.layered3(x, y, z, seed, f)
+}
+@export(nemi_fdg_map_hash) fn map_hash(x, y, z: int, seed: u64) -> long = long(map_noise.hash_at(x, y, z, seed))
+@export(nemi_fdg_map_mix) fn map_mix(a: u64) -> long = long(map_noise.hash(a))
+@export(nemi_fdg_map_step) fn map_step(from, to, x: int) -> int = map_noise.step(from, to, x)
+@export(nemi_fdg_map_root) fn map_root(a: long) -> long = soft_ground.root(a)
+@export(nemi_fdg_map_distances) fn map_distances(wide, high: int, sources: [u8], most: int) -> [int] {
+	return map_ground.distances(wide, high, map(sources, s => s!=0), most)
+}
+// x and y of the place like it, and for `fold` the part it was in.
+@export(nemi_fdg_map_image) fn map_image(m: map_ground.MapFold, part: int, x, y: long) -> map_ground.MapPlace {
+	return map_ground.image(m, part, map_ground.MapPlace { x, y })
+}
+@export(nemi_fdg_map_part) fn map_part(m: map_ground.MapFold, x, y: long) -> int = map_ground.part_of(m, map_ground.MapPlace { x, y })
+@export(nemi_fdg_map_fold) fn map_fold(m: map_ground.MapFold, x, y: long) -> map_ground.MapPlace = map_ground.fold(m, map_ground.MapPlace { x, y })
+// The starts, then the height of the sea, the height of a level, and 1 when bases have no place.
+@export(nemi_fdg_map_make) fn map_make(p: map_shape.MapPlan, given: [long], heights: [int], cells, levels, biomes: [u8], moist: [int]) -> [long] {
+	let s = map_shape.make(p, given)
+	for i in 0..len(heights) { heights[i] = s.heights[i] }
+	for i in 0..len(cells) {
+		cells[i] = s.cells[i]
+		levels[i] = s.levels[i]
+		biomes[i] = s.biomes[i]
+		moist[i] = s.moist[i]
+	}
+	let out = copy(s.starts)
+	push(out, s.sea)
+	push(out, s.level_step)
+	push(out, s.crowded ? 1 : 0)
+	return out
+}
+// The value that `share` of 65536 of all are not above. Orders the list.
+@export(nemi_fdg_map_share) fn map_share(list: [int], share: int) -> int {
+	sort(list)
+	return map_ground.share_of(list, share)
+}

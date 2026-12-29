@@ -10,8 +10,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cmath>
-#include <limits>
-#include <map>
 #include <string>
 #include <vector>
 
@@ -78,87 +76,7 @@ public:
     // prefetchVisibleVirtualPages(streamer,planner,regions).
     bool decode(const TextureReadbackResult& image,
                 std::vector<VirtualTextureVisibleRegion>& out,
-                std::string& error) {
-        out.clear();
-        stats_={};
-        if (!ready_) {
-            error="virtual texture feedback decoder was not initialized";
-            return false;
-        }
-        if (image.format != PixelFormat::RGBA8 || image.width < 1 ||
-            image.height < 1 ||
-            size_t(image.width) >
-                std::numeric_limits<size_t>::max()/size_t(image.height) ||
-            size_t(image.width)*size_t(image.height)>config_.maxReadbackPixels ||
-            image.pixels.size() !=
-                size_t(image.width)*size_t(image.height)*4u) {
-            error="feedback readback must be exact, bounded RGBA8 UNORM pixels";
-            return false;
-        }
-        std::map<VirtualPageKey,uint32_t> counts;
-        for(size_t i=0;i<image.pixels.size();i+=4) {
-            ++stats_.sampledPixels;
-            const uint32_t id=uint32_t(image.pixels[i]) |
-                              (uint32_t(image.pixels[i+1])<<8) |
-                              (uint32_t(image.pixels[i+2])<<16) |
-                              (uint32_t(image.pixels[i+3])<<24);
-            const VirtualPageKey key=decodeVirtualTextureFeedbackId(id);
-            if (key.mip<0 || key.mip>=config_.mipLevels ||
-                key.layer<0 || key.layer>=config_.virtualLayers) {
-                ++stats_.invalidIds;
-                continue;
-            }
-            const int stride=1 << key.mip;
-            const int xCount=(config_.tilesX+stride-1)/stride;
-            const int yCount=(config_.tilesY+stride-1)/stride;
-            if (key.x>=xCount || key.y>=yCount) {
-                ++stats_.invalidIds;
-                continue;
-            }
-            auto it=counts.find(key);
-            if (it != counts.end()) {
-                if (it->second != std::numeric_limits<uint32_t>::max())
-                    ++it->second;
-            } else if (counts.size()<config_.maxUniquePages) {
-                counts.emplace(key,1);
-            } else ++stats_.omittedUniquePages;
-        }
-        stats_.uniquePages=counts.size();
-        struct Ranked {VirtualPageKey key;uint32_t count;};
-        std::vector<Ranked> ranked;
-        ranked.reserve(counts.size());
-        for(const auto& [key,count]:counts) ranked.push_back({key,count});
-        std::sort(ranked.begin(),ranked.end(),[](const auto& a,const auto& b) {
-            if(a.count!=b.count) return a.count>b.count;
-            if(a.key.mip!=b.key.mip) return a.key.mip>b.key.mip;
-            if(a.key.layer!=b.key.layer) return a.key.layer<b.key.layer;
-            if(a.key.y!=b.key.y) return a.key.y<b.key.y;
-            return a.key.x<b.key.x;
-        });
-        out.reserve(std::min(ranked.size(),config_.maxVisibleRegions));
-        for(const auto& entry:ranked) {
-            if(out.size()==config_.maxVisibleRegions) {
-                ++stats_.omittedRegions;
-                continue;
-            }
-            const int stride=1 << entry.key.mip;
-            const int w=(config_.tilesX+stride-1)/stride;
-            const int h=(config_.tilesY+stride-1)/stride;
-            VirtualTextureVisibleRegion v;
-            v.u0=double(entry.key.x)/double(w);
-            v.v0=double(entry.key.y)/double(h);
-            v.u1=double(entry.key.x+1)/double(w);
-            v.v1=double(entry.key.y+1)/double(h);
-            v.layer=entry.key.layer;
-            v.desiredMip=entry.key.mip;
-            v.priority=int(std::min<uint32_t>(
-                entry.count,uint32_t(std::numeric_limits<int>::max())));
-            out.push_back(v);
-        }
-        stats_.outputRegions=out.size();
-        error.clear();
-        return true;
-    }
+                std::string& error);
 private:
     bool ready_=false;
     VirtualTextureFeedbackConfig config_;
@@ -168,31 +86,9 @@ private:
 // Match the shader page selection for material/terrain feedback. UVs are
 // normalized, with the upper edge clamped to the last valid page. Reject
 // invalid topology/coordinates rather than aliasing a different page.
-inline VirtualPageKey virtualTextureFeedbackPageAtUV(
+VirtualPageKey virtualTextureFeedbackPageAtUV(
     double u, double v, int mip, int layer, int tilesX, int tilesY,
-    SamplerAddressMode addressU, SamplerAddressMode addressV) {
-    if (!std::isfinite(u) || !std::isfinite(v) ||
-        addressU > SamplerAddressMode::MirrorRepeat ||
-        addressV > SamplerAddressMode::MirrorRepeat ||
-        mip < 0 || mip >= 31 || layer < 0 || layer >= 16 ||
-        tilesX < 1 || tilesX > 2048 || tilesY < 1 || tilesY > 2048)
-        return {};
-    const auto resolve = [](double value, SamplerAddressMode mode) {
-        if (mode == SamplerAddressMode::Repeat)
-            return value - std::floor(value);
-        if (mode == SamplerAddressMode::MirrorRepeat) {
-            const double half = value*0.5;
-            return 1.0 - std::abs((half-std::floor(half))*2.0-1.0);
-        }
-        return std::clamp(value,0.0,1.0);
-    };
-    u=resolve(u,addressU);
-    v=resolve(v,addressV);
-    const int scale=1 << mip;
-    const int nx=(tilesX+scale-1)/scale;
-    const int ny=(tilesY+scale-1)/scale;
-    return {mip,std::min(int(u*nx),nx-1),std::min(int(v*ny),ny-1),layer};
-}
+    SamplerAddressMode addressU, SamplerAddressMode addressV);
 // Legacy normalized-only API intentionally keeps rejecting out-of-range UVs.
 inline VirtualPageKey virtualTextureFeedbackPageAtUV(
     double u, double v, int mip, int layer, int tilesX, int tilesY) {

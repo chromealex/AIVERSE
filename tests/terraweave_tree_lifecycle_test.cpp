@@ -24,7 +24,7 @@ Straightness straightness(const TreeSkeleton& tree,const ArborMeshSettings& mesh
     Straightness out;double turns=0;size_t joints=0;
     for(size_t i=1;i<tree.branches.size();++i) {
         const auto& b=tree.branches[i];const auto& c=curves[i];
-        if(length(c.delta)<150.f||std::max(b.startRadiusCm,b.endRadiusCm)<4)continue;
+        if(length({float(b.x1-b.x0),float(b.y1-b.y0),float(b.z1-b.z0)})<150.f||std::max(b.startRadiusCm,b.endRadiusCm)<4)continue;
         ++out.limbs;
         std::vector<V3> p;
         for(uint32_t r=0;r<=c.rings;++r)p.push_back(arbor_detail::curveSample(c,arbor_detail::curveRingT(c,float(r)/float(c.rings))));

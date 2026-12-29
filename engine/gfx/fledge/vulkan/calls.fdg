@@ -16,20 +16,16 @@ use vulkan/textures
 use vulkan/timing
 
 enum GfxOp {
-	DRAW // row: vertex buffer, offset, index buffer, offset, count, first, base, instances, canonical, checked
-	DRAW_INDEXED
-	SET_UNIFORMS // slot, bytes, data
-	SET_TEXTURE // slot, texture
+	PLAY // commands, 0, their list: see `play` of draw.fdg
+	DRAW_CHECKED // count | instances<<32, first | base vertex<<32; a pointer if the GPU adds the base vertex
 	SET_PIPELINE
 	BIND_VIEW // slot, view | sampler<<32
-	VIEWPORT // x | y<<32, w | h<<32
-	SCISSOR
 	BEGIN_PASS
 	BEGIN_TARGETS
 	END_PASS
 	UPDATE_BUFFER // buffer, start, row {data, bytes}
 	UPDATE_SHARED // the same for a storage buffer
-	DRAW_INDIRECT // buffer, start; row: as DRAW, then draws and stride at 4 and 5
+	DRAW_INDIRECT // buffer, start; row: draws, stride
 	DRAW_GPU_INDIRECT
 	BEGIN_COMPUTE
 	END_COMPUTE
@@ -190,18 +186,14 @@ fn _update_shared(d: s.Device, id: int, at: long, row: ptr) -> long {
 	return _yes(buffers.update(d, id, vk.ptr_at(row, 0), s.at(row, 1), at))
 }
 
-fn _draw_indexed(d: s.Device, r: ptr) -> long {
-	return _yes(draw.draw_indexed(d, s.at(r, 4), s.at(r, 5), s.int_at(r, 6), s.at(r, 7), s.flag_at(r, 8), s.flag_at(r, 9), r))
+fn _draw_checked(d: s.Device, a, b: long, p: ptr) -> long {
+	return _yes(draw.draw_indexed(d, a&0xFFFFFFFF, b&0xFFFFFFFF, _high(b), a>>32&0xFFFFFFFF, !vk.is_null(p), true))
 }
 
 // Operations without a result.
 fn _run(d: s.Device, op: GfxOp, a, b: long, p: ptr) {
 	match op {
-		GfxOp.DRAW => draw.draw(d, s.at(p, 4), s.at(p, 5), p)
-		GfxOp.SET_UNIFORMS => draw.set_uniforms(d, int(a), p, b)
-		GfxOp.SET_TEXTURE => draw.set_texture(d, int(a), int(b))
-		GfxOp.VIEWPORT => draw.viewport(d, _low(a), _high(a), _low(b), _high(b))
-		GfxOp.SCISSOR => draw.scissor(d, _low(a), _high(a), _low(b), _high(b))
+		GfxOp.PLAY => draw.play(d, p, int(a))
 		GfxOp.BEGIN_PASS => draw.begin_pass(d, p)
 		GfxOp.END_PASS => draw.end_pass(d)
 		GfxOp.END_COMPUTE => compute.end(d)
@@ -263,8 +255,8 @@ fn _ask(d: s.Device, op: GfxOp, a, b: long, p: ptr) -> bool {
 		GfxOp.SET_PIPELINE => draw.set_pipeline(d, int(a))
 		GfxOp.BIND_VIEW => draw.bind_view(d, int(a), _low(b), _high(b))
 		GfxOp.BEGIN_TARGETS => draw.begin_targets(d, p)
-		GfxOp.DRAW_INDIRECT => draw.draw_indirect(d, int(a), b, s.at(p, 4), s.at(p, 5), p)
-		GfxOp.DRAW_GPU_INDIRECT => draw.draw_gpu_indirect(d, int(a), b, p)
+		GfxOp.DRAW_INDIRECT => draw.draw_indirect(d, int(a), b, s.at(p, 0), s.at(p, 1))
+		GfxOp.DRAW_GPU_INDIRECT => draw.draw_gpu_indirect(d, int(a), b)
 		GfxOp.UPDATE_BUFFER => buffers.update(d, int(a), vk.ptr_at(p, 0), s.at(p, 1), b)
 		GfxOp.UPDATE_STORAGE => buffers.update_storage(d, int(a), vk.ptr_at(p, 0), s.at(p, 1), b)
 		GfxOp.COPY_STORAGE => buffers.copy_storage(d, p)
@@ -322,7 +314,7 @@ fn _ask_compute(d: s.Device, op: GfxOp, a, b: long, p: ptr) -> bool {
 // 0: _run, 1: _make, 2: _ask
 fn _sort(op: GfxOp) -> int {
 	return match op {
-		GfxOp.DRAW|GfxOp.SET_UNIFORMS|GfxOp.SET_TEXTURE|GfxOp.VIEWPORT|GfxOp.SCISSOR|GfxOp.BEGIN_PASS|GfxOp.END_PASS|GfxOp.END_COMPUTE => 0
+		GfxOp.PLAY|GfxOp.BEGIN_PASS|GfxOp.END_PASS|GfxOp.END_COMPUTE => 0
 		GfxOp.DELIVER|GfxOp.END_FRAME|GfxOp.DESTROY_BUFFER|GfxOp.DESTROY_TEXTURE|GfxOp.DESTROY_VIEW|GfxOp.DESTROY_SAMPLER => 0
 		GfxOp.DESTROY_SHADER|GfxOp.DESTROY_PIPELINE|GfxOp.DESTROY_COMPUTE|GfxOp.DESTROY_TABLE|GfxOp.DESTROY_ACCEL => 0
 		GfxOp.RAY_STATS|GfxOp.END_RETIREMENT|GfxOp.END_SCOPE|GfxOp.INFO => 0
@@ -335,8 +327,8 @@ fn _sort(op: GfxOp) -> int {
 }
 
 fn _call(d: s.Device, op: GfxOp, a, b: long, p: ptr) -> long {
-	if op==GfxOp.DRAW_INDEXED {
-		let drawn = _draw_indexed(d, p)
+	if op==GfxOp.DRAW_CHECKED {
+		let drawn = _draw_checked(d, a, b, p)
 		s.clean(d)
 		return drawn
 	}

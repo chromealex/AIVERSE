@@ -94,7 +94,7 @@ inline uint32_t horizonSpatialWindVertexColor(
         bool canopyTop) {
     constexpr int32_t kVariationPeriodCm=240000; // 2.4km
     const auto channel=[&](uint64_t salt)->uint32_t {
-        const int64_t noise=detail::noise(
+        const int64_t noise=fledge::landNoise(
             worldXcm,worldZcm,kVariationPeriodCm,terrainSeed^salt);
         const int64_t encoded=(noise+65535)*255/131070;
         return static_cast<uint32_t>(std::clamp<int64_t>(encoded,0,255));

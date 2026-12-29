@@ -1,0 +1,619 @@
+// Pictures of the trees that `trees.grow` makes: where their sprigs sit and how much light reaches them, tubes of wood and cards of
+// leaves. All levels of detail come from one tree: near ones keep each sprig at its real size, far ones keep an even selection of
+// the same sprigs and enlarge them, so a crown holds its outline and its gaps. Centimetres, y up. The red, green and blue of a point
+// are how open it is to the sky, its alpha how freely it moves in the wind. For drawing only: nothing of it may reach the simulation.
+//
+// GPU-TWIN: exempt. Made once for each kind of tree when a place loads.
+use math
+use tree_curves
+use trees
+use vectors
+
+// A sprig: its stem starts at `at` and goes `along`, its upper side looks to `face`, and light falls on it as if to `soft`.
+value struct Sprig {
+	at, along, face, soft: vectors.Vec
+	open: f32 // light that reaches it
+	scale: f32
+	picture: int
+	owner: int // branch of the skeleton
+	fold: f32 // how far the edges of a palm's card hang below its middle, against half its width
+}
+
+const BARK = 0
+const LEAVES = 1
+
+// A point of a mesh, as C++ has it: ArborVertex.
+value struct Skin {
+	at, normal: vectors.Vec
+	u, v: f32
+	material: int
+	owner: int
+	colour: u32
+}
+
+struct Mesh {
+	points: [Skin]
+	corners: [int]
+}
+
+value struct Detail {
+	thinnest: f32 // wood with a smaller radius is left to the stems of the sprigs
+	drawn: f32 // no wood is drawn thinner
+	sides: int // around a trunk
+	stride: int // each n-th ring
+	sprigs: int // 0 for all
+	sprig: f32 // size of a card at scale 1
+	cells: int // pictures in a row of the atlas
+	bends: int // parts of a card along its stem
+	columns: int // points across a card of a palm
+	grow: f32 // how much of the lost area larger cards give back
+	share: f32 // the same limit as `thinnest`, as a share of the trunk; the smaller one holds
+}
+
+// How a tree is drawn at a level of detail (trees.NEAR and so on). A small bush with few shoots thins out in step with a tree.
+fn detail(level: int, sprig: f32, shoots: int) -> Detail {
+	var d = Detail {
+		thinnest: 2.4, drawn: 0.0, sides: 9, stride: 3, sprigs: 5600, sprig, cells: 2, bends: 1, columns: 3, grow: 0.88, share: 1.0
+	}
+	if level==trees.NEAR { return d }
+	d.thinnest = 3.6
+	d.sides = 5
+	d.stride = 5
+	d.sprigs = 1500
+	if level!=trees.MIDDLE {
+		d.thinnest = 8.0
+		d.sides = 3
+		d.stride = 9
+		d.sprigs = 180
+		d.columns = 2
+		d.share = 0.2
+		d.grow = 0.95
+	}
+	if shoots>0 { d.sprigs = max(24, min(d.sprigs, int(long(shoots)*(level==trees.MIDDLE ? 40 : 15)/100))) }
+	return d
+}
+
+// Wood alone, for a tree that has shed its leaves.
+fn bare(level: int, trunk: f32) -> Detail {
+	var d = detail(level, 0.0, 0)
+	d.thinnest = trunk*(level==trees.NEAR ? 0.022 : level==trees.MIDDLE ? 0.045 : 0.10)
+	d.drawn = trunk*(level==trees.NEAR ? 0.028 : level==trees.MIDDLE ? 0.06 : 0.14)
+	return d
+}
+
+const _TURN: f32 = 6.2831855
+const _STEP: u64 = 0x9e3779b97f4a7c15
+const PALM_PIECE: f32 = 110.0 // size of the picture of a palm at scale 1
+
+fn _share(h: u64, k: int) -> f32 = f32(int(trees.mix(h+u64(k)*_STEP)>>40))*(1.0/16777216.0)
+fn _flat(v, n: vectors.Vec) -> vectors.Vec = tree_curves.unit(v-n*vectors.dot(v, n))
+fn _long(v: vectors.Vec) -> f32 = sqrt(vectors.dot(v, v))
+fn _within(v, low, high: f32) -> f32 = v<low ? low : v>high ? high : v
+fn _spot(w: trees.Wood, i: int) -> vectors.Vec = vectors.vec(f32(w.x[i])*0.1, f32(w.y[i])*0.1, f32(w.z[i])*0.1)
+fn _radius(w: trees.Wood, i: int) -> f32 = f32(w.radius[i])*0.0001
+fn _byte(v: f32) -> long = int(_within(v*255.0+0.5, 0.0, 255.0))
+fn _colour(open, sway: f32) -> long = _byte(open)*0x010101|_byte(sway)<<24
+
+fn _face(m: Mesh, a, b, c: int) {
+	push(m.corners, a)
+	push(m.corners, b)
+	push(m.corners, c)
+}
+
+// Leaves of a palm: pieces that overlap along each frond, narrow at the bare stalk and at the tip.
+fn _frond_sprigs(w: trees.Wood, f: trees.Form, seed: u64, owner: [int], pictures: int) -> [Sprig] {
+	let out: [Sprig] = []
+	for c in 1..trees.chains(w) {
+		let chain = trees.chain_nodes(w, c)
+		let path: [vectors.Vec] = []
+		let run: [f32] = [0.0]
+		for k in 1..len(chain) {
+			push(path, _spot(w, chain[k]))
+			if k>1 { push(run, run[k-2]+_long(path[k-1]-path[k-2])) }
+		}
+		if len(path)<3 { continue }
+		let total = run[len(run)-1]
+		let bare = 0.17*total
+		let h = trees.mix(seed^u64(c)*_STEP)
+		let roll = (_share(h, 1)-0.5)*0.7
+		let twist = (_share(h, 2)-0.5)*1.1
+		let hang = 0.22+0.38*_share(h, 3)
+		let end = path[len(path)-1]
+		let start = tree_curves.unit(vectors.vec(end.x-path[0].x, 0.0, end.z-path[0].z))
+		let across = tree_curves.unit(vectors.cross(start, vectors.up(1.0)))
+		var piece = 0
+		var s = bare
+		while s<total-0.04*total {
+			let t = (s-bare)/(total-bare)
+			let wide = min(min(1.0, 0.62+1.6*t), 0.40+1.15*(1.0-t))
+			let size = f32(f.twig_cm)*wide*(0.94+0.12*_share(h, 9+piece))
+			let at = _on(path, run, s)
+			let along = tree_curves.unit(_on(path, run, min(total, s+size*0.62))-at)
+			let turn = roll+twist*t
+			let over = vectors.cross(across, along)
+			var face = _flat(tree_curves.unit(over)*math.cos(turn)+across*math.sin(turn), along)
+			if vectors.dot(face, over)<0.0&&abs(turn)<1.5 { face = face*-1.0 }
+			push(out, Sprig {
+				at, along, face, soft: face, open: 1.0, scale: size/PALM_PIECE, picture: int(trees.mix(h+u64(piece))%u64(max(1, pictures))),
+				owner: len(owner)==0 ? 0 : owner[c], fold: hang
+			})
+			s += size*0.60
+			piece += 1
+		}
+	}
+	return out
+}
+
+fn _on(path: [vectors.Vec], run: [f32], s: f32) -> vectors.Vec {
+	var i = 0
+	while i+2<len(path)&&run[i+1]<s { i += 1 }
+	return path[i]+(path[i+1]-path[i])*((s-run[i])/(run[i+1]-run[i]))
+}
+
+// Where leaves sit: along the thin outer wood, one sprig at each tip. `owner` has the branch of each chain, or nothing.
+fn sprigs(w: trees.Wood, f: trees.Form, seed: u64, owner: [int], pictures: int) -> [Sprig] {
+	let out = f.crown==trees.PALM ? _frond_sprigs(w, f, seed, owner, pictures) : _shoots(w, f, seed, owner, pictures)
+	if len(out)>0 { _lighten(out, f32(f.height_cm), f32(f.crown_cm)) }
+	return out
+}
+
+fn _shoots(w: trees.Wood, f: trees.Form, seed: u64, owner: [int], pictures: int) -> [Sprig] {
+	let out: [Sprig] = []
+	let tall = f32(f.height_cm)
+	let wide = f32(f.crown_cm)
+	let base = tall*f32(f.crown_base)*0.001
+	let centre = vectors.up((tall+base)*0.5)
+	let half = max(1.0, (tall-base)*0.5)
+	let flat = f.crown==trees.UMBRELLA
+	let whorled = f.crown==trees.WHORLED
+	let most = whorled ? 14 : 2
+	for i in 1..len(w.x) {
+		if w.load[i]>most||w.parent[i]<0||w.y[i]<0 { continue }
+		if !whorled&&w.load[i]>1&&w.children[i]>1 { continue }
+		let h = trees.mix(seed^u64(i)*_STEP)
+		let at = _spot(w, i)
+		let way = tree_curves.unit(at-_spot(w, w.parent[i]))
+		let away = at-centre
+		let outward = tree_curves.unit(vectors.vec(away.x/wide, away.y/half*(flat ? 2.0 : 1.0), away.z/wide))
+		let loose = vectors.vec(_share(h, 1)-0.5, _share(h, 2)-0.5, _share(h, 3)-0.5)
+		let chain = w.chain[i]
+		let hand: f32 = w.children[i]==0 ? 0.0 : (i+w.starts[chain+1]-w.starts[chain])%2!=0 ? -0.9 : 0.9
+		let across = tree_curves.unit(vectors.cross(way, vectors.up(1.0)))
+		let along = tree_curves.unit(way+across*hand+loose*0.7+outward*0.25)
+		var face = whorled ? tree_curves.unit(vectors.up(1.0)+loose*0.7+outward*0.15) : tree_curves.unit(vectors.up(flat ? 1.1 : 0.62)+outward*0.6+loose*1.1)
+		face = _flat(face, along)
+		push(out, Sprig {
+			at, along, face, soft: tree_curves.unit(face*0.5+outward*0.7+vectors.up(0.2)), open: 1.0,
+			scale: (whorled ? 1.15 : 0.85)+0.3*_share(h, 5), picture: int(_share(h, 6)*f32(pictures))%max(1, pictures),
+			owner: len(owner)==0 ? 0 : owner[chain], fold: 0.0
+		})
+	}
+	return out
+}
+
+const _STEPS = 13 // cells that a ray looks through
+
+// The ways of light by their parts along each axis: numbers of `_SIDES` for x and z, of `_UPS` for y.
+value struct _Ray {
+	x, y, z: int
+	weight: f32
+}
+
+fn _ray(x, y, z: int, weight: f32) -> _Ray = _Ray { x, y, z, weight }
+
+// How far each step goes for each of these parts.
+fn _reach(parts: [f32], cell: f32) -> [f32] {
+	let out: [f32] = []
+	for p in parts {
+		for k in 1.._STEPS+1 { push(out, p*(cell*(f32(k)-0.3))) }
+	}
+	return out
+}
+
+// Where the steps from `at` come to: what their cell adds to its place in the grid, below 0 outside of the `count` cells of this axis.
+fn _walk(out: [int], reach: [f32], at, cell, start: f32, count, stride: int) {
+	for i in 0..len(reach) {
+		let c = int((at+reach[i])/cell+start)
+		out[i] = c<0||c>=count ? -1 : c*stride
+	}
+}
+
+// Counts the sprigs in the cells of a coarse grid and lets them take light from the rays that come from the sky and the sides.
+fn _lighten(all: [Sprig], tall, wide: f32) {
+	let cell = max(8.0, wide/14.0)
+	let nx = int(2.0*wide*1.5/cell)+3
+	let ny = int(tall*1.2/cell)+3
+	let half = f32(nx)*0.5
+	let dense: [f32] = array(nx*ny*nx, 0.0)
+	for s in all {
+		let x = int(s.at.x/cell+half)
+		let y = int(s.at.y/cell+1.0)
+		let z = int(s.at.z/cell+half)
+		if x>=0&&y>=0&&z>=0&&x<nx&&y<ny&&z<nx { dense[(z*ny+y)*nx+x] += 1.0 }
+	}
+	let filled = filter(dense, v => v>0.0)
+	sort(filled)
+	let usual = max(1.0, filled[len(filled)/2])
+	for i in 0..len(dense) { dense[i] = dense[i]/usual }
+	let sides = _reach([0.0, 0.7, -0.7, 0.95, -0.95, 0.3, -0.3], cell)
+	let ups = _reach([1.0, 0.7, 0.2, -1.0], cell)
+	let rays = [
+		_ray(0, 0, 0, 0.2), _ray(1, 1, 0, 0.13), _ray(2, 1, 0, 0.13), _ray(0, 1, 1, 0.13), _ray(0, 1, 2, 0.13), _ray(3, 2, 5, 0.06),
+		_ray(4, 2, 6, 0.06), _ray(5, 2, 4, 0.06), _ray(6, 2, 3, 0.06), _ray(0, 3, 0, 0.04)
+	]
+	let xs = array(len(sides), 0)
+	let ys = array(len(ups), 0)
+	let zs = array(len(sides), 0)
+	for i in 0..len(all) {
+		let at = all[i].at
+		_walk(xs, sides, at.x, cell, half, nx, 1)
+		_walk(ys, ups, at.y, cell, 1.0, ny, nx)
+		_walk(zs, sides, at.z, cell, half, nx, ny*nx)
+		var light: f32 = 0.0
+		for r in rays {
+			var depth: f32 = 0.0
+			for k in 0.._STEPS {
+				let x = xs[r.x*_STEPS+k]
+				let y = ys[r.y*_STEPS+k]
+				let z = zs[r.z*_STEPS+k]
+				if x<0||y<0||z<0 { break }
+				depth += dense[z+y+x]
+			}
+			light += r.weight*math.exp(-depth*0.42)
+		}
+		all[i].open = _within(0.14+1.05*math.pow(light, 0.62), 0.0, 1.0)
+	}
+}
+
+// The low 15 bits of a number, three apart.
+fn _spread(n: int) -> u64 {
+	var x = u64(n&32767)
+	x = (x|x<<16)&u64(0x0000ff0000ff)
+	x = (x|x<<8)&u64(0x00f00f00f00f)
+	x = (x|x<<4)&u64(0x0c30c30c30c3)
+	return (x|x<<2)&u64(0x249249249249)
+}
+
+const _INDEX = 19 // bits for the number of a sprig next to the 45 of its place
+
+// An even selection. Of each run the best lit sprig stays, for it is the one that was seen. It grows towards its stem, not outwards, so
+// the crown keeps its outline; a cone of this height and foot (or 0) has less room for a card the nearer it is to its top.
+fn thin(all: [Sprig], count: int, grow, size, cone, foot: f32) -> [Sprig] {
+	let many = len(all)
+	if count==0||many<=count||many>=1<<_INDEX { return all }
+	let order: [u64] = array(many, 0) // along a curve that fills space
+	for i in 0..many {
+		let p = all[i].at
+		let place = _spread(int(p.x+8192.0))<<2|_spread(int(p.y+512.0))<<1|_spread(int(p.z+8192.0))
+		order[i] = place<<_INDEX|u64(i)
+	}
+	sort(order)
+	let ids = map(order, k => int(k&u64((1<<_INDEX)-1)))
+	let out: [Sprig] = []
+	let scale = 1.0+(sqrt(f32(many)/f32(count))-1.0)*grow
+	for k in 0..count {
+		let first = int(long(k)*many/count)
+		let last = int(long(k+1)*many/count)
+		var best = ids[first]
+		var light: f32 = 0.0
+		for i in first..last {
+			light += all[ids[i]].open
+			if all[ids[i]].open>all[best].open { best = ids[i] }
+		}
+		var q = all[best]
+		q.open = q.open*0.22+light/f32(last-first)*0.78 // one card stands in for the shaded ones too
+		var own = scale
+		if cone>0.0 {
+			let room = (1.45*foot*max(0.0, 1.0-q.at.y/cone)+130.0)/(size*q.scale)
+			own = _within(room, 1.0, max(1.0, scale))
+		}
+		q.at = q.at-q.along*(size*q.scale*(own-1.0))
+		q.scale *= own
+		push(out, q)
+	}
+	return out
+}
+
+struct _Tube {
+	at: [vectors.Vec]
+	r: [f32]
+}
+
+// Tubes of bark around the wood that is thick enough. The foot of a trunk widens into roots.
+fn wood(out: Mesh, w: trees.Wood, f: trees.Form, seed: u64, owner: [int], d: Detail) {
+	let tall = f32(f.height_cm)
+	let wide = f32(f.crown_cm)
+	let trunk = f32(f.trunk_cm)
+	let palm = f.crown==trees.PALM
+	let phase = _TURN*_share(seed, 11)
+	let roots = 5+int(trees.mix(seed)%3)
+	let strong = map(range(0, roots), j => 0.6+0.8*_share(seed, 20+j))
+	let heads = map(range(0, roots), j => _TURN*(f32(j)+0.4*_share(seed, 30+j))/f32(roots))
+	let base = tall*f32(f.crown_base)*0.001
+	for c in 0..(palm ? 1 : trees.chains(w)) {
+		let footed = c==0&&f.crown!=trees.BUSH
+		let tube = _tube(w, trees.chain_nodes(w, c), c==0, d)
+		if len(tube.at)<2 { continue }
+		if footed&&d.stride<4 { _more_rings(tube, trunk*5.0) }
+		let p = tube.at
+		let r = tube.r
+		let n = len(p)
+		let keep = filter(range(0, n), k => k%d.stride==0||k+1==n||c==0&&p[k].y<trunk*3.0&&k%2==0)
+		let most = c==0 ? d.sides*2 : d.sides
+		let sides = max(3, min(most, int(math.round(f32(d.sides)*(c==0 ? 1.6 : 1.0)*sqrt(r[1]/trunk)))))
+		let first = len(out.points)
+		let row = sides+1
+		let fine: f32 = r[1]<6.0 ? 2.5 : 1.0
+		let turns = max(1.0, math.round(_TURN*r[1]/120.0*fine))
+		let angle: [f32] = map(range(0, row), a => _TURN*f32(a%sides)/f32(sides))
+		let east = map(angle, a => math.cos(a))
+		let north = map(angle, a => math.sin(a))
+		var x = vectors.up(0.0)
+		var along = 100.0*_share(seed, c+50)
+		for q in 0..len(keep) {
+			let here = p[keep[q]]
+			let thick = r[keep[q]]
+			let way = tree_curves.unit(p[keep[min(q+1, len(keep)-1)]]-p[keep[max(q-1, 0)]])
+			x = q>0 ? _flat(x, way) : tree_curves.unit(vectors.cross(way, abs(way.x)<0.8 ? vectors.vec(1.0, 0.0, 0.0) : vectors.vec(0.0, 0.0, 1.0)))
+			let y = vectors.cross(way, x)
+			if q>0 { along += _long(here-p[keep[q-1]]) }
+			let foot: f32 = footed ? math.exp(-max(0.0, here.y)/(trunk*1.5)) : 0.0
+			let off = vectors.vec(here.x/wide, (here.y-tall*0.55)/(tall*0.45), here.z/wide)
+			let inside = _within(_long(off), 0.0, 1.0)
+			let open = here.y<base ? 0.80-0.25*foot : 0.34+0.5*inside*inside
+			let bend = _within(here.y/tall, 0.0, 1.0)
+			let colour = _colour(open, _within(0.35*bend*bend+0.45*_within(1.0-thick/(trunk*0.12), 0.0, 1.0), 0.0, 1.0))
+			for a in 0..row {
+				let t = angle[a]
+				var lobes: f32 = 0.0
+				if foot>0.02&&!palm {
+					for j in 0..roots { lobes += strong[j]*math.pow(max(0.0, math.cos((t-phase-heads[j])*0.5)), 40.0) }
+				}
+				var ridge: f32 = 0.0
+				if thick>6.0 { ridge = 0.035*math.sin(3.0*t+phase+here.y*0.010)+0.025*math.sin(5.0*t+1.7*phase-here.y*0.017) }
+				let far = thick*(1.0+ridge+(palm ? 0.55 : 0.22)*foot+1.15*foot*foot*lobes)
+				let at = here+(x*east[a]+y*north[a])*far-vectors.up(foot*trunk*0.12*lobes)
+				push(out.points, Skin {
+					at, normal: vectors.up(0.0), u: f32(a)/f32(sides)*turns, v: along/120.0*fine, material: BARK, owner: owner[c], colour
+				})
+			}
+		}
+		for i in 0..len(keep)-1 {
+			for a in 0..sides {
+				let q = first+i*row+a
+				_face(out, q, q+1, q+row)
+				_face(out, q+1, q+row+1, q+row)
+			}
+		}
+		smooth(out, first, len(keep), sides)
+	}
+}
+
+// Normals of a tube of `rings` rings that starts at the point `first`: the sum of those of the faces around.
+fn smooth(out: Mesh, first, rings, sides: int) {
+	let row = sides+1
+	let sum = array(rings*row, vectors.up(0.0))
+	for i in 0..rings-1 {
+		for a in 0..sides {
+			let q = i*row+a
+			let p = out.points[first+q].at
+			let next = out.points[first+q+1].at
+			let above = out.points[first+q+row].at
+			let one = vectors.cross(next-p, above-p)
+			sum[q] = sum[q]+one
+			sum[q+1] = sum[q+1]+one
+			sum[q+row] = sum[q+row]+one
+			let over = out.points[first+q+row+1].at
+			let two = vectors.cross(over-next, above-next)
+			sum[q+1] = sum[q+1]+two
+			sum[q+row+1] = sum[q+row+1]+two
+			sum[q+row] = sum[q+row]+two
+		}
+	}
+	for i in 0..rings {
+		let seam = sum[i*row]+sum[i*row+sides]
+		sum[i*row] = seam
+		sum[i*row+sides] = seam
+	}
+	for i in 0..len(sum) { out.points[first+i].normal = tree_curves.unit(sum[i]) }
+}
+
+// The middle line of a branch as far as it is drawn, and its radius.
+fn _tube(w: trees.Wood, chain: [int], stem: bool, d: Detail) -> _Tube {
+	let p: [vectors.Vec] = []
+	let r: [f32] = []
+	if _radius(w, chain[min(1, len(chain)-1)])>=d.thinnest {
+		for k in 0..len(chain) {
+			let own = _radius(w, chain[k])
+			if k>1&&own<d.thinnest { break }
+			push(p, _spot(w, chain[k]))
+			push(r, max(own, d.drawn))
+		}
+	}
+	let n = len(p)
+	if n>1 {
+		if !stem { r[0] = min(r[0]*0.92, r[1]*1.25) } // the collar where a branch leaves its parent
+		for pass in 0..2 {
+			for k in 1..n-1 {
+				p[k] = p[k]*0.5+(p[k-1]+p[k+1])*0.25
+				r[k] = r[k]*0.5+(r[k-1]+r[k+1])*0.25
+			}
+		}
+	}
+	return _Tube { at: p, r }
+}
+
+fn _more_rings(t: _Tube, below: f32) {
+	let p = t.at
+	let r = t.r
+	t.at = []
+	t.r = []
+	for k in 0..len(p) {
+		push(t.at, p[k])
+		push(t.r, r[k])
+		if k+1<len(p)&&p[k].y<below {
+			for j in 1..4 {
+				push(t.at, p[k]+(p[k+1]-p[k])*(f32(j)*0.25))
+				push(t.r, r[k]+(r[k+1]-r[k])*f32(j)*0.25)
+			}
+		}
+	}
+}
+
+struct _Paint {
+	out: Mesh
+	step, half: f32 // of a picture, and of the stalk in it
+}
+
+fn _put(p: _Paint, at, normal: vectors.Vec, u, v, open, sway: f32, owner: int) {
+	push(p.out.points, Skin {
+		at, normal, u: p.step*0.5+p.half*u, v: p.step*(0.93-0.30*v), material: LEAVES, owner, colour: _colour(open, sway)
+	})
+}
+
+// Stalks and fruit of a palm. They are leaf: their picture is the stalk in the middle of the sprig.
+fn _stalks(out: Mesh, w: trees.Wood, f: trees.Form, seed: u64, owner: [int], d: Detail) {
+	let tall = f32(f.height_cm)
+	let step = 1.0/f32(max(1, d.cells))
+	let paint = _Paint { out, step, half: 0.30/PALM_PIECE*step }
+	let sides = max(3, d.sides*2/3)
+	for c in 1..trees.chains(w) {
+		let chain = trees.chain_nodes(w, c)
+		let n = len(chain)
+		var keep = filter(range(1, n), k => (k-1)%max(1, d.stride/2)==0||k+1==n)
+		if d.stride>5&&len(keep)>2 { keep = keep[0..2] } // far away only the bare foot, the sprigs show the rest
+		if len(keep)<2 { continue }
+		let first = len(out.points)
+		var x = vectors.up(0.0)
+		for i in 0..len(keep) {
+			let p = _spot(w, chain[keep[i]])
+			let way = tree_curves.unit(_spot(w, chain[keep[min(i+1, len(keep)-1)]])-_spot(w, chain[keep[max(i-1, 0)]]))
+			x = i>0 ? _flat(x, way) : tree_curves.unit(vectors.cross(way, vectors.up(1.0)))
+			let y = vectors.cross(x, way)
+			let t = f32(keep[i]-1)/f32(n-2)
+			let r = max(d.drawn, _radius(w, chain[keep[i]]))
+			for a in 0..sides+1 {
+				let turn = _TURN*f32(a%sides)/f32(sides)
+				let u = math.cos(turn)
+				let v = math.sin(turn)
+				// Wide and hollow above where it clasps the trunk.
+				let at = p+x*(u*r*(1.0+0.5*max(0.0, 1.0-t*6.0)))+y*(v*r*0.8)
+				_put(paint, at, tree_curves.unit(x*u+y*v), u, t, 0.42+0.5*t, 0.35*_within(p.y/tall, 0.0, 1.0)+0.6*t, owner[c])
+			}
+		}
+		for i in 0..len(keep)-1 {
+			for a in 0..sides {
+				let q = first+i*(sides+1)+a
+				_face(out, q, q+sides+1, q+1)
+				_face(out, q+1, q+sides+1, q+sides+2)
+			}
+		}
+	}
+	if d.sprig<=0.0||d.stride>5 { return }
+	// Nuts hang below the older fronds.
+	let rings = d.stride>3 ? 3 : 6
+	let around = d.stride>3 ? 5 : 9
+	let stem = trees.chain_nodes(w, 0)
+	let heart = _spot(w, stem[len(stem)-min(9, len(stem))])
+	let trunk = f32(f.trunk_cm)
+	for i in 0..5+int(_share(seed, 71)*8.0) {
+		let turn = _TURN*(f32(i/4)*0.37+0.055*f32(i%4)+_share(seed, 72))
+		let r = trunk*(0.62+0.12*_share(seed, 80+i))
+		let away = vectors.vec(math.cos(turn), 0.0, math.sin(turn))
+		let down = trunk*(0.5+0.55*f32(i%4)*0.8+0.4*_share(seed, 100+i))
+		let centre = heart+away*(trunk*0.75+r*(0.75+0.5*f32(i%2)))-vectors.up(down)
+		let first = len(out.points)
+		for a in 0..rings+1 {
+			for b in 0..around+1 {
+				let th = 3.1415927*f32(a)/f32(rings)
+				let ph = _TURN*f32(b%around)/f32(around)
+				let n = vectors.vec(math.sin(th)*math.cos(ph), math.cos(th), math.sin(th)*math.sin(ph))
+				let at = centre+vectors.vec(n.x*r, n.y*r*(1.12+(n.y>0.0 ? 0.12 : 0.0)), n.z*r)
+				_put(paint, at, n, math.cos(ph), f32(a)/f32(rings), 0.45+0.2*n.y, 0.12, 0)
+			}
+		}
+		for a in 0..rings {
+			for b in 0..around {
+				let q = first+a*(around+1)+b
+				_face(out, q, q+1, q+around+1)
+				_face(out, q+1, q+around+2, q+around+1)
+			}
+		}
+	}
+}
+
+// A card for each sprig, with the stem at the lower edge of its picture.
+fn cards(out: Mesh, all: [Sprig], d: Detail, columns: int) {
+	let inset: f32 = 0.004
+	let step = 1.0/f32(max(1, d.cells))
+	for i in 0..len(all) {
+		let q = all[i]
+		let size = d.sprig*q.scale
+		let picture = q.picture%(d.cells*d.cells)
+		let u = f32(picture%d.cells)*step
+		let v = f32(picture/d.cells)*step
+		let hand: f32 = trees.mix(u64(i)*31+u64(picture))&1!=0 ? -0.5 : 0.5
+		let across = tree_curves.unit(vectors.cross(q.along, q.face))
+		let first = len(out.points)
+		let sag: f32 = q.fold>0.0 ? 0.05 : 0.16
+		for k in 0..d.bends+1 {
+			let t = f32(k)/f32(d.bends)
+			let mid = q.at+q.along*(size*(t-0.02))+vectors.up(-sag*size*t*t*(d.bends>1 ? 1.0 : 0.3))
+			let colour = _colour(q.open*(0.93+0.07*t), 0.55+0.45*t)
+			for c in 0..columns {
+				let side = 2.0*f32(c)/f32(columns-1)-1.0
+				let at = mid+across*(side*size*0.5)-q.face*(q.fold*size*0.5*(columns>2 ? abs(side) : 0.5))
+				let normal = tree_curves.unit(q.soft+across*(side*(q.fold>0.0 ? q.fold : 0.28))+q.along*(0.3*(t-0.5)))
+				push(out.points, Skin {
+					at, normal, u: u+inset+(step-2.0*inset)*(0.5+hand*side), v: v+step-inset-(step-2.0*inset)*t,
+					material: LEAVES, owner: q.owner, colour
+				})
+			}
+		}
+		for k in 0..d.bends {
+			for c in 0..columns-1 {
+				let a = first+columns*k+c
+				_face(out, a, a+1, a+columns+1)
+				_face(out, a, a+columns+1, a+columns)
+			}
+		}
+	}
+}
+
+// Wood, then cards, then the stalks of a palm.
+fn dressed(w: trees.Wood, f: trees.Form, seed: u64, owner: [int], all: [Sprig], detail: Detail) -> Mesh {
+	var d = detail
+	d.thinnest = min(d.thinnest, f32(f.trunk_cm)*d.share) // limbs of a slender tree must reach its crown
+	let out = Mesh { points: [], corners: [] }
+	wood(out, w, f, seed, owner, d)
+	if f.crown==trees.PALM { // each piece of each frond at all distances: they are few
+		cards(out, all, d, d.columns)
+		_stalks(out, w, f, seed, owner, d)
+		return out
+	}
+	let cone: f32 = f.crown==trees.WHORLED ? f32(f.height_cm) : 0.0
+	cards(out, thin(all, d.sprigs, d.grow, d.sprig, cone, f32(f.crown_cm)), d, 2)
+	return out
+}
+
+test "far levels draw less" {
+	let near = detail(trees.NEAR, 43.0, 0)
+	let far = detail(trees.DISTANT, 43.0, 0)
+	assert near.sprigs>far.sprigs&&near.sides>far.sides&&near.thinnest<far.thinnest
+	assert detail(trees.MIDDLE, 43.0, 100).sprigs==40
+	assert detail(trees.DISTANT, 43.0, 100).sprigs==24
+}
+
+test "an even selection keeps the best lit sprig" {
+	let all: [Sprig] = []
+	for i in 0..100 {
+		let at = vectors.vec(f32(i)*10.0, 0.0, 0.0)
+		push(all, Sprig {
+			at, along: vectors.up(1.0), face: at, soft: at, open: i%10==3 ? 1.0 : 0.5, scale: 1.0, picture: i, owner: 0, fold: 0.0
+		})
+	}
+	let few = thin(all, 10, 0.0, 40.0, 0.0, 0.0)
+	assert len(few)==10
+	assert len(filter(few, s => s.picture%10==3))==10
+	assert len(thin(all, 0, 0.0, 40.0, 0.0, 0.0))==100
+}

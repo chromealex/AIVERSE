@@ -1,0 +1,624 @@
+// Ground of maps made from a seed (engine/game/gen): heights, sea, rivers and cliffs of open maps, caves, lanes between bases, and where the players
+// start. Whole numbers only: 16 bits after the point unless a name says otherwise.
+//
+// GPU-TWIN: exempt. Made once when a match starts; the noise and the distances to water have one: map_noise.fdg, map_distance.fdg.
+use map_ground
+use map_noise
+use soft_ground
+
+const ONE: long = 65536
+const STEP = 4096 // one step of the world in heights
+const DRY = -1073741824 // the sea of a map without water
+
+// Kinds of maps.
+const CLASSIC = 0
+const CONTINENTS = 1
+const ISLANDS = 2
+const ISLAND = 3
+const CANYONS = 4
+const HIGHLANDS = 5
+const CAVES = 6
+const LANES = 7
+
+// What grows and lies on a cell.
+const OCEAN = 0
+const COAST = 1
+const GRASS = 2
+const FOREST = 3
+const DESERT = 4
+const STEPPE = 5
+const ROCK = 6
+const SNOW = 7
+const SWAMP = 8
+
+// Letters of cells.
+const OPEN = 46 // .
+const WALL = 35 // #
+const WATER = 126 // ~
+const FORD = 61 // =
+const MUD = 44 // ,
+const STONE = 82 // R
+
+// What to make. Shares are of 65536.
+value struct MapPlan {
+	seed: u64 // for the order of random choices
+	kind, wide, high, players: int
+	symmetry: int // of map_ground
+	smooth: bool // heights are walked on, not levels
+	exact: bool // numbers of the simulation are real.Fix
+	noise: int // the seed of noise, 32 bits
+	base: int // radius of a base, cells
+	spread, jitter: int // of starts: how far apart, of the farthest possible; and by chance, cells
+	octaves, gain, ridged, warp: int
+	scale: long // cells of a hill
+	islands: int // of a player
+	island_size: int
+	relief: int // steps of the world
+	water: int // part of the map
+	thermal, talus, erosion, erosion_rate: int
+	rivers, lakes: int
+	temperature, moisture, latitude: int
+	peaks: int // land above this part of it is rock nobody can climb
+	shallows: int // depth of fords
+	levels: int // cliffs one above another
+	plateau: int // part of land on the first of them
+	border: bool // rocks around
+	rock_bases: bool // buildings need rock
+	plain, gold, gem: int // letters of ground to be dug, 0: none
+	gold_share, gem_share, bedrock, caverns: int
+	open: bool // a field instead of lanes
+	centre: bool // lanes to the middle
+	lanes, lane_width, bend, obstacles: int
+}
+
+struct MapShape {
+	heights: [int] // of corners, 4096 is one step of the world
+	cells: [u8] // letters
+	levels, biomes: [u8]
+	moist: [int]
+	starts: [long] // x and y of each player
+	sea: int
+	level_step: int
+	crowded: bool // no place for bases of this size
+}
+
+fn _fold(p: MapPlan) -> map_ground.MapFold {
+	return map_ground.MapFold { kind: p.symmetry, n: p.players, wide: p.wide, high: p.high, exact: p.exact }
+}
+
+// Another seed of noise.
+fn salted(p: MapPlan, salt: u64) -> u64 = map_noise.hash((unchecked(u64(p.noise))&0xffffffff)^map_noise.hash(salt))
+
+fn _part(a, b: long) -> int = int(a*ONE/b)
+
+fn _sorted(a: [int]) -> [int] {
+	sort(a)
+	return a
+}
+
+// Values of cells or corners that repeat after symmetry, each found once. `alike` is of map_ground.
+fn _repeated(alike: [int], one: fn(int) -> int) -> [int] {
+	let found = array(len(alike), false)
+	let all = array(len(alike), 0)
+	for j in alike {
+		if found[j] { continue }
+		found[j] = true
+		all[j] = one(j)
+	}
+	return map(alike, j => all[j])
+}
+
+// `given`: starts chosen by hand, x and y of each; may be empty.
+fn make(p: MapPlan, given: [long]) -> MapShape {
+	let n = p.wide*p.high
+	let cells: [u8] = array(n, p.kind==LANES ? WALL : OPEN)
+	let levels: [u8] = array(n, 0)
+	let biomes: [u8] = array(n, ROCK)
+	let s = MapShape { heights: [], cells, levels, biomes, moist: array(n, 32768), starts: [], sea: DRY, level_step: STEP, crowded: false }
+	if p.kind==CAVES||p.kind==LANES {
+		s.heights = array((p.wide+1)*(p.high+1), 0)
+		_choose_starts(p, given, s)
+		if p.kind==CAVES { _caves(p, s) } else { _lanes(p, s) }
+		return s
+	}
+	_heights(p, s)
+	_choose_starts(p, given, s)
+	_flatten(p, s)
+	_classify(p, s)
+	return s
+}
+
+fn _ground(p: MapPlan, s: MapShape) -> map_ground.MapGround = map_ground.MapGround { wide: p.wide+1, high: p.high+1, h: s.heights }
+
+// --- Open maps ---------------------------------------------------------------------------------------------------------------------------------
+
+// What the kind of map adds to noise at a corner.
+fn _mask(p: MapPlan, x, y: int) -> int {
+	let half = long(min(p.wide, p.high))*ONE/2
+	let dx = (long(x)<<16)-(long(p.wide)<<15)
+	let dy = (long(y)<<16)-(long(p.high)<<15)
+	let edge = min(long(min(x, p.wide-x))*2*ONE/max(1, p.wide), long(min(y, p.high-y))*2*ONE/max(1, p.high)) // 0 at the border
+	if p.kind==CONTINENTS { return map_noise.step(0, _part(1, 4), edge)-_part(3, 5) }
+	if p.kind==ISLANDS { return -_part(1, 2) }
+	if p.kind==ISLAND {
+		let r = min(map_noise.far(dx, dy)*ONE/max(half, 1), 2*ONE)
+		return int(32768-(r*r>>16))
+	}
+	if p.kind==CANYONS||p.kind==HIGHLANDS { return 0 }
+	return map_noise.step(0, _part(1, 8), edge)/4-_part(1, 8)
+}
+
+value struct _Island {
+	x, y, r: long
+}
+
+fn _bump(dx, dy, r: long) -> int {
+	let d2 = (dx*dx>>16)+(dy*dy>>16)
+	let r2 = r*r>>16
+	if d2>=r2||r2<=0 { return 0 }
+	let t = ONE-d2*ONE/r2
+	return int(t*t>>16)
+}
+
+fn _corner(p: MapPlan, form: map_noise.NoiseForm, seed: u64, off: long, islands: [_Island], x, y: int) -> int {
+	let v = map_noise.layered((long(x)<<32)/p.scale+off, (long(y)<<32)/p.scale, seed, form)
+	let shaped = (p.kind==CANYONS ? -v : v)+_mask(p, x, y)
+	if p.kind!=ISLANDS { return shaped }
+	var most = 0
+	for i in islands { most = max(most, _bump((long(x)<<16)-i.x, (long(y)<<16)-i.y, i.r)) }
+	return shaped+most*6/5
+}
+
+fn _heights(p: MapPlan, s: MapShape) {
+	let m = _fold(p)
+	let alike = map_ground.folded_corners(m)
+	let form = map_noise.NoiseForm { octaves: p.octaves, gain: p.gain, ridged: p.ridged, warp: p.warp, blocky: false }
+	let seed = salted(p, 1)
+	let off = long(p.noise&65535)<<16
+	let row = p.wide+1
+	let islands: [_Island] = []
+	if p.kind==ISLANDS {
+		for k in 0..p.islands {
+			let h = map_noise.hash_at(k, 7, 1, unchecked(u64(p.noise))&0xffffffff)
+			var at = map_ground.MapPlace { x: long(h%u64(p.wide))<<16, y: long((h>>12)%u64(p.high))<<16 }
+			at = map_ground.fold(m, at)
+			push(islands, _Island { x: at.x, y: at.y, r: long(p.island_size)*(ONE*3/4+long(h>>24)*256)>>16 })
+		}
+	}
+	let noise = _repeated(alike, j => _corner(p, form, seed, off, islands, j%row, j/row))
+	s.heights = map(noise, v => int(long(v)*p.relief>>16))
+	if p.water>0 { s.sea = map_ground.share_of(_sorted(copy(s.heights)), p.water) }
+	let g = _ground(p, s)
+	if p.thermal>0 { map_ground.slide(g, p.thermal, p.talus, 32768) }
+	if p.erosion>0 { map_ground.wash(g, s.sea, p.erosion, p.erosion_rate) }
+	if p.rivers>0&&s.sea>DRY { _rivers(p, s, g) }
+	map_ground.evened(g, alike) // water goes from corner to corner in one order, so parts differ a little
+}
+
+fn _rivers(p: MapPlan, s: MapShape, g: map_ground.MapGround) {
+	let r = map_ground.rain(g, s.sea)
+	let least = max(40, int(long(p.wide*p.high)*2/3*(65536-p.rivers/2)>>16)/8)
+	let bed = s.sea-STEP/4
+	for i in 0..len(g.h) {
+		if g.h[i]>s.sea&&(r.flow[i]>=least||p.lakes>0&&long(r.filled[i])-g.h[i]>p.lakes) { g.h[i] = min(g.h[i], bed) }
+	}
+}
+
+// Ground of bases is even.
+fn _flatten(p: MapPlan, s: MapShape) {
+	let row = p.wide+1
+	let r = long(p.base)<<16
+	for k in 0..len(s.starts)/2 {
+		let sx = s.starts[2*k]
+		let sy = s.starts[2*k+1]
+		let cx = int(min(max(sx>>16, 0), p.wide))
+		let cy = int(min(max(sy>>16, 0), p.high))
+		let level = max(s.heights[cy*row+cx], s.sea+(p.smooth ? STEP*3/2 : STEP))
+		let reach = p.base+4
+		for y in max(cy-reach, 0)..min(cy+reach, p.high)+1 {
+			for x in max(cx-reach, 0)..min(cx+reach, p.wide)+1 {
+				let t = map_noise.step(r+262144, r, map_noise.far((long(x)<<16)-sx, (long(y)<<16)-sy))
+				let i = y*row+x
+				s.heights[i] = int(s.heights[i]+(long(level-s.heights[i])*t>>16))
+			}
+		}
+	}
+	if p.symmetry!=map_ground.TURN_N { map_ground.evened(_ground(p, s), map_ground.folded_corners(_fold(p))) }
+}
+
+fn _near_dry(p: MapPlan, wet: [bool], x, y: int) -> bool {
+	for j in max(y-1, 0)..min(y+2, p.high) {
+		for i in max(x-1, 0)..min(x+2, p.wide) {
+			if !wet[j*p.wide+i] { return true }
+		}
+	}
+	return false
+}
+
+fn _wetness(p: MapPlan, water, noise: int) -> int = min(max((noise/2+32768)*3/5+(16-water)*65536/40+p.moisture-32768, 0), 65536)
+
+fn _classify(p: MapPlan, s: MapShape) {
+	let n = p.wide*p.high
+	let g = _ground(p, s)
+	let h = map(range(0, n), i => map_ground.cell_height(g, i%p.wide, i/p.wide))
+	let wet = map(h, v => v<s.sea)
+	var land = _sorted(filter(h, v => v>=s.sea))
+	if len(land)==0 { land = [s.sea+STEP] }
+	let lowest = land[0]
+	let highest = max(land[len(land)-1], lowest+1)
+	let water = map_ground.distances(p.wide, p.high, wet, 16)
+	let alike = map_ground.folded_cells(_fold(p))
+	let form = map_noise.plain(4)
+	let seed = salted(p, 2)
+	s.moist = _repeated(alike, j => _wetness(p, water[j], map_noise.layered((long(j%p.wide)<<16)/20, (long(j/p.wide)<<16)/20, seed, form)))
+	let peak = map_ground.share_of(land, p.peaks)
+	for i in 0..n {
+		let share = int(min(max((long(h[i])-lowest)*ONE/(highest-lowest), 0), ONE))
+		let m = s.moist[i]
+		let cold = p.latitude>0 ? int(long(p.high-i/p.wide)*p.latitude/max(1, p.high)/2) : 0
+		let warm = p.temperature-share*2/5-cold
+		var b = GRASS
+		if wet[i] { b = OCEAN }
+		else if water[i]<=1&&share<_part(1, 10) { b = COAST }
+		else if share>_part(80, 100)&&warm<_part(35, 100) { b = SNOW }
+		else if share>_part(70, 100) { b = ROCK }
+		else if warm>_part(60, 100)&&m<_part(40, 100) { b = DESERT }
+		else if m<_part(38, 100) { b = STEPPE }
+		else if m>_part(80, 100)&&share<_part(20, 100) { b = SWAMP }
+		else if m>_part(56, 100) { b = FOREST }
+		s.biomes[i] = b
+		var letter = OPEN
+		if wet[i] { letter = WATER }
+		else if !p.smooth&&h[i]>=peak&&p.peaks<65536 { letter = WALL }
+		else if b==SWAMP { letter = MUD }
+		else if p.rock_bases&&(b==ROCK||b==SNOW) { letter = STONE }
+		if letter==WATER&&p.shallows>0&&s.sea-h[i]<p.shallows&&_near_dry(p, wet, i%p.wide, i/p.wide) { letter = FORD }
+		s.cells[i] = letter
+	}
+	if !p.smooth&&p.levels>0 { _cliffs(p, s, h, wet, land, highest-lowest) }
+	_clear_bases(p, s)
+	if p.border { _fence(p, s) }
+	_even_cells(p, s, alike)
+}
+
+fn _even_cells(p: MapPlan, s: MapShape, alike: [int]) {
+	if p.symmetry==map_ground.NONE||p.symmetry==map_ground.TURN_N { return }
+	let cells = s.cells
+	let levels = s.levels
+	let biomes = s.biomes
+	s.cells = map(alike, j => cells[j])
+	s.levels = map(alike, j => levels[j])
+	s.biomes = map(alike, j => biomes[j])
+}
+
+// Levels one above another, without small spots of one within another.
+fn _cliffs(p: MapPlan, s: MapShape, h: [int], wet: [bool], land: [int], tall: int) {
+	let from = map(range(1, p.levels+1), k => map_ground.share_of(land, 65536-p.plateau/k))
+	for i in 0..len(h) {
+		if wet[i] { continue }
+		var level = 0
+		for t in from {
+			if h[i]>=t { level += 1 }
+		}
+		s.levels[i] = level
+	}
+	for _ in 0..2 {
+		let was = copy(s.levels)
+		let count = array(10, 0)
+		for y in 0..p.high {
+			for x in 0..p.wide {
+				for l in 0..10 { count[l] = 0 }
+				for j in max(y-1, 0)..min(y+2, p.high) {
+					for i in max(x-1, 0)..min(x+2, p.wide) { count[int(was[j*p.wide+i])] += 1 }
+				}
+				var best = int(was[y*p.wide+x])
+				for l in 0..10 {
+					if count[l]>count[best]||count[l]==count[best]&&l<best&&count[l]>=5 { best = l }
+				}
+				if count[best]>=5 { s.levels[y*p.wide+x] = best }
+			}
+		}
+	}
+	for i in 0..len(h) {
+		if wet[i] { s.levels[i] = 0 }
+	}
+	s.level_step = max(1, tall/(p.levels+1))
+}
+
+// Bases stand on plain ground of one level, with some room around.
+fn _clear_bases(p: MapPlan, s: MapShape) {
+	for k in 0..len(s.starts)/2 {
+		let sx = int(s.starts[2*k]>>16)
+		let sy = int(s.starts[2*k+1]>>16)
+		let r = p.base+3
+		let inside = sx>=0&&sy>=0&&sx<p.wide&&sy<p.high
+		let level = inside ? int(s.levels[sy*p.wide+sx]) : 0
+		for y in max(sy-r, 0)..min(sy+r+1, p.high) {
+			for x in max(sx-r, 0)..min(sx+r+1, p.wide) {
+				let d = (x-sx)*(x-sx)+(y-sy)*(y-sy)
+				let i = y*p.wide+x
+				let c = int(s.cells[i])
+				if d>r*r||d>p.base*p.base&&(c==WATER||c==WALL) { continue }
+				s.cells[i] = p.rock_bases ? STONE : OPEN
+				s.levels[i] = level
+				let b = int(s.biomes[i])
+				if b==OCEAN||b==SWAMP||b==FOREST { s.biomes[i] = GRASS }
+			}
+		}
+	}
+}
+
+fn _rim(p: MapPlan, i: int) -> bool {
+	let x = i%p.wide
+	let y = i/p.wide
+	return x==0||y==0||x==p.wide-1||y==p.high-1
+}
+
+fn _fence(p: MapPlan, s: MapShape) {
+	for i in 0..len(s.cells) {
+		if _rim(p, i) { s.cells[i] = WALL }
+	}
+}
+
+// --- Caves -------------------------------------------------------------------------------------------------------------------------------------
+
+const NEVER = 2147483647
+
+// Values that only `share` of all reach.
+fn _top(ordered: [int], share: int) -> int = share>0 ? map_ground.share_of(ordered, 65536-share) : NEVER
+
+fn _cell_noise(p: MapPlan, alike: [int], size: int, salt: u64, form: map_noise.NoiseForm) -> [int] {
+	let seed = salted(p, salt)
+	return _repeated(alike, j => map_noise.layered((long(j%p.wide)<<16)/size, (long(j/p.wide)<<16)/size, seed, form))
+}
+
+fn _caves(p: MapPlan, s: MapShape) {
+	let alike = map_ground.folded_cells(_fold(p))
+	let form = map_noise.NoiseForm { octaves: 4, gain: 32768, ridged: 0, warp: 65536, blocky: false }
+	let rock = _cell_noise(p, alike, 9, 10, form)
+	let vein = _cell_noise(p, alike, 5, 11, form)
+	let rocks = _sorted(copy(rock))
+	let veins = _sorted(copy(vein))
+	let bed = _top(rocks, p.bedrock)
+	let cave = map_ground.share_of(rocks, p.caverns)
+	let gold = _top(veins, p.gold_share)
+	let gem = _top(veins, p.gem_share)
+	let plain = p.plain!=0 ? p.plain : WALL
+	for i in 0..len(rock) {
+		var letter = plain
+		if rock[i]>=bed||_rim(p, i) { letter = WALL }
+		else if rock[i]<=cave { letter = OPEN }
+		else if vein[i]>=gem&&p.gem!=0 { letter = p.gem }
+		else if vein[i]>=gold&&p.gold!=0 { letter = p.gold }
+		s.cells[i] = letter
+		s.biomes[i] = letter==OPEN ? STEPPE : ROCK
+	}
+	for k in 0..len(s.starts)/2 { // rooms of bases
+		let sx = int(s.starts[2*k]>>16)
+		let sy = int(s.starts[2*k+1]>>16)
+		let r = p.base
+		for y in max(sy-r-2, 1)..min(sy+r+3, p.high-1) {
+			for x in max(sx-r-2, 1)..min(sx+r+3, p.wide-1) {
+				let d = (x-sx)*(x-sx)+(y-sy)*(y-sy)
+				let i = y*p.wide+x
+				if d<=r*r {
+					s.cells[i] = OPEN
+					s.biomes[i] = GRASS
+				} else if d<=(r+2)*(r+2)&&int(s.cells[i])==WALL { s.cells[i] = p.plain!=0 ? p.plain : OPEN }
+			}
+		}
+	}
+	_even_cells(p, s, alike)
+}
+
+// --- Lanes -------------------------------------------------------------------------------------------------------------------------------------
+
+fn _lanes(p: MapPlan, s: MapShape) {
+	let alike = map_ground.folded_cells(_fold(p))
+	if p.open {
+		let noise = _cell_noise(p, alike, 6, 20, map_noise.plain(3))
+		let rock = _top(_sorted(copy(noise)), p.obstacles)
+		for i in 0..len(noise) {
+			if noise[i]>=rock { continue }
+			s.cells[i] = OPEN
+			s.biomes[i] = GRASS
+		}
+	}
+	let n = len(s.starts)/2
+	if n>=2 {
+		for a in 0..(n==2 ? 1 : n) {
+			let b = (a+1)%n
+			for l in 0..p.lanes {
+				let bow = p.lanes==1 ? 0 : (long(l)*2-(p.lanes-1))*p.bend/(p.lanes-1)
+				_lane(p, s, s.starts[2*a], s.starts[2*a+1], s.starts[2*b], s.starts[2*b+1], bow)
+			}
+		}
+		if n>2&&p.centre {
+			for a in 0..n { _lane(p, s, s.starts[2*a], s.starts[2*a+1], long(p.wide)<<15, long(p.high)<<15, 0) }
+		}
+	}
+	for k in 0..n {
+		let sx = int(s.starts[2*k]>>16)
+		let sy = int(s.starts[2*k+1]>>16)
+		for y in max(sy-p.base, 0)..min(sy+p.base+1, p.high) {
+			for x in max(sx-p.base, 0)..min(sx+p.base+1, p.wide) {
+				if (x-sx)*(x-sx)+(y-sy)*(y-sy)>p.base*p.base { continue }
+				s.cells[y*p.wide+x] = OPEN
+				s.biomes[y*p.wide+x] = GRASS
+			}
+		}
+	}
+	if !p.open { _fence(p, s) }
+	_even_cells(p, s, alike)
+}
+
+// A way from one place to another; `bow`: how far its middle is to the side, of its length.
+fn _lane(p: MapPlan, s: MapShape, ax, ay, bx, by, bow: long) {
+	let dx = bx-ax
+	let dy = by-ay
+	let cx = (ax+bx)/2+(-dy*bow>>16)
+	let cy = (ay+by)/2+(dx*bow>>16)
+	let steps = max(8, int((abs(dx)+abs(dy))>>15))
+	let half = p.lane_width/2+1
+	let r = (long(p.lane_width)<<15)+16384
+	for k in 0..steps+1 {
+		let t = long(k)*ONE/steps
+		let u = ONE-t
+		let x = ((u*u>>16)*ax+(2*u*t>>16)*cx+(t*t>>16)*bx)>>16
+		let y = ((u*u>>16)*ay+(2*u*t>>16)*cy+(t*t>>16)*by)>>16
+		let ix = int(x>>16)
+		let iy = int(y>>16)
+		for j in max(iy-half, 0)..min(iy+half+1, p.high) {
+			for i in max(ix-half, 0)..min(ix+half+1, p.wide) {
+				let ex = (long(i)<<16)+32768-x
+				let ey = (long(j)<<16)+32768-y
+				if (ex*ex>>16)+(ey*ey>>16)>r*r>>16 { continue }
+				s.cells[j*p.wide+i] = OPEN
+				s.biomes[j*p.wide+i] = STEPPE
+			}
+		}
+	}
+}
+
+// --- Starts ------------------------------------------------------------------------------------------------------------------------------------
+
+// Random numbers of a map: state after state.
+fn next(state: u64) -> u64 {
+	var z = state+0x9e3779b97f4a7c15
+	z = (z^z>>30)*0xbf58476d1ce4e5b9
+	z = (z^z>>27)*0x94d049bb133111eb
+	return z^z>>31
+}
+
+fn chance(state: u64) -> long = long(state>>48) // of 65536
+fn below(state: u64, n: int) -> int = n>0 ? int((state>>32)%u64(n)) : 0
+
+value struct _Place {
+	x, y, d: long
+}
+
+fn _choose_starts(p: MapPlan, given: [long], s: MapShape) {
+	if p.players<=0 { return }
+	if p.players==1 {
+		s.starts = [long(p.wide)<<15, long(p.high)<<15]
+		return
+	}
+	if len(given)>=2*p.players {
+		s.starts = map(range(0, 2*p.players), i => min(max(given[i], 0), (long(i%2==0 ? p.wide : p.high)<<16)-1))
+		return
+	}
+	let margin = p.base+2
+	if p.symmetry==map_ground.NONE {
+		_scatter(p, s, margin)
+		return
+	}
+	let m = _fold(p)
+	let all: [_Place] = []
+	var best: long = 0
+	for y in margin..p.high-margin {
+		for x in margin..p.wide-margin {
+			let at = map_ground.middle(x, y)
+			if map_ground.part_of(m, at)!=0 { continue }
+			var near: long = 9223372036854775807
+			for k in 1..p.players {
+				let q = map_ground.image(m, k, at)
+				near = min(near, map_noise.far(at.x-q.x, at.y-q.y))
+			}
+			push(all, _Place { x: at.x, y: at.y, d: near })
+			best = max(best, near)
+		}
+	}
+	if len(all)==0 {
+		s.crowded = true
+		push(all, _Place { x: long(margin)<<16, y: long(margin)<<16, d: 0 })
+	}
+	var pick = _start(p, s, all, best*p.spread>>16)
+	if !_on_map(p, m, pick) { // turned by a part of a circle it leaves a narrow map
+		let good = filter(all, at => _on_map(p, m, at))
+		if len(good)==0 { s.crowded = true } else { pick = _start(p, s, good, best*p.spread>>16) }
+	}
+	for k in 0..p.players {
+		let q = map_ground.image(m, k, map_ground.MapPlace { x: pick.x, y: pick.y })
+		push(s.starts, min(max(q.x, 0), (long(p.wide)<<16)-1))
+		push(s.starts, min(max(q.y, 0), (long(p.high)<<16)-1))
+	}
+}
+
+fn _on_map(p: MapPlan, m: map_ground.MapFold, at: _Place) -> bool {
+	for k in 0..p.players {
+		let q = map_ground.image(m, k, map_ground.MapPlace { x: at.x, y: at.y })
+		if q.x<0||q.y<0||q.x>=long(p.wide)<<16||q.y>=long(p.high)<<16 { return false }
+	}
+	return true
+}
+
+// The place whose distance to the next start is nearest to `aim`, a bit by chance, on dry ground rather than in water.
+fn _start(p: MapPlan, s: MapShape, all: [_Place], aim: long) -> _Place {
+	var random = p.seed^0x5157a12b
+	let g = _ground(p, s)
+	let bare = p.kind==CAVES||p.kind==LANES
+	var most: long = -9223372036854775807
+	var pick = all[0]
+	for at in all {
+		random = next(random)
+		var score = -abs(at.d-aim)-(chance(random)*p.jitter>>16)
+		if !bare&&map_ground.cell_height(g, int(at.x>>16), int(at.y>>16))<s.sea { score -= 262144 }
+		if score>most {
+			most = score
+			pick = at
+		}
+	}
+	return pick
+}
+
+// Without symmetry: each start as far from the others as it can be.
+fn _scatter(p: MapPlan, s: MapShape, margin: int) {
+	var random = p.seed^0x5157a12b
+	let all: [_Place] = []
+	for j in 0..max(p.high-2*margin+1, 0)/2 {
+		for i in 0..max(p.wide-2*margin+1, 0)/2 {
+			let at = map_ground.middle(margin+2*i, margin+2*j)
+			push(all, _Place { x: at.x, y: at.y, d: 9223372036854775807 })
+		}
+	}
+	if len(all)==0 { push(all, _Place { x: long(p.wide)<<15, y: long(p.high)<<15, d: 9223372036854775807 }) }
+	random = next(random)
+	var pick = all[below(random, len(all))]
+	for k in 0..p.players {
+		push(s.starts, pick.x)
+		push(s.starts, pick.y)
+		if k==p.players-1 { break }
+		let last = pick
+		var most: long = -1
+		pick = all[0]
+		for i in 0..len(all) {
+			let at = all[i]
+			let near = min(at.d, map_noise.far(at.x-last.x, at.y-last.y))
+			all[i].d = near
+			random = next(random)
+			let score = near-(chance(random)*p.jitter>>16)
+			if score>most {
+				most = score
+				pick = all[i]
+			}
+		}
+	}
+}
+
+test "a map has equal parts" {
+	let p = MapPlan {
+		seed: 99, kind: CLASSIC, wide: 48, high: 48, players: 2, symmetry: map_ground.POINT, smooth: false, exact: true, noise: 1234567, base: 5,
+		spread: 55705, jitter: 196608, octaves: 5, gain: 32768, ridged: 0, warp: 32768, scale: 1572864, islands: 3, island_size: 524288, relief: 32768,
+		water: 13107, thermal: 6, talus: 2048, erosion: 3, erosion_rate: 32768, rivers: 26214, lakes: 2048, temperature: 32768, moisture: 32768,
+		latitude: 0, peaks: 62914, shallows: 0, levels: 2, plateau: 19660, border: true, rock_bases: false, plain: 0, gold: 0, gem: 0, gold_share: 9175,
+		gem_share: 1310, bedrock: 6553, caverns: 5242, open: false, centre: true, lanes: 3, lane_width: 3, bend: 20971, obstacles: 9175
+	}
+	for kind in 0..8 {
+		var q = p
+		q.kind = kind
+		let s = make(q, [])
+		assert len(s.starts)==4&&len(s.cells)==2304
+		assert all(range(0, 2304), i => s.cells[i]==s.cells[2303-i]&&s.levels[i]==s.levels[2303-i])
+		assert int(s.cells[int(s.starts[1]>>16)*48+int(s.starts[0]>>16)])==OPEN
+	}
+}

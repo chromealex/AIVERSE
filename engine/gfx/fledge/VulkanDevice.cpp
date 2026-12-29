@@ -6,6 +6,7 @@
 #if INTPTR_MAX == INT64_MAX   // Vulkan of Fledge's std has 64-bit handles in pointers
 #include "engine/gfx/GpuPreference.h"
 #include "engine/gfx/RayTracing.h"
+#include "engine/gfx/fledge/Commands.h"
 #include "engine/pulse/PlatformTiming.h"
 #include "generated/nemi_gfx_fdg.h"
 #include <algorithm>
@@ -29,26 +30,6 @@ using Clock = std::chrono::steady_clock;
 
 double msSince(Clock::time_point start) { return std::chrono::duration<double, std::milli>(Clock::now() - start).count(); }
 
-// The arguments of an operation: numbers, pointers and floats, 8 bytes each.
-template<size_t N> struct Row {
-    std::array<int64_t, N> v{};
-
-    template<class T> static int64_t cell(T value) {
-        if constexpr (std::is_same_v<T, float>) return int64_t(std::bit_cast<uint32_t>(value));
-        else if constexpr (std::is_pointer_v<T>) return reinterpret_cast<intptr_t>(value);
-        else return int64_t(value);
-    }
-    Row() = default;
-    template<class... T> explicit Row(T... values) : v{cell(values)...} { static_assert(sizeof...(T) <= N); }
-    template<class T> void set(size_t i, T value) { v[i] = cell(value); }
-    template<class T> void put(size_t& at, T value) { v[at++] = cell(value); }
-    void* data() { return v.data(); }
-    int64_t operator[](size_t i) const { return v[i]; }
-};
-template<class... T> Row(T...) -> Row<sizeof...(T)>;
-
-void* given(const void* p) { return const_cast<void*>(p); }   // Fledge only reads it
-int64_t pair(int64_t low, int64_t high) { return int64_t(uint64_t(uint32_t(low)) | uint64_t(high) << 32); }
 fl_str text(const std::string& s) { return {s.data(), int64_t(s.size())}; }
 
 std::string lines(const std::vector<std::string>& list) {
@@ -129,7 +110,7 @@ public:
     uint64_t gpuSubmissionFence() const override { return seen_[Recording] ? frameSerial() : 0; }
     uint64_t gpuCompletedFence() const override { return completedFrameSerial(); }
     bool gpuHealthy() const override { return seen_[Healthy] != 0; }
-    const std::string& lastError() const override { return error_; }
+    const std::string& lastError() const override { play(); return error_; }
     bool supports(PixelFormat f) const override { return op(GfxOp_SUPPORTS, int(f)) != 0; }
     bool supportsCompute() const override { return facts_[2] && gpuHealthy(); }
     bool supportsStorageTexture(PixelFormat f, TextureDimension d) const override {
@@ -552,35 +533,32 @@ public:
         return op(GfxOp_BEGIN_TARGETS, 0, 0, row.data()) != 0;
     }
     void endPass() override { op(GfxOp_END_PASS); }
-    void setViewport(const Rect& r) override { op(GfxOp_VIEWPORT, pair(r.x, r.y), pair(r.w, r.h)); }
-    void setScissor(const Rect& r) override { op(GfxOp_SCISSOR, pair(r.x, r.y), pair(r.w, r.h)); }
-    void setPipeline(PipelineHandle h) override { op(GfxOp_SET_PIPELINE, h.id); }
+    void setViewport(const Rect& r) override { add(Viewport, 0, pair(r.x, r.y), pair(r.w, r.h)); }
+    void setScissor(const Rect& r) override { add(Scissor, 0, pair(r.x, r.y), pair(r.w, r.h)); }
+    void setPipeline(PipelineHandle h) override { act(Pipeline, h.id); }
     bool setPipelineChecked(PipelineHandle h) override { return op(GfxOp_SET_PIPELINE, h.id) != 0; }
-    void setVertexBuffer(BufferHandle h, size_t offset) override { draw_.set(0, h.id); draw_.set(1, offset); }
-    void setIndexBuffer(BufferHandle h, size_t offset) override { draw_.set(2, h.id); draw_.set(3, offset); }
-    void setTexture(int slot, TextureHandle h) override { op(GfxOp_SET_TEXTURE, slot, h.id); }
-    void setUniforms(int slot, const void* data, size_t size) override { op(GfxOp_SET_UNIFORMS, slot, int64_t(size), given(data)); }
-    void draw(uint32_t count, uint32_t first) override {
-        draw_.set(4, count);
-        draw_.set(5, first);
-        op(GfxOp_DRAW, 0, 0, draw_.data());
+    void setVertexBuffer(BufferHandle h, size_t offset) override { add(Vertices, h.id, int64_t(offset)); }
+    void setIndexBuffer(BufferHandle h, size_t offset) override { add(Indices, h.id, int64_t(offset)); }
+    void setTexture(int slot, TextureHandle h) override { list_.texture(send(), Texture, slot, h.id); }
+    void setUniforms(int slot, const void* data, size_t size) override {
+        list_.uniforms(send(), Uniforms, slot, data, size);
     }
+    void draw(uint32_t count, uint32_t first) override { act(Draw, count, first); }
     void drawIndexed(uint32_t count, uint32_t first, int32_t base, uint32_t instances) override {
-        indexed(count, first, base, instances, false, false);
+        act(DrawIndexed, count, pair(first, instances), base);
     }
     void drawIndexedCanonical(uint32_t count, uint32_t first, int32_t base, uint32_t instances) override {
-        indexed(count, first, base, instances, true, false);
+        act(DrawCanonical, count, pair(first, instances), base);
     }
     bool drawIndexedChecked(uint32_t count, uint32_t first, int32_t base, uint32_t instances, bool canonical) override {
-        return indexed(count, first, base, instances, canonical, true);
+        return op(GfxOp_DRAW_CHECKED, pair(count, instances), pair(first, base), canonical ? this : nullptr) != 0;
     }
     bool drawIndexedIndirect(BufferHandle commands, size_t offset, uint32_t count, uint32_t stride) override {
-        draw_.set(4, count);
-        draw_.set(5, stride);
-        return op(GfxOp_DRAW_INDIRECT, commands.id, int64_t(offset), draw_.data()) != 0;
+        Row row(count, stride);
+        return op(GfxOp_DRAW_INDIRECT, commands.id, int64_t(offset), row.data()) != 0;
     }
     bool drawIndexedGpuIndirect(BufferHandle commands, size_t offset) override {
-        return op(GfxOp_DRAW_GPU_INDIRECT, commands.id, int64_t(offset), draw_.data()) != 0;
+        return op(GfxOp_DRAW_GPU_INDIRECT, commands.id, int64_t(offset)) != 0;
     }
 
     // ---- ray tracing
@@ -655,7 +633,20 @@ private:
         Bytes bytes;
     };
 
-    int64_t op(GfxOp what, int64_t a = 0, int64_t b = 0, void* p = nullptr) const { return call_.fn(call_.ctx, what, a, b, p); }
+    // Commands of `play` in vulkan/draw.fdg. They go to Fledge together, before any other operation.
+    enum Command { Pipeline, Texture, Uniforms, Vertices, Indices, Draw, DrawIndexed, DrawCanonical, Viewport, Scissor };
+    struct Send {
+        const VulkanDevice& to;
+        void operator()(int64_t n, void* cells) const { to.call_.fn(to.call_.ctx, GfxOp_PLAY, n, 0, cells); }
+    };
+    Send send() const { return {*this}; }
+    void add(Command what, int64_t x, int64_t a = 0, int64_t b = 0) { list_.add(send(), what, x, a, b); }
+    void act(Command what, int64_t x, int64_t a = 0, int64_t b = 0) { list_.act(send(), what, x, a, b); }
+    void play() const { list_.play(send()); }
+    int64_t op(GfxOp what, int64_t a = 0, int64_t b = 0, void* p = nullptr) const {
+        play();
+        return call_.fn(call_.ctx, what, a, b, p);
+    }
     static uint32_t id(int64_t v) { return uint32_t(v); }
     static void* pointer(int64_t v) { return reinterpret_cast<void*>(intptr_t(v)); }
     // An operation that starts anew: the text of an older error goes.
@@ -718,16 +709,6 @@ private:
         if (h.valid()) sources_[h.id] = std::move(source);
         else error_ = "vkCreateShaderModule failed";
         return h;
-    }
-
-    bool indexed(uint32_t count, uint32_t first, int32_t base, uint32_t instances, bool canonical, bool checked) {
-        draw_.set(4, count);
-        draw_.set(5, first);
-        draw_.set(6, base);
-        draw_.set(7, instances);
-        draw_.set(8, canonical);
-        draw_.set(9, checked);
-        return op(GfxOp_DRAW_INDEXED, 0, 0, draw_.data()) != 0;
     }
 
     static int64_t limit(uint64_t bytes) { return int64_t(std::min<uint64_t>(bytes, INT64_MAX)); }
@@ -828,7 +809,7 @@ private:
     fl_fn_GfxOp_long_long_ptr__long call_{};
     std::array<int64_t, SeenCount> seen_{};
     Row<13> facts_;   // GfxOp_INFO
-    mutable Row<10> draw_;
+    mutable Commands list_;
     DeviceInfo info_;
     std::string error_, answer_, glslPrelude_;
     mutable std::string noTables_;

@@ -13,7 +13,7 @@ using detail::value;
 namespace {
 template <class T> Items list(const std::vector<T>& from) { return items(std::span<const T>(from)); }
 // Memory of `n` words of 8 bytes, seen as a list of T.
-template <class T> Items seen(const void* at, size_t n) { return {const_cast<void*>(at), int64_t(n * 8 / sizeof(T)), sizeof(T)}; }
+template <class T> Items seen(const void* at, size_t n) { return {const_cast<void*>(at), size_t(n * 8 / sizeof(T)), sizeof(T)}; }
 }
 
 #define CALL(name) pick<S>(nemi_fdg_##name, nemi_fdg_##name##_float)
