@@ -94,7 +94,7 @@ static inline int countType(Simulation& sim, const std::string& type, uint8_t ow
     });
     return n;
 }
-static inline void run(Simulation& sim, double seconds) { for (int i = 0; i < int(seconds * sim.tickRate()); ++i) sim.step(); }
+static inline void run(Simulation& sim, double seconds) { for (int i = 0; i < int(seconds * sim.tickRate()); ++i) sim.step(); (void)sim.world(); }   // a match lent to Fledge comes back, so references to the world hold
 static inline Real stockOf(Simulation& sim, uint8_t p, const std::string& res) { return sideEconomy(sim.world(), p).stock[size_t(mod(sim).rules().findResource(res))]; }
 static inline std::string flatMap(int w, int h, const std::string& extra, const std::string& players = R"([{"name":"A","team":1},{"name":"B","team":2}])") {
     std::string rows;

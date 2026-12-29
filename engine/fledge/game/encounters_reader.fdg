@@ -352,3 +352,12 @@ fn _window(r: book.Reader, out: encounters.EncounterRules, x: doc.At, w: str) ->
 		id: len(d.windows)+1, start, end, breather, variants, exclude_previous: book.flag(r, x, "excludePrevious", false), pause_waves: book.flag(r, x, "pauseWaves", true)
 	})
 }
+
+fn _read(text: str) -> encounters.EncounterRules! = read(book.over(text, ["tank", "miner", "crate"])?, doc.At { row: 0 })?
+
+test "an attack and a boss" {
+	let r = _read("{\"attacks\": {\"slam\": {\"shape\": \"circle\", \"radius\": 2, \"damage\": 5}}, \"bosses\": {\"tank\": {\"phases\": [{\"pattern\": [\"slam\"]}]}}}")?
+	assert len(r.attacks)==1&&r.telegraphs[1].damage==5000&&r.boss_of_type[0]==0&&r.boss_of_type[1]==-1&&r.boss_set[1].phases[0].pattern[0].attack==1
+	assert book.why_not(_read("{\"bosses\": {\"tank\": {}}}"))=="encounters.bosses.tank: bosses need encounters.attacks"
+	assert book.why_not(_read("{\"attacks\": {\"a\": {\"shape\": \"x\"}}}"))=="encounters.attacks.a.shape: circle, cone, line or ring"
+}

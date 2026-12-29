@@ -140,3 +140,9 @@ impl engine_planet_sight.Sight for Num {
 	fn farther(square: Num, far: Num) -> bool = engine_planet_sight.farther(_in(square), _in(far))
 	fn reaches(edge: Num, off, out: Num) -> bool = engine_planet_sight.reaches(_in(edge), _in(off), _in(out))
 }
+
+// The low 32 bits with their sign, as C++ makes an int of a long.
+fn low(n: long) -> int {
+	let x = n&4294967295
+	return int(x>=2147483648 ? x-4294967296 : x)
+}

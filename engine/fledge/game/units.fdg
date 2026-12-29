@@ -99,7 +99,7 @@ fn sys_flow_fields(g: game.Game) {
 		if i>=len(g.mobile.owner) { break }
 		let m = pools.at(g.mobile, i)
 		if m.flow_arrived>=0 {
-			settled[m.flow_arrived] += 1
+			settled[m.flow_arrived] = get(settled, m.flow_arrived, 0)+1
 		}
 	}
 	for i in 0..len(g.mobile.owner) {
@@ -118,7 +118,7 @@ fn sys_flow_fields(g: game.Game) {
 			// stopped on the way (end of its path near the goal): settled; far away: no longer part of it
 			if helpers.dist2_d(g.transform.data[tr].pos, m.goal)<=num.times(m.flow_area, 2)+num.of(2) {
 				m.flow_arrived = m.flow_goal_cell
-				settled[m.flow_goal_cell] += 1
+				settled[m.flow_goal_cell] = get(settled, m.flow_goal_cell, 0)+1
 			} else {
 				m.flow_goal_cell = -1
 			}
@@ -160,7 +160,7 @@ fn sys_flow_fields(g: game.Game) {
 			m.path_pos = 0
 			m.flow = false
 			m.flow_arrived = m.flow_goal_cell
-			settled[m.flow_goal_cell] += 1
+			settled[m.flow_goal_cell] = get(settled, m.flow_goal_cell, 0)+1
 			continue
 		}
 		if !m.flow {

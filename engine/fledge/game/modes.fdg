@@ -125,11 +125,11 @@ fn sys_match_stats(g: game.Game, point_stats: bool) {
 			}
 		} else if ev.type_==components.EV_PLAYER_ABILITY {
 			if !_ok(g, np, ev.player) {
-				break
-			}
-			sides.of(g, g.side_match, ev.player).stats[modes_data.MS_ABILITIES] += 1
-			if ev.value_>=0&&int(ev.value_)<len(sides.of(g, g.side_match, ev.player).ability_uses) {
-				sides.of(g, g.side_match, ev.player).ability_uses[int(ev.value_)] += 1
+			} else {
+				sides.of(g, g.side_match, ev.player).stats[modes_data.MS_ABILITIES] += 1
+				if ev.value_>=0&&int(ev.value_)<len(sides.of(g, g.side_match, ev.player).ability_uses) {
+					sides.of(g, g.side_match, ev.player).ability_uses[int(ev.value_)] += 1
+				}
 			}
 		} else {
 		}
