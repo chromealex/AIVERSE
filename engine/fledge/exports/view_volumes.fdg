@@ -2,7 +2,6 @@
 // gas_gpu.fdg, a box and a source those of volume_records.fdg. Texts say what went wrong.
 use gas_gpu
 use gpu
-use volume_draw
 
 @export(nemi_fdg_gas_gpu_bytes) fn gas_gpu_bytes(n: long) -> long = gas_gpu.bytes(n)
 @export(nemi_fdg_gas_gpu_make) fn gas_gpu_make(door: ptr, n: long, kernel: ptr, parts: [u32]) -> bool = gas_gpu.make(gpu.Gpu { door }, n, kernel, parts)
@@ -18,14 +17,4 @@ use volume_draw
 }
 @export(nemi_fdg_gas_gpu_give) fn gas_gpu_give(door: ptr, parts: [u32], now: [long], box: [f32], n, states: int, slots: long, smoke, heat, fuel: f32) -> str {
 	return gas_gpu.give(gpu.Gpu { door }, parts, now, box, n, states, slots, vec3(smoke, heat, fuel))
-}
-
-// ---- volumes between the camera and a scene (volume_draw.fdg)
-
-@export(nemi_fdg_volume_undoes) fn volume_undoes(a, b: [f32], slack: f32) -> bool = volume_draw.undoes(a, b, slack)
-@export(nemi_fdg_volume_head) fn volume_head(to, head, ways, gas, look: [f32], near, filtered: bool) -> int = volume_draw.head(to, head, ways, gas, look, near, filtered)
-@export(nemi_fdg_volume_draw) fn volume_draw_on(door: ptr, kernel, scene, depth, target: int, buffers: [int], inverse: [f32], size: [u32], view, look, lights: [f32]) -> int {
-	let g = gpu.Gpu { door }
-	let words = volume_draw.numbers(inverse, size, view, look, lights, gpu.fact(g, gpu.TARGET_FLIPS)!=0, gpu.fact(g, gpu.CLIP_FROM_ZERO)!=0)
-	return volume_draw.draw(g, kernel, scene, depth, target, buffers, words, int(size[0]), int(size[1]))
 }

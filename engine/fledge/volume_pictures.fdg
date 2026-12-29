@@ -1,0 +1,563 @@
+// Puts volumes of gas and of shapes between the camera and a scene, for one owner: the kernels, the picture they write, the buffers of shapes
+// that the card still reads, how fine each view is drawn, and what all of it takes. volume_draw.fdg has the numbers and the pass.
+//
+// A picture is good until the next one of this owner; nothing here waits for the card. When no buffer is free the frame goes without the
+// volume, and says so.
+//
+// SIMD and GPU-TWIN: exempt: it only tells the graphics card what to do.
+use flame_batch
+use flame_quality as quality
+use flame_rows as rows_of
+use gpu
+use gpu_draw
+use math
+use records as rec
+use volume_draw
+use volume_times as times
+
+// Places in the row of an owner.
+const KERNELS = 0
+const TARGET = 4
+const WIDTH = 5
+const HEIGHT = 6
+const LAST = 7 // frame that wrote the picture
+const CHARGE = 8 // bytes of the picture
+const SLOT_CHARGE = 9 // bytes of the buffers
+const UPLOADS = 10
+const BUSY = 11 // frames that found no buffer
+const DRAWN = 12
+const BOUND = 13 // belongs to a device
+const SLOTS = 14 // 3 for one effect, 3 for several: parts, masks, frame
+const ROW = 32
+
+const _ONE = 0
+const _MANY = 1
+const _SLOT = 3 // numbers of a slot
+const _EACH = 3 // slots
+const MASK_BYTES = 48 // three rows
+const PART_ROWS = 588 // 10 rows before the parts, 64 parts, 66 rows of cells
+const MANY_ROWS: int = flame_batch.FIRST+flame_batch.MOST_EFFECTS*rows_of.HEAD_ROWS+flame_batch.MOST_PARTS*rows_of.PART_ROWS+flame_batch.TILE_ROWS
+
+const _GAS = 0
+const _SHAPES = 1
+const _MIXED = 2
+const _BATCH = 3
+
+const _HDR_BYTES = 8
+const _MOST_SIDE = 4096
+const _MOST_PIXELS = 4194304
+const _MOST_BOX: f32 = 20000000.0
+const _LEAST_BOX: f32 = 0.000001
+const _CELLS = 128 // of the box of shapes, for the step of a ray
+
+// The account of the card's memory, which others share.
+struct Account {
+	is_there: fn() -> bool
+	reserve: fn(long) -> bool
+	give_back: fn(long, long) // bytes, and the frame that used them last
+	collect: fn(long)
+}
+
+struct Owner {
+	g: gpu.Gpu
+	s: [long]
+	account: Account
+	clock: times.Clock
+	views: times.Views
+	kernel: fn(int) -> ptr // of the four ways above
+}
+
+struct Frame {
+	view, inverse, near: [f32] // matrices; `near` is for places that count from `from`
+	from: vec3
+	sun: [f32] // where to, how strong, color
+	embers: [f32]
+	width, height, scene, depth: int
+}
+
+// How an owner wants to have it drawn.
+struct Wish {
+	far, ambient, shadow_reach, lean, fill: f32
+	steps, shadows, hot, least: int
+	uses_cells, always_cells, filtered, filtered_first: bool
+	policy: rec.Row
+	before: int // the detail of the last picture, or -1
+	key: long // of the view for the times
+	times: times.Policy
+}
+
+struct Drawing {
+	error: str
+	picture: int
+	tier: int // the detail that was taken, or -1
+}
+
+fn _failed(error: str) -> Drawing = Drawing { error, picture: 0, tier: -1 }
+
+fn is_able(g: gpu.Gpu) -> bool {
+	if !gpu.can(g, gpu.COMPUTE) { return false }
+	let backend = gpu.fact(g, gpu.BACKEND)
+	return (backend==gpu.METAL||backend==gpu.VULKAN&&gpu.can_with(g, gpu.STORAGE_UNIFORMS, 9, 0))&&gpu.can_with(g, gpu.STORAGE_TEXTURE, gpu_draw.RGBA16F, gpu_draw.D2)
+}
+
+fn is_ready(g: gpu.Gpu) -> bool = is_able(g)&&gpu.healthy(g)&&gpu.can_update_shared(g)&&gpu.fence(g)!=0
+
+fn _is_size(f: Frame) -> bool = f.width>0&&f.height>0&&f.width<=_MOST_SIDE&&f.height<=_MOST_SIDE&&f.width*f.height<=_MOST_PIXELS
+
+fn _is_picture(g: gpu.Gpu, f: Frame, texture, format: int) -> bool {
+	if let info = gpu_draw.texture_info(g, texture) { return info.format==format&&info.width==f.width&&info.height==f.height }
+	return false
+}
+
+// A picture of light and one of depth as large as the frame, and not the one that is written.
+fn are_pictures(o: Owner, f: Frame) -> bool {
+	if f.scene==0||f.depth==0||f.scene==o.s[TARGET]||f.scene==f.depth { return false }
+	return _is_picture(o.g, f, f.scene, gpu_draw.RGBA16F)&&_is_picture(o.g, f, f.depth, gpu_draw.DEPTH)
+}
+
+// ---- what the card keeps
+
+fn _retire_target(o: Owner) {
+	let s = o.s
+	if s[TARGET]!=0 { gpu_draw.destroy_texture(o.g, int(s[TARGET])) }
+	if s[CHARGE]!=0 {
+		o.account.give_back(s[CHARGE], s[LAST])
+		o.account.collect(gpu.done_fence(o.g))
+	}
+	for i in [TARGET, CHARGE, LAST, WIDTH, HEIGHT] { s[i] = 0 }
+}
+
+fn _make_target(o: Owner, f: Frame) -> bool {
+	let s = o.s
+	if s[TARGET]!=0&&s[WIDTH]==f.width&&s[HEIGHT]==f.height { return true }
+	o.account.collect(gpu.done_fence(o.g))
+	let bytes = long(f.width)*f.height*_HDR_BYTES
+	if !o.account.reserve(bytes) { return false }
+	let next = gpu_draw.create_texture(o.g, gpu_draw.texture_desc(f.width, f.height, gpu_draw.RGBA16F, gpu_draw.IMAGE, "SpectraFX volume HDR contribution"), [])
+	if next==0 {
+		o.account.give_back(bytes, 0)
+		return false
+	}
+	_retire_target(o)
+	s[TARGET] = next
+	s[CHARGE] = bytes
+	s[WIDTH] = f.width
+	s[HEIGHT] = f.height
+	return true
+}
+
+fn _part_bytes(kind: int) -> long = long(kind==_MANY ? MANY_ROWS : PART_ROWS)*16
+
+fn _mask_bytes(kind: int) -> long = long(kind==_MANY ? flame_batch.MOST_MASKS : 16)*MASK_BYTES
+
+fn _slot(kind, i: int) -> int = SLOTS+(kind*_EACH+i)*_SLOT
+
+struct Slot { at: int, error: str }
+
+// One that the card is done with, or a new one; never more than three.
+fn _take_slot(o: Owner, kind: int) -> Slot {
+	let s = o.s
+	let done = gpu.done_fence(o.g)
+	o.account.collect(done)
+	for i in 0.._EACH {
+		let at = _slot(kind, i)
+		if s[at]!=0&&s[at+2]<=done { return Slot { at, error: "" } }
+	}
+	for i in 0.._EACH {
+		let at = _slot(kind, i)
+		if s[at]==0 { return _make_slot(o, kind, at, done) }
+	}
+	s[BUSY] += 1
+	return Slot { at: 0, error: "Functional volume slots busy" }
+}
+
+fn _make_slot(o: Owner, kind, at: int, done: long) -> Slot {
+	let bytes = _part_bytes(kind)+_mask_bytes(kind)
+	if !o.account.reserve(bytes) { return Slot { at: 0, error: "Functional volume slot budget exhausted" } }
+	let parts = gpu.create_buffer(o.g, gpu.STORAGE, _part_bytes(kind), 0, "SpectraFX functional parts persistent")
+	let masks = gpu.create_buffer(o.g, gpu.STORAGE, _mask_bytes(kind), 0, "SpectraFX functional masks persistent")
+	if parts==0||masks==0 {
+		if parts!=0 { gpu.destroy_buffer(o.g, parts) }
+		if masks!=0 { gpu.destroy_buffer(o.g, masks) }
+		o.account.give_back(bytes, gpu.fence(o.g))
+		o.account.collect(done)
+		return Slot { at: 0, error: "Functional volume slot allocation failed" }
+	}
+	o.s[at] = parts
+	o.s[at+1] = masks
+	o.s[at+2] = 0
+	o.s[SLOT_CHARGE] += bytes
+	return Slot { at, error: "" }
+}
+
+fn _retire_slots(o: Owner) {
+	for kind in 0..2 {
+		for i in 0.._EACH {
+			let at = _slot(kind, i)
+			if o.s[at]==0 { continue }
+			gpu.destroy_buffer(o.g, int(o.s[at]))
+			gpu.destroy_buffer(o.g, int(o.s[at+1]))
+			o.account.give_back(_part_bytes(kind)+_mask_bytes(kind), o.s[at+2])
+			for k in 0.._SLOT { o.s[at+k] = 0 }
+		}
+	}
+	if o.account.is_there() { o.account.collect(gpu.done_fence(o.g)) }
+	o.s[SLOT_CHARGE] = 0
+}
+
+fn shut_down(o: Owner) {
+	times.reset(o.views, o.clock)
+	_retire_target(o)
+	_retire_slots(o)
+	for i in 0..4 { if o.s[KERNELS+i]!=0 { gpu.destroy_compute(o.g, int(o.s[KERNELS+i])) } }
+	for i in 0..ROW { o.s[i] = 0 }
+}
+
+// ---- one picture
+
+// The box that a ray goes through, and the buffers of what is in it.
+struct Box {
+	way: int
+	low: vec3
+	cell: f32
+	n: int
+	buffers: [int]
+	seconds, feature: f32
+}
+
+fn _names(way: int) -> [str] = match way {
+	_GAS => ["gas", "SpectraFX world volume HDR"], _SHAPES => ["functional", "SpectraFX functional volume HDR"], _MIXED => ["hybrid", "SpectraFX hybrid volume HDR"],
+	_ => ["batch", "SpectraFX batch volume HDR"]
+}
+
+fn _in(x, low, high: f32) -> bool = x>=low&&x<=high
+
+fn _is_bounded(f: [f32], at: int, most: f32) -> bool = _in(f[at], -most, most)&&_in(f[at+1], -most, most)&&_in(f[at+2], -most, most)
+
+const _MOST_WHY = 800
+
+fn _kernel(o: Owner, way: int) -> str {
+	if o.s[KERNELS+way]!=0 { return "" }
+	let names = _names(way)
+	o.s[KERNELS+way] = gpu.create_kernel(o.g, o.kernel(way), gpu.PLAIN, names[1])
+	if o.s[KERNELS+way]!=0 { return "" }
+	let why = gpu.last_error(o.g)
+	let more = why=="" ? "" : ": "+(len(why)>_MOST_WHY ? why[0.._MOST_WHY] : why)
+	return "Volume render pipeline unavailable ("+names[0]+" variant)"+more
+}
+
+fn _view_row(b: Box, f: Frame, w: Wish, look: [f32]) -> [f32] {
+	let glow = b.way==_GAS ? look[8] : f32(w.hot)
+	return [
+		b.low.x, b.low.y, b.low.z, b.cell, w.far, w.fill, glow, w.ambient, w.shadow_reach, w.lean, f32(w.shadows), b.seconds, b.feature, f.sun[0], f.sun[1], f.sun[2],
+		f.sun[3], f.sun[4], f.sun[5], f.sun[6], f.embers[0], f.embers[1], f.embers[2]
+	]
+}
+
+fn _draw(o: Owner, b: Box, f: Frame, w: Wish, look, lamps: [f32], clocked: int) -> Drawing {
+	let g = o.g
+	let s = o.s
+	if !volume_draw.undoes(f.view, f.inverse, 0.02) { return _failed("Invalid volume view projection") }
+	if !_is_bounded(f.sun, 0, 1000000.0)||!_is_bounded(f.sun, 4, 64.0)||!_in(f.sun[3], 0.0, 100.0) { return _failed("Invalid scene sun") }
+	s[BOUND] = 1
+	if !o.account.is_there() { return _failed("Volume render ledger unavailable") }
+	let wrong = _kernel(o, b.way)
+	if wrong!="" { return _failed(wrong) }
+	if !_make_target(o, f) { return _failed("Volume render target admission failed") }
+	let measures = times.start(o.views, clocked, o.clock, gpu.fence(g))
+	let words = volume_draw.numbers(
+		f.inverse, [u32(f.width), u32(f.height), u32(b.n), u32(w.steps)], _view_row(b, f, w, look), look, lamps, gpu.fact(g, gpu.TARGET_FLIPS)!=0,
+		gpu.fact(g, gpu.CLIP_FROM_ZERO)!=0
+	)
+	let did = volume_draw.draw(g, int(s[KERNELS+b.way]), f.scene, f.depth, int(s[TARGET]), b.buffers, words, f.width, f.height)
+	if measures { times.stop(o.views, clocked, o.clock, did==volume_draw.DRAWN) }
+	if did==volume_draw.NOTHING { return _failed("Volume render compute begin failed") }
+	s[LAST] = max(s[LAST], gpu.fence(g))
+	if did!=volume_draw.DRAWN { return _failed("Volume HDR dispatch rejected") }
+	s[DRAWN] += 1
+	return Drawing { error: "", picture: int(s[TARGET]), tier: -1 }
+}
+
+// A gas as the card has it: its box and its cells.
+struct Gas {
+	low: vec3
+	cell: f32
+	n: int
+	cells: int // those in a wall are empty, so nobody asks for the walls
+	mixing: [f32] // `mixing_table` of volume_records.fdg
+	seconds: f32
+}
+
+fn draw_gas(o: Owner, gas: Gas, f: Frame, w: Wish, look, lamps: [f32], is_sound: bool) -> Drawing {
+	if !is_ready(o.g)||!is_sound||!_in(f.embers[0], 0.0, 1.0)||!_in(f.embers[1], 0.0, 1.0)||!_in(f.embers[2], 0.0, 1.0)||!_is_size(f) {
+		return _failed("Unsupported or invalid HDR volume render request")
+	}
+	if !are_pictures(o, f) { return _failed("Volume render requires matching separate HDR scene and depth textures") }
+	if gas.n==0 { return _failed("No published GPU volume on this Device") }
+	return _draw(o, Box { way: _GAS, low: gas.low, cell: gas.cell, n: gas.n, buffers: [gas.cells], seconds: gas.seconds, feature: 0.0 }, f, w, look, lamps, -1)
+}
+
+// What the view leaves of an effect: by its size on the screen, then by the time that the card took.
+struct Fineness {
+	steps, shadows: int
+	level: f32
+	tier: int // for the next picture, or -1
+	is_sound: bool
+}
+
+fn _by_size(low, high: vec3, f: Frame, w: Wish, level: f32) -> Fineness {
+	let size = quality.pixels(low-f.from, high-f.from, f.near, f.width, f.height)
+	let c = quality.choose(w.policy.f, w.policy.w, size, int(math.ceil(level)), w.steps, w.shadows, w.before)
+	return Fineness { steps: c.steps, shadows: c.shadows, level: min(level, c.detail), tier: c.tier, is_sound: quality.fits(w.policy.f, w.policy.w)&&size>=0.0&&size-size==0.0 }
+}
+
+const _MIN_DETAIL = 16 // bits of a part where the detail stands that it needs
+
+// Not finer than the times allow, but never so coarse that nothing of an effect is left.
+fn _by_time(o: Owner, at: int, by: Fineness, w: Wish, p: rows_of.Packed, parts: [vec4], is_alone: bool) -> Fineness {
+	if at<0 { return by }
+	let c = times.within(o.views, at, by.steps, by.shadows, by.level)
+	let sized = w.policy.w[0]!=0
+	var floor: f32 = 0.0
+	if is_alone&&p.parts>0 {
+		var least = 3
+		for i in 0..p.parts { least = min(least, int(u32(parts[rows_of.HEAD_ROWS+i*rows_of.PART_ROWS+7].x)>>_MIN_DETAIL)) }
+		floor = f32(least)
+	}
+	return Fineness {
+		steps: sized ? min(by.steps, max(c.steps, int(w.policy.w[7]))) : c.steps, shadows: c.shadows, level: min(by.level, max(c.detail, floor)), tier: by.tier,
+		is_sound: true
+	}
+}
+
+fn _wide(v: f32) -> vec3 = vec3(v, v, v)
+
+fn _with(w: Wish, by: Fineness) -> Wish {
+	return Wish {
+		far: w.far, ambient: w.ambient, shadow_reach: w.shadow_reach, lean: w.lean, fill: w.fill, steps: by.steps, shadows: by.shadows, hot: w.hot, least: w.least,
+		uses_cells: w.uses_cells, always_cells: w.always_cells, filtered: w.filtered, filtered_first: w.filtered_first, policy: w.policy, before: w.before,
+		key: w.key, times: w.times
+	}
+}
+
+// Rows of one effect: the head, its parts, and which parts are near each cell of its box if that saves work. Gives how many.
+fn _write(to: [f32], parts: [vec4], p: rows_of.Packed, gas: Gas?, look: [f32], w: Wish, level: f32, low, high: vec3) -> int {
+	let cells: [vec4] = array(66, vec4(0.0))
+	let near = w.uses_cells ? flame_batch.cells(parts, rows_of.HEAD_ROWS, p.parts, cells, 0) : 0
+	let indexed = near!=0&&(w.always_cells||near>0)
+	let size = high-low
+	var field: [f32] = []
+	if let e = gas {
+		let m = e.mixing
+		field = [e.low.x, e.low.y, e.low.z, e.cell, f32(e.n), m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7]]
+	}
+	let ways: [f32] = array(12, 0.0)
+	for i in 0..3 { for k in 0..4 { ways[i*4+k] = parts[2+i][k] } }
+	let head: [f32] = [f32(p.parts), f32(p.masks), f32(p.bits), p.time, level, size.x, size.y, size.z]
+	var row = volume_draw.head(to, head, ways, field, look, indexed, w.filtered&&(level>=1.0||w.filtered_first))
+	for i in 0..p.parts*rows_of.PART_ROWS {
+		for k in 0..4 { to[row*4+k] = parts[rows_of.HEAD_ROWS+i][k] }
+		row++
+	}
+	if !indexed { return row }
+	for v in cells {
+		for k in 0..4 { to[row*4+k] = v[k] }
+		row++
+	}
+	return row
+}
+
+fn _masks(masks: [vec4], count: int) -> [f32] {
+	let to: [f32] = array(max(1, count)*12, 0.0)
+	for i in 0..len(to) { to[i] = masks[i/4][i%4] }
+	return to
+}
+
+fn _is_box(low, high: vec3) -> bool {
+	let size = high-low
+	return _in(max(max(size.x, size.y), size.z), _LEAST_BOX, _MOST_BOX)
+}
+
+fn _side(low, high: vec3) -> f32 {
+	let size = high-low
+	return max(max(size.x, size.y), size.z)/f32(_CELLS)
+}
+
+// An effect of shapes at a time, alone or in a gas: then both add to the light and the smoke of a ray. `is_sound`: what the owner knows of the
+// definition, the look and the wish.
+fn draw_shapes(o: Owner, r: rec.Row, seconds, level: f32, gas: Gas?, f: Frame, w: Wish, look, lamps: [f32], is_sound: bool) -> Drawing {
+	let none_: [u32] = []
+	let parts: [vec4] = array(rows_of.HEAD_ROWS+64*rows_of.PART_ROWS, vec4(0.0))
+	let masks: [vec4] = array(16*rows_of.MASK_ROWS, vec4(0.0))
+	if !is_sound||!_in(seconds, 0.0, rows_of.MOST_TIME)||!_in(level, 0.0, 3.0) { return _failed("Invalid or unsupported functional volume") }
+	var p = rows_of.pack_all(r, seconds, level, false, parts, masks, 0, 0, none_)
+	if !p.ok||!is_ready(o.g) { return _failed("Invalid or unsupported functional volume") }
+	if !_is_size(f)||!are_pictures(o, f) { return _failed("Functional volume requires matching separate HDR scene and depth textures") }
+	let sized = w.policy.w[0]!=0
+	var by = Fineness { steps: w.steps, shadows: w.shadows, level, tier: -1, is_sound: true }
+	if sized&&(p.parts>0||gas!=none) {
+		let box = _together(p, gas)
+		by = _by_size(box.low, box.high, f, w, level)
+		if !by.is_sound { return _failed("Invalid screen-space volume quality") }
+	}
+	o.s[BOUND] = 1
+	let clocked = times.prepare(o.views, o.clock, w.key, w.times, gpu.fence(o.g), gpu.done_fence(o.g), f.width, f.height)
+	by = _by_time(o, clocked, by, w, p, parts, gas==none)
+	if by.level!=level {
+		p = rows_of.pack_all(r, seconds, by.level, false, parts, masks, 0, 0, none_)
+		if !p.ok { return _failed("Adaptive functional program rejected") }
+	}
+	if p.parts==0&&gas==none { return Drawing { error: "", picture: f.scene, tier: by.tier } }
+	let box = _together(p, gas)
+	if !_is_box(box.low, box.high) { return _failed("Invalid functional volume bounds") }
+	if !o.account.is_there() { return _failed("Functional volume ledger unavailable") }
+	let rows: [f32] = array(PART_ROWS*4, 0.0)
+	let count = _write(rows, parts, p, gas, look, w, by.level, box.low, box.high)
+	let slot = _take_slot(o, _ONE)
+	if slot.at==0 { return _failed(slot.error) }
+	if !_upload(o, slot.at, rows, count, _masks(masks, p.masks)) { return _failed("Functional volume storage upload rejected") }
+	let own = [int(o.s[slot.at]), int(o.s[slot.at+1])]
+	let shown = Box {
+		way: gas==none ? _SHAPES : _MIXED, low: box.low, cell: _side(box.low, box.high), n: _CELLS, buffers: own, seconds, feature: box.feature
+	}
+	if let e = gas { shown.buffers = [e.cells, own[0], own[1]] }
+	let d = _draw(o, shown, f, _with(w, by), _without_grain(look), lamps, clocked)
+	if d.error=="" { d.tier = by.tier }
+	return d
+}
+
+value struct Bounds {
+	low, high: vec3
+	feature: f32
+}
+
+fn _together(p: rows_of.Packed, gas: Gas?) -> Bounds {
+	var b = Bounds { low: p.low, high: p.high, feature: p.feature }
+	if let e = gas { b = _around(p, e) }
+	return b
+}
+
+// The gas may carry the shapes some way.
+fn _around(p: rows_of.Packed, e: Gas) -> Bounds {
+	let top = e.low+_wide(e.cell*f32(e.n))
+	if p.parts==0 { return Bounds { low: e.low, high: top, feature: e.cell } }
+	let pad = _wide(e.mixing[6]>0.0 ? e.mixing[7] : 0.0)
+	return Bounds { low: min(p.low-pad, e.low), high: max(p.high+pad, top), feature: min(p.feature, e.cell) }
+}
+
+// The frame is noted first: even a refused upload may have told the card something.
+fn _upload(o: Owner, at: int, rows: [f32], count: int, masks: [f32]) -> bool {
+	o.s[at+2] = gpu.fence(o.g)
+	if !gpu.update_storage_floats(o.g, int(o.s[at]), rows, long(count)*4, 0)||!gpu.update_storage_floats(o.g, int(o.s[at+1]), masks, len(masks), 0) { return false }
+	o.s[UPLOADS] += 1
+	return true
+}
+
+// Shapes have noise of their own and no embers.
+fn _without_grain(look: [f32]) -> [f32] {
+	let to = look[0..len(look)]
+	to[9] = 0.0
+	to[10] = 0.0
+	return to
+}
+
+// ---- several effects in one box
+
+// Before the effects are packed; "" if all is well.
+fn many_fault(o: Owner, f: Frame, is_sound, own_filters: bool) -> str {
+	if !is_sound||!is_ready(o.g) { return "Invalid or unsupported functional batch" }
+	if own_filters { return "Batch requires per-effect filter settings and stateless screen quality" }
+	if !_is_size(f)||!are_pictures(o, f) { return "Functional batch requires matching separate HDR scene and depth textures" }
+	return ""
+}
+
+// `rows` and `masks` are those of a `flame_batch.Batch`, `counts` and `box` too. `w` has the steps that the sizes of the effects left.
+fn draw_many(o: Owner, rows, masks: [f32], counts: [u32], box: [f32], f: Frame, w: Wish, look, lamps: [f32]) -> Drawing {
+	if counts[0]==0 { return Drawing { error: "", picture: f.scene, tier: -1 } }
+	let low = vec3(box[0], box[1], box[2])
+	let high = vec3(box[3], box[4], box[5])
+	if !_is_box(low, high) { return _failed("Invalid functional batch bounds") }
+	o.s[BOUND] = 1
+	if !o.account.is_there() { return _failed("Functional batch ledger unavailable") }
+	let clocked = times.prepare(o.views, o.clock, w.key, w.times, gpu.fence(o.g), gpu.done_fence(o.g), f.width, f.height)
+	var by = Fineness { steps: w.steps, shadows: w.shadows, level: 3.0, tier: -1, is_sound: true }
+	if clocked>=0 {
+		let c = times.within(o.views, clocked, w.steps, w.shadows, 3.0)
+		by.steps = min(w.steps, max(c.steps, max(w.least, w.policy.w[0]!=0 ? int(w.policy.w[7]) : 1)))
+		by.shadows = c.shadows
+	}
+	let slot = _take_slot(o, _MANY)
+	if slot.at==0 { return _failed(slot.error) }
+	if !_upload(o, slot.at, rows, int(counts[3]), masks[0..12*max(1, int(counts[2]))]) { return _failed("Functional batch storage upload rejected") }
+	let shown = Box { way: _BATCH, low, cell: _side(low, high), n: _CELLS, buffers: [int(o.s[slot.at]), int(o.s[slot.at+1])], seconds: 0.0, feature: box[6] }
+	return _draw(o, shown, f, _with(w, by), _without_grain(look), lamps, clocked)
+}
+
+// ---- how a wish and a lamp may be
+
+const LAMP = 8 // place, color, how far, how strong
+const _MOST_LAMPS = 4
+
+fn is_lamp(l: [f32], at: int) -> bool {
+	return _is_bounded(l, at, 1000000.0)&&_is_bounded(l, at+3, 64.0)&&l[at+3]>=0.0&&l[at+4]>=0.0&&l[at+5]>=0.0&&_in(l[at+6], 0.01, 1000.0)&&_in(l[at+7], 0.0, 100.0)
+}
+
+fn is_wish(w: Wish, lamps: [f32]) -> bool {
+	if w.steps<1||w.steps>128||w.shadows<0||w.shadows>8||len(lamps)>_MOST_LAMPS*LAMP||w.hot<0||w.hot>8||w.least<1||w.least>128 { return false }
+	if !_in(w.far, 0.01, 100000.0)||!_in(w.ambient, 0.0, 10.0)||!_in(w.shadow_reach, 0.0, 1000.0)||!_in(w.lean, -0.9, 0.9)||!_in(w.fill, 0.0, 1.0) { return false }
+	if !quality.fits(w.policy.f, w.policy.w)||!quality.policy_fits(w.times.target, w.times.oldest, w.times.slow, w.times.fast) { return false }
+	return all(range(0, len(lamps)/LAMP), i => is_lamp(lamps, i*LAMP))
+}
+
+// The light of a gas as it shines, tinted while the game runs.
+fn tint(look, by, to: [f32]) {
+	for i in 0..len(look) { to[i] = look[i] }
+	for i in 0..6 { to[i] *= by[i%3] }
+	for i in [6, 7, 10] { to[i] *= by[3] }
+}
+
+// ---- tests
+
+test "wishes and lamps have limits" {
+	let none_: [f32] = []
+	let policy: [f32] = array(11, 0.0)
+	let words: [u32] = array(11, 0)
+	policy[2] = 0.2
+	policy[3] = 32.0
+	policy[4] = 96.0
+	policy[5] = 240.0
+	policy[6] = 0.15
+	words[7] = 16
+	words[8] = 128
+	words[9] = 8
+	words[10] = 3
+	for i in 2..7 { words[i] = u32(gpu.bits(policy[i])) }
+	let w = Wish {
+		far: 1000.0, ambient: 0.4, shadow_reach: 30.0, lean: 0.2, fill: 0.0, steps: 64, shadows: 4, hot: 0, least: 1, uses_cells: false, always_cells: false,
+		filtered: false, filtered_first: false, policy: rec.Row { f: policy, w: words }, before: -1, key: 0,
+		times: times.Policy { target: 2.0, oldest: 16, slow: 2, fast: 6, is_on: false }
+	}
+	assert is_wish(w, none_)
+	let lamp: [f32] = [1.0, 2.0, 3.0, 1.0, 0.5, 0.2, 5.0, 1.0]
+	assert is_lamp(lamp, 0)&&is_wish(w, lamp)
+	assert !is_wish(w, array(5*LAMP, 1.0)) // more than four
+	lamp[3] = -0.1
+	assert !is_lamp(lamp, 0)&&!is_wish(w, lamp)
+	assert !is_wish(_with(w, Fineness { steps: 0, shadows: 0, level: 0.0, tier: 0, is_sound: true }), none_)
+	assert !is_wish(_with(w, Fineness { steps: 129, shadows: 0, level: 0.0, tier: 0, is_sound: true }), none_)
+}
+
+test "a gas and shapes share one box" {
+	let gas = Gas { low: vec3(-1.0, 0.0, 0.0), cell: 0.5, n: 8, cells: 1, mixing: [1.0, 1.0, 1.0, 1.0, 0.0, 1.0, 0.1, 0.25], seconds: 0.0 }
+	let p = rows_of.Packed { ok: true, parts: 1, masks: 0, bits: 0, time: 0.0, strength: 1.0, low: vec3(0.0, -1.0, 1.0), high: vec3(1.0, 1.0, 9.0), feature: 0.2, glows: false }
+	let b = _together(p, gas)
+	assert b.low.x==-1.0&&b.low.y==-1.25&&b.low.z==0.0&&b.high.x==3.0&&b.high.y==4.0&&b.high.z==9.25&&b.feature==0.2
+	assert _together(p, none).low.y==-1.0
+}
+
+test "a tint takes light away and leaves the shape" {
+	let look: [f32] = array(14, 2.0)
+	let to: [f32] = array(14, 0.0)
+	tint(look, [0.5, 1.0, 0.0, 0.25], to)
+	assert to[0]==1.0&&to[1]==2.0&&to[2]==0.0&&to[3]==1.0&&to[6]==0.5&&to[7]==0.5&&to[8]==2.0&&to[9]==2.0&&to[10]==0.5&&to[13]==2.0
+}
