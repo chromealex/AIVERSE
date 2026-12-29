@@ -1,0 +1,171 @@
+// A journal on the disk: frames one after the other, each with its number, its length and a check sum. A frame is on the disk when `append` says OK,
+// so after a crash the journal ends with a whole frame or with a piece of one, which `open` may cut off. One program has it open at a time.
+use digests
+use fs
+use kept_file as kept
+
+const HEAD = 24
+const MOST = 16777216 // bytes of a frame without its head
+const _NAME = 0x314c4157 // WAL1
+const _CHUNK = 1048576
+const _NEVER: u64 = 0xffffffffffffffff
+
+enum WalEnd { End, Incomplete, Corrupt, Unread, OutOfOrder, Rejected }
+
+struct WalScan {
+	end: WalEnd
+	bytes: long // of whole frames
+	last: u64 // number of the last one
+	frames: long
+}
+
+enum Wrote { Ok, Unsupported, Busy, Failed, BadNumber, BadFrame, NeedsRecovery }
+
+struct Wal {
+	file: kept.KeptFile
+	last: u64
+	broken: bool // after an error nobody knows what is on the disk
+}
+
+fn closed() -> Wal = Wal { file: kept.closed(), last: 0, broken: false }
+
+// Nothing if the number is 0 or the frame too large.
+fn frame(number: u64, payload: [u8]) -> [u8] {
+	if number==0||len(payload)>MOST { return [] }
+	let out: [u8] = array(HEAD+len(payload), 0)
+	_put(out, 0, _NAME, 4)
+	_put(out, 4, 1, 4)
+	for i in 0..8 { out[8+i] = int(number>>8*i&255) }
+	_put(out, 16, len(payload), 4)
+	for i in 0..len(payload) { out[HEAD+i] = payload[i] }
+	_put(out, 20, digests.crc32(out), 4)
+	return out
+}
+
+fn _put(to: [u8], at: int, v: long, n: int) { for i in 0..n { to[at+i] = int(v>>8*i&255) } }
+
+fn _u32(b: [u8], at: int) -> long = long(b[at])|long(b[at+1])<<8|long(b[at+2])<<16|long(b[at+3])<<24
+fn _number(b: [u8]) -> u64 = unchecked(u64(_u32(b, 8)|_u32(b, 12)<<32))
+
+// A file read in large pieces.
+struct WalReader { path: str, at: long, ahead: [u8], next: int, failed: bool }
+
+fn _take(r: WalReader, n: int) -> [u8] {
+	if len(r.ahead)-r.next<n {
+		let rest = r.ahead[r.next..]
+		if let more = kept.part(r.path, r.at, max(n, _CHUNK)) {
+			r.at += len(more)
+			for b in more { push(rest, b) }
+		} else { r.failed = true }
+		r.ahead = rest
+		r.next = 0
+	}
+	let end = min(len(r.ahead), r.next+n)
+	let out = r.ahead[r.next..end]
+	r.next = end
+	return out
+}
+
+// Gives each whole frame after the byte `from` to `accept`, which says if it can follow; the first has the number after `before`.
+fn scan(path: str, from: long, before: u64, accept: fn(u64, [u8]) -> bool) -> WalScan {
+	let r = WalReader { path, at: from, ahead: [], next: 0, failed: false }
+	let s = WalScan { end: WalEnd.End, bytes: 0, last: before, frames: 0 }
+	while s.end==WalEnd.End {
+		let head = _take(r, HEAD)
+		if !r.failed&&len(head)==0 { return s }
+		s.end = _next(r, head, s, accept)
+		if r.failed { s.end = WalEnd.Unread }
+	}
+	return s
+}
+
+fn _next(r: WalReader, head: [u8], s: WalScan, accept: fn(u64, [u8]) -> bool) -> WalEnd {
+	if len(head)<HEAD { return WalEnd.Incomplete }
+	let number = _number(head)
+	let size = _u32(head, 16)
+	if _u32(head, 0)!=_NAME||_u32(head, 4)!=1||number==0||size>MOST { return WalEnd.Corrupt }
+	let payload = _take(r, int(size))
+	if long(len(payload))<size { return WalEnd.Incomplete }
+	let whole = frame(number, payload)
+	for i in 20..HEAD { if whole[i]!=head[i] { return WalEnd.Corrupt } }
+	if s.last==_NEVER||number!=s.last+1 { return WalEnd.OutOfOrder }
+	if !accept(number, payload) { return WalEnd.Rejected }
+	s.bytes += long(HEAD)+size
+	s.last = number
+	s.frames += 1
+	return WalEnd.End
+}
+
+fn starts_with(path: str, name: [u8]) -> bool {
+	if len(name)==0 { return true }
+	if let b = kept.part(path, 0, len(name)) { return len(b)==len(name)&&digests.equal(b, name) }
+	return false
+}
+
+// Opens a journal to add to it, or makes one. It begins with the bytes `name`, if there are any. `repair` cuts off a piece of a frame at its end.
+fn open(w: Wal, path: str, before: u64, repair: bool, name: [u8]) -> Wrote {
+	close(w)
+	let got = kept.hold(w.file, path, true)
+	if got!=kept.OK { return got==kept.BUSY ? Wrote.Busy : got==kept.UNSUPPORTED ? Wrote.Unsupported : Wrote.Failed }
+	let result = _open(w, path, before, repair, name)
+	if result!=Wrote.Ok { close(w) }
+	return result
+}
+
+fn _open(w: Wal, path: str, before: u64, repair: bool, name: [u8]) -> Wrote {
+	if !starts_with(path, name) { return Wrote.NeedsRecovery }
+	let s = scan(path, len(name), before, (number, payload) => true)
+	if s.end==WalEnd.Incomplete&&repair { if !kept.cut(w.file, s.bytes+len(name)) { return Wrote.Failed } } else if s.end!=WalEnd.End { return Wrote.NeedsRecovery }
+	if !kept.sync_folder(_folder(path)) { return Wrote.Failed }
+	w.last = s.last
+	return Wrote.Ok
+}
+
+fn _folder(path: str) -> str {
+	var at = len(path)-1
+	while at>0&&path[at]!='/'&&path[at]!='\\' { at -= 1 }
+	return at>0 ? path[..at] : at==0&&path[0]=='/' ? "/" : "."
+}
+
+fn append(w: Wal, number: u64, payload: [u8]) -> Wrote {
+	if !kept.is_open(w.file)||w.broken { return Wrote.NeedsRecovery }
+	if w.last==_NEVER||number!=w.last+1 { return Wrote.BadNumber }
+	let bytes = frame(number, payload)
+	if len(bytes)==0 { return Wrote.BadFrame }
+	if !kept.add(w.file, bytes) {
+		w.broken = true
+		return Wrote.Failed
+	}
+	w.last = number
+	return Wrote.Ok
+}
+
+fn close(w: Wal) {
+	kept.close(w.file)
+	w.last = 0
+	w.broken = false
+}
+
+test "a journal ends where the power went" {
+	let dir = fs.temp_dir()?
+	let path = fs.join(dir, "wal.bin")
+	let w = closed()
+	assert kept.write_new(path, [7, 7])&&open(w, path, 4, false, [7, 8])==Wrote.NeedsRecovery&&open(w, path, 4, false, [7, 7])==Wrote.Ok
+	assert append(w, 5, [1, 2, 3])==Wrote.Ok&&append(w, 7, [])==Wrote.BadNumber&&append(w, 6, [])==Wrote.Ok&&open(closed(), path, 4, false, [7, 7])==Wrote.Busy
+	close(w)
+	let size = fs.info(path)?.size
+	let sum = [long(0)]
+	let s = scan(path, 2, 4, (n, p) => _count(sum, n, p))
+	assert s.end==WalEnd.End&&s.frames==2&&s.last==6&&s.bytes+2==size&&sum[0]==517
+	fs.append(path, "WAL1")?
+	assert open(w, path, 4, false, [7, 7])==Wrote.NeedsRecovery&&open(w, path, 4, true, [7, 7])==Wrote.Ok&&fs.info(path)?.size==size&&append(w, 7, [9])==Wrote.Ok
+	close(w)
+	assert scan(path, 2, 5, (n, p) => true).end==WalEnd.OutOfOrder&&scan(path, 2, 4, (n, p) => n!=6).end==WalEnd.Rejected&&scan(path, 3, 4, (n, p) => true).end==WalEnd.Corrupt
+	assert scan(path+"x", 0, 4, (n, p) => true).end==WalEnd.Unread
+	fs.remove(dir)?
+}
+
+fn _count(sum: [long], n: u64, p: [u8]) -> bool {
+	sum[0] += long(n)*len(p)*33+len(p)+(n==6 ? 19 : 0)
+	return true
+}

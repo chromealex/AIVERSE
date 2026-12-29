@@ -1,0 +1,200 @@
+// Matches of people that last (game/actor_keeper.fdg), played again from a record: rules, map, keys, new generations of the files and returns after a
+// crash, as the C++ before played them ("O", "J"), with its checksums ("S") after each tick and the digest of its folder at the end ("E").
+// Cars with a type have their handles in the checksum, and after a return the handles are others than in the C++: from then on the folder tells.
+use digests
+use encoding
+use fs
+use game/actor
+use game/actor_host as host
+use game/actor_keeper as keeper
+use game/actor_run
+use game/chance
+use game/command
+use game/fnv_sum
+use game/match_run as run
+use game/num
+use game/pairs
+use game/simulation
+use game/vec
+use game/vehicles
+use kept_file
+use world_session as sessions
+use world_state as worlds
+
+struct Match {
+	r: run.Run
+	h: host.Host
+	k: keeper.Keeper
+}
+
+fn begin(head, rules, map_text: str, in_time: bool, content: str) -> Match! {
+	let w = split(head, " ")
+	let r = run.new_run(u64(long(w[1])), int(w[3]), 0, false, run.Role.Offline)
+	r.g.chance = chance.make_random(u64(long(w[1])), 0xda3e39cb94b95bdb)
+	let teams: [int] = []
+	let bits = split(split(map_text, "\"spawns\"")[0], "\"team\":")
+	for t in bits[1..len(bits)] { push(teams, int(t[0..1])) }
+	run.set_seats(r, map(range(0, len(teams)), i => _seat(i+1, teams[i])))
+	let h = actor.begin(r.g, rules, map_text, teams, none)?
+	actor_run.join(r, h)
+	return Match { r, h, k: keeper.keeper(r, h, content, 64*1024*1024, in_time) }
+}
+
+fn _seat(slot, team: int) -> simulation.PlayerInfo {
+	let p = simulation.new_player_info()
+	p.slot = slot
+	p.name = $"Player {slot}"
+	p.team = team
+	p.controller = run.usual_controller(slot)
+	return p
+}
+
+fn _finish(k: keeper.Keeper) -> bool {
+	while true {
+		let done = keeper.step(k)
+		if done==keeper.KeptStep.Committed { return true }
+		if done==keeper.KeptStep.NeedsRecovery { return false }
+	}
+	return false
+}
+
+fn _back(m: Match, dir: str, world: [u8], slowly: bool) -> bool {
+	if !slowly { return keeper.open(m.k, dir, world) }
+	if !keeper.begin_open(m.k, dir, world) { return false }
+	while true {
+		let got = keeper.poll_open(m.k)
+		if got==sessions.SessionStep.Ok { return true }
+		if got!=sessions.SessionStep.Wait { return false }
+	}
+	return false
+}
+
+const _HEX = "0123456789abcdef"
+
+fn _digest(dir: str) -> str! {
+	let names = fs.list(dir)?
+	sort(names)
+	let data: [u8] = []
+	for n in names {
+		pairs.append(data, encoding.bytes(n+"\n"))
+		if let part = kept_file.part(dir+"/"+n, 0, 1<<30) { pairs.append(data, part) }
+	}
+	return join(map(digests.sha256(data), b => _HEX[b/16..b/16+1]+_HEX[b%16..b%16+1]), "")
+}
+
+// A race: the C++ could not begin it so, as everybody drives. Played on without a break and with one it has to be the same.
+fn _race(told: [str], folder: str) -> bool! {
+	let ends: [worlds.WorldState] = []
+	let world: [u8] = array(16, 7)
+	for breaks in [false, true] {
+		let dir = folder+"/race"+(breaks ? "2" : "1")
+		fs.make_dir(dir)?
+		var m = begin(told[0], told[1], told[2], false, "race")?
+		if !keeper.create(m.k, dir, world) { return false }
+		for t in 0..60 {
+			if breaks&&t==40 {
+				keeper.close(m.k)
+				m = begin(told[0], told[1], told[2], false, "race")?
+				if !_back(m, dir, world, true) { return false }
+			}
+			let c = command.new_command()
+			c.player = 1
+			c.tick = m.r.g.tick
+			c.type_ = 1
+			c.seq = t+1
+			c.args_ = [1000, t%7*50, 0, 0, 0, c.tick, 0, 0]
+			run.inject(m.r, c)
+			if !_finish(m.k) { return false }
+		}
+		push(ends, worlds.copied(m.k.s.state))
+		keeper.close(m.k)
+	}
+	return worlds.same(ends[0], ends[1])&&_digest(folder+"/race1")?==_digest(folder+"/race2")?
+}
+
+// `folder` is where the worlds go. Gives the number of matches that went another way.
+fn play(path, folder: str) -> int! {
+	let lines = split(read_file(path), "\n")
+	var i = 0
+	var matches = 0
+	var wrong = 0
+	var ticks = 0
+	while i<len(lines)&&starts_with(lines[i], "M ") {
+		let head = i
+		matches += 1
+		i += 3
+		let o = split(lines[i], " ")
+		i += 1
+		if o[0]!="O" {
+			if !_race(lines[head..head+3], folder)? { wrong += 1 }
+			continue
+		}
+		let world: [u8] = map(o[3..19], x => int(x))
+		let name = split(o[1], "/")
+		let dir = folder+"/"+name[len(name)-1]
+		let content = "match "+split(lines[head], " ")[1]
+		var m = begin(lines[head], lines[head+1], lines[head+2], o[2]=="1", content)?
+		fs.make_dir(dir)?
+		var bad = !keeper.create(m.k, dir, world)
+		if bad { print($"match {matches-1}: no start in {dir}") }
+		var t = 0
+		var times = 0
+		var gone = false
+		let typed = len(vehicles.vehicle_entities(m.h.g))>0
+		while i<len(lines)&&!starts_with(lines[i], "M ") {
+			let w = split(lines[i], " ")
+			i += 1
+			if bad { continue }
+			if w[0]=="C" {
+				let c = command.new_command()
+				c.player = int(w[1])
+				c.tick = long(w[2])
+				c.seq = long(w[3])
+				c.type_ = 1
+				c.args_ = map(w[4..12], x => long(x))
+				run.inject(m.r, c)
+			}
+			if w[0]=="J"&&w[1]=="c" {
+				let ok = keeper.checkpoint(m.k, u64(w[2]), long(w[3]))
+				while !m.k.failed&&!keeper.rested(m.k) { let _ = 0 }
+				if (ok&&!m.k.failed ? "1" : "0")!=w[4] { bad = true }
+			}
+			if w[0]=="J"&&w[1]=="r" {
+				keeper.close(m.k)
+				m = begin(lines[head], lines[head+1], lines[head+2], o[2]=="1", content)?
+				times += 1
+				if !_back(m, dir, world, times%2==1) { bad = true }
+			}
+			if w[0]=="S" {
+				if !_finish(m.k) {
+					print($"match {matches-1} tick {t}: stopped")
+					bad = true
+				} else {
+					t += 1
+					ticks += 1
+					let s = fnv_sum.sum()
+					actor.sum_up(m.h, s)
+					if str(s.at)!=w[1]&&(times==0||!typed) {
+						print($"match {matches-1} tick {t}: another state")
+						bad = true
+					}
+					while len(m.h.hits)>0 { pop(m.h.hits) }
+				}
+			}
+			if w[0]=="J"&&w[1]=="x" {
+				// Keys that no file can hold (1) stop both; somebody in the seat of a car with a type (0) stopped only the C++.
+				if _finish(m.k)!=(w[2]=="0") { bad = true }
+				if w[2]=="0" { gone = true }
+			}
+			if w[0]=="E"&&!gone {
+				keeper.close(m.k)
+				if _digest(dir)?!=w[1] { bad = true }
+			}
+			if bad { print($"match {matches-1} kind {split(lines[head], " ")[2]} tick {t}: DIFFERS at "+lines[i-1][0..min(40, len(lines[i-1]))]) }
+		}
+		if bad { wrong += 1 }
+		keeper.close(m.k)
+	}
+	print(str(matches)+" matches, "+str(wrong)+" differ, "+str(ticks)+" ticks")
+	return wrong
+}

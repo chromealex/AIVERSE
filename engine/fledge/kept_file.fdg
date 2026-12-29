@@ -1,0 +1,187 @@
+// A file that this program alone may change while it has it open: others get BUSY, and the lock goes when the program ends, whatever way. What is
+// added is on the disk when `add` has said so. Reading goes through `fs`, also while the file is kept.
+use c
+use encoding
+use fs
+
+const OK = 0
+const BUSY = 1
+const FAILED = 2
+const UNSUPPORTED = 3 // a system without such locks, as a page of the web
+
+struct KeptFile {
+	handle: long // -1: closed
+}
+
+fn closed() -> KeptFile = KeptFile { handle: -1 }
+fn is_open(f: KeptFile) -> bool = f.handle!=-1
+
+const _AGAIN = 4 // EINTR
+
+if target.os=="windows" {
+	extern fn _create(name: [u16], access, share: u32, none: ptr, how, flags: u32, template: ptr) -> long = "CreateFileW"
+	extern fn _error() -> u32 = "GetLastError"
+	extern fn _close(f: long) -> int = "CloseHandle"
+	extern fn _write(f: long, data: [u8], n: u32, done: [u32], none: ptr) -> int = "WriteFile"
+	extern fn _flush(f: long) -> int = "FlushFileBuffers"
+	extern fn _seek(f, to: long, at: ptr, from: u32) -> int = "SetFilePointerEx"
+	extern fn _end(f: long) -> int = "SetEndOfFile"
+
+	const _READ_WRITE: long = 0xC0000000
+	const _IN_USE: long = 32
+
+	fn _wide(s: str) -> [u16] {
+		let out: [u16] = []
+		var i = 0
+		while i<len(s) {
+			let b = int(s[i])
+			let more = b<0x80 ? 0 : b<0xE0 ? 1 : b<0xF0 ? 2 : 3
+			var x = more==0 ? b : b&(0x3F>>more)
+			for k in 1..more+1 { x = x<<6|(i+k<len(s) ? int(s[i+k])&0x3F : 0) }
+			if x>=0x10000 {
+				push(out, 0xD800+(x-0x10000>>10))
+				push(out, 0xDC00+(x-0x10000&0x3FF))
+			} else { push(out, x) }
+			i += more+1
+		}
+		push(out, 0)
+		return out
+	}
+
+	// Others may read the file if `shared`.
+	fn hold(f: KeptFile, path: str, shared: bool) -> int {
+		let h = _create(_wide(path), _READ_WRITE, shared ? 1 : 0, c.null(), 4, 0x80, c.null())
+		if h==-1 { return _error()==_IN_USE ? BUSY : FAILED }
+		f.handle = h
+		return OK
+	}
+
+	fn close(f: KeptFile) {
+		if is_open(f) { _close(f.handle) }
+		f.handle = -1
+	}
+
+	fn add(f: KeptFile, data: [u8]) -> bool {
+		if !is_open(f)||_seek(f.handle, 0, c.null(), 2)==0 { return false }
+		var left = data
+		while len(left)>0 {
+			let done: [u32] = [0]
+			if _write(f.handle, left, len(left), done, c.null())==0||done[0]==0 { return false }
+			left = left[int(done[0])..]
+		}
+		return _flush(f.handle)!=0
+	}
+
+	fn cut(f: KeptFile, size: long) -> bool = is_open(f)&&_seek(f.handle, size, c.null(), 0)!=0&&_end(f.handle)!=0&&_flush(f.handle)!=0
+
+	fn sync_folder(path: str) -> bool = true // the system does that when it moves a file
+} else if target.os=="linux"||target.os=="macos"||target.os=="ios"||target.os=="android" {
+	extern fn _open(path: str, flags: int) -> int = "open"
+	extern fn _close(f: int) -> int = "close"
+	extern fn _lock(f, how: int) -> int = "flock"
+	extern fn _write(f: int, data: [u8], n: u64) -> long = "write"
+	extern fn _sync(f: int) -> int = "fsync"
+	extern fn _control(f, what: int) -> int = "fcntl"
+	extern fn _size(f: int, n: long) -> int = "ftruncate"
+	extern fn _mode(path: str, bits: u32) -> int = "chmod"
+
+	fn _apple() -> bool = target.os=="macos"||target.os=="ios"
+	fn _flags() -> int = _apple() ? 2|8|0x1000000 : 2|0x400|0x80000 // O_RDWR, O_APPEND, O_CLOEXEC
+	const _FULL_SYNC = 51
+	fn _taken() -> int = _apple() ? 35 : 11 // EWOULDBLOCK
+
+	fn _made(path: str) -> int {
+		let there = _open(path, _flags())
+		if there>=0||fs.exists(path)||fs.is_link(path) { return there }
+		if let _ = fs.append(path, "") {} else e { return -1 }
+		_mode(path, 384)
+		return _open(path, _flags())
+	}
+
+	// Others may read the file if `shared`; here they always can.
+	fn hold(f: KeptFile, path: str, shared: bool) -> int {
+		let h = _made(path)
+		if h<0 { return FAILED }
+		while _lock(h, 2|4)!=0 {
+			let why = c.errno()
+			if why==_AGAIN { continue }
+			_close(h)
+			return why==_taken() ? BUSY : FAILED
+		}
+		f.handle = h
+		return OK
+	}
+
+	fn close(f: KeptFile) {
+		if is_open(f) { _close(int(f.handle)) }
+		f.handle = -1
+	}
+
+	fn _synced(h: int) -> bool {
+		while (_apple() ? _control(h, _FULL_SYNC) : _sync(h))<0 { if c.errno()!=_AGAIN { return false } }
+		return true
+	}
+
+	fn add(f: KeptFile, data: [u8]) -> bool {
+		if !is_open(f) { return false }
+		let h = int(f.handle)
+		var left = data
+		while len(left)>0 {
+			let n = _write(h, left, u64(len(left)))
+			if n==long(len(left)) { break }
+			if n<0&&c.errno()==_AGAIN { continue }
+			if n<=0 { return false }
+			left = left[int(n)..]
+		}
+		return _synced(h)
+	}
+
+	fn cut(f: KeptFile, size: long) -> bool = is_open(f)&&_size(int(f.handle), size)==0&&_synced(int(f.handle))
+
+	fn sync_folder(path: str) -> bool {
+		if let _ = fs.sync(path) { return true } else e { return false }
+		return false
+	}
+} else {
+	fn hold(f: KeptFile, path: str, shared: bool) -> int = UNSUPPORTED
+	fn close(f: KeptFile) { f.handle = -1 }
+	fn add(f: KeptFile, data: [u8]) -> bool = false
+	fn cut(f: KeptFile, size: long) -> bool = false
+	fn sync_folder(path: str) -> bool = false
+}
+
+// A new file with these bytes, on the disk; false if there is one already.
+fn write_new(path: str, data: [u8]) -> bool {
+	if fs.exists(path)||fs.is_link(path) { return false }
+	let f = closed()
+	if hold(f, path, false)!=OK { return false }
+	let good = add(f, data)
+	close(f)
+	return good
+}
+
+// Up to n bytes from `at` on; nothing if the file cannot be read.
+fn part(path: str, at: long, n: int) -> [u8]? {
+	if let text = fs.read(path, at, n) { return encoding.bytes(text) } else e { return none }
+	return none
+}
+
+fn _same(path: str, at: long, b: [u8]) -> bool {
+	let a = part(path, at, 99)??[]
+	return len(a)==len(b)&&all(range(0, len(a)), i => a[i]==b[i])
+}
+
+test "one has the file, the other waits" {
+	let dir = fs.temp_dir()?
+	let path = fs.join(dir, "a.bin")
+	let a = closed()
+	let b = closed()
+	assert hold(a, path, true)==OK&&hold(b, path, true)==BUSY
+	assert add(a, [1, 2, 3])&&add(a, [4])&&_same(path, 1, [2, 3, 4])
+	assert cut(a, 2)&&add(a, [9])&&_same(path, 0, [1, 2, 9])
+	close(a)
+	assert !add(a, [1])&&hold(b, path, true)==OK
+	close(b)
+	assert !write_new(path, [1])&&write_new(path+"2", [7])&&_same(path+"2", 0, [7])&&part(path+"3", 0, 4)==none
+	fs.remove(dir)?
+}
