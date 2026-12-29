@@ -11,7 +11,7 @@ namespace nemi::spatial {
 // Reusable flat (cell, id) membership list: push memberships, sort once,
 // then visit one cell (ids ascending) or every run of equal cells in
 // lexicographic cell order. The vector keeps its capacity across clear(),
-// so per-substep solvers do not reallocate. Unlike SortedCellGrid this is a
+// so per-substep solvers do not reallocate. This is a
 // mutable scratch structure for float-keyed owners that compute their own
 // integer cells (see floatCellCoord).
 template<std::size_t N,class Id=std::size_t,class Coord=int>

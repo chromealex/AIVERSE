@@ -1,0 +1,502 @@
+// Boxes with ids, in whichever index suits them: a list, cells of one size, cells of many sizes, or a tree (package
+// `spatial`). Answers are the same for all, ids in ascending order.
+use spatial
+use spatial/bvh
+use spatial/cells
+
+enum Way { AUTO, LIST, GRID, LEVELS, TREE }
+
+struct Setup {
+	way: Way
+	cell: long // the length of a cell, of the smallest ones with LEVELS
+	few: int // AUTO: up to so many boxes are a list
+	near: bool // AUTO: questions are about small places, so cells may be better than a tree
+	mixed: bool // AUTO, near: cells of many sizes if boxes are too large for cells of one size
+	levels: int
+	policy: bvh.Policy
+	leaf, width: int // of a tree
+	worse: int // `move` makes the tree again when it costs more than so many percent of a new one; 0: never
+}
+
+struct Search {
+	way: Way // never AUTO
+	items: [spatial.Item] // of a list, by id
+	grids: [cells.Cells] // the last one of LEVELS has cells as large as can be
+	grid_of: {long: int}
+	trees: [bvh.Tree] // one or none
+	count, worse: int
+}
+
+struct Moves {
+	changed: int
+	again: bool // the tree was made again
+}
+
+const MOST_LEVELS = 63
+const _MOST_CELLS: long = 8 // of one box, if AUTO is to take cells of one size
+
+fn plain() -> Setup {
+	return Setup { way: Way.AUTO, cell: 64, few: 64, near: false, mixed: false, levels: 16, policy: bvh.Policy.Median, leaf: 8, width: 2, worse: 0 }
+}
+
+fn _down(x, size: long) -> long = x>=0 ? x/size : (x+1)/size-1
+
+// How many cells a box touches, but not more than most+1.
+fn touched(b: spatial.Box, size, most: long) -> long {
+	var n: long = 1
+	for a in 0..3 {
+		let more = _down(spatial.along(b.high, a), size)-_down(spatial.along(b.low, a), size)
+		if more>=most { return most+1 }
+		n *= more+1
+		if n>most { return most+1 }
+	}
+	return n
+}
+
+fn _choose(items: [spatial.Item], s: Setup) -> Way {
+	if s.way!=Way.AUTO { return s.way }
+	if len(items)<=s.few { return Way.LIST }
+	if s.near&&all(items, e => touched(e.box, s.cell, _MOST_CELLS)<=_MOST_CELLS) { return Way.GRID }
+	return s.near&&s.mixed ? Way.LEVELS : Way.TREE
+}
+
+// None if a box is not valid, an id comes twice or the setup makes no sense.
+fn search(items: [spatial.Item], s: Setup) -> Search? {
+	if s.cell<1||s.cell>spatial.LIMIT||s.levels<1||s.levels>MOST_LEVELS||s.leaf<1||s.width<2||s.width>8 { return none }
+	if !_distinct(items) { return none }
+	let out = Search { way: _choose(items, s), items: [], grids: [], grid_of: {}, trees: [], count: len(items), worse: s.worse }
+	if out.way==Way.TREE {
+		if let t = bvh.tree_with(items, s.policy, s.leaf, s.width) { push(out.trees, t) }
+		return out
+	}
+	if out.way==Way.LIST {
+		for e in items { push(out.items, e) }
+		sort_by(out.items, e => e.id)
+		return out
+	}
+	var size = s.cell
+	for i in 0..(out.way==Way.GRID ? 1 : s.levels) {
+		if let c = cells.cells(size) { push(out.grids, c) }
+		if size>spatial.LIMIT/2 { break }
+		size *= 2
+	}
+	if out.way==Way.LEVELS {
+		if let c = cells.cells(spatial.LIMIT) { push(out.grids, c) }
+	}
+	for e in items { _put(out, e) }
+	return out
+}
+
+fn _distinct(items: [spatial.Item]) -> bool {
+	return all(items, e => spatial.valid(e.box))&&len(unique(map(items, e => e.id)))==len(items)
+}
+
+// The first grid whose cells are as long as the box.
+fn _level(s: Search, b: spatial.Box) -> int {
+	let most = len(s.grids)-1
+	let side = spatial.extent(b, spatial.longest(b))
+	var i = 0
+	while i<most&&u64(s.grids[i].size)<side { i++ }
+	return i
+}
+
+fn _put(s: Search, e: spatial.Item) {
+	let to = _level(s, e.box)
+	let from = get(s.grid_of, e.id, to)
+	if from!=to { cells.erase(s.grids[from], e.id) }
+	cells.put(s.grids[to], e.id, e.box)
+	s.grid_of[e.id] = to
+}
+
+// Which cells a box is in, with LEVELS: 0 are the smallest; -1 if there is no such id.
+fn level_of(s: Search, id: long) -> int = get(s.grid_of, id, -1)
+
+fn _place(s: Search, id: long) -> int {
+	var low = 0
+	var high = len(s.items)
+	while low<high {
+		let middle = (low+high)/2
+		if s.items[middle].id<id { low = middle+1 } else { high = middle }
+	}
+	return low<len(s.items)&&s.items[low].id==id ? low : -1
+}
+
+fn box_of(s: Search, id: long) -> spatial.Box? {
+	if s.way==Way.TREE { return bvh.box_of(s.trees[0], id) }
+	if s.way==Way.LIST {
+		let i = _place(s, id)
+		if i<0 { return none }
+		return s.items[i].box
+	}
+	let i = level_of(s, id)
+	if i<0 { return none }
+	return cells.box(s.grids[i], id)
+}
+
+// The boxes that meet `b`.
+fn query(s: Search, b: spatial.Box) -> [long] {
+	if s.way==Way.TREE { return bvh.query(s.trees[0], b) }
+	if s.way==Way.GRID { return cells.query(s.grids[0], b) }
+	if s.way==Way.LIST { return spatial.valid(b) ? map(filter(s.items, e => spatial.overlap(e.box, b)), e => e.id) : [] }
+	let out: [long] = []
+	for c in s.grids {
+		if len(c.row)==0 { continue }
+		for id in cells.query(c, b) { push(out, id) }
+	}
+	sort(out)
+	return out
+}
+
+fn _same(a, b: spatial.Box) -> bool = spatial.inside(a, b)&&spatial.inside(b, a)
+
+// Gives boxes that are there another place. None, and no change, if a box is not valid, an id comes twice or is not there.
+fn move(s: Search, items: [spatial.Item]) -> Moves? {
+	if !_distinct(items)||!all(items, e => box_of(s, e.id)!=none) { return none }
+	let other = filter(items, e => !_same(box_of(s, e.id)??e.box, e.box))
+	let out = Moves { changed: len(other), again: false }
+	if len(other)==0 { return out }
+	if s.way==Way.TREE {
+		bvh.refit(s.trees[0], other)
+		out.again = s.worse>0&&bvh.rebuild(s.trees[0], s.worse)
+	} else if s.way==Way.LIST {
+		for e in other { s.items[_place(s, e.id)] = e }
+	} else {
+		for e in other { _put(s, e) }
+	}
+	return out
+}
+
+// ---- Parts of a tree ----
+
+fn _size(t: bvh.Tree, b: spatial.Box, axis: int) -> u64 = min((spatial.extent(b, axis)>>t.shift)+1, u64(1073741824))
+
+// About half the surface of each node. Keep it from when the tree was made, for `mend`.
+fn areas(t: bvh.Tree) -> [u64] = map(t.nodes, n => _area(t, n.box))
+
+fn _area(t: bvh.Tree, b: spatial.Box) -> u64 {
+	let x = _size(t, b, 0)
+	let y = _size(t, b, 1)
+	let z = _size(t, b, 2)
+	return x*y+x*z+y*z
+}
+
+struct _Mend {
+	old: bvh.Tree
+	was: [u64]
+	percent: int
+	items: [spatial.Item]
+	nodes: [bvh.Node]
+	kids: [int]
+	areas: [u64]
+	count: int
+}
+
+fn _worse(t: bvh.Tree, was: [u64], node, percent: int) -> bool {
+	return u128(_area(t, t.nodes[node].box))*100>u128(was[node])*u128(u64(percent))
+}
+
+// Copies a node with all below it, or makes them again if `node` is much larger than it was.
+fn _mend(m: _Mend, from: bvh.Tree, was: [u64], node, parent: int) -> int {
+	let n = from.nodes[node]
+	if len(was)>0&&n.count>0&&_worse(from, was, node, m.percent) {
+		if let t = bvh.tree_with(from.items[n.first..n.end], from.policy, from.leaf, from.width) {
+			m.count++
+			return _mend(m, t, [], 0, parent)
+		}
+	}
+	let me = len(m.nodes)
+	let kid = len(m.kids)
+	let first = len(m.items)
+	push(m.nodes, bvh.Node { box: n.box, first: first, end: first, parent: parent, kid: kid, count: n.count })
+	push(m.areas, len(was)>0 ? was[node] : _area(m.old, n.box))
+	for i in 0..n.count { push(m.kids, 0) }
+	if n.count==0 {
+		for i in n.first..n.end { push(m.items, from.items[i]) }
+	}
+	for i in 0..n.count { m.kids[kid+i] = _mend(m, from, was, from.kids[n.kid+i], me) }
+	m.nodes[me].end = len(m.items)
+	return me
+}
+
+fn _fill[T](to, from: [T]) {
+	while len(to)>len(from) { pop(to) }
+	for i in 0..len(from) {
+		if i<len(to) { to[i] = from[i] } else { push(to, from[i]) }
+	}
+}
+
+// Makes the parts of a tree again whose surface has grown above `percent` of what `was` says, and writes the new surfaces
+// into `was`. Cheaper than bvh.rebuild if boxes have moved in one place only. How many parts were made again.
+fn mend(t: bvh.Tree, was: [u64], percent: int) -> int {
+	if len(t.nodes)==0||percent<1||len(was)!=len(t.nodes) { return 0 }
+	let m = _Mend { old: t, was: was, percent: percent, items: [], nodes: [], kids: [], areas: [], count: 0 }
+	_mend(m, t, was, 0, 0)
+	if m.count==0 { return 0 }
+	_fill(t.items, m.items)
+	_fill(t.nodes, m.nodes)
+	_fill(t.kids, m.kids)
+	_fill(was, m.areas)
+	for k in 0..len(t.nodes) {
+		let n = t.nodes[k]
+		if n.count>0 { continue }
+		for i in n.first..n.end { t.leaf_of[i] = k }
+	}
+	let rank: {long: int} = {}
+	for i in 0..len(t.ids) { rank[t.ids[i]] = i }
+	for i in 0..len(t.items) { t.where[rank[t.items[i].id]] = i }
+	return m.count
+}
+
+// ---- A tree for C++ (engine/spatial/BoxIndex.h) ----
+
+fn _near(x: long) -> long = min(max(x, -spatial.LIMIT), spatial.LIMIT)
+fn _inner(p: spatial.Point) -> spatial.Point = spatial.Point { x: _near(p.x), y: _near(p.y), z: _near(p.z) }
+
+// Places farther out than an index can hold are at its edge.
+fn within(b: spatial.Box) -> spatial.Box = spatial.Box { low: _inner(b.low), high: _inner(b.high) }
+
+fn _apart(a, b: long) -> u64 = a<b ? u64(b-a) : u64(a-b)
+
+// Whether a straight way touches a box, exactly.
+fn meets(b: spatial.Box, from, to: spatial.Point) -> bool {
+	var enter: u64 = 0 // as parts of enter_of
+	var enter_of: u64 = 1
+	var leave: u64 = 1
+	var leave_of: u64 = 1
+	for a in 0..3 {
+		let p = spatial.along(from, a)
+		let q = spatial.along(to, a)
+		let low = spatial.along(b.low, a)
+		let high = spatial.along(b.high, a)
+		if p==q {
+			if p<low||p>high { return false }
+			continue
+		}
+		let up = q>p
+		let near = up ? low : high
+		let far = up ? high : low
+		if far!=p&&(far>p)!=up { return false }
+		let d = _apart(p, q)
+		if near!=p&&(near>p)==up {
+			let n = _apart(p, near)
+			if u128(n)*u128(enter_of)>u128(enter)*u128(d) {
+				enter = n
+				enter_of = d
+			}
+		}
+		let n = _apart(p, far)
+		if u128(n)*u128(leave_of)<u128(leave)*u128(d) {
+			leave = n
+			leave_of = d
+		}
+	}
+	return u128(enter)*u128(leave_of)<=u128(leave)*u128(enter_of)
+}
+
+// The boxes that a straight way touches.
+fn along(t: bvh.Tree, from, to: spatial.Point) -> [long] {
+	let p = _inner(from)
+	let q = _inner(to)
+	return bvh.visible(t, b => meets(b, p, q) ? bvh.Side.Partly : bvh.Side.Outside)
+}
+
+enum BoxDo { ASK, ALONG, HAS, BOX, MOVE, NODES }
+
+extern fn _copy(to, from: ptr, bytes: long) = "memcpy"
+extern fn _longs(a: [long], from: long) -> ptr = "fdg_c_offset"
+
+fn _give(found: [long], out: ptr, room: int) -> long {
+	if len(found)>0&&room>0 { _copy(out, _longs(found, 0), long(min(len(found), room))*8) }
+	return long(len(found))
+}
+
+// Without places that are too far out; none as `bvh.tree_with`.
+fn tree(items: [spatial.Item], policy: bvh.Policy, leaf: int) -> bvh.Tree? {
+	return bvh.tree_with(map(items, e => spatial.Item { id: e.id, box: within(e.box) }), policy, leaf, 2)
+}
+
+// ASK: ids of the boxes that meet `b`, ALONG: those that the way from b.low to b.high touches; they go to `out`, which has room
+// for so many, and the answer is how many there are. HAS: whether `b` meets any. BOX: the box of an id goes to `out`; 0 if there is none.
+// MOVE: gives the box of an id another place; 0 if there is none. It leaves something behind. NODES: how many the tree has.
+fn operate(t: bvh.Tree, what: BoxDo, id: long, b: spatial.Box, out: ptr, room: int) -> long {
+	match what {
+		ASK => { return _give(bvh.query(t, within(b)), out, room) }
+		ALONG => { return _give(along(t, b.low, b.high), out, room) }
+		HAS => { return has_any(t, within(b)) ? 1 : 0 }
+		BOX => {
+			let i = bvh.place(t, id)
+			if i<0 { return 0 }
+			let e = t.items[i].box
+			return _give([e.low.x, e.low.y, e.low.z, e.high.x, e.high.y, e.high.z], out, 6)
+		}
+		MOVE => { return bvh.refit(t, [spatial.Item { id: id, box: within(b) }]) ? 1 : 0 }
+		NODES => { return long(len(t.nodes)) }
+	}
+}
+
+fn has_any(t: bvh.Tree, b: spatial.Box) -> bool = len(t.nodes)>0&&_any(t, 0, b)
+
+fn _any(t: bvh.Tree, node: int, b: spatial.Box) -> bool {
+	let n = t.nodes[node]
+	if !spatial.overlap(n.box, b) { return false }
+	for i in 0..n.count {
+		if _any(t, t.kids[n.kid+i], b) { return true }
+	}
+	if n.count==0 {
+		for i in n.first..n.end {
+			if spatial.overlap(t.items[i].box, b) { return true }
+		}
+	}
+	return false
+}
+
+// The most boxes that one cell has.
+fn crowd(items: [spatial.Item], size: long) -> int {
+	var most = 0
+	if let c = cells.cells(size) {
+		for e in items { cells.put(c, e.id, within(e.box)) }
+		for k in keys(c.cells) { most = max(most, len(c.cells[k])) }
+	}
+	return most
+}
+
+// ---- Tests ----
+
+test "a straight way" {
+	let seed: [u64] = [3]
+	let items = _boxes(500, seed, 1000, 60)
+	let t = _tree(items, bvh.Policy.Area)
+	let c = cells.cells(50)??cells.Cells { size: 1, row: {}, boxes: [], ids: [], cells: {}, large: [], _rows: [], _lists: [], _none: [] }
+	for e in items { cells.put(c, e.id, e.box) }
+	var found = 0
+	for i in 0..200 {
+		let from = _one(0, seed, 1000, 1).box.low
+		var to = _one(0, seed, 1000, 1).box.low
+		if i%4==0 { to.x = from.x }
+		if i%8==0 { to.y = from.y }
+		let want = cells.segment(c, from, to)
+		sort(want)
+		found += len(want)
+		assert _equal(along(t, from, to), want)
+		let b = _one(0, seed, 1000, 60).box
+		assert has_any(t, b)==(len(bvh.query(t, b))>0)
+	}
+	assert found>300
+	let l: long = 9223372036854775807
+	assert len(along(t, spatial.Point { x: -l, y: 0, z: 0 }, spatial.Point { x: l, y: 0, z: 0 }))>0
+}
+
+test "crowd" {
+	let items = map(range(0, 5), i => spatial.Item { id: i, box: spatial.box(i*4, 0, 0, i*4+1, 1, 0) })
+	assert crowd(items, 10)==3&&crowd(items, 100)==5&&crowd([], 10)==0
+}
+
+fn _boxes(n: int, seed: [u64], apart, side: long) -> [spatial.Item] {
+	return map(range(0, n), i => _one(i*7, seed, apart, i%50==0 ? side*200 : side))
+}
+
+fn _some(seed: [u64], n: long) -> long {
+	seed[0] = seed[0]*6364136223846793005+1442695040888963407
+	return long((seed[0]>>33)%u64(n))
+}
+
+fn _one(id: long, seed: [u64], apart, side: long) -> spatial.Item {
+	let x = _some(seed, apart)-apart/2
+	let y = _some(seed, apart)-apart/2
+	let z = _some(seed, apart)-apart/2
+	return spatial.Item { id: id, box: spatial.box(x, y, z, x+_some(seed, side), y+_some(seed, side), z+_some(seed, side)) }
+}
+
+fn _equal(a, b: [long]) -> bool = len(a)==len(b)&&all(range(0, len(a)), i => a[i]==b[i])
+
+fn _slow(items: [spatial.Item], b: spatial.Box) -> [long] = map(filter(items, e => spatial.overlap(e.box, b)), e => e.id)
+
+test "every index gives the same answers, also after moves" {
+	let seed: [u64] = [7]
+	let items = _boxes(400, seed, 3000, 60)
+	let l = spatial.LIMIT
+	for way in [Way.LIST, Way.GRID, Way.LEVELS, Way.TREE] {
+		for width in [2, 4, 8] {
+			let now = copy(items)
+			// next to such a box all others are as good as points: their tree never gets worse
+			if width<8 { push(now, spatial.Item { id: 5000, box: spatial.box(-l, -1, -1, l, 1, 1) }) }
+			let setup = plain()
+			setup.way = way
+			setup.cell = 32
+			setup.width = width
+			setup.worse = width==8 ? 110 : 0
+			var again = false
+			if let s = search(now, setup) {
+				for round in 0..5 {
+					for q in 0..30 {
+						let b = _one(0, seed, 3000, q%10==0 ? 100000 : 300).box
+						assert _equal(query(s, b), _slow(now, b))
+					}
+					assert _equal(query(s, spatial.box(-l, -l, -l, l, l, l)), map(now, e => e.id))
+					let moved = map(filter(now, e => e.id%5==1), e => _one(e.id, seed, 6000, 90))
+					let m = move(s, moved)??Moves { changed: -1, again: false }
+					assert m.changed>70
+					again = again||m.again
+					for e in moved { now[int(e.id/7)] = e }
+					assert (move(s, moved)??m).changed==0
+				}
+				assert again==(way==Way.TREE&&width==8)
+				assert move(s, [now[0], now[0]])==none&&move(s, [spatial.Item { id: 1, box: now[0].box }])==none
+			} else { assert false }
+		}
+	}
+}
+
+fn _made(items: [spatial.Item], s: Setup) -> Search {
+	return search(items, s)??Search { way: Way.AUTO, items: [], grids: [], grid_of: {}, trees: [], count: 0, worse: 0 }
+}
+
+fn _tree(items: [spatial.Item], policy: bvh.Policy) -> bvh.Tree {
+	return bvh.tree_with(items, policy, 8, 4)??bvh.Tree { items: [], nodes: [], kids: [], leaf_of: [], ids: [], where: [], leaf: 1, width: 2, shift: 0, policy: policy, built: 0 }
+}
+
+test "which index is taken" {
+	let small = map(range(0, 100), i => spatial.Item { id: i, box: spatial.box(i*20, 0, 0, i*20+9, 9, 9) })
+	let s = plain()
+	assert _made(small, s).way==Way.TREE
+	s.near = true
+	assert _made(small, s).way==Way.GRID
+	push(small, spatial.Item { id: 100, box: spatial.box(0, 0, 0, 100000, 9, 9) })
+	assert _made(small, s).way==Way.TREE
+	s.mixed = true
+	let l = _made(small, s)
+	assert l.way==Way.LEVELS&&level_of(l, 3)==0&&level_of(l, 100)==11&&level_of(l, 101)==-1
+	s.few = 200
+	assert _made(small, s).way==Way.LIST
+	push(small, small[0])
+	assert search(small, s)==none
+	s.cell = 0
+	assert search([], s)==none
+}
+
+test "mend" {
+	for policy in [bvh.Policy.Median, bvh.Policy.Area, bvh.Policy.Merge] {
+		let seed: [u64] = [5]
+		let items = _boxes(3000, seed, 400000, 60)
+		let t = _tree(items, policy)
+		let was = areas(t)
+		assert mend(t, was, 150)==0
+		let moved: [spatial.Item] = []
+		for i in 0..len(items) {
+			let b = items[i].box
+			if b.low.x>-180000 { continue }
+			items[i].box = spatial.box(b.low.x+300000, b.low.y+300000, b.low.z, b.high.x+300000, b.high.y+300000, b.high.z)
+			push(moved, items[i])
+		}
+		assert bvh.refit(t, moved)
+		let bad = bvh.cost(t)
+		assert mend(t, was, 150)>0&&bvh.cost(t)<bad&&len(was)==len(t.nodes)
+		for q in 0..60 {
+			let b = _one(0, seed, 700000, 40000).box
+			assert _equal(bvh.query(t, b), _slow(items, b))
+		}
+		let far = spatial.box(9999999, 0, 0, 9999999, 0, 0)
+		for e in items { assert _same(bvh.box_of(t, e.id)??far, e.box) }
+		assert bvh.refit(t, moved)&&len(bvh.query(t, spatial.box(-1000000, -1000000, -1000000, 1000000, 1000000, 1000000)))==3000
+	}
+}

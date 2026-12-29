@@ -3,6 +3,9 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/flight.fdg",
+    "docs/fledge/core.md",
+    "docs/agent-handoffs/fledge-core-pulse.md",
     "engine/fledge/markup_paint.fdg",
     "engine/fledge/markup_window.fdg",
     "engine/fledge/markup_guide.fdg",

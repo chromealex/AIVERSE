@@ -80,6 +80,8 @@ use lightmap_uv
 use lit_probes
 use lit_scene
 use luma_lights
+use luma_screen
+use luma_send
 use macro_fields
 use macro_look
 use macro_optics
@@ -159,6 +161,7 @@ use seen_frame
 use shadow_casters
 use shadow_leaves
 use shadow_atlas
+use shadow_packet
 use shadow_pages
 use shadow_seek
 use shadow_tiles
@@ -5330,3 +5333,91 @@ fn _ao_capture(r: ao_capture.AoCaptureRules, s: [ao_capture.AoCaptureState], n: 
 @export(nemi_fdg_ao_note) fn ao_note(ids: [u64], id: u64) -> bool = ao_capture.note(ids, id)
 
 @export(nemi_fdg_ao_noted) fn ao_noted(ids: [u64], id: u64) -> bool = ao_capture.noted(ids, id)
+
+// ---- light of lamps on the screen (engine/render/LumaWeaveScreenMetal.h, LumaWeavePagedGeometryUpload.h, LumaWeaveShadowGpu*.h, LumaWeaveTextureRetirement.h)
+
+@export(nemi_fdg_luma_freed) fn luma_freed(textures: [u32], fences: [long], n: int, done: long, out: [u32]) -> int = luma_send.freed(textures, fences, n, done, out)
+
+@export(nemi_fdg_luma_used) fn luma_used(old, fence: long) -> long = luma_send.used(old, fence)
+
+@export(nemi_fdg_shadow_packet_fits) fn shadow_packet_fits(lights: [luma_lights.LumaRow], policies: [shadow_packet.ShadowPolicy], live: [lamp_choice.LampMap], layout: vec4, s: shadow_packet.ShadowStamp, head: [ivec4], rows: [shadow_packet.ShadowRow], maps: [vec4]) -> bool {
+	return shadow_packet.matches(lights, policies, live, layout, s, head, rows, maps)
+}
+
+@export(nemi_fdg_shadow_packet_make) fn shadow_packet_make(lamps: [lamp_cells.SceneLamp], lights: [luma_lights.LumaRow], policies: [shadow_packet.ShadowPolicy], live: [lamp_choice.LampMap], views: [lamp_shadow.LampView], layout: vec4, s: shadow_packet.ShadowStamp, head: [ivec4], rows: [shadow_packet.ShadowRow], maps: [vec4]) -> int {
+	return shadow_packet.pack(lamps, lights, policies, live, views, layout, s, head, rows, maps)
+}
+
+@export(nemi_fdg_shadow_maps_can) fn shadow_maps_can(door: ptr, last: long) -> bool = luma_send.maps_can(gpu.Gpu { door }, last)
+
+@export(nemi_fdg_shadow_maps_collect) fn shadow_maps_collect(door: ptr, slots: [long], room: fn(long, bool) -> bool, done: long, now: int) -> bool = luma_send.collect_maps(gpu.Gpu { door }, slots, room, done, now)
+
+@export(nemi_fdg_shadow_maps_free) fn shadow_maps_free(slots: [long], done: long) -> bool = luma_send.maps_free(slots, done)
+
+@export(nemi_fdg_shadow_maps_send) fn shadow_maps_send(door: ptr, slots: [long], room: fn(long, bool) -> bool, atlas, table: int, width, height, side: int, cells, list, head, lamps, maps: [u8], count: bool) -> luma_send.ShadowSent {
+	return luma_send.send_maps(gpu.Gpu { door }, slots, room, atlas, table, width, height, side, cells, list, head, lamps, maps, count)
+}
+
+@export(nemi_fdg_shadow_counts_ask) fn shadow_counts_ask(door: ptr, tickets: [long], waits: [luma_send.ShadowCounts], buffer, word: int, a: luma_send.ShadowCounts) -> int = luma_send.ask_counts(gpu.Gpu { door }, tickets, waits, buffer, word, a)
+
+@export(nemi_fdg_shadow_counts_collect) fn shadow_counts_collect(door: ptr, tickets: [long], waits, last: [luma_send.ShadowCounts], done: long) { luma_send.collect_counts(gpu.Gpu { door }, tickets, waits, last, done) }
+
+@export(nemi_fdg_paged_room) fn paged_room(s: [luma_send.PagedSlot]) -> long = luma_send.paged_room(s)
+
+@export(nemi_fdg_paged_send) fn paged_send(door: ptr, s: [luma_send.PagedSlot], active: [int], stats: [luma_send.PagedStats], tris, nodes, tris0, nodes0, tris1, nodes1: [int], most_tris, most_nodes: int, still: fn() -> bool) -> int {
+	return luma_send.publish(gpu.Gpu { door }, s, active, stats, tris, nodes, tris0, nodes0, tris1, nodes1, most_tris, most_nodes, still)
+}
+
+@export(nemi_fdg_paged_make) fn paged_make(door: ptr, s: [luma_send.PagedSlot], active: [int], stats: [luma_send.PagedStats], tris, nodes, more: long, most_tris, most_nodes: int, make: fn(int, int, int) -> bool) -> bool {
+	return luma_send.publish_made(gpu.Gpu { door }, s, active, stats, tris, nodes, more, most_tris, most_nodes, make)
+}
+
+@export(nemi_fdg_paged_read) fn paged_read(door: ptr, s: [luma_send.PagedSlot], active: int) { luma_send.paged_read(gpu.Gpu { door }, s, active) }
+
+@export(nemi_fdg_paged_stop) fn paged_stop(door: ptr, s: [luma_send.PagedSlot]) -> bool = luma_send.paged_stop(gpu.Gpu { door }, s)
+
+@export(nemi_fdg_luma_screen_nothing) fn luma_screen_nothing(each: int) -> luma_screen.LumaScreen = luma_screen.nothing(each)
+
+@export(nemi_fdg_luma_screen_start) fn luma_screen_start(door: ptr, kernel: fn(int) -> int, s: [luma_screen.LumaScreen], k: [int], pictures: [u32], set: luma_screen.LumaSettings, ordered: bool) -> bool {
+	return luma_screen.start(gpu.Gpu { door }, kernel, s, k, pictures, set, ordered)
+}
+
+@export(nemi_fdg_luma_screen_stop) fn luma_screen_stop(door: ptr, s: [luma_screen.LumaScreen], k: [int], pictures: [u32]) { luma_screen.stop(gpu.Gpu { door }, s, k, pictures) }
+
+@export(nemi_fdg_luma_screen_forget) fn luma_screen_forget(s: [luma_screen.LumaScreen]) { luma_screen.forget(s) }
+
+@export(nemi_fdg_luma_screen_shades) fn luma_screen_shades(s: luma_screen.LumaScreen, k: [int]) -> bool = luma_screen.shaded_can(s, k)
+
+@export(nemi_fdg_luma_screen_lamps) fn luma_screen_lamps(door: ptr, s: [luma_screen.LumaScreen], lamps: [luma_lights.LumaRow], cells: [lamp_cells.LampCell], list, grid: [u32], raw_lamps, raw_cells, raw_list: [u8], revision: u64) -> bool {
+	return luma_screen.set_lamps(gpu.Gpu { door }, s, lamps, cells, list, grid, raw_lamps, raw_cells, raw_list, revision)
+}
+
+@export(nemi_fdg_luma_screen_casts) fn luma_screen_casts(s: luma_screen.LumaScreen) -> bool = luma_screen.casts(s)
+
+@export(nemi_fdg_luma_screen_holes) fn luma_screen_holes(s: luma_screen.LumaScreen) -> bool = luma_screen.holes(s)
+
+@export(nemi_fdg_luma_screen_may_tree) fn luma_screen_may_tree(door: ptr, s: luma_screen.LumaScreen, k: [int], scene, revision: u64, frame: bool) -> int = luma_screen.may_tree(gpu.Gpu { door }, s, k, scene, revision, frame)
+
+@export(nemi_fdg_luma_screen_flat) fn luma_screen_flat(door: ptr, s: [luma_screen.LumaScreen], tris, nodes: [u8], revision: u64) -> bool = luma_screen.flat_tree(gpu.Gpu { door }, s, tris, nodes, revision)
+
+@export(nemi_fdg_luma_screen_paged) fn luma_screen_paged(door: ptr, s: [luma_screen.LumaScreen], kind, count: int, scene, revision: u64) { luma_screen.paged_tree(gpu.Gpu { door }, s, kind, count, scene, revision) }
+
+@export(nemi_fdg_luma_screen_kernels) fn luma_screen_kernels(door: ptr, s: luma_screen.LumaScreen, k: [int], kernel: fn(int) -> int, wanted: [int], can: bool) -> bool = luma_screen.kernels(gpu.Gpu { door }, s, k, kernel, wanted, can)
+
+@export(nemi_fdg_luma_screen_resize) fn luma_screen_resize(door: ptr, s: [luma_screen.LumaScreen], pictures: [u32], w, h: long, old: [u32], free: int) -> int = luma_screen.resize(gpu.Gpu { door }, s, pictures, w, h, old, free)
+
+@export(nemi_fdg_luma_screen_current) fn luma_screen_current(door: ptr, s: luma_screen.LumaScreen, t: luma_screen.LumaTree, scene: u64) -> bool = luma_screen.current(gpu.Gpu { door }, s, t, scene)
+
+@export(nemi_fdg_luma_screen_dispatch) fn luma_screen_dispatch(door: ptr, kernel: fn(int) -> int, s: [luma_screen.LumaScreen], k: [int], pictures: [u32], kept, grid, inverse, view: [u32], t: luma_screen.LumaTree, m: luma_screen.LumaMaps, a: luma_screen.LumaLook) -> luma_screen.LumaDone {
+	return luma_screen.dispatch(gpu.Gpu { door }, kernel, s, k, pictures, kept, grid, inverse, view, t, m, a)
+}
+
+@export(nemi_fdg_luma_screen_told) fn luma_screen_told(s: [luma_screen.LumaScreen], serial: long, good: bool) -> bool = luma_screen.told(s, serial, good)
+
+@export(nemi_fdg_luma_screen_poll) fn luma_screen_poll(door: ptr, s: [luma_screen.LumaScreen], kept: [u32]) -> luma_screen.LumaEnd = luma_screen.poll(gpu.Gpu { door }, s, kept)
+
+@export(nemi_fdg_luma_screen_fresh) fn luma_screen_fresh(door: ptr, s: luma_screen.LumaScreen, pictures: [u32], t: luma_screen.LumaTree, serial: long) -> int = luma_screen.fresh(gpu.Gpu { door }, s, pictures, t, serial)
+
+@export(nemi_fdg_luma_screen_shown) fn luma_screen_shown(s: luma_screen.LumaScreen, pictures: [u32]) -> int = luma_screen.shown(s, pictures)
+
+@export(nemi_fdg_luma_screen_fits) fn luma_screen_fits(s: luma_screen.LumaScreen, pictures: [u32], kept, view: [f32], eye: vec3) -> bool = luma_screen.fits(s, pictures, kept, view, eye)
