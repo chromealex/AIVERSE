@@ -531,7 +531,7 @@ fn gameplay_clock(g: game.Game) {
 	}
 	let scale = num.most(num.zero(), vars[it])
 	let at = "gameplay_scale_acc"
-	vars[at] += scale
+	vars[at] = get(vars, at, num.zero())+scale
 	g.core.gameplay_run = vars[at]>=num.of(1)
 	if g.core.gameplay_run {
 		vars[at] -= num.of(1)
@@ -2082,30 +2082,30 @@ fn apply_command(g: game.Game, cmd: command.Command) {
 			}
 		} else if cmd.type_==components.CMD_GATHER {
 			if len(t.gathers)==0 {
-				break
-			}
-			if cmd.param==components.GATHER_ONCE_PARAM {
-				// Never reinterpret a stale exact-node request as field gather
-				// or an arbitrary Return order.
-				if !(o.target_.index!=4294967295)||!pools.has(g.resource_stock, o.target_) {
-					break
-				}
-				o.type_ = components.OrderType.Gather
-				o.param = components.GATHER_ONCE_PARAM
-				issue(g, e, o, queue)
-				break
-			}
-			if o.target_.index!=4294967295&&pools.has(g.resource_stock, o.target_) {
-				o.type_ = components.OrderType.Gather
-				issue(g, e, o, queue)
-			} else if o.target_.index!=4294967295 {
-				o.type_ = components.OrderType.Return
-				issue(g, e, o, queue)
 			} else {
-				o.type_ = components.OrderType.Gather
-				o.target_ = pools.nobody()
-				o.param = -1
-				issue(g, e, o, queue)
+				if cmd.param==components.GATHER_ONCE_PARAM {
+					// Never reinterpret a stale exact-node request as field gather
+					// or an arbitrary Return order.
+					if !(o.target_.index!=4294967295)||!pools.has(g.resource_stock, o.target_) {
+					} else {
+						o.type_ = components.OrderType.Gather
+						o.param = components.GATHER_ONCE_PARAM
+						issue(g, e, o, queue)
+					}
+				} else {
+					if o.target_.index!=4294967295&&pools.has(g.resource_stock, o.target_) {
+						o.type_ = components.OrderType.Gather
+						issue(g, e, o, queue)
+					} else if o.target_.index!=4294967295 {
+						o.type_ = components.OrderType.Return
+						issue(g, e, o, queue)
+					} else {
+						o.type_ = components.OrderType.Gather
+						o.target_ = pools.nobody()
+						o.param = -1
+						issue(g, e, o, queue)
+					}
+				}
 			}
 		} else if cmd.type_==components.CMD_BUILD {
 			// field at point
@@ -2493,8 +2493,8 @@ fn apply_command(g: game.Game, cmd: command.Command) {
 					}
 				}
 			}
-		} else if cmd.type_==components.CMD_REINFORCE {
 			// static casters
+		} else if cmd.type_==components.CMD_REINFORCE {
 			let sq = pools.row(g.squad, e)
 			if sq<0||g.squad.data[sq].reinforcing||members_alive(g, e)>=t.members {
 			} else {

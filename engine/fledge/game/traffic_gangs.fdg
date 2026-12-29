@@ -341,9 +341,9 @@ fn tr_gangs(g: game.Game, st: traffic.TrafficStore, foci: [vec.V2]) {
 				tr_gang_end(g, st, traffic.CITIZEN_HOME, true)
 			}
 		}
+		// got away
 	} else {
 	}
-	// got away
 }
 
 // The gang is over: its people are where `state` says (home, jail, the hospital).
