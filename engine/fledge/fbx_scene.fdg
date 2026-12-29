@@ -340,6 +340,8 @@ fn _grouped(links: [Link], objects: int, into: bool) -> [[int]] {
 // Properties that move or get their value from others are marked, and made if the object does not have them.
 fn _mark(all: fbx_objects.Objects, links: [Link], into: [[int]]) {
 	for o in all.all {
+		// the last movement of a property gives its value
+		let given: {str: bool} = {}
 		for i in into[o.index] {
 			let l = links[i]
 			if l.to_prop=="" { continue }
@@ -350,7 +352,8 @@ fn _mark(all: fbx_objects.Objects, links: [Link], into: [[int]]) {
 			if !has(o.props, l.to_prop) { o.props[l.to_prop] = _missing(all, o, l.to_prop) }
 			let p = o.props[l.to_prop]
 			p.flags = p.flags|flag
-			if moves&&p.flags&fbx_objects.NO_VALUE!=0&&len(o.base)==0 {
+			if moves&&len(o.base)==0&&(p.flags&fbx_objects.NO_VALUE!=0||has(given, l.to_prop)) {
+				given[l.to_prop] = true
 				let k = l.to_prop=="Lcl Scaling" ? 1.0 : 0.0
 				let old = all.version<6000
 				p.x = old ? from.level : k

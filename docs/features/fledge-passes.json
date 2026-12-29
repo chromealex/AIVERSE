@@ -1,0 +1,177 @@
+{
+ "schema": 1,
+ "id": "fledge-passes",
+ "owner": "render",
+ "changed_paths": [
+  "CMakeLists.txt",
+  "docs/agent-handoffs/fledge-passes-fbx.md",
+  "docs/de/overview.md",
+  "docs/engine-import-spec.md",
+  "docs/es/overview.md",
+  "docs/features/fledge-passes.json",
+  "docs/fledge/render.md",
+  "docs/fr/overview.md",
+  "docs/ja/overview.md",
+  "docs/ko/overview.md",
+  "docs/models.md",
+  "docs/overview.md",
+  "docs/pt-BR/overview.md",
+  "docs/ru/overview.md",
+  "docs/third-party-notices.md",
+  "docs/zh-CN/overview.md",
+  "engine/fledge/dae_motion.fdg",
+  "engine/fledge/exports/render.fdg",
+  "engine/fledge/fbx_curve.fdg",
+  "engine/fledge/fbx_file.fdg",
+  "engine/fledge/fbx_looks.fdg",
+  "engine/fledge/fbx_mesh.fdg",
+  "engine/fledge/fbx_motion.fdg",
+  "engine/fledge/fbx_objects.fdg",
+  "engine/fledge/fbx_scene.fdg",
+  "engine/fledge/fbx_shape.fdg",
+  "engine/fledge/fbx_skin.fdg",
+  "engine/fledge/fbx_space.fdg",
+  "engine/fledge/generated/nemi_fdg.c",
+  "engine/fledge/generated/nemi_fdg.h",
+  "engine/fledge/generated/nemi_fdg_apps.c",
+  "engine/fledge/generated/nemi_fdg_base.c",
+  "engine/fledge/generated/nemi_fdg_clients.c",
+  "engine/fledge/generated/nemi_fdg_core.c",
+  "engine/fledge/generated/nemi_fdg_gfx.c",
+  "engine/fledge/generated/nemi_fdg_media.c",
+  "engine/fledge/generated/nemi_fdg_render.c",
+  "engine/fledge/generated/nemi_fdg_scene_lights.c",
+  "engine/fledge/generated/nemi_fdg_sim.c",
+  "engine/fledge/generated/nemi_fdg_view.c",
+  "engine/fledge/generated/nemi_fdg_view_data.c",
+  "engine/fledge/generated/nemi_fdg_view_marks.c",
+  "engine/fledge/generated/nemi_fdg_view_shores.c",
+  "engine/fledge/generated/nemi_fdg_world.c",
+  "engine/fledge/gltf_scene.fdg",
+  "engine/fledge/model_3ds.fdg",
+  "engine/fledge/model_draft.fdg",
+  "engine/fledge/model_fbx.fdg",
+  "engine/fledge/model_files.fdg",
+  "engine/fledge/model_mdx.fdg",
+  "engine/fledge/model_vox.fdg",
+  "engine/fledge/model_vxl.fdg",
+  "engine/fledge/model_w3d.fdg",
+  "engine/render/Model.h",
+  "engine/render/ModelFbx.cpp",
+  "engine/render/ModelFiles.cpp",
+  "platform/cmake/fledge/passes.cmake",
+  "tests/fledge/fbx_files.h",
+  "tests/fledge/model_fbx.cpp",
+  "tests/tests_view.cpp",
+  "third_party/ufbx/README-vendor.txt",
+  "third_party/ufbx/ufbx.c",
+  "third_party/ufbx/ufbx.h",
+  "tools/importers/unity_materials/fbxinfo.py",
+  "tools/vivid-creator/README.md"
+ ],
+ "traits": {
+  "editable": false,
+  "simulation": false,
+  "visible": false,
+  "runtime": true
+ },
+ "checks": {
+  "implementation": {
+   "status": "not_run",
+   "note": "FBX files in Fledge (engine/fledge/model_fbx.fdg, fbx_*.fdg) behind loadFbx of Model.h; ufbx is gone.",
+   "evidence": []
+  },
+  "architecture": {
+   "status": "not_run",
+   "note": "docs/fledge/render.md: parts, differences, GPU-TWIN and SIMD exemptions.",
+   "evidence": []
+  },
+  "native_api": {
+   "status": "not_run",
+   "note": "The headers keep their functions.",
+   "evidence": []
+  },
+  "skill": {
+   "status": "not_run",
+   "note": "Not applicable: the same functions as before with code in another language; nothing to edit, call or show changes.",
+   "evidence": []
+  },
+  "mcp": {
+   "status": "not_run",
+   "note": "Not applicable: the same functions as before with code in another language; nothing to edit, call or show changes.",
+   "evidence": []
+  },
+  "studio": {
+   "status": "not_run",
+   "note": "Not applicable: the same functions as before with code in another language; nothing to edit, call or show changes.",
+   "evidence": []
+  },
+  "inspector": {
+   "status": "not_run",
+   "note": "Not applicable: the same functions as before with code in another language; nothing to edit, call or show changes.",
+   "evidence": []
+  },
+  "persistence": {
+   "status": "not_run",
+   "note": "Not applicable: the bytes of files that the engine writes are the same.",
+   "evidence": []
+  },
+  "graphs": {
+   "status": "not_run",
+   "note": "Not applicable: the same functions as before with code in another language; nothing to edit, call or show changes.",
+   "evidence": []
+  },
+  "performance": {
+   "status": "not_run",
+   "note": "Milliseconds before and now in docs/fledge/render.md; movements of FBX are 1.7 times slower, meshes 4 times faster.",
+   "evidence": []
+  },
+  "platforms": {
+   "status": "not_run",
+   "note": "Linux x64 only. MSVC, macOS, iOS, Android and WebAssembly are open.",
+   "evidence": []
+  },
+  "dependencies": {
+   "status": "not_run",
+   "note": "third_party/ufbx removed, its licence stays.",
+   "evidence": []
+  },
+  "headless": {
+   "status": "not_run",
+   "note": "The tests need no window.",
+   "evidence": []
+  },
+  "examples": {
+   "status": "not_run",
+   "note": "Not applicable: the same functions as before with code in another language; nothing to edit, call or show changes.",
+   "evidence": []
+  },
+  "tests": {
+   "status": "not_run",
+   "note": "tests/fledge/model_fbx.cpp holds the result for 4000 random files.",
+   "evidence": []
+  },
+  "handoff": {
+   "status": "not_run",
+   "note": "docs/agent-handoffs/fledge-passes-fbx.md",
+   "evidence": []
+  },
+  "documentation": {
+   "status": "not_run",
+   "note": "docs/fledge/render.md",
+   "evidence": []
+  },
+  "publishing": {
+   "status": "not_run",
+   "note": "Not applicable: the same functions as before with code in another language; nothing to edit, call or show changes.",
+   "evidence": []
+  }
+ },
+ "integrations": {
+  "skills": [],
+  "mcp_tools": [],
+  "studio_panels": [],
+  "studio_methods": []
+ },
+ "test_reports": []
+}

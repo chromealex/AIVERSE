@@ -469,7 +469,7 @@ docker build -f apps/server/Dockerfile -t nemi-server .             # серве
   частиц.
 - **Стадии**: строительные леса и стадии постройки, повреждённый вариант по здоровью, появление и
   смерть растворением, обводка выделения, полупрозрачный призрак при постановке здания, портреты.
-- **Форматы**: ещё **FBX** (ufbx) и сжатые текстуры **KTX2** (ETC2/BC/ASTC, остаются сжатыми на GPU);
+- **Форматы**: ещё **FBX** и сжатые текстуры **KTX2** (ETC2/BC/ASTC, остаются сжатыми на GPU);
   **Collada**, **3DS**, **PLY**, **STL**; воксели **MagicaVoxel .vox** и **.vxl/.hva** (Tiberian Sun,
   Red Alert 2); модели классических RTS из копии игры пользователя: **Warcraft III .mdx/.mdl** (+ BLP),
   **Total Annihilation .3do**, **C&C Generals .w3d** (+ DDS). Остальное, что читает assimp (.blend,

@@ -8834,9 +8834,9 @@ int64_t t_62 = f_whole_meta_data(v12, ((tn_str *)&s_61));
 o_60[i_60] = (- t_62);
 }
 }
-struct c_mesh_reduce_985 { S_road_net_Node__65765e52 * * p_63; int32_t *o_63; };
-static void w_mesh_reduce_904(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_985 *c = c_;
+struct c_mesh_reduce_986 { S_road_net_Node__65765e52 * * p_63; int32_t *o_63; };
+static void w_mesh_reduce_905(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_986 *c = c_;
 S_road_net_Node__65765e52 * * p_63 = c->p_63; int32_t *o_63 = c->o_63;
 S_road_net_Node__65765e52 * v2;
 for (int64_t i_63 = lo; i_63 < hi; i_63++) {
@@ -8845,12 +8845,12 @@ o_63[i_63] = (-1);
 }
 }
 #if __SIZEOF_POINTER__ == 8
-struct c_mesh_reduce_986 { S_road_net__Arm__b339e3c7 * * p_64; S_road_net_Kind__bcc8ba60 * *o_64; S_road_net_Net__fe_n * v0; };
+struct c_mesh_reduce_987 { S_road_net__Arm__b339e3c7 * * p_64; S_road_net_Kind__bcc8ba60 * *o_64; S_road_net_Net__fe_n * v0; };
 #else
-struct c_mesh_reduce_986 { S_road_net__Arm__b339e3c7 * * p_64; S_road_net_Kind__6b939ad0 * *o_64; S_road_net_Net__17f_n * v0; };
+struct c_mesh_reduce_987 { S_road_net__Arm__b339e3c7 * * p_64; S_road_net_Kind__6b939ad0 * *o_64; S_road_net_Net__17f_n * v0; };
 #endif
-static void w_mesh_reduce_905(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_986 *c = c_;
+static void w_mesh_reduce_906(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_987 *c = c_;
 #if __SIZEOF_POINTER__ == 8
 S_road_net__Arm__b339e3c7 * * p_64 = c->p_64; S_road_net_Kind__bcc8ba60 * *o_64 = c->o_64;
 S_road_net_Net__fe_n * v0 = c->v0;
@@ -8871,11 +8871,11 @@ o_64[i_64] = t_66;
 }
 }
 #if __SIZEOF_POINTER__ == 8
-typedef struct { int64_t none; S_road_net_Net__fe_n * v0; } c_mesh_reduce_987;
+typedef struct { int64_t none; S_road_net_Net__fe_n * v0; } c_mesh_reduce_988;
 #else
-typedef struct { int64_t none; S_road_net_Net__17f_n * v0; } c_mesh_reduce_987;
+typedef struct { int64_t none; S_road_net_Net__17f_n * v0; } c_mesh_reduce_988;
 #endif
-static inline uint8_t l_mesh_reduce_82(c_mesh_reduce_987 *c, S_road_net__Arm__b339e3c7 * v10, S_road_net__Arm__b339e3c7 * v11) {
+static inline uint8_t l_mesh_reduce_82(c_mesh_reduce_988 *c, S_road_net__Arm__b339e3c7 * v10, S_road_net__Arm__b339e3c7 * v11) {
 #if __SIZEOF_POINTER__ == 8
 S_road_net_Net__fe_n * v0 = c->v0;
 #else
@@ -8923,10 +8923,10 @@ break;
 uint8_t r = t_1;
 return r;
 }
-TN_SORT_BY(s_mesh_reduce_82, S_road_net__Arm__b339e3c7 *, c_mesh_reduce_987, l_mesh_reduce_82)
-struct c_mesh_reduce_988 { S_road_net__Arm__b339e3c7 * * p_19; S_real_Fix *o_19; S_real_Fix v106; };
-static void w_mesh_reduce_906(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_988 *c = c_;
+TN_SORT_BY(s_mesh_reduce_82, S_road_net__Arm__b339e3c7 *, c_mesh_reduce_988, l_mesh_reduce_82)
+struct c_mesh_reduce_989 { S_road_net__Arm__b339e3c7 * * p_19; S_real_Fix *o_19; S_real_Fix v106; };
+static void w_mesh_reduce_907(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_989 *c = c_;
 S_road_net__Arm__b339e3c7 * * p_19 = c->p_19; S_real_Fix *o_19 = c->o_19;
 S_real_Fix v106 = c->v106;
 S_road_net__Arm__b339e3c7 * v109;
@@ -8935,9 +8935,9 @@ v109 = p_19[i_19];
 o_19[i_19] = v106;
 }
 }
-struct c_mesh_reduce_989 { S_road_net__Arm__b339e3c7 * * p_20; int64_t *o_20; };
-static void w_mesh_reduce_907(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_989 *c = c_;
+struct c_mesh_reduce_990 { S_road_net__Arm__b339e3c7 * * p_20; int64_t *o_20; };
+static void w_mesh_reduce_908(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_990 *c = c_;
 S_road_net__Arm__b339e3c7 * * p_20 = c->p_20; int64_t *o_20 = c->o_20;
 S_road_net__Arm__b339e3c7 * v15;
 int64_t t_20 = *acc;
@@ -8961,9 +8961,9 @@ t_20 += t_21;
 }
 *acc = t_20;
 }
-struct c_mesh_reduce_990 { S_road_net_Node__43ff5edf * * p_24; int32_t *o_24; };
-static void w_mesh_reduce_908(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_990 *c = c_;
+struct c_mesh_reduce_991 { S_road_net_Node__43ff5edf * * p_24; int32_t *o_24; };
+static void w_mesh_reduce_909(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_991 *c = c_;
 S_road_net_Node__43ff5edf * * p_24 = c->p_24; int32_t *o_24 = c->o_24;
 S_road_net_Node__43ff5edf * v2;
 for (int64_t i_24 = lo; i_24 < hi; i_24++) {
@@ -8972,12 +8972,12 @@ o_24[i_24] = (-1);
 }
 }
 #if __SIZEOF_POINTER__ == 8
-struct c_mesh_reduce_991 { S_road_net__Arm__634de_n * * p_25; S_road_net_Kind__54c_n * *o_25; S_road_net_Net__4967c5ba * v0; };
+struct c_mesh_reduce_992 { S_road_net__Arm__634de_n * * p_25; S_road_net_Kind__54c_n * *o_25; S_road_net_Net__4967c5ba * v0; };
 #else
-struct c_mesh_reduce_991 { S_road_net__Arm__634de_n * * p_25; S_road_net_Kind__69acb04b * *o_25; S_road_net_Net__8317500e * v0; };
+struct c_mesh_reduce_992 { S_road_net__Arm__634de_n * * p_25; S_road_net_Kind__69acb04b * *o_25; S_road_net_Net__8317500e * v0; };
 #endif
-static void w_mesh_reduce_909(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_991 *c = c_;
+static void w_mesh_reduce_910(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_992 *c = c_;
 #if __SIZEOF_POINTER__ == 8
 S_road_net__Arm__634de_n * * p_25 = c->p_25; S_road_net_Kind__54c_n * *o_25 = c->o_25;
 S_road_net_Net__4967c5ba * v0 = c->v0;
@@ -8998,11 +8998,11 @@ o_25[i_25] = t_27;
 }
 }
 #if __SIZEOF_POINTER__ == 8
-typedef struct { int64_t none; S_road_net_Net__4967c5ba * v0; } c_mesh_reduce_992;
+typedef struct { int64_t none; S_road_net_Net__4967c5ba * v0; } c_mesh_reduce_993;
 #else
-typedef struct { int64_t none; S_road_net_Net__8317500e * v0; } c_mesh_reduce_992;
+typedef struct { int64_t none; S_road_net_Net__8317500e * v0; } c_mesh_reduce_993;
 #endif
-static inline uint8_t l_mesh_reduce_83(c_mesh_reduce_992 *c, S_road_net__Arm__634de_n * v10, S_road_net__Arm__634de_n * v11) {
+static inline uint8_t l_mesh_reduce_83(c_mesh_reduce_993 *c, S_road_net__Arm__634de_n * v10, S_road_net__Arm__634de_n * v11) {
 #if __SIZEOF_POINTER__ == 8
 S_road_net_Net__4967c5ba * v0 = c->v0;
 #else
@@ -9050,10 +9050,10 @@ break;
 uint8_t r = t_1;
 return r;
 }
-TN_SORT_BY(s_mesh_reduce_83, S_road_net__Arm__634de_n *, c_mesh_reduce_992, l_mesh_reduce_83)
-struct c_mesh_reduce_993 { S_road_net__Arm__634de_n * * p_19; S_real_Float *o_19; S_real_Float v106; };
-static void w_mesh_reduce_910(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_993 *c = c_;
+TN_SORT_BY(s_mesh_reduce_83, S_road_net__Arm__634de_n *, c_mesh_reduce_993, l_mesh_reduce_83)
+struct c_mesh_reduce_994 { S_road_net__Arm__634de_n * * p_19; S_real_Float *o_19; S_real_Float v106; };
+static void w_mesh_reduce_911(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_994 *c = c_;
 S_road_net__Arm__634de_n * * p_19 = c->p_19; S_real_Float *o_19 = c->o_19;
 S_real_Float v106 = c->v106;
 S_road_net__Arm__634de_n * v109;
@@ -9062,9 +9062,9 @@ v109 = p_19[i_19];
 o_19[i_19] = v106;
 }
 }
-struct c_mesh_reduce_994 { S_road_net__Arm__634de_n * * p_20; int64_t *o_20; };
-static void w_mesh_reduce_911(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_994 *c = c_;
+struct c_mesh_reduce_995 { S_road_net__Arm__634de_n * * p_20; int64_t *o_20; };
+static void w_mesh_reduce_912(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_995 *c = c_;
 S_road_net__Arm__634de_n * * p_20 = c->p_20; int64_t *o_20 = c->o_20;
 S_road_net__Arm__634de_n * v15;
 int64_t t_20 = *acc;
@@ -9089,12 +9089,12 @@ t_20 += t_21;
 *acc = t_20;
 }
 #if __SIZEOF_POINTER__ == 8
-struct c_mesh_reduce_995 { S_road_net_Junction__3b3dd5c3 * * p_24; S_road_net_Junction__a_n * *o_24; };
+struct c_mesh_reduce_996 { S_road_net_Junction__3b3dd5c3 * * p_24; S_road_net_Junction__a_n * *o_24; };
 #else
-struct c_mesh_reduce_995 { S_road_net_Junction__bf35d3f0 * * p_24; S_road_net_Junction__323e33c5 * *o_24; };
+struct c_mesh_reduce_996 { S_road_net_Junction__bf35d3f0 * * p_24; S_road_net_Junction__323e33c5 * *o_24; };
 #endif
-static void w_mesh_reduce_912(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_995 *c = c_;
+static void w_mesh_reduce_913(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_996 *c = c_;
 #if __SIZEOF_POINTER__ == 8
 S_road_net_Junction__3b3dd5c3 * * p_24 = c->p_24; S_road_net_Junction__a_n * *o_24 = c->o_24;
 S_road_net_Junction__3b3dd5c3 * v24;
@@ -9113,12 +9113,12 @@ o_24[i_24] = t_25;
 }
 }
 #if __SIZEOF_POINTER__ == 8
-struct c_mesh_reduce_996 { S_road_net_Cut__c93978c2_2 * * p_26; S_road_net_Cut__c93978c2 * *o_26; };
+struct c_mesh_reduce_997 { S_road_net_Cut__c93978c2_2 * * p_26; S_road_net_Cut__c93978c2 * *o_26; };
 #else
-struct c_mesh_reduce_996 { S_road_net_Cut__c61d47d1_2 * * p_26; S_road_net_Cut__c61d47d1 * *o_26; };
+struct c_mesh_reduce_997 { S_road_net_Cut__c61d47d1_2 * * p_26; S_road_net_Cut__c61d47d1 * *o_26; };
 #endif
-static void w_mesh_reduce_913(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_996 *c = c_;
+static void w_mesh_reduce_914(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_997 *c = c_;
 #if __SIZEOF_POINTER__ == 8
 S_road_net_Cut__c93978c2_2 * * p_26 = c->p_26; S_road_net_Cut__c93978c2 * *o_26 = c->o_26;
 S_road_net_Cut__c93978c2_2 * v25;
@@ -9142,12 +9142,12 @@ o_26[i_26] = t_30;
 }
 }
 #if __SIZEOF_POINTER__ == 8
-struct c_mesh_reduce_997 { S_road_net_Junction__9e38ae41 * * p_31; S_road_net_Junction__a_n * *o_31; };
+struct c_mesh_reduce_998 { S_road_net_Junction__9e38ae41 * * p_31; S_road_net_Junction__a_n * *o_31; };
 #else
-struct c_mesh_reduce_997 { S_road_net_Junction__aa1bd2d6 * * p_31; S_road_net_Junction__323e33c5 * *o_31; };
+struct c_mesh_reduce_998 { S_road_net_Junction__aa1bd2d6 * * p_31; S_road_net_Junction__323e33c5 * *o_31; };
 #endif
-static void w_mesh_reduce_914(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_997 *c = c_;
+static void w_mesh_reduce_915(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_998 *c = c_;
 #if __SIZEOF_POINTER__ == 8
 S_road_net_Junction__9e38ae41 * * p_31 = c->p_31; S_road_net_Junction__a_n * *o_31 = c->o_31;
 S_road_net_Junction__9e38ae41 * v24;
@@ -9166,12 +9166,12 @@ o_31[i_31] = t_32;
 }
 }
 #if __SIZEOF_POINTER__ == 8
-struct c_mesh_reduce_998 { S_road_net_Cut__c93978c2_3 * * p_33; S_road_net_Cut__c93978c2 * *o_33; };
+struct c_mesh_reduce_999 { S_road_net_Cut__c93978c2_3 * * p_33; S_road_net_Cut__c93978c2 * *o_33; };
 #else
-struct c_mesh_reduce_998 { S_road_net_Cut__c61d47d1_3 * * p_33; S_road_net_Cut__c61d47d1 * *o_33; };
+struct c_mesh_reduce_999 { S_road_net_Cut__c61d47d1_3 * * p_33; S_road_net_Cut__c61d47d1 * *o_33; };
 #endif
-static void w_mesh_reduce_915(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_998 *c = c_;
+static void w_mesh_reduce_916(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_999 *c = c_;
 #if __SIZEOF_POINTER__ == 8
 S_road_net_Cut__c93978c2_3 * * p_33 = c->p_33; S_road_net_Cut__c93978c2 * *o_33 = c->o_33;
 S_road_net_Cut__c93978c2_3 * v25;
@@ -9194,9 +9194,9 @@ t_37->f1 = t_36;
 o_33[i_33] = t_37;
 }
 }
-struct c_mesh_reduce_999 { S_road_net_Bay__05ced8ec * p_38; S_road_net_Bay__05ced8ec *o_38; uint8_t v20; };
-static void w_mesh_reduce_916(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_999 *c = c_;
+struct c_mesh_reduce_1000 { S_road_net_Bay__05ced8ec * p_38; S_road_net_Bay__05ced8ec *o_38; uint8_t v20; };
+static void w_mesh_reduce_917(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1000 *c = c_;
 S_road_net_Bay__05ced8ec * p_38 = c->p_38; S_road_net_Bay__05ced8ec *o_38 = c->o_38;
 uint8_t v20 = c->v20;
 S_road_net_Bay__05ced8ec v21;
@@ -9208,9 +9208,9 @@ o_38[k_38] = v21; k_38 += (t_39 == v20);
 }
 *acc = k_38 - base;
 }
-struct c_mesh_reduce_1000 { S_road_net_Bay__2122c0de * p_40; S_road_net_Bay__2122c0de *o_40; uint8_t v20; };
-static void w_mesh_reduce_917(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1000 *c = c_;
+struct c_mesh_reduce_1001 { S_road_net_Bay__2122c0de * p_40; S_road_net_Bay__2122c0de *o_40; uint8_t v20; };
+static void w_mesh_reduce_918(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1001 *c = c_;
 S_road_net_Bay__2122c0de * p_40 = c->p_40; S_road_net_Bay__2122c0de *o_40 = c->o_40;
 uint8_t v20 = c->v20;
 S_road_net_Bay__2122c0de v21;
@@ -9222,9 +9222,9 @@ o_40[k_40] = v21; k_40 += (t_41 == v20);
 }
 *acc = k_40 - base;
 }
-struct c_mesh_reduce_1052 { S_road_net_Node__65765e52 * * p_47; tn_arr * *o_47; };
-static void w_mesh_reduce_967(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1052 *c = c_;
+struct c_mesh_reduce_1053 { S_road_net_Node__65765e52 * * p_47; tn_arr * *o_47; };
+static void w_mesh_reduce_968(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1053 *c = c_;
 S_road_net_Node__65765e52 * * p_47 = c->p_47; tn_arr * *o_47 = c->o_47;
 S_road_net_Node__65765e52 * v2;
 for (int64_t i_47 = lo; i_47 < hi; i_47++) {
@@ -9238,12 +9238,12 @@ o_47[i_47] = t_48;
 }
 }
 #if __SIZEOF_POINTER__ == 8
-struct c_mesh_reduce_1054 { S_road_net__Arm__b339e3c7 * * p_52; tn_u8 *o_52; S_road_net_Net__fe_n * v0; };
+struct c_mesh_reduce_1055 { S_road_net__Arm__b339e3c7 * * p_52; tn_u8 *o_52; S_road_net_Net__fe_n * v0; };
 #else
-struct c_mesh_reduce_1054 { S_road_net__Arm__b339e3c7 * * p_52; tn_u8 *o_52; S_road_net_Net__17f_n * v0; };
+struct c_mesh_reduce_1055 { S_road_net__Arm__b339e3c7 * * p_52; tn_u8 *o_52; S_road_net_Net__17f_n * v0; };
 #endif
-static void w_mesh_reduce_969(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1054 *c = c_;
+static void w_mesh_reduce_970(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1055 *c = c_;
 S_road_net__Arm__b339e3c7 * * p_52 = c->p_52; tn_u8 *o_52 = c->o_52;
 #if __SIZEOF_POINTER__ == 8
 S_road_net_Net__fe_n * v0 = c->v0;
@@ -9258,9 +9258,9 @@ int32_t t_54 = t_53.f0;
 if ((t_54 >= 0)) { *acc = 1; return; }
 }
 }
-struct c_mesh_reduce_1055 { S_road_net__Arm__b339e3c7 * * p_55; int64_t *o_55; };
-static void w_mesh_reduce_970(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1055 *c = c_;
+struct c_mesh_reduce_1056 { S_road_net__Arm__b339e3c7 * * p_55; int64_t *o_55; };
+static void w_mesh_reduce_971(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1056 *c = c_;
 S_road_net__Arm__b339e3c7 * * p_55 = c->p_55; int64_t *o_55 = c->o_55;
 S_road_net__Arm__b339e3c7 * v7;
 int64_t t_55 = *acc;
@@ -9284,9 +9284,9 @@ t_55 += t_56;
 }
 *acc = t_55;
 }
-struct c_mesh_reduce_1056 { S_road_net__Arm__b339e3c7 * * p_59; int32_t *o_59; };
-static void w_mesh_reduce_971(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1056 *c = c_;
+struct c_mesh_reduce_1057 { S_road_net__Arm__b339e3c7 * * p_59; int32_t *o_59; };
+static void w_mesh_reduce_972(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1057 *c = c_;
 S_road_net__Arm__b339e3c7 * * p_59 = c->p_59; int32_t *o_59 = c->o_59;
 S_road_net__Arm__b339e3c7 * v9;
 for (int64_t i_59 = lo; i_59 < hi; i_59++) {
@@ -9295,9 +9295,9 @@ int32_t t_60 = v9->f0;
 o_59[i_59] = t_60;
 }
 }
-struct c_mesh_reduce_1057 { S_road_net__Arm__b339e3c7 * * p_61; int32_t *o_61; };
-static void w_mesh_reduce_972(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1057 *c = c_;
+struct c_mesh_reduce_1058 { S_road_net__Arm__b339e3c7 * * p_61; int32_t *o_61; };
+static void w_mesh_reduce_973(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1058 *c = c_;
 S_road_net__Arm__b339e3c7 * * p_61 = c->p_61; int32_t *o_61 = c->o_61;
 S_road_net__Arm__b339e3c7 * v10;
 for (int64_t i_61 = lo; i_61 < hi; i_61++) {
@@ -9306,9 +9306,9 @@ int32_t t_62 = v10->f1;
 o_61[i_61] = t_62;
 }
 }
-struct c_mesh_reduce_1059 { S_road_net_Node__43ff5edf * * p_64; tn_arr * *o_64; };
-static void w_mesh_reduce_974(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1059 *c = c_;
+struct c_mesh_reduce_1060 { S_road_net_Node__43ff5edf * * p_64; tn_arr * *o_64; };
+static void w_mesh_reduce_975(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1060 *c = c_;
 S_road_net_Node__43ff5edf * * p_64 = c->p_64; tn_arr * *o_64 = c->o_64;
 S_road_net_Node__43ff5edf * v2;
 for (int64_t i_64 = lo; i_64 < hi; i_64++) {
@@ -9322,12 +9322,12 @@ o_64[i_64] = t_65;
 }
 }
 #if __SIZEOF_POINTER__ == 8
-struct c_mesh_reduce_1061 { S_road_net__Arm__634de_n * * p_69; tn_u8 *o_69; S_road_net_Net__4967c5ba * v0; };
+struct c_mesh_reduce_1062 { S_road_net__Arm__634de_n * * p_69; tn_u8 *o_69; S_road_net_Net__4967c5ba * v0; };
 #else
-struct c_mesh_reduce_1061 { S_road_net__Arm__634de_n * * p_69; tn_u8 *o_69; S_road_net_Net__8317500e * v0; };
+struct c_mesh_reduce_1062 { S_road_net__Arm__634de_n * * p_69; tn_u8 *o_69; S_road_net_Net__8317500e * v0; };
 #endif
-static void w_mesh_reduce_976(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1061 *c = c_;
+static void w_mesh_reduce_977(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1062 *c = c_;
 S_road_net__Arm__634de_n * * p_69 = c->p_69; tn_u8 *o_69 = c->o_69;
 #if __SIZEOF_POINTER__ == 8
 S_road_net_Net__4967c5ba * v0 = c->v0;
@@ -9342,9 +9342,9 @@ int32_t t_71 = t_70.f0;
 if ((t_71 >= 0)) { *acc = 1; return; }
 }
 }
-struct c_mesh_reduce_1062 { S_road_net__Arm__634de_n * * p_72; int64_t *o_72; };
-static void w_mesh_reduce_977(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1062 *c = c_;
+struct c_mesh_reduce_1063 { S_road_net__Arm__634de_n * * p_72; int64_t *o_72; };
+static void w_mesh_reduce_978(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1063 *c = c_;
 S_road_net__Arm__634de_n * * p_72 = c->p_72; int64_t *o_72 = c->o_72;
 S_road_net__Arm__634de_n * v7;
 int64_t t_72 = *acc;
@@ -9368,9 +9368,9 @@ t_72 += t_73;
 }
 *acc = t_72;
 }
-struct c_mesh_reduce_1063 { S_road_net__Arm__634de_n * * p_76; int32_t *o_76; };
-static void w_mesh_reduce_978(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1063 *c = c_;
+struct c_mesh_reduce_1064 { S_road_net__Arm__634de_n * * p_76; int32_t *o_76; };
+static void w_mesh_reduce_979(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1064 *c = c_;
 S_road_net__Arm__634de_n * * p_76 = c->p_76; int32_t *o_76 = c->o_76;
 S_road_net__Arm__634de_n * v9;
 for (int64_t i_76 = lo; i_76 < hi; i_76++) {
@@ -9379,9 +9379,9 @@ int32_t t_77 = v9->f0;
 o_76[i_76] = t_77;
 }
 }
-struct c_mesh_reduce_1064 { S_road_net__Arm__634de_n * * p_78; int32_t *o_78; };
-static void w_mesh_reduce_979(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1064 *c = c_;
+struct c_mesh_reduce_1065 { S_road_net__Arm__634de_n * * p_78; int32_t *o_78; };
+static void w_mesh_reduce_980(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1065 *c = c_;
 S_road_net__Arm__634de_n * * p_78 = c->p_78; int32_t *o_78 = c->o_78;
 S_road_net__Arm__634de_n * v10;
 for (int64_t i_78 = lo; i_78 < hi; i_78++) {
@@ -9390,9 +9390,9 @@ int32_t t_79 = v10->f1;
 o_78[i_78] = t_79;
 }
 }
-struct c_mesh_reduce_1066 { S_road_net_Sample__cf19684d * * p_81; S_road_net_Sample__397546e6 *o_81; };
-static void w_mesh_reduce_981(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1066 *c = c_;
+struct c_mesh_reduce_1067 { S_road_net_Sample__cf19684d * * p_81; S_road_net_Sample__397546e6 *o_81; };
+static void w_mesh_reduce_982(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1067 *c = c_;
 S_road_net_Sample__cf19684d * * p_81 = c->p_81; S_road_net_Sample__397546e6 *o_81 = c->o_81;
 S_road_net_Sample__cf19684d * v5;
 for (int64_t i_81 = lo; i_81 < hi; i_81++) {
@@ -9410,9 +9410,9 @@ float t_91 = f__f_real_Fix_(t_90);
 o_81[i_81] = ((S_road_net_Sample__397546e6){ .f0 = t_83, .f1 = t_85, .f2 = t_87, .f3 = t_89, .f4 = t_91 });
 }
 }
-struct c_mesh_reduce_1067 { S_real_Fix * p_92; float *o_92; };
-static void w_mesh_reduce_982(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1067 *c = c_;
+struct c_mesh_reduce_1068 { S_real_Fix * p_92; float *o_92; };
+static void w_mesh_reduce_983(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1068 *c = c_;
 S_real_Fix * p_92 = c->p_92; float *o_92 = c->o_92;
 S_real_Fix v6;
 for (int64_t i_92 = lo; i_92 < hi; i_92++) {
@@ -9421,9 +9421,9 @@ float t_93 = f__f_real_Fix_(v6);
 o_92[i_92] = t_93;
 }
 }
-struct c_mesh_reduce_1068 { S_road_net_Span__be0b75a3 * * p_94; S_road_net_Span__e3c99fa1 *o_94; };
-static void w_mesh_reduce_983(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1068 *c = c_;
+struct c_mesh_reduce_1069 { S_road_net_Span__be0b75a3 * * p_94; S_road_net_Span__e3c99fa1 *o_94; };
+static void w_mesh_reduce_984(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1069 *c = c_;
 S_road_net_Span__be0b75a3 * * p_94 = c->p_94; S_road_net_Span__e3c99fa1 *o_94 = c->o_94;
 S_road_net_Span__be0b75a3 * v7;
 for (int64_t i_94 = lo; i_94 < hi; i_94++) {
@@ -9436,9 +9436,9 @@ uint8_t t_99 = v7->f2;
 o_94[i_94] = ((S_road_net_Span__e3c99fa1){ .f0 = t_96, .f1 = t_98, .f2 = t_99 });
 }
 }
-struct c_mesh_reduce_1069 { S_road_net_PlacedBay__9eb4e1ae * p_100; S_road_net_PlacedBay__7fa436a7 *o_100; };
-static void w_mesh_reduce_984(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1069 *c = c_;
+struct c_mesh_reduce_1070 { S_road_net_PlacedBay__9eb4e1ae * p_100; S_road_net_PlacedBay__7fa436a7 *o_100; };
+static void w_mesh_reduce_985(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1070 *c = c_;
 S_road_net_PlacedBay__9eb4e1ae * p_100 = c->p_100; S_road_net_PlacedBay__7fa436a7 *o_100 = c->o_100;
 S_road_net_PlacedBay__9eb4e1ae v8;
 for (int64_t i_100 = lo; i_100 < hi; i_100++) {
@@ -9447,9 +9447,9 @@ S_road_net_PlacedBay__7fa436a7 t_101 = f__bay_real_Fix__road_model(v8);
 o_100[i_100] = t_101;
 }
 }
-struct c_mesh_reduce_1070 { S_road_net_PlacedEntrance__ea64ffe5 * p_102; S_road_net_PlacedEntrance__8f47e_n *o_102; };
-static void w_mesh_reduce_985(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1070 *c = c_;
+struct c_mesh_reduce_1071 { S_road_net_PlacedEntrance__ea64ffe5 * p_102; S_road_net_PlacedEntrance__8f47e_n *o_102; };
+static void w_mesh_reduce_986(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1071 *c = c_;
 S_road_net_PlacedEntrance__ea64ffe5 * p_102 = c->p_102; S_road_net_PlacedEntrance__8f47e_n *o_102 = c->o_102;
 S_road_net_PlacedEntrance__ea64ffe5 v9;
 for (int64_t i_102 = lo; i_102 < hi; i_102++) {
@@ -9466,9 +9466,9 @@ int32_t t_111 = v9.f4;
 o_102[i_102] = ((S_road_net_PlacedEntrance__8f47e_n){ .f0 = t_104, .f1 = t_106, .f2 = t_108, .f3 = t_110, .f4 = t_111 });
 }
 }
-struct c_mesh_reduce_1071 { S_real_Fix * p_112; float *o_112; };
-static void w_mesh_reduce_986(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1071 *c = c_;
+struct c_mesh_reduce_1072 { S_real_Fix * p_112; float *o_112; };
+static void w_mesh_reduce_987(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1072 *c = c_;
 S_real_Fix * p_112 = c->p_112; float *o_112 = c->o_112;
 S_real_Fix v10;
 for (int64_t i_112 = lo; i_112 < hi; i_112++) {
@@ -9478,12 +9478,12 @@ o_112[i_112] = t_113;
 }
 }
 #if __SIZEOF_POINTER__ == 8
-struct c_mesh_reduce_1072 { S_road_net_Corner__97be259f_2 * * p_114; S_road_net_Corner__97be259f * *o_114; };
+struct c_mesh_reduce_1073 { S_road_net_Corner__97be259f_2 * * p_114; S_road_net_Corner__97be259f * *o_114; };
 #else
-struct c_mesh_reduce_1072 { S_road_net_Corner__1a0c7dc2_2 * * p_114; S_road_net_Corner__1a0c7dc2 * *o_114; };
+struct c_mesh_reduce_1073 { S_road_net_Corner__1a0c7dc2_2 * * p_114; S_road_net_Corner__1a0c7dc2 * *o_114; };
 #endif
-static void w_mesh_reduce_987(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1072 *c = c_;
+static void w_mesh_reduce_988(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1073 *c = c_;
 #if __SIZEOF_POINTER__ == 8
 S_road_net_Corner__97be259f_2 * * p_114 = c->p_114; S_road_net_Corner__97be259f * *o_114 = c->o_114;
 S_road_net_Corner__97be259f_2 * v1;
@@ -9508,9 +9508,9 @@ t_119->f2 = t_118;
 o_114[i_114] = t_119;
 }
 }
-struct c_mesh_reduce_1073 { S_real_Flat__8bf_n * p_120; S_real_Flat__251bbf2c *o_120; };
-static void w_mesh_reduce_988(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1073 *c = c_;
+struct c_mesh_reduce_1074 { S_real_Flat__8bf_n * p_120; S_real_Flat__251bbf2c *o_120; };
+static void w_mesh_reduce_989(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1074 *c = c_;
 S_real_Flat__8bf_n * p_120 = c->p_120; S_real_Flat__251bbf2c *o_120 = c->o_120;
 S_real_Flat__8bf_n v1;
 for (int64_t i_120 = lo; i_120 < hi; i_120++) {
@@ -9519,9 +9519,9 @@ S_real_Flat__251bbf2c t_121 = f__flat_real_Fix__road_model(v1);
 o_120[i_120] = t_121;
 }
 }
-struct c_mesh_reduce_1074 { S_road_net_Sample__0d9d289c * * p_122; S_road_net_Sample__397546e6 *o_122; };
-static void w_mesh_reduce_989(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1074 *c = c_;
+struct c_mesh_reduce_1075 { S_road_net_Sample__0d9d289c * * p_122; S_road_net_Sample__397546e6 *o_122; };
+static void w_mesh_reduce_990(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1075 *c = c_;
 S_road_net_Sample__0d9d289c * * p_122 = c->p_122; S_road_net_Sample__397546e6 *o_122 = c->o_122;
 S_road_net_Sample__0d9d289c * v5;
 for (int64_t i_122 = lo; i_122 < hi; i_122++) {
@@ -9539,9 +9539,9 @@ float t_132 = f__f_real_Float_(t_131);
 o_122[i_122] = ((S_road_net_Sample__397546e6){ .f0 = t_124, .f1 = t_126, .f2 = t_128, .f3 = t_130, .f4 = t_132 });
 }
 }
-struct c_mesh_reduce_1075 { S_real_Float * p_133; float *o_133; };
-static void w_mesh_reduce_990(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1075 *c = c_;
+struct c_mesh_reduce_1076 { S_real_Float * p_133; float *o_133; };
+static void w_mesh_reduce_991(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1076 *c = c_;
 S_real_Float * p_133 = c->p_133; float *o_133 = c->o_133;
 S_real_Float v6;
 for (int64_t i_133 = lo; i_133 < hi; i_133++) {
@@ -9550,9 +9550,9 @@ float t_134 = f__f_real_Float_(v6);
 o_133[i_133] = t_134;
 }
 }
-struct c_mesh_reduce_1076 { S_road_net_Span__e725ee4a * * p_135; S_road_net_Span__e3c99fa1 *o_135; };
-static void w_mesh_reduce_991(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1076 *c = c_;
+struct c_mesh_reduce_1077 { S_road_net_Span__e725ee4a * * p_135; S_road_net_Span__e3c99fa1 *o_135; };
+static void w_mesh_reduce_992(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1077 *c = c_;
 S_road_net_Span__e725ee4a * * p_135 = c->p_135; S_road_net_Span__e3c99fa1 *o_135 = c->o_135;
 S_road_net_Span__e725ee4a * v7;
 for (int64_t i_135 = lo; i_135 < hi; i_135++) {
@@ -9565,9 +9565,9 @@ uint8_t t_140 = v7->f2;
 o_135[i_135] = ((S_road_net_Span__e3c99fa1){ .f0 = t_137, .f1 = t_139, .f2 = t_140 });
 }
 }
-struct c_mesh_reduce_1077 { S_road_net_PlacedBay__14123d3f * p_141; S_road_net_PlacedBay__7fa436a7 *o_141; };
-static void w_mesh_reduce_992(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1077 *c = c_;
+struct c_mesh_reduce_1078 { S_road_net_PlacedBay__14123d3f * p_141; S_road_net_PlacedBay__7fa436a7 *o_141; };
+static void w_mesh_reduce_993(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1078 *c = c_;
 S_road_net_PlacedBay__14123d3f * p_141 = c->p_141; S_road_net_PlacedBay__7fa436a7 *o_141 = c->o_141;
 S_road_net_PlacedBay__14123d3f v8;
 for (int64_t i_141 = lo; i_141 < hi; i_141++) {
@@ -9576,9 +9576,9 @@ S_road_net_PlacedBay__7fa436a7 t_142 = f__bay_real_Float__road_model(v8);
 o_141[i_141] = t_142;
 }
 }
-struct c_mesh_reduce_1078 { S_road_net_PlacedEntrance_n * p_143; S_road_net_PlacedEntrance__8f47e_n *o_143; };
-static void w_mesh_reduce_993(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1078 *c = c_;
+struct c_mesh_reduce_1079 { S_road_net_PlacedEntrance_n * p_143; S_road_net_PlacedEntrance__8f47e_n *o_143; };
+static void w_mesh_reduce_994(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1079 *c = c_;
 S_road_net_PlacedEntrance_n * p_143 = c->p_143; S_road_net_PlacedEntrance__8f47e_n *o_143 = c->o_143;
 S_road_net_PlacedEntrance_n v9;
 for (int64_t i_143 = lo; i_143 < hi; i_143++) {
@@ -9595,9 +9595,9 @@ int32_t t_152 = v9.f4;
 o_143[i_143] = ((S_road_net_PlacedEntrance__8f47e_n){ .f0 = t_145, .f1 = t_147, .f2 = t_149, .f3 = t_151, .f4 = t_152 });
 }
 }
-struct c_mesh_reduce_1079 { S_real_Float * p_153; float *o_153; };
-static void w_mesh_reduce_994(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1079 *c = c_;
+struct c_mesh_reduce_1080 { S_real_Float * p_153; float *o_153; };
+static void w_mesh_reduce_995(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1080 *c = c_;
 S_real_Float * p_153 = c->p_153; float *o_153 = c->o_153;
 S_real_Float v10;
 for (int64_t i_153 = lo; i_153 < hi; i_153++) {
@@ -9607,12 +9607,12 @@ o_153[i_153] = t_154;
 }
 }
 #if __SIZEOF_POINTER__ == 8
-struct c_mesh_reduce_1080 { S_road_net_Corner__97be259f_3 * * p_155; S_road_net_Corner__97be259f * *o_155; };
+struct c_mesh_reduce_1081 { S_road_net_Corner__97be259f_3 * * p_155; S_road_net_Corner__97be259f * *o_155; };
 #else
-struct c_mesh_reduce_1080 { S_road_net_Corner__1a0c7dc2_3 * * p_155; S_road_net_Corner__1a0c7dc2 * *o_155; };
+struct c_mesh_reduce_1081 { S_road_net_Corner__1a0c7dc2_3 * * p_155; S_road_net_Corner__1a0c7dc2 * *o_155; };
 #endif
-static void w_mesh_reduce_995(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1080 *c = c_;
+static void w_mesh_reduce_996(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1081 *c = c_;
 #if __SIZEOF_POINTER__ == 8
 S_road_net_Corner__97be259f_3 * * p_155 = c->p_155; S_road_net_Corner__97be259f * *o_155 = c->o_155;
 S_road_net_Corner__97be259f_3 * v1;
@@ -9637,9 +9637,9 @@ t_160->f2 = t_159;
 o_155[i_155] = t_160;
 }
 }
-struct c_mesh_reduce_1081 { S_real_Flat__5f2961e7 * p_161; S_real_Flat__251bbf2c *o_161; };
-static void w_mesh_reduce_996(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1081 *c = c_;
+struct c_mesh_reduce_1082 { S_real_Flat__5f2961e7 * p_161; S_real_Flat__251bbf2c *o_161; };
+static void w_mesh_reduce_997(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1082 *c = c_;
 S_real_Flat__5f2961e7 * p_161 = c->p_161; S_real_Flat__251bbf2c *o_161 = c->o_161;
 S_real_Flat__5f2961e7 v1;
 for (int64_t i_161 = lo; i_161 < hi; i_161++) {
@@ -9648,9 +9648,9 @@ S_real_Flat__251bbf2c t_162 = f__flat_real_Float__road_model(v1);
 o_161[i_161] = t_162;
 }
 }
-struct c_mesh_reduce_1082 { S_road_types_Lane__120cdc83_2 * p_163; S_json_tree_Tree * *o_163; };
-static void w_mesh_reduce_997(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1082 *c = c_;
+struct c_mesh_reduce_1083 { S_road_types_Lane__120cdc83_2 * p_163; S_json_tree_Tree * *o_163; };
+static void w_mesh_reduce_998(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1083 *c = c_;
 S_road_types_Lane__120cdc83_2 * p_163 = c->p_163; S_json_tree_Tree * *o_163 = c->o_163;
 S_road_types_Lane__120cdc83_2 v1;
 for (int64_t i_163 = lo; i_163 < hi; i_163++) {
@@ -9680,9 +9680,9 @@ S_json_tree_Tree * t_173 = f_object_json_tree(t_166, t_172);
 o_163[i_163] = t_173;
 }
 }
-struct c_mesh_reduce_1083 { S_road_types_Lane__5d9ce76c_2 * p_174; S_json_tree_Tree * *o_174; };
-static void w_mesh_reduce_998(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1083 *c = c_;
+struct c_mesh_reduce_1084 { S_road_types_Lane__5d9ce76c_2 * p_174; S_json_tree_Tree * *o_174; };
+static void w_mesh_reduce_999(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1084 *c = c_;
 S_road_types_Lane__5d9ce76c_2 * p_174 = c->p_174; S_json_tree_Tree * *o_174 = c->o_174;
 S_road_types_Lane__5d9ce76c_2 v1;
 for (int64_t i_174 = lo; i_174 < hi; i_174++) {
@@ -9712,9 +9712,9 @@ S_json_tree_Tree * t_184 = f_object_json_tree(t_177, t_183);
 o_174[i_174] = t_184;
 }
 }
-struct c_mesh_reduce_1084 { S_road_net_Lane__120cdc83 * p_185; tn_u8 *o_185; };
-static void w_mesh_reduce_999(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1084 *c = c_;
+struct c_mesh_reduce_1085 { S_road_net_Lane__120cdc83 * p_185; tn_u8 *o_185; };
+static void w_mesh_reduce_1000(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1085 *c = c_;
 S_road_net_Lane__120cdc83 * p_185 = c->p_185; tn_u8 *o_185 = c->o_185;
 S_road_net_Lane__120cdc83 v1;
 for (int64_t i_185 = lo; i_185 < hi; i_185++) {
@@ -9723,9 +9723,9 @@ uint8_t t_186 = f_for_cars_real_Fix_(v1);
 if (t_186) { *acc = 1; return; }
 }
 }
-struct c_mesh_reduce_1085 { S_road_net_Lane__120cdc83 * p_187; tn_u8 *o_187; };
-static void w_mesh_reduce_1000(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1085 *c = c_;
+struct c_mesh_reduce_1086 { S_road_net_Lane__120cdc83 * p_187; tn_u8 *o_187; };
+static void w_mesh_reduce_1001(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1086 *c = c_;
 S_road_net_Lane__120cdc83 * p_187 = c->p_187; tn_u8 *o_187 = c->o_187;
 S_road_net_Lane__120cdc83 v2;
 for (int64_t i_187 = lo; i_187 < hi; i_187++) {
@@ -9734,9 +9734,9 @@ uint8_t t_188 = f_for_cars_real_Fix_(v2);
 if (t_188) { *acc = 1; return; }
 }
 }
-struct c_mesh_reduce_1086 { S_road_net_Lane__5d9ce76c * p_189; tn_u8 *o_189; };
-static void w_mesh_reduce_1001(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1086 *c = c_;
+struct c_mesh_reduce_1087 { S_road_net_Lane__5d9ce76c * p_189; tn_u8 *o_189; };
+static void w_mesh_reduce_1002(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1087 *c = c_;
 S_road_net_Lane__5d9ce76c * p_189 = c->p_189; tn_u8 *o_189 = c->o_189;
 S_road_net_Lane__5d9ce76c v1;
 for (int64_t i_189 = lo; i_189 < hi; i_189++) {
@@ -9745,9 +9745,9 @@ uint8_t t_190 = f_for_cars_real_Float_(v1);
 if (t_190) { *acc = 1; return; }
 }
 }
-struct c_mesh_reduce_1087 { S_road_net_Lane__5d9ce76c * p_191; tn_u8 *o_191; };
-static void w_mesh_reduce_1002(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1087 *c = c_;
+struct c_mesh_reduce_1088 { S_road_net_Lane__5d9ce76c * p_191; tn_u8 *o_191; };
+static void w_mesh_reduce_1003(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1088 *c = c_;
 S_road_net_Lane__5d9ce76c * p_191 = c->p_191; tn_u8 *o_191 = c->o_191;
 S_road_net_Lane__5d9ce76c v2;
 for (int64_t i_191 = lo; i_191 < hi; i_191++) {
@@ -9756,9 +9756,9 @@ uint8_t t_192 = f_for_cars_real_Float_(v2);
 if (t_192) { *acc = 1; return; }
 }
 }
-struct c_mesh_reduce_1088 { S_road_edit_Point__c5986f62 * p_193; S_road_edit_Point__c5986f62 *o_193; };
-static void w_mesh_reduce_1003(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1088 *c = c_;
+struct c_mesh_reduce_1089 { S_road_edit_Point__c5986f62 * p_193; S_road_edit_Point__c5986f62 *o_193; };
+static void w_mesh_reduce_1004(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1089 *c = c_;
 S_road_edit_Point__c5986f62 * p_193 = c->p_193; S_road_edit_Point__c5986f62 *o_193 = c->o_193;
 S_road_edit_Point__c5986f62 v4;
 for (int64_t i_193 = lo; i_193 < hi; i_193++) {
@@ -9767,12 +9767,12 @@ o_193[i_193] = v4;
 }
 }
 #if __SIZEOF_POINTER__ == 8
-struct c_mesh_reduce_1089 { S_road_net_Edge__cd92310c * * p_194; S_road_net_Edge__cd92310c * *o_194; int32_t v6; };
+struct c_mesh_reduce_1090 { S_road_net_Edge__cd92310c * * p_194; S_road_net_Edge__cd92310c * *o_194; int32_t v6; };
 #else
-struct c_mesh_reduce_1089 { S_road_net_Edge__561eab95 * * p_194; S_road_net_Edge__561eab95 * *o_194; int32_t v6; };
+struct c_mesh_reduce_1090 { S_road_net_Edge__561eab95 * * p_194; S_road_net_Edge__561eab95 * *o_194; int32_t v6; };
 #endif
-static void w_mesh_reduce_1004(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1089 *c = c_;
+static void w_mesh_reduce_1005(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1090 *c = c_;
 #if __SIZEOF_POINTER__ == 8
 S_road_net_Edge__cd92310c * * p_194 = c->p_194; S_road_net_Edge__cd92310c * *o_194 = c->o_194;
 #else
@@ -9797,9 +9797,9 @@ o_194[k_194] = v7; k_194 += t_196;
 }
 *acc = k_194 - base;
 }
-struct c_mesh_reduce_1090 { S_road_edit_Point__effb0bcc * p_198; S_road_edit_Point__effb0bcc *o_198; };
-static void w_mesh_reduce_1005(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1090 *c = c_;
+struct c_mesh_reduce_1091 { S_road_edit_Point__effb0bcc * p_198; S_road_edit_Point__effb0bcc *o_198; };
+static void w_mesh_reduce_1006(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1091 *c = c_;
 S_road_edit_Point__effb0bcc * p_198 = c->p_198; S_road_edit_Point__effb0bcc *o_198 = c->o_198;
 S_road_edit_Point__effb0bcc v4;
 for (int64_t i_198 = lo; i_198 < hi; i_198++) {
@@ -9808,12 +9808,12 @@ o_198[i_198] = v4;
 }
 }
 #if __SIZEOF_POINTER__ == 8
-struct c_mesh_reduce_1091 { S_road_net_Edge__2ba9aa42 * * p_199; S_road_net_Edge__2ba9aa42 * *o_199; int32_t v6; };
+struct c_mesh_reduce_1092 { S_road_net_Edge__2ba9aa42 * * p_199; S_road_net_Edge__2ba9aa42 * *o_199; int32_t v6; };
 #else
-struct c_mesh_reduce_1091 { S_road_net_Edge_n * * p_199; S_road_net_Edge_n * *o_199; int32_t v6; };
+struct c_mesh_reduce_1092 { S_road_net_Edge_n * * p_199; S_road_net_Edge_n * *o_199; int32_t v6; };
 #endif
-static void w_mesh_reduce_1006(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1091 *c = c_;
+static void w_mesh_reduce_1007(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1092 *c = c_;
 #if __SIZEOF_POINTER__ == 8
 S_road_net_Edge__2ba9aa42 * * p_199 = c->p_199; S_road_net_Edge__2ba9aa42 * *o_199 = c->o_199;
 #else
@@ -9838,9 +9838,9 @@ o_199[k_199] = v7; k_199 += t_201;
 }
 *acc = k_199 - base;
 }
-struct c_mesh_reduce_1157 { S_road_net_Lane__120cdc83 * p_93; S_road_net_Lane__d808aa42 *o_93; };
-static void w_mesh_reduce_1070(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1157 *c = c_;
+struct c_mesh_reduce_1158 { S_road_net_Lane__120cdc83 * p_93; S_road_net_Lane__d808aa42 *o_93; };
+static void w_mesh_reduce_1071(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1158 *c = c_;
 S_road_net_Lane__120cdc83 * p_93 = c->p_93; S_road_net_Lane__d808aa42 *o_93 = c->o_93;
 S_road_net_Lane__120cdc83 v1;
 for (int64_t i_93 = lo; i_93 < hi; i_93++) {
@@ -9851,9 +9851,9 @@ float t_96 = f__f_real_Fix_(t_95);
 o_93[i_93] = ((S_road_net_Lane__d808aa42){ .f0 = t_94, .f1 = t_96 });
 }
 }
-struct c_mesh_reduce_1158 { S_road_net_Gap__d03fafc2 * p_97; S_road_net_Gap__a64a_n *o_97; };
-static void w_mesh_reduce_1071(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1158 *c = c_;
+struct c_mesh_reduce_1159 { S_road_net_Gap__d03fafc2 * p_97; S_road_net_Gap__a64a_n *o_97; };
+static void w_mesh_reduce_1072(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1159 *c = c_;
 S_road_net_Gap__d03fafc2 * p_97 = c->p_97; S_road_net_Gap__a64a_n *o_97 = c->o_97;
 S_road_net_Gap__d03fafc2 v1;
 for (int64_t i_97 = lo; i_97 < hi; i_97++) {
@@ -9865,9 +9865,9 @@ float t_101 = f__f_real_Fix_(t_100);
 o_97[i_97] = ((S_road_net_Gap__a64a_n){ .f0 = t_99, .f1 = t_101 });
 }
 }
-struct c_mesh_reduce_1159 { S_road_net_Lane__5d9ce76c * p_102; S_road_net_Lane__d808aa42 *o_102; };
-static void w_mesh_reduce_1072(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1159 *c = c_;
+struct c_mesh_reduce_1160 { S_road_net_Lane__5d9ce76c * p_102; S_road_net_Lane__d808aa42 *o_102; };
+static void w_mesh_reduce_1073(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1160 *c = c_;
 S_road_net_Lane__5d9ce76c * p_102 = c->p_102; S_road_net_Lane__d808aa42 *o_102 = c->o_102;
 S_road_net_Lane__5d9ce76c v1;
 for (int64_t i_102 = lo; i_102 < hi; i_102++) {
@@ -9878,9 +9878,9 @@ float t_105 = f__f_real_Float_(t_104);
 o_102[i_102] = ((S_road_net_Lane__d808aa42){ .f0 = t_103, .f1 = t_105 });
 }
 }
-struct c_mesh_reduce_1160 { S_road_net_Gap__6f0c_n * p_106; S_road_net_Gap__a64a_n *o_106; };
-static void w_mesh_reduce_1073(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1160 *c = c_;
+struct c_mesh_reduce_1161 { S_road_net_Gap__6f0c_n * p_106; S_road_net_Gap__a64a_n *o_106; };
+static void w_mesh_reduce_1074(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1161 *c = c_;
 S_road_net_Gap__6f0c_n * p_106 = c->p_106; S_road_net_Gap__a64a_n *o_106 = c->o_106;
 S_road_net_Gap__6f0c_n v1;
 for (int64_t i_106 = lo; i_106 < hi; i_106++) {
@@ -9892,27 +9892,27 @@ float t_110 = f__f_real_Float_(t_109);
 o_106[i_106] = ((S_road_net_Gap__a64a_n){ .f0 = t_108, .f1 = t_110 });
 }
 }
-typedef struct { int64_t none; } c_mesh_reduce_1161;
-static inline uint8_t l_mesh_reduce_88(c_mesh_reduce_1161 *c, S_real_Fix v18, S_real_Fix v19) {
+typedef struct { int64_t none; } c_mesh_reduce_1162;
+static inline uint8_t l_mesh_reduce_88(c_mesh_reduce_1162 *c, S_real_Fix v18, S_real_Fix v19) {
 uint8_t t_1 = f___real_n_4(v18, v19);
 uint8_t r = t_1;
 return r;
 }
-TN_SORT_BY(s_mesh_reduce_88, S_real_Fix, c_mesh_reduce_1161, l_mesh_reduce_88)
-typedef struct { int64_t none; } c_mesh_reduce_1162;
-static inline uint8_t l_mesh_reduce_89(c_mesh_reduce_1162 *c, S_real_Float v18, S_real_Float v19) {
+TN_SORT_BY(s_mesh_reduce_88, S_real_Fix, c_mesh_reduce_1162, l_mesh_reduce_88)
+typedef struct { int64_t none; } c_mesh_reduce_1163;
+static inline uint8_t l_mesh_reduce_89(c_mesh_reduce_1163 *c, S_real_Float v18, S_real_Float v19) {
 uint8_t t_1 = f___real_n_9(v18, v19);
 uint8_t r = t_1;
 return r;
 }
-TN_SORT_BY(s_mesh_reduce_89, S_real_Float, c_mesh_reduce_1162, l_mesh_reduce_89)
+TN_SORT_BY(s_mesh_reduce_89, S_real_Float, c_mesh_reduce_1163, l_mesh_reduce_89)
 #if __SIZEOF_POINTER__ == 8
-struct c_mesh_reduce_1163 { S_road_net_Leave * p_2; int32_t *o_2; S_road_net_Net__fe_n * v2; };
+struct c_mesh_reduce_1164 { S_road_net_Leave * p_2; int32_t *o_2; S_road_net_Net__fe_n * v2; };
 #else
-struct c_mesh_reduce_1163 { S_road_net_Leave * p_2; int32_t *o_2; S_road_net_Net__17f_n * v2; };
+struct c_mesh_reduce_1164 { S_road_net_Leave * p_2; int32_t *o_2; S_road_net_Net__17f_n * v2; };
 #endif
-static void w_mesh_reduce_1074(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1163 *c = c_;
+static void w_mesh_reduce_1075(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1164 *c = c_;
 S_road_net_Leave * p_2 = c->p_2; int32_t *o_2 = c->o_2;
 #if __SIZEOF_POINTER__ == 8
 S_road_net_Net__fe_n * v2 = c->v2;
@@ -9956,9 +9956,9 @@ break;
 o_2[i_2] = t_3;
 }
 }
-struct c_mesh_reduce_1164 { tn_str * * p_15; tn_u8 *o_15; int32_t v5; int32_t v7; };
-static void w_mesh_reduce_1075(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1164 *c = c_;
+struct c_mesh_reduce_1165 { tn_str * * p_15; tn_u8 *o_15; int32_t v5; int32_t v7; };
+static void w_mesh_reduce_1076(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1165 *c = c_;
 tn_str * * p_15 = c->p_15; tn_u8 *o_15 = c->o_15;
 int32_t v5 = c->v5;
 int32_t v7 = c->v7;
@@ -9994,12 +9994,12 @@ if (t_18) { *acc = 1; return; }
 tn_release(m_15);
 }
 #if __SIZEOF_POINTER__ == 8
-struct c_mesh_reduce_1165 { S_road_net_Node__65765e52 * * p_32; S_road_net_Node__65765e52 * *o_32; S_road_net_Net__fe_n * v2; };
+struct c_mesh_reduce_1166 { S_road_net_Node__65765e52 * * p_32; S_road_net_Node__65765e52 * *o_32; S_road_net_Net__fe_n * v2; };
 #else
-struct c_mesh_reduce_1165 { S_road_net_Node__65765e52 * * p_32; S_road_net_Node__65765e52 * *o_32; S_road_net_Net__17f_n * v2; };
+struct c_mesh_reduce_1166 { S_road_net_Node__65765e52 * * p_32; S_road_net_Node__65765e52 * *o_32; S_road_net_Net__17f_n * v2; };
 #endif
-static void w_mesh_reduce_1076(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1165 *c = c_;
+static void w_mesh_reduce_1077(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1166 *c = c_;
 S_road_net_Node__65765e52 * * p_32 = c->p_32; S_road_net_Node__65765e52 * *o_32 = c->o_32;
 #if __SIZEOF_POINTER__ == 8
 S_road_net_Net__fe_n * v2 = c->v2;
@@ -10041,12 +10041,12 @@ o_32[k_32] = v6; k_32 += t_34;
 *acc = k_32 - base;
 }
 #if __SIZEOF_POINTER__ == 8
-struct c_mesh_reduce_1166 { S_road_net_Edge__cd92310c * * p_40; tn_u8 *o_40; S_road_net_Node__65765e52 * v6; };
+struct c_mesh_reduce_1167 { S_road_net_Edge__cd92310c * * p_40; tn_u8 *o_40; S_road_net_Node__65765e52 * v6; };
 #else
-struct c_mesh_reduce_1166 { S_road_net_Edge__561eab95 * * p_40; tn_u8 *o_40; S_road_net_Node__65765e52 * v6; };
+struct c_mesh_reduce_1167 { S_road_net_Edge__561eab95 * * p_40; tn_u8 *o_40; S_road_net_Node__65765e52 * v6; };
 #endif
-static void w_mesh_reduce_1077(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1166 *c = c_;
+static void w_mesh_reduce_1078(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1167 *c = c_;
 #if __SIZEOF_POINTER__ == 8
 S_road_net_Edge__cd92310c * * p_40 = c->p_40; tn_u8 *o_40 = c->o_40;
 #else
@@ -10071,9 +10071,9 @@ t_43 = (t_44 == t_45);
 if (t_43) { *acc = 1; return; }
 }
 }
-struct c_mesh_reduce_1167 { int32_t * p_46; S_real_Fix *o_46; S_real_Fix v0; };
-static void w_mesh_reduce_1078(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1167 *c = c_;
+struct c_mesh_reduce_1168 { int32_t * p_46; S_real_Fix *o_46; S_real_Fix v0; };
+static void w_mesh_reduce_1079(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1168 *c = c_;
 int32_t * p_46 = c->p_46; S_real_Fix *o_46 = c->o_46;
 S_real_Fix v0 = c->v0;
 int32_t v2;
@@ -10084,12 +10084,12 @@ o_46[i_46] = t_47;
 }
 }
 #if __SIZEOF_POINTER__ == 8
-struct c_mesh_reduce_1168 { S_road_net_Leave * p_48; int32_t *o_48; S_road_net_Net__4967c5ba * v2; };
+struct c_mesh_reduce_1169 { S_road_net_Leave * p_48; int32_t *o_48; S_road_net_Net__4967c5ba * v2; };
 #else
-struct c_mesh_reduce_1168 { S_road_net_Leave * p_48; int32_t *o_48; S_road_net_Net__8317500e * v2; };
+struct c_mesh_reduce_1169 { S_road_net_Leave * p_48; int32_t *o_48; S_road_net_Net__8317500e * v2; };
 #endif
-static void w_mesh_reduce_1079(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1168 *c = c_;
+static void w_mesh_reduce_1080(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1169 *c = c_;
 S_road_net_Leave * p_48 = c->p_48; int32_t *o_48 = c->o_48;
 #if __SIZEOF_POINTER__ == 8
 S_road_net_Net__4967c5ba * v2 = c->v2;
@@ -10133,9 +10133,9 @@ break;
 o_48[i_48] = t_49;
 }
 }
-struct c_mesh_reduce_1169 { tn_str * * p_61; tn_u8 *o_61; int32_t v5; int32_t v7; };
-static void w_mesh_reduce_1080(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1169 *c = c_;
+struct c_mesh_reduce_1170 { tn_str * * p_61; tn_u8 *o_61; int32_t v5; int32_t v7; };
+static void w_mesh_reduce_1081(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1170 *c = c_;
 tn_str * * p_61 = c->p_61; tn_u8 *o_61 = c->o_61;
 int32_t v5 = c->v5;
 int32_t v7 = c->v7;
@@ -10171,12 +10171,12 @@ if (t_64) { *acc = 1; return; }
 tn_release(m_61);
 }
 #if __SIZEOF_POINTER__ == 8
-struct c_mesh_reduce_1170 { S_road_net_Node__43ff5edf * * p_78; S_road_net_Node__43ff5edf * *o_78; S_road_net_Net__4967c5ba * v2; };
+struct c_mesh_reduce_1171 { S_road_net_Node__43ff5edf * * p_78; S_road_net_Node__43ff5edf * *o_78; S_road_net_Net__4967c5ba * v2; };
 #else
-struct c_mesh_reduce_1170 { S_road_net_Node__43ff5edf * * p_78; S_road_net_Node__43ff5edf * *o_78; S_road_net_Net__8317500e * v2; };
+struct c_mesh_reduce_1171 { S_road_net_Node__43ff5edf * * p_78; S_road_net_Node__43ff5edf * *o_78; S_road_net_Net__8317500e * v2; };
 #endif
-static void w_mesh_reduce_1081(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1170 *c = c_;
+static void w_mesh_reduce_1082(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1171 *c = c_;
 S_road_net_Node__43ff5edf * * p_78 = c->p_78; S_road_net_Node__43ff5edf * *o_78 = c->o_78;
 #if __SIZEOF_POINTER__ == 8
 S_road_net_Net__4967c5ba * v2 = c->v2;
@@ -10218,12 +10218,12 @@ o_78[k_78] = v6; k_78 += t_80;
 *acc = k_78 - base;
 }
 #if __SIZEOF_POINTER__ == 8
-struct c_mesh_reduce_1171 { S_road_net_Edge__2ba9aa42 * * p_86; tn_u8 *o_86; S_road_net_Node__43ff5edf * v6; };
+struct c_mesh_reduce_1172 { S_road_net_Edge__2ba9aa42 * * p_86; tn_u8 *o_86; S_road_net_Node__43ff5edf * v6; };
 #else
-struct c_mesh_reduce_1171 { S_road_net_Edge_n * * p_86; tn_u8 *o_86; S_road_net_Node__43ff5edf * v6; };
+struct c_mesh_reduce_1172 { S_road_net_Edge_n * * p_86; tn_u8 *o_86; S_road_net_Node__43ff5edf * v6; };
 #endif
-static void w_mesh_reduce_1082(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1171 *c = c_;
+static void w_mesh_reduce_1083(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1172 *c = c_;
 #if __SIZEOF_POINTER__ == 8
 S_road_net_Edge__2ba9aa42 * * p_86 = c->p_86; tn_u8 *o_86 = c->o_86;
 #else
@@ -10248,9 +10248,9 @@ t_89 = (t_90 == t_91);
 if (t_89) { *acc = 1; return; }
 }
 }
-struct c_mesh_reduce_1172 { int32_t * p_92; S_real_Float *o_92; S_real_Float v0; };
-static void w_mesh_reduce_1083(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1172 *c = c_;
+struct c_mesh_reduce_1173 { int32_t * p_92; S_real_Float *o_92; S_real_Float v0; };
+static void w_mesh_reduce_1084(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1173 *c = c_;
 int32_t * p_92 = c->p_92; S_real_Float *o_92 = c->o_92;
 S_real_Float v0 = c->v0;
 int32_t v2;
@@ -10260,9 +10260,9 @@ S_real_Float t_93 = f_whole_real_n(v0, ((int64_t)v2));
 o_92[i_92] = t_93;
 }
 }
-struct c_mesh_reduce_1186 { tn_enum * * p_144; tn_str * *o_144; };
-static void w_mesh_reduce_1097(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1186 *c = c_;
+struct c_mesh_reduce_1187 { tn_enum * * p_144; tn_str * *o_144; };
+static void w_mesh_reduce_1098(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1187 *c = c_;
 tn_enum * * p_144 = c->p_144; tn_str * *o_144 = c->o_144;
 tn_enum * v3;
 for (int64_t i_144 = lo; i_144 < hi; i_144++) {
@@ -10271,9 +10271,9 @@ tn_str * t_145 = f_str_of(v3);
 o_144[i_144] = t_145;
 }
 }
-struct c_mesh_reduce_1187 { S_ground__Space * p_146; S_mesh2_Floor *o_146; void * v0; };
-static void w_mesh_reduce_1098(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1187 *c = c_;
+struct c_mesh_reduce_1188 { S_ground__Space * p_146; S_mesh2_Floor *o_146; void * v0; };
+static void w_mesh_reduce_1099(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1188 *c = c_;
 S_ground__Space * p_146 = c->p_146; S_mesh2_Floor *o_146 = c->o_146;
 void * v0 = c->v0;
 S_ground__Space v3;
@@ -10296,9 +10296,9 @@ int32_t t_152 = v3.f2;
 o_146[i_146] = ((S_mesh2_Floor){ .f0 = (t_148 + (t_150 * ((double)t_151))), .f1 = t_152 });
 }
 }
-struct c_mesh_reduce_1202 { tn_enum * * p_21; tn_enum * *o_21; int64_t v23; };
-static void w_mesh_reduce_1111(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1202 *c = c_;
+struct c_mesh_reduce_1203 { tn_enum * * p_21; tn_enum * *o_21; int64_t v23; };
+static void w_mesh_reduce_1112(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1203 *c = c_;
 tn_enum * * p_21 = c->p_21; tn_enum * *o_21 = c->o_21;
 int64_t v23 = c->v23;
 tn_enum * v24;
@@ -144751,8 +144751,8 @@ int64_t n_6 = x_6->len;
 S_road_net_Node__65765e52 * *p_6 = x_6->p;
 tn_arr *t_6 = tn_arr_new(n_6, 4, 23471326055);
 int32_t *o_6 = t_6->p;
-struct c_mesh_reduce_985 c_mesh_reduce_985 = { p_6, o_6 };
-if (tn_par(w_mesh_reduce_904, &c_mesh_reduce_985, sizeof c_mesh_reduce_985, n_6, 4, 0)) {
+struct c_mesh_reduce_986 c_mesh_reduce_986 = { p_6, o_6 };
+if (tn_par(w_mesh_reduce_905, &c_mesh_reduce_986, sizeof c_mesh_reduce_986, n_6, 4, 0)) {
 } else {
 for (int64_t i_6 = 0; i_6 < n_6; i_6++) {
 v2 = p_6[i_6];
@@ -145604,8 +145604,8 @@ S_road_net_Kind__bcc8ba60 * *o_396 = t_396->p;
 tn_arr *t_396 = tn_arr_new(n_396, 4, 23471325671);
 S_road_net_Kind__6b939ad0 * *o_396 = t_396->p;
 #endif
-struct c_mesh_reduce_986 c_mesh_reduce_986 = { p_396, o_396, v0 };
-if (tn_par(w_mesh_reduce_905, &c_mesh_reduce_986, sizeof c_mesh_reduce_986, n_396, 24, 0)) {
+struct c_mesh_reduce_987 c_mesh_reduce_987 = { p_396, o_396, v0 };
+if (tn_par(w_mesh_reduce_906, &c_mesh_reduce_987, sizeof c_mesh_reduce_987, n_396, 24, 0)) {
 } else {
 for (int64_t i_396 = 0; i_396 < n_396; i_396++) {
 v88 = p_396[i_396];
@@ -145887,7 +145887,7 @@ continue;
 char *m_522 = tn_mark();
 {
 for (v178 = 0; v178 < 1; v178++) { tn_release(m_522);
-c_mesh_reduce_987 q_523 = { 0, v0 };
+c_mesh_reduce_988 q_523 = { 0, v0 };
 s_mesh_reduce_82(&q_523, v8, 0);
 }
 tn_release(m_522);
@@ -145926,8 +145926,8 @@ int64_t n_533 = x_533->len;
 S_road_net__Arm__b339e3c7 * *p_533 = x_533->p;
 tn_arr *t_533 = tn_arr_new(n_533, sizeof(S_real_Fix), 23471325760);
 S_real_Fix *o_533 = t_533->p;
-struct c_mesh_reduce_988 c_mesh_reduce_988 = { p_533, o_533, v106 };
-if (tn_par(w_mesh_reduce_906, &c_mesh_reduce_988, sizeof c_mesh_reduce_988, n_533, 4, 0)) {
+struct c_mesh_reduce_989 c_mesh_reduce_989 = { p_533, o_533, v106 };
+if (tn_par(w_mesh_reduce_907, &c_mesh_reduce_989, sizeof c_mesh_reduce_989, n_533, 4, 0)) {
 } else {
 for (int64_t i_533 = 0; i_533 < n_533; i_533++) {
 v109 = p_533[i_533];
@@ -146269,8 +146269,8 @@ tn_arr *x_693 = v8;
 int64_t n_693 = x_693->len;
 S_road_net__Arm__b339e3c7 * *p_693 = x_693->p;
 int64_t t_693 = 0;
-struct c_mesh_reduce_989 c_mesh_reduce_989 = { p_693, 0 };
-if (tn_par(w_mesh_reduce_907, &c_mesh_reduce_989, sizeof c_mesh_reduce_989, n_693, 6, 0)) {
+struct c_mesh_reduce_990 c_mesh_reduce_990 = { p_693, 0 };
+if (tn_par(w_mesh_reduce_908, &c_mesh_reduce_990, sizeof c_mesh_reduce_990, n_693, 6, 0)) {
 t_693 = tn_par_sum();
 } else {
 for (int64_t i_693 = 0; i_693 < n_693; i_693++) {
@@ -147360,8 +147360,8 @@ int64_t n_6 = x_6->len;
 S_road_net_Node__43ff5edf * *p_6 = x_6->p;
 tn_arr *t_6 = tn_arr_new(n_6, 4, 23471326055);
 int32_t *o_6 = t_6->p;
-struct c_mesh_reduce_990 c_mesh_reduce_990 = { p_6, o_6 };
-if (tn_par(w_mesh_reduce_908, &c_mesh_reduce_990, sizeof c_mesh_reduce_990, n_6, 4, 0)) {
+struct c_mesh_reduce_991 c_mesh_reduce_991 = { p_6, o_6 };
+if (tn_par(w_mesh_reduce_909, &c_mesh_reduce_991, sizeof c_mesh_reduce_991, n_6, 4, 0)) {
 } else {
 for (int64_t i_6 = 0; i_6 < n_6; i_6++) {
 v2 = p_6[i_6];
@@ -148213,8 +148213,8 @@ S_road_net_Kind__54c_n * *o_396 = t_396->p;
 tn_arr *t_396 = tn_arr_new(n_396, 4, 23471325671);
 S_road_net_Kind__69acb04b * *o_396 = t_396->p;
 #endif
-struct c_mesh_reduce_991 c_mesh_reduce_991 = { p_396, o_396, v0 };
-if (tn_par(w_mesh_reduce_909, &c_mesh_reduce_991, sizeof c_mesh_reduce_991, n_396, 24, 0)) {
+struct c_mesh_reduce_992 c_mesh_reduce_992 = { p_396, o_396, v0 };
+if (tn_par(w_mesh_reduce_910, &c_mesh_reduce_992, sizeof c_mesh_reduce_992, n_396, 24, 0)) {
 } else {
 for (int64_t i_396 = 0; i_396 < n_396; i_396++) {
 v88 = p_396[i_396];
@@ -148496,7 +148496,7 @@ continue;
 char *m_522 = tn_mark();
 {
 for (v178 = 0; v178 < 1; v178++) { tn_release(m_522);
-c_mesh_reduce_992 q_523 = { 0, v0 };
+c_mesh_reduce_993 q_523 = { 0, v0 };
 s_mesh_reduce_83(&q_523, v8, 0);
 }
 tn_release(m_522);
@@ -148535,8 +148535,8 @@ int64_t n_533 = x_533->len;
 S_road_net__Arm__634de_n * *p_533 = x_533->p;
 tn_arr *t_533 = tn_arr_new(n_533, sizeof(S_real_Float), 23471325760);
 S_real_Float *o_533 = t_533->p;
-struct c_mesh_reduce_993 c_mesh_reduce_993 = { p_533, o_533, v106 };
-if (tn_par(w_mesh_reduce_910, &c_mesh_reduce_993, sizeof c_mesh_reduce_993, n_533, 4, 0)) {
+struct c_mesh_reduce_994 c_mesh_reduce_994 = { p_533, o_533, v106 };
+if (tn_par(w_mesh_reduce_911, &c_mesh_reduce_994, sizeof c_mesh_reduce_994, n_533, 4, 0)) {
 } else {
 for (int64_t i_533 = 0; i_533 < n_533; i_533++) {
 v109 = p_533[i_533];
@@ -148878,8 +148878,8 @@ tn_arr *x_693 = v8;
 int64_t n_693 = x_693->len;
 S_road_net__Arm__634de_n * *p_693 = x_693->p;
 int64_t t_693 = 0;
-struct c_mesh_reduce_994 c_mesh_reduce_994 = { p_693, 0 };
-if (tn_par(w_mesh_reduce_911, &c_mesh_reduce_994, sizeof c_mesh_reduce_994, n_693, 6, 0)) {
+struct c_mesh_reduce_995 c_mesh_reduce_995 = { p_693, 0 };
+if (tn_par(w_mesh_reduce_912, &c_mesh_reduce_995, sizeof c_mesh_reduce_995, n_693, 6, 0)) {
 t_693 = tn_par_sum();
 } else {
 for (int64_t i_693 = 0; i_693 < n_693; i_693++) {
@@ -149724,8 +149724,8 @@ S_road_net_Junction__bf35d3f0 * *p_22 = x_22->p;
 tn_arr *t_22 = tn_arr_new(n_22, 4, 94908711293);
 S_road_net_Junction__323e33c5 * *o_22 = t_22->p;
 #endif
-struct c_mesh_reduce_995 c_mesh_reduce_995 = { p_22, o_22 };
-if (tn_par(w_mesh_reduce_912, &c_mesh_reduce_995, sizeof c_mesh_reduce_995, n_22, 0, 2)) {
+struct c_mesh_reduce_996 c_mesh_reduce_996 = { p_22, o_22 };
+if (tn_par(w_mesh_reduce_913, &c_mesh_reduce_996, sizeof c_mesh_reduce_996, n_22, 0, 2)) {
 } else {
 for (int64_t i_22 = 0; i_22 < n_22; i_22++) {
 v24 = p_22[i_22];
@@ -149750,8 +149750,8 @@ S_road_net_Cut__c61d47d1_2 * *p_26 = x_26->p;
 tn_arr *t_26 = tn_arr_new(n_26, 4, 94908711294);
 S_road_net_Cut__c61d47d1 * *o_26 = t_26->p;
 #endif
-struct c_mesh_reduce_996 c_mesh_reduce_996 = { p_26, o_26 };
-if (tn_par(w_mesh_reduce_913, &c_mesh_reduce_996, sizeof c_mesh_reduce_996, n_26, 0, 2)) {
+struct c_mesh_reduce_997 c_mesh_reduce_997 = { p_26, o_26 };
+if (tn_par(w_mesh_reduce_914, &c_mesh_reduce_997, sizeof c_mesh_reduce_997, n_26, 0, 2)) {
 } else {
 for (int64_t i_26 = 0; i_26 < n_26; i_26++) {
 v25 = p_26[i_26];
@@ -150012,8 +150012,8 @@ S_road_net_Junction__aa1bd2d6 * *p_22 = x_22->p;
 tn_arr *t_22 = tn_arr_new(n_22, 4, 94908711293);
 S_road_net_Junction__323e33c5 * *o_22 = t_22->p;
 #endif
-struct c_mesh_reduce_997 c_mesh_reduce_997 = { p_22, o_22 };
-if (tn_par(w_mesh_reduce_914, &c_mesh_reduce_997, sizeof c_mesh_reduce_997, n_22, 0, 2)) {
+struct c_mesh_reduce_998 c_mesh_reduce_998 = { p_22, o_22 };
+if (tn_par(w_mesh_reduce_915, &c_mesh_reduce_998, sizeof c_mesh_reduce_998, n_22, 0, 2)) {
 } else {
 for (int64_t i_22 = 0; i_22 < n_22; i_22++) {
 v24 = p_22[i_22];
@@ -150038,8 +150038,8 @@ S_road_net_Cut__c61d47d1_3 * *p_26 = x_26->p;
 tn_arr *t_26 = tn_arr_new(n_26, 4, 94908711294);
 S_road_net_Cut__c61d47d1 * *o_26 = t_26->p;
 #endif
-struct c_mesh_reduce_998 c_mesh_reduce_998 = { p_26, o_26 };
-if (tn_par(w_mesh_reduce_915, &c_mesh_reduce_998, sizeof c_mesh_reduce_998, n_26, 0, 2)) {
+struct c_mesh_reduce_999 c_mesh_reduce_999 = { p_26, o_26 };
+if (tn_par(w_mesh_reduce_916, &c_mesh_reduce_999, sizeof c_mesh_reduce_999, n_26, 0, 2)) {
 } else {
 for (int64_t i_26 = 0; i_26 < n_26; i_26++) {
 v25 = p_26[i_26];
@@ -152125,8 +152125,8 @@ int64_t n_201 = x_201->len;
 S_road_net_Bay__05ced8ec *p_201 = x_201->p;
 tn_arr *t_201 = tn_arr_new(n_201, sizeof(S_road_net_Bay__05ced8ec), 87291855207);
 S_road_net_Bay__05ced8ec *o_201 = t_201->p;
-struct c_mesh_reduce_999 c_mesh_reduce_999 = { p_201, o_201, v20 };
-if (tn_par(w_mesh_reduce_916, &c_mesh_reduce_999, sizeof c_mesh_reduce_999, n_201, 7, 0)) {
+struct c_mesh_reduce_1000 c_mesh_reduce_1000 = { p_201, o_201, v20 };
+if (tn_par(w_mesh_reduce_917, &c_mesh_reduce_1000, sizeof c_mesh_reduce_1000, n_201, 7, 0)) {
 t_201->len = tn_par_pack(o_201, sizeof(S_road_net_Bay__05ced8ec));
 } else {
 int64_t k_201 = 0;
@@ -154341,8 +154341,8 @@ int64_t n_201 = x_201->len;
 S_road_net_Bay__2122c0de *p_201 = x_201->p;
 tn_arr *t_201 = tn_arr_new(n_201, sizeof(S_road_net_Bay__2122c0de), 87291855207);
 S_road_net_Bay__2122c0de *o_201 = t_201->p;
-struct c_mesh_reduce_1000 c_mesh_reduce_1000 = { p_201, o_201, v20 };
-if (tn_par(w_mesh_reduce_917, &c_mesh_reduce_1000, sizeof c_mesh_reduce_1000, n_201, 7, 0)) {
+struct c_mesh_reduce_1001 c_mesh_reduce_1001 = { p_201, o_201, v20 };
+if (tn_par(w_mesh_reduce_918, &c_mesh_reduce_1001, sizeof c_mesh_reduce_1001, n_201, 7, 0)) {
 t_201->len = tn_par_pack(o_201, sizeof(S_road_net_Bay__2122c0de));
 } else {
 int64_t k_201 = 0;
@@ -159802,8 +159802,8 @@ tn_arr *t_2 = tn_arr_new(n_2, 8, 23471325651);
 tn_arr *t_2 = tn_arr_new(n_2, 4, 23471325651);
 #endif
 tn_arr * *o_2 = t_2->p;
-struct c_mesh_reduce_1052 c_mesh_reduce_1052 = { p_2, o_2 };
-if (tn_par(w_mesh_reduce_967, &c_mesh_reduce_1052, sizeof c_mesh_reduce_1052, n_2, 24, 0)) {
+struct c_mesh_reduce_1053 c_mesh_reduce_1053 = { p_2, o_2 };
+if (tn_par(w_mesh_reduce_968, &c_mesh_reduce_1053, sizeof c_mesh_reduce_1053, n_2, 24, 0)) {
 } else {
 for (int64_t i_2 = 0; i_2 < n_2; i_2++) {
 v2 = p_2[i_2];
@@ -159991,8 +159991,8 @@ tn_arr *x_8 = v3;
 int64_t n_8 = x_8->len;
 S_road_net__Arm__b339e3c7 * *p_8 = x_8->p;
 uint8_t t_8 = 0;
-struct c_mesh_reduce_1054 c_mesh_reduce_1054 = { p_8, 0, v0 };
-if (tn_par(w_mesh_reduce_969, &c_mesh_reduce_1054, sizeof c_mesh_reduce_1054, n_8, 25, 1)) {
+struct c_mesh_reduce_1055 c_mesh_reduce_1055 = { p_8, 0, v0 };
+if (tn_par(w_mesh_reduce_970, &c_mesh_reduce_1055, sizeof c_mesh_reduce_1055, n_8, 25, 1)) {
 t_8 = tn_par_any();
 } else {
 for (int64_t i_8 = 0; i_8 < n_8; i_8++) {
@@ -160007,8 +160007,8 @@ tn_arr *x_11 = v3;
 int64_t n_11 = x_11->len;
 S_road_net__Arm__b339e3c7 * *p_11 = x_11->p;
 int64_t t_11 = 0;
-struct c_mesh_reduce_1055 c_mesh_reduce_1055 = { p_11, 0 };
-if (tn_par(w_mesh_reduce_970, &c_mesh_reduce_1055, sizeof c_mesh_reduce_1055, n_11, 6, 0)) {
+struct c_mesh_reduce_1056 c_mesh_reduce_1056 = { p_11, 0 };
+if (tn_par(w_mesh_reduce_971, &c_mesh_reduce_1056, sizeof c_mesh_reduce_1056, n_11, 6, 0)) {
 t_11 = tn_par_sum();
 } else {
 for (int64_t i_11 = 0; i_11 < n_11; i_11++) {
@@ -160060,8 +160060,8 @@ int64_t n_26 = x_26->len;
 S_road_net__Arm__b339e3c7 * *p_26 = x_26->p;
 tn_arr *t_26 = tn_arr_new(n_26, 4, 23471325704);
 int32_t *o_26 = t_26->p;
-struct c_mesh_reduce_1056 c_mesh_reduce_1056 = { p_26, o_26 };
-if (tn_par(w_mesh_reduce_971, &c_mesh_reduce_1056, sizeof c_mesh_reduce_1056, n_26, 6, 0)) {
+struct c_mesh_reduce_1057 c_mesh_reduce_1057 = { p_26, o_26 };
+if (tn_par(w_mesh_reduce_972, &c_mesh_reduce_1057, sizeof c_mesh_reduce_1057, n_26, 6, 0)) {
 } else {
 for (int64_t i_26 = 0; i_26 < n_26; i_26++) {
 v9 = p_26[i_26];
@@ -160074,8 +160074,8 @@ int64_t n_28 = x_28->len;
 S_road_net__Arm__b339e3c7 * *p_28 = x_28->p;
 tn_arr *t_28 = tn_arr_new(n_28, 4, 23471325704);
 int32_t *o_28 = t_28->p;
-struct c_mesh_reduce_1057 c_mesh_reduce_1057 = { p_28, o_28 };
-if (tn_par(w_mesh_reduce_972, &c_mesh_reduce_1057, sizeof c_mesh_reduce_1057, n_28, 6, 0)) {
+struct c_mesh_reduce_1058 c_mesh_reduce_1058 = { p_28, o_28 };
+if (tn_par(w_mesh_reduce_973, &c_mesh_reduce_1058, sizeof c_mesh_reduce_1058, n_28, 6, 0)) {
 } else {
 for (int64_t i_28 = 0; i_28 < n_28; i_28++) {
 v10 = p_28[i_28];
@@ -162166,8 +162166,8 @@ tn_arr *t_2 = tn_arr_new(n_2, 8, 23471325651);
 tn_arr *t_2 = tn_arr_new(n_2, 4, 23471325651);
 #endif
 tn_arr * *o_2 = t_2->p;
-struct c_mesh_reduce_1059 c_mesh_reduce_1059 = { p_2, o_2 };
-if (tn_par(w_mesh_reduce_974, &c_mesh_reduce_1059, sizeof c_mesh_reduce_1059, n_2, 24, 0)) {
+struct c_mesh_reduce_1060 c_mesh_reduce_1060 = { p_2, o_2 };
+if (tn_par(w_mesh_reduce_975, &c_mesh_reduce_1060, sizeof c_mesh_reduce_1060, n_2, 24, 0)) {
 } else {
 for (int64_t i_2 = 0; i_2 < n_2; i_2++) {
 v2 = p_2[i_2];
@@ -162355,8 +162355,8 @@ tn_arr *x_8 = v3;
 int64_t n_8 = x_8->len;
 S_road_net__Arm__634de_n * *p_8 = x_8->p;
 uint8_t t_8 = 0;
-struct c_mesh_reduce_1061 c_mesh_reduce_1061 = { p_8, 0, v0 };
-if (tn_par(w_mesh_reduce_976, &c_mesh_reduce_1061, sizeof c_mesh_reduce_1061, n_8, 25, 1)) {
+struct c_mesh_reduce_1062 c_mesh_reduce_1062 = { p_8, 0, v0 };
+if (tn_par(w_mesh_reduce_977, &c_mesh_reduce_1062, sizeof c_mesh_reduce_1062, n_8, 25, 1)) {
 t_8 = tn_par_any();
 } else {
 for (int64_t i_8 = 0; i_8 < n_8; i_8++) {
@@ -162371,8 +162371,8 @@ tn_arr *x_11 = v3;
 int64_t n_11 = x_11->len;
 S_road_net__Arm__634de_n * *p_11 = x_11->p;
 int64_t t_11 = 0;
-struct c_mesh_reduce_1062 c_mesh_reduce_1062 = { p_11, 0 };
-if (tn_par(w_mesh_reduce_977, &c_mesh_reduce_1062, sizeof c_mesh_reduce_1062, n_11, 6, 0)) {
+struct c_mesh_reduce_1063 c_mesh_reduce_1063 = { p_11, 0 };
+if (tn_par(w_mesh_reduce_978, &c_mesh_reduce_1063, sizeof c_mesh_reduce_1063, n_11, 6, 0)) {
 t_11 = tn_par_sum();
 } else {
 for (int64_t i_11 = 0; i_11 < n_11; i_11++) {
@@ -162424,8 +162424,8 @@ int64_t n_26 = x_26->len;
 S_road_net__Arm__634de_n * *p_26 = x_26->p;
 tn_arr *t_26 = tn_arr_new(n_26, 4, 23471325704);
 int32_t *o_26 = t_26->p;
-struct c_mesh_reduce_1063 c_mesh_reduce_1063 = { p_26, o_26 };
-if (tn_par(w_mesh_reduce_978, &c_mesh_reduce_1063, sizeof c_mesh_reduce_1063, n_26, 6, 0)) {
+struct c_mesh_reduce_1064 c_mesh_reduce_1064 = { p_26, o_26 };
+if (tn_par(w_mesh_reduce_979, &c_mesh_reduce_1064, sizeof c_mesh_reduce_1064, n_26, 6, 0)) {
 } else {
 for (int64_t i_26 = 0; i_26 < n_26; i_26++) {
 v9 = p_26[i_26];
@@ -162438,8 +162438,8 @@ int64_t n_28 = x_28->len;
 S_road_net__Arm__634de_n * *p_28 = x_28->p;
 tn_arr *t_28 = tn_arr_new(n_28, 4, 23471325704);
 int32_t *o_28 = t_28->p;
-struct c_mesh_reduce_1064 c_mesh_reduce_1064 = { p_28, o_28 };
-if (tn_par(w_mesh_reduce_979, &c_mesh_reduce_1064, sizeof c_mesh_reduce_1064, n_28, 6, 0)) {
+struct c_mesh_reduce_1065 c_mesh_reduce_1065 = { p_28, o_28 };
+if (tn_par(w_mesh_reduce_980, &c_mesh_reduce_1065, sizeof c_mesh_reduce_1065, n_28, 6, 0)) {
 } else {
 for (int64_t i_28 = 0; i_28 < n_28; i_28++) {
 v10 = p_28[i_28];
@@ -164248,8 +164248,8 @@ int64_t n_14 = x_14->len;
 S_road_net_Sample__cf19684d * *p_14 = x_14->p;
 tn_arr *t_14 = tn_arr_new(n_14, sizeof(S_road_net_Sample__397546e6), 94908711048);
 S_road_net_Sample__397546e6 *o_14 = t_14->p;
-struct c_mesh_reduce_1066 c_mesh_reduce_1066 = { p_14, o_14 };
-if (tn_par(w_mesh_reduce_981, &c_mesh_reduce_1066, sizeof c_mesh_reduce_1066, n_14, 211, 0)) {
+struct c_mesh_reduce_1067 c_mesh_reduce_1067 = { p_14, o_14 };
+if (tn_par(w_mesh_reduce_982, &c_mesh_reduce_1067, sizeof c_mesh_reduce_1067, n_14, 211, 0)) {
 } else {
 for (int64_t i_14 = 0; i_14 < n_14; i_14++) {
 v5 = p_14[i_14];
@@ -164274,8 +164274,8 @@ int64_t n_28 = x_28->len;
 S_real_Fix *p_28 = x_28->p;
 tn_arr *t_28 = tn_arr_new(n_28, 4, 94908711049);
 float *o_28 = t_28->p;
-struct c_mesh_reduce_1067 c_mesh_reduce_1067 = { p_28, o_28 };
-if (tn_par(w_mesh_reduce_982, &c_mesh_reduce_1067, sizeof c_mesh_reduce_1067, n_28, 27, 0)) {
+struct c_mesh_reduce_1068 c_mesh_reduce_1068 = { p_28, o_28 };
+if (tn_par(w_mesh_reduce_983, &c_mesh_reduce_1068, sizeof c_mesh_reduce_1068, n_28, 27, 0)) {
 } else {
 for (int64_t i_28 = 0; i_28 < n_28; i_28++) {
 v6 = p_28[i_28];
@@ -164300,8 +164300,8 @@ int64_t n_36 = x_36->len;
 S_road_net_Span__be0b75a3 * *p_36 = x_36->p;
 tn_arr *t_36 = tn_arr_new(n_36, sizeof(S_road_net_Span__e3c99fa1), 94908711050);
 S_road_net_Span__e3c99fa1 *o_36 = t_36->p;
-struct c_mesh_reduce_1068 c_mesh_reduce_1068 = { p_36, o_36 };
-if (tn_par(w_mesh_reduce_983, &c_mesh_reduce_1068, sizeof c_mesh_reduce_1068, n_36, 60, 0)) {
+struct c_mesh_reduce_1069 c_mesh_reduce_1069 = { p_36, o_36 };
+if (tn_par(w_mesh_reduce_984, &c_mesh_reduce_1069, sizeof c_mesh_reduce_1069, n_36, 60, 0)) {
 } else {
 for (int64_t i_36 = 0; i_36 < n_36; i_36++) {
 v7 = p_36[i_36];
@@ -164319,8 +164319,8 @@ int64_t n_43 = x_43->len;
 S_road_net_PlacedBay__9eb4e1ae *p_43 = x_43->p;
 tn_arr *t_43 = tn_arr_new(n_43, sizeof(S_road_net_PlacedBay__7fa436a7), 94908711050);
 S_road_net_PlacedBay__7fa436a7 *o_43 = t_43->p;
-struct c_mesh_reduce_1069 c_mesh_reduce_1069 = { p_43, o_43 };
-if (tn_par(w_mesh_reduce_984, &c_mesh_reduce_1069, sizeof c_mesh_reduce_1069, n_43, 199, 0)) {
+struct c_mesh_reduce_1070 c_mesh_reduce_1070 = { p_43, o_43 };
+if (tn_par(w_mesh_reduce_985, &c_mesh_reduce_1070, sizeof c_mesh_reduce_1070, n_43, 199, 0)) {
 } else {
 for (int64_t i_43 = 0; i_43 < n_43; i_43++) {
 v8 = p_43[i_43];
@@ -164334,8 +164334,8 @@ int64_t n_46 = x_46->len;
 S_road_net_PlacedEntrance__ea64ffe5 *p_46 = x_46->p;
 tn_arr *t_46 = tn_arr_new(n_46, sizeof(S_road_net_PlacedEntrance__8f47e_n), 94908711051);
 S_road_net_PlacedEntrance__8f47e_n *o_46 = t_46->p;
-struct c_mesh_reduce_1070 c_mesh_reduce_1070 = { p_46, o_46 };
-if (tn_par(w_mesh_reduce_985, &c_mesh_reduce_1070, sizeof c_mesh_reduce_1070, n_46, 110, 0)) {
+struct c_mesh_reduce_1071 c_mesh_reduce_1071 = { p_46, o_46 };
+if (tn_par(w_mesh_reduce_986, &c_mesh_reduce_1071, sizeof c_mesh_reduce_1071, n_46, 110, 0)) {
 } else {
 for (int64_t i_46 = 0; i_46 < n_46; i_46++) {
 v9 = p_46[i_46];
@@ -164357,8 +164357,8 @@ int64_t n_57 = x_57->len;
 S_real_Fix *p_57 = x_57->p;
 tn_arr *t_57 = tn_arr_new(n_57, 4, 94908711052);
 float *o_57 = t_57->p;
-struct c_mesh_reduce_1071 c_mesh_reduce_1071 = { p_57, o_57 };
-if (tn_par(w_mesh_reduce_986, &c_mesh_reduce_1071, sizeof c_mesh_reduce_1071, n_57, 27, 0)) {
+struct c_mesh_reduce_1072 c_mesh_reduce_1072 = { p_57, o_57 };
+if (tn_par(w_mesh_reduce_987, &c_mesh_reduce_1072, sizeof c_mesh_reduce_1072, n_57, 27, 0)) {
 } else {
 for (int64_t i_57 = 0; i_57 < n_57; i_57++) {
 v10 = p_57[i_57];
@@ -164415,8 +164415,8 @@ S_road_net_Corner__1a0c7dc2_2 * *p_11 = x_11->p;
 tn_arr *t_11 = tn_arr_new(n_11, 4, 94908711059);
 S_road_net_Corner__1a0c7dc2 * *o_11 = t_11->p;
 #endif
-struct c_mesh_reduce_1072 c_mesh_reduce_1072 = { p_11, o_11 };
-if (tn_par(w_mesh_reduce_987, &c_mesh_reduce_1072, sizeof c_mesh_reduce_1072, n_11, 0, 2)) {
+struct c_mesh_reduce_1073 c_mesh_reduce_1073 = { p_11, o_11 };
+if (tn_par(w_mesh_reduce_988, &c_mesh_reduce_1073, sizeof c_mesh_reduce_1073, n_11, 0, 2)) {
 } else {
 for (int64_t i_11 = 0; i_11 < n_11; i_11++) {
 v1 = p_11[i_11];
@@ -164460,8 +164460,8 @@ int64_t n_1 = x_1->len;
 S_real_Flat__8bf_n *p_1 = x_1->p;
 tn_arr *t_1 = tn_arr_new(n_1, sizeof(S_real_Flat__251bbf2c), 94908711035);
 S_real_Flat__251bbf2c *o_1 = t_1->p;
-struct c_mesh_reduce_1073 c_mesh_reduce_1073 = { p_1, o_1 };
-if (tn_par(w_mesh_reduce_988, &c_mesh_reduce_1073, sizeof c_mesh_reduce_1073, n_1, 66, 0)) {
+struct c_mesh_reduce_1074 c_mesh_reduce_1074 = { p_1, o_1 };
+if (tn_par(w_mesh_reduce_989, &c_mesh_reduce_1074, sizeof c_mesh_reduce_1074, n_1, 66, 0)) {
 } else {
 for (int64_t i_1 = 0; i_1 < n_1; i_1++) {
 v1 = p_1[i_1];
@@ -164699,8 +164699,8 @@ int64_t n_14 = x_14->len;
 S_road_net_Sample__0d9d289c * *p_14 = x_14->p;
 tn_arr *t_14 = tn_arr_new(n_14, sizeof(S_road_net_Sample__397546e6), 94908711048);
 S_road_net_Sample__397546e6 *o_14 = t_14->p;
-struct c_mesh_reduce_1074 c_mesh_reduce_1074 = { p_14, o_14 };
-if (tn_par(w_mesh_reduce_989, &c_mesh_reduce_1074, sizeof c_mesh_reduce_1074, n_14, 190, 0)) {
+struct c_mesh_reduce_1075 c_mesh_reduce_1075 = { p_14, o_14 };
+if (tn_par(w_mesh_reduce_990, &c_mesh_reduce_1075, sizeof c_mesh_reduce_1075, n_14, 190, 0)) {
 } else {
 for (int64_t i_14 = 0; i_14 < n_14; i_14++) {
 v5 = p_14[i_14];
@@ -164725,8 +164725,8 @@ int64_t n_28 = x_28->len;
 S_real_Float *p_28 = x_28->p;
 tn_arr *t_28 = tn_arr_new(n_28, 4, 94908711049);
 float *o_28 = t_28->p;
-struct c_mesh_reduce_1075 c_mesh_reduce_1075 = { p_28, o_28 };
-if (tn_par(w_mesh_reduce_990, &c_mesh_reduce_1075, sizeof c_mesh_reduce_1075, n_28, 24, 0)) {
+struct c_mesh_reduce_1076 c_mesh_reduce_1076 = { p_28, o_28 };
+if (tn_par(w_mesh_reduce_991, &c_mesh_reduce_1076, sizeof c_mesh_reduce_1076, n_28, 24, 0)) {
 } else {
 for (int64_t i_28 = 0; i_28 < n_28; i_28++) {
 v6 = p_28[i_28];
@@ -164751,8 +164751,8 @@ int64_t n_36 = x_36->len;
 S_road_net_Span__e725ee4a * *p_36 = x_36->p;
 tn_arr *t_36 = tn_arr_new(n_36, sizeof(S_road_net_Span__e3c99fa1), 94908711050);
 S_road_net_Span__e3c99fa1 *o_36 = t_36->p;
-struct c_mesh_reduce_1076 c_mesh_reduce_1076 = { p_36, o_36 };
-if (tn_par(w_mesh_reduce_991, &c_mesh_reduce_1076, sizeof c_mesh_reduce_1076, n_36, 54, 0)) {
+struct c_mesh_reduce_1077 c_mesh_reduce_1077 = { p_36, o_36 };
+if (tn_par(w_mesh_reduce_992, &c_mesh_reduce_1077, sizeof c_mesh_reduce_1077, n_36, 54, 0)) {
 } else {
 for (int64_t i_36 = 0; i_36 < n_36; i_36++) {
 v7 = p_36[i_36];
@@ -164770,8 +164770,8 @@ int64_t n_43 = x_43->len;
 S_road_net_PlacedBay__14123d3f *p_43 = x_43->p;
 tn_arr *t_43 = tn_arr_new(n_43, sizeof(S_road_net_PlacedBay__7fa436a7), 94908711050);
 S_road_net_PlacedBay__7fa436a7 *o_43 = t_43->p;
-struct c_mesh_reduce_1077 c_mesh_reduce_1077 = { p_43, o_43 };
-if (tn_par(w_mesh_reduce_992, &c_mesh_reduce_1077, sizeof c_mesh_reduce_1077, n_43, 178, 0)) {
+struct c_mesh_reduce_1078 c_mesh_reduce_1078 = { p_43, o_43 };
+if (tn_par(w_mesh_reduce_993, &c_mesh_reduce_1078, sizeof c_mesh_reduce_1078, n_43, 178, 0)) {
 } else {
 for (int64_t i_43 = 0; i_43 < n_43; i_43++) {
 v8 = p_43[i_43];
@@ -164785,8 +164785,8 @@ int64_t n_46 = x_46->len;
 S_road_net_PlacedEntrance_n *p_46 = x_46->p;
 tn_arr *t_46 = tn_arr_new(n_46, sizeof(S_road_net_PlacedEntrance__8f47e_n), 94908711051);
 S_road_net_PlacedEntrance__8f47e_n *o_46 = t_46->p;
-struct c_mesh_reduce_1078 c_mesh_reduce_1078 = { p_46, o_46 };
-if (tn_par(w_mesh_reduce_993, &c_mesh_reduce_1078, sizeof c_mesh_reduce_1078, n_46, 98, 0)) {
+struct c_mesh_reduce_1079 c_mesh_reduce_1079 = { p_46, o_46 };
+if (tn_par(w_mesh_reduce_994, &c_mesh_reduce_1079, sizeof c_mesh_reduce_1079, n_46, 98, 0)) {
 } else {
 for (int64_t i_46 = 0; i_46 < n_46; i_46++) {
 v9 = p_46[i_46];
@@ -164808,8 +164808,8 @@ int64_t n_57 = x_57->len;
 S_real_Float *p_57 = x_57->p;
 tn_arr *t_57 = tn_arr_new(n_57, 4, 94908711052);
 float *o_57 = t_57->p;
-struct c_mesh_reduce_1079 c_mesh_reduce_1079 = { p_57, o_57 };
-if (tn_par(w_mesh_reduce_994, &c_mesh_reduce_1079, sizeof c_mesh_reduce_1079, n_57, 24, 0)) {
+struct c_mesh_reduce_1080 c_mesh_reduce_1080 = { p_57, o_57 };
+if (tn_par(w_mesh_reduce_995, &c_mesh_reduce_1080, sizeof c_mesh_reduce_1080, n_57, 24, 0)) {
 } else {
 for (int64_t i_57 = 0; i_57 < n_57; i_57++) {
 v10 = p_57[i_57];
@@ -164866,8 +164866,8 @@ S_road_net_Corner__1a0c7dc2_3 * *p_11 = x_11->p;
 tn_arr *t_11 = tn_arr_new(n_11, 4, 94908711059);
 S_road_net_Corner__1a0c7dc2 * *o_11 = t_11->p;
 #endif
-struct c_mesh_reduce_1080 c_mesh_reduce_1080 = { p_11, o_11 };
-if (tn_par(w_mesh_reduce_995, &c_mesh_reduce_1080, sizeof c_mesh_reduce_1080, n_11, 0, 2)) {
+struct c_mesh_reduce_1081 c_mesh_reduce_1081 = { p_11, o_11 };
+if (tn_par(w_mesh_reduce_996, &c_mesh_reduce_1081, sizeof c_mesh_reduce_1081, n_11, 0, 2)) {
 } else {
 for (int64_t i_11 = 0; i_11 < n_11; i_11++) {
 v1 = p_11[i_11];
@@ -164911,8 +164911,8 @@ int64_t n_1 = x_1->len;
 S_real_Flat__5f2961e7 *p_1 = x_1->p;
 tn_arr *t_1 = tn_arr_new(n_1, sizeof(S_real_Flat__251bbf2c), 94908711035);
 S_real_Flat__251bbf2c *o_1 = t_1->p;
-struct c_mesh_reduce_1081 c_mesh_reduce_1081 = { p_1, o_1 };
-if (tn_par(w_mesh_reduce_996, &c_mesh_reduce_1081, sizeof c_mesh_reduce_1081, n_1, 60, 0)) {
+struct c_mesh_reduce_1082 c_mesh_reduce_1082 = { p_1, o_1 };
+if (tn_par(w_mesh_reduce_997, &c_mesh_reduce_1082, sizeof c_mesh_reduce_1082, n_1, 60, 0)) {
 } else {
 for (int64_t i_1 = 0; i_1 < n_1; i_1++) {
 v1 = p_1[i_1];
@@ -165006,8 +165006,8 @@ tn_arr *t_1 = tn_arr_new(n_1, 8, 131952804231);
 tn_arr *t_1 = tn_arr_new(n_1, 4, 131952804231);
 #endif
 S_json_tree_Tree * *o_1 = t_1->p;
-struct c_mesh_reduce_1082 c_mesh_reduce_1082 = { p_1, o_1 };
-if (tn_par(w_mesh_reduce_997, &c_mesh_reduce_1082, sizeof c_mesh_reduce_1082, n_1, 0, 2)) {
+struct c_mesh_reduce_1083 c_mesh_reduce_1083 = { p_1, o_1 };
+if (tn_par(w_mesh_reduce_998, &c_mesh_reduce_1083, sizeof c_mesh_reduce_1083, n_1, 0, 2)) {
 } else {
 for (int64_t i_1 = 0; i_1 < n_1; i_1++) {
 v1 = p_1[i_1];
@@ -167621,8 +167621,8 @@ tn_arr *t_1 = tn_arr_new(n_1, 8, 131952804231);
 tn_arr *t_1 = tn_arr_new(n_1, 4, 131952804231);
 #endif
 S_json_tree_Tree * *o_1 = t_1->p;
-struct c_mesh_reduce_1083 c_mesh_reduce_1083 = { p_1, o_1 };
-if (tn_par(w_mesh_reduce_998, &c_mesh_reduce_1083, sizeof c_mesh_reduce_1083, n_1, 0, 2)) {
+struct c_mesh_reduce_1084 c_mesh_reduce_1084 = { p_1, o_1 };
+if (tn_par(w_mesh_reduce_999, &c_mesh_reduce_1084, sizeof c_mesh_reduce_1084, n_1, 0, 2)) {
 } else {
 for (int64_t i_1 = 0; i_1 < n_1; i_1++) {
 v1 = p_1[i_1];
@@ -169948,8 +169948,8 @@ tn_arr *x_2 = t_1;
 int64_t n_2 = x_2->len;
 S_road_net_Lane__120cdc83 *p_2 = x_2->p;
 uint8_t t_2 = 0;
-struct c_mesh_reduce_1084 c_mesh_reduce_1084 = { p_2, 0 };
-if (tn_par(w_mesh_reduce_999, &c_mesh_reduce_1084, sizeof c_mesh_reduce_1084, n_2, 13, 1)) {
+struct c_mesh_reduce_1085 c_mesh_reduce_1085 = { p_2, 0 };
+if (tn_par(w_mesh_reduce_1000, &c_mesh_reduce_1085, sizeof c_mesh_reduce_1085, n_2, 13, 1)) {
 t_2 = tn_par_any();
 } else {
 for (int64_t i_2 = 0; i_2 < n_2; i_2++) {
@@ -169965,8 +169965,8 @@ tn_arr *x_6 = t_5;
 int64_t n_6 = x_6->len;
 S_road_net_Lane__120cdc83 *p_6 = x_6->p;
 uint8_t t_6 = 0;
-struct c_mesh_reduce_1085 c_mesh_reduce_1085 = { p_6, 0 };
-if (tn_par(w_mesh_reduce_1000, &c_mesh_reduce_1085, sizeof c_mesh_reduce_1085, n_6, 13, 1)) {
+struct c_mesh_reduce_1086 c_mesh_reduce_1086 = { p_6, 0 };
+if (tn_par(w_mesh_reduce_1001, &c_mesh_reduce_1086, sizeof c_mesh_reduce_1086, n_6, 13, 1)) {
 t_6 = tn_par_any();
 } else {
 for (int64_t i_6 = 0; i_6 < n_6; i_6++) {
@@ -170232,8 +170232,8 @@ tn_arr *x_2 = t_1;
 int64_t n_2 = x_2->len;
 S_road_net_Lane__5d9ce76c *p_2 = x_2->p;
 uint8_t t_2 = 0;
-struct c_mesh_reduce_1086 c_mesh_reduce_1086 = { p_2, 0 };
-if (tn_par(w_mesh_reduce_1001, &c_mesh_reduce_1086, sizeof c_mesh_reduce_1086, n_2, 13, 1)) {
+struct c_mesh_reduce_1087 c_mesh_reduce_1087 = { p_2, 0 };
+if (tn_par(w_mesh_reduce_1002, &c_mesh_reduce_1087, sizeof c_mesh_reduce_1087, n_2, 13, 1)) {
 t_2 = tn_par_any();
 } else {
 for (int64_t i_2 = 0; i_2 < n_2; i_2++) {
@@ -170249,8 +170249,8 @@ tn_arr *x_6 = t_5;
 int64_t n_6 = x_6->len;
 S_road_net_Lane__5d9ce76c *p_6 = x_6->p;
 uint8_t t_6 = 0;
-struct c_mesh_reduce_1087 c_mesh_reduce_1087 = { p_6, 0 };
-if (tn_par(w_mesh_reduce_1002, &c_mesh_reduce_1087, sizeof c_mesh_reduce_1087, n_6, 13, 1)) {
+struct c_mesh_reduce_1088 c_mesh_reduce_1088 = { p_6, 0 };
+if (tn_par(w_mesh_reduce_1003, &c_mesh_reduce_1088, sizeof c_mesh_reduce_1088, n_6, 13, 1)) {
 t_6 = tn_par_any();
 } else {
 for (int64_t i_6 = 0; i_6 < n_6; i_6++) {
@@ -170459,8 +170459,8 @@ int64_t n_3 = x_3->len;
 S_road_edit_Point__c5986f62 *p_3 = x_3->p;
 tn_arr *t_3 = tn_arr_new(n_3, sizeof(S_road_edit_Point__c5986f62), 91016397219);
 S_road_edit_Point__c5986f62 *o_3 = t_3->p;
-struct c_mesh_reduce_1088 c_mesh_reduce_1088 = { p_3, o_3 };
-if (tn_par(w_mesh_reduce_1003, &c_mesh_reduce_1088, sizeof c_mesh_reduce_1088, n_3, 4, 0)) {
+struct c_mesh_reduce_1089 c_mesh_reduce_1089 = { p_3, o_3 };
+if (tn_par(w_mesh_reduce_1004, &c_mesh_reduce_1089, sizeof c_mesh_reduce_1089, n_3, 4, 0)) {
 } else {
 for (int64_t i_3 = 0; i_3 < n_3; i_3++) {
 v4 = p_3[i_3];
@@ -171150,8 +171150,8 @@ S_road_net_Edge__561eab95 * *p_20 = x_20->p;
 tn_arr *t_20 = tn_arr_new(n_20, 4, 91016397289);
 S_road_net_Edge__561eab95 * *o_20 = t_20->p;
 #endif
-struct c_mesh_reduce_1089 c_mesh_reduce_1089 = { p_20, o_20, v6 };
-if (tn_par(w_mesh_reduce_1004, &c_mesh_reduce_1089, sizeof c_mesh_reduce_1089, n_20, 11, 0)) {
+struct c_mesh_reduce_1090 c_mesh_reduce_1090 = { p_20, o_20, v6 };
+if (tn_par(w_mesh_reduce_1005, &c_mesh_reduce_1090, sizeof c_mesh_reduce_1090, n_20, 11, 0)) {
 #if __SIZEOF_POINTER__ == 8
 t_20->len = tn_par_pack(o_20, 8);
 #else
@@ -171681,8 +171681,8 @@ int64_t n_3 = x_3->len;
 S_road_edit_Point__effb0bcc *p_3 = x_3->p;
 tn_arr *t_3 = tn_arr_new(n_3, sizeof(S_road_edit_Point__effb0bcc), 91016397219);
 S_road_edit_Point__effb0bcc *o_3 = t_3->p;
-struct c_mesh_reduce_1090 c_mesh_reduce_1090 = { p_3, o_3 };
-if (tn_par(w_mesh_reduce_1005, &c_mesh_reduce_1090, sizeof c_mesh_reduce_1090, n_3, 4, 0)) {
+struct c_mesh_reduce_1091 c_mesh_reduce_1091 = { p_3, o_3 };
+if (tn_par(w_mesh_reduce_1006, &c_mesh_reduce_1091, sizeof c_mesh_reduce_1091, n_3, 4, 0)) {
 } else {
 for (int64_t i_3 = 0; i_3 < n_3; i_3++) {
 v4 = p_3[i_3];
@@ -172372,8 +172372,8 @@ S_road_net_Edge_n * *p_20 = x_20->p;
 tn_arr *t_20 = tn_arr_new(n_20, 4, 91016397289);
 S_road_net_Edge_n * *o_20 = t_20->p;
 #endif
-struct c_mesh_reduce_1091 c_mesh_reduce_1091 = { p_20, o_20, v6 };
-if (tn_par(w_mesh_reduce_1006, &c_mesh_reduce_1091, sizeof c_mesh_reduce_1091, n_20, 11, 0)) {
+struct c_mesh_reduce_1092 c_mesh_reduce_1092 = { p_20, o_20, v6 };
+if (tn_par(w_mesh_reduce_1007, &c_mesh_reduce_1092, sizeof c_mesh_reduce_1092, n_20, 11, 0)) {
 #if __SIZEOF_POINTER__ == 8
 t_20->len = tn_par_pack(o_20, 8);
 #else
@@ -180071,8 +180071,8 @@ int64_t n_1 = x_1->len;
 S_road_net_Lane__120cdc83 *p_1 = x_1->p;
 tn_arr *t_1 = tn_arr_new(n_1, sizeof(S_road_net_Lane__d808aa42), 94908711002);
 S_road_net_Lane__d808aa42 *o_1 = t_1->p;
-struct c_mesh_reduce_1157 c_mesh_reduce_1157 = { p_1, o_1 };
-if (tn_par(w_mesh_reduce_1070, &c_mesh_reduce_1157, sizeof c_mesh_reduce_1157, n_1, 35, 0)) {
+struct c_mesh_reduce_1158 c_mesh_reduce_1158 = { p_1, o_1 };
+if (tn_par(w_mesh_reduce_1071, &c_mesh_reduce_1158, sizeof c_mesh_reduce_1158, n_1, 35, 0)) {
 } else {
 for (int64_t i_1 = 0; i_1 < n_1; i_1++) {
 v1 = p_1[i_1];
@@ -180098,8 +180098,8 @@ int64_t n_1 = x_1->len;
 S_road_net_Gap__d03fafc2 *p_1 = x_1->p;
 tn_arr *t_1 = tn_arr_new(n_1, sizeof(S_road_net_Gap__a64a_n), 94908711030);
 S_road_net_Gap__a64a_n *o_1 = t_1->p;
-struct c_mesh_reduce_1158 c_mesh_reduce_1158 = { p_1, o_1 };
-if (tn_par(w_mesh_reduce_1071, &c_mesh_reduce_1158, sizeof c_mesh_reduce_1158, n_1, 58, 0)) {
+struct c_mesh_reduce_1159 c_mesh_reduce_1159 = { p_1, o_1 };
+if (tn_par(w_mesh_reduce_1072, &c_mesh_reduce_1159, sizeof c_mesh_reduce_1159, n_1, 58, 0)) {
 } else {
 for (int64_t i_1 = 0; i_1 < n_1; i_1++) {
 v1 = p_1[i_1];
@@ -180141,8 +180141,8 @@ int64_t n_1 = x_1->len;
 S_road_net_Lane__5d9ce76c *p_1 = x_1->p;
 tn_arr *t_1 = tn_arr_new(n_1, sizeof(S_road_net_Lane__d808aa42), 94908711002);
 S_road_net_Lane__d808aa42 *o_1 = t_1->p;
-struct c_mesh_reduce_1159 c_mesh_reduce_1159 = { p_1, o_1 };
-if (tn_par(w_mesh_reduce_1072, &c_mesh_reduce_1159, sizeof c_mesh_reduce_1159, n_1, 32, 0)) {
+struct c_mesh_reduce_1160 c_mesh_reduce_1160 = { p_1, o_1 };
+if (tn_par(w_mesh_reduce_1073, &c_mesh_reduce_1160, sizeof c_mesh_reduce_1160, n_1, 32, 0)) {
 } else {
 for (int64_t i_1 = 0; i_1 < n_1; i_1++) {
 v1 = p_1[i_1];
@@ -180168,8 +180168,8 @@ int64_t n_1 = x_1->len;
 S_road_net_Gap__6f0c_n *p_1 = x_1->p;
 tn_arr *t_1 = tn_arr_new(n_1, sizeof(S_road_net_Gap__a64a_n), 94908711030);
 S_road_net_Gap__a64a_n *o_1 = t_1->p;
-struct c_mesh_reduce_1160 c_mesh_reduce_1160 = { p_1, o_1 };
-if (tn_par(w_mesh_reduce_1073, &c_mesh_reduce_1160, sizeof c_mesh_reduce_1160, n_1, 52, 0)) {
+struct c_mesh_reduce_1161 c_mesh_reduce_1161 = { p_1, o_1 };
+if (tn_par(w_mesh_reduce_1074, &c_mesh_reduce_1161, sizeof c_mesh_reduce_1161, n_1, 52, 0)) {
 } else {
 for (int64_t i_1 = 0; i_1 < n_1; i_1++) {
 v1 = p_1[i_1];
@@ -181272,7 +181272,7 @@ if (__builtin_expect(v14->len == v14->cap, 0)) tn_grow(v14, sizeof(S_real_Fix));
 
 }
 
-c_mesh_reduce_1161 q_61 = { 0 };
+c_mesh_reduce_1162 q_61 = { 0 };
 s_mesh_reduce_88(&q_61, v14, 1);
 v20 = 0;
 for (;;) { 
@@ -181458,7 +181458,7 @@ if (__builtin_expect(v14->len == v14->cap, 0)) tn_grow(v14, sizeof(S_real_Float)
 
 }
 
-c_mesh_reduce_1162 q_61 = { 0 };
+c_mesh_reduce_1163 q_61 = { 0 };
 s_mesh_reduce_89(&q_61, v14, 1);
 v20 = 0;
 for (;;) { 
@@ -181701,8 +181701,8 @@ int64_t n_3 = x_3->len;
 S_road_net_Leave *p_3 = x_3->p;
 tn_arr *t_3 = tn_arr_new(n_3, 4, 91016397036);
 int32_t *o_3 = t_3->p;
-struct c_mesh_reduce_1163 c_mesh_reduce_1163 = { p_3, o_3, v2 };
-if (tn_par(w_mesh_reduce_1074, &c_mesh_reduce_1163, sizeof c_mesh_reduce_1163, n_3, 24, 0)) {
+struct c_mesh_reduce_1164 c_mesh_reduce_1164 = { p_3, o_3, v2 };
+if (tn_par(w_mesh_reduce_1075, &c_mesh_reduce_1164, sizeof c_mesh_reduce_1164, n_3, 24, 0)) {
 } else {
 for (int64_t i_3 = 0; i_3 < n_3; i_3++) {
 v3 = p_3[i_3];
@@ -182034,8 +182034,8 @@ tn_arr *x_113 = v17;
 int64_t n_113 = x_113->len;
 tn_str * *p_113 = x_113->p;
 uint8_t t_113 = 0;
-struct c_mesh_reduce_1164 c_mesh_reduce_1164 = { p_113, 0, v5, v7 };
-if (tn_par(w_mesh_reduce_1075, &c_mesh_reduce_1164, sizeof c_mesh_reduce_1164, n_113, 624, 1)) {
+struct c_mesh_reduce_1165 c_mesh_reduce_1165 = { p_113, 0, v5, v7 };
+if (tn_par(w_mesh_reduce_1076, &c_mesh_reduce_1165, sizeof c_mesh_reduce_1165, n_113, 624, 1)) {
 t_113 = tn_par_any();
 } else {
 char *m_113 = tn_mark();
@@ -182825,8 +182825,8 @@ tn_arr *t_31 = tn_arr_new(n_31, 8, 91016397280);
 tn_arr *t_31 = tn_arr_new(n_31, 4, 91016397280);
 #endif
 S_road_net_Node__65765e52 * *o_31 = t_31->p;
-struct c_mesh_reduce_1165 c_mesh_reduce_1165 = { p_31, o_31, v2 };
-if (tn_par(w_mesh_reduce_1076, &c_mesh_reduce_1165, sizeof c_mesh_reduce_1165, n_31, 0, 0)) {
+struct c_mesh_reduce_1166 c_mesh_reduce_1166 = { p_31, o_31, v2 };
+if (tn_par(w_mesh_reduce_1077, &c_mesh_reduce_1166, sizeof c_mesh_reduce_1166, n_31, 0, 0)) {
 #if __SIZEOF_POINTER__ == 8
 t_31->len = tn_par_pack(o_31, 8);
 #else
@@ -182845,8 +182845,8 @@ S_road_net_Edge__cd92310c * *p_33 = x_33->p;
 S_road_net_Edge__561eab95 * *p_33 = x_33->p;
 #endif
 uint8_t t_33 = 0;
-struct c_mesh_reduce_1166 c_mesh_reduce_1166 = { p_33, 0, v6 };
-if (tn_par(w_mesh_reduce_1077, &c_mesh_reduce_1166, sizeof c_mesh_reduce_1166, n_33, 13, 1)) {
+struct c_mesh_reduce_1167 c_mesh_reduce_1167 = { p_33, 0, v6 };
+if (tn_par(w_mesh_reduce_1078, &c_mesh_reduce_1167, sizeof c_mesh_reduce_1167, n_33, 13, 1)) {
 t_33 = tn_par_any();
 } else {
 for (int64_t i_33 = 0; i_33 < n_33; i_33++) {
@@ -182887,8 +182887,8 @@ int64_t n_1 = x_1->len;
 int32_t *p_1 = x_1->p;
 tn_arr *t_1 = tn_arr_new(n_1, sizeof(S_real_Fix), 91016397347);
 S_real_Fix *o_1 = t_1->p;
-struct c_mesh_reduce_1167 c_mesh_reduce_1167 = { p_1, o_1, v0 };
-if (tn_par(w_mesh_reduce_1078, &c_mesh_reduce_1167, sizeof c_mesh_reduce_1167, n_1, 17, 0)) {
+struct c_mesh_reduce_1168 c_mesh_reduce_1168 = { p_1, o_1, v0 };
+if (tn_par(w_mesh_reduce_1079, &c_mesh_reduce_1168, sizeof c_mesh_reduce_1168, n_1, 17, 0)) {
 } else {
 for (int64_t i_1 = 0; i_1 < n_1; i_1++) {
 v2 = p_1[i_1];
@@ -183098,8 +183098,8 @@ int64_t n_3 = x_3->len;
 S_road_net_Leave *p_3 = x_3->p;
 tn_arr *t_3 = tn_arr_new(n_3, 4, 91016397036);
 int32_t *o_3 = t_3->p;
-struct c_mesh_reduce_1168 c_mesh_reduce_1168 = { p_3, o_3, v2 };
-if (tn_par(w_mesh_reduce_1079, &c_mesh_reduce_1168, sizeof c_mesh_reduce_1168, n_3, 24, 0)) {
+struct c_mesh_reduce_1169 c_mesh_reduce_1169 = { p_3, o_3, v2 };
+if (tn_par(w_mesh_reduce_1080, &c_mesh_reduce_1169, sizeof c_mesh_reduce_1169, n_3, 24, 0)) {
 } else {
 for (int64_t i_3 = 0; i_3 < n_3; i_3++) {
 v3 = p_3[i_3];
@@ -183431,8 +183431,8 @@ tn_arr *x_113 = v17;
 int64_t n_113 = x_113->len;
 tn_str * *p_113 = x_113->p;
 uint8_t t_113 = 0;
-struct c_mesh_reduce_1169 c_mesh_reduce_1169 = { p_113, 0, v5, v7 };
-if (tn_par(w_mesh_reduce_1080, &c_mesh_reduce_1169, sizeof c_mesh_reduce_1169, n_113, 624, 1)) {
+struct c_mesh_reduce_1170 c_mesh_reduce_1170 = { p_113, 0, v5, v7 };
+if (tn_par(w_mesh_reduce_1081, &c_mesh_reduce_1170, sizeof c_mesh_reduce_1170, n_113, 624, 1)) {
 t_113 = tn_par_any();
 } else {
 char *m_113 = tn_mark();
@@ -184222,8 +184222,8 @@ tn_arr *t_31 = tn_arr_new(n_31, 8, 91016397280);
 tn_arr *t_31 = tn_arr_new(n_31, 4, 91016397280);
 #endif
 S_road_net_Node__43ff5edf * *o_31 = t_31->p;
-struct c_mesh_reduce_1170 c_mesh_reduce_1170 = { p_31, o_31, v2 };
-if (tn_par(w_mesh_reduce_1081, &c_mesh_reduce_1170, sizeof c_mesh_reduce_1170, n_31, 0, 0)) {
+struct c_mesh_reduce_1171 c_mesh_reduce_1171 = { p_31, o_31, v2 };
+if (tn_par(w_mesh_reduce_1082, &c_mesh_reduce_1171, sizeof c_mesh_reduce_1171, n_31, 0, 0)) {
 #if __SIZEOF_POINTER__ == 8
 t_31->len = tn_par_pack(o_31, 8);
 #else
@@ -184242,8 +184242,8 @@ S_road_net_Edge__2ba9aa42 * *p_33 = x_33->p;
 S_road_net_Edge_n * *p_33 = x_33->p;
 #endif
 uint8_t t_33 = 0;
-struct c_mesh_reduce_1171 c_mesh_reduce_1171 = { p_33, 0, v6 };
-if (tn_par(w_mesh_reduce_1082, &c_mesh_reduce_1171, sizeof c_mesh_reduce_1171, n_33, 13, 1)) {
+struct c_mesh_reduce_1172 c_mesh_reduce_1172 = { p_33, 0, v6 };
+if (tn_par(w_mesh_reduce_1083, &c_mesh_reduce_1172, sizeof c_mesh_reduce_1172, n_33, 13, 1)) {
 t_33 = tn_par_any();
 } else {
 for (int64_t i_33 = 0; i_33 < n_33; i_33++) {
@@ -184284,8 +184284,8 @@ int64_t n_1 = x_1->len;
 int32_t *p_1 = x_1->p;
 tn_arr *t_1 = tn_arr_new(n_1, sizeof(S_real_Float), 91016397347);
 S_real_Float *o_1 = t_1->p;
-struct c_mesh_reduce_1172 c_mesh_reduce_1172 = { p_1, o_1, v0 };
-if (tn_par(w_mesh_reduce_1083, &c_mesh_reduce_1172, sizeof c_mesh_reduce_1172, n_1, 18, 0)) {
+struct c_mesh_reduce_1173 c_mesh_reduce_1173 = { p_1, o_1, v0 };
+if (tn_par(w_mesh_reduce_1084, &c_mesh_reduce_1173, sizeof c_mesh_reduce_1173, n_1, 18, 0)) {
 } else {
 for (int64_t i_1 = 0; i_1 < n_1; i_1++) {
 v2 = p_1[i_1];
@@ -190130,8 +190130,8 @@ tn_arr *t_7 = tn_arr_new(n_7, 8, 67461185605);
 tn_arr *t_7 = tn_arr_new(n_7, 4, 67461185605);
 #endif
 tn_str * *o_7 = t_7->p;
-struct c_mesh_reduce_1186 c_mesh_reduce_1186 = { p_7, o_7 };
-if (tn_par(w_mesh_reduce_1097, &c_mesh_reduce_1186, sizeof c_mesh_reduce_1186, n_7, 14, 0)) {
+struct c_mesh_reduce_1187 c_mesh_reduce_1187 = { p_7, o_7 };
+if (tn_par(w_mesh_reduce_1098, &c_mesh_reduce_1187, sizeof c_mesh_reduce_1187, n_7, 14, 0)) {
 } else {
 for (int64_t i_7 = 0; i_7 < n_7; i_7++) {
 v3 = p_7[i_7];
@@ -190194,8 +190194,8 @@ int64_t n_9 = x_9->len;
 S_ground__Space *p_9 = x_9->p;
 tn_arr *t_9 = tn_arr_new(n_9, sizeof(S_mesh2_Floor), 42362470512);
 S_mesh2_Floor *o_9 = t_9->p;
-struct c_mesh_reduce_1187 c_mesh_reduce_1187 = { p_9, o_9, v0 };
-if (tn_par(w_mesh_reduce_1098, &c_mesh_reduce_1187, sizeof c_mesh_reduce_1187, n_9, 26, 0)) {
+struct c_mesh_reduce_1188 c_mesh_reduce_1188 = { p_9, o_9, v0 };
+if (tn_par(w_mesh_reduce_1099, &c_mesh_reduce_1188, sizeof c_mesh_reduce_1188, n_9, 26, 0)) {
 } else {
 for (int64_t i_9 = 0; i_9 < n_9; i_9++) {
 v3 = p_9[i_9];
@@ -191399,8 +191399,8 @@ tn_arr *t_121 = tn_arr_new(n_121, 8, 11039408239);
 tn_arr *t_121 = tn_arr_new(n_121, 4, 11039408239);
 #endif
 tn_enum * *o_121 = t_121->p;
-struct c_mesh_reduce_1202 c_mesh_reduce_1202 = { p_121, o_121, v23 };
-if (tn_par(w_mesh_reduce_1111, &c_mesh_reduce_1202, sizeof c_mesh_reduce_1202, n_121, 155, 0)) {
+struct c_mesh_reduce_1203 c_mesh_reduce_1203 = { p_121, o_121, v23 };
+if (tn_par(w_mesh_reduce_1112, &c_mesh_reduce_1203, sizeof c_mesh_reduce_1203, n_121, 155, 0)) {
 #if __SIZEOF_POINTER__ == 8
 t_121->len = tn_par_pack(o_121, 8);
 #else

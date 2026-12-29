@@ -585,3 +585,36 @@ A VOX with a ball of 200 cubes across: 392 / 314. A DAE of 400 x 400 places, 9 M
 A GLB of 700 x 700 places, 29 MB: 90 to 97 / 90, with a skin 1590 / 436.
 
 `GPU-TWIN: exempt`: work at load time on files. `SIMD: exempt`: text and small pieces of bytes.
+
+## FBX files
+
+`engine/fledge/model_fbx.fdg` makes the `Draft` of an FBX file of versions 3 to 7.7, as bytes or as text. It took the place of `ModelFbx.cpp` and of the
+library ufbx, whose rules it keeps (`third_party/ufbx/LICENSE` stays for that). The way of a file:
+
+| Module | What it makes |
+|---|---|
+| `fbx_file` | elements with their values and lists |
+| `fbx_objects` | objects, properties with their templates, links; versions before 6 and 7 become the same objects |
+| `fbx_mesh`, `fbx_curve` | the numbers of meshes, shapes and curves |
+| `fbx_scene`, `fbx_space` | who belongs to whom, places of nodes with pivots, axes and units |
+| `fbx_skin`, `fbx_shape` | bones and weights, triangles, normals and layers |
+| `fbx_looks` | materials and their pictures, with the shaders of 3ds Max, Arnold and glTF |
+| `fbx_motion` | layers of movements, put together and turned into keys |
+
+Different from the C++ before:
+
+- With two layers of movements, an object that has no value for a property in the upper layer took the value of the next object that has one: a fault
+  of ufbx (the owner of the property was not compared). Now such a layer leaves it alone.
+- Damaged files: about 1 of 3000 is read further than before, or refused where it was read in part. A top element of which an element inside
+  says a wrong end is read to its own end, and lists are checked in objects that nobody uses too.
+- `NEMI_FBX=OFF` refuses FBX files, as `NEMI_OBJ=OFF` does for OBJ; the code stays in the library.
+- Lines and curved surfaces (NURBS) are left out as before; their numbers are not checked any more.
+
+Triangles of polygons are cut here and not by `geometry.triangulate`, which picks other ears than the files were seen with until now.
+
+About 60000 random files of versions 3 to 7.7, half of them with wrong values or damaged, gave the same models, messages and warnings as the C++.
+Milliseconds before and now (Clang, Linux container): 90000 quads as bytes 410 / 93, as text 453 / 131, a small file 0.07 / 0.09. **Slower, for the
+work on speed before 6.0.0:** 600 curves of 300 keys on 100 bones 24.3 / 41 (putting movements together in `fbx_motion.fdg`, which makes a list
+for each value and time).
+
+`GPU-TWIN: exempt`: work at load time on files. `SIMD: exempt`: text and small pieces of bytes.

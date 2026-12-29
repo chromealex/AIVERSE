@@ -1,4 +1,4 @@
-// FBX files as a tree of named elements with values, lists of numbers and elements below them: binary ones and those of text, versions 5.8 to
+// FBX files as a tree of named elements with values, lists of numbers and elements below them: binary ones and those of text, versions 3 to
 // 7.7. What the elements mean is in fbx_objects.fdg. Which numbers a list has depends on the name of its element alone.
 //
 // This and the other fbx_*.fdg give the same results as ufbx (https://github.com/ufbx/ufbx, MIT), whose rules for the many versions and
@@ -372,7 +372,7 @@ fn _binary(b: _Bytes, depth: int, to: [Element]) -> bool! {
 	while b.at<end {
 		if !_binary(b, depth+1, e.kids)? { return true }
 	}
-	if depth>0&&b.at!=end&&end!=0 { fail("the elements below another are longer than it") }
+	if (depth>0||b.version<6000)&&b.at!=end&&end!=0 { fail("the elements below another are longer than it") }
 	return true
 }
 
@@ -696,8 +696,8 @@ fn _worded(w: _Words, depth: int, to: [Element]) -> bool! {
 		return false
 	}
 	if w.kind==_END {
-		// a file may end between the elements of a top one
-		if depth>1 { fail("Truncated file") }
+		// from version 6 a file may end between the elements of a top one
+		if depth>1||depth==1&&w.version<6000 { fail("Truncated file") }
 		return false
 	}
 	if depth>=_DEEPEST { fail("elements are nested too deep") }

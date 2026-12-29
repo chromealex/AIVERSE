@@ -255,7 +255,8 @@ fn _shader_of(s: fbx_scene.Scene, o: fbx_objects.Object, shader: int) -> _Shader
 		}
 	}
 	var model = ""
-	if let e = o.from { model = fbx_file.text(e, "ShadingModel")??"" }
+	// before version 6 the kind of a material is not looked at
+	if s.objects.version>=6000 { if let e = o.from { model = fbx_file.text(e, "ShadingModel")??"" } }
 	if model=="lambert"||model=="Lambert" { return _Shader.lambert }
 	if model=="phong"||model=="Phong" { return _Shader.phong }
 	let a = _number(o, "3dsMax|ClassIDa")

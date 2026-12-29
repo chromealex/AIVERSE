@@ -626,7 +626,7 @@ using FileReader = std::function<bool(const std::string& path, std::string& out)
 std::unique_ptr<Model> loadModel(const std::string& path, const FileReader& read, std::vector<std::string>* warnings = nullptr, std::shared_ptr<ModelTextureCache> textures = {});
 std::unique_ptr<Model> loadGltf(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings);
 std::unique_ptr<Model> loadObj(const std::string& path, const std::string& text, const FileReader& read, std::vector<std::string>* warnings);
-// FBX (binary / ASCII) through ufbx; converted to Y up, right-handed, metres.
+// FBX (binary / ASCII) converted to Y up, right-handed, metres.
 std::unique_ptr<Model> loadFbx(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings);
 // Voxels: MagicaVoxel .vox (scene graph -> nodes, palette colours as vertex colours) and
 // Tiberian Sun / Red Alert 2 .vxl (+ .hva section transforms next to it, + palette).

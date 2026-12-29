@@ -451,9 +451,9 @@ S_vec3 t_300 = f_between_view_marks(v2, v3, (((float)v5) / ((float)v4)));
 o_299[i_299] = t_300;
 }
 }
-struct c_mesh_reduce_1027 { S_real_Fix * p_168; float *o_168; };
-static void w_mesh_reduce_944(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1027 *c = c_;
+struct c_mesh_reduce_1028 { S_real_Fix * p_168; float *o_168; };
+static void w_mesh_reduce_945(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1028 *c = c_;
 S_real_Fix * p_168 = c->p_168; float *o_168 = c->o_168;
 S_real_Fix v11;
 for (int64_t i_168 = lo; i_168 < hi; i_168++) {
@@ -462,9 +462,9 @@ double t_169 = f_float_real(v11);
 o_168[i_168] = ((float)t_169);
 }
 }
-struct c_mesh_reduce_1028 { S_real_Float * p_170; float *o_170; };
-static void w_mesh_reduce_945(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1028 *c = c_;
+struct c_mesh_reduce_1029 { S_real_Float * p_170; float *o_170; };
+static void w_mesh_reduce_946(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1029 *c = c_;
 S_real_Float * p_170 = c->p_170; float *o_170 = c->o_170;
 S_real_Float v11;
 for (int64_t i_170 = lo; i_170 < hi; i_170++) {
@@ -7104,8 +7104,8 @@ int64_t n_5 = x_5->len;
 S_real_Fix *p_5 = x_5->p;
 tn_arr *t_5 = tn_arr_new(n_5, 4, 22129148447);
 float *o_5 = t_5->p;
-struct c_mesh_reduce_1027 c_mesh_reduce_1027 = { p_5, o_5 };
-if (tn_par(w_mesh_reduce_944, &c_mesh_reduce_1027, sizeof c_mesh_reduce_1027, n_5, 19, 0)) {
+struct c_mesh_reduce_1028 c_mesh_reduce_1028 = { p_5, o_5 };
+if (tn_par(w_mesh_reduce_945, &c_mesh_reduce_1028, sizeof c_mesh_reduce_1028, n_5, 19, 0)) {
 } else {
 for (int64_t i_5 = 0; i_5 < n_5; i_5++) {
 v11 = p_5[i_5];
@@ -7218,8 +7218,8 @@ int64_t n_5 = x_5->len;
 S_real_Float *p_5 = x_5->p;
 tn_arr *t_5 = tn_arr_new(n_5, 4, 22129148447);
 float *o_5 = t_5->p;
-struct c_mesh_reduce_1028 c_mesh_reduce_1028 = { p_5, o_5 };
-if (tn_par(w_mesh_reduce_945, &c_mesh_reduce_1028, sizeof c_mesh_reduce_1028, n_5, 16, 0)) {
+struct c_mesh_reduce_1029 c_mesh_reduce_1029 = { p_5, o_5 };
+if (tn_par(w_mesh_reduce_946, &c_mesh_reduce_1029, sizeof c_mesh_reduce_1029, n_5, 16, 0)) {
 } else {
 for (int64_t i_5 = 0; i_5 < n_5; i_5++) {
 v11 = p_5[i_5];
