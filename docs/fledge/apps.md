@@ -13,7 +13,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Launch screens of iOS, Android and the web, which picture is their logo, the strip of frames of a splash | `apps/editor/fledge/launch_screens.fdg`, `launch_look.fdg` | `tools/branding/Splash.cpp` (rest of it: previews of the splash of the engine) |
 | Changes of road networks in the editor: snapping, cutting, drawing with branches from lanes and bridges over water, moving, removing | `engine/fledge/road_edit.fdg` | `apps/editor/core/RoadOps.cpp` (rest of it: the operations) |
 | The mark of Nemi, the page of a project file with its band and the soft edge of a logo | `apps/editor/fledge/icon_art.fdg` | C++ of `tools/branding/{Icons,ProjectIcon}.cpp` |
-| Pictures of UI kits: designs from a seed, controls, resources, painted sheets, dyes | `apps/editor/fledge/ui_tiles.fdg`, `ui_icons.fdg`, `ui_art.fdg` | C++ of `tools/art2d/{UiSprites,UiPaint,UiControls}.cpp` |
+| Pictures of UI kits: designs from a seed, controls, resources, painted sheets, dyes | `apps/editor/fledge/ui_tiles.fdg`, `ui_icons.fdg`, `ui_art.fdg` | C++ of `tools/art2d/UiSprites.cpp` |
 | Ground of a map in Studio: heights, borders of regions, the top of models | `apps/editor/fledge/ground.fdg` | C++ of `apps/studio-native/{StudioTerrainGeometry,StudioRegionBorders}.h`, `apps/editor/core/TerrainTileSurface.h` |
 | Plants from photos: cutout, normal map, crossed cards, closed flower head | `apps/editor/fledge/plant.fdg` | C++ of `tools/terrain/PhotoFoliage.cpp` |
 | Brushes for heights of maps and planets, 16-bit height pictures | `apps/editor/fledge/relief.fdg` | C++ of `apps/editor/core/{TerrainOps,PlanetDetailOps}.cpp` |
@@ -42,8 +42,8 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Status of the network of a Place group from the files of its player | `apps/editor/fledge/place_samples.fdg` | `apps/studio-native/StudioPlaceGroup.h` (rest: the process and its files) |
 | Check of a map: objects, players, buildings that stand in each other | `apps/editor/fledge/map_check.fdg` | `apps/editor/core/MapDoc.cpp` (rest: slopes, the trial load) |
 | Areas and handles of world processes that Studio drags | `apps/editor/fledge/area_edit.fdg` | now called by `process_drag.fdg` |
-| Single controls of a UI kit: parts, sheet, styles | `apps/editor/fledge/ui_controls.fdg` (uses `engine/fledge/ui_patch.fdg`) | `tools/art2d/UiControls.cpp` |
-| The sheet of a whole UI kit: places, styles, drawn and painted kits | `apps/editor/fledge/ui_sheet.fdg` | `tools/art2d/{UiSprites,UiPaint}.cpp` |
+| Single controls of a UI kit: parts, sheet, styles | `apps/editor/fledge/ui_controls.fdg` (uses `engine/fledge/ui_patch.fdg`) | `tools/art2d/UiSprites.cpp` |
+| The sheet of a whole UI kit: places, styles, drawn and painted kits | `apps/editor/fledge/ui_sheet.fdg` | `tools/art2d/UiSprites.cpp` |
 | Moves of files in Studio that can be taken back: allowed paths, where a file ends up, the states of a chain of moves | `apps/editor/fledge/asset_moves.fdg` | `apps/studio-native/StudioAssetTransfers.cpp`, `StudioMoveJournal.h` (rest of them: files, journals, reviews) |
 | Kinds of imported files, their usual settings and allowed values | `apps/editor/fledge/asset_settings.fdg` | `apps/studio-native/StudioAssetCatalog.cpp` (rest of it: files and the SQLite index) |
 | The engine's server in the settings of AI clients (JSON and TOML as text) | `apps/editor/fledge/agent_settings.fdg` | `McpInstall.cpp` (rest of it: files, commands) |
@@ -105,6 +105,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | The render bench: what is wrong in a scene.json, its reference page, the start of a walk, what baked light depends on, reports of slow frames, of the card and the lines of a walk | `engine/fledge/{bench_recipe,bench_walk,bench_inputs,bench_stats}.fdg`, `engine/fledge/BenchRules.h` | C++ of `apps/renderbench/{RecipeCheck,WalkStart,GeometryInputs,LightCacheKey,FrameStalls,GpuPassStats,WalkStats}.h` |
 | The walk of the render bench: times of day, films, the worn camera, free flight, light switches, the study of the sun | `engine/fledge/bench_{day,tour,body,fly,switches,sun}.fdg`, `engine/fledge/BenchWalk.h` | C++ of `apps/renderbench/{WalkTimeOfDay,CameraTour,WalkBodyCam,MacroFlyCamera,WalkSwitches,SunStudy}.h` |
 | Edits of things in a running game that LIVEPATCH brings | `engine/fledge/object_patch.fdg`, `engine/fledge/ObjectEdits.h` | C++ of `engine/livepatch/ObjectPatch.h` |
+| MARKUP in a game: marks and their bounds, what the pixels under them belong to, texts for an agent, the picture with marks, the last seconds, edits and their history, the pause, causes of a change, the replay of a frame | `engine/fledge/markup_{shapes,report,picture,changes,story}.fdg` | C++ of `engine/markup/*.h` (rest of it: the session, reading back from the card, replaying) |
 | Lists of scenes and scenes that are loaded in parts | `engine/fledge/{scene_manifest,scene_cells}.fdg`, `engine/scene/fledge/SceneRules.cpp` | C++ of `engine/scene/{SceneAsset,SceneStreamingCells}.h` |
 | Ways through buildings with lifts, and which of many buildings are shown | `engine/fledge/{building_steps,building_stream}.fdg`, `engine/toolkit/fledge/BuildingWays.cpp` | C++ of `engine/toolkit/{BuildingRouteExecutor,BuildingStreamPolicy}.h` |
 | The living forest of a planet in Studio: far plants in chunks, fading, seasons, wind, trunks that lie | `apps/editor/fledge/live_forest.fdg` | C++ of `apps/studio-native/StudioScene.cpp`, `StudioPlanetForestOverlays.h` |
@@ -212,3 +213,5 @@ To be made faster before 6.0.0, measured on one core of an x86-64 server.
 | One name looked for in 20 MB of texts | 5.8 ms | 16 ms | The same |
 | A change of a model, 170 KB and 1 MB of its document | 3 ms, 13 ms | 4.5 ms, 35 ms | The document goes to Fledge as text and back |
 | 1,500 runs of the wizard of a new game | 95 s | 101 s | The same |
+| One small picture of the last seconds of MARKUP, 1920 x 1080 to 480 (`markup_picture.fdg`) | 3.8 ms | 6.7 ms | Bounds of every pixel are checked |
+| One box of the interface told to MARKUP (`markup_shapes.fdg`) | 8 ns | 20 ns | The call itself |

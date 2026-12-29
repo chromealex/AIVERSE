@@ -1,0 +1,456 @@
+use game/chance
+use game/command
+use game/components
+use game/effects
+use game/events
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/helpers
+use game/mech
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/sides
+use game/simulation
+use game/units
+use game/vec
+
+fn free_slot(inv: mech.ItemBag) -> int {
+	for i in 0..len(inv.items) {
+		if inv.items[i]<0 {
+			return i
+		}
+	}
+	return -1
+}
+
+fn _own(g: game.Game, cmd: command.Command, e: pools.Entity) -> bool {
+	return pools.alive(g.living, e)&&pools.has(g.unit, e)&&g.owner.data[pools.row(g.owner, e)].player==cmd.player&&g.unit.data[pools.row(g.unit, e)].hp>num.zero()
+}
+
+fn apply_mech_economy_command(g: game.Game, cmd: command.Command) -> bool {
+	let gs = game_core.state(g)
+	let ms = gs.mech
+	let m = pairs.the(g.core.rules).mech
+	if cmd.type_==components.CMD_TRADE {
+		if !m.market||len(cmd.units)==0||!_own(g, cmd, cmd.units[0]) {
+			return true
+		}
+		let mu = pools.row(g.unit, cmd.units[0])
+		if !pairs.the(g.core.rules).types[g.unit.data[mu].type_].mech.market||(g.unit.data[mu].flags&components.UNIT_UNDER_CONSTRUCTION)!=0 {
+			return true
+		}
+		let res = int(cmd.param&0xFF)
+		let sell = ((cmd.param>>8)&1)!=0
+		if res>=len(ms.prices)||ms.prices[res]<=num.zero()||res==m.currency {
+			return true
+		}
+		let stock = sides.of(g, g.player_economy, cmd.player).stock
+		let cur = m.currency
+		let base = m.base_price[res]
+		if sell {
+			if stock[res]<m.lot {
+				return true
+			}
+			stock[res] -= m.lot
+			game_core.add_resource(g, cmd.player, cur, ms.prices[res]*(num.one()-m.market_fee))
+			ms.prices[res] = num.most(num.part(base, 5), ms.prices[res]-m.price_step)
+		} else {
+			let cost = ms.prices[res]*(num.one()+m.market_fee)
+			if stock[cur]<cost {
+				events.emit(g, simulation.sim_event_with(components.EV_NOT_ENOUGH, cmd.player, pools.nobody(), pools.nobody(), cur, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+				return true
+			}
+			stock[cur] -= cost
+			game_core.add_resource(g, cmd.player, res, m.lot)
+			ms.prices[res] = num.least(num.times(base, 10), ms.prices[res]+m.price_step)
+		}
+		events.emit(g, simulation.sim_event_with(components.EV_TRADED, cmd.player, cmd.units[0], pools.nobody(), res|(sell ? 256 : 0), g.transform.data[pools.row(g.transform, cmd.units[0])].pos))
+		return true
+	} else if cmd.type_==components.CMD_TRADE_ROUTE {
+		if !pools.alive(g.living, cmd.target_)||!pools.has(g.unit, cmd.target_)||!pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, cmd.target_)].type_].mech.market {
+			return true
+		}
+		let to = g.owner.data[pools.row(g.owner, cmd.target_)].player
+		if to!=cmd.player&&!(to!=0&&outside.simulation_allied(g, to, cmd.player)) {
+			return true
+		}
+		let go: [pools.Entity] = []
+		for e in cmd.units {
+			if _own(g, cmd, e)&&pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_].mech.trade_rate>num.zero()&&pools.has(g.mobile, e) {
+				push(go, e)
+			}
+		}
+		for e in go {
+			if !pools.has(g.trader, e) {
+				pools.put(g.trader, e, mech.new_trader())
+			}
+			g.trader.data[pools.row(g.trader, e)] = mech.Trader { home: pools.nobody(), dest: cmd.target_, loaded: false }
+			let o = components.new_order()
+			o.type_ = components.OrderType.Trade
+			o.target_ = cmd.target_
+			game_core.issue(g, e, o, false)
+		}
+		return true
+	} else if cmd.type_==components.CMD_TRIBUTE {
+		if !m.tribute {
+			return true
+		}
+		let res = int(cmd.param&0xFF)
+		let to = int((cmd.param>>8)&0xFF)
+		let amount = num.of(cmd.param>>16)
+		let pt = outside.simulation_player(g, to)
+		if pt==none||!pairs.the(pt).alive||to==cmd.player||res>=len(pairs.the(g.core.rules).resources)||amount<=num.zero() {
+			return true
+		}
+		let stock = sides.of(g, g.player_economy, cmd.player).stock
+		if stock[res]<amount {
+			return true
+		}
+		stock[res] -= amount
+		game_core.add_resource(g, to, res, amount*(num.one()-m.tribute_fee))
+		return true
+	} else if cmd.type_==components.CMD_DIPLOMACY {
+		if !m.diplomacy {
+			return true
+		}
+		let other = int(cmd.param&0xFF)
+		let ally = ((cmd.param>>8)&1)!=0
+		let me = outside.simulation_player(g, cmd.player)
+		let them = outside.simulation_player(g, other)
+		if me==none||them==none||other==cmd.player||sides.sides_of(g, g.side_ally_requests)<=max(cmd.player, other) {
+			return true
+		}
+		if ally {
+			sides.of(g, g.side_ally_requests, cmd.player).to[other] = 1
+			if sides.of(g, g.side_ally_requests, other).to[cmd.player]!=0&&pairs.the(me).team!=pairs.the(them).team {
+				pairs.the(me).team = pairs.the(them).team
+				sides.of(g, g.side_ally_requests, other).to[cmd.player] = 0
+				sides.of(g, g.side_ally_requests, cmd.player).to[other] = sides.of(g, g.side_ally_requests, other).to[cmd.player]
+				events.emit(g, simulation.sim_event_with(components.EV_DIPLOMACY, cmd.player, pools.nobody(), pools.nobody(), other|256, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+			}
+		} else {
+			sides.of(g, g.side_ally_requests, cmd.player).to[other] = 0
+			if pairs.the(me).team==pairs.the(them).team {
+				var t = 0
+				for seat in 0..len(pairs.the(g.player_roster).by_slot) {
+					let p = pools.get(g.player_info, pairs.the(g.player_roster).by_slot[seat])
+					t = max(t, p.team)
+				}
+				pairs.the(me).team = t+1
+				if len(gs.tickets)<=pairs.the(me).team {
+					pairs.resize(gs.tickets, pairs.the(me).team+1, gs.victory.tickets)
+				}
+				if len(gs.score)<=pairs.the(me).team {
+					pairs.resize(gs.score, pairs.the(me).team+1, num.zero())
+				}
+				events.emit(g, simulation.sim_event_with(components.EV_DIPLOMACY, cmd.player, pools.nobody(), pools.nobody(), other, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+			}
+		}
+		return true
+	} else if cmd.type_==components.CMD_BUY_ITEM {
+		if len(cmd.units)==0||!_own(g, cmd, cmd.units[0])||!pools.alive(g.living, cmd.target_)||!pools.has(g.unit, cmd.target_) {
+			return true
+		}
+		let buyer = cmd.units[0]
+		let shop = cmd.target_
+		let inv = pools.find(g.item_bag, buyer)
+		let st = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, shop)].type_].mech
+		let so = g.owner.data[pools.row(g.owner, shop)].player
+		if inv==none||free_slot(pairs.the(inv))<0||cmd.param<0||int(cmd.param)>=len(m.items) {
+			return true
+		}
+		if so!=0&&so!=cmd.player&&!outside.simulation_allied(g, so, cmd.player) {
+			return true
+		}
+		if pairs.place(st.shop_items, int(cmd.param))==len(st.shop_items) {
+			return true
+		}
+		if game_core.contact_distance(g, buyer, shop)>st.shop_radius {
+			return true
+		}
+		let it = m.items[int(cmd.param)]
+		if !game_core.pay(g, cmd.player, it.cost, num.zero(), true) {
+			return true
+		}
+		let slot = free_slot(pairs.the(inv))
+		pairs.the(inv).items[slot] = int(cmd.param)
+		pairs.the(inv).charges[slot] = it.charges
+		events.emit(g, simulation.sim_event_with(components.EV_ITEM, cmd.player, buyer, shop, cmd.param, g.transform.data[pools.row(g.transform, buyer)].pos))
+		return true
+	} else if cmd.type_==components.CMD_USE_ITEM {
+		if len(cmd.units)==0||!_own(g, cmd, cmd.units[0]) {
+			return true
+		}
+		let u = cmd.units[0]
+		let inv = pools.find(g.item_bag, u)
+		if inv==none||cmd.param<0||int(cmd.param)>=len(pairs.the(inv).items)||pairs.the(inv).items[int(cmd.param)]<0 {
+			return true
+		}
+		let slot = int(cmd.param)
+		let it = m.items[pairs.the(inv).items[slot]]
+		if pairs.the(inv).charges[slot]<=0 {
+			return true
+		}
+		let target_ = pools.alive(g.living, cmd.target_)&&pools.has(g.unit, cmd.target_) ? cmd.target_ : u
+		let tu = pools.row(g.unit, target_)
+		if it.heal>num.zero() {
+			g.unit.data[tu].hp = num.least(game_core.stat(g, target_, game_data.Stat.MaxHp), g.unit.data[tu].hp+it.heal)
+		}
+		if it.energy>num.zero() {
+			g.unit.data[tu].energy = num.least(pairs.the(g.core.rules).types[g.unit.data[tu].type_].max_energy, g.unit.data[tu].energy+it.energy)
+		}
+		if it.status>=0&&pairs.the(g.core.rules).advanced_effects {
+			let ctx = game_state.new_effect_ctx()
+			ctx.caster = u
+			ctx.owner = cmd.player
+			ctx.target_ = target_
+			ctx.origin = g.transform.data[pools.row(g.transform, target_)].pos
+			ctx.point = ctx.origin
+			effects.add_status(g, target_, it.status, it.status_duration, ctx)
+		}
+		events.emit(g, simulation.sim_event_with(components.EV_ITEM, cmd.player, u, pools.nobody(), pairs.the(inv).items[slot], g.transform.data[pools.row(g.transform, u)].pos))
+		pairs.the(inv).charges[slot] -= 1
+		if pairs.the(inv).charges[slot]<=0&&it.consumable {
+			pairs.the(inv).items[slot] = -1
+		}
+		return true
+	} else if cmd.type_==components.CMD_DROP_ITEM {
+		if len(cmd.units)==0||!_own(g, cmd, cmd.units[0]) {
+			return true
+		}
+		let inv = pools.find(g.item_bag, cmd.units[0])
+		if inv==none||cmd.param<0||int(cmd.param)>=len(pairs.the(inv).items)||pairs.the(inv).items[int(cmd.param)]<0 {
+			return true
+		}
+		push(ms.ground_items, mech.GroundItem { pos: g.transform.data[pools.row(g.transform, cmd.units[0])].pos, item: pairs.the(inv).items[int(cmd.param)], charges: pairs.the(inv).charges[int(cmd.param)] })
+		pairs.the(inv).items[int(cmd.param)] = -1
+		return true
+	} else if cmd.type_==components.CMD_PICK_ITEM {
+		for e in cmd.units {
+			if !_own(g, cmd, e)||!pools.has(g.item_bag, e) {
+				continue
+			}
+			let o = components.new_order()
+			o.type_ = components.OrderType.PickItem
+			o.point = helpers.flat(cmd.point)
+			game_core.issue(g, e, o, (cmd.flags&command.CMD_QUEUE)!=0)
+		}
+		return true
+	} else {
+		return false
+	}
+}
+
+fn market_price(g: game.Game, res: int) -> num.Num {
+	let m = pairs.the(g.state).mech
+	return res>=0&&res<len(m.prices) ? m.prices[res] : num.zero()
+}
+
+fn mech_drop_items(g: game.Game, victim: pools.Entity) {
+	let m = game_core.state(g).mech
+	let at = g.transform.data[pools.row(g.transform, victim)].pos
+	let inv = pools.find(g.item_bag, victim)
+	if inv!=none {
+		// heroes drop what they carry
+		for i in 0..len(pairs.the(inv).items) {
+			if pairs.the(inv).items[i]>=0 {
+				push(m.ground_items, mech.GroundItem { pos: at, item: pairs.the(inv).items[i], charges: pairs.the(inv).charges[i] })
+			}
+		}
+	}
+	for d in pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, victim)].type_].mech.drops {
+		if d.chance>=num.one()||chance.unit(g.chance)<d.chance {
+			push(m.ground_items, mech.GroundItem { pos: at, item: d.item, charges: pairs.the(g.core.rules).mech.items[d.item].charges })
+		}
+	}
+}
+
+fn mech_deck_played(g: game.Game, player: int, ability: int) {
+	if player>=sides.sides_of(g, g.side_deck) {
+		return
+	}
+	let d = sides.of(g, g.side_deck, player).abilities
+	let it = pairs.place(d, ability)
+	if it==len(d) {
+		return
+	}
+	remove(d, it)
+	push(d, ability)
+}
+
+fn mech_in_hand(g: game.Game, player: int, ability: int) -> bool {
+	return ability_in_hand(g, player, ability)
+}
+
+fn mech_deck_allows(g: game.Game, player: int, ability: int, point: vec.V3) -> bool {
+	if !mech_in_hand(g, player, ability) {
+		return false
+	}
+	let m = pairs.the(g.core.rules).mech
+	if m.deploy_near<=num.zero()&&!m.deploy_own_half {
+		return true
+	}
+	let gs = pairs.the(g.state)
+	let near: [bool] = [m.deploy_near<=num.zero()]
+	let sum_x: [num.Num] = [num.zero()]
+	let n: [int] = [0]
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let t = pools.row_at(g.transform, e.index)
+		if t<0 { continue }
+		if g.owner.data[o].player!=player||g.unit.data[i].hp<=num.zero()||!pairs.the(g.core.rules).types[g.unit.data[i].type_].structure {
+			continue
+		}
+		sum_x[0] += g.transform.data[t].pos.x
+		n[0] += 1
+		if m.deploy_near>num.zero()&&helpers.dist2_d(g.transform.data[t].pos, point)<=m.deploy_near {
+			near[0] = true
+		}
+	}
+	if !near[0] {
+		return false
+	}
+	if m.deploy_own_half&&n[0]>0 {
+		let mid = num.part(num.of(gs.grid.w), 2)
+		let left = num.part(sum_x[0], n[0])<mid
+		if (left ? 1 : 0)!=(point.x<mid ? 1 : 0) {
+			return false
+		}
+	}
+	return true
+}
+
+fn run_pick_item(g: game.Game, e: pools.Entity, o: components.Order) -> bool {
+	let inv = pools.find(g.item_bag, e)
+	if inv==none||free_slot(pairs.the(inv))<0 {
+		return true
+	}
+	let m = pools.find(g.mobile, e)
+	let p = g.transform.data[pools.row(g.transform, e)].pos
+	if helpers.dist2_d(p, o.point)>num.one() {
+		if m!=none&&(o.state==0||!pairs.the(m).moving) {
+			units.move_to(g, e, o.point, helpers.half())
+			o.state = 1
+			return false
+		}
+		return m==none
+	}
+	let ms = game_core.state(g).mech
+	var best = len(ms.ground_items)
+	var bd = num.zero()
+	for i in 0..len(ms.ground_items) {
+		let d = helpers.dist2_d(ms.ground_items[i].pos, p)
+		if d<=num.ratio(3, 2)&&(best==len(ms.ground_items)||d<bd) {
+			best = i
+			bd = d
+		}
+	}
+	if best==len(ms.ground_items) {
+		return true
+	}
+	let slot = free_slot(pairs.the(inv))
+	pairs.the(inv).items[slot] = ms.ground_items[best].item
+	pairs.the(inv).charges[slot] = ms.ground_items[best].charges
+	events.emit(g, simulation.sim_event_with(components.EV_ITEM, g.owner.data[pools.row(g.owner, e)].player, e, pools.nobody(), ms.ground_items[best].item, p))
+	remove(ms.ground_items, best)
+	return true
+}
+
+fn run_trade(g: game.Game, e: pools.Entity, o: components.Order) -> bool {
+	let tr = pools.row(g.trader, e)
+	if tr<0||!pools.alive(g.living, g.trader.data[tr].dest)||!pools.has(g.unit, g.trader.data[tr].dest) {
+		return true
+	}
+	let owner = g.owner.data[pools.row(g.owner, e)].player
+	if !pools.alive(g.living, g.trader.data[tr].home)||!pools.has(g.unit, g.trader.data[tr].home) {
+		// home market lost: the nearest other own market
+		g.trader.data[tr].home = pools.nobody()
+		let bd: [num.Num] = [num.zero()]
+		let p = g.transform.data[pools.row(g.transform, e)].pos
+		for i in 0..len(g.unit.owner) {
+			if i>=len(g.unit.owner) { break }
+			let x = g.unit.owner[i]
+			let ow = pools.row_at(g.owner, x.index)
+			if ow<0 { continue }
+			let t = pools.row_at(g.transform, x.index)
+			if t<0 { continue }
+			if g.owner.data[ow].player!=owner||x==g.trader.data[tr].dest||!pairs.the(g.core.rules).types[g.unit.data[i].type_].mech.market||g.unit.data[i].hp<=num.zero() {
+				continue
+			}
+			let d = helpers.dist2_d(g.transform.data[t].pos, p)
+			if !(g.trader.data[tr].home.index!=4294967295)||d<bd[0] {
+				g.trader.data[tr].home = x
+				bd[0] = d
+			}
+		}
+		if !(g.trader.data[tr].home.index!=4294967295) {
+			return true
+		}
+	}
+	let goal = g.trader.data[tr].loaded ? g.trader.data[tr].home : g.trader.data[tr].dest
+	let m = pools.find(g.mobile, e)
+	if m==none {
+		return true
+	}
+	if game_core.contact_distance(g, e, goal)>num.ratio(8, 10) {
+		let gp = g.transform.data[pools.row(g.transform, goal)].pos
+		if !pairs.the(m).moving||helpers.dist2_d(pairs.the(m).goal, gp)>num.one()||(g.tick+e.index)%40==0 {
+			units.move_to(g, e, gp, helpers.half())
+		}
+		return false
+	}
+	if !g.trader.data[tr].loaded {
+		g.trader.data[tr].loaded = true
+		return false
+	}
+	g.trader.data[tr].loaded = false
+	let dist = helpers.dist2_d(g.transform.data[pools.row(g.transform, g.trader.data[tr].home)].pos, g.transform.data[pools.row(g.transform, g.trader.data[tr].dest)].pos)
+	let gain = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_].mech.trade_rate*dist
+	let cur = pairs.the(g.core.rules).mech.currency>=0 ? pairs.the(g.core.rules).mech.currency : 0
+	game_core.add_resource(g, owner, cur, gain)
+	events.emit(g, simulation.sim_event_with(components.EV_TRADED, owner, e, g.trader.data[tr].dest, cur, g.transform.data[pools.row(g.transform, e)].pos))
+	return false
+}
+
+fn mech_tick_economy(g: game.Game) {
+	if pairs.the(g.core.rules).mech.has_items||pairs.the(g.core.rules).mech.any_ {
+		let add: [pools.Entity] = []
+		for i in 0..len(g.unit.owner) {
+			if i>=len(g.unit.owner) { break }
+			let e = g.unit.owner[i]
+			if pairs.the(g.core.rules).types[g.unit.data[i].type_].mech.inventory_slots>0&&g.unit.data[i].hp>num.zero()&&!pools.has(g.item_bag, e) {
+				push(add, e)
+			}
+		}
+		for e in add {
+			let inv = mech.new_item_bag()
+			let n = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_].mech.inventory_slots
+			pairs.assign(inv.items, n, -1)
+			pairs.assign(inv.charges, n, 0)
+			pools.place(g.item_bag, e, mech.clone_item_bag(inv))
+		}
+	}
+}
+
+fn ability_in_hand(g: game.Game, player: int, ability: int) -> bool {
+	let rules = pairs.the(g.core.rules)
+	if player>=sides.sides_of(g, g.side_deck)||len(sides.of(g, g.side_deck, player).abilities)==0 {
+		return true
+	}
+	let d = sides.of(g, g.side_deck, player).abilities
+	var i = 0
+	while i<len(d)&&i<rules.mech.hand {
+		if d[i]==ability {
+			return true
+		}
+		i += 1
+	}
+	return false
+}

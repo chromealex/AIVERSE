@@ -1,0 +1,12 @@
+use game/num
+use game/pools
+use game/vec
+
+struct VehicleBody {
+	e: pools.Entity
+	pos: vec.V2
+	axis: vec.V2
+	velocity: vec.V2
+	length: num.Num
+	width: num.Num
+}

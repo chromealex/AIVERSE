@@ -1,0 +1,18 @@
+use game/computer_player
+
+struct ComputerPlayerSystem {
+	player: int
+	memory: computer_player.ComputerPlayerState
+}
+
+struct SiegeGoal {
+	kind: int
+	index: int
+}
+
+fn new_siege_goal() -> SiegeGoal {
+	return SiegeGoal {
+		kind: 0,
+		index: -1
+	}
+}

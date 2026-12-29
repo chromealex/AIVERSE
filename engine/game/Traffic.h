@@ -405,10 +405,8 @@ void parseTrafficCity(const Json& j, TrafficRules& r, const std::vector<std::str
 void parseTrafficGangs(const Json& j, TrafficRules& r, const std::vector<std::string>& ids, uint32_t rate);
 void parseTrafficPopulation(const Json& j, TrafficRules& r, const std::vector<std::string>& ids, uint32_t rate);
 void setupTraffic(Simulation& sim, GameCore& m, const Json& rulesJson, const Json& map);
-void tickTraffic(Simulation& sim, GameCore& m);
 void tickTrafficCollect(Simulation& sim);
 bool trafficActive(const TrafficData& T);
-bool trafficAiInput(Simulation& sim, Entity vehicle, lib::mechanics::VehicleInput& out);
 const TrafficCitizen* trafficCitizenOf(Simulation& sim, Entity e);
 int trafficJunctionAt(const TrafficData& T, Real x, Real z);
 int trafficKindOf(Simulation& sim, Entity vehicle);
@@ -417,24 +415,14 @@ size_t trafficLineCount(const TrafficData& T);
 const std::string& trafficLineId(const TrafficData& T, int line);
 const std::vector<int32_t>& trafficLineStops(const TrafficData& T, int line);
 int trafficMinuteOfDay(Simulation& sim);
-const lib::mechanics::TrafficNet& trafficNet(const TrafficData& T);
 uint32_t trafficOffset(const TrafficData& T, int junction);
 bool trafficOnRoad(const TrafficData& T, Vec2 p);
-const std::vector<TrafficPlace>& trafficPlaces(const TrafficData& T);
 int trafficPresent(Simulation& sim, int place);
-void trafficProjectHome(Simulation& sim, GameCore& m, TrafficStore& st, int id);
-bool trafficProjectOnShift(const TrafficData& T, const TrafficCitizen& c, int minute);
-bool trafficProjectReturnCar(Simulation& sim, GameCore& m, TrafficStore& st, int id, Entity car);
-bool trafficProjectRoute(Simulation& sim, TrafficCar& c, Vec2 goal, Vec2 pos, Vec2 fwd);
-bool trafficProjectSidewalk(const TrafficData& T, Vec2 p);
 uint32_t trafficReport(Simulation& sim, uint8_t kind, Vec2 pos, Entity subject = kNullEntity, Entity offender = kNullEntity, bool witnessed = false);
-const TrafficRules& trafficRules(const TrafficData& T);
 // A city with many heroes (a server): the limits of cars and people on the streets are the rules' ones times
 // percent / 100 (100: as in the rules). Not part of the saved state: the host sets it again after a load.
 void trafficScaleLimits(World& w, int percent);
 TrafficStore* trafficStore(Simulation& sim);
 int trafficStripAt(const TrafficData& T, int cell);
-void trafficUnitDied(Simulation& sim, Entity e);
-bool trafficWalkAllowed(Simulation& sim, int strip);
 
 } // namespace nemi::game

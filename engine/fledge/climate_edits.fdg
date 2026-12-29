@@ -6,7 +6,7 @@ use real
 
 fn _between[T: real.Real](p: packet.Packet, zero: T, low, high: long) -> bool {
 	let x = real.held(zero, packet.take(p))
-	return !(x<real.whole(zero, low))&&!(real.whole(zero, high)<x)
+	return real.in_range(x, real.whole(zero, low), real.whole(zero, high))
 }
 
 fn _three[T: real.Real](p: packet.Packet, zero: T, most: long) -> bool {

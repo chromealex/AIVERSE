@@ -1,0 +1,300 @@
+use game/ability_data
+use game/combat
+use game/components
+use game/effects
+use game/events
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/hash_primitives
+use game/helpers
+use lanes as lane_lines
+use game/map_grid
+use game/num
+use game/pairs
+use game/pools
+use game/routes
+use game/simulation
+use game/surface
+use game/vec
+
+const DOOR = 0
+const FREE = 1
+const SNAP = 2
+
+struct Ways {
+	g_: map_grid.MapGrid
+	building: int
+	origin: vec.V3
+	n: [num.Num]
+}
+
+struct Offset {
+	rw: routes.RouteWalk?
+	tr: int
+	pts: [vec.V3]
+	fade: num.Num
+}
+
+fn answer(g: game.Game, me: Ways, what: int, x: int, y: int) -> bool {
+	if what==DOOR {
+		if me.g_.surf==none {
+			put(me, 0, map_grid.cell_center(me.g_, x, y))
+			return map_grid.passable(me.g_, x, y, game_data.LAYER_GROUND)
+		}
+		// a building is inside one face, the cells around it may be across a seam
+		let f = me.building
+		let xc = min(max(x, g.footprint.data[f].x), g.footprint.data[f].x+g.footprint.data[f].w-1)
+		let yc = min(max(y, g.footprint.data[f].y), g.footprint.data[f].y+g.footprint.data[f].h-1)
+		let c = map_grid.offset_cell(me.g_, map_grid.index(me.g_, xc, yc), x-xc, y-yc)
+		if c<0||!map_grid.passable(me.g_, c%me.g_.w, c/me.g_.w, game_data.LAYER_GROUND) {
+			return false
+		}
+		put(me, 0, map_grid.center_of(me.g_, c))
+		return true
+	} else if what==FREE {
+		return me.g_.surf!=none ? map_grid.passable_at(me.g_, ways_at(me, 0), game_data.LAYER_GROUND) : map_grid.passable(me.g_, map_grid.cell_x(me.g_, me.n[0]), map_grid.cell_y(me.g_, me.n[2]), game_data.LAYER_GROUND)
+	} else if what==SNAP {
+		put(me, 0, surface.project(pairs.the(me.g_.surf), x!=0 ? me.origin+ways_at(me, 0) : ways_at(me, 0), num.zero()))
+		return true
+	} else {
+		put(me, 0, surface.up(pairs.the(me.g_.surf), ways_at(me, 0)))
+		return true
+	}
+}
+
+fn _step(g: game.Game, blocked: [bool], me: int, tr: int, u: int, e: pools.Entity, b: pools.Entity) {
+	if blocked[0]||!pools.has(g.unit, b) {
+		return
+	}
+	let bu = pools.row(g.unit, b)
+	if !pairs.the(g.core.rules).types[g.unit.data[bu].type_].blocks_lanes||g.unit.data[bu].hp<=num.zero()||!game_core.hostile(g, me, g.owner.data[pools.row(g.owner, b)].player) {
+		return
+	}
+	if helpers.dist2_d(g.transform.data[pools.row(g.transform, b)].pos, g.transform.data[tr].pos)<=pairs.the(g.core.rules).types[g.unit.data[bu].type_].radius+pairs.the(g.core.rules).types[g.unit.data[u].type_].radius+num.ratio(1, 5) {
+		blocked[0] = true
+		combat.deal_damage(g, b, len(pairs.the(g.core.rules).types[g.unit.data[u].type_].weapons)==0 ? num.one() : pairs.the(g.core.rules).types[g.unit.data[u].type_].weapons[0].damage, 0, e, me, none)
+		g.unit.data[u].hp = num.zero()
+		g.unit.data[u].flags = g.unit.data[u].flags|components.UNIT_SILENT
+	}
+}
+
+// Follows the lane polyline at the unit's speed; true when the end is reached.
+fn run_lane_walk(g: game.Game, e: pools.Entity, unused: components.Order) -> bool {
+	let gs = game_core.state(g)
+	let lw = pools.row(g.lane_walker, e)
+	if lw<0||g.lane_walker.data[lw].lane<0||g.lane_walker.data[lw].lane>=len(game_state.lane_network(g).lanes) {
+		return true
+	}
+	let pts = game_state.lane_network(g).lanes[g.lane_walker.data[lw].lane].points
+	let tr = pools.row(g.transform, e)
+	let u = pools.row(g.unit, e)
+	var step = game_core.stat(g, e, game_data.Stat.Speed)*g.dt
+	// authored routes: every line is walked at the progress of line 0
+	if g.lane_walker.data[lw].lane<len(gs.routes.lane_scale) {
+		step = step*gs.routes.lane_scale[g.lane_walker.data[lw].lane]
+	}
+	// route walkers (Routes.cpp): walk from the lane position, then add the random offset faded at the route ends
+	// (r, r) with z = -y
+	let wit = pools.packed(e)
+	let rw: routes.RouteWalk? = !has(gs.routes.walks, wit) ? none : gs.routes.walks[wit]
+	if rw!=none {
+		g.transform.data[tr].pos.x = pairs.the(rw).base.x
+		g.transform.data[tr].pos.z = pairs.the(rw).base.z
+	}
+	let offset = Offset { rw: rw, tr: tr, pts: pts, fade: pairs.the(g.core.rules).routes.fade }
+	let fly_route = g.lane_walker.data[lw].lane<len(gs.routes.lane_flying)&&gs.routes.lane_flying[g.lane_walker.data[lw].lane]!=0
+	if pairs.the(g.core.rules).advanced_effects {
+		// flying units leave the lane and go straight for the end of it (not on a flying route: that is their lane)
+		if !fly_route&&(effects.status_flags(g, e)&ability_data.ST_FLYING)!=0 {
+			let goal = pts[g.lane_walker.data[lw].reverse_ ? 0 : len(pts)-1]
+			let d = helpers.flat(goal-g.transform.data[tr].pos)
+			let len_ = vec.length(d)
+			if len_>num.zero() {
+				g.unit.data[u].facing = d/len_
+			}
+			if len_<=step {
+				g.transform.data[tr].pos = surface.on_sphere(goal) ? goal : vec.V3 { x: goal.x, y: g.transform.data[tr].pos.y, z: goal.z }
+				g.lane_walker.data[lw].pos = len(pts)
+				let result = true
+				drop_offset(g, offset)
+				return result
+			}
+			g.transform.data[tr].pos = g.transform.data[tr].pos+d*(step/len_)
+			let result = false
+			drop_offset(g, offset)
+			return result
+		}
+		// barriers on the lane stop hostile walkers; each walker that runs into one damages it and is spent
+		let blocked: [bool] = [false]
+		let me = g.owner.data[pools.row(g.owner, e)].player
+		map_grid.query26(g, gs.hash_, g.transform.data[tr].pos, num.of(2), p1 => _step(g, blocked, me, tr, u, e, p1))
+		if blocked[0] {
+			let result = false
+			drop_offset(g, offset)
+			return result
+		}
+	}
+	while step>num.zero()&&g.lane_walker.data[lw].pos<len(pts) {
+		let wp = pts[g.lane_walker.data[lw].reverse_ ? len(pts)-1-g.lane_walker.data[lw].pos : g.lane_walker.data[lw].pos]
+		let d = helpers.flat(wp-g.transform.data[tr].pos)
+		let len_ = vec.length(d)
+		if len_>num.zero() {
+			g.unit.data[u].facing = d/len_
+		}
+		if len_<=step {
+			g.transform.data[tr].pos = surface.on_sphere(wp) ? wp : vec.V3 { x: wp.x, y: g.transform.data[tr].pos.y, z: wp.z }
+			step -= len_
+			g.lane_walker.data[lw].pos += 1
+		} else {
+			g.transform.data[tr].pos = g.transform.data[tr].pos+d*(step/len_)
+			step = num.zero()
+		}
+	}
+	let result = g.lane_walker.data[lw].pos>=len(pts)
+	drop_offset(g, offset)
+	return result
+}
+
+fn drop_offset(g: game.Game, me: Offset) {
+	if me.rw==none {
+		return
+	}
+	pairs.the(me.rw).base = g.transform.data[me.tr].pos
+	let d = num.least(helpers.dist2_d(g.transform.data[me.tr].pos, me.pts[0]), helpers.dist2_d(g.transform.data[me.tr].pos, me.pts[len(me.pts)-1]))
+	pairs.the(me.rw).alpha = me.fade>num.zero() ? num.least(num.one(), d/me.fade) : num.one()
+	g.transform.data[me.tr].pos.x += pairs.the(me.rw).jitter*pairs.the(me.rw).alpha
+	g.transform.data[me.tr].pos.z -= pairs.the(me.rw).jitter*pairs.the(me.rw).alpha
+	// (r, r) with z = -y
+}
+
+fn _mix(g: game.Game, h: [long], v: u64) {
+	h[0] = hash_primitives.fnv1a32_le(h[0], v, 8)
+}
+
+fn sys_lanes(g: game.Game) {
+	if len(routes.routes_data2(g).defs)>0 {
+		routes.sys_routes(g)
+		return
+	}
+	// authored routes (Routes.cpp)
+	if g.tick%20!=0 {
+		return
+	}
+	let gs = pairs.the(g.state)
+	let h: [long] = [hash_primitives.FNV32_OFFSET]
+	for i in 0..len(g.garrison.owner) {
+		if i>=len(g.garrison.owner) { break }
+		let e = g.garrison.owner[i]
+		let f = pools.row_at(g.footprint, e.index)
+		if f<0 { continue }
+		_mix(g, h, pools.packed(e))
+		_mix(g, h, u64(g.footprint.data[f].x)|(u64(g.footprint.data[f].y)<<32))
+	}
+	for i in 0..len(gs.grid.blocked) {
+		if gs.grid.blocked[i]!=0||(gs.grid.flags[i]&map_grid.CELL_GROUND)==0 {
+			_mix(g, h, u64(i))
+		}
+	}
+	if h[0]==game_state.lane_network(g).lane_signature&&len(game_state.lane_network(g).lanes)>0 {
+		return
+	}
+	game_state.lane_network(g).lane_signature = h[0]
+	rebuild_lanes(g)
+}
+
+fn lanes_between(g: game.Game, a: pools.Entity, b: pools.Entity) -> [int] {
+	return connecting_lanes(g, a, b)
+}
+
+fn connecting_lanes(g: game.Game, a: pools.Entity, b: pools.Entity) -> [int] {
+	let out: [int] = []
+	// SIMD: exempt — endpoint matching selects indices for a stable, offset-ordered list.
+	// GPU-TWIN: exempt — existing sparse lookup for an individual route query.
+	for i in 0..len(game_state.lane_network2(g).lanes) {
+		let l = game_state.lane_network2(g).lanes[i]
+		if l.a==a&&l.b==b||l.a==b&&l.b==a {
+			push(out, i)
+		}
+	}
+	pairs.sort_with(out, (x, y) => abs(game_state.lane_network2(g).lanes[x].offset)<abs(game_state.lane_network2(g).lanes[y].offset))
+	return out
+}
+
+fn put(me: Ways, i: int, p: vec.V3) {
+	me.n[i] = p.x
+	me.n[i+1] = p.y
+	me.n[i+2] = p.z
+}
+
+fn ways_at(me: Ways, i: int) -> vec.V3 {
+	return vec.V3 { x: me.n[i], y: me.n[i+1], z: me.n[i+2] }
+}
+
+fn _door(g: game.Game, ways: Ways, f: int, toward: vec.V3) -> vec.V3 {
+	let grid = ways.g_
+	let b = g.footprint.data[f]
+	ways.building = f
+	put(ways, 4, toward)
+	put(ways, 7, grid.surf!=none ? map_grid.center_of(grid, map_grid.index(grid, b.x+b.w/2, b.y+b.h/2)) : map_grid.cell_center(grid, b.x+b.w/2, b.y+b.h/2))
+	lane_lines.door(ways.n, b.x, b.y, b.w, b.h, grid.surf!=none, (what, x, y) => answer(g, ways, what, x, y))
+	return ways_at(ways, 7)
+}
+
+fn _push(list: [num.Num], p: vec.V3) {
+	push(list, p.x)
+	push(list, p.y)
+	push(list, p.z)
+}
+
+fn rebuild_lanes(g: game.Game) {
+	let grid = pairs.the(g.state).grid
+	let net = game_state.lane_network2(g)
+	pairs.clear(net.lanes)
+	let nodes: [pools.Entity] = []
+	for e in g.garrison.owner {
+		if pools.has(g.footprint, e) { push(nodes, e) }
+	}
+	let globe = grid.surf!=none
+	let zero = vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+	let ways = Ways { g_: grid, building: -1, origin: zero, n: array(10, num.zero()) }
+	let rules = game_core.rules(g).lanes
+	ways.n[3] = rules.spacing
+	for i in 0..len(nodes) {
+		for j in i+1..len(nodes) {
+			let a = nodes[i]
+			let b = nodes[j]
+			let ca = g.transform.data[pools.row(g.transform, a)].pos
+			let cb = g.transform.data[pools.row(g.transform, b)].pos
+			if globe&&surface.body_at(pairs.the(grid.surf), cb)!=surface.body_at(pairs.the(grid.surf), ca) { continue } // no lanes between bodies
+			let sa = _door(g, ways, pools.row(g.footprint, a), cb)
+			let sb = _door(g, ways, pools.row(g.footprint, b), ca)
+			let route: [vec.V3] = []
+			map_grid.find_path(grid, sa, sb, game_data.LAYER_GROUND, route, 4000, 0, false)
+			ways.origin = globe ? surface.anchor(surface.body_at(pairs.the(grid.surf), ca)) : zero
+			let way: [num.Num] = []
+			let line: [vec.V3] = [ca, sa]
+			for p in route { push(line, p) }
+			push(line, sb)
+			push(line, cb)
+			for p in line { _push(way, globe ? p-ways.origin : vec.V3 { x: p.x, y: num.zero(), z: p.z }) }
+			let end: [num.Num] = []
+			_push(end, globe ? cb : vec.V3 { x: cb.x, y: num.zero(), z: cb.z })
+			let all = lane_lines.lanes(ways.n, way, end, rules.left, rules.right, globe, (what, x, y) => answer(g, ways, what, x, y))
+			let lines = rules.left+rules.right+1
+			let each = lines<1 ? 0 : len(all)/3/lines
+			var at = 0
+			for off in -rules.left..rules.right+1 {
+				let points: [vec.V3] = []
+				for _ in 0..each {
+					push(points, vec.V3 { x: all[at], y: all[at+1], z: all[at+2] })
+					at += 3
+				}
+				push(net.lanes, components.Lane { a: a, b: b, offset: off, points: points })
+			}
+		}
+	}
+	net.lanes_dirty = true
+	events.emit(g, simulation.sim_event_with(components.EV_LANES_CHANGED, 0, pools.nobody(), pools.nobody(), len(net.lanes), zero))
+}

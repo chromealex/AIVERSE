@@ -1,0 +1,269 @@
+use game/game_data
+use game/num
+use game/pairs
+
+struct MechRules {
+	any_: bool
+	defend_radius: num.Num
+	retreat: bool
+	retreat_speed: num.Num
+	retreat_damage_taken: num.Num
+	transports: bool
+	detection: bool
+	max_detect: num.Num
+	toggles: bool
+	veterancy: bool
+	vet: VeterancyTable
+	vet_heal: bool
+	vet_from_cost: num.Num
+	walls: bool
+	gates: bool
+	bridges: bool
+	tunnels: bool
+	ammo: bool
+	merge: bool
+	tunnel_nets: [str]
+	market: bool
+	currency: int
+	base_price: [num.Num]
+	market_fee: num.Num
+	price_step: num.Num
+	lot: num.Num
+	tribute_fee: num.Num
+	tribute: bool
+	diplomacy: bool
+	traders: bool
+	items: [ItemDef]
+	has_items: bool
+	cycles: [CycleDef]
+	hazards: [HazardDef]
+	deck: bool
+	hand: int
+	deploy_near: num.Num
+	deploy_own_half: bool
+	cover_levels: [num.Num]
+	cover_tags: u64
+	suppression: bool
+	sup_decay: num.Num
+	sup_suppressed: num.Num
+	sup_pinned: num.Num
+	sup_speed: num.Num
+	sup_attack: num.Num
+	sup_tags: u64
+	combat3: bool
+	staffing: bool
+	growth: bool
+	autonomy: bool
+	power: bool
+	infection: bool
+	ruins_any: bool
+	rounds: bool
+	prepare_time: num.Num
+	fight_time: num.Num
+	round_count: int
+	round_reset: bool
+	lives_res: int
+	damage_per_unit: num.Num
+	round_income: [game_data.Amount]
+	morale: bool
+	morale_max: num.Num
+	morale_regen: num.Num
+	hit_loss: num.Num
+	ally_death: num.Num
+	ally_radius: num.Num
+	flank_side: num.Num
+	flank_rear: num.Num
+	waver_at: num.Num
+	rout_at: num.Num
+	rally_at: num.Num
+	rout_speed: num.Num
+	waver_attack: num.Num
+	general_regen: num.Num
+	general_radius: num.Num
+	general_death: num.Num
+	morale_tags: u64
+	general_tags: u64
+	fatigue: bool
+	fat_run: num.Num
+	fat_fight: num.Num
+	fat_recover: num.Num
+	tired_at: num.Num
+	exhausted_at: num.Num
+	tired_mul: num.Num
+	exhausted_mul: num.Num
+	fatigue_tags: u64
+	charge: bool
+	supply: bool
+	supply_tags: u64
+	supply_attrition: num.Num
+	supply_speed: num.Num
+	supply_attack: num.Num
+	army_block: bool
+	conveyors: bool
+	altitude: bool
+	turns: bool
+	turn_move_seconds: num.Num
+	turn_attacks: int
+	turn_time_limit: num.Num
+}
+
+struct MechType {
+	stance: StanceMode
+	stance_set: bool
+	retreat_point: bool
+	cargo_size: int
+	transport: TransportDef
+	detects: num.Num
+	toggles: [ToggleDef]
+	veterancy: int
+	vet_table: VeterancyTable
+	kill_xp: num.Num
+	wall: bool
+	gate: int
+	bridge: bool
+	tunnel: int
+	ammo: [int]
+	dock_slots: int
+	rearm_time: num.Num
+	merge_with: int
+	merge_result: int
+	split_type: int
+	split_count: int
+	market: bool
+	trade_rate: num.Num
+	inventory_slots: int
+	shop_items: [u16]
+	shop_radius: num.Num
+	drops: [ItemDrop]
+	gives_cover: int
+	arcs: bool
+	arc_side: num.Num
+	arc_rear: num.Num
+	suppress: [num.Num]
+	turret_rate: [num.Num]
+	crater: [num.Num]
+	infect: [u16]
+	ruins: int
+	crush_damage: num.Num
+	crush_tags: u64
+	staff: int
+	grow_unit: int
+	grow_interval: num.Num
+	grow_cost: [game_data.Amount]
+	autonomous: bool
+	power_field: num.Num
+	needs_power: bool
+	infect_spawn: int
+	infect_count: int
+	morale_max: num.Num
+	charge_bonus: num.Num
+	charge_run: num.Num
+	charge_shock: num.Num
+	charge_cooldown: num.Num
+	supply_radius: num.Num
+	belt_speed: num.Num
+	belt_accepts: u64
+	out_res: int
+	out_amount: num.Num
+	out_interval: num.Num
+	craft_in: [game_data.Amount]
+	craft_out: [game_data.Amount]
+	craft_time: num.Num
+	alt_min: num.Num
+	alt_max: num.Num
+	alt_climb: num.Num
+	alt_start: num.Num
+}
+
+enum StanceMode { Aggressive, Defensive, Hold, Passive }
+
+fn ordinal_stance_mode(x: StanceMode) -> int {
+	return match x {
+		Aggressive => 0
+		Defensive => 1
+		Hold => 2
+		Passive => 3
+	}
+}
+
+fn stance_mode_of(n: int) -> StanceMode {
+	if n==1 { return StanceMode.Defensive }
+	if n==2 { return StanceMode.Hold }
+	if n==3 { return StanceMode.Passive }
+	return StanceMode.Aggressive
+}
+
+struct VeterancyTable {
+	xp: [num.Num]
+	per_level: [game_data.StatMod]
+	set: bool
+}
+
+struct ItemDef {
+	id: str
+	name: str
+	cost: [game_data.Amount]
+	mods: [game_data.StatMod]
+	heal: num.Num
+	energy: num.Num
+	status: int
+	status_duration: num.Num
+	charges: int
+	consumable: bool
+}
+
+struct CycleDef {
+	id: str
+	length: num.Num
+	offset: num.Num
+	phases: [CyclePhase]
+}
+
+struct HazardDef {
+	field: int
+	area: str
+	status: int
+	damage: num.Num
+	tags: u64
+	layers: int
+}
+
+struct TransportDef {
+	slots: int
+	accept_tags: u64
+	accept_layers: int
+	fire_from: int
+	load_range: num.Num
+	unload_interval: num.Num
+	kill_on_death: num.Num
+	kill_on_death_set: bool
+	heal: num.Num
+	damage_per_cargo: num.Num
+	weapon_from_cargo: bool
+}
+
+struct ToggleDef {
+	ability: int
+	status: int
+	drain: num.Num
+}
+
+struct ItemDrop {
+	item: int
+	chance: num.Num
+}
+
+struct CyclePhase {
+	id: str
+	until: num.Num
+	status: int
+}
+
+fn fail__mech_data(where: str, what: str) {
+	pairs.stop(where+": "+what)
+	return
+}
+
+fn battle(me: MechRules) -> bool {
+	return me.morale||me.fatigue||me.charge||me.supply
+}

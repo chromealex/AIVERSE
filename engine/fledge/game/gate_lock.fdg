@@ -1,0 +1,42 @@
+use game/command
+use game/components
+use game/game
+use game/game_data
+use game/map_grid
+use game/pairs
+use game/pools
+
+// Command barrier only. A queued interaction must still own a completed
+// gate when it arrives. MapGrid owns occupancy and path invalidation.
+// GPU-TWIN: exempt — dispatch of an existing lock command and grid edits.
+fn apply_gate_lock_command(g: game.Game, grid: map_grid.MapGrid, types: [game_data.UnitType], cmd: command.Command) {
+	if cmd.type_!=components.CMD_LOCK||cmd.param<0||cmd.param>2 {
+		return
+	}
+	for e in cmd.units {
+		let owner = pools.row(g.owner, e)
+		let unit = pools.row(g.unit, e)
+		if owner<0||g.owner.data[owner].player!=cmd.player||unit<0||g.unit.data[unit].type_>=len(types)||types[g.unit.data[unit].type_].mech.gate==0 {
+			continue
+		}
+		let bridge = pools.look(g.bridge_laid, e)
+		let footprint = pools.row(g.footprint, e)
+		if bridge==none||footprint<0 {
+			continue
+		}
+		let lock_ = cmd.param==1||cmd.param==0&&pairs.the(bridge).laid
+		if (lock_ ? 1 : 0)==(!pairs.the(bridge).laid ? 1 : 0) {
+			continue
+		}
+		let f = g.footprint.data[footprint]
+		map_grid.block(grid, f.x, f.y, f.w, f.h, lock_ ? 1 : -1)
+		for y in f.y..f.y+f.h {
+			for x in f.x..f.x+f.w {
+				if map_grid.inside(grid, x, y) {
+					map_grid.cell_changed(grid, x, y)
+				}
+			}
+		}
+		pools.get(g.bridge_laid, e).laid = !lock_
+	}
+}

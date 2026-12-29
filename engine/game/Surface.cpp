@@ -179,11 +179,6 @@ Vec3 Surface::fromPlane(Vec3 p, Vec3 q) const {
     return e * q.x + s * q.z;
 }
 
-Vec3 Surface::tangent(Vec3 p, Vec3 v) const {
-    const Vec3 u = up(p);
-    return v - u * v.dot(u);
-}
-
 int Surface::bucketOf(Vec3 p) const {
     const int bi = bodyAt(p);
     const Vec3 l = p - anchor(bi);

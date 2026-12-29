@@ -17,7 +17,7 @@ const HALF_ANGLE = 3
 const LENGTH = 4
 const HALF_WIDTH = 5
 
-fn _size[T: real.Real](v: T) -> bool = real.whole(v, 0)<v&&!(real.whole(v, combat.LARGEST)<v)
+fn _size[T: real.Real](v: T) -> bool = real.whole(v, 0)<v&&real.at_most(v, real.whole(v, combat.LARGEST))
 
 fn sound_area[T: real.Real](kind: int, a: [T]) -> bool {
 	let zero = real.whole(a[RADIUS], 0)
@@ -30,11 +30,10 @@ fn sound_area[T: real.Real](kind: int, a: [T]) -> bool {
 	}
 }
 
-fn _far[T: real.Real](v: T) -> bool = v<real.whole(v, -combat.FAR)||real.whole(v, combat.FAR)<v
-fn _near[T: real.Real](x, z: T) -> bool = !_far(x)&&!_far(z)
+fn _near[T: real.Real](x, z: T) -> bool = combat.between(x, -combat.FAR, combat.FAR)&&combat.between(z, -combat.FAR, combat.FAR)
 
 // x, z and yaw.
-fn sound_place[T: real.Real](p: [T]) -> bool = _near(p[0], p[1])&&!(p[2]<real.whole(p[2], -1))&&!(real.whole(p[2], 1)<p[2])
+fn sound_place[T: real.Real](p: [T]) -> bool = _near(p[0], p[1])&&real.in_range(p[2], real.whole(p[2], -1), real.whole(p[2], 1))
 
 // The square of the way from a point to a line from (0, 0) to (x, z).
 fn _to_side[T: real.Real](px, pz, ax, az, bx, bz: T) -> T {
@@ -170,7 +169,7 @@ fn sound_attack[T: real.Real](d: Attack[T]) -> bool {
 	if d.words[ID]<=0||!sound_area(d.kind, d.numbers)||!_near(n[OFFSET], n[OFFSET+1])||t[ACTIVE]==0||t[WINDUP]>MOST_TICKS||t[ACTIVE]>MOST_TICKS { return false }
 	if t[RECOVERY]>MOST_TICKS||t[INTERVAL]>t[ACTIVE]||t[COOLDOWN]>MOST_TICKS { return false }
 	if d.words[HARM]<0||d.words[HARM]>1000000000||d.words[HARM_EDGE]<0||d.words[HARM_EDGE]>d.words[HARM] { return false }
-	if n[LEAST]<zero||n[MOST]<zero||_far(n[LEAST])||_far(n[MOST])||zero<n[MOST]&&n[MOST]<n[LEAST] { return false }
+	if n[LEAST]<zero||n[MOST]<zero||real.whole(zero, combat.FAR)<n[LEAST]||real.whole(zero, combat.FAR)<n[MOST]||zero<n[MOST]&&n[MOST]<n[LEAST] { return false }
 	if len(d.statuses)>16||d.words[SWEEPS]!=0&&d.kind!=LINE { return false }
 	for s in d.statuses { if s<=0 { return false } }
 	return true

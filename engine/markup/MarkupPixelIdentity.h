@@ -40,20 +40,5 @@ inline std::uint32_t pixelToken(const std::uint8_t* p) noexcept {
 inline std::array<std::uint8_t,4> encodePixelToken(std::uint32_t id) noexcept {
     return {std::uint8_t(id),std::uint8_t(id>>8),std::uint8_t(id>>16),std::uint8_t(id>>24)};
 }
-inline bool validPixelOwnership(const PixelOwnership& m,FrameKey frame,
-                                PixelOwnerDomain expected=PixelOwnerDomain::RuntimeEcs) noexcept {
-    const auto n=std::size_t(frame.width)*frame.height;
-    if(expected!=PixelOwnerDomain::RuntimeEcs&&expected!=PixelOwnerDomain::AuthoredScene)return false;
-    if(!frame.valid() || m.frame!=frame || m.domain!=expected || n>PixelOwnership::MaxPixels ||
-       m.rgba.size()!=n*4 || (!m.depth.empty() && m.depth.size()!=n) ||
-       m.owners.size()>PixelOwnership::MaxOwners) return false;
-    switch(m.coverage) {
-    case PixelCoverage::Partial:case PixelCoverage::OpaqueOnly:case PixelCoverage::Complete:break;
-    default:return false;
-    }
-    for(const auto& owner:m.owners)
-        if(!owner.world || std::uint32_t(owner.entity)==UINT32_MAX ||
-           (expected==PixelOwnerDomain::AuthoredScene&&(owner.world!=frame.epoch||!owner.entity||owner.entity>UINT32_MAX-1))) return false;
-    return true;
-}
+bool validPixelOwnership(const PixelOwnership& m,FrameKey frame,PixelOwnerDomain expected=PixelOwnerDomain::RuntimeEcs) noexcept;
 } // namespace nemi::markup

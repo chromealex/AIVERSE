@@ -1,0 +1,60 @@
+use game/clones
+use game/game
+use game/pairs
+use game/pools
+use game/race_bot
+use game/race_course
+use game/race_session
+
+struct VehicleRace {
+	config: race_session.RaceSessionConfig
+	course: race_course.RaceCourse
+	line: race_bot.RaceLine?
+	map_grid: bool
+	crash_damage: bool
+	bots: [bool]
+}
+
+struct RaceState {
+	started: bool
+	racers: [pools.Entity]
+	grid: [race_course.RaceGridSlot]
+	session: race_session.RaceSessionState
+	winner_team: int
+}
+
+fn view(g: game.Game, me: VehicleRace, racer: long, tick: long) -> race_session.RaceView {
+	let rs = state(g)
+	if rs==none||len(pairs.the(rs).racers)==0 {
+		return race_session.race_view_with([])
+	}
+	let c = race_course.clone_race_course(me.course)
+	c.grid = clones.clone_list_race_grid_slot(pairs.the(rs).grid)
+	let id: long = racer>=1&&int(racer)<=len(pairs.the(rs).racers) ? racer : long(0)
+	return race_session.race_view(c, pairs.the(rs).session, id, tick)
+}
+
+fn state(g: game.Game) -> RaceState? {
+	return g.race_state
+}
+
+fn vehicle_race_state(g: game.Game) -> RaceState? {
+	return g.race_state
+}
+
+fn crash_hurts(g: game.Game, me: VehicleRace, car: pools.Entity) -> bool {
+	return me.crash_damage||!holds(g, me, car)
+}
+
+fn holds(g: game.Game, me: VehicleRace, car: pools.Entity) -> bool {
+	let rs = state(g)
+	if rs==none||!pairs.the(rs).started||pairs.the(rs).session.phase==race_session.RacePhase.Finished {
+		return false
+	}
+	return !(pairs.place_where(pairs.the(rs).racers, it => it==car)==len(pairs.the(rs).racers))
+}
+
+fn started(g: game.Game, me: VehicleRace) -> bool {
+	let s = state(g)
+	return s!=none&&pairs.the(s).started
+}

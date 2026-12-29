@@ -1,0 +1,27 @@
+use game/num
+
+const MAX_CADENCE_SHOTS_PER_TICK: long = 32
+
+// A ready weapon has no accumulated credit. Only crossing zero from an
+// outstanding cooldown earns the remainder of this simulation tick.
+fn advance_weapon_cadence(remaining: num.Num, elapsed: num.Num, precise: bool) -> num.Num {
+	if remaining<=num.zero() {
+		return num.zero()
+	}
+	let next = remaining-num.most(num.zero(), elapsed)
+	return precise ? next : num.most(num.zero(), next)
+}
+
+// Discard unused credit at the tick boundary (blocked, idle or budget exhausted).
+fn finish_weapon_cadence(remaining: num.Num) -> num.Num {
+	return num.most(num.zero(), remaining)
+}
+
+// Only call after the owner accepts a shot (ammo, target, charge, etc.).
+fn accept_cadence_shot(remaining: num.Num, period: num.Num, precise: bool) -> num.Num {
+	return precise ? remaining+period : period
+}
+
+fn cadence_ready(remaining: num.Num) -> bool {
+	return remaining<=num.zero()
+}

@@ -171,7 +171,10 @@
   "engine/render/fledge/PrismaCall.h",
   "tests/fledge/relief_receivers.h",
   "tests/fledge/relief_history.cpp",
-  "docs/agent-handoffs/fledge-passes-prisma-together.md"
+  "docs/agent-handoffs/fledge-passes-prisma-together.md",
+  "engine/fledge/post_picture.fdg",
+  "engine/render/fledge/PrismaPicture.cpp",
+  "docs/agent-handoffs/fledge-passes-prisma-picture.md"
  ],
  "traits": {
   "editable": false,

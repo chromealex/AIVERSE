@@ -1,0 +1,417 @@
+// MARKUP: marks that a developer draws on a picture of a game that stands still. What a mark covers: its box, the pixels in it and what
+// they belong to. Places are parts of the picture from its top left corner, 0 to 1.
+use encoding
+use math
+
+const PEN = 0
+const RECTANGLE = 1
+const ELLIPSE = 2
+const ARROW = 3
+
+const MOST_MARKS = 128
+const MOST_POINTS = 1024
+const _WIDEST = 16384
+const _MOST_PIXELS = 8388608
+const _MOST_OWNERS = 65535
+const _ALPHA_PIXELS = 2304000
+const _NO_ENTITY: u64 = 4294967295
+const _UNKNOWN: long = 4294967295 // a pixel of which nobody knows what it belongs to
+
+value struct MarkBox {
+	left, top, right, bottom: f32
+}
+
+// The marks of one picture; their points lie one after the other, two numbers each.
+struct Marks {
+	tools, counts: [int]
+	points: [f32]
+	notes: [str]
+}
+
+// A frame is four numbers: the run of the game, the frame in it, width and height.
+fn frame_good(f: [u64], at: int) -> bool {
+	let most = u64(_WIDEST)
+	return f[at]>0&&f[at+1]>0&&f[at+2]>0&&f[at+3]>0&&f[at+2]<=most&&f[at+3]<=most
+}
+
+fn frames_same(a, b: [u64], b_at: int) -> bool = a[0]==b[b_at]&&a[1]==b[b_at+1]&&a[2]==b[b_at+2]&&a[3]==b[b_at+3]
+
+fn _inside(v: f32) -> bool = v>=0.0&&v<=1.0
+
+fn point_good(x, y: f32) -> bool = _inside(x)&&_inside(y)
+
+fn _finite(v: f64) -> bool = v-v==0.0
+
+// Where x, y of the window is in the picture that is shown at `r` (left, top, width, height), without the bars beside it.
+fn on_picture(r: [f64], x, y: f64, out: [f32]) -> bool {
+	for v in r { if !_finite(v) { return false } }
+	if !_finite(x)||!_finite(y)||r[2]<=0.0||r[3]<=0.0 { return false }
+	let u = (x-r[0])/r[2]
+	let v = (y-r[1])/r[3]
+	if !(u>=0.0&&u<=1.0&&v>=0.0&&v<=1.0) { return false }
+	out[0] = f32(u)
+	out[1] = f32(v)
+	return true
+}
+
+fn bounds(p: [f32], from, count: int) -> MarkBox? {
+	if count<1 { return none }
+	var b = MarkBox { left: p[from*2], top: p[from*2+1], right: p[from*2], bottom: p[from*2+1] }
+	for i in from..from+count {
+		let x = p[i*2]
+		let y = p[i*2+1]
+		if !point_good(x, y) { return none }
+		b.left = min(b.left, x)
+		b.right = max(b.right, x)
+		b.top = min(b.top, y)
+		b.bottom = max(b.bottom, y)
+	}
+	return b
+}
+
+fn empty(b: MarkBox) -> bool = b.left==b.right&&b.top==b.bottom
+
+fn _count_good(tool, count: int) -> bool = tool>=PEN&&tool<=ARROW&&count>=2&&count<=MOST_POINTS&&(tool==PEN||count==2)
+
+fn mark_good(m: Marks, i: int) -> bool = _count_good(m.tools[i], m.counts[i])
+
+// The box that a report looks at: an arrow stands for 5 pixels around its tip, a line of the pen is 2 pixels wider.
+fn reach(f: [u64], tool: int, p: [f32], from, count: int) -> MarkBox? {
+	if !frame_good(f, 0)||!_count_good(tool, count) { return none }
+	match bounds(p, from, count) {
+		some(b) => {
+			var out = b
+			let w = f64(f[2])
+			let h = f64(f[3])
+			if tool==ARROW {
+				let x = f64(p[(from+count)*2-2])
+				let y = f64(p[(from+count)*2-1])
+				out.left = f32(x-5.0/w)
+				out.top = f32(y-5.0/h)
+				out.right = f32(x+5.0/w)
+				out.bottom = f32(y+5.0/h)
+			} else if tool==PEN {
+				let dx: f32 = 2.0/f32(f[2])
+				let dy: f32 = 2.0/f32(f[3])
+				out.left -= dx
+				out.right += dx
+				out.top -= dy
+				out.bottom += dy
+			}
+			return out
+		}
+		none => { return none }
+	}
+}
+
+// ---- What the pixels belong to ----
+
+// Is the picture of owners the one of this frame, and are its owners real? Each owner is two numbers: its world and its thing.
+// `written`: things of a scene in Studio, numbered for one picture, not entities of a running game.
+fn owned_good(map, f: [u64], domain, wanted, covers: int, owners: [u64], bytes, depths: int) -> bool {
+	if wanted<0||wanted>1||!frame_good(f, 0)||!frames_same(f, map, 0)||domain!=wanted { return false }
+	let n = int(f[2])*int(f[3])
+	if n>_MOST_PIXELS||bytes!=n*4||depths!=0&&depths!=n||len(owners)/2>_MOST_OWNERS||covers<0||covers>2 { return false }
+	for i in 0..len(owners)/2 {
+		let world = owners[i*2]
+		let thing = owners[i*2+1]
+		if world==0||thing&_NO_ENTITY==_NO_ENTITY { return false }
+		if wanted==1&&(world!=f[0]||thing==0||thing>=_NO_ENTITY) { return false }
+	}
+	return true
+}
+
+const BOX = 0
+const ROUND = 1
+const CLOSED = 2 // a line of the pen that comes back to where it began
+const TIP = 3
+const LINE = 4 // it does not: its box
+
+struct MarkOwner {
+	world, thing: u64
+	pixels, deep: long
+	near, far: f32
+}
+
+struct MarkRegion {
+	shape: int
+	pixels, plain, unknown: long
+	too_much, wrong: bool
+	hits: [MarkOwner]
+}
+
+fn _odd_even(p: [f32], from, count: int, x, y: f64) -> bool {
+	if count<3 { return false }
+	var inside = false
+	var j = from+count-1
+	for i in from..from+count {
+		let ax = p[i*2]
+		let ay = p[i*2+1]
+		let bx = p[j*2]
+		let by = p[j*2+1]
+		if (f64(ay)>y)!=(f64(by)>y)&&x<f64(bx-ax)*(y-f64(ay))/f64(by-ay)+f64(ax) { inside = !inside }
+		j = i
+	}
+	return inside
+}
+
+fn _edge(v: f64, size: int, up: bool) -> int = min(max(int(up ? math.ceil(v) : floor(v)), 0), size)
+
+// The pixels under a mark by what they belong to, most pixels first. `work` is what may still be looked at in all marks together; when it
+// is not enough nothing is said of this mark, so a part of it is not taken for all of it.
+fn region(f: [u64], tool: int, p: [f32], from, count: int, rgba: [u8], depth: [f32], owners: [u64], work: [u64]) -> MarkRegion? {
+	if !_count_good(tool, count) { return none }
+	match bounds(p, from, count) {
+		some(b) => { return empty(b) ? none : _region(b, f, tool, p, from, count, rgba, depth, owners, work) }
+		none => { return none }
+	}
+}
+
+fn _region(b: MarkBox, f: [u64], tool: int, p: [f32], from, count: int, rgba: [u8], depth: [f32], owners: [u64], work: [u64]) -> MarkRegion {
+	let wide = int(f[2])
+	let high = int(f[3])
+	let w = f64(wide)
+	let h = f64(high)
+	let end = (from+count)*2
+	let last_x = f64(p[end-2])
+	let last_y = f64(p[end-1])
+	var box = b
+	let out = MarkRegion { shape: BOX, pixels: 0, plain: 0, unknown: 0, too_much: false, wrong: false, hits: [] }
+	if tool==ELLIPSE { out.shape = ROUND }
+	else if tool==ARROW {
+		out.shape = TIP
+		box.left = f32(max(0.0, last_x-5.0/w))
+		box.top = f32(max(0.0, last_y-5.0/h))
+		box.right = f32(min(1.0, last_x+5.0/w))
+		box.bottom = f32(min(1.0, last_y+5.0/h))
+	} else if tool==PEN {
+		let dx: f32 = p[from*2]-p[end-2]
+		let dy: f32 = p[from*2+1]-p[end-1]
+		out.shape = count>=3&&math.hypot(f64(dx)*w, f64(dy)*h)<=8.0 ? CLOSED : LINE
+		if out.shape==LINE {
+			box.left = f32(max(0.0, f64(b.left)-2.0/w))
+			box.right = f32(min(1.0, f64(b.right)+2.0/w))
+			box.top = f32(max(0.0, f64(b.top)-2.0/h))
+			box.bottom = f32(min(1.0, f64(b.bottom)+2.0/h))
+		}
+	}
+	let x0 = _edge(f64(box.left)*w, wide, false)
+	let y0 = _edge(f64(box.top)*h, high, false)
+	let x1 = _edge(f64(box.right)*w, wide, true)
+	let y1 = _edge(f64(box.bottom)*h, high, true)
+	let cost = u64(x1-x0)*u64(y1-y0)*u64(out.shape==CLOSED ? count : 1)
+	if cost>work[0] {
+		out.too_much = true
+		return out
+	}
+	work[0] -= cost
+	let left = f64(box.left)
+	let top = f64(box.top)
+	let right = f64(box.right)
+	let bottom = f64(box.bottom)
+	let half_x: f32 = box.right-box.left
+	let half_y: f32 = box.bottom-box.top
+	let sum_x: f32 = box.left+box.right
+	let sum_y: f32 = box.top+box.bottom
+	let rx = f64(half_x)*0.5
+	let ry = f64(half_y)*0.5
+	let n = len(owners)/2
+	let pixels: [long] = array(n, long(0))
+	let deep: [long] = array(n, long(0))
+	let near: [f32] = array(n, 1.0)
+	let far: [f32] = array(n, 0.0)
+	let tokens: [int] = []
+	for yy in y0..y1 {
+		let y = (f64(yy)+0.5)/h
+		for xx in x0..x1 {
+			let x = (f64(xx)+0.5)/w
+			let inside = match out.shape {
+				TIP => math.hypot((x-last_x)*w, (y-last_y)*h)<=5.0
+				ROUND => rx>0.0&&ry>0.0&&_round((x-f64(sum_x)*0.5)/rx, (y-f64(sum_y)*0.5)/ry)
+				CLOSED => _odd_even(p, from, count, x, y)
+				_ => x>=left&&x<=right&&y>=top&&y<=bottom
+			}
+			if !inside { continue }
+			out.pixels += 1
+			let i = yy*wide+xx
+			let token = long(rgba[i*4])|long(rgba[i*4+1])<<8|long(rgba[i*4+2])<<16|long(rgba[i*4+3])<<24
+			if token==0 { out.plain += 1 }
+			else if token>long(n) {
+				out.unknown += 1
+				if token!=_UNKNOWN { out.wrong = true }
+			} else {
+				let k = int(token)-1
+				if pixels[k]==0 { push(tokens, k) }
+				pixels[k] += 1
+				if len(depth)>0 {
+					let d = depth[i]
+					if d>=0.0&&d<=1.0 {
+						deep[k] += 1
+						near[k] = min(near[k], d)
+						far[k] = max(far[k], d)
+					}
+				}
+			}
+		}
+	}
+	if out.wrong { return out }
+	let found: [MarkOwner] = []
+	for k in tokens { push(found, MarkOwner { world: owners[k*2], thing: owners[k*2+1], pixels: pixels[k], deep: deep[k], near: near[k], far: far[k] }) }
+	sort_by(found, o => o.thing)
+	sort_by(found, o => o.world)
+	for o in found {
+		let last = len(out.hits)-1
+		if last>=0&&out.hits[last].world==o.world&&out.hits[last].thing==o.thing {
+			let a = out.hits[last]
+			a.pixels += o.pixels
+			a.deep += o.deep
+			a.near = min(a.near, o.near)
+			a.far = max(a.far, o.far)
+		} else { push(out.hits, o) }
+	}
+	sort_by(out.hits, o => -o.pixels)
+	return out
+}
+
+fn _round(u, v: f64) -> bool = u*u+v*v<=1.0
+
+// The picture of owners and the depths from what the renderer drew: for each pixel depth, the low and the high half of the owner's number, and 1. An
+// owner counts only where the depth is exactly the one of the main picture. What is not sure is unknown.
+fn owned(drawn, depth: [f32], owners: int, rgba: [u8], out: [f32]) {
+	let nothing = f32(encoding.f32_from_bits(u64(0x7fc00000)))
+	for i in 0..len(depth) {
+		let d = depth[i]
+		let m = drawn[i*4]
+		let low = drawn[i*4+1]
+		let high = drawn[i*4+2]
+		var token = _UNKNOWN
+		if d>=0.0&&d<1.0&&d==m&&low>=0.0&&low<=65535.0&&high>=0.0&&high<=65535.0&&floor(low)==low&&floor(high)==high&&drawn[i*4+3]==1.0 {
+			let id = long(low)|long(high)<<16
+			if id>0&&id<=long(owners) { token = id }
+		}
+		rgba[i*4] = int(token&255)
+		rgba[i*4+1] = int(token>>8&255)
+		rgba[i*4+2] = int(token>>16&255)
+		rgba[i*4+3] = int(token>>24&255)
+		out[i] = token==_UNKNOWN ? nothing : d
+	}
+}
+
+// ---- Masks with a byte for each pixel ----
+
+fn mask_size(w, h: long) -> bool = w>0&&h>0&&w<=_ALPHA_PIXELS/h
+
+fn channel(rgba: [u8], which: int, out: [u8]) {
+	for i in 0..len(out) { out[i] = rgba[i*4+which] }
+}
+
+// The numbers of a rectangle of a mask: pixels, between nothing and all, all, sum, greatest. False, with nothing taken from `work`, if the
+// rectangle is no part of the mask or too large.
+fn mask_region(w, h: long, mask: [u8], x0, y0, x1, y1: long, work: [u64], out: [u64]) -> bool {
+	if !mask_size(w, h)||long(len(mask))!=w*h||x0>=x1||y0>=y1||x1>w||y1>h { return false }
+	let cost = u64((x1-x0)*(y1-y0))
+	if cost>work[0] { return false }
+	work[0] -= cost
+	var some = 0
+	var full = 0
+	var sum: long = 0
+	var most = 0
+	for y in int(y0)..int(y1) {
+		for i in y*int(w)+int(x0)..y*int(w)+int(x1) {
+			let v = int(mask[i])
+			if v==255 { full++ } else if v>0 { some++ }
+			sum += long(v)
+			most = max(most, v)
+		}
+	}
+	out[0] = cost
+	out[1] = u64(some)
+	out[2] = u64(full)
+	out[3] = u64(sum)
+	out[4] = u64(most)
+	return true
+}
+
+fn _part(v: f32, size: f64, up: bool) -> long {
+	let x = f64(min(max(v, 0.0), 1.0))*size
+	let whole: f64 = up ? math.ceil(x) : floor(x)
+	return long(whole)
+}
+
+fn mask_mark(f: [u64], tool: int, p: [f32], from, count: int, mask: [u8], work: [u64], out: [u64]) -> bool {
+	match reach(f, tool, p, from, count) {
+		some(b) => {
+			let w = f64(f[2])
+			let h = f64(f[3])
+			return mask_region(long(f[2]), long(f[3]), mask, _part(b.left, w, false), _part(b.top, h, false), _part(b.right, w, true), _part(b.bottom, h, true), work, out)
+		}
+		none => { return false }
+	}
+}
+
+// ---- What the interface drew over the picture ----
+
+const DRAWN_NOT = 0
+const DRAWN_HERE = 1
+const DRAWN_ANYWHERE = 2 // nobody knows where: it counts as the whole picture
+
+// A box of pixels as a part of the picture, a pixel wider on each side.
+fn drawn(f: [u64], left, top, right, bottom: f64, turned, room: bool, out: [f32]) -> int {
+	if !frame_good(f, 0)||turned||!_finite(left)||!_finite(top)||!_finite(right)||!_finite(bottom)||left>right||top>bottom { return DRAWN_ANYWHERE }
+	let w = f64(f[2])
+	let h = f64(f[3])
+	if right+1.0<0.0||bottom+1.0<0.0||left-1.0>w||top-1.0>h { return DRAWN_NOT }
+	if !room { return DRAWN_ANYWHERE }
+	out[0] = f32(min(max((left-1.0)/w, 0.0), 1.0))
+	out[1] = f32(min(max((top-1.0)/h, 0.0), 1.0))
+	out[2] = f32(min(max((right+1.0)/w, 0.0), 1.0))
+	out[3] = f32(min(max((bottom+1.0)/h, 0.0), 1.0))
+	return DRAWN_HERE
+}
+
+// Did the interface draw under a mark? -1: nobody knows.
+fn overlaps(f: [u64], tool: int, p: [f32], from, count: int, everywhere: bool, boxes: [f32]) -> int {
+	match reach(f, tool, p, from, count) {
+		some(b) => {
+			if everywhere { return 1 }
+			for i in 0..len(boxes)/4 {
+				if b.left<=boxes[i*4+2]&&b.right>=boxes[i*4]&&b.top<=boxes[i*4+3]&&b.bottom>=boxes[i*4+1] { return 1 }
+			}
+			return 0
+		}
+		none => { return -1 }
+	}
+}
+
+test "marks and what is under them" {
+	let f = [u64(1), u64(2), u64(4), u64(2)]
+	let p: [f32] = [0.0, 0.0, 0.5, 1.0]
+	let rgba: [u8] = array(32, 0)
+	rgba[0] = 1
+	rgba[4] = 2
+	for i in 16..20 { rgba[i] = 255 }
+	let depth: [f32] = [0.25, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+	let owners = [u64(7), u64(3), u64(7), u64(3)]
+	assert owned_good(f, f, 0, 0, 1, owners, 32, 8)
+	assert !owned_good(f, f, 0, 1, 1, owners, 32, 8)
+	let work = [u64(4)]
+	match region(f, RECTANGLE, p, 0, 2, rgba, depth, owners, work) {
+		some(r) => {
+			assert r.pixels==4&&r.unknown==1&&r.plain==1&&!r.wrong
+			assert len(r.hits)==1&&r.hits[0].pixels==2&&r.hits[0].near==0.25&&r.hits[0].far==0.5
+		}
+		none => { assert false }
+	}
+	match region(f, ELLIPSE, p, 0, 2, rgba, depth, owners, work) {
+		some(r) => { assert r.too_much }
+		none => { assert false }
+	}
+	let out: [f32] = [0.0, 0.0, 0.0, 0.0]
+	assert drawn(f, 1.0, 0.0, 2.0, 1.0, false, true, out)==DRAWN_HERE&&out[2]==0.75
+	assert overlaps(f, PEN, p, 0, 2, false, out)==1
+	assert overlaps(f, PEN, p, 0, 1, false, out)==-1
+	let back: [f32] = array(1, 0.0)
+	let bytes: [u8] = array(4, 0)
+	owned([0.5, 2.0, 0.0, 1.0], [0.5], 2, bytes, back)
+	assert bytes[0]==2&&back[0]==0.5
+}

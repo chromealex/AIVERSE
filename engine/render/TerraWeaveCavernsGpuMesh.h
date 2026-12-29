@@ -62,28 +62,11 @@ inline GpuCaveParams gpuCaveChunkParams(const Settings& s, ChunkKey3 key, uint32
 }
 
 // Exclusive prefix of the per-cube counts; returns the triangle total.
-inline uint32_t gpuCavePrefix(const std::vector<uint32_t>& counts, std::vector<uint32_t>& offsets) {
-    offsets.resize(counts.size());
-    uint32_t total = 0;
-    for (size_t i = 0; i < counts.size(); ++i) { offsets[i] = total; total += counts[i]; }
-    return total;
-}
+uint32_t gpuCavePrefix(const std::vector<uint32_t>& counts, std::vector<uint32_t>& offsets);
 // Edge vertex table from the per-node crossing masks (GpuCaveMesh::edgeMasks): table[node] = first edge vertex << 7 |
 // mask, ids[e] = node * 8 + direction for each crossing edge in node order. Returns the edge vertex count.
-inline uint32_t gpuCaveEdgeTable(const std::vector<uint32_t>& masks, std::vector<uint32_t>& table, std::vector<uint32_t>& ids) {
-    table.resize(masks.size());
-    ids.clear();
-    for (size_t node = 0; node < masks.size(); ++node) {
-        const uint32_t mask = masks[node] & 127u;
-        table[node] = uint32_t(ids.size()) << 7 | mask;
-        for (uint32_t k = 0; k < 7; ++k)
-            if (mask >> k & 1u) ids.push_back(uint32_t(node) << 3 | k);
-    }
-    return uint32_t(ids.size());
-}
-inline size_t gpuCaveTies(const std::vector<int32_t>& edges, const std::vector<int32_t>& tris, uint32_t total) {
-    return size_t(std::count_if(tris.begin(), tris.begin() + int64_t(total) * 3, [&](int32_t ref) { return edges[size_t(uint32_t(ref) >> 1) * 8 + 7] != 0; }));
-}
+uint32_t gpuCaveEdgeTable(const std::vector<uint32_t>& masks, std::vector<uint32_t>& table, std::vector<uint32_t>& ids);
+size_t gpuCaveTies(const std::vector<int32_t>& edges, const std::vector<int32_t>& tris, uint32_t total);
 // Edge vertices (8 ints each, GpuCaveMesh::edgeVertices) and candidate triangles (3 references each,
 // emitTriangles) to the CPU mesh: same vertices, normals, culling and layout as generateCaveMesh.
 // ties (optional) counts triangle vertices that sat on an exact x.5 and were recomputed on the CPU.

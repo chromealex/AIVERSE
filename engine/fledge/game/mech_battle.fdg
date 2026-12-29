@@ -1,0 +1,357 @@
+use game/combat
+use game/components
+use game/events
+use game/game
+use game/game_core
+use game/game_data
+use game/helpers
+use game/map_grid
+use game/mech
+use game/mech_data
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/simulation
+use game/units
+use game/vec
+
+struct Change {
+	e: pools.Entity
+	state: int
+}
+
+fn flank_mult(g: game.Game, m: mech_data.MechRules, target_: pools.Entity, source: pools.Entity) -> num.Num {
+	if !pools.alive(g.living, source)||!pools.has(g.transform, source) {
+		return num.of(1)
+	}
+	let d = helpers.flat(g.transform.data[pools.row(g.transform, source)].pos-g.transform.data[pools.row(g.transform, target_)].pos)
+	let len_ = vec.length(d)
+	if len_<=num.zero() {
+		return num.of(1)
+	}
+	let c = vec.dot(d/len_, g.unit.data[pools.row(g.unit, target_)].facing)
+	if c<-num.ratio(1, 2) {
+		return m.flank_rear
+	}
+	if c<num.ratio(1, 2) {
+		return m.flank_side
+	}
+	return num.of(1)
+}
+
+fn mech_army_block(g: game.Game, ms: [pools.Entity], target_: vec.V3, dir: vec.V3, perp: vec.V3, spacing: num.Num, out: [pairs.Pair[pools.Entity, vec.V3]]) {
+	let g_ = game_core.state(g).grid
+	let n = len(ms)
+	var cols = 8
+	while cols*cols<2*n {
+		cols += 1
+	}
+	// about twice as wide as deep
+	cols = min(cols, n)
+	let rows = (n+cols-1)/cols
+	for i in 0..n {
+		// units are sorted by lateral position: each column takes a contiguous slice, so paths don't cross
+		let col = int(i*cols/n)
+		let row = i-int(col*n+cols-1)/cols
+		let lat = num.part(num.times(spacing, 2*col-(cols-1)), 2)
+		let back = num.times(spacing, row-(rows-1)/2)
+		var p = helpers.flat(target_+perp*lat-dir*back)
+		p.x = num.within(p.x, helpers.half(), num.of(g_.w)-helpers.half())
+		p.z = num.within(p.z, helpers.half(), num.of(g_.h)-helpers.half())
+		push(out, pairs.Pair { a: ms[i], b: p })
+	}
+}
+
+fn morale_max_of(g: game.Game, type_: int) -> num.Num {
+	let v = pairs.the(g.core.rules).types[type_].mech.morale_max
+	return v>num.zero() ? v : pairs.the(g.core.rules).mech.morale_max
+}
+
+fn mech_routing(g: game.Game, e: pools.Entity) -> bool {
+	let mo = pools.row(g.morale, e)
+	return mo>=0&&g.morale.data[mo].state==mech.ordinal_morale_mode(mech.MoraleMode.Routing)
+}
+
+fn mech_battle_stat(g: game.Game, e: pools.Entity, s: game_data.Stat, mul: [num.Num]) {
+	let mo = pools.row(g.morale, e)
+	if mo<0 {
+		return
+	}
+	let m = pairs.the(g.core.rules).mech
+	if s==game_data.Stat.Speed {
+		if g.morale.data[mo].state==mech.ordinal_morale_mode(mech.MoraleMode.Routing) {
+			mul[0] = mul[0]*m.rout_speed
+		}
+		if g.morale.data[mo].out_of_supply {
+			mul[0] = mul[0]*m.supply_speed
+		}
+	}
+	if s==game_data.Stat.AttackSpeed {
+		if g.morale.data[mo].state==mech.ordinal_morale_mode(mech.MoraleMode.Wavering) {
+			mul[0] = mul[0]*m.waver_attack
+		}
+		if g.morale.data[mo].out_of_supply {
+			mul[0] = mul[0]*m.supply_attack
+		}
+	}
+	if (s==game_data.Stat.Speed||s==game_data.Stat.AttackSpeed)&&m.fatigue {
+		if g.morale.data[mo].fatigue>=m.exhausted_at {
+			mul[0] = mul[0]*m.exhausted_mul
+		} else if g.morale.data[mo].fatigue>=m.tired_at {
+			mul[0] = mul[0]*m.tired_mul
+		}
+	}
+}
+
+fn mech_battle_fire(g: game.Game, e: pools.Entity) -> bool {
+	let mo = pools.row(g.morale, e)
+	if mo<0 {
+		return true
+	}
+	if g.morale.data[mo].state==mech.ordinal_morale_mode(mech.MoraleMode.Routing) {
+		return false
+	}
+	g.morale.data[mo].last_fire = g.tick
+	let mt = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_].mech
+	if mt.charge_bonus>num.zero()&&g.morale.data[mo].run>=mt.charge_run&&(g.morale.data[mo].last_charge==0||g.tick>=g.morale.data[mo].last_charge+num.floored(num.times(mt.charge_cooldown, outside.simulation_tick_rate(g)))) {
+		g.morale.data[mo].last_charge = g.tick
+		g.morale.data[mo].charge_tick = g.morale.data[mo].last_charge
+		g.morale.data[mo].run = num.zero()
+	}
+	return true
+}
+
+fn _step(g: game.Game, victim: pools.Entity, owner: int, p: vec.V3, r: num.Num, hit: [pools.Entity], a: pools.Entity) {
+	if a==victim||!pools.has(g.morale, a)||g.owner.data[pools.row(g.owner, a)].player!=owner {
+		return
+	}
+	if helpers.dist2_d(g.transform.data[pools.row(g.transform, a)].pos, p)<=r {
+		push(hit, a)
+	}
+}
+
+fn mech_morale_death(g: game.Game, victim: pools.Entity) {
+	let m = pairs.the(g.core.rules).mech
+	if !m.morale||!pools.has(g.unit, victim) {
+		return
+	}
+	let owner = g.owner.data[pools.row(g.owner, victim)].player
+	let vt = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, victim)].type_]
+	let general = m.general_tags!=0&&(vt.tags&m.general_tags)!=0
+	let r = general ? num.times(m.general_radius, 2) : m.ally_radius
+	let loss = general ? m.general_death : m.ally_death
+	let p = g.transform.data[pools.row(g.transform, victim)].pos
+	let gs = game_core.state(g)
+	let hit: [pools.Entity] = []
+	map_grid.query47(g, gs.hash_, p, r, p1 => _step(g, victim, owner, p, r, hit, p1))
+	for a in hit {
+		let mo = pools.row(g.morale, a)
+		g.morale.data[mo].value_ = num.most(num.zero(), g.morale.data[mo].value_-loss)
+	}
+}
+
+fn mech_morale_hit(g: game.Game, target_: pools.Entity, source: pools.Entity, dmg: num.Num) {
+	let mo = pools.row(g.morale, target_)
+	if mo<0||!g.morale.data[mo].init {
+		return
+	}
+	let m = pairs.the(g.core.rules).mech
+	let max_hp = game_core.stat(g, target_, game_data.Stat.MaxHp)
+	var loss = max_hp>num.zero() ? dmg*m.hit_loss/max_hp : num.zero()
+	loss = loss*flank_mult(g, m, target_, source)
+	let sm = pools.row(g.morale, source)
+	if sm>=0&&g.morale.data[sm].charge_tick==g.tick&&pools.has(g.unit, source) {
+		loss += pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, source)].type_].mech.charge_shock
+	}
+	g.morale.data[mo].value_ = num.most(num.zero(), g.morale.data[mo].value_-loss)
+}
+
+fn _step_mech_tick_battle(g: game.Game, e: pools.Entity, tr: int, owner: int, m: mech_data.MechRules, general: [bool], sight: num.Num, enemy: [pools.Entity], ed: [num.Num], c: pools.Entity) {
+	if c==e||!pools.has(g.unit, c)||g.unit.data[pools.row(g.unit, c)].hp<=num.zero() {
+		return
+	}
+	let d = helpers.dist2_d(g.transform.data[pools.row(g.transform, c)].pos, g.transform.data[tr].pos)
+	let co = g.owner.data[pools.row(g.owner, c)].player
+	let ct = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, c)].type_]
+	if co==owner&&m.general_tags!=0&&(ct.tags&m.general_tags)!=0&&d<=m.general_radius {
+		general[0] = true
+	}
+	if d<=sight&&len(ct.weapons)>0&&game_core.hostile(g, owner, co)&&(!(enemy[0].index!=4294967295)||d<ed[0]) {
+		enemy[0] = c
+		ed[0] = d
+	}
+}
+
+fn mech_tick_battle(g: game.Game) {
+	let m = pairs.the(g.core.rules).mech
+	if !mech_data.battle(m) {
+		return
+	}
+	let gs = game_core.state(g)
+	let dt = g.dt
+	let tick = g.tick
+	let tags_ = m.morale_tags|m.fatigue_tags|m.supply_tags
+	let add: [pools.Entity] = []
+	let changes: [Change] = []
+	let flee: [pairs.Pair[pools.Entity, vec.V3]] = []
+	let attrition: [pairs.Pair[pools.Entity, num.Num]] = []
+	// own supply sources (finished depots) per player
+	let depots: [pairs.Pair[int, pairs.Pair[vec.V3, num.Num]]] = []
+	let supply_tick = m.supply&&tick%20==0
+	if supply_tick {
+		for i in 0..len(g.unit.owner) {
+			if i>=len(g.unit.owner) { break }
+			let e = g.unit.owner[i]
+			let o = pools.row_at(g.owner, e.index)
+			if o<0 { continue }
+			let t = pools.row_at(g.transform, e.index)
+			if t<0 { continue }
+			let r = pairs.the(g.core.rules).types[g.unit.data[i].type_].mech.supply_radius
+			if r>num.zero()&&g.unit.data[i].hp>num.zero()&&(g.unit.data[i].flags&components.UNIT_UNDER_CONSTRUCTION)==0 {
+				push(depots, pairs.Pair { a: g.owner.data[o].player, b: pairs.Pair { a: g.transform.data[t].pos, b: r } })
+			}
+		}
+	}
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let r = pools.row_at(g.mobile, e.index)
+		if r<0 { continue }
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		let m2 = pools.of_index(g.mobile, e.index)
+		if g.unit.data[i].hp<=num.zero()||(g.unit.data[i].flags&components.UNIT_OFF_MAP)!=0 {
+			continue
+		}
+		let t = pairs.the(g.core.rules).types[g.unit.data[i].type_]
+		let mo = pools.row(g.morale, e)
+		if mo<0 {
+			if !t.structure&&(tags_==0||(t.tags&tags_)!=0) {
+				push(add, e)
+			}
+			continue
+		}
+		let owner = g.owner.data[pools.row(g.owner, e)].player
+		if !g.morale.data[mo].init {
+			g.morale.data[mo].value_ = morale_max_of(g, g.unit.data[i].type_)
+			g.morale.data[mo].last_pos = g.transform.data[tr].pos
+			g.morale.data[mo].init = true
+		}
+		// run-up for a charge: distance covered while moving
+		let step = helpers.dist2_d(g.transform.data[tr].pos, g.morale.data[mo].last_pos)
+		g.morale.data[mo].last_pos = g.transform.data[tr].pos
+		if m2.moving {
+			g.morale.data[mo].run = num.least(num.of(100), g.morale.data[mo].run+step)
+		} else if !pools.has(g.combat, e)||!pools.alive(g.living, pools.get(g.combat, e).target_) {
+			g.morale.data[mo].run = num.zero()
+		}
+		// fatigue
+		if m.fatigue&&(m.fatigue_tags==0||(t.tags&m.fatigue_tags)!=0) {
+			let fighting = g.morale.data[mo].last_fire!=0&&tick<g.morale.data[mo].last_fire+outside.simulation_tick_rate(g)
+			if m2.moving {
+				g.morale.data[mo].fatigue += m.fat_run*dt
+			}
+			if fighting {
+				g.morale.data[mo].fatigue += m.fat_fight*dt
+			}
+			if !m2.moving&&!fighting {
+				g.morale.data[mo].fatigue -= m.fat_recover*dt
+			}
+			g.morale.data[mo].fatigue = num.within(g.morale.data[mo].fatigue, num.zero(), num.of(100))
+		}
+		// supply lines
+		if supply_tick&&(m.supply_tags==0||(t.tags&m.supply_tags)!=0) {
+			var in_ = false
+			for d in depots {
+				if (d.a==owner||d.a!=0&&outside.simulation_allied(g, d.a, owner))&&helpers.dist2_d(d.b.a, g.transform.data[tr].pos)<=d.b.b {
+					in_ = true
+					break
+				}
+			}
+			g.morale.data[mo].out_of_supply = !in_
+			if !in_&&m.supply_attrition>num.zero() {
+				push(attrition, pairs.Pair { a: e, b: game_core.stat(g, e, game_data.Stat.MaxHp)*m.supply_attrition })
+			}
+		}
+		if !m.morale||m.morale_tags!=0&&(t.tags&m.morale_tags)==0 {
+			continue
+		}
+		// the nearest enemy in sight (flee from it) and a general of ours nearby (faster recovery)
+		let enemy: [pools.Entity] = [pools.nobody()]
+		let ed: [num.Num] = [num.zero()]
+		let general: [bool] = [false]
+		let sight = game_core.stat(g, e, game_data.Stat.Sight)
+		let qr = num.most(sight, m.general_radius)
+		map_grid.query48(g, gs.hash_, g.transform.data[tr].pos, qr, p1 => _step_mech_tick_battle(g, e, tr, owner, m, general, sight, enemy, ed, p1))
+		let routing = g.morale.data[mo].state==mech.ordinal_morale_mode(mech.MoraleMode.Routing)
+		var regen = m.morale_regen+(general[0] ? m.general_regen : num.zero())
+		if routing&&enemy[0].index!=4294967295 {
+			regen = num.zero()
+		}
+		// no rallying with the enemy on your heels
+		g.morale.data[mo].value_ = num.least(morale_max_of(g, g.unit.data[i].type_), g.morale.data[mo].value_+regen*dt)
+		var st = g.morale.data[mo].state
+		if g.morale.data[mo].value_<m.rout_at {
+			st = mech.ordinal_morale_mode(mech.MoraleMode.Routing)
+		} else if routing {
+			if g.morale.data[mo].value_>=m.rally_at {
+				st = mech.ordinal_morale_mode(mech.MoraleMode.Steady)
+			}
+		} else {
+			st = g.morale.data[mo].value_<m.waver_at ? mech.ordinal_morale_mode(mech.MoraleMode.Wavering) : mech.ordinal_morale_mode(mech.MoraleMode.Steady)
+		}
+		if st!=g.morale.data[mo].state {
+			push(changes, Change { e: e, state: st })
+		}
+		if st==mech.ordinal_morale_mode(mech.MoraleMode.Routing)&&enemy[0].index!=4294967295&&(tick+e.index)%10==0 {
+			var d = helpers.flat(g.transform.data[tr].pos-g.transform.data[pools.row(g.transform, enemy[0])].pos)
+			let len_ = vec.length(d)
+			if len_<=num.zero() {
+				d = vec.V3 { x: num.of(1), y: num.zero(), z: num.zero() }
+			} else {
+				d = d/len_
+			}
+			var to = g.transform.data[tr].pos+d*num.of(8)
+			to.x = num.within(to.x, helpers.half(), num.of(gs.grid.w)-helpers.half())
+			to.z = num.within(to.z, helpers.half(), num.of(gs.grid.h)-helpers.half())
+			push(flee, pairs.Pair { a: e, b: to })
+		}
+	}
+	for e in add {
+		pools.put(g.morale, e, mech.new_morale())
+	}
+	for c in changes {
+		let mo = pools.row(g.morale, c.e)
+		g.morale.data[mo].state = c.state
+		if c.state==mech.ordinal_morale_mode(mech.MoraleMode.Routing) {
+			let ord = pools.find(g.orders, c.e)
+			if ord!=none {
+				pairs.clear(pairs.the(ord).queue)
+			}
+			let cb = pools.find(g.combat, c.e)
+			if cb!=none {
+				pairs.the(cb).target_ = pools.nobody()
+			}
+		} else {
+			let mb = pools.find(g.mobile, c.e)
+			if mb!=none&&pairs.the(mb).moving&&(!pools.has(g.orders, c.e)||len(pools.get(g.orders, c.e).queue)==0) {
+				units.stop_moving(g, c.e)
+				// rallied: stop running
+			}
+		}
+		events.emit(g, simulation.sim_event_with(components.EV_MORALE, g.owner.data[pools.row(g.owner, c.e)].player, c.e, pools.nobody(), c.state, g.transform.data[pools.row(g.transform, c.e)].pos))
+	}
+	for f in flee {
+		let ord = pools.find(g.orders, f.a)
+		if ord!=none {
+			pairs.clear(pairs.the(ord).queue)
+		}
+		units.move_to(g, f.a, f.b, num.one())
+	}
+	for a in attrition {
+		if pools.alive(g.living, a.a) {
+			combat.deal_damage(g, a.a, a.b, game_data.DAMAGE_PURE, pools.nobody(), 0, none)
+		}
+	}
+}

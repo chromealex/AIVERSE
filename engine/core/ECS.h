@@ -26,6 +26,7 @@
 #include <type_traits>
 #include <utility>
 
+namespace nemi { struct MatchCrossing; }
 namespace nemi {
 
 struct Entity {
@@ -336,6 +337,7 @@ struct WorldAccessAudit {
 class World {
 public:
     World() = default;
+    friend struct ::nemi::MatchCrossing;   // engine/game/fledge
     World(World&&) = default;
     World& operator=(World&&) = default;
     World(const World& o) { copyFrom(o); }

@@ -422,7 +422,7 @@ or overwrite parallel agents' work without instruction.
 **Latest implementation handoff (Stage 41, source-only; native tests deferred):**
 [docs/agent-handoffs/spectrafx-stage-41-offline-inspector-native-capture-2026-11-19.md](../../docs/agent-handoffs/spectrafx-stage-41-offline-inspector-native-capture-2026-11-19.md).
 Use `engine/fx/SpectraCheckpointInspector.h` and
-`tools/spectrafx/inspect_spfx.cpp` for offline **V2 only**
+`tools/programs/fledge/inspect_spfx.fdg` for offline **V2 only**
 `.spfx` diagnostics. The bounded native reader distinguishes
 magic, header, version, payload length, truncation/trailing
 bytes and CRC errors, then reports finite/live/dead GPU

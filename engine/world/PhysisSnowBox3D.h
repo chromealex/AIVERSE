@@ -6,10 +6,9 @@
 #include "engine/physics/Character.h"
 #include "engine/physis/PhysisPlanarSnowContacts.h"
 #include "engine/physis/PhysisSnowContactFootprint.h"
-#include "engine/physis/PhysisSnowNativeLoad.h"
 #include "PhysisPlanetSnowContacts.h"
+#include "engine/world/SnowBoxLoads.h"
 #include <functional>
-#include <map>
 #include <span>
 
 namespace nemi::physics {
@@ -21,11 +20,6 @@ struct SnowBoxSite {
     physis::SnowContactSite site{};
     Vec3 up{}; // actual local support up, in scene axes
     uint64_t binAreaCm2=0;
-};
-struct SnowBoxContactBatch {
-    uint64_t sceneTick=0,completedTick=0;
-    uint64_t acceptedLoadMilliN=0,requestedAreaCm2=0,coveredAreaCm2=0;
-    std::vector<physis::SnowLoadContact> samples;
 };
 using SnowGroundOwner=std::function<bool(BodyHandle)>;
 using SnowBoxSiteResolver=std::function<std::optional<SnowBoxSite>(BodyHandle,Vec3)>;
@@ -69,7 +63,6 @@ inline bool validSite(const SnowBoxSite& s,const physis::SnowContactConfig& c){
     return physis::validSnowContactSite(s.site,c)&&boundedUnit(s.up)&&
            s.binAreaCm2>0&&s.binAreaCm2<=physis::snowMaxAreaCm2;
 }
-struct Bin {uint64_t impulseMicroNs=0,area=0;};
 }
 // Call after Scene::step and BEFORE any collider destruction/replacement.
 // Manifold pointers are read synchronously; nothing survives this call.
@@ -110,7 +103,7 @@ inline std::optional<SnowBoxContactBatch> collectSnowBoxContacts(
         std::vector<b3ContactData> contacts(size_t(cap),b3ContactData{});
         const int count=b3Body_GetContactData(native,contacts.data(),cap);
         if(count<0||count>cap)return {};
-        std::map<SnowContactSite,snow_box_detail::Bin> bins;
+        snow_box_detail::Points points;
         for(int i=0;i<count;++i){
             const auto& data=contacts[size_t(i)];
             if(!b3Shape_IsValid(data.shapeIdA)||!b3Shape_IsValid(data.shapeIdB))return {};
@@ -145,36 +138,12 @@ inline std::optional<SnowBoxContactBatch> collectSnowBoxContacts(
                     const auto site=resolve(ground,point);
                     if(!site)continue; // actual terrain contact outside snowy coverage
                     if(!snow_box_detail::validSite(*site,state->config)||!world.alive(site->site.column))return {};
-                    const auto cosine=fxClamp(normal.dot(site->up),Real{},1_fx);
-                    if(cosine<Real::fromRatio(1,2))continue;
-                    const double impulse=double(p.totalNormalImpulse)*cosine.toDouble()*1000000.0;
-                    constexpr uint64_t maxImpulse=snowContactMaxForceMilliN*1000;
-                    if(!std::isfinite(impulse)||impulse>double(maxImpulse))return {};
-                    const auto raw=uint64_t(std::llround(impulse));
-                    if(!raw)continue;
-                    auto& bin=bins[site->site];
-                    if((bin.area&&bin.area!=site->binAreaCm2)||raw>maxImpulse-bin.impulseMicroNs)return {};
-                    bin.area=site->binAreaCm2;bin.impulseMicroNs+=raw;
-                    if(bins.size()>snowNativeMaxBins)return {};
+                    points.normals.push_back(normal);points.ups.push_back(site->up);points.impulses.push_back(p.totalNormalImpulse);
+                    points.sites.push_back(site->site);points.areas.push_back(site->binAreaCm2);
                 }
             }
         }
-        std::vector<SnowContactSite> sites;
-        std::vector<NativeSnowBinLoad> loads;
-        for(const auto& [key,bin]:bins){
-            uint64_t force=0;
-            if(!nativeSnowLoadFromImpulse(bin.impulseMicroNs,state->config.tickRate,force))return {};
-            if(force){sites.push_back(key);loads.push_back({force,bin.area,0});}
-        }
-        if(loads.empty())continue;
-        uint64_t area=0;
-        if(!allocateNativeSnowArea(loads,source.footprintAreaCm2,area)||
-           loads.size()>snowContactMaxSamples-batch.samples.size())return {};
-        batch.requestedAreaCm2+=source.footprintAreaCm2;batch.coveredAreaCm2+=area;
-        for(size_t i=0;i<loads.size();++i){
-            batch.acceptedLoadMilliN+=loads[i].normalLoadMilliN;
-            batch.samples.push_back({sites[i],completedTick,loads[i].normalLoadMilliN,loads[i].coveredAreaCm2,true});
-        }
+        if(!snow_box_detail::addLoads(points,state->config.tickRate,source.footprintAreaCm2,batch))return {};
     }
     return batch;
 }

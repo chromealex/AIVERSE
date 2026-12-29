@@ -353,7 +353,6 @@
     "tests/ui_sprites.cpp",
     "tests/vfx_graph_compiler_test.cpp",
     "tests/vfx_graph_runtime_test.cpp",
-    "tools/art2d/UiControls.cpp",
     "engine/audio/GameAudio.h",
     "engine/ui/UiKeyboard.cpp",
     "engine/ui/UiKeyboard.h",

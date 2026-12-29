@@ -129,7 +129,7 @@ struct Team[T] {
 fn sound_settings[T: real.Real](c: [long], r: [T]) -> bool {
 	for i in TACKLE..SHOT_POWER+1 { if !sports.part_of_all(c[i]) { return false } }
 	if c[DECIDES]<1||c[DECIDES]>3600||c[REACTS]>3600 { return false }
-	if !sports.up_to(r[SHOOT_RANGE], 1000)||!sports.up_to(r[LANE], 100)||!sports.up_to(r[PRESSURE], 100)||real.whole(r[0], 1000)<real.size(r[LEAST_GAIN])||!sports.up_to(r[MARK], 100) { return false }
+	if !sports.up_to(r[SHOOT_RANGE], 1000)||!sports.up_to(r[LANE], 100)||!sports.up_to(r[PRESSURE], 100)||!real.at_most(real.size(r[LEAST_GAIN]), real.whole(r[0], 1000))||!sports.up_to(r[MARK], 100) { return false }
 	return sports.up_to(r[KEEPER_RANGE], 100)&&sports.above_to(r[RUN], 200)&&sports.up_to(r[AIM], 1)&&sports.up_to(r[PRESSURE_WEIGHT], 100)
 }
 

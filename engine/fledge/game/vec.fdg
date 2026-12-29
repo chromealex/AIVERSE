@@ -1,0 +1,46 @@
+// Places and directions of the simulation: x and z are the ground, y is up.
+use game/num
+
+@c value struct V2 { x, y: num.Num }
+@c value struct V3 { x, y, z: num.Num }
+
+fn +(a: V2, b: V2) -> V2 = V2 { x: a.x+b.x, y: a.y+b.y }
+fn -(a: V2, b: V2) -> V2 = V2 { x: a.x-b.x, y: a.y-b.y }
+fn *(a: V2, n: num.Num) -> V2 = V2 { x: a.x*n, y: a.y*n }
+fn /(a: V2, n: num.Num) -> V2 = V2 { x: a.x/n, y: a.y/n }
+fn ==(a: V2, b: V2) -> bool = a.x==b.x&&a.y==b.y
+fn +(a: V3, b: V3) -> V3 = V3 { x: a.x+b.x, y: a.y+b.y, z: a.z+b.z }
+fn -(a: V3, b: V3) -> V3 = V3 { x: a.x-b.x, y: a.y-b.y, z: a.z-b.z }
+fn *(a: V3, n: num.Num) -> V3 = V3 { x: a.x*n, y: a.y*n, z: a.z*n }
+fn /(a: V3, n: num.Num) -> V3 = V3 { x: a.x/n, y: a.y/n, z: a.z/n }
+fn ==(a: V3, b: V3) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z
+
+fn new_v2() -> V2 = V2 { x: num.zero(), y: num.zero() }
+fn new_v3() -> V3 = V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+fn dot(a, b: V3) -> num.Num = a.x*b.x+a.y*b.y+a.z*b.z
+fn square(a: V3) -> num.Num = dot(a, a)
+fn length(a: V3) -> num.Num = num.root(dot(a, a))
+fn dot2(a, b: V2) -> num.Num = a.x*b.x+a.y*b.y
+fn square2(a: V2) -> num.Num = dot2(a, a)
+fn length2(a: V2) -> num.Num = num.root(dot2(a, a))
+fn ground(a: V3) -> V2 = V2 { x: a.x, y: a.z }
+
+// Moves `from` towards `to` by at most `step`; whether it is there.
+fn move_towards(from: [V3], to: V3, step: num.Num) -> bool {
+	let d = to-from[0]
+	let far = length(d)
+	if far<=step||far==num.zero() {
+		from[0] = to
+		return true
+	}
+	from[0] = from[0]+d*(step/far)
+	return false
+}
+
+test "a step" {
+	let at = [new_v3()]
+	let goal = V3 { x: num.of(3), y: num.of(0), z: num.of(4) }
+	assert !move_towards(at, goal, num.of(4))
+	assert move_towards(at, goal, num.of(4))
+	assert at[0]==goal
+}
