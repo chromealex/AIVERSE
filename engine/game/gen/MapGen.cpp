@@ -145,14 +145,7 @@ bool generateMap(const GenRequest& req, const game::Rules& rules, const Json& ru
     if (c.layerIds.empty()) for (auto& l : rulesJson["terrain"]["layers"].items()) c.layerIds.push_back(l.getStr("id"));
 
     // pipeline
-    if (c.shape == "caves") { chooseStarts(c); genCavesTerrain(c); }
-    else if (c.shape == "lanes") { chooseStarts(c); genLanesTerrain(c); }
-    else {
-        genHeights(c);
-        chooseStarts(c);
-        flattenBases(c);
-        classifyCells(c);
-    }
+    makeMap(c);
     ensureConnectivity(c);
     if (c.model == game::TerrainModel::Heightfield && c.shape != "caves" && c.shape != "lanes") {
         // the corners moved (roads): water cells follow the final heights

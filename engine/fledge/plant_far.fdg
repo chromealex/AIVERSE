@@ -1,0 +1,230 @@
+// Far plants: a tree photographed from a dome of directions. The pictures come from the near mesh and the pictures of its sprigs, so the far
+// tree has the same height, outline and brightness. Frames sit on the points of a grid that is folded over the half of a sphere; a viewer
+// mixes the three around its own direction (docs/terrain/terra-plants.md has the shader). For drawing only.
+//
+// GPU-TWIN: exempt. Photographed once for each tree.
+use leaf
+use math
+use sprig_picture
+use tree_curves
+use tree_foliage
+use vectors
+
+// Centimetres. The sphere that the frames show, the plant, and what it looks like from straight above, for ground that stands in for a forest:
+// brightness, light in the crown, share of the circle of the crown that is covered, and mean height from 0 to 1.
+struct Far {
+	centre, radius: f32
+	crown, height: f32
+	bright, light, cover, mean_height: f32
+}
+
+// Frame i, j of n: the direction from the plant to the viewer, with the horizon at the rim of the grid.
+fn direction(i, j, n: int) -> vectors.Vec {
+	let x = f32(i)/f32(n-1)*2.0-1.0
+	let z = f32(j)/f32(n-1)*2.0-1.0
+	let a = (x+z)*0.5
+	let b = (x-z)*0.5
+	return tree_curves.unit(vectors.vec(a, 1.0-abs(a)-abs(b), b))
+}
+
+fn right_of(d: vectors.Vec) -> vectors.Vec = abs(d.y)>0.999 ? vectors.vec(1.0, 0.0, 0.0) : tree_curves.unit(vectors.cross(vectors.up(1.0), d))
+
+struct _Camera {
+	points: [tree_foliage.Skin]
+	corners: [int]
+	sprigs: sprig_picture.Atlas
+	far: Far
+	bark: f32 // brightness
+	cutoff: f32
+	samples: int
+	screen: sprig_picture.Screen
+	flat: [vectors.Vec]
+}
+
+fn _texel(c: _Camera, p, q, r: tree_foliage.Skin, sa, sb, sc: f32) -> int {
+	let n = c.sprigs.size
+	let u = p.u*sa+q.u*sb+r.u*sc
+	let v = p.v*sa+q.v*sb+r.v*sc
+	return max(0, min(n-1, int(v*f32(n))))*n+max(0, min(n-1, int(u*f32(n))))
+}
+
+fn _shoot(c: _Camera, d: vectors.Vec) {
+	let right = right_of(d)
+	let up = vectors.cross(d, right)
+	let s = c.screen
+	let half = f32(s.wide)*0.5
+	let scale = half/c.far.radius
+	for i in 0..len(s.z) { s.z[i] = sprig_picture.EMPTY }
+	for i in 0..len(c.points) {
+		var p = c.points[i].at
+		p.y -= c.far.centre
+		c.flat[i] = vectors.vec(vectors.dot(p, right)*scale+half, half-vectors.dot(p, up)*scale, vectors.dot(p, d))
+	}
+	for i in 0..len(c.corners)/3 { _fill(c, 3*i) }
+}
+
+fn _fill(c: _Camera, face: int) {
+	let s = c.screen
+	let ka = c.corners[face]
+	let kb = c.corners[face+1]
+	let kc = c.corners[face+2]
+	let p = c.flat[ka]
+	let q = c.flat[kb]
+	let r = c.flat[kc]
+	let area = (q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x)
+	if abs(area)<0.000001 { return }
+	let card = c.points[ka].material!=0
+	let opaque = c.cutoff*255.0
+	let turned = area<0.0
+	let across = q.x-p.x
+	let down = r.y-p.y
+	let left = max(0, sprig_picture.low3(p.x, q.x, r.x))
+	let last = min(s.wide-1, sprig_picture.high3(p.x, q.x, r.x))
+	for y in max(0, sprig_picture.low3(p.y, q.y, r.y))..min(s.high-1, sprig_picture.high3(p.y, q.y, r.y))+1 {
+		let dy = f32(y)+0.5-p.y
+		let row_b = dy*(r.x-p.x)
+		let row_c = across*dy
+		for x in left..last+1 {
+			let dx = f32(x)+0.5-p.x
+			let to_b = dx*down-row_b
+			let to_c = row_c-(q.y-p.y)*dx
+			if turned ? to_b>0.0||to_c>0.0 : to_b<0.0||to_c<0.0 { continue } // outside, and no need to divide
+			let sb = to_b/area
+			let sc = to_c/area
+			if sb+sc>1.0 { continue }
+			let z = p.z+(q.z-p.z)*sb+(r.z-p.z)*sc
+			let i = y*s.wide+x
+			if z<=s.z[i] { continue }
+			if card&&f32(c.sprigs.colour[4*_texel(c, c.points[ka], c.points[kb], c.points[kc], 1.0-sb-sc, sb, sc)+3])<opaque { continue }
+			s.z[i] = z
+			s.face[i] = face
+			s.b[i] = sb
+			s.c[i] = sc
+		}
+	}
+}
+
+// Sums over the samples of a pixel.
+value struct _Seen {
+	hits, shade, wood, light, depth, through, rough, high: f32
+	normal: vectors.Vec
+}
+
+fn _part(colour: long) -> f32 = f32(int(colour&255))
+fn _byte(v: int) -> f32 = f32(v)/255.0
+
+fn _see(c: _Camera, d: vectors.Vec, px, py: int) -> _Seen {
+	var out = _Seen { hits: 0.0, shade: 0.0, wood: 0.0, light: 0.0, depth: 0.0, through: 0.0, rough: 0.0, high: 0.0, normal: vectors.up(0.0) }
+	let s = c.screen
+	for q in 0..c.samples*c.samples {
+		let i = (py*c.samples+q/c.samples)*s.wide+px*c.samples+q%c.samples
+		if s.z[i]<-100000000.0 { continue }
+		let a = c.points[c.corners[s.face[i]]]
+		let b = c.points[c.corners[s.face[i]+1]]
+		let e = c.points[c.corners[s.face[i]+2]]
+		let sb = s.b[i]
+		let sc = s.c[i]
+		let sa = 1.0-sb-sc
+		var n = tree_curves.unit(a.normal*sa+b.normal*sb+e.normal*sc)
+		if a.material!=0 {
+			if vectors.dot(n, d)<0.0 { n = n*-1.0 } // a card shows both sides
+			let t = 4*_texel(c, a, b, e, sa, sb, sc)
+			out.shade += _byte(c.sprigs.colour[t])
+			out.wood += _byte(c.sprigs.surface[t+2])
+			out.through += _byte(c.sprigs.surface[t])
+			out.rough += _byte(c.sprigs.surface[t+1])
+		} else {
+			out.shade += c.bark
+			out.wood += 1.0
+			out.rough += 0.9
+		}
+		out.hits += 1.0
+		out.normal = out.normal+n
+		out.depth += s.z[i]
+		out.high += a.at.y*sa+b.at.y*sb+e.at.y*sc
+		out.light += (_part(a.colour)*sa+_part(b.colour)*sb+_part(e.colour)*sc)/255.0
+	}
+	return out
+}
+
+// Photographs rows `first` up to `last` of `frames` by `frames` into `out`. colour: brightness, wood, light in the crown, opacity. normal: axes
+// of the plant. surface: depth to the viewer (0.5 is the centre), light through, roughness. `bark` is how bright its picture is on the scale
+// of the pictures of sprigs.
+fn photograph(points: [tree_foliage.Skin], corners: [int], sprigs, out: sprig_picture.Atlas, frames: int, bark, cutoff: f32, samples, first, last: int) -> Far {
+	let far = _measure(points)
+	let cell = out.size/frames
+	let camera = _Camera {
+		points, corners, sprigs, far, bark, cutoff, samples, screen: sprig_picture.screen(cell*samples, cell*samples), flat: array(len(points), vectors.up(0.0))
+	}
+	for j in first..min(frames, last) {
+		for i in 0..frames { _frame(camera, out, direction(i, j, frames), i*cell, j*cell, cell) }
+	}
+	_from_above(camera, cell)
+	return far
+}
+
+fn _measure(points: [tree_foliage.Skin]) -> Far {
+	var top: f32 = 0.0
+	var crown: f32 = 0.0
+	for p in points {
+		top = max(top, p.at.y)
+		crown = max(crown, sqrt(p.at.x*p.at.x+p.at.z*p.at.z))
+	}
+	let centre = top*0.5
+	var radius: f32 = 0.0
+	for p in points { radius = max(radius, sqrt(p.at.x*p.at.x+p.at.z*p.at.z+(p.at.y-centre)*(p.at.y-centre))) }
+	return Far { centre, radius: radius*1.03, crown, height: top, bright: 0.0, light: 0.0, cover: 0.0, mean_height: 0.0 }
+}
+
+fn _frame(c: _Camera, out: sprig_picture.Atlas, d: vectors.Vec, left, top, cell: int) {
+	_shoot(c, d)
+	for y in 0..cell {
+		for x in 0..cell {
+			let pixel = (top+y)*out.size+left+x
+			let s = _see(c, d, x, y)
+			if s.hits<0.5||x<2||y<2||x>cell-3||y>cell-3 { // a clear rim keeps neighbours apart in the first smaller levels
+				sprig_picture.put(out.normal, pixel, 0.5, 1.0, 0.5, 1.0)
+				sprig_picture.put(out.surface, pixel, 0.5, 0.0, 0.8, 1.0)
+				continue
+			}
+			let f = 1.0/s.hits
+			sprig_picture.put(out.colour, pixel, s.shade*f, s.wood*f, s.light*f, s.hits/f32(c.samples*c.samples))
+			sprig_picture.put_normal(out.normal, pixel, tree_curves.unit(s.normal))
+			sprig_picture.put(out.surface, pixel, s.depth*f/c.far.radius*0.5+0.5, s.through*f, s.rough*f, 1.0)
+		}
+	}
+}
+
+fn _from_above(c: _Camera, cell: int) {
+	let far = c.far
+	let d = vectors.up(1.0)
+	_shoot(c, d)
+	var inside: f32 = 0.0
+	var hits: f32 = 0.0
+	var shade: f32 = 0.0
+	var light: f32 = 0.0
+	var high: f32 = 0.0
+	let half = f32(cell)*0.5
+	for y in 0..cell {
+		let dy = (f32(y)+0.5-half)/half*far.radius
+		for x in 0..cell {
+			let dx = (f32(x)+0.5-half)/half*far.radius
+			if dx*dx+dy*dy<far.crown*far.crown { inside += f32(c.samples*c.samples) }
+			let s = _see(c, d, x, y)
+			hits += s.hits
+			shade += s.shade
+			light += s.light
+			high += s.high
+		}
+	}
+	far.cover = hits/max(1.0, inside)
+	far.bright = shade/max(1.0, hits)
+	far.light = light/max(1.0, hits)
+	far.mean_height = high/max(1.0, hits)/far.height
+}
+
+test "the middle of the grid looks from above and its rim from the horizon" {
+	let up = direction(2, 2, 5)
+	assert abs(up.y-1.0)<0.0001
+	for i in 0..5 { assert abs(direction(i, 0, 5).y)<0.0001 }
+}

@@ -155,8 +155,8 @@ inline ShoreEcologyEcsReport advanceShoreEcologyEcs(
     // bank armour/litter/shield values remain owned by their own game logic.
     // The same recovery soil-cover state also persists for drying patches,
     // even when their grass blade count is presently zero.
-    const ShoreRecoveryCoverIndex cover(nextAuthority.grass,recovery);
-    std::vector<std::pair<Entity,uint32_t>> bankUpdates;
+    std::vector<Entity> banks;
+    std::vector<fledge::GroundPlace> places;
     staged.eachExistingConst<AutoShorelineBankComponent>(
         [&](Entity entity,const AutoShorelineBankComponent& marker){
             if(!staged.alive(entity) || marker.generatorVersion!=1)return;
@@ -167,11 +167,13 @@ inline ShoreEcologyEcsReport advanceShoreEcologyEcs(
                 int64_t(config.soilGridCm);
             const int64_t z=vertex->vertex.z*
                 int64_t(config.soilGridCm);
-            bankUpdates.emplace_back(entity,cover.shieldAt(x,z));
+            banks.push_back(entity);
+            places.push_back({x,z});
         });
-    for(const auto& [entity,shield]:bankUpdates)
+    const auto shields=shoreSoilShields(nextAuthority.grass,recovery,places);
+    for(size_t i=0;i<banks.size();++i)
         staged.add<lib::nereid::WaterBankSurfaceCoverComponent>(
-            entity,lib::nereid::WaterBankSurfaceCoverComponent{shield});
+            banks[i],lib::nereid::WaterBankSurfaceCoverComponent{shields[i]});
     staged.setResource<ShoreRecoveryResource>(std::move(recovery));
     if(!report.changed.empty())
         staged.setResource<TerraWeaveAuthorityResource>(

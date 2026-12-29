@@ -1,0 +1,601 @@
+// Tufts of grass, sedge and meadow flowers as geometry, with no pictures that are cut out. A tuft is a list of blades, stems and heads that
+// only its seed decides. A level of detail takes the first part of that list and more or fewer cross sections, so a blade keeps its place
+// and shape as one comes near. Each blade has an opaque strip of the picture (grass_picture.fdg): x across, y from root to tip. Colour of a
+// point: red the light that reaches it, green how dry it is, alpha how free it is in the wind. Material 1 is grass, 0 petals, where green is
+// the disc in the middle. For drawing only.
+//
+// GPU-TWIN: exempt. Made once for each kind of grass.
+use grass_strip
+use leaf
+use math
+use sprig
+use tree_curves
+use tree_foliage
+use trees
+use vectors
+
+const NO_HEAD = 0
+const PANICLE = 1
+const SPIKE = 2
+const FAN = 3
+const DAISY = 4
+
+value struct TuftForm {
+	height, spread: f32 // cm: leaves, and radius at the roots
+	blades: int
+	width, lean, bend, fold, twist: f32 // cm, and radians
+	straw: f32 // share of dead blades
+	dry_tip: f32
+	green_base: f32 // up to here blades of straw stay green, 0 to 1
+	culms: int // stems with flowers
+	culm, head_size: f32 // cm
+	head: int
+	ripe: f32 // how dry the head is
+	petal: f32 // cm
+}
+
+struct Kind {
+	name: str
+	broad: str // a rosette of these leaves in place of blades, or nothing
+	form: TuftForm
+}
+
+value struct TuftTier {
+	rows, columns: int // of a blade; columns on each side of its midrib
+	share, widen: f32 // part of the blades, and how much wider they are for it
+	stem_sides, stem_rows: int
+	head_share: f32 // part of the spikelets
+	seed_sides, seed_rings: int // with 0 sides one diamond
+	hairs: bool
+}
+
+// -2 is a close-up with hairs, -1 is for film, 0 to 2 are the levels of a game.
+fn tier(level: int) -> TuftTier {
+	return match level {
+		-2 => _tier(18, 1, 1.0, 1.0, 6, 14, 0.6, 4, 3, true)
+		-1 => _tier(11, 1, 1.0, 1.0, 5, 10, 0.7, 4, 3, false)
+		0 => _tier(6, 1, 0.55, 1.25, 3, 6, 0.34, 0, 0, false)
+		1 => _tier(3, 0, 0.22, 1.9, 2, 3, 0.10, 0, 0, false)
+		_ => _tier(2, 0, 0.07, 3.4, 0, 2, 0.025, 0, 0, false)
+	}
+}
+
+fn _tier(rows, columns: int, share, widen: f32, stem_sides, stem_rows: int, head_share: f32, seed_sides, seed_rings: int, hairs: bool) -> TuftTier {
+	return TuftTier { rows, columns, share, widen, stem_sides, stem_rows, head_share, seed_sides, seed_rings, hairs }
+}
+
+fn _leaves(height, spread: f32, blades: int, width, lean, bend, straw, dry_tip: f32) -> TuftForm {
+	return TuftForm {
+		height, spread, blades, width, lean, bend, fold: 0.45, twist: 0.8, straw, dry_tip, green_base: 0.0, culms: 0, culm: 0.0, head_size: 0.0, head: NO_HEAD,
+		ripe: 0.8, petal: 0.0
+	}
+}
+
+fn _headed(form: TuftForm, culms: int, culm, size: f32, head: int, ripe: f32) -> TuftForm {
+	var f = form
+	f.culms = culms
+	f.culm = culm
+	f.head_size = size
+	f.head = head
+	f.ripe = ripe
+	return f
+}
+
+fn all() -> [Kind] {
+	var tussock = _headed(_leaves(42.0, 7.0, 330, 0.36, 0.34, 1.25, 0.74, 0.9), 17, 60.0, 11.0, FAN, 1.0)
+	tussock.green_base = 0.34
+	var plume = _headed(_leaves(34.0, 5.0, 240, 0.28, 0.30, 0.95, 0.66, 0.9), 22, 54.0, 15.0, PANICLE, 1.0)
+	plume.green_base = 0.4
+	var lawn = _headed(_leaves(11.0, 9.0, 260, 0.30, 0.62, 1.0, 0.42, 0.9), 5, 14.0, 3.2, SPIKE, 0.9)
+	lawn.green_base = 0.3
+	var fescue = _headed(_leaves(34.0, 5.0, 230, 0.24, 0.34, 1.15, 0.09, 0.5), 9, 54.0, 10.0, PANICLE, 0.65)
+	fescue.fold = 0.7
+	let timothy = _headed(_leaves(38.0, 5.0, 130, 0.62, 0.32, 1.35, 0.07, 0.6), 8, 62.0, 7.0, SPIKE, 0.35)
+	var sedge = _headed(_leaves(36.0, 6.0, 120, 0.70, 0.42, 1.7, 0.08, 0.8), 5, 38.0, 6.0, SPIKE, 0.8)
+	sedge.fold = 0.75
+	sedge.twist = 0.3
+	let plantain = _headed(_leaves(14.0, 1.4, 13, 0.45, 0.85, 0.5, 0.06, 0.3), 4, 27.0, 4.5, SPIKE, 0.6)
+	var daisy = _headed(_leaves(7.0, 1.6, 17, 0.45, 1.0, 0.4, 0.04, 0.3), 5, 15.0, 1.0, DAISY, 0.8)
+	daisy.petal = 1.0
+	var flower = _headed(_leaves(26.0, 2.4, 34, 0.5, 0.5, 1.1, 0.04, 0.4), 6, 40.0, 1.0, DAISY, 0.8)
+	flower.petal = 1.5
+	return [
+		Kind { name: "savanna-tussock", broad: "", form: tussock }, Kind { name: "savanna-plume", broad: "", form: plume },
+		Kind { name: "savanna-lawn", broad: "", form: lawn }, Kind { name: "fescue", broad: "", form: fescue }, Kind { name: "timothy", broad: "", form: timothy },
+		Kind { name: "sedge", broad: "", form: sedge }, Kind { name: "plantain", broad: "plantain", form: plantain }, Kind { name: "daisy", broad: "daisy", form: daisy },
+		Kind { name: "meadow-flower", broad: "", form: flower }
+	]
+}
+
+struct _Tuft {
+	mesh: tree_foliage.Mesh
+	f: TuftForm
+	tier: TuftTier
+	height: f32
+	bends: [f32] // how much of its bend a blade has after each of _FINE steps
+	widths: [f32] // of a blade at each of its rows
+	stem_ring, seed_ring: _Ring
+	seed_radii: [f32] // of its rings, against half of its width
+}
+
+// The directions around a stem or a seed, the first again at the end.
+struct _Ring {
+	cosine, sine: [f32]
+}
+
+fn _ring(sides: int) -> _Ring {
+	let turns = map(range(0, sides+1), k => 6.2831855*f32(k)/f32(max(1, sides)))
+	return _Ring { cosine: map(turns, a => math.cos(a)), sine: map(turns, a => math.sin(a)) }
+}
+
+fn _add(t: _Tuft, p, n: vectors.Vec, u, v, dry: f32, material: int, shade: f32) -> int {
+	let up = leaf.whole(p.y/t.height)
+	let r = min(1.0, sqrt(p.x*p.x+p.z*p.z)/(t.f.spread*2.0+t.height*0.35))
+	let open = _level((0.20+0.80*leaf.smooth(-0.05, 0.72, up+0.28*r))*shade)
+	let colour = open|_level(dry)<<8|open<<16|_level(math.pow(up, 1.4))<<24
+	push(t.mesh.points, tree_foliage.Skin { at: p, normal: n, u, v, material, owner: -1, colour: colour&0xffffffff })
+	return len(t.mesh.points)-1
+}
+fn _level(v: f32) -> long = long(int(leaf.whole(v)*255.0+0.5))
+
+fn _face(t: _Tuft, a, b, c: int) {
+	push(t.mesh.corners, a)
+	push(t.mesh.corners, b)
+	push(t.mesh.corners, c)
+}
+fn _strip(t: _Tuft, before, first, wide: int) {
+	for k in 0..wide {
+		_face(t, before+k, before+k+1, first+k)
+		_face(t, before+k+1, first+k+1, first+k)
+	}
+}
+
+// Width of a grass blade against its widest place.
+fn _taper(t: f32) -> f32 = (0.62+0.38*leaf.smooth(0.0, 0.22, t))*math.pow(max(0.0, 1.0-math.pow(t, 2.4)), 0.85)
+
+struct _Ribbon {
+	at, along, up: [vectors.Vec]
+}
+
+const _FINE = 24
+
+// From the root outwards: it bends more towards the tip, and one that is broken folds at `kink`. The way is worked out in fine steps first,
+// so that all levels see the same curve.
+fn _bends() -> [f32] = map(range(0, _FINE), i => math.pow(_fine(i), 1.45))
+fn _fine(i: int) -> f32 = (f32(i)+0.5)/f32(_FINE)
+
+fn _ribbon(t: _Tuft, root: vectors.Vec, azimuth, lean, bend, length, twist, kink: f32, rows: int) -> _Ribbon {
+	let side = vectors.vec(math.cos(azimuth), 0.0, math.sin(azimuth))
+	let line = [root]
+	var p = root
+	for i in 0.._FINE {
+		let s = _fine(i)
+		let a = min(2.9, lean+bend*t.bends[i]+(s>kink ? 1.5*leaf.smooth(kink, kink+0.06, s) : 0.0))
+		p = p+(side*math.sin(a)+vectors.up(1.0)*math.cos(a))*(length/f32(_FINE))
+		p.y = max(p.y, 0.25+0.02*f32(i%3))
+		push(line, p)
+	}
+	let out = _Ribbon { at: [], along: [], up: [] }
+	for i in 0..rows+1 {
+		let far = f32(i)/f32(rows)
+		let s = far*f32(_FINE)
+		let k = min(_FINE-1, int(s))
+		let part = s-f32(k)
+		let way = tree_curves.unit(line[min(_FINE, k+1)]-line[max(0, k-(part<0.5 ? 1 : 0))])
+		// The upper side looks inwards at the root, and up where the blade arches.
+		let level = tree_curves.unit(vectors.cross(vectors.vec(-side.z, 0.0, side.x), way))
+		push(out.at, line[k]+(line[k+1]-line[k])*part)
+		push(out.along, way)
+		push(out.up, sprig.turned(level, way, twist*far))
+	}
+	return out
+}
+
+value struct _Look {
+	strip, material: int
+	width, fold, shade: f32
+}
+fn _grass(strip: int, width, fold, shade: f32) -> _Look = _Look { strip, material: 1, width, fold, shade }
+
+fn _widths(rows: int, at: fn(f32) -> f32) -> [f32] = map(range(0, rows+1), i => at(f32(i)/f32(rows)))
+
+// `widths` of the sheet at its rows against its widest place, `dry` how dry it is at a share of its length.
+fn _sheet(t: _Tuft, r: _Ribbon, columns: int, l: _Look, widths: [f32], dry: fn(f32) -> f32) {
+	let rows = len(r.at)-1
+	let wide = columns>0 ? 2*columns+1 : 2
+	var before = 0
+	for i in 0..rows+1 {
+		let s = f32(i)/f32(rows)
+		let half = widths[i]*l.width*0.5
+		let dryness = dry(s)
+		let across = vectors.cross(r.along[i], r.up[i])
+		let first = len(t.mesh.points)
+		let v = 1.0-s*0.996-0.002
+		if i==rows&&half<l.width*0.04 { // one point at the tip
+			_add(t, r.at[i], r.up[i], grass_strip.u(l.strip, 0.0), v, dryness, l.material, l.shade)
+			for k in 0..wide-1 { _face(t, before+k, before+k+1, first) }
+			return
+		}
+		for k in 0..wide {
+			let x = columns>0 ? f32(k-columns)/f32(columns) : f32(k*2-1)
+			let n = tree_curves.unit(r.up[i]-across*(x*l.fold*0.9))
+			_add(t, r.at[i]+across*(x*half)+r.up[i]*((abs(x)-0.5)*half*l.fold), n, grass_strip.u(l.strip, x), v, dryness, l.material, l.shade)
+		}
+		if i>0 { _strip(t, before, first, wide-1) }
+		before = first
+	}
+}
+
+fn _way(path: [vectors.Vec], i: int) -> vectors.Vec = tree_curves.unit(path[min(i+1, len(path)-1)]-path[max(i-1, 0)])
+
+fn _stem(t: _Tuft, path: [vectors.Vec], foot, end: f32, sides: int, dry: f32) {
+	let last = len(path)-1
+	if sides<3 { // a ribbon that looks outwards
+		let r = _Ribbon { at: path, along: [], up: [] }
+		let out = vectors.vec(path[last].x+0.01, 0.0, path[last].z)
+		for i in 0..len(path) {
+			let way = _way(path, i)
+			push(r.along, way)
+			push(r.up, tree_curves.unit(vectors.cross(way, vectors.cross(out, way))))
+		}
+		_sheet(t, r, 0, _grass(grass_strip.STEM, (foot+end)*1.6, 0.0, 1.0), _widths(last, _ => 1.0), _ => dry)
+		return
+	}
+	let ring = sides==t.tier.stem_sides ? t.stem_ring : _ring(sides)
+	var x = vectors.up(0.0)
+	var before = 0
+	for i in 0..len(path) {
+		let way = _way(path, i)
+		x = i>0 ? sprig.flat(x, way) : tree_curves.unit(vectors.cross(way, abs(way.z)<0.9 ? vectors.vec(0.0, 0.0, 1.0) : vectors.vec(1.0, 0.0, 0.0)))
+		let y = vectors.cross(way, x)
+		let s = f32(i)/f32(last)
+		let r = foot+(end-foot)*s
+		let first = len(t.mesh.points)
+		for k in 0..sides+1 {
+			let n = x*ring.cosine[k]+y*ring.sine[k]
+			_add(t, path[i]+n*r, n, grass_strip.u(grass_strip.STEM, f32(k)/f32(sides)*2.0-1.0), 1.0-s*0.996-0.002, dry, 1, 1.0)
+		}
+		if i>0 { _strip(t, before, first, sides) }
+		before = first
+	}
+}
+
+// A spikelet: two husks pressed together, longer than wide, with an awn if there is one.
+fn _seed(t: _Tuft, d: sprig.Dice, at, toward: vectors.Vec, length, wide, dry, awn: f32) {
+	let way = tree_curves.unit(toward)
+	let start = tree_curves.unit(vectors.cross(way, abs(way.y)<0.9 ? vectors.up(1.0) : vectors.vec(1.0, 0.0, 0.0)))
+	let x = sprig.turned(start, way, sprig.unit(d)*6.28)
+	let y = vectors.cross(way, x)
+	let strip = grass_strip.GLUME
+	let sides = t.tier.seed_sides
+	if sides<3 {
+		let k = wide*0.62
+		let n = tree_curves.unit(y+vectors.up(0.4))
+		let a = _add(t, at, n, grass_strip.u(strip, 0.0), 0.99, dry, 1, 1.0)
+		let b = _add(t, at+way*(length*0.42)+x*k, n, grass_strip.u(strip, 0.95), 0.58, dry, 1, 1.0)
+		let c = _add(t, at+way*(length*0.42)-x*k, n, grass_strip.u(strip, -0.95), 0.58, dry, 1, 1.0)
+		let e = _add(t, at+way*(length+awn*0.5), n, grass_strip.u(strip, 0.0), 0.01, dry, 1, 1.0)
+		_face(t, a, b, c)
+		_face(t, c, b, e)
+		return
+	}
+	var before = 0
+	for i in 0..t.tier.seed_rings+1 {
+		let s = f32(i)/f32(t.tier.seed_rings)
+		let r = t.seed_radii[i]*wide*0.5
+		let first = len(t.mesh.points)
+		for k in 0..sides+1 {
+			let sine = t.seed_ring.sine[k]
+			let cosine = t.seed_ring.cosine[k]
+			let out = at+way*(length*s)+(x*cosine+y*(sine*0.62))*r
+			let n = tree_curves.unit(x*(cosine*0.62)+y*sine+way*(s-0.4))
+			_add(t, out, n, grass_strip.u(strip, f32(k)/f32(sides)*2.0-1.0), 1.0-s*0.98-0.01, dry, 1, 1.0)
+		}
+		if i>0 { _strip(t, before, first, sides) }
+		before = first
+	}
+	if awn>0.0 {
+		let a = sprig.bell(d, 0.3)
+		let b = sprig.bell(d, 0.2)
+		let end = at+way*(length+awn)+vectors.vec(a, b, sprig.bell(d, 0.3))*awn
+		_stem(t, [at+way*(length*0.8), at+way*(length+awn*0.45), end], 0.014, 0.004, 3, 1.0)
+	}
+}
+
+fn _child(seed: u64, kind, i: int) -> sprig.Dice {
+	return sprig.Dice { state: trees.mix(seed*u64(0x9e3779b97f4a7c15)^u64(kind)<<40^u64(i)*7919) }
+}
+
+// `broad` is the species of the leaves of a rosette, or nothing.
+fn tuft(f: TuftForm, broad: str, seed: u64, tier: TuftTier) -> tree_foliage.Mesh {
+	let t = _Tuft {
+		mesh: tree_foliage.Mesh { points: [], corners: [] }, f, tier, height: max(f.height, f.culm*0.8), bends: _bends(), widths: _widths(tier.rows, s => _taper(s))
+		stem_ring: _ring(tier.stem_sides), seed_ring: _ring(tier.seed_sides)
+		seed_radii: _widths(tier.seed_rings, s => max(0.02, math.pow(math.sin(3.14159*math.pow(s, 0.75)), 0.8)))
+	}
+	let rosette = len(broad)>0
+	let count = max(rosette ? 5 : 3, int(f32(f.blades)*(rosette ? min(1.0, tier.share*1.8) : tier.share)))
+	let model = leaf.leaf(leaf.form_of(broad))
+	for i in 0..min(count, f.blades) { _blade(t, _child(seed, 1, i), i, rosette, model) }
+	let culms = f.culms>0 ? max(1, int(f32(f.culms)*min(1.0, tier.share*1.7)+0.5)) : 0
+	for i in 0..min(culms, f.culms) { _culm(t, _child(seed, 2, i), rosette) }
+	return t.mesh
+}
+
+fn _blade(t: _Tuft, d: sprig.Dice, i: int, rosette: bool, model: leaf.Leaf) {
+	let f = t.f
+	let azimuth = rosette ? f32(i)*2.39996+sprig.bell(d, 0.3) : sprig.unit(d)*6.2831855
+	let out = sqrt(sprig.unit(d))
+	let x = math.cos(azimuth+sprig.bell(d, 0.7))*f.spread*out
+	let root = vectors.vec(x, 0.0, math.sin(azimuth+sprig.bell(d, 0.7))*f.spread*out)
+	let dead = sprig.unit(d)<f.straw
+	let length = f.height*(rosette ? 1.0 : 1.18)*tree_curves.within(sprig.range(d, 0.42, 1.12)+(1.0-out)*0.18, 0.3, 1.25)
+	let lean = max(0.02, f.lean*(0.25+1.05*out)+sprig.bell(d, 0.16)+(dead ? 0.12 : 0.0))
+	let bend = f.bend*sprig.range(d, 0.45, 1.45)
+	let twist = sprig.bell(d, f.twist)
+	let broken = sprig.unit(d)<(dead ? 0.24 : 0.05)
+	let kink: f32 = broken ? sprig.range(d, 0.35, 0.8) : 2.0
+	let old = sprig.unit(d)
+	let shade = sprig.range(d, 0.86, 1.06)
+	let dry: fn(f32) -> f32 = s => _dryness(f, dead, old, s)
+	if rosette {
+		let r = _ribbon(t, root, azimuth, lean, bend, length, twist*0.3, 2.0, max(3, t.tier.rows))
+		let look = _grass(grass_strip.BROAD, length*model.form.width/model.form.length, 0.35, shade)
+		_sheet(t, r, max(1, t.tier.columns*2-1), look, _widths(len(r.at)-1, s => max(s<0.3 ? 0.16 : 0.0, 2.0*leaf.half_width(model, s))), dry)
+		return
+	}
+	let width = f.width*sprig.range(d, 0.65, 1.25)*t.tier.widen
+	let r = _ribbon(t, root, azimuth, lean, bend, length, twist, kink, t.tier.rows)
+	let strip = int(old*7.99)
+	_sheet(t, r, t.tier.columns, _grass(strip, width, f.fold*(dead ? 1.5 : 1.0), shade), t.widths, dry)
+	if t.tier.hairs&&!dead { _hairs(t, d, r, length, width, strip) }
+}
+
+fn _dryness(f: TuftForm, dead: bool, old, s: f32) -> f32 {
+	let tip = f.dry_tip*leaf.smooth(0.97-0.5*old*old, 1.02, s)
+	return dead ? max(tip, leaf.smooth(f.green_base*(0.3+old), f.green_base*(1.0+1.2*old)+0.01, s)*(0.8+0.2*old)) : tip
+}
+
+// Along the edge, a third of a millimetre long.
+fn _hairs(t: _Tuft, d: sprig.Dice, r: _Ribbon, length, width: f32, strip: int) {
+	for _ in 0..int(length*1.4) {
+		let s = 0.04+0.9*sprig.unit(d)
+		let place = f32(len(r.at)-1)*s
+		let q = min(len(r.at)-2, int(place))
+		let m = place-f32(q)
+		let hand: f32 = sprig.unit(d)<0.5 ? -1.0 : 1.0
+		let far = sprig.range(d, 0.02, 0.05)
+		let way = r.along[q]
+		let up = r.up[q]
+		let out = vectors.cross(way, up)*hand
+		let half = (t.widths[q]*(1.0-m)+t.widths[q+1]*m)*width*0.5
+		let p = r.at[q]+(r.at[q+1]-r.at[q])*m+out*half+up*(half*t.f.fold*0.5)
+		let u = grass_strip.u(strip, 0.5)
+		let a = _add(t, p-way*0.0015, up, u, 1.0-s, 0.0, 1, 1.0)
+		let b = _add(t, p+way*0.0015, up, u, 1.0-s, 0.0, 1, 1.0)
+		_face(t, a, b, _add(t, p+(out+way*0.8+up*0.3)*far, up, u, 1.0-s, 0.0, 1, 1.0))
+	}
+}
+
+// What the heads of a stem need of it.
+struct _Culm {
+	r: _Ribbon
+	length, azimuth, grow: f32
+	tip, way: vectors.Vec
+}
+
+// A point of the stem `back` centimetres below its tip.
+fn _below(c: _Culm, back: f32) -> vectors.Vec {
+	let s = f32(len(c.r.at)-1)*leaf.whole(1.0-back/c.length)
+	let q = min(len(c.r.at)-2, int(s))
+	return c.r.at[q]+(c.r.at[q+1]-c.r.at[q])*(s-f32(q))
+}
+
+fn _culm(t: _Tuft, d: sprig.Dice, rosette: bool) {
+	let f = t.f
+	let azimuth = sprig.unit(d)*6.2831855
+	let out = sqrt(sprig.unit(d))*0.7
+	let root = vectors.vec(math.cos(azimuth)*f.spread*out, 0.0, math.sin(azimuth)*f.spread*out)
+	let flower = f.head==DAISY
+	let length = f.culm*sprig.range(d, 0.72, 1.12)
+	let upright: f32 = flower ? 0.12 : 0.10
+	let lean = max(0.01, upright+0.24*out+sprig.bell(d, 0.07))
+	let bend: f32 = f.head==SPIKE||flower ? 0.22 : sprig.range(d, 0.25, 0.75)
+	let r = _ribbon(t, root, azimuth, lean, bend, length, 0.0, 2.0, max(2, t.tier.stem_rows))
+	let dry: f32 = f.straw>0.3 ? 0.9 : 0.18*f.ripe
+	let wide = 0.0022*f.culm+0.02
+	_stem(t, r.at, wide*t.tier.widen, wide*(flower ? 0.75 : 0.45)*t.tier.widen, t.tier.stem_sides, dry)
+	if !rosette&&t.tier.columns>0 { // two leaves on the stem
+		for k in 0..2 {
+			let q = int(f32(len(r.at)-1)*(0.22+0.26*f32(k)))
+			let a = azimuth+2.0+f32(k)*3.1+sprig.bell(d, 0.4)
+			let size = f.height*sprig.range(d, 0.3, 0.55)
+			let blade = _ribbon(t, r.at[q], a, 0.35, 1.5, size, sprig.bell(d, 0.5), 2.0, t.tier.rows)
+			_sheet(t, blade, t.tier.columns, _grass(k, f.width*0.9, f.fold, 1.0), t.widths, s => max(dry*0.9, f.dry_tip*leaf.smooth(0.8, 1.0, s)))
+		}
+	}
+	let last = len(r.at)-1
+	let c = _Culm { r, length, azimuth, grow: 1.0/sqrt(max(0.02, t.tier.head_share)), tip: r.at[last], way: r.along[last] }
+	match f.head {
+		SPIKE => _spike(t, d, c)
+		PANICLE => _panicle(t, d, c)
+		FAN => _fan(t, d, c)
+		DAISY => _flower(t, d, c)
+		_ => {}
+	}
+}
+
+fn _spike(t: _Tuft, d: sprig.Dice, c: _Culm) {
+	let f = t.f
+	let n = max(6, int(f.head_size*34.0*t.tier.head_share))
+	let body = f.head_size*0.042+0.06
+	let x = tree_curves.unit(vectors.cross(c.way, vectors.vec(1.0, 0.0, 0.3)))
+	let y = vectors.cross(c.way, x)
+	for k in 0..n {
+		let s = (f32(k)+0.5)/f32(n)
+		let a = f32(k)*2.39996
+		let q = x*math.cos(a)+y*math.sin(a)
+		let round = math.pow(math.sin(3.14159*leaf.whole(s*0.94+0.04)), 0.35)
+		let size = 0.34*(0.8+0.4*sprig.unit(d))*min(2.4, c.grow)
+		let dry = f.ripe*sprig.range(d, 0.75, 1.0)
+		_seed(t, d, _below(c, f.head_size*(1.0-s))+q*(body*0.45*round), q*0.75+c.way, size, 0.13*c.grow, dry, t.tier.seed_sides>3 ? 0.12 : 0.0)
+	}
+}
+
+fn _twig_sides(t: _Tuft) -> int = t.tier.stem_sides>4 ? 4 : 2
+
+fn _panicle(t: _Tuft, d: sprig.Dice, c: _Culm) {
+	let f = t.f
+	let whorls = max(3, int(f.head_size*0.8))
+	for w in 0..whorls {
+		for k in 0..3 {
+			let s = f32(w)/f32(whorls)
+			let a = f32(w)*1.1+f32(k)*2.09+sprig.bell(d, 0.5)
+			let length = f.head_size*(0.40-0.30*s)*sprig.range(d, 0.6, 1.15)
+			let own = sprig.Dice { state: d.state^5 }
+			let _ = sprig.unit(d)
+			if sprig.unit(own)>0.25+t.tier.head_share*1.2 { continue }
+			let at = _below(c, f.head_size*(1.0-s))
+			let side = vectors.vec(math.cos(a), 0.0, math.sin(a))
+			let mid = at+(side*0.75+vectors.up(0.75))*(length*0.5)
+			let end = mid+(side*0.85+vectors.up(0.12))*(length*0.5)
+			if t.tier.stem_sides>0 { _stem(t, [at, mid, end], 0.018*t.tier.widen, 0.010*t.tier.widen, _twig_sides(t), f.ripe) }
+			let n = max(1, int(length*5.2*t.tier.head_share))
+			for q in 0..n {
+				let u: f32 = n==1 ? 0.8 : 0.3+0.7*f32(q)/f32(n-1)
+				let on = u<0.5 ? at+(mid-at)*(u*2.0) : mid+(end-mid)*(u*2.0-1.0)
+				let east = sprig.bell(d, 0.7)
+				let up = 0.15-0.3*sprig.unit(d)
+				let way = side*0.6+vectors.vec(east, up, sprig.bell(d, 0.7))
+				let size = 0.42*sprig.range(d, 0.75, 1.2)*min(2.2, c.grow)
+				_seed(t, d, on+way*0.16, way, size, 0.14*c.grow, f.ripe*sprig.range(d, 0.8, 1.0), 0.0)
+			}
+		}
+	}
+}
+
+fn _bells(d: sprig.Dice, x, y, z, lift: f32) -> vectors.Vec {
+	let a = sprig.bell(d, x)
+	let b = lift+sprig.bell(d, y)
+	return vectors.vec(a, b, sprig.bell(d, z))
+}
+
+// Clusters that hang, with long awns.
+fn _fan(t: _Tuft, d: sprig.Dice, c: _Culm) {
+	let f = t.f
+	let clusters = max(2, int(f.head_size*0.55))
+	for w in 0..clusters {
+		let a = c.azimuth+(w%2!=0 ? 1.2 : -1.2)+sprig.bell(d, 0.6)
+		let at = _below(c, f.head_size*(1.0-f32(w)/f32(clusters)))
+		let side = vectors.vec(math.cos(a), 0.0, math.sin(a))
+		let out = at+side*sprig.range(d, 0.8, 1.6)
+		let end = out+vectors.up(sprig.range(d, -1.4, 0.2))
+		if t.tier.stem_sides>0 { _stem(t, [at, at+side*0.6+vectors.up(0.4), end], 0.02*t.tier.widen, 0.014*t.tier.widen, _twig_sides(t), 1.0) }
+		for _ in 0..max(1, int(11.0*t.tier.head_share)) {
+			let from = end+_bells(d, 0.35, 0.35, 0.35, 0.0)
+			let way = side*0.6+_bells(d, 0.9, 0.5, 0.9, -0.55)
+			let size = sprig.range(d, 0.6, 1.0)*min(2.0, c.grow)
+			_seed(t, d, from, way, size, 0.17*c.grow, 1.0, sprig.range(d, 1.4, 3.2))
+		}
+		if t.tier.columns>0 { // the bract of the cluster
+			let bract = _ribbon(t, at, a, 0.5, 1.1, sprig.range(d, 2.5, 5.0), 0.0, 2.0, min(6, t.tier.rows))
+			_sheet(t, bract, t.tier.columns, _grass(2, 0.3, 0.5, 1.0), _widths(len(bract.at)-1, s => _taper(s)), _ => 1.0)
+		}
+	}
+}
+
+fn _petal(simple: bool, s: f32) -> f32 {
+	return simple ? math.pow(math.sin(3.14159*leaf.whole(0.06+0.80*math.pow(s, 1.5))), 0.75) : (0.45+0.55*leaf.smooth(0.0, 0.5, s))*sqrt(max(0.03, 1.0-math.pow(s, 9.0)))
+}
+
+fn _flower(t: _Tuft, d: sprig.Dice, c: _Culm) {
+	let f = t.f
+	let near = t.tier.columns>0
+	let axis = tree_curves.unit(c.way+_bells_level(d))
+	let x = tree_curves.unit(vectors.cross(axis, vectors.vec(1.0, 0.0, 0.2)))
+	let y = vectors.cross(axis, x)
+	let simple = f.petal>1.2
+	let petals = simple ? 5 : near ? 21 : 7
+	let disc = f.petal*(simple ? 0.22 : 0.36)
+	for k in 0..petals {
+		let a = 6.2831855*(f32(k)+sprig.bell(d, 0.2))/f32(petals)
+		let q = x*math.cos(a)+y*math.sin(a)
+		let length = f.petal*sprig.range(d, 0.88, 1.08)
+		let open: f32 = simple ? 0.45 : 0.10
+		let up = open+sprig.bell(d, 0.12)
+		let r = _Ribbon { at: [], along: [], up: [] }
+		let rows = near ? max(4, min(10, t.tier.rows)) : 2
+		var p = c.tip+q*(disc*0.7)+axis*0.05
+		for s in 0..rows+1 {
+			let way = tree_curves.unit(q+axis*(up*(1.0-1.5*(f32(s)/f32(rows)))))
+			push(r.at, p)
+			push(r.along, way)
+			push(r.up, sprig.flat(axis, way))
+			p = p+way*(length/f32(rows))
+		}
+		let width = simple ? length*1.05 : 6.2831855*(disc+length*0.5)/f32(petals)*1.25
+		let look = _Look { strip: grass_strip.PETAL, material: 0, width, fold: simple ? 0.45 : 0.2, shade: 1.0 }
+		_sheet(t, r, t.tier.columns, look, _widths(len(r.at)-1, s => _petal(simple, s)), _ => 0.0)
+	}
+	_disc(t, d, c.tip, axis, x, y, disc, simple)
+	if near { _cup(t, c.tip, axis, x, y, disc) }
+}
+
+fn _bells_level(d: sprig.Dice) -> vectors.Vec {
+	let a = sprig.bell(d, 0.35)
+	return vectors.vec(a, 0.5, sprig.bell(d, 0.35))
+}
+
+// A dome, and close up each floret on it.
+fn _disc(t: _Tuft, d: sprig.Dice, tip, axis, x, y: vectors.Vec, disc: f32, simple: bool) {
+	let sides = t.tier.columns>0 ? max(6, t.tier.stem_sides*2) : 4
+	let middle = grass_strip.u(grass_strip.DISC, 0.0)
+	let top = _add(t, tip+axis*(disc*0.55), axis, middle, 0.5, 1.0, 0, 1.0)
+	for k in 0..sides+1 {
+		let a = 6.2831855*f32(k)/f32(sides)
+		let q = x*math.cos(a)+y*math.sin(a)
+		_add(t, tip+q*disc+axis*0.03, tree_curves.unit(q+axis*0.6), grass_strip.u(grass_strip.DISC, math.cos(a)), 0.5+0.03*math.sin(a), 1.0, 0, 1.0)
+	}
+	for k in 0..sides { _face(t, top, top+1+k, top+2+k) }
+	if !t.tier.hairs { return }
+	let many = simple ? 40 : 130
+	for k in 0..many {
+		let s = sqrt((f32(k)+0.5)/f32(many))
+		let a = f32(k)*2.39996
+		let q = (x*math.cos(a)+y*math.sin(a))*s
+		let first = len(t.mesh.points)
+		_seed(t, d, tip+q*disc+axis*(disc*0.5*(1.0-s*s)), axis+q*0.6, disc*(simple ? 0.9 : 0.30), disc*0.14, 1.0, 0.0)
+		for v in first..len(t.mesh.points) {
+			t.mesh.points[v].material = 0
+			t.mesh.points[v].u = middle
+		}
+	}
+}
+
+// Green leaves under the flower.
+fn _cup(t: _Tuft, tip, axis, x, y: vectors.Vec, disc: f32) {
+	for k in 0..8 {
+		let a = 6.2831855*f32(k)/8.0
+		let q = x*math.cos(a)+y*math.sin(a)
+		let r = _Ribbon { at: [], along: [], up: [] }
+		var p = tip-axis*(disc*0.35)
+		for s in 0..4 {
+			let out: f32 = s<2 ? 1.0 : 0.7
+			let way = tree_curves.unit(q*out+axis*(0.3+0.35*f32(s)))
+			push(r.at, p)
+			push(r.along, way)
+			push(r.up, sprig.flat(axis, way))
+			p = p+way*(disc*0.42)
+		}
+		_sheet(t, r, 1, _grass(k, disc*0.8, 0.2, 1.0), _widths(len(r.at)-1, s => 0.8*sqrt(max(0.0, 1.0-s*s))+0.1), _ => 0.0)
+	}
+}
+
+test "far levels of a tuft are smaller and keep its blades" {
+	for kind in all() {
+		let near = tuft(kind.form, kind.broad, 9, tier(0))
+		let far = tuft(kind.form, kind.broad, 9, tier(2))
+		assert len(near.corners)>len(far.corners)&&len(far.corners)>0
+		for c in near.corners { assert c<len(near.points) }
+	}
+}

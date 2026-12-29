@@ -41,6 +41,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | A driver of a race that a machine plays, the line of a course | `race_driver.fdg` | the step in `bots/RaceBot.h` |
 | Relations, treaties and deals between factions, advice for a machine | `diplomacy.fdg` | the rules in `mechanics/Diplomacy.h` |
 | Which act or offer a machine chooses | `ai_choices.fdg` | the choices in `mechanics/AiSocialPolicy.h` |
+| MIMIC: motion from video, cleaning of a track, its lifting into space, feet that stand, poses of a body and fingers, faces, pictures for the network | `capture_track.fdg`, `capture_lift.fdg`, `capture_feet.fdg`, `capture_pose.fdg`, `capture_face.fdg`, `capture_picture.fdg` | the steps in `animation/capture/` |
 | Orbs of experience that fly to who collects them | `pickups.fdg` | the step in `mechanics/XpPickups.h` |
 | Summons with points, pity and rates | `summons.fdg` | the rules in `mechanics/Summons.h` |
 | Vehicles: wheels with gears, tyres and springs, tracks, hovercraft, aircraft | `vehicle.fdg` | the steps in `VehicleControllers.h` |
@@ -129,6 +130,8 @@ https://github.com/chromealex/fledge/pull/86; the one in `generated/VERSION` is 
 - `StormEvent`, `TornadoTrack`, `TornadoNature` and `NatureCarriable` begin with their numbers, in the order of `tornado.fdg`, so the rules
   work on them in place. Saves keep their order.
 - A burning spot of a map (`applyIgnition`) with a radius of more than 512 cells lights the grid; before it lit nothing.
+
+- MIMIC: `smoothTrack(track, settings)` smooths all joints; `smoothJoint` is gone.
 
 ## Loops that become SIMD
 

@@ -1,7 +1,6 @@
-// Terrain stage of the generator: heights (noise + shape + erosion + rivers), base flattening, water,
-// cliff levels / heightfield corners, biomes, caves and lanes, connectivity repair. Integer only.
+// Terrain stage of the generator after engine/fledge/map_shape.fdg: ways between bases and what is written to the map. Integer only.
 #include "GenInternal.h"
-#include "GenDistance.h"
+#include "engine/fledge/Call.h"
 #include "engine/nav/BestFirstSearch.h"
 #include <cstdlib>
 #include <queue>
@@ -14,368 +13,62 @@ const char* biomeName(int b) {
 }
 
 namespace {
+constexpr int32_t part(int a, int b) { return int32_t(int64_t(a) * kOne / b); }
 
-constexpr int32_t Q(int num, int den) { return int32_t(int64_t(num) * kOne / den); }
-
-// shape mask in Q16 (-1..1 added to the noise) at corner (x, y)
-int32_t shapeMask(const Ctx& c, int x, int y) {
-    const int64_t cx = int64_t(c.w) * kOne / 2, cy = int64_t(c.h) * kOne / 2;
-    const int64_t dx = (int64_t(x) << 16) - cx, dy = (int64_t(y) << 16) - cy;
-    const int64_t half = int64_t(std::min(c.w, c.h)) * kOne / 2;
-    const int64_t r = isqrt(((dx * dx) >> 16) + ((dy * dy) >> 16)) << 8;     // Q16 cells
-    const int64_t rn = std::min<int64_t>(r * kOne / std::max<int64_t>(half, 1), 2 * kOne);  // 0 centre, 1 inscribed edge
-    // edge distance (0 at the border, 1 at the centre line)
-    const int64_t ex = std::min<int64_t>(x, c.w - x) * 2 * kOne / std::max(1, c.w), ey = std::min<int64_t>(y, c.h - y) * 2 * kOne / std::max(1, c.h);
-    const int64_t edge = std::min(ex, ey);
-    if (c.shape == "continents") return int32_t(smoothstepQ(0, Q(1, 4), int32_t(edge)) - Q(3, 5));          // ocean rim
-    if (c.shape == "islands") return -int32_t(Q(1, 2));                                                     // islands come from bumps
-    if (c.shape == "island") return int32_t(Q(1, 2) - (rn * rn >> 16));                                     // one big island
-    if (c.shape == "canyons" || c.shape == "highlands") return 0;
-    return int32_t(smoothstepQ(0, Q(1, 8), int32_t(edge)) / 4 - Q(1, 8));                                    // classic
+enum Shape : int32_t { Classic, Continents, Islands, Island, Canyons, Highlands, Caves, Lanes, Other };
+Shape shapeOf(const std::string& shape) {
+    static constexpr const char* names[] = {"classic", "continents", "islands", "island", "canyons", "highlands", "caves", "lanes"};
+    for (int k = 0; k < Other; ++k)
+        if (shape == names[k]) return Shape(k);
+    return Other;
 }
-
-int32_t bump(int64_t dx, int64_t dy, int64_t radius) {   // smooth bump 1 at the centre -> 0 at radius (Q16 cells)
-    const int64_t d2 = ((dx * dx) >> 16) + ((dy * dy) >> 16), r2 = (radius * radius) >> 16;
-    if (d2 >= r2 || r2 <= 0) return 0;
-    const int64_t t = kOne - d2 * kOne / r2;
-    return int32_t((t * t) >> 16);
-}
-
 } // namespace
 
-void genHeights(Ctx& c) {
+// Heights, cells and starts of a flat map.
+void makeMap(Ctx& c) {
+    const fledge::detail::ThreadMemory memory;
+    constexpr int32_t one = kOne;
+    const Shape kind = shapeOf(c.shape);
+    const bool smooth = c.model == game::TerrainModel::Heightfield;
+    const auto share = [&](const char* name, int32_t other, int32_t low, int32_t high) { return std::clamp(c.pq(name, other), low, high); };
+    const ::MapPlan plan{
+        .seed = c.seed64, .scale = std::max(c.pq("scale", part(kind == Islands ? 14 : 24, 1)), part(2, 1)), .kind = kind, .wide = c.w, .high = c.h,
+        .players = c.np, .symmetry = int32_t(c.sym.kind), .noise = int32_t(c.seed), .base = c.baseRadius,
+        .spread = share("startSpread", part(85, 100), part(2, 10), one), .jitter = c.pq("startJitter", part(3, 1)),
+        .octaves = std::clamp(c.pint("octaves", 5), 1, 8), .gain = share("roughness", part(1, 2), part(1, 10), part(9, 10)),
+        .ridged = share("ridged", kind == Highlands ? part(7, 10) : kind == Canyons ? one : 0, 0, one), .warp = share("warp", part(1, 2), 0, 4 * one),
+        .islands = std::clamp(c.pint("islands", 3), 0, 12), .island_size = std::max(c.pq("islandSize", part(std::min(c.w, c.h), 6)), part(4, 1)),
+        .relief = share("relief", part(smooth ? 6 : 8, 1), part(1, 2), part(60, 1)) >> 4,
+        .water = share("water", part(kind == Islands ? 62 : kind == Continents ? 38 : 10, 100), 0, part(9, 10)),
+        .thermal = std::clamp(c.pint("thermal", 6), 0, 50), .talus = c.pq("talus", part(1, 2)) >> 4, .erosion = std::clamp(c.pint("erosion", 3), 0, 20),
+        .erosion_rate = c.pq("erosionRate", part(1, 2)), .rivers = c.pq("rivers", kind == Classic || kind == Continents ? part(1, 2) : 0),
+        .lakes = c.pq("lakes", part(1, 2)) >> 4, .temperature = c.pq("temperature", part(1, 2)), .moisture = c.pq("moisture", part(1, 2)),
+        .latitude = c.pq("latitude", 0), .peaks = c.pq("peaks", part(kind == Highlands ? 88 : 96, 100)), .shallows = c.pq("shallows", 0) >> 4,
+        .levels = c.levels, .plateau = share("plateau", part(45, 100), part(5, 100), part(95, 100)), .plain = c.digPlain, .gold = c.digGold,
+        .gem = c.digGem, .gold_share = c.pq("gold", part(14, 100)), .gem_share = c.pq("gems", part(2, 100)), .bedrock = c.pq("bedrock", part(10, 100)),
+        .caverns = c.pq("caverns", part(8, 100)), .lanes = std::clamp(c.pint("lanes", 3), 1, 5), .lane_width = std::clamp(c.pint("laneWidth", 3), 1, 9),
+        .bend = c.pq("bend", part(32, 100)), .obstacles = c.pq("obstacles", part(14, 100)), .smooth = smooth, .exact = std::is_same_v<Real, Fixed>,
+        .border = c.pbool("border", false), .rock_bases = c.rockBases, .open = c.pbool("open", false), .centre = c.pbool("centre", true)};
+    std::vector<int64_t> given;
+    if (const Json& starts = c.P["starts"]; starts.isArray() && int(starts.size()) >= c.np)
+        for (int k = 0; k < c.np; ++k)
+            for (size_t axis = 0; axis < 2; ++axis) given.push_back(q16(starts[size_t(k)][axis].fx()));
+
+    const size_t n = size_t(c.w) * size_t(c.h);
     c.hg.init(c.w, c.h);
-    Fbm f;
-    f.octaves = std::clamp(c.pint("octaves", 5), 1, 8);
-    f.gain = std::clamp(c.pq("roughness", Q(1, 2)), Q(1, 10), Q(9, 10));
-    f.ridged = std::clamp(c.pq("ridged", c.shape == "highlands" ? Q(7, 10) : c.shape == "canyons" ? kOne : 0), 0, kOne);
-    const int64_t scale = std::max<int64_t>(c.pq("scale", c.shape == "islands" ? Q(14, 1) : Q(24, 1)), Q(2, 1));  // feature size, cells
-    f.warp = std::clamp(c.pq("warp", Q(1, 2)), 0, 4 * kOne);
-    const uint32_t s = c.sub(1);
-    std::vector<int32_t> n(c.hg.v.size());
-    for (int y = 0; y <= c.h; ++y)
-        for (int x = 0; x <= c.w; ++x) {
-            int fx = x, fy = y;
-            if (c.sym.kind != Sym::None) c.sym.foldCorner(x, y, fx, fy);   // sample the domain: symmetric by construction
-            const int64_t px = (int64_t(fx) << 32) / scale, py = (int64_t(fy) << 32) / scale;
-            int32_t v = fbm2(px + (int64_t(c.seed & 0xffff) << 16), py, s, f);
-            if (c.shape == "canyons") v = -v;               // ridged noise inverted: networks of deep canyons
-            v += shapeMask(c, fx, fy);
-            n[size_t(c.hg.idx(x, y))] = v;
-        }
-    if (c.shape == "islands") {   // one island per player + a few neutral ones, all from the domain
-        const int count = std::clamp(c.pint("islands", 3), 0, 12);
-        const int64_t rad = std::max<int64_t>(c.pq("islandSize", Q(std::min(c.w, c.h), 6)), Q(4, 1));
-        std::vector<std::pair<P2, int64_t>> isl;
-        for (int k = 0; k < count; ++k) {
-            uint32_t hv = hashCoords(k, 7, 1, c.seed);
-            P2 p{int64_t(hv % uint32_t(c.w)) << 16, int64_t((hv >> 12) % uint32_t(c.h)) << 16};
-            if (c.sym.kind != Sym::None) c.sym.fold(p.x, p.y, p.x, p.y);
-            isl.push_back({p, rad * (kOne * 3 / 4 + int64_t(hv >> 24) * 256) >> 16});
-        }
-        for (int y = 0; y <= c.h; ++y)
-            for (int x = 0; x <= c.w; ++x) {
-                int fx = x, fy = y;
-                if (c.sym.kind != Sym::None) c.sym.foldCorner(x, y, fx, fy);
-                int32_t b = 0;
-                for (auto& [p, r] : isl) b = std::max(b, bump((int64_t(fx) << 16) - p.x, (int64_t(fy) << 16) - p.y, r));
-                n[size_t(c.hg.idx(x, y))] += b * 6 / 5;
-            }
-    }
-    c.relief = std::clamp(c.pq("relief", c.model == game::TerrainModel::Heightfield ? Q(6, 1) : Q(8, 1)), Q(1, 2), Q(60, 1)) >> 4; // world units -> kHU
-    for (size_t i = 0; i < n.size(); ++i) c.hg.v[i] = int32_t((int64_t(n[i]) * c.relief) >> 16);
-
-    // sea level: quantile of corner heights
-    const int32_t water = std::clamp(c.pq("water", c.shape == "islands" ? Q(62, 100) : c.shape == "continents" ? Q(38, 100) : Q(10, 100)), 0, Q(9, 10));
-    c.sea = water > 0 ? quantile(c.hg.v, water) : INT32_MIN / 2;
-
-    // erosion
-    const int thermal = std::clamp(c.pint("thermal", 6), 0, 50);
-    const int hydro = std::clamp(c.pint("erosion", 3), 0, 20);
-    if (thermal) thermalErosion(c.hg, thermal, c.pq("talus", Q(1, 2)) >> 4, Q(1, 2));
-    if (hydro) hydraulicErosion(c.hg, c.sea, hydro, c.pq("erosionRate", Q(1, 2)));
-    // rivers: corners with large flow accumulation are carved below the sea level
-    if (c.sea > INT32_MIN / 2) {
-        const int32_t riv = c.pq("rivers", c.shape == "classic" || c.shape == "continents" ? Q(1, 2) : 0);
-        if (riv > 0) {
-            Drainage d;
-            drainage(c.hg, c.sea, d);
-            const int32_t thr = std::max(40, int32_t(int64_t(c.w * c.h) * 2 / 3 * (kOne - riv / 2) >> 16) / 8);
-            std::vector<uint8_t> riverMark(c.hg.v.size(), 0);
-            for (size_t i = 0; i < d.flux.size(); ++i)
-                if (d.flux[i] >= thr && c.hg.v[i] > c.sea) riverMark[i] = 1;
-            for (size_t i = 0; i < riverMark.size(); ++i)
-                if (riverMark[i]) c.hg.v[i] = std::min(c.hg.v[i], c.sea - kHU / 4);
-            // lakes: pits deeper than lakeDepth stay as lakes (filled surface above the ground)
-            const int32_t lakeDepth = c.pq("lakes", Q(1, 2)) >> 4;
-            for (size_t i = 0; i < d.filled.size(); ++i)
-                if (lakeDepth > 0 && d.filled[i] - c.hg.v[i] > lakeDepth && c.hg.v[i] > c.sea) c.hg.v[i] = std::min(c.hg.v[i], c.sea - kHU / 4);
-        }
-    }
-    symmetrizeCorners(c.hg, c.sym);   // erosion order breaks symmetry slightly: copy the domain again
-}
-
-void flattenBases(Ctx& c) {
-    const int64_t r = int64_t(c.baseRadius) << 16;
-    for (auto& s : c.starts) {
-        const int sx = std::clamp(int(s.x >> 16), 0, c.w), sy = std::clamp(int(s.y >> 16), 0, c.h);
-        int32_t target = std::max(c.hg.at(sx, sy), c.sea + kHU);
-        if (c.model == game::TerrainModel::Heightfield) target = std::max(target, c.sea + kHU * 3 / 2);
-        const int R = c.baseRadius + 4;
-        for (int y = sy - R; y <= sy + R; ++y)
-            for (int x = sx - R; x <= sx + R; ++x) {
-                if (x < 0 || y < 0 || x > c.w || y > c.h) continue;
-                const int64_t dx = (int64_t(x) << 16) - s.x, dy = (int64_t(y) << 16) - s.y;
-                const int64_t d = isqrt(((dx * dx) >> 16) + ((dy * dy) >> 16)) << 8;
-                const int32_t t = smoothstepQ(int32_t(r + (4 << 16)), int32_t(r), int32_t(std::min<int64_t>(d, INT32_MAX)));
-                int32_t& v = c.hg.at(x, y);
-                v = int32_t(v + ((int64_t(target - v) * t) >> 16));
-            }
-    }
-    if (c.sym.exact()) symmetrizeCorners(c.hg, c.sym);
-}
-
-void classifyCells(Ctx& c) {
-    const int W = c.w, H = c.h, N = W * H;
-    c.cell.assign(size_t(N), '.');
-    c.lvl.assign(size_t(N), 0);
-    c.biome.assign(size_t(N), BGrass);
-    c.moist.assign(size_t(N), 0);
-    std::vector<int32_t> ch(static_cast<size_t>(N));
-    std::vector<uint8_t> wet(static_cast<size_t>(N), 0);
-    for (int y = 0; y < H; ++y)
-        for (int x = 0; x < W; ++x) {
-            ch[size_t(c.ci(x, y))] = c.hg.cell(x, y);
-            wet[size_t(c.ci(x, y))] = c.hg.cell(x, y) < c.sea ? 1 : 0;
-        }
-    // land statistics
-    std::vector<int32_t> land;
-    for (int i = 0; i < N; ++i) if (!wet[size_t(i)]) land.push_back(ch[size_t(i)]);
-    if (land.empty()) land.push_back(c.sea + kHU);
-    const int32_t lmin = quantile(land, 0), lmax = std::max(quantile(land, kOne), lmin + 1);
-    auto hnorm = [&](int32_t v) { return int32_t(std::clamp<int64_t>((int64_t(v) - lmin) * kOne / (lmax - lmin), 0, kOne)); };
-    const std::vector<int32_t> dWater = distanceToSources(c.w, c.h, wet, 16);
-
-    // moisture, temperature
-    Fbm mf; mf.octaves = 4;
-    const int32_t temp0 = c.pq("temperature", Q(1, 2)), moist0 = c.pq("moisture", Q(1, 2));
-    const int32_t lat = c.pq("latitude", 0);            // flat maps: >0 = the top edge is polar
-    for (int y = 0; y < H; ++y)
-        for (int x = 0; x < W; ++x) {
-            int fx = x, fy = y;
-            if (c.sym.kind != Sym::None) c.sym.foldCell(x, y, fx, fy);
-            const int i = c.ci(x, y);
-            int64_t m = fbm2((int64_t(fx) << 16) / 20, (int64_t(fy) << 16) / 20, c.sub(2), mf) / 2 + kOne / 2;  // 0..1
-            m = m * 3 / 5 + int64_t(16 - std::min(16, dWater[size_t(c.ci(fx, fy))])) * kOne / 40 + (moist0 - kOne / 2);
-            c.moist[size_t(i)] = int32_t(std::clamp<int64_t>(m, 0, kOne));
-        }
-    const int32_t blockLine = c.pq("peaks", c.shape == "highlands" ? Q(88, 100) : Q(96, 100));
-    const int32_t peakH = quantile(land, blockLine);
-    for (int y = 0; y < H; ++y)
-        for (int x = 0; x < W; ++x) {
-            const int i = c.ci(x, y);
-            const int32_t v = ch[size_t(i)], hn = hnorm(v), m = c.moist[size_t(i)];
-            int64_t t = temp0 - int64_t(hn) * 2 / 5 - (lat > 0 ? (int64_t(H - 1 - y) * 0 + int64_t(H - y) * lat / std::max(1, H)) / 2 : 0);
-            uint8_t b;
-            if (wet[size_t(i)]) b = BOcean;
-            else if (dWater[size_t(i)] <= 1 && hn < Q(1, 10)) b = BCoast;
-            else if (hn > Q(80, 100) && t < Q(35, 100)) b = BSnow;
-            else if (hn > Q(70, 100)) b = BRock;
-            else if (t > Q(60, 100) && m < Q(40, 100)) b = BDesert;
-            else if (m < Q(38, 100)) b = BSteppe;
-            else if (m > Q(80, 100) && hn < Q(20, 100)) b = BSwamp;
-            else if (m > Q(56, 100)) b = BForest;
-            else b = BGrass;
-            c.biome[size_t(i)] = b;
-            char ch2 = '.';
-            if (wet[size_t(i)]) ch2 = '~';
-            else if (c.model != game::TerrainModel::Heightfield && v >= peakH && blockLine < kOne) ch2 = '#';
-            else if (b == BSwamp) ch2 = ',';
-            else if (c.rockBases && (b == BRock || b == BSnow)) ch2 = 'R';
-            c.cell[size_t(i)] = ch2;
-        }
-    // shallows: land cells next to water that are barely above it (fords) and water next to the shore
-    const int32_t shallow = c.pq("shallows", 0);
-    if (shallow > 0)
-        for (int i = 0; i < N; ++i)
-            if (wet[size_t(i)] && dWater[size_t(i)] == 0) {
-                int x = i % W, y = i / W;
-                bool shore = false;
-                for (int dy = -1; dy <= 1 && !shore; ++dy)
-                    for (int dx = -1; dx <= 1; ++dx) if (c.inside(x + dx, y + dy) && !wet[size_t(c.ci(x + dx, y + dy))]) { shore = true; break; }
-                if (shore && c.sea - ch[size_t(i)] < (shallow >> 4)) c.cell[size_t(i)] = '=';
-            }
-
-    // cliff levels (levels model): land quantiles, small islands of a level merged into the neighbours
-    if (c.model == game::TerrainModel::Levels && c.levels > 0) {
-        std::vector<int32_t> thr;
-        const int32_t plateau = std::clamp(c.pq("plateau", Q(45, 100)), Q(5, 100), Q(95, 100));
-        for (int k = 1; k <= c.levels; ++k) thr.push_back(quantile(land, kOne - plateau / k));
-        for (int i = 0; i < N; ++i) {
-            if (wet[size_t(i)]) continue;
-            int l = 0;
-            for (int32_t t : thr) if (ch[size_t(i)] >= t) ++l;
-            c.lvl[size_t(i)] = int8_t(l);
-        }
-        for (int pass = 0; pass < 2; ++pass) {      // majority filter (deterministic, from a copy)
-            std::vector<int8_t> src = c.lvl;
-            for (int y = 0; y < H; ++y)
-                for (int x = 0; x < W; ++x) {
-                    int cnt[10] = {};
-                    for (int dy = -1; dy <= 1; ++dy)
-                        for (int dx = -1; dx <= 1; ++dx) if (c.inside(x + dx, y + dy)) cnt[src[size_t(c.ci(x + dx, y + dy))]]++;
-                    int best = src[size_t(c.ci(x, y))];
-                    for (int l = 0; l < 10; ++l) if (cnt[l] > cnt[best] || (cnt[l] == cnt[best] && l < best && cnt[l] >= 5)) best = l;
-                    if (cnt[best] >= 5) c.lvl[size_t(c.ci(x, y))] = int8_t(best);
-                }
-        }
-        for (int i = 0; i < N; ++i) if (wet[size_t(i)]) c.lvl[size_t(i)] = 0;
-        c.levelStep = std::max<int32_t>(1, (lmax - lmin) / (c.levels + 1));
-    }
-    // base areas: plain ground, one level, never water
-    for (auto& s : c.starts) {
-        const int sx = int(s.x >> 16), sy = int(s.y >> 16), r = c.baseRadius + 3;   // + room for the mines next to the base
-        int8_t lv = c.inside(sx, sy) ? c.lvl[size_t(c.ci(sx, sy))] : 0;
-        for (int y = sy - r; y <= sy + r; ++y)
-            for (int x = sx - r; x <= sx + r; ++x) {
-                if (!c.inside(x, y) || (x - sx) * (x - sx) + (y - sy) * (y - sy) > r * r) continue;
-                const int i = c.ci(x, y);
-                const bool core = (x - sx) * (x - sx) + (y - sy) * (y - sy) <= c.baseRadius * c.baseRadius;
-                if (!core && (c.cell[size_t(i)] == '~' || c.cell[size_t(i)] == '#')) continue;
-                c.cell[size_t(i)] = c.rockBases ? 'R' : '.';
-                c.lvl[size_t(i)] = lv;
-                if (c.biome[size_t(i)] == BOcean || c.biome[size_t(i)] == BSwamp || c.biome[size_t(i)] == BForest) c.biome[size_t(i)] = BGrass;
-            }
-    }
-    if (c.pbool("border", false))
-        for (int y = 0; y < H; ++y)
-            for (int x = 0; x < W; ++x) if (x == 0 || y == 0 || x == W - 1 || y == H - 1) c.cell[size_t(c.ci(x, y))] = '#';
-    if (c.sym.exact()) { symmetrizeCells(c.cell, W, H, c.sym); symmetrizeCells(c.lvl, W, H, c.sym); symmetrizeCells(c.biome, W, H, c.sym); }
-}
-
-// --------------------------------------------------------------- caves
-
-void genCavesTerrain(Ctx& c) {
-    const int W = c.w, H = c.h, N = W * H;
-    c.cell.assign(size_t(N), c.digPlain ? c.digPlain : '#');
-    c.lvl.assign(size_t(N), 0);
-    c.biome.assign(size_t(N), BRock);
-    c.moist.assign(size_t(N), kOne / 2);
-    Fbm f; f.octaves = 4; f.warp = kOne;
-    const int32_t goldQ = c.pq("gold", Q(14, 100)), gemQ = c.pq("gems", Q(2, 100)), bedQ = c.pq("bedrock", Q(10, 100));
-    std::vector<int32_t> nv(static_cast<size_t>(N)), gv(static_cast<size_t>(N));
-    for (int y = 0; y < H; ++y)
-        for (int x = 0; x < W; ++x) {
-            int fx = x, fy = y;
-            if (c.sym.kind != Sym::None) c.sym.foldCell(x, y, fx, fy);
-            nv[size_t(c.ci(x, y))] = fbm2((int64_t(fx) << 16) / 9, (int64_t(fy) << 16) / 9, c.sub(10), f);
-            gv[size_t(c.ci(x, y))] = fbm2((int64_t(fx) << 16) / 5, (int64_t(fy) << 16) / 5, c.sub(11), f);
-        }
-    const int32_t tBed = bedQ > 0 ? quantile(nv, kOne - bedQ) : INT32_MAX, tCave = quantile(nv, c.pq("caverns", Q(8, 100)));
-    const int32_t tGold = goldQ > 0 ? quantile(gv, kOne - goldQ) : INT32_MAX, tGem = gemQ > 0 ? quantile(gv, kOne - gemQ) : INT32_MAX;
-    for (int i = 0; i < N; ++i) {
-        const int x = i % W, y = i / W;
-        char ch = c.digPlain ? c.digPlain : '#';
-        if (nv[size_t(i)] >= tBed) ch = '#';
-        else if (nv[size_t(i)] <= tCave) ch = '.';
-        else if (gv[size_t(i)] >= tGem && c.digGem) ch = c.digGem;
-        else if (gv[size_t(i)] >= tGold && c.digGold) ch = c.digGold;
-        if (x == 0 || y == 0 || x == W - 1 || y == H - 1) ch = '#';
-        c.cell[size_t(i)] = ch;
-        c.biome[size_t(i)] = ch == '.' ? BSteppe : BRock;
-    }
-    // start chambers
-    for (auto& s : c.starts) {
-        const int sx = int(s.x >> 16), sy = int(s.y >> 16), r = c.baseRadius;
-        for (int y = sy - r - 2; y <= sy + r + 2; ++y)
-            for (int x = sx - r - 2; x <= sx + r + 2; ++x) {
-                if (x <= 0 || y <= 0 || x >= W - 1 || y >= H - 1) continue;
-                const int d2 = (x - sx) * (x - sx) + (y - sy) * (y - sy);
-                const int i = c.ci(x, y);
-                if (d2 <= r * r) { c.cell[size_t(i)] = '.'; c.biome[size_t(i)] = BGrass; }
-                else if (d2 <= (r + 2) * (r + 2) && c.cell[size_t(i)] == '#') c.cell[size_t(i)] = c.digPlain ? c.digPlain : '.';
-            }
-    }
-    if (c.sym.exact()) { symmetrizeCells(c.cell, W, H, c.sym); symmetrizeCells(c.biome, W, H, c.sym); }
-    c.hg.init(W, H);
-    c.sea = INT32_MIN / 2;
-}
-
-// --------------------------------------------------------------- lanes (MW2 / lane battlers)
-
-void genLanesTerrain(Ctx& c) {
-    const int W = c.w, H = c.h, N = W * H;
-    c.cell.assign(size_t(N), '#');
-    c.lvl.assign(size_t(N), 0);
-    c.biome.assign(size_t(N), BRock);
-    c.moist.assign(size_t(N), kOne / 2);
-    c.hg.init(W, H);
-    c.sea = INT32_MIN / 2;
-    const bool open = c.pbool("open", false);   // MW2: open field with obstacles instead of corridors
-    const int lanes = std::clamp(c.pint("lanes", 3), 1, 5);
-    const int width = std::clamp(c.pint("laneWidth", 3), 1, 9);
-    const int64_t bow = c.pq("bend", Q(32, 100));
-    if (open) {
-        Fbm f; f.octaves = 3;
-        const int32_t obst = c.pq("obstacles", Q(14, 100));
-        std::vector<int32_t> nv(static_cast<size_t>(N));
-        for (int y = 0; y < H; ++y)
-            for (int x = 0; x < W; ++x) {
-                int fx = x, fy = y;
-                if (c.sym.kind != Sym::None) c.sym.foldCell(x, y, fx, fy);
-                nv[size_t(c.ci(x, y))] = fbm2((int64_t(fx) << 16) / 6, (int64_t(fy) << 16) / 6, c.sub(20), f);
-            }
-        const int32_t t = obst > 0 ? quantile(nv, kOne - obst) : INT32_MAX;
-        for (int i = 0; i < N; ++i) {
-            c.cell[size_t(i)] = nv[size_t(i)] >= t ? '#' : '.';
-            c.biome[size_t(i)] = nv[size_t(i)] >= t ? BRock : BGrass;
-        }
-    }
-    // corridors between consecutive starts (2 players: a, b); lanes bow outwards on both sides
-    auto carve = [&](int64_t ax, int64_t ay, int64_t bx, int64_t by, int64_t off, int wdt) {
-        const int64_t mx = (ax + bx) / 2, my = (ay + by) / 2;
-        const int64_t dx = bx - ax, dy = by - ay;
-        const int64_t px = -dy, py = dx;                                  // perpendicular (length = |d|)
-        const int64_t cx = mx + ((px * off) >> 16), cy = my + ((py * off) >> 16);
-        const int steps = std::max(8, int((std::abs(dx) + std::abs(dy)) >> 15));
-        for (int k = 0; k <= steps; ++k) {
-            const int64_t t = int64_t(k) * kOne / steps, u = kOne - t;
-            const int64_t x = (((u * u) >> 16) * ax + ((2 * u * t) >> 16) * cx + ((t * t) >> 16) * bx) >> 16;
-            const int64_t y = (((u * u) >> 16) * ay + ((2 * u * t) >> 16) * cy + ((t * t) >> 16) * by) >> 16;
-            const int ix = int(x >> 16), iy = int(y >> 16);
-            for (int yy = iy - wdt / 2 - 1; yy <= iy + wdt / 2 + 1; ++yy)
-                for (int xx = ix - wdt / 2 - 1; xx <= ix + wdt / 2 + 1; ++xx) {
-                    if (!c.inside(xx, yy)) continue;
-                    const int64_t ddx = (int64_t(xx) << 16) + 32768 - x, ddy = (int64_t(yy) << 16) + 32768 - y;
-                    const int64_t r = (int64_t(wdt) << 15) + 16384;
-                    if (((ddx * ddx) >> 16) + ((ddy * ddy) >> 16) <= ((r * r) >> 16)) {
-                        c.cell[size_t(c.ci(xx, yy))] = '.';
-                        c.biome[size_t(c.ci(xx, yy))] = BSteppe;
-                    }
-                }
-        }
-    };
-    if (c.starts.size() >= 2) {
-        for (size_t a = 0; a < c.starts.size(); ++a) {
-            const size_t b = (a + 1) % c.starts.size();
-            if (c.starts.size() == 2 && a == 1) break;
-            for (int l = 0; l < lanes; ++l) {
-                const int64_t off = lanes == 1 ? 0 : (int64_t(l) * 2 - (lanes - 1)) * bow / (lanes - 1);
-                carve(c.starts[a].x, c.starts[a].y, c.starts[b].x, c.starts[b].y, off, width);
-            }
-        }
-        if (c.starts.size() > 2 && c.pbool("centre", true))      // spokes to the middle
-            for (auto& s : c.starts) carve(s.x, s.y, int64_t(W) << 15, int64_t(H) << 15, 0, width);
-    }
-    for (auto& s : c.starts) {
-        const int sx = int(s.x >> 16), sy = int(s.y >> 16), r = c.baseRadius;
-        for (int y = sy - r; y <= sy + r; ++y)
-            for (int x = sx - r; x <= sx + r; ++x)
-                if (c.inside(x, y) && (x - sx) * (x - sx) + (y - sy) * (y - sy) <= r * r) { c.cell[size_t(c.ci(x, y))] = '.'; c.biome[size_t(c.ci(x, y))] = BGrass; }
-    }
-    for (int y = 0; y < H; ++y)
-        for (int x = 0; x < W; ++x) if ((x == 0 || y == 0 || x == W - 1 || y == H - 1) && !open) c.cell[size_t(c.ci(x, y))] = '#';
-    if (c.sym.exact()) { symmetrizeCells(c.cell, W, H, c.sym); symmetrizeCells(c.biome, W, H, c.sym); }
+    c.cell.resize(n);
+    c.lvl.resize(n);
+    c.biome.resize(n);
+    std::vector<int32_t> moist(n);
+    const auto bytes = [](auto& list) { return fledge::detail::items(std::span(reinterpret_cast<uint8_t*>(list.data()), list.size())); };
+    const auto made = nemi_fdg_map_make(plan, fledge::detail::items(std::span(given)), fledge::detail::items(std::span(c.hg.v)), bytes(c.cell), bytes(c.lvl), bytes(c.biome), fledge::detail::items(std::span(moist)));
+    if (made.len < 3) throw std::runtime_error("generate: the map could not be made");
+    const std::span out(made.ptr, size_t(made.len));
+    c.starts.clear();
+    for (size_t i = 0; i + 4 < out.size(); i += 2) c.starts.push_back({out[i], out[i + 1]});
+    c.sea = int32_t(out[out.size() - 3]);
+    c.levelStep = int32_t(out[out.size() - 2]);
+    if (out.back()) c.warn("map too small for the base radius");
 }
 
 // --------------------------------------------------------------- grid + connectivity

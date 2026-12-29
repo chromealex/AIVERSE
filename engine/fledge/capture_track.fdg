@@ -1,0 +1,458 @@
+// The track of a person in a video (engine/animation/capture/CaptureSkeleton.h) and how it is made clean (TrackCleanup.h): points that jump are thrown away,
+// gaps filled, the shaking smoothed and the bones kept as long as they are. Only for what is seen.
+const JOINTS = 26
+const PELVIS = 0
+const NECK = 1
+const HEAD = 2
+const LEFT_HIP = 3
+const LEFT_KNEE = 4
+const LEFT_ANKLE = 5
+const LEFT_HEEL = 6
+const LEFT_TOE = 7
+const RIGHT_HIP = 8
+const RIGHT_KNEE = 9
+const RIGHT_ANKLE = 10
+const RIGHT_HEEL = 11
+const RIGHT_TOE = 12
+const LEFT_SHOULDER = 13
+const LEFT_ELBOW = 14
+const LEFT_WRIST = 15
+const LEFT_HAND = 16
+const RIGHT_SHOULDER = 17
+const RIGHT_ELBOW = 18
+const RIGHT_WRIST = 19
+const RIGHT_HAND = 20
+const NOSE = 21
+const LEFT_EAR = 24
+const RIGHT_EAR = 25
+
+// The parent of each joint, which always comes before it.
+let _PARENTS: [int] = [-1, 0, 1, 0, 3, 4, 5, 5, 0, 8, 9, 10, 10, 1, 13, 14, 15, 1, 17, 18, 19, 2, 2, 2, 2, 2]
+
+fn parent(j: int) -> int = _PARENTS[j]
+
+// A frame in the memory of the engine: the time, a place for each joint, how sure each is (0 for one that is absent), a byte of marks for each.
+const FRAME = 112
+const PLACES = 1
+const SURE = 79
+const MARKS = 420
+const FRAME_BYTES = 448
+
+const FILLED = 1
+const REJECTED = 2
+
+struct Track {
+	n: [f32]
+	marks: [u8]
+	many: int
+}
+
+fn track(n: [f32], marks: [u8]) -> Track = Track { n, marks, many: len(n)/FRAME }
+
+fn at(t: Track, i, j: int) -> vec3 {
+	let a = FRAME*i+PLACES+3*j
+	return vec3(t.n[a], t.n[a+1], t.n[a+2])
+}
+
+fn put(t: Track, i, j: int, p: vec3) {
+	let a = FRAME*i+PLACES+3*j
+	t.n[a] = p.x
+	t.n[a+1] = p.y
+	t.n[a+2] = p.z
+}
+
+fn sure(t: Track, i, j: int) -> f32 = t.n[FRAME*i+SURE+j]
+
+fn time(t: Track, i: int) -> f32 = t.n[FRAME*i]
+
+fn size(v: vec3) -> f32 = sqrt(dot(v, v))
+
+// The number that would be at `k` if they were in order. Changes their order.
+fn ranked(v: [f32], many, k: int) -> f32 {
+	var low = 0
+	var high = many-1
+	while low<high {
+		let middle = v[low+(high-low)/2]
+		var i = low
+		var j = high
+		while i<=j {
+			while v[i]<middle { i += 1 }
+			while v[j]>middle { j -= 1 }
+			if i<=j {
+				let x = v[i]
+				v[i] = v[j]
+				v[j] = x
+				i += 1
+				j -= 1
+			}
+		}
+		if k<=j { high = j } else if k>=i { low = i } else { return v[k] }
+	}
+	return v[k]
+}
+
+fn median(v: [f32], many: int) -> f32 = many>0 ? ranked(v, many, many/2) : 0.0
+
+// The numbers of a track one kind after the other, JOINTS for each frame.
+struct Flat {
+	x, y, z, sure: [f32]
+	many: int
+}
+
+fn flat(t: Track) -> Flat {
+	let all = t.many*JOINTS
+	let f = Flat { x: array(all, f32(0)), y: array(all, f32(0)), z: array(all, f32(0)), sure: array(all, f32(0)), many: t.many }
+	for i in 0..t.many {
+		let from = FRAME*i+PLACES
+		let to = JOINTS*i
+		for j in 0..JOINTS {
+			f.x[to+j] = t.n[from+3*j]
+			f.y[to+j] = t.n[from+3*j+1]
+			f.z[to+j] = t.n[from+3*j+2]
+			f.sure[to+j] = t.n[from+3*JOINTS+j]
+		}
+	}
+	return f
+}
+
+fn _back(f: Flat, t: Track) {
+	for i in 0..t.many {
+		let to = FRAME*i+PLACES
+		let from = JOINTS*i
+		for j in 0..JOINTS {
+			t.n[to+3*j] = f.x[from+j]
+			t.n[to+3*j+1] = f.y[from+j]
+			t.n[to+3*j+2] = f.z[from+j]
+			t.n[to+3*JOINTS+j] = f.sure[from+j]
+		}
+	}
+}
+
+fn _spot(f: Flat, i: int) -> vec3 = vec3(f.x[i], f.y[i], f.z[i])
+
+value struct CleanRules {
+	least: f32 // less sure than this is absent
+	gap: int // longer ones stay
+	factor, floor: f32 // a jump: more than `factor` times the usual one, and than `floor` metres
+	window: f32 // seconds to each side
+	cutoff, speed, change: f32 // of the filter for a live camera
+	metre: f32 // units of the track
+	rate: f32 // frames in a second
+	reject, fill, smooth, live, even: bool
+}
+
+// Throws away points that are far from the middle of those beside them.
+fn _reject(f: Flat, t: Track, j: int, r: CleanRules, seen: [int], far, sorted: [f32]) -> int {
+	var many = 0
+	for i in 0..f.many {
+		if f.sure[JOINTS*i+j]>=r.least {
+			seen[many] = JOINTS*i+j
+			many += 1
+		}
+	}
+	if many<5 { return 0 }
+	for k in 1..many-1 {
+		far[k] = size(_spot(f, seen[k])-(_spot(f, seen[k-1])+_spot(f, seen[k+1]))*0.5)
+		sorted[k-1] = far[k]
+	}
+	let most = max(r.floor*r.metre, r.factor*median(sorted, many-2))
+	var out = 0
+	for k in 1..many-1 {
+		if far[k]<=most { continue }
+		let i = seen[k]/JOINTS
+		f.sure[seen[k]] = 0.0
+		t.marks[FRAME_BYTES*i+MARKS+j] |= REJECTED
+		out += 1
+	}
+	return out
+}
+
+// Lines over short gaps; at the ends the nearest point stays.
+fn _fill(f: Flat, t: Track, j: int, r: CleanRules) -> int {
+	var out = 0
+	var i = 0
+	var before = -1
+	while i<f.many {
+		if f.sure[JOINTS*i+j]>=r.least {
+			before = i
+			i += 1
+			continue
+		}
+		var end = i
+		while end<f.many&&f.sure[JOINTS*end+j]<r.least { end += 1 }
+		if end-i<=r.gap&&(before>=0||end<f.many) {
+			let a = JOINTS*(before>=0 ? before : end)+j
+			let b = JOINTS*(end<f.many ? end : before)+j
+			let from = _spot(f, a)
+			let way = _spot(f, b)-from
+			let sure = max(r.least, min(f.sure[a], f.sure[b])*0.5)
+			for k in i..end {
+				let p = a==b ? from : from+way*(f32(k-before)/f32(end-before))
+				let to = JOINTS*k+j
+				f.x[to] = p.x
+				f.y[to] = p.y
+				f.z[to] = p.z
+				f.sure[to] = sure
+				t.marks[FRAME_BYTES*k+MARKS+j] |= FILLED
+			}
+			out += end-i
+		}
+		i = end
+	}
+	return out
+}
+
+fn _det(a, b, c, d, e, f, g, h, i: f64) -> f64 = a*(e*i-f*h)-b*(d*i-f*g)+c*(d*h-e*g)
+
+// The value of a parabola through the points around each moment, which counts near and sure ones more. All joints of a frame at once.
+fn _parabolas(f: Flat, t: Track, r: CleanRules) {
+	let x = copy(f.x)
+	let y = copy(f.y)
+	let z = copy(f.z)
+	let sums = array(16*JOINTS, f64(0))
+	let used = array(JOINTS, 0)
+	let h = f64(r.window)
+	for i in 0..f.many {
+		let now = time(t, i)
+		var low = i
+		var high = i
+		while low>0&&now-time(t, low-1)<=r.window { low -= 1 }
+		while high+1<f.many&&time(t, high+1)-now<=r.window { high += 1 }
+		for k in 0..len(sums) { sums[k] = 0.0 }
+		for j in 0..JOINTS { used[j] = 0 }
+		for k in low..high+1 {
+			let s = f64(time(t, k)-now)
+			let s2 = s*s
+			let u = min(1.0, abs(s)/h*(1.0/1.0001))
+			let near = 1.0-u*u*u
+			_gather(f, x, y, z, JOINTS*k, r.least, near*near*near, s, s2, sums, used)
+		}
+		_solve(f, JOINTS*i, r.least, sums, used)
+	}
+}
+
+fn _gather(f: Flat, x, y, z: [f32], at: int, least: f32, near, s, s2: f64, sums: [f64], used: [int]) {
+	for j in 0..JOINTS {
+		let sure = f.sure[at+j]
+		let w: f64 = sure>=least ? near*f64(sure) : 0.0
+		let w1 = w*s
+		let w2 = w*s2
+		used[j] += w>0.0 ? 1 : 0
+		sums[j] += w
+		sums[JOINTS+j] += w1
+		sums[2*JOINTS+j] += w2
+		sums[3*JOINTS+j] += w1*s
+		sums[4*JOINTS+j] += w1*s2
+		sums[5*JOINTS+j] += w2*s
+		sums[6*JOINTS+j] += w2*s2
+		let px = f64(x[at+j])
+		let py = f64(y[at+j])
+		let pz = f64(z[at+j])
+		sums[7*JOINTS+j] += w*px
+		sums[8*JOINTS+j] += w1*px
+		sums[9*JOINTS+j] += w2*px
+		sums[10*JOINTS+j] += w*py
+		sums[11*JOINTS+j] += w1*py
+		sums[12*JOINTS+j] += w2*py
+		sums[13*JOINTS+j] += w*pz
+		sums[14*JOINTS+j] += w1*pz
+		sums[15*JOINTS+j] += w2*pz
+	}
+}
+
+fn _solve(f: Flat, at: int, least: f32, sums: [f64], used: [int]) {
+	for j in 0..JOINTS {
+		if f.sure[at+j]<least||used[j]==0||sums[j]<=0.0 { continue }
+		let a = sums[j]
+		let b = sums[JOINTS+j]
+		let c = sums[2*JOINTS+j]
+		let e = sums[3*JOINTS+j]
+		let g = sums[4*JOINTS+j]
+		let h = sums[5*JOINTS+j]
+		let i = sums[6*JOINTS+j]
+		let d = _det(a, b, c, b, e, g, c, h, i)
+		if used[j]>=4&&abs(d)>0.000000000001*max(1.0, a*e*i) {
+			f.x[at+j] = f32(_det(sums[7*JOINTS+j], b, c, sums[8*JOINTS+j], e, g, sums[9*JOINTS+j], h, i)/d)
+			f.y[at+j] = f32(_det(sums[10*JOINTS+j], b, c, sums[11*JOINTS+j], e, g, sums[12*JOINTS+j], h, i)/d)
+			f.z[at+j] = f32(_det(sums[13*JOINTS+j], b, c, sums[14*JOINTS+j], e, g, sums[15*JOINTS+j], h, i)/d)
+		} else {
+			f.x[at+j] = f32(sums[7*JOINTS+j]/a)
+			f.y[at+j] = f32(sums[10*JOINTS+j]/a)
+			f.z[at+j] = f32(sums[13*JOINTS+j]/a)
+		}
+	}
+}
+
+// The filter for a live camera (One Euro): what is still is smoothed much, what moves fast comes late by little. Of each joint its place, its speed and a byte that
+// says whether it has started.
+const LIVE = 7
+const LIVE_BYTES = 28
+const LIVE_STARTED = 24
+
+fn _part(cutoff, dt: f32) -> f32 {
+	let slow: f32 = 1.0/(2.0*3.1415927*max(cutoff, 0.0001))
+	return 1.0/(1.0+slow/max(dt, 0.000001))
+}
+
+fn follow(state: [f32], started: [u8], j: int, p: vec3, dt: f32, r: CleanRules) -> vec3 {
+	let a = LIVE*j
+	var place = p
+	var speed = vec3(0.0)
+	if started[LIVE_BYTES*j+LIVE_STARTED]!=0 {
+		let old = vec3(state[a], state[a+1], state[a+2])
+		speed = vec3(state[a+3], state[a+4], state[a+5])
+		speed = speed+((p-old)*(1.0/max(dt, 0.000001))-speed)*_part(r.change, dt)
+		place = old+(p-old)*_part(r.cutoff+r.speed*size(speed)*(1.0/r.metre), dt)
+	}
+	started[LIVE_BYTES*j+LIVE_STARTED] = 1
+	state[a] = place.x
+	state[a+1] = place.y
+	state[a+2] = place.z
+	state[a+3] = speed.x
+	state[a+4] = speed.y
+	state[a+5] = speed.z
+	return place
+}
+
+// One frame of a live camera. Joints that are absent start again.
+fn follow_frame(state: [f32], started: [u8], t: Track, dt: f32, r: CleanRules) {
+	for j in 0..JOINTS {
+		if sure(t, 0, j)>=r.least { put(t, 0, j, follow(state, started, j, at(t, 0, j), dt, r)) } else { started[LIVE_BYTES*j+LIVE_STARTED] = 0 }
+	}
+}
+
+fn _follow_all(f: Flat, t: Track, r: CleanRules) {
+	let usual = 1.0/max(r.rate, 1.0)
+	let state = array(LIVE*JOINTS, f32(0))
+	let started: [u8] = array(LIVE_BYTES*JOINTS, 0)
+	let last = array(JOINTS, f32(0))
+	for i in 0..f.many {
+		let now = time(t, i)
+		for j in 0..JOINTS {
+			let a = JOINTS*i+j
+			if f.sure[a]<r.least {
+				started[LIVE_BYTES*j+LIVE_STARTED] = 0
+				continue
+			}
+			var dt = started[LIVE_BYTES*j+LIVE_STARTED]!=0 ? now-last[j] : usual
+			if dt<=0.0 { dt = usual }
+			let p = follow(state, started, j, _spot(f, a), dt, r)
+			f.x[a] = p.x
+			f.y[a] = p.y
+			f.z[a] = p.z
+			last[j] = now
+		}
+	}
+}
+
+fn _smooth(f: Flat, t: Track, r: CleanRules) {
+	if r.live { _follow_all(f, t, r) } else { _parabolas(f, t, r) }
+}
+
+// The usual length of the bone to each joint, 0 where it is not known.
+fn _bones(f: Flat, least: f32, to: [f32]) {
+	let list = array(f.many, f32(0))
+	for j in 0..JOINTS {
+		let p = parent(j)
+		var many = 0
+		if p>=0 {
+			for i in 0..f.many {
+				let a = JOINTS*i
+				if f.sure[a+j]>=least&&f.sure[a+p]>=least {
+					list[many] = size(_spot(f, a+j)-_spot(f, a+p))
+					many += 1
+				}
+			}
+		}
+		to[j] = median(list, many)
+	}
+}
+
+// Every frame again from the root, along the same directions, with bones of these lengths.
+fn _even(f: Flat, bones: [f32], least: f32) {
+	let out = array(JOINTS, vec3(0.0))
+	for i in 0..f.many {
+		let a = JOINTS*i
+		for j in 0..JOINTS {
+			out[j] = _spot(f, a+j)
+			let p = parent(j)
+			if p<0||bones[j]<=0.0||f.sure[a+j]<least||f.sure[a+p]<least { continue }
+			let d = out[j]-_spot(f, a+p)
+			let l = size(d)
+			if l>=0.000001 { out[j] = out[p]+d*(bones[j]/l) }
+		}
+		for j in 0..JOINTS {
+			f.x[a+j] = out[j].x
+			f.y[a+j] = out[j].y
+			f.z[a+j] = out[j].z
+		}
+	}
+}
+
+// How much the joints shake: the usual second difference.
+fn _shaking(f: Flat, least: f32) -> f32 {
+	var sum: f64 = 0.0
+	var many = 0
+	let far = array(JOINTS, f32(0))
+	for i in 1..f.many-1 {
+		let b = JOINTS*i
+		let a = b-JOINTS
+		let c = b+JOINTS
+		for j in 0..JOINTS {
+			let x = f.x[a+j]-f.x[b+j]*2.0+f.x[c+j]
+			let y = f.y[a+j]-f.y[b+j]*2.0+f.y[c+j]
+			let z = f.z[a+j]-f.z[b+j]*2.0+f.z[c+j]
+			let l = sqrt(x*x+y*y+z*z)
+			far[j] = min(min(f.sure[a+j], f.sure[b+j]), f.sure[c+j])>=least ? l : -1.0
+		}
+		for j in 0..JOINTS {
+			if far[j]>=0.0 {
+				sum += f64(far[j])
+				many += 1
+			}
+		}
+	}
+	return many>0 ? f32(sum/f64(many)) : 0.0
+}
+
+// Makes a track clean. Tells the shaking before and after, the lengths of the bones, and how many points were thrown away, filled and still are absent.
+fn clean(t: Track, r: CleanRules, shaking, bones: [f32], counts: [int]) {
+	let f = flat(t)
+	shaking[0] = _shaking(f, r.least)
+	counts[0] = 0
+	counts[1] = 0
+	counts[2] = 0
+	let seen = array(f.many, 0)
+	let far = array(f.many, f32(0))
+	let sorted = array(f.many, f32(0))
+	for j in 0..JOINTS {
+		if r.reject { counts[0] += _reject(f, t, j, r, seen, far, sorted) }
+		if r.fill { counts[1] += _fill(f, t, j, r) }
+	}
+	if r.smooth { _smooth(f, t, r) }
+	_bones(f, r.least, bones)
+	if r.even { _even(f, bones, r.least) }
+	for j in 0..JOINTS {
+		var absent = 0
+		for i in 0..f.many { absent += f.sure[JOINTS*i+j]<r.least ? 1 : 0 }
+		if absent<f.many { counts[2] += absent }
+	}
+	shaking[1] = _shaking(f, r.least)
+	_back(f, t)
+}
+
+fn smooth(t: Track, r: CleanRules) {
+	let f = flat(t)
+	_smooth(f, t, r)
+	_back(f, t)
+}
+
+fn bones(t: Track, least: f32, to: [f32]) {
+	_bones(flat(t), least, to)
+}
+
+fn even(t: Track, lengths: [f32], least: f32) {
+	let f = flat(t)
+	_even(f, lengths, least)
+	_back(f, t)
+}

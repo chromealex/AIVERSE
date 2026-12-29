@@ -12,7 +12,7 @@ using detail::text;
 using detail::value;
 
 namespace {
-template <class T> Items seen(EncounterMemory m) { return {m.data, int64_t(m.words * 8 / sizeof(T)), sizeof(T)}; }
+template <class T> Items seen(EncounterMemory m) { return {m.data, size_t(m.words * 8 / sizeof(T)), sizeof(T)}; }
 template <class List> void keep(EncounterRow& out, const List& list) { out.assign(list.ptr, list.ptr + list.len); }
 }
 

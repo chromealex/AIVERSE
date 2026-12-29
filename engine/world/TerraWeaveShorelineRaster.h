@@ -190,7 +190,7 @@ inline std::vector<AutoShorelineBank> discoverNereidShoreline(
         if(contact<cfg.minContactPermille)continue;
         const auto substrate=soilAt?soilAt(key,at.heightCm) :
             lib::nereid::ShoreSoil::Loam;
-        (void)lib::nereid::shoreCriticalSpeedCmPerSec(substrate);
+        if(substrate>lib::nereid::ShoreSoil::Rock)throw std::invalid_argument("NEREID unknown shore soil");
         const uint32_t rootBinding=rootsAt?rootsAt(key):0;
         if(rootBinding>1000)
             throw std::invalid_argument("TerraWeave invalid bank root binding");
@@ -254,7 +254,7 @@ inline ShorelineRefreshStats refreshAutoShorelineBanks(
 
     std::map<EarthVertex,const AutoShorelineBank*> requested;
     for(const auto& bank:discovered){
-        (void)lib::nereid::shoreCriticalSpeedCmPerSec(bank.substrate);
+        if(bank.substrate>lib::nereid::ShoreSoil::Rock)throw std::invalid_argument("NEREID unknown shore soil");
         if(bank.wetContactPermille>1000u ||
            bank.bankSlopePermille>8000u ||
            bank.waveEnergyPermille>1000u ||
