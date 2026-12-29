@@ -2,6 +2,8 @@
 
 Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+Whole-build checks (2026-12-29). Fledge tests prompt decisions. The native fixture checks ECS access and snapshots. See [the stage record](../agent-handoffs/fledge-world-prompt-ecs.md).
+
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
 | Trees: growth towards light, whorls, palms, 16 species; the older recipe of trunk, limbs and twigs; what an old tree loses | `trees.fdg`, `tree_species.fdg` | C++ of `engine/world/TerraWeaveArbor.h`, `TerraWeaveArborGrowth.h`, `TerraWeaveArborForms.h`, `TerraWeaveArborGrownTree.h` |

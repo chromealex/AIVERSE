@@ -3,6 +3,9 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-world-prompt-ecs.md",
+    "tests/game/prompt_ecs.cpp",
+    "tests/fledge/modules/prompt_ecs_test.fdg",
     "CMakeLists.txt",
     "apps/editor/core/TerraWeavePlanetCavernsDoc.h",
     "docs/agent-handoffs/fledge-actors-edits.md",
