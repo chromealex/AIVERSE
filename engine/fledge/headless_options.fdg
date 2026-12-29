@@ -10,7 +10,7 @@ struct Args {
 	desync_at: long
 	desync_detail: int
 	desync_state: bool
-	generate, symmetry, gen_out, gen_params: str
+	generate, symmetry, gen_out, gen_params, generated_path: str
 	players: int
 	seed: u64
 	max_seconds: long
@@ -32,7 +32,7 @@ struct Args {
 fn usual(default_project: str) -> Args = Args {
 	project: default_project, map_file: "", replay: "", record: ""
 	desync_report: "", desync_diff_a: "", desync_diff_b: "", desync_at: 4294967295, desync_detail: 2, desync_state: false
-	generate: "", symmetry: "auto", gen_out: "", gen_params: "", players: 0, seed: 1, max_seconds: 1800
+	generate: "", symmetry: "auto", gen_out: "", gen_params: "", generated_path: "", players: 0, seed: 1, max_seconds: 1800
 	save_file: "", load_file: "", save_at: 0, restore_at: 0, restore_ticks: 100, verify_restore: false, cow_snapshots: false
 	bench_paths: 0, bench_clear: 0, bench_nav: 0, bench_body: -1, bench_group: 0, bench_flow: -1, planet_hpa: -1, bench_ratio: num.zero()
 	checksum_log: "", tick_times: "", workers: -1, profile: false, quiet: false, dump: false

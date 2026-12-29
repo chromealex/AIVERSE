@@ -1,0 +1,85 @@
+// apps/headless/main.cpp: keep the request for replay and optionally export
+// the generated map. The game generator is invoked only by match_setup.
+use fs
+use game/headless_project as projects
+use game_data as data
+use hashes
+use headless_options as cli
+use relaunch
+use time
+
+fn _request(a: cli.Args, source, name: str) -> data.Node! {
+	let m = data.parse(source)?
+	if m.kind!=data.OBJECT { fail("generate: expected a map object") }
+	let g = data.new_object()
+	data.put(g, "preset", data.text_of(a.generate))
+	data.put(g, "seed", data.text_of("match"))
+	let players = a.players>0 ? a.players : max(2, len(data.member(m, "players").items))
+	data.put(g, "players", data.number_of(players))
+	data.put(g, "symmetry", data.text_of(a.symmetry))
+	if a.gen_params!="" { data.put(g, "params", data.parse(a.gen_params)?) }
+	data.put(g, "template", data.text_of(name))
+	data.put(m, "generate", g)
+	return m
+}
+
+fn _save(write: fn(str, [u8]) -> bool, path: str, m: data.Node) -> ! {
+	if !write(path, data.bytes_of(data.indented(m, 2))) { fail("cannot write "+path) }
+}
+
+// A recording refers to this request, not the output of --gen-out.
+fn stage(a: cli.Args, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool) -> ! {
+	if a.generate=="" { return }
+	let source = projects.source(a, file => str(read(file)?))?
+	let name = data.clean(source[len(a.project)+1..])
+	let request = _request(a, str(read(source)?), name)?
+	var path = a.record+".map.json"
+	if a.record=="" {
+		let safe = replace(replace(a.generate, "/", "_"), "\\", "_")
+		path = fs.join(fs.temp_dir()?, $"nemi_gen_{safe}_{a.seed}_{time.monotonic()}.json")
+	}
+	_save(write, path, request)?
+	a.generated_path = path
+}
+
+fn _text(m: data.Node, k: str) -> str = data.text_in(m, k, "")
+fn _number(m: data.Node, k: str) -> str {
+	let n = data.member(m, k)
+	return n.kind==data.NUMBER ? n.text : "0"
+}
+
+fn _size(m, info: data.Node) -> str {
+	let world = data.member(m, "world")
+	if world.kind==data.OBJECT {
+		var size = _text(info, "layout")
+		for body in data.member(world, "bodies").items {
+			if data.has_name(body, "faceSize") { size += " "+_text(body, "id")+":"+_number(body, "faceSize") }
+		}
+		return size
+	}
+	let pair = data.member(m, "size").items
+	return len(pair)>=2 ? pair[0].text+"x"+pair[1].text : "0x0"
+}
+
+fn report(a: cli.Args, generated: str, write: fn(str, [u8]) -> bool) -> str! {
+	if generated==""||a.quiet&&a.gen_out=="" { return "" }
+	let m = data.parse(generated)?
+	let lines: [str] = []
+	if !a.quiet {
+		let info = data.member(m, "generated")
+		let count = len(data.member(m, "entities").items)
+		let hash = relaunch.hex16(unchecked(long(hashes.fnv64(data.write(m)))))
+		let size = _size(m, info)
+		push(lines, "Generated: preset="+_text(info, "preset")+" seed="+_number(info, "seed")+" players="+_number(info, "players")+" symmetry="+_text(info, "symmetry")+$" size={size} objects={count} hash={hash}")
+		if data.has_name(info, "paths") {
+			let connected = data.member(info, "connected").text=="true" ? "1" : "0"
+			push(lines, "  paths "+data.write(data.member(info, "paths"))+"  connected="+connected)
+		}
+		for warning in data.member(info, "warnings").items { push(lines, "  warning: "+warning.text) }
+	}
+	if a.gen_out!="" {
+		_save(write, a.gen_out, m)?
+		if !a.quiet { push(lines, "Generated map written: "+a.gen_out) }
+	}
+	return join(lines, "\n")
+}

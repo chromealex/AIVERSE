@@ -557,3 +557,10 @@ summary pages for the headless driver. Exercise the file protocol with
 For `--softlock`, the same entry point writes `softlock.json` and numbered
 finding images from `game/headless_softlock.fdg`. The match and observer
 both use `headless_project.prepare` to resolve rules and map assets.
+
+## Generated headless maps
+
+`game/headless_generate.fdg` stages the seeded request beside a recording
+or in a temporary directory. The match setup owns generation. The CLI
+reports the resulting map and saves it when `--gen-out` is set. Run
+`python3 tools/fledge/module_tests.py headless_generate` for the file checks.

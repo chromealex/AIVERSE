@@ -3,6 +3,9 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/headless_generate.fdg",
+    "tests/fledge/modules/headless_generate_test.fdg",
+    "docs/agent-handoffs/fledge-clients-headless-generate.md",
     "engine/fledge/game/headless_playtest.fdg",
     "tests/fledge/modules/headless_playtest_test.fdg",
     "docs/agent-handoffs/fledge-clients-headless-playtest.md",

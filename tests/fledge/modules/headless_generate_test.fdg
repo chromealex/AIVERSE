@@ -1,0 +1,77 @@
+use fs
+use game/headless_generate as gen
+use game/headless_project as projects
+use game/headless_replay as files
+use game/match_run
+use game_data as data
+use headless_options as cli
+
+fn _read(all: {str: str}, path: str) -> [u8]! {
+	if !has(all, path) { fail("missing "+path) }
+	return data.bytes_of(all[path])
+}
+
+fn _write(all: {str: str}, path: str, bytes: [u8]) -> bool {
+	all[path] = str(bytes)
+	return true
+}
+
+test "generated headless request, export and replay" {
+	let all = {
+		"p/game.json": "{\"maps\":[{\"file\":\"maps/base.json\"}]}",
+		"p/rules.json": "{\"types\":{\"hall\":{\"structure\":{\"footprint\":[2,2]},\"health\":{\"max\":500}}}}",
+		"p/maps/base.json": "{\"players\":[{\"team\":1},{\"team\":2}],\"entities\":[{\"type\":\"hall\",\"pos\":[3,3],\"owner\":1},{\"type\":\"hall\",\"pos\":[20,10],\"owner\":2}]}"
+	}
+	let read: fn(str) -> [u8]! = path => _read(all, path)
+	let write: fn(str, [u8]) -> bool = (path, bytes) => _write(all, path, bytes)
+	let text: fn(str) -> str! = path => str(read(path)?)
+	let a = cli.parse(["--generate", "field", "--record", "copy.rpl", "--seed", "7", "--gen-params", "{\"size\":[36,24]}", "--gen-out", "out.json"], "p")?
+	gen.stage(a, read, write)?
+	assert a.generated_path=="copy.rpl.map.json"
+	let request = data.member(data.parse(all[a.generated_path])?, "generate")
+	assert data.write(request)=="{\"preset\":\"field\",\"seed\":\"match\",\"players\":2,\"symmetry\":\"auto\",\"params\":{\"size\":[36,24]},\"template\":\"maps/base.json\"}"
+	let p = projects.open(a, text)?
+	assert p.map_path==a.generated_path&&p.generated!=""
+	let message = gen.report(a, p.generated, write)?
+	// Json::parseFile, dump(-1) and Hasher::bytes on out.json in C++.
+	assert message=="Generated: preset=field seed=7 players=2 symmetry=point size=36x24 objects=2 hash=5c60962bee7424b2\n  paths [[1,2,26.43909]]  connected=1\nGenerated map written: out.json"
+	assert data.write(data.parse(all["out.json"])?)==p.generated
+	let rep = files.recording(p.run, "test", p.module, p.rules_path, p.map_path, text)
+	let again = projects.restore(rep, text)?
+	assert match_run.checksum(again)==match_run.checksum(p.run)
+	a.quiet = true
+	a.gen_out = "quiet.json"
+	assert gen.report(a, p.generated, write)?==""&&all["quiet.json"]==all["out.json"]
+}
+
+test "generated headless custom player count, invalid params and planet report" {
+	let a = cli.parse(["--generate", "rocky", "--players", "4", "--symmetry", "mirror"], "p")?
+	let g = data.member(gen._request(a, "{}", "map.json")?, "generate")
+	assert data.member(g, "players").text=="4"&&data.text_in(g, "symmetry", "")=="mirror"
+	a.gen_params = "["
+	if let _ = gen._request(a, "{}", "map.json") { assert false } else e { assert e!="" }
+	let gm = "{\"generated\":{\"preset\":\"rocky\",\"seed\":9,\"players\":2,\"layout\":\"pair\",\"paths\":[1,2],\"connected\":true,\"warnings\":[\"check\"]},\"world\":{\"bodies\":[{\"id\":\"moon\",\"faceSize\":16},{}]}}"
+	let message = gen.report(a, gm, (path, bytes) => false)?
+	assert contains(message, "size=pair moon:16 objects=0 hash=")&&contains(message, "  paths [1,2]  connected=1\n  warning: check")
+}
+
+fn _file(path: str, bytes: [u8]) -> bool {
+	if let _ = fs.write(path, str(bytes)) { return true }
+	return false
+}
+
+test "generated headless scratch request and failed output" {
+	let a = cli.parse(["--generate", "field", "--map", "maps/a.json"], "p")?
+	let all = {"p/game.json": "{}", "p/maps/a.json": "{\"players\":[{},{},{}]}"}
+	let read: fn(str) -> [u8]! = path => _read(all, path)
+	gen.stage(a, read, _file)?
+	let path = a.generated_path
+	assert starts_with(fs.base(path), "nemi_gen_field_1_")&&ends_with(path, ".json")
+	let g = data.member(data.parse(fs.read(path, 0, fs.info(path)?.size)?)?, "generate")
+	assert data.member(g, "players").text=="3"&&data.text_in(g, "template", "")=="maps/a.json"
+	fs.remove(fs.dir(path))?
+	a.generated_path = ""
+	a.record = "bad"
+	if let _ = gen.stage(a, read, (name, bytes) => false) { assert false } else e { assert e=="cannot write bad.map.json" }
+	assert a.generated_path==""
+}

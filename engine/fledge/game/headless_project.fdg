@@ -2,14 +2,16 @@
 use actor_project
 use game/battle_map
 use game/battle_project
+use game/map_made
 use game/match_run
 use game/match_setup
 use game/replay
 use game_data as data
 use headless_options as cli
+use rules_doc
 
 struct Prepared { wish: match_setup.Wish, module, rules_path, map_path: str }
-struct Project { run: match_run.Run, module, rules_path, map_path: str }
+struct Project { run: match_run.Run, module, rules_path, map_path, generated: str }
 
 // The flow switch replaces the entire flowField object before setup.
 fn _flow(rules: data.Node, on: int) {
@@ -35,24 +37,36 @@ fn _wish(module, rules_path, map_path, root: str, read: fn(str) -> str!, seed: u
 	}
 }
 
-fn prepare(a: cli.Args, read: fn(str) -> str!) -> Prepared! {
-	if a.generate!="" { fail("headless: --generate needs a generated map file") }
+fn source(a: cli.Args, read: fn(str) -> str!) -> str! {
 	let root = a.project+"/"
 	let manifest = data.parse(read(root+"game.json")?)?
-	let module = data.text_in(manifest, "module", "game")
-	let rules_path = root+data.text_in(manifest, "rules", "rules.json")
+	return _source(a, manifest)?
+}
+
+fn _source(a: cli.Args, manifest: data.Node) -> str! {
 	let maps = data.member(manifest, "maps")
 	let first = maps.kind==data.LIST&&len(maps.items)>0 ? data.text_in(maps.items[0], "file", "") : ""
 	let file = a.map_file!="" ? a.map_file : first
 	if file=="" { fail("headless: missing map file") }
-	let map_path = root+file
+	return a.project+"/"+file
+}
+
+fn prepare(a: cli.Args, read: fn(str) -> str!) -> Prepared! {
+	if a.generate!=""&&a.generated_path=="" { fail("headless: --generate needs a generated map file") }
+	let root = a.project+"/"
+	let manifest = data.parse(read(root+"game.json")?)?
+	let module = data.text_in(manifest, "module", "game")
+	let rules_path = root+data.text_in(manifest, "rules", "rules.json")
+	let map_path = a.generated_path!="" ? a.generated_path : _source(a, manifest)?
 	let wish = _wish(module, rules_path, map_path, root, read, a.seed, 20, 2, match_run.Role.Offline, a.bench_flow, a.planet_hpa)?
 	return Prepared { wish, module, rules_path, map_path }
 }
 
 fn open(a: cli.Args, read: fn(str) -> str!) -> Project! {
 	let p = prepare(a, read)?
-	return Project { run: match_setup.begin(p.wish)?.run, module: p.module, rules_path: p.rules_path, map_path: p.map_path }
+	let played = match_setup.begin(p.wish)?
+	let generated = map_made.wanted(data.parse(p.wish.map_)?) ? rules_doc.json(played.s.r.b, played.s.map_) : ""
+	return Project { run: played.run, module: p.module, rules_path: p.rules_path, map_path: p.map_path, generated }
 }
 
 // A replay names its two files itself. Tile and script references use the
