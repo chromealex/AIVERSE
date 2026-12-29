@@ -1,0 +1,62 @@
+use fs
+use game/command
+use game/components as unit
+use game/gameplay_actions as actions
+use game/match_run as run
+use game/match_setup as setup
+use game/pools
+use game/rule_scripts as scripts
+use game/selection_rules as selection
+use game_data as data
+use process
+
+fn _file(name: str) -> str! {
+	let file = (process.env("CPATH")??"../..")+"/demos/selection-targeting/"+name
+	return fs.read(file,0,fs.info(file)?.size)?
+}
+
+fn _order(r: run.Run, s: scripts.Scripts, id: str, player: int) {
+	let c = command.new_command()
+	c.tick = r.g.tick
+	c.player = player
+	c.type_ = unit.CMD_SCRIPT
+	c.param = -1
+	for i in 0..len(s.commands) { if s.commands[i].id==id { c.param = i } }
+	assert c.param>=0
+	run.inject(r,c)
+	assert run.step(r)
+}
+
+test "selection range transforms only the requesting side and preserves type bindings" {
+	let s = scripts.scripts()
+	let p = setup.begin(setup.Wish {
+		rules:_file("rules.json")?,map_:_file("maps/range.json")?,seed:7,rate:20,ways:-1,
+		host:none,script:s,delay:0,record:true,role:run.Role.Offline
+	})?
+	let g = p.g
+	let r = p.run
+	let fields = g.core.native.entries[0].fields
+	let plain = int(fields["plain"])
+	let marked = int(fields["marked"])
+	assert plain!=marked&&len(actions.units_of(g,1,plain))==2
+	let defaults = selection.setup(g,data.new_object())?
+	assert defaults["plain"]==plain&&defaults["marked"]==marked
+	_order(r,s,"enable_oaks",2)
+	assert len(actions.units_of(g,1,plain))==2
+	_order(r,s,"enable_oaks",1)
+	assert len(actions.units_of(g,1,marked))==2&&len(actions.units_of(g,1,plain))==0
+	let saved = run.write(r)
+	assert len(saved)>0
+	_order(r,s,"disable_oaks",1)
+	assert len(actions.units_of(g,1,plain))==2
+	assert run.read(r,saved)==""&&len(actions.units_of(g,1,marked))==2
+	let tree = actions.units_of(g,1,marked)[0]
+	g.unit.data[pools.row(g.unit,tree)].flags |= unit.UNIT_IN_CARGO
+	_order(r,s,"disable_oaks",1)
+	assert pools.get(g.unit,tree).type_==marked&&len(actions.units_of(g,1,plain))==1
+	for key in ["plain","marked"] {
+		let cfg = data.new_object()
+		data.put(cfg,key,data.text_of("no_tree"))
+		if let _ = selection.setup(g,cfg) { assert false } else why { assert ends_with(why,"'"+key+"'") }
+	}
+}

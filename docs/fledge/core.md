@@ -469,3 +469,8 @@ Check duplicate rejection, rollback, command costs and the nine-byte schema.
 Pass the resolved map and the placed entities together to project setup.
 Install time, physics and rules in order, then register actions only for
 groups selected by the command list. Check the original map and saves.
+
+### Training range rules
+
+Switch eligible oaks using the existing ownership query and unit transform.
+Check the actual map, both commands, owner filtering and archived type IDs.
