@@ -3,6 +3,9 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-world-voxel-actions.md",
+    "engine/fledge/game/voxel_actions.fdg",
+    "tests/fledge/modules/voxel_actions_test.fdg",
     "docs/agent-handoffs/fledge-world-voxel-turns.md",
     "engine/fledge/game/voxel_turns.fdg",
     "tests/fledge/modules/voxel_turns_test.fdg",

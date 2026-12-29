@@ -1,0 +1,147 @@
+use game/num as n
+use game/vec
+use game/voxel_actions as actions
+use game/voxel_content as rules
+use game/voxel_player as motor
+use game/voxel_roster as roster
+use game/voxel_stream as stream
+use game/voxel_turns as turns
+use game/voxel_world as world
+use game_data as data
+
+fn _content() -> rules.Content! {
+	return rules.read(data.parse("{\"blocks\":[{\"name\":\"stone\",\"breakTicks\":2},{\"name\":\"water\",\"fluid\":1,\"fluidSpread\":2,\"fluidTicks\":2},{\"name\":\"sand\",\"falls\":true}],\"voxelGen\":{\"stone\":\"stone\",\"biomes\":[{\"surface\":\"stone\",\"filler\":\"stone\"}]},\"voxelGame\":{\"startItems\":[{\"block\":\"air\",\"count\":1},{\"block\":\"sand\",\"count\":2}]}}")?)
+}
+fn _at(z: int) -> vec.V3 = vec.V3 { x: n.ratio(5,2), y: n.one(), z: n.ratio(z*2+1,2) }
+fn _input(seq: long, buttons, slot: int) -> motor.Input = motor.Input { forward: 0, right: 0, buttons, slot, yaw: n.zero(), pitch: n.zero(), sequence: seq }
+fn _world() -> world.World! {
+	let w = world.world(0,0,4)?
+	assert world.insert(w,world.empty(0,0,0))
+	assert world.set(w,2,0,2,1,0)==0
+	assert world.set(w,2,2,6,1,0)==0
+	assert world.set(w,2,2,5,1,0)==0
+	assert world.set(w,2,2,4,2,0)==0
+	return w
+}
+
+test "VoxelHost native target, dig through water, place sand, strike and cooldown over seven ticks" {
+	let w = _world()?
+	let c = _content()?
+	let s = stream.stream(c)
+	let q = turns.state()
+	let r = roster.start(c,_at(2),1)
+	let p = r.players[0]
+	p.hotbar[0].count = 0
+	for i in 1..8 {
+		actions.apply(r,motor.encode(1,_input(i,i<=2||i>=5 ? 8 : 16,i==3 ? 2 : 0)))
+		if i==5 {
+			let m = roster.mob()
+			m.id = 1
+			m.pos = _at(3)
+			push(r.mobs,m)
+		}
+		let t = actions.target(r,p,w,c)
+		assert t.block==(i<5)&&t.mob==(i<5 ? 0 : 1)
+		assert t.pos.z==(i==3 ? 6 : 5)&&t.before.z==t.pos.z-1&&t.face==4
+		actions.tick(r,p,w,s,q,n.ratio(1,20),i)
+		assert p.break_progress==(i==1 ? 1 : 0)&&p.has_breaking==(i==1)
+		assert p.hotbar[0].count==(i==1 ? 0 : 1)&&p.hotbar[1].count==(i<3 ? 2 : 1)
+		assert p.place_ready_at==(i<3 ? 0 : 8)&&p.attack_ready_at==(i<5 ? 0 : 15)
+		let sum: u64 = i==1 ? 2119153104339219929 : i==2 ? 1677720552951542071 : 5472582556512845456
+		assert turns.hash(q)==sum
+		if i>=5 { assert r.mobs[0].health==15&&r.mobs[0].hurt_at==5&&r.mobs[0].velocity.y==n.of(4) }
+	}
+	assert p.hotbar[0].block==1&&world.block(w,2,2,5)==3
+}
+
+test "first sequence zero, malformed and stale commands, missing terrain, stack overflow" {
+	let c = _content()?
+	let r = roster.start(c,_at(2),1)
+	let p = r.players[0]
+	actions.apply(r,motor.encode(0,_input(1,8,2)))
+	actions.apply(r,motor.encode(2,_input(1,8,2)))
+	actions.apply(r,motor.encode(1,_input(1,32,2)))
+	assert !p.active
+	actions.apply(r,motor.encode(1,_input(0,8,2)))
+	actions.apply(r,motor.encode(1,_input(0,0,1)))
+	assert p.active&&p.input.buttons==8
+	actions.apply(r,motor.encode(1,_input(5,16,2)))
+	actions.apply(r,motor.encode(1,_input(4,8,1)))
+	assert p.last_sequence==5&&p.input.buttons==16
+	let empty = world.world(0,0,4)?
+	actions.tick(r,p,empty,stream.stream(c),turns.state(),n.ratio(1,20),1)
+	assert p.selected==1&&p.last_buttons==0&&p.body.pos==r.spawn
+	for item in p.hotbar {
+		item.block = 1
+		item.count = 64
+	}
+	p.hotbar[0].count = 0
+	p.hotbar[0].block = 0
+	p.hotbar[2].count = 63
+	assert actions.give(p,1,2)&&p.hotbar[0].count==1&&p.hotbar[2].count==64
+	assert !actions.give(p,1,64)&&p.hotbar[0].count==64
+	assert !actions.give(p,0,1)&&!actions.give(p,1,0)
+}
+
+test "solid placement checks living players and mobs, fresh press overrides cooldown, creative keeps items" {
+	let w = _world()?
+	let c = _content()?
+	let s = stream.stream(c)
+	let q = turns.state()
+	let r = roster.start(c,_at(2),2)
+	let p = r.players[0]
+	let other = r.players[1]
+	other.body.pos = _at(4)
+	let dt = n.ratio(1,20)
+	p.input = _input(1,16,2)
+	p.place_ready_at = 9
+	actions.tick(r,p,w,s,q,dt,1)
+	assert world.block(w,2,2,4)==2&&p.hotbar[1].count==2
+	other.health = 0
+	let m = roster.mob()
+	m.id = 1
+	m.pos = vec.V3 { x: n.ratio(31,10), y: n.one(), z: n.ratio(9,2) }
+	push(r.mobs,m)
+	actions.tick(r,p,w,s,q,dt,9)
+	assert world.block(w,2,2,4)==2&&p.hotbar[1].count==2
+	r.mobs = []
+	actions.tick(r,p,w,s,q,dt,10)
+	assert world.block(w,2,2,4)==3&&p.hotbar[1].count==1
+	p.input = _input(2,0,0)
+	actions.tick(r,p,w,s,q,dt,11)
+	p.input = _input(3,16,0)
+	actions.tick(r,p,w,s,q,dt,12)
+	assert world.block(w,2,2,3)==3&&p.hotbar[1].count==0&&p.hotbar[1].block==0
+	c.creative = true
+	p.input = _input(4,8,0)
+	actions.tick(r,p,w,s,q,dt,13)
+	assert world.block(w,2,2,3)==0&&p.hotbar[1].count==0
+	p.hotbar[1].block = 3
+	p.hotbar[1].count = 1
+	p.input = _input(5,16,0)
+	actions.tick(r,p,w,s,q,dt,14)
+	assert world.block(w,2,2,3)==3&&p.hotbar[1].count==1
+}
+
+test "landing damage, delayed respawn and nonbreakable blocks" {
+	let w = _world()?
+	let c = _content()?
+	let s = stream.stream(c)
+	let q = turns.state()
+	let r = roster.start(c,_at(2),1)
+	let p = r.players[0]
+	let dt = n.ratio(1,20)
+	p.body.velocity = vec.V3 { x: n.zero(), y: n.of(-15), z: n.zero() }
+	p.input = _input(1,8,0)
+	c.unbreakable[1] = true
+	actions.tick(r,p,w,s,q,dt,7)
+	assert p.health==18&&p.hurt_at==7&&!p.has_breaking
+	p.health = 0
+	p.has_breaking = true
+	p.body.pos = _at(8)
+	p.respawn_at = 10
+	actions.tick(r,p,w,s,q,dt,9)
+	assert p.body.pos==_at(8)&&p.health==0
+	actions.tick(r,p,w,s,q,dt,10)
+	assert p.body.pos==r.spawn&&p.health==20&&!p.has_breaking&&p.body.velocity==vec.new_v3()
+}

@@ -1,0 +1,202 @@
+// VoxelGame.cpp player commands and ordered interactions.
+// GPU-TWIN and SIMD exempt for per-player reads and mutations of the world.
+use game/command
+use game/num as n
+use game/vec
+use game/voxel_content as rules
+use game/voxel_player as motor
+use game/voxel_roster as roster
+use game/voxel_stream as stream
+use game/voxel_turns as turns
+use game/voxel_world as world
+use voxel_ticks as ticks
+use voxel_ways as query
+use world_solids as boxes
+
+const BREAK = 8
+const PLACE = 16
+const _MASK: long = 4294967295
+
+struct Target {
+	block: bool
+	pos, before: ticks.Spot
+	face: int
+	mob: long
+	distance: n.Num
+}
+
+fn apply(r: roster.Roster, c: command.Command) {
+	if c.player<1||c.player>len(r.players) { return }
+	if let input = motor.decode(c) {
+		let p = r.players[c.player-1]
+		if p.active&&input.sequence<=p.last_sequence { return }
+		p.input = input
+		p.last_sequence = input.sequence
+		p.active = true
+	}
+}
+
+fn give(p: roster.Player, block, count: int) -> bool {
+	if block==0||count<=0 { return false }
+	var left = count
+	for item in p.hotbar {
+		if item.block==block&&item.count<roster.STACK {
+			let add = min(left, roster.STACK-item.count)
+			item.count += add
+			left -= add
+			if left==0 { return true }
+		}
+	}
+	for item in p.hotbar {
+		if item.count==0 {
+			item.block = block
+			item.count = min(left, roster.STACK)
+			left -= item.count
+			if left==0 { return true }
+		}
+	}
+	return false
+}
+
+fn look(yaw, pitch: n.Num) -> vec.V3 {
+	let cp = n.cosine(pitch)
+	return vec.V3 { x: n.sine(yaw)*cp, y: n.sine(pitch), z: n.cosine(yaw)*cp }
+}
+fn _stop(c: rules.Content, id: int) -> bool = id<0||id!=0&&!c.fluid[id]
+fn _box(p: vec.V3, height: int) -> boxes.Sides[n.Num] {
+	let rad = n.ratio(3,10)
+	return boxes.Sides { low: boxes.point(p.x-rad,p.y,p.z-rad), high: boxes.point(p.x+rad,p.y+n.ratio(height,10),p.z+rad) }
+}
+fn target(r: roster.Roster, p: roster.Player, w: world.World, c: rules.Content) -> Target {
+	let b = p.body
+	let eye = b.pos+vec.V3 { x: n.zero(), y: n.ratio(162,100), z: n.zero() }
+	let ray = look(b.yaw,b.pitch)*c.reach
+	let h = query.line([eye.x,eye.y,eye.z],[ray.x,ray.y,ray.z],1024,(x,y,z)=>_stop(c,world.block(w,x,y,z)))
+	let zero = ticks.Spot { x: 0, y: 0, z: 0 }
+	let out = Target { block: false, pos: zero, before: zero, face: -1, mob: 0, distance: n.zero() }
+	var best = n.of(2)
+	if h.met&&world.block(w,h.x,h.y,h.z)>=0 {
+		out.block = true
+		out.pos = ticks.Spot { x: h.x, y: h.y, z: h.z }
+		out.before = ticks.Spot { x: h.bx, y: h.by, z: h.bz }
+		out.face = h.side
+		best = h.t
+	}
+	let origin = boxes.point(eye.x,eye.y,eye.z)
+	let direction = boxes.point(ray.x,ray.y,ray.z)
+	for m in r.mobs {
+		if let hit = boxes.against_box(origin,direction,_box(m.pos,19),m.id) {
+			if hit.part<best {
+				best = hit.part
+				out.mob = m.id
+				out.block = false
+			}
+		}
+	}
+	out.distance = best*c.reach
+	return out
+}
+
+// Placement requires penetration. Touching a face is allowed.
+fn _inside(p: ticks.Spot, box: boxes.Sides[n.Num]) -> bool {
+	return n.of(p.x)<box.high.x&&n.of(p.x+1)>box.low.x&&n.of(p.y)<box.high.y&&n.of(p.y+1)>box.low.y&&n.of(p.z)<box.high.z&&n.of(p.z+1)>box.low.z
+}
+fn _blocked(r: roster.Roster, at: ticks.Spot) -> bool {
+	for o in r.players { if o.health>0&&_inside(at,_box(o.body.pos,18)) { return true } }
+	for m in r.mobs { if _inside(at,_box(m.pos,19)) { return true } }
+	return false
+}
+fn _change(w: world.World, s: stream.Stream, q: turns.State, at: ticks.Spot, id: int, tick: long) -> bool {
+	if world.set(w,at.x,at.y,at.z,id,0)<0 { return false }
+	stream.change(s,w,at.x,at.y,at.z)
+	turns.notify(q,w,s.c,at.x,at.y,at.z,u64(tick))
+	return true
+}
+fn _place(r: roster.Roster, p: roster.Player, w: world.World, s: stream.Stream, q: turns.State, at: ticks.Spot, tick: long) {
+	let item = p.hotbar[p.selected]
+	if item.count==0||item.block==0 { return }
+	let old = world.block(w,at.x,at.y,at.z)
+	if old<0||!s.c.replaceable[old]||s.c.solid[item.block]&&_blocked(r,at) { return }
+	if !_change(w,s,q,at,item.block,tick) { return }
+	if !s.c.creative {
+		item.count--
+		if item.count==0 { item.block = 0 }
+	}
+	p.place_ready_at = (tick+5)&_MASK
+}
+fn _dig(p: roster.Player, w: world.World, s: stream.Stream, q: turns.State, at: ticks.Spot, tick: long) {
+	let id = world.block(w,at.x,at.y,at.z)
+	let c = s.c
+	if id<0||c.unbreakable[id] { return }
+	let last = p.breaking
+	if !p.has_breaking||last.x!=at.x||last.y!=at.y||last.z!=at.z {
+		p.breaking = at
+		p.has_breaking = true
+		p.break_progress = 0
+	}
+	p.break_progress = (p.break_progress+1)&_MASK
+	if !c.creative&&p.break_progress<max(1,c.break_ticks[id]) { return }
+	if _change(w,s,q,at,0,tick)&&!c.creative {
+		give(p,c.drops_self[id] ? id : c.drop[id],c.drops_self[id] ? 1 : c.drop_count[id])
+	}
+	p.has_breaking = false
+	p.break_progress = 0
+}
+fn _attack(r: roster.Roster, p: roster.Player, id, tick: long) {
+	if tick<p.attack_ready_at { return }
+	p.attack_ready_at = (tick+10)&_MASK
+	p.has_breaking = false
+	for m in r.mobs {
+		if m.id!=id { continue }
+		m.health -= 5
+		m.hurt_at = tick&_MASK
+		let impulse = look(p.body.yaw,n.zero())*n.of(6)
+		m.velocity = vec.V3 { x: impulse.x, y: n.of(4), z: impulse.z }
+	}
+}
+fn _solid(c: rules.Content, id: int) -> bool = id<0||c.solid[id]
+fn _fluid(c: rules.Content, id: int) -> bool = id>=0&&c.fluid[id]
+fn cell_of(v: vec.V3) -> ticks.Spot = ticks.Spot { x: int(n.floored(v.x)), y: int(n.floored(v.y)), z: int(n.floored(v.z)) }
+fn cells(w: world.World, c: rules.Content) -> motor.Cells = motor.Cells {
+	solid: (x,y,z)=>_solid(c,world.block(w,x,y,z)),
+	fluid: (x,y,z)=>_fluid(c,world.block(w,x,y,z))
+}
+
+fn tick(r: roster.Roster, p: roster.Player, w: world.World, s: stream.Stream, q: turns.State, dt: n.Num, tick: long) {
+	let c = s.c
+	let b = p.body
+	if p.health<=0 {
+		if tick>=p.respawn_at {
+			p.health = c.player_health
+			b.pos = r.spawn
+			b.velocity = vec.new_v3()
+			p.has_breaking = false
+		}
+		return
+	}
+	let input = p.input
+	if input.slot>=1&&input.slot<=roster.HOTBAR { p.selected = input.slot-1 }
+	let at = cell_of(b.pos)
+	if world.block(w,at.x,at.y,at.z)<0 { return }
+	motor.move(b,input,cells(w,c),dt)
+	let safe = n.ratio(108,10)
+	if b.fall_from>safe&&!c.creative {
+		p.health -= int(n.floored((b.fall_from-safe)/n.of(3)))+1
+		p.hurt_at = tick&_MASK
+	}
+	let buttons = input.buttons
+	let place_pressed = (p.last_buttons&PLACE)==0
+	p.last_buttons = buttons
+	let t = target(r,p,w,c)
+	if (buttons&BREAK)!=0&&t.mob!=0 {
+		_attack(r,p,t.mob,tick)
+	} else if (buttons&BREAK)!=0&&t.block {
+		_dig(p,w,s,q,t.pos,tick)
+	} else {
+		p.has_breaking = false
+		p.break_progress = 0
+	}
+	if (buttons&PLACE)!=0&&t.block&&t.face>=0&&(place_pressed||tick>=p.place_ready_at) {
+		_place(r,p,w,s,q,t.before,tick)
+	}
+}
