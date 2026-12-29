@@ -6,7 +6,8 @@
 #include "../gfx/GpuTier.h"
 #include "../bake/Half.h"
 #include "PrismaVolumes.h"
-#include "PrismaRhiExecutor.h"
+#include "../compute/fledge/DeviceDoor.h"
+#include "../fledge/Call.h"
 #include "PrismaCompositeTextureLayout.h"
 #include <chrono>
 #include "graph/ShaderGraph.h"
@@ -154,6 +155,7 @@ bool Prisma::screenReflectionRay(float& maxDistance, float& thickness, int& step
 bool Prisma::init(gfx::Device& dev) {
     checkGpuDevice(dev);
     dev_ = &dev;
+    store_.start(dev);
     hdrFailed_ = false; hdrFailedSizes_.clear(); hdrFailedError_.clear();
     const float tri[6] = {-1, -1, 3, -1, -1, 3};
     gfx::BufferDesc bd; bd.data = tri; bd.size = sizeof tri; bd.label = "postfx triangle";
@@ -168,15 +170,8 @@ void Prisma::release(gfx::TextureHandle& t) {
     if (t.valid() && dev_) dev_->destroyTexture(t);
     t = {};
 }
-void Prisma::retireTarget(gfx::TextureHandle& t) {
-    if (!t.valid()) return;
-    // A newly issued frame token includes the last render use on this
-    // graphics queue; no token -> keep until explicit GPU idle teardown.
-    const uint64_t fence = dev_ ? dev_->gpuSubmissionFence() : 0;
-    if (fence) retiredTargets_.retire(t,fence);
-    else unfencedTargets_.push_back(t);
-    t = {};
-}
+// It goes when the card has done the work of now; without numbers for its work, when all is idle.
+void Prisma::retireTarget(gfx::TextureHandle& t) { store_.wait(t); }
 
 void Prisma::retireMacroReceiverHistory(TemporalView& view) {
     retireTarget(view.receiverHistory);
@@ -228,33 +223,8 @@ gfx::TextureHandle Prisma::macroFocusHistoryForDiagnostics(uint64_t id) const {
         it->second.history[it->second.current]:gfx::TextureHandle{};
 }
 
-void Prisma::destroySized(Sized& s) {
-    // Only when the last GPU submission that may reference these targets
-    // has completed (or the host has confirmed a fully idle device).
-    if (s.graphExecutor) s.graphExecutor->resetAfterGpuIdle();
-    s.graphExecutor.reset();
-    for (auto& [r, t] : s.targets) release(t.tex);
-    for (auto& [k, d] : s.depths) release(d);
-    s.targets.clear();
-    s.depths.clear();
-    s.bloomGraph.clear();
-}
 void Prisma::collectCompletedSizes(uint64_t completedGpuFence) {
-    if (!dev_ || completedGpuFence == 0) return;
-    retiredTargets_.collect(completedGpuFence,
-        [this](gfx::TextureHandle h) { dev_->destroyTexture(h); });
-    for (auto it = retiredSizes_.begin(); it != retiredSizes_.end();) {
-        if (it->lastSubmittedFence &&
-            it->lastSubmittedFence <= completedGpuFence) {
-            destroySized(it->resources);
-            it = retiredSizes_.erase(it);
-        } else {
-            ++it;
-        }
-    }
-    for (auto& s : sizes_)
-        if (s.graphExecutor)
-            s.graphExecutor->collectCompleted(completedGpuFence);
+    if (dev_) store_.collect(completedGpuFence);
 }
 void Prisma::retireView(uint64_t id) {
     liveTuning_.retireView(id);
@@ -348,27 +318,9 @@ size_t Prisma::retireUnregisteredViews(
 
 size_t Prisma::retireUnreferencedSizeCaches() {
     if (!dev_) return 0;
-    size_t retiredCount = 0;
-    for (auto it = sizes_.begin(); it != sizes_.end();) {
-        bool referenced = false;
-        for (const auto& [id, dimensions] : viewDimensions_) {
-            (void)id;
-            if (dimensions.first == it->w && dimensions.second == it->h) {
-                referenced = true;
-                break;
-            }
-        }
-        if (referenced) { ++it; continue; }
-        RetiredSized retired;
-        retired.resources = std::move(*it);
-        // The current submission token also fences draws already recorded
-        // this frame. GPU completion is checked only by the owner collector.
-        retired.lastSubmittedFence = dev_->gpuSubmissionFence();
-        retiredSizes_.push_back(std::move(retired));
-        it = sizes_.erase(it);
-        ++retiredCount;
-    }
-    return retiredCount;
+    std::vector<int> sizes;
+    for (const auto& [id, size] : viewDimensions_) sizes.insert(sizes.end(), {size.first, size.second});
+    return size_t(store_.retireOthers(sizes));
 }
 
 void Prisma::collectGpuRetirements() {
@@ -378,245 +330,59 @@ void Prisma::collectGpuRetirements() {
 
 Prisma::RetirementStats Prisma::retirementStats() const {
     RetirementStats stats;
-    stats.activeSizes = sizes_.size();
-    stats.retiredSizes = retiredSizes_.size();
+    const auto w = store_.waiting();
+    stats.activeSizes = size_t(w.sizes), stats.retiredSizes = size_t(w.retiredSizes);
     stats.exposureViews = exposureViews_.size();
     stats.motionViews = motionViews_.size();
     stats.temporalViews = temporalViews_.size();
-    stats.fencedTextures = retiredTargets_.pendingCount();
-    stats.unfencedTextures = unfencedTargets_.size();
+    stats.fencedTextures = size_t(w.fenced), stats.unfencedTextures = size_t(w.unfenced);
     stats.lastGpuCompletedFence = dev_ ? dev_->gpuCompletedFence() : 0;
-    auto bytesOf = [this](gfx::TextureHandle h) -> uint64_t {
-        if (!dev_ || !h.valid()) return 0;
-        gfx::TextureInfo info{};
-        if (!dev_->textureInfo(h,info) || info.width <= 0 || info.height <= 0)
-            return 0;
-        uint64_t bpp = 4;
-        switch (info.format) {
-            case gfx::PixelFormat::R8: bpp = 1; break;
-            case gfx::PixelFormat::RGBA16F: bpp = 8; break;
-            case gfx::PixelFormat::RGBA32F: bpp = 16; break;
-            case gfx::PixelFormat::Depth: bpp = 4; break;
-            default: break;
-        }
-        return uint64_t(info.width) * uint64_t(info.height) * bpp;
-    };
-    for (const auto& p : retiredTargets_.pending())
-        stats.knownPendingBytes += bytesOf(p.handle);
-    for (auto h : unfencedTargets_) stats.knownPendingBytes += bytesOf(h);
-    for (const auto& item : retiredSizes_) {
-        for (const auto& [role, target] : item.resources.targets) {
-            if (target.tex.valid()) {
-                if (item.lastSubmittedFence) ++stats.fencedTextures;
-                else ++stats.unfencedTextures;
-                stats.knownPendingBytes += bytesOf(target.tex);
-            }
-        }
-        for (const auto& [key, handle] : item.resources.depths) {
-            if (handle.valid()) {
-                if (item.lastSubmittedFence) ++stats.fencedTextures;
-                else ++stats.unfencedTextures;
-                stats.knownPendingBytes += bytesOf(handle);
-            }
-        }
-        if (item.resources.graphExecutor) {
-            const auto gpu = item.resources.graphExecutor->gpuMemoryStats();
-            // A sized context is fully retired; even its formerly live graph
-            // resources must count toward pending memory until fence completes.
-            stats.graphRetiredTextures += gpu.liveTextures + gpu.pendingTextures;
-            stats.graphUnknownTextures += gpu.unknownFormatsOrDimensions;
-            stats.graphPendingKnownBytes += gpu.liveKnownBytes + gpu.pendingKnownBytes;
-            stats.knownPendingBytes += gpu.liveKnownBytes + gpu.pendingKnownBytes;
-            if (item.lastSubmittedFence)
-                stats.fencedTextures += gpu.liveTextures + gpu.pendingTextures;
-            else
-                stats.unfencedTextures += gpu.liveTextures + gpu.pendingTextures;
-        }
-    }
-    for (const auto& s : sizes_) {
-        if (!s.graphExecutor) continue;
-        const auto gpu = s.graphExecutor->gpuMemoryStats();
-        stats.graphLiveTextures += gpu.liveTextures;
-        stats.graphRetiredTextures += gpu.pendingTextures;
-        stats.graphUnknownTextures += gpu.unknownFormatsOrDimensions;
-        stats.graphLiveKnownBytes += gpu.liveKnownBytes;
-        stats.graphPendingKnownBytes += gpu.pendingKnownBytes;
-        stats.knownPendingBytes += gpu.pendingKnownBytes;
-    }
+    stats.knownPendingBytes = uint64_t(w.bytes);
+    stats.graphRetiredTextures = size_t(w.graphWaits), stats.graphLiveTextures = size_t(w.graphLives), stats.graphUnknownTextures = size_t(w.graphUnknown);
+    stats.graphLiveKnownBytes = uint64_t(w.graphLiveBytes), stats.graphPendingKnownBytes = uint64_t(w.graphWaitingBytes);
     return stats; // known bytes exclude actual driver allocation overhead
 }
 
+// Nothing is read back. Targets belong to a size and count once, whichever views have it (count_memory of engine/fledge/post_store.fdg).
 Prisma::MemoryStats Prisma::memoryStats() const {
-    // A read-only, lower-bound estimate for editor diagnostics. No GPU
-    // readback/flush. Cached render targets are owned by SIZE, not view ID.
     MemoryStats out;
-    struct SizeSample {
-        size_t textures = 0, unknown = 0;
-        size_t graphLiveTextures = 0, graphPendingTextures = 0;
-        uint64_t knownBytes = 0;
-        uint64_t graphLiveBytes = 0, graphPendingBytes = 0;
-    };
-    std::map<std::pair<int,int>, SizeSample> cacheBySize;
-    const auto addTexture = [this](gfx::TextureHandle h, uint64_t& bytes,
-                                    size_t& count, size_t& unknown) {
-        if (!h.valid()) return;
-        ++count;
-        gfx::TextureInfo info{};
-        if (!dev_ || !dev_->gpuHealthy() ||
-            !dev_->textureInfo(h,info) || info.width <= 0 || info.height <= 0) {
-            ++unknown;
-            return;
-        }
-        uint64_t bpp = 0;
-        switch (info.format) {
-            case gfx::PixelFormat::R8: bpp = 1; break;
-            case gfx::PixelFormat::RGBA8:
-            case gfx::PixelFormat::RGBA8_sRGB:
-            case gfx::PixelFormat::Depth: bpp = 4; break;
-            case gfx::PixelFormat::RGBA16F: bpp = 8; break;
-            case gfx::PixelFormat::RGBA32F: bpp = 16; break;
-            default: ++unknown; return; // compressed/mip formats not estimated
-        }
-        bytes += uint64_t(info.width) * uint64_t(info.height) * bpp;
-    };
-    for (const auto& size : sizes_) {
-        SizeSample sample;
-        for (const auto& [role, target] : size.targets)
-            addTexture(target.tex, sample.knownBytes, sample.textures, sample.unknown);
-        for (const auto& [key, depth] : size.depths)
-            addTexture(depth, sample.knownBytes, sample.textures, sample.unknown);
-        if (size.graphExecutor) {
-            const auto gpu = size.graphExecutor->gpuMemoryStats();
-            sample.graphLiveTextures = gpu.liveTextures;
-            sample.graphPendingTextures = gpu.pendingTextures;
-            sample.graphLiveBytes = gpu.liveKnownBytes;
-            sample.graphPendingBytes = gpu.pendingKnownBytes;
-            sample.knownBytes += gpu.liveKnownBytes;
-            sample.textures += gpu.liveTextures;
-            sample.unknown += gpu.unknownLiveTextures;
-            out.graphPendingKnownBytes += gpu.pendingKnownBytes;
-        }
-        cacheBySize[{size.w,size.h}] = sample;
-        ++out.activeSizeCaches;
-        out.liveTextures += sample.textures;
-        out.unknownTextures += sample.unknown;
-        out.sharedSizeKnownBytes += sample.knownBytes;
-        bool referenced = false;
-        for (const auto& [id, dimensions] : viewDimensions_)
-            if (dimensions.first == size.w && dimensions.second == size.h) {
-                referenced = true;
-                break;
-            }
-        if (!referenced) {
-            ++out.unreferencedSizeCaches;
-            out.unreferencedSizeKnownBytes += sample.knownBytes;
-        }
+    if (!dev_) return out;
+    enum For { Light, Time, All };
+    std::vector<int64_t> views, owned;
+    const auto own = [&](uint64_t view, For what, gfx::TextureHandle t) { owned.insert(owned.end(), {int64_t(view), what, int64_t(t.id)}); };
+    for (const auto& [id, size] : viewDimensions_) views.insert(views.end(), {int64_t(id), size.first, size.second});
+    for (const auto& [id, v] : exposureViews_) for (const auto& h : v.history) own(id, Light, h);
+    for (const auto& [id, v] : macroFocusViews_) for (const auto& h : v.history) own(id, Light, h);
+    for (const auto& [id, v] : temporalViews_) {
+        for (const auto& h : v.history) own(id, Time, h);
+        own(id, Time, v.receiverHistory);
     }
-    for (const auto& [id, dimensions] : viewDimensions_) {
-        ViewMemoryStats view;
-        view.viewId = id;
-        view.width = dimensions.first;
-        view.height = dimensions.second;
-        for (const auto& [otherId, otherDimensions] : viewDimensions_)
-            if (otherDimensions == dimensions) ++view.sharedSizeViews;
-        if (const auto cache = cacheBySize.find(dimensions);
-            cache != cacheBySize.end()) {
-            view.sharedTextures = cache->second.textures;
-            view.sharedKnownBytes = cache->second.knownBytes;
-            view.unknownTextures = cache->second.unknown;
-            view.graphLiveKnownBytes = cache->second.graphLiveBytes;
-            view.graphPendingKnownBytes = cache->second.graphPendingBytes;
-            view.graphLiveTextures = cache->second.graphLiveTextures;
-            view.graphPendingTextures = cache->second.graphPendingTextures;
-        }
-        if (const auto history = exposureViews_.find(id);
-            history != exposureViews_.end()) {
-            for (const auto& h : history->second.history) {
-                size_t unknown = 0;
-                addTexture(h, view.ownedHistoryKnownBytes,
-                           view.ownedHistoryTextures, unknown);
-                view.unknownTextures += unknown;
-                out.unknownTextures += unknown;
-            }
-            out.liveTextures += view.ownedHistoryTextures;
-            out.viewHistoryKnownBytes += view.ownedHistoryKnownBytes;
-        }
-        if(const auto focus=macroFocusViews_.find(id);focus!=macroFocusViews_.end()){
-            uint64_t bytes=0;size_t textures=0,unknown=0;
-            for(const auto& h:focus->second.history)addTexture(h,bytes,textures,unknown);
-            view.ownedHistoryKnownBytes+=bytes;view.ownedHistoryTextures+=textures;
-            view.unknownTextures+=unknown;out.unknownTextures+=unknown;
-            out.liveTextures+=textures;out.viewHistoryKnownBytes+=bytes;
-        }
-        if (const auto history = temporalViews_.find(id);
-            history != temporalViews_.end()) {
-            for (const auto& h : history->second.history) {
-                size_t unknown = 0;
-                addTexture(h, view.ownedTemporalKnownBytes,
-                           view.ownedTemporalTextures, unknown);
-                view.unknownTextures += unknown;
-                out.unknownTextures += unknown;
-            }
-            size_t receiverUnknown=0;
-            addTexture(history->second.receiverHistory,view.ownedTemporalKnownBytes,
-                view.ownedTemporalTextures,receiverUnknown);
-            view.unknownTextures+=receiverUnknown;out.unknownTextures+=receiverUnknown;
-            out.liveTextures += view.ownedTemporalTextures;
-            out.temporalHistoryKnownBytes += view.ownedTemporalKnownBytes;
-            out.viewHistoryKnownBytes += view.ownedTemporalKnownBytes;
-        }
-        out.views.push_back(view);
+    own(0, All, black_);
+    for (const auto& [path, lut] : luts_) own(0, All, lut.tex);
+    for (const auto& [path, tex] : graphTextures_) own(0, All, tex);
+    for (const auto& page : macroVirtualTrianglePages_) own(0, All, page.texture);
+    std::vector<int64_t> each(viewDimensions_.size() * 10);
+    int64_t all[11] = {};
+    store_.memory(views, owned, each, all);
+    const int64_t* n = each.data();
+    for (const auto& [id, size] : viewDimensions_) {
+        ViewMemoryStats v;
+        v.viewId = id, v.width = size.first, v.height = size.second;
+        v.sharedSizeViews = size_t(n[0]), v.sharedTextures = size_t(n[1]), v.ownedHistoryTextures = size_t(n[2]), v.ownedTemporalTextures = size_t(n[3]);
+        v.unknownTextures = size_t(n[4]);
+        v.sharedKnownBytes = uint64_t(n[5]), v.ownedHistoryKnownBytes = uint64_t(n[6]), v.ownedTemporalKnownBytes = uint64_t(n[7]);
+        v.graphLiveKnownBytes = uint64_t(n[8]), v.graphLiveTextures = size_t(n[9]);
+        out.views.push_back(v), n += 10;
     }
-    // Exposure history can be allocated before a view's successful scene
-    // pass is recorded. Include it in totals exactly once, even if the view
-    // has no currently attributable size cache.
-    for (const auto& [id, history] : exposureViews_) {
-        if (viewDimensions_.count(id)) continue;
-        for (const auto& h : history.history)
-            addTexture(h, out.viewHistoryKnownBytes,
-                       out.liveTextures, out.unknownTextures);
-    }
-    for(const auto& [id,focus]:macroFocusViews_){
-        if(viewDimensions_.count(id))continue;
-        for(const auto& h:focus.history)addTexture(h,out.viewHistoryKnownBytes,out.liveTextures,out.unknownTextures);
-    }
-    // Count unattributed camera histories once without repeatedly querying
-    // RHI metadata; these may be awaiting the next retireView() call.
-    for (const auto& [id, history] : temporalViews_) {
-        if (viewDimensions_.count(id)) continue;
-        uint64_t bytes=0;
-        for (const auto& h : history.history)
-            addTexture(h, bytes, out.liveTextures, out.unknownTextures);
-        addTexture(history.receiverHistory,bytes,out.liveTextures,out.unknownTextures);
-        out.temporalHistoryKnownBytes += bytes;
-        out.viewHistoryKnownBytes += bytes;
-    }
-    addTexture(black_, out.otherLiveKnownBytes,
-               out.liveTextures, out.unknownTextures);
-    for (const auto& [path, lut] : luts_)
-        addTexture(lut.tex, out.otherLiveKnownBytes,
-                   out.liveTextures, out.unknownTextures);
-    for (const auto& [path, tex] : graphTextures_)
-        addTexture(tex, out.otherLiveKnownBytes,
-                   out.liveTextures, out.unknownTextures);
-    for(const auto& page:macroVirtualTrianglePages_)
-        addTexture(page.texture,out.otherLiveKnownBytes,out.liveTextures,out.unknownTextures);
-    out.liveKnownBytes = out.sharedSizeKnownBytes +
-                         out.viewHistoryKnownBytes + out.otherLiveKnownBytes;
+    out.activeSizeCaches = size_t(all[0]), out.unreferencedSizeCaches = size_t(all[1]), out.liveTextures = size_t(all[2]), out.unknownTextures = size_t(all[3]);
+    out.liveKnownBytes = uint64_t(all[4]), out.sharedSizeKnownBytes = uint64_t(all[5]), out.unreferencedSizeKnownBytes = uint64_t(all[6]);
+    out.viewHistoryKnownBytes = uint64_t(all[7]), out.temporalHistoryKnownBytes = uint64_t(all[8]), out.otherLiveKnownBytes = uint64_t(all[9]);
+    out.graphPendingKnownBytes = uint64_t(all[10]);
     return out;
 }
 
 void Prisma::releaseRetiredSizesAfterGpuIdle() {
-    if (!dev_) return;
-    // Explicit host guarantee: GPU queue is idle (all render encoders and
-    // submissions referencing the archived resources have completed).
-    for (auto& item : retiredSizes_) destroySized(item.resources);
-    retiredSizes_.clear();
-    retiredTargets_.drainAfterGpuIdle(
-        [this](gfx::TextureHandle h) { dev_->destroyTexture(h); });
-    for (auto h : unfencedTargets_)
-        if (h.valid()) dev_->destroyTexture(h);
-    unfencedTargets_.clear();
+    if (dev_) store_.releaseWaiting();
 }
 void Prisma::shutdown() {
     liveTuning_.reset();liveHdrReleaseRequested_=false;
@@ -631,8 +397,7 @@ void Prisma::shutdown() {
     fog_.shutdown(*dev_);weatherVolumes_.shutdown(*dev_);weather_={};fogSettings_={};fogScene_.clear();fogMask_={};fogTime_=fogEpoch_=-1;
     sky_.shutdown(*dev_);skySettings_={};skyTime_=skyEpoch_=-1;clearPhysicalSkyAdvection();
     releaseRetiredSizesAfterGpuIdle();
-    for (auto& s : sizes_) destroySized(s);
-    sizes_.clear();
+    store_.releaseAll();
     for (auto& [id, view] : exposureViews_) {
         for (auto& history : view.history) release(history);
     }
@@ -732,12 +497,7 @@ void Prisma::setUnderwater(PrismaUnderwater target,float deltaSeconds) {
     if(found->second.wetness<=0)lensWaterViews_.erase(found);
 }
 
-size_t Prisma::pendingTargetRetirements() const {
-    size_t count=retiredTargets_.pendingCount()+unfencedTargets_.size();
-    for(const auto& entry:retiredSizes_)
-        count+=entry.resources.targets.size()+entry.resources.depths.size();
-    return count;
-}
+size_t Prisma::pendingTargetRetirements() const { return size_t(store_.waiting().things); }
 
 void Prisma::setImageLoader(ImageLoader fn) {
     if(dev_)checkGpuDevice(*dev_);
@@ -788,25 +548,10 @@ bool Prisma::prepareLiveHdr(uint64_t publication,uint64_t version,HdrMode mode){
     const auto dimensions=viewDimensions_.find(t->view);
     if(dimensions==viewDimensions_.end()||dimensions->second!=std::pair<int,int>{t->width,t->height})return false;
     if(!composite(0).valid())return false;
-    for(auto& cache:sizes_)if(cache.w==t->width&&cache.h==t->height){
-        const auto scene=cache.targets.find(kScene);
-        const auto oldFormat=t->hdr?gfx::PixelFormat::RGBA16F:gfx::PixelFormat::RGBA8;
-        if(scene==cache.targets.end()||!scene->second.tex.valid()||scene->second.format!=oldFormat||
-           !depthFor(cache,t->width,t->height).valid())return false;
-        const auto opposite=t->hdr?gfx::PixelFormat::RGBA8:gfx::PixelFormat::RGBA16F;
-        auto& alternate=cache.targets[kLiveAlternateScene];
-        if(alternate.tex.valid()&&alternate.w==t->width&&alternate.h==t->height&&alternate.format==opposite)return true;
-        // Never retire the current scene or publish the candidate until
-        // the alternate color allocation has actually succeeded.
-        gfx::TextureDesc desc{};
-        desc.width=t->width;desc.height=t->height;desc.format=opposite;
-        desc.renderTarget=true;desc.filter=gfx::Filter::Linear;desc.label="PRISMA LivePatch alternate scene";
-        auto prepared=dev_->createTexture(desc);
-        if(!prepared.valid())return false;
-        retireTarget(alternate.tex);alternate={prepared,t->width,t->height,opposite};
-        liveHdrReleaseRequested_=false;return true;
-    }
-    return false;
+    // The scene is there in the other format before anything changes to it.
+    const auto was=t->hdr?gfx::PixelFormat::RGBA16F:gfx::PixelFormat::RGBA8,other=t->hdr?gfx::PixelFormat::RGBA8:gfx::PixelFormat::RGBA16F;
+    if(!store_.prepareOtherScene(t->width,t->height,was,other))return false;
+    liveHdrReleaseRequested_=false;return true;
 }
 bool Prisma::publishLiveHdr(uint64_t publication,uint64_t version,HdrMode mode){
     // Recheck the resident reserve and owner at the publication safe point.
@@ -850,14 +595,13 @@ bool Prisma::prepareLiveGraph(uint64_t publication,uint64_t version,const Json* 
         if(ok){const auto paths=graphPaths_.find(key);ok=paths!=graphPaths_.end()&&resident(paths->second);}
     }else{
         ok=t->compositor;
-        for(PrismaGraphId i=1;ok&&i<compositor->graph().resources().size();++i)
-            if(compositor->graph().resources()[i].external)
-                ok=std::binary_search(t->cameraInputs.begin(),t->cameraInputs.end(),compositor->cameraInput(i));
+        for(const auto& p:compositor->pictures())
+            if(ok&&p.camera>=0)ok=std::binary_search(t->cameraInputs.begin(),t->cameraInputs.end(),p.camera);
         using Op=PrismaCompositorOp;
         for(const auto& cmd:compositor->commands()){
             if(!ok)break;
             if(cmd.op==Op::ShaderGraph)ok=composite(0,&cmd.shader,&cmd.shaderKey).valid()&&resident(cmd.textures);
-            else ok=program(cmd.op==Op::Bright?kPrefilter:cmd.op==Op::Downsample?kDown:cmd.op==Op::Add?kUp:kBlur).valid();
+            else ok=program(Prog(nemi_fdg_compositor_program(int(cmd.op)))).valid();
         }
     }
     error_=liveError;
@@ -873,10 +617,7 @@ void Prisma::collectLiveHdrReserve(){
     // Rollback refresh must be allowed to swap back to the original
     // color before releasing the reserve. Existing fences own retirement.
     if(!liveHdrReleaseRequested_||liveTuning_.hdrPending())return;
-    for(auto& cache:sizes_){
-        const auto it=cache.targets.find(kLiveAlternateScene);
-        if(it!=cache.targets.end()){retireTarget(it->second.tex);cache.targets.erase(it);}
-    }
+    if(dev_)store_.dropOtherScenes();
     liveHdrReleaseRequested_=false;
 }
 void Prisma::applyCameraVolumes(const PrismaVolumeStack& stack, float3 eye, uint32_t cameraMask) {
@@ -973,15 +714,15 @@ bool Prisma::preflightUpscale(int outputW,int outputH,int renderW,int renderH) {
     }
     // Sized is keyed by internal scene resolution; its scratch depth for
     // output is separately keyed by output dimensions within this cache.
-    Sized& cache=sized(renderW,renderH);
+    const Size cache=store_.size(renderW,renderH);
     const bool previousHdr=hdrFrame_;
     hdrFrame_=true;
     const auto color=target(cache,kScene,renderW,renderH).tex;
     const auto velocity=target(cache,kMotionVelocity,renderW,renderH).tex;
     hdrFrame_=previousHdr;
-    const auto depth=depthFor(cache,renderW,renderH);
-    const auto internalScratch=depthFor(cache,renderW,renderH,true);
-    const auto outputScratch=depthFor(cache,outputW,outputH,true);
+    const auto depth=store_.depth(cache,renderW,renderH);
+    const auto internalScratch=store_.depth(cache,renderW,renderH,true);
+    const auto outputScratch=store_.depth(cache,outputW,outputH,true);
     return history.history[0].valid() && history.history[1].valid() &&
            color.valid() && velocity.valid() && depth.valid() &&
            internalScratch.valid() && outputScratch.valid();
@@ -1072,14 +813,14 @@ bool Prisma::preflightMacroRaster(const macro::RasterSamplingPlan& plan) {
        std::find(hdrFailedSizes_.begin(),hdrFailedSizes_.end(),
            std::pair<int,int>{int(plan.renderWidth),int(plan.renderHeight)})!=hdrFailedSizes_.end()||
        !program(kMacroBoxResolve).valid()||!composite(0).valid())return false;
-    Sized& cache=sized(int(plan.renderWidth),int(plan.renderHeight));
+    const Size cache=store_.size(int(plan.renderWidth),int(plan.renderHeight));
     const bool previousHdr=hdrFrame_;
     hdrFrame_=true;
     const auto scene=target(cache,kScene,int(plan.renderWidth),int(plan.renderHeight)).tex;
     const auto resolved=target(cache,kMacroRasterColor,int(plan.outputWidth),int(plan.outputHeight)).tex;
     hdrFrame_=previousHdr;
-    const auto depth=depthFor(cache,int(plan.renderWidth),int(plan.renderHeight));
-    const auto scratch=depthFor(cache,int(plan.outputWidth),int(plan.outputHeight),true);
+    const auto depth=store_.depth(cache,int(plan.renderWidth),int(plan.renderHeight));
+    const auto scratch=store_.depth(cache,int(plan.outputWidth),int(plan.outputHeight),true);
     const auto exact=[&](gfx::TextureHandle handle,uint32_t w,uint32_t h,gfx::PixelFormat format){
         gfx::TextureInfo info{};
         return handle.valid()&&dev_->textureInfo(handle,info)&&
@@ -1531,74 +1272,11 @@ bool Prisma::active() const {
         (hdrRequested() || settings_.anyActive(quality_) || underwater_.blend>0.001f);
 }
 
-Prisma::Sized& Prisma::sized(int w, int h) {
-    ++frame_; // ONLY LRU ordering, NEVER a proxy for GPU completion
-    if (dev_) collectCompletedSizes(dev_->gpuCompletedFence());
-    for (auto& s : sizes_)
-        if (s.w == w && s.h == h) {
-            s.lastUse = frame_;
-            return s;
-        }
-    if (sizes_.size() >= 3) {
-        auto it = std::min_element(sizes_.begin(), sizes_.end(),
-            [](const Sized& a, const Sized& b) {
-                return a.lastUse < b.lastUse;
-            });
-        // Save the complete viewport context, including its graph pool.
-        // A fence for the CURRENT GPU frame safely covers this older view's
-        // last use on the same graphics queue; no token means quarantine.
-        RetiredSized retired;
-        retired.resources = std::move(*it);
-        retired.lastSubmittedFence = dev_ ? dev_->gpuSubmissionFence() : 0;
-        retiredSizes_.push_back(std::move(retired));
-        sizes_.erase(it);
-    }
-    sizes_.reserve(3);
-    sizes_.emplace_back();
-    Sized& s = sizes_.back();
-    s.w = w; s.h = h; s.lastUse = frame_;
-    return s;
-}
-
-Prisma::Target& Prisma::target(Sized& s, int role, int w, int h,bool compactReceiver) {
-    w = std::max(w, 1); h = std::max(h, 1);
-    Target& t = s.targets[role];
-    const auto format = role==kMacroReceiverMetadata?
-        (compactReceiver?gfx::PixelFormat::RGBA16F:gfx::PixelFormat::RGBA32F):
+Prisma::Target Prisma::target(Size s, int role, int w, int h, bool compactReceiver) {
+    const bool receiver = role == kMacroReceiverMetadata;
+    const auto format = receiver ? (compactReceiver ? gfx::PixelFormat::RGBA16F : gfx::PixelFormat::RGBA32F) :
         hdrFrame_ ? gfx::PixelFormat::RGBA16F : gfx::PixelFormat::RGBA8;
-    if (t.tex.valid() && t.w == w && t.h == h && t.format == format) return t;
-    if(role==kScene){
-        auto it=s.targets.find(kLiveAlternateScene);
-        if(it!=s.targets.end()&&it->second.tex.valid()&&it->second.w==w&&it->second.h==h&&it->second.format==format){
-            std::swap(t,it->second);return t;
-        }
-    }
-    retireTarget(t.tex); // HDR/size switches can overlap previous GPU frames
-    gfx::TextureDesc td;
-    td.width = w; td.height = h;
-    td.renderTarget = true;
-    td.filter = role == kMotionVelocity || role == kMacroReceiverMetadata ?
-        gfx::Filter::Nearest : gfx::Filter::Linear;
-    td.label = role==kMacroReceiverMetadata?"MACRO current receiver metadata":"postfx target";
-    td.format = format; t.format = format;
-    t.macroStorageAttempted=false;t.macroStorage=false;
-    t.tex = dev_->createTexture(td);
-    t.w = w; t.h = h;
-    return t;
-}
-
-gfx::TextureHandle Prisma::depthFor(Sized& s, int w, int h, bool scratch) {
-    const uint64_t key = (uint64_t(uint32_t(w)) << 32) | uint32_t(h) |
-                         (scratch ? (uint64_t(1) << 63) : 0);
-    auto it = s.depths.find(key);
-    if (it != s.depths.end()) return it->second;
-    gfx::TextureDesc td;
-    td.width = w; td.height = h;
-    td.format = gfx::PixelFormat::Depth;
-    td.renderTarget = true;
-    td.filter = gfx::Filter::Nearest;
-    td.label = "postfx depth";
-    return s.depths[key] = dev_->createTexture(td);
+    return store_.target(s, role, w, h, format, role != kMotionVelocity && !receiver, receiver ? "MACRO current receiver metadata" : "postfx target");
 }
 
 gfx::TextureHandle Prisma::macroVirtualTrianglePage(const std::shared_ptr<const macro::SurfaceRayTrianglePatch>& proof,
@@ -1938,7 +1616,7 @@ bool Prisma::spatialUpscaleActive() const {
            int(quality_) >= int(e->minQuality) && e->get("renderScale") < 0.999f;
 }
 
-Prisma::Target Prisma::ldrTarget(Sized& s, int role, int w, int h) {
+Prisma::Target Prisma::ldrTarget(Size s, int role, int w, int h) {
     // Post-composite chain (SMAA, FSR) is display-referred RGBA8 even in HDR frames.
     const bool hdr = hdrFrame_;
     hdrFrame_ = false;
@@ -2109,9 +1787,9 @@ macro::TemporalReceiverTargets Prisma::macroReceiverReplayTargets(int w,int h,gf
        !macro::temporalReceiverBudget(w,h,1)||!dev_->gpuSubmissionFence())return {};
     // Reuse the current size owner's cache and existing scratch depth.
     // No second temporal history or unbounded per-camera allocations.
-    for(auto& cache:sizes_)if(cache.w==w&&cache.h==h){
+    if(const Size cache=store_.known(w,h)){
         macro::TemporalReceiverTargets t{target(cache,kMacroReceiverMetadata,w,h).tex,
-            depthFor(cache,w,h,true),nativeDepth,w,h,viewId_,
+            store_.depth(cache,w,h,true),nativeDepth,w,h,viewId_,
             dev_->gpuSubmissionFence(),dev_->frameSerial()};
         if(macro::validTemporalReceiverTargets(*dev_,t,nativeDepth,w,h))return t;
         return {};
@@ -2124,7 +1802,7 @@ macro::TemporalReceiverTargets Prisma::macroReceiverNativeTargets(int w,int h,gf
        !macro::temporalReceiverBudget(w,h,1)||!dev_->gpuSubmissionFence())return {};
     // Same size-cache role as raw replay, not an additional resident
     // current texture. A format switch uses the existing fence retirement.
-    for(auto& cache:sizes_)if(cache.w==w&&cache.h==h){
+    if(const Size cache=store_.known(w,h)){
         macro::TemporalReceiverTargets t{target(cache,kMacroReceiverMetadata,w,h,true).tex,
             {},nativeDepth,w,h,viewId_,dev_->gpuSubmissionFence(),dev_->frameSerial(),true};
         if(macro::validTemporalReceiverTargets(*dev_,t,nativeDepth,w,h))return t;
@@ -2149,10 +1827,10 @@ gfx::PassDesc Prisma::scenePass(const gfx::PassDesc& out, int w, int h) {
     hdrFailed_ = std::find(hdrFailedSizes_.begin(), hdrFailedSizes_.end(),
                            std::pair<int,int>{w, h}) != hdrFailedSizes_.end();
     hdrFrame_ = hdrRequested();
-    Sized& s = sized(w, h);
+    const Size s = store_.size(w, h);
     gfx::PassDesc p = out;
     p.colorTarget = target(s, kScene, w, h).tex;
-    p.depthTarget = depthFor(s, w, h);
+    p.depthTarget = store_.depth(s, w, h);
     sceneDepthForMotion_ = p.depthTarget;
     sceneReady_ = p.colorTarget.valid() && p.depthTarget.valid();
     if (!sceneReady_ && hdrFrame_) {
@@ -2169,20 +1847,10 @@ gfx::PassDesc Prisma::scenePass(const gfx::PassDesc& out, int w, int h) {
     // the original HDR target and never forces the LDR fallback.
     if(requestMacroTiles&&hdrFrame_&&!macroRasterSamplingActive()&&dev_&&
        dev_->supportsStorageTexture(gfx::PixelFormat::RGBA16F,gfx::TextureDimension::Texture2D)){
-        auto& scene=target(s,kScene,w,h);
-        if(!scene.macroStorageAttempted){
-            scene.macroStorageAttempted=true;
-            gfx::TextureDesc td;
-            td.width=w;td.height=h;td.format=gfx::PixelFormat::RGBA16F;
-            td.renderTarget=true;td.storage=true;td.filter=gfx::Filter::Linear;
-            td.label="postfx native HDR MACRO storage scene";
-            const auto upgraded=dev_->createTexture(td);
-            if(upgraded.valid()){
-                retireTarget(scene.tex);scene.tex=upgraded;scene.macroStorage=true;
-            }
-        }
+        auto scene=target(s,kScene,w,h);
+        const bool storage=store_.giveStorage(s,scene);
         p.colorTarget=scene.tex;
-        if(scene.macroStorage)macroTileCompositionTarget_=scene.tex;
+        if(storage)macroTileCompositionTarget_=scene.tex;
     }
     // Track the last successfully allocated post scene pass for this view.
     // Several view IDs may point to the same size-owned render-target cache.
@@ -2202,211 +1870,71 @@ gfx::PassDesc Prisma::scenePass(const gfx::PassDesc& out, int w, int h) {
     return p;
 }
 
-void Prisma::draw(Sized& s, const Target& dst, gfx::PipelineHandle pipe, const void* u, size_t size,
+namespace {
+struct Door : gfx::DeviceDoor {
+    explicit Door(gfx::Device* d) : DeviceDoor(*d) {}
+    operator void*() { return door(); }
+};
+Picture given(const PrismaTarget& t) { return {int32_t(t.tex.id), t.w, t.h}; }
+} // namespace
+
+void Prisma::draw(Size s, const Target& dst, gfx::PipelineHandle pipe, const void* u, size_t size,
                   std::initializer_list<std::pair<int, gfx::TextureHandle>> tex,
                   std::span<const gfx::TextureHandle> graphImages) {
-    if (!dst.tex.valid() || !pipe.valid()) return; // never redirect a failed effect to the screen
-    gfx::PassDesc p;
-    p.colorTarget = dst.tex;
-    p.depthTarget = depthFor(s, dst.w, dst.h, true);
-    p.clearColor[0] = p.clearColor[1] = p.clearColor[2] = 0; p.clearColor[3] = 1;
-    dev_->beginPass(p);
-    dev_->setViewport({0, 0, dst.w, dst.h});
-    dev_->setPipeline(pipe);
-    dev_->setVertexBuffer(triangle_);
-    dev_->setUniforms(0, u, size);
-    for (auto& [slot, t] : tex) dev_->setTexture(slot, t);
-    for (size_t i = 0; i < graphImages.size(); ++i) dev_->setTexture(5 + int(i), graphImages[i]);
-    dev_->draw(3);
-    dev_->endPass();
-    ++stats_.passes;
+    std::vector<int32_t> textures;
+    for (const auto& [slot, t] : tex) textures.insert(textures.end(), {slot, int32_t(t.id)});
+    for (size_t i = 0; i < graphImages.size(); ++i) textures.insert(textures.end(), {5 + int(i), int32_t(graphImages[i].id)});
+    const auto rows = store_.rows();
+    stats_.passes = nemi_fdg_post_pass(Door(dev_), {rows.data(), int64_t(rows.size())}, {s, int32_t(triangle_.id), stats_.passes, hdrFrame_}, given(dst), int32_t(pipe.id),
+                                       {static_cast<float*>(const_cast<void*>(u)), int64_t(size / 4)}, {textures.data(), int64_t(textures.size())});
 }
 
-gfx::TextureHandle Prisma::runSteps(Sized& set, const Target& source, std::span<const PrismaStep> steps, const float (*numbers)[20], int result,
-                                    bool graph, bool cached, bool pooled) {
-    const auto isDown = [](int role) { return role >= kBloomDown && role < kBloomUp; };
-    const auto uniforms = [&](size_t i, gfx::Device& gpu) {
-        // The blocks of the shaders: Space of post.fdg, the meter with its region, or three rows.
-        const int program = steps[i].program;
-        if (program == kFlareGhost || program == kHistogram || program == kHistogramResolve) {
-            ExtraU wide{};
-            std::memcpy(&wide, numbers[i], sizeof numbers[i]);
-            gpu.setUniforms(0, &wide, sizeof wide);
-        } else gpu.setUniforms(0, numbers[i], (program == kExposureLog ? 20 : 12) * sizeof(float));
-    };
-    const auto have = [&](int role) {
-        if (role == PrismaStep::kSource) return source.tex;
-        const auto it = set.targets.find(role);
-        return it == set.targets.end() ? gfx::TextureHandle{} : it->second.tex;
-    };
-    if (graph && source.tex.valid()) {
-        const PrismaGraphFormat format = hdrFrame_ ? PrismaGraphFormat::RGBA16F : PrismaGraphFormat::RGBA8;
-        PrismaRenderGraph own;
-        PrismaGraphPlan ownPlan;
-        const PrismaRenderGraph* passes = &own;
-        const PrismaGraphPlan* plan = &ownPlan;
-        struct Ids { PrismaGraphId a, b, to; };
-        std::vector<Ids> ids(steps.size());
-        PrismaGraphId output = 0;
-        bool ready = true;
-        if (cached) {
-            // Compiled again only if the size, HDR or the levels change.
-            std::vector<PrismaBloomMip> mips;
-            for (const auto& step : steps)
-                if (isDown(step.to)) mips.push_back({uint32_t(step.width), uint32_t(step.height)});
-            auto& cache = set.bloomGraph;
-            ready = cache.configure(uint32_t(source.w), uint32_t(source.h), format, mips, pooled) && cache.operations().size() == steps.size();
-            if (ready) {
-                passes = &cache.graph(), plan = &cache.plan(), output = cache.outputId();
-                for (size_t i = 0; i < steps.size(); ++i) ids[i] = {cache.operations()[i].input0, cache.operations()[i].input1, cache.operations()[i].output};
-            }
-        } else {
-            std::map<int, PrismaGraphId> latest; // a target written twice is two resources of the graph
-            latest[PrismaStep::kSource] = own.addResource({"source", format, uint32_t(source.w), uint32_t(source.h), true});
-            for (size_t i = 0; i < steps.size(); ++i) {
-                const auto& step = steps[i];
-                const std::string name = std::to_string(i);
-                ids[i].a = latest[step.a];
-                ids[i].b = step.b == PrismaStep::kNone ? kInvalidPrismaGraphId : latest[step.b];
-                ids[i].to = latest[step.to] = own.addResource({"step-" + name + "-output", format, uint32_t(step.width), uint32_t(step.height), true});
-                PrismaGraphPass pass;
-                pass.name = "step-" + name;
-                pass.reads = {ids[i].a};
-                if (step.b != PrismaStep::kNone) pass.reads.push_back(ids[i].b);
-                pass.writes = {ids[i].to};
-                own.addPass(std::move(pass));
-            }
-            output = latest[result];
-            ownPlan = own.compile();
-        }
-        ready = ready && plan->valid;
-        std::vector<gfx::TextureHandle> handles(passes->resources().size()), depths;
-        if (ready) {
-            handles[0] = source.tex;
-            for (size_t i = 0; i < steps.size(); ++i) {
-                const auto& step = steps[i];
-                if (!(pooled && isDown(step.to))) handles[ids[i].to] = target(set, step.to, step.width, step.height).tex;
-                depths.push_back(depthFor(set, step.width, step.height, true));
-                ready = ready && depths.back().valid();
-            }
-            for (size_t id = 0; id < handles.size(); ++id) ready = ready && (!passes->resources()[id].external || handles[id].valid());
-        }
-        if (ready) {
-            if (!set.graphExecutor) set.graphExecutor = std::make_unique<PrismaRhiExecutor>(*dev_);
-            const auto run = set.graphExecutor->execute(
-                *passes, *plan, handles,
-                [&](gfx::Device& gpu, PrismaGraphId id, const PrismaGraphDispatchView<gfx::TextureHandle>& view) {
-                    gpu.setViewport({0, 0, steps[id].width, steps[id].height});
-                    gpu.setPipeline(pipes_[steps[id].program]);
-                    gpu.setVertexBuffer(triangle_);
-                    uniforms(id, gpu);
-                    gpu.setTexture(0, view.resource(ids[id].a));
-                    if (ids[id].b != kInvalidPrismaGraphId) gpu.setTexture(1, view.resource(ids[id].b));
-                    gpu.draw(3);
-                    return true;
-                },
-                [](gfx::Device&, PrismaGraphId, const PrismaGraphDispatchView<gfx::TextureHandle>&) { return false; }, // only raster passes
-                {}, true, [&](PrismaGraphId id) { return depths[id]; });
-            stats_.passes += int(run.passes);
-            if (!run.success && error_.empty()) error_ = run.error;
-            if (run.success) return run.resources[output];
-            if (run.passes > 0) return {}; // never repeat a partially submitted graph
-        }
-    }
-    for (size_t i = 0; i < steps.size(); ++i) {
-        const auto& step = steps[i];
-        const Target to = target(set, step.to, step.width, step.height);
-        const auto depth = depthFor(set, to.w, to.h, true);
-        if (!to.tex.valid() || !pipes_[step.program].valid()) continue; // never redirect a failed effect to the screen
-        gfx::PassDesc p;
-        p.colorTarget = to.tex;
-        p.depthTarget = depth;
-        p.clearColor[0] = p.clearColor[1] = p.clearColor[2] = 0; p.clearColor[3] = 1;
-        dev_->beginPass(p);
-        dev_->setViewport({0, 0, to.w, to.h});
-        dev_->setPipeline(pipes_[step.program]);
-        dev_->setVertexBuffer(triangle_);
-        uniforms(i, *dev_);
-        dev_->setTexture(0, have(step.a));
-        if (step.b != PrismaStep::kNone) dev_->setTexture(1, have(step.b));
-        dev_->draw(3);
-        dev_->endPass();
-        ++stats_.passes;
-    }
-    return have(result);
+gfx::TextureHandle Prisma::runSteps(Size set, const Target& source, std::span<const PrismaStep> steps, const float (*numbers)[20], int result,
+                                    bool graph, bool pooled) {
+    const auto rows = store_.rows();
+    int32_t drawn[2] = {};
+    const fledge::detail::ThreadMemory memory;
+    const auto wrong = nemi_fdg_post_run_steps(
+        Door(dev_), {rows.data(), int64_t(rows.size())}, {reinterpret_cast<int32_t*>(pipes_), kProgCount}, {set, int32_t(triangle_.id), stats_.passes, hdrFrame_}, given(source),
+        {const_cast<int32_t*>(&steps[0].program), int64_t(steps.size() * 6)}, {const_cast<float*>(numbers[0]), int64_t(steps.size() * 20)}, result, !graph ? 0 : pooled ? 2 : 1, {drawn, 2});
+    stats_.passes = drawn[0];
+    if (error_.empty()) error_ = fledge::detail::text(wrong);
+    return {uint32_t(drawn[1])};
 }
 
-Prisma::Target Prisma::runCompositor(Sized& sized, Target scene, const PrismaCompositor& compositor,
-                                     const CameraInputs& cameraInputs, float flip, int& encoded) {
-    constexpr auto bound = PrismaCompositor::maxPasses;
-    std::array<Target, bound + PrismaCompositor::maxCameraInputs + 1> resources{};
-    std::array<gfx::PipelineHandle, bound> pipelines{};
-    std::array<std::array<gfx::TextureHandle,4>, bound> images{};
-    resources[0] = scene;
-    const auto& graph = compositor.graph();
-    const auto& plan = compositor.plan();
-    for (PrismaGraphId i = 1; i < graph.resources().size(); ++i) {
-        if (graph.resources()[i].external) {
-            const auto texture = cameraInputs[size_t(compositor.cameraInput(i))];
-            gfx::TextureInfo info{};
-            if (!texture.valid() || !dev_->textureInfo(texture, info) || info.width <= 0 || info.height <= 0 ||
-                (info.format != gfx::PixelFormat::RGBA16F && info.format != gfx::PixelFormat::RGBA8)) {
-                error_ = "PRISMA compositor missing camera input: " + graph.resources()[i].name;
-                return scene;
-            }
-            resources[i] = {texture, info.width, info.height, info.format};
-            continue;
-        }
-        const int div = int(compositor.divisor(i));
-        const int w = std::max(1, scene.w / div), h = std::max(1, scene.h / div);
-        resources[i] = target(sized, kCompositorSlot + plan.resources[i].slot, w, h);
-        if (!resources[i].tex.valid() || !depthFor(sized, w, h, true).valid()) {
-            error_ = "PRISMA compositor could not allocate its attachments";
-            return scene;
-        }
+Prisma::Target Prisma::runCompositor(Size size, Target scene, const PrismaCompositor& compositor, const CameraInputs& cameraInputs, float flip, int& encoded) {
+    struct Shaders { Prisma& prisma; const PrismaCompositor& c; } shaders{*this, compositor};
+    const auto program = [](void* x, int32_t pass) {
+        auto& [prisma, c] = *static_cast<Shaders*>(x);
+        const auto& cmd = c.commands()[size_t(pass)];
+        return int32_t(cmd.op == PrismaCompositorOp::ShaderGraph ? prisma.composite(0, &cmd.shader, &cmd.shaderKey).id : prisma.program(Prog(nemi_fdg_compositor_program(int(cmd.op)))).id);
+    };
+    const auto image = [](void* x, int32_t pass, int32_t place) {
+        auto& [prisma, c] = *static_cast<Shaders*>(x);
+        const auto& paths = c.commands()[size_t(pass)].textures;
+        if (size_t(place) >= paths.size()) return 0;
+        const auto t = prisma.graphTexture(paths[size_t(place)]);
+        const auto entry = prisma.graphTextures_.find(paths[size_t(place)]);
+        return entry == prisma.graphTextures_.end() || !entry->second.valid() ? -1 : int32_t(t.id);
+    };
+    float seconds = 0;
+    if (std::any_of(compositor.commands().begin(), compositor.commands().end(), [](const auto& c) { return c.op == PrismaCompositorOp::ShaderGraph; })) {
+        const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        if (graphEpoch_ < 0) graphEpoch_ = now;
+        seconds = float(now - graphEpoch_);
     }
-    using Op = PrismaCompositorOp;
-    for (const auto id : plan.order) {
-        const auto& cmd = compositor.commands()[id];
-        const Op op = cmd.op;
-        if (op == Op::ShaderGraph) {
-            pipelines[id] = composite(0, &cmd.shader, &cmd.shaderKey);
-            if (!pipelines[id].valid()) return scene;
-            for (size_t i = 0; i < cmd.textures.size(); ++i) {
-                images[id][i] = graphTexture(cmd.textures[i]);
-                const auto entry = graphTextures_.find(cmd.textures[i]);
-                if (entry == graphTextures_.end() || !entry->second.valid()) return scene;
-            }
-            continue;
-        }
-        const Prog p = op == Op::Bright ? kPrefilter : op == Op::Downsample ? kDown :
-                       op == Op::Add ? kUp : kBlur;
-        pipelines[id] = program(p);
-        if (!pipelines[id].valid()) return scene;
-    }
-    for (const auto id : plan.order) {
-        const auto& pass = graph.passes()[id];
-        const auto& cmd = compositor.commands()[id];
-        const Target input = resources[pass.reads[0]], output = resources[pass.writes[0]];
-        SimpleU u{};
-        put(u.px, 1.f / input.w, 1.f / input.h, flip, 0);
-        put(u.p0, cmd.op == Op::BlurY ? 0.f : cmd.amount,
-            cmd.op == Op::BlurY ? cmd.amount : cmd.op == Op::Bright ? 0.5f : 0.f, 0, 0);
-        if (cmd.op == Op::ShaderGraph) {
-            PrismaComposeRows uniforms{};
-            put(uniforms.rows[0], 1.f / input.w, 1.f / input.h, flip, 0);
-            const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-            if (graphEpoch_ < 0) graphEpoch_ = now;
-            uniforms.rows[14][0] = float(now - graphEpoch_); // FRAME of post_frame.fdg
-            draw(sized, output, pipelines[id], uniforms.rows, sizeof uniforms.rows, {{0,input.tex}},
-                 {images[id].data(), cmd.textures.size()});
-        } else if (cmd.op == Op::Add)
-            draw(sized, output, pipelines[id], &u, sizeof u, {{0, input.tex}, {1, resources[pass.reads[1]].tex}});
-        else
-            draw(sized, output, pipelines[id], &u, sizeof u, {{0, input.tex}});
-        ++encoded;
-    }
-    return resources[compositor.output()];
+    const auto rows = store_.rows();
+    int32_t passes = stats_.passes;
+    const auto form = compositor.form();
+    const auto out = nemi_fdg_compositor_run(
+        Door(dev_), {rows.data(), int64_t(rows.size())}, {size, int32_t(triangle_.id), stats_.passes, hdrFrame_}, given(scene), {const_cast<int*>(form.data()), int64_t(form.size())},
+        {const_cast<float*>(compositor.amounts().data()), PrismaCompositor::maxPasses}, {reinterpret_cast<int32_t*>(const_cast<gfx::TextureHandle*>(cameraInputs.data())), int64_t(cameraInputs.size())},
+        flip, seconds, {&passes, 1}, {program, &shaders}, {image, &shaders});
+    stats_.passes = passes;
+    if (out.fault == 1) error_ = "PRISMA compositor missing camera input: " + compositor.pictures()[size_t(out.missing)].name;
+    else if (out.fault == 2) error_ = "PRISMA compositor could not allocate its attachments";
+    else if (!out.fault) encoded = int(compositor.commands().size());
+    return {{uint32_t(out.texture)}, out.width, out.height, scene.format};
 }
 
 void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame& f) {
@@ -2514,7 +2042,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     stats_.width=w;stats_.height=h;
     stats_.outputWidth=outW;stats_.outputHeight=outH;
     effectReport.outputWidth=outW;effectReport.outputHeight=outH;
-    Sized& set = sized(w, h);
+    const Size set = store_.size(w, h);
     Target scene = target(set, kScene, w, h);
     const float flip = dev.info().renderTargetFlipY ? 1.0f : 0.0f;
     const auto active = settings_.activeAt(quality_);
@@ -2523,7 +2051,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         for (auto* e : active) if (e->type == t) return e;
         return nullptr;
     };
-    const float seed = fixedSamplingSeed_?0.f:float(frame_ % 61) * 0.173f;
+    const float seed = fixedSamplingSeed_?0.f:float(store_.uses() % 61) * 0.173f;
 
     // Atmosphere contributes to the HDR scene before exposure, motion and temporal resolve.
     dev.setGpuPassLabel("post.sky");
@@ -2532,7 +2060,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         if(skyEpoch_<0)skyEpoch_=now;
         const Target skyTarget=target(set,kPhysicalSky,w,h);
         if(sky_.draw(dev,f,skySettings_,int(quality_),skyTime_>=0?skyTime_:now-skyEpoch_,
-                     scene.tex,depthFor(set,w,h),skyTarget.tex,depthFor(set,w,h,true),triangle_,
+                     scene.tex,store_.depth(set,w,h),skyTarget.tex,store_.depth(set,w,h,true),triangle_,
                      skyAdvection_?&skyDisplacement_:nullptr)) {
             scene=skyTarget;++stats_.passes;++stats_.effects;stats_.physicalSkyEncoded=true;
         } else if(!sky_.lastError().empty())error_=sky_.lastError();
@@ -2542,8 +2070,8 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         const double now=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
         if(fogEpoch_<0)fogEpoch_=now;
         const Target fogTarget=target(set,kLocalFog,w,h);
-        if(fog_.draw(dev,f,fogSettings_,fogScene_,int(quality_),scene.tex,depthFor(set,w,h),
-                     fogTarget.tex,depthFor(set,w,h,true),triangle_,fogTime_>=0?fogTime_:now-fogEpoch_,&fogMask_)) {
+        if(fog_.draw(dev,f,fogSettings_,fogScene_,int(quality_),scene.tex,store_.depth(set,w,h),
+                     fogTarget.tex,store_.depth(set,w,h,true),triangle_,fogTime_>=0?fogTime_:now-fogEpoch_,&fogMask_)) {
             scene=fogTarget;++stats_.passes;++stats_.effects;
         } else if(!fog_.lastError().empty())error_=fog_.lastError();
     }
@@ -2551,8 +2079,8 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     dev.setGpuPassLabel("post.weather");
     if(weather_.enabled&&hdrFrame_) {
         const Target weatherTarget=target(set,kWeather,w,h);
-        if(weatherVolumes_.draw(dev,f,weather_,int(quality_),scene.tex,depthFor(set,w,h),
-                                weatherTarget.tex,depthFor(set,w,h,true),triangle_)) {
+        if(weatherVolumes_.draw(dev,f,weather_,int(quality_),scene.tex,store_.depth(set,w,h),
+                                weatherTarget.tex,store_.depth(set,w,h,true),triangle_)) {
             scene=weatherTarget;++stats_.passes;++stats_.effects;stats_.weatherEncoded=true;
         } else if(!weatherVolumes_.lastError().empty())error_=weatherVolumes_.lastError();
     }
@@ -2561,7 +2089,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     // exposure/bloom/tonemap. PRISMA only schedules and validates the output.
     dev.setGpuPassLabel("post.spectra");
     if(contribution&&hdrFrame_){
-        const auto result=contribution(dev,f,scene.tex,depthFor(set,w,h));
+        const auto result=contribution(dev,f,scene.tex,store_.depth(set,w,h));
         gfx::TextureInfo info{};
         if(result.valid()&&result!=scene.tex&&dev.textureInfo(result,info)&&
            info.width==w&&info.height==h&&info.format==gfx::PixelFormat::RGBA16F){
@@ -2587,7 +2115,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     passView.quality = quality_, passView.flipped = flip > 0.5f, passView.orthographic = f.orthographic, passView.depthZeroToOne = dev.info().clipDepthZeroToOne;
     bool aoEncoded = false, ssrEncoded = false;
     {
-        const gfx::TextureHandle depthTex = depthFor(set, w, h);
+        const gfx::TextureHandle depthTex = store_.depth(set, w, h);
         if (const PrismaEffect* ao = find(PrismaType::AmbientOcclusion);
             ao && ao->get("intensity") > 0 && depthTex.valid() && scene.tex.valid() &&
             program(kAo).valid() && program(kAoApply).valid()) {
@@ -2607,7 +2135,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         // SSR uniforms (shared by the SSR composite and the RT hybrid SSR hit pass).
         // Rays start differently in each frame only when the canonical temporal resolve averages it
         // (thin bright objects then resolve to a smooth reflection); otherwise static.
-        const int ssrTurn = canonicalTemporalRequested() ? int(frame_ % 64) : 0;
+        const int ssrTurn = canonicalTemporalRequested() ? int(store_.uses() % 64) : 0;
         // ---- Ray-traced reflections (RtReflections.h): replaces SSR's composite when it runs (no double
         // count: in hybrid mode SSR only feeds the hit image), otherwise SSR runs exactly as before.
         if (const PrismaEffect* rte = find(PrismaType::RayTracedReflections); rte && rte->get("intensity") > 0) {
@@ -3099,7 +2627,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         // mip reduction: a partially encoded pyramid must not be sampled.
         for (int i = 0; valid && i < meter.count; ++i) {
             const auto& step = meter.steps[i];
-            valid = target(set, step.to, step.width, step.height).tex.valid() && depthFor(set, step.width, step.height).valid();
+            valid = target(set, step.to, step.width, step.height).tex.valid() && store_.depth(set, step.width, step.height).valid();
             if (valid) source = runSteps(set, scene, std::span(&step, 1), meter.numbers + i, step.to, false);
         }
         if (!valid) {
@@ -3130,7 +2658,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         const gfx::TextureHandle nextExposure = exposureView.history[nextIndex];
         const gfx::TextureHandle prevExposure = exposureView.history[exposureView.current];
         if (valid && nextExposure.valid() && prevExposure.valid() &&
-            depthFor(set, 1, 1).valid()) {
+            store_.depth(set, 1, 1).valid()) {
             const double timeNow =
                 std::chrono::duration<double>(std::chrono::steady_clock::now()
                     .time_since_epoch()).count();
@@ -3205,8 +2733,8 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         temporalEffect->get("historyWeight")>0;
     std::string dlssReason;
     const bool dlssWanted = !temporalRequested && dlssActive(&dlssReason);
-    const gfx::TextureHandle sceneDepth = depthFor(set,w,h);
-    const gfx::TextureHandle scratchDepth = depthFor(set,w,h,true);
+    const gfx::TextureHandle sceneDepth = store_.depth(set,w,h);
+    const gfx::TextureHandle scratchDepth = store_.depth(set,w,h,true);
     mat4 previousReceiverProjection=motionView.previousViewProj;
     bool mappedMacroMotion=false;
     if(temporalRequested&&previousValid){
@@ -3298,8 +2826,8 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             dof->get("intensity") > 0.0f && dofMaxBlur > 0.0f &&
             program(kDepthOfField).valid()) {
             const Target destination = target(set, kDof, w, h);
-            const auto sceneDepth = depthFor(set, w, h);
-            const auto scratchDepth = depthFor(set, w, h, true);
+            const auto sceneDepth = store_.depth(set, w, h);
+            const auto scratchDepth = store_.depth(set, w, h, true);
             if (sceneDepth.valid() && scratchDepth.valid() &&
                 destination.tex.valid() && src.tex.valid()) {
                 // Orthographic bounds may be signed (e.g. -200..1000);
@@ -3340,7 +2868,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         // Do not substitute a failed/invalid render target as the next
         // composite input. The previous scene remains the stable fallback.
         if (fxaaInput.tex.valid() && fxaaOutput.tex.valid() &&
-            depthFor(set, w, h).valid()) {
+            store_.depth(set, w, h).valid()) {
             // NEMI_PRISMA_GRAPH_FXAA=1: the same pass through the compiled graph.
             const PrismaStep step{kFxaa, kAa, w, h, PrismaStep::kSource, PrismaStep::kNone};
             float numbers[1][20] = {};
@@ -3367,7 +2895,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         fallbackJitter=it->second.currentJitterUv;
     bool temporalResolved=false;
     const gfx::TextureHandle outputDepth = temporalRequested
-        ? depthFor(set,outW,outH,true) : gfx::TextureHandle{};
+        ? store_.depth(set,outW,outH,true) : gfx::TextureHandle{};
     if (temporalRequested && src.tex.valid() && sceneDepth.valid() &&
         outputDepth.valid() && program(kTemporalResolve).valid()) {
         auto& history=temporalViews_[viewId_];
@@ -3703,7 +3231,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             // Borrow the existing size-owned DoF colour target and scratch
             // depth; the actual sampled scene depth is never attached.
             const Target destination=target(set,kDof,w,h);
-            const auto scratch=depthFor(set,w,h,true);
+            const auto scratch=store_.depth(set,w,h,true);
             gfx::TextureInfo depthInfo{};
             if(destination.tex.valid()&&destination.tex!=src.tex&&
                scratch.valid()&&scratch!=sceneDepth&&
@@ -3762,7 +3290,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                         td.filter=gfx::Filter::Nearest;td.label="MACRO per-view autofocus history";
                         handle=dev.createTexture(td);
                     }
-                    const auto meterDepth=depthFor(set,1,1,true);
+                    const auto meterDepth=store_.depth(set,1,1,true);
                     meterIndex=1-mv.current;
                     meterTime=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
                     const double elapsed=meterTime-mv.time;
@@ -3862,7 +3390,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             // Only the first pass goes through a graph.
             runSteps(set, src, steps.first(1), numbers, steps[0].to, true);
             added[group.which] = steps.size() > 1 ? runSteps(set, src, steps.subspan(1), numbers + 1, group.result, false) : target(set, steps[0].to, steps[0].width, steps[0].height).tex;
-        } else added[group.which] = runSteps(set, src, steps, numbers, group.result, graph, glow, glow && flagged("NEMI_PRISMA_GRAPH_BLOOM_POOL"));
+        } else added[group.which] = runSteps(set, src, steps, numbers, group.result, graph, glow && flagged("NEMI_PRISMA_GRAPH_BLOOM_POOL"));
     }
     const gfx::TextureHandle bloomTex = added[PrismaStepGroup::Bloom], flareTex = added[PrismaStepGroup::Flare], streakTex = added[PrismaStepGroup::Streaks],
                              haloTex = added[PrismaStepGroup::Halation], tiltTex = added[PrismaStepGroup::TiltShift], shaftTex = added[PrismaStepGroup::Shafts];
@@ -3950,7 +3478,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         if(hdrFrame_&&!temporalResolved&&!dlssResolved&&macroRasterCompatible()&&
            src.tex.valid()&&src.w==w&&src.h==h&&program(kMacroBoxResolve).valid()){
             const Target resolved=target(set,kMacroRasterColor,outW,outH);
-            const auto scratch=depthFor(set,outW,outH,true);
+            const auto scratch=store_.depth(set,outW,outH,true);
             if(resolved.tex.valid()&&resolved.tex!=src.tex&&scratch.valid()){
                 PrismaSpaceRows box={};
                 prismaScreenRows(box,PrismaScreenPass::Shrink,{nullptr,outW,outH,w,h,int(rasterPlan.samplesPerAxis),quality_,flip>0.5f});
@@ -4000,7 +3528,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     const auto* graphEffect = find(PrismaType::ShaderGraph);
     // Depth sampling is enabled only after the scene pass has ended.
     // ShaderGraph owns tex5+, so avoid conflicting with its inputs.
-    const auto depthTex=depthFor(set,w,h);
+    const auto depthTex=store_.depth(set,w,h);
     last.effects = active;
     if (const auto waves = shockwaves_.find(viewId_); waves != shockwaves_.end()) last.waves = waves->second;
     last.water = underwater_;
@@ -4129,7 +3657,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     gfx::PassDesc compositeOut = out;
     if (postStages > 0) {
         cur = nextLdr(compW, compH);
-        const auto postDepth = depthFor(set, compW, compH, true);
+        const auto postDepth = store_.depth(set, compW, compH, true);
         if (cur.tex.valid() && postDepth.valid()) {
             compositeOut.colorTarget = cur.tex;
             compositeOut.depthTarget = postDepth;

@@ -1,5 +1,5 @@
 // The order of the passes of a frame from what they read and write, and which pictures may share memory because they are never needed at
-// the same time (engine/render/PrismaRenderGraph.h).
+// the same time (frame_graph.fdg draws them).
 use graphs
 
 const MOST = 65535 // passes, pictures
@@ -180,4 +180,42 @@ test "a pass can not read what it writes, and nobody waits in a circle" {
 		ok(r) => { assert false }
 		err(e) => { assert e=="PRISMA graph: cycle detected in pass dependencies" }
 	}
+}
+
+test "graphs that make no sense" {
+	let p = FramePicture { format: 1, width: 8, height: 4, flags: SHARES }
+	var given = p
+	given.flags = OUTSIDE
+	var empty = given
+	empty.width = 0
+	assert _fails([p], ["x"], ["a", "b"], [0, 1, 0, 0, 0, 1, 0, 0]) // written twice
+	assert _fails([p], ["x"], ["a"], [1, 0, 0, 0]) // read, never written
+	assert _fails([p], ["x"], [], [])
+	assert _fails([], [], ["a", "b"], [0, 0, 1, 1, 0, 0, 1, 0]) // after each other
+	assert _fails([], [], ["a"], [0, 0, 1, 0])
+	assert _fails([], [], ["a"], [1, 0, 0, 65535])
+	assert _fails([given, given], ["x", "x"], [], [])
+	assert _fails([], [], ["a", "a"], [0, 0, 0, 0, 0, 0])
+	assert _fails([empty], ["x"], [], [])
+}
+
+fn _fails(pictures: [FramePicture], names, passes: [str], links: [int]) -> bool {
+	match plan(pictures, names, passes, links) {
+		ok(r) => { return false }
+		err(e) => { return e!="" }
+	}
+}
+
+test "history and pictures of their own share with nobody" {
+	let p = FramePicture { format: 1, width: 8, height: 4, flags: SHARES }
+	var given = p
+	given.flags = OUTSIDE
+	var history = p
+	history.flags = HISTORY|SHARES
+	var own = p
+	own.flags = 0
+	let r = plan([given, history, own, p, given], ["in", "history", "own", "later", "out"], ["a", "b", "c", "d"], [1, 1, 0, 0, 1, 1, 1, 0, 1, 2, 1, 1, 0, 2, 3, 1, 1, 0, 3, 4])?
+	assert len(r.slots)==3
+	let free = plan([], [], ["a", "b", "c"], [0, 0, 0, 0, 0, 0, 0, 0, 0])?
+	assert free.order[0]==0&&free.order[1]==1&&free.order[2]==2 // as they were added
 }

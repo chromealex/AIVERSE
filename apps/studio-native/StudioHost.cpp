@@ -41,6 +41,7 @@
 #include "apps/studio-native/StudioMarkupDraft.h"
 #include "apps/editor/core/SoundGenOps.h"
 #include "apps/editor/fledge/EditorOps.h"
+#include "apps/editor/fledge/Pictures.h"
 #include "apps/editor/fledge/StudioPanels.h"
 #include "apps/studio-native/StudioMarkupHistory.h"
 #if !defined(NDEBUG) && __has_include("StudioMarkupBuildIdentity.generated.h")
@@ -271,26 +272,13 @@ void appendBytes(void* context, void* data, int size) {
     auto* out = static_cast<std::string*>(context);
     out->append(static_cast<const char*>(data), size_t(size));
 }
-// Box-filtered downscale to fit maxSide (never upscales). RGBA8.
+Json panelRule(const char* name,const Json& params){return fledge::editorStep("panel_rules",name,params)["result"];}
+// A smaller picture of at most maxSide. RGBA8.
 std::vector<uint8_t> fitImage(const std::vector<uint8_t>& rgba, int w, int h, int maxSide, int& ow, int& oh) {
     const double k = std::min(1.0, double(maxSide) / double(std::max(w, h)));
     ow = std::max(1, int(w * k)); oh = std::max(1, int(h * k));
     if (ow == w && oh == h) return rgba;
-    std::vector<uint8_t> out(size_t(ow) * size_t(oh) * 4);
-    for (int y = 0; y < oh; ++y) {
-        const int y0 = int(int64_t(y) * h / oh), y1 = std::max(y0 + 1, int(int64_t(y + 1) * h / oh));
-        for (int x = 0; x < ow; ++x) {
-            const int x0 = int(int64_t(x) * w / ow), x1 = std::max(x0 + 1, int(int64_t(x + 1) * w / ow));
-            uint32_t sum[4] = {0, 0, 0, 0}, n = 0;
-            for (int sy = y0; sy < y1; ++sy) for (int sx = x0; sx < x1; ++sx, ++n) {
-                const uint8_t* p = &rgba[(size_t(sy) * size_t(w) + size_t(sx)) * 4];
-                for (int c = 0; c < 4; ++c) sum[c] += p[c];
-            }
-            uint8_t* q = &out[(size_t(y) * size_t(ow) + size_t(x)) * 4];
-            for (int c = 0; c < 4; ++c) q[c] = uint8_t(sum[c] / n);
-        }
-    }
-    return out;
+    return fledge::averagedPicture({rgba, w, h}, ow, oh, true);
 }
 std::string encodePng(const std::vector<uint8_t>& rgba, int w, int h) {
     std::string out;
@@ -4572,17 +4560,14 @@ Json StudioHost::viewportInput(const Json& input) {
            input.getStr("epoch")!=std::to_string(document.epoch) || input.getStr("revision")!=std::to_string(document.revision))
             throw std::runtime_error("Map changed. Reopen Scene overlays.");
         const auto& zones=session_->workspace().map.data.extra["erosionZones"];
-        const size_t count=zones.isArray()?zones.size():0;
-        if(input.has("index")){
-            const double index=input["index"].toDouble();
-            if(!input["index"].isNumber() || !std::isfinite(index) || index!=std::floor(index) || index< -2 || index>=double(count))
-                throw std::runtime_error("Unknown erosion zone");
-            erosionHighlight_=int(index);
+        Json asked=Json::object();asked.set("zones",zones);asked.set("params",input);
+        const Json picked=panelRule("erosion",asked);
+        if(picked.has("index")){
+            erosionHighlight_=int(picked.getInt("index"));
             erosionHighlightDocument_=document;
         }
-        Json result=Json::object(),names=Json::array();
-        for(size_t i=0;i<count;++i)names.push(Json::string(zones[i].getStr("id")));
-        result.set("zones",std::move(names));
+        Json result=Json::object();
+        result.set("zones",picked["zones"]);
         result.set("highlight",Json::number(int64_t(erosionHighlightDocument_ && *erosionHighlightDocument_==document?erosionHighlight_:-2)));
         return result;
     }
@@ -5054,20 +5039,11 @@ Json StudioHost::localPlayOperation(const std::string& method, const Json& param
             throw std::runtime_error("Pause a local saved-map session with unchanged source before reviewing changes");
         if(params.getStr("expectedProject")!=session_->workspace().project.dir)
             throw std::runtime_error("Play review project changed");
-        for(const char* flag:{"positions","amounts","removeDead"})
-            if(params[flag].type()!=Json::Type::Bool)throw std::runtime_error("Invalid play review options");
         const auto states=game_->mapEntityStates();
-        Json p=Json::object(),r=Json::object();
-        if(states.has("spawn")) {
-            if(!params.getBool("actorSpawn") || params.getBool("positions") ||
-               params.getBool("amounts") || params.getBool("removeDead"))
-                throw std::runtime_error("Choose only the local player spawn for an actor map");
-            p.set("actorSpawn",states["spawn"]);
-        } else if(params.getBool("actorSpawn")) {
-            throw std::runtime_error("Spawn review requires an actor map");
-        }
-        p.set("entities",states["entities"]);p.set("positions",params["positions"]);
-        p.set("amounts",params["amounts"]);p.set("removeDead",params["removeDead"]);p.set("dryRun",Json::fromBool(true));
+        Json asked=Json::object(),r=Json::object();
+        asked.set("params",params);asked.set("states",states);
+        Json p=panelRule("play_review",asked);
+        p.set("dryRun",Json::fromBool(true));
         r.set("id",Json::number(int64_t(0)));
         r.set("method",Json::string("studio.keepPlayChanges"));r.set("params",p);
         const auto preview=session_->dispatch(r);
@@ -7210,40 +7186,35 @@ void StudioHost::afterSessionReply(const Json& req, const Json& reply) {
         sendEvent("document.changed", "");
 }
 Json StudioHost::openInstalledPreviewPackage(const Json& params){
-    if(!*alive_||projectLoading_||!params.isObject()||!params["package"].isString()||
-       !params["expectedProject"].isString()||!params["maps"].isArray()||
-       params["picking"].type()!=Json::Type::Bool||params.size()!=4)
-        throw std::invalid_argument("Invalid installed preview request");
+    if(!*alive_||projectLoading_)throw std::invalid_argument("Invalid installed preview request");
     const auto& ws=session_->workspace();
     const auto project=ws.project.dir;
     const auto lifetime=ws.projectLifetime();
-    if(project.empty()||params.getStr("expectedProject")!=project)
-        throw std::invalid_argument("Installed preview project changed");
+    Json asked=Json::object();
+    asked.set("params",params);asked.set("project",Json::string(project));
+    asked.set("most",Json::number(int64_t(StudioPreviewPackageScopes::maxMaps)));
+    panelRule("package",asked);
     const auto& requested=params["maps"];
-    if(!requested.size()||requested.size()>StudioPreviewPackageScopes::maxMaps)
-        throw std::invalid_argument("Approve between one and 32 saved maps");
     StudioPreviewPackageScopes::Grant grant{params.getStr("package"),project,{},params.getBool("picking")};
     editor::PreviewMapReadScope reader(project);
-    std::string list;
     for(const auto& item:requested.items()){
         if(!item.isString())throw std::invalid_argument("Invalid approved map");
         const auto map=item.str();
         const auto rel=editor::PreviewMapReadScope::relative(map);
         if(rel.generic_string()!=map||!grant.maps.insert(map).second)
             throw std::invalid_argument("Duplicate or noncanonical approved map");
-        for(unsigned char c:map)if(c<32||c==127)throw std::invalid_argument("Invalid map name");
+        Json line=Json::object();line.set("map",item);panelRule("package_map",line);
         (void)reader.mapPath(map); // verify actual saved file before prompting
-        list+="\n  "+map;
     }
     const auto installed=editor::readInstalledStudioPreviewPackage(editor::studioInstalledPluginRoot(),grant.package);
     if(grant.picking&&!installed.picking)throw std::invalid_argument("Package does not declare picking capability");
     // No persistent authorization and no package-provided project/permission
     // grant. The native user confirmation binds the exact captured HTML bytes.
-    const auto description="Open installed SDK "+installed.id+" "+installed.version+
-        "\nProject: "+project+"\nRead-only saved maps:"+list+
-        "\nPicking / Inspector: "+(grant.picking?"allowed":"denied")+
-        "\nHTML SHA-256: "+installed.bodyDigest+
-        "\nOpen only if you trust this installation. The package can read the approved rendered maps. No authored edits.";
+    Json facts=Json::object();
+    facts.set("id",Json::string(installed.id));facts.set("version",Json::string(installed.version));
+    facts.set("project",Json::string(project));facts.set("maps",requested);
+    facts.set("picking",Json::fromBool(grant.picking));facts.set("digest",Json::string(installed.bodyDigest));
+    const auto description=panelRule("package_question",facts).str();
     Json out=Json::object();
     if(!platform_.confirmDiscardChanges("Allow installed SDK preview?",description,"Open Preview")){
         out.set("opened",Json::fromBool(false));return out;

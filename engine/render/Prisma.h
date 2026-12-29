@@ -30,10 +30,7 @@
 #include "WeatherVolumes.h"
 #include "PostFxData.h" // legacy aliases used by existing clients and editor
 #include "PrismaVolumes.h"
-#include "PrismaRenderGraph.h" // GPU-free post-pass graph planner; executor follows later
-#include "PrismaBloomGraph.h" // persistent compiled Bloom topology per viewport
-#include "PrismaRhiExecutor.h" // opt-in per-view graph GPU context
-#include "PrismaGpuRetirement.h"
+#include "PrismaStore.h"
 #include "PrismaAdaptiveResolution.h"
 #include "MacroRasterSampling.h"
 #include "MacroSurfaceRayPlanarSchedule.h"
@@ -241,7 +238,7 @@ public:
     // For hosts that can guarantee a truly idle GPU: drain quarantined
     // prior viewport-size render targets (never infer idle from CPU frames).
     void releaseRetiredSizesAfterGpuIdle();
-    size_t pendingRetiredSizes() const { return retiredSizes_.size(); }
+    size_t pendingRetiredSizes() const { return size_t(store_.waiting().retiredSizes); }
     // Close a presentation view without touching size-shared scene targets.
     // Exposure history is owned per view; borrowed velocity/reactive handles
     // are not destroyed. The current GPU submission fences owned textures.
@@ -683,26 +680,13 @@ public:
     const std::string& lastError() const { return error_; }
 
 private:
-    struct Target { gfx::TextureHandle tex; int w = 0, h = 0; gfx::PixelFormat format = gfx::PixelFormat::RGBA8;
-        bool macroStorageAttempted=false,macroStorage=false;
-    };
-    struct Sized {                         // targets for one output size (editor: Scene + Game views)
-        int w = 0, h = 0;
-        uint64_t lastUse = 0;
-        std::map<int, Target> targets;     // by role
-        std::map<uint64_t, gfx::TextureHandle> depths;   // Metal: every pass has a depth attachment, shared per size
-        PrismaBloomGraphCache bloomGraph; // invalidates on size, mip count or HDR format changes
-        std::unique_ptr<PrismaRhiExecutor> graphExecutor; // size-shared graph cache, NOT view-owned
-    };
-    // Runs steps of post_chain.fdg. With `graph` they go through a render graph (opt-in, the same picture); `cached` keeps the plan of the
-    // glow, whose way down may then live in the pool of the graph. The target with the result, which may be of that pool.
-    gfx::TextureHandle runSteps(Sized&, const Target& source, std::span<const PrismaStep> steps, const float (*numbers)[20], int result,
-                                bool graph, bool cached = false, bool pooled = false);
-    Target runCompositor(Sized&, Target scene, const PrismaCompositor&, const CameraInputs&, float flip, int& encoded);
-    struct RetiredSized {
-        Sized resources;
-        uint64_t lastSubmittedFence = 0; // 0 = no backend proof, await GPU idle
-    };
+    using Target = PrismaTarget;
+    using Size = PrismaStore::Size;
+    // Draws steps of post_chain.fdg. With `graph` they go through a graph of the frame (opt-in, the same picture), whose pool may have the way
+    // down of the glow. The target with the result.
+    gfx::TextureHandle runSteps(Size, const Target& source, std::span<const PrismaStep> steps, const float (*numbers)[20], int result, bool graph,
+                                bool pooled = false);
+    Target runCompositor(Size, Target scene, const PrismaCompositor&, const CameraInputs&, float flip, int& encoded);
     struct ExposureView {
         gfx::TextureHandle history[2];
         int current = 0;
@@ -758,14 +742,11 @@ private:
     };
     bool dlssActive(std::string* reason = nullptr) const;
     bool spatialUpscaleActive() const;
-    Target ldrTarget(Sized& s, int role, int w, int h);
+    Target ldrTarget(Size s, int role, int w, int h);
     gfx::TextureHandle imageTexture(const std::string& path);
     bool smaaTextures();
 
-    Target& target(Sized& s, int role, int w, int h,bool compactReceiver=false);
-    gfx::TextureHandle depthFor(Sized& s, int w, int h, bool scratch = false);
-    Sized& sized(int w, int h);
-    void destroySized(Sized& s);
+    Target target(Size s, int role, int w, int h,bool compactReceiver=false);
     bool preflightUpscale(int outputW, int outputH, int renderW, int renderH);
     bool preflightMacroRaster(const macro::RasterSamplingPlan& plan);
     bool macroRasterCompatible() const;
@@ -779,7 +760,7 @@ private:
     // graphKey: optional precomputed graph->dump(-1) (one dump per frame).
     gfx::PipelineHandle composite(uint32_t mask, const Json* graph = nullptr,
                                   const std::string* graphKey = nullptr);
-    void draw(Sized& s, const Target& dst, gfx::PipelineHandle pipe, const void* u, size_t size,
+    void draw(Size s, const Target& dst, gfx::PipelineHandle pipe, const void* u, size_t size,
               std::initializer_list<std::pair<int, gfx::TextureHandle>> tex,
               std::span<const gfx::TextureHandle> graphImages = {});
     const Lut* lut(const std::string& path);
@@ -894,10 +875,7 @@ private:
         uint64_t lastUseFence=0;
     };
     std::array<MacroVirtualTrianglePage,8> macroVirtualTrianglePages_{};
-    std::vector<Sized> sizes_;
-    std::vector<RetiredSized> retiredSizes_; // retains GPU resources until verified safe
-    PrismaGpuRetirementQueue<gfx::TextureHandle> retiredTargets_;
-    std::vector<gfx::TextureHandle> unfencedTargets_;
+    PrismaStore store_;
     // Temporal state is keyed by view identity, NOT by render target size.
     std::map<uint64_t, ExposureView> exposureViews_;
     std::map<uint64_t, bool> viewExposureFreeze_;
@@ -964,7 +942,6 @@ private:
     std::map<std::string,std::vector<std::string>> graphPaths_;
     gfx::TextureHandle graphTexture(const std::string& path);
     double graphEpoch_ = -1;
-    uint64_t frame_ = 0;
     bool fixedSamplingSeed_=false;
     PrismaStats stats_;
     std::string error_;

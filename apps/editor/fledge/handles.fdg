@@ -935,6 +935,9 @@ fn peer_lines(eye, at: vec3) -> [PeerLine] {
 	return out
 }
 
+// A step of moves, turns or sizes that a person typed; a wrong one changes nothing.
+fn snap_step(was, asked, least, most: f32) -> f32 = asked>0.0&&asked-asked==0.0 ? min(max(asked, least), most) : was
+
 // Is a box beside the picture? `m` as in HandleView; `margin`: how much more than the picture counts as seen.
 fn box_beside(m: [f32], center, half: vec3, margin, distance: f32) -> bool {
 	for axis in 0..3 {

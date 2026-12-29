@@ -3,6 +3,7 @@
 // no VSM shading or caster completeness is inferred from visible receivers.
 #pragma once
 #include "SunShadowProjection.h"
+#include "ShadowPageCards.h"
 #include "shaders/generated/page_views.h"
 #include "engine/gfx/VirtualTextureFeedbackPass.h"
 #include <algorithm>
@@ -199,22 +200,9 @@ public:
         if(!pass_.initialize(d,width_,height_,cfg,prefetch,8,true))return false;
         const SunVsmReceiverProgram program=own?*own:
             SunVsmReceiverProgram{page_views::sun::kVertex,page_views::sun::kFragment,page_views::sun::kMetal};
-        gfx::ShaderDesc s;s.glslVertex=program.vertex;
-        s.glslFragment=program.fragment;s.msl=program.metal;s.textureSlots=1;s.uniformSlots=1;
-        s.requireLinkedProgram=true;s.label="sun VSM receiver feedback";
-        shader_=d.createShader(s);
-        if(!shader_.valid())return false;
-        auto p=gfx::virtualTextureFeedbackPipelineDesc(shader_,true);
-        p.depthTest=p.depthWrite=false;p.cull=gfx::CullMode::None;
-        p.attrs[0]={0,gfx::VertexFormat::Float2,0};p.attrCount=1;p.stride=2*sizeof(float);
-        pipe_=d.createPipeline(p);
-        if(!pipe_.valid())return false;
-        constexpr float vertices[]={-1,-1,3,-1,-1,3};
-        constexpr uint16_t indices[]={0,1,2};
-        vb_=d.createBuffer({gfx::BufferType::Vertex,gfx::Usage::Immutable,sizeof(vertices),vertices});
-        ib_=d.createBuffer({gfx::BufferType::Index,gfx::Usage::Immutable,sizeof(indices),indices});
+        if(!card_.make(d,program.vertex,program.fragment,program.metal,"sun VSM receiver feedback"))return false;
         regions_.reserve(kSunVsmMaxRequests);requests_.reserve(kSunVsmMaxRequests);
-        ready_=vb_.valid()&&ib_.valid();return ready_;
+        ready_=true;return ready_;
     }
     // At the start of the selected primary render. Keep previous visibility
     // only while its captured coordinate epoch remains valid; always decode
@@ -305,11 +293,7 @@ private:
         SunVsmFeedbackUniforms uniforms;
         if(!make(info,w,h,phase,uniforms))return false;
         if(!pass_.renderAndCapture([&](gfx::Device& gpu){
-            gpu.setViewport({0,0,w,h});gpu.setScissor({0,0,w,h});
-            if(!gpu.setPipelineChecked(pipe_))return false;
-            gpu.setVertexBuffer(vb_);gpu.setIndexBuffer(ib_);
-            gpu.setTexture(0,depth);gpu.setUniforms(0,&uniforms,sizeof(uniforms));
-            return gpu.drawIndexedChecked(3,0,0,1,true)&&gpu.gpuHealthy();
+            return card_.ask(gpu,depth,w,h,&uniforms,sizeof uniforms);
         }))return false;
         capturedFrame_=frame_;stats_.capturedFence=fence;stats_.pending=true;
         stats_.samplePhase=phase;if(w<info.width||h<info.height)nextPhase_=(phase+1u)&3u;
@@ -337,13 +321,10 @@ public:
     void releaseAfterIdle(){
         if(gpu_){
             pass_.shutdown();
-            if(pipe_.valid())gpu_->destroyPipeline(pipe_);
-            if(shader_.valid())gpu_->destroyShader(shader_);
-            if(vb_.valid())gpu_->destroyBuffer(vb_);
-            if(ib_.valid())gpu_->destroyBuffer(ib_);
+            card_.drop(*gpu_);
             if(budget_&&charged_)budget_->retire(charged_,0);
         }
-        gpu_=nullptr;budget_.reset();charged_=0;pipe_={};shader_={};vb_={};ib_={};
+        gpu_=nullptr;budget_.reset();charged_=0;
         tracker_.invalidate();frame_={};capturedFrame_={};consumedFrame_={};
         regions_.clear();requests_.clear();scratch_={};stats_={};nextPhase_=0;ready_=attempted_=false;
     }
@@ -352,9 +333,7 @@ private:
     std::shared_ptr<gfx::GpuAllocationBudget> budget_;
     size_t charged_=0;
     gfx::VirtualTextureFeedbackPass pass_;
-    gfx::ShaderHandle shader_;
-    gfx::PipelineHandle pipe_;
-    gfx::BufferHandle vb_,ib_;
+    ShadowAskCard card_;
     SunVsmProjectionTracker tracker_;
     SunVsmFrame frame_,capturedFrame_,consumedFrame_;
     std::vector<gfx::VirtualTextureVisibleRegion> regions_;

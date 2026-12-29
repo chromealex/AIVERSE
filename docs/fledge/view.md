@@ -653,6 +653,9 @@ but still go on. Particles of a graph that are made again no longer start with t
   refuses a shader at the start gets the others back; an effect that was called for and replaced by one with fewer calls before it started is left
   out (that read past the end of a list). More than 5,000 random scenarios, no other difference, 1.1 times the time (to do).
 
+- `fx_cues.fdg` starts effects for ticks of the game and for what they hang on (`SpectraCueScheduler.h`, `CueScheduler.cpp`): each tick once, budgets of a
+  tick, a picture and what lasts, what goes when the game goes back in time. C++ keeps the names. 4,500 random scenarios: no difference.
+
 Memory: the objects above answer in rounds that free what an operation makes (docs/fledge-in-engine.md, "Objects"). Until stage 40 they did not: a
 question to C++ went through a function value, and an object of the graph particles or of the pool grew with each frame. Now questions go through
 `engine/fledge/AskDoor.h`, and the process has the same size after 12,000 frames of the pool and 5,000 pictures of the particle system.
