@@ -279,7 +279,7 @@ nemibuild --project ~/NemiGames/dune2 --target macos
   `title`）。`templates/` 中的每个原型都有自己的皮肤。竖屏布局（`@media (orientation: portrait)`）在引擎主题中；在 PC 上用
   `--size 540x960` 检查。
 - 文档中的文本写成键 `@menu.play`：加载文档时从 `engine/assets/lang`（以及游戏的 `lang/`）取翻译；在菜单中切换语言会重新加载文档。
-- 屏幕键盘（`engine/ui/UiKeyboard.*`）：基于 RmlUi 实现，在触屏设备上输入框获得焦点时弹出（PC 上用 `NEMI_OSK=1`）。布局（en、ru、
+- 屏幕键盘（`engine/fledge/ui_keyboard.fdg`）：基于 RmlUi 实现，在触屏设备上输入框获得焦点时弹出（PC 上用 `NEMI_OSK=1`）。布局（en、ru、
   符号；Shift、双击开启大写锁定、切换语言）在 `keyboard.json` 中，外观在 `keyboard.rml` / `keyboard.rcss` 中；游戏可以在自己的 `ui/` 中
   替换其中任意文件。如果光标在屏幕底部，键盘会移到上方。
 - 多人游戏（`lobby.rml`、`apps/client/Lobby.cpp`）：服务器地址和名称、通过服务器队列快速匹配、房间列表（加入 / 观战）、自建房间（位置、

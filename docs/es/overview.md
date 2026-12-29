@@ -313,7 +313,7 @@ El menú, el HUD, la tarjeta de órdenes, el minimapa y la pausa del cliente son
   disposición vertical (`@media (orientation: portrait)`) está en el tema del motor; en PC se comprueba con `--size 540x960`.
 - Los textos de los documentos se escriben como claves `@menu.play`: la traducción se toma de `engine/assets/lang` (y del
   `lang/` del juego) al cargar el documento; cambiar de idioma en el menú recarga los documentos.
-- Teclado en pantalla (`engine/ui/UiKeyboard.*`): hecho con RmlUi, se abre al enfocar un campo de entrada en dispositivos
+- Teclado en pantalla (`engine/fledge/ui_keyboard.fdg`): hecho con RmlUi, se abre al enfocar un campo de entrada en dispositivos
   táctiles (en PC — `NEMI_OSK=1`). Las distribuciones (en, ru, símbolos; Mayús, Bloq Mayús con doble toque, cambio de
   idioma) están en `keyboard.json` y el aspecto en `keyboard.rml` / `keyboard.rcss`; un juego sustituye cualquiera de estos
   archivos en su `ui/`. Si el cursor está en la parte baja de la pantalla, el teclado se coloca arriba.
