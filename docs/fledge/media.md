@@ -8,6 +8,8 @@ The [Caverns streaming check](../agent-handoffs/fledge-media-caverns-streaming.m
 
 The [battle load options](../agent-handoffs/fledge-media-battle-options.md) share their configuration with the virtual-clock load runner. Project reading and match startup remain separate from argument parsing.
 
+The [battle commands](../agent-handoffs/fledge-media-battle-commands.md) use the existing Fledge ticket, control, datagram and stream modules. The program supplies time, randomness, asset reading and transport.
+
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
 | Short effects from layers, notes of generated music, WAV files, loops without a seam | `engine/fledge/sound.fdg` | C++ of `engine/audio/Synth.cpp`, `gen/NoteRender.cpp`, `gen/NoteRenderMath.h` |
