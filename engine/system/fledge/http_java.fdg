@@ -40,6 +40,21 @@ struct Host {
 	took: fn(ptr, int) -> bool // a part of the body; whether more is wanted
 }
 
+let _STEPS = [
+	"", "cannot attach to the JavaVM", "URL failed", "openConnection failed", "redirect policy failed", "setRequestMethod failed", "connect failed",
+	"send failed", "HTTP request failed", "getInputStream failed", "read failed", ""
+]
+
+// The same with a reason. A request that is alone wants the answer whole: one that breaks off counts as too long, one without a stream is empty.
+fn told(vm: long, w: Wish, host: Host, why: fn(str)) -> int {
+	let out = request(vm, w, host)
+	let step = out&LATE-1
+	if w.alone&&step==STREAM { return 0 }
+	if w.alone&&step==READING { return REFUSED }
+	if step!=0 { why(_STEPS[step]) }
+	return out
+}
+
 fn _failed(e: long, step: int) -> int {
 	let how = jni.threw(e, "java/net/SocketTimeoutException")
 	return how==0 ? 0 : how==2 ? step|LATE : step

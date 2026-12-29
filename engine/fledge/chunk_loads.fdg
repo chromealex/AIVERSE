@@ -1,0 +1,199 @@
+// Files of a split pack that are fetched while a game runs (engine/pack/Chunks.h): from which address, what happens to each in a round, how far all are.
+// The host fetches, hashes and moves files.
+
+enum LoadState { ABSENT, QUEUED, LOADING, CHECKING, READY, FAILED }
+
+@c value struct ChunkLoad {
+	state: LoadState
+	source: int // the address of the list that is tried
+	got: long   // bytes that came, or those that were checked
+	size: long
+}
+
+@c value struct LoadTotals {
+	total: long
+	here: long
+	chunks: int
+	ready: int
+	active: int
+	failed: int
+	busy: bool
+}
+
+// What a round asks for file i. START tries source n: 1 if it began. LOADED: 0 not yet, 1 all came, 2 it failed. READ hashes up to n bytes and gives how
+// many there were. MATCHES: 1 if the hash is right. STORE keeps the file and gives 1 if the pack took it, 2 if it cannot be kept. DROP deletes it.
+enum LoadAsk { START, LOADED, OPEN, READ, MATCHES, STORE, DROP }
+
+const PIECE: long = 65536
+
+fn state_name(state: int) -> str {
+	return ["not downloaded", "queued", "downloading", "verifying", "ready", "failed"][state]
+}
+
+// 16 digits
+fn content_name(content: long) -> str {
+	let out: [u8] = array(16, 0)
+	for i in 0..16 { out[i] = "0123456789abcdef"[int(content>>60-4*i&15)] }
+	return str(out)
+}
+
+// "{hash}" and "{file}" in a source are filled in; without the second one the source is a folder.
+fn address(source, content, name: str) -> str {
+	let s = replace(source, "{hash}", content)
+	if contains(s, "{file}") { return replace(s, "{file}", name) }
+	return s+(s==""||ends_with(s, "/")||ends_with(s, "\\") ? "" : "/")+name
+}
+
+// "file" for a path
+fn scheme(address: str) -> str {
+	let at = find(address, "://")
+	return at<0 ? "file" : lower(address[..at])
+}
+
+// Asks for file i again unless it is here or on its way.
+fn wish(loads: [ChunkLoad], i: int) -> bool {
+	if loads[i].state!=ABSENT&&loads[i].state!=FAILED { return false }
+	loads[i].state = QUEUED
+	loads[i].source = 0
+	return true
+}
+
+// One round over all files. At most `most` are on their way at a time; `step` bytes of each are checked. `why` gets the reason of a fault.
+fn round(loads: [ChunkLoad], names: [str], sources, most: int, step: long, ask: fn(LoadAsk, int, long) -> long, why: fn(int, str)) {
+	var active = 0
+	for l in loads { if l.state==LOADING||l.state==CHECKING { active++ } }
+	for i in 0..len(loads) {
+		if loads[i].state==QUEUED {
+			if active>=most { continue }
+			_start(loads, i, names[i], sources, ask, why)
+			if loads[i].state==LOADING { active++ }
+			continue
+		}
+		if loads[i].state==LOADING {
+			let how = ask(LOADED, i, 0)
+			if how==0 { continue }
+			if how==2 {
+				_next(loads, i, sources)
+				active--
+				continue
+			}
+			loads[i].got = 0
+			loads[i].state = CHECKING
+			if ask(OPEN, i, 0)==0 {
+				why(i, names[i]+": downloaded file vanished")
+				_spoiled(loads, i, sources, ask)
+				continue
+			}
+		}
+		if loads[i].state==CHECKING {
+			_check(loads, i, names[i], sources, step, ask, why)
+			if loads[i].state!=CHECKING { active-- }
+		}
+	}
+}
+
+fn _start(loads: [ChunkLoad], i: int, name: str, sources: int, ask: fn(LoadAsk, int, long) -> long, why: fn(int, str)) {
+	if sources==0 { why(i, name+": no content sources configured") }
+	while loads[i].source<sources {
+		if ask(START, i, loads[i].source)!=0 {
+			loads[i].state = LOADING
+			return
+		}
+		loads[i].source++
+	}
+	loads[i].state = FAILED
+}
+
+fn _next(loads: [ChunkLoad], i, sources: int) {
+	loads[i].source++
+	loads[i].state = loads[i].source<sources ? QUEUED : FAILED
+}
+
+// Bad bytes: nothing goes on from them.
+fn _spoiled(loads: [ChunkLoad], i, sources: int, ask: fn(LoadAsk, int, long) -> long) {
+	ask(DROP, i, 0)
+	_next(loads, i, sources)
+}
+
+fn _check(loads: [ChunkLoad], i: int, name: str, sources: int, step: long, ask: fn(LoadAsk, int, long) -> long, why: fn(int, str)) {
+	var left = step
+	let size = loads[i].size
+	while left>0&&loads[i].got<=size {
+		let n = ask(READ, i, min(PIECE, left))
+		if n==0 { break }
+		loads[i].got += n
+		left -= n
+	}
+	if left==0 { return }
+	if loads[i].got!=size {
+		why(i, $"{name}: size {loads[i].got} != {size}")
+	} else if ask(MATCHES, i, 0)==0 {
+		why(i, name+": SHA-256 mismatch (corrupt or tampered)")
+	} else {
+		let kept = ask(STORE, i, 0)
+		if kept<2 {
+			loads[i].state = kept==1 ? READY : FAILED
+			return
+		}
+	}
+	_spoiled(loads, i, sources, ask)
+}
+
+// `got` of a file that is being fetched is what came so far. Fetching is the first half of the way, checking the second.
+fn totals(loads: [ChunkLoad]) -> LoadTotals {
+	var total: long = 0
+	var here: long = 0
+	var ready = 0
+	var active = 0
+	var failed = 0
+	var busy = false
+	for l in loads {
+		if l.state==FAILED { failed++ }
+		if l.state==ABSENT||l.state==FAILED { continue }
+		total += l.size
+		if l.state==READY {
+			ready++
+			here += l.size
+			continue
+		}
+		busy = true
+		if l.state==QUEUED { continue }
+		active++
+		here += min(l.size, l.got)/2+(l.state==CHECKING ? l.size/2 : 0)
+	}
+	return LoadTotals { total: total, here: here, chunks: len(loads), ready: ready, active: active, failed: failed, busy: busy }
+}
+
+// The place of the newest "1.2.3" among names, -1 if none is a version
+fn newest(names: [str]) -> int {
+	var best = -1
+	var top = [-1, -1, -1]
+	for i in 0..len(names) {
+		let v = _version(names[i])
+		if len(v)!=3 { continue }
+		for k in 0..3 {
+			if v[k]==top[k] { continue }
+			if v[k]>top[k] {
+				best = i
+				top = v
+			}
+			break
+		}
+	}
+	return best
+}
+
+fn _version(name: str) -> [int] {
+	let out: [int] = []
+	for part in split(name, ".") {
+		if part==""||len(out)==3 { return [] }
+		var n = 0
+		for c in part {
+			if c<'0'||c>'9' { return [] }
+			n = n*10+c-'0'
+			if n>1000000 { return [] }
+		}
+		push(out, n)
+	}
+	return out
+}

@@ -21,9 +21,11 @@ use exports/core as _core
 use exports/gfx as _gfx
 use exports/media as _media
 use exports/modeling as _modeling
+use exports/pack as _pack
 use exports/passes as _passes
 use exports/render as _render
 use exports/sim as _sim
+use exports/land as _land
 use exports/uploads as _uploads
 use exports/view as _view
 use exports/view_field_sheet as _view_field_sheet
@@ -509,10 +511,6 @@ fn _give_drawing(d: contours.Drawing, ends, counts: [int]) -> [curves.Flat] {
 	return locale_text.placeholders(pattern)
 }
 
-@export(nemi_fdg_pattern_balanced) fn pattern_balanced(pattern: str) -> bool {
-	return locale_text.balanced(pattern)
-}
-
 @export(nemi_fdg_pattern_visible) fn pattern_visible(pattern: str) -> str {
 	return locale_text.visible(pattern)
 }
@@ -900,8 +898,7 @@ fn _corners(flat: [f64]) -> [space.Vec] {
 	return out
 }
 
-// Tables of texts: engine/i18n/Translation.h. A table is given as the JSON of lang/<tag>.json; one that cannot be read is
-// empty, for callers have read it before.
+// Tables of texts. A table is given as the JSON of lang/<tag>.json; one that cannot be read is empty.
 fn _table(text: str) -> string_table.Table {
 	return string_table.read(text)??string_table.new_table()
 }
@@ -919,84 +916,14 @@ fn _issues(out: [str], of: [string_table.Issue]) {
 	}
 }
 
-// The error or an empty text, how many entries there are, eight texts for each: the key, "1" for a plural, then the forms or
-// the plain text as the last of them. After them the names and values of "@language" and the like.
-@export(nemi_fdg_table_read) fn table_read(text: str) -> [str] {
-	if let t = string_table.read(text) {
-		let out = ["", str(len(t.entries))]
-		for key in keys(t.entries) {
-			let e = t.entries[key]
-			push(out, key)
-			push(out, e.plural ? "1" : "")
-			for i in 0..locale_text.OTHER { push(out, e.plural ? e.forms[i] : "") }
-			push(out, e.text)
-		}
-		for key in keys(t.meta) {
-			push(out, key)
-			push(out, t.meta[key])
-		}
-		return out
-	} else e {
-		return [e]
-	}
-}
-
 @export(nemi_fdg_table_check) fn table_check(base, base_tag, text, tag: str) -> [str] {
 	let out: [str] = []
 	_issues(out, string_table.check(_table(base), base_tag, _table(text), tag))
 	return out
 }
 
-@export(nemi_fdg_table_todo) fn table_todo(raw: str) -> [str] {
-	return string_table.todo_keys(raw)
-}
-
-@export(nemi_fdg_language_name) fn language_name(tag: str) -> str {
-	return string_table.self_name(tag)
-}
-
 @export(nemi_fdg_site_languages) fn site_languages() -> [str] {
 	return split(string_table.SITE, " ")
-}
-
-@export(nemi_fdg_table_pending) fn table_pending(base, base_tag, text, tag: str, todo: [str], limit: int) -> str {
-	return game_data.write(string_table.pending(_table(base), base_tag, _table(text), tag, todo, limit))
-}
-
-@export(nemi_fdg_table_status) fn table_status(base, text: str, todo: [str]) -> [int] {
-	return string_table.status(_table(base), _table(text), todo)
-}
-
-// The new text of the file, how many keys it got, the keys, the issues.
-@export(nemi_fdg_table_apply) fn table_apply(raw, base, base_tag, tag, answers: str) -> [str] {
-	let a = string_table.apply(raw, _table(base), base_tag, tag, _document(answers))
-	let out = [a.text, str(len(a.keys))]
-	for key in a.keys { push(out, key) }
-	_issues(out, a.issues)
-	return out
-}
-
-// `strings`: key, text and place of each. `old` is the table as it is, or empty. The error or an empty text, the new table,
-// how many texts have no translation.
-@export(nemi_fdg_table_extract) fn table_extract(game, base_tag, tag: str, strings: [str], base, old: str) -> [str] {
-	let have = match string_table.read(old=="" ? "{}" : old) {
-		ok(x) => x
-		err(e) => return [e]
-	}
-	let list = map(range(0, len(strings)/3), i => string_table.Source { key: strings[i*3], text: strings[i*3+1], place: strings[i*3+2] })
-	let out = string_table.extract(game, base_tag, tag, list, _table(base), have, string_table.todo_keys(old))
-	return ["", out.text, str(out.missing)]
-}
-
-// Key, text and place of every text in the data of a game.
-@export(nemi_fdg_text_sources) fn text_sources(manifest, rules: str, files, maps: [str]) -> [str] {
-	let out: [str] = []
-	for x in string_table.sources(_document(manifest), _document(rules), files, map(maps, x => _document(x))) {
-		push(out, x.key)
-		push(out, x.text)
-		push(out, x.place)
-	}
-	return out
 }
 
 @export(nemi_fdg_map_stem) fn map_stem(file: str) -> str {

@@ -1,0 +1,37 @@
+// The files of a folder that go into a pack (engine/pack/PackWriter.h).
+
+use fs
+use pack_file
+
+// Patterns of a .rpakignore; none if there is no such file.
+fn patterns(path: str) -> [str] {
+	let text = fs.read(path, 0, 1<<24)??""
+	return filter(map(split(text, "\n"), l => pack_file.ignore_pattern(l)), p => p!="")
+}
+
+// Their paths below `dir`, in order. A folder that cannot be read is left out, a linked one is not entered; without `links` no linked file is taken.
+fn files(dir: str, ignore: [str], links: bool) -> [str] {
+	let out: [str] = []
+	_collect(dir, "", ignore, links, out)
+	sort(out)
+	return out
+}
+
+fn _collect(dir, below: str, ignore: [str], links: bool, out: [str]) {
+	let names = fs.list(below=="" ? dir : fs.join(dir, below))??[]
+	for name in names {
+		let path = below=="" ? name : below+"/"+name
+		let full = fs.join(dir, path)
+		let linked = fs.is_link(full)
+		if linked&&!links { continue }
+		let folder = fs.is_dir(full)
+		if pack_file.ignored(ignore, path, folder) { continue }
+		if folder {
+			if !linked { _collect(dir, path, ignore, links, out) }
+			continue
+		}
+		if let info = fs.info(full) {
+			if info.is_file { push(out, path) }
+		}
+	}
+}

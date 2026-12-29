@@ -127,13 +127,13 @@ fn _retire_target(o: Owner) {
 	for i in [TARGET, CHARGE, LAST, WIDTH, HEIGHT] { s[i] = 0 }
 }
 
-fn _make_target(o: Owner, f: Frame) -> bool {
+fn _make_target(o: Owner, width, height, flags: int, label: str) -> bool {
 	let s = o.s
-	if s[TARGET]!=0&&s[WIDTH]==f.width&&s[HEIGHT]==f.height { return true }
+	if s[TARGET]!=0&&s[WIDTH]==width&&s[HEIGHT]==height { return true }
 	o.account.collect(gpu.done_fence(o.g))
-	let bytes = long(f.width)*f.height*_HDR_BYTES
+	let bytes = long(width)*height*_HDR_BYTES
 	if !o.account.reserve(bytes) { return false }
-	let next = gpu_draw.create_texture(o.g, gpu_draw.texture_desc(f.width, f.height, gpu_draw.RGBA16F, gpu_draw.IMAGE, "SpectraFX volume HDR contribution"), [])
+	let next = gpu_draw.create_texture(o.g, gpu_draw.texture_desc(width, height, gpu_draw.RGBA16F, flags, label), [])
 	if next==0 {
 		o.account.give_back(bytes, 0)
 		return false
@@ -141,8 +141,8 @@ fn _make_target(o: Owner, f: Frame) -> bool {
 	_retire_target(o)
 	s[TARGET] = next
 	s[CHARGE] = bytes
-	s[WIDTH] = f.width
-	s[HEIGHT] = f.height
+	s[WIDTH] = width
+	s[HEIGHT] = height
 	return true
 }
 
@@ -205,6 +205,8 @@ fn _retire_slots(o: Owner) {
 	o.s[SLOT_CHARGE] = 0
 }
 
+fn drop_picture(o: Owner) { _retire_target(o) }
+
 fn shut_down(o: Owner) {
 	times.reset(o.views, o.clock)
 	_retire_target(o)
@@ -263,7 +265,7 @@ fn _draw(o: Owner, b: Box, f: Frame, w: Wish, look, lamps: [f32], clocked: int) 
 	if !o.account.is_there() { return _failed("Volume render ledger unavailable") }
 	let wrong = _kernel(o, b.way)
 	if wrong!="" { return _failed(wrong) }
-	if !_make_target(o, f) { return _failed("Volume render target admission failed") }
+	if !_make_target(o, f.width, f.height, gpu_draw.IMAGE, "SpectraFX volume HDR contribution") { return _failed("Volume render target admission failed") }
 	let measures = times.start(o.views, clocked, o.clock, gpu.fence(g))
 	let words = volume_draw.numbers(
 		f.inverse, [u32(f.width), u32(f.height), u32(b.n), u32(w.steps)], _view_row(b, f, w, look), look, lamps, gpu.fact(g, gpu.TARGET_FLIPS)!=0,
@@ -491,6 +493,31 @@ fn draw_many(o: Owner, rows, masks: [f32], counts: [u32], box: [f32], f: Frame, 
 	if !_upload(o, slot.at, rows, int(counts[3]), masks[0..12*max(1, int(counts[2]))]) { return _failed("Functional batch storage upload rejected") }
 	let shown = Box { way: _BATCH, low, cell: _side(low, high), n: _CELLS, buffers: [int(o.s[slot.at]), int(o.s[slot.at+1])], seconds: 0.0, feature: box[6] }
 	return _draw(o, shown, f, _with(w, by), _without_grain(look), lamps, clocked)
+}
+
+// ---- over the picture of a scene
+
+// Draws onto a copy of a picture of light, so that `show` may read the depth of the scene that made it. Only the picture of an owner is used.
+fn draw_over(o: Owner, width, height, light, depth: int, show: fn(int) -> bool) -> Drawing {
+	let g = o.g
+	let none_ = _failed("Volumetric particle HDR scene copy unavailable")
+	if light==0||depth==0 { return none_ }
+	if let info = gpu_draw.texture_info(g, light) {
+		if info.format!=gpu_draw.RGBA16F||info.width!=width||info.height!=height { return none_ }
+	} else {
+		return none_
+	}
+	if !o.account.is_there()||!_make_target(o, width, height, gpu_draw.TARGET|gpu_draw.LINEAR, "SpectraFX volumetric particles HDR") { return none_ }
+	let target = int(o.s[TARGET])
+	if !gpu_draw.copy_color(g, light, target) { return none_ }
+	let onto = gpu_draw.attachment(target, 0, 0)
+	onto.clear = false
+	if !gpu_draw.begin_targets(g, [onto], gpu_draw.attachment(0, 0, 0), 1.0, false) { return _failed("Volumetric particle HDR target pass unavailable") }
+	gpu_draw.viewport(g, 0, 0, width, height)
+	let ok = show(depth)
+	gpu_draw.end_pass(g)
+	o.s[LAST] = max(o.s[LAST], gpu.fence(g))
+	return ok ? Drawing { error: "", picture: target, tier: -1 } : _failed("Volumetric particle depth draw failed")
 }
 
 // ---- how a wish and a lamp may be
