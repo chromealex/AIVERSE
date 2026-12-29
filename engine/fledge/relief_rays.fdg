@@ -1,0 +1,509 @@
+// Where a ray to the eye meets the heights of a repeating picture on a surface (MACRO), and other heights that a function gives. The ray goes from cell to
+// cell of the picture and meets the smooth patch between four heights exactly. The shaders do the same: engine/render/shaders/macro_height.fdg.
+use grain_rays as rays
+use grain_shapes as shapes
+use macro_look as look
+use macro_profile as profile
+use macro_relief as relief
+use math
+use noise/lattice
+
+const _WRONG = 1e300 // greater than any height
+
+enum ReliefEnd { Invalid, Miss, Hit, Limited }
+
+value struct ReliefRay {
+	u, v: f64 // on the picture, where a repeat is 1
+	foot: f64 // how wide a pixel is there, metres
+	most: f64
+	way: vec3 // to the eye, of length 1
+	cells: int
+}
+
+value struct ReliefMeet {
+	at: f64 // metres on the ray
+	u, v: f64
+	normal: vec3
+	seen: f32 // how much of the heights is left
+	cells: int
+	end: ReliefEnd
+}
+
+fn _finite(x: f64) -> bool { return x-x==0.0 }
+
+fn _wrap(x: f64) -> f64 { return x-floor(x) }
+
+fn _smooth(from, to, x: f64) -> f64 {
+	let t = math.clamp((x-from)/(to-from), 0.0, 1.0)
+	return t*t*(3.0-2.0*t)
+}
+
+fn _around(i: long, n: int) -> int {
+	if i>=0&&i<n { return int(i) }
+	let r = int(i%long(n))
+	return r<0 ? r+n : r
+}
+
+fn _first(x, step: f64) -> long {
+	let i = long(floor(x))
+	return step<0.0&&x==f64(i) ? i-1 : i
+}
+
+// What is left of the heights for a ray, so that it needs no more than 64 cells, and no more than 8 cells of grains if there are some.
+fn fade(foot_fade, x, y, z, bound, pitch_u, pitch_v, grain_cell: f64, dense: bool) -> f64 {
+	let least = dense ? 0.015 : 0.2
+	if !(z>least) { return 0.0 }
+	let t = math.clamp((z-least)/((dense ? 0.12 : 0.6)-least), 0.0, 1.0)
+	let left = foot_fade*t*t*(3.0-2.0*t)
+	if !(left>0.0) { return 0.0 }
+	let far = bound*left/z
+	let u = abs(x)*far
+	let v = abs(y)*far
+	var scale = 60.0/max(60.0, u*pitch_u+v*pitch_v)
+	if grain_cell>0.0 {
+		let limit = 8.0*grain_cell
+		scale = min(scale, limit/max(limit, u+v))
+	}
+	return left*scale
+}
+
+// A root of the way through a cell, from 0 to 1, or -1.
+fn _taken(best, r, start, step, most: f64) -> f64 {
+	if !_finite(r)||r<-1e-10||r>1.0+1e-10 { return best }
+	let c = math.clamp(r, 0.0, 1.0)
+	let t = start+c*step
+	return t>0.0&&t<most&&c>best ? c : best
+}
+
+fn last_root(a0, b0, c0, start, step, most: f64) -> f64 {
+	let scale = max(max(abs(a0), abs(b0)), abs(c0))
+	if !(scale>0.0)||!_finite(scale) { return -1.0 }
+	let a = a0/scale
+	let b = b0/scale
+	let c = c0/scale
+	if abs(a)<=1e-14 { return abs(b)>1e-14 ? _taken(-1.0, -c/b, start, step, most) : -1.0 }
+	let disc = b*b-4.0*a*c
+	if disc<0.0 { return -1.0 }
+	let root = sqrt(disc)
+	let q = -0.5*(b+(b<0.0 ? -root : root))
+	if q==0.0 { return _taken(-1.0, -b/(2.0*a), start, step, most) }
+	return _taken(_taken(-1.0, q/a, start, step, most), c/q, start, step, most)
+}
+
+// Finer heights between those of the picture.
+value struct FineHeights {
+	tall, bound: f64
+	u, v: int // parts of a cell
+	seed: long
+}
+
+fn _of(heights: [f32], g: rays.GroundPicture, x, y: long) -> f64 { return f64(heights[_around(y, g.height)*g.width+_around(x, g.width)]) }
+
+fn _height(heights: [f32], g: rays.GroundPicture, f: FineHeights, x, y: long) -> f64 {
+	if f.tall<=0.0 { return _of(heights, g, x, y) }
+	let px = f64(x)/f64(f.u)
+	let py = f64(y)/f64(f.v)
+	let bx = long(floor(px))
+	let by = long(floor(py))
+	let u = px-f64(bx)
+	let v = py-f64(by)
+	let a = _of(heights, g, bx, by)
+	let b = _of(heights, g, bx+1, by)
+	let c = _of(heights, g, bx, by+1)
+	let d = _of(heights, g, bx+1, by+1)
+	if !(max(max(abs(a), abs(b)), max(abs(c), abs(d)))<=f.bound)||!_finite(a+b+c+d) { return _WRONG }
+	let whole = (a+(b-a)*u)*(1.0-v)+(c+(d-c)*u)*v
+	let h = lattice.hash(f.seed, long(_around(x, g.width*f.u)), long(_around(y, g.height*f.v)), 19)
+	return whole*(1.0-f.tall/f.bound)+f.tall*f64(h>>8)/16777215.0
+}
+
+fn _met(end: ReliefEnd, cells: int) -> ReliefMeet {
+	return ReliefMeet { at: 0.0, u: 0.0, v: 0.0, normal: vec3(0.0, 0.0, 1.0), seen: 0.0, cells: cells, end: end }
+}
+
+fn _good_ray(r: ReliefRay) -> bool {
+	let x = f64(r.way.x)
+	let y = f64(r.way.y)
+	let z = f64(r.way.z)
+	return abs(r.u)<4294967296.0&&abs(r.v)<4294967296.0&&r.foot>=0.0&&_finite(r.foot)&&r.most>0.0&&_finite(r.most)&&abs(x*x+y*y+z*z-1.0)<=0.001&&r.cells>=1&&
+		r.cells<=4096
+}
+
+fn _good_picture(p: profile.MacroMaterial, heights, normals: [f32], g: rays.GroundPicture) -> bool {
+	return (p.height>=0)==g.given&&g.width>=2&&g.height>=2&&g.width<=relief.MOST_SIDE&&g.height<=relief.MOST_SIDE&&len(heights)==g.width*g.height&&
+		len(normals)==len(heights)*3
+}
+
+// The place that is the nearest to the eye: the last one on the ray above the ground. Heights below the ground are not seen. With grains on it, `grain_cell`
+// is the size of their cells.
+fn meet(p: profile.MacroMaterial, heights, normals: [f32], g: rays.GroundPicture, r: ReliefRay, grain_cell: f64) -> ReliefMeet {
+	if !profile.good(p) { return _met(ReliefEnd.Invalid, 0) }
+	return _meet(p, heights, normals, g, r, grain_cell)
+}
+
+fn _meet(p: profile.MacroMaterial, heights, normals: [f32], g: rays.GroundPicture, r: ReliefRay, grains: f64) -> ReliefMeet {
+	if p.mode==profile.MacroMode.Off||!_good_picture(p, heights, normals, g)||!_good_ray(r)||!(grains>=0.0)||!_finite(grains) {
+		return _met(ReliefEnd.Invalid, 0)
+	}
+	let dense = p.mode==profile.MacroMode.Granular&&p.layout==10&&p.height>=0
+	if p.detail<2||r.way.z<=(dense ? f32(0.015) : f32(0.2)) { return _met(ReliefEnd.Miss, 0) }
+	let tile_u = f64(p.tile_u)
+	let tile_v = f64(p.tile_v)
+	let wx = f64(r.way.x)
+	let wy = f64(r.way.y)
+	let z = f64(r.way.z)
+	let bound = f64(p.relief)
+	var sx = f64(g.width)/tile_u
+	var sy = f64(g.height)/tile_v
+	let foot = max(r.foot, max(abs(r.u)*tile_u, abs(r.v)*tile_v)*4.440892098500626e-16)
+	let f = math.clamp((foot*max(sx, sy)-0.25)/0.75, 0.0, 1.0)
+	let left = fade(1.0-f*f*(3.0-2.0*f), wx, wy, z, bound, sx, sy, dense ? f64(p.cell) : grains, dense)
+	if left<=0.0 { return _met(ReliefEnd.Miss, 0) }
+	var fine = FineHeights { tall: 0.0, bound: bound, u: 1, v: 1, seed: 0 }
+	if p.mode==profile.MacroMode.Height&&p.fine_tall>0.0 {
+		let fx = sx*f64(p.fine_u)
+		let fy = sy*f64(p.fine_v)
+		let travel = bound*left/z*(abs(wx)*fx+abs(wy)*fy)
+		let tall = f64(p.fine_tall)*(1.0-_smooth(0.25, 1.0, foot*max(fx, fy)))*(1.0-_smooth(44.0, 58.0, travel))
+		if tall>0.0 { fine = FineHeights { tall: tall, bound: bound, u: p.fine_u, v: p.fine_v, seed: lattice.seed(p.seed, 0) } }
+	}
+	let x0 = (_wrap(r.u)*f64(g.width)-0.5)*f64(fine.u)
+	let y0 = (_wrap(r.v)*f64(g.height)-0.5)*f64(fine.v)
+	sx *= f64(fine.u)
+	sy *= f64(fine.v)
+	let dx = sx*wx
+	let dy = sy*wy
+	let limit = min(bound*left/z, r.most)
+	var ix = _first(x0, dx)
+	var iy = _first(y0, dy)
+	var start = 0.0
+	var out = _met(ReliefEnd.Miss, 0)
+	var h00 = 0.0
+	var h10 = 0.0
+	var h01 = 0.0
+	var h11 = 0.0
+	// Where the last cell is, which has two of them.
+	var known_x = 0
+	var known_y = 0
+	for n in 0..r.cells {
+		let tx = dx==0.0 ? limit : (f64(ix+(dx>0.0 ? 1 : 0))-x0)/dx
+		let ty = dy==0.0 ? limit : (f64(iy+(dy>0.0 ? 1 : 0))-y0)/dy
+		let end = min(min(limit, tx), ty)
+		if end<start { return _met(ReliefEnd.Invalid, 0) }
+		// `known` 1 is a step ahead: the right side of the last cell is the left one of this.
+		if known_x>0 {
+			h00 = h10
+			h01 = h11
+		} else if known_x<0 {
+			h10 = h00
+			h11 = h01
+		} else if known_y>0 {
+			h00 = h01
+			h10 = h11
+		} else if known_y<0 {
+			h01 = h00
+			h11 = h10
+		}
+		if known_x<=0&&known_y<=0 { h00 = _height(heights, g, fine, ix, iy) }
+		if known_x>=0&&known_y<=0 { h10 = _height(heights, g, fine, ix+1, iy) }
+		if known_x<=0&&known_y>=0 { h01 = _height(heights, g, fine, ix, iy+1) }
+		if known_x>=0&&known_y>=0 { h11 = _height(heights, g, fine, ix+1, iy+1) }
+		if !(abs(h00)<=bound&&abs(h10)<=bound&&abs(h01)<=bound&&abs(h11)<=bound) { return _met(ReliefEnd.Invalid, 0) }
+		let step = end-start
+		if step>0.0 {
+			let a = h10-h00
+			let b = h01-h00
+			let c = h11-h10-h01+h00
+			let fx = x0+dx*start-f64(ix)
+			let fy = y0+dy*start-f64(iy)
+			let ex = dx*step
+			let ey = dy*step
+			let q = last_root(left*c*ex*ey, left*(a*ex+b*ey+c*(fx*ey+fy*ex))-z*step, left*(h00+a*fx+b*fy+c*fx*fy)-z*start, start, step, r.most)
+			let t = start+q*step
+			// On an edge between two cells the normal is that of the first one.
+			if q>=0.0&&(out.end==ReliefEnd.Miss||t>out.at) {
+				let hx = math.clamp(fx+ex*q, 0.0, 1.0)
+				let hy = math.clamp(fy+ey*q, 0.0, 1.0)
+				let nu = -left*(a+c*hy)*sx
+				let nv = -left*(b+c*hx)*sy
+				let l = sqrt(1.0+nu*nu+nv*nv)
+				out = ReliefMeet { at: t, u: _wrap(_wrap(r.u)+t*wx/tile_u), v: _wrap(_wrap(r.v)+t*wy/tile_v),
+					normal: vec3(f32(nu/l), f32(nv/l), f32(1.0/l)), seen: f32(left), cells: 0, end: ReliefEnd.Hit }
+			}
+		}
+		if end>=limit {
+			out.cells = n+1
+			return out
+		}
+		known_x = tx<=end ? (dx>0.0 ? 1 : -1) : 0
+		known_y = ty<=end ? (dy>0.0 ? 1 : -1) : 0
+		ix += known_x
+		iy += known_y
+		if known_x!=0&&known_y!=0 { // across a corner
+			known_x = 0
+			known_y = 0
+		}
+		start = end
+	}
+	return _met(ReliefEnd.Limited, 0)
+}
+
+// ---- Grains on the heights of the picture ----
+
+// What a ray meets first: `grain.hit` the grain, else the ground if its end is Hit, else the flat surface.
+value struct GroundMeet {
+	at: f64 // metres
+	ground: ReliefMeet
+	grain: rays.GrainMeet
+	limited: bool // too many cells of grains, which are missing then
+}
+
+fn _nobody(u, v: int, x, y: f32) -> rays.GrainBase { return rays.GrainBase { normal: vec3(0.0, 0.0, 1.0), lift: 0.0, good: true } }
+
+fn meet_both(p: profile.MacroMaterial, heights, normals: [f32], g: rays.GroundPicture, ray: ReliefRay) -> GroundMeet {
+	var out = GroundMeet { at: 0.0, ground: _met(ReliefEnd.Invalid, 0), grain: rays.none_met(true), limited: false }
+	if p.mode!=profile.MacroMode.Granular||!profile.good(p)||!(ray.foot>=0.0)||!_finite(ray.foot) { return out }
+	var r = ray
+	r.foot = max(r.foot, max(abs(r.u*f64(p.tile_u)), abs(r.v*f64(p.tile_v)))*0.0000002384185791015625)
+	let grains = look.grains_shown(p)
+	let cell = f64(p.cell)
+	out.ground = _meet(p, heights, normals, g, r, grains ? cell : 0.0)
+	if out.ground.end==ReliefEnd.Invalid||out.ground.end==ReliefEnd.Limited { return out }
+	if out.ground.end==ReliefEnd.Hit { out.at = out.ground.at }
+	if !grains||r.way.z<=shapes.least_view(p.layout) { return out }
+	let x = r.u*f64(p.tile_u)/cell
+	let y = r.v*f64(p.tile_v)/cell
+	if !(max(abs(x), abs(y))<1048576.0)||!(max(abs(r.u*f64(g.width)), abs(r.v*f64(g.height)))<1048576.0) { return out }
+	let sx = f64(g.width)/f64(p.tile_u)
+	let sy = f64(g.height)/f64(p.tile_v)
+	let t = math.clamp((r.foot*max(sx, sy)-0.25)/0.75, 0.0, 1.0)
+	let left = f32(fade(1.0-t*t*(3.0-2.0*t), f64(r.way.x), f64(r.way.y), f64(r.way.z), f64(p.relief), sx, sy, cell, p.layout==10&&p.height>=0))
+	let at = rays.GrainRay { way: r.way, x: f32(x), y: f32(y), foot: f32(r.foot/cell), most: f32(r.most/cell), u: 0, v: 0 }
+	let picture = rays.GroundPicture { width: g.width, height: g.height, ground: rays.GrainGround.Picture, given: g.given }
+	let m = rays.meet_shown(p, at, true, f32(out.at/cell), left, heights, normals, picture, _nobody)
+	out.limited = !m.whole
+	if m.hit {
+		out.grain = m
+		out.at = f64(m.at)*cell
+	}
+	return out
+}
+
+// ---- Rays that meet a triangle with such a picture ----
+
+fn picture_axes(p: profile.MacroMaterial, g: rays.GroundPicture, grains: bool, a, b, c: vec3, ua, ub, uc: vec2) -> rays.GrainAxes {
+	if !_near(p, g, grains, ua)||!_near(p, g, grains, ub)||!_near(p, g, grains, uc) {
+		return rays.GrainAxes { u: vec3(0.0, 0.0, 0.0), v: vec3(0.0, 0.0, 0.0), normal: vec3(0.0, 0.0, 0.0), good: false }
+	}
+	return rays.axes(b-a, c-a, _metres(p, ua), _metres(p, ub), _metres(p, uc))
+}
+
+fn _metres(p: profile.MacroMaterial, u: vec2) -> vec2 { return vec2(u.x*p.tile_u, u.y*p.tile_v) }
+
+// Close enough to the start of the picture for the digits of an f32.
+fn _near(p: profile.MacroMaterial, g: rays.GroundPicture, grains: bool, u: vec2) -> bool {
+	if !(abs(f64(u.x)*f64(g.width))<1048576.0)||!(abs(f64(u.y)*f64(g.height))<1048576.0) { return false }
+	let m = _metres(p, u)
+	return !grains||abs(f64(m.x)/f64(p.cell))<1048576.0&&abs(f64(m.y)/f64(p.cell))<1048576.0
+}
+
+// How far the ray really goes until it meets the heights, or the grains on them. Places are on the picture, where a repeat is 1.
+fn to_relief(p: profile.MacroMaterial, heights, normals: [f32], g: rays.GroundPicture, grains: bool, t: rays.TriangleRay) -> f32 {
+	let s = picture_axes(p, g, grains, t.a, t.b, t.c, t.ua, t.ub, t.uc)
+	if !s.good { return t.at }
+	let back = -t.way
+	let way = vec3(dot(back, s.u), dot(back, s.v), dot(back, s.normal))
+	if way.z<0.6||t.at<=0.001 { return t.at }
+	let u = f64(t.u)
+	let v = f64(t.v)
+	let w = 1.0-u-v
+	let pu = f64(t.ua.x)*w+f64(t.ub.x)*u+f64(t.uc.x)*v
+	let pv = f64(t.ua.y)*w+f64(t.ub.y)*u+f64(t.uc.y)*v
+	let part = math.clamp(f64(t.at)/max(f64(t.most), 0.000001), 0.0, 1.0)
+	let wide = f64(t.wide)+(f64(t.wide_far)-f64(t.wide))*part
+	let foot = max(2.0*wide/f64(way.z), max(abs(pu*f64(p.tile_u)), abs(pv*f64(p.tile_v)))*0.0000002384185791015625)
+	let r = ReliefRay { u: pu, v: pv, foot: foot, most: f64(t.at)-0.001, way: way, cells: 64 }
+	var up = 0.0
+	if grains {
+		up = meet_both(p, heights, normals, g, r).at
+	} else {
+		let m = meet(p, heights, normals, g, r, 0.0)
+		if m.end==ReliefEnd.Hit { up = m.at }
+	}
+	if !_finite(up)||up<=0.0||up>f64(2.0*p.relief) { return t.at }
+	let next = f32(f64(t.at)-up)
+	return next>0.001&&next<=t.at ? next : t.at
+}
+
+// Whether all heights and normals of a picture are possible for the material.
+fn good_source(p: profile.MacroMaterial, heights, normals: [f32], g: rays.GroundPicture, grains: bool) -> bool {
+	if !relief_shown(p)||p.fine_u!=1||p.fine_v!=1||p.fine_tall!=0.0||p.fine_both { return false }
+	if grains&&(p.layout!=1||!look.grains_shown(p))||g.given!=(p.mode==profile.MacroMode.Height) { return false }
+	if g.width<2||g.height<2||g.width>relief.MOST_SIDE||g.height>relief.MOST_SIDE { return false }
+	let n = g.width*g.height
+	if len(heights)!=n||len(normals)!=n*3 { return false }
+	for i in 0..n {
+		let x = normals[i*3]
+		let y = normals[i*3+1]
+		let z = normals[i*3+2]
+		if !(abs(heights[i])<=p.relief)||!(z>0.0)||!(abs(x*x+y*y+z*z-1.0)<=0.01) { return false }
+	}
+	return true
+}
+
+// Whether the shaders show the heights of a material.
+fn relief_shown(p: profile.MacroMaterial) -> bool { return p.mode!=profile.MacroMode.Off&&p.detail>=2&&profile.good(p) }
+
+// ---- Heights that a function gives, of which only the greatest and the steepest are known ----
+
+value struct FieldRay {
+	bound: f64 // no height is greater
+	slope: f64 // nor steeper
+	rise: f64 // how fast the ray goes up
+	travel: f64 // and along the ground
+	most: f64
+}
+
+enum FieldEnd { Unsupported, Incomplete, Miss, Hit }
+
+value struct FieldMeet {
+	at, upper: f64 // the ray is below the ground at the first and above it at the other
+	end: FieldEnd
+}
+
+fn _field(end: FieldEnd) -> FieldMeet { return FieldMeet { at: 0.0, upper: 0.0, end: end } }
+
+fn _good_field(r: FieldRay) -> bool {
+	return r.bound>0.0&&_finite(r.bound)&&r.slope>=0.0&&_finite(r.slope)&&r.rise>0.0&&_finite(r.rise)&&r.travel>=0.0&&_finite(r.travel)&&r.most>0.0&&
+		_finite(r.most)
+}
+
+// Where the ray is above everything, if it goes up faster than the ground can: then it is above the ground from one place on. Else 0.
+fn steady_limit(r: FieldRay) -> f64 {
+	if !_good_field(r)||!(r.rise>1.1*r.slope*r.travel) { return 0.0 }
+	let limit = min(r.bound*1.0001/r.rise, r.most*0.99999)
+	return limit>0.0&&_finite(limit) ? limit : 0.0
+}
+
+fn meet_steady(r: FieldRay, height: fn(f64) -> f64) -> FieldMeet {
+	let limit = steady_limit(r)
+	if limit==0.0 { return _field(FieldEnd.Unsupported) }
+	let first = height(0.0)-r.rise*0.0
+	if !_finite(first) { return _field(FieldEnd.Incomplete) }
+	if first<=0.0 { return _field(FieldEnd.Miss) }
+	var low = 0.0
+	var high = limit
+	let last = height(high)-r.rise*high
+	if !_finite(last)||last>0.0 { return _field(FieldEnd.Incomplete) }
+	for i in 0..18 {
+		let mid = (low+high)*0.5
+		if mid<=low||mid>=high { break }
+		let f = height(mid)-r.rise*mid
+		if !_finite(f) { return _field(FieldEnd.Incomplete) }
+		if f>0.0 { low = mid } else { high = mid }
+	}
+	if high-low>limit*0.00001 { return _field(FieldEnd.Incomplete) }
+	return low>0.0 ? FieldMeet { at: low, upper: high, end: FieldEnd.Hit } : _field(FieldEnd.Miss)
+}
+
+value struct FieldSearch {
+	limit: f64
+	steep: f64 // how fast height minus ray can change
+	wrong: f64 // of a height
+	near: f64 // how near the two sides of a place have to be
+}
+
+// All 0 if the ray cannot be searched.
+fn search_of(r: FieldRay, wrong: f64) -> FieldSearch {
+	let away = FieldSearch { limit: 0.0, steep: 0.0, wrong: 0.0, near: 0.0 }
+	if !_good_field(r)||!(wrong>=0.0)||!_finite(wrong) { return away }
+	let limit = (r.bound+4.0*wrong)*1.0001/r.rise
+	let steep = (r.slope*r.travel+r.rise)*1.0001
+	let near = max(limit*0.0001, 8.0*wrong/r.rise)
+	if !(limit>0.0&&limit<r.most*0.99999&&steep>0.0&&near>0.0&&near<=limit*0.01)||!_finite(limit)||!_finite(steep)||!_finite(near) { return away }
+	return FieldSearch { limit: limit, steep: steep, wrong: wrong, near: near }
+}
+
+value struct FieldPart {
+	a, b, fa, fb: f64
+}
+
+const _MOST_PARTS = 24
+
+// Where a ray that goes up by `rise` meets the heights. Cuts the ray into halves, the farther one first, and leaves out those where the ground cannot reach it. No more than 128 of them.
+fn search(s: FieldSearch, rise: f64, height: fn(f64) -> f64) -> FieldMeet {
+	if !(s.limit>0.0&&s.steep>0.0&&s.near>0.0&&s.near<=s.limit*0.01&&s.wrong>=0.0)||!_finite(s.limit)||!_finite(s.steep)||!_finite(s.wrong)||!_finite(s.near) {
+		return _field(FieldEnd.Unsupported)
+	}
+	let first = height(0.0)-rise*0.0
+	var part = FieldPart { a: 0.0, b: s.limit, fa: first, fb: height(s.limit)-rise*s.limit }
+	if !_finite(part.fa)||!_finite(part.fb)||part.fb>=-s.wrong { return _field(FieldEnd.Incomplete) }
+	let later: [FieldPart] = array(_MOST_PARTS, part)
+	var count = 0
+	var last = -1.0 // the greatest place that may be one
+	for i in 0..128 {
+		if last>=0.0&&last-part.b>s.near { return _field(FieldEnd.Incomplete) }
+		let top = max(max(part.fa, part.fb), 0.5*(part.fa+part.fb+s.steep*(part.b-part.a)))+s.wrong
+		if !_finite(top) { return _field(FieldEnd.Incomplete) }
+		if top>=0.0 {
+			let mid = part.a+(part.b-part.a)*0.5
+			if part.b-part.a<=s.near*0.25||mid<=part.a||mid>=part.b {
+				if last<0.0 { last = part.b }
+				let sure = part.fb>s.wrong ? part.b : part.fa>s.wrong ? part.a : -1.0
+				if sure>0.0&&last>sure&&last-sure<=s.near { return FieldMeet { at: sure, upper: last, end: FieldEnd.Hit } }
+			} else {
+				if count>=_MOST_PARTS { return _field(FieldEnd.Incomplete) }
+				let f = height(mid)-rise*mid
+				if !_finite(f) { return _field(FieldEnd.Incomplete) }
+				later[count] = FieldPart { a: part.a, b: mid, fa: part.fa, fb: f }
+				count += 1
+				part = FieldPart { a: mid, b: part.b, fa: f, fb: part.fb }
+				continue
+			}
+		}
+		if count==0 { return _field(last<0.0 ? FieldEnd.Miss : FieldEnd.Incomplete) }
+		count -= 1
+		part = later[count]
+	}
+	return _field(FieldEnd.Incomplete)
+}
+
+fn meet_field(r: FieldRay, wrong: f64, height: fn(f64) -> f64) -> FieldMeet {
+	if steady_limit(r)>0.0 { return meet_steady(r, height) }
+	let s = search_of(r, wrong)
+	if s.limit==0.0 { return _field(FieldEnd.Unsupported) }
+	return search(s, r.rise, height)
+}
+
+// Heights of which a part is already in the triangles.
+value struct ResidualRay {
+	bound, slope: f64 // of all of the heights
+	strength, left: f64
+	applied, applied_rise: f64 // what the triangle has at the start of the ray, and how that changes along it
+	rise, travel, most: f64
+	wrong: f64
+	room: f64 // how far the ray may go along the ground
+}
+
+// The ray over what is missing. A `bound` of 0 if there is none.
+fn field_of(p: ResidualRay) -> FieldRay {
+	let away = FieldRay { bound: 0.0, slope: 0.0, rise: 0.0, travel: 0.0, most: 0.0 }
+	if !_finite(p.bound+p.slope+p.strength+p.left+p.applied+p.applied_rise+p.rise+p.travel+p.most+p.wrong+p.room) { return away }
+	let known = p.bound>0.0&&p.slope>=0.0&&p.strength>0.0&&p.strength<=1.0&&p.left>0.0&&p.left<=1.0
+	if !known||!(p.wrong>=0.0&&p.room>0.0&&p.travel>=0.0&&p.most>0.0) { return away }
+	let tall = p.bound*p.strength
+	if abs(p.applied)>tall+4.0*p.wrong { return away }
+	let rise = p.rise+p.left*p.applied_rise
+	let most = p.travel>0.0 ? min(p.most, p.room*0.999/p.travel) : p.most
+	let r = FieldRay { bound: (tall+abs(p.applied)+4.0*p.wrong)*p.left, slope: p.slope*p.strength*p.left, rise: rise, travel: p.travel, most: most }
+	return rise>0.0&&most>0.0&&_finite(r.bound)&&_finite(r.slope)&&_finite(rise)&&_finite(most) ? r : away
+}
+
+test "a ray meets a hill of a picture and a field" {
+	let r = FieldRay { bound: 1.0, slope: 0.1, rise: 1.0, travel: 1.0, most: 10.0 }
+	let m = meet_field(r, 0.0, t => 0.5)
+	assert(m.end==FieldEnd.Hit&&abs(m.at-0.5)<0.0001)
+	let steep = FieldRay { bound: 1.0, slope: 4.0, rise: 1.0, travel: 1.0, most: 10.0 }
+	let s = meet_field(steep, 0.0, t => t<0.6 ? 0.2 : max(0.0, 0.9-4.0*abs(t-0.8)))
+	assert(s.end==FieldEnd.Hit&&s.at>0.8&&s.at<0.9)
+}
