@@ -91,9 +91,9 @@ fn _server(w: platforms.Work) -> bool = has(w.facts, "key source")&&w.facts["key
 fn _bit(on: bool) -> str = on ? "1" : "0"
 
 // The pack of the game; a protected program takes only this one, by the digest of its table.
-fn pack(w: platforms.Work) -> str {
+fn pack(w: platforms.Work) -> str! {
 	if !platforms.is_on(w, "pack") { return " -DNEMI_CONTENT_PACK= -DNEMI_PROTECT_CONTENT=" }
-	let file = w.ask("content pack", "", "")
+	let file = w.contents("content pack")?
 	let digest = has(w.facts, "protected")&&platforms.is_on(w, "protected") ? w.ask("pack digest", file, "") : ""
 	return " -DNEMI_CONTENT_PACK="+platforms.quoted(w, file)+" -DNEMI_PROTECT_CONTENT="+digest
 }

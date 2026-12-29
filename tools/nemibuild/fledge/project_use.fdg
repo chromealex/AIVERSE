@@ -133,7 +133,7 @@ fn _whole(path: str) -> str? {
 }
 
 // The rules of the game with the files that they include.
-fn _rules(root: str, game: data.Node) -> data.Node! {
+fn rules_of(root: str, game: data.Node) -> data.Node! {
 	let first = fs.join(root, data.text_in(game, "rules", "rules.json"))
 	let paths: [str] = []
 	let texts: [str] = []
@@ -169,7 +169,7 @@ fn _maps(dir: str, out: [str]) -> bool {
 
 // The rules, every map in the folder and those that game.json lists. Data with gaps and code in C++ cannot prove that a part is unused.
 fn parts_needed(root: str, game: data.Node) -> int {
-	var out = match _rules(root, game) {
+	var out = match rules_of(root, game) {
 		ok(r) => optional.rules_need(data.bytes_of(data.write(r)))
 		err(_) => optional.UNKNOWN
 	}
@@ -196,7 +196,7 @@ fn _is_there(at: data.Node, name: str) -> bool = data.member(at, name).kind!=dat
 // Roads anywhere: a folder of them, their kinds in the rules, or a map with a network.
 fn has_roads(root: str, game: data.Node) -> bool {
 	if fs.is_dir(fs.join(root, "roads")) { return true }
-	match _rules(root, game) {
+	match rules_of(root, game) {
 		ok(r) => { if _is_there(r, "roadTypes") { return true } }
 		err(_) => { return true }
 	}
