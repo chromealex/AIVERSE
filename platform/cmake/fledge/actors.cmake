@@ -41,3 +41,6 @@ target_link_libraries(nemi_fledge_house_people_tests PRIVATE nemi_models nemi_en
 nemi_fledge_test(house_moves)
 target_include_directories(nemi_fledge_house_moves_tests PRIVATE libraries/include)
 target_link_libraries(nemi_fledge_house_moves_tests PRIVATE nemi_models nemi_engine nemi_world)
+nemi_fledge_test(land_moves)
+target_include_directories(nemi_fledge_land_moves_tests PRIVATE libraries/include)
+target_link_libraries(nemi_fledge_land_moves_tests PRIVATE nemi_models nemi_engine nemi_world)

@@ -1,0 +1,102 @@
+// A tree that falls and lies on the ground (engine/world/TerraWeaveFallenPhysics.h, TerraWeaveFallenNavigation.h): the body that it gets, how it is
+// drawn where the body is, and the ground on which nobody can walk because of it.
+//
+// GPU-TWIN: exempt. One tree at a time, at most 8192 in all, drawn from the places that the physics gives.
+use math
+
+value struct ToppledForm {
+	height, radius: u32 // cm
+	size: u32 // of 1000 of the model
+	tilt: u32 // at the start, thousandths of a degree
+	spin: f32 // around the axis of the fall, 1/s
+	density, friction: f32
+}
+
+fn good(s: ToppledForm) -> bool {
+	let within: fn(f32, f32, f32) -> bool = (v, low, high) => v>=low&&v<=high
+	return s.height>=30&&s.height<=100000&&s.radius>=1&&s.radius<=10000&&s.radius*2<s.height&&s.size>=1&&s.size<=10000&&s.tilt>=1000&&s.tilt<=40000&&
+		within(s.density, 0.01, 100000.0)&&within(s.spin, 0.0, 20.0)&&within(s.friction, 0.0, 2.0)
+}
+
+value struct ToppledBody {
+	place: vec3 // m, of its middle
+	axis: vec3 // it falls around this one
+	spin: vec3
+	tilt: f32
+	radius, half: f32 // of the capsule: half is without its ends
+	fault: int
+}
+
+const FINE = 0
+const NO_WAY = 1 // it falls to no side
+const TOO_LARGE = 2
+
+fn _no_body(fault: int) -> ToppledBody {
+	let none = vec3(0.0)
+	return ToppledBody { place: none, axis: none, spin: none, tilt: 0.0, radius: 0.0, half: 0.0, fault }
+}
+
+// `x`, `z`, `ground`: where it stood, cm. `to_x`, `to_z`: to where it falls, thousandths.
+fn falls(x, z: long, ground, to_x, to_z: int, s: ToppledForm) -> ToppledBody {
+	let dx = f32(to_x)*0.001
+	let dz = f32(to_z)*0.001
+	let far = sqrt(dx*dx+dz*dz)
+	if !(far>=0.001) { return _no_body(NO_WAY) }
+	let ux = dx/far
+	let uz = dz/far
+	let height = f32(s.height)*f32(s.size)*0.00001
+	let radius = f32(s.radius)*f32(s.size)*0.00001
+	if radius>100.0||height>10000.0||height<=2.0*radius { return _no_body(TOO_LARGE) }
+	let tilt = f32(s.tilt)*0.000017453292519943295
+	let aside = height*0.5*sin(tilt)
+	let axis = vec3(uz, 0.0, -ux)
+	return ToppledBody {
+		place: vec3(f32(x)*0.01+ux*(height*0.5)*sin(tilt), f32(ground)*0.01+height*0.5*cos(tilt), f32(z)*0.01+uz*(height*0.5)*sin(tilt)),
+		axis,
+		spin: axis*s.spin,
+		tilt,
+		radius,
+		half: max(0.01, height*0.5-radius),
+		fault: FINE
+	}
+}
+
+// Ground under a tree that lies there, cm, the ends not in it.
+value struct Footprint {
+	x0, z0, x1, z1: long
+	fault: int
+}
+const NO_POSE = 1
+const OUTSIDE = 2
+
+fn _nothing(fault: int) -> Footprint = Footprint { x0: 0, z0: 0, x1: 0, z1: 0, fault }
+fn _known(v: f64) -> bool = v-v==0.0
+
+// `turn`: how its body is turned, x y z w. `clear`: how far from it people have to stay. `edge`: of the world.
+fn covers(at: vec3, turn: vec4, height, size: u32, clear: int, edge: long) -> Footprint {
+	let x = f64(at.x)*100.0
+	let z = f64(at.z)*100.0
+	let half = f64(height)*f64(size)/2000.0
+	let lean_x = 2.0*(f64(turn.x)*f64(turn.y)-f64(turn.w)*f64(turn.z))
+	let lean_z = 2.0*(f64(turn.y)*f64(turn.z)+f64(turn.w)*f64(turn.x))
+	if !_known(x)||!_known(z)||!_known(lean_x)||!_known(lean_z)||half>50000.0 { return _nothing(NO_POSE) }
+	let wide = long(math.ceil(min(f64(1.0), abs(lean_x))*half))+clear
+	let deep = long(math.ceil(min(f64(1.0), abs(lean_z))*half))+clear
+	if abs(x)>1.0e15||abs(z)>1.0e15 { return _nothing(OUTSIDE) }
+	let cx = long(math.round(x))
+	let cz = long(math.round(z))
+	if cx<=wide-edge||cx>=edge-wide||cz<=deep-edge||cz>=edge-deep { return _nothing(OUTSIDE) }
+	return Footprint { x0: cx-wide, z0: cz-deep, x1: cx+wide+1, z1: cz+deep+1, fault: 0 }
+}
+
+test "a tree falls to where it is bent and closes the ground there" {
+	let form = ToppledForm { height: 800, radius: 24, size: 1000, tilt: 12000, spin: 0.9, density: 650.0, friction: 0.8 }
+	assert good(form)
+	let b = falls(100, 200, 50, 1000, 0, form)
+	assert b.fault==FINE&&b.place.x>1.8&&b.place.x<1.9&&abs(b.place.z-2.0)<0.001&&b.axis.z==-1.0&&falls(0, 0, 0, 0, 0, form).fault==NO_WAY
+	// Upright it takes only what is kept clear around it, on its side its length.
+	let up = covers(vec3(0.0), vec4(0.0, 0.0, 0.0, 1.0), 800, 1000, 70, 1000000)
+	assert up.x0==-70&&up.x1==71&&up.z1==71
+	let flat = covers(vec3(0.0), vec4(0.0, 0.0, -0.70710678, 0.70710678), 800, 1000, 70, 1000000)
+	assert flat.x1==471&&flat.z1==71&&covers(vec3(9990.0, 0.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0), 800, 1000, 70, 999000).fault==OUTSIDE
+}
