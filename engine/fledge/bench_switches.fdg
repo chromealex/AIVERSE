@@ -1,0 +1,180 @@
+// Light switches on the walls of a walk of renderbench: what scene.json says of them, which one the player looks at, how fast lights fade.
+use game_data as data
+use json_tree as tree
+use math
+
+fn _first(t: tree.Tree, names: [str]) -> tree.Tree {
+	for n in names {
+		if tree.has_name(t, n) { return tree.part(t, n) }
+	}
+	return tree.nothing()
+}
+
+fn _number(t: tree.Tree, name: str, other: f64) -> f32 {
+	let j = tree.part(t, name)
+	return f32(j.kind==tree.NUMBER ? tree.number_of(j) : other)
+}
+
+fn _three(j: tree.Tree) -> [f32] {
+	let out: [f32] = []
+	if j.kind!=tree.LIST||len(j.items)!=3 { return out }
+	for i in j.items {
+		let x = i.kind==tree.NUMBER ? f32(tree.number_of(i)) : f32(0.0)
+		if x-x!=0.0 { return [] }
+		push(out, x)
+	}
+	return out
+}
+
+fn _flag(t: tree.Tree) -> bool = t.kind!=tree.FLAG||t.text!=""
+
+fn _items(t: tree.Tree) -> [tree.Tree] = t.kind==tree.LIST ? t.items : []
+
+fn _written(t: tree.Tree) -> str! = data.indented(data.parse(tree.write(t))?, 2)
+
+fn _facing(v: [f32]) -> vec3 {
+	if len(v)!=3 { return vec3(0.0) }
+	let n = vec3(v[0], v[1], v[2])
+	let size: f32 = dot(n, n)
+	return size>0.00000001 ? n*(1.0/sqrt(size)) : vec3(0.0)
+}
+
+// `lamps` are the lights of the recipe, the first of them is light `first` of the `all` lights of the host. The numbers: reach, seconds of a
+// fade, then for each switch its place, where it faces, what glows on when it is off, the angle of the rocker, 1.0 when it is on, how many lights
+// and how many glowing parts it has, and the lights. `texts` gets id, label and rocker of each, then model, node and material of its parts;
+// `warnings` what refers to nothing.
+fn load(walk, lamps: str, first, all: int, reach, fade: f32, texts, warnings: [str]) -> [f64]! {
+	let t = tree.read(walk)?
+	let recipe = _items(tree.read(lamps)?)
+	let far = _number(t, "switchReach", 1.5)
+	let slow = _number(t, "switchFadeSeconds", 0.3)
+	let out = [f64(far>0.2&&far<10.0 ? far : reach), f64(slow>=0.0&&slow<10.0 ? slow : fade)]
+	var count = 0
+	for j in _items(tree.part(t, "switches")) {
+		if j.kind!=tree.OBJECT { continue }
+		let id = tree.text_of(j, "id", "switch"+str(count+1))
+		let place = _three(_first(j, ["position", "pos"]))
+		if len(place)==0 {
+			push(warnings, "switch "+id+": no position, skipped")
+			continue
+		}
+		let lights: [int] = []
+		for ref in _items(_first(j, ["lights", "pointLights"])) {
+			var at = -1.0
+			if ref.kind==tree.NUMBER { at = tree.number_of(ref) }
+			if ref.kind==tree.TEXT {
+				for k in 0..len(recipe) {
+					if tree.text_of(recipe[k], "id", "")==ref.text||tree.text_of(recipe[k], "name", "")==ref.text {
+						at = f64(k)
+						break
+					}
+				}
+			}
+			// -0.5 is light 0, as it always was
+			if !(at> -1.0)||at>=2000000000.0||int(at)>=len(recipe)||first+int(at)>=all {
+				push(warnings, "switch "+id+": light "+_written(ref)?+" not found")
+				continue
+			}
+			push(lights, first+int(at))
+		}
+		push(texts, id)
+		push(texts, tree.text_of(j, "label", ""))
+		push(texts, tree.text_of(j, "rocker", "SwitchRocker_"+id))
+		var parts = 0
+		for m in _items(_first(j, ["emissive", "emissiveMaterials", "materials"])) {
+			let whole = m.kind==tree.OBJECT&&(tree.has_name(m, "node")||tree.has_name(m, "material"))
+			if m.kind!=tree.TEXT&&!whole { continue }
+			push(texts, whole ? tree.text_of(m, "model", "") : "")
+			push(texts, whole ? tree.text_of(m, "node", "") : "")
+			push(texts, whole ? tree.text_of(m, "material", "") : m.text)
+			parts += 1
+		}
+		for x in place { push(out, f64(x)) }
+		let n = _facing(_three(tree.part(j, "normal")))
+		push(out, f64(n.x))
+		push(out, f64(n.y))
+		push(out, f64(n.z))
+		let left = _number(j, "emissiveOff", 0.0)
+		push(out, f64(left<0.0 ? f32(0.0) : left>1.0 ? f32(1.0) : left))
+		let angle = _number(j, "rockerDegrees", 12.0)
+		push(out, f64(abs(angle)<=90.0 ? angle : f32(12.0)))
+		push(out, _flag(tree.has_name(j, "on") ? tree.part(j, "on") : tree.part(j, "initiallyOn")) ? 1.0 : 0.0)
+		push(out, f64(len(lights)))
+		push(out, f64(parts))
+		for l in lights { push(out, f64(l)) }
+		count += 1
+	}
+	return out
+}
+
+fn _score(eye, forward, place, normal: vec3, reach: f32) -> f32 {
+	let d = place-eye
+	let far: f32 = sqrt(dot(d, d))
+	if far>reach||far<0.0001 { return -1.0 }
+	let aim: f32 = dot(d*(1.0/far), forward)
+	if aim<0.94 { return -1.0 } // about 20 degrees around the middle
+	if dot(normal, normal)>0.0&&dot(normal, d)>0.0 { return -1.0 } // from behind the wall
+	return far*(2.0-aim)
+}
+
+// The switch the player looks at, or -1. `rows` has a place and a facing for each.
+fn pick(rows: [f32], eye, forward: vec3, reach: f32) -> int {
+	var best: f32 = 1000000000.0
+	var out = -1
+	for i in 0..len(rows)/6 {
+		let r = 6*i
+		let s = _score(eye, forward, vec3(rows[r], rows[r+1], rows[r+2]), vec3(rows[r+3], rows[r+4], rows[r+5]), reach)
+		if s>=0.0&&s<best {
+			best = s
+			out = i
+		}
+	}
+	return out
+}
+
+// Lights on their way to on or off; whether any moved.
+fn fade(levels: [f32], on: [bool], seconds: f32, dt: f64) -> bool {
+	let step: f32 = seconds>0.0 ? f32(dt>0.0 ? dt : 0.0)/seconds : f32(1.0)
+	var moved = false
+	for i in 0..len(levels) {
+		let goal: f32 = on[i] ? 1.0 : 0.0
+		if levels[i]==goal { continue }
+		levels[i] = goal>levels[i] ? min(goal, levels[i]+step) : max(goal, levels[i]-step)
+		moved = true
+	}
+	return moved
+}
+
+fn _file(path: str) -> str {
+	var from = 0
+	for i in 0..len(path) {
+		if path[i]=='/'||path[i]=='\\' { from = i+1 }
+	}
+	return path[from..len(path)]
+}
+
+// Whether a switch that names a model means this one: by id, path or the name of the file. No name means every model.
+fn means(id, path, ref: str) -> bool = ref==""||ref==id||ref==path||path!=""&&_file(ref)==_file(path)
+
+test "switches of a scene" {
+	let texts: [str] = []
+	let warnings: [str] = []
+	let walk = "{\"switches\":[{\"id\":\"a\",\"position\":[0,1,-5],\"normal\":[0,0,2],\"lights\":[\"key\",\"none\"],\"emissive\":[\"Strip\",{\"model\":\"m\",\"node\":\"n\"}]},{\"pos\":[5,1,0],\"initiallyOn\":false},{\"id\":\"b\"}]}"
+	match load(walk, "[{\"id\":\"x\"},{\"name\":\"key\"}]", 4, 7, 1.5, 0.3, texts, warnings) {
+		ok(v) => {
+			assert len(v)==2+11+1+11&&v[7]==1.0&&v[10]==1.0&&v[11]==1.0&&v[12]==2.0&&v[13]==5.0&&v[22]==0.0
+			assert join(texts, "|")=="a||SwitchRocker_a|||Strip|m|n||switch2||SwitchRocker_switch2"
+			assert join(warnings, "|")=="switch a: light \"none\" not found|switch b: no position, skipped"
+		}
+		err(e) => { assert e=="" }
+	}
+}
+
+test "the switch one looks at, and its light" {
+	let rows: [f32] = [0.0, 1.1, -5.0, 0.0, 0.0, 1.0]
+	assert pick(rows, vec3(0.0, 1.1, -4.0), vec3(0.0, 0.0, -1.0), 1.5)==0&&pick(rows, vec3(0.0, 1.1, -4.0), vec3(1.0, 0.0, 0.0), 1.5)== -1
+	assert pick(rows, vec3(0.0, 1.1, -6.0), vec3(0.0, 0.0, 1.0), 1.5)== -1
+	let levels: [f32] = [1.0, 0.0]
+	assert fade(levels, [false, false], 0.5, 0.25)&&levels[0]==0.5&&fade(levels, [false, false], 0.0, 0.0)&&!fade(levels, [false, false], 0.5, 1.0)
+	assert means("m", "a/b.glb", "x/b.glb")&&means("m", "", "m")&&!means("m", "", "b.glb")&&means("", "", "")
+}
