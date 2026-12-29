@@ -1,0 +1,53 @@
+// Random models for the tests of STRATA; the programs in C++ that they were compared with make the same ones.
+use model_draft
+
+struct Dice { s, sum: u64 }
+
+fn below(d: Dice, n: int) -> int {
+	d.s = unchecked(d.s*6364136223846793005+1442695040888963407)
+	return int((d.s>>33)%u64(n))
+}
+fn mix(d: Dice, x: long) { d.sum = unchecked((d.sum^u64(x))*1099511628211) }
+fn say(d: Dice, s: str) {
+	for c in s { mix(d, int(c)) }
+	mix(d, 1000)
+}
+
+fn model(d: Dice) -> model_draft.Draft {
+	let m = model_draft.draft()
+	for i in 0..3 {
+		push(m.materials, model_draft.material(""))
+		if i==2 { m.materials[i].alpha = model_draft.Alpha.Mask }
+	}
+	for i in 0..1+below(d, 3) {
+		let mesh = model_draft.mesh("")
+		for p in 0..1+below(d, 2) {
+			let wide = 2+below(d, 14)
+			let deep = 2+below(d, 14)
+			let first = len(m.vertices)
+			let from = len(m.indices)
+			let bumpy = below(d, 3)
+			for z in 0..deep {
+				for x in 0..wide {
+					let v = model_draft.vertex(vec3(f32(x+20*p), f32(bumpy==0 ? 0 : below(d, 5))*0.125, f32(z)), vec3(0.0, 1.0, 0.0))
+					push(m.vertices, model_draft.DraftVertex { x: v.x, y: v.y, z: v.z, nx: v.nx, ny: v.ny, nz: v.nz, u: f32(x)/8.0, v: f32(z)/8.0, tx: v.tx, ty: v.ty, tz: v.tz, tw: v.tw, colour: v.colour, joints: below(d, 9)*4097, weights: 0 })
+				}
+			}
+			for z in 0..deep-1 {
+				for x in 0..wide-1 {
+					let a = first+z*wide+x
+					for k in [a, a+1, a+wide, a+1, a+wide+1, a+wide] { push(m.indices, k) }
+				}
+			}
+			push(mesh.parts, model_draft.DraftPart { first_index: from, indices: len(m.indices)-from, first_vertex: first, vertices: len(m.vertices)-first, material: below(d, 8)==0 ? 2 : below(d, 2), baked: false })
+		}
+		if below(d, 12)==0 { push(mesh.simpler, model_draft.Simpler { mesh: 0, pixels: 9.0, bends: [] }) }
+		push(m.meshes, mesh)
+	}
+	for i in 0..below(d, 4) {
+		let n = model_draft.node("", -1, below(d, len(m.meshes)+1)-1)
+		n.at = vec3(f32(below(d, 5)*16), f32(below(d, 3)*8), 0.0)
+		push(m.nodes, n)
+	}
+	return m
+}
