@@ -1,6 +1,6 @@
 // Calls of shore_types.fdg: kinds of shores and the block "waterNetwork" of a map. A kind and a body are a run of numbers and one of texts.
 #include "engine/view/game/GameWater.h"
-#include "DocumentRows.h"
+#include "engine/view/fledge/DocumentRows.h"
 
 namespace nemi::game::water {
 using namespace fledge::detail;
