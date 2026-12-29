@@ -1,0 +1,645 @@
+// What a matchmaker asks the server of battles, one signed line for each request (engine/net/server/BattleControl.h says how they look):
+// matches begin and end, somebody goes on with a match of another server, results are collected. The answers are signed the same way.
+// A request leaves nothing in memory but what the desk keeps: numbers that came already, and who holds a match how long.
+// GPU-TWIN: exempt — signed letters of one program.
+// SIMD: exempt — the same.
+use blake
+use data_fields as fields
+use game_data as data
+use game_rows as rows
+use match_bytes as bytes
+use match_house as house
+
+const LOW: long = 0xFFFFFFFF
+const KEPT = 8192               // requests whose numbers are known
+const MOST_LEASE: u64 = 8000    // ms
+const MOST_HISTORY = 400000     // bytes of a checkpoint
+const MOST_COMMANDS = 100000
+const TICK_BATCH = 70           // a message, see net_message.fdg
+const MARK = 64                 // hexadecimal digits before a letter
+
+// What the server has to do; x and y are numbers or the size of the letter at p. An answer in bytes is read afterwards.
+enum ControlAsk {
+	CLOCK // ms
+	HOSTED // answer: the matches, as match_hosted.list writes them
+	ALLOCATE // a letter for match_hosted.allocate; 1, or 0 and the reason as answer
+	CHECKPOINT // match; answer: as match_hosted.checkpoint writes it, or nothing
+	RELEASE // match; 1: it ran
+	EXPIRE // match
+	STATS // answer: 8 numbers, as match_server gives them
+	REPORTS // answer: the results, see _get_reports
+	MAP // a letter with the names of a game and a map; 1 and the map, 0: no such game, 2 and what is wrong with the map
+	// The desk answers these; y is the size of the letter.
+	SEEN // the number of a request: 1 if it is new; it is known then
+	LEASE // match and a letter: until when and who
+	RENEW // the same; 1: it is his
+	DROP // match
+	DUE // time; the first match that nobody holds any more, which is forgotten, or 0
+}
+
+// ---- the desk
+
+struct _Lease {
+	id, until: u64
+	owner: [u8]
+}
+
+struct _Desk {
+	seen: [[u8]]
+	marks: [u64]
+	next: int
+	leases: [_Lease] // by match
+	mail: bytes.Mail
+}
+
+fn desk() -> fn(ControlAsk, long, long, ptr) -> long {
+	let d = _Desk { seen: [], marks: [], next: 0, leases: [], mail: bytes.mail() }
+	return (op, x, size, p) => _call(d, op, u64(x), int(size), p)
+}
+
+fn _call(d: _Desk, op: ControlAsk, id: u64, size: int, p: ptr) -> long {
+	let m = d.mail
+	m.b.n = 0
+	m.at = 0
+	m.good = true
+	bytes.take(m.b, p, size)
+	match op {
+		ControlAsk.SEEN => { return _new(d) ? 1 : 0 }
+		ControlAsk.LEASE => _hold(d, id)
+		ControlAsk.RENEW => { return _renew(d, id) ? 1 : 0 }
+		ControlAsk.DROP => _drop(d, id)
+		ControlAsk.DUE => { return long(_due(d, id)) }
+		_ => {}
+	}
+	return 0
+}
+
+fn _new(d: _Desk) -> bool {
+	let b = d.mail.b
+	let mark = mark_of(b.d, b.n)
+	for i in 0..len(d.marks) {
+		if d.marks[i]==mark&&len(d.seen[i])==b.n {
+			let known = d.seen[i]
+			var same = true
+			for k in 0..b.n { if known[k]!=b.d[k] { same = false } }
+			if same { return false }
+		}
+	}
+	let mine = bytes.slice(b.d, 0, b.n)
+	if len(d.seen)<KEPT {
+		push(d.seen, mine)
+		push(d.marks, mark)
+	} else {     // instead of the oldest
+		delete d.seen[d.next]
+		d.seen[d.next] = mine
+		d.marks[d.next] = mark
+		d.next = (d.next+1)%KEPT
+	}
+	return true
+}
+
+fn _place(d: _Desk, id: u64) -> int {
+	var at = 0
+	while at<len(d.leases)&&d.leases[at].id<id { at++ }
+	return at
+}
+
+fn _held(d: _Desk, id: u64, at: int) -> bool { return at<len(d.leases)&&d.leases[at].id==id }
+
+fn _hold(d: _Desk, id: u64) {
+	_drop(d, id)
+	let until = bytes.get_wide(d.mail)
+	insert(d.leases, _place(d, id), _Lease { id, until, owner: bytes.get_text(d.mail, 1<<30) })
+}
+
+// A new letter of the same owner may name the same time after a lost answer.
+fn _renew(d: _Desk, id: u64) -> bool {
+	let at = _place(d, id)
+	if !_held(d, id, at) { return false }
+	let until = bytes.get_wide(d.mail)
+	let owner = bytes.get_text(d.mail, 1<<30)
+	let l = d.leases[at]
+	let mine = bytes.same(owner, l.owner)&&until>=l.until
+	delete owner
+	if mine { l.until = until }
+	return mine
+}
+
+fn _forget(d: _Desk, at: int) {
+	let l = d.leases[at]
+	remove(d.leases, at)
+	delete l.owner
+	delete l
+}
+
+fn _drop(d: _Desk, id: u64) {
+	let at = _place(d, id)
+	if _held(d, id, at) { _forget(d, at) }
+}
+
+fn _due(d: _Desk, now: u64) -> u64 {
+	for i in 0..len(d.leases) {
+		let l = d.leases[i]
+		if l.until<=now {
+			let id = l.id
+			_forget(d, i)
+			return id
+		}
+	}
+	return 0
+}
+
+// FNV-1a.
+fn mark_of(d: [u8], n: int) -> u64 {
+	var h: u64 = 0xcbf29ce484222325
+	for i in 0..n { h = unchecked((h^u64(d[i]))*0x100000001b3) }
+	return h
+}
+
+// ---- letters
+
+fn _signature(key, d: [u8], from: int) -> [u8] {
+	let out: [u8] = array(32, 0)
+	blake.hash(out, key, d[from..len(d)])
+	return out
+}
+
+fn sign(key: [u8], text: str) -> str {
+	return _hex(_signature(key, bytes.letters(text), 0), 32)+" "+text
+}
+
+// Where the text begins that is signed right; 0: it is not.
+fn signed(key, line: [u8]) -> int {
+	if len(line)<=MARK||line[MARK]!=' ' { return 0 }
+	var other = 0
+	let want = _signature(key, line, MARK+1)
+	for i in 0..32 {
+		let high = _digit(line[2*i])
+		let low = _digit(line[2*i+1])
+		if high<0||low<0 { return 0 }
+		other |= (high<<4|low)^int(want[i])
+	}
+	return other==0 ? MARK+1 : 0
+}
+
+fn _digit(c: int) -> int {
+	let low = c|32
+	return c>='0'&&c<='9' ? c-'0' : low>='a'&&low<='f' ? low-'a'+10 : -1
+}
+
+fn _hex(d: [u8], n: int) -> str {
+	let out: [u8] = array(2*n, 0)
+	for i in 0..n {
+		let high = int(d[i])>>4
+		let low = int(d[i])&15
+		out[2*i] = high<10 ? 48+high : 87+high
+		out[2*i+1] = low<10 ? 48+low : 87+low
+	}
+	return str(out)
+}
+
+// The bytes that a text of digits stands for; what is no text is empty.
+fn _unhex(d: rows.Doc, at: rows.At) -> [u8]? {
+	if rows.kind_of(d, at)!=data.TEXT { return [] }
+	let x = d.rows[at.row]
+	let from = x.count>0 ? d.plain : d.text
+	let n = x.to-x.from
+	if n%2!=0 { return none }
+	let out: [u8] = array(n/2, 0)
+	for i in 0..len(out) {
+		let high = _digit(from[x.from+2*i])
+		let low = _digit(from[x.from+2*i+1])
+		if high<0||low<0 { return none }
+		out[i] = high<<4|low
+	}
+	return out
+}
+
+// A number at the begin of a text, as strtoull reads it.
+fn _unsigned(s: str, base: int) -> u64 {
+	var i = 0
+	while i<len(s)&&(s[i]==' '||s[i]>=9&&s[i]<=13) { i++ }
+	let below = i<len(s)&&s[i]=='-'
+	if i<len(s)&&(s[i]=='-'||s[i]=='+') { i++ }
+	if base==16&&i+2<len(s)&&s[i]=='0'&&(s[i+1]|32)=='x'&&_digit(s[i+2])>=0 { i += 2 }
+	let most: u64 = 0xFFFFFFFFFFFFFFFF
+	let last = most/u64(base)
+	var n: u64 = 0
+	while i<len(s) {
+		let digit = _digit(s[i])
+		if digit<0||digit>=base { break }
+		if n>last||n*u64(base)>most-u64(digit) { return most }
+		n = n*u64(base)+u64(digit)
+		i++
+	}
+	return below ? unchecked(0-n) : n
+}
+
+fn _wide(d: rows.Doc, at: rows.At) -> u64 {
+	let kind = rows.kind_of(d, at)
+	return kind==data.TEXT||kind==data.NUMBER ? _unsigned(rows.text_of(d, at.row), 10) : 0
+}
+
+fn _text(d: rows.Doc, at: rows.At, name: str) -> str { return rows.word(d, rows.value_of(d, at, name), "") }
+
+fn _word(d: rows.Doc, at: rows.At, name: str, other: long) -> long! {
+	return (fields.whole_at(d, rows.value_of(d, at, name), other)?)&LOW
+}
+
+fn _say(to: data.Node, name, what: str) { data.put(to, name, data.text_of(what)) }
+
+fn _count(to: data.Node, name: str, x: long) { data.put(to, name, data.Node { kind: data.NUMBER, text: $"{x}", names: [], items: [] }) }
+
+fn _flag(to: data.Node, name: str, x: bool) { data.put(to, name, data.Node { kind: data.TRUTH, text: x ? "true" : "false", names: [], items: [] }) }
+
+fn _refuse(why: str) -> data.Node {
+	let r = data.new_object()
+	_flag(r, "ok", false)
+	_say(r, "error", why)
+	return r
+}
+
+// ---- requests
+
+struct _Room {
+	ask: fn(ControlAsk, long, long, ptr) -> long
+	read: fn() -> [u8]
+	most: long  // matches at once
+	address: str
+}
+
+struct _Hosted {
+	id, age: u64
+	state: int
+	joined, expected, tick: long
+}
+
+fn _mail_of(d: [u8]) -> bytes.Mail { return bytes.Mail { b: bytes.Bag { d, n: len(d) }, at: 0, good: true } }
+
+fn _desk(r: _Room, op: ControlAsk, x: u64, b: bytes.Bag) -> long {
+	return r.ask(op, long(x), b.n, bytes.give(b))
+}
+
+fn _clock(r: _Room) -> u64 { return u64(r.ask(ControlAsk.CLOCK, 0, 0, bytes.give(bytes.bag()))) }
+
+fn _tell(r: _Room, what: ControlAsk, x: u64) -> long { return r.ask(what, long(x), 0, bytes.give(bytes.bag())) }
+
+fn _hear(r: _Room, what: ControlAsk, x: u64) -> bytes.Mail {
+	let _done = _tell(r, what, x)
+	return _mail_of(r.read())
+}
+
+// By number; of two with the same one the newer.
+fn _matches(r: _Room) -> [_Hosted] {
+	let m = _hear(r, ControlAsk.HOSTED, 0)
+	let out: [_Hosted] = []
+	while m.at<m.b.n {
+		let id = bytes.get_wide(m)
+		let state = bytes.get_byte(m)
+		let joined = bytes.get_word(m)
+		let expected = bytes.get_word(m)
+		let tick = bytes.get_word(m)
+		let h = _Hosted { id, state, joined, expected, tick, age: bytes.get_wide(m) }
+		var at = len(out)
+		while at>0&&out[at-1].id>=h.id { at-- }
+		if at<len(out)&&out[at].id==h.id { out[at] = h } else { insert(out, at, h) }
+	}
+	return out
+}
+
+fn _running(all: [_Hosted]) -> int {
+	var n = 0
+	for h in all { if h.state<2 { n++ } }
+	return n
+}
+
+fn running(ask: fn(ControlAsk, long, long, ptr) -> long, read: fn() -> [u8]) -> int { return _running(_matches(_Room { ask, read, most: 0, address: "" })) }
+
+// Matches whose owner said nothing in time end without a result.
+fn expire(ask: fn(ControlAsk, long, long, ptr) -> long) {
+	let r = _Room { ask, read: () => [], most: 0, address: "" }
+	let now = _clock(r)
+	while true {
+		let id = u64(_desk(r, ControlAsk.DUE, now, bytes.bag()))
+		if id==0 { return }
+		let _gone = _tell(r, ControlAsk.EXPIRE, id)
+	}
+}
+
+// The signed answer to a line. `late`: ms that the clocks may differ.
+fn answer(line, key: [u8], most, late: long, address: str, ask: fn(ControlAsk, long, long, ptr) -> long, read: fn() -> [u8]) -> str {
+	let r = _Room { ask, read, most, address }
+	let from = signed(key, line)
+	return sign(key, data.write(from==0 ? _refuse("bad signature") : _hear_request(r, line[from..len(line)], u64(late))))
+}
+
+fn _hear_request(r: _Room, text: [u8], late: u64) -> data.Node {
+	let d = rows.Doc { text, plain: array(len(text), 0), rows: array(data.most_rows(len(text)), data.TextSpot { kind: 0, from: 0, to: 0, count: 0 }) }
+	let wrong = data.scan(text, d.rows, d.plain)
+	if wrong!="" { return _refuse("bad request: "+wrong) }
+	let top = rows.At { row: 0 }
+	let at = _wide(d, rows.value_of(d, top, "ts"))
+	let now = _clock(r)
+	let nonce = _text(d, top, "nonce")
+	if nonce==""||len(nonce)>64 { return _refuse("nonce required") }
+	if unchecked(at+late)<now||at>unchecked(now+late) { return _refuse("stale request (check clocks)") }
+	let b = bytes.bag()
+	bytes.plain(b, nonce)
+	if _desk(r, ControlAsk.SEEN, 0, b)==0 { return _refuse("replayed request") }
+	expire(r.ask)
+	if let done = _handle(r, d, top, nonce) { return done } else e { return _refuse("bad request: "+e) }
+}
+
+fn _handle(r: _Room, d: rows.Doc, top: rows.At, nonce: str) -> data.Node! {
+	let op = _text(d, top, "op")
+	let out = _good(r, op, nonce)
+	let leased = op=="allocate-leased"||op=="renew"
+	let lease = bytes.bag()
+	if leased {
+		let until = _wide(d, rows.value_of(d, top, "until"))
+		let owner = _text(d, top, "owner")
+		let now = _clock(r)
+		if owner==""||len(owner)>64||until<=now||until-now>MOST_LEASE { return _refuse("invalid lease") }
+		_say(out, "until", $"{until}")
+		_say(out, "owner", owner)
+		bytes.wide(lease, until)
+		bytes.words(lease, owner)
+	}
+	if op=="renew" {
+		let id = _wide(d, rows.value_of(d, top, "matchId"))
+		if _desk(r, ControlAsk.RENEW, id, lease)==0 { return _refuse("unknown or superseded lease") }
+		data.put(out, "checkpoint", _checkpoint(r, _good(r, "checkpoint", ""), id))
+		return out
+	}
+	if op=="allocate"||leased {
+		if _running(_matches(r))>=r.most { return _refuse($"full: {r.most} matches running") }
+		let a = _allocation(r, d, rows.value_of(d, top, "match"))?
+		if a.fault=="" { _continue(a, d, rows.value_of(d, top, "checkpoint"), _has(d, top, "checkpoint")) }
+		if a.fault!="" { return _refuse(a.fault) }
+		if r.ask(ControlAsk.ALLOCATE, a.letter.n, 0, bytes.give(a.letter))==0 { return _refuse(str(r.read())) }
+		let _held = _desk(r, leased ? ControlAsk.LEASE : ControlAsk.DROP, a.id, lease)
+		_say(out, "matchId", $"{a.id}")
+		_say(out, "server", r.address)
+		return out
+	}
+	if op=="checkpoint" { return _checkpoint(r, out, _wide(d, rows.value_of(d, top, "matchId"))) }
+	if op=="release" {
+		let id = _wide(d, rows.value_of(d, top, "matchId"))
+		return _tell(r, ControlAsk.RELEASE, id)==0 ? _refuse($"no running match {id}") : out
+	}
+	if op=="status" {
+		_status(r, out)
+		return out
+	}
+	if op=="reports" {
+		data.put(out, "reports", _get_reports(r))
+		return out
+	}
+	return _refuse("unknown op '"+op+"'")
+}
+
+fn _good(r: _Room, op, nonce: str) -> data.Node {
+	let out = data.new_object()
+	_flag(out, "ok", true)
+	_say(out, "op", op)
+	_say(out, "nonce", nonce)
+	_say(out, "ts", $"{_clock(r)}")
+	return out
+}
+
+fn _has(d: rows.Doc, at: rows.At, name: str) -> bool { return rows.value_of(d, at, name).row>=0 }
+
+fn _status(r: _Room, out: data.Node) {
+	let all = _matches(r)
+	let list = data.new_list()
+	for h in all {
+		let x = data.new_object()
+		_say(x, "matchId", $"{h.id}")
+		_say(x, "phase", h.state==0 ? "waiting" : h.state==1 ? "running" : "finished")
+		_count(x, "joined", h.joined)
+		_count(x, "expected", h.expected)
+		_count(x, "tick", h.tick)
+		_count(x, "ageMs", long(h.age))
+		push(list.items, x)
+	}
+	let m = _hear(r, ControlAsk.STATS, 0)
+	let clients = long(bytes.get_wide(m))
+	for _ in 0..5 { let _other = bytes.get_wide(m) }
+	_count(out, "capacity", r.most)
+	_count(out, "running", _running(all))
+	_count(out, "clients", clients)
+	_count(out, "desyncs", long(bytes.get_wide(m)))
+	data.put(out, "matches", list)
+}
+
+fn _get_string(m: bytes.Mail) -> str { return str(bytes.get_text(m, 1<<30)) }
+
+fn _get_hex(m: bytes.Mail) -> str {
+	let d = bytes.get_text(m, 1<<30)
+	return _hex(d, len(d))
+}
+
+fn _get_reports(r: _Room) -> data.Node {
+	let m = _hear(r, ControlAsk.REPORTS, 0)
+	let list = data.new_list()
+	while m.at<m.b.n {
+		let x = data.new_object()
+		let id = bytes.get_wide(m)
+		let _free = _desk(r, ControlAsk.DROP, id, bytes.bag())
+		_say(x, "matchId", $"{id}")
+		_count(x, "result", fields.narrow(bytes.get_word(m)))
+		_say(x, "reason", _get_string(m))
+		_count(x, "endTick", bytes.get_word(m))
+		let sum = bytes.bag()
+		let hash = bytes.get_wide(m)
+		for i in 0..8 { bytes.byte(sum, int(hash>>(56-8*i)&255)) }
+		_say(x, "endHash", _hex(sum.d, 8))
+		_count(x, "durationMs", long(bytes.get_wide(m)))
+		_flag(x, "verified", bytes.get_byte(m)!=0)
+		_flag(x, "desync", bytes.get_byte(m)!=0)
+		_flag(x, "aborted", bytes.get_byte(m)!=0)
+		_flag(x, "consensus", bytes.get_byte(m)!=0)
+		_say(x, "report", _get_hex(m))
+		let replay = _get_string(m)
+		if replay!="" { _say(x, "replay", replay) }
+		let players = data.new_list()
+		for _ in 0..bytes.get_word(m) {
+			let p = data.new_object()
+			_say(p, "playerId", _get_string(m))
+			_count(p, "slot", bytes.get_byte(m))
+			_count(p, "team", bytes.get_byte(m))
+			_flag(p, "joined", bytes.get_byte(m)!=0)
+			_flag(p, "left", bytes.get_byte(m)!=0)
+			_flag(p, "connectedAtEnd", bytes.get_byte(m)!=0)
+			_count(p, "droppedCommands", bytes.get_word(m))
+			_say(p, "report", _get_hex(m))
+			push(players.items, p)
+		}
+		data.put(x, "players", players)
+		push(list.items, x)
+	}
+	return list
+}
+
+// ---- a match
+
+struct _Match {
+	id, seed: u64
+	compat: str
+	letter: bytes.Bag // for match_hosted.allocate
+	fault: str
+}
+
+fn _allocation(r: _Room, d: rows.Doc, at: rows.At) -> _Match! {
+	let a = _Match { id: _wide(d, rows.value_of(d, at, "matchId")), seed: _wide(d, rows.value_of(d, at, "seed")), compat: _text(d, at, "compatKey"), letter: bytes.bag(), fault: "" }
+	let game = _text(d, at, "gameId")
+	let ticks = _word(d, at, "tickRate", 20)?
+	let rate = ticks==0 ? 20 : ticks
+	// The hero of a player answers in the next tick. It runs ahead of what is final for a way there and back, a late packet and one that is
+	// sent again, at least 8 ticks; one who loses packets keeps the others waiting for 250 ms at most. A check of the state each second.
+	let rules = house.RoomRules {
+		ticks: rate, delay: _word(d, at, "inputDelay", _has(d, at, "inputDelay") ? 0 : 1)?,
+		window: _word(d, at, "rollbackWindow", _has(d, at, "rollbackWindow") ? 0 : max(8, (rate*600&LOW)/1000))?,
+		lag: _word(d, at, "lagToleranceMs", _has(d, at, "lagToleranceMs") ? 0 : 250)?, sums: rate, behind: rate*3&LOW, watch: false
+	}
+	let join = _word(d, at, "joinTimeoutMs", 30000)?
+	let seconds = _word(d, at, "maxDurationSec", 3600)?
+	let each = _word(d, at, "maxCommandsPerTick", 16)?
+	let kinds: [int] = []
+	for x in rows.list_of(d, rows.value_of(d, at, "allowedCommands")) { push(kinds, int(fields.whole_at(d, x, 0)?&0xFFFF)) }
+	let extra = _unhex(d, rows.value_of(d, at, "gameData"))
+	if extra==none {
+		a.fault = "gameData is not hex"
+		return a
+	}
+	let chart = _chart(r, a, d, rows.value_of(d, at, "map"), game)?
+	if a.fault!="" { return a }
+	let m = _mail_of(chart)
+	let file = _get_string(m)
+	let _title = bytes.pass_text(m)
+	let _hash = bytes.get_wide(m)
+	let teams = bytes.get_text(m, 1<<30)
+
+	let o = a.letter
+	bytes.wide(o, a.id)
+	bytes.words(o, a.compat)
+	bytes.wide(o, mark_of(bytes.letters(a.compat), len(a.compat)))
+	let name = _text(d, at, "mapId")
+	bytes.words(o, name=="" ? file : name)
+	bytes.wide(o, a.seed)
+	bytes.text(o, extra??[])
+	bytes.word(o, join)
+	bytes.word(o, seconds)
+	bytes.word(o, each)
+	bytes.words(o, game)
+	bytes.add(o, chart, 0, len(chart))
+	house.put_rules(o, rules)
+	bytes.word(o, len(kinds))
+	for kind in kinds {
+		bytes.byte(o, kind)
+		bytes.byte(o, kind>>8)
+	}
+	let players = rows.list_of(d, rows.value_of(d, at, "players"))
+	bytes.word(o, len(players))
+	for p in players {
+		let slot = int(fields.whole_at(d, rows.value_of(d, p, "slot"), 0)?&255)
+		let usual = slot>=1&&slot<=len(teams) ? int(teams[slot-1]) : 0
+		bytes.words(o, _text(d, p, "playerId"))
+		bytes.byte(o, slot)
+		bytes.byte(o, int(fields.whole_at(d, rows.value_of(d, p, "team"), usual)?&255))
+		bytes.byte(o, rows.flag(d, rows.value_of(d, p, "bot"), false) ? house.BOT : house.HUMAN)
+		bytes.words(o, _text(d, p, "name"))
+		if let loadout = _unhex(d, rows.value_of(d, p, "loadout")) { bytes.text(o, loadout) }
+		else {
+			a.fault = $"loadout of slot {slot} is not hex"
+			return a
+		}
+	}
+	return a
+}
+
+// The map as it travels: file, title, hash of the data and the team of each slot. It is written in the request, or is one of a game here.
+fn _chart(r: _Room, a: _Match, d: rows.Doc, at: rows.At, game: str) -> [u8]! {
+	let kind = rows.kind_of(d, at)
+	let o = bytes.bag()
+	if kind==data.TEXT {
+		bytes.words(o, game)
+		bytes.words(o, rows.text_of(d, at.row))
+		let found = r.ask(ControlAsk.MAP, o.n, 0, bytes.give(o))
+		if found==1 { return r.read() }
+		a.fault = found==0 ? "map given by name but game '"+game+"' has no folder on this server" : "map: "+str(r.read())
+		return []
+	}
+	if kind!=data.OBJECT {
+		a.fault = "map is missing"
+		return []
+	}
+	let file = _text(d, at, "file")
+	bytes.words(o, file)
+	bytes.words(o, rows.word(d, rows.value_of(d, at, "title"), file))
+	bytes.wide(o, _unsigned(_text(d, at, "dataHash"), 16))
+	let teams = rows.list_of(d, rows.value_of(d, at, "slotTeams"))
+	bytes.word(o, len(teams))
+	for t in teams { bytes.byte(o, int(fields.whole_at(d, t, 0)?&255)) }
+	return bytes.slice(o.d, 0, o.n)
+}
+
+// Adds where the match goes on, if the request says it: the input so far as a message with ticks, and the state after it.
+fn _continue(a: _Match, d: rows.Doc, at: rows.At, there: bool) {
+	let o = a.letter
+	bytes.byte(o, there ? 1 : 0)
+	if !there { return }
+	a.fault = "checkpoint identity or encoding"
+	if rows.kind_of(d, at)!=data.OBJECT||_text(d, at, "matchId")!=$"{a.id}"||_text(d, at, "seed")!=$"{a.seed}"||_text(d, at, "compatKey")!=a.compat { return }
+	let past = rows.value_of(d, at, "history")
+	if rows.kind_of(d, past)!=data.TEXT||d.rows[past.row].to-d.rows[past.row].from>2*MOST_HISTORY { return }
+	if let wire = _unhex(d, past) {
+		a.fault = "invalid checkpoint batch"
+		let m = _mail_of(wire)
+		let kind = bytes.get_byte(m)
+		let now = bytes.get_word(m)
+		let first = bytes.get_word(m)
+		let count = bytes.get_word(m)
+		let n = bytes.get_word(m)
+		let hash = _wide(d, rows.value_of(d, at, "hash"))
+		if kind!=TICK_BATCH||!m.good||n>MOST_COMMANDS||first!=0||count!=now||u64(count)!=_wide(d, rows.value_of(d, at, "tick"))||_text(d, at, "hash")!=$"{hash}" { return }
+		bytes.word(o, count)
+		bytes.wide(o, hash)
+		bytes.wide(o, _wide(d, rows.value_of(d, at, "elapsedMs")))
+		bytes.wide(o, a.seed)
+		bytes.words(o, a.compat)
+		bytes.word(o, n)
+		for _ in 0..n {
+			let from = m.at
+			bytes.pass_command(m)
+			if !m.good { return }
+			bytes.add_command(o, wire, from, bytes.MOST_UNITS)
+		}
+		if m.at==m.b.n { a.fault = "" }
+	}
+}
+
+fn _checkpoint(r: _Room, out: data.Node, id: u64) -> data.Node {
+	let m = _hear(r, ControlAsk.CHECKPOINT, id)
+	if m.b.n==0 { return _refuse("no agreed checkpoint") }
+	let seed = bytes.get_wide(m)
+	let compat = _get_string(m)
+	let tick = bytes.get_word(m)
+	let hash = bytes.get_wide(m)
+	let elapsed = bytes.get_wide(m)
+	let o = bytes.bag()
+	bytes.byte(o, TICK_BATCH)
+	bytes.word(o, tick)
+	bytes.word(o, 0)
+	bytes.word(o, tick)
+	bytes.add(o, m.b.d, m.at, m.b.n-m.at)     // how many, and the commands
+	if o.n>MOST_HISTORY { return _refuse("checkpoint too large") }
+	_say(out, "history", _hex(o.d, o.n))
+	_count(out, "tick", tick)
+	_say(out, "hash", $"{hash}")
+	_say(out, "seed", $"{seed}")
+	_say(out, "compatKey", compat)
+	_say(out, "elapsedMs", $"{elapsed}")
+	_say(out, "matchId", $"{id}")
+	return out
+}

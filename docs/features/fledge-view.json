@@ -563,7 +563,9 @@
     "engine/fledge/fx_files.fdg",
     "engine/fledge/effects.fdg",
     "docs/fledge-in-engine.md",
-    "docs/agent-handoffs/fledge-view-effects.md"
+    "docs/agent-handoffs/fledge-view-effects.md",
+    "docs/agent-handoffs/fledge-view-handover.md",
+    "tests/fledge/view_compare/README.md"
   ],
   "traits": {
     "editable": false,

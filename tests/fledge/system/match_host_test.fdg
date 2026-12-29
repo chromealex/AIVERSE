@@ -7,6 +7,7 @@ use game/replay
 use game_data as data
 use map_info
 use match_bytes as bytes
+use judge_thread
 use match_host as host
 use match_house as house
 use match_ports
@@ -280,7 +281,7 @@ test "a lobby, its judge and the replay" {
 	set.replays = folder+"/replays"
 	set.ratings = folder+"/ratings.txt"
 	set.games["g"] = folder+"/game"
-	set.judge = host.Judge { decide: c => _judge(c) }
+	set.judge = judge_thread.in_thread(c => _judge(c))
 	let s = Scene { server: host.new_server(set), players: [], now: 0 }
 	_lobby(s)
 	let a = s.players[0]

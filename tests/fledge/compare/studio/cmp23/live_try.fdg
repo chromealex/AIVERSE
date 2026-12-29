@@ -1,0 +1,277 @@
+use digests
+use encoding
+use json_tree as tree
+use live_effects as fx
+use live_files as files
+use live_ground as ground
+use live_looks as looks
+use live_session as live
+use patch_payloads as payloads
+
+struct T {
+	out: [str]
+	script: [int]
+	at: int
+	text: str?
+	file: [u8]?
+	number: int
+}
+fn bits(x: f32) -> str = str(encoding.f32_bits(f64(x)))
+fn say(t: T, s: str) { push(t.out, s) }
+fn next(t: T) -> int {
+	let v = t.script[t.at%len(t.script)]
+	t.at += 1
+	return v
+}
+fn ask(t: T, s: str) -> bool! {
+	say(t, s)
+	let v = next(t)
+	if v==2 { fail("thrown") }
+	return v!=0
+}
+fn sure(t: T, s: str) -> bool {
+	say(t, s)
+	return next(t)!=0
+}
+fn state(s: looks.LookState) -> str = str(u64(s.publication))+":"+str(u64(s.version))+":"+str(s.material)
+fn floats(v: [f32]) -> str = join(map(v, x => bits(x)), ",")
+fn read_material(t: T, p: looks.Place) -> looks.MaterialNow? {
+	say(t, "read "+str(p.kind)+" "+str(p.choice)+" "+str(p.material))
+	let v = next(t)
+	if v==0 { return none }
+	let w = next(t)
+	let r: f32 = w==0 ? 1.5 : 0.25
+	return looks.MaterialNow { state: looks.LookState { publication: 5, version: v==2 ? 8 : 7, material: p.material }, values: [0.5, 0.5, 0.0, r, 1.0] }
+}
+fn write_material(t: T, s: looks.LookState, v: [f32]) -> int! {
+	say(t, "write "+state(s)+" "+floats(v))
+	let r = next(t)
+	if r==2 { fail("thrown") }
+	return r==1 ? live.DONE : next(t)==0 ? live.UNCHANGED : live.UNKNOWN
+}
+fn a_change(t: T, s: str) -> live.Change? {
+	say(t, s)
+	if next(t)==0 { return none }
+	return live.change(live.steps(() => live.DONE, () => live.DONE))
+}
+fn a_change_or(t: T, s: str) -> live.Change! {
+	if let c = a_change(t, s) { return c }
+	fail("host says no")
+}
+fn read_look(t: T, name: str) -> str? {
+	say(t, "read "+name)
+	return next(t)==0 ? none : "{\"scale\":2,\"yaw\":1}"
+}
+fn ready(t: T, s: str) -> int! {
+	say(t, s)
+	let v = next(t)
+	if v==2 { fail("thrown") }
+	return v
+}
+fn thing(v: looks.ThingLook?) -> str {
+	if let x = v {
+		let names = keys(x.materials)
+		sort(names)
+		return str(x.kind)+" "+str(x.variant)+" "+bits(x.scale.x)+","+bits(x.scale.y)+","+bits(x.scale.z)+" "+join(map(names, n => n+"="+x.materials[n]), ",")
+	}
+	return "none"
+}
+fn read_thing(t: T) -> looks.ThingLook? {
+	say(t, "read")
+	if next(t)==0 { return none }
+	return looks.ThingLook { kind: 1, variant: 2, scale: vec3(1.0, 2.0, 1.0), materials: {"a": "b", "*": "c"} }
+}
+fn needs(t: T, s: str) -> looks.ShaderNeeds! {
+	if !contains(s, "\"op\":\"input\"") { fail("no") }
+	return looks.ShaderNeeds { domain: "material", outputs: ["color"], textures: 0, radiance: 0, nodes: 1, samples: 0, quality: 0, virtual: false }
+}
+fn digest(b: [u8]) -> str = str(len(b))+"-"+str(digests.crc32(b))
+fn texture(o: looks.TextureOffer) -> str = "textures "+state(o.state)+" "+(o.graph=="" ? join(map(o.pictures, p => p.output+digest(p.file)), " ") : digests_of(o.graph))
+fn digests_of(s: str) -> str = str(len(s)>0)
+fn put_text(t: T, path: str, v: str?) -> ! {
+	say(t, "put "+path+" "+(v??"none"))
+	t.text = v
+	if next(t)==2 { fail("thrown") }
+}
+fn put_file(t: T, path: str, v: [u8]?) -> bool! {
+	say(t, "put "+path+" "+(v==none ? "none" : digest(v??[0])))
+	let r = next(t)
+	if r==2 { fail("thrown") }
+	if r!=0 { t.file = v }
+	return r!=0
+}
+fn now_file(t: T) -> [u8]? {
+	say(t, "now")
+	return t.file
+}
+fn now_text(t: T) -> str? {
+	say(t, "now")
+	return t.text
+}
+fn source(t: T, kind: str, index: int) -> str? {
+	say(t, "source "+kind+" "+str(index))
+	let v = next(t)
+	return v==0 ? none : v==1 ? "models/a.glb" : "models.x/b.gltf"
+}
+fn reload(t: T) -> int! {
+	say(t, "reload")
+	let r = next(t)
+	if r==2 { fail("thrown") }
+	return r
+}
+fn now_played(t: T, n: str) -> int? {
+	say(t, "now "+n)
+	let v = next(t)
+	if v==2 { t.number = 77 }
+	return v==0&&next(t)==0 ? none : t.number
+}
+fn put_played(t: T, n: str, v: int) -> bool! {
+	say(t, "put "+n+" "+str(v))
+	let r = next(t)
+	if r==2 { fail("thrown") }
+	if r!=0 { t.number = v }
+	return r!=0
+}
+fn made(t: T, s: str, id: int) -> int! {
+	say(t, s)
+	if next(t)==0 { fail("no") }
+	return id
+}
+fn player(t: T) -> files.PlayHost[int] = files.PlayHost { has: n => ask(t, "has "+n), now: n => now_played(t, n), put: (n, v) => put_played(t, n, v), same: (a, b) => a==b, play: n => say(t, "play "+n) }
+fn flat(t: T) -> ground.Ground! {
+	say(t, "now")
+	if next(t)==0 { fail("no ground here") }
+	let g = ground.Ground { w: 9, h: 6, fine: 2, heights: array(19*13, 0), weights: [] }
+	for i in 0..len(g.heights) { g.heights[i] = (i*37)%50-20 }
+	if next(t)==0 { g.weights = map(range(0, 19*13*4), i => (i*13)%256) }
+	return g
+}
+fn shape(g: ground.Ground) -> str {
+	let b: [u8] = array(2*len(g.heights), 0)
+	for i in 0..len(g.heights) {
+		b[2*i] = int(g.heights[i])&255
+		b[2*i+1] = (int(g.heights[i])>>8)&255
+	}
+	return digest(b)+" "+digest(g.weights)
+}
+fn types(t: ground.NewTypes) -> str {
+	let all = ground.with_types("{\"types\":{\"tank\":{\"hp\":1},\"car\":{}}}", t)??"refused"
+	return "types "+join(t.ids, ",")+" "+all+" "+join(map(t.things, x => x.kind+":"+str(x.owner)+":"+bits(f32(x.x))+":"+bits(f32(x.z))), " ")
+}
+fn effect(o: fx.EffectOffer) -> str = "effect "+str(o.place.what)+" "+str(u64(o.place.number))+" "+str(u64(o.publication))+" "+str(u64(o.version))+" "+(len(o.texts)>0 ? join(o.texts, "|") : floats(o.numbers))
+fn post(o: fx.PostOffer) -> str {
+	let head = "post "+str(o.what)+" "+str(u64(o.publication))+" "+str(u64(o.version))+" "
+	let rest = match o.what {
+		fx.EFFECT => str(o.kind)+" "+o.values
+		fx.OUTPUT => o.values
+		fx.HDR => o.mode
+		fx.POST_GRAPH => o.own_graph ? o.values : "compositor"
+		_ => join(map(o.steps, s => str(s.kind)+":"+str(s.does)+(s.does==fx.SET ? ":"+(s.effect.on ? "1" : "0")+":"+str(s.effect.least)+":"+floats(s.effect.values)+":"+s.effect.text : "")), " ")
+	}
+	return head+rest
+}
+fn owner(which: int, t: T, said: [str]) -> live.Owner {
+	match which {
+		0 => return looks.materials(looks.MaterialHost { read: p => read_material(t, p), write: (p, s, v) => write_material(t, s, v) })
+		1 => return looks.types(looks.TypeHost { still: () => ask(t, "still"), read: n => read_look(t, n), write: (n, v) => ask(t, "write "+n+" "+v), ready: (n, v) => ready(t, "ready "+n+" "+v) })
+		2 => return looks.things(looks.ThingHost { still: () => ask(t, "still"), alive: (i, g) => ask(t, "alive "+str(i)+" "+str(g)), type_of: n => n=="tank" ? 0 : n=="car" ? 1 : -1, read: (i, g) => read_thing(t), write: (i, g, v) => ask(t, "write "+thing(v)) })
+		3 => return looks.shaders(looks.ShaderHost { compile: s => needs(t, s), begin: (p, s, g) => a_change(t, "shader "+str(p.kind)+" "+str(p.choice)+" "+state(s)) })
+		4 => return looks.textures((p, o) => a_change(t, texture(o)))
+		5 => return files.texts(files.UiHost { still: () => ask(t, "still"), has: p => ask(t, "has "+p), now: p => now_text(t), put: (p, v) => put_text(t, p, v), reload: () => ask(t, "reload") })
+		6 => return files.models(files.ModelHost { source: (k, i) => source(t, k, i), check: (p, f) => ask(t, "check "+p+" "+digest(f)), now: p => now_file(t), put: (p, f) => put_file(t, p, f), reload: p => reload(t) })
+		7 => return files.sounds(player(t), f => made(t, "decode "+join(map(f, x => digest(x)), " "), 1000))
+		8 => return files.made_sounds(files.MadeHost { sounds: player(t), music: player(t), make_sound: (n, h) => made(t, "sound "+n+" "+tree.write(h), 1000), make_music: (n, h) => made(t, "music "+n+" "+tree.write(h), 2000) })
+		9 => return fx.effects(fx.EffectHost { has: w => w!=t.script[0], begin: o => a_change(t, effect(o)) })
+		10 => return fx.carried(x => a_change(t, "carried "+str(u64(x.version))+" "+x.block), said)
+		11 => return fx.pictures(fx.PostHost { has: w => w!=t.script[0]*2, shader: s => contains(s, "\"op\":\"input\""), begin: o => a_change(t, post(o)) })
+		12 => return ground.grounds(ground.GroundHost { still: () => ask(t, "still"), now: () => flat(t), put: g => ask(t, "put "+shape(g)) }, said)
+		_ => return ground.types(x => a_change_or(t, types(x)), said)
+	}
+}
+@export(live_try) fn try_owner(which, kind: int, target: str, payload: [u8], script, ops: [int]) -> str {
+	let t = T { out: [], script, at: 0, text: script[0]==0 ? none : "old", file: script[0]==0 ? none : [1, 2, 3], number: 5 }
+	let said = [""]
+	let own = owner(which, t, said)
+	say(t, own.supports(kind, target) ? "yes" : "no")
+	let o = live.Offer { scope: live.Scope { build: "", project: "", session: "", epoch: 1 }, id: "", digest: "", revision: 0, tick: 0, kind, target }
+	if own.supports(kind, target) {
+		if let c = own.prepare(o, payload) {
+			say(t, "prepared")
+			for x in ops {
+				say(t, x==0 ? "poll="+str(c.poll()) : x==1 ? "publish="+str(c.publish()) : "rollback="+str(c.rollback()))
+			}
+			c.release()
+		} else { say(t, "refused "+said[0]) }
+	}
+	return join(t.out, "\n")
+}
+@export(live_try_shader) fn try_shader(domain: str, outputs: str, n: [int]) -> bool = looks.is_plain_shader(looks.ShaderNeeds { domain, outputs: split(outputs, " "), textures: n[0], radiance: n[1], nodes: n[2], samples: n[3], quality: n[4], virtual: n[5]!=0 })
+@export(live_try_route) fn try_route(a, b: bool, side, nodes: int) -> int = looks.route(a, b, side, nodes)
+@export(live_try_pictures) fn try_pictures(payload: [u8], graph: bool) -> str {
+	let place = looks.Place { kind: 0, choice: 0, material: 0 }
+	if let o = looks.texture_offer(payload, place) {
+		if let m = looks.made(o) {
+			return str(m.side)+" "+join(map(range(0, len(m.outputs)), i => m.outputs[i]+digest(m.pixels[i])), " ")
+		} else { return "failed" }
+	}
+	return "refused"
+}
+
+// ---- the session: rows of eight numbers
+struct Toy {
+	poll, publish, rollback, released: int
+}
+fn free(y: Toy) { y.released += 1 }
+fn scope_of(which: u64) -> live.Scope {
+	let e = which&u64(0xff)
+	return live.Scope { build: join(array(40, e==1 ? "b" : "a"), ""), project: join(array(e==2 ? 63 : 64, "c"), ""), session: join(array(32, e==3 ? "G" : "d"), ""), epoch: e==4 ? 0 : e==5 ? 9 : 8 }
+}
+fn offer_id(n: u64) -> str {
+	let h = str(digests.hex([int(n&u64(255)), int((n>>8)&u64(255))], false))
+	return join(array(7, "0123"), "")+h
+}
+fn verify(o: live.Offer, d: [u8], ok: bool) -> bool = ok
+@export(live_try_session) fn try_session(rows: [u64], target: str) -> str {
+	let s = live.session()
+	let out: [str] = []
+	let toy = Toy { poll: 0, publish: 0, rollback: 0, released: 0 }
+	let sup = [true]
+	let own = live.Owner { supports: (k, x) => sup[0], prepare: (o, d) => given(toy) }
+	let targets = split(target, "\n")
+	for r in 0..len(rows)/12 {
+		let w = r*12
+		let b = live.Barrier { scope: scope_of(rows[w+1]), tick: rows[w+2], own: rows[w+3]&u64(1)==0, paused: rows[w+3]&u64(2)==0, free: rows[w+3]&u64(4)==0 }
+		let id = offer_id(rows[w+4])
+		let v = match int(rows[w]) {
+			0 => live.open(s, b)
+			1 => staged(s, b, rows, w, id, targets, toy, sup, own)
+			2 => live.poll(s, b)
+			3 => live.preview(s, b, id)
+			4 => live.accept(s, b, id)
+			5 => live.rollback(s, b, id)
+			6 => live.discard(s, b, id)
+			7 => live.close(s, b)
+			_ => fresh(s)
+		}
+		push(out, str(v)+"/"+str(s.phase)+"/"+str(s.revision)+"/"+str(toy.released)+(live.may_resume(s) ? "+" : "-"))
+	}
+	return join(out, " ")
+}
+fn fresh(s: live.Session) -> int {
+	live.owner_is_new(s)
+	return 0
+}
+fn given(t: Toy) -> live.Change? {
+	if t.poll==3 { return none }
+	return live.Change { poll: () => t.poll, publish: () => t.publish, rollback: () => t.rollback, release: () => free(t) }
+}
+fn staged(s: live.Session, b: live.Barrier, rows: [u64], w: int, id: str, targets: [str], toy: Toy, sup: [bool], own: live.Owner) -> int {
+	let x = rows[w+7]
+	toy.poll = int(x&u64(3))
+	toy.publish = int((x>>2)&u64(3))
+	toy.rollback = int((x>>4)&u64(3))
+	sup[0] = (x>>6)&u64(1)==0
+	let ok = (x>>7)&u64(1)==0
+	let o = live.Offer { scope: scope_of(rows[w+8]), id: (x>>8)&u64(1)==0 ? id : id+"0", digest: join(array((x>>9)&u64(1)==0 ? 64 : 60, "f"), ""), revision: rows[w+5], tick: rows[w+6], kind: int(rows[w+9]), target: targets[int(rows[w+10])] }
+	return live.stage(s, b, o, array(int(rows[w+11]), 1), (o, d) => verify(o, d, ok), own)
+}

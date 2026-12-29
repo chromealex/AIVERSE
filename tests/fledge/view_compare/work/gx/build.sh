@@ -1,0 +1,8 @@
+# bash build.sh PART: compares the old and the new side of a part (PART.inc, PART_run) over a device that writes down what it is asked for
+cd @WORK@/gx; S=@REPO@; P=$1; F="-std=c++20 -O1 -w -fno-access-control -I. -Io_gcc/$P/inc"; I="-I$S/libraries/include -I$S/third_party -I$S/third_party/stb"; mkdir -p o_gcc/$P/inc; sed "s/${P}_run/part_run/" $P.inc > o_gcc/$P/inc/part.inc
+E="${2:-engine/fx/EffectFlames engine/fx/EffectVolumes engine/fx/GasGrid engine/fx/fledge/VolumeFiles}"
+{ echo "g++ $F -DRUN=old_run -Dnemi=oldn -Iold $I -c run.cpp -o o_gcc/$P/o_run.o"; echo "g++ $F -DRUN=new_run -I$S $I -c run.cpp -o o_gcc/$P/n_run.o"; echo "g++ -O1 -c main.cpp -o o_gcc/$P/main.o"
+for x in engine/gfx/fledge/GpuShares engine/data/Json engine/core/Fixed $E $3; do b=$(basename $x); [ -f $S/$x.cpp ] && echo "g++ $F -I$S $I -c $S/$x.cpp -o o_gcc/$P/n_$b.o"; [ -f old/$x.cpp ] && echo "g++ $F -Dnemi=oldn -Iold $I -c old/$x.cpp -o o_gcc/$P/o_$b.o"; done
+for x in engine/compute/fledge/DeviceDoor $4; do echo "g++ $F -I$S $I -c $S/$x.cpp -o o_gcc/$P/n_$(basename $x).o"; done; } | xargs -P3 -I{} bash -c '{} 2>&1 | grep -E "error" | head -6 | cut -c1-300'
+# The old side has the library of its own time: its objects and that library become one, of which only old_run is seen.
+ld -r --force-group-allocation o_gcc/$P/o_*.o fdgold.o -o o_gcc/$P/all_old.o && objcopy --keep-global-symbol=$(nm o_gcc/$P/o_run.o | grep -o "_Z7old_run.*" | head -1) o_gcc/$P/all_old.o && g++ -static -Wl,-z,muldefs -Wl,--unresolved-symbols=ignore-all o_gcc/$P/main.o o_gcc/$P/n_*.o o_gcc/$P/all_old.o o_gcc/fdg.o o_gcc/gpu.o o_gcc/c_off.o -lm -lpthread -o t_$P 2>&1 | grep -v warning | head -5

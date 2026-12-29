@@ -1,0 +1,477 @@
+// Who waits for a match on the server (match_fdg): the queues, where the server looks who fits together (match_queue.fdg), and the seats
+// that a matchmaker outside reserved, which players take with a ticket.
+// GPU-TWIN: exempt — a few hundred people who wait.
+// SIMD: exempt — the same.
+use match_bytes as bytes
+use match_end
+use match_house as house
+use match_lobby
+use match_play
+use match_queue
+
+const MOST_MAPS = 256
+const STATUS_MS: long = 2000
+
+fn _is_ticket(t: [u8]) -> bool {
+	let head = "ticket:"
+	if len(t)<len(head) { return false }
+	for i in 0..len(head) { if t[i]!=head[i] { return false } }
+	return true
+}
+
+fn join(h: house.House, p: house.Person) {
+	let m = h.mail
+	let id = bytes.get_text(m, 1<<30)
+	let maps: [house.Chart] = []
+	let n = bytes.get_word(m)
+	for i in 0..min(n, MOST_MAPS) {
+		if !m.good { break }
+		let c = house.get_chart(m)
+		if m.good { push(maps, c) } else { house.drop_chart(c) }
+	}
+	var at = -1
+	for i in 0..len(h.queues) { if at<0&&bytes.same(h.queues[i].id, id) { at = i } }
+	if m.good&&_is_ticket(id) { _ticket(h, p, id, maps) }
+	else if !m.good||at<0 { house.error(h, p, house.NO_SUCH_QUEUE, "net.error.no_such_queue") }
+	else { _queue(h, p, at, maps) }
+	for c in maps { house.drop_chart(c) }
+	delete maps
+	delete id
+}
+
+fn _queue(h: house.House, p: house.Person, at: int, maps: [house.Chart]) {
+	let q = h.queues[at]
+	let fits: [house.Chart] = []
+	for c in maps { if match_queue.fits(c.teams, q.teams, q.size) { push(fits, house.same_chart(c)) } }
+	if len(fits)==0 {
+		delete fits
+		house.error_about(h, p, house.BAD_REQUEST, "net.error.no_maps_for_queue", "queue", q.title)
+		return
+	}
+	if p.room!=0 { match_lobby.leave(h, p) }
+	house.leave_queue(p)
+	delete p.charts
+	p.charts = fits
+	p.queue = at
+	p.queued = h.now
+	let row = match_end.rating(h, q.id, p.key)
+	house.note(h, "client #% '~' queued for ~ (rating %)", p.id, h.rates[row].value, 0, 0, p.name, q.id, "", "", "")
+	tell(h, p, 1)
+}
+
+// 0: he waits for nothing, 1: he waits, 2: a match is found.
+fn tell(h: house.House, p: house.Person, state: int) {
+	var n = 0
+	for x in h.people { if x.queue>=0&&x.queue==p.queue&&bytes.same(x.game, p.game) { n++ } }
+	let o = house.start(h, 68)
+	bytes.byte(o, state)
+	if p.queue<0 { bytes.word(o, 0) } else { bytes.text(o, h.queues[p.queue].id) }
+	bytes.word(o, p.queue<0 ? 0 : (h.now-p.queued)/1000)
+	bytes.word(o, n)
+	house.send(h, p)
+}
+
+fn _tell_ticket(h: house.House, p: house.Person, waited: long, seated: int) {
+	let o = house.start(h, 68)
+	bytes.byte(o, 1)
+	bytes.words(o, "ticket")
+	bytes.word(o, waited)
+	bytes.word(o, seated)
+	house.send(h, p)
+}
+
+fn update(h: house.House) {
+	let status = h.now-h.last_status>=STATUS_MS
+	if status { h.last_status = h.now }
+	for i in 0..len(h.queues) { for _ in 0..1 { let _made = _match(h, i) } }
+	if status { for p in h.people { if p.queue>=0&&p.on { tell(h, p, 1) } } }
+	_reservations(h)
+}
+
+fn _match(h: house.House, at: int) -> int {
+	let q = h.queues[at]
+	let waiting: [long] = []
+	for p in h.people { if p.queue==at&&p.on { push(waiting, p.id) } }
+	let n = len(waiting)
+	if n==0 {
+		delete waiting
+		return 0
+	}
+	let need = q.teams*q.size
+	let guests: [match_queue.QueueGuest] = []
+	let maps: [int] = []
+	_guests(h, q, waiting, guests, maps)
+	let rules = match_queue.QueueRules { need, range: int(min(q.range, 0x7fffffff)), widen: int(min(q.widen, 0x7fffffff)), bots_after: int(min(q.bots_after, 0x7fffffff)) }
+	let picked = array(max(need, n), 0)
+	let shared = array(len(maps), 0)
+	let counts = array(2, 0)
+	var made = 0
+	var from = 0
+	while from<n {
+		from = match_queue.next_match(guests, maps, rules, h.now, from, picked, shared, counts)
+		if from>=n { break }
+		_begin(h, q, at, waiting, guests, picked, counts[0], shared[int(house.random(h)%u64(counts[1]))])
+		made++
+		from++
+	}
+	delete waiting
+	delete guests
+	delete maps
+	delete picked
+	delete shared
+	delete counts
+	return made
+}
+
+// The people in the order in which they came, the same maps and games with the same numbers.
+fn _guests(h: house.House, q: house.Queue, waiting: [long], guests: [match_queue.QueueGuest], maps: [int]) {
+	for i in 1..len(waiting) {
+		let x = waiting[i]
+		let since = _since(h, x)
+		var at = i
+		while at>0&&_since(h, waiting[at-1])>since {
+			waiting[at] = waiting[at-1]
+			at--
+		}
+		waiting[at] = x
+	}
+	let charts: [house.Chart] = []
+	let games: [[u8]] = []
+	for id in waiting {
+		if let p = house.person(h, id) {
+			let first = len(maps)
+			for c in p.charts {
+				var number = -1
+				for k in 0..len(charts) { if number<0&&charts[k].hash==c.hash&&bytes.same(charts[k].file, c.file) { number = k } }
+				if number<0 {
+					number = len(charts)
+					push(charts, c)
+				}
+				push(maps, number)
+			}
+			var game = -1
+			for k in 0..len(games) { if game<0&&bytes.same(games[k], p.game) { game = k } }
+			if game<0 {
+				game = len(games)
+				push(games, p.game)
+			}
+			let row = match_end.rating(h, q.id, p.key)
+			push(guests, match_queue.QueueGuest { since: p.queued, rating: h.rates[row].value, game, first, maps: len(p.charts), taken: false })
+		}
+	}
+	delete charts
+	delete games
+}
+
+fn _since(h: house.House, id: long) -> long {
+	if let p = house.person(h, id) { return p.queued }
+	return 0
+}
+
+fn _begin(h: house.House, q: house.Queue, at: int, waiting: [long], guests: [match_queue.QueueGuest], picked: [int], n, map: int) {
+	if let first = house.person(h, waiting[picked[0]]) {
+		let chart = house.same_chart(first.charts[map])
+		let r = match_lobby.new_room(h, bytes.slice(q.title, 0, len(q.title)), bytes.slice(first.game, 0, len(first.game)), chart, q.rules)
+		r.made = true
+		r.queue = at
+		r.host = first.id
+		let ratings: [int] = []
+		for i in 0..n { push(ratings, guests[picked[i]].rating) }
+		let order = array(q.teams*q.size, 0)
+		let places = array(q.teams*q.size, 0)
+		match_queue.seats(ratings, chart.teams, q.teams, order, places)
+		for i in 0..n {
+			if let p = house.person(h, waiting[picked[order[i]]]) {
+				let s = r.seats[places[i]]
+				s.kind = house.HUMAN
+				s.who = p.id
+				match_lobby.name_seat(s, p.name)
+				s.ready = true
+			}
+		}
+		for s in r.seats { if s.kind==house.OPEN { match_lobby.bot(s) } }
+		for i in 0..n {
+			if let p = house.person(h, waiting[picked[order[i]]]) {
+				tell(h, p, 2)
+				house.leave_queue(p)
+				p.room = r.id
+			}
+		}
+		house.note(h, "matchmade ~: % players + % bots on ~", n, q.teams*q.size-n, 0, 0, q.id, r.chart.file, "", "", "")
+		delete ratings
+		delete order
+		delete places
+		match_play.start(h, r)
+	}
+}
+
+// ---- seats that somebody outside reserved
+
+const FAULTS = 5
+
+fn _reserve_fault(i: int) -> str {
+	return i==1 ? "externalId, gameId and mapFile are required" : i==2 ? "2..32 seats" : i==3 ? "already reserved" : i==4 ? "already hosted" : "no human seat"
+}
+
+fn reserve(h: house.House) -> bool {
+	let m = h.mail
+	let r = house.Reserved {
+		outside: bytes.get_text(m, 1<<30), game: bytes.get_text(m, 1<<30), file: bytes.get_text(m, 1<<30), rules: house.get_rules(m), seats: [], wait: bytes.get_word(m),
+		fill: bytes.get_byte(m)!=0, created: h.now, watchers: [], chart: none
+	}
+	var human = false
+	for _ in 0..bytes.get_word(m) {
+		let s = house.ReservedSeat { team: bytes.get_byte(m), bot: bytes.get_byte(m)!=0, name: bytes.get_text(m, 1<<30), user: bytes.get_wide(m), who: 0 }
+		if !s.bot&&s.user!=0 { human = true }
+		push(r.seats, s)
+	}
+	var fault = 0
+	if len(r.outside)==0||len(r.game)==0||len(r.file)==0 { fault = 1 }
+	else if len(r.seats)<2||len(r.seats)>32 { fault = 2 }
+	else if _reserved(h, r.outside)>=0 { fault = 3 }
+	else if _hosted(h, r.outside)!=none { fault = 4 }
+	else if !human { fault = 5 }
+	if fault!=0 {
+		let o = h.out
+		o.n = 0
+		bytes.plain(o, _reserve_fault(fault))
+		let _told = h.ask(house.ServerAsk.LETTER, 0, o.n, bytes.give(o))
+		house.drop_reserved(r)
+		return false
+	}
+	house.note(h, "reserved external match ~: % seats on ~", len(r.seats), 0, 0, 0, r.outside, r.file, "", "", "")
+	var at = len(h.reserved)
+	while at>0&&_before(r.outside, h.reserved[at-1].outside) { at-- }
+	insert(h.reserved, at, r)
+	return true
+}
+
+fn _before(a, b: [u8]) -> bool {
+	for i in 0..min(len(a), len(b)) { if a[i]!=b[i] { return a[i]<b[i] } }
+	return len(a)<len(b)
+}
+
+fn _reserved(h: house.House, outside: [u8]) -> int {
+	for i in 0..len(h.reserved) { if bytes.same(h.reserved[i].outside, outside) { return i } }
+	return -1
+}
+
+fn _hosted(h: house.House, outside: [u8]) -> house.Room? {
+	for r in h.rooms { if bytes.same(r.outside, outside) { return r } }
+	return none
+}
+
+struct _Ticket {
+	outside: [u8]
+	user: u64
+	watches: bool
+	name: [u8]
+}
+
+fn _drop_ticket(t: _Ticket) {
+	delete t.outside
+	delete t.name
+	delete t
+}
+
+fn _ticket(h: house.House, p: house.Person, id: [u8], maps: [house.Chart]) {
+	let o = h.out
+	o.n = 0
+	bytes.add(o, id, 7, len(id)-7)
+	let size = h.ask(house.ServerAsk.TICKET, 0, o.n, bytes.give(o))
+	if size==0 {
+		house.error(h, p, house.NO_SUCH_ROOM, "net.error.no_such_room")
+		return
+	}
+	house.answer(h, size)
+	let m = h.mail
+	let t = _Ticket { outside: bytes.get_text(m, 1<<30), user: bytes.get_wide(m), watches: bytes.get_byte(m)!=0, name: bytes.get_text(m, 1<<30) }
+	let at = _reserved(h, t.outside)
+	if at<0 { _watch_late(h, p, t, maps) }
+	else if !bytes.same(p.game, h.reserved[at].game) { house.error(h, p, house.DATA_MISMATCH, "net.error.data_mismatch") }
+	else { _sit(h, p, h.reserved[at], t, maps) }
+	_drop_ticket(t)
+}
+
+fn _rename(p: house.Person, name: [u8]) {
+	if len(name)==0 { return }
+	delete p.name
+	p.name = bytes.slice(name, 0, len(name))
+}
+
+// The match runs already: one may still watch. A player who was in it comes back with his first message instead.
+fn _watch_late(h: house.House, p: house.Person, t: _Ticket, maps: [house.Chart]) {
+	var key = "net.error.no_such_room"
+	if t.watches {
+		for i in 0..len(h.rooms) {
+			let r = h.rooms[len(h.rooms)-1-i]
+			if r.phase!=house.IN_MATCH||!bytes.same(r.outside, t.outside) { continue }
+			if !r.rules.watch {
+				key = "net.error.no_spectators"
+				break
+			}
+			var has = false
+			for c in maps { if c.hash==r.chart.hash&&bytes.same(c.file, r.chart.file) { has = true } }
+			if !has||!bytes.same(p.game, r.game) {
+				house.error(h, p, house.DATA_MISMATCH, "net.error.data_mismatch")
+				return
+			}
+			if p.room!=0 { match_lobby.leave(h, p) }
+			house.leave_queue(p)
+			_rename(p, t.name)
+			house.note(h, "client #% '~' watches external match ~", p.id, 0, 0, 0, p.name, t.outside, "", "", "")
+			match_lobby.enter(h, p, r, true)
+			return
+		}
+	}
+	house.error(h, p, house.NO_SUCH_ROOM, key)
+}
+
+fn _seated(r: house.Reserved) -> int {
+	var n = 0
+	for s in r.seats { if s.who!=0 { n++ } }
+	return n
+}
+
+fn _sit(h: house.House, p: house.Person, r: house.Reserved, t: _Ticket, maps: [house.Chart]) {
+	var mine: house.Chart? = none
+	for i in 0..len(maps) { if bytes.same(maps[len(maps)-1-i].file, r.file) { mine = maps[len(maps)-1-i] } }
+	var good = false
+	if let c = mine {
+		good = true
+		if let other = r.chart { good = other.hash==c.hash }
+		if t.watches { good = good&&r.rules.watch } else if len(c.teams)!=len(r.seats) { good = false }
+	}
+	if !good {
+		house.error(h, p, house.DATA_MISMATCH, "net.error.data_mismatch")
+		return
+	}
+	if t.watches {     // waits with the players
+		if p.room!=0 { match_lobby.leave(h, p) }
+		house.leave_queue(p)
+		_rename(p, t.name)
+		var known = false
+		for w in r.watchers { if w==p.id { known = true } }
+		if !known { push(r.watchers, p.id) }
+		_tell_ticket(h, p, 0, _seated(r))
+		return
+	}
+	var at = -1
+	for i in 0..len(r.seats) { if at<0&&!r.seats[i].bot&&r.seats[i].user==t.user { at = i } }
+	if at<0 {
+		house.error(h, p, house.NO_SUCH_ROOM, "net.error.no_such_room")
+		return
+	}
+	let s = r.seats[at]
+	if s.who!=0&&s.who!=p.id { if let old = house.person(h, s.who) { if old.on { house.hang_up(h, old) } } }     // the newest connection counts
+	if r.chart==none { if let c = mine { r.chart = house.same_chart(c) } }
+	if p.room!=0 { match_lobby.leave(h, p) }
+	house.leave_queue(p)
+	s.who = p.id
+	house.note(h, "client #% '~' took seat % of external match ~", p.id, at+1, 0, 0, p.name, r.outside, "", "", "")
+	_tell_ticket(h, p, (h.now-r.created)/1000, _seated(r))
+	var humans = 0
+	for x in r.seats { if !x.bot { humans++ } }
+	if _seated(r)==humans { _start(h, r) }
+}
+
+// He is not there any more.
+fn release(h: house.House, who: long) {
+	for r in h.reserved {
+		for s in r.seats { if s.who==who { s.who = 0 } }
+		var n = 0
+		for i in 0..len(r.watchers) {
+			if r.watchers[i]==who { continue }
+			r.watchers[n] = r.watchers[i]
+			n++
+		}
+		for _ in n..len(r.watchers) { let _last = pop(r.watchers) }
+	}
+}
+
+fn _start(h: house.House, from: house.Reserved) {
+	remove(h.reserved, _reserved(h, from.outside))
+	if let chart = from.chart {
+		let r = match_lobby.new_room(h, bytes.letters("@net.queue.default"), bytes.slice(from.game, 0, len(from.game)), house.same_chart(chart), from.rules)
+		r.made = true
+		r.queue = house.OUTSIDE
+		delete r.outside
+		r.outside = bytes.slice(from.outside, 0, len(from.outside))
+		for i in 0..min(len(from.seats), len(r.seats)) {
+			let seat = from.seats[i]
+			let s = r.seats[i]
+			var there = false
+			if let p = house.person(h, seat.bot ? 0 : seat.who) {
+				if p.on {
+					there = true
+					s.kind = house.HUMAN
+					s.who = p.id
+					match_lobby.name_seat(s, len(seat.name)==0 ? p.name : seat.name)
+					s.ready = true
+					p.room = r.id
+					if r.host==0 { r.host = p.id }
+					tell(h, p, 2)
+				}
+			}
+			if !there {
+				match_lobby.bot(s)
+				if len(seat.name)>0 { match_lobby.name_seat(s, seat.name) }
+			}
+		}
+		for w in from.watchers {
+			if let p = house.person(h, w) {
+				if !p.on { continue }
+				p.room = r.id
+				push(r.watchers, w)
+			}
+		}
+		house.log(h, "external match ~ starts in room #%", r.id, 0, 0, r.outside)
+		match_play.start(h, r)
+		// Outside players are known by their users, not by the keys of their clients.
+		if let m = r.match_ {
+			for x in m.players {
+				if x.kind!=house.HUMAN { continue }
+				x.known = true
+				x.key = from.seats[x.slot-1].user
+			}
+		}
+		let _told = h.ask(house.ServerAsk.STARTED, 0, len(r.outside), bytes.at(r.outside))
+	}
+	house.drop_reserved(from)
+}
+
+fn _cancel(h: house.House, r: house.Reserved, reason: str) {
+	remove(h.reserved, _reserved(h, r.outside))
+	house.note(h, "external match ~ cancelled: ^", 0, 0, 0, 0, r.outside, r.outside, reason, "", "")
+	for s in r.seats { if s.who!=0 { if let p = house.person(h, s.who) { house.error(h, p, house.NO_SUCH_ROOM, "net.error.no_such_room") } } }
+	let o = h.out
+	o.n = 0
+	bytes.text(o, r.outside)
+	bytes.words(o, reason)
+	bytes.wide(o, u64(h.now))
+	bytes.word(o, len(r.seats))
+	for s in r.seats {
+		bytes.byte(o, s.team)
+		bytes.byte(o, s.bot ? 1 : 0)
+		bytes.byte(o, s.who!=0 ? 1 : 0)
+		bytes.wide(o, s.user)
+	}
+	let _told = h.ask(house.ServerAsk.CANCELLED, 0, o.n, bytes.give(o))
+	house.drop_reserved(r)
+}
+
+fn _reservations(h: house.House) {
+	var i = 0
+	while i<len(h.reserved) {
+		let r = h.reserved[i]
+		if h.now-r.created<r.wait*1000 {
+			i++
+			continue
+		}
+		let seated = _seated(r)
+		if r.fill&&seated>0 {
+			for s in r.seats { if s.who==0 { s.bot = true } }
+			_start(h, r)
+		} else { _cancel(h, r, seated==0 ? "nobody joined" : "players missing") }
+	}
+}

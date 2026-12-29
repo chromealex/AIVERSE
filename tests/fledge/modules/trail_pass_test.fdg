@@ -1,0 +1,35 @@
+// Movement of things on the screen and the picture of what is seen through (trail_pass.fdg, cover_pass.fdg): the numbers told and every call to a pretended
+// card. The scenes are those of engine/fledge/trail_trial.fdg, on which each call was equal to the ones of engine/render/Renderer3DMotion.cpp and
+// Renderer3DReactive.cpp.
+use gpu
+use model_texts
+use model_trial
+use pretended_gpu
+use trail_trial
+
+fn _texts(from, n: int) -> [model_texts.Source] {
+	let o: [model_texts.Source] = []
+	for i in from..from+n { push(o, model_texts.Source { vertex: $"vertex {i}", fragment: $"fragment {i}", metal: $"metal {i}" }) }
+	return o
+}
+
+fn _fence(door: ptr, now, done: long) {
+	pretended_gpu.set(door, pretended_gpu.FENCE, now)
+	pretended_gpu.set(door, pretended_gpu.DONE_FENCE, done)
+}
+
+test "trails and covers get the same draws as always" {
+	var sum: u64 = 1469598103934665603
+	var told = 0
+	for seed in 0..400 {
+		let sc = trail_trial.some_scene(seed)
+		let door = pretended_gpu.device()
+		pretended_gpu.set(door, pretended_gpu.CAN, sc.wide ? 1 : 0)
+		pretended_gpu.set(door, pretended_gpu.FAILS, sc.fails)
+		let row = trail_trial.run(sc, gpu.Gpu { door: door }, _texts(0, 5), _texts(5, 4), (now, done) => _fence(door, now, done))
+		told += len(row)
+		sum = model_trial.fold(model_trial.fold(sum, row), [long(pretended_gpu.sum(door)>>1)])
+	}
+	assert told>20000
+	assert sum==17067861631421599578
+}

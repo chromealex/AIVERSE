@@ -178,6 +178,9 @@ fn fill_pool[T](r: Row, p: pools.Pool[T], one: fn(Row) -> T, same: fn(Row, [T], 
 			same(r, p.data, i)
 		} else { push(p.data, one(r)) }
 	}
+	delete slot
+	delete data
+	delete owner
 	if next(r)==0 { while len(p.neutral)>0 { pop(p.neutral) } }
 	else if len(p.neutral)>0 { same(r, p.neutral, 0) }
 	else { push(p.neutral, one(r)) }

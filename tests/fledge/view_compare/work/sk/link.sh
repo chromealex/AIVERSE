@@ -1,0 +1,1 @@
+cd @WORK@/sk; S=@REPO@; cp try_spine.fdg $S/engine/fledge/try_spine.fdg; @FLEDGE@ build --release --lib static $S/engine/fledge/try_spine.fdg -o try.a 2>&1 | grep -o '"code":"FDG0.*' | cut -c1-900; rm $S/engine/fledge/try_spine.fdg; ld -r --whole-archive try.a -o try.o

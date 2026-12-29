@@ -1,0 +1,101 @@
+{
+  "resources": {
+    "coins": {
+      "start": 0
+    }
+  },
+  "items": {
+    "gem": {
+      "cost": {
+        "coins": 30
+      }
+    },
+    "rock": {}
+  },
+  "types": {
+    "runner": {
+      "health": {
+        "max": 100
+      },
+      "move": {
+        "speed": 3,
+        "radius": 0.4
+      },
+      "weapons": [
+        {
+          "range": 3,
+          "damage": 10,
+          "cooldown": 1
+        }
+      ],
+      "inventory": {
+        "slots": 4
+      }
+    },
+    "box": {
+      "structure": {
+        "footprint": [
+          1,
+          1
+        ]
+      },
+      "health": {
+        "max": 10
+      },
+      "invulnerable": true
+    }
+  },
+  "raid": {
+    "mode": "pvp",
+    "duration": 120,
+    "raiders": [
+      "runner"
+    ],
+    "pickupRadius": 2,
+    "loot": {
+      "box": {
+        "entries": [
+          {
+            "item": "gem",
+            "count": 2
+          }
+        ]
+      }
+    },
+    "interact": {
+      "box": {
+        "hold": 1,
+        "range": 1,
+        "loot": "box"
+      }
+    },
+    "extraction": {
+      "radius": 2,
+      "channel": 2
+    },
+    "points": [
+      {
+        "id": "a",
+        "pos": [
+          20.5,
+          8.5
+        ],
+        "opensAt": 1,
+        "open": 6,
+        "sleep": 4,
+        "departure": 1
+      }
+    ],
+    "objectives": [
+      {
+        "id": "gems",
+        "kind": "collect",
+        "item": "gem",
+        "count": 2,
+        "reward": {
+          "bonus": 7
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,193 @@
+use gpu
+use markup_board as board
+use markup_clip as clip
+use markup_edits as edits
+use markup_facts as facts
+use markup_reads as reads
+use markup_report as report
+use markup_shapes as shapes
+use encoding
+
+fn _b(v: bool) -> str = v ? "1" : "0"
+fn _f(v: f32) -> str = str(encoding.f32_bits(f64(v)))
+fn _d(v: f64) -> str = str(encoding.f64_bits(v))
+fn _fr(i: int) -> [u64] = i==0 ? [u64(1), u64(2), u64(40), u64(20)] : i==1 ? [u64(1), u64(3), u64(40), u64(20)] : [u64(1), u64(0), u64(40), u64(20)]
+
+fn _hash(b: [u8]) -> str {
+	var h: long = 7
+	for v in b { h = (h*1000003^long(v))&0xffffffffff }
+	return str(len(b))+":"+str(h)
+}
+
+fn _marks(m: shapes.Marks) -> str {
+	let out: [str] = []
+	for t in m.tools { push(out, str(t)) }
+	for t in m.counts { push(out, str(t)) }
+	for t in m.points { push(out, _f(t)) }
+	for t in m.notes { push(out, t) }
+	return join(out, ",")
+}
+
+@export(try_board)
+fn try_board(ops: [int], at: [f32], words: [str]) -> str {
+	let b = board.board()
+	let h = board.hidden()
+	let out: [str] = []
+	for i in 0..len(ops)/3 {
+		let f = _fr(ops[3*i+1])
+		let k = ops[3*i+2]
+		let x = at[2*i]
+		let y = at[2*i+1]
+		let w = words[i]
+		var s = ""
+		match ops[3*i] {
+			0 => { s = _b(board.begin(b, f)) }
+			1 => { s = _b(board.start(b, f, k, x, y)) }
+			2 => { s = _b(board.draw(b, f, x, y)) }
+			3 => { s = _b(board.finish(b, f)) }
+			4 => { s = _b(board.stop(b, f)) }
+			5 => { s = _b(board.undo(b, f)) }
+			6 => { s = _b(board.erase(b, f, k)) }
+			7 => { s = _b(board.note(b, f, k, w)) }
+			8 => { s = _b(board.say(b, f, w)) }
+			9 => { board.forget(b) }
+			10 => { s = _b(board.hide(h, x, y, at[2*((i+1)%(len(ops)/3))], at[2*((i+1)%(len(ops)/3))+1])) }
+			11 => { board.show_last(h) }
+			12 => { s = _b(board.hide_words(h, w)) }
+			13 => { board.next_picture(h) }
+			_ => { s = _b(board.about(b, f)) }
+		}
+		let boxes: [str] = map(h.boxes, v => _f(v))
+		push(out, str(ops[3*i])+" "+s+" "+_marks(b.marks)+" "+(b.drawing ? str(b.tool)+join(map(b.line, v => _f(v)), ",") : "-")+" "+b.comment+" "+(board.ready(b, f) ? _marks(board.given(b)) : "no")+" "+join(boxes, ",")+" "+join(h.words, ","))
+	}
+	return join(out, "\n")
+}
+
+@export(try_edits)
+fn try_edits(ops: [int], v: [f64], words: [str], flags: int) -> str {
+	let fields = edits.Fields { parts: ["Health", "Health", "Move"], names: ["hp", "rate", "at"], kinds: [0, 1, 2], make: flags&1!=0, remove: flags&2!=0 }
+	var c = edits.change(fields, "entity:1:2")
+	let h = edits.history()
+	let out: [str] = []
+	for i in 0..len(ops)/3 {
+		let a = ops[3*i+1]
+		let k = ops[3*i+2]
+		let id = words[4*i]
+		let one = words[4*i+1]
+		let two = words[4*i+2]
+		let three = words[4*i+3]
+		let n = [v[3*i], v[3*i+1], v[3*i+2]]
+		var s = ""
+		match ops[3*i] {
+			0 => { c = edits.change(fields, a==0 ? "world" : "entity:1:2") }
+			1 => { s = _b(edits.set(c, one, two, n[0..a])) }
+			2 => { s = _b(edits.take_away(c)) }
+			3 => { s = _b(edits.make(c, one, k, n)) }
+			4 => { s = _b(edits.add(h, edits.entry(id, one, two, three, k&1, a, k>>1, u64(i)))) }
+			5 => { s = _b(edits.become(h, id, k)) }
+			6 => { s = _b(edits.choose(h, id, a)) }
+			7 => { s = _b(edits.applied(h, id, a, k)) }
+			8 => {
+				let d: [str] = []
+				for j in 0..k { push(d, one) }
+				s = _b(edits.compared(h, id, d))
+			}
+			_ => { s = _b(edits.carry(h, id, a, two)) }
+		}
+		push(out, str(ops[3*i])+" "+s+" "+edits.text(c)+" "+join(map(h.entries, e => edits.line(e)+"|"+str(e.state.keep)+"|"+join(e.differences, ",")), ";"))
+	}
+	return join(out, "\n")
+}
+
+@export(try_clip)
+fn try_clip(ops: [int], t: [f64], pixels: [u8], limits: [f64]) -> str {
+	let s = clip.stamps()
+	let c = clip.clip()
+	c.seconds = limits[0]
+	c.most = u64(int(limits[1]))
+	c.room = u64(int(limits[2]))
+	c.apart = limits[3]
+	let cost = clip.cost()
+	let out: [str] = []
+	for i in 0..len(ops)/5 {
+		let a = ops[5*i+1]
+		let w = ops[5*i+2]
+		let h = ops[5*i+3]
+		let most = ops[5*i+4]
+		var r = ""
+		match ops[5*i] {
+			0 => { clip.stamp(s, u64(a), w%3==0 ? none : u64(w), t[i]) }
+			1 => {
+				let k = clip.stamped(s, u64(a))
+				r = k<0 ? "none" : str(s.frames[k])+" "+(s.known[k] ? str(s.ticks[k]) : "-")+" "+_d(s.seconds[k])
+			}
+			2 => {
+				match clip.shot(pixels[0..min(len(pixels), max(w*h*4, 0))], w, h, most) {
+					some(p) => {
+						p.frame = u64(a)
+						p.seconds = t[i]
+						let ok = clip.add(c, p)
+						r = _b(ok)+" "+str(p.width)+"x"+str(p.height)+" "+_hash(p.rgba)
+						clip.came(cost, u64(w*h*4), t[i], t[i]*0.5-1.0, c.bytes, ok)
+					}
+					none => { r = "none" }
+				}
+			}
+			3 => { r = _b(clip.wants(c, t[i])) }
+			4 => {
+				if let f = clip.frame(c, a%8, u64(w%4)) { r = str(f[0])+" "+str(f[1])+" "+str(f[2])+" "+str(f[3]) } else { r = "none" }
+			}
+			_ => { if a%7==0 { clip.clear(c) } }
+		}
+		push(out, str(ops[5*i])+" "+r+" "+str(len(c.shots))+" "+str(c.bytes)+" "+join(map(c.shots, x => str(x.frame)), ",")+" "+str(cost.kept)+" "+str(cost.refused)+" "+str(cost.most_read)+" "+str(cost.most_kept)+" "+_d(cost.read_ms)+" "+_d(cost.shrink_ms)+" "+_d(cost.most_shrink_ms))
+	}
+	return join(out, "\n")
+}
+
+@export(try_facts)
+fn try_facts(drawn: [f64], turned: [int], tools, counts: [int], points: [f32], notes: [str], names: [str], did: [int], n: [u64], is: [int], ev: f32, flags: int, mask: [u8], ms: [f64]) -> str {
+	let f = _fr(0)
+	let now = _fr(flags&1)
+	let i = facts.interface_(f)
+	i.recorded = flags&2!=0
+	for k in 0..len(turned) { facts.drew(i, drawn[4*k], drawn[4*k+1], drawn[4*k+2], drawn[4*k+3], turned[k]!=0) }
+	let m = shapes.Marks { tools, counts, points, notes }
+	let out: [str] = [str(i.draws)+" "+_b(i.everywhere)+" "+join(map(i.boxes, v => _f(v)), ",")]
+	for k in 0..len(tools) { push(out, str(facts.under(i, now, m, k))) }
+	push(out, facts.interface_told(i, now, m, flags>>2&3, mask))
+	let e = facts.effects(f)
+	for k in 0..len(names) { facts.effect(e, names[k], did[k]) }
+	for k in 0..6 { e.n[k] = n[k] }
+	for k in 0..8 { e.is[k] = is[k]!=0 }
+	e.exposure = ev
+	push(out, facts.effects_told(e, now))
+	push(out, _b(facts.is_new(now, n[0], n[1], n[2], n[3], n[4], int(n[5]), 20)))
+	let p = report.parts(names, ms[0..len(names)])
+	push(out, facts.times_told(facts.Times { frame: n[1], device: "dev", parts: map(p, x => x.name), ms: map(p, x => x.ms), n: [3, 4, flags&1], whole: f64(ev), passes: [], pass_ms: [] }))
+	return join(out, "\n")
+}
+
+fn _owned(o: reads.Owned?) -> str {
+	if let x = o { return str(x.covers)+" "+str(len(x.who))+" "+_hash(x.rgba)+" "+join(map(x.depth, v => v==v ? _f(v) : "nan"), ",")+" "+join(map(x.draws, v => str(v)), ",") }
+	return "none"
+}
+
+// kind, covers, texture, depth, domain, wanted domain, now
+@export(try_reads)
+fn try_reads(door: ptr, frame, now, who: [u64], draws: [u32], a: [int], cancel: bool) -> str {
+	let g = gpu.Gpu { door }
+	var r: reads.Read? = none
+	match a[0] {
+		0 => { r = reads.numbers(g, frame, a[1], who, a[2], a[3]) }
+		1 => { r = reads.drawn(g, frame, who, a[2], a[3], draws, a[4]) }
+		2 => { r = reads.interface_mask(g, frame, a[2]) }
+		_ => { r = reads.reactive_mask(g, frame, a[2], draws) }
+	}
+	if let x = r {
+		var s = "read "+_b(reads.pending(x))
+		if cancel { reads.cancel(x) }
+		if a[0]<2 { return s+" "+_owned(reads.owned(x, now, a[5]))+" "+_owned(reads.owned(x, now, a[5])) }
+		return s+" "+_hash(reads.mask(x))+" "+_hash(reads.mask(x))
+	}
+	return "refused"
+}
