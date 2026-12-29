@@ -1,0 +1,672 @@
+// What throws shadows in a frame: which of the things that are drawn may be used, what changed since the last frame and so where the maps
+// are drawn again, and what a page draws at once (engine/render/SunShadowCasterPages.h, VirtualShadowLocalCasterPages.h).
+// GPU-TWIN: exempt, the answers are commands that the CPU gives to the graphics card. SIMD: exempt, whole records are compared
+
+use lamp_shadow
+use shadow_leaves
+use sun_shadow
+
+const MOST = 65536 // casters
+const CHANGES = 256 // more of them: all of the map is drawn again
+const LOOK = 40 // numbers of a material with holes
+const PACKET = 1193 // words of the movement of a caster, see _MORPH
+
+// The layout.
+const MESH = 0
+const MODEL = 1
+const TERRAIN = 2
+
+// The bits of `flags`.
+const TWO_SIDED = 1
+const STILL = 2
+const FIXED_BASE = 4 // of terrain
+const LEAVES = 8 // it may be drawn by its leaves
+
+// The bits of `ways`, how a caster moves.
+const SKIN = 1
+const MORPH = 2
+const BAKED = 4
+const RIG = 8
+const CANOPY = 16
+
+value struct ShadowCaster {
+	geometry, material, source, stream, motion, thing, holes, fence: long // versions, 0: none
+	world: mat4
+	low, high, eye: vec3
+	start, end: f32 // where terrain begins to change to the coarser one, and where it has changed
+	vertex, index, first, count, base, stream_count, node, primitive, terrain_count: int // unsigned
+	hole_base, hole_cover, hole_way, way, many_way: int // handles, 0: none
+	layout, flags, ways, canopy: int
+	look: int // its LOOK numbers, -1: none
+	packet: int // its PACKET words, -1: none
+}
+
+// All casters of a frame. `words` and `numbers` are the same memory.
+struct Casters {
+	list: [ShadowCaster]
+	order: [int]
+	words: [int]
+	numbers, looks: [f32]
+}
+
+// Places in a packet.
+const _MORPH = 0 // the picture with the shapes, then that with the baked movement and the two of the wind
+const _BAKED = 1
+const _WIND = 2
+const _HEIGHTS = 4
+const _BLOW = 6 // 4 numbers
+const _JOINTS = 10 // of the baked movement, then the rows and how many joints of the palette are used
+const _SAMPLE = 13 // 4 numbers
+const _PALETTE = 17
+const _PALETTE_SIZE = 80
+const _BONES = 97
+const _WEIGHTS = 1057
+const _SHAPES = 64
+
+const _UNSIGNED: long = 4294967295
+
+fn _u(x: int) -> long = long(x)&_UNSIGNED
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn _all_finite(n: [f32], from, count: int) -> bool {
+	var sum: f32 = 0.0 // stays 0 as long as all are finite
+	for i in from..from+count { sum += n[i]-n[i] }
+	return sum==0.0
+}
+
+// The same of the words of these numbers; the compiler takes many at once.
+fn _all_finite_words(w: [int], from, count: int) -> bool {
+	var least = 2139095040 // the bits of the exponent: all of them are set in what is not finite
+	for i in from..from+count { least = min(least, (w[i]&2139095040)^2139095040) }
+	return least!=0
+}
+
+fn _all_zero(n: [f32], from, count: int) -> bool {
+	for i in from..from+count {
+		if n[i]!=0.0 { return false }
+	}
+	return true
+}
+
+fn _whole(v, low, high: f32) -> bool = v>=low&&v<=high&&floor(v)==v
+
+fn _good_wind(ways, canopy: int, w: [int], n: [f32], at: int) -> bool {
+	let x = n[at+_BLOW]
+	let y = n[at+_BLOW+1]
+	let phase = n[at+_BLOW+2]
+	let gust = n[at+_BLOW+3]
+	let others = ways&(SKIN|MORPH|BAKED)!=0
+	let gusts = gust>=0.0&&gust<=1.0
+	let high = w[at+_HEIGHTS]
+	let masks = w[at+_HEIGHTS+1]
+	if ways&RIG!=0 {
+		if others||ways&CANOPY!=0||w[at+_WIND]==0||w[at+_WIND+1]==0 { return false }
+		return high>=1&&high<=4096&&masks>=1&&masks<=32&&gusts
+	}
+	if w[at+_WIND]!=0||w[at+_WIND+1]!=0||high!=0||masks!=0 { return false }
+	if ways&CANOPY!=0 { return !others&&abs(x)<=1.0&&abs(y)<=1.0&&abs(phase)<=4096.0&&gusts }
+	return x==0.0&&y==0.0&&phase==0.0&&gust==0.0&&canopy==0
+}
+
+fn _good_bake(w: [int], n: [f32], at: int) -> bool {
+	let joints = _u(w[at+_JOINTS])
+	let rows = _u(w[at+_JOINTS+1])
+	let used = _u(w[at+_JOINTS+2])
+	if joints==0||joints>682||rows==0||rows>16777216||used==0||used>long(_PALETTE_SIZE) { return false }
+	let last = f32(rows)
+	for i in at+_SAMPLE..at+_SAMPLE+2 {
+		if n[i]<0.0||n[i]>=last||floor(n[i])!=n[i] { return false }
+	}
+	let between = n[at+_SAMPLE+2]
+	if between<0.0||between>1.0||n[at+_SAMPLE+3]!=0.0 { return false }
+	for i in 0.._PALETTE_SIZE {
+		let joint = n[at+_PALETTE+i]
+		if joint<0.0||joint>=f32(joints)||floor(joint)!=joint||i>=int(used)&&joint!=0.0 { return false }
+	}
+	return true
+}
+
+// The numbers of a morph: where its shapes lie in the picture, and which of them are used how much.
+fn _good_morph(n: [f32], at: int) -> bool {
+	let w = at+_WEIGHTS
+	let exact: f32 = 16777216.0
+	let base = n[w+128]
+	let first = n[w+129]
+	let count = n[w+130]
+	let shapes = n[w+131]
+	let used = n[w+133]
+	if !_whole(base, 0.0, exact)||!_whole(first, 0.0, exact)||!_whole(count, 1.0, exact)||!_whole(shapes, 1.0, f32(_SHAPES)) { return false }
+	if !_whole(n[w+132], 1.0, exact)||!_whole(used, 1.0, shapes) { return false }
+	if long(first)+long(count)>16777216||long(base)+long(count)*long(shapes)*2>16777216 { return false }
+	var before = -1
+	for i in 0..int(used) {
+		let shape = n[w+_SHAPES+i]
+		if n[w+i]==0.0||!_whole(shape, 0.0, shapes-1.0)||int(shape)<=before { return false }
+		before = int(shape)
+	}
+	return true
+}
+
+// Whether a caster may move like this.
+fn good_packet(ways, canopy: int, w: [int], n: [f32], at: int) -> bool {
+	if canopy>2||ways&CANOPY==0&&canopy!=0 { return false }
+	if (ways&MORPH!=0)!=(w[at+_MORPH]!=0)||(ways&BAKED!=0)!=(w[at+_BAKED]!=0)||ways&(SKIN|BAKED)==SKIN|BAKED { return false }
+	if !_all_finite_words(w, at+_BLOW, 4)||!_all_finite_words(w, at+_SAMPLE, PACKET-_SAMPLE)||!_good_wind(ways, canopy, w, n, at) { return false }
+	if ways&BAKED!=0 {
+		if !_good_bake(w, n, at) { return false }
+	} else if w[at+_JOINTS]!=0||w[at+_JOINTS+1]!=0||w[at+_JOINTS+2]!=0||!_all_zero(n, at+_SAMPLE, 4+_PALETTE_SIZE) { return false }
+	return ways&MORPH==0||_good_morph(n, at)
+}
+
+fn _good_terrain(c: ShadowCaster) -> bool {
+	let still = c.flags&STILL!=0
+	let fixed = c.flags&FIXED_BASE!=0
+	if c.source==0||c.fence==0||c.terrain_count==0||still!=fixed { return false }
+	let e = c.eye
+	if fixed&&!(e.x==0.0&&e.y==0.0&&e.z==0.0&&c.start==1e9&&c.end==2e9) { return false }
+	if c.first!=0||c.base!=0||c.stream!=0||c.stream_count!=0||c.packet>=0||c.motion!=0||c.way!=0||c.many_way!=0||c.holes!=0||c.flags&LEAVES!=0 {
+		return false
+	}
+	if !_finite(e.x)||!_finite(e.y)||!_finite(e.z)||!_finite(c.start)||!_finite(c.end)||!(c.start>=0.0&&c.end>c.start)||!_finite(c.end-c.start) {
+		return false
+	}
+	for i in 0..4 {
+		for j in 0..4 {
+			if c.world[i][j]!=(i==j ? f32(1.0) : f32(0.0)) { return false }
+		}
+	}
+	return true
+}
+
+// Whether a caster can be drawn into a shadow map, and drawn again when it changes.
+fn good(c: ShadowCaster, words: [int], numbers, looks: [f32]) -> bool {
+	let still = c.flags&STILL!=0
+	let leaves = c.flags&LEAVES!=0
+	if c.vertex==0||c.index==0||c.count==0||_u(c.count)%3!=0||_u(c.first)+_u(c.count)>_UNSIGNED||c.base<0 { return false }
+	if c.geometry==0||c.material==0||!sun_shadow.good_box(c.low, c.high) { return false }
+	if c.layout==TERRAIN {
+		if !_good_terrain(c) { return false }
+	} else if c.terrain_count!=0||c.fence!=0||c.flags&FIXED_BASE!=0||c.eye.x!=0.0||c.eye.y!=0.0||c.eye.z!=0.0||c.start!=0.0||c.end!=0.0 { return false }
+	if (c.stream!=0)!=(c.stream_count!=0) { return false }
+	if c.stream!=0&&(c.source==0||still||c.layout!=MODEL||c.base!=0||leaves) { return false }
+	let moves = c.packet>=0
+	if (c.motion!=0)!=moves||moves!=(c.way!=0) { return false }
+	if moves {
+		if c.source==0||still||c.layout!=MODEL||c.base!=0||leaves||!good_packet(c.ways, c.canopy, words, numbers, c.packet) { return false }
+		if c.stream!=0&&(c.ways!=SKIN||c.many_way!=0) { return false } // vertices that are ready may only be moved by bones
+		if c.ways&CANOPY!=0&&(c.holes==0||c.many_way!=0) { return false }
+	}
+	if c.holes!=0 {
+		if c.layout!=MODEL||c.hole_base==0||c.hole_way==0||moves&&c.hole_way!=c.way||!_all_finite(looks, c.look, LOOK) { return false }
+	} else if c.hole_base!=0||c.hole_cover!=0||c.hole_way!=0 { return false }
+	for i in 0..4 {
+		let v = c.world[i]
+		if !_finite(v.x)||!_finite(v.y)||!_finite(v.z)||v.w!=(i==3 ? f32(1.0) : f32(0.0)) { return false }
+	}
+	return true
+}
+
+value struct ShadowPlaced {
+	low, high: vec3 // of the world
+	how: int // 0: the box can not be moved so, 1: the caster is not good there, 2: it is
+}
+
+// Moves a caster: its box of the model and the way to the world.
+fn placed(c: ShadowCaster, words: [int], numbers, looks: [f32], low, high: vec3, world: mat4) -> ShadowPlaced {
+	let b = sun_shadow.carried(low, high, world)
+	if !b.good { return ShadowPlaced { low: b.low, high: b.high, how: 0 } }
+	var d = c
+	d.world = world
+	d.low = b.low
+	d.high = b.high
+	return ShadowPlaced { low: b.low, high: b.high, how: good(d, words, numbers, looks) ? 2 : 1 }
+}
+
+fn within(low, high, box_low, box_high: vec3) -> bool {
+	let b = low
+	let c = high
+	if !sun_shadow.good_box(b, c)||!sun_shadow.good_box(box_low, box_high) { return false }
+	return box_low.x>=b.x&&box_low.y>=b.y&&box_low.z>=b.z&&box_high.x<=c.x&&box_high.y<=c.y&&box_high.z<=c.z
+}
+
+// ---- what changed
+
+fn _long(a, b: long) -> int = a<b ? -1 : a>b ? 1 : 0
+
+fn _number(a, b: f32) -> int = a<b ? -1 : a>b ? 1 : 0
+
+fn _row(a, b: vec4) -> int {
+	if a.x!=b.x { return _number(a.x, b.x) }
+	if a.y!=b.y { return _number(a.y, b.y) }
+	if a.z!=b.z { return _number(a.z, b.z) }
+	return _number(a.w, b.w)
+}
+
+fn _place(a, b: vec3) -> int {
+	if a.x!=b.x { return _number(a.x, b.x) }
+	if a.y!=b.y { return _number(a.y, b.y) }
+	return _number(a.z, b.z)
+}
+
+fn _numbers(a: [f32], from: int, b: [f32], other, count: int) -> int {
+	for i in 0..count {
+		if a[from+i]!=b[other+i] { return _number(a[from+i], b[other+i]) }
+	}
+	return 0
+}
+
+fn _ints(a: [int], from: int, b: [int], other, count: int) -> int {
+	for i in 0..count {
+		if a[from+i]!=b[other+i] { return _long(_u(a[from+i]), _u(b[other+i])) }
+	}
+	return 0
+}
+
+// The bits as they are compared, the first the most.
+fn _bits(ways, canopy: int) -> int = (ways&1)<<12|(ways&2)<<10|(ways&4)<<8|(ways&8)<<6|(ways&16)<<4|canopy
+
+fn _packet(a: Casters, x: ShadowCaster, b: Casters, y: ShadowCaster) -> int {
+	if x.packet<0||y.packet<0 { return x.packet<0&&y.packet<0 ? 0 : x.packet<0 ? -1 : 1 }
+	let d = _bits(x.ways, x.canopy)-_bits(y.ways, y.canopy)
+	if d!=0 { return d }
+	let p = x.packet
+	let q = y.packet
+	var c = _ints(a.words, p, b.words, q, _BLOW)
+	if c==0 { c = _numbers(a.numbers, p+_BLOW, b.numbers, q+_BLOW, 4) }
+	if c==0 { c = _ints(a.words, p+_JOINTS, b.words, q+_JOINTS, 3) }
+	return c==0 ? _numbers(a.numbers, p+_SAMPLE, b.numbers, q+_SAMPLE, PACKET-_SAMPLE) : c
+}
+
+// The order in which casters are drawn: below 0 if x is before y, 0 if they give the same shadow. Not compared: the fence, and how several
+// are drawn at once.
+fn _compare(a: Casters, x: ShadowCaster, b: Casters, y: ShadowCaster) -> int {
+	if x.vertex!=y.vertex { return _long(_u(x.vertex), _u(y.vertex)) }
+	if x.index!=y.index { return _long(_u(x.index), _u(y.index)) }
+	if x.first!=y.first { return _long(_u(x.first), _u(y.first)) }
+	if x.count!=y.count { return _long(_u(x.count), _u(y.count)) }
+	if x.base!=y.base { return _long(_u(x.base), _u(y.base)) }
+	if x.geometry!=y.geometry { return _long(x.geometry, y.geometry) }
+	if x.material!=y.material { return _long(x.material, y.material) }
+	if x.source!=y.source { return _long(x.source, y.source) }
+	if x.stream!=y.stream { return _long(x.stream, y.stream) }
+	if x.stream_count!=y.stream_count { return _long(_u(x.stream_count), _u(y.stream_count)) }
+	if x.motion!=y.motion { return _long(x.motion, y.motion) }
+	if x.thing!=y.thing { return _long(x.thing, y.thing) }
+	if x.node!=y.node { return _long(_u(x.node), _u(y.node)) }
+	if x.primitive!=y.primitive { return _long(_u(x.primitive), _u(y.primitive)) }
+	if x.layout!=y.layout { return x.layout-y.layout }
+	let two = (x.flags&TWO_SIDED)-(y.flags&TWO_SIDED)
+	if two!=0 { return two }
+	let still = (x.flags&STILL)-(y.flags&STILL)
+	if still!=0 { return still }
+	if x.holes!=y.holes { return _long(x.holes, y.holes) }
+	if x.hole_base!=y.hole_base { return _long(_u(x.hole_base), _u(y.hole_base)) }
+	if x.hole_cover!=y.hole_cover { return _long(_u(x.hole_cover), _u(y.hole_cover)) }
+	for i in 0..4 {
+		let d = _row(x.world[i], y.world[i])
+		if d!=0 { return d }
+	}
+	var d = _place(x.low, y.low)
+	if d==0 { d = _place(x.high, y.high) }
+	if d==0 { d = _long(_u(x.terrain_count), _u(y.terrain_count)) }
+	if d==0 { d = _place(x.eye, y.eye) }
+	if d==0 { d = _number(x.start, y.start) }
+	if d==0 { d = _number(x.end, y.end) }
+	if d==0 { d = (x.flags&FIXED_BASE)-(y.flags&FIXED_BASE) }
+	if d==0 { d = _packet(a, x, b, y) }
+	return d==0&&x.holes!=0 ? _numbers(a.looks, x.look, b.looks, y.look, LOOK) : d
+}
+
+fn compare(a, b: Casters, i, j: int) -> int = _compare(a, a.list[i], b, b.list[j])
+
+// Fills `order`. If there are as many casters as before, they mostly come in the same order.
+fn _sort(now, old: Casters) {
+	let before = len(old.order)==len(now.list)
+	for i in 0..len(now.list) { now.order[i] = before ? old.order[i] : i }
+	for i in 1..len(now.list) {
+		let c = compare(now, now, now.order[i-1], now.order[i])
+		if c<0||c==0&&now.order[i-1]<now.order[i] { continue }
+		sort_by(now.order, (x, y) => _first(now, x, y))
+		return
+	}
+}
+
+fn _first(now: Casters, x, y: int) -> bool {
+	let c = compare(now, now, x, y)
+	return c<0||c==0&&x<y
+}
+
+// Whether all of them lie within a box.
+fn _all_within(now: Casters, excluded: [vec3], low, high: vec3) -> bool {
+	for c in now.list {
+		if !within(low, high, c.low, c.high) { return false }
+	}
+	for i in 0..len(excluded)/2 {
+		if !within(low, high, excluded[2*i], excluded[2*i+1]) { return false }
+	}
+	return true
+}
+
+const REMOVED = 0
+const ADDED = 1
+const SAME = 2
+const STILL_ONES = 3
+const DIRTY = 4 // rects, then those of still casters and of the others; -1: all of the map
+const NUMBERS = 7
+
+fn _dirty(out: [sun_shadow.ShadowRect], n: [int], part: int, r: sun_shadow.ShadowRect) {
+	if n[DIRTY+part]<0 { return }
+	if n[DIRTY+part]>=CHANGES {
+		n[DIRTY+part] = -1
+		return
+	}
+	out[part*CHANGES+n[DIRTY+part]] = r
+	n[DIRTY+part]++
+}
+
+// The casters of the sun: their order, where each lies in the map (in that order) and what the map shows no longer or not yet: three times
+// CHANGES rects. `known`: the old casters are those of the same map. False: something does not lie in the box of the world.
+fn seal(now, old: Casters, known: bool, a: sun_shadow.SunAxes, low, high: vec3, excluded: [vec3], rects, without, out: [sun_shadow.ShadowRect], n: [int]) -> bool {
+	if !_all_within(now, excluded, low, high) { return false }
+	for i in 0..len(excluded)/2 { without[i] = sun_shadow.rect(a, excluded[2*i], excluded[2*i+1]) }
+	_sort(now, old)
+	for i in 0..len(now.list) {
+		let c = now.list[now.order[i]]
+		rects[i] = sun_shadow.rect(a, c.low, c.high)
+		if c.flags&STILL!=0 { n[STILL_ONES]++ }
+	}
+	if !known {
+		n[ADDED] = len(now.list)
+		for i in 0..3 { n[DIRTY+i] = -1 }
+		return true
+	}
+	var i = 0
+	var j = 0
+	while i<len(old.list)||j<len(now.list) {
+		let c = j==len(now.list) ? -1 : i==len(old.list) ? 1 : compare(old, now, old.order[i], now.order[j])
+		if c==0 {
+			i++
+			j++
+			n[SAME]++
+			continue
+		}
+		let changed = c<0 ? old.list[old.order[i]] : now.list[now.order[j]]
+		let r = c<0 ? sun_shadow.rect(a, changed.low, changed.high) : rects[j]
+		_dirty(out, n, 0, r)
+		_dirty(out, n, changed.flags&STILL!=0 ? 1 : 2, r)
+		if c<0 {
+			i++
+			n[REMOVED]++
+		} else {
+			j++
+			n[ADDED]++
+		}
+	}
+	return true
+}
+
+fn _all_good(c: Casters) -> bool {
+	for x in c.list {
+		if !good(x, c.words, c.numbers, c.looks) { return false }
+	}
+	return true
+}
+
+// The same for lamps, where a caster may lie in several maps. n[DIRTY]: how many places in maps, in `out`.
+fn lamp_seal(now, old: Casters, known: bool, views: [lamp_shadow.LampView], live: [bool], low, high: vec3, excluded: [vec3], out: [lamp_shadow.LampTouch], n: [int]) -> bool {
+	if !_all_good(now)||!_all_within(now, excluded, low, high) { return false }
+	_sort(now, old)
+	if !known {
+		n[DIRTY] = -1
+		return true
+	}
+	var i = 0
+	var j = 0
+	while i<len(old.list)||j<len(now.list) {
+		let c = j==len(now.list) ? -1 : i==len(old.list) ? 1 : compare(old, now, old.order[i], now.order[j])
+		if c==0 {
+			i++
+			j++
+			n[SAME]++
+			continue
+		}
+		let changed = c<0 ? old.list[old.order[i]] : now.list[now.order[j]]
+		if c<0 {
+			i++
+			n[REMOVED]++
+		} else {
+			j++
+			n[ADDED]++
+		}
+		if n[DIRTY]<0 { continue }
+		for t in lamp_shadow.rects(views, live, [changed.low, changed.high]) {
+			if t.layer<0||n[DIRTY]>=CHANGES {
+				n[DIRTY] = -1
+				break
+			}
+			out[n[DIRTY]] = t
+			n[DIRTY]++
+		}
+	}
+	return true
+}
+
+// Whether both lists give the same shadow, in whatever order they come. The order of `a` is known.
+fn same(a, b: Casters) -> bool {
+	if len(a.list)!=len(b.list) { return false }
+	_sort(b, a)
+	for i in 0..len(a.list) {
+		if compare(a, b, a.order[i], b.order[i])!=0 { return false }
+	}
+	return true
+}
+
+fn _box_first(b: [vec3], i, j: int) -> bool {
+	let d = _place(b[2*i], b[2*j])
+	return d<0||d==0&&_place(b[2*i+1], b[2*j+1])<0
+}
+
+// Whether these are the same boxes, two corners each, in whatever order.
+fn same_boxes(a, b: [vec3]) -> bool {
+	if len(a)!=len(b) { return false }
+	let x = array(len(a)/2, 0)
+	let y = array(len(a)/2, 0)
+	for i in 0..len(x) {
+		x[i] = i
+		y[i] = i
+	}
+	sort_by(x, (i, j) => _box_first(a, i, j))
+	sort_by(y, (i, j) => _box_first(b, i, j))
+	for i in 0..len(x) {
+		if _place(a[2*x[i]], b[2*y[i]])!=0||_place(a[2*x[i]+1], b[2*y[i]+1])!=0 { return false }
+	}
+	return true
+}
+
+// ---- what a page draws
+
+// Whether several like this may be drawn at once, each with its own movement.
+fn many(c: ShadowCaster) -> bool {
+	return c.packet>=0&&c.many_way!=0&&c.ways&(SKIN|MORPH)==0&&c.ways&(BAKED|RIG)!=0&&c.flags&(STILL|LEAVES)==0&&c.base==0&&c.stream==0
+}
+
+// Whether two may be drawn at once: all but where they are and how far they have moved is the same. x and y are their numbers in lists that
+// may be one.
+fn together(a: Casters, i: int, b: Casters, j: int) -> bool {
+	let x = a.list[i]
+	let y = b.list[j]
+	if !many(x)||!many(y) { return false }
+	if x.many_way!=y.many_way||x.way!=y.way||x.vertex!=y.vertex||x.index!=y.index||x.first!=y.first||x.count!=y.count||x.layout!=y.layout { return false }
+	if x.geometry!=y.geometry||x.material!=y.material||x.source!=y.source||x.motion!=y.motion||x.flags&TWO_SIDED!=y.flags&TWO_SIDED { return false }
+	if x.holes!=y.holes||x.hole_base!=y.hole_base||x.hole_cover!=y.hole_cover||x.ways&(BAKED|RIG)!=y.ways&(BAKED|RIG) { return false }
+	if x.holes!=0&&_numbers(a.looks, x.look, b.looks, y.look, LOOK)!=0 { return false }
+	let p = x.packet
+	let q = y.packet
+	if _ints(a.words, p+_BAKED, b.words, q+_BAKED, _BLOW-_BAKED)!=0||_ints(a.words, p+_JOINTS, b.words, q+_JOINTS, 3)!=0 { return false }
+	return _numbers(a.numbers, p+_PALETTE, b.numbers, q+_PALETTE, _PALETTE_SIZE)==0
+}
+
+value struct ShadowCast {
+	at: int // the caster
+	many: int // so many are drawn at once, this and those after it; 0: it is drawn with one before
+}
+
+// Splits out[0..count] into what is drawn at once, at most `most`.
+fn _group(c: Casters, ordered: bool, out: [ShadowCast], count, most: int) {
+	if most<2 { return }
+	var head = 0
+	for i in 1..count {
+		let a = ordered ? c.order[out[head].at] : out[head].at
+		let b = ordered ? c.order[out[i].at] : out[i].at
+		if out[head].many<most&&together(c, a, c, b) {
+			out[head].many++
+			out[i].many = 0
+		} else { head = i }
+	}
+}
+
+const ALL = 0
+const ONLY_STILL = 1
+const ONLY_MOVING = 2
+
+// The casters that touch a page of the sun, in their order, numbered by it. Returns how many; n[0]: how many were looked at.
+fn cast(c: Casters, rects: [sun_shadow.ShadowRect], s: shadow_leaves.ShadowSquare, which, most: int, out: [ShadowCast], n: [int]) -> int {
+	var count = 0
+	var seen = 0
+	for i in 0..len(rects) {
+		if which!=ALL&&(c.list[c.order[i]].flags&STILL!=0)!=(which==ONLY_STILL) { continue }
+		seen++
+		if !shadow_leaves.touch(rects[i], s) { continue }
+		out[count] = ShadowCast { at: i, many: 1 }
+		count++
+	}
+	n[0] = seen
+	_group(c, true, out, count, most)
+	return count
+}
+
+// Those that touch a page of a lamp: `touches` are where they lie in all its maps.
+fn lamp_cast(c: Casters, touches: [lamp_shadow.LampTouch], layer: int, s: shadow_leaves.ShadowSquare, most: int, out: [ShadowCast], n: [int]) -> int {
+	var count = 0
+	var seen = 0
+	for t in touches {
+		if t.layer!=layer { continue }
+		seen++
+		if !shadow_leaves.touch(t.rect, s) { continue }
+		out[count] = ShadowCast { at: t.box, many: 1 }
+		count++
+	}
+	n[0] = seen
+	_group(c, false, out, count, most)
+	return count
+}
+
+// ---- how many pages a frame may draw
+
+// Of them for the still casters. The others get what these leave.
+fn still_share(total: int, known: bool, still_missing, moving_missing: int, still_dirty, moving_dirty: bool) -> int {
+	if total<2 { return total }
+	let least = max(1, total/4)
+	let still = still_missing>0||still_dirty
+	let moving = moving_missing>0||moving_dirty
+	if known&&still&&!moving { return total-least }
+	return known&&moving&&!still ? least : total/2
+}
+
+fn rest(total, used: int) -> int = total-min(total, used)
+
+// Of them for the sun. If the lamps need some too, the odd one goes to each in turn.
+fn sun_share(total: int, sun, lamps, even: bool) -> int {
+	if !sun { return 0 }
+	return lamps ? total/2+(total%2!=0&&even ? 1 : 0) : total
+}
+
+fn _thing(name: long, x: f32) -> ShadowCaster {
+	let way = mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(x, 0.0, 0.0, 1.0))
+	return ShadowCaster { geometry: 1, material: 1, source: 0, stream: 0, motion: 0, thing: name, holes: 0, fence: 0, world: way, low: vec3(x, 0.0, 0.0), high: vec3(x+1.0, 1.0, 1.0), eye: vec3(0.0), start: 0.0, end: 0.0, vertex: 1, index: 2, first: 0, count: 3, base: 0, stream_count: 0, node: 0, primitive: 0, terrain_count: 0, hole_base: 0, hole_cover: 0, hole_way: 0, way: 0, many_way: 0, layout: MESH, flags: 0, ways: 0, canopy: 0, look: -1, packet: -1 }
+}
+
+fn _frame(list: [ShadowCaster], numbers: [f32]) -> Casters {
+	return Casters { list, order: array(len(list), 0), words: array(len(numbers), 0), numbers, looks: [] }
+}
+
+test "a caster needs a mesh, whole triangles and a way without perspective" {
+	var c = _thing(1, 0.0)
+	assert good(c, [], [], [])
+	c.count = 4
+	assert !good(c, [], [], [])
+	c.count = 3
+	c.terrain_count = 1
+	assert !good(c, [], [], [])
+	c = _thing(1, 0.0)
+	c.motion = 1 // moves, but nothing says how
+	assert !good(c, [], [], [])
+}
+
+test "the wind of a tree has a gust from 0 to 1" {
+	let n = array(PACKET, f32(0.0))
+	let w = array(PACKET, 0)
+	assert good_packet(CANOPY, 1, w, n, 0)
+	n[_BLOW+3] = 1.5
+	assert !good_packet(CANOPY, 1, w, n, 0)
+	n[_BLOW+3] = 0.0
+	assert !good_packet(0, 1, w, n, 0)
+	w[_WEIGHTS+3] = 2139095040 // the bits of infinity
+	assert !good_packet(CANOPY, 0, w, n, 0)
+}
+
+test "what moved is drawn again where it was and where it is" {
+	let a = sun_shadow.SunAxes { right: vec3(1.0, 0.0, 0.0), up: vec3(0.0, 0.0, -1.0), to_sun: vec3(0.0, 1.0, 0.0), low: -100.0, high: 100.0 }
+	let old = _frame([_thing(1, 0.0), _thing(2, 5.0), _thing(3, 9.0)], [])
+	let now = _frame([_thing(3, 9.0), _thing(1, 0.0), _thing(2, 6.0)], [])
+	let none = sun_shadow.ShadowRect { low_x: 0.0, low_y: 0.0, high_x: 0.0, high_y: 0.0 }
+	let rects = array(3, none)
+	let out = array(3*CHANGES, none)
+	var n = array(NUMBERS, 0)
+	assert seal(old, _frame([], []), false, a, vec3(-50.0), vec3(50.0), [], rects, [], out, n)
+	assert n[DIRTY]==-1&&n[ADDED]==3
+	n = array(NUMBERS, 0)
+	assert seal(now, old, true, a, vec3(-50.0), vec3(50.0), [], rects, [], out, n)
+	assert now.order[0]==1&&now.order[1]==2&&now.order[2]==0
+	assert n[SAME]==2&&n[ADDED]==1&&n[REMOVED]==1&&n[DIRTY]==2&&n[DIRTY+1]==0&&n[DIRTY+2]==2
+	assert !seal(now, old, true, a, vec3(-50.0), vec3(5.0), [], rects, [], out, n)
+	assert same(old, _frame([_thing(2, 5.0), _thing(3, 9.0), _thing(1, 0.0)], []))
+	assert !same(old, now)
+	assert same_boxes([vec3(0.0), vec3(1.0), vec3(2.0), vec3(3.0)], [vec3(2.0), vec3(3.0), vec3(0.0), vec3(1.0)])
+}
+
+test "a page draws many of one model at once" {
+	let list: [ShadowCaster] = []
+	for i in 0..4 {
+		var c = _thing(long(i), f32(i))
+		c.layout = MODEL
+		c.source = 1
+		c.motion = 1
+		c.way = 7
+		c.many_way = 8
+		c.ways = BAKED
+		c.packet = 0
+		push(list, c)
+	}
+	list[3].vertex = 9
+	let c = _frame(list, array(PACKET, f32(0.0)))
+	let r = sun_shadow.ShadowRect { low_x: 0.0, low_y: 0.0, high_x: 1.0, high_y: 1.0 }
+	let s = shadow_leaves.ShadowSquare { low_x: 0.0, low_y: 0.0, high_x: 2.0, high_y: 2.0 }
+	for i in 0..4 { c.order[i] = i }
+	let out = array(4, ShadowCast { at: 0, many: 0 })
+	let n = [0]
+	assert cast(c, [r, r, r, r], s, ALL, 200, out, n)==4
+	assert out[0].many==3&&out[1].many==0&&out[3].many==1
+	assert cast(c, [r, r, r, r], s, ALL, 2, out, n)==4
+	assert out[0].many==2&&out[2].many==1
+	assert cast(c, [r, r, r, r], s, ONLY_STILL, 2, out, n)==0&&n[0]==0
+}
+
+test "still and moving casters share the pages" {
+	assert still_share(8, true, 1, 0, false, false)==6
+	assert still_share(8, true, 0, 1, false, false)==2
+	assert still_share(8, false, 0, 1, false, false)==4
+	assert sun_share(5, true, true, true)==3&&sun_share(5, true, true, false)==2
+	assert rest(3, 5)==0
+}

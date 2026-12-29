@@ -1,0 +1,367 @@
+// The lamps of a scene in their order, what changed since the last frame, and which of them reach each box of a grid in the world
+// (engine/render/LumaWeaveLights.h, LumaWeaveClusters.h).
+// GPU-TWIN: the shaders of LumaWeave read these lists; the grid is made on the CPU as it needs the lamps in their order. SIMD: exempt, writes lists
+
+const MOST_LAMPS = 4096
+const MOST_CELLS = 16384
+const MOST_IN_CELL = 64
+const FURTHEST_CELLS = 256 // along an axis
+
+const POINT = 0
+const CONE = 1
+const BALL = 2
+const TUBE = 3
+
+value struct SceneLamp {
+	key, shadow_life: u64 // the same lamp in each frame; 0 none
+	place, way, color: vec3 // way: of a cone or along a tube, length 1
+	range, strength: f32
+	inner, outer: f32 // cosines of the edges of a cone
+	radius, half: f32 // of the lamp itself; half the length of a tube
+	weight: f32 // how often it is asked, not how bright it is
+	kind: u8
+	shadows, gives_indirect: bool
+	shadow_kind: u8
+}
+
+value struct LampBox {
+	low, high: vec3
+}
+
+value struct LampEdit {
+	key: u64
+	before, now: LampBox
+	was, is_there, indirect: bool
+}
+
+value struct LampChanges {
+	code: int // 0 done, 1 too many, 2 one is not valid, 3 one is there twice
+	added, removed, changed: int
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn _finite3(v: vec3) -> bool = _finite(v.x)&&_finite(v.y)&&_finite(v.z)
+
+fn _within(x, low, high: f32) -> bool = x>=low&&x<=high
+
+fn _one(v: vec3) -> bool = abs(dot(v, v)-1.0)<f32(0.002)
+
+fn box(l: SceneLamp) -> LampBox {
+	// The light of a tube goes around all of it.
+	let r = vec3(l.range, l.range, l.range)
+	let e: vec3 = l.kind==TUBE ? r+vec3(abs(l.way.x), abs(l.way.y), abs(l.way.z))*l.half : r
+	return LampBox { low: l.place-e, high: l.place+e }
+}
+
+fn good(l: SceneLamp) -> bool {
+	if l.key==0||l.shadow_kind>4||!_finite3(l.place)||!_finite3(l.way) { return false }
+	if !_within(l.color.x, 0.0, 10000.0)||!_within(l.color.y, 0.0, 10000.0)||!_within(l.color.z, 0.0, 10000.0) { return false }
+	if !_within(l.range, 0.05, 1000.0)||!_within(l.strength, 0.0, 10000.0)||!(l.weight>0.0&&l.weight<=64.0) { return false }
+	if l.kind==POINT { return true }
+	if l.kind==CONE { return _within(l.outer, -1.0, 1.0)&&_within(l.inner, l.outer, 1.0)&&_one(l.way) }
+	if l.kind!=BALL&&l.kind!=TUBE||!(l.radius>=0.0&&l.radius<l.range) { return false }
+	return l.kind==BALL||l.half>0.0&&l.half<=1000.0&&_one(l.way)
+}
+
+fn _same3(a, b: vec3) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z
+
+fn same(a, b: SceneLamp) -> bool {
+	return a.key==b.key&&a.kind==b.kind&&_same3(a.place, b.place)&&_same3(a.way, b.way)&&_same3(a.color, b.color)&&a.range==b.range&&a.strength==b.strength&&a.inner==b.inner&&a.outer==b.outer&&a.radius==b.radius&&a.half==b.half&&a.weight==b.weight&&a.shadows==b.shadows&&a.gives_indirect==b.gives_indirect&&a.shadow_kind==b.shadow_kind&&a.shadow_life==b.shadow_life
+}
+
+fn _in_order(lamps: [SceneLamp]) -> bool {
+	for i in 1..len(lamps) {
+		if lamps[i].key<=lamps[i-1].key { return false }
+	}
+	return true
+}
+
+fn _nowhere() -> LampBox = LampBox { low: vec3(0.0), high: vec3(0.0) }
+
+// Puts `now` in the order of the keys and writes what is not as in `before` into `edits`, which has room for all of both.
+fn change(before, now: [SceneLamp], edits: [LampEdit]) -> LampChanges {
+	var c = LampChanges { code: 0, added: 0, removed: 0, changed: 0 }
+	if len(now)>MOST_LAMPS {
+		c.code = 1
+		return c
+	}
+	for l in now {
+		if !good(l) {
+			c.code = 2
+			return c
+		}
+	}
+	if !_in_order(now) {
+		sort_by(now, l => l.key)
+		if !_in_order(now) {
+			c.code = 3
+			return c
+		}
+	}
+	var a = 0
+	var b = 0
+	var n = 0
+	while a<len(before)||b<len(now) {
+		if b==len(now)||a<len(before)&&before[a].key<now[b].key {
+			let old = before[a]
+			edits[n] = LampEdit { key: old.key, before: box(old), now: _nowhere(), was: true, is_there: false, indirect: old.gives_indirect }
+			n += 1
+			c.removed += 1
+			a += 1
+		} else if a==len(before)||now[b].key<before[a].key {
+			let new = now[b]
+			edits[n] = LampEdit { key: new.key, before: _nowhere(), now: box(new), was: false, is_there: true, indirect: new.gives_indirect }
+			n += 1
+			c.added += 1
+			b += 1
+		} else {
+			let old = before[a]
+			let new = now[b]
+			if !same(old, new) {
+				edits[n] = LampEdit { key: new.key, before: box(old), now: box(new), was: true, is_there: true, indirect: old.gives_indirect||new.gives_indirect }
+				n += 1
+				c.changed += 1
+			}
+			a += 1
+			b += 1
+		}
+	}
+	return c
+}
+
+value struct LampGrid {
+	origin, size: vec3 // of the grid; of a cell, m
+	most: int // lamps in all cells together
+	x, y, z: int // cells
+	most_in_cell: int
+	closed: bool // if all lamps are inside, there is no light outside
+}
+
+value struct LampCell {
+	first, count, total: u32 // `total` counts also those that found no room
+	full: bool // some found no room: ask all lamps
+}
+
+value struct LampStats {
+	tests: long
+	lamps: int // in all cells
+	occupied, full, most: int
+	closed: bool
+}
+
+fn good_grid(g: LampGrid) -> bool {
+	if !_finite3(g.origin)||!_within(g.size.x, 0.25, 10000.0)||!_within(g.size.y, 0.25, 10000.0)||!_within(g.size.z, 0.25, 10000.0) { return false }
+	if min(g.x, min(g.y, g.z))<1||max(g.x, max(g.y, g.z))>FURTHEST_CELLS||long(g.x)*g.y*g.z>MOST_CELLS { return false }
+	return g.most_in_cell>=1&&g.most_in_cell<=MOST_IN_CELL&&g.most>=1&&g.most<=MOST_CELLS*MOST_IN_CELL
+}
+
+value struct _Span {
+	first, last: int // last<first: outside of the grid
+	inside: bool
+}
+
+fn _span(low, high, origin, size: f32, cells: int) -> _Span {
+	let a = (f64(low)-f64(origin))/f64(size)
+	let b = (f64(high)-f64(origin))/f64(size)
+	let inside = a>=0.0&&b<f64(cells)
+	if b<0.0||a>=f64(cells) { return _Span { first: 0, last: -1, inside: inside } }
+	let end = f64(cells-1)
+	return _Span { first: int(min(max(floor(a), 0.0), end)), last: int(min(max(floor(b), 0.0), end)), inside: inside }
+}
+
+// For each cell of a span how far a place is from it, squared.
+fn _apart(s: _Span, at, origin, size: f32, out: [f64]) {
+	let p = f64(at)
+	for i in s.first..s.last+1 {
+		let low = origin+f32(i)*size
+		let d = max(max(f64(low)-p, 0.0), p-f64(low+size))
+		out[i] = d*d
+	}
+}
+
+value struct _Row {
+	cell, count, lamp: int // cells next to each other that a lamp reaches
+}
+
+fn _rows(g: LampGrid, lamps: [SceneLamp], stats: [LampStats]) -> [_Row] {
+	let out: [_Row] = []
+	var s = stats[0]
+	let dx: [f64] = array(g.x, 0.0)
+	let dy: [f64] = array(g.y, 0.0)
+	let dz: [f64] = array(g.z, 0.0)
+	for id in 0..len(lamps) {
+		let l = lamps[id]
+		let b = box(l)
+		let sx = _span(b.low.x, b.high.x, g.origin.x, g.size.x, g.x)
+		let sy = _span(b.low.y, b.high.y, g.origin.y, g.size.y, g.y)
+		let sz = _span(b.low.z, b.high.z, g.origin.z, g.size.z, g.z)
+		if !sx.inside||!sy.inside||!sz.inside { s.closed = false }
+		if sx.last<0||sy.last<0||sz.last<0 { continue }
+		_apart(sx, l.place.x, g.origin.x, g.size.x, dx)
+		_apart(sy, l.place.y, g.origin.y, g.size.y, dy)
+		_apart(sz, l.place.z, g.origin.z, g.size.z, dz)
+		s.tests += long(sx.last-sx.first+1)*(sy.last-sy.first+1)*(sz.last-sz.first+1)
+		let reach = f64(l.range)*f64(l.range)
+		for z in sz.first..sz.last+1 {
+			for y in sy.first..sy.last+1 {
+				var from = sx.first
+				var to = sx.last
+				if l.kind!=TUBE {
+					// Further from the lamp to both sides, so only the ends can be out of reach.
+					while from<=to&&dx[from]+dy[y]+dz[z]>reach { from += 1 }
+					while from<=to&&dx[to]+dy[y]+dz[z]>reach { to -= 1 }
+				}
+				if from<=to { push(out, _Row { cell: from+g.x*(y+g.y*z), count: to-from+1, lamp: id }) }
+			}
+		}
+	}
+	stats[0] = s
+	return out
+}
+
+// Fills `cells`, one for each of the grid, x first, and `stats`, one. Gives the lamps of all cells, those of a cell in their order.
+fn cells(g: LampGrid, lamps: [SceneLamp], cells: [LampCell], stats: [LampStats]) -> [u32] {
+	stats[0] = LampStats { tests: 0, lamps: 0, occupied: 0, full: 0, most: 0, closed: g.closed }
+	let rows = _rows(g, lamps, stats)
+	let n = len(cells)
+	// Where rows begin and end, then the sum up to a cell.
+	let total = array(n+1, 0)
+	for r in rows {
+		total[r.cell] += 1
+		total[r.cell+r.count] -= 1
+	}
+	for i in 1..n { total[i] += total[i-1] }
+	let count = array(n, 0)
+	var all = 0
+	for i in 0..n {
+		count[i] = min(total[i], g.most_in_cell)
+		all += count[i]
+	}
+	if all>g.most { all = _first_ones(g, rows, count) }
+	let next = array(n, 0) // where the next lamp of a cell goes
+	var s = stats[0]
+	s.lamps = all
+	var first = 0
+	for i in 0..n {
+		let t = total[i]
+		cells[i] = LampCell { first: first, count: count[i], total: t, full: count[i]<t }
+		next[i] = first
+		first += count[i]
+		s.most = max(s.most, t)
+		if t>0 { s.occupied += 1 }
+		if count[i]<t { s.full += 1 }
+	}
+	stats[0] = s
+	let sorted: [u32] = array(all, u32(0))
+	if s.full==0 {
+		for r in rows {
+			for c in r.cell..r.cell+r.count {
+				let k = next[c]
+				sorted[k] = r.lamp
+				next[c] = k+1
+			}
+		}
+		return sorted
+	}
+	for r in rows {
+		for c in r.cell..r.cell+r.count {
+			if count[c]>0 {
+				count[c] -= 1
+				sorted[next[c]] = r.lamp
+				next[c] += 1
+			}
+		}
+	}
+	return sorted
+}
+
+// There is no room for all: those of the first lamps are kept. How many.
+fn _first_ones(g: LampGrid, rows: [_Row], count: [int]) -> int {
+	for i in 0..len(count) { count[i] = 0 }
+	var all = 0
+	for r in rows {
+		for c in r.cell..r.cell+r.count {
+			if count[c]<g.most_in_cell&&all<g.most {
+				count[c] += 1
+				all += 1
+			}
+		}
+	}
+	return all
+}
+
+// A grid of cubes around all lamps, about `cell` metres each, larger if there would be too many. `x` 0: the lamps are too far apart.
+fn fitted(lamps: [SceneLamp], wanted: f32, most_in_cell: int) -> LampGrid {
+	let least: f32 = 0.25
+	var cell: f32 = _finite(wanted) ? max(wanted, least) : least
+	var g = LampGrid { origin: vec3(0.0), size: vec3(cell, cell, cell), most: MOST_CELLS*most_in_cell, x: 1, y: 1, z: 1, most_in_cell: most_in_cell, closed: true }
+	if len(lamps)==0 { return g }
+	var low = vec3(1e30)
+	var high = vec3(-1e30)
+	for l in lamps {
+		let b = box(l)
+		low = min(low, b.low)
+		high = max(high, b.high)
+	}
+	// A little more, so that no lamp ends exactly on a face.
+	let more = vec3(0.001)
+	low = low-more
+	let wide = high+more-low
+	for _ in 0..64 {
+		let x = _count(wide.x, cell)
+		let y = _count(wide.y, cell)
+		let z = _count(wide.z, cell)
+		if max(x, max(y, z))<=FURTHEST_CELLS&&long(x)*y*z<=MOST_CELLS {
+			g.origin = low
+			g.size = vec3(cell, cell, cell)
+			g.x = x
+			g.y = y
+			g.z = z
+			return g
+		}
+		cell = cell*f32(1.15)
+	}
+	g.x = 0
+	return g
+}
+
+fn _count(wide, cell: f32) -> int {
+	let n = -floor(-(wide/cell))
+	return n>=1000000.0 ? 1000000 : max(1, int(n))+1
+}
+
+fn _lamp(key: int, x, y, z, range: f32) -> SceneLamp {
+	return SceneLamp {
+		key: u64(key), shadow_life: 0, place: vec3(x, y, z), way: vec3(0.0, -1.0, 0.0), color: vec3(1.0), range: range, strength: 1.0, inner: 1.0, outer: 0.0,
+		radius: 0.0, half: 0.0, weight: 1.0, kind: POINT, shadows: true, gives_indirect: false, shadow_kind: 0
+	}
+}
+
+test "changes tell what came, went and moved" {
+	let nothing = LampEdit { key: 0, before: _nowhere(), now: _nowhere(), was: false, is_there: false, indirect: false }
+	let edits = array(8, nothing)
+	let a = [_lamp(3, 0.0, 0.0, 0.0, 2.0), _lamp(1, 1.0, 0.0, 0.0, 2.0)]
+	assert(change([], a, edits).added==2&&a[0].key==1&&edits[0].key==1)
+	let b = [_lamp(3, 0.0, 1.0, 0.0, 2.0), _lamp(4, 1.0, 0.0, 0.0, 2.0)]
+	let c = change(a, b, edits)
+	assert(c.code==0&&c.added==1&&c.removed==1&&c.changed==1&&edits[0].key==1&&!edits[0].is_there)
+	assert(change(a, [a[0], a[0]], edits).code==3)
+}
+
+test "a cell knows every lamp that reaches it" {
+	let lamps: [SceneLamp] = []
+	for i in 0..40 { push(lamps, _lamp(i+1, f32(i%7)*1.7, f32(i%3)*1.1, f32(i%11)*0.9, 1.0+f32(i%4)*0.5)) }
+	let g = fitted(lamps, 1.0, 64)
+	assert(good_grid(g)&&g.closed)
+	let list = array(g.x*g.y*g.z, LampCell { first: 0, count: 0, total: 0, full: false })
+	let stats = [LampStats { tests: 0, lamps: 0, occupied: 0, full: 0, most: 0, closed: false }]
+	let ids = cells(g, lamps, list, stats)
+	assert(stats[0].closed&&stats[0].full==0&&stats[0].occupied>0&&stats[0].lamps==len(ids))
+	for l in lamps {
+		let k = int((l.place.x-g.origin.x)/g.size.x)+g.x*(int((l.place.y-g.origin.y)/g.size.y)+g.y*int((l.place.z-g.origin.z)/g.size.z))
+		var found = false
+		for i in int(list[k].first)..int(list[k].first+list[k].count) { found = found||int(ids[i])+1==int(l.key) }
+		assert(found)
+	}
+}

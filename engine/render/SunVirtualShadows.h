@@ -128,8 +128,16 @@ struct Policy {
     using Bounds = sun_virtual_shadows::Bounds;
     using Request = sun_virtual_shadows::Request;
     static constexpr int tilesX = kSunVsmPagesPerLevel, tilesY = kSunVsmPagesPerLevel, layers = kViews * kSunVsmLevels;
-    static bool preserves(const Frame& old, const Frame& next, const Page& p) {
-        return old.views[size_t(p.view)].spaceRevision == next.views[size_t(p.view)].spaceRevision && next.contains(p);
+    static void show(const Frame& old, const Frame& next, std::span<VirtualShadowLayer> layers) {
+        for (int v = 0; v < kViews; ++v) SunVsmPagePolicy::show(old.views[size_t(v)], next.views[size_t(v)], layers, v * kSunVsmLevels);
+    }
+    static VirtualShadowWish place(const Page& p) {
+        return p.valid() ? VirtualShadowWish{p.view * kSunVsmLevels + p.page.level, int(p.page.x), int(p.page.y), 0} : VirtualShadowWish{};
+    }
+    static VirtualShadowWish wish(const Frame&, const Page& p, int priority) { auto w = place(p); w.priority = priority; return w; }
+    static Page page(const Frame&, int layer, int x, int y) { return {layer / kSunVsmLevels, {layer % kSunVsmLevels, x, y}}; }
+    static VirtualShadowArea area(const Frame& f, const Bounds& b) {
+        return SunVsmPagePolicy::area(f.views[size_t(b.view)], b.plane, b.view * kSunVsmLevels);
     }
 };
 using Cache = VirtualShadowPageCache<Policy>;
@@ -137,44 +145,24 @@ using Cache = VirtualShadowPageCache<Policy>;
 struct Cell { Page page; int slot = -1, x = -1, y = -1; };      // x, y: pages from the lower left corner of the scratch target
 struct Block { int view = 0, level = 0; int64_t x0 = 0, y0 = 0, x1 = 0, y1 = 0; int x = -1, y = -1; };   // pages, x1 and y1 included
 
+// The code of the three is engine/fledge/shadow_wishes.fdg.
 /// Pages of one level that stand near each other become one block; blocks are laid on shelves. A cell without a place waits.
-inline void gather(std::span<Cell> cells, std::vector<Block>& blocks) {
-    blocks.clear();
-    const auto same = [](const Block& b, const Page& p) {
-        return b.view == p.view && b.level == p.page.level && sunVsmFloorDiv(b.x0, kBlock) == sunVsmFloorDiv(p.page.x, kBlock) &&
-               sunVsmFloorDiv(b.y0, kBlock) == sunVsmFloorDiv(p.page.y, kBlock);
-    };
-    for (const auto& c : cells) {
-        const auto& p = c.page.page;
-        auto it = std::find_if(blocks.begin(), blocks.end(), [&](const Block& b) { return same(b, c.page); });
-        if (it == blocks.end()) { blocks.push_back({c.page.view, p.level, p.x, p.y, p.x, p.y}); continue; }
-        it->x0 = std::min(it->x0, p.x); it->x1 = std::max(it->x1, p.x);
-        it->y0 = std::min(it->y0, p.y); it->y1 = std::max(it->y1, p.y);
-    }
-    std::stable_sort(blocks.begin(), blocks.end(), [](const Block& a, const Block& b) { return a.y1 - a.y0 > b.y1 - b.y0; });
-    int x = 0, y = 0, high = 0;
-    for (auto& b : blocks) {
-        const int w = int(b.x1 - b.x0) + 1, h = int(b.y1 - b.y0) + 1;
-        if (x + w > kScratch) { x = 0; y += high; high = 0; }
-        if (y + h > kScratch) continue;
-        b.x = x; b.y = y; x += w; high = std::max(high, h);
-    }
-    for (auto& c : cells) {
-        const auto it = std::find_if(blocks.begin(), blocks.end(), [&](const Block& b) { return same(b, c.page); });
-        c.x = it->x < 0 ? -1 : it->x + int(c.page.page.x - it->x0);
-        c.y = it->x < 0 ? -1 : it->y + int(c.page.page.y - it->y0);
-    }
-    std::erase_if(blocks, [](const Block& b) { return b.x < 0; });
-}
+void gather(std::span<Cell> cells, std::vector<Block>& blocks);
 
 /// Levels by which the whole picture reads coarser pages, so that what it asks for fits `room`. Pages of the coarsest level
 /// cannot become fewer that way: a wide view to the horizon may ask for more of them than there are, and the rest, the
 /// least seen first, does without. They never make the ground at the eye coarse: `finer` pages keep half of the room.
-inline float fit(float coarser, double finer, double coarsest, double room) {
-    room = std::max(room * .5, room - coarsest);
-    if (finer <= room && (coarser <= 0 || finer > room * .45)) return coarser;
-    return std::clamp(coarser + float(.5 * std::log2(std::max(finer, room * .1) / (room * .8))), 0.f, float(kSunVsmLevels));
-}
+float fit(float coarser, double finer, double coarsest, double room);
+
+/// What a view asks for, the most needed first, at most `room`: two levels above every page the picture reads, one that
+/// covers it and its neighbours, for what comes into the picture before its own page is drawn; the pages it reads (the
+/// first `direct`); then their neighbours, for the filter at the edge of a page. Around the eye the coarsest `eyes`
+/// levels always stand, so a quick turn of the head finds shadows there. `scratch`: see VirtualShadowPages.
+struct Ask { int view = 0; size_t direct = 0; double eyeX = 0, eyeY = 0; int eyes = 0; size_t room = 0; int more = 0; };
+void ask(const Frame& space, std::span<const SunVsmRequest> seen, const Ask& ask, std::vector<int>& scratch, std::vector<Request>& out);
+
+/// The matrix and the axes of a block. `eye`: from the anchor in the world, metres.
+SunVirtualShadowRegion region(const SunVsmProjection& light, const Block& block, const SunVirtualShadowsFrame& frame, float3 eye, bool zeroToOne);
 } // namespace sun_virtual_shadows
 
 class SunVirtualShadows {
@@ -302,24 +290,29 @@ public:
         cells_.clear();
         for (const auto& j : jobs_) cells_.push_back({j.page, j.allocation.physicalSlice});
         size_t missingNext = 0;
-        for (const auto& r : requests_) {
-            const auto a = cache_.resolve(r.page);
-            if (!a.valid()) { ++stats_.missing; missingNext += r.page.view != shown_; continue; }
-            Slot& s = slots_[size_t(a.physicalSlice)];
+        cache_.resolve(requests_, found_);
+        for (size_t i = 0; i < requests_.size(); ++i) {
+            const auto& r = requests_[i];
+            const int slot = found_[i];
+            if (slot < 0) { ++stats_.missing; missingNext += r.page.view != shown_; continue; }
+            Slot& s = slots_[size_t(slot)];
             s.wanted = serial_;
             if (!s.dirty) continue;
             missingNext += r.page.view != shown_;
-            if (cells_.size() < size_t(config_.pagesPerFrame)) cells_.push_back({r.page, a.physicalSlice});
+            if (cells_.size() < size_t(config_.pagesPerFrame)) cells_.push_back({r.page, slot});
         }
 
         // Still casters: regions, then their tiles.
         bool written = true;
         if (!cells_.empty()) {
             written = regions(drawStill, false) && tiles(config_.moving ? still_ : atlas_, copy_, 0, cells_, false);
+            good_.clear();
+            for (size_t i = 0; i < jobs_.size(); ++i) good_.push_back(written && cells_[i].x >= 0);
+            cache_.finish(jobs_, good_);
             for (size_t i = 0; i < cells_.size(); ++i) {
                 const Cell& c = cells_[i];
                 const bool ok = written && c.x >= 0;
-                if (i < jobs_.size() && !cache_.finish(jobs_[i], ok)) continue;
+                if (i < jobs_.size() && !good_[i]) continue;
                 if (!ok) { ++stats_.deferred; continue; }
                 slots_[size_t(c.slot)] = {c.page, serial_, false, false, true};
                 ++stats_.drawn;
@@ -475,9 +468,7 @@ private:
     static constexpr int kViews() { return sun_virtual_shadows::kViews; }
     float pixel() const { return frame_.pixel * std::exp2(coarser_); }
 
-    /// What each view asks for, the most needed first: two levels above every page the picture reads, one that covers
-    /// it and its neighbours, for what comes into the picture before its own page is drawn; the pages it reads; then
-    /// their neighbours, for the filter at the edge of a page. While the next view is filled each has half of the pool.
+    /// While the next view is filled each has half of the pool.
     void ask(const sun_virtual_shadows::Frame& space) {
         requests_.clear();
         const size_t room = size_t(config_.pages) / (views_[0].active && views_[1].active ? 2 : 1);
@@ -485,27 +476,8 @@ private:
             const int i = k ? 1 - shown_ : shown_;
             const View& v = views_[size_t(i)];
             if (!v.active) continue;
-            auto& list = wanted_; list.clear();
-            for (size_t n = 0; n < v.requests.size(); ++n) {
-                const auto& r = v.requests[n];
-                const int rank = n < v.direct ? 2 << 24 : 0;
-                list.push_back({{i, r.page}, rank + std::min(r.priority, (1 << 24) - 1)});
-                const SunVsmPage up{r.page.level + 2, sunVsmFloorDiv(r.page.x, 4), sunVsmFloorDiv(r.page.y, 4)};
-                if (up.level < kSunVsmLevels) list.push_back({{i, up}, rank + (1 << 24)});
-            }
-            // Around the eye the coarse levels always stand, so a quick turn of the head finds shadows there.
-            const float3 eye = local(v, frame_.eye); const auto q = v.feedback.projection().project(eye);
-            for (int l = kSunVsmLevels - (config_.pages < 512 ? 2 : 4); l < kSunVsmLevels; ++l) {
-                const SunVsmPage at = space.views[size_t(i)].pageAt(q.x, q.y, l);
-                if (at.valid()) for (int64_t y = -1; y <= 1; ++y) for (int64_t x = -1; x <= 1; ++x)
-                    list.push_back({{i, {l, at.x + x, at.y + y}}, (2 << 24) - 1});
-            }
-            std::sort(list.begin(), list.end(), [](const auto& a, const auto& b) { return a.page == b.page ? a.priority > b.priority : a.page < b.page; });
-            list.erase(std::unique(list.begin(), list.end(), [](const auto& a, const auto& b) { return a.page == b.page; }), list.end());
-            std::erase_if(list, [&](const auto& r) { return !space.contains(r.page); });
-            std::sort(list.begin(), list.end(), [](const auto& a, const auto& b) { return a.priority != b.priority ? a.priority > b.priority : a.page < b.page; });
-            if (list.size() > room) list.resize(room);
-            for (auto& r : list) { if (!k) r.priority += 4 << 24; requests_.push_back(r); }
+            const auto q = v.feedback.projection().project(local(v, frame_.eye));
+            sun_virtual_shadows::ask(space, v.requests, {i, v.direct, q.x, q.y, config_.pages < 512 ? 2 : 4, room, k ? 0 : 4 << 24}, askScratch_, requests_);
         }
     }
 
@@ -530,23 +502,9 @@ private:
         return {b.x * t, side - b.y * t - h, w, h};
     }
     SunVirtualShadowRegion region(const Block& b, bool moving) const {
-        const View& v = views_[size_t(b.view)]; const auto& p = v.feedback.projection();
-        const float3 eye = local(v, frame_.eye);
-        const auto along = [&](float3 a) { return double(a.x) * eye.x + double(a.y) * eye.y + double(a.z) * eye.z; };
-        const double span = sunVsmPageSpan(b.level), ex = along(p.right), ey = along(p.up), ez = along(p.towardsSun);
-        const double l = double(b.x0) * span - ex, r = double(b.x1 + 1) * span - ex, d = double(b.y0) * span - ey, u = double(b.y1 + 1) * span - ey;
-        SunVirtualShadowRegion out;
-        out.rect = rect(b); out.level = b.level; out.texel = float(sunVsmTexel(b.level)); out.moving = moving;
-        out.right = toScene(p.right); out.up = toScene(p.up); out.sun = toScene(p.towardsSun);
-        out.centreX = float((l + r) / 2); out.centreY = float((d + u) / 2); out.halfX = float((r - l) / 2); out.halfY = float((u - d) / 2);
-        const double range = double(p.maxLightZ) - p.minLightZ, zs = dev_->info().clipDepthZeroToOne ? 1 : 2, z0 = zs - 1;
-        const auto row = [&](int i, float3 a, double scale, double shift) {
-            scale *= frame_.unit;
-            out.clip.at(i, 0) = float(a.x * scale); out.clip.at(i, 1) = float(a.y * scale); out.clip.at(i, 2) = float(a.z * scale); out.clip.at(i, 3) = float(shift);
-        };
-        row(0, out.right, 2 / (r - l), -(r + l) / (r - l));
-        row(1, out.up, 2 / (u - d), -(u + d) / (u - d));
-        row(2, out.sun, -zs / range, zs * (double(p.maxLightZ) - ez) / range - z0);
+        const View& v = views_[size_t(b.view)];
+        auto out = sun_virtual_shadows::region(v.feedback.projection(), b, frame_, local(v, frame_.eye), dev_->info().clipDepthZeroToOne);
+        out.rect = rect(b); out.moving = moving;
         return out;
     }
     /// Lays cells_ out and has the host draw them into the scratch target. A block it refuses loses its place.
@@ -634,7 +592,9 @@ private:
     std::array<View, sun_virtual_shadows::kViews> views_;
     std::vector<Slot> slots_;
     std::vector<SunVirtualShadowMover> changes_;
-    std::vector<sun_virtual_shadows::Request> requests_, wanted_;
+    std::vector<sun_virtual_shadows::Request> requests_;
+    std::vector<int> askScratch_, found_;
+    std::vector<uint8_t> good_;
     std::vector<sun_virtual_shadows::Cache::Job> jobs_;
     std::vector<Cell> cells_, tiles_;
     std::vector<Block> blocks_;

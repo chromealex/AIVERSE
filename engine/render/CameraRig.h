@@ -13,35 +13,25 @@
 #include <unordered_map>
 
 namespace nemi::render {
-inline quat cameraLookRotation(float3 from,float3 to) {
-    const float3 d=to-from;
-    const float planar=std::sqrt(d.x*d.x+d.z*d.z);
-    if (planar < 1.e-6f && std::abs(d.y) < 1.e-6f) return {};
-    // Nemi local camera basis is -Z forward / +Y up.
-    const float yaw=std::atan2(-d.x,-d.z);
-    const float pitch=std::atan2(d.y,planar);
-    return qnormalize(quat::axisAngle({0,1,0},yaw)*
-                      quat::axisAngle({1,0,0},pitch));
-}
+// The calculations are in engine/fledge/camera_rig.fdg; this header reads the components.
+quat cameraLookRotation(float3 from,float3 to);
+// Between two cameras with poses, 0..1 with an ease; what does not blend is that of `to`.
+Camera cameraBlend(const Camera& from,const Camera& to,float share);
+struct CameraRigPose { quat rotation{}; float3 position{}; };
+struct CameraRigAsk { // RigAsk in Fledge
+    quat rotation{},targetRotation{};         // as it is, and of the target
+    float3 position{},target{},offset{};
+    float yaw=0,pitch=0,distance=0;           // radians
+    CameraRigMode mode=CameraRigMode::Static; // Follow, Orbit, LookAt, Chase, FirstPerson
+    bool trackTarget=false;
+};
+CameraRigPose cameraRigPose(const CameraRigAsk& ask);
+struct CameraRigSettled { CameraRigPose kept,shown; }; // for the next frame, and with the shaking
+CameraRigSettled cameraRigSettle(const CameraRigPose& was,const CameraRigPose& to,float smoothing,float dt,bool known,const CameraShakeOffset& shake);
 inline float3 cameraEcsPos(Vec3 value,Vec3 origin={}) {
     return {float((value.x-origin.x).toDouble()),
             float((value.y-origin.y).toDouble()),
             float((value.z-origin.z).toDouble())};
-}
-inline float3 cameraRailPosition(const CameraRailComponent& rail,double seconds) {
-    if(!cameraRailIsLegacy(rail))return cameraRailSample(rail,seconds).position;
-    const int count=std::min<int>(rail.count,int(rail.points.size()));
-    if (count<=0) return {};
-    if (count==1) return cameraEcsPos(rail.points[0]);
-    const double duration=std::max(0.001,rail.duration.toDouble());
-    double t=seconds/duration;
-    if (rail.loop) t=t-std::floor(t);
-    else t=std::clamp(t,0.,1.);
-    const double span=t*double(count-1);
-    const int index=std::min(int(span),count-2);
-    const float frac=float(span-index);
-    return lerp(cameraEcsPos(rail.points[size_t(index)]),
-                cameraEcsPos(rail.points[size_t(index+1)]),frac);
 }
 inline quat cameraEcsRotation(const Rotation& r) {
     return qnormalize(quat{float(r.x.toDouble()),float(r.y.toDouble()),float(r.z.toDouble()),float(r.w.toDouble())});
@@ -79,7 +69,7 @@ inline CameraPhysicalLens cameraPhysicalLens(const CameraLensComponent& l) {
         float(l.iso.toDouble())};
 }
 class CameraRigEvaluator {
-    struct State { float3 pos{}; quat rotation{}; bool initialized=false; CameraFollow follow; Camera followCam; CameraShoulder shoulder; Entity shoulderTarget=kNullEntity; };
+    struct State { CameraRigPose pose; bool initialized=false; CameraFollow follow; Camera followCam; CameraShoulder shoulder; Entity shoulderTarget=kNullEntity; };
     std::unordered_map<uint64_t,State> state_;
     const World* source_=nullptr;
 public:
@@ -149,28 +139,14 @@ public:
                 orientation=cameraLookRotation(desired,st.followCam.target);
                 if(settings.fov>0)view.camera.fovY=st.followCam.fovY;
                 followBody=true;
-            } else if (rig->mode==CameraRigMode::Follow) {
-                desired=target+cameraEcsPos(rig->offset);
-                if(rig->trackTarget) orientation=cameraLookRotation(desired,target);
-            } else if(rig->mode==CameraRigMode::Orbit) {
-                const float yaw=float(rig->yaw.toDouble());
-                const float pitch=float(rig->pitch.toDouble());
-                const float cp=std::cos(pitch);
-                const float distance=std::max(.01f,float(rig->distance.toDouble()));
-                desired=target+float3{std::sin(yaw)*cp,std::sin(pitch),std::cos(yaw)*cp}*distance;
-                orientation=cameraLookRotation(desired,target);
-            } else if(rig->mode==CameraRigMode::Chase) {
-                constexpr float tau=6.28318530718f;
-                const float3 f=targetRotation.rotate({0,0,1});
-                const float heading=std::atan2(f.x,f.z)/tau+float(rig->yaw.toDouble())/tau;
-                CameraChaseSettings chase;
-                chase.distance=std::max(.01f,float(rig->distance.toDouble()));
-                chase.pitch=float(rig->pitch.toDouble());
-                chase.height=float(rig->offset.y.toDouble());
-                chase.lead=float(rig->offset.z.toDouble());
-                const Camera c=chaseCamera(target,heading,chase);
-                desired=c.eye();
-                orientation=cameraLookRotation(desired,c.target);
+            } else if (rig->mode==CameraRigMode::Follow || rig->mode==CameraRigMode::Orbit || rig->mode==CameraRigMode::Chase ||
+                       rig->mode==CameraRigMode::FirstPerson || rig->mode==CameraRigMode::LookAt) {
+                const bool orbits=rig->mode==CameraRigMode::Orbit || rig->mode==CameraRigMode::Chase;
+                const float distance=float(rig->distance.toDouble());
+                const auto pose=cameraRigPose({orientation,targetRotation,desired,target,cameraEcsPos(rig->offset),
+                    float(rig->yaw.toDouble()),float(rig->pitch.toDouble()),orbits?std::max(.01f,distance):distance,rig->mode,rig->trackTarget});
+                desired=pose.position;
+                orientation=pose.rotation;
             } else if(rig->mode==CameraRigMode::Shoulder) {
                 auto& cached=state_[view.entity.packed()];
                 auto& body=cached.shoulder;
@@ -214,13 +190,6 @@ public:
                     orientation=cameraLookRotation(desired,result.target);
                 }
                 followBody=true;
-            } else if(rig->mode==CameraRigMode::FirstPerson) {
-                constexpr float pi=3.14159265358979f;
-                desired=target+targetRotation.rotate(cameraEcsPos(rig->offset));
-                orientation=qnormalize(targetRotation*quat::axisAngle({0,1,0},pi+float(rig->yaw.toDouble()))*
-                                       quat::axisAngle({1,0,0},float(rig->pitch.toDouble())));
-            } else if(rig->mode==CameraRigMode::LookAt) {
-                orientation=cameraLookRotation(desired,target);
             } else if(rig->mode==CameraRigMode::Rail) {
                 if(const auto* rail=world.tryGetConst<CameraRailComponent>(view.entity);
                    rail && rail->count) {
@@ -241,22 +210,11 @@ public:
         }
         auto& s=state_[view.entity.packed()];
         const float smooth=rig&&!followBody?float(std::max(0.,rig->smoothing.toDouble())):0.f;
-        const float k=(!s.initialized || smooth<=0)?1.f:
-                        1.f-std::exp(-smooth*dt);
-        if(!s.initialized){s.pos=desired;s.rotation=orientation;s.initialized=true;}
-        else {s.pos=lerp(s.pos,desired,k);s.rotation=slerp(s.rotation,orientation,k);}
-        float3 position=s.pos;
-        quat rotation=s.rotation;
-        if (const auto* shake=world.tryGetConst<CameraShakeComponent>(view.entity)) {
-            if (const auto offset=cameraShakeOffset(*shake,seconds); offset.active) {
-                position+=offset.position;
-                // Local yaw (Y), pitch (X), roll (Z); the sine style only rolls.
-                rotation=qnormalize(rotation*quat::axisAngle({0,1,0},offset.rotation.y)*
-                                    quat::axisAngle({1,0,0},offset.rotation.x)*
-                                    quat::axisAngle({0,0,1},offset.rotation.z));
-            }
-        }
-        view.camera.setPose(position,rotation);
+        const auto* shake=world.tryGetConst<CameraShakeComponent>(view.entity);
+        const auto settled=cameraRigSettle(s.pose,{orientation,desired},smooth,dt,s.initialized,shake?cameraShakeOffset(*shake,seconds):CameraShakeOffset{});
+        s.pose=settled.kept;
+        s.initialized=true;
+        view.camera.setPose(settled.shown.position,settled.shown.rotation);
         if (const auto* lens=world.tryGetConst<CameraLensComponent>(view.entity);
             lens && lens->physicalFov && validCameraLens(*lens)) {
             const double sensor=lens->sensorHeightMm.toDouble();

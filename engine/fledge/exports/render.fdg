@@ -1,5 +1,11 @@
 // C functions of the parts that belong to rendering, effects and views.
 
+use camera_boom
+use camera_ground
+use camera_lens
+use camera_planet
+use camera_rail
+use camera_rig
 use controller as control
 use controller_settings
 use crystal
@@ -7,6 +13,7 @@ use decimate
 use encoding
 use far_ground
 use far_updates
+use frame_plan
 use grain_rays
 use grain_shapes
 use graph
@@ -15,6 +22,10 @@ use ground_cover
 use ground_heights
 use ground_rings
 use json
+use json_tree
+use lamp_cells
+use lamp_shadow
+use lens_focus
 use lightmap_uv
 use macro_look
 use macro_optics
@@ -26,6 +37,7 @@ use macro_screen
 use macro_surface
 use mesh_clusters
 use mesh_merge
+use mirror_rooms
 use model_cards
 use model_draft
 use model_files
@@ -38,11 +50,21 @@ use pose_play as plays
 use pose_rig as rigs
 use pose_rules as rules
 use pose_search as motion
+use post_cost
+use post_effects
+use post_settings
+use post_volumes
+use quality_steps
 use reach_body as limbs
 use relief_rays
 use rig_settings
 use screen_box
+use screen_tiles
 use sea_waves
+use shadow_casters
+use shadow_leaves
+use shadow_pages
+use shadow_wishes
 use splat_aspl
 use splat_cloud
 use splat_files
@@ -58,6 +80,7 @@ use strata_seams
 use strata_tree
 use subsurface
 use subsurface_presets
+use sun_shadow
 use surface_walk
 use texture_blocks as blocks
 use texture_blp
@@ -66,6 +89,8 @@ use texture_gen
 use texture_pack
 use touch
 use trees
+use virtual_pages
+use virtual_prefetch
 use walk_loop
 use walk_maker
 use walk_measure
@@ -2041,3 +2066,639 @@ value struct CrystalSpan {
 @export(nemi_fdg_sea_largest) fn sea_largest(wind: sea_waves.SeaWind, side: int, waves: [sea_waves.SeaHigh]) -> [sea_waves.SeaCrest] = sea_waves.largest(wind, side, waves)
 @export(nemi_fdg_sea_rest) fn sea_rest(wind: sea_waves.SeaWind, side: int) -> f64 = sea_waves.rest(wind, side)
 @export(nemi_fdg_sea_sum) fn sea_sum(waves: [sea_waves.SeaFour], count: int, east, north, seconds: f64) -> sea_waves.SeaSum = sea_waves.sum(waves, count, east, north, seconds)
+
+// The quality of a slow device (engine/render/QualityGovernor.cpp).
+@export(nemi_fdg_quality_longest) fn quality_longest(fps: f32) -> f32 { return quality_steps.longest(fps) }
+
+@export(nemi_fdg_quality_start) fn quality_start(shadows, lights, materials, pages, levels: int, longest, added: f32, disabled: bool) -> quality_steps.QualityState {
+	return quality_steps.start(shadows, lights, materials, pages, levels, longest, added, disabled)
+}
+
+@export(nemi_fdg_quality_frame) fn quality_frame(state: [quality_steps.QualityState], failed: [f32], seconds: f64) -> bool {
+	return quality_steps.frame(state, failed, seconds)
+}
+
+@export(nemi_fdg_quality_rays) fn quality_rays(s: quality_steps.RayState, level: int) -> quality_steps.RayQuality { return quality_steps.ray_settings(s, level) }
+
+@export(nemi_fdg_quality_ray_frame) fn quality_ray_frame(s: quality_steps.RayState, ms, budget: f64) -> quality_steps.RayState {
+	return quality_steps.ray_frame(s, ms, budget)
+}
+
+// The lens of close views (engine/render/MacroFocus.cpp).
+@export(nemi_fdg_lens_settings) fn lens_settings(s: lens_focus.LensSettings) -> lens_focus.LensSettings { return lens_focus.settings(s) }
+
+@export(nemi_fdg_lens_at) fn lens_at(p: lens_focus.LensPlan, distance: f32) -> lens_focus.LensAt { return lens_focus.at(p, distance) }
+
+@export(nemi_fdg_lens_plan) fn lens_plan(v: lens_focus.LensView, s: lens_focus.LensSettings, near, far: f32) -> lens_focus.LensPlan {
+	return lens_focus.plan(v, s, near, far)
+}
+
+@export(nemi_fdg_lens_tap) fn lens_tap(i: int) -> vec2 { return lens_focus.tap(i) }
+
+@export(nemi_fdg_lens_taps) fn lens_taps(s: lens_focus.LensSettings, w, h: int, high: bool) -> lens_focus.LensTaps { return lens_focus.taps(s, w, h, high) }
+
+@export(nemi_fdg_lens_fresh) fn lens_fresh(number, read, done: u64) -> bool { return lens_focus.fresh(number, read, done) }
+
+@export(nemi_fdg_lens_adapts) fn lens_adapts(s: lens_focus.LensSettings, t: lens_focus.LensTaps) -> bool { return lens_focus.adapts(s, t) }
+
+@export(nemi_fdg_lens_governed) fn lens_governed(cap: int, target: f32, number: u64) -> lens_focus.LensGovernor { return lens_focus.governed(cap, target, number) }
+
+@export(nemi_fdg_lens_watch) fn lens_watch(g: lens_focus.LensGovernor, number: u64, ms: f64, good: bool) -> lens_focus.LensWatch {
+	return lens_focus.watch(g, number, ms, good)
+}
+
+@export(nemi_fdg_lens_middle) fn lens_middle(radius: f32, t: lens_focus.LensTaps) -> f32 { return lens_focus.middle_weight(radius, t) }
+
+@export(nemi_fdg_lens_extra) fn lens_extra(radius: f32, mode: int) -> f32 { return lens_focus.extra_weight(radius, mode) }
+
+@export(nemi_fdg_lens_mixed) fn lens_mixed(radius: f32) -> f32 { return lens_focus.mixed(radius) }
+
+@export(nemi_fdg_lens_pixel_taps) fn lens_pixel_taps(radius: f32, t: lens_focus.LensTaps, mode: int) -> int { return lens_focus.pixel_taps(radius, t, mode) }
+
+@export(nemi_fdg_lens_spot) fn lens_spot(s: lens_focus.LensSettings, w, h: int) -> f32 { return lens_focus.spot(s, w, h) }
+
+@export(nemi_fdg_lens_spot_depth) fn lens_spot_depth(depth: [f32], many: bool) -> f32 { return lens_focus.spot_depth(depth, many) }
+
+@export(nemi_fdg_lens_follow) fn lens_follow(elapsed: f64, response: f32) -> f32 { return lens_focus.follow(elapsed, response) }
+
+@export(nemi_fdg_lens_filtered) fn lens_filtered(raw, blur: f32, before: lens_focus.LensSample, share: f32, known: bool) -> lens_focus.LensSample {
+	return lens_focus.filtered(raw, blur, before, share, known)
+}
+
+@export(nemi_fdg_lens_behind) fn lens_behind(distance, focus, sharp, slow: f32) -> f32 { return lens_focus.behind(distance, focus, sharp, slow) }
+
+// Squares of the screen for the fine surfaces of MACRO (engine/render/MacroScreenTiles.cpp).
+@export(nemi_fdg_tile) fn tile(w, h: int, id: long, each: int) -> screen_tiles.PlacedTile { return screen_tiles.tile(w, h, id, each) }
+
+@export(nemi_fdg_tile_within) fn tile_within(jobs: int, draws, budget: u64) -> int { return screen_tiles.within(jobs, draws, budget) }
+
+@export(nemi_fdg_tile_from_middle) fn tile_from_middle(w, h: int, id: long) -> long { return screen_tiles.from_middle(w, h, id) }
+
+@export(nemi_fdg_tile_choose) fn tile_choose(w, h: int, wishes: [screen_tiles.TileWish], budget: long, jobs: int, middle, cover: bool,
+	before: [screen_tiles.TileBefore], out: [screen_tiles.PlacedTile]) -> screen_tiles.TileCount {
+	return screen_tiles.choose(w, h, wishes, budget, jobs, middle, cover, before, out)
+}
+
+@export(nemi_fdg_tile_drawn) fn tile_drawn(w, h: int, t: screen_tiles.PlacedTile, before, now: [screen_tiles.TileBefore]) -> screen_tiles.TileBefore {
+	return screen_tiles.drawn(w, h, t, before, now)
+}
+
+@export(nemi_fdg_tile_by_number) fn tile_by_number(now: [screen_tiles.TileBefore]) { screen_tiles.by_number(now) }
+
+@export(nemi_fdg_tile_replay) fn tile_replay(seen: u64) -> screen_tiles.ReplayState { return screen_tiles.replay(seen) }
+
+@export(nemi_fdg_tile_room) fn tile_room(free, taken, limit: int) -> int { return screen_tiles.room(free, taken, limit) }
+
+@export(nemi_fdg_tile_measured) fn tile_measured(s: screen_tiles.ReplayState, frame, number: u64, ms: f64, read, done: u64) -> screen_tiles.ReplayState {
+	return screen_tiles.measured(s, frame, number, ms, read, done)
+}
+
+@export(nemi_fdg_tile_turn) fn tile_turn(s: screen_tiles.ViewTurns, ids: [u64], frame, id: u64, wanted, steady, burst: int) -> screen_tiles.ViewTurn {
+	return screen_tiles.turn(s, ids, frame, id, wanted, steady, burst)
+}
+
+@export(nemi_fdg_tile_good_base) fn tile_good_base(s: screen_tiles.TileSample) -> bool { return screen_tiles.good_base(s) }
+
+@export(nemi_fdg_tile_takes_fine) fn tile_takes_fine(s: screen_tiles.TileSample) -> bool { return screen_tiles.takes_fine(s) }
+
+@export(nemi_fdg_tile_resolved) fn tile_resolved(samples: [screen_tiles.TileSample]) -> screen_tiles.TilePixel { return screen_tiles.resolved(samples) }
+
+@export(nemi_fdg_tile_site) fn tile_site(g: macro_screen.ScreenRaster, pixel: long, part: int) -> long { return screen_tiles.site(g, pixel, part) }
+
+@export(nemi_fdg_tile_resolved_at) fn tile_resolved_at(g: macro_screen.ScreenRaster, pixel: long, samples: [screen_tiles.TileSample]) -> screen_tiles.TilePixel {
+	return screen_tiles.resolved_at(g, pixel, samples)
+}
+
+// Lamps of a scene (engine/render/LumaWeaveLights.cpp).
+@export(nemi_fdg_lamp_good) fn lamp_good(l: lamp_cells.SceneLamp) -> bool { return lamp_cells.good(l) }
+
+@export(nemi_fdg_lamp_same) fn lamp_same(a, b: lamp_cells.SceneLamp) -> bool { return lamp_cells.same(a, b) }
+
+@export(nemi_fdg_lamp_box) fn lamp_box(l: lamp_cells.SceneLamp) -> lamp_cells.LampBox { return lamp_cells.box(l) }
+
+@export(nemi_fdg_lamp_change) fn lamp_change(before, now: [lamp_cells.SceneLamp], edits: [lamp_cells.LampEdit]) -> lamp_cells.LampChanges {
+	return lamp_cells.change(before, now, edits)
+}
+
+@export(nemi_fdg_lamp_good_grid) fn lamp_good_grid(g: lamp_cells.LampGrid) -> bool { return lamp_cells.good_grid(g) }
+
+@export(nemi_fdg_lamp_cells) fn lamp_cells_of(g: lamp_cells.LampGrid, lamps: [lamp_cells.SceneLamp], cells: [lamp_cells.LampCell],
+	stats: [lamp_cells.LampStats]) -> [u32] {
+	return lamp_cells.cells(g, lamps, cells, stats)
+}
+
+@export(nemi_fdg_lamp_fitted) fn lamp_fitted(lamps: [lamp_cells.SceneLamp], cell: f32, most_in_cell: int) -> lamp_cells.LampGrid {
+	return lamp_cells.fitted(lamps, cell, most_in_cell)
+}
+
+// Reflections of rooms (engine/render/ReflectionProbes.cpp).
+@export(nemi_fdg_mirror_volume) fn mirror_volume(r: mirror_rooms.MirrorRoom) -> f32 { return mirror_rooms.volume(r) }
+
+@export(nemi_fdg_mirror_inside) fn mirror_inside(r: mirror_rooms.MirrorRoom, p: vec3) -> bool { return mirror_rooms.inside(r, p) }
+
+@export(nemi_fdg_mirror_share) fn mirror_share(r: mirror_rooms.MirrorRoom, p: vec3) -> f32 { return mirror_rooms.share(r, p) }
+
+@export(nemi_fdg_mirror_look) fn mirror_look(r: mirror_rooms.MirrorRoom, p, way: vec3, rough: f32) -> vec3 { return mirror_rooms.look(r, p, way, rough) }
+
+@export(nemi_fdg_mirror_shares) fn mirror_shares(rooms: [mirror_rooms.MirrorRoom], shown: [int], p: vec3, out: [mirror_rooms.RoomShare]) -> int {
+	return mirror_rooms.shares(rooms, shown, p, out)
+}
+
+@export(nemi_fdg_mirror_choose) fn mirror_choose(rooms: [mirror_rooms.MirrorRoom], seen: [bool], eye: vec3, out: [int]) -> int {
+	return mirror_rooms.choose(rooms, seen, eye, out)
+}
+
+@export(nemi_fdg_mirror_write) fn mirror_write(rooms: [mirror_rooms.MirrorRoom], shown, tiles: [int], all: int, out: [f32]) {
+	mirror_rooms.write(rooms, shown, tiles, all, out)
+}
+
+@export(nemi_fdg_mirror_wrong) fn mirror_wrong(r: mirror_rooms.MirrorRoom) -> str { return mirror_rooms.wrong(r) }
+
+// Cameras (engine/fledge/Cameras.cpp).
+@export(nemi_fdg_camera_within) fn camera_within(p: camera_ground.GroundPose, l: camera_ground.GroundLimits) -> camera_ground.GroundMove { return camera_ground.within(p, l) }
+
+@export(nemi_fdg_camera_nearer) fn camera_nearer(now, to: camera_ground.GroundPose, l: camera_ground.GroundLimits, dt, response: f32) -> camera_ground.GroundMove {
+	return camera_ground.nearer(now, to, l, dt, response)
+}
+
+@export(nemi_fdg_camera_settings) fn camera_settings(c: camera_ground.FollowSettings) -> camera_ground.FollowSettings { return camera_ground.settings(c) }
+
+@export(nemi_fdg_camera_clip) fn camera_clip(distance: f32) -> camera_ground.ClipPlanes { return camera_ground.clip(distance) }
+
+@export(nemi_fdg_camera_fog) fn camera_fog(c: camera_ground.FollowSettings) -> f32 { return camera_ground.fog(c) }
+
+@export(nemi_fdg_camera_follow) fn camera_follow(c: camera_ground.FollowSettings, see: camera_ground.FollowSeen, was: camera_ground.FollowState, camera: camera_ground.FollowCamera) -> camera_ground.CameraStep {
+	return camera_ground.follow(c, see, was, camera)
+}
+
+@export(nemi_fdg_camera_overhead_distance) fn camera_overhead_distance(flat: bool, fov, zoom: f32) -> f32 { return camera_ground.overhead_distance(flat, fov, zoom) }
+
+@export(nemi_fdg_camera_overhead) fn camera_overhead(flat: bool, fov, zoom, least, most, cell, height: f32, now: camera_ground.OverheadZoom) -> camera_ground.OverheadZoom {
+	return camera_ground.overhead(flat, fov, zoom, least, most, cell, height, now)
+}
+
+@export(nemi_fdg_camera_edge) fn camera_edge(at, size, zone, delay, speed, dt: f32, was: camera_ground.EdgeWait) -> camera_ground.EdgePush {
+	return camera_ground.edge(at, size, zone, delay, speed, dt, was)
+}
+
+@export(nemi_fdg_camera_boom_fits) fn camera_boom_fits(p: camera_boom.BoomProfile) -> bool { return camera_boom.fits(p) }
+
+@export(nemi_fdg_camera_boom_takes) fn camera_boom_takes(stack: [camera_boom.BoomEntry], id: u32, p: camera_boom.BoomProfile) -> bool { return camera_boom.takes(stack, id, p) }
+
+@export(nemi_fdg_camera_boom_profile) fn camera_boom_profile(s: camera_boom.BoomState, stack: [camera_boom.BoomEntry], base: camera_boom.BoomProfile) -> camera_boom.BoomProfile {
+	return camera_boom.profile(s, stack, base)
+}
+
+@export(nemi_fdg_camera_boom_ahead) fn camera_boom_ahead(yaw, pitch: f32) -> vec3 { return camera_boom.ahead(yaw, pitch) }
+
+@export(nemi_fdg_camera_boom_step) fn camera_boom_step(was: camera_boom.BoomState, base: camera_boom.BoomProfile, stack: [camera_boom.BoomEntry], blend_seconds: f32,
+	see: camera_boom.BoomInput, open: bool, sweep: fn(vec3, vec3, f32, f32) -> f32) -> camera_boom.BoomStep {
+	return camera_boom.step(was, base, stack, blend_seconds, see, open, sweep)
+}
+
+@export(nemi_fdg_camera_rail_parts) fn camera_rail_parts(count: int, loop: bool) -> int { return camera_rail.parts(count, loop) }
+
+@export(nemi_fdg_camera_rail) fn camera_rail_spot(points: [vec3], w: camera_rail.RailWay, seconds: f64) -> camera_rail.RailSpot { return camera_rail.spot(points, w, seconds) }
+
+@export(nemi_fdg_camera_rail_plain) fn camera_rail_plain(points: [vec3], w: camera_rail.RailWay, seconds: f64) -> vec3 { return camera_rail.plain(points, w, seconds) }
+
+@export(nemi_fdg_camera_shake) fn camera_shake(w: camera_rail.ShakeWave, seconds: f64) -> camera_rail.ShakeAt { return camera_rail.shake(w, seconds) }
+
+@export(nemi_fdg_camera_planet_place) fn camera_planet_place(o: camera_planet.PlanetOrbit, to, hint: vec3) -> camera_planet.PlanetOrbit { return camera_planet.place(o, to, hint) }
+
+@export(nemi_fdg_camera_planet_carry) fn camera_planet_carry(o: camera_planet.PlanetOrbit, to: vec3) -> camera_planet.PlanetOrbit { return camera_planet.carry(o, to) }
+
+@export(nemi_fdg_camera_planet_move) fn camera_planet_move(o: camera_planet.PlanetOrbit, right, forward: f32) -> camera_planet.PlanetOrbit { return camera_planet.move(o, right, forward) }
+
+@export(nemi_fdg_camera_planet_pan) fn camera_planet_pan(o: camera_planet.PlanetOrbit, dx, dy, height: f32) -> camera_planet.PlanetOrbit { return camera_planet.pan(o, dx, dy, height) }
+
+@export(nemi_fdg_camera_planet_rotate) fn camera_planet_rotate(o: camera_planet.PlanetOrbit, by: f32) -> camera_planet.PlanetOrbit { return camera_planet.rotate(o, by) }
+
+@export(nemi_fdg_camera_planet) fn camera_planet_update(o: camera_planet.PlanetOrbit, see: camera_planet.PlanetSeen, dt: f32) -> camera_planet.PlanetStep {
+	return camera_planet.update(o, see, dt)
+}
+
+@export(nemi_fdg_camera_lens_fits) fn camera_lens_fits(l: camera_lens.RealLens) -> bool { return camera_lens.fits(l) }
+
+@export(nemi_fdg_camera_exposure) fn camera_exposure(stop, shutter, iso: f64) -> f64 { return camera_lens.exposure(stop, shutter, iso) }
+
+@export(nemi_fdg_camera_sharp) fn camera_sharp(l: camera_lens.RealLens, height: int) -> camera_lens.SharpDepth { return camera_lens.sharp(l, height) }
+
+@export(nemi_fdg_camera_focus_pass) fn camera_focus_pass(d: camera_lens.SharpDepth, most_range, most_blur: f32) -> camera_lens.FocusPass { return camera_lens.focus_pass(d, most_range, most_blur) }
+
+@export(nemi_fdg_camera_look_from) fn camera_look_from(from, to: vec3) -> vec4 { return camera_rig.look_from(from, to) }
+
+@export(nemi_fdg_camera_chase) fn camera_chase(place: vec3, turns, lead, height: f32) -> camera_rig.ChaseLook { return camera_rig.chase(place, turns, lead, height) }
+
+@export(nemi_fdg_camera_pose) fn camera_pose(a: camera_rig.RigAsk) -> camera_rig.RigPose { return camera_rig.pose(a) }
+
+@export(nemi_fdg_camera_settle) fn camera_settle(was, to: camera_rig.RigPose, smoothing, dt: f32, known, shakes: bool, move, turn: vec3) -> camera_rig.RigSettled {
+	return camera_rig.settle(was, to, smoothing, dt, known, shakes, move, turn)
+}
+
+@export(nemi_fdg_camera_blend) fn camera_blend(a, b: camera_rig.RigShot, share: f32) -> camera_rig.RigShot { return camera_rig.blend(a, b, share) }
+
+@export(nemi_fdg_camera_between_turns) fn camera_between_turns(a, b, t: f32) -> f32 { return camera_rig.between_turns(a, b, t) }
+
+@export(nemi_fdg_camera_look) fn camera_look(now: vec2, dx, dy, rate, limit: f32, upside_down: bool) -> vec2 { return camera_rig.look(now, dx, dy, rate, limit, upside_down) }
+
+@export(nemi_fdg_camera_ahead) fn camera_ahead(yaw, pitch: f32) -> vec3 { return camera_rig.ahead(yaw, pitch) }
+
+@export(nemi_fdg_shadow_show) fn shadow_show(head: [long], slots: [virtual_pages.PageSlot], index: [int], changes: [long], places: [shadow_pages.ShadowPlace], layers: [shadow_pages.ShadowLayer]) {
+	shadow_pages.show(shadow_pages.Shadows { pages: virtual_pages.Pages { head, slots, index, changes }, places, layers })
+}
+
+@export(nemi_fdg_shadow_forget_all) fn shadow_forget_all(head: [long], slots: [virtual_pages.PageSlot], index: [int], changes: [long], places: [shadow_pages.ShadowPlace], layers: [shadow_pages.ShadowLayer]) {
+	shadow_pages.forget_all(shadow_pages.Shadows { pages: virtual_pages.Pages { head, slots, index, changes }, places, layers })
+}
+
+@export(nemi_fdg_shadow_forget) fn shadow_forget(head: [long], slots: [virtual_pages.PageSlot], index: [int], changes: [long], places: [shadow_pages.ShadowPlace], layers: [shadow_pages.ShadowLayer], areas: [shadow_pages.ShadowArea]) {
+	shadow_pages.forget(shadow_pages.Shadows { pages: virtual_pages.Pages { head, slots, index, changes }, places, layers }, areas)
+}
+
+@export(nemi_fdg_shadow_find) fn shadow_find(slots: [virtual_pages.PageSlot], index: [int], places: [shadow_pages.ShadowPlace], layers: [shadow_pages.ShadowLayer], layer, x, y: int) -> int {
+	return shadow_pages.find(slots, index, places, layers, layer, x, y)
+}
+
+@export(nemi_fdg_shadow_plan) fn shadow_plan(head: [long], slots: [virtual_pages.PageSlot], index: [int], changes: [long], places: [shadow_pages.ShadowPlace], layers: [shadow_pages.ShadowLayer], areas: [shadow_pages.ShadowArea], wishes: [shadow_pages.ShadowWish], best: [int], jobs: [shadow_pages.ShadowJob], numbers: [int]) -> int {
+	return shadow_pages.plan(shadow_pages.Shadows { pages: virtual_pages.Pages { head, slots, index, changes }, places, layers }, areas, wishes, best, jobs, numbers)
+}
+
+@export(nemi_fdg_shadow_finish) fn shadow_finish(head: [long], slots: [virtual_pages.PageSlot], index: [int], changes: [long], places: [shadow_pages.ShadowPlace], layers: [shadow_pages.ShadowLayer], jobs: [shadow_pages.ShadowJob]) -> int {
+	return shadow_pages.finish(shadow_pages.Shadows { pages: virtual_pages.Pages { head, slots, index, changes }, places, layers }, jobs)
+}
+
+@export(nemi_fdg_shadow_expand) fn shadow_expand(seen: [virtual_prefetch.Region], was, layers: [shadow_pages.ShadowLayer], faces: [shadow_wishes.ShadowFace], place: [int], most: int, numbers: [int]) -> [shadow_pages.ShadowWish] {
+	return shadow_wishes.expand(seen, was, layers, faces, place, most, numbers)
+}
+
+@export(nemi_fdg_shadow_ask) fn shadow_ask(layers: [shadow_pages.ShadowLayer], best: [int], view: int, wishes: [shadow_pages.ShadowWish], direct: int, eye_x, eye_y: f64, eyes, room, more: int) -> [shadow_pages.ShadowWish] {
+	return shadow_wishes.ask(layers, best, view, wishes, direct, eye_x, eye_y, eyes, room, more)
+}
+
+@export(nemi_fdg_shadow_fit) fn shadow_fit(coarser: f32, finer, coarsest, room: f64) -> f32 { return shadow_wishes.fit(coarser, finer, coarsest, room) }
+
+@export(nemi_fdg_shadow_gather) fn shadow_gather(cells: [shadow_wishes.ShadowCell]) -> [shadow_wishes.ShadowBlock] { return shadow_wishes.gather(cells) }
+
+@export(nemi_fdg_shadow_side) fn shadow_side(d: vec3) -> int { return shadow_wishes.side_of(d) }
+
+@export(nemi_fdg_shadow_box_moved) fn shadow_box_moved(low, high: vec3, world: mat4) -> sun_shadow.ShadowBox { return sun_shadow.moved(low, high, world) }
+
+@export(nemi_fdg_shadow_undone) fn shadow_undone(m: mat4) -> sun_shadow.ShadowView { return sun_shadow.undone(m) }
+
+@export(nemi_fdg_shadow_seen_place) fn shadow_seen_place(back: mat4, u, v, depth: f32, zero_to_one: bool) -> sun_shadow.ShadowPoint {
+	return sun_shadow.seen_place(back, u, v, depth, zero_to_one)
+}
+
+@export(nemi_fdg_sun_windows) fn sun_windows(x, y: f64, out: [long]) -> bool { return sun_shadow.windows(x, y, out) }
+
+@export(nemi_fdg_sun_choose) fn sun_choose(windows: [long], x, y, distance, footprint: f64) -> sun_shadow.SunChoice { return sun_shadow.choose(windows, x, y, distance, footprint) }
+
+@export(nemi_fdg_sun_choose_seen) fn sun_choose_seen(a: sun_shadow.SunAxes, windows: [long], s: sun_shadow.SunLook) -> sun_shadow.SunChoice { return sun_shadow.choose_seen(a, windows, s) }
+
+@export(nemi_fdg_sun_axes) fn sun_axes(sun, low, high: vec3) -> sun_shadow.SunAxes { return sun_shadow.axes(sun, low, high) }
+
+@export(nemi_fdg_sun_rect) fn sun_rect(a: sun_shadow.SunAxes, low, high: vec3) -> sun_shadow.ShadowRect { return sun_shadow.rect(a, low, high) }
+
+@export(nemi_fdg_sun_page_view) fn sun_page_view(a: sun_shadow.SunAxes, level, x, y: int, zero_to_one: bool) -> sun_shadow.ShadowView {
+	return sun_shadow.page_view(a, level, x, y, zero_to_one)
+}
+
+@export(nemi_fdg_sun_slope) fn sun_slope(a: sun_shadow.SunAxes, normal: vec3) -> vec2 { return sun_shadow.slope(a, normal) }
+
+@export(nemi_fdg_sun_filter) fn sun_filter(windows: [long], level: int, x, y, depth: f64, slope: vec2, stored: fn(int, int, int, int) -> f32) -> sun_shadow.SunFiltered {
+	return sun_shadow.filter(windows, level, x, y, depth, slope, stored)
+}
+
+@export(nemi_fdg_sun_sample) fn sun_sample(a: sun_shadow.SunAxes, windows: [long], s: sun_shadow.SunAsk, stored: fn(int, int, int, int) -> f32) -> sun_shadow.SunFiltered {
+	return sun_shadow.sample(a, windows, s, stored)
+}
+
+@export(nemi_fdg_sun_region) fn sun_region(a: sun_shadow.SunRegionAsk) -> sun_shadow.SunRegion { return sun_shadow.region(a) }
+
+@export(nemi_fdg_lamp_map_good) fn lamp_map_good(v: lamp_shadow.LampView) -> bool { return lamp_shadow.good(v) }
+
+@export(nemi_fdg_lamp_map_look) fn lamp_map_look(place, way, upward: vec3, near_end, far_end, half: f32) -> lamp_shadow.LampLook { return lamp_shadow.look(place, way, upward, near_end, far_end, half) }
+
+@export(nemi_fdg_lamp_map_cone) fn lamp_map_cone(place, way: vec3, outer, near_end, far_end: f32) -> lamp_shadow.LampLook { return lamp_shadow.cone(place, way, outer, near_end, far_end) }
+
+@export(nemi_fdg_lamp_map_side) fn lamp_map_side(place: vec3, near_end, far_end: f32, side: int) -> lamp_shadow.LampLook { return lamp_shadow.side(place, near_end, far_end, side) }
+
+@export(nemi_fdg_lamp_map_matrix) fn lamp_map_matrix(v: lamp_shadow.LampView, zero_to_one: bool) -> sun_shadow.ShadowView { return lamp_shadow.matrix(v, zero_to_one) }
+
+@export(nemi_fdg_lamp_map_page_view) fn lamp_map_page_view(v: lamp_shadow.LampView, x, y: int, zero_to_one: bool) -> sun_shadow.ShadowView { return lamp_shadow.page_view(v, x, y, zero_to_one) }
+
+@export(nemi_fdg_lamp_map_same) fn lamp_map_same(a, b: lamp_shadow.LampView) -> bool { return lamp_shadow.same(a, b) }
+
+@export(nemi_fdg_lamp_map_receiver) fn lamp_map_receiver(v: lamp_shadow.LampView, at: vec3) -> sun_shadow.ShadowPoint { return lamp_shadow.receiver(v, at) }
+
+@export(nemi_fdg_lamp_map_rect) fn lamp_map_rect(v: lamp_shadow.LampView, low, high: vec3) -> lamp_shadow.LampRect { return lamp_shadow.rect(v, low, high) }
+
+@export(nemi_fdg_lamp_map_rects) fn lamp_map_rects(views: [lamp_shadow.LampView], live: [bool], corners: [vec3]) -> [lamp_shadow.LampTouch] { return lamp_shadow.rects(views, live, corners) }
+
+@export(nemi_fdg_lamp_map_reaches) fn lamp_map_reaches(u: [vec4], at: vec3, bias: f32, stored: fn(int, int, int, f32) -> f32) -> f32 { return lamp_shadow.light(u, at, bias, stored) }
+
+@export(nemi_fdg_lamp_map_ground) fn lamp_map_ground(u: [vec4], lamps: [lamp_shadow.LampGround], map: lamp_shadow.GroundMap, layers: [shadow_pages.ShadowLayer], place: [int]) -> [shadow_pages.ShadowWish] {
+	return lamp_shadow.ground(u, lamps, map, layers, place)
+}
+
+@export(nemi_fdg_shadow_find_all) fn shadow_find_all(slots: [virtual_pages.PageSlot], index: [int], places: [shadow_pages.ShadowPlace], layers: [shadow_pages.ShadowLayer], wishes: [shadow_pages.ShadowWish], out: [int]) {
+	for i in 0..len(wishes) { out[i] = shadow_pages.find(slots, index, places, layers, wishes[i].layer, wishes[i].x, wishes[i].y) }
+}
+
+@export(nemi_fdg_sun_page_at) fn sun_page_at(windows: [long], x, y: f64, level, guard: int) -> sun_shadow.SunSpot { return sun_shadow.page_at(windows, x, y, level, guard) }
+
+@export(nemi_fdg_shadow_merge) fn shadow_merge(layers: [shadow_pages.ShadowLayer], lists: [shadow_pages.ShadowWish], ends, place: [int], most: int, numbers: [int]) -> [shadow_pages.ShadowWish] {
+	return shadow_wishes.merge(layers, lists, ends, place, most, numbers)
+}
+
+@export(nemi_fdg_lamp_map_all_good) fn lamp_map_all_good(views: [lamp_shadow.LampView], live: [bool]) -> bool { return lamp_shadow.all_good(views, live) }
+
+// ---- what casts shadows, and its leaves
+
+@export(nemi_fdg_shadow_leaves_build) fn shadow_leaves_build(nodes: [int], numbers: [f32], roots: [int], boxes: [f32], indices, model: [int], vertices: [f32], wide: int) -> [shadow_leaves.ShadowLeaf] {
+	return shadow_leaves.build(nodes, numbers, roots, boxes, indices, model, vertices, wide)
+}
+
+@export(nemi_fdg_shadow_leaves_coarse) fn shadow_leaves_coarse(nodes: [int], boxes: [f32], indices, model: [int], vertices: [f32], wide: int, budget: long) -> shadow_leaves.ShadowCoarse {
+	return shadow_leaves.coarse(nodes, boxes, indices, model, vertices, wide, budget)
+}
+
+@export(nemi_fdg_shadow_leaves_sun) fn shadow_leaves_sun(leaves: [shadow_leaves.ShadowLeaf], world: mat4, a: sun_shadow.SunAxes, out: [sun_shadow.ShadowRect]) -> bool {
+	return shadow_leaves.sun_rects(leaves, world, a, out)
+}
+
+@export(nemi_fdg_shadow_leaves_lamp) fn shadow_leaves_lamp(leaves: [shadow_leaves.ShadowLeaf], world: mat4, v: lamp_shadow.LampView, out: [lamp_shadow.LampRect]) -> bool {
+	return shadow_leaves.lamp_rects(leaves, world, v, out)
+}
+
+@export(nemi_fdg_shadow_leaves_sun_ranges) fn shadow_leaves_sun_ranges(leaves: [shadow_leaves.ShadowLeaf], rects: [sun_shadow.ShadowRect], level, x, y: int, out: [shadow_leaves.ShadowRange]) -> int {
+	return shadow_leaves.sun_ranges(leaves, rects, shadow_leaves.square(level, x, y), out)
+}
+
+@export(nemi_fdg_shadow_leaves_lamp_ranges) fn shadow_leaves_lamp_ranges(leaves: [shadow_leaves.ShadowLeaf], rects: [lamp_shadow.LampRect], x, y: int, out: [shadow_leaves.ShadowRange]) -> int {
+	return shadow_leaves.lamp_ranges(leaves, rects, shadow_leaves.square(-1, x, y), out)
+}
+
+@export(nemi_fdg_shadow_leaves_resolve) fn shadow_leaves_resolve(leaves: [shadow_leaves.ShadowLeaf], held: [shadow_leaves.ShadowRange], base: int, ranges, out: [shadow_leaves.ShadowRange], most: int) -> int {
+	return shadow_leaves.resolve(leaves, held, base, ranges, out, most)
+}
+
+@export(nemi_fdg_shadow_leaves_hits) fn shadow_leaves_hits(leaves: [shadow_leaves.ShadowLeaf], rects: [sun_shadow.ShadowRect], windows: [long], pages: [sun_shadow.SunSpot], most: int, left: [long]) -> [shadow_leaves.ShadowHit] {
+	return shadow_leaves.hits(leaves, rects, windows, pages, most, left)
+}
+
+@export(nemi_fdg_shadow_leaves_grow) fn shadow_leaves_grow(leaves: [shadow_leaves.ShadowLeaf], rects: [sun_shadow.ShadowRect], twigs: [shadow_leaves.ShadowTwig], order: [int]) -> int {
+	return shadow_leaves.grow(leaves, rects, twigs, order)
+}
+
+@export(nemi_fdg_shadow_leaves_tree_ranges) fn shadow_leaves_tree_ranges(leaves: [shadow_leaves.ShadowLeaf], rects: [sun_shadow.ShadowRect], twigs: [shadow_leaves.ShadowTwig], order: [int], spot: sun_shadow.SunSpot, out: [shadow_leaves.ShadowRange], most: long, visits: [long]) -> int {
+	return shadow_leaves.tree_ranges(leaves, rects, twigs, order, shadow_leaves.square(spot.level, spot.x, spot.y), out, most, visits)
+}
+
+@export(nemi_fdg_shadow_caster_good) fn shadow_caster_good(c: shadow_casters.ShadowCaster, words: [int], numbers, looks: [f32]) -> bool {
+	return shadow_casters.good(c, words, numbers, looks)
+}
+
+@export(nemi_fdg_shadow_caster_moves) fn shadow_caster_moves(ways, canopy: int, words: [int], numbers: [f32]) -> bool {
+	return shadow_casters.good_packet(ways, canopy, words, numbers, 0)
+}
+
+@export(nemi_fdg_shadow_caster_placed) fn shadow_caster_placed(c: shadow_casters.ShadowCaster, words: [int], numbers, looks: [f32], low, high: vec3, world: mat4) -> shadow_casters.ShadowPlaced {
+	return shadow_casters.placed(c, words, numbers, looks, low, high, world)
+}
+
+@export(nemi_fdg_shadow_caster_within) fn shadow_caster_within(low, high, box_low, box_high: vec3) -> bool {
+	return shadow_casters.within(low, high, box_low, box_high)
+}
+
+@export(nemi_fdg_shadow_caster_many) fn shadow_caster_many(c: shadow_casters.ShadowCaster) -> bool { return shadow_casters.many(c) }
+
+@export(nemi_fdg_shadow_casters_compare) fn shadow_casters_compare(a_list: [shadow_casters.ShadowCaster], a_order, a_words: [int], a_numbers, a_looks: [f32], b_list: [shadow_casters.ShadowCaster], b_order, b_words: [int], b_numbers, b_looks: [f32]) -> int {
+	return shadow_casters.compare(shadow_casters.Casters { list: a_list, order: a_order, words: a_words, numbers: a_numbers, looks: a_looks }, shadow_casters.Casters { list: b_list, order: b_order, words: b_words, numbers: b_numbers, looks: b_looks }, 0, 0)
+}
+
+@export(nemi_fdg_shadow_casters_together) fn shadow_casters_together(a_list: [shadow_casters.ShadowCaster], a_order, a_words: [int], a_numbers, a_looks: [f32], b_list: [shadow_casters.ShadowCaster], b_order, b_words: [int], b_numbers, b_looks: [f32]) -> bool {
+	return shadow_casters.together(shadow_casters.Casters { list: a_list, order: a_order, words: a_words, numbers: a_numbers, looks: a_looks }, 0, shadow_casters.Casters { list: b_list, order: b_order, words: b_words, numbers: b_numbers, looks: b_looks }, 0)
+}
+
+@export(nemi_fdg_shadow_casters_seal) fn shadow_casters_seal(now_list: [shadow_casters.ShadowCaster], now_order, now_words: [int], now_numbers, now_looks: [f32], old_list: [shadow_casters.ShadowCaster], old_order, old_words: [int], old_numbers, old_looks: [f32], known: bool, a: sun_shadow.SunAxes, low, high: vec3, excluded: [vec3], rects, without, out: [sun_shadow.ShadowRect], n: [int]) -> bool {
+	return shadow_casters.seal(shadow_casters.Casters { list: now_list, order: now_order, words: now_words, numbers: now_numbers, looks: now_looks }, shadow_casters.Casters { list: old_list, order: old_order, words: old_words, numbers: old_numbers, looks: old_looks }, known, a, low, high, excluded, rects, without, out, n)
+}
+
+@export(nemi_fdg_shadow_casters_lamp_seal) fn shadow_casters_lamp_seal(now_list: [shadow_casters.ShadowCaster], now_order, now_words: [int], now_numbers, now_looks: [f32], old_list: [shadow_casters.ShadowCaster], old_order, old_words: [int], old_numbers, old_looks: [f32], known: bool, views: [lamp_shadow.LampView], live: [bool], low, high: vec3, excluded: [vec3], out: [lamp_shadow.LampTouch], n: [int]) -> bool {
+	return shadow_casters.lamp_seal(shadow_casters.Casters { list: now_list, order: now_order, words: now_words, numbers: now_numbers, looks: now_looks }, shadow_casters.Casters { list: old_list, order: old_order, words: old_words, numbers: old_numbers, looks: old_looks }, known, views, live, low, high, excluded, out, n)
+}
+
+@export(nemi_fdg_shadow_casters_same) fn shadow_casters_same(a_list: [shadow_casters.ShadowCaster], a_order, a_words: [int], a_numbers, a_looks: [f32], b_list: [shadow_casters.ShadowCaster], b_order, b_words: [int], b_numbers, b_looks: [f32]) -> bool {
+	return shadow_casters.same(shadow_casters.Casters { list: a_list, order: a_order, words: a_words, numbers: a_numbers, looks: a_looks }, shadow_casters.Casters { list: b_list, order: b_order, words: b_words, numbers: b_numbers, looks: b_looks })
+}
+
+@export(nemi_fdg_shadow_casters_same_boxes) fn shadow_casters_same_boxes(a, b: [vec3]) -> bool { return shadow_casters.same_boxes(a, b) }
+
+@export(nemi_fdg_shadow_casters_cast) fn shadow_casters_cast(c_list: [shadow_casters.ShadowCaster], c_order, c_words: [int], c_numbers, c_looks: [f32], rects: [sun_shadow.ShadowRect], spot: sun_shadow.SunSpot, which, most: int, out: [shadow_casters.ShadowCast], n: [int]) -> int {
+	return shadow_casters.cast(shadow_casters.Casters { list: c_list, order: c_order, words: c_words, numbers: c_numbers, looks: c_looks }, rects, shadow_leaves.square(spot.level, spot.x, spot.y), which, most, out, n)
+}
+
+@export(nemi_fdg_shadow_casters_lamp_cast) fn shadow_casters_lamp_cast(c_list: [shadow_casters.ShadowCaster], c_order, c_words: [int], c_numbers, c_looks: [f32], touches: [lamp_shadow.LampTouch], layer, x, y, most: int, out: [shadow_casters.ShadowCast], n: [int]) -> int {
+	return shadow_casters.lamp_cast(shadow_casters.Casters { list: c_list, order: c_order, words: c_words, numbers: c_numbers, looks: c_looks }, touches, layer, shadow_leaves.square(-1, x, y), most, out, n)
+}
+
+@export(nemi_fdg_shadow_still_share) fn shadow_still_share(total: int, known: bool, still_missing, moving_missing: int, still_dirty, moving_dirty: bool) -> int {
+	return shadow_casters.still_share(total, known, still_missing, moving_missing, still_dirty, moving_dirty)
+}
+
+@export(nemi_fdg_shadow_rest) fn shadow_rest(total, used: int) -> int { return shadow_casters.rest(total, used) }
+
+@export(nemi_fdg_shadow_sun_share) fn shadow_sun_share(total: int, sun, lamps, even: bool) -> int { return shadow_casters.sun_share(total, sun, lamps, even) }
+
+// ---- effects of the picture
+
+// Of an effect for C: its texts, then the name, the help and the label of each field; numbers[]: its cost, its least level, and for each
+// field its kind; ranges[]: five numbers for each field.
+@export(nemi_fdg_post_effect) fn post_effect(kind: int, numbers: [int], ranges: [f32]) -> [str] {
+	let e = post_effects.effect(kind)
+	let out = [e.key, e.label, e.help]
+	numbers[0] = e.cost
+	numbers[1] = e.least
+	for i in 0..len(e.fields) {
+		let f = e.fields[i]
+		push(out, f.key)
+		push(out, f.help)
+		push(out, f.label)
+		numbers[2+i] = f.kind
+		ranges[5*i] = f.usual.x
+		ranges[5*i+1] = f.usual.y
+		ranges[5*i+2] = f.usual.z
+		ranges[5*i+3] = f.low
+		ranges[5*i+4] = f.high
+	}
+	return out
+}
+
+@export(nemi_fdg_post_order) fn post_order() -> [int] { return post_effects.order() }
+
+// Four texts for each ready list.
+@export(nemi_fdg_post_presets) fn post_presets() -> [str] {
+	let out: [str] = []
+	for p in post_effects.presets() {
+		push(out, p.key)
+		push(out, p.label)
+		push(out, p.help)
+		push(out, p.effects)
+	}
+	return out
+}
+
+@export(nemi_fdg_post_clean) fn post_clean(kind: int, values: [f32]) { post_effects.clean(post_effects.effect(kind), values, 0) }
+
+fn _read_tree(text: str) -> json_tree.Tree! = text=="" ? json_tree.nothing() : json_tree.read(text)
+
+fn _post_values(s: post_settings.Settings, head: [int], values: [f32], at, from: int) {
+	head[at] = s.kind
+	head[at+1] = s.on ? 1 : 0
+	head[at+2] = s.least
+	head[at+3] = len(s.values)
+	for i in 0..len(s.values) { values[from+i] = s.values[i] }
+}
+
+// The settings of a game and of a map on top. head[]: whether effects are on, hdr, whose compositor, how many effects, how many issues come
+// before theirs and after; then five for each effect: those of post_read and how many issues. Its values begin at 64 times its place. The
+// texts: the issues before and after, then for each effect its text and its issues, or the whole effect if it is a shader graph.
+@export(nemi_fdg_post_merge) fn post_merge(game, map: str, head: [int], values: [f32]) -> [str]! {
+	let m = post_settings.merge(_read_tree(game)?, _read_tree(map)?)
+	head[0] = m.on ? 1 : 0
+	head[1] = m.hdr
+	head[2] = m.compositor
+	head[3] = len(m.effects)
+	head[4] = len(m.issues)
+	head[5] = len(m.strangers)
+	let out = m.issues
+	for i in m.strangers { push(out, i) }
+	for i in 0..len(m.effects) {
+		let at = 6+5*i
+		if json_tree.text_of(m.effects[i], "type", "")==post_effects.name_of(post_effects.SHADER_GRAPH) {
+			head[at] = post_effects.SHADER_GRAPH
+			head[at+4] = 0
+			push(out, json_tree.write(m.effects[i]))
+			continue
+		}
+		let s = post_settings.read(m.effects[i], "")?
+		_post_values(s, head, values, at, i*post_effects.MOST)
+		head[at+4] = len(s.issues)
+		push(out, s.text)
+		for k in s.issues { push(out, k) }
+	}
+	return out
+}
+
+// head[]: the kind, whether it is on, its least level, how many numbers. The text of the effect, then what is wrong.
+@export(nemi_fdg_post_read) fn post_read(effect, trouble: str, head: [int], values: [f32]) -> [str]! {
+	let s = post_settings.read(json_tree.read(effect)?, trouble)?
+	_post_values(s, head, values, 0, 0)
+	let out = [s.text]
+	for i in s.issues { push(out, i) }
+	return out
+}
+
+fn _post_settings(kind: int, on: bool, least: int, values: [f32], text: str) -> post_settings.Settings {
+	return post_settings.Settings { values, issues: [], text, kind, least, on }
+}
+
+// Names and values by turns, see post_settings.write.
+@export(nemi_fdg_post_write) fn post_write(kind: int, on: bool, least: int, values: [f32], text: str) -> [str] {
+	return post_settings.write(_post_settings(kind, on, least, values, text))
+}
+
+@export(nemi_fdg_post_quality) fn post_quality(name: str) -> int { return post_settings.quality(name) }
+
+@export(nemi_fdg_post_quality_name) fn post_quality_name(level: int) -> str { return post_settings.quality_name(level) }
+
+@export(nemi_fdg_post_choose) fn post_choose(values: [f32], level: int) -> str { return post_settings.choose_quality(values, level) }
+
+@export(nemi_fdg_post_plan) fn post_plan(level: int) -> post_cost.PostPlan { return post_cost.plan(level) }
+
+@export(nemi_fdg_post_rays) fn post_rays(kind: int, values: [f32], full: bool, width, height, level: int) -> post_cost.PostRays {
+	return post_cost.rays(_post_settings(kind, true, 0, values, full ? "full" : ""), width, height, level)
+}
+
+@export(nemi_fdg_post_shafts_fade) fn post_shafts_fade(x, y, w: f32) -> f32 { return post_cost.shafts_fade(x, y, w) }
+
+@export(nemi_fdg_post_lens_zoom) fn post_lens_zoom(distortion: f32) -> f32 { return post_cost.lens_zoom(distortion) }
+
+@export(nemi_fdg_post_scaled) fn post_scaled(width, height: int, scale: f32) -> post_cost.PostSize { return post_cost.scaled_size(width, height, scale) }
+
+@export(nemi_fdg_post_base) fn post_base() -> post_cost.PostWork { return post_cost.base() }
+
+@export(nemi_fdg_post_work) fn post_work(kind: int, on: bool, least: int, values: [f32], text: str, nodes, level: int, always: bool) -> post_cost.PostWork {
+	return post_cost.work(_post_settings(kind, on, least, values, text), nodes, level, always)
+}
+
+@export(nemi_fdg_post_ms) fn post_ms(work: post_cost.PostWork, width, height: int, read_ms, pass_ms: f32) -> f32 {
+	return post_cost.ms(work, width, height, read_ms, pass_ms)
+}
+
+// The name and the label of each class of devices, then its three sizes and its two times.
+@export(nemi_fdg_post_devices) fn post_devices(numbers: [int], times: [f32]) -> [str] {
+	let out: [str] = []
+	let all = post_cost.devices()
+	for i in 0..len(all) {
+		push(out, all[i].key)
+		push(out, all[i].label)
+		numbers[3*i] = all[i].width
+		numbers[3*i+1] = all[i].height
+		numbers[3*i+2] = all[i].level
+		times[2*i] = all[i].read_ms
+		times[2*i+1] = all[i].pass_ms
+	}
+	return out
+}
+
+@export(nemi_fdg_post_warning) fn post_warning(kind, least: int, values: [f32], text: str, nodes: int) -> str {
+	return post_cost.warning(_post_settings(kind, true, least, values, text), nodes)
+}
+
+// heads[]: four for each effect, as in post_read; its numbers one after another in `values`, its text and its graph in `texts`.
+@export(nemi_fdg_post_report) fn post_report(on: bool, hdr: int, heads: [int], values: [f32], texts: [str], composes: bool, passes: [int]) -> str! {
+	let items: [post_cost.Item] = []
+	var at = 0
+	for i in 0..len(heads)/4 {
+		let own = values[at..at+heads[4*i+3]]
+		at += heads[4*i+3]
+		push(items, post_cost.Item { settings: _post_settings(heads[4*i], heads[4*i+1]!=0, heads[4*i+2], own, texts[2*i]), graph: _read_tree(texts[2*i+1])? })
+	}
+	return json_tree.write(post_cost.report(on, hdr, items, composes, passes))
+}
+
+@export(nemi_fdg_post_influence) fn post_influence(zone: post_volumes.PostZone, camera: vec3, layers: int) -> f32 { return post_volumes.influence(zone, camera, layers) }
+
+@export(nemi_fdg_post_mix) fn post_mix(zones: [post_volumes.PostZone], camera: vec3, layers: int, uses: [post_volumes.PostUse], base: int, values: [f32], marks: [u8], head: [int], out: [f32]) -> [post_volumes.PostUse] {
+	return post_volumes.mix(zones, camera, layers, uses, base, values, marks, head, out)
+}
+
+// The name of each zone and what is wrong with it. again[]: whether the name stands there twice.
+@export(nemi_fdg_post_zones) fn post_zones(block, scope: str, zones: [post_volumes.PostZone], again: [int]) -> [str]! {
+	let out: [str] = []
+	let list = post_volumes.read(json_tree.part(json_tree.read(block)?, "volumes"), scope)
+	for i in 0..len(list) {
+		push(out, list[i].name)
+		push(out, list[i].trouble)
+		zones[i] = list[i].zone
+		again[i] = list[i].again ? 1 : 0
+	}
+	return out
+}
+
+@export(nemi_fdg_post_said) fn post_said(profile: str) -> [int]! { return post_volumes.said(json_tree.read(profile)?) }
+
+@export(nemi_fdg_post_new_zone) fn post_new_zone(name: str, shape: int, at: vec3) -> str! { return json_tree.write(post_volumes.made(name, shape, at)?) }
+
+// bytes[]: of all slots, then how many slots. The order of the passes; the uses and slots go to the caller, as many as there are pictures.
+@export(nemi_fdg_frame_plan) fn frame_plan_of(pictures: [frame_plan.FramePicture], names, passes: [str], links: [int], uses: [frame_plan.FrameUse], slots: [frame_plan.FrameSlot], bytes: [long]) -> [int]! {
+	let p = frame_plan.plan(pictures, names, passes, links)?
+	for i in 0..len(p.uses) { uses[i] = p.uses[i] }
+	for i in 0..len(p.slots) { slots[i] = p.slots[i] }
+	bytes[0] = p.bytes
+	bytes[1] = long(len(p.slots))
+	return p.order
+}
