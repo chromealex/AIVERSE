@@ -1,0 +1,570 @@
+use game/ability_data
+use game/components
+use game/effects
+use game/events
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/helpers
+use game/map_grid
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/sides
+use game/simulation
+use game/units
+use game/vec
+
+struct Fire {
+	trap: pools.Entity
+	victim: pools.Entity
+}
+
+// Concrete under a structure: hp cap of a finished structure with this bare share.
+fn bare_cap(fr: game_data.FoundationRules, max_hp: num.Num, bare: num.Num) -> num.Num {
+	return max_hp*(num.of(1)-bare*(num.of(1)-fr.start_hp))
+}
+
+fn ticks_for(s: num.Num, rate: long) -> long {
+	let t = num.cut(num.times(s, rate))
+	return t>0 ? t : long(0)
+}
+
+fn bare_cells(g: game.Game, player: int, x0: int, y0: int, fw: int, fh: int) -> int {
+	let g_ = pairs.the(g.state).grid
+	var bare = 0
+	for y in y0..y0+fh {
+		for x in x0..x0+fw {
+			if !map_grid.inside(g_, x, y)||len(g_.foundation)!=len(g_.flags)||g_.foundation[map_grid.index(g_, x, y)]!=player {
+				bare += 1
+			}
+		}
+	}
+	return bare
+}
+
+fn spot_score_fidelity(g: game.Game, player: int, type_: int, x0: int, y0: int, d: vec.V2, away: vec.V2) -> num.Num {
+	let t = pairs.the(g.core.rules).types[type_]
+	let g_ = game_core.state(g).grid
+	if t.trap>=0 {
+		// traps go to the front of the base (toward the enemy), not next to another own trap
+		let s = vec.dot2(d, away)*num.ratio(3, 2)
+		let c = map_grid.cell_center(g_, x0, y0)
+		let crowded: [bool] = [false]
+		for i in 0..len(g.trap_state.owner) {
+			if i>=len(g.trap_state.owner) { break }
+			let e = g.trap_state.owner[i]
+			let o = pools.row_at(g.owner, e.index)
+			if o<0 { continue }
+			let tr = pools.row_at(g.transform, e.index)
+			if tr<0 { continue }
+			if g.owner.data[o].player==player&&helpers.dist2_d(g.transform.data[tr].pos, c)<num.of(3) {
+				crowded[0] = true
+			}
+		}
+		return crowded[0] ? s+num.of(8) : s
+	}
+	if !pairs.the(g.core.rules).foundation.enabled||len(g_.foundation)!=len(g_.flags) {
+		return num.zero()
+	}
+	let bare = bare_cells(g, player, x0, y0, t.footprint_w, t.footprint_h)
+	if t.foundation {
+		if bare==0 {
+			return num.of(1<<19)
+		}
+		// already paved
+		var adj = 0
+		// grow pads: next to own concrete
+		for y in y0-1..y0+t.footprint_h+1 {
+			for x in x0-1..x0+t.footprint_w+1 {
+				if map_grid.inside(g_, x, y)&&(x<x0||y<y0||x>=x0+t.footprint_w||y>=y0+t.footprint_h)&&g_.foundation[map_grid.index(g_, x, y)]==player&&g_.blocked[map_grid.index(g_, x, y)]==0 {
+					adj += 1
+				}
+			}
+		}
+		return num.part(-num.of(adj), 2)
+	}
+	if !t.weathers {
+		return num.zero()
+	}
+	return num.of(bare*3)
+	// concrete pads first
+}
+
+fn pair_target(g: game.Game, player: int, payload: int, from: [vec.V3], to: [vec.V3]) -> bool {
+	var tp: ability_data.EffectDef? = none
+	if payload>=0&&payload<len(pairs.the(g.core.rules).payloads) {
+		for e in pairs.the(g.core.rules).payloads[payload] {
+			if e.kind==ability_data.EffectKind.TeleportGroup&&e.tp_from==0&&e.tp_to==2 {
+				tp = e
+				break
+			}
+		}
+	}
+	if tp==none {
+		return false
+	}
+	// the own group with most units the effect takes, not already near an enemy structure
+	let mine: [pairs.Pair[pools.Entity, vec.V3]] = []
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let c = g.unit.owner[i]
+		let o = pools.row_at(g.owner, c.index)
+		if o<0 { continue }
+		let t = pools.row_at(g.transform, c.index)
+		if t<0 { continue }
+		let r = pools.row_at(g.mobile, c.index)
+		if r<0 { continue }
+		if g.owner.data[o].player!=player||pairs.the(g.core.rules).types[g.unit.data[i].type_].worker||len(pairs.the(g.core.rules).types[g.unit.data[i].type_].weapons)==0 {
+			continue
+		}
+		if !effects.filter_ok(g, pairs.the(tp).filter_, c, player, pools.nobody()) {
+			continue
+		}
+		if pairs.the(tp).kill_tags!=0&&(pairs.the(g.core.rules).types[g.unit.data[i].type_].tags&pairs.the(tp).kill_tags)!=0 {
+			continue
+		}
+		if len(mine)<150 {
+			push(mine, pairs.Pair { a: c, b: helpers.flat(g.transform.data[t].pos) })
+		}
+	}
+	if len(mine)==0 {
+		return false
+	}
+	var best = 0
+	var best_n = -1
+	for i in 0..len(mine) {
+		var n = 0
+		for row in mine {
+			if helpers.dist2_d(row.b, mine[i].b)<=pairs.the(tp).radius {
+				n += 1
+			}
+		}
+		if n>best_n {
+			best_n = n
+			best = i
+		}
+	}
+	from[0] = mine[best].b
+	// the nearest enemy structure; land a few cells short of it, toward the group
+	let bd: [num.Num] = [num.zero()]
+	let found: [bool] = [false]
+	let target_: [vec.V3] = [vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }]
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let t = pools.row_at(g.transform, e.index)
+		if t<0 { continue }
+		let ut = pairs.the(g.core.rules).types[g.unit.data[i].type_]
+		if !ut.structure||ut.resource_node>=0||g.owner.data[o].player==0||g.owner.data[o].player==game_data.HOSTILE_NEUTRAL||!game_core.hostile(g, player, g.owner.data[o].player)||g.unit.data[i].hp<=num.zero() {
+			continue
+		}
+		let d = helpers.dist2_d(g.transform.data[t].pos, from[0])
+		if !found[0]||d<bd[0] {
+			bd[0] = d
+			target_[0] = helpers.flat(g.transform.data[t].pos)
+			found[0] = true
+		}
+	}
+	if !found[0]||bd[0]<num.of(12) {
+		return false
+	}
+	// already there
+	let dir = from[0]-target_[0]
+	let dl = vec.length(dir)
+	to[0] = dl>num.zero() ? target_[0]+dir*(num.of(5)/dl) : target_[0]
+	return true
+}
+
+fn pack_point2(g: game.Game, p: vec.V3) -> long {
+	let x = min(max(num.cut(num.times(p.x, 16)), 0), 0xFFFF)
+	let y = min(max(num.cut(num.times(p.z, 16)), 0), 0xFFFF)
+	return (x<<16)|(y<<32)|(1<<48)
+}
+
+fn take_point2(g: game.Game, player: int, param: long) {
+	if player>=sides.slots(g)||((param>>48)&1)==0 {
+		return
+	}
+	let x = (param>>16)&0xFFFF
+	let y = (param>>32)&0xFFFF
+	sides.of(g, g.player_economy, player).point2 = vec.V3 { x: num.ratio(x, 16), y: num.zero(), z: num.ratio(y, 16) }
+}
+
+fn _end_of(g: game.Game, caster_pos: vec.V3, p2: vec.V3, ctx: game_state.EffectCtx, k: int) -> vec.V3 {
+	return k==1 ? caster_pos : (k==2 ? p2 : helpers.flat(ctx.point))
+}
+
+fn effect_fidelity(g: game.Game, e: ability_data.EffectDef, ctx: game_state.EffectCtx) {
+	let gs = game_core.state(g)
+	if e.kind==ability_data.EffectKind.AddCharges {
+		for h in effects.effect_targets(g, e, ctx) {
+			let p = pools.find(g.production, h)
+			let t = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, h)].type_]
+			if p==none||t.charges_max<=0 {
+				continue
+			}
+			let cap = e.limit>0 ? e.limit : t.charges_max
+			pairs.the(p).charges = max(pairs.the(p).charges, min(cap, pairs.the(p).charges+int(num.cut(e.amount))))
+		}
+		return
+	}
+	// TeleportGroup
+	if gs.grid.surf!=none {
+		return
+	}
+	// flat maps only
+	let caster_pos = pools.alive(g.living, ctx.caster)&&pools.has(g.transform, ctx.caster) ? helpers.flat(g.transform.data[pools.row(g.transform, ctx.caster)].pos) : ctx.origin
+	let p2 = ctx.owner<sides.slots(g) ? sides.of(g, g.player_economy, ctx.owner).point2 : ctx.point
+	let from = _end_of(g, caster_pos, p2, ctx, e.tp_from)
+	let to = _end_of(g, caster_pos, p2, ctx, e.tp_to)
+	let q = ability_data.clone_effect_def(e)
+	q.filter_.shape = ability_data.Shape.Circle
+	q.from_caster = false
+	let c2 = game_state.clone_effect_ctx(ctx)
+	c2.point = from
+	let who: [pools.Entity] = []
+	for h in effects.effect_targets(g, q, c2) {
+		if pools.has(g.mobile, h)&&!pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, h)].type_].structure&&(g.unit.data[pools.row(g.unit, h)].flags&(components.UNIT_IN_HAND|components.UNIT_IN_TRANSIT))==0 {
+			push(who, h)
+		}
+	}
+	if len(who)==0 {
+		return
+	}
+	var centre = vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+	for h in who {
+		centre = centre+helpers.flat(g.transform.data[pools.row(g.transform, h)].pos)
+	}
+	centre = centre/num.of(len(who))
+	let back: long = e.duration>num.zero() ? g.tick+max(ticks_for(e.duration, outside.simulation_tick_rate(g)), 1) : long(0)
+	let moved: [pairs.Pair[pools.Entity, vec.V3]] = []
+	for h in who {
+		let hu = pools.row(g.unit, h)
+		let ht = pairs.the(g.core.rules).types[g.unit.data[hu].type_]
+		if e.kill_tags!=0&&(ht.tags&e.kill_tags)!=0 {
+			g.unit.data[hu].hp = num.zero()
+			g.unit.data[hu].last_attacker = 0
+			continue
+		}
+		let tr = pools.row(g.transform, h)
+		var off = helpers.flat(g.transform.data[tr].pos)-centre
+		let ol = vec.length(off)
+		if ol>e.radius&&ol>num.zero() {
+			off = off*(e.radius/ol)
+		}
+		var p = to+off
+		let cx: [int] = [0]
+		let cy: [int] = [0]
+		map_grid.cell_xy(gs.grid, p, cx, cy)
+		if (ht.layer&game_data.LAYER_AIR)==0&&(!map_grid.inside(gs.grid, cx[0], cy[0])||!map_grid.passable(gs.grid, cx[0], cy[0], ht.layer)||gs.grid.blocked[map_grid.index(gs.grid, cx[0], cy[0])]!=0) {
+			if !map_grid.inside(gs.grid, cx[0], cy[0]) {
+				cx[0] = min(max(cx[0], 0), gs.grid.w-1)
+				cy[0] = min(max(cy[0], 0), gs.grid.h-1)
+			}
+			if !map_grid.nearest_passable(gs.grid, cx, cy, ht.layer, 6) {
+				continue
+			}
+			p = map_grid.cell_center(gs.grid, cx[0], cy[0])
+		}
+		push(moved, pairs.Pair { a: h, b: helpers.flat(g.transform.data[tr].pos) })
+		if gs.grid.hf {
+			p.y = map_grid.surface_height(gs.grid, p.x, p.z)
+		}
+		g.transform.data[tr].pos = p
+		g.transform.data[tr].prev_pos = p
+		units.stop_moving(g, h)
+		let ord = pools.find(g.orders, h)
+		if ord!=none {
+			pairs.clear(pairs.the(ord).queue)
+		}
+		let cb = pools.find(g.combat, h)
+		if cb!=none {
+			pairs.the(cb).target_ = pools.nobody()
+		}
+		events.emit(g, simulation.sim_event_with(components.EV_GROUP_TELEPORT, g.owner.data[pools.row(g.owner, h)].player, h, ctx.caster, 0, p))
+	}
+	if back!=0 {
+		for row in moved {
+			let tb = pools.row(g.teleport_back, row.a)
+			if tb>=0 {
+				g.teleport_back.data[tb].at = back
+				continue
+			}
+			// the first home stays
+			pools.put(g.teleport_back, row.a, components.TeleportBack { home: row.b, at: back, caster: ctx.caster })
+		}
+	}
+}
+
+fn death_fidelity(g: game.Game, e: pools.Entity) {
+	let gs = game_core.state(g)
+	let g_ = gs.grid
+	if !pairs.the(g.core.rules).foundation.enabled||!pairs.the(g.core.rules).foundation.lost_with_building||len(g_.foundation)!=len(g_.flags) {
+		return
+	}
+	let t = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_]
+	let f = pools.row(g.footprint, e)
+	if f<0||t.foundation||t.resource_node>=0 {
+		return
+	}
+	for y in g.footprint.data[f].y..g.footprint.data[f].y+g.footprint.data[f].h {
+		for x in g.footprint.data[f].x..g.footprint.data[f].x+g.footprint.data[f].w {
+			if map_grid.inside(g_, x, y) {
+				g_.foundation[map_grid.index(g_, x, y)] = 0
+			}
+		}
+	}
+}
+
+fn built_fidelity(g: game.Game, e: pools.Entity) {
+	let gs = game_core.state(g)
+	let g_ = gs.grid
+	let u = pools.row(g.unit, e)
+	let t = pairs.the(g.core.rules).types[g.unit.data[u].type_]
+	if t.trap>=0 {
+		let ts = pools.row(g.trap_state, e)
+		if ts>=0 {
+			g.trap_state.data[ts].ready_at = g.tick+ticks_for(pairs.the(g.core.rules).traps[t.trap].arm_time, outside.simulation_tick_rate(g))
+		}
+	}
+	if !pairs.the(g.core.rules).foundation.enabled||gs.grid.surf!=none {
+		return
+	}
+	if t.foundation {
+		let f = pools.row(g.footprint, e)
+		let owner = g.owner.data[pools.row(g.owner, e)].player
+		if f<0||owner==0 {
+			return
+		}
+		if len(g_.foundation)!=len(g_.flags) {
+			pairs.assign(g_.foundation, len(g_.flags), 0)
+		}
+		var n = 0
+		for y in g.footprint.data[f].y..g.footprint.data[f].y+g.footprint.data[f].h {
+			for x in g.footprint.data[f].x..g.footprint.data[f].x+g.footprint.data[f].w {
+				if map_grid.inside(g_, x, y)&&g_.foundation[map_grid.index(g_, x, y)]!=owner {
+					g_.foundation[map_grid.index(g_, x, y)] = owner
+					n += 1
+				}
+			}
+		}
+		g.unit.data[u].hp = num.zero()
+		g.unit.data[u].flags = g.unit.data[u].flags|components.UNIT_SILENT
+		// the slab is now ground: removed without a death
+		events.emit(g, simulation.sim_event_with(components.EV_PAVED, owner, e, pools.nobody(), n, g.transform.data[pools.row(g.transform, e)].pos))
+		return
+	}
+	let wt = pools.row(g.weathering, e)
+	if wt>=0 {
+		g.unit.data[u].hp = num.least(g.unit.data[u].hp, bare_cap(pairs.the(g.core.rules).foundation, t.max_hp, g.weathering.data[wt].bare))
+	}
+}
+
+fn spawn_fidelity(g: game.Game, e: pools.Entity, under_construction: bool) {
+	let gs = game_core.state(g)
+	let g_ = gs.grid
+	let u = pools.row(g.unit, e)
+	let t = pairs.the(g.core.rules).types[g.unit.data[u].type_]
+	let owner = g.owner.data[pools.row(g.owner, e)].player
+	if t.trap>=0 {
+		let d = pairs.the(g.core.rules).traps[t.trap]
+		pools.put(g.trap_state, e, components.TrapState { charges: d.charges, ready_at: g.tick+ticks_for(d.arm_time, outside.simulation_tick_rate(g)) })
+		if d.hidden&&pairs.the(g.core.rules).st_trap_hidden>=0 {
+			let ctx = game_state.new_effect_ctx()
+			ctx.owner = owner
+			ctx.caster = e
+			ctx.source_type = g.unit.data[u].type_
+			effects.add_status(g, e, pairs.the(g.core.rules).st_trap_hidden, num.zero(), ctx)
+		}
+	}
+	if !pairs.the(g.core.rules).foundation.enabled||gs.grid.surf!=none {
+		return
+	}
+	// flat maps only
+	if len(g_.foundation)!=len(g_.flags) {
+		pairs.assign(g_.foundation, len(g_.flags), 0)
+	}
+	let f = pools.row(g.footprint, e)
+	if f<0 {
+		return
+	}
+	if t.foundation {
+		if under_construction {
+			return
+		}
+		built_fidelity(g, e)
+		// paves at once
+		return
+	}
+	if owner==0||owner==game_data.HOSTILE_NEUTRAL||!t.weathers {
+		return
+	}
+	if g.tick==0 {
+		// the starting base of a map stands on concrete
+		for y in g.footprint.data[f].y..g.footprint.data[f].y+g.footprint.data[f].h {
+			for x in g.footprint.data[f].x..g.footprint.data[f].x+g.footprint.data[f].w {
+				if map_grid.inside(g_, x, y) {
+					g_.foundation[map_grid.index(g_, x, y)] = owner
+				}
+			}
+		}
+		return
+	}
+	let bare = bare_cells(g, owner, g.footprint.data[f].x, g.footprint.data[f].y, g.footprint.data[f].w, g.footprint.data[f].h)
+	if bare==0 {
+		return
+	}
+	let share = num.of(bare)/num.of(max(g.footprint.data[f].w*g.footprint.data[f].h, 1))
+	pools.put(g.weathering, e, components.Weathering { bare: share })
+	if !under_construction {
+		g.unit.data[u].hp = num.least(g.unit.data[u].hp, bare_cap(pairs.the(g.core.rules).foundation, t.max_hp, share))
+	}
+}
+
+fn _step(g: game.Game, e: pools.Entity, tr: int, d: game_data.TrapDef, o: int, best: [pools.Entity], bd: [num.Num], c: pools.Entity) {
+	if c==e||!pools.has(g.transform, c) {
+		return
+	}
+	let dd = helpers.dist2_d(g.transform.data[pools.row(g.transform, c)].pos, g.transform.data[tr].pos)
+	if dd>d.radius||!effects.filter_ok(g, d.filter_, c, g.owner.data[o].player, e) {
+		return
+	}
+	if !(best[0].index!=4294967295)||dd<bd[0]||dd==bd[0]&&c.index<best[0].index {
+		best[0] = c
+		bd[0] = dd
+	}
+}
+
+fn sys_fidelity(g: game.Game) {
+	let rules = pairs.the(g.core.rules)
+	let gs = pairs.the(g.state)
+	let tick = g.tick
+	// weathering: structures off their foundation lose hp down to the floor
+	if rules.foundation.enabled&&tick%10==0 {
+		let fr = rules.foundation
+		let step = num.part(num.times(g.dt, 10), 60)
+		// minutes since the last pass
+		for i in 0..len(g.weathering.owner) {
+			if i>=len(g.weathering.owner) { break }
+			let e = g.weathering.owner[i]
+			let u = pools.row_at(g.unit, e.index)
+			if u<0 { continue }
+			if (g.unit.data[u].flags&components.UNIT_UNDER_CONSTRUCTION)!=0||g.unit.data[u].hp<=num.zero()||g.weathering.data[i].bare<=num.zero() {
+				continue
+			}
+			let max_hp = game_core.stat(g, e, game_data.Stat.MaxHp)
+			let floor_hp = max_hp*(num.one()-g.weathering.data[i].bare*(num.one()-fr.floor_))
+			if g.unit.data[u].hp<=floor_hp {
+				continue
+			}
+			g.unit.data[u].hp = num.most(floor_hp, g.unit.data[u].hp-max_hp*fr.decay*g.weathering.data[i].bare*step)
+		}
+	}
+	// traps: the first enemy within reach sets one off
+	if len(rules.traps)>0&&tick%2==0 {
+		let fires: [Fire] = []
+		for i in 0..len(g.trap_state.owner) {
+			if i>=len(g.trap_state.owner) { break }
+			let e = g.trap_state.owner[i]
+			let u = pools.row_at(g.unit, e.index)
+			if u<0 { continue }
+			let o = pools.row_at(g.owner, e.index)
+			if o<0 { continue }
+			let tr = pools.row_at(g.transform, e.index)
+			if tr<0 { continue }
+			if (g.unit.data[u].flags&components.UNIT_UNDER_CONSTRUCTION)!=0||g.unit.data[u].hp<=num.zero()||tick<g.trap_state.data[i].ready_at {
+				continue
+			}
+			let d = rules.traps[rules.types[g.unit.data[u].type_].trap]
+			if d.charges>0&&g.trap_state.data[i].charges<=0 {
+				continue
+			}
+			let best: [pools.Entity] = [pools.new_entity()]
+			let bd: [num.Num] = [num.zero()]
+			map_grid.query24(g, gs.hash_, g.transform.data[tr].pos, d.radius+num.one(), p1 => _step(g, e, tr, d, o, best, bd, p1))
+			if best[0].index!=4294967295 {
+				push(fires, Fire { trap: e, victim: best[0] })
+			}
+		}
+		for f in fires {
+			if !pools.alive(g.living, f.trap)||!pools.alive(g.living, f.victim) {
+				continue
+			}
+			let u = pools.row(g.unit, f.trap)
+			let d = rules.traps[rules.types[g.unit.data[u].type_].trap]
+			let ts = pools.row(g.trap_state, f.trap)
+			let owner = g.owner.data[pools.row(g.owner, f.trap)].player
+			let vp = g.transform.data[pools.row(g.transform, f.victim)].pos
+			let ctx = game_state.new_effect_ctx()
+			ctx.caster = f.trap
+			ctx.owner = owner
+			ctx.source_type = g.unit.data[u].type_
+			ctx.target_ = f.victim
+			ctx.point = helpers.flat(vp)
+			ctx.origin = helpers.flat(g.transform.data[pools.row(g.transform, f.trap)].pos)
+			events.emit(g, simulation.sim_event_with(components.EV_TRAP_FIRED, owner, f.trap, f.victim, g.unit.data[u].type_, vp))
+			effects.apply_payload(g, d.payload, ctx)
+			if !pools.alive(g.living, f.trap) {
+				continue
+			}
+			g.trap_state.data[ts].ready_at = tick+max(ticks_for(d.rearm, outside.simulation_tick_rate(g)), 1)
+			if d.charges>0 {
+				g.trap_state.data[ts].charges -= 1
+			}
+			if d.hidden&&rules.st_trap_seen>=0&&d.reveal_for>num.zero() {
+				effects.add_status(g, f.trap, rules.st_trap_seen, d.reveal_for, ctx)
+			}
+			if d.charges>0&&g.trap_state.data[ts].charges<=0&&d.remove_when_empty {
+				g.unit.data[u].hp = num.zero()
+				g.unit.data[u].flags = g.unit.data[u].flags|components.UNIT_SILENT
+			}
+		}
+	}
+	// group teleports with a return trip
+	let due: [pools.Entity] = []
+	for i in 0..len(g.teleport_back.owner) {
+		if i>=len(g.teleport_back.owner) { break }
+		let e = g.teleport_back.owner[i]
+		let u = pools.row_at(g.unit, e.index)
+		if u<0 { continue }
+		if tick>=g.teleport_back.data[i].at&&g.unit.data[u].hp>num.zero() {
+			push(due, e)
+		}
+	}
+	for e in due {
+		let tb = g.teleport_back.data[pools.row(g.teleport_back, e)]
+		pools.drop(g.teleport_back, e)
+		let ht = rules.types[g.unit.data[pools.row(g.unit, e)].type_]
+		let cx: [int] = [0]
+		let cy: [int] = [0]
+		map_grid.cell_xy(gs.grid, tb.home, cx, cy)
+		var p = tb.home
+		if (ht.layer&game_data.LAYER_AIR)==0&&(!map_grid.passable(gs.grid, cx[0], cy[0], ht.layer)||gs.grid.blocked[map_grid.index(gs.grid, cx[0], cy[0])]!=0) {
+			if !map_grid.nearest_passable(gs.grid, cx, cy, ht.layer, 6) {
+				continue
+			}
+			p = map_grid.cell_center(gs.grid, cx[0], cy[0])
+		}
+		if gs.grid.hf {
+			p.y = map_grid.surface_height(gs.grid, p.x, p.z)
+		}
+		let tr = pools.row(g.transform, e)
+		g.transform.data[tr].pos = p
+		g.transform.data[tr].prev_pos = p
+		units.stop_moving(g, e)
+		let ord = pools.find(g.orders, e)
+		if ord!=none {
+			pairs.clear(pairs.the(ord).queue)
+		}
+		let cb = pools.find(g.combat, e)
+		if cb!=none {
+			pairs.the(cb).target_ = pools.nobody()
+		}
+		events.emit(g, simulation.sim_event_with(components.EV_GROUP_TELEPORT, g.owner.data[pools.row(g.owner, e)].player, e, tb.caster, 1, p))
+	}
+}

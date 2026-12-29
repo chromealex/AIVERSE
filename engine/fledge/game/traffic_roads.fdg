@@ -1,0 +1,81 @@
+use game/num
+use game/outside
+use game/pairs
+use game/road_net
+use game/road_rows
+use game/traffic
+use game/vec
+
+fn build_traffic_net_from_roads(w: int, h: int, n: road_net.RoadNetwork, types: [road_net.RoadTypeDef], cfg: traffic.TrafficNetConfig, sidewalk: [u8], decks: [[vec.V2]]) -> traffic.TrafficNet {
+	let net = traffic.new_traffic_net()
+	net.w = w
+	net.h = h
+	net.cfg = traffic.clone_traffic_net_config(cfg)
+	let cells = max(w, 0)*max(h, 0)
+	pairs.assign(net.piece_at, cells, -1)
+	pairs.assign(net.junction_at, cells, -1)
+	pairs.assign(sidewalk, cells, 0)
+	if cells==0 {
+		return net
+	}
+	let given = outside.road_rows_make_row(n, types, num.ratio(1, 2), num.of(4))
+	let lines: [num.Num] = []
+	for path in decks {
+		push(lines, num.of(len(path)))
+		for p in path {
+			pairs.append(lines, [p.x, p.y])
+		}
+	}
+	let row = outside.traffic_net_road_streets(given.items, given.kinds, w, h, cfg.lane_width, cfg.parking_lanes, lines, net.piece_at, net.junction_at, sidewalk)
+	if len(row)==0 {
+		pairs.stop("traffic: the streets of the road network could not be made")
+		return traffic.new_traffic_net()
+	}
+	let from = road_rows.Reader { items: row, at: 0 }
+	pairs.resize_with(net.pieces, outside.road_rows_count_(from), () => traffic.new_traffic_piece())
+	pairs.resize_with(net.junctions, outside.road_rows_count_(from), () => traffic.new_traffic_junction())
+	for p in net.pieces {
+		p.axis = traffic.traffic_axis_of(outside.road_rows_count_(from))
+		p.along1 = outside.road_rows_count_(from)
+		p.dir_lanes[1] = outside.road_rows_count_(from)
+		p.dir_lanes[0] = outside.road_rows_count_(from)
+		p.lanes = max(p.dir_lanes[0], p.dir_lanes[1])
+		p.across1 = outside.road_rows_count_(from)-1
+		for at_j in 0..len(p.junction) {
+			p.junction[at_j] = outside.road_rows_count_(from)
+		}
+		for at_side in 0..len(p.side) {
+			p.side[at_side] = outside.road_rows_count_(from)
+		}
+		pairs.resize(p.line, outside.road_rows_count_(from), vec.new_v2())
+		p.lane_w = outside.road_rows_real(from)
+		p.median = outside.road_rows_real(from)
+		for at_q in 0..len(p.line) {
+			p.line[at_q] = outside.road_rows_place(from)
+		}
+		var i = 0
+		while i<len(p.line) {
+			push(p.at, outside.road_rows_real(from))
+			i += 1
+		}
+		p.len_ = p.at[len(p.at)-1]
+	}
+	for j in net.junctions {
+		let at_x0 = [j.x0]
+		let at_z0 = [j.z0]
+		let at_x1 = [j.x1]
+		let at_z1 = [j.z1]
+		for x in [at_x0, at_z0, at_x1, at_z1] {
+			x[0] = outside.road_rows_count_(from)
+			j.x0 = at_x0[0]
+			j.z0 = at_z0[0]
+			j.x1 = at_x1[0]
+			j.z1 = at_z1[0]
+		}
+		for at_p in 0..len(j.piece) {
+			j.piece[at_p] = outside.road_rows_count_(from)
+		}
+		j.signal = outside.road_rows_yes(from)
+	}
+	return net
+}

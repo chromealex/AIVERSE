@@ -32,23 +32,11 @@ bool PrismaAdaptiveResolution::observe(double gpuMs, uint64_t completedFence, fl
     return after.pause == 48 && after.last != before.last;
 }
 
-static LensWet given(const PrismaLensWaterState& s) {
-    LensWet out{};
-    out.wetness = s.wetness, out.age = s.age, out.under = s.submerged;
-    return out;
-}
 PrismaLensWaterState advancePrismaLensWater(PrismaLensWaterState state, bool submerged, float seconds, float drySeconds) {
     const LensWet s = nemi_fdg_post_lens_next(given(state), submerged, seconds, drySeconds);
     return {s.wetness, s.age, s.under};
 }
 
-static Underwater given(const PrismaUnderwaterState& s) {
-    Underwater out{};
-    out.blend = s.blend, out.red = s.tintR, out.green = s.tintG, out.blue = s.tintB, out.absorption = s.absorption, out.depth = s.depthMetres;
-    out.distortion = s.distortion, out.scattering = s.scattering, out.crossing = s.crossing, out.surface = s.surfaceBlend, out.offset = s.surfaceOffset;
-    out.under = s.wasSubmerged;
-    return out;
-}
 PrismaUnderwaterState advancePrismaUnderwater(PrismaUnderwaterState state, PrismaUnderwater target, float seconds) {
     Underwater want{};
     want.red = target.tintR, want.green = target.tintG, want.blue = target.tintB, want.absorption = target.absorption, want.depth = target.depthMetres;
@@ -68,18 +56,6 @@ PrismaSunPlace prismaSunPlace(const mat4& viewProj, const mat4& inverse, float3 
     const SunPlace s = nemi_fdg_post_sun_place({view.v, 35}, {sun.x, sun.y, sun.z}, intensity);
     return {s.x, s.y, s.strength};
 }
-
-// Effects as post_frame.fdg and post_chain.fdg take them.
-struct Effects {
-    int32_t kinds[size_t(PrismaType::Count)] = {};
-    float values[size_t(PrismaType::Count) * kNumbers] = {};
-    size_t count;
-    explicit Effects(std::span<const PrismaEffect* const> list) : count(std::min(list.size(), size_t(PrismaType::Count))) {
-        for (size_t i = 0; i < count; ++i) kinds[i] = int32_t(list[i]->type), copyNumbers(values + i * kNumbers, *list[i]);
-    }
-    fl_arr_int kind() { return {kinds, int64_t(count)}; }
-    fl_arr_f32 number() { return {values, int64_t(count * kNumbers)}; }
-};
 
 static_assert(sizeof(PrismaStep) == 6 * sizeof(int32_t) && sizeof(PrismaStepGroup) == 8 * sizeof(int32_t));
 

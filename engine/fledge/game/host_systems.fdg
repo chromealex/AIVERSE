@@ -1,0 +1,39 @@
+use game/num
+use game/pools
+use game/vec
+
+const NO_DAMAGE_TYPE: int = 0xffff
+
+struct GridHit {
+	target_: pools.Entity
+	slot: int
+	amount: int
+	damage_type: int
+}
+
+@c value struct GridBody {
+	team: u8
+	structure: bool
+	radius: num.Num
+	min_: vec.V3
+	max_: vec.V3
+}
+
+fn new_grid_body() -> GridBody {
+	return GridBody {
+		team: 0,
+		structure: false,
+		radius: num.zero(),
+		min_: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		max_: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+	}
+}
+
+struct GridHits {
+	queue: [GridHit]
+}
+
+struct SharedMatch {
+	grid_vehicles: bool
+	damage_types: [str]
+}

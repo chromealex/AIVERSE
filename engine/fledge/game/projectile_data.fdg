@@ -1,0 +1,122 @@
+use game/clones
+use game/num
+
+struct ProjectileFlight {
+	enabled: bool
+	homing: bool
+	block_terrain: bool
+	radius: num.Num
+	max_distance: num.Num
+	lifetime: num.Num
+	gravity: num.Num
+	vertical_speed: num.Num
+	split_budget: int
+	modifiers: [ProjectileModifier]
+	arc: bool
+	arc_height: num.Num
+	arc_height_per_distance: num.Num
+}
+
+enum ProjectileModKind { Damage, Speed, Radius, Split, Ricochet, FlyThrough }
+
+fn ordinal_projectile_mod_kind(x: ProjectileModKind) -> int {
+	return match x {
+		Damage => 0
+		Speed => 1
+		Radius => 2
+		Split => 3
+		Ricochet => 4
+		FlyThrough => 5
+	}
+}
+
+fn projectile_mod_kind_of(n: int) -> ProjectileModKind {
+	if n==1 { return ProjectileModKind.Speed }
+	if n==2 { return ProjectileModKind.Radius }
+	if n==3 { return ProjectileModKind.Split }
+	if n==4 { return ProjectileModKind.Ricochet }
+	if n==5 { return ProjectileModKind.FlyThrough }
+	return ProjectileModKind.Damage
+}
+
+struct ProjectileModifier {
+	kind: ProjectileModKind
+	factor: num.Num
+	radius: num.Num
+	angle: num.Num
+	after: num.Num
+	count_: int
+	timed: bool
+}
+
+enum FlightOrigin { Unknown, Emission, Split, Ricochet }
+
+fn ordinal_flight_origin(x: FlightOrigin) -> int {
+	return match x {
+		Unknown => 0
+		Emission => 1
+		Split => 2
+		Ricochet => 3
+	}
+}
+
+fn flight_origin_of(n: int) -> FlightOrigin {
+	if n==1 { return FlightOrigin.Emission }
+	if n==2 { return FlightOrigin.Split }
+	if n==3 { return FlightOrigin.Ricochet }
+	return FlightOrigin.Unknown
+}
+
+fn new_projectile_flight() -> ProjectileFlight {
+	return ProjectileFlight {
+		enabled: false,
+		homing: false,
+		block_terrain: true,
+		radius: num.ratio(1, 10),
+		max_distance: num.of(30),
+		lifetime: num.of(10),
+		gravity: num.zero(),
+		vertical_speed: num.zero(),
+		split_budget: 64,
+		modifiers: [],
+		arc: false,
+		arc_height: num.zero(),
+		arc_height_per_distance: num.zero()
+	}
+}
+
+fn clone_projectile_flight(x: ProjectileFlight) -> ProjectileFlight = ProjectileFlight { enabled: x.enabled, homing: x.homing, block_terrain: x.block_terrain, radius: x.radius, max_distance: x.max_distance, lifetime: x.lifetime, gravity: x.gravity, vertical_speed: x.vertical_speed, split_budget: x.split_budget, modifiers: clones.clone_list_projectile_modifier(x.modifiers), arc: x.arc, arc_height: x.arc_height, arc_height_per_distance: x.arc_height_per_distance }
+
+fn become_projectile_flight(x, from: ProjectileFlight) {
+	x.enabled = from.enabled
+	x.homing = from.homing
+	x.block_terrain = from.block_terrain
+	x.radius = from.radius
+	x.max_distance = from.max_distance
+	x.lifetime = from.lifetime
+	x.gravity = from.gravity
+	x.vertical_speed = from.vertical_speed
+	x.split_budget = from.split_budget
+	x.modifiers = clones.clone_list_projectile_modifier(from.modifiers)
+	x.arc = from.arc
+	x.arc_height = from.arc_height
+	x.arc_height_per_distance = from.arc_height_per_distance
+}
+
+fn clone_projectile_modifier(x: ProjectileModifier) -> ProjectileModifier = ProjectileModifier { kind: x.kind, factor: x.factor, radius: x.radius, angle: x.angle, after: x.after, count_: x.count_, timed: x.timed }
+
+fn become_projectile_modifier(x, from: ProjectileModifier) {
+	x.kind = from.kind
+	x.factor = from.factor
+	x.radius = from.radius
+	x.angle = from.angle
+	x.after = from.after
+	x.count_ = from.count_
+	x.timed = from.timed
+}
+
+fn projectile_flight_with(modifiers: [ProjectileModifier]) -> ProjectileFlight {
+	let it = new_projectile_flight()
+	it.modifiers = modifiers
+	return it
+}

@@ -1,0 +1,16 @@
+use game/components
+use game/outside
+use game/pools
+use game/projectile_data
+use game/simulation
+use game/vec
+
+// Adapter from authoritative projectile data to the generic motion lifecycle.
+fn projectile_finished_event(entity: pools.Entity, p: components.Projectile, endpoint: vec.V3) -> simulation.SimEvent {
+	let event = outside.simulation_motion_finished(entity, endpoint, p.owner)
+	event.b = p.source
+	event.subject_type = p.source_type
+	event.value_ = p.weapon
+	event.motion = simulation.MotionPathPresentation { start: p.start, source_anchored: !p.program.enabled||p.program.origin==projectile_data.FlightOrigin.Emission }
+	return event
+}

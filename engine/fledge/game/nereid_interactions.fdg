@@ -1,0 +1,23 @@
+use game/num
+
+@c value struct WaterInteractionComponent {
+	wake_spacing: num.Num
+	surface_wake_depth: num.Num
+	wake_radius: num.Num
+	splash_radius: num.Num
+	strength: num.Num
+	emit_surface_wakes: bool
+	enabled: bool
+}
+
+fn new_water_interaction_component() -> WaterInteractionComponent {
+	return WaterInteractionComponent {
+		wake_spacing: num.of(2),
+		surface_wake_depth: num.of(1),
+		wake_radius: num.of(1),
+		splash_radius: num.of(2),
+		strength: num.of(1),
+		emit_surface_wakes: true,
+		enabled: true
+	}
+}

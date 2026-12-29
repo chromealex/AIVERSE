@@ -44,6 +44,7 @@
 #include "engine/compute/ComputePolicy.h"
 #include <memory>
 
+namespace nemi { struct MatchCrossing; }
 namespace nemi::gfx { class Device; }
 namespace nemi::nav { class OrcaGpuBatch; }
 namespace nemi::fluid { class LiquaGpuStepper; }
@@ -204,7 +205,6 @@ public:
     // presentation reads terrainMaterial / heights / regions from it (agent-terrain-gen).
     const Json* generatedMap() const { return generated_.isObject() ? &generated_ : nullptr; }
     GameState& state(Simulation& sim) { return *sim.world().resource<GameState>(); }
-    void initProjectileProgram(Simulation& sim, Projectile& p, Vec3 start) const;
 
     // Native effects use the authoritative stat pipeline, not presentation
     // estimates. No target-specific armor, bonuses, elevation or hit RNG.
@@ -276,7 +276,6 @@ public:
     // the map has none; and the AI estimates built on it (TowerModule.GetUnitsDamageForSpline / GetDamageBySpline).
     Real towerCoverage(Simulation& sim, Entity from, Entity to, Entity tower, Real range) const;
     int towerUnitsDamage(Simulation& sim, Entity from, Entity to, Entity tower, Real range, Real firePerSecond, int count, Real rowDistance, Real unitSpeed) const;
-    int towerDamageBySpline(Simulation& sim, Entity from, Entity to, Entity tower, Real range, Real firePerSecond, Real waveLength, Real unitSpeed) const;
     // Alpha of a route walker at the route ends: the view fades it.
     Real routeAlpha(Simulation& sim, Entity unit) const;
     // Walkers are ordinary unit entities (LaneWalker + Enter order + GroupTag); they never acquire targets themselves.
@@ -293,19 +292,14 @@ public:
     void setScreenCenter(Simulation& sim, Vec3 c);
     Real stat(Simulation& sim, Entity e, Stat s) const;          // effective stat with techs/levels/buffs
     // stat of a type for a player without an entity (GameCore::stat without per-entity parts), + moraleDelta perUnit levels
-    Real typeStatWithMorale(Simulation& sim, uint8_t player, uint16_t type, Stat s, int moraleDelta) const;
     // Snapshot registration at setup. A later registration cannot change an active match.
     const AIControllerKind* aiKind() const { return aiKind_.get(); }
-    Real typeStat(Simulation& sim, uint8_t player, uint16_t type, Stat s, Real base) const;
     int membersAlive(Simulation& sim, Entity e) const;
     int levelAt(Simulation& sim, Vec3 p) const;
     // Heightfield terrain (rules terrain.model "heightfield"): ground height under p (0 otherwise), and the
     // height advantage of a over b in cliff levels - whole levels on cliff maps, fractional on heightfields.
     Real groundHeight(Simulation& sim, Vec3 p) const;
-    Real heightAdvantage(Simulation& sim, Vec3 a, Vec3 b) const;
-    Real slopeSpeed(Simulation& sim, Vec3 p, Vec2 dir) const;   // uphill / downhill speed factor (1 off heightfields)
     // p lifted to `h` above the ground (flat: y = ground height + h; planets: along the local up)
-    Vec3 lift(Simulation& sim, Vec3 p, Real h) const;
     // ---- planets: what the view / editor / AI call (all no-ops / flat answers on flat maps)
     const Surface* surface(Simulation& sim) const;                // null on flat maps
     // Authoritative staged World barrier, heightfield planets only. Caller
@@ -326,8 +320,6 @@ public:
     uint8_t cellVision(Simulation& sim, uint8_t player, int body, int face, int x, int y) const;
     bool canTransit(Simulation& sim, Entity e, int body) const;
     int regionAt(Simulation& sim, Vec3 p) const;
-    bool canClaim(Simulation& sim, uint8_t player, int region, std::vector<Amount>* cost = nullptr) const;
-    Entity findNearestFieldCell(Simulation& sim, Vec3 p, int res, Vec3& out, int maxRadius = 24) const;
     uint8_t teamOf(Simulation& sim, uint8_t player) const;
 
     // ---- gameplay actions shared by the Lua bindings (game.*) and project C++ modules (GameplayActions.cpp,
@@ -350,9 +342,7 @@ public:
 
     // ---- internals (used across implementation files)
     void issue(Simulation& sim, Entity e, const Order& o, bool queue);
-    void moveTo(Simulation& sim, Entity e, Vec3 goal, Real radius);
     // Shared flow field toward a goal area of `radius` world units (falls back to moveTo when no field applies).
-    void moveToFlow(Simulation& sim, Entity e, Vec3 goal, Real radius);
     void stopMoving(Simulation& sim, Entity e);
     void dealDamage(Simulation& sim, Entity target, Real dmg, uint16_t dmgType, Entity source, uint8_t sourceOwner, const WeaponDef* wd = nullptr);
     Real contactDistance(Simulation& sim, Entity a, Entity b);
@@ -372,10 +362,8 @@ public:
     // ---- dungeon / territory
     void setTerritory(Simulation& sim, int cell, uint8_t owner);
     int territoryOf(Simulation& sim, uint8_t player) const;
-    std::vector<Amount> techCost(Simulation& sim, uint8_t player, uint16_t tech) const; // grows with levels
     bool canUsePlayerAbility(Simulation& sim, uint8_t player, int index) const;
     int roomCellsOf(Simulation& sim, uint8_t player, int room) const;
-    void applyEffects(Simulation& sim, Entity caster, uint8_t owner, uint16_t sourceType, const std::vector<EffectDef>& effects, Entity target, Vec3 point);
     void addHeroXp(Simulation& sim, Entity hero, Real xp, uint8_t player);
     // ---- abilities and effects (Effects.cpp, Skills.cpp)
     void applyPayload(Simulation& sim, int payload, const EffectCtx& ctx);
@@ -385,18 +373,13 @@ public:
     bool isStunned(Simulation& sim, Entity e) const;
     void addStatus(Simulation& sim, Entity target, int def, Real duration, const EffectCtx& ctx);
     void addPlayerStatus(Simulation& sim, uint8_t player, int def, Real duration, const EffectCtx& ctx);
-    int dispel(Simulation& sim, Entity target, uint64_t tags, uint8_t from);    // removed count
     bool castPlayerAbility(Simulation& sim, uint8_t player, int index, Vec3 point, Entity target);
     // The payload of a player ability applied for `player` at once: no cost, cooldown, charges or cast time
     // (scripted casts of native modules and rules). False for an unknown ability / player.
     bool castPlayerAbilityFree(Simulation& sim, uint8_t player, int index, Vec3 point, Entity target);
     // The map this match was set up from (after generation): native modules read their own map keys in setup().
     const Json& matchMap() const { return matchMap_; }
-    Real playerStat(Simulation& sim, uint8_t player, Stat s, Real base) const; // player statuses
-    std::vector<Entity> groupMembers(Simulation& sim, uint32_t group) const;
     // Where to aim a skill (autocast, auto skills, AI): fills point / target; false when there is nothing worth it.
-    bool smartTarget(Simulation& sim, uint8_t player, int payload, TargetKind kind, SmartRule rule, Vec3& point, Entity& target,
-                     Vec3 from = {}, Real range = {});
     // ---- settlers economy
     bool isGood(uint16_t res) const;       // stored in buildings (rules.storage == "buildings")
     bool roadConnected(Simulation& sim, Entity a, Entity b);
@@ -404,9 +387,7 @@ public:
     // lanes between garrison buildings a -> b (main lane first), empty when none
     std::vector<int> lanesBetween(Simulation& sim, Entity a, Entity b) const;
     // one unit of `unit` leaves garrison `from` for `target` (lanes / roads / straight, like sysGarrison releases)
-    Entity releaseUnit(Simulation& sim, Entity from, Entity target, uint16_t unit, uint8_t owner, uint32_t group);
     // the first effect filter of a payload (through area / projectile / chain delivery) accepts `e` for `owner`
-    bool payloadAccepts(Simulation& sim, int payload, Entity e, uint8_t owner) const;
     // false: game code keeps the side in the match (DefeatGuard on its seat entity, ECS-only E4.2); match modes and
     // rDefeat ask it
     bool defeatAllowed(Simulation& sim, uint8_t slot) const { return !sideIf<DefeatGuard>(sim.world(), slot); }
@@ -416,7 +397,6 @@ public:
     std::vector<Amount> trainCost(Simulation& sim, uint8_t player, uint16_t type, Real* timeMult = nullptr) const; // growth, free hero, revive
     bool heroAllowed(Simulation& sim, uint8_t player, uint16_t type) const;   // limit and tiers
     bool skillLearned(Simulation& sim, Entity e, int index) const;
-    bool canLearn(Simulation& sim, Entity e, int index) const;
     bool inField(Simulation& sim, uint8_t player, int16_t field, Vec3 centre, const UnitType& t) const;
     Real gatherMultFor(Simulation& sim, uint8_t player, int res) const;
     int gatherersAt(Simulation& sim, Entity node) const;
@@ -424,97 +404,41 @@ public:
 
     // ---- agent-mech mechanics (Mech*.cpp)
     bool mechOn(Simulation& sim) const { return rules_->mech.any || sim.world().resource<GameState>()->mechActive; }
-    bool applyMechCommand(Simulation& sim, const Command& cmd);   // true: handled (kCmdStance...; smart click on a transport)
-    friend void sysMech(Simulation& sim);                                 // stances, retreat, transports
+    friend struct ::nemi::MatchCrossing;   // engine/game/fledge
     void hashMech(Simulation& sim, Hasher& h, Entity e);           // per object, only components that exist
     void mechStatMod(Simulation& sim, Entity e, Stat s, Real& add, Real& mul) const;   // retreat speed, cargo arrows, veterancy
     Real mechDamageTaken(Simulation& sim, Entity e, Entity source) const;   // retreat, cover, armor arcs
-    bool mechCanAcquire(Simulation& sim, Entity e) const;          // auto-targeting allowed (passive stance, cargo)
-    bool mechMayChase(Simulation& sim, Entity e, Vec3 targetPos);  // defensive stance leash
-    bool runBoard(Simulation& sim, Entity e, Order& o);
-    bool runUnload(Simulation& sim, Entity e, Order& o);
-    void mechOnDeath(Simulation& sim, Entity e);                   // a dying transport drops / kills its passengers
-    bool board(Simulation& sim, Entity passenger, Entity carrier); // false: no room / not accepted
-    void unloadOne(Simulation& sim, Entity carrier, size_t index);
-    bool accepts(Simulation& sim, Entity carrier, Entity passenger) const;
-    Entity nearestRetreatPoint(Simulation& sim, uint8_t owner, Vec3 from) const;
     bool detected(Simulation& sim, Entity e, uint8_t viewer) const;      // an allied detector reveals it
     bool canSee(Simulation& sim, Entity e, uint8_t viewer) const;
     // Fog memory (rules fogOfWar.memory, FogMemory.cpp): the player's record of `e`, null when it has none.
     const FogMemoryRecord* rememberedObject(const Simulation& sim, uint8_t player, Entity e) const;
     // `e` is alive, on ground the player sees now and not hidden from it (player 0: always).
     bool targetInSight(Simulation& sim, uint8_t player, Entity e) const;        // not invisible to viewer (statuses + detectors)
-    bool mechToggle(Simulation& sim, Entity caster, int ability);        // true: a toggle ability, handled
-    void mechOnHit(Simulation& sim, Entity target, Entity source, Real dmg);       // veterancy: who hit last
-    void mechOnSpawn(Simulation& sim, Entity e, Entity producer);        // rally waypoints
-    bool runFollow(Simulation& sim, Entity e, Order& o);
-    bool applyMechCommand2(Simulation& sim, const Command& cmd);    // guard, follow, rally waypoints
-    void mechTick(Simulation& sim);                                  // veterans, toggles
-    void mechVeteranKill(Simulation& sim, Entity victim);
     // combat / economy models (Combat.cpp)
     // stage 2 (MechWorld.cpp, MechEconomy.cpp, MechGroups.cpp)
-    bool applyMechCommand3(Simulation& sim, const Command& cmd);
-    void mechTickWorld(Simulation& sim);          // gates, bridges, hazards, cycles, docks
-    void mechTickEconomy(Simulation& sim);        // traders, prices, deck setup
-    void mechTickGroups(Simulation& sim);         // formation speeds, merges
-    bool mechUseAmmo(Simulation& sim, Entity e, size_t weapon);
-    bool runRearm(Simulation& sim, Entity e, Order& o);
-    bool runTrade(Simulation& sim, Entity e, Order& o);
-    bool runPickItem(Simulation& sim, Entity e, Order& o);
-    bool runMerge(Simulation& sim, Entity e, Order& o);
-    bool mechDeckAllows(Simulation& sim, uint8_t player, int ability, Vec3 point) const;
-    bool mechInHand(Simulation& sim, uint8_t player, int ability) const;
-    void mechDeckPlayed(Simulation& sim, uint8_t player, int ability);
-    void mechDropItems(Simulation& sim, Entity victim);
-    void mechBridgeDied(Simulation& sim, Entity e);
     void hashMechGlobal(Simulation& sim, Hasher& h);
     Real marketPrice(Simulation& sim, int res) const;
     void mechSetup(Simulation& sim, const Json& map);   // decks, prices, alliances (after setupMap)
     void registerLiveEdits(Simulation& sim);
     void registerLiveRules(Simulation& sim);   // also the LivePatch live data owners "rules" and "native:<id>"   // LivePatch object-edit writers for built-in components (LiveEdits.cpp)
-    void mechTunnelGather(Simulation& sim, Entity tunnel);   // pull the network's passengers into this exit
-    bool applyMechEconomyCommand(Simulation& sim, const Command& cmd);   // market, trade, tribute, diplomacy, items
     void campaignAction(Simulation& sim, const TrigAction& a, const std::vector<uint8_t>& players, Entity unit, Vec3 at);
     // stage 3 (MechTactics.cpp, MechSociety.cpp)
-    bool mechOnFire(Simulation& sim, Entity e, size_t weapon, Entity target);   // turret aim, ammo, suppression, crews, craters
-    void mechTickTactics(Simulation& sim);     // suppression decay, turrets, crush
-    void mechTickSociety(Simulation& sim);     // growth, autonomy, rounds
-    void mechTacticsDeath(Simulation& sim, Entity e);   // ruins, infection
     bool mechSwitchedOff(Simulation& sim, Entity e) const;   // unpowered / unstaffed structures
-    Real mechIncomeMult(Simulation& sim, Entity e) const;
     bool mechPowered(Simulation& sim, uint8_t player, Vec3 at) const;
     Real staffFraction(Simulation& sim, Entity e) const;
-    bool applyMechSocietyCommand(Simulation& sim, const Command& cmd);   // bounty, garrison-paid upgrades
     // stage 4 (MechBattle.cpp): morale, rout, fatigue, charge, supply
-    void mechTickBattle(Simulation& sim);
-    void mechMoraleHit(Simulation& sim, Entity target, Entity source, Real dmg);
-    void mechMoraleDeath(Simulation& sim, Entity victim);
-    bool mechBattleFire(Simulation& sim, Entity e);      // false while routing; starts a charge
     void mechBattleStat(Simulation& sim, Entity e, Stat s, Real& mul) const;
-    bool mechRouting(Simulation& sim, Entity e) const;
-    Real moraleMaxOf(uint16_t type) const;
     // logistics (MechLogistics.cpp): belts, producers, crafters
-    void mechTickLogistics(Simulation& sim);
-    bool applyMechLogisticsCommand(Simulation& sim, const Command& cmd);
     void mechLogisticsSetup(Simulation& sim, const Json& map);
     void hashLogistics(Simulation& sim, Hasher& h);
     // turn-based mode (MechTurns.cpp)
-    void mechTickTurns(Simulation& sim);
-    bool mechTurnCommand(Simulation& sim, const Command& cmd);   // true: swallowed (not your turn) or handled (end turn)
-    bool mechTurnFire(Simulation& sim, Entity e);
     void mechTurnStat(Simulation& sim, Entity e, Stat s, Real& mul) const;
     uint8_t turnPlayer(Simulation& sim) const;
     // free 3D flight (MechSpace.cpp)
-    void mechAltitudeCommand(Simulation& sim, const Command& cmd);
-    void mechTickAltitude(Simulation& sim);
     Real mechContact3D(Simulation& sim, Entity a, Entity b);
     bool genericSeparation = false;   // tests: compare the BA separation against the generic loop
     // BA: separation of overlapping units with a per-cell grid and flat arrays (exactly the pushes of sysMovement)
-    void mechSeparation(Simulation& sim, const std::vector<Real>& weight, const std::vector<uint8_t>& anchored, Real deadZone, size_t,
-                        const std::function<void(Entity, Vec3)>& push);
     // BA: a big attack-move group forms a block of rows facing the goal instead of one wide arc (MechBattle.cpp)
-    void mechArmyBlock(Simulation& sim, const std::vector<Entity>& sortedByLateral, Vec3 target, Vec3 dir, Vec3 perp, Real spacing,
-                       std::vector<std::pair<Entity, Vec3>>& out);
     void mechWaveRoute(Simulation& sim, Entity e, const std::vector<Vec3>& route);
 
 private:
@@ -527,162 +451,52 @@ private:
     bool gameplayRun_ = true;
     void gameplayClock(Simulation& sim);
     void modesSetup(Simulation& sim, const Json& rulesJson, const Json& map);
-    friend void sysModes(Simulation& sim);
     void hashModes(Simulation& sim, Hasher& h);
     friend bool ioModesState(GameCore& m, Simulation& sim, Archive& a);
     std::shared_ptr<const AIControllerKind> aiKind_;
-    void notePointProduced(Simulation& sim, Entity e, int n);   // Hypnosis.cpp: per point produced units (controllers with pointStats)
-    bool hypnotisedSend(Simulation& sim, const Command& cmd);   // Hypnosis.cpp: kCmdSend out of a hypnotised garrison
     Json generated_;                 // generated map (see generatedMap())
     void setupMap(Simulation& sim, const Json& map);
     void setupLiquids(Simulation& sim, const Json& map);   // map "liqua" (engine/fluid)
     // ---- planets (Planets.cpp)
     void setupWorld(Simulation& sim, const Json& map);               // world block -> Surface + stacked grid
     Vec3 mapPos(Simulation& sim, const Json& p) const;               // [x, z] / [x, y, z] or {"body", "face", "x", "y"}
-    void moveSphere(Simulation& sim);                                // movement + separation on planet surfaces / shells
     bool visionRef_ = false; // per-host test/tool selection only, not simulation state
-    void applyTransit(Simulation& sim, const Command& cmd);
     void hashWorld(Simulation& sim, Hasher& h);
     // systems
-    friend void sysEconomy(Simulation& sim);
-    friend void sysProduction(Simulation& sim);
-    friend void sysConstruction(Simulation& sim);
-    friend void sysGarrison(Simulation& sim);
-    friend void sysOrders(Simulation& sim);
-    friend void sysTargeting(Simulation& sim);
-    friend void sysMovement(Simulation& sim);
-    friend void sysWeapons(Simulation& sim);
-    friend void sysProjectiles(Simulation& sim);
-    friend void sysAbilities(Simulation& sim);
-    friend void sysDeath(Simulation& sim);
-    friend void sysDungeon(Simulation& sim);     // Dungeon.cpp: jobs, needs, portals, territory, possession
     void setupDungeon(Simulation& sim, const Json& map);
-    void applyDungeonCommand(Simulation& sim, const Command& cmd);
-    bool runDig(Simulation& sim, Entity e, Order& o);
-    bool runClaimCell(Simulation& sim, Entity e, Order& o);
-    bool runNeed(Simulation& sim, Entity e, Order& o);
-    bool campaignGuardCanTarget(const World& world, Entity guard, Entity target) const;
-    Entity stepCampaignFight(Simulation& sim, Entity fighter, uint8_t owner);
-    void movePossessed(Simulation& sim);
-    void moveAgents(Simulation& sim);     // Avoidance.cpp: path following with ORCA avoidance and yielding
-    void recomputeRooms(Simulation& sim);
-    void roomEconomy(Simulation& sim);
     void hashDungeon(Simulation& sim, Hasher& h);
-    void applyEffect(Simulation& sim, const EffectDef& e, int list, int index, EffectCtx ctx);
-    std::vector<Entity> effectTargets(Simulation& sim, const EffectDef& e, const EffectCtx& ctx);
-    std::vector<uint8_t> effectPlayers(Simulation& sim, const EffectDef& e, const EffectCtx& ctx);
     bool filterOk(Simulation& sim, const TargetFilter& f, Entity e, uint8_t owner, Entity caster) const;
-    void effectGarrison(Simulation& sim, const EffectDef& e, EffectCtx& ctx, const std::vector<Entity>& targets);
-    void effectGroup(Simulation& sim, const EffectDef& e, EffectCtx& ctx, const std::vector<Entity>& targets);
-    void effectPlayer(Simulation& sim, const EffectDef& e, EffectCtx& ctx);
-    friend void sysEffects(Simulation& sim);     // statuses, areas, channels, player skills
-    void tickAreas(Simulation& sim);
-    void tickStatuses(Simulation& sim);
-    void tickPlayerSkills(Simulation& sim);
-    void impactProjectile(Simulation& sim, Entity p);
     const ProjectileFlight* projectileFlight(const Projectile& p) const;
-    const WeaponDef* projectileWeapon(const Projectile& p) const;   // the weapon a shot came from (also bullet perk variants)
     int liveResult(Simulation& sim);                 // the result the state shows now (result(): frozen once decided)
     void freezeOutcome(Simulation& sim);             // "outcome" system: latches the first result + its report blob
-    void bakeProjectileProgram(Projectile& p, const ProjectileFlight& f) const;
-    friend void sysProjectilePrograms(Simulation& sim, const std::vector<Entity>& projectiles);
     // skill objects (SkillObjects.cpp): objects spawned from units, goals, magnets, death payloads
-    bool spawnSkillObjects(Simulation& sim, const EffectDef& e, int list, int index, const EffectCtx& ctx);
-    void spawnArea(Simulation& sim, const EffectDef& e, int list, int index, const EffectCtx& ctx, Vec3 at, Entity source);
-    void spawnProjectile(Simulation& sim, const EffectDef& e, int list, int index, const EffectCtx& ctx, Vec3 start, Entity source);
-    Entity resolveGoal(Simulation& sim, uint8_t goal, const EffectCtx& ctx, Entity source, Vec3 from);
-    bool areaArrival(Simulation& sim, Entity a, Real step);   // goal motion; true when arrived
-    void areaFinished(Simulation& sim, Entity a, bool usedUp);
-    void effectPull(Simulation& sim, const EffectDef& e, const EffectCtx& ctx, const std::vector<Entity>& targets);
-    bool runPull(Simulation& sim, Entity e, Order& o);          // Enter orders of pulled units; true when inside
-    void tickSkillObjects(Simulation& sim);
-    void noteDeathInAreas(Simulation& sim, Entity dead, Vec3 pos);
-    void flushAreaDeaths(Simulation& sim);
     void hashSkillObjects(Simulation& sim, Hasher& h);
-    int* budgetCounter(Simulation& sim, const EffectCtx& ctx);
-    bool routeFilterOk(Simulation& sim, uint8_t route, Entity unit, const EffectCtx& ctx);
-    void onUnitReleased(Simulation& sim, Entity from, Entity unit);   // a garrison sent a unit out (onSpawn, hypnosis)
-    bool skillSend(Simulation& sim, Entity from, Entity to, uint8_t player);   // teleport sends; true: handled
-    bool hypnoticSend(Simulation& sim, const Command& cmd);           // sends from a structure the player commands
-    bool silencedFor(Simulation& sim, uint8_t player, int index) const;
-    void endCaptureStatuses(Simulation& sim, Entity s);
-    Real levelOfStock(int16_t res, Real stock) const;   // resource levels (morale stars), fractional
-    Real stockOfLevel(int16_t res, Real level) const;
-    void tickTransfers(Simulation& sim);
-    bool everyDue(Simulation& sim, const EffectDef& e, const EffectCtx& ctx);
-    void garrisonSend(Simulation& sim, const EffectDef& e, const EffectCtx& ctx, const std::vector<Entity>& targets);
-    void payDeathGain(Simulation& sim, Entity unit, uint8_t owner);
-    void swapRandom(Simulation& sim, const EffectDef& e, const EffectCtx& ctx, Entity h);
-    void closeGroups(Simulation& sim, const std::vector<Entity>& structures);
-    void areaOrbit(Simulation& sim, Entity a);
-    void staggerCast(Simulation& sim, int list, int index, const EffectCtx& ctx, Entity target, Real delay);
-    void staggerCastAt(Simulation& sim, int list, int index, const EffectCtx& ctx, Vec3 at, Real delay);
     void setupSkills(Simulation& sim, const Json& map);
     void hashEffects(Simulation& sim, Hasher& h);
-    void enterGarrison(Simulation& sim, Entity unit, Entity structure);   // assault / reinforce with statuses (advanced)
-    Real rollAmount(Simulation& sim, const EffectDef& e);
-    friend void sysSettlers(Simulation& sim);    // Settlers.cpp: workshops, carriers, storehouse stock, roads
-    void applySettlersCommand(Simulation& sim, const Command& cmd);
-    bool runHaul(Simulation& sim, Entity e, Order& o);
     void recomputeRoads(Simulation& sim);
     void depositGoods(Simulation& sim, uint8_t player, uint16_t res, Real amount);
     void withdrawGoods(Simulation& sim, uint8_t player, uint16_t res, Real amount);
     void syncStorehouses(Simulation& sim);
     void hashSettlers(Simulation& sim, Hasher& h);
-    friend void sysLanes(Simulation& sim);       // Lanes.cpp
-    void rebuildLanes(Simulation& sim);
-    bool runLaneWalk(Simulation& sim, Entity e, Order& o);
     // authored routes / row groups / multiscreen (Routes.cpp)
     void setupRoutes(Simulation& sim, const Json& map, const std::vector<Entity>& placed);
     void rebuildRoutes(Simulation& sim);
-    friend void sysRoutes(Simulation& sim);
-    friend void sysSendGroups(Simulation& sim);
-    bool sendAlongRoute(Simulation& sim, Entity from, Entity to, uint8_t player, int n);
-    void tagReleased(Simulation& sim, Entity unit, uint32_t group, Entity from, Entity to);   // Economy.cpp
     void ioRoutes(Archive& a, GameState& gs);
     void hashRoutes(Simulation& sim, Hasher& h);
-    std::vector<int> routeLanes(Simulation& sim, Entity from, Entity to, bool flying) const;   // ground lanes of an open route / flying lanes
-    std::vector<int> flyingLanes(Simulation& sim, Entity from, Entity to);                   // made on first use
     int routeIndex(Simulation& sim, Entity a, Entity b) const;
-    void startRouteWalk(Simulation& sim, Entity unit, int lane);
-    bool attackSlot(Simulation& sim, Entity e, Entity target, Real range, Vec3& out); // melee surround
-    void moveToVia(Simulation& sim, Entity e, Vec3 goal, Real radius, bool aroundAllies);
     // A unit's path to m.goal (Units.cpp): rules movement.pathRequests "sync" runs findPath now; "async" queues the
     // search (Mobile::pathWait) and servePathWaits runs the waiting searches through the NAV path request scheduler.
-    void unitPath(Simulation& sim, Entity e, Mobile& m, const UnitType& t, Vec3 from, int maxNodes, int clearance, bool soft, int8_t priority);
-    void servePathWaits(Simulation& sim);
-    bool collectsPaths(Simulation& sim) const;   // searches may be collected: workers, synchronous paths
-    void flushPaths(Simulation& sim);            // runs the collected searches and hands the paths out
     PathBatch pathBatch_;
-    friend void sysOrders(Simulation& sim);
 
     // fidelity mechanics hooks (Originals.cpp)
-    friend void sysOriginals(Simulation& sim);
     void hashOriginals(Simulation& sim, Hasher& h);
-    void economyOriginals(Simulation& sim);                         // fields, upkeep per resource, territory income
-    Real mitigate(Simulation& sim, Entity target, Real raw, const WeaponDef* wd, uint16_t dmgType);   // the damage pipeline
-    void classDamage(Simulation& sim, Entity attacker, size_t weapon, Entity target, Real& dmg, uint16_t& dmgType) const;   // classes model
-    void afterHit(Simulation& sim, Entity target, Entity source, const WeaponDef* wd, bool killed);
-    void onDeathOriginals(Simulation& sim, Entity e, uint8_t owner, Vec3 pos, bool silent);
     void onHeroSpawn(Simulation& sim, Entity e, uint8_t owner);
-    void gainOn(Simulation& sim, uint8_t player, Real ResourceDef::*field, Real count);
-    bool crewEnter(Simulation& sim, Entity unit, Entity vehicle);
-    void applyLearn(Simulation& sim, Entity e, int index);
     Real playerModsStat(Simulation& sim, uint8_t player, uint16_t type, Stat s, Real& mul) const;
-    bool runOrder(Simulation& sim, Entity e, Order& o);
-    bool runGather(Simulation& sim, Entity e, Order& o);
-    bool runBuild(Simulation& sim, Entity e, Order& o);
-    Entity findNearestDropoff(Simulation& sim, uint8_t owner, Vec3 p, int res);
-    Entity findNearestResource(Simulation& sim, uint8_t owner, Vec3 p, int res, Real maxDist);
-    void grantKill(Simulation& sim, Entity victim, uint8_t killer);
 
     // rules.json of this match, read-only after setup; the same object is the world resource RulesConfig (gameRules(w)).
     // Setup alone edits it before the first tick; live rules tuning swaps in a new copy (LiveEdits.cpp).
     std::shared_ptr<Rules> rules_ = std::make_shared<Rules>();
     std::shared_ptr<const TriggerSet> triggers_ = std::make_shared<TriggerSet>();   // = world resource TriggersConfig
-    void assaultOriginals(Simulation& sim, Entity unit, Entity structure);   // gains for units lost in an assault
-    void captureOriginals(Simulation& sim, Entity structure, uint8_t from, uint8_t to);
-    void flushDeathSpawns(Simulation& sim);
     struct OrcaGpuDeleter { void operator()(nav::OrcaGpuBatch* p) const; };   // Avoidance.cpp
     compute::ComputeContext compute_{};                // setCompute: host-owned profiler and policy (not sim state)
     gfx::Device* computeDevice_ = nullptr;             // host-owned dedicated compute device
@@ -706,13 +520,9 @@ private:
     std::shared_ptr<const Json> liveRulesBase_;   // rules JSON parsed by setup (LivePatch rules tuning, LiveEdits.cpp)
     std::unique_ptr<ScriptEngine> script_; // Lua VM (Script.h); its persistent state is the ScriptStore resource
     // foundations, traps, group teleports, charge effects (Fidelity.cpp)
-    friend void sysFidelity(Simulation& sim);
     void hashFidelity(Simulation& sim, Hasher& h);
     void spawnFidelity(Simulation& sim, Entity e, bool underConstruction);   // slabs pave, weathering, hidden traps
     void builtFidelity(Simulation& sim, Entity e);                           // construction finished
-    void deathFidelity(Simulation& sim, Entity e);                           // foundation under a destroyed structure
-    void effectFidelity(Simulation& sim, const EffectDef& e, EffectCtx& ctx);
-    void takePoint2(Simulation& sim, uint8_t player, int64_t param);
 public:
     // pointPair player abilities: kCmdPlayerAbility param = index | packPoint2(second point)
     static int64_t packPoint2(Vec3 p);

@@ -1,0 +1,74 @@
+// What has changed in a piece of land in one tick, as a server sends it (engine/world/TerraWeaveReplication.h): corners of the ground, roots that hold
+// less, thinner grass and trees that fell. Here is only whether such news can be true.
+//
+// GPU-TWIN: exempt. One look through a packet.
+use grass_cover
+use plant_soil
+
+value struct RootNews {
+	id: plant_soil.PlantId
+	fallen, uprooted: bool
+}
+
+value struct GrassNews {
+	key: u64
+	ground: u64 // version of the ground
+}
+
+value struct FallNews {
+	id: plant_soil.PlantId
+	ground, tick: u64
+	holds: u32 // of 1000
+	grass: bool
+}
+
+const FINE = 0
+const TOO_MUCH = 1
+const BAD_VERSION = 2
+const GROUND_ORDER = 3
+const GROUND_SAME = 4 // a corner that did not move
+const ROOTS_ORDER = 5
+const GRASS_ORDER = 6
+const BAD_GRASS = 7
+const FALLS_ORDER = 8
+const BAD_FALL = 9
+const LONELY_FALL = 10 // its roots still hold
+
+const MOST = 65536
+
+fn _before(a, b: plant_soil.PlantId) -> bool = a.species<b.species||a.species==b.species&&a.key<b.key
+fn _same(a, b: plant_soil.PlantId) -> bool = a.species==b.species&&a.key==b.key
+
+// `patches`: how many of grass there can be. `was`, `now`: versions of the ground.
+fn check(corners: [grass_cover.EarthEdit], roots: [RootNews], grass: [GrassNews], falls: [FallNews], patches: int, tick, was, now: u64) -> int {
+	if len(corners)>MOST||len(roots)>MOST||len(grass)>patches||len(falls)>MOST||was==unchecked(u64(-1)) { return TOO_MUCH }
+	if now!=(len(corners)==0 ? was : was+1) { return BAD_VERSION }
+	for i in 1..len(corners) {
+		let a = corners[i-1]
+		let b = corners[i]
+		if !(a.x<b.x||a.x==b.x&&a.z<b.z) { return GROUND_ORDER }
+	}
+	for c in corners { if c.before==c.after { return GROUND_SAME } }
+	for i in 1..len(roots) { if !_before(roots[i-1].id, roots[i].id) { return ROOTS_ORDER } }
+	for i in 1..len(grass) { if grass[i-1].key>=grass[i].key { return GRASS_ORDER } }
+	for g in grass { if g.key==0||g.ground!=now { return BAD_GRASS } }
+	for i in 1..len(falls) { if !_before(falls[i-1].id, falls[i].id) { return FALLS_ORDER } }
+	// Both are in order: one walk finds the roots of each tree that fell.
+	var at = 0
+	for f in falls {
+		if f.ground!=now||f.tick!=tick||f.id.key==0||f.id.species==0||f.grass||f.holds>1000 { return BAD_FALL }
+		while at<len(roots)&&_before(roots[at].id, f.id) { at += 1 }
+		if at==len(roots)||!_same(roots[at].id, f.id)||!roots[at].fallen||!roots[at].uprooted { return LONELY_FALL }
+	}
+	return FINE
+}
+
+test "a tree falls only with its roots" {
+	let id = plant_soil.PlantId { key: 7, species: 2 }
+	let fall = FallNews { id, ground: 4, tick: 9, holds: 100, grass: false }
+	let corner = grass_cover.EarthEdit { x: 1, z: 1, before: 0, after: -5 }
+	let few: [GrassNews] = [GrassNews { key: 1, ground: 4 }]
+	assert check([corner], [RootNews { id, fallen: true, uprooted: true }], few, [fall], 10, 9, 3, 4)==FINE
+	assert check([corner], [RootNews { id, fallen: true, uprooted: false }], few, [fall], 10, 9, 3, 4)==LONELY_FALL
+	assert check([corner, corner], [], [], [], 10, 9, 3, 4)==GROUND_ORDER&&check([], [], [], [], 10, 9, 3, 4)==BAD_VERSION
+}

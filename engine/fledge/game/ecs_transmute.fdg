@@ -1,0 +1,31 @@
+struct TransferAccess {
+	send_: bool
+	receive_: bool
+	last_sent: u64
+	allow_copy: bool
+}
+
+struct TransferAccess2 {
+	send_: bool
+	receive_: bool
+	last_sent: u64
+	allow_copy: bool
+}
+
+fn new_transfer_access2() -> TransferAccess2 {
+	return TransferAccess2 {
+		send_: false,
+		receive_: false,
+		last_sent: 0,
+		allow_copy: false
+	}
+}
+
+fn new_transfer_access() -> TransferAccess {
+	return TransferAccess {
+		send_: false,
+		receive_: false,
+		last_sent: 0,
+		allow_copy: false
+	}
+}

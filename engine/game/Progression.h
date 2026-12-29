@@ -70,24 +70,15 @@ void setupProgression(Simulation& sim, GameCore& m, const Json& map);   // after
 const ProgressionConfig* progressionConfig(const World& w);               // null: the game has no progression
 const ProgressionRules* progressionRules(const World& w);
 ProgressionStore* progressionStore(Simulation& sim);
-void tickProgression(Simulation& sim, GameCore& m);                       // the "progression" system (before "death")
 void hashProgression(Simulation& sim, Hasher& h);
 void ioProgression(Simulation& sim, Archive& a);
-bool progressionCommand(Simulation& sim, GameCore& m, const Command& cmd);   // kCmdProgression
 // Computer player: the offer choice a bot of `player` sends now (false: nothing to choose)
-bool progressionBotCommand(Simulation& sim, GameCore& m, uint8_t player, Command& out);
 // Computer player (steering a directly controlled hero): where progression wants the hero now. A banked level with
 // offers at circles: the nearest own-team summon circle (or stay while the offer is open there); else the nearest
 // collectable xp orb within `orbRange`. false: nothing (objectives / extraction decide).
-bool progressionBotGoal(Simulation& sim, GameCore& m, uint8_t player, Vec3& goal, Real& stand, Real orbRange = Real::fromInt(14));
 
 // ---- hooks of the unit pipelines (GameCore): no effect on units outside the table
 void progressionModStat(Simulation& sim, const GameCore& m, Entity e, Stat s, Real& value);        // GameCore::stat
-Real progressionDamage(Simulation& sim, Entity target, Entity source, Real amount, bool* critical = nullptr);   // incoming multiplier, crits
-int16_t progressionHitPayload(Simulation& sim, Entity source);                               // perk on-hit payload (rolls the chance)
-void progressionBeforeShot(Simulation& sim, Projectile& p);                                  // bullet variant, splash, on-hit
-void progressionAfterShot(Simulation& sim, Projectile& p);                                   // ricochet / fly-through counts
-void progressionOnShot(Simulation& sim, Entity firer);                                       // one shot fired (everyNth counters)
 int progressionFireCount(Simulation& sim, Entity firer);                                     // bullets per shot (fireCount stat, 1..8)
 bool progressionPausesGameplay(Simulation& sim);                                             // pauseOnOffer and an offer is open
 const projectile::ProjectileFlight* progressionVariantFlight(const World& w, int weapon);    // Projectile::weapon <= -2
@@ -104,6 +95,5 @@ bool progressionReroll(Simulation& sim, GameCore& m, uint8_t player, uint32_t re
 bool progressionOpen(Simulation& sim, GameCore& m, uint8_t player);
 bool progressionClose(Simulation& sim, uint8_t player);
 bool progressionAtCircle(Simulation& sim, GameCore& m, uint8_t player);   // the hero stands in a summon circle of its team
-Entity progressionSpawnSlot(Simulation& sim, GameCore& m, uint8_t player, int slot, Vec3 at, bool nearHero);   // a deck slot's unit as an ally
 
 } // namespace nemi::game

@@ -13,6 +13,7 @@ The numbers of the passes, FBX, rays and draws by the card are in [render.md](re
 | `post_lens` | the lens of close views: the distance that it follows, the blur behind, fewer samples under load |
 | `post_traced` | reflections with rays: how much the card can do in time, whether they run and why not, the rays, their noise, the last mix, what the rays did |
 | `post_together` | frames brought together: the two pictures of a view, how surfaces of MACRO find their place one by one, which of them look for their point with rays and how many places may ask, the picture of receivers |
+| `post_picture` | the end of a frame: glow, flares and shafts beside the picture, a scene that was drawn larger, which program the last pass gets and what stands in for one that a device does not take, the places of its pictures |
 | `post_report` | what became of each effect of the author, and why it was not drawn |
 | `post_compositor` | the `compositor` of a profile: reading it, its order, drawing it |
 
@@ -26,8 +27,8 @@ What waits is a row too, with the number of the card's work, or without one wher
 
 `Prisma::runCompositor` and `runSteps` give programs and pictures through calls, because `Prisma.cpp` still makes them.
 
-`PrismaDrawing` of `PrismaPasses.h` is the C++ side of `post_scene`, `post_eye`, `post_lens`, `post_traced` and `post_finish`; `prismaTold` of `post_report`; `PrismaTogether.cpp`
-of `post_together`.
+`PrismaDrawing` of `PrismaPasses.h` is the C++ side of `post_scene`, `post_eye`, `post_lens` and `post_traced`; `prismaTold` of `post_report`; `PrismaTogether.cpp`
+of `post_together`; `PrismaPicture.cpp` of `post_picture`, which runs `post_chain` and `post_finish`.
 
 Gone: `PrismaRenderGraph.h`, `PrismaGraphDispatch.h`, `PrismaGraphResourcePool.h`, `PrismaRhiExecutor.h`, `PrismaBloomGraph.h`. `PrismaGpuRetirement.h`
 stays for `Renderer3DMotion.h` and `PrismaScreenLighting.h` until these move.
@@ -42,5 +43,8 @@ Whole frames on a device that does nothing, 1280 x 720, Clang, microseconds befo
 5.9 / **9.4**, the same through the graph and its pool 6.8 / **14.5**, a compositor of four passes 5.1 / **7.5**, SMAA and FSR 5.2 / **7.1**, corners,
 light and focus (13 passes) 8.8 / **14.6**. Slower by about 0.4 us for each pass: a call into Fledge for each, targets found by going through the
 rows, and the graph is planned anew each frame (the C++ kept the plan).
+
+1000 scenes of `prisma_calls` (Fledge at -O1, all of PRISMA counted): receivers of MACRO 0.27 / **0.37** s, ends of a frame 0.25 / **0.32** s. The numbers of
+all effects are copied for each of the two calls, 64 for an effect.
 
 `GPU-TWIN: exempt`: this tells the card what to draw. `SIMD: exempt`: a few numbers for each pass.

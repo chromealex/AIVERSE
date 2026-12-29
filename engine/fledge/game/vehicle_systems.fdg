@@ -1,0 +1,212 @@
+use game/clones
+use game/driving
+use game/game
+use game/num
+use game/pairs
+use game/pools
+use game/race_course
+use game/race_session
+use game/vec
+use game/vehicle_controllers
+use game/vehicle_race
+use game/vehicle_rules
+use game/vehicle_step
+use game/vehicles
+
+fn after(g: game.Game, me: vehicle_race.VehicleRace, ctx: driving.Tick, drive: vehicles.DriveRules, tick: long) {
+	var rs = vehicle_race.vehicle_race_state(g)
+	if rs==none||len(pairs.the(rs).racers)==0 {
+		return
+	}
+	let samples: [race_course.RaceSample] = []
+	let requests: [long] = []
+	for i in 0..len(pairs.the(rs).racers) {
+		let d = vehicles.drive_of(g, pairs.the(rs).racers[i])
+		if d!=none {
+			push(samples, race_course.RaceSample { racer: i+1, position: pairs.the(d).controller.position, velocity: pairs.the(d).controller.velocity })
+			if driving.wants_respawn(driving.clone_tick(ctx), i, pairs.the(rs).racers[i], pairs.the(d)) {
+				push(requests, i+1)
+			}
+		}
+	}
+	rs = vehicle_race.vehicle_race_state(g)
+	let c = race_course.clone_race_course(me.course)
+	c.grid = clones.clone_list_race_grid_slot(pairs.the(rs).grid)
+	let report = race_session.step_race_session(c, me.config, pairs.the(rs).session, tick, samples, requests)
+	if report==none {
+		return
+	}
+	for spot in pairs.the(report).race.respawns {
+		// back on the track at the last checkpoint
+		let i = int(spot.racer-1)
+		let car = pairs.the(vehicle_race.vehicle_race_state(g)).racers[i]
+		let d = vehicles.drive_of(g, car)
+		let vt: vehicles.VehicleType? = d!=none ? vehicle_rules.type_(drive, pairs.the(d).type_) : none
+		if vt==none {
+			continue
+		}
+		vehicle_controllers.respawn_vehicle(pairs.the(vt).def, pairs.the(d).controller, spot.position, spot.yaw)
+		pairs.the(d).deck = -1
+		driving.respawned(g, driving.clone_tick(ctx), i, car, pairs.the(d))
+	}
+	rs = vehicle_race.vehicle_race_state(g)
+	if pairs.the(rs).session.phase==race_session.RacePhase.Finished&&pairs.the(rs).winner_team<0 {
+		// the race decides the match
+		let team = driving.race_over(g, driving.clone_tick(ctx), race_session.race_session_winner(pairs.the(rs).session))
+		pairs.the(vehicle_race.vehicle_race_state(g)).winner_team = team
+	}
+}
+
+fn _apply(g: game.Game, rules: vehicles.DriveRules, race_adapter: vehicle_race.VehicleRace?, e: pools.Entity, ctx: driving.Tick, sweep: vehicles.VehicleSweep) {
+	for damage_ in vehicle_step.collision_damage(g, rules, race_adapter, e, sweep) {
+		if damage_.amount>num.zero() {
+			driving.grid_vehicle_systems_damage(g, driving.clone_tick(ctx), damage_.victim, damage_.amount, damage_.by, damage_.owner)
+		}
+	}
+}
+
+fn step_vehicles(g: game.Game, ctx: driving.Tick, rules: vehicles.DriveRules, tick: long, dt: num.Num, frames: pools.Pool[vehicles.VehicleFrame], race_adapter: vehicle_race.VehicleRace?) {
+	for e in vehicles.vehicle_entities(g) {
+		var d = vehicles.drive_of(g, e)
+		if d==none||!driving.active(g, driving.clone_tick(ctx), e, pairs.the(d)) {
+			continue
+		}
+		let vt = vehicle_rules.type_(rules, pairs.the(d).type_)
+		if vt==none {
+			continue
+		}
+		// An empty parked vehicle at rest sleeps: no controller step, no sweep (a city has hundreds of them). Whatever
+		// hits it gives it a velocity and that wakes it; getting in, the autopilot or a host bot wake it too.
+		if !(pairs.the(d).driver.index!=4294967295)&&!pairs.the(d).autopilot&&len(pairs.the(d).seats.occupants)==0&&pairs.the(d).controller.initialized&&vec.square(pairs.the(d).controller.velocity)==num.zero()&&pairs.the(d).controller.yaw_rate==num.zero()&&vehicle_step.body_settled(pairs.the(vt), pairs.the(d).controller) {
+			let none_ = vehicle_controllers.new_vehicle_input()
+			if !driving.bot_pedals(g, driving.clone_tick(ctx), e, pairs.the(d), none_) {
+				continue
+			}
+			d = vehicles.drive_of(g, e)
+			if d==none {
+				continue
+			}
+		}
+		// A previous car may have removed or displaced this one. Sample in
+		// entity order, and never deliver a race input to a reused slot.
+		let racing = pools.has(frames, e)
+		if !racing {
+			pools.drop_index(frames, e.index)
+		}
+		let frame = racing ? pools.of_index(frames, e.index) : pools.place(frames, e, vehicles.new_vehicle_frame())
+		if !racing||!driving.controllable(driving.clone_tick(ctx), e, pairs.the(d)) {
+			frame.input = own_pedals(g, driving.clone_tick(ctx), e, pairs.the(d))
+		}
+		d = vehicles.drive_of(g, e)
+		if d==none {
+			continue
+		}
+		frame.contacts = driving.ground(driving.clone_tick(ctx), e, pairs.the(d))
+		let res = vehicle_step.advance(pairs.the(vt), pairs.the(d), tick, dt, frame)
+		if res!=none {
+			driving.sweep(g, driving.clone_tick(ctx), e, pairs.the(d), pairs.the(res), p1 => _apply(g, rules, race_adapter, e, ctx, p1))
+			d = vehicles.drive_of(g, e)
+			if d==none {
+				continue
+			}
+			driving.stepped(driving.clone_tick(ctx), e, pairs.the(d), pairs.the(res))
+			// telemetry (brakes, skids, suspension) for the host's view / tools
+		}
+		driving.placed(g, driving.clone_tick(ctx), e, pairs.the(d))
+		d = vehicles.drive_of(g, e)
+		if d!=none&&pairs.the(d).driver.index!=4294967295 {
+			let o = pools.row(g.vehicle_occupant, pairs.the(d).driver)
+			if o>=0 {
+				vehicle_step.pose(g, o, e, pairs.the(d))
+			}
+		}
+	}
+}
+
+// A binding consists only of static systems and references borrowed for this
+// tick. No callbacks are stored on a vehicle or in the simulation. Earlier
+// sweeps must publish damage and displacement before later cars are sampled.
+// SIMD: exempt — ordered input selection and collision event dispatch.
+// GPU-TWIN: exempt — host dispatch only, the controller solver is unchanged.
+fn own_pedals(g: game.Game, ctx: driving.Tick, e: pools.Entity, d: vehicles.VehicleDrive) -> vehicle_controllers.VehicleInput {
+	let in_ = vehicle_controllers.new_vehicle_input()
+	if !(d.driver.index!=4294967295) {
+		// nobody at the wheel: a host bot (traffic), the autopilot, else parked
+		if driving.bot_pedals(g, driving.clone_tick(ctx), e, d, in_) {
+			return in_
+		}
+		if d.autopilot {
+			return vehicle_controllers.clone_vehicle_input(d.pilot)
+		}
+		return driving.parked(driving.clone_tick(ctx), e, d)
+	}
+	if driving.driver_pedals(g, driving.clone_tick(ctx), e, d, in_) {
+		return in_
+	}
+	return driving.parked(driving.clone_tick(ctx), e, d)
+}
+
+fn pedals(g: game.Game, me: vehicle_race.VehicleRace, ctx: driving.Tick, tick: long) -> pools.Pool[vehicles.VehicleFrame] {
+	let out = pools.pool(() => vehicles.new_vehicle_frame())
+	var rs = vehicle_race.vehicle_race_state(g)
+	if rs==none||len(pairs.the(rs).racers)==0 {
+		return out
+	}
+	let drivers: [race_session.RaceDriver] = []
+	for i in 0..len(pairs.the(rs).racers) {
+		let d = vehicles.drive_of(g, pairs.the(rs).racers[i])
+		if d!=none {
+			push(drivers, race_session.RaceDriver { racer: i+1, position: pairs.the(d).controller.position, velocity: pairs.the(d).controller.velocity, yaw: pairs.the(d).controller.yaw, input: driving.pedals(g, driving.clone_tick(ctx), i, pairs.the(rs).racers[i], pairs.the(d)) })
+		}
+	}
+	rs = vehicle_race.vehicle_race_state(g)
+	let in_: [race_session.RaceSessionInput]? = race_session.race_session_inputs(me.config, me.line!=none ? pairs.the(me.line) : none, pairs.the(rs).session, tick, drivers)
+	if in_!=none {
+		for x in pairs.the(in_) {
+			let frame = vehicles.new_vehicle_frame()
+			frame.input = x.input
+			pools.place(out, pairs.the(rs).racers[int(x.racer-1)], frame)
+		}
+	}
+	return out
+}
+
+fn start(g: game.Game, me: vehicle_race.VehicleRace, ctx: driving.Tick, drive: vehicles.DriveRules, cars: [pools.Entity], tick: long) -> bool {
+	var rs = vehicle_race.vehicle_race_state(g)
+	if rs==none {
+		return false
+	}
+	pairs.the(rs).started = true
+	var n = min(len(cars), race_course.RACE_MAX_RACERS)
+	if me.map_grid {
+		n = min(n, len(me.course.grid))
+	}
+	let racers: [race_session.RaceSessionRacer] = []
+	for i in 0..n {
+		var d = vehicles.drive_of(g, cars[i])
+		if d==none||vehicle_rules.type_(drive, pairs.the(d).type_)==none {
+			continue
+		}
+		if me.map_grid {
+			driving.place_on_grid(g, driving.clone_tick(ctx), i, cars[i], pairs.the(d), me.course.grid[i])
+			d = vehicles.drive_of(g, cars[i])
+		}
+		push(pairs.the(rs).grid, race_course.RaceGridSlot { position: pairs.the(d).controller.position, yaw: pairs.the(d).controller.yaw })
+		let bot = driving.seat(g, driving.clone_tick(ctx), i, cars[i], pairs.the(d))
+		d = vehicles.drive_of(g, cars[i])
+		rs = vehicle_race.vehicle_race_state(g)
+		pairs.the(d).locked = true
+		push(pairs.the(rs).racers, cars[i])
+		push(racers, race_session.RaceSessionRacer { id: len(pairs.the(rs).racers), bot: bot })
+	}
+	let c = race_course.clone_race_course(me.course)
+	c.grid = clones.clone_list_race_grid_slot(pairs.the(rs).grid)
+	let session: race_session.RaceSessionState? = race_session.make_race_session(c, me.config, racers, me.line!=none ? pairs.the(me.line) : none, tick)
+	if session==none {
+		pairs.clear(pairs.the(rs).racers)
+		pairs.clear(pairs.the(rs).grid)
+		return false
+	}
+	pairs.the(rs).session = pairs.the(session)
+	return true
+}

@@ -14,6 +14,7 @@
 #include "GameDocuments.h"
 #include "GenOps.h"
 #include "GameWizard.h"
+#include "MaterialOps.h"
 #include "GeometryOps.h"
 #include "GroundOps.h"
 #include "HeatOps.h"
@@ -189,6 +190,7 @@ Json find(Workspace& ws, const std::string& what, Json with, const Json& params)
     if (auto answer = languageAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = modelAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = modelPartAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = materialAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = wizardAnswer(ws, what, with)) return *std::move(answer);
 #ifdef NEMI_MOTION_DIRECTOR
     if (auto answer = motionAnswer(ws, what, with)) return *std::move(answer);

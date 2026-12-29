@@ -1,0 +1,70 @@
+const ANY = 1
+const STRUCTURE = 16
+const BUILT = 2
+const UNITS = 4
+const KEY = 8
+const DEPLOYER = 32
+
+struct MatchWave {
+	tick: long
+	every: long
+	repeats: int
+	done: int
+	first: int
+	last: int
+}
+
+struct WaveGroup {
+	kind: int
+	count_: int
+}
+
+struct MatchRules {
+	limit: long
+	mode: int
+	key_loses: int
+	any_key: int
+	has_territory: int
+	by_team: int
+	wave_team: int
+}
+
+struct MatchSide {
+	land: long
+	slot: int
+	team: int
+	alive: int
+	waves: int
+	has_tickets: int
+	owns: int
+}
+
+fn clone_match_side(x: MatchSide) -> MatchSide = MatchSide { land: x.land, slot: x.slot, team: x.team, alive: x.alive, waves: x.waves, has_tickets: x.has_tickets, owns: x.owns }
+
+fn become_match_side(x, from: MatchSide) {
+	x.land = from.land
+	x.slot = from.slot
+	x.team = from.team
+	x.alive = from.alive
+	x.waves = from.waves
+	x.has_tickets = from.has_tickets
+	x.owns = from.owns
+}
+
+fn new_match_rules() -> MatchRules {
+	return MatchRules {
+		limit: 0,
+		mode: 0,
+		key_loses: 0,
+		any_key: 0,
+		has_territory: 0,
+		by_team: 0,
+		wave_team: 0
+	}
+}
+
+struct WaveStep {
+	count_: long
+	wave: int
+	kind: int
+}

@@ -1,0 +1,2379 @@
+use game/clones
+use game/composite_planner
+use game/construction_grid
+use game/cube_sphere
+use game/dense_buckets
+use game/diagnostics
+use game/fixed
+use game/flow_field
+use game/game
+use game/grid_line_of_sight
+use game/map_cells
+use game/map_grid_sphere
+use game/map_hpa
+use game/map_ways
+use game/nav_mesh
+use game/num
+use game/outside
+use game/pairs
+use game/path_request_queue
+use game/pools
+use game/search_frontier
+use game/surface
+use game/texts
+use game/vec
+use game/worker_pool
+
+const CELL_GROUND = 1
+const CELL_WATER = 2
+const CELL_ROAD = 32
+const CELL_ROCK = 16
+const PATH_GRID = 0
+const PATH_HYBRID = 2
+const MAZE = 1
+const OPEN = 0
+const INF: long = map_ways.MAP_NEVER
+const CELL_NO_BUILD = 4
+const CELL_RAMP = 8
+
+struct MapGrid {
+	w: int
+	h: int
+	surf: surface.Surface?
+	planet_sea_radii: [num.Num]
+	flags: [u8]
+	level: [i8]
+	height: [i16]
+	corner: [i16]
+	hf: bool
+	slope: [u16]
+	slope_limit: [u16]
+	sand_limit: int
+	build_limit: int
+	blocked: [u16]
+	creep: [u8]
+	field_res: [i16]
+	field_amt: [num.Num]
+	region: [i16]
+	dig: [u8]
+	dig_hp: [num.Num]
+	dig_mark: [u8]
+	territory: [u8]
+	wall: [u8]
+	air_solid: bool
+	room: [i16]
+	foundation: [u8]
+	clearance: [u8]
+	clearance_dirty: bool
+	soft: [u8]
+	soft_cells: [int]
+	hpa_min_cells: int
+	hpa_stats: [int]
+	path_mode: int
+	hybrid_maze_ratio: num.Num
+	nav_stats: [int]
+	flow_budget_bytes: int
+	blocked_goal_nearest: bool
+	flow_max_fields: int
+	clock_ns: (fn() -> long)?
+	path_ns: long
+	sphere_hpa_min_cells: int
+	path_telemetry_enabled: bool
+	path_telemetry: MapPathTelemetry
+	flat_tiles: map_ways.MapTiles
+	flat_w: int
+	flat_h: int
+	sphere_tiles: map_ways.MapTiles?
+	hpa: [TileDoors]
+	flows: [FlowField]
+	flow_stamp: long
+	flow_cluster_stamp: [u32]
+	nav: [NavLayer]
+	hybrid_no_route: bool
+	hybrid: [HybridLayer]
+	step_masks: [StepMaskCache]
+	step_mask_key: StepMaskKey
+	path_requests: path_request_queue.PathRequestQueue2
+	path_epoch: long
+	search: PathSearch
+}
+
+struct SpatialHash {
+	cell: int
+	w: int
+	h: int
+	buckets: [[pools.Entity]]
+	used: [int]
+	surf: surface.Surface?
+}
+
+struct GridNavSource {
+	g_: MapGrid
+	layer: int
+}
+
+struct MapPathJob {
+	from: vec.V3
+	to: vec.V3
+	layer: int
+	max_nodes: int
+	clear: int
+	soft: bool
+	sx: int
+	sy: int
+	gx: int
+	gy: int
+	path_clear: int
+	end_a: int
+	end_b: int
+	goal_ok: bool
+	path_soft: bool
+	aside: bool
+	stage: Stage
+	route: int
+	route_hpa: bool
+	hpa: int
+	steps: [u8]
+	open: [u8]
+	own_rows: map_ways.MapRows
+	rows: map_ways.MapRows?
+	q: map_ways.MapSearch
+	out: [vec.V3]
+	found: bool
+}
+
+struct RoadGraph {
+	nodes: [pools.Entity]
+	adj: [[u16]]
+}
+
+struct PathSearch {
+	clear: int
+	end_a: int
+	end_b: int
+	soft: bool
+	steps: [u8]
+	open: [u8]
+	cells: map_ways.MapRows
+}
+
+enum Stage { Cells, Route, Sphere }
+
+fn ordinal_stage(x: Stage) -> int {
+	return match x {
+		Cells => 0
+		Route => 1
+		Sphere => 2
+	}
+}
+
+fn stage_of(n: int) -> Stage {
+	if n==1 { return Stage.Route }
+	if n==2 { return Stage.Sphere }
+	return Stage.Cells
+}
+
+struct HybridLayer {
+	layer: int
+	clear: int
+	legs: composite_planner.CompositeLegCache
+}
+
+struct StepMaskKey {
+	epoch: long
+	w: int
+	h: int
+	hf: bool
+	air_solid: bool
+	valid: bool
+	topo: int
+}
+
+struct StepMaskCache {
+	layer: int
+	slope_limit: int
+	dx0: int
+	dy0: int
+	dx1: int
+	dy1: int
+	dirty_cells: [int]
+	full: bool
+	pass: [u8]
+	ramp: [u8]
+	mask: [u8]
+}
+
+struct Steps {
+	steps: [u8]
+	open: [u8]
+}
+
+struct NavLayer {
+	layer: int
+	mesh: nav_mesh.Mesh
+}
+
+struct FlowField {
+	goal: int
+	radius: int
+	layer: int
+	clear: int
+	hier: bool
+	stamp: long
+	last_use: long
+	refs: int
+	seeds: [int]
+	built: bool
+	value_: [u32]
+	dir: [i8]
+	started: bool
+	doors: map_ways.MapField
+	block_of: [int]
+	block_val: [[u32]]
+	block_dir: [[i8]]
+	block_seed_hash: [u64]
+	block_stamp: [u32]
+	block_built: [u32]
+}
+
+struct MapPathWorkCounter {
+	calls: u64
+	items: u64
+	last_ns: u64
+	total_ns: u64
+}
+
+struct TileDoors {
+	layer: int
+	doors: map_ways.MapDoors
+}
+
+struct MapPathTelemetry {
+	cell_invalidations: u64
+	flat_hpa: MapPathWorkCounter
+	flow_full: MapPathWorkCounter
+	flow_cluster: MapPathWorkCounter
+	recent_cell_ids: [int]
+	last_hpa_cluster_ids: [int]
+	last_hpa_layer: int
+}
+
+struct MapPathKey {
+	from: [long]
+	to: [long]
+	max_nodes: int
+	layer: int
+	clearance: int
+	soft: int
+}
+
+fn new_flow_field() -> FlowField {
+	return FlowField {
+		goal: -1,
+		radius: 0,
+		layer: 0,
+		clear: 0,
+		hier: false,
+		stamp: 0,
+		last_use: 0,
+		refs: 0,
+		seeds: [],
+		built: false,
+		value_: [],
+		dir: [],
+		started: false,
+		doors: map_ways.new_map_field(),
+		block_of: [],
+		block_val: [],
+		block_dir: [],
+		block_seed_hash: [],
+		block_stamp: [],
+		block_built: []
+	}
+}
+
+fn new_step_mask_key() -> StepMaskKey {
+	return StepMaskKey {
+		epoch: 0,
+		w: 0,
+		h: 0,
+		hf: false,
+		air_solid: false,
+		valid: false,
+		topo: 0
+	}
+}
+
+fn new_grid_nav_source() -> GridNavSource {
+	return GridNavSource {
+		g_: new_map_grid(),
+		layer: 0
+	}
+}
+
+fn new_step_mask_cache() -> StepMaskCache {
+	return StepMaskCache {
+		layer: 0,
+		slope_limit: 0,
+		dx0: 0,
+		dy0: 0,
+		dx1: -1,
+		dy1: -1,
+		dirty_cells: [],
+		full: false,
+		pass: [],
+		ramp: [],
+		mask: []
+	}
+}
+
+fn new_path_search() -> PathSearch {
+	return PathSearch {
+		clear: 0,
+		end_a: -1,
+		end_b: -1,
+		soft: false,
+		steps: [],
+		open: [],
+		cells: map_ways.new_map_rows()
+	}
+}
+
+fn new_map_path_job() -> MapPathJob {
+	return MapPathJob {
+		from: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		to: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		layer: 0,
+		max_nodes: 40000,
+		clear: 0,
+		soft: false,
+		sx: 0,
+		sy: 0,
+		gx: 0,
+		gy: 0,
+		path_clear: 0,
+		end_a: -1,
+		end_b: -1,
+		goal_ok: false,
+		path_soft: false,
+		aside: false,
+		stage: Stage.Cells,
+		route: -1,
+		route_hpa: false,
+		hpa: -1,
+		steps: [],
+		open: [],
+		own_rows: map_ways.new_map_rows(),
+		rows: none,
+		q: map_ways.new_map_search(),
+		out: [],
+		found: false
+	}
+}
+
+fn clone_step_mask_key(x: StepMaskKey) -> StepMaskKey = StepMaskKey { epoch: x.epoch, w: x.w, h: x.h, hf: x.hf, air_solid: x.air_solid, valid: x.valid, topo: x.topo }
+
+fn become_step_mask_key(x, from: StepMaskKey) {
+	x.epoch = from.epoch
+	x.w = from.w
+	x.h = from.h
+	x.hf = from.hf
+	x.air_solid = from.air_solid
+	x.valid = from.valid
+	x.topo = from.topo
+}
+
+fn new_road_graph() -> RoadGraph {
+	return RoadGraph {
+		nodes: [],
+		adj: []
+	}
+}
+
+fn new_map_grid() -> MapGrid {
+	return MapGrid {
+		w: 0,
+		h: 0,
+		surf: none,
+		planet_sea_radii: [],
+		flags: [],
+		level: [],
+		height: [],
+		corner: [],
+		hf: false,
+		slope: [],
+		slope_limit: array(16, 0),
+		sand_limit: 0,
+		build_limit: 0,
+		blocked: [],
+		creep: [],
+		field_res: [],
+		field_amt: [],
+		region: [],
+		dig: [],
+		dig_hp: [],
+		dig_mark: [],
+		territory: [],
+		wall: [],
+		air_solid: false,
+		room: [],
+		foundation: [],
+		clearance: [],
+		clearance_dirty: true,
+		soft: [],
+		soft_cells: [],
+		hpa_min_cells: 256*256,
+		hpa_stats: array(2, 0),
+		path_mode: PATH_GRID,
+		hybrid_maze_ratio: num.ratio(15, 100),
+		nav_stats: array(2, 0),
+		flow_budget_bytes: 32<<20,
+		blocked_goal_nearest: false,
+		flow_max_fields: 64,
+		clock_ns: none,
+		path_ns: 0,
+		sphere_hpa_min_cells: 256*256,
+		path_telemetry_enabled: false,
+		path_telemetry: map_path_telemetry_with(new_map_path_work_counter(), new_map_path_work_counter(), new_map_path_work_counter(), [], []),
+		flat_tiles: map_ways.new_map_tiles(),
+		flat_w: 0,
+		flat_h: 0,
+		sphere_tiles: none,
+		hpa: [],
+		flows: [],
+		flow_stamp: 1,
+		flow_cluster_stamp: [],
+		nav: [],
+		hybrid_no_route: false,
+		hybrid: [],
+		step_masks: [],
+		step_mask_key: new_step_mask_key(),
+		path_requests: path_request_queue.path_request_queue_make_path_request_queue(path_request_queue.PathQueueConfig { budget_per_tick: 4096, aging_ticks: 30, cache_entries: 256, max_active: 4 }),
+		path_epoch: 0,
+		search: new_path_search()
+	}
+}
+
+fn map_path_telemetry_with(flat_hpa: MapPathWorkCounter, flow_full: MapPathWorkCounter, flow_cluster: MapPathWorkCounter, recent_cell_ids: [int], last_hpa_cluster_ids: [int]) -> MapPathTelemetry {
+	let it = new_map_path_telemetry()
+	it.flat_hpa = flat_hpa
+	it.flow_full = flow_full
+	it.flow_cluster = flow_cluster
+	it.recent_cell_ids = recent_cell_ids
+	it.last_hpa_cluster_ids = last_hpa_cluster_ids
+	return it
+}
+
+fn new_map_path_work_counter() -> MapPathWorkCounter {
+	return MapPathWorkCounter {
+		calls: 0,
+		items: 0,
+		last_ns: 0,
+		total_ns: 0
+	}
+}
+
+fn new_map_path_telemetry() -> MapPathTelemetry {
+	return MapPathTelemetry {
+		cell_invalidations: 0,
+		flat_hpa: new_map_path_work_counter(),
+		flow_full: new_map_path_work_counter(),
+		flow_cluster: new_map_path_work_counter(),
+		recent_cell_ids: [],
+		last_hpa_cluster_ids: [],
+		last_hpa_layer: 0
+	}
+}
+
+// ---- position <-> cell on any surface (flat: cellX/cellY of p.x/p.z). Grid cell index or -1.
+fn cell_of(me: MapGrid, p: vec.V3) -> int {
+	if me.surf!=none {
+		return surface.cell_at(pairs.the(me.surf), p)
+	}
+	let x = cell_x(me, p.x)
+	let y = cell_y(me, p.z)
+	return inside(me, x, y) ? index(me, x, y) : -1
+}
+
+fn index(me: MapGrid, x: int, y: int) -> int {
+	return y*me.w+x
+}
+
+fn inside(me: MapGrid, x: int, y: int) -> bool {
+	return x>=0&&y>=0&&x<me.w&&y<me.h
+}
+
+fn cell_y(me: MapGrid, z: num.Num) -> int {
+	return int(num.floored(z))
+}
+
+fn cell_x(me: MapGrid, x: num.Num) -> int {
+	return int(num.floored(x))
+}
+
+fn level_at(me: MapGrid, x: int, y: int) -> int {
+	return inside(me, x, y) ? me.level[index(me, x, y)] : 0
+}
+
+fn cell_xy(me: MapGrid, p: vec.V3, x: [int], y: [int]) -> bool {
+	// false: outside the map (x, y still set on flat maps)
+	if me.surf==none {
+		x[0] = cell_x(me, p.x)
+		y[0] = cell_y(me, p.z)
+		return inside(me, x[0], y[0])
+	}
+	let c = surface.cell_at(pairs.the(me.surf), p)
+	x[0] = c<0 ? -1 : c%me.w
+	y[0] = c<0 ? -1 : c/me.w
+	return c>=0
+}
+
+fn flow_ref(me: MapGrid, fi: int, tick: long) {
+	me.flows[fi].refs += 1
+	me.flows[fi].last_use = tick
+}
+
+fn query(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn flow_reset_refs(me: MapGrid) {
+	for f in me.flows {
+		f.refs = 0
+	}
+}
+
+fn spans(me: GridNavSource, x: int, z: int, out: [nav_mesh.Span]) {
+	if passable(me.g_, x, z, me.layer) {
+		push(out, nav_mesh.span_with(num.zero()))
+	}
+}
+
+fn passable_at(me: MapGrid, p: vec.V3, layer: int) -> bool {
+	let x: [int] = [0]
+	let y: [int] = [0]
+	cell_xy(me, p, x, y)
+	return passable(me, x[0], y[0], layer)
+}
+
+fn center_of(me: MapGrid, c: int) -> vec.V3 {
+	return me.surf!=none ? surface.cell_center(pairs.the(me.surf), c) : cell_center(me, c%me.w, c/me.w)
+}
+
+fn offset_cell(me: MapGrid, c: int, dx: int, dy: int) -> int {
+	// cell at a grid offset (across seams on spheres), -1 none
+	if c<0 {
+		return -1
+	}
+	if me.surf!=none {
+		return surface.offset(pairs.the(me.surf), c, dx, dy)
+	}
+	let x = c%me.w+dx
+	let y = c/me.w+dy
+	return inside(me, x, y) ? index(me, x, y) : -1
+}
+
+fn cell_center(me: MapGrid, x: int, y: int) -> vec.V3 {
+	if me.surf!=none {
+		return surface.cell_center(pairs.the(me.surf), index(me, x, y))
+	}
+	return vec.V3 { x: num.of(x)+num.ratio(1, 2), y: num.zero(), z: num.of(y)+num.ratio(1, 2) }
+}
+
+fn query2(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets2(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar2(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query3(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets3(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar3(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query5(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets4(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar4(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query4(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets5(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar5(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query6(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets6(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar6(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query7(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets7(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar7(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query8(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets8(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar8(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query9(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets9(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar9(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query10(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets10(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar10(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query11(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets11(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar11(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query12(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets12(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar12(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query13(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets13(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar13(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query17(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets14(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar14(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query16(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets15(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar15(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query15(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets16(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar16(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query14(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets17(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar17(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query18(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets18(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar18(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query19(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets19(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar19(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query21(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets20(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar20(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query20(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets21(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar21(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query22(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets22(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar22(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query23(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets23(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar23(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query24(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets24(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar24(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query25(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets25(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar25(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query26(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets26(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar26(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query30(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets27(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar27(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query29(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets28(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar28(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query28(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets29(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar29(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query27(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets30(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar30(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query31(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets31(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar31(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query33(me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets32(me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar32(me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query32(me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets33(me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar33(me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn mark_soft(me: MapGrid, x: int, y: int) {
+	let at = index(me, x, y)
+	if me.soft[at]==0 {
+		me.soft[at] = 1
+		push(me.soft_cells, index(me, x, y))
+	}
+}
+
+fn query34(me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets34(me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar34(me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query35(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets35(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar35(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query36(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets36(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar36(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query37(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets37(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar37(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query39(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets38(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar38(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query38(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets39(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar39(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query41(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets40(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar40(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query40(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets41(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar41(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query43(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets42(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar42(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query42(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets43(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar43(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query44(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets44(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar44(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query45(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets45(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar45(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn clear_soft(me: MapGrid) {
+	for i in me.soft_cells {
+		me.soft[i] = 0
+	}
+	pairs.clear(me.soft_cells)
+}
+
+fn query46(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets46(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar46(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn live_sea_radius(me: MapGrid, body: int) -> num.Num {
+	return body>=0&&body<len(me.planet_sea_radii) ? me.planet_sea_radii[body] : num.zero()
+}
+
+fn query47(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets47(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar47(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query48(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets48(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar48(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query49(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets49(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar49(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query50(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets50(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar50(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query51(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets51(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar51(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query52(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets52(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar52(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query53(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets53(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar53(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query54(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets54(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar54(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query55(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets55(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar55(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query56(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets56(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar56(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query58(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets57(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar57(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query57(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets58(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar58(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn invalidate_sphere_terrain(me: MapGrid) {
+	invalidate_pathing(me)
+	me.flow_stamp += 1
+	pairs.fill(me.flow_cluster_stamp, me.flow_stamp)
+}
+
+fn invalidate_pathing(me: MapGrid) {
+	path_request_queue.clear_cache(me.path_requests)
+	me.path_epoch += 1
+	me.clearance_dirty = true
+	for g_ in me.hpa {
+		pairs.fill(g_.doors.dirty, 1)
+		g_.doors.any_dirty = true
+	}
+	for n in me.nav {
+		outside.nav_mesh_mark_all_dirty(n.mesh)
+	}
+	pairs.clear(me.hybrid)
+}
+
+fn query59(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets59(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar59(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query60(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets60(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar60(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query61(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets61(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar61(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn query62(g: game.Game, me: SpatialHash, p: vec.V3, radius: num.Num, fn_: fn(pools.Entity)) {
+	if me.surf!=none {
+		let near_buckets: [int] = []
+		surface.buckets_around(pairs.the(me.surf), p, radius, near_buckets)
+		dense_buckets.query_buckets62(g, me, near_buckets, fn_)
+		return
+	}
+	dense_buckets.query_planar62(g, me, num.floored(p.x), num.floored(p.z), num.floored(radius), fn_)
+}
+
+fn _step(g: game.Game, done: [u8], dist: [num.Num], to: int, e: pairs.Pair[long, int]) -> search_frontier.SearchStep {
+	let u = e.b
+	if done[u]!=0||e.a!=num.steps(dist[u]) {
+		return search_frontier.SearchStep.Skip
+	}
+	if e.a>=(1<<46) {
+		return search_frontier.SearchStep.Stop
+	}
+	// as far as the former loop looked
+	done[u] = 1
+	return u==to ? search_frontier.SearchStep.Stop : search_frontier.SearchStep.Expand
+}
+
+fn _step_path(g: game.Game, me: RoadGraph, dist: [num.Num], prev: [int], open: search_frontier.SearchFrontier, e: pairs.Pair[long, int], unused: search_frontier.SearchFrontier) {
+	// as far as the former loop looked
+	let u = e.b
+	let tu = pools.row(g.transform, me.nodes[u])
+	if tu<0 {
+		return
+	}
+	for v in me.adj[u] {
+		let tv = pools.row(g.transform, me.nodes[v])
+		if tv<0 {
+			continue
+		}
+		let d = dist[u]+vec.length(g.transform.data[tv].pos-g.transform.data[tu].pos)
+		if d<dist[v] {
+			dist[v] = d
+			prev[v] = u
+			search_frontier.search_frontier_push(open, pairs.Pair { a: num.steps(d), b: v })
+		}
+	}
+}
+
+fn path(g: game.Game, me: RoadGraph, from: int, to: int) -> [u16] {
+	let out: [u16] = []
+	let n = len(me.nodes)
+	if from<0||to<0||from>=n||to>=n {
+		return out
+	}
+	let dist = array(n, num.of(1<<30))
+	let prev = array(n, -1)
+	let done: [u8] = array(n, 0)
+	dist[from] = num.zero()
+	// SPATIUM best-first search: settles nodes in (distance, index) order, as the former selection loop did.
+	let open = search_frontier.new_search_frontier()
+	search_frontier.search_frontier_push(open, pairs.Pair { a: 0, b: from })
+	search_frontier.run_best_first_search(g, open, p1 => _step(g, done, dist, to, p1), (p1, p2) => _step_path(g, me, dist, prev, open, p1, p2))
+	// as far as the former loop looked
+	if prev[to]<0&&from!=to {
+		return out
+	}
+	var c = to
+	while c!=from {
+		push(out, c)
+		c = prev[c]
+	}
+	reverse(out)
+	return out
+}
+
+fn node_of(me: RoadGraph, e: pools.Entity) -> int {
+	for i in 0..len(me.nodes) {
+		if me.nodes[i]==e {
+			return i
+		}
+	}
+	return -1
+}
+
+// string pulling: keep only cells needed for line of sight (end cells / clearance / soft of the search set)
+fn finish_path(me: MapGrid, s: PathSearch, j: MapPathJob, cells: [int], found: bool) {
+	let window = big_map(me) ? 48 : len(cells)
+	// bounded look-ahead keeps long paths O(n)
+	let pts = outside.map_ways_map_pull(land(me, s.steps, s.open, -1), walker(me, s), cells, window)
+	let out = j.out
+	for k in 0..len(pts) {
+		let last = k+1==len(pts)
+		if last&&found&&j.goal_ok {
+			push(out, j.to)
+		} else {
+			push(out, cell_center(me, pts[k]%me.w, pts[k]/me.w))
+		}
+	}
+	if len(out)==0 {
+		push(out, found&&j.goal_ok ? j.to : cell_center(me, j.sx, j.sy))
+	}
+	j.found = found&&!j.aside
+}
+
+fn big_map(me: MapGrid) -> bool {
+	return me.surf==none&&me.w*me.h>=me.hpa_min_cells
+}
+
+fn use_rules(s: PathSearch, j: MapPathJob) {
+	s.clear = j.path_clear
+	s.soft = j.path_soft
+	s.end_a = j.end_a
+	s.end_b = j.end_b
+	s.steps = j.steps
+	s.open = j.open
+}
+
+// Everything of a search that may write the grid's derived data or that is answered at once: straight lines, the
+// navigation mesh, the composite planner. True: answered.
+fn open_job(me: MapGrid, j: MapPathJob) -> bool {
+	let from = j.from
+	let to = j.to
+	let layer = j.layer
+	var clear = j.clear
+	let out = j.out
+	j.found = false
+	pairs.clear(out)
+	if me.surf!=none {
+		return map_grid_sphere.open_sphere(me, j)
+	}
+	if (layer&2)!=0&&!me.air_solid {
+		push(out, to)
+		j.found = true
+		return true
+	}
+	// air: straight line (rock-bound fliers search like walkers)
+	let sx: [int] = [cell_x(me, from.x)]
+	let sy: [int] = [cell_y(me, from.z)]
+	let gx = cell_x(me, to.x)
+	let gy = cell_y(me, to.z)
+	if !inside(me, sx[0], sy[0])||me.w==0 {
+		return true
+	}
+	if !passable(me, sx[0], sy[0], layer) {
+		nearest_passable(me, sx, sy, layer, 3)
+	}
+	if (layer&1)==0 {
+		clear = 0
+	}
+	// clearance is computed for ground cells
+	if clear>0&&me.clearance_dirty {
+		update_clearance(me)
+	}
+	j.sx = sx[0]
+	j.sy = sy[0]
+	j.gx = gx
+	j.gy = gy
+	j.path_clear = clear
+	j.path_soft = j.soft&&len(me.soft)==len(me.flags)
+	j.end_a = index(me, sx[0], sy[0])
+	j.end_b = inside(me, gx, gy) ? index(me, gx, gy) : -1
+	if true {
+		let t = steps_for(me, layer)
+		j.steps = t.steps
+		j.open = t.open
+	}
+	j.goal_ok = passable(me, gx, gy, layer)
+	if !j.goal_ok&&me.blocked_goal_nearest&&inside(me, gx, gy) {
+		// goal inside a structure / obstacle (attacking a building, walking up to it): aim at the free cell around
+		// it nearest to the start instead of letting A* search the whole reachable area for the closest cell.
+		// Opt-in (rules / map movement.blockedGoals: "nearest"): the classic search picks other cells.
+		var best = -1
+		var best_d = 2147483647
+		var r = 1
+		while r<=6&&best<0 {
+			for dy in -r..r+1 {
+				for dx in -r..r+1 {
+					if abs(dx)!=r&&abs(dy)!=r {
+						continue
+					}
+					let x = gx+dx
+					let y = gy+dy
+					if !passable(me, x, y, layer) {
+						continue
+					}
+					let ddx = abs(x-sx[0])
+					let ddy = abs(y-sy[0])
+					let d = 10*(ddx+ddy)-6*min(ddx, ddy)
+					if d<best_d {
+						best_d = d
+						best = index(me, x, y)
+					}
+				}
+			}
+			r += 1
+		}
+		if best>=0 {
+			j.to = cell_center(me, best%me.w, best/me.w)
+			j.aside = true
+			// as before: the goal itself is not reachable
+			let answered = open_job(me, j)
+			j.found = false
+			return answered
+		}
+	}
+	if sx[0]==gx&&sy[0]==gy {
+		push(out, to)
+		j.found = true
+		return true
+	}
+	use_rules(me.search, j)
+	if j.goal_ok&&sees(me, me.search, j.end_a, j.end_b) {
+		push(out, to)
+		j.found = true
+		return true
+	}
+	// navigation mesh (opt-in): any-angle path through merged rectangles; what it can't answer goes to the grid search
+	me.hybrid_no_route = false
+	if me.path_mode!=PATH_GRID&&j.goal_ok&&!j.path_soft {
+		let ok_ = me.path_mode==PATH_HYBRID ? hybrid_path(me, me.search, from, to, sx[0], sy[0], gx, gy, layer, j.max_nodes, clear, out) : map_grid_nav_path(me, from, to, sx[0], sy[0], layer, j.max_nodes, clear, out)
+		if ok_ {
+			me.nav_stats[0] += 1
+			j.found = true
+			return true
+		}
+		me.nav_stats[1] += 1
+		pairs.clear(out)
+	}
+	// long trips on big maps: HPA* route refined with A* (plain A* would run out of nodes)
+	j.stage = Stage.Cells
+	if big_map(me)&&j.goal_ok&&!me.hybrid_no_route&&max(abs(gx-sx[0]), abs(gy-sy[0]))>2*map_ways.MAP_TILE {
+		map_hpa.refresh_tiles(me, map_hpa.tiles_for(me, layer))
+		j.stage = Stage.Route
+	}
+	return false
+}
+
+fn _grid_leg(s: PathSearch, me: MapGrid, k: int, a: vec.V2, b: vec.V2, leg: composite_planner.CompositeLeg) -> bool {
+	// legs are cached: they must not depend on this query's own end cells
+	let ea = s.end_a
+	let eb = s.end_b
+	s.end_b = -1
+	s.end_a = s.end_b
+	let seg: [int] = []
+	let ok_ = cell_way(me, s, index(me, cell_x(me, a.x), cell_y(me, a.y)), index(me, cell_x(me, b.x), cell_y(me, b.y)), 4*k*k, seg)
+	s.end_a = ea
+	s.end_b = eb
+	if !ok_||len(seg)==0 {
+		return false
+	}
+	pairs.assign(leg.points, 1, a)
+	var j = 1
+	while j+1<len(seg) {
+		let c = cell_center(me, seg[j]%me.w, seg[j]/me.w)
+		push(leg.points, vec.ground(c))
+		j += 1
+	}
+	push(leg.points, b)
+	return true
+}
+
+fn _solve(s: PathSearch, me: MapGrid, k: int, m: nav_mesh.Mesh, q: nav_mesh.Query, kind: long, a: vec.V2, b: vec.V2, unused: long, leg: composite_planner.CompositeLeg) -> bool {
+	if kind==MAZE {
+		return _grid_leg(s, me, k, a, b, leg)
+	}
+	let pts: [vec.V3] = []
+	if outside.nav_mesh_find_path(m, vec.V3 { x: a.x, y: num.zero(), z: a.y }, vec.V3 { x: b.x, y: num.zero(), z: b.y }, q, pts, none, none)&&len(pts)>0 {
+		pairs.assign(leg.points, 1, a)
+		var j = 1
+		while j+1<len(pts) {
+			push(leg.points, vec.ground(pts[j]))
+			j += 1
+		}
+		push(leg.points, b)
+		return true
+	}
+	return _grid_leg(s, me, k, a, b, leg)
+}
+
+fn _cluster_of(me: MapGrid, cell: int) -> long {
+	return map_ways.tile_of(map_hpa.map_grid_tiles(me), me.w, cell)
+}
+
+fn _step_hybrid_path(me: MapGrid, p: vec.V2) -> long {
+	let x = cell_x(me, p.x)
+	let y = cell_y(me, p.y)
+	return inside(me, x, y) ? _cluster_of(me, index(me, x, y)) : composite_planner.COMPOSITE_NONE
+}
+
+// Hybrid (deprecated name): the NAV composite planner over the HPA* clusters. Each cluster is a region: open clusters
+// answer legs with the navigation mesh (grid A* when the mesh can't), maze clusters with grid A*. Regions are joined at
+// the HPA* border entrances (shared with flow fields); legs between entrances are cached per (layer, clearance) and
+// dropped for clusters the HPA* refresh rebuilds and their neighbours. The joined route is string-pulled with the grid
+// line test (look-ahead 48). No route on the abstract graph = unreachable: the grid search then only finds the
+// closest reachable cell.
+fn hybrid_path(me: MapGrid, s: PathSearch, from: vec.V3, to: vec.V3, sx: int, sy: int, gx: int, gy: int, layer: int, max_nodes: int, clear: int, out: [vec.V3]) -> bool {
+	let m = nav_for(me, layer)
+	let t = map_hpa.tiles_for(me, layer)
+	let g_ = t.doors
+	let k = map_ways.MAP_TILE
+	let cw = (me.w+k-1)/k
+	let ch = (me.h+k-1)/k
+	let was_dirty = g_.dirty[..]
+	let any_dirty = g_.any_dirty
+	map_hpa.refresh_tiles(me, t)
+	var h: HybridLayer? = none
+	for l in me.hybrid {
+		if l.layer==layer&&l.clear==clear {
+			h = l
+		}
+	}
+	if h==none {
+		push(me.hybrid, HybridLayer { layer: layer, clear: clear, legs: composite_planner.new_composite_leg_cache() })
+		h = me.hybrid[len(me.hybrid)-1]
+	} else if any_dirty {
+		for c in 0..cw*ch {
+			if was_dirty[c]==0 {
+				continue
+			}
+			let cx = c%cw
+			let cy = c/cw
+			for dy in -1..1+1 {
+				for dx in -1..1+1 {
+					if cx+dx>=0&&cy+dy>=0&&cx+dx<cw&&cy+dy<ch {
+						composite_planner.mark_dirty(pairs.the(h).legs, (cy+dy)*cw+cx+dx)
+					}
+				}
+			}
+		}
+	}
+	let q = nav_mesh.new_query()
+	q.margin = num.times(num.ratio(1, 2), 1+clear)
+	q.y_tolerance = num.of(1<<20)
+	q.max_visits = k*k
+	// a leg stays in (or next to) one cluster
+	// legs are cached: they must not depend on this query's own end cells
+	let regions: [u32] = array(cw*ch, 0)
+	for c in 0..cw*ch {
+		regions[c] = outside.nav_mesh_coarse_at(m, c%cw*k, c/cw*k) ? MAZE : OPEN
+	}
+	let ts: [composite_planner.CompositeTransition] = []
+	for c in 0..cw*ch {
+		for side in [1, me.w] {
+			// the steps to the right, then those down
+			for i in 0..map_ways.count_(g_, c) {
+				for n in 0..4 {
+					let a = map_ways.cell(g_, c, i)
+					let b = a+side
+					if map_ways.beyond(g_, c, i, n)==b {
+						push(ts, composite_planner.CompositeTransition { region_a: _cluster_of(me, a), region_b: _cluster_of(me, b), a: vec.ground(cell_center(me, a%me.w, a/me.w)), b: vec.ground(cell_center(me, b%me.w, b/me.w)), cost: 0 })
+					}
+				}
+			}
+		}
+	}
+	let planner = composite_planner.new_composite_planner()
+	composite_planner.use_cache(planner, pairs.the(h).legs)
+	composite_planner.composite_planner_build(planner, regions, p1 => _step_hybrid_path(me, p1), (p1, p2, p3, p4, p5) => _solve(s, me, k, m, q, p1, p2, p3, p4, p5), ts, [])
+	let cq = composite_planner.new_composite_query()
+	cq.leg_budget = 4*k*k
+	cq.max_visits = 1<<20
+	cq.line_of_sight = (a, b) => sees(me, s, index(me, cell_x(me, a.x), cell_y(me, a.y)), index(me, cell_x(me, b.x), cell_y(me, b.y)))
+	let a3 = cell_x(me, from.x)==sx&&cell_y(me, from.z)==sy ? from : cell_center(me, sx, sy)
+	let path2 = composite_planner.find_path(planner, vec.ground(a3), vec.ground(to), cq)
+	if !path2.reached {
+		me.hybrid_no_route = path2.abstract_unreachable
+		return false
+	}
+	for j in 1..len(path2.points) {
+		push(out, j+1==len(path2.points) ? to : vec.V3 { x: path2.points[j].x, y: num.zero(), z: path2.points[j].y })
+	}
+	if len(out)==0 {
+		push(out, to)
+	}
+	return true
+}
+
+fn map_grid_nav_path(me: MapGrid, from: vec.V3, to: vec.V3, sx: int, sy: int, layer: int, max_nodes: int, clear: int, out: [vec.V3]) -> bool {
+	let m = nav_for(me, layer)
+	let q = nav_mesh.new_query()
+	q.margin = num.times(num.ratio(1, 2), 1+clear)
+	// keep bodies off wall corners (cells of clearance)
+	q.y_tolerance = num.of(1<<20)
+	// one surface per cell: heights don't matter
+	q.max_visits = max(max_nodes, 1)
+	var a = cell_x(me, from.x)==sx&&cell_y(me, from.z)==sy ? from : cell_center(me, sx, sy)
+	// start moved off a blocked cell
+	a.y = num.zero()
+	var b = to
+	b.y = num.zero()
+	let pts: [vec.V3] = []
+	if !outside.nav_mesh_find_path(m, a, b, q, pts, none, none) {
+		return false
+	}
+	var i = 1
+	while i+1<len(pts) {
+		push(out, vec.V3 { x: pts[i].x, y: num.zero(), z: pts[i].z })
+		i += 1
+	}
+	push(out, to)
+	return true
+}
+
+fn steps_for(me: MapGrid, layer: int) -> Steps {
+	let n = me.w*me.h
+	let key = StepMaskKey { epoch: me.path_epoch, w: me.w, h: me.h, hf: me.hf, air_solid: me.air_solid, valid: true, topo: me.surf!=none ? (pairs.the(me.surf).tab!=none ? 1 : 0) : 0 }
+	if !clones.same_step_mask_key(key, me.step_mask_key) {
+		pairs.clear(me.step_masks)
+		me.step_mask_key = clone_step_mask_key(key)
+	}
+	let limit = slope_limit_for(me, layer)
+	var c: StepMaskCache? = none
+	for e in me.step_masks {
+		if e.layer==layer&&e.slope_limit==limit {
+			c = e
+			break
+		}
+	}
+	if c==none {
+		push(me.step_masks, new_step_mask_cache())
+		c = me.step_masks[len(me.step_masks)-1]
+		pairs.the(c).layer = layer
+		pairs.the(c).slope_limit = limit
+		pairs.the(c).full = true
+		pairs.the(c).dx1 = me.w-1
+		pairs.the(c).dy1 = me.h-1
+		pairs.assign(pairs.the(c).pass, n, 0)
+		pairs.assign(pairs.the(c).ramp, n, 0)
+		pairs.assign(pairs.the(c).mask, n, 0)
+	}
+	let who = map_cells.MapWalker { body: layer, steep: limit, rock: me.air_solid }
+	let ground = map_ways.MapGround { width: me.w, height: me.h, beside: [], open: pairs.the(c).pass, ramp: pairs.the(c).ramp, level: me.level, by_level: (layer&2)==0&&!me.hf }
+	if me.surf!=none {
+		ground.beside = pairs.the(pairs.the(me.surf).tab).nb
+		outside.map_cells_map_look(cells(me), map_cells.clone_map_walker(who), [0, 0, me.w-1, pairs.the(c).full ? me.h-1 : -1], pairs.the(c).dirty_cells, pairs.the(c).pass, pairs.the(c).ramp)
+		if pairs.the(c).full||len(pairs.the(c).dirty_cells)>0 {
+			outside.map_ways_map_round_steps(ground, pairs.the(c).dirty_cells, pairs.the(c).mask)
+		}
+		pairs.the(c).full = false
+		pairs.clear(pairs.the(c).dirty_cells)
+	} else if pairs.the(c).dx0<=pairs.the(c).dx1 {
+		outside.map_cells_map_look(cells(me), map_cells.clone_map_walker(who), [max(pairs.the(c).dx0, 0), max(pairs.the(c).dy0, 0), min(me.w-1, pairs.the(c).dx1), min(me.h-1, pairs.the(c).dy1)], [], pairs.the(c).pass, pairs.the(c).ramp)
+		outside.map_ways_map_steps(ground, [pairs.the(c).dx0, pairs.the(c).dy0, pairs.the(c).dx1, pairs.the(c).dy1], pairs.the(c).mask)
+		pairs.the(c).dx0 = 0
+		pairs.the(c).dx1 = -1
+	}
+	return Steps { steps: pairs.the(c).mask, open: pairs.the(c).pass }
+}
+
+fn slope_limit_for(me: MapGrid, layer: int) -> int {
+	let cls = layer>>4
+	return cls!=0 ? me.slope_limit[cls] : ((layer&8)!=0 ? me.sand_limit : me.slope_limit[0])
+}
+
+fn nav_for(me: MapGrid, layer: int) -> nav_mesh.Mesh {
+	var n: NavLayer? = none
+	for l in me.nav {
+		if l.layer==layer {
+			n = l
+		}
+	}
+	let src = make_grid_nav_source(me, layer)
+	if n==none {
+		push(me.nav, NavLayer { layer: layer, mesh: nav_mesh.new_mesh() })
+		n = me.nav[len(me.nav)-1]
+		let c = nav_mesh.new_config()
+		c.width = me.w
+		c.depth = me.h
+		c.tile = me.path_mode==PATH_HYBRID ? map_ways.MAP_TILE : 32
+		// hybrid: tiles = HPA* clusters
+		if me.path_mode==PATH_HYBRID {
+			c.max_rect_ratio = me.hybrid_maze_ratio
+		}
+		outside.nav_mesh_build(pairs.the(n).mesh, src, c, [])
+	} else if outside.nav_mesh_dirty(pairs.the(n).mesh) {
+		outside.nav_mesh_refresh(pairs.the(n).mesh, src, [])
+	}
+	return pairs.the(n).mesh
+}
+
+fn make_grid_nav_source(grid: MapGrid, l: int) -> GridNavSource {
+	let me = new_grid_nav_source()
+	me.g_ = grid
+	me.layer = l
+	return me
+}
+
+fn step_ok(me: MapGrid, cx: int, cy: int, nx: int, ny: int, layer: int) -> bool {
+	// one 8-neighbour move, no corner cutting
+	if !can_step(me, cx, cy, nx, ny, layer) {
+		return false
+	}
+	if nx==cx||ny==cy {
+		return true
+	}
+	return can_step(me, cx, cy, nx, cy, layer)&&can_step(me, cx, cy, cx, ny, layer)&&can_step(me, nx, cy, nx, ny, layer)&&can_step(me, cx, ny, nx, ny, layer)
+}
+
+fn _add(a: u64, b: u64) -> int {
+	return int(a+min(u64(9223372036854775807)-a, b))
+}
+
+fn record_path_work(me: MapGrid, work: MapPathWorkCounter, items: int, start: long) {
+	if !me.path_telemetry_enabled {
+		return
+	}
+	work.calls = u64(_add(work.calls, 1))
+	work.items = u64(_add(work.items, u64(items)))
+	work.last_ns = u64(max(0-start, 0))
+	work.total_ns = u64(_add(work.total_ns, work.last_ns))
+}
+
+fn path_work_start(me: MapGrid) -> long {
+	return me.path_telemetry_enabled ? 0 : 0
+}
+
+fn map_grid_land(me: MapGrid, layer: int, body: int) -> map_ways.MapLand {
+	let s = steps_for(me, layer)
+	return land(me, s.steps, s.open, body)
+}
+
+fn flow_tile_of(me: MapGrid, cell: int) -> int {
+	return cell<0||me.surf!=none&&me.sphere_tiles==none ? -1 : map_ways.tile_of(map_hpa.map_grid_tiles(me), me.w, cell)
+}
+
+fn flow_tile_count(me: MapGrid) -> int {
+	return me.surf!=none ? (me.sphere_tiles!=none ? map_ways.map_tiles_count(pairs.the(me.sphere_tiles)) : 0) : map_ways.map_tiles_count(map_hpa.map_grid_tiles(me))
+}
+
+fn sees(me: MapGrid, s: PathSearch, from: int, to: int) -> bool {
+	return outside.map_ways_map_sees(land(me, s.steps, s.open, me.surf!=none ? surface.body_of_cell(pairs.the(me.surf), from) : -1), walker(me, s), from, to)
+}
+
+fn cell_way(me: MapGrid, s: PathSearch, from: int, to: int, max_nodes: int, cells2: [int]) -> bool {
+	return outside.map_ways_map_way(s.cells, land(me, s.steps, s.open, -1), walker(me, s), aim_at(me, to, to%me.w, to/me.w), from, to, max_nodes, cells2)
+}
+
+fn aim_at(me: MapGrid, goal: int, gx: int, gy: int) -> map_ways.MapAim {
+	if me.surf==none {
+		return map_ways.MapAim { x: gx, y: gy, through: array(4, num.zero()) }
+	}
+	// the chord to the goal in cells, x9: cells near face corners are ~0.8 of the mean
+	let d = surface.cell_dir(pairs.the(me.surf), goal)
+	let n = cube_sphere.face_size(surface.cube_of(pairs.the(me.surf), surface.body_of_cell(pairs.the(me.surf), goal)))
+	return map_ways.MapAim { x: 0, y: 0, through: [d.x, d.y, d.z, num.of(9*4*n)/cube_sphere.fx_two_pi()] }
+}
+
+fn walker(me: MapGrid, s: PathSearch) -> map_ways.MapBody {
+	let b = map_ways.MapBody { size: s.clear, start: s.end_a, goal: s.end_b, room: [], taken: [] }
+	if s.clear>0 {
+		b.room = me.clearance
+	}
+	if s.soft {
+		b.taken = me.soft
+	}
+	return b
+}
+
+fn land(me: MapGrid, steps: [u8], open: [u8], body: int) -> map_ways.MapLand {
+	let n = me.w*me.h
+	let l = map_ways.new_map_land()
+	l.width = me.w
+	l.height = me.h
+	l.steps = steps[0..(len(steps)>0 ? n : 0)]
+	l.open = open[0..(len(open)>0 ? n : 0)]
+	if me.surf==none {
+		return l
+	}
+	l.beside = pairs.the(pairs.the(me.surf).tab).nb
+	l.middles = outside.flat_of(pairs.the(pairs.the(me.surf).tab))
+	if body>=0 {
+		l.row = pairs.the(me.surf).bodies[body].row_base
+		l.face = cube_sphere.face_size(surface.cube_of(pairs.the(me.surf), body))
+		l.edges = cube_sphere.edges(surface.cube_of(pairs.the(me.surf), body))
+	}
+	return l
+}
+
+fn step_masks_reset(me: MapGrid) {
+	pairs.clear(me.step_masks)
+	me.step_mask_key = new_step_mask_key()
+}
+
+fn nearest_passable(me: MapGrid, x: [int], y: [int], layer: int, radius: int) -> bool {
+	if passable(me, x[0], y[0], layer) {
+		return true
+	}
+	if me.surf!=none {
+		// rings across face seams
+		if !inside(me, x[0], y[0]) {
+			return false
+		}
+		let c0 = index(me, x[0], y[0])
+		for r in 1..radius+1 {
+			for dy in -r..r+1 {
+				for dx in -r..r+1 {
+					if abs(dx)!=r&&abs(dy)!=r {
+						continue
+					}
+					let c = surface.offset(pairs.the(me.surf), c0, dx, dy)
+					if c>=0&&passable(me, c%me.w, c/me.w, layer) {
+						x[0] = c%me.w
+						y[0] = c/me.w
+						return true
+					}
+				}
+			}
+		}
+		return false
+	}
+	for r in 1..radius+1 {
+		for dy in -r..r+1 {
+			for dx in -r..r+1 {
+				if abs(dx)!=r&&abs(dy)!=r {
+					continue
+				}
+				if passable(me, x[0]+dx, y[0]+dy, layer) {
+					x[0] += dx
+					y[0] += dy
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+fn line_walkable(me: MapGrid, x0: int, y0: int, x1: int, y1: int, layer: int) -> bool {
+	// Supercover-ish Bresenham (SPATIUM gridLineWalk): also test the side cells on diagonal steps so paths do not
+	// clip corners; every continuous route through a diagonal's 2x2 block must be legal (cliff corners).
+	return grid_line_of_sight.grid_line_walk(x0, y0, x1, y1, (x, y) => passable(me, x, y, layer), (unused, unused2) => true, (ax, ay, bx, by) => can_step(me, ax, ay, bx, by, layer))
+}
+
+fn clearance_for(radius: num.Num) -> int {
+	// a cell is 1 wide: bodies up to 0.5 fit anywhere, every further half cell needs one more free ring
+	if radius<=num.ratio(1, 2) {
+		return 0
+	}
+	return min(int(num.floored(num.times(radius-num.ratio(1, 2), 2)+num.from_steps(65535))), 3)
+}
+
+// search_ without body clearance, soft cells or end cells (flow fields, cell paths, tools).
+fn plain_search(me: MapGrid, layer: int) -> PathSearch {
+	me.search.clear = 0
+	me.search.soft = false
+	me.search.end_b = -1
+	me.search.end_a = me.search.end_b
+	let t = steps_for(me, layer)
+	me.search.steps = t.steps
+	me.search.open = t.open
+	return me.search
+}
+
+fn bytes(me: FlowField) -> int {
+	var b = 8+(len(me.value_)+len(me.seeds)+len(me.block_of)+len(me.block_stamp)+len(me.block_built))*4+len(me.dir)+(len(me.doors.base)+len(me.doors.cost))*4+len(me.doors.done)+(len(me.doors.open)+len(me.block_seed_hash))*8
+	for v in me.block_val {
+		b += len(v)*4+8
+	}
+	for d in me.block_dir {
+		b += len(d)+8
+	}
+	return b
+}
+
+fn flat_hierarchy(me: MapGrid) -> bool {
+	return me.surf==none&&(big_map(me)||me.path_mode==PATH_HYBRID)
+}
+
+fn nav_mesh_for(me: MapGrid, layer: int) -> nav_mesh.Mesh? {
+	if me.path_mode==PATH_GRID||me.surf!=none||me.w<=0||me.h<=0 {
+		return none
+	}
+	return nav_for(me, layer)
+}
+
+fn _step_solve_paths(next: [int], jobs: [MapPathJob?], me: MapGrid, lanes_: [PathSearch?], lane: int) {
+	var i = 0
+	while true {
+		i = next[0]
+		next[0] += 1
+		let more = i<len(jobs)
+		if !more { break }
+		solve_path(me, pairs.the(jobs[i]), pairs.the(lanes_[lane]))
+	}
+}
+
+fn solve_paths(me: MapGrid, jobs: [MapPathJob?], pool: worker_pool.WorkerPool?, lanes_: [PathSearch?]) {
+	if len(jobs)==0 {
+		return
+	}
+	for j in jobs {
+		let t = steps_for(me, pairs.the(j).layer)
+		pairs.the(j).steps = t.steps
+		pairs.the(j).open = t.open
+	}
+	// the caches may have grown since the job was opened
+	// every lane keeps three words per cell: on huge maps fewer lanes run instead of filling the memory
+	let per_lane = max(me.w*me.h*12, 1)
+	let count_ = min(min(pool!=none ? outside.worker_pool_worker_pool_lanes(pairs.the(pool)) : 1, len(jobs)), max((128<<20)/per_lane, 1))
+	while len(lanes_)<count_ {
+		push(lanes_, new_path_search())
+	}
+	if count_<=1 {
+		for j in jobs {
+			solve_path(me, pairs.the(j), pairs.the(lanes_[0]))
+		}
+	} else {
+		let next: [int] = [0]
+		outside.worker_pool_parallel_for(pairs.the(pool), count_, p1 => _step_solve_paths(next, jobs, me, lanes_, p1))
+	}
+	for j in jobs {
+		count_path(me, pairs.the(j))
+	}
+}
+
+fn count_path(me: MapGrid, j: MapPathJob) {
+	if j.hpa>=0 {
+		me.hpa_stats[j.hpa!=0 ? 0 : 1] += 1
+	}
+}
+
+fn solve_path(me: MapGrid, j: MapPathJob, s: PathSearch) {
+	use_rules(s, j)
+	if j.stage==Stage.Sphere {
+		map_grid_sphere.solve_sphere(me, j, s)
+		return
+	}
+	let cells2: [int] = []
+	var found = false
+	if j.stage==Stage.Route {
+		found = map_hpa.tile_path(me, s, j.end_a, j.end_b, j.layer, cells2)
+		j.hpa = found ? 1 : 0
+		if !found {
+			pairs.clear(cells2)
+		}
+	}
+	if !found {
+		found = outside.map_ways_map_way(s.cells, land(me, s.steps, s.open, -1), walker(me, s), aim_at(me, -1, j.gx, j.gy), j.end_a, index(me, j.gx, j.gy), j.max_nodes, cells2)
+	}
+	finish_path(me, s, j, cells2, found)
+}
+
+fn open_path(me: MapGrid, j: MapPathJob) -> bool {
+	return open_job(me, j)
+}
+
+fn step_path(me: MapGrid, j: MapPathJob, budget: int) -> bool {
+	if map_ways.done(j.q) {
+		return true
+	}
+	let t = steps_for(me, j.layer)
+	j.steps = t.steps
+	j.open = t.open
+	use_rules(me.search, j)
+	if !outside.map_ways_map_search_step(j.q, land(me, j.steps, j.open, -1), walker(me, me.search), aim_at(me, -1, j.gx, j.gy), budget) {
+		return false
+	}
+	finish_path(me, me.search, j, outside.map_ways_cells(j.q), map_ways.found(j.q))
+	return true
+}
+
+// findPath with a resumable A* stage: beginPath runs everything up to the plain A* stage (straight lines, navigation
+// mesh, composite, HPA*, planets) and starts that stage; stepPath continues it with a budget of settled cells, then
+// pulls the string.
+fn begin_path(me: MapGrid, j: MapPathJob, rows: map_ways.MapRows?) -> bool {
+	j.rows = rows!=none ? rows : j.own_rows
+	if open_job(me, j) {
+		return true
+	}
+	if j.aside||j.stage==Stage.Sphere {
+		solve_path(me, j, me.search)
+		count_path(me, j)
+		return true
+	}
+	use_rules(me.search, j)
+	if j.stage==Stage.Route {
+		let cells2: [int] = []
+		let routed = map_hpa.tile_path(me, me.search, j.end_a, j.end_b, j.layer, cells2)
+		j.hpa = routed ? 1 : 0
+		count_path(me, j)
+		if routed {
+			finish_path(me, me.search, j, cells2, true)
+			return true
+		}
+	}
+	// plain A*: resumable (stepPath)
+	outside.map_ways_map_search_begin(j.q, pairs.the(j.rows), land(me, j.steps, j.open, -1), walker(me, me.search), aim_at(me, -1, j.gx, j.gy), j.end_a, index(me, j.gx, j.gy), j.max_nodes)
+	return false
+}
+
+fn update_clearance(me: MapGrid) {
+	me.clearance_dirty = false
+	pairs.resize(me.clearance, len(me.flags), 0)
+	if len(me.flags)==0 {
+		return
+	}
+	if me.surf!=none {
+		outside.map_cells_map_room(cells(me), me.slope_limit[0], pairs.the(pairs.the(me.surf).tab).nb, me.clearance)
+	} else {
+		outside.map_cells_map_room2(cells(me), me.slope_limit[0], [0, 0, me.w-1, me.h-1], me.clearance)
+	}
+}
+
+fn _inspect(me: MapGrid, lv: int, cell: construction_grid.Cell) -> construction_grid.CellInfo {
+	let i = index(me, int(cell.x), int(cell.z))
+	let open = me.blocked[i]==0&&(me.flags[i]&CELL_GROUND)!=0&&(me.flags[i]&CELL_NO_BUILD)==0&&(me.hf||me.level[i]==lv)&&!(me.field_res[i]>=0&&me.field_amt[i]>num.zero())
+	return construction_grid.cell_info_with(open, 0, me.hf ? me.slope[i] : 0)
+}
+
+fn area_buildable(me: MapGrid, x0: int, y0: int, fw: int, fh: int) -> bool {
+	if !inside(me, x0, y0)||fw<1||fh<1||fw>me.w-x0||fh>me.h-y0 {
+		return false
+	}
+	let lv = me.level[index(me, x0, y0)]
+	// Padded searches can be larger than one placement. Keep a common base level.
+	var y: long = 0
+	while y<fh {
+		var x: long = 0
+		while x<fw {
+			let area = construction_grid.placement_with2(x0+x, y0+y, min(fw-x, 256), min(fh-y, 256), 0, 0, me.build_limit)
+			if !diagnostics.decision_op_x(construction_grid.check_placement(area, p1 => _inspect(me, lv, p1))) {
+				return false
+			}
+			x += 256
+		}
+		y += 256
+	}
+	return true
+}
+
+fn cell_changed(me: MapGrid, x: int, y: int) {
+	if me.path_telemetry_enabled&&inside(me, x, y) {
+		if me.path_telemetry.cell_invalidations!=18446744073709551615 {
+			me.path_telemetry.cell_invalidations += 1
+		}
+		let ids = me.path_telemetry.recent_cell_ids
+		if len(ids)==128 {
+			remove(ids, 0)
+		}
+		push(ids, index(me, x, y))
+	}
+	me.clearance_dirty = true
+	nav_dirty(me, x-1, y-1, x+1, y+1)
+	me.flow_stamp += 1
+	if inside(me, x, y) {
+		flow_field.flow_touch(me, index(me, x, y))
+	}
+	if inside(me, x, y) {
+		map_hpa.mark_tile(me, index(me, x, y))
+	}
+}
+
+fn nav_dirty(me: MapGrid, x0: int, y0: int, x1: int, y1: int) {
+	for n in me.nav {
+		outside.nav_mesh_mark_dirty(n.mesh, x0, y0, x1, y1)
+	}
+	step_masks_dirty(me, x0, y0, x1, y1)
+}
+
+fn step_masks_dirty(me: MapGrid, x0: int, y0: int, x1: int, y1: int) {
+	if me.surf!=none {
+		let cap = me.w*me.h/8+64
+		for c in me.step_masks {
+			if c.full {
+				continue
+			}
+			for y in max(y0, 0)..min(me.h-1, y1)+1 {
+				for x in max(x0, 0)..min(me.w-1, x1)+1 {
+					push(c.dirty_cells, index(me, x, y))
+				}
+			}
+			if len(c.dirty_cells)>cap {
+				c.full = true
+				pairs.clear(c.dirty_cells)
+			}
+		}
+		return
+	}
+	for c in me.step_masks {
+		if c.dx0>c.dx1 {
+			c.dx0 = x0
+			c.dy0 = y0
+			c.dx1 = x1
+			c.dy1 = y1
+			continue
+		}
+		c.dx0 = min(c.dx0, x0)
+		c.dy0 = min(c.dy0, y0)
+		c.dx1 = max(c.dx1, x1)
+		c.dy1 = max(c.dy1, y1)
+	}
+}
+
+fn can_step(me: MapGrid, x0: int, y0: int, x1: int, y1: int, layer: int) -> bool {
+	if !passable(me, x1, y1, layer) {
+		return false
+	}
+	if (layer&2)!=0||me.hf {
+		return true
+	}
+	// heightfield: slopes (in passable) replace cliffs and ramps
+	let a = index(me, x0, y0)
+	let b = index(me, x1, y1)
+	let la = me.level[a]
+	let lb = me.level[b]
+	if la==lb {
+		return true
+	}
+	// different levels: only through a ramp, one level at a time
+	if abs(la-lb)>1 {
+		return false
+	}
+	return (me.flags[a]&CELL_RAMP)!=0||(me.flags[b]&CELL_RAMP)!=0
+}
+
+fn map_grid_init(me: MapGrid, width: int, h: int) {
+	me.w = width
+	me.h = h
+	let n = me.w*me.h
+	pairs.assign(me.flags, n, CELL_GROUND)
+	pairs.assign(me.level, n, 0)
+	pairs.assign(me.height, n, 0)
+	pairs.clear(me.corner)
+	me.hf = false
+	pairs.clear(me.slope)
+	pairs.assign(me.blocked, n, 0)
+	pairs.assign(me.creep, n, 0)
+	pairs.assign(me.field_res, n, -1)
+	pairs.assign(me.field_amt, n, num.zero())
+	pairs.assign(me.region, n, -1)
+	pairs.assign(me.dig, n, 0)
+	pairs.assign(me.dig_hp, n, num.zero())
+	pairs.assign(me.dig_mark, n, 0)
+	pairs.assign(me.territory, n, 0)
+	pairs.assign(me.wall, n, 0)
+	pairs.assign(me.room, n, -1)
+	pairs.assign(me.clearance, n, 0)
+	me.clearance_dirty = true
+	pairs.assign(me.soft, n, 0)
+	pairs.clear(me.soft_cells)
+}
+
+fn gradient(me: MapGrid, x: num.Num, z: num.Num) -> vec.V3 {
+	if len(me.corner)==0||me.w==0 {
+		return vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+	}
+	let cx = min(max(int(num.floored(x)), 0), me.w-1)
+	let cz = min(max(int(num.floored(z)), 0), me.h-1)
+	let a = me.corner[corner_index(me, cx, cz)]
+	let b = me.corner[corner_index(me, cx+1, cz)]
+	let c = me.corner[corner_index(me, cx, cz+1)]
+	let d = me.corner[corner_index(me, cx+1, cz+1)]
+	// (diff sum / 2) / 16 units per cell
+	return vec.V3 { x: num.from_steps((b-a+d-c)<<(fixed.Q16_FRAC_BITS-5)), y: num.zero(), z: num.from_steps((c-a+d-b)<<(fixed.Q16_FRAC_BITS-5)) }
+}
+
+fn corner_index(me: MapGrid, x: int, y: int) -> int {
+	return y*(me.w+1)+x
+}
+
+fn surface_height(me: MapGrid, x: num.Num, z: num.Num) -> num.Num {
+	if len(me.corner)==0||me.w==0 {
+		return num.zero()
+	}
+	let one = 1<<fixed.Q16_FRAC_BITS
+	let rx = min(max(num.steps(x), 0), me.w*one)
+	let rz = min(max(num.steps(z), 0), me.h*one)
+	var cx = int(rx>>fixed.Q16_FRAC_BITS)
+	var cz = int(rz>>fixed.Q16_FRAC_BITS)
+	var fx = rx&(one-1)
+	var fz = rz&(one-1)
+	if cx>=me.w {
+		cx = me.w-1
+		fx = one
+	}
+	if cz>=me.h {
+		cz = me.h-1
+		fz = one
+	}
+	let a = me.corner[corner_index(me, cx, cz)]
+	let b = me.corner[corner_index(me, cx+1, cz)]
+	let c = me.corner[corner_index(me, cx, cz+1)]
+	let d = me.corner[corner_index(me, cx+1, cz+1)]
+	let top = a*(one-fx)+b*fx
+	let bot = c*(one-fx)+d*fx
+	// corner * 2^16
+	let v = (top>>4)*(one-fz)+(bot>>4)*fz
+	// corner * 2^28
+	return num.from_steps(v>>(28-fixed.Q16_FRAC_BITS+4))
+	// / 16 units
+}
+
+fn enable_heightfield(me: MapGrid, level_height: num.Num) {
+	step_masks_reset(me)
+	me.hf = true
+	pairs.assign(me.slope, me.w*me.h, 0)
+	outside.map_cells_map_heights(me.w, me.h, me.corner, level_height, me.slope, me.level)
+	me.clearance_dirty = true
+}
+
+fn slope_units(rise: num.Num) -> int {
+	let v = num.steps(rise)>>(fixed.Q16_FRAC_BITS-8)
+	return int(min(max(v, 0), 65535))
+}
+
+fn encode_corners(c: [i16]) -> str {
+	var out = texts.many(len(c)*2, 0)
+	for i in 0..len(c) {
+		out = texts.with_byte(out, 2*i, c[i]&0xff)
+		out = texts.with_byte(out, 2*i+1, c[i]>>8)
+	}
+	return out
+}
+
+fn cell_flags_from_char(c: int) -> int {
+	if c=='~' {
+		return CELL_WATER
+	} else if c=='#' {
+		return 0
+	} else if c==',' {
+		return CELL_GROUND|CELL_NO_BUILD
+	} else if c=='=' {
+		return CELL_GROUND|CELL_WATER|CELL_NO_BUILD
+	} else if c=='/' {
+		return CELL_GROUND|CELL_RAMP|CELL_NO_BUILD
+	} else if c=='R' {
+		return CELL_GROUND|CELL_ROCK
+	} else if c=='+' {
+		return CELL_GROUND|CELL_ROAD
+	} else {
+		return CELL_GROUND
+	}
+}
+
+fn cell_height(me: MapGrid, x: int, y: int) -> num.Num {
+	if len(me.corner)==0||!inside(me, x, y) {
+		return num.zero()
+	}
+	let s = me.corner[corner_index(me, x, y)]+me.corner[corner_index(me, x+1, y)]+me.corner[corner_index(me, x, y+1)]+me.corner[corner_index(me, x+1, y+1)]
+	return num.from_steps(s<<(fixed.Q16_FRAC_BITS-6))
+	// sum / 4 / 16
+}
+
+fn passable(me: MapGrid, x: int, y: int, layer: int) -> bool {
+	if !inside(me, x, y) {
+		return false
+	}
+	let i = index(me, x, y)
+	if (layer&2)!=0 {
+		return !me.air_solid||(me.flags[i]&(CELL_GROUND|CELL_WATER))!=0
+	}
+	// dungeons: rock has no sky above it
+	if me.blocked[i]!=0 {
+		return false
+	}
+	if (layer&4)!=0 {
+		if (me.flags[i]&CELL_WATER)!=0 {
+			return true
+		}
+		if (layer&1)==0 {
+			return false
+		}
+	}
+	// ground | naval: amphibious
+	let ok_ = (layer&8)!=0 ? (me.flags[i]&CELL_GROUND)!=0&&(me.flags[i]&(CELL_ROCK|CELL_RAMP))==0 : (me.flags[i]&CELL_GROUND)!=0
+	return ok_&&(!me.hf||me.slope[i]<=slope_limit_for(me, layer))
+	// heightfield: too steep for this body
+}
+
+fn link_(me: GridNavSource, x0: int, z0: int, unused: long, x1: int, z1: int, unused2: long) -> bool {
+	return can_step(me.g_, x0, z0, x1, z1, me.layer)&&can_step(me.g_, x1, z1, x0, z0, me.layer)
+	// cliffs / ramps, both ways
+}
+
+fn find_path(me: MapGrid, from: vec.V3, to: vec.V3, layer: int, out: [vec.V3], max_nodes: int, clear: int, use_soft: bool) -> bool {
+	let j = new_map_path_job()
+	j.from = from
+	j.to = to
+	j.layer = layer
+	j.max_nodes = max_nodes
+	j.clear = clear
+	j.soft = use_soft
+	if !open_job(me, j) {
+		solve_path(me, j, me.search)
+		count_path(me, j)
+	}
+	pairs.become(out, j.out)
+	return j.found
+}
+
+fn cells(me: MapGrid) -> map_cells.MapCells {
+	let m = map_cells.map_cells_with(me.w, me.flags, me.blocked)
+	if me.hf {
+		m.slope = me.slope
+	}
+	return m
+}
+
+fn sphere(me: MapGrid) -> bool {
+	return me.surf!=none
+}
+
+fn insert_(me: SpatialHash, e: pools.Entity, p: vec.V3) {
+	if me.surf!=none {
+		dense_buckets.insert_bucket(me, surface.bucket_of(pairs.the(me.surf), p), e)
+		return
+	}
+	dense_buckets.insert_planar(me, e, num.floored(p.x), num.floored(p.z))
+}
+
+fn spatial_hash_reset(me: SpatialHash, world_w: int, world_h: int, cell_size: int) {
+	if me.surf!=none {
+		dense_buckets.reset_buckets(me, surface.bucket_count(pairs.the(me.surf)))
+		return
+	}
+	dense_buckets.reset_planar(me, world_w, world_h, cell_size)
+}
+
+fn block(me: MapGrid, x0: int, y0: int, fw: int, fh: int, delta: int) {
+	me.flow_stamp += 1
+	// flow fields revalidate (FlowField.cpp)
+	nav_dirty(me, x0-1, y0-1, x0+fw, y0+fh)
+	// the cells and their links to the ring around them
+	for y in y0..y0+fh {
+		for x in x0..x0+fw {
+			if inside(me, x, y) {
+				flow_field.flow_touch(me, index(me, x, y))
+			}
+		}
+	}
+	for y in y0..y0+fh {
+		for x in x0..x0+fw {
+			if inside(me, x, y) {
+				let at = index(me, x, y)
+				me.blocked[at] = me.blocked[at]+delta
+			}
+		}
+	}
+	// clearance is capped at 3, so only cells within 3 of the footprint change: patch them (same values as a
+	// full recompute) instead of a whole-map pass on the next path query
+	if me.surf!=none {
+		me.clearance_dirty = true
+	} else if !me.clearance_dirty&&len(me.clearance)==len(me.flags) {
+		// planet cells: rows are not geometric neighbours across seams
+		outside.map_cells_map_room2(cells(me), me.slope_limit[0], [x0-3, y0-3, x0+fw+2, y0+fh+2], me.clearance)
+	} else {
+		me.clearance_dirty = true
+	}
+	for y in y0..y0+fh {
+		for x in x0..x0+fw {
+			if inside(me, x, y) {
+				map_hpa.mark_tile(me, index(me, x, y))
+			}
+		}
+	}
+}

@@ -1,0 +1,200 @@
+use game/command
+use game/components
+use game/game
+use game/num
+use game/pairs
+use game/sides
+
+struct CareerType {
+	id: str
+	name: str
+	open: bool
+	office: str
+	ranks: [CareerRank]
+}
+
+struct CareerProgress {
+	joined: bool
+	points: num.Num
+}
+
+enum CareerOp { None, Join, Leave }
+
+fn ordinal_career_op(x: CareerOp) -> int {
+	return match x {
+		None => 0
+		Join => 1
+		Leave => 2
+	}
+}
+
+fn career_op_of(n: int) -> CareerOp {
+	if n==1 { return CareerOp.Join }
+	if n==2 { return CareerOp.Leave }
+	return CareerOp.None
+}
+
+struct CareerRules {
+	enabled: bool
+	careers: [CareerType]
+}
+
+struct CareerRank {
+	name: str
+	points: num.Num
+	perks: [str]
+}
+
+fn new_career_progress() -> CareerProgress {
+	return CareerProgress {
+		joined: false,
+		points: num.zero()
+	}
+}
+
+fn clone_career_progress(x: CareerProgress) -> CareerProgress = CareerProgress { joined: x.joined, points: x.points }
+
+fn become_career_progress(x, from: CareerProgress) {
+	x.joined = from.joined
+	x.points = from.points
+}
+
+fn career_progress_with(points: num.Num) -> CareerProgress {
+	let it = new_career_progress()
+	it.points = points
+	return it
+}
+
+struct SideCareer {
+	careers: [CareerProgress]
+}
+
+fn new_side_career() -> SideCareer {
+	return SideCareer {
+		careers: []
+	}
+}
+
+fn rank_of(c: CareerType, points: num.Num) -> int {
+	var r = 0
+	for i in 1..len(c.ranks) {
+		if points>=c.ranks[i].points {
+			r = i
+		}
+	}
+	return r
+}
+
+fn progress_mut(g: game.Game, player: int, career_: int) -> CareerProgress? {
+	let r = career_rules(g)
+	if r==none||player==0||player>=sides.sides_of(g, g.side_career)||career_<0||career_>=len(pairs.the(r).careers) {
+		return none
+	}
+	return sides.of(g, g.side_career, player).careers[career_]
+}
+
+fn career_clear(g: game.Game, player: int) {
+	let r = career_rules(g)
+	if r!=none&&player!=0&&player<sides.sides_of(g, g.side_career) {
+		pairs.assign_with(sides.of(g, g.side_career, player).careers, len(pairs.the(r).careers), () => career_progress_with(num.zero()))
+	}
+}
+
+fn career_add(g: game.Game, player: int, career_: int, points: num.Num) -> int {
+	let p = progress_mut(g, player, career_)
+	if p==none||!pairs.the(p).joined {
+		return 0
+	}
+	let c = pairs.the(career_rules(g)).careers[career_]
+	let before = rank_of(c, pairs.the(p).points)
+	pairs.the(p).points = num.most(pairs.the(p).points+points, num.zero())
+	return rank_of(c, pairs.the(p).points)-before
+}
+
+fn career_leave(g: game.Game, player: int, career_: int) -> bool {
+	let p = progress_mut(g, player, career_)
+	if p==none||!pairs.the(p).joined {
+		return false
+	}
+	become_career_progress(pairs.the(p), career_progress_with(num.zero()))
+	return true
+}
+
+fn career_join(g: game.Game, player: int, career_: int) -> bool {
+	let p = progress_mut(g, player, career_)
+	if p==none||pairs.the(p).joined {
+		return false
+	}
+	pairs.the(p).joined = true
+	pairs.the(p).points = num.zero()
+	return true
+}
+
+fn career_has_perk(g: game.Game, player: int, perk: str) -> bool {
+	let rules = career_rules(g)
+	if rules==none {
+		return false
+	}
+	for c in 0..len(pairs.the(rules).careers) {
+		let r = career_rank(g, player, c)
+		for i in 0..r+1 {
+			let perks_ = pairs.the(rules).careers[c].ranks[i].perks
+			if !(pairs.place(perks_, perk)==len(perks_)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+fn career_rank(g: game.Game, player: int, career_: int) -> int {
+	let p = career_progress(g, player, career_)
+	return p!=none&&pairs.the(p).joined ? rank_of(pairs.the(career_rules(g)).careers[career_], pairs.the(p).points) : -1
+}
+
+fn career_progress(g: game.Game, player: int, career_: int) -> CareerProgress? {
+	let r = career_rules(g)
+	if r==none||player==0||player>=sides.sides_of(g, g.side_career)||career_<0||career_>=len(pairs.the(r).careers) {
+		return none
+	}
+	return sides.of(g, g.side_career, player).careers[career_]
+}
+
+fn career_index(g: game.Game, id: str) -> int {
+	let r = career_rules(g)
+	if r==none {
+		return -1
+	}
+	for i in 0..len(pairs.the(r).careers) {
+		if pairs.the(r).careers[i].id==id {
+			return i
+		}
+	}
+	return -1
+}
+
+fn career_command(g: game.Game, cmd: command.Command) -> bool {
+	if cmd.type_!=components.CMD_CAREER {
+		return false
+	}
+	let r = career_rules(g)
+	if r==none||cmd.param<0 {
+		return true
+	}
+	let career_ = int(cmd.param>>8)
+	if career_>=len(pairs.the(r).careers)||!pairs.the(r).careers[career_].open {
+		return true
+	}
+	// by invitation only
+	let op = career_op_of(int(cmd.param&0xFF))
+	if op==CareerOp.Join {
+		career_join(g, cmd.player, career_)
+	} else if op==CareerOp.Leave {
+		career_leave(g, cmd.player, career_)
+	}
+	return true
+}
+
+fn career_rules(g: game.Game) -> CareerRules? {
+	return g.career_rules
+}

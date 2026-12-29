@@ -648,12 +648,10 @@ add_library(nemi_game STATIC
     engine/game/GameCoreAccess.cpp
     engine/game/LiveEdits.cpp
     engine/game/Planets.cpp
-    engine/game/Economy.cpp
     engine/game/Units.cpp
     engine/game/ProjectilePrograms.cpp
     engine/game/Combat.cpp
     engine/game/SharedMatch.cpp
-    engine/game/World.cpp
     engine/game/Vision.cpp
     engine/game/FogMemory.cpp
     engine/game/Triggers.cpp
@@ -698,6 +696,9 @@ if(NOT NEMI_GAME_WITH_VOXEL_SYSTEMS)
     target_compile_definitions(nemi_game PUBLIC NEMI_GAME_NO_VOXEL_SYSTEMS=1)
 endif()
 target_link_libraries(nemi_game PUBLIC nemi_engine nemi_fledge)
+# The systems of a match are a Fledge library of their own (engine/fledge/game, docs/fledge/world.md).
+target_sources(nemi_game PRIVATE engine/game/fledge/MatchCrossing.cpp engine/game/fledge/MatchSession.cpp)
+nemi_fledge_add_c(nemi_game nemi_game_fdg ${PROJECT_SOURCE_DIR}/engine/game/fledge/generated/nemi_game_fdg.c)
 # Shared recurring work policy for data-driven population decisions.
 # The one vehicle system of every host (docs/driving.md, AGENTS.md "no genre split"): components, the per-tick step,
 # the race adapter. The grid-map host (engine/game/Driving.cpp) and the metre-map host (engine/actor/ActorVehicles.cpp)
@@ -825,7 +826,6 @@ if((NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND (NEMI_BUILD_TESTS OR NEMI_NAT
 endif()
 # agent-mech: mechanics of the top-100 strategy games plan (stances, transports, ...)
 file(GLOB NEMI_MECH_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/engine/game/Mech*.cpp)
-list(REMOVE_ITEM NEMI_MECH_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/engine/game/MechAI.cpp")
 target_sources(nemi_game PRIVATE ${NEMI_MECH_SOURCES} engine/game/Save.cpp engine/game/Campaign.cpp   # + save states, campaigns
     engine/game/Strategic.cpp engine/game/StrategicDiplomacy.cpp)   # strategic map: provinces, armies, battles on GameCore
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
@@ -898,16 +898,14 @@ endfunction()
 # host, registered controllers, AI presets and save archive remain linked.
 nemi_game_module(NEMI_GAME_WITH_COMPUTER_PLAYER "Include built-in computer-player decision policy"
     engine/game/disabled/ComputerPlayer.cpp
-    engine/game/ComputerPlayer.cpp engine/game/ComputerPlayerOriginals.cpp
-    engine/game/ComputerPlayerFidelity.cpp engine/game/ComputerPlayerTerrain.cpp
-    engine/game/ComputerPlayerTactics.cpp engine/game/MechAI.cpp)
+    engine/game/ComputerPlayer.cpp engine/game/ComputerPlayerTerrain.cpp)
 if(NOT NEMI_GAME_WITH_COMPUTER_PLAYER)
     target_compile_definitions(nemi_game PUBLIC NEMI_GAME_NO_BUILTIN_COMPUTER_PLAYER=1)
 endif()
 
 # Every game: hypnotised sends, per point counters and the controller registry. Controllers of concrete games
 # register from the game's native modules (games/<game>/native).
-target_sources(nemi_game PRIVATE engine/game/Hypnosis.cpp engine/game/AIControllers.cpp)
+target_sources(nemi_game PRIVATE engine/game/AIControllers.cpp)
 
 # Localization: string tables, plurals, language choice (presentation only, no sim dependency).
 # Project tools read JSON directly. Only the game adapter needs typed rules.
@@ -2595,6 +2593,7 @@ set(NEMI_RUNTIME_SRC
     engine/render/RtScene.cpp
     engine/render/RtReflections.cpp
     engine/render/RtDeform.cpp
+    engine/render/AoCapture.cpp
     engine/render/RtDenoise.cpp
     engine/render/ImGuiLayer.cpp)
 # PRISMA post-processing: runtime / independent GPU-free policy and catalog
@@ -3933,7 +3932,7 @@ if(NEMI_BUILD_TESTS)
     target_sources(nemi_tests PRIVATE ${NEMI_RENDERER3D_PASSES}
         ${NEMI_RENDERER3D_MODEL_PASSES} engine/render/RtMaterials.cpp engine/render/Lights.cpp
         engine/render/Renderer3DReflect.cpp engine/render/Renderer3DMirror.cpp engine/render/Renderer3DProbes.cpp engine/render/Renderer3DTrace.cpp engine/render/Prisma.cpp engine/render/PhysicalSky.cpp engine/render/LocalFog.cpp engine/render/WeatherVolumes.cpp engine/render/GeometryScene.cpp
-        engine/render/Renderer3DRayTracing.cpp engine/render/RtScene.cpp engine/render/RtReflections.cpp engine/render/RtDenoise.cpp engine/render/RtDeform.cpp)
+        engine/render/Renderer3DRayTracing.cpp engine/render/RtScene.cpp engine/render/RtReflections.cpp engine/render/RtDenoise.cpp engine/render/RtDeform.cpp engine/render/AoCapture.cpp)
     target_sources(nemi_tests PRIVATE engine/render/PrismaScreenLighting.cpp)   # LENS per-camera PostFx pool test
     target_sources(nemi_tests PRIVATE engine/render/BakedLighting.cpp engine/render/Renderer3DBaked.cpp
         engine/render/Renderer3DFeedback.cpp engine/render/Renderer3DVirtualShadows.cpp
@@ -4283,11 +4282,11 @@ if(NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS OR TARGET nemi_editor_core)
         DEPENDS tools/art2d/EmbedArt.cmake tools/art2d/frames.png tools/art2d/resources.png
                 tools/art2d/kingdoms.png tools/art2d/depths.png tools/art2d/stations.png tools/art2d/alien.png
         VERBATIM)
-    add_library(nemi_ui_art STATIC tools/art2d/UiSprites.cpp tools/art2d/UiControls.cpp tools/art2d/UiPaint.cpp "${ui_art_data}")
-    target_link_libraries(nemi_ui_art PUBLIC nemi_branding PRIVATE NEMI::lib_themes nemi_editor_fledge)
+    add_library(nemi_ui_art STATIC tools/art2d/UiSprites.cpp "${ui_art_data}")
+    target_link_libraries(nemi_ui_art PUBLIC nemi_branding PRIVATE nemi_editor_fledge)
     if(NEMI_BUILD_TOOLS)
         add_executable(nemi_ui_sprites tools/art2d/ui_sprites_main.cpp)
-        target_link_libraries(nemi_ui_sprites PRIVATE nemi_ui_art)
+        target_link_libraries(nemi_ui_sprites PRIVATE nemi_ui_art nemi_editor_fledge)
     endif()
     if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         add_executable(nemi_ui_sprite_tests tests/ui_sprites.cpp engine/ui/UiPatch.cpp)
@@ -4327,7 +4326,7 @@ endif()
 # Material library and procedural textures (models agent): material_* / texture_* editor operations
 # (materials.json, rules view "materials" / "assign"); the Materials window previews them.
 if(TARGET nemi_editor_core)
-    target_sources(nemi_editor_core PRIVATE apps/editor/EditorEntityAdapter.cpp apps/editor/core/SceneEntityOps.cpp apps/editor/core/AiGraphOps.cpp apps/editor/core/AnimationOps.cpp apps/editor/core/MaterialOps.cpp apps/editor/core/ShaderGraphOps.cpp apps/editor/core/GeometryOps.cpp tools/nemibuild/TextureCompress.cpp)
+    target_sources(nemi_editor_core PRIVATE apps/editor/EditorEntityAdapter.cpp apps/editor/core/SceneEntityOps.cpp apps/editor/core/AiGraphOps.cpp apps/editor/core/AnimationOps.cpp apps/editor/core/MaterialOps.cpp apps/editor/core/MaterialLibrary.cpp apps/editor/core/ShaderGraphOps.cpp apps/editor/core/GeometryOps.cpp tools/nemibuild/TextureCompress.cpp)
     target_link_libraries(nemi_editor_core PUBLIC nemi_models nemi_pack)
 endif()
 if(TARGET nemimcp)
@@ -4363,7 +4362,7 @@ target_sources(nemi_game PRIVATE engine/game/GridFields.cpp engine/game/GridFiel
 # extraction raids (agent-extraction): match loop, extraction points, raid inventory, interactables, receipts, bot, Lua `raid`
 target_sources(nemi_game PRIVATE engine/game/RaidQueries.cpp)
 nemi_game_module(NEMI_GAME_WITH_RAID "Include extraction match lifecycle (rules \"raid\")"
-    engine/game/disabled/Raid.cpp engine/game/Raid.cpp engine/game/RaidData.cpp engine/game/RaidBot.cpp engine/game/RaidApi.cpp)
+    engine/game/disabled/Raid.cpp engine/game/Raid.cpp engine/game/RaidData.cpp engine/game/RaidApi.cpp)
 target_sources(nemi_game PRIVATE engine/game/DrivingApi.cpp engine/game/ServicesApi.cpp engine/game/Prompts.cpp engine/game/PromptApi.cpp)
 nemi_game_module(NEMI_GAME_WITH_COMMERCE "Include city commerce (rules \"commerce\")"
     engine/game/disabled/Commerce.cpp engine/game/Commerce.cpp engine/game/CommerceApi.cpp)
@@ -9339,7 +9338,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME lumaweave_hybrid_ao_geometry_cooker COMMAND nemi_lumaweave_hybrid_ao_geometry_cooker_test)
     set_tests_properties(lumaweave_hybrid_ao_geometry_cooker PROPERTIES LABELS "Lighting;LumaWeave;HybridTracing")
 
-    add_executable(nemi_lumaweave_hybrid_ao_gpu_layout_test tests/render/lumaweave_hybrid_ao_gpu_layout.cpp engine/render/RtDeform.cpp)
+    add_executable(nemi_lumaweave_hybrid_ao_gpu_layout_test tests/render/lumaweave_hybrid_ao_gpu_layout.cpp engine/render/RtDeform.cpp engine/render/AoCapture.cpp)
     target_include_directories(nemi_lumaweave_hybrid_ao_gpu_layout_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(nemi_lumaweave_hybrid_ao_gpu_layout_test PRIVATE nemi_engine)
     add_test(NAME lumaweave_hybrid_ao_gpu_layout COMMAND nemi_lumaweave_hybrid_ao_gpu_layout_test)
@@ -9370,6 +9369,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_hybrid_ao_scene_policy_test tests/render/hybrid_ao_scene_policy.cpp)
     target_include_directories(nemi_hybrid_ao_scene_policy_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_hybrid_ao_scene_policy_test PRIVATE cxx_std_20)
+    target_link_libraries(nemi_hybrid_ao_scene_policy_test PRIVATE nemi_engine)
     add_test(NAME hybrid_ao_scene_policy COMMAND nemi_hybrid_ao_scene_policy_test)
     set_tests_properties(hybrid_ao_scene_policy PROPERTIES LABELS "Lighting;LumaWeave;HybridTracing")
 

@@ -1,0 +1,242 @@
+use game/num
+use game/pairs
+
+struct RaidRules {
+	enabled: bool
+	pvp: bool
+	duration: num.Num
+	start_delay: num.Num
+	raider_types: [u16]
+	raider_tags: u64
+	loss: RaidLoss
+	pickup_radius: num.Num
+	remove_all: bool
+	end_on_first_extract: bool
+	item_value: [long]
+	item_asset: [str]
+	loot: [RaidLootTable]
+	interact: [RaidInteractDef]
+	any_interact: bool
+	point_defaults: RaidPointDef
+	points: [RaidPointDef]
+	objectives: [RaidObjectiveDef]
+}
+
+struct RaidPointDef {
+	id: str
+	x: num.Num
+	z: num.Num
+	radius: num.Num
+	channel: num.Num
+	opens_at: num.Num
+	open: num.Num
+	sleep: num.Num
+	arrival: num.Num
+	departure: num.Num
+	requires: [str]
+	scope: RaidScope
+	contest: RaidContest
+	leave: RaidLeave
+	interrupt_on_damage: bool
+	capacity: int
+	call: bool
+	follow: bool
+	team: int
+	fn_: str
+}
+
+enum RaidObjKind { Collect, Reach, Kill, Interact, Script, Defend }
+
+fn ordinal_raid_obj_kind(x: RaidObjKind) -> int {
+	return match x {
+		Collect => 0
+		Reach => 1
+		Kill => 2
+		Interact => 3
+		Script => 4
+		Defend => 5
+	}
+}
+
+fn raid_obj_kind_of(n: int) -> RaidObjKind {
+	if n==1 { return RaidObjKind.Reach }
+	if n==2 { return RaidObjKind.Kill }
+	if n==3 { return RaidObjKind.Interact }
+	if n==4 { return RaidObjKind.Script }
+	if n==5 { return RaidObjKind.Defend }
+	return RaidObjKind.Collect
+}
+
+enum RaidLeave { Reset, Pause }
+
+fn ordinal_raid_leave(x: RaidLeave) -> int {
+	return match x {
+		Reset => 0
+		Pause => 1
+	}
+}
+
+fn raid_leave_of(n: int) -> RaidLeave {
+	if n==1 { return RaidLeave.Pause }
+	return RaidLeave.Reset
+}
+
+enum RaidScope { Player, Point }
+
+fn ordinal_raid_scope(x: RaidScope) -> int {
+	return match x {
+		Player => 0
+		Point => 1
+	}
+}
+
+fn raid_scope_of(n: int) -> RaidScope {
+	if n==1 { return RaidScope.Point }
+	return RaidScope.Player
+}
+
+enum RaidContest { Block, Ignore, Reset }
+
+fn ordinal_raid_contest(x: RaidContest) -> int {
+	return match x {
+		Block => 0
+		Ignore => 1
+		Reset => 2
+	}
+}
+
+fn raid_contest_of(n: int) -> RaidContest {
+	if n==1 { return RaidContest.Ignore }
+	if n==2 { return RaidContest.Reset }
+	return RaidContest.Block
+}
+
+enum RaidLoss { Drop, Destroy }
+
+fn ordinal_raid_loss(x: RaidLoss) -> int {
+	return match x {
+		Drop => 0
+		Destroy => 1
+	}
+}
+
+fn raid_loss_of(n: int) -> RaidLoss {
+	if n==1 { return RaidLoss.Destroy }
+	return RaidLoss.Drop
+}
+
+struct RaidLootEntry {
+	item: int
+	res: int
+	count_min: int
+	count_max: int
+	amount: num.Num
+	weight: long
+}
+
+struct RaidLootTable {
+	id: str
+	rolls_min: int
+	rolls_max: int
+	entries: [RaidLootEntry]
+	total: long
+}
+
+struct RaidInteractDef {
+	on: bool
+	hold: num.Num
+	range_: num.Num
+	loot: int
+	objective: str
+	fn_: str
+	uses: int
+	cooldown: num.Num
+	consume: bool
+	single: bool
+	interrupt_on_damage: bool
+	leave: RaidLeave
+}
+
+struct RaidObjectiveDef {
+	id: str
+	text: str
+	kind: RaidObjKind
+	item: int
+	type_: int
+	x: num.Num
+	z: num.Num
+	radius: num.Num
+	count_: int
+	shared: bool
+	required: bool
+	reward: [pairs.Pair[str, long]]
+}
+
+fn new_raid_rules() -> RaidRules {
+	return RaidRules {
+		enabled: false,
+		pvp: false,
+		duration: num.of(600),
+		start_delay: num.zero(),
+		raider_types: [],
+		raider_tags: 0,
+		loss: RaidLoss.Drop,
+		pickup_radius: num.ratio(3, 2),
+		remove_all: true,
+		end_on_first_extract: false,
+		item_value: [],
+		item_asset: [],
+		loot: [],
+		interact: [],
+		any_interact: false,
+		point_defaults: new_raid_point_def(),
+		points: [],
+		objectives: []
+	}
+}
+
+fn new_raid_point_def() -> RaidPointDef {
+	return RaidPointDef {
+		id: "",
+		x: num.zero(),
+		z: num.zero(),
+		radius: num.of(3),
+		channel: num.of(5),
+		opens_at: num.zero(),
+		open: num.zero(),
+		sleep: num.zero(),
+		arrival: num.zero(),
+		departure: num.ratio(5, 2),
+		requires: [],
+		scope: RaidScope.Player,
+		contest: RaidContest.Block,
+		leave: RaidLeave.Reset,
+		interrupt_on_damage: true,
+		capacity: 0,
+		call: false,
+		follow: false,
+		team: 0,
+		fn_: ""
+	}
+}
+
+fn raid_rules_with(raider_types: [u16], item_value: [long], item_asset: [str], loot: [RaidLootTable], interact: [RaidInteractDef], point_defaults: RaidPointDef, points: [RaidPointDef], objectives_: [RaidObjectiveDef]) -> RaidRules {
+	let it = new_raid_rules()
+	it.raider_types = raider_types
+	it.item_value = item_value
+	it.item_asset = item_asset
+	it.loot = loot
+	it.interact = interact
+	it.point_defaults = point_defaults
+	it.points = points
+	it.objectives = objectives_
+	return it
+}
+
+fn raid_point_def_with(id: str, requires: [str], fn_: str) -> RaidPointDef {
+	let it = new_raid_point_def()
+	it.id = id
+	it.requires = requires
+	it.fn_ = fn_
+	return it
+}

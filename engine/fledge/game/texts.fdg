@@ -1,0 +1,53 @@
+// Texts as the C++ builds them.
+
+// One byte, n times.
+fn many(n, c: int) -> str = join(array(n+1, ""), chr(c))
+
+test "many" { assert many(3, 'a')=="aaa"&&many(0, 'a')=="" }
+
+fn with_byte(s: str, i, c: int) -> str = s[..i]+chr(c)+s[i+1..]
+// From `from` on, at most n bytes.
+fn part(s: str, from, n: int) -> str = s[from..n<0 ? len(s) : min(len(s), from+n)]
+// Where the first and the last one is, or -1.
+fn at(s, what: str) -> int {
+	for i in 0..len(s)-len(what)+1 {
+		if s[i..i+len(what)]==what { return i }
+	}
+	return -1
+}
+fn last_at(s, what: str) -> int {
+	var i = len(s)-len(what)
+	while i>=0 {
+		if s[i..i+len(what)]==what { return i }
+		i -= 1
+	}
+	return -1
+}
+fn starts(s, with: str) -> bool = len(s)>=len(with)&&s[..len(with)]==with
+fn order(a, b: str) -> int = a<b ? -1 : a==b ? 0 : 1
+fn isxdigit(c: int) -> int = c>='0'&&c<='9'||c>='a'&&c<='f'||c>='A'&&c<='F' ? 1 : 0
+fn isdigit(c: int) -> int = c>='0'&&c<='9' ? 1 : 0
+fn isspace(c: int) -> int = c==' '||c>=9&&c<=13 ? 1 : 0
+fn tolower(c: int) -> int = c>='A'&&c<='Z' ? c+32 : c
+fn toupper(c: int) -> int = c>='a'&&c<='z' ? c-32 : c
+
+test "parts" { assert at("abcb", "b")==1&&last_at("abcb", "b")==3&&at("a", "bc")==-1&&part("abc", 1, 9)=="bc"&&with_byte("abc", 1, 'x')=="axc" }
+
+fn at_after(s, what: str, from: int) -> int {
+	let i = from<=len(s) ? at(s[from..], what) : -1
+	return i<0 ? -1 : from+i
+}
+
+// How many bits are set.
+fn ones(v: u64) -> int {
+	var x = v
+	var n = 0
+	while x!=0 {
+		x = x&x-1
+		n += 1
+	}
+	return n
+}
+
+// Some whole numbers as the key of a map.
+fn key(a: [long]) -> str = join(map(a, x => str(x)), ",")

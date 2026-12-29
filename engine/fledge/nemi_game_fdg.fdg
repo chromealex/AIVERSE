@@ -1,0 +1,163 @@
+// The game layer of a match: library nemi_game_fdg. C++ (engine/game/fledge/MatchSession.cpp) hands a match over, lets systems, commands and
+// computer players run on it, and takes it back. The modules are in the folder `game`; how they came from C++ is in docs/fledge/world.md.
+use c as std_c
+use game/calls
+use game/combat
+use game/command
+use game/commerce
+use game/computer_player_host
+use game/crossing
+use game/dungeon
+use game/economy
+use game/effects
+use game/encounters
+use game/environment
+use game/fidelity
+use game/field_ops
+use game/game
+use game/game_core
+use game/grid_fields
+use game/heat_map
+use game/lanes
+use game/mech
+use game/modes
+use game/num
+use game/originals
+use game/planets
+use game/pools
+use game/progression
+use game/raid
+use game/script
+use game/settlers
+use game/traffic
+use game/units
+use game/vec
+use game/vision
+use game/world
+
+let _KEPT = std_c.is_null(std_c.null()) // the module of C has to be in use, for _longs_at
+
+// A match lies in a memory of its own; C++ holds the function and calls it with an operation.
+struct Match { g: game.Game, out: [long], names: [str] }
+
+extern fn _move(to, from: ptr, bytes: long) = "memcpy"
+extern fn _longs_at(a: [long], from: long) -> ptr = "fdg_c_offset"
+
+fn _taken(at: ptr, n: long) -> [long] {
+	let out = array(int(n), long(0))
+	_move(_longs_at(out, 0), at, n*8)
+	return out
+}
+
+// `standard`: which of the standard functions of a script are the engine's own rules, a bit each. `host` answers for the scripts and native modules.
+@export(nemi_game_fdg_match) fn match_of(hooks, standard, modules: int, host: fn(int, ptr, long) -> long) -> fn(int, long, ptr, long) -> long {
+	let m = Match { g: game.new_game(), out: [], names: [] }
+	m.g.core.script = script.new_engine(hooks, standard, true, host)
+	m.g.core.native.hooks = modules
+	return (what, a, at, n) => _operate(m, what, a, at, n)
+}
+
+fn _operate(m: Match, what: int, a: long, at: ptr, n: long) -> long {
+	let g = m.g
+	if what==0 { crossing.load(g, crossing.Row { w: _taken(at, n), at: 0 }) } // the match from C++
+	if what==6 { crossing.refresh(g, crossing.Row { w: _taken(at, n), at: 0 }) } // and what a script did to it
+	if what==1 { // a system
+		_run_at(g, int(a))
+		game.flush(g)
+	}
+	if what==2 { game_core.apply_command(g, _command_at(_taken(at, n), 0)) }
+	if what==3 { // a computer player
+		computer_player_host.computer_player_update(g, int(a), _taken(at, n)[0])
+	}
+	if what==4 { // how many words the match has: their number, that of the sections, the sections, the words; then the commands
+		let words: [long] = []
+		let cuts: [long] = []
+		crossing.save(g, words, cuts)
+		m.out = [len(words), len(cuts)]
+		for c in cuts { push(m.out, c) }
+		for w in words { push(m.out, w) }
+		_sent(g, m.out)
+		return len(m.out)
+	}
+	if what==7 { // something else that C++ asks for; what it gives is behind the result
+		m.out = [0]
+		m.out[0] = calls.call(g, int(a), crossing.Row { w: _taken(at, n), at: 0 }, m.out)
+		return len(m.out)
+	}
+	if what==5 { _move(at, _longs_at(m.out, 0), n*8) }
+	return 1
+}
+
+fn _command_at(words: [long], at: int) -> command.Command {
+	let c = command.new_command()
+	c.tick = words[at]
+	c.player = int(words[at+1])
+	c.flags = int(words[at+2])
+	c.type_ = int(words[at+3])
+	c.seq = words[at+4]
+	c.target_ = pools.unpacked(unchecked(u64(words[at+5])))
+	c.point = vec.V3 { x: num.of_bits(unchecked(u64(words[at+6]))), y: num.of_bits(unchecked(u64(words[at+7]))), z: num.of_bits(unchecked(u64(words[at+8]))) }
+	c.param = words[at+9]
+	var i = at+11
+	for _ in 0..int(words[at+10]) {
+		push(c.units, pools.unpacked(unchecked(u64(words[i]))))
+		i += 1
+	}
+	for k in i..len(words) { push(c.args_, words[k]) }
+	return c
+}
+
+fn _sent(g: game.Game, out: [long]) {
+	for c in g.sent {
+		for v in [long(c.player), c.flags, c.type_, unchecked(long(pools.packed(c.target_))), unchecked(long(num.bits(c.point.x))), unchecked(long(num.bits(c.point.y))), unchecked(long(num.bits(c.point.z))), c.param, len(c.units)] { push(out, v) }
+		for u in c.units { push(out, unchecked(long(pools.packed(u)))) }
+		push(out, len(c.args_))
+		for a in c.args_ { push(out, a) }
+	}
+	g.sent = []
+}
+
+// The numbers are those of MatchSystem in engine/game/fledge/MatchSession.h.
+fn _run_at(g: game.Game, i: int) {
+	if i==0 { economy.sys_economy(g) }
+	if i==1 { economy.sys_fields(g) }
+	if i==2 { economy.sys_production(g) }
+	if i==3 { economy.sys_construction(g) }
+	if i==4 { settlers.sys_settlers(g) }
+	if i==5 { lanes.sys_lanes(g) }
+	if i==6 { economy.sys_garrison(g) }
+	if i==7 { game_core.sys_script_waves(g) }
+	if i==8 { world.sys_neutrals(g) }
+	if i==9 { units.sys_orders(g) }
+	if i==10 { mech.sys_mech(g) }
+	if i==11 { combat.sys_abilities(g) }
+	if i==12 { effects.sys_effects(g) }
+	if i==13 { originals.sys_originals(g) }
+	if i==14 { combat.sys_targeting(g) }
+	if i==15 { field_ops.tick_field_ops(g) }
+	if i==16 { game_core.sys_weapon_cadence(g) }
+	if i==17 { units.sys_movement(g) }
+	if i==18 { combat.sys_weapons(g) }
+	if i==19 { combat.sys_projectiles(g) }
+	if i==20 { encounters.tick_encounters(g) }
+	if i==21 { commerce.tick_commerce(g) }
+	if i==22 { raid.tick_raid(g) }
+	if i==23 { progression.tick_progression(g) }
+	if i==24 { environment.tick_environment(g) }
+	if i==25 { combat.sys_death(g) }
+	if i==26 { world.sys_capture(g) }
+	if i==27 { world.sys_creep(g) }
+	if i==28 { grid_fields.tick_grid_fields(g) }
+	if i==29 { vision.sys_vision(g) }
+	if i==30 { environment.tick_environment_fog(g) }
+	if i==31 { modes.sys_modes(g) }
+	if i==32 { game_core.sys_script_victory(g) }
+	if i==33 { game_core.sys_script_triggers(g) }
+	if i==34 { traffic.tick_traffic_collect(g) }
+	if i==35 { dungeon.sys_dungeon(g) }
+	if i==36 { fidelity.sys_fidelity(g) }
+	if i==37 { planets.sys_transit(g) }
+	if i==38 { heat_map.update_walls(g) }
+	if i==39 { game_core.freeze_outcome(g) }
+	if i==40 { game_core.gameplay_clock(g) }
+}

@@ -42,7 +42,7 @@ on:
       - 'tools/nemibuild/main.cpp'
       - 'tests/fledge/editor_build_modules.cpp'
       - 'tools/gamecore_wasm_size.py'
-      - 'tools/gamecore_human_fixture.cpp'
+      - 'tools/programs/fledge/human_fixture.fdg'
       - 'tests/build/gamecore_human_fixture_test.py'
       - 'tests/build/gamecore_module_parity.cpp'
       - 'platform/web/smoke.mjs'
@@ -66,7 +66,8 @@ jobs:
           bash tools/fledge/object.sh "$RUNNER_TEMP/nemi_build_fdg.o" build
           c++ -std=c++20 -Wall -Wextra -Werror -I. tests/fledge/editor_build_modules.cpp tools/nemibuild/fledge/BuildModules.cpp "$RUNNER_TEMP/nemi_build_fdg.o" -lpthread -o "$RUNNER_TEMP/evidence"
           "$RUNNER_TEMP/evidence"
-          c++ -std=c++20 -Wall -Wextra -Werror -I. tools/gamecore_human_fixture.cpp engine/data/Json.cpp engine/core/Fixed.cpp "$RUNNER_TEMP/nemi_fdg.o" -o "$RUNNER_TEMP/gamecore-fixture-tool"
+          bash tools/fledge/object.sh "$RUNNER_TEMP/nemi_tools_fdg.o" tools
+          cc -DNEMI_TOOL='"human_fixture"' tools/programs/fledge/main.c "$RUNNER_TEMP/nemi_tools_fdg.o" -lm -lpthread -o "$RUNNER_TEMP/gamecore-fixture-tool"
           python3 tests/build/gamecore_human_fixture_test.py "$RUNNER_TEMP/gamecore-fixture-tool"
           c++ -std=c++20 -Wall -Wextra -Werror -Wno-misleading-indentation -I. -Ithird_party/lua -c engine/game/disabled/Progression.cpp -o "$RUNNER_TEMP/stub.o"
       - name: Native host factory rejection (both optional hosts omitted)
@@ -81,7 +82,8 @@ jobs:
         run: |
           python3 tools/pkg/fetch_templates.py --out "$RUNNER_TEMP/templates" --only skirmish
           bash tools/fledge/object.sh "$RUNNER_TEMP/nemi_fdg.o"
-          c++ -std=c++20 -Wall -Wextra -Werror -I. tools/gamecore_human_fixture.cpp engine/data/Json.cpp engine/core/Fixed.cpp "$RUNNER_TEMP/nemi_fdg.o" -o "$RUNNER_TEMP/gamecore-fixture-tool"
+          bash tools/fledge/object.sh "$RUNNER_TEMP/nemi_tools_fdg.o" tools
+          cc -DNEMI_TOOL='"human_fixture"' tools/programs/fledge/main.c "$RUNNER_TEMP/nemi_tools_fdg.o" -lm -lpthread -o "$RUNNER_TEMP/gamecore-fixture-tool"
           "$RUNNER_TEMP/gamecore-fixture-tool" "$RUNNER_TEMP/templates/skirmish" "$RUNNER_TEMP/gamecore-fixture" > "$RUNNER_TEMP/human-map-index"
       - uses: mymindstorm/setup-emsdk@v14
         with: { version: 6.0.13 }
@@ -187,7 +189,8 @@ jobs:
           sudo apt-get install -y -q ninja-build libx11-dev libegl-dev libgles-dev
           python3 tools/pkg/fetch_templates.py --out "$RUNNER_TEMP/templates" --only skirmish
           bash tools/fledge/object.sh "$RUNNER_TEMP/nemi_fdg.o"
-          c++ -std=c++20 -Wall -Wextra -Werror -I. tools/gamecore_human_fixture.cpp engine/data/Json.cpp engine/core/Fixed.cpp "$RUNNER_TEMP/nemi_fdg.o" -o "$RUNNER_TEMP/gamecore-fixture-tool"
+          bash tools/fledge/object.sh "$RUNNER_TEMP/nemi_tools_fdg.o" tools
+          cc -DNEMI_TOOL='"human_fixture"' tools/programs/fledge/main.c "$RUNNER_TEMP/nemi_tools_fdg.o" -lm -lpthread -o "$RUNNER_TEMP/gamecore-fixture-tool"
           "$RUNNER_TEMP/gamecore-fixture-tool" "$RUNNER_TEMP/templates/skirmish" "$RUNNER_TEMP/gamecore-fixture" > "$RUNNER_TEMP/human-map-index"
       - name: Full archive replay and save
         run: |

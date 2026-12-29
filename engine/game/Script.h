@@ -197,6 +197,7 @@ public:
     bool callCondition(Simulation& sim, const std::string& fn, const Json& args, uint8_t player, Entity unit, Vec3 at);
     void callAction(Simulation& sim, const std::string& fn, const Json& args, uint8_t player, Entity unit, Vec3 at, const std::string& trigger);
     void queueEffect(const EffectDef& e, const EffectCtx& ctx, std::vector<Entity> targets);
+    void queueEffect(const std::string& fn, const Json* args, const EffectCtx& ctx, std::vector<Entity> targets);   // args: of the rules
 
     // Script commands (rules "commands"): definitions, and the kCmdScript handler (GameCore::applyCommand).
     const ScriptCommands& commands() const { return *commands_; }
@@ -209,6 +210,7 @@ public:
     // only when hooks() has the bit, so games without them pay nothing.
     enum Hook : uint8_t { kHookDamage = 1, kHookCommand = 2, kHookBuild = 4, kHookTrain = 8, kHookCast = 16 };
     uint8_t hooks() const { return hooks_; }
+    uint32_t ownStandard() const;   // bit per StdFn that runs the engine's own rules: no script of the game replaces it
     Real beforeDamage(Simulation& sim, Entity target, Entity source, uint8_t sourceOwner, Real amount, uint16_t dmgType);
     bool allowCommand(Simulation& sim, const Command& c);                         // before_command(player, cmd)
     bool allowBuild(Simulation& sim, uint8_t player, uint16_t type, Vec3 at, Entity builder);   // can_build

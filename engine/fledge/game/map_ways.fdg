@@ -1,0 +1,172 @@
+use game/num
+
+const MAP_TILE: int = 16
+fn map_right() -> [int] = [1, -1, 0, 0, 1, 1, -1, -1]
+fn map_down() -> [int] = [0, 0, 1, -1, 1, -1, 1, -1]
+const MAP_NEVER: long = 0xffffffff
+
+struct MapTiles {
+	of: [int]
+	parts: [int]
+	first: [int]
+}
+
+struct MapDoors {
+	dirty: [u8]
+	any_dirty: bool
+	at: [int]
+	data: [int]
+	live: int
+}
+
+struct MapGround {
+	width: int
+	height: int
+	beside: [int]
+	open: [u8]
+	ramp: [u8]
+	level: [i8]
+	by_level: bool
+}
+
+struct MapLand {
+	width: int
+	height: int
+	steps: [u8]
+	open: [u8]
+	beside: [int]
+	row: int
+	face: int
+	edges: [num.Num]
+	middles: [num.Num]
+}
+
+struct MapAim {
+	x: int
+	y: int
+	through: [num.Num]
+}
+
+struct MapBody {
+	size: int
+	start: int
+	goal: int
+	room: [u8]
+	taken: [u8]
+}
+
+struct MapSearch {
+	rows: MapRows?
+	state: [long]
+	looked: int
+}
+
+struct MapRows {
+	cost: [u32]
+	round: [u32]
+	before: [int]
+	now: long
+}
+
+struct MapField {
+	goals: [int]
+	base: [int]
+	cost: [u32]
+	done: [u8]
+	open: [long]
+}
+
+fn new_map_tiles() -> MapTiles {
+	return MapTiles {
+		of: [],
+		parts: [],
+		first: [0, 0][..]
+	}
+}
+
+fn new_map_doors() -> MapDoors {
+	return MapDoors {
+		dirty: [],
+		any_dirty: true,
+		at: [],
+		data: [],
+		live: 1
+	}
+}
+
+fn new_map_land() -> MapLand {
+	return MapLand {
+		width: 0,
+		height: 0,
+		steps: [],
+		open: [],
+		beside: [],
+		row: 0,
+		face: 0,
+		edges: [],
+		middles: []
+	}
+}
+
+fn new_map_field() -> MapField {
+	return MapField {
+		goals: [],
+		base: [],
+		cost: [],
+		done: [],
+		open: []
+	}
+}
+
+fn new_map_rows() -> MapRows {
+	return MapRows {
+		cost: [],
+		round: [],
+		before: [],
+		now: 0
+	}
+}
+
+fn new_map_search() -> MapSearch {
+	return MapSearch {
+		rows: none,
+		state: [],
+		looked: 0
+	}
+}
+
+fn beyond(me: MapDoors, tile: int, i: int, k: int) -> int {
+	return me.data[me.at[tile]+1+count_(me, tile)+i*4+k]
+}
+
+fn cell(me: MapDoors, tile: int, i: int) -> int {
+	return me.data[me.at[tile]+1+i]
+}
+
+fn count_(me: MapDoors, tile: int) -> int {
+	return me.data[me.at[tile]]
+}
+
+fn tile_of(me: MapTiles, width: int, cell2: int) -> int {
+	return len(me.of)==0 ? cell2/width/MAP_TILE*((width+MAP_TILE-1)/MAP_TILE)+cell2%width/MAP_TILE : me.of[cell2]
+}
+
+fn map_tiles_count(me: MapTiles) -> int {
+	return me.first[len(me.first)-1]
+}
+
+fn make_map_doors(tiles_: int) -> MapDoors {
+	let me = new_map_doors()
+	me.dirty = array(tiles_, 1)
+	me.at = array(tiles_, 0)
+	me.data = [0][..]
+	return me
+}
+
+fn found(me: MapSearch) -> bool {
+	return len(me.state)>0&&me.state[0]==2
+}
+
+fn done(me: MapSearch) -> bool {
+	return len(me.state)==0||me.state[0]!=0
+}

@@ -1,0 +1,143 @@
+use game/dense_buckets
+use game/pairs
+
+struct DenseCellLists {
+	w: int
+	h: int
+	head: [int]
+	next: [int]
+	used: [int]
+}
+
+fn new_dense_cell_lists() -> DenseCellLists {
+	return DenseCellLists {
+		w: 0,
+		h: 0,
+		head: [],
+		next: [],
+		used: []
+	}
+}
+
+fn _step(me: DenseCellLists, fn_: fn(int), cell: int) {
+	var j = me.head[cell]
+	while j>=0 {
+		fn_(j)
+		j = me.next[j]
+	}
+}
+
+// fn(item) for every member of the rect, rows then columns.
+fn visit(me: DenseCellLists, rect: dense_buckets.BucketRect, fn_: fn(int)) {
+	dense_buckets.for_each_bucket_cell35(rect, me.w, p1 => _step(me, fn_, p1))
+}
+
+fn _c(v: long, n: int) -> int {
+	return int(v<0 ? long(0) : (v>=n ? n-1 : v))
+}
+
+// Clamped inclusive window over floored coordinates.
+fn clamped_rect(me: DenseCellLists, x0: long, y0: long, x1: long, y1: long) -> dense_buckets.BucketRect {
+	return dense_buckets.BucketRect { x0: _c(x0, me.w), x1: _c(x1, me.w), y0: _c(y0, me.h), y1: _c(y1, me.h) }
+}
+
+// cellOf(i) returns the row-major cell index (< w*h) of item i.
+fn build(me: DenseCellLists, w: int, h: int, count_: int, cell_of: fn(int) -> int) {
+	if w<=0||h<=0 {
+		pairs.stop("invalid dense cell list grid")
+		return
+	}
+	if count_>2147483647 {
+		pairs.stop("too many dense cell list items")
+		return
+	}
+	let cells = w*h
+	if len(me.head)!=cells {
+		pairs.assign(me.head, cells, -1)
+		pairs.clear(me.used)
+	}
+	for c in me.used {
+		me.head[c] = -1
+	}
+	pairs.clear(me.used)
+	me.w = w
+	me.h = h
+	pairs.assign(me.next, count_, -1)
+	var i = count_
+	while true {
+		let was = i
+		i -= 1
+		let more = was>0
+		if !more { break }
+		let c = cell_of(i)
+		if c>=cells {
+			pairs.stop("dense cell list cell")
+			return
+		}
+		if me.head[c]<0 {
+			push(me.used, c)
+		}
+		me.next[i] = me.head[c]
+		me.head[c] = i
+	}
+}
+
+fn clamped_cell(x: long, y: long, w: int, h: int) -> int {
+	let cx: long = x<0 ? long(0) : (x>=w ? w-1 : x)
+	let cy: long = y<0 ? long(0) : (y>=h ? h-1 : y)
+	return int(cy)*w+int(cx)
+}
+
+fn _step_visit(me: DenseCellLists, fn_: fn(int), cell: int) {
+	var j = me.head[cell]
+	while j>=0 {
+		fn_(j)
+		j = me.next[j]
+	}
+}
+
+// fn(item) for every member of the rect, rows then columns.
+fn visit2(me: DenseCellLists, rect: dense_buckets.BucketRect, fn_: fn(int)) {
+	dense_buckets.for_each_bucket_cell48(rect, me.w, p1 => _step_visit(me, fn_, p1))
+}
+
+// cellOf(i) returns the row-major cell index (< w*h) of item i.
+fn build2(me: DenseCellLists, w: int, h: int, count_: int, cell_of: fn(int) -> int) {
+	if w<=0||h<=0 {
+		pairs.stop("invalid dense cell list grid")
+		return
+	}
+	if count_>2147483647 {
+		pairs.stop("too many dense cell list items")
+		return
+	}
+	let cells = w*h
+	if len(me.head)!=cells {
+		pairs.assign(me.head, cells, -1)
+		pairs.clear(me.used)
+	}
+	for c in me.used {
+		me.head[c] = -1
+	}
+	pairs.clear(me.used)
+	me.w = w
+	me.h = h
+	pairs.assign(me.next, count_, -1)
+	var i = count_
+	while true {
+		let was = i
+		i -= 1
+		let more = was>0
+		if !more { break }
+		let c = cell_of(i)
+		if c>=cells {
+			pairs.stop("dense cell list cell")
+			return
+		}
+		if me.head[c]<0 {
+			push(me.used, c)
+		}
+		me.next[i] = me.head[c]
+		me.head[c] = i
+	}
+}

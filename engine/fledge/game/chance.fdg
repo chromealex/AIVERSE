@@ -1,0 +1,57 @@
+// The random numbers of a match (engine/core/Random.h).
+use game/num
+use random
+
+struct Random { state: [long] } // the state and the step of the stream
+
+fn new_random() -> Random = make_random(0x853c49e6748fea9b, 0xda3e39cb94b95bdb)
+fn clone_random(r: Random) -> Random = Random { state: r.state[..] }
+
+fn make_random(seed, stream: u64) -> Random {
+	let r = Random { state: [0, unchecked(long(stream<<1|1))] }
+	next(r)
+	r.state[0] = unchecked(long(u64(r.state[0])+seed))
+	next(r)
+	return r
+}
+
+fn next(r: Random) -> long {
+	let g = random.Pcg { state: unchecked(u64(r.state[0])), step: unchecked(u64(r.state[1])) }
+	let v = random.draw(g)
+	r.state[0] = unchecked(long(g.state))
+	return v
+}
+
+fn restore(r: Random, state, inc: long) {
+	r.state[0] = state
+	r.state[1] = inc
+}
+
+fn state(r: Random) -> long = r.state[0]
+fn inc(r: Random) -> long = r.state[1]
+fn increment(r: Random) -> long = r.state[1]
+
+// 0 to n-1, each as likely; 0 when n is 0.
+fn below(r: Random, n: long) -> long {
+	if n==0 { return 0 }
+	let least = (4294967296-n)%n
+	while true {
+		let v = next(r)
+		if v>=least { return v%n }
+	}
+	return 0
+}
+
+// From `low` to `high`, both of them too.
+fn between(r: Random, low, high: int) -> int = low+int(below(r, long(high)-low+1))
+
+// 0 to 1, without 1.
+fn unit(r: Random) -> num.Num = num.from_steps(next(r)>>16)
+
+test "a stream" {
+	let r = make_random(1, 2)
+	for _ in 0..100 {
+		let v = between(r, -2, 2)
+		assert v>=-2&&v<=2
+	}
+}

@@ -1,0 +1,125 @@
+use game/ability_data
+use game/combat
+use game/components
+use game/events
+use game/game
+use game/game_data
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/simulation
+
+// H supplies (all called in this order, each may be a no-op):
+//   bool before(target, source, Fixed& dmg)                  - false: nothing happens (native modules)
+//   Fixed mitigate(target, raw, wd, dmgType)                  - bonuses, shields, armor model
+//   Fixed taken(target, source, Fixed fin)                    - extra multipliers (cover, armor arcs)
+//   uint32_t statusFlags(target)                              - union of active status flags
+//   Fixed stat(e, Stat)                                       - effective stat
+//   Fixed finish(target, source, sourceOwner, dmgType, fin)   - perks, script hooks
+//   void hit(target, source, fin)                             - after hp changed, before the event (morale ...)
+//   void afterHit(target, source, wd, killed)                 - after the event (crews, infection ...)
+fn apply_damage(g: game.Game, rules: game_data.Rules, target_: pools.Entity, from_dmg: num.Num, dmg_type: int, source: pools.Entity, source_owner: int, wd: game_data.WeaponDef?, h: combat.Hooks) {
+	let dmg = [from_dmg]
+	let u = pools.row(g.unit, target_)
+	if u<0||g.unit.data[u].hp<=num.zero() {
+		return
+	}
+	let t = rules.types[g.unit.data[u].type_]
+	if t.invulnerable {
+		return
+	}
+	if !combat.before(g, h, target_, source, dmg) {
+		return
+	}
+	let raw = dmg_type==game_data.DAMAGE_PURE ? dmg[0] : dmg[0]*game_data.damage_mult(rules, dmg_type, t.armor_type)
+	var fin = combat.mitigate(g, h, target_, raw, wd, dmg_type)
+	fin = combat.taken(g, h, target_, source, fin)
+	if rules.advanced_effects {
+		let fl = combat.status_flags(g, h, target_)
+		if (fl&ability_data.ST_INVULNERABLE)!=0 {
+			return
+		}
+		if wd!=none&&rules.any_hit_cap {
+			let st = pools.find(g.statuses, target_)
+			if st!=none {
+				var absorbed = false
+				for in_ in pairs.the(st).list {
+					let cap = rules.statuses[in_.def].hit_cap
+					if cap<=num.zero()||in_.until<=g.tick {
+						continue
+					}
+					let end = g.tick+max(num.cut(num.times(cap, outside.simulation_tick_rate(g))), 1)
+					if in_.until>end {
+						in_.until = end
+					}
+					absorbed = true
+				}
+				if absorbed {
+					return
+				}
+			}
+		}
+		if (fl&ability_data.ST_FAKE)!=0 {
+			g.unit.data[u].hp = num.zero()
+			g.unit.data[u].flags = g.unit.data[u].flags|components.UNIT_SILENT
+			return
+		}
+		// illusions pop on any hit
+		fin = fin*combat.stat(g, h, target_, game_data.Stat.DamageTaken)
+		let st = pools.find(g.statuses, target_)
+		if st!=none {
+			for in_ in pairs.the(st).list {
+				if in_.shield<=num.zero()||fin<=num.zero() {
+					continue
+				}
+				let absorb = num.least(in_.shield, fin)
+				in_.shield -= absorb
+				fin -= absorb
+				if in_.shield<=num.zero()&&rules.statuses[in_.def].shield>num.zero() {
+					in_.until = g.tick
+				}
+				// shield broken
+			}
+		}
+		if pools.alive(g.living, source)&&pools.has(g.unit, source) {
+			let ls = combat.stat(g, h, source, game_data.Stat.Lifesteal)
+			if ls>num.zero() {
+				let su = pools.row(g.unit, source)
+				g.unit.data[su].hp = num.least(combat.stat(g, h, source, game_data.Stat.MaxHp), g.unit.data[su].hp+fin*ls)
+			}
+		}
+	}
+	fin = combat.finish(g, h, target_, source, source_owner, dmg_type, fin)
+	g.unit.data[u].hp -= fin
+	if source_owner!=0 {
+		g.unit.data[u].last_attacker = source_owner
+	}
+	if source.index!=4294967295 {
+		g.unit.data[u].last_hit_by = source
+	}
+	combat.hit(g, h, target_, source, fin)
+	let event = simulation.sim_event_with(components.EV_HIT, source_owner, target_, source, num.steps(fin), g.transform.data[pools.row(g.transform, target_)].pos)
+	if true {
+		if h.critical&&fin>num.zero() {
+			event.flags = event.flags|components.HIT_CRITICAL
+		}
+	}
+	event.subject_type = g.unit.data[u].type_
+	let owner = pools.row(g.owner, target_)
+	if owner>=0 {
+		event.subject_owner = g.owner.data[owner].player
+	}
+	event.subject_key = pools.packed(target_)
+	events.emit(g, event)
+	combat.after_hit(g, h, target_, source, wd, g.unit.data[u].hp<=num.zero())
+	// creeps fight back as a camp
+	let g_ = pools.row(g.guard, target_)
+	if g_>=0&&pools.alive(g.living, source)&&pools.has(g.unit, source) {
+		let c = pools.find(g.combat, target_)
+		if c!=none&&!pools.alive(g.living, pairs.the(c).target_) {
+			pairs.the(c).target_ = source
+			pairs.the(c).auto_target = true
+		}
+	}
+}

@@ -4,11 +4,11 @@ use space
 
 const FAR = 100000 // metres
 
-fn _to[T: real.Real](v: T, most: long) -> bool = !(v<real.whole(v, 0))&&!(real.whole(v, most)<v)
+fn _to[T: real.Real](v: T, most: long) -> bool = real.in_range(v, real.whole(v, 0), real.whole(v, most))
 
 fn bounded[T: real.Real](p: space.Three[T], most: long) -> bool {
 	let m = real.whole(p.x, most)
-	return !(m<real.size(p.x))&&!(m<real.size(p.y))&&!(m<real.size(p.z))
+	return real.at_most(real.size(p.x), m)&&real.at_most(real.size(p.y), m)&&real.at_most(real.size(p.z), m)
 }
 
 const MATERIAL = 4 // resistance, what a metre takes from the damage, from the speed, the least thickness

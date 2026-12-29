@@ -44,21 +44,14 @@ inline CavePlanetBodyCutSlots collectPlanetBodyCutSlots(const CavePlanetBodyCutP
             rimVertices+=rim.ring.size();
         }
         for(const auto& [key,slot]:p->slots){
-            if(key!=slot.key||key.face<0||key.face>=6||key.x<0||key.z<0||
-               key.size<=0||key.level<0||slot.originalBody.empty()||
+            if(key!=slot.key||!isPlanetLeaf(key)||slot.originalBody.empty()||
                slot.originalBody.size()>65534||slot.bodyTriangles.size()>65534||
                slot.bodyTriangles.size()!=slot.chartTriangles.size()||
                slot.originalBody.size()>131072-sourceCount||
                slot.bodyTriangles.size()>262144-resultCount)
                 throw std::invalid_argument("Caverns body cut slot budget");
-            for(const auto& [other,ref]:result){
-                (void)ref;
-                if(key.face==other.face&&int64_t(key.x)<int64_t(other.x)+other.size&&
-                   int64_t(other.x)<int64_t(key.x)+key.size&&
-                   int64_t(key.z)<int64_t(other.z)+other.size&&
-                   int64_t(other.z)<int64_t(key.z)+key.size)
-                    throw std::invalid_argument("Caverns body cut overlapping leaf ownership");
-            }
+            if(planetLeafCovered(result,key))
+                throw std::invalid_argument("Caverns body cut overlapping leaf ownership");
             sourceCount+=slot.originalBody.size();resultCount+=slot.bodyTriangles.size();
             if(!result.emplace(key,CavePlanetBodyCutSlotRef{id,&slot}).second)
                 throw std::invalid_argument("Caverns duplicate body leaf");

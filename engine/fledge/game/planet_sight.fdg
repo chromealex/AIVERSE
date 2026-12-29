@@ -1,0 +1,21 @@
+use game/num
+
+struct SightGlobe {
+	w: int
+	base: int
+	side: int
+	edges: [num.Num]
+	corner: [i16]
+	middle: num.Num
+	radius: num.Num
+	size: num.Num
+	ways: [num.Num]
+	places: [num.Num]
+	squares: [num.Num]
+	walls: [num.Num]
+}
+
+struct SightWalls {
+	cells: [int]
+	highs: [num.Num]
+}

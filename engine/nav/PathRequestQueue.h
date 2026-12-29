@@ -25,6 +25,7 @@
 #include <memory>
 #include <vector>
 
+namespace nemi { struct MatchCrossing; }
 namespace nemi::nav {
 
 struct PathQueueConfig {
@@ -193,6 +194,7 @@ public:
     }
 
 private:
+    friend struct ::nemi::MatchCrossing;   // engine/game/fledge
     struct Entry { Result result{}; bool found = false; uint64_t version = 0, lastUse = 0; };
     struct Active { Request req; std::unique_ptr<Job> job; uint64_t version = 0; uint32_t work = 0; };
     PathQueueConfig cfg_;
