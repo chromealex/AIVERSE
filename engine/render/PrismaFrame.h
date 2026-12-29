@@ -2,7 +2,9 @@
 // The numbers that PRISMA gives to its shaders in a frame; engine/fledge/post_frame.fdg.
 #include "Math3D.h"
 #include "Prisma.h"
+#include <initializer_list>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace nemi::render {
@@ -121,5 +123,28 @@ struct PrismaScreenInput {
     bool flipped = false;
 };
 void prismaScreenRows(PrismaSpaceRows& rows, PrismaScreenPass pass, const PrismaScreenInput& in); // only the first two are used
+
+// Before the scene is drawn (engine/fledge/post_view.fdg): may frames be brought together, and how large is the scene?
+struct PrismaSizeAsk {
+    const PrismaEffect* temporal = nullptr; // null: it is not in the profile
+    int width = 1, height = 1;
+    PrismaQuality quality = PrismaQuality::High;
+    uint32_t maxHistoryMiB = 0;
+    bool healthy = false, hdr = false, together = false, jitter = false, upscale = false, adaptive = false;
+};
+struct PrismaSizing {
+    enum Mode { Alone, Refused, Steady, Shifted, Smaller } mode = Alone; // Refused: the history needs more memory than the view may have
+    float scale = 1;
+    bool adaptive = false;
+    uint64_t memoryLimit = 0;
+};
+PrismaSizing prismaSizing(const PrismaSizeAsk& a);
+std::pair<int, int> prismaDrawnSize(int width, int height, float scale);
+uint64_t prismaKnownBytes(std::initializer_list<uint64_t> parts); // stays at the largest number
+bool prismaOwnTime(uint64_t sequence, uint64_t fenceAtRead, uint64_t completedFence);
+// Shifts the camera of the next frame. `cut`: another lens, so that nothing of the frames before fits.
+struct PrismaShifted { float2 jitter{}; bool cut = false, restarted = false; };
+PrismaShifted prismaShift(PrismaShift& state, const Camera& camera, float pixels, int width, int height);
+float2 prismaPhase(uint64_t sequence); // for an upscaler with a history of its own, in points of the scene
 
 } // namespace nemi::render
