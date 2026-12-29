@@ -3,6 +3,9 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/process_imprint.fdg",
+    "tests/fledge/modules/process_imprint_test.fdg",
+    "docs/agent-handoffs/fledge-world-process-imprint.md",
     "engine/fledge/game/process_circuit.fdg",
     "tests/fledge/modules/process_circuit_test.fdg",
     "docs/agent-handoffs/fledge-world-process-circuit.md",

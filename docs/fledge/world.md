@@ -2,6 +2,8 @@
 
 Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[IMPRINT trails](../agent-handoffs/fledge-world-process-imprint.md) sample CROWD or host movement, stamp traces and diffuse their three channels on authored cells.
+
 [CIRCUIT map components](../agent-handoffs/fledge-world-process-circuit.md) apply switch inputs, route power, evaluate delayed logic and sample device outputs in the match.
 
 [FRACTURE map components](../agent-handoffs/fledge-world-process-fracture.md) connect placed members and bonds to the match support graph and its persistent collapse records.

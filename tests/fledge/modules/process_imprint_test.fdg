@@ -1,0 +1,137 @@
+use archive as ar
+use ecs_world as world
+use fs
+use game/game
+use game/match_run as run
+use game/match_setup as setup
+use game/persistent_ecs as kept
+use game/pools
+use game/process_crowd as people
+use game/process_imprint as marks
+use game/process_map as doc
+use game_data as data
+use imprint
+use process
+use processes
+
+struct Fixture {m: run.Run, r: marks.Runtime, p: people.Runtime, entities: [pools.Entity]}
+
+fn _attach(m: run.Run,map_: data.Node,entities: [pools.Entity],found: [Fixture]) -> ! {
+	let plan = doc.prepare(m.g.living,map_,data.new_object(),entities,(e,k)=>false)?
+	assert plan.flags["crowd"]&&plan.flags["imprint"]
+	let p = people.install(m,plan.items)?
+	let r = marks.bind(m,plan.items,p)?
+	push(found,Fixture {m,r,p,entities})
+}
+
+fn _fixture() -> Fixture! {
+	let found: [Fixture] = []
+	let map_ = "{\"size\":[12,12],\"players\":[{\"team\":1},{\"team\":2}],\"entities\":["+
+		"{\"id\":\"one\",\"components\":{\"CrowdAgent\":{\"x\":0,\"z\":0,\"goalX\":200,\"goalZ\":0,\"radius\":5,\"speed\":20,\"enabled\":true},\"ImprintTracker\":{\"source\":\"one\",\"cell\":\"dirt\",\"minimumDistance\":25,\"footprint\":50,\"scent\":10,\"residue\":4,\"enabled\":true}},\"type\":\"piece\",\"owner\":1,\"pos\":[1,1]}"+"," +
+		"{\"id\":\"two\",\"components\":{\"CrowdAgent\":{\"x\":0,\"z\":150,\"goalX\":200,\"goalZ\":150,\"radius\":5,\"speed\":20,\"enabled\":true},\"ImprintTracker\":{\"source\":\"two\",\"cell\":\"dirt\",\"minimumDistance\":25,\"footprint\":50,\"scent\":10,\"residue\":4,\"enabled\":true}},\"type\":\"piece\",\"owner\":1,\"pos\":[2,1]}"+"," +
+		"{\"id\":\"dirt\",\"components\":{\"ImprintCell\":{\"footprint\":0,\"scent\":0,\"residue\":0,\"footprintFade\":2,\"scentFade\":1,\"residueFade\":1,\"enabled\":true},\"ImprintLink\":{\"a\":\"dirt\",\"b\":\"floor\",\"transfer\":5,\"enabled\":true}},\"type\":\"piece\",\"owner\":1,\"pos\":[3,1]}"+"," +
+		"{\"id\":\"floor\",\"components\":{\"ImprintCell\":{\"footprint\":0,\"scent\":0,\"residue\":0,\"footprintFade\":0,\"scentFade\":0,\"residueFade\":0,\"enabled\":true},\"ImprintDeposit\":{\"cell\":\"floor\",\"footprint\":3,\"scent\":2,\"residue\":1,\"enabled\":true}},\"type\":\"piece\",\"owner\":1,\"pos\":[4,1]}"+
+		"]}"
+	let loaded = setup.begin_with(setup.Wish {
+		rules:"{\"types\":{\"piece\":{\"hp\":100}},\"victory\":{\"mode\":\"survive\",\"seconds\":600}}",map_
+		seed:1,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+		},(m,s,d,map_,p)=>_attach(m,map_,p,found))?
+	assert len(loaded.run.project_parts.all)==8
+	return found[0]
+}
+
+test "IMPRINT samples actual CROWD movement and stamps both actors before fade, diffusion and deposits" {
+	let f = _fixture()?
+	let r = f.r
+	let m = f.m
+	let n = len(m.systems)
+	assert m.systems[n-4].name=="crowd.avoidance"&&m.systems[n-3].name=="imprint.crowd_sampling"
+	assert m.systems[n-2].name=="imprint.motion_trails"&&m.systems[n-1].name=="imprint.diffusion"
+	assert run.step(m)
+	assert f.p.agents.data[0].x==20&&r.trackers.data[0].last_x==20&&r.trackers.data[0].stamped==0
+	assert r.cells.data[0].footprint==0&&r.cells.data[1].footprint==3
+	assert run.step(m)
+	assert r.trackers.data[0].x==40&&r.trackers.data[0].last_x==20&&r.cells.data[0].footprint==1
+	let base = run.share_moment(m)
+	assert run.step(m)
+	for t in r.trackers.data {assert t.last_x==60&&t.moved==2&&t.stamped==2}
+	let c = r.cells.data[0]
+	assert c.tick==2&&c.footprint==94&&c.scent==15&&c.residue==5
+	assert r.cells.data[1].footprint==13&&r.cells.data[1].scent==10&&r.cells.data[1].residue==5
+	let sum = run.checksum(m)
+	assert marks.stamp(r,2)&&marks.advance(r,2)&&run.checksum(m)==sum
+	let saved = run.write(m)
+	let other = _fixture()?
+	assert run.read(other.m,saved)==""&&run.checksum(other.m)==sum
+	run.go_back(m,base)
+	assert r.trackers.data[0].last_x==20&&run.step(m)&&run.checksum(m)==sum
+	assert run.step(m)&&run.step(other.m)&&run.checksum(m)==run.checksum(other.m)
+}
+
+test "IMPRINT replaces a pending sample, rejects stale inputs and protects the batch from a missing source" {
+	let f = _fixture()?
+	let r = f.r
+	let who = f.entities[0]
+	assert marks.sample(r,who,3,-50,0)&&marks.sample(r,who,3,-10,0)
+	assert !marks.sample(r,who,2,0,0)&&!marks.sample(r,who,3,2000000,0)
+	assert marks.stamp(r,3)&&!marks.sample(r,who,3,10,5)
+	assert r.trackers.data[0].last_x==-10&&r.cells.data[0].footprint==0
+	assert marks.sample(r,who,4,5,20)&&marks.stamp(r,4)
+	assert r.cells.data[0].footprint==50&&r.trackers.data[0].stamped==4
+	assert marks.sample(r,who,5,100,0)&&marks.sample(r,f.entities[1],5,30,30)
+	let old = f.entities[3]
+	world.changes(r.trackers,1)
+	r.trackers.data[1].source = pools.in_world(old)
+	game.destroy(f.m.g,old)
+	let recycled = game.create(f.m.g)
+	assert recycled.index==old.index&&recycled.gen!=old.gen
+	assert !marks.stamp(r,5)&&r.cells.data[0].footprint==50&&r.trackers.data[0].stamped==4
+}
+
+test "IMPRINT validates all participating agents before sampling and leaves other producers alone" {
+	let f = _fixture()?
+	let r = f.r
+	assert people.advance(f.p,7)
+	world.changes(f.p.agents,1)
+	f.p.agents.data[1].tick = 6
+	assert !marks.sample_crowd(r,f.p,7)&&r.trackers.data[0].moved==processes.NEVER
+	f.p.agents.data[1].tick = 7
+	f.p.agents.data[1].on = false
+	assert !marks.sample_crowd(r,f.p,7)&&r.trackers.data[0].moved==processes.NEVER
+	world.changes(r.trackers,1)
+	r.trackers.data[1].source = pools.in_world(f.entities[2])
+	assert marks.sample(r,f.entities[1],7,123,456)
+	assert marks.sample_crowd(r,f.p,7)&&r.trackers.data[1].x==123
+	assert marks.stamp(r,7)&&!marks.sample_crowd(r,f.p,7)
+}
+
+test "IMPRINT registers empty suites, validates v1 archives and stages a refused diffusion" {
+	let m = run.new_run(1,20,0,false,run.Role.Offline)
+	marks.install(m,[],none)?
+	assert len(m.systems)==2&&join(kept.component_ids(m.parts),",")=="imprint.cell,imprint.deposit,imprint.link,imprint.tracker"
+	if let _ = marks.install(m,[],none) {assert false} else why {assert contains(why,"already installed")}
+	let f = _fixture()?
+	let r = f.r
+	let sizes = {"imprint.cell":4+2*(8+53),"imprint.link":4+8+25,"imprint.deposit":4+8+33,"imprint.tracker":4+2*(8+90)}
+	for s in f.m.project_parts.all {
+		if has(sizes,s.id) {assert s.version==1&&s.kind==kept.COMPONENT&&len(kept._chunk(s).bytes)==sizes[s.id]}
+	}
+	let bytes = ar.reader(array(90,255))
+	marks._tracker(bytes,r.trackers.data[0])
+	assert !bytes.ok
+	world.changes(r.deposits,0)
+	r.deposits.data[0].scent = imprint.RATE+1
+	assert !marks.advance(r,1)&&r.cells.data[0].tick==processes.NEVER
+}
+
+test "IMPRINT reads the authored cell and deposit from the original planet demo" {
+	let path = (process.env("CPATH")??"../..")+"/examples/native/world_processes/planet-demo/maps/planet.json"
+	let map_ = data.parse(fs.read(path,0,fs.info(path)?.size)?)?
+	let m = run.new_run(1,20,0,false,run.Role.Offline)
+	let placed = map(data.member(map_,"entities").items,x=>game.create(m.g))
+	let plan = doc.prepare(m.g.living,map_,data.new_object(),placed,(e,k)=>false)?
+	let r = marks.bind(m,plan.items,none)?
+	assert len(r.cells.data)==1&&len(r.deposits.data)==1&&len(r.trackers.data)==0
+	assert marks.stamp(r,0)&&marks.advance(r,0)
+	assert r.cells.data[0].footprint==30&&r.cells.data[0].scent==10&&r.cells.data[0].residue==0
+}
