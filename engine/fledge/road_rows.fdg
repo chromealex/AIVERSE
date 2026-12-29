@@ -234,9 +234,10 @@ struct _Map {
 	cells: [u8] // 0 nothing, 1 carriageway, 2 sidewalk or shoulder, 3 junction
 }
 
-// Marks the cells whose middle is inside an outline, of any direction and with holes where it crosses itself.
-fn _fill[T: real.Real](m: _Map, o: [real.Flat[T]], mark: int, only_empty: bool) {
-	if len(o)<3 { return }
+// The cells whose middle is inside an outline, of any direction and with holes where it crosses itself, row by row.
+fn cells_inside[T: real.Real](wide, high: int, o: [real.Flat[T]]) -> [int] {
+	let out: [int] = []
+	if len(o)<3 { return out }
 	var x0 = o[0].x
 	var x1 = x0
 	var y0 = o[0].y
@@ -249,8 +250,8 @@ fn _fill[T: real.Real](m: _Map, o: [real.Flat[T]], mark: int, only_empty: bool) 
 	}
 	let half = real.ratio(x0, 1, 2)
 	let first = max(0, int(real.floored(x0)))
-	let last = min(m.wide-1, int(real.floored(x1)))
-	for y in max(0, int(real.floored(y0)))..min(m.high-1, int(real.floored(y1)))+1 {
+	let last = min(wide-1, int(real.floored(x1)))
+	for y in max(0, int(real.floored(y0)))..min(high-1, int(real.floored(y1)))+1 {
 		let row = real.whole(x0, y)+half
 		let hits: [T] = []
 		for i in 0..len(o) {
@@ -265,12 +266,15 @@ fn _fill[T: real.Real](m: _Map, o: [real.Flat[T]], mark: int, only_empty: bool) 
 				let mid = real.whole(x0, x)+half
 				if mid<hits[k] { continue }
 				if !(mid<hits[k+1]) { break }
-				let at = y*m.wide+x
-				if !only_empty||m.cells[at]==0 { m.cells[at] = mark }
+				push(out, y*wide+x)
 			}
 			k += 2
 		}
 	}
+	return out
+}
+fn _fill[T: real.Real](m: _Map, o: [real.Flat[T]], mark: int, only_empty: bool) {
+	for at in cells_inside(m.wide, m.high, o) { if !only_empty||m.cells[at]==0 { m.cells[at] = mark } }
 }
 
 // The parts of a road on the ground: no bridges, no tunnels.

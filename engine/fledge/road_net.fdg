@@ -207,8 +207,9 @@ fn lanes[T: real.Real](k: Kind[T], dir: int) -> [Lane[T]] {
 	return dir>0 ? k.forward : k.backward
 }
 
+fn for_cars[T](l: Lane[T]) -> bool = l.use_of<=_BUS
 fn driven[T: real.Real](k: Kind[T]) -> bool {
-	return any(k.forward, l => l.use_of<=_BUS)||any(k.backward, l => l.use_of<=_BUS)
+	return any(k.forward, l => for_cars(l))||any(k.backward, l => for_cars(l))
 }
 
 // From the centre line to the edge of the carriageway of a direction.
