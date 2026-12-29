@@ -9,7 +9,13 @@
     "version": "6.0.0",
     "note": "Planned number of the next tag: system cards say a feature in main 'will appear' in it. The integrator updates this when the release is tagged (then the entry moves into releases). Optional summary/summaryEn show on the release page; versions after it go into \"later\"."
   },
-  "later": [],
+  "later": [
+    {
+      "version": "6.1.0",
+      "summary": "В 6.1.0 на язык Fledge переедут звук и сжатие голоса.",
+      "summaryEn": "In 6.1.0 sound and voice compression move to the Fledge language."
+    }
+  ],
   "releases": [
     {
       "version": "5.2.0",
