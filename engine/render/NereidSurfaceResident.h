@@ -32,22 +32,8 @@ struct NereidSurfaceKey {
 
 // Center a camera-relative ocean patch on a stable lattice: moving the
 // camera within a cell does not re-upload an identical water mesh.
-inline float nereidPatchAnchor(float camera,float radius) {
-    if(!std::isfinite(camera) || !std::isfinite(radius) || radius<=0)
-        return std::numeric_limits<float>::quiet_NaN();
-    const double step=double(radius); // patch is 2*radius wide
-    const double snapped=std::floor(double(camera)/step)*step;
-    if(snapped < -double(std::numeric_limits<float>::max()) ||
-       snapped > double(std::numeric_limits<float>::max()))
-        return std::numeric_limits<float>::quiet_NaN();
-    return float(snapped);
-}
-
-inline double nereidPatchAnchor64(double camera,double radius) {
-    if(!std::isfinite(camera) || !std::isfinite(radius) || radius<=0)
-        return std::numeric_limits<double>::quiet_NaN();
-    return std::floor(camera/radius)*radius;
-}
+float nereidPatchAnchor(float camera,float radius);
+double nereidPatchAnchor64(double camera,double radius);
 // Snapped ocean key coordinate: the legacy cell anchor, or the ring centre.
 inline double nereidOceanPatch64(double camera,
         const lib::nereid::WaterSurfaceMeshOptions& opts) {
@@ -187,23 +173,9 @@ inline size_t nereidMeshBufferBytes(const lib::nereid::WaterSurfaceMesh& mesh) {
 }
 
 // Bounds are derived from exact uploaded indices, including grade offsets.
-inline NereidRangeBounds nereidIndexedRangeBounds(
+NereidRangeBounds nereidIndexedRangeBounds(
         const lib::nereid::WaterSurfaceMesh& mesh,
-        const lib::nereid::WaterTileRange& tile) {
-    NereidRangeBounds result;
-    if(!tile.indexCount || size_t(tile.firstIndex)>mesh.indices.size() ||
-       size_t(tile.indexCount)>mesh.indices.size()-size_t(tile.firstIndex))return result;
-    for(size_t i=tile.firstIndex;i<size_t(tile.firstIndex)+tile.indexCount;++i) {
-        const auto index=mesh.indices[i];
-        if(index>=mesh.vertices.size())return {};
-        const auto& v=mesh.vertices[index];
-        const float3 p{v.x,v.y,v.z};
-        if(!std::isfinite(p.x)||!std::isfinite(p.y)||!std::isfinite(p.z))return {};
-        if(!result.valid){result.lo=result.hi=p;result.valid=true;}
-        else {result.lo=min3(result.lo,p);result.hi=max3(result.hi,p);}
-    }
-    return result;
-}
+        const lib::nereid::WaterTileRange& tile);
 
 class NereidSurfaceResident final {
 public:

@@ -5,14 +5,8 @@
 #include <cstring>
 
 namespace nemi::render {
-inline bool extendNereidIndexRange(uint32_t first,uint32_t& count,
-        uint32_t nextFirst,uint32_t nextCount,uint32_t capacity) {
-    if(!count || !nextCount || first%3 || count%3 || nextFirst%3 || nextCount%3 ||
-       first>capacity || count>capacity-first || nextFirst!=first+count ||
-       nextCount>capacity-nextFirst)return false;
-    count+=nextCount;
-    return true;
-}
+bool extendNereidIndexRange(uint32_t first,uint32_t& count,
+        uint32_t nextFirst,uint32_t nextCount,uint32_t capacity);
 
 // The packet type is deduced from the existing Renderer3D draw item.
 // Compare only explicitly consumed material values (not padding in DrawItem).

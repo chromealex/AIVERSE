@@ -52,3 +52,7 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
   (`TerraWeaveForestPlants.h`); a single change among very many moves the rows behind it. The nearest tree takes 0.40 as before. Slower: what one sees of
   9400 plants 2014 instead of 1295, groups of 20,000 plants 2226 instead of 1141, trees in 20 m 2.2 instead of 1.1, how a tree leans 0.036 instead of 0.028,
   the wind at a place 0.055 instead of 0.034.
+- How trees are drawn (`forest_draw.fdg`: where each stands, how it turns and leans, its branches, how bright its crown is, colours of the seasons, which
+  squares are left out of the shadows; `wind_sway.fdg`: the numbers that the shaders of the wind get) is the same to the bit in 6000 frames with wrong trees
+  among them, 60,000 winds and 4000 lists of squares (`tests/fledge/forest_draw.cpp`). 2000 trees with parts that the card bends take 268 instead of 298.
+  Slower: 2000 trees with branches 1594 instead of 1317, 2000 cards 513 instead of 462, the wind of one crown 0.021 instead of 0.016.
