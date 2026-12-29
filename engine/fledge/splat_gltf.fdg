@@ -172,7 +172,7 @@ struct _Field {
 	parts: bool
 	all, which, others: _Stream
 	changes: int
-	small: gltf_data.Form // of `which`
+	rows: [int] // which rows the others stand for
 }
 
 fn _shape(k: _Kind) -> int {
@@ -215,7 +215,7 @@ fn _field(f: _File, ref: json.Value, kind: _Kind, most: int) -> _Field! {
 	if !_allowed(f, kind, code, parts) { fail("unsupported attribute component type or normalization") }
 	let form = gltf_data.form_of(int(code))
 	let bytes = gltf_data.size_of(form)
-	let out = _Field { width: width, count: int(count), bytes: bytes, form: form, parts: parts, all: _no_stream(), which: _no_stream(), others: _no_stream(), changes: 0, small: form }
+	let out = _Field { width: width, count: int(count), bytes: bytes, form: form, parts: parts, all: _no_stream(), which: _no_stream(), others: _no_stream(), changes: 0, rows: [] }
 	if js.has_key(a, "bufferView") { out.all = _stream(f, a, count, width*bytes, kind!=_Kind.Order)? }
 	if js.has_key(a, "sparse") {
 		let some = a["sparse"]
@@ -224,57 +224,92 @@ fn _field(f: _File, ref: json.Value, kind: _Kind, most: int) -> _Field! {
 		out.changes = int(changes)
 		let small = _index(some["indices"]["componentType"])?
 		if small!=5121&&small!=5123&&small!=5125 { fail("invalid sparse index type") }
-		out.small = gltf_data.form_of(int(small))
-		out.which = _stream(f, some["indices"], changes, gltf_data.size_of(out.small), false)?
+		let form_of_row = gltf_data.form_of(int(small))
+		out.which = _stream(f, some["indices"], changes, gltf_data.size_of(form_of_row), false)?
 		out.others = _stream(f, some["values"], changes, width*bytes, false)?
 		var last = -1.0
 		for i in 0..out.changes {
-			let row = _target(out, i)
+			let row = gltf_data.number_in(out.which.data, out.which.at+i*out.which.step, form_of_row, false)
 			if row>=f64(count)||row<=last { fail("bad sparse indices") }
 			last = row
+			push(out.rows, int(row))
 		}
 	}
 	if out.all.step==0&&out.changes==0 { fail("attribute has no backing data") }
 	return out
 }
 
-fn _target(f: _Field, i: int) -> f64 {
-	return gltf_data.number_in(f.which.data, f.which.at+i*f.which.step, f.small, false)
-}
-
 // Writes rows of numbers, the first to `out[to]` and each next one `step` further; 0 where the file has none. False if a number is not finite.
 fn _read(f: _Field, from: [int], count: int, out: [f32], to, step: int) -> bool {
 	let width = f.width
-	if f.changes==0&&f.form==gltf_data.Form.F32 {
-		let data = f.all.data
-		let at = f.all.at
-		let stride = f.all.step
-		var sum: f32 = 0.0
+	if f.form!=gltf_data.Form.F32||f.all.step==0 {
+		var good = true
+		for i in 0..count { good = _read_one(f, from[i], out, to+i*step)&&good }
+		return good
+	}
+	let data = f.all.data
+	let at = f.all.at
+	let stride = f.all.step
+	var sum: f32 = 0.0
+	if width==3 {
 		for i in 0..count {
 			let row = at+from[i]*stride
 			let first = to+i*step
+			let two = encoding.from_u64_le(data, row)
+			let x = f32(encoding.f32_from_bits(two))
+			let y = f32(encoding.f32_from_bits(two>>32))
+			let z = f32(encoding.from_f32_le(data, row+8))
+			out[first] = x
+			out[first+1] = y
+			out[first+2] = z
+			sum += x-x+(y-y)+(z-z)
+		}
+	} else {
+		for i in 0..count {
+			let row = at+from[i]*stride
 			for c in 0..width {
 				let v = f32(encoding.from_f32_le(data, row+c*4))
-				out[first+c] = v
+				out[to+i*step+c] = v
 				sum += v-v
 			}
 		}
-		return sum==0.0
 	}
-	var good = true
-	for i in 0..count { good = _read_one(f, from[i], out, to+i*step)&&good }
-	return good
+	if f.changes==0 { return sum==0.0 }
+	let rows = f.rows
+	var next = 0 // the first change that is not before the row
+	var before = -1
+	for i in 0..count {
+		let row = from[i]
+		if row<before||before<0 { next = _from(f, row) }
+		before = row
+		while next<f.changes&&rows[next]<row { next += 1 }
+		if next==f.changes||rows[next]!=row { continue }
+		let other = f.others.at+next*f.others.step
+		for c in 0..width { out[to+i*step+c] = f32(encoding.from_f32_le(f.others.data, other+c*4)) }
+	}
+	sum = 0.0
+	for i in 0..count {
+		for c in 0..width { sum += out[to+i*step+c]-out[to+i*step+c] }
+	}
+	return sum==0.0
+}
+
+// The first changed row that is not before row i.
+fn _from(f: _Field, i: int) -> int {
+	let rows = f.rows
+	var low = 0
+	var high = f.changes
+	while low<high {
+		let middle = (low+high)>>1
+		if rows[middle]<i { low = middle+1 } else { high = middle }
+	}
+	return low
 }
 
 // The changed row that stands for row i, -1 if there is none.
 fn _changed(f: _Field, i: int) -> int {
-	var low = 0
-	var high = f.changes
-	while low<high {
-		let middle = (low+high)/2
-		if _target(f, middle)<f64(i) { low = middle+1 } else { high = middle }
-	}
-	return low<f.changes&&_target(f, low)==f64(i) ? low : -1
+	let at = _from(f, i)
+	return at<f.changes&&f.rows[at]==i ? at : -1
 }
 
 fn _read_one(f: _Field, i: int, out: [f32], to: int) -> bool {
@@ -380,6 +415,56 @@ fn _turned_harmonics(turn: vec4, degree: int) -> [f32] {
 	return out
 }
 
+// A turn in the plane of two axes.
+value struct _Spin {
+	c, s: f64
+}
+
+// The turn that makes the number `beside` of a symmetric matrix 0.
+fn _spin(first, beside, second: f64) -> _Spin {
+	if beside==0.0 { return _Spin { c: 1.0, s: 0.0 } }
+	let a = (second-first)/(2.0*beside)
+	let t = (a>=0.0 ? 1.0 : -1.0)/(abs(a)+sqrt(a*a+1.0))
+	let c = 1.0/sqrt(t*t+1.0)
+	return _Spin { c: c, s: t*c }
+}
+
+fn _one(r: _Spin, a, b: f64) -> f64 = r.c*a-r.s*b
+
+fn _two(r: _Spin, a, b: f64) -> f64 = r.s*a+r.c*b
+
+// The columns p and q of a matrix of 3 x 3 after a turn; m[k*3+p] is row k of column p.
+fn _columns(m: [f64], p, q: int, r: _Spin) {
+	let a = m[p]
+	let b = m[p+3]
+	let c = m[p+6]
+	let x = m[q]
+	let y = m[q+3]
+	let z = m[q+6]
+	m[p] = _one(r, a, x)
+	m[p+3] = _one(r, b, y)
+	m[p+6] = _one(r, c, z)
+	m[q] = _two(r, a, x)
+	m[q+3] = _two(r, b, y)
+	m[q+6] = _two(r, c, z)
+}
+
+// And its rows.
+fn _rows(m: [f64], p, q: int, r: _Spin) {
+	let a = m[p*3]
+	let b = m[p*3+1]
+	let c = m[p*3+2]
+	let x = m[q*3]
+	let y = m[q*3+1]
+	let z = m[q*3+2]
+	m[p*3] = _one(r, a, x)
+	m[p*3+1] = _one(r, b, y)
+	m[p*3+2] = _one(r, c, z)
+	m[q*3] = _two(r, a, x)
+	m[q*3+1] = _two(r, b, y)
+	m[q*3+2] = _two(r, c, z)
+}
+
 // The main axes of a symmetric matrix of 3 x 3, by turns that make what is beside the diagonal 0 one after another (Jacobi). `m` keeps the
 // values on its diagonal, the columns of `v` are the axes.
 fn _axes(m, v: [f64]) {
@@ -387,27 +472,15 @@ fn _axes(m, v: [f64]) {
 	for _ in 0..64 {
 		let beside = abs(m[1])+abs(m[2])+abs(m[5])
 		if beside<=1e-300||beside<=(abs(m[0])+abs(m[4])+abs(m[8]))*1e-17 { break }
-		for p in 0..2 {
-			for q in p+1..3 {
-				if m[p*3+q]==0.0 { continue }
-				let a = (m[q*4]-m[p*4])/(2.0*m[p*3+q])
-				let t = (a>=0.0 ? 1.0 : -1.0)/(abs(a)+sqrt(a*a+1.0))
-				let c = 1.0/sqrt(t*t+1.0)
-				let s = t*c
-				_mix(m, p, q, 3, c, s)
-				_mix(m, p*3, q*3, 1, c, s)
-				_mix(v, p, q, 3, c, s)
-			}
+		for k in 0..3 {
+			let p = k>>1
+			let q = 2-(k==0 ? 1 : 0)
+			let r = _spin(m[p*4], m[p*3+q], m[q*4])
+			if r.s==0.0 { continue }
+			_columns(m, p, q, r)
+			_rows(m, p, q, r)
+			_columns(v, p, q, r)
 		}
-	}
-}
-
-fn _mix(m: [f64], i, j, step: int, c, s: f64) {
-	for k in 0..3 {
-		let a = m[i+k*step]
-		let b = m[j+k*step]
-		m[i+k*step] = c*a-s*b
-		m[j+k*step] = s*a+c*b
 	}
 }
 
