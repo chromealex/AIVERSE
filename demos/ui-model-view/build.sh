@@ -14,6 +14,6 @@ em++ -std=c++20 -Oz -flto -DNDEBUG -DRMLUI_STATIC_LIB @"$rsp/includes_CXX.rsp" \
     --preload-file="$root/engine/assets/ui@/content/engine/ui" \
     --preload-file="$root/engine/assets/fonts/ui.ttf@/content/engine/fonts/ui.ttf" \
     -sUSE_WEBGL2=1 -sMAX_WEBGL_VERSION=2 -sMIN_WEBGL_VERSION=2 -sALLOW_MEMORY_GROWTH=1 \
-    -lidbfs.js -sFETCH=1 -lwebsocket.js
+    -lidbfs.js --js-library "$root/engine/platform/web/fledge/generated/nemi_web_fdg.js"
 python3 -B "$root/tools/site/web_demos.py" --loader "$out/index.js"
 cp "$demo/index.html" "$out/index.html"

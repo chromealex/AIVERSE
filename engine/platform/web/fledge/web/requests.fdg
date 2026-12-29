@@ -1,0 +1,230 @@
+// Requests over HTTP(S) with the browser's fetch: downloads of packs, HttpRequest.h and calls of gRPC-Web. The answer is read piece by piece,
+// so that a limit of its size holds before it is in memory. Redirects, TLS and compression are the browser's.
+use c
+use js
+use web/tools
+
+struct Ears {
+	room: fn(long, int) -> ptr,                 // a place for the n bytes of the body
+	progress: fn(long, f64),                    // bytes that came so far
+	done: fn(long, int, bool, str),             // status (0: no answer), whether time ran out, the heads as lines "name: value\r\n"
+}
+
+// The handlers that all requests share. One request is an object of JavaScript, that the handlers get: id, limit, stop (AbortController), timer,
+// reader, pieces, size, status, heads, late, over.
+fn ears(host: Ears) -> ptr {
+	let all = js.new_object()
+	tools.give(all, "answered", js.callback(args => _step(args, (call, value) => _answered(all, host, call, value))))
+	tools.give(all, "piece", js.callback(args => _step(args, (call, value) => _piece(all, host, call, value))))
+	tools.give(all, "failed", js.callback(args => _step(args, (call, value) => _failed(host, call))))
+	tools.give(all, "late", js.callback(args => _step(args, (call, value) => _late(call))))
+	return all
+}
+
+fn _step(args: ptr, work: fn(ptr, ptr)) {
+	let call = js.at(args, 0)
+	let value = js.at(args, 1)
+	if !js.get_bool(call, "over") { work(call, value) }
+	js.release(value)
+	js.release(call)
+}
+
+struct Ask {
+	url, method: str,
+	heads: [str],             // names and values in turn
+	body: ptr,
+	size: int,                // of the body
+	limit: f64,               // bytes of the answer, 0: any
+	time: int,                // milliseconds, 0: any
+	strict: bool,             // no cookies and no store of the browser: a request to a server that a game does not trust
+	stay: bool,               // a redirect is an error
+}
+
+// A request on the way. `drop` it, also after `done`.
+fn start(handlers: ptr, id: long, a: Ask) -> ptr {
+	let call = js.new_object()
+	js.set_num(call, "id", f64(id))
+	js.set_num(call, "limit", a.limit)
+	js.set_num(call, "size", 0.0)
+	js.set_num(call, "status", 0.0)
+	js.set_str(call, "method", a.method)
+	tools.give(call, "pieces", js.new_array())
+	let stop = tools.make_or_null("AbortController", [])
+	js.set(call, "stop", stop)
+	if a.time>0 { _alarm(handlers, call, a.time) }
+	let how = js.new_object()
+	js.set_str(how, "method", a.method)
+	tools.give(how, "signal", js.get(stop, "signal"))
+	js.set_str(how, "redirect", a.stay ? "error" : "follow")
+	js.set_str(how, "credentials", a.strict ? "omit" : "same-origin")
+	js.set_str(how, "cache", a.strict ? "no-store" : "default")
+	js.release(stop)
+	// fetch throws nothing, but heads and bodies that the browser does not take do: then the request fails as if there were no answer
+	let heads = tools.make_or_null("Headers", [])
+	var good = true
+	for i in 0..len(a.heads)/2 {
+		let name = js.from_str(a.heads[i*2])
+		let value = js.from_str(a.heads[i*2+1])
+		good = tools.tried(heads, "append", [name, value])&&good
+		js.release(name)
+		js.release(value)
+	}
+	tools.give(how, "headers", heads)
+	// the browser sends no body with these, and fetch refuses a request that has one
+	if a.size>0&&(a.strict||(a.method!="GET"&&a.method!="HEAD")) {
+		let memory = js.memory(a.body, a.size)
+		tools.give(how, "body", js.call0(memory, "slice"))
+		js.release(memory)
+	}
+	let url = js.from_str(a.url)
+	let page = js.global("globalThis")
+	let failed = tools.bound(handlers, "failed", call)
+	let promise = good ? js.call(page, "fetch", [url, how]) : _refused()
+	tools.when(promise, tools.bound(handlers, "answered", call), failed)
+	for o in [url, page, how] { js.release(o) }
+	return call
+}
+
+fn _refused() -> ptr {
+	let kind = js.global("Promise")
+	let promise = js.call0(kind, "reject")
+	js.release(kind)
+	return promise
+}
+
+fn _alarm(handlers, call: ptr, time: int) {
+	let page = js.global("globalThis")
+	let ring = tools.bound(handlers, "late", call)
+	let after = js.from_num(f64(time))
+	tools.give(call, "timer", js.call(page, "setTimeout", [ring, after]))
+	for o in [page, ring, after] { js.release(o) }
+}
+
+fn _late(call: ptr) {
+	js.set_bool(call, "late", true)
+	_abort(call)    // fetch and the reader then fail
+}
+
+fn _abort(call: ptr) {
+	let stop = js.get(call, "stop")
+	js.release(js.call0(stop, "abort"))
+	js.release(stop)
+}
+
+fn _answered(handlers: ptr, host: Ears, call, answer: ptr) {
+	js.set_num(call, "answer", js.get_num(answer, "status"))
+	let heads = js.get(answer, "headers")
+	let name = js.from_str("content-length")
+	let length = js.call1(heads, "get", name)
+	let limit = js.get_num(call, "limit")
+	let long_one = limit>0.0&&!c.is_null(length)&&js.to_num(length)>limit
+	js.set_str(call, "heads", _lines(heads))
+	for o in [heads, name, length] { js.release(o) }
+	let body = js.get(answer, "body")
+	if long_one {
+		_failed(host, call)
+	} else if c.is_null(body) {
+		_finish(host, call)
+	} else {
+		tools.give(call, "reader", js.call0(body, "getReader"))
+		_read(handlers, call)
+	}
+	js.release(body)
+}
+
+fn _lines(heads: ptr) -> str {
+	let kind = js.global("Array")
+	let entries = js.call0(heads, "entries")
+	let pairs = js.call1(kind, "from", entries)
+	var out: [str] = []
+	for i in 0..js.length(pairs) {
+		let pair = js.at(pairs, i)
+		let name = js.at(pair, 0)
+		let value = js.at(pair, 1)
+		push(out, js.to_str(name)+": "+js.to_str(value)+"\r\n")
+		for o in [value, name, pair] { js.release(o) }
+	}
+	for o in [pairs, entries, kind] { js.release(o) }
+	return join(out, "")
+}
+
+fn _read(handlers, call: ptr) {
+	let reader = js.get(call, "reader")
+	tools.when(js.call0(reader, "read"), tools.bound(handlers, "piece", call), tools.bound(handlers, "failed", call))
+	js.release(reader)
+}
+
+fn _piece(handlers: ptr, host: Ears, call, value: ptr) {
+	if js.get_bool(value, "done") {
+		_finish(host, call)
+		return
+	}
+	let piece = js.get(value, "value")
+	let size = js.get_num(call, "size")+f64(js.length(piece))
+	let limit = js.get_num(call, "limit")
+	if limit>0.0&&size>limit {
+		_failed(host, call)
+	} else {
+		js.set_num(call, "size", size)
+		let pieces = js.get(call, "pieces")
+		js.release(js.call1(pieces, "push", piece))
+		js.release(pieces)
+		host.progress(long(js.get_num(call, "id")), size)
+		_read(handlers, call)
+	}
+	js.release(piece)
+}
+
+fn _finish(host: Ears, call: ptr) {
+	let id = long(js.get_num(call, "id"))
+	let count = int(js.get_num(call, "size"))
+	let to = host.room(id, count)
+	if c.is_null(to)&&count>0 {
+		_failed(host, call)
+		return
+	}
+	let pieces = js.get(call, "pieces")
+	let room = js.memory(to, count)
+	var at = 0
+	for i in 0..js.length(pieces) {
+		let piece = js.at(pieces, i)
+		let where_to = js.from_num(f64(at))
+		tools.call_and_forget(room, "set", [piece, where_to])
+		at += js.length(piece)
+		js.release(where_to)
+		js.release(piece)
+	}
+	js.release(room)
+	js.release(pieces)
+	_quiet(call)
+	host.done(id, int(js.get_num(call, "answer")), false, js.get_str(call, "heads"))
+}
+
+fn _failed(host: Ears, call: ptr) {
+	_quiet(call)
+	_abort(call)    // the rest of a long answer is not for us
+	host.done(long(js.get_num(call, "id")), 0, js.get_bool(call, "late"), "")
+}
+
+// No handler works for this request any more.
+fn _quiet(call: ptr) {
+	js.set_bool(call, "over", true)
+	let timer = js.get(call, "timer")
+	if !c.is_null(timer) {
+		let page = js.global("globalThis")
+		tools.call_and_forget(page, "clearTimeout", [timer])
+		js.release(page)
+	}
+	js.release(timer)
+	js.set(call, "pieces", c.null())
+	js.set(call, "reader", c.null())
+}
+
+// Stops a request that still runs; the host hears nothing more of it.
+fn drop(call: ptr) {
+	if !js.get_bool(call, "over") {
+		_quiet(call)
+		_abort(call)
+	}
+	js.release(call)
+}
