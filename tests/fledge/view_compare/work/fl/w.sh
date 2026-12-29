@@ -1,0 +1,3 @@
+cd @WORK@/fl
+for x in $*; do case $x in win) g++ -std=c++20 -O2 -DNDEBUG -w -I. -I@REPO@ -I@REPO@/engine/render -I@REPO@/third_party -I@REPO@/third_party/imgui -I@REPO@/libraries/include -c win.cpp -o zm/win.o & ;; *) g++ -std=c++20 -O2 -DNDEBUG -w -I. -I@REPO@ -I@REPO@/engine/render -I@REPO@/third_party -I@REPO@/third_party/imgui -I@REPO@/libraries/include -c @REPO@/engine/render/fledge/$x.cpp -o zm/$x.o & ;; esac; done; wait
+g++ -static -Wl,-z,muldefs -Wl,--unresolved-symbols=ignore-all zm/win.o zm/FlatDraw.o zm/FlatWindow.o zo/g.o ../u2/zo/DeviceDoor.o ../sv/o/n_Fixed.o @BUILD@/libnemi_imgui.a ../gx/o_gcc/{fdg,gpu,c_off}.o -lm -lpthread -o w

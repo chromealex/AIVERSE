@@ -1,0 +1,63 @@
+use game_data as data
+use resource_edits as edits
+
+fn _done(x: bool) -> str = x ? "ok" : "no"
+
+fn _edit(s: [str]) -> edits.Edit = edits.Edit { path: s[0], before: s[1], after: s[2], tail_digest: s[3], tail: long(s[4]) }
+
+fn _show(e: edits.Edit) -> str = join([e.path, e.before, e.after, e.tail_digest, str(e.tail)], "|")
+
+@export(try35_edit) fn edit(s: [str], root: str, binary: bool) -> str {
+	let e = _edit(s)
+	let out: [str] = []
+	if let x = edits.check(e) { push(out, _done(x)) } else m { push(out, "!"+m) }
+	if let r = edits.record(e) {
+		push(out, data.indented(r, -1))
+		if let b = edits.from_record(r, binary) { push(out, _show(b)) } else m { push(out, "!"+m) }
+	} else m { push(out, "!"+m) }
+	push(out, str(edits.is_repaired(e.path))+str(edits.size_after(e)))
+	return join(out, "\n")
+}
+
+@export(try35_row) fn row(s: str, binary: bool) -> str! = _show(edits.from_record(data.parse(s)?, binary)?)
+
+@export(try35_slots) fn slots(path, bytes: str, keys, values: [str]) -> str! {
+	let all = edits.slots(path, bytes)?
+	let out = map(all, x => $"{x.key}|{x.value}|{x.from}|{x.to}")
+	let now: {str: str} = {}
+	for i in 0..len(keys) { now[keys[i]] = values[i] }
+	if let p = edits.patched(path, bytes, all, now) { push(out, p) } else m { push(out, "!"+m) }
+	return join(out, "\n")
+}
+
+@export(try35_model) fn model(path, bytes: str) -> str! {
+	let m = edits.model(path, bytes)?
+	data.put(m.json, "z", data.text_of("new"))
+	return edits.model_bytes(m)?
+}
+
+fn _add(to: [str], s: str) -> bool {
+	push(to, s)
+	return true
+}
+
+@export(try35_start) fn start(path: str) -> str! {
+	let got: [str] = []
+	let s = edits.read_start(path, x => _add(got, x))?
+	return s.bytes+"|"+s.digest+"|"+str(s.tail)+"|"+join(got, "")
+}
+
+@export(try35_batch) fn batch(root: str, s: [str], first: int) -> str! {
+	let b = edits.batch()
+	let some: [edits.Edit] = []
+	for i in 0..len(s)/5 { push(some, _edit(s[i*5..i*5+5])) }
+	edits.add(b, some[0..first])?
+	edits.add(b, some[first..len(some)])?
+	let out = map(edits.plan(b)?, x => _show(x))
+	for e in some {
+		if let x = edits.is_same(e.path, e, true) { push(out, str(x)) } else m { push(out, "!"+m) }
+		let got: [str] = []
+		if let x = edits.stream(e.path, e, y => _add(got, y)) { push(out, join(got, "")) } else m { push(out, "!"+m) }
+	}
+	return join(out, "\n")
+}

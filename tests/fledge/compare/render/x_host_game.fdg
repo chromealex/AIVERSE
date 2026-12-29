@@ -1,0 +1,191 @@
+use ao_layer
+use ao_owners as own
+use gi_world
+use gpu
+use gpu_draw
+use game_data as data
+use lamp_cells
+use lit_scene
+use luma_host
+use luma_layer
+use luma_owner
+use luma_view
+use mixed_screen
+
+const F = 48
+const R = 20
+
+struct Things {
+	settings: str
+	tris: [lit_scene.LitTri]
+	colors: [vec3]
+	meshes: [long] // from, n, colours from, n
+	lamps: [f32]
+	whole: [long] // life, shadow, key, kind
+	lists: [long] // from, n
+	script: [long]
+	reals: [f32]
+	views, backs: [f32]
+	view_words, back_words: [u32]
+	p: [f32]
+	u: [u32]
+}
+
+fn _yes(b: bool) -> long = b ? 1 : 0
+
+fn _v(x: [f32], i: int) -> vec3 = vec3(x[i], x[i+1], x[i+2])
+
+fn _map_lamps(t: Things, i: int) -> [luma_host.MapLamp] {
+	let out: [luma_host.MapLamp] = []
+	for k in int(t.lists[2*i])..int(t.lists[2*i]+t.lists[2*i+1]) {
+		let r = k*16
+		push(out, luma_host.MapLamp {
+			place: _v(t.lamps, r), way: _v(t.lamps, r+3), color: _v(t.lamps, r+6), range: t.lamps[r+9], strength: t.lamps[r+10], inner: t.lamps[r+11], outer: t.lamps[r+12]
+			radius: t.lamps[r+13], half: t.lamps[r+14], life: u64(t.whole[4*k]), shadow: int(t.whole[4*k+1])
+		})
+	}
+	return out
+}
+
+fn _moving(t: Things, i: int) -> [lamp_cells.SceneLamp] {
+	let out: [lamp_cells.SceneLamp] = []
+	for k in int(t.lists[2*i])..int(t.lists[2*i]+t.lists[2*i+1]) {
+		let r = k*16
+		let ball = t.lamps[r+13]>0.0
+		push(out, lamp_cells.SceneLamp {
+			key: u64(t.whole[4*k+2]), shadow_life: u64(t.whole[4*k]), place: _v(t.lamps, r), way: vec3(0.0, -1.0, 0.0), color: _v(t.lamps, r+6), range: t.lamps[r+9], strength: t.lamps[r+10]
+			inner: 1.0, outer: 0.0, radius: ball ? t.lamps[r+13] : f32(0.0), half: 0.0, weight: 1.0, kind: ball ? lamp_cells.BALL : lamp_cells.POINT, shadows: t.whole[4*k+3]!=0
+			gives_indirect: false, shadow_kind: t.whole[4*k+1]
+		})
+	}
+	return out
+}
+
+fn _mesh(t: Things, i: int, part, of: int) -> [lit_scene.LitTri] {
+	let out: [lit_scene.LitTri] = []
+	let from = int(t.meshes[4*i])
+	let n = int(t.meshes[4*i+1])
+	for k in from+n*part/of..from+n*(part+1)/of { push(out, t.tris[k]) }
+	return out
+}
+
+fn _colors(t: Things, i: int) -> [vec3] = t.colors[int(t.meshes[4*i+2])..int(t.meshes[4*i+2]+t.meshes[4*i+3])]
+
+fn _told(say: fn(long), e: str) {
+	say(-7777)
+	for i in 0..len(e) { say(long(e[i])) }
+}
+
+fn _nothing() {}
+
+fn play(door: ptr, vertex, fragment, metal: str, kernel: fn(int, int) -> int, room: fn(long, bool) -> bool, ledger: fn(int, long) -> long, tick, say: fn(long), pages: fn(long, long, long, long, long) -> bool, slots: [int], t: Things) {
+	let g = gpu.Gpu { door }
+	let kernels = own.AoKernels { rays: i => kernel(1, i), trees: i => 0, hardware: i => 0, mixed: (i, n) => 0, moved: () => 0, put: () => kernel(2, 0) }
+	let c = own.AoClock { begin: () => 0, end: _nothing, cancel: tag => _nothing(), poll: _nothing, take: tag => 0.0 }
+	let own_kernel: fn(int) -> int = i => kernel(0, i)
+	let mixed_kernel: fn(int) -> int = i => kernel(3, i)
+	let make: fn() -> luma_view.LumaView = () => luma_view.view(luma_layer.layer(luma_owner.owner(g, own_kernel, room)), ao_layer.layer(own.owners(g, kernels, c, ledger), slots))
+	let texts = luma_view.LumaTexts { vertex, fragment, metal, ordered: true }
+	let fresh: fn() -> luma_host.LumaHost = () => luma_host.host(g, texts, make, luma_host.mixed_host(mixed_kernel))
+	var h = fresh()
+	var tree: u64 = 1
+	for n in 0..len(t.script)/F {
+		let f = t.script[n*F..n*F+F]
+		let r = t.reals[n*R..n*R+R]
+		tick(n)
+		say(-1000-n)
+		var up = false
+		if let v = h.view { up = true }
+		if f[0]>=0&&!up {
+			let i = int(f[2])
+			var j = data.nothing()
+			if let x = data.parse(split(t.settings, "\n")[int(f[0])]) { j = x }
+			if let _ = luma_host.start(h, j, _mesh(t, i, 0, 1), _colors(t, i), _map_lamps(t, int(f[3])), f[1]!=0) {
+				say(_yes(h.on))
+				for k in 0..len(h.fallback) { say(long(h.fallback[k])) }
+			} else e {
+				_told(say, e)
+				if !luma_host.stop(h) { return }
+				h = fresh()
+				continue
+			}
+			tree = 1
+		}
+		if f[15]!=0 {
+			say(_yes(luma_host.start_corners(h)))
+			for k in 0..len(h.corner_error) { say(long(h.corner_error[k])) }
+			var can = false
+			if let v = luma_host.corners(h) { can = true }
+			say(_yes(can))
+		}
+		if f[4]>=0 { if let ok = luma_host.set_moving(h, _moving(t, int(f[4]))) { say(_yes(ok)) } else e { _told(say, e) } }
+		if f[5]>=0 {
+			tree += u64(f[16])
+			let b = gi_world.new_builder()
+			var good = true
+			for k in 0..3 { good = gi_world.replace_chunk(b, 1+k, _mesh(t, int(f[5]), k, 3), _colors(t, int(f[5])))&&good }
+			if good { if let _ = luma_host.set_world(h, gi_world.publish(b), tree) { say(long(h.tree)) } else e { _told(say, e) } }
+		}
+		if let _ = luma_host.update(h, f[6]!=0) { say(_yes(h.sent)) } else e { _told(say, e) }
+		if f[6]==0 { if let _ = luma_host.update(h, true) { say(_yes(h.sent)) } else e { _told(say, e) } }
+		if f[8]!=0 { say(_yes(luma_host.start_mixed(h, f[17]))) }
+		if f[9]!=0 { say(_yes(luma_host.begin_mixed(h, r[0], r[1], f[18]!=0))) }
+		if f[12]!=0 { say(_yes(luma_host.start_probes(h, i => kernel(4, i), f[19], f[20], 5, u64(f[21])))) }
+		if f[7]!=0 {
+			say(_yes(luma_host.ask_maps(h, luma_host.MapsAsk {
+				low: _v(r, 2), high: _v(r, 5), known: f[22]!=0, world: u64(f[23]), same: f[24]!=0, jobs: int(f[25]), lamps: f[26]==1, still_lamps: f[26]==2
+				bounds: (a, b) => pages(-1, gpu.bits(a.x), gpu.bits(b.x), 0, 0), pages: (l, revision, faces, jobs, geometry) => pages(len(l), long(revision), faces, jobs, long(geometry))
+			})))
+		}
+		let status = luma_host.maps_status(h)
+		for k in 0..len(status) { say(long(status[k])) }
+		say(_yes(luma_host.asks_maps(h)))
+		if f[10]!=0 {
+			let a = mixed_screen.MixedView {
+				world: u64(f[27]), camera: u64(f[28]), device: 1, width: f[13], height: f[14], reversed: f[29]!=0, w: 0, h: 0, modes: f[30], streaming: false, levels: 0, bytes: 0, serial: 0, limit: 4096
+				shown: 0
+			}
+			let light = mixed_screen.MixedLight {
+				scene: 0, material: 0, shine: 0, around: 0, direct: 900020, neutral: f[31], depth: 0, surface: 0, indirect_apart: f[32]&1!=0, direct_exact: f[32]&2!=0, around_exact: f[32]&4!=0
+			}
+			say(_yes(luma_host.view_mixed(h, a, t.p, t.u, f[33], light, int(f[34]))))
+		}
+		let a = luma_layer.LumaAround { lamps: f[26]==1, still_lamps: f[26]==2, still_grid: f[26]>=2, linear: f[35]!=0, active: true, takes_lamps: f[36]!=0 }
+		if let v = h.view {
+			let w = int(f[13])
+			let hh = int(f[14])
+			if f[37]!=0 { luma_view.begin_view(v, u64(f[37])) }
+			luma_view.begin(v, gpu_draw.pass_desc(900001, 900002), w, hh, a)
+			let l = v.l
+			for x in [luma_layer.wants_material(l, a), luma_layer.wants_side(l, a), luma_view.takes_sun_maps(v, a), luma_layer.leaves_lamps(l), luma_view.wants_sides(v), luma_view.wants_shine(v), luma_layer.lights_rays(l, a)] { say(_yes(x)) }
+			if f[38]!=0 {
+				let p = luma_layer.material_pass(l, w, hh, a)
+				say(long(p.color))
+				luma_layer.material_drawn(l, p.color, w, hh)
+				let q = luma_layer.side_pass(l, w, hh, a)
+				say(long(q.color))
+				luma_layer.side_drawn(l, q.color, w, hh)
+			}
+			luma_layer.checked_drawn(l, 0, 0, false, a)
+			if f[39]!=0 { ao_layer.set_side(v.a, 900003, w, hh) }
+			if f[40]!=0 { luma_view.set_shine(v, 900004, 900005, w, hh) }
+			let m = int(f[41])*16
+			luma_view.resolve(v, t.views[m..m+16], t.backs[m..m+16], t.view_words[m..m+16], t.back_words[m..m+16], luma_layer.LumaEye { place: vec3(1.0, 2.0, 3.0), width: w, height: hh }, f[42]!=0, a)
+			say(_yes(l.last.drawn))
+			say(_yes(l.last.again))
+			say(_yes(l.last.sent.maps))
+			say(v.in_picture)
+			for x in luma_view.lit_rooms(v) {
+				for y in [x.low.x, x.low.y, x.low.z, x.high.x, x.high.y, x.high.z] { say(gpu.bits(y)) }
+			}
+		}
+		h.patient = f[43]!=0
+		if let _ = luma_host.presented(h) { say(h.shown*100000+h.missed) } else e { _told(say, e) }
+		if f[11]!=0 { say(_yes(luma_host.end_mixed(h, f[44]!=0 ? gpu.fence(g) : 0))) }
+		if f[45]!=0 {
+			let ok = luma_host.stop(h)
+			say(_yes(ok))
+			say(_yes(h.on))
+		}
+	}
+}

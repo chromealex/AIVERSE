@@ -1,0 +1,144 @@
+# Box3D in Fledge: old name, new call. Package box3d, branch claude/box3d-package of the Fledge repository
+# Destroy* of data is not needed; b3Normalize is maths.unit, b3Length length(v), b3World_IsValid has no counterpart: a world is an object of its owner
+b3Body_ApplyAngularImpulse: bodies.body_apply_angular_impulse(world: types.World, body_id: types.BodyId, impulse: vec3, wake: bool)
+b3Body_ApplyForceToCenter: bodies.body_apply_force_to_center(world: types.World, body_id: types.BodyId, force: vec3, wake: bool)
+b3Body_ApplyLinearImpulse: bodies.body_apply_linear_impulse(world: types.World, body_id: types.BodyId, impulse: vec3, point: vec3, wake: bool)
+b3Body_ApplyLinearImpulseToCenter: bodies.body_apply_linear_impulse_to_center(world: types.World, body_id: types.BodyId, impulse: vec3, wake: bool)
+b3Body_ApplyTorque: bodies.body_apply_torque(world: types.World, body_id: types.BodyId, torque: vec3, wake: bool)
+b3Body_GetAngularVelocity: bodies.body_get_angular_velocity(world: types.World, body_id: types.BodyId) -> vec3
+b3Body_GetContactCapacity: bodies.body_get_contact_capacity(world: types.World, body_id: types.BodyId) -> int
+b3Body_GetContactData: bodies.body_get_contact_data(world: types.World, body_id: types.BodyId, contact_data: [types.ContactData], capacity: int) -> int
+b3Body_GetGravityScale: bodies.body_get_gravity_scale(world: types.World, body_id: types.BodyId) -> f32
+b3Body_GetLinearVelocity: bodies.body_get_linear_velocity(world: types.World, body_id: types.BodyId) -> vec3
+b3Body_GetLocalCenter: bodies.body_get_local_center(world: types.World, body_id: types.BodyId) -> vec3
+b3Body_GetMass: bodies.body_get_mass(world: types.World, body_id: types.BodyId) -> f32
+b3Body_GetMassData: bodies.body_get_mass_data(world: types.World, body_id: types.BodyId) -> types.MassData
+b3Body_GetPosition: bodies.body_get_position(world: types.World, body_id: types.BodyId) -> vec3
+b3Body_GetRotation: bodies.body_get_rotation(world: types.World, body_id: types.BodyId) -> types.Quat
+b3Body_GetShapeCount: bodies.body_get_shape_count(world: types.World, body_id: types.BodyId) -> int
+b3Body_GetShapes: bodies.body_get_shapes(world: types.World, body_id: types.BodyId, shape_array: [types.ShapeId], capacity: int) -> int
+b3Body_GetTransform: bodies.body_get_transform(world: types.World, body_id: types.BodyId) -> types.Transform
+b3Body_GetType: bodies.body_get_type(world: types.World, body_id: types.BodyId) -> int
+b3Body_GetUserData: bodies.body_get_user_data(world: types.World, body_id: types.BodyId) -> u64
+b3Body_GetWorldCenter: bodies.body_get_world_center(world: types.World, body_id: types.BodyId) -> vec3
+b3Body_GetWorldInverseRotationalInertia: bodies.body_get_world_inverse_rotational_inertia(world: types.World, body_id: types.BodyId) -> types.Matrix3
+b3Body_GetWorldPointVelocity: bodies.body_get_world_point_velocity(world: types.World, body_id: types.BodyId, world_point: vec3) -> vec3
+b3Body_IsAwake: bodies.body_is_awake(world: types.World, body_id: types.BodyId) -> bool
+b3Body_IsEnabled: bodies.body_is_enabled(world: types.World, body_id: types.BodyId) -> bool
+b3Body_IsValid: worlds.body_is_valid(world: types.World, id: types.BodyId) -> bool
+b3Body_SetAngularVelocity: bodies.body_set_angular_velocity(world: types.World, body_id: types.BodyId, angular_velocity: vec3)
+b3Body_SetAwake: bodies.body_set_awake(world: types.World, body_id: types.BodyId, awake: bool)
+b3Body_SetLinearVelocity: bodies.body_set_linear_velocity(world: types.World, body_id: types.BodyId, linear_velocity: vec3)
+b3Body_SetMassData: bodies.body_set_mass_data(world: types.World, body_id: types.BodyId, mass_data: types.MassData)
+b3Body_SetTargetTransform: bodies.body_set_target_transform(world: types.World, body_id: types.BodyId, target_: types.Transform, time_step: f32, wake: bool)
+b3Body_SetTransform: bodies.body_set_transform(world: types.World, body_id: types.BodyId, position: vec3, rotation: types.Quat)
+b3ClipVector: movers.clip_vector(vector: vec3, planes: [types.CollisionPlane], count_: int) -> vec3
+b3ComputeCosSin: maths.compute_cos_sin(radians: f32) -> types.CosSin
+b3Contact_GetData: contacts.contact_get_data(world: types.World, contact_id: types.ContactId) -> types.ContactData
+b3Contact_IsValid: worlds.contact_is_valid(world: types.World, id: types.ContactId) -> bool
+b3CreateBody: bodies.create_body(world: types.World, def: types.BodyDef) -> types.BodyId
+b3CreateCapsuleShape: shapes.create_capsule_shape(world: types.World, body_id: types.BodyId, def: types.ShapeDef, capsule: types.Capsule) -> types.ShapeId
+b3CreateDistanceJoint: joints.create_distance_joint(world: types.World, def: types.DistanceJointDef) -> types.JointId
+b3CreateHullShape: shapes.create_hull_shape(world: types.World, body_id: types.BodyId, def: types.ShapeDef, hull: types.HullData) -> types.ShapeId
+b3CreateMesh: meshes.create_mesh(def: types.MeshDef, degenerate: [int], capacity: int) -> types.MeshData
+b3CreateMeshShape: shapes.create_mesh_shape(world: types.World, body_id: types.BodyId, def: types.ShapeDef, mesh: types.MeshData, scale: vec3) -> types.ShapeId
+b3CreatePrismaticJoint: joints.create_prismatic_joint(world: types.World, def: types.PrismaticJointDef) -> types.JointId
+b3CreateRevoluteJoint: joints.create_revolute_joint(world: types.World, def: types.RevoluteJointDef) -> types.JointId
+b3CreateSphereShape: shapes.create_sphere_shape(world: types.World, body_id: types.BodyId, def: types.ShapeDef, sphere: types.Sphere) -> types.ShapeId
+b3CreateSphericalJoint: joints.create_spherical_joint(world: types.World, def: types.SphericalJointDef) -> types.JointId
+b3CreateWeldJoint: joints.create_weld_joint(world: types.World, def: types.WeldJointDef) -> types.JointId
+b3CreateWorld: worlds.create_world(def: types.WorldDef) -> types.World
+b3DefaultBodyDef: defs.default_body_def() -> types.BodyDef
+b3DefaultDistanceJointDef: joints.default_distance_joint_def() -> types.DistanceJointDef
+b3DefaultPrismaticJointDef: joints.default_prismatic_joint_def() -> types.PrismaticJointDef
+b3DefaultRevoluteJointDef: joints.default_revolute_joint_def() -> types.RevoluteJointDef
+b3DefaultShapeDef: defs.default_shape_def() -> types.ShapeDef
+b3DefaultSphericalJointDef: joints.default_spherical_joint_def() -> types.SphericalJointDef
+b3DefaultWeldJointDef: joints.default_weld_joint_def() -> types.WeldJointDef
+b3DefaultWorldDef: worlds.default_world_def() -> types.WorldDef
+b3DestroyBody: bodies.destroy_body(world: types.World, body_id: types.BodyId)
+b3DestroyJoint: joints.destroy_joint(world: types.World, joint_id: types.JointId, wake_attached: bool)
+b3DotQuat: maths.dot_quat(a: types.Quat, b: types.Quat) -> f32
+b3GetSweepTransform: distances.get_sweep_transform(sweep: types.Sweep, time: f32) -> types.Transform
+b3InvMulWorldTransforms: maths.inv_mul_world_transforms(a: types.Transform, b: types.Transform) -> types.Transform
+b3IsValidQuat: maths.is_valid_quat(a: types.Quat) -> bool
+b3Joint_IsValid: worlds.joint_is_valid(world: types.World, id: types.JointId) -> bool
+b3MakeBoxHull: hulls.make_box_hull(hx: f32, hy: f32, hz: f32) -> types.HullData
+b3MakeQuatFromAxisAngle: maths.make_quat_from_axis_angle(axis: vec3, radians: f32) -> types.Quat
+b3MakeQuatFromMatrix: maths.make_quat_from_matrix(m: types.Matrix3) -> types.Quat
+b3NormalizeQuat: maths.normalize_quat(q: types.Quat) -> types.Quat
+b3RotateVector: maths.rotate_vector(q: types.Quat, v: vec3) -> vec3
+b3ShapeDistance: distances.shape_distance(input: types.DistanceInput, cache: types.SimplexCache, simplexes: [types.Simplex], simplex_capacity: int) -> types.DistanceOutput
+b3Shape_CanSweepMeshPair: pairs.shape_can_sweep_mesh_pair(world: types.World, a: types.ShapeId, b: types.ShapeId) -> bool
+b3Shape_EnableContactEvents: shapes.shape_enable_contact_events(world: types.World, shape_id: types.ShapeId, flag: bool)
+b3Shape_EnableMeshPairs: shapes.shape_enable_mesh_pairs(world: types.World, shape_id: types.ShapeId, enabled: bool)
+b3Shape_GetAABB: shapes.shape_get_aabb(world: types.World, shape_id: types.ShapeId) -> types.AABB
+b3Shape_GetBody: shapes.shape_get_body(world: types.World, shape_id: types.ShapeId) -> types.BodyId
+b3Shape_GetCapsule: shapes.shape_get_capsule(world: types.World, shape_id: types.ShapeId) -> types.Capsule
+b3Shape_GetDensity: shapes.shape_get_density(world: types.World, shape_id: types.ShapeId) -> f32
+b3Shape_GetFilter: shapes.shape_get_filter(world: types.World, shape_id: types.ShapeId) -> types.Filter
+b3Shape_GetFriction: shapes.shape_get_friction(world: types.World, shape_id: types.ShapeId) -> f32
+b3Shape_GetHull: shapes.shape_get_hull(world: types.World, shape_id: types.ShapeId) -> types.HullData
+b3Shape_GetMesh: shapes.shape_get_mesh(world: types.World, shape_id: types.ShapeId) -> types.Mesh
+b3Shape_GetMeshGuardProxy: pairs.shape_get_mesh_guard_proxy(world: types.World, mesh: types.ShapeId, obstacle: types.ShapeId, result: types.ShapeProxy) -> bool
+b3Shape_GetRestitution: shapes.shape_get_restitution(world: types.World, shape_id: types.ShapeId) -> f32
+b3Shape_GetSphere: shapes.shape_get_sphere(world: types.World, shape_id: types.ShapeId) -> types.Sphere
+b3Shape_GetType: shapes.shape_get_type(world: types.World, shape_id: types.ShapeId) -> int
+b3Shape_IsSensor: shapes.shape_is_sensor(world: types.World, shape_id: types.ShapeId) -> bool
+b3Shape_IsValid: worlds.shape_is_valid(world: types.World, id: types.ShapeId) -> bool
+b3Shape_SetCapsule: shapes.shape_set_capsule(world: types.World, shape_id: types.ShapeId, capsule: types.Capsule)
+b3Shape_SetMesh: shapes.shape_set_mesh(world: types.World, shape_id: types.ShapeId, mesh_data: types.MeshData, scale: vec3)
+b3SolvePlanes: movers.solve_planes(target_delta: vec3, planes: [types.CollisionPlane], count_: int) -> types.PlaneSolverResult
+b3TimeOfImpact: distances.time_of_impact(input: types.TOIInput) -> types.TOIOutput
+b3World_CastMover: worlds.world_cast_mover(world: types.World, origin: vec3, mover: types.Capsule, translation: vec3, filter_: types.QueryFilter, fcn0: fn(types.ShapeId) -> bool) -> f32
+b3World_CastRay: worlds.world_cast_ray(world: types.World, origin: vec3, translation: vec3, filter_: types.QueryFilter, fcn0: fn(types.ShapeId, vec3, vec3, f32, u64, int, int) -> f32) -> types.TreeStats
+b3World_CastShape: worlds.world_cast_shape(world: types.World, origin: vec3, proxy: types.ShapeProxy, translation: vec3, filter_: types.QueryFilter, fcn0: fn(types.ShapeId, vec3, vec3, f32, u64, int, int) -> f32) -> types.TreeStats
+b3World_CollideMover: worlds.world_collide_mover(world: types.World, origin: vec3, mover: types.Capsule, filter_: types.QueryFilter, fcn0: fn(types.ShapeId, [types.PlaneResult], int) -> bool)
+b3World_GetBodyEvents: worlds.world_get_body_events(world: types.World) -> types.BodyEvents
+b3World_GetContactEvents: worlds.world_get_contact_events(world: types.World) -> types.ContactEvents
+b3World_GetGravity: worlds.world_get_gravity(world: types.World) -> vec3
+b3World_GetRestitutionThreshold: worlds.world_get_restitution_threshold(world: types.World) -> f32
+b3World_GetSensorEvents: worlds.world_get_sensor_events(world: types.World) -> types.SensorEvents
+b3World_OverlapAABB_Static: worlds.world_overlap_aabb_static(world: types.World, aabb: types.AABB, filter_: types.QueryFilter, fcn: fn(types.ShapeId) -> bool) -> types.TreeStats
+b3World_OverlapShape: worlds.world_overlap_shape(world: types.World, origin: vec3, proxy: types.ShapeProxy, filter_: types.QueryFilter, fcn0: fn(types.ShapeId) -> bool) -> types.TreeStats
+b3World_StartRecording: worlds.world_start_recording(world: types.World, recording: types.Recording)
+b3World_Step: worlds.world_step(world: types.World, time_step: f32, sub_step_count: int)
+b3World_StepWithCurveTrace: worlds.world_step_with_curve_trace(world: types.World, time_step: f32, sub_step_count: int, traces: [[types.Transform]], curves: [[types.CurveSample]], trace_count: int)
+b3World_StopRecording: worlds.world_stop_recording(world: types.World)
+# Recordings, snapshots, hash (2026-12-29, stage 3)  Bytes are not those of the C library.
+worlds.world_start_recording(world: types.World, recording: types.Recording)
+worlds.world_stop_recording(world: types.World)
+recordings.create_recording() -> types.Recording
+recordings.recording_get_data(recording: types.Recording) -> [u8]
+recordings.hash_world_state(world: types.World) -> u64
+snapshots.save_world(world: types.World, store: types.GeometryStore) -> [u8]
+snapshots.load_world(world: types.World, bytes: [u8], store: types.GeometryStore) -> str?
+types.new_geometry_store() -> GeometryStore
+replays.create_player(data: [u8], worker_count: int) -> Player!
+replays.validate_replay(data: [u8], worker_count: int) -> bool
+replays.player_step_frame(p: Player) -> bool
+replays.player_sub_step_frame(p: Player)
+replays.player_restart(p: Player)
+replays.player_seek_frame(p: Player, frame: int)
+replays.player_get_world(p: Player) -> types.World
+replays.player_get_frame(p: Player) -> int
+replays.player_get_frame_count(p: Player) -> int
+replays.player_is_at_end(p: Player) -> bool
+replays.player_is_at_pre_step(p: Player) -> bool
+replays.player_has_diverged(p: Player) -> bool
+replays.player_get_diverge_frame(p: Player) -> int
+replays.player_get_trouble(p: Player) -> str
+replays.player_get_info(p: Player) -> PlayerInfo
+replays.player_set_worker_count(p: Player, count: int)
+replays.player_set_keyframe_policy(p: Player, budget: long, min_interval: int)
+replays.player_get_keyframe_budget(p: Player) -> long
+replays.player_get_keyframe_min_interval(p: Player) -> int
+replays.player_get_keyframe_interval(p: Player) -> int
+replays.player_get_keyframe_bytes(p: Player) -> long
+replays.player_get_body_count(p: Player) -> int
+replays.player_get_body_id(p: Player, index: int) -> types.BodyId
+replays.player_set_debug_shape_callbacks(p: Player, create: fn(types.DebugShape) -> u64, destroy: fn(u64))
+replays.player_get_frame_query_count(p: Player) -> int
+replays.player_get_frame_query(p: Player, index: int) -> FrameQuery
+replays.player_get_frame_query_hit(p: Player, index: int, hit: int) -> QueryHit
+replays.player_draw_frame_queries(p: Player, draw: types.DebugDraw, index: int, selected: int)

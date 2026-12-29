@@ -1,0 +1,3 @@
+cd @WORK@; N=@REPO@; FL="-std=c++20 -O3 -DNDEBUG -fno-fast-math -w -Wfatal-errors"; mkdir -p dt; sed 's/fx::parseEffectText(kEffect,/fx::parseEffect(Json::parse(kEffect),/; 1i #include "engine/data/Json.h"' $N/tests/fledge/particle_drawing.cpp > dt/old.cpp; T=$N/tests/fledge/particle_drawing.cpp
+g++ $FL -Dnemi=oldnemi -Ioldp -Ioldinc -Ioldinc/engine/fx -I$N/libraries/include -c dt/old.cpp -o dt/o.o & g++ $FL -I$N -I$N/libraries/include -c $T -o dt/n.o & wait
+O="$(ls so/*.o | grep -vE "/sim|prof|o_ps.o|o_emit.o|o_render.o") oldp/*.o"; g++ $O dt/o.o -lm -lpthread -o dt/old; g++ $O dt/n.o -lm -lpthread -o dt/new; dt/old; dt/new

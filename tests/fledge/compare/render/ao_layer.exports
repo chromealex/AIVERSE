@@ -1,0 +1,7 @@
+use x_ao_game
+use ao_build
+use ao_regions
+
+@export(nemi_fdg_ao_game) fn ao_game(door: ptr, alone: bool, kernel: fn(int, int, int) -> int, clock: fn(int, long) -> f64, ledger: fn(int, long) -> long, bits: fn(f64) -> long, tick: fn(long), say: fn(long), mine: fn(long, long, long, long), slots: [int], script: [long], reals: [f32], num: [long], real: [f32], sources: [ao_build.AoSource], wishes: [ao_regions.AoWish], copies: [ao_regions.AoCopy], texels, nodes, triangles, rows: [u32], packs: [long], places: [f64], poses: [long], views, backs: [f32], buffers: [long]) {
+	x_ao_game.play(door, alone, kernel, clock, ledger, bits, tick, say, mine, slots, script, reals, x_ao_game.AoPools { num, real, sources, wishes, copies, texels, nodes, triangles, rows, packs, places, poses, views, backs, buffers })
+}

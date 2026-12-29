@@ -1,0 +1,4 @@
+use gpu
+use x_page_game
+
+@export(nemi_fdg_page_game) fn page_game(door: ptr, script: [f64]) -> [f64] = x_page_game.page_game(gpu.Gpu { door }, script)

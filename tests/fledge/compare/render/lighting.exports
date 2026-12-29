@@ -1,0 +1,5 @@
+use x_light_game
+use ao_policy
+
+@export(nemi_fdg_light_ask) fn light_ask(what: int, a, b: str, center, way, sun, sky: vec3, power: f32) -> str = x_light_game.ask(what, a, b, center, way, sun, sky, power)
+@export(nemi_fdg_light_rules) fn light_rules(a: str) -> ao_policy.AoPolicy = x_light_game.rules(a)

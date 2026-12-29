@@ -1,0 +1,23 @@
+// A match of people in a program that steps matches (match_run.fdg): the keys are command 1, a tick waits until the world is there, and the match is
+// one system.
+use game/actor
+use game/actor_host as host
+use game/command
+use game/match_run as run
+
+const _KEYS = 1
+
+fn join(r: run.Run, h: host.Host) {
+	r.g.core.gameplay_run = true
+	r.shared[_KEYS] = c => _keys(h, c)
+	push(r.gates, () => actor.ready(h))
+	run.add(r, "actor", false, g => actor.tick(h))
+}
+
+fn _keys(h: host.Host, c: command.Command) { if actor.owns(c) { actor.command(h, c.player, c.seq, c.args_) } }
+
+// May this command wait in a file until the program goes on? Only keys without anything else in them.
+fn may_wait(c: command.Command, players: int) -> bool {
+	let zero = command.new_command()
+	return actor.owns(c)&&c.player>=1&&c.player<=players&&c.seq!=0&&c.flags==0&&c.param==0&&c.point==zero.point&&actor.are_keys(c.args_)
+}

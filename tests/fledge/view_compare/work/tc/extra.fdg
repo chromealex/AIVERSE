@@ -1,0 +1,65 @@
+use flat_draw as fd
+use game_rows as rows
+use game_data
+use game_texts as texts
+use input_hands as hands
+use input_names as names
+use race_hud
+use touch_controls as tc
+use touch_screen
+
+struct _Play { t: tc.TouchControls, h: hands.Hands, f: names.Flow, d: fd.FlatDraw, s: tc.Screen, words: texts.Texts }
+
+fn _hear(p: _Play, op: int, a: long, x: [f32], text: str, out: [f32]) -> int {
+	p.f.log = []
+	p.d.log = []
+	let t = p.t
+	match op {
+		0 => { p.s = tc.Screen { wide: x[0], high: x[1], left: x[2], top: x[3], right: x[4], bottom: x[5], touch: x[6]!=0.0 } }
+		1 => {
+			let told = hands.Told { kind: int(x[0]), x: x[1], y: x[2], wheel_x: 0.0, wheel_y: 0.0, dx: 0.0, dy: 0.0, button: int(x[3]), key: 0, finger: a, repeat: false }
+			push(p.f.log, tc.hear(t, p.s, told) ? 1.0 : 0.0)
+		}
+		2 => { tc.act(t, p.s, p.h, p.f, x[0]) }
+		3 => {
+			let all: [tc.ScreenButton] = []
+			let n = int(x[1])
+			for i in 0..n {
+				let at = 2+i*9
+				let word = str(text[0..int(x[at])])
+				push(all, tc.ScreenButton { action: word, label: word, from_x: x[at+1], from_y: x[at+2], x: x[at+3], y: x[at+4], radius: x[at+5], toggle: int(x[at+6])&1!=0, look: int(x[at+6])&2!=0, plain: int(x[at+6])&4!=0, throttle: x[at+7] })
+			}
+			tc.set_buttons(t, all, x[0]!=0.0, p.h, p.f)
+		}
+		4 => { if let d = rows.open(game_data.bytes_of(text)) { tc.configure(t, d, rows.At { row: 0 }) } }
+		5 => { tc.draw(t, p.s, p.d) }
+		6 => { tc.cancel(t, p.h, p.f) }
+		7 => { if let _ = texts.add(p.words, "en", text) {} }
+		_ => {
+			texts.speak(p.words, "en", [])
+			p.d.wide = x[0]
+			p.d.high = x[1]
+			let order: [long] = []
+			for i in 0..int(x[2]) { push(order, long(x[20+i])) }
+			let r = race_hud.RaceSeen { phase: int(x[3]), racer: long(x[4]), winner: long(x[5]), place: int(x[6]), racers: int(x[7]), lap: int(x[8]), laps: int(x[9]), checkpoint: int(x[10]), countdown: int(x[11]), wrong_way: x[12]!=0.0, finished: x[13]!=0.0, order }
+			race_hud.draw(p.d, p.words, r, a, long(x[14]), race_hud.RaceRoom { left: x[15], top: x[16], right: x[17], list_bottom: x[18] })
+		}
+	}
+	for v in p.d.log { push(p.f.log, v) }
+	if op<7 { for v in [tc.scale(t, p.s), tc.stick_top(t, p.s), tc.upper_left(t, p.s), tc.active(t, p.s) ? 1.0 : 0.0, p.h.axes[0], p.h.axes[1]] { push(p.f.log, v) } }
+	for i in 0..len(p.f.log) { out[i] = p.f.log[i] }
+	return len(p.f.log)
+}
+
+@export(nemi_fdg_tc_play) fn tc_play() -> fn(int, long, [f32], str, [f32]) -> int {
+	let p = _Play { t: tc.controls(false), h: hands.hands(), f: names.input(), d: fd.FlatDraw { size: 16.0, wide: 0.0, high: 0.0, log: [] }, s: tc._phone(), words: texts.nothing() }
+	return (op, a, x, text, out) => _hear(p, op, a, x, text, out)
+}
+@export(nemi_fdg_touch_frame) fn touch_frame(
+	sticks: [touch_screen.TouchStick], buttons: [touch_screen.TouchButton], times: [f32], tracks: [touch_screen.TouchTrack], counts: [int], marks: [u8], now: [f32],
+	fingers: [touch_screen.ScreenFinger], seconds: f32, ways: [touch_screen.TouchWay], presses: [touch_screen.TouchPress], made: [touch_screen.TouchGesture]
+) -> int {
+	let l = touch_screen.TouchLayout { sticks, buttons, double_tap: times[0], long_press: times[1], swipe: times[2], slop: times[3] }
+	return touch_screen.frame(l, tracks, counts, marks, now, fingers, seconds, ways, presses, made)
+}
+@export(nemi_fdg_tc_words) fn tc_words(a: [str]) -> [str] = a

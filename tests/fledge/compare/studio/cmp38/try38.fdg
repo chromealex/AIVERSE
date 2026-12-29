@@ -1,0 +1,22 @@
+use actor_lights as actor
+use game_data as data
+use graph_drafts as drafts
+use key_codes as codes
+
+@export(try38_lights) fn lights(document: str, methods, params: [str]) -> str! {
+	var doc = data.parse(document)?
+	let out: [str] = []
+	for i in 0..len(methods) {
+		let stamp = data.parse("{\"clock\":\"9\",\"number\":"+str(i+1)+"}")?
+		if let next = actor.edited(doc, methods[i], data.parse(params[i])?, s => contains(["off", "auto", "combined", "split"], s), stamp) {
+			doc = next
+			push(out, data.indented(doc, -1))
+		} else e { push(out, "!"+e) }
+	}
+	push(out, data.indented(actor.view(doc), -1))
+	return join(out, "\n")
+}
+
+@export(try38_draft) fn draft(s: str) -> bool! = drafts.is_shader_draft(data.parse(s)?)
+
+@export(try38_key) fn key(s: str) -> int = codes.of_page(s)

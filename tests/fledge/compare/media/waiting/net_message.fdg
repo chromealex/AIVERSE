@@ -1,0 +1,365 @@
+// What client and server of a match say to each other (engine/net/Protocol.h, BattleProtocol.h): a byte for the kind and then the
+// values, the lowest byte first. Here a message is a row of numbers in the order of its layout; a text and other bytes are two of
+// them, their place in the packet and their size. Nothing that comes in is trusted: a message that does not fit is refused.
+use encoding
+use math
+
+const VERSION = 3
+const SPARE = 64
+const HELLO = 1
+const VOICE = 25
+const OF_MAP = "ttq(b)"
+const OF_SETTINGS = "uuuuuu?"
+const MAP = 200            // rows that stand inside other messages: a map, the settings of a room
+const SETTINGS = 201
+const MOST_LIST = 100000
+const MOST_PLAYERS = 64
+const MOST_ARGS = 16       // of a text
+const MOST_KEY = 128
+const MOST_NAME = 64
+const MOST_UNITS = 100000  // of a command
+const MOST_NUMBERS = 4096
+const MOST_LOADOUT = 16384
+const MOST_DATA = 65536
+const MOST_EDITS = 512     // of a pause
+const HAS_ARGS = 2
+const LIVE_EDIT = 0x7FFE
+const POSE = 4
+const LAST_VOICE = 8
+const RATE = 65536         // the usual speed of a match
+const LOW: long = 0xFFFFFFFF
+
+// One letter for each value:
+//   b h u q  a number of 1, 2, 4 or 8 bytes      i  one of 4 bytes with a sign
+//   ? yes or no      o the same, but only 0 or 1      p phase of a room      k who has a place
+//   t text      m a name      d bytes      l bytes of a loadout      T a text for the player with its values
+//   M a map      S settings of a room
+//   C commands      E the edits of a pause      f place in their list      r speed of the match      v what a voice call is about
+//   [ ] a list      ( ) a list for the players
+fn _layout(kind: int) -> str {
+	return match kind {
+		1 => "uttqqqu"                       // Hello
+		12 => "utt"                          // Chat
+		15 => "uC"                           // InputFrame
+		16 => "uq"                           // Checksum
+		17 => "uiq"                          // MatchResult
+		19 => "ud"                           // ResultReport
+		20 => "?"                            // Away
+		21 => "ur"                           // ClockRate
+		22 => "o"                            // MarkupPause
+		23 => "uufE"                         // LivePatchCommit
+		25 => "vuoiii"                       // VoiceControl
+		64 => "uqt?[ttbb?]"                  // Welcome
+		65 => "hT"                           // Error
+		66 => "[uttttqbbp]"                  // RoomList
+		67 => "uuttMSp?[kut??][ut]"      // RoomState
+		68 => "btuu"                         // QueueStatus
+		69 => "uqSMt[bbkut]b[b]?"         // MatchStart
+		70 => "uuuC"                         // TickBatch
+		72 => "bb"                           // PlayerStatus
+		73 => "u[bq]"                        // Desync
+		74 => "iT[bi]"                       // MatchEnd
+		75 => "utt"                          // ChatMsg
+		77 => "qttd(bbktl)uu"                // MatchPayload
+		78 => "ur"                           // ClockRateSet
+		79 => "obouum"                       // MatchPause
+		80 => "uufE"                         // LivePatchApply
+		MAP => "M"
+		SETTINGS => "S"
+		_ => ""
+	}
+}
+
+struct Mail {
+	d: [u8]
+	row: [long] // of the host, with room for a number for each byte and SPARE more
+	at: int
+	n: int      // numbers in the row
+	good: bool
+}
+
+fn _add(m: Mail, x: long) {
+	m.row[m.n] = x
+	m.n++
+}
+
+fn _number(m: Mail, bytes: int) -> long {
+	if !m.good||len(m.d)-m.at<bytes {
+		m.good = false
+		return 0
+	}
+	let x = encoding.get_le(m.d, m.at, bytes)
+	m.at += bytes
+	return long(x)
+}
+
+fn _bytes(m: Mail, most: long) {
+	let size = _number(m, 4)
+	if size>most||size>len(m.d)-m.at { m.good = false }
+	if !m.good { return }
+	_add(m, m.at)
+	_add(m, size)
+	m.at += int(size)
+}
+
+fn _signed(x: long) -> long {
+	return x>=0x80000000 ? x-0x100000000 : x
+}
+
+fn _player_text(m: Mail) {
+	_bytes(m, MOST_KEY)
+	let n = min(_number(m, 1), MOST_ARGS)
+	_add(m, n)
+	for _ in 0..n {
+		_bytes(m, LOW)
+		let number = _number(m, 1)!=0
+		_add(m, number ? 1 : 0)
+		if number {
+			_add(m, _number(m, 8))
+			_add(m, 0)
+		} else { _bytes(m, LOW) }
+		if !m.good { return }
+	}
+}
+
+// A count over the limit is damage and reads as none.
+fn _numbers(m: Mail, most: int) {
+	let sent = _number(m, 4)
+	let n = sent>most ? 0 : sent
+	if n*8>len(m.d)-m.at { m.good = false }
+	if !m.good { return }
+	_add(m, n)
+	let d = m.d
+	let row = m.row
+	let at = m.at
+	let first = m.n
+	for i in 0..int(n) { row[first+i] = long(encoding.get_le(d, at+i*8, 8)) }
+	m.at = at+int(n)*8
+	m.n = first+int(n)
+}
+
+fn _command(m: Mail, live: bool) {
+	_add(m, _number(m, 4))
+	let player = _number(m, 1)
+	let flags = int(_number(m, 1))
+	let what = _number(m, 2)
+	if live&&(player!=0||what!=LIVE_EDIT) { m.good = false }
+	_add(m, player)
+	_add(m, flags&(255-HAS_ARGS))
+	_add(m, what)
+	_add(m, _number(m, 4))
+	_numbers(m, MOST_UNITS)
+	for _ in 0..5 { _add(m, _number(m, 8)) }
+	if (flags&HAS_ARGS)!=0 { _numbers(m, MOST_NUMBERS) } else { _add(m, 0) }
+}
+
+fn _commands(m: Mail, live: bool) {
+	let n = _number(m, 4)
+	if n>(live ? MOST_EDITS : MOST_LIST)||live&&n==0 { m.good = false }
+	_add(m, n)
+	for _ in 0..n {
+		if !m.good { return }
+		_command(m, live)
+	}
+}
+
+// What comes from other players stays in sane ranges.
+fn _settings(m: Mail) {
+	let at = m.n
+	_values(m, OF_SETTINGS, 0, len(OF_SETTINGS))
+	if !m.good { return }
+	let r = m.row
+	if r[at]<1||r[at]>120 { r[at] = 20 }
+	r[at+1] = min(r[at+1], 30)
+	r[at+2] = min(r[at+2], 60)
+	r[at+3] = min(r[at+3], 10000)
+	if r[at+4]<1||r[at+4]>10000 { r[at+4] = 20 }
+	r[at+5] = min(r[at+5], 100000)
+}
+
+fn _within(m: Mail, x, least, most: long) -> long {
+	if x<least||x>most { m.good = false }
+	return x
+}
+
+fn _value(m: Mail, c: int) {
+	if c=='t' { _bytes(m, LOW) }
+	else if c=='m' { _bytes(m, MOST_NAME) }
+	else if c=='d' { _bytes(m, MOST_DATA) }
+	else if c=='l' { _bytes(m, MOST_LOADOUT) }
+	else if c=='T' { _player_text(m) }
+	else if c=='C'||c=='E' { _commands(m, c=='E') }
+	else if c=='S' { _settings(m) }
+	else if c=='M' { _values(m, OF_MAP, 0, len(OF_MAP)) }
+	else {
+		let x = _number(m, _size(c))
+		_add(m, c=='i' ? _signed(x)
+			: c=='?' ? (x!=0 ? 1 : 0)
+			: c=='p' ? x%3
+			: c=='k' ? x&3
+			: c=='o' ? _within(m, x, 0, 1)
+			: c=='f' ? _within(m, x, 0, 8*MOST_EDITS)
+			: c=='r' ? _within(m, x, RATE/4, RATE*4)
+			: c=='v' ? _within(m, x, 1, LAST_VOICE)
+			: x)
+	}
+}
+
+fn _size(c: int) -> int {
+	return c=='h' ? 2 : c=='u'||c=='i'||c=='f'||c=='r' ? 4 : c=='q' ? 8 : 1
+}
+
+fn _close(layout: str, open: int) -> int {
+	var i = open
+	while layout[i]!=']'&&layout[i]!=')' { i++ }
+	return i
+}
+
+fn _values(m: Mail, layout: str, from, to: int) {
+	var i = from
+	while i<to&&m.good {
+		let c = layout[i]
+		if c=='['||c=='(' {
+			let end = _close(layout, i)
+			let n = _number(m, 4)
+			if n>(c=='(' ? MOST_PLAYERS : MOST_LIST) { m.good = false }
+			_add(m, n)
+			for _ in 0..n {
+				if !m.good { return }
+				_values(m, layout, i+1, end)
+			}
+			i = end
+		} else { _value(m, c) }
+		i++
+	}
+}
+
+// How many letters of the layout a message has: another version of the program and a voice call without a place say less.
+fn _length(kind: int, first: long) -> int {
+	if kind==HELLO&&first!=VERSION { return 5 }
+	if kind==VOICE&&first!=POSE { return 3 }
+	return len(_layout(kind))
+}
+
+// The row of a message whose bytes after the kind are `d`; what a message leaves out is 0. Gives the number of bytes read, or
+// -1 for one that is refused.
+fn read(kind: int, d: [u8], row: [long]) -> int {
+	let m = Mail { d: d, row: row, at: 0, n: 0, good: true }
+	let layout = _layout(kind)
+	if layout=="" { m.good = false }
+	let tells = kind==HELLO||kind==VOICE
+	if tells { _values(m, layout, 0, 1) }
+	if m.good {
+		let end = tells ? _length(kind, m.row[0]) : len(layout)
+		_values(m, layout, tells ? 1 : 0, end)
+		for _ in end..len(layout) { _add(m, 0) }
+	}
+	if kind==VOICE&&m.at<len(d) { m.good = false }
+	return m.good ? m.at : -1
+}
+
+struct Letter {
+	row: [long]
+	at: int
+	texts: [u8] // where the places in the row point to
+	out: [u8]   // of the host, with room for 8 bytes for each number of the row and all texts
+	size: int
+}
+
+fn _next(l: Letter) -> long {
+	l.at++
+	return l.row[l.at-1]
+}
+
+fn _put(l: Letter, x: long, bytes: int) {
+	encoding.put_le(l.out, l.size, u64(x), bytes)
+	l.size += bytes
+}
+
+fn _put_bytes(l: Letter) {
+	let start = int(_next(l))
+	let size = int(_next(l))
+	_put(l, size, 4)
+	for i in 0..size { l.out[l.size+i] = l.texts[start+i] }
+	l.size += size
+}
+
+fn _put_player_text(l: Letter) {
+	_put_bytes(l)
+	let n = _next(l)
+	_put(l, min(n, MOST_ARGS), 1)
+	for i in 0..n {
+		if i>=MOST_ARGS {
+			l.at += 5
+			continue
+		}
+		_put_bytes(l)
+		let number = _next(l)
+		_put(l, number, 1)
+		if number!=0 {
+			_put(l, _next(l), 8)
+			l.at++
+		} else { _put_bytes(l) }
+	}
+}
+
+fn _put_numbers(l: Letter) {
+	let n = _next(l)
+	_put(l, n, 4)
+	let row = l.row
+	let out = l.out
+	let from = l.at
+	let at = l.size
+	for i in 0..int(n) { encoding.put_le(out, at+i*8, u64(row[from+i]), 8) }
+	l.at = from+int(n)
+	l.size = at+int(n)*8
+}
+
+fn _put_command(l: Letter) {
+	_put(l, _next(l), 4)
+	_put(l, _next(l), 1)
+	let flags = l.size
+	_put(l, _next(l), 1)
+	_put(l, _next(l), 2)
+	_put(l, _next(l), 4)
+	_put_numbers(l)
+	for _ in 0..5 { _put(l, _next(l), 8) }
+	let has = l.row[l.at]>0
+	l.out[flags] = has ? l.out[flags]|HAS_ARGS : l.out[flags]&(255-HAS_ARGS)
+	if has { _put_numbers(l) } else { l.at++ }
+}
+
+fn _put_value(l: Letter, c: int) {
+	if c=='t'||c=='m'||c=='d'||c=='l' { _put_bytes(l) }
+	else if c=='T' { _put_player_text(l) }
+	else if c=='S' { _put_values(l, OF_SETTINGS, 0, len(OF_SETTINGS)) }
+	else if c=='M' { _put_values(l, OF_MAP, 0, len(OF_MAP)) }
+	else if c=='C'||c=='E' {
+		let n = _next(l)
+		_put(l, n, 4)
+		for _ in 0..n { _put_command(l) }
+	} else { _put(l, _next(l), _size(c)) }
+}
+
+fn _put_values(l: Letter, layout: str, from, to: int) {
+	var i = from
+	while i<to {
+		let c = layout[i]
+		if c=='['||c=='(' {
+			let end = _close(layout, i)
+			let n = _next(l)
+			_put(l, n, 4)
+			for _ in 0..n { _put_values(l, layout, i+1, end) }
+			i = end
+		} else { _put_value(l, c) }
+		i++
+	}
+}
+
+// The bytes of a message from its row, without the kind; gives how many there are.
+fn write(kind: int, row: [long], texts, out: [u8]) -> int {
+	let layout = _layout(kind)
+	let l = Letter { row: row, at: 0, texts: texts, out: out, size: 0 }
+	_put_values(l, layout, 0, kind==VOICE ? _length(kind, row[0]) : len(layout))
+	return l.size
+}

@@ -97,8 +97,7 @@ makeEvolveForestClimateSampler(const World& world,
 // duration of the step (including in baseline callbacks). Rebuild after any
 // structural edit or rollback. The public reusable sampler above retains its
 // live-area semantics; it cannot use a stale spatial index after edits.
-// Scratch is private to the callable: do not invoke the same instance
-// concurrently. Region climate values are still read from canonical World.
+// Region climate values are still read from canonical World.
 inline terraweave::ForestEcologyClimateSampler
 makeIndexedEvolveForestClimateSampler(const World& world,
     terraweave::ForestEcologyClimateSampler baseline={}) {

@@ -1,0 +1,34 @@
+use input_names as names
+const MOUSE_DOWN = 0
+const MOUSE_UP = 1
+const MOUSE_MOVE = 2
+const MOUSE_WHEEL = 3
+const KEY_DOWN = 4
+const KEY_UP = 5
+const TOUCH_BEGIN = 7
+const TOUCH_MOVE = 8
+const TOUCH_END = 9
+const TOUCH_CANCEL = 10
+const RESIZED = 11
+const FOCUS_GAINED = 12
+const FOCUS_LOST = 13
+const KEYBOARD_CHANGED = 16
+value struct Told {
+	kind: int
+	x, y: f32 // points of the window
+	wheel_x, wheel_y, dx, dy: f32
+	button, key: int
+	finger: long
+	repeat: bool
+}
+fn told(kind: int, x, y: f32) -> Told = Told { kind, x, y, wheel_x: 0.0, wheel_y: 0.0, dx: 0.0, dy: 0.0, button: 0, key: 0, finger: 0, repeat: false }
+const MOUSE_AXIS = 2
+struct Hands { axes: [f32] }
+fn hands() -> Hands = Hands { axes: [0.0, 0.0] }
+fn press(h: Hands, f: names.Flow, action: str, down: bool) -> bool {
+	push(f.log, 12.0)
+	push(f.log, f32(len(action)))
+	push(f.log, down ? 1.0 : 0.0)
+	return true
+}
+fn lean(h: Hands, axis: int, value: f32) { h.axes[axis] = value }

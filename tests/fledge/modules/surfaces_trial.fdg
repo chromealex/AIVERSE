@@ -1,0 +1,508 @@
+// Random views for the tests of surface_targets and moved_things: a few pictures in a row on one device, each a list of numbers, so that a program in
+// C++ can do the same.
+// GPU-TWIN: exempt, a test. SIMD: exempt, a test.
+use ao_layer
+use drawn_model
+use encoding
+use gpu
+use gpu_draw
+use math
+use model_draft
+use model_queue
+use model_trial
+use moved_things
+use random
+use surface_targets
+
+// ---- a scene
+
+struct _Dice {
+	g: random.Pcg
+	out: [f64]
+}
+
+fn _below(d: _Dice, n: int) -> int = int(random.draw(d.g)%long(n))
+fn _put(d: _Dice, x: f64) { push(d.out, x) }
+fn _pick(d: _Dice, n: int) { push(d.out, f64(_below(d, n))) }
+fn _percent(d: _Dice, share: int) -> bool {
+	let yes = _below(d, 100)<share
+	push(d.out, yes ? 1.0 : 0.0)
+	return yes
+}
+fn _of(d: _Dice, all: [f64]) { push(d.out, all[_below(d, len(all))]) }
+
+const LOOKS = 4
+const ITEM = 51 // numbers of an item
+const THINGS = 10
+const JOINT_BLOCKS = 2
+const SHAPE_BLOCKS = 3
+
+struct _Thing {
+	cells: [f64]
+	turn, size: f64
+}
+
+fn _place(d: _Dice, t: _Thing) {
+	if _below(d, 3)!=0 { t.turn += f64(_below(d, 9))/64.0 }
+	if _below(d, 25)==0 { t.size = [1.0, 2.0, 1.0, 1.0, 0.0][_below(d, 5)] }
+	let c = math.cos(t.turn)*t.size
+	let s = math.sin(t.turn)*t.size
+	let turned = _below(d, 2)
+	let m: [f64] = [c, s, 0.0, 0.0, -s, c, 0.0, 0.0, 0.0, 0.0, t.size, 0.0, f64(_below(d, 65))/8.0-4.0, f64(turned), 1.5, 1.0]
+	let odd = _below(d, 90)
+	if odd==0 { m[3] = 0.25 }
+	if odd==1 { m[12] = 0.0/0.0 }
+	if odd==2 { m[8] = 0.5 }
+	if odd==3 { m[10] = -m[10] }
+	if odd==4 { m[15] = 2.0 }
+	for i in 0..16 { t.cells[13+i] = m[i] }
+}
+
+fn _thing(d: _Dice, i: int) -> _Thing {
+	let c = array(ITEM, 0.0)
+	let kind = _below(d, 6)
+	c[0] = f64(_below(d, 3))
+	c[1] = f64(_below(d, 6)%LOOKS)
+	c[2] = i<8 ? f64(i+1) : 4294967299.0+f64(i)
+	c[3] = f64(_below(d, 3))
+	c[4] = f64(_below(d, 2))
+	c[5] = f64(_below(d, 3))
+	c[6] = kind<4 ? 1.0 : 0.0
+	c[7] = 0.0
+	c[8] = 1.0
+	c[9] = kind==4 ? 960.0*f64(_below(d, JOINT_BLOCKS)) : -1.0
+	if kind==5 { c[7] = 1.0 }
+	c[10] = kind==3||_below(d, 5)==0 ? 129.0*f64(_below(d, SHAPE_BLOCKS)) : -1.0
+	c[11] = 300.0*f64(_below(d, 3))
+	c[12] = 300.0*f64(1+_below(d, 3))
+	c[29] = 1.0
+	c[31] = 1.0
+	c[42] = f64(_below(d, 8))
+	c[43] = f64(_below(d, 8))
+	c[44] = f64(_below(d, 5))/4.0
+	c[46] = c[10]>=0.0 ? 7.0 : 0.0
+	c[47] = f64(_below(d, 50))
+	c[48] = f64(_below(d, 50))
+	c[49] = f64(_below(d, 50))
+	c[50] = 12.0
+	return _Thing { cells: c, turn: f64(_below(d, 16))/4.0, size: 1.0 }
+}
+
+// For one picture something about it is not as it should be.
+fn _odd(d: _Dice, c: [f64]) {
+	match _below(d, 27) {
+		0 => { c[0] = f64(_below(d, 3)) }
+		1 => { c[1] = f64(_below(d, LOOKS)) }
+		2 => { c[2] = 0.0 }
+		3 => { c[3] = -1.0 }
+		4 => { c[6] = 0.0 }
+		5 => { c[7] = 1.0-c[7] }
+		6 => { c[8] = 0.0 }
+		7 => { c[9] = 960.0*f64(_below(d, JOINT_BLOCKS+1)) }
+		8 => { c[10] = 129.0*f64(_below(d, SHAPE_BLOCKS+1)) }
+		9 => { c[11] = 600.0 }
+		10 => { c[12] = 300.0*f64(_below(d, 3)) }
+		11 => { c[29] = 0.5 }
+		12 => { c[30] = 0.25 }
+		13 => { c[31] = 0.5 }
+		14 => { c[32] = 1.0 }
+		15 => { c[33] = 16.0 }
+		16 => { c[34] = 1.0 }
+		17 => { c[35] = 1.0 }
+		18 => { c[36] = 1.0 }
+		19 => { c[37] = 1.0 }
+		20 => { c[38] = 1.0 }
+		21 => { c[39] = 1.0 }
+		22 => { c[40] = 1.0+f64(_below(d, 2)) }
+		23 => { c[41] = 1.0 }
+		24 => { c[42] = [-1.0, 9.0, 1.0][_below(d, 3)] }
+		25 => { c[46] = [0.0, 65.0, 5.0][_below(d, 3)] }
+		_ => { c[50] = 81.0 }
+	}
+}
+
+fn scene(seed: int) -> [f64] {
+	let d = _Dice { g: random.pcg(u64(seed+71), 5), out: [] }
+	_pick(d, 5) // the card: 0 Metal, 1 OpenGL ES, else Vulkan
+	_of(d, [0.0, 0.0, 0.0, 4.0, 9.0, 25.0]) // one call of so many is refused
+	for share in [95, 95, 92] { _percent(d, share) } // kernels write light, several targets, whole floats
+	_of(d, [1.0, 1.0, 1.0, 4294967290.0]) // the first name
+	for i in 0..LOOKS {
+		_put(d, i==3&&_below(d, 3)==0 ? 1.0 : 0.0) // a graph
+		_put(d, i==2&&_below(d, 3)==0 ? 1.0 : 0.0) // clear
+		_put(d, i==2&&_below(d, 3)==0 ? 1.0 : 0.0) // not solid
+		_put(d, i==1&&_below(d, 3)==0 ? 1.0 : 0.0) // normals
+		_put(d, i==1&&_below(d, 4)==0 ? 1.0 : 0.0) // both sides
+	}
+	let things: [_Thing] = []
+	for i in 0..THINGS { push(things, _thing(d, i)) }
+	let calm = _below(d, 2)==0
+	let frames = 3+_below(d, 9)
+	_put(d, f64(frames))
+	let views = array(6, long(1+_below(d, 5)))
+	let mirror = _below(d, 2)==0
+	let bent = _below(d, 3)!=0
+	for f in 0..frames { _frame(d, things, views, calm, mirror, bent, f) }
+	return d.out
+}
+
+fn _frame(d: _Dice, things: [_Thing], views: [long], calm, mirror, bent: bool, f: int) {
+	// the models
+	for i in 0..3 {
+		_put(d, !calm&&_below(d, 12)==0 ? 1.0 : 0.0) // another model
+		_put(d, _below(d, 40)==0 ? 1.0 : 0.0) // in clusters
+		_put(d, _below(d, 40)==0 ? 0.0 : f64(31+i)) // texture with clips
+		_put(d, _below(d, 40)==0 ? 0.0 : f64(41+i)) // with shapes
+		_put(d, _below(d, 40)==0 ? 0.0 : 256.0)
+		_put(d, 9.0) // rows of clips
+		_put(d, _below(d, 25)==0 ? 2.0 : 1.0)
+		_put(d, _below(d, 25)==0 ? 2.0 : 1.0)
+	}
+	for _ in 0..JOINT_BLOCKS {
+		_pick(d, 7)
+		_pick(d, 9)
+		_put(d, _below(d, 25)==0 ? 1.0 : 0.0) // not a number
+	}
+	_put(d, _below(d, 30)==0 ? 1.0 : 0.0) // the last ones are missing
+	for _ in 0..SHAPE_BLOCKS {
+		_pick(d, 7)
+		_pick(d, 9)
+		_of(d, [0.0, 1.0, 5.0, 64.0, 5.0, 5.0, 5.0, 5.0, 5.0, 1.5, 65.0, -1.0])
+		_put(d, _below(d, 15)==0 ? f64(1+_below(d, 3)) : 0.0)
+	}
+	let list: [[f64]] = []
+	for t in things {
+		_place(d, t)
+		if _below(d, 100)<8 { continue }
+		let c = t.cells[0..ITEM]
+		if !calm&&_below(d, 100)<12 { _odd(d, c) }
+		push(list, c)
+	}
+	if len(list)!=0&&_below(d, 60)==0 { push(list, list[0][0..ITEM]) }
+	_put(d, f64(len(list)))
+	for c in list { for x in c { push(d.out, x) } }
+	// the picture
+	_of(d, f%4==3 ? [64.0, 96.0, 0.0] : [64.0])
+	_put(d, 32.0)
+	_put(d, _below(d, 50)==0 ? 0.0 : 5.0) // colour
+	_put(d, _below(d, 50)==0 ? 0.0 : 6.0) // depth
+	_put(d, _below(d, 25)==0 ? 0.0 : 1.0) // effects
+	_percent(d, 60)
+	_put(d, _below(d, 12)==0 ? (mirror ? 0.0 : 1.0) : (mirror ? 1.0 : 0.0))
+	_of(d, calm ? [1000000.0] : [1000000.0, 1000000.0, 1000000.0, 1000000.0, 32768.0, 32767.0, 0.0])
+	for all in [[1000000.0, 1000000.0, 1000000.0, 49152.0, 49151.0, 23.0], [100000.0, 100000.0, 100000.0, 100000.0, 700.0, 0.0], [64.0, 64.0, 64.0, 64.0, 2.0, 16385.0],
+		[64.0, 64.0, 64.0, 64.0, 3.0, 262145.0]] { _put(d, all[_below(d, calm ? 3 : 6)]) }
+	let who = calm ? 0 : _below(d, 10)<8 ? 0 : _below(d, 6)
+	_put(d, f64(1+who%2)) // world
+	_put(d, f64(1+who)) // camera
+	_put(d, _below(d, 25)==0 ? 2.0 : 1.0)
+	_put(d, _below(d, 25)==0 ? 2.0 : 1.0)
+	views[who] += _below(d, 12)==0 ? 2 : 1
+	_put(d, f64(views[who]))
+	_of(d, calm ? [100.0] : [100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 5.0, 0.0, 4096.0])
+	_of(d, calm ? [1000000.0] : [1000000.0, 1000000.0, 1000000.0, 1000000.0, 1000000.0, 16384.0, 16383.0, 7.0])
+	_put(d, !calm&&_below(d, 12)==0 ? (bent ? 0.0 : 1.0) : (bent ? 1.0 : 0.0))
+	_of(d, calm ? [64.0] : [64.0, 64.0, 64.0, 64.0, 2.0, 0.0, 257.0])
+	_put(d, _below(d, 30)==0 ? 0.0 : 1.0) // the picture holds light
+	_put(d, _below(d, 40)==0 ? 1.0 : 0.0) // it shows something else
+	_put(d, _below(d, 20)==0 ? 0.0 : 1.0) // parts that bend are allowed
+	_put(d, _below(d, 5)==0 ? 1.0 : 0.0) // asked for by somebody else
+	_put(d, _below(d, 8)==0 ? f64(1+_below(d, 2)) : 0.0) // others that draw
+	_put(d, _below(d, 6)==0 ? 1.0 : 0.0) // the first of them fails
+	// while it is drawn
+	_put(d, _below(d, 14)==0 ? f64(1+_below(d, 4)) : 0.0) // what breaks
+	let draws = _below(d, 6)
+	_put(d, f64(draws))
+	for _ in 0..draws {
+		let count = _below(d, 25)==0 ? 0 : 1+_below(d, 3)
+		_put(d, f64(count))
+		for _ in 0..count { _put(d, len(list)==0||_below(d, 60)==0 ? 99.0 : f64(_below(d, len(list)))) }
+	}
+	_put(d, _below(d, 10)==0 ? f64(_below(d, 4)) : -1.0) // a draw of the second pass fails
+	_put(d, _below(d, 10)==0 ? f64(1+_below(d, 4)) : 0.0) // what breaks there
+	_put(d, _below(d, 20)==0 ? 1.0 : 0.0) // all is dropped after it
+}
+
+// ---- running it
+
+struct _At {
+	cells: [f64]
+	i: int
+}
+
+fn _next(a: _At) -> f64 {
+	a.i += 1
+	return a.cells[a.i-1]
+}
+fn _int(a: _At) -> int = int(_next(a))
+fn _long(a: _At) -> long = long(_next(a))
+fn _yes(a: _At) -> bool = _next(a)!=0.0
+fn _real(a: _At) -> f32 = f32(_next(a))
+fn _four(a: _At) -> vec4 {
+	let x = _real(a)
+	let y = _real(a)
+	let z = _real(a)
+	let w = _real(a)
+	return vec4(x, y, z, w)
+}
+
+// Marks among the calls of the device: a texture in a slot that nobody has.
+const FRAME = 20
+const RETIRE = 21
+const SURFACE = 22
+const MIRROR = 23
+const RESOLVE = 24
+const DRAW = 25
+const AGAIN = 26
+const OWN = 27
+const BREAK = 28 // the card is ill
+
+fn _mark(g: gpu.Gpu, what: int, list: [int]) {
+	for x in list { gpu_draw.set_texture(g, what, x) }
+}
+
+// A zero below 0 counts as 0: an inverse can have either.
+fn _word(sum: u64, x: long) -> u64 = unchecked((sum^u64(x==2147483648 ? 0 : x&4294967295))*1099511628211)
+fn _bits(sum: u64, x: f32) -> u64 = _word(sum, long(encoding.f32_bits(f64(x))))
+fn _short(sum: u64) -> int = int((sum>>20)&268435455)
+
+const START: u64 = 14695981039346656037
+
+fn _rows_sum(rows: [u32]) -> int {
+	var sum = START
+	for x in rows { sum = _word(sum, long(x)) }
+	return _short(sum)
+}
+
+fn _poses_sum(m: moved_things.Moved) -> int {
+	var sum = START
+	for i in 0..moved_things.count(m) {
+		if let p = m.poses[i] {
+			let w: mat4 = p.world
+			for c in 0..4 { for x in [w[c].x, w[c].y, w[c].z, w[c].w] { sum = _bits(sum, x) } }
+			for x in p.joints { sum = _bits(sum, x) }
+			if p.baked { for x in [p.clip.x, p.clip.y, p.clip.z, p.clip.w] { sum = _bits(sum, x) } }
+			for x in p.shapes { sum = _bits(sum, x) }
+			sum = _word(_word(sum, long(p.clips)), long(p.shapes_from))
+		} else { sum = _word(sum, 7) }
+	}
+	return _short(sum)
+}
+
+struct _Looks { all: [drawn_model.Look] }
+
+struct _Now {
+	first, breaks: int
+	own_fails: bool
+	drawn: int
+}
+
+fn _break(s: surface_targets.Surfaces, what: int) {
+	match what {
+		1 => { s.no_light = true }
+		2 => { s.no_things = true }
+		3 => { s.no_program = true }
+		4 => { gpu_draw.set_texture(s.g, BREAK, 1) }
+		_ => { }
+	}
+}
+
+fn _own_draw(s: surface_targets.Surfaces, now: _Now) -> bool {
+	gpu_draw.set_texture(s.g, OWN, 1)
+	return !now.own_fails
+}
+
+fn _own(s: surface_targets.Surfaces, now: _Now) -> fn() -> bool {
+	return () => _own_draw(s, now)
+}
+
+fn _models(a: _At, looks: [drawn_model.Look]) -> [drawn_model.Model] {
+	let models: [drawn_model.Model] = []
+	for i in 0..3 {
+		let m = model_trial.model(model_trial.dice(1), 10+i+3*_int(a), false)
+		m.in_clusters = _yes(a)
+		m.clips = _int(a)
+		m.shapes = _int(a)
+		m.shapes_wide = _int(a)
+		m.baked = [drawn_model.BakedClip { first: 0, frames: 4 }, drawn_model.BakedClip { first: 4, frames: _int(a)-4 }]
+		m.shape_change = u64(_int(a))
+		m.look_change = u64(_int(a))
+		m.looks = looks
+		push(models, m)
+	}
+	return models
+}
+
+fn _item(a: _At, models: [drawn_model.Model]) -> model_queue.Item {
+	let c = a.cells
+	let i = a.i
+	a.i += ITEM
+	let m = models[int(c[i])]
+	let it = model_queue.plain_item(m, m.looks[int(c[i+1])])
+	var n = it.n
+	n.material = int(c[i+1])
+	n.id = u64(c[i+2])
+	n.node = int(c[i+3])
+	n.mesh = int(c[i+4])
+	n.part = int(c[i+5])
+	n.rigid = c[i+6]!=0.0
+	n.baked = c[i+7]!=0.0
+	n.in_view = c[i+8]!=0.0
+	n.joints = int(c[i+9])
+	n.shapes = int(c[i+10])
+	n.first = u32(int(c[i+11]))
+	n.count = u32(int(c[i+12]))
+	let w = _At { cells: c, i: i+13 }
+	let x = _four(w)
+	let y = _four(w)
+	let z = _four(w)
+	n.world = mat4(x, y, z, _four(w))
+	n.tint = vec4(1.0, 1.0, 1.0, f32(c[i+29]))
+	n.burnt = f32(c[i+30])
+	n.fade = f32(c[i+31])
+	n.fades_out = c[i+32]!=0.0
+	n.flags = int(c[i+33])
+	n.light = int(c[i+34])
+	n.bends = c[i+35]!=0.0
+	if c[i+36]!=0.0 { it.chosen = drawn_model.chosen(5, 0, 0, 0, 0, 3) }
+	n.card_count = u32(int(c[i+37]))
+	if c[i+38]!=0.0 { it.looks = m.looks }
+	n.colour_role = c[i+39]!=0.0 ? model_queue.BATCH : model_queue.WHOLE
+	n.shadow_role = int(c[i+40])
+	if c[i+41]!=0.0 { it.stream = drawn_model.Stream { buffer: 77, count: 3 } }
+	n.motion = _four(_At { cells: c, i: i+42 })
+	it.part.shapes = int(c[i+46])
+	it.part.first_shape = int(c[i+47])
+	it.part.first_vertex = u32(int(c[i+48]))
+	it.part.vertices = u32(int(c[i+49]))
+	it.part.joints = array(int(c[i+50]), 0)
+	it.n = n
+	return it
+}
+
+fn _numbers(a: _At, q: model_queue.Queue) {
+	for _ in 0..JOINT_BLOCKS {
+		let step = _int(a)
+		let more = _int(a)
+		let odd = _yes(a)
+		for i in 0..drawn_model.JOINT_CELLS { push(q.joints, odd&&i==777 ? 0.0/0.0 : f32((i*step+more)%97)/16.0) }
+	}
+	if _yes(a) { pop(q.joints) }
+	for _ in 0..SHAPE_BLOCKS {
+		let step = _int(a)
+		let more = _int(a)
+		let used = _real(a)
+		let odd = _int(a)
+		for i in 0..64 { push(q.shapes, odd==1&&i==0 ? 0.0/0.0 : f32((i*step+more)%17)/16.0) }
+		for i in 0..64 { push(q.shapes, i!=0||odd<2 ? f32((i*more)%7) : odd==2 ? 9.0 : 0.5) }
+		push(q.shapes, used)
+	}
+}
+
+// All that can be seen of it after every picture. `reach`: what the scenes met, for the test.
+fn run(g: gpu.Gpu, cells: [f64], reach: [long]) -> [long] {
+	let a = _At { cells, i: 5 }
+	let s = surface_targets.new_surfaces(g)
+	s.moved.next_name = u32(_long(a))
+	let looks: [drawn_model.Look] = []
+	for _ in 0..LOOKS {
+		let l = drawn_model.plain_look()
+		if _yes(a) { l.graph = drawn_model.Graph { kind: drawn_model.GraphKind.Other, quality: 0, moves: false, pictures: 0, linear: 0, paged: false, scatters: false, code: none } }
+		l.clear = _yes(a)
+		if _yes(a) { l.alpha = model_draft.Alpha.Mask }
+		if _yes(a) { l.normals = 0 }
+		l.both_sides = _yes(a)
+		push(looks, l)
+	}
+	let out: [long] = []
+	for _ in 0.._int(a) {
+		let models = _models(a, looks)
+		let q = model_queue.new_queue()
+		_numbers(a, q)
+		for _ in 0.._int(a) { push(q.items, _item(a, models)) }
+		let wide = _int(a)
+		let high = _int(a)
+		let color = _int(a)
+		let depth = _int(a)
+		let effects = _yes(a)
+		let surface = _yes(a)
+		let mirror = _yes(a)
+		let light = _long(a)
+		let room = _long(a)
+		let triangles = _long(a)
+		let draws = _long(a)
+		let replay = ao_layer.AoReplay { target: room, triangles, draws, copies: _long(a) }
+		let world = u64(_next(a))
+		let camera = u64(_next(a))
+		let epoch = u64(_next(a))
+		let revision = u64(_next(a))
+		let view = u64(_next(a))
+		let rows = _long(a)
+		let target = _long(a)
+		let bent = _yes(a)
+		let things = ao_layer.AoThings { world, camera, epoch, revision, view, rows, target, bent_rows: _long(a), bent }
+		let linear = _yes(a)
+		let plain = _yes(a)
+		let wish = surface_targets.Wish { effects, surface, mirror, light, replay, things, linear, plain, bends: _yes(a) }
+		s.asked = _yes(a)
+		let now = _Now { first: -1, breaks: 0, own_fails: false, drawn: 0 }
+		let own: [fn() -> bool] = []
+		for _ in 0.._int(a) { push(own, _own(s, now)) }
+		now.own_fails = _yes(a)
+		let h = _hands(s, now, own)
+		let good = surface_targets.begin(s, h, q, wish, color, depth, wide, high)
+		for x in [good, s.on, s.mirror_on, s.light_on, s.things_on, s.bent_on, s.captures, s.replay_things, s.replay_bent, s.own_failed] { push(out, x ? 1 : 0) }
+		push(out, long(moved_things.count(s.moved)))
+		push(out, long(_rows_sum(s.moved.rows)))
+		push(out, long(_poses_sum(s.moved)))
+		if s.things!=0 { for i in 0..len(q.items) { push(out, long(s.moved.row_of[i])) } }
+		push(out, long(s.moved.next_name))
+		for i in 0..moved_things.count(s.moved) {
+			reach[15] += 1
+			if s.moved.rows[i*24+20]!=0 { reach[16] += 1 }
+			if s.moved.rows[i*24+21]!=0 { reach[17] += 1 }
+			if s.moved.poses[i]!=none { reach[18] += 1 }
+		}
+		let breaks = _int(a)
+		if good { _break(s, breaks) }
+		for _ in 0.._int(a) {
+			let items: [int] = []
+			for _ in 0.._int(a) { push(items, _int(a)) }
+			if good { surface_targets.record(s, q, items) }
+		}
+		now.first = _int(a)
+		now.breaks = _int(a)
+		if good { surface_targets.end(s, h, effects, color, depth, wide, high) }
+		let t = s.status
+		for x in [t.asked, t.written, t.replay_asked, t.replay_sent] { push(out, x ? 1 : 0) }
+		for x in [t.width, t.height, t.why, t.replay_draws, int(t.replay_triangles), t.replay_why] { push(out, long(x)) }
+		for x in [s.side, s.mirror[0], s.mirror[1], s.light, s.out, s.replay_side, s.things] { push(out, long(x)) }
+		reach[t.why] += 1
+		if t.replay_why!=0 { reach[t.replay_why] += 1 }
+		if t.replay_sent { reach[19] += 1 }
+		if _yes(a) { surface_targets.drop(s, h) }
+		gpu.wait_idle(g)
+	}
+	surface_targets.drop(s, _hands(s, _Now { first: -1, breaks: 0, own_fails: false, drawn: 0 }, []))
+	assert a.i==len(cells)
+	return out
+}
+
+fn _nothing() { }
+fn _resolve(g: gpu.Gpu, r: surface_targets.Resolve) {
+	_mark(g, RESOLVE, [r.drawn.color, r.drawn.depth, r.drawn.side, r.drawn.light, r.drawn.out, r.drawn.width, r.drawn.height, r.first_side, r.things, len(r.rows)/moved_things.ROW_WORDS, _rows_sum(r.rows)])
+}
+fn _draw(s: surface_targets.Surfaces, now: _Now, items: [int], first, count: long) -> bool {
+	_mark(s.g, DRAW, items)
+	_mark(s.g, DRAW, [int(first), int(count), s.things_on ? 1 : 0, s.bent_on ? 1 : 0, s.replaying ? 1 : 0])
+	now.drawn += 1
+	if now.drawn==1 { _break(s, now.breaks) }
+	return now.drawn-1!=now.first
+}
+fn _hands(s: surface_targets.Surfaces, now: _Now, own: [fn() -> bool]) -> surface_targets.Hands {
+	let g = s.g
+	return surface_targets.Hands {
+		frame: () => _mark(g, FRAME, [1]), retire: t => _mark(g, RETIRE, [t]), surface: (t, w, h) => _mark(g, SURFACE, [t, w, h]), mirror: (t, e, w, h) => _mark(g, MIRROR, [t, e, w, h])
+		resolve: r => _resolve(g, r), draw: (items, first, count) => _draw(s, now, items, first, count), forget: _nothing, again: () => _mark(g, AGAIN, [1]), own
+	}
+}

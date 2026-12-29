@@ -1,0 +1,108 @@
+use gpu
+use probe_grids
+use probe_rooms
+
+const F = 31
+const G = 14
+
+fn _yes(b: bool) -> long = b ? 1 : 0
+
+fn _picture(a: [long], i: int) -> probe_grids.GridPicture {
+	return probe_grids.GridPicture { bytes: a[i], probes: int(a[i+1]), side: int(a[i+2]), stride: int(a[i+3]), columns: int(a[i+4]), rows: int(a[i+5]), width: int(a[i+6]), height: int(a[i+7]), good: true }
+}
+
+fn _levels(starts, plans: [long], places: [f64], set: int) -> [probe_grids.GridLevel] {
+	let out: [probe_grids.GridLevel] = []
+	let from = int(starts[2*set])
+	for i in from..from+int(starts[2*set+1]) {
+		let a = i*23
+		let b = i*4
+		push(out, probe_grids.GridLevel {
+			place: probe_grids.GridPlace {
+				grid: u64(plans[a]), volume: u64(plans[a+1]), x: places[b], y: places[b+1], z: places[b+2], spacing: places[b+3]
+				nx: int(plans[a+2]), ny: int(plans[a+3]), nz: int(plans[a+4]), cascade: int(plans[a+5])
+			}, light: _picture(plans, a+6), depth: _picture(plans, a+14), bytes: plans[a+22]
+		})
+	}
+	return out
+}
+
+fn play(door: ptr, kernel: fn(int) -> int, tick, say: fn(long), least, most: long, script: [long], reals: [f64], keys, starts, plans: [long], places: [f64]) {
+	let g = gpu.Gpu { door }
+	let h = probe_rooms.host(g, kernel, u64(least), u64(most))
+	var light = 0
+	var depth = 0
+	for n in 0..len(script)/F {
+		let f = script[n*F..n*F+F]
+		let x = reals[n*G..n*G+G]
+		tick(n)
+		if light==0 { light = probe_rooms.make(g, kernel, probe_rooms.LIGHT) }
+		if depth==0 { depth = probe_rooms.make(g, kernel, probe_rooms.DISTANCES) }
+		let k = int(f[1])*4
+		let key = probe_rooms.ProbeKey { world: u64(keys[k]), camera: u64(keys[k+1]), grid: u64(keys[k+2]), device: u64(keys[k+3]) }
+		let op = f[0]
+		let lamps = u64(f[17])
+		let level = int(f[19])
+		let look = probe_rooms.ProbeLook { range: f32(x[2]), bias: f32(x[3]), least: f32(x[4]), power: f32(x[5]) }
+		var rooms: [probe_rooms.ProbeRoom] = []
+		var nests: [probe_rooms.ProbeNest] = []
+		if let o = probe_rooms.find(h, key) {
+			push(nests, o)
+			if level<len(o.rooms) { push(rooms, o.rooms[level]) }
+		}
+		if op==0 { say(_yes(probe_rooms.begin_frame(h, f[4], x[0], x[1], f[5]!=0))) }
+		if op==1 {
+			if let o = probe_rooms.view(h, key, _levels(starts, plans, places, int(f[2])), f[3]) { say(len(o.rooms)) } else { say(-1) }
+		}
+		if op==2 {
+			for a in probe_rooms.schedule(h, int(f[6]), int(f[7])) {
+				say(long(a.volume))
+				say(a.probes)
+				say(a.rays)
+			}
+		}
+		if op==3 {
+			let q = probe_rooms.ProbeQuestion { questions: int(f[8]), slot: f[13], n: 0, most: f[18], fade: f32(x[6]), look }
+			say(_yes(probe_rooms.resolve(h, key, q, probe_rooms.ProbePicture { material: int(f[9]), weight: int(f[10]), base: int(f[11]), to: int(f[12]), w: f[14], h: f[15], room: f[16], whole: f[28]!=0 }, lamps)))
+		}
+		if op==4 { say(_yes(probe_rooms.end_frame(h))) }
+		if op==5 { say(_yes(probe_rooms.forget_view(h, key))) }
+		for r in rooms {
+			if op==6 { say(_yes(probe_rooms.sync(r, u64(f[20]), f[21]))) }
+			if op==7 {
+				let t = probe_grids.GridTurn { first: int(f[23]), probes: int(f[24]), rays: int(f[6]), next: 0 }
+				let a = probe_rooms.fresh_light(r)
+				let b = probe_rooms.fresh_depth(r)
+				var c = probe_rooms.ProbeRays { rays: int(f[8]), found: int(f[9]), ray_room: f[16], found_room: f[3], most: f[18] }
+				say(_yes(probe_rooms.gather_light(g, light, a, r.light, t, c)))
+				c.found = int(f[10])
+				say(_yes(probe_rooms.gather_depth(g, depth, b, r.depth, t, c, look.range, look.power)))
+				say(_yes(probe_rooms.publish(r, t, probe_rooms.ProbeBlend { keep: f32(x[7]), limit: f32(x[8]), fast: f32(x[9]), unknown: f32(x[10]) }, lamps, f[22])))
+			}
+			if op==8 {
+				var p = r.place
+				p.x += f64(f[25])*p.spacing+x[11]
+				p.y += f64(f[26])*p.spacing
+				p.z += f64(f[27])*p.spacing
+				say(_yes(probe_rooms.move_level(nests[0], level, p, lamps, f[21], f[22])))
+			}
+			if op==9 {
+				say(_yes(probe_rooms.put_off(r, int(f[23]), x[11], x[12], x[13])))
+				say(probe_grids.fresh(r.probes))
+			}
+			if op==10&&f[25]<=0 { probe_rooms.invalidate(r) }
+			if op==13 { say(_yes(probe_rooms.stop(r))) }
+		}
+		if op==10&&f[25]>0 {
+			for o in nests { probe_rooms.invalidate_nest(o) }
+		}
+		if op==11 { say(_yes(probe_rooms.start_host(h, f[29], f[30]))) }
+		if op==12 { probe_rooms.drop_host(h) }
+		say(h.bytes)
+		say(h.memory)
+		if op!=5&&op!=12 {
+			for r in rooms { say(probe_rooms.table(r)) }
+		}
+	}
+	probe_rooms.drop_host(h)
+}

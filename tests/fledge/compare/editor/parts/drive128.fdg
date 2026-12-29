@@ -1,0 +1,135 @@
+use digests
+use fs
+use game_data as data
+use map_doc
+use map_edits
+use map_files
+use safe_files
+
+fn _i(a: data.Node, k: int) -> int = int(f64(a.items[k].text))
+
+fn _say(m: map_edits.MapDoc) -> str = $"r{m.revision} d{m.dirty} u{len(m.undo)} r{len(m.redo)} n{len(m.map.things)}/{len(m.map.roads)/2} {m.map.w}x{m.map.h}"
+
+fn _step(m: map_edits.MapDoc, a: data.Node) -> str! {
+	let what = a.items[0].text
+	let d = m.map
+	if what=="begin" { map_edits.begin(m) }
+	if what=="begin_compound" { map_edits.begin_compound(m)? }
+	if what=="commit" { map_edits.commit(m)? }
+	if what=="cancel" { map_edits.cancel(m) }
+	if what=="undo" { map_edits.undo(m)? }
+	if what=="redo" { map_edits.redo(m)? }
+	if what=="merge" { map_edits.merge_since(m, _i(a, 1)) }
+	if what=="abandon" { map_edits.abandon_since(m, _i(a, 1)) }
+	if what=="add" { return str(map_edits.add_thing(m, map_doc.thing_of(a.items[1]))) }
+	if what=="remove" { map_edits.remove_thing(m, _i(a, 1)) }
+	if what=="road" { return str(map_edits.toggle_road(m, _i(a, 1), _i(a, 2))) }
+	if what=="noroad" { map_edits.remove_road(m, _i(a, 1)) }
+	if what=="resize" { map_edits.resize(m, _i(a, 1), _i(a, 2)) }
+	if what=="corners" { map_edits.set_corners(m, _i(a, 1)!=0) }
+	if what=="paint" { map_edits.paint(m, map_edits.disc(d, _i(a, 1), _i(a, 2), _i(a, 3)), int(a.items[4].text[0])) }
+	if what=="paintrect" { map_edits.paint(m, map_edits.rect(d, _i(a, 1), _i(a, 2), _i(a, 3), _i(a, 4)), int(a.items[5].text[0])) }
+	if what=="level" { map_edits.set_level(m, map_edits.disc(d, _i(a, 1), _i(a, 2), _i(a, 3)), _i(a, 4)) }
+	if what=="levelrect" { map_edits.set_level(m, map_edits.rect(d, _i(a, 1), _i(a, 2), _i(a, 3), _i(a, 4)), _i(a, 5)) }
+	if what=="field" { map_edits.paint_field(m, map_edits.disc(d, _i(a, 1), _i(a, 2), _i(a, 3)), a.items[4].text, _i(a, 5)) }
+	if what=="fieldrect" { map_edits.paint_field(m, map_edits.rect(d, _i(a, 1), _i(a, 2), _i(a, 3), _i(a, 4)), a.items[5].text, _i(a, 6)) }
+	if what=="region" { map_edits.paint_region(m, map_edits.disc(d, _i(a, 1), _i(a, 2), _i(a, 3)), int(a.items[4].text[0])) }
+	if what=="regionrect" { map_edits.paint_region(m, map_edits.rect(d, _i(a, 1), _i(a, 2), _i(a, 3), _i(a, 4)), int(a.items[5].text[0])) }
+	if what=="raise" { map_edits.raise(m, _i(a, 1), _i(a, 2), _i(a, 3), _i(a, 4)) }
+	if what=="ramps" { map_edits.longer_ramps(m) }
+	if what=="mirror" { map_edits.mirror(m, _i(a, 1)!=0) }
+	if what=="label" { map_edits.set_label(m, m.last, a.items[1].text) }
+	if what=="labels" { return join(map(m.undo, s => s.label), "|")+"/"+join(map(m.redo, s => s.label), "|") }
+	return ""
+}
+
+fn _hex(x: [u8]) -> str {
+	var out = ""
+	for b in x { out += slice("0123456789abcdef", b/16, b/16+1)+slice("0123456789abcdef", b%16, b%16+1) }
+	return out
+}
+
+fn _file(path: str) -> [u8]! {
+	let info = fs.info(path)?
+	let s = fs.read(path, 0, info.size)?
+	let out: [u8] = array(len(s), 0)
+	for i in 0..len(s) { out[i] = s[i] }
+	return out
+}
+
+fn _sha(path: str) -> str {
+	if let b = _file(path) { return _hex(digests.sha256(b))[0..10] }
+	return "-"
+}
+
+fn _hash(s: str) -> str = _hex(digests.sha256(data.bytes_of(s)))
+
+fn _show(o: map_files.OpenMap, root, n: str) {
+	print(_say(o.doc))
+	print("w "+o.warning)
+	print(_hash(data.write(map_doc.to_json(o.doc.map, map_files.stem_of(o.doc.path), false).json)))
+	let all: [str] = []
+	for f in fs.list(root+"/maps")??[] { if starts_with(f, "m"+n+".")||starts_with(f, "s"+n+".") { push(all, f) } }
+	for k in ["m", "s"] {
+		for x in [".json", ".dirty", ".json.tmp"] {
+			let f = ".aiverse-cache/map-history-"+_hash(k+n+".json")+x
+			if fs.exists(root+"/maps/"+f) { push(all, f) }
+		}
+	}
+	sort(all)
+	var line = ""
+	for f in all { line += f+":"+_sha(root+"/maps/"+f)+" " }
+	print(line)
+}
+
+fn _done(f: fn() -> !) -> str { if let _ = f() { return "1 " } else e { return "0 "+e } }
+
+fn _edit(m: map_edits.MapDoc, a: data.Node) {
+	let said = _step(m, a)??"!"
+	print(a.items[0].text+" "+said+" "+_say(m))
+}
+
+fn _run(c: data.Node, root, file: str) {
+	let o = map_files.new_map(48, 32)
+	o.doc.revision = 0
+	if let _ = map_files.open(o, root+"/"+file) {} else e {
+		print("! "+e)
+		return
+	}
+	print("missing "+o.missing)
+	for a in data.member(c, "steps").items { _edit(o.doc, a) }
+	map_edits.cancel(o.doc)
+	print("cancel  "+_say(o.doc))
+	let n = data.member(c, "n").text
+	for a in data.member(c, "files").items {
+		let w = a.items[0].text
+		let path = len(a.items)>1 ? root+"/"+a.items[1].text : ""
+		var said = "1 "
+		if w=="edit" { _edit(o.doc, a.items[1]) }
+		if w=="save" { said = _done(() => map_files.save(o, path)) }
+		if w=="load" {
+			said = _done(() => map_files.open(o, path))
+			if said=="1 " { said += o.missing }
+		}
+		if w=="touch" { let _ = fs.append(path, " ") }
+		let mark = root+"/maps/.aiverse-cache/map-history-"+_hash("m"+n+".json")+".dirty"
+		if w=="mark" {
+			let folder = fs.make_dir(fs.dir(mark))
+			let _ = fs.write(mark, "x")
+		}
+		if w=="rmside" { for x in [".r16", ".d.r16", ".detail.r16", ".b0.r16"] { let _ = fs.remove(root+"/maps/m"+n+x) } }
+		if w=="reset" { map_files.reset(o, 9, 7) }
+		print(w+" "+said)
+		_show(o, root, n)
+	}
+}
+
+fn main() {
+	for line in split(read_file(args()[0]), "\n") {
+		if line=="" { continue }
+		let c = data.parse(line)??data.nothing()
+		let file = data.text_in(c, "file", "")
+		print("== "+file)
+		_run(c, data.text_in(c, "root", ""), file)
+	}
+}

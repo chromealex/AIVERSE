@@ -1,0 +1,9 @@
+use gpu
+use surfaces_trial
+@export(surfaces_scene) fn surfaces_scene(seed: int) -> [f64] = surfaces_trial.scene(seed)
+@export(surfaces_run) fn surfaces_run(door: ptr, cells: [f64]) -> [long] {
+	let reach = array(20, long(0))
+	let out = surfaces_trial.run(gpu.Gpu { door: door }, cells, reach)
+	for x in reach { push(out, x) }
+	return out
+}

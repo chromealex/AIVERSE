@@ -1,0 +1,83 @@
+// Libraries of the system that a program looks for while it runs, and their functions as numbers. Every argument is a number or an
+// address; a function that has fewer gets zeros it does not look at. NativeCall.c makes the call.
+extern fn _library(name: str) -> long = "nemi_system_library"
+extern fn symbol(library: long, name: str) -> long = "nemi_system_symbol"
+extern fn call(f, a, b, c, d, e: long) -> long = "nemi_system_call"
+extern fn table(of: long, i: int, a, b, c, d: long) -> long = "nemi_system_call_table" // function i of an object of Java
+extern fn number(f, a, b, c: long) -> f32 = "nemi_system_call_float" // a function that gives a float
+extern fn _call_row(f: long, a: [long]) -> long = "nemi_system_call_row"
+extern fn peek(address: long, bytes: int) -> long = "nemi_system_peek"
+extern fn cell() -> int = "nemi_system_cell" // bytes of an address: 8, or 4 on small phones
+extern fn errno() -> int = "nemi_system_errno" // of the last call
+extern fn copy(to, from, bytes: long) = "nemi_system_copy"
+extern fn at_bytes(a: [u8]) -> long = "nemi_system_address"
+extern fn at_longs(a: [long]) -> long = "nemi_system_address"
+extern fn at_ints(a: [int]) -> long = "nemi_system_address"
+extern fn at_shorts(a: [u16]) -> long = "nemi_system_address"
+extern fn at_floats(a: [f32]) -> long = "nemi_system_address"
+extern fn at_doubles(a: [f64]) -> long = "nemi_system_address"
+extern fn pointer(address: long) -> ptr = "nemi_system_pointer"
+extern fn at(p: ptr) -> long = "nemi_system_address"
+extern fn picker() -> long = "nemi_system_picker" // chooses the protocol of a TLS server
+extern fn _text(from: long, to: [u8], most: int) -> int = "nemi_system_text"
+
+// Up to 12 arguments
+fn call_many(f: long, arguments: [long]) -> long {
+	let row: [long] = array(12, 0)
+	for i in 0..len(arguments) { row[i] = arguments[i] }
+	return _call_row(f, row)
+}
+
+// The first library that is there, 0 for none
+fn library(names: [str]) -> long {
+	for name in names {
+		let found = _library(name)
+		if found!=0 { return found }
+	}
+	return 0
+}
+
+// The lower half of a result, which is all that a function with an `int` gives
+fn small(x: long) -> int {
+	let low = x&0xffffffff
+	return int(low>0x7fffffff ? low-0x100000000 : low)
+}
+
+// Text with a zero behind it, whose address may go to a call as long as the array is there
+fn text(s: str) -> [u8] {
+	let out: [u8] = array(len(s)+1, 0)
+	for i in 0..len(s) { out[i] = s[i] }
+	return out
+}
+
+// The text behind an address, up to a zero or `most` bytes
+fn from_text(address: long, most: int) -> str {
+	let out: [u8] = array(most, 0)
+	let n = _text(address, out, most)
+	return str(out[..n])
+}
+
+// A function that every program of the system has, by its name (about 0.1 microseconds to find)
+fn system(name: str, a, b, c: long) -> long { return call(symbol(0, name), a, b, c, 0, 0) }
+
+fn system_many(name: str, arguments: [long]) -> long { return call_many(symbol(0, name), arguments) }
+
+// UTF-16 with a zero behind it, as Windows wants text
+fn wide(s: str) -> [u16] {
+	let convert = symbol(library(["kernel32.dll"]), "MultiByteToWideChar")
+	let bytes = text(s)
+	let n = small(call_many(convert, [65001, 0, at_bytes(bytes), -1, 0, 0]))
+	let out: [u16] = array(max(n, 1), 0)
+	if n>1 { call_many(convert, [65001, 0, at_bytes(bytes), -1, at_shorts(out), n]) }
+	return out
+}
+
+// The text of Windows behind an address, up to its zero
+fn from_wide(address: long) -> str {
+	let convert = symbol(library(["kernel32.dll"]), "WideCharToMultiByte")
+	let n = small(call_many(convert, [65001, 0, address, -1, 0, 0, 0, 0]))
+	if n<=1 { return "" }
+	let out: [u8] = array(n, 0)
+	call_many(convert, [65001, 0, address, -1, at_bytes(out), n, 0, 0])
+	return str(out[..n-1])
+}

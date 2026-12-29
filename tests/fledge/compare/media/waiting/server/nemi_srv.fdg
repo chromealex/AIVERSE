@@ -1,0 +1,24 @@
+// The server alone, to compare it.
+use battle_control
+use match_house
+use match_server
+
+@export(nemi_fdg_match_server) fn match_server_of(asked: [u8], ask: fn(match_house.ServerAsk, long, long, ptr) -> long) -> fn(match_server.ServerOp, long, long, ptr) -> long {
+	return match_server.open(asked, ask)
+}
+
+@export(nemi_fdg_battle_desk) fn battle_desk() -> fn(battle_control.ControlAsk, long, long, ptr) -> long { return battle_control.desk() }
+
+@export(nemi_fdg_battle_answer) fn battle_answer(line, key: [u8], most, late: long, address: str, ask: fn(battle_control.ControlAsk, long, long, ptr) -> long, read: fn() -> [u8]) -> str {
+	return battle_control.answer(line, key, most, late, address, ask, read)
+}
+
+@export(nemi_fdg_battle_running) fn battle_running(ask: fn(battle_control.ControlAsk, long, long, ptr) -> long, read: fn() -> [u8]) -> int {
+	return battle_control.running(ask, read)
+}
+
+@export(nemi_fdg_battle_expire) fn battle_expire(ask: fn(battle_control.ControlAsk, long, long, ptr) -> long) { battle_control.expire(ask) }
+
+@export(nemi_fdg_battle_sign) fn battle_sign(key: [u8], text: str) -> str { return battle_control.sign(key, text) }
+
+@export(nemi_fdg_battle_signed) fn battle_signed(key, line: [u8]) -> int { return battle_control.signed(key, line) }

@@ -1,0 +1,187 @@
+use lab as o1
+use figure_roles
+use game_data as gd
+use game_rows as gr
+use gpu
+use model_draft as md
+use motion_clip_file as cf
+use motion_director as dir
+use motion_file as mf
+use motion_gpu
+use motion_maker as mm
+use motion_net
+use neural_examples as ne
+use neural_walk as nw
+use skeleton as sk
+
+struct D { nodes: [md.Node], clips: [md.Clip], y: int, roles: {str: str}, ask: bool, text: str, stop: int, answer: str, speeds: [f32], walk: nw.Walk?, dead: bool }
+fn fresh() -> D { let r: {str: str} = {}
+	return D { nodes: [], clips: [], y: 0, roles: r, ask: false, text: "", stop: -1, answer: "", speeds: [], walk: none, dead: false } }
+
+struct Count { n: int, last: f32 }
+fn part(c: Count, x: f32) { c.last = x }
+fn over(c: Count, stop: int) -> bool = stop==0
+
+fn result(o: o1.Out, r: mm.Result) {
+	o1.e(o, "result")
+	o1.b(o, r.ok)
+	o1.b(o, r.cancelled)
+	o1.q(o, r.error)
+	o1.r(o, r.clip.length)
+	o1.r(o, r.clip.rate)
+	o1.r(o, r.clip.speed)
+	for x in r.worst { o1.r(o, x) }
+	if r.ok { o1.q(o, r.clip.name) }
+	o1.nl(o)
+	for d in r.faults { fault(o, "fault", d) }
+	for k in r.called { o1.e(o, "called")
+		o1.q(o, k.name)
+		o1.r(o, k.time)
+		o1.nl(o) }
+	for k in r.reports { o1.e(o, "miss")
+		o1.n(o, k.kind)
+		o1.q(o, k.id)
+		o1.r(o, k.time)
+		o1.r(o, k.far)
+		o1.b(o, k.met)
+		o1.nl(o) }
+	for h in r.clip.channels { o1.e(o, "channel")
+		o1.n(o, h.node)
+		o1.n(o, h.path==md.Path.Place ? 0 : h.path==md.Path.Turn ? 1 : h.path==md.Path.Size ? 2 : 3)
+		o1.n(o, h.join==md.Join.Steps ? 0 : h.join==md.Join.Lines ? 1 : 2)
+		o1.row(o, h.times)
+		o1.row(o, h.values)
+		o1.nl(o) }
+}
+fn fault(o: o1.Out, w: str, d: mf.Fault) { o1.e(o, w)
+	o1.q(o, d.path)
+	o1.q(o, d.what)
+	o1.nl(o) }
+fn words(o: o1.Out, v: [u32]) { var h: u64 = 1469598103934665603
+	for x in v { h = unchecked((h^u64(x))*1099511628211) }
+	o1.n(o, len(v))
+	o1.a(o, $"{h}") }
+
+fn main() {
+	let folder = args()[0]
+	let o = o1.Out { p: [] }
+	let makers = mm.makers()
+	mm.add(makers, mm.built_in())
+	mm.add(makers, motion_net.maker(p => folder+"/"+p))
+	var c = fresh()
+	var number = 0
+	for line in split(read_file("director.script"), "\n") {
+		if line=="" { continue }
+		let t = o1.T { p: split(line, " "), at: 0 }
+		let w = o1.s(t)
+		if w=="new" { c = fresh()
+			o1.e(o, o1.s(t)=="teach" ? $"new t{number-NUMBER()}\n" : $"new {number}\n")
+			number++
+			continue }
+		if c.dead { continue }
+		if w=="N" { let name = o1.s(t)
+			let parent = o1.i(t)
+			let _ = o1.i(t)
+			o1.i(t)
+			let at = o1.v3(t)
+			let turn = o1.v4(t)
+			let size = o1.v3(t)
+			push(c.nodes, md.Node { name: name, parent: parent, mesh: -1, skin: -1, at: at, turn: turn, size: size, light: -1, bent: [] }) }
+		if w=="C" { let name = o1.s(t)
+			push(c.clips, md.clip(name, o1.f(t))) }
+		if w=="K" { let node = o1.i(t)
+			let path = [md.Path.Place, md.Path.Turn, md.Path.Size, md.Path.Bend][o1.i(t)]
+			let join = [md.Join.Steps, md.Join.Lines, md.Join.Curves][o1.i(t)]
+			let many = o1.i(t)
+			let values = o1.i(t)
+			let a: [f32] = []
+			let b: [f32] = []
+			for _ in 0..many { push(a, o1.f(t)) }
+			for _ in 0..values { push(b, o1.f(t)) }
+			push(c.clips[len(c.clips)-1].channels, md.Channel { node: node, path: path, join: join, times: a, values: b }) }
+		if w=="Y" { c.clips[c.y].speed = o1.f(t)
+			c.y++ }
+		if w=="B" { let k = o1.s(t)
+			c.roles[k] = o1.s(t) }
+		if w=="ask" { c.ask = o1.i(t)==1 }
+		if w=="J" { c.text = line[2..len(line)] }
+		if w=="A" { c.answer = line[2..len(line)] }
+		if w=="stop" { c.stop = o1.i(t) }
+		if w=="fails" { run(c, makers, o1.i(t)==1, number-1, o) }
+		if w=="W" { if let d = gr.read(gd.bytes_of(line[2..len(line)])) { if let x = nw.read(d) { c.walk = x } } }
+		if w=="Z" { push(c.speeds, o1.f(t)) }
+		if w=="teach" { teach(c, o1.i(t), o) }
+	}
+	write_file("director.new", join(o.p, ""))
+}
+fn NUMBER() -> int = int(args()[1])
+
+fn teach(c: D, n: int, o: o1.Out) { let s = sk.of(1, c.nodes, c.clips, [])
+	let to = ne.examples()
+	let list: [motion_net.Round] = []
+	for i in 0..len(s.clips) { push(list, motion_net.Round { clip: s.clips[i], speed: c.speeds[i] }) }
+	o1.e(o, "teach")
+	if let w = c.walk { if let _ = motion_net.teach(s, list, w, n, to) { o1.b(o, true)
+		o1.q(o, "") } else e { o1.b(o, false)
+		o1.q(o, e) } }
+	o1.nl(o)
+	var h: u64 = 1469598103934665603
+	let b = ne.file_of(to)
+	for x in b { h = unchecked((h^u64(x))*1099511628211) }
+	o1.e(o, $"bytes {len(b)} {h}\n") }
+
+fn give(roles: {str: str}, s: sk.Skeleton) -> {str: str} = roles
+fn say(k: Asked, c: D, fails: bool, number: int, q: str) -> str! { k.q = q
+	if fails { fail(number%2==1 ? "" : "timeout") }
+	return c.answer }
+struct Asked { q: str }
+
+fn run(c: D, makers: mm.Makers, fails: bool, number: int, o: o1.Out) {
+	let s = sk.of(1, c.nodes, c.clips, [])
+	if let x = mm.open(c.text) {
+		for d in x.faults { fault(o, "form", d) }
+		let no: {str: str} = {}
+		let q = mm.Request { sequence: x.sequence, skeleton: s, roles: c.ask ? no : c.roles, suggest: none, clip: none }
+		let roles = c.roles
+		if c.ask { q.suggest = m => give(roles, m) }
+		let k = Count { n: 0, last: 0.0 }
+		let stop = c.stop
+		let res = mm.make(makers, q, mm.Progress { cancelled: () => over(k, stop), tell: v => part(k, v) })
+		result(o, res)
+		o1.e(o, "part")
+		o1.r(o, k.last)
+		o1.nl(o)
+		let r = mm.result()
+		o1.e(o, "plan")
+		let p = mm.plan(q, r)
+		if let z = p { o1.b(o, true) } else { o1.b(o, false) }
+		o1.q(o, r.error)
+		o1.nl(o)
+		if let z = p { o1.e(o, "gpu")
+			if let g = motion_gpu.pack(z) { o1.q(o, "")
+				o1.nl(o)
+				o1.e(o, "pack")
+				words(o, g.meta)
+				o1.row(o, g.data)
+				o1.row(o, g.plan)
+				words(o, g.words)
+				o1.nl(o) } else e { o1.q(o, e)
+				o1.nl(o) } }
+		let asked = Asked { q: "" }
+		let m = cf.Maker { id: "my.model", name: "Mine", version: "1", command: ["x"], can: [false, false, false, false, false, false], patience: 1.0 }
+		let prog = mm.program(m, (a, b, z) => say(asked, c, fails, number, b))
+		let e = prog.make(q, mm.quiet())
+		o1.e(o, "asked")
+		o1.q(o, asked.q)
+		o1.nl(o)
+		result(o, e)
+		if e.ok { o1.e(o, "audit")
+			o1.b(o, mm.audit(q, e))
+			o1.nl(o)
+			result(o, e) }
+		let f = x.sequence.file
+		for t in [f32(0.0), f32(f.seconds*0.3), f.seconds] { for y in mm.said(f, t) { o1.e(o, "said")
+			o1.q(o, y.text)
+			o1.nl(o) } }
+	} else e { o1.e(o, "unread\n") }
+}

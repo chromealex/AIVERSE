@@ -1,0 +1,556 @@
+use cast_draw
+use cast_rows
+use cast_holes as holes
+use cast_roster as roster
+use drawn_model
+use caster_refit
+use gi_holes
+use gi_movers
+use gi_tree
+use gpu
+use macro_profile
+use model_draft
+use moved_vertices
+use relief_heights as heights
+use subsurface
+
+struct Read { v: [f64], at: int }
+
+fn _n(r: Read) -> f64 {
+	let x = r.v[r.at]
+	r.at += 1
+	return x
+}
+
+fn _i(r: Read) -> int = int(_n(r))
+fn _l(r: Read) -> long = long(_n(r))
+fn _u(r: Read) -> u64 = u64(_n(r))
+fn _w(r: Read) -> u32 {
+	let x = _l(r)
+	return u32(x)
+}
+fn _f(r: Read) -> f32 = f32(_n(r))
+fn _b(r: Read) -> bool = _n(r)!=0.0
+
+fn _v2(r: Read) -> vec2 {
+	let x = _f(r)
+	let y = _f(r)
+	return vec2(x, y)
+}
+
+fn _v3(r: Read) -> vec3 {
+	let x = _f(r)
+	let y = _f(r)
+	let z = _f(r)
+	return vec3(x, y, z)
+}
+
+fn _v4(r: Read) -> vec4 {
+	let a = _v2(r)
+	let b = _v2(r)
+	return vec4(a.x, a.y, b.x, b.y)
+}
+
+fn _m(r: Read) -> mat4 {
+	let a = _v4(r)
+	let b = _v4(r)
+	let c = _v4(r)
+	let d = _v4(r)
+	return mat4(a, b, c, d)
+}
+
+fn _bytes(r: Read) -> [u8] {
+	let n = _i(r)
+	let out: [u8] = array(n, 0)
+	for i in 0..n { out[i] = _i(r) }
+	return out
+}
+
+fn _ints(r: Read) -> [int] {
+	let n = _i(r)
+	let out: [int] = array(n, 0)
+	for i in 0..n { out[i] = _i(r) }
+	return out
+}
+
+fn _floats(r: Read) -> [f32] {
+	let n = _i(r)
+	let out: [f32] = array(n, 0.0)
+	for i in 0..n { out[i] = _f(r) }
+	return out
+}
+
+fn _places(r: Read) -> [mat4] {
+	let n = _i(r)
+	let out: [mat4] = []
+	for _i2 in 0..n { push(out, _m(r)) }
+	return out
+}
+
+struct Thing { m: drawn_model.Model, k: holes.Kept }
+
+fn _picture(r: Read) -> heights.ReliefPicture {
+	let w = _i(r)
+	let h = _i(r)
+	let p = heights.new_picture("a", w, h, [])
+	p.rgba = _bytes(r)
+	p.pixels = _u(r)
+	p.card = _i(r)
+	p.retired = _b(r)
+	p.repeats = _b(r)
+	p.near = _b(r)
+	p.borrowed = _b(r)
+	p.leased = _b(r)
+	p.packed = _b(r)
+	p.card_packed = _b(r)
+	p.two_numbers = _b(r)
+	p.linear = _b(r)
+	p.small_side = _i(r)
+	p.cover = _b(r)
+	p.cover_copies = _b(r)
+	p.threshold = _i(r)
+	if _b(r) {
+		let card = _i(r)
+		let width = _i(r)
+		let height = _i(r)
+		let repeats = _b(r)
+		let near = _b(r)
+		p.sent = heights.SentHeights { card, width, height, wide: false, repeats, near, bytes: _bytes(r), from: heights.not_made() }
+	}
+	return p
+}
+
+fn _holes(r: Read) -> holes.SentHoles? {
+	if !_b(r) { return none }
+	let id = _u(r)
+	let card = _i(r)
+	let filter = _i(r)
+	let repeat_u = _b(r)
+	let repeat_v = _b(r)
+	let levels: [gi_holes.Level] = []
+	for _k in 0.._i(r) {
+		let width = _i(r)
+		let height = _i(r)
+		push(levels, gi_holes.Level { width, height, alpha: _bytes(r) })
+	}
+	return holes.SentHoles { id, card, picture: gi_holes.Picture { filter, repeat_u, repeat_v, levels } }
+}
+
+fn _look(r: Read) -> drawn_model.Look {
+	let l = drawn_model.plain_look()
+	let lights = [drawn_model.Light.Real, drawn_model.Light.Plain, drawn_model.Light.Skin, drawn_model.Light.Eye, drawn_model.Light.Hair, drawn_model.Light.Cloth]
+	l.light = lights[_i(r)]
+	let kind = _i(r)
+	if kind>0 {
+		let kinds = [drawn_model.GraphKind.Canopy, drawn_model.GraphKind.Spatial, drawn_model.GraphKind.Field, drawn_model.GraphKind.Wind, drawn_model.GraphKind.Other]
+		l.graph = drawn_model.Graph { kind: kinds[kind-1], quality: 0, moves: true, pictures: 0, linear: 0, paged: false, scatters: false, code: none }
+	}
+	l.graph_pictures = _ints(r)
+	l.colour = vec4(1.0, 1.0, 1.0, _f(r))
+	l.bumps = _f(r)
+	let alphas = [model_draft.Alpha.Opaque, model_draft.Alpha.Mask, model_draft.Alpha.Blend, model_draft.Alpha.Add, model_draft.Alpha.AddPlain]
+	l.alpha = alphas[_i(r)]
+	l.cutoff = _f(r)
+	l.both_sides = _b(r)
+	l.own_shade = _b(r)
+	l.vertex_colours = _b(r)
+	l.casts = _b(r)
+	l.clear = _b(r)
+	l.fringe = _b(r)
+	l.team = _b(r) ? model_draft.Team.Tint : model_draft.Team.None
+	l.picture = _i(r)
+	l.normals = _i(r)
+	l.uv_at = _v2(r)
+	l.uv_size = _v2(r)
+	l.uv_turn = _f(r)
+	l.through = _f(r)
+	l.scatter = _f(r)
+	if _b(r) { l.block.mode = subsurface.Mode.Wrap }
+	l.heights = _i(r)
+	l.rough = _f(r)
+	var f = l.fine
+	let modes = [macro_profile.MacroMode.Off, macro_profile.MacroMode.Normal, macro_profile.MacroMode.Height, macro_profile.MacroMode.Granular]
+	f.mode = modes[_i(r)]
+	f.detail = _i(r)
+	f.tile_u = _f(r)
+	f.tile_v = _f(r)
+	f.relief = _f(r)
+	f.height = _i(r)
+	f.density = _f(r)
+	f.seed = _u(r)
+	f.cell = _f(r)
+	f.small = _f(r)
+	f.large = _f(r)
+	f.tall = _f(r)
+	f.aspect = _f(r)
+	f.layout = _i(r)
+	f.shade = _f(r)
+	l.fine = f
+	return l
+}
+
+fn _looks(r: Read) -> [drawn_model.Look] {
+	let out: [drawn_model.Look] = []
+	for _k in 0.._i(r) { push(out, _look(r)) }
+	return out
+}
+
+fn _part(r: Read) -> drawn_model.Part {
+	let first = _w(r)
+	let count = _w(r)
+	let first_vertex = _w(r)
+	let vertices = _w(r)
+	let material = _i(r)
+	let joints = _ints(r)
+	let has_page = _b(r)
+	let shapes = _i(r)
+	return drawn_model.Part { first, count, first_vertex, vertices, material, joints, looks: [], low: vec3(0.0), high: vec3(0.0), shapes, first_shape: 0, has_page, in_shadow_batch: false, groups: drawn_model.no_groups() }
+}
+
+fn _nothing() -> drawn_model.Part = drawn_model.Part { first: 0, count: 0, first_vertex: 0, vertices: 0, material: 0, joints: [], looks: [], low: vec3(0.0), high: vec3(0.0), shapes: 0, first_shape: 0, has_page: false, in_shadow_batch: false, groups: drawn_model.no_groups() }
+
+fn _thing(r: Read) -> Thing {
+	let id = _u(r)
+	let pictures: [heights.ReliefPicture] = []
+	let sent: [holes.SentHoles?] = []
+	let n = _i(r)
+	for _k in 0..n {
+		push(pictures, _picture(r))
+		push(sent, _holes(r))
+	}
+	let cards: [drawn_model.Picture] = []
+	for p in pictures { push(cards, drawn_model.Picture { card: p.card, cover: p.cover ? 1 : 0, made: 0, retired: p.retired, two_numbers: p.two_numbers, heights: false, linear: p.linear }) }
+	let looks = _looks(r)
+	let vertices: [model_draft.DraftVertex] = []
+	for _k in 0.._i(r) {
+		let p = _v3(r)
+		let up = _v3(r)
+		let uv = _v2(r)
+		let colour = _l(r)
+		let joints = _l(r)
+		let weights = _l(r)
+		push(vertices, model_draft.DraftVertex { x: p.x, y: p.y, z: p.z, nx: up.x, ny: up.y, nz: up.z, u: uv.x, v: uv.y, tx: 1.0, ty: 0.0, tz: 0.0, tw: 1.0, colour: unchecked(int(colour)), joints: unchecked(int(joints)), weights: unchecked(int(weights)) })
+	}
+	let indices = _ints(r)
+	let meshes: [drawn_model.Mesh] = []
+	let moves: [[[f32]]] = []
+	for _k in 0.._i(r) {
+		let parts: [drawn_model.Part] = []
+		let deltas: [[f32]] = []
+		for _j in 0.._i(r) {
+			push(parts, _part(r))
+			push(deltas, _floats(r))
+		}
+		let simpler: [model_draft.Simpler] = []
+		for x in _ints(r) { push(simpler, model_draft.Simpler { mesh: x, pixels: 10.0, bends: [] }) }
+		push(meshes, drawn_model.Mesh { parts, shadow: _nothing(), batches: [], simpler, low: vec3(0.0), high: vec3(0.0), bends: _b(r) })
+		push(moves, deltas)
+	}
+	let nodes: [drawn_model.Node] = []
+	for _k in 0.._i(r) {
+		let mesh = _i(r)
+		let skin = _i(r)
+		let loose = _b(r)
+		push(nodes, drawn_model.Node { mesh, skin, loose, bent: _floats(r) })
+	}
+	let order = _ints(r)
+	let rest = _places(r)
+	let skins: [drawn_model.Skin] = []
+	for _k in 0.._i(r) {
+		let of = _ints(r)
+		push(skins, drawn_model.Skin { nodes: of, back: _places(r) })
+	}
+	let rules: [[drawn_model.Rule]] = []
+	if _b(r) { push(rules, []) }
+	let clips = _i(r)
+	let vb = _i(r)
+	let ib = _i(r)
+	let in_clusters = _b(r)
+	let base_vertex = _w(r)
+	let first_index = _w(r)
+	let shapes = _i(r)
+	let shapes_wide = _i(r)
+	let shape_change = _u(r)
+	let look_change = _u(r)
+	let m = drawn_model.Model {
+		id, path: "", nodes, order, rest, meshes, looks, skins, rules, sight: none, pictures: cards, low: vec3(0.0), high: vec3(0.0), least_pixels: 0.0
+		own_shadow_detail: false, in_clusters, alias: false, vertices: vb, indices: ib, shapes, page: 0, base_vertex, first_index, index_bytes: 0, baked_skin: -1, baked_rate: 30.0
+		baked: [], has_baked: false, clips: 0, shapes_wide, shape_change, look_change
+	}
+	let of = heights.ReliefModel { id, pictures, shape_change, look_change, vertices: vb, indices: ib, first_index: 0, base_vertex: 0, own_clusters: in_clusters, closed: false, of: none }
+	return Thing { m, k: holes.Kept { vertices, indices, moves, pictures: of, holes: sent, clips } }
+}
+
+fn _some(r: Read) -> [u8] = _bytes(r)
+
+fn _draw(r: Read, things: [Thing]) -> drawn_model.Draw {
+	let m = things[_i(r)].m
+	let d = drawn_model.new_draw(m, _m(r))
+	d.id = _u(r)
+	if _b(r) { d.places = _places(r) }
+	if _b(r) {
+		d.looks = _looks(r)
+		d.node_looks = _ints(r)
+	}
+	if _b(r) { for _k in 0.._i(r) { push(d.shapes, _floats(r)) } }
+	d.tint = vec4(1.0, 1.0, 1.0, _f(r))
+	d.burnt = _f(r)
+	d.flags = _i(r)
+	d.variant = _i(r)
+	d.only_material = _i(r)
+	d.materials = _some(r)
+	d.nodes = _some(r)
+	d.moves = _b(r)
+	d.motion = _v4(r)
+	d.most_motion = _f(r)
+	d.level = _i(r)
+	d.own_level = _b(r)
+	d.layers = _l(r)
+	if _b(r) {
+		let buffer = _i(r)
+		d.stream = drawn_model.Stream { buffer, count: _w(r) }
+	}
+	if _b(r) { d.traced = m }
+	if _b(r) { d.promise = drawn_model.Promise { source: 0, still: false, stream_change: 0, stream_far: 0.0, frame: 0, fence: 0, shape_change: 0, stream_pose: none, motion_change: 0, low: vec3(0.0), high: vec3(0.0), card: false, clusters: true } }
+	return d
+}
+
+struct Say { out: [f64] }
+
+fn _p(s: Say, x: f64) { push(s.out, x) }
+fn _yes(s: Say, x: bool) { push(s.out, x ? 1.0 : 0.0) }
+
+fn _say(s: Say, x: holes.Thrown, from: int) {
+	_p(s, f64(len(x.tris)))
+	for i in from..len(x.tris) {
+		let t = x.tris[i]
+		for v in [t.a, t.b, t.c] {
+			_p(s, f64(v.x))
+			_p(s, f64(v.y))
+			_p(s, f64(v.z))
+		}
+		_p(s, f64(x.tiles[i]))
+	}
+	for c in x.covers {
+		if c.at<from { continue }
+		_p(s, f64(c.at))
+		_p(s, f64(c.kind))
+		_p(s, f64(c.source))
+		for v in [c.ua, c.ub, c.uc] {
+			_p(s, f64(v.x))
+			_p(s, f64(v.y))
+		}
+		_p(s, f64(c.base))
+		_p(s, f64(c.cutoff))
+		if c.kind==cast_rows.GRAINS { for v in [f32(c.layout), c.cell, c.small, c.large, c.tall, c.aspect, c.density, c.shade] { _p(s, f64(v)) } }
+	}
+}
+
+struct Hand { on, levels, blows, rigs, relief: bool, layers: long, host, late: bool }
+
+fn _painter(id: long, h: Hand, ears: Ears) -> roster.Painter {
+	return roster.Painter { id, is_on: _g => h.on, layers: () => h.layers, levels: () => h.levels, blows: () => h.blows, rigs: () => h.rigs, relief: () => h.relief, listen: (hear, submit) => _listen(ears, hear, submit) }
+}
+
+struct Ears { all: [Ear] }
+struct Ear { hear: fn(drawn_model.Draw) }
+
+fn _listen(e: Ears, hear: fn(drawn_model.Draw), submit: fn()) {
+	push(e.all, Ear { hear })
+	submit()
+	pop(e.all)
+}
+
+fn _submit(e: Ears, all: [drawn_model.Draw]) {
+	for d in all { for x in e.all {
+		let hear = x.hear
+		hear(d)
+		} }
+}
+
+fn _kept(things: [Thing], m: drawn_model.Model) -> holes.Kept? {
+	for t in things { if t.m.id==m.id { return t.k } }
+	return none
+}
+
+fn _tile(r: Read) -> long {
+	if !_b(r) { return holes.NO_TILE }
+	let x = _i(r)
+	return holes.tile(x, _i(r))
+}
+
+fn _tris(r: Read) -> holes.Thrown {
+	let x = holes.nothing()
+	for _k in 0.._i(r) {
+		let a = _v3(r)
+		let b = _v3(r)
+		let c = _v3(r)
+		push(x.tris, gi_tree.GiTri { a: vec4(a.x, a.y, a.z, 0.0), b: vec4(b.x, b.y, b.z, 0.0), c: vec4(c.x, c.y, c.z, 0.0), color: vec4(0.0) })
+		push(x.tiles, _tile(r))
+	}
+	return x
+}
+
+fn _origin(r: Read) -> ivec3 {
+	let x = _i(r)
+	return ivec3(x, 0, 5)
+}
+
+fn _groups(r: Read) -> [gi_movers.Groups] {
+	let out: [gi_movers.Groups] = []
+	for _k in 0.._i(r) {
+		let frame = _l(r)
+		let fence = _l(r)
+		let scene = _l(r)
+		let revision = _l(r)
+		let numbers = _ints(r)
+		let b = _ints(r)
+		let still = _b(r)
+		push(out, gi_movers.Groups { stamp: gi_movers.Stamp { frame, fence, scene, revision }, numbers, buffers: caster_refit.CasterGroups { pool: b[0], facts: b[1], ranges: b[2], counters: b[3], offsets: b[4] }, still: (_g, _s, _r) => still })
+	}
+	return out
+}
+
+fn _change(r: Read, t: Thing) {
+	let kind = _i(r)
+	let p = t.k.pictures.pictures[_i(r)]
+	let x = _l(r)
+	if kind==0 {
+		t.m.shape_change = u64(x)
+		t.k.pictures.shape_change = u64(x)
+	}
+	if kind==1 {
+		t.m.look_change = u64(x)
+		t.k.pictures.look_change = u64(x)
+	}
+	if kind==2 { p.card = int(x) }
+	if kind==3 { p.pixels = u64(x) }
+	if kind==4 { p.near = !p.near }
+	if kind==5 { p.repeats = !p.repeats }
+	if kind==6 { t.k.holes[int(x)] = none }
+	if kind==7 { p.small_side = 4 }
+	if kind==8 { p.cover_copies = !p.cover_copies }
+	if kind==9 {
+		t.m.vertices = int(x)
+		t.k.pictures.vertices = int(x)
+	}
+	for i in 0..len(t.k.pictures.pictures) {
+		let o = t.k.pictures.pictures[i]
+		t.m.pictures[i].card = o.card
+	}
+}
+
+fn cast_game(g: gpu.Gpu, script: [f64], nudge: fn(int) -> bool) -> [f64] {
+	let r = Read { v: script, at: 0 }
+	let s = Say { out: [] }
+	let things: [Thing] = []
+	for _k in 0.._i(r) { push(things, _thing(r)) }
+	let hands = [Hand { on: true, levels: false, blows: false, rigs: false, relief: false, layers: 1, host: true, late: true }, Hand { on: true, levels: false, blows: false, rigs: false, relief: false, layers: 1, host: true, late: true }]
+	let ears = Ears { all: [] }
+	let who = [_painter(11, hands[0], ears), _painter(12, hands[1], ears)]
+	let first = _i(r)
+	nudge(first)
+	let limit = _i(r)
+	let layers = _l(r)
+	let levels = _b(r)
+	let at = _origin(r)
+	let scene = _l(r)
+	let revision = _l(r)
+	let q = roster.open(g, at, scene, revision, layers, levels, limit, none)
+	let count = _i(r)
+	for op in 1..count+1 {
+		nudge(op)
+		for h in hands {
+			h.on = _b(r)
+			h.levels = _b(r)
+			h.blows = _b(r)
+			h.rigs = _b(r)
+			h.relief = _b(r)
+			h.layers = _l(r)
+			h.host = _b(r)
+			h.late = _b(r)
+		}
+		let one = hands[0]
+		let before = len(q.out.tris)
+		_p(s, -1000000.0-f64(op))
+		let what = _i(r)
+		_p(s, f64(what))
+		if what==0 { _yes(s, roster.look_up(q)) }
+		if what==1 { _yes(s, roster.look_up_fine(q, _b(r))) }
+		if what==2 { _yes(s, roster.set_host(q, () => one.host)) }
+		if what==3 {
+			let owner = _l(r)
+			let p = who[_i(r)]
+			_yes(s, roster.begin_owner(q, owner, p, _origin(r)))
+		}
+		if what==4 {
+			let d = _draw(r, things)
+			_yes(s, roster.add_draw(q, d, _kept(things, d.model)))
+		}
+		if what==5 {
+			let p = who[_i(r)]
+			let all: [drawn_model.Draw] = []
+			for _k in 0.._i(r) { push(all, _draw(r, things)) }
+			_yes(s, roster.listen(q, p, m => _kept(things, m), () => _submit(ears, all)))
+		}
+		if what==6 {
+			let x = _tris(r)
+			let whole = _b(r)
+			_yes(s, roster.add_known(q, x, _origin(r), whole))
+		}
+		if what==7 { _yes(s, roster.add_groups(q, _groups(r))) }
+		if what==8 {
+			let owner = _l(r)
+			let x = _tris(r)
+			let good = _b(r)
+			_yes(s, roster.set_late(q, owner, who[0], _origin(r), (_a, _o, out, room) => _give(x, good, out, room), () => one.late))
+		}
+		if what==9 {
+			let out = _tris(r)
+			let most = _i(r)
+			_yes(s, roster.add_late(q, roster.Around { hidden: [], tris: 0 }, _origin(r), out, most))
+			_say(s, out, 0)
+		}
+		if what==10 { _yes(s, roster.seal(q, _b(r))) }
+		if what==11 { _change(r, things[_i(r)]) }
+		if what==12 { _yes(s, roster.check_model(q, things[_i(r)].m)) }
+		if what==13 {
+			let out = _tris(r)
+			let p = who[_i(r)]
+			let bends = _b(r)
+			let most = _i(r)
+			let all: [drawn_model.Draw] = []
+			for _k in 0.._i(r) { push(all, _draw(r, things)) }
+			_yes(s, roster.hear_known(g, p, m => _kept(things, m), bends, most, out, () => _submit(ears, all)))
+			_say(s, out, 0)
+		}
+		if what==14 {
+			let t = things[_i(r)]
+			let world = _m(r)
+			let tile = _tile(r)
+			let out = _tris(r)
+			let most = _i(r)
+			_yes(s, cast_draw.add_whole_model(cast_draw.new_ask(g, most), t.m, t.k, world, tile, out))
+			_say(s, out, 0)
+		}
+		_yes(s, q.failed)
+		_yes(s, roster.is_sealed(q))
+		_yes(s, roster.is_now(q, scene, revision))
+		_yes(s, !q.failed&&roster.is_host_now(q))
+		_yes(s, roster.is_late_now(q))
+		_p(s, f64(roster.left(q)))
+		if !q.failed {
+			for x in [q.n.tris, q.n.draws, q.n.skipped, q.n.known, q.n.streams, q.n.from_owners, q.n.groups, len(q.cuts), len(q.rigs), len(q.sides.holes), len(q.sides.pictures), len(q.sides.grains), len(q.sides.reliefs), q.sides.with_relief, q.sides.with_grains] { _p(s, f64(x)) }
+			_p(s, f64(holes.used(q.work)))
+			_p(s, f64(q.sides.sent_bytes))
+			_say(s, q.out, before)
+		}
+	}
+	_p(s, f64(len(r.v)-r.at))
+	return s.out
+}
+
+fn _give(x: holes.Thrown, good: bool, out: holes.Thrown, room: int) -> bool {
+	if len(x.tris)<=room { holes.add(out, x) }
+	return good
+}

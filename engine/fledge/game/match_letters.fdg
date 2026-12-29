@@ -1,0 +1,509 @@
+// What a player's program and the server of matches say to each other, as values (engine/net/Protocol.h, BattleProtocol.h, NetText.h). net_message.fdg
+// reads the bytes and refuses what is damaged; here its rows become commands, rooms and texts, and what the player says becomes bytes.
+// Texts for players come as keys with values, since each player reads another language: `shown` and `name_shown` translate them.
+// GPU-TWIN: exempt — messages of a few players.
+// SIMD: exempt — the same.
+use encoding
+use game/command
+use game/num
+use game/pools
+use game/vec
+use game_texts as texts
+use map_info
+use match_bytes as bytes
+use match_house as house
+use net_message
+
+const PROTOCOL = 3
+const HAS_ARGS = 2 // in the flags of a written command
+
+const HELLO = 1 // from the player
+const LIST_ROOMS = 2
+const CREATE_ROOM = 3
+const JOIN_ROOM = 4
+const LEAVE_ROOM = 5
+const SET_MAP = 6
+const SET_SETTINGS = 7
+const TAKE_SLOT = 8
+const SET_SLOT_KIND = 9
+const SET_READY = 10
+const START_MATCH = 11
+const CHAT = 12
+const QUEUE_JOIN = 13
+const QUEUE_LEAVE = 14
+const INPUT_FRAME = 15
+const CHECKSUM = 16
+const MATCH_RESULT = 17
+const PING = 18
+const RESULT_REPORT = 19
+const AWAY = 20
+const CLOCK_RATE = 21
+const MARKUP_PAUSE = 22
+const LIVE_PATCH_COMMIT = 23
+const VOICE = 24
+const VOICE_CONTROL = 25
+const WELCOME = 64 // from the server
+const ERROR = 65
+const ROOM_LIST = 66
+const ROOM_STATE = 67
+const QUEUE_STATUS = 68
+const MATCH_START = 69
+const TICK_BATCH = 70
+const SLOT_CONTROL = 71
+const PLAYER_STATUS = 72
+const DESYNC = 73
+const MATCH_END = 74
+const CHAT_LINE = 75
+const PONG = 76
+const MATCH_PAYLOAD = 77
+const CLOCK_RATE_SET = 78
+const MATCH_PAUSE = 79
+const LIVE_PATCH_APPLY = 80
+const VOICE_RELAYED = 81
+
+struct TextValue { name, text: str, number: long, is_number: bool }
+
+struct Text { key: str, values: [TextValue] } // no key: no text
+
+fn nothing() -> Text = Text { key: "", values: [] }
+
+fn text(key: str) -> Text = Text { key, values: [] }
+
+// A value is a text, or "@key" for one that is translated too.
+fn word(t: Text, name, value: str) -> Text {
+	push(t.values, TextValue { name, text: value, number: 0, is_number: false })
+	return t
+}
+
+fn number(t: Text, name: str, n: long) -> Text {
+	push(t.values, TextValue { name, text: str(n), number: n, is_number: true })
+	return t
+}
+
+// Texts of the server may be "@keys" themselves, with the same values: a bot, a player without a name, the title of a queue.
+fn _values(l: texts.Texts, t: Text) -> texts.Values {
+	let raw = texts.no_values()
+	for v in t.values { if v.is_number { texts.number(raw, v.name, v.number) } else { texts.word(raw, v.name, v.text) } }
+	let out = texts.no_values()
+	for v in t.values { if v.is_number { texts.number(out, v.name, v.number) } else { texts.word(out, v.name, texts.data_text(l, v.text, raw)) } }
+	return out
+}
+
+fn shown(l: texts.Texts, t: Text) -> str = t.key=="" ? "" : texts.say(l, t.key, _values(l, t))
+
+fn name_shown(l: texts.Texts, name: str, slot: int) -> str {
+	let v = texts.no_values()
+	if name=="" { return texts.say(l, "net.player.unnamed", texts.number(v, "slot", slot)) }
+	return name=="@net.bot" ? texts.say(l, name[1..len(name)], texts.number(v, "slot", slot)) : texts.data_text(l, name, v)
+}
+
+// ---- what comes
+
+struct Seat { kind: int, client: long, name: str, ready, connected: bool } // kind: OPEN, HUMAN, BOT, CLOSED of match_house.fdg
+
+struct Watcher { client: long, name: str }
+
+struct RoomSummary {
+	id: long
+	name, game, map_file, map_title: str
+	sum: u64
+	occupied, slots, phase: int
+}
+
+struct Room {
+	id, host: long
+	name, game: str
+	chart: map_info.MapInfo
+	rules: house.RoomRules
+	phase: int // 0 lobby, 1 in a match, 2 finished
+	matchmade: bool
+	seats: [Seat]
+	watchers: [Watcher]
+}
+
+struct Queue { id, title: str, teams, team_size: int, bots: bool }
+
+struct Welcome { client: long, token: u64, server: str, goes_on: bool, queues: [Queue] }
+
+struct QueueStatus { state: int, id: str, waited, waiting: long } // state: 0 idle, 1 searches, 2 found
+
+struct Player { slot, team, kind: int, client: long, name: str }
+
+struct Start {
+	room: long
+	seed: u64
+	rules: house.RoomRules
+	chart: map_info.MapInfo
+	game: str
+	players: [Player]
+	slot: int // 0: looks on
+	slots: [int] // whose commands leave from here
+	goes_on: bool
+}
+
+struct Batch { server_tick, first, count: long, commands: [command.Command] }
+
+struct Pause { paused, orphaned: bool, slot: int, tick, by: long, name: str }
+
+struct Edits { tick, by, first: long, commands: [command.Command] }
+
+struct HostedPlayer { slot, team, kind: int, name: str, loadout: [u8] }
+
+struct Payload {
+	id: u64
+	compat, map_id: str
+	data: [u8]
+	players: [HostedPlayer]
+	join_ms, most_seconds: long
+}
+
+struct RatingChange { slot, by: int }
+
+struct End { result: int, reason: Text, ratings: [RatingChange] }
+
+struct Line { from: long, name, text: str }
+
+// Goes over the row of a message.
+struct Walk {
+	row: [long]
+	at: int
+	d: [u8]
+}
+
+fn _n(w: Walk) -> long {
+	w.at++
+	return w.row[w.at-1]
+}
+
+fn _i(w: Walk) -> int = int(_n(w))
+fn _yes(w: Walk) -> bool = _n(w)!=0
+fn _sum(w: Walk) -> u64 = unchecked(u64(_n(w)))
+
+fn _raw(w: Walk) -> [u8] {
+	let at = _i(w)
+	let n = _i(w)
+	return bytes.slice(w.d, at, n)
+}
+
+fn _t(w: Walk) -> str = str(_raw(w))
+
+// The row of a message without its first byte, the kind; none when it is damaged. `row` is kept and used again: one walk at a time.
+fn open(kind: int, d: [u8], row: [long]) -> Walk? {
+	while len(row)<len(d)+net_message.SPARE { push(row, 0) }
+	return net_message.read(kind, d, row)<0 ? none : Walk { row, at: 0, d }
+}
+
+fn _text(w: Walk) -> Text {
+	let t = text(_t(w))
+	for _ in 0.._i(w) {
+		let name = _t(w)
+		if _yes(w) {
+			number(t, name, _n(w))
+			w.at++
+		} else { word(t, name, _t(w)) }
+	}
+	return t
+}
+
+fn _map(w: Walk) -> map_info.MapInfo {
+	let file = _t(w)
+	let title = _t(w)
+	let sum = _sum(w)
+	let teams: [int] = []
+	for _ in 0.._i(w) { push(teams, _i(w)) }
+	return map_info.MapInfo { file, title, sum, teams }
+}
+
+fn _rules(w: Walk) -> house.RoomRules {
+	let r = w.row
+	let a = w.at
+	w.at += 7
+	return house.RoomRules { ticks: r[a], delay: r[a+1], window: r[a+2], lag: r[a+3], sums: r[a+4], behind: r[a+5], watch: r[a+6]!=0 }
+}
+
+fn _num(w: Walk) -> num.Num = num.of_bits(_sum(w))
+fn _entity(w: Walk) -> pools.Entity = pools.unpacked(_sum(w))
+
+fn _command(w: Walk) -> command.Command {
+	let c = command.new_command()
+	c.tick = _n(w)
+	c.player = _i(w)
+	c.flags = _i(w)
+	c.type_ = _i(w)
+	c.seq = _n(w)
+	for _ in 0.._i(w) { push(c.units, _entity(w)) }
+	c.target_ = _entity(w)
+	let x = _num(w)
+	let y = _num(w)
+	c.point = vec.V3 { x, y, z: _num(w) }
+	c.param = _n(w)
+	for _ in 0.._i(w) { push(c.args_, _n(w)) }
+	return c
+}
+
+fn _commands(w: Walk) -> [command.Command] {
+	let all: [command.Command] = []
+	for _ in 0.._i(w) { push(all, _command(w)) }
+	return all
+}
+
+fn welcome(w: Walk) -> Welcome {
+	let o = Welcome { client: _n(w), token: _sum(w), server: _t(w), goes_on: _yes(w), queues: [] }
+	for _ in 0.._i(w) {
+		let q = Queue { id: _t(w), title: _t(w), teams: _i(w), team_size: _i(w), bots: _yes(w) }
+		push(o.queues, q)
+	}
+	return o
+}
+
+struct Trouble { code: int, text: Text }
+
+fn trouble(w: Walk) -> Trouble {
+	let code = _i(w)
+	return Trouble { code, text: _text(w) }
+}
+
+fn rooms(w: Walk) -> [RoomSummary] {
+	let all: [RoomSummary] = []
+	for _ in 0.._i(w) {
+		let r = RoomSummary { id: _n(w), name: _t(w), game: _t(w), map_file: _t(w), map_title: _t(w), sum: _sum(w), occupied: _i(w), slots: _i(w), phase: _i(w) }
+		push(all, r)
+	}
+	return all
+}
+
+fn room(w: Walk) -> Room {
+	let r = Room { id: _n(w), host: _n(w), name: _t(w), game: _t(w), chart: _map(w), rules: _rules(w), phase: _i(w), matchmade: _yes(w), seats: [], watchers: [] }
+	for _ in 0.._i(w) {
+		let s = Seat { kind: _i(w), client: _n(w), name: _t(w), ready: _yes(w), connected: _yes(w) }
+		push(r.seats, s)
+	}
+	for _ in 0.._i(w) {
+		let x = Watcher { client: _n(w), name: _t(w) }
+		push(r.watchers, x)
+	}
+	return r
+}
+
+fn idle() -> QueueStatus = QueueStatus { state: 0, id: "", waited: 0, waiting: 0 }
+
+fn queue_status(w: Walk) -> QueueStatus {
+	let q = QueueStatus { state: _i(w), id: _t(w), waited: _n(w), waiting: _n(w) }
+	return q
+}
+
+fn start(w: Walk) -> Start {
+	let s = Start { room: _n(w), seed: _sum(w), rules: _rules(w), chart: _map(w), game: _t(w), players: [], slot: 0, slots: [], goes_on: false }
+	for _ in 0.._i(w) {
+		let p = Player { slot: _i(w), team: _i(w), kind: _i(w), client: _n(w), name: _t(w) }
+		push(s.players, p)
+	}
+	s.slot = _i(w)
+	for _ in 0.._i(w) { push(s.slots, _i(w)) }
+	s.goes_on = _yes(w)
+	return s
+}
+
+fn batch(w: Walk) -> Batch {
+	let b = Batch { server_tick: _n(w), first: _n(w), count: _n(w), commands: _commands(w) }
+	return b
+}
+
+struct Pair { a, b: long }
+
+// Messages of two numbers: PLAYER_STATUS slot and state, CLOCK_RATE_SET step and rate.
+fn two(w: Walk) -> Pair {
+	let a = _n(w)
+	return Pair { a, b: _n(w) }
+}
+
+fn end(w: Walk) -> End {
+	let e = End { result: _i(w), reason: _text(w), ratings: [] }
+	for _ in 0.._i(w) {
+		let slot = _i(w)
+		push(e.ratings, RatingChange { slot, by: _i(w) })
+	}
+	return e
+}
+
+fn line(w: Walk) -> Line {
+	let from = _n(w)
+	let name = _t(w)
+	return Line { from, name, text: _t(w) }
+}
+
+fn payload(w: Walk) -> Payload {
+	let p = Payload { id: _sum(w), compat: _t(w), map_id: _t(w), data: _raw(w), players: [], join_ms: 0, most_seconds: 0 }
+	for _ in 0.._i(w) {
+		let x = HostedPlayer { slot: _i(w), team: _i(w), kind: _i(w), name: _t(w), loadout: _raw(w) }
+		push(p.players, x)
+	}
+	p.join_ms = _n(w)
+	p.most_seconds = _n(w)
+	return p
+}
+
+fn pause(w: Walk) -> Pause {
+	let p = Pause { paused: _yes(w), slot: _i(w), orphaned: _yes(w), tick: _n(w), by: _n(w), name: _t(w) }
+	return p
+}
+
+fn edits(w: Walk) -> Edits {
+	let e = Edits { tick: _n(w), by: _n(w), first: _n(w), commands: _commands(w) }
+	return e
+}
+
+// The slots of SLOT_CONTROL, which has no row: 64 at most.
+fn slots(d: [u8]) -> [int]? {
+	if len(d)<4 { return none }
+	let n = min(encoding.get_le(d, 0, 4), 64)
+	if len(d)<4+int(n) { return none }
+	return map(d[4..4+int(n)], x => int(x))
+}
+
+// ---- what goes
+
+fn say(b: bytes.Bag, kind: int) -> bytes.Bag {
+	b.n = 0
+	bytes.byte(b, kind)
+	return b
+}
+
+fn flag(b: bytes.Bag, x: bool) { bytes.byte(b, x ? 1 : 0) }
+
+fn _place(b: bytes.Bag, x: num.Num) { bytes.wide(b, num.bits(x)) }
+
+fn _whole(b: bytes.Bag, x: long) { bytes.wide(b, unchecked(u64(x))) }
+
+fn put_command(b: bytes.Bag, c: command.Command) {
+	bytes.word(b, c.tick)
+	bytes.byte(b, c.player)
+	bytes.byte(b, len(c.args_)>0 ? c.flags|HAS_ARGS : c.flags&(255-HAS_ARGS))
+	bytes.byte(b, c.type_)
+	bytes.byte(b, c.type_>>8)
+	bytes.word(b, c.seq)
+	bytes.word(b, len(c.units))
+	for u in c.units { bytes.wide(b, pools.packed(u)) }
+	bytes.wide(b, pools.packed(c.target_))
+	_place(b, c.point.x)
+	_place(b, c.point.y)
+	_place(b, c.point.z)
+	_whole(b, c.param)
+	if len(c.args_)==0 { return }
+	bytes.word(b, len(c.args_))
+	for x in c.args_ { _whole(b, x) }
+}
+
+fn put_commands(b: bytes.Bag, all: [command.Command]) {
+	bytes.word(b, len(all))
+	for c in all { put_command(b, c) }
+}
+
+struct Hello {
+	name, game: str
+	key: u64
+	token: u64
+	seed: u64 // of the match that still runs here, 0: none; the server sends only what came after `tick`
+	tick: long
+}
+
+fn hello(b: bytes.Bag, h: Hello) {
+	say(b, HELLO)
+	bytes.word(b, PROTOCOL)
+	bytes.words(b, h.name)
+	bytes.words(b, h.game)
+	bytes.wide(b, h.key)
+	bytes.wide(b, h.token)
+	bytes.wide(b, h.seed)
+	bytes.word(b, h.tick)
+}
+
+fn put_edits(b: bytes.Bag, e: Edits) {
+	say(b, LIVE_PATCH_COMMIT)
+	bytes.word(b, e.tick)
+	bytes.word(b, e.by)
+	bytes.word(b, e.first)
+	put_commands(b, e.commands)
+}
+
+// What the server does with the voices of others for this player.
+enum VoiceWish { MUTE, BLOCK, WHISPER, POSE, CLEAR_POSE, SUBSCRIBE, SERVER_MUTE, WELCOME }
+
+struct VoiceControl {
+	wish: VoiceWish
+	target: long // a client, or a channel to hear
+	on: bool
+	x, y, z: long // POSE, in cm
+}
+
+fn voice_control(wish: VoiceWish, target: long, on: bool) -> VoiceControl = VoiceControl { wish, target, on, x: 0, y: 0, z: 0 }
+
+fn _wish(w: VoiceWish) -> int {
+	return match w {
+		MUTE => 1
+		BLOCK => 2
+		WHISPER => 3
+		POSE => 4
+		CLEAR_POSE => 5
+		SUBSCRIBE => 6
+		SERVER_MUTE => 7
+		WELCOME => 8
+	}
+}
+
+fn put_voice(b: bytes.Bag, v: VoiceControl) {
+	say(b, VOICE_CONTROL)
+	bytes.byte(b, _wish(v.wish))
+	bytes.word(b, v.target)
+	flag(b, v.on)
+	if v.wish!=VoiceWish.POSE { return }
+	for x in [v.x, v.y, v.z] { bytes.word(b, x&4294967295) }
+}
+
+fn _sent(b: bytes.Bag) -> [u8] = bytes.slice(b.d, 1, b.n-1)
+
+test "commands go and come" {
+	let c = command.new_command()
+	c.tick = 7
+	c.player = 2
+	c.type_ = 61696
+	c.flags = command.CMD_QUEUE
+	c.param = -5
+	c.units = [pools.Entity { index: 3, gen: 9 }, pools.nobody()]
+	c.point = vec.V3 { x: num.ratio(-3, 2), y: num.zero(), z: num.of(4) }
+	let d = command.clone_command(c)
+	d.args_ = [-1, 1<<62]
+	let b = bytes.bag()
+	put_edits(b, Edits { tick: 9, by: 4, first: 0, commands: [c] })
+	assert open(LIVE_PATCH_COMMIT, _sent(b), [])==none // an edit is of nobody's side
+	say(b, INPUT_FRAME)
+	bytes.word(b, 12)
+	put_commands(b, [c, d])
+	let w = open(INPUT_FRAME, _sent(b), [])?
+	assert _n(w)==12
+	let all = _commands(w)
+	assert len(all)==2&&all[0].param==-5&&len(all[0].units)==2&&all[0].units[0]==c.units[0]&&all[0].units[1]==pools.nobody()&&all[0].type_==61696
+	assert all[0].target_==pools.nobody()&&all[0].point.x==c.point.x&&all[0].point.z==c.point.z&&all[0].flags==command.CMD_QUEUE&&len(all[0].args_)==0
+	assert all[1].args_[0]==-1&&all[1].args_[1]==1<<62&&all[1].flags==command.CMD_QUEUE&&all[1].tick==7&&all[1].player==2
+	assert open(INPUT_FRAME, bytes.slice(b.d, 1, b.n-2), [])==none
+}
+
+test "a text in the language of the player" {
+	let l = texts.nothing()
+	texts.add(l, "en", "{\"net.bot\": \"Bot {slot}\", \"net.player.unnamed\": \"Player {slot}\", \"net.player.left\": \"{name} has left\"}")?
+	texts.speak(l, "en", [])
+	assert shown(l, nothing())==""&&shown(l, number(word(text("net.player.left"), "name", "@net.player.unnamed"), "slot", 3))=="Player 3 has left"
+	assert shown(l, word(text("net.player.left"), "name", "@@x"))=="@x has left"
+	assert name_shown(l, "", 2)=="Player 2"&&name_shown(l, "@net.bot", 4)=="Bot 4"&&name_shown(l, "Ann", 1)=="Ann"
+}
+
+test "slots, a voice that turns away" {
+	assert slots([2, 0, 0, 0, 5, 1])?[1]==1&&slots([2, 0, 0, 0, 5])==none&&slots([1])==none&&len(slots([0, 0, 0, 0])?)==0
+	let b = bytes.bag()
+	let v = voice_control(VoiceWish.POSE, 0, false)
+	v.x = -250
+	put_voice(b, v)
+	assert b.n==19&&open(VOICE_CONTROL, _sent(b), [])?.row[3]==-250
+	put_voice(b, voice_control(VoiceWish.MUTE, 5, true))
+	assert b.n==7&&open(VOICE_CONTROL, _sent(b), [])?.row[1]==5
+}

@@ -1,0 +1,93 @@
+use compute_policy
+use compute_profile
+use gpu
+use neural_model as net
+use neural_onnx
+use neural_session as ses
+use neural
+
+fn _pick(d: [u64], many: int) -> int {
+	var x = d[0]
+	x ^= unchecked(x<<13)
+	x ^= x>>7
+	x ^= unchecked(x<<17)
+	d[0] = x
+	return int((x>>20)%u64(many))
+}
+
+@export(lab_run) fn lab_run(path: str, k: int, door: ptr, source: fn(int) -> ptr, add: fn(long), ready: fn()) -> int {
+	if let m = neural_onnx.load(path) {
+		let d: [u64] = [88172645463325252]
+		let g = gpu.Gpu { door }
+		let p = compute_profile.new_profiler()
+		if k==2 { compute_profile.start(p, 100) }
+		let o = ses.options()
+		o.backend = k%2==0 ? ses.AUTO : ses.GPU
+		o.other = [1, 3, 8, 2][k%4]
+		o.fuse = k!=1
+		o.exact = k==3
+		o.seed = k
+		o.most = 1+k%4
+		o.device = ses.Device { g, source, timer: compute_profile.new_timer() }
+		if k==2 { o.profiler = p }
+		let words: fn(str) = e => _words(add, e)
+		if let s = ses.open(m, o) {
+			ready()
+			for _ in 0..5 {
+				let most = 1+_pick(d, 6)
+				for port in m.inputs {
+					if let q = ses.input(s, port.name) {
+						for i in 0..q.many {
+							let v = _pick(d, 4096)
+							q.data[q.from+i] = net.whole(port.kind) ? f32(v%most) : f32(v-2048)/512.0
+						}
+					}
+				}
+				let way = _pick(d, 4)
+				var good = false
+				if !s.depends&&ses.on_gpu(s)&&way==0 {
+					gpu.begin_frame(g, 8, 8)
+					if let _ = ses.encode(s) { good = true } else e { words(e) }
+					gpu.end_frame(g)
+					if good { if let _ = ses.fetch(s) {} else e {
+						good = false
+						words(e)
+					} }
+				} else if !s.depends&&way==1 {
+					if let _ = ses.run_here(s) { good = true } else e { words(e) }
+				} else {
+					if let _ = ses.run(s) { good = true } else e { words(e) }
+				}
+				if good { _outputs(s, add) }
+				add(s.made)
+			}
+			ses.close(s)
+		} else e {
+			words(e)
+		}
+		compute_profile.end_frame(p, 1, 0.0, 0.0)
+		for t in compute_profile.totals(p) { _stats(add, t) }
+		return 0
+	}
+	return 1
+}
+
+fn _stats(add: fn(long), t: compute_policy.ComputeStats) {
+	add(long(t.cpu_calls))
+	add(long(t.gpu_calls))
+	add(long(t.upload))
+	add(long(t.readback))
+}
+
+fn _words(add: fn(long), e: str) { for c in e { add(c) } }
+
+fn _outputs(s: ses.Session, add: fn(long)) {
+	for port in s.numbered.model.outputs {
+		for n in ses.output_shape(s, port.name)??[] { add(n) }
+		for x in ses.taken(s, port.name) { add(x==x ? gpu.bits(x) : 1) }
+	}
+}
+
+@export(lab_step) fn lab_step(w, a: [f32], bits, slot, i: [int], f: [f32], kernel, count: int) {
+	neural.run(neural.Step { w, a, bits, slot, i, f }, kernel, 0, neural.parts(kernel, count, i))
+}
