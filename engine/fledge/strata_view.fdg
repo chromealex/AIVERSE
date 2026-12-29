@@ -1,0 +1,223 @@
+// The clusters of one part of a STRATA model that one picture shows (engine/render/StrataView.h), worked out on the processor from what was asked and
+// not trusted, and pictures of such choices for people who work on them (StrataDebugView.h). The choice itself is in strata_tree.fdg.
+// GPU-TWIN: engine/compute/shaders/strata_select.fdg for the choice; exempt for the pictures. SIMD: exempt, see strata_tree.fdg.
+use drawn_model
+use strata_debug
+use strata_model
+use strata_samples
+use strata_tree
+
+const MOST_SIZE = 32768 // pixels
+
+struct ViewAsk {
+	clip: mat4 // from the space of the part to that of the picture
+	width, height: int
+	zero: bool // depth goes from 0 to 1
+	cull: bool // leave out what is outside of the picture
+	calm_outside: bool // what is outside is never replaced by its children
+	known: bool // the part has been looked at before
+	pixels: f32 // the most that the picture may be wrong
+	calm: f32 // see strata_tree.fdg
+	most: long // clusters
+	before: [u8]? // the `finer` of the last picture
+	here: [u8]? // which clusters are in memory; none: as the part says
+}
+
+fn usual(clip: mat4, width, height: int) -> ViewAsk {
+	return ViewAsk { clip, width, height, zero: true, cull: true, calm_outside: false, known: false, pixels: 1.0, calm: 0.0, most: 65536, before: none, here: none }
+}
+
+struct ViewPlan {
+	clusters: [int]
+	triangles: long
+	tested, culled, missing: int // missing: how often children were not in memory
+	past: bool // there would have been more than `most`
+	finer: [u8] // clusters that their children took the place of; empty without `calm`
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn _finite4(v: vec4) -> bool = _finite(v.x)&&_finite(v.y)&&_finite(v.z)&&_finite(v.w)
+
+fn _boxes_fine(p: strata_model.StrataPart) -> bool {
+	let indices = strata_model.indices_of(p)
+	for i in 0..strata_model.clusters_of(p) {
+		let first = long(p.nodes[i*strata_tree.WIDTH+2])
+		if first<0||first>indices-long(p.nodes[i*strata_tree.WIDTH+3]) { return false }
+		for k in i*strata_tree.BOX..i*strata_tree.BOX+3 {
+			if !_finite(p.boxes[k])||!_finite(p.boxes[k+3])||p.boxes[k]>p.boxes[k+3] { return false }
+		}
+	}
+	return true
+}
+
+fn plan(p: strata_model.StrataPart, a: ViewAsk) -> ViewPlan! {
+	let count = strata_model.clusters_of(p)
+	var fine = a.width>0&&a.height>0&&a.width<=MOST_SIZE&&a.height<=MOST_SIZE&&_finite(a.pixels)&&a.pixels>0.0&&a.most>0&&a.calm>=0.0&&a.calm<=0.45
+	if let b = a.before { fine = fine&&len(b)==count }
+	if !fine { fail("invalid Strata view dimensions or LOD policy") }
+	for k in 0..4 {
+		if !_finite4(a.clip[k]) { fail("nonfinite Strata object-to-clip matrix") }
+	}
+	if !a.known {
+		if !strata_tree.valid(p.nodes, p.numbers, p.roots)||len(p.boxes)!=count*strata_tree.BOX { fail("invalid Strata cluster topology/bounds count") }
+		if !_boxes_fine(p) { fail("invalid Strata cluster bounds/index range") }
+	}
+	if let h = a.here {
+		if len(h)!=count { fail("incorrect Strata physical residency mask size") }
+	}
+	let sight = strata_tree.StrataSight { clip: a.clip, width: f32(a.width), height: f32(a.height), zero: a.zero, cull: a.cull, calm: a.calm_outside }
+	let ask = strata_tree.StrataAsk { pixels: a.pixels, calm: a.calm, most: a.most, known: true }
+	let shown = array(count, 0)
+	let finer: [u8] = array(a.calm>0.0 ? count : 0, 0)
+	let r = strata_tree.plan(p.nodes, p.numbers, p.roots, p.boxes, sight, a.here??[], ask, a.before??[], shown, finer)
+	if !r.cut.good { fail("Strata nodes not resident or selection budget exhausted") }
+	return ViewPlan { clusters: shown[..r.cut.count], triangles: r.triangles, tested: r.cut.count+r.culled, culled: r.culled, missing: r.cut.missing, past: r.cut.past, finer }
+}
+
+// ---- pictures of choices
+
+// How a model came into the picture, for the colour of its box
+enum Way { Clusters, Card, Refused, Usual } // Card: chosen there. Refused: it has clusters, but this frame is drawn without them
+
+fn way_color(w: Way) -> long {
+	return match w {
+		Clusters => strata_debug.color(0.20, 0.95, 0.35, 1.0)
+		Card => strata_debug.color(0.15, 0.80, 1.0, 1.0)
+		Refused => strata_debug.color(1.0, 0.55, 0.10, 1.0)
+		Usual => strata_debug.color(0.55, 0.55, 0.60, 0.8)
+	}
+}
+
+fn usual_look() -> strata_debug.StrataLook {
+	return strata_debug.StrataLook { boxes: true, edges: false, fill: false, color: strata_debug.CLUSTER, alpha: 0.35, lines: 262144, triangles: 131072 }
+}
+
+fn look_fine(l: strata_debug.StrataLook) -> bool {
+	return _finite(l.alpha)&&l.alpha>=0.0&&l.alpha<=1.0&&l.lines>=0&&l.lines<=4194304&&l.triangles>=0&&l.triangles<=2097152&&l.color>=0&&l.color<=strata_debug.MATERIAL
+}
+
+struct _Depths {
+	of: [int]
+	all: strata_debug.StrataDepths
+}
+
+fn _depths(p: strata_model.StrataPart) -> _Depths {
+	let of = array(strata_model.clusters_of(p), 0)
+	return _Depths { of, all: strata_debug.depths(p.nodes, p.numbers, p.roots, of) }
+}
+
+struct Drawing {
+	look: strata_debug.StrataLook
+	line: fn(vec3, vec3, long)
+	triangle: fn(vec3, vec3, vec3, long)
+	clusters: long
+	drawn: strata_debug.StrataDrawn
+}
+
+fn drawing(look: strata_debug.StrataLook, line: fn(vec3, vec3, long), triangle: fn(vec3, vec3, vec3, long)) -> Drawing {
+	return Drawing { look, line, triangle, clusters: 0, drawn: strata_debug.StrataDrawn { lines: 0, triangles: 0, left: 0, bare: 0 } }
+}
+
+// `picks`: a part and a cluster for each, as `strata_drawn.StrataShown.picks`. `points`: the places of the vertices, or empty.
+fn draw_clusters(d: Drawing, m: drawn_model.Model, s: strata_model.StrataModel, points: [vec3], world: mat4, picks: [int]) {
+	let known: {int: _Depths} = {}
+	for i in 0..len(picks)/2 {
+		let part = picks[i*2]
+		let node = picks[i*2+1]
+		if part<0||part>=len(s.parts) { continue }
+		let p = s.parts[part]
+		if node<0||node>=strata_model.clusters_of(p)||node>=len(p.boxes)/strata_tree.BOX { continue }
+		if !has(known, part) { known[part] = _depths(p) }
+		let deep = known[part]
+		d.clusters += 1
+		let worlds: [mat4] = []
+		for n in 0..min(len(m.nodes), len(m.rest)) {
+			if m.nodes[n].mesh==p.mesh { push(worlds, drawn_model.times(world, m.rest[n])) }
+		}
+		let pick = strata_debug.StrataPick { part, node, depth: max(deep.of[node], 0), deepest: max(deep.all.deepest, 0), worst: deep.all.worst }
+		d.drawn = strata_debug.cluster(pick, p.nodes, p.numbers, p.boxes, p.indices, points, worlds, d.look, d.drawn, d.line, d.triangle)
+	}
+}
+
+// How deep in their trees the clusters of a choice are; coarse: levels above the finest one.
+value struct DepthSummary {
+	clusters: int
+	least, most: int // depth
+	deepest: int // of the trees
+	mean, mean_coarse: f64
+	most_coarse: int
+}
+
+fn summary(s: strata_model.StrataModel, picks: [int]) -> DepthSummary {
+	var out = DepthSummary { clusters: 0, least: 0, most: 0, deepest: 0, mean: 0.0, mean_coarse: 0.0, most_coarse: 0 }
+	let known: {int: _Depths} = {}
+	for i in 0..len(picks)/2 {
+		let part = picks[i*2]
+		let node = picks[i*2+1]
+		if part<0||part>=len(s.parts) { continue }
+		if !has(known, part) { known[part] = _depths(s.parts[part]) }
+		let deep = known[part]
+		if deep.all.deepest<0||node<0||node>=len(deep.of)||deep.of[node]<0 { continue }
+		let depth = deep.of[node]
+		let coarse = deep.all.deepest-depth
+		out.least = out.clusters>0 ? min(out.least, depth) : depth
+		out.most = max(out.most, depth)
+		out.deepest = max(out.deepest, deep.all.deepest)
+		out.most_coarse = max(out.most_coarse, coarse)
+		out.mean += f64(depth)
+		out.mean_coarse += f64(coarse)
+		out.clusters += 1
+	}
+	if out.clusters>0 {
+		out.mean = out.mean/f64(out.clusters)
+		out.mean_coarse = out.mean_coarse/f64(out.clusters)
+	}
+	return out
+}
+
+fn _bits(x: f64) -> long = long(x*4096.0)
+
+fn _all(d: strata_samples.Dice, list: [u8]) { for x in list { strata_samples.mix(d, long(x)) } }
+
+// Random choices, for tests/fledge/modules/strata_choice_test.fdg.
+fn trial(d: strata_samples.Dice, s: strata_model.StrataModel) {
+	for p in s.parts {
+		let n = strata_model.clusters_of(p)
+		var before: [u8]? = none
+		for turn in 0..6 {
+			let x = f32(strata_samples.below(d, 200))*0.125-8.0
+			let y = f32(strata_samples.below(d, 40))*0.125-3.0
+			let z = f32(strata_samples.below(d, 800))*0.125
+			let clip = mat4(1.5, 0.0, 0.0, 0.0, 0.0, 1.5, 0.0, 0.0, 0.0, 0.0, -1.0, -1.0, -x, -y, z, z)
+			let a = usual(clip, strata_samples.below(d, 2000)-20, 100+strata_samples.below(d, 1000))
+			a.zero = strata_samples.below(d, 2)==0
+			a.cull = strata_samples.below(d, 3)>0
+			a.calm_outside = strata_samples.below(d, 3)==0
+			a.known = strata_samples.below(d, 2)==0
+			a.pixels = f32(strata_samples.below(d, 60))*0.125
+			a.calm = strata_samples.below(d, 2)==0 ? 0.0 : 0.25
+			a.most = strata_samples.below(d, 4)==0 ? strata_samples.below(d, 12) : 65536
+			a.before = strata_samples.below(d, 4)>0 ? before : none
+			if strata_samples.below(d, 4)==0 {
+				let here: [u8] = []
+				for _ in 0..strata_samples.below(d, 9)==0 ? n+1 : n { push(here, strata_samples.below(d, 6)==0 ? 0 : 1) }
+				a.here = here
+			}
+			if let v = plan(p, a) {
+				for c in v.clusters { strata_samples.mix(d, c) }
+				for k in [v.triangles, v.tested, v.culled, v.missing, v.past ? 1 : 0] { strata_samples.mix(d, k) }
+				_all(d, v.finer)
+				if len(v.finer)>0 { before = v.finer }
+			} else e { strata_samples.say(d, e) }
+		}
+	}
+	let picks: [int] = []
+	for _ in 0..strata_samples.below(d, 12) {
+		let part = strata_samples.below(d, len(s.parts)+1)
+		push(picks, part)
+		push(picks, strata_samples.below(d, part<len(s.parts) ? strata_model.clusters_of(s.parts[part])+1 : 3))
+	}
+	let m = summary(s, picks)
+	for k in [long(m.clusters), long(m.least), long(m.most), long(m.deepest), _bits(m.mean), _bits(m.mean_coarse), long(m.most_coarse)] { strata_samples.mix(d, k) }
+}

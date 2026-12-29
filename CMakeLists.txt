@@ -4090,7 +4090,7 @@ if(NOT MSVC)
     target_compile_options(nemi_rmlui_lua PRIVATE -w)
 endif()
 
-add_library(nemi_ui STATIC engine/ui/UiLayer.cpp engine/ui/fledge/KeyboardFile.cpp engine/ui/UiPatch.cpp engine/ui/UiScreenReader.cpp engine/ui/fledge/Renderer.cpp engine/ui/fledge/Letters.cpp engine/ui/UiTextFit.cpp engine/ui/UiStb.cpp engine/ui/UiKeyboard.cpp engine/ui/UiLua.cpp
+add_library(nemi_ui STATIC engine/ui/UiLayer.cpp engine/ui/fledge/KeyboardFile.cpp engine/ui/UiPatch.cpp engine/ui/fledge/Tree.cpp engine/ui/fledge/Renderer.cpp engine/ui/fledge/Letters.cpp engine/ui/UiStb.cpp engine/ui/UiKeyboard.cpp engine/ui/UiLua.cpp
     engine/ui/fledge/Linear.cpp engine/ui/UiModelView.cpp engine/ui/MatchDocuments.cpp engine/ui/GameMenus.cpp)   # linear UI blending (ui-linear)
 target_include_directories(nemi_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE third_party/stb)
 target_link_libraries(nemi_ui PUBLIC nemi_rmlui nemi_rmlui_lua nemi_lua nemi_engine nemi_text nemi_fledge PRIVATE nemi_scripts nemi_menus)

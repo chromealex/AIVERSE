@@ -1,0 +1,117 @@
+// Which texts of the interface do not fit after it was laid out: wider or higher than their box, or cut by what they are in or by the screen.
+use ui_tree as tree
+
+struct Tight {
+	document, element, text: str // `element`: tag#id.class and the same of its parent, `text`: what was laid out
+	wide, high: f32 // so much more than the box
+	is_cut: bool
+}
+
+fn _described(t: ptr, e: long) -> str {
+	let id = tree.id(t, e)
+	let classes = filter(split(tree.classes(t, e), " "), c => c!="")
+	return tree.tag(t, e)+(id!="" ? "#"+id : "")+join(map(classes, c => "."+c), "")
+}
+
+fn _path(t: ptr, e: long) -> str {
+	let p = tree.parent(t, e)
+	return (p!=0&&tree.tag(t, p)!="body" ? _described(t, p)+" > " : "")+_described(t, e)
+}
+
+const _ENOUGH = 120
+const _MOST = 100
+
+fn _words(t: ptr, e: long, so_far: str) -> str {
+	if len(so_far)>=_ENOUGH { return so_far }
+	if tree.is_text(t, e) { return so_far+tree.words(t, e) }
+	var all = so_far
+	for i in 0..tree.children(t, e) { all = _words(t, tree.child(t, e, i), all) }
+	return all
+}
+
+// One space between two words; a long text ends in three points.
+fn shortened(text: str) -> str {
+	let plain = replace(replace(replace(text, "\n", " "), "\t", " "), "\r", " ")
+	let s = join(filter(split(plain, " "), w => w!=""), " ")
+	if len(s)<=_MOST { return s }
+	var n = _MOST-3
+	while n>0&&s[n]&192==128 { n -= 1 } // not within a letter
+	return slice(s, 0, n)+"..."
+}
+
+// The part of a box that is seen without scrolling: where it may stick out, across and down.
+fn _sticks_out(x: [f32], wide, high, left, top, right, low: f32, across, down: bool) -> bool {
+	return across&&(x[tree.LEFT]<left-1.0||x[tree.LEFT]+x[tree.WIDE]+wide>right+1.0)||down&&(x[tree.TOP]<top-1.0||x[tree.TOP]+x[tree.HIGH]+high>low+1.0)
+}
+
+fn _is_cut(t: ptr, e: long, x: [f32], wide, high: f32, screen: [f32]) -> bool {
+	if !(x[tree.WIDE]>0.0&&x[tree.HIGH]>0.0) { return false }
+	// Inside a box that scrolls the player gets to it: the screen cuts only the other way.
+	var across = true
+	var down = true
+	var a = tree.parent(t, e)
+	while a!=0 {
+		let flows = tree.flows(t, a)
+		across = across&&!tree.scrolls(flows%4)
+		down = down&&!tree.scrolls(flows/4)
+		a = tree.parent(t, a)
+	}
+	if _sticks_out(x, wide, high, 0.0, 0.0, screen[0], screen[1], across, down) { return true }
+	let y: [f32] = array(tree.PLACES, 0.0)
+	a = tree.parent(t, e)
+	while a!=0 {
+		let flows = tree.flows(t, a)
+		if flows!=0 {
+			tree.places(t, a, y)
+			let left = y[tree.INNER_LEFT]
+			let top = y[tree.INNER_TOP]
+			if _sticks_out(x, wide, high, left, top, left+y[tree.INNER_WIDE], top+y[tree.INNER_HIGH], !tree.scrolls(flows%4), !tree.scrolls(flows/4)) { return true }
+		}
+		a = tree.parent(t, a)
+	}
+	return false
+}
+
+fn _check(t: ptr, document, e: long, screen: [f32], out: [Tight]) {
+	if !tree.is_shown(t, e, true) { return }
+	let flows = tree.flows(t, e)
+	let x: [f32] = array(tree.PLACES, 0.0)
+	tree.places(t, e, x)
+	let wide = tree.scrolls(flows%4) ? f32(0.0) : max(x[tree.SCROLL_WIDE]-x[tree.CLIENT_WIDE], 0.0)
+	let high = tree.scrolls(flows/4) ? f32(0.0) : max(x[tree.SCROLL_HIGH]-x[tree.CLIENT_HIGH], 0.0)
+	let is_cut = _is_cut(t, e, x, wide, high, screen)
+	if wide<=1.0&&high<=1.0&&!is_cut { return }
+	push(out, Tight { document: tree.source(t, document), element: _path(t, e), text: shortened(_words(t, e, "")), wide: wide>1.0 ? wide : f32(0.0), high: high>1.0 ? high : f32(0.0), is_cut })
+}
+
+// The boxes that hold the lines of `e` and of what is in it, each once.
+fn _boxes(t: ptr, document, e: long, out: [long]) {
+	if !tree.is_text(t, e) {
+		for i in 0..tree.children(t, e) { _boxes(t, document, tree.child(t, e, i), out) }
+		return
+	}
+	if shortened(tree.words(t, e))=="" { return }
+	var box = tree.parent(t, e)
+	while box!=0&&box!=document&&tree.is_inline(t, box) { box = tree.parent(t, box) }
+	if box!=0&&box!=document&&find(out, box)<0 { push(out, box) }
+}
+
+fn tight_texts(t: ptr) -> [Tight] {
+	let out: [Tight] = []
+	let screen: [f32] = [0.0, 0.0]
+	tree.screen(t, screen)
+	for d in 0..tree.documents(t) {
+		let document = tree.document(t, d)
+		if document==0||!tree.is_shown(t, document, false) { continue }
+		let boxes: [long] = []
+		_boxes(t, document, document, boxes)
+		for i in 0..len(boxes) { _check(t, document, boxes[i], screen, out) }
+	}
+	return out
+}
+
+test "a long text is cut between letters" {
+	assert shortened(" a \n b\t")=="a b"
+	let long_one = join(array(60, "я"), "")
+	assert len(shortened(long_one))==99&&ends_with(shortened(long_one), "я...")
+}

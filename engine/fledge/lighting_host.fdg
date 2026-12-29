@@ -1,0 +1,166 @@
+// Who lights a scene for a program that shows it (engine/render/RenderLightingRuntime.h): reads the settings of the scene, has light from walls, the light
+// of lamps by LUMA and shadows in corners made as they say, and goes back to the older light where the card cannot do it. The caller keeps the triangles
+// and changes the settings only between frames, after `stop`.
+// CPU-ONLY: order of calls
+use ao_host
+use ao_scene
+use game_data as data
+use gi_bounce
+use gi_host
+use gpu
+use lamp_cells
+use lighting_settings as settings
+use lit_scene
+use luma_host
+use luma_layer
+use luma_view
+use node_values as values
+
+// The sun and the sky of the scene.
+value struct Around {
+	sun_way, sun_color, sky_color: vec3
+	sun: f32
+}
+
+struct LightHost {
+	g: gpu.Gpu
+	walls: gi_host.Host?
+	lamps: luma_host.LumaHost?
+	corners: ao_host.Corners
+	make_walls: fn() -> gi_host.Host
+	make_lamps: fn() -> luma_host.LumaHost
+	probes: ptr // the kernels of gi_host.open
+	show: fn(gi_host.Shown) -> bool // the renderer takes that light from walls; Nothing: none
+}
+
+fn host(g: gpu.Gpu, names: ao_host.Names, probes: ptr, make_walls: fn() -> gi_host.Host, make_lamps: fn() -> luma_host.LumaHost, show: fn(gi_host.Shown) -> bool) -> LightHost! {
+	return LightHost { g, walls: none, lamps: none, corners: ao_host.corners(names, settings.corner_rules(data.nothing())?), make_walls, make_lamps, probes, show }
+}
+
+fn _xyz(v: vec3) -> data.Node = values.of_numbers([f64(v.x), f64(v.y), f64(v.z)], 6)
+
+// What gi_host reads: the grid lies around `center`, its lowest layer at that height.
+fn wall_settings(s: data.Node, center: vec3, a: Around) -> data.Node {
+	let whole: fn(str) -> int = name => int(values.number(data.member(s, name), 0.0))
+	let n = whole("probes")
+	let spacing = f32(values.number(data.member(s, "spacing"), 0.0))
+	let half = f32(n-1)*spacing*0.5
+	let out = data.Node { kind: data.OBJECT, text: "", names: copy(s.names), items: copy(s.items) }
+	data.put(out, "backend", data.member(s, "indirect"))
+	data.put(out, "dimensions", _xyz(vec3(f32(n), f32(whole("layers")), f32(n))))
+	data.put(out, "origin", _xyz(vec3(center.x-half, center.y, center.z-half)))
+	data.put(out, "sunDirection", _xyz(a.sun_way))
+	data.put(out, "sunColor", _xyz(a.sun_color))
+	data.put(out, "sunIntensity", values.of_number(f64(a.sun), 6))
+	data.put(out, "skyColor", _xyz(a.sky_color))
+	data.put(out, "skyIntensity", values.of_number(1.0, 1))
+	return out
+}
+
+fn _wall_lamp(l: luma_host.MapLamp, key: int) -> gi_bounce.GiLamp = gi_bounce.GiLamp {
+	key, place: l.place, way: l.way, color: vec3(luma_host.linear(l.color.x), luma_host.linear(l.color.y), luma_host.linear(l.color.z)), radius: l.range, power: l.strength
+	inner: l.inner, outer: l.outer
+}
+
+fn start(o: LightHost, input: data.Node, tris: [lit_scene.LitTri], colors: [vec3], lamps: [luma_host.MapLamp], center: vec3, a: Around) -> ! {
+	let s = settings.light(input)?
+	ao_host.configure(o.corners, settings.corner_rules(data.member(s, "hybridAo"))?)
+	if data.text_in(s, "indirect", "")!="off" {
+		let w = o.make_walls()
+		o.walls = w
+		let own: [gi_bounce.GiLamp] = []
+		for i in 0..len(lamps) { push(own, _wall_lamp(lamps[i], i+1)) }
+		gi_host.open(w, o.g, o.probes, wall_settings(s, center, a), tris, colors, own)?
+	}
+	if data.text_in(s, "direct", "")=="luma" {
+		let l = o.make_lamps()
+		o.lamps = l
+		let j = data.new_object()
+		data.put(j, "quality", data.member(s, "quality"))
+		data.put(j, "localShadows", data.member(s, "localShadows"))
+		luma_host.start(l, j, tris, colors, lamps, true)?
+	}
+}
+
+fn update(o: LightHost, focus: vec3) -> ! {
+	o.show(gi_host.Nothing)
+	if let l = o.lamps { luma_host.update(l, true)? }
+	if let w = o.walls {
+		if gi_host.update(w, o.g, focus, true)? {
+			let from = gi_host.shown(w)
+			if from==gi_host.Refused||from!=gi_host.Nothing&&!o.show(from) { fail("GI viewport binding rejected") }
+		}
+	}
+}
+
+// After the scene has begun and before anything is drawn. False: nobody draws maps for LUMA.
+fn ask_maps(o: LightHost, m: luma_host.MapsAsk) -> bool {
+	if let l = o.lamps { return luma_host.ask_maps(l, m) }
+	return false
+}
+
+// Lamps of this frame. False: the older light has to take them.
+fn set_moving(o: LightHost, lamps: [lamp_cells.SceneLamp]) -> bool! {
+	if let l = o.lamps { return luma_host.set_moving(l, lamps) }
+	return false
+}
+
+fn begin_corners(o: LightHost, r: ao_host.AoRenderer, a: luma_layer.LumaAround, shine: bool, width, height: long, proven: bool) -> bool {
+	if !ao_host.wanted(o.corners) { return false }
+	if o.lamps==none { o.lamps = o.make_lamps() }
+	if let l = o.lamps { return ao_host.begin(o.corners, l, r, a, shine, width, height, proven, ao_scene.no_region()) }
+	return false
+}
+
+fn finish_corners(o: LightHost, r: ao_host.AoRenderer) {
+	if let l = o.lamps { ao_host.finish(o.corners, l, r) }
+}
+
+// What the picture goes through before the effects; none: straight to them.
+fn view(o: LightHost) -> luma_view.LumaView? {
+	if let l = o.lamps {
+		if l.on||o.corners.admitted { return l.view }
+	}
+	return none
+}
+
+fn presented(o: LightHost) -> ! {
+	if let l = o.lamps { luma_host.presented(l)? }
+}
+
+fn status(o: LightHost) -> str {
+	var out = "Preview geometry · GI: "
+	var tail = ""
+	if let w = o.walls {
+		out += (w.on_card ? "GPU" : "CPU")+(w.settled ? "" : " (converging)")
+		if w.fallback!="" { tail += " · "+w.fallback }
+	} else { out += "off" }
+	out += " · Direct: "
+	if let l = o.lamps {
+		out += l.on ? "Luma" : "standard"
+		if l.fallback!="" { tail += " · "+l.fallback }
+		if l.on&&luma_host.asks_maps(l) { tail += " · Local shadows: "+luma_host.maps_status(l) }
+	} else { out += "standard" }
+	if ao_host.wanted(o.corners) { tail += " · Hybrid AO: "+o.corners.status }
+	return out+tail
+}
+
+// False: the card may still use something, so nothing is let go.
+fn stop(o: LightHost) -> bool! {
+	o.show(gi_host.Nothing)
+	if let l = o.lamps { if !luma_host.stop(l) { return false } }
+	if let w = o.walls { if !gi_host.close(w, o.g) { return false } }
+	o.lamps = none
+	o.walls = none
+	ao_host.configure(o.corners, settings.corner_rules(data.nothing())?)
+	return true
+}
+
+test "the grid of light from walls lies around its center" {
+	if let s = settings.light(data.nothing()) {
+		let w = wall_settings(s, vec3(1.0, 2.0, 3.0), Around { sun_way: vec3(0.0, 1.0, 0.0), sun_color: vec3(1.0), sky_color: vec3(0.5), sun: 2.5 })
+		let at = data.member(w, "origin").items
+		assert at[0].text=="-13"&&at[1].text=="2"&&at[2].text=="-11"&&data.member(w, "sunIntensity").text=="2.5"&&data.member(w, "skyIntensity").text=="1"
+		assert data.member(w, "backend").text=="off"&&len(s.names)==12
+	} else { assert false }
+}
