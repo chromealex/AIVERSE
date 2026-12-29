@@ -4,7 +4,7 @@
 // move together and stay closed; results are scattered back to every original vertex.
 #pragma once
 #include "engine/fledge/MeshEdit.h"
-#include "engine/fledge/Noise.h"
+#include "engine/render/fledge/MeshBrush.h"
 #include "engine/render/Math3D.h"
 #include <algorithm>
 #include <cmath>
@@ -21,6 +21,7 @@ struct MeshTopology {
     std::vector<uint32_t> neighbors;         // ascending unique ids
     std::vector<uint8_t> boundary;           // 1 when u touches an edge used by exactly one triangle
     std::vector<render::float3> normals;     // area-weighted welded normals (unit, +Y when degenerate)
+    fledge::MeshLinks links() const { return {offsets, neighbors}; }
 };
 
 // MeshT: any mesh with vertices[i].pos (render::float3) and uint32 indices (modeling::Mesh).
@@ -44,23 +45,13 @@ template<class MeshT> MeshTopology meshTopology(const MeshT& m) {
 // One Jacobi step p' = p + factor * (mean(neighbours) - p); fixed vertices (boundary when pinned, or isolated) keep p.
 inline std::vector<render::float3> smoothStep(const MeshTopology& t, const std::vector<render::float3>& p, float factor, bool pinBoundary) {
     std::vector<render::float3> out(p.size());
-    for (size_t u = 0; u < p.size(); ++u) {
-        const uint32_t b = t.offsets[u], e = t.offsets[u + 1];
-        if (b == e || (pinBoundary && t.boundary[u])) { out[u] = p[u]; continue; }
-        render::float3 s{0, 0, 0};
-        for (uint32_t k = b; k < e; ++k) s = s + p[t.neighbors[k]];
-        const float inv = 1.f / float(e - b);
-        out[u] = {p[u].x + factor * (s.x * inv - p[u].x), p[u].y + factor * (s.y * inv - p[u].y), p[u].z + factor * (s.z * inv - p[u].z)};
-    }
+    fledge::smoothPoints(p, t.links(), pinBoundary ? std::span<const uint8_t>(t.boundary) : std::span<const uint8_t>(), factor, out);
     return out;
 }
 // Taubin lambda/mu smoothing (shrink-free): each iteration is a lambda step then a mu step.
 inline std::vector<render::float3> taubinSmooth(const MeshTopology& t, std::vector<render::float3> p, int iterations, float lambda,
                                                 float mu, bool pinBoundary) {
-    for (int i = 0; i < iterations; ++i) {
-        p = smoothStep(t, p, lambda, pinBoundary);
-        p = smoothStep(t, p, mu, pinBoundary);
-    }
+    fledge::smoothPoints(p, t.links(), pinBoundary ? std::span<const uint8_t>(t.boundary) : std::span<const uint8_t>(), iterations, lambda, mu);
     return p;
 }
 
@@ -73,28 +64,12 @@ struct DisplaceOptions {
     float amplitude = .05f, frequency = 4;
     int seed = 0, octaves = 1;
 };
-inline std::optional<float> displacement(const DisplaceOptions& o, render::float3 p) {
-    if (!o.noise) return o.amplitude;
-    float sum = 0, weight = 1, freq = o.frequency;
-    for (int k = 0; k < o.octaves; ++k) {
-        const render::float3 q{p.x * freq, p.y * freq, p.z * freq};
-        if (!(std::abs(q.x) < 32768.f && std::abs(q.y) < 32768.f && std::abs(q.z) < 32768.f)) return std::nullopt;
-        auto coord = [](float c) { return int64_t(std::llround(double(c) * fledge::kNoiseOne)); };
-        const auto n = fledge::valueNoise({coord(q.x), coord(q.y), coord(q.z)}, uint64_t(int64_t(o.seed) + k));
-        if (!n) return std::nullopt;
-        sum += weight * float(*n) / float(fledge::kNoiseOne);
-        weight *= .5f; freq *= 2;
-    }
-    return o.amplitude * sum;
-}
+inline fledge::Bumps bumps(const DisplaceOptions& o) { return {o.noise, o.amplitude, o.frequency, o.seed, o.octaves}; }
+inline std::optional<float> displacement(const DisplaceOptions& o, render::float3 p) { return fledge::bumpAt(bumps(o), p); }
 inline std::optional<std::vector<render::float3>> displaceAlongNormals(const MeshTopology& t, const std::vector<render::float3>& p,
                                                                        const DisplaceOptions& o) {
     std::vector<render::float3> out(p.size());
-    for (size_t u = 0; u < p.size(); ++u) {
-        const auto d = displacement(o, p[u]);
-        if (!d) return std::nullopt;
-        out[u] = {p[u].x + *d * t.normals[u].x, p[u].y + *d * t.normals[u].y, p[u].z + *d * t.normals[u].z};
-    }
+    if (!fledge::raisePoints(p, t.normals, bumps(o), out)) return std::nullopt;
     return out;
 }
 

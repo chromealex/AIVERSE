@@ -1,6 +1,7 @@
 #include "engine/world/fledge/TreeMesh.h"
 #include "engine/fledge/Call.h"
 #include "engine/world/fledge/TreeLook.h"
+#include "engine/world/TerraWeaveBranchLod.h"
 #include "engine/world/TerraWeaveTreeLimbColliders.h"
 
 namespace nemi::fledge {
@@ -87,3 +88,30 @@ std::vector<TreeLimbCapsule> treeCapsules(const TreeSkeleton& tree, const ArborG
     return out;
 }
 } // namespace nemi::fledge
+
+namespace nemi::terraweave {
+ArborMesh buildArborBranchMesh(const TreeSkeleton& tree, size_t branchIndex, BranchDetail detail, ArborMeshSettings base) {
+    if (branchIndex >= tree.branches.size()) throw std::out_of_range("TerraWeave branch index");
+    if (detail > BranchDetail::Minimal) throw std::invalid_argument("TerraWeave branch detail");
+    {
+        const fledge::detail::SmallMemory memory;
+        base = fledge::detail::cutTo(base, nemi_fdg_tree_branch_cut(fledge::detail::treeLook(base), branchIndex == 0, int32_t(detail)));
+    }
+    if (base.organicBranches) return buildArborMesh(tree, base, int32_t(branchIndex), detail != BranchDetail::Full);
+    TreeSkeleton section;
+    section.speciesId = tree.speciesId;
+    section.seed = tree.seed;
+    section.heightCm = tree.heightCm;
+    section.crownRadiusCm = tree.crownRadiusCm;
+    section.branches.push_back(tree.branches[branchIndex]);
+    section.branches[0].parent = -1; // only for the mesh; the node of the renderer keeps the real one
+    for (LeafCluster leaf : tree.leaves) {
+        if (leaf.parentBranch != int32_t(branchIndex)) continue;
+        leaf.parentBranch = 0;
+        section.leaves.push_back(leaf);
+    }
+    // The outermost cluster stays, so that a branch does not change as a whole.
+    if (detail != BranchDetail::Full && section.leaves.size() > 1) section.leaves.erase(section.leaves.begin(), section.leaves.end() - 1);
+    return buildArborMesh(section, base);
+}
+} // namespace nemi::terraweave

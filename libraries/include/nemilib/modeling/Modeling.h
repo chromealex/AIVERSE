@@ -31,7 +31,7 @@ Build build(const Json &document, const std::atomic<bool> *cancel = nullptr, Geo
 Mesh geometry(const Json &specification, const std::atomic<bool> *cancel = nullptr);
 Mesh volumeCsgGeometry(const Json &specification, const std::atomic<bool> *cancel = nullptr);
 Mesh cableGeometry(const Json &specification, const std::atomic<bool> *cancel = nullptr);
-// Stage M9 (Curves.cpp). A curve: a point list, or {"type": polyline|catmullRom|bezier|circle|rect, "points",
+// Stage M9 (engine/fledge/curve_asked.fdg). A curve: a point list, or {"type": polyline|catmullRom|bezier|circle|rect, "points",
 // "closed", "samples", "round", "radius", "size", "angle", "center", "resample"}; dims 2 (profiles) or 3 (paths;
 // circle and rect lie in XZ). length[i] is the arclength at points[i] (one more entry when closed).
 struct CurveSamples {
@@ -41,18 +41,8 @@ struct CurveSamples {
 };
 CurveSamples sampleCurve(const Json &specification, int dimensions, bool closedDefault = false);
 Json curveJson(const CurveSamples &curve);
-// sweep (profile along path: twist, scale, up, caps, smooth), loft (sections: profile/at/rotate/scale, samples,
-// smooth, steps, caps) and lathe (profile, segments, angle, caps, smooth). extrude is a sweep along a fixed path.
-Mesh sweepGeometry(const Json &specification, const std::vector<render::float3> *fixedPath = nullptr);
-Mesh loftGeometry(const Json &specification);
-Mesh latheGeometry(const Json &specification);
 Mesh booleanMesh(const Mesh &a, const Mesh &b, const std::string &operation);
-void bevelConvex(Mesh &mesh, float amount);
-void smoothSubdivision(Mesh &mesh, int levels);
 void modifier(Mesh &mesh, const Json &operation);
-// Mesh operations of stage M2 (MeshOps.cpp): weld, smooth, displace, solidify, decimate, remesh. Returns false for
-// other kinds.
-bool meshOperation(Mesh &mesh, const Json &operation, const std::atomic<bool> *cancel = nullptr);
 Mesh remeshVolume(const Mesh &source, int resolution, int dimension, const std::atomic<bool> *cancel = nullptr);
 // Parts (stage M3, Parts.cpp): built-in part library and instance expansion (run by build before parameters).
 Json builtinParts();
@@ -105,12 +95,7 @@ Json gizmoEdit(const Json &document, const std::string &node, const std::string 
 // Stage M10: gizmo with snapping {"move": metres, "angle": degrees, "scale": step} (0 or missing = free).
 Json gizmoEdit(const Json &document, const std::string &node, const std::string &mode, float dx, float dy, float yaw,
                float pitch, const Json &snap);
-// Stage M10 (Edges.cpp). Modifiers: bevelEdges {amount, segments, angle, convex, concave, min, max} chamfers (segments
-// 1) or rounds sharp edges of any manifold mesh; symmetrize {axis, keep, at} cuts at a plane and mirrors the kept
-// half; reflect {axis} mirrors in place.
-void bevelEdges(Mesh &mesh, const Json &operation);
-void symmetrize(Mesh &mesh, const Json &operation);
-void reflect(Mesh &mesh, const Json &operation);
+// Stage M10 (Edges.cpp).
 // Snap a world point to the built model: options {targets: [vertex, edge, face, grid] in priority order, radius,
 // grid, node (only), exclude}. Returns {kind, position, normal?, node?, distance}.
 Json snapPoint(const Model &model, render::float3 point, const Json &options = Json());

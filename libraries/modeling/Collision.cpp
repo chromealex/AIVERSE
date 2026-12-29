@@ -4,13 +4,15 @@
 // box axis; the smallest of them by volume) and one primitive for the whole model, and can return the welded world
 // triangle mesh for static bodies. physicsBodies turns them into "bodies" entries of the physics scene JSON. Fitting
 // runs once per authoring request (rare, authoring-time), so it is out of the GPU twin rule's scope.
-#include "FledgeMesh.h"
+#include "engine/fledge/Shapes.h"
+#include <nemilib/modeling/Modeling.h>
 #include <algorithm>
 #include <cmath>
 #include <map>
 #include <tuple>
 namespace nemi::modeling {
 namespace {
+fledge::EditPlace place(float3 v) { return {v.x, v.y, v.z}; }
 Json vec(float3 v) {
     auto a = Json::array();
     for (float c : {v.x, v.y, v.z}) a.push(Json::number(double(c), 5));

@@ -14,4 +14,10 @@ inline Look treeLook(const terraweave::ArborMeshSettings& s) {
     l.flare = s.trunkFlare; l.leader = s.includeLeader; l.roots = s.organicRootFlare; l.curved = s.organicBranches;
     return l;
 }
+// What a level of detail changes of them (tree_model.fdg).
+inline terraweave::ArborMeshSettings cutTo(terraweave::ArborMeshSettings s, const Look& l) {
+    s.radialSegments = uint32_t(l.sides); s.leafPlanes = uint32_t(l.planes); s.longitudinalSegments = uint32_t(l.rings); s.sprayPairs = uint32_t(l.sprays);
+    s.doubleSidedLeaves = l.two_sided; s.trunkFlare = l.flare; s.includeLeader = l.leader;
+    return s;
+}
 } // namespace nemi::fledge::detail
