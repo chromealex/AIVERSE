@@ -20,10 +20,10 @@ struct TextureStreamConfig {
     size_t uploadsPerFrame = 64;
 };
 struct TextureStreamStats {
-    size_t gpuAllocatedBytes = 0;
-    size_t stagedBytes = 0;
-    size_t pendingUploads = 0;
-    size_t liveResources = 0;
+    uint64_t gpuAllocatedBytes = 0;
+    uint64_t stagedBytes = 0;
+    uint64_t pendingUploads = 0;
+    uint64_t liveResources = 0;
     uint64_t completedUploads = 0;
     uint64_t failedUploads = 0;
     uint64_t cancelledUploads = 0;
