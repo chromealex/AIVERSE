@@ -10,6 +10,7 @@
 //               the UI keeps calling sim.submit(cmd) with cmd.player = net.match().localSlot.
 #pragma once
 #include <deque>
+#include <exception>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -63,19 +64,18 @@ public:
     void update(uint64_t now);
     std::vector<NetEvent> takeEvents();
 
-    Phase phase() const { return phase_; }
+    Phase phase() const { return Phase(facts_.phase); }
     // A quiet managed relay warrants a ticket poll, never a speculative disconnect.
     bool recoveryProbeDue() const {
-        return recoveryId_ && session_ && phase_ == Phase::Online &&
-               now_ >= lastMessage_ && now_ - lastMessage_ >= 1200;
+        return recoveryId_ && session_ && phase() == Phase::Online && facts_.now - facts_.lastMessage >= 1200;
     }
-    uint32_t clientId() const { return clientId_; }
-    uint64_t reconnectToken() const { return reconnectToken_; }   // keep it to resume after a drop
+    uint32_t clientId() const { return uint32_t(facts_.me); }
+    uint64_t reconnectToken() const { return facts_.token; }   // keep it to resume after a drop
     // Prefer transport timing. Browser WebSockets expose only application-level ping replies.
     uint32_t rttMs() const {
         if (!conn_) return 0;
         const uint32_t transport = conn_->rttMs();
-        return transport ? transport : pongRttMs_;
+        return transport ? transport : uint32_t(facts_.turn);
     }
     const std::string& serverName() const { return serverName_; }
 
@@ -83,7 +83,7 @@ public:
     const std::vector<QueueInfo>& queues() const { return queues_; }
     const std::vector<RoomSummary>& rooms() const { return rooms_; }
     const std::optional<RoomStateMsg>& room() const { return room_; }
-    bool isHost() const { return room_ && room_->hostId == clientId_; }
+    bool isHost() const { return room_ && room_->hostId == clientId(); }
     const QueueStatusMsg& queueStatus() const { return queue_; }
 
     void refreshRooms();
@@ -101,7 +101,7 @@ public:
     void leaveQueue();
 
     // ---- match
-    bool matchReady() const { return pendingMatch_ && !session_; }   // MatchStart received, sim not attached yet
+    bool matchReady() const { return facts_.pending && !session_; }   // MatchStart received, sim not attached yet
     bool inMatch() const { return bool(match_); }
     const MatchStartMsg& match() const { return *match_; }
     // Sets player names from the lobby and starts driving the sim. The sim must be freshly set up
@@ -125,17 +125,17 @@ public:
     bool recvVoice(Bytes& packet);
     void voiceControl(const VoiceControlMsg& m) { send(encode(m)); }
     const std::optional<MatchPauseMsg>& matchPause() const { return pause_; }
-    bool pausedByMe() const { return pause_ && pause_->byClient == clientId_; }
+    bool pausedByMe() const { return pause_ && pause_->byClient == clientId(); }
     bool canResumePause() const { return pause_ && (pausedByMe() || (pause_->orphaned && match_ && match_->localSlot)); }
     // Every client is at the stop tick: the shown frame is the same for all players.
     bool pauseReached() const { return pause_ && session_ && session_->atStop(); }
     // LivePatch in the paused match (Stage 50): the pausing client sends the live commands its accepted edit
     // recorded at the stop tick; the other players apply them there (advance()) before the match runs on.
     bool commitLivePatch(const std::vector<Command>& commands);
-    uint32_t livePatchTick() const { return liveTick_; }
-    size_t livePatchCommands() const { return liveAll_.size(); }
-    bool livePatchPending() const { return liveApplied_ < liveAll_.size(); }
-    bool livePatchAcknowledged() const { return liveAcked_ >= liveAll_.size(); }   // pauser: the server has every edit
+    uint32_t livePatchTick() const { return uint32_t(facts_.liveTick); }
+    size_t livePatchCommands() const { return size_t(facts_.live); }
+    bool livePatchPending() const { return facts_.liveRun < facts_.live; }
+    bool livePatchAcknowledged() const { return facts_.liveKnown >= facts_.live; }   // pauser: the server has every edit
     // SimConfig matching the match (seed, tick rate, input delay).
     SimConfig simConfig() const;
 
@@ -152,22 +152,38 @@ public:
     // the session fast-forwards within its catch-up budget per frame.
     void suspend(uint64_t now);
     void resume(uint64_t now, uint32_t reconnectAfterMs = 3000);
-    bool suspended() const { return suspendedAt_ != 0; }
+    bool suspended() const { return facts_.suspended != 0; }
 
 private:
-    void handle(const Bytes& msg);
+    // ClientFacts of engine/fledge/net_client.fdg, which has the rules.
+    struct Facts {
+        int64_t now = 0, lastMessage = 0;
+        int64_t suspended = 0;       // since when, 0: no
+        uint64_t token = 0;
+        int64_t window = 120000;     // how long a new connection is tried
+        int64_t me = 0, slot = 0;
+        int64_t turn = 0;            // there and back, ms
+        int64_t pauseTick = 0, pauseBy = 0;
+        int64_t liveTick = UINT32_MAX, live = 0, liveRun = 0, liveKnown = 0;   // live commands of the stop tick: all, ran here, the server has
+        int64_t told = 0, toldBy = 0, toldFirst = 0, toldCount = 0;            // of the message that was read
+        int32_t phase = 0;
+        bool match = false, session = false, pending = false, again = false, pause = false, orphaned = false;
+    };
+    struct Rules;
+    int64_t tell(int op, int64_t x = 0, int64_t y = 0);
+    int64_t ask(int what, int64_t x, int64_t y);
+    int receive();
+    void happened(int what, int32_t value);
+    void takeLive(size_t from);
+    void sendLive(size_t first);
+    void confirm(const TickBatchMsg& m);
+    void report();
     void send(const Bytes& b) { if (conn_) conn_->send(b); }
     void event(NetEvent::Kind k, NetText text = {}, int32_t v = 0) { events_.push_back({k, std::move(text), v}); }
 
     std::unique_ptr<Conn> conn_;
     ClientIdentity id_;
-    Phase phase_ = Phase::Connecting;
-    bool helloSent_ = false;
     std::function<std::unique_ptr<Conn>()> reconnect_;
-    uint32_t reconnectWindowMs_ = 120000;
-    uint64_t droppedAt_ = 0, nextRetry_ = 0;
-    uint32_t clientId_ = 0;
-    uint64_t reconnectToken_ = 0;
     std::string serverName_;
     std::vector<QueueInfo> queues_;
     std::vector<RoomSummary> rooms_;
@@ -178,29 +194,22 @@ private:
     std::optional<MatchStartMsg> match_;
     uint64_t recoveryId_ = 0, recoverySeed_ = 0, recoveryHash_ = 0;
     std::shared_ptr<const SimSnapshot> recovery_;
-    bool pendingMatch_ = false;
     std::vector<TickBatchMsg> early_;               // confirmed input that arrived before attach()
-    ClockRateMsg earlyRate_; bool haveEarlyRate_ = false;   // Msg::ClockRateSet before attach()
+    std::optional<ClockRateMsg> earlyRate_;         // Msg::ClockRateSet before attach()
     Simulation* sim_ = nullptr;
     std::unique_ptr<RollbackSession> session_;
-    bool resultSent_ = false;
-    uint64_t now_ = 0, lastPing_ = 0, lastMessage_ = 0;
-    uint32_t pongRttMs_ = 0;
-    bool pingPending_ = false;
+    double seconds_ = 0;                            // while advance() runs
     std::optional<MatchPayloadMsg> payload_;
     std::optional<MatchPauseMsg> pause_;            // the match is paused (Msg::MatchPause)
-    uint32_t liveTick_ = UINT32_MAX;                // Stage 50: live commands of the stop tick, and how many ran here
-    std::vector<Command> liveAll_;
-    size_t liveApplied_ = 0;
-    size_t liveAcked_ = 0;                          // our own commit: how many the server acknowledged
-    bool resumeWanted_ = false;                     // resume asked while our edits were unacknowledged
-    uint64_t resumeSince_ = 0;
-    void applyLivePatch();
-    void resendLivePatch();
-    void refreshStop();
+    std::string pausedBy_;                          // and by whom, also when it ends
+    int pauseSlot_ = 0;
+    LivePatchMsg patch_;                            // the message that was read
+    std::vector<Command> live_;                     // Stage 50: live commands of the stop tick
     std::deque<Bytes> voiceIn_;                     // Msg::VoiceRelayed (no datagram path)
     std::function<Bytes()> reporter_;
-    uint64_t suspendedAt_ = 0;
+    Facts facts_;
+    std::exception_ptr thrown_;                     // by the game or a callback: not through the code of Fledge
+    std::unique_ptr<Rules> rules_;
 };
 
 } // namespace nemi::net

@@ -32,6 +32,7 @@ use music
 use net_air
 use net_lan
 use net_channel
+use net_client
 use net_door
 use net_end
 use net_link
@@ -745,6 +746,11 @@ use xr_tools
 // Keeping step with the server and showing corrections (engine/net/Rollback.h, Smoothing.h).
 @export(nemi_fdg_pace_ahead) fn pace_ahead(tick, server_tick: long, since: u64, turn: long, tick_rate, rate: f64) -> int {
 	return net_pace.ahead(tick, server_tick, since, turn, tick_rate, rate)
+}
+
+// The client of a match server: net_client.fdg.
+@export(nemi_fdg_net_client) fn net_client_of(ask: fn(net_client.ClientAsk, long, long) -> long, now: [net_client.ClientFacts]) -> fn(net_client.ClientOp, long, long) -> long {
+	return net_client.open(ask, now)
 }
 
 @export(nemi_fdg_net_peer) fn net_peer_of(ask: fn(net_rollback.PeerAsk, long, long, long, long) -> long, now: [net_rollback.PeerFacts], counts: [net_rollback.PeerCounts], delay, window, interval, budget: long, kept: bool) -> fn(net_rollback.PeerOp, long, long, f64) -> long {
