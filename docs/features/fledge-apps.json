@@ -47,6 +47,7 @@
     "apps/editor/fledge/proxy_ops.fdg",
     "apps/editor/fledge/terraweave_ops.fdg",
     "apps/editor/fledge/animation_ops.fdg",
+    "apps/editor/fledge/cave_ops.fdg",
     "apps/editor/fledge/scene_objects.fdg",
     "apps/editor/fledge/scene_ops.fdg",
     "apps/editor/fledge/ai_ops.fdg",
