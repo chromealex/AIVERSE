@@ -127,7 +127,7 @@ them when you begin with its part.
 | Worker | Has | Handoff `docs/agent-handoffs/` | Unfinished code |
 | --- | --- | --- | --- |
 | Core, whole builds, tests | `engine/core`, `bake`, STRATA, `Renderer3DRipples/Transparent/Surfaces/Water`, version of the compiler, full builds | `fledge-core-*.md`, the last one `fledge-core-render-surfaces.md` | none |
-| Render | `Luma*`, `GeometryScene*`, `CameraRenderPipeline.h`, sky, fog, weather | `fledge-render-*.md` | `nbcijd`, being finished now |
+| Render | `Luma*`, `GeometryScene*`, `CameraRenderPipeline.h`, sky, fog, weather, materials of the ground (`TerrainControl*`) | `fledge-render-to-codex.md` first | `nbcijd`: `ground_*.fdg`, compiled, not compared |
 | Passes and FBX | `Prisma*`, `Renderer3DModel*`, `MainOpaque`, `OpaqueReplay`, `Submission*` | `fledge-passes-*.md` | `uonxyl`, being finished now |
 | Rays, shadows, reflections | `Renderer3DMotion`, `Reactive`, `RayTracing`, `Trace`, `RtHitShading.h`, `Probes`, `ReflectionProbes.h`, `Mirror`, `Reflect`, `VirtualShadows`, `Renderer3DShadows.cpp` | `fledge-rays-to-codex.md` | none; only the first two are written |
 | Graphics APIs, models | `engine/gfx`, `engine/compute`, `Gi*`, `Macro*`, `SunShadow*`, `Model*`, `WindRig*`, trees | `fledge-gfx-codex.md` | none |
