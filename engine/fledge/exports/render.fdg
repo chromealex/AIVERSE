@@ -1,5 +1,12 @@
 // C functions of the parts that belong to rendering, effects and views.
 
+use ground_rings
+use ground_heights
+use ground_cover
+use trees
+use model_cards
+use far_updates
+use far_ground
 use controller as control
 use controller_settings
 use decimate
@@ -1597,3 +1604,219 @@ fn _splat_show(n, room: [f32], first: fn()) {
 	flutters, dresses: fn(str), part: fn(str, str, wind_rig.SwayWish)) -> wind_settings.SwaySpec! {
 	return wind_settings.model(text, wind_settings.SwayHost { level: level, profile: profile, mask: mask, rule: rule, flutters: flutters, dresses: dresses, part: part })?
 }
+
+// Pictures that stand for a model far away (engine/render/StaticImpostorLod.h, TerraWeaveImpostorAtlas.h). A view has 2 x 2 samples for a pixel: how
+// far each is, its colour and its direction, and whether there is something.
+
+@export(nemi_fdg_card_clear) fn card_clear(depth: [f32], cover: [u8]) {
+	model_cards.clear(model_cards.CardRoom { depth: depth, colour: [], normal: [], cover: cover })
+}
+
+@export(nemi_fdg_card_draw) fn card_draw(vertices: [model_draft.DraftVertex], indices: [int], first, count: int, look: model_cards.CardLook, picture, shades: [u8],
+	shot: model_cards.CardShot, depth, colour, normal: [f32], cover: [u8]) {
+	model_cards.draw(vertices, indices, first, count, look, picture, shades, shot, model_cards.CardRoom { depth: depth, colour: colour, normal: normal, cover: cover })
+}
+
+@export(nemi_fdg_card_plain) fn card_plain(colour: [f32], cover: [u8], wide, tall: int, out: [u8], row, left: int) -> model_cards.CardBox {
+	return model_cards.plain(model_cards.CardRoom { depth: [], colour: colour, normal: [], cover: cover }, wide, tall, out, row, left)
+}
+
+@export(nemi_fdg_card_crown) fn card_crown(colour, normal: [f32], cover: [u8], wide, tall: int, out, bumps: [u8], row, left: int) -> model_cards.CardBox {
+	return model_cards.crown(model_cards.CardRoom { depth: [], colour: colour, normal: normal, cover: cover }, wide, tall, out, bumps, row, left)
+}
+
+@export(nemi_fdg_card_fitted) fn card_fitted(seen: model_cards.CardBox, wide, tall: int, fit: model_cards.CardFit) -> model_cards.CardBox {
+	return model_cards.fitted(seen, wide, tall, fit)
+}
+
+@export(nemi_fdg_card_stand_in) fn card_stand_in(boughs: [trees.Bough], tufts: [trees.Tuft], tree: model_cards.CardTree, plus: bool, out: [u32], row, wood, leaves: int) {
+	model_cards.stand_in(boughs, tufts, tree, plus, out, row, wood, leaves)
+}
+
+@export(nemi_fdg_card_cut) fn card_cut(picture: [u8], row, tall, views, first, bands: int, corners: [model_draft.DraftVertex], sways: bool, out: [model_draft.DraftVertex]) -> int {
+	return model_cards.cut(picture, row, tall, views, first, bands, corners, sways, out)
+}
+
+@export(nemi_fdg_card_view_from) fn card_view_from(turn: int, dx, dz: f64, views: int) -> int {
+	return model_cards.view_from(turn, dx, dz, views)
+}
+
+// The ground and the forests near the horizon (engine/render/TerraWeaveHorizonModel.h). The near ground is cut out of the squares of the far one.
+
+// The pieces that are left of the squares which the near ground covers in part. `touched` gets 1 for these squares.
+@export(nemi_fdg_far_plan) fn far_plan(grid: [far_ground.FarPoint], n: int, owned: [u8], near: [far_ground.FarBox], most: int, touched: [u8]) -> [far_ground.FarPiece]! {
+	let made = far_ground.plan(grid, n, owned, near, most)?
+	for i in 0..len(made.touched) { touched[i] = made.touched[i] }
+	return made.pieces
+}
+
+@export(nemi_fdg_far_corners) fn far_corners(pieces: [far_ground.FarPiece], near: [far_ground.FarBox]) -> [far_ground.FarAsk]! = far_ground.corners(pieces, near)?
+
+@export(nemi_fdg_far_slope) fn far_slope(left, right: int, distance: long) -> int = far_ground.slope(left, right, distance)
+
+@export(nemi_fdg_far_fits) fn far_fits(grid: [far_ground.FarPoint], n: int, pieces: [far_ground.FarPiece], seam: [far_ground.FarSeam], most: int) -> bool {
+	return far_ground.fits(grid, n, pieces, seam, most)
+}
+
+@export(nemi_fdg_far_model) fn far_model(ground: far_ground.FarGround, grid: [far_ground.FarPoint], n: int, owned, touched: [u8], pieces: [far_ground.FarPiece],
+	seam: [far_ground.FarSeam], forests: [far_ground.FarForest], vertices: [model_draft.DraftVertex], indices: [int]) -> far_ground.FarMade {
+	return far_ground.model(ground, grid, n, owned, touched, pieces, seam, forests, vertices, indices)
+}
+
+@export(nemi_fdg_far_sway_colour) fn far_sway_colour(x, z: long, seed: u64, top: bool) -> int = far_ground.sway_colour(x, z, seed, top)
+
+// What of them goes to the graphics card again after a change (engine/render/TerraWeaveHorizonGpuPatch.h and the headers beside it).
+
+@export(nemi_fdg_horizon_same_layout) fn horizon_same_layout(grid, grid2: [far_ground.FarPoint], near, near2: [far_ground.FarBox], forests, forests2: [far_ground.FarForest]) -> bool {
+	return far_updates.same_layout(grid, grid2, near, near2, forests, forests2)
+}
+
+@export(nemi_fdg_horizon_same_ground) fn horizon_same_ground(grid, grid2: [far_ground.FarPoint], seam, seam2: [far_ground.FarSeam]) -> bool {
+	return far_updates.same_ground(grid, grid2, seam, seam2)
+}
+
+@export(nemi_fdg_horizon_picture) fn horizon_picture(was, now: [int], side, tile, most, percent: int) -> [far_updates.FarRect]! {
+	return far_updates.picture(was, now, side, tile, most, percent)?
+}
+
+@export(nemi_fdg_horizon_vertices) fn horizon_vertices(was, now: [int], ground, most, percent: int) -> [far_updates.FarRange]! {
+	return far_updates.vertices(was, now, ground, most, percent)?
+}
+
+@export(nemi_fdg_horizon_same_indices) fn horizon_same_indices(a, b: [int]) -> bool = far_updates.same_indices(a, b)
+
+@export(nemi_fdg_horizon_wind_colour) fn horizon_wind_colour(wind: far_updates.FarWind) -> int = far_updates.wind_colour(wind)
+
+@export(nemi_fdg_horizon_colour) fn horizon_colour(out: [model_draft.DraftVertex], places: [far_updates.FarPlace], winds: [far_updates.FarWind], seed: u64) {
+	far_updates.colour(out, places, winds, seed)
+}
+
+// `about` gets the number of forests that changed and whether everything goes.
+@export(nemi_fdg_horizon_winds) fn horizon_winds(was, now: [model_draft.DraftVertex], most, percent: int, about: [int]) -> [far_updates.FarRange] {
+	let made = far_updates.winds(was, now, most, percent)
+	about[0] = made.changed
+	about[1] = made.whole ? 1 : 0
+	return made.ranges
+}
+
+@export(nemi_fdg_horizon_pack) fn horizon_pack(from, out: [u8]) -> int = far_updates.pack(from, out)
+
+@export(nemi_fdg_horizon_unpack) fn horizon_unpack(from, out: [u8]) -> bool = far_updates.unpack(from, out)
+
+// Ground around the eye: squares, their heights, and the tiles that they draw. `ask` gives the height at x and z for a step, cm, or ground_heights.STOPPED;
+// `pages` is the memory of ground_heights, empty when nothing is kept.
+@export(nemi_fdg_clipmap_check_settings) fn clipmap_check_settings(q, levels, step: int) -> ! {
+	ground_rings.check_settings(q, levels, step)?
+}
+
+@export(nemi_fdg_clipmap_good_quarter) fn clipmap_good_quarter(q: int) -> bool = ground_rings.good_quarter(q)
+
+@export(nemi_fdg_clipmap_snap) fn clipmap_snap(at, step: long) -> long! {
+	return ground_rings.snap(at, step)?
+}
+
+@export(nemi_fdg_clipmap_plan) fn clipmap_plan(q, levels, step: int, x, z: long, out: [ground_rings.Ring]) -> ! {
+	ground_rings.plan(q, levels, step, x, z, out)?
+}
+
+@export(nemi_fdg_clipmap_lattice) fn clipmap_lattice(q: int, out: [int]) {
+	ground_rings.lattice(q, out)
+}
+
+@export(nemi_fdg_clipmap_shape) fn clipmap_shape(q, shape: int, out: [int]) -> int = ground_rings.triangles(q, shape, out)
+
+@export(nemi_fdg_clipmap_blocks) fn clipmap_blocks(q, shape: int, indices: [int], out: [ground_rings.GroundBlock]) -> int = ground_rings.blocks(q, shape, indices, out)
+
+@export(nemi_fdg_clipmap_count) fn clipmap_count(q, levels: int) -> long = ground_rings.count(q, levels)
+
+@export(nemi_fdg_clipmap_check) fn clipmap_check(rings: [ground_rings.Ring], q: int, limit: long) -> ! {
+	ground_rings.check(rings, q, limit)?
+}
+
+@export(nemi_fdg_clipmap_texel) fn clipmap_texel(at, step: long, side: int) -> int! {
+	return ground_rings.texel(at, step, side)?
+}
+
+@export(nemi_fdg_clipmap_draw) fn clipmap_draw(rings: [ground_rings.Ring], q, i: int, x, y, z: long, view, colour: [f32], cells: f32, span: long) -> ground_rings.RingDraw! {
+	ground_rings.check_view(view, colour)?
+	return ground_rings.draw(rings, q, i, x, y, z, cells, span)?
+}
+
+@export(nemi_fdg_clipmap_draws) fn clipmap_draws(rings: [ground_rings.Ring], q: int, x, y, z: long, view, colour: [f32], cells: f32, span: long, out: [ground_rings.RingDraw]) -> ! {
+	ground_rings.check_view(view, colour)?
+	ground_rings.draws(rings, q, x, y, z, cells, span, out)?
+}
+
+@export(nemi_fdg_clipmap_seen_range) fn clipmap_seen_range(r: ground_rings.Ring, parts: [ground_rings.GroundBlock], draws: [ground_rings.BlockDraw], first, end, room, low, high: int, view: [f32], x, y, z: long, half: bool) -> ivec2 = ground_rings.seen_range(r, parts, draws, first, end, room, low, high, view, x, y, z, half)
+
+@export(nemi_fdg_clipmap_coarse) fn clipmap_coarse(a, b, c, d, x, z: f32) -> f32 = ground_rings.coarse(a, b, c, d, x, z)
+
+@export(nemi_fdg_clipmap_weight) fn clipmap_weight(x, z, side: int, width: f32) -> f32! {
+	return ground_rings.weight(x, z, side, width)?
+}
+
+@export(nemi_fdg_clipmap_box_seen) fn clipmap_box_seen(x0, y0, z0, x1, y1, z1: f64, view: [f32], half: bool) -> bool = ground_rings.box_seen(x0, y0, z0, x1, y1, z1, view, half)
+
+@export(nemi_fdg_clipmap_seen) fn clipmap_seen(r: ground_rings.Ring, b: ground_rings.GroundBlock, low, high: int, view: [f32], x, y, z: long, half: bool) -> bool = ground_rings.seen(r, b, low, high, view, x, y, z, half)
+
+// Numbers of the memory for `most` pages.
+@export(nemi_fdg_clipmap_room) fn clipmap_room(most: int) -> int = ground_heights.room(most)
+
+@export(nemi_fdg_clipmap_clear) fn clipmap_clear(pages: [int], most: int) {
+	ground_heights.clear(pages, most)
+}
+
+@export(nemi_fdg_clipmap_forget) fn clipmap_forget(pages: [int], rects: [long]) {
+	ground_heights.forget(pages, rects)
+}
+
+@export(nemi_fdg_clipmap_height) fn clipmap_height(pages: [int], limit, step, x, z: long) -> long = ground_heights.known(pages, limit, step, x, z)
+
+@export(nemi_fdg_clipmap_keep) fn clipmap_keep(pages: [int], step, x, z: long, height: int) {
+	ground_heights.keep(pages, step, x, z, height)
+}
+
+@export(nemi_fdg_clipmap_patches) fn clipmap_patches(rings, before: [ground_rings.Ring], q: int, dirty: [long], most: long) -> [ground_heights.HeightPatch] = ground_heights.patches(rings, before, q, dirty, most)
+
+@export(nemi_fdg_clipmap_fill) fn clipmap_fill(ask: fn(long, long, long) -> long, pages: [int], limit: long, rings: [ground_rings.Ring], q: int, list: [ground_heights.HeightPatch], out: [f32]) -> bool = ground_heights.fill(ground_heights.ground(ask, pages, limit), rings, q, list, out)
+
+@export(nemi_fdg_clipmap_check_patches) fn clipmap_check_patches(list: [ground_heights.HeightPatch], squares, q: int, count: long) -> ! {
+	ground_heights.check_patches(list, squares, q, count)?
+}
+
+@export(nemi_fdg_clipmap_bake) fn clipmap_bake(ask: fn(long, long, long) -> long, pages: [int], limit: long, rings: [ground_rings.Ring], q: int, span: long, cells: f32, out: [f32], ends: [int]) -> bool! {
+	return ground_cover.bake(ground_heights.ground(ask, pages, limit), rings, q, span, cells, out, ends)?
+}
+
+@export(nemi_fdg_clipmap_good_edge) fn clipmap_good_edge(points: [ground_cover.EdgePoint], from, to: long) -> bool = ground_cover.good_edge(points, 0, len(points), from, to)
+
+@export(nemi_fdg_clipmap_edge_matches) fn clipmap_edge_matches(ask: fn(long, long, long) -> long, r: ground_rings.Ring, side: int, from, to: long, points: [ground_cover.EdgePoint]) -> bool = ground_cover.edge_matches(ground_heights.ground(ask, [], 0), r, side, from, to, points, 0, len(points))
+
+@export(nemi_fdg_clipmap_morph) fn clipmap_morph(ask: fn(long, long, long) -> long, pages: [int], limit: long, rings: [ground_rings.Ring], q, level, x, z: int, span: long, cells: f32) -> ground_cover.MorphHeight! {
+	ground_cover.check_morph(rings, q, level, x, z, span, cells)?
+	let g = ground_heights.ground(ask, pages, limit)
+	let h = ground_cover.morph(g, rings, q, level, x, z, span, cells)?
+	ground_cover.settled(g)?
+	return h
+}
+
+@export(nemi_fdg_clipmap_seam_vertex) fn clipmap_seam_vertex(p: ground_cover.SeamPoint) -> ground_cover.SeamVertex! {
+	return ground_cover.seam_vertex(p)?
+}
+
+@export(nemi_fdg_clipmap_cover) fn clipmap_covered(ask: fn(long, long, long) -> long, rings: [ground_rings.Ring], q: int, tiles: [ground_cover.GroundTile], points: [ground_cover.EdgePoint], limits: ground_cover.CoverLimits, version, fresh: bool, keys: [int], stats: [long]) -> int! {
+	return ground_cover.cover(ground_heights.ground(ask, [], 0), rings, q, tiles, points, limits, version, fresh, keys, stats)?
+}
+
+@export(nemi_fdg_clipmap_mask) fn clipmap_mask(ask: fn(long, long, long) -> long, rings: [ground_rings.Ring], q: int, indices: [int], parts: [ground_rings.GroundBlock], starts: [int], mesh_q: int, tiles: [ground_cover.GroundTile], points: [ground_cover.EdgePoint], limits: ground_cover.CoverLimits, version, fresh: bool, keys: [int], draws: [ground_rings.BlockDraw], stats: [long]) -> [ground_cover.SeamVertex]! {
+	let mesh = ground_cover.GroundMesh { indices: indices, blocks: parts, starts: starts }
+	return ground_cover.masked(ground_heights.ground(ask, [], 0), rings, q, mesh, mesh_q, tiles, points, limits, version, fresh, keys, draws, stats)?
+}
+
+@export(nemi_fdg_clipmap_triangles) fn clipmap_triangles(ask: fn(long, long, long) -> long, pages: [int], limit: long, rings: [ground_rings.Ring], q: int, indices: [int], parts: [ground_rings.GroundBlock], starts, chosen: [int], draws: [ground_rings.BlockDraw], seams: [ground_cover.SeamVertex], order: [int], span: long, cells: f32, x, y, z: long, lift, baked: [f32], count: int, out: [f32]) -> int! {
+	let mesh = ground_cover.GroundMesh { indices: indices, blocks: parts, starts: starts }
+	return ground_cover.triangles(ground_heights.ground(ask, pages, limit), rings, q, mesh, chosen, draws, seams, order, span, cells, x, y, z, lift, baked, count, out)?
+}
+
+// The triangles, 3 points each, or nothing when that is not possible.
+@export(nemi_fdg_clipmap_split) fn clipmap_split(corners, extra: [ground_cover.SeamPoint], starts: [int], most: int) -> [ground_cover.SeamPoint] = ground_cover.split(corners, extra, starts, most)
