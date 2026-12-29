@@ -420,6 +420,21 @@ number mode (about 60,000 steps), the same answers, states and saves after every
 - `engine/physics/StaticBoxReference.h`: `rigid_boxes.fdg`
 - `engine/physics/StaticBoxRestoreBarrier.h`: `rigid_boxes.fdg`
 - `engine/physics/StaticBoxSimulation.h`: `rigid_boxes.fdg`
+- `engine/physics/Scene.h`: `rigid_scene.fdg`
+- `engine/physics/Scene.cpp`: `rigid_scene.fdg`
+- `engine/physics/SceneSweep.cpp`: `rigid_step.fdg`
+- `engine/physics/MeshSweep.h`: `rigid_step.fdg`
+- `engine/physics/SceneFile.h`: `rigid_files.fdg`
+- `engine/physics/SceneFile.cpp`: `rigid_files.fdg`
+- `engine/physics/World.h`: `rigid_world.fdg`
+- `engine/physics/World.cpp`: `rigid_world.fdg`
+- `engine/physics/PolarisBox3D.h`: `rigid_forces.fdg`
+- `engine/physics/PhysisBox3D.h`: `rigid_forces.fdg`
+- `engine/physics/NexusImpulse.h`: `rigid_forces.fdg`
+- `engine/physics/StaticBoxScene.h`: `rigid_forces.fdg`
+- `engine/physics/MeshImpactLimit.h`: `rigid_files.fdg`
+- `engine/physics/PhysicsComponents.h`: `rigid_world.fdg`
+- `engine/destruction/DestructionDebris.h`: `rigid_forces.fdg`
 - `engine/animation/director/MotionPath.h`: `motion_maker.fdg`
 - `engine/animation/director/MotionProvider.h`: `motion_maker.fdg`, `motion_trial.fdg`
 - `engine/animation/director/MotionSequence.h`: `motion_maker.fdg`

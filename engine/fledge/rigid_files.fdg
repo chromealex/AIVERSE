@@ -1,0 +1,243 @@
+// Scenes of rigid bodies from files (body_scene_file.fdg): their bodies and joints in a scene, all of them or none.
+use body_rules as rules
+use body_scene_file as file
+use box3d/bodies
+use box3d/joints
+use box3d/maths
+use box3d/types
+use box3d/worlds
+use ecs
+use ecs_world
+use game_data as data
+use game_rows as doc
+use rigid_scene as scenes
+
+value struct Ends {
+	a, b: types.BodyId
+}
+
+// `fixed`: joints are read with numbers of a simulation with fixed point.
+fn paper(text: str, fixed: bool) -> file.Paper! = file.Paper { d: doc.read(data.bytes_of(text))?, strict: false, fixed }
+
+fn rules_of(p: file.Paper) -> scenes.SolidRules! {
+	let r = file.rules(p)?
+	return scenes.SolidRules { gravity: _vec(r.gravity, 0), rate: r.rate, steps: r.steps, most: r.most }
+}
+
+// `still`: only what never moves, as a client has it to walk on before the server says so.
+fn scene_of(p: file.Paper, still: bool) -> scenes.Solids! {
+	let s = scenes.scene(rules_of(p)?)
+	load(s, p, still)?
+	return s
+}
+
+fn _vec(v: [f32], at: int) -> vec3 = vec3(v[at], v[at+1], v[at+2])
+
+fn vectors(v: [f32]) -> [vec3] = map(range(0, len(v)/3), i => _vec(v, 3*i))
+
+fn turn_of(b: file.Body) -> types.Quat = maths.make_quat_from_axis_angle(_vec(b.axis, 0), b.angle)
+
+fn _wish(b: file.Body) -> scenes.SolidWish {
+	let w = scenes.wish(b.motion, b.shape)
+	w.size = _vec(b.size, 0)
+	w.radius = b.radius
+	w.half = b.half
+	w.points = vectors(b.points)
+	w.corners = b.corners
+	w.place = _vec(b.place, 0)
+	w.turn = turn_of(b)
+	w.speed = _vec(b.speed, 0)
+	w.spin = _vec(b.spin, 0)
+	w.density = b.density
+	w.friction = b.friction
+	w.bounce = b.bounce
+	w.slows = b.slows
+	w.turns_slower = b.turns_slower
+	w.sleeps = b.sleeps
+	w.bullet = b.bullet
+	w.sensor = b.sensor
+	w.tells_hits = b.hits
+	w.user = b.user
+	w.mass = b.mass
+	w.inertia = b.inertia
+	w.sweeps = b.sweeps
+	w.pairs = b.pairs
+	w.limit = b.limit
+	w.policy = b.policy
+	return w
+}
+
+// Adds what is in the file. After an error the scene is as it was.
+fn load(s: scenes.Solids, p: file.Paper, still: bool) -> ! {
+	let made: [long] = []
+	let tied: [ecs.Entity] = []
+	let ids: [types.JointId] = []
+	if let _ = _load(s, p, still, made, tied, ids) { return } else e {
+		// both ends can have been there before
+		for i in 0..len(ids) {
+			joints.destroy_joint(s.world, ids[i], false)
+			ecs_world.destroy(s.entities, tied[i])
+		}
+		for b in made { scenes.destroy(s, b) }
+		fail(e)
+	}
+}
+
+fn _load(s: scenes.Solids, p: file.Paper, still: bool, made: [long], tied: [ecs.Entity], ids: [types.JointId]) -> ! {
+	for b in file.bodies(p, keys(s.names), s.most, still)? {
+		let h = scenes.create(s, _wish(b))
+		if h==scenes.NO_BODY {
+			fail("physics: body '"+b.id+"': "+(scenes.count(s)>=s.most ? "body limit reached" : "rejected by Box3D (degenerate geometry?)"))
+		}
+		push(made, h)
+		s.bodies.data[scenes.row_of(s, h)].name = b.id
+		s.names[b.id] = h
+	}
+	let held = file.held(p)?
+	if still { return }
+	// Joints up to the first one without two bodies: what is wrong before it is told first.
+	let ends: [Ends] = []
+	for i in 0..len(held)/2 {
+		let a = scenes.native(s, scenes.find_body(s, held[2*i]))
+		let b = scenes.native(s, scenes.find_body(s, held[2*i+1]))
+		if !worlds.body_is_valid(s.world, a)||!worlds.body_is_valid(s.world, b)||scenes.same_body(a, b) { break }
+		push(ends, Ends { a, b })
+	}
+	let rows = file.joints(p, poses(s.world, ends))?
+	for i in 0..len(rows)/file.JOINT {
+		let j = rows[i*file.JOINT..(i+1)*file.JOINT]
+		let of = joint_of(j)
+		let id = join_two(s.world, j, ends[i])
+		if !worlds.joint_is_valid(s.world, id) { fail("physics: joints["+str(i)+"]: invalid "+of.kind+" joint") }
+		let e = ecs_world.create(s.entities.entities)
+		push(tied, e)
+		push(ids, id)
+		ecs_world.put(s.links, e, scenes.SolidLink { a: scenes.entity(s, scenes.handle_of(s, ends[i].a)), b: scenes.entity(s, scenes.handle_of(s, ends[i].b)) })
+		ecs_world.put(s.joints, e, of)
+	}
+	if 2*len(ends)!=len(held) { fail("physics: joints["+str(len(ends))+"]: a and b must name two different bodies") }
+}
+
+fn _add(to: [f32], t: types.Transform) {
+	for x in [t.p.x, t.p.y, t.p.z, t.q.v.x, t.q.v.y, t.q.v.z, t.q.s] { push(to, x) }
+}
+
+// Where both bodies of each joint are, as the file wants to know it.
+fn poses(world: types.World, ends: [Ends]) -> [f32] {
+	let out: [f32] = []
+	for e in ends {
+		_add(out, bodies.body_get_transform(world, e.a))
+		_add(out, bodies.body_get_transform(world, e.b))
+	}
+	return out
+}
+
+fn _frame(j: [f32], at: int) -> types.Transform = types.Transform { p: _vec(j, at), q: types.Quat { v: _vec(j, at+3), s: j[at+6] } }
+
+fn joint_of(j: [f32]) -> scenes.SolidJoint = scenes.SolidJoint { kind: file.joint_names()[int(j[0])], frame_a: _frame(j, 1), frame_b: _frame(j, 8) }
+
+// The joint of these numbers of the file.
+fn join_two(world: types.World, j: [f32], e: Ends) -> types.JointId {
+	let kind = int(j[0])
+	let collides = j[file.COLLIDES]!=0.0
+	let a = _frame(j, 1)
+	let b = _frame(j, 8)
+	let limits = j[file.LIMITS]!=0.0
+	let low = j[file.LIMITS+1]
+	let high = j[file.LIMITS+2]
+	let motor = j[file.MOTOR]!=0.0
+	let spring = j[file.SPRING]!=0.0
+	if kind==file.DISTANCE {
+		var d = joints.default_distance_joint_def()
+		d.base.body_id_a = e.a
+		d.base.body_id_b = e.b
+		d.base.local_frame_a.p = a.p
+		d.base.local_frame_b.p = b.p
+		d.length = j[file.LENGTH]
+		return joints.create_distance_joint(world, d)
+	}
+	if kind==file.HINGE {
+		var d = joints.default_revolute_joint_def()
+		d.base = _placed(d.base, e, a, b, collides)
+		d.enable_limit = limits
+		d.enable_motor = motor
+		if motor {
+			d.motor_speed = j[file.MOTOR+1]
+			d.max_motor_torque = j[file.MOTOR+2]
+		}
+		d.enable_spring = spring
+		if spring {
+			d.hertz = j[file.SPRING+1]
+			d.damping_ratio = j[file.SPRING+2]
+			d.target_angle = j[file.SPRING+3]
+		}
+		if limits {
+			d.lower_angle = low
+			d.upper_angle = high
+		}
+		return joints.create_revolute_joint(world, d)
+	}
+	if kind==file.SLIDER {
+		var d = joints.default_prismatic_joint_def()
+		d.base = _placed(d.base, e, a, b, collides)
+		d.enable_limit = limits
+		d.enable_motor = motor
+		if motor {
+			d.motor_speed = j[file.MOTOR+1]
+			d.max_motor_force = j[file.MOTOR+2]
+		}
+		d.enable_spring = spring
+		if spring {
+			d.hertz = j[file.SPRING+1]
+			d.damping_ratio = j[file.SPRING+2]
+			d.target_translation = j[file.SPRING+3]
+		}
+		if limits {
+			d.lower_translation = low
+			d.upper_translation = high
+		}
+		return joints.create_prismatic_joint(world, d)
+	}
+	if kind==file.BALL_JOINT {
+		var d = joints.default_spherical_joint_def()
+		d.base = _placed(d.base, e, a, b, collides)
+		if j[file.CONE]!=0.0 {
+			d.enable_cone_limit = true
+			d.cone_angle = j[file.CONE+1]
+		}
+		if limits {
+			d.enable_twist_limit = true
+			d.lower_twist_angle = low
+			d.upper_twist_angle = high
+		}
+		if spring {
+			d.enable_spring = true
+			d.hertz = j[file.SPRING+1]
+			d.damping_ratio = j[file.SPRING+2]
+		}
+		return joints.create_spherical_joint(world, d)
+	}
+	var d = joints.default_weld_joint_def()
+	d.base = _placed(d.base, e, a, b, collides)
+	return joints.create_weld_joint(world, d)
+}
+
+fn _placed(base: types.JointDef, e: Ends, a, b: types.Transform, collides: bool) -> types.JointDef {
+	var d = base
+	d.body_id_a = e.a
+	d.body_id_b = e.b
+	d.local_frame_a = a
+	d.local_frame_b = b
+	d.collide_connected = collides
+	return d
+}
+
+// The angle of a hinge, how far a slider is, how long a distance is; 0 for the others.
+fn shown(world: types.World, j: scenes.SolidJoint, a, b: types.BodyId) -> f32 {
+	let at: [f32] = []
+	_add(at, bodies.body_get_transform(world, a))
+	_add(at, bodies.body_get_transform(world, b))
+	_add(at, j.frame_a)
+	_add(at, j.frame_b)
+	return file.shown(find(file.joint_names(), j.kind), at)
+}
