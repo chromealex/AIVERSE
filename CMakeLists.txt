@@ -11199,15 +11199,16 @@ endif()
 # SHATTER demo: stone gate cut by the modeling library, hit at one pillar; frames from the CPU capture backend
 # (examples/destruction/gate_demo.cpp). Needs the modeling library and the headless model frame.
 if(NEMI_BUILD_TOOLS AND NEMI_DESKTOP AND TARGET nemi_modeling AND TARGET nemi_headless_model_frame)
+    include(examples/destruction/fledge/Library.cmake)
     add_executable(nemi_shatter_gate_demo examples/destruction/gate_demo.cpp)
-    target_link_libraries(nemi_shatter_gate_demo PRIVATE nemi_engine nemi_headless_model_frame nemi_modeling)
+    target_link_libraries(nemi_shatter_gate_demo PRIVATE nemi_wreck_fledge nemi_engine nemi_headless_model_frame nemi_modeling)
     if(NEMI_BUILD_TESTS)
         add_test(NAME destruction_demo COMMAND nemi_shatter_gate_demo ${CMAKE_CURRENT_BINARY_DIR}/shatter-demo 60 0 0)
         set_tests_properties(destruction_demo PROPERTIES LABELS "DESTRUCTION")
     endif()
     # First-person shooting at a generated eight-storey building with a car below (examples/destruction/building_demo.cpp).
     add_executable(nemi_shatter_building_demo examples/destruction/building_demo.cpp)
-    target_link_libraries(nemi_shatter_building_demo PRIVATE nemi_engine nemi_headless_model_frame nemi_modeling)
+    target_link_libraries(nemi_shatter_building_demo PRIVATE nemi_wreck_fledge nemi_engine nemi_headless_model_frame nemi_modeling)
     if(NEMI_BUILD_TESTS)
         add_test(NAME destruction_building_demo COMMAND nemi_shatter_building_demo ${CMAKE_CURRENT_BINARY_DIR}/shatter-building 330 0 0)
         set_tests_properties(destruction_building_demo PROPERTIES LABELS "DESTRUCTION")

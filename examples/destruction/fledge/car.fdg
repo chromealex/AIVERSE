@@ -1,0 +1,99 @@
+// The car at the foot of the building: a body in three parts, a cabin, a roof and four wheels; its long side is x
+use math
+
+// Numbers of a solid: low and high corner, colour outside and where it is cut
+const SOLID = 8
+// Numbers of a cut: which solid, the normal, the distance; what is behind it stays
+const CUT = 5
+// Numbers of a part: low and high corner, 1 if it stands on the ground, how much it stands, load units a cubic metre, top of what it keeps
+const PART = 10
+const NAMES = "wheel0\nwheel1\nwheel2\nwheel3\nfront\nmiddle\nrear\ncabin\nroof"
+// Two parts and what their joint bears
+fn bonds() -> [int] { return [0, 4, 900, 2, 4, 900, 1, 6, 900, 3, 6, 900, 4, 5, 700, 5, 6, 700, 5, 7, 500, 4, 7, 300, 6, 7, 300, 7, 8, 300] }
+
+const _PAINT = 0xb81f1a
+const _DARK = 0x1f1f21
+const _GLASS = 0x334252
+const _CHROME = 0xbfbfb8
+const _BARE = 0x807a75
+const _TYRE = 0x333333
+
+fn _box(out: [f64], x, z, x0, y0, z0, x1, y1, z1: f64, outside, cut: int) {
+	for number in [x+x0, y0, z+z0, x+x1, y1, z+z1, f64(outside), f64(cut)] { push(out, number) }
+}
+
+fn _wheel_x(w: int) -> f64 { return w%2==1 ? 1.35 : -1.35 }
+
+fn _wheel_z(w: int) -> f64 { return w/2==1 ? 0.78 : -0.78 }
+
+const _CABIN = 5
+const _WHEELS = 7
+const _RADIUS: f64 = 0.33
+
+fn solids(x, z: f64) -> [f64] {
+	let out: [f64] = []
+	_box(out, x, z, -2.15, 0.32, -0.86, 2.15, 0.86, 0.86, _PAINT, _BARE)
+	_box(out, x, z, -2.22, 0.32, -0.8, -2.15, 0.58, 0.8, _DARK, _DARK)
+	_box(out, x, z, 2.15, 0.32, -0.8, 2.22, 0.58, 0.8, _DARK, _DARK)
+	_box(out, x, z, -2.17, 0.66, -0.74, -2.15, 0.78, -0.46, _CHROME, _CHROME)
+	_box(out, x, z, -2.17, 0.66, 0.46, -2.15, 0.78, 0.74, _CHROME, _CHROME)
+	_box(out, x, z, -1.05, 0.86, -0.78, 1.15, 1.42, 0.78, _GLASS, _DARK)
+	_box(out, x, z, -0.55, 1.36, -0.76, 0.75, 1.44, 0.76, _PAINT, _BARE)
+	for w in 0..4 {
+		let cx = _wheel_x(w)
+		let cz = _wheel_z(w)
+		_box(out, x, z, cx-_RADIUS, 0.0, cz-0.13, cx+_RADIUS, 2.0*_RADIUS, cz+0.13, _DARK, _TYRE)
+	}
+	return out
+}
+
+fn _cut(out: [f64], solid: int, nx, ny, distance: f64) {
+	for number in [f64(solid), nx, ny, 0.0, distance] { push(out, number) }
+}
+
+// The sloped windows of the cabin and the eight corners of the wheels
+fn cuts(x: f64) -> [f64] {
+	let out: [f64] = []
+	_cut(out, _CABIN, -0.56, 0.5, -0.56*(x-1.05)+0.5*1.0)
+	_cut(out, _CABIN, 0.56, 0.7, 0.56*(x+1.15)+0.7*1.02)
+	for w in 0..4 {
+		let cx = x+_wheel_x(w)
+		for q in 0..4 {
+			let nx: f64 = q%2==1 ? 1.0 : -1.0
+			let ny: f64 = q/2==1 ? 1.0 : -1.0
+			_cut(out, _WHEELS+w, nx, ny, nx*cx+ny*_RADIUS+_RADIUS*math.sqrt(2.0))
+		}
+	}
+	return out
+}
+
+// `sx`, `sy`, `sz`: its size against the one above
+fn parts(x, z, sx, sy, sz: f64) -> [f64] {
+	let out: [f64] = []
+	for w in 0..4 {
+		let cx = _wheel_x(w)
+		let cz = _wheel_z(w)
+		_part(out, x, z, sx, sy, sz, cx-0.34, 0.0, cz-0.14, cx+0.34, 0.32, cz+0.14, true, 600.0, 30.0, 0.7)
+	}
+	_part(out, x, z, sx, sy, sz, -2.3, 0.32, -0.9, -0.75, 0.86, 0.9, false, 260.0, 30.0, 0.86)
+	_part(out, x, z, sx, sy, sz, -0.75, 0.32, -0.9, 0.75, 0.86, 0.9, false, 260.0, 30.0, 0.86)
+	_part(out, x, z, sx, sy, sz, 0.75, 0.32, -0.9, 2.3, 0.86, 0.9, false, 260.0, 30.0, 0.86)
+	_part(out, x, z, sx, sy, sz, -1.1, 0.86, -0.9, 1.2, 1.36, 0.9, false, 140.0, 20.0, 1.36)
+	_part(out, x, z, sx, sy, sz, -1.1, 1.36, -0.9, 1.2, 1.5, 0.9, false, 120.0, 30.0, 1.5)
+	return out
+}
+
+fn _part(out: [f64], x, z, sx, sy, sz, x0, y0, z0, x1, y1, z1: f64, stands: bool, health, density, keeps: f64) {
+	for number in [
+		x+(x+x0-x)*sx,
+		y0*sy,
+		z+(z+z0-z)*sz,
+		x+(x+x1-x)*sx,
+		y1*sy,
+		z+(z+z1-z)*sz,
+		stands ? 1.0 : 0.0,
+		health,
+		density,
+		keeps*sy,
+	] { push(out, number) }
+}

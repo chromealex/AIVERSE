@@ -88,6 +88,7 @@ apps/editor/fledge/generated/* -merge
 games/bunker-wars/fledge/generated/* -merge
 demos/anatomy-fps-spas/fledge/generated/* -merge
 demos/shared/fledge/generated/* -merge
+examples/destruction/fledge/generated/* -merge
 engine/fledge/scripts/generated/* -merge
 engine/gfx/fledge/generated/* -merge
 engine/ui/fledge/generated/* -merge
