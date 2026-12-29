@@ -1815,7 +1815,7 @@ int StudioSession::selectedEntityIndex() const {
 namespace {
 // What the Build window asks and shows is in apps/editor/fledge/build_window.fdg.
 Json buildWindow(const char* what,const Json& with) {
-    return Json::parse(fledge::editorOpStep("build_window",what,with.dump(-1),"{}",{}));
+    return fledge::editorStep("build_window",what,with);
 }
 Json opResult(editor::Workspace& ws,const char* name,const Json& params) {
     auto result=ws.call(name,params);

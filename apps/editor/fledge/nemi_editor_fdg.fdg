@@ -8,6 +8,7 @@ use app_icons
 use launch_screens as launch
 use asset_links as links
 use asset_moves as moves
+use asset_repairs
 use asset_settings as imports
 use atlas
 use atlas_rules
@@ -22,6 +23,7 @@ use build_settings as asks
 use build_window
 use cell_rows
 use cells as layers
+use building_requests
 use cloud_ops
 use curve_ops
 use file_types
@@ -55,6 +57,8 @@ use old_names
 use project_steps as project
 use relief
 use replays
+use inspector_edits
+use material_rules
 use replay_presets
 use resource_repair as repair
 use studio_plugins
@@ -66,6 +70,7 @@ use ui_icons
 use ui_ops
 use ui_sheet
 use ui_tiles
+use zone_edits
 use wizard_content
 use wizard_kit
 use wizard_meta
@@ -850,7 +855,25 @@ fn _doc(texts: [u8], spots: [int]) -> game_rows.Doc = game_rows.Doc { text: text
 }
 
 @export(nemi_editor_fdg_links_reached) fn links_reached(document, path: [str], start: str, folder, back: bool, most: int) -> [int] {
-	return links.reached(document, path, start, folder, back, most)
+	return links.reached(links.graph(document, path), start, folder, back, most)
+}
+
+@export(nemi_editor_fdg_links_repairs) fn links_repairs(kind: [int], document, path, link, held, slot, from, to: [str], folder: [int], retained: [str]) -> [str]! {
+	return asset_repairs.plan(links.Links { kind, document, path, link }, held, slot, links.Moves { from, to, folder }, retained)
+}
+
+// `texts` and `spots` are JsonRows of C++.
+@export(nemi_editor_fdg_links_materials) fn links_materials(texts: [u8], spots: [int]) -> [str] {
+	return asset_repairs.named_files(_doc(texts, spots))
+}
+
+@export(nemi_editor_fdg_links_relinked) fn links_relinked(texts: [u8], spots: [int], from, to: [str], folder: [int]) -> [str] {
+	return asset_repairs.relinked(_doc(texts, spots), links.Moves { from, to, folder })
+}
+
+@export(nemi_editor_fdg_links_page) fn links_page(document, path, link, owner, field, guid: [str], writable: [int], start: str, folder: bool, depth: int, direction: str, from, count: int, seen, coverage: str) -> str! {
+	let wish = asset_repairs.Wish { start, folder, depth, direction, from, count, seen }
+	return asset_repairs.page(links.Links { kind: [], document, path, link }, asset_repairs.Owners { owner, field, guid, writable }, wish, coverage)
 }
 
 // ---- recorded replays of effects, see Replays.h
@@ -1509,9 +1532,13 @@ fn _ops(group: str) -> [ops.Op] {
 		"port" => port_ops.table()
 		"project" => project_ops.table()
 		"build_window" => build_window.table()
+		"inspector_edits" => inspector_edits.table()
+		"material_rules" => material_rules.table()
+		"asset_repairs" => asset_repairs.table()
 		"replay_presets" => replay_presets.table()
 		"studio_plugins" => studio_plugins.table()
 		"ui" => ui_ops.table()
+		"zone_edits" => zone_edits.table()
 		_ => []
 	}
 }
@@ -1528,12 +1555,44 @@ fn _ops(group: str) -> [ops.Op] {
 	return out
 }
 
-// The step that a host makes for an operation, as JSON; `params` and `around` are JSON objects.
-@export(nemi_editor_fdg_op_step) fn op_step(group, name, params, around: str, file: [u8]) -> str! {
-	for op in _ops(group) {
+// The step that a host makes for an operation. Its parameters and, from the row `second`, what it needs of the project come as rows, see
+// _spots. The step is in `rows` after the number of all, as JsonRows::read wants it; what does not fit there is only counted. Its texts are
+// the result.
+@export(nemi_editor_fdg_op_step) fn op_step(group, name: str, texts: [u8], spots: [int], second: int, file: [u8], rows: [int]) -> [str]! {
+	return _step(_ops(group), name, texts, spots, second, file, rows)
+}
+
+// The same for buildings and bridges of Studio (building_requests.fdg).
+@export(nemi_editor_fdg_building_step) fn building_step(name: str, texts: [u8], spots: [int], second: int, rows: [int]) -> [str]! {
+	return _step(building_requests.table(), name, texts, spots, second, [], rows)
+}
+
+fn _step(table: [ops.Op], name: str, texts: [u8], spots: [int], second: int, file: [u8], rows: [int]) -> [str]! {
+	for op in table {
 		if op.name==name {
-			return data.write(op.run(ops.Ask { params: data.parse(params)?, file: file, around: data.parse(around)? })?)
+			let all = _spots(spots)
+			let step = op.run(ops.Ask { params: data.tree(texts, texts, all, 0), file: file, around: data.tree(texts, texts, all, second) })?
+			let said: [str] = []
+			rows[0] = _tell(step, rows, said, 1)
+			return said
 		}
 	}
 	fail("unknown operation '"+name+"'")
+}
+
+fn _tell(x: data.Node, rows: [int], said: [str], from: int) -> int {
+	if from+2<=len(rows) {
+		rows[from] = x.kind
+		rows[from+1] = len(x.items)
+	}
+	if x.kind<data.LIST {
+		if x.kind!=data.NOTHING { push(said, x.text) }
+		return from+2
+	}
+	var at = from+2
+	for i in 0..len(x.items) {
+		if x.kind==data.OBJECT { push(said, x.names[i]) }
+		at = _tell(x.items[i], rows, said, at)
+	}
+	return at
 }

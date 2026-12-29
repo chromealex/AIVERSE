@@ -10,6 +10,10 @@
 #include <utility>
 #include <vector>
 
+namespace nemi {
+class Json;
+}
+
 namespace nemi::fledge {
 
 enum class LinkKind : int32_t { Gltf, Obj, Dae, Other }; // Other: no resource of a model
@@ -40,6 +44,19 @@ struct BrokenLink {
 // leads to the same file is left out.
 std::vector<BrokenLink> brokenLinks(std::span<const AssetLink> links, std::span<const FileMove> moves, std::span<const int32_t> free,
                                     std::span<const FileMove> usual, bool alone);
+
+// What stands around a link: the text file that has it (an MTL file, or the document itself) and the place in it.
+struct LinkPlace {
+    std::string_view file, slot;
+};
+struct LinkRepair {
+    std::string file, slot, was, now; // without a slot: nothing in the file changes
+    bool model = false;               // a glTF file
+};
+// The changes that keep all links when files move. Files in `retained` have a text from before that comes back: their links are
+// written again when they move.
+std::vector<LinkRepair> linkRepairs(std::span<const AssetLink> links, std::span<const LinkPlace> places, std::span<const FileMove> moves,
+                                    std::span<const std::string> retained);
 
 struct ModelLink {
     std::string field, name, path; // `path` as linkedPath gives it
@@ -85,5 +102,29 @@ struct ReachedLink {
 };
 // The links that lead on from a file or a folder over at most `most` files, the nearest first. `back`: against the links.
 std::vector<ReachedLink> reachedLinks(std::span<const AssetLink> links, std::string_view start, bool folder, bool back, int most);
+
+struct NamedFile {
+    std::string owner, field, path; // a material or a type, and the place in it; a material that is a path itself has no field
+    bool writable = false;          // of a material
+};
+// The files that a library of materials and the types of a game name.
+std::vector<NamedFile> namedFiles(const Json& materials, const Json& types);
+
+// Gives the materials the new paths of files that move; the number of them.
+size_t relinkMaterials(Json& materials, std::span<const FileMove> moves);
+
+struct LinkOwner {
+    std::string_view owner, field, guid;
+    bool writable = false;
+};
+struct LinkPage {
+    std::string_view start; // a file or a folder, without "content/"
+    bool folder = false;
+    int depth = 0;                    // 0: only what names it or what it names
+    std::string_view direction, seen; // all, incoming or outgoing; the token of the page before
+    int from = 0, count = 0;
+};
+// The rows of the list that shows what hangs together, as JSON. `coverage` is JSON that goes with them.
+std::string linkPage(std::span<const AssetLink> links, std::span<const LinkOwner> owners, const LinkPage& page, std::string_view coverage);
 
 } // namespace nemi::fledge

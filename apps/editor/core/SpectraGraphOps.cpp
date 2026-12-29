@@ -216,7 +216,7 @@ fs::path replayDirectory(const Workspace& ws,bool create) {
 }
 // What a preset may say, plans for moved files and the form for other projects are in apps/editor/fledge/replay_presets.fdg.
 Json replayStep(const char* what,const Json& with) {
-    return Json::parse(fledge::editorOpStep("replay_presets",what,with.dump(-1),"{}",{}));
+    return fledge::editorStep("replay_presets",what,with);
 }
 Json replayQuestion(const Workspace& ws,const char* key,const Json& value) {
     Json out=Json::object();
