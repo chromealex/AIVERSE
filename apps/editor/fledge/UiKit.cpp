@@ -33,14 +33,30 @@ std::vector<uint8_t> uiControl(const UiPalette& palette, std::string_view name, 
     return copiedAs<uint8_t>(nemi_editor_fdg_ui_control(value(palette), given(name), w, h, scale));
 }
 
-std::vector<std::string> uiResources() {
+std::string uiDesignWords(const UiPalette& palette) {
     const EditorMemory memory;
-    return texts(nemi_editor_fdg_ui_resources());
+    return text(nemi_editor_fdg_ui_design_words(value(palette)));
 }
 
-std::vector<uint8_t> uiResource(const UiPalette& palette, int resource, int scale) {
+UiSheetWords uiSheetWords(bool expanded, int scale) {
     const EditorMemory memory;
-    return copiedAs<uint8_t>(nemi_editor_fdg_ui_resource(value(palette), resource, scale));
+    auto words = texts(nemi_editor_fdg_ui_sheet_words(expanded, scale));
+    return {std::move(words[0]), std::move(words[1])};
+}
+
+std::vector<uint8_t> uiSheet(const UiPalette& palette, bool expanded, int scale) {
+    std::vector<uint8_t> px(size_t(kUiSheetWidth * scale) * size_t(uiSheetHeight(expanded) * scale) * 4);
+    bool more = true;
+    for (int i = 0; more; ++i) {
+        const EditorMemory memory;
+        more = nemi_editor_fdg_ui_sheet_draw(items(std::span(px)), value(palette), expanded, scale, i);
+    }
+    return px;
+}
+
+std::vector<uint8_t> uiPainted(Pixels art, std::string_view name, bool resource, int w, int h, int scale, bool cool, Paint accent) {
+    const EditorMemory memory;
+    return copiedAs<uint8_t>(nemi_editor_fdg_ui_painted(items(art.px), art.w, art.h, given(name), resource, w, h, scale, cool, value(accent)));
 }
 
 std::vector<uint8_t> uiSign(std::string_view name, Paint paint) {
@@ -66,11 +82,6 @@ std::vector<UiPicture> cutUiSheet(Pixels sheet, int rows, int columns) {
         at += size;
     }
     return out;
-}
-
-void shadeUiPicture(Canvas to, std::string_view name, bool cool, bool resource, Paint accent) {
-    const EditorMemory memory;
-    nemi_editor_fdg_ui_shade(items(to.px), to.w, to.h, given(name), cool, resource, value(accent));
 }
 
 void showUiState(std::span<uint8_t> px, std::string_view state) {

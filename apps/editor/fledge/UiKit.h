@@ -9,15 +9,10 @@ struct JsonRows;
 
 namespace nemi::fledge {
 
-// Of UiPalette::contour, surface and ornament; the same order as in ui_tiles.fdg.
-inline constexpr const char* kUiContours[] = {"round", "bevel", "slant", "notch", "capsule"};
-inline constexpr const char* kUiSurfaces[] = {"satin", "glass", "metal", "outline", "flat"};
-inline constexpr const char* kUiOrnaments[] = {"none", "studs", "stars", "wings", "stripes", "inlay"};
-
 struct UiPalette {
     Paint accent, trim, base, rim;
     int32_t finish;
-    int32_t contour, surface, ornament;
+    int32_t contour, surface, ornament; // numbers of ui_tiles.fdg
     int32_t radius, stroke, lift, relief;
     int32_t rays, crown;
     int32_t pixel; // 1: drawn in large pixels
@@ -27,8 +22,7 @@ UiPalette uiPalette(std::string_view style); // modern, flat, candy, pixel, reli
 UiPalette uiDesign(uint32_t seed);
 
 std::vector<uint8_t> uiControl(const UiPalette& palette, std::string_view name, int w, int h, int scale);
-std::vector<std::string> uiResources();
-std::vector<uint8_t> uiResource(const UiPalette& palette, int resource, int scale); // 64 by 64 points
+std::string uiDesignWords(const UiPalette& palette); // a JSON document
 std::vector<uint8_t> uiSign(std::string_view name, Paint paint);                    // 128 by 128 pixels
 
 struct UiPicture {
@@ -37,8 +31,17 @@ struct UiPicture {
 };
 std::vector<UiPicture> cutUiSheet(Pixels sheet, int rows, int columns);
 
-// `cool`: the light on a resource is blue, else red.
-void shadeUiPicture(Canvas to, std::string_view name, bool cool, bool resource, Paint accent);
+// The sheet of a whole kit. `sprites`: the rectangle of each, as a JSON object; first the controls, then the resources, which have no border.
+struct UiSheetWords {
+    std::string styles, sprites;
+};
+inline constexpr int kUiSheetWidth = 640, kUiSheetControls = 9;
+inline int uiSheetHeight(bool expanded) { return expanded ? 480 : 224; }
+UiSheetWords uiSheetWords(bool expanded, int scale);
+std::vector<uint8_t> uiSheet(const UiPalette& palette, bool expanded, int scale);
+
+// A control or a resource made of its artwork. `cool`: the light on a resource is blue, else red.
+std::vector<uint8_t> uiPainted(Pixels art, std::string_view name, bool resource, int w, int h, int scale, bool cool, Paint accent);
 void showUiState(std::span<uint8_t> px, std::string_view state); // normal, hover, pressed, disabled
 
 struct UiDyes {

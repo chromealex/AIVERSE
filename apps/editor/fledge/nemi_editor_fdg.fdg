@@ -46,6 +46,7 @@ use surface_proxy as proxy
 use ui_art
 use ui_controls
 use ui_icons
+use ui_sheet
 use ui_tiles
 use wizard_content
 use wizard_kit
@@ -265,14 +266,24 @@ fn _sheets(d: game_rows.Doc) -> [str] = map(atlas_rules.sheets(d), s => $"{s.wid
 	return ui_tiles.finished(t, scale)
 }
 
-@export(nemi_editor_fdg_ui_resources) fn ui_resources() -> [str] {
-	return ui_icons.names()
+@export(nemi_editor_fdg_ui_design_words) fn ui_design_words(p: ui_tiles.Palette) -> str {
+	return ui_sheet.design(p)
 }
 
-@export(nemi_editor_fdg_ui_resource) fn ui_resource(p: ui_tiles.Palette, resource, scale: int) -> [u8] {
-	let t = ui_tiles.tile(p, 64, 64, scale)
-	ui_icons.draw(t, resource)
-	return ui_tiles.finished(t, scale)
+// Its styles, then the rectangles of its sprites.
+@export(nemi_editor_fdg_ui_sheet_words) fn ui_sheet_words(expanded: bool, scale: int) -> [str] {
+	return [ui_sheet.styles(expanded, scale), ui_sheet.sprites(expanded, scale)]
+}
+
+// `px`: 640 points wide, without colours. One place in a call: the memory of the last one serves the next. Returns if there are more.
+@export(nemi_editor_fdg_ui_sheet_draw) fn ui_sheet_draw(px: [u8], p: ui_tiles.Palette, expanded: bool, scale, i: int) -> bool {
+	let all = ui_sheet.places(expanded)
+	ui_sheet.draw(pictures.Picture { w: ui_sheet.WIDTH*scale, h: ui_sheet.height(expanded)*scale, px: px }, p, all[i], scale)
+	return i+1<len(all)
+}
+
+@export(nemi_editor_fdg_ui_painted) fn ui_painted(art: [u8], art_w, art_h: int, name: str, resource: bool, w, h, scale: int, cool: bool, accent: pictures.Color) -> [u8] {
+	return ui_sheet.painted(pictures.Picture { w: art_w, h: art_h, px: art }, name, resource, w, h, scale, cool, accent)
 }
 
 @export(nemi_editor_fdg_ui_sign) fn ui_sign(name: str, c: pictures.Color) -> [u8]! {
@@ -281,10 +292,6 @@ fn _sheets(d: game_rows.Doc) -> [str] = map(atlas_rules.sheets(d), s => $"{s.wid
 
 @export(nemi_editor_fdg_ui_cut) fn ui_cut(sheet: [u8], w, h, rows, columns: int) -> [u8]! {
 	return ui_art.cut(pictures.Picture { w: w, h: h, px: sheet }, rows, columns)
-}
-
-@export(nemi_editor_fdg_ui_shade) fn ui_shade(px: [u8], w, h: int, name: str, cool, resource: bool, accent: pictures.Color) {
-	ui_art.shade(pictures.Picture { w: w, h: h, px: px }, name, cool, resource, accent)
 }
 
 @export(nemi_editor_fdg_ui_state) fn ui_state(px: [u8], name: str) {

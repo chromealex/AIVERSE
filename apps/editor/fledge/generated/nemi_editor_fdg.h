@@ -713,14 +713,16 @@ Palette nemi_editor_fdg_ui_design(int64_t seed);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_u8 nemi_editor_fdg_ui_control(Palette p, fl_str name, int32_t w, int32_t h, int32_t scale);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
-fl_arr_str nemi_editor_fdg_ui_resources(void);
+fl_str nemi_editor_fdg_ui_design_words(Palette p);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
-fl_arr_u8 nemi_editor_fdg_ui_resource(Palette p, int32_t resource, int32_t scale);
+fl_arr_str nemi_editor_fdg_ui_sheet_words(bool expanded, int32_t scale);
+bool nemi_editor_fdg_ui_sheet_draw(fl_arr_u8 px, Palette p, bool expanded, int32_t scale, int32_t i);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_ui_painted(fl_arr_u8 art, int32_t art_w, int32_t art_h, fl_str name, bool resource, int32_t w, int32_t h, int32_t scale, bool cool, Color accent);
 /* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 int32_t nemi_editor_fdg_ui_sign(fl_str name, Color c, fl_arr_u8 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
 /* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 int32_t nemi_editor_fdg_ui_cut(fl_arr_u8 sheet, int32_t w, int32_t h, int32_t rows, int32_t columns, fl_arr_u8 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
-void nemi_editor_fdg_ui_shade(fl_arr_u8 px, int32_t w, int32_t h, fl_str name, bool cool, bool resource, Color accent);
 void nemi_editor_fdg_ui_state(fl_arr_u8 px, fl_str name);
 void nemi_editor_fdg_ui_dye(fl_arr_u8 px, int32_t w, int32_t h, Dyes dyes);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */

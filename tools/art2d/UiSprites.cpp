@@ -31,25 +31,6 @@ Palette look(const std::string& style) {
     }
 }
 
-Json describe(const Palette& p) {
-    Json data = Json::object();
-    data.set("contour",Json::string(fledge::kUiContours[p.contour]));
-    data.set("surface",Json::string(fledge::kUiSurfaces[p.surface]));
-    data.set("ornament",Json::string(fledge::kUiOrnaments[p.ornament]));
-    data.set("radius",Json::number(int64_t(p.radius)));
-    data.set("stroke",Json::number(int64_t(p.stroke)));
-    data.set("lift",Json::number(int64_t(p.lift)));
-    data.set("relief",Json::number(int64_t(p.relief)));
-    data.set("rays",Json::number(int64_t(p.rays)));
-    data.set("crown",Json::number(int64_t(p.crown)));
-    data.set("pixel",Json::fromBool(p.pixel != 0));
-    data.set("trim",Json::string(splash::colorHex(color(p.trim))));
-    data.set("base",Json::string(splash::colorHex(color(p.base))));
-    data.set("rim",Json::string(splash::colorHex(color(p.rim))));
-    return data;
-}
-
-constexpr int columns = 10;
 } // namespace
 
 // GPU-TWIN: exempt — bounded offline authoring of a fixed sprite set, never a runtime pass.
@@ -69,9 +50,6 @@ UiSheet bakeUiSprites(const UiRecipe& recipe) {
     const int s = recipe.scale;
     if (s != 1 && s != 2) throw std::invalid_argument("Scale must be 1 or 2");
     UiSheet sheet;
-    const auto resources = fledge::uiResources();
-    const int count = recipe.expanded ? int(resources.size()) : columns;
-    const int height = 160 + 64*(count/columns);
     auto number = [](int v){ return Json::number(int64_t(v)); };
     sheet.manifest = Json::object();
     sheet.manifest.set("version",number(1));
@@ -79,7 +57,7 @@ UiSheet bakeUiSprites(const UiRecipe& recipe) {
     if (automatic) {
         sheet.manifest.set("seed",Json::number(int64_t(seed)));
         if (painted) sheet.manifest.set("variant",number(variant));
-        else sheet.manifest.set("design",describe(p));
+        else sheet.manifest.set("design",Json::parse(fledge::uiDesignWords(p)));
     }
     sheet.manifest.set("accent",Json::string(splash::colorHex(accent)));
     sheet.manifest.set("scale",number(s));
@@ -94,53 +72,20 @@ UiSheet bakeUiSprites(const UiRecipe& recipe) {
         controls::compose(sheet,inputs,recipe.component,s);
         return sheet;
     }
-    sheet.image = branding::makeImage(640*s,height*s);
-    Json sprites = Json::object();
-    std::string rules;
-    sheet.rcss = "@spritesheet kit {\n  src: sprites.png;\n  resolution: " + std::to_string(s) + "x;\n";
-    auto add = [&](std::string name, int x, int y, int w, int h, int border, int resource=-1) {
-        if (painted) {
-            auto sprite = paint::sprite(name,resource,w,h,s,variant,accent);
-            branding::blit(sheet.image,sprite,x*s,y*s);
-        } else {
-            auto px = border ? fledge::uiControl(p,name,w,h,s) : fledge::uiResource(p,resource,s);
-            branding::blit(sheet.image,picture(std::move(px),w*s,h*s),x*s,y*s);
+    auto words = fledge::uiSheetWords(recipe.expanded,s);
+    sheet.rcss = std::move(words.styles);
+    Json sprites = Json::parse(words.sprites);
+    const int width = fledge::kUiSheetWidth, height = fledge::uiSheetHeight(recipe.expanded);
+    if (painted) {
+        sheet.image = branding::makeImage(width*s,height*s);
+        int resource = -fledge::kUiSheetControls;
+        for (const auto& [id,at] : sprites.members()) {
+            auto sprite = paint::sprite(id.substr(4),std::max(resource++,-1),at.getInt("width")/s,at.getInt("height")/s,s,variant,accent);
+            branding::blit(sheet.image,sprite,at.getInt("x"),at.getInt("y"));
         }
-        const std::string id = "kit-" + name;
-        auto rect = [&](std::string key, int inset) {
-            sheet.rcss += "  " + key + ":";
-            for (int value : {x+inset,y+inset,w-2*inset,h-2*inset})
-                sheet.rcss += " " + std::to_string(value*s) + "px";
-            sheet.rcss += ";\n";
-        };
-        rect(id,0);
-        if (border) rect(id+"-inner",border);
-        std::string selector = "." + id;
-        if (name=="hover") selector += ", .kit-button:hover";
-        if (name=="pressed") selector += ", .kit-button:active";
-        if (name=="disabled") selector += ", .kit-button:disabled";
-        rules += selector + " { decorator: " + (border ? "ninepatch("+id+", "+id+"-inner)" : "image("+id+" contain)") + "; }\n";
-        Json entry = Json::object();
-        entry.set("x",number(x*s));
-        entry.set("y",number(y*s));
-        entry.set("width",number(w*s));
-        entry.set("height",number(h*s));
-        entry.set("border",number(border*s));
-        sprites.set(id,std::move(entry));
-    };
-    int x = 0;
-    for (auto name : {"button","hover","pressed","disabled"}) {
-        add(name,x,0,160,64,26);
-        x += 160;
+    } else {
+        sheet.image = picture(fledge::uiSheet(p,recipe.expanded,s),width*s,height*s);
     }
-    add("panel",0,64,160,96,26);
-    add("slot",160,72,80,80,26);
-    add("selected",240,72,80,80,26);
-    add("track",320,64,320,48,22);
-    add("fill",320,112,320,48,22);
-    for (int i=0; i<count; ++i)
-        add(resources[i],(i%columns)*64,160+(i/columns)*64,64,64,0,i);
-    sheet.rcss += "}\n\n" + rules;
     if (recipe.expanded) sheet.manifest.set("expanded",Json::fromBool(true));
     sheet.manifest.set("sprites",std::move(sprites));
     return sheet;

@@ -44,13 +44,22 @@ int main() {
         showUiState(px, state);
         add(px.data(), px.size());
     }
-    for (const char* name : {"button", "hover", "pressed", "disabled", "selected", "panel", "track"}) {
-        auto px = colours(160, 64);
-        shadeUiPicture({px, 160, 64}, name, false, false, blue);
-        shadeUiPicture({px, 160, 64}, name, true, true, gold);
-        add(px.data(), px.size());
+    for (const char* name : {"button", "hover", "pressed", "disabled", "selected", "panel", "track", "fill"}) {
+        const auto art = colours(200, 90);
+        for (const bool resource : {false, true}) {
+            const auto px = uiPainted({art, 200, 90}, name, resource, 160, 64, 1 + resource, resource, resource ? gold : blue);
+            add(px.data(), px.size());
+        }
     }
-    bool good = hash == 0x55946c88u;
+    for (const bool expanded : {false, true})
+        for (const int scale : {1, 2}) {
+            const auto words = uiSheetWords(expanded, scale);
+            add(words.styles.data(), words.styles.size());
+            add(words.sprites.data(), words.sprites.size());
+        }
+    const std::string design = uiDesignWords(uiDesign(7));
+    add(design.data(), design.size());
+    bool good = hash == 0x25d84e90u;
     if (!good) std::printf("the kits differ: %08x\n", hash);
 
     hash = 2166136261u;
@@ -72,7 +81,7 @@ int main() {
     std::printf("components of %zu parts: %08x\n", parts, hash);
     if (hash != 0xfaf87110u) good = false;
 
-    if (uiResources().size() != 50 || uiSign("tick", red).size() != 128 * 128 * 4) good = false;
+    if (uiSheet(uiPalette("flat"), true, 1).size() != 640 * 480 * 4 || uiSign("tick", red).size() != 128 * 128 * 4) good = false;
     try {
         uiPalette("no such look");
         good = false;
