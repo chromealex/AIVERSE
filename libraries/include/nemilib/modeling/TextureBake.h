@@ -14,7 +14,7 @@
 // a neighbouring triangle under float contraction; see GpuTextureBake.h for the stated bounds.
 #pragma once
 #include "MeshOps.h"
-#include "engine/fledge/MeshField.h"
+#include "engine/bake/fledge/MeshField.h"
 #include <array>
 #include <cmath>
 #include <cstdint>

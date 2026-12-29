@@ -16,7 +16,7 @@
 // baking thread owns (offline / headless), not one a renderer is drawing with.
 #pragma once
 #include "BakerInternal.h"
-#include "engine/fledge/MeshField.h"
+#include "engine/bake/fledge/MeshField.h"
 #include "engine/compute/shaders/generated/light_baker.h"
 #include "engine/spatial/GpuComputeKernel.h"
 #include <cstring>

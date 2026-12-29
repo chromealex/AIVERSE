@@ -1,5 +1,5 @@
 // The volume of distances to a mesh on the GPU (Vulkan / GLES 3.1 / Metal): the kernel engine/compute/shaders/mesh_distance.fdg with
-// the rows of engine/fledge/MeshField.h.
+// the rows of engine/bake/fledge/MeshField.h.
 // GPU-TWIN: exempt — baked output, not sim state; tolerance-verified. The CPU measures in f64 and tells the side by counting crossings;
 // GPUs have no portable f64, so the kernel measures in f32 and takes the side from the normal of the nearest face, edge or corner. Each
 // value is within 2e-6 of the side of the volume (tests/fledge/kernels/distances.fdg, compute_gpu_* "bake").
@@ -8,7 +8,7 @@
 // records one pass in the current frame; finish() turns what was read back into a MeshField.
 #pragma once
 #include "engine/compute/shaders/generated/mesh_distance.h"
-#include "engine/fledge/MeshField.h"
+#include "engine/bake/fledge/MeshField.h"
 #include "engine/spatial/GpuComputeKernel.h"
 #include <algorithm>
 #include <cmath>

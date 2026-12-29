@@ -307,7 +307,7 @@ same values.
 
 ## Offline mesh SDF bake
 
-`engine/bake/GpuMeshDistanceGrid.h`, GPU path of `bakeMeshField` (`engine/fledge/MeshField.h`, used by
+`engine/bake/GpuMeshDistanceGrid.h`, GPU path of `bakeMeshField` (`engine/bake/fledge/MeshField.h`, used by
 the SpectraFX static SDF baker and the `bakeSdf` graph action).
 
 - `GPU-TWIN: exempt — baked output, not sim state; tolerance-verified`. The CPU bake measures distance in double and

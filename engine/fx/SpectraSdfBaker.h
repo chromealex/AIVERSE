@@ -1,6 +1,6 @@
 // Reuse the model loader / mesh extraction already used by SpectraFX.
 #pragma once
-#include "engine/fledge/MeshField.h"
+#include "engine/bake/fledge/MeshField.h"
 #include "engine/fx/FxModelMesh.h"
 #include "engine/fx/SpectraStaticSdfVolume.h"
 #include "engine/data/Json.h"

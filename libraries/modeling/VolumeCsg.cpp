@@ -1,6 +1,6 @@
 #include <nemilib/modeling/Modeling.h>
 #include <nemilib/modeling/SdfField.h>
-#include "engine/fledge/MeshField.h"
+#include "engine/bake/fledge/MeshField.h"
 #include "engine/world/TerraWeaveCavernsMesh.h"
 #include <array>
 #include <cmath>

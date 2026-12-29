@@ -1,7 +1,7 @@
 // SpectraFX graph-v1 host routing: conservative GPU subset or lossless CPU.
 // No FPS/RTS imports, RHI mock or real device required for these checks.
 #include "engine/fx/SpectraGraphRuntime.h"
-#include "engine/fledge/MeshField.h"
+#include "engine/bake/fledge/MeshField.h"
 #include "engine/fx/SpectraSdfBinary.h"
 #include "engine/fx/SpectraVolumeGraph.h"
 #include "engine/fx/ParticleSystem.h"

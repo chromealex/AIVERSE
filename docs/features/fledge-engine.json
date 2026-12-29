@@ -1586,7 +1586,7 @@
     "engine/fledge/quadtree.fdg",
     "engine/fledge/turned_boxes.fdg",
     "engine/fledge/static_boxes.fdg",
-    "engine/fledge/StaticBoxes.cpp",
+    "engine/physics/fledge/StaticBoxes.cpp",
     "tests/fledge/modules/quadtree_test.fdg",
     "engine/fledge/relaunch.fdg",
     "engine/fledge/patch_payloads.fdg",
