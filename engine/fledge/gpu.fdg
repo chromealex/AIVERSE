@@ -22,6 +22,7 @@ extern fn bits(x: f32) -> long = "nemi_gpu_bits" // of a float, for a row or for
 extern fn number(bits: long) -> f32 = "nemi_gpu_float"
 extern fn address(p: ptr) -> long = "nemi_gpu_address"
 extern fn nothing() -> ptr = "nemi_gpu_none"
+extern fn pointer(address: long) -> ptr = "nemi_gpu_pointer"
 
 // The order is that of the enum in engine/compute/fledge/DeviceDoor.cpp.
 const CREATE_BUFFER = 0
