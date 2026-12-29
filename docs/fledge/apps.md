@@ -592,3 +592,9 @@ through tick 5000 against the same fixed checksums after each change.
 
 Verify the numeric mode selection on a planet height edit using the
 station relocation check from world_processes_gamecore_native_test.
+
+On 64-bit macOS use the fixed-mode diagnostic
+`python3 tools/fledge/run.py tests/fledge/profiles/lab_memory.fdg "$PWD"`
+to sample peak memory growth over 5000 Lua Lab ticks. Confirm the
+checksum before comparing runs. Keep the profile outside the module
+suite because it samples the host process.
