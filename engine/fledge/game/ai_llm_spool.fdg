@@ -1,0 +1,251 @@
+// BehaviorLlmSpoolTransport.h. Single host thread and a fresh directory
+// under an existing, trusted private parent. Never called by the simulation.
+// GPU-TWIN and SIMD exempt for bounded host file IO and session lifecycle.
+use c
+use encoding
+use fs
+use game/ai_llm_bridge as bridge
+use game/ai_llm_host as host
+use game/pools
+use time
+
+const SUPPORTED = target.os=="macos"&&target.arch=="arm64"||
+	target.os=="linux"&&(target.arch=="arm64"||target.arch=="x86_64")
+
+struct Pending { name: str, folder: int, deadline: long, job: host.Job }
+struct Spool {
+	path, parent_path, name: str
+	parent, root, capacity: int
+	timeout: long
+	next: u64
+	jobs: [Pending]
+}
+
+if target.os=="macos"&&target.arch=="arm64"||target.os=="linux"&&(target.arch=="arm64"||target.arch=="x86_64") {
+	// openat is only used for reading. Never pass an optional mode argument
+	// through the FFI. mkstemp creates the sole writable file exclusively.
+	extern fn _open_at(dir: int, name: str, flags: int) -> int = "openat"
+	extern fn _close(fd: int) -> int = "close"
+	extern fn _read(fd: int, bytes: [u8], size: u64) -> long = "read"
+	extern fn _write(fd: int, bytes: [u8], size: u64) -> long = "write"
+	extern fn _temp(name: [u8]) -> int = "mkstemp"
+	extern fn _user() -> u32 = "geteuid"
+	extern fn _stat(fd: int, out: [long]) -> int = "fstat"
+	extern fn _at(dir: int, name: str, out: [long], flags: int) -> int = "fstatat"
+	extern fn _link(dir: int, name: str, dest: int, ready: str, flags: int) -> int = "linkat"
+	extern fn _unlink(dir: int, name: str, flags: int) -> int = "unlinkat"
+	if target.os=="macos" {
+		extern fn _mkdir(dir: int, name: str, mode: u16) -> int = "mkdirat"
+		const _HERE = -2
+		const _NO_LINK = 0x20
+		const _DROP_DIR = 0x80
+		const _DIRECTORY = 0x100000
+		const _READ_ONLY = 0x1000000|0x100|4 // CLOEXEC, NOFOLLOW, NONBLOCK
+	} else {
+		extern fn _mkdir(dir: int, name: str, mode: u32) -> int = "mkdirat"
+		const _HERE = -100
+		const _NO_LINK = 0x100
+		const _DROP_DIR = 0x200
+		if target.arch=="arm64" {
+			const _DIRECTORY = 0x4000
+			const _READ_ONLY = 0x80000|0x8000|0x800
+		} else {
+			const _DIRECTORY = 0x10000
+			const _READ_ONLY = 0x80000|0x20000|0x800
+		}
+	}
+
+	// stat fields from sys/stat.h, in aligned eight-byte words. The file
+	// type, owner, link count and size come from the opened descriptor too.
+	fn _mode(v: [long]) -> long {
+		if target.os=="macos" { return (v[0]>>32)&65535 }
+		if target.arch=="arm64" { return v[2]&4294967295 }
+		return v[3]&4294967295
+	}
+	fn _owned(v: [long]) -> bool {
+		let uid = long(_user())
+		if target.os=="macos" { return v[2]&4294967295==uid }
+		if target.arch=="arm64" { return v[3]&4294967295==uid }
+		return (v[3]>>32)&4294967295==uid
+	}
+	fn _single(v: [long]) -> bool {
+		if target.os=="macos" { return (v[0]>>48)&65535==1 }
+		if target.arch=="arm64" { return (v[2]>>32)&4294967295==1 }
+		return v[2]==1
+	}
+	fn _size(v: [long]) -> long = target.os=="macos" ? v[12] : v[6]
+	fn _plain(v: [long]) -> bool = _mode(v)&0xf000==0x8000&&_owned(v)&&_single(v)
+	fn _same(a,b: [long]) -> bool {
+		let mask: long = target.os=="macos" ? 4294967295 : -1
+		return a[0]&mask==b[0]&mask&&a[1]==b[1]
+	}
+	fn _bound(parent: int, name: str, folder: int) -> bool {
+		let a: [long] = array(32,0)
+		let b: [long] = array(32,0)
+		return _stat(folder,a)==0&&_at(parent,name,b,_NO_LINK)==0&&_same(a,b)&&
+			_mode(a)&0xf1ff==0x41c0&&_owned(a)
+	}
+
+	fn _make(parent: int, name: str) -> int {
+		if _mkdir(parent,name,448)!=0 { return -1 }
+		let fd = _open_at(parent,name,_READ_ONLY|_DIRECTORY)
+		if fd>=0&&_bound(parent,name,fd) { return fd }
+		if fd>=0 { _close(fd) }
+		return -1
+	}
+
+	fn _start(path: str, capacity: int, timeout: long) -> Spool! {
+		let why = "LLM spool requires a new private directory"
+		if path==""||ends_with(path,"/") { fail(why) }
+		for b in path { if b==0 { fail(why) } }
+		let name = fs.base(path)
+		if name==""||name=="."||name==".." { fail(why) }
+		let parent_path = fs.real(fs.dir(path))??""
+		if parent_path=="" { fail(why) }
+		let parent = _open_at(_HERE,parent_path,_READ_ONLY|_DIRECTORY)
+		if parent<0 { fail(why) }
+		let stat: [long] = array(32,0)
+		if _stat(parent,stat)!=0||!_owned(stat)||_mode(stat)&0x12!=0 {
+			_close(parent)
+			fail(why)
+		}
+		let root = _make(parent,name)
+		if root<0 { _close(parent); fail(why) }
+		return Spool { path,parent_path,name,parent,root,capacity,timeout,next:1,jobs:[] }
+	}
+
+	// Use a sibling temporary in the trusted parent, on the same filesystem.
+	// linkat publishes a complete file and cannot replace an existing entry.
+	fn _publish(s: Spool, dir: int, payload: str) -> bool {
+		let template = encoding.bytes(fs.join(s.parent_path,".nemi-request-XXXXXX"))
+		push(template,0)
+		let fd = _temp(template)
+		if fd<0 { return false }
+		let name = fs.base(str(template[..len(template)-1]))
+		let a: [long] = array(32,0)
+		let b: [long] = array(32,0)
+		let bytes = encoding.bytes(payload)
+		let written = _write(fd,bytes,u64(len(bytes)))==len(bytes)
+		let owned = _stat(fd,a)==0&&_plain(a)&&_at(s.parent,name,b,_NO_LINK)==0&&_same(a,b)
+		let closed = _close(fd)==0
+		if !owned { return false }
+		let done = written&&closed&&_link(s.parent,name,dir,"request.json",0)==0
+		_unlink(s.parent,name,0)
+		return done
+	}
+
+	// none means no reply yet. An invalid reply consumes the job. Refuse
+	// links, pipes and devices before opening and recheck the descriptor.
+	fn _reply(folder: int) -> str? {
+		let before: [long] = array(32,0)
+		if _at(folder,"reply.json",before,_NO_LINK)!=0 {
+			if c.errno()==2 { return none }
+			return ""
+		}
+		let size = _size(before)
+		if !_plain(before)||size<=0||size>host.MAX_REPLY { return "" }
+		let fd = _open_at(folder,"reply.json",_READ_ONLY)
+		if fd<0 { return "" }
+		let found: [long] = array(32,0)
+		let bytes: [u8] = array(int(size)+1,0)
+		let good = _stat(fd,found)==0&&_same(before,found)&&_plain(found)&&_size(found)==size&&
+			_read(fd,bytes,u64(size+1))==size&&_read(fd,[0],1)==0
+		_close(fd)
+		return good ? str(bytes[..int(size)]) : ""
+	}
+
+	fn _live(s: Spool) -> bool = s.root>=0&&_bound(s.parent,s.name,s.root)
+	fn _issue(s: Spool, name, payload: str) -> int {
+		if !_live(s) { return -1 }
+		let dir = _make(s.root,name)
+		if dir<0 { return -1 }
+		if _publish(s,dir,payload) { return dir }
+		if _bound(s.root,name,dir) { _unlink(s.root,name,_DROP_DIR) }
+		_close(dir)
+		return -1
+	}
+	fn _check(s: Spool, p: Pending) -> str? {
+		if !_live(s)||!_bound(s.root,p.name,p.folder) { return "" }
+		return _reply(p.folder)
+	}
+	fn _discard(s: Spool, p: Pending) {
+		// Only the protocol names in a bound job are ours. Never recursively
+		// delete unexpected contents or follow a replaced path on cleanup.
+		if _live(s)&&_bound(s.root,p.name,p.folder) {
+			for file in ["request.json","working.json","reply.tmp","reply.json"] { _unlink(p.folder,file,0) }
+			_unlink(s.root,p.name,_DROP_DIR)
+		}
+		_close(p.folder)
+	}
+	fn _end(s: Spool) {
+		if _live(s) {
+			_unlink(s.root,".worker",_DROP_DIR)
+			_unlink(s.parent,s.name,_DROP_DIR)
+		}
+		_close(s.root)
+		_close(s.parent)
+	}
+} else {
+	fn _start(path: str, capacity: int, timeout: long) -> Spool! { fail("LLM spool unsupported on this target") }
+	fn _issue(s: Spool, name, payload: str) -> int = -1
+	fn _check(s: Spool, p: Pending) -> str? = ""
+	fn _discard(s: Spool, p: Pending) {}
+	fn _end(s: Spool) {}
+}
+
+// Timeout in milliseconds. One owner must call close on every exit.
+fn open(path: str, capacity: int, timeout: long) -> Spool! {
+	if capacity<1||capacity>32||timeout<1||timeout>300000 { fail("Invalid LLM spool limits") }
+	return _start(path,capacity,timeout)?
+}
+fn pending(s: Spool) -> int = len(s.jobs)
+
+fn enqueue(s: Spool, job: host.Job) -> bool {
+	if s.root<0||job.session==0||job.actor.index==pools.NONE||!bridge.valid(job.request)||
+		job.payload==""||len(job.payload)>host.MAX_REQUEST||len(s.jobs)>=s.capacity||s.next==18446744073709551615 { return false }
+	for item in s.jobs {
+		if item.job.session==job.session&&item.job.actor==job.actor { return false }
+	}
+	let name = "job-"+str(s.next)
+	s.next += 1
+	let folder = _issue(s,name,job.payload)
+	if folder<0 { return false }
+	let saved = host.Job { session:job.session,actor:job.actor,request:bridge._copy(job.request),payload:job.payload }
+	push(s.jobs,Pending { name,folder,deadline:time.monotonic()+s.timeout*1000000,job:saved })
+	return true
+}
+
+fn _drop(s: Spool, i: int) {
+	_discard(s,s.jobs[i])
+	remove(s.jobs,i)
+}
+
+fn poll(s: Spool) -> host.Completion? {
+	let now = time.monotonic()
+	var i = 0
+	while i<len(s.jobs) {
+		let p = s.jobs[i]
+		if now>=p.deadline { _drop(s,i); continue }
+		if let text = _check(s,p) {
+			_drop(s,i)
+			if text!=""&&host.read(p.job.request,text)!=none { return host.Completion { job:p.job,reply:text } }
+		} else { i++ }
+	}
+	return none
+}
+
+fn cancel(s: Spool, session: u64) {
+	var i = 0
+	while i<len(s.jobs) {
+		if s.jobs[i].job.session==session { _drop(s,i) } else { i++ }
+	}
+}
+
+fn close(s: Spool) {
+	if s.root<0 { return }
+	while len(s.jobs)>0 { _drop(s,len(s.jobs)-1) }
+	_end(s)
+	s.root = -1
+	s.parent = -1
+}
+fn transport(s: Spool) -> host.Transport = host.Transport { enqueue:j=>enqueue(s,j),poll:()=>poll(s),cancel:id=>cancel(s,id) }

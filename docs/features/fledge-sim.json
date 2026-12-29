@@ -3,6 +3,9 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/ai_llm_spool.fdg",
+    "tests/fledge/modules/ai_llm_spool_test.fdg",
+    "docs/agent-handoffs/fledge-sim-ai-llm-spool.md",
     "engine/fledge/game/gather_llm_strategy.fdg",
     "tests/fledge/modules/gather_llm_strategy_test.fdg",
     "docs/agent-handoffs/fledge-sim-gather-llm-strategy.md",

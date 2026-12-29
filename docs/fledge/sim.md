@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Private AI worker spool](../agent-handoffs/fledge-sim-ai-llm-spool.md) | `game/ai_llm_spool.fdg` | `BehaviorLlmSpoolTransport.h`, pending the host switch |
 | [Gather Lab strategy advice](../agent-handoffs/fledge-sim-gather-llm-strategy.md) | `game/gather_llm_strategy.fdg` over the shared request bridge | `CommunityLlmStrategy.h`, pending the host switch |
 | [Gather Lab creative plans](../agent-handoffs/fledge-sim-gather-creativity.md) | `game/gather_creativity.fdg` over `plans.fdg` | `CommunityCreativity.h` and the plan history in `BehaviorCreativityEcs.h`, pending the host switch |
 | [Gather Lab worker trials](../agent-handoffs/fledge-sim-gather-evolution.md) | `game/gather_evolution.fdg` over `strategies.fdg` | `CommunityEvolution.h` and the trial and population archives of `BehaviorEvolutionEcs.h`, pending the host switch |
