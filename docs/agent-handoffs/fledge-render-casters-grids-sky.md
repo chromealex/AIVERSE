@@ -13,5 +13,7 @@ Compared with the C++ before on GCC and Clang; digests and speeds: docs/fledge/r
 
 Results on Linux, GCC, before the merge with 9d65d9b958: 29 tests of ctest passed, 0 failed (the five new tests of `tests/fledge`, casters, HDR, EXR,
 mirrors, probe grids, dark corners, MACRO needs, splats, clipmap). `nemi_tests` was not finished then: 0 checks run on this stage alone.
+After the merge with 9d65d9b958 (Fledge 90dc4d3cc0): 13 tests of ctest passed, 0 failed (the five new ones, HDR, EXR, mirrors, camera files, splats, view
+estimate, dark corner levels, cell range). `nemi_tests` has not been built on the merged tree yet: 0 checks run.
 Not run: Studio, client, MSVC, macOS, iOS, Android, WebAssembly.
 
