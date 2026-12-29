@@ -1,0 +1,503 @@
+// Indirect command buffers that a compute program of ours writes from commands that the GPU has made. All lists of a frame are written by one
+// encoder before the passes (`prepare`), then a pass runs them (`execute`). Commands are not trusted: one outside of its buffers draws
+// nothing. The uniforms of the pass are copied into buffers of the list when it runs, and each list may have a material for every command.
+use metal/api as m
+use metal/buffers
+use metal/draw
+use metal/icb
+use metal/shaders
+use metal/state as s
+use metal/textures
+use objc
+
+const MOST = 256 // commands of a list
+const INSTANCE: long = 144 // bytes
+const UNIFORMS: long = 4096
+const MATERIAL_TABLE: long = 4096 // bytes of the textures of a command
+const MATERIAL_UNIFORMS: long = 256
+const POSITION: long = 12 // the smallest vertex
+const MATERIAL = 55 // 4-byte values of a GpuIcbVirtualMaterial
+const M_PARAMS = 3
+const M_FLAGS = 7
+const M_MAPS = 8
+const M_UNIFORMS = 14
+const M_GRAPH = 50 // the count, then 4 textures
+const OWNER = 34 // of the instance
+
+const PROGRAM = @"
+#include <metal_stdlib>
+#include <metal_command_buffer>
+using namespace metal;
+struct DrawArgs {
+    uint indexCount, instanceCount, firstIndex;
+    int baseVertex;
+    uint firstInstance;
+};
+struct IcbContainer {
+    command_buffer commands [[id(0)]];
+};
+struct Params { uint count, indexCapacity, materialStride, vtStride, pbrU2Stride,
+                 vertexCapacity; };
+kernel void cs_main(device const DrawArgs* generated [[buffer(0)]],
+                    device uint* indices [[buffer(1)]],
+                    device IcbContainer* container [[buffer(2)]],
+                    device const uint* slots [[buffer(3)]],
+                    device const uchar* vertices [[buffer(4)]],
+                    device const uchar* instances [[buffer(5)]],
+                    device const uchar* uniform1 [[buffer(6)]],
+                    device const uchar* uniform2 [[buffer(7)]],
+                    device const uchar* uniform3 [[buffer(8)]],
+                    device const uchar* uniform4 [[buffer(9)]],
+                    device const uchar* uniform5 [[buffer(10)]],
+                    device const uchar* uniform6 [[buffer(11)]],
+                    device const uchar* uniform7 [[buffer(12)]],
+                    device const uchar* pbrArguments [[buffer(13)]],
+                    constant Params& params [[buffer(17)]],
+                    uint tid [[thread_position_in_grid]]) {
+    if (tid >= params.count) return;
+    const DrawArgs args = generated[slots[tid]];
+    // Generated draw commands are untrusted until bounded. Each GPU slot
+    // owns exactly one uniform record: multi-instance source commands would
+    // overrun that record and must fall back to the CPU renderer.
+    if (args.indexCount == 0 || args.instanceCount != 1 ||
+        args.firstIndex > params.indexCapacity ||
+        args.indexCount > params.indexCapacity - args.firstIndex) return;
+    // baseVertex is signed and untrusted: a negative or out-of-buffer base
+    // would make every fetched vertex address escape the vertex buffer.
+    if (args.baseVertex < 0 || uint(args.baseVertex) >= params.vertexCapacity) return;
+    render_command command(container->commands, tid);
+    // Bind explicitly in the ICB. Inheriting buffers with a zero binding
+    // capacity previously triggered an AGX executeCommandsInBuffer crash.
+    command.set_vertex_buffer(vertices, 0);
+    command.set_vertex_buffer(instances, 1);
+    command.set_vertex_buffer(uniform1, 2);
+    command.set_vertex_buffer(uniform2, 3);
+    command.set_vertex_buffer(uniform3, 4);
+    command.set_vertex_buffer(uniform4, 5);
+    command.set_vertex_buffer(uniform5, 6);
+    command.set_vertex_buffer(uniform6, 7);
+    command.set_vertex_buffer(uniform7, 8);
+    command.set_fragment_buffer(uniform1, 2);
+    command.set_fragment_buffer(uniform2 + tid*params.pbrU2Stride, 3);
+    command.set_fragment_buffer(uniform3, 4);
+    command.set_fragment_buffer(uniform4, 5);
+    command.set_fragment_buffer(uniform5, 6);
+    // Only the opt-in per-command path changes U6 and the PBR resources.
+    // Legacy commands use zero strides and the original shared buffers.
+    command.set_fragment_buffer(uniform6 + tid*params.vtStride, 7);
+    // Fragment slot 8 is reserved for the PBR argument-buffer variant.
+    // U7 remains available at vertex slot 8.
+    command.set_fragment_buffer(pbrArguments + tid*params.materialStride, 8);
+    command.draw_indexed_primitives(primitive_type::triangle,
+                                    args.indexCount,
+                                    indices + args.firstIndex,
+                                    args.instanceCount,
+                                    args.baseVertex,
+                                    tid);
+}
+"
+
+// ---- what a material of a command names
+
+fn _texture(d: s.Device, to: s.Material, place, id, dimension: int, sampled: bool) -> bool {
+	if !textures.has(d, id) { return false }
+	let t = d.textures[id-1]
+	if t.dimension!=dimension||t.samples!=1||sampled&&objc.is_nil(t.sampler) { return false }
+	to.ids[place] = id
+	to.textures[place] = t.tex
+	to.samplers[place] = t.sampler
+	return true
+}
+
+fn _virtual(d: s.Device, to: s.Material, from: ptr, at: long) -> bool {
+	let atlas = m.get_int(from, at)
+	let table = m.get_int(from, at+1)
+	let alpha = m.get_int(from, at+2)
+	if !_texture(d, to, s.ATLAS, atlas, s.D2_ARRAY, false)||!_texture(d, to, s.PAGES, table, s.D2_ARRAY, false) { return false }
+	let a = d.textures[atlas-1]
+	let layers = f32(d.textures[table-1].layers)
+	if a.format!=s.RGBA8||d.textures[table-1].format!=s.RGBA8||m.get_float(from, int(at)+M_PARAMS)>=layers { return false }
+	if 2.0*m.get_float(from, int(at)+M_PARAMS+1)+1.0>=f32(min(a.w, a.h)) { return false }
+	return alpha==0||_texture(d, to, s.COVERAGE, alpha, s.D2, false)&&d.textures[alpha-1].format==s.R8
+}
+
+fn _maps(d: s.Device, to: s.Material, from: ptr, at: long) -> bool {
+	for i in 0..6 {
+		if !_texture(d, to, s.FIRST_MAP+i, m.get_int(from, at+M_MAPS+i), s.D2, true) { return false }
+	}
+	return true
+}
+
+// Textures of a graph are in the slots after 13. Metal has no sampler for slot 16, there the shader has its own, which repeats and is linear.
+fn _graph(d: s.Device, to: s.Material, from: ptr, at: long) -> bool {
+	if to.graph<0||to.graph>4||to.graph>0&&!to.pbr||13+to.graph+(to.vt ? 2 : 0)>s.UNITS { return false }
+	for i in 0..to.graph {
+		let id = m.get_int(from, at+M_GRAPH+1+i)
+		if !_texture(d, to, s.FIRST_GRAPH+i, id, s.D2, true) { return false }
+		let t = d.textures[id-1]
+		if t.compare||i==3&&!(t.repeat&&t.linear) { return false }
+	}
+	return true
+}
+
+fn _material(d: s.Device, to: s.Material, from: ptr, at: long) -> bool {
+	for i in 0..s.MAPS { to.ids[i] = 0 }
+	let flags = m.get_int(from, at+M_FLAGS)
+	to.vt = flags&0xFF!=0
+	to.pbr = flags&0xFF00!=0
+	to.graph = m.get_int(from, at+M_GRAPH)
+	return (!to.vt||_virtual(d, to, from, at))&&(!to.pbr||_maps(d, to, from, at))&&_graph(d, to, from, at)
+}
+
+fn _materials(d: s.Device, r: s.GpuIcb, from: ptr, count: int) -> bool {
+	for i in 0..count {
+		if i==len(r.materials) {
+			push(r.materials, s.Material {
+				vt: false, pbr: false, graph: 0, ids: array(s.MAPS, 0), textures: array(s.MAPS, objc.nil()), samplers: array(s.MAPS, objc.nil())
+			})
+		}
+		let one = r.materials[i]
+		if !_material(d, one, from, long(i)*MATERIAL)||one.vt!=r.materials[0].vt||one.pbr!=r.materials[0].pbr { return false }
+	}
+	r.many = count
+	return true
+}
+
+// ---- writing a list
+
+fn _program(d: s.Device) -> bool {
+	if !objc.is_nil(d.gpu_icb_state) { return true }
+	let e = s.no_error(d)
+	let program = m.new_function(m.new_library(d.device, objc.nsstr(PROGRAM), objc.nil(), e), objc.nsstr("cs_main"))
+	if objc.is_nil(program) {
+		d.host.fault(s.error_text(e, "GPU ICB kernel missing"))
+		return false
+	}
+	s.no_error(d)
+	let state = m.new_compute_from(d.device, program, e)
+	d.gpu_icb_encoder = m.new_argument_encoder(program, 2)
+	if objc.is_nil(state)||objc.is_nil(d.gpu_icb_encoder)||m.max_threads(state)<64 {
+		d.host.fault(s.error_text(e, "GPU ICB compute unsupported"))
+		return false
+	}
+	d.gpu_icb_state = state
+	return true
+}
+
+fn _slot(d: s.Device) -> s.GpuIcb {
+	let pool = d.gpu_icbs[s.slot(d)]
+	if d.gpu_icb_next==len(pool) {
+		let n = objc.nil()
+		push(pool, s.GpuIcb {
+			commands: n, capacity: 0, count: 0, frame: 0, container: n, table: n, slots: n, instances: n, instance_bytes: 0,
+			uniforms: array(s.UNIFORM_SLOTS, n), materials: [], many: 0, owners: 0, executed: false, guarded: false
+		})
+	}
+	d.gpu_icb_next++
+	let r = pool[d.gpu_icb_next-1]
+	r.count = 0
+	return r
+}
+
+// Bits of the receivers that the instances name, 1..32 and each once; 0: they do not.
+fn _owners(instances: ptr, count: long) -> long {
+	var all: long = 0
+	if count>32 { return 0 }
+	for i in 0..count {
+		let v = m.get_float(instances, int(i)*36+OWNER)
+		if !(v>=1.0&&v<=32.0)||floor(v)!=v { return 0 }
+		let bit = long(1)<<(int(v)-1)
+		if all&bit!=0 { return 0 }
+		all |= bit
+	}
+	return all
+}
+
+fn _buffers(d: s.Device, r: s.GpuIcb, count, instance_bytes: long) -> bool {
+	if r.capacity<count {
+		r.capacity = 0
+		r.commands = icb.new_commands(d, true, false, count)
+		if objc.is_nil(r.commands) { return false }
+		r.capacity = count
+	}
+	r.container = s.at_least(d, r.container, m.encoded_length(d.gpu_icb_encoder))
+	r.slots = s.at_least(d, r.slots, count*4)
+	let instances = s.at_least(d, r.instances, instance_bytes)
+	if objc.is_nil(r.instances)||objc.key(instances)!=objc.key(r.instances) { r.instance_bytes = 0 }
+	r.instances = instances
+	let vt = r.many>0&&r.materials[0].vt
+	let pbr = r.many>0&&r.materials[0].pbr
+	for slot in 1..s.UNIFORM_SLOTS {
+		r.uniforms[slot] = s.at_least(d, r.uniforms[slot], vt&&slot==6||pbr&&slot==2 ? count*MATERIAL_UNIFORMS : UNIFORMS)
+		if objc.is_nil(r.uniforms[slot]) { return false }
+	}
+	r.table = s.at_least(d, r.table, r.many>0 ? count*MATERIAL_TABLE : UNIFORMS)
+	return !(objc.is_nil(r.container)||objc.is_nil(r.slots)||objc.is_nil(r.instances)||objc.is_nil(r.table))
+}
+
+fn _fill(d: s.Device, r: s.GpuIcb, row, materials: ptr, count, instance_bytes: long) {
+	for i in 0..r.many {
+		let from = long(i)*MATERIAL*4
+		let to = long(i)*MATERIAL_UNIFORMS
+		if r.materials[0].vt { m.copy(m.offset(m.contents(r.uniforms[6]), to), m.offset(materials, from+M_PARAMS*4), 16) }
+		if r.materials[0].pbr { m.copy(m.offset(m.contents(r.uniforms[2]), to), m.offset(materials, from+M_UNIFORMS*4), 144) }
+	}
+	// Mostly the same instances as when this slot was used before.
+	let instances = m.pointer(s.at(row, 5))
+	let to = m.contents(r.instances)
+	if r.instance_bytes!=instance_bytes||m.compare(to, instances, instance_bytes)!=0 {
+		m.copy(to, instances, instance_bytes)
+		r.instance_bytes = instance_bytes
+		d.icb_bytes += instance_bytes
+	}
+	m.copy(m.contents(r.slots), m.pointer(s.at(row, 3)), count*4)
+	m.set_argument_buffer(d.gpu_icb_encoder, r.container, 0)
+	m.set_commands(d.gpu_icb_encoder, r.commands, 0)
+	m.reset_commands(r.commands, 0, count)
+}
+
+fn _source(d: s.Device, id, kind: int) -> bool { return buffers.has(d, id)&&(d.buffers[id-1].kind==kind||d.buffers[id-1].kind==s.STORAGE) }
+
+// Row: commands, vertices, indices, the numbers of the commands (uint32), how many, instances, their bytes, materials (an array of
+// GpuIcbVirtualMaterial that C++ has checked, or null). The token of the list, 0: not possible.
+fn prepare(d: s.Device, row: ptr) -> long {
+	let count = s.at(row, 4)
+	let bytes = s.at(row, 6)
+	if !d.set.encoded||!d.set.experimental||!d.multi||!d.recording||d.in_pass||d.in_compute||count<2||count>MOST||bytes!=count*INSTANCE { return 0 }
+	let commands = s.int_at(row, 0)
+	let vertices = s.int_at(row, 1)
+	let indices = s.int_at(row, 2)
+	if !buffers.has(d, commands)||d.buffers[commands-1].kind!=s.STORAGE||!_source(d, vertices, s.VERTEX)||!_source(d, indices, s.INDEX) { return 0 }
+	let numbers = m.pointer(s.at(row, 3))
+	let room = d.buffers[commands-1].size/draw.INDIRECT
+	for i in 0..count {
+		if long(m.get_int(numbers, i))&0xFFFFFFFF>=room { return 0 }
+	}
+	let index_room = d.buffers[indices-1].size/4
+	if index_room>0xFFFFFFFF||d.gpu_icb_next>=65535||!_program(d) { return 0 }
+	let r = _slot(d)
+	let materials = m.pointer(s.at(row, 7))
+	r.many = 0
+	if !m.is_null(materials)&&!_materials(d, r, materials, int(count)) { return 0 }
+	if !_buffers(d, r, count, bytes) { return 0 }
+	_fill(d, r, row, materials, count, bytes)
+	if !d.in_icb {
+		let e = m.compute_encoder(d.cmd)
+		if objc.is_nil(e) { return 0 }
+		m.set_compute_state(e, d.gpu_icb_state)
+		d.icb_blit = e
+		d.in_icb = true
+	}
+	let e = d.icb_blit
+	m.set_buffer(e, buffers.current(d, d.buffers[commands-1]), 0, 0)
+	m.set_buffer(e, buffers.current(d, d.buffers[indices-1]), 0, 1)
+	m.set_buffer(e, r.container, 0, 2)
+	m.set_buffer(e, r.slots, 0, 3)
+	m.set_buffer(e, buffers.current(d, d.buffers[vertices-1]), 0, 4)
+	m.set_buffer(e, r.instances, 0, 5)
+	for slot in 1..s.UNIFORM_SLOTS { m.set_buffer(e, r.uniforms[slot], 0, slot+5) }
+	m.set_buffer(e, r.table, 0, 13)
+	let vt = r.many>0&&r.materials[0].vt
+	let pbr = r.many>0&&r.materials[0].pbr
+	m.put_int(d.cell, 0, int(count))
+	m.put_int(d.cell, 1, int(index_room<<32>>32))
+	m.put_int(d.cell, 2, r.many>0 ? int(MATERIAL_TABLE) : 0)
+	m.put_int(d.cell, 3, vt ? int(MATERIAL_UNIFORMS) : 0)
+	m.put_int(d.cell, 4, pbr ? int(MATERIAL_UNIFORMS) : 0)
+	m.put_int(d.cell, 5, int(min(d.buffers[vertices-1].size/POSITION, 0x7FFFFFFF)))
+	m.set_bytes(e, d.cell, 24, 17)
+	m.use_resource(e, r.commands, m.WRITES)
+	m.dispatch(e, (count+63)/64, 1, 1, 64, 1, 1)
+	r.frame = d.frame
+	r.count = count
+	r.owners = r.many>0 ? 0 : _owners(m.pointer(s.at(row, 5)), count)
+	r.executed = false
+	r.guarded = false
+	return d.gpu_icb_next
+}
+
+// ---- running a list
+
+fn _macro_uniforms(mode: int) -> long { return mode==1 ? 48 : mode>=2 ? 112 : 0 }
+
+fn _height_ok(d: s.Device) -> bool {
+	let t = d.textures_set[icb.EXTRA]
+	if objc.is_nil(t)||m.texture_type(t)!=m.TYPE_2D||m.sample_count(t)!=1 { return false }
+	return m.pixel_format(t)==m.PF_RGBA8_UNORM&&m.width(t)>1&&m.height(t)>1
+}
+
+// What a shader of the MACRO surface needs, "" when all is there. Its uniforms and height are those of the pass.
+fn _macro_wrong(d: s.Device, p: s.Pipeline, h: s.Shader, r: s.GpuIcb) -> str {
+	let receiver = h.marks&s.HAS_RECEIVER!=0
+	let fused = h.icb_macro>0
+	if receiver&&(r.owners==0||r.many>0) { return "native receiver ICB owner snapshot missing or heterogeneous" }
+	if fused&&(r.many>0||d.uniform_sizes[6]!=_macro_uniforms(h.icb_macro)) { return "MACRO ICB shared U6 missing or heterogeneous" }
+	return fused&&h.marks&s.HAS_HEIGHT!=0&&!_height_ok(d) ? "MACRO ICB resident linear height texture missing" : ""
+}
+
+fn _shader_wrong(d: s.Device, p: s.Pipeline, h: s.Shader) -> str {
+	let receiver = h.marks&s.HAS_RECEIVER!=0
+	let fused = h.icb_macro>0
+	if h.icb_macro<0||max(h.macro, 0)!=h.icb_macro||h.macro<0||(h.marks&s.HAS_HEIGHT!=0)!=(h.icb_macro>2) { return "invalid MACRO GPU ICB shader mode" }
+	if (receiver||fused)&&h.marks&s.HAS_GPU_INSTANCES==0 { return "MACRO ICB requires GPU instance shader" }
+	if receiver&&(p.colors!=2||d.pass_colors!=2||p.format!=s.RGBA16F||!p.same_formats) { return "MACRO receiver requires native two-colour MRT" }
+	if fused&&!receiver&&p.colors!=1 { return "MACRO ICB ordinary pass must have one colour attachment" }
+	let others = s.HAS_GI|s.HAS_VT|s.HAS_ENVIRONMENT|s.HAS_GRAPH|s.HAS_PALETTE|s.HAS_REFLECTIONS
+	return fused&&h.marks&others!=0 ? "MACRO ICB shared material resources conflict" : ""
+}
+
+fn _uniforms(d: s.Device, r: s.GpuIcb) -> str {
+	let vt = r.many>0&&r.materials[0].vt
+	let pbr = r.many>0&&r.materials[0].pbr
+	for slot in 1..s.UNIFORM_SLOTS {
+		let size = d.uniform_sizes[slot]
+		if !(pbr&&slot==2||vt&&slot==6) { // those have their values since prepare
+			if size>m.length(r.uniforms[slot]) { return "uniform snapshot exceeds encoded GPU ICB buffer" }
+			if size>0 { m.copy(m.contents(r.uniforms[slot]), d.uniform_bytes[slot], size) }
+		}
+		icb.declare(d, r.uniforms[slot], icb.BOTH)
+	}
+	return ""
+}
+
+fn _put(d: s.Device, encoder, texture, sampler: objc.id, slot: int, sampled: bool) {
+	m.set_compute_texture(encoder, texture, slot*2)
+	if sampled { m.set_sampler(encoder, sampler, slot*2+1) }
+	icb.declare(d, texture, m.STAGE_FRAGMENT)
+}
+
+// Whether a texture is still the one that was prepared.
+fn _alive(d: s.Device, one: s.Material, place: int, sampled: bool) -> bool {
+	let id = one.ids[place]
+	if !textures.has(d, id)||objc.key(d.textures[id-1].tex)!=objc.key(one.textures[place]) { return false }
+	return !sampled||objc.key(d.textures[id-1].sampler)==objc.key(one.samplers[place])
+}
+
+// Textures that all commands share.
+fn _shared_table(d: s.Device, encoder: objc.id, skip_maps: bool) {
+	for slot in 0..icb.SLOTS {
+		if icb.standard(slot)&&!(skip_maps&&slot>0&&slot<7) { icb.put_texture(d, encoder, slot, true) }
+	}
+	if !objc.is_nil(d.textures_set[icb.FAR]) { icb.put_texture(d, encoder, icb.FAR, false) }
+}
+
+fn _own_table(d: s.Device, encoder: objc.id, h: s.Shader, one: s.Material) -> str {
+	if one.graph!=h.graph { return "ICB graph count mismatches shader layout" }
+	if one.vt {
+		let alpha = one.ids[s.COVERAGE]!=0
+		if !_alive(d, one, s.ATLAS, false)||!_alive(d, one, s.PAGES, false)||alpha&&!_alive(d, one, s.COVERAGE, false) {
+			return "per-command VT texture changed after preparation"
+		}
+	}
+	_shared_table(d, encoder, one.pbr)
+	if one.pbr {
+		for i in 0..6 {
+			let place = s.FIRST_MAP+i
+			if !_alive(d, one, place, true) { return "per-command PBR source changed after prepare" }
+			_put(d, encoder, one.textures[place], one.samplers[place], i+1, true)
+		}
+	}
+	for i in 0..one.graph {
+		let place = s.FIRST_GRAPH+i
+		if !_alive(d, one, place, true) { return "ICB graph source changed after prepare" }
+		_put(d, encoder, one.textures[place], one.samplers[place], icb.EXTRA+i, icb.EXTRA+i<s.SAMPLERS)
+	}
+	if one.vt {
+		let slot = icb.EXTRA+h.graph
+		_put(d, encoder, one.textures[s.ATLAS], objc.nil(), slot, false)
+		_put(d, encoder, one.textures[s.PAGES], objc.nil(), slot+1, false)
+	}
+	if h.marks&s.HAS_ALPHA!=0 {
+		if one.ids[s.COVERAGE]==0||objc.is_nil(d.samplers_set[icb.COVERAGE]) { return "per-command VT alpha mask missing" }
+		_put(d, encoder, one.textures[s.COVERAGE], d.samplers_set[icb.COVERAGE], icb.COVERAGE, true)
+	}
+	return ""
+}
+
+fn _tables(d: s.Device, p: s.Pipeline, h: s.Shader, r: s.GpuIcb) -> str {
+	let encoder = p.icb_encoder
+	if objc.is_nil(encoder) { return "PBR ICB fragment argument encoder missing" }
+	let vt = h.marks&s.HAS_VT!=0
+	let alpha = h.marks&s.HAS_ALPHA!=0
+	if h.marks&s.HAS_GRAPH!=0&&h.graph<0 { return "invalid graph source count in ICB variant" }
+	let own_maps = r.many>0&&r.materials[0].pbr
+	for slot in 0..icb.SLOTS {
+		if icb.standard(slot)&&!(own_maps&&slot>0&&slot<7)&&!icb.bound(d, slot) { return "PBR ICB required texture or sampler not bound" }
+	}
+	let no_pages = objc.is_nil(d.textures_set[icb.EXTRA])||objc.is_nil(d.textures_set[icb.EXTRA+1])
+	if r.many==0&&(vt&&no_pages||alpha&&!icb.bound(d, icb.COVERAGE)) { return "VT atlas/page table or R8 alpha ICB binding missing" }
+	let size = m.encoded_length(encoder) // the program has written this very buffer into the commands
+	if size>MATERIAL_TABLE||m.length(r.table)<(r.many>0 ? r.count*MATERIAL_TABLE : size) { return "PBR ICB argument buffer exceeds encoded capacity" }
+	if r.many==0 {
+		m.set_argument_buffer(encoder, r.table, 0)
+		_shared_table(d, encoder, false)
+		if vt {
+			icb.put_texture(d, encoder, icb.EXTRA, false)
+			icb.put_texture(d, encoder, icb.EXTRA+1, false)
+		}
+		if alpha { icb.put_texture(d, encoder, icb.COVERAGE, true) }
+	} else if r.materials[0].vt!=vt||r.many!=int(r.count) { return "per-command material count/shader mode mismatch" }
+	for i in 0..r.many {
+		m.set_argument_buffer(encoder, r.table, long(i)*MATERIAL_TABLE)
+		let wrong = _own_table(d, encoder, h, r.materials[i])
+		if wrong!="" { return wrong }
+	}
+	if h.marks&(s.HAS_GI|s.HAS_HEIGHT)!=0 {
+		if objc.is_nil(d.textures_set[icb.EXTRA]) { return "GI/height ICB texture not bound" }
+		icb.put_texture(d, encoder, icb.EXTRA, false)
+	}
+	icb.declare(d, r.table, m.STAGE_FRAGMENT)
+	return ""
+}
+
+fn _try(d: s.Device, token: int) -> str {
+	if !d.in_pass||token<1 { return "render encoder missing or token zero" }
+	if d.pipeline==0 { return "active render pipeline missing" }
+	let p = d.pipelines[d.pipeline-1]
+	if !shaders.has_shader(d, p.shader) { return "active render pipeline missing" }
+	let h = d.shaders[p.shader-1]
+	let shader_wrong = _shader_wrong(d, p, h)
+	if shader_wrong!="" { return shader_wrong }
+	let pool = d.gpu_icbs[s.slot(d)]
+	if token>len(pool) { return "ICB token outside current frame pool" }
+	let r = pool[token-1]
+	if r.frame!=d.frame||objc.is_nil(r.commands)||r.count==0 { return "ICB not encoded for current frame" }
+	let guarded = h.marks&s.HAS_RECEIVER!=0||h.icb_macro>0
+	if r.guarded||guarded&&r.executed { return "MACRO ICB token already consumed" } // its buffers may be in use
+	let macro_wrong = _macro_wrong(d, p, h, r)
+	if macro_wrong!="" { return macro_wrong }
+	let outside = h.marks&(s.HAS_VT|s.HAS_ALPHA)!=0
+	let pbr = r.many>0&&r.materials[0].pbr
+	let vt = r.many>0&&r.materials[0].vt
+	let table = guarded||pbr||outside||!p.indirect
+	if p.index!=4 { return "GPU ICB requires uint32 indices" }
+	let state = table ? p.icb_state : p.state
+	if objc.is_nil(state)||!m.takes_indirect(state) { return "ICB-compatible pipeline unavailable (PBR variant not compiled)" }
+	if !buffers.has(d, d.indices)||!buffers.has(d, d.vertices) { return "index or vertex resource is not bound" }
+	if !d.uniform_buffers { return "persistent ICB uniform binding disabled" }
+	icb.declare(d, r.instances, m.STAGE_VERTEX)
+	let uniforms_wrong = _uniforms(d, r)
+	if uniforms_wrong!="" { return uniforms_wrong }
+	if !vt&&pbr&&outside { return "non-VT PBR ICB shader mode mismatch" }
+	if table {
+		let wrong = _tables(d, p, h, r)
+		if wrong!="" { return wrong }
+		m.set_render_state(d.enc, state)
+		d.mesh_bound = false
+	} else { draw.restore(d, p) }
+	icb.declare(d, buffers.current(d, d.buffers[d.indices-1]), m.STAGE_VERTEX)
+	icb.declare(d, buffers.current(d, d.buffers[d.vertices-1]), m.STAGE_VERTEX)
+	m.execute(d.enc, r.commands, 0, r.count)
+	r.executed = true
+	r.guarded = guarded
+	if table { m.set_render_state(d.enc, p.state) }
+	return ""
+}
+
+fn execute(d: s.Device, token: int) -> bool {
+	let wrong = _try(d, token)
+	if wrong=="" { return true }
+	d.host.fault("GPU-encoded ICB execute rejected: "+wrong)
+	if d.set.trace { d.host.say("[metal-gpu-icb] GPU-encoded ICB execute rejected: "+wrong) }
+	return false
+}

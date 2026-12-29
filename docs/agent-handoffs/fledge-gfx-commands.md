@@ -16,7 +16,9 @@ Run on Linux x64, GCC 13, Release, software Vulkan: `fledge_gpu_door`, `fledge_g
 `direct3d_device` with Direct3D 11 fails as with the old C++, for want of a shader compiler in Wine that takes its shader.
 Not run: macOS, Windows, Android, the whole suite.
 
-Next: the list of Metal on the branch above, of GLES/WebGL and WebGPU when they land.
+Metal on this branch gives its list too, without uniforms: it keeps the address of those in the first slot. Not run, it needs a Mac.
+
+Next: the lists of GLES/WebGL and WebGPU when they land.
 
 Later, after the C of the library was cut into units: with GCC the units were slower and larger, as GCC takes no `noinline` beside
 `gnu_inline` and put the text of a panic into every function with a check. `tools/fledge/units.py` writes that line so that each unit has

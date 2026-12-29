@@ -181,6 +181,21 @@ if(EMSCRIPTEN)
     target_link_options(nemi_gfx_webgpu PUBLIC "SHELL:--js-library ${_dir}/nemi_webgpu_fdg.js")
 endif()
 
+# Metal (engine/gfx/metal/fledge), whose C++ side the target gets too. The runtime takes it this way: an object library does not
+# pass on the objects of another one.
+function(nemi_fledge_add_metal target)
+    set(_dir ${NEMI_FLEDGE_ROOT}/engine/gfx/metal/fledge)
+    target_sources(${target} PRIVATE ${_dir}/MetalDevice.mm)
+    set_source_files_properties(${_dir}/MetalDevice.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    target_include_directories(${target} PRIVATE ${NEMI_FLEDGE_ROOT})
+    target_compile_features(${target} PRIVATE cxx_std_20)
+    nemi_fledge_add_c(${target} nemi_metal_fdg "${_dir}/generated/nemi_metal_fdg.c;${_dir}/metal/api.c")
+endfunction()
+# The same as objects: programs without the runtime take $<TARGET_OBJECTS:nemi_metal> as a source and link the frameworks.
+if(APPLE)
+    add_library(nemi_metal OBJECT EXCLUDE_FROM_ALL)
+    nemi_fledge_add_metal(nemi_metal)
+endif()
 # The codecs of Windows (engine/video/windows/fledge), whose C++ side the target has too.
 function(nemi_fledge_add_codecs target)
     set(_dir ${NEMI_FLEDGE_ROOT}/engine/video/windows/fledge)
