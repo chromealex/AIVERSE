@@ -12,7 +12,7 @@ for them any more.
    - `use geometry`: exact, whole numbers. Orientation, segments, convex hull, point in polygon, triangulation, simplification.
    - `use geometry/plane`: f64. Clipping of convex polygons, Voronoi, Delaunay, simplification with a tolerance.
    - `use geometry/space`: rays against boxes, spheres, planes and triangles, nearest points, overlaps, moving spheres and boxes.
-   - `use geometry/convex`: bodies given by their corners. `relation`, `distance`, `contact`, `clip_faces`.
+   - `use geometry/convex`: bodies given by their corners. `relation`, `distance`, `contact`, `clip_faces(…)`.
 3. `fledge outline` on a module lists its functions with their types; the README of the package has examples.
 4. Handle `none` (a value that is not valid) and `Unknown` (rounding or `rounds` ended the search). Unknown is not "apart".
 

@@ -82,7 +82,10 @@ int main() {
 
     Manifest list, read;
     list.pagesMut() = {{"_atlas/a\"b.rtex", "ui", 2048, 2048, true, false}, {"_atlas/ü.rtex", "units", 1024, 512, false, true}};
-    for (int i = 0; i < 300; ++i) list.add("tex/unit" + std::to_string(below(100000)) + ".png", region(60, 60));
+    for (int i = 0; i < 300; ++i) {
+        const std::string path = "tex/unit" + std::to_string(below(100000)) + ".png";
+        list.add(path, region(60, 60));
+    }
     for (int i = 0; i < 6; ++i) list.add(sheetFramePath("walk.png", i), Region{0, i, 0, 8, 8, 0, 0, 16, 16, false, {}});
     list.addSheet("walk.png", {3, 2, 48, 32});
     const std::string text = list.serialize();
