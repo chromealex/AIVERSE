@@ -1745,7 +1745,6 @@ private:
     uint8_t particleOwnerMode_=0;
     gfx::TextureHandle particleOwnerHeight_, particleOwnerNormal_;
     std::vector<uint32_t> order_;
-    std::vector<std::pair<uint32_t,uint32_t>> geometryRuns_;
     gfx::TextureHandle white_, black_, flatNormal_;
     // One-view borrowed atlas; beginScene drops it before the next view.
     // U6 (nine float4, GiDynamicShaders.h): per cascade origin+1/spacing,
