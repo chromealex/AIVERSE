@@ -32,6 +32,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Movements of a camera: behind a character, on a boom, on rails, around a planet, shaking, by mouse, for two eyes | `camera_ground.fdg`, `camera_boom.fdg`, `camera_rail.fdg`, `camera_planet.fdg`, `camera_lens.fdg`, `camera_rig.fdg` | the code in `Camera*.h` of `engine/render` and in `Camera.h`, `ThirdPersonCamera.h` of `engine/gameplay` |
 | Shadow maps in pages, for the sun and for lamps: which pages a picture reads, which are drawn again, the filter | `shadow_pages.fdg`, `shadow_wishes.fdg`, `sun_shadow.fdg`, `lamp_shadow.fdg` | the code in `SunShadow*.h`, `SunVirtualShadows.h`, `VirtualShadow*.h` |
 | Who owns pages of shadows: the atlas and its table, the space of the sun, casters of a frame, pages of the sun and of lamps | `shadow_owner.fdg`, `sun_space.fdg`, `shadow_draws.fdg`, `sun_pages.fdg`, `lamp_pages.fdg`, `page_rows.fdg` | the headers under "Ready, waits for its callers" |
+| What a picture asks for: pages for its receivers, joined views, numbers for shaders; shadows of the sun for scenes with their own shaders | `shadow_asks.fdg`, `shadow_sampling.fdg`, `scene_shadows.fdg` | the headers under "Ready, waits for its callers" |
 | Pages of shadows on the graphics card: the atlas, its table, the passes that draw pages | `shadow_atlas.fdg` | the code in `VirtualShadowDepthAtlas.h` |
 | The draw that asks which pages the picture needs | `shadow_seek.fdg` | the code in `SunShadowReceiverFeedback.h`, `VirtualShadowLocalFeedback.h` |
 | Pages of the sun for scenes with their own shaders: regions, copies, the atlas of what stays | `shadow_tiles.fdg` | the code in `SunVirtualShadows.h` |
@@ -796,6 +797,16 @@ draws 36 pages 26 / 23.
 Compared with the C++ of 71045111d8 on 1200 random games, with devices that refuse now and then: 4404229 calls of the device, 18496 frames, 215293 pages drawn,
 16400 runs by leaves of the sun and 42098 of lamps, 5808 that failed, all with the same calls, numbers and seats. Not measured: speed.
 
+### What a picture asks for
+
+`shadow_asks.fdg` asks with the depth of a picture which pages of the sun and of lamps it needs, keeps the answer for some frames and joins what several views of
+one sun ask for. `shadow_sampling.fdg` fills the numbers with which shaders read the atlas. `scene_shadows.fdg` is the whole shadow of the sun for a scene with
+shaders of its own and a world without end: two views, one shown and one that is filled, pages of what stands still and what moves over them.
+
+Compared with the C++ of 71045111d8 on 420 random games of each of the three kinds, with devices that refuse now and then: 8040428 calls of the device, 452080 pages
+drawn for scenes, 418 changes of the view, 15718942 wishes for the sun and 2527434 for lamps, all the same. One difference by intent: the matrices of lamps that
+are not there are zero in the numbers for the shader, which does not read them; C++ had ones on their diagonal. Not measured: speed.
+
 ## Groups of triangles and boxes
 
 `mesh_clusters.fdg` divides a model with many triangles into groups and makes a coarser form of each; `Renderer3D` asks once per draw which of them to
@@ -1328,4 +1339,11 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/render/VirtualShadowLocalRaster.h`: `lamp_pages.fdg`
 - `engine/render/VirtualShadowLocalCasterPages.h`: `lamp_pages.fdg`
 - `engine/render/VirtualShadowLightRegistry.h`: `lamp_pages.fdg`
+- `engine/render/ShadowPageCards.h`: `shadow_seek.fdg`
+- `engine/render/SunShadowReceiverFeedback.h`: `shadow_asks.fdg`
+- `engine/render/SunShadowSampling.h`: `shadow_sampling.fdg`
+- `engine/render/SunVirtualShadows.h`: `scene_shadows.fdg`
+- `engine/render/VirtualShadowLegacyGroundDemand.h`: `lamp_shadow.fdg`
+- `engine/render/VirtualShadowLocalFeedback.h`: `shadow_asks.fdg`
+- `engine/render/VirtualShadowLocalSampling.h`: `shadow_sampling.fdg`
 - `engine/render/VirtualShadowHostSettings.h`: `luma_host.fdg`
