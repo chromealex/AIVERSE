@@ -62,6 +62,10 @@ typedef uint8_t RelayDo;
 enum { RelayDo_ARRIVED = 0, RelayDo_HEAR = 1, RelayDo_GONE = 2, RelayDo_TICK = 3, RelayDo_ROOMS = 4, RelayDo_CHANNELS = 5, RelayDo_REFUSED = 6, RelayDo_SAVE = 7, RelayDo_IS_LARGE = 8 };
 typedef uint8_t RelaySay;
 enum { RelaySay_SEND = 0, RelaySay_PASS = 1, RelaySay_PASS_FROM = 2, RelaySay_CLOSE = 3 };
+typedef uint8_t BoxSearch;
+enum { BoxSearch_Flat = 0, BoxSearch_Grid = 1, BoxSearch_Wide = 2, BoxSearch_Small = 3 };
+typedef uint8_t FloodExtra;
+enum { FloodExtra_None = 0, FloodExtra_First = 1, FloodExtra_Last = 2, FloodExtra_Two = 3 };
 typedef uint8_t StreamOp;
 enum { StreamOp_CREATE = 0, StreamOp_DESTROY = 1, StreamOp_ENQUEUE = 2, StreamOp_CANCEL = 3, StreamOp_DRAIN = 4, StreamOp_MAKE_ROOM = 5, StreamOp_TIDY = 6, StreamOp_LEVEL_CREATE = 7, StreamOp_LEVEL_DESTROY = 8, StreamOp_LEVEL_CLAIM = 9, StreamOp_LEVEL_GIVE_UP = 10, StreamOp_LEVEL_PUT = 11, StreamOp_LEVEL_CANCEL = 12, StreamOp_LEVEL_DRAIN = 13, StreamOp_LEVEL_ARRIVED = 14, StreamOp_ATLAS_OPEN = 15, StreamOp_ATLAS_CLOSE = 16, StreamOp_ATLAS_STAGE = 17, StreamOp_ATLAS_CANCEL = 18, StreamOp_ATLAS_DRAIN = 19, StreamOp_ATLAS_EVENT = 20, StreamOp_ATLAS_MARK = 21, StreamOp_LOADER_OPEN = 22, StreamOp_LOADER_CLOSE = 23, StreamOp_LOADER_REQUEST = 24, StreamOp_LOADER_CANCEL = 25, StreamOp_LOADER_PUMP = 26, StreamOp_LOADER_END = 27, StreamOp_LOADER_PENDING = 28, StreamOp_LOADER_PIN = 29, StreamOp_LOADER_STATS = 30, StreamOp_LOADER_SEE = 31, StreamOp_QUEUE_OPEN = 32, StreamOp_QUEUE_CLOSE = 33, StreamOp_QUEUE_REQUEST = 34, StreamOp_QUEUE_CANCEL = 35, StreamOp_QUEUE_TAKE = 36, StreamOp_QUEUE_STATS = 37, StreamOp_CLOSE = 38 };
 typedef uint8_t FeedbackOp;
@@ -2020,6 +2024,39 @@ FL_STATIC_ASSERT(offsetof(ChartPart, cell) == 0);
 FL_STATIC_ASSERT(offsetof(ChartPart, part) == 4);
 FL_STATIC_ASSERT(offsetof(ChartPart, rest) == 8);
 FL_STATIC_ASSERT(offsetof(ChartPart, good) == 12);
+typedef struct Seen { int32_t count; int32_t wrong; } Seen; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Seen) == 8);
+FL_STATIC_ASSERT(FL_ALIGNOF(Seen) == 4);
+FL_STATIC_ASSERT(offsetof(Seen, count) == 0);
+FL_STATIC_ASSERT(offsetof(Seen, wrong) == 4);
+typedef struct CurvePlan { int64_t scratch; int64_t output; int64_t build; int64_t refit; int32_t entries; int32_t leaves; int32_t roots; int32_t nodes; int32_t rounds; bool valid; } CurvePlan; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(CurvePlan) == 56);
+FL_STATIC_ASSERT(FL_ALIGNOF(CurvePlan) == 8);
+FL_STATIC_ASSERT(offsetof(CurvePlan, scratch) == 0);
+FL_STATIC_ASSERT(offsetof(CurvePlan, output) == 8);
+FL_STATIC_ASSERT(offsetof(CurvePlan, build) == 16);
+FL_STATIC_ASSERT(offsetof(CurvePlan, refit) == 24);
+FL_STATIC_ASSERT(offsetof(CurvePlan, entries) == 32);
+FL_STATIC_ASSERT(offsetof(CurvePlan, leaves) == 36);
+FL_STATIC_ASSERT(offsetof(CurvePlan, roots) == 40);
+FL_STATIC_ASSERT(offsetof(CurvePlan, nodes) == 44);
+FL_STATIC_ASSERT(offsetof(CurvePlan, rounds) == 48);
+FL_STATIC_ASSERT(offsetof(CurvePlan, valid) == 52);
+typedef struct Mended { int32_t leaves; int32_t parents; int32_t roots; bool all; } Mended; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Mended) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(Mended) == 4);
+FL_STATIC_ASSERT(offsetof(Mended, leaves) == 0);
+FL_STATIC_ASSERT(offsetof(Mended, parents) == 4);
+FL_STATIC_ASSERT(offsetof(Mended, roots) == 8);
+FL_STATIC_ASSERT(offsetof(Mended, all) == 12);
+typedef struct Errors { int64_t cells; int64_t distances; int64_t seeds; double most; double mean; } Errors; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Errors) == 40);
+FL_STATIC_ASSERT(FL_ALIGNOF(Errors) == 8);
+FL_STATIC_ASSERT(offsetof(Errors, cells) == 0);
+FL_STATIC_ASSERT(offsetof(Errors, distances) == 8);
+FL_STATIC_ASSERT(offsetof(Errors, seeds) == 16);
+FL_STATIC_ASSERT(offsetof(Errors, most) == 24);
+FL_STATIC_ASSERT(offsetof(Errors, mean) == 32);
 typedef struct PageSlot { int64_t key; int64_t generation; int64_t used; bool ready; bool pinned; } PageSlot; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(PageSlot) == 32);
 FL_STATIC_ASSERT(FL_ALIGNOF(PageSlot) == 8);
@@ -21392,6 +21429,10 @@ fl_arr_int nemi_fdg_triangle_order(fl_arr_int triangles, int32_t points);
 /* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 int32_t nemi_fdg_mesh_unwrap(fl_arr_unwrap_Vec points, fl_arr_unwrap_Vec normals, fl_arr_int corners, fl_arr_int sizes, float scale, int32_t size, int32_t gap, int32_t rounds, fl_arr_int sheet, fl_arr_unwrap_Point *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
 void nemi_fdg_geodesic_sphere(int32_t n, fl_arr_geodesic_Point centres, fl_arr_int first, fl_arr_int next, fl_arr_long areas, fl_arr_geodesic_Point face_centres, fl_arr_int face_starts);
+int32_t nemi_fdg_sphere_cell(fl_arr_geodesic_Point centres, fl_arr_int first, fl_arr_int next, fl_arr_geodesic_Point face_centres, fl_arr_int face_starts, int64_t x, int64_t y, int64_t z);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_sphere_quads(fl_arr_geodesic_Point corners);
+int64_t nemi_fdg_sphere_chord(geodesic_Point a, geodesic_Point b);
 void nemi_fdg_sphere_chords(fl_arr_geodesic_Point centres, fl_arr_int first, fl_arr_int next, fl_arr_int a3);
 /* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 int32_t nemi_fdg_solids_combine(fl_arr_Corner first, fl_arr_Corner second, int32_t operation, fl_arr_Corner *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
@@ -22461,6 +22502,53 @@ fl_arr_f32 nemi_fdg_relief_metres(fl_arr_long levels, int32_t quarter, fl_arr_lo
 bool nemi_fdg_relief_add(fl_arr_long levels, int32_t quarter, fl_arr_long near, int64_t tile, fl_arr_f32 metres, float most, fl_arr_f32 heights);
 bool nemi_fdg_relief_same(fl_str picture, fl_arr_f32 heights, float most);
 int32_t nemi_fdg_relief_from_edge(int32_t kind, int32_t quarter, int32_t x, int32_t z);
+bool nemi_fdg_box_sane(fl_arr_f32 box);
+bool nemi_fdg_box_question(fl_arr_f32 cells, fl_arr_u32 words);
+bool nemi_fdg_box_seen(fl_arr_f32 box, fl_arr_f32 cells, fl_arr_u32 words);
+bool nemi_fdg_box_may_hold(fl_arr_f32 box, bool always, fl_arr_f32 cells, fl_arr_u32 words);
+void nemi_fdg_box_flags(fl_arr_f32 boxes, fl_arr_f32 cells, fl_arr_u32 words, fl_arr_u8 a3);
+Seen nemi_fdg_box_collect(fl_arr_f32 boxes, fl_arr_f32 cells, fl_arr_u32 words, fl_arr_u32 a3);
+bool nemi_fdg_box_moved(fl_arr_f32 box, fl_arr_f32 matrix, fl_arr_f32 a2);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_u32 nemi_fdg_box_trees(fl_arr_f32 boxes, fl_arr_u32 bits, int32_t width, double base, int64_t levels);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_u32 nemi_fdg_box_small(fl_arr_u32 nodes, int32_t roots);
+int64_t nemi_fdg_box_side(float low, float high, float from, float to);
+bool nemi_fdg_box_unpack(fl_arr_u32 node, fl_arr_f32 root, fl_arr_f32 a2);
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_box_ask_small(fl_arr_u32 entries, fl_arr_f32 boxes, fl_arr_u32 nodes, int32_t roots, int32_t width, fl_arr_f32 cells, fl_arr_u32 words, fl_arr_long tally, fl_arr_u32 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+CurvePlan nemi_fdg_curve_plan(int64_t entries);
+int32_t nemi_fdg_curve_tree_nodes(int32_t leaves);
+int32_t nemi_fdg_curve_leaf_node(int32_t entries, int32_t leaf);
+int64_t nemi_fdg_curve_key(fl_arr_f32 box, fl_arr_f32 domain, int64_t i);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_curve_sorted(fl_arr_f32 boxes, fl_arr_f32 domain);
+bool nemi_fdg_curve_round(fl_arr_long keys, fl_arr_long a1, int64_t width);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_u32 nemi_fdg_curve_trees(fl_arr_f32 boxes, fl_arr_u32 bits, fl_arr_long keys);
+bool nemi_fdg_curve_inverse(fl_arr_long keys, fl_arr_u32 a1);
+Mended nemi_fdg_curve_mend(fl_arr_u32 entries, fl_arr_u32 nodes, fl_arr_f32 boxes, fl_arr_u32 bits, fl_arr_u32 inverse, fl_arr_u32 dirty);
+void nemi_fdg_mask(fl_arr_u32 list, fl_arr_u32 counters, fl_arr_u32 a2);
+void nemi_fdg_ray_hits(fl_arr_f32 boxes, fl_arr_f32 rays, fl_arr_long a2);
+bool nemi_fdg_box_gpu_supported(void *door, int32_t buffers, bool resident);
+bool nemi_fdg_box_gpu_search(void *door, BoxSearch what, fl_arr_u32 kernels, fl_arr_int buffers, fl_arr_f32 cells, fl_arr_u32 words);
+bool nemi_fdg_box_gpu_mark(void *door, fl_arr_u32 kernels, int32_t indices, int32_t counters, int32_t mask, int64_t count);
+bool nemi_fdg_box_gpu_rays(void *door, fl_arr_u32 kernels, fl_arr_int buffers, fl_arr_u32 numbers);
+bool nemi_fdg_box_gpu_sphere(void *door, fl_arr_u32 kernels, fl_arr_int buffers, fl_arr_u32 numbers);
+int32_t nemi_fdg_box_gpu_build(void *door, fl_arr_u32 kernels, fl_arr_int buffers, int64_t count, fl_arr_f32 domain, uint64_t budget);
+bool nemi_fdg_box_gpu_refit(void *door, fl_arr_u32 kernels, fl_arr_int buffers, int64_t count, int32_t keys, uint64_t budget);
+bool nemi_fdg_box_gpu_invert(void *door, fl_arr_u32 kernels, fl_arr_int buffers, int64_t count);
+bool nemi_fdg_box_gpu_mend(void *door, fl_arr_u32 kernels, fl_arr_int buffers, int64_t count, int64_t dirty, uint64_t budget);
+bool nemi_fdg_box_gpu_pack(void *door, fl_arr_u32 kernels, int32_t nodes, int32_t a3, int64_t count, uint64_t budget);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_int nemi_fdg_flood_steps(int64_t nx, int64_t ny, int64_t nz, FloodExtra extra);
+void nemi_fdg_flood(int64_t nx, int64_t ny, int64_t nz, fl_arr_u32 seeds, FloodExtra extra, fl_arr_u32 a5, fl_arr_u32 far);
+void nemi_fdg_flood_nearest(int64_t nx, int64_t ny, int64_t nz, fl_arr_u32 seeds, fl_arr_u32 a4, fl_arr_u32 far);
+Errors nemi_fdg_flood_errors(fl_arr_u32 ids, fl_arr_u32 far, fl_arr_u32 true_ids, fl_arr_u32 true_far);
+int32_t nemi_fdg_flood_run(void *door, fl_arr_u32 kernels, fl_arr_int buffers, int64_t nx, int64_t ny, int64_t nz, int64_t count, FloodExtra extra);
+bool nemi_fdg_near(fl_arr_u32 numbers, fl_arr_int points, bool closest, fl_arr_u32 rows);
+bool nemi_fdg_near_run(void *door, fl_arr_u32 kernels, fl_arr_int buffers, fl_arr_u32 numbers, bool closest);
+int32_t nemi_fdg_near_key_bits(int64_t cells);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_str nemi_fdg_glsl_translated(fl_str body, fl_str head, bool vertex, fl_arr_long shadow);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */

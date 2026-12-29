@@ -141,6 +141,10 @@ use zstd
 	}
 }
 
+@export(nemi_fdg_sphere_cell) fn sphere_cell(centres: [geodesic.Point], first, next: [int], face_centres: [geodesic.Point], face_starts: [int], x, y, z: long) -> int =
+	geodesic.cell_under(geodesic.Sphere { centres, first, next, areas: [], face_centres, face_starts }, x, y, z)
+@export(nemi_fdg_sphere_quads) fn sphere_quads(corners: [geodesic.Point]) -> [long] = geodesic.quad_areas(corners)
+@export(nemi_fdg_sphere_chord) fn sphere_chord(a, b: geodesic.Point) -> long = geodesic.chord(a, b)
 @export(nemi_fdg_sphere_chords) fn sphere_chords(centres: [geodesic.Point], first, next, out: [int]) {
 	geodesic.chords(centres, first, next, out)
 }
