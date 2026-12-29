@@ -6,3 +6,5 @@ if(NOT EMSCRIPTEN)
     target_link_libraries(nemi_fledge_gfx_cpu_tests PRIVATE nemi_gfx_cpu)
     add_test(NAME fledge_gfx_cpu COMMAND nemi_fledge_gfx_cpu_tests)
 endif()
+# Graphics from Fledge (engine/fledge/gpu.fdg): what each call gives to a device, and a picture where there is Vulkan.
+nemi_fledge_test(gpu_door)
