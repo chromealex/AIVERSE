@@ -1,0 +1,489 @@
+// Ground with several samples for each cell (docs/terrain.md, "Detail surface"): its samples made from the cells of a map, its triangles in steps of
+// several sizes, and the pictures of its normals and materials. Only for the picture (engine/view/game/GameTerrainDetail.h).
+//
+// GPU-TWIN: exempt, made once when a piece of the map changes.
+use math
+use smooth_noise
+use view_ground as grounds
+
+// `k` samples for a cell and one more at the end of the map.
+struct Fine {
+	w, h, k: int
+	heights: [f32]
+}
+
+value struct FineShape {
+	bevel, wobble, rough: f32 // half the width of a cliff, how far its outline moves (cells), and the small unevenness
+	seed: long
+}
+
+fn across(f: Fine) -> int = f.w*f.k+1
+fn along(f: Fine) -> int = f.h*f.k+1
+
+fn at(f: Fine, i, j: int) -> f32 = f.heights[min(max(j, 0), f.h*f.k)*(f.w*f.k+1)+min(max(i, 0), f.w*f.k)]
+
+fn height(f: Fine, x, z: f32) -> f32 {
+	let u: f32 = min(max(x, 0.0), f32(f.w))*f32(f.k)
+	let v: f32 = min(max(z, 0.0), f32(f.h))*f32(f.k)
+	let i = min(int(u), across(f)-2)
+	let j = min(int(v), along(f)-2)
+	return grounds.between(at(f, i, j), at(f, i+1, j), at(f, i, j+1), at(f, i+1, j+1), u-f32(i), v-f32(j))
+}
+
+fn _eased(t: f32) -> f32 = t*t*(3.0-2.0*t)
+
+// smooth_noise.noise at (xs[i]*scale, z*scale), for places that go one way. Most of them are between the same corners as the one before.
+fn noise_row(out, xs: [f32], n: int, z, scale: f32, seed: long) {
+	let pz = z*scale
+	let row = grounds.below(pz)
+	let fz = _eased(pz-f32(row))
+	var column = 0
+	var known = false
+	var a: f32 = 0.0
+	var b: f32 = 0.0
+	var c: f32 = 0.0
+	var d: f32 = 0.0
+	for i in 0..n {
+		let px = xs[i]*scale
+		let x = grounds.below(px)
+		if !known||x!=column {
+			a = smooth_noise.value(x, row, seed)
+			b = smooth_noise.value(x+1, row, seed)-a
+			c = smooth_noise.value(x, row+1, seed)
+			d = smooth_noise.value(x+1, row+1, seed)-c
+			column = x
+			known = true
+		}
+		let fx = _eased(px-f32(x))
+		let low = a+b*fx
+		out[i] = low+(c+d*fx-low)*fz
+	}
+}
+
+// How uneven a kind of cell is: rock most, sand and water least.
+fn _unevenness(g: grounds.Ground, i: int) -> f32 {
+	let f = int(g.flags[i])
+	let k = grounds.kind(f, grounds.is_dug(g, i))
+	if k==grounds.LAKEBED { return 0.4 }
+	if k==grounds.DUG { return 0.8 }
+	if k==grounds.BLOCKED { return 2.6 }
+	if k==grounds.PLATE { return 1.7 }
+	if k==grounds.PACKED { return 0.5 }
+	if k==grounds.SHALLOWS { return 0.3 }
+	return k==grounds.SAND ? 0.6 : 1.0
+}
+
+// The mean of 2r+1 samples in both directions; those of the edge go on past it.
+fn _blur(a, rows, sums: [f32], w, h, r: int) {
+	if r<=0 { return }
+	let part: f32 = 1.0/f32(2*r+1)
+	for y in 0..h {
+		let from = y*w
+		var s: f32 = 0.0
+		for i in -r..r+1 { s += a[from+min(max(i, 0), w-1)] }
+		for x in 0..w {
+			rows[from+x] = s*part
+			s += a[from+min(x+r+1, w-1)]-a[from+max(x-r, 0)]
+		}
+	}
+	// All columns side by side, one row after the other.
+	for x in 0..w { sums[x] = 0.0 }
+	for i in -r..r+1 {
+		let from = min(max(i, 0), h-1)*w
+		for x in 0..w { sums[x] += rows[from+x] }
+	}
+	for y in 0..h {
+		let to = y*w
+		let next = min(y+r+1, h-1)*w
+		let last = max(y-r, 0)*w
+		for x in 0..w {
+			a[to+x] = sums[x]*part
+			sums[x] += rows[next+x]-rows[last+x]
+		}
+	}
+}
+
+fn _rounded(x: f32) -> int = int(x+0.5) // of numbers from 0
+
+// How many samples around it a change of a cell reaches.
+fn reach(s: FineShape, k: int) -> int = int(math.ceil((s.wobble*1.5+s.bevel*3.0+1.0)*f32(k)))+2
+
+// The samples from i0, j0 to i1, j1 of a map of levels: the cells looked up with their outlines moved, blurred, so that cliffs get a slope and round
+// corners, and uneven after that.
+fn from_levels(g: grounds.Ground, s: FineShape, f: Fine, i0, j0, i1, j1: int) {
+	let k = f.k
+	let wide = across(f)
+	let r = max(0, _rounded(s.bevel*f32(k)*0.6))
+	let pad = 3*r+1
+	let x0 = max(0, i0-pad)
+	let y0 = max(0, j0-pad)
+	let w = min(wide, i1+pad)-x0
+	let h = min(along(f), j1+pad)-y0
+	let a: [f32] = array(w*h, 0.0)
+	let rough: [f32] = array(w*h, 0.0)
+	let rows: [f32] = array(w*h, 0.0)
+	let part: f32 = 1.0/f32(k)
+	let xs: [f32] = array(w, 0.0)
+	let n1: [f32] = array(w, 0.0)
+	let n2: [f32] = array(w, 0.0)
+	let n3: [f32] = array(w, 0.0)
+	let n4: [f32] = array(w, 0.0)
+	for x in 0..w { xs[x] = f32(x0+x)*part }
+	let right: f32 = f32(g.w)-1e-4
+	let bottom: f32 = f32(g.h)-1e-4
+	for y in 0..h {
+		let z = f32(y0+y)*part
+		if s.wobble>0.0 {
+			noise_row(n1, xs, w, z, 0.55, _low(s.seed+1))
+			noise_row(n2, xs, w, z, 1.7, _low(s.seed+3))
+			noise_row(n3, xs, w, z, 0.55, _low(s.seed+2))
+			noise_row(n4, xs, w, z, 1.7, _low(s.seed+4))
+		}
+		for x in 0..w {
+			var qx = xs[x]
+			var qz = z
+			if s.wobble>0.0 {
+				qx += s.wobble*(n1[x]*0.75+n2[x]*0.25)
+				qz += s.wobble*(n3[x]*0.75+n4[x]*0.25)
+			}
+			qx = min(max(qx, 0.0), right)
+			qz = min(max(qz, 0.0), bottom)
+			let i = int(qz)*g.w+int(qx)
+			a[y*w+x] = grounds.on_levels(g, qx, qz)-f32(g.height[i])*grounds.UNIT+grounds.fine(g, i)
+			rough[y*w+x] = _unevenness(g, i)
+		}
+	}
+	for _ in 0..3 { _blur(a, rows, n1, w, h, r) }
+	_blur(rough, rows, n1, w, h, max(1, k/2))
+	let n = i1-i0
+	for x in 0..n { xs[x] = f32(i0+x)*part }
+	for j in j0..j1 {
+		let z = f32(j)*part
+		noise_row(n1, xs, n, z, 2.3, _low(s.seed+11))
+		noise_row(n2, xs, n, z, 5.1, _low(s.seed+13))
+		let from = (j-y0)*w+i0-x0
+		for x in 0..n { f.heights[j*wide+i0+x] = a[from+x]+s.rough*rough[from+x]*(n1[x]*0.65+n2[x]*0.35) }
+	}
+}
+
+fn _low(seed: long) -> long = seed&0xffffffff
+
+fn _curve(a, b, c, d, t: f32) -> f32 = b+0.5*t*(c-a+t*(a*2.0-b*5.0+c*4.0-d+t*((b-c)*3.0+d-a)))
+
+// The same for a map with heights at the corners: a smooth surface through all of them.
+fn from_corners(g: grounds.Ground, s: FineShape, f: Fine, i0, j0, i1, j1: int) {
+	let k = f.k
+	let wide = across(f)
+	let n = i1-i0
+	let part: f32 = 1.0/f32(k)
+	let xs: [f32] = array(n, 0.0)
+	let n1: [f32] = array(n, 0.0)
+	let n2: [f32] = array(n, 0.0)
+	for x in 0..n { xs[x] = f32(i0+x)/f32(k) }
+	// The curves along four rows of corners, each kept as long as samples lie near it.
+	let curves: [f32] = array(4*n, 0.0)
+	let of = array(4, -9)
+	for j in j0..j1 {
+		let row = min(j/k, g.h-1)
+		for y in row-1..row+3 {
+			let slot = (y+4)&3
+			if of[slot]==y { continue }
+			of[slot] = y
+			for x in 0..n {
+				let c = min((i0+x)/k, g.w-1)
+				curves[slot*n+x] = _curve(grounds.corner(g, c-1, y), grounds.corner(g, c, y), grounds.corner(g, c+1, y), grounds.corner(g, c+2, y), f32(i0+x-c*k)/f32(k))
+			}
+		}
+		let p = ((row+3)&3)*n
+		let q = ((row+4)&3)*n
+		let r = ((row+5)&3)*n
+		let u = ((row+6)&3)*n
+		let t: f32 = f32(j-row*k)/f32(k)
+		let z = f32(j)/f32(k)
+		noise_row(n1, xs, n, z, 2.3, _low(s.seed+11))
+		noise_row(n2, xs, n, z, 5.1, _low(s.seed+13))
+		for x in 0..n {
+			let h = _curve(curves[p+x], curves[q+x], curves[r+x], curves[u+x], t)
+			f.heights[j*wide+i0+x] = h+s.rough*_unevenness(g, row*g.w+min((i0+x)/k, g.w-1))*(n1[x]*0.65+n2[x]*0.35)
+		}
+	}
+}
+
+// The same ground with another number of samples for a cell.
+fn resampled(from, to: Fine) {
+	let wide = across(to)
+	let own = across(from)
+	let left: [int] = array(wide, 0)
+	let share: [f32] = array(wide, 0.0)
+	for i in 0..wide {
+		let x = f32(i)/f32(to.k)*f32(from.k)
+		left[i] = min(int(x), own-2)
+		share[i] = x-f32(left[i])
+	}
+	for j in 0..along(to) {
+		let z = f32(j)/f32(to.k)*f32(from.k)
+		let b = min(int(z), along(from)-2)
+		let v = z-f32(b)
+		let top = b*own
+		let low = top+own
+		for i in 0..wide {
+			let a = left[i]
+			let u = share[i]
+			to.heights[j*wide+i] = (from.heights[top+a]*(1.0-u)+from.heights[top+a+1]*u)*(1.0-v)+(from.heights[low+a]*(1.0-u)+from.heights[low+a+1]*u)*v
+		}
+	}
+}
+
+// Files keep whole 16ths.
+fn read(steps: [i16], heights: [f32]) {
+	for i in 0..min(len(steps), len(heights)) { heights[i] = f32(steps[i])*grounds.UNIT }
+}
+
+fn write(heights: [f32], steps: [i16]) {
+	for i in 0..len(heights) {
+		let v = min(max(heights[i]*16.0, -32768.0), 32767.0)
+		let whole = int(v)
+		steps[i] = whole+int((v-f32(whole))*2.0) // halves go away from 0
+	}
+}
+
+// The samples that differ, as the first and last column and row in `area`; also where the materials of a sample (4 bytes) differ. False if none does.
+fn differs(was, now: [f32], was_mix, mix: [u32], wide: int, area: [int]) -> bool {
+	let high = len(now)/wide
+	area[0] = wide
+	area[1] = high
+	area[2] = -1
+	area[3] = -1
+	for j in 0..high {
+		let from = j*wide
+		let first = _first_other(was, now, was_mix, mix, from, from+wide)
+		if first==from+wide { continue }
+		area[1] = min(area[1], j)
+		area[3] = j
+		area[0] = min(area[0], first-from)
+		var last = from+wide-1
+		while last-from>area[2]&&!_is_other(was, now, was_mix, mix, last) { last -= 1 }
+		area[2] = max(area[2], last-from)
+	}
+	return area[2]>=0
+}
+
+fn _is_other(was, now: [f32], was_mix, mix: [u32], i: int) -> bool = now[i]!=was[i]||len(mix)>0&&mix[i]!=was_mix[i]
+
+// `end` if there is none.
+fn _first_other(was, now: [f32], was_mix, mix: [u32], from, end: int) -> int {
+	var i = from
+	if len(mix)>0 {
+		while i+4<=end&&now[i]==was[i]&&now[i+1]==was[i+1]&&now[i+2]==was[i+2]&&now[i+3]==was[i+3]&&mix[i]==was_mix[i]&&
+			mix[i+1]==was_mix[i+1]&&mix[i+2]==was_mix[i+2]&&mix[i+3]==was_mix[i+3] { i += 4 }
+	} else { while i+4<=end&&now[i]==was[i]&&now[i+1]==was[i+1]&&now[i+2]==was[i+2]&&now[i+3]==was[i+3] { i += 4 } }
+	while i<end&&!_is_other(was, now, was_mix, mix, i) { i += 1 }
+	return i
+}
+
+// A number for the samples of a piece (cells x0, y0 to x1, y1), and their lowest and highest in `span`. `bits` are the heights as whole numbers.
+fn mark(f: Fine, bits: [u32], x0, y0, x1, y1: int, span: [f32]) -> u64 {
+	var h = grounds.START
+	var low: f32 = 1e9
+	var high: f32 = -1e9
+	let wide = across(f)
+	for j in y0*f.k..y1*f.k+1 {
+		for i in x0*f.k..x1*f.k+1 {
+			let v = f.heights[j*wide+i]
+			low = min(low, v)
+			high = max(high, v)
+			h = grounds.mixed(h, u64(bits[j*wide+i]))
+		}
+	}
+	span[0] = low
+	span[1] = high
+	return h
+}
+
+fn points(wide, high: int) -> int = wide*high+8*(wide+high)
+
+fn _coarser(f: Fine, i, j, step: int) -> f32 {
+	let s = 2*step
+	let ia = i/s*s
+	let ja = j/s*s
+	if ia==i&&ja==j { return at(f, i, j) }
+	let ib = min(ia+s, f.w*f.k)
+	let jb = min(ja+s, f.h*f.k)
+	let x: f32 = ib>ia ? f32(i-ia)/f32(ib-ia) : 0.0
+	let z: f32 = jb>ja ? f32(j-ja)/f32(jb-ja) : 0.0
+	return grounds.between(at(f, ia, ja), at(f, ib, ja), at(f, ia, jb), at(f, ib, jb), x, z)
+}
+
+// The colour between the middles of four cells. All four take part in what changes on them.
+fn _tint(f: Fine, cells: [grounds.GroundTint], x, z: f32) -> long {
+	let px = x-0.5
+	let pz = z-0.5
+	let cx = grounds.below(px)
+	let cz = grounds.below(pz)
+	let u = px-f32(cx)
+	let v = pz-f32(cz)
+	let xa = max(cx, 0)
+	let xb = min(cx+1, f.w-1)
+	let za = max(cz, 0)*f.w
+	let zb = min(cz+1, f.h-1)*f.w
+	let a = cells[za+xa]
+	let b = cells[za+xb]
+	let c = cells[zb+xa]
+	let d = cells[zb+xb]
+	let r = (a.r*(1.0-u)+b.r*u)*(1.0-v)+(c.r*(1.0-u)+d.r*u)*v
+	let g = (a.g*(1.0-u)+b.g*u)*(1.0-v)+(c.g*(1.0-u)+d.g*u)*v
+	let l = (a.b*(1.0-u)+b.b*u)*(1.0-v)+(c.b*(1.0-u)+d.b*u)*v
+	return long(grounds.packed(grounds.GroundTint { r: r, g: g, b: l }))|15<<24
+}
+
+// The triangles of a piece with a point for every `step` samples, and with strips below its edges: over the cracks to its neighbours, and down to the
+// ground around the map at its border. `cells`: the colours of all cells of the map. `last`: nothing is coarser.
+fn mesh(s: grounds.Sheet, f: Fine, cells: [grounds.GroundTint], x0, y0, x1, y1, step: int, last: bool) {
+	let k = f.k
+	let wide = grounds.stations(x0*k, x1*k, step)
+	let high = grounds.stations(y0*k, y1*k, step)
+	let part: f32 = 1.0/f32(k)
+	for b in 0..high {
+		let j = grounds.station(y0*k, y1*k, step, b)
+		for a in 0..wide {
+			let i = grounds.station(x0*k, x1*k, step, a)
+			let x = f32(i)*part
+			let z = f32(j)*part
+			let n = grounds.unit(at(f, i-1, j)-at(f, i+1, j), 2.0*part, at(f, i, j-1)-at(f, i, j+1))
+			s.points[s.n] = grounds.point(x, at(f, i, j), z, n, _tint(f, cells, x, z), last ? at(f, i, j) : _coarser(f, i, j, step))
+			s.n += 1
+		}
+	}
+	grounds.grid(s, wide, high)
+	let deep: f32 = 0.15+0.2*f32(step)*part*4.0
+	grounds.edges(s, wide, high, deep, x0==0, y0==0, x1==f.w, y1==f.h)
+}
+
+// A picture of the ground, `wide` by `high` pixels for all of it, of which those from t0, u0 to t1, u1 are made anew.
+struct Pictures {
+	wide, high, t0, u0, t1, u1: int
+	normals: [u8] // x and z, then how deep it lies among its neighbours, then light and dark areas
+	mix: [u8] // how much of each material
+	own_mix: [u8] // materials for each sample if the map has them, else empty
+	painted: [u8] // the material of a cell, above 3 for that of its kind
+	usual: [u8]
+	materials: int
+}
+
+fn _material(p: Pictures, f: Fine, x, z: int) -> int {
+	let i = min(max(z, 0), f.h-1)*f.w+min(max(x, 0), f.w-1)
+	let m = i<len(p.painted)&&p.painted[i]<4 ? int(p.painted[i]) : int(p.usual[i])
+	return min(max(m, 0), p.materials-1)
+}
+
+fn _byte(v: f32) -> int = int(min(max(v, 0.0), 1.0)*255.0+0.5)
+
+fn paint(p: Pictures, f: Fine) {
+	let wide = across(f)
+	let sx: f32 = f32(wide-1)/f32(max(p.wide-1, 1))
+	let sz: f32 = f32(along(f)-1)/f32(max(p.high-1, 1))
+	let part: f32 = 1.0/f32(f.k)
+	let n = p.t1-p.t0
+	let xs: [f32] = array(n, 0.0)
+	let large: [f32] = array(n, 0.0)
+	let small: [f32] = array(n, 0.0)
+	let aside: [f32] = array(n, 0.0)
+	let ahead: [f32] = array(n, 0.0)
+	for i in 0..n { xs[i] = f32(p.t0+i)*sx*part }
+	let own = len(p.own_mix)>0
+	let weight: [f32] = array(4, 0.0)
+	for u in p.u0..p.u1 {
+		let z = f32(u)*sz*part
+		let j = int(f32(u)*sz+0.5)
+		noise_row(large, xs, n, z, 0.07, 91)
+		noise_row(small, xs, n, z, 0.23, 93)
+		if !own {
+			noise_row(aside, xs, n, z, 1.3, 31)
+			noise_row(ahead, xs, n, z, 1.3, 37)
+		}
+		for t in 0..n {
+			let i = int(f32(p.t0+t)*sx+0.5)
+			let h = at(f, i, j)
+			let west = at(f, i-1, j)
+			let east = at(f, i+1, j)
+			let north = at(f, i, j-1)
+			let south = at(f, i, j+1)
+			let d = grounds.unit(west-east, 2.0*part, north-south)
+			let ring: f32 = (at(f, i-3, j)+at(f, i+3, j)+at(f, i, j-3)+at(f, i, j+3))*0.25
+			let deep = 0.5+((west+east+north+south)*0.25-h)*3.0+(ring-h)*0.8
+			let to = (u*p.wide+p.t0+t)*4
+			p.normals[to] = int(min(max(d.x*127.5+127.5, 0.0), 255.0))
+			p.normals[to+1] = int(min(max(d.z*127.5+127.5, 0.0), 255.0))
+			p.normals[to+2] = _byte(deep)
+			p.normals[to+3] = _byte(0.5+0.5*(large[t]*0.6+small[t]*0.4))
+			if own {
+				let from = (min(j, along(f)-1)*wide+min(i, wide-1))*4
+				for m in 0..4 { p.mix[to+m] = p.own_mix[from+m] }
+				continue
+			}
+			// The materials of four cells mixed at a place that is moved a little, so that their borders are soft and uneven.
+			let x = xs[t]-0.5+0.35*aside[t]
+			let y = z-0.5+0.35*ahead[t]
+			let cx = grounds.below(x)
+			let cz = grounds.below(y)
+			let fx = x-f32(cx)
+			let fz = y-f32(cz)
+			for m in 0..4 { weight[m] = 0.0 }
+			weight[_material(p, f, cx, cz)] += (1.0-fx)*(1.0-fz)
+			weight[_material(p, f, cx+1, cz)] += fx*(1.0-fz)
+			weight[_material(p, f, cx, cz+1)] += (1.0-fx)*fz
+			weight[_material(p, f, cx+1, cz+1)] += fx*fz
+			var all = 0
+			for m in 0..4 {
+				let v = _byte((weight[m]-0.5)*2.2+0.5)
+				p.mix[to+m] = v
+				all += v
+			}
+			if all==0 { p.mix[to+_material(p, f, int(xs[t]), int(z))] = 255 }
+		}
+	}
+}
+
+fn _fine(w, h, k: int) -> Fine = Fine { w: w, h: h, k: k, heights: array((w*k+1)*(h*k+1), 0.0) }
+
+fn _map(w, h: int) -> grounds.Ground {
+	return grounds.Ground { w: w, h: h, flags: array(w*h, 1), level: array(w*h, 0), height: array(w*h, 0), dig: [], corner: [], raised: 1.5 }
+}
+
+test "a row of noise is the noise" {
+	let xs: [f32] = array(50, 0.0)
+	for i in 0..50 { xs[i] = f32(i)*0.25-3.0 }
+	let out: [f32] = array(50, 0.0)
+	noise_row(out, xs, 50, 1.75, 1.7, 12)
+	for i in 0..50 { assert out[i]==smooth_noise.noise(vec2(xs[i]*1.7, f32(1.75)*1.7), 12) }
+}
+
+test "flat ground without unevenness stays flat, a cliff gets a slope" {
+	let g = _map(8, 4)
+	let f = _fine(8, 4, 4)
+	let shape = FineShape { bevel: 0.35, wobble: 0.0, rough: 0.0, seed: 1 }
+	from_levels(g, shape, f, 0, 0, 33, 17)
+	for h in f.heights { assert h==0.0 }
+	for i in 0..32 { if i%8>=4 { g.level[i] = 1 } }
+	from_levels(g, shape, f, 0, 0, 33, 17)
+	assert at(f, 0, 8)==0.0&&at(f, 32, 8)>1.49
+	assert at(f, 15, 8)>0.1&&at(f, 15, 8)<1.4&&at(f, 16, 8)>at(f, 15, 8)
+}
+
+test "a smooth surface goes through the corners, and its file gives it back" {
+	let g = _map(3, 2)
+	let corners: [i16] = array(12, 0)
+	for i in 0..12 { corners[i] = i*5%7-2 }
+	g.corner = corners
+	let f = _fine(3, 2, 2)
+	from_corners(g, FineShape { bevel: 0.0, wobble: 0.0, rough: 0.0, seed: 1 }, f, 0, 0, 7, 5)
+	for y in 0..3 { for x in 0..4 { assert at(f, 2*x, 2*y)==grounds.corner(g, x, y) } }
+	let steps: [i16] = array(35, 0)
+	write(f.heights, steps)
+	let back = _fine(3, 2, 2)
+	read(steps, back.heights)
+	for i in 0..35 { assert abs(back.heights[i]-f.heights[i])<=0.03125 }
+	let area = array(4, 0)
+	assert !differs(f.heights, f.heights, [], [], 7, area)
+	assert differs(f.heights, back.heights, [], [], 7, area)&&area[0]>=0
+}

@@ -295,3 +295,6 @@ test "no seam" { // the last points lead over to the first ones as smoothly as t
 		assert seam<=inside
 	}
 }
+
+// The number of a pattern, or -1.
+fn kind_of(name: str) -> int = find(["stone", "brick", "wood", "metal", "concrete", "ceramic", "fabric", "organic", "rust", "coral", "glass", "soil", "paint", "circuit", "ice", "basalt", "shingles", "plaster", "corrugated"], name)
