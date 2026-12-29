@@ -41,6 +41,32 @@ inline ViewLens given(const Prisma::DepthOfFieldOverride* lens) {
     return l;
 }
 
+inline LensWet given(const PrismaLensWaterState& s) {
+    LensWet out{};
+    out.wetness = s.wetness, out.age = s.age, out.under = s.submerged;
+    return out;
+}
+
+inline Underwater given(const PrismaUnderwaterState& s) {
+    Underwater out{};
+    out.blend = s.blend, out.red = s.tintR, out.green = s.tintG, out.blue = s.tintB, out.absorption = s.absorption, out.depth = s.depthMetres;
+    out.distortion = s.distortion, out.scattering = s.scattering, out.crossing = s.crossing, out.surface = s.surfaceBlend, out.offset = s.surfaceOffset;
+    out.under = s.wasSubmerged;
+    return out;
+}
+
+// Effects as post_frame.fdg and post_chain.fdg take them.
+struct Effects {
+    int32_t kinds[size_t(PrismaType::Count)] = {};
+    float values[size_t(PrismaType::Count) * kNumbers] = {};
+    size_t count;
+    explicit Effects(std::span<const PrismaEffect* const> list) : count(std::min(list.size(), size_t(PrismaType::Count))) {
+        for (size_t i = 0; i < count; ++i) kinds[i] = int32_t(list[i]->type), copyNumbers(values + i * kNumbers, *list[i]);
+    }
+    fl_arr_int kind() { return {kinds, int64_t(count)}; }
+    fl_arr_f32 number() { return {values, int64_t(count * kNumbers)}; }
+};
+
 inline MeterRegion given(const Prisma::ExposureMeterRegion& region) {
     MeterRegion r{};
     r.x = region.centerX, r.y = region.centerY, r.radius = region.radius, r.feather = region.feather, r.outside = region.outsideWeight;
