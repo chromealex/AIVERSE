@@ -1,0 +1,263 @@
+// Water of splines on a map (docs/water.md) for agents and the window «Вода»: its bodies and their shores. After every change the host writes
+// it into the cells of the map, see apps/editor/core/WaterOps.cpp.
+use game_data as data
+use ops
+
+const _CLOSED = "no game is open: call open_game first"
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", "water."+what, with)
+
+fn _passed(a: ops.Ask, what: str) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	if let found = ops.answer(a) { return ops.result(found) }
+	return _ask(what, a.params)
+}
+
+fn _state(a: ops.Ask) -> data.Node! = _passed(a, "state")?
+
+fn _types(a: ops.Ask) -> data.Node! = _passed(a, "types")?
+
+fn _flow(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	if data.member(a.around, "map.world").text=="true" { fail("NEREID MapDoc operation requires a flat map") }
+	if let state = ops.answer(a) { return _shown(ops.result(state), [0, 0, 0, 0], "NEREID flow") }
+	return _ask("flow", a.params)
+}
+
+fn _shown(step: data.Node, cells: [int], note: str) -> data.Node {
+	let list = data.new_list()
+	for x in cells { push(list.items, data.number_of(x)) }
+	data.put(step, "cells", list)
+	return ops.noted(step, note)
+}
+
+fn _known(a: ops.Ask) -> data.Node {
+	let known = data.member(a.around, "map.waterNetwork")
+	let out = known.kind==data.OBJECT ? known : data.new_object()
+	if data.member(out, "bodies").kind!=data.LIST { data.put(out, "bodies", data.new_list()) }
+	return out
+}
+
+fn _bodies(network: data.Node) -> [data.Node] = data.member(network, "bodies").items
+
+fn _network(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	let known = data.member(a.around, "map.waterNetwork")
+	return ops.result(known.kind==data.OBJECT ? known : _known(a))
+}
+
+fn _id(body: data.Node) -> long = ops.whole_of(data.member(body, "id"), 0)
+
+fn _index(network: data.Node, id: long) -> int {
+	let bodies = _bodies(network)
+	for i in 0..len(bodies) { if _id(bodies[i])==id { return i } }
+	return -1
+}
+
+fn _need(a: ops.Ask, network: data.Node) -> int! {
+	let id = ops.whole_param(a, "id", 0)
+	let at = _index(network, id)
+	if at<0 { fail($"no water body {id} (water_network lists them)") }
+	return at
+}
+
+// Written into the map by the host as the answer `at`; the note names the body when it is known.
+fn _written(a: ops.Ask, at: int, network: data.Node, note: str) -> data.Node {
+	let got = ops.answers(a)
+	if len(got)==at { return _ask("bake", network) }
+	let last = data.member(got[at], "last").items
+	return _shown(ops.result(data.without(got[at], "last")), [0, 0, int(ops.whole_of(last[0], 0)), int(ops.whole_of(last[1], 0))], note)
+}
+
+fn _set(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	let network = _known(a)
+	let body = ops.with_all(data.new_object(), data.member(a.params, "body"))
+	if !data.has_name(body, "id") {
+		var next = long(1)
+		for b in _bodies(network) { next = max(next, _id(b)+1) }
+		data.put(body, "id", ops.whole_node(next))
+	}
+	let id = _id(body)
+	let at = _index(network, id)
+	if at>=0 {
+		// of another shape: shores drawn by hand stay
+		let old = data.member(_bodies(network)[at], "shores")
+		if !data.has_name(body, "shores")&&old.kind!=data.NOTHING { data.put(body, "shores", old) }
+		_bodies(network)[at] = body
+	} else { push(_bodies(network), body) }
+	let tiles = data.member(a.params, "tiles")
+	if tiles.kind==data.OBJECT {
+		let known = data.member(network, "tiles")
+		let next = known.kind==data.OBJECT ? known : data.new_object()
+		for i in 0..len(tiles.names) { if tiles.items[i].kind==data.TEXT { data.put(next, tiles.names[i], tiles.items[i]) } }
+		data.put(network, "tiles", next)
+	}
+	let step = _written(a, 0, network, "")
+	let got = ops.answers(a)
+	if len(got)==0 { return step }
+	var kind = ""
+	for b in data.member(got[0], "bodies").items { if _id(b)==id { kind = data.text_in(b, "kind", "") } }
+	data.put(data.member(step, "result"), "id", ops.whole_node(id))
+	return ops.noted(step, $"Вода: {kind} {id}")
+}
+
+fn _delete(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	let network = _known(a)
+	let gone = _need(a, network)?
+	let left = data.new_list()
+	let bodies = _bodies(network)
+	for i in 0..len(bodies) { if i!=gone { push(left.items, bodies[i]) } }
+	data.put(network, "bodies", left)
+	return _written(a, 0, network, "Вода: удалить "+str(ops.whole_param(a, "id", 0)))
+}
+
+fn _end(piece: data.Node, key: str) -> f64 {
+	let x = data.member(piece, key)
+	return x.kind==data.NUMBER ? f64(x.text) : 0.0
+}
+
+fn _with_end(piece: data.Node, key: str, x: data.Node) -> data.Node {
+	let out = ops.with_all(data.new_object(), piece)
+	data.put(out, key, x)
+	return out
+}
+
+// The pieces drawn by hand make room for the new one.
+fn _drawn(shores, piece: data.Node) -> data.Node {
+	let out = data.new_list()
+	let from = _end(piece, "from")
+	let to = _end(piece, "to")
+	for x in shores.items {
+		let made = data.member(x, "auto").text=="true"
+		let same = ops.whole_of(data.member(x, "side"), 1)==ops.whole_of(data.member(piece, "side"), 1)
+		if made||!same||_end(x, "to")<=from||_end(x, "from")>=to {
+			push(out.items, x)
+			continue
+		}
+		if _end(x, "from")<from { push(out.items, _with_end(x, "to", data.member(piece, "from"))) }
+		if _end(x, "to")>to { push(out.items, _with_end(x, "from", data.member(piece, "to"))) }
+	}
+	push(out.items, piece)
+	return out
+}
+
+fn _shores(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	let network = _known(a)
+	let id = ops.whole_param(a, "id", 0)
+	let body = _bodies(network)[_need(a, network)?]
+	let note = $"Вода: берега {id}"
+	if ops.flag_param(a, "reset") {
+		data.put(body, "shores", data.text_of("auto"))
+		return _written(a, 0, network, note)
+	}
+	let got = ops.answers(a)
+	if len(got)==0 { return _ask("types", data.nothing()) }
+	let kind = ops.text_param(a, "type", "")
+	var known = false
+	for t in data.member(got[0], "types").items { if data.text_in(t, "id", "")==kind { known = true } }
+	if !known { fail("unknown shore type '"+kind+"' (water_types lists them)") }
+	let piece = data.new_object()
+	data.put(piece, "side", data.number_of(ops.whole_param(a, "side", 1)<0 ? -1 : 1))
+	for key in ["from", "to"] {
+		let x = data.member(a.params, key)
+		data.put(piece, key, x.kind==data.NUMBER ? x : data.number_of(0))
+	}
+	data.put(piece, "type", data.text_of(kind))
+	if _end(piece, "to")<=_end(piece, "from") { fail("to must be greater than from") }
+	data.put(body, "shores", _drawn(data.member(body, "shores"), piece))
+	return _written(a, 1, network, note)
+}
+
+fn _bake(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	return _written(a, 0, _known(a), "Вода: пересчитать")
+}
+
+test "a new piece of a shore" {
+	let shores = data.parse(@"[{""side"":1,""from"":0,""to"":50,""type"":""a""},{""side"":-1,""from"":0,""to"":9,""type"":""b"",""auto"":true}]")?
+	let piece = data.parse(@"{""side"":1,""from"":10,""to"":20,""type"":""c""}")?
+	let out = _drawn(shores, piece)
+	assert len(out.items)==4
+	assert _end(out.items[0], "to")==10.0&&_end(out.items[1], "from")==20.0&&_end(out.items[1], "to")==50.0
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "nereid_water_state",
+			about: "Native NEREID surfaces and resolved authoring currents.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _state,
+		},
+		ops.Op {
+			name: "nereid_flow_set",
+			about: "Set NEREID manual velocity or automatic slope current; editable grade in degrees. Undoable map authoring, does "+
+				"not mutate legacy waterNetwork.",
+			schema: @"{""properties"":{""id"":{""type"":""integer""},""mode"":{""type"":""string"",""enum"":[""automatic"","+
+				@"""manual""]},""flow"":{""type"":""array""},""slopeDegrees"":{""type"":""number""},"+
+				@"""downhillHeadingDegrees"":{""type"":""number""},""responseSeconds"":{""type"":""number""},"+
+				@"""maxSpeed"":{""type"":""number""},""origin"":{""type"":""array""}},""required"":[""id"",""mode""]}",
+			needs: "map.world",
+			run: _flow,
+		},
+		ops.Op {
+			name: "water_types",
+			about: "Shore types of water from splines (docs/water.md): the built-in library (embankment, embankment_stone, cliff, "+
+				"beach, bank) plus rules \"shoreTypes\" (a game retunes a type by id, gives its own textures per surface and "+
+				"prop models). Each: id, name, kind (embankment | cliff | beach | natural) and its sizes in metres.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _types,
+		},
+		ops.Op {
+			name: "water_network",
+			about: "The map's water (\"waterNetwork\"): bodies (strait / river: centre line [x, z, width m]; sea: map side and "+
+				"shore line [x, z]) with their shore segments per bank (metres along, shore type, hand-drawn or auto).",
+			schema: @"{""properties"":{}}",
+			needs: "map.waterNetwork",
+			run: _network,
+		},
+		ops.Op {
+			name: "water_set",
+			about: "Adds or replaces one water body and bakes the map (cells under the water become '~', under cliffs '#'; shores "+
+				"\"auto\" are recomputed). body: {id?, kind: strait | river | sea, points: [[x, z, widthMetres], ...] (strait, "+
+				"river: centre line in cells, at least 2 points, smoothed) or side: north|south|east|west + shore: [[x, z], ...] "+
+				"(sea), depth?, shores?: \"auto\" | [{side, from, to, type}]}. tiles?: {water: 'w', cliff: 'x'} - chars the bake "+
+				"also writes into the map's tiles layer. Strait: embankments on both banks; river: embankment by the town, "+
+				"natural bank elsewhere; sea: embankment by the town, cliffs at headlands and map ends, beaches between.",
+			schema: @"{""properties"":{""body"":{""type"":""object""},""tiles"":{""type"":""object""}},""required"":[""body""]}",
+			needs: "map.waterNetwork",
+			run: _set,
+		},
+		ops.Op {
+			name: "water_delete",
+			about: "Removes a water body by id and bakes the map again (its cells get back what was there).",
+			schema: @"{""properties"":{""id"":{""type"":""integer""}},""required"":[""id""]}",
+			needs: "map.waterNetwork",
+			run: _delete,
+		},
+		ops.Op {
+			name: "water_shores",
+			about: "Shore segments of one water body. Either a hand-drawn segment {id, side (-1 left / 1 right bank of a strait / "+
+				"river, 1 for the sea), from, to (metres along the bank), type (water_types)}: kept over auto; or {id, reset: "+
+				"true}: drop the hand-drawn ones (all auto again). Bakes the map.",
+			schema: @"{""properties"":{""id"":{""type"":""integer""},""side"":{""type"":""integer""},""from"":{""type"":""number""},"+
+				@"""to"":{""type"":""number""},""type"":{""type"":""string""},""reset"":{""type"":""boolean""}},"+
+				@"""required"":[""id""]}",
+			needs: "map.waterNetwork",
+			run: _shores,
+		},
+		ops.Op {
+			name: "water_bake",
+			about: "Bakes the map's water again (after the roads, the rules or the map changed): cells, auto shores, and a check "+
+				"that the land is one piece (spline road bridges join parts).",
+			schema: @"{""properties"":{}}",
+			needs: "map.waterNetwork",
+			run: _bake,
+		},
+	]
+}

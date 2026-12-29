@@ -26,23 +26,7 @@ inline TerrainControlPhaseKey terrainControlPhaseKey(const terrain::TerrainMater
     for(size_t i=0;i<32;++i)if(palette[i])key.repeats[i]=palette[i]->repeatCm;
     return key;
 }
-inline std::vector<std::array<float,4>> buildTerrainControlPhaseTable(const TerrainControlPhaseKey& key) {
-    std::vector<std::array<float,4>> out(size_t(kTerrainControlPhaseWidth)*kTerrainControlPhaseHeight);
-    for(uint32_t slot=0;slot<32;++slot)if(key.repeats[slot])
-        for(uint8_t r=0;r<16;++r)for(uint8_t s=0;s<8;++s) {
-            const auto v=terrainControlUvTransform(key.repeats[slot],r,s,key.originXcm,key.originZcm);
-            const size_t i=size_t(slot)*kTerrainControlPhaseWidth+(uint32_t(r)*8+s)*3;
-            out[i]={float(v.rowX[0]),float(v.rowX[1]),float(v.rowZ[0]),float(v.rowZ[1])};
-            // Store phase separately from the absolute detile anchor. Split
-            // signed patch indices into exactly representable float parts.
-            auto phase=v.detilePhase;auto patch=v.detilePatch;
-            for(size_t k=0;k<2;++k)if(float(phase[k])>=4.f){phase[k]=0;++patch[k];}
-            out[i+1]={float(phase[0]),float(phase[1]),0,0};
-            out[i+2]={float(patch[0]/65536),float(patch[1]/65536),
-                      float(patch[0]%65536),float(patch[1]%65536)};
-        }
-    return out;
-}
+std::vector<std::array<float,4>> buildTerrainControlPhaseTable(const TerrainControlPhaseKey& key);
 inline gfx::TextureDesc terrainControlPhaseTextureDesc() {
     gfx::TextureDesc d{};d.width=kTerrainControlPhaseWidth;d.height=kTerrainControlPhaseHeight;
     d.format=gfx::PixelFormat::RGBA32F;d.filter=gfx::Filter::Nearest;d.mipLevels=1;

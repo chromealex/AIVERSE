@@ -55,13 +55,11 @@ public:
                              const render::mat4& modelWorld,
                              const std::vector<render::mat4>& liveNodeWorld,
                              std::vector<MechDetachedPartBody>* outDetachedBodies = nullptr) {
-        updateSupportAndImpactState(anatomy, result);
+        const AnatomyHurt hurt = called::hurt(1, result.capabilities.support);
+        updateSupportAndImpactState(anatomy, result, hurt);
 
         const render::float3 worldImpactDir = render::normalize(bodyWorld.transformDir(impactLocalDir_));
-        const float impulseMag = std::clamp(
-            static_cast<float>(result.capabilities.support.lastImpactImpulseMilli) * kImpactImpulseScale,
-            kMinImpactImpulse, kMaxImpactImpulse);
-        const render::float3 worldImpulse = worldImpactDir * impulseMag + render::float3{0.0f, kImpulseLift, 0.0f};
+        const render::float3 worldImpulse = worldImpactDir * hurt.force + render::float3{0.0f, hurt.lift, 0.0f};
 
         if (physWorld != nullptr) {
             spawnDetachedMechShards(profile, result, *physWorld, bodyWorld, modelWorld,
@@ -116,31 +114,19 @@ private:
     static constexpr int64_t kZoneStrutLegR  = 6;
     static constexpr float kStaggerRecoilSec = 0.22f;
     static constexpr float kLightRecoilSec   = 0.14f;
-    static constexpr float kImpactImpulseScale = 0.22f;
-    static constexpr float kMinImpactImpulse   = 45.0f;
-    static constexpr float kMaxImpactImpulse   = 380.0f;
-    static constexpr float kImpulseLift        = 22.0f;
-    static constexpr float kTopplePitchTorque  = 320.0f;
-    static constexpr float kToppleRollTorque   = 680.0f;
     static constexpr float kToppleImpulseMult  = 2.4f;
 
     void updateSupportAndImpactState(const lib::mechanics::AnatomyBodyState& anatomy,
-                                     const lib::mechanics::AnatomyStepResult& result) noexcept {
+                                     const lib::mechanics::AnatomyStepResult& result, const AnatomyHurt& hurt) noexcept {
         if (result.capabilities.slotsMilli.contains(1)) {
             locomotionMilli_ = result.capabilities.slotsMilli.at(1);
         }
         const auto& sup = result.capabilities.support;
-        limpFactor_ = std::clamp(static_cast<float>(sup.limpFactorMilli) * 0.001f, 0.0f, 1.0f);
-        if (std::abs(sup.balanceShiftMilli.x.toDouble()) > 10.0) {
-            balanceShiftX_ = (sup.balanceShiftMilli.x.toDouble() >= 0.0) ? 1.0f : -1.0f;
-        }
+        limpFactor_ = hurt.limp;
+        if (hurt.side != 0.0f) balanceShiftX_ = hurt.side;
         if (sup.lastImpactZoneId > 0) {
             impactZoneId_ = sup.lastImpactZoneId;
-            const render::float3 rawDir{static_cast<float>(sup.lastImpactDirection.x.toDouble()),
-                                        static_cast<float>(sup.lastImpactDirection.y.toDouble()),
-                                        static_cast<float>(sup.lastImpactDirection.z.toDouble())};
-            impactLocalDir_ = (render::length(rawDir) > 1e-4f) ? render::normalize(rawDir)
-                                                               : render::float3{0.0f, 0.0f, -1.0f};
+            impactLocalDir_ = {hurt.x, hurt.y, hurt.z};
         }
         if (!result.surfaceCues.empty() || !result.fractures.empty() || !result.severedFragments.empty()) {
             recoilTimer_ = std::max(recoilTimer_, result.capabilities.staggered ? kStaggerRecoilSec : kLightRecoilSec);
@@ -172,15 +158,8 @@ private:
         using namespace render;
         for (const auto& frag : result.severedFragments) {
             const float massKg = std::clamp(static_cast<float>(frag.totalMassMilli) * 0.001f, 12.0f, 600.0f);
-            float3 velW = bodyWorld.transformDir({
-                static_cast<float>(frag.linearImpulse.x.toDouble()),
-                static_cast<float>(frag.linearImpulse.y.toDouble()),
-                static_cast<float>(frag.linearImpulse.z.toDouble())
-            });
-            const float spd = length(velW);
-            if (spd > 6.5f) velW = velW * (6.5f / spd);
-            else if (spd < 1.2f) velW = worldImpactDir * 2.2f;
-            velW.y = std::clamp(velW.y + 1.1f, 0.4f, 3.5f);
+            float3 velW = bodyWorld.transformDir(called::floats(frag.linearImpulse));
+            velW = called::vec(nemi_anatomy_off(2, velW.x, velW.y, velW.z, worldImpactDir.x, worldImpactDir.y, worldImpactDir.z).ptr);
 
             DynamicShardDesc sd;
             sd.material = SchismPhysicsMaterial::Metal;
@@ -231,10 +210,9 @@ private:
 
         if (physWorld != nullptr && !ragdollSpecs_.empty()) {
             const float side = lostLeftStrut_ ? 1.0f : (lostRightStrut_ ? -1.0f : balanceShiftX_);
-            const render::float3 toppleTorqueWorld = bodyWorld.transformDir(
-                {impactLocalDir_.z * kTopplePitchTorque, 0.0f, -side * kToppleRollTorque});
-            const render::float3 initVel = bodyWorld.transformDir(
-                {side * 0.45f, -0.35f, impactLocalDir_.z * 0.45f});
+            const fl_arr_f32 falls = nemi_anatomy_falls(1, side, impactLocalDir_.z);
+            const render::float3 initVel = bodyWorld.transformDir(called::vec(falls.ptr));
+            const render::float3 toppleTorqueWorld = bodyWorld.transformDir(called::vec(falls.ptr + 3));
             if (ragdoll_.activate(*physWorld, model, ragdollSpecs_, anatomy, modelWorld,
                                   liveNodeWorld, !dead_, initVel, impactZoneId_,
                                   worldImpulse * kToppleImpulseMult, toppleTorqueWorld)) {

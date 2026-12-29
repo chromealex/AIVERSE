@@ -52,6 +52,68 @@ fn zones(names: str, parents, joints: [int], other: int) -> [int] {
 	return out
 }
 
+// What the name of a node says about the body: the zones that it can belong to, the first that there is counts; "" when it says nothing
+fn _part_of(name: str) -> str {
+	for word in ["cheek", "ear", "Lip", "eye", "Eye", "iris", "cornea", "lid", "brow"] {
+		if contains(name, word) { return "head" }
+	}
+	return match name {
+		"head"|"jaw"|"nose"|"neck"|"teeth"|"tongue" => "head"
+		"body.deltoid.L"|"body.upperarm.L" => "upperarm_l"
+		"body.forearm.L" => "lowerarm_l"
+		"body.hand.L" => "hand_l|lowerarm_l"
+		"body.deltoid.R"|"body.upperarm.R" => "upperarm_r"
+		"body.forearm.R" => "lowerarm_r"
+		"body.hand.R" => "hand_r|lowerarm_r"
+		"body.thigh.L" => "thigh_l"
+		"body.shin.L"|"body.shoe.L" => "calf_l"
+		"body.thigh.R" => "thigh_r"
+		"body.shin.R"|"body.shoe.R" => "calf_r"
+		"body.chest"|"body.yoke" => "spine_03"
+		"body.belly" => "spine_01|spine_03"
+		"body.hips" => "pelvis"
+		_ => ""
+	}
+}
+
+fn _named(zones: {str: int}, name: str) -> int {
+	if has(zones, name) { return zones[name] }
+	for part in split(_part_of(name), "|") {
+		if has(zones, part) { return zones[part] }
+	}
+	return -1
+}
+
+// For each node which of `zones` (their names, a line each) it belongs to: by its own name or that of the next above it that says one;
+// else -1
+fn by_name(nodes: str, parents: [int], zones: str) -> [int] {
+	let known: {str: int} = {}
+	var k = 0
+	for name in split(zones, "\n") {
+		if name!="" { known[name] = k }
+		k++
+	}
+	let own: [int] = []
+	for name in split(nodes, "\n") { push(own, _named(known, name)) }
+	let out: [int] = array(len(parents), -1)
+	for i in 0..len(parents) {
+		var at = i
+		while at>=0&&at<len(own) {
+			if own[at]>=0 {
+				out[i] = own[at]
+				break
+			}
+			at = parents[at]
+		}
+	}
+	return out
+}
+
+test "nodes and the zones they belong to" {
+	let made = by_name("root\nbody.hand.L\nfinger\nhead", [-1, 0, 1, 0], "head\nlowerarm_l")
+	assert(made[0]==-1&&made[1]==1&&made[2]==1&&made[3]==0)
+}
+
 // The zones of the 256 joints that a corner can name. `palette` from `first` on: which of `zones` a joint of the corners is, when `count` is
 // not 0
 fn _table(palette: [int], first, count: int, zones: [int]) -> [int] {

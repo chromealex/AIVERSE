@@ -7,7 +7,6 @@
 #include <compare>
 #include <cstdint>
 #include <limits>
-#include <map>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -122,13 +121,7 @@ struct TerrainControlSnapshot {
 
 class TerrainControlMap final {
 public:
-    TerrainControlMap(uint32_t spacingCm,TerrainMaterialPalette palette,uint32_t defaultWord)
-        : spacingCm_(spacingCm),palette_(std::move(palette)),defaultWord_(defaultWord) {
-        if(spacingCm_<10||spacingCm_>100000)
-            throw std::invalid_argument("TerrainControl grid spacing");
-        validateTerrainMaterialPalette(palette_);
-        validateTerrainControlWord(defaultWord_,palette_);
-    }
+    TerrainControlMap(uint32_t spacingCm,TerrainMaterialPalette palette,uint32_t defaultWord);
     TerrainControlMap(const TerrainControlMap&)=delete;
     TerrainControlMap& operator=(const TerrainControlMap&)=delete;
 
@@ -136,108 +129,39 @@ public:
     uint32_t defaultWord()const noexcept{return defaultWord_;}
     TerrainControlStamp stamp()const noexcept{return stamp_;}
     const TerrainMaterialPalette& palette()const noexcept{return palette_;}
-    size_t overrideCount()const noexcept{return cells_.size();}
+    size_t overrideCount()const noexcept{return keys_.size();}
     // Immutable until the next owner-thread edit/restore.
     const std::optional<TerrainControlChange>& lastChange()const noexcept{return last_;}
+    // The cells with a word of their own, as engine/fledge/ground_words.fdg has them, and a bit for each material of the palette.
+    const std::vector<int64_t>& keys()const noexcept{return keys_;}
+    const std::vector<uint32_t>& words()const noexcept{return words_;}
+    uint32_t known()const noexcept{return known_;}
 
     bool validCell(TerrainControlCell c)const noexcept {
         const auto lo=terrainControlFloorDiv(-kTerrainControlWorldLimitCm,spacingCm_);
         const auto hi=terrainControlFloorDiv(kTerrainControlWorldLimitCm-1,spacingCm_);
         return c.x>=lo&&c.x<=hi&&c.z>=lo&&c.z<=hi;
     }
-    TerrainControlCell cellAt(int64_t xCm,int64_t zCm)const {
-        if(xCm< -kTerrainControlWorldLimitCm||xCm>=kTerrainControlWorldLimitCm||
-           zCm< -kTerrainControlWorldLimitCm||zCm>=kTerrainControlWorldLimitCm)
-            throw std::out_of_range("TerrainControl world extent");
-        return {int32_t(terrainControlFloorDiv(xCm,spacingCm_)),
-                int32_t(terrainControlFloorDiv(zCm,spacingCm_))};
-    }
-    uint32_t wordAt(TerrainControlCell cell)const {
-        if(!validCell(cell))throw std::out_of_range("TerrainControl cell extent");
-        const auto it=cells_.find(cell);return it==cells_.end()?defaultWord_:it->second;
-    }
+    TerrainControlCell cellAt(int64_t xCm,int64_t zCm)const;
+    uint32_t wordAt(TerrainControlCell cell)const;
     uint32_t sampleCm(int64_t x,int64_t z)const{return wordAt(cellAt(x,z));}
-
-    // Read-only deterministic iteration at the same owner-thread barrier as
-    // the source stamp. Visitors must not edit/restore the map or retain
-    // references to its nodes. No copy of the authoritative sparse map.
-    template<class Visitor>
-    void visitOverrides(Visitor&& visit)const {
-        for(const auto& [cell,word]:cells_)visit(cell,word);
-    }
 
     // One edit transaction/undo/replay. No duplicate cells or stale before
     // values. Validate and allocate before commit. No-op edits do not change
     // the revision or invalidate observers. Sorted change records are stable.
-    TerrainControlChange apply(std::span<const TerrainControlEdit> edits,TerrainControlStamp expected) {
-        if(expected!=stamp_||edits.size()>kTerrainControlMaxStroke)
-            throw std::invalid_argument("TerrainControl stale or oversized transaction");
-        TerrainControlChange change{stamp_,stamp_,{},{}};
-        change.edits.assign(edits.begin(),edits.end());
-        std::sort(change.edits.begin(),change.edits.end(),[](const auto& a,const auto& b){return a.cell<b.cell;});
-        for(size_t i=0;i<change.edits.size();++i) {
-            const auto& e=change.edits[i];
-            if((i&&change.edits[i-1].cell==e.cell)||wordAt(e.cell)!=e.before)
-                throw std::invalid_argument("TerrainControl duplicate/conflicting edit");
-            validateTerrainControlWord(e.after,palette_);
-        }
-        std::erase_if(change.edits,[](const auto& e){return e.before==e.after;});
-        if(change.edits.empty())return change;
-        if(stamp_.revision==std::numeric_limits<uint64_t>::max())
-            throw std::overflow_error("TerrainControl revision exhausted");
-        // Stage only changed non-default nodes, not a second full world map.
-        // std::map node merge with identical allocator and nonthrowing key
-        // comparison commits without further allocations.
-        std::map<TerrainControlCell,uint32_t> staged;
-        size_t nextCount=cells_.size();
-        for(const auto& e:change.edits) {
-            if(e.before==defaultWord_)++nextCount;
-            if(e.after==defaultWord_)--nextCount;
-            else staged.emplace(e.cell,e.after);
-            if(!change.dirty)change.dirty=TerrainControlRect{e.cell.x,e.cell.z,e.cell.x,e.cell.z};
-            else {
-                auto& d=*change.dirty;
-                d.minX=std::min(d.minX,e.cell.x);d.minZ=std::min(d.minZ,e.cell.z);
-                d.maxX=std::max(d.maxX,e.cell.x);d.maxZ=std::max(d.maxZ,e.cell.z);
-            }
-        }
-        if(nextCount>kTerrainControlMaxOverrides)throw std::length_error("TerrainControl sparse budget");
-        change.after.revision++;
-        auto retained=change; // all potentially throwing allocation before mutation
-        for(const auto& e:change.edits)cells_.erase(e.cell);
-        cells_.merge(staged);
-        stamp_=change.after;last_=std::move(retained);
-        return change;
-    }
+    TerrainControlChange apply(std::span<const TerrainControlEdit> edits,TerrainControlStamp expected);
 
-    TerrainControlSnapshot snapshot()const {
-        TerrainControlSnapshot out;
-        out.spacingCm=spacingCm_;out.defaultWord=defaultWord_;out.palette=palette_;
-        out.revision=stamp_.revision;out.overrides.assign(cells_.begin(),cells_.end());
-        return out;
-    }
+    TerrainControlSnapshot snapshot()const;
     // Same immutable configuration only. Restore/rollback always changes
     // epoch even if the numeric revision matches; atlas caches refresh.
-    void restore(const TerrainControlSnapshot& s) {
-        if(s.version!=kTerrainControlVersion||s.spacingCm!=spacingCm_||
-           s.defaultWord!=defaultWord_||s.palette!=palette_||
-           s.overrides.size()>kTerrainControlMaxOverrides||
-           stamp_.epoch==std::numeric_limits<uint64_t>::max())
-            throw std::invalid_argument("TerrainControl incompatible snapshot");
-        std::map<TerrainControlCell,uint32_t> next;
-        for(const auto& [cell,word]:s.overrides) {
-            if(!validCell(cell)||word==defaultWord_||!next.emplace(cell,word).second)
-                throw std::invalid_argument("TerrainControl malformed snapshot");
-            validateTerrainControlWord(word,palette_);
-        }
-        cells_.swap(next);stamp_={stamp_.epoch+1,s.revision};last_.reset();
-    }
+    void restore(const TerrainControlSnapshot& s);
 private:
     uint32_t spacingCm_;
     TerrainMaterialPalette palette_;
-    uint32_t defaultWord_;
+    uint32_t defaultWord_,known_=0;
     TerrainControlStamp stamp_{1,0};
-    std::map<TerrainControlCell,uint32_t> cells_;
+    std::vector<int64_t> keys_;
+    std::vector<uint32_t> words_;
     std::optional<TerrainControlChange> last_;
 };
 } // namespace nemi::terrain

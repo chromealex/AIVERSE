@@ -1,0 +1,147 @@
+// What a hit does to the one it meets: how much they limp, which way they are pushed, how they fall, what flies off and how much of it.
+use math
+use walking
+
+value struct AnatomyHurt {
+	limp: f32
+	side: f32 // to which they lean, 1 or -1; 0 when the hit does not say
+	x, y, z: f32 // where the hit came from, as the body has its directions
+	force, lift: f32 // the push: along that, and up
+}
+
+fn _long(v: vec3) -> f32 { return sqrt(dot(v, v)) }
+
+// `limp` and `push` in thousandths, `lean` in mm. A machine is heavier than a person, a spider lighter
+fn after(who, limp: int, lean: f32, from: vec3, push: int) -> AnatomyHurt {
+	let long = _long(from)
+	let to: vec3 = long>0.0001 ? from*(1.0/long) : vec3(0.0, 0.0, -1.0)
+	let given = f32(push)
+	let force: f32 = match who {
+		walking.MACHINE => math.clamp(given*0.22, 45.0, 380.0)
+		walking.SPIDER => math.clamp(given*0.015, 4.0, 28.0)
+		_ => math.clamp(given*0.018, 6.0, 38.0)
+	}
+	let lift: f32 = who==walking.MACHINE ? 22.0 : who==walking.SPIDER ? 1.5 : 2.0
+	let side: f32 = abs(lean)<=10.0 ? 0.0 : lean>=0.0 ? 1.0 : -1.0
+	return AnatomyHurt { limp: math.clamp(f32(limp)*0.001, 0.0, 1.0), side, x: to.x, y: to.y, z: to.z, force, lift }
+}
+
+// How the body starts to fall, as it has its directions: its speed, and what turns it. `side` and `ahead`: to where it leans
+fn falls(who: int, side, ahead: f32) -> [f32] {
+	return match who {
+		walking.MACHINE => [side*0.45, -0.35, ahead*0.45, ahead*320.0, 0.0, -side*680.0]
+		walking.SPIDER => [0.0, 0.0, 0.0, ahead*9.5, 0.0, -side*11.0]
+		_ => [side*0.65, -1.45, ahead*0.55, 0.0, 0.0, 0.0]
+	}
+}
+
+const LIMB = 0 // a part that is cut off whole
+const BURST = 1
+const ARMOUR = 2 // a part of a machine
+
+// The speed of a part that comes off with v; one of a machine that hardly moves flies to where the shot went, d
+fn parts(kind: int, v, d: vec3) -> [f32] {
+	let speed = _long(v)
+	var out = v
+	if kind==ARMOUR {
+		if speed>6.5 { out = v*(6.5/speed) } else if speed<1.2 { out = d*2.2 }
+		return [out.x, math.clamp(out.y+1.1, 0.4, 3.5), out.z]
+	}
+	let most: f32 = kind==BURST ? 5.8 : 4.2
+	let least: f32 = kind==BURST ? 1.8 : 1.2
+	if speed>most { out = v*(most/speed) } else if speed>0.0001&&speed<least { out = v*(least/speed) }
+	let up: f32 = kind==BURST ? 1.3 : 0.8
+	return [out.x, math.clamp(out.y+up, 0.45, 3.2), out.z]
+}
+
+value struct AnatomyMess {
+	drops, lumps, skins: int // of blood, of flesh, and pieces that keep their look
+	pool: f32
+}
+
+// What a part leaves that comes off a person; `rich` from 0 to 1 is the setting for it
+fn mess(burst: bool, rich: f32) -> AnatomyMess {
+	let much: f32 = math.clamp(rich, 0.0, 1.0)
+	if !burst { return AnatomyMess { drops: 14+int(10.0*much), lumps: much>0.75 ? 2 : much>0.35 ? 1 : 0, skins: 0, pool: 0.34 } }
+	let lumps: int = much>0.45 ? math.clamp(int(2.5*much+0.5), 1, 3) : 0
+	return AnatomyMess { drops: 16+int(14.0*much), lumps, skins: math.clamp(int(1.5+2.0*much), 1, 3), pool: 0.46 }
+}
+
+// How thick a person is where the part of this name came off
+fn stump(name: str) -> f32 {
+	if name=="head" { return 0.056 }
+	if contains(name, "thigh") { return 0.068 }
+	if contains(name, "calf") { return 0.046 }
+	return contains(name, "hand") ? 0.032 : 0.048
+}
+
+const DEAD = 1 // what is so of someone, for `state`
+const DOLL = 2 // the physics moves them
+const DOWN = 4
+const CRAWLS = 8
+const LIMPS = 16
+const GONE = 32 // nothing is left of them
+
+// How it goes with someone, in one word or two
+fn state(who, what: int) -> str {
+	let machine = who==walking.MACHINE
+	if what&GONE!=0 { return machine ? "WRECKED" : "OBLITERATED" }
+	let doll = what&DOLL!=0
+	if what&DEAD!=0 { return machine ? (doll ? "DESTROYED/TOPPL" : "DESTROYED") : doll ? "DEAD/RAGDOLL" : "DEAD" }
+	let limps = what&LIMPS!=0
+	if machine { return doll ? "TOPPLED" : limps ? "LIMPING" : "OPERATIONAL" }
+	if who==walking.SPIDER { return what&DOWN!=0 ? "SUPPORT LOST" : limps ? "LIMPING" : "STALKING" }
+	if doll { return "RAGDOLL" }
+	return what&DOWN!=0 ? "DOWNED" : what&CRAWLS!=0 ? "CRAWL" : "ALIVE"
+}
+
+value struct AnatomyLegs {
+	hold, swing: int // how many have to stand, how many may be in the air
+}
+
+// For a body with `count` legs; what is not 0 is a wish
+fn legs(count, hold, swing: int) -> AnatomyLegs {
+	let stand: int = hold>0 ? math.clamp(hold, 1, count-1) : max(1, count/2)
+	let wish: int = swing>0 ? swing : count>=8 ? 2 : 1
+	return AnatomyLegs { hold: stand, swing: math.clamp(wish, 1, max(1, count-stand)) }
+}
+
+// For each of the points `at` which of `to` is nearest, 3 numbers each
+fn nearest(at, to: [f32]) -> [int] {
+	let out: [int] = []
+	for i in 0..len(at)/3 {
+		let p = vec3(at[i*3], at[i*3+1], at[i*3+2])
+		var best = -1
+		var least: f32 = 3.4e38
+		for k in 0..len(to)/3 {
+			let d = vec3(to[k*3], to[k*3+1], to[k*3+2])-p
+			if dot(d, d)<least {
+				least = dot(d, d)
+				best = k
+			}
+		}
+		push(out, best)
+	}
+	return out
+}
+
+// The speed that an explosion gives to something at d from it, or nothing beyond `reach`
+fn blast(d: vec3, reach, power: f32) -> [f32] {
+	let far = _long(d)
+	if far>=reach { return [] }
+	let to: vec3 = far>0.0001 ? d*(1.0/far) : vec3(0.0, 1.0, 0.0)
+	let left = 1.0-far/reach
+	let v = to*(power*left)
+	return [v.x, v.y+2.2*left, v.z]
+}
+
+test "who is hit" {
+	let zero = vec3(0.0, 0.0, 0.0)
+	let a = after(walking.PERSON, 400, -30.0, vec3(2.0, 0.0, 0.0), 1000)
+	assert(a.x==1.0&&a.side==-1.0&&abs(a.force-18.0)<0.001&&abs(a.limp-0.4)<0.001&&after(walking.SPIDER, 0, 0.0, zero, 0).z==-1.0)
+	assert(parts(LIMB, vec3(10.0, 0.0, 0.0), zero)[0]<4.3&&parts(ARMOUR, zero, vec3(1.0, 0.0, 0.0))[0]>2.1)
+	assert(mess(true, 1.0).skins==3&&mess(true, 1.0).lumps==3&&mess(false, 0.0).lumps==0&&stump("hand_l")<stump("spine"))
+	assert(state(walking.PERSON, DEAD|DOLL)=="DEAD/RAGDOLL"&&state(walking.MACHINE, LIMPS)=="LIMPING"&&state(walking.SPIDER, 0)=="STALKING")
+	assert(legs(8, 0, 0).hold==4&&legs(8, 0, 0).swing==2&&legs(3, 9, 9).swing==1)
+	assert(nearest([0.0, 0.0, 0.0], [5.0, 0.0, 0.0, 1.0, 0.0, 0.0])[0]==1&&len(blast(vec3(3.0, 0.0, 0.0), 2.0, 5.0))==0)
+}

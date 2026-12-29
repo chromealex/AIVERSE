@@ -110,13 +110,12 @@ public:
         const float3 fwd = normalize(camRot.rotate({0.0f, 0.0f, -1.0f}));
         const float3 right = normalize(camRot.rotate({1.0f, 0.0f, 0.0f}));
         const float3 up = normalize(camRot.rotate({0.0f, 1.0f, 0.0f}));
-        const float c = std::cos(roll);
-        const float s = std::sin(roll);
+        const fl_arr_f32 made = nemi_anatomy_slice(right.x, right.y, right.z, up.x, up.y, up.z, roll);
         SlicerPlaneQuery q;
         q.origin = eyePos;
         q.aimDir = fwd;
-        q.planeTangent = normalize(right * c + up * s);
-        q.planeNormal = normalize(up * c - right * s);
+        q.planeTangent = called::vec(made.ptr);
+        q.planeNormal = called::vec(made.ptr + 3);
         q.rollRad = roll;
         q.maxRangeMeters = 18.0f;
         q.impulseScale = 2.6f;

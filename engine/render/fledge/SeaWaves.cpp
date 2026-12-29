@@ -22,6 +22,30 @@ WaveSum sumWaves(const WaveList& w, std::size_t count, double east, double north
     return {s.east, s.north, s.up};
 }
 
+WaveSum standingWaves(const std::array<WaveList, 3>& bands, double east, double north, double seconds, double depth, double open) {
+    const SmallMemory memory;
+    int32_t near[3];
+    for (size_t i = 0; i < 3; ++i) near[i] = int32_t(bands[i].near / 4);
+    const auto of = [&](size_t i) { return items(std::span(bands[i].fours)); };
+    const auto s = nemi_fdg_sea_stand(of(0), of(1), of(2), {near, 3}, east, north, seconds, depth, open);
+    return {s.east, s.north, s.up};
+}
+
+bool windsDiffer(const SeaWind& a, const SeaWind& b) {
+    const SmallMemory memory;
+    return nemi_fdg_sea_differs(given(a), given(b));
+}
+
+double beltHeading(double y, bool slow) {
+    const SmallMemory memory;
+    return nemi_fdg_sea_belt(y, slow);
+}
+
+void seaSheets(double east, double north, int side, float* out) {
+    const SmallMemory memory;
+    nemi_fdg_sea_sheets(east, north, side, {out, 104});
+}
+
 void SeaSpectrum::begin(const SeaWind& wind, int n) {
     const SmallMemory memory;
     wind_ = wind;

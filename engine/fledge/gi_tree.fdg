@@ -347,34 +347,40 @@ fn trace[S: Skin](nodes: [GiNode], tris: [GiTri], skin: S, from, way: vec3, limi
 	var best_at = -1
 	var seen = 0
 	var looked = 0
+	if len(nodes)==0||len(stack)<STACK { return _hit(tris, -1, limit, 0, len(nodes)==0 ? 0 : -1) }
 	var top = 0
-	if len(nodes)>0 {
-		stack[0] = 0
-		top = 1
-	}
+	var at = 0 // -1: take the next one from the stack
 	let last = len(tris)
 	let ray = _Ray { from: simd.f32x4(from.x, from.y, from.z, 0.0), way: simd.f32x4(way.x, way.y, way.z, 1.0), flat: abs(way.x)<f32(1e-10)||abs(way.y)<f32(1e-10)||abs(way.z)<f32(1e-10) ? 1 : 0, unused: 0 }
-	while top>0 {
-		top -= 1
-		let at = stack[top]
+	while at>=0||top>0 {
+		if at<0 {
+			top -= 1
+			unchecked { at = stack[top] } // below STACK
+		}
 		seen += 1
 		if at<0||at>=len(nodes) { return _hit(tris, -1, limit, looked, -1) }
-		unchecked { // `at` is a node
-			if !_meets(nodes[at], ray, from, way, best+more) { continue }
-		}
-		let count = nodes[at].count
-		if count==0 {
-			let two = nodes[at].right!=NONE
-			if top+(two ? 2 : 1)>STACK { return _hit(tris, -1, limit, looked, -1) }
-			if two {
-				stack[top] = nodes[at].right
-				top += 1
+		var first = 0
+		var count = 0
+		unchecked { // `at` is a node, and `top` stays below STACK
+			if !_meets(nodes[at], ray, from, way, best+more) {
+				at = -1
+				continue
 			}
-			stack[top] = nodes[at].left
-			top += 1
-			continue
+			first = nodes[at].first
+			count = nodes[at].count
+			if count==0 {
+				let right = nodes[at].right
+				if top+(right!=NONE ? 2 : 1)>STACK { return _hit(tris, -1, limit, looked, -1) }
+				if right!=NONE {
+					stack[top] = right
+					top += 1
+				}
+				at = nodes[at].left
+				if at<0 { return _hit(tris, -1, limit, looked, -1) }
+				continue
+			}
 		}
-		let first = nodes[at].first
+		at = -1
 		looked += count
 		if first<0||count<0||count>last-first { return _hit(tris, -1, limit, looked, -1) }
 		for i in first..first+count {
