@@ -190,7 +190,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("modeling.outline_extrude", "modeling", "libraries/include/nemilib/modeling/Outline.h", "libraries/include/nemilib/modeling/GpuOutline.h", Tolerance) \
     X("modeling.outline_triangulate", "modeling", "libraries/modeling/Outline.cpp", "", Exempt) \
     X("modeling.curves", "modeling", "engine/fledge/curves.fdg", "", Exempt) \
-    X("modeling.edges", "modeling", "libraries/modeling/Edges.cpp", "", Exempt) \
+    X("modeling.edges", "modeling", "engine/fledge/model_place.fdg", "", Exempt) \
     X("modeling.rounding", "modeling", "engine/fledge/rounding.fdg", "", Exempt) \
     X("modeling.shapes", "modeling", "libraries/modeling/Geometry.cpp", "", Exempt) \
     X("modeling.fur", "modeling", "libraries/include/nemilib/modeling/Fur.h", "libraries/include/nemilib/modeling/GpuFur.h", Tolerance) \
@@ -235,7 +235,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("neural.quantize", "neural", "engine/fledge/neural.fdg", "engine/neural/GpuNeural.h", BitExact) \
     X("modeling.sculpt", "modeling", "libraries/include/nemilib/modeling/Sculpt.h", "libraries/include/nemilib/modeling/GpuSculpt.h", Tolerance) \
     X("modeling.joint_sweep", "modeling", "libraries/include/nemilib/modeling/JointSweep.h", "libraries/include/nemilib/modeling/GpuJointSweep.h", Tolerance) \
-    X("modeling.joints", "modeling", "libraries/modeling/Joints.cpp", "", Exempt) \
+    X("modeling.joints", "modeling", "engine/fledge/model_motion.fdg", "", Exempt) \
     X("animation.motion_path", "animation", "engine/animation/director/MotionPath.h", "", Exempt) \
     X("animation.motion_registry", "animation", "engine/animation/director/MotionProvider.h", "", Exempt) \
     X("animation.pose_registry", "animation", "engine/animation/capture/PoseEstimator.h", "", Exempt) \
@@ -302,7 +302,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("destruction.runtime_split", "destruction", "engine/destruction/Split.h", "engine/destruction/GpuDestructionSplit.h", BitExact) \
     X("destruction.core", "destruction", "engine/destruction/Destruction.h", "", Exempt) \
     X("destruction.asset", "destruction", "engine/destruction/Asset.h", "", Exempt) \
-    X("destruction.asset_export", "destruction", "libraries/modeling/Destruction.cpp", "", Exempt) \
+    X("destruction.asset_export", "destruction", "engine/fledge/model_break.fdg", "", Exempt) \
     X("destruction.debris_box3d", "destruction", "engine/destruction/DestructionDebris.h", "", Exempt) \
     X("destruction.adapters", "destruction", "engine/destruction/Adapters.h", "", Exempt) \
     X("destruction.shards", "destruction", "engine/destruction/Shards.h", "", Exempt) \

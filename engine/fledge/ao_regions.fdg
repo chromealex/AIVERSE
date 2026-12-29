@@ -1,0 +1,1038 @@
+// The trees of all that throws shadows into corners, on the graphics card (engine/render/LumaWeaveHybridAoRegionalOwner.h): one tree for each part of
+// the scene or for each model, kept as long as its triangles stay, and a small tree over all of them that is made anew when a part changes. All lie
+// in a few large buffers. What the card may still read is not touched before it is done.
+// GPU-TWIN: ao_tree.fdg builds the trees. SIMD: exempt, a list of parts for each picture
+use ao_build as build
+use ao_covers
+use ao_ranges
+use ao_scratch as scratch
+use encoding
+use gpu
+
+const PARTS = 2048 // kept at a time, some of them in versions that the card still reads
+const TOPS = 64
+const _MOST = 1024 // parts, and places of them, in one scene
+const _NEVER: u64 = 18446744073709551615
+
+// A tree of a part. `triangles` of none: free.
+value struct AoPart {
+	triangles, nodes: ao_ranges.AoRange
+	world, id, revision, order: u64 // `order`: as long as it stays, so do the sides of all triangles
+	sign_a, sign_b: u64 // of the pictures with its holes
+	fence, sorted: long
+	refits: long // since it was sorted
+	first, last: build.AoWorth // how good it was then and is now
+	at: vec3
+	holes, through: int // triangles with holes, and such that let a part of the light through
+	ready, late: bool // `late`: it should have been sorted, but there was no time
+}
+
+value struct AoTop {
+	nodes, places: ao_ranges.AoRange
+	fence: long
+}
+
+// What a tree over parts was made of.
+value struct AoSign {
+	id, revision, key: u64
+	root: long
+}
+
+// HybridAoGpuInstance: a tree at a place in the scene.
+@c value struct AoCopy {
+	id, part, key: u64
+	world: mat4
+}
+
+// HybridAoGpuChunk; its sources are `count` ones from `first` on. None: it has to be there already.
+@c value struct AoWish {
+	id, revision, key, order: u64
+	triangles, first, count, none: u32
+}
+
+// All about the scene that is asked for that is not a list.
+@c value struct AoScene {
+	world, revision: u64
+	memory, work, atlas_revision, kept_revision: long // what may be used, and the pictures with holes
+	origin: vec3
+	numbers: vec4 // HybridAoSoftwareCertificate: padding, error, both guards
+	tolerance: f32
+	triangles, nodes, places: u32 // so much room there has to be
+	refits: u32
+	rules: build.AoWorthRules
+	good: bool // what C++ checks
+	other: bool // it is not the card that was used before
+	sorts, holes, through: bool
+	same_atlas, grows, kept_grows: bool // pictures are only added to the ones before
+}
+
+// Which list of free pieces.
+const _TRIANGLES = 0
+const _NODES = 1
+const _PLACES = 2
+
+// What stays between pictures.
+@c value struct AoState {
+	triangles, nodes, places, order, about, texels: build.AoBuffer
+	old_a, old_b: build.AoBuffer // pictures with holes that the card may still read
+	old_a_fence, old_b_fence: long
+	atlas_revision, atlas_fence: long
+	bytes, fence, serial, sorted: long
+	world, revision: u64 // of the last tree over all, and the rest of what it was made with
+	origin: vec3
+	numbers: vec4
+	tolerance: f32
+	root: u32
+	room_triangles, room_nodes, room_places, atlas_count: u32
+	pieces_triangles, pieces_nodes, pieces_places: int
+	top, signs, copies: int // `top` -1: none
+	status, atlas: int // `atlas`: 0 there is none, 1 the one before, 2 the new one
+	sorts, through, ready, broken, known, probes_lost: bool
+	kernel_a, kernel_b, kernel_c, kernel_d, kernel_e, kernel_f, kernel_g, kernel_h, kernel_i: u32
+}
+
+// HybridAoRegionalStats
+@c value struct AoCounts {
+	cached, reused, built, gone: u32
+	sorted, refitted, rounds, none: u32
+	sort_bytes, order_bytes, scratch_bytes: long
+	scratch_rooms, most_triangles: u32
+	probed, heard, wrong, stale, resorted, waiting: u32
+	worth_bytes, hole_bytes, old_bytes: long
+	uploads, holes, through, triangles, nodes, top_nodes, places, none2: u32
+	used_places: long
+	top_same: bool
+	work, bytes, used_triangles, used_nodes: long
+}
+
+// The arrays of C++ and the card.
+struct Regions {
+	g: gpu.Gpu
+	kernel: fn(int) -> int
+	s: [AoState]
+	n: [AoCounts]
+	parts: [AoPart]
+	tops: [AoTop]
+	free_triangles, free_nodes, free_places: [ao_ranges.AoRange]
+	rooms: [scratch.AoRoom]
+	room_state: [scratch.AoRoomState]
+	probes: [scratch.AoProbes]
+	asked: [scratch.AoProbe]
+	signs: [AoSign]
+	copies: [AoCopy]
+}
+
+fn _no_range() -> ao_ranges.AoRange = ao_ranges.AoRange { first: 0, count: 0 }
+
+fn _no_worth() -> build.AoWorth = build.AoWorth { cost: 0.0, overlap: 0.0, samples: 0.0, valid: 0.0 }
+
+fn _no_part() -> AoPart = AoPart {
+	triangles: _no_range(), nodes: _no_range(), world: 0, id: 0, revision: 0, order: 0, sign_a: 0, sign_b: 0, fence: 0, sorted: 0, refits: 0,
+	first: _no_worth(), last: _no_worth(), at: vec3(0.0), holes: 0, through: 0, ready: false, late: false
+}
+
+fn _no_top() -> AoTop = AoTop { nodes: _no_range(), places: _no_range(), fence: 0 }
+
+fn _end(r: ao_ranges.AoRange) -> long = long(r.first)+long(r.count)
+
+// Free pieces
+
+fn _pieces(o: Regions, list: int) -> int = list==_TRIANGLES ? o.s[0].pieces_triangles : (list==_NODES ? o.s[0].pieces_nodes : o.s[0].pieces_places)
+
+fn _set_pieces(o: Regions, list, n: int) {
+	if list==_TRIANGLES { o.s[0].pieces_triangles = n } else if list==_NODES { o.s[0].pieces_nodes = n } else { o.s[0].pieces_places = n }
+}
+
+fn _room(o: Regions, list: int) -> long = list==_TRIANGLES ? long(o.s[0].room_triangles) : (list==_NODES ? long(o.s[0].room_nodes) : long(o.s[0].room_places))
+
+fn _list(o: Regions, list: int) -> [ao_ranges.AoRange] = list==_TRIANGLES ? o.free_triangles : (list==_NODES ? o.free_nodes : o.free_places)
+
+fn _reset(o: Regions, list: int, room: long) {
+	if list==_TRIANGLES { o.s[0].room_triangles = room } else if list==_NODES { o.s[0].room_nodes = room } else { o.s[0].room_places = room }
+	_set_pieces(o, list, room>0 ? 1 : 0)
+	let free = _list(o, list)
+	if room>0 { free[0] = ao_ranges.AoRange { first: 0, count: room } }
+}
+
+// `count` 0 in the answer: there is no such piece.
+fn _take(o: Regions, list: int, count: long) -> ao_ranges.AoRange {
+	let t = ao_ranges.take(_list(o, list), _pieces(o, list), count)
+	_set_pieces(o, list, t.pieces)
+	return t.first<0 ? _no_range() : ao_ranges.AoRange { first: t.first, count }
+}
+
+fn _give(o: Regions, list: int, r: ao_ranges.AoRange) -> bool {
+	let n = ao_ranges.give(_list(o, list), _pieces(o, list), _room(o, list), r)
+	if n>=0 { _set_pieces(o, list, n) }
+	return n>=0
+}
+
+fn _used(o: Regions, list: int) -> long = _room(o, list)-ao_ranges.free_places(_list(o, list), _pieces(o, list))
+
+// The pictures with holes
+
+fn _old_bytes(o: Regions) -> long = o.s[0].old_a.bytes+o.s[0].old_b.bytes
+
+fn _collect_old(o: Regions, done: long) {
+	if o.s[0].broken { return }
+	if o.s[0].old_a.handle!=0&&o.s[0].old_a_fence<=done {
+		scratch.drop_buffer(o.g, o.s[0].old_a)
+		o.s[0].old_a = build.no_buffer()
+		o.s[0].old_a_fence = 0
+	}
+	if o.s[0].old_b.handle!=0&&o.s[0].old_b_fence<=done {
+		scratch.drop_buffer(o.g, o.s[0].old_b)
+		o.s[0].old_b = build.no_buffer()
+		o.s[0].old_b_fence = 0
+	}
+}
+
+fn _is_old(o: Regions, buffer: u32) -> bool = buffer!=0&&(o.s[0].old_a.handle==buffer||o.s[0].old_b.handle==buffer)
+
+fn _is_mine(o: Regions, b: u32) -> bool {
+	let s = o.s[0]
+	return b!=0&&(s.triangles.handle==b||s.nodes.handle==b||s.places.handle==b||s.order.handle==b||s.about.handle==b||s.texels.handle==b)
+}
+
+fn _hole_bytes(triangles, texels: long) -> long = triangles*build.PART+texels*4
+
+fn _atlas(g: gpu.Gpu, texels: [u32], label: str) -> build.AoBuffer {
+	return build.AoBuffer { handle: gpu.create_words(g, gpu.STORAGE, texels, 0, label), none: 0, bytes: long(len(texels))*4 }
+}
+
+fn _break(o: Regions) {
+	o.s[0].broken = true
+	o.s[0].status = scratch.BROKEN
+}
+
+fn _healthy(o: Regions, fence: long) -> bool {
+	if gpu.healthy(o.g)&&gpu.fence(o.g)==fence { return true }
+	_break(o)
+	o.room_state[0].broken = 1
+	o.room_state[0].status = scratch.BROKEN
+	o.s[0].probes_lost = true
+	return false
+}
+
+// The new pictures are the old ones and more: all that is known about triangles stays, only the buffer is another.
+fn _more_atlas(o: Regions, a: AoScene, texels: [u32], bytes, done, fence: long) -> bool {
+	let s = o.s[0]
+	if s.old_a.handle!=0&&s.old_b.handle!=0 { return false }
+	let b = _atlas(o.g, texels, "Hybrid AO appended alpha coverage")
+	if b.handle==0 { return false }
+	if _is_mine(o, b.handle)||_is_old(o, b.handle)||scratch.is_room(o.rooms, b.handle)||scratch.is_probe(o.probes, b.handle) {
+		o.s[0].broken = true
+		return false
+	}
+	if s.old_a.handle==0 {
+		o.s[0].old_a = s.texels
+		o.s[0].old_a_fence = s.atlas_fence
+	} else {
+		o.s[0].old_b = s.texels
+		o.s[0].old_b_fence = s.atlas_fence
+	}
+	o.s[0].texels = b
+	o.s[0].atlas = 2
+	o.s[0].atlas_revision = a.atlas_revision
+	o.s[0].atlas_count = len(texels)
+	o.s[0].atlas_fence = fence
+	o.s[0].bytes = bytes
+	o.s[0].fence = max(s.fence, fence)
+	o.n[0].uploads = long(o.n[0].uploads)+1
+	if !_healthy(o, fence) { return false }
+	_collect_old(o, done)
+	return true
+}
+
+// Buffers and kernels
+
+fn _need(o: Regions, at: u32, which: int) -> u32 {
+	if at!=0 { return at }
+	return o.kernel(which)
+}
+
+fn _kernels(o: Regions, top, copies, sorts, holes: bool) -> bool {
+	o.s[0].kernel_a = _need(o, o.s[0].kernel_a, build.GATHER)
+	if holes { o.s[0].kernel_b = _need(o, o.s[0].kernel_b, build.HOLES) }
+	o.s[0].kernel_c = _need(o, o.s[0].kernel_c, build.LEVELS)
+	if top { o.s[0].kernel_d = _need(o, o.s[0].kernel_d, build.TOP) }
+	if copies { o.s[0].kernel_e = _need(o, o.s[0].kernel_e, build.LEAVES) }
+	if sorts {
+		o.s[0].kernel_f = _need(o, o.s[0].kernel_f, build.KEYS)
+		o.s[0].kernel_g = _need(o, o.s[0].kernel_g, build.MERGE)
+		o.s[0].kernel_h = _need(o, o.s[0].kernel_h, build.COMPACT)
+		o.s[0].kernel_i = _need(o, o.s[0].kernel_i, build.PLACE)
+	}
+	let s = o.s[0]
+	return s.kernel_a!=0&&!(holes&&s.kernel_b==0)&&s.kernel_c!=0&&!(top&&s.kernel_d==0)&&!(copies&&s.kernel_e==0)&&
+		!(sorts&&(s.kernel_f==0||s.kernel_g==0||s.kernel_h==0||s.kernel_i==0))
+}
+
+fn _forget_all(o: Regions) {
+	let s = o.s[0]
+	for b in [s.triangles, s.nodes, s.places, s.order, s.about, s.texels, s.old_a, s.old_b] { scratch.drop_buffer(o.g, b) }
+	scratch.drop_rooms(o.g, o.rooms, o.room_state)
+	scratch.drop_probes(o.g, o.probes)
+	let none = build.no_buffer()
+	o.s[0].triangles = none
+	o.s[0].nodes = none
+	o.s[0].places = none
+	o.s[0].order = none
+	o.s[0].about = none
+	o.s[0].texels = none
+	o.s[0].old_a = none
+	o.s[0].old_b = none
+	o.s[0].old_a_fence = 0
+	o.s[0].old_b_fence = 0
+	o.s[0].atlas = 0
+	o.s[0].atlas_revision = 0
+	o.s[0].atlas_fence = 0
+	o.s[0].atlas_count = 0
+	o.s[0].sorts = false
+	o.s[0].bytes = 0
+	o.s[0].fence = 0
+	o.s[0].ready = false
+	o.s[0].probes_lost = false
+	for i in 0..len(o.parts) { o.parts[i] = _no_part() }
+	for i in 0..len(o.tops) { o.tops[i] = _no_top() }
+	for l in 0..3 { _reset(o, l, 0) }
+	o.s[0].signs = 0
+	o.s[0].copies = 0
+	o.s[0].world = 0
+	o.s[0].revision = 0
+	o.s[0].top = -1
+	o.s[0].root = 0
+}
+
+fn _buffer(o: Regions, bytes: long, label: str) -> build.AoBuffer {
+	return build.AoBuffer { handle: gpu.create_buffer(o.g, gpu.STORAGE, bytes, 0, label), none: 0, bytes }
+}
+
+fn _allocate(o: Regions, a: AoScene, texels: [u32], fence: long) -> bool {
+	let t = long(a.triangles)
+	let count = a.holes ? long(len(texels)) : 0
+	o.s[0].sorts = a.sorts
+	o.s[0].atlas = a.holes ? 2 : 0
+	o.s[0].atlas_revision = a.holes ? a.atlas_revision : 0
+	o.s[0].atlas_count = count
+	o.s[0].atlas_fence = a.holes ? fence : 0
+	o.s[0].bytes = (t+long(a.nodes))*48+long(a.places)*64+(a.sorts ? t*4 : 0)+(a.holes ? _hole_bytes(t, count) : 0)
+	o.s[0].fence = fence
+	_reset(o, _TRIANGLES, t)
+	_reset(o, _NODES, long(a.nodes))
+	_reset(o, _PLACES, long(a.places))
+	o.s[0].triangles = _buffer(o, t*48, "Hybrid AO regional triangle arena")
+	if o.s[0].triangles.handle==0 { return false }
+	o.s[0].nodes = _buffer(o, long(a.nodes)*48, "Hybrid AO regional node arena")
+	if o.s[0].nodes.handle==0||o.s[0].nodes.handle==o.s[0].triangles.handle { return false }
+	if a.places!=0 {
+		o.s[0].places = _buffer(o, long(a.places)*64, "Hybrid AO instance arena")
+		if o.s[0].places.handle==0||o.s[0].places.handle==o.s[0].nodes.handle||o.s[0].places.handle==o.s[0].triangles.handle { return false }
+	}
+	if a.sorts {
+		o.s[0].order = _buffer(o, t*4, "Hybrid AO persistent Morton permutation")
+		if o.s[0].order.handle==0 { return false }
+	}
+	if a.holes {
+		o.s[0].about = _buffer(o, t*64, "Hybrid AO cutout metadata")
+		if o.s[0].about.handle==0 { return false }
+		o.s[0].texels = _atlas(o.g, texels, "Hybrid AO immutable alpha coverage")
+		if o.s[0].texels.handle==0 { return false }
+		o.n[0].uploads = long(o.n[0].uploads)+1
+	}
+	let s = o.s[0]
+	let all = [s.triangles, s.nodes, s.places, s.order, s.about, s.texels]
+	for i in 0..6 {
+		if all[i].handle==0 { continue }
+		for j in 0..i {
+			if all[i].handle==all[j].handle { return false }
+		}
+	}
+	o.s[0].ready = true
+	return true
+}
+
+// Places of trees
+
+fn _drop_part(o: Regions, i: int, done: long) -> bool {
+	if o.parts[i].triangles.count==0||o.parts[i].fence>done { return false }
+	if !_give(o, _TRIANGLES, o.parts[i].triangles)||!_give(o, _NODES, o.parts[i].nodes) {
+		_break(o)
+		return false
+	}
+	o.parts[i] = _no_part()
+	o.n[0].gone = long(o.n[0].gone)+1
+	return true
+}
+
+fn _drop_top(o: Regions, i: int, done: long) -> bool {
+	let t = o.tops[i]
+	if t.nodes.count==0||t.fence>done { return false }
+	if !_give(o, _NODES, t.nodes)||t.places.count!=0&&!_give(o, _PLACES, t.places) {
+		_break(o)
+		return false
+	}
+	o.tops[i] = _no_top()
+	if o.s[0].top==i { o.s[0].top = -1 }
+	return true
+}
+
+// The one that was not used for the longest time.
+fn _drop_oldest(o: Regions, done: long) -> bool {
+	var best = -1
+	for i in 0..len(o.parts) {
+		if o.parts[i].triangles.count==0||o.parts[i].fence>done { continue }
+		if best<0||!o.parts[i].ready&&o.parts[best].ready||o.parts[i].ready==o.parts[best].ready&&o.parts[i].fence<o.parts[best].fence { best = i }
+	}
+	return best>=0&&_drop_part(o, best, done)
+}
+
+fn _place_part(o: Regions, tree: build.AoTree, done, fence: long) -> int {
+	for attempt in 0..len(o.parts)+1 {
+		var slot = -1
+		for i in 0..len(o.parts) {
+			if o.parts[i].triangles.count==0 {
+				slot = i
+				break
+			}
+		}
+		if slot>=0 {
+			let t = _take(o, _TRIANGLES, tree.triangles)
+			if t.count!=0 {
+				let n = _take(o, _NODES, tree.nodes)
+				if n.count!=0 {
+					o.parts[slot].triangles = t
+					o.parts[slot].nodes = n
+					o.parts[slot].fence = fence
+					o.s[0].fence = max(o.s[0].fence, fence)
+					return slot
+				}
+				if !_give(o, _TRIANGLES, t) {
+					_break(o)
+					return -1
+				}
+			}
+		}
+		if !_drop_oldest(o, done) { break }
+	}
+	return -1
+}
+
+fn _place_top(o: Regions, count, places, done, fence: long) -> int {
+	if count==0 { return -1 }
+	var slot = -1
+	for i in 0..len(o.tops) {
+		if o.tops[i].nodes.count==0 {
+			slot = i
+			break
+		}
+	}
+	if slot<0 { return -1 }
+	var p = _no_range()
+	if places!=0 {
+		p = _take(o, _PLACES, places)
+		if p.count==0 { return -1 }
+	}
+	for attempt in 0..len(o.parts)+1 {
+		let r = _take(o, _NODES, count)
+		if r.count!=0 {
+			o.tops[slot] = AoTop { nodes: r, places: p, fence }
+			o.s[0].fence = max(o.s[0].fence, fence)
+			return slot
+		}
+		if !_drop_oldest(o, done) { break }
+	}
+	if p.count!=0&&!_give(o, _PLACES, p) { _break(o) }
+	return -1
+}
+
+// Building one tree
+
+struct _Entry {
+	wish: AoWish
+	tree: build.AoTree
+	slot: int // its tree, or -1
+	moved: int // an older version whose triangles only moved
+	resort, waits, now: bool // sorted because it became bad; should be but there is no time; built in this picture
+	holes, through: int
+	sign_a, sign_b: u64
+}
+
+fn _build(o: Regions, e: _Entry, a: AoScene, copies: bool, sources: [build.AoSource], fence: long, room: int) -> bool {
+	let at = e.slot
+	let refit = e.moved>=0&&!e.resort
+	o.parts[at].ready = false
+	o.parts[at].world = a.world
+	o.parts[at].id = e.wish.id
+	o.parts[at].revision = e.wish.revision
+	o.parts[at].order = e.wish.order
+	let origin = copies ? vec3(0.0) : a.origin
+	o.parts[at].at = origin
+	let base = long(o.parts[at].triangles.first)
+	let root = long(o.parts[at].nodes.first)
+	let n = e.tree.triangles
+	if a.sorts {
+		if room<0||!o.rooms[room].ready||o.rooms[room].fence!=fence||long(o.rooms[room].triangles)<n||!refit&&!o.rooms[room].sorts { return false }
+	}
+	let g = o.g
+	let s = o.s[0]
+	let end = a.sorts ? n : _end(o.parts[at].triangles)
+	var put = a.sorts ? 0 : base
+	var about = base
+	let to = a.sorts ? o.rooms[room].raw : s.triangles
+	for i in int(e.wish.first)..int(e.wish.first)+int(e.wish.count) {
+		if sources[i].holes.enabled {
+			if s.atlas==0||!build.gather_holes(g, int(s.kernel_b), sources[i], origin, to, put, end, s.about, about, long(s.room_triangles), long(s.atlas_count)) { return false }
+		} else if !build.gather(g, int(s.kernel_a), sources[i], origin, to, put, end) { return false }
+		put += long(sources[i].count)/3
+		about += long(sources[i].count)/3
+	}
+	if put!=end { return false }
+	if a.sorts {
+		let r = o.rooms[room]
+		let none = build.no_buffer()
+		if !refit {
+			if !build.levels(g, int(s.kernel_c), r.raw, s.nodes, e.tree, 0, root)||
+				!build.sorting(g, int(s.kernel_f), build.KEYS, r.raw, s.nodes, r.keys, n, 0, build.AoBases { a: 0, b: root, c: 0 }) { return false }
+			var turned = false
+			var width: long = 1
+			while width<n {
+				if !build.sorting(g, int(s.kernel_g), build.MERGE, turned ? r.more : r.keys, turned ? r.keys : r.more, none, n, width, build.AoBases { a: 0, b: 0, c: 0 }) { return false }
+				turned = !turned
+				o.n[0].rounds = long(o.n[0].rounds)+1
+				width *= 2
+			}
+			if !build.sorting(g, int(s.kernel_h), build.COMPACT, turned ? r.more : r.keys, s.order, none, n, 0, build.AoBases { a: 0, b: base, c: 0 }) { return false }
+		}
+		if !build.sorting(g, int(s.kernel_i), build.PLACE, r.raw, s.order, s.triangles, n, 0, build.AoBases { a: 0, b: base, c: base }) { return false }
+	}
+	if !build.levels(g, int(s.kernel_c), s.triangles, s.nodes, e.tree, base, root)||!_healthy(o, fence) { return false }
+	o.parts[at].refits = refit ? o.parts[at].refits+1 : 0
+	if a.sorts {
+		o.parts[at].last = _no_worth()
+		if refit {
+			o.n[0].refitted = long(o.n[0].refitted)+1
+			o.parts[at].late = e.waits
+		} else {
+			o.n[0].sorted = long(o.n[0].sorted)+1
+			o.parts[at].first = _no_worth()
+			o.parts[at].late = false
+			o.s[0].sorted += 1
+			o.parts[at].sorted = o.s[0].sorted
+			if e.resort { o.n[0].resorted = long(o.n[0].resorted)+1 }
+		}
+	}
+	o.parts[at].holes = e.holes
+	o.parts[at].through = e.through
+	o.parts[at].sign_a = e.sign_a
+	o.parts[at].sign_b = e.sign_b
+	o.parts[at].ready = true
+	return true
+}
+
+fn _mix(h, v: u64) -> u64 = (h^(v+11400714819323198485+(h<<6)+(h>>2)))*18397679294719823053
+
+fn _bits(x: f32) -> u64 = u64(gpu.bits(x+0.0)) // both zeros are the same
+
+fn _sign(e: _Entry, triangles: long, h: build.AoHoles) {
+	for v in [
+		u64(triangles), u64(h.enabled ? 1 : 0)|u64(h.certified ? 2 : 0), u64(h.first), u64(h.width), u64(h.height), u64(h.uv_word), u64(h.alpha_word), u64(h.flags),
+		_bits(h.u.x), _bits(h.u.y), _bits(h.u.z), _bits(h.v.x), _bits(h.v.y), _bits(h.v.z), _bits(h.factor), _bits(h.edge), _bits(h.uv_error), _bits(h.alpha_error)
+	] {
+		e.sign_a = _mix(e.sign_a, v)
+		e.sign_b = _mix(e.sign_b^v, 2611923443488327891)
+	}
+}
+
+fn _same_numbers(a, b: vec4) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w
+
+fn _same_place(a, b: vec3) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z
+
+fn _same_copy(a, b: AoCopy) -> bool {
+	if a.id!=b.id||a.part!=b.part||a.key!=b.key { return false }
+	for c in 0..4 {
+		if !_same_numbers(a.world[c], b.world[c]) { return false }
+	}
+	return true
+}
+
+fn _same_top(o: Regions, a: AoScene, signs: [AoSign], copies: [AoCopy]) -> bool {
+	let s = o.s[0]
+	if s.world!=a.world||s.revision!=a.revision||!_same_place(s.origin, a.origin)||!_same_numbers(s.numbers, a.numbers)||s.through!=a.through||a.through&&s.tolerance!=a.tolerance { return false }
+	if s.signs!=len(signs)||s.copies!=len(copies)||long(s.root)>=long(s.room_nodes) { return false }
+	for i in 0..len(signs) {
+		let p = signs[i]
+		let q = o.signs[i]
+		if p.id!=q.id||p.revision!=q.revision||p.key!=q.key||p.root!=q.root { return false }
+	}
+	for i in 0..len(copies) {
+		if !_same_copy(copies[i], o.copies[i]) { return false }
+	}
+	return len(copies)==0&&len(signs)==1||s.top>=0&&o.tops[s.top].nodes.count!=0
+}
+
+fn _find(entries: [_Entry], id: u64) -> int {
+	var low = 0
+	var high = len(entries)
+	while low<high {
+		let mid = (low+high)/2
+		if entries[mid].wish.id<id { low = mid+1 } else { high = mid }
+	}
+	return low<len(entries)&&entries[low].wish.id==id ? low : -1
+}
+
+fn _tell(o: Regions, status: int) -> bool {
+	o.s[0].status = status
+	return false
+}
+
+fn bytes(o: Regions) -> long = o.s[0].bytes+scratch.room_bytes(o.rooms)+scratch.probe_bytes(o.probes)+_old_bytes(o)
+
+fn _done(o: Regions, done: long) -> long = o.s[0].known ? min(done, gpu.done_fence(o.g)) : done
+
+fn can_go(o: Regions, asked: long) -> bool {
+	let done = _done(o, asked)
+	return !o.s[0].broken&&o.s[0].fence<=done&&scratch.rooms_done(o.rooms, o.room_state, done)&&!o.s[0].probes_lost&&scratch.probes_done(o.probes, done)
+}
+
+// Gives back what the card is done with, until `most` bytes are left: all or nothing for the large buffers.
+fn trim(o: Regions, most, asked: long) {
+	if o.s[0].broken { return }
+	let done = _done(o, asked)
+	if o.s[0].known { _collect_old(o, done) }
+	let kept = o.s[0].bytes+_old_bytes(o)+scratch.room_bytes(o.rooms)
+	if !o.s[0].probes_lost { scratch.trim_probes(o.g, o.probes, max(most-kept, 0), done) }
+	let base = o.s[0].bytes+_old_bytes(o)+scratch.probe_bytes(o.probes)
+	scratch.trim_rooms(o.g, o.rooms, o.room_state, max(most-base, 0), done)
+	if bytes(o)>most&&can_go(o, done) { _forget_all(o) }
+}
+
+fn drop(o: Regions) {
+	_forget_all(o)
+	let s = o.s[0]
+	for k in [s.kernel_a, s.kernel_b, s.kernel_c, s.kernel_d, s.kernel_e, s.kernel_f, s.kernel_g, s.kernel_h, s.kernel_i] {
+		if k!=0 { gpu.destroy_compute(o.g, int(k)) }
+	}
+	o.s[0].kernel_a = 0
+	o.s[0].kernel_b = 0
+	o.s[0].kernel_c = 0
+	o.s[0].kernel_d = 0
+	o.s[0].kernel_e = 0
+	o.s[0].kernel_f = 0
+	o.s[0].kernel_g = 0
+	o.s[0].kernel_h = 0
+	o.s[0].kernel_i = 0
+	o.s[0].known = false
+	o.s[0].broken = false
+	o.s[0].status = scratch.IDLE
+}
+
+// The numbers that are not counted while a scene is made.
+fn count(o: Regions) {
+	let s = o.s[0]
+	let order = s.sorts ? long(s.room_triangles)*4 : 0
+	let rooms = scratch.room_bytes(o.rooms)
+	o.n[0].bytes = bytes(o)
+	o.n[0].order_bytes = order
+	o.n[0].scratch_bytes = rooms
+	var used = 0
+	for r in o.rooms {
+		if r.bytes!=0 { used += 1 }
+	}
+	o.n[0].scratch_rooms = used
+	o.n[0].sort_bytes = order+rooms
+	o.n[0].worth_bytes = scratch.probe_bytes(o.probes)
+	o.n[0].old_bytes = _old_bytes(o)
+	o.n[0].hole_bytes = s.about.bytes+s.texels.bytes+_old_bytes(o)
+	o.n[0].used_triangles = _used(o, _TRIANGLES)
+	o.n[0].used_nodes = _used(o, _NODES)
+	o.n[0].used_places = _used(o, _PLACES)
+	var cached = 0
+	for i in 0..len(o.parts) {
+		if o.parts[i].ready { cached += 1 }
+	}
+	o.n[0].cached = cached
+}
+
+fn _told(o: Regions, rules: build.AoWorthRules, which: int, w: build.AoWorth) {
+	let t = o.asked[which]
+	let at = int(t.slot)
+	let p = o.parts[at]
+	if !p.ready||p.sorted!=t.sorted||p.nodes.first!=t.root||p.nodes.count!=t.nodes||!t.first&&p.revision!=u64(t.revision) {
+		o.n[0].stale = long(o.n[0].stale)+1
+		return
+	}
+	if !build.usable(w)||w.samples!=f32(min(long(t.inner), build.SAMPLES)) {
+		o.n[0].wrong = long(o.n[0].wrong)+1
+		return
+	}
+	if t.first {
+		o.parts[at].first = w
+	} else {
+		o.parts[at].last = w
+		if rules.enabled&&build.usable(p.first)&&p.first.samples==w.samples { o.parts[at].late = build.wants_sorting(p.first, w, rules, p.refits) }
+	}
+	o.n[0].heard = long(o.n[0].heard)+1
+}
+
+fn _hear(o: Regions, rules: build.AoWorthRules, done: long) {
+	if o.s[0].probes_lost||!o.s[0].known { return }
+	scratch.collect(o.g, o.probes, o.asked, done, (which, w) => _told(o, rules, which, w))
+}
+
+// Looks for the tree of a part, else for one that can be moved. False: the scene contradicts itself.
+fn _look(o: Regions, a: AoScene, e: _Entry, origin: vec3, done: long) -> bool {
+	let w = e.wish
+	for i in 0..len(o.parts) {
+		if !o.parts[i].ready||o.parts[i].id!=w.id||o.parts[i].world!=a.world { continue }
+		let p = o.parts[i]
+		if p.revision>w.revision { return false }
+		let shape = p.triangles.count==w.triangles&&long(p.nodes.count)==e.tree.nodes
+		if p.revision==w.revision {
+			if !shape||p.order!=w.order||a.holes&&w.count!=0&&(p.sign_a!=e.sign_a||p.sign_b!=e.sign_b) { return false }
+			if _same_place(p.at, origin) {
+				if p.through!=0&&!a.through { return false }
+				e.slot = i
+				if w.count==0 {
+					e.holes = p.holes
+					e.through = p.through
+				}
+			}
+			continue
+		}
+		if a.sorts&&shape&&w.order!=0&&p.order==w.order&&p.fence<=done&&p.refits<long(a.refits)&&_same_place(p.at, origin)&&(e.moved<0||p.revision>o.parts[e.moved].revision) { e.moved = i }
+	}
+	return true
+}
+
+fn _prefix(old, new: [u32]) -> bool {
+	if len(old)>=len(new) { return false }
+	for i in 0..len(old) {
+		if old[i]!=new[i] { return false }
+	}
+	return true
+}
+
+// Asks how good the trees are that were just built, first those that moved.
+fn _probe(o: Regions, a: AoScene, entries: [_Entry], work: long) -> bool {
+	let wish: [scratch.AoProbe] = array(build.PROBES, scratch.AoProbe { root: 0, inner: 0, nodes: 0, none: 0, sorted: 0, revision: 0, slot: 0, first: false })
+	var n = 0
+	var cost: long = 0
+	for turn in 0..2 {
+		for e in entries {
+			if e.slot<0||e.wish.count==0||!e.now { continue }
+			let p = o.parts[e.slot]
+			if p.sorted==0||e.tree.leaves<=1||n>=int(a.rules.probes) { continue }
+			let first = p.refits==0
+			if first!=(turn==1) { continue }
+			let more = build.worth_work(e.tree.leaves-1)
+			if more>a.work-work-cost { continue }
+			wish[n] = scratch.AoProbe { root: p.nodes.first, inner: e.tree.leaves-1, nodes: e.tree.nodes, none: 0, sorted: p.sorted, revision: long(p.revision), slot: e.slot, first }
+			n += 1
+			cost += more
+		}
+	}
+	if n==0 { return true }
+	let used = o.s[0].bytes+_old_bytes(o)+scratch.room_bytes(o.rooms)
+	if used>a.memory { return true }
+	let how = o.s[0].probes_lost ? 0 : scratch.ask(o.g, o.kernel, o.probes, o.asked, wish, n, o.s[0].nodes, long(o.s[0].room_nodes), a.memory-used)
+	o.n[0].work += cost
+	if how==scratch.ASKED { o.n[0].probed = n }
+	if how==scratch.LOST {
+		o.s[0].probes_lost = true
+		_break(o)
+		o.room_state[0].broken = 1
+		o.room_state[0].status = scratch.BROKEN
+		return false
+	}
+	return true
+}
+
+// Makes the trees of a scene. True: they are as asked for, `s[0].root` is where rays begin. Else `s[0].status` says why not. INVALID can also come from
+// C++ after this.
+fn publish(o: Regions, a: AoScene, wishes: [AoWish], sources: [build.AoSource], given: [AoCopy], texels, kept: [u32]) -> bool {
+	let g = o.g
+	_tell(o, scratch.INVALID)
+	if o.s[0].broken { return _tell(o, scratch.BROKEN) }
+	let copies = len(given)>0
+	let origin = copies ? vec3(0.0) : a.origin
+	let fence = gpu.fence(g)
+	let done = gpu.done_fence(g)
+	let t = long(a.triangles)
+	let m = long(a.nodes)
+	if a.other||!a.good||fence==0||fence<=done||a.world==0||len(wishes)==0||len(wishes)>_MOST||len(given)>_MOST||copies!=(a.places!=0)||long(a.places)>65536 { return false }
+	if len(given)>int(a.places)||!build.rules_good(a.rules)||a.rules.enabled&&!a.sorts||t==0||m==0||t>build.MOST||m>build.MOST||!gpu.healthy(g)||!gpu.can(g, gpu.COMPUTE) { return false }
+	for k in 0..3 {
+		if !(abs(a.origin[k])<=1000000.0) { return false }
+	}
+	let count = a.holes ? long(len(texels)) : 0
+	let need = (t+m)*48+long(a.places)*64+(a.sorts ? t*4 : 0)+(a.holes ? _hole_bytes(t, count) : 0)
+	if need>a.memory { return _tell(o, scratch.TOO_MUCH) }
+	let shape = o.s[0].ready&&o.s[0].room_triangles==a.triangles&&o.s[0].room_nodes==a.nodes&&o.s[0].room_places==a.places&&o.s[0].sorts==a.sorts
+	let same = a.same_atlas&&o.s[0].atlas_revision==(a.holes ? a.atlas_revision : 0)&&long(o.s[0].atlas_count)==count
+	let grows = shape&&!same&&a.holes&&o.s[0].atlas!=0&&a.grows&&a.kept_grows&&a.atlas_revision>o.s[0].atlas_revision&&a.kept_revision==o.s[0].atlas_revision&&
+		len(kept)==int(o.s[0].atlas_count)&&_prefix(kept, texels)
+	let fits = shape&&(same||grows)
+	if !fits&&bytes(o)!=0&&!can_go(o, done) { return _tell(o, scratch.IN_FLIGHT) }
+	if o.s[0].known { _collect_old(o, done) }
+	if grows&&o.s[0].old_a.handle!=0&&o.s[0].old_b.handle!=0 { return _tell(o, scratch.IN_FLIGHT) }
+	let extra = fits ? _old_bytes(o)+(grows ? o.s[0].texels.bytes : 0) : 0
+	if extra>a.memory-need { return _tell(o, scratch.TOO_MUCH) }
+	let peak = need+extra
+	_hear(o, a.rules, done)
+	let places = copies ? len(given) : len(wishes)
+	let top_nodes = copies ? 2*places-1 : places-1
+	let entries: [_Entry] = []
+	var triangles: long = 0
+	var nodes = long(top_nodes)
+	var total: long = 0
+	var work: long = 0
+	var holes: long = 0
+	var through: long = 0
+	var all_there = fits
+	var sorts = false
+	var most: long = 0
+	for w in wishes {
+		if w.id==0||w.revision==0||w.triangles==0||w.triangles>a.triangles||long(w.count)>4096 { return false }
+		let tree = build.tree_of(long(w.triangles))
+		if tree.triangles==0 { return false }
+		triangles += tree.triangles
+		nodes += tree.nodes
+		total += long(w.count)
+		if triangles>t||nodes>m||total>4096 { return _tell(o, scratch.TOO_MUCH) }
+		let e = _Entry { wish: w, tree, slot: -1, moved: -1, resort: false, waits: false, now: false, holes: 0, through: 0, sign_a: 0, sign_b: 0 }
+		var given_triangles: long = 0
+		for i in int(w.first)..int(w.first)+int(w.count) {
+			let s = sources[i]
+			let n = long(s.count)/3
+			if !build.source_good(g, s, fence)||s.holes.enabled&&(!a.holes||!build.holes_good(s.holes, count, long(s.stride))) { return false }
+			if a.holes { _sign(e, n, s.holes) }
+			if s.holes.enabled { e.holes += int(n) }
+			if build.fractional(s.holes) {
+				if !a.through { return false }
+				e.through += int(n)
+			}
+			for b in [s.vertices.handle, s.indices.handle] {
+				if _is_mine(o, b)||scratch.is_room(o.rooms, b)||scratch.is_probe(o.probes, b)||_is_old(o, b) { return false }
+			}
+			given_triangles += n
+		}
+		if w.count!=0&&given_triangles!=long(w.triangles) { return false }
+		if fits&&!_look(o, a, e, origin, done) { return false }
+		if e.slot<0 {
+			if w.count==0 { return false } // nothing older in its place
+			all_there = false
+			let plan = build.sort_plan(tree)
+			if a.sorts {
+				if plan.bytes==0 { return false }
+				most = max(most, long(w.triangles))
+				sorts = sorts||e.moved<0
+			}
+			work += (a.sorts ? (e.moved>=0 ? plan.refit : plan.build+long(w.triangles)) : tree.work)+long(w.count)+8*long(e.holes)
+		} else { e.moved = -1 }
+		holes += long(e.holes)
+		through += long(e.through)
+		push(entries, e)
+	}
+	sort_by(entries, (x, y) => x.wish.id<y.wish.id)
+	for i in 1..len(entries) {
+		if entries[i-1].wish.id==entries[i].wish.id { return false }
+	}
+	let ordered = copy(given)
+	let rows: [u32] = array(len(given)*build.ROW, 0)
+	if copies {
+		sort_by(ordered, (x, y) => x.id<y.id)
+		let used: [bool] = array(len(entries), false)
+		for i in 0..len(ordered) {
+			let c = ordered[i]
+			if c.id==0||c.part==0||i>0&&ordered[i-1].id==c.id { return false }
+			let at = _find(entries, c.part)
+			if at<0 { return false }
+			used[at] = true
+		}
+		for u in used {
+			if !u { return false }
+		}
+		sort_by(ordered, (x, y) => x.key<y.key||x.key==y.key&&x.id<y.id)
+		for i in 0..len(ordered) {
+			let p = ao_covers.place(ordered[i].world, a.origin)
+			if p.good==0 { return false }
+			build.put_place(rows, i*build.ROW, p)
+		}
+	} else {
+		sort_by(entries, (x, y) => x.wish.key<y.wish.key||x.wish.key==y.wish.key&&x.wish.id<y.wish.id)
+	}
+	var signs: [AoSign] = []
+	if all_there {
+		for e in entries { push(signs, AoSign { id: e.wish.id, revision: e.wish.revision, key: e.wish.key, root: long(o.parts[e.slot].nodes.first) }) }
+	}
+	let top_stays = all_there&&_same_top(o, a, signs, ordered)
+	if !top_stays { work += 2*long(places-1)+(copies ? 32*long(places) : 0) }
+	if a.holes&&a.grows&&(!fits||grows) { work += count }
+	if work>a.work { return _tell(o, scratch.TOO_MUCH) }
+	let waiting = fits ? scratch.probe_bytes_in_use(o.probes, done) : 0
+	if waiting>a.memory-peak { return _tell(o, scratch.TOO_MUCH) }
+	let for_rooms = a.memory-peak-waiting
+	// A tree that became bad is sorted again if there is time; it can always just be moved.
+	if a.sorts&&a.rules.enabled {
+		for e in entries {
+			if e.slot>=0||e.moved<0 { continue }
+			let p = o.parts[e.moved]
+			if !p.late&&!build.wants_sorting(p.first, p.last, a.rules, p.refits) { continue }
+			let plan = build.sort_plan(e.tree)
+			let more = plan.build+e.tree.triangles-plan.refit
+			if more<=a.work-work&&scratch.can_make_room(g, o.rooms, o.room_state, most, true, for_rooms, false) {
+				e.resort = true
+				sorts = true
+				work += more
+			} else {
+				e.waits = true
+				o.n[0].waiting = long(o.n[0].waiting)+1
+			}
+		}
+	}
+	if a.sorts&&scratch.need(most, sorts)>for_rooms { return _tell(o, scratch.TOO_MUCH) }
+	o.n[0].most_triangles = most
+	o.n[0].triangles = triangles
+	o.n[0].holes = holes
+	o.n[0].through = through
+	o.n[0].nodes = nodes
+	o.n[0].top_nodes = top_nodes
+	o.n[0].places = copies ? places : 0
+	o.n[0].work = work
+	o.s[0].known = true
+	if !top_stays&&!_kernels(o, places>1, copies, a.sorts, a.holes) { return _tell(o, scratch.FAILED) }
+	if !fits {
+		_forget_all(o)
+		let made = _allocate(o, a, texels, fence)
+		if !_healthy(o, fence) { return false }
+		if !made { return _tell(o, scratch.FAILED) }
+	}
+	var room = -1
+	if a.sorts {
+		let left = a.memory-peak
+		if scratch.probe_bytes(o.probes)>left||!scratch.can_make_room(g, o.rooms, o.room_state, most, sorts, left-scratch.probe_bytes(o.probes), false) {
+			if !o.s[0].probes_lost { scratch.trim_probes(g, o.probes, 0, done) }
+		}
+		if scratch.probe_bytes(o.probes)>left { return _tell(o, scratch.TOO_MUCH) }
+		room = scratch.make_room(g, o.rooms, o.room_state, most, sorts, left-scratch.probe_bytes(o.probes), false)
+		let how = o.room_state[0].status
+		if how!=scratch.READY {
+			if how==scratch.BROKEN { o.s[0].broken = true }
+			return _tell(o, how)
+		}
+		if !_healthy(o, fence) { return false }
+	}
+	if grows {
+		let made = _more_atlas(o, a, texels, need, done, fence)
+		if !_healthy(o, fence) { return false }
+		if !made { return _tell(o, o.s[0].broken ? scratch.BROKEN : scratch.FAILED) }
+	}
+	// All that is used now stays, before anything else gets a place.
+	for e in entries {
+		if e.slot>=0 {
+			o.parts[e.slot].fence = max(o.parts[e.slot].fence, fence)
+			o.n[0].reused = long(o.n[0].reused)+1
+		} else if e.moved>=0 { o.parts[e.moved].fence = fence }
+	}
+	o.s[0].fence = max(o.s[0].fence, fence)
+	if a.holes { o.s[0].atlas_fence = max(o.s[0].atlas_fence, fence) }
+	if top_stays {
+		let at = o.s[0].top
+		if at>=0 { o.tops[at].fence = max(o.tops[at].fence, fence) }
+		o.n[0].top_same = true
+		return _healthy(o, fence)
+	}
+	for i in 0..len(o.tops) {
+		if o.tops[i].nodes.count!=0&&o.tops[i].fence<=done&&!_drop_top(o, i, done) { return false }
+	}
+	for e in entries {
+		if e.slot>=0 { continue }
+		for i in 0..len(o.parts) {
+			if o.parts[i].id==e.wish.id&&o.parts[i].triangles.count!=0&&o.parts[i].world==a.world&&o.parts[i].fence<=done&&!_drop_part(o, i, done) { return false }
+		}
+		e.slot = e.moved>=0 ? e.moved : _place_part(o, e.tree, done, fence)
+		if e.slot<0 { return o.s[0].broken ? false : _tell(o, scratch.IN_FLIGHT) }
+		let built = _build(o, e, a, copies, sources, fence, room)
+		if !_healthy(o, fence) { return false }
+		if !built { return _tell(o, scratch.FAILED) }
+		o.n[0].built = long(o.n[0].built)+1
+		e.now = true
+	}
+	signs = []
+	let roots: [u32] = []
+	for e in entries {
+		let root = o.parts[e.slot].nodes.first
+		if !copies { push(roots, root) }
+		push(signs, AoSign { id: e.wish.id, revision: e.wish.revision, key: e.wish.key, root: long(root) })
+	}
+	var slot = -1
+	var range = _no_range()
+	if top_nodes!=0 {
+		slot = _place_top(o, long(top_nodes), copies ? long(places) : 0, done, fence)
+		if slot<0 { return o.s[0].broken ? false : _tell(o, scratch.IN_FLIGHT) }
+		range = o.tops[slot].nodes
+	}
+	let s = o.s[0]
+	if copies {
+		for i in 0..places {
+			let at = _find(entries, ordered[i].part)
+			let leaf = long(range.first)+long(i)
+			rows[i*build.ROW] = leaf
+			rows[i*build.ROW+1] = o.parts[entries[at].slot].nodes.first
+			rows[i*build.ROW+2] = long(o.tops[slot].places.first)+long(i)
+			push(roots, leaf)
+		}
+		let put = build.leaves(g, int(s.kernel_e), s.nodes, long(s.room_nodes), s.places, long(s.room_places), rows)
+		if !_healthy(o, fence) { return false }
+		if !put { return _tell(o, scratch.FAILED) }
+		range = ao_ranges.AoRange { first: long(range.first)+long(places), count: places-1 }
+	}
+	let joins: [ao_ranges.AoJoin] = array(places-1, ao_ranges.AoJoin { to: 0, left: 0, right: 0, none: 0 })
+	let steps: [ao_ranges.AoRange] = array(10, _no_range())
+	let levels = ao_ranges.join_trees(roots, range, long(s.room_nodes), joins, steps)
+	if levels<0 { return _tell(o, scratch.FAILED) }
+	let root = places>1 ? long(joins[places-2].to) : long(roots[0])
+	if places>1 {
+		let put = build.top(g, int(s.kernel_d), s.nodes, long(s.room_nodes), joins, steps, levels, root)
+		if !_healthy(o, fence) { return false }
+		if !put { return _tell(o, scratch.FAILED) }
+	}
+	o.s[0].top = slot
+	o.s[0].root = root
+	o.s[0].world = a.world
+	o.s[0].revision = a.revision
+	o.s[0].origin = a.origin
+	o.s[0].numbers = a.numbers
+	o.s[0].through = a.through
+	o.s[0].tolerance = a.tolerance
+	o.s[0].signs = len(signs)
+	o.s[0].copies = len(ordered)
+	for i in 0..len(signs) { o.signs[i] = signs[i] }
+	for i in 0..len(ordered) { o.copies[i] = ordered[i] }
+	o.s[0].serial += 1
+	if a.sorts&&a.rules.enabled&&!_probe(o, a, entries, work) { return false }
+	return _healthy(o, fence)
+}
+
+// The nodes in which the boxes of these things are now, -1 if one is not there or twice.
+fn boxes(s: AoState, tops: [AoTop], copies: [AoCopy], ids: [u64], out: [u32]) -> bool {
+	if s.top<0||len(ids)>len(out) { return false }
+	for j in 0..len(ids) {
+		var at = -1
+		for i in 0..s.copies {
+			if copies[i].id==ids[j] {
+				at = i
+				break
+			}
+		}
+		if ids[j]==0||at<0 { return false }
+		let place = long(tops[s.top].nodes.first)+long(at)
+		if place>=long(s.room_nodes) { return false }
+		out[j] = place
+		for k in 0..j {
+			if out[k]==out[j] { return false }
+		}
+	}
+	return true
+}

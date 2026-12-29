@@ -6,7 +6,7 @@
 #include "engine/buildings/BuildingCirculationScene.h"
 #include "engine/buildings/BuildingLiftEcsBridge.h"
 #include "engine/buildings/BuildingLiftReplication.h"
-#include "engine/buildings/BuildingLiftCommandWire.h"
+#include "engine/buildings/BuildingLiftCommands.h"
 #include "engine/sim/SystemAccess.h"
 #include <cstdint>
 #include <functional>

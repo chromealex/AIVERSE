@@ -33,7 +33,7 @@
     "libraries/include/nemilib/modeling/JointSweep.h",
     "libraries/include/nemilib/modeling/Joints.h",
     "libraries/modeling/Document.cpp",
-    "libraries/modeling/Joints.cpp",
+    "engine/fledge/model_motion.fdg",
     "skills/visuals/nemi-modeling/SKILL.md",
     "tests/modeling/joints.cpp",
     "tests/modeling/modeling.cpp",
@@ -53,7 +53,7 @@
       "status": "pass",
       "note": "Node joint key (hinge, slider, ball, fixed; axis, pivot, limits, cone, value, physics) baked into node transforms by build(); joint clip channels expanded into rotation/translation keys; jointList/setJoint/setJointValues/jointClip; jointPhysics (Box3D World bodies and joints); jointSweep range check. engine/physics: shared SceneFile.h adds world pivot/axis, value, slider, ball, fixed, motor, spring, World::jointValue.",
       "evidence": [
-        "libraries/modeling/Joints.cpp",
+        "engine/fledge/model_motion.fdg",
         "engine/physics/SceneFile.h",
         "docs/evidence/modeling-joints-s1-merged-c19fbbc8.json"
       ]

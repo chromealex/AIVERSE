@@ -1,0 +1,33 @@
+// A rest between waves (engine/mechanics/EncounterPacing.h): for each of 256 participants the ticks from which and until which it has peace, 0 and 0 for
+// none. Nobody has the first and the last place.
+//
+// GPU-TWIN: exempt. 256 pairs of numbers, looked at when a director asks for a rest.
+
+const _PLACES = 256
+const _LONGEST: long = 36000 // ticks
+const _LAST_TICK: long = 4294967295
+
+fn sound(rests: [u32], most: long) -> bool {
+	if most==0||most>_LONGEST { return false }
+	for i in 0.._PLACES {
+		let start = long(rests[2*i])
+		let end = long(rests[2*i+1])
+		if start==0&&end==0 { continue }
+		if i==0||i==_PLACES-1||start==0||end<=start||end-start>most { return false }
+	}
+	return true
+}
+
+// From the next tick on, so that a late wish does not change the wave of this one. A rest that waits or goes on stays as it is.
+fn begin(rests: [u32], most: long, who: int, tick, ticks: long) -> bool {
+	if !sound(rests, most)||who==0||who==_PLACES-1||ticks==0||ticks>most||rests[2*who]!=0&&tick<long(rests[2*who+1])||tick+1+ticks>_LAST_TICK { return false }
+	rests[2*who] = tick+1
+	rests[2*who+1] = tick+1+ticks
+	return true
+}
+
+test "one rest at a time" {
+	let rests: [u32] = array(512, 0)
+	assert begin(rests, 100, 4, 10, 50)&&!begin(rests, 100, 4, 30, 50)&&!begin(rests, 100, 5, 30, 101)&&begin(rests, 100, 4, 61, 5)
+	assert rests[8]==62&&rests[9]==67
+}

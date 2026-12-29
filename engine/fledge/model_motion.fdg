@@ -1,0 +1,318 @@
+// What the joints of a model (document_joints.fdg) mean for its shape (docs/modeling.md, "Moving parts and joints"): bodies and joints of physics for
+// it, and how far a part can move before it runs into the others.
+// GPU-TWIN: exempt: once for a request. What a sweep does for each point is joint_reach.fdg, which has one.
+use answer
+use document_joints
+use game_data as data
+use joint_reach
+use math
+use model_draft
+use model_given
+use model_scene
+use model_space
+
+const _ONE: f32 = 0.017453292519943295 // degree
+const _HINGE: f32 = 3.11 // the farthest that physics turns one
+
+fn _num(v: f32) -> data.Node = document_joints.num(v)
+fn _vec(v: vec3) -> data.Node = document_joints.vec(v)
+
+// The matrix of a node for its points: those of a skin are in the space of the model.
+fn _shown(s: model_scene.Scene, skinned: data.Node, node: int) -> mat4 = answer.whole_item(skinned, node, 0)!=0 ? model_draft.same() : s.at[node]
+
+fn _corner(s: model_scene.Scene, m: mat4, k: int) -> vec3 {
+	let v = s.vertices[s.corners[k]]
+	return model_draft.point(m, vec3(v.x, v.y, v.z))
+}
+
+// ---- Physics ----
+
+// The axes of a body, which is one group of parts that hold together, and where it starts.
+struct _Frame {
+	x, y, z, at: vec3
+}
+
+fn _frame(s: model_scene.Scene, group: int) -> _Frame {
+	if group<0 { return _Frame { x: vec3(1.0, 0.0, 0.0), y: vec3(0.0, 1.0, 0.0), z: vec3(0.0, 0.0, 1.0), at: vec3(0.0) } }
+	let m = s.at[group]
+	let x = model_draft.unit(m[0].xyz)
+	let z = model_draft.unit(cross(x, model_draft.unit(m[1].xyz)))
+	return _Frame { x: x, y: cross(z, x), z: z, at: model_draft.point(m, vec3(0.0)) }
+}
+
+fn _name(prefix: str, nodes: [data.Node], group: int) -> str = prefix+"."+(group<0 ? "root" : data.text_in(nodes[group], "id", ""))
+
+fn bodies(s: model_scene.Scene, plain, options, skinned: data.Node) -> data.Node! {
+	let joints = document_joints.joints_of(plain)?
+	if len(joints)==0 { fail("the model has no joints") }
+	let nodes = answer.items_in(plain, "nodes")
+	if len(nodes)!=len(s.names) { fail("model was not built from this document") }
+	let prefix = data.text_in(options, "prefix", "model")
+	let root = data.text_in(options, "root", "static")
+	let motion = data.text_in(options, "motion", "dynamic")
+	if !contains(["static", "dynamic", "kinematic"], root) { fail("root is static, dynamic or kinematic") }
+	if !contains(["dynamic", "kinematic"], motion) { fail("motion is dynamic or kinematic") }
+	let origin: vec3 = answer.vector_as(options, "origin", vec3(0.0), "origin")?
+	let density: f32 = answer.small_as(options, "density", 1000.0, "density")?
+	if !(density>0.01&&density<=100000.0) { fail("density out of range") }
+	// a node belongs to the nearest one with a joint above it, or to the root (-1)
+	let index: {str: int} = {}
+	for i in 0..len(nodes) { index[data.text_in(nodes[i], "id", "")] = i }
+	let own = array(len(nodes), false)
+	for j in joints { own[j.index] = true }
+	let group = array(len(nodes), -1)
+	for i in 0..len(nodes) {
+		var at = i
+		while at>=0&&!own[at] {
+			let up = data.text_in(nodes[at], "parent", "")
+			at = up=="" ? -1 : index[up]
+		}
+		group[i] = at
+	}
+	let list: [data.Node] = []
+	let groups = data.new_object()
+	let all = [-1]
+	for j in joints { push(all, j.index) }
+	for g in 0..len(all) {
+		let name = _name(prefix, nodes, all[g])
+		data.put(groups, name, answer.words(map(filter(range(0, len(nodes)), i => group[i]==all[g]), i => data.text_of(data.text_in(nodes[i], "id", "")).text)))
+		let heavy: f32 = g>0&&joints[g-1].physics.kind==data.OBJECT ? answer.small_as(joints[g-1].physics, "density", density, "density")? : density
+		let body = answer.object(["id", "motion", "density"], [data.text_of(name), data.text_of(g==0 ? root : motion), _num(heavy)])
+		_shape(body, s, _frame(s, all[g]), group, all[g], origin, skinned)
+		push(list, body)
+	}
+	let warnings: [data.Node] = []
+	let ties: [data.Node] = []
+	for j in joints {
+		let p = j.parent=="" ? -1 : index[j.parent]
+		push(ties, _tie(j, s, p, [_name(prefix, nodes, p<0 ? -1 : group[p]), _name(prefix, nodes, j.index)], origin, warnings)?)
+	}
+	return answer.object(["bodies", "joints", "jointNodes", "groups", "warnings"], [answer.list(list), answer.list(ties), answer.words(map(joints, j => j.node)), groups, answer.list(warnings)])
+}
+
+// A box around all that a group shows.
+fn _shape(body: data.Node, s: model_scene.Scene, f: _Frame, group: [int], own: int, origin: vec3, skinned: data.Node) {
+	var low = vec3(1e30)
+	var high = vec3(-1e30)
+	for p in s.pieces {
+		if group[p.node]!=own { continue }
+		let m = _shown(s, skinned, p.node)
+		for k in p.first..p.first+p.count {
+			let q = _corner(s, m, k)
+			let l = vec3(dot(q, f.x), dot(q, f.y), dot(q, f.z))
+			low = min(low, l)
+			high = max(high, l)
+		}
+	}
+	if low.x>high.x {
+		// nothing to see: a small ball keeps the joints together
+		data.put(body, "shape", data.text_of("sphere"))
+		data.put(body, "radius", _num(0.02))
+		data.put(body, "position", _vec(f.at+origin))
+		return
+	}
+	let c = (low+high)*0.5
+	let q = model_space.upright(f.y, f.z)
+	let angle: f32 = 2.0*math.acosf(min(max(q.w, -1.0), 1.0))
+	let sine: f32 = sqrt(max(0.0, 1.0-q.w*q.w))
+	data.put(body, "shape", data.text_of("box"))
+	data.put(body, "position", _vec(f.x*c.x+f.y*c.y+f.z*c.z+origin))
+	data.put(body, "size", _vec(max(high-low, vec3(0.02))))
+	if angle>1e-6&&sine>1e-6 {
+		data.put(body, "axis", _vec(vec3(q.x/sine, q.y/sine, q.z/sine)))
+		data.put(body, "angle", _num(angle))
+	}
+}
+
+fn _part(x: data.Node, name: str, other, unit: f32, what: str) -> data.Node! {
+	let v: f32 = answer.small_as(x, name, other, what)?
+	return _num(v*unit)
+}
+
+fn _tie(j: document_joints.Joint, s: model_scene.Scene, parent: int, names: [str], origin: vec3, warnings: [data.Node]) -> data.Node! {
+	let above: mat4 = parent>=0 ? s.at[parent] : model_draft.same()
+	let pivot: vec3 = j.type=="slider" ? model_draft.point(s.at[j.index], vec3(0.0)) : model_draft.point(above, j.pivot)
+	let out = answer.object(["kind", "a", "b", "pivot"], [data.text_of(j.type), data.text_of(names[0]), data.text_of(names[1]), _vec(pivot+origin)])
+	if j.type!="fixed" { data.put(out, "axis", _vec(model_draft.unit(model_space.along(above, j.axis)))) }
+	let unit: f32 = j.type=="hinge" ? _ONE : 1.0
+	let plain = document_joints.is_scalar(j.type)
+	if plain { data.put(out, "value", _num(j.value.x*unit)) }
+	if j.limited {
+		var low: f32 = j.low*unit
+		var high: f32 = j.high*unit
+		if j.type=="hinge"&&(low< -_HINGE||high>_HINGE) {
+			push(warnings, data.text_of("joint '"+j.node+"': hinge limits beyond +-178 degrees are clamped for physics"))
+			low = max(low, -_HINGE)
+			high = min(high, _HINGE)
+		}
+		if low<high { data.put(out, "limits", answer.list([_num(low), _num(high)])) }
+	}
+	if j.type=="ball"&&j.cone<180.0 { data.put(out, "cone", _num(j.cone*_ONE)) }
+	if j.physics.kind!=data.OBJECT { return out }
+	let motor = data.member(j.physics, "motor")
+	if motor.kind==data.OBJECT&&plain {
+		let m = answer.object(["speed"], [_part(motor, "speed", 0.0, unit, "motor speed")?])
+		if j.type=="hinge" { data.put(m, "maxTorque", _part(motor, "maxTorque", 10.0, 1.0, "maxTorque")?) } else { data.put(m, "maxForce", _part(motor, "maxForce", 100.0, 1.0, "maxForce")?) }
+		data.put(out, "motor", m)
+	}
+	let spring = data.member(j.physics, "spring")
+	if spring.kind==data.OBJECT&&j.type!="fixed" {
+		let m = answer.object(["hertz", "damping"], [_part(spring, "hertz", 1.0, 1.0, "spring hertz")?, _part(spring, "damping", 0.7, 1.0, "spring damping")?])
+		if plain { data.put(m, "target", _part(spring, "target", 0.0, unit, "spring target")?) }
+		data.put(out, "spring", m)
+	}
+	if answer.truth(j.physics, "collide", false) { data.put(out, "collide", answer.flag(true)) }
+	return out
+}
+
+// ---- Room to move ----
+
+// Points on triangles, no farther than `space` from each other, so that a face that cuts through another part is found although no corner of it
+// is inside. Neighbours have those of their edge in common.
+fn _covered(corners: [vec4], space: f32) -> [vec4]! {
+	let out: [vec4] = []
+	let flat: {long: int} = {}
+	let known: {long: bool} = {}
+	var many = 0
+	for t in 0..len(corners)/3 {
+		let a = corners[3*t].xyz
+		let b = corners[3*t+1].xyz
+		let c = corners[3*t+2].xyz
+		let edge = max(max(model_space.size_of(b-a), model_space.size_of(c-b)), model_space.size_of(a-c))
+		let steps = min(max(int(min(math.ceilf(edge/space), 256.0)), 1), 256)
+		for u in 0..steps+1 {
+			for v in 0..steps-u+1 {
+				let p = a+(b-a)*(f32(u)/f32(steps))+(c-a)*(f32(v)/f32(steps))
+				let side = _bits(p.x)<<32|_bits(p.y)
+				if !has(flat, side) { flat[side] = len(flat) }
+				let key = long(flat[side])<<32|_bits(p.z)
+				if !has(known, key) {
+					known[key] = true
+					push(out, vec4(p, 0.0))
+				}
+			}
+		}
+		many += (steps+1)*(steps+2)/2
+		if many>2000000 { fail("sweep surface sampling too dense: raise spacing") }
+	}
+	return out
+}
+
+fn _bits(x: f32) -> long = long(model_given.bits(x==0.0 ? 0.0 : x))&4294967295
+
+fn _row(m: mat4, r: int) -> vec4 = r==0 ? vec4(m[0].x, m[1].x, m[2].x, m[3].x) : r==1 ? vec4(m[0].y, m[1].y, m[2].y, m[3].y) : vec4(m[0].z, m[1].z, m[2].z, m[3].z)
+
+value struct _Room {
+	clear, deep: f32
+	inside: int
+}
+
+// One position of the moving part.
+fn _room(points, corners, rows: [vec4], n: joint_reach.ReachCounts, at: int, slack: f32) -> _Room {
+	let many = n.moving_points+n.other_points
+	let distances: [f32] = array(many, 0.0)
+	let inside: [u32] = array(many, 0)
+	joint_reach.sweep(points, corners, rows, n, at*many, distances, inside)
+	var clear: f32 = 3e38
+	var deep: f32 = 0.0
+	var count = 0
+	for i in 0..many {
+		if inside[i]==0 {
+			clear = min(clear, distances[i])
+		} else if distances[i]>slack {
+			count++
+			deep = max(deep, distances[i])
+		}
+	}
+	return _Room { clear: count>0 ? 0.0 : clear, deep: deep, inside: count }
+}
+
+// A hinge or a slider through all its positions, and where what moves with it runs into the rest. `size` is that of the box of the model.
+fn swept(s: model_scene.Scene, plain: data.Node, node: str, options, skinned: data.Node, size: f32) -> data.Node! {
+	if let j = document_joints.find(document_joints.joints_of(plain)?, node) { return _swept(j, s, plain, options, skinned, size)? }
+	fail("node '"+node+"' has no joint")
+}
+
+fn _swept(j: document_joints.Joint, s: model_scene.Scene, plain, options, skinned: data.Node, size: f32) -> data.Node! {
+	let node = j.node
+	if !document_joints.is_scalar(j.type) { fail("joint sweep needs a hinge or a slider") }
+	let many = answer.whole(options, "samples", 33)
+	if many<2||many>256 { fail("samples is 2..256") }
+	let hinge = j.type=="hinge"
+	let from: f32 = answer.small_as(options, "from", j.limited ? j.low : hinge ? -180.0 : -1.0, "from")?
+	let to: f32 = answer.small_as(options, "to", j.limited ? j.high : hinge ? 180.0 : 1.0, "to")?
+	if !(from<to) { fail("sweep needs from < to") }
+	let slack: f32 = answer.small_as(options, "tolerance", 0.002, "tolerance")?
+	if !(slack>=0.0&&slack<=1.0) { fail("tolerance is 0..1 m") }
+	let moving: {str: bool} = {}
+	for id in document_joints.moved_with(plain, node) { moving[id] = true }
+	let against: {str: bool} = {}
+	for x in answer.items_in(options, "against") {
+		let id = x.kind==data.TEXT ? x.text : ""
+		if document_joints.index_of(plain, id)<0 { fail("unknown node '"+id+"' in against") }
+		against[id] = true
+	}
+	let own: [vec4] = []
+	let others: [vec4] = []
+	for p in s.pieces {
+		let moves = has(moving, s.names[p.node])
+		if !moves&&len(against)>0&&!has(against, s.names[p.node]) { continue }
+		let m = _shown(s, skinned, p.node)
+		for k in p.first..p.first+p.count { push(moves ? own : others, vec4(_corner(s, m, k), 0.0)) }
+	}
+	let space: f32 = answer.small_as(options, "spacing", max(size/32.0, 1e-3), "spacing")?
+	if !(space>1e-4) { fail("spacing must be positive") }
+	let points = _covered(own, space)?
+	let still = _covered(others, space)?
+	if len(own)==0 { fail("joint '"+node+"' moves no visible geometry") }
+	if len(others)==0 { fail("nothing to sweep against") }
+	let n = joint_reach.ReachCounts { moving_points: len(points), other_points: len(still), moving_triangles: len(own)/3, other_triangles: len(others)/3 }
+	let work = f64(many)*(f64(n.moving_points)*f64(n.other_triangles)+f64(n.other_points)*f64(n.moving_triangles))
+	if work>4e8 { fail("sweep too large ("+str(long(work))+" point-triangle tests, limit 4e8): fewer samples, against, or a decimated LOD") }
+	for p in still { push(points, p) }
+	for c in others { push(own, c) }
+	let up = j.parent=="" ? -1 : document_joints.index_of(plain, j.parent)
+	let above: mat4 = up>=0 ? s.at[up] : model_draft.same()
+	let below = model_draft.inverse(above)
+	let back = model_draft.inverse(document_joints.matrix(j, j.value))
+	let values: [f32] = []
+	let rows: [vec4] = []
+	for k in 0..many {
+		let v: f32 = from+(to-from)*f32(k)/f32(many-1)
+		push(values, v)
+		let m = above*document_joints.matrix(j, vec3(v, 0.0, 0.0))*back*below
+		let away = model_draft.inverse(m)
+		for r in 0..3 { push(rows, _row(m, r)) }
+		for r in 0..3 { push(rows, _row(away, r)) }
+	}
+	let rooms = array(many, _Room { clear: 0.0, deep: 0.0, inside: 0 })
+	parallel for k in 0..many { rooms[k] = _room(points, own, rows, n, k, slack) }
+	return _told(j, values, rooms, n, work, space)
+}
+
+fn _told(j: document_joints.Joint, values: [f32], rooms: [_Room], n: joint_reach.ReachCounts, work: f64, space: f32) -> data.Node {
+	let list: [data.Node] = []
+	var now = 0 // the position nearest to the value that the joint has
+	for k in 0..len(values) {
+		push(list, answer.object(["value", "clearance", "penetrating", "depth"], [_num(values[k]), _num(min(rooms[k].clear, 1e6)), data.number_of(rooms[k].inside), _num(rooms[k].deep)]))
+		if abs(values[k]-j.value.x)<abs(values[now]-j.value.x) { now = k }
+	}
+	let stuck = rooms[now].inside>0
+	let r = answer.object(["node", "type", "unit", "value", "samples", "blocked"], [data.text_of(j.node), data.text_of(j.type), data.text_of(j.type=="slider" ? "m" : "deg"), _num(j.value.x),
+		answer.list(list), answer.flag(stuck)])
+	let free: [data.Node] = []
+	if !stuck {
+		var low = now
+		var high = now
+		while low>0&&rooms[low-1].inside==0 { low-- }
+		while high+1<len(values)&&rooms[high+1].inside==0 { high++ }
+		push(free, _num(values[low]))
+		push(free, _num(values[high]))
+		if low>0 { data.put(r, "hitBelow", _num(values[low-1])) }
+		if high+1<len(values) { data.put(r, "hitAbove", _num(values[high+1])) }
+	}
+	data.put(r, "freeRange", answer.list(free))
+	data.put(r, "counts", answer.object(["movingPoints", "otherPoints", "movingTriangles", "otherTriangles", "tests", "spacing"], [data.number_of(n.moving_points), data.number_of(n.other_points),
+		data.number_of(n.moving_triangles), data.number_of(n.other_triangles), answer.num(work, 0), _num(space)]))
+	return r
+}
