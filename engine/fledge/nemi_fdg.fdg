@@ -18,6 +18,7 @@ use exports/core as _core
 use exports/gfx as _gfx
 use exports/media as _media
 use exports/modeling as _modeling
+use exports/passes as _passes
 use exports/render as _render
 use exports/sim as _sim
 use exports/view as _view

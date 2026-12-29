@@ -1,0 +1,431 @@
+// The pictures that PRISMA draws into (engine/render/Prisma.h). They belong to a size of the scene, not to a camera: three sizes stay at
+// once, and the one that was not used for longest gives way. What the card may still read waits until the work of its time is done; where a
+// device has no numbers for its work, until all is idle.
+//
+// All of it is one array that C++ keeps: a head, then a row for each picture and for each size. Before a call it has room for ROOM rows more.
+use gpu
+use gpu_draw as draw
+use gpu_owned
+
+const HEAD = 4
+const COUNT = 0 // rows
+const LAST = 1 // number of the last size
+const USES = 2 // how often a size was asked for
+
+const ROW = 9
+const OWNER = 0 // number of the size, below 0 for what is gone
+const KEY = 1 // role of a target, or one of the kinds below
+const TEXTURE = 2 // 0: it could not be made
+const WIDTH = 3
+const HEIGHT = 4
+const FORMAT = 5
+const FENCE = 6 // of what waits; for a size that is in use the time of the last use
+const FLAGS = 7
+const NAME = 8 // of a picture that a graph keeps for the next frame
+
+const DEPTH = -1
+const SCRATCH = -2 // a depth for passes that read the depth of the scene
+const POOL = -3 // of a graph, see frame_graph.fdg
+const WAITING = -4
+const SIZE = -5
+
+const ROOM = 160
+const SIZES = 3
+
+// Flags of a target
+const STORAGE_TRIED = 1
+const HAS_STORAGE = 2
+// of a size
+const RETIRED = 1
+// of what waits
+const OF_GRAPH = 1
+
+const SCENE = 0 // roles that are more than a number here
+const OTHER_SCENE = 75 // the scene in the format that it does not have now, ready for a change without a pause
+
+struct Store {
+	g: gpu.Gpu
+	rows: [long]
+}
+
+fn _end(s: Store) -> int = HEAD+int(s.rows[COUNT])*ROW
+
+fn add(s: Store, owner, key: long, texture, width, height, format: int, fence, flags, name: long) -> int {
+	let at = _end(s)
+	s.rows[at+OWNER] = owner
+	s.rows[at+KEY] = key
+	s.rows[at+TEXTURE] = texture
+	s.rows[at+WIDTH] = width
+	s.rows[at+HEIGHT] = height
+	s.rows[at+FORMAT] = format
+	s.rows[at+FENCE] = fence
+	s.rows[at+FLAGS] = flags
+	s.rows[at+NAME] = name
+	s.rows[COUNT] += 1
+	return at
+}
+
+// The rows that are left keep their order.
+fn _sweep(s: Store) {
+	var to = HEAD
+	for row in 0..int(s.rows[COUNT]) {
+		let at = HEAD+row*ROW
+		if s.rows[at+OWNER]<0 { continue }
+		if to!=at { for i in 0..ROW { s.rows[to+i] = s.rows[at+i] } }
+		to += ROW
+	}
+	s.rows[COUNT] = (to-HEAD)/ROW
+}
+
+fn _destroy(s: Store, at: int) {
+	if s.rows[at+TEXTURE]!=0 { draw.destroy_texture(s.g, int(s.rows[at+TEXTURE])) }
+	s.rows[at+OWNER] = -1
+}
+
+fn find_key(s: Store, owner, key: long) -> int {
+	for i in 0..int(s.rows[COUNT]) {
+		let at = HEAD+i*ROW
+		if s.rows[at+OWNER]==owner&&s.rows[at+KEY]==key { return at }
+	}
+	return -1
+}
+
+// ---- what waits for the card
+
+fn wait_for(s: Store, texture: int, flags: long) {
+	if texture!=0 { add(s, 0, WAITING, texture, 0, 0, 0, gpu.fence(s.g), flags, 0) }
+}
+
+fn _destroy_size(s: Store, owner: long) { for i in 0..int(s.rows[COUNT]) {
+	let at = HEAD+i*ROW
+	if s.rows[at+OWNER]==owner { _destroy(s, at) } }
+}
+
+// What the card has finished with, by the number of its work.
+fn collect(s: Store, done: long) {
+	if done==0 { return }
+	var gone = false
+	for row in 0..int(s.rows[COUNT]) {
+		let at = HEAD+row*ROW
+		let key = s.rows[at+KEY]
+		let fence = s.rows[at+FENCE]
+		if s.rows[at+OWNER]<0||fence==0||fence>done||!(key==WAITING||key==SIZE&&s.rows[at+FLAGS]==RETIRED) { continue }
+		if key==WAITING { _destroy(s, at) } else { _destroy_size(s, s.rows[at+OWNER]) }
+		gone = true
+	}
+	if gone { _sweep(s) }
+}
+
+// The card does nothing any more: all that waits goes, and with `all` everything.
+fn release(s: Store, all: bool) {
+	for row in 0..int(s.rows[COUNT]) {
+		let at = HEAD+row*ROW
+		if s.rows[at+OWNER]<0 { continue }
+		let key = s.rows[at+KEY]
+		if all||key==WAITING { _destroy(s, at) } else if key==SIZE&&s.rows[at+FLAGS]==RETIRED { _destroy_size(s, s.rows[at+OWNER]) }
+	}
+	_sweep(s)
+}
+
+// ---- sizes
+
+fn _retire(s: Store, at: int) {
+	s.rows[at+FLAGS] = RETIRED
+	s.rows[at+FENCE] = gpu.fence(s.g)
+}
+
+// The number of a size that is in use, 0 if there is none.
+fn known_size(s: Store, width, height: int) -> long {
+	for row in 0..int(s.rows[COUNT]) {
+		let at = HEAD+row*ROW
+		if s.rows[at+KEY]==SIZE&&s.rows[at+FLAGS]==0&&s.rows[at+WIDTH]==width&&s.rows[at+HEIGHT]==height { return s.rows[at+OWNER] }
+	}
+	return 0
+}
+
+fn size_of(s: Store, width, height: int) -> long {
+	s.rows[USES] += 1
+	collect(s, gpu.done_fence(s.g))
+	var oldest = -1
+	var n = 0
+	for row in 0..int(s.rows[COUNT]) {
+		let at = HEAD+row*ROW
+		if s.rows[at+KEY]!=SIZE||s.rows[at+FLAGS]!=0 { continue }
+		if s.rows[at+WIDTH]==width&&s.rows[at+HEIGHT]==height {
+			s.rows[at+FENCE] = s.rows[USES]
+			return s.rows[at+OWNER]
+		}
+		n += 1
+		if oldest<0||s.rows[at+FENCE]<s.rows[oldest+FENCE] { oldest = at }
+	}
+	if n>=SIZES { _retire(s, oldest) }
+	s.rows[LAST] += 1
+	add(s, s.rows[LAST], SIZE, 0, width, height, 0, s.rows[USES], 0, 0)
+	return s.rows[LAST]
+}
+
+// Sizes that no view has: `sizes` are the widths and heights of all views. How many went.
+fn retire_others(s: Store, sizes: [int]) -> int {
+	var n = 0
+	for row in 0..int(s.rows[COUNT]) {
+		let at = HEAD+row*ROW
+		if s.rows[at+KEY]!=SIZE||s.rows[at+FLAGS]!=0||_has_size(sizes, s.rows[at+WIDTH], s.rows[at+HEIGHT]) { continue }
+		_retire(s, at)
+		n += 1
+	}
+	return n
+}
+
+fn _has_size(sizes: [int], width, height: long) -> bool {
+	for i in 0..len(sizes)/2 { if sizes[2*i]==width&&sizes[2*i+1]==height { return true } }
+	return false
+}
+
+// ---- targets
+
+fn _trade(s: Store, a, b: int) {
+	for i in TEXTURE..FLAGS+1 {
+		let v = s.rows[a+i]
+		s.rows[a+i] = s.rows[b+i]
+		s.rows[b+i] = v
+	}
+}
+
+fn _is(s: Store, at, width, height, format: int) -> bool {
+	return s.rows[at+TEXTURE]!=0&&s.rows[at+WIDTH]==width&&s.rows[at+HEIGHT]==height&&s.rows[at+FORMAT]==format
+}
+
+// Where the row of the target of a role is; it is made again if its size or format is another one.
+fn target(s: Store, owner: long, role, w, h, format: int, smooth: bool, label: str) -> int {
+	let width = max(w, 1)
+	let height = max(h, 1)
+	var at = find_key(s, owner, role)
+	if at<0 { at = add(s, owner, role, 0, 0, 0, draw.RGBA8, 0, 0, 0) }
+	if _is(s, at, width, height, format) { return at }
+	if role==SCENE {
+		let other = find_key(s, owner, OTHER_SCENE)
+		if other>=0&&_is(s, other, width, height, format) {
+			_trade(s, at, other)
+			return at
+		}
+	}
+	wait_for(s, int(s.rows[at+TEXTURE]), 0)
+	s.rows[at+TEXTURE] = draw.create_texture(s.g, draw.texture_desc(width, height, format, draw.TARGET|(smooth ? draw.LINEAR : 0), label), [])
+	s.rows[at+WIDTH] = width
+	s.rows[at+HEIGHT] = height
+	s.rows[at+FORMAT] = format
+	s.rows[at+FLAGS] = 0
+	return at
+}
+
+fn texture_of(s: Store, owner: long, role: int) -> int {
+	let at = find_key(s, owner, role)
+	return at<0 ? 0 : int(s.rows[at+TEXTURE])
+}
+
+// Metal wants a depth for every pass; those of one size share it. One that could not be made is not asked for again.
+fn depth(s: Store, owner: long, width, height: int, scratch: bool) -> int {
+	let key: long = scratch ? SCRATCH : DEPTH
+	for row in 0..int(s.rows[COUNT]) {
+		let at = HEAD+row*ROW
+		if s.rows[at+OWNER]==owner&&s.rows[at+KEY]==key&&s.rows[at+WIDTH]==width&&s.rows[at+HEIGHT]==height { return int(s.rows[at+TEXTURE]) }
+	}
+	let texture = draw.create_texture(s.g, draw.texture_desc(width, height, draw.DEPTH, draw.TARGET, "postfx depth"), [])
+	add(s, owner, key, texture, width, height, draw.DEPTH, 0, 0, 0)
+	return texture
+}
+
+// A scene that a kernel may write too. Without it the scene stays as it is; tried once for each target. True if it has storage.
+fn give_storage(s: Store, at: int) -> bool {
+	if s.rows[at+FLAGS]&STORAGE_TRIED==0 {
+		s.rows[at+FLAGS] = STORAGE_TRIED
+		let width = int(s.rows[at+WIDTH])
+		let height = int(s.rows[at+HEIGHT])
+		let made = draw.create_texture(s.g, draw.texture_desc(width, height, draw.RGBA16F, draw.TARGET|draw.LINEAR|draw.IMAGE, "postfx native HDR MACRO storage scene"), [])
+		if made!=0 {
+			wait_for(s, int(s.rows[at+TEXTURE]), 0)
+			s.rows[at+TEXTURE] = made
+			s.rows[at+FLAGS] = STORAGE_TRIED|HAS_STORAGE
+		}
+	}
+	return s.rows[at+FLAGS]&HAS_STORAGE!=0
+}
+
+// Makes the scene of a size in another format before the change to it. The scene itself stays until the other one is there.
+fn prepare_other_scene(s: Store, width, height, format, other_format: int) -> bool {
+	let owner = known_size(s, width, height)
+	if owner==0 { return false }
+	let scene = find_key(s, owner, SCENE)
+	if scene<0||s.rows[scene+TEXTURE]==0||s.rows[scene+FORMAT]!=format||depth(s, owner, width, height, false)==0 { return false }
+	var at = find_key(s, owner, OTHER_SCENE)
+	if at<0 { at = add(s, owner, OTHER_SCENE, 0, 0, 0, draw.RGBA8, 0, 0, 0) }
+	if _is(s, at, width, height, other_format) { return true }
+	let made = draw.create_texture(s.g, draw.texture_desc(width, height, other_format, draw.TARGET|draw.LINEAR, "PRISMA LivePatch alternate scene"), [])
+	if made==0 { return false }
+	wait_for(s, int(s.rows[at+TEXTURE]), 0)
+	s.rows[at+TEXTURE] = made
+	s.rows[at+WIDTH] = width
+	s.rows[at+HEIGHT] = height
+	s.rows[at+FORMAT] = other_format
+	s.rows[at+FLAGS] = 0
+	return true
+}
+
+fn drop_other_scenes(s: Store) {
+	for row in 0..int(s.rows[COUNT]) {
+		let at = HEAD+row*ROW
+		if s.rows[at+KEY]!=OTHER_SCENE||_is_retired(s, s.rows[at+OWNER]) { continue }
+		wait_for(s, int(s.rows[at+TEXTURE]), 0)
+		s.rows[at+OWNER] = -1
+	}
+	_sweep(s)
+}
+
+fn _is_retired(s: Store, owner: long) -> bool {
+	let at = find_key(s, owner, SIZE)
+	return at>=0&&s.rows[at+FLAGS]==RETIRED
+}
+
+// ---- how much there is
+
+// -1 if nobody knows.
+fn _bytes(g: gpu.Gpu, texture: int) -> long {
+	if let i = draw.texture_info(g, texture) {
+		let pixel = gpu_owned.pixel_bytes(i.format)
+		if i.width>0&&i.height>0&&pixel>0 { return long(i.width)*i.height*pixel }
+	}
+	return -1
+}
+
+const WAITING_NUMBERS = 11
+
+// Sizes in use, sizes that wait, pictures that wait with a number of work, without one, pictures of graphs that wait, that are in use, of
+// unknown size, bytes of those in use, of those that wait, bytes of all that wait, things that wait.
+fn count_waiting(s: Store, out: [long]) {
+	for i in 0..WAITING_NUMBERS { out[i] = 0 }
+	for row in 0..int(s.rows[COUNT]) {
+		let at = HEAD+row*ROW
+		let key = s.rows[at+KEY]
+		if key==SIZE {
+			out[s.rows[at+FLAGS]==RETIRED ? 1 : 0] += 1
+			continue
+		}
+		let graph = key==POOL||key==WAITING&&s.rows[at+FLAGS]==OF_GRAPH
+		var fence = s.rows[at+FENCE]
+		var waits = key==WAITING
+		if !waits {
+			let size = find_key(s, s.rows[at+OWNER], SIZE)
+			waits = s.rows[size+FLAGS]==RETIRED
+			fence = s.rows[size+FENCE]
+		}
+		if !waits&&!graph { continue }
+		if waits&&key!=POOL { out[10] += 1 }
+		let texture = int(s.rows[at+TEXTURE])
+		if texture==0 { continue }
+		let known = _bytes(s.g, texture)
+		let bytes = max(known, 0)
+		if waits {
+			out[fence!=0 ? 2 : 3] += 1
+			out[9] += bytes
+		}
+		if graph {
+			out[waits ? 4 : 5] += 1
+			out[waits ? 8 : 7] += bytes
+			if known<0 { out[6] += 1 }
+		}
+	}
+}
+
+struct _Sum {
+	textures, unknown, graph: int
+	bytes, graph_bytes: long
+}
+
+fn _of_size(s: Store, owner: long, healthy: bool) -> _Sum {
+	let sum = _Sum { textures: 0, unknown: 0, graph: 0, bytes: 0, graph_bytes: 0 }
+	for row in 0..int(s.rows[COUNT]) {
+		let at = HEAD+row*ROW
+		let key = s.rows[at+KEY]
+		let texture = int(s.rows[at+TEXTURE])
+		if s.rows[at+OWNER]!=owner||key==SIZE||texture==0 { continue }
+		let known: long = healthy||key==POOL ? _bytes(s.g, texture) : -1
+		sum.textures += 1
+		if known<0 { sum.unknown += 1 }
+		sum.bytes += max(known, 0)
+		if key==POOL {
+			sum.graph += 1
+			sum.graph_bytes += max(known, 0)
+		}
+	}
+	return sum
+}
+
+// The pictures that views have of their own and those of nobody: rows of view, what for, picture.
+const FOR_LIGHT = 0 // how the eye has got used to the light, and its focus
+const FOR_TIME = 1 // what frames give to the next
+const FOR_ALL = 2 // no view
+
+const VIEW_IN = 3 // number, width, height
+const VIEW_OUT = 10 // sharing views, shared, of light, of time, unknown pictures; bytes shared, of light, of time; of the graph: bytes, pictures
+const TOTALS = 11 // sizes, sizes without a view, pictures, unknown; bytes: all, of sizes, of sizes without a view, of views, of time, of nobody, of graphs that wait
+
+fn count_memory(s: Store, views, owned, view_out, out: [long]) {
+	let healthy = gpu.healthy(s.g)
+	let count = len(views)/VIEW_IN
+	for i in 0..count*VIEW_OUT { view_out[i] = 0 }
+	for i in 0..TOTALS { out[i] = 0 }
+	for i in 0..count {
+		for k in 0..count { if views[k*VIEW_IN+1]==views[i*VIEW_IN+1]&&views[k*VIEW_IN+2]==views[i*VIEW_IN+2] { view_out[i*VIEW_OUT] += 1 } }
+	}
+	for row in 0..int(s.rows[COUNT]) {
+		let at = HEAD+row*ROW
+		if s.rows[at+KEY]!=SIZE||s.rows[at+FLAGS]!=0 { continue }
+		let sum = _of_size(s, s.rows[at+OWNER], healthy)
+		out[0] += 1
+		out[2] += sum.textures
+		out[3] += sum.unknown
+		out[5] += sum.bytes
+		var used = false
+		for i in 0..count {
+			if views[i*VIEW_IN+1]!=s.rows[at+WIDTH]||views[i*VIEW_IN+2]!=s.rows[at+HEIGHT] { continue }
+			used = true
+			let v = i*VIEW_OUT
+			view_out[v+1] = sum.textures
+			view_out[v+4] = sum.unknown
+			view_out[v+5] = sum.bytes
+			view_out[v+8] = sum.graph_bytes
+			view_out[v+9] = sum.graph
+		}
+		if !used {
+			out[1] += 1
+			out[6] += sum.bytes
+		}
+	}
+	for r in 0..len(owned)/3 {
+		let texture = int(owned[3*r+2])
+		if texture==0 { continue }
+		let kind = int(owned[3*r+1])
+		let known: long = healthy ? _bytes(s.g, texture) : -1
+		let bytes = max(known, 0)
+		out[2] += 1
+		if known<0 { out[3] += 1 }
+		if kind==FOR_ALL {
+			out[9] += bytes
+			continue
+		}
+		out[7] += bytes
+		if kind==FOR_TIME { out[8] += bytes }
+		for i in 0..count {
+			if views[i*VIEW_IN]!=owned[3*r] { continue }
+			let v = i*VIEW_OUT
+			view_out[v+(kind==FOR_TIME ? 3 : 2)] += 1
+			view_out[v+(kind==FOR_TIME ? 7 : 6)] += bytes
+			if known<0 { view_out[v+4] += 1 }
+		}
+	}
+	out[4] = out[5]+out[7]+out[9]
+	for i in 0..int(s.rows[COUNT]) {
+		let at = HEAD+i*ROW
+		if s.rows[at+KEY]==WAITING&&s.rows[at+FLAGS]==OF_GRAPH { out[10] += max(_bytes(s.g, int(s.rows[at+TEXTURE])), 0) }
+	}
+}

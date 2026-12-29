@@ -30,7 +30,6 @@ use far_ground
 use far_updates
 use flat_mirror
 use fog_regions
-use frame_plan
 use game_data
 use game_rows
 use geometry/space
@@ -2898,16 +2897,6 @@ fn _post_settings(kind: int, on: bool, least: int, values: [f32], text: str) -> 
 @export(nemi_fdg_post_said) fn post_said(profile: str) -> [int]! { return post_volumes.said(json_tree.read(profile)?) }
 
 @export(nemi_fdg_post_new_zone) fn post_new_zone(name: str, shape: int, at: vec3) -> str! { return json_tree.write(post_volumes.made(name, shape, at)?) }
-
-// bytes[]: of all slots, then how many slots. The order of the passes; the uses and slots go to the caller, as many as there are pictures.
-@export(nemi_fdg_frame_plan) fn frame_plan_of(pictures: [frame_plan.FramePicture], names, passes: [str], links: [int], uses: [frame_plan.FrameUse], slots: [frame_plan.FrameSlot], bytes: [long]) -> [int]! {
-	let p = frame_plan.plan(pictures, names, passes, links)?
-	for i in 0..len(p.uses) { uses[i] = p.uses[i] }
-	for i in 0..len(p.slots) { slots[i] = p.slots[i] }
-	bytes[0] = p.bytes
-	bytes[1] = long(len(p.slots))
-	return p.order
-}
 
 // ---- graphs of textures
 

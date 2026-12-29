@@ -1,5 +1,5 @@
 // PRISMA, the effects over a finished picture: the list of effects, how settings are read and repaired, what they cost, zones around the
-// camera and the plan of the passes (engine/render/PrismaData.h, PrismaVolumes.h, PrismaVolumeData.h, PrismaRenderGraph.h). The recorded
+// camera (engine/render/PrismaData.h, PrismaVolumes.h, PrismaVolumeData.h). The recorded
 // results are those of the C++ before.
 #include "engine/render/PrismaCompositor.h"
 #include "engine/render/PrismaVolumeData.h"
@@ -361,46 +361,6 @@ static void zones() {
     expect("zones around the camera", taken("zones around the camera"), 0x741686cfu);
 }
 
-// ---- passes of a frame
-
-static PrismaRenderGraph anyGraph(uint32_t size, bool mistakes) {
-    PrismaRenderGraph g;
-    const auto slip = [&](uint32_t percent) { return mistakes && chance(percent); };
-    uint32_t made = 0, wells = 1 + below(3);
-    for (uint32_t i = 0; i < size + wells; ++i) {
-        PrismaGraphResource r;
-        r.name = slip(1) ? "" : "r" + std::to_string(slip(1) ? 0 : i);
-        r.format = PrismaGraphFormat(below(3)), r.width = slip(1) ? below(2) * 20000 : 64u << below(2), r.height = 64u << below(2);
-        r.external = i < wells, r.history = i >= wells && chance(8), r.allowAlias = !chance(8);
-        g.addResource(std::move(r));
-    }
-    for (uint32_t i = 0; i < size;) {
-        PrismaGraphPass p;
-        p.name = slip(1) ? "" : "p" + std::to_string(slip(1) ? 0 : i);
-        for (uint32_t n = below(4); n; --n) p.reads.push_back(slip(1) ? below(size + 9) : below(wells + made));
-        for (uint32_t n = chance(80) ? 1 : 2; n && i < size; --n, ++i) p.writes.push_back(slip(1) ? below(size + 9) : wells + made++);
-        const uint32_t passes = uint32_t(g.passes().size());
-        if (passes && chance(25)) p.after.push_back(slip(6) ? below(passes + 3) : below(passes));
-        g.addPass(std::move(p));
-    }
-    return g;
-}
-static void add(const PrismaGraphPlan& p) {
-    add(p.valid), add(p.error), add(double(p.bytes));
-    for (const auto id : p.order) add(id);
-    for (const auto& r : p.resources) add(r.first), add(r.last), add(r.slot);
-    for (const auto& s : p.slots) add(double(s.format)), add(s.width), add(s.height), add(s.lastUse), add(s.dedicated), add(double(s.bytes));
-}
-static void graphs() {
-    for (int i = 0; i < 12000; ++i) {
-        const uint32_t size = below(18);
-        add(anyGraph(size, chance(60)).compile());
-    }
-    add(PrismaRenderGraph{}.compile());
-    add(anyGraph(700, false).compile());
-    expect("the plan of the passes", taken("the plan of the passes"), 0xe2e77c78u);
-}
-
 // ---- how fast
 
 static double sink = 0;
@@ -443,8 +403,6 @@ static void times() {
     timed("work of one effect", 3200, [&](int i) { sink += prismaEffectWork(chains[size_t(i) % 32].effects[0], PrismaQuality::High).units; });
     timed("one plan", 3200, [&](int i) { sink += bloomPlan(kLevels[i % 4]).levels; });
     timed("a number of an effect by name", 3200, [&](int i) { sink += chains[size_t(i) % 32].effects[0].get("intensity"); });
-    const PrismaRenderGraph g = anyGraph(14, false);
-    timed("a frame of 14 passes planned", 640, [&](int) { sink += double(g.compile().bytes); });
 }
 
 int main() {
@@ -459,7 +417,6 @@ int main() {
     repairs();
     costs();
     zones();
-    graphs();
     if (dump) std::fclose(dump);
     std::puts(failed ? "FAILED" : "ok");
     return failed;
