@@ -57,7 +57,7 @@ Differences in the descriptions of effects: a number with an exponent is taken (
 
 ### Graphs of effects
 
-175000 graphs of a random generator, about 60 % of them with faults, gave the same effect or the same errors as the C++. From a `Json` of a graph to
+170000 graphs of a random generator, about 60 % of them with faults, gave the same effect or the same errors as the C++. From a `Json` of a graph to
 the effect it takes 0.69 of the time for the examples in `examples/spectrafx` (930 us before, 637 now for all): 0.37 with functions, 0.71 to
 0.84 for most. Only the refusal of a graph that the C++ refused at its first key is slower, 6 to 33 us, because the graph is read as a whole.
 
