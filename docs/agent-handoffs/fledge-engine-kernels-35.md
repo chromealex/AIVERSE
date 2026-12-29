@@ -30,6 +30,9 @@ Results (Linux container, Mesa in software):
 - `fledge test nemi_fdg.fdg`: 1 failure that is not from here, the test `addresses` in `net_web.fdg` (area `media`): `http://h:0` is taken as
   port 80. It fails on the shared branch too.
 
-AFTER
+- On 621896549, without the headers and with 16 newer commits of the shared branch: `nemi_tests` 280963 checks, all 111 `nemi_fledge_*` test
+  programs, `macro_renderer_materials_vulkan` (110 PASS lines, no FAIL) and the tests of rays above: no failures. The generators, the
+  contracts, the numeric mode and the manifest have no errors. `check_layers.py` reports 29 inversions of tiers in files `engine/fledge/*` of
+  other areas.
 
 NOT RUN: Metal, WebGPU, a real GPU, Studio, Windows, Android.
