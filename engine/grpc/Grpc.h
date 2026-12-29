@@ -106,6 +106,7 @@ struct ChannelConfig {
 
 namespace detail {
 struct CallCore;
+struct ChannelRules;
 class Transport;
 } // namespace detail
 
@@ -154,19 +155,20 @@ class Channel {
 
   private:
     friend class Call;
-    void start(const std::shared_ptr<detail::CallCore> &c, uint64_t now);
-    void finish(const std::shared_ptr<detail::CallCore> &c, Status s);
-    void abort(const std::shared_ptr<detail::CallCore> &c, Status s);
-    void releaseGate(detail::CallCore &c);
-    bool gateAdmits(detail::CallCore &c);
+    void add(const std::shared_ptr<detail::CallCore> &c, const MethodInfo &m, CallOptions options);
+    int64_t ask(int what, int64_t x, int64_t y);
+    void start(detail::CallCore &c, uint64_t left);
+    void write(detail::CallCore &c);
+    void hand(const std::shared_ptr<detail::CallCore> &c);
+    void finish(const std::shared_ptr<detail::CallCore> &c, int why);
+    void end(const std::shared_ptr<detail::CallCore> &c, Status s);
     uint64_t now() const;
-    Metadata requestHeaders(const detail::CallCore &c, uint64_t now) const;
+    Metadata requestHeaders(const detail::CallCore &c, uint64_t left) const;
 
     ChannelConfig config_;
     std::unique_ptr<detail::Transport> transport_;
     std::string pathPrefix_; // of config_.target
-    std::vector<std::shared_ptr<detail::CallCore>> calls_;
-    std::vector<std::function<void()>> ready_; // deferred user callbacks
+    std::unique_ptr<detail::ChannelRules> rules_; // and the calls
     uint64_t nextId_ = 1;
     bool polling_ = false;
 };

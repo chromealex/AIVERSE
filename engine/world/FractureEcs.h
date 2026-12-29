@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <map>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -58,14 +57,7 @@ inline void io(Archive& a,Collapse& v){
     if(!a.writing()&&(static_cast<std::uint8_t>(v.delivery)>2||
         (v.delivery!=Delivery::Empty&&v.eventKey==0)))a.fail();
 }
-inline std::uint64_t collapseEventKey(Entity e,std::uint32_t tick){
-    Hasher hasher;
-    hasher.u64(0x4652414354555245ull); // "FRACTURE"
-    hasher.u64(e.packed());
-    hasher.u32(tick);
-    const std::uint64_t key=hasher.value();
-    return key?key:1;
-}
+std::uint64_t collapseEventKey(Entity e,std::uint32_t tick);
 inline bool validBond(const Bond& bond){
     return bond.enabled && bond.first!=bond.second &&
            bond.strength>0 && bond.strength<=kMaxBondStrength &&
@@ -75,86 +67,17 @@ inline bool validBond(const Bond& bond){
 // Caller-owned derived cache. Compare the exact generation-safe membership
 // on every invocation, including after rollback or direct edits.
 struct SupportCache {
-    std::vector<uint64_t> memberIds;
+    std::vector<std::int64_t> memberIds;
     lib::SupportGraphCache graph;
 };
 
+// In Fledge: engine/fledge/supports.fdg; the C++ side is engine/world/fledge/Fracture.cpp.
 // System stage: reads Members/Bonds, writes Member.detached and optional Collapse
 // output. No entity creation, no global mutable graph, no RNG or float.
 // The host should invoke it after authoritative damage/PHYSIS and before the
 // host's durable detach + Box3D processing barrier.
-inline bool advance(World& world,std::uint32_t tick,SupportCache& cache,
-                    lib::SupportGraphActivity* activity=nullptr){
-    const World& read=world;
-    if(read.countExisting<Member>()>kMaxMembers ||
-       read.countExisting<Bond>()>kMaxBonds)return false;
-
-    std::vector<std::pair<Entity,Member>> members;
-    read.eachExistingConst<Member>([&](Entity e,const Member& m){
-        if(read.alive(e))members.emplace_back(e,m);
-    });
-    std::sort(members.begin(),members.end(),[](const auto& a,const auto& b){
-        return a.first.packed()<b.first.packed();
-    });
-    std::map<std::uint64_t,std::size_t> indices;
-    std::vector<bool> roots(members.size(),false);
-    for(std::size_t i=0;i<members.size();++i){
-        indices.emplace(members[i].first.packed(),i);
-        const auto& m=members[i].second;
-        roots[i]=m.anchored&&!m.broken&&!m.detached;
-    }
-    std::vector<std::pair<Entity,Bond>> bonds;
-    read.eachExistingConst<Bond>([&](Entity e,const Bond& b){
-        if(read.alive(e)&&validBond(b))bonds.emplace_back(e,b);
-    });
-    std::sort(bonds.begin(),bonds.end(),[](const auto& a,const auto& b){
-        return a.first.packed()<b.first.packed();
-    });
-    std::vector<std::pair<size_t,size_t>> edges;
-    edges.reserve(bonds.size());
-    for(const auto& [entity,b]:bonds){
-        (void)entity;
-        const auto a=indices.find(b.first.packed()),z=indices.find(b.second.packed());
-        if(a==indices.end()||z==indices.end())continue;
-        if(members[a->second].second.broken||members[z->second].second.broken||
-           members[a->second].second.detached||members[z->second].second.detached)continue;
-        edges.emplace_back(a->second,z->second);
-    }
-    std::vector<uint64_t> ids;
-    ids.reserve(members.size());
-    for(const auto& item:members)ids.push_back(item.first.packed());
-    if(cache.memberIds!=ids){cache.graph.reset();cache.memberIds=std::move(ids);}
-    const auto connected=cache.graph.update(members.size(),roots,std::move(edges),activity);
-    if(!connected)return false;
-    // Stable supported structures do not require detaching COW write pools.
-    bool changes=false;
-    for(size_t i=0;i<members.size();++i)
-        if(!members[i].second.detached&&(members[i].second.broken||!(*connected)[i])){
-            changes=true;break;
-        }
-    if(!changes)return true;
-
-    // All planning is finished before any authoritative writes.
-    auto* write=world.prepareExistingWrite<Member>();
-    if(!write)return true;
-    for(std::size_t i=0;i<members.size();++i){
-        const Entity e=members[i].first;
-        const bool shouldDetach=members[i].second.broken||!(*connected)[i];
-        if(!shouldDetach||members[i].second.detached)continue;
-        world.get<Member>(e).detached=true;
-        if(read.tryGetConst<Collapse>(e)){
-            auto& outbox=world.get<Collapse>(e);
-            // Do not overwrite an outstanding/acknowledged event. A repair
-            // must explicitly reconcile the old outbox first.
-            if(outbox.delivery==Delivery::Empty){
-                outbox.eventKey=collapseEventKey(e,tick);
-                outbox.detachedTick=tick;
-                outbox.delivery=Delivery::Pending;
-            }
-        }
-    }
-    return true;
-}
+bool advance(World& world,std::uint32_t tick,SupportCache& cache,
+             lib::SupportGraphActivity* activity=nullptr);
 inline bool advance(World& world,std::uint32_t tick){
     SupportCache cache;
     return advance(world,tick,cache);

@@ -20,7 +20,7 @@
 #include "AudioEmitter.h"
 #include "../sim/Simulation.h"
 
-namespace nemi::fledge { class SoundTable; } // engine/view/fledge/GameSounds.h
+namespace nemi::fledge { class SoundTable; } // engine/view/game/fledge/GameSounds.h
 
 namespace nemi::game {
 struct Rules;

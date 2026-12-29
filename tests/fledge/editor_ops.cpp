@@ -26,11 +26,11 @@ void check(const std::string& got, const std::string& want) {
 
 int main() {
     std::set<std::string> names;
-    for (const char* group : {"balance", "battle", "branding", "building", "cloud", "curves", "fields", "fog", "fx", "haptics", "heat", "language", "lens", "light", "modeling", "mods", "motion", "net", "neural", "online", "overlay", "packages", "port", "project", "raid", "roads", "routes", "scenario", "schema", "scripts", "sound", "strategic", "terrain", "tiles", "ui", "voice", "water", "xr"})
+    for (const char* group : {"balance", "battle", "branding", "building", "cloud", "curves", "documents", "fields", "fog", "fx", "generator", "haptics", "heat", "language", "lens", "light", "links", "map", "modeling", "mods", "motion", "net", "neural", "objects", "online", "overlay", "packages", "planets", "port", "project", "projects", "raid", "roads", "routes", "scenario", "schema", "scripts", "sound", "strategic", "terrain", "tiles", "ui", "voice", "water", "xr"})
         for (const auto& op : fledge::editorOps(group)) {
             NEMI_TEST_CHECK(names.insert(op.name).second && !op.about.empty() && op.schema.starts_with("{"));
         }
-    NEMI_TEST_CHECK(names.size() == 292);
+    NEMI_TEST_CHECK(names.size() == 418);
     NEMI_TEST_CHECK(fledge::editorOps("none").empty());
 
     check(step("packages", "package_add", R"({"id":"stone@^1.0","force":true})"),
@@ -41,6 +41,43 @@ int main() {
     check(step("packages", "skill_read", R"({"id":"a"})", "{}", catalog), R"({"file":"skills/x/a/SKILL.md","result":{"id":"a","path":"skills/x/a/SKILL.md"}})");
     check(step("packages", "skill_read", R"({"id":"b"})", "{}", catalog), "! bad skill path");
     check(step("packages", "skill_read", R"({"id":"c"})", "{}", catalog), "! unknown skill: c (use skill_list or skill_search)");
+
+    check(step("map", "terrain_paint", R"({"kind":"water","rect":[5,1,2,3]})"), R"({"ask":["map.brush",{"layer":"cells","rect":[2,1,5,3],"value":"~"}]})");
+    check(step("map", "terrain_level", R"({"level":2})"), R"(! expected "rect": [x0,y0,x1,y1] or "circle": [cx,cy,r])");
+    check(step("map", "map_area", R"({"action":"edit","name":"a","newName":"b","rect":[1,2,3,4]})",
+               R"({"dir":"/game","map.kind":"flat","map.areas":{"a":[0,0,1,1],"c":[1,1,1,1]},"map.waves":[{"at":1,"route":["a",[2,3]]}]})"),
+          R"({"map":["areas","waves"],"value":[{"c":[1,1,1,1],"b":[1,2,3,4]},[{"at":1,"route":["b",[2,3]]}]],"note":"Map area: a","result":{"ok":true}})");
+    check(step("map", "map_get", R"({"path":"areas.a[1]"})", R"({"dir":"/game","got":[{"areas":{"a":[7,8]}}]})"), R"({"result":{"value":8}})");
+    check(step("objects", "entity_delete", R"({"all":true,"type":"box"})", R"({"dir":"","got":[[{"index":0,"type":"box"},{"index":1,"type":"a"},{"index":2,"type":"box"}]]})"),
+          R"({"result":{"ok":true,"removed":2,"summary":"Удалено объектов: 2"},"things":{"remove":[2,0]},"kind":"map","note":"Удалено объектов: 2"})");
+    check(step("objects", "player_set", R"({"player":17})", R"({"dir":"","map.players":[]})"), "! player out of range");
+
+    // A change of a document asks for its part, then puts that part back.
+    check(step("documents", "rules_set", R"({"path":"types.a.hp","value":5})", R"({"dir":"/game","got":[]})"),
+          R"({"ask":["game.part",{"document":"rules","member":"types","resolved":false}]})");
+    check(step("documents", "rules_set", R"({"path":"types.a.hp","value":5})", R"({"dir":"/game","got":[{"part":{"types":{"a":{"hp":1,"b":2}}},"files":[]}]})"),
+          R"({"ask":["game.put",{"document":"rules","member":"types","history":"Правила: types.a.hp","value":{"a":{"hp":5,"b":2}}}]})");
+    check(step("documents", "rules_delete", R"({"path":"types"})", R"({"dir":"/game","got":[{"part":{"types":{}},"files":[]}]})"),
+          R"({"ask":["game.put",{"document":"rules","member":"types","history":"Правила: удалено types"}]})");
+    check(step("documents", "set_manifest", R"({"path":"name","value":1,"expectedManifest":"{}"})", R"({"dir":"/game","original":"{1}"})"),
+          "! Project settings changed; reload before saving");
+    check(step("projects", "build_start", R"({"target":"web","protect":true,"markup":true})", R"({"dir":"/game"})"),
+          "! protect: protected builds are Release-only (never with MARKUP / Debug)");
+    check(step("projects", "build_start", R"({"target":"android","install":true})", R"({"dir":"/game"})"), R"({"ask":["game.build",["android","Release","--install"]]})");
+    check(step("terrain", "terrain_sculpt", R"({"body":"luna","op":"smooth","face":1,"x":2,"y":3.5})", R"({"dir":"/game","got":[{"scale":0}]})"),
+          R"({"ask":["planet.sculpt",{"body":"luna","op":"smooth","detail":false,"radius":4,"strength":0.5,"hardness":0.3,"seed":1,"face":1,"points":[[2,3.5]]}]})");
+    check(step("map", "terrain_paint", R"({"body":"luna","kind":"rock","dir":[0,1,0]})", R"({"dir":"/game"})"),
+          R"({"ask":["planet.paint",{"body":"luna","radius":3,"cell":"R","dir":[0,1,0]}]})");
+    const char* forest = R"({"dir":"/game","got":[{"mapPath":"m","revision":"4","forest":{"plants":[{"species":1,"key":1,"entity":"a"}]},"catalog":null}]})";
+    check(step("planets", "planet_forest_plant", R"({"mapPath":"m","expectedRevision":"4","species":1,"entity":"b"})", forest),
+          R"({"ask":["planet.plant",{"forest":{"plants":[{"species":1,"key":1,"entity":"a"},{"species":1,"key":2,"habit":"tree","entity":"b"}]},"catalog":null,"action":"plant"}]})");
+    check(step("planets", "planet_forest_remove", R"({"mapPath":"m","expectedRevision":"3","species":1,"key":1})", forest), "! Stale forest removal request");
+    check(step("generator", "map_generate", R"({"preset":"islands","seedText":"9223372036854775807","mode":"fixed"})", R"({"dir":"/game","got":[true]})"),
+          R"({"map":["generate","generated"],"value":[{"preset":"islands","seed":9223372036854775807,"players":2,"symmetry":"auto"},null],)"
+          R"x("note":"Генерация при старте матча: islands","result":{"ok":true,"summary":"Карта будет генерироваться при старте матча (islands)"}})x");
+    check(step("generator", "map_generate", R"({"preset":"islands","seedText":"9223372036854775808"})", R"({"dir":"/game"})"),
+          "! Seed must be a whole number between 0 and 9223372036854775807");
+    check(step("links", "view_pick", "{}"), "! Open HTML5 Studio and connect its agent link to use this tool");
 
     // A secret is marked, so that the host does not put it into a command line.
     check(step("cloud", "cloud_build_login", R"({"token":"t"})"), R"({"tool":"tools/cloudbuild/cloud_build.py","args":["login","--token-file",{"secret":"t"}]})");

@@ -336,8 +336,10 @@ uint64_t words() {
         Metadata back = detail::parseHeaderBlock(wire);
         detail::decodeBinaryValues(back);
         sum.add(back);
-        Status s;
-        sum.add(uint64_t(detail::statusFromMetadata(back, s)));
+        Status s = detail::heardEnd(back, "?", true);
+        const bool said = s.message != "?";
+        if (!said) s = {};
+        sum.add(uint64_t(said));
         sum.add(uint64_t(s.code));
         sum.add(s.message);
         sum.add(s.trailers);

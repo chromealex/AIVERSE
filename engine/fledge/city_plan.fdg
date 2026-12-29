@@ -1,4 +1,4 @@
-// The streets of a city made from a seed (engine/game/gen/GenCity.cpp, docs/city-planner.md): a river, wide roads and streets on a grid, and around
+// The streets of a city made from a seed (docs/city-planner.md): a river, wide roads and streets on a grid, and around
 // them roads that wander: avenues, rings and streets of suburbs. city_fill.fdg puts houses and all else between them. Whole numbers only: places on
 // wandering roads are in 256ths of a cell, headings in 65536ths of a turn from +z to +x.
 //

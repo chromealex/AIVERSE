@@ -9,10 +9,10 @@ Owner: view, fx, ui. Branch `claude/project-thread-fwc56w`, into the port branch
 - Stage 30: `engine/fledge/paint_field.fdg`, `engine/view/fledge/PaintField.cpp` (out of `GamePaintLayers.cpp`).
 - Stage 31: `engine/fledge/sprite_file.fdg`, `sprite_lay.fdg`, `engine/view/fledge/SpriteFile.cpp`, `SpriteLay.cpp` (out of `GameSprites.cpp`;
   `GameSpriteShadow.cpp` is gone). The tests of tiers, decals and casters are in `sprite_lay.fdg` now.
-- Stage 32: `engine/fledge/field_sheet.fdg`, `engine/view/fledge/FieldSheet.cpp` (out of `GameFieldView.cpp`).
-- Stage 33: `engine/fledge/overlay_rules.fdg`, `engine/view/fledge/OverlayRules.cpp` (out of `GameOverlays.cpp`). What stays in C++ there looks up
+- Stage 32: `engine/fledge/field_sheet.fdg`, `engine/view/game/fledge/FieldSheet.cpp` (out of `GameFieldView.cpp`).
+- Stage 33: `engine/fledge/overlay_rules.fdg`, `engine/view/game/fledge/OverlayRules.cpp` (out of `GameOverlays.cpp`). What stays in C++ there looks up
   units, radii and values in the ECS.
-- Stage 34: `engine/fledge/game_sounds.fdg`, `engine/view/fledge/GameSounds.cpp` (out of `GameAudio.cpp`).
+- Stage 34: `engine/fledge/game_sounds.fdg`, `engine/view/game/fledge/GameSounds.cpp` (out of `GameAudio.cpp`).
 - Results and times: docs/fledge/view.md, "What a player does with fingers and sticks" and "Paint, sprites and plants of the view". Slow places are
   marked "to do": the user wants the port first and the speed at its end, before 6.0.0.
 

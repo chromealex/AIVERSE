@@ -133,20 +133,6 @@ void writeHeaderBlock(const Metadata &md, std::string &out) {
     }
 }
 
-bool statusFromMetadata(const Metadata &md, Status &out) {
-    const std::string *code = findMetadata(md, "grpc-status");
-    if (!code)
-        return false;
-    out.code = StatusCode(nemi_fdg_grpc_status(given(*code)));
-    const std::string *msg = findMetadata(md, "grpc-message");
-    out.message = msg ? percentDecode(*msg) : std::string();
-    out.trailers.clear();
-    for (const auto &kv : md)
-        if (kv.first != "grpc-status" && kv.first != "grpc-message")
-            out.trailers.push_back(kv);
-    return true;
-}
-
 void decodeBinaryValues(Metadata &md) {
     for (auto &[k, v] : md) {
         if (k.size() > 4 && k.compare(k.size() - 4, 4, "-bin") == 0) {
@@ -155,6 +141,78 @@ void decodeBinaryValues(Metadata &md) {
                 v = std::move(raw);
         }
     }
+}
+
+namespace {
+struct Row { // names and values in turn
+    std::vector<fl_str> list;
+    explicit Row(const Metadata &md) {
+        list.reserve(md.size() * 2);
+        for (const auto &[k, v] : md) {
+            list.push_back(given(k));
+            list.push_back(given(v));
+        }
+    }
+    operator fl_arr_str() { return {list.data(), int64_t(list.size())}; }
+};
+
+Metadata pairs(const fl_arr_str &list, int64_t from) {
+    Metadata md;
+    md.reserve(size_t(list.len / 2));
+    for (int64_t i = from; i + 1 < list.len; i += 2)
+        md.emplace_back(text(list.ptr[i]), text(list.ptr[i + 1]));
+    return md;
+}
+
+template <class Ask> Heard heard(Ask ask, bool plain = false) {
+    const ThreadMemory memory;
+    Answer answer{};
+    const fl_arr_str list = ask(one(answer));
+    Heard h;
+    h.goesOn = answer.kind == AnswerKind_GOES_ON;
+    if (h.goesOn) {
+        h.heads = pairs(list, 0);
+        decodeBinaryValues(h.heads);
+        return h;
+    }
+    const std::string why = text(list.ptr[0]);
+    h.status = {StatusCode(answer.code), answer.kind == AnswerKind_SAID ? percentDecode(why) : why, pairs(list, 1)};
+    if (!plain)
+        decodeBinaryValues(h.status.trailers);
+    return h;
+}
+} // namespace
+
+Heard heardH2(const Metadata &heads, bool later, bool last, bool rest) {
+    return heard([&](Items out) { return nemi_fdg_answer_h2(Row(heads), later, last, rest, out); });
+}
+Heard heardWeb(const Metadata &heads, int status, const std::string *reason) {
+    return heard([&](Items out) { return nemi_fdg_answer_web(Row(heads), status, given(reason ? std::string_view(*reason) : ""), !reason, out); });
+}
+Status heardEnd(const Metadata &heads, std::string_view missing, bool plain) {
+    return heard([&](Items out) { return nemi_fdg_answer_end(Row(heads), given(missing), out); }, plain).status;
+}
+Heard heardBridge(const Metadata &heads, bool seen) {
+    return heard([&](Items out) { return nemi_fdg_answer_bridge(Row(heads), seen, out); });
+}
+Heard heardUpgrade(const Metadata &heads, int status, const std::string &accept) {
+    return heard([&](Items out) { return nemi_fdg_answer_agreed(Row(heads), status, given(accept), out); });
+}
+Status heardReset(uint32_t code) {
+    return heard([&](Items out) { return nemi_fdg_answer_reset(code, out); }).status;
+}
+
+Metadata askH2(const Target &t, const std::string &agent, const StreamRequest &req) {
+    const ThreadMemory memory;
+    return pairs(nemi_fdg_grpc_h2_question(given(req.path), given(t.authority()), given(agent), t.tls, Row(req.headers)), 0);
+}
+std::string askWeb(const Target &t, const std::string &agent, const StreamRequest &req, size_t size) {
+    const ThreadMemory memory;
+    return text(nemi_fdg_grpc_web_question(given(req.path), given(t.authority()), given(agent), Row(req.headers), int64_t(size)));
+}
+std::string askBridge(const Target &t, const std::string &agent, const std::string &path, const std::string &key) {
+    const ThreadMemory memory;
+    return text(nemi_fdg_grpc_bridge_question(given(path), given(t.authority()), given(agent), given(key)));
 }
 
 std::string wireValue(const std::string &key, const std::string &value) {

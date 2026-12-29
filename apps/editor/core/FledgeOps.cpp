@@ -7,10 +7,14 @@
 #include "DocumentLightIdentity.h"
 #include "FieldOps.h"
 #include "FxOps.h"
+#include "GameDocuments.h"
+#include "GenOps.h"
 #include "HeatOps.h"
+#include "PlanetOps.h"
 #include "LensOps.h"
 #include "LocalizationOps.h"
 #include "LockstepOps.h"
+#include "MapOps.h"
 #include "ModelingOps.h"
 #include "ModsOps.h"
 #include "MotionDirectorOps.h"
@@ -138,6 +142,10 @@ Json find(Workspace& ws, const std::string& what, Json with, const Json& params)
     if (auto answer = motionAnswer(ws, what, with)) return *std::move(answer);
 #endif
     if (auto answer = fieldAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = gameAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = generatorAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = planetAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = mapAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = groundAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = roadAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = routeAnswer(ws, what, with)) return *std::move(answer);
@@ -220,14 +228,13 @@ void write(Workspace& ws, const Json& step, const std::string& text) {
     else applyProjectFileEdits(ws.project.dir, {file});
 }
 
+// Parts of the map and its things, as one step to undo.
 void changeMap(Workspace& ws, const Json& step) {
-    const auto put = [&step](Json& document) {
-        if (step["value"].isNull()) document.erase(step.getStr("map"));
-        else document.set(step.getStr("map"), step["value"]);
-    };
+    const Json &names = step["map"], &values = step["value"];
     if (ws.map.data.worldSpace && step.has("checked")) {
         Json document = ws.map.toJson(), with = Json::object();
-        put(document);
+        if (values.isNull()) document.erase(names.str());
+        else document.set(names.str(), values);
         with.set("map", std::move(document));
         const Json made = ws.call("actor_set", with, step.getStr("checked"));
         if (made.has("error")) throw std::runtime_error(made.getStr("error"));
@@ -235,30 +242,10 @@ void changeMap(Workspace& ws, const Json& step) {
     }
     ws.map.beginEdit();
     for (const auto& named : step["ids"].items()) ws.map.data.entities.at(size_t(named[size_t(0)].integer())).id = named[size_t(1)].str(); // those that had none
-    put(ws.map.data.extra);
+    if (names.isString()) changeMapPart(ws.map, names.str(), values);
+    for (size_t i = 0; i < names.size(); ++i) changeMapPart(ws.map, names[i].str(), values[i]);
+    changeThings(ws.map, step["things"]);
     ws.map.touched();
-}
-
-// Things of the map: "remove" has their places, the last one first, "add" what to put in.
-void changeThings(MapDoc& map, const Json& things) {
-    map.beginEdit();
-    for (const auto& at : things["remove"].items()) {
-        const auto i = ptrdiff_t(at.integer());
-        map.data.removeRoadEndpoint(int(i));
-        map.data.entities.erase(map.data.entities.begin() + i);
-    }
-    for (const auto& one : things["add"].items()) {
-        DocEntity e;
-        for (const auto& [name, value] : one.members()) {
-            if (name == "type") e.type = value.str();
-            else if (name == "owner") e.owner = int(value.integer());
-            else if (name == "x") e.x = float(value.toDouble());
-            else if (name == "z") e.z = float(value.toDouble());
-            else e.extra.set(name, value);
-        }
-        map.data.entities.push_back(std::move(e));
-    }
-    map.touched();
 }
 
 // Tells the windows what a step changed.
@@ -301,14 +288,14 @@ Json around(Workspace& ws, const std::string& needs, Json& params, std::string& 
             params.set(name, Json::string(""));
         } else if (need.starts_with("file:")) file = engineFile(ws, need.substr(5));
         else if (need.starts_with("names:")) out.set(need, namesIn(ws, need.substr(6)));
-        else if (need == "map.size") out.set(need, Json::parse("[" + std::to_string(ws.map.data.w) + "," + std::to_string(ws.map.data.h) + "]"));
-        else if (need == "map.world") out.set(need, Json::fromBool(ws.map.data.worldSpace));
         else if (need == "map.relief") out.set(need, mapRelief(ws.map.data));
         else if (need == "stamp") out.set(need, newLightStamp());
         else if (need == "map.entities") out.set(need, mapEntities(ws));
-        else if (need.starts_with("map.")) out.set(need, ws.map.data.extra[need.substr(4)]);
-        else if (!open || need == "simulation" || need == "window") continue;
+        else if (need.starts_with("map.")) out.set(need, mapNeed(ws, need.substr(4)));
+        else if (!open || need == "simulation" || need == "window" || need == "link") continue;
         else if (need.starts_with("text:")) out.set(need, projectAnswer(ws, "texts", Json::parse("[" + Json::string(need.substr(5)).dump(-1) + "]"))->items()[0]);
+        else if (need == "manifest") out.set(need, ws.project.manifest);
+        else if (need == "original") out.set(need, Json::string(ws.project.manifest.dump()));
         else if (need == "unsaved") out.set(need, Json::fromBool(ws.project.manifestDirty));
         else if (need == "game.types") out.set(need, balanceTypes(ws));
         else if (need == "game.armorTypes") out.set(need, balanceArmorTypes(ws));
@@ -331,8 +318,7 @@ Json make(Workspace& ws, const Json& step, const Json& params) {
     else if (step.has("save")) save(ws, step, nullptr);
     if (step.has("publish")) publishProjectTexts(ws, step["publish"], step.getStr("lock"), step["still"]);
     if (step.has("remove")) removeProjectFile(ws, step.getStr("remove"));
-    if (step.has("map")) changeMap(ws, step);
-    if (step.has("things")) changeThings(ws.map, step["things"]);
+    if (step.has("map") || step.has("things")) changeMap(ws, step);
     if (step.has("log")) ws.log("mcp", step.getStr("log"));
     Json out = step["result"];
     if (step.has("file")) out.set("text", Json::string(engineFile(ws, step.getStr("file"))));
@@ -365,7 +351,7 @@ void registerFledgeOps(Workspace& ws, const char* group) {
             tell(ws, step);
             return out;
         };
-        Workspace::Op made{std::move(op.name), withSimNames(std::move(op.about)), Json::parse(op.schema), run, op.needs == "window"};
+        Workspace::Op made{std::move(op.name), withSimNames(std::move(op.about)), Json::parse(op.schema), run, op.needs == "window", op.needs == "link"};
         if (op.needs.starts_with("simulation")) registerNativeSimulationCheck(ws, std::move(made));
         else ws.registerOp(std::move(made));
     }

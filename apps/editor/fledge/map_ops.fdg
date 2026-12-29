@@ -1,0 +1,632 @@
+// The open map for agents and Studio: what it is, its size, painting of cells, levels, heights, resource fields and regions, its named areas,
+// and any other value by its path. The map itself is with the host, apps/editor/core/MapOps.cpp.
+use amounts
+use document_paths as paths
+use game_data as data
+use ops
+use planet_ops
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", "map."+what, with)
+
+fn _object(names: [str], items: [data.Node]) -> data.Node {
+	let out = data.new_object()
+	for i in 0..len(names) { data.put(out, names[i], items[i]) }
+	return out
+}
+
+fn _whole(x: data.Node) -> int = int(min(max(ops.whole_of(x, 0), long(-1000000000)), long(1000000000)))
+
+fn _at(list: data.Node, i: int) -> data.Node = list.kind==data.LIST&&i<len(list.items) ? list.items[i] : data.nothing()
+
+fn _numbers(list: [int]) -> data.Node {
+	let out = data.new_list()
+	for x in list { push(out.items, data.number_of(x)) }
+	return out
+}
+
+// Tells the windows about a change of these cells, or of the whole map for none.
+fn _changed(step: data.Node, area: [int], note: str) -> data.Node {
+	data.put(step, "kind", data.text_of("map"))
+	if len(area)>0 { data.put(step, "cells", _numbers(area)) }
+	return ops.noted(step, note)
+}
+
+fn _is_no_game(a: ops.Ask) -> bool = data.text_in(a.around, "dir", "")==""
+
+fn _need_game(a: ops.Ask) -> ! { if _is_no_game(a) { fail("no game is open: call open_game first") } }
+
+// ---- brushes
+
+struct Shape { area: [int], circle: [int] } // the cells around it, both sides with it; [x, y, radius] or nothing for a rectangle
+
+fn shape(a: ops.Ask) -> Shape! {
+	let circle = data.member(a.params, "circle")
+	if ops.has_param(a, "circle") {
+		let x = _whole(_at(circle, 0))
+		let y = _whole(_at(circle, 1))
+		let r = _at(circle, 2).kind==data.NUMBER ? _whole(_at(circle, 2)) : 1
+		return Shape { area: [x-r, y-r, x+r, y+r], circle: [x, y, r] }
+	}
+	let rect = data.member(a.params, "rect")
+	if !ops.has_param(a, "rect") { fail("expected \"rect\": [x0,y0,x1,y1] or \"circle\": [cx,cy,r]") }
+	let at = map([0, 1, 2, 3], i => _whole(_at(rect, i)))
+	return Shape { area: [min(at[0], at[2]), min(at[1], at[3]), max(at[0], at[2]), max(at[1], at[3])], circle: [] }
+}
+
+fn _brush(s: Shape, layer: str, value: data.Node) -> data.Node {
+	let round = len(s.circle)>0
+	return _object(["layer", round ? "circle" : "rect", "value"], [data.text_of(layer), _numbers(round ? s.circle : s.area), value])
+}
+
+fn _place(s: Shape) -> str = $"({s.area[0]},{s.area[1]})–({s.area[2]},{s.area[3]})"
+
+const _KINDS = "ground . water ~ blocked # cliff # nobuild , shallow = ramp / rock R road + "
+
+// The letter of the map for a kind of cell. The rules of a game may have more of them ("diggable"); map_validate checks those.
+fn letter_of(kind: str) -> str! {
+	let names = split(_KINDS, " ")
+	for i in 0..len(names)/2 { if kind!=""&&names[2*i]==kind { return names[2*i+1] } }
+	if len(kind)==1&&kind[0]>' '&&kind[0]<127&&!(kind[0]>='0'&&kind[0]<='9') { return kind }
+	fail("unknown terrain kind '"+kind+"' (ground, water, blocked, nobuild, shallow, ramp, rock, road, or a map character from rules 'diggable')")
+}
+
+fn _paint(a: ops.Ask) -> data.Node! {
+	if ops.has_param(a, "body") { return planet_ops.paint(a)? }
+	let kind = ops.text_param(a, "kind", "")
+	let letter = letter_of(kind)?
+	let s = shape(a)?
+	if len(ops.answers(a))==0 { return _ask("brush", _brush(s, "cells", data.text_of(letter))) }
+	return _changed(ops.result(ops.done("Рельеф «"+kind+"» в "+_place(s))), s.area, "Рельеф: "+kind)
+}
+
+fn _level(a: ops.Ask) -> data.Node! {
+	let s = shape(a)?
+	let level = _whole(data.member(a.params, "level"))
+	if len(ops.answers(a))==0 { return _ask("brush", _brush(s, "levels", data.number_of(level))) }
+	return _changed(ops.result(ops.done($"Плато уровня {level} в "+_place(s))), s.area, $"Уровень {level}")
+}
+
+fn _height(a: ops.Ask) -> data.Node! {
+	let s = shape(a)?
+	let round = len(s.circle)>0 ? s : Shape { area: s.area, circle: [0, 0, 0] }
+	if len(ops.answers(a))==0 { return _ask("brush", _brush(round, "heights", ops.whole_node(ops.whole_param(a, "delta", 4)))) }
+	return _changed(ops.result(ops.done("Высота изменена")), s.area, "Высота")
+}
+
+fn _field(a: ops.Ask) -> data.Node! {
+	let s = shape(a)?
+	let id = ops.text_param(a, "resource", "")
+	if len(ops.answers(a))==0 {
+		let brush = _brush(s, "fields", ops.whole_node(ops.whole_param(a, "amount", 9)))
+		data.put(brush, "resource", data.text_of(id))
+		return _ask("brush", brush)
+	}
+	return _changed(ops.result(ops.done("Поле ресурса "+id)), s.area, "Поле "+id)
+}
+
+// ---- regions
+
+fn _region_paint(a: ops.Ask) -> data.Node! {
+	let s = shape(a)?
+	let given = ops.text_param(a, "letter", ".")
+	let letter = given=="" ? "." : given[..1]
+	let name = ops.text_param(a, "name", "")
+	if len(ops.answers(a))==0 {
+		let brush = _brush(s, "regions", data.text_of(letter))
+		if ops.has_param(a, "name")&&letter!="." { data.put(brush, "name", data.text_of(name)) }
+		return _ask("brush", brush)
+	}
+	return _changed(ops.result(ops.done("Регион "+letter+(ops.has_param(a, "name") ? " «"+name+"»" : ""))), s.area, "Регион "+letter)
+}
+
+fn _region_letter(a: ops.Ask) -> str! {
+	if data.member(a.around, "map.kind").text!="flat" { fail("Regions require a flat map") }
+	let letter = ops.text_param(a, "letter", "")
+	if len(letter)!=1||letter[0]<'A'||letter[0]>'Z' { fail("Choose a region letter from A to Z") }
+	return letter
+}
+
+const _WIDEST = 96 // letters in a row of the picture of a region
+
+fn _region_list(a: ops.Ask) -> data.Node! {
+	let letter = _region_letter(a)?
+	let size = data.member(a.around, "map.size").items
+	let w = int(size[0].text)
+	let h = int(size[1].text)
+	let found = ops.answer(a)??data.nothing()
+	if found.kind==data.NOTHING { return _ask("regions", data.nothing()) }
+	let cells = data.bytes_of(data.text_in(found, "cells", ""))
+	if len(cells)!=w*h { fail("Region grid is unavailable") }
+	let stride = max(1, (max(w, h)+_WIDEST-1)/_WIDEST)
+	let wide = (w+stride-1)/stride
+	let picture: [u8] = []
+	for _ in 0..wide*((h+stride-1)/stride) { push(picture, '.') }
+	let counts: [int] = []
+	for _ in 0..26 { push(counts, 0) }
+	for y in 0..h {
+		for x in 0..w {
+			let c = int(cells[y*w+x])
+			if c>='A'&&c<='Z' { counts[c-'A'] += 1 }
+			if c==letter[0] { picture[y/stride*wide+x/stride] = '#' }
+		}
+	}
+	let names = data.member(found, "names")
+	let list = data.new_list()
+	for i in 0..26 {
+		let one = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"[i..i+1]
+		push(list.items, _object(["letter", "name", "cells"], [data.text_of(one), data.text_of(data.text_in(names, one, "")), data.number_of(counts[i])]))
+	}
+	let rows = data.new_list()
+	for y in 0..len(picture)/wide { push(rows.items, data.text_of(str(picture[y*wide..(y+1)*wide]))) }
+	return ops.result(_object(["ok", "regions", "coverage", "stride", "width", "height"], [
+		ops.truth(true), list, rows, data.number_of(stride), size[0], size[1],
+	]))
+}
+
+fn _fine() -> data.Node = _object(["ok"], [ops.truth(true)])
+
+fn _region_name(a: ops.Ask) -> data.Node! {
+	let letter = _region_letter(a)?
+	if data.member(a.params, "name").kind!=data.TEXT { fail("Expected a region display name") }
+	let name = ops.text_param(a, "name", "")
+	if len(name)>256 { fail("Region name exceeds 256 bytes") }
+	if let changed = ops.answer(a) { return changed.text=="true" ? _changed(ops.result(_fine()), [], "Region name: "+letter) : ops.result(_fine()) }
+	return _ask("region", data.member(_object(["with"], [ops.words([letter, name])]), "with"))
+}
+
+// ---- areas
+
+fn _is_reference(row: data.Node, name: str) -> bool = data.text_in(row, "area", "")==name
+
+fn _is_in_rules(a: ops.Ask, name: str) -> bool {
+	for trigger in data.member(a.around, "rules.triggers").items {
+		if _is_reference(data.member(trigger, "event"), name) { return true }
+		for key in ["conditions", "actions"] {
+			for row in data.member(trigger, key).items { if _is_reference(row, name) { return true } }
+		}
+	}
+	for hazard in data.member(a.around, "rules.hazards").items { if _is_reference(hazard, name) { return true } }
+	return false
+}
+
+fn _with(at: data.Node, name: str, value: data.Node) -> data.Node = paths.merged(at, _object([name], [value]))
+
+fn _list_of(items: [data.Node]) -> data.Node = data.Node { kind: data.LIST, text: "", names: [], items: items }
+
+fn _renamed_row(row: data.Node, from, to: str) -> data.Node = _is_reference(row, from) ? _with(row, "area", data.text_of(to)) : row
+
+fn _renamed_trigger(trigger: data.Node, from, to: str) -> data.Node {
+	var out = trigger
+	if data.has_name(trigger, "event") { out = _with(out, "event", _renamed_row(data.member(trigger, "event"), from, to)) }
+	for key in ["conditions", "actions"] {
+		let rows = data.member(trigger, key)
+		if rows.kind==data.LIST { out = _with(out, key, _list_of(map(rows.items, x => _renamed_row(x, from, to)))) }
+	}
+	return out
+}
+
+fn _renamed_wave(wave: data.Node, from, to: str) -> data.Node {
+	let route = data.member(wave, "route")
+	if route.kind!=data.LIST { return wave }
+	return _with(wave, "route", _list_of(map(route.items, x => x.kind==data.TEXT&&x.text==from ? data.text_of(to) : x)))
+}
+
+fn _is_positive(x: data.Node) -> bool = f64(x.text)>0.0
+
+fn _is_rect(rect: data.Node) -> bool {
+	if rect.kind!=data.LIST||len(rect.items)!=4 { return false }
+	for x in rect.items { if x.kind!=data.NUMBER { return false } }
+	return _is_positive(rect.items[2])&&_is_positive(rect.items[3])
+}
+
+fn _area(a: ops.Ask) -> data.Node! {
+	let action = ops.text_param(a, "action", "")
+	let name = ops.text_param(a, "name", "")
+	let next = ops.text_param(a, "newName", name)
+	if action!="create"&&action!="edit"&&action!="remove" { fail("Unknown area action") }
+	if data.member(a.around, "map.kind").text=="scene"||name==""||next=="" { fail("Expected a named map area") }
+	let given = data.member(a.around, "map.areas")
+	let areas = given.kind==data.NOTHING ? data.new_object() : given
+	if areas.kind!=data.OBJECT { fail("The map areas block must be an object") }
+	if action=="create"&&data.has_name(areas, name) { fail("Area already exists") }
+	if action!="create"&&!data.has_name(areas, name) { fail("Unknown area") }
+	if name!=next&&data.has_name(areas, next) { fail("Area name already exists") }
+	let rect = data.member(a.params, "rect")
+	if action!="remove"&&!_is_rect(rect) { fail("Use four coordinates and a positive width and height") }
+	if action=="edit"&&next==name&&data.write(data.member(areas, name))==data.write(rect) { return ops.result(_fine()) }
+	let triggers = data.member(a.around, "map.triggers")
+	let waves = data.member(a.around, "map.waves")
+	let keys: [str] = ["areas"]
+	let values = data.new_list()
+	push(values.items, data.nothing())
+	if action!="create"&&(action=="remove"||name!=next) {
+		if _is_in_rules(a, name) { fail("Project rules reference this area. Update the rules first.") }
+		let marked = [_list_of(map(triggers.items, x => _renamed_trigger(x, name, ""))), _list_of(map(waves.items, x => _renamed_wave(x, name, "")))]
+		for i in 0..2 {
+			let now = i==0 ? triggers : waves
+			if now.kind!=data.LIST||data.write(marked[i])==data.write(now) { continue }
+			if action=="remove" { fail("Remove this area's trigger or wave references first") }
+			push(keys, i==0 ? "triggers" : "waves")
+			push(values.items, i==0 ? _list_of(map(now.items, x => _renamed_trigger(x, name, next))) : _list_of(map(now.items, x => _renamed_wave(x, name, next))))
+		}
+	}
+	let rest = action=="remove"||name!=next ? data.without(areas, name) : areas
+	values.items[0] = action=="remove" ? rest : paths.with_value(rest, [paths.Step { name: next, at: -1 }], rect)?
+	return ops.map_parts(keys, values, "Map area: "+name, _fine())
+}
+
+// ---- the whole map
+
+fn _size_text(size: data.Node) -> str = _at(size, 0).text+"x"+_at(size, 1).text
+
+fn _all(size: data.Node) -> [int] = [0, 0, _whole(_at(size, 0))-1, _whole(_at(size, 1))-1]
+
+fn _member(x: data.Node, name: str) -> data.Node = data.member(x, name)
+
+fn _new(a: ops.Ask) -> data.Node! {
+	if let made = ops.answer(a) { return _changed(ops.result(ops.done("Новая карта "+_size_text(made))), _all(made), "Новая карта") }
+	let with = _object(["size"], [_numbers([int(ops.whole_param(a, "width", 64)), int(ops.whole_param(a, "height", 48))])])
+	if ops.has_param(a, "name") { data.put(with, "name", data.text_of(ops.text_param(a, "name", ""))) }
+	return _ask("new", with)
+}
+
+fn _resize(a: ops.Ask) -> data.Node! {
+	if let made = ops.answer(a) { return _changed(ops.result(ops.done("Размер карты "+_size_text(_member(made, "size")))), _all(_member(made, "size")), "Размер карты") }
+	return _ask("shape", _object(["resize"], [_numbers([int(ops.whole_param(a, "width", 0)), int(ops.whole_param(a, "height", 0))])]))
+}
+
+fn _heightfield(a: ops.Ask) -> data.Node! {
+	if let made = ops.answer(a) {
+		let on = _member(made, "corners").text=="true"
+		return _changed(ops.result(ops.done(on ? "Рельеф (высоты углов) включён" : "Рельеф удалён")), _all(_member(made, "size")), "Рельеф")
+	}
+	let given = data.member(a.params, "enabled")
+	return _ask("shape", _object(["corners"], [ops.truth(given.kind!=data.TRUTH||given.text=="true")]))
+}
+
+fn _mirror(a: ops.Ask) -> data.Node! {
+	let mode = ops.text_param(a, "mode", "")
+	if let made = ops.answer(a) { return _changed(ops.result(ops.done("Карта отражена ("+mode+")")), _all(_member(made, "size")), "Симметрия") }
+	return _ask("shape", _object(["mirror"], [data.text_of(mode)]))
+}
+
+fn _history(a: ops.Ask, step, note, done: str) -> data.Node {
+	if len(ops.answers(a))==0 { return _ask("shape", _object(["history"], [data.text_of(step)])) }
+	return _changed(ops.result(ops.done(done)), [], note)
+}
+
+fn _undo(a: ops.Ask) -> data.Node! = _history(a, "undo", "Отмена", "Отменено")
+
+fn _redo(a: ops.Ask) -> data.Node! = _history(a, "redo", "Повтор", "Повторено")
+
+fn _ascii(a: ops.Ask) -> data.Node! {
+	if let text = ops.answer(a) { return ops.result(_object(["text"], [text])) }
+	return _ask("letters", data.number_of(int(ops.whole_param(a, "maxWidth", 128))))
+}
+
+fn _check(a: ops.Ask) -> data.Node! {
+	if let list = ops.answer(a) {
+		var fine = true
+		for x in list.items { if _member(x, "error").text=="true" { fine = false } }
+		return ops.result(_object(["issues", "ok"], [list, ops.truth(fine)]))
+	}
+	return _ask("check", data.nothing())
+}
+
+// ---- files
+
+fn _list(a: ops.Ask) -> data.Node! {
+	_need_game(a)?
+	if let found = ops.answer(a) {
+		let names: [str] = []
+		for x in found.items { if ends_with(x.text, ".json")&&x.text!=".json" { push(names, "maps/"+x.text) } }
+		sort(names)
+		return ops.result(_object(["files", "inGame", "open"], [ops.words(names), data.member(a.around, "manifest.maps"), data.member(a.around, "map.file")]))
+	}
+	return _ask("files", data.nothing())
+}
+
+fn _open(a: ops.Ask) -> data.Node! {
+	_need_game(a)?
+	if let made = ops.answer(a) {
+		let name = data.text_in(made, "file", "")
+		return _changed(ops.result(ops.done("Открыта карта "+name)), _all(_member(made, "size")), "Открыта карта "+name)
+	}
+	return _ask("open", data.text_of(ops.text_param(a, "file", "")))
+}
+
+fn _save(a: ops.Ask) -> data.Node! {
+	_need_game(a)?
+	let got = ops.answers(a)
+	if len(got)==0 {
+		let file = ops.has_param(a, "file") ? ops.text_param(a, "file", "") : data.text_in(a.around, "map.path", "")
+		if file=="" { fail("map has no file yet: pass \"file\", e.g. maps/new.json") }
+		return _ask("save", data.text_of(file))
+	}
+	if len(got)>1&&data.has_name(got[1], "error") { fail("Map saved, but manifest update failed: "+data.text_in(got[1], "error", "")) }
+	let file = data.text_in(got[0], "file", "")
+	let done = ops.result(ops.done("Сохранена карта "+file))
+	if len(got)>1||!ops.flag_param(a, "addToGame") { return done }
+	let now = data.member(a.around, "manifest.maps")
+	let list = data.new_list()
+	if now.kind==data.LIST {
+		for x in now.items {
+			if data.text_in(x, "file", "")==file { return done }
+			push(list.items, x)
+		}
+	}
+	push(list.items, _object(["file", "title"], [data.text_of(file), data.text_of(ops.text_param(a, "title", data.text_in(got[0], "name", "")))]))
+	return ops.hand_over("ask", "operation", ops.setting("maps", list))
+}
+
+// ---- what is in it
+
+fn _sixteenths(x: data.Node) -> data.Node = data.Node { kind: data.NUMBER, text: amounts.short(f64(x.text)/16.0, 2), names: [], items: [] }
+
+const _INLINE = 66049 // corners of the largest map that has them in its JSON
+
+fn _storage(count: data.Node, file: str) -> data.Node = data.text_of(_whole(count)>_INLINE ? "file "+file : "inline")
+
+fn _info(a: ops.Ask) -> data.Node! {
+	let found = ops.answer(a)??data.nothing()
+	if found.kind==data.NOTHING { return _ask("facts", data.nothing()) }
+	let out = data.new_object()
+	for key in ["name", "file", "width", "height", "dirty", "players", "entities", "roads"] { data.put(out, key, _member(found, key)) }
+	let corners = _member(found, "corners")
+	let heights = _object(["corners"], [ops.truth(corners.kind==data.LIST)])
+	if corners.kind==data.LIST {
+		data.put(heights, "min", _sixteenths(corners.items[0]))
+		data.put(heights, "max", _sixteenths(corners.items[1]))
+		data.put(heights, "storage", _storage(corners.items[2], data.text_in(found, "cornersFile", "")))
+	}
+	data.put(heights, "model", _member(found, "model"))
+	data.put(out, "heightfield", heights)
+	data.put(out, "extraBlocks", _member(found, "extraBlocks"))
+	let bodies = _member(found, "bodies")
+	if len(bodies.items)>0 {
+		let world = _object(["bodies"], [_list_of(map(bodies.items, x => _body(x)))])
+		data.put(out, "world", ops.with_all(world, _member(found, "world")))
+	}
+	return ops.result(out)
+}
+
+fn _body(found: data.Node) -> data.Node {
+	let out = _object(["id"], [_member(found, "id")])
+	let meta = _member(found, "meta")
+	for key in ["kind", "radius", "orbit", "orbitAltitude", "seaLevel", "generate"] { if data.has_name(meta, key) { data.put(out, key, _member(meta, key)) } }
+	let side = _member(found, "faceSize")
+	data.put(out, "faceSize", side)
+	if side.text=="0" { return out }
+	let corners = _member(found, "corners")
+	data.put(out, "cells", ops.whole_node(6*ops.whole_of(side, 0)*ops.whole_of(side, 0)))
+	data.put(out, "heightMin", _sixteenths(corners.items[0]))
+	data.put(out, "heightMax", _sixteenths(corners.items[1]))
+	data.put(out, "cornersStorage", _storage(corners.items[2], data.text_in(found, "cornersFile", "")))
+	data.put(out, "entities", _member(found, "entities"))
+	return out
+}
+
+// One value of the map by its path. The host gives the member that has it, or without a path all but the grids.
+fn _get(a: ops.Ask) -> data.Node! {
+	let path = ops.has_param(a, "path") ? paths.steps(ops.text_param(a, "path", "")) : []
+	if len(path)>0&&path[0].at>=0 { fail("path not found") }
+	let found = ops.answer(a)??data.new_list()
+	if found.kind==data.LIST&&len(ops.answers(a))==0 {
+		let grids = len(path)>0||ops.has_param(a, "path")||ops.flag_param(a, "includeTerrain")
+		return _ask("document", _object(["member", "grids"], [data.text_of(len(path)>0 ? path[0].name : ""), ops.truth(grids)]))
+	}
+	if let value = paths.found(found, path) { return ops.result(_object(["value"], [value])) }
+	fail("path not found")
+}
+
+fn _set(a: ops.Ask) -> data.Node! {
+	let path = ops.text_param(a, "path", "")
+	let steps = paths.steps(path)
+	let value = data.member(a.params, "value")
+	let got = ops.answers(a)
+	if len(got)==0&&len(steps)>0 {
+		if steps[0].at>=0 { fail("the map is no list") }
+		return _ask("document", _object(["member", "grids"], [data.text_of(steps[0].name), ops.truth(true)]))
+	}
+	if len(got)==0||(len(got)==1&&len(steps)>0) {
+		let whole = len(steps)==0
+		let next = whole ? value : data.member(paths.with_value(got[0], steps, value)?, steps[0].name)
+		return _ask("put", _object(["member", "value"], [data.text_of(whole ? "" : steps[0].name), next]))
+	}
+	return _changed(ops.result(ops.done("Карта: "+path)), [], "Карта: "+path)
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "map_list",
+			about: "Maps of the open game (files in maps/ and entries of game.json).",
+			schema: @"{""properties"":{}}",
+			needs: "manifest.maps map.file",
+			run: _list,
+		},
+		ops.Op {
+			name: "map_open",
+			about: "Open a map file of the game (path relative to the game folder, e.g. 'maps/valley.json').",
+			schema: @"{""properties"":{""file"":{""type"":""string""}},""required"":[""file""]}",
+			needs: "",
+			run: _open,
+		},
+		ops.Op {
+			name: "map_new",
+			about: "Start a new empty map (not saved until map_save).",
+			schema: @"{""properties"":{""width"":{""type"":""integer""},""height"":{""type"":""integer""},"+
+				@"""name"":{""type"":""string""}},""required"":[""width"",""height""]}",
+			needs: "",
+			run: _new,
+		},
+		ops.Op {
+			name: "map_save",
+			about: "Save the open map (to its file, or to 'file' relative to the game folder). 'addToGame': also list it in "+
+				"game.json.",
+			schema: @"{""properties"":{""file"":{""type"":""string""},""addToGame"":{""type"":""boolean""},"+
+				@"""title"":{""type"":""string""}}}",
+			needs: "manifest.maps map.path",
+			run: _save,
+		},
+		ops.Op {
+			name: "map_info",
+			about: "Size, players, object counts and extra blocks (areas, waves, triggers, victory) of the open map.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _info,
+		},
+		ops.Op {
+			name: "map_ascii",
+			about: "Text picture of the open map (terrain, levels, fields, objects) — the fastest way to 'see' a map.",
+			schema: @"{""properties"":{""maxWidth"":{""type"":""integer""}}}",
+			needs: "",
+			run: _ascii,
+		},
+		ops.Op {
+			name: "map_get",
+			about: "Read the open map as JSON (or a part by path: 'players[0]', 'waves', 'triggers', 'areas', 'victory').",
+			schema: @"{""properties"":{""path"":{""type"":""string""},""includeTerrain"":{""type"":""boolean""}}}",
+			needs: "",
+			run: _get,
+		},
+		ops.Op {
+			name: "map_set",
+			about: "Set any value of the map JSON by path (players, waves, triggers, areas, victory, roadsOnly, name...). For "+
+				"terrain and objects prefer the dedicated tools.",
+			schema: @"{""properties"":{""path"":{""type"":""string""},""value"":{}},""required"":[""path"",""value""]}",
+			needs: "",
+			run: _set,
+		},
+		ops.Op {
+			name: "map_resize",
+			about: "Resize the map (keeps the top-left part).",
+			schema: @"{""properties"":{""width"":{""type"":""integer""},""height"":{""type"":""integer""}},""required"":[""width"","+
+				@"""height""]}",
+			needs: "",
+			run: _resize,
+		},
+		ops.Op {
+			name: "map_heightfield",
+			about: "Add a flat heightfield (corner heights, all 0) to the open map, or remove it ('enabled': false). Sculpting is "+
+				"done with the terrain tools; the simulation uses the heights when rules terrain.model is 'heightfield'.",
+			schema: @"{""properties"":{""enabled"":{""type"":""boolean""}},""required"":[""enabled""]}",
+			needs: "",
+			run: _heightfield,
+		},
+		ops.Op {
+			name: "map_mirror",
+			about: "Make the map symmetric: copy the left half to the right ('horizontal') or rotate it 180° ('point'); owners 1 "+
+				"and 2 swap.",
+			schema: @"{""properties"":{""mode"":{""type"":""string"",""enum"":[""horizontal"",""point""]}},""required"":[""mode""]}",
+			needs: "",
+			run: _mirror,
+		},
+		ops.Op {
+			name: "terrain_paint",
+			about: "Paint terrain kind on a rect or circle: ground, water, blocked, nobuild, shallow, ramp, rock. Planets: pass "+
+				"body + face + x, y (or dir) + radius (cells) to paint the cells of a cube-sphere body.",
+			schema: @"{""properties"":{""kind"":{""type"":""string""},""rect"":{""type"":""array"",""items"":{""type"":""number""},"+
+				@"""description"":""[x0, y0, x1, y1] inclusive cells""},""circle"":{""type"":""array"","+
+				@"""items"":{""type"":""number""},""description"":""[cx, cy, radius] in cells""},""body"":{""type"":""string""},"+
+				@"""face"":{""type"":""integer""},""x"":{""type"":""number""},""y"":{""type"":""number""},"+
+				@"""radius"":{""type"":""number""},""dir"":{""type"":""array"",""items"":{""type"":""number""}}}}",
+			needs: "",
+			run: _paint,
+		},
+		ops.Op {
+			name: "terrain_level",
+			about: "Set cliff level (0..9) on a rect or circle. Units change level only over 'ramp' cells; higher ground gives the "+
+				"bonuses defined in rules.heights.",
+			schema: @"{""properties"":{""level"":{""type"":""integer""},""rect"":{""type"":""array"",""items"":{""type"":""number""},"+
+				@"""description"":""[x0, y0, x1, y1] inclusive cells""},""circle"":{""type"":""array"","+
+				@"""items"":{""type"":""number""},""description"":""[cx, cy, radius] in cells""}},""required"":[""level""]}",
+			needs: "",
+			run: _level,
+		},
+		ops.Op {
+			name: "terrain_height",
+			about: "Raise (delta > 0) or lower the visual height smoothly in a circle (cosmetic; gameplay uses levels).",
+			schema: @"{""properties"":{""circle"":{""type"":""array"",""items"":{""type"":""number""}},"+
+				@"""delta"":{""type"":""integer""}},""required"":[""circle"",""delta""]}",
+			needs: "",
+			run: _height,
+		},
+		ops.Op {
+			name: "resource_paint",
+			about: "Paint a field of a resource to gather, such as ore, on a rect or circle of the open map: 'amount' is its density 1..9, 0 erases. "+
+				"Values of the grid fields of the rules are painted with field_paint.",
+			schema: @"{""properties"":{""resource"":{""type"":""string""},""amount"":{""type"":""integer""},"+
+				@"""rect"":{""type"":""array"",""items"":{""type"":""number""},""description"":""[x0, y0, x1, y1] inclusive cells""},"+
+				@"""circle"":{""type"":""array"",""items"":{""type"":""number""},""description"":""[cx, cy, radius] in cells""}},""required"":[""resource""]}",
+			needs: "",
+			run: _field,
+		},
+		ops.Op {
+			name: "map_area",
+			about: "Create, edit or remove a named map rectangle [x,z,width,height]. Renaming updates map triggers and wave routes.",
+			schema: @"{""properties"":{""action"":{""enum"":[""create"",""edit"",""remove""]},""name"":{""type"":""string""},"+
+				@"""newName"":{""type"":""string""},""rect"":{""type"":""array"",""items"":{""type"":""number""},""minItems"":4,"+
+				@"""maxItems"":4}},""required"":[""action"",""name""]}",
+			needs: "map.kind map.areas map.triggers map.waves rules.triggers rules.hazards",
+			run: _area,
+		},
+		ops.Op {
+			name: "region_list",
+			about: "List region names and exact cell counts, with a bounded coverage map for the selected letter.",
+			schema: @"{""properties"":{""letter"":{""type"":""string""}},""required"":[""letter""]}",
+			needs: "map.kind map.size",
+			run: _region_list,
+		},
+		ops.Op {
+			name: "region_name",
+			about: "Set the display name for a region. An empty name clears the label and keeps painted cells.",
+			schema: @"{""properties"":{""letter"":{""type"":""string""},""name"":{""type"":""string""}},""required"":[""letter"","+
+				@"""name""]}",
+			needs: "map.kind",
+			run: _region_name,
+		},
+		ops.Op {
+			name: "region_paint",
+			about: "Paint a region (Northgard-style territory) with a letter (A-Z, '.' erases); optional display name.",
+			schema: @"{""properties"":{""letter"":{""type"":""string""},""name"":{""type"":""string""},""rect"":{""type"":""array"","+
+				@"""items"":{""type"":""number""},""description"":""[x0, y0, x1, y1] inclusive cells""},"+
+				@"""circle"":{""type"":""array"",""items"":{""type"":""number""},""description"":""[cx, cy, radius] in cells""}},"+
+				@"""required"":[""letter""]}",
+			needs: "",
+			run: _region_paint,
+		},
+		ops.Op {
+			name: "map_validate",
+			about: "Check the open map against the rules and the real game loader. Returns errors and warnings.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _check,
+		},
+		ops.Op {
+			name: "undo",
+			about: "Undo the last map edit.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _undo,
+		},
+		ops.Op {
+			name: "redo",
+			about: "Redo the last undone map edit.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _redo,
+		},
+	]
+}
+
+test "letters of cells" {
+	assert letter_of("water")?=="~"
+	assert letter_of("R")?=="R"
+	assert letter_of("g")?=="g"
+}
+
+test "a new name of an area goes into its waves" {
+	let wave = data.parse("{\"route\":[\"a\",\"b\",[1,2]],\"at\":3}")?
+	assert data.write(_renamed_wave(wave, "a", "c"))=="{\"route\":[\"c\",\"b\",[1,2]],\"at\":3}"
+}

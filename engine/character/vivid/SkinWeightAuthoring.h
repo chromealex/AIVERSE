@@ -2,6 +2,7 @@
 // Edits refer to model-global vertex IDs and *named* joints, never transient
 // palette slots. The arithmetic is Fledge: engine/fledge/skin_weights.fdg. Validate all owning primitive palettes before publication.
 #pragma once
+#include "EditHistory.h"
 #include "engine/render/Model.h"
 #include "engine/data/Json.h"
 #include <cmath>
@@ -29,9 +30,7 @@ public:
         std::size_t primitivesValidated=0;
     };
     bool set(std::uint32_t vertex,std::string joint,float weight) {
-        if(strokeStart_ || joint.empty()||joint.size()>128 ||
-           joint.find_first_of("\n\r")!=std::string::npos ||
-           !std::isfinite(weight)||weight<0||weight>1 ||
+        if(strokeStart_ || !valid(joint,weight) ||
            (edits_.size()>=65536 && !edits_.count(vertex)))
             return false;
         auto next=edits_;
@@ -47,24 +46,10 @@ public:
         return true;
     }
     void clear() {if(!strokeStart_ && !edits_.empty())publish({});}
-    bool canUndo() const noexcept {return !undo_.empty();}
-    bool canRedo() const noexcept {return !redo_.empty();}
-    bool undo() {
-        if(strokeStart_ || undo_.empty())return false;
-        if(redo_.size()==kHistory)redo_.erase(redo_.begin());
-        redo_.push_back(std::move(edits_));
-        edits_=std::move(undo_.back());
-        undo_.pop_back();
-        return true;
-    }
-    bool redo() {
-        if(strokeStart_ || redo_.empty())return false;
-        if(undo_.size()==kHistory)undo_.erase(undo_.begin());
-        undo_.push_back(std::move(edits_));
-        edits_=std::move(redo_.back());
-        redo_.pop_back();
-        return true;
-    }
+    bool canUndo() const noexcept {return history_.canUndo();}
+    bool canRedo() const noexcept {return history_.canRedo();}
+    bool undo() {return !strokeStart_ && history_.undo(edits_);}
+    bool redo() {return !strokeStart_ && history_.redo(edits_);}
     const std::map<std::uint32_t,Edit>& edits() const noexcept {return edits_;}
     // Clone any authored edit when seam splitting duplicates a model-global
     // vertex. This is only a candidate-side derivative; source authoring IDs
@@ -84,8 +69,7 @@ public:
             copy.vertex=clone.target;
             next.edits_.emplace(clone.target,std::move(copy));
         }
-        next.undo_.clear();
-        next.redo_.clear();
+        next.history_.clear();
         return next;
     }
     // A drag gesture is one reversible history operation, regardless of
@@ -104,9 +88,7 @@ public:
         if(!commit) {
             edits_=std::move(*strokeStart_);
         }else if(changed) {
-            if(undo_.size()==kHistory)undo_.erase(undo_.begin());
-            undo_.push_back(std::move(*strokeStart_));
-            redo_.clear();
+            history_.push(std::move(*strokeStart_));
         }
         strokeStart_.reset();
         strokeChanged_=false;
@@ -137,46 +119,9 @@ public:
                float target,float radius,float strength,bool mirrorX=false,
                bool recordHistory=true);
 
-    Json toJson() const {
-        Json root=Json::object();
-        root.set("version",Json::number(std::int64_t(1)));
-        Json entries=Json::array();
-        for(const auto& [id,edit]:edits_) {
-            Json item=Json::object();
-            item.set("vertex",Json::number(std::int64_t(id)));
-            item.set("joint",Json::string(edit.joint));
-            item.set("weight",Json::number(double(edit.weight),9));
-            entries.push(std::move(item));
-        }
-        root.set("edits",std::move(entries));
-        return root;
-    }
-    static SkinWeightAuthoring fromJson(const Json& root) {
-        if(!root.isObject()||root["version"].integer(-1)!=1 ||
-           !root["edits"].isArray()||root["edits"].size()>65536)
-            throw std::invalid_argument("VIVID skin weights: invalid authoring schema");
-        SkinWeightAuthoring authoring;
-        for(const auto& e:root["edits"].items()) {
-            if(!e.isObject()||!e["vertex"].isNumber()||
-               !e["joint"].isString()||!e["weight"].isNumber())
-                throw std::invalid_argument("VIVID skin weights: malformed edit");
-            const auto id=e["vertex"].integer(-1);
-            if(id<0||id>std::numeric_limits<std::uint32_t>::max() ||
-               authoring.edits_.count(std::uint32_t(id)))
-                throw std::invalid_argument("VIVID skin weights: invalid or repeated edit");
-            const auto joint=e["joint"].str();
-            const float weight=float(e["weight"].toDouble());
-            if(joint.empty()||joint.size()>128 ||
-               joint.find_first_of("\n\r")!=std::string::npos ||
-               !std::isfinite(weight)||weight<0||weight>1)
-                throw std::invalid_argument("VIVID skin weights: invalid joint/weight");
-            // Import builds a single immutable snapshot, not 65k undo
-            // records or quadratic copies of the entire edit map.
-            authoring.edits_.emplace(std::uint32_t(id),
-                Edit{std::uint32_t(id),joint,weight});
-        }
-        return authoring;
-    }
+    // Both in HumanEdits.cpp; an import has no steps back.
+    Json toJson() const;
+    static SkinWeightAuthoring fromJson(const Json& root);
 
     // Requires pre-upload private Model. Multi-node and multi-primitive
     // ownership is legal ONLY when all references to an edited vertex
@@ -185,15 +130,13 @@ public:
     // All writes are delayed until every edit is independently validated.
     Result apply(render::Model& model) const;
 private:
+    static bool valid(const std::string& joint,float weight);
     void publish(std::map<std::uint32_t,Edit> next) {
-        if(undo_.size()==kHistory)undo_.erase(undo_.begin());
-        undo_.push_back(std::move(edits_));
+        history_.push(std::move(edits_));
         edits_=std::move(next);
-        redo_.clear();
     }
-    static constexpr std::size_t kHistory=32;
     std::map<std::uint32_t,Edit> edits_;
-    std::vector<std::map<std::uint32_t,Edit>> undo_,redo_;
+    EditHistory<std::map<std::uint32_t,Edit>> history_;
     std::optional<std::map<std::uint32_t,Edit>> strokeStart_;
     bool strokeChanged_=false;
 };
