@@ -96,6 +96,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | SYNAPSE: the kernels of neural networks | `neural.fdg` | `NeuralOps.h`, `NeuralQuant.h` |
 | SYNAPSE: ONNX files and plans | `neural_model.fdg`, `neural_onnx.fdg`, `neural_plan.fdg` | `OnnxReader.cpp`, the planner of `NeuralSession.cpp` |
 | SYNAPSE: pictures for image networks, files of training examples | `neural_picture.fdg`, `neural_examples.fdg` | `NeuralImage.cpp`, `NeuralDataset.cpp` |
+| Models from documents: parts, joints, meshes, materials, bakes, fur, clips, report; the inspector | `document_*.fdg`, `model_shape.fdg`, `model_build.fdg`, `model_paint.fdg`, `model_scene.fdg`, `model_inspect.fdg` | `Document.cpp`, `Parts.cpp`, `Generators.cpp`, `Joints.cpp`, `MeshOps.cpp`, `TextureBake.cpp`, `Inspector.cpp` of `libraries/modeling` |
 | Streets: the net of roads, curved roads, drivers, ways on foot | `traffic.fdg` | `mechanics/Traffic.h` |
 
 What is left of these files holds the memory of a field and calls the functions. Their `io` layouts did not change, so saved
@@ -250,6 +251,7 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | Models: a picture as a model, views and likeness | 937 ms | 932 ms |
 | Models: 600 random volumes, cables, letters, logos and outlines | 1.8 s | 2.2 s: tune the volumes |
 | Models: all documents of `examples/modeling` | 8 to 14 s | 7.0 s |
+| Models: 4000 whole documents with their files, pictures and the inspector | 19.8 s | 13 to 17 s |
 
 The temperature of one cell costs a call (0.06 us), so code that reads many takes `HeatField::temperatures()` once.
 
@@ -306,6 +308,7 @@ The owner decided on 2026-12-29 to move the rest first and to tune afterwards, b
 
 ## Differences
 
+- Baked textures: a ray that meets an edge of two triangles at the same distance may take the other triangle than the C++ took. One texel in 4000 random documents.
 - A rule file with several faults may be refused for another of them than before. With one fault the text is the same.
 - In a file of LIQUA a number with an exponent, one that is too large and a fault of a flood come back as the text of an error with its place (`liqua.volumes[0]: ...`);
   before, some of them came out as an exception.

@@ -233,6 +233,14 @@ fn material(name: str) -> Material {
 		eye: none, mix: none, scatter: none }
 }
 
+// Another one with the same values, to be changed.
+fn twin(m: Material) -> Material {
+	return Material { name: m.name, colour: m.colour, metal: m.metal, rough: m.rough, glow: m.glow, glow_strength: m.glow_strength, team: m.team, alpha: m.alpha, cutoff: m.cutoff, both_sides: m.both_sides, unlit: m.unlit,
+		shadow: m.shadow, vertex_colours: m.vertex_colours, picture: m.picture, normals: m.normals, glow_picture: m.glow_picture, metal_picture: m.metal_picture, occlusion_picture: m.occlusion_picture,
+		team_picture: m.team_picture, uv_at: m.uv_at, uv_size: m.uv_size, uv_turn: m.uv_turn, bumps: m.bumps, occlusion: m.occlusion, shadow_spread: m.shadow_spread, through: m.through, eye: m.eye, mix: m.mix,
+		scatter: m.scatter }
+}
+
 // The part of what came after `first_index` and `first_vertex`.
 fn part_from(d: Draft, first_index, first_vertex, material: int) -> DraftPart {
 	return DraftPart { first_index: first_index, indices: len(d.indices)-first_index, first_vertex: first_vertex, vertices: len(d.vertices)-first_vertex,

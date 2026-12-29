@@ -4,6 +4,7 @@
 #include "engine/core/Hash.h"
 #include <nemilib/modeling/Fur.h>
 #include <nemilib/modeling/Generators.h>
+#include <nemilib/modeling/Inspector.h>
 #include <nemilib/modeling/ImageMatch.h>
 #include <nemilib/modeling/Joints.h>
 #include <nemilib/modeling/JointSweep.h>
@@ -945,6 +946,101 @@ void edits() {
     }
 }
 
+const char* const whole[] = {
+    // skins, weights, bones, clips
+    R"({"version":1,"materials":[{"id":"skin","color":[0.8,0.5,0.4],"metallic":0.1,"roughness":0.6,"thinTransmission":0.2,"subsurface":"skin"},{"id":"glass","color":[0.2,0.3,0.9,0.4],"emissive":[0.1,2,0],"doubleSided":true,"subsurface":{"mode":"thin","strength":0.7,"color":[1,0.2,0.1]}}],
+"nodes":[{"id":"hip","translation":[0,1,0],"rotation":[0,0,0.1,1]},{"id":"knee","parent":"hip","translation":[0,-0.5,0.1],"rotation":[0.2,0,0,2],"scale":[1,1.2,1]},{"id":"foot","parent":"knee","translation":[0,-0.5,0]},
+{"id":"leg","translation":[0,0.5,0],"scale":[1,2,1.5],"material":"skin","skin":"bones","geometry":{"kind":"mesh","vertices":[[0,0,0],[0.3,0,0],[0,1,0],[0.2,0.4,0.3]],"indices":[0,1,2,0,2,3,1,3,2,0,3,1]},"weights":[[[0,1]],[[0,0.3],[1,0.7]],[[2,1],[0,1],[1,1]],[[0,0.1],[1,0.2],[2,0.3]]]},
+{"id":"shoe","parent":"foot","material":"glass","skin":"bones","bindJoint":"foot","geometry":{"kind":"box","size":[0.2,0.1,0.4]}},{"id":"sock","skin":"bones","geometry":{"kind":"cylinder","segments":7}},{"id":"hat","parent":"hip","geometry":{"kind":"sphere","rings":5,"segments":6}}],
+"skins":[{"id":"bones","joints":["hip","knee","foot"]}],
+"clips":[{"id":"Walk","channels":[{"node":"hip","times":[0,0.5,1],"values":[[0,0,0,1],[0.3,0,0,2],[0,0.1,0,1]]},{"node":"knee","path":"translation","interpolation":"step","times":[0.2,0.7],"values":[[0,-0.5,0],[0,-0.4,0.2]]},
+{"node":"foot","path":"scale","interpolation":"cubic","times":[0,1.5],"values":[[0,0,0],[1,1,1],[0,1,0],[0,0,0],[1,2,1],[0,0,0]]},{"node":"hip","path":"translation","times":[0.1],"values":[[0,1,0]]}]},
+{"id":"Turn","channels":[{"node":"hat","interpolation":"cubic","times":[0,1],"values":[[0,0,0,0],[0,0,0.2,3],[0,0.4,0,0],[0.1,0,0,0],[0,0.5,0,1],[0,0,0,0]]}]}],
+"inspector":{"planes":[{"normal":[0,1,0.2],"offset":0.7,"speed":0.3}],"marks":[{"kind":"line","anchors":[{"node":"leg","face":1,"weights":[0.2,0.3,0.5]},{"node":"hat","face":3,"weights":[1,0,0]}]},{"kind":"surface","anchors":[{"node":"hat","face":2,"weights":[0.5,0.5,0]},{"node":"hat","face":40,"weights":[0,0.5,0.5]}]}]}})",
+    // meshes out of others, simpler levels, colours
+    R"({"version":1,"materials":[{"id":"steel","color":[0.5,0.5,0.6],"metallic":1},{"id":"paint"}],"lod":{"levels":[{"ratio":0.6,"maxPixels":300},{"error":0.05},{"ratio":0.2,"error":0.1,"maxPixels":40}]},
+"nodes":[{"id":"block","construction":true,"geometry":{"kind":"box","size":[1,1,1]}},{"id":"hole","construction":true,"geometry":{"kind":"cylinder","radius":0.3,"height":2,"segments":9}},{"id":"ball","construction":true,"geometry":{"kind":"sphere","radius":0.6,"rings":6,"segments":8}},
+{"id":"cut","material":"steel","geometry":{"kind":"boolean","operation":"subtract","a":"block","b":"hole"}},{"id":"all","translation":[2,0,0],"geometry":{"kind":"boolean","operation":"intersect","operands":["block","ball","hole"],"modifiers":[{"kind":"weld"}]}},
+{"id":"copy","parent":"cut","translation":[0,2,0],"scale":[1,0.5,2],"material":"paint","geometry":{"kind":"ref","node":"cut","modifiers":[{"kind":"transform","scale":[2,1,1]}]}},{"id":"again","lod":false,"geometry":{"kind":"ref","node":"hole"}},
+{"id":"box","translation":[0,0,3],"geometry":{"kind":"box","size":[1,1,1]}},{"id":"coloured","material":"paint","geometry":{"kind":"mesh","vertices":[[0,0,0],[1,0,0],[0,1,0]],"indices":[0,1,2],"colors":[[1,0,0],[0,1,0],[0,0,1]]}},{"id":"empty","parent":"copy"}],
+"inspector":{"box":[[-0.4,-0.3,-0.2],[0.4,0.3,0.7]],"isolate":"cut","opacity":{"cut":0.5,"box":0.2},"hidden":["box"],"marks":[{"kind":"angle","anchors":[{"node":"cut","local":[1,0,0]},{"node":"box","local":[0,0,0]},{"node":"copy","local":[0,1,0]}]},
+{"kind":"diameter","text":"wide","anchors":[{"node":"cut","local":[0,0,0]},{"node":"all","local":[0,1,0]}]},{"kind":"region","anchors":[{"node":"cut","local":[1,0,0]},{"node":"cut","local":[0,0,0]},{"node":"cut","local":[0,1,0]},{"node":"empty","local":[0,1,0]}]},{"kind":"label","text":"x","anchors":[{"node":"empty","local":[1,2,3]}]},
+{"kind":"arrow","anchors":[{"node":"cut","local":[1,0,0]},{"node":"cut","local":[0,0,0]}]}]}})",
+    // baked textures
+    R"({"version":1,"materials":[{"id":"iron","color":[0.4,0.2,0.2],"metallic":0.8,"roughness":0.4}],"lod":{"levels":[{"ratio":0.5}]},
+"nodes":[{"id":"fine","construction":true,"translation":[0,0.02,0],"geometry":{"kind":"sphere","rings":12,"segments":16,"modifiers":[{"kind":"displace","amplitude":0.05,"seed":3}]}},
+{"id":"rough","material":"iron","geometry":{"kind":"sphere","rings":6,"segments":8},"bake":{"source":"fine","resolution":32,"aoSamples":6,"maps":["normal","occlusion","curvature"],"lods":true,"wear":"oldMetal","padding":2}},
+{"id":"own","translation":[2,0,0],"rotation":[0,0.3,0,1],"scale":[1,1.5,1],"geometry":{"kind":"bevelBox","size":[1,0.6,0.8]},"bake":{"resolution":24,"distance":0.03,"aoDistance":0.4,"aoSamples":3,"wear":{"preset":"dustyStone","seed":5,"noiseFrequency":7,"curvatureRadius":0.08,"edge":{"amount":0.9,"color":[1,0.5,0.1]},"dirt":{"amount":0.3,"roughness":0.7}}}},
+{"id":"plain","translation":[-2,0,0],"material":"iron","geometry":{"kind":"box"},"bake":{"resolution":16,"maps":["normal"],"padding":0}}]})",
+    // hair
+    R"({"version":1,"materials":[{"id":"skin","color":[0.5,0.4,0.3,1]},{"id":"dark","color":[0.1,0.1,0.1]}],
+"nodes":[{"id":"body","material":"skin","geometry":{"kind":"sphere","rings":8,"segments":10},"fur":{"size":64,"tufts":60,"length":0.1,"style":"natural","occlusion":0.4,"splitTips":true,"lockWidth":0.01,"exposure":0.3}},
+{"id":"head","parent":"body","translation":[0,1,0],"material":"skin","geometry":{"kind":"sphere","rings":6,"segments":8},"fur":{"size":64,"tufts":3,"style":"natural","occlusion":0.4,"exposure":0.3,"select":{"normal":[0,1,0],"angle":60}}},
+{"id":"tail","material":"dark","lod":false,"geometry":{"kind":"cylinder","segments":8},"fur":{"size":64,"columns":12,"rows":4,"seed":9,"density":0.5,"comb":-0.4,"variation":0.2,"relief":0,"tufts":40,"shadowDiffusion":0.2}},{"id":"nose","material":"dark","geometry":{"kind":"box","size":[0.1,0.1,0.1]}}]})"};
+
+// Something inside of one node, skin, clip or material becomes something else.
+Json bent(const Json& doc) {
+    if (!doc.isObject() || !doc["nodes"].size()) return doc;
+    const char* const list = any({"nodes", "nodes", "nodes", "nodes", "skins", "clips", "clips", "materials", "inspector", "lod"});
+    const Json from = doc[list];
+    if (!from.isArray() || !from.size()) return from.isNull() || from.isArray() ? bent(doc) : [&] { Json out = doc; out.set(list, spoiled(from)); return out; }();
+    Json out = doc, items = Json::array();
+    const size_t at = size_t(pick(0, int64_t(from.size()) - 1));
+    for (size_t i = 0; i < from.size(); ++i) {
+        if (i != at) { items.push(from[i]); continue; }
+        Json item = from[i];
+        if (!item.isObject() || item.members().empty()) return doc;
+        const auto& members = item.members();
+        const std::string key = members[size_t(pick(0, int64_t(members.size()) - 1))].first;
+        item.set(key, spoiled(item[key]));
+        items.push(item);
+    }
+    out.set(list, items);
+    return out;
+}
+
+// Whole documents, with the pieces of the models that a file does not show; good ones and spoiled ones.
+void builds() {
+    GeometryCache cache;
+    const auto one = [&](const Json& doc, const std::string& name) {
+        std::unique_ptr<Model> m;
+        attempt([&] {
+            auto b = build(doc, nullptr, once(2) ? &cache : nullptr);
+            add(b.report);
+            m = std::move(b.model);
+        });
+        note(name + " report");
+        if (!m) return;
+        attempt([&] { add(exportGlb(*m)); });
+        note(name + " file");
+        for (const auto& i : m->images) add(i.name), add(uint64_t(i.width)), add(uint64_t(i.repeat)), addBytes(i.rgba);
+        note(name + " pictures");
+        for (const auto& t : m->materials) add(t.name), add(t.baseColor), add(t.shadowDiffusion), add(t.thinTransmission), add(uint64_t(t.vertexColors)), add(uint64_t(t.alpha)), add(uint64_t(t.subsurface.mode)), add(t.subsurface.strength), add(t.subsurface.color);
+        note(name + " materials");
+        for (const auto& d : m->meshes) {
+            add(d.name);
+            for (const auto& p : d.primitives) add(uint64_t(p.firstVertex)), add(uint64_t(p.vertexCount)), add(uint64_t(p.firstIndex)), add(uint64_t(p.indexCount)), add(uint64_t(p.material)), addBytes(p.jointPalette);
+            for (const auto& l : d.lods) add(uint64_t(l.mesh)), add(l.maxPixels);
+        }
+        for (const auto& v : m->vertices) add(v.pos), add(v.nrm), add(v.tangent), addBytes(std::vector<uint8_t>{v.joints[0], v.joints[1], v.joints[2], v.joints[3], v.weights[0], v.weights[1], v.weights[2], v.weights[3]});
+        note(name + " meshes");
+        auto request = Json::object();
+        if (m->clips.size()) request.set("clip", Json::string(m->clips[0].name)), request.set("time", Json::number(part(0, 1), 4));
+        attempt([&] { add(inspectModel(*m, doc["inspector"], once(2) ? request : Json())); });
+        note(name + " inspected");
+    };
+    std::vector<Json> all;
+    for (const char* s : whole) all.push_back(Json::parse(s));
+    for (size_t i = 0; i < all.size(); ++i) for (int k = 0; k < 3; ++k) one(all[i], "whole " + std::to_string(i));
+    one(robotDocument(), "robot");
+    for (int turn = 0; turn < 4000; ++turn) {
+        const size_t i = size_t(turn % 4);
+        Json doc = once(20) ? spoiled(all[i]) : bent(all[i]);
+        if (once(4)) doc = bent(doc);
+        one(doc, "build " + std::to_string(turn));
+    }
+}
+
 struct Section {
     const char* name;
     void (*run)();
@@ -958,7 +1054,7 @@ int main(int argc, char** argv) {
     examples = argv[1];
     if (argc > 2) list = std::fopen(argv[2], "w"), std::setvbuf(list, nullptr, _IOLBF, 1 << 12);
     const Section sections[] = {
-        {"brushes", brushes, 0x0a35e3634c8e7ad0}, {"joints", joints, 0x7d4835c5d094156f}, {"bakes", bakes, 0x2aac65ee38e2621f}, {"elements", elements, 0x5d05cf53a3b15f8a}, {"shapes", shapes, 0x8d7f8e45e1830a07}, {"furs", furs, 0x3dca18f4ce76927c}, {"changes", changes, 0xeeef5753083804e0}, {"solids", solids, 0x782d1831b6d8258a}, {"pictures", pictures, 0x0809029d9e4dfec0}, {"edits", edits, 0x345d868351019ad6}, {"documents", documents, 0xb9c3fa7ce01e6c4b},
+        {"brushes", brushes, 0x0a35e3634c8e7ad0}, {"joints", joints, 0x7d4835c5d094156f}, {"bakes", bakes, 0x2aac65ee38e2621f}, {"elements", elements, 0x5d05cf53a3b15f8a}, {"shapes", shapes, 0x8d7f8e45e1830a07}, {"furs", furs, 0x3dca18f4ce76927c}, {"changes", changes, 0xeeef5753083804e0}, {"solids", solids, 0x782d1831b6d8258a}, {"pictures", pictures, 0x0809029d9e4dfec0}, {"edits", edits, 0x345d868351019ad6}, {"builds", builds, 0xace6ac0d7d430532}, {"documents", documents, 0xb9c3fa7ce01e6c4b},
     };
     int wrong = 0;
     const char* only = std::getenv("ONLY");
