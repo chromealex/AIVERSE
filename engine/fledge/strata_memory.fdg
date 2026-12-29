@@ -392,3 +392,97 @@ fn forget(g: gpu.Gpu, s: StrataMemory) {
 	s.buffer = 0
 	s.vertices = 0
 }
+
+// ---- what all models of a card have together
+
+// How much memory the indices of all scenes may take, and how much may be copied in a frame. One for each card, made by who makes its `Gpu`.
+struct StrataLimits {
+	most, bytes: long // `most` 0: no limit
+	leases: {long: long}
+	next: long
+	frame_most, frame_left, frame, frame_bytes: long
+}
+
+fn limits() -> StrataLimits = StrataLimits { most: 0, bytes: 0, leases: {}, next: 1, frame_most: 0, frame_left: 0, frame: 0, frame_bytes: 0 }
+
+// 0: what was said before. False: another scene lives by another limit, or there is more already.
+fn limit(l: StrataLimits, bytes: long) -> bool {
+	if bytes==0 { return true }
+	if l.most!=0&&l.most!=bytes&&len(l.leases)>0||bytes<l.bytes { return false }
+	l.most = bytes
+	return true
+}
+
+// Before the buffer is made. The number to give it back with, 0: there is no room.
+fn lease(l: StrataLimits, bytes: long) -> long {
+	if bytes<=0||bytes>ANY-l.bytes||l.most!=0&&bytes>l.most-l.bytes { return 0 }
+	let id = l.next
+	l.next += 1
+	l.leases[id] = bytes
+	l.bytes += bytes
+	return id
+}
+
+fn give_back(l: StrataLimits, id: long) {
+	if !has(l.leases, id) { return }
+	l.bytes -= l.leases[id]
+	remove(l.leases, id)
+	if len(l.leases)==0 { forget_limits(l) }
+}
+
+// The next scene starts without any, unless one still lives.
+fn forget_limits(l: StrataLimits) {
+	if len(l.leases)>0 { return }
+	l.most = 0
+	l.bytes = 0
+	l.frame_most = 0
+	l.frame_left = 0
+	l.frame = 0
+	l.frame_bytes = 0
+}
+
+fn limit_frame(l: StrataLimits, bytes: long) -> bool {
+	if bytes==0||l.frame_most==bytes { return true }
+	if l.frame_most!=0&&len(l.leases)>0 { return false }
+	l.frame_most = bytes
+	l.frame_left = bytes
+	l.frame = 0
+	l.frame_bytes = 0
+	return true
+}
+
+// What may still be copied in this frame of the card.
+fn allowed(l: StrataLimits, frame: long) -> long {
+	if l.frame_most==0 { return ANY }
+	if frame==0 { return 0 } // nobody knows when the card is done
+	if l.frame!=frame {
+		l.frame = frame
+		l.frame_left = l.frame_most
+		l.frame_bytes = 0
+	}
+	return l.frame_left
+}
+
+fn copied(l: StrataLimits, frame, bytes: long) {
+	if frame==0||bytes<=0||l.frame_most==0||l.frame!=frame { return }
+	let now = min(bytes, l.frame_left)
+	l.frame_left -= now
+	l.frame_bytes += now
+}
+
+test "scenes share the memory of a card" {
+	let l = limits()
+	assert limit(l, 100)&&allowed(l, 5)==ANY&&limit_frame(l, 10)
+	let a = lease(l, 60)
+	assert a!=0&&lease(l, 41)==0&&!limit(l, 200)&&limit(l, 100)&&!limit_frame(l, 20)
+	let b = lease(l, 40)
+	assert allowed(l, 0)==0&&allowed(l, 5)==10
+	copied(l, 5, 7)
+	copied(l, 6, 7)
+	assert allowed(l, 5)==3&&allowed(l, 6)==10
+	give_back(l, a)
+	give_back(l, a)
+	assert l.bytes==40&&l.most==100
+	give_back(l, b)
+	assert l.most==0&&l.frame_most==0&&lease(l, 1000)!=0
+}

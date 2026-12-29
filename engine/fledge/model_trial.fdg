@@ -86,7 +86,7 @@ fn _part(d: Dice, r: _Room, at: vec3, size: f32, material: int) -> drawn_model.P
 	let half = vec3(0.1+share(d)*size, 0.1+share(d)*size, 0.1+share(d)*size)
 	let n = 3*(1+below(d, 12))
 	let p = drawn_model.Part { first: u32(r.indices), count: chance(d, 3) ? u32(0) : u32(n), first_vertex: u32(r.vertices), vertices: u32(n), material: material,
-		joints: [], looks: [], low: at-half, high: at+half, shapes: 0, has_page: chance(d, 40), in_shadow_batch: false }
+		joints: [], looks: [], low: at-half, high: at+half, shapes: 0, has_page: chance(d, 40), in_shadow_batch: false, groups: drawn_model.no_groups() }
 	r.indices += n
 	r.vertices += n
 	return p
@@ -107,7 +107,7 @@ fn _mesh() -> drawn_model.Mesh {
 
 fn _none() -> drawn_model.Part {
 	return drawn_model.Part { first: 0, count: 0, first_vertex: 0, vertices: 0, material: 0, joints: [], looks: [], low: vec3(0.0), high: vec3(0.0),
-		shapes: 0, has_page: false, in_shadow_batch: false }
+		shapes: 0, has_page: false, in_shadow_batch: false, groups: drawn_model.no_groups() }
 }
 
 // `lively`: with joints, shapes, graphs and grains.

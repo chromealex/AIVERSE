@@ -1,0 +1,38 @@
+// The proof that the finest clusters of a model are exactly its triangles, made before it goes to the card. With it the pages of the sun's shadow may
+// draw single clusters (shadow_leaves.fdg), and a view may say that it shows the whole model (strata_views.fdg).
+use shadow_leaves
+use strata_model
+
+const _LEAVES = 16384 // of all parts
+const _WIDE = 15 // numbers of a vertex
+
+struct StrataProof {
+	leaves: {int: [shadow_leaves.ShadowLeaf]} // of the parts that passed, by their number in the model
+	coarse: bool // all parts passed, and the coarser clusters use only vertices of the model
+	change: u64 // the shape of the model that it was made from
+}
+
+fn prove(f: strata_model.From, s: strata_model.StrataModel, change: u64) -> StrataProof {
+	let o = StrataProof { leaves: {}, coarse: false, change }
+	var left = long(shadow_leaves.MOST_INDICES) // indices that may be looked at, for the finest clusters and again for the coarser ones
+	var budget = left
+	var leaves_left = _LEAVES
+	var coarse = 0
+	for i in 0..len(s.parts) {
+		let p = s.parts[i]
+		if !strata_model.fits(f, p.mesh, p.part) { continue }
+		let part = f.meshes[p.mesh].parts[p.part]
+		if long(part.indices)>left { continue }
+		left -= long(part.indices)
+		let own = f.indices[part.first_index..part.first_index+part.indices]
+		let leaves = shadow_leaves.build(p.nodes, p.numbers, p.roots, p.boxes, p.indices, own, f.vertices, _WIDE)
+		if len(leaves)==0||len(leaves)>leaves_left { continue }
+		leaves_left -= len(leaves)
+		let c = shadow_leaves.coarse(p.nodes, p.boxes, p.indices, own, f.vertices, _WIDE, budget)
+		budget = c.left
+		if c.good { coarse += 1 }
+		o.leaves[i] = leaves
+	}
+	o.coarse = len(s.parts)>0&&coarse==len(s.parts)&&len(o.leaves)==len(s.parts)
+	return o
+}
