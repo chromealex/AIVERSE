@@ -1,0 +1,440 @@
+// Saves of worlds that go on: what an operator may ask of them, by a call or by a job in the background, the pair of servers that keeps
+// one alive, and the two settings of the simulation that decide what is awake. The host opens a save with the library of worlds
+// (apps/editor/core/WorldPersistenceOps.cpp); identities and counters are decimal text, as JavaScript cannot hold them.
+use game_data as data
+use ops
+
+const _NO_PROJECT = "open a project first"
+const _LARGEST = "18446744073709551615" // of 64 bits without a sign
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", "worlds."+what, with)
+
+fn _with(key: str, value: data.Node) -> data.Node {
+	let out = data.new_object()
+	data.put(out, key, value)
+	return out
+}
+
+// ---- what a call says
+
+// A counter as short decimal text, `otherwise` where the call has none.
+fn _counter(of: data.Node, key, otherwise: str) -> str! {
+	if !data.has_name(of, key) { return otherwise }
+	let x = data.member(of, key)
+	if x.kind!=data.TEXT { fail($"{key} must be a decimal string") }
+	var at = 0
+	while at<len(x.text)-1&&x.text[at..at+1]=="0" { at += 1 }
+	let short = x.text[at..]
+	if short==""||!_only(short, "0123456789")||len(short)>len(_LARGEST)||(len(short)==len(_LARGEST)&&short>_LARGEST) { fail($"invalid {key}") }
+	return short
+}
+
+fn _only(s, letters: str) -> bool {
+	for i in 0..len(s) { if !contains(letters, s[i..i+1]) { return false } }
+	return true
+}
+
+fn _above(n, most: str) -> bool = len(n)>len(most)||(len(n)==len(most)&&n>most)
+
+// What is wrong with the name of a world, "" for nothing.
+fn _wrong_world(name: str) -> str {
+	if len(name)!=32 { return "world must be a 32-character lowercase hex UUID" }
+	if !_only(name, "0123456789abcdef") { return "invalid lowercase world UUID" }
+	return _only(name, "0") ? "zero world UUID" : ""
+}
+
+fn _world(of: data.Node, key: str) -> str! {
+	let name = data.text_in(of, key, "")
+	let wrong = _wrong_world(name)
+	if wrong!="" { fail(wrong) }
+	return name
+}
+
+// The work that a call asks for, with every number checked: what the host does with an open save.
+fn _plan(name: str, p: data.Node) -> data.Node! {
+	let out = _with("do", data.text_of(name))
+	if name=="list" { return out }
+	data.put(out, "world", data.text_of(_world(p, "world")?))
+	data.put(out, "seed", data.text_of(_counter(p, "seed", "1")?))
+	match name {
+		"page" => {
+			let limit = _counter(p, "limit", "100")?
+			data.put(out, "after", data.text_of(_counter(p, "after", "0")?))
+			data.put(out, "limit", data.text_of(_above(limit, "1000") ? "1000" : limit))
+			let first = data.member(p, "bootstrap")
+			data.put(out, "bootstrap", ops.truth(first.kind==data.TRUTH&&first.text=="true"))
+			data.put(out, "expectedRevision", data.text_of(_counter(p, "expectedRevision", "0")?))
+		}
+		"checkpoint" => { data.put(out, "retainRevisions", data.text_of(_counter(p, "retainRevisions", "65536")?)) }
+		"backups" => {
+			let deep = data.member(p, "verify")
+			data.put(out, "verify", ops.truth(deep.kind==data.TRUTH&&deep.text=="true"))
+		}
+		"retention_preview" => { _keep(out, p)? }
+		"retention_apply" => {
+			let expected = data.member(p, "expectedGenerations")
+			if expected.kind!=data.LIST||len(expected.items)>10000 { fail("explicit expectedGenerations required") }
+			let list = data.new_list()
+			for x in expected.items { push(list.items, data.text_of(_counter(_with("generation", x), "generation", "0")?)) }
+			data.put(out, "expectedGenerations", list)
+			_keep(out, p)?
+		}
+		"fork" => {
+			let to = _world(p, "newWorld")?
+			if to==data.text_in(p, "world", "") { fail("new world UUID must differ") }
+			let generation = _counter(p, "generation", "0")?
+			if generation=="0" { fail("generation required") }
+			data.put(out, "newWorld", data.text_of(to))
+			data.put(out, "generation", data.text_of(generation))
+		}
+		_ => {}
+	}
+	return out
+}
+
+fn _keep(out, p: data.Node) -> ! {
+	let keep = _counter(p, "keepPrevious", "2")?
+	if _above(keep, "10000") { fail("keepPrevious exceeds tool limit") }
+	data.put(out, "keepPrevious", data.text_of(keep))
+	data.put(out, "maxBytes", data.text_of(_counter(p, "maxBytes", "0")?))
+}
+
+// ---- the saves
+
+fn _list(found: data.Node) -> data.Node {
+	let names = map(filter(found.items, x => _wrong_world(x.text)==""), x => x.text)
+	sort(names)
+	return _with("worlds", ops.words(names))
+}
+
+fn _save(name: str, a: ops.Ask) -> data.Node! {
+	let got = ops.answers(a)
+	if len(got)>0 { return ops.result(name=="list" ? _list(got[0]) : got[0]) }
+	return _ask("work", _plan(name, a.params)?)
+}
+
+// ---- jobs: one at a time, kept until its result is released
+
+fn _start(a: ops.Ask) -> data.Node! {
+	if let id = ops.answer(a) { return ops.result(_with("id", id)) }
+	let name = ops.text_param(a, "operation", "")
+	let p = data.member(a.params, "params")
+	let known = starts_with(name, "world_save_")&&contains(" list create status page checkpoint backups retention_preview retention_apply fork ", " "+name[11..]+" ")
+	if !known||p.kind!=data.OBJECT { fail("unsupported world job operation") }
+	// A job with a wrong number starts and fails: who watches it finds the reason there.
+	let plan = match _plan(name[11..], p) {
+		ok(good) => good
+		err(why) => _with("wrong", data.text_of(why))
+	}
+	data.put(plan, "name", data.text_of(name))
+	return _ask("start", plan)
+}
+
+fn _job(a: ops.Ask, what: str) -> data.Node! {
+	let got = ops.answers(a)
+	if len(got)==0 { return _ask(what, data.text_of(_counter(a.params, "id", "0")?)) }
+	if what!="status" { return ops.result(_with(what=="cancel" ? "accepted" : "released", got[0])) }
+	let result = data.member(got[0], "result")
+	if data.text_in(got[0], "operation", "")=="world_save_list"&&result.kind==data.LIST { data.put(got[0], "result", _list(result)) }
+	return ops.result(got[0])
+}
+
+// ---- the pair of servers
+
+fn _pool(what: str, with: data.Node, a: ops.Ask) -> data.Node {
+	if let found = ops.answer(a) { return ops.result(found) }
+	data.put(with, "do", data.text_of(what))
+	return _ask("pool", with)
+}
+
+fn _pool_start(a: ops.Ask) -> data.Node! {
+	let tick = ops.whole_param(a, "minimumTick", long(-1))
+	let plan = _plan("status", a.params)?
+	if tick<long(0)||tick>long(4294967295)||!ops.has_param(a, "seed") { fail("expected verified world parameters") }
+	data.put(plan, "minimumTick", ops.whole_node(tick))
+	for key in ["primary", "standby"] { data.put(plan, key, ops.whole_node(ops.whole_param(a, key, long(0)))) }
+	return _pool("start", plan, a)
+}
+
+fn _pool_stop(a: ops.Ask) -> data.Node = _pool("stop", _with("id", data.text_of(ops.text_param(a, "id", ""))), a)
+
+fn _pool_restart(a: ops.Ask) -> data.Node! {
+	let port = ops.whole_param(a, "port", long(0))
+	if port<long(1024)||port>long(65534) { fail("invalid worker port") }
+	let with = _with("id", data.text_of(ops.text_param(a, "id", "")))
+	data.put(with, "port", ops.whole_node(port))
+	return _pool("restart", with, a)
+}
+
+// ---- settings of the simulation; who changes one says what they saw, and the simulation takes it at its next start
+
+struct WorldSetting {
+	name: str // of the reader at the host
+	key: str // in the rules
+	changed: str
+}
+
+fn _depth() -> WorldSetting = WorldSetting { name: "lod", key: "simulationLod", changed: "simulation LOD settings changed; reload before saving" }
+
+fn _parked() -> WorldSetting = WorldSetting { name: "residency", key: "regionOwnership", changed: "region residency settings changed; reload before saving" }
+
+fn _rules(a: ops.Ask, s: WorldSetting) -> data.Node = data.member(a.around, "rules."+s.key)
+
+fn _read(s: WorldSetting, saved: bool, value: data.Node) -> data.Node {
+	let with = _with("value", value)
+	if saved { data.put(with, "saved", ops.truth(true)) }
+	return _ask(s.name, with)
+}
+
+fn _shown(s: WorldSetting, config: data.Node, there: bool) -> data.Node {
+	let out = ops.with_all(data.new_object(), config)
+	data.put(out, s.name=="lod" ? "authored" : "ownership", ops.truth(there))
+	data.put(out, "requiresRestart", ops.truth(true))
+	return ops.result(out)
+}
+
+fn _setting(a: ops.Ask, s: WorldSetting) -> data.Node! {
+	ops.project(a, _NO_PROJECT)?
+	let saved = _rules(a, s)
+	if let config = ops.answer(a) { return _shown(s, config, saved.kind!=data.NOTHING) }
+	return _read(s, true, saved)
+}
+
+fn _valid_setting(a: ops.Ask, s: WorldSetting) -> data.Node! {
+	if let config = ops.answer(a) { return ops.result(config) }
+	let config = data.member(a.params, "config")
+	if config.kind!=data.OBJECT { fail("config object required") }
+	return _read(s, false, config)
+}
+
+// Without a policy the ownership of regions stays only where it was authored.
+fn _ownership(config: data.Node) -> data.Node {
+	let out = data.new_object()
+	if data.member(config, "enabled").text=="true" {
+		let block = data.new_object()
+		for key in ["radius", "maxTransitionsPerTick"] { data.put(block, key, data.member(config, key)) }
+		data.put(out, "residency", block)
+	}
+	return out
+}
+
+fn _set_setting(a: ops.Ask, s: WorldSetting) -> data.Node! {
+	ops.project(a, _NO_PROJECT)?
+	let got = ops.answers(a)
+	let config = data.member(a.params, "config")
+	let expected = data.member(a.params, "expected")
+	let saved = _rules(a, s)
+	if len(got)==0 { return _ask("free", data.nothing()) }
+	if config.kind!=data.OBJECT||expected.kind!=data.OBJECT { fail("config and expected objects required") }
+	match len(got) {
+		1 => { return _read(s, true, saved) }
+		2 => { return _read(s, false, expected) }
+		3 => {
+			if data.write(got[1])!=data.write(got[2]) { fail(s.changed) }
+			return _read(s, false, config)
+		}
+		_ => {}
+	}
+	let next = got[3]
+	let there = s.name=="lod"||saved.kind!=data.NOTHING||data.member(next, "enabled").text=="true"
+	if len(got)==4&&there {
+		let edit = _with("path", data.text_of(s.key))
+		data.put(edit, "value", s.name=="lod" ? next : _ownership(next))
+		let call = data.new_list()
+		push(call.items, data.text_of("rules_set"))
+		push(call.items, edit)
+		return ops.hand_over("ask", "operation", call)
+	}
+	if len(got)>4&&data.has_name(got[4], "error") { fail(data.text_in(got[4], "error", "")) }
+	return _shown(s, next, there)
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "world_simulation_lod_get",
+			about: "Inspect normalized shared simulation LOD settings; does not claim live adoption.",
+			schema: @"{""properties"":{},""additionalProperties"":false}",
+			needs: "rules.simulationLod",
+			run: a => _setting(a, _depth()),
+		},
+		ops.Op {
+			name: "world_simulation_lod_validate",
+			about: "Validate a simulation LOD configuration using the shared native parser; no mutation.",
+			schema: @"{""required"":[""config""],""properties"":{""config"":{""type"":""object""}},""additionalProperties"":false}",
+			needs: "",
+			run: a => _valid_setting(a, _depth()),
+		},
+		ops.Op {
+			name: "world_region_residency_get",
+			about: "Inspect the authored region residency policy (parking of loot and resting vehicles far from observers); does "+
+				"not claim live adoption.",
+			schema: @"{""properties"":{},""additionalProperties"":false}",
+			needs: "rules.regionOwnership",
+			run: a => _setting(a, _parked()),
+		},
+		ops.Op {
+			name: "world_region_residency_validate",
+			about: "Validate a region residency configuration {enabled,radius,maxTransitionsPerTick} with the shared native parser; "+
+				"no mutation.",
+			schema: @"{""required"":[""config""],""properties"":{""config"":{""type"":""object""}},""additionalProperties"":false}",
+			needs: "",
+			run: a => _valid_setting(a, _parked()),
+		},
+		ops.Op {
+			name: "world_save_pool_status",
+			about: "Inspect local authority pairs for this project and their last finalized ticks.",
+			schema: @"{""properties"":{},""additionalProperties"":false}",
+			needs: "",
+			run: a => _pool("status", data.new_object(), a),
+		},
+		ops.Op {
+			name: "world_save_pool_start",
+			about: "Start a supervised loopback owner and standby for an existing saved actor world.",
+			schema: @"{""required"":[""world"",""seed"",""minimumTick"",""primary"",""standby""],"+
+				@"""properties"":{""world"":{""type"":""string""},""seed"":{""type"":""string""},"+
+				@"""minimumTick"":{""type"":""integer"",""minimum"":0,""maximum"":4294967295},""primary"":{""type"":""integer"","+
+				@"""minimum"":1024,""maximum"":65534},""standby"":{""type"":""integer"",""minimum"":1024,""maximum"":65534}},"+
+				@"""additionalProperties"":false}",
+			needs: "",
+			run: _pool_start,
+		},
+		ops.Op {
+			name: "world_save_pool_stop",
+			about: "Stop both workers of a local authority pair without restarting.",
+			schema: @"{""required"":[""id""],""properties"":{""id"":{""type"":""string""}},""additionalProperties"":false}",
+			needs: "",
+			run: a => _pool_stop(a),
+		},
+		ops.Op {
+			name: "world_save_pool_restart",
+			about: "Restart the specified managed worker by its assigned UDP port.",
+			schema: @"{""required"":[""id"",""port""],""properties"":{""id"":{""type"":""string""},""port"":{""type"":""integer"","+
+				@"""minimum"":1024,""maximum"":65534}},""additionalProperties"":false}",
+			needs: "",
+			run: _pool_restart,
+		},
+		ops.Op {
+			name: "world_region_residency_set",
+			about: "Validate and save the region residency policy (enables region ownership). Requires a restarted simulation; "+
+				"changing rules can invalidate existing world saves.",
+			schema: @"{""required"":[""config"",""expected""],""properties"":{""config"":{""type"":""object""},"+
+				@"""expected"":{""type"":""object""}},""additionalProperties"":false}",
+			needs: "rules.regionOwnership",
+			run: a => _set_setting(a, _parked()),
+		},
+		ops.Op {
+			name: "world_simulation_lod_set",
+			about: "Validate and save authored simulation LOD policy. Requires a restarted compatible simulation; changing content "+
+				"can invalidate existing world saves.",
+			schema: @"{""required"":[""config"",""expected""],""properties"":{""config"":{""type"":""object""},"+
+				@"""expected"":{""type"":""object""}},""additionalProperties"":false}",
+			needs: "rules.simulationLod",
+			run: a => _set_setting(a, _depth()),
+		},
+		ops.Op {
+			name: "world_save_list",
+			about: "List private persistent world UUIDs under the saved project. No recovery claim.",
+			schema: @"{""properties"":{},""additionalProperties"":false}",
+			needs: "",
+			run: a=>_save("list",a),
+		},
+		ops.Op {
+			name: "world_save_create",
+			about: "Create a new private world from the saved project. Never overwrite existing saves.",
+			schema: @"{""required"":[""world""],""properties"":{""world"":{""type"":""string""},""seed"":{""type"":""string""}},"+
+				@"""additionalProperties"":false}",
+			needs: "",
+			run: a=>_save("create",a),
+		},
+		ops.Op {
+			name: "world_save_status",
+			about: "Recover offline under exclusive lock, report finalized tick, ledger, regions and authority handoff parameters.",
+			schema: @"{""required"":[""world""],""properties"":{""world"":{""type"":""string""},""seed"":{""type"":""string""}},"+
+				@"""additionalProperties"":false}",
+			needs: "",
+			run: a=>_save("status",a),
+		},
+		ops.Op {
+			name: "world_save_page",
+			about: "Read bounded stable ID bootstrap or revision delta; resetRequired means replace projection.",
+			schema: @"{""required"":[""world""],""properties"":{""world"":{""type"":""string""},""seed"":{""type"":""string""},"+
+				@"""after"":{""type"":""string""},""limit"":{""type"":""string""},""bootstrap"":{""type"":""boolean""},"+
+				@"""expectedRevision"":{""type"":""string""}},""additionalProperties"":false}",
+			needs: "",
+			run: a=>_save("page",a),
+		},
+		ops.Op {
+			name: "world_save_checkpoint",
+			about: "Rotate checkpoint of an offline verified world; optional retained revision window.",
+			schema: @"{""required"":[""world""],""properties"":{""world"":{""type"":""string""},""seed"":{""type"":""string""},"+
+				@"""retainRevisions"":{""type"":""string""}},""additionalProperties"":false}",
+			needs: "",
+			run: a=>_save("checkpoint",a),
+		},
+		ops.Op {
+			name: "world_save_backups",
+			about: "List backup metadata or explicitly verify full checkpoint/WAL recovery.",
+			schema: @"{""required"":[""world""],""properties"":{""world"":{""type"":""string""},""seed"":{""type"":""string""},"+
+				@"""verify"":{""type"":""boolean""}},""additionalProperties"":false}",
+			needs: "",
+			run: a=>_save("backups",a),
+		},
+		ops.Op {
+			name: "world_save_retention_preview",
+			about: "Plan deletion of recoverable old generations without deleting files.",
+			schema: @"{""required"":[""world""],""properties"":{""world"":{""type"":""string""},""seed"":{""type"":""string""},"+
+				@"""keepPrevious"":{""type"":""string""},""maxBytes"":{""type"":""string""}},""additionalProperties"":false}",
+			needs: "",
+			run: a=>_save("retention_preview",a),
+		},
+		ops.Op {
+			name: "world_save_retention_apply",
+			about: "Delete only the exact confirmed generation list from a verified retention preview; revalidate under lock.",
+			schema: @"{""required"":[""world"",""expectedGenerations""],""properties"":{""world"":{""type"":""string""},"+
+				@"""seed"":{""type"":""string""},""keepPrevious"":{""type"":""string""},""maxBytes"":{""type"":""string""},"+
+				@"""expectedGenerations"":{""type"":""array"",""items"":{""type"":""string""}}},""additionalProperties"":false}",
+			needs: "",
+			run: a=>_save("retention_apply",a),
+		},
+		ops.Op {
+			name: "world_save_fork",
+			about: "Restore a verified generation into an independent empty project world UUID. Source unchanged.",
+			schema: @"{""required"":[""world"",""generation"",""newWorld""],""properties"":{""world"":{""type"":""string""},"+
+				@"""seed"":{""type"":""string""},""generation"":{""type"":""string""},""newWorld"":{""type"":""string""}},"+
+				@"""additionalProperties"":false}",
+			needs: "",
+			run: a=>_save("fork",a),
+		},
+		ops.Op {
+			name: "world_job_start",
+			about: "Start one bounded background world operation using the saved project snapshot. Poll status then release "+
+				"terminal result.",
+			schema: @"{""required"":[""operation"",""params""],""properties"":{""operation"":{""type"":""string""},"+
+				@"""params"":{""type"":""object""}},""additionalProperties"":false}",
+			needs: "",
+			run: _start,
+		},
+		ops.Op {
+			name: "world_job_status",
+			about: "Poll actual background phase, recovery counters and terminal result. Omit id to discover the occupied slot.",
+			schema: @"{""properties"":{""id"":{""type"":""string""}},""additionalProperties"":false}",
+			needs: "",
+			run: a => _job(a, "status"),
+		},
+		ops.Op {
+			name: "world_job_cancel",
+			about: "Request cancellation only before the irreversible barrier.",
+			schema: @"{""required"":[""id""],""properties"":{""id"":{""type"":""string""}},""additionalProperties"":false}",
+			needs: "",
+			run: a => _job(a, "cancel"),
+		},
+		ops.Op {
+			name: "world_job_release",
+			about: "Release a terminal job result and free the single job slot.",
+			schema: @"{""required"":[""id""],""properties"":{""id"":{""type"":""string""}},""additionalProperties"":false}",
+			needs: "",
+			run: a => _job(a, "release"),
+		},
+	]
+}

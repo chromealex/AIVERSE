@@ -1639,7 +1639,7 @@ target_sources(nemi_fx PRIVATE engine/fx/SpectraBatchWorld.cpp)
 target_sources(nemi_fx PRIVATE engine/fx/SpectraFxFiles.cpp engine/fx/SpectraFxGpuParticles.cpp)
 # Genre-neutral pooled GPU emitter resource groups with shared CPU fallback.
 target_sources(nemi_fx PRIVATE engine/fx/fledge/CueScheduler.cpp engine/fx/fledge/GraphPool.cpp
-                                 engine/fx/fledge/GpuArena.cpp engine/fx/fledge/GpuEmitter.cpp)
+                                 engine/fx/fledge/GpuArena.cpp engine/fx/fledge/GpuEmitter.cpp engine/fx/fledge/HybridPlayback.cpp)
 target_sources(nemi_fx PRIVATE engine/fx/SpectraGpuCueBridge.cpp)
 target_link_libraries(nemi_fx PUBLIC nemi_engine nemi_shader_graph)
 # SpectraFX is the official public name; retain nemi_fx for existing clients.
@@ -9676,6 +9676,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_polaris_test tests/physics/polaris.cpp engine/core/Fixed.cpp)
     target_include_directories(nemi_polaris_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_polaris_test PRIVATE cxx_std_20)
+    target_link_libraries(nemi_polaris_test PRIVATE nemi_fledge)
     add_test(NAME polaris_pairs COMMAND nemi_polaris_test)
     set_tests_properties(polaris_pairs PROPERTIES LABELS "Gameplay;POLARIS")
     add_executable(nemi_spatium_gpu_contract tests/libraries/spatium_gpu_contract.cpp)

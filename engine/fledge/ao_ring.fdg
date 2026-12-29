@@ -1,0 +1,263 @@
+// Trees of boxes that the processor made, on the graphics card (engine/render/LumaWeaveHybridSdfBvhUpload.h, LumaWeaveHybridAoGeometryRing.h): one pair of
+// buffers is changed only where the tree changed, and three of them at most hold the versions that pictures still read.
+// CPU-ONLY: calls of the card. SIMD: exempt, a comparing of rows
+use ao_build as build
+use ao_scratch as scratch
+use gpu
+
+const _MOST: long = 4294967295
+const ROW = 12 // words of a node and of a triangle
+
+@c value struct TreeUpload {
+	nodes, triangles: u32
+	fence, lent, version: long // `lent`: the last submission of a picture that reads it
+	waits, used, valid, known: bool // `waits`: written in a submission that is not closed; `known`: it has a card
+}
+
+fn no_upload(version: long) -> TreeUpload = TreeUpload { nodes: 0, triangles: 0, fence: 0, lent: 0, version, waits: false, used: false, valid: false, known: false }
+
+fn _update(g: gpu.Gpu, buffer: int, old, new: [u32]) -> bool {
+	let rows = len(new)/ROW
+	var i = 0
+	while i<rows {
+		if _row_same(old, new, i) {
+			i += 1
+			continue
+		}
+		let from = i
+		i += 1
+		while i<rows&&!_row_same(old, new, i) { i += 1 }
+		if !gpu.update_storage_at(g, buffer, inside_words(new, long(from)*48), long(i-from)*48, long(from)*48) { return false }
+	}
+	return true
+}
+
+extern fn inside_words(a: [u32], bytes: long) -> ptr = "fdg_c_offset"
+
+fn _row_same(a, b: [u32], i: int) -> bool {
+	let from = i*ROW
+	for k in from..from+ROW {
+		if a[k]!=b[k] { return false }
+	}
+	return true
+}
+
+fn _reads(u: TreeUpload, done: long, now: long) -> bool = u.used&&(u.fence==0||u.fence>done)||u.lent!=0&&u.lent>min(done, now)
+
+// Puts a tree on the card. `old_nodes` and `old_triangles` are what is there; the caller keeps the new rows if this gives true.
+fn upload(g: gpu.Gpu, u: [TreeUpload], other: bool, old_nodes, old_triangles, nodes, triangles: [u32], most, done: long) -> bool {
+	let s = u[0]
+	if other||s.waits||_reads(s, done, gpu.done_fence(g))||!gpu.healthy(g)||!gpu.can(g, gpu.COMPUTE)||len(nodes)==0||len(triangles)==0 { return false }
+	let a = long(len(nodes))*4
+	let b = long(len(triangles))*4
+	if a>most||b>most-a { return false }
+	if !s.known {
+		u[0].known = true
+		u[0].waits = true
+		u[0].nodes = gpu.create_words(g, gpu.STORAGE, nodes, gpu.DYNAMIC, "SDF BVH nodes")
+		u[0].triangles = gpu.create_words(g, gpu.STORAGE, triangles, gpu.DYNAMIC, "SDF BVH triangles")
+		u[0].valid = u[0].nodes!=0&&u[0].triangles!=0
+		if u[0].valid { u[0].version += 1 }
+		return u[0].valid
+	}
+	if !s.valid||len(nodes)!=len(old_nodes)||len(triangles)!=len(old_triangles) { return false }
+	u[0].waits = true
+	if !_update(g, int(s.nodes), old_nodes, nodes)||!_update(g, int(s.triangles), old_triangles, triangles) {
+		u[0].valid = false
+		return false
+	}
+	u[0].version += 1
+	return true
+}
+
+// A picture of this submission reads version `wanted`. Whether the rows are known to be good is up to the caller.
+fn lend(g: gpu.Gpu, u: [TreeUpload], wanted: long) -> bool {
+	let s = u[0]
+	let fence = gpu.fence(g)
+	if !s.valid||s.waits||!s.used||s.fence==0||s.fence>fence||wanted==0||wanted!=s.version { return false }
+	if !gpu.healthy(g)||fence==0||fence<=gpu.done_fence(g)||fence<s.lent { return false }
+	u[0].lent = fence
+	return true
+}
+
+fn can_go(g: gpu.Gpu, u: TreeUpload, done: long) -> bool = !u.waits&&!_reads(u, done, u.known ? gpu.done_fence(g) : 0)
+
+fn drop(g: gpu.Gpu, u: [TreeUpload]) {
+	if u[0].known {
+		if u[0].nodes!=0 { gpu.destroy_buffer(g, int(u[0].nodes)) }
+		if u[0].triangles!=0 { gpu.destroy_buffer(g, int(u[0].triangles)) }
+	}
+	u[0] = no_upload(u[0].version)
+}
+
+// Versions of a scene for shadows in corners
+
+@c value struct AoRingSlot {
+	source, revision: u64
+	serial, bytes, fence: long
+	nodes, triangles: u32
+	x, y, z, error: f64
+	broken, ready: bool
+}
+
+@c value struct AoRingState {
+	serial: long
+	status: int
+	fill: bool // the chosen version has to be put on the card
+}
+
+// `good`: the scene and its tree are right and belong to this submission.
+@c value struct AoRingAsk {
+	source, revision: u64
+	most: long
+	nodes, triangles: u32
+	x, y, z, error: f64
+	good: bool
+}
+
+struct Ring {
+	g: gpu.Gpu
+	s: [AoRingState]
+	slots: [AoRingSlot]
+	uploads: [TreeUpload]
+}
+
+fn ring_bytes(o: Ring) -> long {
+	var n: long = 0
+	for s in o.slots { n += s.bytes }
+	return n
+}
+
+fn _clear(o: Ring, i: int) {
+	drop(o.g, [o.uploads[i]])
+	o.uploads[i] = no_upload(o.uploads[i].version)
+	o.slots[i] = AoRingSlot { source: 0, revision: 0, serial: 0, bytes: 0, fence: 0, nodes: 0, triangles: 0, x: 0.0, y: 0.0, z: 0.0, error: 0.0, broken: false, ready: false }
+}
+
+fn _release(o: Ring, i: int, done: long) -> bool {
+	if o.slots[i].broken||o.slots[i].fence>done||!can_go(o.g, o.uploads[i], done) { return false }
+	_clear(o, i)
+	return true
+}
+
+fn ring_trim(o: Ring, most, done: long) {
+	for i in 0..len(o.slots) {
+		if ring_bytes(o)>most&&o.slots[i].bytes!=0 { _release(o, i, done) }
+	}
+}
+
+fn ring_drop(o: Ring) {
+	for i in 0..len(o.slots) { _clear(o, i) }
+	o.s[0].status = scratch.IDLE
+}
+
+fn _refuse(o: Ring, status: int) -> int {
+	o.s[0].status = status
+	return -1
+}
+
+fn _same_tree(s: AoRingSlot, a: AoRingAsk) -> bool = !s.broken&&s.nodes==a.nodes&&s.triangles==a.triangles&&s.x==a.x&&s.y==a.y&&s.z==a.z&&s.error==a.error
+
+// Which version is that of the scene, or which one may become it; -1 for none, `status` says why.
+fn ring_choose(o: Ring, a: AoRingAsk) -> int {
+	o.s[0].status = scratch.INVALID
+	o.s[0].fill = false
+	let fence = gpu.fence(o.g)
+	let done = gpu.done_fence(o.g)
+	if !a.good||fence==0||fence<=done { return -1 }
+	let need = (long(a.nodes)+long(a.triangles))*48
+	if need>a.most { return _refuse(o, scratch.TOO_MUCH) }
+	let n = len(o.slots)
+	var at = -1
+	for i in 0..n {
+		let s = o.slots[i]
+		if s.ready&&s.source==a.source&&s.revision==a.revision {
+			if !_same_tree(s, a) { return -1 }
+			at = i
+			break
+		}
+	}
+	for i in 0..n {
+		if i!=at&&o.slots[i].bytes!=0&&ring_bytes(o)>a.most { _release(o, i, done) }
+	}
+	if at>=0 { return at }
+	// One of the same size is only changed where it differs.
+	for i in 0..n {
+		let s = o.slots[i]
+		if !s.broken&&s.ready&&s.fence<=done&&s.nodes==a.nodes&&s.triangles==a.triangles {
+			at = i
+			break
+		}
+	}
+	if at<0 {
+		for i in 0..n {
+			if !o.slots[i].broken&&o.slots[i].bytes==0 {
+				at = i
+				break
+			}
+		}
+	}
+	if at<0 {
+		for i in 0..n {
+			if !o.slots[i].broken&&o.slots[i].fence<=done&&_release(o, i, done) {
+				at = i
+				break
+			}
+		}
+	}
+	if at<0||!o.slots[at].ready&&o.slots[at].bytes!=0&&!_release(o, at, done) { return _refuse(o, scratch.IN_FLIGHT) }
+	for i in 0..n {
+		if i==at||o.slots[i].bytes==0 { continue }
+		let all = ring_bytes(o)
+		if all>a.most||need>a.most-(all-o.slots[at].bytes) { _release(o, i, done) }
+	}
+	let rest = ring_bytes(o)-o.slots[at].bytes
+	if rest>a.most||need>a.most-rest { return _refuse(o, scratch.TOO_MUCH) }
+	o.slots[at].bytes = need
+	o.slots[at].fence = fence
+	o.slots[at].ready = false
+	o.s[0].fill = true
+	return at
+}
+
+// After the rows were put on the card. `failed`: the card threw something.
+fn ring_filled(o: Ring, i: int, a: AoRingAsk, ok, failed: bool) -> bool {
+	let fence = o.slots[i].fence
+	submitted_at(o.uploads, i, fence)
+	if failed||!gpu.healthy(o.g)||gpu.fence(o.g)!=fence {
+		o.slots[i].broken = true
+		o.s[0].status = scratch.BROKEN
+		return false
+	}
+	if !ok {
+		o.s[0].status = scratch.FAILED
+		return false
+	}
+	o.s[0].serial += 1
+	o.slots[i] = AoRingSlot { source: a.source, revision: a.revision, serial: o.s[0].serial, bytes: o.slots[i].bytes, fence, nodes: a.nodes, triangles: a.triangles, x: a.x, y: a.y, z: a.z, error: a.error, broken: false, ready: true }
+	return true
+}
+
+fn submitted_at(u: [TreeUpload], i: int, fence: long) {
+	if !u[i].waits { return }
+	u[i].waits = false
+	u[i].used = true
+	u[i].fence = fence
+}
+
+// This submission reads version `i`.
+fn ring_use(o: Ring, i: int, most: long) -> bool {
+	if ring_bytes(o)>most {
+		o.s[0].status = scratch.TOO_MUCH
+		return false
+	}
+	o.slots[i].fence = max(o.slots[i].fence, gpu.fence(o.g))
+	return true
+}
+
+fn ring_can_go(o: Ring, done: long) -> bool {
+	for s in o.slots {
+		if s.broken||s.fence>done { return false }
+	}
+	return true
+}

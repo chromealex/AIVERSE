@@ -222,4 +222,14 @@ but for the order of refusals where a call has two mistakes. `tests/terraweave_c
 Studio's files, `StudioTerrainGeometryTests.cpp` (its charts are written as documents now) and the preview test were only checked for syntax.
 A dab is slower than before, see the table in `docs/fledge/apps.md`. Not run: Studio, a build of the whole.
 
-Next step: saves of worlds, collaboration on a map; materials after `fs.is_link` of Fledge. The document of a map (`MapDoc.cpp`) goes last: 110 files use it.
+## Stage 115: saves of worlds
+
+`world_save_ops.fdg` has the 23 operations on saves, their jobs, the pair of servers and the two settings of the simulation. It checks every number and
+name and makes a plan of them; `WorldPersistenceOps.cpp` opens the save with the library of worlds and does the plan, now or in a job. The jobs and the
+servers belong to the `Workspace` (`worldOperators`).
+
+Checked: 6,100 random calls, old server against new, with real saves, forks, checkpoints and jobs, and the files after them: the same but for the order
+of refusals. `tests/world/world_persistence_mcp_test.py` passes without its part on servers: `nemi_actor_server` is not built here.
+`tests/fledge/editor_ops.cpp` passes. `WorldOperatorJobs.h` (threads) and `AuthorityPools.h` (programs) are still C++. Not run: Studio, a build of the whole.
+
+Next step: project files, other operations of the editor; collaboration on a map after `engine/collab`; materials and journals after `fs.is_link` of Fledge. The document of a map (`MapDoc.cpp`) goes last: 110 files use it.
