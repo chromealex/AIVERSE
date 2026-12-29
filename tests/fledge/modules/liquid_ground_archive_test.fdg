@@ -1,0 +1,25 @@
+use archive
+use liquid_world as world
+use match_bytes
+use real
+
+test "a saved LIQUA terrain sample retains its exact metre value in float mode" {
+	let z = real.Float { v: 0.0 }
+	let setup = world.usual_setup(z)
+	setup.h = real.ratio(z, 1, 5)
+	let solver = world.solver(setup)
+	assert world.begin(solver)
+	let ground = array(8, real.ratio(z, -7, 10))
+	let at = [z, z, z, real.ratio(z, 1, 10)]
+	assert world.set_ground(solver, [2, 2, 2], at, ground)
+	let original = world.new_volume(solver)
+	let before = archive.writer()
+	world._io_volume(before, original, 5)
+	let input = archive.reader(before.data)
+	let loaded = world._io_volume(input, world.new_volume(world.solver(world.usual_setup(z))), 5)
+	assert input.ok&&archive.left(input)==0
+	let after = archive.writer()
+	world._io_volume(after, loaded, 5)
+	assert after.ok&&match_bytes.same(before.data, after.data)
+	assert loaded.v.solid.values[0]==solver.solid.values[0]
+}

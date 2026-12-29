@@ -342,14 +342,19 @@ test "a small match begins, a wrong one says why" {
 	if let _ = begin(_small("{\"size\":[12,12],\"terrain\":["+rows+"],"+players+",\"rules\":{\"types\":{}}}")) { assert false } else why { assert starts_with(why, "map rules.types: this block cannot be overridden") }
 }
 
-// The checksum is that of the C++ this comes from (engine/game/GameCore.cpp), which took the same map.
-test "a match with matter that melts, soft ground and nature" {
+// These maps and checksums are shared with tests/fledge/modules/match_setup_test.fdg.
+// Native references from tools/fledge/compare_match/old_match.cpp, seed 7, 20 Hz.
+fn _matter_fixture() -> Wish {
 	let heat = "{\"volumes\":[{\"at\":[9.5,0,10],\"size\":[1,1,4],\"cell\":0.5,\"ambient\":38,\"speed\":60,\"walls\":true,\"matter\":[{\"is\":\"water\",\"at\":[0,0,0],\"size\":[1,1,4],\"temperature\":4}],\"climate\":true}],\"sources\":[{\"at\":[1.5,0.8,3.5],\"radius\":3,\"temperature\":634,\"wind\":1}]}"
 	let ground = "{\"fields\":[{\"at\":[1,0,5],\"size\":[6,7],\"is\":\"mud\",\"depth\":0.4}],\"loads\":{\"tank\":{\"kind\":\"tracks\",\"mass\":22948}}}"
 	let physis = "{\"grid\":{\"originX\":0,\"originZ\":0,\"width\":13,\"height\":11,\"cellSizeMeters\":2,\"seed\":62},\"climate\":{\"baseTemperature\":-8,\"baseHumidity\":0.67},\"enableStorms\":true,\"storms\":[{\"id\":\"s\",\"kind\":\"Hurricane\",\"center\":[5,0,5],\"eyeRadiusMeters\":2,\"outerRadiusMeters\":12}],\"snowpack\":{\"topology\":\"plane\",\"snowfallMmPerHour\":60000},\"trackedFields\":true}"
 	let map_ = "{\"size\":[24,16],\"players\":[{\"name\":\"A\",\"team\":1},{\"name\":\"B\",\"team\":2}],\"terrain\":{\"rows\":["+join(array(16, "\"........................\""), ",")+"]},\"entities\":[{\"type\":\"walker\",\"player\":1,\"x\":7,\"y\":3},{\"type\":\"rock\",\"player\":1,\"x\":5,\"y\":13},{\"type\":\"rock\",\"player\":2,\"x\":1,\"y\":8}],\"heat\":"+heat+",\"ground\":"+ground+",\"physis\":"+physis+"}"
-	let m = begin(Wish { rules: "{\"victory\":{\"mode\":\"score\",\"seconds\":1000000,\"keyLoses\":false},\"types\":{\"walker\":{\"hp\":60,\"speed\":3,\"radius\":0.3},\"tank\":{\"hp\":200,\"speed\":2,\"radius\":0.6},\"rock\":{\"hp\":50,\"speed\":0}}}", map_, seed: 7, rate: 20, ways: -1, host: none, script: none, delay: 2, record: true, role: match_run.Role.Offline })?
-	assert unchecked(u64(match_run.checksum(m.run)))==433308118526272052
+	return Wish { rules: "{\"victory\":{\"mode\":\"score\",\"seconds\":1000000,\"keyLoses\":false},\"types\":{\"walker\":{\"hp\":60,\"speed\":3,\"radius\":0.3},\"tank\":{\"hp\":200,\"speed\":2,\"radius\":0.6},\"rock\":{\"hp\":50,\"speed\":0}}}", map_, seed: 7, rate: 20, ways: -1, host: none, script: none, delay: 2, record: true, role: match_run.Role.Offline }
+}
+
+test "a match with matter that melts, soft ground and nature" {
+	let m = begin(_matter_fixture())?
+	assert unchecked(u64(match_run.checksum(m.run)))==(num.FLOAT ? 16137395712086727853 : 433308118526272052)
 	let g = m.g
 	assert g.heat!=none&&g.soft_ground!=none&&g.nature!=none
 	for _ in 0..40 {
@@ -363,15 +368,18 @@ test "a match with matter that melts, soft ground and nature" {
 	assert pairs.the(g.nature).tick==40&&len(pairs.the(g.soft_ground).walkers.data)>0
 }
 
-// The checksums are those of the C++, as above.
-test "a match with a tank that floods, particles in a lake, lava and water on a grid" {
+fn _liquid_fixture() -> Wish {
 	let water = "{\"surfaces\":[{\"id\":1,\"kind\":\"lake\",\"shape\":\"disc\",\"radius\":4,\"center\":[9,0,9],\"surfaceY\":0.9,\"bottomY\":-1},{\"id\":2,\"kind\":\"pool\",\"shape\":\"box\",\"halfExtents\":[1,1],\"center\":[5,0,2],\"surfaceY\":0.2,\"bottomY\":-1}]}"
 	let liqua = "{\"volumes\":[{\"id\":\"tank\",\"box\":{\"lo\":[2,0,2],\"hi\":[2.8,0.8,2.8]},\"h\":0.2,\"fills\":[{\"lo\":[2,0,2],\"hi\":[2.8,0.4,2.8]}],\"flood\":{\"surfaceId\":2,\"gridCm\":40,\"originXcm\":180,\"originZcm\":180,\"cells\":[[0,0,0],[0,1,0],[1,0,0],[1,1,0]],\"ports\":[{\"kind\":\"inflow\",\"x\":1,\"z\":1,\"maxCmPerTick\":9,\"lipCm\":20}]}},{\"id\":\"near\",\"bounds\":\"open\",\"box\":{\"lo\":[8,0,8],\"hi\":[10,2,10]},\"h\":0.2,\"terrain\":true,\"zone\":{\"radius\":0.6,\"depth\":0.4}},{\"id\":\"hot\",\"box\":{\"lo\":[5,0,2],\"hi\":[5.6,0.8,2.6]},\"h\":0.2,\"materials\":[{\"preset\":\"lava\"}],\"fills\":[{\"lo\":[5,0.2,2],\"hi\":[5.6,0.6,2.6],\"temperature\":900}],\"emitters\":[{\"position\":[5.3,0.6,2.3],\"velocity\":[0,-3,0],\"radius\":0.1,\"temperature\":1200}],\"nereid\":true},{\"id\":\"grid\",\"box\":{\"lo\":[12,0,2],\"hi\":[12.8,0.8,2.8]},\"h\":0.2,\"solver\":\"apic\",\"fills\":[{\"lo\":[12,0,2],\"hi\":[12.4,0.8,2.8]}]}]}"
 	let map_ = "{\"size\":[16,12],\"players\":[{\"name\":\"A\",\"team\":1},{\"name\":\"B\",\"team\":2}],\"terrain\":{\"rows\":["+join(array(12, "\"................\""), ",")+"]},\"entities\":[{\"type\":\"rock\",\"player\":1,\"x\":1,\"y\":8}],\"terrainWaterSource\":\"nereidWater\",\"nereidWater\":"+water+",\"liqua\":"+liqua+"}"
-	let m = begin(Wish { rules: "{\"victory\":{\"mode\":\"score\",\"seconds\":1000000,\"keyLoses\":false},\"types\":{\"rock\":{\"hp\":50,\"speed\":0}}}", map_, seed: 7, rate: 20, ways: -1, host: none, script: none, delay: 2, record: true, role: match_run.Role.Offline })?
-	assert unchecked(u64(match_run.checksum(m.run)))==899507472723171679
+	return Wish { rules: "{\"victory\":{\"mode\":\"score\",\"seconds\":1000000,\"keyLoses\":false},\"types\":{\"rock\":{\"hp\":50,\"speed\":0}}}", map_, seed: 7, rate: 20, ways: -1, host: none, script: none, delay: 2, record: true, role: match_run.Role.Offline }
+}
+
+test "a match with a tank that floods, particles in a lake, lava and water on a grid" {
+	let m = begin(_liquid_fixture())?
+	assert unchecked(u64(match_run.checksum(m.run)))==(num.FLOAT ? 5047001035964051444 : 899507472723171679)
 	for _ in 0..10 { match_run.step(m.run) }
-	assert unchecked(u64(match_run.checksum(m.run)))==12354244003666135821
+	assert unchecked(u64(match_run.checksum(m.run)))==(num.FLOAT ? 12912992574323119064 : 12354244003666135821)
 	let bytes = match_run.write(m.run)
 	for _ in 0..3 { match_run.step(m.run) }
 	let later = match_run.checksum(m.run)
