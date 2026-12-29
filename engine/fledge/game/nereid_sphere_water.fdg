@@ -135,7 +135,7 @@ fn sample_around(g: game.Game, position: vec.V3, seconds: num.Num, center: vec.V
 
 // The planet that a place belongs to; -1 far from all of them or in the middle of one.
 fn body_near(s: surface.Surface, position: vec.V3) -> int {
-	if !surface.on_sphere(position) { return -1 }
+	if s.tab==none||!surface.on_sphere(position) { return -1 }
 	let b = (num.steps(position.x)-surface.SPHERE_MIN_RAW)/(long(surface.BODY_SPACING)<<16)
 	if b<0||b>=len(s.bodies)||!surface.has_surface(s.bodies[int(b)]) { return -1 }
 	let at = position-surface.anchor(int(b))
@@ -154,7 +154,7 @@ fn sample_ground(g: game.Game, s: surface.Surface, position: vec.V3, seconds: nu
 	let ground = s.bodies[body].radius+surface.height_at(s, position)
 	let all = g.water_sphere_component
 	for i in 0..len(all.owner) {
-		if !(all.data[i].center==center) { continue }
+		if !pools.alive(g.living,all.owner[i])||!(all.data[i].center==center) { continue }
 		let x = ask(g, all.owner[i], all.data[i], position, seconds)
 		if !x.found { continue }
 		x.floor_radius = num.most(x.floor_radius, ground)

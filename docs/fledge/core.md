@@ -157,6 +157,8 @@ triangles. `tests/fledge/strata_draw.cpp` has the result of the old C++; 12,000 
 
 ## Ready, waits for its callers
 
+- `engine/world/PlanetTerrainWater.h` uses `game/nereid_sphere_water.fdg` and `game/process_water.fdg`. Native bank and sea consumers still include the header.
+
 - `engine/world/WorldProcessSurfaceFrame.h` uses `game/process_frame.fdg` in planetary matches. Native callers still include the header.
 - `libraries/include/nemilib/world/AetherPhysisStratification.h` uses `game/process_stratification.fdg` in planetary matches. Native callers still include the header.
 - `libraries/include/nemilib/world/CrowdGameCoreSurface.h` uses `game/process_crowd_surface.fdg` in planetary matches. Native callers still include the header.
@@ -534,3 +536,7 @@ Run the 29 example entities in a single match with stratification, loaded nodes 
 ### World Processes on a planet and moon
 
 Select Surface CROWD, IMPRINT, EVOLVE and gravity support. Run the existing map with generic and demo installers.
+
+### Spherical shore contact
+
+Project canonical sea flow into the local shore frame. Test terrain edits, priority and isolation of water on different planets.
