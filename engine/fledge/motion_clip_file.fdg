@@ -1,0 +1,177 @@
+// Clips of motion as JSON (engine/animation/director/ClipBake.h), and the files of programs that make motion (ExternalMotionProvider.h).
+// GPU-TWIN: exempt — text, once for each clip.
+// SIMD: exempt — text, once for each clip.
+use game_data as data
+use game_rows as doc
+use json_tree as jt
+use motion_file
+
+// What moves in a clip: 0 the place, 1 the turn, 2 the size of a node.
+struct Moves {
+	node, path: int
+	step: bool // jumps from key to key
+	times, values: [f32]
+}
+
+fn _paths() -> [str] = ["translation", "rotation", "scale"]
+
+fn _wide(path: int) -> int = path==1 ? 4 : 3
+
+const MOST_KEYS = 4194304
+
+fn _word(d: doc.Doc, at: doc.At, name, other: str) -> str = doc.word(d, doc.value_of(d, at, name), other)
+
+fn _moves(d: doc.Doc, at: doc.At, nodes: [str], seconds: f32, before: int) -> Moves! {
+	let name = _word(d, at, "node", "")
+	let node = find(nodes, name)
+	if node<0 { fail("clip channel names unknown node '"+name+"'") }
+	let path = find(_paths(), _word(d, at, "path", ""))
+	if path<0 { fail("clip channel path must be translation, rotation or scale") }
+	let kind = _word(d, at, "interpolation", "linear")
+	if kind!="step"&&kind!="linear" { fail("clip channel interpolation must be linear or step") }
+	let who = "clip channel '"+name+"' "
+	let times = doc.list_of(d, doc.value_of(d, at, "times"))
+	let values = doc.list_of(d, doc.value_of(d, at, "values"))
+	if len(times)==0||len(times)!=len(values) { fail(who+"needs equal non-empty times and values") }
+	if before+len(times)>MOST_KEYS { fail("clip has too many keys") }
+	let wide = _wide(path)
+	let m = Moves { node, path, step: kind=="step", times: array(len(times), 0.0), values: array(len(times)*wide, 0.0) }
+	for k in 0..len(times) {
+		let t = motion_file.number(d, times[k], -1.0)
+		if !(t>=0.0&&t<=seconds+0.0001)||k>0&&t<=m.times[k-1] { fail(who+"times must increase within the duration") }
+		m.times[k] = t
+		let v = doc.list_of(d, values[k])
+		if len(v)!=wide { fail(who+"value has the wrong size") }
+		for i in 0..wide {
+			let x = doc.number(d, v[i])
+			if doc.kind_of(d, v[i])!=data.NUMBER||x-x!=0.0 { fail(who+"has a non-finite value") }
+			m.values[k*wide+i] = f32(x)
+		}
+	}
+	return m
+}
+
+struct Clip {
+	name: str
+	moves: [Moves]
+}
+
+fn read(d: doc.Doc, nodes: [str], seconds: f32) -> Clip! = _read(d, doc.At { row: 0 }, nodes, seconds)
+
+fn _read(d: doc.Doc, at: doc.At, nodes: [str], seconds: f32) -> Clip! {
+	let list = doc.value_of(d, at, "channels")
+	if doc.kind_of(d, list)!=data.LIST { fail("clip has no channels array") }
+	let clip = Clip { name: _word(d, at, "id", "motion"), moves: [] }
+	var keys = 0
+	for c in doc.list_of(d, list) {
+		let m = _moves(d, c, nodes, seconds, keys)?
+		keys += len(m.times)
+		push(clip.moves, m)
+	}
+	return clip
+}
+
+fn write(c: Clip, nodes: [str]) -> str {
+	let channels: [jt.Tree] = []
+	for m in c.moves {
+		if m.node<0||m.node>=len(nodes) { continue }
+		let wide = _wide(m.path)
+		let values = map(range(0, len(m.times)), k => motion_file.row(m.values[min(k*wide, len(m.values))..min(k*wide+wide, len(m.values))], 6))
+		push(channels, jt.object(["node", "path", "interpolation", "times", "values"], [jt.text(nodes[m.node]), jt.text(_paths()[m.path]), jt.text(m.step ? "step" : "linear"), motion_file.row(m.times, 6), jt.list(values)]))
+	}
+	return jt.write(jt.object(["id", "channels"], [jt.text(c.name), jt.list(channels)]))
+}
+
+// A program that makes motion. `can` has a flag for each of `abilities`.
+struct Maker {
+	id, name, version: str
+	command: [str]
+	can: [bool]
+	patience: f32 // seconds
+}
+
+fn abilities() -> [str] = ["prompts", "rootPath", "keyPoses", "effectors", "referenceClips", "deterministic"]
+
+fn _plain(id: str) -> bool {
+	for c in id {
+		if !(c>='a'&&c<='z'||c>='0'&&c<='9'||c=='.'||c=='_'||c=='-') { return false }
+	}
+	return id!=""&&len(id)<=64
+}
+
+fn maker(d: doc.Doc) -> Maker! {
+	let at = doc.At { row: 0 }
+	let id = _word(d, at, "id", "")
+	if !_plain(id) { fail("provider id must be 1..64 lowercase letters, digits, '.', '_' or '-'") }
+	if starts_with(id, "director.")||starts_with(id, "neural.") { fail("provider id prefixes 'director.' and 'neural.' are reserved for built-in providers") }
+	let command = map(doc.list_of(d, doc.value_of(d, at, "command")), a => doc.word(d, a, ""))
+	if len(command)==0 { fail("manifest needs a non-empty command array") }
+	if contains(command, "") { fail("command entries must be non-empty strings") }
+	let can = doc.value_of(d, at, "capabilities")
+	let wait = doc.value_of(d, at, "timeoutSeconds")
+	return Maker {
+		id
+		name: _word(d, at, "name", id)
+		version: _word(d, at, "version", "1")
+		command
+		can: map(abilities(), a => doc.flag(d, doc.value_of(d, can, a), false))
+		patience: f32(max(1.0, min(doc.kind_of(d, wait)==data.NUMBER ? doc.number(d, wait) : 120.0, 3600.0)))
+	}
+}
+
+// The bones of a figure as a program that makes motion gets them: `numbers` has the place, turn and size of each.
+struct Bones {
+	names: [str]
+	parents: [int]
+	numbers: [f32]
+	clips: [str]
+}
+
+// What such a program is asked. `sequence` and `wishes` are JSON; `roles` names the bones of `held`.
+fn request(protocol, provider, sequence, wishes: str, b: Bones, roles, held: [str]) -> str {
+	let nodes: [jt.Tree] = []
+	for i in 0..len(b.names) {
+		let at = 10*i
+		push(nodes, jt.object(["name", "parent", "t", "r", "s"], [jt.text(b.names[i]), jt.literal(str(b.parents[i])), motion_file.row(b.numbers[at..at+3], 6), motion_file.row(b.numbers[at+3..at+7], 6), motion_file.row(b.numbers[at+7..at+10], 6)]))
+	}
+	let skeleton = jt.object(["nodes", "clips"], [jt.list(nodes), jt.list(map(b.clips, c => jt.text(c)))])
+	return jt.write(jt.object(["protocol", "provider", "sequence", "skeleton", "roles", "params"], [jt.text(protocol), jt.text(provider), jt.literal(sequence), skeleton, jt.object(roles, map(held, x => jt.text(x))), jt.literal(wishes)]))
+}
+
+struct Reply {
+	clip: Clip
+	called: [motion_file.Called]
+}
+
+fn reply(d: doc.Doc, nodes: [str], seconds: f32) -> Reply! {
+	let at = doc.At { row: 0 }
+	if !doc.flag(d, doc.value_of(d, at, "ok"), false) { fail(_word(d, at, "error", "reported failure")) }
+	let clip = _read(d, doc.value_of(d, at, "clip"), nodes, seconds)?
+	let calls = doc.list_of(d, doc.value_of(d, at, "notifies"))
+	return Reply { clip, called: map(calls, c => motion_file.Called { name: _word(d, c, "name", ""), time: motion_file.number(d, doc.value_of(d, c, "t"), 0.0) }) }
+}
+
+fn _open(text: str) -> doc.Doc = doc.open(data.bytes_of(text))??doc.Doc { text: [], plain: [], rows: [] }
+
+test "a clip and back" {
+	let text = "{\"id\":\"wave\",\"channels\":[{\"node\":\"arm\",\"path\":\"rotation\",\"interpolation\":\"step\",\"times\":[0,0.5],\"values\":[[0,0,0,1],[1,0,0,0]]}]}"
+	assert write(read(_open(text), ["hip", "arm"], 1.0)?, ["hip", "arm"])==text
+	if let _ = read(_open(text), ["hip"], 1.0) { assert false }
+	if let _ = read(_open(text), ["arm"], 0.25) { assert false }
+}
+
+test "a program" {
+	let m = maker(_open("{\"id\":\"my.model\",\"command\":[\"python3\",\"run.py\"],\"capabilities\":{\"prompts\":true}}"))?
+	assert m.name=="my.model"&&m.patience==120.0&&m.can[0]&&!m.can[1]
+	for wrong in ["{\"id\":\"A\",\"command\":[\"x\"]}", "{\"id\":\"neural.a\",\"command\":[\"x\"]}", "{\"id\":\"a\",\"command\":[1]}", "{\"id\":\"a\"}"] {
+		if let _ = maker(_open(wrong)) { assert false }
+	}
+}
+
+test "asked and answered" {
+	let b = Bones { names: ["arm"], parents: [-1], numbers: [0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0], clips: ["walk"] }
+	assert request("p/1", "my", "{\"a\":1}", "{}", b, ["Hand"], ["arm"])=="{\"protocol\":\"p/1\",\"provider\":\"my\",\"sequence\":{\"a\":1},\"skeleton\":{\"nodes\":[{\"name\":\"arm\",\"parent\":-1,\"t\":[0,1,0],\"r\":[0,0,0,1],\"s\":[1,1,1]}],\"clips\":[\"walk\"]},\"roles\":{\"Hand\":\"arm\"},\"params\":{}}"
+	let r = reply(_open("{\"ok\":true,\"clip\":{\"channels\":[]},\"notifies\":[{\"t\":2,\"name\":\"hop\"}]}"), ["arm"], 1.0)?
+	assert r.called[0].time==2.0&&r.clip.name=="motion"
+	if let _ = reply(_open("{\"ok\":false}"), [], 1.0) { assert false }
+}

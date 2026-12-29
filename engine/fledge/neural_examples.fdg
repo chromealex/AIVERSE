@@ -1,0 +1,66 @@
+// Files of examples for the training of networks (engine/neural/NeuralDataset.h), in the format SYNDS1: a head of 16 bytes, then rows of words of
+// four bytes: tick, entity, episode, reward, what was seen, what was done. The words cross as they stand in the file.
+
+use encoding
+
+const HEAD = 16
+const MAGIC = "SYNDS1\0\0"
+
+fn write(words: [u32], seen, done: long) -> [u8] {
+	let out: [u8] = array(HEAD+len(words)*4, 0)
+	for i in 0..8 {
+		out[i] = MAGIC[i]
+	}
+	_word(out, 8, seen)
+	_word(out, 12, done)
+	for i in 0..len(words) {
+		_word(out, HEAD+i*4, words[i])
+	}
+	return out
+}
+
+fn _word(out: [u8], at: int, w: long) {
+	out[at] = int(w&255)
+	out[at+1] = int(w>>8&255)
+	out[at+2] = int(w>>16&255)
+	out[at+3] = int(w>>24&255)
+}
+
+// How many numbers of a row were seen and done, both 0 without rows.
+fn sizes(file: [u8]) -> [long]! {
+	if len(file)<HEAD {
+		fail("not a SYNDS1 dataset")
+	}
+	for i in 0..8 {
+		if file[i]!=MAGIC[i] {
+			fail("not a SYNDS1 dataset")
+		}
+	}
+	let seen = long(encoding.get_le(file, 8, 4))
+	let done = long(encoding.get_le(file, 12, 4))
+	let words = (len(file)-HEAD)/4
+	if (len(file)-HEAD)%4!=0||words!=0&&(seen==0||done==0||words%(4+seen+done)!=0) {
+		fail("truncated SYNDS1 dataset")
+	}
+	return words==0 ? [long(0), 0] : [seen, done]
+}
+
+fn read(words: [u32], file: [u8]) {
+	for i in 0..len(words) {
+		let at = HEAD+i*4
+		words[i] = long(file[at])|long(file[at+1])<<8|long(file[at+2])<<16|long(file[at+3])<<24
+	}
+}
+
+test "a file and back" {
+	let words: [u32] = [1, 2, 3, 4294967295, 5, 6, 7]
+	let file = write(words, 1, 2)
+	assert len(file)==44
+	let two = sizes(file)??[]
+	assert two[0]==1&&two[1]==2
+	let again: [u32] = array(7, 0)
+	read(again, file)
+	assert again[3]==4294967295&&again[6]==7
+	pop(file)
+	if let _ = sizes(file) { assert false }
+}
