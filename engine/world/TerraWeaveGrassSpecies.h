@@ -106,11 +106,6 @@ std::vector<std::string> grassSpeciesPresetNames();
 std::optional<GrassMeadow> grassMeadowPreset(std::string_view name);
 std::vector<std::string> grassMeadowPresetNames();
 
-// The numbers and colours of a species by the name of their field, for formats that people write.
-std::vector<std::string> grassSpeciesFields();
-uint32_t GrassSpecies::* grassSpeciesNumber(std::string_view field); // null for colours and `head`
-GrassRgb GrassSpecies::* grassSpeciesColor(std::string_view field);
-
 struct GrassFieldSample {
     uint32_t speciesField=500;  // 0..1000 picks which species dominate
     uint32_t density=1000;      // 0..1000 local density multiplier

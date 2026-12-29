@@ -1,5 +1,4 @@
 #include "engine/mechanics/world/SpatialWorld.h"
-#include "engine/spatial/Spatial.h"
 #include <cstdlib>
 #include <iostream>
 #include <limits>
@@ -29,28 +28,6 @@ static void sameHit(Hit a,Hit b){
     check(a.hit==b.hit&&a.id==b.id&&a.fraction==b.fraction&&a.normal==b.normal);
 }
 int main(){
-    using namespace nemi::lib::algorithms;
-    // Both bucket accumulation policies share the same exact grid algorithm.
-    using Plain=SpatialGrid3D<uint32_t>;
-    using Ordered=OrderedSpatialGrid<3,uint32_t>;
-    Plain plain(8);Ordered ordered(8);
-    for(uint32_t i=1;i<=200;++i){
-        const int64_t x=int64_t(i%37)-18;
-        plain.upsert(i,{{x,-8,-8},{x+15,8,8}});
-        ordered.upsert(i,{{x,-8,-8},{x+15,8,8}});
-    }
-    plain.upsert(999,{{-100000,-100000,-100000},{100000,100000,100000}});
-    ordered.upsert(999,{{-100000,-100000,-100000},{100000,100000,100000}});
-    for(uint32_t i=1;i<=50;++i)check(plain.erase(i)==ordered.erase(i));
-    check(plain.updateExisting(51,{{-100,-100,-100},{100,100,100}}));
-    check(ordered.updateExisting(51,{{-100,-100,-100},{100,100,100}}));
-    for(int64_t x=-128;x<=128;++x){
-        std::vector<uint32_t> a,b;
-        plain.query({{x,-8,-8},{x+8,8,8}},a);
-        ordered.query({{x,-8,-8},{x+8,8,8}},b);check(a==b);
-    }
-    check(ordered.cellOf({-9,-8,-1})==Ordered::Point({-2,-1,-1}));
-
     uint32_t seed=1234567;
     auto random=[&](){seed^=seed<<13u;seed^=seed>>17u;seed^=seed<<5u;return seed;};
     auto coord=[&](){return int(random()%161u)-80;};

@@ -752,7 +752,12 @@
     "tools/fledge/generate.py",
     "tools/fledge/land.sh",
     "tools/fledge/object.sh",
-    "tools/nemibuild/Unpackers.cpp"
+    "tools/nemibuild/Unpackers.cpp",
+    "engine/fledge/graph_ways.fdg",
+    "engine/fledge/air_ways.fdg",
+    "tests/fledge/modules/graph_ways_test.fdg",
+    "tests/fledge/modules/air_ways_test.fdg",
+    "docs/agent-handoffs/fledge-media-nav.md"
   ],
   "traits": {
     "editable": false,

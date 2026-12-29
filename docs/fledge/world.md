@@ -280,3 +280,10 @@ and `plants.cpp` keep sums of its meshes and pictures.
   `engine/game/fledge/RulesFields.h`, in the same place of each.
 - Triggers and the environment (`rules_triggers.fdg`, `rules_environment.fdg`): 10,011 documents, whole and damaged, 0 differ from the C++.
 - Rules "progression" are in [clients](clients.md). Still in C++: `expandDesigns`, `effectiveModes`, `buildInitialField`.
+
+## Moved, waiting for its callers
+
+C++ that calls these moves soon itself, so nothing in C++ calls them yet. The old C++ goes together with its callers.
+
+- `engine/fledge/archive.fdg`: the bytes of a save, for `engine/core/Archive.h`. Its test holds the bytes that the C++ gave. Everyone who
+  reads or writes a save in Fledge takes this module instead of a reader of their own.
