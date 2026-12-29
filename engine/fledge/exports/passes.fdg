@@ -14,6 +14,7 @@ use post_lens
 use post_frame
 use post_passes
 use post_picture
+use post_programs
 use post_report
 use post_scene
 use post_store
@@ -263,4 +264,34 @@ fn _tell(d: post_draw.Drawing, drawn: [int], say: fn(str)) {
 	let out = post_picture.show(d, _out(to), e, g, kinds, values, view, waves, water, wet, f, made, () => named(0))
 	drawn[0] = d.passes
 	return out
+}
+
+// ---- what is made once, see post_programs.fdg. `out`: shader and pipeline, or textures; 0 for what failed. Gives an error.
+
+@export(nemi_fdg_post_program) fn post_program(door: ptr, which: int, vertex, fragment, metal: str, out: [int]) -> str {
+	let made = post_programs.program(gpu.Gpu { door }, which, vertex, fragment, metal)
+	out[0] = made.shader
+	out[1] = made.pipeline
+	return made.error
+}
+
+@export(nemi_fdg_post_last_program) fn post_last_program(door: ptr, does: int, vertex, fragment, metal, graph_glsl, graph_metal, graph_color: str, graph_pictures: int, out: [int]) -> str {
+	let graph = post_programs.PostGraph { glsl: graph_glsl, metal: graph_metal, color: graph_color, pictures: graph_pictures }
+	let made = post_programs.last(gpu.Gpu { door }, does, vertex, fragment, metal, graph)
+	out[0] = made.shader
+	out[1] = made.pipeline
+	return made.error
+}
+
+@export(nemi_fdg_post_image) fn post_image(door: ptr, use_for: int, path: str, bytes: [u8], width, height: int, out: [int]) -> str {
+	let made = post_programs.image(gpu.Gpu { door }, use_for, path, bytes, width, height)
+	out[0] = made.texture
+	return made.error
+}
+
+@export(nemi_fdg_post_tables) fn post_tables(door: ptr, area, search: [u8], area_width, search_width: int, out: [int]) -> str {
+	let made = post_programs.tables(gpu.Gpu { door }, area, search, area_width, search_width)
+	out[0] = made.area
+	out[1] = made.search
+	return made.error
 }

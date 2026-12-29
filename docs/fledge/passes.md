@@ -14,6 +14,7 @@ The numbers of the passes, FBX, rays and draws by the card are in [render.md](re
 | `post_traced` | reflections with rays: how much the card can do in time, whether they run and why not, the rays, their noise, the last mix, what the rays did |
 | `post_together` | frames brought together: the two pictures of a view, how surfaces of MACRO find their place one by one, which of them look for their point with rays and how many places may ask, the picture of receivers |
 | `post_picture` | the end of a frame: glow, flares and shafts beside the picture, a scene that was drawn larger, which program the last pass gets and what stands in for one that a device does not take, the places of its pictures |
+| `post_programs` | what is made once: the programs of the passes, the text of the last pass with a graph of the author in it, tables of SMAA and of colours, pictures of files |
 | `post_report` | what became of each effect of the author, and why it was not drawn |
 | `post_compositor` | the `compositor` of a profile: reading it, its order, drawing it |
 
@@ -28,7 +29,8 @@ What waits is a row too, with the number of the card's work, or without one wher
 `Prisma::runCompositor` and `runSteps` give programs and pictures through calls, because `Prisma.cpp` still makes them.
 
 `PrismaDrawing` of `PrismaPasses.h` is the C++ side of `post_scene`, `post_eye`, `post_lens` and `post_traced`; `prismaTold` of `post_report`; `PrismaTogether.cpp`
-of `post_together`; `PrismaPicture.cpp` of `post_picture`, which runs `post_chain` and `post_finish`.
+of `post_together`; `PrismaPicture.cpp` of `post_picture`, which runs `post_chain` and `post_finish`; `PrismaPrograms.cpp` of
+`post_programs`.
 
 Gone: `PrismaRenderGraph.h`, `PrismaGraphDispatch.h`, `PrismaGraphResourcePool.h`, `PrismaRhiExecutor.h`, `PrismaBloomGraph.h`. `PrismaGpuRetirement.h`
 stays for `Renderer3DMotion.h` and `PrismaScreenLighting.h` until these move.

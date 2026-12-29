@@ -24,6 +24,8 @@
 #include "engine/game/GameData.h"
 #include "engine/data/JsonCompose.h"
 
+namespace nemi::render::texture_graph { class EvaluationCache; }
+
 namespace nemi::editor {
 
 struct GameInfo { std::string id, dir, name; int maps = 0; };
@@ -207,6 +209,7 @@ private:
 
 public:
     std::shared_ptr<struct WorldOperators> worldOperators;   // the job on a world save and its servers (WorldPersistenceOps.cpp)
+    std::shared_ptr<render::texture_graph::EvaluationCache> textureCache; // pictures of graphs that were drawn (MaterialOps.cpp)
 };
 
 // "types.footman.weapons[0].damage" -> pointer into j (created when `create`), nullptr if missing.

@@ -1,5 +1,5 @@
-// Contracts of PRISMA's shader texts and texture places. Those of the graph of a frame are in engine/fledge/frame_plan.fdg and frame_graph.fdg.
-#include "engine/render/PrismaCompositeTextureLayout.h"
+// Contracts of PRISMA's shader texts. Those of texture places are in engine/fledge/post_programs.fdg, of the graph of a frame in frame_plan.fdg and
+// frame_graph.fdg.
 #include "engine/render/shaders/generated/object_cover.h"
 #include "engine/render/shaders/generated/object_motion.h"
 #include <cstdio>
@@ -25,26 +25,8 @@ void posedMotionContract() {
     }
 }
 
-void compositeTextureLayoutContract() {
-    using Layout = nemi::render::PrismaCompositeTextureLayout;
-    for (size_t n=0; n<=4; ++n) {
-        const auto withoutAE=Layout::plan(n,false);
-        const auto withAE=Layout::plan(n,true);
-        check(withoutAE.valid && withAE.valid,
-              "bounded ShaderGraph texture count admitted");
-        check(withAE.exposureSlot == 9,
-              "AutoExposure keeps slot 9 behind the graph textures");
-        check(withAE.textureSlots == 10,
-              "HDR exposure ShaderDesc sampler capacity covers its slot");
-        check(withoutAE.textureSlots == 5 + int(n),
-              "no-AutoExposure variant does not allocate extra sampler");
-    }
-    check(!Layout::plan(5,true).valid && !Layout::plan(5,false).valid,
-          "fifth independent ShaderGraph texture rejected");
-}
 int main() {
     posedMotionContract();
-    compositeTextureLayoutContract();
     std::printf("PRISMA texts: %d failures\n",errors);
     return errors ? 1 : 0;
 }
