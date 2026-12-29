@@ -1,0 +1,757 @@
+// The movements of FBX files. Curves in several layers move the properties of objects; here they become keys for the place, turn and
+// size of each node. Curves that are no lines get keys 30 times in a second, and keys that change nothing are left out.
+use encoding
+use fbx_curve
+use fbx_objects
+use fbx_scene
+use fbx_space
+use math
+
+struct Track {
+	times: [f64]
+	values: [f64]
+	wide: int
+	marks: [int] // what kind of jump each key belongs to
+	still: bool
+}
+
+struct Moved {
+	node: int // its place in the scene
+	at: Track
+	turn: Track
+	size: Track
+}
+
+// A property that moves no node.
+struct Other {
+	object: int
+	name: str
+	track: Track
+}
+
+struct Motion {
+	object: int // the stack
+	name: str
+	begin: f64
+	length: f64
+	nodes: [Moved]
+	others: [Other]
+	plans: _Plans
+}
+
+// Values
+
+struct _Value {
+	curves: [fbx_curve.Curve?]
+	level: [f64]
+}
+
+fn _value(s: fbx_scene.Scene, object: int) -> _Value {
+	let o = s.objects.all[object]
+	let start = [o.level, o.level_y, o.level_z]
+	let v = _Value { curves: [none, none, none], level: map(range(0, 3), i => _named(o, "XYZ"[i..(i+1)], start[i])) }
+	for i in s.into[object] {
+		let l = s.links[i]
+		if l.from_prop!="" { continue }
+		if let c = s.objects.all[l.from].curve {
+			let k = fbx_scene.axis(l.to_prop)
+			if let p = fbx_objects.look(o, l.to_prop) { v.level[k] = p.x }
+			v.curves[k] = c
+		}
+	}
+	return v
+}
+
+fn _named(o: fbx_objects.Object, name: str, other: f64) -> f64 {
+	return fbx_objects.real(o, "d|"+name, fbx_objects.real(o, name, other))
+}
+
+fn _number(v: _Value, k: int, time: f64) -> f64 {
+	if let c = v.curves[k] { return fbx_curve.at(c, time, v.level[k]) }
+	return v.level[k]
+}
+
+fn _at(v: _Value, time: f64) -> fbx_space.Vec {
+	return fbx_space.vec(_number(v, 0, time), _number(v, 1, time), _number(v, 2, time))
+}
+
+// Layers
+
+struct _Moving {
+	object: int
+	name: str
+	value: _Value
+}
+
+struct _Layer {
+	object: int
+	adds: bool
+	blends: bool
+	turns: bool // adds turns up as turns, not as angles
+	sizes: bool // multiplies sizes
+	weight: f64
+	weighs: _Value? // moves the weight
+	all: [_Moving]
+	values: {str: _Value} // by object and name
+}
+
+fn _key(object: int, name: str) -> str = $"{object} {name}"
+
+fn _layer(s: fbx_scene.Scene, object: int, values: {int: _Value}) -> _Layer {
+	let o = s.objects.all[object]
+	let mode = fbx_objects.whole(o, "BlendMode", 0)
+	let l = _Layer { object: object, adds: mode==0, blends: mode==0||mode==2, turns: fbx_objects.whole(o, "RotationAccumulationMode", 0)==0,
+		sizes: fbx_objects.whole(o, "ScaleAccumulationMode", 0)==0, weight: 1.0, weighs: none, all: [], values: {} }
+	for i in fbx_scene.given(s, object, fbx_objects.Kind.value, false, true) {
+		if !has(values, i) { values[i] = _value(s, i) }
+		for k in s.out[i] {
+			let link = s.links[k]
+			if link.from_prop!=""||link.to_prop=="" { continue }
+			push(l.all, _Moving { object: link.to, name: link.to_prop, value: values[i] })
+			let key = _key(link.to, link.to_prop)
+			if !has(l.values, key) { l.values[key] = values[i] }
+		}
+	}
+	if let p = fbx_objects.look(o, "Weight") {
+		l.weight = _share(p.x/100.0)
+		if p.flags&fbx_objects.ANIMATED!=0&&l.blends {
+			var first = ""
+			for m in l.all {
+				if m.object==object&&(first==""||m.name<first) {
+					first = m.name
+					l.weighs = m.value
+				}
+			}
+		}
+	}
+	return l
+}
+
+fn _share(v: f64) -> f64 = v<0.0 ? 0.0 : v>0.99999 ? 1.0 : v
+
+// Properties at a time
+
+struct _Step {
+	layer: int
+	value: _Value
+}
+
+struct _Plan {
+	object: int
+	turn: bool
+	size: bool
+	start: fbx_space.Vec
+	steps: [_Step]
+	from: _Plan? // has its value from another property
+	order: _Plan? // of the angles
+}
+
+struct _Plans {
+	scene: fbx_scene.Scene
+	layers: [_Layer]
+	all: {str: _Plan}
+}
+
+fn _giver(s: fbx_scene.Scene, object: int, name: str) -> int {
+	for i in s.into[object] { if s.links[i].to_prop==name&&s.links[i].from_prop!="" { return i } }
+	return -1
+}
+
+// The last property in a row of links, or -1 if they go in circles.
+fn _source(s: fbx_scene.Scene, object: int, name: str) -> int {
+	var at = _giver(s, object, name)
+	for i in 0..1001 {
+		if at<0 { return -1 }
+		let next = _giver(s, s.links[at].from, s.links[at].from_prop)
+		if next<0 { return at }
+		at = next
+	}
+	return -1
+}
+
+fn _plan(p: _Plans, object: int, name: str) -> _Plan {
+	let key = _key(object, name)
+	if has(p.all, key) { return p.all[key] }
+	let out = _Plan { object: object, turn: name=="Lcl Rotation", size: name=="Lcl Scaling", start: fbx_space.vec(0.0, 0.0, 0.0), steps: [], from: none, order: none }
+	p.all[key] = out
+	if let v = fbx_objects.look(p.scene.objects.all[object], name) {
+		out.start = fbx_space.vec(v.x, v.y, v.z)
+		if v.flags&fbx_objects.CONNECTED!=0 {
+			let i = _source(p.scene, object, name)
+			if i>=0 {
+				let l = p.scene.links[i]
+				out.from = _plan(p, l.from, l.from_prop)
+				return out
+			}
+		}
+		for i in 0..len(p.layers) { if has(p.layers[i].values, key) { push(out.steps, _Step { layer: i, value: p.layers[i].values[key] }) } }
+		if out.turn { out.order = _plan(p, object, "RotationOrder") }
+	}
+	return out
+}
+
+fn _power(v, e: f64) -> f64 {
+	if e<=0.0 { return 1.0 }
+	if e>=1.0 { return v }
+	return v<0.0 ? -math.pow(-v, e) : math.pow(v, e)
+}
+
+fn _powers(v: fbx_space.Vec, e: f64) -> fbx_space.Vec = fbx_space.vec(_power(v.x, e), _power(v.y, e), _power(v.z, e))
+
+fn _order(p: _Plans, plan: _Plan, time: f64) -> int {
+	if let o = plan.order { return _choice(_look(p, o, time).x) }
+	return 0
+}
+
+fn _choice(v: f64) -> int = v>-1.0&&v<7.0 ? int(v) : 0
+
+fn _with(p: _Plans, plan: _Plan, l: _Layer, a, b: fbx_space.Vec, time: f64) -> fbx_space.Vec {
+	if !l.blends { return b }
+	var weight = l.weight
+	if let w = l.weighs { weight = _share(_number(w, 0, time)/100.0) }
+	if plan.turn&&l.turns {
+		let order = _order(p, plan, time)
+		let from = fbx_space.of_angles(a, order)
+		let to = fbx_space.of_angles(b, order)
+		return fbx_space.angles(l.adds ? from*fbx_space.between(fbx_space.no_turn(), to, weight) : fbx_space.between(from, to, weight), order)
+	}
+	if plan.size&&l.sizes { return fbx_space.times(l.adds ? a : _powers(a, 1.0-weight), _powers(b, weight)) }
+	return (l.adds ? a : a*(1.0-weight))+b*weight
+}
+
+fn _look(p: _Plans, plan: _Plan, time: f64) -> fbx_space.Vec {
+	if let from = plan.from { return _look(p, from, time) }
+	var v = plan.start
+	for s in plan.steps {
+		let to = _at(s.value, time)
+		v = s.layer==0 ? to : _with(p, plan, p.layers[s.layer], v, to, time)
+	}
+	return v
+}
+
+// The first number of a property at a time in the file.
+fn number(m: Motion, object: int, name: str, other: f64, time: f64) -> f64 {
+	if !_moves(m.plans.scene.objects.all[object], name) { return other }
+	return _look(m.plans, _plan(m.plans, object, name), time).x
+}
+
+fn _moves(o: fbx_objects.Object, name: str) -> bool {
+	return has(o.props, name)&&o.props[name].flags&(fbx_objects.ANIMATED|fbx_objects.CONNECTED)!=0
+}
+
+// Places at a time
+
+const _AT = 1
+const _TURN = 2
+const _SIZE = 4
+
+const _AT_NAME = "Lcl Translation"
+const _TURN_NAME = "Lcl Rotation"
+const _SIZE_NAME = "Lcl Scaling"
+
+struct _Part {
+	name: str
+	of: int // which of place, turn and size need it
+	plan: _Plan
+}
+
+fn _wanted(p: _Plans, n: fbx_scene.Node) -> [_Part] {
+	let out: [_Part] = []
+	let o = p.scene.objects.all[n.object]
+	for name in [_AT_NAME, _TURN_NAME, _SIZE_NAME, "PreRotation", "PostRotation", "RotationOrder", "RotationPivot", "RotationOffset", "ScalingPivot", "ScalingOffset"] {
+		if !_moves(o, name) { continue }
+		let of = name==_SIZE_NAME ? _AT|_SIZE : name==_TURN_NAME||ends_with(name, "tRotation")||name=="PreRotation"||name=="RotationOrder" ? _AT|_TURN : _AT
+		push(out, _Part { name: name, of: of, plan: _plan(p, n.object, name) })
+	}
+	return out
+}
+
+fn _set(t: fbx_scene.Parts, name: str, v: fbx_space.Vec) {
+	match name {
+		"Lcl Translation" => { t.at = v }
+		"Lcl Rotation" => { t.turn = v }
+		"Lcl Scaling" => { t.size = v }
+		"PreRotation" => { t.before = v }
+		"PostRotation" => { t.after = v }
+		"RotationPivot" => { t.turn_pivot = v }
+		"RotationOffset" => { t.turn_offset = v }
+		"ScalingPivot" => { t.size_pivot = v }
+		"ScalingOffset" => { t.size_offset = v }
+		_ => { t.order = _choice(v.x) }
+	}
+}
+
+// Times
+
+const _LEFT = 1 // ends right before its time
+const _RIGHT = 2 // starts right after its time
+const _KEY = 4 // the jump has a key at its time too
+const _GIVEN = 8 // from a key of the file
+
+const _RATE = 30.0
+const _SHORTEST = 1.0/19.5
+const _MOST = 32
+
+value struct _Time {
+	at: f64
+	marks: int
+	_free: int
+}
+
+fn _time(at: f64, marks: int) -> _Time = _Time { at: at, marks: marks, _free: 0 }
+
+fn _add_times(out: [_Time], v: _Value, lines: bool, marks: int) {
+	for c in v.curves { if let curve = c { _add_curve(out, curve.keys, lines, marks) } }
+}
+
+fn _add_curve(out: [_Time], keys: [fbx_curve.Key], lines: bool, marks: int) {
+	for i in 0..len(keys) {
+		let a = keys[i]
+		push(out, _time(a.time, marks))
+		if i+1>=len(keys) { break }
+		let b = keys[i+1]
+		if a.value==b.value&&a.right_y==f32(0.0)&&b.left_y==f32(0.0) { continue }
+		if a.how==fbx_curve.HOLD {
+			push(out, _time(b.time, _LEFT))
+		} else if a.how==fbx_curve.JUMP {
+			push(out, _time(a.time, _RIGHT))
+		} else if lines||a.how==fbx_curve.CUBIC {
+			let long = b.time-a.time
+			if long<=_SHORTEST { continue }
+			var step = 1.0
+			while long*_RATE/step>=f64(_MOST) { step *= 2.0 }
+			let gap = 0.5/_RATE
+			let start = math.ceil((a.time+gap)*_RATE/step)*step
+			let stop = b.time-gap
+			for k in 0.._MOST {
+				let t = (start+f64(k)*step)/_RATE
+				if t>=stop { break }
+				push(out, _time(t, 0))
+			}
+		}
+	}
+}
+
+fn _rank(marks: int) -> int = (marks&3)^1
+
+fn _before(a, b: _Time) -> bool = a.at<b.at||a.at==b.at&&_rank(a.marks)<_rank(b.marks)
+
+struct _Baking {
+	plans: _Plans
+	begin: f64
+	end: f64
+	offset: f64 // in ticks
+	second: f64
+	weights: [_Time] // when the weights of layers change
+	done: [Moved?] // by the place of the node
+	wanted: [bool]
+	more: [int]
+	nodes: [Moved]
+}
+
+fn _finish(b: _Baking, times: [_Time]) -> [_Time] {
+	for t in b.weights { push(times, t) }
+	if len(times)==0 {
+		push(times, _time(b.begin, 0))
+		push(times, _time(b.end, 0))
+	}
+	sort_by(times, (a, b) => _before(a, b))
+	let once: [_Time] = []
+	var last = times[0]
+	for i in 1..len(times) {
+		var next = times[i]
+		if next.at==last.at {
+			if (next.marks^last.marks)&3==0 {
+				last = _time(last.at, last.marks|next.marks)
+				continue
+			}
+			if last.marks&_LEFT!=0 { next = _time(next.at, next.marks|_KEY) } else if next.marks&_RIGHT!=0 { last = _time(last.at, last.marks|_KEY) }
+		}
+		push(once, last)
+		last = next
+	}
+	push(once, last)
+	// times of several curves can come too close
+	let out: [_Time] = []
+	for i in 0..len(once) {
+		let t = once[i]
+		if t.marks==0 {
+			let close = 0.25/_RATE
+			if len(out)>0&&t.at-out[len(out)-1].at<close||i+1<len(once)&&once[i+1].at-t.at<close { continue }
+		}
+		push(out, t)
+	}
+	return out
+}
+
+fn _next_to(v: f64, up: bool) -> f64 {
+	if v==0.0 { return up ? 5e-324 : -5e-324 }
+	let bits = encoding.f64_bits(v)
+	return encoding.f64_from_bits((v>0.0)==up ? bits+1 : bits-1)
+}
+
+fn _moment(t: _Time) -> f64 = t.marks&3!=0 ? _next_to(t.at, t.marks&_LEFT==0) : t.at
+
+// Tracks
+
+fn _track(wide: int) -> Track = Track { times: [], values: [], wide: wide, marks: [], still: true }
+
+fn _add(t: Track, time: _Time, v: fbx_space.Vec) {
+	push(t.times, time.at)
+	push(t.marks, time.marks)
+	push(t.values, v.x)
+	push(t.values, v.y)
+	push(t.values, v.z)
+}
+
+fn _add_turn(t: Track, time: _Time, q: fbx_space.Quat) {
+	_add(t, time, fbx_space.vec(q.x, q.y, q.z))
+	push(t.values, q.w)
+}
+
+fn _more(a: f64) -> f64 = a>0.0 ? a*_SOON : a/_SOON
+fn _less(a: f64) -> f64 = a>0.0 ? a/_SOON : a*_SOON
+
+const _SOON = 1.000000476837158203125
+const _GAP = 0.001
+
+fn _copy(t: Track, to, from: int) {
+	t.times[to] = t.times[from]
+	t.marks[to] = t.marks[from]
+	for k in 0..t.wide { t.values[to*t.wide+k] = t.values[from*t.wide+k] }
+}
+
+fn _shorten(t: Track, n: int) -> Track {
+	return Track { times: t.times[0..n], values: t.values[0..(n*t.wide)], wide: t.wide, marks: t.marks[0..n], still: t.still }
+}
+
+// Jumps become short ways, a thousandth of a second long.
+fn _part_jumps(t: Track) -> Track {
+	var to = 0
+	var last = t.times[0]
+	for i in 0..len(t.times) {
+		var time = t.times[i]
+		var good = true
+		if t.marks[i]&_LEFT!=0 {
+			let least = max(last+_GAP, _more(last))
+			time = min(time-_GAP, _less(time))
+			good = time>least
+		} else if t.marks[i]&_RIGHT!=0 {
+			let next = i+1<len(t.times) ? t.times[i+1] : 1.0/0.0
+			let most = min(next-_GAP, _less(next))
+			time = max(time+_GAP, _more(time))
+			good = time<most
+		}
+		if !good { continue }
+		_copy(t, to, i)
+		t.times[to] = time
+		last = time
+		to++
+	}
+	return _shorten(t, to)
+}
+
+fn _turn_at(t: Track, i: int) -> fbx_space.Quat {
+	return fbx_space.Quat { x: t.values[i*4], y: t.values[i*4+1], z: t.values[i*4+2], w: t.values[i*4+3] }
+}
+
+// How far the key is from the way between its neighbours.
+fn _bend(t: Track, i: int) -> f64 {
+	let part = (t.times[i]-t.times[i-1])/(t.times[i+1]-t.times[i-1])
+	if t.wide==4 {
+		let q = fbx_space.between(_turn_at(t, i-1), _turn_at(t, i+1), part)
+		let v = _turn_at(t, i)
+		return (q.x-v.x)*(q.x-v.x)+(q.y-v.y)*(q.y-v.y)+(q.z-v.z)*(q.z-v.z)+(q.w-v.w)*(q.w-v.w)
+	}
+	var sum = 0.0
+	for k in 0..3 {
+		let a = t.values[(i-1)*3+k]
+		let b = t.values[(i+1)*3+k]
+		let gap = a*(1.0-part)+b*part-t.values[i*3+k]
+		sum += gap*gap
+	}
+	return sum
+}
+
+fn _thin(track: Track) -> Track {
+	var t = track
+	for pass in 0..4 {
+		let n = len(t.times)
+		var to = 1
+		var i = 1
+		while i<n {
+			if i+1<n&&_bend(t, i)<=0.000001*0.000001 { i++ }
+			_copy(t, to, i)
+			to++
+			i++
+		}
+		if to==n { break }
+		t = _shorten(t, to)
+	}
+	return t
+}
+
+fn _polish(b: _Baking, track: Track) -> Track {
+	var t = track
+	if len(t.times)==0 { return t }
+	if b.offset!=0.0 { for i in 0..len(t.times) { t.times[i] = fbx_curve.rounded(t.times[i]*b.second+b.offset)/b.second } }
+	t = _part_jumps(t)
+	if len(t.times)==0 { return t }
+	if t.wide==4 {
+		for i in 1..len(t.times) { if fbx_space.alike(_turn_at(t, i), _turn_at(t, i-1))<0.0 { for k in 0..4 { t.values[i*4+k] = -t.values[i*4+k] } } }
+	}
+	t = _thin(t)
+	t.still = true
+	for i in t.wide..len(t.values) { if t.values[i]!=t.values[i%t.wide] { t.still = false } }
+	return t
+}
+
+// The value of a finished track.
+fn _along(t: Track, time: f64) -> fbx_space.Vec {
+	let n = len(t.times)
+	var from = 0
+	var to = n
+	while to-from>=8 {
+		let mid = (from+to)>>1
+		if t.times[mid]<=time { from = mid+1 } else { to = mid }
+	}
+	while from<n&&t.times[from]<=time { from++ }
+	if from==n { return fbx_space.at(t.values, n-1) }
+	if from==0 { return fbx_space.at(t.values, 0) }
+	var a = from-1
+	if a>0&&t.marks[a]&_RIGHT!=0&&t.times[a-1]==time { a-- }
+	if time==t.times[a] { return fbx_space.at(t.values, a) }
+	var part = (time-t.times[a])/(t.times[from]-t.times[a])
+	if t.marks[a]&_LEFT!=0 { part = 0.0 }
+	if t.marks[from]&_RIGHT!=0 { part = 1.0 }
+	return fbx_space.at(t.values, a)*(1.0-part)+fbx_space.at(t.values, from)*part
+}
+
+fn _add_track(out: [_Time], t: Track) {
+	let n = len(t.times)
+	for i in 0..n {
+		var at = t.times[i]
+		if t.marks[i]&_LEFT!=0&&i+1<n&&t.marks[i+1]&_KEY!=0 {
+			at = t.times[i+1]
+		} else if t.marks[i]&_RIGHT!=0&&i>0&&t.marks[i-1]&_KEY!=0 {
+			at = t.times[i-1]
+		}
+		push(out, _time(at, t.marks[i]&7))
+	}
+}
+
+// A helper with a size: its keys, or the size that stays.
+struct _Size {
+	track: Track?
+	still: fbx_space.Vec
+}
+
+fn _size_of(b: _Baking, helper: int) -> _Size {
+	let one = fbx_space.vec(1.0, 1.0, 1.0)
+	if helper<0 { return _Size { track: none, still: one } }
+	let s = b.plans.scene
+	if let done = b.done[s.place[helper]] { return _Size { track: done.size, still: one } }
+	return _Size { track: none, still: fbx_scene.node_of(s, helper).local.size }
+}
+
+fn _sized(v: fbx_space.Vec, by: _Size, time: f64) -> fbx_space.Vec {
+	if let t = by.track { return fbx_space.times(v, _along(t, time)) }
+	return fbx_space.times(v, by.still)
+}
+
+fn _start(by: _Size) -> [_Time] {
+	let out: [_Time] = []
+	if let t = by.track { _add_track(out, t) }
+	return out
+}
+
+fn _is_moving(by: _Size) -> bool {
+	if let t = by.track { return !t.still }
+	return false
+}
+
+fn _is_pivot(name: str) -> bool = name=="ScalingPivot"||name=="RotationPivot"||name=="RotationOffset"||name=="ScalingOffset"
+fn _is_turn(name: str) -> bool = name=="PreRotation"||name=="PostRotation"||name=="RotationOrder"
+fn _is_part(name: str) -> bool = name==_AT_NAME||name==_TURN_NAME||name==_SIZE_NAME||_is_pivot(name)||_is_turn(name)
+
+fn _bake_node(b: _Baking, place: int, moving: [_Moving]) {
+	let s = b.plans.scene
+	let n = s.nodes[place]
+	let o = s.objects.all[n.object]
+	let pivots = any(["ScalingPivot", "RotationPivot", "RotationOffset", "ScalingOffset"], p => !fbx_space.is(fbx_scene.vector(o, p, 0.0), 0.0))||any(moving, m => _is_pivot(m.name))
+	let turns = any(moving, m => _is_turn(m.name))
+	let up = n.parent>=0 ? n.parent : -1
+	let by = _size_of(b, up>=0&&!n.sizes ? fbx_scene.node_of(s, up).size_helper : -1)
+	var ats = _start(by)
+	for m in moving {
+		if m.name==_AT_NAME {
+			_add_times(ats, m.value, _is_moving(by), _GIVEN)
+		} else if pivots&&_is_part(m.name) {
+			_add_times(ats, m.value, true, 0)
+		}
+	}
+	ats = _finish(b, ats)
+	var turned: [_Time] = []
+	for m in moving { if m.name==_TURN_NAME||turns&&_is_turn(m.name) { _add_times(turned, m.value, true, m.name==_TURN_NAME ? _GIVEN : 0) } }
+	turned = _finish(b, turned)
+	let above = n.sizes&&up>=0 ? fbx_scene.node_of(s, up).size_from : -1
+	let from = _size_of(b, above>=0 ? fbx_scene.node_of(s, above).size_helper : -1)
+	var sizes = _start(from)
+	for m in moving { if m.name==_SIZE_NAME { _add_times(sizes, m.value, _is_moving(from), _GIVEN) } }
+	sizes = _finish(b, sizes)
+
+	let out = Moved { node: place, at: _track(3), turn: _track(4), size: _track(3) }
+	let wanted = _wanted(b.plans, n)
+	let parts = fbx_scene.parts(o)
+	let one = fbx_space.vec(1.0, 1.0, 1.0)
+	var i = 0
+	var j = 0
+	var k = 0
+	while i<len(ats)||j<len(turned)||k<len(sizes) {
+		var now = _time(1.0/0.0, 0)
+		if j<len(turned) { now = turned[j] }
+		if i<len(ats)&&_before(ats[i], now) { now = ats[i] }
+		if k<len(sizes)&&_before(sizes[k], now) { now = sizes[k] }
+		var what = 0
+		var marks = 0
+		if j<len(turned)&&!_before(now, turned[j]) {
+			what = what|_TURN
+			marks = marks|turned[j].marks
+		}
+		if i<len(ats)&&!_before(now, ats[i]) {
+			what = what|_AT
+			marks = marks|ats[i].marks
+		}
+		if k<len(sizes)&&!_before(now, sizes[k]) {
+			what = what|_SIZE
+			marks = marks|sizes[k].marks
+		}
+		if what==0 { break }
+		now = _time(now.at, marks&7)
+		let time = _moment(now)
+		for w in wanted { if w.of&what!=0 { _set(parts, w.name, _look(b.plans, w.plan, time)) } }
+		let t = place==0 ? n.local : fbx_scene.placed(s, n, parts, one)
+		if what&_AT!=0 {
+			_add(out.at, now, _sized(t.at, by, time))
+			i++
+		}
+		if what&_TURN!=0 {
+			_add_turn(out.turn, now, t.turn)
+			j++
+		}
+		if what&_SIZE!=0 {
+			_add(out.size, now, _sized(t.size, from, time))
+			k++
+		}
+	}
+	out.at = _polish(b, out.at)
+	out.turn = _polish(b, out.turn)
+	out.size = _polish(b, out.size)
+	b.done[place] = out
+	push(b.nodes, out)
+	if n.sizes { _want_family(b, n) }
+}
+
+// What stands beside a helper with a size moves with it.
+fn _want_family(b: _Baking, n: fbx_scene.Node) {
+	let s = b.plans.scene
+	for object in fbx_scene.node_of(s, n.parent).children {
+		if object==n.object { continue }
+		_want(b, object)
+		let c = fbx_scene.node_of(s, object)
+		if c.size_from<0||c.size_helper<0 { continue }
+		let helper = fbx_scene.node_of(s, c.size_from).size_helper
+		if helper>=0&&b.wanted[s.place[helper]] { _want(b, c.size_helper) }
+	}
+}
+
+fn _want(b: _Baking, object: int) {
+	let place = b.plans.scene.place[object]
+	if b.wanted[place] { return }
+	b.wanted[place] = true
+	push(b.more, place)
+}
+
+fn _bake_other(b: _Baking, m: _Moving, same: [_Moving]) -> Other {
+	let times: [_Time] = []
+	for v in same { _add_times(times, v.value, false, _GIVEN) }
+	let track = _track(3)
+	let plan = _plan(b.plans, m.object, m.name)
+	for t in _finish(b, times) { _add(track, t, _look(b.plans, plan, _moment(t))) }
+	return Other { object: m.object, name: m.name, track: _polish(b, track) }
+}
+
+fn _rank_of(s: fbx_scene.Scene, object: int) -> int = s.place[object]>=0 ? s.place[object] : len(s.nodes)
+
+fn _earlier(s: fbx_scene.Scene, a, b: _Moving) -> bool {
+	let x = _rank_of(s, a.object)
+	let y = _rank_of(s, b.object)
+	if x!=y { return x<y }
+	return a.object<b.object||a.object==b.object&&a.name<b.name
+}
+
+fn _sorted(s: fbx_scene.Scene, layers: [_Layer]) -> [_Moving] {
+	let out: [_Moving] = []
+	for l in layers { for m in l.all { push(out, m) } }
+	sort_by(out, (a, b) => _earlier(s, a, b))
+	return out
+}
+
+fn _bake(b: _Baking) -> [Other] {
+	let s = b.plans.scene
+	let all = _sorted(s, b.plans.layers)
+	let weights: [_Time] = []
+	var weighs = false
+	for m in all {
+		if s.place[m.object]>=0 { b.wanted[s.place[m.object]] = true }
+		if m.name=="Weight"&&s.objects.all[m.object].kind==fbx_objects.Kind.layer {
+			_add_times(weights, m.value, true, 0)
+			weighs = true
+		}
+	}
+	if weighs { b.weights = _finish(b, weights) }
+	let others: [Other] = []
+	var i = 0
+	while i<len(all) {
+		let object = all[i].object
+		var end = i
+		while end<len(all)&&all[end].object==object { end++ }
+		let node = s.place[object]>=0
+		if node {
+			_bake_node(b, s.place[object], all[i..end])
+			while len(b.more)>0 { _bake_node(b, pop(b.more), []) }
+		}
+		while i<end {
+			var next = i
+			while next<end&&all[next].name==all[i].name { next++ }
+			if !(node&&_is_part(all[i].name)) { push(others, _bake_other(b, all[i], all[i..next])) }
+			i = next
+		}
+	}
+	sort_by(b.nodes, (a, b) => a.node<b.node)
+	sort_by(others, (a, b) => a.object<b.object)
+	return others
+}
+
+fn read(s: fbx_scene.Scene, stack: int, values: {int: _Value}) -> Motion {
+	let o = s.objects.all[stack]
+	let second = s.objects.second
+	var begin = 0.0
+	var end = 0.0
+	if fbx_objects.look(o, "LocalStart")!=none&&fbx_objects.look(o, "LocalStop")!=none {
+		begin = f64(fbx_objects.whole(o, "LocalStart", 0))/second
+		end = f64(fbx_objects.whole(o, "LocalStop", 0))/second
+	} else if fbx_objects.look(o, "ReferenceStart")!=none&&fbx_objects.look(o, "ReferenceStop")!=none {
+		begin = f64(fbx_objects.whole(o, "ReferenceStart", 0))/second
+		end = f64(fbx_objects.whole(o, "ReferenceStop", 0))/second
+	}
+	let layers = map(fbx_scene.given(s, stack, fbx_objects.Kind.layer, false, true), i => _layer(s, i, values))
+	let good = begin<end
+	let b = _Baking { plans: _Plans { scene: s, layers: layers, all: {} }, begin: good ? begin : 0.0, end: good ? end : 0.0, offset: begin>0.0 ? -begin*second : 0.0, second: second,
+		weights: [], done: array(len(s.nodes), none), wanted: array(len(s.nodes), false), more: [], nodes: [] }
+	let others = _bake(b)
+	return Motion { object: stack, name: o.name, begin: begin, length: good ? end-begin : 0.0, nodes: b.nodes, others: others, plans: b.plans }
+}
+
+// The values that several movements share.
+fn values() -> {int: _Value} = {}

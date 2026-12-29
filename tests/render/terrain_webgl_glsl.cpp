@@ -1,5 +1,5 @@
 // GLSL of every terrain shader variant exactly as the GL / WebGL2 backend
-// compiles it (GfxGL.cpp compileStart: #version + precision line, host
+// compiles it (opengl/shaders.fdg: #version + precision line, host
 // prelude, colorShaderPrefix, then the texts of terrainProgram),
 // plus every variant of the ground of large worlds (land.fdg).
 //
@@ -30,7 +30,7 @@ struct Variant {
 };
 
 std::string versionLine(bool es) {
-    // Same text as GfxGL.cpp compileStart.
+    // Same text as opengl/shaders.fdg.
     return es ? "#version 300 es\nprecision highp float;\nprecision highp int;\n" : "#version 330 core\n";
 }
 

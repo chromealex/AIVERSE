@@ -16,6 +16,8 @@
 #include "ModelClips.h"
 #include "Animation.h"
 #include "ModelMerge.h"
+#include "ModelRows.h"
+#include "ModelTextureBudget.h"
 #include "GlobalGeometryPool.h"
 #include "Renderer3D.h"
 #include "LightmapUv.h"
@@ -59,7 +61,6 @@ std::string lower(std::string s) {
     for (auto& c : s) c = char(std::tolower(static_cast<unsigned char>(c)));
     return s;
 }
-float srgbToLinear(float c) { return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f); }
 } // namespace
 
 int Model::findNode(const std::string& name) const {
@@ -67,19 +68,9 @@ int Model::findNode(const std::string& name) const {
     return -1;
 }
 int Model::findClip(const std::string& name) const {
-    for (size_t i = 0; i < clips.size(); ++i) if (clips[i].name == name) return int(i);
-    const std::string l = lower(name);
-    for (size_t i = 0; i < clips.size(); ++i) if (lower(clips[i].name) == l) return int(i);
-    // numbered variants: "Attack" finds "Attack - 1" (Warcraft III), "Attack1", "Attack_01"
-    for (size_t i = 0; i < clips.size(); ++i) {
-        const std::string c = lower(clips[i].name);
-        if (c.size() <= l.size() || c.compare(0, l.size(), l) != 0) continue;
-        bool numbered = true;
-        for (size_t k = l.size(); k < c.size(); ++k)
-            if (!(std::isdigit(static_cast<unsigned char>(c[k])) || c[k] == ' ' || c[k] == '-' || c[k] == '_')) numbered = false;
-        if (numbered) return int(i);
-    }
-    return -1;
+    std::vector<std::string> names;
+    for (const auto& c : clips) names.push_back(c.name);
+    return findClipName(names, name);
 }
 int Model::findImage(const std::string& name) const {
     for (size_t i = 0; i < images.size(); ++i)
@@ -106,30 +97,19 @@ void Model::finalize() {
         if (p >= 0 && p < int(nodes.size())) nodes[size_t(p)].children.push_back(int(i));
         else nodes[i].parent = -1;
     }
-    order.clear();
-    std::vector<uint8_t> seen(nodes.size(), 0);
-    for (size_t i = 0; i < nodes.size(); ++i) {
-        if (nodes[i].parent >= 0) continue;
-        std::vector<int> stack{int(i)};
-        while (!stack.empty()) {
-            int n = stack.back(); stack.pop_back();
-            if (seen[size_t(n)]) continue; // cycles in broken files
-            seen[size_t(n)] = 1;
-            order.push_back(n);
-            for (auto it = nodes[size_t(n)].children.rbegin(); it != nodes[size_t(n)].children.rend(); ++it) stack.push_back(*it);
-        }
-    }
+    std::vector<int> parents;
+    for (const auto& n : nodes) parents.push_back(n.parent);
+    order = modelNodeOrder(parents);
     // primitive bounds from the vertices they reference
     for (auto& mesh : meshes) {
         mesh.boundsMin = {1e30f, 1e30f, 1e30f}; mesh.boundsMax = {-1e30f, -1e30f, -1e30f};
         mesh.deformable = false;
         for (auto& p : mesh.primitives) {
-            p.boundsMin = {1e30f, 1e30f, 1e30f}; p.boundsMax = {-1e30f, -1e30f, -1e30f};
-            for (uint32_t i = 0; i < p.indexCount; ++i) {
-                const float3 v = vertices[indices[p.firstIndex + i]].pos;
-                p.boundsMin = min3(p.boundsMin, v); p.boundsMax = max3(p.boundsMax, v);
-            }
-            if (p.indexCount == 0) p.boundsMin = p.boundsMax = {0, 0, 0};
+            const auto box = [&](const Primitive& part) {
+                return part.indexCount ? modelPartBox(vertices, std::span(indices).subspan(part.firstIndex, part.indexCount)) : ModelBox{{0, 0, 0}, {0, 0, 0}};
+            };
+            const ModelBox own = box(p);
+            p.boundsMin = own.min; p.boundsMax = own.max;
             // AutoLOD's index-only morph alias must retain the source
             // channel envelope even if this LOD drops extreme triangles.
             if(p.morphAliasMesh>=0) {
@@ -164,37 +144,17 @@ void Model::finalize() {
                    channels>std::numeric_limits<size_t>::max()/6u/count ||
                    p.morphDeltas.size()!=channels*count*6u)
                     throw std::runtime_error("invalid morph bounds source");
-                for(size_t v=0;v<count;++v) {
-                    float3 low=vertices[first+v].pos;
-                    float3 high=low;
-                    for(size_t channel=0;channel<channels;++channel) {
-                        const size_t at=(channel*count+v)*6u;
-                        const float x=p.morphDeltas[at],
-                                    y=p.morphDeltas[at+1],
-                                    z=p.morphDeltas[at+2];
-                        if(!std::isfinite(x) || !std::isfinite(y) ||
-                           !std::isfinite(z))
-                            throw std::runtime_error("nonfinite morph displacement");
-                        low.x+=std::min(0.f,x); high.x+=std::max(0.f,x);
-                        low.y+=std::min(0.f,y); high.y+=std::max(0.f,y);
-                        low.z+=std::min(0.f,z); high.z+=std::max(0.f,z);
-                    }
-                    if(!std::isfinite(low.x) || !std::isfinite(low.y) ||
-                       !std::isfinite(low.z) || !std::isfinite(high.x) ||
-                       !std::isfinite(high.y) || !std::isfinite(high.z))
-                        throw std::runtime_error("morph bounds overflow");
-                    p.boundsMin=min3(p.boundsMin,low);
-                    p.boundsMax=max3(p.boundsMax,high);
-                }
+                ModelBox grown{p.boundsMin,p.boundsMax};
+                addFacesBox(grown,std::span(vertices).subspan(first,count),p.morphDeltas);
+                p.boundsMin=grown.min;p.boundsMax=grown.max;
             }
             mesh.boundsMin = min3(mesh.boundsMin, p.boundsMin); mesh.boundsMax = max3(mesh.boundsMax, p.boundsMax);
             mesh.deformable |= !p.jointPalette.empty() || p.morphTargets > 0;
         }
         if (mesh.primitives.empty()) mesh.boundsMin = mesh.boundsMax = {};
         auto& sb = mesh.shadowBatch;
-        sb.boundsMin = {1e30f, 1e30f, 1e30f}; sb.boundsMax = {-1e30f, -1e30f, -1e30f};
-        for (uint32_t i = 0; i < sb.indexCount; ++i) { const float3 v = vertices[indices[sb.firstIndex + i]].pos; sb.boundsMin = min3(sb.boundsMin, v); sb.boundsMax = max3(sb.boundsMax, v); }
-        if (sb.indexCount == 0) sb.boundsMin = sb.boundsMax = {0, 0, 0};
+        const ModelBox shadows = sb.indexCount ? modelPartBox(vertices, std::span(indices).subspan(sb.firstIndex, sb.indexCount)) : ModelBox{{0, 0, 0}, {0, 0, 0}};
+        sb.boundsMin = shadows.min; sb.boundsMax = shadows.max;
     }
     // model bounds in bind pose
     std::vector<mat4> world(nodes.size());
@@ -537,23 +497,13 @@ std::unique_ptr<Model> modelFromParts(const std::string& name, const std::vector
         // modelFromParts previously left these counts at their zero defaults.
         p.firstVertex = base;
         p.vertexCount = static_cast<uint32_t>(sv.size());
-        for (const auto& v : sv) {
-            ModelVertex mv;
-            mv.pos = v.pos; mv.nrm = v.nrm;
-            mv.uv = {v.pos.x + v.pos.z, v.pos.y}; // planar, only for tiling detail textures
-            auto ch = [&](int s) { return uint32_t(std::lround(srgbToLinear(float((v.rgba >> s) & 255u) / 255.0f) * 255.0f)); };
-            mv.color = ch(0) | (ch(8) << 8) | (ch(16) << 16) | (v.rgba & 0xff000000u);
-            m->vertices.push_back(mv);
-        }
+        m->vertices.resize(base + sv.size());
+        solidVertices(sv, std::span(m->vertices).subspan(base));
         for (uint32_t i : si) m->indices.push_back(base + i);
         MeshDef md; md.name = part.name; md.primitives.push_back(p);
         Node n; n.name = part.name; n.parent = 0; n.mesh = int(m->meshes.size());
         // decompose a translate/scale/rotateY part transform (enough for the built-in shapes)
-        const mat4& x = part.xf;
-        n.t = {x.at(0, 3), x.at(1, 3), x.at(2, 3)};
-        float sx = length({x.at(0, 0), x.at(1, 0), x.at(2, 0)}), sy = length({x.at(0, 1), x.at(1, 1), x.at(2, 1)}), sz = length({x.at(0, 2), x.at(1, 2), x.at(2, 2)});
-        n.s = {sx, sy, sz};
-        n.r = quat::axisAngle({0, 1, 0}, std::atan2(x.at(0, 2), x.at(0, 0)));
+        setUprightNode(n, part.xf);
         m->meshes.push_back(md);
         m->nodes.push_back(n);
     }
@@ -607,7 +557,7 @@ std::shared_ptr<UploadedModelAlphaGeneration> prepareUploadedAlpha(
     const auto append=[&](int w,int h,std::span<const uint8_t> rgba){
         GiCpuAlphaLevel level;level.width=uint32_t(w);level.height=uint32_t(h);
         level.alpha.resize(size_t(w)*size_t(h));
-        for(size_t i=0;i<level.alpha.size();++i)level.alpha[i]=rgba[i*4u+3u];
+        imageChannels(rgba,3,1,level.alpha);
         dst.levels.push_back(std::move(level));
     };
     append(img.width,img.height,base);
@@ -633,10 +583,7 @@ std::shared_ptr<UploadedMacroHeightGeneration> prepareUploadedMacroHeight(
     result->repeat=img.repeat;result->nearest=img.nearest;result->derivation=img.macroNormalRelief;
     const size_t count=size_t(img.width)*size_t(img.height),stride=derived?2u:1u;
     result->channels.resize(count*stride);
-    for(size_t i=0;i<count;++i){
-        result->channels[i*stride]=base[i*4u];
-        if(derived)result->channels[i*stride+1]=base[i*4u+1];
-    }
+    imageChannels(base,0,int(stride),result->channels);
     return result;
 }
 void uploadImage(gfx::Device& dev, Image& img) {
@@ -681,8 +628,7 @@ void uploadImage(gfx::Device& dev, Image& img) {
         if (img.virtualFallbackPreserveAlpha) {
             if (!dev.supports(gfx::PixelFormat::R8)) return;
             std::vector<uint8_t> alpha(w0*h0);
-            for (size_t i=0;i<alpha.size();++i)
-                alpha[i]=pixels[i*4u+3u];
+            imageChannels(pixels,3,1,alpha);
             gfx::TextureDesc ad;
             ad.width=img.width; ad.height=img.height;
             ad.format=gfx::PixelFormat::R8;
@@ -722,27 +668,7 @@ void uploadImage(gfx::Device& dev, Image& img) {
         std::vector<uint8_t> coarse(pixels.begin(),pixels.end());
         int width = img.width, height = img.height;
         while (std::max(width,height) > img.virtualFallbackMaxDimension) {
-            const int nextW = std::max(1,(width+1)/2);
-            const int nextH = std::max(1,(height+1)/2);
-            std::vector<uint8_t> reduced(size_t(nextW)*size_t(nextH)*4u);
-            for (int y = 0; y < nextH; ++y)
-                for (int x = 0; x < nextW; ++x) {
-                    uint32_t channel[4] = {};
-                    for (int dy = 0; dy < 2; ++dy)
-                        for (int dx = 0; dx < 2; ++dx) {
-                            const int sx = std::min(width-1,x*2+dx);
-                            const int sy = std::min(height-1,y*2+dy);
-                            const size_t pos = (size_t(sy)*size_t(width)+size_t(sx))*4u;
-                            for (int c = 0; c < 4; ++c)
-                                channel[c] += coarse[pos+size_t(c)];
-                        }
-                    const size_t dst = (size_t(y)*size_t(nextW)+size_t(x))*4u;
-                    for (int c = 0; c < 4; ++c)
-                        reduced[dst+size_t(c)] = uint8_t((channel[c]+2u)/4u);
-                }
-            coarse.swap(reduced);
-            width = nextW;
-            height = nextH;
+            coarse = halveRgba8(coarse, width, height, width, height);
         }
         gfx::TextureDesc td;
         td.width = width; td.height = height;
@@ -905,13 +831,8 @@ void ensureTangents(Model& m) {
     for (const auto& mesh : m.meshes)
         for (const auto& p : mesh.primitives) {
             if (p.indexCount < 3) continue;
-            bool defaults = true, uvs = false;
-            for (uint32_t i = 0; i < p.indexCount && (defaults || !uvs); ++i) {
-                const ModelVertex& v = m.vertices[m.indices[p.firstIndex + i]];
-                defaults = defaults && v.tangent.x == 1 && v.tangent.y == 0 && v.tangent.z == 0 && v.tangent.w == 1;
-                uvs = uvs || v.uv.x != 0 || v.uv.y != 0;
-            }
-            if (defaults && uvs) generateTangents(m.vertices, m.indices, p.firstIndex, p.indexCount);
+            const auto sides = std::span(m.indices).subspan(p.firstIndex, p.indexCount);
+            if (modelPartWantsTangents(m.vertices, sides)) generateTangents(m.vertices, m.indices, p.firstIndex, p.indexCount);
         }
 }
 } // namespace
@@ -1441,8 +1362,8 @@ bool uploadModel(gfx::Device& dev, Model& m, bool keepCpu,
             for (auto& p : mesh.primitives) {
                 if (p.morphTargets <= 0 || p.morphDeltas.empty()) continue;
                 p.morphTexel = uint32_t(at);
-                for (size_t i = 0; i + 2 < p.morphDeltas.size(); i += 3, ++at)
-                    for (int k = 0; k < 3; ++k) data[at * 4 + size_t(k)] = p.morphDeltas[i + size_t(k)];
+                facePixels(p.morphDeltas, std::span(data).subspan(at * 4));
+                at += p.morphDeltas.size() / 3;
             }
         gfx::TextureDesc td;
         td.width = width; td.height = height;

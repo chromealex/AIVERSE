@@ -1,0 +1,24 @@
+// The WebGPU backend for the browser, a library of its own: only WebAssembly has it. WebGPUDevice.cpp makes a gfx::Device from it
+// (docs/fledge-in-engine.md).
+use web/calls as webgpu_calls
+use web/state as webgpu_state
+
+// The device lives in the function that this gives: call it for every operation (WebGpuOp), once `ready` said yes, and drop it after
+// WebGpuOp.CLOSE. The callbacks are those of webgpu_state.Host. `seen`: SEEN_* of state.fdg, `power`: GPUPowerPreference or "",
+// `url` and `text`: where the pack of shaders is, or the pack itself.
+@export(nemi_webgpu_fdg_open) fn open(
+	say, log, fault, name: fn(str),
+	allow: fn(str, str, str) -> bool,
+	ready: fn(bool, str),
+	final: fn(int, int, bool, ptr),
+	miss: fn(str, str, ptr, ptr),
+	room: fn(long, long, long, long) -> ptr,
+	tell: fn(),
+	seen: ptr,
+	selector, power, url, text: str
+) -> fn(webgpu_calls.WebGpuOp, long, long, ptr) -> long {
+	let host = webgpu_state.Host { say, log, fault, name, allow, ready, final, miss, room, tell }
+	return webgpu_calls.open(host, seen, selector, power, url, text)
+}
+
+@export(nemi_webgpu_fdg_available) fn available() -> bool { return webgpu_calls.available() }

@@ -1,5 +1,6 @@
 #include "FledgeOps.h"
 #include "BalanceOps.h"
+#include "BattleNetOps.h"
 #include "BrandingOps.h"
 #include "BuildingBridgeOps.h"
 #include "DataOps.h"
@@ -9,7 +10,9 @@
 #include "HeatOps.h"
 #include "LensOps.h"
 #include "LocalizationOps.h"
+#include "LockstepOps.h"
 #include "ModelingOps.h"
+#include "ModsOps.h"
 #include "MotionDirectorOps.h"
 #include "NativeBuildOps.h"
 #include "NeuralModelOps.h"
@@ -17,13 +20,22 @@
 #include "OverlayOps.h"
 #include "PackageTool.h"
 #include "PortOps.h"
+#include "ProjectFileEdits.h"
 #include "RaidOps.h"
+#include "RoadOps.h"
 #include "RouteOps.h"
+#include "ScenarioOps.h"
+#include "SchemaOps.h"
+#include "ScriptOps.h"
+#include "SimTools.h"
 #include "SoundGenOps.h"
+#include "StrategicOps.h"
 #include "StudioPlugin.h"
+#include "TerrainOps.h"
 #include "TileOps.h"
 #include "UiOps.h"
 #include "WaterOps.h"
+#include "XrOps.h"
 #include "apps/editor/fledge/EditorOps.h"
 
 #include <algorithm>
@@ -126,9 +138,21 @@ Json find(Workspace& ws, const std::string& what, Json with, const Json& params)
     if (auto answer = motionAnswer(ws, what, with)) return *std::move(answer);
 #endif
     if (auto answer = fieldAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = groundAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = roadAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = routeAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = tileAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = waterAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = campaignAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = scenarioAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = schemaAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = scriptAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = modsAnswer(ws, what, with)) return *std::move(answer);
+#ifdef NEMI_BATTLE_OPS
+    if (what == "battle") return simulateBattles(with);
+#endif
+    if (auto answer = netAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = xrAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = buildingAnswer(ws, what, with)) return *std::move(answer);
     return askScript(ws, what, with);
 }
@@ -159,7 +183,7 @@ Json namesIn(const Workspace& ws, const std::string& folder) {
 }
 
 // Into game.json, or with "doc" as "rules" into rules.json; "checked" there: the game has to load with the new rules, and does so.
-void save(Workspace& ws, const Json& step) {
+void save(Workspace& ws, const Json& step, const ProjectFileEdit* with) {
     Project& project = ws.project;
     const bool rules = step.getStr("doc") == "rules", checked = step.getBool("checked");
     Json& document = rules ? project.rulesJson : project.manifest;
@@ -174,11 +198,26 @@ void save(Workspace& ws, const Json& step) {
     if (rules && checked) game::loadRules(next);
     std::swap(next, document);
     std::string error;
-    if (rules ? !project.saveRules(&error, step.getStr("history")) : !project.saveManifest(&error, step.getStr("history"))) {
+    if (rules ? !project.saveRules(&error, step.getStr("history"), with) : !project.saveManifest(&error, step.getStr("history"))) {
         document = std::move(next);
         throw std::runtime_error(error);
     }
-    if (rules && checked) project.reloadRules();
+    if (rules && (checked || step.getBool("reload"))) project.reloadRules();
+    if (step.has("saved")) ws.note({rules ? Change::Rules : Change::Project, 0, 0, -1, -1, -1, step.getStr("saved")});
+}
+
+// A text file, and what the step saves with it: a new file comes with that or not at all.
+void write(Workspace& ws, const Json& step, const std::string& text) {
+    const std::string path = step.getStr("write");
+    if (!step.getBool("new")) {
+        writeProjectText(ws, path, text);
+        if (step.has("save")) save(ws, step, nullptr);
+        return;
+    }
+    ProjectFileEdit file{newProjectFile(ws, path), {}, text};
+    file.createOnly = true;
+    if (step.has("save")) save(ws, step, &file);
+    else applyProjectFileEdits(ws.project.dir, {file});
 }
 
 void changeMap(Workspace& ws, const Json& step) {
@@ -198,6 +237,28 @@ void changeMap(Workspace& ws, const Json& step) {
     for (const auto& named : step["ids"].items()) ws.map.data.entities.at(size_t(named[size_t(0)].integer())).id = named[size_t(1)].str(); // those that had none
     put(ws.map.data.extra);
     ws.map.touched();
+}
+
+// Things of the map: "remove" has their places, the last one first, "add" what to put in.
+void changeThings(MapDoc& map, const Json& things) {
+    map.beginEdit();
+    for (const auto& at : things["remove"].items()) {
+        const auto i = ptrdiff_t(at.integer());
+        map.data.removeRoadEndpoint(int(i));
+        map.data.entities.erase(map.data.entities.begin() + i);
+    }
+    for (const auto& one : things["add"].items()) {
+        DocEntity e;
+        for (const auto& [name, value] : one.members()) {
+            if (name == "type") e.type = value.str();
+            else if (name == "owner") e.owner = int(value.integer());
+            else if (name == "x") e.x = float(value.toDouble());
+            else if (name == "z") e.z = float(value.toDouble());
+            else e.extra.set(name, value);
+        }
+        map.data.entities.push_back(std::move(e));
+    }
+    map.touched();
 }
 
 // Tells the windows what a step changed.
@@ -242,6 +303,7 @@ Json around(Workspace& ws, const std::string& needs, Json& params, std::string& 
         else if (need.starts_with("names:")) out.set(need, namesIn(ws, need.substr(6)));
         else if (need == "map.size") out.set(need, Json::parse("[" + std::to_string(ws.map.data.w) + "," + std::to_string(ws.map.data.h) + "]"));
         else if (need == "map.world") out.set(need, Json::fromBool(ws.map.data.worldSpace));
+        else if (need == "map.relief") out.set(need, mapRelief(ws.map.data));
         else if (need == "stamp") out.set(need, newLightStamp());
         else if (need == "map.entities") out.set(need, mapEntities(ws));
         else if (need.starts_with("map.")) out.set(need, ws.map.data.extra[need.substr(4)]);
@@ -265,11 +327,12 @@ Json make(Workspace& ws, const Json& step, const Json& params) {
     if (step.has("plugins"))
         return first("plugins") == "runtime" ? studioPluginRuntime() : manageStudioPlugins(ws.engineDir, first("plugins"), with("plugins").str());
     if (step.has("background")) inBackground(ws, step.getStr("background"), step);
-    if (step.has("save")) save(ws, step);
-    if (step.has("write")) writeProjectText(ws, step.getStr("write"), step.has("from") ? params.getStr(step.getStr("from")) : step.getStr("text"));
+    if (step.has("write")) write(ws, step, step.has("from") ? params.getStr(step.getStr("from")) : step.getStr("text"));
+    else if (step.has("save")) save(ws, step, nullptr);
     if (step.has("publish")) publishProjectTexts(ws, step["publish"], step.getStr("lock"), step["still"]);
     if (step.has("remove")) removeProjectFile(ws, step.getStr("remove"));
     if (step.has("map")) changeMap(ws, step);
+    if (step.has("things")) changeThings(ws.map, step["things"]);
     if (step.has("log")) ws.log("mcp", step.getStr("log"));
     Json out = step["result"];
     if (step.has("file")) out.set("text", Json::string(engineFile(ws, step.getStr("file"))));
@@ -302,7 +365,7 @@ void registerFledgeOps(Workspace& ws, const char* group) {
             tell(ws, step);
             return out;
         };
-        Workspace::Op made{std::move(op.name), std::move(op.about), Json::parse(op.schema), run, op.needs == "window"};
+        Workspace::Op made{std::move(op.name), withSimNames(std::move(op.about)), Json::parse(op.schema), run, op.needs == "window"};
         if (op.needs.starts_with("simulation")) registerNativeSimulationCheck(ws, std::move(made));
         else ws.registerOp(std::move(made));
     }

@@ -20,5 +20,6 @@ Json editorStep(std::string_view group, std::string_view name, const Json& param
 
 // A step of building_requests.fdg. By itself, for programs that make buildings and have no editor.
 Json buildingStep(std::string_view name, const Json& params);
+Json roomsStep(std::string_view name, const Json& params); // building_rooms.fdg
 
 } // namespace nemi::fledge

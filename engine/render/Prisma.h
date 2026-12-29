@@ -159,65 +159,23 @@ struct PrismaUnderwaterState {
 };
 
 // Pure presentation transition policy, testable without a GPU device.
-inline PrismaUnderwaterState advancePrismaUnderwater(
-        PrismaUnderwaterState state,PrismaUnderwater target,float seconds) {
-    const float dt=std::isfinite(seconds)?std::clamp(seconds,0.f,0.25f):0.f;
-    const float alpha=1.f-std::exp(-dt*6.f);
-    auto smooth=[alpha](float& v,float goal){v+=alpha*(goal-v);};
-    auto finite=[](float v,float lo,float hi) {
-        return std::isfinite(v)?std::clamp(v,lo,hi):lo;
-    };
-    if(target.submerged!=state.wasSubmerged && dt>0.f)
-        state.crossing=1.f;
-    state.wasSubmerged=target.submerged;
-    state.crossing*=std::exp(-dt*8.f);
-    const float opacity=target.surfaceBlend>=0.f ?
-        finite(target.surfaceBlend,0.f,1.f) : (target.submerged?1.f:0.f);
-    smooth(state.blend,opacity);
-    state.surfaceBlend=opacity;
-    if(target.submerged || opacity>0.f) {
-        smooth(state.tintR,finite(target.tintR,0.f,1.f));
-        smooth(state.tintG,finite(target.tintG,0.f,1.f));
-        smooth(state.tintB,finite(target.tintB,0.f,1.f));
-        smooth(state.absorption,finite(target.absorption,0.f,4.f));
-        smooth(state.depthMetres,finite(target.depthMetres,0.f,10000.f));
-        // Signed distance is required by the depth compositor to clip each
-        // scene ray against the water plane instead of tinting air segments.
-        state.surfaceOffset=finite(target.surfaceOffset,-10000.f,10000.f);
-        smooth(state.distortion,finite(target.distortion,0.f,1.f));
-        smooth(state.scattering,finite(target.scattering,0.f,1.f));
-    }
-    if(state.blend<0.0001f && state.crossing<0.0001f && !target.submerged)
-        state={};
-    return state;
-}
+PrismaUnderwaterState advancePrismaUnderwater(
+        PrismaUnderwaterState state,PrismaUnderwater target,float seconds);
 
 // Fraction of a camera-to-scene segment below the water plane.
 // a/b are signed (surfaceY - endpointY). Handles partial crossings in
 // either direction, a fully submerged ray, and a fully airborne ray.
-inline float prismaUnderwaterRayFraction(float a,float b) {
-    if(!std::isfinite(a)||!std::isfinite(b))return 0.f;
-    if(a>=0.f&&b>=0.f)return 1.f;
-    if(a<=0.f&&b<=0.f)return 0.f;
-    return std::clamp(std::max(a,b)/(std::abs(a)+std::abs(b)),0.f,1.f);
-}
+float prismaUnderwaterRayFraction(float a,float b);
 
 struct PrismaUnderwaterBudget {
     float distortion=0,scattering=0,crossing=0;
     uint32_t samples=0;
 };
 // Explicit mobile-friendly quality policy: no extra scene passes or textures.
-inline PrismaUnderwaterBudget prismaUnderwaterBudget(PrismaQuality quality) {
-    switch(quality) {
-        case PrismaQuality::Off:return {};
-        case PrismaQuality::Low:return {0.2f,0.25f,0.3f,1};
-        case PrismaQuality::Medium:return {0.6f,0.7f,0.7f,2};
-        case PrismaQuality::High:return {1.f,1.f,1.f,3};
-    }
-    return {};
-}
+PrismaUnderwaterBudget prismaUnderwaterBudget(PrismaQuality quality);
 
 class PrismaVolumeStack;
+struct PrismaStep; // PrismaFrame.h
 
 // Screen distortion ring of an explosion / impact (heatHaze effect). Presentation only:
 // the game sends the live waves of a view every frame (radius grows, strength fades).
@@ -226,6 +184,17 @@ struct PrismaShockwave {
     float radius = 1.0f;     // current ring radius, world units
     float thickness = 0.6f;  // ring width, world units
     float strength = 1.0f;   // 0..1 (fade it out as the wave expands)
+};
+
+// By how much the picture of a view is shifted, and with which lens: frames that are brought together (engine/fledge/post_view.fdg).
+struct PrismaShift {
+    uint64_t jitterSequence = 0;
+    float2 currentJitterUv{}, previousJitterUv{}; // NDC jitter / 2, unflipped UV
+    bool jitterActive = false;
+    float lastJitterPixels = 0;
+    bool projectionKnown = false;
+    bool previousOrtho = false;
+    float previousFovY = 0, previousNear = 0, previousFar = 0;
 };
 
 // Inputs of an external temporal upscaler (DLSS through the NVIDIA NGX SDK, or any other
@@ -725,6 +694,10 @@ private:
         PrismaBloomGraphCache bloomGraph; // invalidates on size, mip count or HDR format changes
         std::unique_ptr<PrismaRhiExecutor> graphExecutor; // size-shared graph cache, NOT view-owned
     };
+    // Runs steps of post_chain.fdg. With `graph` they go through a render graph (opt-in, the same picture); `cached` keeps the plan of the
+    // glow, whose way down may then live in the pool of the graph. The target with the result, which may be of that pool.
+    gfx::TextureHandle runSteps(Sized&, const Target& source, std::span<const PrismaStep> steps, const float (*numbers)[20], int result,
+                                bool graph, bool cached = false, bool pooled = false);
     Target runCompositor(Sized&, Target scene, const PrismaCompositor&, const CameraInputs&, float flip, int& encoded);
     struct RetiredSized {
         Sized resources;
@@ -744,7 +717,7 @@ private:
         float depthNear=0,depthFar=0,spotPixels=0;
         double time=0;
     };
-    struct TemporalView {
+    struct TemporalView : PrismaShift {
         gfx::TextureHandle history[2]; // RGBA16F: HDR RGB + previous hardware depth in A
         int width = 0, height = 0;
         int inputWidth = 0, inputHeight = 0;
@@ -758,15 +731,8 @@ private:
         bool receiverNativeJitterGrid=false; // last stored route-4 native index grid
         macro::ReceiverReplayGovernor receiverReplayGovernor{};
         macro::SurfaceRayPlanarBudgetGovernor planarBudget{};
-        uint64_t jitterSequence = 0;
-        float2 currentJitterUv{}, previousJitterUv{}; // NDC jitter / 2, unflipped UV
-        bool jitterActive = false;
-        float lastJitterPixels = 0;
         bool preflightRejected = false;
         unsigned preflightCooldown = 0;
-        bool projectionKnown = false;
-        bool previousOrtho = false;
-        float previousFovY = 0, previousNear = 0, previousFar = 0;
     };
     struct MotionView {
         mat4 previousViewProj;

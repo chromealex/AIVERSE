@@ -10,7 +10,7 @@ target_compile_features(nemi_vivid PUBLIC cxx_std_20)
 # No direct Metal or Vulkan implementation is linked from this library.
 add_library(nemi_vivid_gpu STATIC GpuMorph.cpp)
 add_library(NEMI::vivid_gpu ALIAS nemi_vivid_gpu)
-target_link_libraries(nemi_vivid_gpu PUBLIC nemi_vivid nemi_engine)
+target_link_libraries(nemi_vivid_gpu PUBLIC nemi_vivid nemi_engine PRIVATE nemi_fledge)
 target_compile_features(nemi_vivid_gpu PUBLIC cxx_std_20)
 
 # Optional 48B -> 60B GPU ModelVertex stream conversion. Renderer3D still
@@ -22,9 +22,9 @@ target_compile_features(nemi_vivid_mesh PUBLIC cxx_std_20)
 
 # Per-character GPU presentation owner. Each actor owns independent writable
 # compute/model vertex streams, with no second animation scheduler.
-add_library(nemi_vivid_actor STATIC GpuActorStream.cpp GpuActorRetirement.cpp GpuMorphSharedAsset.cpp GpuMorphAssetCache.cpp)
+add_library(nemi_vivid_actor STATIC GpuActorStream.cpp GpuActorRetirement.cpp GpuMorphSharedAsset.cpp GpuMorphAssetCache.cpp CpuActorStream.cpp)
 add_library(NEMI::vivid_actor ALIAS nemi_vivid_actor)
-target_link_libraries(nemi_vivid_actor PUBLIC nemi_vivid_mesh)
+target_link_libraries(nemi_vivid_actor PUBLIC nemi_vivid_mesh PRIVATE nemi_fledge)
 target_compile_features(nemi_vivid_actor PUBLIC cxx_std_20)
 
 # Asset layer: the versioned human data contract (DNA, rig, materials, groom,
@@ -43,7 +43,9 @@ target_compile_features(nemi_vivid_asset PUBLIC cxx_std_20)
 # human_* operations use it; game runtime does not need it.
 add_library(nemi_vivid_human STATIC
     HumanPreview.cpp HumanCreatorSession.cpp HumanImport.cpp HumanWardrobe.cpp HumanLod.cpp MetaHumanAdapter.cpp MorphLod.cpp
-    SculptPick.cpp SkinWeights.cpp RigEdits.cpp LodMapping.cpp ScalpSkinning.cpp ActorMouth.cpp)
+    SculptPick.cpp SkinWeights.cpp RigEdits.cpp LodMapping.cpp ScalpSkinning.cpp ActorMouth.cpp
+    HumanWalkPreview.cpp HumanStudioLighting.cpp HumanStudioRenderer.cpp SculptDraw.cpp
+    SculptSent.cpp SculptSentRenderer.cpp HumanIdleFace.cpp)
 add_library(NEMI::vivid_human ALIAS nemi_vivid_human)
 add_library(NEMI::vivid_authoring ALIAS nemi_vivid_human)
 target_include_directories(nemi_vivid_human PUBLIC ${PROJECT_SOURCE_DIR})
@@ -53,7 +55,7 @@ target_compile_features(nemi_vivid_human PUBLIC cxx_std_20)
 # Legacy render::Pose adapter; core remains usable without nemi_models.
 add_library(nemi_vivid_render STATIC MorphBinding.cpp)
 add_library(NEMI::vivid_render ALIAS nemi_vivid_render)
-target_link_libraries(nemi_vivid_render PUBLIC nemi_vivid nemi_models)
+target_link_libraries(nemi_vivid_render PUBLIC nemi_vivid nemi_models PRIVATE nemi_fledge)
 target_compile_features(nemi_vivid_render PUBLIC cxx_std_20)
 
 # MotionWeave owns the complete skeleton/animation graph and presentation ECS.

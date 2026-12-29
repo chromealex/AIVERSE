@@ -1,0 +1,221 @@
+// Weather, wind, zones, paths and trampled fields of a map (engine/game/Environment.h).
+use game_rows as doc
+use real
+use rules_data
+use rules_doc as rules
+use rules_names
+
+fn _d[T: real.Real](d: rules_data.EnvDef[T], v: T) -> T {
+	return v/d.scale
+}
+
+fn _skill_ref[T: real.Real](b: rules.Book[T], r: rules_data.Rules[T], j: doc.At, where: str) -> int! {
+	if rules.is_null(b, j) {
+		return -1
+	}
+	let k = rules_names.find_player_ability(r, rules.as_text(b, j, ""))
+	if k<0 {
+		env_fail(where, "unknown player ability '"+rules.as_text(b, j, "")+"' (rules playerAbilities)")?
+	}
+	return k
+}
+
+fn _status_ref[T: real.Real](b: rules.Book[T], r: rules_data.Rules[T], j: doc.At, where: str) -> int! {
+	if rules.is_null(b, j) {
+		return -1
+	}
+	let k2 = rules_names.find_status(r, rules.as_text(b, j, ""))
+	if k2<0 {
+		env_fail(where, "unknown status '"+rules.as_text(b, j, "")+"'")?
+	}
+	return k2
+}
+
+fn _flag[T: real.Real](b: rules.Book[T], wj: doc.At, n: str) -> bool {
+	if rules.is_list(b, wj) {
+		for x in rules.items(b, wj) {
+			if rules.as_text(b, x, "")==n {
+				return true
+			}
+		}
+		return false
+	}
+	return rules.flag(b, wj, n, false)
+}
+
+fn load_environment[T: real.Real](b: rules.Book[T], d: rules_data.EnvDef[T], r: rules_data.Rules[T], rj, mj: doc.At) -> ! {
+	if !(rules.is_object(b, rj))&&!(rules.is_object(b, mj)) {
+		return
+	}
+	d.active = true
+	d.scale = rules.as_real(b, either(b, rj, mj, "scale"), real.whole(b.one, 1))?
+	if !rules.above_zero(d.scale) {
+		env_fail("scale", "must be > 0")?
+	}
+	let fg = either(b, rj, mj, "fog")
+	if rules.is_object(b, fg) {
+		d.fog.memory = rules.flag(b, fg, "memory", true)
+		d.fog.start_size = (rules.number(b, fg, "startFowSize", real.whole(b.one, 0))?)/d.scale
+		d.fog.start_time = rules.number(b, fg, "startDuration", rules.above_zero(d.fog.start_size) ? real.whole(b.one, 3) : real.whole(b.one, 0))?
+	}
+	// authored distance -> world
+	// ---- weather: "weather": ["rain", "snow", "lightning", "blizzard"] + "season": "winter" + tuning
+	let wj = either(b, rj, mj, "weather")
+	let w = d.weather
+	w.rain = _flag(b, wj, "rain")
+	w.snow = _flag(b, wj, "snow")
+	w.lightning = _flag(b, wj, "lightning")
+	w.blizzard = _flag(b, wj, "blizzard")
+	w.winter = rules.as_text(b, either(b, rj, mj, "season"), "")=="winter"
+	let wt = either(b, rj, mj, "weatherParams")
+	w.puddles_fill = rules.number(b, wt, "puddlesFillSpeed", w.puddles_fill)?
+	w.puddles_dry = rules.number(b, wt, "puddlesDrySpeed", w.puddles_dry)?
+	w.rain_wait = rules.number(b, wt, "rainWaitTime", w.rain_wait)?
+	w.no_rain_wait = rules.number(b, wt, "noRainWaitTime", w.no_rain_wait)?
+	w.snow_restore = rules.number(b, wt, "snowRestoringSpeed", w.snow_restore)?
+	w.snow_wait = rules.number(b, wt, "snowWaitTime", w.snow_wait)?
+	w.snow_fill_chance = rules.number(b, wt, "snowFillRandomFactor", w.snow_fill_chance)?
+	if rules.has(b, wt, "snowFillTimeRange") {
+		let iv = interval(b, rules.at(b, wt, "snowFillTimeRange"))?
+		w.snow_fill_min = iv.a
+		w.snow_fill_max = iv.b
+	}
+	w.blizzard_wait = rules.number(b, wt, "blizzardWaitTime", w.blizzard_wait)?
+	w.blizzard_fill = rules.number(b, wt, "blizzardFillTime", w.blizzard_fill)?
+	w.blizzard_kill_speed = rules.number(b, wt, "blizzardUnitKillSpeed", w.blizzard_kill_speed)?
+	w.blizzard_speed = rules.number(b, wt, "blizzardUnitSpeedFactor", w.blizzard_speed)?
+	if rules.has(b, wt, "blizzardUnitKillFactor") {
+		let iv2 = interval(b, rules.at(b, wt, "blizzardUnitKillFactor"))?
+		w.blizzard_resist_min = iv2.a
+		w.blizzard_resist_max = iv2.b
+	}
+	w.lightning_kill_time = rules.number(b, wt, "lightningKillTime", w.lightning_kill_time)?
+	w.lightning_kill_chance = rules.int_of(rules.whole(b, wt, "lightningKillFactor", long(w.lightning_kill_chance))?)
+	w.lightning_range = _d(d, rules.number(b, wt, "lightningKillRange", w.lightning_range*d.scale)?)
+	w.lightning_structure_kill = rules.int_of(rules.whole(b, wt, "lightningPointKillValue", long(w.lightning_structure_kill))?)
+	w.lightning_time = rules.number(b, wt, "lightningTime", w.lightning_time)?
+	w.lightning_wait = rules.number(b, wt, "lightningWaitTime", w.lightning_wait)?
+	if rules.has(b, wt, "lightningBurn") {
+		let b_ = rules.at(b, wt, "lightningBurn")
+		w.burn_id = rules.text(b, b_, "field", "")
+		w.burn_value = rules.int_of(rules.whole(b, b_, "value", 100)?)
+		w.burn_radius = _d(d, rules.number(b, b_, "radius", real.whole(b.one, 0))?)
+	}
+	w.rain_spread = real.within(rules.number(b, wt, "grassRainBurnRandomFactor", w.rain_spread)?, real.whole(b.one, 0), real.whole(b.one, 1))
+	w.blizzard_var = rules.text(b, wt, "blizzardVar", w.blizzard_var)
+	if !rules.above_zero(w.blizzard_kill_speed)||!rules.above_zero(w.puddles_fill)||!rules.above_zero(w.puddles_dry) {
+		env_fail("weatherParams", "speeds and times must be > 0")?
+	}
+	// ---- wind
+	let wn = either(b, rj, mj, "wind")
+	if rules.is_object(b, wn) {
+		let n = d.wind
+		n.enabled = rules.flag(b, wn, "enabled", true)
+		n.idle_min = rules.number(b, wn, "minIdleDuration", n.idle_min)?
+		n.idle_max = rules.number(b, wn, "maxIdleDuration", n.idle_max)?
+		n.blow_min = rules.number(b, wn, "minBlowDuration", n.blow_min)?
+		n.blow_max = rules.number(b, wn, "maxBlowDuration", n.blow_max)?
+		n.force_min = _d(d, rules.number(b, wn, "minForce", n.force_min*d.scale)?)
+		n.force_max = _d(d, rules.number(b, wn, "maxForce", n.force_max*d.scale)?)
+	}
+	// ---- zones
+	for zj in rules.items(b, either(b, rj, mj, "zones")) {
+		let z = rules_data.new_env_zone(b.one)
+		z.id = rules.text(b, zj, "id", "")
+		let k3 = rules.text(b, zj, "kind", "other")
+		z.tag = k3
+		z.kind = k3=="water" ? rules_data.EnvZoneKind.Water : (k3=="road" ? rules_data.EnvZoneKind.Road : rules_data.EnvZoneKind.Other)
+		z.slowdown = rules.number(b, zj, "slowdown", real.whole(b.one, 1))?
+		if !rules.above_zero(z.slowdown) {
+			env_fail("zones."+z.id, "slowdown must be > 0")?
+		}
+		if rules.has(b, zj, "circle") {
+			z.center = pos(b, rules.at(b, zj, "circle"))?
+			z.radius = rules.as_real(b, rules.item(b, rules.at(b, zj, "circle"), 2), real.whole(b.one, 0))?
+		} else if rules.has(b, zj, "rect") {
+			let rr = rules.at(b, zj, "rect")
+			let x = rules.as_real(b, rules.item(b, rr, 0), real.whole(b.one, 0))?
+			let y = rules.as_real(b, rules.item(b, rr, 1), real.whole(b.one, 0))?
+			let w2 = rules.as_real(b, rules.item(b, rr, 2), real.whole(b.one, 0))?
+			let h = rules.as_real(b, rules.item(b, rr, 3), real.whole(b.one, 0))?
+			z.poly = [rules_data.Place { x: x, y: real.whole(b.one, 0), z: y }, rules_data.Place { x: x+w2, y: real.whole(b.one, 0), z: y }, rules_data.Place { x: x+w2, y: real.whole(b.one, 0), z: y+h }, rules_data.Place { x: x, y: real.whole(b.one, 0), z: y+h }]
+		} else {
+			for p_ in rules.items(b, rules.at(b, zj, "poly")) {
+				push(z.poly, pos(b, p_)?)
+			}
+		}
+		if !rules.above_zero(z.radius)&&len(z.poly)<3 {
+			env_fail("zones."+z.id, "needs \"poly\" (3+ points), \"rect\" or \"circle\"")?
+		}
+		push(d.zones, z)
+	}
+	// ---- splines (paths, auto skills)
+	for sj in rules.items(b, either(b, rj, mj, "splines")) {
+		let sp = rules_data.new_env_spline(b.one)
+		sp.id = rules.text(b, sj, "id", "")
+		let pts: [rules_data.Place[T]] = []
+		for p_ in rules.items(b, rules.at(b, sj, "points")) {
+			push(pts, pos(b, p_)?)
+		}
+		if len(pts)<2 {
+			env_fail("splines."+sp.id, "needs 2+ points")?
+		}
+		sp.points = pts
+		sp.loop = rules.flag(b, sj, "loop", false)
+		sp.skill = _skill_ref(b, r, rules.at(b, sj, "skill"), "splines."+sp.id+".skill")?
+		sp.velocity = _d(d, rules.number(b, sj, "velocity", real.whole(b.one, 100)*d.scale)?)
+		sp.emit_period = rules.number(b, sj, "emitPeriod", sp.emit_period)?
+		sp.first_emission = rules.number(b, sj, "firstEmissionCooldown", sp.first_emission)?
+		sp.enabled = rules.flag(b, sj, "enabled", true)
+		push(d.splines, sp)
+	}
+	// ---- trample fields (grass / snow); the runtime resolves the grid field ids
+	for tj in rules.items(b, either(b, rj, mj, "trample")) {
+		let t = rules_data.new_env_trample_def(b.one)
+		t.field_id = rules.text(b, tj, "field", "")
+		if len(t.field_id)==0 {
+			env_fail("trample", "needs \"field\" (a grid field id)")?
+		}
+		t.per_second = rules.number(b, tj, "perSecond", real.whole(b.one, 0))?
+		for row in rules.items(b, rules.at(b, tj, "speed")) {
+			push(t.speed, rules_data.PairTT { a: rules.as_real(b, rules.item(b, row, 0), real.whole(b.one, 0))?, b: rules.as_real(b, rules.item(b, row, 1), real.whole(b.one, 0))? })
+		}
+		t.lerp_speed = rules.number(b, tj, "lerpSpeed", real.whole(b.one, -1))?
+		t.restore = rules.number(b, tj, "restore", real.whole(b.one, 0))?
+		t.snow_restore = rules.flag(b, tj, "snowRestore", false)
+		t.kill_id = rules.text(b, tj, "killField", "")
+		t.kill_above = rules.int_of(rules.whole(b, tj, "killAbove", 1)?)
+		t.hide_status = _status_ref(b, r, rules.at(b, tj, "hideStatus"), "trample.hideStatus")?
+		t.hide_above = rules.number(b, tj, "hideAbove", real.whole(b.one, 0))?
+		t.skip_roads = rules.flag(b, tj, "skipRoads", true)
+		push(d.trample, t)
+	}
+}
+
+fn fresh_environment[T: real.Real](b: rules.Book[T]) -> rules_data.EnvDef[T] {
+	let d = rules_data.new_env_def(b.one)
+	return d
+}
+
+// A value of the map, or that of the rules.
+fn either[T: real.Real](b: rules.Book[T], rules_, map_: doc.At, k: str) -> doc.At {
+	return rules.has(b, map_, k) ? rules.at(b, map_, k) : rules.at(b, rules_, k)
+}
+
+fn env_fail(where, what: str) -> ! {
+	fail("environment."+where+": "+what)
+}
+
+fn interval[T: real.Real](b: rules.Book[T], j: doc.At) -> rules_data.PairTT[T]! {
+	if rules.is_list(b, j) {
+		return rules_data.PairTT { a: rules.as_real(b, rules.item(b, j, 0), real.whole(b.one, 0))?, b: rules.as_real(b, rules.item(b, j, 1), rules.as_real(b, rules.item(b, j, 0), real.whole(b.one, 0))?)? }
+	}
+	if rules.is_object(b, j) {
+		return rules_data.PairTT { a: rules.number(b, j, "min", real.whole(b.one, 0))?, b: rules.number(b, j, "max", rules.number(b, j, "min", real.whole(b.one, 0))?)? }
+	}
+	return rules_data.PairTT { a: rules.as_real(b, j, real.whole(b.one, 0))?, b: rules.as_real(b, j, real.whole(b.one, 0))? }
+}
+
+fn pos[T: real.Real](b: rules.Book[T], j: doc.At) -> rules_data.Place[T]! {
+	return rules_data.Place { x: rules.as_real(b, rules.item(b, j, 0), real.whole(b.one, 0))?, y: real.whole(b.one, 0), z: rules.as_real(b, rules.item(b, j, rules.size(b, j)>=3 ? 2 : 1), real.whole(b.one, 0))? }
+}

@@ -79,21 +79,8 @@ struct HandPose {
 
 // Hands of one COCO-WholeBody / RTMW raw frame (points 91-111 left, 112-132 right), in the same basis conversion as
 // the body (LandmarkSets.h toCaptureFrame).
-inline std::array<HandPose, 2> handsFromWholeBody(const std::vector<float3>& points, const std::vector<float>& confidence,
-                                                  CaptureSpace space, int imageHeight = 0, bool flipY = true, bool flipZ = true, float scale = 1) {
-    std::array<HandPose, 2> h{};
-    for (int s = 0; s < 2; ++s)
-        for (size_t k = 0; k < kHandPoints; ++k) {
-            const size_t i = (s ? 112 : 91) + k;
-            if (i >= points.size()) continue;
-            float3 p = points[i];
-            if (space == CaptureSpace::Image) p.y = flipY ? float(imageHeight) - p.y : p.y;
-            else p = float3{p.x * scale, (flipY ? -p.y : p.y) * scale, (flipZ ? -p.z : p.z) * scale};
-            h[size_t(s)].point[k] = p;
-            h[size_t(s)].confidence[k] = i < confidence.size() ? confidence[i] : 1.f;
-        }
-    return h;
-}
+std::array<HandPose, 2> handsFromWholeBody(const std::vector<float3>& points, const std::vector<float>& confidence,
+                                           CaptureSpace space, int imageHeight = 0, bool flipY = true, bool flipZ = true, float scale = 1);
 
 using HandFrame = std::array<HandPose, 2>; // subject's left, then right
 

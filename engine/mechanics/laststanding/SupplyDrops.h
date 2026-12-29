@@ -11,32 +11,10 @@ struct SupplyDropState{uint32_t dropped=0,lastTick=0;std::vector<SupplyDrop> fal
 enum class SupplyDropEventKind:uint8_t{Announced,Landed};
 struct SupplyDropEvent{SupplyDropEventKind kind{};uint32_t id=0;Vec2 point;uint32_t lands=0;int64_t lootTable=0;bool operator==(const SupplyDropEvent&)const=default;};
 using SupplyDropEvents=std::vector<SupplyDropEvent>;
-inline bool valid(const SupplyDropDef& d){
-    using namespace lastStandingDetail;
-    return d.firstTick<=kLastStandingMaxTicks&&d.intervalTicks>0&&d.intervalTicks<=kLastStandingMaxTicks&&d.maxDrops<=256&&d.fallTicks<=kLastStandingMaxTicks&&radiusOk(d.altitude)&&d.lootTable>0&&radiusOk(d.edgeMargin);
-}
-inline bool valid(const SupplyDropState& s){
-    if(!(s.rng.inc&1)||s.falling.size()>256||(!s.initialized&&s.lastTick))return false;
-    for(const auto& f:s.falling)if(!f.id||f.id>s.dropped||f.lands<f.announced||!lastStandingDetail::pointOk(f.point)||f.landed)return false;
-    return true;
-}
+bool valid(const SupplyDropDef& d);
+bool valid(const SupplyDropState& s);
 inline SupplyDropState beginSupplyDrops(uint64_t seed){SupplyDropState s;s.rng=lastStandingDetail::seeded(seed,0xd209);return s;}
-inline std::optional<SupplyDropEvents> stepSupplyDrops(const SupplyDropDef& d,SupplyDropState& state,const LastStandingCircle& area,uint32_t tick){
-    using namespace lastStandingDetail;using K=SupplyDropEventKind;
-    if(!valid(d)||!valid(state)||!valid(area)||!nextTick(state.initialized,state.lastTick,tick))return {};
-    auto s=state;s.initialized=true;s.lastTick=tick;auto g=rng(s.rng);SupplyDropEvents events;
-    if(s.dropped<d.maxDrops&&tick>=d.firstTick&&(tick-d.firstTick)/d.intervalTicks>=s.dropped){
-        SupplyDrop drop;drop.id=++s.dropped;drop.announced=tick;drop.lands=tick+d.fallTicks;
-        auto r=area.radius>d.edgeMargin?area.radius-d.edgeMargin:Real{};drop.point=area.center+unitDisc(g)*r;
-        s.falling.push_back(drop);events.push_back({K::Announced,drop.id,drop.point,drop.lands,d.lootTable});
-    }
-    std::vector<SupplyDrop> keep;
-    for(auto& f:s.falling){if(tick>=f.lands)events.push_back({K::Landed,f.id,f.point,f.lands,d.lootTable});else keep.push_back(f);}
-    s.falling=std::move(keep);s.rng=store(g);state=s;return events;
-}
+std::optional<SupplyDropEvents> stepSupplyDrops(const SupplyDropDef& d,SupplyDropState& state,const LastStandingCircle& area,uint32_t tick);
 // Presentation / hit tests: crate position at `tick` (descends linearly from altitude to the ground height).
-inline Vec3 supplyDropPosition(const SupplyDropDef& d,const SupplyDrop& f,uint32_t tick,Real ground){
-    auto len=f.lands-f.announced;auto t=!len||tick>=f.lands?1_fx:tick<=f.announced?Real{}:Real::fromRatio(int64_t(tick-f.announced),int64_t(len));
-    return {f.point.x,ground+d.altitude-d.altitude*t,f.point.y};
-}
+Vec3 supplyDropPosition(const SupplyDropDef& d,const SupplyDrop& f,uint32_t tick,Real ground);
 }

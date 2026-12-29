@@ -1,0 +1,296 @@
+// Augmented reality of iOS (ARKit): a session that the host asks for its newest frame, planes, anchors, light, the camera's picture and the depth of a
+// LiDAR. What the session knows by a number of ours hangs on the session itself. GPU-TWIN: exempt - calls of the operating system.
+use apple/api as a
+use objc
+
+const HORIZONTAL = 1 // ARPlaneDetection
+const VERTICAL = 2
+const DEPTH = 8 // ARFrameSemantics
+const SMOOTH_DEPTH = 16
+const AFRESH = 3 // no tracking and no anchors of before
+const CEILING = 3 // ARPlaneClassification
+const FLOATS = 0x66646570 // kCVPixelFormatType_DepthFloat32
+const PORTRAIT = 1 // UIInterfaceOrientation
+
+// Places in the row of numbers that the host lends
+const PLACE = 0 // of the camera, a plane or an anchor: a matrix
+const LENS = 16 // of the camera
+const EXTENT = 16 // of a plane: along x, y, z
+const CENTER = 19
+const OUTLINE = 22 // pairs x, z
+const MOST_POINTS = 64
+
+const NEXT_PLANE = 0 // numbers that the next ones get
+const NEXT_ANCHOR = 1
+
+struct Tell {
+	light: fn(f32, f32) // lumens, kelvin
+	plane: fn(long, int, int) // number, side (0 up, 1 down, 2 upright), points of the outline
+	anchor: fn(long, bool) // number, whether it is seen now
+}
+
+fn _of() -> objc.id { return objc.cls("ARWorldTrackingConfiguration") }
+
+fn supported() -> bool { return a.is_supported(_of()) }
+
+fn _frame() -> ptr { return objc.sel("nemiFrame") }
+
+fn _planes() -> ptr { return objc.sel("nemiPlanes") } // NSUUID -> number
+
+fn _numbers() -> ptr { return objc.sel("nemiNumbers") } // of anchors: NSUUID -> number
+
+fn _anchors() -> ptr { return objc.sel("nemiAnchors") } // number -> ARAnchor
+
+fn _table(session: objc.id, name: ptr) { a.attach(session, name, objc.send(objc.cls("NSMutableDictionary"), "dictionary")) }
+
+// Starts a session, which lives until `stop`.
+fn start(horizontal, vertical, light, depth: bool) -> ptr {
+	let how = objc.new("ARWorldTrackingConfiguration")
+	a.set_planes(how, (horizontal ? HORIZONTAL : 0)|(vertical ? VERTICAL : 0))
+	a.set_light(how, light)
+	if depth&&a.can_see(_of(), SMOOTH_DEPTH) {
+		a.set_seen(how, SMOOTH_DEPTH)
+	} else if depth&&a.can_see(_of(), DEPTH) {
+		a.set_seen(how, DEPTH)
+	}
+	let session = objc.new("ARSession")
+	_table(session, _planes())
+	_table(session, _numbers())
+	_table(session, _anchors())
+	a.run_session(session, how, AFRESH)
+	return objc.lend(session)
+}
+
+fn stop(session: ptr) {
+	objc.send(objc.borrow(session), "pause")
+	objc.release(session)
+}
+
+fn _orientation() -> long {
+	let scenes = objc.send(objc.send(objc.send(objc.cls("UIApplication"), "sharedApplication"), "connectedScenes"), "allObjects")
+	for i in 0..int(a.count(scenes)) {
+		let scene = a.at(scenes, i)
+		if objc.is_a(scene, "UIWindowScene") { return a.orientation(scene) }
+	}
+	return PORTRAIT
+}
+
+struct _Size {
+	width: f64
+	height: f64
+}
+
+// Of the view: what the host said, else the screen
+fn _size(width, height: int) -> _Size {
+	if width>0&&height>0 { return _Size { width: f64(width), height: f64(height) } }
+	let screen = a.bounds(objc.send(objc.cls("UIScreen"), "mainScreen"))
+	return _Size { width: screen.width, height: screen.height }
+}
+
+// How far the picture of the camera, which lies in the frame of the sensor, is turned: quarters against the clock
+fn _quarters(orientation: long) -> int {
+	match orientation {
+		3 => return 0 // landscape with the button on the right
+		4 => return 2
+		2 => return 3
+		_ => return 1
+	}
+}
+
+// What a call makes ends with a function that calls nothing of the host. Within a turn of the program nothing else would end it, and ARKit gives
+// no new frames while old ones are held. So the functions below that read the frame are apart from those that tell the host about it.
+
+struct Head {
+	time: f64 // `last` when there is nothing newer
+	tracking: int
+	quarters: int
+}
+
+fn _head(session: ptr, last: f64, width, height: int, row: [f32]) -> Head {
+	let s = objc.borrow(session)
+	let frame = objc.send(s, "currentFrame")
+	if objc.is_nil(frame) { return Head { time: last, tracking: 0, quarters: 0 } }
+	let time = a.taken_at(frame)
+	if time==last { return Head { time, tracking: 0, quarters: 0 } }
+	a.attach(s, _frame(), frame)
+	let camera = objc.send(frame, "camera")
+	let orientation = _orientation()
+	let size = _size(width, height)
+	a.transform(camera, row, PLACE)
+	a.projection(camera, orientation, size.width, size.height, 0.1, 100.0, row, LENS)
+	return Head { time, tracking: int(a.tracking(camera)), quarters: _quarters(orientation) }
+}
+
+// The anchors of the frame, to be released
+fn _seen(session: ptr) -> ptr { return objc.lend(objc.send(a.attached(objc.borrow(session), _frame()), "anchors")) }
+
+fn _many(all: ptr) -> int { return int(a.count(objc.borrow(all))) }
+
+const OTHER = 0 // an anchor that is not ours
+const PLANE = 1
+const ANCHOR = 2
+
+struct Seen {
+	kind: int
+	number: long
+	side: int // of a plane
+	points: int
+	tracked: bool // an anchor
+}
+
+// Its place goes to `row`, with the size, the middle and the outline of a plane.
+fn _look(session, all: ptr, i: int, next: [long], row: [f32]) -> Seen {
+	let s = objc.borrow(session)
+	let one = a.at(objc.borrow(all), i)
+	if objc.is_a(one, "ARPlaneAnchor") {
+		let number = _number(a.attached(s, _planes()), objc.send(one, "identifier"), next)
+		let points = _plane(one, row)
+		return Seen { kind: PLANE, number, side: a.class_of_plane(one)==CEILING ? 1 : a.alignment(one)==1 ? 2 : 0, points, tracked: true }
+	}
+	let number = a.value_of(a.attached(s, _numbers()), objc.send(one, "identifier"))
+	if objc.is_nil(number) { return Seen { kind: OTHER, number: 0, side: 0, points: 0, tracked: false } }
+	a.transform(one, row, PLACE)
+	let tracked = !a.answers(one, objc.sel("isTracked"))||a.is_tracked(one)
+	return Seen { kind: ANCHOR, number: a.as_number(number), side: 0, points: 0, tracked }
+}
+
+struct Light {
+	there: bool
+	lumens: f32
+	kelvin: f32
+}
+
+fn _light(session: ptr) -> Light {
+	let light = objc.send(a.attached(objc.borrow(session), _frame()), "lightEstimate")
+	if objc.is_nil(light) { return Light { there: false, lumens: 0.0, kelvin: 0.0 } }
+	return Light { there: true, lumens: f32(a.brightness(light)), kelvin: f32(a.warmth(light)) }
+}
+
+// Asks for the newest frame. `head` hears its tracking (0 none, 1 limited, 2 good) and the quarters of the camera while `row` has the camera's place and
+// lens; each plane and anchor finds its place there too. `next` keeps the numbers for new ones. Gives the time of the frame, or `last` when there is
+// nothing newer.
+fn poll(session: ptr, next: [long], last: f64, width, height: int, row: [f32], head: fn(int, int), tell: Tell) -> f64 {
+	let h = _head(session, last, width, height, row)
+	if h.time==last { return last }
+	head(h.tracking, h.quarters)
+	let all = _seen(session)
+	for i in 0.._many(all) {
+		let one = _look(session, all, i, next, row)
+		if one.kind==PLANE { tell.plane(one.number, one.side, one.points) }
+		if one.kind==ANCHOR { tell.anchor(one.number, one.tracked) }
+	}
+	objc.release(all)
+	let light = _light(session)
+	if light.there { tell.light(light.lumens, light.kelvin) }
+	return h.time
+}
+
+fn _number(known, id: objc.id, next: [long]) -> long {
+	let found = a.value_of(known, id)
+	if !objc.is_nil(found) { return a.as_number(found) }
+	let n = next[NEXT_PLANE]
+	next[NEXT_PLANE] = n+1
+	a.put(known, a.long_of(n), id)
+	return n
+}
+
+// Gives the number of points of the outline.
+fn _plane(plane: objc.id, row: [f32]) -> int {
+	a.transform(plane, row, PLACE)
+	if a.answers(plane, objc.sel("planeExtent")) { // iOS 16
+		let extent = objc.send(plane, "planeExtent")
+		row[EXTENT] = a.wide(extent)
+		row[EXTENT+2] = a.high(extent)
+	} else {
+		a.point(plane, objc.sel("extent"), row, EXTENT)
+	}
+	a.point(plane, objc.sel("center"), row, CENTER)
+	return a.outline(objc.send(plane, "geometry"), row, OUTLINE, MOST_POINTS)
+}
+
+fn add(session: ptr, next: [long], place: [f32]) -> long {
+	let s = objc.borrow(session)
+	let made = a.anchor(objc.cls("ARAnchor"), place)
+	let n = next[NEXT_ANCHOR]
+	next[NEXT_ANCHOR] = n+1
+	a.put(a.attached(s, _anchors()), made, a.long_of(n))
+	a.put(a.attached(s, _numbers()), a.long_of(n), objc.send(made, "identifier"))
+	a.add_anchor(s, made)
+	return n
+}
+
+fn remove(session: ptr, number: long) {
+	let s = objc.borrow(session)
+	let anchors = a.attached(s, _anchors())
+	let gone = a.value_of(anchors, a.long_of(number))
+	if objc.is_nil(gone) { return }
+	a.remove_anchor(s, gone)
+	a.remove(a.attached(s, _numbers()), objc.send(gone, "identifier"))
+	a.remove(anchors, a.long_of(number))
+}
+
+// The sizes of a picture that is locked for reading, and the bytes from line to line of its parts
+struct Shown {
+	there: bool
+	width: int
+	height: int
+	line: int
+	line2: int
+}
+
+fn _locked(p: ptr, planes: bool, format: long) -> Shown {
+	let sizes: [int] = array(6, 0)
+	let there = a.lock(p, planes, format, sizes)
+	return Shown { there, width: sizes[0], height: sizes[1], line: sizes[2], line2: sizes[5] }
+}
+
+// The pictures of the last frame, null without one. The session holds the frame, which holds them.
+fn _picture(session: ptr) -> ptr {
+	let frame = a.attached(objc.borrow(session), _frame())
+	return objc.is_nil(frame) ? a.no_planes() : a.picture(frame)
+}
+
+fn _depth(session: ptr) -> objc.id {
+	let frame = a.attached(objc.borrow(session), _frame())
+	let smooth = objc.send(frame, "smoothedSceneDepth")
+	return objc.is_nil(smooth) ? objc.send(frame, "sceneDepth") : smooth
+}
+
+fn _far(session: ptr) -> ptr {
+	let d = _depth(session)
+	return objc.is_nil(d) ? a.no_planes() : a.depth_map(d)
+}
+
+fn _sure(session: ptr) -> ptr { return a.sureness(_depth(session)) }
+
+fn _way(session: ptr, width, height: int, six: [f32]) {
+	let size = _size(width, height)
+	a.picture_place(a.attached(objc.borrow(session), _frame()), _orientation(), size.width, size.height, six)
+}
+
+// Shows the picture of the last frame: its light and its colors, width, height, bytes from line to line of both. `six` gets the way from
+// the picture to the view: a, b, c, d, x, y.
+fn picture(session: ptr, width, height: int, six: [f32], take: fn(ptr, ptr, int, int, int, int)) {
+	let p = _picture(session)
+	let s = _locked(p, true, 0)
+	if !s.there { return }
+	_way(session, width, height, six)
+	take(a.pixels(p, true, 0), a.pixels(p, true, 1), s.width, s.height, s.line, s.line2)
+	a.unlock(p)
+}
+
+fn _show(p: ptr, format: long, take: fn(ptr, int, int, int)) -> bool {
+	let s = _locked(p, false, format)
+	if !s.there { return false }
+	take(a.pixels(p, false, 0), s.width, s.height, s.line)
+	a.unlock(p)
+	return true
+}
+
+// Shows the depth of the last frame in meters, 4 bytes each, and then how sure it is, a byte each: bytes, width, height, bytes from line to line
+fn depth(session: ptr, width, height: int, six: [f32], far, sure: fn(ptr, int, int, int)) {
+	let p = _far(session)
+	if a.null(p) { return }
+	_way(session, width, height, six)
+	if _show(p, FLOATS, far) { _show(_sure(session), 0, sure) }
+}

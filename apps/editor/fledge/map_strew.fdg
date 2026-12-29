@@ -1,0 +1,114 @@
+// Finer ground of a flat map: what its corners and the weights of its four materials get from it, and things strewn over a map
+// (ground_brush.fdg has the brushes).
+use ground_brush
+
+// Heights in 1/16 metre: `detail` with `fine` steps to a cell, else `corners`, else the cliff `levels` of `level` metres.
+struct HighGround {
+	w, h, fine: int
+	detail, corners: [i16]
+	levels: [i8]
+	level: f32
+}
+
+fn _between(at: [i16], w, h: int, x0, z0: f32) -> f32 {
+	let x = min(max(x0, f32(0.0)), f32(w-1))
+	let z = min(max(z0, f32(0.0)), f32(h-1))
+	let i = min(int(x), max(w-2, 0))
+	let j = min(int(z), max(h-2, 0))
+	let u = x-f32(i)
+	let v = z-f32(j)
+	let right = min(i+1, w-1)
+	let below = min(j+1, h-1)*w
+	let near = f32(at[j*w+i])/f32(16.0)*(f32(1.0)-u)+f32(at[j*w+right])/f32(16.0)*u
+	let far = f32(at[below+i])/f32(16.0)*(f32(1.0)-u)+f32(at[below+right])/f32(16.0)*u
+	return near*(f32(1.0)-v)+far*v
+}
+
+// Not a number next to the map: nothing stands there.
+fn _height(g: HighGround, x, z: f32) -> f32 {
+	if x<f32(0.0)||z<f32(0.0)||x>f32(g.w)||z>f32(g.h) {
+		let none_there = f32(0.0)
+		return none_there/none_there
+	}
+	if len(g.detail)>0 { return _between(g.detail, g.w*g.fine+1, g.h*g.fine+1, x*f32(g.fine), z*f32(g.fine)) }
+	if len(g.corners)>0 { return _between(g.corners, g.w+1, g.h+1, x, z) }
+	if len(g.levels)==0 { return 0.0 }
+	return f32(g.levels[min(int(z), g.h-1)*g.w+min(int(x), g.w-1)])*g.level
+}
+
+// x, z, turn and size of each new thing. `rules`: x, z, radius, density, apart, steepest, lowest, highest, least, most.
+fn strewn(g: HighGround, rules: [f32], seed: int, turned: bool, there: [f32]) -> [f32] {
+	let s = ground_brush.StrewRules {
+		x: rules[0],
+		z: rules[1],
+		radius: rules[2],
+		density: rules[3],
+		apart: rules[4],
+		steepest: rules[5],
+		lowest: rules[6],
+		highest: rules[7],
+		least: rules[8],
+		most: rules[9],
+		seed: seed,
+		turned: int(turned),
+	}
+	let out: [f32] = []
+	for spot in ground_brush.strew(s, there, (x, z) => _height(g, x, z)) {
+		push(out, spot.x)
+		push(out, spot.z)
+		push(out, spot.turn)
+		push(out, spot.size)
+	}
+	return out
+}
+
+// The corners from x0, z0 to x1, z1 stand as high as the finer ground there.
+fn follow(corners: [i16], w, h, fine: int, detail: [i16], x0, z0, x1, z1: int) {
+	for z in max(0, z0)..min(h, z1)+1 {
+		for x in max(0, x0)..min(w, x1)+1 { corners[z*(w+1)+x] = detail[z*fine*(w*fine+1)+x*fine] }
+	}
+}
+
+// Letters of cells in the order of `layers`; other cells are plain ground, the last one.
+const _KINDS = "~#R/=,"
+
+// Four weights for each point of the finer ground, all of it for one material: the painted one of its cell ('0' to '3' in `painted`), else
+// that of its kind.
+fn weights(cells, painted: [u8], w, h, fine: int, layers: [int]) -> [u8] {
+	let of_letter = array(256, layers[len(_KINDS)])
+	for i in 0..len(_KINDS) { of_letter[int(_KINDS[i])] = layers[i] }
+	let columns = w*fine+1
+	let out: [u8] = array(columns*(h*fine+1)*4, 0)
+	for z in 0..h*fine+1 {
+		let row = min(z/fine, h-1)*w
+		for x in 0..columns {
+			let at = row+min(x/fine, w-1)
+			let chosen = at<len(painted) ? int(painted[at])-48 : -1
+			let layer = chosen>=0&&chosen<4 ? chosen : of_letter[int(cells[at])]
+			out[(z*columns+x)*4+min(max(layer, 0), 3)] = 255
+		}
+	}
+	return out
+}
+
+test "weights of kinds and of paint" {
+	let cells: [u8] = [46, 126]
+	let painted: [u8] = [51, 46]
+	let w = weights(cells, painted, 2, 1, 1, [1, 0, 0, 0, 0, 0, 2])
+	assert w[3]==255&&w[4+1]==255&&w[8+1]==255&&w[12+3]==255
+	assert int(weights(cells, [], 2, 1, 1, [1, 0, 0, 0, 0, 0, 2])[2])==255
+}
+
+test "corners follow" {
+	let corners: [i16] = [0, 0, 0, 0]
+	let detail: [i16] = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+	follow(corners, 1, 1, 2, detail, -3, 0, 9, 1)
+	assert corners[0]==1&&corners[1]==3&&corners[2]==7&&corners[3]==9
+}
+
+test "nothing stands next to the map" {
+	let g = HighGround { w: 8, h: 8, fine: 0, detail: [], corners: [], levels: [], level: 1.0 }
+	let all = strewn(g, [0.0, 0.0, 6.0, 100.0, 0.5, 35.0, -10.0, 10.0, 1.0, 1.0], 7, true, [])
+	assert len(all)>16
+	for i in 0..len(all)/4 { assert all[4*i]>=0.5&&all[4*i+1]>=0.5 }
+}

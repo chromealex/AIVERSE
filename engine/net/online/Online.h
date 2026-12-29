@@ -192,11 +192,11 @@ public:
 
 private:
     struct Queue;
-    void call(const std::string& method, const std::string& path, const Json* body, std::function<void(Reply)> done);
-    void authCall(const std::string& path, Json body, Done done);
-    void applyMatch(const Json& data);
-    void applyParty(const Json& data);
-    void partyCall(const std::string& path, Json body, Done done);
+    void call(int what, std::vector<std::string> words, std::function<void(Reply, const std::string&)> done, int64_t n = 0, int64_t format = 0);
+    void call(int what, std::vector<std::string> words, Done done, int64_t n = 0);
+    bool enter(Reply& r, const std::string& body);
+    void applyMatch(const Reply& r, const std::string& body);
+    void partyCall(int what, std::vector<std::string> words, Done done);
     std::string base_;
     Transport transport_;
     Session session_;

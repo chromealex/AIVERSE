@@ -1,0 +1,337 @@
+// How the browser gives a device: it is asked for an adapter and a device while the pack of shaders comes, and answers later. Until
+// then the canvas has no context, so a refusal leaves it free for WebGL 2.
+use c
+use js
+use web/compute
+use web/frame
+use web/pack
+use web/programs
+use web/reads
+use web/state as s
+use web/timing
+use web/window
+use webgpu as gpu
+
+struct Backend {
+	d: s.Device
+	compute: compute.Compute
+	reads: reads.Reads
+	frames: frame.Frames
+}
+
+struct Start {
+	b: Backend
+	adapter: ptr
+	packed: bool // the pack is there, or did not come
+	device: bool
+	over: bool // C++ has its answer
+	abort: ptr
+	url: str
+	missing: bool
+}
+
+fn _features() -> [str] {
+	return [
+		"texture-compression-bc", "texture-compression-etc2", "texture-compression-astc", "timestamp-query", "float32-filterable",
+		"rg11b10ufloat-renderable", "indirect-first-instance", "depth-clip-control"
+	]
+}
+
+// Asked for as large as the adapter has them: kernels of the engine use up to 10 storage buffers.
+fn _limits() -> [str] {
+	return [
+		"maxStorageBuffersPerShaderStage", "maxStorageTexturesPerShaderStage", "maxSampledTexturesPerShaderStage", "maxSamplersPerShaderStage",
+		"maxBindGroups", "maxComputeWorkgroupStorageSize", "maxComputeInvocationsPerWorkgroup", "maxComputeWorkgroupSizeX", "maxBufferSize",
+		"maxStorageBufferBindingSize", "maxTextureDimension2D"
+	]
+}
+
+fn _known() -> s.Known {
+	let offsets: [u32] = array(s.UNIFORM_SLOTS, 0)
+	return s.Known {
+		pipeline: 0, variant: -1, groups: false, bound: [-1, -1], offsets, offsets_sent: false, vertices: 0, vertex_at: 0, indices: 0,
+		index_at: 0, index: 0
+	}
+}
+
+fn _window(canvas: ptr) -> s.Window {
+	return s.Window {
+		canvas, context: c.null(), format: s.BGRA8, w: 0, h: 0, copied: false, depth: c.null(), depth_view: c.null(), tried: false,
+		texture: c.null(), view: c.null(), stores_depth: false, blit: false, back: c.null(), back_view: c.null(), blit_pipeline: c.null(),
+		blit_group: c.null(), capture: 0
+	}
+}
+
+fn _device(host: s.Host, seen, canvas: ptr) -> s.Device {
+	return s.Device {
+		host, seen, gpu: c.null(), queue: c.null(), encoder: c.null(), lost: false, closed: false, record: false, stats: false, name: "",
+		counts: array(s.COUNTS, long(0)), bc: false, etc: false, astc: false, stamps: false, float_filter: false, indirect: false,
+		limits: s.Limits { textures: 16, samplers: 16, storages: 8, images: 4, layers: 256, volume: 2048, groups: 65535 }, slots: 16,
+		pack: pack.none(), next: 0, frame: 0, stretch: 1, window: _window(canvas),
+		pass: s.Pass { open: false, skipped: false, gpu: c.null(), colors: [], depth: s.NO_FORMAT, samples: 1, hdr: false, w: 0, h: 0 },
+		known: _known(), table: s.Table { a: array(s.GROUPS, long(0)), b: array(s.GROUPS, long(0)), groups: array(s.GROUPS, c.null()), count: 0 },
+		passes: s.Passes { a: array(s.PASSES, long(0)), b: array(s.PASSES, long(0)), how: array(s.PASSES, c.null()), first: array(s.PASSES, c.null()), stamped: array(s.PASSES, false), count: 0 },
+		put: s.Put { how: c.null(), origin: c.null(), layout: c.null(), size: c.null(), last: array(8, 0) },
+		buffer_ids: s.ids(), buffers: [], texture_ids: s.ids(), textures: [], view_ids: s.ids(), views: [], sampler_ids: s.ids(), samplers: [],
+		made: [], described: {}, common: array(32, -1), shader_ids: s.ids(), shaders: [], pipeline_ids: s.ids(), pipelines: [], programs: [],
+		by_key: {}, dummies: {}, spare: [], chunks: [], chunk: 0, uniform_chunks: array(s.UNIFORM_SLOTS, -1),
+		uniform_starts: array(s.UNIFORM_SLOTS, long(0)), bound: array(s.TEXTURE_SLOTS, 0), bound_views: array(s.TEXTURE_SLOTS, 0),
+		bound_samplers: array(s.TEXTURE_SLOTS, 0), pipeline: 0, vertices: 0, vertex_at: 0, indices: 0, index_at: 0,
+		mip_pipelines: array(s.FORMATS+2, c.null()), row: c.alloc(32)
+	}
+}
+
+// What the address of the page says about `name`, or "".
+fn _option(name: str) -> str {
+	let place = js.global("location")
+	let kind = js.global("URLSearchParams")
+	let search = js.get(place, "search")
+	let all = js.construct(kind, [search])
+	let key = js.from_str(name)
+	let value = js.call1(all, "get", key)
+	let text = js.type_of(value)=="string" ? js.to_str(value) : ""
+	for x in [value, key, all, search, kind, place] { s.drop(x) }
+	return text
+}
+
+fn _has_option(name: str) -> bool {
+	let place = js.global("location")
+	let search = js.get_str(place, "search")
+	js.release(place)
+	return any(split(replace(search, "?", "&"), "&"), x => x==name||starts_with(x, name+"="))
+}
+
+fn _refuse(x: Start, why: str) {
+	if x.over { return }
+	x.over = true
+	if !x.packed { js.release(js.call0(x.abort, "abort")) } // it would slow down the start of WebGL 2
+	x.b.d.host.ready(false, why)
+}
+
+fn _message(e: ptr) -> str { return c.is_null(e) ? "" : js.get_str(e, "message") }
+
+// ---- the pack
+
+fn _packed(x: Start, text: str) {
+	if x.over { return }
+	x.b.d.pack = pack.parse(text)
+	x.packed = true
+	x.missing = text==""
+	_finish(x)
+}
+
+fn _text(x: Start, answer: ptr) {
+	let p = js.call0(answer, "text")
+	js.then(p, t => _packed(x, js.to_str(t)), e => _packed(x, ""))
+	js.release(p)
+}
+
+fn _answered(x: Start, answer: ptr) {
+	if js.get_bool(answer, "ok") {
+		_text(x, answer)
+	} else {
+		_packed(x, "")
+	}
+}
+
+fn _fetch(x: Start) {
+	let kind = js.global("AbortController")
+	x.abort = js.construct(kind, [])
+	let how = js.new_object()
+	s.give(how, "signal", js.get(x.abort, "signal"))
+	let ask = js.global("fetch")
+	let url = js.from_str(x.url)
+	let p = js.apply(ask, [url, how])
+	js.then(p, a => _answered(x, a), e => _packed(x, ""))
+	for o in [p, url, ask, how, kind] { js.release(o) }
+}
+
+// ---- the adapter and the device
+
+fn _has(features: ptr, name: str) -> bool {
+	let key = js.from_str(name)
+	let found = js.call1(features, "has", key)
+	let yes = js.to_bool(found)
+	js.release(found)
+	js.release(key)
+	return yes
+}
+
+fn _limit(limits: ptr, name: str, otherwise: int) -> int {
+	let v = js.get_num(limits, name)
+	return v>=1.0 ? int(min(v, 2147483647.0)) : otherwise
+}
+
+// The adapter may not be to the taste of the page (platform/GraphicsSettings.h); C++ keeps the reason.
+fn _adapter(x: Start, adapter: ptr) {
+	if x.over { return }
+	if c.is_null(adapter)||js.type_of(adapter)!="object" {
+		_refuse(x, "no WebGPU adapter: ")
+		return
+	}
+	let info = gpu.adapter_info(adapter)
+	let maker = gpu.adapter_info_vendor(info)
+	let kind = gpu.adapter_info_architecture(info)
+	let about = gpu.adapter_info_description(info)
+	js.release(info)
+	if !x.b.d.host.allow(maker, kind, about) {
+		_refuse(x, "")
+		return
+	}
+	x.b.d.name = "WebGPU "+(about=="" ? maker+(kind=="" ? "" : " "+kind) : about)
+	x.b.d.host.name(x.b.d.name)
+	let have = gpu.adapter_features(adapter)
+	let limits = gpu.adapter_limits(adapter)
+	let features = join(map(filter(_features(), f => _has(have, f)), f => "'"+f+"'"), ",")
+	let most = join(map(filter(_limits(), l => js.get_num(limits, l)>=1.0), l => $"'{l}':{long(js.get_num(limits, l))}"), ",")
+	let how = s.made($"{{'label':'nemi','requiredFeatures':[{features}],'requiredLimits':{{{most}}}}}")
+	let p = gpu.adapter_request_device_all(adapter, how)
+	js.then(p, g => _got(x, g), e => _refuse(x, "WebGPU device request failed: "+_message(e)))
+	for o in [p, how, limits, have] { js.release(o) }
+}
+
+fn _got(x: Start, g: ptr) {
+	if x.over { return }
+	let d = x.b.d
+	d.gpu = js.keep(g)
+	let lost = gpu.device_lost(d.gpu)
+	js.then(lost, info => _lost(d, info), info => _lost(d, info))
+	js.release(lost)
+	let told = js.callback(e => _error(d, e))
+	gpu.device_set_onuncapturederror(d.gpu, told)
+	js.release(told)
+	x.device = true
+	_finish(x)
+}
+
+// Also if somebody destroyed it: this backend never does.
+fn _lost(d: s.Device, info: ptr) {
+	if d.closed { return }
+	d.lost = true
+	s.see(d, s.SEEN_LOST, 1)
+	d.host.say("[gfx] WebGPU device lost: "+_message(info))
+}
+
+fn _error(d: s.Device, e: ptr) {
+	if d.closed { return }
+	let error = gpu.uncaptured_error_event_error(e)
+	let maker = js.get(error, "constructor")
+	d.host.say($"[gfx] WebGPU error {js.get_str(maker, "name")}: {_message(error)}")
+	js.release(maker)
+	js.release(error)
+}
+
+fn _abilities(d: s.Device) {
+	d.queue = gpu.device_queue(d.gpu)
+	let have = gpu.device_features(d.gpu)
+	d.bc = _has(have, "texture-compression-bc")
+	d.etc = _has(have, "texture-compression-etc2")
+	d.astc = _has(have, "texture-compression-astc")
+	d.stamps = _has(have, "timestamp-query")
+	d.float_filter = _has(have, "float32-filterable")
+	d.indirect = _has(have, "indirect-first-instance")
+	js.release(have)
+	let limits = gpu.device_limits(d.gpu)
+	d.limits = s.Limits {
+		textures: _limit(limits, "maxSampledTexturesPerShaderStage", 16), samplers: _limit(limits, "maxSamplersPerShaderStage", 16),
+		storages: _limit(limits, "maxStorageBuffersPerShaderStage", 8), images: _limit(limits, "maxStorageTexturesPerShaderStage", 4),
+		layers: _limit(limits, "maxTextureArrayLayers", 256), volume: _limit(limits, "maxTextureDimension3D", 2048),
+		groups: _limit(limits, "maxComputeWorkgroupsPerDimension", 65535)
+	}
+	js.release(limits)
+}
+
+// How many textures a fragment shader may name: as many as WebGL 2 has, or on demand what the GPU can.
+fn _slots(d: s.Device) {
+	let most = min(d.limits.textures, d.limits.samplers)
+	let asked = _option("webgpuslots")
+	let forced = is_int(asked) ? int(asked) : 0
+	let desktop = _option("webgputier")=="desktop"
+	if forced>0 {
+		d.slots = min(32, forced)
+	} else if desktop {
+		d.slots = min(32, max(16, most))
+	}
+	if desktop||forced>0 { d.host.log($"[gfx] WebGPU texture slots {d.slots} (adapter binds {most} per stage)") }
+}
+
+fn _bit(v: bool) -> int { return v ? 1 : 0 }
+
+fn _finish(x: Start) {
+	if !x.packed||!x.device||x.over { return }
+	let d = x.b.d
+	if d.pack.text==""&&!d.record {
+		_refuse(x, x.missing ? "no WGSL pack ("+x.url+")" : "unusable WGSL pack")
+		return
+	}
+	_abilities(d)
+	_slots(d)
+	if !window.open(d) {
+		_refuse(x, "the canvas has no WebGPU context")
+		return
+	}
+	if d.stats { timing.enable(d, x.b.reads.times, true) }
+	x.over = true
+	d.host.say($"[gfx] {d.name} (surface {s.format_name(d.window.format)}, bc={_bit(d.bc)} etc2={_bit(d.etc)} astc={_bit(d.astc)} timestamps={_bit(d.stamps)}, present {d.window.blit ? "blit" : "direct"})")
+	d.host.ready(true, "")
+}
+
+fn available() -> bool {
+	let all = gpu.gpu()
+	if c.is_null(all) { return false }
+	js.release(all)
+	return true
+}
+
+// `power`: GPUPowerPreference or "". `text`: the pack if C++ has it, else it comes from `url`.
+fn open(host: s.Host, seen: ptr, selector, power, url, text: str) -> Backend {
+	let all = gpu.gpu()
+	let d = _device(host, seen, window.canvas(selector))
+	d.record = _has_option("wgslrecord")
+	d.stats = _option("webgpustats")=="1"
+	d.window.blit = _option("webgpublit")=="1" // passes draw into a picture of its own, to measure what that costs
+	d.window.stores_depth = _option("webgpudepthstore")=="1"
+	let b = Backend { d, compute: compute.none(), reads: reads.none(timing.none()), frames: frame.open(d) }
+	let x = Start { b, adapter: c.null(), packed: text!="", device: false, over: false, abort: c.null(), url, missing: false }
+	if text=="" {
+		_fetch(x)
+	} else {
+		d.pack = pack.parse(text)
+	}
+	let how = s.made(power=="" ? "{}" : "{'powerPreference':'"+power+"'}")
+	let p = gpu.gpu_request_adapter_all(all, how)
+	js.then(p, a => _adapter(x, a), e => _refuse(x, "no WebGPU adapter: "+_message(e)))
+	for o in [p, how, all] { js.release(o) }
+	return b
+}
+
+fn _live(x: s.Ids) -> [int] { return filter(range(0, len(x.ids)), i => x.ids[i]!=0) }
+
+// C++ is gone after this. The browser frees what no handle keeps.
+fn close(b: Backend) {
+	let d = b.d
+	d.closed = true
+	s.forget_groups(d)
+	for i in _live(d.pipeline_ids) { programs.destroy_pipeline(d, d.pipeline_ids.ids[i]) }
+	for i in _live(b.compute.ids) { compute.destroy(d, b.compute, b.compute.ids.ids[i]) }
+	for i in _live(d.view_ids) { js.release(d.views[i].gpu) }
+	for i in _live(d.texture_ids) {
+		js.release(d.textures[i].view)
+		js.release(d.textures[i].gpu)
+	}
+	for i in _live(d.buffer_ids) { js.release(d.buffers[i].gpu) }
+	for x in d.made { js.release(x.gpu) }
+	for x in d.spare { js.release(x.gpu) }
+	for x in d.programs {
+		s.drop(x.vertex)
+		s.drop(x.fragment)
+	}
+	for x in d.chunks {
+		js.release(x.gpu)
+		c.free(x.bytes)
+	}
+	for x in d.mip_pipelines { s.drop(x) }
+	let w = d.window
+	for x in [d.pass.open ? d.pass.gpu : c.null(), d.encoder, d.queue, d.gpu, w.view, w.texture, w.depth, w.depth_view, w.back, w.back_view, w.blit_pipeline, w.blit_group, w.context, w.canvas] { s.drop(x) }
+	for x in [d.row, b.compute.uniforms, b.frames.row] { c.free(x) }
+}

@@ -148,7 +148,7 @@ private:
     bool loop_;
 };
 
-// The phone's SDK behind a session (ArKitBackend.mm, ArCoreBackend.cpp), linked statically. Its state never enters the World.
+// The phone's SDK behind a session (ArKitBackend.cpp, ArCoreBackend.cpp), linked statically. Its state never enters the World.
 struct ArNativeState;
 struct ArNativeCalls {
     bool (*start)(ArNativeState&, const ArSessionConfig&, std::string& error);

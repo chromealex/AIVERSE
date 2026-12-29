@@ -1,6 +1,6 @@
 #pragma once
 #include "SpatialWorld.h"
-#include "engine/data/Json.h"
+#include "engine/data/fledge/RuleRows.h"
 #include <algorithm>
 #include <cstdint>
 #include <limits>
@@ -20,30 +20,7 @@ struct SimulationLodConfig {
     }
 };
 inline SimulationLodConfig readSimulationLod(const Json& j){
-    SimulationLodConfig c;
-    if(j.isNull())return c;
-    if(!j.isObject())throw JsonError("simulationLod: expected object");
-    for(const auto& [key,value]:j.members()){
-        (void)value;
-        if(key!="enabled"&&key!="hotCells"&&key!="warmCells"&&key!="warmTicks"&&key!="coldTicks")
-            throw JsonError("simulationLod: unknown key "+key);
-    }
-    if(j.has("enabled")&&j["enabled"].type()!=Json::Type::Bool)
-        throw JsonError("simulationLod.enabled: expected boolean");
-    c.enabled=j.getBool("enabled",true);
-    auto read=[&](const char* key,uint32_t fallback,uint32_t max){
-        if(!j.has(key))return fallback;
-        auto n=j[key].integer(-1);
-        if(!j[key].isNumber()||n<0||uint64_t(n)>max||j[key].fx()!=Real::fromInt(n))
-            throw JsonError(std::string("simulationLod.")+key+": invalid integer");
-        return uint32_t(n);
-    };
-    c.hotCells=read("hotCells",c.hotCells,4096);
-    c.warmCells=read("warmCells",c.warmCells,4096);
-    c.warmTicks=read("warmTicks",c.warmTicks,120);
-    c.coldTicks=read("coldTicks",c.coldTicks,120);
-    if(!c.valid())throw JsonError("simulationLod: require hotCells <= warmCells and 1 <= warmTicks <= coldTicks <= 120");
-    return c;
+    fledge::RuleRows in(j,fledge::RuleFile::SimulationLod);SimulationLodConfig c;in(c.enabled,c.hotCells,c.warmCells,c.warmTicks,c.coldTicks);return c;
 }
 inline uint64_t cellDistance(Cell a,Cell b)noexcept{
     auto delta=[](int32_t x,int32_t y){const int64_t d=int64_t(x)-int64_t(y);return uint64_t(d<0?-d:d);};

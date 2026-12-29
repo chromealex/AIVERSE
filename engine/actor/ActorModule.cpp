@@ -2,11 +2,9 @@
 #include "ActorModule.h"
 #include "engine/mechanics/world/RegionResidencyConfig.h"
 #include "engine/mechanics/LocomotionMap.h"
-#include "engine/mechanics/EcsWeaponLaunchSystems.h"
 #include <algorithm>
 #include <set>
 #include "engine/core/FixedMath.h"
-#include "engine/mechanics/EcsTimedMechanics.h"
 #include "engine/mechanics/world/OrientedBox.h"
 #include <stdexcept>
 
@@ -439,6 +437,7 @@ void ActorHost::setup(Simulation& sim,const Json& rules,const Json& map) {
         meleeAttacks_[1]={1,m.windup,m.active,m.recovery,total,m.bufferTicks,{1}};
         if(!lib::mechanics::valid(meleeAttacks_))throw JsonError("actor.melee: invalid attack timing");
     }
+    readPeopleRules(sim);
     Hasher hash;hash.str(rules.dump(-1));hash.str(map.dump(-1));if(streamManifest_.getBool("async"))hash.str("world-stream-v1");contentHash_=hash.value();
     sim.setCommandAccess(SystemAccess::named("commands")
         .write<CharacterId, CharacterBody, CharacterHealth, CharacterWeapons,
@@ -503,154 +502,22 @@ void ActorHost::applyCommand(Simulation& sim,const Command& c) {
        (p.lastSequence&&p.lastInputTick==sim.tick()))return;
     p.input=input;p.lastSequence=input.sequence;p.lastInputTick=sim.tick();
 }
-void ActorHost::shoot(Simulation& sim,CharacterRef p) {
-    auto& s=state(sim);
-    uint32_t earliest=sim.tick()>config_.rewindTicks?sim.tick()-config_.rewindTicks:0;
-    uint32_t requested=std::clamp(p.input.viewTick,earliest,sim.tick());
-    // Lag compensation: the newest history frame not after the shooter's view; none = the live characters.
-    std::optional<std::vector<HitPose>> rewind;
-    for(auto it=s.history.rbegin();it!=s.history.rend();++it)if(it->tick<=requested){
-        rewind.emplace();rewind->reserve(it->characters.size());
-        for(const auto& a:it->characters)rewind->push_back(HitPose::of(a));
-        break;
-    }
-    auto eye=p.pos+Vec3{{},stanceHeight(p,config_.motor)-Real::fromRatio(1,10),{}};
-    const auto& weapon=config_.weapons[p.weaponIndex];
-    lib::mechanics::commitAcceptedShot(p.ammo,p.nextFire,sim.tick(),weapon.interval,&p.shots);
-    for(uint32_t pellet=0;pellet<weapon.pellets;++pellet) {
-        auto yaw=p.yaw,pitch=p.pitch;
-        if(config_.systems.enabled) {
-            Real spread=weapon.hipSpread*((p.aiming)?Real::fromRatio(1,4):1_fx);
-            if(p.velocity.xz().lengthSq()>1_fx)spread+=weapon.moveSpread;
-            if(p.attachments[p.weaponIndex]&1)spread=spread/2;
-            if(weapon.pellets>1)spread+=weapon.spread;
-            yaw+=(sim.rng().unit()*2-1_fx)*spread;pitch+=(sim.rng().unit()*2-1_fx)*spread+p.recoil;
-        }else if(weapon.pellets>1) {yaw+=weapon.spread*int32_t(int(pellet%3)-1);pitch+=weapon.spread*int32_t(int(pellet/3)-1);}
-        pitch=fxClamp(pitch,-Real::fromRatio(24,100),Real::fromRatio(24,100));
-        if((config_.systems.enabled||weapon.flight.enabled)&&weapon.bulletSpeed>Real{}) {
-            if(sim.world().countExisting<Projectile>()<kMaxProjectiles){
-                Projectile shot{ s.nextObject++,sim.tick()+config_.tickRate*20,p.slot,0,eye,direction(yaw,pitch)*weapon.bulletSpeed,weapon.damage,weapon.range,p.weaponIndex,weapon.penetration };
-                if(weapon.flight.enabled){
-                    shot.programSpeed=weapon.bulletSpeed;
-                    projectile::initialize(shot.program,shot.programSpeed,weapon.flight,direction(yaw,pitch));
-                    shot.program.distanceLeft=fxMin(shot.program.distanceLeft,weapon.range);
-                    shot.velocity=shot.program.direction*shot.programSpeed+Vec3{{},shot.program.verticalSpeed,{}};
-                }
-                spawnProjectile(sim,std::move(shot));
-            }
-        }else traceShot(sim,p.slot,eye,direction(yaw,pitch)*weapon.range,weapon.damage,weapon,rewind?&*rewind:nullptr);
-    }
-    if(config_.systems.enabled)p.recoil=fxMin(Real::fromRatio(1,20),p.recoil+weapon.recoil*((p.attachments[p.weaponIndex]&2)?Real::fromRatio(3,4):1_fx));
-}
 // ---------------------------------------------------------------- tick
 void ActorHost::tick(Simulation& sim) {
     auto& s=state(sim);if(s.winner)return;
     // Programmed and ordinary projectiles have already advanced in the preceding stages.
-    if(config_.systems.enabled)tickSystems(sim);
+    if(config_.systems.enabled)tickRounds(sim);
     tickLastStanding(sim);
     if(s.winner)return;
     s.history.push_back({sim.tick(),snapshots(sim)});
     while(s.history.size()>size_t(config_.rewindTicks)+1)s.history.pop_front();
-    const World& view=sim.world();
-    const size_t count=characterCount(sim);
     if(config_.simulationLod.enabled)sim.world().setResource<world::SimulationLodDiagnostics>(world::SimulationLodDiagnostics{sim.tick()});
-    for(size_t index=1;index<=count;++index) {
-        auto a=character(sim,uint8_t(index));
-        if(a.health<=0) {
-            if(config_.mode=="deathmatch"&&sim.tick()>=a.respawnAt) {
-                CharacterSnapshot fresh;fresh.slot=a.slot;fresh.team=a.team;fresh.kills=a.kills;fresh.lastSequence=a.lastSequence;
-                fresh.armor=config_.systems.startArmor;fresh.money=config_.systems.startMoney;
-                fresh.life=a.life+1;fresh.pos=spawns_[a.slot-1];equipInitial(fresh);
-                assign(a,fresh);
-                if(!reportRegionMoveIfCrossed(sim,a.entity))
-                    throw std::logic_error("regionOwnership: deathmatch respawn boundary dirty report failed");
-            } else {skydive(sim,a);continue;}   // a body in the air keeps falling (last-standing match)
-        }
-        if(skydive(sim,a))continue;
-        // Race bots drive through the race session (tickRace); they never run the on-foot bot.
-        const bool footBot=bots_[a.slot-1]&&a.lastSequence==0&&!race_;
-        if(footBot&&thinkBot(sim,a)){}
-        else if(footBot) {
-            std::vector<Vec3> clouds;
-            if(config_.systems.enabled)for(const Entity e:projectileEntities(sim)){const auto& cloud=*view.tryGetConst<Projectile>(e);if(cloud.kind==4)clouds.push_back(cloud.pos);}
-            uint8_t target=0;Vec3 targetPos{};Real nearest=config_.weapons[a.weaponIndex].range*config_.weapons[a.weaponIndex].range;
-            for(size_t k=1;k<=count;++k){
-                const auto candidate=character(sim,uint8_t(k));
-                if(candidate.health>0&&!candidate.downed&&candidate.team!=a.team) {
-                    auto distance=(candidate.pos-a.pos).lengthSq();if(distance<nearest){
-                        auto eye=a.pos+Vec3{{},1_fx,{}};auto delta=candidate.pos+Vec3{{},1_fx,{}}-eye;bool visible=!collision_.cast(eye,delta).hit;
-                        for(const auto& cloud:clouds){auto radius=config_.systems.smokeRadius;Real fraction;Vec3 normal;if(world::intersect(eye,delta,{cloud-Vec3{radius,radius,radius},cloud+Vec3{radius,radius,radius}},fraction,normal))visible=false;}
-                        if(visible){nearest=distance;target=candidate.slot;targetPos=candidate.pos;}
-                    }
-                }
-            }
-            a.input={};a.lastInputTick=sim.tick();a.input.viewTick=sim.tick();
-            if(target) {
-                auto delta=targetPos-a.pos;
-                auto yaw=fxAtan2Turns(delta.x,delta.z);if(yaw<Real{})yaw+=1_fx;
-                a.input.yaw=yaw;a.input.pitch=fxAtan2Turns(delta.y,delta.xz().length());
-                a.input.forward=nearest>100_fx?700:0;a.input.right=((sim.tick()/90+a.slot)%2)?350:-350;
-                a.input.buttons=a.ammo?((config_.weapons[a.weaponIndex].automatic||(!a.fireHeld&&sim.tick()>=a.nextFire))?Fire:0u):Reload;
-            }
-            steerLastStandingBot(sim,a);
-        }
-        Input input=a.input;
-        if(sim.tick()-a.lastInputTick>config_.inputTimeout){input.forward=input.right=0;input.buttons=0;input.action=Action::None;}
-        if(config_.systems.enabled)actorSystems(sim,a,input);
-        if(!a.vehicle){
-            if(config_.locomotion)moveActorModes(a,*sim.world().tryGet<LocomotionBody>(a.entity),input,config_.motor,*config_.locomotion,collision_,sim.dt(),config_.worldLimit,locomotionMap_.get());
-            else moveActor(a,input,config_.motor,collision_,sim.dt(),config_.worldLimit);
-            separateFromUnits(sim,a);
-            // Both motor and generic locomotion write CharacterBody directly.
-            // Emit only an actual boundary change; the ledger is updated
-            // later by actor.regionOwnership after grouped car movement.
-            if(!reportRegionMoveIfCrossed(sim,a.entity))
-                throw std::logic_error("regionOwnership: character move dirty report failed");
-        }
-        if(config_.melee.enabled)tickMelee(sim,a,input);
-        // Jump is an edge, movement/fire are held; loss of input eventually releases them.
-        a.input.buttons&=~uint32_t(Jump);
-        auto selection=(input.buttons&WeaponMask)>>5;
-        if(selection&&selection<=config_.weapons.size()&&selection-1!=a.weaponIndex&&(a.owned&(1u<<(selection-1)))) {
-            a.storedAmmo[a.weaponIndex]=a.ammo;a.storedReserve[a.weaponIndex]=a.reserve;
-            a.weaponIndex=uint8_t(selection-1);a.ammo=a.storedAmmo[a.weaponIndex];a.reserve=a.storedReserve[a.weaponIndex];
-            a.reloadUntil=0;a.switchUntil=sim.tick()+config_.weapons[a.weaponIndex].switchTicks;
-        }
-        a.input.buttons&=~uint32_t(WeaponMask);
-        const auto& weapon=config_.weapons[a.weaponIndex];
-        const int capacity=weapon.magazine+((a.attachments[a.weaponIndex]&4)?weapon.magazine/2:0);
-        // Generic ECS hosts and the actor host share the same reload algorithm.
-        lib::mechanics::WeaponStateComponent reloadWeapon{a.ammo,a.nextFire};
-        lib::mechanics::WeaponReloadComponent reloadState{a.reserve,capacity,weapon.reloadTicks,a.reloadUntil};
-        lib::mechanics::stepWeaponReload(reloadWeapon,reloadState,sim.tick(),(input.buttons&Reload)!=0);
-        a.ammo=reloadWeapon.ammo;
-        a.reserve=reloadState.reserve;
-        a.reloadUntil=reloadState.finishesAt;
-        bool trigger=(input.buttons&Fire)!=0;
-        if(trigger&&!a.downed&&(!a.vehicle||canFireFromVehicle(sim,a))&&a.activeAction==Action::None&&!a.blockHeld&&sim.tick()>=a.staggerUntil&&(a.owned&(1u<<a.weaponIndex))&&(weapon.automatic||!a.fireHeld)&&!a.reloadUntil&&a.ammo>0&&sim.tick()>=a.nextFire&&sim.tick()>=a.switchUntil)shoot(sim,a);
-        a.fireHeld=trigger;
-        if(a.pos.y< -100_fx){a.health=0;a.respawnAt=sim.tick()+config_.respawnTicks;}
-        if(config_.mode=="lastStanding"&&!config_.lastStanding&&sim.tick()>=config_.zoneStart&&sim.tick()%config_.tickRate==0) {
-            auto t=Real::fromRatio(std::min(sim.tick()-config_.zoneStart,config_.zoneDuration),config_.zoneDuration);
-            auto radius=config_.zoneRadius+(config_.zoneEndRadius-config_.zoneRadius)*t;
-            if((a.pos-config_.zoneCenter).xz().lengthSq()>radius*radius)a.health=std::max(0,a.health-config_.zoneDamage);
-        }
-    }
+    tickPeople(sim);
     if(race_){tickRace(sim);return;}
     tickVehicles(sim);
     if(config_.mode=="bomb")return;
     if(config_.lastStanding){settleLastStanding(sim);if(s.winner)return;}
-    else if(config_.mode!="deathmatch") {
-        std::set<uint8_t> teams;forEachCharacter(sim,[&](CharacterRef a){if(a.health>0&&!a.downed)teams.insert(a.team);});
-        if(teams.size()<=1)s.winner=teams.empty()?-1:*teams.begin();
-    }
-    if(sim.tick()+1>=config_.roundTicks&&!s.winner) {
-        if(config_.mode=="deathmatch") {
-            std::map<uint8_t,int> scores;forEachCharacter(sim,[&](CharacterRef a){scores[a.team]+=a.kills;});
-            int best=-1,winner=-1;for(auto [team,score]:scores)if(score>best){best=score;winner=team;}else if(score==best)winner=-1;
-            s.winner=winner;
-        } else s.winner=-1;
-    }
+    endPeople(sim);
 }
 // ---------------------------------------------------------------- checksum and save
 void ActorHost::hashState(Simulation& sim,Hasher& hash) {

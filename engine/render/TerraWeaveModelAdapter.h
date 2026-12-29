@@ -16,7 +16,7 @@
 
 namespace nemi::terraweave {
 
-// The points and levels are made in engine/fledge/tree_model.fdg, called by engine/render/fledge/TreeModel.cpp.
+// The points and levels are made in engine/fledge/tree_model.fdg, called by engine/render/TreeModel.cpp.
 
 // vertexOwners (optional): one structural-branch index per model vertex for
 // hierarchical wind rigs (TerraWeaveArborWind.h); -1 where a tier's skeleton

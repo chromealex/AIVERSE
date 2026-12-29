@@ -80,7 +80,7 @@ struct GrassPresentationOptions {
 // Burning blades glow through a second, emissive primitive. Bloom of that
 // emission belongs to PRISMA; actual flames/smoke to SpectraFX.
 
-// The blades are made in Fledge: engine/fledge/grass_patch.fdg, called by engine/render/fledge/GrassPatch.cpp.
+// The blades are made in Fledge: engine/fledge/grass_patch.fdg, called by engine/render/GrassPatch.cpp.
 // Triangles one meadow blade can take (leaf ribbon + optional crossed head).
 uint32_t meadowBladeTriangleBound(uint32_t segments);
 

@@ -35,14 +35,13 @@
     "engine/game/ProjectilePrograms.cpp",
     "engine/game/ScriptApi.cpp",
     "engine/game/Units.cpp",
-    "engine/physics/MeshImpact.inl",
+    "engine/fledge/mesh_sweep.fdg",
     "engine/physics/MeshImpactLimit.h",
     "engine/physics/MeshPairCompute.h",
     "engine/physics/MeshSweep.h",
-    "engine/physics/MeshSweep.inl",
     "engine/physics/Scene.cpp",
     "engine/physics/Scene.h",
-    "engine/physics/SceneMeshSweep.inl",
+    "engine/physics/SceneSweep.cpp",
     "engine/render/PointDeformation.h",
     "engine/render/SpriteDeformation.h",
     "engine/view/game/DeformationMesh.cpp",
@@ -110,7 +109,7 @@
       "note": "Continue uses solver velocity jumps and native fast-body stop fractions to query the moving and held phases of convex trajectories.",
       "evidence": [
         "third_party/box3d/src/solver.c",
-        "engine/physics/SceneMeshSweep.inl",
+        "engine/physics/SceneSweep.cpp",
         "tests/physics/scene_tests.cpp",
         "tests/physics/deformation_mesh.cpp",
         "docs/evidence/sprite-deformation-d6ca00b370.json"
@@ -129,9 +128,8 @@
         "engine/game/DeformationMotion.h",
         "third_party/box3d/src/mesh_pair_axes.inl",
         "engine/physics/MeshPairCompute.h",
-        "engine/physics/MeshSweep.inl",
+        "engine/fledge/mesh_sweep.fdg",
         "engine/physics/MeshSweep.h",
-        "engine/physics/MeshImpact.inl",
         "engine/physics/MeshImpactLimit.h",
         "engine/game/GameCore.cpp"
       ]

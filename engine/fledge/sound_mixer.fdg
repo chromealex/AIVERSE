@@ -1,0 +1,528 @@
+// The mixer of the audio thread with all that it keeps (engine/audio/AudioMixer.h): the voices with their samples, the music, the reverb.
+// The main thread writes orders, the audio thread gives them here and asks for sound. The arithmetic is in mixer.fdg. The host has the
+// samples, the live streams and the decoders of music; it gives their memory as arrays, which are read in place.
+// An object with state, see docs/fledge-in-engine.md. After the first sounds it takes no memory but some bytes for each new clip.
+// GPU-TWIN: exempt — see mixer.fdg.
+// SIMD: in mixer.fdg.
+use math
+use mixer
+use sound_space
+
+extern fn _give(to: ptr, from: [f32], n: long) = "memcpy"
+
+extern fn _at(a: [f32], from: long) -> ptr = "fdg_c_offset"
+
+extern fn _nowhere() -> ptr = "fdg_c_null"
+
+extern fn _after(p: ptr, n: long) -> ptr = "fdg_c_offset"
+
+const BLOCK = 256  // frames mixed at once
+const ROW = 512    // numbers of a block in stereo
+const EXTRA = 16   // rows for voices that fade out after they lost their place
+const BUSES = 5
+const KEPT = 256   // clips whose samples the mixer finds without the host
+const LINES = 12   // of the reverb
+
+enum SoundOp {
+	SETUP // rate, voices*2 + 1 with a reverb: everything stops
+	ORDERS // count: does what the host gives with `order`
+	RENDER // frames, 0, room for them in stereo
+}
+
+enum SoundAsk {
+	LIST // stream, playlist: the tracks to open are of it, none are open
+	OPEN // stream, row of the playlist; 1: it is the next layer
+	READ // stream*64+layer, frames, room; gives how many came
+	SEEK // stream*64+layer, frame; 1: it is there
+	TOOK // a live stream, samples taken*2^32 + samples that were missing
+}
+
+enum SoundOrder {
+	PLAY
+	STOP
+	STOP_ALL
+	MOVE
+	EAR
+	AIR
+	GAINS
+	MUSIC
+	STOP_MUSIC
+	INTENSITY
+	NO_GROUPS
+	GROUP // one more
+	CHANGE
+	PAUSE
+	SEEK
+	MUSIC_GAIN
+	FIELD
+}
+
+value struct MixGains {
+	sfx: f32
+	ui: f32
+	voice: f32
+	music: f32
+	ambient: f32
+	master: f32
+}
+
+value struct MixList {
+	volume: f32
+	bpm: f32
+	offset: f32
+	stems_from: f32
+	stems_to: f32
+	beats: int
+	transition: int
+	tracks: int
+	stems: int
+	name: int // two playlists with one name are the same music
+	shuffle: bool
+	loop: bool
+}
+
+value struct MixTrackInfo {
+	start: f32 // see MixTrack
+	end: f32
+	level: f32 // the intensity at which a layer comes in
+}
+
+// What an order needs beside its kind: `play` with the voice in `id`, its volume, pitch, pan, fade, start and place, and in `sound`
+// which of them CHANGE sets, in `frames` the buses of STOP_ALL and in `most` and `steal` a group.
+value struct MixOrder {
+	number: long
+	source: long  // address of what the samples belong to: a clip, a live stream; of a playlist or a field. 0: none
+	samples: long // address and count of them
+	count: long
+	play: mixer.MixPlay
+	ear: mixer.MixEar
+	air: mixer.MixAir
+	gains: MixGains
+	list: MixList
+	value: f32    // of the music: its gain, its intensity
+	what: SoundOrder
+	on: bool
+}
+
+// How sound travels through a level: addresses of its lists, see sound_space.fdg.
+value struct MixField {
+	cells: long
+	length: long
+	bend: long
+	first: long
+	count: long
+	seconds: f32
+	enclosed: f32
+	root: int
+	grid: sound_space.SoundGrid
+}
+
+// What the main thread sees of a voice.
+value struct MixSeen {
+	id: u32
+	time: f32
+	paused: bool
+}
+
+value struct MixNow {
+	applied: long // number of the last order
+	active: int
+	seen: int     // rows
+	used: int     // sources that must stay
+}
+
+value struct Waiting {
+	head: long // samples taken since the start
+	ready: long
+}
+
+// Of the host: arrays over its memory, and what it does.
+struct Host {
+	order: fn(long) -> MixOrder
+	shorts: fn(long, long) -> [i16]
+	floats: fn(long, long) -> [f32]
+	ints: fn(long, long) -> [int]
+	bytes: fn(long, long) -> [u8]
+	field: fn(long) -> MixField
+	track: fn(long, int) -> MixTrackInfo
+	waiting: fn(long) -> Waiting
+	ask: fn(SoundAsk, long, long, ptr) -> long
+	tell: fn([MixNow], [MixSeen], [long])
+}
+
+struct Stream {
+	source: long
+	list: MixList
+	order: [int]
+	tracks: [mixer.MixTrack] // of the playlist, its layers after them
+	layers: [mixer.MixLayer]
+	decoded: [f32]           // ROW numbers for each layer
+}
+
+struct Sounds {
+	host: Host
+	state: [mixer.MixState]
+	gains: [f32]
+	voices: [mixer.MixVoice]
+	sources: [long]    // of the voices, see MixOrder
+	pcm: [[i16]]       // of a clip
+	rings: [[f32]]     // of a live stream
+	no_pcm: [i16]
+	no_ring: [f32]
+	clips: [[i16]]     // the last ones, by address
+	clip_at: [long]
+	groups: [mixer.MixGroup]
+	music: [mixer.MixMusic]
+	streams: [Stream]
+	next: [MixOrder]   // a playlist that waits for the beat
+	field: MixField
+	field_source: long
+	cells: [u8]
+	length: [f32]
+	bend: [int]
+	first: [int]
+	feedback: f32
+	damping: f32
+	lines: [mixer.MixEcho]
+	echoes: [f32]
+	send: [f32]
+	track: [f32]
+	out: [f32]         // a block
+	now: [MixNow]
+	seen: [MixSeen]
+	used: [long]
+}
+
+let NO_GRID = sound_space.SoundGrid { x: 0.0, y: 0.0, z: 0.0, cell: 1.0, nx: 0, ny: 0, nz: 0 }
+let NO_FIELD = MixField { cells: 0, length: 0, bend: 0, first: 0, count: 0, seconds: 0.0, enclosed: 0.0, root: -1, grid: NO_GRID }
+
+fn _stream() -> Stream {
+	let list = MixList { volume: 0.0, bpm: 0.0, offset: 0.0, stems_from: 0.0, stems_to: 0.0, beats: 0, transition: 0, tracks: 0, stems: 0, name: -1, shuffle: false, loop: false }
+	return Stream { source: 0, list, order: [], tracks: [], layers: [], decoded: [] }
+}
+
+fn _spot(x, y, z: f32) -> sound_space.SoundSpot = sound_space.SoundSpot { x, y, z }
+
+fn open(usual: mixer.MixAir, order: fn(long) -> MixOrder, shorts: fn(long, long) -> [i16], floats: fn(long, long) -> [f32], ints: fn(long, long) -> [int], bytes: fn(long, long) -> [u8], field: fn(long) -> MixField, track: fn(long, int) -> MixTrackInfo, waiting: fn(long) -> Waiting, ask: fn(SoundAsk, long, long, ptr) -> long, tell: fn([MixNow], [MixSeen], [long])) -> fn(SoundOp, long, long, ptr) -> long {
+	let s = Sounds {
+		host: Host { order, shorts, floats, ints, bytes, field, track, waiting, ask, tell },
+		state: [mixer.MixState {
+			serial: 0, wait: 0, ear: mixer.MixEar { at: _spot(0.0, 0.0, 0.0), ahead: _spot(0.0, 0.0, -1.0), up: _spot(0.0, 1.0, 0.0), hearing: 1.0 }, air: usual,
+			master: 1.0, master_now: 1.0, music: 1.0, music_now: 1.0, duck: 0.0, intensity: 0.0, intensity_to: 0.0, peak: 0.0, limit: 1.0, room: 0.0, rate: 48000,
+			voices: 1, random: 0x2545F491, now: 0, field: false, echo: false, waiting: false
+		}],
+		gains: array(BUSES, 1.0), voices: [], sources: [], pcm: [], rings: [], no_pcm: [], no_ring: [], clips: [], clip_at: array(KEPT, 0), groups: [],
+		music: [mixer.no_music(), mixer.no_music()], streams: [_stream(), _stream()], next: [], field: NO_FIELD, field_source: 0, cells: [], length: [],
+		bend: [], first: [], feedback: 0.84, damping: 0.2, lines: [], echoes: [], send: array(BLOCK, 0.0), track: array(ROW, 0.0), out: array(ROW, 0.0),
+		now: [MixNow { applied: 0, active: 0, seen: 0, used: 0 }], seen: [], used: []
+	}
+	for _ in 0..KEPT { push(s.clips, s.no_pcm) }
+	for _ in 0..LINES { push(s.lines, mixer.MixEcho { at: 0, size: 0, pos: 0, kept: 0.0 }) }
+	push(s.next, _no_order(usual))
+	return (op, x, y, p) => _call(s, usual, op, x, y, p)
+}
+
+fn _no_order(air: mixer.MixAir) -> MixOrder {
+	let at = _spot(0.0, 0.0, 0.0)
+	let d = mixer.MixDistance { least: 0.0, most: 0.0, rolloff: 0.0, air: 0.0, reverb: 0.0, model: 0 }
+	return MixOrder {
+		number: 0, source: 0, samples: 0, count: 0,
+		play: mixer.MixPlay {
+			frames: 0, delay: 0, id: 0, sound: 0, bus: 0, priority: 0, most: 0, steal: 0, g0: -1, g1: -1, g2: -1, g3: -1, role: 0, sync: 0, rate: 1, x: 0.0, y: 0.0,
+			z: 0.0, volume: 0.0, pitch: 0.0, fade: 0.0, pair_from: 0.0, duck: 0.0, own: 0.0, pan: 0.0, start: 0.0, rms: 0.0, distance: d, pair: d, loop: false,
+			spatial: false, stereo: false, fed: false
+		},
+		ear: mixer.MixEar { at, ahead: at, up: at, hearing: 1.0 }, air, gains: MixGains { sfx: 1.0, ui: 1.0, voice: 1.0, music: 1.0, ambient: 1.0, master: 1.0 },
+		list: _stream().list, value: 0.0, what: SoundOrder.STOP, on: false
+	}
+}
+
+fn _call(s: Sounds, usual: mixer.MixAir, op: SoundOp, x, y: long, p: ptr) -> long {
+	match op {
+		SoundOp.SETUP => { _setup(s, usual, int(x), int(y>>1), y&1!=0) }
+		SoundOp.ORDERS => {
+			for i in 0..x {
+				let o = s.host.order(i)
+				_apply(s, o)
+				s.now[0].applied = o.number
+			}
+		}
+		SoundOp.RENDER => { _render(s, x, p) }
+	}
+	return 0
+}
+
+fn _setup(s: Sounds, usual: mixer.MixAir, rate, voices: int, echo: bool) {
+	s.state[0].rate = rate
+	s.state[0].voices = voices
+	s.state[0].echo = echo
+	s.state[0].waiting = false
+	s.state[0].now = 0
+	s.state[0].air = usual
+	while len(s.voices)<voices+EXTRA {
+		push(s.voices, mixer.silent())
+		push(s.sources, 0)
+		push(s.pcm, s.no_pcm)
+		push(s.rings, s.no_ring)
+		push(s.seen, MixSeen { id: 0, time: 0.0, paused: false })
+		push(s.used, 0)
+	}
+	while len(s.voices)>voices+EXTRA { pop(s.voices) }
+	while len(s.used)<voices+EXTRA+4 { push(s.used, 0) }
+	for i in 0..len(s.voices) {
+		s.voices[i].active = false
+		_empty(s, i)
+	}
+	if echo {
+		let n = mixer.echo_lines(rate, s.lines)
+		for i in 0..min(n, len(s.echoes)) { s.echoes[i] = 0.0 }
+		while len(s.echoes)<n { push(s.echoes, 0.0) }
+		s.feedback = mixer.echo_size(usual.size)
+		s.damping = mixer.echo_damping(usual.damping)
+	}
+	for m in 0..2 {
+		s.music[m] = mixer.no_music()
+		_forget(s, m)
+	}
+	s.now[0].active = 0
+	s.now[0].seen = 0
+	_uses(s)
+	s.host.tell(s.now, s.seen, s.used)
+}
+
+fn _empty(s: Sounds, i: int) {
+	s.sources[i] = 0
+	s.pcm[i] = s.no_pcm
+	s.rings[i] = s.no_ring
+}
+
+fn _forget(s: Sounds, m: int) {
+	s.streams[m].source = 0
+	s.host.ask(SoundAsk.LIST, long(m), 0, _nowhere())
+}
+
+// The samples of a clip. Each array over memory of the host costs some bytes that stay, so the last ones are kept.
+fn _samples(s: Sounds, at, count: long) -> [i16] {
+	let k = int((at>>4^at>>13)&long(KEPT-1))
+	if s.clip_at[k]!=at||long(len(s.clips[k]))!=count {
+		s.clips[k] = s.host.shorts(at, count)
+		s.clip_at[k] = at
+	}
+	return s.clips[k]
+}
+
+fn _apply(s: Sounds, o: MixOrder) {
+	let id = long(o.play.id)
+	match o.what {
+		SoundOrder.PLAY => { _play(s, o) }
+		SoundOrder.STOP => { mixer.stop(s.state, s.voices, id, o.play.fade) }
+		SoundOrder.STOP_ALL => { mixer.stop_all(s.state, s.voices, o.play.frames, o.play.fade) }
+		SoundOrder.MOVE => { mixer.move(s.voices, id, o.play.x, o.play.y, o.play.z) }
+		SoundOrder.CHANGE => { mixer.change(s.state, s.voices, id, o.play.sound, o.play.volume, o.play.pan, o.play.pitch) }
+		SoundOrder.PAUSE => { mixer.pause(s.voices, id, o.on) }
+		SoundOrder.SEEK => { mixer.seek(s.voices, id, o.play.start) }
+		SoundOrder.EAR => { s.state[0].ear = o.ear }
+		SoundOrder.AIR => { _air(s, o.air) }
+		SoundOrder.GAINS => {
+			s.gains[0] = o.gains.sfx
+			s.gains[1] = o.gains.ui
+			s.gains[2] = o.gains.voice
+			s.gains[3] = o.gains.music
+			s.gains[4] = o.gains.ambient
+			s.state[0].master = o.gains.master
+		}
+		SoundOrder.MUSIC => {
+			let old = s.streams[s.state[0].now]
+			let now = mixer.switch(s.state, s.music, old.source!=0&&o.source!=0&&old.list.name==o.list.name)
+			s.next[0].source = 0
+			if now { _start_music(s, o) } else if s.state[0].waiting { s.next[0] = o }
+		}
+		SoundOrder.STOP_MUSIC => {
+			s.next[0].source = 0
+			mixer.stop_music(s.state, s.music, o.play.fade)
+		}
+		SoundOrder.INTENSITY => { s.state[0].intensity_to = math.clamp(o.value, 0.0, 1.0) }
+		SoundOrder.MUSIC_GAIN => { s.state[0].music = math.clamp(o.value, 0.0, 4.0) }
+		SoundOrder.NO_GROUPS => { while len(s.groups)>0 { pop(s.groups) } }
+		SoundOrder.GROUP => { push(s.groups, mixer.MixGroup { most: o.play.most, steal: o.play.steal }) }
+		SoundOrder.FIELD => { _field(s, o.source) }
+	}
+}
+
+fn _play(s: Sounds, o: MixOrder) {
+	if o.source==0 { return }
+	let at = mixer.play(s.state, s.gains, s.voices, s.groups, s.music, o.play)
+	if at<0 { return }
+	_empty(s, at)
+	s.sources[at] = o.source
+	if o.play.fed { s.rings[at] = s.host.floats(o.samples, o.count) } else { s.pcm[at] = _samples(s, o.samples, o.count) }
+}
+
+fn _air(s: Sounds, e: mixer.MixAir) {
+	let before = s.state[0].air
+	if s.state[0].echo&&(e.size!=before.size||e.damping!=before.damping) { // rare, a bank loads: a new tail
+		mixer.echo_lines(s.state[0].rate, s.lines)
+		for i in 0..len(s.echoes) { s.echoes[i] = 0.0 }
+		s.feedback = mixer.echo_size(e.size)
+		s.damping = mixer.echo_damping(e.damping)
+	}
+	s.state[0].air = e
+}
+
+fn _field(s: Sounds, source: long) {
+	let there = source!=0
+	s.field_source = source
+	s.field = there ? s.host.field(source) : NO_FIELD
+	let f = s.field
+	s.cells = s.host.bytes(f.cells, f.count)
+	s.length = s.host.floats(f.length, f.count)
+	s.bend = s.host.ints(f.bend, f.count)
+	s.first = s.host.ints(f.first, f.count)
+	mixer.level(s.state, s.voices, there, f.enclosed)
+	if !s.state[0].echo { return }
+	s.feedback = s.state[0].room>0.0 ? mixer.echo_seconds(f.seconds) : mixer.echo_size(s.state[0].air.size)
+	s.damping = mixer.echo_damping(s.state[0].air.damping)
+}
+
+fn _start_music(s: Sounds, o: MixOrder) {
+	let old = s.streams[1-s.state[0].now]
+	let m = mixer.start(s.state, s.music, o.play.fade, old.source!=0&&o.source!=0&&old.list.name==o.list.name)
+	if m<0 { return }
+	_forget(s, m)
+	let p = o.list
+	let t = s.streams[m]
+	t.source = o.source
+	t.list = p
+	if o.source==0||p.tracks+p.stems==0 { return }
+	while len(t.order)<p.tracks { push(t.order, 0) }
+	while len(t.tracks)<p.tracks+p.stems { push(t.tracks, mixer.MixTrack { start: -1.0, end: 0.0 }) }
+	while len(t.layers)<max(1, p.stems) {
+		push(t.layers, mixer.MixLayer { threshold: 0.0, gain: 0.0, got: 0 })
+		for _ in 0..ROW { push(t.decoded, 0.0) }
+	}
+	for i in 0..p.tracks+p.stems {
+		let row = s.host.track(o.source, i)
+		t.tracks[i] = mixer.MixTrack { start: row.start, end: row.end }
+	}
+	s.music[m].volume = p.volume
+	s.music[m].bpm = p.bpm
+	s.music[m].offset = p.offset
+	s.music[m].stems_from = p.stems_from
+	s.music[m].stems_to = p.stems_to
+	s.music[m].beats = p.beats
+	s.music[m].transition = p.transition
+	s.music[m].tracks = p.tracks
+	s.music[m].stems = p.stems
+	s.music[m].shuffle = p.shuffle
+	s.music[m].loop = p.loop
+	mixer.opens(s.state, s.music, m, t.order)
+	_turn(s, m, 0)
+}
+
+// Does with the decoders of a stream what mixer.fdg asks for, until the block (or the start) is done.
+fn _turn(s: Sounds, m, n: int) {
+	let t = s.streams[m]
+	let here = long(m)*64
+	var answer = 0
+	while true {
+		let ask = mixer.turn(s.state, s.gains, s.music, m, t.order, t.tracks, t.layers, t.decoded, s.track, s.out, n, answer)
+		if ask==mixer.DONE { break }
+		if ask==mixer.READ {
+			for l in 0..s.music[m].layers { t.layers[l].got = int(s.host.ask(SoundAsk.READ, here+l, long(s.music[m].want), _at(t.decoded, long(l*ROW*4)))) }
+		} else if ask==mixer.SEEK {
+			answer = 1
+			for l in 0..s.music[m].layers {
+				if s.host.ask(SoundAsk.SEEK, here+l, s.music[m].to, _nowhere())==0 {
+					answer = 0
+					break
+				}
+			}
+		} else {
+			s.host.ask(SoundAsk.LIST, long(m), t.source, _nowhere())
+			answer = 0
+			for i in s.music[m].from..s.music[m].from+s.music[m].count {
+				if s.host.ask(SoundAsk.OPEN, long(m), long(i), _nowhere())!=0 {
+					t.layers[answer] = mixer.MixLayer { threshold: s.host.track(t.source, i).level, gain: 0.0, got: 0 }
+					answer++
+				}
+			}
+		}
+	}
+	if !s.music[m].active { s.host.ask(SoundAsk.LIST, long(m), 0, _nowhere()) }
+}
+
+fn _voice(s: Sounds, i, n: int) {
+	let source = s.sources[i]
+	let fed = s.voices[i].fed
+	let w = fed ? s.host.waiting(source) : Waiting { head: 0, ready: 0 }
+	let f = s.field
+	mixer.voice(s.state, s.gains, s.voices, i, s.pcm[i], s.rings[i], w.head, int(w.ready), s.out, s.send, n, f.grid, s.cells, s.length, s.bend, s.first, f.root)
+	if fed { s.host.ask(SoundAsk.TOOK, source, long(s.voices[i].taken)<<32|long(s.voices[i].missed), _nowhere()) }
+	if !s.voices[i].active { _empty(s, i) }
+}
+
+fn _render(s: Sounds, frames: long, out: ptr) {
+	var done: long = 0
+	while done<frames {
+		let n = int(min(long(BLOCK), frames-done))
+		for i in 0..n*2 { s.out[i] = 0.0 }
+		for i in 0..n { s.send[i] = 0.0 }
+		if mixer.begin(s.state, n) {
+			let o = s.next[0]
+			s.next[0].source = 0
+			_start_music(s, o)
+		}
+		mixer.duck(s.state, s.voices, n)
+		for i in 0..len(s.voices) {
+			if s.voices[i].active { _voice(s, i, n) }
+		}
+		let a = s.state[0].air
+		if s.state[0].echo&&(a.reverb||s.state[0].field) {
+			mixer.echo(s.lines, s.echoes, s.send, s.out, n, s.feedback, s.damping, (a.reverb ? a.wet : 0.5)*s.state[0].master_now)
+		}
+		let first = s.state[0].now
+		for k in 0..2 {
+			let m = k==0 ? first : 1-first
+			if s.music[m].active {
+				mixer.block(s.music, m)
+				_turn(s, m, n)
+			}
+		}
+		mixer.limit(s.state, s.out, n)
+		_give(_after(out, done*8), s.out, long(n)*8)
+		done += n
+	}
+	_facts(s)
+}
+
+fn _facts(s: Sounds) {
+	var active = 0
+	var seen = 0
+	for i in 0..len(s.voices) {
+		if !s.voices[i].active { continue }
+		active++
+		if s.voices[i].stopping||s.voices[i].role==mixer.FAR { continue }
+		s.seen[seen] = MixSeen { id: s.voices[i].id, time: s.voices[i].fed ? f32(0.0) : f32(s.voices[i].pos/f64(s.voices[i].rate)), paused: s.voices[i].paused }
+		seen++
+	}
+	s.now[0].active = active
+	s.now[0].seen = seen
+	_uses(s)
+}
+
+fn _uses(s: Sounds) {
+	var n = 0
+	for i in 0..len(s.voices) {
+		if s.sources[i]!=0 {
+			s.used[n] = s.sources[i]
+			n++
+		}
+	}
+	for at in [s.streams[0].source, s.streams[1].source, s.next[0].source, s.field_source] {
+		if at!=0 {
+			s.used[n] = at
+			n++
+		}
+	}
+	s.now[0].used = n
+}

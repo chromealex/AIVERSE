@@ -31,7 +31,7 @@ struct GrownTreeModelSettings {
     bool smallBark = false;         // bark pictures of 256 px
 };
 
-// Made in engine/fledge/tree_model.fdg and what it uses, called by engine/render/fledge/TreeModel.cpp.
+// Made in engine/fledge/tree_model.fdg and what it uses, called by engine/render/TreeModel.cpp.
 std::unique_ptr<render::Model> makeGrownTreeModel(const TreeProfile& profile, uint64_t seed,
         const GrownTreeModelSettings& settings = {}, std::vector<int32_t>* vertexOwners = nullptr);
 

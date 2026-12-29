@@ -30,62 +30,11 @@ struct ExternalProviderManifest {
     float timeoutSeconds = 120;
 };
 
-inline bool parseExternalProviderManifest(const Json& j, ExternalProviderManifest& out, std::string& error) {
-    out = {};
-    out.info.id = j.getStr("id");
-    out.info.name = j.getStr("name", out.info.id);
-    out.info.version = j.getStr("version", "1");
-    if (out.info.id.empty() || out.info.id.size() > 64 ||
-        out.info.id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789._-") != std::string::npos) {
-        error = "provider id must be 1..64 lowercase letters, digits, '.', '_' or '-'"; return false;
-    }
-    if (out.info.id.rfind("director.", 0) == 0 || out.info.id.rfind("neural.", 0) == 0) {
-        error = "provider id prefixes 'director.' and 'neural.' are reserved for built-in providers"; return false;
-    }
-    if (!j["command"].isArray() || j["command"].size() == 0) { error = "manifest needs a non-empty command array"; return false; }
-    for (const auto& a : j["command"].items()) {
-        if (!a.isString() || a.str().empty()) { error = "command entries must be non-empty strings"; return false; }
-        out.command.push_back(a.str());
-    }
-    const Json& c = j["capabilities"];
-    out.info.capabilities.prompts = c.getBool("prompts");
-    out.info.capabilities.rootPath = c.getBool("rootPath");
-    out.info.capabilities.keyPoses = c.getBool("keyPoses");
-    out.info.capabilities.effectors = c.getBool("effectors");
-    out.info.capabilities.referenceClips = c.getBool("referenceClips");
-    out.info.capabilities.deterministic = c.getBool("deterministic");
-    out.info.capabilities.remote = true;
-    const double timeout = j["timeoutSeconds"].toDouble(120);
-    out.timeoutSeconds = float(std::clamp(timeout, 1.0, 3600.0));
-    return true;
-}
-
-inline Json externalMotionRequest(const MotionRequest& request, const std::string& providerId) {
-    Json j = Json::object(), skeleton = Json::object(), nodes = Json::array(), clips = Json::array(), roles = Json::object();
-    j.set("protocol", Json::string(kExternalMotionProtocol));
-    j.set("provider", Json::string(providerId));
-    j.set("sequence", toJson(*request.sequence));
-    const render::Model& m = *request.skeleton;
-    for (const auto& n : m.nodes) {
-        Json o = Json::object();
-        o.set("name", Json::string(n.name));
-        o.set("parent", Json::number(int64_t(n.parent)));
-        o.set("t", detail::arr(n.t));
-        o.set("r", detail::arr(n.r));
-        o.set("s", detail::arr(n.s));
-        nodes.push(o);
-    }
-    for (const auto& c : m.clips) clips.push(Json::string(c.name));
-    skeleton.set("nodes", nodes);
-    skeleton.set("clips", clips);
-    j.set("skeleton", skeleton);
-    auto roleMap = request.roles;
-    if (roleMap.empty() && request.suggestRoles) roleMap = request.suggestRoles(m);
-    for (const auto& [role, bone] : roleMap) roles.set(role, Json::string(bone));
-    j.set("roles", roles);
-    j.set("params", request.sequence->providerParams);
-    return j;
-}
+// These three are in engine/animation/fledge/MotionFiles.cpp, their rules in engine/fledge/motion_clip_file.fdg.
+bool parseExternalProviderManifest(const Json& j, ExternalProviderManifest& out, std::string& error);
+std::string externalMotionRequest(const MotionRequest& request, const std::string& providerId);
+// Fills the clip and the notifies; false with `error` set if the program failed or its clip does not fit the skeleton.
+bool externalMotionReply(const Json& j, const MotionRequest& request, MotionResult& out);
 
 namespace external_motion {
     // Sends the request text, fills the reply text (the process's stdout). False with error set when the process
@@ -99,7 +48,7 @@ namespace external_motion {
         if (!request.sequence || !request.skeleton) { r.error = "request needs a sequence and a skeleton"; return r; }
         if (!run) { r.error = "no process runner for provider '" + manifest.info.id + "'"; return r; }
         std::string reply, error;
-        if (!run(manifest, externalMotionRequest(request, manifest.info.id).dump(-1), reply, error, progress)) {
+        if (!run(manifest, externalMotionRequest(request, manifest.info.id), reply, error, progress)) {
             r.cancelled = progress && progress->cancelled();
             r.error = "provider '" + manifest.info.id + "': " + (error.empty() ? "failed" : error);
             return r;
@@ -108,14 +57,7 @@ namespace external_motion {
         try { j = Json::parse(reply); } catch (const std::exception& e) {
             r.error = "provider '" + manifest.info.id + "' replied with invalid JSON: " + e.what(); return r;
         }
-        if (!j.getBool("ok")) { r.error = "provider '" + manifest.info.id + "': " + j.getStr("error", "reported failure"); return r; }
-        if (!clipFromAuthoringJson(j["clip"], *request.skeleton, request.sequence->duration, r.clip, error)) {
-            r.error = "provider '" + manifest.info.id + "': " + error; return r;
-        }
-        r.clip.name = request.sequence->name.empty() ? "motion" : request.sequence->name;
-        r.clip.sourceFps = request.sequence->fps;
-        for (const auto& n : j["notifies"].items()) r.notifies.push_back({float(n["t"].toDouble(0)), n.getStr("name")});
-        if (r.notifies.empty()) r.notifies = request.sequence->notifies;
+        if (!externalMotionReply(j, request, r)) { r.error = "provider '" + manifest.info.id + "': " + r.error; return r; }
         if (progress) progress->set(1);
         r.ok = true;
         return r;

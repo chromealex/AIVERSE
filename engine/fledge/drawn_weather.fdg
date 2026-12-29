@@ -1,0 +1,408 @@
+// Weather that one sees: funnels, a hurricane, a wall of dust, what falls and lightning, as numbers and lines for the graphics card
+// (engine/render/WeatherVolumes.h). What the weather does is weather.fdg; this is only for what is seen.
+// GPU-TWIN: engine/render/shaders/weather_volumes.fdg (front_inside); drops are a line each, a few thousand a frame, made where their count is known.
+use math
+use seen_frame as seen
+
+const _BOX: f32 = 26.0 // metres round the eye that drops fill
+const _BOX_WIDE: f64 = 52.0
+const _ROUND: f64 = 6.2831854820251465 // twice pi of 32 bits
+const FUNNELS = 4
+const BOLTS = 4
+const BOLT_POINTS = 96
+const ROWS = 33 // of the pass
+const LINE = 84 // numbers of a line: six corners with a, b, side, end, width, brightness and colour
+
+// The order of fields is that of the structs in WeatherVolumes.h, where they are described.
+value struct DrawnFunnel {
+	turned: f64
+	foot, dust: vec3
+	ceiling, radius, grown, fire: f32
+	id: u32
+	backward, spout: bool
+}
+
+value struct DrawnHurricane {
+	turned: f64
+	center: vec3
+	eye, outer, height, strength: f32
+	on, backward: bool
+}
+
+value struct DustWall {
+	rolled: f64
+	center, way, colour: vec3
+	wide, height, grown, strength: f32
+	on: bool
+}
+
+value struct DrawnFall {
+	fallen, carried_x, carried_y, carried_z: f64
+	wind, colour: vec3
+	amount, snow, speed, loss, grains: f32
+}
+
+value struct BoltPoint {
+	place: vec3
+	bright: f32
+}
+
+value struct BoltRow {
+	from, count: int
+	light: f32
+}
+
+value struct WeatherNow {
+	seconds: f64
+	fall: DrawnFall
+	hurricane: DrawnHurricane
+	front: DustWall
+	flash, daylight: f32
+	on: bool
+}
+
+fn _finite(v: f64) -> bool = abs(v)<1.0/0.0
+
+fn _or_none(v: f64) -> f64 = _finite(v) ? v : 0.0
+
+fn usual_funnel() -> DrawnFunnel = DrawnFunnel {
+	turned: 0.0, foot: vec3(0.0, 0.0, 0.0), dust: vec3(0.4, 0.3, 0.205), ceiling: 600.0, radius: 30.0, grown: 1.0, fire: 0.0, id: 0, backward: false,
+	spout: false
+}
+
+// Every number inside the range that the shaders are made for.
+fn within_limits(from: WeatherNow) -> WeatherNow {
+	var v = from
+	if !(v.seconds>=0.0&&_finite(v.seconds)) { v.seconds = 0.0 }
+	v.daylight = seen.held(v.daylight, 1.0, 0.0, 1.0)
+	v.flash = seen.held(v.flash, 0.0, 0.0, 4.0)
+	var h = v.hurricane
+	if !seen.finite3(h.center) { h.on = false }
+	h.eye = seen.held(h.eye, 2000.0, 20.0, 200000.0)
+	h.outer = seen.held(h.outer, 40000.0, h.eye*2.0, 2000000.0)
+	h.height = seen.held(h.height, 9000.0, 50.0, 30000.0)
+	h.strength = seen.held(h.strength, 0.0, 0.0, 1.0)
+	h.turned = _or_none(h.turned)
+	v.hurricane = h
+	var d = v.front
+	d.way = vec3(d.way.x, 0.0, d.way.z)
+	if !seen.finite3(d.center)||!seen.finite3(d.way)||!(seen.long(d.way)>0.000001) { d.on = false } else { d.way = seen.unit(d.way) }
+	d.height = seen.held(d.height, 1500.0, 10.0, 10000.0)
+	d.wide = seen.held(d.wide, 20000.0, d.height*4.0, 1000000.0)
+	d.grown = seen.held(d.grown, 0.0, 0.0, 1.0)
+	d.strength = seen.held(d.strength, 0.0, 0.0, 1.0)
+	d.colour = seen.held3(d.colour, 0.0, 1.0)
+	d.rolled = _or_none(d.rolled)
+	v.front = d
+	var r = v.fall
+	r.amount = seen.held(r.amount, 0.0, 0.0, 1.0)
+	r.grains = seen.held(r.grains, 0.0, 0.0, 1.0)
+	r.snow = seen.held(r.snow, 0.0, 0.0, 1.0)
+	r.speed = seen.held(r.speed, 6.5, 0.05, 60.0)
+	r.wind = seen.held3(r.wind, -120.0, 120.0)
+	r.loss = seen.held(r.loss, 0.0, 0.0, 1.0)
+	r.colour = seen.held3(r.colour, 0.0, 1.0)
+	r.fallen = _or_none(r.fallen)
+	r.carried_x = _or_none(r.carried_x)
+	r.carried_y = _or_none(r.carried_y)
+	r.carried_z = _or_none(r.carried_z)
+	v.fall = r
+	return v
+}
+
+fn hold_funnels(all: [DrawnFunnel]) {
+	for i in 0..len(all) {
+		var f = all[i]
+		if f.id==0 { continue }
+		if !seen.finite3(f.foot) {
+			all[i] = usual_funnel()
+			continue
+		}
+		f.radius = seen.held(f.radius, 30.0, 1.0, 2000.0)
+		f.ceiling = max(seen.held(f.ceiling, 600.0, 10.0, 20000.0), f.radius*3.0)
+		f.grown = seen.held(f.grown, 0.0, 0.0, 1.0)
+		f.fire = seen.held(f.fire, 0.0, 0.0, 1.0)
+		f.turned = _or_none(f.turned)
+		f.dust = seen.held3(f.dust, 0.0, 1.0)
+		all[i] = f
+	}
+}
+
+fn hold_bolts(bolts: [BoltRow], points: [BoltPoint]) {
+	for i in 0..len(bolts) { bolts[i].light = seen.held(bolts[i].light, 0.0, 0.0, 4.0) }
+	for i in 0..len(points) {
+		if seen.finite3(points[i].place) { points[i].bright = seen.held(points[i].bright, 0.0, 0.0, 1.0) } else {
+			points[i] = BoltPoint { place: vec3(0.0, 0.0, 0.0), bright: 0.0 }
+		}
+	}
+}
+
+fn is_seen(v: WeatherNow, funnels: [DrawnFunnel], bolts: [BoltRow]) -> bool {
+	if !v.on { return false }
+	for f in funnels { if f.id!=0&&f.grown>0.01 { return true } }
+	for b in bolts { if b.light>0.0&&b.count>1 { return true } }
+	return (v.hurricane.on&&v.hurricane.strength>0.0)||v.fall.amount>0.0||v.fall.grains>0.0||v.fall.loss>0.0||
+		(v.front.on&&v.front.grown>0.01&&v.front.strength>0.0)
+}
+
+// The wall of dust
+
+fn _lobes(f: DustWall) -> f32 = min(f.height/2500.0, f.wide/120000.0)
+
+fn _hypot(a, b: f32) -> f32 = f32(sqrt(f64(a)*f64(a)+f64(b)*f64(b)))
+
+// Metres behind the edge at the foot of the wall, below 0 before it.
+fn front_inside(f: DustWall, p: vec3) -> f32 {
+	let deep = f.wide*0.5
+	let dx = p.x-f.center.x
+	let dz = p.z-f.center.z
+	let u = (dx*f.way.z-dz*f.way.x)/f.wide
+	let v = (dx*f.way.x+dz*f.way.z)/deep
+	let k = _hypot(u, v)
+	let slope = _hypot(u*0.5, v)
+	let turn: f32 = atan2(u, v)
+	let s = turn*f.wide*0.75/_lobes(f)
+	let lobes = 9000.0*sin(s/67000.0+0.4)+5000.0*sin(s/23000.0+2.6)+2600.0*sin(s/38000.0+1.1)+2300.0*abs(sin(s/11000.0+0.6*sin(s/27000.0)))+
+		800.0*abs(sin(s/2700.0+0.9*sin(s/7100.0)))
+	return (slope>0.001 ? deep*k*(1.0-k)/slope : deep)+lobes*_lobes(f)*seen.soft(-0.5, 0.3, v)
+}
+
+// How far the wall leans back at a share of its height.
+fn _leans(f: DustWall, share: f32) -> f32 = f.height*(0.16*share+0.95*share*share*share*share)
+
+// The share of the light of the sun that it leaves at a place.
+fn front_light(f: DustWall, p, sun: vec3) -> f32 {
+	if !f.on||f.grown<=0.0||f.strength<=0.0||!(sun.y>0.01) { return 1.0 }
+	var open: f32 = 1.0
+	for i in 1..11 {
+		let share = f32(i)/10.0
+		let t = (f.center.y+f.height*f.grown*share-p.y)/sun.y
+		if t<=0.0 { continue }
+		open = min(open, 1.0-seen.soft(-0.08*f.height, 0.2*f.height, front_inside(f, p+sun*t)-_leans(f, share)))
+	}
+	return 1.0-(1.0-open)*f.strength
+}
+
+// Lines
+
+fn _line(out: [f32], n: int, a, b: vec3, wide, bright_a, bright_b: f32, colour: vec4) {
+	var at = n*LINE
+	for c in 0..6 {
+		let end = c==2||c==3||c==5
+		out[at] = a.x
+		out[at+1] = a.y
+		out[at+2] = a.z
+		out[at+3] = b.x
+		out[at+4] = b.y
+		out[at+5] = b.z
+		out[at+6] = c==1||c==4||c==5 ? 1.0 : -1.0
+		out[at+7] = end ? 1.0 : 0.0
+		out[at+8] = wide
+		out[at+9] = end ? bright_b : bright_a
+		out[at+10] = colour.x
+		out[at+11] = colour.y
+		out[at+12] = colour.z
+		out[at+13] = colour.w
+		at += 14
+	}
+}
+
+// Strokes of lightning from line `n` on; how many lines there are then.
+fn draw_bolts(bolts: [BoltRow], points: [BoltPoint], out: [f32], n: int) -> int {
+	var used = n
+	for bolt in bolts {
+		if !(bolt.light>0.0) { continue }
+		for i in bolt.from..(bolt.from+bolt.count-1) {
+			let a = points[i]
+			let b = points[i+1]
+			if a.bright<=0.0||b.bright<=0.0 { continue }
+			let light = bolt.light*14.0
+			_line(out, used, a.place, b.place, 4.0*max(a.bright, b.bright), a.bright, b.bright, vec4(0.8*light, 0.86*light, light, 1.0))
+			used++
+		}
+	}
+	return used
+}
+
+fn _mixed(x: u32) -> u32 {
+	let a = (x^(x>>16))*u32(2246822519)
+	let b = (a^(a>>13))*u32(3266489917)
+	return b^(b>>16)
+}
+
+fn _share(x: u32) -> f32 = f32(x>>8)/16777216.0
+
+fn _folded(a, by: f64) -> f64 = a-by*floor(a/by)
+
+// The same drop stays in its place of the world while the eye goes through; it comes back on the other side of the box.
+fn _in_box(h, salt: u32, moved: f64, eye: f32) -> f32 {
+	return f32(_folded(f64(_share(_mixed(h+salt)))*_BOX_WIDE+moved-f64(eye)+26.0, _BOX_WIDE)-26.0)
+}
+
+fn _first(i: int, more: u32) -> u32 = u32(i)*u32(2654435761)+more
+
+fn count_of(drops: int, share: f32) -> int = int(math.round(f32(min(max(drops, 0), 20000))*share))
+
+// The most lines that a fall makes.
+fn most_lines(fall: DrawnFall, drops: int) -> int = count_of(drops, fall.amount)+max(0, int(math.round(f32(min(max(drops, 0), 20000))*fall.grains*0.5)))
+
+// Sand, then drops and flakes; how many lines.
+fn draw_fall(v: WeatherNow, eye: vec3, drops: int, light: vec3, out: [f32], n: int) -> int {
+	if !seen.finite3(eye) { return n }
+	let r = v.fall
+	var used = n
+	// Sand flies along the wind in gusts, close to the ground of the box and to the eye alike.
+	let grains = int(math.round(f32(min(max(drops, 0), 20000))*r.grains*0.5))
+	for i in 0..grains {
+		let h = _mixed(_first(i, 91))
+		let own = 0.75+0.5*f64(_share(_mixed(h+4)))
+		let bob = 0.5*sin(f32(_folded(v.seconds*(1.1+own), _ROUND))+6.2832*_share(_mixed(h+6)))
+		let p = vec3(_in_box(h, 1, r.carried_x*own, eye.x), _in_box(h, 2, r.carried_y*own, eye.y)+bob, _in_box(h, 3, r.carried_z*own, eye.z))
+		let away = seen.long(p)
+		if away<0.35||away>_BOX { continue }
+		let half = r.wind*f32(own/90.0)
+		let at = eye+p
+		let bright = 0.55*min(1.0, (_BOX-away)/12.0)*min(1.0, (away-0.35)/1.5)
+		_line(out, used, at-half, at+half, 0.005, bright, bright, vec4(light.x*r.colour.x*1.8, light.y*r.colour.y*1.8, light.z*r.colour.z*1.8, 0.0))
+		used++
+	}
+	for i in 0..count_of(drops, r.amount) {
+		let h = _mixed(_first(i, 17))
+		let flake = _share(_mixed(h+5))<r.snow
+		let own = 0.8+0.4*_share(_mixed(h+4))
+		let down = r.speed*own
+		// Flakes are carried by the wind whole; large drops lag behind it near the ground.
+		let carried: f64 = flake ? 1.0 : 0.75
+		let part = f32(carried)
+		let way = vec3(r.wind.x*part, -down+r.wind.y*part, r.wind.z*part)
+		var p = vec3(
+			_in_box(h, 1, r.carried_x*carried, eye.x), _in_box(h, 2, r.carried_y*carried-r.fallen*f64(own), eye.y), _in_box(h, 3, r.carried_z*carried, eye.z)
+		)
+		if flake {
+			let turn = f32(_folded(v.seconds*(0.7+f64(own)), _ROUND))+6.2832*_share(_mixed(h+6))
+			p.x += 0.18*cos(turn)
+			p.z += 0.18*sin(turn)
+		}
+		let away = seen.long(p)
+		if away<0.35||away>_BOX { continue }
+		let rim = min(1.0, (_BOX-away)/6.0)*min(1.0, (away-0.35)/0.8)
+		let exposure: f32 = flake ? 1.0/220.0 : 1.0/45.0 // seconds that an eye blurs into a streak
+		let shine: f32 = flake ? 1.25 : 1.5 // a drop gathers the light of the whole sky
+		let half = way*(exposure*0.5)
+		let at = eye+p
+		let thick: f32 = flake ? 0.013 : 0.004
+		let clear: f32 = flake ? 0.85 : 0.55
+		_line(out, used, at-half, at+half, thick, rim*clear, rim*clear, vec4(light.x*shine, light.y*shine, light.z*shine, 0.0))
+		used++
+	}
+	return used
+}
+
+// The numbers of the pass
+
+value struct _Wide { x, y, z: f64 }
+
+fn _side(m: mat4, row: int) -> _Wide = match row {
+	0 => _Wide { x: f64(m[0].x), y: f64(m[1].x), z: f64(m[2].x) },
+	1 => _Wide { x: f64(m[0].y), y: f64(m[1].y), z: f64(m[2].y) },
+	2 => _Wide { x: f64(m[0].z), y: f64(m[1].z), z: f64(m[2].z) },
+	_ => _Wide { x: f64(m[0].w), y: f64(m[1].w), z: f64(m[2].w) }
+}
+
+fn _across(a, b: _Wide) -> _Wide = _Wide { x: a.y*b.z-a.z*b.y, y: a.z*b.x-a.x*b.z, z: a.x*b.y-a.y*b.x }
+
+fn _along(a, b: _Wide) -> f64 = a.x*b.x+a.y*b.y+a.z*b.z
+
+fn _over(v: _Wide, by: f64, w: f32) -> vec4 = vec4(f32(v.x/by), f32(v.y/by), f32(v.z/by), w)
+
+// The way of a pixel is row 0*x + row 1*y + row 2 with one metre along the axis of view; two numbers more turn a depth into metres along that axis.
+fn _rays(f: seen.SeenFrame, out: [vec4]) {
+	let x = _side(f.view, 0)
+	let y = _side(f.view, 1)
+	let z = _side(f.view, 2)
+	let w = _side(f.view, 3)
+	let yw = _across(y, w)
+	var by = _along(x, yw)
+	if !(abs(by)>1e-30) { by = 1.0 }
+	let ww = _along(w, w)
+	let a = _along(z, w)/(ww>0.0 ? ww : 1.0)
+	out[0] = _over(yw, by, 0.0)
+	out[1] = _over(_across(w, x), by, 0.0)
+	out[2] = _over(_across(x, y), by, f32(f64(f.view[3].z)-a*f64(f.view[3].w)))
+	out[3] = seen.row(f.eye, f32(a))
+}
+
+// Fills the rows of the pass; the light on what falls.
+fn rows_of(v: WeatherNow, funnels: [DrawnFunnel], f: seen.SeenFrame, quality: int, out: [vec4]) -> vec3 {
+	_rays(f, out)
+	let sun = seen.unit(f.sun)
+	let lit = seen.sun_light(f)
+	let w = v.front
+	let day = v.daylight*front_light(w, f.eye, sun)
+	let none = vec4(0.0, 0.0, 0.0, 0.0)
+	for i in 4..ROWS { out[i] = none }
+	out[4] = seen.shape(f)
+	out[5] = seen.row(sun, 0.0)
+	out[6] = seen.row(lit, 0.0)
+	out[7] = seen.row(f.sky, 0.0)
+	let steps: f32 = quality==2 ? 40.0 : 72.0
+	out[8] = vec4(steps, day, v.flash, 0.0)
+	out[9] = seen.row(v.fall.colour, v.fall.loss)
+	let h = v.hurricane
+	if h.on&&h.strength>0.0 {
+		out[10] = seen.row(h.center, 0.0)
+		out[11] = vec4(h.eye, h.outer, h.height, h.strength)
+		let turns: f32 = h.backward ? -1.0 : 1.0
+		out[12] = vec4(f32(_folded(h.turned, _ROUND)), turns, 0.0, 0.0)
+	}
+	// As the eye goes in, the veil round it takes the place of the wall.
+	let wall = w.height*w.grown
+	let up: f32 = wall>0.0 ? max(0.0, (f.eye.y-w.center.y)/wall) : 2.0
+	let inside: f32 = w.on ? front_inside(w, f.eye)-_leans(w, up) : 0.0
+	let high = 1.0-seen.soft(0.6, 0.9, up)
+	let outside = 1.0-seen.soft(0.0, 0.45*w.height, inside)*high
+	if w.on&&w.grown>0.01&&w.strength>0.0&&outside>0.004 {
+		// At its very edge the eye must not see the dark heart of it first and the lit air round itself after.
+		out[8] = vec4(steps, day, v.flash, seen.soft(-0.06*w.height, 0.1*w.height, inside)*high)
+		out[29] = seen.row(w.center, wall)
+		out[30] = vec4(w.way.x, w.way.z, w.wide, w.height)
+		// Metres that the noise has risen, in cells of its three sizes; the shader folds a cell at 256.
+		let tall = f64(w.height)
+		out[31] = vec4(
+			f32(_folded(w.rolled*0.3/(0.62*tall), 256.0)), f32(_folded(w.rolled*0.42/(0.2*tall), 256.0)), f32(_folded(w.rolled*0.5/(0.06*tall), 256.0)), _lobes(w)
+		)
+		out[32] = seen.row(w.colour, w.strength*outside)
+	}
+	// Everything that repeats is folded here in 64 bits, so the shader sees small numbers even after hours.
+	for i in 0..min(len(funnels), FUNNELS) {
+		let k = funnels[i]
+		if k.id==0||k.grown<=0.01 { continue }
+		let own = f64(k.id%97)*0.7
+		let t = v.seconds
+		let spout: f32 = k.spout ? 1.0 : 0.0
+		out[13+i] = seen.row(k.foot, k.ceiling)
+		out[17+i] = vec4(k.radius, k.grown, spout, f32(_folded(k.backward ? k.turned : -k.turned, _ROUND)))
+		out[21+i] = vec4(
+			f32(math.sin(t*0.021+own)*0.35+0.12), f32(math.cos(t*0.016+own)*0.3), f32(_folded(t*0.31+own, _ROUND)), f32(_folded(k.turned*0.35, 256.0))
+		)
+		out[25+i] = seen.row(k.spout ? vec3(0.8, 0.85, 0.88) : k.dust, k.fire)
+	}
+	return vec3(
+		(f.sky.x*0.75+lit.x*0.25*day)*0.95+v.flash*0.2, (f.sky.y*0.75+lit.y*0.25*day)*0.97+v.flash*0.23, (f.sky.z*0.75+lit.z*0.25*day)+v.flash*0.27
+	)
+}
+
+// Pixels of a metre one metre before the eye.
+fn lens(f: seen.SeenFrame) -> f32 {
+	let m = f.view
+	return sqrt(m[0].y*m[0].y+m[1].y*m[1].y+m[2].y*m[2].y)*f32(f.tall)*0.5
+}
+
+test "inside the wall and before it" {
+	let f = DustWall {
+		rolled: 0.0, center: vec3(0.0, 0.0, 0.0), way: vec3(0.0, 0.0, 1.0), colour: vec3(0.7, 0.5, 0.3), wide: 20000.0, height: 1500.0, grown: 1.0,
+		strength: 1.0, on: true
+	}
+	assert front_inside(f, vec3(0.0, 0.0, 0.0))>0.0&&front_inside(f, vec3(0.0, 0.0, 30000.0))<0.0
+	assert front_light(f, vec3(0.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0))<0.01
+}
