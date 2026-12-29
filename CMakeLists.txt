@@ -502,7 +502,12 @@ add_library(nemi_engine STATIC
     engine/sim/Replay.cpp
     engine/sim/ReplayKeyframes.cpp
     engine/sim/ScenarioTimeline.cpp
-    engine/sim/ProjectileData.cpp)
+    engine/sim/ProjectileData.cpp
+    engine/xr/XrGrab.cpp
+    engine/xr/XrPanelView.cpp
+    engine/xr/XrRig.cpp
+    engine/xr/XrTeleport.cpp
+    engine/xr/XrWorldUi.cpp)
 target_include_directories(nemi_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 include(platform/cmake/Fledge.cmake)
 target_link_libraries(nemi_engine PUBLIC nemi_fledge)
@@ -4040,9 +4045,9 @@ if(NOT MSVC)
 endif()
 
 add_library(nemi_ui STATIC engine/ui/UiLayer.cpp engine/ui/UiPatch.cpp engine/ui/UiScreenReader.cpp engine/ui/UiRender.cpp engine/ui/UiFont.cpp engine/ui/UiTextFit.cpp engine/ui/UiStb.cpp engine/ui/UiKeyboard.cpp engine/ui/UiLua.cpp
-    engine/ui/UiLinear.cpp engine/ui/UiModelView.cpp)   # linear UI blending (ui-linear)
+    engine/ui/UiLinear.cpp engine/ui/UiModelView.cpp engine/ui/MatchDocuments.cpp)   # linear UI blending (ui-linear)
 target_include_directories(nemi_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE third_party/stb)
-target_link_libraries(nemi_ui PUBLIC nemi_rmlui nemi_rmlui_lua nemi_lua nemi_engine nemi_text nemi_fledge)
+target_link_libraries(nemi_ui PUBLIC nemi_rmlui nemi_rmlui_lua nemi_lua nemi_engine nemi_text nemi_fledge PRIVATE nemi_scripts)
 option(NEMI_CLIENT_WITH_FX "Include SpectraFX particles in packaged clients" ON)
 foreach(t ${NEMI_GAME_CLIENT_TARGETS})
     if(TARGET ${t})
@@ -4386,6 +4391,8 @@ foreach(t ${NEMI_GAME_CLIENT_TARGETS})
 endforeach()
 
 if(NEMI_BUILD_TESTS)
+    nemi_fledge_test(match_documents)
+    target_link_libraries(nemi_fledge_match_documents_tests PRIVATE nemi_ui)
     add_executable(nemi_ui_viewport_tests tests/ui_viewport.cpp tests/ui_font_effects.cpp tests/ui_screen_reader.cpp tests/ui_touch_scroll.cpp)
     target_link_libraries(nemi_ui_viewport_tests PRIVATE nemi_ui)
     target_compile_definitions(nemi_ui_viewport_tests PRIVATE NEMI_UI_ASSETS="${CMAKE_CURRENT_SOURCE_DIR}/engine/assets/ui")

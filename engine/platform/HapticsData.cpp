@@ -137,10 +137,13 @@ bool parseConfig(const Json& j, Config& out, std::string* error, bool withDefaul
 }
 
 Config defaultConfig() {
-    const SmallMemory memory;
-    Config c;
-    config(nemi_fdg_haptics_read(given({}), true), c, nullptr);
-    return c;
+    static const Config made = [] {
+        const SmallMemory memory;
+        Config c;
+        config(nemi_fdg_haptics_read(given({}), true), c, nullptr);
+        return c;
+    }();
+    return made;
 }
 
 Json writeConfig(const Config& c) {

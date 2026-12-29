@@ -25,6 +25,8 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 | Actions of a player from keys, sticks and fingers: modifiers, triggers, chords, contexts, who uses up a control, conflicts | `engine/fledge/input_flow.fdg` | C++ of `engine/platform/input/EnhancedInputCore.h` |
 | The files about it: `input/actions.json`, the profile of a player, the layouts that every game can start from | `engine/fledge/input_file.fdg`, `input_presets.fdg` | C++ of `engine/platform/EnhancedInputConfig.h`, `EnhancedInputPresets.h` |
 | Fingers, spoken commands and the hands of a headset as controls | `engine/fledge/touch_motion.fdg`, `voice_command.fdg`, `xr_hands.fdg` | C++ of `EnhancedInputAdapter.h`, `input/VoiceInput.h`, `input/XrInput.h`, but for events of the system |
+| Sounds of a game from audio.json: which one plays, how loud, limits, settings; the lines that characters speak | `engine/fledge/sound_bank.fdg`, `sound_choice.fdg`, `speech_line.fdg` | C++ of `engine/audio/AudioEngine.cpp`, `SpeechPlayer.cpp`, but for files, handles and devices |
+| A player in a headset: steps, turns, jumps along an arc, things held and thrown, panels of the interface under a ray or a finger | `engine/fledge/xr_pose.fdg`, `xr_rig.fdg`, `xr_panel.fdg`, `xr_sim.fdg` | C++ of `engine/xr/XrRig.h`, `XrGrab.h`, `XrTeleport.h`, `XrWorldUi.h`, `XrPanelView.h`, but for entities and drawing |
 
 ## Measurements and differences
 
@@ -93,16 +95,21 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 - Decoders of music files (miniaudio), devices and the queue between the threads stay C and C++.
 - Haptics: the same numbers and texts as in the C++ for 2 000 random cases. A frame costs 63 ns with nothing to play (C++ 26) and 190 ns with
   effects (C++ 117 to 164), a vehicle 60 ns (C++ 22 to 29): it is the price of the call from C++, which goes away with the C++ around it. Reading the
-  block of a game takes 22 µs (C++ 16), once at the start. If a file has a field twice, the last one counts; before it was the first.
+  block of a game takes 20 µs (C++ 15), once at the start. If a file has a field twice, the last one counts; before it was the first.
   `GPU-TWIN: exempt` and `SIMD: exempt`: at most 16 effects.
 - Input: the same actions, texts and messages as in the C++ for 20 000 random schemes, 150 000 random files and random fingers, words and hands.
   A frame with 12 actions takes 2.2 to 3.4 µs (C++ 7.8 to 12), with 80 actions 9 to 16 µs (C++ 125 to 241). Reading a file of actions takes
   0.6 times as long, the profile of a player 0.7 times.
 - Slower than the C++, because each is a call of its own: one key 28 to 50 ns (C++ 10 to 14), a moving finger 80 to 100 ns (11 to 21), both hands
-  of a headset 650 ns (380 to 440), a spoken sentence among 20 up to 1 µs (0.5 to 0.7), writing a file 70 µs (28), a ready layout 36 µs (6 to 8).
+  of a headset 650 ns (380 to 440), a spoken sentence among 20 up to 1 µs (0.5 to 0.7), writing a file into the tree of Json that Studio shows 56 µs (28).
+- Writing a file as text takes 18 µs (C++ 40). A ready layout is made once and then only copied.
 - Numbers with an exponent, such as `1e2`, are now accepted in the files about input. A number that no f64 can hold makes the file unreadable.
 - `GPU-TWIN: exempt` and `SIMD: exempt` for input: some dozens of actions, one after the other.
 - Control of sounds: audio.json, the limits, variants and distant sounds, settings and lines of speech give the same as in the C++ for 1280 random
   banks and 2176 random speech parts. Starting a sound takes 0.9 times as long, one that is too far away 0.6 times, the loudness of a clip 0.5 times.
-- Slower: reading a bank of 60 sounds takes 0.10 ms (C++ 0.06) and the settings 1.4 µs (1.0), once at the start; the key of a spoken line 0.22 µs (0.10).
+- Slower: reading a bank of 60 sounds takes 0.10 ms (C++ 0.06; the next version of Fledge: 0.06) and the settings 1.4 µs (1.0), once at the start; the key of a
+  spoken line 0.22 µs (0.10).
 - Values such as 0.4 in audio.json keep all their digits; the C++ rounded them to 1/65536.
+- The player in a headset: 4 000 random ticks and 12 000 random frames give the same as the C++, with gcc and clang. A frame with everything at
+  once (input, rig, both hands, an arc, five panels) takes 1.1 to 1.2 times as long: 0.3 to 0.6 µs more, the price of 15 calls.
+- `GPU-TWIN: exempt` and `SIMD: exempt` for the player in a headset: a few numbers in a frame.

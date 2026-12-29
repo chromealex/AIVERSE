@@ -1,0 +1,93 @@
+// Which documents of a match (ui/hud/NAME.rml) exist and which of them show. View scripts ask with ui.open and ui.close; a document
+// shows on the screens of the host that its <body screens="..."> lists, without that list on "playing".
+// The host is engine/ui/MatchDocuments.cpp. docs/fledge/clients.md
+extern fn nemi_document_load(name: str) -> long
+extern fn nemi_document_show(id: long, visible: bool)
+extern fn nemi_document_close(id: long)
+extern fn nemi_document_screens(id: long) -> str
+
+struct Document {
+	name: str
+	// 0 after a reload that failed
+	id: long
+	wanted: bool
+}
+
+struct Documents {
+	all: [Document]
+	screen: str
+}
+
+fn start() -> Documents {
+	return Documents { all: [], screen: "" }
+}
+
+fn find_named(s: Documents, name: str) -> Document? {
+	for d in s.all {
+		if d.name==name { return d }
+	}
+	return none
+}
+
+fn update(s: Documents, d: Document) {
+	if d.id==0 { return }
+	var listed = false
+	var here = false
+	for screen in split(nemi_document_screens(d.id), " ") {
+		if screen!="" { listed = true }
+		if screen==s.screen { here = true }
+	}
+	nemi_document_show(d.id, d.wanted&&(listed ? here : s.screen=="playing"))
+}
+
+fn open(s: Documents, name: str) -> bool {
+	if let d = find_named(s, name) {
+		if d.id==0 { d.id = nemi_document_load(name) }
+		d.wanted = true
+		update(s, d)
+		return d.id!=0
+	}
+	let id = nemi_document_load(name)
+	if id==0 { return false }
+	let d = Document { name: name, id: id, wanted: true }
+	push(s.all, d)
+	update(s, d)
+	return true
+}
+
+fn unload(s: Documents) {
+	for d in s.all {
+		if d.id!=0 { nemi_document_close(d.id) }
+		d.id = 0
+	}
+}
+
+// ask: "open" and "close" a document, "screen" of the host, "reload" after a file changed, "reset" before another match.
+// false: a document did not load
+fn on_ask(s: Documents, ask: str, name: str) -> bool {
+	if ask=="open" { return open(s, name) }
+	if ask=="close" {
+		if let d = find_named(s, name) {
+			d.wanted = false
+			if d.id!=0 { nemi_document_show(d.id, false) }
+		}
+		return true
+	}
+	if ask=="screen" {
+		s.screen = name
+		for d in s.all { update(s, d) }
+		return true
+	}
+	unload(s)
+	if ask=="reset" {
+		s.all = []
+		return true
+	}
+	var fine = true
+	for d in s.all {
+		d.id = nemi_document_load(d.name)
+		if d.id==0 { fine = false }
+		update(s, d)
+	}
+	return fine
+}
