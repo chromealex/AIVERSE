@@ -73,17 +73,7 @@ inline gfx::ComputeHandle createHybridNativeQuery(gfx::Device& dev){
  d.localSizeX=64;d.localSizeY=1;return dev.createCompute(d);
 #endif
 }
-inline bool dispatchHybridNativeQuery(gfx::Device& dev,gfx::ComputeHandle p,gfx::AccelerationStructureHandle tlas,
- HybridLightingBuffer rays,HybridLightingBuffer hits,uint32_t count,uint32_t mask,uint64_t budget){
- const bool metal=dev.info().backend==gfx::Backend::Metal;
- if(!p.valid()||!tlas.valid()||!dev.gpuHealthy()||!dev.supportsCompute()||!dev.info().rayTracing||
- (!metal&&dev.info().backend!=gfx::Backend::Vulkan)||!count||count>budget||!mask||mask>255||
- !rays.handle.valid()||!hits.handle.valid()||rays.handle.id==hits.handle.id||count>rays.bytes/32||count>hits.bytes/32)return false;
- if(!dev.beginCompute(p))return false;
- struct End{gfx::Device& d;~End(){d.endCompute();}} end{dev};
- dev.setComputeBuffer(0,rays.handle);dev.setComputeBuffer(1,hits.handle);
- uint32_t u[4]={count,mask,0,0};dev.setComputeUniforms(u,sizeof u);
- return dev.bindComputeAccel(metal?1:0,tlas)&&dev.dispatchChecked(count);
-}
+bool dispatchHybridNativeQuery(gfx::Device& dev,gfx::ComputeHandle p,gfx::AccelerationStructureHandle tlas,
+ HybridLightingBuffer rays,HybridLightingBuffer hits,uint32_t count,uint32_t mask,uint64_t budget);   // engine/fledge/mixed_rays.fdg
 // Host owns TLAS snapshot and lifetime; ray budget is not traversal budget.
 }

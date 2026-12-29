@@ -4,6 +4,8 @@ use building_steps
 use building_stream
 use game_data
 use game_rows
+use house_kit
+use house_report
 use object_patch
 use scene_cells
 use scene_manifest
@@ -59,3 +61,9 @@ use scene_manifest
 
 @export(nemi_fdg_building_stream_plan) fn building_stream_plan(enter, exit: f64, places, uploads, kinds: int, ids: [u64], turns: [int], sizes: [f64], shown: [bool], models: [int], ready: fn(int) -> bool) -> [int]! =
 	building_stream.plan(enter, exit, places, uploads, kinds, ids, turns, sizes, shown, models, ready)
+
+// What Studio tells of a building with rooms (engine/toolkit/fledge/Houses.cpp); `saved`: what the file beside its model keeps.
+@export(nemi_fdg_house_report) fn house_report_text(n: [f64], names: str, saved: bool, v: [house_kit.StyledVertex], to: fn(ptr, int, int)) -> str! {
+	let i = house_report.read(house_kit.Row { n, text: names, at: 0, text_at: 0 })
+	return saved ? house_report.saved(i, v, to)? : house_report.told(i, v, to)?
+}

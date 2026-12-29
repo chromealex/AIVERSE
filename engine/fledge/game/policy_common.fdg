@@ -1,0 +1,4 @@
+// Ticks strictly increase once a state is initialized; a repeated or older tick is rejected without side effects.
+fn policy_tick_ok(initialized: bool, last: long, tick: long) -> bool {
+	return !initialized||tick>last
+}

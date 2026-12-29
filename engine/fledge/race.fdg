@@ -72,7 +72,7 @@ fn sound_course[T: real.Real](checks, slots: [T], laps: long) -> bool {
 	return true
 }
 
-fn _speed[T: real.Real](v: T) -> bool = !(v<real.whole(v, 0))&&!(real.whole(v, 1000)<v)
+fn _speed[T: real.Real](v: T) -> bool = real.in_range(v, real.whole(v, 0), real.whole(v, 1000))
 
 // `speeds`: the wrong way faster than the first counts, slower than the second is still.
 fn sound_rules[T: real.Real](c: [long], speeds: [T]) -> bool =

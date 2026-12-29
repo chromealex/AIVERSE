@@ -207,19 +207,6 @@ private:
         return attached_&&actor.valid()&&ecs.alive(actor)&&
                authorize_&&authorize_(actor);
     }
-    bool insidePlatform(Vec3 feet,const BuildingLiftPlatformPose& pose)const {
-        const auto a=buildingLocalToWorld(pose.x0,0,pose.z0,
-                                         width_,depth_,origin_,yaw_);
-        const auto c=buildingLocalToWorld(pose.x1,0,pose.z1,
-                                         width_,depth_,origin_,yaw_);
-        const Real rim=buildingFixedMm(120);
-        const Real y=origin_.y+buildingFixedMm(pose.yMm)+
-            Real::fromRatio(int64_t(std::llround(
-                double(pose.thickness)*1000.)),1000);
-        return feet.x>=fxMin(a.x,c.x)+rim&&feet.x<=fxMax(a.x,c.x)-rim&&
-               feet.z>=fxMin(a.z,c.z)+rim&&feet.z<=fxMax(a.z,c.z)-rim&&
-               fxAbs(feet.y-y)<=buildingFixedMm(300);
-    }
     BuildingCirculationScene scene_;
     BuildingLiftEcsBridge<Body> actors_;
     Authorize authorize_;

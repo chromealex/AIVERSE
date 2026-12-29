@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <vector>
 
+namespace nemi { struct MatchCrossing; }
 namespace nemi::spatial {
 
 struct IVec3 {
@@ -81,6 +82,7 @@ public:
     Real edgeWarp(int k) const { return warp_[size_t(k < 0 ? 0 : k > n_ ? n_ : k)]; }
 
 private:
+    friend struct ::nemi::MatchCrossing;   // engine/game/fledge
     int n_;
     std::vector<Real> warp_;   // N + 1 cell-edge values, strictly increasing; inverse warp by binary search
 };

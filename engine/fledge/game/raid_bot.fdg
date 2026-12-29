@@ -1,0 +1,278 @@
+use game/command
+use game/components
+use game/direct_control
+use game/game
+use game/game_core
+use game/helpers
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/progression
+use game/raid
+use game/raid_data
+use game/raid_queries
+use game/sides
+use game/vec
+
+struct Cand {
+	pos: vec.V3
+	radius: num.Num
+}
+
+fn d2(a: vec.V3, x: num.Num, z: num.Num) -> num.Num {
+	return (a.x-x)*(a.x-x)+(a.z-z)*(a.z-z)
+}
+
+fn _steer(g: game.Game, player: int, goal: vec.V3, stand: num.Num) {
+	let c = command.new_command()
+	if direct_control.direct_control_steer_command(g, player, goal, stand, c, num.zero()) {
+		outside.simulation_submit(g, command.clone_command(c))
+	}
+}
+
+fn _consider(g: game.Game, check_paths: bool, cands: [Cand], have: [bool], at: vec.V3, goal: [vec.V3], stand: [num.Num], pos: vec.V3, radius: num.Num) {
+	if check_paths {
+		push(cands, Cand { pos: pos, radius: radius })
+		return
+	}
+	if !have[0]||d2(at, pos.x, pos.z)<d2(at, goal[0].x, goal[0].z) {
+		goal[0] = pos
+		stand[0] = radius
+		have[0] = true
+	}
+}
+
+fn _settle(g: game.Game, have: [bool], cands: [Cand], at: vec.V3, raiders: [pools.Entity], goal: [vec.V3], stand: [num.Num]) -> bool {
+	// checkPaths: the nearest reachable candidate so far (at most 4 path checks)
+	if have[0]||len(cands)==0 {
+		return have[0]
+	}
+	pairs.sort_with(cands, (a, b) => d2(at, a.pos.x, a.pos.z)<d2(at, b.pos.x, b.pos.z))
+	var i = 0
+	while i<len(cands)&&i<4&&!have[0] {
+		if direct_control.direct_control_reachable(g, raiders[0], cands[i].pos) {
+			goal[0] = cands[i].pos
+			stand[0] = cands[i].radius
+			have[0] = true
+		}
+		i += 1
+	}
+	pairs.clear(cands)
+	return have[0]
+}
+
+fn _interactables(g: game.Game, r: raid_data.RaidRules, check_paths: bool, cands: [Cand], have: [bool], at: vec.V3, goal: [vec.V3], stand: [num.Num], want: fn(int) -> bool) {
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let t = pools.row_at(g.transform, e.index)
+		if t<0 { continue }
+		if g.unit.data[i].hp<=num.zero()||g.unit.data[i].type_>=len(r.interact)||!r.interact[g.unit.data[i].type_].on||!want(g.unit.data[i].type_) {
+			continue
+		}
+		let d = r.interact[g.unit.data[i].type_]
+		let it = pools.row(g.raid_use, e)
+		if it>=0&&(d.uses>0&&g.raid_use.data[it].done>=d.uses||g.tick<g.raid_use.data[it].ready_at) {
+			continue
+		}
+		_consider(g, check_paths, cands, have, at, goal, stand, g.transform.data[t].pos, d.range_+game_core.rules(g).types[g.unit.data[i].type_].radius-num.ratio(1, 4))
+	}
+}
+
+fn raid_bot_think(g: game.Game, player: int) {
+	let raid_ = raid_queries.raid_rules(g)
+	if raid_==none||!pairs.the(raid_).enabled {
+		return
+	}
+	let st = raid.raid_store(g)
+	let p: raid.RaidPlayer? = st!=none ? sides.maybe(g, g.raid_player, player) : none
+	// a directly controlled hero ignores move / attack orders: steer its stick instead (kCmdDirectControl, DirectControl.cpp)
+	let td = direct_control.direct_control_rules(g)
+	let my_hero = td!=none ? direct_control.direct_control_hero_of(g, player) : pools.nobody()
+	if p==none||pairs.the(p).status!=raid.ordinal_raid_status(raid.RaidStatus.InRaid)||pairs.the(st).phase!=raid.ordinal_raid_phase(raid.RaidPhase.Running) {
+		if my_hero.index!=4294967295 {
+			_steer(g, player, g.transform.data[pools.row(g.transform, my_hero)].pos, num.of(1000))
+		}
+		// before the start / between phases: keep alive (kite)
+		return
+	}
+	let r = pairs.the(raid_)
+	let raiders = raid_queries.raiders_of(g, player)
+	if len(raiders)==0 {
+		return
+	}
+	let at = g.transform.data[pools.row(g.transform, raiders[0])].pos
+	let hero = my_hero.index!=4294967295&&direct_control.direct_control_is_hero(g, raiders[0])
+	// hurt: heal / magnet pickups first (rules directControl.bot.pickups)
+	if hero {
+		let g_: [vec.V3] = [vec.new_v3()]
+		let s: [num.Num] = [num.zero()]
+		if direct_control.direct_control_bot_pickup_goal(g, player, g_, s) {
+			_steer(g, player, g_[0], s[0])
+			return
+		}
+	}
+	// progression first (rules "progression"): a banked level -> a summon circle, else xp orbs close by
+	let pg = progression.progression_config(g)
+	if hero&&pg!=none {
+		let g_: [vec.V3] = [vec.new_v3()]
+		let s: [num.Num] = [num.zero()]
+		if progression.progression_bot_goal(g, player, g_, s, direct_control.direct_control_bot_orb_range(g, player)) {
+			_steer(g, player, g_[0], s[0])
+			return
+		}
+	}
+	let have: [bool] = [false]
+	let goal: [vec.V3] = [vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }]
+	let stand: [num.Num] = [num.ratio(1, 2)]
+	// close enough
+	// A hero with directControl.bot.pathCheck skips goals it cannot walk to (the nearest reachable one of a group wins);
+	// everyone else takes the nearest goal as before.
+	let check_paths = hero&&pairs.the(td).bot.path_check
+	let cands: [Cand] = []
+	// checkPaths: the nearest reachable candidate so far (at most 4 path checks)
+	// usable interactables of a type / objective
+	// 1. objectives the extraction needs (or the receipt marks required)
+	let needed: [int] = []
+	for k in 0..len(r.objectives) {
+		var need = r.objectives[k].required
+		for pt in r.points {
+			for q in pt.requires {
+				need = (q==r.objectives[k].id ? 1 : 0)!=0||need
+			}
+		}
+		if need&&pairs.the(p).obj_done[k]==0&&r.objectives[k].kind!=raid_data.RaidObjKind.Defend {
+			push(needed, k)
+		}
+		// defend: nothing to walk to
+	}
+	for k in needed {
+		let o = r.objectives[k]
+		if o.kind==raid_data.RaidObjKind.Reach {
+			_consider(g, check_paths, cands, have, at, goal, stand, vec.V3 { x: o.x, y: num.zero(), z: o.z }, o.radius-num.ratio(1, 2))
+		} else if o.kind==raid_data.RaidObjKind.Interact {
+			_interactables(g, r, check_paths, cands, have, at, goal, stand, t => t==o.type_||r.interact[t].objective==o.id)
+		} else if o.kind==raid_data.RaidObjKind.Collect {
+			for g_ in game_core.state(g).mech.ground_items {
+				if g_.item==o.item {
+					_consider(g, check_paths, cands, have, at, goal, stand, g_.pos, num.ratio(1, 2))
+				}
+			}
+			if !have[0]&&len(cands)==0 {
+				_interactables(g, r, check_paths, cands, have, at, goal, stand, t => r.interact[t].loot>=0)
+			}
+		} else if o.kind==raid_data.RaidObjKind.Kill {
+			let best: [pools.Entity] = [pools.nobody()]
+			let bd: [num.Num] = [num.zero()]
+			for i in 0..len(g.unit.owner) {
+				if i>=len(g.unit.owner) { break }
+				let e = g.unit.owner[i]
+				let ow = pools.row_at(g.owner, e.index)
+				if ow<0 { continue }
+				let t = pools.row_at(g.transform, e.index)
+				if t<0 { continue }
+				if g.unit.data[i].hp<=num.zero()||!game_core.hostile(g, player, g.owner.data[ow].player)||o.type_!=0xFFFF&&g.unit.data[i].type_!=o.type_ {
+					continue
+				}
+				let d = d2(at, g.transform.data[t].pos.x, g.transform.data[t].pos.z)
+				if !(best[0].index!=4294967295)||d<bd[0] {
+					best[0] = e
+					bd[0] = d
+				}
+			}
+			if best[0].index!=4294967295&&hero {
+				// walk into weapon range; auto-fire does the rest
+				_steer(g, player, g.transform.data[pools.row(g.transform, best[0])].pos, pairs.the(td).auto_range>num.zero() ? pairs.the(td).auto_range : num.of(4))
+				return
+			}
+			if best[0].index!=4294967295 {
+				let c = command.new_command()
+				c.type_ = components.CMD_ATTACK
+				c.player = player
+				c.units = raiders[..]
+				c.target_ = best[0]
+				outside.simulation_submit(g, command.clone_command(c))
+				return
+			}
+		}
+		if _settle(g, have, cands, at, raiders, goal, stand) {
+			break
+		}
+	}
+	// 2. loot while there is room and time (more than a third of the clock left)
+	let time = pairs.the(st).end_tick==0||((pairs.the(st).end_tick-g.tick&4294967295)*3&4294967295)>(pairs.the(st).end_tick-pairs.the(st).phase_tick&4294967295)
+	var room = false
+	for e in raiders {
+		let bag = pools.find(g.item_bag, e)
+		if bag!=none {
+			room = (!(pairs.place(pairs.the(bag).items, -1)==len(pairs.the(bag).items)) ? 1 : 0)!=0||room
+		}
+	}
+	if !_settle(g, have, cands, at, raiders, goal, stand)&&time&&room {
+		for g_ in game_core.state(g).mech.ground_items {
+			_consider(g, check_paths, cands, have, at, goal, stand, g_.pos, num.ratio(1, 2))
+		}
+		_interactables(g, r, check_paths, cands, have, at, goal, stand, t => r.interact[t].loot>=0)
+	}
+	// 3. extraction
+	if !_settle(g, have, cands, at, raiders, goal, stand) {
+		var callable = -1
+		for i in 0..len(r.points) {
+			if !raid.raid_can_use_point(g, player, i) {
+				continue
+			}
+			let ps = pairs.the(st).points[i]
+			let ph = raid.raid_point_phase_of(ps.phase)
+			if ph==raid.RaidPointPhase.Open||ph==raid.RaidPointPhase.Inbound||ph==raid.RaidPointPhase.Sleep&&!r.points[i].call&&ps.until!=0||ph==raid.RaidPointPhase.Locked&&!r.points[i].call {
+				_consider(g, check_paths, cands, have, at, goal, stand, vec.V3 { x: ps.x, y: num.zero(), z: ps.z }, r.points[i].radius-num.ratio(1, 2))
+			} else if ph==raid.RaidPointPhase.Sleep&&r.points[i].call&&callable<0 {
+				callable = i
+			}
+		}
+		if !_settle(g, have, cands, at, raiders, goal, stand)&&callable>=0 {
+			let c = command.new_command()
+			c.type_ = components.CMD_RAID
+			c.player = player
+			c.param = raid.RAID_CALL|(callable<<8)
+			outside.simulation_submit(g, command.clone_command(c))
+			if !hero {
+				return
+			}
+			// a hero keeps steering (kiting) while it waits for the call
+		}
+	}
+	if !_settle(g, have, cands, at, raiders, goal, stand) {
+		if hero {
+			_steer(g, player, at, num.of(1000))
+		}
+		return
+	}
+	// nothing to do: stand (kiting only)
+	if hero {
+		_steer(g, player, goal[0], num.most(stand[0], num.ratio(1, 4)))
+		return
+	}
+	if helpers.dist2_d(at, vec.V3 { x: goal[0].x, y: at.y, z: goal[0].z })<=num.most(stand[0], num.ratio(1, 4)) {
+		// arrived: stand still (a channel needs the raider inside)
+		let mob = pools.find(g.mobile, raiders[0])
+		if mob!=none&&pairs.the(mob).moving {
+			let c = command.new_command()
+			c.type_ = components.CMD_STOP
+			c.player = player
+			c.units = raiders[..]
+			outside.simulation_submit(g, command.clone_command(c))
+		}
+		return
+	}
+	let mob = pools.find(g.mobile, raiders[0])
+	if mob!=none&&pairs.the(mob).moving&&helpers.dist2_d(pairs.the(mob).goal, vec.V3 { x: goal[0].x, y: pairs.the(mob).goal.y, z: goal[0].z })<helpers.half() {
+		return
+	}
+	let c = command.new_command()
+	c.type_ = components.CMD_MOVE
+	c.player = player
+	c.units = raiders[..]
+	c.point = vec.V3 { x: goal[0].x, y: num.zero(), z: goal[0].z }
+	outside.simulation_submit(g, command.clone_command(c))
+}

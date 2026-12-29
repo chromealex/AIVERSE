@@ -1,0 +1,652 @@
+use game/ability_data
+use game/chance
+use game/components
+use game/economy
+use game/events
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/hash_primitives
+use game/helpers
+use game/lanes
+use game/map_grid
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/routes_data
+use game/simulation
+use game/vec
+
+struct RoutesData {
+	defs: [routes_data.RouteDef]
+	lines: [[[vec.V2]]]
+	anchors: [vec.V3]
+	blockers: [[pools.Entity]]
+	coverage: [[pairs.Pair[pools.Entity, [num.Num]]]]
+	screen: routes_data.ScreenDef
+}
+
+struct RouteWalk {
+	base: vec.V3
+	jitter: num.Num
+	alpha: num.Num
+}
+
+struct SendGroup {
+	id: long
+	from: pools.Entity
+	to: pools.Entity
+	owner: int
+	need: int
+	spawned: int
+	row_dist: num.Num
+	flying: bool
+	payer: int
+}
+
+struct WalkerQuery {
+	pos: vec.V3
+	range_: num.Num
+	aspect: num.Num
+	owner: int
+	min_from_ends: num.Num
+	facing: vec.V3
+	sector_cos: num.Num
+}
+
+struct RouteState {
+	active: bool
+	ends: [pools.Entity]
+	lane_route: [int]
+	lane_scale: [num.Num]
+	lane_flying: [u8]
+	route_open: [u8]
+	walks: {u64: RouteWalk}
+	groups: [SendGroup]
+	signature: long
+	screen_center: vec.V3
+}
+
+fn new_routes_data() -> RoutesData {
+	return RoutesData {
+		defs: [],
+		lines: [],
+		anchors: [],
+		blockers: [],
+		coverage: [],
+		screen: routes_data.new_screen_def()
+	}
+}
+
+fn new_route_walk() -> RouteWalk {
+	return RouteWalk {
+		base: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		jitter: num.zero(),
+		alpha: num.of(1)
+	}
+}
+
+fn new_send_group() -> SendGroup {
+	return SendGroup {
+		id: 0,
+		from: pools.nobody(),
+		to: pools.nobody(),
+		owner: 0,
+		need: 0,
+		spawned: 0,
+		row_dist: num.zero(),
+		flying: false,
+		payer: 0
+	}
+}
+
+fn clone_route_walk(x: RouteWalk) -> RouteWalk = RouteWalk { base: x.base, jitter: x.jitter, alpha: x.alpha }
+
+fn become_route_walk(x, from: RouteWalk) {
+	x.base = from.base
+	x.jitter = from.jitter
+	x.alpha = from.alpha
+}
+
+fn clone_send_group(x: SendGroup) -> SendGroup = SendGroup { id: x.id, from: x.from, to: x.to, owner: x.owner, need: x.need, spawned: x.spawned, row_dist: x.row_dist, flying: x.flying, payer: x.payer }
+
+fn become_send_group(x, from: SendGroup) {
+	x.id = from.id
+	x.from = from.from
+	x.to = from.to
+	x.owner = from.owner
+	x.need = from.need
+	x.spawned = from.spawned
+	x.row_dist = from.row_dist
+	x.flying = from.flying
+	x.payer = from.payer
+}
+
+struct RoutesConfig {
+	data: RoutesData?
+}
+
+fn flying_send(g: game.Game, from: pools.Entity) -> bool {
+	let rules = pairs.the(g.core.rules)
+	let status: components.Statuses? = rules.advanced_effects ? pools.look(g.statuses, from) : none
+	if status==none||(pairs.the(status).flags&ability_data.ST_FLYING)==0 {
+		return false
+	}
+	if !rules.routes.fly_single {
+		return true
+	}
+	for g_ in pairs.the(g.state).routes.groups {
+		if g_.from==from&&g_.flying {
+			return false
+		}
+	}
+	return true
+}
+
+fn matching_lanes(g: game.Game, from: pools.Entity, to: pools.Entity, flying: bool) -> [int] {
+	let rd = routes_data2(g)
+	if len(rd.defs)==0&&!flying {
+		return lanes.connecting_lanes(g, from, to)
+	}
+	let gs = pairs.the(g.state)
+	let rs = gs.routes
+	let out: [int] = []
+	if !flying {
+		let r = route_between(g, from, to)
+		if r<0||rs.route_open[r]==0 {
+			return out
+		}
+	}
+	for l in lanes.connecting_lanes(g, from, to) {
+		if l<len(rs.lane_flying) ? (rs.lane_flying[l]!=0 ? 1 : 0)==(flying ? 1 : 0) : !flying {
+			push(out, l)
+		}
+	}
+	return out
+}
+
+fn routes_data2(g: game.Game) -> RoutesData {
+	let c = g.routes_config
+	return c!=none&&pairs.the(c).data!=none ? pairs.the(pairs.the(c).data) : new_routes_data()
+}
+
+fn route_between(g: game.Game, a: pools.Entity, b: pools.Entity) -> int {
+	let rd = routes_data2(g)
+	let rs = pairs.the(g.state).routes
+	for r in 0..len(rd.defs) {
+		if rs.ends[2*r]==a&&rs.ends[2*r+1]==b||rs.ends[2*r]==b&&rs.ends[2*r+1]==a {
+			return r
+		}
+	}
+	return -1
+}
+
+fn start_route_walk(g: game.Game, unit: pools.Entity, lane: int) {
+	let rd = routes_data2(g)
+	let gs = game_core.state(g)
+	if len(rd.defs)==0&&(lane>=len(gs.routes.lane_flying)||gs.routes.lane_flying[lane]==0) {
+		return
+	}
+	let rw = new_route_walk()
+	rw.base = g.transform.data[pools.row(g.transform, unit)].pos
+	// one random value in (-1, 1) x jitter on both axes
+	rw.jitter = (num.times(chance.unit(g.chance), 2)-num.one())*pairs.the(g.core.rules).routes.jitter
+	rw.alpha = num.zero()
+	gs.routes.walks[pools.packed(unit)] = clone_route_walk(rw)
+}
+
+fn route_index(g: game.Game, a: pools.Entity, b: pools.Entity) -> int {
+	return route_between(g, a, b)
+}
+
+fn flying_lanes(g: game.Game, from: pools.Entity, to: pools.Entity) -> [int] {
+	let have = route_lanes(g, from, to, true)
+	if len(have)>0 {
+		return have
+	}
+	let gs = game_core.state(g)
+	let rs = gs.routes
+	if len(rs.lane_flying)<len(game_state.lane_network(g).lanes) {
+		// generated lanes before: mark them ground
+		pairs.resize(rs.lane_flying, len(game_state.lane_network(g).lanes), 0)
+		pairs.resize(rs.lane_route, len(game_state.lane_network(g).lanes), -1)
+		pairs.resize(rs.lane_scale, len(game_state.lane_network(g).lanes), num.one())
+	}
+	let a = g.transform.data[pools.row(g.transform, from)].pos
+	let b = g.transform.data[pools.row(g.transform, to)].pos
+	let fr = outside.routes_data_flying_route(vec.V2 { x: a.x, y: a.z }, vec.V2 { x: b.x, y: b.z }, pairs.the(g.core.rules).routes)
+	let lines = outside.routes_data_build_route_lines(fr, pairs.the(g.core.rules).routes)
+	let len0 = outside.routes_data_polyline_length(lines[0])
+	for k in 0..len(lines) {
+		let lane = components.Lane { a: from, b: to, offset: routes_data.route_line_offset(k), points: [] }
+		for p in lines[k] {
+			push(lane.points, vec.V3 { x: p.x, y: num.zero(), z: p.y })
+		}
+		push(game_state.lane_network(g).lanes, lane)
+		push(rs.lane_route, -1)
+		push(rs.lane_scale, len0>num.zero() ? outside.routes_data_polyline_length(lines[k])/len0 : num.one())
+		push(rs.lane_flying, 1)
+	}
+	let it = game_state.lane_network(g)
+	it.lane_signature ^= 0x5bd1e995
+	// the view rebuilds its lane ribbons
+	game_state.lane_network(g).lanes_dirty = true
+	return route_lanes(g, from, to, true)
+}
+
+fn route_lanes(g: game.Game, from: pools.Entity, to: pools.Entity, flying: bool) -> [int] {
+	return matching_lanes(g, from, to, flying)
+}
+
+// kCmdSend with lanes.groups: merge into the open group of this route, else a new group
+fn send_along_route(g: game.Game, from: pools.Entity, to: pools.Entity, player: int, n: int) -> bool {
+	let gs = game_core.state(g)
+	let g_ = pools.row(g.garrison, from)
+	for sg in gs.routes.groups {
+		if sg.from==from&&sg.to==to&&sg.owner==player&&!sg.flying&&!sends_flying(g, from) {
+			sg.need = min(sg.need+n-sg.spawned, g.garrison.data[g_].count_)+sg.spawned
+			// never more than the garrison holds
+			return true
+		}
+	}
+	let sg = new_send_group()
+	sg.id = gs.next_group_id
+	gs.next_group_id += 1
+	sg.from = from
+	sg.to = to
+	sg.owner = player
+	sg.need = n
+	sg.flying = sends_flying(g, from)
+	if sg.flying&&pairs.the(g.core.rules).routes.fly_all {
+		sg.need = g.garrison.data[g_].count_
+	}
+	// lanes.groups.flyAll: a flying send takes the whole garrison
+	sg.row_dist = sg.flying ? pairs.the(g.core.rules).routes.fly_row_spacing : pairs.the(g.core.rules).routes.row_spacing
+	// the first row leaves at once
+	push(gs.routes.groups, clone_send_group(sg))
+	g.garrison.data[g_].pending_group = sg.id
+	return true
+}
+
+// Groups: spawn rows, pay per row, close on owner change / shortage / done
+fn sys_send_groups(g: game.Game) {
+	let rules = pairs.the(g.core.rules)
+	let gs = pairs.the(g.state)
+	let dt = g.dt
+	let keep: [SendGroup] = []
+	for gi in 0..len(gs.routes.groups) {
+		let sg = gs.routes.groups[gi]
+		if !pools.alive(g.living, sg.from)||!pools.alive(g.living, sg.to)||!pools.has(g.garrison, sg.from)||g.owner.data[pools.row(g.owner, sg.from)].player!=(sg.payer!=0 ? sg.payer : sg.owner) {
+			continue
+		}
+		let ft = rules.types[g.unit.data[pools.row(g.unit, sg.from)].type_]
+		if ft.spawn_unit==game_data.NO_TYPE {
+			continue
+		}
+		// a group keeps its route once sent (a closed route only refuses new sends)
+		var lanes_: [int] = []
+		if sg.flying {
+			lanes_ = flying_lanes(g, sg.from, sg.to)
+		} else {
+			for l in lanes.lanes_between(g, sg.from, sg.to) {
+				if l>=len(gs.routes.lane_flying)||gs.routes.lane_flying[l]==0 {
+					push(lanes_, l)
+				}
+			}
+		}
+		if len(lanes_)==0 {
+			continue
+		}
+		let g_ = pools.row(g.garrison, sg.from)
+		var closed = false
+		let spacing = sg.flying ? rules.routes.fly_row_spacing : rules.routes.row_spacing
+		if sg.spawned<sg.need {
+			if sg.row_dist>=spacing {
+				let per_row = min(rules.routes.lines, len(lanes_))
+				let to_alloc = min(per_row, sg.need-sg.spawned)
+				let alloc = min(max(min(to_alloc, g.garrison.data[g_].count_), 0), to_alloc)
+				g.garrison.data[g_].count_ -= alloc
+				let to = g.transform.data[pools.row(g.transform, sg.to)].pos
+				for k in 0..alloc {
+					let lane = lanes_[k]
+					let l = game_state.lane_network(g).lanes[lane]
+					let reverse_ = l.a!=sg.from
+					let start = l.points[reverse_ ? len(l.points)-1 : 0]
+					let n = game_core.spawn_(g, ft.spawn_unit, sg.owner, start, false)
+					if !pools.has(g.orders, n) {
+						continue
+					}
+					pools.put(g.lane_walker, n, components.LaneWalker { lane: lane, pos: 0, reverse_: reverse_ })
+					start_route_walk(g, n, lane)
+					economy.tag_released(g, n, sg.id, sg.from, sg.to)
+					let ord = components.new_order()
+					ord.type_ = components.OrderType.Enter
+					ord.target_ = sg.to
+					ord.point = helpers.flat(to)
+					ord.state = 3
+					// 3 = lane walk
+					game_core.issue(g, n, ord, false)
+				}
+				sg.spawned += alloc
+				if alloc<to_alloc||alloc<per_row||sg.spawned>=sg.need {
+					closed = true
+				}
+				sg.row_dist = num.zero()
+			}
+		} else {
+			closed = true
+		}
+		if closed {
+			continue
+		}
+		let ut = ft.spawn_unit
+		sg.row_dist += game_core.type_stat(g, sg.owner, ut, game_data.Stat.Speed, rules.types[ut].speed)*dt
+		push(keep, clone_send_group(sg))
+	}
+	gs.routes.groups = keep
+}
+
+fn _mix(g: game.Game, h: [long], v: u64) {
+	h[0] = hash_primitives.fnv1a32_le(h[0], v, 8)
+}
+
+// Route ends (a garrison replaced in place keeps its routes) and open flags; lane geometry never changes.
+fn rebuild_routes(g: game.Game) {
+	let rd = routes_data2(g)
+	let gs = game_core.state(g)
+	let rs = gs.routes
+	let h: [long] = [hash_primitives.FNV32_OFFSET]
+	for i in 0..len(rs.ends) {
+		let at = i
+		if !(pools.alive(g.living, rs.ends[at])&&pools.has(g.garrison, rs.ends[at])) {
+			let best: [pools.Entity] = [pools.nobody()]
+			let cx: [int] = [0]
+			let cy: [int] = [0]
+			map_grid.cell_xy(gs.grid, rd.anchors[i], cx, cy)
+			for i2 in 0..len(g.garrison.owner) {
+				if i2>=len(g.garrison.owner) { break }
+				let g_ = g.garrison.owner[i2]
+				let f = pools.row_at(g.footprint, g_.index)
+				if f<0 { continue }
+				if !(best[0].index!=4294967295)&&cx[0]>=g.footprint.data[f].x&&cy[0]>=g.footprint.data[f].y&&cx[0]<g.footprint.data[f].x+g.footprint.data[f].w&&cy[0]<g.footprint.data[f].y+g.footprint.data[f].h {
+					best[0] = g_
+				}
+			}
+			rs.ends[at] = best[0]
+		}
+		_mix(g, h, pools.packed(rs.ends[at]))
+	}
+	for r in 0..len(rd.defs) {
+		var open = pools.alive(g.living, rs.ends[2*r])&&pools.alive(g.living, rs.ends[2*r+1])
+		for bl in rd.blockers[r] {
+			if pools.alive(g.living, bl) {
+				open = false
+			}
+		}
+		rs.route_open[r] = open ? 1 : 0
+		_mix(g, h, open ? 1 : 0)
+	}
+	for l in 0..len(game_state.lane_network(g).lanes) {
+		if rs.lane_flying[l]!=0 {
+			continue
+		}
+		let r = rs.lane_route[l]
+		game_state.lane_network(g).lanes[l].a = rs.ends[2*r]
+		game_state.lane_network(g).lanes[l].b = rs.ends[2*r+1]
+	}
+	if h[0]==rs.signature {
+		return
+	}
+	rs.signature = h[0]
+	game_state.lane_network(g).lane_signature = (h[0]^0x9e3779b9)^len(game_state.lane_network(g).lanes)
+	game_state.lane_network(g).lanes_dirty = true
+	events.emit(g, simulation.sim_event_with(components.EV_LANES_CHANGED, 0, pools.nobody(), pools.nobody(), len(game_state.lane_network(g).lanes), vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+}
+
+fn set_screen_center(g: game.Game, c: vec.V3) {
+	let rd = routes_data2(g)
+	if !rd.screen.enabled {
+		return
+	}
+	let it = game_core.state(g)
+	it.routes.screen_center.x = num.within(c.x, rd.screen.center.x-rd.screen.left, rd.screen.center.x+rd.screen.right)
+	it.routes.screen_center.z = num.within(c.z, rd.screen.center.y-rd.screen.top, rd.screen.center.y+rd.screen.bottom)
+	it.routes.screen_center.y = num.zero()
+}
+
+fn screen_center(g: game.Game) -> vec.V3 {
+	return pairs.the(g.state).routes.screen_center
+}
+
+fn screen_view(g: game.Game, center: [vec.V3], size: [vec.V2]) -> bool {
+	return match_screen(g, center, size)
+}
+
+fn on_screen(g: game.Game, p: vec.V3) -> bool {
+	return within_screen(g, p)
+}
+
+fn _at(g: game.Game, pts: [vec.V3], lw: int, i: int) -> vec.V3 {
+	return pts[g.lane_walker.data[lw].reverse_ ? len(pts)-1-i : i]
+}
+
+fn route_walker_distances(g: game.Game, e: pools.Entity, walked: [num.Num], left: [num.Num]) -> bool {
+	let gs = pairs.the(g.state)
+	if !pools.alive(g.living, e) {
+		return false
+	}
+	let lw = pools.row(g.lane_walker, e)
+	if lw<0||g.lane_walker.data[lw].lane<0||g.lane_walker.data[lw].lane>=len(game_state.lane_network(g).lanes) {
+		return false
+	}
+	let pts = game_state.lane_network(g).lanes[g.lane_walker.data[lw].lane].points
+	if len(pts)<2 {
+		return false
+	}
+	var cur = g.transform.data[pools.row(g.transform, e)].pos
+	let it = pools.packed(e)
+	if !!has(gs.routes.walks, it) {
+		cur = gs.routes.walks[it].base
+	}
+	var total = num.zero()
+	var done = num.zero()
+	let reached = min(g.lane_walker.data[lw].pos, len(pts))
+	// points already passed
+	for i in 1..len(pts) {
+		let d = helpers.dist2_d(_at(g, pts, lw, i), _at(g, pts, lw, i-1))
+		total += d
+		if i<reached {
+			done += d
+		}
+	}
+	if reached>0 {
+		done += helpers.dist2_d(cur, _at(g, pts, lw, reached-1))
+	}
+	walked[0] = num.least(done, total)
+	left[0] = total-walked[0]
+	return true
+}
+
+fn route_walker_targets(g: game.Game, q: WalkerQuery) -> [pools.Entity] {
+	let found: [pairs.Pair[num.Num, pools.Entity]] = []
+	let fl = vec.length(helpers.flat(q.facing))
+	for i in 0..len(g.lane_walker.owner) {
+		if i>=len(g.lane_walker.owner) { break }
+		let e = g.lane_walker.owner[i]
+		let u = pools.row_at(g.unit, e.index)
+		if u<0 { continue }
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		if g.unit.data[u].hp<=num.zero()||(g.unit.data[u].flags&components.UNIT_OFF_MAP)!=0||!game_core.hostile(g, q.owner, g.owner.data[o].player) {
+			continue
+		}
+		if !helpers.in_range_ellipse(q.pos, g.transform.data[tr].pos, q.range_, q.aspect) {
+			continue
+		}
+		let d = helpers.flat(g.transform.data[tr].pos-q.pos)
+		let dl = vec.length(d)
+		if q.sector_cos>num.of(-1)&&fl>num.zero()&&dl>num.zero()&&vec.dot(helpers.flat(q.facing), d)<q.sector_cos*fl*dl {
+			continue
+		}
+		if q.min_from_ends>num.zero() {
+			let walked: [num.Num] = [num.zero()]
+			let left: [num.Num] = [num.zero()]
+			if route_walker_distances(g, e, walked, left)&&(walked[0]<=q.min_from_ends||left[0]<=q.min_from_ends) {
+				continue
+			}
+		}
+		push(found, pairs.Pair { a: dl, b: e })
+	}
+	pairs.sort_with(found, (a, b) => a.a!=b.a ? a.a<b.a : a.b.index<b.b.index)
+	let out: [pools.Entity] = []
+	for f in found {
+		push(out, f.b)
+	}
+	return out
+}
+
+fn route_alpha(g: game.Game, unit: pools.Entity) -> num.Num {
+	let walks = pairs.the(g.state).routes.walks
+	let it = pools.packed(unit)
+	return !has(walks, it) ? num.one() : walks[it].alpha
+}
+
+fn tower_damage_by_spline(g: game.Game, from: pools.Entity, to: pools.Entity, tower: pools.Entity, range_: num.Num, fire_per_second: num.Num, wave_length: num.Num, unit_speed: num.Num) -> int {
+	let covered = tower_coverage(g, from, to, tower, range_)
+	if covered<=num.zero()||fire_per_second<=num.zero() {
+		return 0
+	}
+	let cooldown = num.one()/fire_per_second
+	let speed = unit_speed-num.part(wave_length*cooldown, 8)
+	if speed<=num.zero() {
+		return 1000000
+	}
+	return int(num.floored(covered/speed))
+}
+
+fn tower_units_damage(g: game.Game, from: pools.Entity, to: pools.Entity, tower: pools.Entity, range_: num.Num, fire_per_second: num.Num, count_: int, row_distance: num.Num, unit_speed: num.Num) -> int {
+	var covered = tower_coverage(g, from, to, tower, range_)
+	if covered<=num.zero()||fire_per_second<=num.zero()||unit_speed<=num.zero() {
+		return 0
+	}
+	let cooldown = num.one()/fire_per_second
+	covered += num.times(row_distance, max((count_-1)/8, 0))
+	let duration = covered/unit_speed
+	return int(-num.floored(num.zero()-duration/cooldown))
+	// Mathf.CeilToInt
+}
+
+fn tower_coverage(g: game.Game, from: pools.Entity, to: pools.Entity, tower: pools.Entity, range_: num.Num) -> num.Num {
+	let rd = routes_data2(g)
+	let r = route_index(g, from, to)
+	if r<0 {
+		return num.zero()
+	}
+	for row in rd.coverage[r] {
+		if row.a!=tower {
+			continue
+		}
+		let step = pairs.the(g.core.rules).routes.coverage_step
+		if range_<=num.zero() {
+			return row.b[0]
+		}
+		if range_>=num.times(step, 20) {
+			return row.b[20]
+		}
+		let idx = min(max(int(num.floored(range_/step)), 0), 19)
+		let k = (range_-num.times(step, idx))/step
+		return row.b[idx]+(row.b[idx+1]-row.b[idx])*k
+		// Mathf.Lerp
+	}
+	return num.zero()
+}
+
+fn sends_flying(g: game.Game, from: pools.Entity) -> bool {
+	return flying_send(g, from)
+}
+
+fn route_length(g: game.Game, from: pools.Entity, to: pools.Entity) -> num.Num {
+	return lane_length(g, from, to)
+}
+
+fn can_send(g: game.Game, from: pools.Entity, to: pools.Entity) -> bool {
+	return may_send(g, from, to)
+}
+
+fn within_screen(g: game.Game, p: vec.V3) -> bool {
+	let rd = routes_data2(g)
+	if !rd.screen.enabled {
+		return true
+	}
+	let c = pairs.the(g.state).routes.screen_center
+	return num.size(p.x-c.x)<=num.part(rd.screen.size.x, 2)&&num.size(p.z-c.z)<=num.part(rd.screen.size.y, 2)
+}
+
+fn match_screen(g: game.Game, center: [vec.V3], size: [vec.V2]) -> bool {
+	let rd = routes_data2(g)
+	if rd.screen.enabled {
+		center[0] = pairs.the(g.state).routes.screen_center
+		size[0] = rd.screen.size
+		return true
+	}
+	return false
+}
+
+fn lane_length(g: game.Game, from: pools.Entity, to: pools.Entity) -> num.Num {
+	let lanes_ = matching_lanes(g, from, to, false)
+	if len(lanes_)==0 {
+		return num.of(-1)
+	}
+	// SIMD: exempt — preserve the exact ordered Real sum over one selected polyline.
+	// GPU-TWIN: exempt — synchronous single-route lookup for an individual command or callback.
+	var l = num.zero()
+	let pts = game_state.lane_network2(g).lanes[lanes_[0]].points
+	for i in 1..len(pts) {
+		l += helpers.dist2_d(pts[i], pts[i-1])
+	}
+	return l
+}
+
+fn may_send(g: game.Game, from: pools.Entity, to: pools.Entity) -> bool {
+	let rd = routes_data2(g)
+	let g_ = pools.row(g.send_gate, from)
+	if g_>=0&&g.send_gate.data[g_].refuse_outgoing!=0 {
+		return false
+	}
+	let g2 = pools.row(g.send_gate, to)
+	if g2>=0&&g.send_gate.data[g2].refuse_incoming!=0 {
+		return false
+	}
+	if flying_send(g, from) {
+		return true
+	}
+	// flying sends ignore ground routes and locks
+	if len(rd.defs)==0 {
+		return true
+	}
+	return len(matching_lanes(g, from, to, false))>0
+}
+
+fn route_ai_length(g: game.Game, from: pools.Entity, to: pools.Entity) -> num.Num {
+	let rd = routes_data2(g)
+	let r = route_index(g, from, to)
+	return r<0 ? num.of(-1) : outside.routes_data_route_ai_length(rd.defs[r])
+}
+
+// sysLanes for maps with routes: ends / blockers every 20 ticks; finished walkers dropped every tick
+fn sys_routes(g: game.Game) {
+	let walks = pairs.the(g.state).routes.walks
+	let gone: [u64] = []
+	for k in keys(walks) {
+		var e = pools.new_entity()
+		e.index = long(k&0xFFFFFFFF)
+		e.gen = long(k>>32)
+		if !pools.alive(g.living, e)||!pools.has(g.lane_walker, e) { push(gone, k) }
+	}
+	for k in gone { remove(walks, k) }
+	if g.tick%20==0 { rebuild_routes(g) }
+}

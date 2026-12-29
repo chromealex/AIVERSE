@@ -1,0 +1,250 @@
+// What stands and blows around the effects of a scene: things a game lets particles hit, and fields that push them. A game answers questions
+// about its world; answers that are no sound numbers are counted and left out, so that they never reach a particle.
+//
+// SIMD and GPU-TWIN: exempt: each step asks the game, one point after the other.
+use math
+use vectors
+
+const MOST_FIELDS = 16
+const _FAR = 10000000.0
+const _TINY = 0.00001
+
+// A ball on its way. `fraction` of a hit is the part of the way before it, `depth` how deep the ball was inside at its beginning.
+value struct Way {
+	from, to: vectors.Vec
+	radius: f32
+}
+value struct Hit {
+	fraction, depth: f32
+	normal: vectors.Vec
+	is_there: bool
+}
+value struct Struck {
+	hit: Hit
+	who: int // the first of those asked, by their numbers
+	invalid: int
+}
+
+fn _is_finite(x: f32) -> bool = x-x==0.0
+
+fn _is_near(x: f32) -> bool = abs(x)<=_FAR
+
+fn is_place(p: vectors.Vec) -> bool = _is_near(p.x)&&_is_near(p.y)&&_is_near(p.z)
+
+fn _length(v: vectors.Vec) -> f32 = math.sqrt(vectors.dot(v, v))
+
+fn nothing() -> Hit = Hit { fraction: 1.0, depth: 0.0, normal: vectors.up(0.0), is_there: false }
+
+fn _hit(fraction, depth: f32, normal: vectors.Vec) -> Hit = Hit { fraction, depth, normal, is_there: true }
+
+fn _is_sound(h: Hit, long: f32) -> bool = (
+	is_place(h.normal)&&_is_finite(long)&&long>_TINY&&h.fraction>=0.0&&h.fraction<=1.0&&h.depth>=0.0&&h.depth<=10000.0&&!(h.depth>0.0&&h.fraction!=0.0)
+)
+
+// What the ball hits first; of two at one place the one asked first.
+fn first_hit(count: int, w: Way, ask: fn(int) -> Hit) -> Struck {
+	var best = Struck { hit: nothing(), who: -1, invalid: 0 }
+	if !is_place(w.from)||!is_place(w.to)||!(w.radius>=0.0&&w.radius<=10000.0) {
+		best.invalid = 1
+		return best
+	}
+	for i in 0..count {
+		var h = ask(i)
+		if !h.is_there { continue }
+		let long = _length(h.normal)
+		if !_is_sound(h, long) {
+			best.invalid++
+			continue
+		}
+		h.normal = h.normal*(1.0/long)
+		if best.who<0||h.fraction<best.hit.fraction {
+			best.hit = h
+			best.who = i
+		}
+	}
+	return best
+}
+
+// ---- a field of distances
+
+const _MOST_STEPS = 48
+
+fn is_reach(near: f32) -> bool = near>=_TINY&&near<=0.1
+
+// Metres to the nearest surface, never more than there are; no number where the field knows nothing.
+fn _distance(p: vectors.Vec, at: fn(vectors.Vec) -> f32) -> f32 {
+	if !is_place(p) { return _nowhere() }
+	let d = at(p)
+	return _is_near(d) ? d : _nowhere()
+}
+
+fn _nowhere() -> f32 = 0.0/0.0
+
+fn _is_known(d: f32) -> bool = d==d
+
+fn _slope(p: vectors.Vec, near: f32, at: fn(vectors.Vec) -> f32) -> vectors.Vec {
+	let x = vectors.vec(near, 0.0, 0.0)
+	let y = vectors.up(near)
+	let z = vectors.vec(0.0, 0.0, near)
+	return vectors.vec(_distance(p+x, at)-_distance(p-x, at), _distance(p+y, at)-_distance(p-y, at), _distance(p+z, at)-_distance(p-z, at))
+}
+
+// Goes as far as the field says is free. A way that takes too many steps hits nothing rather than something invented.
+fn hit_distances(w: Way, near: f32, at: fn(vectors.Vec) -> f32) -> Hit {
+	let ahead = w.to-w.from
+	let long = _length(ahead)
+	if !_is_finite(long) { return nothing() }
+	var gone: f32 = 0.0
+	for _ in 0.._MOST_STEPS {
+		let fraction: f32 = long>0.00000001 ? gone/long : 0.0
+		let p = w.from+ahead*fraction
+		let d = _distance(p, at)
+		if !_is_known(d) { return nothing() }
+		let free = d-w.radius
+		if free<=near {
+			let slope = _slope(p, near, at)
+			let steep = _length(slope)
+			if !(_is_finite(steep)&&steep>0.00000001) { return nothing() }
+			let n = slope*(1.0/steep)
+			// What touches and moves away does not bounce again.
+			if fraction==0.0&&free>=-near&&vectors.dot(ahead, n)>=0.0 { return nothing() }
+			return _hit(fraction, fraction==0.0 ? max(0.0, -free) : 0.0, n)
+		}
+		if gone>=long { return nothing() }
+		gone = min(long, gone+free)
+	}
+	return nothing()
+}
+
+// ---- heights over a ground
+
+value struct Ground {
+	free: f32 // metres above it, along `up`
+	up: vectors.Vec
+	is_there: bool
+}
+
+fn is_step(metres: f32) -> bool = metres>=0.01&&metres<=100.0
+
+fn _ground(w: Way, ahead: vectors.Vec, t: f32, at: fn(vectors.Vec) -> Ground) -> Ground {
+	var g = at(w.from+ahead*t)
+	if !g.is_there { return g }
+	let long = _length(g.up)
+	g.is_there = _is_finite(g.free)&&is_place(g.up)&&_is_finite(long)&&long>_TINY
+	g.up = g.up*(1.0/long)
+	return g
+}
+
+// Between the last place above the ground and the first below it. The hit is at the last one above.
+fn _crossing(w: Way, ahead: vectors.Vec, above, below: f32, first: Ground, at: fn(vectors.Vec) -> Ground) -> Hit {
+	var lo = above
+	var hi = below
+	var under = first
+	for _ in 0..10 {
+		let mid = (lo+hi)*0.5
+		let g = _ground(w, ahead, mid, at)
+		if !g.is_there { return nothing() }
+		if g.free-w.radius>0.0 { lo = mid } else {
+			hi = mid
+			under = g
+		}
+	}
+	return _hit(lo, 0.0, under.up)
+}
+
+// Looks at 64 places at most; what is narrower than their distance may be missed. Where the ground is not known nothing is hit.
+fn hit_ground(w: Way, metres: f32, at: fn(vectors.Vec) -> Ground) -> Hit {
+	let ahead = w.to-w.from
+	let long = _length(ahead)
+	if !_is_finite(long) { return nothing() }
+	let count = int(min(max(math.ceil(f64(long)/f64(metres)), 1.0), 64.0))
+	let first = _ground(w, ahead, 0.0, at)
+	if !first.is_there { return nothing() }
+	let free = first.free-w.radius
+	if free<0.0||free<=0.001&&vectors.dot(ahead, first.up)<0.0 { return _hit(0.0, max(0.0, -free), first.up) }
+	var above: f32 = 0.0
+	for i in 1..count+1 {
+		let t = f32(i)/f32(count)
+		let g = _ground(w, ahead, t, at)
+		if !g.is_there { return nothing() }
+		if g.free-w.radius<=0.0 { return _crossing(w, ahead, above, t, g, at) }
+		above = t
+	}
+	return nothing()
+}
+
+// ---- fields that push
+
+value struct Pushed {
+	v: vectors.Vec
+	is_there: bool
+}
+value struct Push {
+	sum: vectors.Vec
+	consulted, accepted, outside, invalid: int
+}
+
+const _MOST_PUSH = 100.0 // of one field
+const _MOST_SUM = 1000.0
+
+fn is_field(id: long, weight: f32) -> bool = id!=0&&weight>=0.0&&weight<=16.0
+
+fn _is_push(v: vectors.Vec) -> bool = abs(v.x)<=_MOST_PUSH&&abs(v.y)<=_MOST_PUSH&&abs(v.z)<=_MOST_PUSH
+
+fn _within(x: f32) -> f32 = min(max(x, -_MOST_SUM), _MOST_SUM)
+
+// Metres per second squared at a place.
+fn push_at(place: vectors.Vec, weights: [f32], ask: fn(int) -> Pushed) -> Push {
+	var r = Push { sum: vectors.up(0.0), consulted: 0, accepted: 0, outside: 0, invalid: 0 }
+	if !_is_finite(place.x)||!_is_finite(place.y)||!_is_finite(place.z) {
+		r.invalid = 1
+		return r
+	}
+	for i in 0..len(weights) {
+		r.consulted++
+		let p = ask(i)
+		if !p.is_there {
+			r.outside++
+			continue
+		}
+		if !_is_push(p.v) {
+			r.invalid++
+			continue
+		}
+		let k = weights[i]
+		r.sum = vectors.vec(_within(r.sum.x+p.v.x*k), _within(r.sum.y+p.v.y*k), _within(r.sum.z+p.v.z*k))
+		r.accepted++
+	}
+	return r
+}
+
+// ---- tests
+
+fn _way(a, b: vectors.Vec, radius: f32) -> Way = Way { from: a, to: b, radius }
+
+test "a ball does not go through a ball" {
+	let h = hit_distances(_way(vectors.vec(-3.0, 0.0, 0.0), vectors.vec(3.0, 0.0, 0.0), 0.25), 0.001, p => _length(p)-1.0)
+	assert h.is_there&&abs(h.fraction-1.75/6.0)<0.002&&h.normal.x<-0.99
+	assert !hit_distances(_way(vectors.vec(-3.0, 0.0, 0.0), vectors.vec(-6.0, 0.0, 0.0), 0.25), 0.001, p => _length(p)-1.0).is_there
+}
+
+test "the ground is hit where the ball touches it" {
+	let flat: fn(vectors.Vec) -> Ground = p => Ground { free: p.y, up: vectors.up(1.0), is_there: true }
+	let h = hit_ground(_way(vectors.up(3.0), vectors.up(-3.0), 0.5), 0.25, flat)
+	assert h.is_there&&abs(h.fraction-2.5/6.0)<0.001&&h.normal.y==1.0
+	let inside = hit_ground(_way(vectors.up(0.2), vectors.up(3.0), 0.5), 0.25, flat)
+	assert inside.is_there&&inside.fraction==0.0&&abs(inside.depth-0.3)<0.0001
+}
+
+test "the first of equal hits counts, unsound ones do not" {
+	let near = _hit(0.5, 0.0, vectors.up(2.0))
+	let bad = _hit(0.1, 0.0, vectors.up(0.0))
+	let r = first_hit(4, _way(vectors.up(0.0), vectors.up(1.0), 0.0), i => i==0 ? bad : i==1 ? nothing() : near)
+	assert r.who==2&&r.invalid==1&&r.hit.normal.y==1.0
+	assert first_hit(1, _way(vectors.up(0.0), vectors.up(1.0), -1.0), _ => near).invalid==1
+}
+
+test "fields add up by their weights" {
+	let r = push_at(vectors.up(0.0), [1.0, 0.5, 1.0, 1.0], i => Pushed { v: i==2 ? vectors.up(101.0) : vectors.vec(1.0, 4.0, 0.0), is_there: i!=3 })
+	assert r.sum.x==1.5&&r.sum.y==6.0&&r.accepted==2&&r.invalid==1&&r.outside==1&&r.consulted==4
+}

@@ -76,29 +76,17 @@ public:
     // requester's real ECS Entity. Enqueuing never mutates physics.
     bool enqueue(const World& ecs,const BuildingApertureCommand& command,
                  std::string* error=nullptr){
-        if(!sceneId_||command.sceneId!=sceneId_||
-           !command.actor.valid()||!ecs.alive(command.actor)||
-           command.socketId.empty()||!command.sequence||
-           command.stepPermille>250||
-           !command.graphDomains||
-           (command.graphDomains&~kBuildingGraphAll)||
-           (queuedActorGuard_&&!queuedActorGuard_(ecs,command.authenticatedPlayer,command.actor))){
-            if(error)*error="Invalid dual leaf command envelope";
-            return false;
-        }
-        auto id=command.actor.packed();
-        if(accepted_.contains(id)&&command.sequence<=accepted_.at(id)){
-            if(error)*error="Replayed actor command";
-            return false;
-        }
-        for(const auto& queued:queue_)
-            if(queued.actor==command.actor&&
-               queued.sequence==command.sequence){
-                if(error)*error="Duplicate queued actor sequence";
-                return false;
-            }
-        if(queue_.size()>=1024){
-            if(error)*error="Dual leaf command queue full";
+        const bool good=sceneId_&&command.sceneId==sceneId_&&command.actor.valid()&&ecs.alive(command.actor)&&
+            !command.socketId.empty()&&command.sequence&&command.stepPermille<=250&&
+            command.graphDomains&&!(command.graphDomains&~kBuildingGraphAll)&&
+            (!queuedActorGuard_||queuedActorGuard_(ecs,command.authenticatedPlayer,command.actor));
+        const auto last=accepted_.find(command.actor.packed());
+        std::vector<uint64_t> waiting;
+        for(const auto& queued:queue_){waiting.push_back(queued.actor.packed());waiting.push_back(queued.sequence);}
+        static constexpr const char* text[]={"","Invalid dual leaf command envelope","Replayed actor command",
+            "Duplicate queued actor sequence","Dual leaf command queue full"};
+        if(const auto wrong=rules::mayEnqueue(good,last==accepted_.end()?0:last->second,command.actor.packed(),command.sequence,waiting,1024)){
+            if(error)*error=text[wrong];
             return false;
         }
         queue_.push_back(command);
@@ -122,83 +110,68 @@ public:
             return frame;
         }
         lastTick_=tick;
-        const bool recovering=physics.pendingGraphs();
-        if(recovering){
-            const auto ack=physics.retry(router);
-            if(!ack.graphsAcknowledged){
-                frame.error=ack.error;
-                frame.revision=physics.revision();
-                return frame;
-            }
-        }
-        if(recovering){
-            // Publish exactly the prior committed revision first. Do not
-            // skip it by moving a second step in the ACK-recovery tick.
-        }else if(physics.moving()){
-            const auto step=physics.advance(spatial,router,
-                activeStep_?activeStep_:stepPermille);
-            if(!step.committed||!step.graphsAcknowledged){
-                frame.error=step.error.empty()?
-                    "Dual leaf motion blocked or graph owner unavailable":step.error;
-                frame.revision=physics.revision();
-                return frame;
-            }
-        }else{
-            // At most one motion starts per tick. Recheck ECS lifetime,
-            // ownership and interaction range in the simulation phase.
-            while(!queue_.empty()){
-                const auto cmd=queue_.front();
-                queue_.erase(queue_.begin());
-                BuildingDualLeafCommandResult result;
-                result.actor=cmd.actor;result.sequence=cmd.sequence;
-                if(!ecs.alive(cmd.actor)||cmd.sceneId!=sceneId_){
-                    result.error="Actor retired or scene changed";
-                }else if(queuedActorGuard_&&!queuedActorGuard_(ecs,cmd.authenticatedPlayer,cmd.actor)){
-                    result.error="Authenticated actor ownership changed";
-                }else if(accepted_.contains(cmd.actor.packed())&&
-                         cmd.sequence<=accepted_.at(cmd.actor.packed())){
-                    result.error="Actor command reordered";
-                }else{
-                    const auto poses=physics.poses();
-                    const auto it=std::find_if(poses.begin(),poses.end(),
-                        [&](const BuildingAperturePose& pose){
-                            return pose.socketId==cmd.socketId;
-                        });
-                    // A toggle resolves against the committed physical
-                    // position at consumption time (no motion is active
-                    // here): fully open closes, anything else opens.
-                    const bool open=it==poses.end()?cmd.open:
-                        cmd.toggle?it->physicalPermille<1000:cmd.open;
-                    if(it==poses.end())
-                        result.error="Unknown aperture socket";
-                    else if(cmd.stepPermille>250)
-                        result.error="Invalid aperture speed";
-                    else if(!authorize_(cmd.actor,cmd.socketId,open)||
-                            !range_(cmd.actor,it->bounds))
-                        result.error="Actor not authorized or outside interaction range";
-                    else{
-                        std::string issue;
-                        if(physics.begin(cmd.socketId,open,
-                                         cmd.graphDomains,&issue)){
-                            accepted_[cmd.actor.packed()]=cmd.sequence;
-                            activeStep_=cmd.stepPermille;
-                            result.accepted=true;
-                        }else result.error=issue;
-                    }
+        // At most one motion starts per tick; lifetime, ownership and range are checked
+        // again here. The order is that of engine/fledge/house_orders.fdg.
+        BuildingApertureCommand cmd;
+        std::optional<BuildingAperturePose> pose;
+        std::string said;
+        const auto answers=[&](int32_t what,int32_t a,int32_t)->int64_t{
+            switch(what){
+                case rules::OrderWaiting:return physics.pendingGraphs();
+                case rules::OrderRetry:{
+                    const auto ack=physics.retry(router);
+                    said=ack.error;return ack.graphsAcknowledged;
                 }
-                frame.commands.push_back(std::move(result));
-                if(frame.commands.back().accepted)break;
-                if(frame.commands.size()>=64)break;
+                case rules::OrderMoving:return physics.moving();
+                case rules::OrderAdvance:{
+                    const auto step=physics.advance(spatial,router,activeStep_?activeStep_:stepPermille);
+                    said=step.error.empty()?"Dual leaf motion blocked or graph owner unavailable":step.error;
+                    return step.committed&&step.graphsAcknowledged;
+                }
+                case rules::OrderNext:
+                    if(queue_.empty())return 0;
+                    cmd=std::move(queue_.front());queue_.erase(queue_.begin());said.clear();return 1;
+                case rules::OrderAlive:return ecs.alive(cmd.actor)&&cmd.sceneId==sceneId_;
+                case rules::OrderGuard:return !queuedActorGuard_||queuedActorGuard_(ecs,cmd.authenticatedPlayer,cmd.actor);
+                case rules::OrderLate:{
+                    const auto it=accepted_.find(cmd.actor.packed());
+                    return it!=accepted_.end()&&cmd.sequence<=it->second;
+                }
+                case rules::OrderKnown:{
+                    pose.reset();
+                    for(auto& p:physics.poses())if(p.socketId==cmd.socketId){pose=std::move(p);break;}
+                    return pose?int64_t(pose->physicalPermille):-1;
+                }
+                case rules::OrderToggles:return cmd.toggle;
+                case rules::OrderOpens:return cmd.open;
+                case rules::OrderQuick:return cmd.stepPermille>250;
+                case rules::OrderMay:return authorize_(cmd.actor,cmd.socketId,a!=0)&&range_(cmd.actor,pose->bounds);
+                case rules::OrderBegin:
+                    if(!physics.begin(cmd.socketId,a!=0,cmd.graphDomains,&said))return 0;
+                    accepted_[cmd.actor.packed()]=cmd.sequence;
+                    activeStep_=cmd.stepPermille;
+                    return 1;
+                case rules::OrderSay:{
+                    static constexpr const char* text[]={"","","Actor retired or scene changed","Authenticated actor ownership changed",
+                        "Actor command reordered","Unknown aperture socket","Invalid aperture speed",
+                        "Actor not authorized or outside interaction range"};
+                    frame.commands.push_back({cmd.actor,cmd.sequence,a==rules::AnswerGood,a==rules::AnswerOwn?said:text[a]});
+                    return 0;
+                }
+                case rules::OrderSettle:
+                    frame.moving=physics.moving();
+                    if(!frame.moving)activeStep_=0; // speed belongs to one motion only
+                    return 0;
+                default:return 0;
             }
-        }
+        };
+        const auto wrong=rules::leavesTick(rules::asker(answers));
         frame.revision=physics.revision();
-        frame.moving=physics.moving();
-        if(!frame.moving)activeStep_=0; // speed belongs to one motion only
-        frame.graphAcknowledged=!physics.pendingGraphs();
-        if(!frame.graphAcknowledged){
-            frame.error="Dual leaf graph publication still pending";
+        if(wrong){
+            frame.error=wrong==rules::OrderUnheard?"Dual leaf graph publication still pending":said;
             return frame;
         }
+        frame.graphAcknowledged=true;
         // This is a committed physics + graph snapshot. Presentation uses
         // exactly the authoritative physical permille, not a client clock.
         {

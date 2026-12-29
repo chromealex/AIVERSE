@@ -103,7 +103,7 @@
     "tools/modeling/SurfaceProxy.h",
     "tools/modeling/VolumeCsg.cpp",
     "tools/terrain/ExportModel.h",
-    "tools/terrain/rocks.cpp",
+    "tools/terrain/rock_files.fdg",
     "docs/devlog/entries/2026-12-12-modeling-library.json",
     "docs/agent-handoffs/modeling-library-landing.md",
     "docs/devlog/media/2026-12-12-modeling-library/examples.png",

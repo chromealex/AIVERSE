@@ -1,0 +1,12 @@
+const FNV32_OFFSET: long = 2166136261
+const FNV32_PRIME: long = 16777619
+
+// FNV-1a fed with the low `bytes` bytes of v, least significant first (endian-independent integer feeding).
+fn fnv1a32_le(from_h: long, v: u64, bytes: int) -> long {
+	var h = from_h
+	for i in 0..bytes {
+		h ^= long(v>>u64(8*i))&0xff
+		h = h*FNV32_PRIME&4294967295
+	}
+	return h
+}

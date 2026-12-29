@@ -1,0 +1,61 @@
+// human_fixture SOURCE DEST: a copy of a game with one more map, its first one with people on every seat, for checks that play it by hand. Numbers,
+// rules and scripts stay as they are written. Tells the number of the new map.
+use fs
+use game_data as data
+
+fn _document(path: str) -> data.Node! {
+	if !fs.exists(path) { fail("cannot open "+path) }
+	if let d = data.parse(fs.read(path, 0, fs.info(path)?.size)?) { return d } else why { fail(path+": "+why) }
+}
+
+fn _filled(list: data.Node) -> bool = list.kind==data.LIST&&len(list.items)>0
+
+fn _made(source, dest: str) -> int! {
+	if fs.exists(dest) { fail("fixture destination already exists") }
+	let game = _document(fs.join(source, "game.json"))?
+	let maps = data.member(game, "maps")
+	if !_filled(maps)||maps.items[0].kind!=data.OBJECT { fail("expected explicit map list") }
+	let row = data.new_object()
+	for i in 0..len(maps.items[0].names) { data.put(row, maps.items[0].names[i], maps.items[0].items[i]) }
+	let file = data.text_in(row, "file", "")
+	if file==""||starts_with(file, "/")||contains(file, ":")||find(split(replace(file, "\\", "/"), "/"), "..")>=0 { fail("invalid map path") }
+	let map = _document(fs.join(source, file))?
+	let players = data.member(map, "players")
+	if !_filled(players) { fail("fixture requires explicit seats") }
+	for player in players.items {
+		if player.kind!=data.OBJECT { fail("invalid seat") }
+		let waves = data.member(player, "waves")
+		if waves.kind!=data.NOTHING&&(waves.kind!=data.LIST||len(waves.items)>0) { fail("fixture requires normal seats") }
+	}
+	for key in ["colliders", "spawns", "generate"] {
+		if data.member(map, key).kind!=data.NOTHING { fail("fixture must be a non-generated grid map") }
+	}
+	for body in data.member(data.member(map, "world"), "bodies").items {
+		if data.member(body, "generate").kind!=data.NOTHING { fail("fixture must not generate a map body") }
+	}
+	for player in players.items { data.put(player, "controller", data.text_of("human")) }
+	let kind = fs.ext(file)
+	let fixture = file[..len(file)-len(kind)]+"-gamecore-human-only"+kind
+	if fs.exists(fs.join(source, fixture)) { fail("fixture path already used") }
+	fs.copy(source, dest)?
+	fs.write(fs.join(dest, fixture), data.indented(map, 2)+"\n")?
+	data.put(row, "file", data.text_of(fixture))
+	data.put(row, "id", data.text_of("gamecore-human-only"))
+	data.put(row, "title", data.text_of("GameCore human-only acceptance"))
+	let place = len(maps.items)
+	push(maps.items, row)
+	fs.write(fs.join(dest, "game.json"), data.indented(game, 2)+"\n")?
+	return place
+}
+
+fn run(args: [str], say, warn: fn(str)) -> int {
+	if len(args)!=2 {
+		warn("usage: human_fixture SOURCE DEST\n")
+		return 1
+	}
+	if let place = _made(args[0], args[1]) { say($"{place}\n") } else why {
+		warn($"fixture: {why}\n")
+		return 1
+	}
+	return 0
+}

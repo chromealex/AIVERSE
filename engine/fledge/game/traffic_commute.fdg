@@ -1,0 +1,956 @@
+use game/chance
+use game/components
+use game/driving
+use game/fixed
+use game/game
+use game/game_core
+use game/game_data
+use game/helpers
+use game/map_grid
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/traffic
+use game/traffic_city
+use game/vec
+use game/vehicles
+
+// traffic records are components on their own entity (ECS-only E2.5)
+fn nearest_sq__traffic_commute(foci: [vec.V2], p: vec.V2) -> num.Num {
+	var best = num.of(1<<20)
+	for f in foci {
+		best = num.least(best, vec.square2(f-p))
+	}
+	return best
+}
+
+fn silent_remove__traffic_commute(g: game.Game, e: pools.Entity) {
+	if !(e.index!=4294967295)||!pools.alive(g.living, e) {
+		return
+	}
+	let u = pools.row(g.unit, e)
+	g.unit.data[u].flags = g.unit.data[u].flags|components.UNIT_SILENT
+	g.unit.data[u].hp = num.zero()
+}
+
+fn living__traffic_commute(g: game.Game, e: pools.Entity) -> bool {
+	return e.index!=4294967295&&pools.alive(g.living, e)&&g.unit.data[pools.row(g.unit, e)].hp>num.zero()
+}
+
+fn ticks_of__traffic_commute(seconds: num.Num, rate: long) -> long {
+	return max(num.cut(num.times(seconds, rate)), 0)
+}
+
+fn v2__traffic_commute(p: vec.V3) -> vec.V2 {
+	return vec.V2 { x: p.x, y: p.z }
+}
+
+fn v3__traffic_commute(p: vec.V2) -> vec.V3 {
+	return vec.V3 { x: p.x, y: num.zero(), z: p.y }
+}
+
+// The whole way to the cell over the sidewalks and crossings of the map.
+fn tr_walk_to(g: game.Game, p: traffic.TrafficPerson, goal_cell: int) -> bool {
+	let t = traffic.traffic_data_of(g)
+	let ts = traffic.traffic_scratch_of(g)
+	let g_ = game_core.state(g).grid
+	let here = map_grid.cell_of(g_, g.transform.data[pools.row(g.transform, p.e)].pos)
+	if here<0||here>=len(t.walk)||goal_cell<0||goal_cell>=len(t.walk) {
+		return false
+	}
+	var start = here
+	if t.walk[start]==0 {
+		// off the sidewalk (out of a car, pushed): from the nearest walk cell
+		let w = t.net.w
+		let cx = start%w
+		let cz = start/w
+		var best = -1
+		var r = 1
+		while r<=6&&best<0 {
+			var dz = -r
+			while dz<=r&&best<0 {
+				for dx in -r..r+1 {
+					let x = cx+dx
+					let z = cz+dz
+					if x<0||z<0||x>=w||z>=t.net.h {
+						continue
+					}
+					if t.walk[z*w+x]!=0&&traffic.traffic_strip_at(t, z*w+x)<0 {
+						best = z*w+x
+						break
+					}
+				}
+				dz += 1
+			}
+			r += 1
+		}
+		if best<0 {
+			return false
+		}
+		start = best
+	}
+	if t.island[start]!=t.island[goal_cell] {
+		return false
+	}
+	// no way on foot: known without a search
+	let ok_route = traffic.traffic_walk_route(t.net.w, t.net.h, t.walk, start, goal_cell, ts.search, p.path, 200000)
+	if !ok_route||len(p.path)>60000 {
+		pairs.clear(p.path)
+		return false
+	}
+	if start!=here {
+		insert(p.path, 0, start)
+	}
+	p.idx = 0
+	p.leg_end = 0
+	return len(p.path)>0
+}
+
+fn _release(g: game.Game, c: traffic.TrafficCar) {
+	c.citizen = -1
+	c.task = traffic.TASK_NONE
+	c.dest_piece = -1
+	c.dwell_until = 0
+}
+
+// The cars on a trip: at the address the driver gets out on the kerb side and walks to the door. The car stays at
+// the kerb as his parked car; when it could not get to the kerb it drives on (somebody gave him a lift).
+fn tr_trips(g: game.Game, st: traffic.TrafficStore) {
+	let t = traffic.traffic_data_of(g)
+	let gs = game_core.state(g)
+	let parked_now: [pools.Entity] = []
+	for ce in pools.by_index(g.traffic_car) {
+		if pools.get(g.traffic_car, ce).task!=traffic.TASK_TRIP {
+			continue
+		}
+		let c = pools.get(g.traffic_car, ce)
+		if c.citizen<0||c.citizen>=len(st.citizens)||st.citizens[c.citizen].e!=c.e {
+			_release(g, c)
+			continue
+		}
+		let id = c.citizen
+		let pos3 = g.transform.data[pools.row(g.transform, c.e)].pos
+		let pos = v2__traffic_commute(pos3)
+		let cell = map_grid.cell_of(gs.grid, pos3)
+		let here = cell>=0&&cell<len(t.net.piece_at)&&t.net.piece_at[cell]==c.dest_piece&&c.dest_piece>=0
+		if !here {
+			c.dwell_until = 0
+			continue
+		}
+		let p = t.net.pieces[c.dest_piece]
+		let f = g.unit.data[pools.row(g.unit, c.e)].facing
+		let s = vec.dot2(traffic.traffic_dir(p, traffic.traffic_along_of(p, pos), 1), vec.V2 { x: f.x, y: f.z })>=num.zero() ? 1 : -1
+		if g.tick%10==0 {
+			// on his street: the free spot of the kerb nearest to the door that is still ahead
+			let who = st.citizens[id]
+			let dest = traffic.tr_dest_of(who)
+			var at = traffic.traffic_along_of(p, pos)
+			let spot_along: [num.Num] = [num.zero()]
+			var so = dest>=0&&t.places[dest].piece==c.dest_piece&&num.times(c.dest_along-at, s)>num.of(5)
+			if so {
+				let at_at = [at]
+				so = tr_kerb_spot(g, t.places[dest], s, spot_along, c.e, at_at, num.of(5))
+				at = at_at[0]
+			}
+			if so {
+				c.dest_along = spot_along[0]
+			}
+		}
+		if num.size(driving.driving_speed(g, c.e))>=num.ratio(3, 5) {
+			c.dwell_until = 0
+			continue
+		}
+		let d = num.size(c.dest_along-traffic.traffic_along_of(p, pos))
+		if d>num.of(4) {
+			c.dwell_until = 0
+			continue
+		}
+		if c.dwell_until==0 {
+			c.dwell_until = max(g.tick, 1)
+		}
+		// slow near the address since
+		if d>num.ratio(7, 10)&&(g.tick-c.dwell_until&4294967295)<(outside.simulation_tick_rate(g)*2&4294967295) {
+			continue
+		}
+		// there
+		if st.citizens[id].via!=0 {
+			// the school: the child gets out (in), the car goes on to his own address
+			let parent = st.citizens[id]
+			parent.via = 0
+			let next = traffic.tr_dest_of(parent)
+			c.dwell_until = 0
+			if next>=0&&t.places[next].piece>=0 {
+				c.dest_piece = t.places[next].piece
+				c.dest_along = t.places[next].along
+				continue
+			}
+		}
+		let kerb_across = traffic.traffic_lane_across(t.net, p, s, traffic.traffic_lanes(p, s))
+		// beside the car, clear of its body
+		let out = (kerb_across>=traffic.centre(p) ? num.one() : -num.one())*(game_core.rules(g).types[g.unit.data[pools.row(g.unit, c.e)].type_].radius+num.ratio(1, 4))
+		var spot = v3__traffic_commute(traffic.at(p, traffic.traffic_along_of(p, pos), traffic.traffic_across_of(p, pos)+out))
+		if !map_grid.passable_at(gs.grid, spot, game_data.LAYER_GROUND) {
+			spot = v3__traffic_commute(traffic.at(p, traffic.traffic_along_of(p, pos), traffic.traffic_across_of(p, pos)-out))
+		}
+		let ct = st.citizens[id]
+		let to = traffic.tr_dest_of(ct)
+		let at_kerb = t.rules.net.parking_lanes>0&&num.size(traffic.traffic_across_of(p, pos)-kerb_across)<num.ratio(9, 20)
+		let car = c.e
+		// citizenPerson adds a TrafficPerson only; `c` (a TrafficCar) stays valid
+		ct.e = pools.nobody()
+		if to<0||!map_grid.passable_at(gs.grid, spot, game_data.LAYER_GROUND)||!(tr_citizen_person(g, st, id, spot, t.places[to].cell).index!=4294967295) {
+			tr_arrive(ct)
+		} else {
+			ct.leg = traffic.LEG_WALK
+		}
+		if at_kerb {
+			ct.car = car
+			push(parked_now, car)
+		} else {
+			_release(g, pools.get(g.traffic_car, ce))
+		}
+	}
+	for e in parked_now {
+		pools.drop(g.traffic_car, e)
+	}
+}
+
+// How long the trip takes unseen: he leaves home that much before his shift.
+fn tr_trip_ticks(t: traffic.TrafficData, c: traffic.TrafficCitizen, from: int, to: int, rate: long) -> long {
+	let pr = t.rules.population
+	let a = t.places[from]
+	let b = t.places[to]
+	let d = vec.length2(b.pos-a.pos)
+	if c.commute==traffic.COMMUTE_CAR {
+		return ticks_of__traffic_commute(d/pr.drive, rate)
+	}
+	if c.commute==traffic.COMMUTE_BUS&&a.stop>=0&&b.stop>=0&&a.stop!=b.stop {
+		let ka = t.stops[a.stop].kerb
+		let kb = t.stops[b.stop].kerb
+		let on_foot = vec.length2(ka-a.pos)+vec.length2(b.pos-kb)
+		if on_foot<d {
+			return ticks_of__traffic_commute(on_foot/pr.walk+vec.length2(kb-ka)/pr.ride, rate)
+		}
+	}
+	return ticks_of__traffic_commute(d/pr.walk, rate)
+}
+
+// Approaching the address: how far to the kerb side of its lane the car steers (into the parking lane, when the
+// spot is free).
+fn tr_trip_shift(g: game.Game, c: traffic.TrafficCar, pos: vec.V2, fwd: vec.V2, target_: vec.V2) -> num.Num {
+	let t = traffic.traffic_data_of(g)
+	if c.task!=traffic.TASK_TRIP||c.dest_piece<0||t.rules.net.parking_lanes<=0 {
+		return num.zero()
+	}
+	let stq = traffic.traffic_store(g)
+	if stq!=none&&c.citizen>=0&&c.citizen<len(pairs.the(stq).citizens)&&pairs.the(stq).citizens[c.citizen].via!=0 {
+		return num.zero()
+	}
+	// only a stop at the school
+	let gs = game_core.state(g)
+	let cell = map_grid.cell_of(gs.grid, v3__traffic_commute(pos))
+	if cell<0||cell>=len(t.net.piece_at)||t.net.piece_at[cell]!=c.dest_piece {
+		return num.zero()
+	}
+	let p = t.net.pieces[c.dest_piece]
+	let s = vec.dot2(traffic.traffic_dir(p, traffic.traffic_along_of(p, pos), 1), fwd)>=num.zero() ? 1 : -1
+	let d = num.times(c.dest_along-traffic.traffic_along_of(p, pos), s)
+	if d>num.of(5)||d<-num.one() {
+		return num.zero()
+	}
+	let taken = !tr_kerb_free(g, c.dest_piece, s, c.dest_along, c.e)
+	return taken ? num.zero() : num.size(traffic.traffic_lane_across(t.net, p, s, traffic.traffic_lanes(p, s))-traffic.traffic_across_of(p, target_))
+}
+
+// The car is about to leave the street (out of sight, stuck out of sight): he drives on unseen.
+fn tr_trip_gone(g: game.Game, st: traffic.TrafficStore, c: traffic.TrafficCar) {
+	if c.citizen>=0&&c.citizen<len(st.citizens)&&st.citizens[c.citizen].e==c.e {
+		let ct = st.citizens[c.citizen]
+		ct.e = pools.nobody()
+		tr_travel(g, ct, traffic.LEG_DRIVE, v2__traffic_commute(g.transform.data[pools.row(g.transform, c.e)].pos))
+	}
+	c.citizen = -1
+}
+
+// A hero took the car: its driver is on the street at `spot` and goes on on foot. Null: no citizen drove it.
+fn tr_trip_driver_out(g: game.Game, st: traffic.TrafficStore, c: traffic.TrafficCar, spot: vec.V3, passable: bool) -> pools.Entity {
+	let t = traffic.traffic_data_of(g)
+	if c.citizen<0||c.citizen>=len(st.citizens)||st.citizens[c.citizen].e!=c.e {
+		c.citizen = -1
+		return pools.nobody()
+	}
+	let id = c.citizen
+	c.citizen = -1
+	let ct = st.citizens[id]
+	let to = traffic.tr_dest_of(ct)
+	ct.e = pools.nobody()
+	let e = passable&&to>=0 ? tr_citizen_person(g, st, id, spot, t.places[to].cell) : pools.nobody()
+	if e.index!=4294967295 {
+		ct.leg = traffic.LEG_WALK
+	} else {
+		tr_travel(g, ct, traffic.LEG_WALK, vec.V2 { x: spot.x, y: spot.z })
+	}
+	return e
+}
+
+// The same duration/arrival formula for live transitions and virtual
+// deadline catch-up. Explicit start tick prevents accumulated slice delay.
+// Reject an unrepresentable interval rather than wrap the persisted clock.
+fn tr_travel_at(t: traffic.TrafficData, c: traffic.TrafficCitizen, leg: int, from: vec.V2, start: long, rate: long) -> bool {
+	let pr = t.rules.population
+	let speed = leg==traffic.LEG_DRIVE ? pr.drive : (leg==traffic.LEG_RIDE ? pr.ride : pr.walk)
+	if rate==0||speed<=num.zero()||start==4294967295 {
+		return false
+	}
+	let next = traffic.clone_traffic_citizen(c)
+	next.leg = leg
+	next.from = from
+	next.left = start
+	let distance = vec.length2(tr_leg_target(t, next)-from)
+	if distance<num.zero() {
+		return false
+	}
+	// Fixed division uses q*65536 + (r*65536)/speed.raw.
+	// Bound both intermediate products before using the canonical arithmetic.
+	let q = num.steps(distance)/num.steps(speed)
+	let r = num.steps(distance)%num.steps(speed)
+	if u64(q)>4294967295||r>9223372036854775807/fixed.Q16_ONE {
+		return false
+	}
+	let seconds = distance/speed
+	if seconds<num.zero()||u64(num.steps(seconds))>u64(9223372036854775807)/u64(rate) {
+		return false
+	}
+	let duration = u64(num.cut(num.times(seconds, rate)))+1
+	if duration>4294967295-u64(start) {
+		return false
+	}
+	next.eta = start+long(duration)
+	traffic.become_traffic_citizen(c, traffic.clone_traffic_citizen(next))
+	return true
+}
+
+fn tr_travel(g: game.Game, c: traffic.TrafficCitizen, leg: int, from: vec.V2) {
+	let t = traffic.traffic_data_of(g)
+	if !tr_travel_at(t, c, leg, from, g.tick, outside.simulation_tick_rate(g)) {
+		pairs.stop("traffic: trip deadline outside tick range")
+		return
+	}
+}
+
+// He gets into his parked car and it becomes traffic with an address.
+fn tr_start_trip(g: game.Game, st: traffic.TrafficStore, id: int, car: pools.Entity) -> bool {
+	let t = traffic.traffic_data_of(g)
+	let c = st.citizens[id]
+	let to = traffic.tr_dest_of(c)
+	let drv = driving.driving_data(g)
+	if to<0||t.places[to].piece<0||drv==none||!pairs.the(drv).rules.enabled {
+		return false
+	}
+	if pools.has(g.traffic_car, car) {
+		return false
+	}
+	let t2 = traffic.new_traffic_car()
+	t2.e = car
+	t2.citizen = id
+	t2.task = traffic.TASK_TRIP
+	t2.dest_piece = t.places[to].piece
+	t2.dest_along = t.places[to].along
+	t2.cruise = t.rules.speed_min+(t.rules.speed_max-t.rules.speed_min)*chance.unit(g.chance)
+	let f = g.unit.data[pools.row(g.unit, car)].facing
+	if !traffic.tr_reroute(g, t2, v2__traffic_commute(g.transform.data[pools.row(g.transform, car)].pos), vec.V2 { x: f.x, y: f.z }) {
+		return false
+	}
+	if !driving.driving_adopt(g, car, num.zero()) {
+		return false
+	}
+	insert_sorted__traffic_commute(g, t2)
+	return true
+}
+
+// traffic records are components on their own entity (ECS-only E2.5)
+fn insert_sorted__traffic_commute(g: game.Game, x: traffic.TrafficCar) {
+	let e = x.e
+	pools.place(g.traffic_car, e, x)
+}
+
+// A citizen who drives unseen comes into sight: his car on the lane nearest to where he is, heading for his address.
+fn tr_spawn_trip(g: game.Game, st: traffic.TrafficStore, id: int, at: vec.V2) -> bool {
+	let t = traffic.traffic_data_of(g)
+	let gs = game_core.state(g)
+	let c = st.citizens[id]
+	let to = traffic.tr_dest_of(c)
+	let drv = driving.driving_data(g)
+	let pi: [int] = [0]
+	let along: [num.Num] = [num.zero()]
+	if to<0||t.places[to].piece<0||c.car_type==65535||drv==none||!pairs.the(drv).rules.enabled||!traffic_city.tr_road_spot(t, at, 6, pi, along) {
+		return false
+	}
+	let pl = t.places[to]
+	let p = t.net.pieces[pi[0]]
+	let here = traffic.traffic_lane_point(t.net, p, 1, 0, along[0])
+	let toward = pi[0]==pl.piece ? pl.along-along[0] : vec.dot2(traffic.traffic_dir(p, along[0], 1), pl.pos-here)
+	let s = toward>=num.zero() ? 1 : -1
+	let k = int(id%max(traffic.traffic_lanes(p, toward>=num.zero() ? 1 : -1), 1))
+	let pos = traffic.traffic_lane_point(t.net, p, s, k, along[0])
+	let dir = traffic.traffic_dir(p, along[0], s)
+	if !map_grid.passable_at(gs.grid, v3__traffic_commute(pos), game_data.LAYER_GROUND) {
+		return false
+	}
+	let body = game_core.rules(g).types[c.car_type].radius
+	let clear: [bool] = [true]
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let o = g.unit.owner[i]
+		let c2 = pools.row_at(g.transform, o.index)
+		if c2<0 { continue }
+		// current-tick occupancy
+		let ou = pools.row(g.unit, o)
+		if ou<0||g.unit.data[ou].hp<=num.zero()||(g.unit.data[ou].flags&components.UNIT_OFF_MAP)!=0||game_core.rules(g).types[g.unit.data[ou].type_].structure {
+			continue
+		}
+		let rel = v2__traffic_commute(g.transform.data[pools.row(g.transform, o)].pos)-pos
+		if num.size(traffic.cross(dir, rel))<num.ratio(7, 10)&&num.size(vec.dot2(rel, dir))<num.of(3)+body+game_core.rules(g).types[g.unit.data[ou].type_].radius {
+			clear[0] = false
+		}
+	}
+	if !clear[0] {
+		return false
+	}
+	let e = game_core.spawn_(g, c.car_type, t.rules.car_owner, v3__traffic_commute(pos), false)
+	if !(e.index!=4294967295) {
+		return false
+	}
+	g.unit.data[pools.row(g.unit, e)].facing = v3__traffic_commute(dir)
+	let t2 = traffic.new_traffic_car()
+	t2.e = e
+	t2.citizen = id
+	t2.task = traffic.TASK_TRIP
+	t2.dest_piece = pl.piece
+	t2.dest_along = pl.along
+	t2.cruise = t.rules.speed_min+(t.rules.speed_max-t.rules.speed_min)*chance.unit(g.chance)
+	t2.tail_piece = pi[0]
+	t2.tail_dir = s
+	t2.tail_lane = k
+	push(t2.route, traffic.TrafficWaypoint { p: pos, junction: -1, axis: 0, turn: 0 })
+	for q in traffic.traffic_lane_curve(t.net, p, s, k, along[0]) {
+		push(t2.route, traffic.TrafficWaypoint { p: q, junction: -1, axis: 0, turn: 0 })
+	}
+	push(t2.route, traffic.TrafficWaypoint { p: traffic.traffic_lane_point(t.net, p, s, k, traffic.traffic_piece_end(p, s)), junction: p.junction[s>0 ? 1 : 0], axis: traffic.ordinal_traffic_axis(traffic.traffic_approach_axis(p, s>0 ? 1 : 0)), turn: 0 })
+	t2.wp = 1
+	driving.driving_adopt(g, e, t2.cruise*num.ratio(3, 4))
+	insert_sorted__traffic_commute(g, t2)
+	c.e = e
+	return true
+}
+
+// The nearest sidewalk cell; with `mainFirst` one of the city's connected sidewalks when there is one in range (a
+// door onto a park path or a fenced yard nobody could walk to).
+fn tr_sidewalk_near(t: traffic.TrafficData, p: vec.V2, radius: int, main_first: bool) -> int {
+	return outside.traffic_ways_pavement_near(t, p, radius, main_first)
+}
+
+// Per stop the sidewalk cell people wait on; per place its bus stop and the kerb its cars stand at.
+fn tr_setup_commute(t: traffic.TrafficData) {
+	pairs.assign(t.stop_cell, len(t.stops), -1)
+	for i in 0..len(t.stops) {
+		t.stop_cell[i] = tr_sidewalk_near(t, t.stops[i].kerb, 3, true)
+	}
+	let pr = t.rules.population
+	for pl in t.places {
+		var best = pr.stop_range*pr.stop_range
+		for i in 0..len(t.stops) {
+			if t.stop_cell[i]<0 {
+				continue
+			}
+			let d = vec.square2(t.stops[i].kerb-pl.pos)
+			if d<best {
+				best = d
+				pl.stop = i
+			}
+		}
+		let d = outside.traffic_ways_road_door(t, pl.pos, 8)
+		pl.piece = d.road
+		if d.road>=0 {
+			pl.along = d.along
+			pl.dir = d.way
+		}
+		// the place's side of the road
+	}
+}
+
+fn tr_leg_target(t: traffic.TrafficData, c: traffic.TrafficCitizen) -> vec.V2 {
+	if (c.leg==traffic.LEG_TO_STOP||c.leg==traffic.LEG_AT_STOP)&&c.stop_a>=0 {
+		return t.stops[c.stop_a].kerb
+	}
+	if c.leg==traffic.LEG_RIDE&&c.stop_b>=0 {
+		return t.stops[c.stop_b].kerb
+	}
+	let to = traffic.tr_dest_of(c)
+	return to>=0 ? t.places[to].pos : c.from
+}
+
+// A free spot of the parking lane next to the place (side `dir` of its road), nearest to the door first.
+// `from`, `ahead`: only spots at least that far ahead of a car at `from` driving `dir`.
+fn tr_kerb_spot(g: game.Game, pl: traffic.TrafficPlace, dir: int, along: [num.Num], self_: pools.Entity, from: [num.Num], ahead: num.Num) -> bool {
+	let t = traffic.traffic_data_of(g)
+	if pl.piece<0||t.rules.net.parking_lanes<=0 {
+		return false
+	}
+	// halves of a cell along the kerb
+	for off in [0, 3, -3, 6, -6, 9, -9, 12, -12] {
+		let a = pl.along+num.ratio(off, 2)
+		if len(from)>0&&num.times(a-from[0], dir)<ahead {
+			continue
+		}
+		if tr_kerb_free(g, pl.piece, dir, a, self_) {
+			along[0] = a
+			return true
+		}
+	}
+	return false
+}
+
+// Is the parking lane of side `dir` free at `a` (nothing but `self` within a car's length of it)? Nobody parks
+// within about a car's length of a junction: the crossing is there, and a turning car cuts the corner through the kerb lane.
+fn tr_kerb_free(g: game.Game, piece: int, dir: int, a: num.Num, self_: pools.Entity) -> bool {
+	let t = traffic.traffic_data_of(g)
+	let p = t.net.pieces[piece]
+	let lo = num.of(p.along0)+(p.junction[0]>=0 ? num.of(2) : num.one())
+	let hi = num.of(p.along1)-(p.junction[1]>=0 ? num.one() : num.zero())
+	if p.lanes<=0||a<lo||a>hi {
+		return false
+	}
+	let gs = game_core.state(g)
+	let pt = traffic.traffic_lane_point(t.net, p, dir, traffic.traffic_lanes(p, dir), a)
+	let along = traffic.traffic_dir(p, a, dir)
+	if !traffic.traffic_on_road(t, pt)||!map_grid.passable_at(gs.grid, v3__traffic_commute(pt), game_data.LAYER_GROUND) {
+		return false
+	}
+	for r in t.no_parking {
+		// map traffic.noParking
+		if pt.x>=r[0]&&pt.x<=r[2]&&pt.y>=r[1]&&pt.y<=r[3] {
+			return false
+		}
+	}
+	let clear: [bool] = [true]
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let o = g.unit.owner[i]
+		let c = pools.row_at(g.transform, o.index)
+		if c<0 { continue }
+		// current-tick occupancy
+		let ou = pools.row(g.unit, o)
+		if o==self_||ou<0||g.unit.data[ou].hp<=num.zero()||(g.unit.data[ou].flags&components.UNIT_OFF_MAP)!=0||game_core.rules(g).types[g.unit.data[ou].type_].structure {
+			continue
+		}
+		let rel = v2__traffic_commute(g.transform.data[pools.row(g.transform, o)].pos)-pt
+		if num.size(traffic.cross(along, rel))<num.ratio(7, 10)&&num.size(vec.dot2(rel, along))<num.ratio(7, 5) {
+			clear[0] = false
+		}
+	}
+	return clear[0]
+}
+
+// His car while he is at home / at work: a real car at the kerb when a hero is around, nothing when nobody is.
+fn tr_keep_car(g: game.Game, st: traffic.TrafficStore, c: traffic.TrafficCitizen, foci: [vec.V2], parked: [int]) {
+	let t = traffic.traffic_data_of(g)
+	let pr = t.rules.population
+	if c.car.index!=4294967295 {
+		if !living__traffic_commute(g, c.car) {
+			c.car = pools.nobody()
+			return
+		}
+		if tr_has_live_passengers(g, c.car) {
+			return
+		}
+		if len(foci)>0&&nearest_sq__traffic_commute(foci, v2__traffic_commute(g.transform.data[pools.row(g.transform, c.car)].pos))>t.rules.despawn*t.rules.despawn {
+			silent_remove__traffic_commute(g, c.car)
+			c.car = pools.nobody()
+			parked[0] -= 1
+		}
+		return
+	}
+	if c.state!=traffic.CITIZEN_HOME&&c.state!=traffic.CITIZEN_WORK||parked[0]>=pr.parked||len(foci)==0||c.car_type==65535 {
+		return
+	}
+	let pl = t.places[c.state==traffic.CITIZEN_HOME ? c.home : c.work]
+	let d2 = nearest_sq__traffic_commute(foci, pl.pos)
+	let first = g.tick<=(outside.simulation_tick_rate(g)*2&4294967295)+1
+	// the first look at everybody fills the streets
+	if d2>t.rules.spawn_max*t.rules.spawn_max||!first&&d2<t.rules.spawn_min*t.rules.spawn_min {
+		return
+	}
+	let along: [num.Num] = [num.zero()]
+	if !tr_kerb_spot(g, pl, pl.dir, along, pools.nobody(), [], num.zero()) {
+		return
+	}
+	let p = t.net.pieces[pl.piece]
+	let e = game_core.spawn_(g, c.car_type, t.rules.car_owner, v3__traffic_commute(traffic.traffic_lane_point(t.net, p, pl.dir, traffic.traffic_lanes(p, pl.dir), along[0])), false)
+	if !(e.index!=4294967295) {
+		return
+	}
+	g.unit.data[pools.row(g.unit, e)].facing = v3__traffic_commute(traffic.traffic_dir(p, along[0], pl.dir))
+	c.car = e
+	parked[0] += 1
+}
+
+fn tr_has_live_passengers(g: game.Game, vehicle_: pools.Entity) -> bool {
+	let drive = vehicles.drive_of2(g, vehicle_)
+	if drive!=none&&(pairs.the(drive).driver.index!=4294967295||len(pairs.the(drive).seats.occupants)>0) {
+		return true
+	}
+	let transport = pools.look(g.transport, vehicle_)
+	return transport!=none&&len(pairs.the(transport).cargo)>0
+}
+
+// Out of the door: by car when it stands there (or unseen), to the bus stop when the bus saves walking, else on foot.
+fn tr_depart(g: game.Game, st: traffic.TrafficStore, id: int, state: int) {
+	let t = traffic.traffic_data_of(g)
+	let c = st.citizens[id]
+	c.state = state
+	c.e = pools.nobody()
+	c.stop_b = -1
+	c.stop_a = c.stop_b
+	c.via = c.school>=0 ? 1 : 0
+	// the child first: to school in the morning, from it on the way home
+	let from = state==traffic.CITIZEN_TO_WORK ? c.home : c.work
+	let to = traffic.tr_dest_of(c)
+	let a = t.places[from]
+	let b = t.places[to]
+	if c.commute==traffic.COMMUTE_CAR {
+		let car = c.car
+		c.car = pools.nobody()
+		if living__traffic_commute(g, car) {
+			let dc: vehicles.VehicleDrive? = driving.driving_data(g)!=none ? driving.driving_car(g, car) : none
+			let cp = v2__traffic_commute(g.transform.data[pools.row(g.transform, car)].pos)
+			let moved = vec.square2(cp-a.pos)>num.of(16*16)
+			if dc!=none&&(pairs.the(dc).driver.index!=4294967295||moved) {
+				// his car is gone: he tells the police, and is on foot from now on
+				traffic_city.traffic_report(g, traffic.INCIDENT_CRIME, a.pos, car, pairs.the(dc).driver, true)
+				c.commute = traffic.COMMUTE_WALK
+				tr_travel(g, c, traffic.LEG_WALK, a.pos)
+				return
+			}
+			if tr_start_trip(g, st, id, car) {
+				tr_travel(g, c, traffic.LEG_DRIVE, a.pos)
+				c.e = car
+				return
+			}
+		}
+		tr_travel(g, c, traffic.LEG_DRIVE, a.pos)
+		return
+	}
+	c.line = -1
+	if c.commute==traffic.COMMUTE_BUS {
+		// the line whose stops are nearest to both doors (no changes); without lines any bus between the nearest stops
+		let range2 = t.rules.population.stop_range*t.rules.population.stop_range
+		var sa = len(t.lines)==0 ? a.stop : -1
+		var sb = len(t.lines)==0 ? b.stop : -1
+		var best = vec.length2(b.pos-a.pos)
+		// the walk he saves must be worth it
+		if len(t.lines)==0 {
+			if sa<0||sb<0||sa==sb||vec.length2(t.stops[sa].kerb-a.pos)+vec.length2(b.pos-t.stops[sb].kerb)>=best {
+				sb = -1
+				sa = sb
+			}
+		}
+		for li in 0..len(t.lines) {
+			var na = -1
+			var nb = -1
+			var da = range2
+			var db = range2
+			for si in t.lines[li].stops {
+				if t.stop_cell[si]<0 {
+					continue
+				}
+				let qa = vec.square2(t.stops[si].kerb-a.pos)
+				let qb = vec.square2(t.stops[si].kerb-b.pos)
+				if qa<da {
+					da = qa
+					na = si
+				}
+				if qb<db {
+					db = qb
+					nb = si
+				}
+			}
+			if na<0||nb<0||na==nb {
+				continue
+			}
+			let on_foot = vec.length2(t.stops[na].kerb-a.pos)+vec.length2(b.pos-t.stops[nb].kerb)
+			if on_foot<best {
+				best = on_foot
+				sa = na
+				sb = nb
+				c.line = li
+			}
+		}
+		if sa>=0&&sb>=0 {
+			c.stop_a = sa
+			c.stop_b = sb
+			tr_travel(g, c, traffic.LEG_TO_STOP, a.pos)
+			return
+		}
+	}
+	tr_travel(g, c, traffic.LEG_WALK, a.pos)
+}
+
+// Out of sight of every hero: he goes on unseen from where he is.
+fn tr_citizen_unseen(g: game.Game, st: traffic.TrafficStore, p: traffic.TrafficPerson, pos: vec.V2) {
+	if p.citizen<0||p.citizen>=len(st.citizens) {
+		return
+	}
+	let c = st.citizens[p.citizen]
+	c.e = pools.nobody()
+	tr_travel(g, c, c.leg==traffic.LEG_AT_STOP ? traffic.LEG_RIDE : c.leg, pos)
+	// nobody looks: the bus came
+	p.citizen = -1
+}
+
+fn _on_foot(g: game.Game, c: traffic.TrafficCitizen, p: traffic.TrafficPerson, to: int, t: traffic.TrafficData) {
+	// no bus for him today
+	c.leg = traffic.LEG_WALK
+	c.stop_b = -1
+	c.stop_a = c.stop_b
+	p.goal = to>=0 ? t.places[to].cell : -1
+	p.until = g.tick+1
+}
+
+// A citizen standing on the street decides what next (Traffic::people, between walks). True: p.path is his way.
+fn tr_citizen_step(g: game.Game, st: traffic.TrafficStore, p: traffic.TrafficPerson, pos: vec.V2) -> bool {
+	let t = traffic.traffic_data_of(g)
+	let c = st.citizens[p.citizen]
+	let rate = outside.simulation_tick_rate(g)
+	let to = traffic.tr_dest_of(c)
+	// no bus for him today
+	if c.leg==traffic.LEG_AT_STOP {
+		// waiting for the bus (Traffic::passengers takes him)
+		if g.tick<c.eta {
+			p.until = g.tick+rate
+		} else {
+			_on_foot(g, c, p, to, t)
+		}
+		return false
+	}
+	let goal = vec.V2 { x: num.of(p.goal%t.net.w)+helpers.half(), y: num.of(p.goal/t.net.w)+helpers.half() }
+	let d2 = p.goal>=0 ? vec.square2(pos-goal) : num.zero()
+	// the whole way when the sidewalks connect; else as near as they get (then the rest unseen)
+	if d2>num.ratio(9, 4)&&(tr_walk_to(g, p, p.goal)||traffic.tr_new_walk(g, p, [], p.goal)) {
+		return true
+	}
+	if c.leg==traffic.LEG_TO_STOP {
+		if d2<=num.of(16) {
+			c.leg = traffic.LEG_AT_STOP
+			c.eta = g.tick+(rate*120&4294967295)
+			p.until = g.tick+rate
+		} else {
+			_on_foot(g, c, p, to, t)
+		}
+		// no way to the stop
+		return false
+	}
+	// there: through the door. Or the sidewalks lead no nearer (an island of them): the rest of the way unseen
+	if d2<=num.of(16)&&c.via!=0 {
+		// at the school door: the child goes in (comes out), he goes on
+		c.via = 0
+		let next = traffic.tr_dest_of(c)
+		p.goal = next>=0 ? t.places[next].cell : -1
+		p.until = g.tick+(rate*3&4294967295)
+		return false
+	}
+	if d2<=num.of(16) {
+		tr_arrive(c)
+	} else {
+		c.e = pools.nobody()
+		tr_travel(g, c, traffic.LEG_WALK, pos)
+	}
+	p.citizen = -1
+	silent_remove__traffic_commute(g, p.e)
+	return false
+}
+
+fn tr_citizen_person(g: game.Game, st: traffic.TrafficStore, id: int, spot: vec.V3, goal_cell: int) -> pools.Entity {
+	let t = traffic.traffic_data_of(g)
+	let c = st.citizens[id]
+	let e = game_core.spawn_(g, c.type_, t.rules.people_owner, spot, false)
+	if !(e.index!=4294967295) {
+		return e
+	}
+	c.e = e
+	let p = traffic.new_traffic_person()
+	p.e = e
+	p.hp = g.unit.data[pools.row(g.unit, e)].hp
+	p.last_pos = spot
+	p.until = g.tick
+	// a grace before an unreachable walk makes him go on unseen (a script may take him over first)
+	p.until += t.rules.people_grace
+	// traffic.pedestrians.grace
+	p.side = num.ratio(id%21-10, 10)*t.rules.side
+	p.citizen = id
+	p.goal = goal_cell
+	insert_sorted__traffic_commute2(g, p)
+	return e
+}
+
+// traffic records are components on their own entity (ECS-only E2.5)
+fn insert_sorted__traffic_commute2(g: game.Game, x: traffic.TrafficPerson) {
+	let e = x.e
+	pools.place(g.traffic_person, e, x)
+}
+
+// The bus leaves the street (out of sight, taken, wrecked): its riders ride on unseen from where it was.
+fn tr_bus_gone(g: game.Game, st: traffic.TrafficStore, bus: pools.Entity) {
+	if !(bus.index!=4294967295)||!pools.alive(g.living, bus) {
+		return
+	}
+	let at = v2__traffic_commute(g.transform.data[pools.row(g.transform, bus)].pos)
+	for c in st.citizens {
+		if c.e==bus&&c.leg==traffic.LEG_RIDE {
+			c.e = pools.nobody()
+			tr_travel(g, c, traffic.LEG_RIDE, at)
+		}
+	}
+}
+
+// A bus stands at the stop. Citizens waiting here for its line get on (they are in that bus from now on); those who
+// ride it to this stop get off, and so do riders nobody saw who are due here on this line.
+// `p`: a person near the stop (boarding), nullptr: let the riders off.
+fn tr_bus_citizen(g: game.Game, st: traffic.TrafficStore, stop: int, p: traffic.TrafficPerson?, bus: traffic.TrafficCar) -> bool {
+	let t = traffic.traffic_data_of(g)
+	if len(st.citizens)==0||stop<0||stop>=len(t.stop_cell) {
+		return false
+	}
+	// no population on this map
+	let bs = t.stops[stop]
+	if p!=none {
+		if pairs.the(p).citizen<0||pairs.the(p).citizen>=len(st.citizens) {
+			return false
+		}
+		let c = st.citizens[pairs.the(p).citizen]
+		if c.leg!=traffic.LEG_AT_STOP||c.stop_a!=stop||pairs.the(p).panic||!living__traffic_commute(g, pairs.the(p).e) {
+			return false
+		}
+		if c.line>=0&&c.line!=bus.line {
+			return false
+		}
+		// not his line
+		if vec.square2(v2__traffic_commute(g.transform.data[pools.row(g.transform, pairs.the(p).e)].pos)-bs.kerb)>num.of(36) {
+			return false
+		}
+		tr_travel(g, c, traffic.LEG_RIDE, bs.kerb)
+		c.e = bus.line>=0 ? bus.e : pools.nobody()
+		// a bus of a line takes him to his stop; one that roams only out of sight
+		pairs.the(p).citizen = -1
+		silent_remove__traffic_commute(g, pairs.the(p).e)
+		return true
+	}
+	let cell = t.stop_cell[stop]
+	if cell<0 {
+		return false
+	}
+	var off = 0
+	var id = 0
+	while id<len(st.citizens)&&off<6 {
+		let c = st.citizens[id]
+		if c.leg!=traffic.LEG_RIDE||c.stop_b!=stop||c.state!=traffic.CITIZEN_TO_WORK&&c.state!=traffic.CITIZEN_TO_HOME {
+			id += 1
+			continue
+		}
+		if c.e!=bus.e {
+			// not in this bus: an unseen rider of the line who is nearly here
+			if c.e.index!=4294967295||c.line>=0&&c.line!=bus.line {
+				id += 1
+				continue
+			}
+			if u64(g.tick-c.left&4294967295)*2<u64(c.eta-c.left&4294967295) {
+				id += 1
+				continue
+			}
+		}
+		let to = traffic.tr_dest_of(c)
+		let spot = vec.V3 { x: num.of(cell%t.net.w)+num.ratio(id%7+2, 10), y: num.zero(), z: num.of(cell/t.net.w)+num.ratio(id/7%7+2, 10) }
+		c.e = pools.nobody()
+		if !(tr_citizen_person(g, st, id, spot, t.places[to].cell).index!=4294967295) {
+			tr_travel(g, c, traffic.LEG_WALK, bs.kerb)
+			id += 1
+			continue
+		}
+		c.leg = traffic.LEG_WALK
+		off += 1
+		id += 1
+	}
+	return off>0
+}
+
+fn tr_arrive(c: traffic.TrafficCitizen) {
+	c.state = c.state==traffic.CITIZEN_TO_WORK ? traffic.CITIZEN_WORK : traffic.CITIZEN_HOME
+	c.e = pools.nobody()
+	c.leg = traffic.LEG_WALK
+	c.via = 0
+	c.stop_b = -1
+	c.stop_a = c.stop_b
+}
+
+fn _valid_place(t: traffic.TrafficData, id: int) -> bool {
+	return id>=0&&id<len(t.places)
+}
+
+fn _valid_stop(t: traffic.TrafficData, id: int) -> bool {
+	return id>=0&&id<len(t.stops)
+}
+
+// Only the existing canonical virtual citizen is advanced. Live bodies,
+// vehicles, passengers and externally held citizens remain with their owner.
+// Every completed leg starts its successor at its OWN saved deadline, not
+// the round-robin poll tick. No spawn, RNG, physics or external events here.
+fn tr_advance_virtual_trip(t: traffic.TrafficData, citizen: traffic.TrafficCitizen, now: long, rate: long) -> bool {
+	if citizen.e.index!=4294967295||citizen.car.index!=4294967295||citizen.held||citizen.state!=traffic.CITIZEN_TO_WORK&&citizen.state!=traffic.CITIZEN_TO_HOME {
+		return false
+	}
+	let next = traffic.clone_traffic_citizen(citizen)
+	// At most three bus legs, one school detour and arrival; a corrupt
+	// cyclic itinerary must not consume the simulation tick indefinitely.
+	let max_transitions: long = 5
+	for transition in 0..max_transitions {
+		if !_valid_place(t, traffic.tr_dest_of(next))||next.via!=0&&!_valid_place(t, next.school)||next.leg>traffic.LEG_DRIVE||next.left>now||next.eta<=next.left {
+			return false
+		}
+		let boarding = next.leg==traffic.LEG_TO_STOP||next.leg==traffic.LEG_AT_STOP
+		if boarding&&(!_valid_stop(t, next.stop_a)||!_valid_stop(t, next.stop_b))||next.leg==traffic.LEG_RIDE&&!_valid_stop(t, next.stop_b) {
+			return false
+		}
+		if now<next.eta {
+			traffic.become_traffic_citizen(citizen, traffic.clone_traffic_citizen(next))
+			return true
+		}
+		let at = next.eta
+		if boarding {
+			if !tr_travel_at(t, next, traffic.LEG_RIDE, t.stops[next.stop_a].kerb, at, rate) {
+				return false
+			}
+		} else if next.leg==traffic.LEG_RIDE {
+			if !tr_travel_at(t, next, traffic.LEG_WALK, t.stops[next.stop_b].kerb, at, rate) {
+				return false
+			}
+		} else if next.via!=0 {
+			let school = tr_leg_target(t, next)
+			next.via = 0
+			if !_valid_place(t, traffic.tr_dest_of(next))||!tr_travel_at(t, next, next.leg, school, at, rate) {
+				return false
+			}
+		} else {
+			tr_arrive(next)
+			traffic.become_traffic_citizen(citizen, traffic.clone_traffic_citizen(next))
+			return true
+		}
+	}
+	// A still-unfinished, valid next leg may be published only if it is
+	// strictly in the future. Otherwise reject the whole local candidate.
+	if now>=next.eta {
+		return false
+	}
+	traffic.become_traffic_citizen(citizen, traffic.clone_traffic_citizen(next))
+	return true
+}

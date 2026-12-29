@@ -1,0 +1,109 @@
+use game/computer_player
+use game/computer_player_system
+use game/game
+use game/game_core
+use game/local_input_history
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+
+fn carry_inputs(g: game.Game) {
+	pairs.stop("prediction")
+	for i in 0..len(g.computer_player_state.owner) {
+		if i>=len(g.computer_player_state.owner) { break }
+		let seat = g.computer_player_state.owner[i]
+		let state = pools.look_at(g.computer_player_state, i)
+		if pools.has(g.player_info, seat) {
+			pools.place(g.computer_player_state, seat, computer_player.clone_computer_player_state(state))
+		}
+	}
+	g.local_input_history = local_input_history.new_local_input_history()
+	pairs.the(g.local_input_history)
+}
+
+fn install(g: game.Game, seat: pools.Entity, state: computer_player.ComputerPlayerState) -> computer_player.ComputerPlayerState {
+	if g.local_input_history==none {
+		g.local_input_history = local_input_history.new_local_input_history()
+		pairs.the(g.local_input_history)
+	}
+	return pools.place(g.computer_player_state, seat, state)
+}
+
+fn release(g: game.Game, me: computer_player.ComputerPlayer) {
+	pools.drop(g.computer_player_state, outside.simulation_player_entity(g, me.player))
+}
+
+fn apply_ai_preset(c: computer_player.AIConfig, p: str) -> bool {
+	if p=="easy" {
+		c.think_ticks = 30
+		c.workers_per_base = 10
+		c.first_attack_army = 12
+		c.aggression = num.ratio(3, 4)
+	} else if p=="hard" {
+		c.think_ticks = 5
+		c.workers_per_base = 18
+		c.first_attack_army = 6
+		c.max_attack_army = 24
+	} else if p=="rush" {
+		c.think_ticks = 6
+		c.first_attack_army = 4
+		c.army_growth = 2
+		c.aggression = num.ratio(3, 2)
+	} else if p=="defender" {
+		c.first_attack_army = 14
+		c.max_attack_army = 24
+		c.towers = 3
+		c.aggression = num.ratio(3, 4)
+	} else if p=="economist" {
+		c.workers_per_base = 22
+		c.first_attack_army = 16
+		c.max_attack_army = 28
+	} else if p!="normal" {
+		return false
+	}
+	return true
+}
+
+fn load_state(g: game.Game, me: computer_player.ComputerPlayer, bytes: str) -> bool {
+	let seat = outside.simulation_player_entity(g, me.player)
+	if false||!(seat.index!=4294967295) {
+		return false
+	}
+	let candidate = computer_player.make_computer_player_state(me.player, me.seed, me.cfg)
+	let a = outside.archive_make_archive(bytes)
+	outside.computer_player_host_state_io(a, me.player, candidate, game_core.ai_kind(g))
+	if !outside.archive_ok_(a)||outside.archive_remaining(a)!=0 {
+		return false
+	}
+	if game_core.has_grid(g)&&!game_core.rules(g).scripted_ai {
+		install(g, seat, candidate)
+	}
+	return true
+}
+
+fn save_state(g: game.Game, me: computer_player.ComputerPlayer) -> str {
+	var out = ""
+	let at_out = [out]
+	let at_out2 = [out]
+	let a = outside.archive_archive_make_archive(at_out2)
+	out = at_out[0]
+	out = at_out2[0]
+	let memory = pools.look(g.computer_player_state, outside.simulation_player_entity(g, me.player))
+	// Archive writes through non-const references. Snapshot a single value
+	// so even third-party controller writers cannot change the live seat.
+	let copy_ = memory!=none ? computer_player.clone_computer_player_state(pairs.the(memory)) : computer_player.make_computer_player_state(me.player, me.seed, me.cfg)
+	outside.computer_player_host_state_io(a, me.player, copy_, true ? game_core.ai_kind(g) : none)
+	return outside.archive_ok_(a) ? out : ""
+}
+
+// What the computer player of a seat does before a step. A controller of the game's own is not known here.
+fn computer_player_update(g: game.Game, player: int, seed: long) {
+	if !game_core.has_grid(g)||game_core.rules(g).scripted_ai { return }
+	let seat = outside.simulation_player_entity(g, player)
+	if seat.index==4294967295 { return }
+	let had = pools.look(g.computer_player_state, seat)
+	if had!=none&&g.tick<pairs.the(had).next { return }
+	let state = had!=none ? pairs.the(had) : install(g, seat, computer_player.make_computer_player_state(player, unchecked(u64(seed)), computer_player.new_ai_config()))
+	computer_player.update_builtin(g, computer_player_system.ComputerPlayerSystem { player: player, memory: state })
+}

@@ -1,7 +1,9 @@
 // Every call that PRISMA makes to a graphics device in many frames of any chains of effects, sizes, views and refusals, as one sum. The
 // sum was recorded with the C++ that engine/fledge/post_*.fdg replaced. `wide` scenes also have the lens of close views, traced reflections, what
-// moves by itself and a foreign program that makes pictures larger.
+// moves by itself and a foreign program that makes pictures larger. Scenes of `surfaces` bring frames together with reliefs that find their place one
+// by one and look for their points with rays. Scenes of `ends` try the last pass: graphs with pictures, dirt, water, larger scenes.
 #include "recorder.h"
+#include "relief_receivers.h"
 #include "engine/platform/Platform.h"
 #include "engine/render/Prisma.h"
 #include "engine/render/PrismaData.h"
@@ -26,6 +28,8 @@ bool chance(uint32_t percent) { return random(100) < percent; }
 
 struct Screen : Recorder {
     bool hdr = true, targets = false;
+    size_t uniforms = 4096;
+    size_t maxUniformBytes() const override { return uniforms; }
     bool canUpdateSharedBuffers() const override { return true; }
     bool supportsRenderTargetPasses() const override { return true; }
     void word(const char* name, uint64_t a = 0, uint64_t b = 0) { add(name), add(a), add(b); }
@@ -290,7 +294,231 @@ void scene(int k, bool wide) {
     add(dev.gone), add(dev.pictures.size());
 }
 
+void receiver_stats(const PrismaStats& s) {
+    for (const uint64_t v : {uint64_t(s.macroReceiverReplayEncoded), uint64_t(s.macroReceiverMrtEncoded), uint64_t(s.macroReceiverSources), uint64_t(s.macroReceiverHistoryStored),
+                             uint64_t(s.macroReceiverHistoryUsed), uint64_t(s.macroReceiverMatchedSources), uint64_t(s.macroSurfaceRayHistoryMappedSources),
+                             uint64_t(s.macroSurfaceRayPointHistoryMappedSources), uint64_t(s.macroSurfaceRayJitterHistoryMappedSources),
+                             uint64_t(s.macroSurfaceRayReintersectionMappedSources), uint64_t(s.macroSurfaceRayReintersectionSites), uint64_t(s.macroSurfaceRayReintersectionCap),
+                             uint64_t(s.macroSurfaceRayReintersectionStride), uint64_t(s.macroSurfaceRayReintersectionPhaseCode), uint64_t(s.macroSurfaceRayReintersectionAdaptive),
+                             uint64_t(s.macroSurfaceRayReintersectionTimingUsed), uint64_t(s.macroSurfaceRayReintersectionMulti),
+                             uint64_t(s.macroSurfaceRayReintersectionTriangleFaces), uint64_t(s.macroSurfaceRayReintersectionTriangleTestLimit),
+                             uint64_t(s.macroSurfaceRayReintersectionVirtualNodeLimit), uint64_t(s.macroSurfaceRayReintersectionVirtualPageBytes),
+                             uint64_t(s.macroSurfaceRayReintersectionVirtualPageReused), uint64_t(s.macroSurfaceRayReintersectionOwners[0]),
+                             uint64_t(s.macroSurfaceRayReintersectionOwners[1]), uint64_t(s.macroSurfaceRayReintersectionProjectedPixels[0]),
+                             uint64_t(s.macroSurfaceRayReintersectionProjectedPixels[1]), uint64_t(s.macroReceiverReplayThrottled), uint64_t(s.macroTemporalHistoryEligible),
+                             uint64_t(s.macroTemporalHistoryRejected), uint64_t(s.macroRigidMotionUsed), uint64_t(s.temporalResolved), uint64_t(s.temporalUpscaled),
+                             uint64_t(s.temporalJittered)}) add(v);
+    for (const float v : {float(s.macroSurfaceRayReintersectionGpuMs), s.jitterPixelX, s.jitterPixelY}) add(&v, 4);
+}
+
+int seen[8]; // frames with receivers, that used those before, with rays: one piece, two, few triangles, many, a picture of them, shifted
+
+void surfaces() {
+    static const relief::Scene reliefs = relief::scene();
+    Screen dev;
+    dev.about.clipDepthZeroToOne = random(2), dev.about.renderTargetFlipY = random(2), dev.targets = chance(98);
+    dev.about.backend = chance(50) ? gfx::Backend::Vulkan : gfx::Backend::Metal;
+    dev.uniforms = chance(90) ? 4096 : 2800 + random(1200);
+    flag("NEMI_MACRO_TEMPORAL_RECEIVERS", 97), flag("NEMI_PRISMA_TEMPORAL", 2, "0"), flag("NEMI_PRISMA_JITTER", 35), flag("NEMI_PRISMA_ADAPTIVE", 5);
+    flag("NEMI_PRISMA_UPSCALE", 5), flag("NEMI_PRISMA_MACRO_FOCUS", 20), flag("NEMI_PRISMA_DOF", 95, "0"), flag("NEMI_PRISMA_MOTION_BLUR", 95, "0");
+    flag("NEMI_MACRO_SURFACE_RAY_POINT_HISTORY", 90), flag("NEMI_MACRO_SURFACE_RAY_JITTER_HISTORY", 85), flag("NEMI_MACRO_SURFACE_RAY_REINTERSECTION", 90);
+    flag("NEMI_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE", 90), flag("NEMI_MACRO_SURFACE_RAY_REINTERSECTION_ADAPTIVE", 50);
+    flag("NEMI_MACRO_SURFACE_RAY_REINTERSECTION_MULTI", 50), flag("NEMI_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE", 60), flag("NEMI_MACRO_SURFACE_RAY_TRIANGLE_REPLAY", 95);
+    flag("NEMI_MACRO_SURFACE_RAY_TRIANGLE_LARGE_RESOLVE", 60), flag("NEMI_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_CAPTURE", 60);
+    flag("NEMI_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_RESOLVE", 60);
+    Prisma p;
+    if (!p.init(dev)) add("no start");
+    std::string text = "{\"hdr\": \"on\", \"effects\": [{\"type\": \"temporalResolve\"";
+    text += chance(50) ? ", \"targetGpuMs\": 6}" : "}";
+    if (chance(20)) text += ", {\"type\": \"bloom\"}";
+    if (chance(10)) text += ", {\"type\": \"depthOfField\"}";
+    p.setSettings(parsePrisma(Json::parse(text + "]}"), {}));
+    p.setQuality(PrismaQuality::High);
+    if (chance(15)) dev.refuses = 20 + random(200);
+    const uint32_t many = 1 + random(chance(10) ? 32 : 6);
+    std::vector<macro::TemporalReceiverSource> now, sent;
+    relief::Shot shot = relief::shot(nullptr);
+    int w = 64 + int(random(64)), h = 64 + int(random(64));
+    for (int frame = 0, last = 4 + int(random(8)); frame < last; ++frame) {
+        dev.next_frame(), ::now += 0.016;
+        if (chance(3)) dev.healthy = random(4);
+        if (chance(3)) w += 8;
+        p.setViewId(random(12) ? 1 : 2);
+        if (chance(1)) p.retireView(1);
+        if (chance(3)) p.setObjectMotionVectors(1, MotionTextureInput::declared({9000}, w, h, gfx::PixelFormat::RGBA16F));
+        if (chance(10)) p.setMotionReactiveMask(1, MotionTextureInput::declared({9001}, w, h, gfx::PixelFormat::RGBA8));
+        if (chance(60)) p.acceptViewGpuTiming(p.viewId(), 2 + 8 * part());
+        if (chance(60)) shot = relief::shot(&shot);
+        const Camera camera = p.jitteredCamera(shot.camera, w, h);
+        gfx::PassDesc out;
+        const gfx::PassDesc into = p.scenePass(out, w, h);
+        dev.beginPass(into), dev.endPass();
+        PostFrame f;
+        f.viewProj = camera.proj(float(w) / float(h), dev.about.clipDepthZeroToOne) * camera.view(), f.cameraPos = camera.eye(), f.width = w, f.height = h;
+        f.depthNear = camera.zNear, f.depthFar = camera.zFar, f.orthographic = camera.ortho;
+        shot.projection = f.viewProj, shot.width = uint32_t(w), shot.height = uint32_t(h), shot.zero = dev.about.clipDepthZeroToOne;
+        shot.jitter = {camera.jitter.x / 2, camera.jitter.y / 2}, shot.jittered = camera.jitter.x != 0 || camera.jitter.y != 0;
+        const bool native = chance(15);
+        f.macroReceivers.targets = native ? p.macroReceiverNativeTargets(w, h, into.depthTarget) : p.macroReceiverReplayTargets(w, h, into.depthTarget);
+        f.macroReceivers.encoded = f.macroReceivers.targets.metadata.valid();
+        if (now.empty() || chance(4)) {
+            now.clear();
+            for (uint32_t i = 1; i <= many; ++i) now.push_back(relief::receiver(reliefs, shot, i));
+        }
+        const bool turned = chance(30);
+        for (uint32_t i = 0; i < many; ++i) {
+            auto& r = now[i];
+            auto& g = r.graphHistory;
+            r.owner = turned ? many - i : 1 + i;
+            if (chance(10)) r.world.m[12] += relief::real(-1e-6, 1e-6);
+            if (!g.generation) continue;
+            g.projection = shot.projection, g.ray = relief::eyeOf(camera), g.width = shot.width, g.height = shot.height;
+            g.orthographic = camera.ortho, g.zeroToOne = shot.zero, g.nativeJitterGrid = shot.jittered, g.jitterUv = shot.jitter;
+        }
+        sent = now;
+        if (native) std::erase_if(sent, [](const auto& r) { return r.graphHistory.generation != nullptr; });
+        if (chance(3) && !sent.empty()) relief::spoil(sent[random(uint32_t(sent.size()))], reliefs);
+        f.macroReceivers.sources = sent;
+        const uint32_t kind = random(10);
+        f.macroTemporal.surfaceGraphMembers = kind == 0, f.macroTemporal.count = f.macroTemporal.depthMembers = kind < 5, f.macroTemporal.uncertain = kind == 1;
+        f.macroRigidMotion.identity = f.macroTemporal, f.macroRigidMotion.certified = chance(80);
+        f.macroRigidMotion.world = mat4::translate({float(random(3)) * 1e-4f, 0, 0});
+        p.resolve(dev, out, f);
+        dev.endPass();
+        const auto& s = p.stats();
+        add(uint64_t(s.passes)), add(p.lastError().c_str()), receiver_stats(s), stats(p);
+        add(p.macroReceiverHistoryForDiagnostics(1).id), add(p.macroReceiverColorForDiagnostics(1).id);
+        seen[0] += s.macroReceiverHistoryStored, seen[1] += s.macroReceiverHistoryUsed, seen[7] += s.macroSurfaceRayJitterHistoryMappedSources > 0;
+        if (s.macroSurfaceRayReintersectionMappedSources)
+            ++seen[s.macroSurfaceRayReintersectionMulti ? 3 : !s.macroSurfaceRayReintersectionTriangleFaces ? 2 : s.macroSurfaceRayReintersectionTriangleFaces < 3 ? 4
+                   : s.macroSurfaceRayReintersectionVirtualPageBytes ? 6 : 5];
+    }
+    p.shutdown();
+    add(dev.gone), add(dev.pictures.size());
+}
+
 } // namespace
+
+int run_surfaces(int count, bool each, uint32_t want) {
+    state = 0x7654321, relief::state = 77, digest = 2166136261u, now = 100;
+    for (int k = 0; k < count; ++k) {
+        surfaces();
+        if (each) std::printf("%d %08x\n", k, digest);
+    }
+    std::printf("prisma calls, surfaces %08x; stored %d, used %d, rays %d %d %d %d %d, shifted %d\n", digest, seen[0], seen[1], seen[2], seen[3], seen[4], seen[5], seen[6], seen[7]);
+#ifdef __GLIBCXX__
+    if (!each && digest != want) return std::puts("FAILED: other calls than before"), 1;
+#endif
+    return 0;
+}
+
+// The end of a frame: graphs of the author with pictures, dirt on the lens, water, larger scenes, programs that a device does not take.
+int ended[6]; // graphs drawn, graphs that gave way, pictures of graphs, exposure, scenes made smaller, larger at the end
+
+std::string sum_of_pictures(uint32_t count) {
+    std::string nodes = "{\"id\": \"input\", \"op\": \"input\"}, {\"id\": \"at\", \"op\": \"uv\"}", last = "input";
+    for (uint32_t i = 0; i < count; ++i) {
+        const std::string n = std::to_string(i), path = chance(6) ? "missing" : "picture" + n;
+        nodes += ", {\"id\": \"t" + n + "\", \"op\": \"sampleTexture\", \"inputs\": [\"at\"], \"texture\": \"" + path + "\"}";
+        nodes += ", {\"id\": \"s" + n + "\", \"op\": \"add\", \"inputs\": [\"" + last + "\", \"t" + n + "\"]}";
+        last = "s" + n;
+    }
+    return "{\"version\": 1, \"domain\": \"postfx\", \"nodes\": [" + nodes + "], \"outputs\": {\"color\": \"" + last + "\"}}";
+}
+
+PrismaSettings end_chain(bool larger) {
+    std::string text = "{\"hdr\": \"" + std::string(chance(85) ? "on" : "off") + "\", \"effects\": [";
+    bool first = true;
+    for (const auto& d : prismaCatalog()) {
+        const bool plain = d.type == PrismaType::ColorGrade || d.type == PrismaType::Lut || d.type == PrismaType::Posterize || d.type == PrismaType::Vignette ||
+                           d.type == PrismaType::Fade || d.type == PrismaType::Letterbox || d.type == PrismaType::Grain;
+        const bool often = d.type == PrismaType::ShaderGraph || d.type == PrismaType::LensFlare || d.type == PrismaType::AutoExposure || d.type == PrismaType::LensWater ||
+                           d.type == PrismaType::Fsr || d.type == PrismaType::Fxaa;
+        if (larger && !plain) continue;
+        if (!chance(often ? 60 : 25)) continue;
+        std::string one = effect(d);
+        if (d.type == PrismaType::ShaderGraph) one = "{\"type\": \"" + std::string(d.id) + "\", \"graph\": " + sum_of_pictures(random(6)) + "}";
+        for (const auto& p : d.params)
+            if (d.type == PrismaType::LensFlare && p.kind == PrismaParamKind::Text && chance(60)) one.insert(one.size() - 1, ", \"" + std::string(p.name) + "\": \"dirt\"");
+        text += (first ? "" : ", ") + one, first = false;
+    }
+    return parsePrisma(Json::parse(text + "]}"), {});
+}
+
+void ends() {
+    Screen dev;
+    dev.about.clipDepthZeroToOne = random(2), dev.about.renderTargetFlipY = random(2);
+    dev.about.backend = chance(70) ? gfx::Backend::Vulkan : gfx::Backend::Metal;
+    const bool larger = chance(30);
+    flag("NEMI_PRISMA_AUTO_EXPOSURE", 80), flag("NEMI_PRISMA_JITTER", 40), flag("NEMI_PRISMA_UPSCALE", 40), flag("NEMI_PRISMA_ADAPTIVE", 0);
+    flag("NEMI_PRISMA_TEMPORAL", 60, "0"), flag("NEMI_PRISMA_DOF", 50, "0"), flag("NEMI_PRISMA_MOTION_BLUR", 50, "0"), flag("NEMI_PRISMA_MACRO_FOCUS", 0);
+    Prisma p;
+    if (!p.init(dev)) add("no start");
+    p.setImageLoader([](const std::string& path, int& w, int& h, std::vector<uint8_t>& out) {
+        w = 256, h = 16, out.assign(256 * 16 * 4, 7);
+        return path != "missing";
+    });
+    p.setSettings(end_chain(larger));
+    p.setQuality(larger ? PrismaQuality::High : PrismaQuality(1 + random(3)));
+    if (larger) p.setMacroRasterSampling(2 + 2 * random(2), 1u << 24);
+    if (chance(50)) p.enableLiveTuning(1);
+    if (chance(60)) dev.refuses = 4 + random(100);
+    const bool wet = !larger && chance(50);
+    for (int frame = 0, last = 4 + int(random(6)); frame < last; ++frame) {
+        dev.next_frame(), now += 0.004 + 0.03 * part();
+        if (chance(5)) p.setSettings(end_chain(larger));
+        p.setViewId(random(4) ? 1 : 2);
+        if (wet) {
+            PrismaUnderwater w;
+            w.submerged = random(3), w.tintR = part(), w.tintG = part(), w.tintB = part(), w.absorption = part(), w.depthMetres = 9 * part();
+            w.distortion = part(), w.scattering = part(), w.surfaceBlend = chance(50) ? part() : -1, w.surfaceOffset = around(1);
+            p.setUnderwater(w, 0.1f + part());
+        }
+        const auto drawn = p.renderSizeForOutput(320, 180);
+        add(uint64_t(drawn.first)), add(uint64_t(drawn.second));
+        Camera camera;
+        camera = p.jitteredCamera(camera, drawn.first, drawn.second);
+        if (!p.active()) { add("off"); continue; }
+        gfx::PassDesc out;
+        if (chance(20)) out.depthTarget = {random(2) ? 9u : 103u};
+        dev.beginPass(p.scenePass(out, drawn.first, drawn.second)), dev.endPass();
+        PostFrame f;
+        f.viewProj = camera.proj(16.0f / 9, dev.about.clipDepthZeroToOne) * camera.view(), f.cameraPos = camera.eye();
+        f.width = drawn.first, f.height = drawn.second, f.lighting.sunDir = {0.3f, 0.5f, 0.8f}, f.depthNear = 0.5f, f.depthFar = 500;
+        p.resolve(dev, out, f);
+        dev.endPass();
+        const auto& s = p.stats();
+        for (const uint64_t v : {uint64_t(s.passes), uint64_t(s.effects), uint64_t(s.macroRasterSamplesPerAxis), uint64_t(s.macroRasterResolved), uint64_t(s.spatialUpscaled)}) add(v);
+        add(p.lastError().c_str());
+        ended[4] += s.macroRasterResolved, ended[5] += s.spatialUpscaled;
+        if (const auto* r = p.effectReport(p.viewId())) {
+            for (const int v : {r->autoExposureTextureSlot, int(r->compositeEncoded), r->shaderGraphTextures, int(r->shaderGraphFallback), int(r->manualExposureEncoded),
+                                int(r->autoExposureFrozen), int(r->autoExposureRegionMetered), int(r->autoExposureBoxMetered), int(r->toneMappingEncoded)}) add(uint64_t(int64_t(v)));
+            for (const auto& e : r->effects) {
+                add(uint64_t(e.type)), add(e.requested), add(e.pipelinePrepared), add(e.encoded), add(e.degraded), add(e.reason.c_str());
+                if (e.type == PrismaType::ShaderGraph) ended[0] += e.encoded, ended[1] += r->shaderGraphFallback, ended[2] += r->shaderGraphTextures;
+            }
+            ended[3] += r->autoExposureTextureSlot >= 0;
+        }
+        stats(p);
+    }
+    p.shutdown();
+    add(dev.gone), add(dev.pictures.size());
+}
+
+int run_ends(int count, bool each, uint32_t want) {
+    state = 0x7654321, digest = 2166136261u, now = 100;
+    for (int k = 0; k < count; ++k) {
+        ends();
+        if (each) std::printf("%d %08x\n", k, digest);
+    }
+    std::printf("prisma calls, ends %08x; graphs %d, without %d, their pictures %d, exposure %d, made smaller %d, larger %d\n", digest, ended[0], ended[1], ended[2],
+                ended[3], ended[4], ended[5]);
+#ifdef __GLIBCXX__
+    if (!each && digest != want) return std::puts("FAILED: other calls than before"), 1;
+#endif
+    return 0;
+}
 
 int run(bool wide, int count, bool each, uint32_t want) {
     state = 0x1234567 + wide, digest = 2166136261u, now = 100;
@@ -306,7 +534,9 @@ int run(bool wide, int count, bool each, uint32_t want) {
 }
 
 int nemiMain(int argc, char** argv) { // the platform layer of nemi_runtime has main()
+    if (argc > 2 && *argv[2] == 's') return run_surfaces(std::atoi(argv[1]), true, 0);
+    if (argc > 2 && *argv[2] == 'e') return run_ends(std::atoi(argv[1]), true, 0);
     if (argc > 1) return run(argc > 2, std::atoi(argv[1]), true, 0);
     const int plain = run(false, 400, false, 0x8a7e0673u);
-    return run(true, 400, false, 0x24bfaafcu) + plain;
+    return run(true, 400, false, 0x24bfaafcu) + run_surfaces(1000, false, 0x1f536b84u) + run_ends(600, false, 0x25ae3b1du) + plain;
 }

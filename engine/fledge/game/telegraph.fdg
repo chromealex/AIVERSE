@@ -1,0 +1,35 @@
+use game/num
+
+const TELEGRAPH_CANCELLED: int = 16
+
+struct AttackRun {
+	place: [num.Num]
+	state: [long]
+	source: long
+	team: long
+}
+
+struct AttackGiven {
+	who: [num.Num]
+	alive: bool
+	aims: bool
+	targets: int
+	count_: int
+	hit: [long]
+}
+
+struct AttackRows {
+	kind: int
+	numbers: [num.Num]
+	words: [long]
+	statuses: [long]
+}
+
+fn new_attack_rows() -> AttackRows {
+	return AttackRows {
+		kind: 0,
+		numbers: [],
+		words: [],
+		statuses: []
+	}
+}

@@ -1,0 +1,55 @@
+use game/num
+use game/vec
+
+struct NavRoom {
+	x0: int
+	z0: int
+	x1: int
+	z1: int
+	area: int
+	first: int
+}
+
+struct NavDoor {
+	line: num.Num
+	low: num.Num
+	high: num.Num
+	y: num.Num
+	owner: int
+	to: int
+	marks: int
+	push_low: int
+	push_high: int
+}
+
+struct NavSearch {
+	marks: [Mark]
+	state: [int]
+	turn: int
+	row: [u32]
+	ways: [u32]
+	stops: [NavStop]
+}
+
+struct Mark {
+	cost: num.Num
+	at: vec.V2
+	from: int
+	by: int
+}
+
+struct NavStop {
+	at: vec.V3
+	part: int
+}
+
+fn new_nav_search() -> NavSearch {
+	return NavSearch {
+		marks: [],
+		state: [],
+		turn: 0,
+		row: [],
+		ways: [],
+		stops: []
+	}
+}

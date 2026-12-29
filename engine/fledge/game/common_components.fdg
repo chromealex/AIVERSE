@@ -1,0 +1,26 @@
+use game/num
+use game/vec
+
+@c value struct Transform {
+	pos: vec.V3
+	prev_pos: vec.V3
+	yaw: num.Num
+}
+
+@c value struct Owner {
+	player: u8
+}
+
+fn new_owner() -> Owner {
+	return Owner {
+		player: 0
+	}
+}
+
+fn new_transform() -> Transform {
+	return Transform {
+		pos: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		prev_pos: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		yaw: num.zero()
+	}
+}

@@ -1,0 +1,858 @@
+use game/chance
+use game/command
+use game/components
+use game/events
+use game/game
+use game/game_core
+use game/game_data
+use game/helpers
+use game/map_grid
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/sides
+use game/simulation
+use game/units
+use game/vec
+
+const FIELD_OP_INTERCEPTED = 4
+fn no_field_ops() -> FieldOpsRules = field_ops_rules_with(new_ambient_def(), [])
+const FIELD_OP_WIND = 5
+const FIELD_OP_STOCKPILED = 3
+const FIELD_OP_DISARMED = 2
+const FIELD_OP_ARMED = 1
+
+struct Pad {
+	e: pools.Entity
+	pos: vec.V3
+	heal: num.Num
+	radius: num.Num
+	owner: int
+}
+
+struct FieldOpsRules {
+	enabled: bool
+	any_stock: bool
+	any_intercept: bool
+	any_run: bool
+	any_pad: bool
+	any_patrol: bool
+	any_assist: bool
+	self_destruct_on: bool
+	reclaim_units: bool
+	repair_units: bool
+	self_destruct_time: num.Num
+	repair_cost: num.Num
+	reclaim_refund: num.Num
+	ambient: AmbientDef
+	types: [FieldOpsTypeDef]
+}
+
+struct FieldOpsStore {
+	wind: num.Num
+	next_wind: long
+}
+
+@c value struct FieldAttackRun {
+	target_: pools.Entity
+	goal: vec.V3
+	dir: vec.V3
+}
+
+struct Job {
+	e: pools.Entity
+	o: components.Order
+}
+
+struct Guard {
+	e: pools.Entity
+	pos: vec.V3
+	radius: num.Num
+	tags: u64
+	owner: int
+	stock: bool
+}
+
+struct AmbientDef {
+	wind: bool
+	wind_min: num.Num
+	wind_max: num.Num
+	every_min: num.Num
+	every_max: num.Num
+	tidal: num.Num
+}
+
+@c value struct FieldStockpile {
+	count_: int
+	progress: num.Num
+}
+
+@c value struct FieldSelfDestruct {
+	at: u32
+}
+
+struct FieldOpsTypeDef {
+	assist: bool
+	patrol_work: bool
+	stockpile: StockpileDef
+	intercept: InterceptDef
+	ambient: [AmbientIncome]
+	overshoot: num.Num
+	pad_heal: num.Num
+	pad_radius: num.Num
+	seek_repair: num.Num
+}
+
+struct StockpileDef {
+	max_: int
+	time: num.Num
+	cost: [game_data.Amount]
+	abilities: int
+}
+
+struct InterceptDef {
+	radius: num.Num
+	tags: u64
+}
+
+struct AmbientIncome {
+	source: int
+	res: int
+	amount: num.Num
+}
+
+fn new_field_stockpile() -> FieldStockpile {
+	return FieldStockpile {
+		count_: 0,
+		progress: num.zero()
+	}
+}
+
+fn new_field_ops_rules() -> FieldOpsRules {
+	return FieldOpsRules {
+		enabled: false,
+		any_stock: false,
+		any_intercept: false,
+		any_run: false,
+		any_pad: false,
+		any_patrol: false,
+		any_assist: false,
+		self_destruct_on: false,
+		reclaim_units: false,
+		repair_units: false,
+		self_destruct_time: num.of(5),
+		repair_cost: num.ratio(3, 10),
+		reclaim_refund: num.of(1),
+		ambient: new_ambient_def(),
+		types: []
+	}
+}
+
+fn new_ambient_def() -> AmbientDef {
+	return AmbientDef {
+		wind: false,
+		wind_min: num.zero(),
+		wind_max: num.of(20),
+		every_min: num.of(15),
+		every_max: num.of(45),
+		tidal: num.zero()
+	}
+}
+
+fn field_ops_rules_with(ambient: AmbientDef, types: [FieldOpsTypeDef]) -> FieldOpsRules {
+	let it = new_field_ops_rules()
+	it.ambient = ambient
+	it.types = types
+	return it
+}
+
+fn new_field_attack_run() -> FieldAttackRun {
+	return FieldAttackRun {
+		target_: pools.new_entity(),
+		goal: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		dir: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+	}
+}
+
+fn new_field_self_destruct() -> FieldSelfDestruct {
+	return FieldSelfDestruct {
+		at: 0
+	}
+}
+
+fn _each_unit(g: game.Game, f: FieldOpsRules, list: [Pad], dt: num.Num, seek: [pairs.Pair[pools.Entity, vec.V3]], e: pools.Entity, u: int, o: int, tr: int, mob: components.Mobile) {
+	if g.unit.data[u].type_>=len(f.types)||g.owner.data[o].player==0||g.unit.data[u].hp<=num.zero()||(g.unit.data[u].flags&components.UNIT_OFF_MAP)!=0 {
+		return
+	}
+	let max_hp = game_core.stat(g, e, game_data.Stat.MaxHp)
+	if g.unit.data[u].hp>=max_hp {
+		return
+	}
+	var nearest: Pad? = none
+	var nd = num.zero()
+	for p in list {
+		if p.owner!=g.owner.data[o].player&&game_core.hostile(g, p.owner, g.owner.data[o].player) {
+			continue
+		}
+		let d = helpers.dist2_d(p.pos, g.transform.data[tr].pos)
+		if d<=p.radius&&!mob.moving {
+			g.unit.data[u].hp = num.least(max_hp, g.unit.data[u].hp+p.heal*dt)
+			return
+		}
+		if p.owner==g.owner.data[o].player&&(nearest==none||d<nd) {
+			nearest = p
+			nd = d
+		}
+	}
+	let seek_at = f.types[g.unit.data[u].type_].seek_repair
+	if seek_at<=num.zero()||nearest==none||g.unit.data[u].hp>max_hp*seek_at||mob.moving||(g.tick+e.index)%16!=0 {
+		return
+	}
+	let ord = pools.find(g.orders, e)
+	if ord!=none&&len(pairs.the(ord).queue)>0 {
+		return
+	}
+	push(seek, pairs.Pair { a: e, b: pairs.the(nearest).pos })
+}
+
+fn pads(g: game.Game) {
+	let f = rules_of__field_ops(g)
+	let gs = game_core.state(g)
+	let r = game_core.rules(g)
+	let list: [Pad] = []
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		if g.unit.data[i].type_>=len(f.types)||f.types[g.unit.data[i].type_].pad_heal<=num.zero()||g.owner.data[o].player==0 {
+			continue
+		}
+		if g.unit.data[i].hp<=num.zero()||(g.unit.data[i].flags&(components.UNIT_UNDER_CONSTRUCTION|components.UNIT_DISABLED))!=0 {
+			continue
+		}
+		push(list, Pad { e: e, pos: g.transform.data[tr].pos, heal: f.types[g.unit.data[i].type_].pad_heal, radius: f.types[g.unit.data[i].type_].pad_radius, owner: g.owner.data[o].player })
+	}
+	let dt = g.dt
+	let seek: [pairs.Pair[pools.Entity, vec.V3]] = []
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		let r2 = pools.row_at(g.mobile, e.index)
+		if r2<0 { continue }
+		let mob = pools.of_index(g.mobile, e.index)
+		_each_unit(g, f, list, dt, seek, e, i, o, tr, mob)
+	}
+	for row in seek {
+		let o = components.new_order()
+		o.type_ = components.OrderType.Move
+		o.point = helpers.flat(row.b)
+		o.param = 1
+		game_core.issue(g, row.a, o, false)
+	}
+}
+
+fn attack_runs(g: game.Game, st: FieldOpsStore) {
+	let f = rules_of__field_ops(g)
+	let gs = game_core.state(g)
+	let keep: [pairs.Pair[pools.Entity, FieldAttackRun]] = []
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let r = pools.row_at(g.combat, e.index)
+		if r<0 { continue }
+		let r2 = pools.row_at(g.mobile, e.index)
+		if r2<0 { continue }
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		let c = pools.of_index(g.combat, e.index)
+		let mob = pools.of_index(g.mobile, e.index)
+		if g.unit.data[i].type_>=len(f.types)||f.types[g.unit.data[i].type_].overshoot<=num.zero()||g.owner.data[o].player==0 {
+			continue
+		}
+		if (g.unit.data[i].flags&(components.UNIT_UNDER_CONSTRUCTION|components.UNIT_DISABLED|components.UNIT_OFF_MAP|components.UNIT_HOLD))!=0 {
+			continue
+		}
+		if !pools.alive(g.living, c.target_)||!pools.has(g.unit, c.target_)||g.unit.data[pools.row(g.unit, c.target_)].hp<=num.zero() {
+			continue
+		}
+		let ord = pools.find(g.orders, e)
+		if ord!=none&&len(pairs.the(ord).queue)>0 {
+			let ot = pairs.the(ord).queue[0].type_
+			if ot!=components.OrderType.Attack&&ot!=components.OrderType.AttackMove&&ot!=components.OrderType.Patrol {
+				continue
+			}
+		}
+		let tp = helpers.flat(g.transform.data[pools.row(g.transform, c.target_)].pos)
+		let me = helpers.flat(g.transform.data[tr].pos)
+		let over = f.types[g.unit.data[i].type_].overshoot
+		var run = FieldAttackRun { target_: c.target_, goal: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }, dir: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() } }
+		let it = pools.row(g.field_attack_run, e)
+		let fresh = it<0||g.field_attack_run.data[it].target_!=c.target_
+		if !fresh {
+			run = g.field_attack_run.data[it]
+		}
+		if fresh||helpers.dist2_d(me, run.goal)<=num.one() {
+			var d = tp-me
+			let len_ = vec.length(d)
+			if len_>helpers.half() {
+				d = d/len_
+			} else if !fresh {
+				d = run.dir*num.of(-1)
+			} else {
+				d = vec.V3 { x: g.unit.data[i].facing.x, y: num.zero(), z: g.unit.data[i].facing.z }
+			}
+			run.dir = d
+			var g_ = tp+d*over
+			g_.x = num.within(g_.x, num.zero(), num.of(gs.grid.w)-helpers.half())
+			g_.z = num.within(g_.z, num.zero(), num.of(gs.grid.h)-helpers.half())
+			run.goal = g_
+		}
+		push(keep, pairs.Pair { a: e, b: run })
+		if !mob.moving||helpers.dist2_d(mob.goal, run.goal)>helpers.half() {
+			units.move_to(g, e, run.goal, helpers.half())
+		}
+	}
+	for e in pools.by_index(g.field_attack_run) {
+		pools.drop(g.field_attack_run, e)
+	}
+	// runs not continued end
+	for row in keep {
+		pools.put(g.field_attack_run, row.a, row.b)
+	}
+}
+
+fn _step(g: game.Game, e: pools.Entity, r: game_data.Rules, tr: int, reach: num.Num, ow: int, f: FieldOpsRules, t: game_data.UnitType, best: [pools.Entity], repair: [bool], best_d: [num.Num], x: pools.Entity) {
+	if x==e {
+		return
+	}
+	let xu = pools.row(g.unit, x)
+	if xu<0||g.unit.data[xu].hp<=num.zero()||(g.unit.data[xu].flags&components.UNIT_OFF_MAP)!=0 {
+		return
+	}
+	let xt = r.types[g.unit.data[xu].type_]
+	let xo = g.owner.data[pools.row(g.owner, x)].player
+	let d = helpers.dist2_d(g.transform.data[pools.row(g.transform, x)].pos, g.transform.data[tr].pos)
+	if d>reach {
+		return
+	}
+	var fix = false
+	var take = false
+	if xo!=0&&!game_core.hostile(g, g.owner.data[ow].player, xo)&&(xt.structure||f.repair_units)&&!pools.has(g.construction, x)&&len(t.builds)>0&&g.unit.data[xu].hp<game_core.stat(g, x, game_data.Stat.MaxHp) {
+		fix = true
+	} else {
+		let rs = pools.row(g.resource_stock, x)
+		if rs>=0&&g.resource_stock.data[rs].res>=0&&r.resources[g.resource_stock.data[rs].res].kind==game_data.ResourceKind.Flow&&!pools.has(g.construction, x)&&(!xt.owner_only||xo==g.owner.data[ow].player) {
+			for gd in t.gathers {
+				if gd.res==g.resource_stock.data[rs].res {
+					take = true
+				}
+			}
+		}
+	}
+	if !fix&&!take {
+		return
+	}
+	// repairs first, then the nearest
+	if best[0].index!=4294967295&&(repair[0]&&!fix) {
+		return
+	}
+	if !(best[0].index!=4294967295)||fix&&!repair[0]||d<best_d[0]||d==best_d[0]&&x.index<best[0].index {
+		best[0] = x
+		best_d[0] = d
+		repair[0] = fix
+	}
+}
+
+fn patrol_work(g: game.Game) {
+	let f = rules_of__field_ops(g)
+	let gs = game_core.state(g)
+	let r = game_core.rules(g)
+	let jobs: [Job] = []
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let ow = pools.row_at(g.owner, e.index)
+		if ow<0 { continue }
+		let r2 = pools.row_at(g.orders, e.index)
+		if r2<0 { continue }
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		let ord = pools.of_index(g.orders, e.index)
+		if g.unit.data[i].type_>=len(f.types)||!f.types[g.unit.data[i].type_].patrol_work||len(ord.queue)==0||ord.queue[0].type_!=components.OrderType.Patrol {
+			continue
+		}
+		if (g.unit.data[i].flags&(components.UNIT_UNDER_CONSTRUCTION|components.UNIT_DISABLED|components.UNIT_OFF_MAP))!=0 {
+			continue
+		}
+		let t = r.types[g.unit.data[i].type_]
+		let reach = game_core.stat(g, e, game_data.Stat.Sight)
+		let best: [pools.Entity] = [pools.new_entity()]
+		let best_d: [num.Num] = [num.zero()]
+		let repair: [bool] = [false]
+		map_grid.query2(g, gs.hash_, g.transform.data[tr].pos, reach, p1 => _step(g, e, r, tr, reach, ow, f, t, best, repair, best_d, p1))
+		// repairs first, then the nearest
+		if !(best[0].index!=4294967295) {
+			continue
+		}
+		let o = components.new_order()
+		o.type_ = repair[0] ? components.OrderType.Repair : components.OrderType.Gather
+		o.target_ = best[0]
+		o.point = helpers.flat(g.transform.data[pools.row(g.transform, best[0])].pos)
+		push(jobs, Job { e: e, o: components.clone_order(o) })
+	}
+	for j in jobs {
+		let q = pools.get(g.orders, j.e).queue
+		insert(q, 0, components.clone_order(j.o))
+		// the patrol goes on when the job is done
+	}
+}
+
+fn interceptors(g: game.Game, st: FieldOpsStore) {
+	let f = rules_of__field_ops(g)
+	let r = game_core.rules(g)
+	let guards: [Guard] = []
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		if g.unit.data[i].type_>=len(f.types)||f.types[g.unit.data[i].type_].intercept.radius<=num.zero()||g.owner.data[o].player==0 {
+			continue
+		}
+		if g.unit.data[i].hp<=num.zero()||(g.unit.data[i].flags&(components.UNIT_UNDER_CONSTRUCTION|components.UNIT_DISABLED))!=0 {
+			continue
+		}
+		push(guards, Guard { e: e, pos: g.transform.data[tr].pos, radius: f.types[g.unit.data[i].type_].intercept.radius, tags: f.types[g.unit.data[i].type_].intercept.tags, owner: g.owner.data[o].player, stock: f.types[g.unit.data[i].type_].stockpile.max_>0 })
+	}
+	if len(guards)==0 {
+		return
+	}
+	let hits: [pairs.Pair[pools.Entity, pools.Entity]] = []
+	// projectile, interceptor
+	for i in 0..len(g.projectile.owner) {
+		if i>=len(g.projectile.owner) { break }
+		let p = g.projectile.owner[i]
+		let pr = pools.at(g.projectile, i)
+		let tr = pools.row_at(g.transform, p.index)
+		if tr<0 { continue }
+		if pr.source_type>=len(r.types)||pr.owner==0 {
+			continue
+		}
+		let tags_ = r.types[pr.source_type].tags
+		for g_ in guards {
+			if (tags_&g_.tags)==0||!game_core.hostile(g, g_.owner, pr.owner)||helpers.dist2_d(g_.pos, g.transform.data[tr].pos)>g_.radius {
+				continue
+			}
+			if g_.stock {
+				let it = pools.row(g.field_stockpile, g_.e)
+				if it<0||g.field_stockpile.data[it].count_<=0 {
+					continue
+				}
+				g.field_stockpile.data[it].count_ -= 1
+			}
+			push(hits, pairs.Pair { a: p, b: g_.e })
+			break
+		}
+	}
+	for row in hits {
+		events.emit(g, simulation.sim_event_with(components.EV_FIELD_OP, g.owner.data[pools.row(g.owner, row.b)].player, row.b, row.a, FIELD_OP_INTERCEPTED, g.transform.data[pools.row(g.transform, row.a)].pos))
+		game.destroy_later(g, row.a)
+	}
+}
+
+// Progressive payment: pays `cost * step`, less when short (the ratio of the scarcest resource). Returns the step paid.
+fn pay_step(g: game.Game, player: int, cost: [game_data.Amount], step: num.Num) -> num.Num {
+	if step<=num.zero()||player>=sides.slots(g) {
+		return num.zero()
+	}
+	let eco = sides.of(g, g.player_economy, player)
+	let r = game_core.rules(g)
+	var ratio = num.one()
+	for c in cost {
+		if r.resources[c.res].kind==game_data.ResourceKind.Capacity||c.value_<=num.zero() {
+			continue
+		}
+		let need = c.value_*step
+		if need>num.zero()&&eco.stock[c.res]<need {
+			ratio = num.least(ratio, num.most(num.zero(), eco.stock[c.res])/need)
+		}
+	}
+	if ratio<=num.zero() {
+		return num.zero()
+	}
+	for c in cost {
+		if r.resources[c.res].kind!=game_data.ResourceKind.Capacity&&c.value_>num.zero() {
+			eco.stock[c.res] -= c.value_*step*ratio
+		}
+	}
+	return step*ratio
+}
+
+fn builder(g: game.Game, type_: int) -> bool {
+	return len(game_core.rules(g).types[type_].builds)>0
+}
+
+fn rules_of__field_ops(g: game.Game) -> FieldOpsRules {
+	let r = field_ops_rules(g)
+	return r!=none ? pairs.the(r) : no_field_ops()
+}
+
+fn bad(where: str, what: str) {
+	pairs.stop(where+": "+what)
+	return
+}
+
+fn field_ops_wind(g: game.Game) -> num.Num {
+	let st = field_ops_store(g)
+	return st!=none ? pairs.the(st).wind : num.zero()
+}
+
+fn field_ops_self_destruct_at(g: game.Game, e: pools.Entity) -> long {
+	let st = field_ops_store(g)
+	if st==none {
+		return 0
+	}
+	let sd = pools.row(g.field_self_destruct, e)
+	return sd>=0 ? g.field_self_destruct.data[sd].at : long(0)
+}
+
+fn field_ops_stockpile(g: game.Game, e: pools.Entity) -> int {
+	let f = rules_of__field_ops(g)
+	let st = field_ops_store(g)
+	if st==none {
+		return -1
+	}
+	let u = pools.row(g.unit, e)
+	if u<0||g.unit.data[u].type_>=len(f.types)||f.types[g.unit.data[u].type_].stockpile.max_<=0 {
+		return -1
+	}
+	let sp = pools.row(g.field_stockpile, e)
+	return sp>=0 ? g.field_stockpile.data[sp].count_ : 0
+}
+
+fn field_ops_run_reclaim(g: game.Game, e: pools.Entity, o: components.Order) -> bool {
+	let f = rules_of__field_ops(g)
+	if !f.enabled||!pools.alive(g.living, o.target_)||!pools.has(g.unit, o.target_) {
+		return true
+	}
+	let tu = pools.row(g.unit, o.target_)
+	if g.unit.data[tu].hp<=num.zero()||(g.unit.data[tu].flags&components.UNIT_OFF_MAP)!=0 {
+		return true
+	}
+	let r = game_core.rules(g)
+	let t = r.types[g.unit.data[pools.row(g.unit, e)].type_]
+	let tt = r.types[g.unit.data[tu].type_]
+	let mob = pools.find(g.mobile, e)
+	if game_core.contact_distance(g, e, o.target_)>num.ratio(8, 10) {
+		if mob==none {
+			return true
+		}
+		if !pairs.the(mob).moving {
+			units.move_to(g, e, g.transform.data[pools.row(g.transform, o.target_)].pos, tt.radius+t.radius+num.ratio(3, 10))
+		}
+		return false
+	}
+	if mob!=none&&pairs.the(mob).moving {
+		units.stop_moving(g, e)
+	}
+	// taking apart runs at the builder's speed over the target's build time, scaled by its health left
+	let max_hp = num.most(game_core.stat(g, o.target_, game_data.Stat.MaxHp), num.one())
+	let share = num.least(g.unit.data[tu].hp/max_hp, t.build_power*g.dt/num.most(tt.build_time, num.one()))
+	g.unit.data[tu].hp -= max_hp*share
+	let owner = g.owner.data[pools.row(g.owner, e)].player
+	for c in tt.cost {
+		if r.resources[c.res].kind!=game_data.ResourceKind.Capacity {
+			game_core.add_resource(g, owner, c.res, c.value_*share*f.reclaim_refund)
+		}
+	}
+	if g.unit.data[tu].hp<=num.zero() {
+		g.unit.data[tu].hp = num.zero()
+		g.unit.data[tu].flags = g.unit.data[tu].flags|components.UNIT_SILENT
+		return true
+	}
+	// gone: no wreck, no death blast
+	return false
+}
+
+fn field_ops_on_cast(g: game.Game, caster: pools.Entity, ability: int) {
+	let f = rules_of__field_ops(g)
+	if !f.any_stock||ability<0||ability>=8 {
+		return
+	}
+	let u = pools.row(g.unit, caster)
+	if u<0||g.unit.data[u].type_>=len(f.types) {
+		return
+	}
+	let sd = f.types[g.unit.data[u].type_].stockpile
+	if sd.max_<=0||(sd.abilities&(1<<ability&4294967295))==0 {
+		return
+	}
+	let sp = pools.row(g.field_stockpile, caster)
+	if sp>=0&&g.field_stockpile.data[sp].count_>0 {
+		g.field_stockpile.data[sp].count_ -= 1
+	}
+}
+
+fn field_ops_cast_ready(g: game.Game, caster: pools.Entity, ability: int) -> bool {
+	let f = rules_of__field_ops(g)
+	if !f.any_stock||ability<0||ability>=8 {
+		return true
+	}
+	let u = pools.row(g.unit, caster)
+	if u<0||g.unit.data[u].type_>=len(f.types) {
+		return true
+	}
+	let sd = f.types[g.unit.data[u].type_].stockpile
+	if sd.max_<=0||(sd.abilities&(1<<ability&4294967295))==0 {
+		return true
+	}
+	return field_ops_stockpile(g, caster)>0
+}
+
+fn _step_field_ops_assist_mult(g: game.Game, f: FieldOpsRules, owner: int, producer: pools.Entity, add: [num.Num], r: game_data.Rules, b: pools.Entity) {
+	let bu = pools.row(g.unit, b)
+	if bu<0||g.unit.data[bu].hp<=num.zero()||g.unit.data[bu].type_>=len(f.types)||!f.types[g.unit.data[bu].type_].assist {
+		return
+	}
+	if g.owner.data[pools.row(g.owner, b)].player!=owner||(g.unit.data[bu].flags&(components.UNIT_UNDER_CONSTRUCTION|components.UNIT_DISABLED|components.UNIT_OFF_MAP))!=0 {
+		return
+	}
+	let ord = pools.find(g.orders, b)
+	if ord==none||len(pairs.the(ord).queue)==0 {
+		return
+	}
+	let f2 = pairs.the(ord).queue[0]
+	if f2.type_!=components.OrderType.Follow||f2.param!=1||f2.target_!=producer {
+		return
+	}
+	if game_core.contact_distance(g, b, producer)>num.of(5) {
+		return
+	}
+	add[0] += r.types[g.unit.data[bu].type_].build_power
+}
+
+fn field_ops_assist_mult(g: game.Game, producer: pools.Entity) -> num.Num {
+	let f = rules_of__field_ops(g)
+	if !f.any_assist {
+		return num.one()
+	}
+	let gs = game_core.state(g)
+	let r = game_core.rules(g)
+	let pu = pools.row(g.unit, producer)
+	let pt = r.types[g.unit.data[pu].type_]
+	let owner = g.owner.data[pools.row(g.owner, producer)].player
+	let pos = g.transform.data[pools.row(g.transform, producer)].pos
+	let add: [num.Num] = [num.zero()]
+	let reach = pt.radius+num.of(6)
+	map_grid.query59(g, gs.hash_, pos, reach, p1 => _step_field_ops_assist_mult(g, f, owner, producer, add, r, p1))
+	return num.one()+add[0]/num.most(pt.build_power, num.ratio(1, 10))
+}
+
+fn field_ops_economy(g: game.Game) {
+	let f = rules_of__field_ops(g)
+	if !f.enabled {
+		return
+	}
+	let wnd = field_ops_wind(g)
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		if g.unit.data[i].type_>=len(f.types)||len(f.types[g.unit.data[i].type_].ambient)==0||g.owner.data[o].player==0||g.owner.data[o].player>=sides.slots(g) {
+			continue
+		}
+		if g.unit.data[i].hp<=num.zero()||(g.unit.data[i].flags&(components.UNIT_UNDER_CONSTRUCTION|components.UNIT_DISABLED))!=0 {
+			continue
+		}
+		for a in f.types[g.unit.data[i].type_].ambient {
+			let it = sides.of(g, g.player_economy, g.owner.data[o].player)
+			let at = a.res
+			it.income[at] += a.amount*(a.source==0 ? wnd : f.ambient.tidal)
+		}
+	}
+}
+
+fn tick_field_ops(g: game.Game) {
+	let f = rules_of__field_ops(g)
+	if !f.enabled {
+		return
+	}
+	let st = pairs.the(field_ops_store(g))
+	let now = g.tick
+	// wind: a new strength every few seconds (sim.rng, only in games with ambient wind)
+	if f.ambient.wind&&now>=st.next_wind {
+		st.wind = f.ambient.wind_min+(f.ambient.wind_max-f.ambient.wind_min)*chance.unit(g.chance)
+		let secs = f.ambient.every_min+(f.ambient.every_max-f.ambient.every_min)*chance.unit(g.chance)
+		st.next_wind = now+max(num.cut(num.times(secs, outside.simulation_tick_rate(g))), 1)
+		events.emit(g, simulation.sim_event_with(components.EV_FIELD_OP, 0, pools.nobody(), pools.nobody(), FIELD_OP_WIND|(num.cut(st.wind)<<8), vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+	}
+	// self-destruct countdowns
+	for e in pools.by_index(g.field_self_destruct) {
+		if g.field_self_destruct.data[pools.row(g.field_self_destruct, e)].at>now {
+			continue
+		}
+		let u = pools.row(g.unit, e)
+		if u>=0&&g.unit.data[u].hp>num.zero() {
+			g.unit.data[u].hp = num.zero()
+			g.unit.data[u].last_attacker = 0
+		}
+		pools.drop(g.field_self_destruct, e)
+	}
+	// stockpiles: build charges while paying for them
+	if f.any_stock {
+		let r = game_core.rules(g)
+		let fresh: [pools.Entity] = []
+		for i in 0..len(g.unit.owner) {
+			if i>=len(g.unit.owner) { break }
+			let e = g.unit.owner[i]
+			let o = pools.row_at(g.owner, e.index)
+			if o<0 { continue }
+			if g.unit.data[i].type_>=len(f.types) {
+				continue
+			}
+			let sd = f.types[g.unit.data[i].type_].stockpile
+			if sd.max_<=0||g.owner.data[o].player==0||g.unit.data[i].hp<=num.zero()||(g.unit.data[i].flags&(components.UNIT_UNDER_CONSTRUCTION|components.UNIT_DISABLED))!=0 {
+				continue
+			}
+			let it = pools.row(g.field_stockpile, e)
+			if it<0 {
+				push(fresh, e)
+				continue
+			}
+			if g.field_stockpile.data[it].count_>=sd.max_ {
+				continue
+			}
+			let mult = sides.of(g, g.player_economy, g.owner.data[o].player).production_mult
+			var step = num.least(num.one()-g.field_stockpile.data[it].progress, g.dt*mult/sd.time)
+			step = len(sd.cost)==0 ? step : pay_step(g, g.owner.data[o].player, sd.cost, step)
+			g.field_stockpile.data[it].progress += step
+			if g.field_stockpile.data[it].progress>=num.one() {
+				g.field_stockpile.data[it].progress = num.zero()
+				g.field_stockpile.data[it].count_ += 1
+				events.emit(g, simulation.sim_event_with(components.EV_FIELD_OP, g.owner.data[o].player, e, pools.nobody(), FIELD_OP_STOCKPILED|(g.field_stockpile.data[it].count_<<8), g.transform.data[pools.row(g.transform, e)].pos))
+			}
+		}
+		for f2 in fresh {
+			pools.put(g.field_stockpile, f2, new_field_stockpile())
+		}
+	}
+	if f.any_intercept {
+		interceptors(g, st)
+	}
+	if f.any_patrol&&now%8==0 {
+		patrol_work(g)
+	}
+	if f.any_run {
+		attack_runs(g, st)
+	}
+	if f.any_pad {
+		pads(g)
+	}
+}
+
+fn field_ops_command(g: game.Game, cmd: command.Command) -> bool {
+	let f = rules_of__field_ops(g)
+	if cmd.type_!=components.CMD_REPAIR&&cmd.type_!=components.CMD_RECLAIM&&cmd.type_!=components.CMD_SELF_DESTRUCT {
+		return false
+	}
+	if !f.enabled {
+		return true
+	}
+	let r = game_core.rules(g)
+	let queue = (cmd.flags&command.CMD_QUEUE)!=0
+	for e in cmd.units {
+		let o = pools.row(g.owner, e)
+		let u = pools.row(g.unit, e)
+		if o<0||u<0||g.owner.data[o].player!=cmd.player||g.unit.data[u].hp<=num.zero()||(g.unit.data[u].flags&(components.UNIT_OFF_MAP|components.UNIT_POSSESSED))!=0 {
+			continue
+		}
+		let t = r.types[g.unit.data[u].type_]
+		if cmd.type_==components.CMD_SELF_DESTRUCT {
+			if !f.self_destruct_on||(g.unit.data[u].flags&components.UNIT_UNDER_CONSTRUCTION)!=0 {
+				continue
+			}
+			if pools.has(g.field_self_destruct, e) {
+				pools.drop(g.field_self_destruct, e)
+				events.emit(g, simulation.sim_event_with(components.EV_FIELD_OP, cmd.player, e, pools.nobody(), FIELD_OP_DISARMED, g.transform.data[pools.row(g.transform, e)].pos))
+				continue
+			}
+			let ticks = max(num.cut(num.times(f.self_destruct_time, outside.simulation_tick_rate(g))), 1)
+			pools.put(g.field_self_destruct, e, FieldSelfDestruct { at: g.tick+ticks })
+			events.emit(g, simulation.sim_event_with(components.EV_FIELD_OP, cmd.player, e, pools.nobody(), FIELD_OP_ARMED|(ticks<<8), g.transform.data[pools.row(g.transform, e)].pos))
+			continue
+		}
+		if !pools.alive(g.living, cmd.target_)||cmd.target_==e||!pools.has(g.unit, cmd.target_)||!pools.has(g.orders, e)||!builder(g, g.unit.data[u].type_) {
+			continue
+		}
+		let tu = pools.row(g.unit, cmd.target_)
+		let tt = r.types[g.unit.data[tu].type_]
+		let towner = g.owner.data[pools.row(g.owner, cmd.target_)].player
+		let ord = components.new_order()
+		ord.target_ = cmd.target_
+		ord.point = helpers.flat(g.transform.data[pools.row(g.transform, cmd.target_)].pos)
+		if cmd.type_==components.CMD_REPAIR {
+			if towner==0||game_core.hostile(g, cmd.player, towner)||pools.has(g.construction, cmd.target_) {
+				continue
+			}
+			if !tt.structure&&!f.repair_units {
+				continue
+			}
+			if g.unit.data[tu].hp>=game_core.stat(g, cmd.target_, game_data.Stat.MaxHp) {
+				continue
+			}
+			ord.type_ = components.OrderType.Repair
+		} else {
+			let rs = pools.row(g.resource_stock, cmd.target_)
+			if rs>=0 {
+				// a wreck / rock / tree: gather it
+				var can = false
+				for gd in t.gathers {
+					if gd.res==g.resource_stock.data[rs].res {
+						can = true
+					}
+				}
+				if !can {
+					continue
+				}
+				ord.type_ = components.OrderType.Gather
+			} else {
+				if !f.reclaim_units||tt.invulnerable||towner==0||len(tt.cost)==0 {
+					continue
+				}
+				ord.type_ = components.OrderType.Reclaim
+			}
+		}
+		game_core.issue(g, e, ord, queue)
+	}
+	return true
+}
+
+fn field_ops_def(g: game.Game, type_: int) -> FieldOpsTypeDef? {
+	let r = field_ops_rules(g)
+	return r!=none&&type_<len(pairs.the(r).types) ? pairs.the(r).types[type_] : none
+}
+
+fn field_ops_store(g: game.Game) -> FieldOpsStore? {
+	return field_ops_rules(g)!=none ? g.field_ops_store : none
+}
+
+fn field_ops_store2(g: game.Game) -> FieldOpsStore? {
+	return field_ops_rules(g)!=none ? g.field_ops_store : none
+}
+
+fn field_ops_rules(g: game.Game) -> FieldOpsRules? {
+	return g.field_ops_rules
+}

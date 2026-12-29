@@ -1,0 +1,101 @@
+use game/compute_profile
+
+struct ComputeCall {
+	elements: long
+	safe_point: bool
+	feeds_simulation: bool
+}
+
+struct ComputePolicy {
+	twins: [Twin]
+	calls: [Call]
+	log: [ComputeSwitch]
+	counts: [long]
+	deterministic: bool
+}
+
+struct ComputeContext {
+	profiler: compute_profile.ComputeProfiler?
+	policy: ComputePolicy?
+}
+
+struct Twin {
+	cpu: f64
+	gpu: f64
+	gpu_host: f64
+	switched: long
+	probed: long
+	elements: long
+	confirm: int
+	mode: ComputeMode
+	path: compute_profile.ComputePath
+	probe_return: compute_profile.ComputePath
+	gpu_available: bool
+	live: bool
+	probing: bool
+}
+
+struct Call {
+	path: int
+	running: int
+	elements: long
+}
+
+struct ComputeSwitch {
+	frame: u64
+	cpu_ms: f32
+	gpu_ms: f32
+	twin: int
+	from: compute_profile.ComputePath
+	to: compute_profile.ComputePath
+	reason: SwitchReason
+}
+
+enum ComputeMode { Auto, Cpu, Gpu }
+
+fn ordinal_compute_mode(x: ComputeMode) -> int {
+	return match x {
+		Auto => 0
+		Cpu => 1
+		Gpu => 2
+	}
+}
+
+fn compute_mode_of(n: int) -> ComputeMode {
+	if n==1 { return ComputeMode.Cpu }
+	if n==2 { return ComputeMode.Gpu }
+	return ComputeMode.Auto
+}
+
+enum SwitchReason { Mode, GpuUnavailable, GpuBound, CpuBound, Faster, Probe, ProbeDone, Thermal }
+
+fn ordinal_switch_reason(x: SwitchReason) -> int {
+	return match x {
+		Mode => 0
+		GpuUnavailable => 1
+		GpuBound => 2
+		CpuBound => 3
+		Faster => 4
+		Probe => 5
+		ProbeDone => 6
+		Thermal => 7
+	}
+}
+
+fn switch_reason_of(n: int) -> SwitchReason {
+	if n==1 { return SwitchReason.GpuUnavailable }
+	if n==2 { return SwitchReason.GpuBound }
+	if n==3 { return SwitchReason.CpuBound }
+	if n==4 { return SwitchReason.Faster }
+	if n==5 { return SwitchReason.Probe }
+	if n==6 { return SwitchReason.ProbeDone }
+	if n==7 { return SwitchReason.Thermal }
+	return SwitchReason.Mode
+}
+
+fn new_compute_context() -> ComputeContext {
+	return ComputeContext {
+		profiler: none,
+		policy: none
+	}
+}

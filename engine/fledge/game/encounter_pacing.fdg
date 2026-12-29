@@ -1,0 +1,48 @@
+const WAVE_REST_MAX_TICKS: long = 36000
+
+struct WavePacingState {
+	max_rest_ticks: long
+	rests: [WaveRestWindow]
+}
+
+struct WaveRestWindow {
+	start: long
+	until: long
+}
+
+fn wave_rest_pending_or_active(s: WavePacingState, participant: int, tick: long) -> bool {
+	let r = s.rests[participant]
+	return r.start!=0&&tick<r.until
+}
+
+// Start next tick so late director decisions do not retroactively change the
+// current wave stage. A live/pending rest cannot be shortened or extended.
+// Require at least one free tick before the next request can take effect.
+fn begin_wave_rest(s: WavePacingState, participant: int, tick: long, duration: long) -> bool {
+	if !valid_wave_pacing(s)||participant==0||participant==255||duration==0||duration>s.max_rest_ticks||wave_rest_pending_or_active(s, participant, tick)||u64(tick)+1+u64(duration)>u64(4294967295) {
+		return false
+	}
+	s.rests[participant] = WaveRestWindow { start: tick+1, until: tick+1+duration }
+	return true
+}
+
+fn valid_wave_pacing(s: WavePacingState) -> bool {
+	if s.max_rest_ticks==0||s.max_rest_ticks>WAVE_REST_MAX_TICKS {
+		return false
+	}
+	for i in 0..len(s.rests) {
+		let r = s.rests[i]
+		if r.start==0&&r.until==0 {
+			continue
+		}
+		if i==0||i==255||r.start==0||r.until<=r.start||(r.until-r.start&4294967295)>s.max_rest_ticks {
+			return false
+		}
+	}
+	return true
+}
+
+fn wave_rest_active(s: WavePacingState, participant: int, tick: long) -> bool {
+	let r = s.rests[participant]
+	return r.start!=0&&tick>=r.start&&tick<r.until
+}

@@ -1,0 +1,17 @@
+enum AttackPhase { Idle, Windup, Active, Recovery }
+
+fn ordinal_attack_phase(x: AttackPhase) -> int {
+	return match x {
+		Idle => 0
+		Windup => 1
+		Active => 2
+		Recovery => 3
+	}
+}
+
+fn attack_phase_of(n: int) -> AttackPhase {
+	if n==1 { return AttackPhase.Windup }
+	if n==2 { return AttackPhase.Active }
+	if n==3 { return AttackPhase.Recovery }
+	return AttackPhase.Idle
+}

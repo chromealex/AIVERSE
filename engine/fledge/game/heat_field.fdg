@@ -1,0 +1,68 @@
+struct HeatConfig {
+	size: [int]
+	cell: f32
+	seconds: f32
+	speed: f32
+	ambient: f32
+	air_exchange: f32
+	warm_ground: bool
+	drains: bool
+}
+
+struct HeatField {
+	config: HeatConfig
+	laws: [HeatLaw]
+	matter: [u8]
+	was: [u8]
+	energy: [int]
+	air_t: [int]
+	air_g: [int]
+	passes: int
+	used: long
+	still_flow: int
+	tick: long
+	version: long
+}
+
+struct HeatLaw {
+	solid_rate: int
+	liquid_rate: int
+	melts: int
+	melt_from: int
+	melt_to: int
+	boils: int
+	boil_from: int
+	boil_to: int
+	solid_flow: int
+	liquid_flow: int
+}
+
+fn new_heat_config() -> HeatConfig {
+	return HeatConfig {
+		size: [32, 16, 32],
+		cell: 0.1,
+		seconds: 0.05,
+		speed: 60.0,
+		ambient: 293.0,
+		air_exchange: 12.0,
+		warm_ground: false,
+		drains: false
+	}
+}
+
+fn new_heat_field() -> HeatField {
+	return HeatField {
+		config: new_heat_config(),
+		laws: [],
+		matter: [],
+		was: [],
+		energy: [],
+		air_t: [],
+		air_g: [],
+		passes: 1,
+		used: 0,
+		still_flow: 0,
+		tick: 0,
+		version: 1
+	}
+}

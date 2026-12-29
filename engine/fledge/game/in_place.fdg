@@ -1,0 +1,26 @@
+struct Room {
+}
+
+struct Room2 {
+}
+
+struct Room3 {
+}
+
+fn new_room() -> Room {
+	return Room {
+		
+	}
+}
+
+fn new_room2() -> Room2 {
+	return Room2 {
+		
+	}
+}
+
+fn new_room3() -> Room3 {
+	return Room3 {
+		
+	}
+}

@@ -1,0 +1,394 @@
+use game/avoidance
+use game/components
+use game/computer_player
+use game/game_data
+use game/grid_links
+use game/hero_input
+use game/map_grid
+use game/match_objectives
+use game/num
+use game/pairs
+use game/perks
+use game/pools
+use game/projectile_data
+use game/race_bot
+use game/race_course
+use game/senses
+use game/surface
+use game/traffic
+use game/vehicle_controllers
+use game/vehicle_seats
+use game/vehicle_surfaces
+use game/vehicles
+use game/xp_pickups
+
+fn clone_list_list_u8(x: [[u8]]) -> [[u8]] {
+	let out: [[u8]] = []
+	for v in x { push(out, v[..]) }
+	return out
+}
+
+fn clone_list_list_int(x: [[int]]) -> [[int]] {
+	let out: [[int]] = []
+	for v in x { push(out, v[..]) }
+	return out
+}
+
+fn clone_list_amount(x: [game_data.Amount]) -> [game_data.Amount] {
+	let out: [game_data.Amount] = []
+	for v in x { push(out, game_data.clone_amount(v)) }
+	return out
+}
+
+fn clone_list_stuck_build(x: [computer_player.StuckBuild]) -> [computer_player.StuckBuild] {
+	let out: [computer_player.StuckBuild] = []
+	for v in x { push(out, computer_player.clone_stuck_build(v)) }
+	return out
+}
+
+fn clone_list_pair_entity_long(x: [pairs.Pair[pools.Entity, long]]) -> [pairs.Pair[pools.Entity, long]] {
+	let out: [pairs.Pair[pools.Entity, long]] = []
+	for v in x { push(out, clone_pair_entity_long(v)) }
+	return out
+}
+
+fn clone_list_perk_event(x: [perks.PerkEvent]) -> [perks.PerkEvent] {
+	let out: [perks.PerkEvent] = []
+	for v in x { push(out, perks.clone_perk_event(v)) }
+	return out
+}
+
+fn clone_list_xp_orb(x: [xp_pickups.XpOrb]) -> [xp_pickups.XpOrb] {
+	let out: [xp_pickups.XpOrb] = []
+	for v in x { push(out, xp_pickups.clone_xp_orb(v)) }
+	return out
+}
+
+fn clone_pair_bool_pair_int_u64(x: pairs.Pair[bool, pairs.Pair[int, u64]]) -> pairs.Pair[bool, pairs.Pair[int, u64]] = pairs.Pair { a: x.a, b: clone_pair_int_u64(x.b) }
+
+fn clone_pair_entity_maybe_status_inst(x: pairs.Pair[pools.Entity, components.StatusInst?]) -> pairs.Pair[pools.Entity, components.StatusInst?] = pairs.Pair { a: x.a, b: x.b }
+
+fn clone_list_order(x: [components.Order]) -> [components.Order] {
+	let out: [components.Order] = []
+	for v in x { push(out, components.clone_order(v)) }
+	return out
+}
+
+fn clone_list_requirement(x: [game_data.Requirement]) -> [game_data.Requirement] {
+	let out: [game_data.Requirement] = []
+	for v in x { push(out, game_data.clone_requirement(v)) }
+	return out
+}
+
+fn clone_list_race_grid_slot(x: [race_course.RaceGridSlot]) -> [race_course.RaceGridSlot] {
+	let out: [race_course.RaceGridSlot] = []
+	for v in x { push(out, race_course.clone_race_grid_slot(v)) }
+	return out
+}
+
+fn clone_list_race_standing(x: [race_course.RaceStanding]) -> [race_course.RaceStanding] {
+	let out: [race_course.RaceStanding] = []
+	for v in x { push(out, race_course.clone_race_standing(v)) }
+	return out
+}
+
+fn clone_pair_long_int(x: pairs.Pair[long, int]) -> pairs.Pair[long, int] = pairs.Pair { a: x.a, b: x.b }
+
+fn clone_list_grid_link(x: [grid_links.GridLink]) -> [grid_links.GridLink] {
+	let out: [grid_links.GridLink] = []
+	for v in x { push(out, grid_links.clone_grid_link(v)) }
+	return out
+}
+
+fn clone_list_race_checkpoint(x: [race_course.RaceCheckpoint]) -> [race_course.RaceCheckpoint] {
+	let out: [race_course.RaceCheckpoint] = []
+	for v in x { push(out, race_course.clone_race_checkpoint(v)) }
+	return out
+}
+
+fn clone_map_long_racer_progress(x: {long: match_objectives.RacerProgress}) -> {long: match_objectives.RacerProgress} {
+	let out: {long: match_objectives.RacerProgress} = {}
+	for k in keys(x) { out[k] = match_objectives.clone_racer_progress(x[k]) }
+	return out
+}
+
+fn clone_list_projectile_modifier(x: [projectile_data.ProjectileModifier]) -> [projectile_data.ProjectileModifier] {
+	let out: [projectile_data.ProjectileModifier] = []
+	for v in x { push(out, projectile_data.clone_projectile_modifier(v)) }
+	return out
+}
+
+fn clone_list_pair_entity_int(x: [pairs.Pair[pools.Entity, int]]) -> [pairs.Pair[pools.Entity, int]] {
+	let out: [pairs.Pair[pools.Entity, int]] = []
+	for v in x { push(out, clone_pair_entity_int(v)) }
+	return out
+}
+
+fn clone_list_pair_int_long(x: [pairs.Pair[int, long]]) -> [pairs.Pair[int, long]] {
+	let out: [pairs.Pair[int, long]] = []
+	for v in x { push(out, clone_pair_int_long(v)) }
+	return out
+}
+
+fn clone_list_prod_item(x: [components.ProdItem]) -> [components.ProdItem] {
+	let out: [components.ProdItem] = []
+	for v in x { push(out, components.clone_prod_item(v)) }
+	return out
+}
+
+fn clone_list_pair_int_int(x: [pairs.Pair[int, int]]) -> [pairs.Pair[int, int]] {
+	let out: [pairs.Pair[int, int]] = []
+	for v in x { push(out, clone_pair_int_int(v)) }
+	return out
+}
+
+fn clone_list_traffic_waypoint(x: [traffic.TrafficWaypoint]) -> [traffic.TrafficWaypoint] {
+	let out: [traffic.TrafficWaypoint] = []
+	for v in x { push(out, traffic.clone_traffic_waypoint(v)) }
+	return out
+}
+
+fn clone_list_search_point(x: [senses.SearchPoint]) -> [senses.SearchPoint] {
+	let out: [senses.SearchPoint] = []
+	for v in x { push(out, senses.clone_search_point(v)) }
+	return out
+}
+
+fn clone_list_body_def(x: [surface.BodyDef]) -> [surface.BodyDef] {
+	let out: [surface.BodyDef] = []
+	for v in x { push(out, surface.clone_body_def(v)) }
+	return out
+}
+
+fn clone_map_long_race_bot_state(x: {long: race_bot.RaceBotState}) -> {long: race_bot.RaceBotState} {
+	let out: {long: race_bot.RaceBotState} = {}
+	for k in keys(x) { out[k] = race_bot.clone_race_bot_state(x[k]) }
+	return out
+}
+
+fn before_pair_int_int(a, b: pairs.Pair[int, int]) -> bool = a.a<b.a||a.a==b.a&&a.b<b.b
+
+fn before_pair_bool_pair_int_u64(a, b: pairs.Pair[bool, pairs.Pair[int, u64]]) -> bool = !a.a&&b.a||a.a==b.a&&before_pair_int_u64(a.b, b.b)
+
+fn before_pair_long_int(a, b: pairs.Pair[long, int]) -> bool = a.a<b.a||a.a==b.a&&a.b<b.b
+
+fn before_pair_long_long(a, b: pairs.Pair[long, long]) -> bool = a.a<b.a||a.a==b.a&&a.b<b.b
+
+// Whether both are one object: what is written to one is in the other.
+fn one_traffic_piece(a, b: traffic.TrafficPiece?) -> bool {
+	if let x = a {
+		if let y = b {
+			let was = x.along0
+			if y.along0!=was { return false }
+			x.along0 = was==0 ? 1 : 0
+			let one = y.along0!=was
+			x.along0 = was
+			return one
+		}
+		return false
+	}
+	return b==none
+}
+
+// Whether both are one object: what is written to one is in the other.
+fn one_traffic_citizen(a, b: traffic.TrafficCitizen?) -> bool {
+	if let x = a {
+		if let y = b {
+			let was = x.type_
+			if y.type_!=was { return false }
+			x.type_ = was==0 ? 1 : 0
+			let one = y.type_!=was
+			x.type_ = was
+			return one
+		}
+		return false
+	}
+	return b==none
+}
+
+// Whether both are one object: what is written to one is in the other.
+fn one_traffic_bus_stop(a, b: traffic.TrafficBusStop?) -> bool {
+	if let x = a {
+		if let y = b {
+			let was = x.piece
+			if y.piece!=was { return false }
+			x.piece = was==0 ? 1 : 0
+			let one = y.piece!=was
+			x.piece = was
+			return one
+		}
+		return false
+	}
+	return b==none
+}
+
+// Whether both are one object: what is written to one is in the other.
+fn one_agent(a, b: avoidance.Agent?) -> bool {
+	if let x = a {
+		if let y = b {
+			let was = x.r
+			if y.r!=was { return false }
+			x.r = was==num.zero() ? num.one() : num.zero()
+			let one = y.r!=was
+			x.r = was
+			return one
+		}
+		return false
+	}
+	return b==none
+}
+
+// Whether both are one object: what is written to one is in the other.
+fn one_status_inst(a, b: components.StatusInst?) -> bool {
+	if let x = a {
+		if let y = b {
+			let was = x.def
+			if y.def!=was { return false }
+			x.def = was==0 ? 1 : 0
+			let one = y.def!=was
+			x.def = was
+			return one
+		}
+		return false
+	}
+	return b==none
+}
+
+// Whether both are one object: what is written to one is in the other.
+fn one_surface(a, b: surface.Surface?) -> bool {
+	if let x = a {
+		if let y = b {
+			let was = x.start_body
+			if y.start_body!=was { return false }
+			x.start_body = was==0 ? 1 : 0
+			let one = y.start_body!=was
+			x.start_body = was
+			return one
+		}
+		return false
+	}
+	return b==none
+}
+
+fn same_list_list_u8(a, b: [[u8]]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) {
+		if !(same_list_u8(a[i], b[i])) { return false }
+	}
+	return true
+}
+
+fn same_list_list_int(a, b: [[int]]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) {
+		if !(same_list_int(a[i], b[i])) { return false }
+	}
+	return true
+}
+
+fn same_list_long(a, b: [long]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) {
+		if !(a[i]==b[i]) { return false }
+	}
+	return true
+}
+
+fn same_pair_num_int(a, b: pairs.Pair[num.Num, int]) -> bool = a.a==b.a&&a.b==b.b
+
+fn same_list_u8(a, b: [u8]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) {
+		if !(a[i]==b[i]) { return false }
+	}
+	return true
+}
+
+fn same_list_i16(a, b: [i16]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) {
+		if !(a[i]==b[i]) { return false }
+	}
+	return true
+}
+
+fn same_input(a, b: hero_input.Input) -> bool = a.move_angle==b.move_angle&&a.move_mag==b.move_mag&&a.aim_angle==b.aim_angle&&a.aim==b.aim&&a.fire==b.fire
+
+fn same_step_mask_key(a, b: map_grid.StepMaskKey) -> bool = a.epoch==b.epoch&&a.w==b.w&&a.h==b.h&&a.hf==b.hf&&a.air_solid==b.air_solid&&a.valid==b.valid&&a.topo==b.topo
+
+fn clone_pair_entity_long(x: pairs.Pair[pools.Entity, long]) -> pairs.Pair[pools.Entity, long] = pairs.Pair { a: x.a, b: x.b }
+
+fn clone_pair_int_u64(x: pairs.Pair[int, u64]) -> pairs.Pair[int, u64] = pairs.Pair { a: x.a, b: x.b }
+
+fn clone_pair_entity_int(x: pairs.Pair[pools.Entity, int]) -> pairs.Pair[pools.Entity, int] = pairs.Pair { a: x.a, b: x.b }
+
+fn clone_pair_int_long(x: pairs.Pair[int, long]) -> pairs.Pair[int, long] = pairs.Pair { a: x.a, b: x.b }
+
+fn clone_pair_int_int(x: pairs.Pair[int, int]) -> pairs.Pair[int, int] = pairs.Pair { a: x.a, b: x.b }
+
+fn clone_map_long_race_racer_state(x: {long: race_course.RaceRacerState}) -> {long: race_course.RaceRacerState} {
+	let out: {long: race_course.RaceRacerState} = {}
+	for k in keys(x) { out[k] = race_course.clone_race_racer_state(x[k]) }
+	return out
+}
+
+fn clone_list_vehicle_surface_zone(x: [vehicle_surfaces.VehicleSurfaceZone]) -> [vehicle_surfaces.VehicleSurfaceZone] {
+	let out: [vehicle_surfaces.VehicleSurfaceZone] = []
+	for v in x { push(out, vehicle_surfaces.clone_vehicle_surface_zone(v)) }
+	return out
+}
+
+fn before_pair_int_u64(a, b: pairs.Pair[int, u64]) -> bool = a.a<b.a||a.a==b.a&&a.b<b.b
+
+fn same_list_int(a, b: [int]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) {
+		if !(a[i]==b[i]) { return false }
+	}
+	return true
+}
+
+fn clone_list_vehicle_type(x: [vehicles.VehicleType]) -> [vehicles.VehicleType] {
+	let out: [vehicles.VehicleType] = []
+	for v in x { push(out, vehicles.clone_vehicle_type(v)) }
+	return out
+}
+
+fn clone_list_vehicle_surface_def(x: [vehicle_surfaces.VehicleSurfaceDef]) -> [vehicle_surfaces.VehicleSurfaceDef] {
+	let out: [vehicle_surfaces.VehicleSurfaceDef] = []
+	for v in x { push(out, vehicle_surfaces.clone_vehicle_surface_def(v)) }
+	return out
+}
+
+fn clone_list_vehicle_seat_def(x: [vehicle_seats.VehicleSeatDef]) -> [vehicle_seats.VehicleSeatDef] {
+	let out: [vehicle_seats.VehicleSeatDef] = []
+	for v in x { push(out, vehicle_seats.clone_vehicle_seat_def(v)) }
+	return out
+}
+
+fn clone_list_vehicle_curve_point(x: [vehicle_controllers.VehicleCurvePoint]) -> [vehicle_controllers.VehicleCurvePoint] {
+	let out: [vehicle_controllers.VehicleCurvePoint] = []
+	for v in x { push(out, vehicle_controllers.clone_vehicle_curve_point(v)) }
+	return out
+}
+
+fn clone_list_vehicle_wheel_def(x: [vehicle_controllers.VehicleWheelDef]) -> [vehicle_controllers.VehicleWheelDef] {
+	let out: [vehicle_controllers.VehicleWheelDef] = []
+	for v in x { push(out, vehicle_controllers.clone_vehicle_wheel_def(v)) }
+	return out
+}
+
+// Whether both are one object: what is pushed to one is in the other.
+fn one_sphere_tables(a, b: surface.SphereTables?) -> bool {
+	if let x = a {
+		if let y = b {
+			let n = len(y.nb)
+			push(x.nb, 0)
+			let one = len(y.nb)!=n
+			pop(x.nb)
+			return one
+		}
+		return false
+	}
+	return b==none
+}

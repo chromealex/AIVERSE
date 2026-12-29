@@ -1,0 +1,4 @@
+use game/num
+
+fn combat_size_limit() -> num.Num = num.of(1000)
+fn combat_coord_limit() -> num.Num = num.of(100000)

@@ -1,0 +1,29 @@
+use game/heat_field
+use game/num
+use game/vec
+
+struct HeatVolume {
+	field: heat_field.HeatField
+	origin: vec.V3
+	climate: bool
+	walls: bool
+	stopped: [u8]
+	seen: long
+	melted: u64
+	frozen: u64
+	boiled: u64
+}
+
+fn new_heat_volume() -> HeatVolume {
+	return HeatVolume {
+		field: heat_field.new_heat_field(),
+		origin: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		climate: false,
+		walls: false,
+		stopped: [],
+		seen: 0,
+		melted: 0,
+		frozen: 0,
+		boiled: 0
+	}
+}

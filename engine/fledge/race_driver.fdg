@@ -37,15 +37,15 @@ const MOST_POINTS = 4096
 const MOST_OTHERS = 256
 const FAR = 100000
 
-fn _from[T: real.Real](v: T, most: long) -> bool = !(v<real.whole(v, 0))&&!(real.whole(v, most)<v)
-fn _above[T: real.Real](v: T, most: long) -> bool = real.whole(v, 0)<v&&!(real.whole(v, most)<v)
+fn _from[T: real.Real](v: T, most: long) -> bool = real.in_range(v, real.whole(v, 0), real.whole(v, most))
+fn _above[T: real.Real](v: T, most: long) -> bool = real.whole(v, 0)<v&&real.at_most(v, real.whole(v, most))
 
 fn sound[T: real.Real](c: [T], skill, band: long) -> bool {
 	let speed = _from(c[C_AHEAD], 1000)&&_from(c[C_AHEAD_TIME], 10)&&_above(c[C_SPEED], 1000)&&_above(c[C_BEND], 1000)&&_above(c[C_BRAKE], 1000)&&_from(c[C_HORIZON], 10000)&&_from(c[C_MARGIN], 100)
 	let zero = real.whole(c[0], 0)
 	let steer = _from(c[C_STEER], 100)&&zero<c[C_MOST_STEER]&&!(real.ratio(zero, 1, 4)<c[C_MOST_STEER])
 	let others = _from(c[C_ASIDE], 100)&&_from(c[C_LANE_STEP], 10)&&_from(c[C_PASS], 1000)&&_from(c[C_LANE], 100)&&_from(c[C_LONG], 100)&&_from(c[C_WIDE], 100)&&_from(c[C_FOLLOW], 1000)
-	let slide = !(c[C_SLIDE]<zero)&&!(real.ratio(zero, 1, 2)<c[C_SLIDE])&&_from(c[C_SLIDE_SPEED], 1000)
+	let slide = real.in_range(c[C_SLIDE], zero, real.ratio(zero, 1, 2))&&_from(c[C_SLIDE_SPEED], 1000)
 	return speed&&steer&&others&&slide&&skill>=100&&skill<=2000&&band>=0&&band<=500
 }
 
@@ -57,7 +57,7 @@ fn sound_line[T: real.Real](l: Line[T]) -> bool {
 fn _placed[T: real.Real](n: [T], at: int, most: long) -> bool {
 	let high = real.whole(n[at], most)
 	let low = real.whole(n[at], -most)
-	for i in at..at+3 { if n[i]<low||high<n[i] { return false } }
+	for i in at..at+3 { if !real.in_range(n[i], low, high) { return false } }
 	return true
 }
 
@@ -168,7 +168,7 @@ const S_BEGUN = 2
 // Gives 1, 3 with the handbrake, 0 if something is not sound.
 fn drive[T: real.Real](c: [T], skill, band: long, l: Line[T], s: [long], y: [T], car: [T], place_, racers: long, ids: [long], others, out: [T]) -> int {
 	let zero = real.whole(y[0], 0)
-	if !sound(c, skill, band)||!sound_line(l)||!_from(real.size(y[0]), 100)||real.whole(zero, 100)<real.size(y[1])||s[S_PASSES]<0||len(ids)/OTHER>MOST_OTHERS { return 0 }
+	if !sound(c, skill, band)||!sound_line(l)||!_from(real.size(y[0]), 100)||!real.at_most(real.size(y[1]), real.whole(zero, 100))||s[S_PASSES]<0||len(ids)/OTHER>MOST_OTHERS { return 0 }
 	if racers<1||place_<1||place_>racers||!_placed(car, 0, FAR)||!_placed(car, 3, 1000) { return 0 }
 	let one = real.whole(zero, 1)
 	let n = len(l.far)
