@@ -249,6 +249,7 @@ The code is in Fledge and gives what the C++ gives (the digests in the tests of 
 - `engine/render/StrataSpatialBatchCalibration.h`: `strata_trials.fdg`
 - `engine/render/StrataMetalIcbArguments.h`: `strata_icb.fdg`
 - `engine/render/StrataMetalIcbProbe.h`: `strata_icb.fdg`
+- `engine/render/StrataGpuCasterFrontier.h`: `strata_casters.fdg`
 - `engine/render/GlobalGeometryPool.h`: `geometry_pool.fdg`
 - `engine/render/GlobalGeometryPool.cpp`: `geometry_pool.fdg`
 - `engine/render/GeometryPoolEligibility.h`: `geometry_pool.fdg`
