@@ -1,23 +1,15 @@
 #include "ActorModule.h"
+#include "ActorMap.h"
+#include "engine/fledge/Packet.h"
 #include "engine/mechanics/world/RegionResidencyConfig.h"
 #include "engine/mechanics/LocomotionMap.h"
 #include <algorithm>
 #include <set>
 #include "engine/core/FixedMath.h"
-#include "engine/mechanics/world/OrientedBox.h"
 #include <stdexcept>
 
 namespace nemi::actor {
 namespace {
-int64_t integer(const Json& j,const char* key,int64_t fallback,int64_t lo,int64_t hi) {
-    if(j.has(key)&&(!j[key].isNumber()||q16(j[key].fx())%kQ16One))throw JsonError(std::string("actor.")+key+": expected integer");
-    auto v=j.getInt(key,fallback);if(v<lo||v>hi)throw JsonError(std::string("actor.")+key+": outside supported range");return v;
-}
-Vec3 vector(const Json& j) {
-    if(!j.isArray()||j.size()!=3)throw JsonError("actor: expected three coordinates");
-    Vec3 v;Real* p[]={&v.x,&v.y,&v.z};
-    for(int i=0;i<3;++i){if(!j[size_t(i)].isNumber())throw JsonError("actor: non-numeric coordinate");*p[i]=j[size_t(i)].fx();if(fxAbs(*p[i])>100000_fx)throw JsonError("actor: coordinate exceeds 100 km");}return v;
-}
 void lastStandingIo(Archive& a,LastStandingRun& r) {
     using lib::mechanics::io;
     a(r.enabled);if(!r.enabled)return;
@@ -187,36 +179,33 @@ void ActorHost::setup(Simulation& sim,const Json& rules,const Json& map) {
         if(it==shared->damageTypes.end())throw JsonError("actor.weapon.damageType: unknown damage type '"+name+"'");
         gridDamageTypes_[i]=uint16_t(it-shared->damageTypes.begin());
     }
-    const auto& boxes=map["colliders"];
-    if(!boxes.isArray()||boxes.size()>100000)throw JsonError("actor.colliders: expected at most 100000 boxes");
-    uint32_t rotated=kRotatedColliderBase;
-    for(const auto& b:boxes.items()) {
-        if(b.has("yaw")){   // rotated box: {"id","center","half","yaw" (turns)} -> 12 exact triangles
-            auto id=integer(b,"id",0,1,kBuildingColliderBase-1);(void)id;
-            if(!b["yaw"].isNumber())throw JsonError("actor.collider.yaw: expected turns");
-            auto half=vector(b["half"]);if(half.x<=Real{}||half.y<=Real{}||half.z<=Real{}||half.x>2048_fx||half.z>2048_fx)throw JsonError("actor.collider.half: expected positive half sizes up to 2048");
-            for(const auto& t:world::orientedBoxTriangles(vector(b["center"]),half,b["yaw"].fx()))
-                if(!collision_.addTriangle(rotated++,t))throw JsonError("actor.collider: invalid rotated box");
-            continue;
+    MapNumbers numbers;
+    readMap(fledge::detail::pick<Real>(nemi_fdg_match_walls,nemi_fdg_match_walls_float),fledge::RulesDoc(map["colliders"]),numbers,[&](MapAsk what,int64_t a,int64_t)->bool {
+        switch(what) {
+        case MapAsk::Known: return collision_.colliders().contains(uint32_t(a));
+        case MapAsk::Box: return collision_.add({uint32_t(a),{numbers.at(0),numbers.at(3)}});
+        default: return collision_.addTriangle(uint32_t(a),{numbers.at(0),numbers.at(3),numbers.at(6)});
         }
-        auto id=integer(b,"id",0,1,UINT32_MAX);
-        if(shared&&isGridCollider(uint32_t(id)))throw JsonError("actor.collider.id: "+std::to_string(id)+" belongs to the buildings of a shared match");
-        if(collision_.colliders().contains(uint32_t(id))||!collision_.add({uint32_t(id),{vector(b["min"]),vector(b["max"])}}))throw JsonError("actor.collider: invalid or duplicate box");
-    }
+    },shared!=nullptr);
     locomotionMap_=config_.locomotion ? world::LocomotionMap::read(map,collision_) : nullptr;
     auto buildingLoot=buildMapBuildings(map);
-    const auto& spawns=map["spawns"];
-    if(!spawns.isArray()||spawns.size()<sim.players().size())throw JsonError("actor.spawns: one spawn per player required");
+    {
+        const size_t count=sim.players().size();
+        std::vector<int32_t> teams;for(const auto& p:sim.players())teams.push_back(p.team);
+        std::vector<Real> places(3*count);std::vector<uint8_t> bots(count);
+        using namespace fledge::detail;
+        readMap(pick<Real>(nemi_fdg_match_starts,nemi_fdg_match_starts_float),fledge::RulesDoc({&map["spawns"],&map["players"]}),numbers,
+            [&](MapAsk,int64_t,int64_t){return collision_.blocked({numbers.at(0),numbers.at(3)});},
+            items(std::span<const int32_t>(teams)),value(config_.motor.radius),value(config_.motor.height),value(config_.worldLimit),items(std::span(places)),items(std::span(bots)));
+        for(size_t i=0;i<count;++i) {
+            spawns_.push_back({places[3*i],places[3*i+1],places[3*i+2]});
+            bots_.push_back(bots[i]!=0);
+        }
+    }
     std::vector<CharacterSnapshot> characters;
-    for(size_t i=0;i<sim.players().size();++i) {
-        CharacterSnapshot a;a.slot=uint8_t(i+1);a.team=sim.players()[i].team;
-        if(a.team==0)throw JsonError("actor.player.team: must be positive");
-        a.pos=vector(spawns[i]);
-        if(fxAbs(a.pos.x)>config_.worldLimit||fxAbs(a.pos.y)>config_.worldLimit||fxAbs(a.pos.z)>config_.worldLimit)throw JsonError("actor.spawn: outside world limit");
-        equipInitial(a);
-        auto b=actorBounds(a,config_.motor);b.min.y+=Real::fromRatio(1,1000);
-        if(collision_.blocked(b))throw JsonError("actor.spawn: intersects collision");
-        characters.push_back(a);spawns_.push_back(a.pos);bots_.push_back(map["players"][i].getBool("bot",false));
+    for(size_t i=0;i<spawns_.size();++i) {
+        CharacterSnapshot a;a.slot=uint8_t(i+1);a.team=sim.players()[i].team;a.pos=spawns_[i];
+        equipInitial(a);characters.push_back(a);
     }
     World& world=sim.world();
     world.setResource<State>();
@@ -387,71 +376,80 @@ void ActorHost::hashState(Simulation& sim,Hasher& hash) {
 // Validate the content-specific invariants before a reconstructed ECS world
 // is exposed to the authoritative host. The normal native serializer remains
 // the owner of its existing wire format.
+namespace {
+// A match as match_saved.fdg takes it, field by field in its order.
+struct SavedMatch {
+    fledge::Packed p;
+    const Config& config;
+    SavedMatch(const Config& c,size_t players,bool carried,uint32_t tick,const State& s) : config(c) {
+        p(players,c.weapons.size(),carried,tick,s.nextObject,c.worldLimit,s.round);
+        const auto& r=s.lastStanding;
+        // Standing where the rules have none, or the other way round, is no match of these rules.
+        p(r.enabled||c.lastStanding.has_value());
+        if(!r.enabled&&!c.lastStanding)return;
+        using lib::mechanics::valid;
+        bool good=r.enabled&&c.lastStanding&&valid(r.zone)&&valid(r.bombardment)&&valid(r.drops)&&valid(r.flight)&&valid(r.standings);
+        for(const auto& d:r.divers)good=good&&valid(d);
+        p(good,r.standings.players.size(),r.divers.size(),c.lastStanding&&c.lastStanding->flight.has_value(),r.lastWeapon.size(),r.lastAttacker);
+    }
+    void person(const CharacterSnapshot& a) {
+        const auto& m=a.melee;
+        p(a.slot,a.life,a.team,a.pos,a.weaponIndex,a.actionTarget,a.activeAction,a.owned,a.armor,a.health,a.money,a.bag.size());
+        for(const auto& item:a.bag)p(item.type,item.count);
+        p(a.lockTarget,m.attack,m.queued,m.started,m.queuedAt,m.lastTick,m.hitTargets);
+    }
+    void history(const State& s) {
+        p(s.history.size());
+        for(const auto& frame:s.history){p(frame.tick,frame.characters.size());for(const auto& a:frame.characters)person(a);}
+    }
+    void shot(const Projectile& v) {
+        p(v.id,v.owner,v.kind,v.weapon,v.piercedCount,v.weapon<config.weapons.size()&&projectile::valid(v.program,v.programSpeed,config.weapons[v.weapon].flight),v.pos);
+    }
+    void thing(const Loot& v) { p(v.id,v.pos); }
+    void car(const Vehicle& v,const vehicles::VehicleDrive* d,bool driverSits=true) {
+        p(v.id,v.driver,v.health,v.pos,d!=nullptr);
+        if(!d)return;
+        p(config.vehicleTypes&&config.vehicleTypes->vehicles.contains(d->type)&&vehicles::valid(*d),d->player,d->driver.valid(),driverSits,d->seats.occupants.size());
+        for(const auto& [seat,who]:d->seats.occupants)p(who);
+    }
+    bool well() const {
+        const fledge::detail::ThreadMemory memory;
+        return fledge::detail::pick<Real>(nemi_fdg_match_saved,nemi_fdg_match_saved_float)(fledge::detail::items(std::span<const int64_t>(p.n)));
+    }
+};
+}
 bool ActorHost::validatePortableWorld(const World& w,uint32_t tick)const{
     const auto* index=w.resourceConst<CharacterIndex>();
     const auto* state=w.resourceConst<State>();
     const size_t n=spawns_.size();
-    if(!index||!state||index->bySlot.size()!=n||!state->round||!state->nextObject||
-       state->lastStanding.enabled!=bool(config_.lastStanding)||state->history.size()>121)return false;
-    auto position=[&](Vec3 p){
-        return fxAbs(p.x)<=config_.worldLimit&&fxAbs(p.y)<=config_.worldLimit&&fxAbs(p.z)<=config_.worldLimit;
-    };
-    auto characterValid=[&](const CharacterSnapshot& v){
-        if(!v.slot||v.slot>n||!v.life||!v.team||!position(v.pos)||
-           v.weaponIndex>=config_.weapons.size()||v.bag.size()>24||v.actionTarget>n||
-           uint32_t(v.activeAction)>uint32_t(Action::Vault)||v.owned>15||
-           v.armor<0||v.armor>100||v.health<0||v.health>100||v.money<0||v.money>16000)return false;
-        for(const auto& item:v.bag)if(item.type<1||item.type>9||item.count<1||item.count>20)return false;
-        const auto& m=v.melee;
-        return v.lockTarget<=n&&m.attack>=0&&m.attack<=1&&m.queued>=0&&m.queued<=1&&
-            m.started<=m.lastTick&&m.queuedAt<=m.lastTick&&validMeleeTargets(m.hitTargets,n);
-    };
-    for(size_t i=0;i<n;++i){
-        const auto e=index->bySlot[i];
+    if(!index||!state||index->bySlot.size()!=n)return false;
+    if(w.countExisting<Projectile>()>kMaxProjectiles||w.countExisting<Loot>()>kMaxLoot||w.countExisting<Vehicle>()>kMaxVehicles)return false;
+    SavedMatch saved(config_,n,true,tick,*state);
+    saved.p(n);
+    for(const Entity e:index->bySlot){
         if(!w.alive(e))return false;
-        auto v=actor::snapshot(makeCharacterRef<true>(w,e));
-        if(v.slot!=i+1||!characterValid(v)||v.lastInputTick>tick)return false;
         const auto* gear=w.tryGetConst<lib::systems::GearLoadout>(e);
         const auto* loco=w.tryGetConst<LocomotionBody>(e);
         if(bool(gear)!=!config_.gear.empty()||(gear&&!lib::systems::valid(config_.gear,*gear))||
            bool(loco)!=bool(config_.locomotion)||(loco&&!valid(*loco))||
            w.has<BotMemory>(e)!=bool(botHost_))return false;
+        const auto v=actor::snapshot(makeCharacterRef<true>(w,e));
+        saved.p(v.lastInputTick);saved.person(v);
     }
-    for(const auto& frame:state->history){
-        if(frame.tick>tick||frame.characters.size()!=n)return false;
-        for(size_t i=0;i<n;++i)
-            if(frame.characters[i].slot!=i+1||!characterValid(frame.characters[i]))return false;
-    }
-    if(state->lastStanding.enabled){
-        using lib::mechanics::valid;
-        const auto& v=state->lastStanding;
-        if(!valid(v.zone)||!valid(v.bombardment)||!valid(v.drops)||!valid(v.flight)||!valid(v.standings)||
-           v.lastAttacker.size()!=n||v.lastWeapon.size()!=n||v.standings.players.size()!=n||
-           (v.divers.size()!=n&&!(v.divers.empty()&&!config_.lastStanding->flight)))return false;
-        for(const auto& d:v.divers)if(!valid(d))return false;
-        for(auto attacker:v.lastAttacker)if(attacker>n)return false;
-    }
-    if(w.countExisting<Projectile>()>kMaxProjectiles||w.countExisting<Loot>()>kMaxLoot||
-       w.countExisting<Vehicle>()>kMaxVehicles)return false;
-    bool ok=true;
-    w.eachExistingConst<Projectile>([&](Entity,const Projectile& p){
-        if(!p.id||p.id>=state->nextObject||!p.owner||p.owner>n||p.kind>4||p.piercedCount>8||
-           p.weapon>=config_.weapons.size()||!position(p.pos)||
-           !projectile::valid(p.program,p.programSpeed,config_.weapons[p.weapon].flight))ok=false;
-    });
-    w.eachExistingConst<Loot>([&](Entity,const Loot& v){
-        if(!v.id||v.id>=state->nextObject||!position(v.pos))ok=false;
-    });
+    saved.history(*state);
+    saved.p(w.countExisting<Projectile>());
+    w.eachExistingConst<Projectile>([&](Entity,const Projectile& v){saved.shot(v);});
+    saved.p(w.countExisting<Loot>());
+    w.eachExistingConst<Loot>([&](Entity,const Loot& v){saved.thing(v);});
     std::vector<Entity> typed;
+    saved.p(w.countExisting<Vehicle>());
     w.eachExistingConst<Vehicle>([&](Entity e,const Vehicle& v){
-        if(!v.id||v.id>=state->nextObject||!position(v.pos)||v.driver>n||v.health<0||v.health>500)ok=false;
-        if(const auto* d=w.tryGetConst<vehicles::VehicleDrive>(e)){
-            typed.push_back(e);
-            if(!config_.vehicleTypes||!config_.vehicleTypes->vehicles.contains(d->type)||!vehicles::valid(*d))ok=false;
-        }
+        const auto* d=w.tryGetConst<vehicles::VehicleDrive>(e);
+        if(d)typed.push_back(e);
+        saved.car(v,d);
     });
     const auto* race=w.resourceConst<vehicles::RaceState>();
-    return ok&&bool(race)==bool(race_)&&(!race||validRace(*race,typed));
+    return saved.well()&&bool(race)==bool(race_)&&(!race||validRace(*race,typed));
 }
 
 uint32_t ActorHost::minimumSaveVersion(const Simulation& sim) const {
@@ -529,44 +527,22 @@ bool ActorHost::serializeState(Simulation& sim,Archive& archive) {
     if(characters.size()!=n||bots.size()!=(botHost_?n:0)||gears.size()!=(config_.gear.empty()?0:n)||locos.size()!=(config_.locomotion?n:0))return false;
     for(const auto& l:locos)if(!valid(l))return false;
     for(const auto& g:gears)if(!lib::systems::valid(config_.gear,g))return false;
-    if(s.lastStanding.enabled!=bool(config_.lastStanding))return false;
     if(race_){
         std::vector<Entity> typed;for(const auto& c:cars)if(c.typed)typed.push_back(c.entity);
         if(!validRace(race,typed))return false;
     }
-    if(s.lastStanding.enabled){
-        using namespace lib::mechanics;const auto& r=s.lastStanding;
-        if(!valid(r.zone)||!valid(r.bombardment)||!valid(r.drops)||!valid(r.flight)||!valid(r.standings)||r.lastAttacker.size()!=n||r.lastWeapon.size()!=n||
-           (r.divers.size()!=n&&!(r.divers.empty()&&!config_.lastStanding->flight))||r.standings.players.size()!=n)return false;
-        for(const auto& d:r.divers)if(!valid(d))return false;
-        for(auto x:r.lastAttacker)if(x>n)return false;
+    SavedMatch saved(config_,n,false,0,s);
+    saved.p(n);
+    for(const auto& c:characters){saved.p(c.value.lastInputTick);saved.person(c.value);}
+    saved.history(s);
+    saved.p(shots.size());for(const auto& o:shots)saved.shot(o.value);
+    saved.p(items.size());for(const auto& o:items)saved.thing(o.value);
+    saved.p(cars.size());
+    for(const auto& o:cars){
+        const auto& d=o.drive;
+        saved.car(o.value,o.typed?&d:nullptr,o.typed&&d.player>=1&&d.player<=n&&d.driver==characters[d.player-1].entity);
     }
-    auto validCharacter=[&](const CharacterSnapshot& actor){
-        if(actor.weaponIndex>=config_.weapons.size()||actor.slot==0||actor.slot>n||actor.bag.size()>24||actor.actionTarget>n||uint32_t(actor.activeAction)>uint32_t(Action::Vault)||actor.owned>15||actor.armor<0||actor.armor>100||actor.health<0||actor.health>100||actor.money<0||actor.money>16000)return false;
-        for(auto item:actor.bag)if(item.type<1||item.type>9||item.count<1||item.count>20)return false;
-        const auto& m=actor.melee;
-        if(actor.lockTarget>n||m.attack<0||m.attack>1||m.queued<0||m.queued>1||m.started>m.lastTick||m.queuedAt>m.lastTick||!validMeleeTargets(m.hitTargets,n))return false;
-        return true;
-    };
-    for(size_t i=0;i<characters.size();++i)if(characters[i].value.slot!=i+1||!validCharacter(characters[i].value))return false;
-    for(const auto& frame:s.history)for(const auto& actor:frame.characters)if(!validCharacter(actor))return false;
-    uint32_t previous=0;
-    for(const auto& item:shots){const auto& p=item.value;
-        if(p.id<=previous||p.id>=s.nextObject||p.kind>4||!p.owner||p.owner>n||p.weapon>=config_.weapons.size()||p.piercedCount>8)return false;
-        if(!projectile::valid(p.program,p.programSpeed,config_.weapons[p.weapon].flight))return false;
-        previous=p.id;}
-    previous=0;
-    for(const auto& item:items){if(item.value.id<=previous||item.value.id>=s.nextObject)return false;previous=item.value.id;}
-    previous=0;
-    for(const auto& item:cars){const auto& v=item.value;
-        if(v.id<=previous||v.id>=s.nextObject||v.driver>n||v.health<0||v.health>500)return false;
-        previous=v.id;
-        if(!item.typed)continue;
-        const auto& r=item.drive;
-        if(!config_.vehicleTypes||!config_.vehicleTypes->vehicles.contains(r.type)||!vehicles::valid(r))return false;
-        if(r.player>n||(r.driver.valid()&&(!r.player||r.driver!=characters[r.player-1].entity)))return false;
-        for(auto [seat,actor]:r.seats.occupants){(void)seat;if(actor<1||actor>int64_t(n))return false;}
-    }
+    if(!saved.well())return false;
     // Entity handles: alive in the (restored) allocator and distinct.
     std::vector<Entity> handles;
     for(const auto& c:characters)handles.push_back(c.entity);

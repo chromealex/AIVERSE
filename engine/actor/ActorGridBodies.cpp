@@ -77,16 +77,6 @@ void ActorHost::separateFromUnits(const Simulation& sim,CharacterRef a) {
     forEachGridBody(sim,[&](Entity,const GridBody& body){separateFromBody(a.pos,body,height,config_.motor,collision_,config_.worldLimit);});
 }
 
-bool ActorHost::validMeleeTargets(const std::vector<int64_t>& targets,size_t characters) {
-    if(targets.size()>4096)return false;
-    for(size_t i=0;i<targets.size();++i) {
-        const int64_t key=targets[i];
-        const bool character=key>=1&&key<=int64_t(characters),grid=key>=kGridMeleeBase&&key<kGridMeleeBase*2;
-        if((!character&&!grid)||(i&&targets[i-1]>=key))return false;
-    }
-    return true;
-}
-
 // ---------------------------------------------------------------- what the grid asks (SystemRegistration)
 std::vector<HostCharacter> ActorHost::gridCharacters(const Simulation& sim) const {
     std::vector<HostCharacter> out;

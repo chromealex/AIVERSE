@@ -24,4 +24,22 @@ std::vector<uint32_t> sphereChords(std::span<const SpherePoint> centres, std::sp
     return out;
 }
 
+int sphereCellUnder(const Geodesic& s, const std::array<int64_t, 3>& d) {
+    const SmallMemory memory;
+    return nemi_fdg_sphere_cell(items(std::span(s.centres)), detail::view(s.first), detail::view(s.next), items(std::span(s.faceCentres)), detail::view(s.faceStarts),
+                                d[0], d[1], d[2]);
+}
+
+std::vector<int64_t> sphereQuadAreas(std::span<const SpherePoint> corners) {
+    const ThreadMemory memory;
+    return copiedAs<int64_t>(nemi_fdg_sphere_quads(items(corners)));
+}
+
 } // namespace nemi::fledge
+
+namespace nemi::spatial {
+int64_t sphereCentreChord(const std::array<int32_t, 3>& a, const std::array<int32_t, 3>& b);
+int64_t sphereCentreChord(const std::array<int32_t, 3>& a, const std::array<int32_t, 3>& b) {
+    return nemi_fdg_sphere_chord(fledge::detail::value(a), fledge::detail::value(b));
+}
+} // namespace nemi::spatial
