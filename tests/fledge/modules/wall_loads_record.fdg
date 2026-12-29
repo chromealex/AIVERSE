@@ -1,0 +1,114 @@
+use cell_loads as loads
+use game/actor_rules
+use game/num
+use game/vec
+use game/wall_loads
+use space
+use world_solids
+
+fn _add(s: [u64], v: long) { s[0] = unchecked((s[0]^u64(v))*1099511628211) }
+fn _bit(on: bool) -> str = on ? "1" : "0"
+fn _v(w: [str], k: int) -> vec.V3 = vec.V3 { x: num.from_steps(long(w[k])), y: num.from_steps(long(w[k+1])), z: num.from_steps(long(w[k+2])) }
+fn _place(w: [str], k: int) -> loads.Place = loads.Place { x: int(w[k]), y: int(w[k+1]), z: int(w[k+2]) }
+fn _told(c: loads.Count) -> str = $"{c.wanted} {c.resident} {c.bytes} {c.pending} {c.blocked} {c.failed} {c.loads} {c.unloads}"
+fn _name(p: loads.Place) -> str = $"{p.x},{p.y},{p.z}"
+
+fn _now(w: wall_loads.Walls, ok, there: bool, why: str) -> str {
+	let sum = [u64(1469598103934665603)]
+	let ids = keys(w.solids.near.row)
+	sort(ids)
+	for id in ids {
+		_add(sum, id)
+		let r = world_solids.row(w.solids, id)
+		for x in w.solids.sides[6*r..6*r+6] { _add(sum, num.steps(x)) }
+	}
+	let l = w.loads
+	return "A "+_bit(ok)+" "+_bit(there)+$" {w.revision} {atomic_get(w.broken)} "+_told(l.now)+$" {len(l.out)} {len(l.active)} {l.bytes} {l.thrown} {sum[0]};{l.wrong};{why}"
+}
+
+fn _walls(lines: [str], from: int) -> int! {
+	let head = split(lines[from], " ")
+	var i = from+2
+	let files: {str: str} = {}
+	while starts_with(lines[i], "N ") {
+		let name = split(lines[i], " ")[1]
+		files[name] = lines[i][3+len(name)..]
+		i += 1
+	}
+	let solids = world_solids.solids(32, num.zero())
+	let one = num.one()
+	world_solids.put(solids, long(split(lines[i], " ")[1]), world_solids.Sides { low: world_solids.point(num.zero(), num.zero(), num.zero()), high: world_solids.point(one, one, one) }, 1)
+	let read: fn(str) -> str! = f => has(files, f) ? files[f] : fail("no file")
+	let opened = wall_loads.open(actor_rules.book(lines[from+1])?, read, false, solids, [1], int(head[1]), int(head[2]))
+	i += 1
+	if let w = opened {
+		if lines[i]!="X " { fail(lines[i]+" expected") }
+		i += 1
+		while i<len(lines)&&starts_with(lines[i], "R ") {
+			let r = split(lines[i], " ")
+			let a: [wall_loads.Reach] = []
+			let b: [wall_loads.Reach] = []
+			for k in 0..(len(r)-2)/6 { push(k<int(r[1]) ? a : b, wall_loads.Reach { low: _v(r, 2+6*k), high: _v(r, 5+6*k) }) }
+			let why = wall_loads.too_much(w, a)
+			let ok = wall_loads.bring(w, a, b)
+			let now = _now(w, ok, wall_loads.covers(w, a[0].low, a[0].high), why)
+			if now!=lines[i+1] { fail($"line {i+2}:\n{lines[i+1]}\n{now}") }
+			i += 2
+		}
+		wall_loads.close_walls(w)
+		if len(keys(solids.near.row))!=1 { fail("solids are left") }
+	} else e {
+		if lines[i]!="X "+e { fail(lines[i]+" expected, not "+e) }
+		i += 1
+	}
+	return i
+}
+
+fn _make(at: loads.Place, bad: int) -> int! {
+	if (at.x*7+at.y*3+at.z*11+1000)%13==bad { fail($"bad {at.x}") }
+	return at.x*100+at.z
+}
+
+fn _publish(at: loads.Place, p, q: int, log: [str]) -> ! {
+	push(log, "+"+_name(at)+$"={p}")
+	if (at.x+at.z+100)%8==q { fail(at.x%2!=0 ? "no" : "chunk publication failed") }
+}
+
+fn _loads(lines: [str], from: int) -> int! {
+	let h = split(lines[from], " ")
+	let bad = [13]
+	let begin: fn(loads.Place) -> fn() -> int! = at => () => _make(at, bad[0])
+	let l = loads.loads(loads.Room { bytes: long(h[1]), pieces: int(h[2]), again: long(h[3]) }, long(h[4]), int(h[5]), false, begin)
+	var i = from+1
+	while i<len(lines) {
+		let w = split(lines[i], " ")
+		let log: [str] = []
+		if w[0]=="+" { if _bit(loads.offer(l, _place(w, 1), long(w[4])))!=w[5] { fail($"line {i+1}: not added alike") } } else if w[0]=="-" {
+			let ok = loads.withdraw(l, _place(w, 1), at => push(log, "-"+_name(at)))
+			if _bit(ok)+join(log, "")!=w[4] { fail($"line {i+1}: not removed alike") }
+		} else if w[0]=="U" {
+			bad[0] = int(w[1])
+			let pins = map(range(0, (len(w)-11)/3), k => _place(w, 11+3*k))
+			let eyes = w[6]=="1" ? [loads.Watcher { at: _place(w, 7), radius: int(w[10]) }] : []
+			let q = int(w[2])
+			loads.renew(l, eyes, pins, int(w[3]), int(w[4]), long(w[5]), (at, p) => _publish(at, p, q, log), at => push(log, "-"+_name(at)))
+			i += 1
+			let now = "B "+_bit(loads.is_whole(l))+" "+_told(l.now)+$" {len(l.out)} {len(l.active)} {l.bytes} {l.thrown};{l.wrong};"+join(log, "")
+			if now!=lines[i] { fail($"line {i+1}:\n{lines[i]}\n{now}") }
+		} else { break }
+		i += 1
+	}
+	return i
+}
+
+// Worlds that come in pieces, and loads by themselves, as the C++ before did them. Gives how many.
+fn play(path: str) -> int! {
+	let lines = split(read_file(path), "\n")
+	var i = 0
+	var n = 0
+	while i<len(lines)&&lines[i]!="" {
+		i = lines[i][0]=='M' ? _walls(lines, i)? : _loads(lines, i)?
+		n += 1
+	}
+	return n
+}

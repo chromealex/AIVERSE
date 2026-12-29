@@ -138,7 +138,7 @@ fn begin(h: host.Host) -> ! {
 	h.minds = none
 	if h.rules.bots==""||h.rules.bots=="null" { return }
 	let s = _settings(actor_rules.book(h.rules.bots)?)?
-	s.rooms = _all_rooms(h)?
+	if h.land==none { s.rooms = _all_rooms(h)? }
 	for _ in 0..h.people.count { push(s.minds, _nothing()) }
 	h.minds = s
 }
@@ -149,10 +149,21 @@ fn _nothing() -> Memory = Memory { w: array(mind.REACTION, 0), known: vec.new_v3
 
 // After a change of the solids. What the bots remember stays.
 fn solids_changed(h: host.Host) {
-	if let s = h.minds { if let all = _all_rooms(h) {
-		s.rooms = all
-		s.stale = false
-		} else _ { s.stale = true } }
+	if h.land==none { make_rooms(h) } else { if let s = h.minds { s.stale = true } } // until the next pieces of the world come
+}
+
+// Gives what is wrong; then the rooms before stay.
+fn make_rooms(h: host.Host) -> str {
+	if let s = h.minds {
+		if let made = _all_rooms(h) {
+			s.rooms = made
+			s.stale = false
+		} else e {
+			s.stale = true
+			return e
+		}
+	}
+	return ""
 }
 
 fn _all_rooms(h: host.Host) -> [Rooms]! {

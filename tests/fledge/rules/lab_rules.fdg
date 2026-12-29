@@ -1,0 +1,385 @@
+// The rules of tests/checksums/games/lua_lab in Fledge: the same as its scripts/*.lua, in the same order, so the checksums of a match are the same.
+use game/components
+use game/game
+use game/game_core
+use game/game_data
+use game/gameplay_actions as actions
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/rule_api as api
+use game/rule_fields as fields
+use game/rule_scripts as rules
+use game/tables
+use game/vec
+
+fn register(s: rules.Scripts) {
+	abilities(s)
+	fire(s)
+	attrition(s)
+	programs(s)
+	rewind(s)
+	bounty(s)
+}
+
+fn sec(n: long) -> num.Num = num.of(n)
+fn max_hp(g: game.Game, e: pools.Entity) -> num.Num = game_core.stat(g, e, game_data.Stat.MaxHp)
+fn hp(g: game.Game, e: pools.Entity) -> num.Num = pools.get(g.unit, e).hp
+fn far2(a, b: vec.V3) -> num.Num = (a.x-b.x)*(a.x-b.x)+(a.z-b.z)*(a.z-b.z)
+fn players(g: game.Game) -> [int] = filter(range(1, 255), p => outside.simulation_player(g, p)!=none)
+fn troops(owner: int) -> api.Filter {
+	let f = api.of_owner(owner)
+	f.kind = api.Kind.Units
+	return f
+}
+
+// --- a song that heals and jumps on
+
+fn abilities(s: rules.Scripts) { rules.action(s, "chain_heal", chain_heal) }
+
+fn chain_heal(g: game.Game, c: rules.Call) {
+	var amount = num.of(tables.whole(c.args, "amount"))
+	let radius = num.of(tables.as_whole(tables.at(c.args, "jumpRadius"), 5))
+	var at = c.unit==pools.nobody() ? c.at : api.place(g, c.unit)
+	let healed: [pools.Entity] = []
+	for _ in 0..int(tables.as_whole(tables.at(c.args, "jumps"), 3))+1 {
+		let f = troops(c.player)
+		f.center = at
+		f.radius = radius
+		var best = pools.nobody()
+		var least = num.zero()
+		for h in api.units(g, f) {
+			if any(healed, x => x==h)||hp(g, h)>=max_hp(g, h) { continue }
+			let part = hp(g, h)/max_hp(g, h)
+			if best==pools.nobody()||part<least {
+				best = h
+				least = part
+			}
+		}
+		if best==pools.nobody() { return }
+		api.heal(g, best, amount)
+		push(healed, best)
+		at = api.place(g, best)
+		amount = amount*(num.of(4)/num.of(5))
+	}
+}
+
+// --- fuel for the fire, and trees that fall when it is gone
+
+fn trees(g: game.Game) -> api.Filter {
+	let f = api.any_unit()
+	f.type_ = api.unit_type(g, "tree")
+	return f
+}
+
+fn fire(s: rules.Scripts) {
+	rules.on(s, "start", lay_fuel)
+	rules.on_field_threshold(s, "fuel", num.of(1), true, burnt)
+	rules.every(s, sec(60), (g, e) => rules.say(g, $"fire: trees={tables.whole(tables.group(rules.state(g), "fire_stats"), "trees")}"))
+}
+
+fn lay_fuel(g: game.Game, e: rules.Event) {
+	tables.set_whole(tables.group(rules.state(g), "fire_stats"), "trees", 0)
+	let map = game_core.state(g).grid
+	let fuel = fields.field(g, "fuel")
+	for z in 0..map.h {
+		for x in 0..map.w {
+			let c = vec.V3 { x: num.of(x)+num.ratio(1, 2), y: num.zero(), z: num.of(z)+num.ratio(1, 2) }
+			if api.passable(g, c, game_data.LAYER_GROUND) { fields.write_cell(g, fuel, x, z, 0, num.of(8), fields.Way.Set) }
+		}
+	}
+	for t in api.units(g, trees(g)) { fields.write(g, fuel, api.place(g, t), 0, num.of(20), fields.Way.Set) }
+}
+
+fn burnt(g: game.Game, e: rules.Event) {
+	let f = trees(g)
+	f.center = e.at
+	f.radius = num.ratio(3, 4)
+	for t in api.units(g, f) {
+		api.kill(g, t, true)
+		tables.add_whole(tables.group(rules.state(g), "fire_stats"), "trees", 1)
+	}
+}
+
+// --- losses in the land of an enemy
+
+const REACH: long = 9
+const PERCENT: long = 3
+
+struct Town { team: int, at: vec.V3 }
+
+fn attrition(s: rules.Scripts) {
+	rules.on(s, "start", (g, e) => begin_attrition(g))
+	rules.every(s, sec(2), wear)
+	rules.every(s, sec(60), (g, e) => rules.say(g, $"attrition: hits={tables.whole(tables.group(rules.state(g), "attrition"), "hits")}"))
+}
+fn begin_attrition(g: game.Game) {
+	let a = tables.group(rules.state(g), "attrition")
+	tables.set_whole(a, "hits", 0)
+	tables.set_number(a, "damage", num.zero())
+	tables.set_whole(a, "killed", 0)
+}
+
+fn wear(g: game.Game, e: rules.Event) {
+	let towns: [Town] = []
+	let f = api.any_unit()
+	f.kind = api.Kind.Buildings
+	for h in api.units(g, f) {
+		let o = api.owner(g, h)
+		if o<1||o>=255||pools.get(g.unit, h).flags&components.UNIT_UNDER_CONSTRUCTION!=0 { continue }
+		push(towns, Town { team: game_core.team_of(g, o), at: api.place(g, h) })
+	}
+	let reach = num.of(REACH*REACH)
+	for p in players(g) {
+		if !pairs.the(outside.simulation_player(g, p)).alive { continue }
+		let team = game_core.team_of(g, p)
+		for h in api.units(g, troops(p)) {
+			let at = api.place(g, h)
+			if any(towns, t => t.team==team&&far2(t.at, at)<=reach)||!any(towns, t => t.team!=team&&far2(t.at, at)<=reach) { continue }
+			let had = hp(g, h)
+			let loss = num.most(num.of(1), max_hp(g, h)*num.of(PERCENT)/num.of(100))
+			api.damage(g, h, loss, pools.nobody(), "")
+			let a = tables.group(rules.state(g), "attrition")
+			tables.add_whole(a, "hits", 1)
+			tables.add_number(a, "damage", loss)
+			if loss>=had { tables.add_whole(a, "killed", 1) }
+		}
+	}
+}
+
+// --- a small program for each type of unit of player 1
+
+const PLAYER: int = 1
+
+fn programs(s: rules.Scripts) {
+	rules.on(s, "start", (g, e) => begin_programs(g))
+	rules.every(s, sec(1), run_programs)
+	rules.every(s, sec(60), (g, e) => rules.say(g, "programs"))
+}
+fn begin_programs(g: game.Game) { tables.group(tables.group(rules.state(g), "prog"), "fired") }
+
+fn enemies(g: game.Game, at: vec.V3, radius: long, kind: api.Kind) -> [pools.Entity] {
+	let f = api.around(at, num.of(radius))
+	f.kind = kind
+	return filter(api.units(g, f), h => api.owner(g, h)!=0&&game_core.hostile_sides(g, PLAYER, api.owner(g, h)))
+}
+
+fn weak(g: game.Game, h: pools.Entity, percent: long) -> bool = hp(g, h)*num.of(100)<max_hp(g, h)*num.of(percent)
+
+fn retreat(g: game.Game, h: pools.Entity) -> bool {
+	let at = api.place(g, h)
+	let halls = api.of_owner(PLAYER)
+	halls.type_ = api.unit_type(g, "townhall")
+	var home = api.nearest(g, at, halls)
+	if home==pools.nobody() {
+		let any_ = api.of_owner(PLAYER)
+		any_.kind = api.Kind.Buildings
+		home = api.nearest(g, at, any_)
+	}
+	if home==pools.nobody()||far2(api.place(g, home), at)<num.of(36) { return false }
+	actions.order_units(g, [h], components.CMD_MOVE, api.at(api.place(g, home).x, api.place(g, home).z), pools.nobody())
+	return fired(g, "retreat")
+}
+fn focus_weakest(g: game.Game, h: pools.Entity) -> bool {
+	var best = pools.nobody()
+	for e in enemies(g, api.place(g, h), 8, api.Kind.Both) { if best==pools.nobody()||hp(g, e)<hp(g, best) { best = e } }
+	if best==pools.nobody() { return false }
+	actions.order_units(g, [h], components.CMD_ATTACK, vec.new_v3(), best)
+	return fired(g, "focus_weakest")
+}
+fn fired(g: game.Game, what: str) -> bool {
+	tables.add_whole(tables.group(tables.group(rules.state(g), "prog"), "fired"), what, 1)
+	return true
+}
+
+fn run_programs(g: game.Game, e: rules.Event) {
+	if !pairs.the(outside.simulation_player(g, PLAYER)).alive { return }
+	for h in api.units(g, troops(PLAYER)) {
+		let kind = api.type_id(g, h)
+		let at = api.place(g, h)
+		if kind=="catapult" {
+			if len(enemies(g, at, 3, api.Kind.Units))>0 { retreat(g, h) }
+		} else if kind=="archer"||kind=="footman" {
+			let archer = kind=="archer"
+			if weak(g, h, archer ? 35 : 20)&&retreat(g, h) { continue }
+			if len(enemies(g, at, archer ? 7 : 5, api.Kind.Both))>0 { focus_weakest(g, h) }
+		}
+	}
+}
+
+// --- a player's units go back in time
+
+const SLOTS: long = 12
+
+fn rewind(s: rules.Scripts) {
+	rules.action(s, "rewind_player", rewind_player)
+	rules.on(s, "start", (g, e) => begin_rewind(g))
+	rules.every(s, sec(1), remember)
+	rules.every(s, sec(60), (g, e) => rules.say(g, $"rewind: used={tables.whole(tables.group(rules.state(g), "rw"), "used")}"))
+}
+fn begin_rewind(g: game.Game) {
+	let rw = tables.group(rules.state(g), "rw")
+	tables.group(rw, "snaps")
+	for k in ["head", "used", "restored", "respawned"] { tables.set_whole(rw, k, 0) }
+}
+
+fn remember(g: game.Game, e: rules.Event) {
+	let rw = tables.group(rules.state(g), "rw")
+	tables.set_whole(rw, "head", tables.whole(rw, "head")%SLOTS+1)
+	let snap = tables.table()
+	tables.set_whole(snap, "tick", g.tick)
+	for p in players(g) {
+		let mine = tables.group_at(tables.group(snap, "players"), p)
+		let all = tables.group(mine, "units")
+		for h in api.units(g, troops(p)) {
+			let u = tables.table()
+			tables.set_unit(u, "h", h)
+			tables.set_text(u, "t", api.type_id(g, h))
+			tables.set_number(u, "x", api.place(g, h).x)
+			tables.set_number(u, "z", api.place(g, h).z)
+			tables.set_number(u, "hp", hp(g, h))
+			tables.add(all, tables.Group(u))
+		}
+		for r in ["gold", "wood"] { tables.set_number(mine, r, api.stock(g, p, api.resource(g, r))) }
+	}
+	tables.put_at(tables.group(rw, "snaps"), tables.whole(rw, "head"), tables.Group(snap))
+}
+
+fn rewind_player(g: game.Game, c: rules.Call) {
+	let rw = tables.group(rules.state(g), "rw")
+	let p = c.player
+	let back = min(tables.as_whole(tables.at(c.args, "seconds"), 10), SLOTS-1)
+	let slot = (tables.whole(rw, "head")-1-back+SLOTS)%SLOTS+1
+	let snaps = tables.group(rw, "snaps")
+	if tables.is_nothing(tables.of(snaps, slot)) { return }
+	let there = tables.group(tables.group_at(snaps, slot), "players")
+	if tables.is_nothing(tables.of(there, p)) { return }
+	let old = tables.group_at(there, p)
+	tables.add_whole(rw, "used", 1)
+	let all = tables.group(old, "units")
+	for i in tables.numbers(all) {
+		let u = tables.group_at(all, i)
+		let h = tables.unit(u, "h")
+		let was = tables.number(u, "hp")
+		let at = api.at(tables.number(u, "x"), tables.number(u, "z"))
+		if api.alive(g, h) {
+			let now = hp(g, h)
+			if was>now { api.heal(g, h, was-now) } else if was<now { api.damage(g, h, now-was, pools.nobody(), "") }
+			api.cast(g, h, api.ability_of(g, h, "warp"), pools.nobody(), at)
+			tables.add_whole(rw, "restored", 1)
+		} else {
+			let n = api.spawn(g, api.unit_type(g, tables.text(u, "t")), p, at)
+			if n==pools.nobody() { continue }
+			if was<max_hp(g, n) { api.damage(g, n, max_hp(g, n)-was, pools.nobody(), "") }
+			tables.add_whole(rw, "respawned", 1)
+		}
+	}
+	for name in ["gold", "wood"] {
+		let r = api.resource(g, name)
+		let now = api.stock(g, p, r)
+		let was = tables.number(old, name)
+		if was>now { game_core.add_resource(g, p, r, was-now) } else if was<now { api.take(g, p, r, now-was) }
+	}
+	actions.post_message(g, 0, $"{pairs.the(outside.simulation_player(g, p)).name} rewinds {back} seconds", vec.new_v3(), -1.0, "")
+}
+
+// --- flags with a reward
+
+const VOLUNTEERS: int = 4
+const RECRUIT: long = 30
+const LIFETIME: long = 60
+
+fn bounty(s: rules.Scripts) {
+	rules.action(s, "place_bounty", place_bounty)
+	rules.on(s, "start", (g, e) => begin_bounty(g))
+	rules.on(s, "damage", (g, e) => remember_hit(g, e))
+	rules.on(s, "unit_died", pay)
+	rules.every(s, sec(1), hire)
+	rules.every(s, sec(60), (g, e) => rules.say(g, $"bounty: placed={tables.whole(tables.group(rules.state(g), "bounty"), "placed")}"))
+}
+fn begin_bounty(g: game.Game) {
+	let st = rules.state(g)
+	for k in ["flags", "hired", "last_hit"] { tables.group(st, k) }
+	tables.set_whole(st, "flag_seq", 0)
+	for k in ["placed", "paid", "expired"] { tables.set_whole(tables.group(st, "bounty"), k, 0) }
+}
+
+fn place_bounty(g: game.Game, c: rules.Call) {
+	let st = rules.state(g)
+	tables.add_whole(st, "flag_seq", 1)
+	let f = tables.group_at(tables.group(st, "flags"), tables.whole(st, "flag_seq"))
+	let reward = tables.as_whole(tables.at(c.args, "reward"), 50)
+	tables.set_whole(f, "owner", c.player)
+	tables.set_number(f, "x", c.at.x)
+	tables.set_number(f, "z", c.at.z)
+	tables.set_whole(f, "r", tables.as_whole(tables.at(c.args, "radius"), 8))
+	tables.set_whole(f, "reward", reward)
+	tables.set_whole(f, "until", g.tick+LIFETIME*g.tick_rate)
+	tables.add_whole(tables.group(st, "bounty"), "placed", 1)
+	actions.post_message(g, c.player, $"Bounty posted: {reward} gold", api.at(c.at.x, c.at.z), -1.0, "")
+}
+
+fn key(e: pools.Entity) -> long = tables.as_whole(tables.unit_value(e), 0)
+
+fn remember_hit(g: game.Game, e: rules.Event) {
+	if e.other!=pools.nobody()&&e.unit!=pools.nobody() { tables.put_at(tables.group(rules.state(g), "last_hit"), key(e.unit), tables.unit_value(e.other)) }
+}
+
+fn end_flag(st: tables.Table, id: long) {
+	tables.put_at(tables.group(st, "flags"), id, tables.Nothing)
+	let hired = tables.group(st, "hired")
+	for h in tables.numbers(hired) { if tables.as_whole(tables.of(hired, h), 0)==id { tables.put_at(hired, h, tables.Nothing) } }
+}
+
+fn pay(g: game.Game, e: rules.Event) {
+	let st = rules.state(g)
+	let hits = tables.group(st, "last_hit")
+	let known = !tables.is_nothing(tables.of(hits, key(e.unit)))
+	let killer = tables.as_unit(tables.of(hits, key(e.unit)))
+	tables.put_at(hits, key(e.unit), tables.Nothing)
+	tables.put_at(tables.group(st, "hired"), key(e.unit), tables.Nothing)
+	if !known||!api.alive(g, killer) { return }
+	let owner = api.owner(g, killer)
+	let flags = tables.group(st, "flags")
+	for id in tables.numbers(flags) {
+		let f = tables.group_at(flags, id)
+		let r = tables.whole(f, "r")
+		if tables.whole(f, "owner")!=owner||e.owner==owner||far2(api.at(tables.number(f, "x"), tables.number(f, "z")), e.at)>num.of(r*r) { continue }
+		actions.add_buff(g, killer, game_data.Stat.Damage, num.zero(), num.ratio(115, 100), num.zero())
+		actions.post_message(g, owner, "A hero claimed the bounty", api.at(e.at.x, e.at.z), -1.0, "")
+		tables.add_whole(tables.group(st, "bounty"), "paid", 1)
+		end_flag(st, id)
+		return
+	}
+}
+
+fn hire(g: game.Game, e: rules.Event) {
+	let st = rules.state(g)
+	let flags = tables.group(st, "flags")
+	let hired = tables.group(st, "hired")
+	for id in tables.numbers(flags) {
+		let f = tables.group_at(flags, id)
+		let owner = int(tables.whole(f, "owner"))
+		let at = api.at(tables.number(f, "x"), tables.number(f, "z"))
+		if g.tick>=tables.whole(f, "until") {
+			tables.add_whole(tables.group(st, "bounty"), "expired", 1)
+			game_core.add_resource(g, owner, api.resource(g, "gold"), num.of(tables.whole(f, "reward")/2))
+			end_flag(st, id)
+			continue
+		}
+		var n = len(filter(tables.numbers(hired), h => tables.as_whole(tables.of(hired, h), 0)==id))
+		let near = troops(owner)
+		near.center = at
+		near.radius = num.of(RECRUIT)
+		if n>=VOLUNTEERS { continue }
+		for h in api.units(g, near) {
+			if n>=VOLUNTEERS { break }
+			let kind = api.type_id(g, h)
+			if !tables.is_nothing(tables.of(hired, key(h)))||kind=="peasant"||kind=="fire" { continue }
+			tables.put_at(hired, key(h), tables.Whole(id))
+			actions.order_units(g, [h], components.CMD_ATTACK, at, pools.nobody())
+			n += 1
+		}
+	}
+}

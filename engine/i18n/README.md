@@ -107,5 +107,5 @@ as JSON in its last frames; the `i18n_fit_check` op runs that per language and d
 ## GPU twins
 
 Exempt (`GPU-TWIN: exempt`, rows in `engine/compute/ComputeTwinCatalog.h`): `TextDirection` (per-string
-shaping and bidi order of short UI lines), `ProjectLocalization` (file and string handling) and `engine/ui/UiTextFit.cpp` (one walk of the
+shaping and bidi order of short UI lines), `ProjectLocalization` (file and string handling) and `engine/fledge/ui_fit.fdg` (one walk of the
 element tree per request). All are control or I/O code on small inputs, not bulk computation.

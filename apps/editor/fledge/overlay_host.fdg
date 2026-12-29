@@ -1,0 +1,168 @@
+// The elements that help a player, for the operations of overlay_ops.fdg: lists of descriptions made into one, and what is wrong with them; and
+// the raid of a game for raid_ops.fdg.
+//
+// GPU-TWIN: exempt — once for a call of a person or an agent.
+use game/num
+use game_data as data
+use game_rows as doc
+use loaded_rules
+use ops
+use overlay_look as look
+use overlay_texts
+use rules_data
+use rules_names
+use workspace as space
+
+fn _rows(j: data.Node) -> doc.Doc! {
+	if let rows = doc.open(data.bytes_of(data.write(j))) { return rows }
+	fail("overlays: expected a list")
+}
+
+fn _pair(a, b: data.Node) -> data.Node {
+	let out = data.new_list()
+	for x in [a, b] { push(out.items, x) }
+	return out
+}
+
+fn _at(list: data.Node, i: int) -> data.Node = i<len(list.items) ? list.items[i] : data.nothing()
+
+// The entries of `more` over those of `list`, by id.
+fn _over(list, more: data.Node) -> data.Node! {
+	let d = _rows(_pair(list, more))?
+	let both = doc.list_of(d, doc.At { row: 0 })
+	return data.tree(d.text, d.plain, look.merged(d, both), 0)
+}
+
+fn _usual() -> data.Node! = data.parse(overlay_texts.usual())?
+
+fn _joined(rules, game: data.Node) -> data.Node! = _over(_over(_usual()?, rules)?, game)?
+
+fn _known_as(r: rules_data.Rules[num.Num], what: int, name: str) -> long {
+	return match what {
+		0 => long(rules_names.tag_mask(r, name))
+		1 => long(rules_names.find_type(r, name))
+		2 => long(rules_names.find_status(r, name))
+		_ => long(rules_names.find_resource(r, name))
+	}
+}
+
+fn _nobody(what: int, text: str) {}
+
+fn _wrong(r: rules_data.Rules[num.Num], one: data.Node) -> data.Node {
+	if let d = _rows(one) {
+		if let _ = look.read(d, 0, [look.plain_row()], [look.plain_style()], [look.plain_event()], (what, name) => _known_as(r, what, name), _nobody) {} else e {
+			return data.text_of(e)
+		}
+	}
+	return data.nothing()
+}
+
+// The built-in ones, then those of rules.json, then those of game.json, one for each id.
+fn _known(w: space.Workspace, with: data.Node) -> data.Node! {
+	let r = space.facts(w)
+	let all = _joined(_at(with, 0), _at(with, 1))?
+	let out = data.new_object()
+	data.put(out, "builtin", ops.words(map(_usual()?.items, x => data.text_in(x, "id", ""))))
+	data.put(out, "all", all)
+	let wrong = data.new_list()
+	for x in all.items { push(wrong.items, _wrong(r, x)) }
+	data.put(out, "wrong", wrong)
+	return out
+}
+
+fn _check(w: space.Workspace, with: data.Node) -> ! {
+	let r = space.facts(w)
+	for i in 0..2 {
+		let d = _rows(_pair(_usual()?, _at(with, i)))?
+		let both = doc.list_of(d, doc.At { row: 0 })
+		let wrong = look.fault(d, both[0], both[1], (what, name) => _known_as(r, what, name))
+		if wrong!="" { fail(wrong) }
+	}
+	for x in _joined(_at(with, 0), _at(with, 1))?.items {
+		let wrong = _wrong(r, x)
+		if wrong.kind==data.TEXT { fail(wrong.text) }
+	}
+}
+
+// `what` without "overlay." in front.
+fn answer(w: space.Workspace, what: str, with: data.Node) -> data.Node! {
+	if what=="templates" { return data.parse(overlay_texts.templates())? }
+	if what=="join" { return _over(_at(with, 0), _at(with, 1))? }
+	if what=="check" { _check(w, with)? } else if what!="known" { return w.host.other(w, "overlay."+what, with)? }
+	return _known(w, with)?
+}
+
+// ---- the raid
+
+fn _seconds(x: num.Num) -> data.Node = data.Node { kind: data.NUMBER, text: str(num.float(x)), names: [], items: [] }
+
+fn _point(p: rules_data.RaidPointDef[num.Num], is_own: bool) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "id", data.text_of(p.id))
+	let names = ["x", "z", "radius", "channel", "open", "sleep", "opensAt"]
+	let values = [p.x, p.z, p.radius, p.channel, p.open, p.sleep, p.opens_at]
+	for i in 0..len(names) { data.put(out, names[i], _seconds(values[i])) }
+	data.put(out, "scope", data.text_of(rules_data.ordinal_raid_scope(p.scope)==1 ? "point" : "player"))
+	data.put(out, "call", ops.truth(p.call))
+	data.put(out, "follow", ops.truth(p.follow))
+	data.put(out, "requires", ops.words(p.requires))
+	data.put(out, "origin", data.text_of(is_own ? "map" : "rules"))
+	return out
+}
+
+fn _goal(o: rules_data.RaidObjectiveDef[num.Num]) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "id", data.text_of(o.id))
+	data.put(out, "text", data.text_of(o.text))
+	data.put(out, "kind", data.number_of(rules_data.ordinal_raid_obj_kind(o.kind)))
+	data.put(out, "count", data.number_of(o.count))
+	data.put(out, "required", ops.truth(o.required))
+	data.put(out, "shared", ops.truth(o.shared))
+	return out
+}
+
+fn _is_raider(r: rules_data.Rules[num.Num], raid: rules_data.RaidRules[num.Num], kind: int) -> bool {
+	if len(raid.raider_types)==0&&raid.raider_tags==0 { return r.types[kind].mech.inventory_slots>0 }
+	return contains(raid.raider_types, kind)||(r.types[kind].tags&raid.raider_tags)!=0
+}
+
+fn _raid(w: space.Workspace, map_: data.Node) -> data.Node! {
+	let r = space.facts(w)
+	let out = data.new_object()
+	data.put(out, "enabled", ops.truth(r.raid.enabled))
+	if !r.raid.enabled { return out }
+	let raid = loaded_rules.raid_of(r, map_)?
+	data.put(out, "mode", data.text_of(raid.pvp ? "pvp" : "pve"))
+	data.put(out, "duration", _seconds(raid.duration))
+	data.put(out, "startDelay", _seconds(raid.start_delay))
+	data.put(out, "raiders", ops.words(map(raid.raider_types, t => r.types[t].id)))
+	let points = data.new_list()
+	for p in raid.points { push(points.items, _point(p, !any(r.raid.points, q => q.id==p.id))) }
+	data.put(out, "points", points)
+	let goals = data.new_list()
+	for o in raid.objectives { push(goals.items, _goal(o)) }
+	data.put(out, "objectives", goals)
+	data.put(out, "lootTables", ops.words(map(raid.loot, l => l.id)))
+	data.put(out, "interactables", ops.words(map(filter(range(0, len(raid.interact)), t => raid.interact[t].on), t => r.types[t].id)))
+	var raiders = 0
+	var things = 0
+	for e in w.map.doc.map.things {
+		let t = rules_names.find_type(r, e.kind)
+		if t<0 { continue }
+		if t<len(raid.interact)&&raid.interact[t].on { things++ }
+		if _is_raider(r, raid, t) { raiders++ }
+	}
+	data.put(out, "raidersOnMap", data.number_of(raiders))
+	data.put(out, "interactablesOnMap", data.number_of(things))
+	return out
+}
+
+// `what` without "raid." in front.
+fn raid_answer(w: space.Workspace, what: str, with: data.Node) -> data.Node! {
+	if what=="known" { return _raid(w, with)? }
+	if what=="check" {
+		let _ = loaded_rules.raid_of(space.facts(w), with)? // says what is wrong
+		return ops.truth(true)
+	}
+	return what=="on" ? ops.truth(space.facts(w).raid.enabled) : (w.host.other(w, "raid."+what, with)?)
+}

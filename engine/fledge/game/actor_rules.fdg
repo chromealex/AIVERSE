@@ -1,7 +1,6 @@
 // The rules of a match of people as the host keeps them (struct Config of engine/actor/ActorModule.h), read by match_config.fdg.
 use game/actor_gear
 use game/num
-use game/num_packet
 use game/vec
 use game_data as data
 use game_rows as doc
@@ -59,13 +58,20 @@ struct Rules {
 	lod: [long] // on, cells near and farther, ticks near and farther
 }
 
+impl packet.Sent for num.Num {
+	fn bits(a: num.Num) -> long = unchecked(long(num.bits(a)))
+	fn of_bits(a: num.Num, n: long) -> num.Num = num.of_bits(unchecked(u64(n)))
+}
+
 fn _shared() -> [str] = ["lastStanding", "gear", "crate", "vehicleTypes", "bots", "weapons", "weapon", "locomotion"]
 
 fn _nothing(what, row: int, key, value: str) { return }
 
-fn book(text: str) -> rules.Book[num.Num]! {
-	if let d = doc.open(data.bytes_of(text)) { return rules.Book { doc: d, one: num.one(), hears: false, tell: _nothing, given: len(d.rows) } }
-	fail("broken document")
+fn book(text: str) -> rules.Book[num.Num]! = book_of(data.bytes_of(text))?
+
+fn book_of(text: [u8]) -> rules.Book[num.Num]! {
+	let d = doc.read(text)?
+	return rules.Book { doc: d, one: num.one(), hears: false, tell: _nothing, given: len(d.rows) }
 }
 
 // Several values, one behind the other, as match_map.fdg takes them.

@@ -426,7 +426,7 @@ and next steps are in:
 
 ## Stages 26–27: real native Studio Scene gizmos + showcase project generator
 
-`apps/studio-native/StudioWorldProcessesGizmos.h` provides a **read-only
+`apps/editor/fledge/scene_marks.fdg` provides a **read-only
 MapDoc → StudioScene::OverlayShape** projector for the ten system areas.
 It is integrated in existing
 `apps/studio-native/StudioHost.cpp` and uses native
@@ -478,9 +478,9 @@ source commits alone.
 
 ## Stage 28: native Studio Scene direct editing (interactive handles)
 
-Source: `apps/studio-native/StudioWorldProcessesEditing.h`,
+Source: `apps/editor/fledge/process_drag.fdg`,
 plus `StudioHost.{h,cpp}`, `StudioSession.cpp`, and
-`StudioWorldProcessesGizmos.h` on branch
+`scene_marks.fdg` on branch
 `feature/world-processes-experimental`.
 
 The selected authored entity's live Scene Overlay now includes small
@@ -503,7 +503,7 @@ release. `Escape` discards the transient drag.
   preserving overlapping cell mass and obstacle array. Supports
   conversion of a simple initialMass 1×1 document to the full-grid
   format, then the normal MapDoc Save, Undo/Redo and History.
-- `StudioWorldProcessesGizmos.h` now renders EVOLVE region rings
+- `scene_marks.fdg` now renders EVOLVE region rings
   as world-space line segments, rather than StudioScene's pixel-size
   circle primitive. Area handle and outline scale together.
 
@@ -531,7 +531,7 @@ uses `evolve::extents(world)` for the existing TerraWeave forest
 climate sampler. Do not route ecology through the legacy editor-only
 `worldProcessGizmo.radiusMetres` circle.
 
-Native Studio Scene `StudioWorldProcessesEditing.h` provides handles
+Native Studio Scene `process_drag.fdg` provides handles
 for actual EvolveArea width/depth and stable reference links.
 Repeated clicks at one projected point cycle overlapping handles;
 the active field label appears beside the preview. Undo/Redo is through
@@ -544,7 +544,7 @@ verification are deferred by user request. Do not claim QA success.
 
 ## Stage 31: bidirectional EVOLVE rectangle authoring
 
-`StudioWorldProcessesEditing.h` exposes four symmetric EvolveArea edges:
+`process_drag.fdg` exposes four symmetric EvolveArea edges:
 `AreaWidth`, `AreaWidthNegative`, `AreaDepth`, `AreaDepthNegative`.
 All four write the existing typed `halfWidthCm`/`halfDepthCm` fields
 through `studio.worldProcessAreaSet` on mouse release; they never change

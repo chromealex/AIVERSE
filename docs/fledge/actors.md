@@ -132,6 +132,17 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
 - Other than before: a car that was ordered away does not go to sleep before it leaves (the C++ stopped the match with an exception); a save with a sleeping
   thing of an unknown kind is refused when it is read, not when the thing wakes.
 
+## A match in a world that comes in pieces
+
+- `cell_loads.fdg`: which pieces are here (what is asked for by name first, then rings around watchers, as long as there is room) and how they are made ready
+  on other threads and published in the thread of the game. For worlds, forests and horizons alike. Without threads one piece is made in each update.
+- `game/wall_loads.fdg`: walls and ground of pieces (`"world": {"async": true}` of a map): SHA-256 of each file, room, edges that have to fit, which pieces a
+  box touches. `first_wrong` looks through all files of a world, `identity` names the world of a save.
+- `game/actor_land.fdg`: what has to be there before a tick, and what is asked for ahead. A host gives the files with `reads`, then calls `actor.ready`
+  until it says yes; the match stands still that long. The rooms of bots are made again when pieces came or went.
+- Other than before: a match whose driver begins behind the border of a region starts and waits for its first tick (the C++ stopped with an exception);
+  up to `maxJobs` pieces are made at once, each on a thread of its own (the C++ had one thread).
+
 ## Ready, waits for its callers
 
 - `engine/actor/ActorMotor.cpp`: `game/actor_modes.fdg`
@@ -146,3 +157,14 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
 - `engine/actor/ActorLastStanding.cpp`: `game/actor_standing.fdg`
 - `engine/actor/ActorMap.h`: `game/actor.fdg`
 - `engine/mechanics/RaceSessionData.h`: `game/vehicle_files.fdg`
+- `engine/actor/ActorRegionOwnership.cpp`: `game/actor_regions.fdg`
+- `engine/actor/ActorRegionAdmission.cpp`: `game/actor_regions.fdg`
+- `engine/actor/ActorRegionResidency.cpp`: `game/actor_regions.fdg`
+- `engine/actor/ActorStreaming.cpp`: `game/actor_land.fdg`
+- `engine/world/ChunkStreamer.cpp`: `cell_loads.fdg`
+- `engine/world/AsyncChunkStream.cpp`: `cell_loads.fdg`
+- `engine/world/CollisionStream.cpp`: `game/wall_loads.fdg`
+- `engine/world/WorldAssets.cpp`: `game/wall_loads.fdg`
+- `engine/mechanics/world/ChunkStreamer.h`: `cell_loads.fdg`
+- `engine/mechanics/world/AsyncChunkStream.h`: `cell_loads.fdg`
+- `engine/mechanics/world/CollisionStream.h`: `game/wall_loads.fdg`

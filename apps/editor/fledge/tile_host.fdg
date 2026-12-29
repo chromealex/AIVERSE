@@ -1,0 +1,263 @@
+// The layer of tiles of the open map for the operations of tile_ops.fdg: the sets of a game, and painting, which writes the ground that the game is
+// played on too.
+//
+// GPU-TWIN: exempt — once for a call of a person or an agent.
+use fs
+use game/num
+use game_data as data
+use game_rows as doc
+use map_doc
+use map_edits
+use ops
+use tile_maps as tiles
+use workspace as space
+
+fn _sorts(t: tiles.Tiles) -> int = t.set[tiles.SORTS]
+
+// A number of a sort of ground, and its id, name and resource.
+fn _of(t: tiles.Tiles, sort, what: int) -> int = t.set[tiles.HEAD+tiles.SORT*sort+what]
+
+fn _text(t: tiles.Tiles, sort, what: int) -> str = t.texts[2+3*sort+what]
+
+const _ID = 0
+const _NAME = 1
+const _RESOURCE = 2
+
+fn _find(t: tiles.Tiles, id: str) -> int {
+	for i in 0.._sorts(t) { if _text(t, i, _ID)==id { return i } }
+	return -1
+}
+
+// ---- sets
+
+fn _set(w: space.Workspace, path: str) -> tiles.Tiles! {
+	let at = space.dir(w)+"/"+path
+	if !fs.exists(at) { fail("tileset not found: "+path) }
+	let info = fs.info(at)?
+	if !info.is_file { fail("cannot open "+at) }
+	if let j = data.parse(fs.read(at, 0, info.size)?) {
+		if let rows = doc.open(data.bytes_of(data.write(j))) { return tiles.read(rows, num.one())? }
+		fail("tileset is no document")
+	} else e {
+		fail(at+": "+e)
+	}
+}
+
+fn _of_map(w: space.Workspace) -> tiles.Tiles! {
+	let layer = data.member(w.map.doc.map.extra, "tiles")
+	if layer.kind!=data.OBJECT { fail("the map has no tiles layer") }
+	return _set(w, data.text_in(layer, "tileset", ""))?
+}
+
+fn _letter(c: int) -> data.Node {
+	let one: [u8] = [c]
+	return data.text_of(str(one))
+}
+
+fn _terrain(t: tiles.Tiles, i: int) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "id", data.text_of(_text(t, i, _ID)))
+	data.put(out, "name", data.text_of(_text(t, i, _NAME)))
+	data.put(out, "char", _letter(_of(t, i, tiles.LETTER)))
+	data.put(out, "cell", _letter(_of(t, i, tiles.CELL)))
+	if _of(t, i, tiles.LEVEL)>=0 { data.put(out, "level", data.number_of(_of(t, i, tiles.LEVEL))) }
+	if _text(t, i, _RESOURCE)!="" { data.put(out, "field", data.text_of(_text(t, i, _RESOURCE))) }
+	data.put(out, "autotile", data.text_of(["none", "mask16", "corner16", "blob47"][_of(t, i, tiles.JOIN)]))
+	return out
+}
+
+fn _sets(w: space.Workspace) -> data.Node {
+	let names = filter(fs.list(space.dir(w)+"/tilesets")??[], f => ends_with(f, ".json"))
+	sort(names)
+	let out = data.new_list()
+	for name in names {
+		let one = data.new_object()
+		data.put(one, "path", data.text_of("tilesets/"+name))
+		if let t = _set(w, "tilesets/"+name) {
+			data.put(one, "name", data.text_of(t.texts[0]))
+			data.put(one, "atlas", data.text_of(t.texts[1]))
+			let all = data.new_list()
+			for i in 0.._sorts(t) { push(all.items, _terrain(t, i)) }
+			data.put(one, "terrains", all)
+		} else e {
+			data.put(one, "error", data.text_of(e))
+		}
+		push(out.items, one)
+	}
+	return out
+}
+
+// ---- the layer
+
+struct _Layer {
+	sorts: [u8] // of each cell
+	fixed: [int] // a tile that was chosen by hand, or -1
+	seed: long
+}
+
+fn _seed(at: data.Node) -> long = unchecked(ops.whole_of(data.member(at, "seed"), 0)&4294967295)
+
+fn _layer(w: space.Workspace, t: tiles.Tiles) -> _Layer! {
+	let d = w.map.doc.map
+	let at = data.member(d.extra, "tiles")
+	let both = data.new_list()
+	for name in ["rows", "fixed"] { push(both.items, data.member(at, name)) }
+	let out = _Layer { sorts: array(d.w*d.h, 0), fixed: array(d.w*d.h, -1), seed: _seed(at) }
+	if let rows = doc.open(data.bytes_of(data.write(both))) { let _ = tiles.layer(t.set, rows, d.w, d.h, out.sorts, out.fixed)? }
+	return out
+}
+
+fn _put(w: space.Workspace, t: tiles.Tiles, path: str, l: _Layer) {
+	let m = w.map.doc
+	let wide = m.map.w
+	let out = data.new_object()
+	data.put(out, "tileset", data.text_of(path))
+	if l.seed!=0 { data.put(out, "seed", ops.whole_node(l.seed)) }
+	let letters = tiles.letters(t.set, l.sorts)
+	data.put(out, "rows", ops.words(map(range(0, m.map.h), y => str(letters[y*wide..(y+1)*wide]))))
+	let fixed = data.new_list()
+	for i in 0..len(l.fixed) {
+		if l.fixed[i]<0 { continue }
+		let one = data.new_list()
+		for n in [i%wide, i/wide, l.fixed[i]] { push(one.items, data.number_of(n)) }
+		push(fixed.items, one)
+	}
+	if len(fixed.items)>0 { data.put(out, "fixed", fixed) }
+	m.map.extra = data.with_member(m.map.extra, "tiles", out)
+	map_edits.touched(m)
+}
+
+// The first sort that keeps the ground as it is, or -1.
+fn _like(t: tiles.Tiles, cell, level: int) -> int {
+	for k in 0.._sorts(t) {
+		let own = _of(t, k, tiles.LEVEL)
+		if _of(t, k, tiles.CELL)==cell&&(own<0||own==level)&&_text(t, k, _RESOURCE)=="" { return k }
+	}
+	return -1
+}
+
+fn _start(w: space.Workspace, with: data.Node) -> ! {
+	let path = data.text_in(with, "tileset", "")
+	let fill = data.text_in(with, "fill", "")
+	let is_like = data.member(with, "fromTerrain").text=="true"
+	let d = w.map.doc.map
+	map_edits.begin(w.map.doc)
+	let t = _set(w, path)?
+	let first = fill=="" ? 0 : _find(t, fill)
+	if first<0 { fail("tileset '"+t.texts[0]+"': unknown terrain '"+fill+"'") }
+	let l = _Layer { sorts: array(d.w*d.h, first), fixed: array(d.w*d.h, -1), seed: 0 }
+	for i in 0..len(l.sorts) {
+		if is_like {
+			let best = _like(t, int(d.cells[i]), int(d.levels[i]))
+			if best>=0 { l.sorts[i] = best }
+		} else {
+			d.cells[i] = _of(t, first, tiles.CELL)
+			if _of(t, first, tiles.LEVEL)>=0 { d.levels[i] = _of(t, first, tiles.LEVEL) }
+		}
+	}
+	_put(w, t, path, l)
+}
+
+fn _int(x: data.Node, otherwise: int) -> int = int(min(max(ops.whole_of(x, long(otherwise)), long(-2147483648)), long(2147483647)))
+
+// ---- the brush
+
+// A box between two cells, both ends with it, and where a radius is given only what is round about its middle.
+struct Spot { x0, y0, x1, y1, radius: long }
+
+fn round_spot(x, y, radius: int) -> Spot = Spot { x0: long(x)-radius, y0: long(y)-radius, x1: long(x)+radius, y1: long(y)+radius, radius: long(radius) }
+
+fn _has(s: Spot, x, y: long) -> bool {
+	if s.radius<0 { return true }
+	let dx = x-s.x0-s.radius
+	let dy = y-s.y0-s.radius
+	return dx*dx+dy*dy<=s.radius*s.radius+s.radius
+}
+
+// One cell gets a sort, and the game its ground: `resource` is the place of that of the sort in the map, or -1.
+fn _paint_cell(d: map_doc.MapData, t: tiles.Tiles, l: _Layer, i, sort, tile, resource: int) {
+	let old = min(int(l.sorts[i]), _sorts(t)-1)
+	l.sorts[i] = sort
+	l.fixed[i] = tile
+	d.cells[i] = _of(t, sort, tiles.CELL)
+	if _of(t, sort, tiles.LEVEL)>=0 { d.levels[i] = _of(t, sort, tiles.LEVEL) }
+	if resource>=0 {
+		d.field_kinds[i] = resource
+		d.field_amounts[i] = _of(t, sort, tiles.DENSITY)
+	} else if _text(t, old, _RESOURCE)!="" {
+		d.field_kinds[i] = -1
+		d.field_amounts[i] = 0
+	}
+}
+
+fn paint(w: space.Workspace, t: tiles.Tiles, s: Spot, sort, tile: int) -> ! {
+	let d = w.map.doc.map
+	let l = _layer(w, t)?
+	let resource = _text(t, sort, _RESOURCE)
+	let at = resource=="" ? -1 : map_doc.resource_at(d, resource)
+	for y in int(max(min(s.y0, s.y1), 0))..int(min(max(s.y0, s.y1), long(d.h-1)))+1 {
+		for x in int(max(min(s.x0, s.x1), 0))..int(min(max(s.x0, s.x1), long(d.w-1)))+1 {
+			if _has(s, x, y) { _paint_cell(d, t, l, y*d.w+x, sort, tile, at) }
+		}
+	}
+	_put(w, t, data.text_in(data.member(d.extra, "tiles"), "tileset", ""), l)
+}
+
+fn _paint(w: space.Workspace, p: data.Node) -> ! {
+	let t = _with_hint(w)?
+	let id = data.text_in(p, "terrain", "")
+	let sort = _find(t, id)
+	if sort<0 { fail("tileset '"+t.texts[0]+"': unknown terrain '"+id+"' (see tileset_list)") }
+	let tile = _int(data.member(p, "tile"), -1)
+	map_edits.begin(w.map.doc)
+	if data.has_name(p, "rect") {
+		let given = data.member(p, "rect").items
+		let at = map([0, 1, 2, 3], i => i<len(given) ? long(_int(given[i], 0)) : long(0))
+		paint(w, t, Spot { x0: at[0], y0: at[1], x1: at[2], y1: at[3], radius: -1 }, sort, tile)?
+		return
+	}
+	if !data.has_name(p, "x")||!data.has_name(p, "y") { fail("expected x, y (and radius) or rect") }
+	let radius = _int(data.member(p, "radius"), 0)
+	if radius<0 {
+		_put(w, t, data.text_in(data.member(w.map.doc.map.extra, "tiles"), "tileset", ""), _layer(w, t)?)
+		return
+	}
+	paint(w, t, round_spot(_int(data.member(p, "x"), 0), _int(data.member(p, "y"), 0), radius), sort, tile)?
+}
+
+fn _with_hint(w: space.Workspace) -> tiles.Tiles! {
+	if let t = _of_map(w) { return t } else e { fail(e+" (call tiles_init first)") }
+}
+
+fn _info(w: space.Workspace, p: data.Node) -> data.Node! {
+	let t = _of_map(w)?
+	let d = w.map.doc.map
+	let x = _int(data.member(p, "x"), 0)
+	let y = _int(data.member(p, "y"), 0)
+	if x<0||y<0||x>=d.w||y>=d.h { fail("cell outside the map") }
+	let l = _layer(w, t)?
+	let shown = [-1, -1]
+	tiles.show(tiles.Map { set: t.set, sorts: l.sorts, fixed: l.fixed, wide: d.w, high: d.h, seed: unchecked(int(l.seed)) }, x, y, 1, 1, shown)
+	let i = y*d.w+x
+	let out = data.new_object()
+	data.put(out, "terrain", data.text_of(_text(t, int(l.sorts[i]), _ID)))
+	data.put(out, "under", data.number_of(shown[0]))
+	data.put(out, "top", data.number_of(shown[1]))
+	data.put(out, "cell", _letter(int(d.cells[i])))
+	data.put(out, "level", data.number_of(int(d.levels[i])))
+	return out
+}
+
+// `what` without "tiles." in front.
+fn answer(w: space.Workspace, what: str, with: data.Node) -> data.Node! {
+	if what=="sets" { return _sets(w) }
+	if what=="info" { return _info(w, with)? }
+	if what=="start" {
+		_start(w, with)?
+	} else if what=="paint" {
+		_paint(w, with)?
+	} else {
+		return w.host.other(w, "tiles."+what, with)?
+	}
+	return data.new_object()
+}

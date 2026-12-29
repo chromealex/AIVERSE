@@ -134,10 +134,9 @@ fn _target(r: book.Reader, d: ScriptCommandDef, name, where: str, wrong: [str]) 
 	}
 }
 
-let _KINDS = ["int", "enum", "bool", "point", "unit", "entity"]
 
 fn _kind(name: str) -> ArgKind? {
-	let i = book.index_of(_KINDS, name)
+	let i = book.index_of(["int", "enum", "bool", "point", "unit", "entity"], name)
 	return i<0 ? none : [ArgKind.Int, ArgKind.Enum, ArgKind.Bool, ArgKind.Point, ArgKind.Unit, ArgKind.Entity][i]
 }
 

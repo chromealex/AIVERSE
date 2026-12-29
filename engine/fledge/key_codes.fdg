@@ -18,6 +18,25 @@ let _x11 = ["32 Space", "44 Comma Minus Period Slash Num0 Num1 Num2 Num3 Num4 Nu
 
 const _KEYS = 512
 
+// What a page calls a key that is not a letter or a digit, and its name here.
+let _page = ["Escape Escape", "Enter Enter", "Tab Tab", "Backspace Backspace", "Delete Delete", "ArrowLeft Left", "ArrowRight Right", "ArrowUp Up", "ArrowDown Down", "Home Home", "End End", "PageUp PageUp", "PageDown PageDown", "- Minus", "= Equal", "[ LeftBracket", "] RightBracket", "; Semicolon", "' Apostrophe", ", Comma", ". Period", "/ Slash", "\\ Backslash", "` GraveAccent"]
+
+// The key that a page names by what it writes; 0 for others.
+fn of_page(key: str) -> int {
+	if len(key)==1 {
+		let c = int(key[0])
+		if c>='a'&&c<='z' { return file.code_of(0, chr(c-32)) }
+		if c>='A'&&c<='Z' { return file.code_of(0, key) }
+		if c>='0'&&c<='9' { return file.code_of(0, "Num"+key) }
+		if c==' ' { return file.code_of(0, "Space") }
+	}
+	for line in _page {
+		let words = split(line, " ")
+		if words[0]==key { return file.code_of(0, words[1]) }
+	}
+	return 0
+}
+
 fn _row(lines: [str]) -> [int] {
 	let row = array(_KEYS, 0)
 	for line in lines {

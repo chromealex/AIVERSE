@@ -1,0 +1,256 @@
+// The assets of a project by their names that never change: what lies in content/, the record beside each file and folder (.meta), and the settings of
+// imports in it. The records are what counts; the index is read from them anew and is only in memory. While something changes, the caller has the
+// project to itself (its lock of writers).
+use asset_records as records
+use asset_settings as settings
+use digests
+use fs
+use game_data as data
+use project_history as history
+use project_lists as lists
+use replays
+use safe_files as safe
+
+const _MOST = 20000
+
+struct Entry {
+	guid: str // 32 small hex digits, also after the file has moved
+	path: str // in content/
+	importer: str // texture, model, audio, data, folder
+	is_folder: bool
+	bytes: long
+	settings: data.Node
+}
+
+struct Host {
+	random: fn() -> str // 16 bytes that nobody can guess
+	is_recoverable: fn(str) -> bool // a material that was being published when Studio ended may still have the record of this path
+	publish: fn(history.FileEdit) -> bool! // writes the file with its journal, only if it is still as before
+}
+
+struct Index {
+	project: str
+	host: Host
+	all: [Entry] // by path
+	guids, paths: {str: int}
+}
+
+fn index(project: str, host: Host) -> Index! {
+	lists.content_folder(project)?
+	return Index { project: project, host: host, all: [], guids: {}, paths: {} }
+}
+
+fn by_guid(x: Index, guid: str) -> Entry? = has(x.guids, guid) ? x.all[x.guids[guid]] : none
+
+fn by_path(x: Index, path: str) -> Entry? = has(x.paths, path) ? x.all[x.paths[path]] : none
+
+// The picture with that name.
+fn texture(x: Index, guid: str) -> Entry? {
+	if let e = by_guid(x, guid) { if !e.is_folder&&e.importer=="texture" { return e } }
+	return none
+}
+
+fn _file(x: Index, path: str) -> str = fs.join(fs.join(x.project, "content"), path)
+
+fn _new_guid(x: Index) -> str {
+	let b = data.bytes_of(x.host.random())
+	b[6] = b[6]&15|64 // UUID v4
+	b[8] = b[8]&63|128
+	return str(digests.hex(b[0..16], false))
+}
+
+fn _write_new(path, text: str) -> bool! {
+	let beside = path+".aiverse-tmp"
+	if safe.is_taken(path) { fail("Metadata already exists: "+fs.base(path)) }
+	safe.write(beside, text)?
+	fs.rename(beside, path)?
+	return true
+}
+
+// A file of JSON; a mistake in it names the file.
+fn document(path: str) -> data.Node! {
+	match data.parse(safe.read(path)?) {
+		ok(doc) => return doc
+		err(why) => fail(path+": "+why)
+	}
+}
+
+fn _inspect(x: Index, path: str, is_folder: bool) -> Entry! {
+	let file = _file(x, path)
+	let meta = file+".meta"
+	let kind = is_folder ? "folder" : settings.importer(file)
+	let e = Entry { guid: "", path: path, importer: kind, is_folder: is_folder, bytes: 0, settings: data.nothing() }
+	if fs.is_link(meta) { fail("Metadata symlink forbidden: "+path) }
+	if fs.exists(meta) {
+		if !safe.is_plain(meta) { fail("Invalid .meta entry: "+path) }
+		let doc = document(meta)?
+		records.check(doc, kind, path, meta)?
+		e.guid = data.text_in(doc, "guid", "")
+		e.settings = data.member(doc, "settings")
+	} else {
+		// A name that can be found again is not to be replaced in silence.
+		if !is_folder&&starts_with(path, "GeneratedBuildingMaterials/")&&x.host.is_recoverable(path) {
+			fail("Missing recoverable metadata; use Material Library recovery before indexing: "+path)
+		}
+		e.guid = _new_guid(x)
+		e.settings = settings.usual(kind)
+		_write_new(meta, data.indented(records.record(e.guid, kind, e.settings), 2)+"\n")?
+	}
+	if !is_folder { e.bytes = fs.info(file)?.size }
+	return e
+}
+
+fn _scan(x: Index, folder: str, is_new: bool, out: [Entry]) -> bool! {
+	let names = fs.list(_file(x, folder))??[] // of a folder that nobody may read: none
+	for name in names {
+		let path = folder+name
+		let file = _file(x, path)
+		if fs.is_link(file)||records.is_own(name) { continue }
+		let is_folder = fs.is_dir(file)
+		if !is_folder&&!safe.is_plain(file) { continue }
+		if is_new||safe.is_taken(file+".meta") {
+			if len(out)>=_MOST { fail("Too many indexed content assets") }
+			push(out, _inspect(x, path, is_folder)?)
+		}
+		if is_folder { _scan(x, path+"/", is_new, out)? }
+	}
+	return true
+}
+
+// Reads all records. `is_new`: files without one get one, else they are left out. After a mistake the index is as before.
+fn rebuild(x: Index, is_new: bool) -> bool! {
+	lists.content_folder(x.project)?
+	fs.list(_file(x, ""))?
+	let all: [Entry] = []
+	_scan(x, "", is_new, all)?
+	sort_by(all, e => e.path)
+	let guids: {str: int} = {}
+	let paths: {str: int} = {}
+	for i in 0..len(all) {
+		let e = all[i]
+		if has(guids, e.guid) {
+			fail("GUID conflict between content/"+all[guids[e.guid]].path+" and content/"+e.path+". Resolve the .meta collision before rebuilding.")
+		}
+		guids[e.guid] = i
+		paths[e.path] = i
+	}
+	x.all = all
+	x.guids = guids
+	x.paths = paths
+	return true
+}
+
+fn _has_link(x: Index, path: str) -> bool {
+	var at = _file(x, "")
+	for part in split(path, "/") {
+		at = fs.join(at, part)
+		if fs.is_link(at) { return true }
+	}
+	return false
+}
+
+fn _meta(path: str) -> str = "content/"+path+".meta"
+
+// Is this edit of a record one that may be made now? Gives the asset as it is.
+fn check(x: Index, edit: history.FileEdit) -> Entry! {
+	let before = data.parse(edit.before)?
+	records.check_same(before, data.parse(edit.after)?)?
+	rebuild(x, false)?
+	if let e = by_guid(x, data.text_in(before, "guid", "")) {
+		if !e.is_folder&&e.importer==data.text_in(before, "importer", "") {
+			if data.clean(edit.path)!=_meta(e.path) { fail("Asset path changed; refresh Assets") }
+			if _has_link(x, e.path) { fail("Asset path has a symlink") }
+			if !safe.is_plain(_file(x, e.path)) { fail("Asset no longer exists") }
+			return e
+		}
+	}
+	fail("Asset identity changed; refresh Assets")
+}
+
+fn _checked_again(x: Index, was: Entry, after: data.Node) -> Entry! {
+	rebuild(x, false)?
+	if let e = by_guid(x, was.guid) {
+		if e.path==was.path&&data.write(e.settings)==data.write(data.member(after, "settings")) { return e }
+	}
+	fail("Asset index does not match saved metadata")
+}
+
+fn _taken_back(x: Index, edit: history.FileEdit) -> bool! {
+	for e in history.reversed([edit])? { x.host.publish(e)? }
+	return rebuild(x, false)?
+}
+
+// Writes the edit. If the index does not agree with it, the file is as before.
+fn apply(x: Index, edit: history.FileEdit) -> Entry! {
+	let was = check(x, edit)?
+	x.host.publish(edit)?
+	match _checked_again(x, was, data.parse(edit.after)?) {
+		ok(e) => return e
+		err(why) => {
+			if let done = _taken_back(x, edit) { fail(why) } else e { fail(why+"; metadata rollback/index recovery failed: "+e) }
+		}
+	}
+}
+
+// A changed setting: the edit of the record, for the history, and its name there.
+struct Change {
+	edit: history.FileEdit
+	label: str
+}
+
+fn change(x: Index, guid, key: str, value: data.Node) -> Change! {
+	if !replays.is_guid(guid) { fail("Invalid GUID") }
+	if let e = by_guid(x, guid) {
+		settings.check(e.importer, key, value)?
+		if _has_link(x, e.path) { fail("Asset path has a symlink") }
+		let meta = _file(x, e.path)+".meta"
+		if !safe.is_plain(meta) { fail("Refusing to edit invalid asset .meta") }
+		let before = safe.read(meta)?
+		let doc = records.changed(data.parse(before)?, guid, e.importer, key, value)?
+		let after = doc.kind==data.NOTHING ? before : data.indented(doc, 2)+"\n"
+		return Change { edit: history.FileEdit { path: _meta(e.path), before: before, after: after, is_new: false }, label: "Asset: "+e.path+" / "+key }
+	}
+	fail("Asset was not found; refresh Assets")
+}
+
+fn _toy(dir: str) -> Host {
+	let count = [0]
+	return Host { random: () => _next(count), is_recoverable: p => ends_with(p, "lost.png"), publish: e => _put(dir, e)? }
+}
+
+fn _next(count: [int]) -> str {
+	count[0] += 1
+	return join(map(range(0, 16), i => chr(count[0])), "")
+}
+
+fn _put(dir: str, e: history.FileEdit) -> bool! {
+	let path = fs.join(dir, e.path)
+	if safe.read(path)?!=e.before { fail("changed") }
+	fs.write(path, e.after)?
+	return true
+}
+
+test "names stay with their files" {
+	let dir = fs.temp_dir()?
+	fs.make_dir(dir+"/content/a")?
+	fs.write(dir+"/content/a/b.png", "123")?
+	fs.write(dir+"/content/c.txt", "")?
+	let x = index(dir, _toy(dir))?
+	rebuild(x, false)?
+	assert len(x.all)==0
+	rebuild(x, true)?
+	assert join(map(x.all, e => e.path+" "+e.importer), ",")=="a folder,a/b.png texture,c.txt data"
+	let guid = by_path(x, "a/b.png")?.guid
+	assert guid=="02020202020242028202020202020202"&&texture(x, guid)?.bytes==3
+	fs.rename(dir+"/content/a/b.png", dir+"/content/d.png")?
+	fs.rename(dir+"/content/a/b.png.meta", dir+"/content/d.png.meta")?
+	rebuild(x, true)?
+	assert by_guid(x, guid)?.path=="d.png"
+	let c = change(x, guid, "maxSize", data.number_of(512))?
+	assert c.label=="Asset: d.png / maxSize"&&data.member(apply(x, c.edit)?.settings, "maxSize").text=="512"
+	assert (apply(x, c.edit)??x.all[0]).path=="a" // not as before any more
+	fs.copy(dir+"/content/d.png.meta", dir+"/content/e.png.meta")?
+	fs.write(dir+"/content/e.png", "")?
+	assert !(rebuild(x, true)??false)&&len(x.all)==3
+	fs.remove(dir)?
+}

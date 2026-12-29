@@ -66,7 +66,7 @@ void fxPlanner() {
 }
 
 void builtinEffectsParse() {
-    for (const std::string text : {world::physisFlameEffectJson(), world::physisSmokeEffectJson()}) {
+    for (const std::string& text : {world::physisFlameEffectJson(), world::physisSmokeEffectJson()}) {
         fx::EffectDef def;
         std::vector<std::string> errors;
         const bool ok = fx::parseEffect(Json::parse(text), "builtin", def, errors);

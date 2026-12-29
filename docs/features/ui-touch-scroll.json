@@ -19,8 +19,8 @@
     "engine/assets/ui/theme.rcss",
     "engine/ui/UiLayer.cpp",
     "engine/ui/UiLayer.h",
-    "engine/ui/UiTextFit.cpp",
-    "engine/ui/UiTouchScroll.h",
+    "engine/fledge/ui_fit.fdg",
+    "engine/fledge/ui_touch.fdg",
     "skills/ui/nemi-input/SKILL.md",
     "tests/ui_touch_scroll.cpp",
     "tests/ui_viewport.cpp"
@@ -36,7 +36,7 @@
       "status": "pass",
       "note": "Touch pan + fling for every overflow:auto/scroll RmlUi box through UiLayer; engine menu/lobby/modal scroll.",
       "evidence": [
-        "engine/ui/UiTouchScroll.h",
+        "engine/fledge/ui_touch.fdg",
         "engine/ui/UiLayer.cpp"
       ]
     },
@@ -45,14 +45,14 @@
       "note": "Touch reaches the gesture only through a layer-owned InputFlow context UI.TouchScroll (platform::InputFlowAdapter); gesture is presentation-only, no genre code, GPU-TWIN exempt (docs/agents/inputflow.md).",
       "evidence": [
         "docs/agents/inputflow.md",
-        "engine/ui/UiTouchScroll.h"
+        "engine/fledge/ui_touch.fdg"
       ]
     },
     "native_api": {
       "status": "pass",
       "note": "nemi::ui::TouchScroll and UiLayer::touchScrolling().",
       "evidence": [
-        "engine/ui/UiTouchScroll.h",
+        "engine/fledge/ui_touch.fdg",
         "engine/ui/UiLayer.h"
       ]
     },
@@ -92,7 +92,7 @@
       "status": "pass",
       "note": "O(1) per touch event and per frame; no allocation per event besides InputFlow's existing per-update span.",
       "evidence": [
-        "engine/ui/UiTouchScroll.h"
+        "engine/fledge/ui_touch.fdg"
       ]
     },
     "platforms": {
