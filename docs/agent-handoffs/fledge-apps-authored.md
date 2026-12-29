@@ -1,4 +1,4 @@
-# fledge-apps, stages 96-102: sequences of Motion Director, models, languages, layers and roads of a map, campaigns, keys of rules, scenarios
+# fledge-apps, stages 96-103: sequences of Motion Director, models, languages, layers and roads of a map, campaigns, keys of rules, scenarios, scripts, mods, networks
 
 Owner: apps. Branch `claude/project-thread-cysi54`, after docs/agent-handoffs/fledge-apps-buildings.md, target `6.0.0`.
 
@@ -77,4 +77,14 @@ named; a check with an error after the end of a run is one line of the report an
 written ("squad", not its members); `events` has no zero for an event that a check asks for; the order of `text` and `keys` in rules_schema. The five
 MCP tests of scenarios, simulation checks, playtests and the registry pass with the new server. Not run: Studio.
 
-Next step: small groups (scripts, numbers, mods, devices), terrain, materials after `fs.is_link` of Fledge.
+## Stage 103: scripts, mods, networks, headsets
+
+`script_ops.fdg` (script_*), `mods_ops.fdg` (mods_*), `net_ops.fdg` (lockstep_*), `battle_ops.fdg` (battle_net_simulate, only where battles are built)
+and `xr_ops.fdg` (xr_*): 20 operations. The engine is asked for what it owns: compiling, mods, replays, battles. New for all operations: a step may
+hold a file that has to be new ("new") together with what it saves, both or none. `Workspace.cpp` declared six groups only where battles are built;
+that is gone.
+
+Checked: 5,400 random calls with their files, old server against new; the same but for the words when a file is not there. MCP tests of mods,
+lockstep, time travel, XR recordings and the registry pass with the new server. Not run: Studio, a build without battles.
+
+Next step: numbers and devices (their rules are in libraries/), terrain, materials after `fs.is_link` of Fledge.
