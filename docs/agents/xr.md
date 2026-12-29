@@ -196,7 +196,7 @@ XR devices, gestures, `xrReference()` preset, simulator. Details in `docs/enhanc
 - Checks: `tests/xr/web/test.sh` PASS — Emscripten 6.0.13 build of the host + headless Chromium with a mocked
   navigator.xr: install, support query, VR session (window loop paused, 2 views, present into the layer framebuffer,
   controller trigger → InputFlow UseRightAmount 0.60), end resumes the loop, AR session (screen pointer, plane).
-  `xr_webxr_protocol` covers tangents/views. Web runtime objects (PlatformWeb, GfxGL, WebXrHost) compile in an
+  `xr_webxr_protocol` covers tangents/views. Web runtime objects (PlatformWeb, OpenGLDevice, WebXrHost) compile in an
   `emcmake` configure with `NEMI_WEB_XR=ON`. NOT RUN: a full web game link, a real headset or phone browser.
 - Not yet: game client wiring (render two eye views with `makeXrCameraViews` and call `present`) — X11 sample; the
   native OpenXrStereo host is likewise not wired into a game client yet.

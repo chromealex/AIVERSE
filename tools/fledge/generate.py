@@ -31,6 +31,7 @@ LIBRARIES = {
     "nemi_build_fdg": ROOT / "tools/nemibuild/fledge",
     "nemi_gfx_fdg": ROOT / "engine/gfx/fledge",
     "nemi_cpu_fdg": ROOT / "engine/gfx/cpu/fledge",
+    "nemi_gl_fdg": ROOT / "engine/gfx/gl/fledge",
     "nemi_d3d_fdg": ROOT / "engine/gfx/d3d/fledge",
     "nemi_system_fdg": ROOT / "engine/system/fledge",
     "nemi_codecs_fdg": ROOT / "engine/video/windows/fledge",

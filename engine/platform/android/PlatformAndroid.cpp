@@ -262,7 +262,7 @@ void onCmd(android_app* app, int32_t cmd) {
 #endif
         if (app->window && initEGL()) {
             if (!g_device) {
-                // GfxGL.cpp program binary cache: linked programs kept in the app's files (an explicit
+                // OpenGL program binary cache: linked programs kept in the app's files (an explicit
                 // NEMI_GL_PROGRAM_CACHE wins; "0" turns it off).
                 if (app->activity && app->activity->internalDataPath) {
                     const std::string dir = std::string(app->activity->internalDataPath) + "/gl-programs";

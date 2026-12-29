@@ -130,6 +130,23 @@ function(nemi_fledge_add_direct3d target)
     nemi_fledge_add_c(${target} nemi_d3d_fdg "${_dir}/generated/nemi_d3d_fdg.c;${_dir}/direct3d/windows.c")
 endfunction()
 
+# OpenGL (engine/gfx/gl/fledge): GLES 3, WebGL 2 and desktop OpenGL 3.3, for programs with that backend.
+set(_dir ${NEMI_FLEDGE_ROOT}/engine/gfx/gl/fledge)
+if(EXISTS ${_dir} AND NOT NEMI_PLATFORM STREQUAL "ios")
+    add_library(nemi_gfx_gl STATIC EXCLUDE_FROM_ALL ${_dir}/OpenGLDevice.cpp)
+    target_include_directories(nemi_gfx_gl PUBLIC ${NEMI_FLEDGE_ROOT})
+    target_compile_features(nemi_gfx_gl PUBLIC cxx_std_20)
+    target_link_libraries(nemi_gfx_gl PUBLIC nemi_fledge Threads::Threads)
+    nemi_fledge_add_c(nemi_gfx_gl nemi_gl_fdg ${_dir}/generated/nemi_gl_fdg.c)
+    if(WIN32)
+        target_link_libraries(nemi_gfx_gl PUBLIC opengl32)
+    elseif(ANDROID)
+        target_link_libraries(nemi_gfx_gl PUBLIC EGL GLESv3)
+    elseif(UNIX AND NOT APPLE AND NOT EMSCRIPTEN)
+        target_link_libraries(nemi_gfx_gl PUBLIC EGL GLESv2)
+    endif()
+endif()
+
 # The codecs of Windows (engine/video/windows/fledge), whose C++ side the target has too.
 function(nemi_fledge_add_codecs target)
     set(_dir ${NEMI_FLEDGE_ROOT}/engine/video/windows/fledge)
