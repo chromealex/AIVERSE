@@ -1,0 +1,141 @@
+// Keys to press in time during a cutscene (nemilib/mechanics/CinematicQte.h). Counted in ticks of the simulation, never in those of a device.
+
+const MOST: long = 100000
+const TIMES: long = 1000
+const STEPS = 32
+const _SCALE: long = 10000 // the largest, in thousandths
+const _WORD: long = 0xFFFFFFFF
+
+const PRESS = 0
+const MASH = 1
+const HOLD = 2
+const SEQUENCE = 3
+
+const NONE = 0
+const SUCCESS = 1
+const PERFECT = 2
+const FAIL = 3
+const AUTO = 4
+const SKIPPED = 5
+
+// A row for each: number, when, kind, key, open, close, best from, best to, times, how long, strict, where to after success and after a
+// failure, whether a failure ends the scene, where its steps begin and how many there are.
+const DEF = 16
+const KEY = 2 // a step: key, window
+const OPTIONS = 5 // window, window for access, times, how long, by itself
+const PROGRESS = 14 // number, start, base, open, close, best from, best to, times, how long, step, pressed, held since, window, holds
+const INPUT = 3 // tick, key, down
+
+fn sound_options(o: [long], at: int) -> bool =
+	_in(o[at], 100)&&_in(o[at+1], 1000)&&_in(o[at+2], 100)&&_in(o[at+3], 100)
+
+fn _in(v, low: long) -> bool = v>=low&&v<=_SCALE
+
+fn fault(q: [long], at: int, steps: [long]) -> str {
+	let kind = q[at+2]
+	if q[at]<=0 { return "id: must be positive" }
+	if kind>SEQUENCE { return "kind: unknown" }
+	if q[at+11]<0||q[at+12]<0 { return "onSuccess: branch targets must be 0 or sync ids" }
+	if kind!=SEQUENCE&&q[at+3]<=0 { return "button: must be positive" }
+	let open = q[at+4]
+	let close = q[at+5]
+	if close<1||close>MOST { return "close: must be 1..100000 ticks" }
+	if kind==PRESS {
+		if open<1||open>close { return "open: must be 1..close" }
+		let from = q[at+6]
+		let to = q[at+7]
+		if (from!=0||to!=0)&&(from<open||from>to||to>close) { return "perfect: must lie inside [open, close]" }
+	} else if kind==MASH {
+		if q[at+8]<1||q[at+8]>TIMES { return "count: must be 1..1000" }
+	} else if kind==HOLD {
+		if q[at+9]<1||q[at+9]>MOST { return "hold: must be 1..100000 ticks" }
+	} else {
+		let n = q[at+15]
+		if n<1||n>STEPS { return "steps: expected 1..32 steps" }
+		for i in 0..n {
+			let s = int(q[at+14])+KEY*int(i)
+			let window = steps[s+1]&_WORD
+			if steps[s]<=0||window<1||window>MOST { return "steps: buttons positive, windows 1..100000" }
+		}
+	}
+	return ""
+}
+
+// A window from `open` to `close` made wider or narrower around its middle; it never closes and opens at 1 at the earliest.
+fn first(open, close, thousandths: long) -> long {
+	let span = close-open+1
+	let wide = max(1, span*thousandths/1000)
+	return max(1, (open*2+span-1-(wide-1))/2)
+}
+
+fn last(open, close, thousandths: long) -> long =
+	min(first(open, close, thousandths)+max(1, (close-open+1)*thousandths/1000)-1, MOST*_SCALE/1000)
+
+fn window(o: [long], at: int) -> long = o[at]*o[at+1]/1000
+
+fn start(q: [long], at: int, steps, o: [long], from: int, tick: long, p: [long], to: int) {
+	let wide = window(o, from)
+	let kind = q[at+2]
+	for i in 0..PROGRESS { p[to+i] = 0 }
+	p[to] = q[at]
+	p[to+1] = tick
+	p[to+2] = tick
+	p[to+12] = wide
+	if kind==PRESS {
+		p[to+3] = first(q[at+4], q[at+5], wide)
+		p[to+4] = last(q[at+4], q[at+5], wide)
+		if q[at+7]!=0 {
+			p[to+5] = max(first(q[at+6], q[at+7], wide), p[to+3])
+			p[to+6] = min(last(q[at+6], q[at+7], wide), p[to+4])
+		}
+	} else { p[to+4] = last(1, kind==SEQUENCE ? steps[int(q[at+14])+1]&_WORD : q[at+5], wide) }
+	p[to+7] = max(1, (q[at+8]*o[from+2]+999)/1000)
+	p[to+8] = max(1, q[at+9]*o[from+3]/1000)
+}
+
+// What the inputs up to `tick`, in their order, make of it. NONE: it is still open.
+fn judge(q: [long], at: int, steps, p: [long], to: int, inputs: [long], tick: long) -> int {
+	let kind = q[at+2]
+	let strict = q[at+10]!=0
+	for i in 0..len(inputs)/INPUT {
+		let now = inputs[INPUT*i]&_WORD
+		if now<=p[to+1]||now>tick { continue }
+		if kind==HOLD&&p[to+13]!=0&&now>=(p[to+11]+p[to+8]&_WORD) { return SUCCESS }
+		let since = now-p[to+2]&_WORD
+		let key = inputs[INPUT*i+1]
+		let down = inputs[INPUT*i+2]&255
+		if down==0 {
+			if kind==HOLD&&key==q[at+3]&&p[to+13]!=0 { return FAIL }
+			continue
+		}
+		let wanted = kind==SEQUENCE ? steps[int(q[at+14])+KEY*int(p[to+9])] : q[at+3]
+		if key!=wanted {
+			if strict { return FAIL }
+			continue
+		}
+		if kind==PRESS {
+			if since<p[to+3]||since>p[to+4] { return FAIL }
+			return p[to+6]!=0&&since>=p[to+5]&&since<=p[to+6] ? PERFECT : SUCCESS
+		}
+		if kind==HOLD&&p[to+13]!=0 { continue }
+		if since>p[to+4] { return FAIL }
+		if kind==MASH {
+			p[to+10] += 1
+			if p[to+10]>=p[to+7] { return SUCCESS }
+		} else if kind==HOLD {
+			p[to+13] = 1
+			p[to+11] = now
+		} else {
+			p[to+9] += 1
+			if p[to+9]==q[at+15] { return SUCCESS }
+			p[to+2] = now
+			p[to+4] = last(1, steps[int(q[at+14])+KEY*int(p[to+9])+1]&_WORD, p[to+12])
+		}
+	}
+	if kind==HOLD&&p[to+13]!=0 { return tick>=(p[to+11]+p[to+8]&_WORD) ? SUCCESS : NONE }
+	return tick>=(p[to+2]+p[to+4]&_WORD) ? FAIL : NONE
+}
+
+fn sound(p: [long], at: int) -> bool =
+	(p[at]>=0&&p[at+2]>=p[at+1]&&p[at+12]>=100&&p[at+12]<=_SCALE*_SCALE/1000&&p[at+9]<=STEPS&&
+		p[at+7]<=TIMES*_SCALE/1000+1&&p[at+10]<=p[at+7]&&(p[at+13]==0||p[at+11]>p[at+1]))

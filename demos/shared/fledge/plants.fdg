@@ -1,0 +1,116 @@
+// Colours and places of the plants of two demos: the grown tree with a wood behind it, and the plot of the ecology
+use math
+use noise
+use solids
+
+const _SUMMER = 1
+const _AUTUMN = 2
+const _GOLDEN: f32 = 2.3999 // turn between neighbours that fills a circle evenly
+
+fn _of(spring, summer, autumn: vec3, season: int) -> vec3 { return season<_SUMMER ? spring : season<_AUTUMN ? summer : autumn }
+
+// Linear colour of a leaf; `season` 0 spring .. 3 winter
+fn _leaf(name: str, season: int) -> vec3 {
+	if name=="oak" { return _of(vec3(0.20, 0.30, 0.05), vec3(0.085, 0.165, 0.030), vec3(0.42, 0.17, 0.035), season) }
+	if name=="birch" { return _of(vec3(0.24, 0.34, 0.06), vec3(0.13, 0.22, 0.040), vec3(0.62, 0.38, 0.04), season) }
+	if name=="shrub" { return _of(vec3(0.20, 0.30, 0.06), vec3(0.10, 0.18, 0.035), vec3(0.45, 0.12, 0.05), season) }
+	if name=="spruce" { return _of(vec3(0.07, 0.14, 0.045), vec3(0.040, 0.095, 0.036), vec3(0.040, 0.095, 0.036), season) }
+	if name=="pine" { return _of(vec3(0.09, 0.17, 0.055), vec3(0.065, 0.13, 0.048), vec3(0.065, 0.13, 0.048), season) }
+	return _of(vec3(0.17, 0.25, 0.06), vec3(0.115, 0.18, 0.045), vec3(0.24, 0.21, 0.06), season)
+}
+
+// By how much the picture of a leaf, whose mean brightness is 0.36, is tinted
+fn leaf(name: str, season: int) -> vec4 {
+	let c = _leaf(name, season)
+	return vec4(min(1.0, c.x/0.36), min(1.0, c.y/0.36), min(1.0, c.z/0.36), 1.0)
+}
+
+// Tints of the soil and of the grass around the grown tree
+fn season_ground(season: int) -> [vec4] {
+	if season==0 { return [vec4(0.95, 1.12, 0.80, 1.0), vec4(0.95, 1.12, 0.85, 1.0)] }
+	if season==_SUMMER { return [vec4(0.86, 0.98, 0.80, 1.0), vec4(0.86, 0.95, 0.80, 1.0)] }
+	if season==_AUTUMN { return [vec4(1.30, 1.02, 0.85, 1.0), vec4(1.60, 0.95, 0.75, 1.0)] }
+	return [vec4(1.20, 1.05, 1.15, 1.0), vec4(1.75, 1.02, 1.30, 1.0)]
+}
+
+// The same tree far away, `count` of them: x, z, turn and how high it is beside the near one
+fn wood(count: int) -> [vec4] {
+	let out: [vec4] = []
+	for i in 0..count {
+		let h = noise._mix(u64(i+77))
+		let a: f32 = (f32(i)+f32(h%100)*0.01)*_GOLDEN
+		let r: f32 = 62.0+70.0*f32(i)/f32(count)+f32((h>>20)&15)
+		push(out, vec4(solids.cos(a)*r, solids.sin(a)*r, f32((h>>8)&63)*0.1, 0.8+0.006*f32((h>>16)&63)))
+	}
+	return out
+}
+
+fn _between(dry, fresh: vec4, k: f32) -> vec4 { return dry+(fresh-dry)*k }
+
+// Tints of the soil and of the grass of the plot. `moisture` 0..1
+fn plot_ground(moisture: f32, meadow: bool) -> [vec4] {
+	let soil = meadow ? vec4(0.95, 0.92, 0.85, 1.0) : vec4(0.9, 1.0, 0.85, 1.0)
+	return [_between(vec4(1.55, 1.05, 0.85, 1.0), soil, moisture), _between(vec4(1.9, 1.15, 0.9, 1.0), vec4(0.95, 1.05, 0.85, 1.0), moisture)]
+}
+
+// Tint of a plant by its foliage 0..1
+fn plant(foliage: f32, meadow: bool) -> vec4 {
+	if meadow { return vec4(1.55-0.55*foliage, 0.80+0.20*foliage, 0.75+0.25*foliage, 1.0) }
+	let k: f32 = min(max(foliage*1.1, 0.0), 1.0)
+	return vec4(0.62+(0.27-0.62)*k, 0.36+(0.50-0.36)*k, 0.10, 1.0)
+}
+
+// The tussocks of a clump, which widens as it grows: x, z, turn and size of each
+fn clump(size: f32) -> [vec4] {
+	let out: [vec4] = []
+	for i in 0..9 {
+		let a: f32 = f32(i)*2.4
+		let share: f32 = f32(i)/9.0
+		let reach: f32 = 0.5*size*sqrt(share)
+		push(out, vec4(solids.cos(a)*reach, solids.sin(a)*reach, a*1.7, size*(2.3-0.7*share)))
+	}
+	return out
+}
+
+// Colours of the corners of a tussock. `paint`: open places, straw and sway, a byte each, sway in the highest
+fn tussock(paint: [int]) -> [vec4] {
+	let out: [vec4] = []
+	for c in paint {
+		let open: f32 = 0.45+0.55*f32(c&255)/255.0
+		let dry: f32 = f32((c>>8)&255)/255.0
+		push(out, vec4((0.13+0.50*dry)*open, (0.33+0.16*dry)*open, (0.05+0.16*dry)*open, f32((c>>24)&255)/255.0))
+	}
+	return out
+}
+
+// The sign over a plant that the page compares and the ring under it: radius of the ring, height and size of the sign
+fn sign(size, time: f32, meadow: bool) -> vec3 {
+	let wide: f32 = meadow ? 0.25+0.8*size : 0.55+1.1*size
+	let top: f32 = meadow ? 1.5*size+0.2 : 6.3*size+0.5
+	let scale: f32 = meadow ? 0.3 : 0.7
+	return vec3(wide, top+0.08*solids.sin(time*2.2)+scale, scale)
+}
+
+// The parent and the offspring that the page compares, by their numbers in the list, -1 none. `plants`: key, key of the parent and
+// is it dead, of each
+fn compared(plants: [long]) -> [int] {
+	let n = len(plants)/3
+	var first = -1
+	for i in 0..n {
+		if plants[i*3+2]==0&&plants[i*3]==1 { first = i }
+	}
+	for i in 0..n {
+		if first>=0||plants[i*3+2]!=0 { continue }
+		for j in 0..n {
+			if plants[j*3+2]==0&&plants[j*3+1]==plants[i*3] { first = i }
+		}
+	}
+	var second = -1
+	for i in 0..n {
+		if first<0&&plants[i*3+2]==0 { first = i }
+	}
+	for i in 0..n {
+		if first>=0&&second<0&&plants[i*3+2]==0&&plants[i*3+1]==plants[first*3] { second = i }
+	}
+	return [first, second]
+}

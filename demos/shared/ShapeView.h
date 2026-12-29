@@ -6,6 +6,15 @@
 #include <tuple>
 
 namespace nemi::demo {
+// A shape of fledge/meshes.fdg.
+inline render::Mesh made(gfx::Device& dev, int shape, float3 size = {}, float detail = 0) {
+    render::MeshBuilder b;
+    const fl_arr_f32 corners = nemi_demos_corners(shape, size.x, size.y, size.z, detail);
+    for (const float* c = corners.ptr; c != corners.ptr + corners.len; c += 6) b.addVertex({c[0], c[1], c[2]}, {c[3], c[4], c[5]}, ~0u);
+    const fl_arr_int indices = nemi_demos_indices(shape, size.x, size.y, size.z, detail);
+    for (const int32_t* i = indices.ptr; i != indices.ptr + indices.len; i += 3) b.addTriangle(uint32_t(i[0]), uint32_t(i[1]), uint32_t(i[2]));
+    return b.upload(dev);
+}
 class ShapeView {
 public:
     void init(gfx::Device& dev, float plaza) {
@@ -21,7 +30,7 @@ public:
         crystal.cylinder({0, 0, 0}, .02f, .38f, 6, false, 1); crystal.cylinder({0, .38f, 0}, 1, .62f, 6, false, .02f);
         for (auto [solid, mesh] : {std::pair{Solid::Box, &cube}, {Solid::Cylinder, &rod}, {Solid::Cone, &cone}, {Solid::Ball, &ball}, {Solid::Crystal, &crystal}})
             meshes_[{solid, 0, 0, 0, 0}] = mesh->upload(dev);
-        meshes_[{Solid::Wedge, 0, 0, 0, 0}] = made(0, {}, 0);
+        meshes_[{Solid::Wedge, 0, 0, 0, 0}] = made(dev, 0);
     }
     void draw(render::Renderer3D& r, const Shapes& shapes, bool plaza = true) {
         if (plaza) r.drawMesh(plaza_, {}, {1, 1, 1, 1}, render::kDrawNoCastShadow, .12f);
@@ -46,16 +55,7 @@ private:
         const auto found = meshes_.find(key);
         if (found != meshes_.end()) return found->second;
         require(meshes_.size() < 600, "A solid of changing size needs Shapes::bar");
-        return meshes_[key] = made(solid == Solid::Ring ? 1 : 2, p.size, p.detail);
-    }
-    // A shape of fledge/meshes.fdg.
-    render::Mesh made(int shape, float3 size, float detail) {
-        render::MeshBuilder b;
-        const fl_arr_f32 corners = nemi_demos_corners(shape, size.x, size.y, size.z, detail);
-        for (const float* c = corners.ptr; c != corners.ptr + corners.len; c += 6) b.addVertex({c[0], c[1], c[2]}, {c[3], c[4], c[5]}, ~0u);
-        const fl_arr_int indices = nemi_demos_indices(shape, size.x, size.y, size.z, detail);
-        for (const int32_t* i = indices.ptr; i != indices.ptr + indices.len; i += 3) b.addTriangle(uint32_t(i[0]), uint32_t(i[1]), uint32_t(i[2]));
-        return b.upload(*device_);
+        return meshes_[key] = made(*device_, solid == Solid::Ring ? 1 : 2, p.size, p.detail);
     }
     gfx::Device* device_ = nullptr;
     render::Mesh plaza_;

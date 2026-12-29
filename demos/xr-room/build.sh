@@ -18,8 +18,10 @@ if [ -f "$rsp/linkLibs.rsp" ]; then libs=(@"$rsp/linkLibs.rsp"); else
   # Ninja keeps no response files: take the client's LINK_LIBRARIES from build.ninja.
   read -r -a libs < <(awk '/^build index\.html: CXX_EXECUTABLE_LINKER__nemi_client/{f=1;next} f&&/LINK_LIBRARIES =/{sub(/.*LINK_LIBRARIES = /,"");print;exit}' build.ninja)
 fi
+scenes=$(mktemp -d); trap 'rm -rf "$scenes"' EXIT
+"$root/demos/shared/fledge.sh" "$scenes/scenes.o"
 em++ -std=c++20 -O2 -DNDEBUG -DRMLUI_STATIC_LIB -DNEMI_WEB_XR=1 -I"$root" -I"$root/libraries/include" "${inc[@]}" \
-    "$demo/main.cpp" -Wl,--start-group "${libs[@]}" -Wl,--end-group -o "$out/index.js" \
+    "$demo/main.cpp" "$scenes/scenes.o" -Wl,--start-group "${libs[@]}" -Wl,--end-group -o "$out/index.js" \
     --preload-file="$root/engine/assets/fonts/ui.ttf@/xr/ui.ttf" \
     --preload-file="$root/engine/assets/ui@/xr/ui" \
     --pre-js "$root/engine/platform/web/webxr.js" \
