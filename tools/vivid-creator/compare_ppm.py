@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Nemi VIVID Creator material A/B validation of native PPM screenshots.
 
-Compare only the 3D viewport to the RIGHT of the Creator's ImGui DNA
+Compare only the 3D viewport to the RIGHT of the Creator's DNA
 inspector. A change in text labels or unsaved-revision UI is not evidence
 of a changed eye/skin/groom shader.
 """

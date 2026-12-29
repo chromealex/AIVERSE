@@ -1,0 +1,13 @@
+// What works on the documents of the interface (engine/ui/fledge/Tree.cpp): the screen reader and the look for texts that do not fit.
+use ui_fit
+use ui_reader
+
+@export(nemi_fdg_ui_reader) fn reader_of(tree: ptr) -> fn(ui_reader.ReaderDo, long) {
+	let r = ui_reader.reader()
+	return (op, a) => ui_reader.call(r, tree, op, a)
+}
+
+// `tell`: document, element, text, how much wider and higher, whether it is cut.
+@export(nemi_fdg_ui_tight) fn tight(tree: ptr, tell: fn(str, str, str, f32, f32, bool)) {
+	for x in ui_fit.tight_texts(tree) { tell(x.document, x.element, x.text, x.wide, x.high, x.is_cut) }
+}

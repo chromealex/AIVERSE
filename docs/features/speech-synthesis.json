@@ -31,7 +31,7 @@
     "apps/renderbench/VividHumans.h",
     "tests/speech/speech_lua_test.cpp",
     "engine/ui/UiScreenReader.h",
-    "engine/ui/UiScreenReader.cpp",
+    "engine/fledge/ui_reader.fdg",
     "engine/ui/UiLayer.h",
     "engine/ui/UiLayer.cpp",
     "tests/ui_screen_reader.cpp",
