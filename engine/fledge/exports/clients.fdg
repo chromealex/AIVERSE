@@ -3,12 +3,15 @@ use actor_hands
 use actor_screen
 use actor_touch
 use battle_report
+use city_load
+use headless_report
 use hero_duel
 use match_file
 use pad_cursor
 use place_bot
 use place_door
 use place_link
+use place_report
 use pulse_route
 use real
 
@@ -219,3 +222,24 @@ use real
 @export(nemi_fdg_pulse_route) fn pulse_route_read(s: str, frames: [u64], views: [f32], sizes: [int]) -> str {
 	return pulse_route.read(s, frames, views, sizes)
 }
+
+@export(nemi_fdg_city_chance) fn city_chance(seed: u64, who: int) -> long { return city_load.chance(seed, who) }
+@export(nemi_fdg_city_wander) fn city_wander(thumb: [city_load.CityThumb], now: u64) -> bool { return city_load.wander(thumb, now) }
+@export(nemi_fdg_city_times) fn city_times(ms, out: [f64]) { city_load.times(ms, out) }
+@export(nemi_fdg_city_run) fn city_run(replicate: str, n: [long], v: [f64]) -> str { return city_load.run(replicate, n, v) }
+@export(nemi_fdg_city_top) fn city_top(names: [str], counts: [long], sent: long) -> str { return city_load.top(names, counts, sent) }
+@export(nemi_fdg_city_state) fn city_state(n: [long], v: [f64]) -> str { return city_load.state(n, v) }
+@export(nemi_fdg_city_far) fn city_far(n: [long]) -> str { return city_load.far(n) }
+
+@export(nemi_fdg_place_opening) fn place_opening(n: [int], tickets, plain: bool) -> str { return place_report.opening(n, tickets, plain) }
+@export(nemi_fdg_place_state) fn place_state(n: [long], v: [f64]) -> str { return place_report.state(n, v) }
+@export(nemi_fdg_place_bots) fn place_bots(what: str, n: [long], v: [f64]) -> str { return place_report.bots(what, n, v) }
+@export(nemi_fdg_place_load) fn place_load(n: [long], v: [f64], same: bool) -> str { return place_report.load(n, v, same) }
+
+@export(nemi_fdg_match_ways) fn match_ways(name: str, n: [long], v: [f64]) -> str { return headless_report.ways(name, n, v) }
+@export(nemi_fdg_match_solver) fn match_solver(name: str, n: [long], v: [f64]) -> str { return headless_report.solver(name, n, v) }
+@export(nemi_fdg_match_row) fn match_row(ratio: f64) -> int { return headless_report.row(ratio) }
+@export(nemi_fdg_match_rows) fn match_rows(n: [long], v: [f64]) -> str { return headless_report.rows(n, v) }
+@export(nemi_fdg_match_profile) fn match_profile(names: [str], ns: [long], ticks: long) -> str { return headless_report.profile(names, ns, ticks) }
+@export(nemi_fdg_match_group) fn match_group(kind: str, planet: bool, n: [long], ms: f64) -> str { return headless_report.group(kind, planet, n, ms) }
+@export(nemi_fdg_match_player) fn match_player(name: str, n: [long], resources: [str]) -> str { return headless_report.player(name, n, resources) }

@@ -1,0 +1,100 @@
+// What a match without a screen tells on the terminal: state, benches of ways and groups, profile (apps/headless)
+use places
+
+const MILLION = 1000000.0
+
+fn _fix(v: f64, wide, digits: int) -> str { return places.right(places.fixed(v, digits), wide) }
+fn _num(v: long, wide: int) -> str { return places.right(str(v), wide) }
+
+// ---- ways. `n`: queries, ways found, points of them; `v`: milliseconds in all, the worst, length
+fn ways(name: str, n: [long], v: [f64]) -> str {
+	let each = places.fixed(v[0]/f64(n[0]), 2)
+	return $"{places.left(name, 6)} {n[0]} queries: found={n[1]} avg={each} ms max={places.fixed(v[1], 2)} ms waypoints={n[2]} length={places.fixed(v[2], 0)}"
+}
+
+// One way of finding ways. `n`: queries, found, points, answered by the mesh, fell back; `v`: milliseconds of the build, in all, of those found, the worst, length
+fn solver(name: str, n: [long], v: [f64]) -> str {
+	let mean = v[1]/f64(max(long(1), n[0]))
+	let good = v[2]/f64(max(long(1), n[1]))
+	let bad = (v[1]-v[2])/max(1.0, f64(n[0]-n[1]))
+	let times = $"avg={places.fixed(mean, 3)} ms (found {places.fixed(good, 3)}, unreachable {places.fixed(bad, 3)}) max={places.fixed(v[3], 2)} ms"
+	return $"{places.left(name, 8)} build {_fix(v[0], 7, 1)} ms  found={n[1]} {times} waypoints={n[2]} length={places.fixed(v[4], 0)}  (mesh answered {n[3]}, fell back {n[4]})"
+}
+
+let EDGES = [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 1.01]
+
+// Tiles by how many rectangles they have for a cell: the row for `ratio`
+fn row(ratio: f64) -> int {
+	for i in 0..8 {
+		if ratio<EDGES[i] { return i }
+	}
+	return 8
+}
+
+// For each row: tiles and queries in `n`, milliseconds on the grid and on the mesh in `v`
+fn rows(n: [long], v: [f64]) -> str {
+	var text = "Per 16x16 tile, paths inside the tile (blocked straight line): rectangles/cell -> avg us grid vs navmesh\n"
+	var low = 0.0
+	for i in 0..9 {
+		let q = n[i*2+1]
+		let grid = q>0 ? 1000.0*v[i*2]/f64(q) : 0.0
+		let mesh = q>0 ? 1000.0*v[i*2+1]/f64(q) : 0.0
+		if n[i*2]>0 {
+			let from = $"  ratio {places.fixed(low, 2)}-{places.fixed(min(1.0, EDGES[i]), 2)}: {_num(n[i*2], 4)} tiles, {_num(q, 5)} queries"
+			let best = v[i*2+1]<v[i*2] ? "navmesh" : "grid"
+			text += $"{from}  grid {_fix(grid, 7, 2)} us  navmesh {_fix(mesh, 7, 2)} us  -> {best}\n"
+		}
+		low = EDGES[i]
+	}
+	return text
+}
+
+// ---- the profile: systems with at least half a percent of the time, the slowest first
+fn profile(names: [str], ns: [long], ticks: long) -> str {
+	var all = long(0)
+	for t in ns { all += t }
+	let order: [int] = []
+	for i in 0..len(ns) { push(order, i) }
+	sort_by(order, i => -ns[i])
+	let sum = f64(all)/MILLION
+	var text = $"Profile ({ticks} ticks, systems {places.fixed(sum, 0)} ms, {places.fixed(ticks>0 ? sum/f64(ticks) : 0.0, 3)} ms/tick):\n"
+	for i in order {
+		if ns[i]*200>=all {
+			let ms = f64(ns[i])/MILLION
+			let share = all>0 ? 100.0*f64(ns[i])/f64(all) : 0.0
+			text += $"  {places.left(names[i], 16)} {_fix(ms, 8, 0)} ms  {_fix(ms/f64(max(long(1), ticks)), 6, 3)} ms/tick  {_fix(share, 5, 1)}%\n"
+		}
+	}
+	return text
+}
+
+// ---- a group that walks. `n`: units, width and depth of the map, ticks, ticks in a second, nanoseconds of finding ways and the most of them in a tick, how many arrived, the
+// tick when most had arrived or 0, fields and their bytes at most; `ms`: milliseconds in all
+fn group(kind: str, planet: bool, n: [long], ms: f64) -> str {
+	let where = planet ? " planet" : ""
+	let ways = f64(n[5])/MILLION
+	let speed = $"{n[3]} ticks {places.fixed(ms, 0)} ms = {places.fixed(f64(n[3])/(ms/1000.0), 0)} ticks/s"
+	let path = $"path total {places.fixed(ways, 0)} ms, {places.fixed(ways/f64(n[3]), 3)} ms/tick, worst tick {places.fixed(f64(n[6])/MILLION, 1)} ms"
+	let there = $"arrived {n[7]}/{n[0]} (90% at {places.fixed(n[8]>0 ? f64(n[8])/f64(n[4]) : -1.0, 0)} s)"
+	return $"Group {n[0]} x {kind} on {n[1]}x{n[2]}{where}: {speed} | {path} | {there} | fields peak {n[9]}, {places.fixed(f64(n[10])/1048576.0, 2)} MB"
+}
+
+// ---- a player in the line of a match. `n`: units, structures, units inside of structures, is it in the match; then the stock of each resource
+fn player(name: str, n: [long], resources: [str]) -> str {
+	var text = $" | {places.left(name, 5)} u={_num(n[0], 3)} s={_num(n[1], 2)}"
+	if n[2]>0 { text += $" g={_num(n[2], 3)}" }
+	for i in 0..len(resources) { text += $" {resources[i]}={n[4+i]}" }
+	return n[3]!=0 ? text : text+" (out)"
+}
+
+test "lines" {
+	assert ways("hpa", [10, 9, 100], [5.0, 1.25, 1234.4])=="hpa    10 queries: found=9 avg=0.50 ms max=1.25 ms waypoints=100 length=1234"
+	assert solver("grid", [10, 5, 7, 1, 2], [2.0, 10.0, 5.0, 3.0, 99.0])==
+		"grid     build     2.0 ms  found=5 avg=1.000 ms (found 1.000, unreachable 1.000) max=3.00 ms waypoints=7 length=99  (mesh answered 1, fell back 2)"
+	assert row(0.0)==0&&row(0.05)==1&&row(0.45)==7&&row(1.0)==8
+	assert profile(["a", "b", "c"], [1000000, 3000000, 1000], 10)==
+		"Profile (10 ticks, systems 4 ms, 0.400 ms/tick):\n  b                       3 ms   0.300 ms/tick   75.0%\n  a                       1 ms   0.100 ms/tick   25.0%\n"
+	assert group("tank", true, [10, 64, 32, 200, 20, 2000000, 500000, 9, 100, 3, 1048576], 100.0)==
+		"Group 10 x tank on 64x32 planet: 200 ticks 100 ms = 2000 ticks/s | path total 2 ms, 0.010 ms/tick, worst tick 0.5 ms | arrived 9/10 (90% at 5 s) | fields peak 3, 1.00 MB"
+	assert player("Zoe", [3, 12, 2, 0, 500], ["gold"])==" | Zoe   u=  3 s=12 g=  2 gold=500 (out)"
+}
