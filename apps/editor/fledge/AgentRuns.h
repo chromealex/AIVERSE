@@ -9,8 +9,8 @@ namespace nemi::fledge {
 struct AgentRun {
     std::vector<std::string> head; // the run, what it answers, the program, its state and the code it ended with
     std::vector<std::string> references; // addresses on GitHub
-    std::vector<std::string> captures; // a picture and its frame "epoch:serial:width:height"
-    std::vector<std::string> checks; // a picture, the verdict, and "fresh" or nothing
+    std::vector<std::string> captures{}; // a picture and its frame "epoch:serial:width:height"
+    std::vector<std::string> checks{}; // a picture, the verdict, and "fresh" or nothing
 };
 struct AgentRunPart {
     std::string_view what; // "link", "picture" or "verdict"

@@ -18,7 +18,7 @@ struct TransitDemand {int64_t id=0,from=0,to=0,units=0;uint32_t spawnEvery=60;};
 struct Leg {int64_t line=0,board=0,alight=0;};
 struct TransitRoute {std::vector<Leg> legs;uint32_t arrival=0;};
 struct WaitingGroup {int64_t demand=0,units=0;uint32_t since=0;std::size_t leg=0;};        // leg index into the demand's route
-struct TransitVehicle {int64_t line=0;uint32_t departure=0;std::size_t stopIndex=0;uint32_t nextArrival=0;std::vector<WaitingGroup> onboard;};
+struct TransitVehicle {int64_t line=0;uint32_t departure=0;std::size_t stopIndex=0;uint32_t nextArrival=0;std::vector<WaitingGroup> onboard{};};
 struct TransitState {std::map<int64_t,std::vector<WaitingGroup>> waiting;std::map<std::pair<int64_t,uint32_t>,TransitVehicle> vehicles;std::map<int64_t,TransitRoute> routes;
     int64_t delivered=0,totalWait=0;uint32_t lastTick=0;bool initialized=false;};
 struct StopLoad {int64_t stop=0,waiting=0;uint32_t oldest=0;};

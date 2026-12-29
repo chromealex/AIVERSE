@@ -28,8 +28,15 @@ inline std::vector<std::string> lines(const fl_str& from) {
     return out;
 }
 
+// One of the names of a list of fledge/screen.fdg.
+inline std::string nameOf(std::string_view list, int at) {
+    const std::vector<std::string> all = lines(nemi_anatomy_words(given(list)));
+    return at >= 0 && size_t(at) < all.size() ? all[size_t(at)] : std::string();
+}
+
 // Structs of floats as one row.
 template<class T> constexpr int kNumbers = int(sizeof(T) / sizeof(float));
+// No call changes a constant one.
 template<class T> fl_arr_f32 row(T* first, size_t count, int numbers = kNumbers<T>) {
     static_assert(std::is_standard_layout_v<T> && alignof(T) == alignof(float));
     return {reinterpret_cast<float*>(const_cast<std::remove_const_t<T>*>(first)), int64_t(count) * numbers};
@@ -64,6 +71,18 @@ inline fl_arr_int colours(std::vector<render::ModelVertex>& list) {
 
 inline render::float3 vec(const float* from) {
     return {from[0], from[1], from[2]};
+}
+
+// A vector of the anatomy library, which counts in exact fractions.
+template<class Vector> render::float3 floats(const Vector& v) {
+    return {float(v.x.toDouble()), float(v.y.toDouble()), float(v.z.toDouble())};
+}
+
+// What a hit did, by the report of the anatomy library. `who`: 0 a person, 1 a machine, 2 a spider.
+template<class Support> AnatomyHurt hurt(int who, const Support& support) {
+    const render::float3 from = floats(support.lastImpactDirection);
+    return nemi_anatomy_after(who, int(support.limpFactorMilli), float(support.balanceShiftMilli.x.toDouble()), from.x, from.y, from.z,
+                              int(support.lastImpactImpulseMilli));
 }
 
 // The stream of `rng` for one call, which moves it on.

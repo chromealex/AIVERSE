@@ -2,9 +2,11 @@
 // The weapons by name, ejected-shell visuals, and
 // Schism plane-cutter query types for the 5-weapon interactive range armory.
 
+#include "Called.h"
 #include "VividEnemyTypes.h"
 #include "engine/render/Math3D.h"
 #include <cstdint>
+#include <string>
 
 namespace nemi::demo::anatomy_fps {
 
@@ -41,28 +43,8 @@ inline DemoWeaponKind legacyWeaponFromArmory(ArmoryWeaponKind weapon) noexcept {
     return DemoWeaponKind::SpasBuckshot;
 }
 
-inline const char* armoryWeaponLabel(ArmoryWeaponKind w) noexcept {
-    switch (w) {
-        case ArmoryWeaponKind::TacticalCarbine: return "[1] 5.56 Carbine (Neat Holes)";
-        case ArmoryWeaponKind::SpasBuckshot:    return "[2] SPAS-12 Buckshot";
-        case ArmoryWeaponKind::SpasSlug:        return "[3] SPAS-12 Heavy Slug";
-        case ArmoryWeaponKind::FragGrenade:     return "[4] M67 Frag Grenade";
-        case ArmoryWeaponKind::SchismSlicer:    return "[5] Schism Plane-Cutter";
-        case ArmoryWeaponKind::Count:           break;
-    }
-    return "SPAS-12";
-}
-
-inline const char* armoryWeaponShortName(ArmoryWeaponKind w) noexcept {
-    switch (w) {
-        case ArmoryWeaponKind::TacticalCarbine: return "5.56 Carbine";
-        case ArmoryWeaponKind::SpasBuckshot:    return "SPAS Buckshot";
-        case ArmoryWeaponKind::SpasSlug:        return "SPAS Slug";
-        case ArmoryWeaponKind::FragGrenade:     return "M67 Grenade";
-        case ArmoryWeaponKind::SchismSlicer:    return "Schism Slicer";
-        case ArmoryWeaponKind::Count:           break;
-    }
-    return "SPAS-12";
+inline std::string armoryWeaponShortName(ArmoryWeaponKind w) {
+    return called::nameOf("short weapons", static_cast<int>(w));
 }
 
 struct ArmoryAudioCues {

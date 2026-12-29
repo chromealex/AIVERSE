@@ -18,10 +18,10 @@ void checkContentPath(std::string_view path, bool settings); // within "content/
 void checkMove(std::string_view from, std::string_view to, bool trash); // `trash`: one end is there, the other in "content/"
 
 struct AssetMove {
-    std::string from, to, digest;
+    std::string from, to, digest{};
     bool directory = false;
     // A file that leaves a folder of the chain, or comes to it: the folder with its digests before and after.
-    std::string parent, before, after;
+    std::string parent{}, before{}, after{};
 };
 // Pairs of moves: an old file to the trash and the new one to its place.
 void checkReplacements(std::span<const AssetMove> moves);

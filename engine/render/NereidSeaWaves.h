@@ -42,7 +42,6 @@ class SeaWaves {
 public:
     static constexpr int kBands=kSeaBands,kTextures=2;
     static constexpr const double (&kLong)[kBands]=kSeaLong,(&kTurn)[kBands]=kSeaTurn;
-    static constexpr double kShoal[kBands]={3.2,1.3,.35,.10,.03};
     static constexpr double kLoop=kSeaLoop;
     static constexpr double kBeach=.035;                // slope of a beach, for the pace of the surf: a gentler one packs the fronts too close on the usual sand
 
@@ -90,13 +89,13 @@ public:
         const Vec up=model_.up(eye);
         if(!stale_&&length(at_)>.5&&dot(up,at_)>.985){next_.stop();return;}
         const SeaWind wind=windAt(up);whole|=key_<0;
-        if(key_<0||differs(wind,wind_)) {
+        if(key_<0||windsDiffer(wind,wind_)) {
             // A wind that goes on changing does not begin the work anew, or it would never come to an end.
-            if(!next_.busy()||(whole&&differs(wind,next_.wind())))next_.begin(wind,n_);
+            if(!next_.busy()||(whole&&windsDiffer(wind,next_.wind())))next_.begin(wind,n_);
             if(!next_.step(whole))return;
             take(dev);
         }
-        next_.stop();place(up);stale_=differs(wind,wind_);
+        next_.stop();place(up);stale_=windsDiffer(wind,wind_);
     }
     /// The waves of another wind are being worked out.
     bool settling()const{return next_.busy();}
@@ -122,19 +121,9 @@ public:
     double height(Vec place,double depth,double open=1,double* aside=nullptr)const {
         if(aside)*aside=0;
         if(!windy()||depth<=0)return 0;
-        const double e=dot(place,east_),n=dot(place,north_),t=std::fmod(last_,kLoop);
-        double qe=e,qn=n,up=0;
-        for(int pass=0;pass<3;++pass) {                 // the point of the still sea that has come to stand here
-            double de=0,dn=0;up=0;
-            for(size_t b=0;b<big_.size();++b) {
-                const double shoal=(1-std::exp(-depth/kShoal[b]))*open;
-                const WaveSum s=sumWaves(big_[b],pass<2?big_[b].near:big_[b].size(),qe,qn,t);
-                de+=s.east*shoal;dn+=s.north*shoal;up+=s.up*shoal;
-            }
-            if(pass<2){qe=e-de;qn=n-dn;}
-            else if(aside)*aside=std::hypot(de,dn);
-        }
-        return up;
+        const WaveSum s=standingWaves(big_,dot(place,east_),dot(place,north_),std::fmod(last_,kLoop),depth,open);
+        if(aside)*aside=s.east;
+        return s.up;
     }
     Vec origin()const{return at_;}                      // unit; east() and north() are the level axes there
     Vec east()const{return east_;}
@@ -154,17 +143,8 @@ public:
 
 private:
     SeaWind windAt(Vec up)const {
-        double blow=model_.heading;
-        if(!model_.ownWind) {                           // trade winds, westerlies, polar winds
-            const double lat=std::asin(std::clamp(up.y,-1.0,1.0)),a=std::fabs(lat)*180/kPi,side=lat<0?-1:1;
-            const bool west=model_.locked||model_.dayHours>200||a<30||a>62;
-            blow=(west?kPi:0)+side*(west?.45:.4);
-        }
+        const double blow=model_.ownWind?model_.heading:beltHeading(up.y,model_.locked||model_.dayHours>200);
         return {model_.gravity,model_.windMS,model_.swell,blow,model_.seed};
-    }
-    static bool differs(SeaWind a,const SeaWind& b) {
-        const double turn=a.heading-b.heading;a.heading=b.heading;
-        return !(a==b)||std::fabs(std::atan2(std::sin(turn),std::cos(turn)))>.3;
     }
     void place(Vec up){at_=up;east_=normalize(std::fabs(up.y)>.9999?Vec{0,0,1}:cross({0,1,0},up));north_=cross(up,east_);}
     void take(gfx::Device& dev) {
@@ -212,19 +192,8 @@ private:
 
     void fill(Vec eye,double t) {
         const double e=dot(eye,east_),n=dot(eye,north_);
-        const auto part=[](double x){return float(x-std::floor(x));};
         u_.east=pack(east_,t);u_.north=pack(north_,model_.gravity);u_.state={windy()?1.f:0.f,float(rest_),float(kBeach),0};
-        for(int i=0;i<kBands;++i) {
-            const double c=std::cos(kTurn[i]),s=std::sin(kTurn[i]),l=kLong[i];
-            u_.turn[i]={float(c/l),float(s/l),float(n_/l),float(kShoal[i])};u_.from[i]={part((c*e+s*n)/l),part((c*n-s*e)/l),0,0};
-        }
-        // Whole numbers that a float holds; past 8 million cells the noise begins anew.
-        const auto cell=[](double x){return float(std::remainder(std::floor(x),16777216.));};
-        constexpr double wide[8][2]={{1900,900},{430,270},{137,137},{41,41},{71,71},{19,19},{12,12},{6,6}};
-        for(int i=0;i<8;++i) {
-            const double a=e/wide[i][0],b=n/wide[i][1];
-            u_.at[i]={part(a),part(b),0,0};u_.cell[i]={cell(a),cell(b),0,0};
-        }
+        seaSheets(e,n,n_,&u_.turn[0].x);
     }
 
     static constexpr int kSmallLevel=3,kSmall=1<<kSmallLevel;

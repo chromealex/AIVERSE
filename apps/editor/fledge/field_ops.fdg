@@ -1,0 +1,191 @@
+// Grid fields of a game (docs/fields.md) for agents: what there is, first values on a map, painting them, definitions in rules.json or on the
+// map. The values are packed and painted by the host, see apps/editor/core/FieldOps.cpp.
+use game_data as data
+use ops
+
+const _CLOSED = "no game is open: call open_game first"
+const _WIDEST = 96 // letters of a line of the picture
+const _MOST = 64 // cells of a side of `rect`
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", "field."+what, with)
+
+fn _list(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	if let fields = ops.answer(a) {
+		let rules = data.member(a.around, "rules.fields")
+		let map = data.member(a.around, "map.gridFields")
+		let list = data.new_list()
+		for field in fields.items {
+			let id = data.text_in(field, "id", "")
+			let shown = data.new_object()
+			let both = data.has_name(map, id) ? "rules+map" : "rules"
+			for i in 0..len(field.names) {
+				if field.names[i]=="size" { data.put(shown, "origin", data.text_of(data.has_name(rules, id) ? both : "map")) }
+				data.put(shown, field.names[i], field.items[i])
+			}
+			push(list.items, shown)
+		}
+		let out = data.new_object()
+		data.put(out, "fields", list)
+		return ops.result(out)
+	}
+	return _ask("list", data.nothing())
+}
+
+// 1 to 9 by the part of the way from the default to the most, "." for the default and "#" for the most; the host gives the greatest value of
+// each square of cells.
+fn _picture(rows: data.Node, low, high: f64, plain: str) -> str {
+	let top = high>low+1.0e-9 ? high : low+1.0e-9
+	var out = ""
+	for row in rows.items {
+		for x in row.items {
+			let part = (f64(x.text)-low)/(top-low)
+			out += x.text==plain ? "." : part>=0.999 ? "#" : str(1+min(max(int(part*9.0), 0), 8))
+		}
+		out += "\n"
+	}
+	return out
+}
+
+fn _get(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	let given = data.member(a.params, "rect")
+	let whole = given.kind!=data.LIST||len(given.items)!=4
+	if let found = ops.answer(a) {
+		let out = data.new_object()
+		data.put(out, "id", data.member(found, "id"))
+		data.put(out, "size", data.member(found, "size"))
+		if !whole {
+			data.put(out, "rows", data.member(found, "rows"))
+			return ops.result(out)
+		}
+		let plain = data.member(found, "default").text
+		let most = data.member(found, "max")
+		let high = most.kind==data.NUMBER ? f64(most.text) : f64(plain)+100.0
+		data.put(out, "ascii", data.text_of(_picture(data.member(found, "rows"), f64(plain), high, plain)))
+		return ops.result(out)
+	}
+	let with = data.new_object()
+	data.put(with, "id", data.text_of(ops.text_param(a, "id", "")))
+	data.put(with, "player", ops.whole_node(ops.whole_param(a, "player", 1)))
+	if whole { data.put(with, "columns", data.number_of(_WIDEST)) } else {
+		let rect = data.new_list()
+		for i in 0..2 { push(rect.items, ops.whole_node(max(ops.whole_of(given.items[i], 0), long(0)))) }
+		for i in 2..4 { push(rect.items, ops.whole_node(min(ops.whole_of(given.items[i], 0), long(_MOST)))) }
+		data.put(with, "rect", rect)
+	}
+	return _ask("get", with)
+}
+
+fn _paint(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	let mode = ops.text_param(a, "mode", "set")
+	if mode!="set"&&mode!="add"&&mode!="max"&&mode!="erase" { fail("mode: set, add, max or erase") }
+	let id = ops.text_param(a, "id", "")
+	if let painted = ops.answer(a) {
+		let out = data.new_object()
+		data.put(out, "ok", ops.truth(true))
+		data.put(out, "cells", painted)
+		data.put(out, "summary", data.text_of("Поле "+id+": изменено клеток "+painted.text))
+		let step = ops.noted(ops.result(out), "Поле "+id+": "+painted.text+" клеток")
+		let radius = ops.whole_param(a, "radius", 0)
+		let cells = data.new_list()
+		for by in [-radius, radius] { for key in ["x", "z"] { push(cells.items, ops.whole_node(ops.whole_param(a, key, 0)+by)) } }
+		data.put(step, "cells", cells)
+		return step
+	}
+	return _ask("paint", a.params)
+}
+
+// The definition as it will be: values that are painted stay.
+fn _merged(a: ops.Ask, old: data.Node, on_map: bool) -> data.Node {
+	let known = old.kind==data.OBJECT
+	let out = data.new_object()
+	if known&&ops.flag_param(a, "merge") { let _ = ops.with_all(out, old) }
+	let given = data.member(a.params, "field")
+	for i in 0..len(given.names) { if !(on_map&&given.names[i]=="values") { data.put(out, given.names[i], given.items[i]) } }
+	if on_map&&known {
+		for key in ["values", "fill"] { if data.has_name(old, key) { data.put(out, key, data.member(old, key)) } }
+	}
+	return out
+}
+
+fn _set(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	let id = ops.text_param(a, "id", "")
+	if id=="" { fail("id expected") }
+	let on_map = ops.text_param(a, "target", "rules")=="map"
+	let gone = ops.flag_param(a, "delete")
+	if !gone&&data.member(a.params, "field").kind!=data.OBJECT { fail("pass 'field' (object) or delete=true") }
+	let old = data.member(a.around, on_map ? "map.gridFields" : "rules.fields")
+	let all = old.kind==data.OBJECT ? data.without(old, "") : data.new_object()
+	let next = gone ? data.without(all, id) : all
+	if !gone { data.put(next, id, _merged(a, data.member(old, id), on_map)) }
+	let value = len(next.names)>0 ? next : data.nothing()
+	let answer = ops.done((gone ? "Поле удалено: " : "Поле сохранено: ")+id+(on_map ? " (карта)" : " (rules.json)"))
+	if on_map {
+		if len(ops.answers(a))==0 { return _ask("check", value) }
+		return ops.map_part("gridFields", value, [], "Поле карты: "+id, answer)
+	}
+	let step = ops.save("fields", value, "", "Поле: "+id, answer)
+	data.put(step, "doc", data.text_of("rules"))
+	data.put(step, "checked", ops.truth(true))
+	return step
+}
+
+test "a picture of values" {
+	let rows = data.parse("[[0,1,50],[99.95,100,0]]")?
+	assert _picture(rows, 0.0, 100.0, "0")==".15\n##.\n"
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "field_list",
+			about: "Grid fields of the open game (rules.json \"fields\" + map \"gridFields\" overrides, docs/fields.md): per-cell "+
+				"int / fixed layers updated by C++ kernels (decay, diffuse, spread, flow, consume) with per-cell effects (damage,"+
+				" speed, blockMove, blockVision, status, yield, reveal). For each: type, resolution, perPlayer, default/min/max, "+
+				"kernels, effects, size in field cells and the map's initial values (non-default cells, max).",
+			schema: @"{""properties"":{}}",
+			needs: "rules.fields map.gridFields",
+			run: _list,
+		},
+		ops.Op {
+			name: "field_get",
+			about: "Initial values of a grid field on the open map: 'rect' [x, z, w, h] in field cells (at most 64 x 64) gives "+
+				"'rows' of numbers; without rect an ASCII preview of the whole field ('ascii': '.' default, 1-9 by value, '#' "+
+				"max), at most 96 columns. player = layer of a per-player field. With 'live': true and a running play-test, the "+
+				"current simulation values.",
+			schema: @"{""properties"":{""id"":{""type"":""string""},""rect"":{""type"":""array"",""items"":{""type"":""integer""}},"+
+				@"""player"":{""type"":""integer""},""live"":{""type"":""boolean""}},""required"":[""id""]}",
+			needs: "",
+			run: _get,
+		},
+		ops.Op {
+			name: "field_paint",
+			about: "Paint initial values of a grid field on the open map (saved in the map's \"gridFields\".<id>.values as RLE; "+
+				"undoable). x, z (map cells) + radius (map cells, 0 = one field cell) or rect [x, z, w, h] (map cells); value in "+
+				"field units (fixed fields: decimals); mode set | add | max | erase (back to the default). player = layer of "+
+				"per-player fields.",
+			schema: @"{""properties"":{""id"":{""type"":""string""},""x"":{""type"":""integer""},""z"":{""type"":""integer""},"+
+				@"""radius"":{""type"":""integer""},""rect"":{""type"":""array"",""items"":{""type"":""integer""}},"+
+				@"""value"":{""type"":""number""},""mode"":{""type"":""string"",""enum"":[""set"",""add"",""max"",""erase""]},"+
+				@"""player"":{""type"":""integer""}},""required"":[""id""]}",
+			needs: "",
+			run: _paint,
+		},
+		ops.Op {
+			name: "field_set_rules",
+			about: "Add / replace / delete a grid field definition (docs/fields.md): target 'rules' (default) writes rules.json "+
+				"\"fields\".<id>, target 'map' writes the open map's \"gridFields\".<id> parameters (overrides of a rules field, "+
+				"or a map-only field; initial values are kept). 'field' = the definition {type, resolution, default, min, max, "+
+				"perPlayer, kernels, effects, view}; merge=true merges keys into the existing entry; delete=true removes it. "+
+				"Validated against the game's rules before saving.",
+			schema: @"{""properties"":{""id"":{""type"":""string""},""field"":{""type"":""object""},""target"":{""type"":""string"","+
+				@"""enum"":[""rules"",""map""]},""merge"":{""type"":""boolean""},""delete"":{""type"":""boolean""}},"+
+				@"""required"":[""id""]}",
+			needs: "rules.fields map.gridFields",
+			run: _set,
+		},
+	]
+}

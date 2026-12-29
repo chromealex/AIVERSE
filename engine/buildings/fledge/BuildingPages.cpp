@@ -28,7 +28,9 @@ BuildingAtlas buildUniqueBuildingAtlas(const StyledMesh& source) {
             const auto& uv = source.vertices[i].uv;
             corners.push_back({uv[0] * m.uvScale[0] + m.uvOffset[0], uv[1] * m.uvScale[1] + m.uvOffset[1]});
         }
-        charts.resize(charts.size() + part.indices.size() / 3, PageChart{.material = part.material});
+        PageChart chart{};
+        chart.material = part.material;
+        charts.resize(charts.size() + part.indices.size() / 3, chart);
         if (!part.indices.empty()) used[size_t(part.material)] = 1;
     }
     BuildingAtlas result;

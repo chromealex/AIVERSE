@@ -93,8 +93,8 @@ inline std::optional<StructureReport> step(const StructureConfig& c,StructureSta
     if(!valid(c)||!policyDtOk(dt)||!policyTickOk(s.initialized,s.lastTick,tick)||damage.size()>kPolicyMaxCommands)return out;
     fledge::PerkRoom room;bool named=true;auto& rubble=room.row();const auto pieces=copied(room.row(),s.pieces,named);auto debris=copied(rubble,s.debris,named);
     if(!named||!fledge::soundBuilding<Real>(fledge::memoryOf(pieces),fledge::memoryOf(debris),s.nextId,s.nextDebris))return out;
-    constexpr auto most=std::size_t(1)<<62;auto& told=room.row();
-    fledge::strikeBuilding<Real>(fledge::memoryOf(pieces),fledge::memoryOf(damage),{s.nextId,s.nextDebris,int64_t(s.debris.size()),int64_t(std::min(c.maxPieces,most)),int64_t(std::min(c.maxDebris,most))},told);
+    constexpr auto most=std::uint64_t(1)<<62;auto& told=room.row();
+    fledge::strikeBuilding<Real>(fledge::memoryOf(pieces),fledge::memoryOf(damage),{s.nextId,s.nextDebris,int64_t(s.debris.size()),int64_t(std::min<std::uint64_t>(c.maxPieces,most)),int64_t(std::min<std::uint64_t>(c.maxDebris,most))},told);
     if(told.empty())return out;
     auto& r=out.emplace();s.initialized=true;s.lastTick=tick;
     using K=StructureEventKind;

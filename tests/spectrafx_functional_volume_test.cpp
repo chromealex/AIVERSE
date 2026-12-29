@@ -1,4 +1,4 @@
-#include "examples/spectrafx/functional_fire.h"
+#include "tests/spectrafx_functional_fire.h"
 #include "engine/fx/SpectraFunctionalVolume.h"
 #include "tests/spectrafx_functional_ray_plan_test.h"
 #include "tests/spectrafx_functional_ray_bins_test.h"

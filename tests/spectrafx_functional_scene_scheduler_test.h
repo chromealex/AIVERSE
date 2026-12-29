@@ -1,6 +1,6 @@
 #pragma once
 #include "engine/fx/SpectraFunctionalBatch.h"
-#include "examples/spectrafx/functional_fire.h"
+#include "tests/spectrafx_functional_fire.h"
 #include <set>
 namespace nemi::spectra::functional::tests {
 template<class Check> void sceneSchedulerContracts(Check check){
