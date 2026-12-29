@@ -5,6 +5,8 @@ use agent_work
 use app_icons
 use launch_screens as launch
 use asset_links as links
+use asset_moves as moves
+use asset_settings as imports
 use atlas
 use atlas_rules
 use audio_bank as sounds
@@ -1209,4 +1211,41 @@ fn _split(numbers: [long], parts: [str], sizes: [reports.SplitPart], sources: [s
 	size[2] = launch.frame_x(1, w)-launch.frame_x(0, w)
 	size[3] = launch.frame_x(0, w)
 	return launch.strip(times, w, h)
+}
+
+// ---- asset_moves.fdg, asset_settings.fdg
+
+@export(nemi_editor_fdg_move_name) fn move_name(name: str) -> ! {
+	moves.check_name(name)?
+}
+
+@export(nemi_editor_fdg_move_content) fn move_content(path: str, meta: bool) -> ! {
+	moves.check_content(path, meta)?
+}
+
+@export(nemi_editor_fdg_move_ends) fn move_ends(from, to: str, trash: bool) -> ! {
+	moves.check_move(from, to, trash)?
+}
+
+@export(nemi_editor_fdg_move_replacements) fn move_replacements(from, to, digest: [str]) -> ! {
+	moves.check_replacements(from, to, digest)?
+}
+
+@export(nemi_editor_fdg_move_destination) fn move_destination(path: str, from, to: [str]) -> str! = moves.destination(path, from, to)
+
+@export(nemi_editor_fdg_move_followed) fn move_followed(paths, from, to: [str], folder: [int]) -> [str] = moves.followed(paths, from, to, folder)
+
+// Is one of the paths within another, or with `more` one of these in one of those or the other way round?
+@export(nemi_editor_fdg_move_crossing) fn move_crossing(paths, more: [str], two: bool) -> bool = two ? moves.crossing(paths, more) : moves.nested(paths)
+
+@export(nemi_editor_fdg_move_timeline) fn move_timeline(from, to, digest, parent, before, after: [str], folder, rows, count: [int]) -> [str]! {
+	return moves.timeline(moves.Chain { from, to, digest, parent, before, after, folder }, rows, count)
+}
+
+@export(nemi_editor_fdg_import_kind) fn import_kind(path: str) -> str = imports.importer(path)
+
+@export(nemi_editor_fdg_import_usual) fn import_usual(importer: str) -> str = data.write(imports.usual(importer))
+
+@export(nemi_editor_fdg_import_check) fn import_check(importer, key: str, texts: [u8], spots: [int]) -> ! {
+	imports.check(importer, key, data.tree(texts, texts, _spots(spots), 0))?
 }

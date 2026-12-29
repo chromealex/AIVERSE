@@ -32,6 +32,8 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Reading and writing of JSON | `engine/fledge/game_data.fdg` | parser and writer in C++ of `engine/data/Json.cpp`; the tree `nemi::Json` stays while C++ uses it |
 | The game wizard: choice of a template, tutorial, levels, meta game, texts, the look, sounds, branding, skin | `apps/editor/fledge/wizard_{kit,plan,tutorial,meta,content}.fdg` | C++ of `apps/editor/core/GameWizard*.cpp`; files, copies and the check with bots stay there |
 | Links between files of a project: models to buffers and pictures, moves, paths in maps and rules, what leads on to what | `apps/editor/fledge/asset_links.fdg` | `StudioAssetReferences.h` (rest of it: files, budgets, repairs) |
+| Moves of files in Studio that can be taken back: allowed paths, where a file ends up, the states of a chain of moves | `apps/editor/fledge/asset_moves.fdg` | `apps/studio-native/StudioAssetTransfers.cpp`, `StudioMoveJournal.h` (rest of them: files, journals, reviews) |
+| Kinds of imported files, their usual settings and allowed values | `apps/editor/fledge/asset_settings.fdg` | `apps/studio-native/StudioAssetCatalog.cpp` (rest of it: files and the SQLite index) |
 | The engine's server in the settings of AI clients (JSON and TOML as text) | `apps/editor/fledge/agent_settings.fdg` | `McpInstall.cpp` (rest of it: files, commands) |
 | Names and versions of plugins, windows, screens and material files; which key was meant, which keys the docs lack | `apps/editor/fledge/names.fdg` | `StudioPlugin.cpp`, `SchemaOps.cpp`, `UiOps.cpp`, `MaterialOps.cpp` (rest of them) |
 | Sounds of a game in a build: codecs of a profile, which file gets which, new names, the bank with them, the report | `apps/editor/fledge/audio_bank.fdg` | `tools/audiopack/AudioPack.cpp` (rest of it: files, decoding, the Vorbis coder) |
@@ -94,3 +96,4 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
   which is no right JSON. A number just below zero that rounds to it has its minus sign as before, negative zero has none.
 - A replay whose glTF names a folder ("textures/") is refused where the link is read; before, where the folder was opened.
 - The short name in the manifest of a web game ends before a letter that does not fit; the C++ could cut one in two.
+- A chain of moves in Studio with several faults may name another of them than before: all paths are checked before the first look at files.
