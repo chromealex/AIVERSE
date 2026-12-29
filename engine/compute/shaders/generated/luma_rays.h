@@ -5287,7 +5287,7 @@ NEMI_COMPUTE_GLSL(R"(Slot prepared_buf17_(uint head_17, Slot slot, uint scale_2,
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(float out_of_ground_buf18_(uint head_18, Slot slot_a, Slot slot_b, bool both_1, bool plain_3, uint scale_3, float weight_1, float strength_1, vec2 p_5, vec3 way_6, float rise, float print_2, float unsure_1, vec2 part_1, float spacing_1, float farthest_3) {
+NEMI_COMPUTE_GLSL((R"(float out_of_ground_buf18_(uint head_18, Slot slot_a, Slot slot_b, bool both_1, bool plain_3, uint scale_3, float weight_1, float strength_1, vec2 p_5, vec3 way_6, float rise, float print_2, float unsure_1, vec2 part_1, float spacing_1, float farthest_3) {
     Slot b_3 = Slot(Heights(0u, 0u, 0u, 0u, 0u, 0u, vec2(0.0), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, false), 0u, 0u, 0u, 0u, 0u, vec2(0.0), vec2(0.0), ivec2(0), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, vec4(0.0), vec2(0.0), uvec2(0u), false);
     bool local_24 = false;
     bool local_25 = false;
@@ -5625,7 +5625,7 @@ R"(                        int _e534 = waiting;
     return 0.0;
 }
 
-)"),
+)")),
 NEMI_COMPUTE_GLSL(R"(Slot slot_at_buf19_(uint head_19, Ground g, uint index, uint turn_1, uint scale_4) {
     Slot s_8 = Slot(Heights(0u, 0u, 0u, 0u, 0u, 0u, vec2(0.0), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, false), 0u, 0u, 0u, 0u, 0u, vec2(0.0), vec2(0.0), ivec2(0), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, vec4(0.0), vec2(0.0), uvec2(0u), false);
     bool local_33 = false;

@@ -5134,7 +5134,7 @@ NEMI_COMPUTE_GLSL(R"(bool usable_buf2_(uint count_2, uvec2 sizes) {
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(void main() {
+NEMI_COMPUTE_GLSL((R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     ivec2 pixel = ivec2(0);
     Surface s = Surface(vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0);
@@ -5599,7 +5599,7 @@ R"(            j_1 = (_e676 + 1u);
     return;
 }
 
-)"),
+)")),
 NEMI_COMPUTE_GLSL(R"(layout(binding = 5) uniform highp sampler2D t_colours;
 
 )"),
@@ -5938,7 +5938,7 @@ NEMI_COMPUTE_GLSL(R"(bool seen_buf1_(S3_Screen params_1, Light l_3, Surface s_3,
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(void main() {
+NEMI_COMPUTE_GLSL((R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     ivec2 pixel = ivec2(0);
     Surface s = Surface(vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0);
@@ -6436,7 +6436,7 @@ R"(                    ivec2 size_1 = ivec2(uvec2(textureSize(t_half, 0).xy));
     return;
 }
 
-)"),
+)")),
 NEMI_COMPUTE_GLSL(R"(uint head_of(uint count) {
     {
         return (count + 1u);
@@ -7508,7 +7508,7 @@ NEMI_COMPUTE_GLSL(R"(bool usable_buf15_(uint count_2, uvec2 sizes) {
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(void main() {
+NEMI_COMPUTE_GLSL((R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     ivec2 pixel = ivec2(0);
     Surface s = Surface(vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0);
@@ -8012,7 +8012,7 @@ R"(                } else {
     return;
 }
 
-)"),
+)")),
 NEMI_COMPUTE_GLSL(R"(bool usable_buf15_(uint count_2, uvec2 sizes) {
     {
         if (((count_2 == 0u) || (count_2 >= sizes.x))) {
@@ -9296,7 +9296,7 @@ NEMI_COMPUTE_GLSL(R"(bool usable_buf18_(uint count_3, uvec2 sizes) {
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(void main() {
+NEMI_COMPUTE_GLSL((R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     ivec2 pixel = ivec2(0);
     Surface s = Surface(vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0);
@@ -9800,7 +9800,7 @@ R"(                    local_4 = ((((uv_13_.x >= 0.0) && (uv_13_.y >= 0.0)) && (
     return;
 }
 
-)"),
+)")),
 NEMI_COMPUTE_GLSL(R"(bool usable_buf18_(uint count_3, uvec2 sizes) {
     bool local_24 = false;
     bool local_25 = false;
@@ -11224,7 +11224,7 @@ NEMI_COMPUTE_GLSL(R"(S2_Slot prepared_buf17_(uint head_17, S2_Slot slot, uint sc
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(float out_of_ground_buf18_(uint head_18, S2_Slot slot_a, S2_Slot slot_b, bool both_1, bool plain_3, uint scale_3, float weight_3, float strength_1, vec2 p_5, vec3 way_9, float rise, float print_2, float unsure_1, vec2 part_1, float spacing_1, float farthest_3) {
+NEMI_COMPUTE_GLSL((R"(float out_of_ground_buf18_(uint head_18, S2_Slot slot_a, S2_Slot slot_b, bool both_1, bool plain_3, uint scale_3, float weight_3, float strength_1, vec2 p_5, vec3 way_9, float rise, float print_2, float unsure_1, vec2 part_1, float spacing_1, float farthest_3) {
     S2_Slot b_3 = S2_Slot(S2_Heights(0u, 0u, 0u, 0u, 0u, 0u, vec2(0.0), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, false), 0u, 0u, 0u, 0u, 0u, vec2(0.0), vec2(0.0), ivec2(0), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, vec4(0.0), vec2(0.0), uvec2(0u), false);
     bool local_30 = false;
     bool local_31 = false;
@@ -11562,7 +11562,7 @@ R"(                        waiting = (_e531 - 1);
     return 0.0;
 }
 
-)"),
+)")),
 NEMI_COMPUTE_GLSL(R"(S2_Slot slot_at_buf19_(uint head_19, S2_Ground g, uint index, uint turn_2, uint scale_4) {
     S2_Slot s_11 = S2_Slot(S2_Heights(0u, 0u, 0u, 0u, 0u, 0u, vec2(0.0), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, false), 0u, 0u, 0u, 0u, 0u, vec2(0.0), vec2(0.0), ivec2(0), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, vec4(0.0), vec2(0.0), uvec2(0u), false);
     bool local_39 = false;
@@ -12570,7 +12570,7 @@ NEMI_COMPUTE_GLSL(R"(bool usable_buf26_(uint count_3, uvec2 sizes) {
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(void main() {
+NEMI_COMPUTE_GLSL((R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     ivec2 pixel = ivec2(0);
     Surface s = Surface(vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0);
@@ -13074,7 +13074,7 @@ R"(                    local_4 = ((((uv_15_.x >= 0.0) && (uv_15_.y >= 0.0)) && (
     return;
 }
 
-)"),
+)")),
 NEMI_COMPUTE_GLSL(R"(bool usable_buf26_(uint count_3, uvec2 sizes) {
     bool local_71 = false;
     bool local_72 = false;
@@ -13701,7 +13701,7 @@ NEMI_COMPUTE_GLSL(R"(bool usable_buf8_(uint count_var_2, uvec2 sizes) {
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(void main() {
+NEMI_COMPUTE_GLSL((R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     ivec2 pixel = ivec2(0);
     Surface s = Surface(vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0);
@@ -14186,7 +14186,7 @@ R"(                    if (((_e619 >= 0.0) && (abs((_e623 - there)) < ((0.02 * t
     return;
 }
 
-)"),
+)")),
 NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 13) buffer Block1 { uint b_words[]; };
 
 )"),
@@ -14246,7 +14246,7 @@ NEMI_COMPUTE_GLSL(R"(float known_shadow_buf7_(S3_Screen params_3, uint id_2, Lig
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(void main() {
+NEMI_COMPUTE_GLSL((R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     ivec2 pixel = ivec2(0);
     Surface s = Surface(vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0);
@@ -14731,7 +14731,7 @@ R"(                    if (((_e619 >= 0.0) && (abs((_e623 - there)) < ((0.02 * t
     return;
 }
 
-)"),
+)")),
 NEMI_COMPUTE_GLSL(R"(vec3 luma_arriving(vec4 place_1, vec4 colour, vec4 way_1, vec4 settings_1, uint kind_2, vec3 at, vec3 normal) {
     float angular = 1.0;
     vec3 _e7 = luma_point(place_1, way_1, kind_2, at);
@@ -15231,7 +15231,7 @@ NEMI_COMPUTE_GLSL(R"(float known_shadow_buf7_(S3_Screen params_3, uint id_2, Lig
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(void main() {
+NEMI_COMPUTE_GLSL((R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     ivec2 pixel = ivec2(0);
     Surface s = Surface(vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0);
@@ -15749,7 +15749,7 @@ R"(                share_1 = (_e601 / _e602);
     return;
 }
 
-)"),
+)")),
 NEMI_COMPUTE_GLSL(R"(bool seen_buf2_(S3_Screen params_2, Light l_3, Surface s_3, vec3 target) {
     vec3 from_8 = (s_3.at + (s_3.normal * 0.02));
     vec3 way_6 = (target - from_8);
@@ -15798,7 +15798,7 @@ NEMI_COMPUTE_GLSL(R"(float known_shadow_buf7_(S3_Screen params_3, uint id_2, Lig
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(void main() {
+NEMI_COMPUTE_GLSL((R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     ivec2 pixel = ivec2(0);
     Surface s = Surface(vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0);
@@ -16316,7 +16316,7 @@ R"(                share_1 = (_e601 / _e602);
     return;
 }
 
-)")};
+)"))};
 
 inline Kernel direct() {
     return {joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28}),

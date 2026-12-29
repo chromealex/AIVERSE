@@ -1,0 +1,56 @@
+// The pages of virtual textures that models without movement show (engine/render/VirtualTextureModelFeedback.h); model_feedback.fdg has the
+// moving ones. A material without pages is drawn too, for it hides others.
+// shaders.py: program solid = request_vertex request_fragment
+// shaders.py: program fading = request_vertex request_fragment: fade
+// shaders.py: program holes = request_vertex request_fragment: mask
+// shaders.py: program holes_fading = request_vertex request_fragment: mask fade
+// shaders.py: program red_holes = request_vertex request_fragment: mask red
+// shaders.py: program red_holes_fading = request_vertex request_fragment: mask red fade
+// shaders.py: goes on
+
+use model_cover
+use page_feedback
+
+const MASK = feature("mask")
+const RED = feature("red") // the opacity is a texture of its own with one channel
+const FADE = feature("fade") // between two levels of detail
+
+struct Request { // VirtualTextureRequestUniforms
+	to_clip: mat4
+	tiles: vec4 // of the finest level, layer
+	texels: vec4 // size of the finest level, count of levels, how much coarser
+	uv: vec4 // scale and offset in the texture with pages
+	alpha0: vec4 // rows that turn uv for the opacity
+	alpha1: vec4
+	cover: vec4 // opacity of the material, below which it is a hole; share of this level of detail, 1: the others
+	pixel: vec4 // scale and offset from pixels here to those of the scene
+	modes: vec4 // beyond the edges in x and y
+}
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) uv: vec2
+	@location(1) alpha_uv: vec2
+}
+
+@vertex
+fn request_vertex(@location(0) at: vec3, @location(2) uv: vec2, @slot(0) request: Request) -> Corner {
+	return Corner { position: request.to_clip*vec4(at, 1.0), uv: uv*request.uv.xy+request.uv.zw, alpha_uv: uv }
+}
+
+@fragment
+fn request_fragment(corner: Corner, @slot(0) request: Request, @slot(0) base: texture2d, @slot(0) base_sampler: sampler) -> vec4 {
+	let level = page_feedback.level_of(corner.uv, dpdx(corner.uv), dpdy(corner.uv), request.texels.xy, int(request.texels.z), request.texels.w)
+	if MASK {
+		let uv = vec3(corner.alpha_uv, 1.0)
+		let texel = sample(base, base_sampler, vec2(dot(request.alpha0.xyz, uv), dot(request.alpha1.xyz, uv)))
+		var alpha = texel.a
+		if RED { alpha = texel.r }
+		if alpha*request.cover.x<request.cover.y { discard() }
+	}
+	if FADE {
+		let share = model_cover.pattern(corner.position.xy*request.pixel.xy+request.pixel.zw)
+		if select(share>=request.cover.z, share<request.cover.z, request.cover.w>0.5) { discard() }
+	}
+	return page_feedback.page(corner.uv, level, int(request.tiles.z), ivec2(request.tiles.xy), ivec2(request.modes.xy))
+}

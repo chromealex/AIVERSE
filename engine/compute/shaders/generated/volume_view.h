@@ -135,7 +135,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float burning(float3 p,
     if (flow.w <= 0.0f) {
         return 1.0f;
     }
-    float shift = 0.0f;
+    float shift = float(0.0f);
     if (detail > 0.0f) {
         shift = (far_noise(float3(p.x * flow.y + 9.0f, p.y * flow.y - time * flow.z, p.z * flow.y + 27.0f)) - 0.5f) * reaction.y * fade(detail, 0.0f);
     }
@@ -257,11 +257,11 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float ribbon(S1_Shape s
         bend += fade(detail, 2.0f) * s.z * 0.09f * h * (2.0f * sheet_noise(float3(q * 17.0f + seed, along * 11.0f, 0.7f * t)) - 1.0f);
     }
     float tear = fade(detail, 0.0f) * s.w * ease((h - 0.16f) * 1.5f);
-    float coverage = 1.0f;
-    float thin = 1.0f;
+    float coverage = float(1.0f);
+    float thin = float(1.0f);
     if (tear > 0.0f) {
         float pattern = sheet_noise(float3(q * 3.4f + seed, along * 3.2f, 1.3f + t * 0.3f));
-        float fine = 0.5f;
+        float fine = float(0.5f);
         if (detail > 1.0f) {
             fine = mix(0.5f, sheet_noise(float3(q * 8.2f + seed, along * 6.4f, 2.1f + t * 0.5f)), fade(detail, 1.0f));
         }
@@ -356,7 +356,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float plume(S1_Shape sh
     float nx = dx / width;
     float nz = dz / width;
     float flow = along;
-    float lobes = 1.0f;
+    float lobes = float(1.0f);
     if (roll != 0.0f) {
         float angle = roll * (0.25f + 0.75f * h) * (1.0f - 0.65f * rr) * (2.0f * sheet_noise(float3(seed + 37.0f, along * 0.72f, 7.0f)) - 1.0f);
         float cs = cos(angle);
@@ -523,7 +523,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float3 row_between_buf0
 
 )"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float mask_weight_buf1(const device float4* masks, float3 p, uint wanted, uint count, uint first) {
-    float weight = 1.0f;
+    float weight = float(1.0f);
     for (int i = 0, i_end3 = int(count); i < i_end3; i++) {
         uint bits = wanted >> uint(i);
         if (bits == 0u) {
@@ -541,7 +541,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float mask_weight_buf1(
         if (place.w > 0.5f) {
             far = max(max(abs(n.x), abs(n.y)), abs(n.z));
         }
-        float coverage = 0.0f;
+        float coverage = float(0.0f);
         if (size_.w > 0.0f) {
             coverage = ease((1.0f - far) / size_.w);
         } else if (far < 1.0f) {
@@ -585,7 +585,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Medium at_detail_buf
     float4 flow = parts[(first + flow_row(mixed)) + 1u];
     float4 reaction = parts[(first + flow_row(mixed)) + 2u];
     float3 p = place;
-    float burns = 1.0f;
+    float burns = float(1.0f);
     if ((flow.x > 0.0f) || (flow.w > 0.0f)) {
         float3 local = carried((p - frame.xyz) / frame.w, time, flow, detail);
         if ((flow.x > 0.0f) && (detail > 0.0f)) {
@@ -600,7 +600,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Medium at_detail_buf
         wanted = near_buf2(parts, p, count, first, mixed);
     }
     float4 optical = float4(0.0f);
-    float scatter = 0.0f;
+    float scatter = float(0.0f);
     uint next = uint(0);
     while (next < count) {
         uint i = next;
@@ -625,7 +625,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Medium at_detail_buf
         float4 flags = parts[at + 7u];
         uint part_bits = uint(flags.x);
         uint least = part_bits >> 16;
-        float active = 1.0f;
+        float active = float(1.0f);
         if (least != 0u) {
             active = fade(detail, float(least) - 1.0f);
         }
@@ -675,7 +675,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Medium at_detail_buf
         if (dark) {
             density = matter.x * (1.0f - flow.w * burns);
         }
-        float soot = 0.0f;
+        float soot = float(0.0f);
         if (hot) {
             soot = reaction.z * flow.w * cooling;
         }
@@ -2641,7 +2641,7 @@ NEMI_COMPUTE_GLSL(R"(float shadow_on_buf11_(int kind_5, Params params_3, vec3 p_
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(vec4 seen_buf12_(int kind_6, Params params_4, uvec2 id_4, vec4 behind, float depth) {
+NEMI_COMPUTE_GLSL((R"(vec4 seen_buf12_(int kind_6, Params params_4, uvec2 id_4, vec4 behind, float depth) {
     vec2 place_1 = vec2(0.0);
     float reach_2 = 0.0;
     vec4 back = vec4(0.0);
@@ -3017,7 +3017,7 @@ R"(                            float _e532 = far_1;
     return vec4(clamp(((_e672.xyz * _e674) + _e676), vec3(0.0), vec3(65504.0)), _e684);
 }
 
-)"),
+)")),
 NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     Params params_20 = b_params;
@@ -3778,7 +3778,7 @@ NEMI_COMPUTE_GLSL(R"(float shadow_on_buf11_res(int kind_11, Params params_8, vec
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(vec4 seen_buf12_res(int kind_12, Params params_9, uvec2 id_5, vec4 behind_1, float depth_1) {
+NEMI_COMPUTE_GLSL((R"(vec4 seen_buf12_res(int kind_12, Params params_9, uvec2 id_5, vec4 behind_1, float depth_1) {
     vec2 place_3 = vec2(0.0);
     float reach_4 = 0.0;
     vec4 back_1 = vec4(0.0);
@@ -4154,7 +4154,7 @@ R"(                            float _e525 = far_3;
     return vec4(clamp(((_e672.xyz * _e674) + _e676), vec3(0.0), vec3(65504.0)), _e684);
 }
 
-)"),
+)")),
 NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_1 = gl_GlobalInvocationID;
     Params params_20 = b_params;
@@ -4909,7 +4909,7 @@ NEMI_COMPUTE_GLSL(R"(float shadow_on_buf11_res_res(int kind_17, Params params_13
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(vec4 seen_buf12_res_res(int kind_18, Params params_14, uvec2 id_6, vec4 behind_2, float depth_2) {
+NEMI_COMPUTE_GLSL((R"(vec4 seen_buf12_res_res(int kind_18, Params params_14, uvec2 id_6, vec4 behind_2, float depth_2) {
     vec2 place_5 = vec2(0.0);
     float reach_6 = 0.0;
     vec4 back_2 = vec4(0.0);
@@ -5285,7 +5285,7 @@ R"(                            vec3 away_4 = (_e521.xyz - p_53);
     return vec4(clamp(((_e672.xyz * _e674) + _e676), vec3(0.0), vec3(65504.0)), _e684);
 }
 
-)"),
+)")),
 NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_2 = gl_GlobalInvocationID;
     Params params_20 = b_params;
@@ -6046,7 +6046,7 @@ NEMI_COMPUTE_GLSL(R"(float shadow_on_buf11_res_res_res(int kind_23, Params param
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(vec4 seen_buf12_res_res_res(int kind_24, Params params_19, uvec2 id_7, vec4 behind_3, float depth_3) {
+NEMI_COMPUTE_GLSL((R"(vec4 seen_buf12_res_res_res(int kind_24, Params params_19, uvec2 id_7, vec4 behind_3, float depth_3) {
     vec2 place_7 = vec2(0.0);
     float reach_8 = 0.0;
     vec4 back_3 = vec4(0.0);
@@ -6422,7 +6422,7 @@ R"(                            vec3 away_4 = (_e521.xyz - p_53);
     return vec4(clamp(((_e672.xyz * _e674) + _e676), vec3(0.0), vec3(65504.0)), _e684);
 }
 
-)"),
+)")),
 NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_3 = gl_GlobalInvocationID;
     Params params_20 = b_params;

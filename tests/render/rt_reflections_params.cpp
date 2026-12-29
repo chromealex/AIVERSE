@@ -9,7 +9,7 @@
 #include "engine/gfx/vulkan/VkShaderCompiler.h"
 #include "engine/render/PrismaData.h"
 #include "engine/render/RtDenoise.h"
-#include "engine/render/RtDenoiseShaders.h"
+#include "engine/compute/shaders/generated/rt_denoise.h"
 #include "engine/render/RtReflections.h"
 #include "engine/render/shaders/generated/prisma_rays.h"
 
@@ -106,7 +106,7 @@ int nemiMain(int, char**) {
     }
     // ---- SSR hit of hybrid mode: "nothing found" and a hit without the mix with the picture
     CHECK(has(prisma_rays::reflection_hits::kMetal, "float4(0.0f)") && has(prisma_rays::reflection_hits::kMetal, "clamp(fade, 0.0f, 1.0f)"));
-    // ---- denoiser: catalog defaults, JSON, three compute kernels -> SPIR-V, MSL structure (one body each)
+    // ---- denoiser: catalog defaults, JSON, three compute kernels -> SPIR-V
     CHECK(d.get("denoise") == 1.0f && d.get("denoiseIterations") == 3.0f && d.get("historyFrames") == 32.0f &&
           d.get("fireflyClamp") == 4.0f && d.get("bounces") == 1.0f && d.get("bounceMaxRoughness") == 0.0f);
     {
@@ -120,7 +120,8 @@ int nemiMain(int, char**) {
         CHECK(clampd.get("denoiseIterations") == 5.0f && clampd.get("historyFrames") == 1.0f);
     }
     const std::pair<const char*, std::string> dnKernels[] = {
-        {"temporal", rtDenoiseTemporalGlsl()}, {"a-trous", rtDenoiseAtrousGlsl()}, {"upsample", rtDenoiseUpsampleGlsl()}};
+        {"temporal", compute::rt_denoise::overFrames().glsl}, {"a-trous", compute::rt_denoise::overNeighbours().glsl},
+        {"upsample", compute::rt_denoise::enlarge().glsl}};
     for (const auto& [name, src] : dnKernels) {
         std::vector<uint32_t> spirv;
         std::string error;
@@ -129,14 +130,6 @@ int nemiMain(int, char**) {
         CHECK(ok && spirv.size() > 100);
         std::printf("denoiser %s kernel: %zu SPIR-V words\n", name, spirv.size());
     }
-    for (const std::string& m : {rtDenoiseTemporalMsl(), rtDenoiseAtrousMsl(), rtDenoiseUpsampleMsl()}) {
-        CHECK(has(m, "kernel void cs_main(") && has(m, "constant DnU& cb [[buffer(8)]]") && has(m, "[[texture(4)]]") &&
-              has(m, "#define vec4 float4") && has(m, "#define DN_FN static") && !has(m, "texelFetch") && !has(m, "imageStore"));
-    }
-    CHECK(has(rtDenoiseUpsampleMsl(), "depth2d<float> in2 [[texture(6)]]"));            // depth input = Metal depth texture
-    CHECK(has(rtDenoiseTemporalMsl(), "texture2d<float, access::write> out3 [[texture(3)]]"));
-    CHECK(!has(rtDenoiseTemporalMsl(), "[[texture(4)]],\n    texture2d<float> in0 [[texture(4)]]"));
-    CHECK(sizeof(rtdn::Uniforms) == 304);
     // Composite: the denoised branch (p1.z) exists, the stage-4 upsample is kept for denoise off.
     CHECK(has(prisma_rays::traced_apply::kMetal, "if (u.p1.z > 0.5f)") && has(prisma_rays::traced_apply::kMetal, "exp((-abs(a.z - vd))"));
     // ---- MSL kernel (structure only; compiled on the Mac by Device::createCompute)

@@ -8,10 +8,8 @@
 #include "VirtualShadowLocalCasterPages.h"
 #include "VirtualShadowLightRegistry.h"
 #include "LumaWeaveShadowGpuPacket.h"
-#include "SunShadowTerrainShaders.h"
-#include "SunShadowSamplingShaders.h"
+#include "SunShadowSampling.h"
 #include "ModelVisibility.h"
-#include "Shaders.h"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -342,7 +340,7 @@ void Renderer3D::uploadFrameUniforms(bool forShadow,CustomSunFrame* snapshot) {
     if (!forShadow && sunShadow_.quality_ >= ShadowQuality::Medium && post_ && post_->temporalShadowResolve())
         f.quality[0] += 0.5f;
     else if (sunShadow_.mobileShadowFilter_ && sunShadow_.quality_ >= ShadowQuality::Medium)
-        f.quality[0] = (sunShadow_.quality_ == ShadowQuality::High ? 12.0f : 8.0f) + 0.75f;   // Shaders.h: fixed disk
+        f.quality[0] = (sunShadow_.quality_ == ShadowQuality::High ? 12.0f : 8.0f) + 0.75f;   // fixed disk
     else if (sunShadow_.mobileShadowFilter_ && sunShadow_.quality_ == ShadowQuality::Low)
         f.quality[0] = 1.0f;   // one bilinear compare: Adreno 610 at 720p 65 -> 50 ms a frame against 4 taps
     const float tapsOverride = shadowTapOverride();

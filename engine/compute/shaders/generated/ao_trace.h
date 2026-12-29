@@ -1727,7 +1727,7 @@ NEMI_COMPUTE_GLSL(R"(bool finite(float x) {
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(S1_Evidence look_buf0_(Params params, vec4 ray_from, vec4 ray_way) {
+NEMI_COMPUTE_GLSL((R"(S1_Evidence look_buf0_(Params params, vec4 ray_from, vec4 ray_way) {
     vec3 from = vec3(0.0);
     vec3 way = vec3(0.0);
     float way_length = 1.0;
@@ -2048,7 +2048,7 @@ NEMI_COMPUTE_GLSL(R"(S1_Evidence look_buf0_(Params params, vec4 ray_from, vec4 r
 R"(    return S1_Evidence(vec4((near + ((far - near) * 0.5)), 0.0, 0.0, 0.0), uvec4(1u, 1u, 1u, 0u));
 }
 
-)"),
+)")),
 NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     bool local = false;
@@ -2134,7 +2134,7 @@ NEMI_COMPUTE_GLSL(R"(bool right_kind(uint kind) {
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(S1_Evidence look_buf0_(Params params, vec4 ray_from, vec4 ray_way) {
+NEMI_COMPUTE_GLSL((R"(S1_Evidence look_buf0_(Params params, vec4 ray_from, vec4 ray_way) {
     vec3 from = vec3(0.0);
     vec3 way = vec3(0.0);
     float way_length = 1.0;
@@ -2512,7 +2512,7 @@ R"(                        float _e500 = plane_error;
     return S1_Evidence(vec4((near + ((far - near) * 0.5)), 0.0, 0.0, 0.0), uvec4(1u, 1u, 1u, 0u));
 }
 
-)"),
+)")),
 NEMI_COMPUTE_GLSL(R"(struct S1_Evidence {
     vec4 distance_;
     uvec4 validity;
@@ -2803,7 +2803,7 @@ NEMI_COMPUTE_GLSL(R"(Cover cover_buf1_(uint i_2, uint texel_count, float w, floa
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(S1_Evidence look_buf2_(Params params, vec4 ray_from, vec4 ray_way) {
+NEMI_COMPUTE_GLSL((R"(S1_Evidence look_buf2_(Params params, vec4 ray_from, vec4 ray_way) {
     vec3 from = vec3(0.0);
     vec3 way = vec3(0.0);
     float way_length = 1.0;
@@ -3147,7 +3147,7 @@ R"(                            if ((_e477.state == 1)) {
     return S1_Evidence(vec4((near + ((far - near) * 0.5)), 0.0, 0.0, 0.0), uvec4(1u, 1u, 1u, 0u));
 }
 
-)"),
+)")),
 NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     bool local = false;
@@ -3249,7 +3249,7 @@ NEMI_COMPUTE_GLSL(R"(bool right_kind(uint kind) {
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(S1_Evidence look_buf2_(Params params, vec4 ray_from, vec4 ray_way) {
+NEMI_COMPUTE_GLSL((R"(S1_Evidence look_buf2_(Params params, vec4 ray_from, vec4 ray_way) {
     vec3 from = vec3(0.0);
     vec3 way = vec3(0.0);
     float way_length = 1.0;
@@ -3650,7 +3650,7 @@ R"(                        float _e504 = plane_error;
     return S1_Evidence(vec4((near + ((far - near) * 0.5)), 0.0, 0.0, 0.0), uvec4(1u, 1u, 1u, 0u));
 }
 
-)"),
+)")),
 NEMI_COMPUTE_GLSL(R"(bool right_kind(uint kind) {
     {
         if (((kind != 8u) && (kind != 9u))) {
@@ -3873,7 +3873,7 @@ NEMI_COMPUTE_GLSL(R"(Cover cover_buf1_(uint i_2, uint texel_count, float w, floa
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(S1_Evidence look_buf2_(Params params, vec4 ray_from, vec4 ray_way) {
+NEMI_COMPUTE_GLSL((R"(S1_Evidence look_buf2_(Params params, vec4 ray_from, vec4 ray_way) {
     vec3 from = vec3(0.0);
     vec3 way = vec3(0.0);
     float way_length = 1.0;
@@ -4262,7 +4262,7 @@ R"(                            if ((_e480.state == 1)) {
     }
 }
 
-)"),
+)")),
 NEMI_COMPUTE_GLSL(R"(bool right_kind(uint kind) {
     {
         if (((kind != 8u) && (kind != 9u))) {
@@ -4276,7 +4276,7 @@ NEMI_COMPUTE_GLSL(R"(bool right_kind(uint kind) {
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(S1_Evidence look_buf2_(Params params, vec4 ray_from, vec4 ray_way) {
+NEMI_COMPUTE_GLSL((R"(S1_Evidence look_buf2_(Params params, vec4 ray_from, vec4 ray_way) {
     vec3 from = vec3(0.0);
     vec3 way = vec3(0.0);
     float way_length = 1.0;
@@ -4722,7 +4722,7 @@ R"(                        float _e507 = plane_error;
     }
 }
 
-)"),
+)")),
 NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 5) readonly buffer Block5 { S1_Ray b_short_rays[]; };
 
 )"),
@@ -4732,7 +4732,7 @@ NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 6) readonly buffer Block6 { S1_Evi
 NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 7) buffer Block7 { uint b_decisions[]; };
 
 )"),
-NEMI_COMPUTE_GLSL(R"(S1_Evidence look_buf0_(Params params, vec4 ray_from, vec4 ray_way) {
+NEMI_COMPUTE_GLSL((R"(S1_Evidence look_buf0_(Params params, vec4 ray_from, vec4 ray_way) {
     vec3 from = vec3(0.0);
     vec3 way = vec3(0.0);
     float way_length = 1.0;
@@ -5110,7 +5110,7 @@ R"(                        float _e500 = plane_error;
     return S1_Evidence(vec4((near + ((far - near) * 0.5)), 0.0, 0.0, 0.0), uvec4(1u, 1u, 1u, 0u));
 }
 
-)"),
+)")),
 NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     bool local = false;

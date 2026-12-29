@@ -296,7 +296,7 @@ fn _clear(d: s.Device, id: int) {
 	for i in 0..len(d.compute_sampled) { d.compute_sampled[i] = 0 }
 	for i in 0..len(d.compute_buffers) {
 		d.compute_buffers[i] = 0
-		d.compute_reads[i] = false
+		d.compute_reads[i] = WRITES
 	}
 }
 
@@ -339,9 +339,13 @@ fn supports_geometry(d: s.Device) -> bool {
 		vk.get_PhysicalDeviceLimits_maxStorageBufferRange(d.limits)>=4
 }
 
-// 1 if compute can read it, 2 if it can also write it for draws of vertices, 4 if it can hold indices.
+// 1 if compute can read it, 2 if it can also write it for draws of vertices, 4 if it can hold indices. For geometry that does not change.
 fn geometry_readable(d: s.Device, id: int) -> long {
-	if !supports_geometry(d)||!_buffer_fits(d, id)||d.buffers[id-1].host { return 0 }
+	return _buffer_fits(d, id)&&!d.buffers[id-1].host ? _geometry(d, id) : 0
+}
+
+fn _geometry(d: s.Device, id: int) -> long {
+	if !supports_geometry(d)||!_buffer_fits(d, id) { return 0 }
 	return match d.buffers[id-1].type_ {
 		s.VERTEX => 1
 		s.INDEX => 5
@@ -350,18 +354,27 @@ fn geometry_readable(d: s.Device, id: int) -> long {
 	}
 }
 
-fn set_buffer(d: s.Device, slot, id: int, geometry: bool) -> bool {
+// What a kernel does with a buffer that is bound: a storage buffer, geometry that does not change, or geometry of which it reads the version
+// that a draw would read now.
+const WRITES = 0
+const READS = 1
+const READS_NOW = 2
+
+fn _allowed(d: s.Device, p: s.Compute, id, way: int) -> bool {
+	return way==WRITES ? _writable(d, p, id) : (way==READS ? geometry_readable(d, id) : _geometry(d, id))!=0
+}
+
+fn set_buffer(d: s.Device, slot, id, way: int) -> bool {
 	let on = s.has_compute(d, d.computing)
 	if on&&slot>=0&&slot<d.computes[d.computing-1].buffers {
 		let p = d.computes[d.computing-1]
-		let fits = geometry ? geometry_readable(d, id)!=0 : _writable(d, p, id)
-		if fits&&!(p.uniforms&&slot==UNIFORM_PLACE) {
+		if _allowed(d, p, id, way)&&!(p.uniforms&&slot==UNIFORM_PLACE) {
 			d.compute_buffers[slot] = id
-			d.compute_reads[slot] = geometry
+			d.compute_reads[slot] = way
 			return true
 		}
 	}
-	return _refuse(d, geometry ? "Vulkan: invalid immutable geometry read binding" : "Vulkan: invalid compute storage buffer binding")
+	return _refuse(d, way==WRITES ? "Vulkan: invalid compute storage buffer binding" : "Vulkan: invalid immutable geometry read binding")
 }
 
 fn set_texture(d: s.Device, slot, id: int) -> bool {
@@ -571,7 +584,7 @@ fn _write_buffers(d: s.Device, p: s.Compute, list, set: ptr, from: int) -> int {
 	for i in 0..p.buffers {
 		let id = d.compute_buffers[i]
 		if id==0 { continue }
-		if !(d.compute_reads[i] ? geometry_readable(d, id)!=0 : _writable(d, p, id)) {
+		if !_allowed(d, p, id, d.compute_reads[i]) {
 			s.fault(d, "Vulkan: invalid storage buffer before compute submission")
 			return -1
 		}

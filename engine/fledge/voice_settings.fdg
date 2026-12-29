@@ -1,0 +1,152 @@
+// What the player set for voice chat, as text and back, and how loud a frame is (engine/voice/VoiceChat.h). Numbers in the text are
+// whole (percent, dB), so it is the same on every system.
+use json
+use json_values as js
+use math
+
+const MOST_ID: long = 0xFFFFFFFF
+
+value struct ChatSettings {
+	mode: int // 0 open microphone, 1 push to talk, 2 muted
+	channel: int
+	volume: int // %
+	denoise_db: int
+	sensitivity: int // dB
+	bitrate: int
+	duck: int // %
+	denoise: bool
+	loudness: bool
+}
+
+value struct ChatVolume {
+	id: long
+	percent: int
+}
+
+fn _mode(i: int) -> str {
+	return match i {
+		0 => "open"
+		2 => "muted"
+		_ => "ptt"
+	}
+}
+
+fn write(s: ChatSettings, device: str, volumes: [ChatVolume], muted: [long]) -> str {
+	let line = len(volumes)<=4
+	var all = line ? "{" : "{\n"
+	for i in 0..len(volumes) {
+		if i>0 { all += line ? ", " : ",\n" }
+		all += $"\"{volumes[i].id}\": {volumes[i].percent}"
+	}
+	all += line ? "}" : "\n}"
+	var quiet = ""
+	for i in 0..len(muted) { quiet += (i>0 ? ", " : "")+str(muted[i]) }
+	return $"{{\n\"mode\": \"{_mode(s.mode)}\",\n\"channel\": {s.channel},\n\"device\": {json.quote(device)},\n\"volume\": {s.volume},\n"+
+		$"\"denoise\": {s.denoise},\n\"denoiseDb\": {s.denoise_db},\n\"agc\": {s.loudness},\n\"sensitivityDb\": {s.sensitivity},\n"+
+		$"\"bitrate\": {s.bitrate},\n\"duck\": {s.duck},\n\"speakerVolume\": {all},\n\"muted\": [{quiet}]\n}}"
+}
+
+fn _number(v: json.Value, key: str, other, least, most: int) -> int {
+	return js.has_key(v, key) ? clamp(js.whole(v[key], other), least, most) : other
+}
+
+fn _flag(v: json.Value, key: str) -> bool {
+	return match v[key] {
+		Bool(b) => b
+		_ => true
+	}
+}
+
+fn _id(s: str) -> long {
+	if s==""||len(s)>10 { return -1 }
+	var x: long = 0
+	for c in s {
+		if c<'0'||c>'9' { return -1 }
+		x = x*10+c-'0'
+	}
+	return x<=MOST_ID ? x : -1
+}
+
+fn _volumes(v: json.Value, out: [ChatVolume]) -> int {
+	var n = 0
+	match v {
+		Obj(m) => {
+			for k in keys(m) {
+				let id = _id(k)
+				if id>=0 {
+					out[n] = ChatVolume { id: id, percent: clamp(js.whole(m[k], 100), 0, 200) }
+					n += 1
+				}
+			}
+		}
+		_ => {}
+	}
+	return n
+}
+
+// Reads the text and gives the name of the microphone. What the text does not name gets the usual value, but the channel stays.
+// `count` gets how many volumes and muted players came; the first is -1 if the text holds no settings. Each of the two lists needs
+// room for half as many places as the text has bytes.
+fn read(text: str, out: [ChatSettings], volumes: [ChatVolume], muted: [long], count: [int]) -> str {
+	let v = json.parse(text)??Null
+	count[0] = -1
+	count[1] = 0
+	if !js.is_object(v) { return "" }
+	let mode = js.text(v["mode"], "ptt")
+	out[0] = ChatSettings {
+		mode: mode=="open" ? 0 : mode=="muted" ? 2 : 1,
+		channel: _number(v, "channel", out[0].channel, 0, 255),
+		volume: _number(v, "volume", 100, 0, 200),
+		denoise_db: _number(v, "denoiseDb", 24, 0, 40),
+		sensitivity: _number(v, "sensitivityDb", 9, 3, 30),
+		bitrate: _number(v, "bitrate", 24000, 6000, 64000),
+		duck: _number(v, "duck", 30, 0, 100),
+		denoise: _flag(v, "denoise"),
+		loudness: _flag(v, "agc"),
+	}
+	count[0] = _volumes(v["speakerVolume"], volumes)
+	for one in json.items(v["muted"]) {
+		let x = json.number_of(one)
+		if x>=0.0&&x<=f64(MOST_ID) {
+			muted[count[1]] = long(x)
+			count[1] += 1
+		}
+	}
+	return js.text(v["device"], "")
+}
+
+// Loudness of a frame in dB of full scale.
+fn level(x: [f32]) -> f32 {
+	var a = 0.0
+	var b = 0.0
+	var c = 0.0
+	var d = 0.0
+	let n = len(x)/4
+	unchecked {
+		for i in 0..n {
+			a += f64(x[i*4])*f64(x[i*4])
+			b += f64(x[i*4+1])*f64(x[i*4+1])
+			c += f64(x[i*4+2])*f64(x[i*4+2])
+			d += f64(x[i*4+3])*f64(x[i*4+3])
+		}
+	}
+	for i in n*4..len(x) { a += f64(x[i])*f64(x[i]) }
+	return f32(10.0*math.log10(max((a+b+c+d)/f64(max(1, len(x))), 1e-12)))
+}
+
+test "there and back" {
+	let s = ChatSettings { mode: 0, channel: 17, volume: 55, denoise_db: 20, sensitivity: 12, bitrate: 32000, duck: 0, denoise: false, loudness: true }
+	let some = [ChatVolume { id: 3, percent: 50 }, ChatVolume { id: 4294967295, percent: 200 }]
+	let text = write(s, "Mic \"1\"", some, [7, 8])
+	let back = [ChatSettings { mode: 1, channel: 1, volume: 0, denoise_db: 0, sensitivity: 0, bitrate: 0, duck: 0, denoise: true, loudness: false }]
+	let volumes = array(300, some[0])
+	let muted: [long] = array(300, long(0))
+	let count = array(2, 0)
+	assert read(text, back, volumes, muted, count)=="Mic \"1\""&&count[0]==2&&count[1]==2
+	assert write(back[0], "Mic \"1\"", volumes[..2], muted[..2])==text
+	assert read("not json", back, volumes, muted, count)==""&&count[0]==-1
+	assert read("[]", back, volumes, muted, count)==""&&count[0]==-1&&back[0].volume==55
+	assert read("{\"speakerVolume\": {\"x\": 50}, \"volume\": 999}", back, volumes, muted, count)==""&&count[0]==0&&count[1]==0
+	assert back[0].volume==200&&back[0].channel==17&&back[0].mode==1
+	assert level([])==-120.0&&level(array(960, f32(1.0)))==0.0
+}

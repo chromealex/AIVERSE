@@ -2110,7 +2110,7 @@ NEMI_COMPUTE_GLSL(R"(S1_Number load_buf3_(uint k_11) {
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(void main() {
+NEMI_COMPUTE_GLSL((R"(void main() {
     uvec3 id_2 = gl_GlobalInvocationID;
     uint cell_1 = 0u;
     S1_Number f_1[3] = S1_Number[3](S1_Number(0.0), S1_Number(0.0), S1_Number(0.0));
@@ -2567,7 +2567,7 @@ R"(                        S1_Number _e283 = dw[0];
     return;
 }
 
-)"),
+)")),
 NEMI_COMPUTE_GLSL(R"(void store_buf0_res_res(uint k_8, S1_Number a_24) {
     b_out[(k_8 * 2u)] = a_24.low;
     b_out[((k_8 * 2u) + 1u)] = a_24.high;
@@ -2599,7 +2599,7 @@ NEMI_COMPUTE_GLSL(R"(S1_Number load_buf3_(uint k_11) {
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(void main() {
+NEMI_COMPUTE_GLSL((R"(void main() {
     uvec3 id_2 = gl_GlobalInvocationID;
     uint cell_1 = 0u;
     S1_Number f_1[3] = S1_Number[3](S1_Number(0u, 0u), S1_Number(0u, 0u), S1_Number(0u, 0u));
@@ -3056,7 +3056,7 @@ R"(                        v_1 = _e278;
     return;
 }
 
-)")};
+)"))};
 
 inline Kernel gather(bool exact) {
     if (exact)

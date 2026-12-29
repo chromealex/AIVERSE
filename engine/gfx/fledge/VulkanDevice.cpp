@@ -385,7 +385,7 @@ public:
     bool computeGeometryReadable(BufferHandle h) const override { return op(GfxOp_GEOMETRY_READABLE, h.id) & 1; }
     bool computeVertexStreamReadable(BufferHandle h) const override { return op(GfxOp_GEOMETRY_READABLE, h.id) & 2; }
     bool computeIndexStreamReadable(BufferHandle h) const override { return op(GfxOp_GEOMETRY_READABLE, h.id) & 4; }
-    bool bindComputeGeometryRead(int slot, BufferHandle h) override { return op(GfxOp_COMPUTE_GEOMETRY, slot, h.id) != 0; }
+    bool bindComputeGeometryRead(int slot, BufferHandle h, bool current) override { return op(current ? GfxOp_COMPUTE_GEOMETRY_NOW : GfxOp_COMPUTE_GEOMETRY, slot, h.id) != 0; }
     void setComputeTexture(int slot, TextureHandle h) override { op(GfxOp_COMPUTE_TEXTURE, slot, h.id); }
     bool bindComputeStorageTexture(int slot, TextureHandle h) override { return op(GfxOp_COMPUTE_IMAGE, slot, h.id) != 0; }
     void setComputeUniforms(const void* data, size_t size) override { op(GfxOp_COMPUTE_UNIFORMS, int64_t(size), 0, given(data)); }

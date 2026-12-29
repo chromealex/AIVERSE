@@ -4,6 +4,7 @@
 #pragma once
 #include "VirtualShadowPageCache.h"
 #include "engine/gfx/VirtualTexturePageTable.h"
+#include "shaders/generated/page_views.h"
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -90,19 +91,6 @@ namespace virtual_shadow_detail {
 // pipeline. Unlike attachment clear, this preserves every adjacent tile.
 inline constexpr float clearVertices[] = {-1,-1, 3,-1, -1,3};
 inline constexpr uint16_t clearIndices[] = {0,1,2};
-inline constexpr char clearVs[] = R"(
-layout(location=0) in vec2 a_pos;
-void main() { gl_Position=vec4(a_pos,1.0,1.0); }
-)";
-inline constexpr char clearFs[] = R"(
-void main() {}
-)";
-inline constexpr char clearMsl[] = R"(
-#include <metal_stdlib>
-using namespace metal;
-struct In { float2 p [[attribute(0)]]; };
-vertex float4 vs_main(In v [[stage_in]]) { return float4(v.p,1.0,1.0); }
-)";
 } // namespace virtual_shadow_detail
 
 template<class Policy>
@@ -169,9 +157,9 @@ public:
         tableGpu_ = table_.createGpuTexture(gpu, true);
         if (!tableGpu_.valid()) return false;
         gfx::ShaderDesc shader;
-        shader.glslVertex = virtual_shadow_detail::clearVs;
-        shader.glslFragment = virtual_shadow_detail::clearFs;
-        shader.msl = virtual_shadow_detail::clearMsl;
+        shader.glslVertex = page_views::clear::kVertex;
+        shader.glslFragment = page_views::clear::kFragment;
+        shader.msl = page_views::clear::kMetal;
         shader.uniformSlots = 0;
         shader.requireLinkedProgram = true;
         shader.label = "virtual shadow page clear";

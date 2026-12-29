@@ -1,11 +1,15 @@
 // What the editor does to a graph of an effect (SpectraAuthoring.h): nodes, links, properties, sources of inputs and branches of gas. Each
 // step gives a new graph; an error leaves the old one. An error without a text says that there is nothing to do it with.
+use effect_branches as branches
 use effect_graph
+use field_presets
 use graph_inputs
 use graph_nodes
 use graph_values as values
 use graph_volume
 use json_tree as jt
+use records as rec
+use volume_records as shapes
 
 fn _list(t: jt.Tree, name: str) -> [jt.Tree] {
 	let v = jt.part(t, name)
@@ -176,7 +180,43 @@ fn _of_field(g, args: jt.Tree, set: bool) -> jt.Tree! {
 	return _changed(g, i, (set ? with_field(node, name, jt.part(args, "value")) : without_field(node, name))?)
 }
 
-// `args` has what the action needs: node, type, from, to, toPort, property, value, preset.
+// A field of fire or smoke: `asset`, or a preset. All that it leaves to its reader is written out.
+fn _field_document(args: jt.Tree) -> jt.Tree! {
+	let row = rec.row(shapes.field_table())
+	if jt.has_name(args, "asset") { shapes.read_field(jt.part(args, "asset"), row)? } else {
+		if let field = field_presets.preset(jt.text_of(args, "preset", "fire")) { rec.read(shapes.field_table(), field, row, 0, "preset")? } else { fail("Unknown functional preset") }
+	}
+	return shapes.write_field(row)
+}
+
+fn _with_particles(g: jt.Tree) -> jt.Tree! {
+	if branches.compiled(g, jt.object([], []), branches.rows())?.particles.kind!=jt.NOTHING { fail("Graph already has particles or cannot admit them") }
+	let start = jt.read(graph_nodes.START)?
+	let nodes = copy(_list(g, "nodes"))
+	let links = copy(_list(g, "links"))
+	let outputs = copy(_list(g, "outputs"))
+	let used = map(nodes, n => _text(n, "id"))
+	var ids: {str: str} = {}
+	for n in _list(start, "nodes") {
+		let old = _text(n, "id")
+		var id = "particles_"+old
+		var i = 2
+		while contains(used, id) {
+			id = $"particles_{old}_{i}"
+			i += 1
+		}
+		push(used, id)
+		ids[old] = id
+		push(nodes, jt.with(n, "id", jt.text(id)))
+	}
+	for l in _list(start, "links") { push(links, jt.with(jt.with(l, "from", jt.text(ids[_text(l, "from")])), "to", jt.text(ids[_text(l, "to")]))) }
+	for o in _list(start, "outputs") { push(outputs, jt.text(ids[o.text])) }
+	let out = jt.with(jt.with(jt.with(g, "nodes", jt.list(nodes)), "links", jt.list(links)), "outputs", jt.list(outputs))
+	branches.compiled(out, jt.object([], []), branches.rows())?
+	return out
+}
+
+// `args` has what the action needs: node, type, from, to, toPort, property, value, preset, asset.
 fn edited(g: jt.Tree, action: str, args: jt.Tree) -> jt.Tree! {
 	let from = _text(args, "from")
 	let to = _text(args, "to")
@@ -191,6 +231,10 @@ fn edited(g: jt.Tree, action: str, args: jt.Tree) -> jt.Tree! {
 		"addVolume" => graph_volume.with_preset(g, jt.text_of(args, "preset", "fire"))
 		"setDataInterface" => _with_source(g, _text(args, "node"), jt.part(args, "value"))
 		"removeDataInterface" => _without_source(g, _text(args, "node"))
+		"newFunctional" => branches.graph_of_field(_field_document(args)?)
+		"addFunctional" => branches.with_field(g, _field_document(args)?)
+		"replaceFunctionalProperties" => branches.with_field_properties(g, _text(args, "node"), jt.part(args, "value"))
+		"addParticleBranch" => _with_particles(g)
 		_ => _unknown()
 	}
 }
@@ -206,4 +250,24 @@ test "a graph of the editor" {
 	assert len(_list(g, "links"))==3&&contains(effect_graph.compiled(jt.write(g), "{}")?, "\"strength\":0.5")
 	if let _g = edited(g, "connect", jt.read("{\"from\":\"node1\",\"to\":\"init\"}")?) { assert false }
 	assert len(graph_nodes.catalog()?)>1000
+}
+
+test "branches" {
+	let none_: jt.Tree = jt.object([], [])
+	for name in ["fire", "smoke", "explosion", "fog", "cloud", "magic", "fire_fronts", "fire_tongues"] {
+		let g = edited(none_, "newFunctional", jt.object(["preset"], [jt.text(name)]))?
+		let rows = branches.rows()
+		let c = branches.compiled(g, none_, rows)?
+		assert c.field&&!c.gas&&c.particles.kind==jt.NOTHING&&rec.valid(shapes.field_table(), rows.field, 0)
+		assert jt.write(shapes.write_field(rows.field))==jt.write(jt.part(_list(g, "nodes")[0], "properties"))
+	}
+	var g = jt.read("{\"version\":2,\"nodes\":[],\"links\":[],\"outputs\":[]}")?
+	for name in ["addVolume", "addFunctional", "addParticleBranch"] { g = edited(g, name, none_)? }
+	let rows = branches.rows()
+	let c = branches.compiled(g, none_, rows)?
+	assert c.field&&c.gas&&c.effect.kind==jt.OBJECT&&len(_list(c.particles, "nodes"))==3&&len(_list(g, "outputs"))==3
+	assert rows.gas.w[0]==32&&rec.valid(shapes.gas_table(), rows.gas, 0)
+	for name in ["addVolume", "addFunctional", "addParticleBranch"] {
+		if let _g = edited(g, name, none_) { assert false }
+	}
 }

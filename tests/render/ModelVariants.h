@@ -257,6 +257,15 @@ inline bool compiles(const render::ModelTexts& texts, bool hdr, const char* labe
     return true;
 }
 inline bool compiles(const render::ModelVariant& variant, bool hdr, const char* label = "") { return compiles(render::modelTexts(variant, false), hdr, label); }
+inline bool compilesHere(const std::string& vertex, const std::string& fragment) {
+    glslang::InitializeProcess();
+    render::ModelTexts texts;
+    texts.vertex = vertex;
+    texts.fragment = fragment;
+    const bool ok = compiles(texts, false);
+    glslang::FinalizeProcess();
+    return ok;
+}
 // For a test that has nothing else to do with glslang.
 inline bool compilesHere(const render::ModelVariant& variant, bool hdr) {
     glslang::InitializeProcess();
@@ -266,6 +275,7 @@ inline bool compilesHere(const render::ModelVariant& variant, bool hdr) {
 }
 #else
 inline bool compilesHere(const render::ModelVariant&, bool) { return true; } // a build without glslang
+inline bool compilesHere(const std::string&, const std::string&) { return true; }
 #endif
 
 } // namespace nemi::test

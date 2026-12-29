@@ -34,12 +34,4 @@ inline bool packSurfaceRayTriangleLargePatch(const SurfaceRayTriangleResolvePlan
     }
     return true;
 }
-inline void appendSurfaceRayTriangleLargeFields(std::vector<std::string>& names){
-    names.emplace_back("triLargeCount");
-    for(uint32_t i=0;i<maxSurfaceRayTriangleLargeFaces;++i){
-        const auto prefix="triLarge"+std::to_string(i)+"_";
-        for(const auto* field:{"Origin","U","V","N","Metric","Corners0","Corners1","N0","N1","N2"})
-            names.emplace_back(prefix+field);
-    }
-}
 } // namespace nemi::render::macro

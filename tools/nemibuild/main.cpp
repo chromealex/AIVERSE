@@ -419,7 +419,7 @@ nemi::atlas::AtlasConfig atlasConfig(const Options& o) {
 // The build report for the Build window of the editor.
 nemi::fledge::PackReport packReport(const nemi::pack::WriteStats& st, const nemi::build::FileRulesReport& rules, const std::string& target, int level) {
     nemi::fledge::PackReport r;
-    r.raw = st.rawBytes, r.packed = st.packBytes, r.copies = st.duplicates, r.target = target, r.level = level;
+    r.whole = st.rawBytes, r.packed = st.packBytes, r.copies = st.duplicates, r.target = target, r.level = level;
     for (const auto& it : st.items) r.files.push_back({it.path, it.rawSize, it.storedSize, it.codec == nemi::pack::Codec::Zstd, it.duplicate});
     for (const auto& it : rules.items) r.changed.push_back({it.path, it.what, it.before, it.after});
     return r;
