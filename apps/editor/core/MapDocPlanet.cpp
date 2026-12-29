@@ -2,6 +2,7 @@
 // and the planet validation rules (seams equal, starts reachable). Scene / camera / brushes for spheres live
 // with the rendering agent; generators fill terrain through the data.
 #include "MapDoc.h"
+#include "MapRowsJson.h"
 #include <algorithm>
 #include <filesystem>
 #include <stdexcept>
@@ -31,14 +32,9 @@ void MapDoc::loadWorld(const Json& w, MapData& d) {
             b.corners.assign(size_t(6 * (N + 1) * (N + 1)), 0);
             for (int f = 0; f < 6 && f < int(t["faces"].size()); ++f) {
                 const Json& fj = t["faces"][size_t(f)];
-                for (int y = 0; y < N && y < int(fj["rows"].size()); ++y) {
-                    const std::string r = fj["rows"][size_t(y)].str();
-                    for (int x = 0; x < N && x < int(r.size()); ++x) b.cells[b.cellIndex(f, x, y)] = r[size_t(x)];
-                }
-                for (int y = 0; y < N && y < int(fj["levels"].size()); ++y) {
-                    const std::string r = fj["levels"][size_t(y)].str();
-                    for (int x = 0; x < N && x < int(r.size()); ++x) if (r[size_t(x)] >= '0' && r[size_t(x)] <= '9') b.levels[b.cellIndex(f, x, y)] = int8_t(r[size_t(x)] - '0');
-                }
+                const auto face = [&](auto& layer) { return fledge::Cells(N, N, std::span(layer).subspan(b.cellIndex(f, 0, 0), size_t(N * N))); };
+                fledge::readRows(rowsOf(fj["rows"]), face(b.cells), fledge::CellKind::Cells);
+                fledge::readRows(rowsOf(fj["levels"]), face(b.levels), fledge::CellKind::Levels);
                 for (auto& [k, v] : fj.members()) if (k != "rows" && k != "levels") b.faceExtra[size_t(f)].set(k, v);
             }
             if (t["corners"].size() > 0) {
@@ -97,19 +93,10 @@ Json MapDoc::worldJson() const {
             Json faces = Json::array();
             for (int f = 0; f < 6; ++f) {
                 Json fj = Json::object();
-                bool any = false, anyLv = false;
-                Json rows = Json::array(), lv = Json::array();
-                for (int y = 0; y < N; ++y) {
-                    std::string r(size_t(N), '.'), l(size_t(N), '0');
-                    for (int x = 0; x < N; ++x) {
-                        r[size_t(x)] = b.cells[b.cellIndex(f, x, y)];
-                        l[size_t(x)] = char('0' + std::clamp<int>(b.levels[b.cellIndex(f, x, y)], 0, 9));
-                        any |= r[size_t(x)] != '.'; anyLv |= l[size_t(x)] != '0';
-                    }
-                    rows.push(Json::string(r)); lv.push(Json::string(l));
-                }
-                if (any) fj.set("rows", rows);
-                if (anyLv) fj.set("levels", lv);
+                const std::string_view rows(b.cells.data() + b.cellIndex(f, 0, 0), size_t(N * N));
+                const std::string levels = fledge::levelRows(std::span(b.levels).subspan(b.cellIndex(f, 0, 0), size_t(N * N)));
+                if (fledge::layerMatters(rows, '.')) fj.set("rows", rowsJson(rows, N));
+                if (fledge::layerMatters(levels, '0')) fj.set("levels", rowsJson(levels, N));
                 for (auto& [k, v] : b.faceExtra[size_t(f)].members()) fj.set(k, v);
                 faces.push(fj);
             }

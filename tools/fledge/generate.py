@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compiles the Fledge libraries of the engine, the editor and Bunker Wars to the C files and headers that the build uses.
+"""Compiles the Fledge libraries of the engine, the editor, nemibuild and Bunker Wars to the C files and headers that the build uses.
 
     python3 tools/fledge/generate.py                   write the folders `generated` of all
     python3 tools/fledge/generate.py nemi_editor_fdg   only that of one library
@@ -25,11 +25,13 @@ ROOT = Path(__file__).resolve().parents[2]
 LIBRARIES = {
     "nemi_fdg": ROOT / "engine/fledge",
     "nemi_editor_fdg": ROOT / "apps/editor/fledge",
+    "nemi_build_fdg": ROOT / "tools/nemibuild/fledge",
     "nemi_gfx_fdg": ROOT / "engine/gfx/fledge",
     "nemi_menus_fdg": ROOT / "engine/ui/fledge",
     "nemi_bunker_wars_fdg": ROOT / "games/bunker-wars/fledge",
 }
-ONLY_64_BITS = {"nemi_gfx_fdg"}  # Vulkan of Fledge's std: its handles are pointers, which are too small on 32 bits
+# Vulkan of Fledge's std has handles that are pointers, which are too small on 32 bits; WebAssembly and phones cannot run programs.
+ONLY_64_BITS = {"nemi_gfx_fdg", "nemi_build_fdg"}
 LAYOUT = re.compile(r'^_Static_assert\((.*), "layout"\);$', re.M)
 VALUES = re.compile(r"^static ((?:S_\w+|u?int(?:8|32|64)_t|double|float) f_\w+\()", re.M)
 QUICK = re.compile(r"^(\s*)if \((.*\btn_fits\(.*)\) \{$", re.M)

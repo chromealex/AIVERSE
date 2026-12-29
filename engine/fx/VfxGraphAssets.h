@@ -36,7 +36,7 @@ public:
     // live refresh; unchanged content returns the previous compiled ID.
     SpectraGraphLoadResult load(const std::string& name, const Json& overrides = Json::object()) {
         SpectraGraphLoadResult result;
-        if (!vfxgraph_detail::nameOk(name)) {
+        if (!fledge::graphName(name,true)) {
             result.errors.push_back("vfx asset: invalid name (path traversal denied)");
             return result;
         }

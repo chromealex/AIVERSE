@@ -492,6 +492,47 @@ fn build(m: Mesh, o: StrataOptions) -> Tree! {
 	return tree
 }
 
+// One part of a model as the renderer keeps it: 15 words for a vertex, which are the place, the normal, the texture place, the tangent with its
+// side, the colour in 4 bytes, and the place in the baked light in 4 bytes. `words` is the same memory as `vertices`. `marks` has -1 for each vertex
+// of the model, before and after. Only vertices that the part uses go into the mesh; `from` gets their numbers in the model.
+fn part_of(vertices: [f32], words: [u32], indices: [int], first, count: int, marks, from: [int]) -> Mesh {
+	let m = Mesh {
+		points: [], indices: array(count, -1), values: [],
+		weights: [0.5, 0.5, 0.5, 1.0, 1.0, 0.25, 0.25, 0.25, 0.25, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
+	}
+	for k in 0..count {
+		let i = indices[first+k]
+		if i<0||i>=len(marks) { continue } // build() says so
+		if marks[i]<0 {
+			marks[i] = len(from)
+			push(from, i)
+		}
+		m.indices[k] = marks[i]
+	}
+	m.points = array(len(from), decimate.Point { x: 0.0, y: 0.0, z: 0.0 })
+	m.values = array(len(from)*15, 0.0)
+	for to in 0..len(from) {
+		let at = from[to]*15
+		marks[from[to]] = -1
+		m.points[to] = decimate.Point { x: vertices[at], y: vertices[at+1], z: vertices[at+2] }
+		for k in 0..9 { m.values[to*15+k] = vertices[at+3+k] }
+		let colour = int(words[at+12]>>1)
+		m.values[to*15+9] = f32(int(words[at+12]&255))/255.0
+		m.values[to*15+10] = f32(colour>>7&255)/255.0
+		m.values[to*15+11] = f32(colour>>15&255)/255.0
+		m.values[to*15+12] = f32(colour>>23)/255.0
+		m.values[to*15+13] = f32(int(words[at+13]&65535))/65535.0
+		m.values[to*15+14] = f32(int(words[at+13]>>16))/65535.0
+	}
+	return m
+}
+
+// The tree with the numbers that its vertices have in the model.
+fn back(t: Tree, from: [int]) {
+	for i in 0..len(t.indices) { t.indices[i] = from[t.indices[i]] }
+	for i in 0..len(t.leaf_points) { t.leaf_points[i] = from[t.leaf_points[i]] }
+}
+
 struct Audit {
 	parents: int
 	nodes: int

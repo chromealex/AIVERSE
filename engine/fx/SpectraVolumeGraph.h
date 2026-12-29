@@ -183,49 +183,4 @@ inline bool compilePresentationGraph(const Json& graph,const Json& overrides,Pre
     }
     output=std::move(next);return true;
 }
-// Build one editable, fully connected native volume branch. Existing particle
-// topology and metadata are preserved. Presets are starting values, not baked VFX.
-inline bool appendPreset(Json& graph,std::string_view preset,std::string& error){
-    if(graph.getInt("version")!=2||!graph["nodes"].isArray()||!graph["links"].isArray()||
-       !graph["outputs"].isArray()||hasVolume(graph)||graph["nodes"].size()>250||graph["links"].size()>507||
-       graph["outputs"].size()>=16){error="Graph cannot admit a volume branch";return false;}
-    if(preset!="fire"&&preset!="smoke"&&preset!="magic"&&preset!="fog"&&preset!="explosion"&&preset!="trail"){
-        error="Unknown volume preset";return false;
-    }
-    Json next=graph;auto* nodes=next.find("nodes");auto* links=next.find("links");auto* outputs=next.find("outputs");
-    std::set<std::string> ids;
-    for(const auto& n:nodes->items())ids.insert(n.getStr("id"));
-    std::string previous;
-    const auto add=[&](const char* type,const char* suffix,const Json& props,int x){
-        std::string id=std::string("volume_")+suffix;
-        for(unsigned i=2;ids.count(id);++i)id=std::string("volume_")+suffix+std::to_string(i);
-        ids.insert(id);Json n=Json::object(),p=Json::array();
-        n.set("id",Json::string(id));n.set("type",Json::string(type));n.set("properties",props);
-        p.push(Json::number(int64_t(x)));p.push(Json::number(int64_t(320)));n.set("position",p);nodes->push(n);
-        if(!previous.empty()){Json l=Json::object();l.set("from",Json::string(previous));l.set("to",Json::string(id));links->push(l);}
-        previous=id;
-    };
-    Json domain=Json::parse(R"({"dimension":32,"origin":[-2,-1,-2],"cellSize":0.125})");
-    if(preset=="trail")domain=Json::parse(R"({"attachment":"trail","dimension":48,"origin":[-7,-2,-7],"cellSize":0.3})");
-    add("VolumeDomain","domain",domain,40);
-    Json source=Json::parse(R"({"position":[0,0,0],"radius":0.55,"smoke":3,"temperature":12,"fuel":8,"acceleration":[0,3,0]})");
-    Json combustion=Json::parse(R"({"ignition":0.3,"burnRate":6,"heatYield":2,"smokeYield":0.5})");
-    Json material=Json::parse(R"({"smokeColor":[0.35,0.36,0.4],"fireColor":[6,1.4,0.15],"extinction":2,"emission":1,"emissionThreshold":0.4})");
-    if(preset=="smoke"||preset=="fog"||preset=="trail"){
-        source.set("temperature",Json::number(int64_t(preset=="fog"?0:1)));
-        source.set("fuel",Json::number(int64_t(0)));source.set("smoke",Json::number(int64_t(8)));
-        material.set("emission",Json::number(int64_t(0)));combustion.set("burnRate",Json::number(int64_t(0)));
-        if(preset=="fog"){source.set("radius",Json::number(1.5));source.set("acceleration",Json::parse("[0,0,0]"));}
-    }else if(preset=="magic")material.set("fireColor",Json::parse("[0.5,1.5,7]"));
-    else if(preset=="explosion"){
-        source=Json::parse(R"({"mode":"impulse","duration":0.65,"position":[0,0.5,0],"radius":1.2,"smoke":10,"temperature":25,"fuel":18,"acceleration":[0,6,0],"radialAcceleration":35})");
-        material.set("emission",Json::number(2.0));
-    }
-    add("VolumeSource","source",source,270);
-    add("VolumeAdvection","advect",Json::parse(R"({"buoyancy":1,"smokeDecay":0.35,"temperatureDecay":1.2})"),500);
-    add("VolumeCombustion","burn",combustion,730);
-    add("VolumePressure","pressure",Json::parse(R"({"pressureIterations":12})"),960);
-    add("VolumeOutput","output",material,1190);
-    outputs->push(Json::string(previous));graph=std::move(next);error.clear();return true;
-}
 }

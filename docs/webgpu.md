@@ -443,7 +443,7 @@ GPU fences). Roadmap item `webgpu-render-tier`, target 4.2.0.
 ## W7 result (2026-12-13): Studio, MCP, skill, devlog
 
 - **Project setting.** game.json `"graphics": {"web": "webgpu" | "webgl2"}` (no web key = auto) and the pack at
-  `<project>/webgpu/shaders.wgslpack`. `tools/nemibuild/WebGraphics.h` turns both into the web build's CMake
+  `<project>/webgpu/shaders.wgslpack`. `apps/editor/fledge/BuildSettings.h` turns both into the web build's CMake
   variables: auto + pack -> `NEMI_WEBGPU=ON` + `NEMI_WEBGPU_PACK` (WebGPU by default), no pack -> WebGL2
   only, webgl2 -> no WebGPU code. nemibuild prints the choice ("Web graphics: ..."). The pack is not game
   content: nemibuild leaves the root `webgpu/shaders.wgslpack` out of content.rpak and out of the loose

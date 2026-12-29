@@ -97,7 +97,7 @@ public:
     explicit FunctionLibraryAssets(Reader reader):reader_(std::move(reader)) {}
     FunctionLoadResult load(const std::string& name) {
         FunctionLoadResult result;
-        if(!fx::vfxgraph_detail::nameOk(name)) {
+        if(!fledge::graphName(name,true)) {
             result.errors.push_back("unsafe SpectraFX function-library name");
             return result;
         }

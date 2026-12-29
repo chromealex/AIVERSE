@@ -150,7 +150,7 @@ inline GraphGpuEligibility inspectPoolGraphGpuEligibility(const fx::EffectDef& e
         const auto& sub=e.subEmitters.front();
         if(sub.on==fx::FxSubEvent::Collision&&sub.chance==1.f&&
            !sub.inheritColor&&!sub.inheritSize&&!sub.inheritRotation&&!sub.inheritLifetime&&!sub.inheritDuration&&
-           fx::vfxgraph_detail::nameOk(sub.effect)){
+           fledge::graphName(sub.effect,true)){
             auto gpu=effect;gpu.emitters[0].subEmitters.clear();
             options.reportCollisionEvents=true;
             auto result=inspectGraphGpuEligibility(gpu,options);

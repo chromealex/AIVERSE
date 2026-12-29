@@ -14,12 +14,14 @@ use macro_profile
 use macro_relief
 use macro_screen
 use macro_surface
+use mesh_clusters
 use model_draft
 use model_files
 use pose
 use pose_play as plays
 use pose_rules as rules
 use pose_search as motion
+use screen_box
 use splat_aspl
 use splat_cloud
 use splat_files
@@ -30,6 +32,7 @@ use splat_view
 use strata
 use strata_cook
 use strata_pages
+use strata_room
 use strata_seams
 use strata_tree
 use subsurface
@@ -39,6 +42,7 @@ use texture_blp
 use texture_files
 use texture_gen
 use texture_pack
+use picture_stones
 use pose_rig as rigs
 use reach_body as limbs
 use rig_settings
@@ -406,6 +410,16 @@ fn _bytes(all: [int]) -> str {
 // indices and the bits of its error and its box.
 @export(nemi_fdg_strata_build) fn strata_build(points: [decimate.Point], indices: [int], values, weights: [f32], options: strata.StrataOptions) -> [int]! {
 	let t = strata.build(strata.Mesh { points: points, indices: indices, values: values, weights: weights }, options)?
+	return strata.row(t)
+}
+
+// The same for `count` indices of a model from `first` on, see strata.part_of().
+@export(nemi_fdg_strata_part) fn strata_part(vertices: [f32], words: [u32], indices: [int], first, count: int, marks: [int], options: strata.StrataOptions) -> [int]! {
+	let from: [int] = []
+	let m = strata.part_of(vertices, words, indices, first, count, marks, from)
+	if len(from)==0 { fail("no valid vertices") }
+	let t = strata.build(m, options)?
+	strata.back(t, from)
 	return strata.row(t)
 }
 
@@ -1245,6 +1259,34 @@ fn _splat_show(n, room: [f32], first: fn()) {
 	return strata_tree.cut(nodes, numbers, roots, errors, ask, before, shown, replaced)
 }
 
+@export(nemi_fdg_strata_plan) fn strata_plan(nodes: [int], numbers: [f32], roots: [int], boxes: [f32], sight: strata_tree.StrataSight, here: [u8], ask: strata_tree.StrataAsk,
+	before: [u8], shown: [int], replaced: [u8]) -> strata_tree.StrataPlan {
+	return strata_tree.plan(nodes, numbers, roots, boxes, sight, here, ask, before, shown, replaced)
+}
+
+// Boxes in a picture and groups of triangles (engine/render/Geometry.h).
+@export(nemi_fdg_screen_outside) fn screen_outside(clip: [mat4], low, high: vec3) -> bool { return screen_box.outside(clip[0], low, high, false) }
+
+@export(nemi_fdg_screen_pixels) fn screen_pixels(clip: [mat4], low, high: vec3, error, width, height: f32, zero: bool) -> f32 {
+	return screen_box.pixels(clip[0], low, high, error, width, height, zero)
+}
+
+@export(nemi_fdg_screen_cover) fn screen_cover(clip: [mat4], triangles: [f32], zero, both: bool, depth: [f32]) {
+	screen_box.cover(clip[0], triangles, zero, both, depth)
+}
+
+@export(nemi_fdg_screen_hidden) fn screen_hidden(clip: [mat4], low, high: vec3, zero: bool, depth: [f32]) -> bool {
+	return screen_box.hidden(clip[0], low, high, zero, depth)
+}
+
+@export(nemi_fdg_mesh_clusters) fn clusters_of_mesh(vertices: [f32], words: [u32], indices: [int], size: int) -> [int] {
+	return mesh_clusters.clusters(vertices, words, indices, size)
+}
+
+@export(nemi_fdg_mesh_clusters_choose) fn choose_clusters(rows: [int], numbers: [f32], ask: mesh_clusters.ClusterAsk, depth: [f32], runs: [int]) -> mesh_clusters.ClusterDraw {
+	return mesh_clusters.choose(rows, numbers, ask, depth, runs)
+}
+
 // Files of STRATA models that are ready to use (engine/render/StrataCooked.h).
 @export(nemi_fdg_cook_key) fn cook_key(options, layout, looks: [long], indices, vertices: [u32]) -> strata_cook.StrataKey {
 	return strata_cook.key(options, layout, looks, indices, vertices)
@@ -1337,4 +1379,37 @@ fn _splat_show(n, room: [f32], first: fn()) {
 
 @export(nemi_fdg_pages_open) fn pages_open(file: [u8], size: long, counts, nodes: [int], room: long, found: [f64]) -> [long]! {
 	return strata_pages.open(file, size, counts, nodes, room, found)
+}
+
+// STRATA in the memory of the graphics card, see strata_room.fdg. 0 in `room` is no limit.
+@export(nemi_fdg_room_share) fn room_share(names: [str], roots, most: [u64], room: u64, order: [int], bytes: [u64]) {
+	strata_room.share(names, roots, most, room, order, bytes)
+}
+
+@export(nemi_fdg_room_part) fn room_part(nodes: [int], numbers, boxes: [f32], roots: [int], begin: int, tree: [int]) -> long! {
+	return strata_room.part(nodes, numbers, boxes, roots, begin, tree)?
+}
+
+@export(nemi_fdg_room_want) fn room_want(tree, roots, asked: [int], urgent: [f32], room, own_room: long, order: [int], wanted: [u8]) -> int {
+	return strata_room.want(tree, roots, asked, urgent, room, own_room, order, wanted)
+}
+
+@export(nemi_fdg_room_pack) fn room_pack(tree: [int], wanted: [u8], places: [int], counts: [long]) -> bool {
+	return strata_room.pack(tree, wanted, places, counts)
+}
+
+@export(nemi_fdg_room_begin) fn room_begin(top, own_top: int) -> [long] {
+	return strata_room.begin(top, own_top)
+}
+
+@export(nemi_fdg_room_plan) fn room_plan(tree, order: [int], wanted: [u8], ask: strata_room.StrataRoom, state: [long], ready: fn(int) -> int, places, own, jobs: [int], counts: [long]) -> [long] {
+	return strata_room.plan(tree, order, wanted, ask, state, ready, places, own, jobs, counts)
+}
+
+@export(nemi_fdg_stones_find) fn stones_find(w, h: int, heights: [f32], colours: [u8], search: picture_stones.StoneSearch) -> [f32] {
+	return picture_stones.find_stones(w, h, heights, colours, search)
+}
+
+@export(nemi_fdg_stones_place) fn stones_place(stones: [f32], patch: picture_stones.GroundPatch, out: [picture_stones.PlacedStone]) -> int {
+	return picture_stones.place_stones(stones, patch, out)
 }

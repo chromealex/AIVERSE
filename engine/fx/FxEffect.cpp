@@ -1,5 +1,6 @@
 #include "FxEffect.h"
 #include "SpectraParticleProgram.h"
+#include "VfxGraph.h"
 #include "engine/fledge/EffectFile.h"
 #include "engine/render/graph/ShaderGraph.h"
 #include <algorithm>
@@ -208,6 +209,18 @@ bool parseEffectText(const std::string& text, const std::string& where, EffectDe
         return *file;
     };
     return finish(read, where, links, sdfReader, out, errors, before);
+}
+
+bool compileSpectraGraph(const Json& graph, const Json& overrides, EffectDef& out, std::vector<std::string>& errors,
+                         const SdfResourceReader& sdfReader) {
+    errors.clear();
+    out = {};
+    std::string effect;
+    if (!fledge::effectOfGraph(graph, overrides, effect, errors)) return false;
+    EffectDef parsed;
+    if (!parseEffectText(effect, "vfx graph", parsed, errors, sdfReader)) return false;
+    out = std::move(parsed);
+    return true;
 }
 
 Json effectToJson(const EffectDef& def, bool includeSdf) {

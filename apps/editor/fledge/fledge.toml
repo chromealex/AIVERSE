@@ -2,3 +2,7 @@
 name = "nemi_editor_fdg"
 version = "6.0.0"
 capabilities = ""
+
+[dependencies]
+geometry = { git = "https://github.com/chromealex/fledge", path = "packages/geometry", rev = "22ddedca32acffda6103ff170fb38801cb42a304" }
+atlas = { git = "https://github.com/chromealex/fledge", path = "packages/atlas", rev = "22ddedca32acffda6103ff170fb38801cb42a304" }

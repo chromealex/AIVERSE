@@ -23,6 +23,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <chrono>
+#include <tuple>
 #include <unordered_map>
 #include "Renderer3DModelDetails.h"
 #include "Renderer3DModelStrata.h"
@@ -1561,11 +1562,11 @@ void Renderer3D::prepareOcclusion() {
             it.mat->alpha != AlphaMode::Opaque || it.mat->transparent || it.mat->shaderGraph ||
             it.tint.w < 1 || it.dissolve > 0 || transparentItem(it.flags)) continue;
         const auto clip=viewProj_*it.world;
-        for (const auto& t : it.model->geometry->occluders[it.geometryPrimitive]) {
-            geometryOcclusion_.triangle(clip, t, it.mat->doubleSided);
-            ++geometryStats_.occluderTriangles;
-            if (!--budget) break;
-        }
+        const auto& all = it.model->geometry->occluders[it.geometryPrimitive];
+        const auto count = uint32_t(std::min<size_t>(all.size(), budget));
+        geometryOcclusion_.triangles(clip, std::span(all.data(), count), it.mat->doubleSided);
+        geometryStats_.occluderTriangles += count;
+        budget -= count;
     }
 }
 void Renderer3D::drawGeometryBatch(const uint32_t* items, uint32_t count, int phase) {
@@ -1579,27 +1580,17 @@ void Renderer3D::drawGeometryBatch(const uint32_t* items, uint32_t count, int ph
     if (clusters.empty() || clusters.size() > 8192 || geometryStats_.clustersTested + clusters.size() > 16384) { drawModelBatch(items,count,phase); return; }
     const mat4 clip = (shadow?sunShadow_.lightViewProj_:viewProj_) * it.world;
     const auto first = it.firstIndex, indices = it.indexCount;
-    auto& runs=geometryRuns_;runs.clear();
-    uint32_t culled = 0, reduced = 0;
-    for (const auto& c : clusters) {
-        ++geometryStats_.clustersTested;
-        if (!geometryBoxVisible(clip,c.min,c.max) || (!shadow && it.geometry.occlusion && geometryOcclusion_.hidden(clip,c.min,c.max))) {
-            ++culled; continue;
-        }
-        // The occlusion buffer contains source triangles, so an occluder must render exact geometry.
-        const bool coarse = (!it.geometry.occluder||shadow) && (!shadow||it.mat->alpha==AlphaMode::Opaque) && c.coarseCount <= c.indexCount &&
-            geometryErrorPixels(clip,c.min,c.max,c.error,shadow?geometryShadowSize_:sceneW_,shadow?geometryShadowSize_:sceneH_,dev_->info().clipDepthZeroToOne) <= (shadow?it.geometry.shadowErrorPixels:it.geometry.errorPixels);
-        if (coarse&&c.coarseCount<c.indexCount) ++reduced;
-        const auto begin = coarse ? c.coarseFirst : c.firstIndex, length = coarse ? c.coarseCount : c.indexCount;
-        if (!runs.empty() && runs.back().first + runs.back().second == begin) runs.back().second += length;
-        else runs.push_back({begin,length});
-    }
+    geometryStats_.clustersTested += uint32_t(clusters.size());
+    const int width = shadow ? geometryShadowSize_ : sceneW_, height = shadow ? geometryShadowSize_ : sceneH_;
+    // The occlusion buffer contains source triangles, so an occluder must render exact geometry.
+    const bool coarse = (!it.geometry.occluder || shadow) && (!shadow || it.mat->alpha == AlphaMode::Opaque);
+    const auto choice = chooseClusters(clusters, clip, width, height, shadow ? it.geometry.shadowErrorPixels : it.geometry.errorPixels, coarse,
+                                       dev_->info().clipDepthZeroToOne, !shadow && it.geometry.occlusion ? &geometryOcclusion_ : nullptr);
     // CPU-driven splits must save enough vertex work to pay for additional draws.
-    uint64_t selectedIndices=0;for(auto run:runs)selectedIndices+=run.second;
-    const uint64_t extraDrawCost=runs.empty()?0:uint64_t(runs.size()-1)*12288;
-    if (runs.size()>4 || (!culled&&!reduced) || (!runs.empty()&&selectedIndices+extraDrawCost>=indices)) { drawModelBatch(items,count,phase); return; }
-    geometryStats_.clustersCulled += culled; geometryStats_.coarseClusters += reduced;
-    for (auto [begin,length] : runs) { it.firstIndex = begin; it.indexCount = length; drawModelBatch(items,count,phase); }
+    const uint64_t extraDrawCost = choice.count > 0 ? uint64_t(choice.count - 1) * 12288 : 0;
+    if (choice.count < 0 || (!choice.culled && !choice.coarser) || (choice.count && choice.indices + extraDrawCost >= indices)) { drawModelBatch(items,count,phase); return; }
+    geometryStats_.clustersCulled += choice.culled; geometryStats_.coarseClusters += choice.coarser;
+    for (int i = 0; i < choice.count; ++i) { std::tie(it.firstIndex, it.indexCount) = choice.runs[size_t(i)]; drawModelBatch(items,count,phase); }
     it.firstIndex = first; it.indexCount = indices;
 }
 

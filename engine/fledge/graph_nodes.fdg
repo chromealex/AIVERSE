@@ -1,0 +1,284 @@
+// The nodes that the editor offers for graphs of effects: their groups, first properties, inputs for links, and the fields of the inspector.
+use graph_values as values
+use json_tree as jt
+
+// Type, group, inputs, first properties.
+let _nodes = [
+	"FunctionalVolumeOutput|Volumes||{\"format\":\"aiverse.spectrafx.functional-volume\",\"version\":1,\"asset\":{\"definition\":{\"parts\":[{\"shape\":\"ellipsoid\",\"duration\":5,\"period\":5,\"density\":1,\"strength\":{\"begin\":1,\"peak\":1,\"end\":1}}]}}}",
+	"VolumeDomain|Volumes||{\"dimension\":32,\"origin\":[-2,-1,-2],\"cellSize\":0.125}",
+	"VolumeSource|Volumes||{\"mode\":\"continuous\",\"position\":[0,0,0],\"radius\":0.5,\"smoke\":3,\"temperature\":8,\"fuel\":4}",
+	"VolumeAdvection|Volumes||{\"buoyancy\":1,\"smokeDecay\":0.25}",
+	"VolumeCombustion|Volumes||{\"ignition\":0.5,\"burnRate\":3}",
+	"VolumePressure|Volumes||{\"pressureIterations\":12}",
+	"VolumeOutput|Volumes||{\"extinction\":2,\"emission\":1,\"smokeDetail\":0,\"emberIntensity\":0}",
+	"Spawn|Pipeline||{\"burst\":16}",
+	"Initialize|Pipeline|speed size life spread|{\"life\":1,\"speed\":1,\"size\":0.4}",
+	"Update|Pipeline||{}",
+	"VolumetricParticleOutput|Renderers||{\"shape\":\"sphere\",\"density\":2,\"steps\":12,\"noiseStrength\":0.5}",
+	"SpriteOutput|Renderers|texture fps|{\"texture\":\"builtin:soft\"}",
+	"MeshOutput|Renderers|meshes|{\"meshes\":[\"builtin:cube\"]}",
+	"RibbonOutput|Renderers||{}",
+	"ParticleProgramModule|Simulation|spawn.0.value update.0.value collision.0.value trigger.0.value death.0.value|{\"version\":1,\"spawn\":[{\"target\":\"attribute0\",\"value\":1}],\"update\":[{\"target\":\"size\",\"op\":\"multiply\",\"value\":{\"op\":\"subtract\",\"a\":1,\"b\":{\"var\":\"ageNormalized\"}}}]}",
+	"NoiseModule|Forces|strength frequency scroll|{\"strength\":0.3,\"frequency\":1.5}",
+	"ForceModule|Forces|x y z|{\"x\":0,\"y\":2,\"z\":0}",
+	"VelocityModule|Forces|x y z|{\"x\":0,\"y\":1,\"z\":0}",
+	"CollisionModule|Simulation|bounce height dampen|{\"ground\":true,\"bounce\":0.3}",
+	"TriggerModule|Events||{\"volumes\":[],\"inside\":\"ignore\"}",
+	"SubEmitterModule|Events||{\"items\":[]}",
+	"TrailModule|Renderers|time|{\"time\":0.4,\"texture\":\"builtin:soft\",\"width\":[[0,1],[1,0]]}",
+	"LightModule|Renderers|radius intensity|{\"radius\":3,\"intensity\":1,\"color\":\"#ffcc99\"}",
+	"ShapeModule|Simulation|radius shape|{\"shape\":\"sphere\",\"radius\":1}",
+	"FlipbookModule|Renderers|fps|{\"fps\":12,\"frames\":{\"cols\":4,\"rows\":4}}",
+	"MaterialModule|Renderers|texture blend|{\"texture\":\"builtin:soft\",\"blend\":\"additive\"}",
+	"SortModule|Renderers|sortOrder|{\"sort\":\"distance\",\"sortOrder\":0}",
+	"InheritVelocityModule|Forces|amount|{\"amount\":1}",
+	"SpeedLimitModule|Forces|x y z|{\"x\":8,\"y\":8,\"z\":8}",
+	"ColorBySpeedModule|Simulation||{\"speed\":[0,10],\"color\":[[0,\"#ffffffff\"],[1,\"#ffffff00\"]]}",
+	"SizeBySpeedModule|Simulation||{\"speed\":[0,10],\"size\":[[0,1],[1,2]]}",
+	"SpinBySpeedModule|Simulation||{\"speed\":[0,10],\"spin\":[[0,0],[1,180]]}",
+	"LifeBySpeedModule|Simulation||{\"speed\":[0,10],\"factor\":[[0,1],[1,0.5]]}",
+	"CustomModule|Simulation||{}",
+	"Float|Values||{\"value\":1}",
+	"Integer|Values||{\"value\":1}",
+	"Bool|Values||{\"value\":false}",
+	"Vec2|Values||{\"value\":[0,0]}",
+	"Vec3|Values||{\"value\":[0,1,0]}",
+	"Vec4|Values||{\"value\":[1,1,1,1]}",
+	"Color|Values||{\"value\":\"#ffffffff\"}",
+	"String|Values||{\"value\":\"hello\"}",
+	"Parameter|Values||{\"name\":\"parameter\"}",
+	"FunctionCall|Functions|arguments.x|{\"function\":\"identity\",\"arguments\":{\"x\":1}}",
+	"ParticleRead|Values||{\"field\":\"ageNormalized\"}",
+	"InstanceParameter|Values||{\"name\":\"lift\"}",
+	"DataInterface|Data Interfaces||{\"name\":\"wind_lift\"}",
+	"AgeNormalized|Values||{}",
+	"Curve|Values||{\"value\":[[0,1],[1,0]]}",
+	"Gradient|Values||{\"value\":[[0,\"#ffffffff\"],[1,\"#ffffff00\"]]}",
+	"Range|Values||{\"value\":[0,1]}",
+	"Add|Math|a b|{\"a\":0,\"b\":0}",
+	"Subtract|Math|a b|{\"a\":1,\"b\":0}",
+	"Multiply|Math|a b|{\"a\":1,\"b\":1}",
+	"Divide|Math|a b|{\"a\":1,\"b\":1}",
+	"Min|Math|a b|{\"a\":0,\"b\":1}",
+	"Max|Math|a b|{\"a\":0,\"b\":1}",
+	"Clamp|Math|a b c|{\"a\":1,\"b\":0,\"c\":1}",
+	"Lerp|Math|a b t|{\"a\":0,\"b\":1,\"t\":0.5}",
+	"Saturate|Math|a|{\"a\":0.5}",
+	"Sin|Math|a|{\"a\":0}",
+	"Cos|Math|a|{\"a\":0}",
+	"Abs|Math|a|{\"a\":0}",
+	"Negate|Math|a|{\"a\":0}",
+	"Sqrt|Math|a|{\"a\":1}",
+	"Pow|Math|a b|{\"a\":2,\"b\":2}",
+	"Floor|Math|a|{\"a\":0.5}",
+	"Ceil|Math|a|{\"a\":0.5}",
+	"Length|Vector|a|{\"a\":[0,1,0]}",
+	"Normalize|Vector|a|{\"a\":[0,1,0]}",
+	"Dot|Vector|a b|{\"a\":[1,0,0],\"b\":[0,1,0]}",
+	"Cross|Vector|a b|{\"a\":[1,0,0],\"b\":[0,1,0]}",
+	"ComposeVec2|Vector|a b|{\"a\":0,\"b\":0}",
+	"ComposeVec3|Vector|a b c|{\"a\":0,\"b\":0,\"c\":0}",
+	"ComposeVec4|Vector|a b c d|{\"a\":0,\"b\":0,\"c\":0,\"d\":1}",
+	"Greater|Logic|a b|{\"a\":1,\"b\":0}",
+	"Less|Logic|a b|{\"a\":0,\"b\":1}",
+	"Equal|Logic|a b|{\"a\":1,\"b\":1}",
+	"Select|Logic|a b c|{\"a\":true,\"b\":1,\"c\":0}"
+]
+
+// Behind a line with the types of nodes: name, label, kind, limits, first value, choices. Other properties are edited as JSON.
+let _fields = [
+	"*DataInterface InstanceParameter",
+	"name|Bound instance parameter|string|0|0|\"wind_lift\"|",
+	"*Spawn",
+	"burst|Burst count|integer|0|2000|12|",
+	"rate|Particles / second|number|0|2000|20|",
+	"perMeter|Particles / metre|number|0|200|1|",
+	"delay|Delay (s)|number|0|60|0|",
+	"duration|Duration (s)|number|0|600|1|",
+	"loop|Loop emission|boolean|0|0|false|",
+	"*Initialize",
+	"life|Lifetime (s)|number|0.01|60|1|",
+	"speed|Initial speed|number|-500|500|1|",
+	"size|Particle size|number|0.001|100|0.4|",
+	"direction|Direction|vector3|0|0|[0,1,0]|",
+	"spread|Spread (degrees)|number|0|180|30|",
+	"shape|Spawn shape|choice|0|0|\"point\"|point sphere hemisphere disc ring donut cone box line mesh",
+	"radius|Shape radius|number|0|100|0.2|",
+	"gravity|Gravity|vector3|0|0|[0,-9.81,0]|",
+	"*Update",
+	"drag|Drag|number|0|50|0|",
+	"spin|Spin (deg/s)|number|-36000|36000|0|",
+	"rotation|Rotation (degrees)|number|-3600|3600|0|",
+	"speedLimit|Speed limit|number|0|1000|10|",
+	"stretch|Stretch|number|0|10|0|",
+	"velocity|Added velocity|vector3|0|0|[0,1,0]|",
+	"hidden|Hide particles|boolean|0|0|false|",
+	"*SpriteOutput",
+	"texture|Texture path|string|0|0|\"builtin:soft\"|",
+	"blend|Blend mode|choice|0|0|\"alpha\"|alpha additive premultiplied multiply subtract opaque",
+	"align|Alignment|choice|0|0|\"camera\"|camera velocity ground upright world local",
+	"fps|Flipbook FPS|number|0|120|0|",
+	"*MeshOutput",
+	"blend|Blend mode|choice|0|0|\"alpha\"|alpha additive premultiplied multiply subtract opaque",
+	"align|Alignment|choice|0|0|\"camera\"|camera velocity ground upright world local",
+	"*RibbonOutput",
+	"hidden|Hidden trail source|boolean|0|0|true|",
+	"*NoiseModule",
+	"strength|Noise strength|number|0|100|0.3|",
+	"frequency|Frequency|number|0.001|100|1.5|",
+	"scroll|Scroll speed|number|-100|100|0|",
+	"axes|Axis weights|vector3|0|0|[1,1,1]|",
+	"octaves|Octaves|integer|1|4|1|",
+	"damping|Damping|boolean|0|0|false|",
+	"position|Position influence|number|0|10|1|",
+	"rotation|Rotation influence|number|-3600|3600|0|",
+	"size|Size influence|number|0|10|0|",
+	"*CollisionModule",
+	"height|Ground offset|number|-100|100|0|",
+	"bounce|Bounce|number|0|2|0.5|",
+	"dampen|Collision damping|number|0|1|0|",
+	"lifeLoss|Lifetime loss|number|0|1|0|",
+	"minKillSpeed|Minimum kill speed|number|0|1000|0|",
+	"maxKillSpeed|Maximum kill speed|number|0|100000|0|",
+	"ground|Terrain collision|boolean|0|0|true|",
+	"scene|Swept scene collision|boolean|0|0|false|",
+	"staticSphereRadius|Static SDF sphere radius|number|0|10000|0|",
+	"staticSphereCenter|Static SDF sphere centre|vector3|0|0|[0,0,0]|",
+	"radius|Particle radius multiplier|number|0|10|0|",
+	"*TrailModule",
+	"time|Trail time|number|0.01|10|0.3|",
+	"lifeFraction|Lifetime ratio|number|0|1|0|",
+	"texture|Trail texture|string|0|0|\"builtin:soft\"|",
+	"blend|Blend mode|choice|0|0|\"additive\"|alpha additive premultiplied multiply subtract opaque",
+	"ratio|Trail emission ratio|number|0|1|1|",
+	"minDistance|Minimum distance|number|0|100|0|",
+	"ribbons|Ribbon count|integer|1|16|1|",
+	"dieWithParticles|Die with particle|boolean|0|0|true|",
+	"inheritColor|Inherit colour|boolean|0|0|true|",
+	"sizeAffectsWidth|Size affects width|boolean|0|0|true|",
+	"*LightModule",
+	"color|Light colour|color|0|0|\"#ffcc99\"|",
+	"radius|Light radius|number|0.01|100|3|",
+	"intensity|Intensity|number|0|20|1|",
+	"ratio|Emission ratio|number|0|1|1|",
+	"max|Maximum lights|integer|0|64|8|",
+	"useParticleColor|Use particle colour|boolean|0|0|true|",
+	"alphaAffectsIntensity|Alpha affects light|boolean|0|0|true|",
+	"*ForceModule",
+	"x|Force X|number|-1000|1000|0|",
+	"y|Force Y|number|-1000|1000|0|",
+	"z|Force Z|number|-1000|1000|0|",
+	"space|Coordinate space|choice|0|0|\"world\"|world local",
+	"randomize|Randomize force|boolean|0|0|false|",
+	"*VelocityModule",
+	"x|Velocity X|number|-1000|1000|0|",
+	"y|Velocity Y|number|-1000|1000|0|",
+	"z|Velocity Z|number|-1000|1000|0|",
+	"radial|Radial speed|number|-1000|1000|0|",
+	"space|Coordinate space|choice|0|0|\"local\"|world local",
+	"orbitalOffset|Orbital offset|vector3|0|0|[0,0,0]|",
+	"*ShapeModule",
+	"shape|Shape|choice|0|0|\"sphere\"|point sphere hemisphere disc ring donut cone box line mesh",
+	"radius|Radius|number|0|100|1|",
+	"arc|Arc|number|0|360|360|",
+	"thickness|Thickness|number|0|1|1|",
+	"box|Box size|vector3|0|0|[1,1,1]|",
+	"*MaterialModule",
+	"texture|Texture|string|0|0|\"builtin:soft\"|",
+	"blend|Blend|choice|0|0|\"additive\"|alpha additive premultiplied multiply subtract opaque",
+	"align|Facing|choice|0|0|\"camera\"|camera velocity ground upright world local",
+	"*SortModule",
+	"sort|Sort policy|choice|0|0|\"auto\"|auto none distance oldest youngest",
+	"sortOrder|Sort order|integer|-100|100|0|",
+	"minScreenSize|Min screen size|number|0|1|0|",
+	"*TriggerModule",
+	"inside|Inside action|choice|0|0|\"ignore\"|ignore kill callback",
+	"outside|Outside action|choice|0|0|\"ignore\"|ignore kill callback",
+	"enter|Enter action|choice|0|0|\"ignore\"|ignore kill callback",
+	"exit|Exit action|choice|0|0|\"ignore\"|ignore kill callback",
+	"*FlipbookModule",
+	"fps|Animation FPS|number|0|120|12|",
+	"cycles|Cycles|number|0.01|1000|1|",
+	"*SpeedLimitModule",
+	"x|Max X speed|number|0|1000000|8|",
+	"y|Max Y speed|number|0|1000000|8|",
+	"z|Max Z speed|number|0|1000000|8|",
+	"*InheritVelocityModule",
+	"amount|Inherited velocity|number|-10|10|1|"
+]
+
+fn is_output(kind: str) -> bool = contains(["SpriteOutput", "MeshOutput", "RibbonOutput", "FunctionalVolumeOutput", "VolumeOutput", "VolumetricParticleOutput"], kind)
+
+// Whether a graph of version 1 has it.
+fn is_first(kind: str) -> bool = contains(["Spawn", "Initialize", "Update", "SpriteOutput", "MeshOutput", "RibbonOutput"], kind)
+
+fn is_known(kind: str) -> bool = any(_nodes, x => starts_with(x, kind+"|"))&&kind!=""
+
+fn first_properties(kind: str) -> str {
+	for x in _nodes {
+		if starts_with(x, kind+"|") { return split(x, "|")[3] }
+	}
+	return "{}"
+}
+
+// The fields of a node, each split into its seven parts.
+fn fields(kind: str) -> [[str]] {
+	let out: [[str]] = []
+	var here = false
+	for x in _fields {
+		if x[0]=='*' {
+			here = contains(split(x[1..], " "), kind)
+		} else if here {
+			push(out, split(x, "|"))
+		}
+	}
+	return out
+}
+
+fn _texts(words: str, sep: str) -> jt.Tree = jt.list(map(filter(split(words, sep), x => x!=""), x => jt.text(x)))
+
+fn _field(f: [str]) -> jt.Tree! {
+	return jt.object(["key", "label", "kind", "initial", "min", "max", "choices"], [jt.text(f[0]), jt.text(f[1]), jt.text(f[2]), jt.read(f[5])?, jt.literal(f[3]), jt.literal(f[4]), jt.text(replace(f[6], " ", "|"))])
+}
+
+fn _node(row: str) -> jt.Tree! {
+	let x = split(row, "|")
+	let fields_of: [jt.Tree] = []
+	for f in fields(x[0]) { push(fields_of, _field(f)?) }
+	let gives = is_output(x[0]) ? "none" : values.is_value(x[0]) ? "value" : "execution"
+	return jt.object(["type", "group", "v2Only", "outputKind", "properties", "ports", "fields"], [jt.text(x[0]), jt.text(x[1]), jt.flag(!is_first(x[0])), jt.text(gives), jt.read(x[3])?, _texts(x[2], " "), jt.list(fields_of)])
+}
+
+// All nodes for the editor, and a graph to begin with.
+fn catalog() -> str! {
+	let nodes: [jt.Tree] = []
+	for row in _nodes { push(nodes, _node(row)?) }
+	return jt.write(jt.object(["nodes", "newGraph"], [jt.list(nodes), jt.read(START)?]))
+}
+
+const START = "{\"version\":2,\"parameters\":{},\"nodes\":[{\"id\":\"spawn\",\"type\":\"Spawn\",\"properties\":{\"burst\":16},\"position\":[20,120]},{\"id\":\"init\",\"type\":\"Initialize\",\"properties\":{\"life\":1,\"speed\":1,\"size\":0.4},\"position\":[250,120]},{\"id\":\"out\",\"type\":\"SpriteOutput\",\"properties\":{\"texture\":\"builtin:soft\"},\"position\":[480,120]}],\"links\":[{\"from\":\"spawn\",\"to\":\"init\"},{\"from\":\"init\",\"to\":\"out\"}],\"outputs\":[\"out\"]}"
+
+// What is wrong with a value for a field, or "".
+fn fault(f: [str], v: jt.Tree) -> str {
+	let what = _fault(f, v)
+	return what=="" ? "" : f[0]+": "+what
+}
+
+fn _fault(f: [str], v: jt.Tree) -> str {
+	return match f[2] {
+		"boolean" => v.kind==jt.FLAG ? "" : "expected boolean"
+		"color" => _is_colour(v) ? "" : "expected hex colour or [r,g,b,a]"
+		"string" => v.kind!=jt.TEXT||v.text=="" ? "expected nonempty string" : len(v.text)>512 ? "string is too long" : ""
+		"choice" => v.kind==jt.TEXT&&contains(split(f[6], " "), v.text) ? "" : "unknown enum choice"
+		"vector3" => v.kind!=jt.LIST||len(v.items)!=3 ? "expected [x,y,z]" : all(v.items, x => _is_number(x)&&abs(f64(x.text))<=100000.0) ? "" : "invalid vector component"
+		_ => v.kind!=jt.NUMBER ? "expected number" : !_is_number(v)||f64(v.text)<f64(f[3])||f64(v.text)>f64(f[4]) ? "value outside allowed range" : f[2]=="integer"&&!jt.is_plain(v) ? "expected integer literal" : ""
+	}
+}
+
+fn _is_number(v: jt.Tree) -> bool = v.kind==jt.NUMBER&&is_f64(v.text)
+
+fn _is_colour(v: jt.Tree) -> bool {
+	if v.kind==jt.LIST { return (len(v.items)==3||len(v.items)==4)&&all(v.items, x => x.kind==jt.NUMBER) }
+	let t = lower(v.text)
+	return v.kind==jt.TEXT&&(len(t)==7||len(t)==9)&&t[0]=='#'&&all(range(1, len(t)), i => t[i]>='0'&&t[i]<='9'||t[i]>='a'&&t[i]<='f')
+}
