@@ -1,0 +1,20 @@
+// C functions for light from walls on the graphics card (engine/render/GiGpuSmallScene.h, GiGpuPagedCasterPacket.h).
+use gi_bounce
+use gi_card
+use gi_lattice
+use gi_tree
+use gpu
+
+@export(nemi_fdg_gi_send) fn gi_send(door: ptr, held: gi_card.GiHeld, sure: bool, tris_before, nodes_before, tris, nodes: [int]) -> gi_card.GiSent {
+	return gi_card.send(gpu.Gpu { door }, held, sure, tris_before, nodes_before, tris, nodes)
+}
+
+@export(nemi_fdg_gi_lamps) fn gi_lamps(door: ptr, all: [gi_bounce.GiLamp]) -> int = gi_card.lamps(gpu.Gpu { door }, all)
+
+@export(nemi_fdg_gi_run) fn gi_run(door: ptr, c: gi_card.GiCard, tickets: [gi_lattice.GiTicket], rays: int, reach: f32, sky: gi_bounce.GiSky) -> bool {
+	return gi_card.run(gpu.Gpu { door }, c, tickets, rays, reach, sky)
+}
+
+@export(nemi_fdg_gi_good_tris) fn gi_good_tris(tris: [gi_tree.GiTri]) -> bool = gi_card.good_tris(tris)
+
+@export(nemi_fdg_gi_changed_pages) fn gi_changed_pages(before, now: [int], out: [int]) -> int = gi_card.changed_pages(before, now, out)

@@ -6,20 +6,20 @@
 #include <cstddef>
 
 namespace nemi::render {
-using namespace lit;
+GiSky lit::skyOf(const GiEnvironmentLight& e) { return {v3(e.sunDirection), v3(e.sunColor), v3(e.skyColor), e.sunIntensity, e.skyIntensity}; }
 
-static_assert(sizeof(GiDynamicCoefficient) == 3 * sizeof(vec4));
-
-static fl_arr_vec4 rowsOf(const std::vector<GiDynamicCoefficient>& c) { return {reinterpret_cast<vec4*>(const_cast<GiDynamicCoefficient*>(c.data())), int64_t(c.size() * 3)}; }
-
-static GiSky skyOf(const GiEnvironmentLight& e) { return {v3(e.sunDirection), v3(e.sunColor), v3(e.skyColor), e.sunIntensity, e.skyIntensity}; }
-
-static std::vector<GiLamp> lampsOf(const std::vector<GiMovingLight>& lights) {
+std::vector<GiLamp> lit::lampsOf(const std::vector<GiMovingLight>& lights) {
     std::vector<GiLamp> out;
     out.reserve(lights.size());
     for (const auto& l : lights) out.push_back({int64_t(l.key), v3(l.position), v3(l.color), v3(l.direction), l.radius, l.intensity, l.cosInner, l.cosOuter});
     return out;
 }
+
+using namespace lit;
+
+static_assert(sizeof(GiDynamicCoefficient) == 3 * sizeof(vec4));
+
+static fl_arr_vec4 rowsOf(const std::vector<GiDynamicCoefficient>& c) { return {reinterpret_cast<vec4*>(const_cast<GiDynamicCoefficient*>(c.data())), int64_t(c.size() * 3)}; }
 
 static GiMovingLight lightOf(const GiLamp& l) { return {uint64_t(l.key), back(l.place), back(l.color), l.radius, l.power, back(l.way), l.inner, l.outer}; }
 

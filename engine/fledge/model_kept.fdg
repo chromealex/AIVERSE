@@ -1,0 +1,308 @@
+// What the queue of models keeps from picture to picture for draws that never move, so that thousands of them need not be worked out anew
+// (engine/render/Renderer3DStaticModels.cpp, StaticModelCachePolicy.h): where their nodes stand, and the parts that they gave. What is seen, the
+// level of detail and the depth are always found for the picture at hand; the queue is the same as without this.
+use drawn_model
+use model_queue
+
+struct Kept {
+	keeps_places, keeps_parts: bool
+	places: {u64: Places} // by the `id` of the draw
+	parts: {u64: Parts}
+	items: int // in all of `parts`
+	time: long // pictures
+	about: Counts // of this picture
+}
+
+struct Counts {
+	places_used, places_made, places_refused: long
+	nodes_used, nodes_made, draws_refused: long
+	dropped: long
+}
+
+struct Places {
+	of: _Source
+	world: mat4
+	still: drawn_model.Still
+	seen: long
+}
+
+// The state of a model. Who changes it counts that.
+struct _Source {
+	model: drawn_model.Model
+	shape_change, look_change: u64
+	vertices, indices: int
+}
+
+struct Parts {
+	of: _Source
+	like: _Like
+	looks: [drawn_model.Look] // copies; empty if their owner counts the changes
+	node_looks: [int]
+	nodes: [_NodeParts]
+	items: int
+	seen: long
+}
+
+// All else of a draw that its parts show.
+value struct _Like {
+	world: mat4
+	tint, outline: vec4
+	team: vec3
+	change, owner, owner_change: u64
+	flags, variant, looks: int
+	flash, burnt, team_glow, level_shown: f32
+	flash_colour: u32
+}
+
+struct _NodeParts {
+	mesh, level: int // -1: nothing is kept of it
+	items: [model_queue.Item]
+}
+
+const MOST_OF_ONE = 128 // items of a draw
+const MOST_ITEMS = 96*1024
+const WAIT = 4 // pictures; a second window can draw every other one
+const SWEEP = 64
+
+fn new_kept(places, parts: bool) -> Kept = Kept { keeps_places: places, keeps_parts: parts, places: {}, parts: {}, items: 0, time: 0, about: _none() }
+
+fn _none() -> Counts = Counts { places_used: 0, places_made: 0, places_refused: 0, nodes_used: 0, nodes_made: 0, draws_refused: 0, dropped: 0 }
+
+// A new picture. Now and then what nobody has drawn for a while goes.
+fn begin(k: Kept) {
+	k.about = _none()
+	k.time += 1
+	if k.time%SWEEP!=0 { return }
+	for id in keys(k.places) {
+		if k.places[id].seen+WAIT<k.time {
+			remove(k.places, id)
+			k.about.dropped += 1
+		}
+	}
+	for id in keys(k.parts) {
+		if k.parts[id].seen+WAIT<k.time { _drop(k, id) }
+	}
+}
+
+fn _drop(k: Kept, id: u64) {
+	k.items -= k.parts[id].items
+	remove(k.parts, id)
+	k.about.dropped += 1
+}
+
+// The draw is gone, or its `id` will be that of another one.
+fn forget(k: Kept, id: u64) {
+	if has(k.places, id) {
+		remove(k.places, id)
+		k.about.dropped += 1
+	}
+	if has(k.parts, id) { _drop(k, id) }
+}
+
+// The model is gone.
+fn forget_model(k: Kept, model: u64) {
+	for id in keys(k.places) {
+		if k.places[id].of.model.id==model { forget(k, id) }
+	}
+	for id in keys(k.parts) {
+		if k.parts[id].of.model.id==model { _drop(k, id) }
+	}
+}
+
+// The materials of this owner are others now, whatever it counts.
+fn forget_looks(k: Kept, model, owner: u64) {
+	if owner==0 { return }
+	for id in keys(k.parts) {
+		let p = k.parts[id]
+		if p.of.model.id==model&&p.like.owner==owner { _drop(k, id) }
+	}
+}
+
+fn _source(m: drawn_model.Model) -> _Source {
+	return _Source { model: m, shape_change: m.shape_change, look_change: m.look_change, vertices: m.vertices, indices: m.indices }
+}
+
+fn _fits(s: _Source, m: drawn_model.Model) -> bool {
+	return s.model.id==m.id&&s.shape_change==m.shape_change&&s.vertices==m.vertices&&s.indices==m.indices
+}
+
+// The model itself allows to keep where its nodes stand.
+fn stands(m: drawn_model.Model) -> bool {
+	if len(m.nodes)==0||len(m.rest)!=len(m.nodes)||len(m.skins)>0||m.in_clusters { return false }
+	for n in m.nodes {
+		if n.loose { return false }
+	}
+	return true
+}
+
+// And the parts.
+fn is_stiff(m: drawn_model.Model) -> bool {
+	if len(m.looks)==0||len(m.meshes)==0 { return false }
+	for n in m.nodes {
+		if n.skin>=0||n.mesh>=len(m.meshes) { return false }
+	}
+	for mesh in m.meshes {
+		if mesh.bends { return false }
+		for p in mesh.parts {
+			if p.shapes!=0||len(p.joints)>0 { return false }
+		}
+	}
+	return true
+}
+
+fn _never_moves(q: model_queue.Queue, d: drawn_model.Draw) -> bool {
+	let m = d.model
+	return d.id!=0&&d.flags&drawn_model.STATIC!=0&&len(d.places)==0&&len(d.shapes)==0&&d.baked==none&&d.stream==none&&!d.moves&&!d.own_level&&
+		d.only_material<0&&len(d.nodes)==0&&(d.variant>=0||len(m.rules)==0)&&m.sight==none&&!d.sure.moves&&stands(m)&&!model_queue.moves(q, _looks(d))
+}
+
+fn _looks(d: drawn_model.Draw) -> [drawn_model.Look] = len(d.looks)>=len(d.model.looks)&&len(d.looks)>0 ? d.looks : d.model.looks
+
+fn still(m: drawn_model.Model, world: mat4) -> drawn_model.Still {
+	var moves = false
+	for l in m.looks {
+		if let g = l.graph { moves = moves||g.moves }
+	}
+	let s = drawn_model.Still { places: [], offsets: [], low: vec3(1e30), high: vec3(-1e30), moves: moves }
+	for r in m.rest { push(s.places, drawn_model.times(world, r)) }
+	var first: long = 0
+	for mesh in m.meshes {
+		push(s.offsets, first)
+		first += len(mesh.parts)
+	}
+	let centre = (m.low+m.high)*0.5
+	let half = (m.high-m.low)*0.75+vec3(0.1)
+	for i in 0..8 {
+		let x: f32 = centre.x+(i&1!=0 ? half.x : -half.x)
+		let y: f32 = centre.y+(i&2!=0 ? half.y : -half.y)
+		let z: f32 = centre.z+(i&4!=0 ? half.z : -half.z)
+		let p = drawn_model.point(world, vec3(x, y, z))
+		s.low = min(s.low, p)
+		s.high = max(s.high, p)
+	}
+	return s
+}
+
+fn _places(k: Kept, d: drawn_model.Draw) -> drawn_model.Still {
+	if has(k.places, d.id) {
+		let p = k.places[d.id]
+		if _fits(p.of, d.model)&&drawn_model.same_place(p.world, d.world) {
+			p.seen = k.time
+			k.about.places_used += 1
+			return p.still
+		}
+	}
+	let s = still(d.model, d.world)
+	k.places[d.id] = Places { of: _source(d.model), world: d.world, still: s, seen: k.time }
+	k.about.places_made += 1
+	return s
+}
+
+fn _like(d: drawn_model.Draw) -> _Like {
+	return _Like { world: d.world, tint: d.tint, outline: d.outline, team: d.team, change: d.change, owner: d.owner, owner_change: d.owner_change,
+		flags: d.flags, variant: d.variant, looks: len(d.looks), flash: d.flash, burnt: d.burnt, team_glow: d.team_glow, level_shown: d.level_shown,
+		flash_colour: d.flash_colour }
+}
+
+fn _is_like(l: _Like, d: drawn_model.Draw) -> bool {
+	return l.change==d.change&&l.owner==d.owner&&l.owner_change==d.owner_change&&l.flags==d.flags&&l.variant==d.variant&&l.looks==len(d.looks)&&
+		l.flash==d.flash&&l.burnt==d.burnt&&l.team_glow==d.team_glow&&l.level_shown==d.level_shown&&l.flash_colour==d.flash_colour&&
+		drawn_model.same4(l.tint, d.tint)&&drawn_model.same4(l.outline, d.outline)&&
+		drawn_model.same3(l.team, d.team)&&drawn_model.same_place(l.world, d.world)
+}
+
+fn _is_counted(d: drawn_model.Draw) -> bool = d.owner!=0&&d.owner_change!=0
+
+fn _is_same(p: Parts, d: drawn_model.Draw, looks: [drawn_model.Look]) -> bool {
+	if !_fits(p.of, d.model)||p.of.look_change!=d.model.look_change||!_is_like(p.like, d)||len(p.node_looks)!=len(d.node_looks) { return false }
+	for i in 0..len(d.node_looks) {
+		if p.node_looks[i]!=d.node_looks[i] { return false }
+	}
+	if _is_counted(d) { return true }
+	if len(p.looks)!=len(looks) { return false }
+	for i in 0..len(looks) {
+		if !drawn_model.same(p.looks[i], looks[i]) { return false }
+	}
+	return true
+}
+
+fn _parts(k: Kept, d: drawn_model.Draw, looks: [drawn_model.Look]) -> Parts {
+	if has(k.parts, d.id) {
+		let old = k.parts[d.id]
+		if _is_same(old, d, looks) {
+			old.seen = k.time
+			return old
+		}
+		k.items -= old.items
+	}
+	let p = Parts { of: _source(d.model), like: _like(d), looks: _is_counted(d) ? [] : map(looks, l => drawn_model.copied(l)),
+		node_looks: copy(d.node_looks), nodes: [], items: 0, seen: k.time }
+	for _ in d.model.nodes { push(p.nodes, _NodeParts { mesh: -1, level: 0, items: [] }) }
+	k.parts[d.id] = p
+	return p
+}
+
+// What the parts of the draw depend on is all in `_Like`, the model and the materials.
+fn _can_keep(q: model_queue.Queue, d: drawn_model.Draw) -> bool {
+	let m = d.model
+	if d.change==0||q.light.active||q.detail.watch||q.detail.report||m.own_shadow_detail||len(d.materials)>0||d.chosen!=none||
+		len(d.chosen_parts)>0||len(d.chosen_shadows)>0||!is_stiff(m) { return false }
+	if !q.card_picks||!q.detail.on { return true }
+	for mesh in m.meshes {
+		if len(mesh.simpler)>0 { return false } // the numbers for the card change with the picture
+	}
+	return true
+}
+
+// As `model_queue.queue`.
+fn queue(k: Kept, q: model_queue.Queue, d: drawn_model.Draw, fixed: bool, kept: fn(vec3, vec3) -> bool) {
+	let lasts = (k.keeps_places||k.keeps_parts)&&_never_moves(q, d)
+	let given = d.still
+	if k.keeps_places&&given==none {
+		if lasts { d.still = _places(k, d) } else { k.about.places_refused += 1 }
+	}
+	if let a = model_queue.ask(q, d, fixed, kept) {
+		if lasts&&k.keeps_parts&&_can_keep(q, d) {
+			let p = _parts(k, d, a.looks)
+			for n in d.model.order {
+				if let s = model_queue.show(q, a, n) { _node(k, q, a, s, p.nodes[n], p) }
+			}
+		} else {
+			if k.keeps_parts { k.about.draws_refused += 1 }
+			for n in d.model.order {
+				if let s = model_queue.show(q, a, n) { model_queue.parts(q, a, s) }
+			}
+		}
+	}
+	d.still = given
+}
+
+fn _node(k: Kept, q: model_queue.Queue, a: model_queue.Asked, s: model_queue.Shown, old: _NodeParts, p: Parts) {
+	if s.level.next<0&&old.mesh==s.level.mesh&&old.level==s.level.level {
+		for it in old.items { _again(q, a, s, it) }
+		k.about.nodes_used += 1
+		return
+	}
+	let start = len(q.items)
+	model_queue.parts(q, a, s)
+	if s.level.next>=0 { return } // two levels that change with each step
+	let count = len(q.items)-start
+	let more = count-len(old.items)
+	if p.items+more>MOST_OF_ONE||k.items+more>MOST_ITEMS { return }
+	old.mesh = s.level.mesh
+	old.level = s.level.level
+	old.items = map(q.items[start..len(q.items)], it => model_queue.twin(it)) // the passes may change theirs
+	p.items += more
+	k.items += more
+	k.about.nodes_made += 1
+}
+
+fn _again(q: model_queue.Queue, a: model_queue.Asked, s: model_queue.Shown, it: model_queue.Item) {
+	var n = it.n
+	n.call = a.call
+	n.in_view = s.in_view&&n.shadow_role!=model_queue.BATCH
+	n.in_shadow = s.in_shadow&&n.casts
+	n.depth = model_queue.depth(q, drawn_model.point(n.world, (it.part.low+it.part.high)*0.5))
+	push(q.items, model_queue.Item { model: it.model, part: it.part, look: a.looks[n.material], looks: n.colour_role==model_queue.BATCH ? a.looks : [],
+		stream: none, chosen: none, chosen_shadow: none, n: n })
+}

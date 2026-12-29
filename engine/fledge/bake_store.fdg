@@ -1,0 +1,181 @@
+// The folder of baked light, maps/<id>.bake: lightmap.json (bake_files.fdg), pages as PNG files and probes.bin.
+use bake
+use bake_files as files
+use game_data as data
+use image
+use json_out
+
+// ---- settings as text
+
+fn settings_from(text: str, st: [f64]) -> str! {
+	let bytes = data.bytes_of(text=="" ? "{}" : text)
+	let rows = array(data.most_rows(len(bytes)), data.TextSpot { kind: 0, from: 0, to: 0, count: 0 })
+	let plain: [u8] = array(len(bytes), 0)
+	let wrong = data.scan(bytes, rows, plain)
+	return wrong!="" ? "bake settings: "+wrong : files.settings_in(bytes, rows, st)?
+}
+
+// ---- writing
+
+fn _png(width, height: int, pixels: [u8]) -> [u8]! = image.encode_small(image.Image { width, height, pixels })?
+
+fn _save(write: fn(str, [u8]) -> bool, path: str, bytes: [u8]) -> ! {
+	if !write(path, bytes) { fail(path+": write failed") }
+}
+
+fn _add(to: data.Node, name, text: str) {
+	if let x = data.parse(text) { data.put(to, name, x) }
+}
+
+// Regions go into the file by their keys, so that the same bake is the same file.
+fn save(folder: str, b: bake.Baked, write: fn(str, [u8]) -> bool) -> ! {
+	let sizes: [int] = []
+	for i in 0..len(b.pages) {
+		let p = b.pages[i]
+		_save(write, $"{folder}/lm{i}.png", _png(p.width, p.height, p.light)?)?
+		if len(p.mask)>0 { _save(write, $"{folder}/mask{i}.png", _png(p.width, p.height, p.mask)?)? }
+		for x in [p.width, p.height, len(p.mask)>0 ? 1 : 0] { push(sizes, x) }
+	}
+	if len(b.probes)>0 { _save(write, folder+"/probes.bin", files.halves(b.probes))? }
+	let spots = b.spots[..]
+	sort_by(spots, s => s.key)
+	let all = json_out.tree(files.written(b.head, sizes, spots))
+	_add(all, "settings", b.settings)
+	_add(all, "stats", bake.stats_text(b.stats))
+	_save(write, folder+"/lightmap.json", data.bytes_of(data.indented(all, 2)+"\n"))?
+}
+
+// ---- reading
+
+struct Stored {
+	head: files.BakeHead
+	pages: [bake.BakePage]
+	spots: {u64: files.BakeSpot}
+	probes: [f32] // 12 for each
+	settings, stats: str
+}
+
+struct _File {
+	text, plain: [u8]
+	rows: [data.TextSpot]
+}
+
+fn _open(place: str, read: fn(str) -> [u8]?) -> _File! {
+	if let text = read(place) {
+		let f = _File { text, plain: array(len(text), 0), rows: array(data.most_rows(len(text)), data.TextSpot { kind: 0, from: 0, to: 0, count: 0 }) }
+		let wrong = data.scan(text, f.rows, f.plain)
+		if wrong!="" { fail(place+": "+wrong) }
+		return f
+	}
+	fail(place+": not found")
+}
+
+fn _part(f: _File, name: str) -> str = data.write(data.member(data.tree(f.text, f.plain, f.rows, 0), name))
+
+// Only what stands at the head of the file: cheap, to see whether to bake again.
+fn header(folder: str, read: fn(str) -> [u8]?) -> Stored! {
+	let place = folder+"/lightmap.json"
+	let f = _open(place, read)?
+	let head = [files.new_head()]
+	let wrong = files.header(f.text, f.rows, place, head)?
+	if wrong!="" { fail(wrong) }
+	return Stored { head: head[0], pages: [], spots: {}, probes: [], settings: _part(f, "settings"), stats: _part(f, "stats") }
+}
+
+struct _Reader {
+	folder: str
+	read: fn(str) -> [u8]?
+	to: Stored
+	wrong: str
+}
+
+fn _picture(r: _Reader, page, width, height: int, name: str, mask: bool) -> bool {
+	let place = r.folder+"/"+name
+	if let bytes = r.read(place) {
+		if let img = image.decode(bytes) {
+			if img.width==width&&img.height==height {
+				if mask { r.to.pages[page].mask = img.pixels } else { push(r.to.pages, bake.BakePage { width, height, light: img.pixels, mask: [] }) }
+				return true
+			}
+		}
+		r.wrong = $"{place}: not a {width}x{height} image"
+	} else {
+		r.wrong = place+": not found"
+	}
+	return false
+}
+
+fn _probes(r: _Reader, name: str, count: long) -> bool {
+	if count>0&&count<=1048576 {
+		if let bytes = r.read(r.folder+"/"+name) {
+			if long(len(bytes))==count*24 {
+				r.to.probes = array(int(count)*12, 0.0)
+				files.wholes(bytes, r.to.probes)
+				return true
+			}
+		}
+	}
+	r.wrong = $"{r.folder}/probes.bin: missing or not {count} probes"
+	return false
+}
+
+fn load(folder: str, read: fn(str) -> [u8]?) -> Stored! {
+	let place = folder+"/lightmap.json"
+	let f = _open(place, read)?
+	let head = [files.new_head()]
+	let r = _Reader { folder, read, to: Stored { head: head[0], pages: [], spots: {}, probes: [], settings: "", stats: "" }, wrong: "" }
+	let wrong = files.read(f.text, f.rows, place, head, s => _keep(r, s), (page, width, height, name, mask) => _picture(r, page, width, height, name, mask), (name, count) => _probes(r, name, count))?
+	if wrong!="" { fail(wrong=="?" ? r.wrong : wrong) }
+	r.to.head = head[0]
+	r.to.settings = _part(f, "settings")
+	r.to.stats = _part(f, "stats")
+	return r.to
+}
+
+fn _keep(r: _Reader, s: files.BakeSpot) { r.to.spots[s.key] = s }
+
+// How bright baked light is on another day than the one it was baked for.
+fn daylight_scale(h: files.BakeHead, now: f32) -> f32 = !(h.daylight>1e-5)||h.mode==2 ? 1.0 : min(max(now/h.daylight, f32(0.0)), f32(8.0))
+
+// ---- tests
+
+fn _page(width, height, from: int, mask: bool) -> bake.BakePage {
+	let n = 4*width*height
+	return bake.BakePage { width, height, light: map(range(0, n), i => (i*from+7)%256), mask: mask ? map(range(0, n), i => (i*from+9)%256) : [] }
+}
+
+test "a folder comes back as it went" {
+	let disk: {str: [u8]} = {}
+	let h = files.new_head()
+	let spots = [files.BakeSpot { key: 0x7000000000000001, page: 1, scale: 0.5, scale_y: 0.25, shift: 0.125, shift_y: 0.0 }, files.BakeSpot { key: 5, page: 0, scale: 0.5, scale_y: 0.25, shift: 0.5, shift_y: 0.75 }]
+	var head = h
+	head.nx = 2
+	head.ny = 1
+	head.nz = 1
+	head.hash = 0x123456789abcdef0
+	let b = bake.Baked {
+		head, pages: [_page(5, 3, 13, true), _page(2, 7, 31, true)], spots, probes: map(range(0, 24), i => f32(i)*f32(0.25)), settings: "{\"samples\":4}",
+		stats: bake.BakeStats { instances: 1, regions: 2, pages: 2, texels: 29, probes: 2, triangles: 12 }
+	}
+	let write: fn(str, [u8]) -> bool = (path, bytes) => _put(disk, path, bytes)
+	save("a.bake", b, write)?
+	let s = load("a.bake", path => _take(disk, path))?
+	assert(s.head.hash==head.hash&&s.head.nx==2&&len(s.pages)==2&&str(s.pages[1].mask)==str(b.pages[1].mask)&&str(s.pages[0].light)==str(b.pages[0].light))
+	assert(len(s.probes)==24&&all(range(0, 24), i => s.probes[i]==b.probes[i])&&len(s.spots)==2&&s.settings==b.settings)
+	let one = s.spots[0x7000000000000001]
+	assert(one.page==1&&one.shift==0.125)
+	assert(header("a.bake", path => _take(disk, path))?.head.hash==head.hash)
+	remove(disk, "a.bake/mask1.png")
+	if let _ = load("a.bake", path => _take(disk, path)) { assert(false) } else e { assert(e=="a.bake/mask1.png: not found") }
+	if let _ = load("b.bake", path => _take(disk, path)) { assert(false) } else e { assert(e=="b.bake/lightmap.json: not found") }
+}
+
+fn _put(disk: {str: [u8]}, path: str, bytes: [u8]) -> bool {
+	disk[path] = bytes
+	return true
+}
+
+fn _take(disk: {str: [u8]}, path: str) -> [u8]? {
+	if has(disk, path) { return disk[path] }
+	return none
+}

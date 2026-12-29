@@ -3,7 +3,7 @@
 // This header depends on the generic NEREID ECS policy, not on any game.
 #pragma once
 #include "NereidWaterSystems.h"
-#include "engine/spatial/Bvh.h"
+#include "engine/spatial/BoxIndex.h"
 #include <algorithm>
 #include <cstdint>
 #include <limits>
@@ -74,13 +74,12 @@ inline WaterBoundsXZ boundsOf(const WaterBodyComponent& body,
 // Immutable *during its read phase*, not a second ECS water source of truth.
 // A balanced AABB hierarchy rejects far-away rivers/lakes before the costly
 // exact polygon or polyline test. Infinite oceans are evaluated separately.
-// Use the common deterministic integer BVH2 (four entries per leaf).
-// Tree visitation order may differ; water candidate selection is a total
+// The tree of engine/fledge/box_search.fdg, four boxes in a leaf. Water candidate selection is a total
 // priority/surface/full-entity-ID reduction, independent of visit order.
 class WaterQueryIndex {
 public:
     explicit WaterQueryIndex(const World& world):world_(world) {
-        std::vector<Index::Entry> finite;
+        std::vector<spatial::BoxIndex::Item> finite;
         world_.eachExistingConst<WaterBodyComponent>(
             [&](Entity entity,const WaterBodyComponent& body) {
                 if(!world_.alive(entity) || !body.enabled ||
@@ -95,16 +94,16 @@ public:
                     return;
                 }
                 const auto bounds=water_index_detail::boundsOf(body,geometry);
-                finite.push_back({entity.packed(),{{q16(bounds.minX),q16(bounds.minZ)},
-                                                   {q16(bounds.maxX),q16(bounds.maxZ)}}});
+                finite.push_back({entity.packed(),{{q16(bounds.minX),q16(bounds.minZ),0},
+                                                   {q16(bounds.maxX),q16(bounds.maxZ),0}}});
             });
-        index_.build(finite,4);
+        index_=spatial::BoxIndex(finite,4);
     }
 
     WaterSample sample(Vec3 position) const {
         WaterSample out;
         for(Entity entity:infinite_)consider(entity,position,out);
-        index_.visitPoint({q16(position.x),q16(position.z)},[&](uint64_t packed){
+        index_.eachAt({q16(position.x),q16(position.z),0},[&](uint64_t packed){
             consider(Entity::fromPacked(packed),position,out);
         });
         applyWaterConfluenceFlow(world_,position,out);
@@ -117,9 +116,8 @@ public:
     size_t infiniteBodyCount() const {return infinite_.size();}
 
 private:
-    using Index=algorithms::Bvh2D<uint64_t>;
     const World& world_;
-    Index index_;
+    spatial::BoxIndex index_;
     std::vector<Entity> infinite_;
 
     void consider(Entity entity,Vec3 position,WaterSample& out) const {

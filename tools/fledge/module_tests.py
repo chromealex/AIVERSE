@@ -1,18 +1,39 @@
 #!/usr/bin/env python3
-"""Runs the tests of the modules of the engine in Fledge: tests/fledge/modules/NAME_test.fdg calls engine/fledge/*.fdg.
+"""Runs the tests of the modules of the engine in Fledge: tests/fledge/modules/NAME_test.fdg calls engine/fledge/*.fdg. Without
+names also the tests inside of the modules that no C++ calls yet (the lists of progress.py in docs/fledge/AREA.md).
 
     python3 tools/fledge/module_tests.py [NAME...]
 
 FLEDGE is the compiler, as for tools/fledge/generate.py."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
+from progress import READY
+
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def test(compiler, folder, name, *options):
+    run = subprocess.run([compiler, "test", *options, name], cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    lines = run.stdout.splitlines()
+    good = run.returncode == 0 and bool(lines) and json.loads(lines[-1]).get("ok")
+    print(f"{' '.join([name, *options])}: {'passed' if good else run.stdout}")
+    return good
+
+
+def waiting():
+    names = set()
+    for doc in (ROOT / "docs/fledge").glob("*.md"):
+        part = doc.read_text().partition("\n" + READY + "\n")[2].split("\n## ")[0]
+        for line in re.findall(r"^- `[^`]+`: (.*)$", part, re.M):
+            names |= {x for x in re.findall(r"`([\w/]+\.fdg)`", line) if (ROOT / "engine/fledge" / x).exists()}
+    return sorted(names)
 
 
 def main():
@@ -28,11 +49,10 @@ def main():
         shutil.copytree(ROOT / "engine/fledge/game", Path(folder) / "game")
         subprocess.run([compiler, "fetch"], cwd=folder, check=True, stdout=subprocess.DEVNULL)
         for name in names:
-            run = subprocess.run([compiler, "test", f"{name}_test.fdg"], cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-            lines = run.stdout.splitlines()
-            good = run.returncode == 0 and bool(lines) and json.loads(lines[-1]).get("ok")
-            print(f"{name}: {'passed' if good else run.stdout}")
-            failed |= not good
+            failed |= not test(compiler, folder, f"{name}_test.fdg")
+    for name in [] if sys.argv[1:] else waiting():
+        for options in [(), ("--feature", "float")] if name.startswith("game/") else [()]:
+            failed |= not test(compiler, ROOT / "engine/fledge", name, *options)
     sys.exit(failed)
 
 

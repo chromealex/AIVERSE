@@ -316,4 +316,21 @@ functions of `StudioPlugin.h` but the manager's, the same. `tests/studio_plugins
 `run_standalone.sh` did not link since the rules moved; it has `EditorOps.cpp` now (its first program was built and passes by hand, the script as a whole was not run again). Not run:
 the manager, `StudioHost.cpp`, Windows, macOS, a build of the whole.
 
-Next step: project files, other operations of the editor; collaboration on a map after `engine/collab`; materials and journals after `fs.is_link` of Fledge. The document of a map (`MapDoc.cpp`) goes last: 110 files use it.
+## Stage 123: orders in a running match
+
+`play_commands.fdg` has the names of the orders, events and jobs of units, makes an order of JSON, and finds the units that a filter or an object of a map means.
+`SimTools.cpp` reads the world for it. `play_units` and `play_command` moved to `studio_links.fdg`.
+
+Checked against the old code: 45000 random orders in the matches of 36 templates, the units of their maps, the names of 300 events, the texts of the operations.
+One difference, on purpose: a whole number with an exponent (`1e3`) is taken now, it was refused. `tests/fledge/editor_ops.cpp` passes. Not run: Studio, a build of the whole.
+
+## Stage 124: the document of a map
+
+`map_doc.fdg` has the document of a map (layers of cells, things, players, bodies of a planet), reads it from its JSON and writes it back; files beside the map are given
+by the caller and returned to it. `map_edits.fdg` has all edits with undo, redo and compound edits. No C++ calls them: `MapDoc.cpp` stays until its callers are Fledge.
+
+Checked against the old code: 18000 maps (42 of the templates, 2 planets; sizes, corners, details, weights and bodies of random files, a part damaged) with up to 40 random
+edits each, the document, its files and its letters for agents. 7 damaged maps differ, on purpose: corners that are no list and roads whose end is no text are left out.
+Weights of a detail that cannot be used are reported now. A planet whose bodies are no list crashed the old code. Not run: Studio, a build of the whole.
+
+Next step: the history of a map between two runs (`MapHistoryPersistence.cpp`), the checks of a map, project files, other operations of the editor; collaboration on a map after `engine/collab`; journals after `fs.sync` of Fledge.
