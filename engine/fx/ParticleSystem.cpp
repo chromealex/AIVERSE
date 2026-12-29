@@ -66,26 +66,6 @@ const std::vector<std::string>& ParticleSystem::builtinMeshes() { return kBuilti
 
 // ------------------------------------------------------------------------------------------------ Impl
 
-float4 ParticleSystem::Impl::colorNow(const Particle& p) const {
-    const auto& er = rtOf(p);
-    const EmitterDef& d = defOf(p);
-    const size_t li = lutIndex(lifeT(p));
-    float4 c = er.color[li];
-    if (!d.colorMin.empty()) c = lerp4(er.colorMinLut[li], c, prand(wordsOf(p).uid, 51));
-    return mul(c, p.tint);
-}
-
-float ParticleSystem::Impl::sizeNow(const Particle& p, float t) const {
-    const auto& er = rtOf(p);
-    const EmitterDef& d = defOf(p);
-    const size_t li = lutIndex(t);
-    float k = er.size[li];
-    if (!d.sizeOverLifeMin.empty()) k = er.sizeMinLut[li] + (k - er.sizeMinLut[li]) * prand(wordsOf(p).uid, 52);
-    float s = p.size * k * p.nsize;
-    if (!d.sizeBySpeed.empty()) s *= speedLut(er.sizeSpeed, d.sizeSpeed, render::length(p.vtot) / p.scale);
-    return s;
-}
-
 FxTexture ParticleSystem::Impl::builtin(size_t i) const {
     FxTexture t;
     constexpr int kAtlasCell = fledge::kParticlePicture;
@@ -143,7 +123,6 @@ int ParticleSystem::Impl::mesh(const std::string& name, std::vector<std::string>
     if (!ok) builtinMesh("sphere", src);   // something visible instead
     MeshRT m;
     m.pos = std::move(src.pos);
-    m.uv = std::move(src.uv);
     m.idx = std::move(src.idx);
     if (m.idx.size() % 3) m.idx.resize(m.idx.size() / 3 * 3);
     for (auto i : m.idx) if (i >= m.pos.size()) { m.idx.clear(); break; }
@@ -151,8 +130,9 @@ int ParticleSystem::Impl::mesh(const std::string& name, std::vector<std::string>
     m.nrm = std::move(form.normals);
     m.area = std::move(form.areas);
     m.radius = form.radius;
-    if (m.uv.size() != m.pos.size()) m.uv.assign(m.pos.size(), float2{0.5f, 0.5f});
+    if (src.uv.size() != m.pos.size()) src.uv.assign(m.pos.size(), float2{0.5f, 0.5f});
     m.valid = !m.pos.empty();
+    shapes.add(m.pos, m.nrm, src.uv, m.idx, m.radius);
     meshes.push_back(std::move(m));
     meshByName[name] = int(meshes.size() - 1);
     return int(meshes.size() - 1);
@@ -233,55 +213,40 @@ void ParticleSystem::Impl::build(int effect, std::vector<std::string>& errors) {
                         else if(name=="param"+std::to_string(slot))source=uint8_t(12+slot);
                     }
                 }
-                r.graphInputSources[lane]=source;
+                form.look.inputs[lane]=source;
             }
         }
-        r.tex = texture(d.texture, errors, where);
-        r.batch = batchFor(r.tex, d.blend, d.shaderGraph,d.blendSpace);
-        if(!batches[r.batch].error.empty()) errors.push_back(where + ": " + batches[r.batch].error);
-        lutColor(r.color, d.color);
-        lutScalar(r.size, d.sizeOverLife);
-        r.frames = d.frameCols * d.frameRows;
-        r.du = (r.tex.u1 - r.tex.u0) / float(d.frameCols);
-        r.dv = (r.tex.v1 - r.tex.v0) / float(d.frameRows);
+        const auto picture = [&](const FxTexture& t, FxBlend blend, const Json& graph, FxBlendSpace space) {
+            return fledge::ParticlePicture{t.u0, t.v0, t.u1, t.v1, batchFor(t, blend, graph, space)};
+        };
+        const FxTexture tex = texture(d.texture, errors, where);
+        form.look.picture = picture(tex, d.blend, d.shaderGraph, d.blendSpace);
+        const auto& batch = batches[size_t(form.look.picture.batch)];
+        r.batch = form.look.picture.batch;
+        if(!batch.error.empty()) errors.push_back(where + ": " + batch.error);
+        const float du = (tex.u1 - tex.u0) / float(d.frameCols), dv = (tex.v1 - tex.v0) / float(d.frameRows);
+        form.look.frame = {du, dv, 0, 0};
         // Texture dimensions belong to the entire atlas, even when the
         // flipbook is a nested region. Resolve once, never per particle.
         gfx::TextureInfo info;
-        if (r.frames > 1 && d.sprites.empty() && dev && r.tex.tex.valid() &&
-            dev->textureInfo(r.tex.tex, info) && info.width > 0 && info.height > 0) {
+        if (d.frameCols * d.frameRows > 1 && d.sprites.empty() && dev && tex.tex.valid() &&
+            dev->textureInfo(tex.tex, info) && info.width > 0 && info.height > 0) {
             const auto inset = [](float step, int pixels) {
                 return std::copysign(0.5f * std::min(std::abs(step), 1.f / float(pixels)), step);
             };
-            if (d.frameCols > 1) r.insetU = inset(r.du, info.width);
-            if (d.frameRows > 1) r.insetV = inset(r.dv, info.height);
+            if (d.frameCols > 1) form.look.frame[2] = inset(du, info.width);
+            if (d.frameRows > 1) form.look.frame[3] = inset(dv, info.height);
         }
-        lutColor(r.colorSpeed, d.colorBySpeed);
-        lutColor(r.colorMinLut, d.colorMin);
-        lutScalar(r.sizeSpeed, d.sizeBySpeed);
-        lutScalar(r.sizeMinLut, d.sizeOverLifeMin);
-        lutScalar(r.sizeYLut, d.sizeOverLifeY);
-        lutScalar(r.sizeZLut, d.sizeOverLifeZ);
-        lutScalar(r.lightRadius, d.light.radiusOverLife);
-        lutScalar(r.lightIntensity, d.light.intensityOverLife);
-        if (d.trail.enabled) {
-            lutColor(r.trailColor, d.trail.color);
-            lutColor(r.trailLife, d.trail.lifeColor);
-            lutScalar(r.trailWidth, d.trail.width);
-            r.trailTex = texture(d.trail.texture, errors, where + ".trail");
-            r.trailBatch = batchFor(r.trailTex, d.trail.blend,{},d.trail.blendSpace);
-        }
+        if (d.trail.enabled)
+            form.look.trail = picture(texture(d.trail.texture, errors, where + ".trail"), d.trail.blend, {}, d.trail.blendSpace);
         if (d.shape == FxShape::Mesh && !d.mesh.empty()) r.shapeMesh = mesh(d.mesh, errors, where + ".mesh");
         for (auto& m : d.meshes) {
             int id = mesh(m, errors, where + ".meshes");
-            r.meshIds.push_back(id);
+            form.look.meshes.push_back(id);
             form.meshRadius = std::max(form.meshRadius, meshes[size_t(id)].radius);
         }
-        for (auto& sp : d.sprites) {
-            FxTexture t = texture(sp, errors, where + ".sprites");
-            r.spriteTex.push_back(t);
-            r.spriteBatch.push_back(batchFor(t, d.blend, d.shaderGraph,d.blendSpace));
-        }
-        form.batch = r.batch;
+        for (auto& sp : d.sprites)
+            form.look.sprites.push_back(picture(texture(sp, errors, where + ".sprites"), d.blend, d.shaderGraph, d.blendSpace));
         forms.push_back(std::move(form));
         e.em.push_back(r);
     }
@@ -504,6 +469,7 @@ void ParticleSystem::setTextureLoader(TextureLoader l) {
 void ParticleSystem::setMeshLoader(MeshLoader l) {
     impl_->meshLoader = std::move(l);
     impl_->meshes.clear();
+    impl_->shapes = {};
     impl_->meshByName.clear();
     for (size_t i = 0; i < impl_->effects.size(); ++i) if (impl_->effects[i].valid) impl_->build(int(i), errors_);
 }
@@ -592,6 +558,7 @@ void ParticleSystem::reloadAll() {
     }
     I.batches.clear();
     I.meshes.clear();
+    I.shapes = {};
     I.meshByName.clear();
 }
 
@@ -737,7 +704,7 @@ void ParticleSystem::modelInstances(std::vector<ModelInstance>& out) const {
         auto world = render::mat4::translate(instance.pos);
         const float3 axes[] = {{1,0,0},{0,1,0},{0,0,1}};
         for (int col=0; col<3; ++col) {
-            const auto axis = upRotate(instance.dir,axes[col]) * instance.scale;
+            const auto axis = fledge::upright(instance.dir,axes[col]) * instance.scale;
             world.at(0,col) = axis.x; world.at(1,col) = axis.y; world.at(2,col) = axis.z;
         }
         if (impl_->haveSpace) world = impl_->space * world;
@@ -845,9 +812,11 @@ bool ParticleSystem::importLiveParticles(
 void ParticleSystem::snapshot(std::vector<FxParticleInfo>& out) const {
     const auto& I = *impl_;
     out.clear();
+    const auto looks = I.particles.looks();
     for (int i = 0; i < I.particles.size(); ++i) {
         const auto& p = I.particles.particle(i);
-        out.push_back({p.pos, p.vtot, I.sizeNow(p, I.lifeT(p)), p.age, 1.0f / p.invLife, p.rot, I.colorNow(p), I.particles.words(i).effect, I.particles.words(i).emitter});
+        const auto& now = looks[size_t(i)];
+        out.push_back({p.pos, p.vtot, now.size, p.age, 1.0f / p.invLife, p.rot, now.color, I.particles.words(i).effect, I.particles.words(i).emitter});
     }
 }
 

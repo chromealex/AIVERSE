@@ -640,7 +640,7 @@ void GameClient::runGameScript() {
         lua_pushnil(lua_);
         lua_setglobal(lua_, "_nemiPulseEvent");
     }
-    initScriptUi();   // ClientScriptUi.cpp: data model "script" for view scripts (before ui/main.lua: games may extend it)
+    initScriptUi();   // ClientScriptUi.cpp: data model "script" for view scripts (before ui/main.lua)
     std::string text;
     if (platform::readContentFile("ui/main.lua", text) && !ui::luaRunString(lua_, text, "@ui/main.lua", &err))
         std::fprintf(stderr, "[lua] %s\n", err.c_str());

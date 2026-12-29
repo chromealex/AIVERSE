@@ -10,10 +10,12 @@
 #include <utility>
 #include "../../game/GameCore.h"
 #include "../../game/ScriptInternal.h"
+#include "../../game/ScriptCommandWire.h"
 #include "../../game/Progression.h"
 #include "engine/fledge/scripts/Host.h"
 #include "nemi_scripts.h"
 #include <cstring>
+#include <deque>
 #include <set>
 #include <string_view>
 #include <thread>
@@ -117,6 +119,8 @@ struct ViewScripts::Impl {
     const Json* args = nullptr;
     float dt = 0;
     std::vector<Entity> found;          // game.units
+    std::deque<Json> shown;             // native.snapshot of the running script
+    std::vector<const Json*> values;    // the places in them that it holds, by number from 1
     bool startCompiled(const std::string& file, const std::string& text);
     bool callCompiled(std::string_view name);   // whether a script took the event
     bool listens(std::string_view name) const;
@@ -126,6 +130,7 @@ struct ViewScripts::Impl {
     std::string requestCamera(const ViewCameraRequest& patch);   // NaN: as it is; gives what is wrong
     void select(std::vector<Entity> units);
     void setUi(const std::string& key, Json value);
+    void draw(const std::string& image, int layer, const std::vector<ViewDrawVertex>& corners);
 
     void logLine(bool error, const std::string& t) {
         if (self.log_.size() > 300) self.log_.erase(self.log_.begin());
@@ -535,14 +540,18 @@ int vVisualPosition(lua_State* L, Vm& vm) {
     if(!argEntity(L,1,e)||!e.valid()||!read||!read(e.packed(),p)){lua_pushnil(L);return 1;}
     lua_pushnumber(L,p.x);lua_pushnumber(L,p.z);lua_pushnumber(L,p.y);return 3;
 }
+// Whether the place is in the window; `out` in window points
+bool toWindow(const ViewCamera& c, float x, float y, float z, render::float2& out) {
+    const bool front = c.screenW > 0 && c.screenH > 0 && std::isfinite(x) && std::isfinite(y) && std::isfinite(z) &&
+                       c.view.worldToScreen({x, y, z}, c.screenW, c.screenH, out);
+    return front && out.x >= 0 && out.y >= 0 && out.x <= c.screenW && out.y <= c.screenH;
+}
 int vToScreen(lua_State* L, Vm& vm) {
-    const auto& c = viewOf(vm).camera;
     const float x = float(toDouble(L, 1)), z = float(toDouble(L, 2)), y = lua_isnoneornil(L, 3) ? 0.0f : float(toDouble(L, 3));
     render::float2 sp{0, 0};
-    const bool front = c.screenW > 0 && c.screenH > 0 && std::isfinite(x) && std::isfinite(y) && std::isfinite(z) &&
-                       c.view.worldToScreen({x, y, z}, c.screenW, c.screenH, sp);
+    const bool seen = toWindow(viewOf(vm).camera, x, y, z, sp);
     lua_pushnumber(L, sp.x); lua_pushnumber(L, sp.y);
-    lua_pushboolean(L, front && sp.x >= 0 && sp.y >= 0 && sp.x <= c.screenW && sp.y <= c.screenH);
+    lua_pushboolean(L, seen);
     return 3;
 }
 // view.draw(verts [, {image =, layer =}]): a triangle list in window points. Without image: x, y, rgba per vertex;
@@ -591,13 +600,7 @@ int vDraw(lua_State* L, Vm& vm) {
         if (!std::isfinite(w.x) || !std::isfinite(w.y) || !std::isfinite(w.u) || !std::isfinite(w.v)) return fail(vm, "view.draw: non-finite vertex");
         out.push_back(w);
     }
-    if (im.draws.empty() || im.draws.back().image != image || im.draws.back().layer != layer) {
-        im.draws.push_back({});
-        im.draws.back().image = image; im.draws.back().layer = layer;
-    }
-    auto& dst = im.draws.back().verts;
-    dst.insert(dst.end(), out.begin(), out.end());
-    im.drawVerts += count;
+    im.draw(image, layer, out);
     return 0;
 }
 // view.draw_ground(verts [, {image =, layer =}]): world triangles, x, y, z, rgba (with image: x, y, z, u, v, rgba)
@@ -1031,6 +1034,16 @@ void ViewScripts::Impl::setUi(const std::string& key, Json value) {
     if (!fresh && last->second == text) return;
     last->second = std::move(text);
     if (ui.size() < 4096) ui.push_back({UiRequest::Set, key, std::move(value)});
+}
+
+void ViewScripts::Impl::draw(const std::string& image, int layer, const std::vector<ViewDrawVertex>& corners) {
+    if (draws.empty() || draws.back().image != image || draws.back().layer != layer) {
+        draws.push_back({});
+        draws.back().image = image; draws.back().layer = layer;
+    }
+    auto& verts = draws.back().verts;
+    verts.insert(verts.end(), corners.begin(), corners.end());
+    drawVerts += corners.size();
 }
 
 std::shared_ptr<EntityFxStore> ViewScripts::entityFx() const { return impl_->fx; }
