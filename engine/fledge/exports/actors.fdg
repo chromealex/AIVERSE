@@ -36,6 +36,7 @@ use match_config
 use match_map
 use match_people
 use match_saved
+use meadow_papers
 use model_draft
 use morph_bounds
 use owned_ground
@@ -60,6 +61,7 @@ use sparse_ground
 use vectors
 use wind_sway
 use wood_split
+use world_papers
 use world_tiles
 
 // Walks (engine/character/vivid/HumanWalkPreview.h).
@@ -681,3 +683,28 @@ fn _forest(cut, fallen, dead, growing, care, roots: [u64], tick: u64) -> forest_
 	return bridge_water.fits(r, bank_a, bank_b, width, clear)
 }
 @export(nemi_fdg_leaf_news) fn leaf_heard(a, b: leaf_news.LeafWas, settled: bool) -> int = leaf_news.news(a, b, settled)
+
+// Papers of a world: its files, the walls and ground of a piece, forest, horizon, meadows
+@export(nemi_fdg_paper_path) fn paper_path(s: str) -> bool = world_papers.safe_path(s)
+@export(nemi_fdg_paper_files) fn paper_files(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str)) -> [long]! = world_papers.files(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell))
+@export(nemi_fdg_paper_files_float) fn paper_files_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str)) -> [long]! = world_papers.files(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell))
+@export(nemi_fdg_paper_solids) fn paper_solids(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), side: int) -> [long]! = world_papers.solids(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), side)
+@export(nemi_fdg_paper_solids_float) fn paper_solids_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), side: int) -> [long]! = world_papers.solids(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), side)
+@export(nemi_fdg_paper_forest) fn paper_forest(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), world, most_cells: long) -> [long]! = world_papers.forest(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), world, most_cells)
+@export(nemi_fdg_paper_forest_float) fn paper_forest_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), world, most_cells: long) -> [long]! = world_papers.forest(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), world, most_cells)
+@export(nemi_fdg_paper_pictured) fn paper_pictured(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), can_read: bool, preset: fn(str) -> int) -> [long]! = world_papers.pictured(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), can_read, preset)
+@export(nemi_fdg_paper_pictured_float) fn paper_pictured_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), can_read: bool, preset: fn(str) -> int) -> [long]! = world_papers.pictured(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), can_read, preset)
+@export(nemi_fdg_paper_tree) fn paper_tree(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), preset: fn(str) -> int, planted: bool, everywhere: long) -> [long]! = world_papers.tree(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), preset, planted, everywhere)
+@export(nemi_fdg_paper_tree_float) fn paper_tree_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), preset: fn(str) -> int, planted: bool, everywhere: long) -> [long]! = world_papers.tree(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), preset, planted, everywhere)
+@export(nemi_fdg_paper_clearings) fn paper_clearings(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), world: long) -> [long]! = world_papers.clearings(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), world)
+@export(nemi_fdg_paper_clearings_float) fn paper_clearings_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), world: long) -> [long]! = world_papers.clearings(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), world)
+@export(nemi_fdg_paper_horizon) fn paper_horizon(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), usual: [long], near: long, qualities: [long]) -> [long]! = world_papers.horizon(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), usual, near, qualities)
+@export(nemi_fdg_paper_horizon_float) fn paper_horizon_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), usual: [long], near: long, qualities: [long]) -> [long]! = world_papers.horizon(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), usual, near, qualities)
+@export(nemi_fdg_paper_shown) fn paper_shown(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), usual: [long]) -> [long]! = world_papers.shown(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), usual)
+@export(nemi_fdg_paper_shown_float) fn paper_shown_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), usual: [long]) -> [long]! = world_papers.shown(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), usual)
+@export(nemi_fdg_paper_stored) fn paper_stored(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), can_read: bool) -> long! = world_papers.stored(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), can_read)
+@export(nemi_fdg_paper_stored_float) fn paper_stored_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), can_read: bool) -> long! = world_papers.stored(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), can_read)
+@export(nemi_fdg_paper_meadow) fn paper_meadow(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), place: str) -> [long]! = meadow_papers.sent(meadow_papers.read(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), place)?)
+@export(nemi_fdg_paper_meadow_float) fn paper_meadow_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), place: str) -> [long]! = meadow_papers.sent(meadow_papers.read(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), place)?)
+@export(nemi_fdg_paper_grass) fn paper_grass(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), place: str) -> [long]! = meadow_papers.one(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), place)
+@export(nemi_fdg_paper_grass_float) fn paper_grass_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), place: str) -> [long]! = meadow_papers.one(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), place)

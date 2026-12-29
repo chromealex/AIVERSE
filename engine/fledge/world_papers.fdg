@@ -1,0 +1,423 @@
+// The papers of a world that loads its pieces as it needs them (map.json, "world"): which files it has, the walls and ground of a piece, its forest and
+// what stands at the horizon. Whole numbers go to C++ in the order in which engine/world/fledge/WorldPapers.cpp takes them.
+use game_rows as doc
+use packet
+use real
+use rules_doc as rules
+
+// ---- whole numbers and places ----
+
+fn _number[T: real.Real](b: rules.Book[T], v: doc.At, low, high: long, wrong: str) -> long! {
+	if !rules.is_number(b, v) { fail(wrong) }
+	if real.steps(rules.as_real(b, v, b.one)?)%65536!=0 { fail(wrong) }
+	let n = rules.as_whole(b, v, 0)?
+	if n<low||n>high { fail(wrong) }
+	return n
+}
+
+// `whose`: what the message calls the object, with a point behind it.
+fn _whole[T: real.Real](b: rules.Book[T], j: doc.At, whose, key: str, other, low, high: long) -> long! {
+	let v = rules.at(b, j, key)
+	if v.row<0 { return other }
+	return _number(b, v, low, high, whose+key+": invalid integer")?
+}
+
+struct _Span {
+	key: str
+	other, low, high: long
+}
+
+fn _of(key: str, other, low, high: long) -> _Span = _Span { key: key, other: other, low: low, high: high }
+
+fn _place[T: real.Real](b: rules.Book[T], j: doc.At, limit: T) -> [T]! {
+	if !rules.is_list(b, j)||rules.size(b, j)!=3 { fail("world: expected vector") }
+	let out: [T] = []
+	for v in rules.items(b, j) {
+		if !rules.is_number(b, v) { fail("world: coordinate out of range") }
+		let x = rules.as_real(b, v, b.one)?
+		if x<real.minus(limit)||limit<x { fail("world: coordinate out of range") }
+		push(out, x)
+	}
+	return out
+}
+
+fn _joined(parts: [[long]]) -> [long] {
+	let out: [long] = []
+	for p in parts {
+		for n in p { push(out, n) }
+	}
+	return out
+}
+
+// ---- files ----
+
+fn safe_path(s: str) -> bool {
+	if len(s)==0||s[0]=='/' { return false }
+	for i in 0..len(s) {
+		let c = int(s[i])
+		if c==0||c=='\\'||c==':'||c=='.'&&i>0&&s[i-1]=='.' { return false }
+	}
+	return true
+}
+
+fn _digest(s: str) -> bool {
+	if len(s)!=64 { return false }
+	for i in 0..64 {
+		let c = int(s[i])
+		if !(c>='0'&&c<='9'||c>='a'&&c<='f') { return false }
+	}
+	return true
+}
+
+struct _Piece {
+	x, z: long
+	file: int // row of its name
+	bytes: long
+}
+
+const _MB: long = 1048576
+
+// Six settings, how many pieces, and for each by its place: x, z, the row of its file, bytes, the first name of its walls.
+fn files[T: real.Real](b: rules.Book[T]) -> [long]! {
+	let j = doc.At { row: 0 }
+	if !rules.is_object(b, j)||!rules.flag(b, j, "async", false) { fail("world.async: expected true") }
+	_whole(b, j, "world.", "version", 1, 1, 1)?
+	let out: [long] = []
+	for s in [
+		_of("cellSize", 256, 16, 4096), _of("maxResidentBytes", 64*_MB, 1024, 1024*_MB), _of("maxResidentChunks", 128, 1, 32768),
+		_of("retryUpdates", 30, 1, 3600), _of("maxStagingBytes", 32*_MB, 1024, 1024*_MB), _of("maxJobs", 4, 1, 16)
+	] { push(out, _whole(b, j, "world.", s.key, s.other, s.low, s.high)?) }
+
+	let assets = rules.at(b, j, "assets")
+	if !rules.is_object(b, assets)||rules.size(b, assets)>100000 { fail("world.assets: expected path to SHA-256 map") }
+	let known: {str: bool} = {}
+	for m in rules.members(b, assets) {
+		if !safe_path(m.name)||!_digest(rules.as_text(b, m.value, "")) { fail("world.assets: invalid path or SHA-256") }
+		if has(known, m.name) { fail("world.assets: duplicate file") }
+		known[m.name] = true
+	}
+
+	let chunks = rules.at(b, j, "chunks")
+	if !rules.is_list(b, chunks)||rules.size(b, chunks)>32768 { fail("world.chunks: expected at most 32768 entries") }
+	let pieces: [_Piece] = []
+	let taken: {long: bool} = {}
+	for c in rules.items(b, chunks) {
+		let p = _place(b, rules.at(b, c, "cell"), real.whole(b.one, 100000))?
+		if real.steps(p[1])!=0||real.steps(p[0])%65536!=0||real.steps(p[2])%65536!=0 { fail("world.cell: expected integer X/Z, Y=0") }
+		let x = real.cut(p[0])
+		let z = real.cut(p[2])
+		let bytes = _whole(b, c, "world.", "reservedBytes", 0, 1024, min(out[1], out[4]))?
+		if bytes==0||!has(known, rules.text(b, c, "file", "")) { fail("world.chunk: reservedBytes and hashed file required") }
+		let name = x*4294967296+z
+		if has(taken, name) { fail("world.chunk: duplicate cell") }
+		taken[name] = true
+		push(pieces, _Piece { x: x, z: z, file: rules.at(b, c, "file").row, bytes: bytes })
+	}
+	sort_by(pieces, (p, q) => p.x<q.x||p.x==q.x&&p.z<q.z)
+	push(out, len(pieces))
+	for i in 0..len(pieces) {
+		let p = pieces[i]
+		for n in [p.x, p.z, long(p.file), p.bytes, 2147483648+long(i)*65536] { push(out, n) }
+	}
+	return out
+}
+
+// ---- walls and ground of a piece ----
+
+fn _inside[T: real.Real](b: rules.Book[T], j: doc.At, side: T) -> [T]! {
+	let p = _place(b, j, real.whole(b.one, 100000))?
+	let zero = real.whole(b.one, 0)
+	if p[0]<zero||side<p[0]||p[2]<zero||side<p[2] { fail("world.collision: outside owning X/Z cell") }
+	return p
+}
+
+// The numbers as C++ keeps them: points along a side of the ground, boxes, triangles; then boxes, heights, triangles.
+fn solids[T: real.Real+packet.Sent](b: rules.Book[T], side_m: int) -> [long]! {
+	let j = doc.At { row: 0 }
+	let side = real.whole(b.one, side_m)
+	let boxes: [long] = []
+	let walls: [long] = []
+	let ground: [long] = []
+	var points = 0
+	if rules.has(b, j, "boxes") {
+		let all = rules.at(b, j, "boxes")
+		if !rules.is_list(b, all)||rules.size(b, all)>4096 { fail("world.boxes: expected at most 4096 boxes") }
+		for v in rules.items(b, all) {
+			let low = _inside(b, rules.at(b, v, "min"), side)?
+			let high = _inside(b, rules.at(b, v, "max"), side)?
+			for k in 0..3 {
+				if !(low[k]<high[k]) { fail("world.box: invalid bounds") }
+			}
+			for x in low { push(boxes, packet.bits(x)) }
+			for x in high { push(boxes, packet.bits(x)) }
+		}
+	}
+	if rules.has(b, j, "collision") {
+		let c = rules.at(b, j, "collision")
+		let corners = rules.at(b, c, "vertices")
+		let order = rules.at(b, c, "indices")
+		if !rules.is_list(b, corners)||rules.size(b, corners)>65536||!rules.is_list(b, order)||rules.size(b, order)%3!=0||rules.size(b, order)>98304 {
+			fail("world.collision: invalid triangle mesh size")
+		}
+		let places: [long] = []
+		for v in rules.items(b, corners) {
+			for x in _inside(b, v, side)? { push(places, packet.bits(x)) }
+		}
+		for v in rules.items(b, order) {
+			let k = int(_number(b, v, 0, len(places)/3-1, "world.collision: invalid index")?)
+			for n in 0..3 { push(walls, places[3*k+n]) }
+		}
+	}
+	if rules.has(b, j, "terrain") {
+		let t = rules.at(b, j, "terrain")
+		points = int(_whole(b, t, "world.", "resolution", 0, 2, 129)?)
+		let heights = rules.at(b, t, "heights")
+		if points<2||!rules.is_list(b, heights)||rules.size(b, heights)!=points*points { fail("world.terrain: expected resolution squared heights") }
+		let most = real.whole(b.one, 10000)
+		for v in rules.items(b, heights) {
+			if !rules.is_number(b, v) { fail("world.terrain: invalid height") }
+			let h = rules.as_real(b, v, b.one)?
+			if h<real.minus(most)||most<h { fail("world.terrain: invalid height") }
+			push(ground, packet.bits(h))
+		}
+		let along = map(range(0, points), i => packet.bits(real.ratio(b.one, long(i)*side_m, points-1)))
+		for z in 0..points-1 {
+			for x in 0..points-1 {
+				// a, c, b and a, d, c of the corners a, b, c, d around a square
+				for k in [0, 3, 1, 0, 2, 3] {
+					let px = x+k%2
+					let pz = z+k/2
+					push(walls, along[px])
+					push(walls, ground[pz*points+px])
+					push(walls, along[pz])
+				}
+			}
+		}
+	}
+	if len(boxes)/6+len(walls)/9>65535 { fail("world.collision: exceeds per-cell shape limit") }
+	return _joined([[long(points), len(boxes)/6, len(walls)/9], boxes, ground, walls])
+}
+
+// ---- forest ----
+
+const _FOREST = "world.terraweaveForest"
+
+fn _way(name: str) -> int {
+	return match name {
+		"auto" => 0
+		"merged" => 1
+		"perBranch" => 2
+		_ => -1
+	}
+}
+
+// The document is the whole paper of the world. Four yes or no, geometry, wind of the finite forest in 1/1000, the whole numbers, then how many cells it
+// has and these.
+fn forest[T: real.Real](b: rules.Book[T], world, most_cells: long) -> [long]! {
+	let top = doc.At { row: 0 }
+	let j = rules.at(b, top, "terraweaveForest")
+	if !rules.is_object(b, j) { fail(_FOREST+": expected object") }
+	let retain = rules.flag(b, j, "retainLumaCasterGeometry", rules.flag(b, top, "retainLumaCasterGeometry", false))
+	let rigid = rules.flag(b, j, "explicitRigidLod", false)
+	let cards = rules.flag(b, j, "lumaImpostorCasters", false)
+	if cards&&!retain { fail(_FOREST+".lumaImpostorCasters requires retainLumaCasterGeometry") }
+	let numbers: [long] = []
+	for s in [
+		_of("terrainSeed", 1, 0, 2147483647), _of("baseHeightCm", 0, -10000000, 10000000), _of("reliefCm", 6000, 0, 10000000),
+		_of("basePeriodCm", 6400, 1, 10000000), _of("octaves", 5, 1, 12), _of("biomeSeed", 2, 0, 2147483647),
+		_of("seaLevelCm", -2500, -10000000, 10000000), _of("scatterSeed", 3, 0, 2147483647), _of("spacingCm", 450, 1, 100000),
+		_of("densityPermille", 850, 0, 1000), _of("chunkSizeCm", 6400, 100, 100000), _of("radiusChunks", 4, 0, 8), _of("maxResidentChunks", 64, 1, 289),
+		_of("maxPendingJobs", 3, 1, 8), _of("requestsPerUpdate", 2, 1, 8), _of("publicationsPerUpdate", 2, 1, 8), _of("highRangeCm", 3000, 0, 100000000),
+		_of("mediumRangeCm", 9000, 0, 100000000), _of("lowRangeCm", 12000, 0, 100000000), _of("cullRangeCm", 24000, 0, 100000000),
+		_of("farDensityPermille", 650, 0, 1000), _of("impostorBlendWidthCm", 3000, 0, 100000000)
+	] { push(numbers, _whole(b, j, "world.", s.key, s.other, s.low, s.high)?) }
+	let side = numbers[10]
+	let way = _way(rules.text(b, j, "treeGeometry", "auto"))
+	if way<0 { fail(_FOREST+".treeGeometry: auto | merged | perBranch") }
+	if rules.has(b, j, "hierarchicalWind")&&!rules.is_truth(b, rules.at(b, j, "hierarchicalWind")) { fail(_FOREST+".hierarchicalWind: expected boolean") }
+	let sways = rules.flag(b, j, "hierarchicalWind", false)
+	let cells: [long] = []
+	var wind: long = 0
+	if rules.has(b, j, "sunVsmFinite") {
+		let f = rules.at(b, j, "sunVsmFinite")
+		let all = rules.at(b, f, "cells")
+		if !rules.is_object(b, f)||!rules.is_list(b, all)||rules.size(b, all)==0||rules.size(b, all)>most_cells||!rules.has(b, f, "maxLocalWindPermille") {
+			fail(_FOREST+".sunVsmFinite: expected cells and maxLocalWindPermille")
+		}
+		if !sways||!retain||!rigid||!cards||way==2 {
+			fail(_FOREST+".sunVsmFinite: requires merged hierarchicalWind, retained geometry, explicitRigidLod and lumaImpostorCasters")
+		}
+		wind = _whole(b, f, "world.", "maxLocalWindPermille", 0, 0, 1000)?
+		let limit = world/side+1
+		for c in rules.items(b, all) {
+			if !rules.is_list(b, c)||rules.size(b, c)!=2 { fail(_FOREST+".sunVsmFinite.cells: expected [x,z]") }
+			for v in rules.items(b, c) { push(cells, _number(b, v, -limit, limit, _FOREST+".sunVsmFinite.cells: invalid signed cell coordinate")?) }
+		}
+	}
+	let later = rules.flag(b, j, "asynchronous", true)
+	let head = [retain ? long(1) : 0, rigid ? long(1) : 0, cards ? long(1) : 0, later ? long(1) : 0, sways ? long(1) : 0, way, wind]
+	return _joined([head, numbers, [long(len(cells)/2)], cells])
+}
+
+// The document is the forest. How many kinds of trees it has; with pictures of bark and leaves also the name and the preset of each that has one.
+fn pictured[T: real.Real](b: rules.Book[T], can_read: bool, preset: fn(str) -> int) -> [long]! {
+	let j = doc.At { row: 0 }
+	let all = rules.at(b, j, "species")
+	if !rules.is_list(b, all)||rules.size(b, all)==0||rules.size(b, all)>64 { fail(_FOREST+".species: expected 1..64 entries") }
+	let out: [long] = [rules.size(b, all)]
+	if rules.text(b, j, "botanicalTextures", "")=="" { return out }
+	if !can_read { fail(_FOREST+".botanicalTextures: no content reader") }
+	for v in rules.items(b, all) {
+		if !rules.has(b, v, "preset") { continue }
+		let k = preset(rules.text(b, v, "preset", ""))
+		if k<0 { continue }
+		push(out, _whole(b, v, "world.", "id", 0, 1, 2147483647)?)
+		push(out, k)
+	}
+	return out
+}
+
+// One kind of tree: its preset or -1, seed, name, heights, then trunk, branches, leaves, shape, whorls and roundness, then how it is planted. With a
+// preset only what the paper says itself; -1: nothing.
+fn tree[T: real.Real](b: rules.Book[T], preset: fn(str) -> int, planted: bool, everywhere: long) -> [long]! {
+	let j = doc.At { row: 0 }
+	let mine = _FOREST+"."
+	if !rules.is_object(b, j) { fail(_FOREST+".species: expected object") }
+	var known = -1
+	if rules.has(b, j, "preset") {
+		known = preset(rules.text(b, j, "preset", ""))
+		if known<0 { fail(_FOREST+".species.preset: unknown botanical preset") }
+	}
+	let name = _whole(b, j, mine, "id", 0, 1, 2147483647)?
+	let low = _whole(b, j, mine, "minHeightCm", known<0 ? long(800) : -1, 100, 100000)?
+	let high = _whole(b, j, mine, "maxHeightCm", known<0 ? long(1500) : -1, 100, 100000)?
+	let more: [long] = [-1, -1, -1, -1, -1, -1]
+	if known<0 {
+		more[0] = _whole(b, j, mine, "trunkRadiusCm", 24, 1, 10000)?
+		more[1] = _whole(b, j, mine, "branches", 22, 0, 256)?
+		more[2] = _whole(b, j, mine, "leafRadiusCm", 95, 0, 100000)?
+		more[3] = match rules.text(b, j, "shape", "broadleaf") {
+			"broadleaf" => long(0)
+			"conifer" => long(1)
+			"columnar" => long(2)
+			_ => long(-1)
+		}
+		if more[3]<0 { fail(_FOREST+".species: invalid shape") }
+		more[4] = _whole(b, j, mine, "whorlSize", 0, 0, 8)?
+		if more[4]==1||more[4]!=0&&more[3]!=1 { fail(mine+"whorlSize requires conifer and 2..8") }
+		if rules.has(b, j, "roundedConiferCrown")&&!rules.is_truth(b, rules.at(b, j, "roundedConiferCrown")) { fail(mine+"roundedConiferCrown requires boolean") }
+		more[5] = rules.flag(b, j, "roundedConiferCrown", false) ? long(1) : 0
+		if more[5]==1&&more[3]!=1 { fail(mine+"roundedConiferCrown requires conifer") }
+	}
+	if name==0 { fail(_FOREST+".species.id: required") }
+	let seed = _whole(b, j, mine, "prototypeSeed", name, 0, 2147483647)?
+	let out = _joined([[long(known), seed, name, low, high], more])
+	if !planted { return out }
+	push(out, _whole(b, j, "world.", "weight", 1, 1, 100000)?)
+	push(out, _whole(b, j, "world.", "biomeMask", everywhere, 0, 127)?)
+	push(out, _whole(b, j, "world.", "maxSlopePermille", 800, 0, 100000)?)
+	return out
+}
+
+// The document is the list of areas without trees, four numbers each.
+fn clearings[T: real.Real](b: rules.Book[T], world: long) -> [long]! {
+	let j = doc.At { row: 0 }
+	if !rules.is_list(b, j)||rules.size(b, j)>4096 { fail(_FOREST+".exclusions: invalid") }
+	let out: [long] = []
+	for v in rules.items(b, j) {
+		if !rules.is_list(b, v)||rules.size(b, v)!=4 { fail(_FOREST+".exclusions: expected [minX,minZ,maxX,maxZ]") }
+		for x in rules.items(b, v) { push(out, _number(b, x, -world, world, _FOREST+".exclusions: invalid centimetre coordinate")?) }
+	}
+	return out
+}
+
+// ---- the horizon ----
+
+const _FAR = "world.terraweaveHorizon"
+
+// The document is the horizon. usual: what holds without it, seven numbers of the ground; near: where the forest ends, -1 without one; qualities: the
+// other numbers for each of the four qualities. Returned: the quality, the ground, the others, whether the ground is drawn.
+fn horizon[T: real.Real](b: rules.Book[T], usual: [long], near: long, qualities: [long]) -> [long]! {
+	let j = doc.At { row: 0 }
+	if !rules.is_object(b, j) { fail(_FAR+": expected object") }
+	let ground: [long] = []
+	let spans = [
+		_of("terrainSeed", 0, 0, 2147483647), _of("baseHeightCm", 0, -1000000, 1000000), _of("reliefCm", 0, 0, 1000000),
+		_of("basePeriodCm", 0, 1, 10000000), _of("octaves", 0, 1, 12), _of("biomeSeed", 0, 0, 2147483647), _of("seaLevelCm", 0, -1000000, 1000000)
+	]
+	for i in 0..len(spans) { push(ground, _whole(b, j, "world.", spans[i].key, usual[i], spans[i].low, spans[i].high)?) }
+	let quality = match rules.text(b, j, "quality", "balanced") {
+		"minimal" => 0
+		"mobile" => 1
+		"balanced" => 2
+		"high" => 3
+		_ => -1
+	}
+	if quality<0 { fail(_FAR+".quality: expected minimal|mobile|balanced|high") }
+	let more = [
+		_of("middleTileCm", 0, 1000, 200000), _of("middleTilesPerSide", 0, 4, 32), _of("distantTileCm", 0, 1000, 400000),
+		_of("distantTilesPerSide", 0, 4, 32), _of("closeForestEndCm", 0, 0, 10000000), _of("middleForestEndCm", 0, 0, 10000000),
+		_of("terrainBeginCm", 0, 0, 10000000), _of("terrainSkirtDepthCm", 0, 0, 5000), _of("terrainGridSnapSteps", 0, 1, 16),
+		_of("innerTerrainLipCm", 0, 0, 200), _of("maxNearClipTriangles", 0, 0, 8192), _of("maxNearWeldSlopePermille", 0, 0, 8000),
+		_of("nearSeamNormalBlendPercent", 0, 0, 100), _of("terrainResolution", 0, 8, 96), _of("atlasTilePixels", 0, 16, 64),
+		_of("canopyHeightCm", 0, 100, 10000), _of("crownDetail", 0, 1, 3), _of("orientationViews", 0, 1, 2), _of("maxCachedRegions", 0, 0, 4),
+		_of("maxCachedGpuRegions", 0, 0, 3), _of("gpuCacheBudgetMiB", 0, 8, 96), _of("regionTransitionMs", 0, 0, 1000),
+		_of("regionHysteresisCm", 0, 0, 100000), _of("nearBlendCm", 0, 0, 10000000), _of("tierBlendCm", 0, 0, 10000000)
+	]
+	let count = len(more)
+	let others: [long] = []
+	for i in 0..count {
+		let other = i==4&&near>=0 ? near : qualities[count*quality+i]
+		push(others, _whole(b, j, "world.", more[i].key, other, more[i].low, more[i].high)?)
+	}
+	return _joined([[long(quality)], ground, others, [rules.flag(b, j, "distantTerrain", true) ? long(1) : 0]])
+}
+
+fn _look(name: str) -> int {
+	return match name {
+		"battery-saver" => 0
+		"mobile" => 1
+		"balanced" => 2
+		"desktop" => 3
+		_ => -1
+	}
+}
+
+// How it is shown: casters for LUMA, the look or -1; then nothing, or whether the look may change, its least, most and first, and six numbers.
+fn shown[T: real.Real](b: rules.Book[T], usual: [long]) -> [long]! {
+	let j = doc.At { row: 0 }
+	let name = rules.text(b, j, "presentationQuality", "")
+	let look = _look(name)
+	if name!=""&&look<0 { fail(_FAR+".presentationQuality: expected battery-saver|mobile|balanced|desktop") }
+	let out: [long] = [rules.flag(b, j, "lumaForestCasters", false) ? long(1) : 0, look]
+	if !rules.has(b, j, "adaptiveQuality") { return out }
+	let a = rules.at(b, j, "adaptiveQuality")
+	if !rules.is_object(b, a) { fail(_FAR+".adaptiveQuality: expected object") }
+	push(out, rules.flag(b, a, "enabled", false) ? long(1) : 0)
+	for level in [
+		rules.text(b, a, "minimum", look==0 ? "battery-saver" : "mobile"), rules.text(b, a, "maximum", "desktop"),
+		rules.text(b, a, "initial", name=="" ? "balanced" : name)
+	] {
+		if _look(level)<0 { fail(_FAR+".adaptiveQuality: invalid quality level") }
+		push(out, _look(level))
+	}
+	let spans = [
+		_of("targetFrameUs", 0, 4000, 100000), _of("downgradePercent", 0, 101, 200), _of("upgradePercent", 0, 25, 99), _of("downgradeFrames", 0, 2, 600),
+		_of("upgradeFrames", 0, 2, 3600), _of("cooldownFrames", 0, 0, 36000)
+	]
+	for i in 0..len(spans) { push(out, _whole(b, a, "world.", spans[i].key, usual[i], spans[i].low, spans[i].high)?) }
+	return out
+}
+
+// The number of the content that pictures of the horizon were made for; -1: there are no such pictures.
+fn stored[T: real.Real](b: rules.Book[T], can_read: bool) -> long! {
+	let j = doc.At { row: 0 }
+	let folder = rules.text(b, j, "archivePrefix", "")
+	if folder=="" { return -1 }
+	if !can_read||!safe_path(folder) { fail(_FAR+".archivePrefix: invalid asset folder") }
+	return _whole(b, j, "world.", "archiveContentHash", 0, 0, 2147483647)?
+}
+
+test "paths" {
+	assert safe_path("a/b.json")&&safe_path("a.b.c")&&!safe_path("")&&!safe_path("/a")&&!safe_path("a/../b")&&!safe_path("c:x")&&!safe_path("a\\b")
+}
