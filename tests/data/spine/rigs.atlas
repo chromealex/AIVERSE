@@ -1,0 +1,14 @@
+p.png
+size: 64, 64
+pma: true
+filter: Linear,Linear
+r0
+bounds: 0,0,16,8
+r1
+bounds: 20,4,8,16
+offsets: 1,2,10,20
+rotate: 90
+q.png
+size: 128, 64
+r2
+bounds: 5,6,30,20

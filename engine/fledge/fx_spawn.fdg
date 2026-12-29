@@ -328,96 +328,97 @@ fn _start_trail(w: fw.World, i, e: int, life, scale: f32) {
 	w.trails[a+fw.T_STAY] = w.emitters[e].trail_by_size ? stay*max(0.05, w.p[i].size/scale) : stay
 }
 
-// One particle at a place.
+// One particle at a place. Its row is written once, when all its numbers are known: a write of one field asks for the place each time.
 fn _bear(w: fw.World, b: _Birth, place: vectors.Vec) {
 	if !_room(w, b) { return }
 	let e = b.e
-	let scale = w.plays[b.slot].scale
-	let time = _share(w, e, w.plays[b.slot].time-w.counts[b.slot*fw.COUNTS+fw.DELAY+b.emitter])
-	let axis = vectors.unit(_placed(w, b, w.emitters[e].direction))
+	let emitters = w.emitters
+	let plays = w.plays
+	let slot = b.slot
+	let scale = plays[slot].scale
+	let time = _share(w, e, plays[slot].time-w.counts[slot*fw.COUNTS+fw.DELAY+b.emitter])
+	let axis = vectors.unit(_placed(w, b, emitters[e].direction))
 	let spot = _form(w, b, axis)
 	var off = spot.off
-	if w.emitters[e].random_position>0.0 {
-		let far = w.emitters[e].random_position*fw.unit(w)
+	if emitters[e].random_position>0.0 {
+		let far = emitters[e].random_position*fw.unit(w)
 		off = off+fw.direction(w)*far
 	}
-	if _any(w.emitters[e].offset) { off = off+fw.outward(w, b.slot, w.emitters[e].offset) }
+	if _any(emitters[e].offset) { off = off+fw.outward(w, slot, emitters[e].offset) }
 	var d = _direction(w, b, spot, axis)
-	if spot.rim_part>=0.0&&w.emitters[e].length>0.0&&w.emitters[e].emit_from!=_EDGE { off = off+d*(w.emitters[e].length*fw.unit(w)) }
+	if spot.rim_part>=0.0&&emitters[e].length>0.0&&emitters[e].emit_from!=_EDGE { off = off+d*(emitters[e].length*fw.unit(w)) }
 	d = _bent(w, e, d, spot.off)
 
-	let i = w.s[fw.S_PARTICLES]
-	fw.clear(w, i)
-	w.p[i].place = place+off*scale
-	var speed = d*(fw.value(w, e, w.emitters[e].speed, time)*scale)
-	var life = max(0.01, fw.value(w, e, w.emitters[e].life, time))*w.plays[b.slot].life_times
-	if w.emitters[e].life_by_speed&&w.emitters[e].life_curve.keys>0 {
-		let low = w.emitters[e].life_speed.low
-		let high = w.emitters[e].life_speed.high
-		let now = fw.long_of(w.plays[b.slot].speed)/scale
-		life *= fw.at(w, e, w.emitters[e].life_curve, high>low ? min(max((now-low)/(high-low), 0.0), 1.0) : 0.0, 1.0)
+	var speed = d*(fw.value(w, e, emitters[e].speed, time)*scale)
+	let shown_speed = speed
+	var life = max(0.01, fw.value(w, e, emitters[e].life, time))*plays[slot].life_times
+	if emitters[e].life_by_speed&&emitters[e].life_curve.keys>0 {
+		let low = emitters[e].life_speed.low
+		let high = emitters[e].life_speed.high
+		let now = fw.long_of(plays[slot].speed)/scale
+		life *= fw.at(w, e, emitters[e].life_curve, high>low ? min(max((now-low)/(high-low), 0.0), 1.0) : 0.0, 1.0)
 	}
-	w.p[i].per_life = 1.0/max(0.01, life)
-	let size_times = w.plays[b.slot].size_times
-	w.p[i].size = fw.value(w, e, w.emitters[e].size, time)*scale*size_times
-	w.p[i].rotation = fw.value(w, e, w.emitters[e].rotation, time)*fw.DEGREE+w.plays[b.slot].rotation_more
-	w.p[i].spin = tb.curved(w.emitters[e].spin) ? 0.0 : fw.between(w, w.emitters[e].spin)*fw.DEGREE
-	w.p[i].scale = scale
-	w.p[i].shown_speed = speed
-	w.p[i].start_direction = d
-	w.q[i].owner = fw.handle_of(w, b.slot)
-	w.q[i].effect = b.effect
-	w.q[i].emitter = b.emitter
-	w.q[i].batch = w.emitters[e].batch
+	let size_times = plays[slot].size_times
+	let size = fw.value(w, e, emitters[e].size, time)*scale*size_times
+	var rotation = fw.value(w, e, emitters[e].rotation, time)*fw.DEGREE+plays[slot].rotation_more
+	var spin: f32 = tb.curved(emitters[e].spin) ? 0.0 : fw.between(w, emitters[e].spin)*fw.DEGREE
 	// What an emitter does not use takes no number of chance.
-	let tint = w.plays[b.slot].tint
-	w.p[i].tint = w.emitters[e].start_colours>0 ? fw.times(tint, _colour(w, e, time)) : tint
-	if w.emitters[e].size_3d {
-		let wide = max(0.0001, w.p[i].size/(scale*size_times))
-		w.p[i].aspect = fw.value(w, e, w.emitters[e].size_y, time)/wide
-		w.p[i].depth = fw.value(w, e, w.emitters[e].size_z, time)/wide
-	} else if _varies(w.emitters[e].aspect) {
-		w.p[i].aspect = fw.value(w, e, w.emitters[e].aspect, time)
+	var tint = plays[slot].tint
+	if emitters[e].start_colours>0 { tint = fw.times(tint, _colour(w, e, time)) }
+	var aspect: f32 = 1.0
+	var depth: f32 = 1.0
+	if emitters[e].size_3d {
+		let wide = max(0.0001, size/(scale*size_times))
+		aspect = fw.value(w, e, emitters[e].size_y, time)/wide
+		depth = fw.value(w, e, emitters[e].size_z, time)/wide
+	} else if _varies(emitters[e].aspect) {
+		aspect = fw.value(w, e, emitters[e].aspect, time)
 	}
-	if w.emitters[e].start_frame.high>0.0||tb.curved(w.emitters[e].start_frame) { w.q[i].frame = int(min(max(fw.value(w, e, w.emitters[e].start_frame, time), 0.0), 255.0)) }
-	if _any(w.emitters[e].velocity) { w.p[i].own_speed = fw.outward(w, b.slot, w.emitters[e].velocity)*scale }
-	if w.emitters[e].rotation_3d {
-		w.p[i].rotation_x = fw.value(w, e, w.emitters[e].rotation_x, time)*fw.DEGREE
-		w.p[i].rotation_y = fw.value(w, e, w.emitters[e].rotation_y, time)*fw.DEGREE
+	var frame = 0
+	if emitters[e].start_frame.high>0.0||tb.curved(emitters[e].start_frame) { frame = int(min(max(fw.value(w, e, emitters[e].start_frame, time), 0.0), 255.0)) }
+	var own_speed = _nowhere()
+	if _any(emitters[e].velocity) { own_speed = fw.outward(w, slot, emitters[e].velocity)*scale }
+	var rotation_x: f32 = 0.0
+	var rotation_y: f32 = 0.0
+	if emitters[e].rotation_3d {
+		rotation_x = fw.value(w, e, emitters[e].rotation_x, time)*fw.DEGREE
+		rotation_y = fw.value(w, e, emitters[e].rotation_y, time)*fw.DEGREE
 	}
-	if !tb.constant(w.emitters[e].gravity_scale)||w.emitters[e].gravity_scale.low!=1.0 { w.p[i].gravity = fw.value(w, e, w.emitters[e].gravity_scale, time) }
-	if w.emitters[e].inherit&&!w.emitters[e].inherit_current { speed = speed+w.plays[b.slot].speed*fw.value(w, e, w.emitters[e].inherited, 0.0) }
-	w.p[i].speed = speed
+	var gravity: f32 = 1.0
+	if !tb.constant(emitters[e].gravity_scale)||emitters[e].gravity_scale.low!=1.0 { gravity = fw.value(w, e, emitters[e].gravity_scale, time) }
+	if emitters[e].inherit&&!emitters[e].inherit_current { speed = speed+plays[slot].speed*fw.value(w, e, emitters[e].inherited, 0.0) }
 	var flags = 0
-	if w.emitters[e].flip_x>0.0&&fw.unit(w)<w.emitters[e].flip_x { flags += fw.FLIP_U }
-	if w.emitters[e].flip_y>0.0&&fw.unit(w)<w.emitters[e].flip_y { flags += fw.FLIP_V }
-	let row = w.emitters[e].row
-	let rows = w.emitters[e].rows
-	if row==-2 {
-		w.q[i].row = min(rows-1, int(fw.unit(w)*f32(rows)))
-	} else if row>=0 {
-		w.q[i].row = min(row, rows-1)
-	}
-	let meshes = w.emitters[e].meshes
-	if meshes>1 { w.q[i].mesh = min(meshes-1, int(fw.unit(w)*f32(meshes))) }
-	if w.emitters[e].flip_rotation>0.0&&fw.unit(w)<w.emitters[e].flip_rotation {
-		w.p[i].rotation = -w.p[i].rotation
-		w.p[i].spin = -w.p[i].spin
+	if emitters[e].flip_x>0.0&&fw.unit(w)<emitters[e].flip_x { flags += fw.FLIP_U }
+	if emitters[e].flip_y>0.0&&fw.unit(w)<emitters[e].flip_y { flags += fw.FLIP_V }
+	var row = emitters[e].row
+	let rows = emitters[e].rows
+	if row==-2 { row = min(rows-1, int(fw.unit(w)*f32(rows))) } else { row = row>=0 ? min(row, rows-1) : 0 }
+	let meshes = emitters[e].meshes
+	let mesh = meshes>1 ? min(meshes-1, int(fw.unit(w)*f32(meshes))) : 0
+	if emitters[e].flip_rotation>0.0&&fw.unit(w)<emitters[e].flip_rotation {
+		rotation = -rotation
+		spin = -spin
 		flags += fw.TURNS_BACK
 	}
-	if w.emitters[e].align&&meshes==0 { flags += fw.ALIGNED }
-	w.q[i].flags = flags
-	w.s[fw.S_LAST_UID] = unchecked(w.s[fw.S_LAST_UID]+1)
-	if w.s[fw.S_LAST_UID]==0 { w.s[fw.S_LAST_UID] = 1 }
-	w.q[i].uid = w.s[fw.S_LAST_UID]
-	w.p[i].params = w.plays[b.slot].params
-	w.q[i].level = w.states[b.slot].level
+	if emitters[e].align&&meshes==0 { flags += fw.ALIGNED }
+
+	let s = w.s
+	let i = s[fw.S_PARTICLES]
+	var uid = unchecked(s[fw.S_LAST_UID]+1)
+	if uid==0 { uid = 1 }
+	s[fw.S_LAST_UID] = uid
+	w.p[i] = fw.Particle {
+		age: 0.0, life_share: 0.0, step: 0.0, uid_number: 0.0, place: place+off*scale, speed, size, rotation, tint
+		attributes: fw.Eight { a: 0.0, b: 0.0, c: 0.0, d: 0.0, e: 0.0, f: 0.0, g: 0.0, h: 0.0 }, params: plays[slot].params, birth_number: 0.0
+		per_life: 1.0/max(0.01, life), spin, scale, own_speed, aspect, shown_speed, start_direction: d, depth, rotation_x, rotation_y, gravity, noise_size: 1.0
+	}
+	w.q[i] = fw.Words { uid, owner: fw.handle_of(w, slot), effect: b.effect, emitter: b.emitter, batch: emitters[e].batch, trail: -1, frame, level: w.states[slot].level, mesh, row, flags }
 	fw.run(w, i, e, fw.AT_BIRTH, 0.0)
 	_start_trail(w, i, e, life, scale)
-	w.counts[b.slot*fw.COUNTS+fw.ALIVE+b.emitter] += 1.0
-	w.states[b.slot].live += 1
-	if w.emitters[e].modules { fw.note(w, i, e, fw.BIRTH, w.p[i].place) }
-	w.s[fw.S_PARTICLES] += 1
+	w.counts[slot*fw.COUNTS+fw.ALIVE+b.emitter] += 1.0
+	w.states[slot].live += 1
+	if emitters[e].modules { fw.note(w, i, e, fw.BIRTH, w.p[i].place) }
+	s[fw.S_PARTICLES] += 1
 }
 
 fn _burst(w: fw.World, b: _Birth, count: int) {

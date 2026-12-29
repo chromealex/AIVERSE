@@ -7027,7 +7027,7 @@ endif()
 # animation state, draw lists: tests and tools link it); the RHI renderer and the client's UI views
 # (apps/client/ClientSpine.cpp, <img src="#spine:NAME"/>) go into every target that hosts GameClient.
 # ---------------------------------------------------------------------------
-add_library(nemi_spine STATIC engine/spine/SpineData.cpp engine/spine/SpineSkeleton.cpp)
+add_library(nemi_spine STATIC engine/spine/SpineSkeleton.cpp)
 target_include_directories(nemi_spine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(nemi_spine PUBLIC nemi_engine)
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)

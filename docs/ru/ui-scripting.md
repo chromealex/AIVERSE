@@ -23,11 +23,28 @@
   - `params` содержит параметры вызова `ui.open(name, params)`, а `screen` — текущий экран.
   - `shop` содержит строки из `shop.list()` с полями `id, kind (item|product|rewarded), name, description, icon, priceText, owned, affordable, ready`.
   - В `game` доступны `{name, maps, language, touch}`. Для безопасной области используйте `safe` и `safeStyle`. Задайте `data-attr-style="safeStyle"` у `.screen`, чтобы учесть вырез экрана, индикатор возврата домой и рекламный баннер.
+  - В `menu` лежит то, что показывают готовые экраны (ниже).
   - Можно добавить любой ключ через `ui.set(key, value)`. Таблица `state` предназначена для произвольных данных.
-  - Обработчик `data-event-click="call('shop.buy', it.id)"` вызывает глобальную функцию по имени с точками. Также доступны `open('shop')` и `back()`.
+  - Обработчик `data-event-click="call('shop.buy', it.id)"` вызывает глобальную функцию Lua игры по имени с точками, а если её нет, действие меню (ниже). Также доступны `open('shop')` и `back()`. Аргументы — это значения, `ev.value` содержит введённый игроком текст.
 - Статические тексты задаются ключами вроде `@meta.play`. Движок предоставляет `meta.*`, `currency.*`, `price.*`, `shop.*`, а игра дополняет их своими ключами. При смене языка экраны перезагружаются.
 - В `screens.rcss` экран `.screen` состоит из `.screen-header` (`.screen-title`, `button.back`), `.screen-body` и `.screen-footer`. Готовые классы включают `.currencies .currency`, `.tabs`, `.cards .card` (`.card-title .card-text .card-icon`), `.list .list-row(.locked)`, `.stats .stat` (`.stat-value .stat-label`), `.progress-bar > .progress-fill`, `.badge`, `.avatar`, `button.primary / .secondary / .big`, `.popup-bg > .popup.panel`, `.row .grow .center .muted .spacer`.
   Оформление можно переопределить в `ui/skin.rcss`. RmlUi поддерживает flexbox и `@media (orientation: portrait)`. Свойства box-shadow, фильтры и `linear-gradient` недоступны. Для вертикального градиента используйте `decorator: vertical-gradient(#a #b)`.
+
+### Готовые экраны без скриптов
+
+Шаблонам Lua не нужен. Атрибут `<body menu="...">` говорит, какой это экран, и при открытии меню заполняют `menu` в модели данных.
+
+| `menu=` | Что получает документ |
+|---|---|
+| `shop` | `menu.tab` со значением `item`, `product` или `rewarded` |
+| `levels` | `menu.levels` с `{index, title, stars, locked}` для каждой карты. Карта открывается после победы на предыдущей. Лучший результат хранится в `profile.stars` |
+| `profile` | `menu.level` с `{initial, need, fill}`: первая буква имени, опыт до следующего уровня и стиль полосы |
+| `settings` | `menu.languages` с `{id, name}` |
+| `result` | Матч учитывается в `profile.stats`, награда выдаётся один раз, уровень растёт. В `menu.reward` лежит выданное |
+
+Действия для `call(...)`: `ui.open`, `replace`, `reset`, `popup`, `home`, `back`, `closePopup`; `shop.tab(kind)`, `shop.press(id, kind)`, `shop.buy(id)`, `buyReal`, `watch`, `restore`; `levels.play(index)`, `game.start(map)`, `game.setLanguage(id)`, `game.howto(true)`, `game.notice(text)`; `profile.rename(name)`, `profile.reset`, `settings.reset` (спрашивает в окне `dialog`), `dialog.close('ok' | 'cancel')`. Функция Lua игры с тем же именем важнее. В `ok` и `cancel` окна передайте функцию Lua или имя действия.
+
+Награды задаются в `ui/screens.json`, обычные значения такие: `"result": {"win": {"gold": 100, "xp": 50}, "loss": {"gold": 20, "xp": 15}, "levelXp": 100, "stars": [300, 600]}`. В `stars` указаны секунды для трёх и двух звёзд, следующий уровень требует `level * levelXp` опыта. Экраны из прежних шаблонов продолжают работать со своими скриптами.
 
 ## API Lua
 
