@@ -1,0 +1,3 @@
+use page_store
+@export(ar_pack) fn ar_pack(root: str, a, sizes, limits: [long], image: fn(int) -> ptr) -> str { return page_store.pack(root, a, sizes, limits, image) }
+@export(ar_load) fn ar_load(dir: str, a, limits: [long]) -> str { return page_store.load(dir, a, limits) }

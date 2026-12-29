@@ -1,0 +1,241 @@
+use gi_bounce
+use gi_card
+use gi_frames
+use gi_lattice
+use gi_probes
+use gi_queue
+use gi_tree
+use gi_world
+use gpu
+use lit_scene
+
+struct Dice { x: long }
+fn next(d: Dice) -> long {
+	d.x = (d.x*1103515245+12345)&0x7FFFFFFF
+	return d.x>>4
+}
+fn some(d: Dice, n: long) -> int = int(next(d)%n)
+fn number(d: Dice, span: int) -> f32 = f32(some(d, 2*span*1000+1)-span*1000)*f32(0.001)
+fn point(d: Dice, span: int) -> vec3 {
+	let x = number(d, span)
+	let y = number(d, span)
+	let z = number(d, span)
+	return vec3(x, y, z)
+}
+fn put(h: [long], n: long) { h[0] = (h[0]*1000003+(n&0xFFFFFFFFFF))&0xFFFFFFFFFFF }
+fn putf(h: [long], x: f32) { put(h, x==0.0 ? 0 : gpu.bits(x)) }
+fn putb(h: [long], x: bool) { put(h, x ? 1 : 0) }
+fn puts(h: [long], s: str) { for i in 0..len(s) { put(h, s[i]) } }
+
+fn change(d: Dice, s: gi_world.Scene, big: int) -> bool {
+	var id: long = some(d, 14)
+	if some(d, 6)==0 { id = -1-id }
+	let kind = some(d, 12)
+	if kind==0 { return gi_world.take_away(s, id) }
+	let count = kind==1 ? big : some(d, 24)
+	let middle = point(d, 24)
+	let size = 1+some(d, 6)
+	let tris: [lit_scene.LitTri] = []
+	let bad = some(d, 25)
+	for _ in 0..count {
+		let a = middle+point(d, size)
+		let b = middle+point(d, size)
+		let c = middle+point(d, size)
+		push(tris, lit_scene.LitTri { a, b, c, surface: some(d, 3) })
+	}
+	let colors: [vec3] = []
+	if bad!=3 { for _ in 0..3 { colors2(colors, point(d, 1), bad==1) } }
+	if bad==2&&count>0 { tris[0].surface = 3 }
+	return gi_world.change(s, id, tris, colors)
+}
+fn colors2(to: [vec3], p: vec3, bad: bool) { push(to, bad ? vec3(abs(p.x), -1.0, abs(p.z)) : vec3(abs(p.x), abs(p.y), abs(p.z))) }
+
+fn lamps(d: Dice) -> [gi_bounce.GiLamp] {
+	let out: [gi_bounce.GiLamp] = []
+	let n = some(d, 5)
+	for i in 0..n {
+		let key: long = 9-i*2+some(d, 3)
+		let place = point(d, 12)
+		let color = point(d, 1)
+		let far = some(d, 30)==0
+		let radius = far ? f32(90.0) : f32(1+some(d, 9))
+		let spot = some(d, 2)==0
+		push(out, gi_bounce.GiLamp { key, place, color: vec3(abs(color.x), abs(color.y), abs(color.z)), way: vec3(0.0, -1.0, 0.0), radius, power: f32(some(d, 8)), inner: spot ? 0.9 : -2.0, outer: spot ? 0.5 : -2.0 })
+	}
+	return out
+}
+fn sky(d: Dice) -> gi_bounce.GiSky {
+	let a = f32(some(d, 4))
+	let b = f32(some(d, 4))-f32(some(d, 9)==0 ? 5 : 0)
+	return gi_bounce.GiSky { sun_way: vec3(0.6, 0.8, 0.0), sun_color: vec3(1.0, 0.9, 0.8), sky_color: vec3(0.3, 0.5, 1.0), sun: a, sky: b }
+}
+
+@export(gi_trial_card) fn gi_trial_card(door: ptr, kernel: ptr, seed: int, tick: fn(int), h: [long]) {
+	let d = Dice { x: long(seed) }
+	let g = gpu.Gpu { door }
+	let f = gi_frames.new_frames()
+	for life in 0..2 {
+		let s = gi_world.new_scene()
+		let x = 2+some(d, 5)
+		let y = 1+some(d, 4)
+		let z = 2+some(d, 5)
+		let origin = point(d, 8)
+		let cascades = 1+some(d, 3)
+		let scroll = some(d, 2)==0
+		let spacing = f32(1+some(d, 3))
+		let reach = f32(3+some(d, 9))
+		let rays = 8+8*some(d, 3)
+		let setup = gi_probes.Setup { volume: gi_card.GiVolume { origin, spacing, reach, x, y, z }, rays, budget: gi_queue.Budget { target: 1.0, cost: 0.0, most: 4 }, cascades, scroll }
+		putb(h, gi_frames.open(f, g, kernel, setup, f32(some(d, 3)*8)))
+		var eye = vec3(0.0)
+		for step in 0..220 {
+			let what = some(d, 20)
+			if what<2 { putb(h, change(d, s, 2900)) }
+			if what>=2&&what<4 {
+				let p = gi_world.publish_to(s, f)
+				putb(h, p.ok)
+				putb(h, p.full)
+				put(h, p.revision)
+				put(h, p.chunks)
+				put(h, p.regions)
+			}
+			if what==4 { putb(h, gi_frames.publish_lamps(f, lamps(d))) }
+			if what==5 { putb(h, gi_frames.publish_sky(f, sky(d))) }
+			if what==6 { eye = point(d, 14) }
+			if what>=7&&what<13 { putb(h, gi_frames.update_frame(f, eye, some(d, 40), none)) }
+			if what==12 {
+				for _ in 0..30 {
+					putb(h, gi_frames.update_frame(f, eye, 32, step%2==0 ? gi_queue.Attention { floor: 0.0, sources: [], ask: p => p.x*f32(0.5) } : none))
+					put(h, gi_frames.picture(f))
+					tick(some(d, 3))
+				}
+			}
+			if what==13 {
+				if some(d, 40)==0 { tick(-1) }
+				let t = gi_world.world(copy(s.builder.chunks))
+				for _ in 0..3 {
+					let from = point(d, 30)
+					let way = point(d, 1)
+					let a = gi_world.Asked { nodes: 0, chunks: 0 }
+					let r = gi_world.seen_asking(t, from, way, 50.0, a)
+					putf(h, r.distance)
+					putf(h, r.normal.x)
+					putf(h, r.normal.y)
+					putf(h, r.color.z)
+					put(h, a.nodes)
+					put(h, a.chunks)
+				}
+			}
+			if what==14 { put(h, gi_frames.picture(f)) }
+			if what>14 { tick(some(d, 4)) }
+
+			put(h, gi_frames.waiting(f))
+			putb(h, gi_frames.can_show(f))
+			putb(h, gi_frames.source_busy(f))
+			putb(h, gi_frames.is_busy(f))
+			put(h, f.scrolls)
+			put(h, f.recycled)
+			put(h, f.replans)
+			put(h, f.residency.near_chunks)
+			put(h, f.residency.near_tris)
+			put(h, f.pages.reused*1000+f.pages.relocated*100+f.pages.added*10+f.pages.removed)
+			put(h, f.pages.physical_tris*10+f.pages.free_nodes)
+			putb(h, f.pages.compacted)
+			put(h, f.card.sent.bytes*10+f.card.sent.parts)
+			h[1] += gi_frames.can_show(f) ? 1 : 0
+			h[2] += f.scrolls
+			h[3] += f.pages.compacted ? 1 : 0
+			h[4] += f.revision
+		}
+		tick(0)
+		putb(h, gi_frames.close(f))
+	}
+}
+
+@export(gi_trial_cpu) fn gi_trial_cpu(door: ptr, seed: int, tick: fn(int), h: [long]) {
+	let d = Dice { x: long(seed) }
+	let g = gpu.Gpu { door }
+	let f = gi_probes.new_bridge()
+	for life in 0..2 {
+		let s = gi_world.new_scene()
+		let x = 2+some(d, 5)
+		let y = 1+some(d, 4)
+		let z = 2+some(d, 5)
+		let origin = point(d, 8)
+		let spacing = f32(1+some(d, 3))
+		let reach = f32(3+some(d, 9))
+		let rays = 8+8*some(d, 3)
+		let setup = gi_probes.Setup { volume: gi_card.GiVolume { origin, spacing, reach, x, y, z }, rays, budget: gi_queue.Budget { target: 1000.0, cost: 0.0, most: 16 }, cascades: 1, scroll: false }
+		putb(h, gi_probes.open(f, g, setup))
+		var eye = vec3(0.0)
+		for step in 0..160 {
+			let what = some(d, 20)
+			if what<3 { putb(h, change(d, s, 60)) }
+			if what>=3&&what<5 {
+				let p = gi_world.publish_to(s, f)
+				putb(h, p.ok)
+				putb(h, p.full)
+				put(h, p.regions)
+			}
+			if what==5 { putb(h, gi_probes.publish_lamps(f, lamps(d))) }
+			if what==6 { putb(h, gi_probes.publish_sky(f, sky(d))) }
+			if what==7 { eye = point(d, 14) }
+			if what==8 { putb(h, gi_probes.flush_all(f)) }
+			if what>8&&what<17 {
+				let r = gi_probes.update_frame(f, eye, none)
+				put(h, r.pending)
+				put(h, r.traced)
+				put(h, r.published)
+				put(h, r.uploaded)
+				putb(h, r.shown)
+			}
+			if what==17 { put(h, gi_probes.picture(f)) }
+			if what>17 { tick(some(d, 4)) }
+			putb(h, gi_probes.is_ready(f))
+			for i in 0..len(f.probes.rows) { putf(h, f.probes.rows[i].x) }
+			h[1] += gi_probes.picture(f)!=0 ? 1 : 0
+			h[4] += f.revision
+		}
+		tick(0)
+		putb(h, gi_probes.close(f))
+	}
+}
+
+@export(gi_trial_pages) fn gi_trial_pages(seed: int, h: [long]) {
+	let d = Dice { x: long(seed) }
+	let p = gi_world.new_paged()
+	var tris: [gi_tree.GiTri] = []
+	for step in 0..12 {
+		let n = 1+some(d, 9000)
+		if some(d, 3)==0||step==0 {
+			tris = []
+			for i in 0..n {
+				let a = point(d, 40)
+				let b = point(d, 40)
+				let c = point(d, 40)
+				push(tris, gi_tree.GiTri { a: vec4(a.x, a.y, a.z, 0.0), b: vec4(b.x, b.y, b.z, 0.0), c: vec4(c.x, c.y, c.z, 0.0), color: vec4(0.5, 0.25, f32(i%3), 0.0) })
+			}
+		} else {
+			for _ in 0..3 { tris[some(d, len(tris))].a.x = number(d, 30) }
+		}
+		if some(d, 9)==0 { tris[0].color.x = -1.0 }
+		let yes = some(d, 4)!=0
+		putb(h, gi_world.publish_pages(p, tris, q => see(h, q, yes)))
+		tris[0].color.x = 0.5
+		let s = p.stats
+		put(h, s.reused*1000+s.rewritten*100+s.relocated*10+s.added)
+		put(h, s.removed*100000+s.free_tris)
+		put(h, s.top_nodes*100000+s.physical_nodes)
+		put(h, len(p.before))
+	}
+}
+fn see(h: [long], p: gi_world.Packet, yes: bool) -> bool {
+	for t in p.tris { putf(h, t.a.x) }
+	for t in p.tris { putf(h, t.color.z) }
+	for n in p.nodes {
+		putf(h, n.low.x)
+		put(h, long(n.left)*1000000+n.first)
+		put(h, long(n.right)*100+n.count)
+	}
+	return yes
+}

@@ -1,0 +1,160 @@
+use drawn_model
+use model_draft
+use tree_curves
+use tree_life
+use trees
+use tree_model
+use whole_model
+use whole_trees
+use whole_tree_cards
+
+fn _say3(say: fn(f32), v: vec3) {
+	say(v.x)
+	say(v.y)
+	say(v.z)
+}
+
+fn _part(p: drawn_model.Part, say: fn(f32), whole: fn(int)) {
+	for x in [p.first, p.count, p.first_vertex, p.vertices] { whole(int(x)) }
+	whole(p.material)
+	whole(p.has_page ? 1 : 0)
+	whole(p.in_shadow_batch ? 1 : 0)
+	_say3(say, p.low)
+	_say3(say, p.high)
+}
+
+fn _look(l: drawn_model.Look, say: fn(f32), whole: fn(int)) {
+	for x in [l.colour.x, l.colour.y, l.colour.z, l.colour.w, l.rough, l.metal, l.cutoff, l.uv_at.x, l.uv_at.y, l.uv_size.x, l.uv_size.y, l.through, l.block.strength, l.block.colour.x, l.block.colour.y, l.block.colour.z, l.block.wrap, l.block.thickness] { say(x) }
+	for x in [l.picture, l.normals, l.metal_picture, l.occlusion_picture, l.glow_picture] { whole(x) }
+	for x in [l.both_sides, l.casts, l.takes_shadow, l.vertex_colours, l.alpha==model_draft.Alpha.Mask, l.alpha==model_draft.Alpha.Opaque] { whole(x ? 1 : 0) }
+}
+
+fn _give(w: whole_model.Whole, say: fn(f32), whole: fn(int), text: fn(str)) {
+	text(w.drawn.path)
+	for x in [w.drawn.own_shadow_detail, w.wishes.simpler, w.wishes.shared, w.wishes.merge] { whole(x ? 1 : 0) }
+	whole(len(w.vertices))
+	for v in w.vertices {
+		for x in [v.x, v.y, v.z, v.nx, v.ny, v.nz, v.u, v.v, v.tx, v.ty, v.tz, v.tw] { say(x) }
+		whole(v.colour)
+		whole(v.joints)
+		whole(v.weights)
+	}
+	whole(len(w.indices))
+	for i in w.indices { whole(i) }
+	for k in 0..len(w.drawn.meshes) {
+		let m = w.drawn.meshes[k]
+		text(w.shapes[k].name)
+		whole(m.bends ? 1 : 0)
+		_say3(say, m.low)
+		_say3(say, m.high)
+		_part(m.shadow, say, whole)
+		for p in m.parts { _part(p, say, whole) }
+		for b in m.batches {
+			_part(b.part, say, whole)
+			for i in b.parts { whole(i) }
+		}
+		for s in m.simpler {
+			whole(s.mesh)
+			say(s.pixels)
+		}
+	}
+	for i in w.drawn.order { whole(i) }
+	for i in 0..len(w.joints) {
+		text(w.joints[i].name)
+		whole(w.joints[i].parent)
+		whole(w.drawn.nodes[i].mesh)
+		for c in 0..4 {
+			_say3(say, w.drawn.rest[i][c].xyz)
+			say(w.drawn.rest[i][c].w)
+		}
+	}
+	_say3(say, w.drawn.low)
+	_say3(say, w.drawn.high)
+	for i in 0..len(w.look_names) {
+		text(w.look_names[i])
+		_look(w.drawn.looks[i], say, whole)
+	}
+	for i in w.images {
+		text(i.name)
+		whole(i.wide)
+		whole(i.tall)
+		whole(i.repeats ? 1 : 0)
+		whole(i.keeps_cover ? 1 : 0)
+		whole(i.keeps_alpha ? 1 : 0)
+		var sum: long = 0
+		for p in i.pixels { sum = (sum*31+long(p))%1000000007 }
+		whole(int(sum))
+	}
+}
+
+fn _made(f: [f64], at: int, p: whole_trees.Profile, seed: u64, look: tree_curves.Look, kind: int) -> whole_trees.Made! {
+	let fine = whole_trees.Fine { sprig: int(f[at]), middle: f32(f[at+1]), far: f32(f[at+2]), finest: int(f[at+3]), small_bark: f[at+4]!=0.0 }
+	return match kind {
+		1 => whole_trees.by_recipe(1, p, seed, look)?
+		2 => whole_trees.by_branches(1, p, seed, look, fine.middle, fine.far)?
+		3 => whole_trees.as_one(1, p, seed, look, fine.middle, fine.far)?
+		4 => whole_trees.grown(1, whole_trees.paints(), p, seed, fine)?
+		_ => whole_trees.bare(1, whole_trees.paints(), p, seed, fine)?
+	}
+}
+
+fn _run(f: [f64], op: int, say: fn(f32), whole: fn(int), text: fn(str)) -> ! {
+	let p = whole_trees.Profile { kind: long(f[0]), recipe: trees.recipe_of(map(range(0, 18), i => int(f[1+i]))), grown: int(f[19]), crown: int(f[20]) }
+	let seed = u64(long(f[21]))
+	let look = tree_curves.Look { sides: int(f[22]), planes: int(f[23]), rings: int(f[24]), curve_rings: int(f[25]), sprays: int(f[26]), cover: int(f[27]), bent: int(f[28]), dead: int(f[29]), droop: f32(f[30]),
+		two_sided: f[31]!=0.0, needles: f[32]!=0.0, compact: f[33]!=0.0, broad: f[34]!=0.0, flare: f[35]!=0.0, leader: f[36]!=0.0, roots: f[37]!=0.0, curved: f[38]!=0.0 }
+	let kind = int(f[39])
+	if op<=5 {
+		let m = _made(f, 40, p, seed, look, op)?
+		_give(m.w, say, whole, text)
+		for o in m.owners { whole(o) }
+		return
+	}
+	if op==6 {
+		let l = whole_trees.life(p, seed)?
+		let n = int(f[45])
+		let at: [f32] = []
+		let states: [whole_trees.Age] = []
+		for k in 0..n {
+			let b = 46+k*6
+			push(at, f32(f[b]))
+			push(states, whole_trees.Age { state: tree_life.State { grown: int(f[b+1]), cover: int(f[b+2]), aging: int(f[b+3]), dead: int(f[b+4]) }, size: int(f[b+5]) })
+		}
+		let a = whole_trees.ages(1, l, look, at, states)?
+		_give(a.w, say, whole, text)
+		for key in a.points {
+			for q in key {
+				for x in [q.x, q.y, q.z, q.u, q.v] { say(x) }
+				whole(q.normal)
+				whole(q.along)
+				whole(int(q.colour))
+			}
+		}
+		let out = copy(a.w.vertices)
+		whole_trees.blend(a, f32(f[46])*0.3+f32(f[52])*0.7, out)
+		for q in out { for x in [q.x, q.y, q.z, q.nx, q.ty, q.u] { say(x) } }
+		return
+	}
+	let tile = whole_tree_cards.Tile { wide: int(f[45]), tall: int(f[46]), edge: int(f[47]) }
+	if op==7 {
+		_give(whole_tree_cards.billboard(1, p, seed, tile)?, say, whole, text)
+		return
+	}
+	let plan = whole_tree_cards.CardPlan { tile, views: int(f[48]), relief: f[49]!=0.0 }
+	let c = whole_tree_cards.tree_cards(1, p, seed, plan)?
+	if f[50]!=0.0 { whole_tree_cards.cast(c)? }
+	if kind>0 { whole_tree_cards.draw_near(c, _made(f, 40, p, seed, look, kind)?.w, plan)? }
+	if f[51]!=0.0 { whole_tree_cards.trim(c, int(f[51]))? }
+	_give(c.w, say, whole, text)
+	whole(c.trims ? 1 : 0)
+	for v in c.looks { for l in v { _look(l, say, whole) } }
+}
+
+@export fn gi_trial_tree(f: [f64], op: int, say: fn(f32), whole: fn(int), text: fn(str)) {
+	if let _ = _run(f, op, say, whole, text) {} else e { text(e) }
+}
+
+@export fn gi_trial_view(turn, x, z, ex, ez: long, views: int) -> int {
+	if let v = whole_tree_cards.view(turn, x, z, ex, ez, views) { return v }
+	return -1
+}

@@ -1,0 +1,107 @@
+use compute_choice
+use compute_profile
+use compute_twins
+use game/crowd
+use game/gfx
+use game/num
+use game/orca_gpu_batch
+use game/outside
+use game/vec
+use gpu
+
+struct Dice { x: long }
+fn next(d: Dice) -> long {
+	d.x = (d.x*1103515245+12345)&0x7FFFFFFF
+	return d.x>>4
+}
+fn real(d: Dice, lo, hi: long) -> num.Num = num.from_steps(lo*65536+next(d)%((hi-lo)*65536))
+fn pair(d: Dice, lo, hi: long) -> vec.V2 {
+	let x = real(d, lo, hi)
+	let y = real(d, lo, hi)
+	return vec.V2 { x, y }
+}
+
+fn put(h: [long], n: long) { h[0] = (h[0]*1000003+(n&0xFFFFFFFFFF))&0xFFFFFFFFFFF }
+
+@export(orca_trial) fn orca_trial(door: ptr, kernel: ptr, seed, how: int, sums: [long]) -> long {
+	let d = Dice { x: long(seed) }
+	let device = gfx.Device { g: gpu.Gpu { door }, timer: compute_profile.new_timer(), orca: kernel }
+	let batch = orca_gpu_batch.new_orca_gpu_batch()
+	let p = compute_profile.new_profiler()
+	compute_profile.start(p, 100)
+	let h: [long] = [7]
+	for round in 0..6 {
+		let n = [16, 600, 40, 2000, 1, 700][round]
+		let k = [10, 10, 4, 16, 32, 33][round]
+		let span = [3, 10, 5, 20, 2, 9][round]
+		let c = orca_gpu_batch.Crowd { bodies: [], neighbours: [], k, per_ahead: num.ratio(1, 1+round%3), per_step: num.of(10+10*(round%3)) }
+		let all: [crowd.CrowdBody] = []
+		for i in 0..n {
+			let place = pair(d, -span, span)
+			let velocity = pair(d, -3, 3)
+			let wish = pair(d, -4, 4)
+			let radius = real(d, 0, 1)+num.ratio(1, 4)
+			let speed = real(d, 0, 4)+num.ratio(1, 8)
+			push(all, crowd.CrowdBody { place, velocity, wish, radius, speed })
+			orca_gpu_batch.pack(c.bodies, place, velocity, radius, speed, wish)
+		}
+		let want: [vec.V2] = []
+		for a in 0..n {
+			let count = next(d)%(k+1)
+			push(c.neighbours, count)
+			let others: [crowd.CrowdOther] = []
+			for j in 0..k {
+				var b = int(next(d)%n)
+				if b==a { b = (b+1)%n }
+				let half = next(d)%3!=0
+				push(c.neighbours, j<count ? long(b)|(half ? 0x80000000 : 0) : 0)
+				if j<count { push(others, crowd.CrowdOther { place: all[b].place, velocity: all[b].velocity, radius: all[b].radius, share: half ? num.ratio(1, 2) : num.of(1) }) }
+			}
+			push(want, outside.crowd_keep_clear(all[a], others, c.per_ahead, c.per_step))
+		}
+		var out: [vec.V2] = []
+		var ok = false
+		if how==0 {
+			ok = orca_gpu_batch.run(batch, device, p, c, out)
+		} else {
+			gpu.begin_frame(device.g, 8, 8)
+			let r = orca_gpu_batch.submit(batch, device, p, c, u64(round))
+			gpu.end_frame(device.g)
+			if let x = r {
+				for f in 0..200 {
+					if orca_gpu_batch.arrive(x, device) { break }
+					gpu.begin_frame(device.g, 8, 8)
+					gpu.end_frame(device.g)
+				}
+				ok = x.ok_
+				out = x.velocities
+			}
+		}
+		put(h, ok ? 1 : 0)
+		if ok {
+			sums[1] += 1
+			for i in 0..n {
+				put(h, num.steps(out[i].x))
+				put(h, num.steps(out[i].y))
+				if num.steps(out[i].x)!=num.steps(want[i].x)||num.steps(out[i].y)!=num.steps(want[i].y) { sums[2] += 1 }
+			}
+		}
+		compute_profile.poll(device.timer, device.g)
+		compute_profile.resolve(p, device.timer)
+		compute_profile.end_frame(p, round, 0.0, 0.0)
+	}
+	orca_gpu_batch.shutdown(batch)
+	for f in 0..4 {
+		gpu.begin_frame(device.g, 8, 8)
+		gpu.end_frame(device.g)
+		compute_profile.poll(device.timer, device.g)
+		compute_profile.resolve(p, device.timer)
+	}
+	let s = compute_profile.totals(p)[compute_twins.index("nav.orca")]
+	sums[3] = long(s.gpu_calls)
+	sums[4] = long(s.gpu_timed)
+	sums[5] = long(s.upload)
+	sums[6] = long(s.readback)
+	sums[7] = long(s.gpu_untimed)
+	return h[0]
+}

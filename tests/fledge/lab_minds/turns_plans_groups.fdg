@@ -1,0 +1,393 @@
+use archive
+use ecs
+use ecs_world
+use json_tree
+use lab_base as lab
+use mind_groups as groups
+use mind_plans as plans
+use mind_turns as turns
+use offices
+use teams
+use world_saves
+
+struct All {
+	l: lab.Lab
+	t: turns.Turns
+	p: plans.Planner
+	g: groups.Groups
+	parts: [world_saves.Part]
+	watch: [plans.Watch]
+	extra: [plans.Watch]
+}
+
+fn _fits(a: All) -> bool = turns.fits(a.t)==""&&plans.fits(a.p)==""
+
+fn _put[T](a: All, p: ecs_world.Pool[T], e: ecs.Entity, c: T) { if ecs_world.alive(a.t.world.entities, e) { ecs_world.put(p, e, c) } }
+
+fn _team_revision(a: All, e: ecs.Entity) -> u64 {
+	let r = ecs_world.row(a.g.teams, e)
+	return r<0 ? 0 : a.g.teams.data[r].plan[0]
+}
+fn _house_revision(a: All, e: ecs.Entity) -> u64 {
+	let r = ecs_world.row(a.g.houses, e)
+	return r<0 ? 0 : a.g.houses.data[r].own[0]
+}
+fn _plus(a: u64, d: long) -> u64 = unchecked(a+u64(d))
+fn _i16(v: long) -> int = int(v)
+
+fn _did(o: [long], v: long, ret: bool) -> bool {
+	o[0] = v
+	return ret
+}
+
+fn ops(a: All, now: long) {
+	let l = a.l
+	let w = a.t.world
+	let t = a.t
+	let p = a.p
+	let g = a.g
+	while lab.more(l) {
+		l.op = lab.n(l)
+		let op = l.op
+		if op==0 { return }
+		if op==1 {
+			let e = ecs_world.create(w.entities)
+			push(l.all, e)
+			lab.say(l, str(turns.packed(e)))
+			continue
+		}
+		if op==50 {
+			lab.damage(l, a.parts, () => _fits(a))
+			continue
+		}
+		if op==62 {
+			lab.say(l, lab.flag(p.pause))
+			p.pause = false
+			continue
+		}
+		if op==51 {
+			let v = lab.n(l)
+			let part = turns.saved(t)[1]
+			let was = lab.bytes(part)
+			if !was.ok||was.data[0]==0||!any(a.parts, x => x.name=="ai.budget.shared") {
+				lab.say(l, "unsaved")
+				continue
+			}
+			let many = v==1 ? 7 : v+7
+			let b = was.data[..9+4*many]
+			for x in was.data[9+4*19..] { push(b, x) }
+			let r = archive.reader(b)
+			let ok = turns.old_budget(r, t, v)
+			if !ok||archive.left(r)!=0||!_fits(a) { lab.say(l, "broken") } else {
+				let c = lab.bytes(part)
+				if c.ok { lab.show(l, $"{l.op} old", c.data) } else { lab.say(l, "unsaved again") }
+			}
+			lab.back(part, was.data)
+			continue
+		}
+		if op==52 {
+			let k = lab.n(l)
+			let v = lab.u(l)
+			if k==0 { p.schedule.identity = unchecked(p.schedule.identity+v) }
+			if k==1 { t.budget.settings[5] = long(t.budget.settings[5])+long(v)&4294967295 }
+			if k==2 { p.schedule.period += long(v) }
+			continue
+		}
+		if op==60 {
+			let many = lab.n(l)
+			let words: [str] = []
+			for _ in 0..many {
+				var x = lab.word(l)
+				for k in 0..len(p.plans) { x = replace(x, $"@{p.plans[k].head[0]}@", str(plans.identity([p.plans[k]]))) }
+				push(words, x)
+			}
+			while len(a.watch)>0 { pop(a.watch) }
+			if !p.there {
+				lab.say(l, "no")
+				continue
+			}
+			match plans.watch(p, json_tree.read(join(words, " "))??json_tree.nothing()) {
+				ok(x) => {
+					push(a.watch, x)
+					lab.say(l, "watch")
+				}
+				err(m) => {
+					while len(p.watch)>0 { pop(p.watch) }
+					lab.say(l, m)
+				}
+			}
+			continue
+		}
+		let e = lab.e(l)
+		if op==2 { ecs_world.destroy(w, e) }
+		else if op==3 {
+			let channels = lab.half(l)
+			let seen = now+lab.i(l)&4294967295
+			_put(a, t.thinkers, e, turns.MindThinker { channels, seen, revision: lab.u(l) })
+		} else if op==4 {
+			let k = lab.n(l)
+			if k==0 { ecs_world.drop(t.thinkers, e) }
+			if k==1 { ecs_world.drop(t.cadences, e) }
+			if k==2 { ecs_world.drop(p.sights, e) }
+			if k==3 { ecs_world.drop(p.wants, e) }
+			if k==4 { ecs_world.drop(p.gates, e) }
+			if k==5 { ecs_world.drop(g.boards, e) }
+			if k==6 { ecs_world.drop(g.links, e) }
+			if k==7 { ecs_world.drop(g.teams, e) }
+			if k==8 { ecs_world.drop(g.houses, e) }
+		} else if op==5 {
+			let s: [u32] = [0, 0, 0, 0, 0]
+			for k in 0..4 { s[k] = lab.half(l) }
+			var f: long = 0
+			for k in 0..3 { if lab.on(l) { f |= long(1)<<8*k } }
+			s[4] = f
+			_put(a, t.cadences, e, turns.MindCadence { state: s })
+		} else if op==6 {
+			let far: [long] = []
+			for _ in 0..5 { push(far, lab.i(l)) }
+			let known = lab.on(l)
+			let d = lab.u(l)
+			let id = lab.u(l)
+			lab.say(l, lab.flag(turns.look(t, e, far, known, d, id, now, lab.on(l))))
+		} else if op==7 {
+			let s = plans.no_sight()
+			s.plan = lab.half(l)
+			s.facts = lab.u(l)
+			s.yes = lab.u(l)
+			s.no = lab.u(l)
+			s.seen = now+lab.i(l)&4294967295
+			s.revision = lab.u(l)
+			for _ in 0..2*lab.n(l) { push(s.feedback, lab.half(l)) }
+			_put(a, p.sights, e, s)
+		} else if op==8 {
+			var s = plans.no_want()
+			if lab.on(l) {
+				let tick = now+lab.i(l)&4294967295
+				let plan = lab.half(l)
+				let action = lab.half(l)
+				let status = lab.n(l)
+				let cost = lab.u(l)
+				let revision = lab.u(l)
+				s = plans.MindWant { cost, revision, tick, plan, action, status, waits: lab.on(l) }
+			}
+			_put(a, p.wants, e, s)
+		} else if op==9 {
+			var s = turns.no_stamp()
+			if lab.on(l) {
+				let tick = now+lab.i(l)&4294967295
+				let revision = lab.u(l)
+				s = turns.MindStamp { revision, tick, used: lab.on(l) }
+			}
+			_put(a, p.gates, e, s)
+		} else if op==10 {
+			let ch = lab.n(l)
+			lab.say(l, lab.flag(turns.use_turn(t, e, now, ch, lab.half(l))))
+		} else if op==11 { lab.say(l, lab.flag(turns.thought(t, e, now, lab.n(l)))) }
+		else if op==12 {
+			let ret = lab.on(l)
+			let did: [long] = [-1]
+			let s = plans.act(p, e, now, x => _did(did, x, ret))
+			lab.say(l, $"{s} {did[0]}")
+		} else if op==13 {
+			let ch = lab.n(l)
+			let action = lab.u(l)
+			let revision = lab.u(l)
+			let ret = lab.on(l)
+			let r = ecs_world.row(p.gates, e)
+			if r>=0 { lab.say(l, str(turns.attempt(p.gates, r, ch, action, now, revision, () => ret))) }
+		} else if op==20 {
+			let b = groups.no_board()
+			b.revision = lab.u(l)
+			for _ in 0..lab.n(l) {
+				let key = lab.half(l)
+				let value = lab.i(l)
+				push(b.facts, groups.MindFact { key, value, until: lab.u(l) })
+			}
+			_put(a, g.boards, e, b)
+		} else if op==21 { _put(a, g.links, e, lab.e(l)) }
+		else if op==22 {
+			let r = groups.board_of(g, e)
+			let expected = _plus(r<0 ? 0 : g.boards.data[r].revision, lab.i(l))
+			let key = lab.half(l)
+			let value = lab.i(l)
+			let until = lab.u(l)
+			let may = lab.on(l)
+			lab.say(l, lab.flag(groups.write(g, e, expected, groups.MindFact { key, value, until }, u64(now), (m, to, k) => may)))
+		} else if op==23 {
+			let key = lab.half(l)
+			let r = groups.board_of(g, e)
+			if r<0 { lab.say(l, "none") }
+			else if let v = groups.known(g.boards.data[r], key, u64(now)) { lab.say(l, str(v)) } else { lab.say(l, "nothing") }
+		} else if op==24 {
+			let d = lab.i(l)
+			let key = lab.half(l)
+			let r = ecs_world.row(g.boards, e)
+			if r<0 { continue }
+			if let b = groups.erased(g.boards.data[r], _plus(g.boards.data[r].revision, d), key) {
+				g.boards.data[r] = b
+				lab.say(l, "1")
+			} else { lab.say(l, "0") }
+		} else if op==30 { _put(a, g.teams, e, groups.no_team()) }
+		else if op==31 {
+			let expected = _plus(_team_revision(a, e), lab.i(l))
+			let goal = lab.u(l)
+			let lasts = lab.u(l)
+			let nm = lab.n(l)
+			let nr = lab.n(l)
+			let h = groups.hands()
+			for _ in 0..nm {
+				let id = turns.packed(lab.e(l))
+				let leads = lab.n(l)
+				let may_lead = lab.on(l)
+				let can = lab.half(l)
+				groups.add_hand(h, id, leads, may_lead, can, map(array(min(nr, 16), 0), x => lab.n(l)))
+			}
+			let j = groups.jobs()
+			for _ in 0..nr {
+				let task = lab.u(l)
+				groups.add_job(j, task, lab.n(l))
+			}
+			let margin = lab.n(l)
+			let budget = lab.half(l)
+			let may = lab.on(l)
+			lab.say(l, str(groups.plan(g, e, now, expected, goal, lasts, h, j, margin, budget, () => may)))
+		} else if op==32 {
+			let r = groups.plan_of(g, e, now)
+			if r<0 { lab.say(l, "none") } else { lab.say(l, $"plan {g.teams.data[r].plan[0]} {g.teams.data[r].plan[4]} {len(g.teams.data[r].duties)}") }
+		} else if op==33 {
+			let expected = _plus(_team_revision(a, e), lab.i(l))
+			let may = lab.on(l)
+			lab.say(l, lab.flag(groups.end_plan(g, e, now, expected, () => may)))
+		} else if op==40 {
+			let h = groups.new_house()
+			for _ in 0..lab.n(l) {
+				let id = lab.half(l)
+				let above = lab.half(l)
+				let rights = lab.u(l)
+				let lends = lab.u(l)
+				let who = lab.e(l)
+				let filled = lab.on(l)
+				groups.add_office(h, id, above, rights, lends, filled ? turns.packed(who) : 0, filled)
+			}
+			_put(a, g.houses, e, h)
+		} else if op==41 {
+			let expected = _plus(_house_revision(a, e), lab.i(l))
+			let office = lab.half(l)
+			let some = lab.on(l)
+			let who = lab.e(l)
+			let may = lab.on(l)
+			lab.say(l, lab.flag(groups.appoint(g, e, now, expected, office, some, who, () => may)))
+		} else if op==42 {
+			let giver = lab.e(l)
+			let expected = _plus(_house_revision(a, e), lab.i(l))
+			let from = lab.half(l)
+			let to = lab.half(l)
+			let rights = lab.u(l)
+			let lasts = lab.u(l)
+			let may = lab.on(l)
+			lab.say(l, lab.flag(groups.lend(g, e, giver, now, expected, from, to, rights, lasts, () => may)))
+		} else if op==43 {
+			let expected = _plus(_house_revision(a, e), lab.i(l))
+			let from = lab.half(l)
+			let to = lab.half(l)
+			let may = lab.on(l)
+			lab.say(l, lab.flag(groups.take_back(g, e, now, expected, from, to, () => may)))
+		} else if op==44 {
+			let looked = lab.u(l)
+			let office = lab.half(l)
+			let who: [u64] = []
+			let suits: [i16] = []
+			for _ in 0..lab.n(l) {
+				let id = turns.packed(lab.e(l))
+				let suit = lab.n(l)
+				groups.add_candidate(who, suits, id, suit, lab.on(l))
+			}
+			let margin = lab.n(l)
+			let budget = lab.half(l)
+			let may = lab.on(l)
+			lab.say(l, str(groups.nominate(g, e, now, looked, office, who, suits, margin, budget, () => may)))
+		} else if op==45 {
+			let may = lab.on(l)
+			let did: [long] = [-1]
+			let s = groups.install(g, p.gates, e, now, x => _did(did, x.office, may))
+			lab.say(l, $"{s} {did[0]}")
+		} else if op==46 {
+			let who = lab.e(l)
+			lab.say(l, lab.flag(groups.has_right(g, e, who, lab.u(l), now)))
+		} else if op==47 {
+			let x = lab.e(l)
+			let y = lab.e(l)
+			let task = lab.u(l)
+			lab.say(l, lab.flag(groups.may_order(g, e, x, y, now, task, lab.u(l))))
+		} else if op==61 {
+			if len(a.watch)>0 { lab.say(l, json_tree.write(plans.seen(a.watch[0], turns.packed(e)))) }
+		} else { assert false }
+	}
+}
+
+fn main() {
+	let l = lab.load(args()[0], len(args())>1)
+	let t = turns.new_turns(ecs_world.world())
+	let p = plans.new_planner(t)
+	let g = groups.new_groups(t)
+	var shared = false
+	if lab.on(l) {
+		shared = turns.share(t, map(array(21, 0), x => lab.half(l)))
+		print(shared ? "shared" : "not shared")
+	}
+	let all: [plans.MindPlan] = []
+	for _ in 0..lab.n(l) {
+		let id = lab.half(l)
+		let kind = lab.half(l)
+		let root = lab.half(l)
+		let states = lab.i(l)
+		let d = plans.MindPlan { head: [id, kind, root, states, lab.i(l)], actions: [], methods: [], parts: [], nodes: [], conditions: [], edges: [] }
+		for _ in 0..lab.n(l) {
+			let first = lab.half(l)
+			push(d.actions, unchecked(u64(first|lab.half(l)<<32)))
+			for _ in 0..4 { push(d.actions, lab.u(l)) }
+		}
+		for _ in 0..lab.n(l) {
+			for _ in 0..4 { push(d.methods, lab.u(l)) }
+			let parts = lab.n(l)
+			push(d.methods, u64(len(d.parts)))
+			push(d.methods, u64(parts))
+			for _ in 0..parts { push(d.parts, lab.half(l)) }
+		}
+		for _ in 0..lab.n(l) {
+			let kind = lab.half(l)
+			let first = lab.half(l)
+			let many = lab.half(l)
+			let act = lab.half(l)
+			let yes = lab.u(l)
+			plans.add_node(d, kind, first, many, act, yes, lab.u(l))
+		}
+		for _ in 0..lab.n(l) { push(d.edges, lab.half(l)) }
+		push(all, d)
+	}
+	let most = lab.half(l)
+	let period = lab.half(l)
+	print($"hash {plans.identity(all)}")
+	let there = plans.install(p, all, most, period)
+	print(there ? "plans" : "no plans")
+	let parts: [world_saves.Part] = []
+	if shared { push(parts, turns.saved(t)[1]) }
+	if there { push(parts, plans.saved(p)[3]) }
+	push(parts, turns.saved(t)[0])
+	push(parts, turns.cadences_saved(t))
+	for x in plans.saved(p)[..3] { push(parts, x) }
+	for x in groups.saved(g) { push(parts, x) }
+	let a = All { l, t, p, g, parts, watch: [], extra: [] }
+	var now: long = 0
+	while lab.more(l) {
+		print($"tick {now}")
+		ops(a, now)
+		turns.give(t, now)
+		groups.forget(g, u64(now))
+		plans.think(p, now)
+		ops(a, now)
+		lab.show_all(l, parts)
+		now += 1
+		if lab.on(l) { plans.turned_back(p) }
+	}
+}
