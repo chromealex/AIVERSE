@@ -1,0 +1,90 @@
+// How shaders find a shadow in the atlas of shadow_owner.fdg (engine/render/SunShadowSampling.h, VirtualShadowLocalSampling.h). The filters are in
+// sun_shadow.fdg and lamp_shadow.fdg. What is missing never counts as lit: the scene takes its ordinary shadow map then.
+// SIMD and GPU-TWIN: exempt: numbers for the shader, which has the same code.
+use gpu
+use lamp_choice
+use lamp_pages
+use shadow_asks
+use shadow_owner
+use shadow_pages
+use sun_shadow
+use sun_space
+
+const SUN_ROWS = 14
+const LAMP_ROWS = 26
+const _PAGE = 128 // texels of a side
+
+// The rows for the sun: right, up, to the sun; depth from, to, bias along the normal in texels, 1; size of the picture, whether depth begins at 0, whether
+// what moves has an atlas of its own; columns, rows and pages of the atlas, whether targets grow downwards; the levels. None: the sheet is not of this
+// frame or of another space.
+fn sun_rows(s: shadow_owner.ShadowSheet, space: sun_space.SunSpace, fence: long, w, h: int, zero_to_one: bool, bias: f32) -> [vec4]? {
+	if !sun_space.good(space)||s.fence!=fence||len(s.frame.names)==0||s.frame.names[0].key!=space.version||w<1||h<1||!(bias>=0.0&&bias<=4.0) { return none }
+	let a = space.axes
+	let split = s.moving_depth!=0
+	let rows = [
+		vec4(a.right.x, a.right.y, a.right.z, 0.0), vec4(a.up.x, a.up.y, a.up.z, 0.0), vec4(a.to_sun.x, a.to_sun.y, a.to_sun.z, 0.0), vec4(a.low, a.high, bias, 1.0),
+		vec4(f32(w), f32(h), f32(zero_to_one ? 1.0 : 0.0), f32(split ? 1.0 : 0.0)), layout(s)
+	]
+	for l in 0..sun_shadow.LEVELS { push(rows, shadow_asks.window_row(s.frame, l)) }
+	return rows
+}
+
+fn layout(s: shadow_owner.ShadowSheet) -> vec4 = vec4(f32(s.columns), f32(s.rows), f32(s.room), f32(s.flips ? 1.0 : 0.0))
+
+// The rows for one lamp, of lamp_choice.sampling.
+fn lamp_rows(s: shadow_owner.ShadowSheet, m: lamp_pages.LampMaps, owner: int, key, lifetime: u64, fence: long) -> [vec4]? {
+	if s.moving_depth!=0||key==0||lifetime==0||s.fence!=fence||len(s.frame.names)!=len(m.names)||lamp_pages.frame_of(m)==none { return none }
+	for i in 0..len(m.names) { if !shadow_owner.same_name(s.frame.names[i], m.names[i]) { return none } }
+	let rows = array(LAMP_ROWS, vec4(0.0))
+	return lamp_choice.sampling(lamp_pages.plain(m), m.views, owner, key, lifetime, layout(s), rows) ? rows : none
+}
+
+// A texel of a page, counted from its lower left corner.
+value struct ShadowTexel {
+	layer, page_x, page_y: int
+	x, y: int
+}
+
+// A texel of a whole layer, None if its page is not in the window.
+fn texel_at(f: shadow_owner.ShadowFrame, layer: int, x, y: long) -> ShadowTexel? {
+	let far: long = 1<<37
+	if x<-far||x>far||y<-far||y>far { return none }
+	let px = int(x>>7)
+	let py = int(y>>7)
+	if !shadow_pages.shown(f.layers, layer, px, py) { return none }
+	return ShadowTexel { layer, page_x: px, page_y: py, x: int(x&127), y: int(y&127) }
+}
+
+value struct AtlasTexel { x, y: int }
+
+// Where it lies in the texture as the graphics card counts. `cell`: what the table says for the page (virtual_pages.Table).
+fn atlas_texel(s: shadow_owner.ShadowSheet, t: ShadowTexel, cell: int) -> AtlasTexel? {
+	let slot = cell&65535
+	if cell>=0||(cell>>16&255)!=0||slot>=s.room { return none }
+	let left = slot%s.columns*_PAGE
+	let top = slot/s.columns*_PAGE
+	return AtlasTexel { x: left+t.x, y: s.flips ? top+_PAGE-1-t.y : (s.rows-1)*_PAGE-top+t.y }
+}
+
+// Of a shadow in two atlases, what stands still and what moves: both have to be there. Depth 0..1, -1: missing.
+fn nearer(still, moving: f32) -> f32 {
+	return still>=0.0&&still<=1.0&&moving>=0.0&&moving<=1.0 ? min(still, moving) : f32(-1.0)
+}
+
+test "a page lies in the atlas the way targets grow" {
+	let windows = array(16, long(0))
+	assert(sun_shadow.windows(0.0, 0.0, windows))
+	if let f = shadow_owner.sun_frame(windows, 3) {
+		var s = shadow_owner.ShadowSheet { depth: 1, table: 2, room: 6, columns: 3, rows: 2, frame: f, fence: 5, flips: false, moving_depth: 0, moving_table: 0 }
+		if let t = texel_at(f, 2, -1, 130) {
+			assert(t.page_x==-1&&t.x==127&&t.page_y==1&&t.y==2)
+			let cell = -16777216|4
+			if let a = atlas_texel(s, t, cell) { assert(a.x==128+127&&a.y==2) } else { assert(false) }
+			s.flips = true
+			if let a = atlas_texel(s, t, cell) { assert(a.y==128+125) } else { assert(false) }
+			assert(atlas_texel(s, t, 4)==none&&atlas_texel(s, t, cell+2)==none&&atlas_texel(s, t, cell|65536)==none)
+		} else { assert(false) }
+		assert(texel_at(f, 2, 128*64, 0)==none&&texel_at(f, 8, 0, 0)==none)
+	} else { assert(false) }
+	assert(nearer(0.25, 0.5)==0.25&&nearer(-1.0, 0.5)==-1.0)
+}

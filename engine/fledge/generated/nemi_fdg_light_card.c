@@ -173,7 +173,7 @@ static inline int64_t f_bits_gpu(float v0);
 static void * f_nothing_gpu(void);
 static void * f_inside_ints(tn_arr * v0, int64_t v1);
 static inline int32_t f_create_buffer(S_gpu_Gpu * v0, int32_t v1, int64_t v2, int32_t v3, tn_str * v4);
-static inline int32_t f_create_floats(S_gpu_Gpu * v0, int32_t v1, tn_arr * v2, int32_t v3, tn_str * v4);
+static inline int32_t f_create_floats_gpu(S_gpu_Gpu * v0, int32_t v1, tn_arr * v2, int32_t v3, tn_str * v4);
 static inline uint8_t f_begin_compute(S_gpu_Gpu * v0, int32_t v1);
 static void f_compute_buffer(S_gpu_Gpu * v0, int32_t v1, int32_t v2);
 static inline uint8_t f_compute_image(S_gpu_Gpu * v0, int32_t v1, int32_t v2);
@@ -271,7 +271,7 @@ if (__builtin_expect((int32_t)t_5 != t_5, 0)) tn_panic(17, 92073361553, t_5, 4);
 int32_t t_6 = ((int32_t)t_5);
 tn_release(mark); tn_del_out(dr_1); return t_6;
 }
-static inline int32_t f_create_floats(S_gpu_Gpu * v0, int32_t v1, tn_arr * v2, int32_t v3, tn_str * v4) {
+static inline int32_t f_create_floats_gpu(S_gpu_Gpu * v0, int32_t v1, tn_arr * v2, int32_t v3, tn_str * v4) {
 int64_t v5;
 char *mark = tn_mark();
 int64_t dr_1 = tn_del_in();
@@ -771,7 +771,7 @@ tn_release(m_28); tn_del_round(dr_29);
 }
  tn_del_out(dr_29);
 static const struct { int32_t len; char d[25]; } s_60 = { 24, { 71,73,32,98,111,117,110,100,101,100,32,99,111,109,112,117,116,101,32,105,110,112,117,116,0 } };
-int32_t t_61 = f_create_floats(v0, 2, v6, 0, ((tn_str *)&s_60));
+int32_t t_61 = f_create_floats_gpu(v0, 2, v6, 0, ((tn_str *)&s_60));
 return t_61;
 }
 static inline uint8_t f_run_gi_card(S_gpu_Gpu * v0, S_gi_card_GiCard v1, tn_arr * v2, int32_t v3, float v4, S_gi_bounce_GiSky v5) {
@@ -1685,6 +1685,12 @@ __attribute__((visibility("default"))) bool nemi_fdg_gi_run(void *fl_a0, GiCard 
 	return r;
 }
 __attribute__((visibility("default"))) bool nemi_fdg_gi_good_tris(fl_arr_GiTri fl_a0) {
+	if (TN_LIKELY(tn_lib_whole(fl_a0.ptr, fl_a0.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_lib_ok(); // a short call
+		uint8_t x = f_gi_good_tris(&s0);
+		return ((x) != 0);
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -1702,6 +1708,25 @@ __attribute__((visibility("default"))) bool nemi_fdg_gi_good_tris(fl_arr_GiTri f
 	return r;
 }
 __attribute__((visibility("default"))) int32_t nemi_fdg_gi_changed_pages(fl_arr_int fl_a0, fl_arr_int fl_a1, fl_arr_int fl_a2) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len) && tn_lib_whole(fl_a1.ptr, fl_a1.len) && tn_lib_whole(fl_a2.ptr, fl_a2.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_arr s1 = { (tn_len)fl_a1.len, (tn_len)fl_a1.len, (void *)fl_a1.ptr };
+		tn_arr s2 = { (tn_len)fl_a2.len, (tn_len)fl_a2.len, (void *)fl_a2.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			int32_t x = f_gi_changed_pages(&s0, &s1, &s2);
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return (int32_t)(x);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		int32_t none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {

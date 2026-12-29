@@ -6733,7 +6733,9 @@ __attribute__((visibility("default"))) void nemi_fdg_unit_step(int32_t fl_a0, fl
 	} else tn_lib_failed(&fr);
 }
 __attribute__((visibility("default"))) int32_t nemi_fdg_unit_state(UnitMotion fl_a0, int32_t fl_a1, bool fl_a2) {
-	tn_lib_ok();
-	int32_t x = f_unit_state(fl_in_UnitMotion(fl_a0), (int32_t)(fl_a1), (uint8_t)((fl_a2) != 0));
-	return (int32_t)(x);
+	{
+		tn_lib_ok(); // a short call
+		int32_t x = f_unit_state(fl_in_UnitMotion(fl_a0), (int32_t)(fl_a1), (uint8_t)((fl_a2) != 0));
+		return (int32_t)(x);
+	}
 }

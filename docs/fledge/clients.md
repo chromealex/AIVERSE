@@ -89,6 +89,12 @@ for Studio. For the end of the port: reading takes 1.5 times as long as the C++ 
 - `engine/game/TrafficRoads.cpp`: `traffic_roads.fdg`
 - `engine/game/gen/MapGen.cpp`: `map_made.fdg`
 - `engine/assets/ui/lib/meta.lua`: `engine/ui/fledge/menus.fdg`; goes with the Lua of games
+- `engine/game/GroundMap.cpp`: `matter_setup.fdg`
+- `engine/game/HeatMap.cpp`: `matter_setup.fdg`
+- `engine/world/ground/GroundEcs.cpp`: `ground_world.fdg`
+- `engine/world/ground/GroundEcs.h`: `ground_world.fdg`
+- `engine/world/heat/HeatEcs.cpp`: `heat_world.fdg`
+- `engine/world/heat/HeatEcs.h`: `heat_world.fdg`
 
 ## The start of a match
 
@@ -98,8 +104,13 @@ first step, with the systems of a step in their order and the parts that a save 
 
 - Compared with the C++: the state of the whole match, word by word, after each of 21 parts and at the end, on every map of the 36 templates and of the games in
   `demos`, `examples` and `tests` that begins in C++ (108 maps, seed 7): the same.
-- Not in it: `liqua`, `heat`, `ground`, `TransmuteBody` and the nature of PHYSIS of a map; the scripts, so a step stops at `waves` (rule_scripts.fdg will bring
-  them); what Lua of a game does when it is loaded (hooks of fields); components of the client on
+- `matter_setup.fdg` is the heat ("heat") and the soft ground ("ground") of a map on `heat_world.fdg` and `ground_world.fdg`, `nature_setup.fdg` its nature
+  ("physis") on `nature_map.fdg`. They live on the entities of the match (`g.world`) and are kept in saves by `persistent_ecs.part`.
+  240 random maps with all three, 120 steps each: the checksum of the match after every step is that of the C++, or the refusal is the same. A tool that
+  changes one component of a live entity (`Schema.put`) is refused for these parts: the editor does so only to components of the C++ match yet.
+- As ever the air above matter that melts (`"climate"`) is looked up as if a cell of the climate were one metre wide: `kelvins` in `nature_setup.fdg` keeps
+  what `HeatMap.cpp` does. Mending it changes maps that exist.
+- Not in it: `liqua` and `TransmuteBody` of a map; what Lua of a game does when it is loaded (hooks of fields); components of the client on
   things of the map (video, splats), which `Played.placed` is for; the systems of the water of seas on planets.
 - A host with a world of its own (characters, blocks) is a function in `Wish.host`; it adds its systems itself.
 

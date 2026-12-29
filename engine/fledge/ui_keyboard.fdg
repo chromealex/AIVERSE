@@ -1,4 +1,4 @@
-// The keyboard on the screen (engine/ui/UiKeyboard.h): the layouts of a file keyboard.json, what a key does and which keys are shown. RmlUi draws them.
+// The keyboard on the screen (ui_layer.fdg): the layouts of a file keyboard.json, what a key does and which keys are shown. RmlUi draws them.
 use game_data as data
 use game_rows as rows
 
