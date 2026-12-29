@@ -23,6 +23,9 @@ part can be tried before it is copied there. `ENGINE=<tree>` is for libraries th
 | `liquid_gpu`, `liquid_draw` | liquid_gpu, liquid_steps, liquid_draw | GpuLiqua*, LiquaRender |
 | `mechanic_gpu` | mechanic_gpu | GpuPolaris, GpuResonance, GpuUmbra |
 
+On 2026-12-29 all ten ran in both modes with seed 1, the engine built from 029a79350c, without a difference. `float_units.txt` names more C++ of the engine to build
+anew for floating point, `prepare.py` changes the copies of modules before they are compiled (snow: without it the whole game comes along).
+
 A folder goes away with the C++ it compares.
 
 How to write the next one: copy `states`. The C++ side is everything in `program.cpp`: random operations, input written with the same `Bytes` helper, one call of
