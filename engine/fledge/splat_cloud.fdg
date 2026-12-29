@@ -44,6 +44,13 @@ fn of_lists(count, degree: int, smoothed: bool, places, sizes, turns, covers, co
 	return Cloud { count: count, room: 0, degree: degree, smoothed: smoothed, n: [], places: places, sizes: sizes, turns: turns, covers: covers, colours: colours, more: more }
 }
 
+// The points of a cloud in one list as six lists.
+fn apart(c: Cloud) -> Cloud {
+	let more = more_of(c.degree)*3
+	return of_lists(c.count, c.degree, c.smoothed, c.n[..c.count*3], c.n[size_at(c, 0)..size_at(c, c.count)], c.n[turn_at(c, 0)..turn_at(c, c.count)],
+		c.n[cover_at(c, 0)..cover_at(c, c.count)], c.n[colour_at(c, 0)..colour_at(c, c.count)], c.n[more_at(c, 0)..more_at(c, 0)+c.count*more])
+}
+
 // Where the numbers of point `i` begin.
 fn size_at(c: Cloud, i: int) -> int { return (c.room+i)*3 }
 
@@ -424,6 +431,8 @@ test "points in chunks, mirrored twice, and edited" {
 	assert c.places[4]==-was[4]&&c.more[more_at(c, 0)]==-1.0
 	mirror(c, vec3(1.0, -1.0, -1.0))
 	for i in 0..len(was) { assert c.n[i]==was[i] }
+	let six = apart(c)
+	assert len(six.turns)==1200&&six.turns[4*9+3]==c.turns[turn_at(c, 9)+3]&&six.more[0]==1.0&&len(six.more)==2700
 	assert drop_bad(c)==60&&c.count==240&&c.places[0]==was[3]
 	let order: [int] = array(240, 0)
 	let chunks = array(1, SplatChunk { x: 0.0, y: 0.0, z: 0.0, radius: 0.0, first: 0, count: 0 })

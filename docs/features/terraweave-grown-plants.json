@@ -47,8 +47,8 @@
     "site/manifest.json",
     "skills/world/nemi-terra-vegetation/SKILL.md",
     "tests/terraweave_grown_plants_test.cpp",
-    "tools/terrain/PlantGlb.h",
-    "tools/terrain/plants.cpp"
+    "tools/terrain/plant_glb.fdg",
+    "tools/terrain/plant_files.fdg"
   ],
   "traits": {
     "editable": false,
@@ -144,9 +144,9 @@
     },
     "examples": {
       "status": "pass",
-      "note": "nemi_terraweave_plants exports every species; the guide has a native example.",
+      "note": "plant_files.fdg exports every species; the guide has a native example.",
       "evidence": [
-        "tools/terrain/plants.cpp",
+        "tools/terrain/plant_files.fdg",
         "docs/terrain/terra-plants.md"
       ]
     },

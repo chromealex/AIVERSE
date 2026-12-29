@@ -60,10 +60,10 @@ is meant for trees with coloured leaf textures. One forest has one phenology, so
 
 ## Export
 
-`tools/terrain/plants.cpp` writes GLB. It needs no engine library:
+`tools/terrain/plant_files.fdg` writes GLB. It needs the Fledge compiler (`FLEDGE`) and no build of the engine:
 
 ```
-clang++ -std=c++20 -O2 -I. tools/terrain/plants.cpp -o plants -pthread
+python3 tools/fledge/run.py --release plants tools/terrain/plant_files.fdg
 ./plants --out OUT --species oak,spruce --pack trees --materials VEGETATION_TEXTURES
 ./plants --out OUT --tufts fescue,sedge --pack meadow
 ./plants --out OUT --species oak --levels macro --atlas 1536

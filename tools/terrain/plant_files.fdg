@@ -1,0 +1,485 @@
+// Plants of TerraWeave -> GLB: grown trees and bushes with atlases of sprigs, three levels of detail. Built and run by tools/fledge/run.py:
+//   plants --out DIR --species oak[,spruce...] [--variants 3] [--seed 1] [--materials VEGETATION_TEXTURES]
+//          [--atlas 2048] [--levels game|film|macro] [--height CM --crown CM] [--pack NAME] [--far 1024]
+//   plants --out DIR --tufts fescue[,sedge...] [--variants 3] [--seed 1] [--atlas 1024] [--levels game|film|macro] [--pack NAME]
+// Without --pack every species gets its own file and atlas, with it all share one of each.
+// --levels macro with --species writes the close-up: <species>.macro.glb (the four sprigs of the atlas with real leaves),
+// <species>.<variant>.places.bin (where every sprig of the tree sits) and the repeating micro.*.png.
+// --far 1024 adds an impostor of every tree: <species>.<variant>.{colour,normal,surface}.png and <file>.far.json.
+// Meshes are named <species>.<variant>.<level>. See docs/terrain/terra-plants.md.
+use amounts
+use fs
+use grass_picture
+use grass_tuft
+use image
+use leaf
+use plant_far
+use plant_glb
+use plant_macro
+use sprig
+use sprig_picture
+use tree_foliage
+use tree_species
+use trees
+use vectors
+
+const USAGE = "usage: plants --out DIR --species oak,spruce [--variants N] [--seed N] [--materials DIR] [--atlas PX] [--levels game|film] [--height CM] [--crown CM] [--pack NAME]"
+const LEVELS = 3
+const FRAMES = 8 // of an impostor on each side
+
+struct Work {
+	options: {str: str}
+	out, pack: str
+	variants: int
+	seed: u64
+	film, close: bool
+}
+
+fn _text(w: Work, name, otherwise: str) -> str = has(w.options, name) ? w.options[name] : otherwise
+
+fn _whole(options: {str: str}, name, otherwise: str, low, high: int) -> int! {
+	let t = has(options, name) ? options[name] : otherwise
+	if !is_int(t) { fail(name+" needs a whole number") }
+	return min(max(int(t), low), high)
+}
+
+fn _atlas(n: int) -> sprig_picture.Atlas = sprig_picture.Atlas { size: n, colour: array(4*n*n, 0), normal: array(4*n*n, 0), surface: array(4*n*n, 0) }
+
+fn _png(pixels: [u8], n: int) -> str! = str(image.encode(image.Image { width: n, height: n, pixels }, "png", 0)?)
+fn _jpg(pixels: [u8], n: int) -> str! = str(image.encode(image.Image { width: n, height: n, pixels }, "jpg", 90)?)
+
+fn _jpeg(name: str, pixels: [u8], n: int) -> plant_glb.PlantPicture! = plant_glb.PlantPicture { mime: "image/jpeg", name, bytes: _jpg(pixels, n)? }
+fn _clear(name: str, pixels: [u8], n: int) -> plant_glb.PlantPicture! = plant_glb.PlantPicture { mime: "image/png", name, bytes: _png(pixels, n)? }
+
+fn _write(w: Work, name, bytes: str) -> ! { fs.write(fs.join(w.out, name), bytes)? }
+
+// Each thread paints rows into an atlas of its own; large ones are shared by fewer threads for the sake of memory.
+fn _shares(size: int) -> int = min(max(16384/size, 1), 8)
+
+fn _merged(parts: [sprig_picture.Atlas]) -> sprig_picture.Atlas {
+	let out = parts[0]
+	let n = len(parts)
+	for k in 1..n {
+		for i in out.size*k/n*out.size*4..out.size*(k+1)/n*out.size*4 {
+			out.colour[i] = parts[k].colour[i]
+			out.normal[i] = parts[k].normal[i]
+			out.surface[i] = parts[k].surface[i]
+		}
+	}
+	return out
+}
+
+fn _seed_of(w: Work, name: str, v: int) -> u64 = trees.mix(w.seed*1000003+u64(v)*7919+u64(len(name))*104729)
+
+fn _file_done(w: Work, name: str, g: plant_glb.PlantGlb) -> int! {
+	let bytes = plant_glb.bytes_of(g)
+	_write(w, name, bytes)?
+	return len(bytes)
+}
+
+// ---- the far tree
+
+struct _Dome {
+	pictures: sprig_picture.Atlas
+	far: plant_far.Far
+}
+
+fn _part_of_dome(m: tree_foliage.Mesh, sprigs: sprig_picture.Atlas, size, first, last: int) -> _Dome {
+	let to = _atlas(size)
+	// copies, for the compiler takes what the camera reads and what it draws for one
+	let from = sprig_picture.Atlas { size: sprigs.size, colour: copy(sprigs.colour), normal: [], surface: copy(sprigs.surface) }
+	return _Dome { pictures: to, far: plant_far.photograph(copy(m.points), copy(m.corners), from, to, FRAMES, 0.5, 0.4, 4, first, last) }
+}
+
+fn _far(w: Work, m: tree_foliage.Mesh, sprigs: sprig_picture.Atlas, name: str, size: int) -> str! {
+	let parts: [_Dome?] = array(4, none)
+	parallel for k in 0..4 { parts[k] = _part_of_dome(m, sprigs, size, k*2, k*2+2) }
+	let domes: [_Dome] = []
+	for p in parts { if let d = p { push(domes, d) } }
+	let all = _merged(map(domes, d => d.pictures))
+	sprig_picture.bleed(all)
+	_write(w, name+".colour.png", _png(all.colour, size)?)?
+	_write(w, name+".normal.png", _png(all.normal, size)?)?
+	_write(w, name+".surface.png", _png(all.surface, size)?)?
+	let f = domes[0].far
+	let cm: f32 = 0.01
+	return $"\"{name}\":{{\"radius\":{f.radius*cm},\"centreY\":{f.centre*cm},\"height\":{f.height*cm},\"crownRadius\":{f.crown*cm}"+
+		$",\"top\":{{\"cover\":{f.cover},\"brightness\":{f.bright},\"light\":{f.light},\"height\":{f.mean_height}}}}}"
+}
+
+// ---- grass, sedge and flowers
+
+fn _grass_part(broad: str, seed: u64, size, first, last: int) -> sprig_picture.Atlas {
+	let a = _atlas(size)
+	grass_picture.paint(a, broad, seed, 2, first, last)
+	return a
+}
+
+fn _grass(broad: str, seed: u64, size: int) -> sprig_picture.Atlas {
+	let n = _shares(size)
+	let parts: [sprig_picture.Atlas?] = array(n, none)
+	parallel for k in 0..n { parts[k] = _grass_part(broad, seed, size, size*k/n, size*(k+1)/n) }
+	let all: [sprig_picture.Atlas] = []
+	for p in parts { if let a = p { push(all, a) } }
+	return _merged(all)
+}
+
+// One file for the list with --pack, else one for each species. Each kind of broad leaf has an atlas of its own.
+fn _tufts(w: Work, group: [grass_tuft.Kind], name: str, size: int) -> ! {
+	let g = plant_glb.PlantGlb { meshes: [], pictures: [], materials: [], extras: "" }
+	let broad: [str] = []
+	for k in group { if k.broad!=""&&find(broad, k.broad)<0 { push(broad, k.broad) } }
+	if len(broad)==0 { push(broad, "") }
+	for i in 0..len(broad) {
+		let a = _grass(broad[i], w.seed, size)
+		push(g.pictures, _jpeg("grass"+str(3*i), a.colour, size)?)
+		push(g.pictures, _jpeg("grass"+str(3*i+1), a.normal, size)?)
+		push(g.pictures, _jpeg("grass"+str(3*i+2), a.surface, size)?)
+		for kind in ["grass", "petal"] {
+			push(g.materials, $"{{\"name\":\"{kind}\",\"doubleSided\":true,\"normalTexture\":{{\"index\":{3*i+1}}},\"pbrMetallicRoughness\":{{\"metallicFactor\":0,\"roughnessFactor\":1,"+
+				$"\"baseColorTexture\":{{\"index\":{3*i}}},\"metallicRoughnessTexture\":{{\"index\":{3*i+2}}}}},"+
+				"\"extras\":{\"surface\":\"r transmission, g roughness\",\"albedo\":\"brightness only, multiply by the leaf or petal colour\"}}")
+		}
+	}
+	g.extras = "{\"units\":\"metres\",\"attributes\":{\"_OPEN\":\"light that reaches the place, 0..1\",\"_SWAY\":\"freedom in the wind, 0..1\","+
+		"\"_DRY\":\"0 live leaf colour, 1 straw; on petals 1 is the disc\"}}"
+	let first = w.film ? -1 : w.close ? -2 : 0
+	for k in group {
+		let set = max(find(broad, k.broad), 0)
+		for v in 0..w.variants {
+			for level in first..(first<0 ? first+1 : LEVELS) {
+				let m = grass_tuft.tuft(k.form, k.broad, _seed_of(w, k.name, v), grass_tuft.tier(level))
+				let id = $"{k.name}.{v}.{max(0, level)}"
+				push(g.meshes, plant_glb.mesh_of(id, m, set*2+1, set*2, true))
+				print($"{id}: {len(m.corners)/3} triangles")
+			}
+		}
+	}
+	print($"{name}.glb: {_file_done(w, name+".glb", g)?/1024} KB")
+}
+
+fn _tuft_named(name: str) -> grass_tuft.Kind! {
+	for k in grass_tuft.all() { if k.name==name { return k } }
+	fail("unknown tuft "+name)
+}
+
+fn _all_tufts(w: Work) -> ! {
+	let size = _whole(w.options, "--atlas", "1024", 256, 8192)?
+	let list: [grass_tuft.Kind] = []
+	for n in _names(w.options["--tufts"]) { push(list, _tuft_named(n)?) }
+	fs.make_dir(w.out)?
+	if w.pack!="" { _tufts(w, list, w.pack, size)? } else { for k in list { _tufts(w, [k], k.name, size)? } }
+}
+
+// ---- trees
+
+// As std::getline has them: no name after a comma at the end.
+fn _names(list: str) -> [str] {
+	let all = split(list, ",")
+	if len(all)>0&&all[len(all)-1]=="" { let _ = pop(all) }
+	return all
+}
+
+fn _species_named(name: str) -> tree_species.Species! {
+	for s in tree_species.all() { if s.name==name { return s } }
+	fail("unknown species "+name)
+}
+
+// What a card of the species shows: a sprig, or a bough of them where leaves must keep their true size.
+fn _card(s: tree_species.Species, seed: u64) -> sprig.Sprig = sprig.card(s.leaf, seed, s.sides, s.sides>0 ? f32(s.bough)*0.001 : 1.0)
+fn _same_cards(a, b: tree_species.Species) -> bool = a.leaf==b.leaf&&a.sides==b.sides&&a.bough==b.bough
+
+// Four shoots share one scale: the side of the square of a picture, cm.
+fn _card_size(s: tree_species.Species, seed: u64) -> f32 {
+	var cm: f32 = 0.0
+	for k in 0..4 { cm = max(cm, _card(s, seed+u64(k)).size) }
+	return cm
+}
+
+fn _sheet_part(leaves: str, seed: u64, size, low, high: int) -> sprig_picture.Atlas {
+	let a = _atlas(size)
+	plant_macro.paint_sheet(a, sprig.card(leaves, seed, 0, 1.0), low, high)
+	return a
+}
+
+// The close-up of a species. Sprig k is cell k of the atlas of the same seed, in the frame of its card.
+fn _close_up(w: Work, s: tree_species.Species, size: int) -> ! {
+	let seed = _card_seed(w)
+	let first = sprig.card(s.leaf, seed, 0, 1.0)
+	let n = _shares(size)
+	let parts: [sprig_picture.Atlas?] = array(n, none)
+	parallel for k in 0..n { parts[k] = _sheet_part(s.leaf, seed, size, size*k/n, size*(k+1)/n) }
+	let all: [sprig_picture.Atlas] = []
+	for p in parts { if let a = p { push(all, a) } }
+	let sheet = _merged(all)
+	let form = first.leaf.form
+	let compound = form.kind==leaf.FEATHERED
+	if !compound { for i in 0..size*size { sheet.colour[4*i+3] = 255 } } // the outline is geometry
+	let skin = compound ? _clear("skin_colour", sheet.colour, size)? : _jpeg("skin_colour", sheet.colour, size)?
+	let cut: f32 = 0.96
+	let cm: f32 = 0.01
+	let g = plant_glb.PlantGlb {
+		meshes: [], pictures: [skin, _jpeg("skin_normal", sheet.normal, size)?, _jpeg("skin_surface", sheet.surface, size)?],
+		materials: [
+			"{\"name\":\"twig\",\"pbrMetallicRoughness\":{\"metallicFactor\":0,\"roughnessFactor\":0.85,\"baseColorFactor\":[0.2,0.15,0.1,1]}}",
+			"{\"name\":\"leaf\",\"doubleSided\":true,"+(compound ? "\"alphaMode\":\"MASK\",\"alphaCutoff\":0.4," : "")+
+			"\"normalTexture\":{\"index\":1},\"pbrMetallicRoughness\":{\"metallicFactor\":0,\"roughnessFactor\":1,\"baseColorTexture\":{\"index\":0},"+
+			"\"metallicRoughnessTexture\":{\"index\":2}},\"extras\":{\"surface\":\"r transmission, g roughness\",\"albedo\":\"brightness only, multiply by the leaf colour\","+
+			$"\"skinCm\":[{amounts.decimal(f64(form.width/cut), 6)},{amounts.decimal(f64(form.length/cut), 6)}]}}}}"
+		], extras: $"{{\"units\":\"metres\",\"card\":{amounts.decimal(f64(_card_size(s, seed)*cm), 6)},\"attributes\":{{\"_SWAY\":\"freedom in the wind, 0..1\"}}}}"
+	}
+	for k in 0..4 {
+		let m = plant_macro.mesh(_card(s, seed+u64(k)))
+		let name = $"{s.name}.sprig.{k}"
+		push(g.meshes, plant_glb.mesh_of(name, m, 0, 1, false))
+		print($"{name}: {len(m.corners)/3} triangles")
+	}
+	let _ = _file_done(w, s.name+".macro.glb", g)?
+}
+
+fn _repeating(w: Work) -> ! {
+	for blade in [false, true] {
+		let t = _atlas(512)
+		plant_macro.paint_leaf(t, blade)
+		_micro(w, blade ? "blade" : "leaf", t)?
+	}
+	for rough in [true, false] {
+		let t = _atlas(1024)
+		plant_macro.paint_bark(t, rough ? 1.0 : 0.1, 1)
+		_micro(w, rough ? "bark-rough" : "bark-smooth", t)?
+	}
+}
+
+fn _micro(w: Work, kind: str, t: sprig_picture.Atlas) -> ! {
+	_write(w, $"micro.{kind}.colour.png", _png(t.colour, t.size)?)?
+	_write(w, $"micro.{kind}.normal.png", _png(t.normal, t.size)?)?
+}
+
+// To the nearest whole number, halves away from zero.
+fn _nearest(x: f32) -> int = x<0.0 ? -int(f64(-x)+0.5) : int(f64(x)+0.5)
+
+// 16 bytes a sprig, little endian: int16 x,y,z cm; uint8 cell, light; int8 along x,y,z; int8 face x,y,z; uint16 size mm.
+fn _places(w: Work, all: [tree_foliage.Sprig], size: f32, name: str) -> ! {
+	let b: [u8] = []
+	for q in all {
+		for v in [q.at.x, q.at.y, q.at.z] { _word(b, _nearest(v)) }
+		push(b, q.picture&3)
+		push(b, _nearest(min(max(q.open, 0.0), 1.0)*255.0))
+		for v in [q.along.x, q.along.y, q.along.z, q.face.x, q.face.y, q.face.z] { push(b, _nearest(min(max(v, -1.0), 1.0)*127.0)&255) }
+		_word(b, _nearest(size*q.scale*10.0))
+	}
+	_write(w, name, str(b))?
+}
+
+fn _word(b: [u8], v: int) {
+	push(b, v&255)
+	push(b, v>>8&255)
+}
+
+fn _sprig_picture(s: tree_species.Species, seed: u64, px: int, size: f32) -> sprig_picture.Atlas {
+	let cell = _atlas(px)
+	sprig_picture.paint(cell, _card(s, seed), 0, 0, px, px, size, 3)
+	return cell
+}
+
+fn _sprigs_atlas(w: Work, leaves: [tree_species.Species], sizes: [f32], cells, size: int) -> sprig_picture.Atlas {
+	let out = _atlas(size)
+	let px = size/cells
+	let parts: [sprig_picture.Atlas?] = array(4*len(leaves), none)
+	let first = _card_seed(w)
+	parallel for c in 0..len(parts) { parts[c] = _sprig_picture(leaves[c/4], first+u64(c%4), px, sizes[c/4]) }
+	for c in 0..len(parts) {
+		if let cell = parts[c] {
+			for y in 0..px {
+				let to = 4*((c/cells*px+y)*size+c%cells*px)
+				let from = 4*y*px
+				for i in 0..4*px {
+					out.colour[to+i] = cell.colour[from+i]
+					out.normal[to+i] = cell.normal[from+i]
+					out.surface[to+i] = cell.surface[from+i]
+				}
+			}
+		}
+	}
+	sprig_picture.bleed(out)
+	return out
+}
+
+fn _named(pictures: [plant_glb.PlantPicture], name: str) -> int {
+	for i in 0..len(pictures) { if pictures[i].name==name { return i } }
+	return len(pictures)
+}
+
+// The bark of a species: painted for a palm, else from --materials, else one colour.
+fn _bark(w: Work, g: plant_glb.PlantGlb, s: tree_species.Species, size: int) -> ! {
+	let tint = $"\"baseColorFactor\":[{amounts.decimal(f64(s.red), 6)},{amounts.decimal(f64(s.green), 6)},{amounts.decimal(f64(s.blue), 6)},1],"
+	let materials = _text(w, "--materials", "")
+	if s.bark!="palm_bark"&&materials=="" {
+		push(g.materials, $"{{\"name\":\"{s.bark}\",\"pbrMetallicRoughness\":{{\"metallicFactor\":0,\"roughnessFactor\":0.9,\"baseColorFactor\":[0.28,0.23,0.18,1]}}}}")
+		return
+	}
+	var first = len(g.pictures)
+	if s.bark=="palm_bark" { // 120 cm around and along
+		let n = min(1024, size)
+		let tile = _atlas(n)
+		plant_macro.paint_palm(tile, 120.0, 16, 11)
+		let colour: [u8] = array(4*n*n, 255)
+		let surface: [u8] = array(4*n*n, 255)
+		plant_macro.colour_bark(tile.colour, vectors.vec(0.20, 0.178, 0.148), colour, surface) // the grey stem of a coconut palm
+		push(g.pictures, _clear("palm_bark_basecolor", colour, n)?)
+		push(g.pictures, _clear("palm_bark_normal", tile.normal, n)?)
+		push(g.pictures, _clear("palm_bark_orm", surface, n)?)
+	} else {
+		first = _named(g.pictures, s.bark+"_basecolor") // species may share a bark
+		if first==len(g.pictures) {
+			for suffix in ["_basecolor", "_normal", "_orm"] {
+				let name = s.bark+suffix
+				let path = fs.join(materials, name+".png")
+				if !fs.exists(path) { fail("missing "+name+".png") }
+				push(g.pictures, plant_glb.PlantPicture { mime: "image/png", name, bytes: fs.read(path, 0, fs.info(path)?.size)? })
+			}
+		}
+	}
+	push(g.materials, $"{{\"name\":\"{s.bark}\",\"normalTexture\":{{\"index\":{first+1}}},\"pbrMetallicRoughness\":{{\"metallicFactor\":0,{tint}\"baseColorTexture\":"+
+		$"{{\"index\":{first}}},\"metallicRoughnessTexture\":{{\"index\":{first+2}}}}}}}")
+}
+
+struct Grown {
+	wood: trees.Wood
+	form: trees.Form
+	seed: u64
+	owner: [int]
+	sprigs: [tree_foliage.Sprig]
+	height: int // cm
+}
+
+const _THICKEST = 220 // branches of a skeleton
+
+fn _grow(w: Work, s: tree_species.Species, v: int) -> Grown! {
+	let h = _seed_of(w, s.name, v)
+	let row = copy(s.form)
+	row[1] = has(w.options, "--height") ? _whole(w.options, "--height", "", -2147483647, 2147483647)? : int(long(row[1])*long(88+h%25)/100)
+	row[2] = has(w.options, "--crown") ? _whole(w.options, "--crown", "", -2147483647, 2147483647)? : int(long(row[2])*long(86+(h>>16)%29)/100)
+	let form = trees.form_of(row)
+	if !trees.sound(form) { fail("TerraWeave Arbor growth form") }
+	let wood = trees.grow(form, h)
+	let chains = trees.chains(wood)
+	let owner = array(chains, 0)
+	let most = min(_THICKEST, chains)
+	let _ = trees.thick(wood, h, most, owner, array(most+1, _bough()), array(most+1, _tuft()))
+	return Grown { wood, form, seed: h, owner, sprigs: tree_foliage.sprigs(wood, form, h, owner, 4), height: row[1] }
+}
+
+fn _bough() -> trees.Bough = trees.Bough { x0: 0, y0: 0, z0: 0, x1: 0, y1: 0, z1: 0, from: 0, to: 0, parent: 0 }
+fn _tuft() -> trees.Tuft = trees.Tuft { x: 0, y: 0, z: 0, radius: 0, bits: 0, branch: 0 }
+
+fn _tier(w: Work, s: tree_species.Species, level, cells: int, size: f32) -> tree_foliage.Detail {
+	var d = tree_foliage.detail(level, size*f32(s.sprig)*0.001, 0)
+	if s.sides>0&&level==trees.NEAR { d.sprigs = 7600 }
+	d.cells = cells
+	if w.film {
+		d.sides = 28
+		d.bends = 3
+		d.thinnest = 0.0
+	}
+	return d
+}
+
+// Species with the same cards share their pictures.
+fn _different(group: [tree_species.Species]) -> [tree_species.Species] {
+	let out: [tree_species.Species] = []
+	for s in group { if _leaf_set(out, s)==len(out) { push(out, s) } }
+	return out
+}
+
+fn _leaf_set(leaves: [tree_species.Species], s: tree_species.Species) -> int {
+	for i in 0..len(leaves) { if _same_cards(leaves[i], s) { return i } }
+	return len(leaves)
+}
+
+fn _trees(w: Work, group: [tree_species.Species], size, far: int) -> ! {
+	let leaves = _different(group)
+	var cells = 2
+	while cells*cells<4*len(leaves) { cells *= 2 }
+	let sizes = map(leaves, s => _card_size(s, _card_seed(w)))
+	let atlas = _sprigs_atlas(w, leaves, sizes, cells, size)
+	let g = plant_glb.PlantGlb {
+		meshes: [], pictures: [_clear("leaves_colour", atlas.colour, size)?, _jpeg("leaves_normal", atlas.normal, size)?, _jpeg("leaves_surface", atlas.surface, size)?],
+		materials: [
+			"{\"name\":\"foliage\",\"doubleSided\":true,\"alphaMode\":\"MASK\",\"alphaCutoff\":0.4,\"normalTexture\":{\"index\":1},\"pbrMetallicRoughness\":{\"metallicFactor\":0,"+
+			"\"roughnessFactor\":1,\"baseColorTexture\":{\"index\":0},\"metallicRoughnessTexture\":{\"index\":2}},"+
+			"\"extras\":{\"surface\":\"r transmission, g roughness, b wood\",\"albedo\":\"brightness only, multiply by the leaf colour\"}}"
+		], extras: "{\"units\":\"metres\",\"attributes\":{\"_OPEN\":\"light that reaches the place, 0..1\",\"_SWAY\":\"freedom in the wind, 0..1\"}}"
+	}
+	let barks: [str] = []
+	let report: [str] = []
+	let fars: [str] = []
+	for s in group {
+		var bark = find(barks, s.name)
+		if bark<0 {
+			bark = len(barks)
+			push(barks, s.name)
+			_bark(w, g, s, size)?
+		}
+		let set = _leaf_set(leaves, s)
+		for v in 0..w.variants {
+			let t = _grow(w, s, v)?
+			for i in 0..len(t.sprigs) { t.sprigs[i].picture += 4*set }
+			for level in 0..(w.film ? 1 : LEVELS) {
+				let m = tree_foliage.dressed(t.wood, t.form, t.seed, t.owner, t.sprigs, _tier(w, s, level, cells, sizes[set]))
+				if level==0&&far>0 { push(fars, _far(w, m, atlas, $"{s.name}.{v}", far)?) }
+				let name = $"{s.name}.{v}.{level}"
+				push(g.meshes, plant_glb.mesh_of(name, m, bark+1, 0, false))
+				push(report, $"{name}: {len(m.corners)/3} triangles, {amounts.short(f64(t.height)/100.0, 2)} m")
+			}
+		}
+	}
+	let name = w.pack=="" ? group[0].name : w.pack
+	let bytes = _file_done(w, name+".glb", g)?
+	if far>0 { _write(w, name+".far.json", $"{{\"frames\":{FRAMES},\"units\":\"metres\",\"plants\":{{\n{join(fars, ",\n")}\n}}}}\n")? }
+	for line in report { print(line) }
+	print($"{name}.glb: {bytes/1024} KB")
+}
+
+fn _run() -> ! {
+	let a = args()
+	let options: {str: str} = {}
+	for i in 0..len(a)/2 { options[a[2*i]] = a[2*i+1] }
+	if len(a)%2!=0||!has(options, "--out") { fail(USAGE) }
+	let seed = has(options, "--seed") ? options["--seed"] : "1"
+	if options["--out"]=="" { fail(USAGE) }
+	if !is_long(seed) { fail("--seed needs a whole number") }
+	let levels = has(options, "--levels") ? options["--levels"] : "game"
+	let w = Work {
+		options, out: options["--out"], pack: has(options, "--pack") ? options["--pack"] : "", variants: _whole(options, "--variants", "3", 1, 16)?, seed: u64(long(seed)),
+		film: levels=="film", close: levels=="macro"
+	}
+	let size = _whole(options, "--atlas", "2048", 256, 8192)?
+	let far = has(options, "--far") ? _whole(options, "--far", "", 256, 4096)?/8*8 : 0
+	if has(options, "--tufts") {
+		_all_tufts(w)?
+		return
+	}
+	let list: [tree_species.Species] = []
+	for n in _names(_text(w, "--species", "oak")) { push(list, _species_named(n)?) }
+	fs.make_dir(w.out)?
+	if w.close {
+		for s in list {
+			_close_up(w, s, size)?
+			let cm = _card_size(s, _card_seed(w))
+			for v in 0..w.variants { _places(w, _grow(w, s, v)?.sprigs, cm*f32(s.sprig)*0.001, $"{s.name}.{v}.places.bin")? }
+		}
+		_repeating(w)?
+		return
+	}
+	if w.pack!="" { _trees(w, list, size, far)? } else { for s in list { _trees(w, [s], size, far)? } }
+}
+
+fn _card_seed(w: Work) -> u64 = w.seed*97+1
+
+fn main() {
+	if let _ = _run() { return } else why {
+		print(why)
+		exit(1)
+	}
+}
