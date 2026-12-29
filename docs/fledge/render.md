@@ -520,6 +520,12 @@ Random scenes on a device that sometimes refuses, loses frames or stops give the
 (6.6 million calls), 6000 on the processor, 1500 worlds of pages, 3000 games with settings, some of them wrong. One text differs: after a refused move of the
 grids the C++ could still say "waiting for prior GPU users" of an earlier frame, Fledge says why it was refused. Their speed is not measured yet.
 
+`gi_holes.fdg` holds what a ray of this light finds on a leaf with holes, on grains and on relief: 34,000 random scenes with 1.3 million rays give the
+same hits as the C++ (431 ms before, 373 ms now for 220,000 rays, GCC). `gi_movers.fdg` puts triangles that move into the frame of the card: streams of
+vertices a kernel wrote, groups of triangles the card chose, bodies with joints. 40,000 random frames, a third with refusals, give the same calls and
+answers. Two differences: the C++ asked a model whether its vertices were kept in memory, a model in Fledge keeps none; what lies beside the triangles is
+asked once more after encoding whether it is still true, whatever its kind (the C++ asked only relief of land).
+
 ## Lamps of LumaWeave in detail
 
 `luma_lights.fdg` says how large a picture and how many tries a view may have, slows down when the card is late, gives the light of all lamps at a
@@ -1097,11 +1103,19 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/render/DynamicGiHost.h`: `gi_host.fdg`
 - `engine/render/GiAttention.h`: `gi_queue.fdg`
 - `engine/render/GiChunkedGeometry.h`: `gi_world.fdg`
+- `engine/render/GiCpuAlphaImage.h`: `gi_holes.fdg`
+- `engine/render/GiCpuAlphaVisibility.h`: `gi_holes.fdg`
 - `engine/render/GiCpuTraceBudget.h`: `gi_queue.fdg`
 - `engine/render/GiDynamicProbeReference.h`: `gi_probes.fdg`
 - `engine/render/GiDynamicProbeTexture.h`: `gi_probes.fdg`
 - `engine/render/GiGeometryScene.h`: `gi_world.fdg`
+- `engine/render/GiGpuCasterRefitMetal.h`: `gi_movers.fdg`
+- `engine/render/GiGpuCasterStatus.h`: `gi_movers.fdg`
+- `engine/render/GiGpuCasterStatusTail.h`: `gi_movers.fdg`
+- `engine/render/GiGpuCasterTriangleBudget.h`: `gi_movers.fdg`
 - `engine/render/GiGpuChunkBvhCache.h`: `gi_world.fdg`
+- `engine/render/GiGpuClusterCasterBatch.h`: `gi_movers.fdg`
+- `engine/render/GiGpuDeformedCasterBatch.h`: `gi_movers.fdg`
 - `engine/render/GiGpuPagedBvhArena.h`: `gi_world.fdg`
 - `engine/render/GiGpuPagedCasterPacket.h`: `gi_world.fdg`
 - `engine/render/GiGpuResidencyPlanner.h`: `gi_world.fdg`
