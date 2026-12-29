@@ -52,7 +52,6 @@
     "tests/libraries/nav_path_migration.cpp",
     "tests/libraries/nav_search.cpp",
     "tests/libraries/nav_search_legacy.h",
-    "tests/libraries/spatium_queries45.cpp",
     "tests/render/nav_gpu_fixture.h",
     "tests/render/nav_gpu_funnel_fixture.h",
     "tests/render/nav_gpu_gles.cpp",

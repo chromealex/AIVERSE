@@ -134,7 +134,6 @@
     "engine/spatial/GpuCandidateMaskTypes.h",
     "engine/spatial/GpuComputeKernel.h",
     "engine/spatial/GpuGridQuery.h",
-    "engine/spatial/GpuHzbOcclusion.h",
     "engine/spatial/GpuJumpFlood.h",
     "engine/spatial/GpuMortonBvhBuild.h",
     "engine/spatial/GpuMortonMaintenance.h",

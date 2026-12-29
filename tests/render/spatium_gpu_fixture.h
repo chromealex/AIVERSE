@@ -7,7 +7,6 @@
 #include "spatium_gpu_maintenance_fixture.h"
 #include "spatium_gpu_temporal_fixture.h"
 #include "spatium_gpu_neighbor_fixture.h"
-#include "spatium_gpu_hzb_fixture.h"
 #include "resonance_gpu_fixture.h"
 #include "spatium_gpu_ray_fixture.h"
 #include "spatium_gpu_jfa_fixture.h"
@@ -132,7 +131,6 @@ inline int run(gfx::Device& d) {
         runMaintenance(d);
         runTemporal(d);
         runNeighbor(d);
-        runHzb(d);
         runRays(d);
         runJumpFlood(d);
         test45::runStage45(d);

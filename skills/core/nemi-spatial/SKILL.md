@@ -170,12 +170,12 @@ Reuse these before writing a new broad phase or neighbour search:
 
 ## SPATIUM owns spatial hashing and culling algorithms (stage 41)
 SPATIUM is the single home for space partitioning, hashing, broad phase, neighbour search and visibility/occlusion algorithms. Other subsystems (render, physics, AI, world) are adapters: they bind their resources and call SPATIUM, they do not keep a private copy of the algorithm.
-- HZB occlusion: `HzbOcclusion.h` (`HzbConvention::halving()/metalTiled()`, `buildHzbPyramid`, `hzbBoxHidden`, `hzbHiddenGlsl/Msl`, `hzbReduceTextureGlsl/Msl`) and `GpuHzbOcclusion.h` (storage-buffer build + query, Vulkan/GLES/Metal). The STRATA two-pass renderer path consumes the generated shader code.
+- What large things hide: `engine/fledge/occlusion.fdg` (draws them into a small depth buffer, makes the pyramid of farthest depths, tests boxes, without a graphics card); on the GPU `occluders.fdg` and `depth_pyramid.fdg`. The renderer uses the same `hidden_box.fdg` in its two passes; its two kinds of pyramids are in `HzbOcclusion.h`.
 
 ## SPATIUM stage 42 — new algorithms and adapters
 Reuse before writing a private grid, BVH or culling loop:
 - GPU: `GpuRayQuery.h` (batched stackless closest-hit rays over the plain wide BVH forest, `gpuRayReference` CPU fallback); `GpuNeighborGrid.h` hashed unbounded mode (no world box) and k-nearest rows.
-- Occlusion/culling: `CpuOcclusionRaster.h` (conservative CPU depth raster feeding `buildHzbPyramid`/`hzbBoxHidden`), `ShadowCasterCulling.h` (`DirectionalShadowCull`), `PortalVisibility.h` (`PortalGraph::visibleCells`, cells + portals with view-plane clipping).
+- Rooms: `geometry/rooms` of Fledge (`seen` for an eye, `sets` for all places); on the GPU `portals.fdg` with the rows of `engine/fledge/room_rows.fdg`. `PortalVisibility.h` is the C++ that `engine/buildings` still uses.
 - Broad phase: package `spatial/contacts` of Fledge (exact rational time of impact for CCD), `spatial/changes` (`changes`: what began and ended between two lists of pairs; `heard`: who is near enough to hear of what, with a wider rim to leave).
 - Trees: `Bvh::rebuildDegradedSubtrees(percent)` (treelet repair), `BvhBuildPolicy::Ploc`; curves: `SpaceFillingCurve.h` (`mortonKey/mortonKey3/hilbertKey` and decode).
 - Owner adapters (pick by shape of the data): `SortedCellGrid` (static integer snapshot; `visitPoint`, `visitCellMembers`, `visitOccupiedCells`), `SparseCellBuckets` (persistent per-frame integer buckets), `DenseCellLists` (one-cell bounded map, ascending members), `SortedCellEntries` + `floatCellCoord` (float-keyed solver scratch with capacity reuse), `CenterCellClusters` (loose cluster grid / point buckets with `visitNeighborhood`), `KeyedIntervalIndex` (keyed 1-axis prefix-max sweep), `fledge::RayTree` (`engine/fledge/RayTree.h`: rays against float triangles, first or any hit).
@@ -195,19 +195,19 @@ Reuse these before writing a private version:
 - Trees on the GPU: `engine/fledge/ploc_rows.fdg` has the steps to build and refit one there (`ploc_tree.fdg`; the flat forest is for `ray_boxes.fdg` and `wide_query.fdg`), `engine/fledge/packed_rows.fdg` packs a tree with 8 children to a node into 80 bytes a node for `packed_bvh.fdg`.
 - Structures: `SparseBrickVolume.h` (8^3 bricks, ordered index, empty-brick skipping ray march), package `geometry` of Fledge: `exact` (exact predicates), `delaunay` (plane and space, `find` with the weights of the corners, e.g. for light probes), `ball` (smallest ball, a quick one, balls around balls).
 - Queries: `geometry/rooms` of Fledge (`sets`: what can be seen from any place of a room, conservative, as bytes; `seen`: from an eye), package `spatial` of Fledge: `rays` (the first thing on a ray), `motion` (boxes that move for one step: exact questions at a moment, over the step, rays).
-- Tests: `spatium_structures44`, `spatium_queries44`, `spatium_lights_jfa44`, `spatium_lod_obb44`; GPU fixtures in `spatium_gpu_vulkan`/`spatium_gpu_gles`.
+- Tests: `spatium_structures44`, `spatium_lights_jfa44`, `spatium_lod_obb44`; GPU fixtures in `spatium_gpu_vulkan`/`spatium_gpu_gles`.
 
 
 ## SPATIUM stage 45 — new algorithms, every one with a GPU twin
 Every algorithm below has a CPU reference and a GPU twin (Vulkan, GLES and Metal from one shader body via `GpuComputeKernel.h`), checked against each other in `spatium_gpu_vulkan`/`spatium_gpu_gles` (`NEMI_SPATIUM_GPU_ONLY=45` runs only these). Integer formulations are bit-identical; float twins are conservative supersets or documented tolerances.
 - Shared GPU scaffolding: `GpuComputeKernel.h` (`GpuKernelSet`). Write new SPATIUM kernels once in Fledge in `engine/compute/shaders/` (exact 64-bit helpers in `wide.fdg` and `number.fdg`) and run `tools/fledge/shaders.py`, not GLSL and MSL by hand.
 - Queries: kernel `near_points.fdg` (k nearest, the same as package `spatial/kd`; `tests/fledge/kernels/points.fdg`), kernel `shape_cast.fdg` (sphere, box and box with round edges along a line; `space.sweep_rounded` of package `geometry`; tree rows by `space_rows.forest`; `tests/fledge/kernels/ways.fdg`), `geometry/convex` (distance with the nearest points, or depth with the normal) with kernel `convex_pairs.fdg` (status 3 means: ask the package; `tests/fledge/kernels/convex.fdg`).
-- Visibility: `GpuOcclusionRaster.h` (twin of `CpuOcclusionRaster`, conservative), `GpuPortalVisibility.h` (batched eyes over `PortalVisibility`, superset), `CascadedShadowCulling.h` + `GpuCascadedShadowCull.h` (practical splits, texel-snapped cascades, per-caster cascade masks).
+- The shadow of the sun in parts: `engine/fledge/sun_parts.fdg` (where to cut the view, shadow maps that move by whole texels, which boxes throw a shadow into which part); on the GPU `shadow_casters.fdg`.
 - Fields: `MeshSdf.h` (signed distance from a closed mesh with pseudonormals, `SdfVolume` bake/sample/gradient/sphere trace) + `GpuMeshSdf.h`; `sdf_bvh.fdg` (the distance to many balls, boxes with round edges and capsules, and rays to them) over a tree of `engine/fledge/float_tree.fdg`; `FloatBoxHierarchy.h` is the C++ tree of `MeshSdf.h`.
 - Structures: `SparseVoxelOctree.h` + `GpuSparseVoxelOctree.h` (pointerless SVO, empty-subtree skipping rays, equal to a dense DDA), `box_rotations.fdg` (turns a tree of `float_tree.fdg` after its boxes have moved, so that rays meet fewer of them).
 - Geometry: package `geometry` of Fledge: `geometry/hull` (exact hull) with kernel `convex_hull.fdg`, `geometry/parts` (a mesh as cubes and as convex parts) with kernel `mesh_voxels.fdg`, `geometry/delaunay` (exact triangulation; Voronoi cells in `geometry/plane`) with kernel `delaunay_fan.fdg`. Tests: `tests/fledge/kernels/bodies.fdg`, `points.fdg`. The nemilib float `delaunay`/`voronoi` stay for their callers; GPU spatial hashing is the existing `GpuNeighborGrid` hashed mode.
 - Path search and navigation are not SPATIUM: they live in the NAV library (`engine/nav`, `nemi::nav`, skill `nemi-nav`), which builds on SPATIUM. Do not add pathfinding, avoidance or other non-spatial algorithms here.
-- Tests: `spatium_queries45`, `spatium_structures45`; GPU fixtures `tests/render/spatium_gpu_*45_fixture.h`.
+- Tests: `spatium_structures45`, `tests/fledge/kernels/seen.fdg`; GPU fixtures `tests/render/spatium_gpu_*45_fixture.h`.
 
 
 ## SPATIUM stage 47 — R-tree, multi-level grid on GPU, CCD on GPU

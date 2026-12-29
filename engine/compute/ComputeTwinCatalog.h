@@ -31,7 +31,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
 #define NEMI_COMPUTE_TWINS(X) \
     X("spatial.bvh_rotations", "spatial", "tests/fledge/kernels/fields.fdg", "engine/compute/shaders/box_rotations.fdg", BitExact) \
     X("spatial.candidate_mask", "spatial", "engine/spatial/GpuCandidateMaskTypes.h", "engine/spatial/GpuCandidateMask.h", BitExact) \
-    X("spatial.cascaded_shadow_cull", "spatial", "engine/spatial/CascadedShadowCulling.h", "engine/spatial/GpuCascadedShadowCull.h", Conservative) \
+    X("spatial.cascaded_shadow_cull", "spatial", "tests/fledge/kernels/seen.fdg", "engine/compute/shaders/shadow_casters.fdg", Conservative) \
     X("spatial.clustered_lights", "spatial", "engine/fledge/light_cells.fdg", "engine/compute/shaders/light_clusters.fdg", Conservative) \
     X("spatial.convex_hull", "spatial", "tests/fledge/kernels/bodies.fdg", "engine/compute/shaders/convex_hull.fdg", BitExact) \
     X("spatial.convex_query", "spatial", "tests/fledge/kernels/convex.fdg", "engine/compute/shaders/convex_pairs.fdg", Tolerance) \
@@ -40,7 +40,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("spatial.geodesic_sphere", "spatial", "engine/spatial/SphereTopology.h", "engine/spatial/GpuGeodesicSphere.h", BitExact) \
     X("spatial.grid_query", "spatial", "engine/spatial/GpuGridTypes.h", "engine/spatial/GpuGridQuery.h", Conservative) \
     X("spatial.hierarchical_grid", "spatial", "tests/fledge/kernels/box_trees.fdg", "engine/compute/shaders/level_grid.fdg", BitExact) \
-    X("spatial.hzb_occlusion", "spatial", "engine/spatial/HzbOcclusion.h", "engine/spatial/GpuHzbOcclusion.h", Conservative) \
+    X("spatial.hzb_occlusion", "spatial", "tests/fledge/kernels/seen.fdg", "engine/compute/shaders/depth_pyramid.fdg", Conservative) \
     X("spatial.jump_flood", "spatial", "engine/spatial/JumpFlood.h", "engine/spatial/GpuJumpFlood.h", BitExact) \
     X("spatial.kd_tree_knn", "spatial", "tests/fledge/kernels/points.fdg", "engine/compute/shaders/near_points.fdg", BitExact) \
     X("spatial.mesh_sdf", "spatial", "engine/spatial/MeshSdf.h", "engine/spatial/GpuMeshSdf.h", Tolerance) \
@@ -48,9 +48,9 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("spatial.morton_bvh_build", "spatial", "engine/spatial/GpuMortonBvhTypes.h", "engine/spatial/GpuMortonBvhBuild.h", BitExact) \
     X("spatial.morton_maintenance", "spatial", "engine/spatial/GpuMortonMaintenanceTypes.h", "engine/spatial/GpuMortonMaintenance.h", BitExact) \
     X("spatial.neighbor_grid", "spatial", "engine/spatial/GpuNeighborGrid.h", "engine/spatial/GpuNeighborGrid.h", BitExact) \
-    X("spatial.occlusion_raster", "spatial", "engine/spatial/CpuOcclusionRaster.h", "engine/spatial/GpuOcclusionRaster.h", Conservative) \
+    X("spatial.occlusion_raster", "spatial", "tests/fledge/kernels/seen.fdg", "engine/compute/shaders/occluders.fdg", Conservative) \
     X("spatial.ploc_build", "spatial", "tests/fledge/kernels/ploc.fdg", "engine/compute/shaders/ploc_tree.fdg", BitExact) \
-    X("spatial.portal_visibility", "spatial", "engine/spatial/PortalVisibility.h", "engine/spatial/GpuPortalVisibility.h", Conservative) \
+    X("spatial.portal_visibility", "spatial", "tests/fledge/kernels/seen.fdg", "engine/compute/shaders/portals.fdg", Conservative) \
     X("spatial.box_query", "spatial", "engine/spatial/GpuQueryTypes.h", "engine/spatial/GpuQuery.h", Tolerance) \
     X("spatial.radix_sort", "spatial", "engine/spatial/GpuMortonBvhTypes.h", "engine/spatial/GpuRadixSort.h", BitExact) \
     X("spatial.ray_query", "spatial", "engine/spatial/GpuRayQuery.h", "engine/spatial/GpuRayQuery.h", Tolerance) \

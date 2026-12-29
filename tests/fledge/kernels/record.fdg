@@ -44,6 +44,8 @@ fn _flat(list: [uvec4]) -> [u32] {
 fn numbers(name: str, list: [u32]) { print($"#buffer {name} {_all(list)}") }
 fn buffer(name: str, list: [uvec4]) { numbers(name, _flat(list)) }
 fn run(kernel: str, threads: int, params: [uvec4], buffers: str) { print($"#run {kernel} {threads} {_all(_flat(params))} : {buffers}") }
+// Threads in two directions.
+fn run_flat(kernel: str, wide, tall: int, params: [uvec4], buffers: str) { print($"#run {kernel} {wide}x{tall} {_all(_flat(params))} : {buffers}") }
 fn check(name: str, list: [uvec4]) { print($"#check {name} {4*len(list)} {words.digest(7, list)}") }
 fn check_numbers(name: str, list: [u32]) { print($"#check {name} {len(list)} {words.digest_numbers(7, list)}") }
 

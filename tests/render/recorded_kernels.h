@@ -47,7 +47,7 @@ class RecordedKernels {
     void drop(const std::string& name) {
         if (const auto old = buffers_.find(name); old != buffers_.end()) device_.destroyBuffer(old->second), buffers_.erase(old);
     }
-    void run(const std::string& name, uint32_t threads, const std::vector<uint32_t>& params, const std::vector<gfx::BufferHandle>& buffers) {
+    void run(const std::string& name, uint32_t threads, uint32_t rows, const std::vector<uint32_t>& params, const std::vector<gfx::BufferHandle>& buffers) {
         const auto kernel = kernels_.find(name);
         need(kernel != kernels_.end() && kernel->second.buffers == buffers.size(), "no kernel " + name + " with these buffers");
         auto& set = sets_[name];
@@ -55,7 +55,7 @@ class RecordedKernels {
             set = std::make_unique<spatial::GpuKernelSet>();
             need(set->initialize(device_, {kernel->second}, name.c_str()), name + " does not compile: " + device_.lastError());
         }
-        submit(name, [&] { return set->encode(device_, 0, buffers.data(), buffers.size(), params.data(), params.size() * 4, threads); });
+        submit(name, [&] { return set->encode(device_, 0, buffers.data(), buffers.size(), params.data(), params.size() * 4, threads, rows); });
         ++runs_;
     }
     void check(const std::string& name, size_t count, uint64_t digest) {
@@ -106,12 +106,13 @@ public:
                 need(buffers_[name].valid(), "buffer " + name);
             } else if (what == "run") {
                 std::string entry, buffer;
-                uint32_t threads = 0;
+                uint32_t threads = 0, rows = 1;
                 line >> entry >> threads;
+                if (line.peek() == 'x') line.get(), line >> rows; // record.run_flat
                 const auto params = words(line);
                 std::vector<gfx::BufferHandle> buffers;
                 while (line >> buffer) buffers.push_back(buffers_.at(buffer));
-                run(name + " " + entry, threads, params, buffers);
+                run(name + " " + entry, threads, rows, params, buffers);
             } else if (what == "near") {
                 float tolerance = 0;
                 line >> tolerance;

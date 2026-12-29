@@ -45,12 +45,12 @@ public:
         return encode(d,kernel,buffers.begin(),buffers.size(),params,paramBytes,threads);
     }
     bool encode(gfx::Device& d,size_t kernel,const gfx::BufferHandle* buffers,size_t count,const void* params,
-                size_t paramBytes,uint32_t threads){
-        if(!ready(d)||kernel>=kernels_.size()||!threads||threads>kMaxGpuQueryEntries)return false;
+                size_t paramBytes,uint32_t threads,uint32_t rows=1){
+        if(!ready(d)||kernel>=kernels_.size()||!threads||!rows||threads>kMaxGpuQueryEntries/rows)return false;
         if(!d.beginCompute(kernels_[kernel]))return false;
         for(uint32_t slot=0;slot<count;++slot)d.setComputeBuffer(slot,buffers[slot]);
         d.setComputeUniforms(params,paramBytes);
-        const bool ok=d.dispatchChecked(threads);d.endCompute();return ok;
+        const bool ok=d.dispatchChecked(threads,rows);d.endCompute();return ok;
     }
     // Zeroes the first words of a buffer with the kernel flat_query::reset.
     bool encodeReset(gfx::Device& d,size_t kernel,gfx::BufferHandle words,uint32_t count){
