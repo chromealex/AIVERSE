@@ -1,0 +1,3 @@
+# makes the generated files of st3 from a copy, so that the sources may change meanwhile
+N=@REPO@; S=@REPO@; rm -rf $N; mkdir -p $N/engine $N/tools; cp -r $S/engine/fledge $N/engine/; cp -r $S/tools/fledge $N/tools/; for d in platform apps docs libraries demos games examples; do ln -s $S/$d $N/$d; done; for d in $S/tools/*; do b=$(basename $d); [ $b = fledge ] || ln -s $d $N/tools/$b; done; for d in $S/engine/*; do b=$(basename $d); [ $b = fledge ] || ln -s $d $N/engine/$b; done
+cd $N; FLEDGE=@FLEDGE@ python3 tools/fledge/generate.py nemi_fdg > /tmp/gen.tmp 2>&1; mv /tmp/gen.tmp /tmp/gen.log; grep -q ^wrote /tmp/gen.log && bash /tmp/gencopy.sh; echo end >> /tmp/gen.log

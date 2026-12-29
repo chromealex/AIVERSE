@@ -1,10 +1,23 @@
+// What water does to a body in it (engine/world/nereid/NereidBuoyancySystems.h): push upwards and drag to the current, without weight. The host of the
+// body adds it to its speed.
+use game/archive
 use game/num
+use game/vec
+use water
 
 @c value struct WaterBuoyancyComponent {
-	buoyancy_acceleration: num.Num
-	linear_drag: num.Num
-	immersion_height: num.Num
+	buoyancy_acceleration: num.Num // m/s² all the way under water
+	linear_drag: num.Num // 1/s
+	immersion_height: num.Num // metres
 	enabled: bool
+}
+
+struct WaterVelocityInputComponent { velocity: vec.V3 }
+
+struct WaterForceComponent {
+	acceleration: vec.V3
+	immersed_fraction: num.Num
+	sampled_tick: long
 }
 
 fn new_water_buoyancy_component() -> WaterBuoyancyComponent {
@@ -14,4 +27,33 @@ fn new_water_buoyancy_component() -> WaterBuoyancyComponent {
 		immersion_height: num.of(2),
 		enabled: true
 	}
+}
+fn new_water_velocity() -> WaterVelocityInputComponent = WaterVelocityInputComponent { velocity: vec.new_v3() }
+fn new_water_force() -> WaterForceComponent = WaterForceComponent { acceleration: vec.new_v3(), immersed_fraction: num.zero(), sampled_tick: 0 }
+
+fn is_sound(b: WaterBuoyancyComponent) -> bool {
+	return b.enabled&&b.immersion_height>num.zero()&&b.immersion_height<=num.of(10000)&&b.buoyancy_acceleration>=num.zero()&&b.buoyancy_acceleration<=num.of(1000)&&b.linear_drag>=num.zero()&&b.linear_drag<=num.of(1000)
+}
+
+// `depth` below the surface, which way is up there and the current.
+fn force(depth: num.Num, up, flow: vec.V3, b: WaterBuoyancyComponent, velocity: vec.V3) -> WaterForceComponent {
+	let out = array(4, num.zero())
+	water.push(depth, b.immersion_height, b.buoyancy_acceleration, b.linear_drag, [up.x, up.y, up.z], [velocity.x, velocity.y, velocity.z], [flow.x, flow.y, flow.z], out)
+	return WaterForceComponent { acceleration: vec.V3 { x: out[0], y: out[1], z: out[2] }, immersed_fraction: out[3], sampled_tick: 0 }
+}
+
+fn save_buoyancy(a: archive.Archive, b: WaterBuoyancyComponent) -> WaterBuoyancyComponent {
+	let buoyancy_acceleration = archive.number(a, b.buoyancy_acceleration)
+	let linear_drag = archive.number(a, b.linear_drag)
+	let immersion_height = archive.number(a, b.immersion_height)
+	return WaterBuoyancyComponent { buoyancy_acceleration, linear_drag, immersion_height, enabled: archive.flag(a, b.enabled) }
+}
+
+fn save_velocity(a: archive.Archive, v: WaterVelocityInputComponent) -> WaterVelocityInputComponent = WaterVelocityInputComponent { velocity: archive.point(a, v.velocity) }
+
+fn save_force(a: archive.Archive, f: WaterForceComponent) -> WaterForceComponent {
+	f.acceleration = archive.point(a, f.acceleration)
+	f.immersed_fraction = archive.number(a, f.immersed_fraction)
+	f.sampled_tick = archive.half(a, f.sampled_tick)
+	return f
 }

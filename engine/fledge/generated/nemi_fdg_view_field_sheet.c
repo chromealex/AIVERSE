@@ -156,9 +156,9 @@ static inline S_game_rows_At f_item_view_fields(S_game_rows_Doc * v0, S_game_row
 static tn_enum * f_list_view_fields(S_game_rows_Doc * v0, S_game_rows_At v1, int32_t v2);
 static inline int32_t f__digit_view_fields(int32_t v0);
 static E_46a2fb23 f_hex_colour(tn_str * v0);
-struct c_mesh_reduce_931 { int64_t a_279; int32_t *o_279; tn_arr * v7; int32_t v5; int32_t v13; int32_t v8; };
-static void w_mesh_reduce_837(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_931 *c = c_;
+struct c_mesh_reduce_930 { int64_t a_279; int32_t *o_279; tn_arr * v7; int32_t v5; int32_t v13; int32_t v8; };
+static void w_mesh_reduce_836(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_930 *c = c_;
 int64_t a_279 = c->a_279; int32_t *o_279 = c->o_279;
 tn_arr * v7 = c->v7;
 int32_t v5 = c->v5;
@@ -1828,8 +1828,8 @@ v13 = t_30;
 int64_t a_31 = 0, n_31 = tn_range_len(a_31, v12, 16055795926);
 tn_arr *t_31 = tn_arr_new(n_31, 4, 16055795926);
 int32_t *o_31 = t_31->p;
-struct c_mesh_reduce_931 c_mesh_reduce_931 = { a_31, o_31, v7, v5, v13, v8 };
-if (tn_par(w_mesh_reduce_837, &c_mesh_reduce_931, sizeof c_mesh_reduce_931, n_31, 21, 0)) {
+struct c_mesh_reduce_930 c_mesh_reduce_930 = { a_31, o_31, v7, v5, v13, v8 };
+if (tn_par(w_mesh_reduce_836, &c_mesh_reduce_930, sizeof c_mesh_reduce_930, n_31, 21, 0)) {
 } else {
 for (int64_t i_31 = 0; i_31 < n_31; i_31++) {
 v14 = a_31 + i_31;

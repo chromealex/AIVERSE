@@ -346,7 +346,18 @@ A frame of the weather for the eye 1.78 and 2.45, of the sky 1.62 and 1.54, of n
 
 A tone through a building of 1,000 members 251 and 149 microseconds; projecting a shadow 26 and 23 nanoseconds, being carried by it 58 and 44.
 
+## Box3D
+
+Box3D is a package of the Fledge repository, `packages/box3d` (pull request 149 there), not a module here. The same bits as `third_party/box3d` without joined multiply
+and add. `third_party/box3d` stays until its last caller has moved. What was compared: docs/agent-handoffs/fledge-box3d-package.md.
+Slow for now, to be tuned at the end (600 steps, seconds, C scalar / SSE / Fledge): grid mesh 0.027 / 0.013 / 0.069, wave mesh 0.037 / 0.019 / 0.104, 120 bodies on a
+plate 0.304 / 0.176 / 0.417. One thread only.
+
 ## Ready, waits for its callers
+
+States and saves of fights, matches, ways to move, trains, stories and of a body carried by a shadow (`*_states.fdg`, `shadow_rider.fdg`): old and new ran the same
+1,200 random matches in each number mode, about 125,000 ticks; answers, states, events, sums and every byte of the saves were equal. The old code refused by not
+changing anything; here a step says `false` or `none`, and the state stays as it was.
 
 The old C++ and the new Fledge got the same random liquids and a device that writes down every call and sometimes refuses one: the same calls, bytes and
 particles in both number modes (six seeds in fixed point, two in float, 720 runs with emitters, bodies, ground, lack of room and refusals). It has not run on a real GPU yet. `liquid_draw.fdg` the same way: five seeds, 1,300 runs with pictures, meshes, settings and refusals.
@@ -401,6 +412,14 @@ number mode (about 60,000 steps), the same answers, states and saves after every
 - `engine/animation/director/ClipBake.h`: `motion_maker.fdg`
 - `engine/animation/director/ExternalMotionProvider.h`: `motion_maker.fdg`
 - `engine/animation/director/GpuMotionEval.h`: `motion_gpu.fdg`
+- `engine/physics/MeshPairCompute.h`: `mesh_pair_gpu.fdg`
+- `engine/physics/StaticBoxBatch.h`: `rigid_boxes.fdg`
+- `engine/physics/StaticBoxBindings.h`: `rigid_boxes.fdg`
+- `engine/physics/StaticBoxEcs.h`: `rigid_boxes.fdg`
+- `engine/physics/StaticBoxPersistence.h`: `rigid_boxes.fdg`
+- `engine/physics/StaticBoxReference.h`: `rigid_boxes.fdg`
+- `engine/physics/StaticBoxRestoreBarrier.h`: `rigid_boxes.fdg`
+- `engine/physics/StaticBoxSimulation.h`: `rigid_boxes.fdg`
 - `engine/animation/director/MotionPath.h`: `motion_maker.fdg`
 - `engine/animation/director/MotionProvider.h`: `motion_maker.fdg`, `motion_trial.fdg`
 - `engine/animation/director/MotionSequence.h`: `motion_maker.fdg`
@@ -479,6 +498,18 @@ number mode (about 60,000 steps), the same answers, states and saves after every
 - `libraries/include/nemilib/BehaviorBlackboardEcs.h`: `mind_groups.fdg`
 - `libraries/include/nemilib/BehaviorGroupEcs.h`: `mind_groups.fdg`
 - `libraries/include/nemilib/BehaviorOrganizationEcs.h`: `mind_groups.fdg`
+- `engine/mechanics/Melee.h`: `combat_states.fdg`
+- `engine/mechanics/CombatActions.h`: `combat_states.fdg`
+- `engine/mechanics/Weapons.h`: `small_arms.fdg`
+- `engine/mechanics/Match.h`: `goal_states.fdg`
+- `engine/mechanics/MatchObjectives.h`: `goal_states.fdg`
+- `engine/mechanics/LocomotionModes.h`: `locomotion_states.fdg`
+- `engine/mechanics/Railways.h`: `rail_states.fdg`
+- `engine/mechanics/Narrative.h`: `story_states.fdg`
+- `engine/mechanics/Persistence.h`: `state_saves.fdg`
+- `engine/mechanics/PolicyCommon.h`: `state_saves.fdg`
+- `engine/mechanics/UmbraSupport.h`: `shadow_rider.fdg`
+- `engine/mechanics/Locomotion.h`: `locomotion_states.fdg`
 - `libraries/include/nemilib/mechanics/EcsImpactQueueSystems.h`: `impact_queue.fdg`
 - `libraries/include/nemilib/mechanics/EcsInventorySystems.h`: `carried.fdg`
 - `engine/physis/Physis.h`: `nature_world.fdg`

@@ -81,9 +81,9 @@ static void f__go_on_fx_cues(S_fx_cues_Cues * v0, int32_t v1, int32_t v2, int32_
 static void f_reset_fx_cues(S_fx_cues_Cues * v0);
 static inline int64_t f_operate_fx_cues(S_fx_cues_Cues * v0, uint8_t v1, int64_t v2, int64_t v3, void * v4, void * v5);
 static inline int64_t f_fx_cues_of_lambda(void * v0, uint8_t v1, int64_t v2, int64_t v3, void * v4, void * v5);
-struct c_mesh_reduce_937 { int64_t * p_295; int64_t *o_295; };
-static void w_mesh_reduce_843(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_937 *c = c_;
+struct c_mesh_reduce_936 { int64_t * p_295; int64_t *o_295; };
+static void w_mesh_reduce_842(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_936 *c = c_;
 int64_t * p_295 = c->p_295; int64_t *o_295 = c->o_295;
 int64_t v1;
 for (int64_t i_295 = lo; i_295 < hi; i_295++) {
@@ -821,8 +821,8 @@ int64_t n_2 = x_2->len;
 int64_t *p_2 = x_2->p;
 tn_arr *t_2 = tn_arr_new(n_2, 8, 16508780785);
 int64_t *o_2 = t_2->p;
-struct c_mesh_reduce_937 c_mesh_reduce_937 = { p_2, o_2 };
-if (tn_par(w_mesh_reduce_843, &c_mesh_reduce_937, sizeof c_mesh_reduce_937, n_2, 6, 0)) {
+struct c_mesh_reduce_936 c_mesh_reduce_936 = { p_2, o_2 };
+if (tn_par(w_mesh_reduce_842, &c_mesh_reduce_936, sizeof c_mesh_reduce_936, n_2, 6, 0)) {
 } else {
 for (int64_t i_2 = 0; i_2 < n_2; i_2++) {
 v1 = p_2[i_2];
