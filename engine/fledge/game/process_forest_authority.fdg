@@ -1,0 +1,194 @@
+// TerraWeaveEcsAuthority.h v2 for WorldProcessesPlanetForestPipeline.h.
+// GPU-TWIN and SIMD exempt for ECS registration and archive IO.
+// The same Land is consumed by nature_falls. The earth revision is
+// independent of the state revision, which also includes ecological changes.
+use forest
+use game/archive as ar
+use game/match_run as run
+use game/pairs
+use game/persistent_ecs as kept
+use nature_falls as nature
+use plant_soil as soil
+
+const ID = "terraweave.authority"
+const VERSION = 2
+const MAX_RECIPE = 128
+const MAX_HEIGHTS = 1000000
+const MAX_PLANTS = 1000000
+const MAX_PATCHES = 4096
+
+value struct Height { x,z:long, cm:int }
+value struct Patch { key:u64, area:soil.GrassArea, care:soil.PlantCare, seed:u64 }
+struct State {
+	recipe:str
+	land:nature.Land
+	spacing,bedrock:int
+	heights:[Height]
+	grass:[Patch]
+}
+struct Runtime { state:State? }
+
+fn _tree() -> soil.RootForm = soil.RootForm { kind:soil.TREE,radius:180,depth:120,shows:10,falls:280,parts:6 }
+
+fn profile(habit:int) -> soil.RootForm! {
+	if habit==soil.TREE { return _tree() }
+	if habit==soil.SHRUB { return soil.RootForm { kind:habit,radius:45,depth:25,shows:5,falls:220,parts:3 } }
+	if habit==soil.GRASS { return soil.RootForm { kind:habit,radius:0,depth:0,shows:0,falls:0,parts:0 } }
+	fail("TerraWeave unknown plant habit")
+}
+
+fn _care() -> soil.PlantCare = soil.PlantCare { age:0,ripe:0,life:0,light:1000,water:1000,food:1000 }
+
+fn fresh() -> nature.Rooted {
+	let blank = soil.PlantId { key:0,species:0 }
+	return nature.Rooted {
+		id:blank,x:0,z:0,planted:0,roots:_tree(),
+		hold:soil.RootHold { lost:0,holds:1000,shown:false,falls:false,x:0,z:0 },
+		hold_of:blank,hold_kind:soil.TREE,care:_care(),fallen:false
+	}
+}
+
+fn _initial(recipe:str) -> State = State {
+	recipe,land:nature.Land { revision:0,ground:0,plants:[] },
+	spacing:100,bedrock:-1000000,heights:[],grass:[]
+}
+
+fn copy_state(s:State) -> State = State {
+	recipe:s.recipe,spacing:s.spacing,bedrock:s.bedrock,heights:copy(s.heights),grass:copy(s.grass),
+	land:nature.Land { revision:s.land.revision,ground:s.land.ground,plants:copy(s.land.plants) }
+}
+
+fn bump(s:State) -> bool {
+	if s.land.revision==18446744073709551615 { return false }
+	s.land.revision += 1
+	return true
+}
+
+// TerraWeavePersistence.h writes the key before the species for both
+// RootAnchor and RootState. The latter omits plantedHeightCm.
+fn _id(a:ar.Archive, id:soil.PlantId) -> soil.PlantId {
+	let key = ar.unsigned(a,id.key)
+	return soil.PlantId { key,species:ar.half(a,id.species) }
+}
+
+fn _environment(a:ar.Archive, c:soil.PlantCare) -> soil.PlantCare {
+	let age = ar.unsigned(a,c.age)
+	let ripe = ar.unsigned(a,c.ripe)
+	let life = ar.unsigned(a,c.life)
+	let light = ar.half(a,c.light)
+	let water = ar.half(a,c.water)
+	return soil.PlantCare { age,ripe,life,light,water,food:ar.half(a,c.food) }
+}
+
+fn _roots(a:ar.Archive, p:soil.RootForm) -> soil.RootForm {
+	let kind = ar.small(a,p.kind,1)
+	let radius = ar.signed(a,p.radius,4)
+	let depth = ar.signed(a,p.depth,4)
+	let shows = ar.signed(a,p.shows,4)
+	let falls = ar.signed(a,p.falls,4)
+	return soil.RootForm { kind,radius,depth,shows,falls,parts:ar.signed(a,p.parts,4) }
+}
+
+fn rooted_io(a:ar.Archive, p:nature.Rooted) -> nature.Rooted {
+	let id = _id(a,p.id)
+	let x = ar.wide(a,p.x,8)
+	let z = ar.wide(a,p.z,8)
+	let planted = ar.signed(a,p.planted,4)
+	let roots = _roots(a,p.roots)
+	let hold_of = _id(a,p.hold_of)
+	let hold_kind = ar.small(a,p.hold_kind,1)
+	let lost = ar.signed(a,p.hold.lost,4)
+	let holds = ar.signed(a,p.hold.holds,4)
+	let shown = ar.flag(a,p.hold.shown)
+	let falls = ar.flag(a,p.hold.falls)
+	let dx = ar.signed(a,p.hold.x,4)
+	let dz = ar.signed(a,p.hold.z,4)
+	let hold = soil.RootHold { lost,holds,shown,falls,x:dx,z:dz }
+	let care = _environment(a,p.care)
+	return nature.Rooted { id,x,z,planted,roots,hold_of,hold_kind,hold,care,fallen:ar.flag(a,p.fallen) }
+}
+
+fn _patch() -> Patch = Patch {
+	key:0,area:soil.GrassArea { x0:0,z0:0,x1:0,z1:0,blades:0,covered:1000 },care:_care(),seed:0
+}
+
+fn _grass(a:ar.Archive, p:Patch) -> Patch {
+	let key = ar.unsigned(a,p.key)
+	let x0 = ar.wide(a,p.area.x0,8)
+	let z0 = ar.wide(a,p.area.z0,8)
+	let x1 = ar.wide(a,p.area.x1,8)
+	let z1 = ar.wide(a,p.area.z1,8)
+	let blades = ar.half(a,p.area.blades)
+	let covered = ar.half(a,p.area.covered)
+	let area = soil.GrassArea { x0,z0,x1,z1,blades,covered }
+	let care = _environment(a,p.care)
+	return Patch { key,area,care,seed:ar.unsigned(a,p.seed) }
+}
+
+fn _height(a:ar.Archive, h:Height) -> Height {
+	let x = ar.wide(a,h.x,8)
+	let z = ar.wide(a,h.z,8)
+	return Height { x,z,cm:ar.signed(a,h.cm,4) }
+}
+
+fn _array[T](a:ar.Archive, rows:[T], limit,least:int, blank:T, item:fn(ar.Archive,T)->T) -> [T] {
+	if !a.ok { return rows }
+	let n = ar.count(a,len(rows),least)
+	if !a.ok||n>limit { ar.fail(a); return rows }
+	if a.writing {
+		for x in rows { item(a,x) }
+		return rows
+	}
+	let out:[T] = []
+	for i in 0..n {
+		let x = item(a,blank)
+		if !a.ok { break }
+		push(out,x)
+	}
+	return out
+}
+
+fn _recipe(a:ar.Archive, recipe:str) -> str {
+	let n = ar.half(a,len(recipe))
+	if !a.ok||n<1||n>MAX_RECIPE { ar.fail(a); return "" }
+	if a.writing {
+		for b in recipe { push(a.data,b) }
+		return recipe
+	}
+	if n>ar.left(a) { ar.fail(a); return "" }
+	a.at += int(n)
+	return str(a.data[a.at-int(n)..a.at])
+}
+
+fn io(a:ar.Archive, s:State) -> State {
+	if ar.half(a,VERSION)!=VERSION||!a.ok { ar.fail(a); return s }
+	let revision = ar.unsigned(a,s.land.revision)
+	let recipe = _recipe(a,s.recipe)
+	let spacing = ar.signed(a,s.spacing,4)
+	let bedrock = ar.signed(a,s.bedrock,4)
+	let ground = ar.unsigned(a,s.land.ground)
+	let heights = _array(a,s.heights,MAX_HEIGHTS,20,Height { x:0,z:0,cm:0 },_height)
+	let plants = _array(a,s.land.plants,MAX_PLANTS,90,fresh(),rooted_io)
+	let grass = _array(a,s.grass,MAX_PATCHES,75,_patch(),_grass)
+	if !a.ok||a.writing { return s }
+	return State { recipe,spacing,bedrock,heights,grass,land:nature.Land { revision,ground,plants } }
+}
+
+fn _set(r:Runtime, next:State?) { r.state = next }
+
+fn install(r:run.Run, recipe:str, plants:[nature.Rooted]) -> Runtime! {
+	if kept._find(r.parts,ID)>=0 { fail("TerraWeave authority already registered") }
+	if len(recipe)<1||len(recipe)>MAX_RECIPE||len(plants)>MAX_PLANTS { fail("TerraWeave native ECS authority config") }
+	let s = _initial(recipe)
+	let rooted = copy(plants)
+	pairs.sort_with(rooted,(a,b)=>forest.plant_before(a.id,b.id))
+	for i in 0..len(rooted) {
+		let p = rooted[i]
+		if p.id.key==0||p.id.species==0||(i>0&&!forest.plant_before(rooted[i-1].id,p.id)) { fail("planetForest plant identity") }
+		if !soil.good_roots(p.roots)||!soil.good_care(p.care) { fail("planetForest plant condition") }
+	}
+	s.land.plants = rooted
+	let runtime = Runtime { state:s }
+	kept.resource(r.parts,ID,VERSION,()=>runtime.state,x=>_set(runtime,x),()=>_initial(recipe),io)
+	return runtime
+}

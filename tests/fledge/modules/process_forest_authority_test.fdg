@@ -1,0 +1,115 @@
+use encoding
+use game/archive as ar
+use game/match_run as run
+use game/match_setup as setup
+use game/pairs
+use game/persistent_ecs as kept
+use game/process_forest_authority as auth
+use nature_falls as nature
+use plant_soil as soil
+
+fn _plant(key:u64, species:long, habit:int) -> nature.Rooted! {
+	var p = auth.fresh()
+	p.id = soil.PlantId { key,species }
+	p.x = -17
+	p.z = 33
+	p.planted = -127
+	p.roots = auth.profile(habit)?
+	p.hold_of = p.id
+	p.hold_kind = habit
+	p.hold = soil.RootHold { lost:12,holds:750,shown:true,falls:false,x:-300,z:400 }
+	p.care = soil.PlantCare { age:123,ripe:456,life:789,light:901,water:902,food:903 }
+	return p
+}
+
+test "forest authority matches the v2 recipe, earth, anchored shrub and grass wire layout" {
+	let s = auth._initial("planet-forest-7")
+	s.land.revision = 0xff00000000000003
+	s.land.ground = 2
+	push(s.heights,auth.Height { x:-12,z:54,cm:-300 })
+	let p = _plant(0x8123456789abcdef,13,soil.SHRUB)?
+	push(s.land.plants,p)
+	let area = soil.GrassArea { x0:-42,z0:0,x1:50,z1:75,blades:1000,covered:530 }
+	push(s.grass,auth.Patch { key:3,area,care:p.care,seed:0xffffffffffffffff })
+	let a = ar.writer()
+	auth.io(a,s)
+	// Independent little-endian fixture packed from the scalar types in
+	// TerraWeaveEcsAuthority.h and TerraWeavePersistence.h. RootState has
+	// no planted height on the wire. The 90 and 75 count guards are minima.
+	let expected = "0200000003000000000000ff0f000000706c616e65742d666f726573742d3764000000c0bdf0ff020000000000000001"+
+		"000000f4ffffffffffffff3600000000000000d4feffff01000000efcdab89674523810d000000efffffffffffffff21"+
+		"0000000000000081ffffff012d0000001900000005000000dc00000003000000efcdab89674523810d000000010c0000"+
+		"00ee0200000100d4feffff900100007b00000000000000c8010000000000001503000000000000850300008603000087"+
+		"03000000010000000300000000000000d6ffffffffffffff000000000000000032000000000000004b00000000000000"+
+		"e8030000120200007b00000000000000c8010000000000001503000000000000850300008603000087030000ffffffff"+
+		"ffffffff"
+	assert a.ok&&encoding.hex(str(a.data))==expected
+	let b = ar.reader(a.data)
+	let loaded = auth.io(b,auth._initial(""))
+	assert b.ok&&ar.left(b)==0&&loaded.land.revision==s.land.revision
+	assert loaded.heights[0].cm== -300&&loaded.grass[0].seed==0xffffffffffffffff
+	assert loaded.land.plants[0].hold.x== -300&&loaded.land.plants[0].id.key==p.id.key
+	let c = ar.writer()
+	auth.io(c,loaded)
+	assert c.ok&&encoding.hex(str(c.data))==expected
+}
+
+struct Fixture { r:run.Run, runtime:auth.Runtime }
+
+fn _fill(r:run.Run, out:[Fixture]) -> ! {
+	let plants = [_plant(3,2,soil.TREE)?,_plant(2,1,soil.GRASS)?,_plant(1,1,soil.SHRUB)?]
+	let runtime = auth.install(r,"planet-forest-1",plants)?
+	assert plants[0].id.key==3&&kept._find(r.parts,auth.ID)>=0
+	push(out,Fixture { r,runtime })
+}
+
+fn _fixture() -> Fixture! {
+	let out:[Fixture] = []
+	let map_ = "{\"world\":{\"start\":\"terra\",\"bodies\":[{\"id\":\"terra\",\"kind\":\"planet\",\"radius\":64,\"faceSize\":8}]},"+
+		"\"players\":[{\"name\":\"A\",\"team\":1},{\"name\":\"B\",\"team\":2}],\"entities\":[]}"
+	setup.begin_with(setup._small(map_),(r,s,rules,m,placed)=>_fill(r,out))?
+	return out[0]
+}
+
+test "forest authority retains canonical order, stages edits and restores both revisions" {
+	let f = _fixture()?
+	let first = pairs.the(f.runtime.state)
+	assert first.spacing==100&&first.bedrock== -1000000
+	assert first.land.plants[0].id.key==1&&first.land.plants[1].roots.kind==soil.GRASS&&first.land.plants[2].id.species==2
+	let before = run.share_moment(f.r)
+	let next = auth.copy_state(first)
+	next.land.plants[1].care.age = 200
+	assert auth.bump(next)&&next.land.revision==1&&next.land.ground==0
+	assert first.land.revision==0&&first.land.plants[1].care.age==123
+	run.before_write(f.r)
+	f.runtime.state = next
+	let other = _fixture()?
+	assert run.read(other.r,run.write(f.r))==""&&run.checksum(other.r)==run.checksum(f.r)
+	assert pairs.the(other.runtime.state).land.plants[1].care.age==200
+	run.go_back(f.r,before)
+	let restored = pairs.the(f.runtime.state)
+	assert restored.land.revision==0&&restored.land.plants[1].care.age==123
+	next.land.revision = 18446744073709551615
+	assert !auth.bump(next)&&next.land.revision==18446744073709551615
+}
+
+test "forest authority rejects duplicate identities, bad versions, recipe lengths and array counts" {
+	let r = run.new_run(1,20,0,true,run.Role.Offline)
+	let p = _plant(1,2,soil.TREE)?
+	if let _ = auth.install(r,"recipe",[p,p]) { assert false } else why { assert why=="planetForest plant identity" }
+	assert kept._find(r.parts,auth.ID)<0
+	let s = auth._initial("a")
+	let a = ar.writer()
+	auth.io(a,s)
+	assert len(a.data)==45
+	for i in [0,12,33,37,41] {
+		let bytes = copy(a.data)
+		bytes[i] = 255
+		let b = ar.reader(bytes)
+		auth.io(b,s)
+		assert !b.ok
+	}
+	let bad = ar.writer()
+	auth.io(bad,auth._initial(join(array(129,"a"),"")))
+	assert !bad.ok
+}
