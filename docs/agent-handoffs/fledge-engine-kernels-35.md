@@ -89,3 +89,8 @@ The fourth run (52458559344, 2341d8070): "Layer dependencies" passed for the fir
 A real fault of the port, found by a warning about narrowing: ecadd02db gave `MacroFocusFrame` a new order of fields, but
 `Renderer3DMotion.cpp` still filled it by the old one, so the focus of MACRO got the tier as its distance. Repaired. 65 structs whose fields
 have a new order since 6.0.0 were compared with the places that fill them by position (a search over text, not a compiler): no other fault.
+
+After the merges with 2390ca5833 (compiler 004810e0fb): `HeardKeys.cpp` of the editor used `JsonRows::texts` as a `std::string`, while another
+branch had made it a `JsonRoom`; the shared branch did not build. `VideoPlanes.h` has what `CameraAndroid.cpp` needs, and the codecs of Android
+and Windows include `Call.h` themselves: `VideoCodecPlatform.h` does so no longer. 32 bits: `ThreadEnd.h` (a lambda is not a `__stdcall`
+function for MinGW) and `StructureDestruction.h`. `engine/system` stood twice in its tier.
