@@ -1,0 +1,323 @@
+// Card games for 2 to 8 players with a stack, as in Magic (engine/fledge/RuleKits.h). A card waits on the stack until all players pass;
+// the last one goes first. card_game.fdg has the larger rules with units, phases and hidden hands.
+const MOST = 1000000 // health, guard, energy, cost and amount
+const MOST_CARDS = 4096
+const MOST_STACK = 64
+
+// Places of a card
+const DECK = 0
+const HAND = 1
+const BOARD = 2
+const DISCARD = 3
+const EXILE = 4
+const PLACES = 5
+
+// What an effect does
+const DAMAGE = 0
+const GUARD = 1
+const HEAL = 2
+const ENERGY = 3
+const DRAW = 4
+
+value struct StackRule {
+	id, cost: int
+	effects: int // they follow those of the rule before
+	instant: bool // playable at any time with priority, also in the turn of others
+	permanent: bool // goes to the board, else to the discard pile
+}
+
+value struct StackEffect {
+	kind: int // its lowest byte
+	amount: int
+	target: int // its lowest byte: whether it hits the target, else the player of the card
+}
+
+value struct StackCard {
+	id: u64
+	rule, owner: int
+}
+
+value struct StackSeat {
+	health, guard, energy: int
+}
+
+value struct StackFrame {
+	card: u64
+	by, target: int
+}
+
+value struct StackTurn {
+	turn, last: u64 // from 1; the number of the last command
+	active: int // whose turn it is
+	priority: int // who may play or pass now
+	passes: int // in a row
+	waiting: int // frames
+}
+
+fn valid_rules(rules: [StackRule], effects: [StackEffect]) -> bool {
+	if len(rules)<1||len(rules)>MOST_CARDS { return false }
+	var before = 0
+	var at = 0
+	for r in rules {
+		if r.id<=before||r.cost<0||r.cost>MOST||r.effects>64 { return false }
+		before = r.id
+		for i in at..at+r.effects {
+			let e = effects[i]
+			let kind = e.kind&255
+			if kind>DRAW||e.amount<0||e.amount>MOST||kind==DRAW&&e.amount>MOST_CARDS { return false }
+		}
+		at += r.effects
+	}
+	return true
+}
+
+fn _rule(rules: [StackRule], id: int) -> int {
+	var low = 0
+	var high = len(rules)
+	while low<high {
+		let mid = (low+high)/2
+		if rules[mid].id<id { low = mid+1 } else { high = mid }
+	}
+	return low<len(rules)&&rules[low].id==id ? low : -1
+}
+
+fn _card(cards: [StackCard], id: u64) -> int {
+	var low = 0
+	var high = len(cards)
+	// Most games have the numbers from 1 on.
+	if id>=1&&id<=u64(high)&&cards[int(id)-1].id==id { return int(id)-1 }
+	while low<high {
+		let mid = (low+high)/2
+		if cards[mid].id<id { low = mid+1 } else { high = mid }
+	}
+	return low<len(cards)&&cards[low].id==id ? low : -1
+}
+
+// `held`: the cards in all places, those of a seat after the other, in each place the top last, with room for all cards; `ends`: where each
+// place ends. `stack` has room for all frames.
+struct Game {
+	cards: [StackCard] // by number
+	seats: [StackSeat]
+	held: [u64]
+	ends: [int]
+	stack: [StackFrame]
+	t: StackTurn
+}
+
+fn _fits(x: int) -> bool = x>=0&&x<=MOST
+
+// Whether a game from a file can go on.
+fn valid(g: Game) -> bool {
+	let n = len(g.seats)
+	let t = g.t
+	if n<2||n>8||len(g.cards)>MOST_CARDS||t.waiting>MOST_STACK||t.turn==0||g.ends[n*PLACES-1]+t.waiting!=len(g.cards) { return false }
+	if t.active<0||t.active>=n||t.priority<0||t.priority>=n||t.passes<0||t.passes>=n { return false }
+	var before: u64 = 0
+	for c in g.cards {
+		if c.id<=before||c.rule<=0||c.owner<0||c.owner>=n { return false }
+		before = c.id
+	}
+	let placed = array(len(g.cards), false)
+	var at = 0
+	for p in 0..n {
+		let s = g.seats[p]
+		if !_fits(s.health)||!_fits(s.guard)||!_fits(s.energy) { return false }
+		for i in at..g.ends[p*PLACES+EXILE] { if !_place(g, placed, g.held[i], p) { return false } }
+		at = g.ends[p*PLACES+EXILE]
+	}
+	for i in 0..t.waiting {
+		let f = g.stack[i]
+		if f.target<0||f.target>=n||f.target==f.by||!_place(g, placed, f.card, f.by) { return false }
+	}
+	return true // as many as there are, each once
+}
+
+fn _place(g: Game, placed: [bool], id: u64, owner: int) -> bool {
+	let c = _card(g.cards, id)
+	if c<0||placed[c]||g.cards[c].owner!=owner { return false }
+	placed[c] = true
+	return true
+}
+
+fn fits(rules: [StackRule], effects: [StackEffect], g: Game) -> bool {
+	if !valid_rules(rules, effects)||!valid(g) { return false }
+	let known = array(len(rules), false)
+	for c in g.cards {
+		if c.rule<=len(rules)&&known[c.rule-1] { continue }
+		let r = _rule(rules, c.rule)
+		if r<0 { return false }
+		if r==c.rule-1 { known[r] = true }
+	}
+	return true
+}
+
+// Where a place of a seat begins
+fn _from(g: Game, seat, place: int) -> int = seat*PLACES+place>0 ? g.ends[seat*PLACES+place-1] : 0
+
+// Moves the top card of a deck to the hand, which follows it.
+fn _draw(g: Game, seat, n: int) {
+	let k = seat*PLACES+DECK
+	let many = min(n, g.ends[k]-_from(g, seat, DECK))
+	if many<=0 { return }
+	let deck_end = g.ends[k]
+	let hand_end = g.ends[k+HAND]
+	let taken = array(many, u64(0))
+	for i in 0..many { taken[i] = g.held[deck_end-1-i] }
+	for i in deck_end..hand_end { g.held[i-many] = g.held[i] }
+	for i in 0..many { g.held[hand_end-many+i] = taken[i] }
+	g.ends[k] = deck_end-many
+}
+
+// Takes the card at `at` out of this place.
+fn _take(g: Game, seat, place, at: int) {
+	let end = g.ends[len(g.ends)-1]
+	for i in at..end-1 { g.held[i] = g.held[i+1] }
+	for k in seat*PLACES+place..len(g.ends) { g.ends[k] -= 1 }
+}
+
+// Puts a card on top of a place.
+fn _put(g: Game, seat, place: int, card: u64) {
+	let at = g.ends[seat*PLACES+place]
+	var i = g.ends[len(g.ends)-1]
+	while i>at {
+		g.held[i] = g.held[i-1]
+		i -= 1
+	}
+	g.held[at] = card
+	for k in seat*PLACES+place..len(g.ends) { g.ends[k] += 1 }
+}
+
+// Deals: the cards of each deck in turn have the numbers from 1 on, its last ones are drawn into the hand. `held` and `ends` get what is
+// where. The number of cards, or -1.
+fn deal(rules: [StackRule], effects: [StackEffect], decks, sizes: [int], hand: int, held: [u64], ends: [int]) -> int {
+	if !valid_rules(rules, effects)||len(sizes)<2||len(sizes)>8||hand<0||hand>MOST_CARDS||len(decks)>MOST_CARDS { return -1 }
+	for d in decks { if _rule(rules, d)<0 { return -1 } }
+	var at = 0
+	for p in 0..len(sizes) {
+		let size = sizes[p]
+		let drawn = min(hand, size)
+		for i in 0..size-drawn { held[at+i] = u64(at+i+1) }
+		for i in 0..drawn { held[at+size-drawn+i] = u64(at+size-i) }
+		ends[p*PLACES] = at+size-drawn
+		at += size
+		for z in HAND..PLACES { ends[p*PLACES+z] = at }
+	}
+	return at
+}
+
+// Only for a valid game while the stack is empty. `draw` gives 0 to its argument, without that; else nothing may be kept.
+fn shuffle(deck: [u64], draw: fn(long) -> long) -> bool {
+	var i = len(deck)
+	while i>1 {
+		let n = draw(i)
+		if n<0||n>=i { return false }
+		let x = deck[i-1]
+		deck[i-1] = deck[int(n)]
+		deck[int(n)] = x
+		i -= 1
+	}
+	return true
+}
+
+fn _seat(health, guard, energy: int) -> StackSeat = StackSeat { health, guard, energy }
+
+// Puts a card of the hand on the stack and pays for it. The next player gets the priority. These three change `g` only if they give
+// true, or it is thrown away.
+fn play(rules: [StackRule], effects: [StackEffect], g: Game, player: int, card: u64, target: int, command: u64) -> bool {
+	let t = g.t
+	let n = len(g.seats)
+	if command<=t.last||player!=t.priority||target<0||target>=n||target==player||t.waiting==MOST_STACK||!fits(rules, effects, g) { return false }
+	var at = -1
+	for i in _from(g, player, HAND)..g.ends[player*PLACES+HAND] { if g.held[i]==card { at = i } }
+	let s = g.seats[player]
+	if at<0||s.health==0||g.seats[target].health==0 { return false }
+	let r = rules[_rule(rules, g.cards[_card(g.cards, card)].rule)]
+	if s.energy<r.cost||!r.instant&&(t.active!=player||t.waiting>0) { return false }
+	g.seats[player] = _seat(s.health, s.guard, s.energy-r.cost)
+	_take(g, player, HAND, at)
+	g.stack[t.waiting] = StackFrame { card, by: player, target }
+	g.t = StackTurn { turn: t.turn, last: command, active: t.active, priority: (player+1)%n, passes: 0, waiting: t.waiting+1 }
+	return true
+}
+
+// When all have passed in a row, the top card of the stack takes effect and the active player has the priority.
+fn pass(rules: [StackRule], effects: [StackEffect], g: Game, player: int, command: u64) -> bool {
+	let t = g.t
+	let n = len(g.seats)
+	if command<=t.last||player!=t.priority||!fits(rules, effects, g) { return false }
+	if t.passes+1<n {
+		g.t = StackTurn { turn: t.turn, last: command, active: t.active, priority: (player+1)%n, passes: t.passes+1, waiting: t.waiting }
+		return true
+	}
+	g.t = StackTurn { turn: t.turn, last: command, active: t.active, priority: t.active, passes: 0, waiting: max(0, t.waiting-1) }
+	if t.waiting==0 { return true }
+	let f = g.stack[t.waiting-1]
+	let k = _rule(rules, g.cards[_card(g.cards, f.card)].rule)
+	var from = 0
+	for i in 0..k { from += rules[i].effects }
+	for i in from..from+rules[k].effects { if !_happen(g, effects[i], f) { return false } }
+	_put(g, f.by, rules[k].permanent ? BOARD : DISCARD, f.card)
+	return true
+}
+
+fn _happen(g: Game, e: StackEffect, f: StackFrame) -> bool {
+	let seat = (e.target&255)!=0 ? f.target : f.by
+	let s = g.seats[seat]
+	var health = s.health
+	var guard = s.guard
+	var energy = s.energy
+	match e.kind&255 {
+		0 => { // DAMAGE
+			let blocked = min(guard, e.amount)
+			guard -= blocked
+			health = max(0, health-(e.amount-blocked))
+		}
+		1 => { guard += e.amount }
+		2 => { health += e.amount }
+		3 => { energy += e.amount }
+		_ => { _draw(g, seat, e.amount) }
+	}
+	g.seats[seat] = _seat(health, guard, energy)
+	return health<=MOST&&guard<=MOST&&energy<=MOST
+}
+
+// The next player gets this energy, no guard, and a card.
+fn end_turn(g: Game, player, energy: int, command: u64) -> bool {
+	let t = g.t
+	if player!=t.active||t.priority!=player||t.passes>0||t.waiting>0||command<=t.last||t.turn==18446744073709551615||!_fits(energy)||!valid(g) { return false }
+	let next = (t.active+1)%len(g.seats)
+	g.t = StackTurn { turn: t.turn+1, last: command, active: next, priority: next, passes: 0, waiting: 0 }
+	g.seats[next] = _seat(g.seats[next].health, 0, energy)
+	_draw(g, next, 1)
+	return true
+}
+
+// Whether a player, or a spectator (-1), may know the cards of a place: nothing about decks and the hands of others.
+fn seen(viewer, seat, place: int) -> bool = place!=DECK&&(place!=HAND||viewer==seat)
+
+test "a game" {
+	let rules = [StackRule { id: 1, cost: 1, effects: 1, instant: false, permanent: false }, StackRule { id: 2, cost: 1, effects: 1, instant: true, permanent: false }]
+	let effects = [StackEffect { kind: DAMAGE, amount: 5, target: 1 }, StackEffect { kind: GUARD, amount: 3, target: 0 }]
+	let held = array(4, u64(0))
+	let ends = array(10, 0)
+	assert deal(rules, effects, [1, 1, 2, 2], [2, 2], 1, held, ends)==4
+	let cards = [_owned(1, 1, 0), _owned(2, 1, 0), _owned(3, 2, 1), _owned(4, 2, 1)]
+	let g = Game { cards, seats: [_seat(30, 0, 3), _seat(30, 0, 3)], held, ends, stack: array(64, StackFrame { card: 0, by: 0, target: 0 }),
+		t: StackTurn { turn: 1, last: 0, active: 0, priority: 0, passes: 0, waiting: 0 } }
+	assert valid(g)
+	assert !play(rules, effects, g, 1, 4, 0, 1)
+	assert play(rules, effects, g, 0, 2, 1, 1)
+	assert play(rules, effects, g, 1, 4, 0, 2) // the guard comes before the hit
+	assert valid(g)&&ends[9]==2
+	for i in 0..2 {
+		assert pass(rules, effects, g, 0, u64(3+2*i))
+		assert pass(rules, effects, g, 1, u64(4+2*i))
+	}
+	assert g.seats[1].health==28
+	assert !end_turn(g, 1, 3, 9)
+	assert end_turn(g, 0, 3, 9)
+	assert g.ends[6]-g.ends[5]==1
+	assert valid(g)
+}
+
+fn _owned(id: u64, rule, owner: int) -> StackCard = StackCard { id, rule, owner }

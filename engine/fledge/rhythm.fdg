@@ -1,0 +1,214 @@
+// Rhythm games (engine/fledge/RuleKits.h): notes in lanes, some of them held. All times are microseconds of the audio clock. The result
+// depends only on the times of the presses, not on how often the game lets the time pass.
+const HORIZON: long = 86400000000 // 24 hours
+const EARLY: long = -1000000 // before the first note
+const FULL: long = 1000 // points for PERFECT; half of it for GOOD
+const MOST_NOTES = 100000
+const MOST_LANES = 32
+
+// What became of a note
+const PENDING = 0
+const HOLDING = 1
+const PERFECT = 2
+const GOOD = 3
+const MISS = 4
+
+value struct RhythmTempo {
+	pulse: long // from here on
+	quarter: long // microseconds of a quarter note, 1 to 60000000
+}
+
+// When a pulse of a MIDI file sounds, `quarter` pulses to the quarter note. The first tempo starts at 0. Rounded down once, at the end.
+// -1 if something is wrong or the time is over HORIZON.
+fn pulse_time(tempos: [RhythmTempo], quarter, pulse: long) -> long {
+	let n = len(tempos)
+	if pulse<0||pulse>1000000000||quarter<1||quarter>96000||n<1||n>4096||tempos[0].pulse!=0 { return -1 }
+	var time: long = 0 // in 1/quarter microseconds
+	var before: long = -1
+	for i in 0..n {
+		let t = tempos[i]
+		if t.pulse<=before||t.pulse>1000000000||t.quarter<1||t.quarter>60000000 { return -1 }
+		before = t.pulse
+		let end = i+1<n ? min(pulse, tempos[i+1].pulse) : pulse
+		if end<t.pulse { continue }
+		let add = (end-t.pulse)*t.quarter
+		if add>HORIZON*quarter-time { return -1 }
+		time += add
+	}
+	return time/quarter
+}
+
+value struct RhythmMark {
+	lane: long // its lower 32 bits
+	start, end: long // equal for a tap
+}
+
+value struct RhythmChartRow {
+	perfect, good: long // how far a press may be from the start
+	lanes: int // 1 to 32
+}
+
+value struct RhythmCount {
+	time: long
+	delay: long // of the player's sound and screen, taken off each press
+	last: u64 // the number of the last command
+	score: u64
+	combo, best: int
+}
+
+fn _lane(m: RhythmMark) -> int = int(m.lane&2147483647)
+
+// Notes by their start; those of a lane do not overlap.
+fn valid_chart(c: RhythmChartRow, notes: [RhythmMark]) -> bool {
+	if c.lanes<1||c.lanes>MOST_LANES||c.perfect<0||c.good<c.perfect||c.good>1000000||len(notes)>MOST_NOTES { return false }
+	let ends = array(c.lanes, long(-1))
+	var before: long = 0
+	for m in notes {
+		let lane = m.lane&4294967295
+		if lane>=c.lanes||m.start<before||m.end<m.start||m.end>HORIZON||m.start<=ends[int(lane)] { return false }
+		ends[int(lane)] = m.end
+		before = m.start
+	}
+	return true
+}
+
+// Whether a play from a file can go on. `heads`: how a held note began.
+fn valid(p: RhythmCount, held, results, heads: [u8]) -> bool {
+	let n = len(results)
+	if p.time<EARLY||p.time>HORIZON-EARLY+1||p.delay<EARLY||p.delay>-EARLY||len(held)<1||len(held)>MOST_LANES||n>MOST_NOTES||len(heads)!=n { return false }
+	if p.combo<0||p.combo>p.best||p.best>n||p.score>u64(n)*u64(FULL) { return false }
+	for h in held { if h>1 { return false } }
+	var perfect = 0
+	var good = 0
+	var wrong = 0
+	for i in 0..n {
+		let r = int(results[i])
+		let head = int(heads[i])
+		perfect += int(r==PERFECT)
+		good += int(r==GOOD)
+		wrong |= int(r>MISS)|int(head>MISS)|int(r==HOLDING)&(int(head!=PERFECT)&int(head!=GOOD))
+	}
+	return wrong==0&&p.score==u64(perfect*FULL+good*(FULL/2))
+}
+
+fn _points(r: int) -> long = r==PERFECT ? FULL : (r==GOOD ? FULL/2 : 0)
+
+fn fits(c: RhythmChartRow, notes: [RhythmMark], p: RhythmCount, held, results, heads: [u8]) -> bool {
+	if len(held)!=c.lanes||len(results)!=len(notes)||!valid_chart(c, notes)||!valid(p, held, results, heads) { return false }
+	let holding = array(c.lanes, false)
+	for i in 0..len(notes) {
+		if results[i]!=HOLDING { continue }
+		let lane = _lane(notes[i])
+		if held[lane]==0||holding[lane]||notes[i].start==notes[i].end { return false }
+		holding[lane] = true
+	}
+	return true
+}
+
+struct Play {
+	time, score: long
+	combo, best: int
+	results, heads: [u8]
+}
+
+fn _play(p: RhythmCount, results, heads: [u8]) -> Play = Play { time: p.time, score: long(p.score), combo: p.combo, best: p.best, results, heads }
+
+fn _count(p: Play, delay: long, last: u64) -> RhythmCount = RhythmCount { time: p.time, delay, last, score: u64(p.score), combo: p.combo, best: p.best }
+
+fn _finish(p: Play, note, result: int) {
+	p.results[note] = result
+	p.score += _points(result)
+	p.combo = result==MISS ? 0 : p.combo+1
+	p.best = max(p.best, p.combo)
+}
+
+value struct _Due {
+	time: long
+	note: int
+}
+
+// Deadlines count in the order of their times, or the combo would depend on how often this is called.
+fn _advance(c: RhythmChartRow, notes: [RhythmMark], p: Play, now: long) {
+	let due: [_Due] = []
+	for i in 0..len(notes) {
+		let m = notes[i]
+		if m.start>now { break }
+		let r = int(p.results[i])
+		if r==PENDING&&m.start+c.good<now { push(due, _Due { time: m.start+c.good+1, note: i }) }
+		if r==HOLDING&&m.end<=now { push(due, _Due { time: m.end, note: i }) }
+	}
+	if len(due)>1 { sort_by(due, d => d.time) }
+	for d in due { _finish(p, d.note, p.results[d.note]==HOLDING ? int(p.heads[d.note]) : MISS) }
+	p.time = now
+}
+
+// Lets the time pass until p.time is `now`: notes nobody pressed are missed. First give all presses of that time to `press`. The time
+// stays if `now` is wrong or something does not fit.
+fn advance(c: RhythmChartRow, notes: [RhythmMark], count: RhythmCount, held, results, heads: [u8], now: long, moved: [RhythmCount]) -> bool {
+	if now<count.time||now>HORIZON-EARLY+1||!fits(c, notes, count, held, results, heads) { return false }
+	let p = _play(count, results, heads)
+	_advance(c, notes, p, now)
+	moved[0] = _count(p, count.delay, count.last)
+	return true
+}
+
+// A key goes down or up at this time of the audio clock. It judges the nearest note of the lane.
+fn press(c: RhythmChartRow, notes: [RhythmMark], count: RhythmCount, held, results, heads: [u8], lane: long, down: bool, at: long, sequence: u64, moved: [RhythmCount]) -> bool {
+	if lane<0||lane>=c.lanes||sequence<=count.last||at<0||at>HORIZON||!fits(c, notes, count, held, results, heads) { return false }
+	let k = int(lane)
+	let now = at-count.delay
+	if (held[k]!=0)==down||now<count.time||now>HORIZON-EARLY+1 { return false }
+	let p = _play(count, results, heads)
+	_advance(c, notes, p, now)
+	held[k] = down ? 1 : 0
+	var best = -1
+	var distance = c.good+1
+	for i in 0..len(notes) {
+		let m = notes[i]
+		if down&&m.start>now+c.good { break }
+		if _lane(m)!=k { continue }
+		let r = int(results[i])
+		if !down&&r==HOLDING {
+			_finish(p, i, now>=m.end-c.good ? int(heads[i]) : MISS)
+			break
+		}
+		if down&&r==PENDING&&abs(now-m.start)<distance {
+			best = i
+			distance = abs(now-m.start)
+		}
+	}
+	if best>=0 {
+		let result = distance<=c.perfect ? PERFECT : GOOD
+		heads[best] = result
+		if notes[best].end>notes[best].start { results[best] = HOLDING } else { _finish(p, best, result) }
+	}
+	moved[0] = _count(p, count.delay, sequence)
+	return true
+}
+
+test "tempo" {
+	let t = [RhythmTempo { pulse: 0, quarter: 500000 }, RhythmTempo { pulse: 960, quarter: 250000 }]
+	assert pulse_time(t, 480, 960)==1000000
+	assert pulse_time(t, 480, 1440)==1250000
+	assert pulse_time(t, 480, -1)==-1
+}
+
+test "a play" {
+	let c = RhythmChartRow { perfect: 25000, good: 80000, lanes: 2 }
+	let notes = [RhythmMark { lane: 0, start: 1000000, end: 1000000 }, RhythmMark { lane: 1, start: 1500000, end: 2000000 },
+		RhythmMark { lane: 0, start: 2500000, end: 2500000 }]
+	let held: [u8] = [0, 0]
+	let results: [u8] = [0, 0, 0]
+	let heads: [u8] = [0, 0, 0]
+	let p = [RhythmCount { time: EARLY, delay: 10000, last: 0, score: 0, combo: 0, best: 0 }]
+	assert press(c, notes, p[0], held, results, heads, 0, true, 1020000, 1, p)
+	assert results[0]==PERFECT
+	assert press(c, notes, p[0], held, results, heads, 1, true, 1560000, 2, p)
+	assert results[1]==HOLDING
+	assert !press(c, notes, p[0], held, results, heads, 1, true, 1570000, 3, p)
+	assert press(c, notes, p[0], held, results, heads, 1, false, 1950000, 3, p)
+	assert p[0].score==1500&&p[0].best==2
+	assert advance(c, notes, p[0], held, results, heads, 2580001, p)
+	assert results[2]==MISS&&p[0].combo==0
+	assert fits(c, notes, p[0], held, results, heads)
+}
