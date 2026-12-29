@@ -6,7 +6,7 @@
     "engine/data/AssetLicenses.h",
     "docs/agents/feature-policy.json",
     "docs/asset-licenses.md",
-    "tests/asset_license_audit.cpp",
+    "tools/nemibuild/fledge/asset_licenses.fdg",
     "tests/asset_license_import.py",
     "tools/nemibuild/main.cpp",
     "apps/editor/core/NativeBuildOps.cpp",

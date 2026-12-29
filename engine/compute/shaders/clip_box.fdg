@@ -1,4 +1,4 @@
-// A box behind a matrix to clip space (engine/spatial/HomogeneousClip.h): is it out of the picture, and how large is an
+// A box behind a matrix to clip space: is it out of the picture, and how large is an
 // error of its shape there.
 
 fn number(x: float) -> bool { return (bitcast_u32(x)&2147483647)<=2139095039 }

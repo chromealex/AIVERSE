@@ -1,0 +1,28 @@
+// Bytes in a list of whole numbers of a saved state: a 1 for the version, then each byte.
+const MOST = 16777216
+
+// none: empty or too large.
+fn stored(bytes: [u8]) -> [long]? {
+	if len(bytes)==0||len(bytes)>MOST { return none }
+	let o: [long] = [1]
+	for b in bytes { push(o, b) }
+	return o
+}
+
+fn loaded(list: [long]) -> [u8]? {
+	if len(list)<2||len(list)>MOST+1||list[0]!=1 { return none }
+	let o: [u8] = []
+	for i in 1..len(list) {
+		if list[i]<0||list[i]>255 { return none }
+		push(o, int(list[i]))
+	}
+	return o
+}
+
+test "bytes come back" {
+	let list = stored([0, 255, 7])??[]
+	assert(len(list)==4&&list[0]==1&&list[2]==255)
+	let back = loaded(list)??[]
+	assert(len(back)==3&&back[1]==255)
+	assert(stored([])==none&&loaded([1])==none&&loaded([2, 3])==none&&loaded([1, 256])==none&&loaded([1, -1])==none)
+}

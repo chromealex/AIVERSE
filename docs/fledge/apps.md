@@ -122,6 +122,8 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Liquids, soft ground, static scenery and STRATA, far stand-ins of models, for agents | `apps/editor/fledge/{liqua_ops,ground_ops,geometry_ops,proxy_ops}.fdg` | C++ of `apps/editor/core/{LiquaOps,GroundOps,GeometryOps,SurfaceProxyOps}.cpp` |
 | Landscapes of TERRAWEAVE for agents and the previews of Studio: hills, digging, meadows, forests, painted terrain, far rings | `apps/editor/fledge/terraweave_ops.fdg` | C++ of `apps/editor/core/TerraWeave{Ops,EarthworksOps,ClipmapOps,SparseOps,MapAdapter}.h` |
 | Graphs of animation, avatars, montages, root motion and ragdolls for agents and Studio | `apps/editor/fledge/animation_ops.fdg` | C++ of `apps/editor/core/AnimationOps.cpp`, `AnimationDocument.cpp` |
+| History of a map between two runs (`core/MapHistoryPersistence.cpp`) | `map_history.fdg` | Moved, waits for the switch: no C++ calls it |
+| Document of a map and its edits (`core/MapDoc.cpp` without checks and saving, `core/MapDocPlanet.cpp` without checks) | `map_doc.fdg`, `map_edits.fdg` | Moved, waits for the switch: no C++ calls it |
 | Orders in a running match from JSON, their names, units that a filter or the map means | `apps/editor/fledge/play_commands.fdg` | `apps/editor/fledge/PlayCommands.h`; `apps/editor/core/SimTools.cpp` |
 | Folder of Studio plugins: what is installed, files checked against manifests | `apps/editor/fledge/plugin_files.fdg` | a part of `StudioPlugin.cpp` |
 | Operations on graphs of textures and MACRO surfaces, their files, materials of baked pictures | `apps/editor/fledge/texture_graph_ops.fdg`, `texture_graph_files.fdg` | `MaterialOps.cpp` but its host |
@@ -195,6 +197,15 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
 - The inspector shows the real bounds of every field of World Processes. Before, fields without a rule of their own had the largest mass
   of a gas cell as the highest value, which the check then refused.
 - The mark of a World Process follows the numbers of a map with less than one pixel of difference; a group of areas with a member that may not be scaled shows no preview of a part of it.
+
+## Ready, waits for its callers
+
+The modules give what the C++ gives and are not wired in: more than a hundred files of C++ use the document of a map by its fields, and move first.
+The checks of a map (`MapDoc::validate`) and the order of writes with `fs.sync` are still C++ only.
+
+- `apps/editor/core/MapHistoryPersistence.cpp`: `map_history.fdg`
+
+`apps/editor/core/MapDoc.cpp` and `MapDocPlanet.cpp` are `map_doc.fdg` and `map_edits.fdg` but for the checks.
 
 ## Slower than the code before
 

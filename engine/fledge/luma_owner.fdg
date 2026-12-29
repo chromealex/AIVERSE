@@ -1,0 +1,365 @@
+// All that belongs to the light of lamps on the whole screen in one object (LumaWeaveScreenMetal of engine/render): the kernels and pictures of
+// luma_screen.fdg, the tree of triangles, the maps of lamps, their counts, and pictures that wait until nothing draws with them.
+// GPU-TWIN: see luma_screen.fdg. SIMD: exempt, a few numbers for each call of the card
+use gpu
+use gpu_draw
+use lamp_cells
+use lamp_choice
+use luma_lights
+use luma_screen
+use luma_send
+use shadow_packet
+
+const MOST_WAITING = 48 // pictures
+
+// Pictures that something still draws with, and the last frame that did.
+struct LumaGone {
+	textures: [u32]
+	fences: [long]
+	n: int
+	used: long // -1 nobody, 0 nobody knows
+}
+
+fn gone() -> LumaGone = LumaGone { textures: array(MOST_WAITING, 0), fences: array(MOST_WAITING, 0), n: 0, used: -1 }
+
+fn room(w: LumaGone, n: int) -> bool = n<=MOST_WAITING-w.n
+
+fn retire(w: LumaGone, texture: int, fence: long) {
+	if texture==0||w.n==MOST_WAITING { return }
+	w.textures[w.n] = texture
+	w.fences[w.n] = fence
+	w.n += 1
+}
+
+fn mark(g: gpu.Gpu, w: LumaGone) { w.used = luma_send.used(w.used, gpu.fence(g)) }
+
+fn unused(g: gpu.Gpu, w: LumaGone) -> bool = w.used<0||w.used!=0&&gpu.done_fence(g)>=w.used
+
+fn clear_gone(g: gpu.Gpu, w: LumaGone) -> int {
+	let out: [u32] = array(MOST_WAITING, 0)
+	let n = luma_send.freed(w.textures, w.fences, w.n, gpu.done_fence(g), out)
+	for i in 0..n { gpu_draw.destroy_texture(g, int(out[i])) }
+	w.n -= n
+	return n
+}
+
+// Those of frames without a fence, while the card is busy with nothing.
+fn drain_gone(g: gpu.Gpu, w: LumaGone) {
+	for i in 0..w.n { gpu_draw.destroy_texture(g, int(w.textures[i])) }
+	w.n = 0
+}
+
+fn unknown(w: LumaGone) -> int {
+	var n = 0
+	for i in 0..w.n {
+		if w.fences[i]==0 { n += 1 }
+	}
+	return n
+}
+
+// The lamps of a frame as they go to the card; the last three are the first ones as bytes.
+struct LumaGiven {
+	lamps: [luma_lights.LumaRow]
+	policies: [shadow_packet.ShadowPolicy]
+	cells: [lamp_cells.LampCell]
+	list, grid: [u32]
+	raw_lamps, raw_cells, raw_list: [u8]
+	revision, cluster: u64
+}
+
+// The maps of lamps of a frame (luma_send.send_maps).
+struct LumaMapsGiven {
+	stamp: shadow_packet.ShadowStamp
+	cluster: u64
+	atlas, table, width, height, side: int
+	layout: vec4
+	live: [lamp_choice.LampMap]
+	head: [ivec4]
+	rows: [shadow_packet.ShadowRow]
+	maps: [vec4]
+	raw_head, raw_rows, raw_maps: [u8]
+}
+
+struct LumaOwner {
+	g: gpu.Gpu
+	kernel: fn(int) -> int
+	ask_room: fn(long, bool) -> bool // of the ledger of the device
+	s: [luma_screen.LumaScreen]
+	k: [int]
+	pictures, kept: [u32]
+	given: LumaGiven
+	old: LumaGone
+	slots: [luma_send.PagedSlot]
+	active: [int]
+	stats: [luma_send.PagedStats]
+	tris0, nodes0, tris1, nodes1: [int] // what is in the slots
+	map_slots: [long]
+	map_fence: long
+	maps: luma_screen.LumaMaps
+	map_stamp: shadow_packet.ShadowStamp
+	map_cluster: u64
+	tickets: [long]
+	waits, counts: [luma_send.ShadowCounts]
+	lost: long // counts that were not asked for
+	count: bool
+}
+
+fn _no_slot() -> luma_send.PagedSlot = luma_send.PagedSlot { tri_room: 0, node_room: 0, fence: 0, tris: 0, nodes: 0, state: 0, good: false, unknown: false, gpu: false }
+
+fn _no_counts() -> luma_send.ShadowCounts = luma_send.ShadowCounts { world: 0, geometry: 0, source: 0, fence: 0, serial: 0, most: 0, hits: 0, misses: 0, rays_only: 0, plain: 0, rays: 0, none0: 0, none1: 0, none2: 0, known: false }
+
+fn _no_maps() -> luma_screen.LumaMaps = luma_screen.LumaMaps { rows: 0, atlas: 0, table: 0, words: 0, counts: 0 }
+
+fn _no_stamp() -> shadow_packet.ShadowStamp = shadow_packet.ShadowStamp { world: 0, geometry: 0, source: 0, fence: 0 }
+
+fn nothing_given() -> LumaGiven = LumaGiven { lamps: [], policies: [], cells: [], list: [], grid: array(16, 0), raw_lamps: [], raw_cells: [], raw_list: [], revision: 0, cluster: 0 }
+
+fn _same_views() -> [u32] {
+	let v: [u32] = array(luma_screen.VIEWS, 0)
+	for m in 0..3 {
+		for i in 0..4 { v[16*m+5*i] = 0x3f800000 }
+	}
+	return v
+}
+
+fn owner(g: gpu.Gpu, kernel: fn(int) -> int, ask_room: fn(long, bool) -> bool) -> LumaOwner {
+	return LumaOwner {
+		g, kernel, ask_room
+		s: array(1, luma_screen.nothing(1)), k: array(luma_screen.KERNELS, 0), pictures: array(luma_screen.PICTURES, 0), kept: _same_views()
+		given: nothing_given(), old: gone()
+		slots: array(2, _no_slot()), active: array(1, -1), stats: array(1, luma_send.no_stats()), tris0: [], nodes0: [], tris1: [], nodes1: []
+		map_slots: array(luma_send.SLOTS*luma_send.SLOT, 0), map_fence: 0, maps: _no_maps(), map_stamp: _no_stamp(), map_cluster: 0
+		tickets: array(3, 0), waits: array(3, _no_counts()), counts: array(1, _no_counts()), lost: 0, count: false
+	}
+}
+
+fn start(o: LumaOwner, set: luma_screen.LumaSettings, ordered: bool) -> bool = stop(o)&&luma_screen.start(o.g, o.kernel, o.s, o.k, o.pictures, set, ordered)
+
+fn may_stop(o: LumaOwner) -> bool = !o.s[0].pending&&o.old.n==0&&unused(o.g, o.old)
+
+// False: the card still needs something of it, and nothing has happened but that the tree may be gone.
+fn stop(o: LumaOwner) -> bool {
+	if !may_stop(o)||!luma_send.maps_free(o.map_slots, gpu.done_fence(o.g))||!luma_send.paged_stop(o.g, o.slots) { return false }
+	for i in 0..2 { o.slots[i] = _no_slot() }
+	o.active[0] = -1
+	o.stats[0] = luma_send.no_stats()
+	o.tris0 = []
+	o.nodes0 = []
+	o.tris1 = []
+	o.nodes1 = []
+	_collect_maps(o)
+	revoke(o)
+	o.map_fence = 0
+	luma_screen.stop(o.g, o.s, o.k, o.pictures)
+	for i in 0..len(o.tickets) {
+		if o.tickets[i]!=0 { gpu.drop(o.g, o.tickets[i]) }
+		o.tickets[i] = 0
+	}
+	o.counts[0] = _no_counts()
+	o.lost = 0
+	o.count = false
+	o.given = nothing_given()
+	o.old.used = -1
+	return true
+}
+
+fn _collect_maps(o: LumaOwner) {
+	if luma_send.collect_maps(o.g, o.map_slots, o.ask_room, gpu.done_fence(o.g), o.maps.rows) { revoke(o) }
+}
+
+fn _collect_counts(o: LumaOwner) { luma_send.collect_counts(o.g, o.tickets, o.waits, o.counts, gpu.done_fence(o.g)) }
+
+fn collect(o: LumaOwner) -> int {
+	_collect_counts(o)
+	_collect_maps(o)
+	return clear_gone(o.g, o.old)
+}
+
+// The card has done all that it was given.
+fn drain(o: LumaOwner) -> bool {
+	if o.s[0].pending { return false }
+	drain_gone(o.g, o.old)
+	o.old.used = -1
+	for i in 0..2 {
+		o.slots[i].fence = 0
+		o.slots[i].unknown = false
+	}
+	_collect_maps(o)
+	return true
+}
+
+fn shades(o: LumaOwner) -> bool = luma_screen.shaded_can(o.s[0], o.k)
+
+fn tree(o: LumaOwner) -> luma_screen.LumaTree {
+	let at = o.active[0]
+	if at<0 { return luma_screen.LumaTree { tris: 0, nodes: 0, state: 0, made: false } }
+	let x = o.slots[at]
+	return luma_screen.LumaTree { tris: x.tris, nodes: x.nodes, state: x.state, made: x.gpu }
+}
+
+fn current(o: LumaOwner, scene: u64) -> bool = luma_screen.current(o.g, o.s[0], tree(o), scene)
+
+// The room that lamps can reach, if there is an end to it.
+fn bounds(o: LumaOwner, low, high: [f32]) -> bool {
+	let u = o.given.grid
+	if !o.s[0].has_lamps||gpu.number(u[7])<f32(0.5)||u[8]==0||u[9]==0||u[10]==0 { return false }
+	for i in 0..3 {
+		low[i] = gpu.number(u[i])
+		high[i] = gpu.number(u[i])+gpu.number(u[4+i])*f32(u[8+i])
+	}
+	return true
+}
+
+fn set_lamps(o: LumaOwner, p: LumaGiven) -> bool {
+	if o.s[0].pending||!luma_screen.set_lamps(o.g, o.s, p.lamps, p.cells, p.list, p.grid, p.raw_lamps, p.raw_cells, p.raw_list, p.revision) { return false }
+	revoke(o)
+	o.given = p
+	return true
+}
+
+// ---- triangles
+
+// `tris` and `nodes`: a good tree as it lies in the buffers. `kind` STEADY: it stays; else it is for this frame of the scene alone and `more` numbers of
+// nodes follow that only the kernel for this kind reads. `count`: the nodes of the tree itself.
+fn set_tree(o: LumaOwner, tris, nodes: [int], count, kind: int, scene, revision: u64, still: fn() -> bool) -> bool {
+	let may = luma_screen.may_tree(o.g, o.s[0], o.k, scene, revision, kind!=luma_screen.STEADY)
+	if may!=luma_screen.GO { return may==luma_screen.SAME }
+	if kind!=luma_screen.STEADY {
+		let wanted = kind&luma_screen.GROUND!=0 ? luma_screen.LAND : kind&luma_screen.DEEP!=0 ? luma_screen.RELIEF : luma_screen.ALPHA
+		if !luma_screen.kernels(o.g, o.s[0], o.k, o.kernel, [wanted], true) { return false }
+	}
+	let how = luma_send.publish(o.g, o.slots, o.active, o.stats, tris, nodes, o.tris0, o.nodes0, o.tris1, o.nodes1, luma_send.MOST_TRIS, luma_send.MOST_NODES, still)
+	if how==luma_send.REFUSED { return false }
+	if how==luma_send.SENT {
+		if o.active[0]==0 {
+			o.tris0 = tris
+			o.nodes0 = nodes
+		} else {
+			o.tris1 = tris
+			o.nodes1 = nodes
+		}
+	}
+	luma_screen.paged_tree(o.g, o.s, kind, count, scene, revision)
+	return true
+}
+
+// A small tree in buffers of its own.
+fn set_flat(o: LumaOwner, tris, nodes: [u8], revision: u64) -> bool {
+	let may = luma_screen.may_tree(o.g, o.s[0], o.k, 0, revision, false)
+	if may!=luma_screen.GO { return may==luma_screen.SAME }
+	return luma_screen.flat_tree(o.g, o.s, tris, nodes, revision)
+}
+
+// A tree that kernels make in this frame, `kernels` those of luma_screen.fdg that it takes, `count` nodes and `more` for what comes after them.
+fn set_made(o: LumaOwner, kernels: [int], tris, nodes, more: long, count, kind: int, scene, revision: u64, make: fn(int, int, int) -> bool) -> bool {
+	if luma_screen.may_tree(o.g, o.s[0], o.k, scene, revision, true)!=luma_screen.GO||!luma_screen.kernels(o.g, o.s[0], o.k, o.kernel, kernels, true) { return false }
+	let next = o.active[0]==0 ? 1 : 0
+	let ok = luma_send.publish_made(o.g, o.slots, o.active, o.stats, tris, nodes, more, luma_send.MOST_TRIS, luma_send.MOST_NODES, make)
+	if !o.slots[next].good { // kernels wrote over it
+		if next==0 {
+			o.tris0 = []
+			o.nodes0 = []
+		} else {
+			o.tris1 = []
+			o.nodes1 = []
+		}
+	}
+	if ok { luma_screen.paged_tree(o.g, o.s, kind|luma_screen.MADE, count, scene, revision) }
+	return ok
+}
+
+// ---- maps of lamps
+
+fn revoke(o: LumaOwner) {
+	o.maps = _no_maps()
+	o.map_stamp = _no_stamp()
+	o.map_cluster = 0
+}
+
+fn drop_maps(o: LumaOwner) {
+	revoke(o)
+	_collect_maps(o)
+}
+
+fn set_maps(o: LumaOwner, p: LumaMapsGiven) -> bool {
+	drop_maps(o)
+	let x = o.s[0]
+	let fence = gpu.fence(o.g)
+	let s = p.stamp
+	if !x.ready||!x.has_lamps||!x.has_tree||!luma_send.maps_can(o.g, o.map_fence) { return false }
+	if s.world==0||s.source==0||s.source!=o.given.revision||s.geometry==0||s.geometry!=x.geometry||s.fence!=u64(fence)||p.cluster!=o.given.cluster { return false }
+	if !shadow_packet.matches(o.given.lamps, o.given.policies, p.live, p.layout, s, p.head, p.rows, p.maps) { return false }
+	_collect_maps(o)
+	let sent = luma_send.send_maps(o.g, o.map_slots, o.ask_room, p.atlas, p.table, p.width, p.height, p.side, o.given.raw_cells, o.given.raw_list, p.raw_head, p.raw_rows, p.raw_maps, o.count)
+	if sent.made { o.map_fence = fence }
+	if sent.buffer==0 { return false }
+	o.maps = luma_screen.LumaMaps { rows: sent.buffer, atlas: p.atlas, table: p.table, words: sent.words, counts: sent.counts }
+	o.map_stamp = s
+	o.map_cluster = p.cluster
+	// What rays or older maps found must not be shown while this view waits for its own light.
+	luma_screen.forget(o.s)
+	return true
+}
+
+fn maps_now(o: LumaOwner) -> luma_screen.LumaMaps {
+	let x = o.s[0]
+	let s = o.map_stamp
+	if o.maps.rows==0||!x.ready||!x.has_lamps||!x.has_tree||!gpu.healthy(o.g) { return _no_maps() }
+	return s.fence==u64(gpu.fence(o.g))&&s.source==x.source&&o.map_cluster==o.given.cluster&&s.geometry==x.geometry ? o.maps : _no_maps()
+}
+
+// ---- frames
+
+fn resize(o: LumaOwner, w, h: long) -> bool {
+	collect(o)
+	let old: [u32] = array(luma_screen.PICTURES, 0)
+	let n = luma_screen.resize(o.g, o.s, o.pictures, w, h, old, MOST_WAITING-o.old.n)
+	let fence = gpu.fence(o.g)
+	for i in 0..n { retire(o.old, int(old[i]), fence) }
+	return n>=0
+}
+
+fn dispatch(o: LumaOwner, inverse, view: [u32], a: luma_screen.LumaLook) -> luma_screen.LumaDone {
+	let maps = maps_now(o)
+	let stamp = o.map_stamp
+	var done = luma_screen.dispatch(o.g, o.kernel, o.s, o.k, o.pictures, o.kept, o.given.grid, inverse, view, tree(o), maps, a)
+	if o.s[0].drew&&o.active[0]>=0 { luma_send.paged_read(o.g, o.slots, o.active[0]) }
+	if done.counts {
+		_collect_counts(o)
+		var c = _no_counts()
+		c.world = stamp.world
+		c.geometry = stamp.geometry
+		c.source = stamp.source
+		c.fence = stamp.fence
+		c.serial = done.serial
+		c.most = a.samples!=0 ? done.rays : done.checks
+		let how = luma_send.ask_counts(o.g, o.tickets, o.waits, maps.rows, maps.counts, c)
+		if how==2 { o.lost += 1 }
+		done.counts = how==1
+	}
+	return done
+}
+
+fn poll(o: LumaOwner) -> luma_screen.LumaEnd {
+	_collect_counts(o)
+	return luma_screen.poll(o.g, o.s, o.kept)
+}
+
+// Who gets a picture draws with it.
+fn _lent(o: LumaOwner, texture: int) -> int {
+	if texture!=0 { mark(o.g, o.old) }
+	return texture
+}
+
+fn fresh(o: LumaOwner, serial: long) -> int = _lent(o, luma_screen.fresh(o.g, o.s[0], o.pictures, tree(o), serial))
+
+fn shown(o: LumaOwner) -> int = _lent(o, luma_screen.shown(o.s[0], o.pictures))
+
+fn fits(o: LumaOwner, view: [u32], eye: vec3) -> bool {
+	if luma_screen.shown(o.s[0], o.pictures)==0 { return false }
+	let kept: [f32] = array(luma_screen.VIEWS, 0.0)
+	for i in 0..16 { kept[luma_screen.BEFORE+i] = gpu.number(o.kept[luma_screen.BEFORE+i]) }
+	let now: [f32] = array(16, 0.0)
+	for i in 0..16 { now[i] = gpu.number(view[i]) }
+	return luma_screen.fits(o.s[0], o.pictures, kept, now, eye)
+}

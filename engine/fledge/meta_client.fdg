@@ -1,0 +1,166 @@
+// The player's side of the game services: one request at a time that must not get lost. The outbox is kept before a change is sent, so after
+// a lost answer or a restart the same operation goes again, and the service answers Duplicate instead of doing it twice.
+
+use json
+use meta_data as base
+
+const MOST_ID = 128
+const MOST_BYTES = 65536
+
+struct Reply {
+	answer: base.Answer
+	lost: bool // The transport does not know what became of the request. Never taken from what the server said: its Unavailable is an answer.
+}
+
+fn lost(why: str) -> Reply = Reply { answer: base.refused(base.Refused(base.Unavailable, why)), lost: true }
+
+// The outbox with a request, "" when the request may not be sent. `arguments` is an object as JSON; its numbers stay as they are written.
+fn packed(service, action, operation, arguments: str) -> str {
+	let reads = service=="meta"&&action=="view"
+	if !base.is_id(service)||!base.is_id(action)||!(reads||base.is_id(operation))||!starts_with(arguments, "{") { return "" }
+	let names = map([service, action, operation], s => json.write(json.Str(s)))
+	let out = "{\"service\":"+names[0]+",\"action\":"+names[1]+",\"operation\":"+names[2]+",\"arguments\":"+arguments+"}"
+	return len(out)<=MOST_BYTES ? out : ""
+}
+
+// Service, action and operation of a kept outbox; nothing when it is empty.
+fn opened(outbox: str) -> [str]! {
+	let v = base.read(outbox)?
+	if !base.is_object(v) { fail("meta client: invalid outbox") }
+	if base.size(v)==0 { return [] }
+	if base.size(v)!=4||!base.is_text(v["service"])||!base.is_text(v["action"])||!base.is_text(v["operation"]) { fail("meta client: invalid outbox fields") }
+	let words = [base.text(v, "service"), base.text(v, "action"), base.text(v, "operation")]
+	if !base.is_object(v["arguments"])||packed(words[0], words[1], words[2], json.write(v["arguments"]))=="" { fail("meta client: invalid restored request") }
+	return words
+}
+
+struct Client {
+	// Sends an outbox and answers later through the function it gets, on the thread that owns the client.
+	carry: fn(str, fn(Reply))
+	// Keeps the outbox of this player, "{}" for none. False: it could not.
+	keep: fn(str) -> bool
+	outbox: str
+	pending: bool
+	in_flight: bool
+	attempt: long
+	reply: Reply
+}
+
+// `outbox` is what `keep` kept last, "{}" for a new player.
+fn client(outbox: str, carry: fn(str, fn(Reply)), keep: fn(str) -> bool) -> Client! {
+	let words = opened(outbox)?
+	return Client { carry, keep, outbox: len(words)>0 ? outbox : "{}", pending: len(words)>0, in_flight: false, attempt: 0, reply: Reply { answer: base.answered(base.nothing()), lost: false } }
+}
+
+// False: another request is pending, this one may not be sent or could not be kept.
+fn begin(c: Client, q: base.Request) -> bool {
+	if c.pending { return false }
+	let out = packed(q.service, q.action, q.operation, json.write(q.arguments))
+	if out==""||!c.keep(out) { return false }
+	c.outbox = out
+	c.pending = true
+	_send(c)
+	return true
+}
+
+// The same operation once more, after an answer got lost or a restart.
+fn retry(c: Client) -> bool {
+	if !c.pending||c.in_flight { return false }
+	_send(c)
+	return true
+}
+
+fn _send(c: Client) {
+	c.in_flight = true
+	c.attempt += 1
+	let mine = c.attempt
+	c.carry(c.outbox, reply => _answered(c, mine, reply))
+}
+
+fn _answered(c: Client, attempt: long, reply: Reply) {
+	if c.attempt!=attempt||!c.in_flight { return } // a late one, or the same again
+	c.in_flight = false
+	if !reply.lost {
+		if !c.keep("{}") {
+			c.reply = lost("outbox acknowledgement not persisted")
+			return
+		}
+		c.pending = false
+		c.outbox = "{}"
+	}
+	c.reply = reply
+}
+
+fn _with(fields: {str: json.Value}, service, action, operation: str) -> base.Request = base.Request { service, action, operation, arguments: json.Obj(fields) }
+
+fn view() -> base.Request = _with({}, "meta", "view", "")
+fn buy(offer, operation: str) -> base.Request = _with({ "id": json.Str(offer) }, "economy", "buy", operation)
+fn claim(track: str, tier: long, operation: str) -> base.Request = _with({ "id": json.Str(track), "tier": base.number(tier) }, "economy", "claim", operation)
+fn say(channel, text, operation: str) -> base.Request = _with({ "id": json.Str(channel), "text": json.Str(text) }, "chat", "send", operation)
+fn submit(board: str, score: long, operation: str) -> base.Request = _with({ "id": json.Str(board), "score": base.number(score) }, "board", "submit", operation)
+
+struct _Line {
+	sent: [str]
+	answers: [fn(Reply)]
+	kept: str
+	writable: bool
+}
+
+fn _line() -> _Line = _Line { sent: [], answers: [], kept: "{}", writable: true }
+
+fn _over(l: _Line, outbox: str) -> Client! = client(outbox, (out, answer) => _queue(l, out, answer), out => _keep(l, out))
+
+fn _queue(l: _Line, out: str, answer: fn(Reply)) {
+	push(l.sent, out)
+	push(l.answers, answer)
+}
+
+fn _keep(l: _Line, out: str) -> bool {
+	if l.writable { l.kept = out }
+	return l.writable
+}
+
+fn _fine() -> Reply = Reply { answer: base.answered(base.nothing()), lost: false }
+
+test "a lost answer is asked again, also after a restart" {
+	let l = _line()
+	let c = _over(l, "{}")?
+	l.writable = false
+	assert !begin(c, buy("sword", "buy-1"))&&len(l.sent)==0
+	l.writable = true
+	assert begin(c, buy("sword", "buy-1"))
+	assert !begin(c, buy("sword", "buy-2"))&&!retry(c)
+	let first = l.answers[0]
+	first(lost("lost reply"))
+	assert c.pending&&!c.in_flight&&c.reply.lost
+	assert l.kept=="{\"service\":\"economy\",\"action\":\"buy\",\"operation\":\"buy-1\",\"arguments\":{\"id\":\"sword\"}}"
+	let again = _over(l, l.kept)?
+	assert again.pending&&retry(again)&&l.sent[1]==l.sent[0]
+	let second = l.answers[1]
+	l.writable = false
+	second(_fine())
+	assert again.pending&&again.reply.lost
+	l.writable = true
+	assert retry(again)
+	second(_fine()) // too late
+	assert again.in_flight
+	let third = l.answers[2]
+	third(_fine())
+	assert !again.pending&&!again.reply.lost&&l.kept=="{}"&&!retry(again)
+}
+
+fn _long(s: str, n: int) -> str = join(array(n, s), "")
+
+test "what may not be sent" {
+	assert packed("meta", "view", "", "{}")!=""&&packed("economy", "buy", "", "{}")==""
+	assert packed("", "view", "a", "{}")==""&&packed("chat", "send", "a", "[]")==""
+	assert packed("economy", _long("a", 129), "a", "{}")==""
+	assert packed("chat", "send", "a", "{\"n\":1.50}")=="{\"service\":\"chat\",\"action\":\"send\",\"operation\":\"a\",\"arguments\":{\"n\":1.50}}"
+	let room = 65536-len(packed("chat", "send", "a", "{\"t\":\"\"}"))
+	assert packed("chat", "send", "a", "{\"t\":\""+_long("x", room)+"\"}")!=""
+	assert packed("chat", "send", "a", "{\"t\":\""+_long("x", room+1)+"\"}")==""
+	assert len(opened("{}")?)==0
+	for bad in ["[]", "{\"service\":\"chat\"}", "{\"service\":\"chat\",\"action\":\"send\",\"operation\":\"\",\"arguments\":{}}", "{\"service\":\"chat\",\"action\":\"send\",\"operation\":\"a\",\"arguments\":1}"] {
+		if let x = opened(bad) { assert len(x)<0 }
+	}
+}

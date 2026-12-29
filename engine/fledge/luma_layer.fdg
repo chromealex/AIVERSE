@@ -1,0 +1,582 @@
+// The light of LUMA in the finished picture (engine/render/LumaWeavePostProcess.h): which view it may light at all, the pictures with the materials and
+// the sides of what is seen, how fine it is calculated, and the pass that adds it before the colours are fitted to the screen. It never lights a surface it has
+// no material of, nor a scene that other lamps light already.
+// CPU-ONLY: choices for each view and calls of the card; the light itself is made by luma_screen.fdg
+use gpu
+use gpu_draw
+use gpu_trace
+use luma_lights
+use luma_owner
+use luma_screen
+
+// What the rest of the frame is like.
+value struct LumaAround {
+	lamps, still_lamps, still_grid: bool // of the older light: ones that move, ones that stay, and the grid they lie in
+	linear, active, takes_lamps: bool // the effects after it: they work on linear light, they are on, they take the light of older lamps on surfaces
+}
+
+// LumaWeavePostProcess::FrameStats
+value struct LumaFrame {
+	can: bool // all there is to light the view
+	alone, drawn, again: bool // no other lamps; the light is in the picture; it is that of an earlier frame
+	others, no_material, busy: bool
+	sides, shaded: bool // the sides of surfaces are known; and were used
+	checked, checked_all: bool // only surfaces that were checked may be lit; all of them were drawn
+	gated: bool // whether the tree was whole is known later
+	moves, idle: bool // it knew how things moved; there are no lamps
+	choice: luma_lights.LumaChoice
+	sent: luma_screen.LumaDone
+	done: luma_screen.LumaEnd
+}
+
+// Pictures of what is seen, for one view.
+value struct LumaSeen {
+	color, depth: int
+	width, height: long
+	view: u64
+}
+
+struct LumaLayer {
+	g: gpu.Gpu
+	o: luma_owner.LumaOwner
+	old: luma_owner.LumaGone
+	shader, pipeline, corners: int
+	own_depth, own_width, own_height: int // the pass must not write the depth it reads
+	materials, sides: LumaSeen // that it made itself
+	material, side: LumaSeen // that are used
+	scene: gpu_draw.PassDesc
+	moves: int
+	width, height: int
+	view: u64
+	frames, views: long
+	on, has_lamps, has_tree, with_grid, moved, was_checked, paced: bool
+	quality, wanted: int
+	pace: luma_lights.LumaPace
+	// A tree for checked surfaces lights nothing else until a newer common one comes.
+	bound: bool
+	bound_view, bound_tree: u64
+	asked: bool // this view takes the tree `asked_tree` and no other
+	asked_tree: u64
+	now, last: LumaFrame
+	started: bool
+}
+
+fn _seen() -> LumaSeen = LumaSeen { color: 0, depth: 0, width: 0, height: 0, view: 0 }
+
+fn _frame() -> LumaFrame = LumaFrame {
+	can: false, alone: false, drawn: false, again: false, others: false, no_material: false, busy: false, sides: false, shaded: false, checked: false, checked_all: false
+	gated: false, moves: false, idle: false, choice: luma_lights.nothing(), sent: luma_screen.no_done(), done: luma_screen.no_end()
+}
+
+// 60 frames in a second.
+fn _pace() -> luma_lights.LumaPace = luma_lights.set_pace(luma_lights.LumaPace {
+	seen: 0, changes: 0, target: f32(16.6), slower: f32(1.15), faster: f32(0.72), mean: 0.0, slow_frames: 8, fast_frames: 120, wait_frames: 120, slow: 0, fast: 0, wait: 0
+	low: luma_lights.MOBILE, high: luma_lights.ULTRA, quality: luma_lights.BALANCED
+	}, luma_lights.BALANCED)
+
+fn layer(o: luma_owner.LumaOwner) -> LumaLayer {
+	return LumaLayer {
+		g: o.g, o, old: luma_owner.gone(), shader: 0, pipeline: 0, corners: 0, own_depth: 0, own_width: 0, own_height: 0
+		materials: _seen(), sides: _seen(), material: _seen(), side: _seen(), scene: gpu_draw.pass_desc(0, 0), moves: 0, width: 0, height: 0, view: 0, frames: 0, views: 0
+		on: false, has_lamps: false, has_tree: false, with_grid: false, moved: false, was_checked: false, paced: false, quality: luma_lights.BALANCED, wanted: luma_lights.BALANCED
+		pace: _pace(), bound: false, bound_view: 0, bound_tree: 0, asked: false, asked_tree: 0, now: _frame(), last: _frame(), started: false
+	}
+}
+
+// The most that any quality asks: long memory of a frame, and each lamp for each pixel.
+fn _settings() -> luma_screen.LumaSettings {
+	let long_memory = luma_lights.limits(luma_lights.ULTRA)
+	let most = luma_lights.limits(luma_lights.EXACT)
+	var s = luma_screen.nothing(1).set
+	s.pixels = most.pixels
+	s.checks = u64(most.checks)
+	s.samples = long_memory.samples
+	s.history = long_memory.history
+	s.exact = true
+	return s
+}
+
+// The texts are those of the shader luma_compose.
+fn start(l: LumaLayer, vertex, fragment, metal: str, ordered: bool) -> bool {
+	if !stop(l)||!luma_owner.start(l.o, _settings(), ordered) { return false }
+	let g = l.g
+	var d = gpu_draw.shader_desc(vertex, fragment, metal, "LumaWeave explicit HDR direct compositor", 4, 1)
+	d.linear = true
+	let shader = gpu_draw.create_shader(g, d)
+	if shader==0 {
+		luma_owner.stop(l.o)
+		return false
+	}
+	let at = gpu_draw.Attribute { location: 0, format: gpu_draw.FLOAT2, at: 0 }
+	var p = gpu_draw.pipeline_desc(shader, [at], 8, "LumaWeave linear direct diffuse additive layer")
+	p.indices = gpu_draw.NO_INDICES
+	p.cull = gpu_draw.CULL_NONE
+	p.blend = gpu_draw.PREMULTIPLIED // with an alpha of 0: the light is added, the alpha of the scene stays
+	p.depth_test = false
+	p.depth_write = false
+	p.colors = [gpu_draw.RGBA16F]
+	let pipeline = gpu_draw.create_pipeline(g, p)
+	if pipeline==0 {
+		gpu_draw.destroy_shader(g, shader)
+		luma_owner.stop(l.o)
+		return false
+	}
+	let corners: [f32] = [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]
+	let b = gpu.create_floats(g, gpu.VERTEX, corners, 0, "LumaWeave fullscreen triangle")
+	if b==0 {
+		gpu_draw.destroy_pipeline(g, pipeline)
+		gpu_draw.destroy_shader(g, shader)
+		luma_owner.stop(l.o)
+		return false
+	}
+	l.shader = shader
+	l.pipeline = pipeline
+	l.corners = b
+	l.started = true
+	return true
+}
+
+fn may_stop(l: LumaLayer) -> bool = luma_owner.unused(l.g, l.old)&&l.old.n==0&&l.o.old.n==0
+
+// Only when nothing draws with it any more.
+fn stop(l: LumaLayer) -> bool {
+	if !may_stop(l)||!luma_owner.stop(l.o) { return false }
+	let g = l.g
+	if l.corners!=0 { gpu.destroy_buffer(g, l.corners) }
+	for t in [l.own_depth, l.materials.color, l.materials.depth, l.sides.color, l.sides.depth] {
+		if t!=0 { gpu_draw.destroy_texture(g, t) }
+	}
+	if l.pipeline!=0 { gpu_draw.destroy_pipeline(g, l.pipeline) }
+	if l.shader!=0 { gpu_draw.destroy_shader(g, l.shader) }
+	l.corners = 0
+	l.pipeline = 0
+	l.shader = 0
+	l.scene = gpu_draw.pass_desc(0, 0)
+	l.own_depth = 0
+	l.own_width = 0
+	l.own_height = 0
+	l.materials = _seen()
+	l.sides = _seen()
+	l.material = _seen()
+	l.side = _seen()
+	l.view = 0
+	l.frames = 0
+	l.on = false
+	l.has_lamps = false
+	l.has_tree = false
+	l.with_grid = false
+	l.was_checked = false
+	l.paced = false
+	l.quality = luma_lights.BALANCED
+	l.wanted = luma_lights.BALANCED
+	_free_tree(l)
+	l.asked = false
+	l.asked_tree = 0
+	l.old.used = -1
+	l.now = _frame()
+	l.last = _frame()
+	l.started = false
+	return true
+}
+
+fn waiting(l: LumaLayer) -> int = l.old.n+l.o.old.n
+
+fn collect(l: LumaLayer) -> int {
+	if !l.started { return 0 }
+	let n = luma_owner.clear_gone(l.g, l.old)
+	return n+luma_owner.collect(l.o)
+}
+
+// The card has done all that it was given.
+fn drain(l: LumaLayer) -> bool {
+	if !luma_owner.drain(l.o) { return false }
+	luma_owner.drain_gone(l.g, l.old)
+	l.old.used = -1
+	return true
+}
+
+fn ready(l: LumaLayer) -> bool = l.started&&l.o.s[0].ready&&l.pipeline!=0
+
+// ---- quality
+
+fn set_quality(l: LumaLayer, q: int) {
+	// Asked for in every frame: the pace must not begin again if it is the same.
+	if q==l.wanted {
+		if !l.paced { l.quality = q }
+		return
+	}
+	l.wanted = q
+	l.quality = q
+	if l.paced&&q!=luma_lights.OFF { l.pace = luma_lights.set_pace(l.pace, q) }
+}
+
+// Whether slow frames may make it coarser.
+fn set_paced(l: LumaLayer, on: bool) {
+	if l.paced==on||on&&l.wanted==luma_lights.EXACT { return }
+	l.paced = on
+	if !on { l.quality = l.wanted } else if l.wanted!=luma_lights.OFF { l.pace = luma_lights.set_pace(l.pace, l.wanted) }
+}
+
+fn _works(l: LumaLayer) -> bool = l.on&&l.quality!=luma_lights.OFF&&ready(l)
+
+fn _fine(q: int) -> bool = q>=luma_lights.HIGH&&q<=luma_lights.EXACT
+
+fn _others(l: LumaLayer, a: LumaAround) -> bool = a.lamps||a.still_lamps&&!l.with_grid
+
+// Whether older lamps with maps of their own may light the scene.
+fn leaves_lamps(l: LumaLayer) -> bool = !l.on||l.quality==luma_lights.OFF
+
+// Whether the material passes may use the maps of the sun; the caller asks the shadows in corners and the effects behind it.
+fn takes_sun_maps(l: LumaLayer, a: LumaAround) -> bool = _works(l)&&!_others(l, a)&&!l.bound&&!l.asked&&a.takes_lamps
+
+// ---- what it lights with
+
+fn set_lamps(l: LumaLayer, p: luma_owner.LumaGiven) -> bool {
+	if !ready(l) { return false }
+	// The same lamps in cells that moved with the eye are new for the card.
+	if l.has_lamps&&l.o.s[0].source==p.revision&&l.o.given.cluster==p.cluster { return true }
+	if !luma_owner.set_lamps(l.o, p) { return false }
+	l.has_lamps = true
+	return true
+}
+
+fn set_maps(l: LumaLayer, p: luma_owner.LumaMapsGiven, a: LumaAround) -> bool = may_maps(l, a)&&luma_owner.set_maps(l.o, p)
+
+// Asked before the maps are packed; those of the last frame are gone then.
+fn may_maps(l: LumaLayer, a: LumaAround) -> bool {
+	luma_owner.drop_maps(l.o)
+	return _works(l)&&l.has_lamps&&l.has_tree&&!_others(l, a)
+}
+
+fn _tree_may(l: LumaLayer, revision: u64) -> bool = !l.bound||revision>l.bound_tree
+
+fn _free_tree(l: LumaLayer) {
+	l.bound = false
+	l.bound_view = 0
+	l.bound_tree = 0
+}
+
+// 0: no, 1: it is there already, 2: send it, then say `tree_set`.
+fn may_tree(l: LumaLayer, revision: u64) -> int {
+	if !ready(l)||!_tree_may(l, revision) { return luma_screen.REFUSED }
+	return l.has_tree&&l.o.s[0].geometry==revision ? luma_screen.SAME : luma_screen.GO
+}
+
+fn tree_set(l: LumaLayer) {
+	l.has_tree = true
+	_free_tree(l)
+}
+
+// The same for a tree of this view alone, whose surfaces are checked; nothing of an older one may light it.
+fn may_checked_tree(l: LumaLayer, revision, view: u64, a: LumaAround) -> bool {
+	if view==0||l.view!=view||revision==0||!_takes(l, revision)||!_checked_base(l, a)||l.material.color!=0||l.side.color!=0 { return false }
+	return _tree_may(l, revision)&&(!l.has_tree||revision>l.o.s[0].geometry)
+}
+
+fn checked_tree_set(l: LumaLayer, revision, view: u64) {
+	l.has_tree = true
+	l.bound = true
+	l.bound_view = view
+	l.bound_tree = revision
+}
+
+// ---- a view
+
+fn begin_view(l: LumaLayer, view: u64) {
+	assert view!=0
+	l.bound_view = 0
+	l.asked = false
+	l.asked_tree = 0
+	l.view = view
+	l.material = _seen()
+	l.side = _seen()
+}
+
+// From now on this view takes only the tree `revision`, or none if two were asked for.
+fn ask_checked(l: LumaLayer, revision: u64) -> bool {
+	if l.asked&&l.asked_tree!=revision { l.asked_tree = 0 } else if !l.asked { l.asked_tree = revision }
+	l.asked = true
+	return l.view!=0&&l.asked_tree!=0
+}
+
+fn _takes(l: LumaLayer, revision: u64) -> bool = !l.asked||revision!=0&&revision==l.asked_tree
+
+fn _checked_base(l: LumaLayer, a: LumaAround) -> bool {
+	let x = l.o.s[0]
+	if l.view==0||!ready(l)||!gpu.healthy(l.g)||gpu.fence(l.g)==0||!l.on||l.paced||!_fine(l.quality)||!luma_owner.shades(l.o) { return false }
+	return l.has_lamps&&!x.pending&&x.lamps!=0&&!a.lamps&&!a.still_grid&&!l.with_grid&&a.active&&a.takes_lamps
+}
+
+fn _checked(l: LumaLayer, revision: u64, a: LumaAround) -> bool {
+	if revision==0||!_takes(l, revision)||!_checked_base(l, a)||!l.has_tree||l.o.s[0].geometry!=revision { return false }
+	return (!l.bound||l.bound_view==l.view&&l.bound_tree==revision)&&luma_owner.current(l.o, l.view)
+}
+
+fn _set_seen(l: LumaLayer, color, depth: int, w, h: long, view: u64) -> bool = ready(l)&&color!=0&&depth!=0&&view!=0&&view==l.view&&w>0&&h>0&&w<=16384&&h<=16384
+
+// Colour and metal of what this view sees, drawn by the caller.
+fn set_material(l: LumaLayer, color, depth: int, w, h: long, view: u64) -> bool {
+	if !_set_seen(l, color, depth, w, h, view) { return false }
+	l.material = LumaSeen { color: color, depth: depth, width: w, height: h, view: view }
+	return true
+}
+
+// Its sides and how rough they are.
+fn set_side(l: LumaLayer, color, depth: int, w, h: long, view: u64) -> bool {
+	if !_set_seen(l, color, depth, w, h, view) { return false }
+	l.side = LumaSeen { color: color, depth: depth, width: w, height: h, view: view }
+	return true
+}
+
+// Whether the checked surfaces of this view may be drawn, before its pass.
+fn plan_checked(l: LumaLayer, revision: u64, a: LumaAround) -> bool = _checked(l, revision, a)&&l.material.color==0&&l.side.color==0
+
+fn _of_view(l: LumaLayer, s: LumaSeen) -> bool = s.color!=0&&s.depth!=0&&s.view==l.view&&s.width==l.width&&s.height==l.height
+
+// They were drawn; `view` and `revision` 0 if there were none.
+fn checked_drawn(l: LumaLayer, view, revision: u64, whole: bool, a: LumaAround) {
+	let planned = view!=0&&revision!=0
+	let wanted = planned||l.bound||l.asked
+	// Frames before and after it are not of the same surfaces.
+	if wanted||l.was_checked { luma_screen.forget(l.o.s) }
+	l.was_checked = wanted
+	l.now.checked = wanted
+	l.now.checked_all = planned&&whole&&view==l.view&&_checked(l, revision, a)&&l.now.can&&_of_view(l, l.material)&&_of_view(l, l.side)
+}
+
+// ---- its passes
+
+fn wants_material(l: LumaLayer, a: LumaAround) -> bool = l.now.can&&!_others(l, a)&&!(l.material.color!=0&&l.material.view==l.view)
+
+fn wants_side(l: LumaLayer, a: LumaAround) -> bool = l.now.can&&luma_owner.shades(l.o)&&!_others(l, a)&&_fine(l.quality)&&!(l.side.color!=0&&l.side.view==l.view)
+
+fn _target(l: LumaLayer, w, h, format: int, label: str) -> int = gpu_draw.create_texture(l.g, gpu_draw.texture_desc(w, h, format, gpu_draw.TARGET, label), [])
+
+// The same picture again, or a new one; `color` 0: not now.
+fn _targets(l: LumaLayer, old: LumaSeen, w, h: int, color, depth: str) -> LumaSeen {
+	if !l.started||w<=0||h<=0 { return _seen() }
+	if old.color!=0&&old.depth!=0&&old.width==w&&old.height==h { return old }
+	if l.o.s[0].pending||!luma_owner.room(l.old, (old.color!=0 ? 1 : 0)+(old.depth!=0 ? 1 : 0)) { return _seen() }
+	let c = _target(l, w, h, gpu_draw.RGBA16F, color)
+	if c==0 { return _seen() }
+	let d = _target(l, w, h, gpu_draw.DEPTH, depth)
+	if d==0 {
+		gpu_draw.destroy_texture(l.g, c)
+		return _seen()
+	}
+	let fence = gpu.fence(l.g)
+	luma_owner.retire(l.old, old.color, fence)
+	luma_owner.retire(l.old, old.depth, fence)
+	return LumaSeen { color: c, depth: d, width: w, height: h, view: 0 }
+}
+
+fn _pass(l: LumaLayer, t: LumaSeen) -> gpu_draw.PassDesc {
+	luma_owner.mark(l.g, l.old)
+	let p = gpu_draw.pass_desc(t.color, t.depth)
+	p.r = 0.0 // where nothing is drawn all is black, so no light falls on it
+	p.g = 0.0
+	p.b = 0.0
+	return p
+}
+
+// `color` 0: no pass.
+fn material_pass(l: LumaLayer, w, h: int, a: LumaAround) -> gpu_draw.PassDesc {
+	let t = wants_material(l, a) ? _targets(l, l.materials, w, h, "LumaWeave linear baseColor and metallic receiver", "LumaWeave material receiver depth") : _seen()
+	if t.color==0 { return gpu_draw.pass_desc(0, 0) }
+	l.materials = t
+	return _pass(l, t)
+}
+
+fn side_pass(l: LumaLayer, w, h: int, a: LumaAround) -> gpu_draw.PassDesc {
+	let t = wants_side(l, a) ? _targets(l, l.sides, w, h, "LumaWeave PBR surface normal and roughness", "LumaWeave PBR surface receiver depth") : _seen()
+	if t.color==0 { return gpu_draw.pass_desc(0, 0) }
+	l.sides = t
+	return _pass(l, t)
+}
+
+fn _published(l: LumaLayer, own: LumaSeen, texture, w, h: int) -> bool = texture!=0&&texture==own.color&&own.width==w&&own.height==h&&l.view!=0
+
+fn material_drawn(l: LumaLayer, texture, w, h: int) {
+	if !_published(l, l.materials, texture, w, h) { return }
+	l.material = l.materials
+	l.material.view = l.view
+}
+
+fn side_drawn(l: LumaLayer, texture, w, h: int) {
+	if !_published(l, l.sides, texture, w, h) { return }
+	l.side = l.sides
+	l.side.view = l.view
+}
+
+fn _own_depth(l: LumaLayer, w, h: int) -> bool {
+	if l.own_depth!=0&&l.own_width==w&&l.own_height==h { return true }
+	if l.o.s[0].pending||!luma_owner.room(l.old, l.own_depth!=0 ? 1 : 0) { return false }
+	let t = _target(l, w, h, gpu_draw.DEPTH, "LumaWeave HDR compositing depth (not sampled)")
+	if t==0 { return false }
+	luma_owner.retire(l.old, l.own_depth, gpu.fence(l.g))
+	l.own_depth = t
+	l.own_width = w
+	l.own_height = h
+	return true
+}
+
+// ---- a frame
+
+// `scene`: the pass into which the effects behind it want the scene drawn.
+fn begin(l: LumaLayer, scene: gpu_draw.PassDesc, w, h: int, a: LumaAround) {
+	collect(l)
+	if l.view==0 {
+		l.views += 1
+		l.view = u64(l.views)
+	}
+	// What another view saw is of no use here.
+	if l.material.view!=l.view { l.material = _seen() }
+	if l.side.view!=l.view { l.side = _seen() }
+	l.scene = scene
+	l.width = w
+	l.height = h
+	if l.paced&&l.on&&l.quality!=luma_lights.OFF&&l.started {
+		// Only what a whole frame took is known.
+		let ms = gpu.gpu_frame_ms(l.g)
+		if ms>0.0 {
+			let before = l.pace.quality
+			l.pace = luma_lights.observe(l.pace, ms)
+			if l.pace.quality!=before { l.quality = l.pace.quality }
+		}
+	}
+	l.now = _frame()
+	l.now.checked = l.bound||l.asked
+	if l.started { l.now.done = luma_owner.poll(l.o) }
+	let good = _works(l)&&a.linear&&scene.color!=0&&scene.depth!=0&&w>0&&h>0&&w<=16384&&h<=16384&&l.has_lamps&&l.has_tree
+	let all = good&&luma_owner.current(l.o, l.view)&&(!l.asked||_checked(l, l.asked_tree, a))
+	l.now.idle = all&&l.o.s[0].lamps==0
+	l.now.can = all&&!l.now.idle&&_own_depth(l, w, h)
+}
+
+value struct LumaEye {
+	place: vec3
+	width, height: int // of the picture that is made
+}
+
+// After the scene is drawn and before any effect: calculates the light and adds it.
+fn light(l: LumaLayer, inverse, view: [u32], eye: LumaEye, a: LumaAround) {
+	let g = l.g
+	let n = l.now
+	var r = n
+	r.no_material = !_of_view(l, l.material)
+	r.others = _others(l, a)
+	r.alone = !r.others
+	if n.idle&&!r.others&&!n.checked { r.drawn = true } // no lamps, no light: nothing is missing
+	if n.can&&!r.no_material&&!r.others&&(!n.checked||n.checked_all)&&eye.width==l.width&&eye.height==l.height {
+		let x = l.o.s[0]
+		let s = x.set
+		let most = luma_lights.LumaLimits { checks: long(s.checks), pixels: int(min(long(s.pixels), 2147483647)), samples: int(s.samples), history: s.history, exact: s.exact }
+		r.choice = luma_lights.choose(l.quality, l.width, l.height, x.lamps, x.near, x.casters, most)
+		r.sides = _of_view(l, l.side)
+		let fine = r.sides&&luma_owner.shades(l.o)&&_fine(l.quality)
+		var direct = 0
+		var shaded = false
+		gpu_trace.set_label(g, "luma.direct")
+		if (!n.checked||fine)&&r.choice.part!=0&&!x.pending&&luma_owner.resize(l.o, r.choice.wide, r.choice.high) {
+			l.frames += 1
+			r.sent = luma_owner.dispatch(l.o, inverse, view, luma_screen.LumaLook {
+				scene: l.view, width: l.width, height: l.height, samples: r.choice.samples, seed: l.frames&4294967295, eye: eye.place, depth: l.scene.depth
+				material: fine ? l.material.color : 0, normal: fine ? l.side.color : 0, surface_depth: fine ? l.side.depth : 0, moves: l.moves
+			})
+			r.moves = r.sent.drawn&&l.moves!=0
+			if r.sent.drawn {
+				l.moved = l.moves!=0
+				direct = luma_owner.fresh(l.o, long(r.sent.serial))
+				shaded = r.sent.shaded
+			}
+		} else {
+			// The last finished light, if it was made from exactly here.
+			r.busy = l.o.s[0].pending
+			if !n.checked&&luma_owner.fits(l.o, view, eye.place) {
+				direct = luma_owner.shown(l.o)
+				shaded = l.o.s[0].history&&l.o.s[0].shaded
+				r.again = direct!=0
+				r.moves = r.again&&l.moved
+			}
+		}
+		gpu_trace.set_label(g, "luma.compose")
+		if direct!=0 {
+			r.shaded = shaded
+			let ok = _add(l, direct, shaded)
+			if r.sent.gated { r.gated = ok } else { r.drawn = ok }
+		}
+	}
+	l.last = r
+}
+
+fn _add(l: LumaLayer, direct: int, shaded: bool) -> bool {
+	let g = l.g
+	if l.pipeline==0||l.scene.color==0||l.scene.depth==0||direct==0 { return false }
+	let p = gpu_draw.pass_desc(l.scene.color, l.own_depth)
+	p.clear = false
+	p.r = l.scene.r
+	p.g = l.scene.g
+	p.b = l.scene.b
+	p.a = l.scene.a
+	p.far = l.scene.far
+	p.linked = l.scene.linked
+	luma_owner.mark(g, l.old)
+	gpu_draw.begin_pass(g, p)
+	gpu_draw.viewport(g, 0, 0, l.width, l.height)
+	gpu_draw.set_pipeline(g, l.pipeline)
+	gpu_draw.set_vertices(g, l.corners, 0)
+	gpu_draw.set_floats(g, 0, [gpu.fact(g, gpu.TARGET_FLIPS)!=0 ? 1.0 : 0.0, 0.008, 1.0, shaded ? 1.0 : 0.0])
+	gpu_draw.set_texture(g, 0, direct)
+	gpu_draw.set_texture(g, 1, l.material.color)
+	gpu_draw.set_texture(g, 2, l.scene.depth)
+	gpu_draw.set_texture(g, 3, l.material.depth)
+	gpu_draw.draw(g, 3, 0)
+	gpu_draw.end_pass(g)
+	return true
+}
+
+// After all effects: the next frame begins another view.
+fn leave(l: LumaLayer) {
+	l.bound_view = 0
+	l.asked = false
+	l.asked_tree = 0
+	l.view = 0
+	l.moves = 0
+	l.material = _seen()
+	l.side = _seen()
+}
+
+// Nothing here asks the card: a layer that was not started.
+fn _apart() -> LumaLayer = layer(luma_owner.owner(gpu.Gpu { door: gpu.nothing() }, i => 0, (n, take) => false))
+
+test "a tree for checked surfaces is taken once, in the view that asked" {
+	let l = _apart()
+	assert !ask_checked(l, 5)
+	begin_view(l, 9)
+	assert _takes(l, 4)
+	assert ask_checked(l, 5)
+	assert _takes(l, 5)&&!_takes(l, 4)&&!_takes(l, 0)
+	assert !ask_checked(l, 6)
+	assert !_takes(l, 5)&&!_takes(l, 6)
+	checked_tree_set(l, 5, 9)
+	assert !_tree_may(l, 5)&&_tree_may(l, 6)
+	leave(l)
+	assert l.bound&&l.bound_view==0&&l.view==0
+	tree_set(l)
+	assert _tree_may(l, 5)
+}
+
+test "the quality goes back when the pace is let go, and the finest has none" {
+	let l = _apart()
+	set_quality(l, luma_lights.ULTRA)
+	set_paced(l, true)
+	l.quality = luma_lights.MOBILE
+	set_quality(l, luma_lights.ULTRA)
+	assert l.quality==luma_lights.MOBILE
+	set_paced(l, false)
+	assert l.quality==luma_lights.ULTRA
+	set_quality(l, luma_lights.EXACT)
+	set_paced(l, true)
+	assert !l.paced
+	assert leaves_lamps(l)
+}

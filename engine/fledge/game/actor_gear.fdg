@@ -1,0 +1,123 @@
+// Gear in tiers: helmets, vests and bags that are worn, take a part of a hit and wear out (engine/toolkit/Gear.h).
+use archive
+use game/fnv_sum
+
+struct Def {
+	id: long
+	slot, tier: int
+	durability: long
+	shield: long // of a thousand of a hit
+	wear: long // for each point it takes, of a thousand
+	zones: long // bits of the parts of a body
+	room: long
+}
+
+value struct Piece { slot: int, def, durability: long }
+
+struct Loadout { pieces: [Piece] } // by slot, rising
+
+struct Hit {
+	damage: long
+	broken: [int]
+}
+
+const _MOST: long = 1000000
+
+fn bare() -> Loadout = Loadout { pieces: [] }
+
+fn find(all: [Def], id: long) -> Def? {
+	for d in all { if d.id==id { return d } }
+	return none
+}
+
+fn sound(all: [Def], l: Loadout) -> bool {
+	for p in l.pieces {
+		if let d = find(all, p.def) {
+			if d.slot!=p.slot||p.durability<=0||p.durability>d.durability { return false }
+		} else { return false }
+	}
+	return true
+}
+
+// What is left of a hit on `zone`; none if it can not be.
+fn absorb(all: [Def], l: Loadout, zone, damage: long) -> Hit? {
+	if damage<0||damage>_MOST||!sound(all, l) { return none }
+	let hit = Hit { damage, broken: [] }
+	let next: [Piece] = []
+	for p in l.pieces {
+		if let d = find(all, p.def) {
+			if d.zones&zone==0||d.shield==0||hit.damage==0 {
+				push(next, p)
+				continue
+			}
+			var share = hit.damage*d.shield/1000
+			if d.wear>0 { share = min(share, max(p.durability*1000/d.wear, 1)) }
+			let left = p.durability-(share*d.wear+999)/1000
+			hit.damage -= share
+			if left<=0 { push(hit.broken, p.slot) } else { push(next, Piece { slot: p.slot, def: p.def, durability: left }) }
+		}
+	}
+	l.pieces = next
+	return hit
+}
+
+// Puts it on; what was there before, with def 0 for nothing.
+fn wear(all: [Def], l: Loadout, def, durability: long) -> Piece? {
+	if let d = find(all, def) {
+		if durability<=0||durability>d.durability||!sound(all, l) { return none }
+		let fresh = Piece { slot: d.slot, def, durability }
+		var at = 0
+		while at<len(l.pieces)&&l.pieces[at].slot<d.slot { at++ }
+		if at<len(l.pieces)&&l.pieces[at].slot==d.slot {
+			let old = l.pieces[at]
+			l.pieces[at] = fresh
+			return old
+		}
+		insert(l.pieces, at, fresh)
+		return Piece { slot: d.slot, def: 0, durability: 0 }
+	}
+	return none
+}
+
+fn room(all: [Def], l: Loadout) -> long {
+	var n: long = 0
+	for p in l.pieces { if let d = find(all, p.def) { n += d.room } }
+	return n
+}
+
+// Is it better than what is worn at its place?
+fn better(all: [Def], l: Loadout, def, durability: long) -> bool {
+	if durability<=0 { return false }
+	if let a = find(all, def) {
+		for p in l.pieces {
+			if p.slot!=a.slot { continue }
+			if let b = find(all, p.def) { return a.tier!=b.tier ? a.tier>b.tier : durability*b.durability>p.durability*a.durability }
+			return true
+		}
+		return true
+	}
+	return false
+}
+
+fn _one(a: archive.Archive, p: Piece) -> Piece {
+	let slot = archive.signed(a, p.slot, 4)
+	let def = archive.wide(a, p.def, 8)
+	return Piece { slot, def, durability: archive.wide(a, p.durability, 8) }
+}
+
+fn bytes(a: archive.Archive, l: Loadout) { l.pieces = archive.many(a, l.pieces, 20, () => Piece { slot: 0, def: 0, durability: 0 }, p => _one(a, p)) }
+
+fn mark(l: Loadout) -> u64 {
+	let a = archive.writer()
+	bytes(a, l)
+	return fnv_sum.of_bytes(a.data)
+}
+
+test "a vest takes a part and breaks" {
+	let all = [Def { id: 1, slot: 1, tier: 1, durability: 10, shield: 500, wear: 1000, zones: 2, room: 4 }]
+	let l = bare()
+	if let old = wear(all, l, 1, 10) { assert old.def==0 }
+	assert room(all, l)==4&&!better(all, l, 1, 10)
+	if let hit = absorb(all, l, 2, 10) { assert hit.damage==5&&l.pieces[0].durability==5 }
+	if let hit = absorb(all, l, 2, 40) { assert hit.damage==35&&len(hit.broken)==1&&len(l.pieces)==0 }
+}

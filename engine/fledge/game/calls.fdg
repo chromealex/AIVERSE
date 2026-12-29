@@ -9,6 +9,7 @@ use game/direct_control
 use game/effects
 use game/game
 use game/game_core
+use game/game_data
 use game/game_state
 use game/gameplay_actions
 use game/grid_fields
@@ -49,7 +50,13 @@ fn call(g: game.Game, what: int, r: crossing.Row, out: [long]) -> long {
 		let amount = _num(r)
 		let type_ = _int(r)
 		let source = _entity(r)
-		combat.deal_damage(g, e, amount, type_, source, _int(r), none)
+		let owner = _int(r)
+		let of_type = _int(r) // of the weapon: -1 without one, -2 for one that is not in the rules
+		let at = _int(r)
+		var weapon: game_data.WeaponDef? = none
+		if of_type>=0 { weapon = pairs.the(g.core.rules).types[of_type].weapons[at] }
+		if of_type==-2 { weapon = game_data.new_weapon_def() }
+		combat.deal_damage(g, e, amount, type_, source, owner, weapon)
 	}
 	if what==1 {
 		let e = _entity(r)

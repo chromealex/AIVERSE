@@ -215,7 +215,7 @@ value struct BakeSpot {
 	scale, scale_y, shift, shift_y: f32
 }
 
-fn _start() -> BakeHead {
+fn new_head() -> BakeHead {
 	return BakeHead {
 		hash: 0, daylight: 0.0, range: 8.0, strength: 1.0, red: 0.08, green: 0.09, blue: 0.12, mode: 1, directional: 0, page: -1, scale: 1.0, scale_y: 1.0,
 		shift: 0.0, shift_y: 0.0, x: 0.0, z: 0.0, width: 1.0, depth: 1.0, probe_x: 0.0, probe_y: 0.0, probe_z: 0.0, cell_x: 1.0, cell_y: 1.0, cell_z: 1.0,
@@ -226,7 +226,7 @@ fn _start() -> BakeHead {
 // "" or what is wrong. `head` has one place.
 fn _head(b: rules.Book[real.Fix], place: str, head: [BakeHead]) -> str! {
 	let root = doc.At { row: 0 }
-	var h = _start()
+	var h = new_head()
 	h.daylight = _float(b, rules.at(b, root, "referenceDaylight"), 0.0)
 	h.directional = rules.flag(b, root, "directional", false) ? 1 : 0
 	head[0] = h

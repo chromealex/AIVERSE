@@ -324,4 +324,22 @@ the manager, `StudioHost.cpp`, Windows, macOS, a build of the whole.
 Checked against the old code: 45000 random orders in the matches of 36 templates, the units of their maps, the names of 300 events, the texts of the operations.
 One difference, on purpose: a whole number with an exponent (`1e3`) is taken now, it was refused. `tests/fledge/editor_ops.cpp` passes. Not run: Studio, a build of the whole.
 
-Next step: project files, other operations of the editor; collaboration on a map after `engine/collab`; materials and journals after `fs.is_link` of Fledge. The document of a map (`MapDoc.cpp`) goes last: 110 files use it.
+## Stage 124: the document of a map
+
+`map_doc.fdg` has the document of a map (layers of cells, things, players, bodies of a planet), reads it from its JSON and writes it back; files beside the map are given
+by the caller and returned to it. `map_edits.fdg` has all edits with undo, redo and compound edits. No C++ calls them: `MapDoc.cpp` stays until its callers are Fledge.
+
+Checked against the old code: 18000 maps (42 of the templates, 2 planets; sizes, corners, details, weights and bodies of random files, a part damaged) with up to 40 random
+edits each, the document, its files and its letters for agents. 7 damaged maps differ, on purpose: corners that are no list and roads whose end is no text are left out.
+Weights of a detail that cannot be used are reported now. A planet whose bodies are no list crashed the old code. Not run: Studio, a build of the whole.
+
+## Stage 125: the history of a map
+
+`map_history.fdg` writes the steps of undo and redo of a map to a text and reads them back, with the checks of the old code and both kinds of marks of the files of the map.
+No C++ calls it. Taking the lock, the mark of a save under way and `fs.sync` come with the switch.
+
+Checked against the old code: 6600 maps with random edits, both versions of the file byte for byte; 13870 histories damaged at random, the same are taken, with the same steps.
+Differences, on purpose: the damaged maps of stage 124; a scene in metres that names a file of corners (the old code put the bytes of it into the history, such a history is not taken);
+of two faults in a damaged file another is named. `module_tests.py` runs the modules of the editor that wait too. Not run: Studio, a build of the whole.
+
+Next step: the checks of a map, project files, other operations of the editor; collaboration on a map after `engine/collab`; journals after `fs.sync` of Fledge.

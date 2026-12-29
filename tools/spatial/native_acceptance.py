@@ -17,7 +17,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
-FIXTURES = ["budgeted_buckets","candidate_mask","caverns","clip","dense_buckets","grid","migration","morton_bvh","morton_maintenance","performance_router","quantized_bvh","terrain_selection","terraweave","wide_bvh","morton_snapshot","morton_delta","morton_measured_route","legacy_clip_envelope","morton_batch_workload","morton_batch_trial_budget","device_background_budget","metal_icb_instance_rows","metal_icb_roster","metal_icb_reservations","metal_frame_cost","presentation_work_budget","ddgi_cell_range"]
+FIXTURES = ["budgeted_buckets","candidate_mask","caverns","dense_buckets","grid","migration","morton_bvh","morton_maintenance","performance_router","quantized_bvh","terrain_selection","terraweave","wide_bvh","morton_snapshot","morton_delta","morton_measured_route","legacy_clip_envelope","morton_batch_workload","morton_batch_trial_budget","device_background_budget","metal_icb_instance_rows","metal_icb_roster","metal_icb_reservations","metal_frame_cost","presentation_work_budget"]
 CPU = {f"spatium_{n}": f"nemi_spatium_{n}_tests" for n in FIXTURES}
 CPU["spatium_morton_snapshot_policy"] = CPU.pop("spatium_morton_snapshot")
 CPU.update({
