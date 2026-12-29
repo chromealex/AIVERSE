@@ -1,0 +1,436 @@
+// The kinds of places a texture graph can have: what each reads and gives, its properties, and whether the properties of one are right.
+use game_data as data
+use macro_fields
+use texture_fields as fields
+use texture_formulas as formulas
+use texture_gen as patterns
+use texture_images as images
+
+// What a place gives: one number, a colour, a direction, two numbers packed for a material, or light without an upper limit.
+const SCALAR = 0
+const COLOR = 1
+const NORMAL = 2
+const PACKED = 3
+const RADIANCE = 4
+
+fn kind_name(kind: int) -> str = ["scalar", "color", "normal", "packed", "radiance"][kind]
+
+fn kind_named(name: str) -> int = find(["scalar", "color", "normal", "packed", "radiance"], name)
+
+// Each line: the name, what it gives, what it reads. S: scalar, C: color, N: normal, P: packed, R: radiance.
+const _LIST = "image C;imageAsset C;imageAssetChannel S;hdrAsset R;hdrConstant R;hdrFromColor R C;hdrAdd R RR;hdrMultiply R RR;hdrExposure R R;hdrBlend R RRS;hdrToneMap C R;hdrAlpha S R;hdrSetAlpha R RS;bufferScalar S;bufferColor C;formula S SS;customScalar S SSS;customColor C CCS;constant S;color C;noise S;fbm S;voronoi S;gradient S;pattern C;patternMask S;macroGrains S;macroFibres S;macroCells S;macroVeins S;macroCracks S;macroPores S;macroFlakes S;macroScratches S;macroHeight S S;macroLayer S SS;add S SS;multiply S SS;subtract S SS;min S SS;max S SS;invert S S;threshold S S;remap S S;blend S SSS;colorize C SCC;blendColor C CCS;blur S S;erosion S S;warp S SSS;distort S SS;normal N S;metallicRoughness P SS"
+
+struct Op {
+	name: str
+	gives: int
+	reads: [int]
+}
+
+fn _kind(letter: int) -> int {
+	return match letter {
+		'S' => SCALAR
+		'C' => COLOR
+		'N' => NORMAL
+		'P' => PACKED
+		_ => RADIANCE
+	}
+}
+
+fn catalog() -> [Op] {
+	let all: [Op] = []
+	for line in split(_LIST, ";") {
+		let words = split(line, " ")
+		let reads: [int] = []
+		if len(words)>2 { for c in words[2] { push(reads, _kind(c)) } }
+		push(all, Op { name: words[0], gives: _kind(words[1][0]), reads })
+	}
+	return all
+}
+
+fn place_of(all: [Op], name: str) -> int! {
+	for i in 0..len(all) { if all[i].name==name { return i } }
+	fail($"unknown texture graph operation: {name}")
+}
+
+// What an output of a graph has to be.
+fn output_kind(name: str) -> int! {
+	match name {
+		"color" => { return COLOR }
+		"emissive" => { return COLOR }
+		"radiance" => { return RADIANCE }
+		"normal" => { return NORMAL }
+		"metallicRoughness" => { return PACKED }
+		_ => {}
+	}
+	if contains(["height", "roughness", "metallic", "ao", "mask"], name) { return SCALAR }
+	fail($"unknown texture graph output: {name}")
+}
+
+fn is_custom(op: str) -> bool = op=="customScalar"||op=="customColor"
+
+fn is_file(op: str) -> bool = op=="imageAsset"||op=="imageAssetChannel"||op=="hdrAsset"
+
+fn is_row(op: str) -> bool = op=="bufferScalar"||op=="bufferColor"
+
+fn is_picture(op: str) -> bool = op=="image"||is_file(op)||is_row(op)
+
+fn channel_of(name: str) -> int = find(["red", "green", "blue", "alpha"], name)
+
+// ---- properties
+
+// `low` and `high` are the texts of the bounds, as they are written into the description; a property with `options` has none.
+struct Property {
+	name: str
+	kind: str
+	start: str
+	low: str
+	high: str
+	options: [str]
+}
+
+struct _List { all: [Property] }
+
+fn _add(l: _List, name, kind, start, low, high: str) { push(l.all, Property { name, kind, start, low, high, options: [] }) }
+
+fn _part(l: _List, name, start: str) { _add(l, name, "number", start, "0", "1") }
+
+fn _choice(l: _List, name, start: str, options: [str]) { push(l.all, Property { name, kind: "enum", start, low: "", high: "", options }) }
+
+const _SEED = "4294967295"
+const _GRAY_ROW = "[0,0.5,1]"
+const _COLOUR_ROW = "[[0,0,0],[0.5,0.5,0.5],[1,1,1]]"
+
+fn _file_properties(l: _List, op: str) {
+	_add(l, "asset", "text", "\"\"", "0", "1")
+	_add(l, "revision", "text", "\"\"", "0", "1")
+	_add(l, "hdrExposure", "integer", "0", "-12", "12")
+	_choice(l, "hdrMapping", "reinhard", ["reinhard", "clamp"])
+	_choice(l, "filter", "nearest", ["nearest", "bilinear", "trilinear"])
+	_choice(l, "mipMode", "base", ["base", "auto", "explicit"])
+	_add(l, "mipLevel", "number", "0", "0", "12")
+	_add(l, "mipBias", "number", "0", "-8", "8")
+	if op=="imageAssetChannel" { _choice(l, "channel", "alpha", ["red", "green", "blue", "alpha"]) }
+}
+
+fn _custom_properties(l: _List, op: str) {
+	if op=="customScalar" {
+		_add(l, "code", "compute", "\"a b c mix\"", "0", "1")
+	} else {
+		_add(l, "red", "compute", "\"ar br c mix\"", "0", "1")
+		_add(l, "green", "compute", "\"ag bg c mix\"", "0", "1")
+		_add(l, "blue", "compute", "\"ab bb c mix\"", "0", "1")
+	}
+	for name in ["p0", "p1", "p2", "p3"] { _add(l, name, "number", "0.5", "-16", "16") }
+	_choice(l, "resourceFilter", "nearest", ["nearest", "bilinear"])
+	_choice(l, "resourceAddress", "clamp", ["clamp", "repeat"])
+	_add(l, "resources", "json", "{}", "0", "1")
+	_add(l, "uniforms", "json", "{}", "0", "1")
+}
+
+fn _tile_properties(l: _List) { for name in ["tileMetresU", "tileMetresV"] { _add(l, name, "number", "0.01", "0.00001", "10000") } }
+
+fn _morph_properties(l: _List, morph: int) {
+	_tile_properties(l)
+	for name in ["featureMetresU", "featureMetresV"] { _add(l, name, "number", "0.001", "0.000001", "10000") }
+	_add(l, "width", "number", "0.4", "0.02", "0.49")
+	_add(l, "jitter", "number", "0.6", "0", macro_fields.most_jitter(morph)>1.0 ? "2" : "1")
+	_part(l, "density", "1")
+	_add(l, "seed", "integer", "1", "0", _SEED)
+	_choice(l, "axis", "u", ["u", "v"])
+}
+
+fn properties(op: str) -> [Property] {
+	let l = _List { all: [] }
+	if is_file(op) { _file_properties(l, op) }
+	if is_custom(op) { _custom_properties(l, op) }
+	if is_row(op) { _add(l, "values", "json", op=="bufferScalar" ? _GRAY_ROW : _COLOUR_ROW, "0", "1") }
+	let morph = macro_fields.kind_of(op)
+	if morph>=0 { _morph_properties(l, morph) }
+	match op {
+		"image" => {
+			_add(l, "width", "integer", "1", "1", "1024")
+			_add(l, "height", "integer", "1", "1", "1024")
+			_add(l, "rgb", "image", "\"808080\"", "0", "1")
+		}
+		"hdrConstant" => {
+			_add(l, "radiance", "json", "[1,1,1]", "0", "1")
+			_part(l, "alpha", "1")
+		}
+		"hdrExposure" => { _add(l, "ev", "integer", "0", "-12", "12") }
+		"hdrToneMap" => {
+			_add(l, "ev", "integer", "0", "-12", "12")
+			_choice(l, "mapping", "reinhard", ["reinhard", "clamp"])
+		}
+		"formula" => { _add(l, "expression", "text", "\"a b *\"", "0", "1") }
+		"constant" => { _part(l, "value", "0.5") }
+		"color" => { _add(l, "value", "rgb", "[0.5,0.5,0.5]", "0", "1") }
+		"gradient" => { _choice(l, "axis", "y", ["x", "y"]) }
+		"threshold" => { _part(l, "threshold", "0.5") }
+		"remap" => {
+			_part(l, "low", "0")
+			_part(l, "high", "1")
+		}
+		"macroHeight" => {
+			_add(l, "amplitudeMetres", "number", "0.0001", "-10", "10")
+			_add(l, "reliefBoundMetres", "number", "0.001", "0.000000001", "10")
+		}
+		"normal" => {
+			_add(l, "strength", "number", "2", "0", "16")
+			_choice(l, "normalMetric", "legacy", ["legacy", "physical"])
+			_tile_properties(l)
+			_add(l, "reliefBoundMetres", "number", "0.001", "0.000000001", "10")
+		}
+		_ => {}
+	}
+	if op=="noise"||op=="fbm"||op=="voronoi" {
+		_add(l, "period", "integer", "8", "1", "256")
+		_add(l, "seed", "integer", "1", "0", _SEED)
+		if op=="fbm" { _add(l, "octaves", "integer", "4", "1", "6") }
+	}
+	if op=="pattern"||op=="patternMask" {
+		_choice(l, "pattern", "brick", _patterns())
+		_add(l, "scale", "integer", "8", "1", "64")
+		_add(l, "seed", "integer", "1", "0", _SEED)
+	}
+	if op=="blur"||op=="erosion" { _add(l, "radius", "integer", "1", "1", "4") }
+	if op=="warp"||op=="distort" { _add(l, "amount", "integer", "4", "0", "16") }
+	return l.all
+}
+
+fn _patterns() -> [str] {
+	let names: [str] = []
+	for p in patterns.patterns() { push(names, p.name) }
+	return names
+}
+
+fn _quoted(words: [str]) -> str {
+	let list: [str] = []
+	for w in words { push(list, data.quoted(w)) }
+	return "["+join(list, ",")+"]"
+}
+
+// The properties of a place as JSON, for the editor and for agents.
+fn describe(op: str) -> str {
+	let parts: [str] = []
+	for p in properties(op) {
+		if len(p.options)>0 {
+			push(parts, $"\"{p.name}\":{{\"type\":\"enum\",\"default\":\"{p.start}\",\"options\":{_quoted(p.options)}}}")
+		} else {
+			push(parts, $"\"{p.name}\":{{\"type\":\"{p.kind}\",\"default\":{p.start},\"min\":{p.low},\"max\":{p.high}}}")
+		}
+	}
+	return "{"+join(parts, ",")+"}"
+}
+
+const _OUTPUTS = "color normal height roughness metallic metallicRoughness ao emissive mask radiance"
+
+fn describe_all() -> str! {
+	let rows: [str] = []
+	for op in catalog() {
+		let reads: [str] = []
+		for k in op.reads { push(reads, kind_name(k)) }
+		push(rows, $"{{\"id\":\"{op.name}\",\"output\":\"{kind_name(op.gives)}\",\"inputs\":{_quoted(reads)},\"properties\":{describe(op.name)}}}")
+	}
+	let outputs = split(_OUTPUTS, " ")
+	let kinds: [str] = []
+	for name in outputs { push(kinds, $"\"{name}\":\"{kind_name(output_kind(name)?)}\"") }
+	return $"{{\"ok\":true,\"nodes\":[{join(rows, ",")}],\"outputs\":{_quoted(outputs)},\"outputTypes\":{{{join(kinds, ",")}}}}}"
+}
+
+// The type of a property, "" where the place has none of this name.
+fn type_of(op, name: str) -> str {
+	for p in properties(op) { if p.name==name { return p.kind } }
+	return ""
+}
+
+// ---- whether properties are right
+
+fn _check_file(op: str, q: data.Node) -> ! {
+	let asset = data.text_in(q, "asset", "")
+	let revision = data.text_in(q, "revision", "")
+	var pinned = len(revision)==64
+	for c in revision { if !(c>='0'&&c<='9'||c>='a'&&c<='f') { pinned = false } }
+	if len(asset)<1||len(asset)>512||!pinned { fail("imageAsset requires a path and pinned SHA-256 revision") }
+	fields.whole_in(q, "hdrExposure", 0, -12, 12)?
+	fields.word_in(q, "hdrMapping", ["reinhard", "clamp"], "invalid HDR mapping")?
+	images.filter_of(q)?
+	images.mode_of(q)?
+	fields.number_in(q, "mipLevel", 0.0, 0.0, 12.0)?
+	fields.number_in(q, "mipBias", 0.0, -8.0, 8.0)?
+	if op!="imageAssetChannel" { return }
+	if data.has_name(q, "channel")&&!fields.is_text(q, "channel") { fail("image asset channel must be text") }
+	if channel_of(data.text_in(q, "channel", "alpha"))<0 { fail("invalid image asset channel") }
+}
+
+fn _check_triple(q: data.Node, name: str, low, high: f32, shape, channel: str) -> ! {
+	let x = data.member(q, name)
+	if x.kind!=data.LIST||len(x.items)!=3 { fail(shape) }
+	for v in x.items {
+		if v.kind!=data.NUMBER { fail(channel) }
+		fields.number(v, 0.0, low, high)?
+	}
+}
+
+fn _check_custom(q: data.Node) -> ! {
+	for name in ["p0", "p1", "p2", "p3"] { fields.number_in(q, name, 0.5, -16.0, 16.0)? }
+	fields.word_in(q, "resourceFilter", ["nearest", "bilinear"], "invalid custom resource filter")?
+	fields.word_in(q, "resourceAddress", ["clamp", "repeat"], "invalid custom resource address")?
+}
+
+fn check(op: str, q: data.Node) -> ! {
+	let known = len(q.names)>0 ? properties(op) : []
+	for i in 0..len(q.names) {
+		var found = false
+		for p in known { if p.name==q.names[i] { found = true } }
+		if !found||q.items[i].kind==data.NOTHING { fail("unknown or null texture node property") }
+	}
+	if is_file(op) { _check_file(op, q)? }
+	if is_custom(op) { _check_custom(q)? }
+	let morph = macro_fields.kind_of(op)
+	if morph>=0 { macro_fields.read(morph, q)? }
+	match op {
+		"hdrConstant" => {
+			if data.has_name(q, "radiance") {
+				_check_triple(q, "radiance", -65504.0, 65504.0, "HDR constant requires RGB triple", "HDR channel must be numeric")?
+			}
+			fields.part_in(q, "alpha", 1.0)?
+		}
+		"hdrExposure" => { fields.whole_in(q, "ev", 0, -12, 12)? }
+		"hdrToneMap" => {
+			fields.whole_in(q, "ev", 0, -12, 12)?
+			fields.word_in(q, "mapping", ["reinhard", "clamp"], "invalid tone map")?
+		}
+		"formula" => { formulas.short(data.text_in(q, "expression", "a b *"))? }
+		"constant" => { fields.part_in(q, "value", 0.5)? }
+		"color" => { _check_triple(q, "value", 0.0, 1.0, "color requires RGB triple", "RGB channel must be number")? }
+		"gradient" => { fields.word_in(q, "axis", ["y", "x"], "gradient axis must be x or y")? }
+		"threshold" => { fields.part_in(q, "threshold", 0.5)? }
+		"remap" => {
+			fields.part_in(q, "low", 0.0)?
+			fields.part_in(q, "high", 1.0)?
+		}
+		"macroHeight" => { macro_fields.read_height(q)? }
+		"normal" => {
+			fields.number_in(q, "strength", 2.0, 0.0, 16.0)?
+			macro_fields.read_normal(q)?
+		}
+		_ => {}
+	}
+	if op=="noise"||op=="fbm"||op=="voronoi" {
+		fields.whole_in(q, "period", 8, 1, 256)?
+		fields.seed_in(q)?
+		if op=="fbm" { fields.whole_in(q, "octaves", 4, 1, 6)? }
+	}
+	if op=="pattern"||op=="patternMask" {
+		if !contains(_patterns(), data.text_in(q, "pattern", "")) { fail("unknown native pattern") }
+		fields.whole_in(q, "scale", 8, 1, 64)?
+		fields.seed_in(q)?
+	}
+	if op=="blur"||op=="erosion" { fields.whole_in(q, "radius", 1, 1, 4)? }
+	if op=="warp"||op=="distort" { fields.whole_in(q, "amount", 4, 0, 16)? }
+}
+
+// ---- formulas of places
+
+fn _add_reads(own: formulas.Names, op: str, declared: data.Node) -> ! {
+	if declared.kind!=data.NOTHING&&(declared.kind!=data.OBJECT||len(declared.items)>3) { fail("custom resources require at most three named ports") }
+	let taken = [false, false, false]
+	for i in 0..len(declared.items) {
+		let d = declared.items[i]
+		let name = declared.names[i]
+		if !fields.is_name(name)||d.kind!=data.OBJECT||len(d.items)!=2||data.member(d, "slot").kind!=data.NUMBER||!fields.is_text(d, "kind") {
+			fail("invalid custom resource declaration")
+		}
+		let slot = fields.whole_in(d, "slot", 0, 0, 2)?
+		if taken[slot] { fail("duplicate or invalid custom resource slot") }
+		taken[slot] = true
+		let colours = op=="customColor"&&slot<2
+		if data.text_in(d, "kind", "")!=(colours ? "color" : "scalar") { fail("custom resource type mismatch") }
+		if colours {
+			for c in 0..3 {
+				push(own.reads, $"sample:{name}."+["r", "g", "b"][c])
+				push(own.slots, slot*3+c)
+			}
+		} else {
+			push(own.reads, $"sample:{name}")
+			push(own.slots, slot*3)
+		}
+	}
+}
+
+fn _uniform(d: data.Node) -> f32! {
+	let value = data.member(d, "value")
+	match data.text_in(d, "type", "") {
+		"float" => {
+			if value.kind!=data.NUMBER { fail("float uniform must be numeric") }
+			return fields.number(value, 0.0, -16.0, 16.0)
+		}
+		"int" => {
+			if value.kind!=data.NUMBER { fail("int uniform must be numeric") }
+			return f32(fields.whole(value, 0, -16, 16)?)
+		}
+		"bool" => {
+			if value.kind!=data.TRUTH { fail("bool uniform must be boolean") }
+			return value.text=="true" ? 1.0 : 0.0
+		}
+		_ => { fail("unsupported custom uniform type") }
+	}
+}
+
+fn _own_names(op: str, q: data.Node) -> formulas.Names! {
+	let own = formulas.no_names()
+	_add_reads(own, op, data.member(q, "resources"))?
+	let uniforms = data.member(q, "uniforms")
+	if uniforms.kind!=data.NOTHING&&(uniforms.kind!=data.OBJECT||len(uniforms.items)>16) { fail("custom uniforms require at most 16 declarations") }
+	for i in 0..len(uniforms.items) {
+		let d = uniforms.items[i]
+		if !fields.is_name(uniforms.names[i])||d.kind!=data.OBJECT||len(d.items)!=2||!fields.is_text(d, "type")||!data.has_name(d, "value") {
+			fail("invalid custom uniform declaration")
+		}
+		push(own.numbers, "param:"+uniforms.names[i])
+		push(own.values, _uniform(d)?)
+	}
+	return own
+}
+
+// The formula of a place, or its three for red, green and blue.
+fn programs(op: str, q: data.Node) -> [[formulas.Step]]! {
+	let own = _own_names(op, q)?
+	let colours = op=="customColor"
+	let names = colours ? ["red", "green", "blue"] : ["code"]
+	let start = colours ? ["ar br c mix", "ag bg c mix", "ab bb c mix"] : ["a b c mix"]
+	let all: [[formulas.Step]] = []
+	for i in 0..len(names) {
+		if data.has_name(q, names[i])&&!fields.is_text(q, names[i]) { fail("custom compute code must be text") }
+		push(all, formulas.long_form(data.text_in(q, names[i], start[i]), colours, own)?)
+	}
+	return all
+}
+
+test "every place describes itself" {
+	let all = catalog()
+	assert len(all)==53&&place_of(all, "normal")?==51&&all[51].gives==NORMAL&&all[9].reads[2]==SCALAR
+	let doc = data.parse(describe_all()?)?
+	assert len(data.member(doc, "nodes").items)==53&&data.text_in(data.member(doc, "outputTypes"), "ao", "")=="scalar"
+	let empty = data.new_object()
+	for op in all {
+		if is_file(op.name)||op.name=="color"||op.name=="pattern"||op.name=="patternMask" { continue }
+		check(op.name, empty)?
+	}
+	assert type_of("normal", "strength")=="number"&&type_of("noise", "x")==""
+}
+
+test "wrong properties" {
+	let cases = ["noise {\"period\":0}", "noise {\"x\":1}", "color {}", "pattern {}", "imageAsset {\"asset\":\"a\"}", "gradient {\"axis\":\"z\"}", "formula {\"expression\":\"a\ta\"}"]
+	let says = ["out of range", "unknown or null", "triple", "native pattern", "SHA-256", "axis", "one scalar"]
+	for i in 0..len(cases) {
+		let parts = split(cases[i], " ")
+		if let _ = check(parts[0], data.parse(parts[1])?) { assert false } else e { assert contains(e, says[i]) }
+	}
+}
+
+test "names of a place in its formula" {
+	let q = data.parse("{\"code\":\"u v sample:h param:k * a +\",\"resources\":{\"h\":{\"slot\":1,\"kind\":\"scalar\"}},\"uniforms\":{\"k\":{\"type\":\"int\",\"value\":3}}}")?
+	let p = programs("customScalar", q)?
+	assert len(p)==1&&p[0][2].index==3&&p[0][3].value==3.0&&formulas.reads_inputs(p[0])
+}

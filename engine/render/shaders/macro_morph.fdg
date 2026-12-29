@@ -26,7 +26,7 @@ fn morph_field(uv: vec2, kind, period_u, period_v: int, width, jitter, density: 
 	let iy = int(floor(y))
 	let fx = x-float(ix)
 	let fy = y-float(iy)
-	var mask = 0.0
+	var mask: float = 0.0
 	if kind==1||kind==3||kind==7 {
 		// Lines along one axis: grooves, waves, scratches.
 		let along = select(y, x, along_u)
@@ -39,7 +39,7 @@ fn morph_field(uv: vec2, kind, period_u, period_v: int, width, jitter, density: 
 			if density<1.0&&morph_random(a, b, period_u, period_v, seed, 0)>=density { continue }
 			let center = float(r)+0.5+(morph_random(a, b, period_u, period_v, seed, 1)-0.5)*jitter*0.5
 			let wave = abs(morph_fract(along)-0.5)*2.0
-			var shift = 0.0
+			var shift: float = 0.0
 			if kind==3 { shift = 0.35*wave }
 			if kind==1 { shift = 0.12*jitter*wave }
 			var ridge = 1.0-smoothstep(0.0, width, abs(across-center-shift))
@@ -52,8 +52,8 @@ fn morph_field(uv: vec2, kind, period_u, period_v: int, width, jitter, density: 
 			mask = max(mask, ridge)
 		}
 	} else {
-		var first = 10.0
-		var second = 10.0
+		var first: float = 10.0
+		var second: float = 10.0
 		// A small cap stays in its own cell. Cells and cracks need the two nearest centers always.
 		let reach = select(1, 0, kind!=2&&kind!=4&&width+jitter*0.25<0.5)
 		for dy in -reach..reach+1 {
