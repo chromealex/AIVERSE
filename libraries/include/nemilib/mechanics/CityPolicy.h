@@ -50,6 +50,8 @@ inline void sums(std::map<int64_t,int64_t>& to,const int64_t* w,std::size_t many
     to.erase(it,to.end());
 }
 }
+inline int64_t residentsOf(const CityConfig& c,const Lot& l){return l.zone==ZoneType::Residential?l.level*c.residentsPerLevel:0;}
+inline int64_t jobsOf(const CityConfig& c,const Lot& l){return l.zone==ZoneType::Residential||l.zone==ZoneType::None?0:l.level*c.jobsPerLevel;}
 inline bool valid(const CityConfig& c){return fledge::soundCitySettings(detail_city::laws(c));}
 inline bool valid(const CityData& d){fledge::LifeRoom room;detail_city::Places places;return fledge::soundCityBook(detail_city::book(room,places,d));}
 // The rules are in engine/fledge/city_politics.fdg.
