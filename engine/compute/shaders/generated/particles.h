@@ -10,6 +10,13 @@ NEMI_MSL_SOURCE(R"(#include <metal_stdlib>
 using namespace metal;
 
 )"),
+NEMI_MSL_SOURCE(R"(struct S1_Moved {
+    float4 at;
+    float4 speed;
+    float hit;
+};
+
+)"),
 NEMI_MSL_SOURCE(R"(struct Params {
     uint count;
     float step_;
@@ -25,32 +32,50 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) int2 pixel(uint i, int 
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 moved_buf0(device float4* places, device float4* speeds, device float4* hits, Params params, uint i) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) bool is_live(float4 at, float4 speed) {
+    return (speed.w > 0.0f) && (at.w < speed.w);
+}
+
+)"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Moved moved(float4 from, float4 speed, float step_, float keep, float4 pull, float4 ground) {
+    float3 v = (speed.xyz + pull.xyz * step_) * keep;
+    float4 at = float4(from.xyz + v * step_, min(from.w + step_, speed.w));
+    float hit = 0.0f;
+    if ((ground.w > 0.5f) && (at.y < ground.x)) {
+        at.y = ground.x;
+        if (v.y < 0.0f) {
+            hit = 1.0f;
+            v = float3(v.x * ground.z, (-v.y) * ground.y, v.z * ground.z);
+        }
+    }
+    return S1_Moved{at, float4(v, speed.w), hit};
+}
+
+)"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float life_left(float4 at, float4 speed) {
+    if (speed.w <= 0.0f) {
+        return 0.0f;
+    }
+    return clamp((speed.w - at.w) / speed.w, 0.0f, 1.0f);
+}
+
+)"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 move_one_buf0(device float4* places, device float4* speeds, device float4* hits, Params params, uint i) {
     float4 at = places[i];
     float4 speed = speeds[i];
     float hit = 0.0f;
-    if ((speed.w > 0.0f) && (at.w < speed.w)) {
-        float3 v = (speed.xyz + params.pull.xyz * params.step_) * params.keep;
-        at = float4(at.xyz + v * params.step_, at.w);
-        if ((params.ground.w > 0.5f) && (at.y < params.ground.x)) {
-            at.y = params.ground.x;
-            if (v.y < 0.0f) {
-                hit = 1.0f;
-                v = float3(v.x * params.ground.z, (-v.y) * params.ground.y, v.z * params.ground.z);
-            }
-        }
-        at.w = min(at.w + params.step_, speed.w);
-        speeds[i] = float4(v, speed.w);
+    if (is_live(at, speed)) {
+        S1_Moved next = moved(at, speed, params.step_, params.keep, params.pull, params.ground);
+        at = next.at;
+        speed = next.speed;
+        hit = next.hit;
+        places[i] = at;
+        speeds[i] = speed;
     }
-    places[i] = at;
     if (params.report > 0.5f) {
         hits[i] = float4(at.xyz, hit);
     }
-    float left = 0.0f;
-    if (speed.w > 0.0f) {
-        left = clamp((speed.w - at.w) / speed.w, 0.0f, 1.0f);
-    }
-    return float4(at.xyz, left);
+    return float4(at.xyz, life_left(at, speed));
 }
 
 )"),
@@ -59,7 +84,7 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], texture2d<float, acces
     if ((id.x >= params.count) || (id.y != 0u)) {
         return;
     }
-    drawn.write(moved_buf0(places, speeds, hits, params, id.x), uint2(pixel(id.x, int2(int(drawn.get_width()), int(drawn.get_height())).x)));
+    drawn.write(move_one_buf0(places, speeds, hits, params, id.x), uint2(pixel(id.x, int2(int(drawn.get_width()), int(drawn.get_height())).x)));
 }
 
 )"),
@@ -68,7 +93,7 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], device float4* places 
     if ((id.x >= params.count) || (id.y != 0u)) {
         return;
     }
-    drawn[id.x] = moved_buf0(places, speeds, hits, params, id.x);
+    drawn[id.x] = move_one_buf0(places, speeds, hits, params, id.x);
 }
 
 )"),
@@ -169,7 +194,12 @@ inline constexpr const char* kGlsl[] = {
 NEMI_COMPUTE_GLSL(R"(layout(local_size_x = 64) in;
 
 )"),
-NEMI_COMPUTE_GLSL(R"(struct Params {
+NEMI_COMPUTE_GLSL(R"(struct S1_Moved {
+    vec4 at;
+    vec4 speed;
+    float hit;
+};
+struct Params {
     uint count;
     float step_;
     float keep;
@@ -198,52 +228,72 @@ NEMI_COMPUTE_GLSL(R"(ivec2 pixel(uint i, int width) {
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(vec4 moved_buf0_(Params params, uint i_1) {
+NEMI_COMPUTE_GLSL(R"(S1_Moved moved(vec4 from, vec4 speed, float step_, float keep, vec4 pull, vec4 ground) {
+    vec3 v = vec3(0.0);
     vec4 at = vec4(0.0);
     float hit = 0.0;
-    vec3 v = vec3(0.0);
-    float left = 0.0;
-    vec4 _e4 = b_places[i_1];
-    at = _e4;
-    vec4 speed = b_speeds[i_1];
-    float _e15 = at.w;
-    if (((speed.w > 0.0) && (_e15 < speed.w))) {
-        v = ((speed.xyz + (params.pull.xyz * params.step_)) * params.keep);
-        vec4 _e28 = at;
-        vec3 _e30 = v;
-        float _e35 = at.w;
-        at = vec4((_e28.xyz + (_e30 * params.step_)), _e35);
-        float _e42 = at.y;
-        if (((params.ground.w > 0.5) && (_e42 < params.ground.x))) {
-            at.y = params.ground.x;
-            float _e51 = v.y;
-            if ((_e51 < 0.0)) {
-                hit = 1.0;
-                float _e56 = v.x;
-                float _e61 = v.y;
-                float _e67 = v.z;
-                v = vec3((_e56 * params.ground.z), (-(_e61) * params.ground.y), (_e67 * params.ground.z));
-            }
+    v = ((speed.xyz + (pull.xyz * step_)) * keep);
+    vec3 _e13 = v;
+    at = vec4((from.xyz + (_e13 * step_)), min((from.w + step_), speed.w));
+    float _e28 = at.y;
+    if (((ground.w > 0.5) && (_e28 < ground.x))) {
+        at.y = ground.x;
+        float _e35 = v.y;
+        if ((_e35 < 0.0)) {
+            hit = 1.0;
+            float _e40 = v.x;
+            float _e44 = v.y;
+            float _e49 = v.z;
+            v = vec3((_e40 * ground.z), (-(_e44) * ground.y), (_e49 * ground.z));
         }
-        float _e74 = at.w;
-        at.w = min((_e74 + params.step_), speed.w);
-        vec3 _e81 = v;
-        b_speeds[i_1] = vec4(_e81, speed.w);
     }
-    vec4 _e86 = at;
-    b_places[i_1] = _e86;
+    vec4 _e53 = at;
+    vec3 _e54 = v;
+    float _e57 = hit;
+    return S1_Moved(_e53, vec4(_e54, speed.w), _e57);
+}
+
+)"),
+NEMI_COMPUTE_GLSL(R"(float life_left(vec4 at_1, vec4 speed_1) {
+    if ((speed_1.w <= 0.0)) {
+        return 0.0;
+    }
+    return clamp(((speed_1.w - at_1.w) / speed_1.w), 0.0, 1.0);
+}
+
+)"),
+NEMI_COMPUTE_GLSL(R"(vec4 move_one_buf0_(Params params, uint i_1) {
+    vec4 at_2 = vec4(0.0);
+    vec4 speed_2 = vec4(0.0);
+    float hit_1 = 0.0;
+    vec4 _e4 = b_places[i_1];
+    at_2 = _e4;
+    vec4 _e8 = b_speeds[i_1];
+    speed_2 = _e8;
+    vec4 at_1_ = at_2;
+    vec4 speed_2_ = speed_2;
+    if (((speed_2_.w > 0.0) && (at_1_.w < speed_2_.w))) {
+        vec4 _e21 = at_2;
+        vec4 _e22 = speed_2;
+        S1_Moved _e27 = moved(_e21, _e22, params.step_, params.keep, params.pull, params.ground);
+        at_2 = _e27.at;
+        speed_2 = _e27.speed;
+        hit_1 = _e27.hit;
+        vec4 _e33 = at_2;
+        b_places[i_1] = _e33;
+        vec4 _e36 = speed_2;
+        b_speeds[i_1] = _e36;
+    }
     if ((params.report > 0.5)) {
-        vec4 _e92 = at;
-        float _e94 = hit;
-        b_hits[i_1] = vec4(_e92.xyz, _e94);
+        vec4 _e42 = at_2;
+        float _e44 = hit_1;
+        b_hits[i_1] = vec4(_e42.xyz, _e44);
     }
-    if ((speed.w > 0.0)) {
-        float _e103 = at.w;
-        left = clamp(((speed.w - _e103) / speed.w), 0.0, 1.0);
-    }
-    vec4 _e110 = at;
-    float _e112 = left;
-    return vec4(_e110.xyz, _e112);
+    vec4 _e46 = at_2;
+    vec4 _e48 = at_2;
+    vec4 _e49 = speed_2;
+    float _e50 = life_left(_e48, _e49);
+    return vec4(_e46.xyz, _e50);
 }
 
 )"),
@@ -254,7 +304,7 @@ NEMI_COMPUTE_GLSL(R"(void main() {
         return;
     }
     ivec2 _e16 = pixel(id.x, ivec2(uvec2(imageSize(t_drawn).xy)).x);
-    vec4 _e18 = moved_buf0_(params_2, id.x);
+    vec4 _e18 = move_one_buf0_(params_2, id.x);
     imageStore(t_drawn, _e16, _e18);
     return;
 }
@@ -264,7 +314,12 @@ NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
 )"),
-NEMI_COMPUTE_GLSL(R"(struct Params {
+NEMI_COMPUTE_GLSL(R"(struct S1_Moved {
+    vec4 at;
+    vec4 speed;
+    float hit;
+};
+struct Params {
     uint count;
     float step_;
     float keep;
@@ -287,52 +342,38 @@ NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 3) buffer Block3 { vec4 b_drawn[];
 NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
 )"),
-NEMI_COMPUTE_GLSL(R"(vec4 moved_buf0_res(Params params_1, uint i_2) {
-    vec4 at_1 = vec4(0.0);
-    float hit_1 = 0.0;
-    vec3 v_1 = vec3(0.0);
-    float left_1 = 0.0;
+NEMI_COMPUTE_GLSL(R"(vec4 move_one_buf0_res(Params params_1, uint i_2) {
+    vec4 at_3 = vec4(0.0);
+    vec4 speed_3 = vec4(0.0);
+    float hit_2 = 0.0;
     vec4 _e4 = b_places[i_2];
-    at_1 = _e4;
-    vec4 speed = b_speeds[i_2];
-    float _e15 = at_1.w;
-    if (((speed.w > 0.0) && (_e15 < speed.w))) {
-        v_1 = ((speed.xyz + (params_1.pull.xyz * params_1.step_)) * params_1.keep);
-        vec4 _e28 = at_1;
-        vec3 _e30 = v_1;
-        float _e35 = at_1.w;
-        at_1 = vec4((_e28.xyz + (_e30 * params_1.step_)), _e35);
-        float _e42 = at_1.y;
-        if (((params_1.ground.w > 0.5) && (_e42 < params_1.ground.x))) {
-            at_1.y = params_1.ground.x;
-            float _e51 = v_1.y;
-            if ((_e51 < 0.0)) {
-                hit_1 = 1.0;
-                float _e56 = v_1.x;
-                float _e61 = v_1.y;
-                float _e67 = v_1.z;
-                v_1 = vec3((_e56 * params_1.ground.z), (-(_e61) * params_1.ground.y), (_e67 * params_1.ground.z));
-            }
-        }
-        float _e74 = at_1.w;
-        at_1.w = min((_e74 + params_1.step_), speed.w);
-        vec3 _e81 = v_1;
-        b_speeds[i_2] = vec4(_e81, speed.w);
+    at_3 = _e4;
+    vec4 _e8 = b_speeds[i_2];
+    speed_3 = _e8;
+    vec4 at_3_ = at_3;
+    vec4 speed_4_ = speed_3;
+    if (((speed_4_.w > 0.0) && (at_3_.w < speed_4_.w))) {
+        vec4 _e21 = at_3;
+        vec4 _e22 = speed_3;
+        S1_Moved _e27 = moved(_e21, _e22, params_1.step_, params_1.keep, params_1.pull, params_1.ground);
+        at_3 = _e27.at;
+        speed_3 = _e27.speed;
+        hit_2 = _e27.hit;
+        vec4 _e33 = at_3;
+        b_places[i_2] = _e33;
+        vec4 _e36 = speed_3;
+        b_speeds[i_2] = _e36;
     }
-    vec4 _e86 = at_1;
-    b_places[i_2] = _e86;
     if ((params_1.report > 0.5)) {
-        vec4 _e92 = at_1;
-        float _e94 = hit_1;
-        b_hits[i_2] = vec4(_e92.xyz, _e94);
+        vec4 _e42 = at_3;
+        float _e44 = hit_2;
+        b_hits[i_2] = vec4(_e42.xyz, _e44);
     }
-    if ((speed.w > 0.0)) {
-        float _e103 = at_1.w;
-        left_1 = clamp(((speed.w - _e103) / speed.w), 0.0, 1.0);
-    }
-    vec4 _e110 = at_1;
-    float _e112 = left_1;
-    return vec4(_e110.xyz, _e112);
+    vec4 _e46 = at_3;
+    vec4 _e48 = at_3;
+    vec4 _e49 = speed_3;
+    float _e50 = life_left(_e48, _e49);
+    return vec4(_e46.xyz, _e50);
 }
 
 )"),
@@ -342,7 +383,7 @@ NEMI_COMPUTE_GLSL(R"(void main() {
     if (((id_1.x >= params_2.count) || (id_1.y != 0u))) {
         return;
     }
-    vec4 _e14 = moved_buf0_res(params_2, id_1.x);
+    vec4 _e14 = move_one_buf0_res(params_2, id_1.x);
     b_drawn[id_1.x] = _e14;
     return;
 }
@@ -460,14 +501,14 @@ NEMI_COMPUTE_GLSL(R"(void main() {
                 return;
             }
             uint _e50 = params_2.step_;
-            uint left_2 = (((i_3 / params_2.step_) * (params_2.step_ * 2u)) + (i_3 - _e50 * (i_3 / _e50)));
-            uint right = (left_2 + params_2.step_);
-            Item a = b_items[left_2];
+            uint left = (((i_3 / params_2.step_) * (params_2.step_ * 2u)) + (i_3 - _e50 * (i_3 / _e50)));
+            uint right = (left + params_2.step_);
+            Item a = b_items[left];
             Item b = b_items[right];
             bool in_order = ((a.depth > b.depth) || ((a.depth == b.depth) && (a.particle < b.particle)));
-            bool farthest_first = ((left_2 & params_2.stage) == 0u);
+            bool farthest_first = ((left & params_2.stage) == 0u);
             if ((farthest_first != in_order)) {
-                b_items[left_2] = b;
+                b_items[left] = b;
                 b_items[right] = a;
                 return;
             } else {
@@ -489,23 +530,23 @@ NEMI_COMPUTE_GLSL(R"(void main() {
 )")};
 
 inline Kernel moveToImage() {
-    return {joined(kMetal, {0, 1, 2, 3, 4}),
-            joined(kGlsl, {0, 1, 2, 3, 4, 5, 6, 7, 8}), 3, 64, 1, 1, 0};
+    return {joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8}),
+            joined(kGlsl, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}), 3, 64, 1, 1, 0};
 }
 
 inline Kernel moveToBuffer() {
-    return {joined(kMetal, {0, 1, 3, 5}),
-            joined(kGlsl, {9, 10, 11, 12, 13, 14, 15, 16}), 4};
+    return {joined(kMetal, {0, 1, 2, 4, 5, 6, 7, 9}),
+            joined(kGlsl, {11, 12, 13, 14, 15, 16, 7, 8, 17, 18}), 4};
 }
 
 inline Kernel packSeen() {
-    return {joined(kMetal, {0, 6, 7, 2, 8}),
-            joined(kGlsl, {0, 17, 18, 19, 20, 21, 6, 22}), 2, 64, 1, 1, 1};
+    return {joined(kMetal, {0, 10, 11, 3, 12}),
+            joined(kGlsl, {0, 19, 20, 21, 22, 23, 6, 24}), 2, 64, 1, 1, 1};
 }
 
 inline Kernel sortByDepth() {
-    return {joined(kMetal, {0, 9, 10, 2, 11}),
-            joined(kGlsl, {0, 23, 18, 24, 25, 6, 26}), 1, 64, 1, 1, 1};
+    return {joined(kMetal, {0, 13, 14, 3, 15}),
+            joined(kGlsl, {0, 25, 20, 26, 27, 6, 28}), 1, 64, 1, 1, 1};
 }
 
 } // namespace nemi::compute::particles

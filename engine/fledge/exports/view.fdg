@@ -1,9 +1,12 @@
 // C functions of the parts that belong to views, effects and the interface.
 use checkpoint_files as checkpoints
-use distance_lattice as lattices
 use cue_graph
+use distance_lattice as lattices
 use effect_branches
+use effect_budget
 use effect_graph
+use effect_routes
+use emitter_files
 use field_presets
 use flame_batch
 use flame_field
@@ -11,7 +14,6 @@ use flame_quality
 use flame_rows
 use flame_scene
 use flames
-use emitter_files
 use fog_field
 use fog_look
 use fx_draw
@@ -22,10 +24,11 @@ use fx_step
 use fx_table
 use fx_world
 use fx_write
-use gas_box
-use graph_edit
 use game_data
 use game_rows
+use gas_box
+use gpu_particles
+use graph_edit
 use graph_inputs
 use graph_nodes
 use graph_values
@@ -704,5 +707,44 @@ fn _rows_of(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc = game_ro
 
 @export(nemi_fdg_emitter_gpu_read_text) fn emitter_gpu_read_text(text: [u8], to: [emitter_files.GpuEmitter]) -> [str] {
 	if let d = game_rows.open(text) { return emitter_files.read_gpu(d, to) }
+	return []
+}
+
+@export(nemi_fdg_emitter_is_distance) fn emitter_is_distance(near, far, share: f32) -> bool = emitter_files.is_distance(near, far, share)
+@export(nemi_fdg_emitter_share_at) fn emitter_share_at(near, far, share: f32, cuts: bool, distance: f32) -> f32 = emitter_files.share_at(near, far, share, cuts, distance)
+
+// Emitters on the GPU and their stand-in on the CPU (engine/fx/SpectraFxGpuParticles.cpp).
+@export(nemi_fdg_gpu_is_births) fn gpu_is_births(set: [gpu_particles.GpuBirths]) -> bool = gpu_particles.is_births(set[0])
+
+@export(nemi_fdg_gpu_births) fn gpu_births(set: [gpu_particles.GpuBirths], run: [gpu_particles.GpuBirthRun], dt, x, y, z, way_x, way_y, way_z, share: f32, out: [gpu_particles.GpuBorn]) -> int {
+	return gpu_particles.births(set, run, dt, vectors.vec(x, y, z), vectors.vec(way_x, way_y, way_z), share, out)
+}
+
+@export(nemi_fdg_gpu_step) fn gpu_step(places, speeds: [vec4], dt, keep, x, y, z, ground, bounce, slide: f32, has_ground: bool, hits: [u32]) -> int {
+	let has: f32 = has_ground ? 1.0 : 0.0
+	return gpu_particles.step(places, speeds, dt, keep, vec4(x, y, z, 0.0), vec4(ground, bounce, slide, has), hits)
+}
+
+@export(nemi_fdg_gpu_drawn) fn gpu_drawn(places, speeds: [vec4], x, y, z, ahead_x, ahead_y, ahead_z: f32, order: [u32], to: [vec4]) -> int {
+	return gpu_particles.drawn(places, speeds, vectors.vec(x, y, z), vectors.vec(ahead_x, ahead_y, ahead_z), order, to)
+}
+
+// How many effects there may be, and which matter most.
+@export(nemi_fdg_effect_is_budget) fn effect_is_budget(frame, least, falls, rises, smooth: f32) -> bool = effect_budget.is_budget(effect_budget.EffectBudget { frame, least, falls, rises, smooth })
+
+@export(nemi_fdg_effect_observe) fn effect_observe(frame, least, falls, rises, smooth: f32, state: [f32], took, dt: f32) -> int {
+	return effect_budget.observe(effect_budget.EffectBudget { frame, least, falls, rises, smooth }, state, took, dt)
+}
+
+@export(nemi_fdg_effect_is_weights) fn effect_is_weights(near, far, pixels, beside, behind: f32) -> bool = effect_budget.is_weights(effect_budget.EffectWeights { near, far, pixels, beside, behind })
+
+@export(nemi_fdg_effect_weight) fn effect_weight(near, far, pixels, beside, behind: f32, view: [f32], zoom, wide, high, x, y, z, size, own: f32) -> f32 {
+	return effect_budget.weight(effect_budget.EffectWeights { near, far, pixels, beside, behind }, view, zoom, wide, high, vectors.vec(x, y, z), size, own)
+}
+
+@export(nemi_fdg_effect_routes_read) fn effect_routes_read(texts: [u8], spots: [game_data.TextSpot], limits: [effect_routes.EffectLimits], out: [effect_routes.EffectRoute]) -> [str] = effect_routes.read(_rows_of(texts, spots), limits, out)
+
+@export(nemi_fdg_effect_routes_read_text) fn effect_routes_read_text(text: [u8], limits: [effect_routes.EffectLimits], out: [effect_routes.EffectRoute]) -> [str] {
+	if let d = game_rows.open(text) { return effect_routes.read(d, limits, out) }
 	return []
 }
