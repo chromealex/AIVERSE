@@ -16,7 +16,7 @@
 //
 // The template parameter is the scalar (Fixed or FloatReal); simulation code uses LiquaSolver = BasicLiquaSolver<Real>.
 #include "engine/core/Fixed.h"
-#include "engine/fledge/Liquid.h"
+#include "engine/fledge/LiquidHold.h"
 #include "engine/spatial/GpuNeighborGrid.h"
 #include <algorithm>
 #include <array>
@@ -55,19 +55,8 @@ struct BasicLiquaMaterial {
 enum class LiquaPreset : uint32_t { Water, Oil, Honey, Mud, Lava };
 template <class S>
 inline BasicLiquaMaterial<S> liquaPreset(LiquaPreset preset) {
-    BasicLiquaMaterial<S> m;
-    switch (preset) {
-    case LiquaPreset::Water: break;
-    case LiquaPreset::Oil: m.viscosity = S::fromRatio(1, 10); break;
-    case LiquaPreset::Honey: m.viscosity = S::fromRatio(45, 100); m.cohesion = S::fromRatio(5, 100); break;
-    case LiquaPreset::Mud:
-        m.viscosity = S::fromRatio(35, 100); m.cohesion = S::fromRatio(8, 100); m.yieldSpeed = S::fromInt(1); break;
-    case LiquaPreset::Lava:
-        m.viscosity = S::fromRatio(25, 100); m.viscosityCold = S::fromRatio(9, 10);
-        m.hotTemp = S::fromInt(1150); m.coldTemp = S::fromInt(700); m.solidTemp = S::fromInt(700);
-        m.coolRate = S::fromRatio(15, 100); m.diffusion = S::fromRatio(2, 10); m.solidifies = true; break;
-    }
-    return m;
+    const auto n = fledge::liquidPreset<S>(uint32_t(preset));
+    return {n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], n[9] != S{}};
 }
 
 template <class S>
@@ -277,48 +266,54 @@ public:
     }
     bool addParticle(V3 worldPos, V3 worldVel, uint32_t material, S temperature) {
         if (!configured_ || x_.size() >= spatial::kMaxGpuQueryEntries || material >= kLiquaMaxMaterials) return false;
-        x_.push_back(fledge::placeInLiquid(liquaSetup(params_), c_.numbers(), worldPos));
-        const S invH = S::fromInt(1) / params_.h;
-        if (apic_) affine_.push_back({});
-        v_.push_back(worldVel * invH);
-        mat_.push_back(material);
-        temp_.push_back(temperature);
+        put({worldPos}, worldVel, material, temperature);
         return true;
     }
     // Advances an emitter by one substep; returns the particles added.
     uint32_t emit(BasicLiquaEmitter<S>& e) {
         if (!configured_ || !e.enabled || e.material >= kLiquaMaxMaterials) return 0;
-        uint32_t added = 0;
-        for (const V3& at : fledge::emitLiquid(liquaSetup(params_), e.position, e.velocity, e.radius, e.travel))
-            if (addParticle(at, e.velocity, e.material, e.temperature)) ++added;
-        return added;
+        return put(fledge::emitLiquid(liquaSetup(params_), e.position, e.velocity, e.radius, e.travel), e.velocity, e.material, e.temperature);
     }
     // Removes every particle inside a world box (a drain, or liquid handed over to NEREID); returns the count.
     uint32_t drainBox(V3 lo, V3 hi) {
-        return drainIf([&](const V3& w) {
-            return !(w.x < lo.x || hi.x < w.x || w.y < lo.y || hi.y < w.y || w.z < lo.z || hi.z < w.z);
-        });
+        return drain(fledge::LiquidRegion::Box, std::array{lo.x, lo.y, lo.z, hi.x, hi.y, hi.z});
     }
     // Open volumes: removes the particles that left limitLo..limitHi (they fell off the world). Returns the count.
     uint32_t removeOutsideLimit() {
         if (!configured_ || !params_.open) return 0;
         const V3 lo = params_.limitLo, hi = params_.limitHi;
-        return drainIf([&](const V3& w) {
-            return w.x < lo.x || hi.x < w.x || w.y < lo.y || hi.y < w.y || w.z < lo.z || hi.z < w.z;
-        });
+        return drain(fledge::LiquidRegion::PastLimit, std::array{lo.x, lo.y, lo.z, hi.x, hi.y, hi.z});
     }
-    // Removes every particle whose world position satisfies inside(pos); highest index first, so the order of
-    // the survivors is deterministic. Returns the count.
-    template <class F>
-    uint32_t drainIf(F&& inside) {
-        uint32_t removed = 0;
-        for (size_t i = x_.size(); i-- > 0;) {
-            if (!inside(worldPosition(i))) continue;
-            removeParticle(i);
-            ++removed;
-        }
-        return removed;
+    // Removes the particles in a region (liquid_hold.fdg), highest index first, so the order of the survivors is
+    // deterministic. Returns the count.
+    template <size_t N = 0>
+    uint32_t drain(fledge::LiquidRegion region, const std::array<S, N>& numbers = {}, std::span<const int32_t> shapes = {}) {
+        return drain(region, std::span<const S>(numbers), shapes);
     }
+    uint32_t drain(fledge::LiquidRegion region, std::span<const S> numbers, std::span<const int32_t> shapes) {
+        return keepFirst(fledge::removeLiquid(liquaSetup(params_), solid(), rows(), region, numbers, shapes));
+    }
+    // The rows as they lie here. What Fledge moved is cut off by keepFirst; returns how many particles went.
+    fledge::LiquidRows<S> rows() const { return {x_, v_, mat_, temp_, affine_}; }
+    uint32_t keepFirst(size_t count) {
+        const size_t gone = x_.size() - count;
+        x_.resize(count); v_.resize(count); mat_.resize(count); temp_.resize(count);
+        if (apic_) affine_.resize(count);
+        return uint32_t(gone);
+    }
+    // Adds particles at world places as long as there is room; returns the count.
+    uint32_t put(std::vector<V3> places, V3 worldVel, uint32_t material, S temperature) {
+        if (places.size() > room()) places.resize(room());
+        const size_t from = x_.size(), n = places.size();
+        fledge::settleLiquid(liquaSetup(params_), c_.numbers(), std::span(places), std::span(&worldVel, 1));
+        x_.insert(x_.end(), places.begin(), places.end());
+        v_.resize(from + n, worldVel);
+        mat_.resize(from + n, material);
+        temp_.resize(from + n, temperature);
+        if (apic_) affine_.resize(from + n);
+        return uint32_t(n);
+    }
+    size_t room() const { return spatial::kMaxGpuQueryEntries - std::min<size_t>(x_.size(), spatial::kMaxGpuQueryEntries); }
     // Replaces all particles (kernel units, as positions()/velocities() return them), for loading saved state.
     // Positions are clamped into the container; false (and no change) for mismatched sizes or bad materials.
     bool setState(const std::vector<V3>& x, const std::vector<V3>& v, const std::vector<uint32_t>& mat,
@@ -355,13 +350,8 @@ public:
     // Fills an axis-aligned world box with particles on the rest lattice. Returns the number added.
     uint32_t fillBox(V3 lo, V3 hi, uint32_t material = 0) { return fillBox(lo, hi, material, params_.ambientTemp); }
     uint32_t fillBox(V3 lo, V3 hi, uint32_t material, S temperature) {
-        if (!configured_) return 0;
-        uint32_t n = 0;
-        for (const V3& at : fledge::fillLiquid(liquaSetup(params_), lo, hi, spatial::kMaxGpuQueryEntries - x_.size())) {
-            if (!addParticle(at, {}, material, temperature)) break;
-            ++n;
-        }
-        return n;
+        if (!configured_ || material >= kLiquaMaxMaterials) return 0;
+        return put(fledge::fillLiquid(liquaSetup(params_), lo, hi, room()), {}, material, temperature);
     }
 
     // Static solid geometry (world units). Liquid is kept particleRadius outside it and rests against it.
@@ -371,27 +361,25 @@ public:
         if (!configured_) return false;
         if (world.values.empty()) return true;
         if (!world.valid()) return false;
-        const S invH = S::fromInt(1) / params_.h;
-        sdf_.dims = world.dims;
-        sdf_.origin = (world.origin - params_.boxLo) * invH;
-        sdf_.cell = world.cell * invH;
-        sdf_.values.resize(world.values.size());
-        for (size_t k = 0; k < world.values.size(); ++k) sdf_.values[k] = world.values[k] * invH;
-        sdfInvCell_ = S::fromInt(1) / sdf_.cell;
+        sdf_ = world;
+        const auto at = fledge::liquidGroundIn(liquaSetup(params_), {world.origin.x, world.origin.y, world.origin.z, world.cell}, std::span(sdf_.values));
+        sdf_.origin = {at[0], at[1], at[2]};
+        sdf_.cell = at[3];
+        sdfInvCell_ = at[4];
         return true;
     }
     // Bodies for the next substeps (world units), at most kLiquaMaxBodies; replaces the previous set.
     bool setBodies(const std::vector<BasicLiquaBody<S>>& world) {
         bodies_.clear();
         if (!configured_ || world.size() > kLiquaMaxBodies) return false;
-        const S invH = S::fromInt(1) / params_.h;
+        std::vector<V3> places;
         for (const auto& b : world) {
-            if (b.shape != LiquaShape::Sphere && b.shape != LiquaShape::Box) { bodies_.clear(); return false; }
-            BasicLiquaBody<S> k = b;
-            k.center = (b.center - params_.boxLo) * invH;
-            k.halfExtents = b.halfExtents * invH;
-            bodies_.push_back(k);
+            if (b.shape != LiquaShape::Sphere && b.shape != LiquaShape::Box) return false;
+            places.insert(places.end(), {b.center, b.halfExtents});
         }
+        fledge::liquidBodiesIn(liquaSetup(params_), std::span(places));
+        bodies_ = world;
+        for (size_t b = 0; b < bodies_.size(); ++b) { bodies_[b].center = places[2 * b]; bodies_[b].halfExtents = places[2 * b + 1]; }
         bodyPush_.assign(bodies_.size(), {});
         bodyTorque_.assign(bodies_.size(), {});
         return true;
@@ -401,13 +389,11 @@ public:
     // particles (kernel units) and their moments about the body centre. bodyImpulse converts to world N*s.
     const BasicVec3<S>& bodyPush(size_t b) const { return bodyPush_[b]; }
     const BasicVec3<S>& bodyTorquePush(size_t b) const { return bodyTorque_[b]; }
-    S particleMass() const { const S e = params_.spacing * params_.h; return params_.density * e * e * e; }
+    S particleMass() const { return fledge::liquidMass(liquaSetup(params_)); }
     // Linear impulse on body b over the last substep, world N*s: -mass * push * h / dt.
-    BasicVec3<S> bodyImpulse(size_t b) const { return bodyPush_[b] * (-(particleMass() * params_.h * c_.invDt)); }
+    BasicVec3<S> bodyImpulse(size_t b) const { return fledge::liquidShove(liquaSetup(params_), c_.invDt, bodyPush_[b], false); }
     // Angular impulse about the body centre, world N*m*s.
-    BasicVec3<S> bodyAngularImpulse(size_t b) const {
-        return bodyTorque_[b] * (-(particleMass() * params_.h * params_.h * c_.invDt));
-    }
+    BasicVec3<S> bodyAngularImpulse(size_t b) const { return fledge::liquidShove(liquaSetup(params_), c_.invDt, bodyTorque_[b], true); }
 
     // Kernel-unit SDF (relative to the container's low corner), empty when there is none.
     const BasicLiquaSdf<S>& sdf() const { return sdf_; }
@@ -465,18 +451,7 @@ public:
     const std::vector<uint32_t>& contactBodies() const { return contactBody_; }
 
     // Value bits of the whole state (positions and velocities), for replays and checksums.
-    uint64_t hash() const {
-        uint64_t h = 1469598103934665603ull;
-        auto mix = [&](uint64_t v) { for (int b = 0; b < 8; ++b) { h ^= (v >> (b * 8)) & 0xffu; h *= 1099511628211ull; } };
-        mix(x_.size());
-        for (size_t i = 0; i < x_.size(); ++i) {
-            mix(x_[i].x.bits()); mix(x_[i].y.bits()); mix(x_[i].z.bits());
-            mix(v_[i].x.bits()); mix(v_[i].y.bits()); mix(v_[i].z.bits());
-            mix(temp_[i].bits()); mix(mat_[i]);
-            if (apic_) for (S c : affine_[i]) mix(c.bits());
-        }
-        return h;
-    }
+    uint64_t hash() const { return fledge::liquidDigest(rows()); }
 
     // Neighbour grid parameters for the current particle count (shared with the GPU twin).
     spatial::GpuNeighborParams neighborParams() const { return neighborParamsFor(x_.size()); }
@@ -485,8 +460,7 @@ public:
     spatial::GpuNeighborParams neighborParamsFor(size_t count) const {
         spatial::GpuNeighborParams g{};
         if (params_.open) {
-            uint32_t table = 1024;
-            while (table < spatial::kGpuNeighborMaxCells / 2 && table < count * 2) table *= 2;
+            const uint32_t table = fledge::liquidTable(count, spatial::kGpuNeighborMaxCells);
             g.origin = {0, 0, 0, 1};
             g.dims = {table, 1, 1, table};
             g.info = {uint32_t(count), uint32_t(kLiquaGridRadius), uint32_t(kLiquaGridRadius), params_.maxNeighbors};
@@ -501,8 +475,9 @@ public:
     const std::vector<V3>& predicted() const { return p_; }
     const std::vector<S>& lambdas() const { return lambda_; }
 
-private:
     fledge::LiquidSolid<S> solid() const { return {sdf_.dims, {sdf_.origin.x, sdf_.origin.y, sdf_.origin.z, sdfInvCell_}, sdf_.values}; }
+
+private:
 
     BasicLiquaParams<S> params_{};
     BasicLiquaConstants<S> c_{};

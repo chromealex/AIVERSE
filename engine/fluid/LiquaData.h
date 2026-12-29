@@ -213,8 +213,9 @@ inline void liquaDefaultLimit(LiquaVolumeDesc& d, const Json& map) {
     if (!p.open || d.limitAuthored) return;
     const Json& sz = map["size"];
     const Real mw = sz.isArray() ? Real::fromInt(sz[0].integer(0)) : Real{}, mh = sz.isArray() ? Real::fromInt(sz[1].integer(0)) : Real{};
-    p.limitLo = {std::min(Real{}, p.boxLo.x), p.boxLo.y - Real::fromInt(16), std::min(Real{}, p.boxLo.z)};
-    p.limitHi = {std::max(mw, p.boxHi.x), p.boxHi.y + Real::fromInt(64), std::max(mh, p.boxHi.z)};
+    const auto limits = fledge::liquidLimits(liquaSetup(p), mw, mh);
+    p.limitLo = limits[0];
+    p.limitHi = limits[1];
 }
 
 // Builds the solver of a volume (configured, filled). False when the solver refuses the parameters.
@@ -225,15 +226,7 @@ inline bool liquaBuildVolume(const LiquaVolumeDesc& d, LiquaVolume& vol) {
     vol.solver.setApic(d.apic);
     if (!vol.solver.configure(d.params) || !vol.solver.setSdf(d.sdf)) return false;
     for (const auto& f : d.fills) vol.solver.fillBox(f.lo, f.hi, f.material, f.temperature);
-    if (!d.sdf.values.empty()) {   // fills stop at the static geometry: no particle starts inside the ground
-        auto& s = vol.solver;
-        const Real invH = Real::fromInt(1) / d.params.h;
-        s.drainIf([&](const Vec3& w) {
-            Real dist;
-            Vec3 n;
-            return s.sampleSdf((w - d.params.boxLo) * invH, dist, n) && dist < s.params().particleRadius;
-        });
-    }
+    if (!d.sdf.values.empty()) vol.solver.drain(fledge::LiquidRegion::Buried);   // no particle starts inside the ground
     if (vol.flip) {
         FlipGrid grid;
         return !d.terrain && d.materialCount == 1 && flipWater(d.params.materials[0]) && flipGrid(vol.solver,grid);
@@ -249,46 +242,9 @@ inline bool liquaBuildVolume(const LiquaVolumeDesc& d, LiquaVolume& vol) {
 // 1 m below the lowest ground there, so the liquid finds the ground wherever it flows.
 template <class HeightFn>
 inline BasicLiquaSdf<Real> liquaHeightSdf(const LiquaParams& p, HeightFn&& height) {
-    BasicLiquaSdf<Real> g;
-    Vec3 lo = p.boxLo, hi = p.boxHi;
-    if (p.open) {
-        lo.x = p.limitLo.x; lo.z = p.limitLo.z; hi.x = p.limitHi.x; hi.z = p.limitHi.z;
-        // lowest ground on a coarse pass (1 m) sets the floor of the grid
-        Real low = lo.y;
-        for (Real z = lo.z; z <= hi.z; z = z + Real::fromInt(1))
-            for (Real x = lo.x; x <= hi.x; x = x + Real::fromInt(1)) { const Real hc = height(x, z); if (hc < low) low = hc; }
-        lo.y = std::max(low - Real::fromInt(1), p.limitLo.y);
-    }
-    const Vec3 size = hi - lo;
-    Real cell = p.h / Real::fromInt(2);
-    auto count = [&](Real len) { return uint32_t((len / cell).floorInt()) + 2u; };
-    while (uint64_t(count(size.x)) * count(size.y) * count(size.z) > (uint64_t(1) << 20)) cell = cell * Real::fromInt(2);
-    g.dims = {std::max(count(size.x), 2u), std::max(count(size.y), 2u), std::max(count(size.z), 2u)};
-    g.origin = lo;
-    g.cell = cell;
-    const uint32_t nx = g.dims[0], ny = g.dims[1], nz = g.dims[2];
-    std::vector<Real> ground(size_t(nx) * nz), slope(size_t(nx) * nz);
-    Real top = Real::fromInt(-1000000);
-    for (uint32_t z = 0; z < nz; ++z)
-        for (uint32_t x = 0; x < nx; ++x) {
-            const Real wx = lo.x + cell * Real::fromInt(x), wz = lo.z + cell * Real::fromInt(z);
-            const Real hc = height(wx, wz);
-            const Real gx = (height(wx + cell, wz) - height(wx - cell, wz)) / (cell * Real::fromInt(2));
-            const Real gz = (height(wx, wz + cell) - height(wx, wz - cell)) / (cell * Real::fromInt(2));
-            ground[x + size_t(nx) * z] = hc;
-            slope[x + size_t(nx) * z] = Real::fromInt(1) / fxSqrt(Real::fromInt(1) + gx * gx + gz * gz);
-            if (top < hc) top = hc;
-        }
-    if (top < lo.y) return {};
-    g.values.resize(size_t(nx) * ny * nz);
-    for (uint32_t z = 0; z < nz; ++z)
-        for (uint32_t y = 0; y < ny; ++y)
-            for (uint32_t x = 0; x < nx; ++x) {
-                const size_t c = x + size_t(nx) * z;
-                const Real wy = lo.y + cell * Real::fromInt(y);
-                g.values[x + size_t(nx) * (y + size_t(ny) * z)] = (wy - ground[c]) * slope[c];
-            }
-    return g;
+    auto g = fledge::liquidHeightGround<Real>(liquaSetup(p), [&](Real x, Real z) { return Real(height(x, z)); });
+    if (g.values.empty()) return {};
+    return {g.size, {g.at[0], g.at[1], g.at[2]}, g.at[3], std::move(g.values)};
 }
 
 struct LiquaSpawned { Entity volume = kNullEntity; std::vector<Entity> links; };
@@ -389,21 +345,11 @@ template<class Step> inline LiquaRunStats liquaRunWith(const LiquaVolumeDesc& d,
     }
     const auto& sv = vol.solver;
     st.particles = uint32_t(sv.size());
-    st.minX = st.minZ = 1e30; st.maxX = st.maxZ = st.maxY = -1e30;
-    const double h = sv.params().h.toDouble();
-    for (size_t i = 0; i < sv.size(); ++i) {
-        const auto w = sv.worldPosition(i);
-        const double x = w.x.toDouble(), y = w.y.toDouble(), z = w.z.toDouble();
-        st.meanY += y; st.maxY = std::max(st.maxY, y);
-        st.minX = std::min(st.minX, x); st.maxX = std::max(st.maxX, x);
-        st.minZ = std::min(st.minZ, z); st.maxZ = std::max(st.maxZ, z);
-        const auto& v = sv.velocities()[i];
-        st.maxSpeed = std::max(st.maxSpeed, std::sqrt(v.lengthSq().toDouble()) * h);
-        st.meanTemp += sv.temperatures()[i].toDouble();
-        if (sv.frozen(i)) ++st.frozen;
-    }
-    if (st.particles) { st.meanY /= st.particles; st.meanTemp /= st.particles; }
-    else st.minX = st.maxX = st.minZ = st.maxZ = st.maxY = 0;
+    const auto r = fledge::liquidReport(liquaSetup(sv.params()), sv.rows());
+    st.frozen = uint32_t(r[0]);
+    st.meanY = r[1]; st.maxY = r[2]; st.maxSpeed = r[3];
+    st.minX = r[4]; st.maxX = r[5]; st.minZ = r[6]; st.maxZ = r[7];
+    st.meanTemp = r[8];
     st.hash = sv.hash();
     return st;
 }

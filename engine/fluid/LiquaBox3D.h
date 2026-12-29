@@ -19,16 +19,8 @@ template <class S>
 inline BasicLiquaBody<S> liquaBodyFromBox3D(const LiquaBox3DBody& b) {
     const b3Pos pos = b3Body_GetPosition(b.body);
     const b3Quat q = b3Body_GetRotation(b.body);
-    auto r = [](double v) { return S::fromRatio(int64_t(v * 1048576.0), 1048576); };
-    BasicLiquaBody<S> out;
-    out.shape = b.shape;
-    out.center = {r(pos.x), r(pos.y), r(pos.z)};
-    out.halfExtents = {r(b.halfExtents[0]), r(b.halfExtents[1]), r(b.halfExtents[2])};
-    const double x = q.v.x, y = q.v.y, z = q.v.z, w = q.s;
-    out.axes[0] = {r(1 - 2 * (y * y + z * z)), r(2 * (x * y + w * z)), r(2 * (x * z - w * y))};
-    out.axes[1] = {r(2 * (x * y - w * z)), r(1 - 2 * (x * x + z * z)), r(2 * (y * z + w * x))};
-    out.axes[2] = {r(2 * (x * z + w * y)), r(2 * (y * z - w * x)), r(1 - 2 * (x * x + y * y))};
-    return out;
+    const auto n = fledge::liquidBodyFromPose<S>({pos.x, pos.y, pos.z, b.halfExtents[0], b.halfExtents[1], b.halfExtents[2], q.v.x, q.v.y, q.v.z, q.s});
+    return {b.shape, n[0], n[1], {n[2], n[3], n[4]}};
 }
 
 // Before the liquid step: poses of all bridged bodies (in order) into the solver.
