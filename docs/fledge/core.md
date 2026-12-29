@@ -521,3 +521,7 @@ Exercise the map installer with every default authoring form. Verify system orde
 ### Sample PHYSIS in the match
 
 Use the authoritative field list and the baseline on maps without PHYSIS. Exercise owner-relative loads on MORPH nodes.
+
+### Authored process examples
+
+Run the 29 example entities in a single match with stratification, loaded nodes and archive recovery.

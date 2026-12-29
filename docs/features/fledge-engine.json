@@ -3,6 +3,8 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/process_examples_test.fdg",
+    "docs/agent-handoffs/fledge-core-process-examples.md",
     "engine/fledge/game/process_morph_gravity.fdg",
     "engine/fledge/game/process_gravity.fdg",
     "tests/fledge/modules/process_gravity_test.fdg",
