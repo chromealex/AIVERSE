@@ -3836,9 +3836,14 @@ if(NEMI_BUILD_GAMECORE_MODULE_PARITY)
 endif()
 
 if(NEMI_BUILD_HEADLESS)
-    add_executable(nemi_headless apps/headless/main.cpp)
-    target_link_libraries(nemi_headless PRIVATE nemi_game nemi_net)   # nemi_net: lockstep desync reports
-    target_link_libraries(nemi_headless PRIVATE NEMI::lib_puzzle_solvers)   # --softlock: puzzles of the map
+    option(NEMI_FLEDGE_HEADLESS "Build the standalone headless runner with the pinned Fledge checkout" OFF)
+    if(NEMI_FLEDGE_HEADLESS)
+        include(apps/headless/fledge/Program.cmake)
+    else()
+        add_executable(nemi_headless apps/headless/main.cpp)
+        target_link_libraries(nemi_headless PRIVATE nemi_game nemi_net)   # nemi_net: lockstep desync reports
+        target_link_libraries(nemi_headless PRIVATE NEMI::lib_puzzle_solvers)   # --softlock: puzzles of the map
+    endif()
     if(UNIX AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)
         add_executable(nemi_community_llm_host
             apps/headless/CommunityLlmHost.cpp

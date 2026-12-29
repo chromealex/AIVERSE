@@ -3,6 +3,11 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "CMakeLists.txt",
+    "engine/actor/CMakeLists.txt",
+    "apps/headless/fledge/Program.cmake",
+    "tests/tools/fledge_headless_actors.py",
+    "docs/agent-handoffs/fledge-apps-headless-cmake.md",
     "docs/agent-handoffs/fledge-apps-headless-modes.md",
     "engine/fledge/game/headless_softlock.fdg",
     "engine/fledge/softlock_map.fdg",

@@ -441,3 +441,20 @@ Wire actor runs, observed matches, report aggregation, dead-end checks,
 navigation benchmarks, restore verification and normal-match profile and
 unit output into the standalone host. Check the same CLI against native
 output before retiring any entry point.
+
+## Building headless without the native game libraries
+
+Test the existing nemi_headless CMake target with the standalone program,
+including its generated runtime and image codecs. Keep the native build
+available to compare external modules until the switch is complete.
+
+For a native deterministic GCC or Clang build, pass
+`-DNEMI_FLEDGE_HEADLESS=ON -DNEMI_FLEDGE_SOURCE="$FLEDGE_SOURCE"` to
+CMake after building the pinned release compiler in that checkout.
+Build `nemi_headless` as usual. The compiler emits the program into the
+build directory. CMake compiles it with the Fledge image codecs and the
+GPU entry points. No generated sources from this step are checked in.
+The compiler also builds an optimized reference executable in
+`headless-fledge`. The CMake target uses the chosen build configuration.
+The option defaults to off while external native modules, Lua twin
+comparison and voxel worlds still require their old hosts.
