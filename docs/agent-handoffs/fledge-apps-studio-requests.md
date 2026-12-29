@@ -30,5 +30,11 @@
 - `studio_brush`, `studio_regions`, `studio_rules`, `studio_play`: the branches of the old `StudioSession.cpp` against the new ones in a stand-in
   session, answers, errors and the whole map compared: brush 108,000, regions 180,000, rules 210,000, play changes 96,000: 0 differ. The old
   readers of the actor config and `ws_.call` were stand-ins. NOT RUN: CTest, whole build, MSVC, macOS, web.
+- `host_requests`: the old branches of `StudioHost.cpp` against the new ones with stand-ins for the panels, the operations and the renderer:
+  requests of panels, cameras and captures 210,000, nature 100,000, finished drags 100,000: 0 differ. Wrong nature requests now throw
+  `std::runtime_error` in place of `std::invalid_argument`, with the same text.
+- `flat_marks`, `planet_status`: the old drawing code of `StudioScene.cpp` against the new one over 60,000 random cameras (9.2 million
+  triangles, the same bits), the line under a planet for 60,000 random snapshots: 0 differ. 200 arrows of a picture 50 -> 8 us (the camera's
+  matrix was made anew for each place), the line 1.4 -> 3.6 us. Marks at places that are not finite are not drawn now.
 
-Next: `StudioScene.cpp`, the rest of `StudioSession.cpp`.
+Next: the rest of `StudioScene.cpp`, the rest of `StudioSession.cpp`.

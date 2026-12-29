@@ -5,15 +5,25 @@
 use fx_step
 use fx_table as tb
 use fx_world as fw
+use gpu
 use math
 use vectors
 
-// A corner as the shader gets it. `input_a` to `input_d`: what a graph of the shader asked for.
-value struct Drawn {
-	place: vectors.Vec
-	u, v: f32
-	colour: int // red in the lowest byte
-	inputs: fw.Colour
+// A corner as the shader gets it, this many numbers. `inputs`: what a graph of the shader asked for.
+const CORNER = 10
+
+// Place, picture, colour as a word with red in the lowest byte, `inputs`.
+fn _put(to: [f32], at: int, place: vectors.Vec, u, v, colour: f32, inputs: fw.Colour) {
+	to[at] = place.x
+	to[at+1] = place.y
+	to[at+2] = place.z
+	to[at+3] = u
+	to[at+4] = v
+	to[at+5] = colour
+	to[at+6] = inputs.r
+	to[at+7] = inputs.g
+	to[at+8] = inputs.b
+	to[at+9] = inputs.a
 }
 
 // Corners that are drawn at once, quads (four each) or triangles.
@@ -358,7 +368,7 @@ fn _ribbons(w: fw.World, v: View, l: _List, all: [int]) {
 // ---- corners
 
 struct _Out {
-	to: [Drawn]
+	to: [f32]
 	count: int
 	inputs: fw.Colour
 	// Of the emitter of the last picture or mesh.
@@ -410,10 +420,13 @@ fn _strip(o: _Out, a, b: _Edge, u0, v0, u1, v1: f32) {
 	let to = o.to
 	let n = o.count
 	let inputs = o.inputs
-	to[n] = Drawn { place: a.left, u: u0, v: v1, colour: a.colour, inputs }
-	to[n+1] = Drawn { place: b.left, u: u1, v: v1, colour: b.colour, inputs }
-	to[n+2] = Drawn { place: b.right, u: u1, v: v0, colour: b.colour, inputs }
-	to[n+3] = Drawn { place: a.right, u: u0, v: v0, colour: a.colour, inputs }
+	let at = n*CORNER
+	let from = gpu.number(a.colour)
+	let end = gpu.number(b.colour)
+	_put(to, at, a.left, u0, v1, from, inputs)
+	_put(to, at+CORNER, b.left, u1, v1, end, inputs)
+	_put(to, at+2*CORNER, b.right, u1, v0, end, inputs)
+	_put(to, at+3*CORNER, a.right, u0, v0, from, inputs)
 	o.count = n+4
 }
 
@@ -557,7 +570,7 @@ fn _input(w: fw.World, i, what: int) -> f32 {
 		1 => 1.0/w.p[i].per_life
 		2 => fw.own(w.q[i].uid, 71)
 		3 => 0.0
-		_ => w.numbers[fw.number(i, fw.ATTRIBUTES+what-4)]
+		_ => what<12 ? fw.eighth(w.p[i].attributes, what-4) : fw.eighth(w.p[i].params, what-12)
 	}
 }
 
@@ -613,7 +626,7 @@ fn _mesh(w: fw.World, v: View, o: _Out, r: _Record, meshes: Meshes) {
 		}
 		let u = f.u0+(f.u1-f.u0)*min(max(point.u, 0.0), 1.0)
 		let t = f.v0+(f.v1-f.v0)*min(max(point.v, 0.0), 1.0)
-		to[start+c] = Drawn { place: at, u, v: t, colour: packed, inputs }
+		_put(to, (start+c)*CORNER, at, u, t, gpu.number(packed), inputs)
 	}
 	o.count += count
 }
@@ -696,14 +709,15 @@ fn _quad(w: fw.World, v: View, o: _Out, r: _Record) {
 		let pivot = w.emitters[e].pivot
 		place = place+(a.right*(2.0*pivot.x)+a.up*(2.0*pivot.y)+vectors.unit(v.eye-place)*(pivot.z*r.size))
 	}
-	let c = _packed(o.blend, r.colour)
+	let c = gpu.number(_packed(o.blend, r.colour))
 	let to = o.to
 	let n = o.count
+	let at = n*CORNER
 	let inputs = o.inputs
-	to[n] = Drawn { place: place-a.right-a.up, u: f.u0, v: f.v1, colour: c, inputs }
-	to[n+1] = Drawn { place: place+a.right-a.up, u: f.u1, v: f.v1, colour: c, inputs }
-	to[n+2] = Drawn { place: place+a.right+a.up, u: f.u1, v: f.v0, colour: c, inputs }
-	to[n+3] = Drawn { place: place-a.right+a.up, u: f.u0, v: f.v0, colour: c, inputs }
+	_put(to, at, place-a.right-a.up, f.u0, f.v1, c, inputs)
+	_put(to, at+CORNER, place+a.right-a.up, f.u1, f.v1, c, inputs)
+	_put(to, at+2*CORNER, place+a.right+a.up, f.u1, f.v0, c, inputs)
+	_put(to, at+3*CORNER, place-a.right+a.up, f.u0, f.v0, c, inputs)
 	o.count = n+4
 }
 
@@ -726,7 +740,7 @@ const STATS = 5
 
 // Writes the corners of all particles into `to` and gives the runs in the order in which they are drawn. If `to` is too small nothing is
 // written and `stats` has the room that it takes. `live`: _LIVE numbers for each effect.
-fn draw(w: fw.World, v: View, live: [f32], meshes: Meshes, to: [Drawn], stats: [f32]) -> [Run] {
+fn draw(w: fw.World, v: View, live: [f32], meshes: Meshes, to: [f32], stats: [f32]) -> [Run] {
 	let runs: [Run] = []
 	let l = _gather(w, v, live, meshes)
 	var drawn = len(l.records)
@@ -741,7 +755,7 @@ fn draw(w: fw.World, v: View, live: [f32], meshes: Meshes, to: [Drawn], stats: [
 		if r.kind==_MESH { mesh_room = min(v.budget, mesh_room+_room(w, meshes, r)) } else { room += _room(w, meshes, r) }
 	}
 	stats[ROOM] = f32(room+mesh_room)
-	if room+mesh_room>len(to) { return runs }
+	if CORNER*(room+mesh_room)>len(to) { return runs }
 	if l.by_key {
 		sort_by(l.turns, t => t.key)
 		sort_by(l.turns, t => t.group)
