@@ -1,0 +1,163 @@
+// What a player sees of the tutorial of the game wizard (tools/wizard/kit): the panel with the text of a step (ui/hud/wiz_tutorial.rml),
+// an arrow and a ring over what the step means and, in the hard mode, a dark screen with a window around it. It reads state.wiz_tut of
+// the match (scripts/wizard/tutorial.lua) and the steps (scripts/wizard/tutorial_steps.lua).
+use json
+use math
+use state
+use ui
+use view
+
+struct State {
+	steps: [json.Value]
+	hard: bool
+	dim: bool
+	skippable: bool
+	accent: long
+	shown: bool
+	last_step: int
+	pulse: f64
+	// whether there are menus of a game here at all
+	checked: bool
+	match_state: state.Values
+}
+
+fn off(v: json.Value) -> bool {
+	return match v {
+		json.Bool(b) => !b
+		_ => false
+	}
+}
+
+fn truth(v: json.Value) -> bool {
+	return match v {
+		json.Null => false
+		json.Bool(b) => b
+		_ => true
+	}
+}
+
+fn number(v: json.Value, other: f64) -> f64 {
+	return match v {
+		json.Num(n) => n
+		_ => other
+	}
+}
+
+fn words(v: json.Value) -> str {
+	let key = json.str_of(v)
+	if key=="" { return "" }
+	let text = view.translate(key)
+	return text=="" ? key : text
+}
+
+fn panel(title, text: str, step, total: int, next, skip: bool, need, n: f64, hard: bool) {
+	ui.data("tut", json.write(json.Obj({"title": json.Str(title), "text": json.Str(text), "step": json.Num(f64(step)), "total": json.Num(f64(total)), "next": json.Bool(next), "skip": json.Bool(skip), "need": json.Num(need), "n": json.Num(n), "hard": json.Bool(hard)})))
+}
+
+fn start() -> State {
+	let given = json.parse(view.data("wizard/tutorial_steps"))??json.Null
+	let steps = json.items(given["steps"])
+	view.listen("frame")
+	// every value that the document shows is there before it opens
+	panel("", "", 0, len(steps), false, false, 1.0, 0.0, true)
+	ui.number("tut_n", 0.0)
+	let hard = json.str_of(given["mode"])!="soft"
+	return State { steps: steps, hard: hard, dim: hard&&!off(given["dim"]), skippable: !off(given["skippable"]), accent: long(number(given["color"], f64(0xffd24aff))), shown: false, last_step: -1, pulse: 0.0, checked: false, match_state: state.values() }
+}
+
+struct Drawing {
+	points: [f64]
+	colors: [u32]
+}
+
+fn corner(d: Drawing, x, y: f64, color: long) {
+	push(d.points, x)
+	push(d.points, y)
+	push(d.colors, color)
+}
+
+fn triangle(d: Drawing, x0, y0, x1, y1, x2, y2: f64, color: long) {
+	corner(d, x0, y0, color)
+	corner(d, x1, y1, color)
+	corner(d, x2, y2, color)
+}
+
+fn quad(d: Drawing, x0, y0, x1, y1: f64, color: long) {
+	triangle(d, x0, y0, x1, y0, x1, y1, color)
+	triangle(d, x0, y0, x1, y1, x0, y1, color)
+}
+
+fn ring(d: Drawing, x, y, inner, wide: f64, color: long) {
+	let PARTS = 36
+	let outer = inner+wide
+	for i in 0..PARTS {
+		let a = f64(i)/f64(PARTS)*math.PI*2.0
+		let b = f64(i+1)/f64(PARTS)*math.PI*2.0
+		let ax = math.cos(a)
+		let ay = math.sin(a)
+		let bx = math.cos(b)
+		let by = math.sin(b)
+		triangle(d, x+ax*inner, y+ay*inner, x+bx*inner, y+by*inner, x+bx*outer, y+by*outer, color)
+		triangle(d, x+ax*inner, y+ay*inner, x+bx*outer, y+by*outer, x+ax*outer, y+ay*outer, color)
+	}
+}
+
+// It points down at (x, y)
+fn arrow(d: Drawing, x, y: f64, color: long) {
+	triangle(d, x-22.0, y-20.0, x+22.0, y-20.0, x, y, color)
+	quad(d, x-9.0, y-46.0, x+9.0, y-20.0, color)
+}
+
+fn frame(s: State) {
+	let now = state.value(s.match_state, "wiz_tut")
+	if view.player()==0||!truth(now) { return }
+	if truth(now["over"]) {
+		if s.shown { ui.close("wiz_tutorial") }
+		s.shown = false
+		return
+	}
+	let at = int(number(now["i"], 0.0))
+	if at<1||at>len(s.steps) { return }
+	let step = s.steps[at-1]
+	if !s.checked {
+		s.checked = true
+		if view.translate("wiz.tut.title")=="" { // the panel cannot show here, so nothing may be locked
+			let _ = view.send("wiz_tut_off", [], [])
+			return
+		}
+	}
+	if at!=s.last_step {
+		s.last_step = at
+		let title = truth(step["title"]) ? step["title"] : json.Str("wiz.tut.title")
+		panel(words(title), words(step["text"]), at, len(s.steps), truth(step["done"]["next"]), s.skippable, number(now["need"], 1.0), number(now["n"], 0.0), s.hard)
+		if !s.shown { ui.open("wiz_tutorial") }
+		s.shown = true
+		if truth(step["sound"]) { view.sound(json.str_of(step["sound"]), 0.0, 0.0) }
+	} else {
+		ui.number("tut_n", number(now["n"], 0.0))
+	}
+	s.pulse += view.frame_time()
+	if !truth(now["x"]) { return }
+	if let spot = view.to_screen(number(now["x"], 0.0), number(now["z"], 0.0), 0.5) { point_at(s, spot.x, spot.y) }
+}
+
+fn point_at(s: State, x, y: f64) {
+	let d = Drawing { points: [], colors: [] }
+	let r = 46.0+math.sin(s.pulse*4.0)*6.0
+	if s.dim { // all but a window around it
+		let dark: long = 0x00000078
+		let edge = r+18.0
+		quad(d, -20000.0, -20000.0, 20000.0, y-edge, dark)
+		quad(d, -20000.0, y+edge, 20000.0, 20000.0, dark)
+		quad(d, -20000.0, y-edge, x-edge, y+edge, dark)
+		quad(d, x+edge, y-edge, 20000.0, y+edge, dark)
+	}
+	ring(d, x, y, r, 5.0, s.accent)
+	arrow(d, x, y-r-8.0-abs(math.sin(s.pulse*3.0))*14.0, s.accent)
+	view.draw(d.points, d.colors, 50)
+}
+
+fn on_event(s: State, event: str) -> bool {
+	frame(s)
+	return false
+}

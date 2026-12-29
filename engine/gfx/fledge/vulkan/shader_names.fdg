@@ -1,0 +1,25 @@
+// Names of compiled programs and recorded texts: FNV-1a of 64 bits, 16 digits.
+
+const START: u64 = 1469598103934665603
+
+fn mixed(from: u64, text: str) -> u64 {
+	var h = from
+	for b in text { h = (h^u64(b))*1099511628211 }
+	return h
+}
+
+fn ended(h: u64, end: int) -> u64 {
+	return (h^u64(end))*1099511628211
+}
+
+fn hex(v: u64) -> str {
+	var t = ""
+	for k in 0..16 { t += chr("0123456789abcdef"[int((v>>(60-k*4))&15)]) }
+	return t
+}
+
+test "names of files" {
+	assert(hex(0x00ab_0000_0000_0001)=="00ab000000000001")
+	assert(hex(mixed(START, ""))=="14650fb0739d0383")
+	assert(mixed(START, "ab")==ended(ended(START, 'a'), 'b'))
+}

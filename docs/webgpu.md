@@ -32,7 +32,7 @@ stay on the existing WebGL2 (GLES3) backend. GPU twins (compute) run in the brow
 
 | Path | What it does |
 | --- | --- |
-| `engine/gfx/vulkan/VkShaderCompiler.cpp` | `NEMI_SHADER_CORPUS_DIR=<dir>`: a native Vulkan run writes every final GLSL program and its SPIR-V (`<fnv>.<vert|frag|comp|rq>.{glsl,spv}`). Off unless set. Set `NEMI_VK_SPV_DIR` to a scratch folder as well so the on-disk program cache does not hide programs. |
+| `engine/gfx/fledge/vulkan/shaders.fdg` | `NEMI_SHADER_CORPUS_DIR=<dir>`: a native Vulkan run writes every final GLSL program and its SPIR-V (`<fnv>.<vert|frag|comp|rq>.{glsl,spv}`). Off unless set. Set `NEMI_VK_SPV_DIR` to a scratch folder as well so the on-disk program cache does not hide programs. |
 | `tools/webgpu/glsl_webgpu_spv.cpp` (`nemi_glsl_webgpu_spv`) | Host tool: final GLSL -> SPIR-V prepared for Tint. Adds a prelude and textual rewrites only (below). |
 | `tools/webgpu/wgsl_corpus.py` | Runs the tool and `tint --format wgsl` over a corpus, writes `<out>/*.wgsl` and `report.json`. |
 | `tools/webgpu/validate_wgsl.mjs` | Compiles every WGSL module in headless Chromium on WebGPU (`createShaderModule`, plus a compute pipeline with `layout: 'auto'` on a device with the adapter's maximum limits). |

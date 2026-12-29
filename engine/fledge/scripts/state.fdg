@@ -1,0 +1,134 @@
+// The table `state` of the simulation scripts of a match, as a view script reads it. A script keeps a `Values` in its own state:
+//     let now = state.value(s.match_state, "wave")
+// The host is engine/view/game/GameViewScriptFledge.inl. docs/fledge/clients.md
+use json
+
+// The bytes that a checksum of the match would take, and a number that is another one after they may have changed
+extern fn nemi_state_version() -> long
+extern fn nemi_state_size() -> int
+extern fn nemi_state_bytes(out: [u8], n: int)
+// A number with a fraction, in the arithmetic of the match
+extern fn nemi_state_real(bits: long) -> f64
+
+struct Values {
+	version: long
+	bytes: [u8]
+	known: {str: json.Value}
+}
+
+fn values() -> Values = Values { version: -1, bytes: [], known: {} }
+
+// Null when there is no such name. A table with 1, 2, .. as names is a list.
+fn value(all: Values, name: str) -> json.Value {
+	let now = nemi_state_version()
+	if now!=all.version {
+		all.version = now
+		all.known = {}
+		all.bytes = array(nemi_state_size(), 0)
+		nemi_state_bytes(all.bytes, len(all.bytes))
+	}
+	if !has(all.known, name) { all.known[name] = find(all.bytes, name) }
+	return all.known[name]
+}
+
+struct _Reader {
+	from: [u8]
+	at: int
+}
+
+fn _long(r: _Reader) -> long {
+	if r.at+8>len(r.from) {
+		r.at = len(r.from)
+		return 0
+	}
+	var x: long = 0
+	for i in 0..8 { x = x|long(r.from[r.at+i])<<8*i }
+	r.at += 8
+	return x
+}
+
+fn _byte(r: _Reader) -> int {
+	if r.at>=len(r.from) { return 0 }
+	r.at += 1
+	return r.from[r.at-1]
+}
+
+fn _text(r: _Reader) -> str {
+	let n = _long(r)
+	if n<0||n>len(r.from)-r.at {
+		r.at = len(r.from)
+		return ""
+	}
+	r.at += int(n)
+	return str(r.from[r.at-int(n)..r.at])
+}
+
+// t and f, i with 8 bytes, x with the 8 bytes of a number with a fraction, s with a size and a text, { with a count and pairs
+fn _value(r: _Reader) -> json.Value {
+	match _byte(r) {
+		't' => return json.Bool(true)
+		'f' => return json.Bool(false)
+		'i' => return json.Num(f64(_long(r)))
+		'x' => return json.Num(nemi_state_real(_long(r)))
+		's' => return json.Str(_text(r))
+		'{' => {
+			let count = _long(r)
+			let items: [json.Value] = []
+			let fields: {str: json.Value} = {}
+			for i in 0..count {
+				if r.at>=len(r.from) { break }
+				let key = match _value(r) {
+					json.Str(s) => s
+					json.Num(n) => str(long(n))
+					json.Bool(b) => str(b)
+					_ => ""
+				}
+				let v = _value(r)
+				if len(items)==i&&key==str(i+1) { push(items, v) }
+				fields[key] = v
+			}
+			return len(items)>0&&len(items)==count ? json.Arr(items) : json.Obj(fields)
+		}
+		_ => {
+			r.at = len(r.from)
+			return json.Null
+		}
+	}
+}
+
+fn _skip(r: _Reader) {
+	match _byte(r) {
+		't'|'f' => {}
+		'i'|'x' => { let _ = _long(r) }
+		's' => {
+			let n = _long(r)
+			r.at = n<0||n>len(r.from)-r.at ? len(r.from) : r.at+int(n)
+		}
+		'{' => {
+			let count = _long(r)
+			for _ in 0..count {
+				if r.at>=len(r.from) { return }
+				_skip(r)
+				_skip(r)
+			}
+		}
+		_ => { r.at = len(r.from) }
+	}
+}
+
+fn find(from: [u8], name: str) -> json.Value {
+	let r = _Reader { from: from, at: 0 }
+	if _byte(r)!='{' { return json.Null }
+	let count = _long(r)
+	for _ in 0..count {
+		if r.at>=len(from) { break }
+		if from[r.at]=='s' {
+			let _ = _byte(r)
+			if _text(r)==name { return _value(r) }
+		} else {
+			_skip(r)
+		}
+		_skip(r)
+	}
+	return json.Null
+}

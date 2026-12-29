@@ -8,4 +8,4 @@
   CMake, Python >= 3.9 on the build host), tools/ and examples/ (skipped by SPIRV_SKIP_EXECUTABLES), test/CMakeLists.txt
   only (skipped by SPIRV_SKIP_TESTS). Removed: tests, docs, CI, Bazel/GN files.
 - Used by: the Vulkan backend through glslang (ENABLE_OPT): every program's SPIR-V goes through the
-  performance passes (engine/gfx/vulkan/VkShaderCompiler.cpp). Root option NEMI_SPIRV_OPT (ON).
+  performance passes (engine/gfx/fledge/vulkan/shaders.fdg). Root option NEMI_SPIRV_OPT (ON).

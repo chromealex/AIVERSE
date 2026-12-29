@@ -109,6 +109,9 @@ struct ViewScripts::Impl {
     std::shared_ptr<EntityFxStore> fx = std::make_shared<EntityFxStore>();   // view.entity_fx (EntityFx.h)
     ScriptSound* sound = nullptr;   // the `sound` table's host
     std::function<int(lua_State*)> uiCall;   // view.ui_call's host (the client's UI Lua); empty = no UI state
+    std::function<std::string(const std::string&)> translate;             // view.translate and view.menu of scripts in Fledge
+    std::function<Json(const std::string&, const Json&)> menu;
+    const Json* sources = nullptr;           // the files of the scripts while they start
     explicit Impl(ViewScripts& s) : self(s) {}
 
     // The scripts in Fledge (GameViewScriptFledge.inl)
@@ -1107,6 +1110,7 @@ bool ViewScripts::load(Simulation& sim, const Json& rules, const Json& map, uint
     vm.log = [&im](bool e, const std::string& t) { im.logLine(e, t); };
     im.player = localPlayer;
     const Json& sources = rules["$scriptSources"];
+    im.sources = &sources;
     const auto isFledge = [](const std::string& f) { return f.ends_with(".fdg"); };
     for (auto& f : files) {
         if (!isFledge(f)) continue;
@@ -1170,6 +1174,10 @@ bool ViewScripts::load(Simulation& sim, const Json& rules, const Json& map, uint
 void ViewScripts::setContentReader(std::function<bool(const std::string&,std::string&)> reader) { impl_->animationRead=std::move(reader); }
 void ViewScripts::setSound(ScriptSound* sound) { impl_->sound = sound; }
 void ViewScripts::setUiCall(std::function<int(lua_State*)> call) { impl_->uiCall = std::move(call); }
+void ViewScripts::setMenus(std::function<std::string(const std::string&)> translate, std::function<Json(const std::string&, const Json&)> act) {
+    impl_->translate = std::move(translate);
+    impl_->menu = std::move(act);
+}
 
 void ViewScripts::attach(Simulation& sim) {
     detach();

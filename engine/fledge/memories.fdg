@@ -1,0 +1,161 @@
+// What a character remembers (engine/fledge/Minds.h): episodes of its own past, not what it sees now. Confidence fades with time, and when the memory is full
+// the weakest episode is forgotten. The memory of C++ is read and written in place: `head` are 64 bit numbers (2: revision, 3: id of the last event, 4: its
+// tick), `limits` the same memory as 32 bit ones (0: capacity, 1: interval, 2: decay in the lower half).
+
+value struct MindEpisode {
+	id, subject, source, happened, learned: u64
+	topic: u32
+	importance, confidence: u16 // 0 to 1000
+	origin: u8 // 0 experienced, 1 witnessed, 2 reported
+}
+
+const EPISODES = 64
+const REPORTED = 2
+const LAST: u64 = 18446744073709551615
+
+fn sound_episode(e: MindEpisode) -> bool =
+	e.id!=0&&e.topic!=0&&e.happened<=e.learned&&e.importance<=1000&&e.confidence>0&&e.confidence<=1000&&e.origin<=REPORTED&&(e.origin!=REPORTED||e.source!=0)
+
+fn sound(head: [u64], limits: [u32], episodes: [MindEpisode], many: int) -> bool {
+	if limits[0]==0||limits[0]>EPISODES||limits[1]==0||limits[2]&65535>1000||many>limits[0] { return false }
+	if head[2]==0&&(head[3]!=0||head[4]!=0||many>0) { return false }
+	var last: u64 = 0
+	for i in 0..many {
+		let e = episodes[i]
+		if !sound_episode(e)||e.id<=last||e.id>head[3]||e.learned>head[4] { return false }
+		last = e.id
+	}
+	return true
+}
+
+// What is left of its confidence.
+fn confidence(e: MindEpisode, interval, decay: long, now: u64) -> long {
+	if interval==0||now<e.learned||e.confidence==0 { return 0 }
+	if decay==0 { return e.confidence }
+	let periods = min((now-e.learned)/u64(interval), u64(1000))
+	return max(e.confidence-long(periods)*decay, 0)
+}
+
+// How well it is kept.
+fn strength(e: MindEpisode, interval, decay: long, now: u64) -> long = (e.importance+1)*confidence(e, interval, decay, now)
+
+// Takes in an event. `episodes` has room for one more than `many`. -1 if something is not sound, and nothing changes; else how many there are now, and 128 more
+// if the new one was too weak to stay.
+fn remember(head: [u64], limits: [u32], episodes: [MindEpisode], many: int, expected: u64, e: MindEpisode, now: u64) -> int {
+	if !sound(head, limits, episodes, many)||expected!=head[2]||head[2]==LAST||now<head[4]||e.learned!=now||e.id<=head[3]||!sound_episode(e) { return -1 }
+	let interval: long = limits[1]
+	let decay: long = limits[2]&65535
+	head[2] += 1
+	head[3] = e.id
+	head[4] = now
+	var n = 0
+	var weakest = 0
+	var least: long = 0
+	for i in 0..many {
+		let old = episodes[i]
+		let s = strength(old, interval, decay, now)
+		if s==0 { continue }
+		if n==0||s<least {
+			least = s
+			weakest = n
+		}
+		if n!=i { episodes[n] = old }
+		n += 1
+	}
+	if n==limits[0] {
+		if strength(e, interval, decay, now)<least { return n+128 }
+		for i in weakest..n-1 { episodes[i] = episodes[i+1] }
+		n -= 1
+	}
+	episodes[n] = e
+	return n+1
+}
+
+// The strongest first, then the latest: the place of each and its confidence now. Subject 0 and topic 0 stand for all. One -1 if something is not sound.
+fn recall(head: [u64], limits: [u32], episodes: [MindEpisode], now, subject: u64, topic, most: long) -> [int] {
+	let many = len(episodes)
+	if !sound(head, limits, episodes, many)||now<head[4]||most==0||most>EPISODES { return [-1] }
+	let keys = array(many, long(0))
+	var n = 0
+	for i in 0..many {
+		let e = episodes[i]
+		if subject!=0&&e.subject!=subject||topic!=0&&e.topic!=topic { continue }
+		let c = confidence(e, limits[1], limits[2]&65535, now)
+		if c==0 { continue }
+		// The later ones have the higher ids, so the place decides between equals.
+		let key = ((e.importance+1)*c*64+i)*1024+c
+		var k = n
+		while k>0&&keys[k-1]<key {
+			keys[k] = keys[k-1]
+			k -= 1
+		}
+		keys[k] = key
+		n += 1
+	}
+	let told = int(min(long(n), most))
+	let out = array(2*told, 0)
+	for i in 0..told {
+		out[2*i] = int(keys[i]/1024%64)
+		out[2*i+1] = int(keys[i]%1024)
+	}
+	return out
+}
+
+// What to expect of `subject`: how often each topic came up, in thousandths. `topics` are pairs of a topic and the response it stands for, by rising topics.
+// Gives the unknown, the number of samples and then pairs of a response and its chance by rising responses; nothing if something is not sound.
+fn expect(head: [u64], limits: [u32], episodes: [MindEpisode], subject: u64, topics: [u32], now: u64, doubt: long, reports: bool) -> [long] {
+	let many = len(topics)/2
+	if subject==0||!sound(head, limits, episodes, len(episodes))||now<head[4]||many==0||many>32||doubt==0||doubt>1000000 { return [] }
+	for i in 0..many {
+		if topics[2*i]==0||topics[2*i+1]==0||i>0&&topics[2*i-2]>=topics[2*i] { return [] }
+		for k in 0..i { if topics[2*k+1]==topics[2*i+1] { return [] } }
+	}
+	let weights = array(many, long(0))
+	var total = doubt
+	var samples: long = 0
+	for e in episodes {
+		if e.subject!=subject||!reports&&e.origin==REPORTED { continue }
+		var k = 0
+		while k<many&&topics[2*k]<e.topic { k += 1 }
+		if k==many||topics[2*k]!=e.topic { continue }
+		let c = confidence(e, limits[1], limits[2]&65535, now)
+		if c==0 { continue }
+		weights[k] += c
+		total += c
+		samples += 1
+	}
+	let out = array(2+2*many, long(0))
+	out[0] = 1000
+	out[1] = samples
+	for i in 0..many {
+		let p = weights[i]*1000/total
+		out[0] -= p // what rounding leaves belongs to the unknown
+		let response: long = topics[2*i+1]
+		var k = 2+2*i
+		while k>2&&out[k-2]>response {
+			out[k] = out[k-2]
+			out[k+1] = out[k-1]
+			k -= 2
+		}
+		out[k] = response
+		out[k+1] = p
+	}
+	return out
+}
+
+test "episodes" {
+	let head: [u64] = [0, 0, 0, 0, 0]
+	let limits: [u32] = [2, 10, 100]
+	let none_yet = MindEpisode { id: 0, subject: 0, source: 0, happened: 0, learned: 0, topic: 0, importance: 0, confidence: 0, origin: 0 }
+	let list = array(3, none_yet)
+	let episode: fn(u64, long, u64, int) -> MindEpisode = (id, topic, at, importance) => MindEpisode { id, subject: 7, source: 0, happened: at, learned: at, topic, importance, confidence: 1000, origin: 0 }
+	assert remember(head, limits, list, 0, 0, episode(1, 1, 0, 500), 0)==1
+	assert remember(head, limits, list, 1, 1, episode(2, 2, 10, 900), 10)==2
+	assert remember(head, limits, list, 2, 2, episode(3, 3, 10, 100), 10)==130 // weaker than both
+	assert remember(head, limits, list, 2, 3, episode(4, 3, 20, 600), 20)==2 // topic 1 is weaker by now
+	assert remember(head, limits, list, 2, 3, episode(5, 3, 20, 600), 20)==-1 // another revision
+	let kept = list[..2]
+	assert join(map(recall(head, limits, kept, 20, 0, 0, 9), v => str(v)), " ")=="0 900 1 1000"
+	assert join(map(recall(head, limits, kept, 200, 0, 0, 9), v => str(v)), " ")==""
+	assert join(map(expect(head, limits, kept, 7, [2, 20, 3, 10], 20, 1000, false), v => str(v)), " ")=="346 2 10 344 20 310"
+}

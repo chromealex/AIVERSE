@@ -1,0 +1,75 @@
+// Weather for the look of a world (engine/fledge/Calendar.h): rain, gusts, wet ground and puddles as a function of the time alone, so that a pause, going back and a replay show the same
+// sky. Never for the rules of a game.
+
+// Seconds, in the order of C++. `slot`: each has at most one shower and one gust.
+value struct ShowerRules {
+	slot: f64
+	rain_from, rain_spread, rain_time, rain_more: f64
+	fade_in, fade_out: f64
+	gust_from, gust_spread, gust_time, gust_more: f64
+	soak, fill, dry, drain: f64
+	seed: u32
+	wind, chance: f32 // wind that rain brings; the share of slots with a shower
+	wet: bool // the world begins just after a shower
+}
+
+value struct ShowerNow {
+	rain, wind, wet, puddles: f32
+}
+
+const LOW: long = 4294967295
+
+fn _hash(x: long) -> long {
+	var n = x
+	n = (n^n>>16)*0x7feb352d&LOW
+	n = (n^n>>15)*0x846ca68b&LOW
+	return n^n>>16
+}
+
+fn _pick(slot: long, salt: long, c: ShowerRules) -> long = _hash(slot&LOW^salt^(c.seed==0 ? 0 : _hash(c.seed)))
+
+fn _later(slot, salt: long, c: ShowerRules, most: f64) -> f64 {
+	if !(most>=1.0) { return 0.0 }
+	return f64(_pick(slot, salt, c)%long(most))
+}
+
+fn _unit(x: f64) -> f64 = min(max(x, 0.0), 1.0)
+fn _fade(age, time: f64, c: ShowerRules) -> f32 = f32(_unit(min(age/max(c.fade_in, 1e-9), (time-age)/max(c.fade_out, 1e-9))))
+
+fn rains(slot: long, c: ShowerRules) -> bool {
+	if c.chance>=1.0 { return true }
+	return c.chance>0.0&&f32(_pick(slot, 0x2c1b, c)%10000)<c.chance*10000.0
+}
+
+fn begins(slot: long, c: ShowerRules) -> f64 = f64(slot)*c.slot+c.rain_from+_later(slot, 0x54a3, c, c.rain_spread)
+fn lasts(slot: long, c: ShowerRules) -> f64 = c.rain_time+_later(slot, 0x781b, c, c.rain_more)
+
+fn at(seconds: f64, c: ShowerRules) -> ShowerNow {
+	var w = ShowerNow { rain: 0.0, wind: 0.0, wet: 0.0, puddles: 0.0 }
+	if !(seconds>=0.0&&seconds<1e300)||c.slot<=0.0 { return w }
+	if c.wet {
+		w.wet = f32(max(0.0, 1.0-seconds/c.dry))
+		w.puddles = f32(max(0.0, 1.0-seconds/c.drain))
+	}
+	let slot = long(seconds/c.slot)
+	for i in max(slot-1, 0)..slot+1 {
+		let age = seconds-begins(i, c)
+		if age>=0.0&&rains(i, c) {
+			let time = lasts(i, c)
+			w.rain = max(w.rain, _fade(age, time, c))
+			w.wet = max(w.wet, f32(age<=time ? min(1.0, age/c.soak) : max(0.0, 1.0-(age-time)/c.dry)))
+			w.puddles = max(w.puddles, f32(age<=time ? min(1.0, age/c.fill) : max(0.0, 1.0-(age-time)/c.drain)))
+		}
+		let gust = seconds-(f64(i)*c.slot+c.gust_from+_later(i, 0x193, c, c.gust_spread))
+		w.wind = max(w.wind, _fade(gust, c.gust_time+_later(i, 0x992, c, c.gust_more), c))
+	}
+	w.wind = max(w.wind, w.rain*c.wind)
+	return w
+}
+
+// Where the day is, 0 to 1 from midnight, for the sun and the sky.
+fn phase(tick: u64, ticks: long, start: int) -> f64 {
+	let day = u64(max(ticks, 1))
+	let x = f64(start)/1440.0+f64(long(tick%day))/f64(long(day))
+	return x-f64(long(x))
+}

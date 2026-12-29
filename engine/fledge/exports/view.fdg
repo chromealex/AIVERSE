@@ -1,8 +1,12 @@
 // C functions of the parts that belong to views, effects and the interface.
 use checkpoint_files as checkpoints
+use cue_graph
 use distance_lattice as lattices
 use effect_branches
+use effect_budget
 use effect_graph
+use effect_routes
+use emitter_files
 use field_presets
 use flame_batch
 use flame_field
@@ -20,7 +24,10 @@ use fx_step
 use fx_table
 use fx_world
 use fx_write
+use game_data
+use game_rows
 use gas_box
+use gpu_particles
 use graph_edit
 use graph_inputs
 use graph_nodes
@@ -32,6 +39,8 @@ use particle_program
 use ray_plans
 use records
 use reflect
+use splash_file
+use splash_play
 use spine_play
 use spine_pose
 use spine_rig
@@ -629,12 +638,7 @@ fn _lattice(side: int, head: [f32]) -> lattices.Lattice = lattices.Lattice { sid
 @export(nemi_fdg_fog_preset) fn fog_preset(to: [fog_look.FogLook], name: str) -> bool = fog_look.preset(to, name)
 
 // `rules`, `view`: JSON. Gives the name of the look they start from.
-@export(nemi_fdg_fog_look) fn fog_look_of(to: [fog_look.FogLook], rules, view: str) -> str = fog_look.of(to, _tree(rules), _tree(view))
-
-fn _tree(text: str) -> json_tree.Tree {
-	if let t = json_tree.read(text) { return t }
-	return json_tree.nothing()
-}
+@export(nemi_fdg_fog_look) fn fog_look_of(to: [fog_look.FogLook], texts: [u8], spots: [game_data.TextSpot]) -> str = fog_look.of_both(to, _rows_of(texts, spots))
 
 @export(nemi_fdg_fog_pack) fn fog_pack(look: [fog_look.FogLook], time: f64, low: bool, to: [f32]) { fog_look.pack(look, time, low, to, 0) }
 
@@ -657,3 +661,119 @@ fn _tree(text: str) -> json_tree.Tree {
 @export(nemi_fdg_fog_heights) fn fog_heights(ground: [f32], to: [u8], range: [f32]) { fog_field.heights(ground, to, range) }
 
 @export(nemi_fdg_fog_sign) fn fog_sign(bits: [int]) -> u64 = fog_field.sign(bits)
+
+// Graphs of cues and files of emitters (cue_graph.fdg, emitter_files.fdg); a document comes as rows (JsonRows of engine/data/Json.h) or,
+// in the functions `_text`, as it stands in its file: they give nothing for a text that is no document.
+fn _rows_of(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc = game_rows.Doc { text: texts, plain: texts, rows: spots }
+
+// What is wrong as a number, 0 for nothing; `cue_graph_faults` says it in words.
+@export(nemi_fdg_cue_graph_fault) fn cue_graph_fault(nodes: [cue_graph.CueNode]) -> int = cue_graph.fault(nodes, len(nodes))
+
+@export(nemi_fdg_cue_graph_faults) fn cue_graph_faults(which: int) -> str = cue_graph.faults()[which]
+
+@export(nemi_fdg_cue_graph_run) fn cue_graph_run(nodes: [cue_graph.CueNode], is_keyed: bool, values: [f32], at: [cue_graph.CuePart]) -> int = cue_graph.run(nodes, is_keyed, values, at)
+
+@export(nemi_fdg_cue_graph_edit) fn cue_graph_edit(nodes: [cue_graph.CueNode], n, what, place, source: int, node: [cue_graph.CueNode]) -> int {
+	return cue_graph.edit(nodes, n, what, place, node[0], source)
+}
+
+@export(nemi_fdg_cue_graph_read) fn cue_graph_read(texts: [u8], spots: [game_data.TextSpot], nodes: [cue_graph.CueNode], values: [f32], counts: [int]) -> [str] {
+	return cue_graph.read(_rows_of(texts, spots), nodes, values, counts)
+}
+
+@export(nemi_fdg_cue_graph_read_text) fn cue_graph_read_text(text: [u8], nodes: [cue_graph.CueNode], values: [f32], counts: [int]) -> [str] {
+	if let d = game_rows.open(text) { return cue_graph.read(d, nodes, values, counts) }
+	return []
+}
+
+@export(nemi_fdg_cue_graph_write) fn cue_graph_write(name: str, nodes: [cue_graph.CueNode], labels: [str], values: [f32], names: [str], counts: [int]) -> str {
+	return cue_graph.write(name, nodes, labels, values, names, counts)
+}
+
+@export(nemi_fdg_cue_rank) fn cue_rank(keys: [long], actions: [u8], scores: [f64], most: int, out: [int]) -> int = cue_graph.rank(keys, actions, scores, most, out)
+
+@export(nemi_fdg_emitter_stages_fault) fn emitter_stages_fault(stages: [emitter_files.EmitterStage]) -> int = emitter_files.stages_fault(stages, len(stages))
+
+@export(nemi_fdg_emitter_stages_faults) fn emitter_stages_faults(which: int) -> str = emitter_files.stage_faults()[which]
+
+@export(nemi_fdg_emitter_stages_read) fn emitter_stages_read(texts: [u8], spots: [game_data.TextSpot], out: [emitter_files.EmitterStage]) -> [str] = emitter_files.read_stages(_rows_of(texts, spots), out)
+
+@export(nemi_fdg_emitter_stages_read_text) fn emitter_stages_read_text(text: [u8], out: [emitter_files.EmitterStage]) -> [str] {
+	if let d = game_rows.open(text) { return emitter_files.read_stages(d, out) }
+	return []
+}
+
+@export(nemi_fdg_emitter_stages_write) fn emitter_stages_write(stages: [emitter_files.EmitterStage], effects: [str]) -> str = emitter_files.write_stages(stages, effects)
+
+@export(nemi_fdg_emitter_gpu_read) fn emitter_gpu_read(texts: [u8], spots: [game_data.TextSpot], to: [emitter_files.GpuEmitter]) -> [str] = emitter_files.read_gpu(_rows_of(texts, spots), to)
+
+@export(nemi_fdg_emitter_gpu_read_text) fn emitter_gpu_read_text(text: [u8], to: [emitter_files.GpuEmitter]) -> [str] {
+	if let d = game_rows.open(text) { return emitter_files.read_gpu(d, to) }
+	return []
+}
+
+@export(nemi_fdg_emitter_is_distance) fn emitter_is_distance(near, far, share: f32) -> bool = emitter_files.is_distance(near, far, share)
+@export(nemi_fdg_emitter_share_at) fn emitter_share_at(near, far, share: f32, cuts: bool, distance: f32) -> f32 = emitter_files.share_at(near, far, share, cuts, distance)
+
+// Emitters on the GPU and their stand-in on the CPU (engine/fx/SpectraFxGpuParticles.cpp).
+@export(nemi_fdg_gpu_is_births) fn gpu_is_births(set: [gpu_particles.GpuBirths]) -> bool = gpu_particles.is_births(set[0])
+
+@export(nemi_fdg_gpu_births) fn gpu_births(set: [gpu_particles.GpuBirths], run: [gpu_particles.GpuBirthRun], dt, x, y, z, way_x, way_y, way_z, share: f32, out: [gpu_particles.GpuBorn]) -> int {
+	return gpu_particles.births(set, run, dt, vectors.vec(x, y, z), vectors.vec(way_x, way_y, way_z), share, out)
+}
+
+@export(nemi_fdg_gpu_step) fn gpu_step(places, speeds: [vec4], dt, keep, x, y, z, ground, bounce, slide: f32, has_ground: bool, hits: [u32]) -> int {
+	let has: f32 = has_ground ? 1.0 : 0.0
+	return gpu_particles.step(places, speeds, dt, keep, vec4(x, y, z, 0.0), vec4(ground, bounce, slide, has), hits)
+}
+
+@export(nemi_fdg_gpu_drawn) fn gpu_drawn(places, speeds: [vec4], x, y, z, ahead_x, ahead_y, ahead_z: f32, order: [u32], to: [vec4]) -> int {
+	return gpu_particles.drawn(places, speeds, vectors.vec(x, y, z), vectors.vec(ahead_x, ahead_y, ahead_z), order, to)
+}
+
+// How many effects there may be, and which matter most.
+@export(nemi_fdg_effect_is_budget) fn effect_is_budget(frame, least, falls, rises, smooth: f32) -> bool = effect_budget.is_budget(effect_budget.EffectBudget { frame, least, falls, rises, smooth })
+
+@export(nemi_fdg_effect_observe) fn effect_observe(frame, least, falls, rises, smooth: f32, state: [f32], took, dt: f32) -> int {
+	return effect_budget.observe(effect_budget.EffectBudget { frame, least, falls, rises, smooth }, state, took, dt)
+}
+
+@export(nemi_fdg_effect_is_weights) fn effect_is_weights(near, far, pixels, beside, behind: f32) -> bool = effect_budget.is_weights(effect_budget.EffectWeights { near, far, pixels, beside, behind })
+
+@export(nemi_fdg_effect_weight) fn effect_weight(near, far, pixels, beside, behind: f32, view: [f32], zoom, wide, high, x, y, z, size, own: f32) -> f32 {
+	return effect_budget.weight(effect_budget.EffectWeights { near, far, pixels, beside, behind }, view, zoom, wide, high, vectors.vec(x, y, z), size, own)
+}
+
+@export(nemi_fdg_effect_routes_read) fn effect_routes_read(texts: [u8], spots: [game_data.TextSpot], limits: [effect_routes.EffectLimits], out: [effect_routes.EffectRoute]) -> [str] = effect_routes.read(_rows_of(texts, spots), limits, out)
+
+@export(nemi_fdg_effect_routes_read_text) fn effect_routes_read_text(text: [u8], limits: [effect_routes.EffectLimits], out: [effect_routes.EffectRoute]) -> [str] {
+	if let d = game_rows.open(text) { return effect_routes.read(d, limits, out) }
+	return []
+}
+
+// The loading screen (engine/splash/SplashData.cpp).
+@export(nemi_fdg_splash_read) fn splash_read(texts: [u8], spots: [game_data.TextSpot], screen: [splash_file.SplashScreen], layers: [splash_file.SplashLayer], keys: [splash_file.SplashKey], counts: [int]) -> [str] {
+	return splash_file.read(_rows_of(texts, spots), screen, layers, keys, counts)
+}
+
+@export(nemi_fdg_splash_choice) fn splash_choice(kind: int, word: [u8], is_on: bool) -> int = splash_file.choice(kind, word, is_on)
+@export(nemi_fdg_splash_choice_fault) fn splash_choice_fault(choice: int, word: str) -> str = splash_file.choice_fault(choice, word)
+@export(nemi_fdg_splash_changed) fn splash_changed(own: str) -> str = splash_file.changed(own)??""
+
+@export(nemi_fdg_splash_usual) fn splash_usual() -> str = splash_file.USUAL
+@export(nemi_fdg_splash_colour) fn splash_colour(text: [u8], to: [f32]) -> bool = splash_file.colour(text, to)
+@export(nemi_fdg_splash_colour_of) fn splash_colour_of(texts: [u8], spots: [game_data.TextSpot], to: [f32]) -> bool = splash_file.colour_of(_rows_of(texts, spots), game_rows.At { row: 0 }, to)
+@export(nemi_fdg_splash_packed) fn splash_packed(r, g, b, a: f32) -> int = splash_file.packed(r, g, b, a)
+@export(nemi_fdg_splash_hex) fn splash_hex(r, g, b, a: f32, has_alpha: bool) -> str = splash_file.hex(r, g, b, a, has_alpha)
+
+@export(nemi_fdg_splash_state) fn splash_state(layer: [splash_file.SplashLayer], keys: [splash_file.SplashKey], t: f32, to: [splash_play.SplashState]) {
+	to[0] = splash_play.state(layer[0], keys, 0, t)
+}
+
+@export(nemi_fdg_splash_items) fn splash_items(layers: [splash_file.SplashLayer], keys: [splash_file.SplashKey], sizes: [int], t, wide, high, dots: f32, out: [splash_play.SplashItem]) -> int {
+	return splash_play.items(layers, keys, sizes, t, wide, high, dots, out)
+}
+
+@export(nemi_fdg_splash_least) fn splash_least(spans: [f32], least, most: f32) -> f32 = splash_play.least(spans, least, most)
+@export(nemi_fdg_splash_later) fn splash_later(time, step, end: f32, repeats: bool) -> f32 = splash_play.later(time, step, end, repeats)
+@export(nemi_fdg_splash_bar) fn splash_bar(wide, high, dots, share, size, edge: f32, place: int, to: [f32]) { splash_play.bar(wide, high, dots, share, size, edge, place, to) }

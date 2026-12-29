@@ -1,28 +1,9 @@
-#include "BigNumber.h"
-#include "Call.h"
+#include "BigAccess.h"
 #include <algorithm>
 #include <array>
 
 namespace nemi::fledge {
 using namespace detail;
-
-struct BigFloatAccess {
-    static Huge given(const BigFloat& x) {
-        Huge out{};
-        out.digits = x.mantissa_;
-        out.exponent = x.exponent_;
-        out.negative = x.negative_;
-        return out;
-    }
-    static std::optional<BigFloat> result(const Huge& x) {
-        if (x.digits == 1) return {};
-        BigFloat out;
-        out.negative_ = x.negative;
-        out.mantissa_ = x.digits;
-        out.exponent_ = x.exponent;
-        return out;
-    }
-};
 
 namespace {
 

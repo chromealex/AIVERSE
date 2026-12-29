@@ -1640,7 +1640,7 @@ target_sources(nemi_fx PRIVATE engine/fx/SpectraGraphRuntime.cpp engine/fx/Effec
 # Shared presentation world unifies compatible effects across graph instances.
 target_sources(nemi_fx PRIVATE engine/fx/SpectraBatchWorld.cpp)
 # Optional generic tick-cue/attachment scheduler over shared CPU BatchWorld.
-target_sources(nemi_fx PRIVATE engine/fx/SpectraCueScheduler.cpp)
+target_sources(nemi_fx PRIVATE engine/fx/SpectraCueScheduler.cpp engine/fx/SpectraFxFiles.cpp engine/fx/SpectraFxGpuParticles.cpp)
 # Genre-neutral pooled GPU emitter resource groups with shared CPU fallback.
 target_sources(nemi_fx PRIVATE engine/fx/SpectraGpuPoolWorld.cpp)
 target_sources(nemi_fx PRIVATE engine/fx/SpectraGpuCueBridge.cpp)
@@ -2785,6 +2785,12 @@ if(NEMI_VULKAN)
         target_link_libraries(nemi_fledge_gfx_vulkan_tests PRIVATE nemi_gfx_vulkan)
         add_test(NAME fledge_gfx_vulkan COMMAND nemi_fledge_gfx_vulkan_tests)
         set_tests_properties(fledge_gfx_vulkan PROPERTIES SKIP_RETURN_CODE 77 LABELS "Render")
+        target_link_libraries(nemi_fledge_gpu_door_tests PRIVATE nemi_gfx_vulkan)   # with a real picture
+        if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+            add_executable(nemi_fledge_vulkan_shaders_tests tests/fledge/vulkan_shaders.cpp)
+            target_link_libraries(nemi_fledge_vulkan_shaders_tests PRIVATE nemi_gfx_vulkan)
+            add_test(NAME fledge_vulkan_shaders COMMAND nemi_fledge_vulkan_shaders_tests)
+        endif()
         # Ray tracing stage 0/1: real VK_KHR_ray_query (lavapipe in CI/dev), SKIP 77 without it.
         add_executable(nemi_rt_vulkan_accel_tests tests/render/rt_vulkan_accel.cpp engine/render/RtScene.cpp)
         target_link_libraries(nemi_rt_vulkan_accel_tests PRIVATE nemi_gfx_vulkan)
@@ -6946,12 +6952,12 @@ if(NEMI_BUILD_TESTS AND NEMI_DESKTOP)
     add_executable(nemi_compute_profile_test tests/compute/compute_profile_test.cpp)
     target_include_directories(nemi_compute_profile_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_compute_profile_test PRIVATE cxx_std_20)
-    target_link_libraries(nemi_compute_profile_test PRIVATE Threads::Threads)
+    target_link_libraries(nemi_compute_profile_test PRIVATE nemi_fledge)
     add_test(NAME compute_profile COMMAND nemi_compute_profile_test)
     add_executable(nemi_compute_policy_test tests/compute/compute_policy_test.cpp)
     target_include_directories(nemi_compute_policy_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_compute_policy_test PRIVATE cxx_std_20)
-    target_link_libraries(nemi_compute_policy_test PRIVATE Threads::Threads)
+    target_link_libraries(nemi_compute_policy_test PRIVATE nemi_fledge)
     add_test(NAME compute_policy COMMAND nemi_compute_policy_test)
     # REEL video core (docs/video.md) and the ffmpeg cross-check (skipped when ffmpeg is not installed).
     add_executable(nemi_video_core_test tests/video/video_core_test.cpp)
