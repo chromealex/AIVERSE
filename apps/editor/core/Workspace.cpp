@@ -452,7 +452,7 @@ bool Project::historyStep(bool redo,const std::string& expectedVersion,std::stri
 
 Workspace::Workspace() { registerFledgeOps(*this, "lens"); registerGeometryOps(*this); registerModelingOps(*this); registerModelingImageOps(*this); registerAnimationOps(*this);
 #if NEMI_MOTION_DIRECTOR
-    registerMotionDirectorOps(*this);   // 4.1.0 preview, off by default
+    registerMotionDirectorOps(*this); registerFledgeOps(*this, "motion");   // 4.1.0 preview
 #endif
 #if NEMI_VIDEO_MOCAP
     registerMocapOps(*this);            // 4.2.0 preview, off by default

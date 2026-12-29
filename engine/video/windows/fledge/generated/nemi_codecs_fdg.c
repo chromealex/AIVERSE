@@ -11927,7 +11927,7 @@ _Static_assert(__builtin_offsetof(V31_1, f0) == 8, "layout");
 static const tn_enum tags[] = { {0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9}, {10}, {11}, {12}, {13}, {14}, {15}, {16}, {17}, {18}, {19}, {20}, {21}, {22}, {23}, {24}, {25}, {26}, {27}, {28}, {29}, {30}, {31}, {32}, {33}, {34}, {35}, {36}, {37}, {38}, {39}, {40}, {41}, {42}, {43}, {44}, {45}, {46}, {47}, {48}, {49}, {50}, {51}, {52}, {53}, {54}, {55}, {56}, {57}, {58}, {59}, {60}, {61}, {62}, {63}, {64}, {65}, {66}, {67}, {68}, {69}, {70}, {71}, {72} };
 #define TN_S2(x) #x
 #define TN_S1(x) TN_S2(x)
-extern void * x_memcpy(void *, void *, int64_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "memcpy");
+extern void * x_memcpy(void *, void *, size_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "memcpy");
 #define x_fdg_com_null fdg_com_null
 #define x_fdg_com_is_null fdg_com_is_null
 #define x_fdg_com_offset fdg_com_offset

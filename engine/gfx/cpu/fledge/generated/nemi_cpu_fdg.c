@@ -11350,7 +11350,7 @@ static const struct { int32_t len; char d[194]; } names0 = { 193, { 66,85,70,70,
 static const tn_enum tags[] = { {0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9}, {10}, {11}, {12}, {13}, {14}, {15}, {16}, {17}, {18} };
 #define TN_S2(x) #x
 #define TN_S1(x) TN_S2(x)
-extern void x_memcpy(void *, void *, int64_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "memcpy");
+extern void * x_memcpy(void *, void *, size_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "memcpy");
 #define x_fdg_c_null fdg_c_null
 #define x_fdg_c_is_null fdg_c_is_null
 #define x_fdg_c_text fdg_c_text

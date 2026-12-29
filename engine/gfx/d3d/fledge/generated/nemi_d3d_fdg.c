@@ -13716,7 +13716,7 @@ static const tn_enum tags[] = { {0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9}
 #define x_fdg_com_adopt fdg_com_adopt
 #define x_fdg_com_add_ref fdg_com_add_ref
 #define x_fdg_com_release fdg_com_release
-extern void x_memcpy(void *, void *, int64_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "memcpy");
+extern void * x_memcpy(void *, void *, size_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "memcpy");
 extern const char * x_windows_hr_name(int32_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "windows_hr_name");
 extern int32_t x_windows_IDXGIObject_SetPrivateData(void *, void *, uint32_t, void *) __asm__(TN_S1(__USER_LABEL_PREFIX__) "windows_IDXGIObject_SetPrivateData");
 extern int32_t x_windows_IDXGIObject_SetPrivateDataInterface(void *, void *, void *) __asm__(TN_S1(__USER_LABEL_PREFIX__) "windows_IDXGIObject_SetPrivateDataInterface");

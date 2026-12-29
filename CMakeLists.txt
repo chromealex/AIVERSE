@@ -2940,6 +2940,7 @@ endif()
 add_library(nemi_plugins STATIC
     engine/platform/Plugins.cpp
     engine/platform/PluginJson.cpp
+    engine/services/ServiceProvider.cpp
     engine/services/Store.cpp
     engine/services/Ads.cpp
     engine/services/Analytics.cpp      # analytics / privacy (ATT, consent) services + their Lua tables
@@ -2958,7 +2959,7 @@ if(APPLE)
     target_link_libraries(nemi_plugins PUBLIC objc)   # DeviceVitals: NSProcessInfo.thermalState through the ObjC runtime
 endif()
 if(NEMI_MOCK_PLUGINS)
-    target_sources(nemi_plugins PRIVATE engine/services/MockPlugins.cpp engine/services/MockClientPlugins.cpp)
+    target_sources(nemi_plugins PRIVATE engine/services/MockPlugins.cpp)
     target_compile_definitions(nemi_plugins PUBLIC NEMI_WITH_MOCK_PLUGINS=1)
 endif()
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
