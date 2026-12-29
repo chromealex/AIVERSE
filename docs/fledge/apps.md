@@ -253,3 +253,12 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/scene/PrefabStaticInspector.h`: `scene_configs.fdg`
 - `engine/scene/PrefabStaticSceneBinding.h`: `scene_configs.fdg`
 - `engine/sim/PrefabStaticCatalog.h`: `scene_configs.fdg`
+- `apps/client/MarkupView.h`: `markup_window.fdg` (`near`, `draw_near`, `pull`)
+- `engine/toolkit/RuntimeBuildingGenerator.h`: `building_shop.fdg`
+- `engine/toolkit/CachedRuntimeBuildingGenerator.h`: `building_shop.fdg`
+- `engine/toolkit/BuildingCpuCache.h`: `building_shop.fdg`
+- `engine/toolkit/BuildingInstances.h`: `building_shop.fdg`
+- `engine/toolkit/BuildingSurfaceCache.h`: `building_shop.fdg`
+- `engine/toolkit/BuildingStreamPolicy.h`: `building_shop.fdg`
+- `engine/toolkit/BuildingRouteExecutor.h`: `building_walk.fdg`
+- `engine/toolkit/fledge/BuildingWays.cpp`: `building_walk.fdg`

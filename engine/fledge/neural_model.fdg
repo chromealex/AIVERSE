@@ -86,6 +86,65 @@ fn elements(shape: [long]) -> long {
 	return n
 }
 
+// The numbers of all constants together.
+fn weights(m: Model) -> long {
+	var n: long = 0
+	for t in m.tensors { n += elements(t.shape) }
+	return n
+}
+
+// The operators of a model, each once, in the order of their first use.
+fn operators(m: Model) -> [str] = unique(map(m.nodes, n => n.op))
+
+extern fn _part(from: [u8], bytes: long) -> ptr = "fdg_c_offset"
+extern fn _copy(to: [f32], from: ptr, bytes: long) = "memcpy"
+
+// All constants, those of attributes too.
+fn tensors_of(m: Model) -> [Tensor] {
+	let all = map(m.tensors, t => t)
+	for n in m.nodes { for a in n.attributes { for t in a.tensor { push(all, t) } } }
+	return all
+}
+
+// Takes the floats that a reader left in the file, so that the model needs it no more.
+fn settle(m: Model, file: [u8]) {
+	for t in tensors_of(m) {
+		if t.place<0 { continue }
+		t.floats = array(int(elements(t.shape)), 0.0)
+		let bytes = 4*long(len(t.floats))
+		assert t.place+bytes<=len(file)
+		if bytes>0 { _copy(t.floats, _part(file, t.place), bytes) }
+		t.place = -1
+	}
+}
+
+// All constants in one list, where `place` is the place in it: a model for neural_plan.plan. The model that holds its own numbers stays as it is.
+struct Numbered {
+	model: Model
+	tensors: [Tensor]
+}
+
+fn numbered(m: Model) -> Numbered {
+	let all: [Tensor] = []
+	let tensors = map(m.tensors, t => _listed(all, t))
+	let nodes = map(m.nodes, n => Node { name: n.name, op: n.op, domain: n.domain, inputs: n.inputs, outputs: n.outputs, attributes: map(n.attributes, a => _with_places(all, a)) })
+	return Numbered { model: Model { name: m.name, producer: m.producer, version: m.version, opset: m.opset, inputs: m.inputs, outputs: m.outputs, tensors, nodes }, tensors: all }
+}
+
+fn _with_places(all: [Tensor], a: Attribute) -> Attribute {
+	if len(a.tensor)==0 { return a }
+	return Attribute { name: a.name, kind: a.kind, f: a.f, i: a.i, s: a.s, floats: a.floats, ints: a.ints, texts: a.texts, tensor: map(a.tensor, t => _listed(all, t)) }
+}
+
+fn _listed(all: [Tensor], t: Tensor) -> Tensor {
+	assert t.place<0 // else `settle` comes first
+	let own = Tensor { name: t.name, kind: t.kind, shape: t.shape, floats: t.floats, ints: t.ints, place: len(all) }
+	push(all, own)
+	return own
+}
+
+fn number(t: Tensor, i: int) -> f64 = whole(t.kind) ? f64(t.ints[i]) : f64(t.floats[i])
+
 fn attribute(n: Node, name: str) -> Attribute? {
 	for a in n.attributes {
 		if a.name==name { return a }

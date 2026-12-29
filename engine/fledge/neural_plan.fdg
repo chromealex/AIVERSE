@@ -1948,7 +1948,7 @@ fn row(plan: Plan) -> [int] {
 	for s in plan.steps {
 		push(out, s.kernel)
 		push(out, s.count)
-		for q in s.slots { push(out, _slot(plan, q)) }
+		for q in s.slots { push(out, slot(plan, q)) }
 		for x in s.i { push(out, x) }
 		for x in s.f { push(out, _float_bits(f64(x))) }
 	}
@@ -1984,7 +1984,8 @@ const CONSTANT = -2147483648 // the highest bit of a slot: it is a place among t
 
 fn _low(x: long) -> int = int(x<<32>>32)
 
-fn _slot(plan: Plan, q: Place) -> int = match q.kind {
+// Where an operand stands for a kernel.
+fn slot(plan: Plan, q: Place) -> int = match q.kind {
 	WEIGHTS => q.id+q.offset|CONSTANT
 	MEMORY => plan.buffers[q.id].offset+q.offset
 	_ => 0

@@ -108,6 +108,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | SYNAPSE: the kernels of neural networks | `neural.fdg` | `NeuralOps.h`, `NeuralQuant.h` |
 | SYNAPSE: ONNX files and plans | `neural_model.fdg`, `neural_onnx.fdg`, `neural_plan.fdg` | `OnnxReader.cpp`, the planner of `NeuralSession.cpp` |
 | SYNAPSE: pictures for image networks, files of training examples | `neural_picture.fdg`, `neural_examples.fdg` | `NeuralImage.cpp`, `NeuralDataset.cpp` |
+| SYNAPSE: a network that is ready to run, on the processor or the GPU, with plans that depend on numbers; pictures through a network; entities that decide by one | `neural_session.fdg`, `neural_gpu.fdg`, `neural_filter.fdg`, `neural_policy.fdg` | wait for their callers: `NeuralSession`, `GpuNeural.h`, `NeuralImage`, `NeuralPolicy` |
 | Models from documents: parts, joints, meshes, materials, bakes, fur, clips, report; the inspector | `document_*.fdg`, `model_shape.fdg`, `model_build.fdg`, `model_paint.fdg`, `model_scene.fdg`, `model_inspect.fdg` | `Document.cpp`, `Parts.cpp`, `Generators.cpp`, `Joints.cpp`, `MeshOps.cpp`, `TextureBake.cpp`, `Inspector.cpp` of `libraries/modeling` |
 | Questions about models: measures, bodies and joints of physics, room of a joint, pieces, snapping, placing, picking, drags, strokes, weights, clips, copies | `scene_tools.fdg`, `model_measure.fdg`, `model_motion.fdg`, `model_break.fdg`, `model_place.fdg`, `model_recipes.fdg` | `Describe.cpp`, `Collision.cpp`, `Joints.cpp`, `Fracture.cpp`, `Destruction.cpp`, `Edges.cpp`, `Viewport.cpp`, `Recipes.cpp` of `libraries/modeling` |
 | Bones of figures: their paths and roles, profiles of figures, checked figures, bodies that fall and the pose they give, tracks of a root | `figure_roles.fdg`, `figure_fall.fdg`, `root_track.fdg` | the rules in `HumanoidProfile.h`, `HumanoidRetarget.h`, `GenericRetarget.h`, `RagdollAsset.h`, `RootMotionBaker.h` of `nemilib/animation` |
@@ -346,6 +347,25 @@ A tone through a building of 1,000 members 251 and 149 microseconds; projecting 
 The old C++ and the new Fledge got the same random liquids and a device that writes down every call and sometimes refuses one: the same calls, bytes and
 particles in both number modes (six seeds in fixed point, two in float, 720 runs with emitters, bodies, ground, lack of room and refusals). It has not run on a real GPU yet. `liquid_draw.fdg` the same way: five seeds, 1,300 runs with pictures, meshes, settings and refusals.
 
+Networks: 17 of `tests/neural/fixtures` with four settings and random numbers give the same bits as `NeuralSession` on the processor, and the same calls and
+bytes to a device that runs the kernels on the processor, sometimes refuses a call and sometimes gives back a wrong bit (340 cases; 2 differ on purpose: after
+a refusal `GPU` asks the device again instead of going to the processor in silence). Entities with networks are the same in both number modes.
+
+- `engine/neural/GpuNeural.h`: `neural_gpu.fdg`
+- `engine/neural/NeuralDataset.cpp`: `neural_examples.fdg`
+- `engine/neural/NeuralDataset.h`: `neural_examples.fdg`
+- `engine/neural/NeuralImage.cpp`: `neural_filter.fdg`
+- `engine/neural/NeuralImage.h`: `neural_filter.fdg`
+- `engine/neural/NeuralModel.h`: `neural_model.fdg`
+- `engine/neural/NeuralOps.h`: `neural.fdg`
+- `engine/neural/NeuralPolicy.cpp`: `neural_policy.fdg`
+- `engine/neural/NeuralPolicy.h`: `neural_policy.fdg`
+- `engine/neural/NeuralRow.cpp`: `neural_model.fdg`
+- `engine/neural/NeuralRow.h`: `neural_model.fdg`
+- `engine/neural/NeuralSession.cpp`: `neural_session.fdg`
+- `engine/neural/NeuralSession.h`: `neural_session.fdg`
+- `engine/neural/OnnxReader.cpp`: `neural_onnx.fdg`
+- `engine/neural/OnnxReader.h`: `neural_onnx.fdg`
 - `engine/fluid/GpuLiqua.h`: `liquid_gpu.fdg`
 - `engine/fluid/GpuLiquaFlip.h`: `liquid_gpu.fdg`
 - `engine/fluid/GpuLiquaFlood.h`: `liquid_gpu.fdg`
@@ -399,6 +419,9 @@ vanish, parts of saves with broken bytes) in both number modes, some 9,000 ticks
 worlds of Fledge.
 
 ## Slow places left for the end of the move
+
+- `neural_session.fdg` runs each step on one thread; `NeuralSession` splits large ones over the pool of the host (`SessionOptions::workers`). The language lets
+  the parts of a `parallel for` write only what is their own, so the kernels of `neural.fdg` have to write into a list of the part first. Not measured yet.
 
 The owner decided on 2026-12-29 to move the rest first and to tune afterwards, before 6.0.0. Now divided by before:
 
