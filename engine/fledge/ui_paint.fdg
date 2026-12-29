@@ -1,0 +1,516 @@
+// Draws the interface: triangles, pictures and clipping that RmlUi asks for (engine/ui/fledge/Renderer.cpp hands them over).
+//
+// On GL a buffer that a text or a layout let go is written again for the next one: making one there waits for the card, in a browser for a
+// whole turn. The other cards get a buffer for each piece of geometry.
+use gpu
+use gpu_draw as draw
+use math
+use ui_colour
+
+const _CORNER = 20 // bytes: place, colour, place in the picture
+const _LEAST_ROOM = 256 // bytes of a buffer that is used again; twice as many for each next size
+const _MOST_SPARE = 256
+
+const _FLOATS = 5 // of a corner
+
+value struct UiPiece {
+	left, top, right, bottom: f32
+	corners, numbers: int // buffers
+	corner_room, number_room: int // bytes of buffers that are used again, 0 for others
+	count: int
+}
+
+value struct UiTexture {
+	texture: int
+	name: int // of a picture that somebody else draws, -1: none
+	is_own, is_light, is_flipped: int // is_light: premultiplied in linear light, the card decodes it
+}
+
+value struct _Spare { buffer, room, frame: int }
+
+struct _Spares { list: [_Spare], count: int }
+
+value struct _Shared { texture, wide, high, is_flipped: int }
+
+value struct _Rect { left, top, right, bottom: int }
+
+fn _no_piece() -> UiPiece = UiPiece { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, corners: 0, numbers: 0, corner_room: 0, number_room: 0, count: 0 }
+fn _no_texture() -> UiTexture = UiTexture { texture: 0, name: -1, is_own: 0, is_light: 0, is_flipped: 0 }
+
+struct UiPainter {
+	texts: [str] // vertices, points and Metal of ui_draw.fdg: plain, light
+	pieces: [UiPiece]
+	free_pieces: [int]
+	textures: [UiTexture]
+	free_textures: [int]
+	spare_corners, spare_numbers: _Spares
+	names: [[u8]]
+	shared: [_Shared]
+	shader, pipeline, white: int
+	light_shader, light_pipeline: int
+	frame, draws: int
+	wide, high: int
+	is_light, is_turned: bool
+	scissor_on, mask_on: bool
+	is_gl: bool
+	scissor, mask: [int] // left, top, right, bottom
+	view, turn, both: [f32] // matrices, column after column
+	uniforms: [f32]
+}
+
+// ---- buffers that are used again
+
+fn room_for(bytes: int) -> int {
+	var room = _LEAST_ROOM
+	while room<bytes { room *= 2 }
+	return room
+}
+
+fn _spares() -> _Spares = _Spares { list: array(_MOST_SPARE, _Spare { buffer: 0, room: 0, frame: 0 }), count: 0 }
+
+fn _remove(s: _Spares, at: int) -> int {
+	let b = s.list[at].buffer
+	for i in at..s.count-1 { s.list[i] = s.list[i+1] }
+	s.count -= 1
+	return b
+}
+
+// Not one that was let go in this frame: a draw before may still read it.
+fn _take(s: _Spares, room, frame: int) -> int {
+	var i = s.count-1
+	while i>=0 {
+		if s.list[i].room==room&&s.list[i].frame!=frame { return _remove(s, i) }
+		i -= 1
+	}
+	return 0
+}
+
+// Gives the oldest one if there are too many, else 0.
+fn _put(s: _Spares, buffer, room, frame: int) -> int {
+	let oldest = s.count==_MOST_SPARE ? _remove(s, 0) : 0
+	s.list[s.count] = _Spare { buffer, room, frame }
+	s.count += 1
+	return oldest
+}
+
+fn _buffer(g: gpu.Gpu, p: UiPainter, spare: _Spares, kind: int, data: ptr, bytes: int) -> int {
+	let label = kind==gpu.INDEX ? "ui-ib" : "ui-vb"
+	if !p.is_gl { return gpu.create_buffer_at(g, kind, data, bytes, 0, label) }
+	let room = room_for(bytes)
+	var b = _take(spare, room, p.frame)
+	if b==0 { b = gpu.create_buffer(g, kind, room, gpu.DYNAMIC, label) }
+	if b!=0 { gpu.data_at(g.door, gpu.UPDATE_BUFFER, b, 0, data, bytes) }
+	return b
+}
+
+fn _let_go(g: gpu.Gpu, p: UiPainter, spare: _Spares, buffer, room: int) {
+	if buffer==0 { return }
+	let old = room==0 ? buffer : _put(spare, buffer, room, p.frame)
+	if old!=0 { gpu.destroy_buffer(g, old) }
+}
+
+// ---- the start and the end
+
+fn _program(g: gpu.Gpu, texts: [str], from: int, label: str, light: bool) -> [int] {
+	let shader = draw.create_shader(g, draw.shader_desc(texts[from], texts[from+1], texts[from+2], label, 1, 1))
+	if shader==0 { return [0, 0] }
+	let d = draw.pipeline_desc(shader, [
+		draw.Attribute { location: 0, format: draw.FLOAT2, at: 0 }, draw.Attribute { location: 1, format: draw.UBYTE4N, at: 8 }, draw.Attribute { location: 2, format: draw.FLOAT2, at: 12 }
+		], _CORNER, label)
+	d.indices = draw.UINT32
+	d.cull = draw.CULL_NONE
+	d.blend = light ? draw.PREMULTIPLIED : draw.ALPHA
+	d.depth_test = false
+	d.depth_write = false
+	if light { d.colors = [draw.RGBA8_SRGB] }
+	return [shader, draw.create_pipeline(g, d)]
+}
+
+// `pipeline` is 0 if it cannot draw.
+fn open(g: gpu.Gpu, texts: [str]) -> UiPainter {
+	let made = _program(g, texts, 0, "rmlui", false)
+	let backend = gpu.fact(g, gpu.BACKEND)
+	let p = UiPainter {
+		texts, pieces: [], free_pieces: [], textures: [], free_textures: [], spare_corners: _spares(), spare_numbers: _spares(), names: [], shared: [], shader: made[0], pipeline: made[1],
+		white: 0, light_shader: 0, light_pipeline: 0, frame: 0, draws: 0, wide: 0, high: 0, is_light: false, is_turned: false, scissor_on: false, mask_on: false,
+		is_gl: backend==gpu.GLES||backend==gpu.GL, scissor: [0, 0, 0, 0], mask: [0, 0, 0, 0], view: array(16, 0.0), turn: array(16, 0.0), both: array(16, 0.0),
+		uniforms: array(20, 0.0)
+	}
+	if p.shader==0 { return p }
+	p.white = draw.create_texture(g, draw.texture_desc(1, 1, draw.RGBA8, draw.LINEAR, "ui-white"), [255, 255, 255, 255])
+	return p
+}
+
+fn close(g: gpu.Gpu, p: UiPainter) {
+	for i in p.pieces {
+		if i.corners!=0 { gpu.destroy_buffer(g, i.corners) }
+		if i.numbers!=0 { gpu.destroy_buffer(g, i.numbers) }
+	}
+	for i in 0..p.spare_corners.count { gpu.destroy_buffer(g, p.spare_corners.list[i].buffer) }
+	for i in 0..p.spare_numbers.count { gpu.destroy_buffer(g, p.spare_numbers.list[i].buffer) }
+	for t in p.textures { if t.is_own!=0&&t.texture!=0 { draw.destroy_texture(g, t.texture) } }
+	draw.destroy_texture(g, p.white)
+	draw.destroy_pipeline(g, p.pipeline)
+	draw.destroy_shader(g, p.shader)
+	if p.light_pipeline!=0 { draw.destroy_pipeline(g, p.light_pipeline) }
+	if p.light_shader!=0 { draw.destroy_shader(g, p.light_shader) }
+}
+
+// Blends in linear light, for a target that the card encodes. 1, 0 if this card cannot, -1 if the shader failed. Counts for pictures that are loaded afterwards.
+fn set_light(g: gpu.Gpu, p: UiPainter, on: bool) -> int {
+	var failed = false
+	if on&&p.light_pipeline==0&&gpu.can_with(g, gpu.FORMAT, draw.RGBA8_SRGB, 0) {
+		let made = _program(g, p.texts, 3, "rmlui-linear", true)
+		failed = made[0]==0
+		p.light_shader = made[0]
+		p.light_pipeline = made[1]
+	}
+	p.is_light = on&&p.light_pipeline!=0
+	return failed ? -1 : p.is_light==on ? 1 : 0
+}
+
+fn begin(g: gpu.Gpu, p: UiPainter, wide, high: int) {
+	p.wide = wide
+	p.high = high
+	let v = p.view
+	v[0] = 2.0/f32(wide)
+	v[5] = 2.0/(0.0-f32(high))
+	v[12] = -1.0
+	v[13] = 1.0
+	v[10] = gpu.fact(g, gpu.CLIP_FROM_ZERO)!=0 ? -0.5 : -1.0
+	v[14] = gpu.fact(g, gpu.CLIP_FROM_ZERO)!=0 ? 0.5 : -0.0
+	v[15] = 1.0
+	p.is_turned = false
+	p.frame = unchecked(p.frame+1)
+	p.draws = 0
+	p.scissor_on = false
+	p.mask_on = false
+	draw.viewport(g, 0, 0, wide, high)
+	draw.scissor(g, 0, 0, 0, 0)
+}
+
+// ---- geometry
+
+// Gives the number of the piece, from 1.
+fn add(g: gpu.Gpu, p: UiPainter, corners: [f32], numbers: [u8]) -> int {
+	let count = len(numbers)/4
+	if len(corners)==0||count==0 { return 0 }
+	var left = corners[0]
+	var top = corners[1]
+	var right = left
+	var bottom = top
+	var i = 0
+	while i<len(corners) {
+		let x = corners[i]
+		let y = corners[i+1]
+		left = x<left ? x : left
+		right = right<x ? x : right
+		top = y<top ? y : top
+		bottom = bottom<y ? y : bottom
+		i += _FLOATS
+	}
+	let corner_bytes = 4*len(corners)
+	let made = UiPiece {
+		left, top, right, bottom, corners: _buffer(g, p, p.spare_corners, gpu.VERTEX, _floats_at(corners, 0), corner_bytes), numbers: _buffer(g, p, p.spare_numbers, gpu.INDEX, gpu.inside(numbers, 0), 4*count),
+		corner_room: p.is_gl ? room_for(corner_bytes) : 0, number_room: p.is_gl ? room_for(4*count) : 0, count
+	}
+	let at = p.free_pieces[len(p.free_pieces)-1]
+	p.pieces[at-1] = made
+	return at
+}
+
+extern fn _floats_at(a: [f32], from: long) -> ptr = "fdg_c_offset"
+
+fn drop(g: gpu.Gpu, p: UiPainter, piece: long) -> bool {
+	if piece<=0||piece>len(p.pieces) { return false }
+	let i = p.pieces[piece-1]
+	_let_go(g, p, p.spare_corners, i.corners, i.corner_room)
+	_let_go(g, p, p.spare_numbers, i.numbers, i.number_room)
+	p.pieces[piece-1] = _no_piece()
+	return true
+}
+
+fn _times(a, b, to: [f32]) {
+	for c in 0..4 {
+		for r in 0..4 {
+			var s: f32 = 0.0
+			for k in 0..4 { s += a[k*4+r]*b[c*4+k] }
+			to[c*4+r] = s
+		}
+	}
+}
+
+// Sixteen numbers, column after column; none: places are pixels again.
+fn set_turn(p: UiPainter, turn: [f32]) {
+	p.is_turned = len(turn)==16
+	if !p.is_turned { return }
+	for i in 0..16 { p.turn[i] = turn[i] }
+	_times(p.view, p.turn, p.both)
+}
+
+// `at` has the way to go and room for the bounds. False: there is no such piece.
+fn show(g: gpu.Gpu, p: UiPainter, piece, texture: long, at: [f32]) -> bool {
+	if piece<=0||piece>len(p.pieces) { return false }
+	let i = p.pieces[piece-1]
+	var picture = p.white
+	var decode = false
+	var flipped = false
+	if texture>0&&texture<=len(p.textures) {
+		let t = p.textures[texture-1]
+		if t.texture!=0 {
+			picture = t.texture
+			decode = t.is_light==0
+		}
+		flipped = t.is_flipped!=0
+	}
+	let u = p.uniforms
+	let m = p.is_turned ? p.both : p.view
+	for k in 0..16 { u[k] = m[k] }
+	u[16] = at[0]
+	u[17] = at[1]
+	u[18] = p.is_light&&decode ? 1.0 : 0.0
+	u[19] = flipped ? 1.0 : 0.0
+	p.draws += 1
+	at[2] = i.left+at[0]
+	at[3] = i.top+at[1]
+	at[4] = i.right+at[0]
+	at[5] = i.bottom+at[1]
+	draw.set_pipeline(g, p.is_light ? p.light_pipeline : p.pipeline)
+	draw.set_vertices(g, i.corners, 0)
+	draw.set_indices(g, i.numbers, 0)
+	draw.set_texture(g, 0, picture)
+	draw.set_floats(g, 0, u)
+	draw.draw_indexed(g, i.count, 0, 0, 1)
+	return true
+}
+
+// ---- pictures
+
+// In a place that `_make_room` found.
+fn _keep(p: UiPainter, t: UiTexture) -> int {
+	let at = p.free_textures[len(p.free_textures)-1]
+	p.textures[at-1] = t
+	return at
+}
+
+fn _same(a, b: [u8]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) { if a[i]!=b[i] { return false } }
+	return true
+}
+
+fn _of_name(p: UiPainter, name: [u8]) -> int {
+	for i in 0..len(p.names) { if _same(p.names[i], name) { return i } }
+	return -1
+}
+
+fn _name(p: UiPainter, name: [u8]) -> int {
+	let i = _of_name(p, name)
+	if i>=0 { return i }
+	push(p.names, copy(name))
+	push(p.shared, _Shared { texture: 0, wide: 1, high: 1, is_flipped: 0 })
+	return len(p.names)-1
+}
+
+// A picture that somebody else draws; documents that show it already get the new one.
+fn share(g: gpu.Gpu, p: UiPainter, name: [u8], texture, wide, high: int, is_target: bool) {
+	let n = _name(p, name)
+	let is_flipped = is_target&&gpu.fact(g, gpu.TARGET_FLIPS)==0 ? 1 : 0
+	p.shared[n] = _Shared { texture, wide, high, is_flipped }
+	for i in 0..len(p.textures) {
+		if p.textures[i].name==n {
+			p.textures[i].texture = texture
+			p.textures[i].is_flipped = is_flipped
+		}
+	}
+}
+
+fn shows(p: UiPainter, name: [u8]) -> bool {
+	let n = _of_name(p, name)
+	return n>=0&&any(p.textures, t => t.name==n)
+}
+
+// Gives its number, and its width (from bit 32) and height (from bit 48), 1 and 1 as long as nobody gave the picture.
+fn load_shared(p: UiPainter, name: [u8]) -> long {
+	let n = _name(p, name)
+	let s = p.shared[n]
+	return long(s.wide&65535)<<32|long(s.high&32767)<<48|_keep(p, UiTexture { texture: s.texture, name: n, is_own: 0, is_light: 0, is_flipped: s.is_flipped })
+}
+
+fn _texture(g: gpu.Gpu, p: UiPainter, points: ptr, wide, high: int, is_light: bool) -> int {
+	let d = draw.texture_desc(wide, high, is_light ? draw.RGBA8_SRGB : draw.RGBA8, draw.LINEAR, is_light ? "ui-image" : "ui-tex")
+	let t = draw.create_texture_at(g, d, points, 4*long(wide)*long(high))
+	return t==0 ? 0 : _keep(p, UiTexture { texture: t, name: -1, is_own: 1, is_light: is_light ? 1 : 0, is_flipped: 0 })
+}
+
+// Points that are premultiplied already.
+fn load_points(g: gpu.Gpu, p: UiPainter, points: [u8], wide, high: int) -> int = _texture(g, p, gpu.inside(points, 0), wide, high, false)
+
+// Points of a file; they are changed in place.
+fn load_picture(g: gpu.Gpu, p: UiPainter, points: [u8], wide, high: int) -> int {
+	if p.is_light { ui_colour.premultiply(points) } else {
+		var i = 0
+		while i+3<len(points) {
+			let a = int(points[i+3])
+			for c in i..i+3 { points[c] = (int(points[c])*a+127)/255 }
+			i += 4
+		}
+	}
+	return _texture(g, p, gpu.inside(points, 0), wide, high, p.is_light)
+}
+
+fn drop_texture(g: gpu.Gpu, p: UiPainter, texture: long) -> bool {
+	if texture<=0||texture>len(p.textures) { return false }
+	let t = p.textures[texture-1]
+	if t.is_own!=0&&t.texture!=0 { draw.destroy_texture(g, t.texture) }
+	p.textures[texture-1] = _no_texture()
+	return true
+}
+
+// ---- clipping
+
+fn _common(a, b: _Rect) -> _Rect {
+	let left = max(a.left, b.left)
+	let top = max(a.top, b.top)
+	return _Rect { left, top, right: max(left, min(a.right, b.right)), bottom: max(top, min(a.bottom, b.bottom)) }
+}
+
+fn _rect(r: [int]) -> _Rect = _Rect { left: r[0], top: r[1], right: r[2], bottom: r[3] }
+
+fn _set_rect(to: [int], r: _Rect) {
+	to[0] = r.left
+	to[1] = r.top
+	to[2] = r.right
+	to[3] = r.bottom
+}
+
+fn _clip(g: gpu.Gpu, p: UiPainter) {
+	if !p.scissor_on&&!p.mask_on {
+		draw.scissor(g, 0, 0, 0, 0)
+		return
+	}
+	var r = _rect(p.scissor_on ? p.scissor : p.mask)
+	if p.scissor_on&&p.mask_on { r = _common(r, _rect(p.mask)) }
+	draw.scissor(g, r.left, r.top, max(r.right-r.left, 1), max(r.bottom-r.top, 1)) // no width would be no clipping: at most one pixel shows
+}
+
+fn clip(g: gpu.Gpu, p: UiPainter, on: bool) {
+	p.scissor_on = on
+	_clip(g, p)
+}
+
+fn set_clip(g: gpu.Gpu, p: UiPainter, left, top, right, bottom: int) {
+	_set_rect(p.scissor, _Rect { left, top, right, bottom })
+	if p.scissor_on { _clip(g, p) }
+}
+
+// A mask is the bounds of what is drawn into it: exact for rectangles that are moved and scaled.
+fn mask(g: gpu.Gpu, p: UiPainter, on: bool) {
+	p.mask_on = on
+	_set_rect(p.mask, _Rect { left: 0, top: 0, right: p.wide, bottom: p.high })
+	_clip(g, p)
+}
+
+fn add_mask(g: gpu.Gpu, p: UiPainter, piece: long, x, y: f32, is_common: bool) {
+	if piece<=0||piece>len(p.pieces) { return }
+	let i = p.pieces[piece-1]
+	var left: f32 = 1e30
+	var top: f32 = 1e30
+	var right: f32 = -1e30
+	var bottom: f32 = -1e30
+	for c in 0..4 {
+		let cx = (c&1!=0 ? i.right : i.left)+x
+		let cy = (c&2!=0 ? i.bottom : i.top)+y
+		var px = cx
+		var py = cy
+		if p.is_turned {
+			let t = p.turn
+			let w = t[3]*cx+t[7]*cy+t[15]
+			px = (t[0]*cx+t[4]*cy+t[12])/(w!=0.0 ? w : 1.0)
+			py = (t[1]*cx+t[5]*cy+t[13])/(w!=0.0 ? w : 1.0)
+		}
+		left = min(left, px)
+		top = min(top, py)
+		right = max(right, px)
+		bottom = max(bottom, py)
+	}
+	let r = _Rect { left: _near(left), top: _near(top), right: _near(right), bottom: _near(bottom) }
+	_set_rect(p.mask, is_common ? _common(_rect(p.mask), r) : r)
+	_clip(g, p)
+}
+
+fn _near(x: f32) -> int {
+	let n = math.floor(x+0.5)
+	return n>=1e9 ? 1000000000 : n>-1e9 ? int(n) : -1000000000
+}
+
+// ---- one function for all of it
+
+enum PaintDo { CLOSE, LIGHT, BEGIN, ADD, DROP, SHOW, TURN, SHARE, SHOWS, LOAD_SHARED, LOAD_POINTS, LOAD_PICTURE, DROP_TEXTURE, CLIP, SET_CLIP, MASK, ADD_MASK, IS_READY, DRAWS, IS_LIGHT }
+
+// What `call` makes goes at its end, so lists of the painter grow here.
+fn _make_room(p: UiPainter, op: PaintDo) {
+	if op==PaintDo.ADD&&len(p.free_pieces)==0 {
+		push(p.pieces, _no_piece())
+		push(p.free_pieces, len(p.pieces))
+	}
+	if (op==PaintDo.LOAD_SHARED||op==PaintDo.LOAD_POINTS||op==PaintDo.LOAD_PICTURE)&&len(p.free_textures)==0 {
+		push(p.textures, _no_texture())
+		push(p.free_textures, len(p.textures))
+	}
+}
+
+// Sizes and corners are two numbers in one: gpu.pair(low, high).
+fn call(g: gpu.Gpu, p: UiPainter, op: PaintDo, a, b: long, row: [f32], bytes: [u8]) -> long {
+	_make_room(p, op)
+	if op==PaintDo.LOAD_SHARED||op==PaintDo.SHARE { _name(p, bytes) }
+	var r: long = 0
+	for _ in 0..1 { r = _work(g, p, op, a, b, row, bytes) }
+	if r!=0 {
+		if op==PaintDo.ADD { pop(p.free_pieces) } else if op==PaintDo.LOAD_SHARED||op==PaintDo.LOAD_POINTS||op==PaintDo.LOAD_PICTURE { pop(p.free_textures) } else if op==PaintDo.DROP { push(p.free_pieces, int(a)) } else if op==PaintDo.DROP_TEXTURE { push(p.free_textures, int(a)) }
+	}
+	return r
+}
+
+fn _low(x: long) -> int = int((x<<32)>>32)
+fn _high(x: long) -> int = int(x>>32)
+
+fn _work(g: gpu.Gpu, p: UiPainter, op: PaintDo, a, b: long, row: [f32], bytes: [u8]) -> long {
+	match op {
+		CLOSE => { close(g, p) }
+		LIGHT => { return set_light(g, p, a!=0) }
+		BEGIN => { begin(g, p, int(a), int(b)) }
+		ADD => { return add(g, p, row, bytes) }
+		DROP => { return gpu.yes(drop(g, p, a)) }
+		SHOW => { return gpu.yes(show(g, p, a, b, row)) }
+		TURN => { set_turn(p, row) }
+		SHARE => { share(g, p, bytes, int(a), _low(b), _high(b)&0x7fffffff, b<0) }
+		SHOWS => { return gpu.yes(shows(p, bytes)) }
+		LOAD_SHARED => { return load_shared(p, bytes) }
+		LOAD_POINTS => { return load_points(g, p, bytes, int(a), int(b)) }
+		LOAD_PICTURE => { return load_picture(g, p, bytes, int(a), int(b)) }
+		DROP_TEXTURE => { return gpu.yes(drop_texture(g, p, a)) }
+		CLIP => { clip(g, p, a!=0) }
+		SET_CLIP => { set_clip(g, p, _low(a), _high(a), _low(b), _high(b)) }
+		MASK => { mask(g, p, a!=0) }
+		ADD_MASK => { add_mask(g, p, a, row[0], row[1], b!=0) }
+		IS_READY => { return gpu.yes(p.pipeline!=0) }
+		DRAWS => { return p.draws }
+		IS_LIGHT => { return gpu.yes(p.is_light) }
+	}
+	return 0
+}
+
+test "buffers that are used again" {
+	assert room_for(1)==256&&room_for(256)==256&&room_for(257)==512
+	let s = _spares()
+	assert _put(s, 7, 256, 1)==0&&_take(s, 256, 1)==0&&_take(s, 512, 2)==0&&_take(s, 256, 2)==7&&s.count==0
+	for i in 0.._MOST_SPARE { assert _put(s, 100+i, 256, 1)==0 }
+	assert _put(s, 9, 256, 1)==100&&s.count==_MOST_SPARE&&_take(s, 256, 2)==9
+}
+
+test "what is common to two rectangles" {
+	let r = _common(_Rect { left: 0, top: 0, right: 10, bottom: 10 }, _Rect { left: 20, top: 5, right: 30, bottom: 30 })
+	assert r.left==20&&r.right==20&&r.top==5&&r.bottom==10
+	assert _near(-0.5)==0&&_near(2.5)==3&&_near(1e30)==1000000000
+}

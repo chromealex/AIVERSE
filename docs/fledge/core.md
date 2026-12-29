@@ -11,6 +11,7 @@ Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18
 | Roads in a running view: the wet film, puddles that fill one by one, the height under a wheel; the look of the materials of roads and of their bridges; samples, nearest places and decks of one road | `engine/fledge/road_rain.fdg`, `road_stuff.fdg`, `road_lines.fdg`, called through `engine/roads/fledge/` | the same in `engine/roads/{RoadView,RoadKit,RoadNet}.cpp` and `RoadBridgeAdapter.h` |
 | Ways on grids: cheapest, by jump points, with free turns, over regions, fields of costs, straightening, searches that stay while the grid changes, agents that never meet | package `navigation` of Fledge; on the GPU `grid_field.fdg`, `grid_paths.fdg`, `grid_planner.fdg`, `groups.fdg`, tested in Fledge (`tests/fledge/kernels/grids.fdg`, `crowds.fdg`) | `BidirectionalSearch.h`, `GridJumpPoint.h`, `GridAnyAngle.h`, `IncrementalPath.h`, `MultiAgentPaths.h` `GridPathfinding.h`, `GpuGridNavigation.h`, `GpuGridPathQueries.h`, `GpuNavGroups.h`, `GpuNavFunnel.h`, `GpuGraphSearch.h` in `engine/nav` |
 | Documents of roads: the kinds that come with the engine, those of a game, the network of a map, both ways | `engine/fledge/road_types.fdg`, `road_data.fdg`, `data_fields.fdg` | parsers and writers of `engine/roads/RoadTypes.cpp` and `RoadNetworkData.cpp` |
+| Roads as a game shows them: a new state beside the shown one, models, sheets, rain, the ghost of an editor, bridges of the generator, decks, the promise to the shadow of the sun | `engine/fledge/road_view.fdg`, `road_kinds.fdg`, `road_bridge.fdg`, `road_decks.fdg`, `sun_solids.fdg` | nothing yet: waits for its callers |
 | Units, frames of coordinates, recordings of signals, volumes of samples in packs; only Fledge uses them, so they have no C functions | `engine/fledge/units.fdg`, `frames.fdg`, `recordings.fdg`, `volumes.fdg` | `PhysicalUnits.h`, `CoordinateFrames.h`, `TimeSeries.h` of `engine/core`, `engine/pack/Volume*` |
 | Matrices, systems of equations, QR, integration, roots, checked curves | package `linear` of Fledge | `FixedMatrix.h`, `FixedLinear.h`, `FixedQR.h`, `FixedNumerical.h`, `FixedCurves.h` |
 | Navigation mesh from triangles | package `navigation` of Fledge, `engine/fledge/nav_ground.fdg`, `NavGround.h`; on the GPU `engine/compute/shaders/nav_layers.fdg` | `NavMeshGeneration.h`, `GpuNavGeneration.h`, `nav_field.fdg`; `PathScheduler.h`, now `navigation/queue`, comes back when the pins of the packages go up |
@@ -231,6 +232,20 @@ The code is in Fledge and gives what the C++ gives (the digests in the tests of 
 - `engine/compute/ComputeProfile.h`: `compute_profile.fdg`
 - `engine/compute/ComputePolicy.h`: `compute_choice.fdg`, `compute_policy.fdg`
 - `engine/compute/ComputeRuntime.h`: `compute_choice.fdg`
+- `engine/roads/RoadView.cpp`: `road_view.fdg` (the host gives and takes models, sheets and pictures; `gpu_owned.fdg` counts what `owned` names)
+- `engine/roads/RoadView.h`: `road_view.fdg`
+- `engine/roads/RoadBridgeAdapter.h`: `road_bridge.fdg`
+- `engine/roads/RoadModel.cpp`: `road_model.fdg` (`built`), `road_kinds.fdg`
+- `engine/roads/RoadModel.h`: `road_model.fdg`
+- `engine/roads/RoadKit.cpp`: `road_paint.fdg`, `road_view.fdg`
+- `engine/roads/RoadKit.h`: `road_paint.fdg`
+- `engine/roads/RoadNet.cpp`: `road_net.fdg`, `road_lines.fdg`, `road_decks.fdg`
+- `engine/roads/RoadNet.h`: `road_net.fdg`, `road_data.fdg` (`Found`), `road_types.fdg`
+- `engine/roads/RoadNetworkData.cpp`: `road_data.fdg`; telling a listener which keys are read ends with the C++ documents
+- `engine/roads/RoadRows.h`: nothing, it is only for calls
+- `engine/roads/RoadTypes.cpp`: `road_types.fdg`, `road_kinds.fdg`
+- `engine/render/SunShadowSurfaceSource.h`: `sun_solids.fdg`
+- `engine/render/SunShadowRigidPose.h`: `sun_solids.fdg`
 - `engine/spatial/BoxIndex.h`: `box_search.fdg`
 - `engine/spatial/IntegerCellRange.h`: `grid_walks.fdg`
 - `engine/spatial/OrderedCellMap.h`: `grid_walks.fdg`

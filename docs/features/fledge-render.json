@@ -25,6 +25,7 @@
     "docs/agent-handoffs/fledge-render-clipmap.md",
     "docs/agent-handoffs/fledge-render-far-away.md",
     "docs/agent-handoffs/fledge-render-frame-choices.md",
+    "docs/agent-handoffs/fledge-gfx-gi-frames.md",
     "docs/agent-handoffs/fledge-render-gi.md",
     "docs/agent-handoffs/fledge-render-lamp-draw.md",
     "docs/agent-handoffs/fledge-render-lamps-ao-memory.md",

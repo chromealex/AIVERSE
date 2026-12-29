@@ -1,0 +1,129 @@
+// The bridges of roads from the generator of house_bridge.fdg (engine/roads/RoadBridgeAdapter.h): what they are built of, their sizes, and their
+// triangles as road_strips.fdg bends them along a road.
+//
+// GPU-TWIN: exempt. Once for a bridge that is built.
+use house_bridge
+use house_kit
+use house_mesh
+use house_usual
+use recipe_file
+use road_stuff
+
+// Places in road_stuff.part_name.
+const _CONCRETE = 0
+const _STEEL = 1
+const _ASPHALT = 2
+const _STONE = 3
+const _TIMBER = 4
+const _LIGHT = 5
+const _GLASS = 6
+
+struct Wish {
+	scheme, material: str // names that recipe_file.fdg knows
+	spans, seed: int // spans 0: as many as are good
+	size: road_stuff.RoadBridgeSize // in metres
+}
+
+fn style() -> house_kit.BuildingStyle {
+	let s = house_usual.building_style()
+	s.id = "road-bridge-builtin"
+	s.name = "RoadView Builtin Bridge Style"
+	for i in 0.._GLASS+1 {
+		let look = road_stuff.part_look(i)
+		let m = house_kit.new_style_material()
+		m.id = road_stuff.part_name(i)
+		m.color = vec3(look.red, look.green, look.blue)
+		m.metallic = look.metal
+		m.roughness = look.rough
+		m.emissive = vec3(look.light_red, look.light_green, look.light_blue)
+		m.emissive_strength = look.light
+		push(s.materials, m)
+	}
+	s.shell = _CONCRETE
+	s.interior = _CONCRETE
+	s.roof = _CONCRETE
+	s.structure.hull = _CONCRETE
+	s.structure.plate = _CONCRETE
+	s.structure.dark = _STEEL
+	s.structure.pad = _ASPHALT
+	s.structure.glow = _LIGHT
+	s.facade.ground_material = _STONE
+	s.facade.timber_material = _TIMBER
+	s.engineering.frame_material = _STEEL
+	s.engineering.secondary_material = _STEEL
+	s.window.glass = _GLASS
+	s.window.lit = _LIGHT
+	return s
+}
+
+fn _scheme(name: str) -> house_kit.BridgeScheme! {
+	let i = recipe_file.scheme_of(name)
+	if i<0 { fail($"Unknown bridge scheme: '{name}'") }
+	return recipe_file.scheme(i)
+}
+
+fn _material(name: str) -> house_kit.BridgeMaterialSystem! {
+	let i = name=="" ? -1 : recipe_file.material_of(name)
+	if i<0 { fail($"Unknown bridge material system: '{name}'") }
+	return recipe_file.material(i%5)
+}
+
+fn spec(w: Wish) -> house_kit.BridgeSpec! {
+	let scheme = _scheme(w.scheme)?
+	let material = _material(w.material)?
+	let size = road_stuff.bridge_size(w.size)
+	let s = house_usual.bridge_spec()
+	s.scheme = scheme
+	s.material = material
+	s.length = size.length
+	s.width = size.wide
+	s.deck_height = size.high
+	s.water_level = size.water
+	s.open_fraction = size.open
+	s.footing_depth = 1.8
+	s.spans = w.spans
+	s.sidewalks = true
+	s.street_lamps = true
+	s.seed = long(max(1, w.seed))
+	s.detail = house_kit.BuildingDetailMode.Standard
+	return s
+}
+
+fn _nobody(at: ptr, what, count: int) {}
+
+// The height of its road, its width and length, then for each triangle the material of roads and three corners: the place, the normal, u, v.
+// Empty if the generator cannot make it.
+fn row(s: house_kit.BridgeSpec) -> [f32] {
+	let m = house_mesh.new_mesher([], _nobody)
+	let done = house_bridge.generate_bridge(style(), s, house_kit.new_spot(), 0, m)
+	let out: [f32] = []
+	if done.error!="" { return out }
+	for x in [done.deck_top_y, s.width, s.length] { push(out, x) }
+	for i in 0..len(m.patches) {
+		let p = m.patches[i]
+		if p.used==0 { continue }
+		let mat = f32(road_stuff.part_stuff(road_stuff.part_name(i)))
+		for k in 0..p.used/3 {
+			push(out, mat)
+			for c in 0..3 {
+				let v = m.v[m.first+int(p.i[k*3+c])]
+				for x in [v.pos.x, v.pos.y, v.pos.z, v.nrm.x, v.nrm.y, v.nrm.z, v.uv.x, v.uv.y] { push(out, x) }
+			}
+		}
+	}
+	return out
+}
+
+fn _wish(scheme, material: str, long, high: f32) -> Wish {
+	return Wish { scheme, material, spans: 0, seed: 7, size: road_stuff.RoadBridgeSize { length: long, wide: 9.0, high, water: 2.2, open: 0.25 } }
+}
+
+test "bridges that cannot be" {
+	assert _refused(_wish("rope", "steel", 40.0, 6.0))&&_refused(_wish("", "steel", 40.0, 6.0))&&_refused(_wish("beam", "", 40.0, 6.0))
+	assert !_refused(_wish("beam", "wood", 1.0, 0.0))
+}
+
+fn _refused(w: Wish) -> bool = match spec(w) {
+	ok(s) => false
+	err(e) => true
+}

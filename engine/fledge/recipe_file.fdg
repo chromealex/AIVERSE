@@ -220,6 +220,11 @@ fn rooms(d: doc.Doc, path: str) -> house_kit.FunctionalBuildingRecipe! {
 	return b
 }
 
+// By their places in the lists below.
+fn scheme(i: int) -> house_kit.BridgeScheme = [house_kit.BridgeScheme.Beam, house_kit.BridgeScheme.ContinuousBeam, house_kit.BridgeScheme.Cantilever, house_kit.BridgeScheme.Frame, house_kit.BridgeScheme.FrameSuspended, house_kit.BridgeScheme.ArchUnder, house_kit.BridgeScheme.ArchThrough, house_kit.BridgeScheme.TrussDeck, house_kit.BridgeScheme.TrussThrough, house_kit.BridgeScheme.CableStayed, house_kit.BridgeScheme.Suspension, house_kit.BridgeScheme.Combined, house_kit.BridgeScheme.MovableBascule, house_kit.BridgeScheme.MovableLift, house_kit.BridgeScheme.MovableSwing, house_kit.BridgeScheme.Pontoon][i]
+
+fn material(i: int) -> house_kit.BridgeMaterialSystem = [house_kit.BridgeMaterialSystem.Steel, house_kit.BridgeMaterialSystem.RcPrestressed, house_kit.BridgeMaterialSystem.RcPrecast, house_kit.BridgeMaterialSystem.StoneMasonry, house_kit.BridgeMaterialSystem.Timber][i]
+
 // The place of a name among the schemes of bridges, or -1.
 fn scheme_of(name: str) -> int = find(["beam", "continuous-beam", "cantilever", "frame", "frame-suspended", "arch-under", "arch-through", "truss-deck", "truss-through", "cable-stayed", "suspension", "combined", "movable-bascule", "movable-lift", "movable-swing", "pontoon"], name)
 
@@ -244,13 +249,13 @@ fn bridge(d: doc.Doc, path: str) -> house_kit.BridgeSpec! {
 		let name = kit.word(r, kit.at(j, "scheme"))
 		let at = scheme_of(name)
 		if at<0 { kit.say(r, "Unknown bridge scheme: '"+name+"'") }
-		b.scheme = [house_kit.BridgeScheme.Beam, house_kit.BridgeScheme.ContinuousBeam, house_kit.BridgeScheme.Cantilever, house_kit.BridgeScheme.Frame, house_kit.BridgeScheme.FrameSuspended, house_kit.BridgeScheme.ArchUnder, house_kit.BridgeScheme.ArchThrough, house_kit.BridgeScheme.TrussDeck, house_kit.BridgeScheme.TrussThrough, house_kit.BridgeScheme.CableStayed, house_kit.BridgeScheme.Suspension, house_kit.BridgeScheme.Combined, house_kit.BridgeScheme.MovableBascule, house_kit.BridgeScheme.MovableLift, house_kit.BridgeScheme.MovableSwing, house_kit.BridgeScheme.Pontoon][max(at, 0)]
+		b.scheme = scheme(max(at, 0))
 	}
 	if kit.has(j, "material") {
 		let name = kit.word(r, kit.at(j, "material"))
 		let at = name=="" ? -1 : material_of(name)
 		if at<0 { kit.say(r, "Unknown bridge material system: '"+name+"'") }
-		b.material = [house_kit.BridgeMaterialSystem.Steel, house_kit.BridgeMaterialSystem.RcPrestressed, house_kit.BridgeMaterialSystem.RcPrecast, house_kit.BridgeMaterialSystem.StoneMasonry, house_kit.BridgeMaterialSystem.Timber][max(at, 0)%5]
+		b.material = material(max(at, 0)%5)
 	}
 	b.length = _finite(r, j, "length", b.length)
 	b.width = _finite(r, j, "width", b.width)
