@@ -2,6 +2,7 @@
 // ActorConfig.cpp takes them. Parts that have a reader of their own (`OTHER`) are read by the caller when their turn comes.
 use game_rows as doc
 use packet
+use project_keys
 use real
 use rules_data
 use rules_doc as rules
@@ -216,8 +217,7 @@ fn read[T: real.Real+packet.Sent](b: rules.Book[T], other: fn(int, int) -> bool)
 	_put_whole(r, j, "inputTimeout", 15, 1, 120)?
 	_put_real(r, j, "interestRadius", real.whole(one, 250), real.whole(one, 10), real.whole(one, 10000))?
 	_put_real(r, j, "worldLimit", real.whole(one, 100000), real.whole(one, 10), real.whole(one, 100000))?
-	var mode = rules.text(b, j, "mode", "deathmatch")
-	if mode=="battleRoyale" { mode = "lastStanding" } // its name before 5.0
+	let mode = project_keys.mode(rules.text(b, j, "mode", "deathmatch"))
 	if mode!="deathmatch"&&mode!="elimination"&&mode!="lastStanding"&&mode!="bomb" { _wrong("mode: unknown mode")? }
 	packet.text(r.p, mode)
 	_put_flag(r, j, "friendlyFire", false)
