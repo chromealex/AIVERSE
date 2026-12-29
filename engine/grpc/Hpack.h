@@ -1,9 +1,9 @@
-// HPACK (RFC 7541) header compression for the HTTP/2 transport and the in-process test server.
+// HPACK (RFC 7541) header compression for the HTTP/2 transport and the in-process test server. The code is Fledge
+// (engine/fledge/hpack.fdg).
 // Decoder: full (static + dynamic table, Huffman, size updates). Encoder: static-table indexing
 // plus literals without indexing, so it never depends on the peer's table state.
 #pragma once
 #include <cstdint>
-#include <deque>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -17,18 +17,22 @@ using HeaderList = std::vector<Header>;
 class Decoder {
   public:
     // Limit announced in our SETTINGS_HEADER_TABLE_SIZE.
-    explicit Decoder(uint32_t maxTableSize = 4096) : maxAllowed_(maxTableSize), maxSize_(maxTableSize) {}
+    explicit Decoder(uint32_t maxTableSize = 4096);
     // Decodes one complete header block. False = COMPRESSION_ERROR (connection must be closed).
     bool decode(std::string_view block, HeaderList &out, size_t maxListBytes = 256 * 1024);
 
   private:
-    bool lookup(uint64_t index, Header &out) const;
-    void insert(Header h);
-    void evict();
-    std::deque<Header> table_;
-    size_t size_ = 0;
-    uint32_t maxAllowed_;
-    uint32_t maxSize_;
+    // Laid out as in hpack.fdg, which changes them in place.
+    struct Table {
+        int32_t allowed = 0, most = 0, size = 0, first = 0, last = 0;
+        bool broken = false;
+    };
+    struct Kept {
+        int32_t at = 0, name = 0, value = 0;
+    };
+    Table table_;
+    std::vector<Kept> kept_;
+    std::vector<uint8_t> bytes_;
 };
 
 class Encoder {

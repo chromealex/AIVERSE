@@ -164,6 +164,7 @@ class Channel {
 
     ChannelConfig config_;
     std::unique_ptr<detail::Transport> transport_;
+    std::string pathPrefix_; // of config_.target
     std::vector<std::shared_ptr<detail::CallCore>> calls_;
     std::vector<std::function<void()>> ready_; // deferred user callbacks
     uint64_t nextId_ = 1;
