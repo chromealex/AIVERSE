@@ -85,7 +85,7 @@ static int64_t pretended_call(Pretended *d, int32_t op, int64_t a, int64_t b, co
         return a >= 1 && a <= 4 ? d->set[a] : 0;
     }
     if (op == CAN) return d->set[8];
-    if (op == FACT) return a == 0 ? d->set[7] : a == 3 ? d->set[10] : a == 4 ? d->set[11] : 0;
+    if (op == FACT) return a == 0 ? d->set[7] : a == 1 ? d->set[12] : a == 3 ? d->set[10] : a == 4 ? d->set[11] : 0;
     if (op == NAME || op == LAST_ERROR) return (int64_t)(intptr_t)"pretended";
     if (d->set[9] && (op == READ_SIZE || op == READ_TAKE)) {
         if (a < 1 || a > d->reads || !d->read[a - 1].words) return 0;

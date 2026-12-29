@@ -1,0 +1,399 @@
+// Random things with clusters that the card has chosen, for `card_clusters`: most of them right for one picture, and what is wrong with the others is wrong in
+// one or two places. The comparison with the C++ that was there before read the same numbers.
+use batch_trial
+use card_clusters
+use card_trial
+use choice_trial
+use drawn_model
+use gpu
+use model_batches
+use item_rows
+use model_choice
+use model_draft
+use model_programs
+use model_queue
+use model_trial
+use strata_chooser
+use strata_cull
+use subsurface
+
+struct Told {
+	seen: drawn_model.Seen
+	phase: int // 0 shadow, 1 solid, 2 clear
+	backend, frame: int
+	listed, zero, luck: bool
+	noise: [bool] // what else goes on in the frame, see `quiet`
+	things: int // how many there were when a check was asked for
+	checked: int
+	view_clip, view_world: mat4 // that the check was asked for
+	view_width, view_height, view_frame: int
+	view_zero: bool
+	aside: drawn_model.Seen // the picture that is chosen for again
+	aside_size: int
+}
+
+struct Case {
+	t: Told
+	main, aside, calls, levels, sky, rooms, around, paged, rays, again: bool
+	clip: mat4
+	width, height: int
+	v: card_clusters.Views
+	models: [drawn_model.Model]
+	items: [model_queue.Item]
+}
+
+const NOISE = 15
+
+fn _part(first, count: int, material: int) -> drawn_model.Part {
+	return drawn_model.Part { first: u32(first), count: u32(count), first_vertex: 0, vertices: 30, material, joints: [], looks: [], low: vec3(-1.0), high: vec3(1.0), shapes: 0,
+		first_shape: 0, has_page: false, in_shadow_batch: false, groups: drawn_model.no_groups() }
+}
+
+fn _model(d: model_trial.Dice, id: int) -> drawn_model.Model {
+	let m = choice_trial.some_model(id)
+	m.id = u64(id)
+	m.meshes = [model_trial.empty_mesh()]
+	m.nodes = [m.nodes[0]]
+	m.nodes[0].mesh = 0
+	m.looks = [drawn_model.plain_look(), drawn_model.plain_look()]
+	m.pictures = []
+	m.in_clusters = false
+	m.page = 5
+	m.vertices = 40+id
+	m.indices = 40+id
+	m.base_vertex = u32(model_trial.below(d, 3)*100)
+	m.first_index = u32(model_trial.below(d, 3)*3000)
+	m.shape_change = u64(1+model_trial.below(d, 3))
+	m.look_change = u64(1+model_trial.below(d, 3))
+	let parts = model_trial.chance(d, 50) ? 1 : 1+model_trial.below(d, 3)
+	for i in 0..parts { push(m.meshes[0].parts, _part(i*30, 30, i%2)) }
+	return m
+}
+
+fn _sizes(d: model_trial.Dice) -> int = [512, 640, 1024][model_trial.below(d, 3)]
+
+fn _chosen(d: model_trial.Dice, c: Case, it: model_queue.Item, seen: drawn_model.Seen, commands: int) -> drawn_model.Chosen {
+	let m = it.model
+	let x = drawn_model.chosen(commands, 0, u32(it.n.part), u32(it.n.material), it.n.first, it.n.count)
+	x.base = int(m.base_vertex)
+	x.vertices = m.vertices
+	x.indices = m.indices
+	x.shape_change = m.shape_change
+	x.look_change = m.look_change
+	x.world = it.n.world
+	let flat = seen==drawn_model.Seen.Sun||seen==drawn_model.Seen.Lamp
+	x.clip = flat ? c.v.light : c.clip
+	x.seen = seen
+	x.width = seen==drawn_model.Seen.Sun ? c.v.sun_size : seen==drawn_model.Seen.Lamp ? c.v.lamp_size : c.width
+	x.height = flat ? x.width : c.height
+	x.frame = c.t.frame
+	x.room = [1, 64, 256, 2048][model_trial.below(d, 4)]
+	x.by = 0
+	x.metadata = 77
+	x.token = u32(100+commands)
+	x.pixels = 0.5+model_trial.share(d)
+	if model_trial.chance(d, 50) {
+		x.hysteresis = 0.25
+		x.nodes = 40
+		x.revision = 3
+	}
+	x.for_lamps = model_trial.chance(d, 70)
+	x.for_mirrors = model_trial.chance(d, 70)
+	return x
+}
+
+fn _thing(d: model_trial.Dice, m: drawn_model.Model) -> model_queue.Item {
+	let part = model_trial.below(d, len(m.meshes[0].parts))
+	let p = m.meshes[0].parts[part]
+	let it = model_queue.plain_item(m, m.looks[p.material])
+	it.part = p
+	it.n.part = part
+	it.n.material = p.material
+	it.n.first = p.first
+	it.n.count = p.count
+	it.n.rigid = true
+	it.n.flags = drawn_model.STATIC
+	it.n.world = model_trial.place(d, 10.0)
+	return it
+}
+
+fn _spoil_choice(d: model_trial.Dice, x: drawn_model.Chosen) {
+	match model_trial.below(d, 28) {
+		0 => x.commands = 0
+		1 => x.mesh = 1
+		2 => x.part += 1
+		3 => x.material = 1-x.material
+		4 => x.first += 3
+		5 => x.count += 3
+		6 => x.base += 1
+		7 => x.vertices += 1
+		8 => x.indices += 1
+		9 => x.shape_change += 1
+		10 => x.look_change += 1
+		11 => x.world[3].x += 0.5
+		12 => x.clip[2].y += 0.5
+		13 => x.seen = [drawn_model.Seen.Main, drawn_model.Seen.Sun, drawn_model.Seen.Lamp, drawn_model.Seen.Mirror][model_trial.below(d, 4)]
+		14 => x.width += 1
+		15 => x.height += 1
+		16 => x.frame += 1
+		17 => x.room = [0, 2049][model_trial.below(d, 2)]
+		18 => x.by = -1
+		19 => x.metadata = 0
+		20 => x.token = 0
+		21 => x.for_lamps = !x.for_lamps
+		22 => x.for_mirrors = !x.for_mirrors
+		23 => x.grouped = true
+		24 => x.count = 0
+		25 => x.vertices = 0
+		26 => x.part = 99
+		_ => x.base = -1
+	}
+}
+
+fn _spoil_look(d: model_trial.Dice, l: drawn_model.Look, some: drawn_model.Graph?) {
+	match model_trial.below(d, 7) {
+		0 => l.graph = some
+		1 => l.alpha = [model_draft.Alpha.Mask, model_draft.Alpha.Blend, model_draft.Alpha.Add][model_trial.below(d, 3)]
+		2 => l.clear = true
+		3 => l.light = [drawn_model.Light.Plain, drawn_model.Light.Skin, drawn_model.Light.Hair][model_trial.below(d, 3)]
+		4 => l.graphed = true
+		5 => l.fine = choice_trial.some_look(model_trial.below(d, 1000), choice_trial.some_case(3)).fine
+		_ => {
+			l.block.mode = subsurface.Mode.Thin
+			l.block.strength = 0.5
+		}
+	}
+}
+
+fn _spoil_thing(d: model_trial.Dice, it: model_queue.Item, some: drawn_model.Graph?) {
+	match model_trial.below(d, 32) {
+		0 => it.n.in_view = false
+		1 => it.n.rigid = false
+		2 => it.n.side = 1
+		3 => it.n.first += 3
+		4 => it.n.count += 3
+		5 => it.stream = drawn_model.Stream { buffer: 9000, count: 3 }
+		6 => it.n.joints = 0
+		7 => it.n.shapes = 0
+		8 => it.n.baked = true
+		9 => it.n.light = 1+model_trial.below(d, 2)
+		10 => it.n.colour_role = 1+model_trial.below(d, 2)
+		11 => it.n.shadow_role = 1+model_trial.below(d, 2)
+		12 => it.looks = [it.model.looks[0], it.model.looks[1]]
+		13 => it.n.asks_hidden = true
+		14 => it.n.tint.w = 0.98
+		15 => it.n.flags |= drawn_model.CLEAR
+		16 => it.n.flags |= drawn_model.FADES_SOLID
+		17 => it.n.flags |= drawn_model.REVEALS
+		18 => it.n.burnt = 0.25
+		19 => it.n.outline.w = 1.0
+		20 => it.n.fade = 0.5
+		21 => it.n.fades_out = true
+		22 => it.n.bends = true
+		23 => it.n.node = 1
+		24 => it.n.flags = 0
+		25 => it.n.flags |= drawn_model.UNLIT
+		26 => it.n.flags |= drawn_model.NO_SHADOW
+		27 => it.n.casts = false
+		28 => it.n.look_given = true
+		29 => it.n.world[3].y += 0.25
+		30 => it.n.card_count = 3
+		_ => _spoil_look(d, it.look, some)
+	}
+}
+
+fn _spoil_model(d: model_trial.Dice, m: drawn_model.Model) {
+	match model_trial.below(d, 11) {
+		0 => m.page = 0
+		1 => m.in_clusters = true
+		2 => m.vertices += 1
+		3 => m.indices += 1
+		4 => m.base_vertex += 1
+		5 => m.shape_change += 1
+		6 => m.look_change += 1
+		7 => push(m.nodes, m.nodes[0])
+		8 => push(m.meshes, m.meshes[0])
+		9 => { while len(m.meshes[0].parts)<=16 { push(m.meshes[0].parts, _part(600, 3, 0)) } }
+		_ => m.first_index = 4294967290
+	}
+}
+
+fn _spoil_picture(d: model_trial.Dice, c: Case) {
+	match model_trial.below(d, 20) {
+		0 => c.main = !c.main
+		1 => c.aside = !c.aside
+		2 => c.calls = true
+		3 => c.v.sun = !c.v.sun
+		4 => c.t.listed = true
+		5 => c.width += 1
+		6 => c.v.sun_size += 1
+		7 => c.v.lamp_size += 1
+		8 => c.t.backend = model_trial.below(d, 5)
+		9 => c.clip[1].x += 0.25
+		10 => c.v.light[1].x += 0.25
+		11 => c.t.phase = model_trial.below(d, 3)
+		12 => c.t.frame += 1
+		13 => c.levels = true
+		14 => c.sky = true
+		15 => c.rooms = true
+		16 => c.around = true
+		17 => c.paged = true
+		18 => c.rays = true
+		_ => c.again = true
+	}
+}
+
+fn _picture_of(d: model_trial.Dice, c: Case) {
+	let t = c.t
+	c.v.sun = model_trial.chance(d, 40)
+	if t.checked!=0 {
+		c.v.sun = false
+		t.backend = 0
+	}
+	match t.seen {
+		drawn_model.Seen.Main => { c.main = true }
+		drawn_model.Seen.Sun => {
+			c.main = true
+			c.v.sun = true
+			t.phase = 0
+		}
+		drawn_model.Seen.Lamp => {
+			c.aside = true
+			t.phase = 0
+		}
+		drawn_model.Seen.Mirror => { c.aside = true }
+	}
+}
+
+fn _check_of(d: model_trial.Dice, c: Case) {
+	let t = c.t
+	let i = model_trial.below(d, len(c.items))
+	t.checked = i
+	t.things = len(c.items)
+	t.view_clip = c.clip
+	t.view_world = c.items[i].n.world
+	t.view_width = c.width
+	t.view_height = c.height
+	t.view_zero = t.zero
+	t.view_frame = t.frame
+	if !model_trial.chance(d, 15) { return }
+	match model_trial.below(d, 7) {
+		0 => t.things += 1
+		1 => t.view_clip[0].x += 0.5
+		2 => t.view_world[3].z += 0.5
+		3 => t.view_width += 1
+		4 => t.view_height += 1
+		5 => t.view_frame = 0
+		_ => t.view_zero = !t.view_zero
+	}
+}
+
+fn some_case(seed: int) -> Case {
+	let d = model_trial.dice(seed)
+	let seen = [drawn_model.Seen.Main, drawn_model.Seen.Sun, drawn_model.Seen.Lamp, drawn_model.Seen.Mirror][model_trial.below(d, 4)]
+	let one = mat4(1.0)
+	let t = Told { seen, phase: 1, backend: 1, frame: 5+model_trial.below(d, 100), listed: false, zero: model_trial.chance(d, 50), luck: seed%3==0, noise: array(NOISE, false), things: 0,
+		checked: seed%2, view_clip: one, view_world: one, view_width: 0, view_height: 0, view_frame: 0, view_zero: false,
+		aside: model_trial.chance(d, 50) ? drawn_model.Seen.Lamp : drawn_model.Seen.Mirror, aside_size: model_trial.chance(d, 97) ? _sizes(d) : 0 }
+	let c = Case { t, main: false, aside: false, calls: false, levels: false, sky: false, rooms: false, around: false, paged: false, rays: false, again: false,
+		clip: model_trial.place(d, 3.0), width: _sizes(d), height: _sizes(d),
+		v: card_clusters.Views { sun: false, light: model_trial.place(d, 5.0), sun_size: _sizes(d), lamp_size: _sizes(d), choosers: [] }, models: [], items: [] }
+	if t.checked!=0 { t.seen = drawn_model.Seen.Main }
+	_picture_of(d, c)
+	let bare = t.checked!=0
+	for i in 0..1+model_trial.below(d, 2) {
+		push(c.models, _model(d, i+1))
+		if bare { c.models[i].meshes[0].parts = [c.models[i].meshes[0].parts[0]] }
+	}
+	let most = bare&&model_trial.chance(d, 5) ? 18 : 4
+	for i in 0..1+model_trial.below(d, most) {
+		let it = _thing(d, c.models[model_trial.below(d, len(c.models))])
+		if i>0&&model_trial.chance(d, 5) { it.n.world = c.items[0].n.world }
+		push(c.items, it)
+		if bare { continue }
+		if model_trial.chance(d, 95) { it.chosen = _chosen(d, c, it, t.seen, 7000+i) }
+		if model_trial.chance(d, 70) { it.chosen_shadow = _chosen(d, c, it, drawn_model.Seen.Sun, 8000+i) }
+	}
+	_check_of(d, c)
+	let wrong = [0, 0, 1, 1, 1, 2][model_trial.below(d, 6)]
+	let some = choice_trial.some_graph(choice_trial.some_case(4), none, none)
+	for _ in 0..wrong {
+		let it = c.items[model_trial.below(d, len(c.items))]
+		match model_trial.below(d, bare ? 4 : 5) {
+			0 => _spoil_thing(d, it, some)
+			1 => _spoil_model(d, c.models[model_trial.below(d, len(c.models))])
+			2 => _spoil_picture(d, c)
+			3 => { if bare { t.noise[model_trial.below(d, NOISE)] = true } else { _spoil_thing(d, it, some) } }
+			_ => { if let x = model_trial.chance(d, 80) ? it.chosen : it.chosen_shadow { _spoil_choice(d, x) } }
+		}
+	}
+	return c
+}
+
+// ---- Runs
+
+fn _phase(t: Told) -> item_rows.Phase = t.phase==0 ? item_rows.Phase.Shadow : t.phase==1 ? item_rows.Phase.Solid : item_rows.Phase.Clear
+
+fn drawing_of(c: Case, g: gpu.Gpu) -> model_batches.Drawing {
+	let refused: [str] = []
+	let k = choice_trial.some_case(5)
+	for v in [0] { k.tile = v }
+	let p = choice_trial.some_pass(k, refused)
+	p.backend = [model_choice.Backend.Metal, model_choice.Backend.Vulkan, model_choice.Backend.Gl, model_choice.Backend.Gles, model_choice.Backend.Other][c.t.backend]
+	p.main = c.main
+	p.aside = c.aside
+	p.calls = c.calls
+	p.view = c.levels ? 10 : 0
+	p.sky = c.sky
+	p.rooms = c.rooms
+	p.around = c.around
+	p.rays = c.rays
+	p.again = c.again
+	p.mask = false
+	p.extra = model_choice.Extra.None
+	p.capture = model_choice.Capture.None
+	let paged = c.paged
+	p.pages = (_, _b) => paged ? 1 : 0
+	let o = vec3(0.0)
+	let eye = model_batches.Eye { clip: c.clip, place: o, target: o, toward: o, flat: false, from_zero: c.t.zero, width: c.width, height: c.height }
+	return model_batches.drawing(g, model_programs.programs(choice_trial.stubs(), c.t.backend==0), p, model_batches.no_others(), c.items, eye)
+}
+
+// Whether each thing may be drawn from its clusters, then the numbers of the choices for lamps or mirrors.
+fn run_choices(c: Case, g: gpu.Gpu, kernel: fn(int) -> ptr) -> [long] {
+	let o: [long] = []
+	let d = drawing_of(c, g)
+	for it in c.items {
+		for x in [it.chosen, it.chosen_shadow] {
+			if let y = x { push(o, card_clusters.may_draw(d, c.v, it, y, _phase(c.t), c.t.listed) ? 1 : 0) } else { push(o, -1) }
+		}
+	}
+	c.v.choosers = [strata_chooser.chooser(g, kernel)]
+	let size = c.t.aside_size
+	for x in card_clusters.choose_aside(d, c.v, c.t.aside, c.v.light, size, size) {
+		if let y = x {
+			for v in [long(y.commands), long(y.width), long(y.height), long(y.room), y.seen==c.t.aside ? 1 : 0] { push(o, v) }
+		} else { push(o, -1) }
+	}
+	return o
+}
+
+fn _no_chosen() -> strata_cull.Chosen {
+	return strata_cull.Chosen { frame: 0, ranges: 0, counters: 0, draws: 0, history: 0, offsets: 0, submission: 0, route: 0, most: 0, instances: 0, with_history: false, masked: false }
+}
+
+// Which thing a check is for, and whether each thing would do.
+fn run_checks(c: Case, g: gpu.Gpu) -> [long] {
+	let t = c.t
+	let d = drawing_of(c, g)
+	let s = card_clusters.checks()
+	s.frame = t.view_frame
+	s.quiet = !any(t.noise, x => x)
+	let m = c.items[t.checked].model
+	let o: [long] = [long(card_clusters.find_item(c.items, m.id, t.view_world))]
+	let w = strata_chooser.watch(strata_cull.CullView { revision: 0, width: t.view_width, height: t.view_height, threshold: 1.0, hysteresis: 0.0, most: 64, base_vertex: 0,
+		fallback_first: 0, fallback_count: 0, fallback_base: 0, pass: 0, nodes: 0, most_indices: 0, from_zero: t.view_zero, frustum: true, fallback: false }, t.view_clip)
+	strata_chooser.add(w, t.view_world, 0, 9, true)
+	for i in 0..len(c.items) { push(o, card_clusters.fits_view(d, c.v, s, i, t.things, m.id, w) ? 1 : 0) }
+	return o
+}

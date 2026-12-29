@@ -241,7 +241,7 @@ fn some_item(c: Case, m: drawn_model.Model, l: drawn_model.Look) -> model_queue.
 	let it = model_queue.plain_item(m, l)
 	if c.looks!=0 { it.looks = [l] }
 	if c.stream!=0 { it.stream = drawn_model.Stream { buffer: c.stream, count: 3 } }
-	if c.chosen!=0 { it.chosen = drawn_model.Chosen { commands: c.chosen, mesh: 0, part: 0, material: 0, first: 0, count: 3 } }
+	if c.chosen!=0 { it.chosen = drawn_model.chosen(c.chosen, 0, 0, 0, 0, 3) }
 	it.n.joints = c.joints
 	it.n.baked = c.baked!=0
 	it.n.shapes = c.shapes
