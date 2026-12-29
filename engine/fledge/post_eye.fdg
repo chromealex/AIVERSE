@@ -22,7 +22,7 @@ value struct EyeAsk {
 	freeze, histogram: bool
 }
 
-value struct Seen {
+value struct EyeSeen {
 	eye: Eye
 	factor: int // its picture, 0 if there is none
 	kept: bool // the view has pictures of its own
@@ -34,8 +34,8 @@ value struct Seen {
 fn _factor(e: Eye) -> int = e.now==0 ? e.first : e.second
 
 // `program` makes a program ready and says whether it can be used.
-fn look(d: post_draw.Drawing, before: Eye, v: [f32], a: EyeAsk, r: chain.MeterRegion, scene: post_draw.Picture, flipped: bool, program: fn(int) -> bool) -> Seen {
-	var out = Seen { eye: before, factor: 0, kept: false, frozen: false, measured: false, histogram: false, lost: false }
+fn look(d: post_draw.Drawing, before: Eye, v: [f32], a: EyeAsk, r: chain.MeterRegion, scene: post_draw.Picture, flipped: bool, program: fn(int) -> bool) -> EyeSeen {
+	var out = EyeSeen { eye: before, factor: 0, kept: false, frozen: false, measured: false, histogram: false, lost: false }
 	let known = before.valid&&_factor(before)!=0
 	if a.freeze&&known {
 		out.eye.time = a.time

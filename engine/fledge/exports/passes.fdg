@@ -139,7 +139,7 @@ fn _said(d: post_draw.Drawing, drawn: [int], picture: post_draw.Picture) {
 	return out.metres
 }
 
-@export(nemi_fdg_eye_look) fn eye_look(door: ptr, rows: [long], pipelines: [int], w: DrawnWith, before: post_eye.Eye, v: [f32], a: post_eye.EyeAsk, r: post_chain.MeterRegion, scene: post_draw.Picture, flipped: bool, drawn: [int], program: fn(int) -> bool) -> post_eye.Seen {
+@export(nemi_fdg_eye_look) fn eye_look(door: ptr, rows: [long], pipelines: [int], w: DrawnWith, before: post_eye.Eye, v: [f32], a: post_eye.EyeAsk, r: post_chain.MeterRegion, scene: post_draw.Picture, flipped: bool, drawn: [int], program: fn(int) -> bool) -> post_eye.EyeSeen {
 	let d = _drawing(door, rows, pipelines, w)
 	let out = post_eye.look(d, before, v, a, r, scene, flipped, program)
 	drawn[0] = d.passes

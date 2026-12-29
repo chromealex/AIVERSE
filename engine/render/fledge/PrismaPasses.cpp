@@ -71,7 +71,7 @@ PrismaDrawing::Seen PrismaDrawing::look(PrismaEye& eye, const PrismaEffect& e, c
     before.valid = eye.valid;
     ::EyeAsk ask{};
     ask.time = a.time, ask.interval = a.interval, ask.black = id(a.black), ask.freeze = a.freeze, ask.histogram = a.histogram;
-    const ::Seen s = nemi_fdg_eye_look(c.door.door(), c.rows(), c.pipelines(), c.with(), before, Numbers(&e), ask, given(a.region), {id(scene.tex), scene.w, scene.h}, a.flipped,
+    const EyeSeen s = nemi_fdg_eye_look(c.door.door(), c.rows(), c.pipelines(), c.with(), before, Numbers(&e), ask, given(a.region), {id(scene.tex), scene.w, scene.h}, a.flipped,
                                        c.out(), {program, self});
     c.picture();
     eye = {{{uint32_t(s.eye.first)}, {uint32_t(s.eye.second)}}, s.eye.now, s.eye.valid, s.eye.time, s.eye.skipped};

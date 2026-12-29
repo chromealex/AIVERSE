@@ -35,7 +35,7 @@ struct PrismaDrawing {
     };
     struct Seen {
         gfx::TextureHandle factor;
-        bool kept = false, frozen = false, measured = false, histogram = false, lost = false;   // see post_eye.Seen
+        bool kept = false, frozen = false, measured = false, histogram = false, lost = false;   // see post_eye.EyeSeen
     };
     Seen look(PrismaEye&, const PrismaEffect&, const EyeAsk&, const PrismaTarget& scene, void* self, bool (*program)(void*, int32_t)) const;
 
