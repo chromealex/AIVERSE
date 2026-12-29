@@ -188,7 +188,8 @@ fn _slab(size, x, y: int) -> Rgb {
 	return _rgb(tone, tone*0.97, tone*0.92)
 }
 
-// Marks on the road, numbered as in roadkit::Mark: white with the cover in the alpha, four by four cells of `cell` pixels.
+// Marks on the road, white with the cover in the alpha, four by four cells of `cell` pixels: a line, arrows (ahead, left, right, ahead or left, ahead or
+// right), STOP, BUS, an arrow to both sides.
 // Arrows and words point to v = 0.
 const _LINE = 0
 const _AHEAD = 1
