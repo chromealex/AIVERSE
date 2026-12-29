@@ -1,0 +1,106 @@
+// apps/server/main.cpp. No argv[0]. The host installs the game arbiter,
+// configures extensions in order and opens listeners after parsing.
+// GPU-TWIN and SIMD exempt for serial setup.
+use battle_control
+use game/components
+use headless_options as decimal
+use match_host as host
+
+const USAGE = "usage: nemi_server [--config server.json] [--udp-port N] [--ws-port N] [--replays DIR] [--ratings FILE] [--quiet]\n"+
+	"       extensions: --extension name[=config.json]  (repeatable)\n"+
+	"       battle mode: --battle-port N --server-key-file F [--control-port N --control-key-file F]\n"+
+	"                    [--max-matches N] [--public-address host:port] [--hosted-only] [--loopback] [--control-loopback]\n"
+
+struct Extension { name,file: str }
+struct Args {
+	settings: host.Settings
+	extensions: [Extension]
+	battle_port,control_port: int
+	server_key_file,control_key_file,public_address: str
+	max_matches: long
+	loopback,control_loopback: bool
+}
+
+// match_ports.DeskSettings obtains the clock, key and game folders from
+// the host. The address uses the bound secure port, not the control port.
+struct Control { port:int, loopback:bool, most,late:long, address:str }
+
+fn control(a: Args,secure_port: int) -> Control? {
+	if a.battle_port==0||a.control_port==0 { return none }
+	return Control {
+		port:a.control_port,loopback:a.loopback||a.control_loopback,most:a.max_matches,late:30000,
+		address:a.public_address=="" ? "127.0.0.1:"+str(secure_port) : a.public_address
+	}
+}
+
+fn _extension(text: str) -> Extension {
+	for i in 0..len(text) {
+		if text[i]=='=' { return Extension {name:text[..i],file:text[i+1..]} }
+	}
+	return Extension {name:text,file:""}
+}
+
+// The first pass scans the raw argv and reads only the last complete pair.
+// A trailing --config is skipped in both passes, like the native executable.
+fn _settings(args: [str],read: fn(str)->str!,random: fn([u8])) -> host.Settings! {
+	var at = -1
+	var i = 0
+	while i+1<len(args) {
+		if args[i]=="--config" {
+			i++
+			at = i
+		}
+		i++
+	}
+	if at<0 { return host.usual(random) }
+	return host.load(read(args[at])?,random)?
+}
+
+fn _port(key,value: str) -> int! = int(decimal._integer(key,value,true)?&65535)
+
+fn _options(args: [str],s: host.Settings) -> Args! {
+	if len(s.queues)==0 {
+		push(s.queues,host.QueueSettings {
+			id:"1v1",title:"@net.queue.default",teams:2,size:1,rules:host.usual_rules(),bots_after:0,range:150,widen:10
+		})
+	}
+	if s.surrender==0 { s.surrender = components.CMD_SURRENDER }
+	let a = Args {
+		settings:s,extensions:[],battle_port:0,control_port:0,server_key_file:"",control_key_file:"",
+		public_address:"",max_matches:64,loopback:false,control_loopback:false
+	}
+	var i = 0
+	while i<len(args) {
+		let k = args[i]
+		i++
+		if k=="--config" { i++ }
+		else if k=="--quiet" { s.logs = false }
+		else if k=="--hosted-only" { s.hosted_only = true }
+		else if k=="--loopback" { a.loopback = true }
+		else if k=="--control-loopback" { a.control_loopback = true }
+		else {
+			if !contains(["--udp-port","--ws-port","--replays","--ratings","--extension","--battle-port",
+				"--server-key-file","--control-port","--control-key-file","--max-matches","--public-address"],k) { fail(USAGE) }
+			if i==len(args) { fail("missing value for "+k) }
+			let v = args[i]
+			i++
+			if k=="--udp-port" { s.udp_port = _port(k,v)? }
+			else if k=="--ws-port" { s.web_port = _port(k,v)? }
+			else if k=="--replays" { s.replays = v }
+			else if k=="--ratings" { s.ratings = v }
+			else if k=="--extension" { push(a.extensions,_extension(v)) }
+			else if k=="--battle-port" { a.battle_port = _port(k,v)? }
+			else if k=="--server-key-file" { a.server_key_file = v }
+			else if k=="--control-port" { a.control_port = _port(k,v)? }
+			else if k=="--control-key-file" { a.control_key_file = v }
+			else if k=="--max-matches" { a.max_matches = long(decimal._integer(k,v,true)?&u64(battle_control.LOW)) }
+			else { a.public_address = v }
+		}
+	}
+	return a
+}
+
+fn parse(args: [str],read: fn(str)->str!,random: fn([u8])) -> Args! {
+	if let s = _settings(args,read,random) { return _options(args,s)? }
+	else why { fail("config: "+why) }
+}

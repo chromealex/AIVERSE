@@ -889,3 +889,15 @@ native physics session.
 v1. `deliver` commits the stored fall receipt with its capsule intent.
 `resolve` uses the ledger's remaining mass for ARBOR. Four tests passed
 in each numeric mode. Native motion updates remain outside this stage.
+
+### Dedicated server options
+
+Port the two-pass CLI in `apps/server/main.cpp` over the existing match host
+settings. Check queue defaults and precedence using `apps/server/server.json`.
+Keep parsing independent of any listener, key file or extension code.
+
+`server_options.parse` reads the last complete configuration argument
+through `match_host.load` before applying overrides and the default
+1v1 queue. `control` returns the settings needed for a battle control
+desk after the secure listener reports its port. The four focused cases
+passed in fixed and float modes, with no network or key access.
