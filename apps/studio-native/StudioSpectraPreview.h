@@ -612,7 +612,7 @@ public:
             if(!volume.valid())error_=volumeGrid_->error();
         }
         if(functionalVolume_&&!volumeGrid_&&!functionalCleared_){
-            const spectra::functional::BatchSource source{&functionalVolume_->definition,float(timeTicks_)*kStep,functionalVolume_->level,functionalVolume_->filtered};
+            const spectra::functional::BatchSource source{&functionalVolume_->definition,float(timeTicks_)*kStep,functionalVolume_->level,functionalVolume_->filtered!=0};
             spectra::volume::RenderSettings settings;settings.steps=96;settings.shadowSteps=2;settings.adaptiveHotWeight=4;
             spectra::volume::Material material;material.extinction=3.8f;
             volume=functionalRenderer_.drawFunctionalBatch(device,&source,1,frame,color,depth,material,settings);

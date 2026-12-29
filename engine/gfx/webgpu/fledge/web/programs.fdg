@@ -1,0 +1,326 @@
+// Programs from the pack and pipelines for the passes they draw in. The browser gets no GLSL: a program is found by the hashes of the
+// same final text that the Vulkan backend compiles.
+use c
+use js
+use web/pack
+use web/plain as work
+use web/state as s
+use web/textures
+use webgpu as gpu
+
+fn _refuse(d: s.Device, p: s.Program, why: str) {
+	p.error = why
+	d.host.say("[gfx] "+why)
+}
+
+fn module(d: s.Device, text: str, name: str) -> ptr {
+	let how = gpu.shader_module_descriptor(text)
+	js.set_str(how, "label", name)
+	let m = gpu.device_create_shader_module(d.gpu, how)
+	js.release(how)
+	return m
+}
+
+fn _check(d: s.Device, p: s.Program) {
+	for stage in 1..3 {
+		var reads = 0
+		var filters = 0
+		for i in 0..len(p.bindings) {
+			if (p.stages[i]&stage)==0 { continue }
+			reads += pack.is_texture(p.bindings[i]) ? 1 : 0
+			filters += pack.is_sampler(p.bindings[i]) ? 1 : 0
+		}
+		if p.error==""&&(reads>d.limits.textures||filters>d.limits.samplers) {
+			let name = stage==1 ? "vertex" : "fragment"
+			_refuse(d, p, $"WebGPU: program {p.key} uses {reads} textures / {filters} samplers in its {name} stage, over this device's limit {d.limits.textures}")
+		}
+	}
+	for b in p.bindings {
+		if b.group>1||pack.is_storage(b)||b.kind==pack.STORAGE_TEXTURE { p.error = "WebGPU: graphics program uses storage resources (not supported yet)" }
+		let slot = b.binding-s.FIRST_TEXTURE
+		if b.group==0&&b.kind==pack.UNIFORM { push(p.uniforms, b.binding) }
+		if b.group==0&&b.kind==pack.TEXTURE&&slot>=0&&slot<32 { p.used |= 1<<slot }
+	}
+}
+
+// The place of a program; one that cannot be drawn has an error. `inputs`: locations whose attributes are bytes as whole numbers.
+fn program(d: s.Device, shader, inputs: int, linear: bool) -> int {
+	d.host.final(shader, inputs, linear, d.row)
+	let vertex = s.at(d.row, 0)
+	let fragment = s.at(d.row, 1)
+	let key = vertex*1099511628211^fragment
+	let have = get(d.by_key, key, -1)
+	if have>=0 { return have }
+	let p = s.Program {
+		vertex: c.null(), fragment: c.null(), bindings: [], stages: [], used: 0, uniforms: [], key: work.hex(vertex)+"-"+work.hex(fragment), error: "", missing: false
+	}
+	push(d.programs, p)
+	d.by_key[key] = len(d.programs)-1
+	let modules = pack.program(d.pack, vertex, fragment)
+	if modules<0 {
+		p.missing = true
+		s.see(d, s.SEEN_MISSED, 1)
+		p.error = $"WebGPU: WGSL pack has no program {p.key} (record it into the shader corpus)"
+		d.host.say("[gfx] "+p.error+(d.record ? "" : " (switching to WebGL2)"))
+		// The exact text that this page needs, for tools/webgpu/record_misses.mjs.
+		d.host.miss(work.hex(vertex), work.hex(fragment), s.ptr_at(d.row, 2), s.ptr_at(d.row, 3))
+		return len(d.programs)-1
+	}
+	let first = pack.module(d.pack, s.low(modules))
+	let second = pack.module(d.pack, s.high(modules))
+	p.vertex = module(d, first, "nemi vertex")
+	p.fragment = module(d, second, "nemi fragment")
+	work.join_stage(p.bindings, p.stages, 1, pack.bindings(first))
+	work.join_stage(p.bindings, p.stages, 2, pack.bindings(second))
+	_check(d, p)
+	return len(d.programs)-1
+}
+
+// `id`: what C++ calls the shader when it asks for its text. A program that the pack lacks gets a shader all the same: its draws are
+// left out and the miss is told, so one run names all that are missing. One over the limits of the GPU is refused, as a link error
+// of OpenGL, and the renderer takes a simpler one.
+fn create(d: s.Device, linear: bool) -> int {
+	let i = s.take(d.shader_ids)
+	if i==len(d.shaders) { push(d.shaders, false) }
+	d.shaders[i] = linear
+	return d.shader_ids.ids[i]
+}
+
+fn usable(d: s.Device, id: int) -> bool {
+	let i = s.find(d.shader_ids, id)
+	if i<0 { return false }
+	let p = d.programs[program(d, id, 0, d.shaders[i])]
+	if p.error=="" { return true }
+	d.host.fault(p.error)
+	return p.missing
+}
+
+fn destroy(d: s.Device, id: int) {
+	let i = s.find(d.shader_ids, id)
+	if i>=0 { s.free(d.shader_ids, i) }
+}
+
+// ---- pipelines
+
+fn _blank() -> s.Pipeline {
+	return s.Pipeline {
+		shader: 0, stride: 0, lines: false, index: 0, cull: 0, blend: 0, depth_test: false, depth_write: false, depth_equal: false,
+		depth_always: false, color_write: false, depth_only: false, bias: 0.0, slope: 0.0, samples: 1, format: 0, per_instance: false,
+		attributes: 0, places: array(3*s.ATTRIBUTES, 0), bytes: 0, variants: []
+	}
+}
+
+const UBYTE_WHOLE = 4 // VertexFormat::UByte4
+
+// Row: shader, stride, lines, index type, cull, blend, depth test, depth write, equal depth only, writes any depth, colour write, depth
+// only, depth bias constant and slope, samples, colour format, vertices for each instance, attributes; location, format and offset of
+// each.
+fn create_pipeline(d: s.Device, row: ptr) -> int {
+	if s.find(d.shader_ids, s.int_at(row, 0))<0 {
+		s.no(d, ": pipeline without a shader")
+		return 0
+	}
+	let i = s.take(d.pipeline_ids)
+	if i==len(d.pipelines) { push(d.pipelines, _blank()) }
+	let p = d.pipelines[i]
+	p.shader = s.int_at(row, 0)
+	p.stride = s.int_at(row, 1)
+	p.lines = s.flag_at(row, 2)
+	p.index = s.int_at(row, 3)
+	p.cull = s.int_at(row, 4)
+	p.blend = s.int_at(row, 5)
+	p.depth_test = s.flag_at(row, 6)
+	p.depth_write = s.flag_at(row, 7)
+	p.depth_equal = s.flag_at(row, 8)
+	p.depth_always = s.flag_at(row, 9)
+	p.color_write = s.flag_at(row, 10)
+	p.depth_only = s.flag_at(row, 11)
+	p.bias = s.float_at(row, 12)
+	p.slope = s.float_at(row, 13)
+	p.samples = s.int_at(row, 14)
+	p.format = s.int_at(row, 15)
+	p.per_instance = s.flag_at(row, 16)
+	p.attributes = min(s.int_at(row, 17), s.ATTRIBUTES)
+	p.bytes = 0
+	for k in 0..3*p.attributes { p.places[k] = s.int_at(row, 18+k) }
+	for k in 0..p.attributes {
+		if p.places[3*k+1]==UBYTE_WHOLE&&p.places[3*k]<32 { p.bytes |= 1<<p.places[3*k] }
+	}
+	return d.pipeline_ids.ids[i]
+}
+
+fn destroy_pipeline(d: s.Device, id: int) {
+	let i = s.find(d.pipeline_ids, id)
+	if i<0 { return }
+	let all = d.pipelines[i].variants
+	while len(all)>0 {
+		let v = pop(all)
+		for x in [v.pipeline, v.layout0, v.layout1] { js.release(x) }
+	}
+	s.free(d.pipeline_ids, i)
+	if d.pipeline==id { d.pipeline = 0 }
+	if d.known.pipeline==id { d.known.pipeline = 0 }
+	s.forget_groups(d)
+}
+
+fn set_pipeline(d: s.Device, id: int) -> bool {
+	let i = s.find(d.pipeline_ids, id)
+	d.pipeline = i<0 ? 0 : id
+	return i>=0
+}
+
+fn view_dimension(dim: int) -> str {
+	return match dim {
+		pack.FLAT_ARRAY => "2d-array"
+		pack.CUBE => "cube"
+		pack.CUBE_ARRAY => "cube-array"
+		pack.VOLUME => "3d"
+		_ => "2d"
+	}
+}
+
+fn texture_layout(b: pack.Binding, plain: bool) -> str {
+	let kind = b.kind==pack.DEPTH_TEXTURE ? "depth" : b.sample==pack.SINT ? "sint" : b.sample==pack.UINT ? "uint" : plain||b.multisampled ? "unfilterable-float" : "float"
+	return $"'texture':{{'sampleType':'{kind}','viewDimension':'{view_dimension(b.dim)}','multisampled':{b.multisampled}}}"
+}
+
+fn sampler_layout(b: pack.Binding, plain: bool) -> str {
+	return "'sampler':{'type':'"+(b.kind==pack.COMPARISON ? "comparison" : plain ? "non-filtering" : "filtering")+"'}"
+}
+
+fn layout_of(d: s.Device, entries: [str]) -> ptr {
+	let how = s.made("{'entries':["+join(entries, ",")+"]}")
+	let l = gpu.device_create_bind_group_layout(d.gpu, how)
+	js.release(how)
+	return l
+}
+
+fn _is_plain(slots, slot: int) -> bool { return slot>=0&&slot<32&&(slots>>slot&1)!=0 }
+
+// Group 0: uniforms, whose place in the ring is given with each draw, and textures. Group 1: their samplers.
+fn _layout(d: s.Device, p: s.Program, plain, group: int) -> ptr {
+	let entries: [str] = []
+	for i in 0..len(p.bindings) {
+		let b = p.bindings[i]
+		if (b.group==0 ? 0 : 1)!=group { continue }
+		let off = _is_plain(plain, b.binding-s.FIRST_TEXTURE)
+		let what = b.kind==pack.UNIFORM ? "'buffer':{'type':'uniform','hasDynamicOffset':true}" : pack.is_texture(b) ? texture_layout(b, off) : sampler_layout(b, off)
+		push(entries, $"{{'binding':{b.binding},'visibility':{p.stages[i]},{what}}}")
+	}
+	return layout_of(d, entries)
+}
+
+fn _blend_part(source, target: str, reversed: bool) -> str {
+	return $"{{'operation':'{reversed ? "reverse-subtract" : "add"}','srcFactor':'{source}','dstFactor':'{target}'}}"
+}
+
+fn _blend(color_source, color_target, source, target: str, reversed: bool) -> str {
+	return $",'blend':{{'color':{_blend_part(color_source, color_target, reversed)},'alpha':{_blend_part(source, target, false)}}}"
+}
+
+// Of a BlendMode, with the factors of the Vulkan backend.
+fn _blending(mode: int) -> str {
+	let rest = "one-minus-src-alpha"
+	return match mode {
+		1 => _blend("src-alpha", rest, "one", rest, false)
+		2 => _blend("src-alpha", "one", "one", "one", false)
+		3 => _blend("one", rest, "one", rest, false)
+		4 => _blend("dst", "zero", "zero", "one", false)
+		5 => _blend("src-alpha", "one", "zero", "one", true)
+		6 => _blend("one", "one-minus-src", "one", rest, false)
+		7 => _blend("one", "one", "one", "one", false)
+		_ => ""
+	}
+}
+
+fn _vertex_format(f: int) -> str {
+	return match f {
+		0 => "float32x2"
+		2 => "float32x4"
+		3|4 => "unorm8x4" // 4: the vertex shader takes them times 255
+		_ => "float32x3"
+	}
+}
+
+fn _vertices(p: s.Pipeline) -> str {
+	if p.attributes==0 { return "" }
+	let all = map(range(0, p.attributes), k => $"{{'format':'{_vertex_format(p.places[3*k+1])}','offset':{p.places[3*k+2]},'shaderLocation':{p.places[3*k]}}}")
+	return $"{{'arrayStride':{p.stride},'stepMode':'{p.per_instance ? "instance" : "vertex"}','attributes':[{join(all, ",")}]}}"
+}
+
+fn _depth(p: s.Pipeline, format: int) -> str {
+	if format==s.NO_FORMAT { return "" }
+	let compare = !p.depth_test||p.depth_always ? "always" : p.depth_equal ? "equal" : "less-equal"
+	return $",'depthStencil':{{'format':'{s.format_name(format)}','depthWriteEnabled':{p.depth_write&&p.depth_test},'depthCompare':'{compare}','depthBias':{int(p.bias)},'depthBiasSlopeScale':{s.number(p.slope)}}}"
+}
+
+fn _description(p: s.Pipeline, v: s.Variant) -> str {
+	let target = $"','writeMask':{p.color_write ? 15 : 0}{_blending(p.blend)}}}"
+	let targets = join(map(v.colors, f => "{'format':'"+s.format_name(f)+target), ",")
+	// The vertex shader turns y round, as OpenGL has its rows, so a face that runs counter-clockwise there is clockwise here.
+	let cull = p.cull==1 ? "back" : p.cull==2 ? "front" : "none"
+	let shape = $"'primitive':{{'topology':'{p.lines ? "line-list" : "triangle-list"}','frontFace':'cw','cullMode':'{cull}'}}"
+	return $"{{'vertex':{{'entryPoint':'main','buffers':[{_vertices(p)}]}},'fragment':{{'entryPoint':'main','targets':[{targets}]}},{shape},'multisample':{{'count':{v.samples}}}{_depth(p, v.depth)}}}"
+}
+
+fn _build(d: s.Device, p: s.Pipeline, v: s.Variant) {
+	let program = d.programs[v.program]
+	v.layout0 = _layout(d, program, v.unfilterable, 0)
+	v.layout1 = _layout(d, program, v.unfilterable, 1)
+	let both = gpu.pipeline_layout_descriptor([v.layout0, v.layout1])
+	let how = s.made(_description(p, v))
+	s.give(how, "layout", gpu.device_create_pipeline_layout(d.gpu, both))
+	js.release(both)
+	textures.set_module(how, "vertex", program.vertex)
+	textures.set_module(how, "fragment", program.fragment)
+	v.pipeline = gpu.device_create_render_pipeline(d.gpu, how)
+	js.release(how)
+}
+
+// Slots whose texture cannot be filtered, of those in `slots`.
+fn _plain(d: s.Device, slots: int) -> int {
+	var found = 0
+	for i in 0..s.TEXTURE_SLOTS {
+		if (slots>>i&1)==0||d.bound[i]==0 { continue }
+		let t = s.texture(d, d.bound[i])
+		if t>=0&&s.unfilterable(d, d.textures[t]) { found |= 1<<i }
+	}
+	return found
+}
+
+fn _same(d: s.Device, v: s.Variant, count: int, hdr: bool) -> bool {
+	if len(v.colors)!=count||v.depth!=d.pass.depth||v.samples!=d.pass.samples||v.hdr!=hdr { return false }
+	for i in 0..count {
+		if v.colors[i]!=d.pass.colors[i] { return false }
+	}
+	return true
+}
+
+// Whether the variant still suits the textures that are bound.
+fn fits(d: s.Device, v: s.Variant) -> bool { return _plain(d, d.programs[v.program].used)==v.unfilterable }
+
+// The place of the variant for this pass and the bound textures, or -1.
+fn variant(d: s.Device, p: s.Pipeline) -> int {
+	let hdr = d.pass.hdr&&!p.depth_only&&p.format!=s.RGBA16F
+	let count = p.depth_only ? 0 : len(d.pass.colors)
+	for i in 0..len(p.variants) {
+		if _same(d, p.variants[i], count, hdr)&&fits(d, p.variants[i]) { return i }
+	}
+	let shader = s.find(d.shader_ids, p.shader)
+	if shader<0 {
+		s.no(d, ": pipeline shader was destroyed")
+		return -1
+	}
+	let k = program(d, p.shader, p.bytes, hdr||d.shaders[shader])
+	if d.programs[k].error!="" {
+		d.host.fault(d.programs[k].error)
+		return -1
+	}
+	let v = s.Variant {
+		colors: d.pass.colors[0..count], depth: d.pass.depth, samples: d.pass.samples, hdr, unfilterable: _plain(d, d.programs[k].used),
+		program: k, serial: s.serial(d), pipeline: c.null(), layout0: c.null(), layout1: c.null()
+	}
+	_build(d, p, v)
+	push(p.variants, v)
+	return len(p.variants)-1
+}

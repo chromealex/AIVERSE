@@ -420,7 +420,7 @@ void functionalVolumeParity(gfx::Device& d){
         require(shapes::makeFunctionalPreset(name,asset),"functional preset");
         const auto& definition=asset.definition;
         shapes::Field field;shapes::GpuProgram program;
-        require(field.compile(definition)&&shapes::compileGpuProgramContinuous(definition,1.3f,level,program)&&program.count,"functional effect");
+        require(field.compile(definition)&&shapes::compileGpuProgram(definition,1.3f,level,program)&&program.count,"functional effect");
         // The box of the effect fills most of the picture and lies between the planes at 0 and 1.
         const auto size=program.hi-program.lo,middle=(program.lo+program.hi)*.5f;
         const float scale=1.8f/std::max(size.x,size.y),deep=.9f/size.z;

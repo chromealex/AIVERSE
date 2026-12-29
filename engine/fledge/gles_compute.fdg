@@ -1,0 +1,125 @@
+// GLSL of the engine's compute shaders for GLES 3.1. Only a known part is taken: storage buffers, one block of uniforms, sampled 2D
+// textures and one RGBA16F image that is only written. Anything else gives "": no sets of descriptors, ray queries or push constants are
+// translated.
+
+const UNIFORMS = 8 // binding of the block
+const NONE = -1
+
+// The place of a slot among those in use.
+fn binding(mask, slot: int) -> int {
+	if slot<0||slot>=8||mask>>slot&1==0 { return NONE }
+	var n = 0
+	for i in 0..slot { n += mask>>i&1 }
+	return n
+}
+
+fn _space(ch: int) -> bool { return ch==32||ch==9||ch==13||ch==10 }
+
+fn _find(text, what: str, from: int) -> int {
+	let at = find(slice(text, from, len(text)), what)
+	return at<0 ? at : from+at
+}
+
+fn _compact(text: str) -> str {
+	return replace(replace(replace(replace(text, " ", ""), "\t", ""), "\r", ""), "\n", "")
+}
+
+// The number after "binding=", or NONE.
+fn _number(text: str) -> int {
+	var i = find(text, "binding=")+8
+	var n = NONE
+	while i<len(text)&&text[i]>=48&&text[i]<=57 {
+		if n>1000 { return NONE }
+		n = max(n, 0)*10+int(text[i])-48
+		i += 1
+	}
+	return n
+}
+
+fn _starts(text: str, at: int, words: [str]) -> bool {
+	for w in words {
+		if at+len(w)<=len(text)&&slice(text, at, at+len(w))==w { return true }
+	}
+	return false
+}
+
+// The new text of one layout(...), or "". `after`: where the declaration goes on in `source`.
+fn _layout(text, source: str, after: int, mixed: bool, buffers, textures: int, image: bool) -> str {
+	let n = _number(text)
+	if n==NONE { return "" }
+	let plain = $"binding={n}"
+	if text=="std430,"+plain||text==plain+",std430" {
+		let slot = mixed ? n-12 : n
+		if slot<0||slot>=8 { return "" }
+		// A declaration that the preprocessor removes has a slot that is not in use. If it is there after all, linking finds it.
+		let place = binding(buffers, slot)
+		return $"layout(std430,binding={place==NONE ? 8+slot : place})"
+	}
+	if text=="std140,"+plain||text==plain+",std140" { return n==(mixed ? 16 : 8) ? "layout(std140,binding=8)" : "" }
+	var at = after
+	while at<len(source)&&_space(source[at]) { at += 1 }
+	if text==plain+",rgba16f"||text=="rgba16f,"+plain {
+		let right = _starts(source, at, ["writeonly uniform image2D ", "writeonly uniform highp image2D "])
+		return mixed&&image&&n==0&&right ? "layout(rgba16f,binding=0)" : ""
+	}
+	if text!=plain||!mixed||n<4||n>=12||!_starts(source, at, ["uniform sampler2D ", "uniform highp sampler2D "]) { return "" }
+	let place = binding(textures, n-4)
+	return place==NONE ? "" : $"layout(binding={place})"
+}
+
+fn make(source: str, mixed: bool, buffers, textures: int, image: bool) -> str {
+	if buffers<=0||buffers>255||textures<0||textures>255||!mixed&&(textures!=0||image) { return "" }
+	var out = "#version 310 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n"
+	if image { out += "precision highp image2D;\n" }
+	var pos = 0
+	if starts_with(source, "#version 450") {
+		pos = find(source, "\n")+1
+		if pos==0 { return "" }
+	} else if contains(source, "#version") {
+		return ""
+	}
+	var blocks = 0
+	var images = 0
+	while true {
+		let at = _find(source, "layout(", pos)
+		if at<0 { break }
+		out += slice(source, pos, at)
+		let end = _find(source, ")", at+7)
+		if end<0 { return "" }
+		pos = end+1
+		var text = _compact(slice(source, at+7, end))
+		if !contains(text, "binding=") {
+			if contains(text, "push_constant")||contains(text, "set=") { return "" }
+			out += slice(source, at, pos)
+			continue
+		}
+		if starts_with(text, "set=0,") { text = slice(text, 6, len(text)) }
+		let now = _layout(text, source, pos, mixed, buffers, textures, image)
+		if now=="" { return "" }
+		if contains(now, "std140") { blocks += 1 }
+		if contains(now, "rgba16f") { images += 1 }
+		out += now
+	}
+	return blocks==1&&images==(image ? 1 : 0) ? out+slice(source, pos, len(source)) : ""
+}
+
+test "bindings are packed, unknown layouts are refused" {
+	let head = "#version 450\nlayout(local_size_x=8) in;\n"
+	let good = head+"layout(std430, binding = 13) buffer B{uint b[];};layout(set=0,binding=5) uniform sampler2D t;layout(std140,binding=16) uniform U{int u;};"
+	let made = make(good, true, 6, 2, false)
+	assert contains(made, "layout(std430,binding=0) buffer")
+	assert contains(made, "layout(binding=0) uniform sampler2D")
+	assert contains(made, "layout(std140,binding=8) uniform U")
+	assert make(good, false, 6, 0, false)==""
+	assert make(head+"layout(push_constant) uniform P{int a;};", false, 1, 0, false)==""
+	assert make(replace(good, "set=0", "set=1"), true, 6, 2, false)==""
+	assert make(good, true, 6, 2, true)==""
+	for mask in 0..256 {
+		var place = 0
+		for slot in 0..10 {
+			let used = slot<8&&mask>>slot&1==1
+			assert binding(mask, slot)==(used ? place : NONE)
+			if used { place += 1 }
+		}
+	}
+}

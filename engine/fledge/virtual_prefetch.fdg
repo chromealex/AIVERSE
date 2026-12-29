@@ -1,5 +1,6 @@
 // Which pages of a virtual texture to load: from what the GPU says it has drawn, or from rectangles that are seen.
 use math
+use page_places
 use virtual_pages as pages
 
 // How coordinates outside 0..1 are read (SamplerAddressMode).
@@ -63,15 +64,35 @@ struct Limits {
 	pin_coarsest: bool
 }
 
-struct _Seen {
+// If `plan` can take them: sizes that a key of a page holds, no more levels than the tiles have, and bounds for the work of one frame.
+fn limits_fit(l: Limits) -> bool {
+	let side = max(l.tiles_x, l.tiles_y)
+	if l.tiles_x<1||l.tiles_y<1||side>1048576||l.levels<1||l.levels>30||l.layers<1||l.layers>65536 { return false }
+	if l.levels>1&&pages.tiles_at(side, l.levels-2)==1 { return false }
+	return l.regions>=1&&l.regions<=4096&&l.candidates>=1&&l.candidates<=1048576&&l.examined>=1&&l.examined<=1048576&&
+		l.requests>=1&&l.requests<=l.candidates
+}
+
+value struct _Seen {
 	region: Region
 	at: int
 }
 
-struct _Candidate {
+value struct _Candidate {
 	key: long
 	priority: int
 }
+
+// The memory of a plan, for the next one.
+struct Planner {
+	seen: [_Seen]
+	known: page_places.Places
+	candidate: [int] // of `known`, -1 for a page that is there
+	found: [_Candidate]
+	out: [Request]
+}
+
+fn planner() -> Planner { return Planner { seen: [], known: page_places.places(), candidate: [], found: [], out: [] } }
 
 fn _usable(r: Region, l: Limits) -> bool {
 	return _finite(r.u0)&&_finite(r.u1)&&_finite(r.v0)&&_finite(r.v1)&&r.layer>=0&&r.layer<l.layers&&r.level>=0&&r.level<l.levels&&
@@ -83,18 +104,20 @@ fn _first(t: f64, n: int) -> int { return min(n-1, max(0, int(floor(_inside(t)*f
 fn _last(t: f64, n: int) -> int { return min(n-1, max(0, int(math.ceil(_inside(t)*f64(n)))-1)) }
 
 // The pages to ask for now, coarse ones first. `resident`: whether a page is there or on its way. The order of equal regions in the
-// list does not matter.
-fn plan(regions: [Region], l: Limits, resident: fn(long) -> bool, numbers: [long]) -> [Request] {
+// list does not matter. The answer is there until the next one.
+fn plan(p: Planner, regions: [Region], l: Limits, resident: fn(long) -> bool, numbers: [long]) -> [Request] {
 	for i in 0..PLAN_NUMBERS { numbers[i] = 0 }
 	let most = min(len(regions), l.regions)
 	numbers[INVALID] = long(len(regions)-most)
-	let seen: [_Seen] = []
+	let seen = p.seen
+	while len(seen)>0 { pop(seen) }
+	while len(p.candidate)>0 { pop(p.candidate) }
+	while len(p.found)>0 { pop(p.found) }
+	page_places.clear(p.known)
 	for i in 0..most {
 		if _usable(regions[i], l) { push(seen, _Seen { region: regions[i], at: i }) } else { numbers[INVALID]++ }
 	}
 	sort_by(seen, s => -long(s.region.priority)*4096+long(s.at))
-	let known: {long: int} = {} // place of a candidate, -1 for a page that is there
-	let found: [_Candidate] = []
 	var full = false
 	for back in 0..l.levels {
 		let level = l.levels-1-back
@@ -104,46 +127,52 @@ fn plan(regions: [Region], l: Limits, resident: fn(long) -> bool, numbers: [long
 			let r = s.region
 			if full { break }
 			if level<r.level { continue }
-			full = _examine(level, _first(r.u0, nx), _last(r.u1, nx), _first(r.v0, ny), _last(r.v1, ny), r, l, resident, known, found, numbers)
+			full = _examine(level, _first(r.u0, nx), _last(r.u1, nx), _first(r.v0, ny), _last(r.v1, ny), r, l, resident, p, numbers)
 		}
 		if full { break }
 	}
 	numbers[FULL] = full ? 1 : 0
-	numbers[UNIQUE] = long(len(found))
-	return _ordered(found, l, numbers)
+	numbers[UNIQUE] = long(len(p.found))
+	return _ordered(p, l, numbers)
 }
 
 // Looks at the pages of one rectangle in one level; true if a limit was reached.
-fn _examine(level, x0, x1, y0, y1: int, r: Region, l: Limits, resident: fn(long) -> bool, known: {long: int}, found: [_Candidate], numbers: [long]) -> bool {
+fn _examine(level, x0, x1, y0, y1: int, r: Region, l: Limits, resident: fn(long) -> bool, p: Planner, numbers: [long]) -> bool {
+	let found = p.found
 	for y in y0..y1+1 {
 		for x in x0..x1+1 {
 			let key = pages.key_of(level, x, y, r.layer)
-			if has(known, key) {
-				let at = known[key]
+			let place = page_places.find(p.known, key)
+			if place>=0 {
+				let at = p.candidate[place]
 				if at>=0&&found[at].priority<r.priority { found[at].priority = r.priority }
 				continue
 			}
 			if numbers[EXAMINED]==long(l.examined) { return true }
 			numbers[EXAMINED]++
 			if resident(key) {
-				known[key] = -1
+				page_places.add(p.known, key)
+				push(p.candidate, -1)
 				numbers[RESIDENT]++
 				continue
 			}
 			if len(found)==l.candidates { return true }
-			known[key] = len(found)
+			page_places.add(p.known, key)
+			push(p.candidate, len(found))
 			push(found, _Candidate { key, priority: r.priority })
 		}
 	}
 	return false
 }
 
-fn _ordered(found: [_Candidate], l: Limits, numbers: [long]) -> [Request] {
+fn _ordered(p: Planner, l: Limits, numbers: [long]) -> [Request] {
+	let found = p.found
 	sort_by(found, (a, b) => _before(a, b))
 	let n = min(len(found), l.requests)
 	numbers[DEFERRED] = long(len(found)-n)
 	numbers[PRODUCED] = long(n)
-	let out: [Request] = []
+	let out = p.out
+	while len(out)>0 { pop(out) }
 	for i in 0..n {
 		let c = found[i]
 		let level = pages.level_of(c.key)
@@ -182,69 +211,93 @@ const REGIONS = 4
 const OMITTED_REGIONS = 5
 const DECODE_NUMBERS = 6
 
-struct _Count {
-	id: int
-	count: long
-}
-
 fn _real(id: int, l: Limits) -> bool {
 	let level = id>>22&31
 	return id<0&&level<l.levels&&(id>>27&15)<l.layers&&
 		(id&2047)<pages.tiles_at(l.tiles_x, level)&&(id>>11&2047)<pages.tiles_at(l.tiles_y, level)
 }
 
-// The pages in a picture of encoded texels, those of most texels first, each as the rectangle that it covers. At most `unique`
-// pages are told apart and `most` given.
-fn decode(texels: [int], l: Limits, unique, most: int, numbers: [long]) -> [Region] {
-	for i in 0..DECODE_NUMBERS { numbers[i] = 0 }
-	numbers[SAMPLED] = long(len(texels))
-	let place: {int: int} = {}
-	let found: [_Count] = []
+// The pages in a picture that comes in parts, one after the other: `tally` for each part, then `regions_into`.
+struct Tally {
+	pages: page_places.Places
+	counts: [long]
+	keys: [long]
+	numbers: [long]
+}
+
+// One that is used again keeps its memory: `clear_tally`.
+fn new_tally(numbers: [long]) -> Tally {
+	let t = Tally { pages: page_places.places(), counts: [], keys: [], numbers }
+	clear_tally(t)
+	return t
+}
+
+fn clear_tally(t: Tally) {
+	for i in 0..DECODE_NUMBERS { t.numbers[i] = 0 }
+	page_places.clear(t.pages)
+	while len(t.counts)>0 { pop(t.counts) }
+}
+
+// Of the first `n` encoded texels. At most `unique` pages are told apart.
+fn tally(t: Tally, texels: [int], n: int, l: Limits, unique: int) {
+	t.numbers[SAMPLED] += long(n)
 	var i = 0
-	while i<len(texels) {
+	while i<n {
 		let id = texels[i]
 		let start = i
 		i++
-		while i<len(texels)&&texels[i]==id { i++ } // neighbours mostly show the same page
+		while i<n&&texels[i]==id { i++ } // neighbours mostly show the same page
 		let run = long(i-start)
 		if !_real(id, l) {
-			numbers[WRONG] += run
-		} else if has(place, id) {
-			found[place[id]].count += run
-		} else if len(found)<unique {
-			place[id] = len(found)
-			push(found, _Count { id, count: run })
+			t.numbers[WRONG] += run
+			continue
+		}
+		let at = page_places.find(t.pages, long(id))
+		if at>=0 {
+			t.counts[at] += run
+		} else if t.pages.n<unique {
+			page_places.add(t.pages, long(id))
+			push(t.counts, run)
 		} else {
-			numbers[OMITTED_PAGES] += run
+			t.numbers[OMITTED_PAGES] += run
 		}
 	}
-	numbers[PAGES] = long(len(found))
-	sort_by(found, (a, b) => _more(a, b))
-	let n = min(len(found), most)
-	numbers[REGIONS] = long(n)
-	numbers[OMITTED_REGIONS] = long(len(found)-n)
+}
+
+// Those of most texels first, each as the rectangle that it covers, `most` of them. Into `out`, whose memory is used again.
+fn regions_into(t: Tally, l: Limits, most: int, out: [Region]) {
+	while len(t.keys)>0 { pop(t.keys) }
+	while len(out)>0 { pop(out) }
+	for i in 0..t.pages.n { push(t.keys, _key(int(t.pages.keys[i]), t.counts[i])) }
+	sort(t.keys)
+	let n = min(t.pages.n, most)
+	t.numbers[PAGES] = long(t.pages.n)
+	t.numbers[REGIONS] = long(n)
+	t.numbers[OMITTED_REGIONS] = long(t.pages.n-n)
+	for k in 0..n { push(out, _region(t.keys[k], l)) }
+}
+
+fn decode(texels: [int], l: Limits, unique, most: int, numbers: [long]) -> [Region] {
+	let t = new_tally(numbers)
 	let out: [Region] = []
-	for k in 0..n { push(out, _region(found[k], l)) }
+	tally(t, texels, len(texels), l, unique)
+	regions_into(t, l, most, out)
 	return out
 }
 
-fn _region(c: _Count, l: Limits) -> Region {
-	let level = c.id>>22&31
-	let x = f64(c.id&2047)
-	let y = f64(c.id>>11&2047)
-	let w = f64(pages.tiles_at(l.tiles_x, level))
-	let h = f64(pages.tiles_at(l.tiles_y, level))
-	return Region { u0: x/w, v0: y/h, u1: (x+1.0)/w, v1: (y+1.0)/h, layer: c.id>>27&15, level, priority: int(min(c.count, 2147483647)) }
+// Grows in the order of the answer: fewer texels, then a lower level, then the layer, y and x.
+fn _key(id: int, count: long) -> long {
+	return 0xFFFFFFFF-count<<31|long(31-(id>>22&31))<<26|long(id>>27&15)<<22|long(id&0x3FFFFF)
 }
 
-fn _more(a, b: _Count) -> bool {
-	if a.count!=b.count { return a.count>b.count }
-	let la = a.id>>22&31
-	let lb = b.id>>22&31
-	if la!=lb { return la>lb }
-	let fa = a.id>>27&15
-	let fb = b.id>>27&15
-	return fa!=fb ? fa<fb : (a.id&0x3FFFFF)<(b.id&0x3FFFFF) // y, then x
+fn _region(key: long, l: Limits) -> Region {
+	let level = 31-int(key>>26&31)
+	let x = f64(key&2047)
+	let y = f64(key>>11&2047)
+	let w = f64(pages.tiles_at(l.tiles_x, level))
+	let h = f64(pages.tiles_at(l.tiles_y, level))
+	return Region { u0: x/w, v0: y/h, u1: (x+1.0)/w, v1: (y+1.0)/h, layer: int(key>>22&15), level,
+		priority: int(min(0xFFFFFFFF-(key>>31), 2147483647)) }
 }
 
 // The page at a place of the texture, or -1.
@@ -318,9 +371,20 @@ fn _whole(level: int) -> Region {
 	return Region { u0: 0.0, v0: 0.0, u1: 1.0, v1: 1.0, layer: 1, level, priority: 3 }
 }
 
+test "35 tiles have 7 levels" {
+	let l = _limits()
+	assert limits_fit(l)
+	l.levels = 8
+	assert !limits_fit(l)
+	l.tiles_x = 1
+	l.tiles_y = 1
+	l.levels = 1
+	assert limits_fit(l)
+}
+
 test "coarse pages come first and only the coarsest is pinned" {
 	let numbers = array(PLAN_NUMBERS, long(0))
-	let out = plan([_whole(4)], _limits(), key => pages.level_of(key)==5, numbers)
+	let out = plan(planner(), [_whole(4)], _limits(), key => pages.level_of(key)==5, numbers)
 	assert len(out)==4&&out[0].level==6&&out[0].pin
 	assert out[1].level==4&&!out[1].pin&&out[3].x==2&&out[3].layer==1
 	assert numbers[RESIDENT]==2&&numbers[DEFERRED]==0&&numbers[EXAMINED]==6

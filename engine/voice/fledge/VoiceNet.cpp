@@ -1,24 +1,18 @@
-// The code of engine/voice/VoiceFormat.h, JitterBuffer.h and VoiceRelay.h is Fledge (voice_net.fdg).
+// The code of engine/voice/VoiceFormat.h and VoiceRelay.h is Fledge (voice_net.fdg, voice_relay.fdg).
 #include "engine/fledge/Call.h"
-#include "engine/voice/JitterBuffer.h"
 #include "engine/voice/VoiceFormat.h"
 #include "engine/voice/VoiceRelay.h"
+#include "engine/fledge/HeldObject.h"
 #include <algorithm>
-#include <utility>
 
 namespace nemi::voice {
+using fledge::HeldObject;
+using fledge::sameLayout;
 using namespace nemi::fledge::detail;
 
 namespace {
 template <class T> Items one(T& x) { return {&x, 1, sizeof(T)}; }
 template <class T> Items all(const std::vector<T>& list) { return items(std::span(list)); }
-int64_t pair(uint32_t a, uint32_t b) { return int64_t(uint64_t(a) << 32u | b); }
-void put(std::vector<int64_t>& list, int64_t x, bool on) {
-    const auto at = std::lower_bound(list.begin(), list.end(), x);
-    const bool here = at != list.end() && *at == x;
-    if (on && !here) list.insert(at, x);
-    if (!on && here) list.erase(at);
-}
 }
 
 bool encodeVoicePacket(const VoicePacket& p, std::vector<uint8_t>& out) {
@@ -44,99 +38,65 @@ std::optional<VoicePacket> decodeVoicePacket(const uint8_t* d, size_t n) {
     return VoicePacket{h->speaker, h->channel, h->seq, h->flags, {d + kVoiceHeaderSize, d + n}};
 }
 
-JitterQueue::JitterQueue(JitterSettings s) : payloads_(kSlots * kVoiceMaxPayload) {
-    state_.least = s.minFrames;
-    state_.most = s.maxFrames;
-    clear();
-}
+struct VoiceRelay::Object : HeldObject<fl_fn_RelayOp_long_long_ptr__long> {
+    explicit Object(RelayStats& stats) : HeldObject(8192, [&] {
+        const auto give = [](void* self, int64_t to, void* packet, int32_t size) {
+            const InMemory outside(nullptr);
+            (*static_cast<const Object*>(self)->to)(uint32_t(to), {static_cast<const uint8_t*>(packet), size_t(size)});
+        };
+        return nemi_fdg_voice_relay({give, this}, sameLayout<fl_arr_RelayTraffic>(stats));
+    }) {}
+    const Deliver* to = nullptr;
+};
 
-void JitterQueue::clear() {
-    const ThreadMemory memory;
-    nemi_fdg_voice_buffer_start(one(state_), items(std::span(slots_)), one(stats_));
-}
+VoiceRelay::VoiceRelay(RelaySettings s) : object_(std::make_unique<Object>(stats_)) { setSettings(s); }
+VoiceRelay::~VoiceRelay() = default;
 
-void JitterQueue::push(const VoicePacket& p, uint64_t arrivalMs) {
-    if (p.payload.size() > kVoiceMaxPayload) return;
-    const ThreadMemory memory;
-    const int at = nemi_fdg_voice_buffer_arrive(one(state_), items(std::span(slots_)), one(stats_), p.seq, p.flags, int32_t(p.payload.size()), int64_t(arrivalMs));
-    if (at >= 0) std::copy(p.payload.begin(), p.payload.end(), payloads_.begin() + ptrdiff_t(size_t(at) * kVoiceMaxPayload));
-}
-
-JitterQueue::Next JitterQueue::next() {
-    const ThreadMemory memory;
-    const auto step = nemi_fdg_voice_buffer_pull(one(state_), items(std::span(slots_)), one(stats_));
-    Next out{FrameKind(step.kind), {}};
-    if (step.slot >= 0) out.packet = std::span<const uint8_t>(payloads_).subspan(size_t(step.slot) * kVoiceMaxPayload, slots_[size_t(step.slot)].size);
-    return out;
-}
-
-void JitterQueue::broken() {
-    const ThreadMemory memory;
-    nemi_fdg_voice_buffer_broken(one(stats_));
-}
-
-VoiceRelay::Member* VoiceRelay::find(uint32_t id) {
-    const auto at = std::lower_bound(members_.begin(), members_.end(), id, [](const Member& m, uint32_t x) { return m.id < x; });
-    return at != members_.end() && at->id == id ? &*at : nullptr;
+void VoiceRelay::setSettings(const RelaySettings& s) {
+    float numbers[] = {s.proximityRadius, float(s.maxPacketsPerSec), float(s.burstPackets)};
+    object_->call(RelayOp_RULES, 0, int(s.spectatorsTalkToPlayers) | int(s.spectatorsHearPlayers) << 1, numbers);
 }
 
 void VoiceRelay::addMember(uint32_t id, uint32_t group, uint8_t team, bool spectator) {
-    Member* m = find(id);
-    if (!m) {
-        const auto at = std::lower_bound(members_.begin(), members_.end(), id, [](const Member& a, uint32_t x) { return a.id < x; });
-        m = &*members_.insert(at, Member{});
-        m->id = id;
-    }
-    m->group = group;
-    m->team = team;
-    m->spectator = spectator;
+    object_->call(RelayOp_JOIN, id, int64_t(group) << 9 | int64_t(team) << 1 | int64_t(spectator), nullptr);
 }
-
-void VoiceRelay::removeMember(uint32_t id) {
-    const auto names = [&](int64_t x) { return uint32_t(uint64_t(x) >> 32u) == id || uint32_t(x) == id; };
-    std::erase_if(members_, [&](const Member& m) { return m.id == id; });
-    std::erase_if(blocks_, names);
-    std::erase_if(muted_, names);
-    std::erase_if(channels_, [&](int64_t x) { return uint32_t(uint64_t(x) >> 32u) == id; });
-    for (auto& m : members_)
-        if (m.whisper == id) m.whisper = 0;
-}
+void VoiceRelay::removeMember(uint32_t id) { object_->call(RelayOp_LEAVE, id, 0, nullptr); }
+bool VoiceRelay::hasMember(uint32_t id) const { return object_->call(RelayOp_IS_THERE, id, 0, nullptr) != 0; }
 
 void VoiceRelay::setPose(uint32_t id, float x, float y, float z) {
-    if (Member* m = find(id)) {
-        m->x = x;
-        m->y = y;
-        m->z = z;
-        m->hasPose = true;
-    }
+    float at[] = {x, y, z};
+    object_->call(RelayOp_PLACED, id, 0, at);
 }
-void VoiceRelay::clearPose(uint32_t id) { if (Member* m = find(id)) m->hasPose = false; }
-void VoiceRelay::setServerMuted(uint32_t id, bool muted) { if (Member* m = find(id)) m->serverMuted = muted; }
-void VoiceRelay::setMuted(uint32_t listener, uint32_t speaker, bool muted) { if (find(listener)) put(muted_, pair(listener, speaker), muted); }
-void VoiceRelay::setBlocked(uint32_t a, uint32_t b, bool on) { if (a != b) put(blocks_, pair(std::min(a, b), std::max(a, b)), on); }
-void VoiceRelay::setWhisperTarget(uint32_t id, uint32_t target) { if (Member* m = find(id)) m->whisper = target == id ? 0 : target; }
-void VoiceRelay::subscribe(uint32_t id, uint8_t channel, bool on) {
-    if (channel >= kVoiceCustomChannel && find(id)) put(channels_, pair(id, channel), on);
-}
+void VoiceRelay::clearPose(uint32_t id) { object_->call(RelayOp_UNPLACED, id, 0, nullptr); }
+void VoiceRelay::setServerMuted(uint32_t id, bool muted) { object_->call(RelayOp_SILENCE, id, muted, nullptr); }
+void VoiceRelay::setMuted(uint32_t listener, uint32_t speaker, bool muted) { object_->call(RelayOp_MUTED, listener, int64_t(speaker) << 1 | int64_t(muted), nullptr); }
+void VoiceRelay::setBlocked(uint32_t a, uint32_t b, bool blocked) { object_->call(RelayOp_PARTED, a, int64_t(b) << 1 | int64_t(blocked), nullptr); }
+void VoiceRelay::setWhisperTarget(uint32_t id, uint32_t target) { object_->call(RelayOp_WHISPER, id, target, nullptr); }
+void VoiceRelay::subscribe(uint32_t id, uint8_t channel, bool on) { object_->call(RelayOp_LISTENING, id, int64_t(channel) << 1 | int64_t(on), nullptr); }
 
-std::vector<uint32_t> VoiceRelay::listeners(uint32_t speaker, uint8_t channel) const {
-    RelaySettings rules = settings_;
-    const ThreadMemory memory;
-    return copiedAs<uint32_t>(nemi_fdg_voice_listeners(one(rules), all(members_), all(muted_), all(blocks_), all(channels_), speaker, channel));
+bool VoiceRelay::obey(uint32_t from, std::span<const uint8_t> wish, bool rules) {
+    return object_->call(RelayOp_WISHED, int64_t(wish.size()) << 32 | from, rules, const_cast<uint8_t*>(wish.data())) != 0;
 }
 
 int VoiceRelay::route(uint32_t sender, std::span<const uint8_t> datagram, uint64_t nowMs, const Deliver& deliver) {
-    std::vector<uint32_t> to;
-    {
-        const ThreadMemory memory;
-        const auto packet = datagram.size() > kMost ? std::span<const uint8_t>() : datagram;
-        to = copiedAs<uint32_t>(nemi_fdg_voice_route(one(settings_), all(members_), all(muted_), all(blocks_), all(channels_), one(stats_), sender, items(packet), int64_t(nowMs)));
-    }
-    if (to.empty()) return 0;
-    scratch_.assign(datagram.begin(), datagram.end());
-    for (int i = 0; i < 4; ++i) scratch_[2 + size_t(i)] = uint8_t(sender >> (8 * i));
-    for (const uint32_t id : to) deliver(id, scratch_);
-    return int(to.size());
+    object_->to = &deliver;
+    return int(object_->call(RelayOp_ROUTE, int64_t(std::min(datagram.size(), size_t(1) << 20)) << 32 | sender, int64_t(nowMs), const_cast<uint8_t*>(datagram.data())));
+}
+
+std::vector<uint32_t> VoiceRelay::listeners(uint32_t speaker, uint8_t channel) const {
+    std::vector<uint32_t> ids;
+    const Deliver add = [&](uint32_t id, std::span<const uint8_t>) { ids.push_back(id); };
+    object_->to = &add;
+    object_->call(RelayOp_WHO_HEARS, speaker, channel, nullptr);
+    return ids;
+}
+
+std::vector<uint32_t> VoiceRelay::memberIds() const {
+    std::vector<uint32_t> ids;
+    const Deliver add = [&](uint32_t id, std::span<const uint8_t>) { ids.push_back(id); };
+    object_->to = &add;
+    object_->call(RelayOp_WHO_IS, 0, 0, nullptr);
+    return ids;
 }
 
 } // namespace nemi::voice

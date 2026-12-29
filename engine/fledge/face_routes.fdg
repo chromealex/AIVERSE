@@ -1,0 +1,130 @@
+// Which shape of a mesh each channel of a face moves and how far, and the idle of a bust that has no body (engine/character/vivid/MorphBinding.h,
+// FaceShapeBinding.h, HumanIdleFace.h).
+// GPU-TWIN: exempt (a few numbers for each face)
+use face_idle
+use face_mix
+use math
+use model_draft
+use pose
+use vector
+
+// A channel moves the shape `target` of a node; without nodes that of a library.
+value struct FaceRoute {
+	channel, node, target: int
+	gain: f32
+}
+
+enum RouteFault { None, NoChannel, NoNode, NoTarget, WrongGain, NoMesh, NotInMesh, Twice }
+
+const _FARTHEST = 4.0
+
+fn _part(x: f32) -> bool = x>=0.0&&x<=1.0
+
+fn weights(list: [f32]) -> bool = all(list, x => _part(x))
+
+fn _gain(x: f32) -> bool = x>=0.0&&x<=f32(_FARTHEST)
+
+// What is wrong with the first route that cannot be. `meshes` tells the mesh of each node, `shapes` how many shapes the parts of a mesh have at
+// most.
+fn fault(routes: [FaceRoute], meshes, shapes: [int]) -> RouteFault {
+	let taken: {int: bool} = {}
+	for r in routes {
+		if r.channel<0||r.channel>=face_mix.CHANNELS { return NoChannel }
+		if r.node<0||r.node>=len(meshes) { return NoNode }
+		if r.target<0||r.target>=pose.BENDS { return NoTarget }
+		if !_gain(r.gain) { return WrongGain }
+		let mesh = meshes[r.node]
+		if mesh<0||mesh>=len(shapes) { return NoMesh }
+		if r.target>=shapes[mesh] { return NotInMesh }
+		let place = r.node*pose.BENDS+r.target
+		if has(taken, place) { return Twice }
+		taken[place] = true
+	}
+	return None
+}
+
+fn usable(channel: int, gain: f32) -> RouteFault = channel<0||channel>=face_mix.CHANNELS ? NoChannel : _gain(gain) ? None : WrongGain
+
+// Moves the shapes of a pose, `influence` of the way to what the face shows, or adds that. False and no change when a number is wrong.
+fn bend(routes: [FaceRoute], face, numbers: [f32], influence: f32, adds: bool) -> bool {
+	if !_part(influence) { return false }
+	for r in routes {
+		let shown = face[r.channel]
+		let old = numbers[r.node*pose.ROW+10+r.target]
+		if shown-shown!=0.0||old-old!=0.0 { return false }
+	}
+	for r in routes {
+		let at = r.node*pose.ROW+10+r.target
+		let old = numbers[at]
+		let wish = clamp(face[r.channel]*r.gain, f32(0.0), f32(1.0))
+		numbers[at] = adds ? clamp(old+wish*influence, f32(0.0), f32(1.0)) : old+(wish-old)*influence
+	}
+	return true
+}
+
+// The weights of the shapes of a library for a face; those that no channel moves are 0.
+fn weigh(routes: [FaceRoute], face: [f32], influence: f32, out: [f32]) -> bool {
+	if !_part(influence) { return false }
+	for r in routes {
+		if !_part(face[r.channel]) { return false }
+	}
+	for i in 0..len(out) { out[i] = 0.0 }
+	for r in routes { out[r.target] = clamp(face[r.channel]*r.gain*influence, f32(0.0), f32(1.0)) }
+	return true
+}
+
+// The idle of a bust: 24 s that repeat, ten keys a second
+
+const KEYS = 241
+const _LENGTH: f32 = 24.0
+const _ROUND: f32 = 6.2831855
+
+fn key_time(i: int) -> f32 = _LENGTH*f32(i)/f32(KEYS-1)
+
+// Two slow looks around that rest at their ends, a small nod and a lean, from how the head is at rest. Four numbers a key.
+fn look_around(rest: vec4, seed: u64, out: [f32]) {
+	let a = face_idle.hash(seed, 11)*_ROUND
+	let b = face_idle.hash(seed, 12)*_ROUND
+	let c = face_idle.hash(seed, 13)*_ROUND
+	for i in 0..KEYS {
+		let t = key_time(i)
+		let turn = math.sinf(_ROUND*t/f32(12.0)+a)
+		let held = turn*abs(turn)*f32(0.8)+turn*f32(0.2)
+		let yaw = f32(0.20)*held+f32(0.035)*math.sinf(_ROUND*t/f32(4.8)+b)
+		let pitch = f32(-0.02)+f32(0.045)*math.sinf(_ROUND*t/f32(8.0)+c)
+		let roll = f32(0.03)*math.sinf(_ROUND*t/f32(6.0)+a+b)
+		let turned = vector.quat_mul(vector.quat_mul(rest, pose.around(vec3(0.0, 1.0, 0.0), yaw)), pose.around(vec3(1.0, 0.0, 0.0), pitch))
+		let q = model_draft.unit_turn(vector.quat_mul(turned, pose.around(vec3(0.0, 0.0, 1.0), roll)))
+		out[i*4] = q.x
+		out[i*4+1] = q.y
+		out[i*4+2] = q.z
+		out[i*4+3] = q.w
+	}
+}
+
+// A breath every 4 s: a size that grows most to the front, or a place that rises. Three numbers a key.
+fn breathe(rest: vec3, grows: bool, amount: f32, out: [f32]) {
+	for i in 0..KEYS {
+		let breath = f32(0.5)-f32(0.5)*math.cosf(_ROUND*key_time(i)/f32(4.0))
+		let one: f32 = 1.0
+		out[i*3] = grows ? rest.x*(one+f32(0.6)*amount*breath) : rest.x
+		out[i*3+1] = grows ? rest.y*(one+amount*breath) : rest.y+amount*breath
+		out[i*3+2] = grows ? rest.z*(one+f32(1.4)*amount*breath) : rest.z
+	}
+}
+
+test "routes move shapes" {
+	let r = FaceRoute { channel: 24, node: 0, target: 3, gain: 2.0 }
+	assert fault([r], [0], [4])==RouteFault.None&&fault([r], [0], [3])==RouteFault.NotInMesh&&fault([r, r], [0], [4])==RouteFault.Twice
+	assert fault([r], [-1], [4])==RouteFault.NoMesh&&fault([r], [], [])==RouteFault.NoNode
+	let face: [f32] = array(52, f32(0.0))
+	face[24] = 0.25
+	let numbers: [f32] = array(pose.ROW, f32(0.0))
+	assert bend([r], face, numbers, 0.5, false)&&numbers[13]==0.25
+	assert bend([r], face, numbers, 1.0, true)&&numbers[13]==0.75
+	let out: [f32] = [1.0, 1.0, 1.0, 1.0]
+	assert weigh([r], face, 1.0, out)&&out[0]==0.0&&out[3]==0.5&&!weigh([r], face, 1.5, out)
+	let keys: [f32] = array(KEYS*4, f32(0.0))
+	look_around(vec4(0.0, 0.0, 0.0, 1.0), 3, keys)
+	assert abs(keys[0]-keys[960])<0.001&&keys[3]>0.9
+}

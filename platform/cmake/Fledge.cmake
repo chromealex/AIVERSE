@@ -87,7 +87,17 @@ if(NOT EMSCRIPTEN)
     add_library(nemi_system STATIC EXCLUDE_FROM_ALL ${_dir}/System.cpp)
     target_include_directories(nemi_system PUBLIC ${NEMI_FLEDGE_ROOT})
     target_compile_features(nemi_system PUBLIC cxx_std_20)
-    nemi_fledge_add_c(nemi_system nemi_system_fdg "${_dir}/generated/nemi_system_fdg.c;${_dir}/SocketHost.c;${_dir}/NativeCall.c" -lws2_32)
+    nemi_fledge_add_c(nemi_system nemi_system_fdg "${_dir}/generated/nemi_system_fdg.c;${_dir}/SocketHost.c;${_dir}/NativeCall.c;${_dir}/AppleCalls.c" -lws2_32)
+endif()
+
+# The window, input, small services and web requests of macOS and iOS (engine/platform/apple/fledge). It finds the classes of the frameworks at run
+# time; the program links them.
+if(APPLE)
+    set(_dir ${NEMI_FLEDGE_ROOT}/engine/platform/apple/fledge)
+    add_library(nemi_apple STATIC EXCLUDE_FROM_ALL ${_dir}/apple/api.c)
+    target_include_directories(nemi_apple PUBLIC ${NEMI_FLEDGE_ROOT})
+    nemi_fledge_add_c(nemi_apple nemi_apple_fdg "${_dir}/generated/nemi_apple_fdg.c")
+    target_link_libraries(nemi_apple PUBLIC "-framework Foundation")
 endif()
 
 # An engine that is exported with a game has no tools (tools/nemibuild/fledge/game_sources.fdg).
@@ -145,6 +155,47 @@ function(nemi_fledge_add_direct3d target)
     nemi_fledge_add_c(${target} nemi_d3d_fdg "${_dir}/generated/nemi_d3d_fdg.c;${_dir}/direct3d/windows.c")
 endfunction()
 
+# OpenGL (engine/gfx/gl/fledge): GLES 3, WebGL 2 and desktop OpenGL 3.3, for programs with that backend.
+set(_dir ${NEMI_FLEDGE_ROOT}/engine/gfx/gl/fledge)
+if(EXISTS ${_dir} AND NOT NEMI_PLATFORM STREQUAL "ios")
+    add_library(nemi_gfx_gl STATIC EXCLUDE_FROM_ALL ${_dir}/OpenGLDevice.cpp)
+    target_include_directories(nemi_gfx_gl PUBLIC ${NEMI_FLEDGE_ROOT})
+    target_compile_features(nemi_gfx_gl PUBLIC cxx_std_20)
+    target_link_libraries(nemi_gfx_gl PUBLIC nemi_fledge Threads::Threads)
+    nemi_fledge_add_c(nemi_gfx_gl nemi_gl_fdg ${_dir}/generated/nemi_gl_fdg.c)
+    if(WIN32)
+        target_link_libraries(nemi_gfx_gl PUBLIC opengl32)
+    elseif(ANDROID)
+        target_link_libraries(nemi_gfx_gl PUBLIC EGL GLESv3)
+    elseif(UNIX AND NOT APPLE AND NOT EMSCRIPTEN)
+        target_link_libraries(nemi_gfx_gl PUBLIC EGL GLESv2)
+    endif()
+endif()
+
+# WebGPU of the browser (engine/gfx/webgpu/fledge), without its C++ side, which the runtime and the test page have themselves.
+if(EMSCRIPTEN)
+    set(_dir ${NEMI_FLEDGE_ROOT}/engine/gfx/webgpu/fledge/generated)
+    file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/fledge/webgpu.cpp CONTENT "// a library needs a file of its own\n")
+    add_library(nemi_gfx_webgpu STATIC EXCLUDE_FROM_ALL ${CMAKE_BINARY_DIR}/fledge/webgpu.cpp)
+    nemi_fledge_add_c(nemi_gfx_webgpu nemi_webgpu_fdg ${_dir}/nemi_webgpu_fdg.c)
+    target_link_options(nemi_gfx_webgpu PUBLIC "SHELL:--js-library ${_dir}/nemi_webgpu_fdg.js")
+endif()
+
+# Metal (engine/gfx/metal/fledge), whose C++ side the target gets too. The runtime takes it this way: an object library does not
+# pass on the objects of another one.
+function(nemi_fledge_add_metal target)
+    set(_dir ${NEMI_FLEDGE_ROOT}/engine/gfx/metal/fledge)
+    target_sources(${target} PRIVATE ${_dir}/MetalDevice.mm)
+    set_source_files_properties(${_dir}/MetalDevice.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    target_include_directories(${target} PRIVATE ${NEMI_FLEDGE_ROOT})
+    target_compile_features(${target} PRIVATE cxx_std_20)
+    nemi_fledge_add_c(${target} nemi_metal_fdg "${_dir}/generated/nemi_metal_fdg.c;${_dir}/metal/api.c")
+endfunction()
+# The same as objects: programs without the runtime take $<TARGET_OBJECTS:nemi_metal> as a source and link the frameworks.
+if(APPLE)
+    add_library(nemi_metal OBJECT EXCLUDE_FROM_ALL)
+    nemi_fledge_add_metal(nemi_metal)
+endif()
 # The codecs of Windows (engine/video/windows/fledge), whose C++ side the target has too.
 function(nemi_fledge_add_codecs target)
     set(_dir ${NEMI_FLEDGE_ROOT}/engine/video/windows/fledge)
@@ -156,7 +207,11 @@ set(NEMI_SCRIPTS_DIR ${NEMI_FLEDGE_ROOT}/engine/fledge/scripts/generated CACHE P
     "What tools/fledge/scripts.py made: the view scripts that this build has")
 file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/fledge/scripts.cpp CONTENT "// a library needs a file of its own where the C is a DLL\n")
 add_library(nemi_scripts STATIC EXCLUDE_FROM_ALL ${CMAKE_BINARY_DIR}/fledge/scripts.cpp)
-target_include_directories(nemi_scripts PUBLIC ${NEMI_SCRIPTS_DIR} ${NEMI_FLEDGE_ROOT})
+# Not the folder itself: where names of files have no case, its VERSION would be taken for the header <version> of C++.
+foreach(_file nemi_scripts.h scripts.inc)
+    file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/fledge/scripts/${_file} CONTENT "#include \"${NEMI_SCRIPTS_DIR}/${_file}\"\n")
+endforeach()
+target_include_directories(nemi_scripts PUBLIC ${CMAKE_BINARY_DIR}/fledge/scripts ${NEMI_FLEDGE_ROOT})
 target_link_libraries(nemi_scripts PUBLIC Threads::Threads)
 nemi_fledge_add_c(nemi_scripts nemi_scripts "${NEMI_SCRIPTS_DIR}/nemi_scripts.c;${NEMI_FLEDGE_ROOT}/engine/fledge/scripts/Host.c")
 
@@ -242,6 +297,10 @@ if(NEMI_BUILD_TESTS)
     function(nemi_fledge_test name)
         add_executable(nemi_fledge_${name}_tests tests/fledge/${name}.cpp ${ARGN})
         target_link_libraries(nemi_fledge_${name}_tests PRIVATE nemi_fledge)
+        # The sums are of x86-64. Clang makes one operation of a*b+c on ARM, which rounds otherwise.
+        if(NOT MSVC)
+            target_compile_options(nemi_fledge_${name}_tests PRIVATE -ffp-contract=off)
+        endif()
         add_test(NAME fledge_${name} COMMAND nemi_fledge_${name}_tests)
     endfunction()
     # Each area has its own file of tests, so that work on one does not meet work on another.

@@ -15,6 +15,7 @@ const NEW_GLOBAL = 21
 const DELETE_GLOBAL = 22
 const DELETE_LOCAL = 23
 const NEW_OBJECT = 30
+const IS_A = 32
 const OBJECT_CLASS = 31
 const GET_METHOD = 33
 const OBJECT_METHOD = 36
@@ -218,6 +219,19 @@ fn forget(e, o: long) { if o!=0 { _table(e, DELETE_GLOBAL, o, 0, 0, 0) } }
 fn clear(e: long) { _table(e, CLEAR, 0, 0, 0, 0) }
 
 fn pending(e: long) -> bool { return _table(e, HAS_EXCEPTION, 0, 0, 0, 0)&0xff!=0 }
+
+// Whether something went wrong in Java since the last look: 0 no, 1 yes, 2 yes and it is an error of that class
+fn threw(e: long, name: str) -> int {
+	if !pending(e) { return 0 }
+	let t = _table(e, EXCEPTION, 0, 0, 0, 0)
+	clear(e)
+	let of = class(e, name)
+	let same = of!=0&&_table(e, IS_A, t, of, 0, 0)&0xff!=0
+	clear(e)
+	drop(e, of)
+	drop(e, t)
+	return same ? 2 : 1
+}
 
 // What went wrong in Java since the last look, "" for nothing
 fn trouble(e: long) -> str {

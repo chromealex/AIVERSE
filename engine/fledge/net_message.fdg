@@ -129,7 +129,13 @@ fn _numbers(m: Mail, most: int) {
 	if n*8>len(m.d)-m.at { m.good = false }
 	if !m.good { return }
 	_add(m, n)
-	for _ in 0..n { _add(m, _number(m, 8)) }
+	let d = m.d
+	let row = m.row
+	let at = m.at
+	let first = m.n
+	for i in 0..int(n) { row[first+i] = long(encoding.get_le(d, at+i*8, 8)) }
+	m.at = at+int(n)*8
+	m.n = first+int(n)
 }
 
 fn _command(m: Mail, live: bool) {
@@ -300,7 +306,13 @@ fn _put_player_text(l: Letter) {
 fn _put_numbers(l: Letter) {
 	let n = _next(l)
 	_put(l, n, 4)
-	for _ in 0..n { _put(l, _next(l), 8) }
+	let row = l.row
+	let out = l.out
+	let from = l.at
+	let at = l.size
+	for i in 0..int(n) { encoding.put_le(out, at+i*8, u64(row[from+i]), 8) }
+	l.at = from+int(n)
+	l.size = at+int(n)*8
 }
 
 fn _put_command(l: Letter) {

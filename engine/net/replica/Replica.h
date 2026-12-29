@@ -98,7 +98,7 @@ struct ServerOptions {
     int bytesPerSecond = 48000;     // per client budget for latest snapshots (reliable traffic not counted)
     float defaultRadius = 64;       // world units
     float cellSize = 32;            // interest grid
-    int maxSnapshotBytes = 16000;   // hard cap of one snapshot (LatestChannel limit is 128 KiB)
+    int maxSnapshotBytes = 16000;   // hard cap of one snapshot (the limit of a Channel is 128 KiB)
     int history = 32;               // snapshots kept per client for delta baselines
     int maxInputsPerTick = 4;       // input frames accepted per client per tick (the rest wait, then are dropped)
     int inputGapTicks = 3;          // a missing input frame is skipped after this many ticks of waiting

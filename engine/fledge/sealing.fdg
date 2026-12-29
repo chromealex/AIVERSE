@@ -1,6 +1,8 @@
 // XChaCha20-Poly1305: hides bytes with a key of 32 bytes and a number of 24 bytes that is used once, and adds a mark of 16
 // bytes that shows any change. What is done never depends on the secret bytes, so its time tells nothing about them.
 
+use encoding
+
 const MARK = 16
 
 // Four words, as one row of the state of ChaCha20.
@@ -79,15 +81,20 @@ fn _put_word(out: [u8], at, x: int) {
 	out[at+3] = x>>24&255
 }
 
+// Two words as one number of 8 bytes.
+fn _joined(low, high: int) -> u64 = u64(low)&0xffffffff|u64(high)<<32
+
 fn _put_row(out: [u8], at: int, x: _Row) {
-	_put_word(out, at, x.a)
-	_put_word(out, at+4, x.b)
-	_put_word(out, at+8, x.c)
-	_put_word(out, at+12, x.d)
+	encoding.put_le(out, at, _joined(x.a, x.b), 8)
+	encoding.put_le(out, at+8, _joined(x.c, x.d), 8)
 }
 
-fn _with(x: _Row, data: [u8], at: int) -> _Row = _Row {
-	a: x.a^_word(data, at), b: x.b^_word(data, at+4), c: x.c^_word(data, at+8), d: x.d^_word(data, at+12)
+// The row over 16 bytes of the data.
+fn _put_with(out: [u8], x: _Row, data: [u8], at: int) {
+	let low = encoding.get_le(data, at, 8)^_joined(x.a, x.b)
+	let high = encoding.get_le(data, at+8, 8)^_joined(x.c, x.d)
+	encoding.put_le(out, at, low, 8)
+	encoding.put_le(out, at+8, high, 8)
 }
 
 fn _counted(s: _State, block: int) -> _State = _State {
@@ -208,10 +215,10 @@ fn _change(s: _State, out, data: [u8], size: int) {
 	}
 	while size-at>=64 {
 		let r = _block(_counted(s, block))
-		_put_row(out, at, _with(r.top, data, at))
-		_put_row(out, at+16, _with(r.first, data, at+16))
-		_put_row(out, at+32, _with(r.second, data, at+32))
-		_put_row(out, at+48, _with(r.count, data, at+48))
+		_put_with(out, r.top, data, at)
+		_put_with(out, r.first, data, at+16)
+		_put_with(out, r.second, data, at+32)
+		_put_with(out, r.count, data, at+48)
 		at += 64
 		block += 1
 	}
@@ -236,12 +243,7 @@ struct _Check {
 	low, high: u64 // added at the end
 }
 
-fn _long_word(data: [u8], at: int) -> u64 {
-	let low = u64(_word(data, at))&0xffffffff
-	return low|u64(_word(data, at+4))<<32
-}
-
-fn _joined(low, high: int) -> u64 = u64(low)&0xffffffff|u64(high)<<32
+fn _long_word(data: [u8], at: int) -> u64 = encoding.get_le(data, at, 8)
 
 fn _check(s: _State) -> _Check {
 	let k = _block(_counted(s, 0))
@@ -312,10 +314,8 @@ fn _mark(k: _Check) -> [u8] {
 	let low = u128(below)+k.low
 	let high = (b>>20|c<<24)+k.high+u64(low>>64)
 	let out: [u8] = array(MARK, 0)
-	for i in 0..8 {
-		out[i] = int(u64(low)>>i*8&255)
-		out[i+8] = int(high>>i*8&255)
-	}
+	encoding.put_le(out, 0, u64(low&0xffffffffffffffff), 8)
+	encoding.put_le(out, 8, high, 8)
 	k.r0 = 0
 	k.r1 = 0
 	k.r2 = 0

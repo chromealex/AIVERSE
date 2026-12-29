@@ -1,0 +1,763 @@
+// Passes, the state of the pipeline, uniforms and draws. This runs thousands of times in a frame: what has not changed is not sent.
+use gl
+use opengl/buffers
+use opengl/compute
+use opengl/shaders
+use opengl/state as s
+use opengl/textures
+
+// ---- passes
+
+fn _srgb(d: s.Device, on: bool) {
+	if !d.desktop||d.srgb==on { return } // GLES always encodes
+	if on {
+		gl.enable(gl.FRAMEBUFFER_SRGB)
+	} else {
+		gl.disable(gl.FRAMEBUFFER_SRGB)
+	}
+	d.srgb = on
+}
+
+fn _open(d: s.Device, w, h: int, hdr, strict: bool) {
+	let p = d.pass
+	p.open = true
+	p.w = w
+	p.h = h
+	p.hdr = hdr
+	p.strict = strict
+	d.pipeline = 0
+	s.show(d, s.SEEN_IN_PASS, 1)
+	gl.bind_vertex_array(d.vertex_array)
+	gl.disable(gl.SCISSOR_TEST)
+	s.forget(d) // clearing changes the masks, a framebuffer may bind textures
+	gl.viewport(0, 0, w, h)
+	gl.color_mask(true, true, true, true)
+}
+
+// Row: colour, depth, clear colour, clear depth, the colour, the depth, programs must be linked.
+fn begin(d: s.Device, row: ptr) {
+	let color = s.int_at(row, 0)
+	let depth = s.int_at(row, 1)
+	let p = d.pass
+	p.colors = -1
+	p.samples = 0
+	s.no_resolves(p)
+	var w = d.w
+	var h = d.h
+	let has_color = s.texture(d, color)
+	if color!=0||depth!=0 {
+		gl.bind_framebuffer(gl.FRAMEBUFFER, textures.framebuffer(d, color, depth).id)
+		let size = color!=0 ? color : depth
+		if s.texture(d, size) {
+			w = d.textures[size-1].w
+			h = d.textures[size-1].h
+		}
+	} else {
+		gl.bind_framebuffer(gl.FRAMEBUFFER, 0)
+	}
+	_open(d, w, h, has_color&&d.textures[color-1].format==s.RGBA16F, s.flag_at(row, 9))
+	if has_color&&d.textures[color-1].format==s.RGBA8_SRGB { _srgb(d, true) }
+	var mask = 0
+	if s.flag_at(row, 2) {
+		gl.clear_color(s.float_at(row, 4), s.float_at(row, 5), s.float_at(row, 6), s.float_at(row, 7))
+		mask |= gl.COLOR_BUFFER_BIT
+	}
+	if s.flag_at(row, 3) {
+		gl.depth_mask(true)
+		if d.system==s.WINDOWS {
+			gl.clear_depth(f64(s.float_at(row, 8))) // the form with f32 came with OpenGL 4.1
+		} else {
+			gl.clear_depthf(s.float_at(row, 8))
+		}
+		mask |= gl.DEPTH_BUFFER_BIT
+	}
+	if mask!=0 { gl.clear(mask) }
+}
+
+// Attachment i of the row of BEGIN_TARGETS, 11 values from 3+11*i: texture, level, layer, clear, colour, target of the resolve, its level
+// and layer.
+struct Attachment {
+	texture: int
+	level: int
+	layer: int
+	clear: bool
+	resolve: int
+	resolve_level: int
+	resolve_layer: int
+}
+
+const ATTACHMENT = 11
+const FIRST = 3
+
+fn _attachment(row: ptr, i: int) -> Attachment {
+	let at = FIRST+ATTACHMENT*i
+	return Attachment {
+		texture: s.int_at(row, at), level: s.int_at(row, at+1), layer: s.int_at(row, at+2), clear: s.flag_at(row, at+3),
+		resolve: s.int_at(row, at+8), resolve_level: s.int_at(row, at+9), resolve_layer: s.int_at(row, at+10)
+	}
+}
+
+fn _attachable(d: s.Device, a: Attachment, depth: bool) -> bool {
+	if !s.texture(d, a.texture) { return false }
+	let t = d.textures[a.texture-1]
+	if !t.attachable||t.compressed||a.level<0||a.level>=t.levels||a.layer<0||t.renderbuffer&&(a.level!=0||a.layer!=0) { return false }
+	let right = depth ? t.format==s.DEPTH : t.format==s.RGBA8||t.format==s.RGBA8_SRGB||t.format==s.RGBA16F
+	let slices = t.dimension==s.D3 ? max(1, t.depth>>a.level) : t.dimension==s.CUBE ? 6 : t.layers
+	return right&&a.layer<slices
+}
+
+fn _resolves(d: s.Device, a: Attachment, w, h: int) -> bool {
+	let t = d.textures[a.texture-1]
+	if !s.texture(d, a.resolve)||!t.renderbuffer||t.samples<=1 { return false }
+	let to = d.textures[a.resolve-1]
+	return !to.renderbuffer&&to.samples==1&&to.attachable&&!to.compressed&&to.format==t.format&&to.dimension==s.D2&&a.resolve_layer==0&&
+		a.resolve_level>=0&&a.resolve_level<to.levels&&max(1, to.w>>a.resolve_level)==w&&max(1, to.h>>a.resolve_level)==h
+}
+
+// Checks all attachments and writes what the pass is into d.pass. "" or what is wrong.
+fn _targets(d: s.Device, list: [Attachment], colors: int, has_depth: bool) -> str {
+	let p = d.pass
+	p.w = 0
+	p.samples = 0
+	s.no_resolves(p)
+	for i in 0..colors {
+		let a = list[i]
+		let ok = _attachable(d, a, false)
+		let w = ok ? max(1, d.textures[a.texture-1].w>>a.level) : 0
+		let h = ok ? max(1, d.textures[a.texture-1].h>>a.level) : 0
+		if !ok||p.w!=0&&(p.w!=w||p.h!=h) { return "GL: color mip/layer unsupported or attachment sizes differ" }
+		let t = d.textures[a.texture-1]
+		if p.samples!=0&&p.samples!=t.samples { return "GL: MRT attachments have mismatched sample counts" }
+		p.samples = t.samples
+		p.w = w
+		p.h = h
+		p.formats[i] = t.format
+		if a.resolve!=0 {
+			if !_resolves(d, a, w, h) { return "GL: resolve requires multisampled source and matching single-sample destination" }
+			for r in p.resolves {
+				if r.to==a.resolve { return "GL: resolve destination cannot alias another output" }
+			}
+		}
+		push(p.resolves, s.Resolve { to: a.resolve, mip: a.resolve_level })
+	}
+	if !has_depth { return p.w==0 ? "GL: a pass without attachments" : "" }
+	let a = list[s.COLORS]
+	if !_attachable(d, a, true) { return "GL: depth mip/layer unsupported or extent mismatch" }
+	let t = d.textures[a.texture-1]
+	let w = max(1, t.w>>a.level)
+	let h = max(1, t.h>>a.level)
+	if p.w!=0&&(p.w!=w||p.h!=h) { return "GL: depth mip/layer unsupported or extent mismatch" }
+	if p.samples!=0&&p.samples!=t.samples { return "GL: depth and MRT sample counts differ" }
+	p.samples = t.samples
+	p.w = w
+	p.h = h
+	return ""
+}
+
+fn _plain(d: s.Device, a: Attachment) -> bool {
+	if a.texture==0 { return true }
+	let t = d.textures[a.texture-1]
+	return !t.renderbuffer&&t.dimension==s.D2&&a.level==0&&a.layer==0
+}
+
+fn _mix(h: long, t: s.Texture, slot, level: int) -> long {
+	var k = h
+	for v in [slot, t.format, t.w, t.h, t.levels, level, t.samples, t.target, t.renderbuffer ? 1 : 0] { k = (k^v)*1099511628211 }
+	return k
+}
+
+// Asking whether a framebuffer is complete makes the browser wait, so there a kind of attachments is asked once.
+fn _complete(d: s.Device, list: [Attachment], colors: int, has_depth: bool) -> bool {
+	if d.ask { return gl.check_framebuffer_status(gl.FRAMEBUFFER)==gl.FRAMEBUFFER_COMPLETE&&gl.get_error()==gl.NO_ERROR }
+	var kind: long = -3750763034362895579
+	for i in 0..colors { kind = _mix(kind, d.textures[list[i].texture-1], i, list[i].level) }
+	if has_depth { kind = _mix(kind, d.textures[list[s.COLORS].texture-1], s.COLORS, list[s.COLORS].level) }
+	if has(d.kinds, kind) { return true }
+	if gl.check_framebuffer_status(gl.FRAMEBUFFER)!=gl.FRAMEBUFFER_COMPLETE { return false }
+	d.kinds[kind] = true
+	return true
+}
+
+fn _bind_new(d: s.Device, list: [Attachment], colors: int, has_depth: bool) -> bool {
+	let before = s.query(d, gl.FRAMEBUFFER_BINDING)
+	let id = gl.create_framebuffer()
+	if id==0 { return s.refuse(d, "GL: framebuffer creation failed") }
+	gl.bind_framebuffer(gl.FRAMEBUFFER, id)
+	let shown = array(max(1, colors), gl.NONE)
+	for i in 0..colors {
+		shown[i] = gl.COLOR_ATTACHMENT0+i
+		textures.attach(d.textures[list[i].texture-1], shown[i], list[i].level, list[i].layer)
+	}
+	if has_depth {
+		let a = list[s.COLORS]
+		textures.attach(d.textures[a.texture-1], gl.DEPTH_ATTACHMENT, a.level, a.layer)
+	}
+	gl.draw_buffers(len(shown), shown)
+	gl.read_buffer(shown[0])
+	if !_complete(d, list, colors, has_depth) {
+		gl.bind_framebuffer(gl.FRAMEBUFFER, before)
+		gl.delete_framebuffer(id)
+		return s.refuse(d, "GL: selected MRT mip/layer framebuffer incomplete")
+	}
+	d.pass.framebuffer = id
+	return true
+}
+
+fn _limit(d: s.Device) -> int {
+	if d.max_colors==0 { d.max_colors = min(s.query(d, gl.MAX_COLOR_ATTACHMENTS), s.query(d, gl.MAX_DRAW_BUFFERS)) }
+	return d.max_colors
+}
+
+// Row: colours, the depth to clear to, programs must be linked, then the attachments: four colours and the depth. C++ has checked the
+// description.
+fn begin_targets(d: s.Device, row: ptr) -> bool {
+	let p = d.pass
+	if p.open { return s.refuse(d, "GL: invalid or nested render target pass") }
+	let colors = s.int_at(row, 0)
+	if colors>_limit(d) { return s.refuse(d, "GL: MRT attachment count exceeds device limits") }
+	let list: [Attachment] = []
+	for i in 0..s.COLORS+1 { push(list, _attachment(row, i)) }
+	let depth = list[s.COLORS]
+	let has_depth = depth.texture!=0
+	let wrong = _targets(d, list, colors, has_depth)
+	if wrong!="" { return s.refuse(d, wrong) }
+	// The first level of at most one colour and one depth texture: that framebuffer is kept.
+	let color = colors==1 ? list[0].texture : 0
+	if colors<=1&&p.samples==1&&(colors==0||_plain(d, list[0])&&list[0].resolve==0)&&_plain(d, depth) {
+		let f = textures.framebuffer(d, color, depth.texture)
+		if !f.complete {
+			gl.bind_framebuffer(gl.FRAMEBUFFER, 0)
+			return s.refuse(d, "GL: framebuffer incomplete")
+		}
+		gl.bind_framebuffer(gl.FRAMEBUFFER, f.id)
+	} else if !_bind_new(d, list, colors, has_depth) {
+		return false
+	}
+	p.colors = colors
+	var hdr = colors>0
+	var srgb = false
+	for i in 0..colors {
+		if p.formats[i]!=s.RGBA16F { hdr = false }
+		if p.formats[i]==s.RGBA8_SRGB { srgb = true }
+	}
+	_open(d, p.w, p.h, hdr, s.flag_at(row, 2))
+	if srgb { _srgb(d, true) }
+	// One by one: glClear would give all of them the same colour.
+	for i in 0..colors {
+		let at = FIRST+ATTACHMENT*i+4
+		if list[i].clear {
+			gl.clear_bufferfv(gl.COLOR, i, [s.float_at(row, at), s.float_at(row, at+1), s.float_at(row, at+2), s.float_at(row, at+3)])
+		}
+	}
+	if has_depth&&depth.clear {
+		gl.depth_mask(true)
+		gl.clear_bufferfv(gl.DEPTH, 0, [s.float_at(row, 1)])
+	}
+	return true
+}
+
+fn _resolve(d: s.Device, i: int) {
+	let p = d.pass
+	let r = p.resolves[i]
+	if r.to==0 { return }
+	if !s.texture(d, r.to)||d.textures[r.to-1].renderbuffer {
+		d.host.fault("GL: resolve destination was destroyed before endPass")
+		return
+	}
+	let id = gl.create_framebuffer()
+	if id==0 {
+		d.host.fault("GL: resolve framebuffer allocation failed")
+		return
+	}
+	gl.bind_framebuffer(gl.DRAW_FRAMEBUFFER, id)
+	gl.framebuffer_texture_2d(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, d.textures[r.to-1].id, r.mip)
+	d.out[0] = gl.COLOR_ATTACHMENT0
+	gl.draw_buffers(1, d.out)
+	if gl.check_framebuffer_status(gl.DRAW_FRAMEBUFFER)==gl.FRAMEBUFFER_COMPLETE {
+		gl.bind_framebuffer(gl.READ_FRAMEBUFFER, p.framebuffer)
+		gl.read_buffer(gl.COLOR_ATTACHMENT0+i)
+		gl.blit_framebuffer(0, 0, p.w, p.h, 0, 0, p.w, p.h, gl.COLOR_BUFFER_BIT, gl.NEAREST)
+		if gl.get_error()!=gl.NO_ERROR { d.host.fault("GL: multisample resolve blit failed") }
+	} else {
+		d.host.fault("GL: resolve destination framebuffer incomplete")
+	}
+	gl.bind_framebuffer(gl.DRAW_FRAMEBUFFER, 0)
+	gl.delete_framebuffer(id)
+}
+
+fn end(d: s.Device) {
+	let p = d.pass
+	if p.framebuffer!=0&&p.samples>1 {
+		for i in 0..len(p.resolves) { _resolve(d, i) }
+	}
+	gl.bind_framebuffer(gl.FRAMEBUFFER, 0)
+	if p.framebuffer!=0 { gl.delete_framebuffer(p.framebuffer) }
+	p.framebuffer = 0
+	s.no_resolves(p)
+	p.open = false
+	p.strict = false
+	p.samples = 0
+	p.colors = -1
+	p.w = d.w
+	p.h = d.h
+	s.show(d, s.SEEN_IN_PASS, 0)
+	gl.disable(gl.POLYGON_OFFSET_FILL)
+	d.known.raster = false
+	_srgb(d, false)
+}
+
+// ---- the pipeline
+
+fn _wrong(d: s.Device, p: s.Pipeline) -> str {
+	let pass = d.pass
+	if p.samples!=pass.samples { return "GL: pipeline and MRT sample counts differ" }
+	if (p.depth_only ? 0 : p.colors)!=pass.colors { return "GL: pipeline color output count differs from active MRT pass" }
+	for i in 0..pass.colors {
+		if p.formats[i]!=pass.formats[i] { return "GL: pipeline color format differs from MRT attachment slot" }
+	}
+	return ""
+}
+
+fn _switch(what: int, on: bool) {
+	if on {
+		gl.enable(what)
+	} else {
+		gl.disable(what)
+	}
+}
+
+// BlendMode of Gfx.h
+fn _blend(mode: int) {
+	_switch(gl.BLEND, mode!=0)
+	if mode==0 { return }
+	if mode==5 {
+		gl.blend_equation_separate(gl.FUNC_REVERSE_SUBTRACT, gl.FUNC_ADD)
+	} else {
+		gl.blend_equation(gl.FUNC_ADD)
+	}
+	match mode {
+		1 => gl.blend_func_separate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+		2 => gl.blend_func_separate(gl.SRC_ALPHA, gl.ONE, gl.ONE, gl.ONE)
+		3 => gl.blend_func_separate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+		4 => gl.blend_func_separate(gl.DST_COLOR, gl.ZERO, gl.ZERO, gl.ONE)
+		5 => gl.blend_func_separate(gl.SRC_ALPHA, gl.ONE, gl.ZERO, gl.ONE)
+		6 => gl.blend_func_separate(gl.ONE, gl.ONE_MINUS_SRC_COLOR, gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+		_ => gl.blend_func_separate(gl.ONE, gl.ONE, gl.ONE, gl.ONE)
+	}
+}
+
+fn _raster(d: s.Device, p: s.Pipeline) {
+	let k = d.known
+	let all = !k.raster
+	if !all&&k.look==p.look { return }
+	k.look = p.look
+	if all||k.cull!=p.cull {
+		_switch(gl.CULL_FACE, p.cull!=0)
+		if p.cull!=0 {
+			gl.cull_face(p.cull==1 ? gl.BACK : gl.FRONT)
+			gl.front_face(gl.CCW)
+		}
+		k.cull = p.cull
+	}
+	let compare = !p.depth_test ? 0 : p.always ? 2 : 1
+	if all||k.depth_test!=compare {
+		_switch(gl.DEPTH_TEST, compare!=0)
+		if compare!=0 { gl.depth_func(compare==2 ? gl.ALWAYS : gl.LEQUAL) }
+		k.depth_test = compare
+	}
+	let write = p.depth_write ? 1 : 0
+	if all||k.depth_write!=write {
+		gl.depth_mask(p.depth_write)
+		k.depth_write = write
+	}
+	let color = p.color_write ? 1 : 0
+	if all||k.color_write!=color {
+		gl.color_mask(p.color_write, p.color_write, p.color_write, p.color_write)
+		k.color_write = color
+	}
+	let offset = p.bias!=0.0||p.slope!=0.0 ? 1 : 0
+	if all||k.offset!=offset||offset!=0&&(k.slope!=p.slope||k.bias!=p.bias) {
+		_switch(gl.POLYGON_OFFSET_FILL, offset!=0)
+		if offset!=0 { gl.polygon_offset(p.slope, p.bias) }
+		k.offset = offset
+		k.slope = p.slope
+		k.bias = p.bias
+	}
+	if all||k.blend!=p.blend {
+		_blend(p.blend)
+		k.blend = p.blend
+	}
+	k.raster = true
+}
+
+// Whether there is something to draw with now.
+fn set_pipeline(d: s.Device, id: int) -> bool {
+	if d.pipeline!=0&&d.asked==id&&d.known.raster&&d.known.program==d.asked_program { return true }
+	d.pipeline = 0
+	if !s.pipeline(d, id) { return false }
+	let use_id = d.pass.hdr&&shaders.wants_linear(d.pipelines[id-1]) ? shaders.linear(d, id) : id
+	if use_id==0 { return false }
+	let p = d.pipelines[use_id-1]
+	if d.pass.colors>=0 {
+		let wrong = _wrong(d, p)
+		if wrong!="" { return s.refuse(d, wrong) }
+	}
+	let known = d.known.raster
+	let program = shaders.program(d, p.shader)
+	if program==0 { return false }
+	if !known||d.known.program!=program {
+		gl.use_program(program)
+		d.known.program = program
+	}
+	_raster(d, p)
+	d.pipeline = use_id
+	d.asked = id
+	d.asked_program = program
+	return true
+}
+
+// ---- uniforms
+
+fn _aligned(d: s.Device, at: long) -> long { return (at+d.align-1)/d.align*d.align }
+
+fn orphan_ring(d: s.Device) {
+	gl.bind_buffer(gl.UNIFORM_BUFFER, d.ring)
+	gl.buffer_data(gl.UNIFORM_BUFFER, s.UNIFORM_RING, gl.null(), gl.STREAM_DRAW)
+	d.ring_at = 0
+}
+
+fn _to_ring(d: s.Device, slot: int, data: ptr, size: long) {
+	let at = _aligned(d, d.ring_at)
+	gl.bind_buffer(gl.UNIFORM_BUFFER, d.ring)
+	// No draw has used this part since the ring was given up, so nothing needs to wait for it.
+	let how = gl.MAP_WRITE_BIT|gl.MAP_INVALIDATE_RANGE_BIT|gl.MAP_UNSYNCHRONIZED_BIT
+	let to = d.ring_mapped ? gl.map_buffer_range(gl.UNIFORM_BUFFER, at, size, how) : gl.null()
+	var sent = false
+	if !gl.is_null(to) {
+		gl.copy_mem(to, data, size)
+		sent = gl.unmap_buffer(gl.UNIFORM_BUFFER)
+	}
+	if !sent { gl.buffer_sub_data(gl.UNIFORM_BUFFER, at, size, data) }
+	gl.bind_buffer_range(gl.UNIFORM_BUFFER, slot, d.ring, at, size)
+	d.ring_at = at+size
+}
+
+// A small buffer for each call, from the pool of this frame. Writing into one big ring that draws of the frame still read makes Adreno
+// copy all of it each time.
+fn _to_pool(d: s.Device, slot: int, data: ptr, size: long) {
+	let pool = d.pools[d.pool]
+	if pool.next==len(pool.buffers) {
+		push(pool.buffers, gl.create_buffer())
+		push(pool.sizes, 0)
+	}
+	let id = pool.buffers[pool.next]
+	gl.bind_buffer(gl.UNIFORM_BUFFER, id)
+	if pool.sizes[pool.next]<size {
+		pool.sizes[pool.next] = max(size, 256)
+		gl.buffer_data(gl.UNIFORM_BUFFER, pool.sizes[pool.next], gl.null(), gl.DYNAMIC_DRAW)
+	}
+	pool.next += 1
+	gl.buffer_sub_data(gl.UNIFORM_BUFFER, 0, size, data)
+	gl.bind_buffer_range(gl.UNIFORM_BUFFER, slot, id, 0, size)
+}
+
+fn _remember(d: s.Device, slot: int, data: ptr, size: long) {
+	if d.uniform_rooms[slot]<size {
+		gl.free_mem(d.uniforms[slot])
+		d.uniform_rooms[slot] = size*2
+		d.uniforms[slot] = gl.alloc(size*2)
+	}
+	gl.copy_mem(d.uniforms[slot], data, size)
+	d.uniform_sizes[slot] = size
+}
+
+fn set_uniforms(d: s.Device, slot: int, data: ptr, size: long) {
+	if slot<0||slot>=s.UNIFORM_SLOTS||size<=0 { return }
+	if d.uniform_sizes[slot]==size&&gl.same_mem(d.uniforms[slot], data, size) { return } // the same block for every draw of a pass
+	if len(d.slots)>0 {
+		// WebGL and macOS may copy a busy buffer, even for another part of it, so each slot gives up a small one.
+		gl.bind_buffer(gl.UNIFORM_BUFFER, d.slots[slot])
+		gl.buffer_data(gl.UNIFORM_BUFFER, size, data, gl.STREAM_DRAW)
+		gl.bind_buffer_range(gl.UNIFORM_BUFFER, slot, d.slots[slot], 0, size)
+	} else if d.pooled {
+		_to_pool(d, slot, data, size)
+	} else {
+		if _aligned(d, d.ring_at)+size>s.UNIFORM_RING {
+			orphan_ring(d)
+			// The other slots still point into the memory that was given up.
+			for i in 0..s.UNIFORM_SLOTS {
+				if i!=slot&&d.uniform_sizes[i]>0 { _to_ring(d, i, d.uniforms[i], d.uniform_sizes[i]) }
+			}
+		}
+		_to_ring(d, slot, data, size)
+	}
+	_remember(d, slot, data, size)
+}
+
+// ---- draws
+
+fn _layout(d: s.Device, p: s.Pipeline, base_vertex: long) {
+	if !s.buffer(d, d.vertices) { return }
+	let b = d.buffers[d.vertices-1]
+	let k = d.known
+	let base = d.vertex_at+base_vertex*p.stride
+	if !d.dirty&&k.layout&&k.kind==p.layout&&k.buffer==b.id&&k.base==base { return }
+	gl.bind_buffer(gl.ARRAY_BUFFER, b.id)
+	var wanted: long = 0
+	for i in 0..p.count { wanted |= long(1)<<p.attributes[i].place }
+	let enabled: long = k.layout ? k.enabled : 255
+	for i in 0..32 {
+		if enabled>>i&1!=0&&wanted>>i&1==0 { gl.disable_vertex_attrib_array(i) }
+	}
+	let planes = !gl.is_null(b.planes)
+	for i in 0..p.count {
+		let a = p.attributes[i]
+		if !k.layout||k.enabled>>a.place&1==0 { gl.enable_vertex_attrib_array(a.place) }
+		let n = a.format==0 ? 2 : a.format==1 ? 3 : 4 // VertexFormat
+		let bytes = a.format>=3
+		let width = n*(bytes ? 1 : 4)
+		let at = planes ? buffers.plane_at(b.planes, b.size, base, a.offset, width) : base+a.offset
+		gl.vertex_attrib_pointer(a.place, n, bytes ? gl.UNSIGNED_BYTE : gl.FLOAT, a.format==3, planes ? width : int(p.stride), at)
+	}
+	k.layout = true
+	k.enabled = wanted
+	k.buffer = b.id
+	k.base = base
+	k.kind = p.layout
+	d.dirty = false
+}
+
+fn _draw(d: s.Device, first, count: int) {
+	if !s.pipeline(d, d.pipeline) { return }
+	let p = d.pipelines[d.pipeline-1]
+	_layout(d, p, 0)
+	gl.draw_arrays(p.lines ? gl.LINES : gl.TRIANGLES, first, count)
+}
+
+fn draw_indexed(d: s.Device, count: int, first: long, base_vertex, instances: int) {
+	if !s.pipeline(d, d.pipeline)||!s.buffer(d, d.indices) { return }
+	let indices = d.buffers[d.indices-1].id
+	if !d.known.element||d.known.element_buffer!=indices { s.bind_element(d, indices) }
+	let p = d.pipelines[d.pipeline-1]
+	let mode = p.lines ? gl.LINES : gl.TRIANGLES
+	let wide = p.index==2
+	let kind = wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT
+	let at = d.index_at+first*(wide ? 4 : 2)
+	if base_vertex!=0&&d.has.base_vertex {
+		_layout(d, p, 0) // stays for all meshes of one buffer
+		if instances>1 {
+			gl.draw_elements_instanced_base_vertex(mode, count, kind, at, instances, base_vertex)
+		} else {
+			gl.draw_elements_base_vertex(mode, count, kind, at, base_vertex)
+		}
+		return
+	}
+	_layout(d, p, base_vertex) // GLES 3.0 and WebGL 2 have no base vertex: the layout moves
+	if instances>1 {
+		gl.draw_elements_instanced(mode, count, kind, at, instances)
+	} else {
+		gl.draw_elements(mode, count, kind, at)
+	}
+}
+
+fn draw_checked(d: s.Device, count: int, first: long, base_vertex, instances: int) -> bool {
+	if count<=0||instances<=0||!d.pass.open||!d.healthy||!s.pipeline(d, d.pipeline)||!s.buffer(d, d.indices)||!s.buffer(d, d.vertices) {
+		return false
+	}
+	let index = d.pipelines[d.pipeline-1].index
+	let size = d.buffers[d.indices-1].size
+	if index==0||d.index_at>size||(first+count)*(index==2 ? 4 : 2)>size-d.index_at { return false }
+	draw_indexed(d, count, first, base_vertex, instances)
+	return true
+}
+
+// ---- lists of what C++ wants to set and draw
+
+// The first value of a command is its kind | x<<32, two more follow. A call from C++ costs about as much as a small operation, so many
+// commands come with one: before any other operation, and when the list is full.
+const PIPELINE = 0 // x: pipeline
+const TEXTURE = 1 // slot, texture
+const UNIFORMS = 2 // slot, data, bytes
+const VERTICES = 3 // buffer, start
+const INDICES = 4
+const DRAW = 5 // count, first
+const DRAW_INDEXED = 6 // count, first | instances<<32, base vertex
+const VIEWPORT = 8 // 0, x | y<<32, w | h<<32
+const SCISSOR = 9
+
+fn _low(v: long) -> int { return int(v<<32>>32) }
+
+fn _high(v: long) -> int { return int(v>>32) }
+
+fn play(d: s.Device, list: ptr, count: int) {
+	for i in 0..count {
+		let head = s.at(list, 3*i)
+		let x = _high(head)
+		let a = s.at(list, 3*i+1)
+		match int(head&15) {
+			PIPELINE => set_pipeline(d, x)
+			TEXTURE => textures.bind(d, x, int(a))
+			UNIFORMS => set_uniforms(d, x, gl.ptr_at(list, 3*i+1), s.at(list, 3*i+2))
+			VERTICES => _vertices(d, x, a)
+			INDICES => _indices(d, x, a)
+			DRAW => _draw(d, int(a), x)
+			DRAW_INDEXED => draw_indexed(d, x, a&4294967295, s.int_at(list, 3*i+2), _high(a))
+			VIEWPORT => _viewport(d, a, s.at(list, 3*i+2))
+			_ => _scissor(d, a, s.at(list, 3*i+2))
+		}
+	}
+}
+
+fn _vertices(d: s.Device, id: int, at: long) {
+	d.vertices = id
+	d.vertex_at = at
+}
+
+fn _indices(d: s.Device, id: int, at: long) {
+	d.indices = id
+	d.index_at = at
+}
+
+fn _viewport(d: s.Device, at, size: long) { gl.viewport(_low(at), d.pass.h-(_high(at)+_high(size)), _low(size), _high(size)) }
+
+fn _scissor(d: s.Device, at, size: long) {
+	if _low(size)<=0||_high(size)<=0 {
+		gl.disable(gl.SCISSOR_TEST)
+		return
+	}
+	gl.enable(gl.SCISSOR_TEST)
+	gl.scissor(_low(at), d.pass.h-(_high(at)+_high(size)), _low(size), _high(size))
+}
+
+// ---- copies
+
+fn _still(d: s.Device, c: compute.Compute) -> bool { return d.healthy&&d.in_frame&&!d.pass.open&&c.active==0 }
+
+fn _ends(read, draw: int) {
+	gl.bind_framebuffer(gl.READ_FRAMEBUFFER, read)
+	gl.bind_framebuffer(gl.DRAW_FRAMEBUFFER, draw)
+	gl.disable(gl.SCISSOR_TEST)
+}
+
+fn _after(d: s.Device) {
+	gl.bind_framebuffer(gl.FRAMEBUFFER, 0)
+	s.forget(d)
+}
+
+fn _flat(t: s.Texture) -> bool { return t.attachable&&!t.renderbuffer&&t.dimension==s.D2&&t.samples==1 }
+
+// Linear colours are copied only as they are, between two targets.
+fn _exact(d: s.Device, c: compute.Compute, from, to: int) -> bool {
+	if !_still(d, c)||!d.has.hdr||!s.texture(d, from)||from==to { return false }
+	let a = d.textures[from-1]
+	let b = d.textures[to-1]
+	if a.format!=b.format||!_flat(a)||!_flat(b)||a.w!=b.w||a.h!=b.h { return false }
+	if !a.storage { return true }
+	s.drain(d)
+	if !d.healthy { return false }
+	compute.barrier(c)
+	if gl.get_error()==gl.NO_ERROR { return true }
+	s.fail_device(d)
+	return s.refuse(d, "GL: HDR copy visibility barrier failed")
+}
+
+// From 0: what the window shows.
+fn copy_color(d: s.Device, c: compute.Compute, from, to: int) -> bool {
+	if !s.texture(d, to) { return false }
+	let t = d.textures[to-1]
+	if t.renderbuffer||t.format!=s.RGBA8&&t.format!=s.RGBA16F||t.format==s.RGBA16F&&!_exact(d, c, from, to) { return false }
+	var w = d.w
+	var h = d.h
+	if from!=0 {
+		if !s.texture(d, from)||d.textures[from-1].renderbuffer { return false }
+		w = d.textures[from-1].w
+		h = d.textures[from-1].h
+	}
+	if w!=t.w||h!=t.h { return false }
+	s.drain_frame(d, false)
+	if !d.healthy { return false }
+	let read = from!=0 ? textures.framebuffer(d, from, 0).id : 0
+	let draw = textures.framebuffer(d, to, 0).id
+	_ends(read, draw)
+	// Not glCopyTexSubImage2D: a blit also converts, and takes a window with several samples.
+	let complete = textures.complete(d, read, draw)
+	if complete { gl.blit_framebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST) }
+	let e = s.error(d, false)
+	if e==s.CONTEXT_LOST { s.fail_device(d) }
+	_after(d)
+	return complete&&e==gl.NO_ERROR ? true : s.refuse(d, "GL color copy failed")
+}
+
+fn _pair(d: s.Device, id: int, first: s.Texture) -> bool {
+	let t = d.textures[id-1]
+	return _flat(t)&&!t.storage&&!t.compare&&!t.compressed&&!t.mips&&t.levels==1&&t.w==first.w&&t.h==first.h&&t.w>0&&t.h>0
+}
+
+// Colour and depth at once, on GLES. Row: from colour and depth, to colour and depth.
+fn copy_color_depth(d: s.Device, c: compute.Compute, row: ptr) -> bool {
+	if d.desktop||!_still(d, c)||d.srgb { return false }
+	let ids = [s.int_at(row, 0), s.int_at(row, 1), s.int_at(row, 2), s.int_at(row, 3)]
+	for i in 0..4 {
+		if !s.texture(d, ids[i]) { return false }
+		for j in 0..i {
+			if ids[i]==ids[j] { return false }
+		}
+	}
+	let first = d.textures[ids[0]-1]
+	for id in ids {
+		if !_pair(d, id, first) { return false }
+	}
+	let depth = d.textures[ids[1]-1].format==s.DEPTH&&d.textures[ids[3]-1].format==s.DEPTH
+	if !depth||first.format!=d.textures[ids[2]-1].format||first.format!=s.RGBA8&&first.format!=s.RGBA16F { return false }
+	s.drain_frame(d, false)
+	if !d.healthy { return false }
+	let read = textures.framebuffer(d, ids[0], ids[1]).id
+	let draw = textures.framebuffer(d, ids[2], ids[3]).id
+	_ends(read, draw)
+	let complete = read!=0&&draw!=0&&textures.complete(d, read, draw)
+	let before = s.error(d, false)
+	if complete&&before==gl.NO_ERROR {
+		let both = gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT
+		gl.blit_framebuffer(0, 0, first.w, first.h, 0, 0, first.w, first.h, both, gl.NEAREST)
+	}
+	let after = s.error(d, false)
+	if before==s.CONTEXT_LOST||after==s.CONTEXT_LOST { s.fail_device(d) }
+	_after(d)
+	if complete&&before==gl.NO_ERROR&&after==gl.NO_ERROR { return true }
+	textures.forget_framebuffers(d, ids[0], ids[1], true)
+	textures.forget_framebuffers(d, ids[2], ids[3], true)
+	return s.refuse(d, "GL exact color/depth copy failed")
+}
+
+// Into a framebuffer of somebody else, such as that of a headset, or (`texture`) into a texture of theirs with the same size.
+// Row: framebuffer or texture, x, y, width, height.
+fn blit_out(d: s.Device, from: int, texture: bool, row: ptr) -> bool {
+	let to = s.int_at(row, 0)
+	let x = s.int_at(row, 1)
+	let y = s.int_at(row, 2)
+	let w = s.int_at(row, 3)
+	let h = s.int_at(row, 4)
+	if !d.healthy||!d.in_frame||d.pass.open||!s.texture(d, from)||w<=0||h<=0 { return false }
+	let t = d.textures[from-1]
+	if !_flat(t)||t.format!=s.RGBA8&&(texture||t.format!=s.RGBA8_SRGB)||texture&&(to==0||to==t.id||t.w!=w||t.h!=h) { return false }
+	s.drain(d)
+	let read = textures.framebuffer(d, from, 0).id
+	let draw = texture ? gl.create_framebuffer() : to
+	if read==0||texture&&draw==0 {
+		_after(d)
+		return false
+	}
+	_ends(read, draw)
+	if texture { gl.framebuffer_texture_2d(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, to, 0) }
+	if d.desktop { gl.disable(gl.FRAMEBUFFER_SRGB) } // the bytes are encoded already
+	let complete = gl.check_framebuffer_status(gl.READ_FRAMEBUFFER)==gl.FRAMEBUFFER_COMPLETE&&
+		gl.check_framebuffer_status(gl.DRAW_FRAMEBUFFER)==gl.FRAMEBUFFER_COMPLETE
+	if complete { gl.blit_framebuffer(0, 0, t.w, t.h, x, y, x+w, y+h, gl.COLOR_BUFFER_BIT, texture ? gl.NEAREST : gl.LINEAR) }
+	d.srgb = false
+	_after(d)
+	if texture {
+		gl.delete_framebuffer(draw)
+		gl.flush()
+	}
+	return complete&&gl.get_error()==gl.NO_ERROR
+}

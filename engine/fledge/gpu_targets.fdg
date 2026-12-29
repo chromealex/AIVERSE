@@ -1,0 +1,133 @@
+// Pictures to draw into, for a camera, an effect or a shadow map: up to four colors, those with one sample that a picture with several goes
+// into, and a depth. `close` before the device goes.
+use gpu
+use gpu_draw
+use texture_layout
+
+struct Setup {
+	width: int
+	height: int
+	dimension: int
+	layers: int // 6 for each cube
+	levels: int // each is drawn by itself
+	samples: int
+	colors: [int] // formats, none for a depth alone
+	depth: bool
+}
+
+struct Targets {
+	g: gpu.Gpu
+	setup: Setup // as it is open
+	colors: [int]
+	resolves: [int] // empty with one sample
+	depth: int
+	active: bool // a pass is open
+	error: str
+}
+
+fn setup(width, height: int, colors: [int], depth: bool) -> Setup {
+	return Setup { width, height, dimension: gpu_draw.D2, layers: 1, levels: 1, samples: 1, colors, depth }
+}
+
+fn targets(g: gpu.Gpu) -> Targets {
+	return Targets { g, setup: setup(0, 0, [], false), colors: [], resolves: [], depth: 0, active: false, error: "" }
+}
+
+fn _desc(s: Setup, format, samples: int) -> gpu_draw.TextureDesc {
+	return gpu_draw.TextureDesc { width: s.width, height: s.height, format, flags: gpu_draw.TARGET, dimension: s.dimension, depth: 1,
+		layers: s.layers, levels: s.levels, samples, level_bytes: [], label: "" }
+}
+
+// What is wrong with a setup, before anything is made.
+fn _wrong(g: gpu.Gpu, s: Setup) -> str {
+	if !gpu.can(g, gpu.TARGET_PASSES) { return "device does not support explicit render-target passes" }
+	let known = s.dimension==gpu_draw.D2||s.dimension==gpu_draw.D2_ARRAY||s.dimension==gpu_draw.CUBE||s.dimension==gpu_draw.CUBE_ARRAY
+	if s.width<1||s.height<1||s.levels<1||len(s.colors)>4||len(s.colors)==0&&!s.depth||!known { return "invalid render-target set configuration" }
+	if s.samples>1&&(s.dimension!=gpu_draw.D2||s.levels!=1) { return "multisampled render-target sets are currently 2D with one mip" }
+	let fits = texture_layout.sizes_fit(_desc(s, gpu_draw.DEPTH, s.samples))&&_samples(s.samples)
+	for f in s.colors {
+		if !fits||!(f==gpu_draw.RGBA8||f==gpu_draw.RGBA8_SRGB||f==gpu_draw.RGBA16F)||!gpu.can_with(g, gpu.FORMAT, f, 0) {
+			return "unsupported render-target color format or descriptor"
+		}
+	}
+	return fits ? "" : "invalid depth-only render target descriptor"
+}
+
+fn _samples(n: int) -> bool { return n==1||n==2||n==4||n==8||n==16 }
+
+// What was open before is gone in any case.
+fn open(t: Targets, s: Setup) -> bool {
+	close(t)
+	t.error = _wrong(t.g, s)
+	if t.error!="" { return false }
+	for f in s.colors {
+		if !_make(t, t.colors, _desc(s, f, s.samples)) { return false }
+		if s.samples>1&&!_make(t, t.resolves, _desc(s, f, 1)) { return false }
+	}
+	if s.depth {
+		let made: [int] = []
+		if !_make(t, made, _desc(s, gpu_draw.DEPTH, s.samples)) { return false }
+		t.depth = made[0]
+	}
+	t.setup = s
+	return true
+}
+
+fn _make(t: Targets, to: [int], d: gpu_draw.TextureDesc) -> bool {
+	let id = gpu_draw.create_texture(t.g, d, [])
+	if id==0 {
+		let why = gpu.last_error(t.g)
+		close(t)
+		t.error = why
+		return false
+	}
+	push(to, id)
+	return true
+}
+
+fn is_open(t: Targets) -> bool { return t.setup.width>0 }
+
+// `clear`: as in gpu_draw.pass_desc; its textures are not looked at. False too if the device refuses, and then no pass is open.
+fn begin(t: Targets, level, layer: int, clear: gpu_draw.PassDesc) -> bool {
+	if !is_open(t)||t.active||level<0||level>=t.setup.levels||layer<0||layer>=t.setup.layers { return false }
+	let colors: [gpu_draw.Attachment] = []
+	for i in 0..len(t.colors) {
+		let a = gpu_draw.attachment(t.colors[i], level, layer)
+		a.clear = clear.clear
+		a.r = clear.r
+		a.g = clear.g
+		a.b = clear.b
+		a.a = clear.a
+		if len(t.resolves)>0 {
+			a.resolve = t.resolves[i]
+			a.resolve_layer = layer
+		}
+		push(colors, a)
+	}
+	let depth = gpu_draw.attachment(t.depth, t.depth!=0 ? level : 0, t.depth!=0 ? layer : 0)
+	depth.clear = t.depth==0||clear.clear_depth
+	t.active = gpu_draw.begin_targets(t.g, colors, depth, t.depth!=0 ? clear.far : 1.0, clear.linked)
+	return t.active
+}
+
+fn end(t: Targets) {
+	if t.active { gpu_draw.end_pass(t.g) }
+	t.active = false
+}
+
+fn close(t: Targets) {
+	end(t)
+	for id in t.colors { gpu_draw.destroy_texture(t.g, id) }
+	for id in t.resolves { gpu_draw.destroy_texture(t.g, id) }
+	if t.depth!=0 { gpu_draw.destroy_texture(t.g, t.depth) }
+	t.colors = []
+	t.resolves = []
+	t.depth = 0
+	t.setup = setup(0, 0, [], false)
+}
+
+// The picture of a color to read from: with one sample.
+fn sampled(t: Targets, i: int) -> int {
+	if i<0||i>=len(t.colors) { return 0 }
+	return len(t.resolves)>0 ? t.resolves[i] : t.colors[i]
+}

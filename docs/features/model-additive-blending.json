@@ -32,7 +32,7 @@
     "engine/fx/FxEffect.cpp",
     "engine/fx/FxEffect.h",
     "engine/gfx/Gfx.h",
-    "engine/gfx/gl/GfxGL.cpp",
+    "engine/gfx/gl/fledge/OpenGLDevice.cpp",
     "engine/gfx/metal/GfxMetal.mm",
     "engine/gfx/vulkan/VkDraw.cpp",
     "engine/render/MaterialBlend.h",

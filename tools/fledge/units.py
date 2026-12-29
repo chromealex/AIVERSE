@@ -14,14 +14,6 @@ ATTRIBUTE = re.compile(r"__attribute__\(\((?:[^()]|\([^()]*\))*\)\)")
 NOTE = re.compile(r"\s*(//.*|/\*[^*]*\*/)$")
 LINE = 1 << 24
 SLOTS = 8192  # for source files
-# GCC takes no `noinline` beside gnu_inline: each function with a check got the whole text of a panic, a third more code. Goes when the
-# compiler writes it so itself.
-FAR = """#if defined(TN_UNIT)
-#define TN_FAR extern inline __attribute__((gnu_inline, noinline))
-"""
-FAR_IN_UNITS = FAR.replace("(TN_UNIT)", "(TN_UNIT) && defined(__clang__)") + """#elif defined(TN_UNIT)
-#define TN_FAR static __attribute__((unused, noinline))
-"""
 
 
 def chunks(code):
@@ -257,7 +249,6 @@ def cut(code, areas):
     code, header = split_header(code)
     first = PROGRAM.search(code).start()
     start = code[:first].replace("#define TN_ONE\n", "#ifndef TN_UNIT_RT\n#define TN_UNIT\n#endif\n", 1) + header
-    start = start.replace(FAR, FAR_IN_UNITS, 1)
     # the units share the state of the runtime with nobody else: found without a table where the engine is a shared library
     start = re.sub(r"^#define (TN_VAR|FDG_SHARED)( extern|)$", r'#define \1\2 __attribute__((visibility("hidden")))', start, flags=re.M)
     parts = chunks(code[first:])

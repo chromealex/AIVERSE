@@ -1,6 +1,6 @@
-// Messages over a bad network and HTTP texts (engine/net/fledge/NetLink.cpp, NetWeb.cpp). The digest is that of the C++ that the Fledge code
+// Messages over a bad network and HTTP texts (engine/fledge/NetLink.cpp, NetWeb.cpp). The digest is that of the C++ that the Fledge code
 // took the place of.
-#include "engine/net/LatestChannel.h"
+#include "engine/net/Reliable.h"
 #include "engine/net/PlainHttp.h"
 #include "engine/net/WebSocket.h"
 #include <cstdio>
@@ -24,8 +24,7 @@ static void add(const Bytes& bytes) {
 static void add(const std::string& s) { add(Bytes(s.begin(), s.end())); }
 
 struct Side {
-    ReliableChannel stream;
-    LatestChannel latest;
+    Channel stream;
 };
 
 static void take(Side& to, const Bytes& packet, uint64_t now) {
@@ -36,10 +35,9 @@ static void take(Side& to, const Bytes& packet, uint64_t now) {
     if (!good) return;
     add(uint64_t(kind) + token);
     if (kind == PacketKind::Data) add(to.stream.onData(packetBody(packet), now));
-    if (kind == PacketKind::Latest) add(to.latest.receive(packetBody(packet)));
+    if (kind == PacketKind::Latest) add(to.stream.onLatest(packetBody(packet)));
     Bytes message;
     while (to.stream.recv(message)) add(message);
-    while (to.latest.recv(message)) add(message);
     add(to.stream.rttMs() + to.stream.unacked() * 65536);
     add(to.stream.failed());
 }
@@ -66,8 +64,9 @@ static void channels() {
                     for (size_t i = 0; i < message.size(); i += 5) message[i] = uint8_t(below(256));
                     s.stream.queue(message);
                 }
-                if (below(3) == 0) s.latest.queue(Bytes(below(4000), uint8_t(step)));
-                const auto send = [&](const Bytes& packet) {
+                if (below(3) == 0) s.stream.queueLatest(Bytes(below(4000), uint8_t(step)));
+                const auto send = [&](Bytes packet) {
+                    if (PacketKind(packet[2]) == PacketKind::Latest) ++packet[3];   // the C++ had a call of its own for snapshots, with this token
                     add(packet);
                     if (below(100) < loss) return;
                     for (uint32_t copies = below(20) ? 1 : 2; copies > 0; --copies) {
@@ -78,7 +77,6 @@ static void channels() {
                     }
                 };
                 s.stream.flush(now, uint32_t(round), send);
-                s.latest.flush(uint32_t(round) + 1, send);
             }
             for (size_t i = 0; i < air.size();) {
                 if (air[i].at > now) {

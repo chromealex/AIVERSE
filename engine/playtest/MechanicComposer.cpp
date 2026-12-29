@@ -1,8 +1,8 @@
 // Mechanics from a description are read and planned by engine/fledge/mechanic_*.fdg; here is their JSON and what writes a plan into the rules.
 #include "MechanicComposer.h"
+#include "engine/core/ExactNumber.h"
 #include "engine/fledge/Call.h"
 #include <algorithm>
-#include <charconv>
 #include <stdexcept>
 
 namespace nemi::playtest {
@@ -27,8 +27,7 @@ void addPart(JsonRows& to, const MechanicPart& p) {
     Json j = Json::object();
     for (auto& [k, v] : {std::pair{"effect", &p.effect}, {"trigger", &p.trigger}, {"type", &p.type}, {"target", &p.target}, {"other", &p.other}, {"text", &p.text}}) j.set(k, Json::string(*v));
     for (auto [k, v] : {std::pair{"amount", p.amount}, {"percent", p.percent}, {"seconds", p.seconds}, {"radius", p.radius}, {"chance", p.chance}, {"every", p.every}, {"range", p.range}, {"count", double(p.count)}}) {
-        char digits[32];
-        j.set(k, Json::numberText(std::string(digits, std::to_chars(digits, std::end(digits), v).ptr)));
+        j.set(k, Json::numberText(exactNumber(v)));
     }
     Json notes = Json::array();
     for (auto& s : p.notes) notes.push(Json::string(s));

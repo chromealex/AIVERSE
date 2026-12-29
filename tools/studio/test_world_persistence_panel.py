@@ -11,7 +11,7 @@ class WorldPersistencePanelTests(unittest.TestCase):
         dock = (SRC / "nestedDock.ts").read_text()
         renderer = (SRC / "panels/StudioPanelRenderer.tsx").read_text()
         native = (ROOT / "apps/studio-native/StudioSession.cpp").read_text()
-        tools = (ROOT / "apps/studio-native/StudioTools.h").read_text()
+        tools = (ROOT / "apps/editor/fledge/studio_tools.fdg").read_text()
         self.assertIn("'world_persistence'", dock)
         self.assertIn("case 'world_persistence'", renderer)
         self.assertIn("nativeConnected()", panel)
@@ -30,7 +30,7 @@ class WorldPersistencePanelTests(unittest.TestCase):
         native = (ROOT / "apps/studio-native/StudioSession.cpp").read_text()
         self.assertIn('op.starts_with("world_job_")', native)
         self.assertIn("invoke('studio.op',{op,params,expectedProject})", panel)
-        tools = (ROOT / "apps/studio-native/StudioTools.h").read_text()
+        tools = (ROOT / "apps/editor/fledge/studio_tools.fdg").read_text()
         for action in ("get", "validate", "set"):
             self.assertIn("world_simulation_lod_" + action, panel)
             self.assertIn("world_region_residency_" + action, panel)

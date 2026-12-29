@@ -2385,11 +2385,11 @@ struct Pixel {
     float depth [[depth(any)]];
 };
 
-struct chart_vertex_in {
+struct vs_main_in {
     float2 at [[attribute(0)]];
 };
 
-vertex Corner chart_vertex(chart_vertex_in in_ [[stage_in]]) {
+vertex Corner vs_main(vs_main_in in_ [[stage_in]]) {
     float2 at = in_.at;
     return Corner{float4(at, 0.0f, 1.0f), at};
 }
@@ -3445,7 +3445,7 @@ inline __attribute__((always_inline)) float3 refine_albedo(float3 base, float2 u
     return refine_albedo_from(S3_Origins{none, none, none, none}, base, uv, du, dv, metric, detail, keys);
 }
 
-fragment Pixel chart_fragment(Corner corner [[stage_in]], constant Chart& chart [[buffer(1)]], texture2d<float> normals [[texture(0)]], sampler normal_sampler [[sampler(0)]]) {
+fragment Pixel fs_main(Corner corner [[stage_in]], constant Chart& chart [[buffer(1)]], texture2d<float> normals [[texture(0)]], sampler normal_sampler [[sampler(0)]]) {
     float3 place = float3(corner.at * 0.5f * chart.picture.z * float2(1.0f, chart.picture.y / chart.picture.x), 0.0f);
     float3 n = float3(0.0f, 0.0f, 1.0f);
     float2 uv = place.xy / chart.metric.xy + 0.5f;

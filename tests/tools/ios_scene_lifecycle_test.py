@@ -11,9 +11,9 @@ plist = plistlib.loads(re.sub(r"\$\{\w+\}", "", template).encode())
 manifest = plist["UIApplicationSceneManifest"]
 assert manifest["UIApplicationSupportsMultipleScenes"] is False, "one window and one GPU device per game"
 (scene,) = manifest["UISceneConfigurations"]["UIWindowSceneSessionRoleApplication"]
-source = (root / "engine/platform/ios/PlatformIOS.mm").read_text(encoding="utf-8")
-delegate = re.search(rf"@implementation {scene['UISceneDelegateClassName']}\b(.*?)@end", source, re.S)
-assert delegate, "Info.plist names a scene delegate that PlatformIOS.mm does not implement"
-for method in ("willConnectToSession", "sceneWillResignActive", "sceneDidBecomeActive", "openURLContexts", "continueUserActivity"):
-    assert method in delegate[1], f"scene delegate: {method} is missing"
+source = (root / "engine/platform/apple/fledge/apple/phone.fdg").read_text(encoding="utf-8")
+delegate = re.search(rf'(\w+) = objc\.subclass\("UIResponder", "{scene["UISceneDelegateClassName"]}"(.*?)objc\.register\(\1\)', source, re.S)
+assert delegate, "Info.plist names a scene delegate that phone.fdg does not make"
+for method in ("scene:willConnectToSession:options:", "sceneWillResignActive:", "sceneDidBecomeActive:", "scene:openURLContexts:", "scene:continueUserActivity:"):
+    assert f'"{method}"' in delegate[2], f"scene delegate: {method} is missing"
 print("ios scene life cycle: ok")

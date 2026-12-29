@@ -918,11 +918,11 @@ inline __attribute__((always_inline)) S1_Corner corner(float2 at) {
     return S1_Corner{float4(at, 0.0f, 1.0f), at * 0.5f + 0.5f};
 }
 
-struct screen_vertex_in {
+struct vs_main_in {
     float2 at [[attribute(0)]];
 };
 
-vertex S1_Corner screen_vertex(screen_vertex_in in_ [[stage_in]]) {
+vertex S1_Corner vs_main(vs_main_in in_ [[stage_in]]) {
     float2 at = in_.at;
     return corner(at);
 }
@@ -1031,7 +1031,7 @@ inline __attribute__((always_inline)) float4 graph_over(float2 sg_uv, float2 sg_
     /*graph_over*/
 }
 
-fragment float4 composite(S1_Corner corner_var [[stage_in]], constant Look& u [[buffer(1)]], texture2d<float> scene [[texture(0)]], sampler scene_sampler [[sampler(0)]]
+fragment float4 fs_main(S1_Corner corner_var [[stage_in]], constant Look& u [[buffer(1)]], texture2d<float> scene [[texture(0)]], sampler scene_sampler [[sampler(0)]]
 #if defined(PF_BLOOM)
     , texture2d<float> glow [[texture(1)]]
 #endif

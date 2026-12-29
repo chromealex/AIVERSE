@@ -729,12 +729,12 @@ fn _rows_of(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc = game_ro
 	return gpu_particles.births(set, run, dt, vectors.vec(x, y, z), vectors.vec(way_x, way_y, way_z), share, out)
 }
 
-@export(nemi_fdg_gpu_step) fn gpu_step(places, speeds: [vec4], dt, keep, x, y, z, ground, bounce, slide: f32, has_ground: bool, hits: [u32]) -> int {
+@export(nemi_fdg_gpu_step) fn gpu_step(places, speeds: [f32], dt, keep, x, y, z, ground, bounce, slide: f32, has_ground: bool, hits: [u32]) -> int {
 	let has: f32 = has_ground ? 1.0 : 0.0
 	return gpu_particles.step(places, speeds, dt, keep, vec4(x, y, z, 0.0), vec4(ground, bounce, slide, has), hits)
 }
 
-@export(nemi_fdg_gpu_drawn) fn gpu_drawn(places, speeds: [vec4], x, y, z, ahead_x, ahead_y, ahead_z: f32, order: [u32], to: [vec4]) -> int {
+@export(nemi_fdg_gpu_drawn) fn gpu_drawn(places, speeds: [f32], x, y, z, ahead_x, ahead_y, ahead_z: f32, order: [u32], to: [f32]) -> int {
 	return gpu_particles.drawn(places, speeds, vectors.vec(x, y, z), vectors.vec(ahead_x, ahead_y, ahead_z), order, to)
 }
 

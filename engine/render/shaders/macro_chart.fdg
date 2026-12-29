@@ -27,10 +27,10 @@ struct Pixel {
 }
 
 @vertex
-fn chart_vertex(@location(0) at: vec2) -> Corner { return Corner { position: vec4(at, 0.0, 1.0), at: at } }
+fn vs_main(@location(0) at: vec2) -> Corner { return Corner { position: vec4(at, 0.0, 1.0), at: at } }
 
 @fragment
-fn chart_fragment(corner: Corner, chart: Chart, normals: texture2d, normal_sampler: sampler) -> Pixel {
+fn fs_main(corner: Corner, chart: Chart, normals: texture2d, normal_sampler: sampler) -> Pixel {
 	let place = vec3(corner.at*0.5*chart.picture.z*vec2(1.0, chart.picture.y/chart.picture.x), 0.0)
 	var n = vec3(0.0, 0.0, 1.0)
 	var uv = place.xy/chart.metric.xy+0.5

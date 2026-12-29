@@ -1,0 +1,288 @@
+// The online service of a game as its client sees it (docs/online.md): what to ask, and what an answer means. Accounts, cloud saves,
+// boards, queues, parties. The host sends the requests and keeps the state; an answer comes from outside, so nothing in it may be an error
+// here: a number that cannot be read counts as if there were none.
+
+use data_fields as fields
+use game_data as data
+use math
+
+// What a client can ask. `words` and `n` of `request` are named behind each.
+enum OnlineCall {
+	GUEST // secret of the device
+	REGISTER // name, password
+	LOGIN // name, password
+	LOGOUT
+	ME
+	SAVES
+	LOAD // slot
+	STORE // slot, data in base64, numeric mode, build, label; revision; format
+	ERASE // slot; revision
+	BOARD // board; how many
+	SCORE // board, operation; score
+	PROBES // queue
+	LATENCY // queue, samples as JSON
+	QUEUE // queue, compatibility key
+	POLL // request
+	CANCEL // request
+	RATING // queue
+	PARTY
+	PARTY_NEW // compatibility key
+	PARTY_JOIN // compatibility key, code
+	PARTY_LISTING // queue
+	PARTY_BROWSE // compatibility key, queue
+	PARTY_ENTER // compatibility key, room
+	PARTY_READY // compatibility key
+	PARTY_LEAVE
+	PARTY_KICK // account
+	PARTY_PROMOTE // account
+	PARTY_CODE
+	PARTY_VOICE
+	SERVICE // service, action, operation, arguments as JSON
+}
+
+// `body` is "" for a request without one.
+struct OnlineRequest { method, path, body: str }
+
+// A part of an address. The server's names have letters, digits and _ . : - only; anything else is written as %XX, so that a hostile
+// name cannot lead to another place.
+fn segment(name: str) -> str {
+	let digits = "0123456789ABCDEF"
+	var out = ""
+	var from = 0
+	for i in 0..len(name) {
+		let c = int(name[i])
+		if c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='-'||c=='_'||c=='.'||c==':' { continue }
+		out += name[from..i]+"%"+digits[c>>4..(c>>4)+1]+digits[c&15..(c&15)+1]
+		from = i+1
+	}
+	return from==0 ? name : out+name[from..]
+}
+
+fn _object(parts: [str]) -> str = "{"+join(filter(parts, x => x!=""), ",")+"}"
+
+// One member of an object.
+fn _text(name, value: str) -> str = $"\"{name}\":"+data.quoted(value)
+
+fn _json(name, value: str) -> str = $"\"{name}\":{value}"
+
+fn _number(name: str, n: long) -> str = $"\"{name}\":{n}"
+
+// The key says which builds may play together; a server may do without.
+fn _key(compatibility: str) -> str = compatibility=="" ? "" : _text("compatibilityKey", compatibility)
+
+fn _get(path: str) -> OnlineRequest = OnlineRequest { method: "GET", path, body: "" }
+
+fn _drop(path: str) -> OnlineRequest = OnlineRequest { method: "DELETE", path, body: "" }
+
+fn _post(path: str, parts: [str]) -> OnlineRequest = OnlineRequest { method: "POST", path, body: _object(parts) }
+
+fn request(call: OnlineCall, words: [str], n, format: long) -> OnlineRequest {
+	let w = words
+	match call {
+		GUEST => return _post("/v1/auth/guest", [_text("device", w[0])])
+		REGISTER => return _post("/v1/auth/register", [_text("name", w[0]), _text("password", w[1])])
+		LOGIN => return _post("/v1/auth/login", [_text("name", w[0]), _text("password", w[1])])
+		LOGOUT => return _post("/v1/auth/logout", [])
+		ME => return _get("/v1/me")
+		SAVES => return _get("/v1/saves")
+		LOAD => return _get("/v1/saves/"+segment(w[0]))
+		STORE => {
+			let save = [_text("data", w[1]), _number("revision", n), _text("numericMode", w[2]), _number("format", format), _text("build", w[3]), _text("label", w[4])]
+			return OnlineRequest { method: "PUT", path: "/v1/saves/"+segment(w[0]), body: _object(save) }
+		}
+		ERASE => return _drop("/v1/saves/"+segment(w[0])+$"?revision={n}")
+		BOARD => return _get("/v1/leaderboards/"+segment(w[0])+$"?limit={math.clamp(n, 1, 100)}")
+		SCORE => return _post("/v1/leaderboards/"+segment(w[0])+"/scores", [_number("score", n), _text("operation", w[1])])
+		PROBES => return _get("/v1/match/probes/"+segment(w[0]))
+		LATENCY => return _post("/v1/match/latency", [_text("queue", w[0]), _json("samples", w[1])])
+		QUEUE => return _post("/v1/match/queue", [_text("queue", w[0]), _text("compatibilityKey", w[1])])
+		POLL => return _get("/v1/match/requests/"+segment(w[0]))
+		CANCEL => return _drop("/v1/match/requests/"+segment(w[0]))
+		RATING => return _get("/v1/ratings/"+segment(w[0]))
+		PARTY => return _get("/v1/party")
+		PARTY_NEW => return _post("/v1/party", [_key(w[0])])
+		PARTY_JOIN => return _post("/v1/party/join", [_key(w[0]), _text("code", w[1])])
+		PARTY_LISTING => return _post("/v1/party/listing", [_text("queue", w[0])])
+		PARTY_BROWSE => return _post("/v1/party/browse", [_key(w[0]), _text("queue", w[1])])
+		PARTY_ENTER => return _post("/v1/party/enter", [_key(w[0]), _text("room", w[1])])
+		PARTY_READY => return _post("/v1/party/ready", [_key(w[0])])
+		PARTY_LEAVE => return _post("/v1/party/leave", [])
+		PARTY_KICK => return _post("/v1/party/kick", [_text("account", w[0])])
+		PARTY_PROMOTE => return _post("/v1/party/promote", [_text("account", w[0])])
+		PARTY_CODE => return _post("/v1/party/code", [])
+		PARTY_VOICE => return _post("/v1/party/voice", [])
+		SERVICE => return _post("/rpc", [_text("service", w[0]), _text("action", w[1]), _text("operation", w[2]), _json("arguments", w[3])])
+	}
+}
+
+// ---------- answers ----------
+
+// `code` is "" when all went well, or the word of the server for what did not. `status` 0: there was no answer. `readable`: the body is an
+// object; else the answer has no data.
+struct OnlineAnswer {
+	status: int
+	code, detail: str
+	readable: bool
+}
+
+fn _good(status: int) -> bool = status>=200&&status<300
+
+// `failure`: what the way to the server said when nothing came back.
+fn answer(status: int, timeout: bool, failure, body: str) -> OnlineAnswer {
+	if status==0 {
+		return OnlineAnswer { status, code: "transport", detail: timeout ? "timeout" : failure=="" ? "no answer from the online server" : failure, readable: false }
+	}
+	var told = data.nothing()
+	if body!="" {
+		if let d = data.parse(body) {
+			told = d
+		} else {
+			if _good(status) {
+				return OnlineAnswer { status: 502, code: "invalid", detail: "the online server answered with invalid JSON", readable: false }
+			}
+		}
+	}
+	let readable = told.kind==data.OBJECT
+	if _good(status) { return OnlineAnswer { status, code: "", detail: "", readable } }
+	return OnlineAnswer { status, code: data.text_in(told, "code", "http"), detail: data.text_in(told, "detail", $"HTTP {status}"), readable }
+}
+
+fn _read(body: str) -> data.Node = data.parse(body)??data.new_object()
+
+fn _word(at: data.Node, name: str) -> str = data.text_in(at, name, "")
+
+fn _whole(at: data.Node, name: str) -> long = fields.whole_in(at, name, 0)??0
+
+fn _small(at: data.Node, name: str) -> int = fields.narrow(_whole(at, name))
+
+fn _yes(at: data.Node, name: str) -> bool = fields.flag_in(at, name, false)
+
+// `expires`: seconds since 1970. The token is a secret.
+struct OnlineSession {
+	account, name, display, token: str
+	guest: bool
+	expires: long
+}
+
+fn session(body: str) -> OnlineSession {
+	let d = _read(body)
+	return OnlineSession { account: _word(d, "account"), name: _word(d, "name"), display: _word(d, "display"), token: _word(d, "token"), guest: _yes(d, "guest"), expires: _whole(d, "expires") }
+}
+
+// A stored game without its bytes. `floats`: written by a build that simulates with floating point.
+struct OnlineSave {
+	slot, build, label, sha256: str
+	revision, updated, size: long
+	format: int
+	floats: bool
+}
+
+fn save(body: str) -> OnlineSave {
+	let d = _read(body)
+	return OnlineSave {
+		slot: _word(d, "slot"), build: _word(d, "build"), label: _word(d, "label"), sha256: _word(d, "sha256"),
+		revision: _whole(d, "revision"), updated: _whole(d, "updated"), size: _whole(d, "size"),
+		format: _small(d, "format"), floats: _word(d, "numericMode")=="float"
+	}
+}
+
+// Fixed point becomes floating point exactly, but not the other way. "" if a build can read the save, else why not.
+fn unreadable(saved, build: bool) -> str {
+	if saved==build||build { return "" }
+	return "the save was written by a float build; this build is deterministic and cannot read it"
+}
+
+fn _word32(b: [u8], at: int) -> long = long(b[at])|long(b[at+1])<<8|long(b[at+2])<<16|long(b[at+3])<<24
+
+// Of a saved simulation (engine/core/SaveFormat.h): twice its version, and one more for floating point; -1 if it is none. It begins with
+// the mark, the version, eight bytes of the seed and the tick rate; from version 15 on the numeric mode follows.
+fn save_header(b: [u8], mark: long) -> long {
+	if len(b)<20||_word32(b, 0)!=mark { return -1 }
+	let version = _word32(b, 4)
+	if version<15 { return version*2 }
+	if len(b)<21||b[20]>1 { return -1 }
+	return version*2+int(b[20])
+}
+
+// `ticket` is a secret of this player.
+struct OnlineMatch {
+	request, queue, state, match_id, server, ticket: str
+	slot, team, waited, in_queue: int
+}
+
+// `request` is "" if the answer has no match.
+fn found(body: str) -> OnlineMatch {
+	let d = _read(body)
+	return OnlineMatch {
+		request: _word(d, "request"), queue: _word(d, "queue"), state: _word(d, "state"), match_id: _word(d, "match"), server: _word(d, "server"),
+		ticket: _word(d, "ticket"), slot: _small(d, "slot"), team: _small(d, "team"), waited: _small(d, "waitedSec"), in_queue: _small(d, "inQueue")
+	}
+}
+
+// `party` is "" for a player without one; then nothing else is set.
+struct OnlineParty {
+	party, leader, code, room, room_queue, request, request_queue, request_state: str
+	most: int
+	voice: bool
+}
+
+// `member` gets account, name, whether that is the leader and whether the build is known.
+fn party(body: str, member: fn(str, str, bool, bool)) -> OnlineParty {
+	var d = _read(body)
+	let id = _word(d, "party")
+	if id=="" { d = data.new_object() }
+	let listing = data.member(d, "listing")
+	let asked = data.member(d, "request")
+	for m in data.member(d, "members").items { member(_word(m, "account"), _word(m, "display"), _yes(m, "leader"), _yes(m, "ready")) }
+	return OnlineParty {
+		party: id, leader: _word(d, "leader"), code: _word(d, "code"), room: _word(listing, "room"), room_queue: _word(listing, "queue"),
+		request: _word(asked, "request"), request_queue: _word(asked, "queue"), request_state: _word(asked, "state"), most: _small(d, "maxSize"), voice: _yes(d, "voice")
+	}
+}
+
+// Where a party talks. The ticket is a secret of this player.
+struct OnlineVoice {
+	party, room, relay, ticket: str
+	seconds: int
+}
+
+fn voice(body: str) -> OnlineVoice {
+	let d = _read(body)
+	return OnlineVoice { party: _word(d, "party"), room: _word(d, "room"), relay: _word(d, "relay"), ticket: _word(d, "ticket"), seconds: _small(d, "expiresInSec") }
+}
+
+// ---------- how far the servers are ----------
+
+const UNHEARD = 1000
+const ROUNDS = 2
+const ROUND_MS = 240
+
+// The port of "host:port" with the last colon at `colon`; 0 if that is no address.
+fn port_of(address: str, colon: int) -> int {
+	if colon<1||colon>253||len(address)-colon<2||len(address)-colon>6 { return 0 }
+	var port = 0
+	for i in colon+1..len(address) {
+		let c = int(address[i])
+		if c<'0'||c>'9' { return 0 }
+		port = port*10+c-'0'
+	}
+	return port>65535 ? 0 : port
+}
+
+// Asks every server twice and keeps the shortest way in milliseconds, UNHEARD for one that is silent. `heard(i)` is the time of an answer
+// that came from server i, -1 if there is none.
+fn measure(best: [int], now: fn() -> long, ping: fn(int), heard: fn(int) -> int, rest: fn()) {
+	for i in 0..len(best) { best[i] = UNHEARD }
+	if len(best)==0 { return }
+	let start = now()
+	for round in 1..ROUNDS+1 {
+		for i in 0..len(best) { ping(i) }
+		while now()-start<round*ROUND_MS {
+			for i in 0..len(best) {
+				let ms = heard(i)
+				if ms>=0&&ms<best[i] { best[i] = ms }
+			}
+			rest()
+		}
+	}
+}

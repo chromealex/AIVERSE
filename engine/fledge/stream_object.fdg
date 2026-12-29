@@ -1,0 +1,366 @@
+// Streamed textures and pages as one object that C++ holds (engine/fledge/TextureStreams.cpp). It goes when its callers are in Fledge: they
+// use texture_stream.fdg, texture_levels.fdg and page_loader.fdg themselves.
+use gpu
+use gpu_draw
+use page_files
+use page_loader
+use page_mips
+use page_stream
+use texture_levels
+use texture_stream
+use virtual_pages
+use virtual_prefetch
+
+extern fn _longs(a: [long], from: long) -> ptr = "fdg_c_offset"
+extern fn _pointer(a: [long], at: long) -> ptr = "fdg_c_ptr_at" // that is written there as a number
+
+// What the caller has: `said` gets the text of an error, `accepts` is asked before a page is shown.
+struct Host {
+	said: fn(str)
+	accepts: fn(long, ptr, long) -> bool
+	files: page_files.Files
+	where: fn(ptr, ptr) // `row` and `seen`, once
+	pages: fn([long], [virtual_pages.PageSlot], [int], [int]) // the head, the slots, the index and the table, when they are new
+	regions: fn() -> [virtual_prefetch.Region] // for LOADER_SEE
+	tickets: fn([long]) // and those it asked for
+	names: fn([long], [long], [long], [texture_stream.Sent], [long]) // of the stream and the levels: total, names, tops, sent; total of the atlas
+}
+
+// Numbers go in and come out in `row`.
+enum StreamOp {
+	CREATE // texture desc -> id
+	DESTROY
+	ENQUEUE // id, bytes given, pixels; row: region -> ticket, or NEED
+	CANCEL
+	DRAIN // -> parts; `sent` of the stream says how they ended
+	MAKE_ROOM // bytes
+	TIDY
+	LEVEL_CREATE
+	LEVEL_DESTROY
+	LEVEL_CLAIM // id -> part or -1; row: level, layer, w, h, depth, bytes or 0
+	LEVEL_GIVE_UP // id, part
+	LEVEL_PUT // id, part, pixels -> ticket
+	LEVEL_CANCEL
+	LEVEL_DRAIN // whether LEVEL_ARRIVED follows for each; row 0: their count
+	LEVEL_ARRIVED // index; row: id, level, layer -> ok, -1 if the texture is gone
+	ATLAS_OPEN // row: setup
+	ATLAS_CLOSE
+	ATLAS_STAGE // key, pin, pixels; row: bytes given for each level, or the base alone -> ticket
+	ATLAS_CANCEL
+	ATLAS_DRAIN // then ATLAS_EVENT for each; row 0: their count
+	ATLAS_EVENT // index; row: key, ok
+	ATLAS_MARK // key, 0 touch, 1 pin, 2 let go, 3 evict
+	LOADER_OPEN // row: setup, then tickets, room, pages, picky
+	LOADER_CLOSE
+	LOADER_REQUEST // key, pin
+	LOADER_CANCEL
+	LOADER_PUMP // most; then LOADER_END for each, row 0: their count
+	LOADER_END // index; row: ticket, key -> why
+	LOADER_PENDING // key
+	LOADER_PIN // key, pinned
+	LOADER_STATS
+	LOADER_SEE // row: limits of virtual_prefetch, pin; `regions` is asked, `tickets` told -> refused; row: numbers of the plan
+	QUEUE_OPEN // row: tiles, levels, layers, side, tickets, room
+	QUEUE_CLOSE
+	QUEUE_REQUEST
+	QUEUE_CANCEL
+	QUEUE_TAKE // to; row: ticket, key, ok -> 0 if nothing is ready
+	QUEUE_STATS
+	CLOSE // the textures of a stream
+}
+
+struct Object {
+	host: Host
+	levels: texture_levels.Levels
+	loader: page_loader.Loader
+	row: [long]
+	desc: gpu_draw.TextureDesc // of what is made: these two are filled again each time
+	tickets: [long]
+	seen: [long] // addresses and sizes that C++ reads: see _show
+}
+
+const ROW = 64
+const NEED = -2 // memory: again after MAKE_ROOM with row[11]
+
+fn open(door: ptr, limits: [long], host: Host) -> fn(StreamOp, long, long, ptr) -> long {
+	let g = gpu.Gpu { door }
+	let most = texture_stream.Limits { gpu: limits[0], waiting: limits[1], frame: limits[2], parts: limits[3] }
+	let levels = texture_levels.levels(g, most)
+	let o = Object { host, levels, loader: page_loader.loader(g, most, host.files, host.accepts), row: array(ROW, long(0)),
+		desc: gpu_draw.texture_desc(0, 0, 0, 0, ""), tickets: [], seen: array(4, long(0)) }
+	host.where(_longs(o.row, 0), _longs(o.seen, 0))
+	_show(o)
+	_names(o)
+	return (op, a, b, p) => _call(o, op, a, b, p)
+}
+
+// What is asked every frame, or for every draw, is read by C++ itself: where the pages and the table are, and whether they can be used.
+fn _show(o: Object) {
+	let a = o.loader.atlas
+	let v = o.seen
+	v[0] = gpu.yes(page_stream.ready(a))
+	v[1] = gpu.yes(o.loader.on)
+	v[2] = texture_stream.texture(a.s, a.texture)
+	v[3] = a.table_texture
+}
+
+fn _pages(o: Object) {
+	let a = o.loader.atlas
+	o.host.pages(a.pages.head, a.pages.slots, a.pages.index, a.table.cells)
+}
+
+fn _names(o: Object) { o.host.names(o.levels.s.total, o.levels.s.names, o.levels.tops, o.levels.s.sent, o.loader.atlas.s.total) }
+
+// These (and `pending`) take no memory, so C++ calls them without switching to the memory of this object, and nothing that they make may be stored.
+fn _enqueue(o: Object, id, given: long, p: ptr) -> long {
+	let s = o.levels.s
+	let v = o.row
+	let r = gpu_draw.Region { level: int(v[0]), layer: int(v[1]), x: int(v[2]), y: int(v[3]), z: int(v[4]), w: int(v[5]), h: int(v[6]),
+		depth: int(v[7]), pitch: int(v[8]), slice: int(v[9]), quick: v[10]!=0 }
+	let n = texture_stream.wanted(s, id, r, given)
+	if n==0 { return _said(o, 0, s.error) }
+	if !texture_stream.has_room(s, 1, n) {
+		v[11] = n
+		return NEED
+	}
+	let from = texture_stream.free_at(s, n)
+	gpu.copy(gpu.inside(s.ring, from), p, n)
+	return texture_stream.put(s, id, from, n)
+}
+
+fn _drain(o: Object) -> long {
+	let s = o.levels.s
+	let before = s.total[texture_stream.FAILED]
+	let n = texture_stream.drain(s)
+	if s.total[texture_stream.FAILED]>before { o.host.said(texture_stream.refusal(s, s.error)) }
+	return n
+}
+
+// What an operation makes and does not store goes with the round.
+fn _call(o: Object, op: StreamOp, a, b: long, p: ptr) -> long {
+	match op {
+		ENQUEUE => { return _enqueue(o, a, b, p) }
+		DRAIN => { return _drain(o) }
+		LOADER_STATS => {
+			_queue_stats(o.row, 0, o.loader.queue)
+			o.row[8] = len(o.loader.wishes)
+			o.row[9] = o.loader.sent
+			return 0
+		}
+		LOADER_PENDING => { return gpu.yes(page_loader.pending(o.loader, a)) }
+		_ => {}
+	}
+	var r: long = 0
+	for _ in 0..1 {
+		r = _work(o, op, a, b, p)
+		_show(o)
+	}
+	return r
+}
+
+fn _said(o: Object, r: long, why: str) -> long {
+	if r==0 { o.host.said(why) }
+	return r
+}
+
+fn _desc(o: Object) -> gpu_draw.TextureDesc {
+	let v = o.row
+	let d = o.desc
+	d.width = int(v[0])
+	d.height = int(v[1])
+	d.format = int(v[2])
+	d.flags = int(v[3])
+	d.dimension = int(v[4])
+	d.depth = int(v[5])
+	d.layers = int(v[6])
+	d.levels = int(v[7])
+	d.samples = int(v[8])
+	return d
+}
+
+fn _setup(v: [long]) -> page_stream.Setup {
+	return page_stream.Setup { tiles_x: int(v[0]), tiles_y: int(v[1]), levels: int(v[2]), layers: int(v[3]), pages: int(v[4]), side: int(v[5]),
+		page_levels: int(v[6]), by_level: v[7]!=0, srgb: v[8]!=0, table_bytes: v[9] }
+}
+
+fn _queue_stats(v: [long], from: int, q: page_files.Queue) {
+	page_files.advance(q)
+	v[from] = len(q.waiting)
+	v[from+1] = len(q.reading)
+	v[from+2] = len(q.ready)
+	v[from+3] = page_files.bytes_ready(q)
+	v[from+4] = page_files.open(q)
+	v[from+5] = q.delivered
+	v[from+6] = q.failed
+	v[from+7] = q.cancelled
+}
+
+fn _work(o: Object, op: StreamOp, a, b: long, p: ptr) -> long {
+	let v = o.row
+	let s = o.levels.s
+	let l = o.loader
+	match op {
+		CREATE => {
+			let id = texture_stream.create(s, _desc(o))
+			_names(o)
+			return _said(o, id, s.error)
+		}
+		DESTROY => { return gpu.yes(texture_stream.destroy(s, a)) }
+		CANCEL => { return gpu.yes(texture_stream.cancel(s, a)) }
+		MAKE_ROOM => {
+			texture_stream.make_room(s, 1, a)
+			_names(o)
+		}
+		TIDY => { texture_stream.tidy(s) }
+		LEVEL_CREATE => {
+			let id = texture_levels.create(o.levels, _desc(o))
+			_names(o)
+			return _said(o, id, o.levels.error)
+		}
+		LEVEL_DESTROY => { return gpu.yes(texture_levels.destroy(o.levels, a)) }
+		LEVEL_CLAIM => { return _claim(o, a) }
+		LEVEL_GIVE_UP => { texture_levels.give_up(o.levels, a, int(b), "") }
+		LEVEL_PUT => { return _said(o, texture_levels.put(o.levels, a, int(b), p, v[5]), o.levels.error) }
+		LEVEL_CANCEL => { return gpu.yes(texture_levels.cancel(o.levels, a)) }
+		LEVEL_DRAIN => {
+			let n = texture_levels.drain(o.levels)
+			v[0] = len(o.levels.arrived)
+			if a==0 {
+				for i in 0..len(o.levels.arrived) { texture_levels.settle(o.levels, i) }
+			}
+			return n
+		}
+		LEVEL_ARRIVED => {
+			if !texture_levels.settle(o.levels, int(a)) { return -1 }
+			let x = o.levels.arrived[int(a)]
+			let layers = o.levels.entries[texture_stream.place(s, x.id)].layers
+			v[0] = x.id
+			v[1] = x.part/layers
+			v[2] = x.part%layers
+			return gpu.yes(x.ok)
+		}
+		ATLAS_OPEN => {
+			let ok = page_stream.initialize(l.atlas, _setup(v))
+			_pages(o)
+			return _said(o, gpu.yes(ok), l.atlas.error)
+		}
+		ATLAS_CLOSE => {
+			page_stream.shutdown(l.atlas)
+			_pages(o)
+		}
+		ATLAS_STAGE => { return _stage(o, a, b!=0, p) }
+		ATLAS_CANCEL => { return gpu.yes(page_stream.cancel(l.atlas, a)) }
+		ATLAS_DRAIN => {
+			let n = page_stream.drain(l.atlas)
+			v[0] = len(l.atlas.events)
+			if !page_stream.ready(l.atlas) { o.host.said(l.atlas.error) }
+			return n
+		}
+		ATLAS_EVENT => {
+			v[0] = l.atlas.events[int(a)].key
+			return gpu.yes(l.atlas.events[int(a)].ok)
+		}
+		ATLAS_MARK => { return _mark(l.atlas, a, int(b)) }
+		LOADER_OPEN => {
+			let ok = page_loader.initialize(l, _setup(v), int(v[10]), v[11], int(v[12]), v[13]!=0)
+			_pages(o)
+			return _said(o, gpu.yes(ok), l.error)
+		}
+		LOADER_CLOSE => {
+			page_loader.shutdown(l)
+			_pages(o)
+		}
+		LOADER_REQUEST => { return _said(o, page_loader.request(l, a, b!=0), l.error) }
+		LOADER_CANCEL => { return gpu.yes(page_loader.cancel(l, a)) }
+		LOADER_PUMP => {
+			let n = page_loader.pump(l, int(a))
+			v[0] = len(l.ends)
+			if l.error!="" { o.host.said(l.error) }
+			return n
+		}
+		LOADER_END => {
+			let e = l.ends[int(a)]
+			v[0] = e.ticket
+			v[1] = e.key
+			return e.why
+		}
+		LOADER_SEE => { return _see(o) }
+		LOADER_PIN => { return gpu.yes(page_loader.pin(l, a, b!=0)) }
+		QUEUE_OPEN => { return _said(o, gpu.yes(page_files.start(l.queue, int(v[0]), int(v[1]), int(v[2]), int(v[3]), int(v[4]), int(v[5]), v[6])), l.queue.error) }
+		QUEUE_CLOSE => { page_files.stop(l.queue) }
+		QUEUE_REQUEST => { return _said(o, page_files.request(l.queue, a), l.queue.error) }
+		QUEUE_CANCEL => { return gpu.yes(page_files.cancel(l.queue, a)) }
+		QUEUE_TAKE => {
+			page_files.advance(l.queue)
+			if len(l.queue.ready)==0 { return 0 }
+			let x = l.queue.ready[0]
+			v[0] = x.ticket
+			v[1] = x.key
+			v[2] = x.bad ? 0 : l.queue.page
+			if a==0||v[2]>b { return 0 } // only asked
+			page_files.take(l.queue, p)
+			return 1
+		}
+		QUEUE_STATS => { _queue_stats(v, 0, l.queue) }
+		CLOSE => { texture_levels.shutdown(o.levels) }
+		_ => {}
+	}
+	return 0
+}
+
+fn _claim(o: Object, id: long) -> long {
+	let part = texture_levels.claim(o.levels, id)
+	let v = o.row
+	v[5] = 0
+	if part>=0 {
+		let r = texture_levels.region(o.levels, id, part)
+		v[0] = r.level
+		v[1] = r.layer
+		v[2] = r.w
+		v[3] = r.h
+		v[4] = r.depth
+		v[5] = texture_levels.bytes(o.levels, id, part)
+	}
+	if v[5]==0 { o.host.said(o.levels.error) }
+	return part
+}
+
+// `row` has the addresses and the sizes of the levels, as many as `row[0]` says; one alone gets the others from page_mips.
+fn _stage(o: Object, key: long, pin: bool, base: ptr) -> long {
+	let a = o.loader.atlas
+	let c = a.setup
+	let v = o.row
+	let from = page_stream.place(a)
+	let ring = a.s.ring
+	if v[0]==1 {
+		gpu.copy(gpu.inside(ring, from), base, long(c.side)*c.side*4)
+		page_mips.build(ring, int(from), c.side, c.page_levels, c.srgb)
+	} else {
+		var at = from
+		for i in 0..int(v[0]) {
+			gpu.copy(gpu.inside(ring, at), _pointer(v, 1+i), v[33+i])
+			at += v[33+i]
+		}
+	}
+	let ticket = page_stream.stage(a, key, from, pin)
+	return _said(o, ticket, a.error)
+}
+
+fn _see(o: Object) -> long {
+	let v = o.row
+	let limits = virtual_prefetch.Limits { tiles_x: int(v[0]), tiles_y: int(v[1]), levels: int(v[2]), layers: int(v[3]), regions: int(v[4]),
+		candidates: int(v[5]), examined: int(v[6]), requests: int(v[7]), pin_coarsest: v[8]!=0 }
+	let tickets = o.tickets
+	while len(tickets)>0 { pop(tickets) }
+	let refused = page_loader.see(o.loader, o.host.regions(), limits, v, tickets)
+	if refused!=0 { o.host.said(o.loader.error) }
+	o.host.tickets(tickets)
+	return refused
+}
+
+fn _mark(a: page_stream.Atlas, key: long, what: int) -> long {
+	if key<0 { return 0 }
+	if what==0 { return gpu.yes(virtual_pages.touch(a.pages, key)) }
+	if what==3 { return gpu.yes(page_stream.evict(a, key)) }
+	return gpu.yes(virtual_pages.pin(a.pages, key, what==1))
+}

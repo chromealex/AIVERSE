@@ -49,16 +49,20 @@ bool SpectraFxGpuSpawnScheduler::births(SpectraFxGpuSpawnState& state, float dt,
     return true;
 }
 
+namespace {
+fl_arr_f32 fours(std::span<const float4> v) { return {const_cast<float*>(&v.data()->x), int64_t(v.size() * 4)}; }
+} // namespace
+
 size_t spectraFxMoveParticles(std::span<float4> places, std::span<float4> speeds, const SpectraFxEvolutionParams& p, std::span<uint32_t> hits) {
     const SmallMemory memory;
-    return size_t(nemi_fdg_gpu_step(items(places), items(speeds), p.dt, p.damping, p.acceleration.x, p.acceleration.y, p.acceleration.z, p.groundHeight,
+    return size_t(nemi_fdg_gpu_step(fours(places), fours(speeds), p.dt, p.damping, p.acceleration.x, p.acceleration.y, p.acceleration.z, p.groundHeight,
                                     p.restitution, p.tangentRetention, p.collideGround, items(hits)));
 }
 
 size_t spectraFxDrawnParticles(std::span<const float4> places, std::span<const float4> speeds, float3 eye, float3 forward,
                                std::span<uint32_t> order, std::span<float4> to) {
     const ThreadMemory memory;
-    return size_t(nemi_fdg_gpu_drawn(items(places), items(speeds), eye.x, eye.y, eye.z, forward.x, forward.y, forward.z, items(order), items(to)));
+    return size_t(nemi_fdg_gpu_drawn(fours(places), fours(speeds), eye.x, eye.y, eye.z, forward.x, forward.y, forward.z, items(order), fours(to)));
 }
 
 bool spectraFxEvolveParticle(float4& place, float4& speed, const SpectraFxEvolutionParams& p, float& remaining) {

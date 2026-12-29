@@ -110,6 +110,9 @@ use relief_pixels
 use relief_rays
 use rig_settings
 use scene_groups
+use ray_scene
+use ray_tables
+use sprite_rows
 use screen_box
 use screen_needs
 use screen_tiles
@@ -4347,3 +4350,30 @@ fn _heat_field(c: heat.Config, laws: [heat.Law], matter: [u8], energy, air: [int
 @export(nemi_fdg_stage_times_keep) fn stage_times_keep(ring: [f64], at: int, start, finish: [f64]) { stage_times.keep(ring, at, start, finish) }
 
 @export(nemi_fdg_stage_times) fn stage_times_summary(ring: [f64], count: int, to: [f64]) -> stage_times.StageTimes { return stage_times.summary(ring, count, to) }
+
+@export(nemi_fdg_sprite_frame) fn sprite_frame(s: sprite_rows.SpriteSheet, uv: vec4) -> int = sprite_rows.frame(s, uv)
+
+@export(nemi_fdg_sprite_shape) fn sprite_shape(s: sprite_rows.SpriteSheet, at: int, r: sprite_rows.SpritePiece, mesh: [f32], uv: vec4, out: [vec2]) -> sprite_rows.SpriteCut {
+	return sprite_rows.shape(s, at, r, mesh, uv, out)
+}
+
+@export(nemi_fdg_sprite_order) fn sprite_order(quads: [sprite_rows.SpriteQuad], order: [int], corners: [sprite_rows.SpriteCorner]) {
+	sprite_rows.order(quads, order, corners)
+}
+
+@export(nemi_fdg_sprite_runs) fn sprite_runs(quads: [sprite_rows.SpriteQuad], order: [int], mask: u32) -> [u32] = sprite_rows.runs(quads, order, mask)
+
+@export(nemi_fdg_sprite_casters) fn sprite_casters(casters: [sprite_rows.SpriteCaster], corners: [sprite_rows.SpriteCorner]) -> [u32] {
+	return sprite_rows.casters(casters, corners)
+}
+
+// The tables that a ray of the card reads where it hits (ray_tables.fdg), to be made and called in a memory of their own.
+@export(nemi_fdg_ray_tables) fn ray_tables_of(facts: ptr) -> fn(ray_tables.RayDo, long, long, long, ptr, ptr) -> long = ray_tables.open(facts)
+
+@export(nemi_fdg_ray_row) fn ray_row(o: ray_tables.RayDrawn, material, flags: long) -> ray_tables.RayThing = ray_tables.row(o, material, flags)
+
+// The scene of rays of one renderer (ray_scene.fdg), to be made and called in a memory of its own.
+@export(nemi_fdg_ray_scene) fn ray_scene_of(facts, card: ptr) -> fn(ray_scene.RaySceneDo, ray_scene.RayRules, long, ptr) -> long = ray_scene.open(facts, card)
+
+// The number of the structure of a shape, from its 48 words.
+@export(nemi_fdg_ray_shape) fn ray_shape(words: [u32]) -> u64 = ray_scene.shape_key(words)

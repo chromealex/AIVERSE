@@ -1,0 +1,421 @@
+// Drawing the particles of particle_pool.fdg, and the order of their slots, made on the GPU of Metal: sorted from far to near for what is not
+// added up, or only the living ones, with the arguments of the draw. The order goes into a picture of 256 columns; it is good for the frame and
+// the picture of places that it was made from. Kernels: engine/compute/shaders/particles.fdg.
+//
+// Orders and what draws are rows that the caller keeps.
+use gpu
+use gpu_draw as draw
+use math
+use model_draft
+use particle_pool as pool
+use vectors
+
+// ---- orders
+
+// Places in an order. Behind them a row for each of the frames that may be on the way.
+const COUNT = 0 // slots
+const PADDED = 1 // a power of two, for sorting; 0: the living ones are packed
+const KERNEL = 2
+const OWNS = 3
+const FRAMES = 4
+const FRAME = 5 // numbers of a frame
+const ORDER = 19
+
+const PICTURE = 0
+const ITEMS = 1 // what is sorted, or how many live
+const COMMAND = 2 // of a draw
+const MADE = 3 // in which frame
+const SOURCE = 4 // from which picture
+
+const MOST_SORTED = 4096
+const COMMAND_BYTES = 20
+
+// Errors, see error_text.
+const NO_SORT = 1
+const DEVICE = 2 // the last error of the device
+const NO_FRAMES = 3
+const NO_VIEW = 4
+const NO_ENCODER = 5
+const NO_PICTURE = 6
+const NO_PACK = 11 // the same ones for packing
+const NO_PACK_FRAMES = 13
+const NO_PACK_POINT = 14
+const NO_PACK_ENCODER = 15
+const NO_PACK_PICTURE = 16
+const NO_FLOATS = 21
+const NO_BUFFERS = 22 // the last error of the device belongs behind it
+const NO_CRYSTALS = 23 // here too
+const SILENT = -1
+
+fn error_text(code: int) -> str {
+	return match code {
+		NO_SORT => "SpectraFX GPU alpha sorting requires Metal and <=4096 slots"
+		NO_FRAMES => "SpectraFX GPU alpha sort frame allocation failed"
+		NO_VIEW => "SpectraFX GPU alpha sort requires a valid view direction"
+		NO_ENCODER => "SpectraFX GPU alpha sort compute encoder unavailable"
+		NO_PICTURE => "SpectraFX GPU alpha sort output texture cannot be written"
+		NO_PACK => "SpectraFX GPU indirect compaction requires Metal and RGBA32F"
+		NO_PACK_FRAMES => "SpectraFX GPU compaction resource allocation failed"
+		NO_PACK_POINT => "SpectraFX GPU compaction called in a render/compute encoder"
+		NO_PACK_ENCODER => "SpectraFX GPU compaction compute encoder unavailable"
+		NO_PACK_PICTURE => "SpectraFX GPU compaction output texture cannot be written"
+		NO_FLOATS => "SpectraFX billboards need RGBA32F vertex texture fetch"
+		NO_BUFFERS => "SpectraFX GPU draw buffers/pipeline unavailable: "
+		NO_CRYSTALS => "SpectraFX crystal pipeline unavailable: "
+		_ => ""
+	}
+}
+
+// `shared`: a kernel of somebody else, or 0. Gives 0, or an error, and then `order` is empty.
+fn make_order(g: gpu.Gpu, order: [long], count: long, sorts: bool, kernel: ptr, shared: int) -> int {
+	if gpu.fact(g, gpu.BACKEND)!=gpu.METAL||!gpu.can(g, gpu.COMPUTE)||gpu.frame(g)==0||!gpu.can_with(g, gpu.FORMAT, draw.RGBA32F, 0)||count<1||count>(sorts ? MOST_SORTED : pool.MOST) {
+		return sorts ? NO_SORT : NO_PACK
+	}
+	order[COUNT] = count
+	if sorts {
+		order[PADDED] = 1
+		while order[PADDED]<count { order[PADDED] *= 2 }
+	}
+	order[OWNS] = gpu.yes(shared==0)
+	order[KERNEL] = shared!=0 ? shared : gpu.create_kernel(g, kernel, gpu.PLAIN, sorts ? "SpectraFX bitonic alpha depth sorting" : "SpectraFX GPU live-slot compact")
+	let wrong = order[KERNEL]==0 ? DEVICE : _make_frames(g, order, sorts)
+	if wrong!=0 { drop_order(g, order) }
+	return wrong
+}
+
+fn _make_frames(g: gpu.Gpu, order: [long], sorts: bool) -> int {
+	let desc = draw.texture_desc(pool.COLUMNS, pool.rows_of(order[COUNT]), draw.RGBA32F, draw.IMAGE, sorts ? "SpectraFX GPU sorted alpha indices" : "SpectraFX packed particle indices")
+	for i in 0..pool.RING {
+		let k = FRAMES+i*FRAME
+		// A frame has its own, for the one before it may still be read.
+		if sorts {
+			order[k+ITEMS] = gpu.create_buffer(g, gpu.STORAGE, order[PADDED]*8, 0, "SpectraFX per-frame alpha sort records")
+			order[k+PICTURE] = draw.create_texture(g, desc, [])
+		} else {
+			order[k+PICTURE] = draw.create_texture(g, desc, [])
+			order[k+ITEMS] = gpu.create_words(g, gpu.STORAGE, [0], gpu.DYNAMIC, "SpectraFX live particle count")
+			order[k+COMMAND] = gpu.create_words(g, gpu.STORAGE, [6, 0, 0, 0, 0], 0, "SpectraFX GPU indirect arguments")
+			if order[k+COMMAND]==0 { return NO_PACK_FRAMES }
+		}
+		if order[k+ITEMS]==0||order[k+PICTURE]==0 { return sorts ? NO_FRAMES : NO_PACK_FRAMES }
+	}
+	return 0
+}
+
+fn drop_order(g: gpu.Gpu, order: [long]) {
+	for i in 0..pool.RING {
+		let k = FRAMES+i*FRAME
+		if order[k+PICTURE]!=0 { draw.destroy_texture(g, int(order[k+PICTURE])) }
+		if order[k+ITEMS]!=0 { gpu.destroy_buffer(g, int(order[k+ITEMS])) }
+		if order[k+COMMAND]!=0 { gpu.destroy_buffer(g, int(order[k+COMMAND])) }
+	}
+	if order[OWNS]!=0&&order[KERNEL]!=0 { gpu.destroy_compute(g, int(order[KERNEL])) }
+	for i in 0..ORDER { order[i] = 0 }
+}
+
+fn order_bytes(order: [long]) -> long {
+	if order[KERNEL]==0 { return 0 }
+	let cells = long(pool.COLUMNS)*pool.rows_of(order[COUNT])*pool.CELL
+	return pool.RING*(cells+(order[PADDED]!=0 ? order[PADDED]*8 : 4+COMMAND_BYTES))
+}
+
+// The row of this frame, or 0.
+fn _frame(g: gpu.Gpu, order: [long]) -> int {
+	let frame = gpu.frame(g)
+	return frame==0 ? 0 : FRAMES+int(frame%pool.RING)*FRAME
+}
+
+fn _fits(order, now: [long]) -> bool = order[KERNEL]!=0&&now[pool.IS_READY]!=0&&now[pool.COUNT]==order[COUNT]
+
+// Whether the order belongs to the picture that the particles (`now` of the pool) have in this frame.
+fn is_made(g: gpu.Gpu, order, now: [long]) -> bool {
+	if !_fits(order, now) { return false }
+	let k = _frame(g, order)
+	return k!=0&&order[k+MADE]==gpu.frame(g)&&order[k+SOURCE]==now[pool.OUTPUT]
+}
+
+fn _finish(g: gpu.Gpu, order, now: [long], k: int) -> int {
+	order[k+MADE] = gpu.frame(g)
+	order[k+SOURCE] = now[pool.OUTPUT]
+	return 0
+}
+
+// The numbers of the living ones without gaps, and a draw of so many. After a step, outside of passes.
+fn pack(g: gpu.Gpu, order, now: [long]) -> int {
+	if !_fits(order, now)||gpu.frame(g)==0 { return SILENT }
+	let k = _frame(g, order)
+	order[k+MADE] = 0
+	order[k+SOURCE] = 0
+	if !gpu.can_update_shared(g) { return NO_PACK_POINT }
+	gpu.update_words(g, int(order[k+ITEMS]), [0], 1, 0)
+	let words: [u32] = array(4, 0)
+	words[0] = order[COUNT]
+	words[1] = pool.COLUMNS
+	for mode in 0..2 {
+		words[2] = mode
+		if !gpu.begin_compute(g, int(order[KERNEL])) { return NO_PACK_ENCODER }
+		gpu.compute_buffer(g, 0, int(order[k+ITEMS]))
+		gpu.compute_buffer(g, 1, int(order[k+COMMAND]))
+		let bound = gpu.compute_image(g, 0, int(order[k+PICTURE]))
+		gpu.compute_texture(g, 1, int(now[pool.OUTPUT]))
+		gpu.compute_words(g, words)
+		if bound { gpu.dispatch(g, mode==0 ? order[COUNT] : 1, 1) }
+		gpu.end_compute(g)
+		if !bound { return NO_PACK_PICTURE }
+	}
+	return _finish(g, order, now, k)
+}
+
+fn _is_finite(v: vectors.Vec) -> bool = v.x-v.x==0.0&&v.y-v.y==0.0&&v.z-v.z==0.0
+
+// The slots from far to near along `ahead`: a bitonic sort, each pass with an encoder of its own, so that it sees what the one before wrote.
+fn sort_far(g: gpu.Gpu, order, now: [long], eye, ahead: vectors.Vec) -> int {
+	if !_fits(order, now)||gpu.frame(g)==0||!gpu.can_update_shared(g)||!_is_finite(eye)||!_is_finite(ahead) { return SILENT }
+	let k = _frame(g, order)
+	order[k+MADE] = 0
+	order[k+SOURCE] = 0
+	let size = math.sqrt(vectors.dot(ahead, ahead))
+	if !(size>0.000001)||size-size!=0.0 { return NO_VIEW }
+	let way = ahead*(1.0/size)
+	let words: [u32] = array(16, 0)
+	let v: [f32] = [eye.x, eye.y, eye.z, 0.0, way.x, way.y, way.z, 0.0]
+	for i in 0..8 { words[i] = bitcast_u32(v[i]) }
+	words[8] = order[COUNT]
+	words[9] = order[PADDED]
+	words[10] = pool.COLUMNS
+	var wrong = _sort_pass(g, order, now, k, words, 0, 0, 0, order[PADDED])
+	var stage: long = 2
+	while wrong==0&&stage<=order[PADDED] {
+		var step = stage/2
+		while wrong==0&&step>0 {
+			wrong = _sort_pass(g, order, now, k, words, 1, stage, step, order[PADDED]/2)
+			step /= 2
+		}
+		stage *= 2
+	}
+	if wrong==0 { wrong = _sort_pass(g, order, now, k, words, 2, 0, 0, order[COUNT]) }
+	return wrong!=0 ? wrong : _finish(g, order, now, k)
+}
+
+fn _sort_pass(g: gpu.Gpu, order, now: [long], k: int, words: [u32], mode: int, stage, step, threads: long) -> int {
+	words[11] = stage
+	words[12] = step
+	words[13] = mode
+	if !gpu.begin_compute(g, int(order[KERNEL])) { return NO_ENCODER }
+	gpu.compute_buffer(g, 0, int(order[k+ITEMS]))
+	let bound = gpu.compute_image(g, 0, int(order[k+PICTURE]))
+	gpu.compute_texture(g, 1, int(now[pool.OUTPUT]))
+	gpu.compute_words(g, words)
+	if bound { gpu.dispatch(g, threads, 1) }
+	gpu.end_compute(g)
+	return bound ? 0 : NO_PICTURE
+}
+
+// ---- looks
+
+// Shapes: a round spot, or crystals of render/MacroCrystal.h.
+const SPOT: f32 = 0.0
+const HEXAGON: f32 = 8.0
+const SNOWFLAKE: f32 = 9.0
+
+// Places in a look.
+const COLOR = 0 // three
+const RADIUS = 3
+const ADDS = 4
+const SHAPE = 5
+const THICKNESS = 6 // of its radius
+const NORMAL = 7 // three
+const VARIES = 10
+const TURNS = 11 // in a life
+const SMOOTH = 12
+const SEED = 13
+const LOOK = 14
+
+fn _within(x, low, high: f32) -> bool = x>=low&&x<=high
+
+fn is_look(l: [f32]) -> bool {
+	for i in 0..LOOK {
+		if l[i]-l[i]!=0.0 { return false }
+	}
+	let n = vectors.vec(l[NORMAL], l[NORMAL+1], l[NORMAL+2])
+	return l[RADIUS]>0.0&&l[RADIUS]<=1000.0&&(l[SHAPE]==SPOT||l[SHAPE]==HEXAGON||l[SHAPE]==SNOWFLAKE)&&_within(l[THICKNESS], 0.01, 1.0)&&
+		_within(l[VARIES], 0.0, 1.0)&&_within(l[TURNS], 0.0, 8.0)&&l[SEED]<=16777215.0&&_within(vectors.dot(n, n), 1.0e-8, 1.0e8)
+}
+
+// Such crystals differ, so they want the numbers of births.
+fn needs_names(l: [f32]) -> bool = l[SHAPE]!=SPOT&&(l[VARIES]>0.0||l[TURNS]>0.0)
+
+// ---- drawing
+
+// Places in the row of what draws.
+const CORNERS = 0
+const INDICES = 1
+const SHADER = 2
+const MIXED = 3
+const ADDED = 4
+const CRYSTAL = 5
+const CRYSTAL_MIXED = 6
+const CRYSTAL_ADDED = 7
+const DRAWS = 8
+
+fn _pipeline(g: gpu.Gpu, shader, blend: int, label: str) -> int {
+	let d = draw.pipeline_desc(shader, [draw.Attribute { location: 0, format: draw.FLOAT2, at: 0 }], 8, label)
+	d.cull = draw.CULL_NONE
+	d.depth_write = false
+	d.blend = blend
+	return draw.create_pipeline(g, d)
+}
+
+// Gives 0, or an error, and then `with` is empty.
+fn make(g: gpu.Gpu, with: [u32], vertex, fragment, metal: str) -> int {
+	if !gpu.can_with(g, gpu.FORMAT, draw.RGBA32F, 0) { return NO_FLOATS }
+	with[SHADER] = draw.create_shader(g, draw.shader_desc(vertex, fragment, metal, "SpectraFX GPU billboards", 3, 1))
+	if with[SHADER]==0 { return DEVICE }
+	with[CORNERS] = gpu.create_floats(g, gpu.VERTEX, [-1.0, -1.0, 1.0, -1.0, 1.0, 1.0, -1.0, 1.0], 0, "SpectraFX GPU quad")
+	with[INDICES] = gpu.create_bytes(g, gpu.INDEX, [0, 0, 1, 0, 2, 0, 0, 0, 2, 0, 3, 0], 0, "SpectraFX GPU indices")
+	with[MIXED] = _pipeline(g, int(with[SHADER]), draw.ALPHA, "SpectraFX GPU alpha quads")
+	with[ADDED] = _pipeline(g, int(with[SHADER]), draw.ADDITIVE, "SpectraFX GPU additive quads")
+	if with[CORNERS]!=0&&with[INDICES]!=0&&with[MIXED]!=0&&with[ADDED]!=0 { return 0 }
+	drop(g, with)
+	return NO_BUFFERS
+}
+
+// What crystals want, made when one is to be drawn, not in a pass.
+fn make_crystals(g: gpu.Gpu, with: [u32], vertex, fragment, metal: str) -> int {
+	if with[CRYSTAL]!=0 { return 0 }
+	with[CRYSTAL] = draw.create_shader(g, draw.shader_desc(vertex, fragment, metal, "SpectraFX analytic crystals", 3, 1))
+	if with[CRYSTAL]==0 { return DEVICE }
+	with[CRYSTAL_MIXED] = _pipeline(g, int(with[CRYSTAL]), draw.ALPHA, "SpectraFX analytic alpha crystals")
+	with[CRYSTAL_ADDED] = _pipeline(g, int(with[CRYSTAL]), draw.ADDITIVE, "SpectraFX analytic additive crystals")
+	if with[CRYSTAL_MIXED]!=0&&with[CRYSTAL_ADDED]!=0 { return 0 }
+	_drop_crystals(g, with)
+	return NO_CRYSTALS
+}
+
+fn _drop_crystals(g: gpu.Gpu, with: [u32]) {
+	if with[CRYSTAL_MIXED]!=0 { draw.destroy_pipeline(g, int(with[CRYSTAL_MIXED])) }
+	if with[CRYSTAL_ADDED]!=0 { draw.destroy_pipeline(g, int(with[CRYSTAL_ADDED])) }
+	if with[CRYSTAL]!=0 { draw.destroy_shader(g, int(with[CRYSTAL])) }
+	for i in CRYSTAL..DRAWS { with[i] = 0 }
+}
+
+fn drop(g: gpu.Gpu, with: [u32]) {
+	_drop_crystals(g, with)
+	if with[MIXED]!=0 { draw.destroy_pipeline(g, int(with[MIXED])) }
+	if with[ADDED]!=0 { draw.destroy_pipeline(g, int(with[ADDED])) }
+	if with[CORNERS]!=0 { gpu.destroy_buffer(g, int(with[CORNERS])) }
+	if with[INDICES]!=0 { gpu.destroy_buffer(g, int(with[INDICES])) }
+	if with[SHADER]!=0 { draw.destroy_shader(g, int(with[SHADER])) }
+	for i in 0..DRAWS { with[i] = 0 }
+}
+
+// How to see it: `view` has the matrix, the camera's right and up, and how much the spots cover.
+const VIEW = 23
+
+// The numbers of the shader; SELECTS says whether an order is used. Empty if the view is no good for crystals, whose rays go back through it.
+const SPOT_SELECTS = 29
+const CRYSTAL_SELECTS = 37
+
+fn _spots(view, l: [f32], tinted: bool) -> [f32] {
+	let to: [f32] = array(32, 0.0)
+	for i in 0..16 { to[i] = view[i] }
+	for i in 0..3 {
+		to[16+i] = view[16+i]
+		to[20+i] = view[19+i]
+	}
+	for i in 0..4 { to[24+i] = l[i] }
+	to[28] = f32(pool.COLUMNS)
+	to[30] = view[22]
+	to[31] = tinted ? 1.0 : 0.0
+	return to
+}
+
+fn _column(m: [f32], i: int) -> vec4 = vec4(m[i*4], m[i*4+1], m[i*4+2], m[i*4+3])
+
+fn _crystals(view, l: [f32], from_zero: bool) -> [f32] {
+	let to: [f32] = array(56, 0.0)
+	let m = mat4(_column(view, 0), _column(view, 1), _column(view, 2), _column(view, 3))
+	let back = model_draft.inverse(m)
+	let same = m*back
+	for c in 0..4 {
+		for r in 0..4 {
+			let wanted: f32 = c==r ? 1.0 : 0.0
+			if !(abs(same[c][r]-wanted)<=0.02)||back[c][r]-back[c][r]!=0.0||m[c][r]-m[c][r]!=0.0 { return [] }
+			to[c*4+r] = m[c][r]
+			to[16+c*4+r] = back[c][r]
+		}
+	}
+	for i in 0..4 { to[32+i] = l[i] }
+	to[36] = f32(pool.COLUMNS)
+	to[38] = l[SHAPE]
+	to[39] = from_zero ? 1.0 : 0.0
+	let z = vectors.unit(vectors.vec(l[NORMAL], l[NORMAL+1], l[NORMAL+2]))
+	let x = vectors.unit(vectors.cross(abs(z.y)<0.99 ? vectors.up(1.0) : vectors.vec(0.0, 0.0, 1.0), z))
+	let y = vectors.cross(z, x)
+	// Behind the axes: how long the arms and branches are where nothing varies, and the thickness.
+	let axes: [f32] = [x.x, x.y, x.z, 0.87, y.x, y.y, y.z, 0.3, z.x, z.y, z.z, l[THICKNESS], l[VARIES], l[TURNS], l[SMOOTH], l[SEED]]
+	for i in 0..16 { to[40+i] = axes[i] }
+	return to
+}
+
+// In a pass, after the step. `sorted` and `packed` are orders or empty; the sorted one is taken first. `tints`: a picture with a color and a size
+// for each slot, or 0.
+fn show(g: gpu.Gpu, with: [u32], now, sorted, packed: [long], view, l: [f32], tints: int) -> bool {
+	if with[SHADER]==0||now[pool.IS_READY]==0||now[pool.COUNT]==0||now[pool.OUTPUT]==0 { return false }
+	let twin = now[pool.TWIN]!=0
+	if now[pool.DRAWN]==0 { return true }
+	for i in 16..VIEW {
+		if view[i]-view[i]!=0.0 { return false }
+	}
+	if !is_look(l)||!_within(view[22], 0.0, 1.0) { return false }
+	let crystal = l[SHAPE]!=SPOT
+	if crystal&&(view[22]!=1.0||tints!=0||with[CRYSTAL]==0)||tints!=0&&twin { return false }
+	let named = needs_names(l)
+	if named&&(now[pool.NAMES]==0||now[pool.NAMES_READY]==0) { return false }
+	// The twin has packed and sorted them already.
+	let is_sorted = !twin&&len(sorted)>0&&is_made(g, sorted, now)
+	let is_packed = !twin&&!is_sorted&&len(packed)>0&&is_made(g, packed, now)
+	let numbers = crystal ? _crystals(view, l, gpu.fact(g, gpu.CLIP_FROM_ZERO)!=0) : _spots(view, l, tints!=0)
+	if len(numbers)==0 { return false }
+	let selects = crystal ? CRYSTAL_SELECTS : SPOT_SELECTS
+	if is_sorted||is_packed { numbers[selects] = 1.0 }
+	let places = int(now[pool.OUTPUT])
+	draw.set_pipeline(g, int(with[(crystal ? CRYSTAL_MIXED : MIXED)+(l[ADDS]!=0.0 ? 1 : 0)]))
+	draw.set_vertices(g, int(with[CORNERS]), 0)
+	draw.set_indices(g, int(with[INDICES]), 0)
+	draw.set_texture(g, 0, places)
+	// Each picture that the shader names has to be there, also where it is not looked at.
+	draw.set_texture(g, 1, is_sorted ? int(sorted[_frame(g, sorted)+PICTURE]) : is_packed ? int(packed[_frame(g, packed)+PICTURE]) : places)
+	draw.set_texture(g, 2, named ? int(now[pool.NAMES]) : tints!=0 ? tints : places)
+	draw.set_floats(g, 0, numbers)
+	if is_packed {
+		if draw.draw_gpu(g, int(packed[_frame(g, packed)+COMMAND]), 0) { return true }
+		numbers[selects] = 0.0
+		draw.set_texture(g, 1, places)
+		draw.set_floats(g, 0, numbers)
+	}
+	draw.draw_indexed(g, 6, 0, 0, now[pool.DRAWN])
+	return true
+}
+
+fn _plain() -> [f32] = [1.0, 1.0, 1.0, 0.2, 0.0, 0.0, 0.1, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+
+test "looks" {
+	let l = _plain()
+	assert is_look(l)&&!needs_names(l)
+	l[TURNS] = 2.0
+	assert is_look(l)&&!needs_names(l)
+	l[SHAPE] = HEXAGON
+	assert is_look(l)&&needs_names(l)
+	l[SHAPE] = 7.0
+	assert !is_look(l)
+}
+
+test "the numbers of a crystal look along its normal" {
+	let view: [f32] = array(VIEW, 0.0)
+	for i in 0..4 { view[i*5] = 2.0 }
+	let n = _crystals(view, _plain(), true)
+	assert len(n)==56&&n[0]==2.0&&n[16]==0.5&&n[39]==1.0&&n[40]==1.0&&n[45]==1.0&&n[50]==1.0
+	view[0] = 0.0
+	assert len(_crystals(view, _plain(), true))==0
+}
