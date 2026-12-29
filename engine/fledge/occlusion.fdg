@@ -1,0 +1,239 @@
+// What hides what, without a graphics card: large things drawn into a small depth buffer, a pyramid of its farthest depths, and
+// boxes against it. Whatever is not certain is not hidden. engine/compute/shaders/occluders.fdg and depth_pyramid.fdg do the same
+// on the GPU.
+//
+// Depth is 0 to 1, 1 is far. Clip space is that of OpenGL (y up, depth from -w); a pyramid may also have the one of Metal.
+use math
+
+const MOST_LEVELS = 16
+const ROOM: f32 = 0.0001 // a box has to be farther than what hides it by more than this
+
+struct Depth {
+	width, height: int
+	values: [f32] // the bottom row first
+	corners: [f32] // of the pixels, -1 where nothing is; empty between two calls of `draw`
+}
+
+fn depth(width, height: int) -> Depth {
+	return Depth { width: width, height: height, values: array(width*height, f32(1.0)), corners: array((width+1)*(height+1), f32(-1.0)) }
+}
+
+value struct _Corner {
+	x, y, z: f64
+	good: bool
+}
+
+// `clip`: 16 numbers, column by column. A corner behind the near side takes its triangle away.
+fn _corner(d: Depth, clip, points: [f32], i: int) -> _Corner {
+	let none = _Corner { x: 0.0, y: 0.0, z: 0.0, good: false }
+	if i<0||3*i+3>len(points) { return none }
+	let x = f64(points[3*i])
+	let y = f64(points[3*i+1])
+	let z = f64(points[3*i+2])
+	let w = f64(clip[3])*x+f64(clip[7])*y+f64(clip[11])*z+f64(clip[15])
+	let at_x = f64(clip[0])*x+f64(clip[4])*y+f64(clip[8])*z+f64(clip[12])
+	let at_y = f64(clip[1])*x+f64(clip[5])*y+f64(clip[9])*z+f64(clip[13])
+	let at_z = f64(clip[2])*x+f64(clip[6])*y+f64(clip[10])*z+f64(clip[14])
+	if !(w>1e-5)||!(at_z>-w)||!(abs(at_x)<1e30)||!(abs(at_y)<1e30)||!(at_z<1e30) { return none }
+	return _Corner { x: (at_x/w*0.5+0.5)*f64(d.width), y: (at_y/w*0.5+0.5)*f64(d.height), z: at_z/w*0.5+0.5, good: true }
+}
+
+// Draws one thing without holes smaller than a pixel: three numbers for each point, three points for each triangle. A pixel
+// counts if all its corners are covered, with the farthest depth of the triangles there. How many triangles were drawn.
+fn draw(d: Depth, points: [f32], triangles: [int], clip: [f32]) -> int {
+	let row = d.width+1
+	var drawn = 0
+	var left = row
+	var right = -1
+	var bottom = d.height+1
+	var top = -1
+	for t in 0..len(triangles)/3 {
+		let a = _corner(d, clip, points, triangles[3*t])
+		var b = _corner(d, clip, points, triangles[3*t+1])
+		var c = _corner(d, clip, points, triangles[3*t+2])
+		if !a.good||!b.good||!c.good { continue }
+		let far = max(a.z, max(b.z, c.z))
+		let area = (b.x-a.x)*(c.y-a.y)-(c.x-a.x)*(b.y-a.y)
+		if far>=1.0||!(abs(area)>1e-12) { continue }
+		if area<0.0 {
+			let other = b
+			b = c
+			c = other
+		}
+		drawn++
+		let x0 = int(max(0.0, min(f64(row), math.ceil(min(a.x, min(b.x, c.x))))))
+		let x1 = int(max(-1.0, min(f64(d.width), floor(max(a.x, max(b.x, c.x))))))
+		let y0 = int(max(0.0, min(f64(d.height+1), math.ceil(min(a.y, min(b.y, c.y))))))
+		let y1 = int(max(-1.0, min(f64(d.height), floor(max(a.y, max(b.y, c.y))))))
+		if x0>x1||y0>y1 { continue }
+		left = min(left, x0)
+		right = max(right, x1)
+		bottom = min(bottom, y0)
+		top = max(top, y1)
+		let z = f32(far)
+		for y in y0..y1+1 {
+			let at = f64(y)
+			// the part of the row to the left of all three sides
+			let ab = _Side { slope: b.y-a.y, rest: (b.x-a.x)*(at-a.y)+(b.y-a.y)*a.x }
+			let bc = _Side { slope: c.y-b.y, rest: (c.x-b.x)*(at-b.y)+(c.y-b.y)*b.x }
+			let ca = _Side { slope: a.y-c.y, rest: (a.x-c.x)*(at-c.y)+(a.y-c.y)*c.x }
+			for x in x0..x1+1 {
+				let p = f64(x)
+				if ab.rest-ab.slope*p>=0.0&&bc.rest-bc.slope*p>=0.0&&ca.rest-ca.slope*p>=0.0 { d.corners[y*row+x] = max(d.corners[y*row+x], z) }
+			}
+		}
+	}
+	for y in bottom..min(top, d.height) {
+		for x in left..min(right, d.width) {
+			let at = y*row+x
+			let a = d.corners[at]
+			let b = d.corners[at+1]
+			let c = d.corners[at+row]
+			let e = d.corners[at+row+1]
+			if min(min(a, b), min(c, e))>=0.0 { d.values[y*d.width+x] = min(d.values[y*d.width+x], max(max(a, b), max(c, e))) }
+		}
+	}
+	for y in bottom..top+1 {
+		for x in left..right+1 { d.corners[y*row+x] = f32(-1.0) }
+	}
+	return drawn
+}
+
+value struct _Side {
+	slope, rest: f64
+}
+
+// How the levels are made: blocks of 1<<first pixels for the first, of 1<<next for the others. A box goes up a level while it is
+// wider than `fine` texels and is given up if it is still wider than `most`.
+struct Kind {
+	first, next, fine, most: int
+	from_zero: bool // clip space: depth from 0, y of the pyramid down
+}
+
+fn halves() -> Kind { return Kind { first: 0, next: 1, fine: 1, most: 3, from_zero: false } }
+fn blocks_of_four() -> Kind { return Kind { first: 2, next: 2, fine: 11, most: 11, from_zero: true } }
+
+struct Pyramid {
+	kind: Kind
+	size: [int] // width and height of the depth buffer
+	first, width, height: [int] // of each level
+	values: [f32]
+}
+
+// The levels without values, as much room as a kernel needs. None for sizes that do not fit.
+fn plan(width, height: int, kind: Kind, levels: int) -> Pyramid? {
+	if width<1||height<1||width>65536||height>65536||levels<1||levels>MOST_LEVELS||kind.first<0||kind.first>4||kind.next<1||kind.next>4||kind.fine>kind.most||kind.most>64 { return none }
+	let out = Pyramid { kind: kind, size: [width, height], first: [], width: [], height: [], values: [] }
+	var words = 0
+	var w = width
+	var h = height
+	for l in 0..levels {
+		let block = 1<<(l==0 ? kind.first : kind.next)
+		w = (w+block-1)/block
+		h = (h+block-1)/block
+		push(out.first, words)
+		push(out.width, w)
+		push(out.height, h)
+		words += w*h
+		if w==1&&h==1 { break }
+	}
+	out.values = array(words, f32(0.0))
+	return out
+}
+
+// A depth that is not 0 to 1 counts as far.
+fn pyramid(depth: [f32], width, height: int, kind: Kind, levels: int) -> Pyramid? {
+	if len(depth)!=width*height { return none }
+	let p = plan(width, height, kind, levels)?
+	if kind.first==0 {
+		for i in 0..width*height {
+			let z = depth[i]
+			p.values[i] = z>=0.0&&z<=1.0 ? z : 1.0
+		}
+	} else {
+		_level(p.values, 0, p.width[0], p.height[0], map(depth, z => z>=0.0&&z<=1.0 ? z : f32(1.0)), 0, width, height, 1<<kind.first)
+	}
+	for l in 1..len(p.first) { _level(p.values, p.first[l], p.width[l], p.height[l], p.values, p.first[l-1], p.width[l-1], p.height[l-1], 1<<kind.next) }
+	return p
+}
+
+// Each value is the farthest of a block.
+fn _level(out: [f32], to, wide, tall: int, values: [f32], from, width, height, block: int) {
+	for y in 0..tall {
+		for j in y*block..min((y+1)*block, height) {
+			let row = from+j*width
+			let line = to+y*wide
+			if block==2 {
+				for x in 0..width/2 { out[line+x] = max(out[line+x], max(values[row+2*x], values[row+2*x+1])) }
+				if width%2!=0 { out[line+wide-1] = max(out[line+wide-1], values[row+width-1]) }
+				continue
+			}
+			for x in 0..wide {
+				var far = out[line+x]
+				for i in x*block..min((x+1)*block, width) { far = max(far, values[row+i]) }
+				out[line+x] = far
+			}
+		}
+	}
+}
+
+// Is a box behind what the pyramid shows? `clip`: 16 numbers, column by column; the box: its low corner, then its high one.
+fn hidden(p: Pyramid, clip, bounds: [f32]) -> bool {
+	if len(clip)!=16||len(bounds)!=6||!(bounds[0]<=bounds[3]&&bounds[1]<=bounds[4]&&bounds[2]<=bounds[5]) { return false }
+	let kind = p.kind
+	let wide = p.size[0]
+	let tall = p.size[1]
+	let levels = len(p.first)
+	var left: f32 = 1.0
+	var bottom: f32 = 1.0
+	var right: f32 = 0.0
+	var top: f32 = 0.0
+	var nearest: f32 = 1.0
+	for k in 0..8 {
+		let x = bounds[(k&1)*3]
+		let y = bounds[1+(k>>1&1)*3]
+		let z = bounds[2+(k>>2)*3]
+		let w = clip[3]*x+clip[7]*y+clip[11]*z+clip[15]
+		let at_x = clip[0]*x+clip[4]*y+clip[8]*z+clip[12]
+		let at_y = clip[1]*x+clip[5]*y+clip[9]*z+clip[13]
+		let at_z = clip[2]*x+clip[6]*y+clip[10]*z+clip[14]
+		// also for numbers that are none
+		if !(w>1e-5&&w<3.4e38) { return false }
+		if kind.from_zero {
+			if !(at_z>0.0&&at_z<w&&abs(at_x)<=w&&abs(at_y)<=w) { return false }
+			let v = at_y/w*-0.5+0.5
+			bottom = min(bottom, v)
+			top = max(top, v)
+			nearest = min(nearest, at_z/w)
+		} else {
+			if !(abs(at_x)<w&&abs(at_y)<w&&abs(at_z)<w) { return false }
+			let v = at_y/w*0.5+0.5
+			bottom = min(bottom, v)
+			top = max(top, v)
+			nearest = min(nearest, at_z/w*0.5+0.5)
+		}
+		let u = at_x/w*0.5+0.5
+		left = min(left, u)
+		right = max(right, u)
+	}
+	var x0 = max(int(left*f32(wide))-1, 0)>>kind.first
+	var y0 = max(int(bottom*f32(tall))-1, 0)>>kind.first
+	var x1 = min(int(math.ceil(f64(right*f32(wide))))+1, wide-1)>>kind.first
+	var y1 = min(int(math.ceil(f64(top*f32(tall))))+1, tall-1)>>kind.first
+	var l = 0
+	while l+1<levels&&(x1-x0>kind.fine||y1-y0>kind.fine) {
+		x0 = x0>>kind.next
+		y0 = y0>>kind.next
+		x1 = x1>>kind.next
+		y1 = y1>>kind.next
+		l++
+	}
+	if x1-x0>kind.most||y1-y0>kind.most { return false }
+	for y in y0..y1+1 {
+		let row = p.first[l]+y*p.width[l]
+		for x in x0..x1+1 {
+			if !(nearest>p.values[row+x]+ROOM) { return false }
+		}
+	}
+	return true
+}

@@ -312,6 +312,59 @@ fn update_joined(d: s.Device, id: int, data: ptr, size, at, joined: long) {
 	}
 }
 
+// Writes of a list of commands (`play` of draw.fdg) that follow one another, from command `i`; the number of the next one. Several into a
+// buffer that the GPU does not read are done here at once, as `update` does each.
+fn updates(d: s.Device, list: ptr, i, count: int) -> int {
+	let head = s.at(list, 3*i)
+	let id = int(head>>32&0xFFFFFFFF)
+	let more = i+1<count&&s.at(list, 3*i+3)==head
+	if more&&s.has_buffer(d, id) {
+		let b = d.buffers[id-1]
+		if b.host&&b.count==1 {
+			let only = b.versions[0]
+			if only.used<d.serial&&only.used<=d.completed&&only.synced==b.writes {
+				let k = _direct(b, only.mem.mapped, list, head, i, count)
+				if k>i {
+					only.synced = b.writes
+					b.log_from = b.writes
+					return k
+				}
+			}
+		}
+	}
+	let how = s.at(list, 3*i+2)
+	update_joined(d, id, vk.ptr_at(list, 3*i+1), how&0xFFFFF, how>>32, how>>20&0xFFF)
+	return i+1
+}
+
+fn _direct(b: s.Buffer, mapped, list: ptr, head: long, i, count: int) -> int {
+	let shadow = b.shadow
+	let room = b.size
+	var bytes: long = 0
+	var joined: long = 0
+	var k = i
+	while k<count&&s.at(list, 3*k)==head {
+		let how = s.at(list, 3*k+2)
+		let size = how&0xFFFFF
+		let at = how>>32
+		if size==0||at<0||at+size>room||at==0&&b.discard&&size<room { break }
+		let from = vk.ptr_at(list, 3*k+1)
+		vk.copy_mem(c.offset(shadow, at), from, size)
+		vk.copy_mem(c.offset(mapped, at), from, size)
+		bytes += size
+		joined += how>>20&0xFFF
+		k++
+	}
+	let n = long(k-i)
+	b.writes += n
+	b.shadowed += bytes
+	b.mapped += bytes
+	b.requested += bytes
+	b.updates += n+joined
+	b.reused += n+joined
+	return k
+}
+
 // The current version, now used by this frame. Null for a wrong id.
 fn resolve(d: s.Device, id: int) -> ptr {
 	if !s.has_buffer(d, id) { return vk.null() }

@@ -1,4 +1,4 @@
-// The nodes of a tree of boxes, engine/spatial/FloatBoxHierarchy.h.
+// The nodes of a tree of boxes, made by engine/fledge/float_tree.fdg.
 
 struct Node {
 	low: vec4

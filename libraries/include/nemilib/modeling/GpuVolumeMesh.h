@@ -49,8 +49,9 @@ inline int64_t volumeMeshSample(const std::vector<float>& lattice, int n, terraw
 inline terraweave::caverns::CaveMesh gpuVolumeMeshCompact(const std::vector<float>& lattice, int n, terraweave::caverns::ChunkKey3 key,
                                                           uint32_t resolution, const std::vector<int32_t>& edges, const std::vector<int32_t>& tris,
                                                           uint32_t total, size_t* ties = nullptr) {
-    return terraweave::caverns::gpuCaveCompact([&](terraweave::caverns::PointCm q) { return volumeMeshSample(lattice, n, q); }, key, resolution, 100,
-                                               edges, tris, total, ties);
+    if (ties) *ties = terraweave::caverns::gpuCaveTies(edges, tris, total);
+    return terraweave::caverns::caveMeshFromEdges({}, key, resolution, 100, [&](terraweave::caverns::PointCm q) { return volumeMeshSample(lattice, n, q); },
+                                                    edges, std::span(tris).first(size_t(total) * 3));
 }
 
 // Flow: quantize -> countTriangles + edgeMasks -> CPU gpuCavePrefix + gpuCaveEdgeTable -> edgeVertices ->

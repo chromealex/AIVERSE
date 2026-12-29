@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 #include "../../data/Json.h"
-#include "engine/fledge/ViewShores.h"
+#include "engine/view/fledge/ViewShores.h"
 
 namespace nemi::game::water {
 

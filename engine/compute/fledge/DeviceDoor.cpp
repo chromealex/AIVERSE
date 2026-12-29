@@ -208,7 +208,10 @@ uint32_t prepareIcb(Device& d, const int64_t* r, const uint32_t* words, const vo
 
 } // namespace
 
-DeviceDoor::DeviceDoor(Device& device) : c_{&enter, this}, device_(device) {}
+DeviceDoor::DeviceDoor(Device& device) : c_{&enter, device.commandList(), this}, device_(device) {
+    static int64_t none[8 + 3 * 256 + 128];   // for a device without a list: it takes no command
+    if (!c_.list) c_.list = none;
+}
 DeviceDoor::~DeviceDoor() = default;
 
 // What a frame asks for most is here, the rest in functions of its own: this one keeps next to nothing on the stack. Nothing may be thrown

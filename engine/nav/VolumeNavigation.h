@@ -3,7 +3,7 @@
 // the Fledge package `navigation` (engine/fledge/SpaceWays.h), with a partial path toward the nearest cell when the budget runs out;
 // a quarter-cell line-of-sight walk smooths it. The bots library (VolumeNav.h) keeps its names for this.
 // Off-mesh links: GridLinks over cell indices x + nx * (y + ny * z).
-// GPU twin: GpuVolumeNavigation.h (searches and line tests, one thread per query).
+// GPU twin: engine/compute/shaders/volume_paths.fdg (searches and line tests, one thread per query).
 #pragma once
 #include <algorithm>
 #include <cstdint>

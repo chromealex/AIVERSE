@@ -1,6 +1,8 @@
 #pragma once
 #include "CameraBehavior.h"
 #include "engine/gameplay/ThirdPersonCamera.h"
+#include <algorithm>
+#include <cmath>
 
 namespace nemi::render {
 // LENS adapter. Target and obstacle query share the current view origin.

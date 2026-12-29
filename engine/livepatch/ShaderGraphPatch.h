@@ -21,36 +21,12 @@ struct ShaderCandidate {
 };
 inline std::optional<ShaderCandidate> parseShaderCandidate(
         std::span<const std::uint8_t> bytes,std::size_t material) {
-    if(bytes.empty()||bytes.size()>65536)return {};
+    const auto d=fledge::patchDocuments(fledge::PatchDocument::Shader,bytes);
+    if(!d)return {};
     try {
-        const auto j=Json::parse(std::string(reinterpret_cast<const char*>(bytes.data()),bytes.size()));
-        if(!j.isObject()||j.size()!=3)return {};
-        const auto publication=view::parseAppearanceIdentity(j.getStr("publication"));
-        const auto version=view::parseAppearanceIdentity(j.getStr("version"));
-        const auto& g=j["graph"];
-        if(!publication||!version||version>UINT64_MAX-2||!g.isObject()||
-           g.getInt("version")!=1||g.getStr("domain")!="material")return {};
-        for(const auto& [key,value]:g.members()) {
-            (void)value;
-            if(key!="version"&&key!="domain"&&key!="nodes"&&key!="outputs"&&key!="parameters")return {};
-        }
-        if(!g["nodes"].isArray()||!g["nodes"].size()||g["nodes"].size()>48||
-           !g["outputs"].isObject()||g["outputs"].size()>6||
-           (g.has("parameters")&&(!g["parameters"].isObject()||g["parameters"].size()>32)))return {};
-        for(const auto& n:g["nodes"].items()) {
-            const auto op=n.getStr("op");
-            if(op=="sampleTexture"||op=="sampleTextureLod"||op=="sampleRadiance"||
-               op=="sampleRadianceLod"||op=="sampleVirtualTexture"||op=="sceneColor")return {};
-            // Existing compiler resolves only fixed built-in operations and the parsed expression node.
-            for(const auto& [key,value]:n.members()) {
-                (void)value;
-                if(key!="id"&&key!="op"&&key!="inputs"&&key!="value"&&key!="name"&&
-                   key!="mask"&&key!="position"&&key!="expr")return {};
-            }
-        }
-        auto p=render::graph::compile(g,"material");
+        auto p=render::graph::compile(Json::parse(d->found[0]),"material");
         if(!compatibleLiveShader(p))return {};
-        return ShaderCandidate{{publication,version,material},
+        return ShaderCandidate{{d->publication,d->version,material},
             std::make_shared<const render::graph::Program>(std::move(p))};
     }catch(...){return {};}
 }

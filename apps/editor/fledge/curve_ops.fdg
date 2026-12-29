@@ -1,0 +1,687 @@
+// Curves of difficulty: what share of first tries a player should lose at each level, which measured settings of the game come closest,
+// and how a campaign changes for one player. tools/balance/studio_curve.py fits presets to a curve and forecasts a campaign.
+// The curve is saved as "difficultyCurve" of game.json with the version before it, so that an experiment can be taken back.
+use amounts
+use game_data as data
+use ops
+
+const _KEY = "manifest.difficultyCurve"
+const _CLOSED = "Open a project first"
+const _TOOL = "tools/balance/studio_curve.py"
+const _MOST = 2147483647
+
+// ---- what designers choose from
+
+fn _numbers(of: [int]) -> data.Node {
+	let out = data.new_list()
+	for x in of { push(out.items, data.number_of(x)) }
+	return out
+}
+
+// Percent of first tries lost at each tenth of the campaign.
+fn _curve(id, en, ru: str, values: [int], about_en, about_ru: str) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "id", data.text_of(id))
+	data.put(out, "en", data.text_of(en))
+	data.put(out, "ru", data.text_of(ru))
+	data.put(out, "values", _numbers(values))
+	data.put(out, "descriptionEn", data.text_of(about_en))
+	data.put(out, "descriptionRu", data.text_of(about_ru))
+	return out
+}
+
+// A computer player in the place of a person, and an example of what a person of that kind shows; nobody measured it.
+fn _player(id, en, ru, ai: str, more: int, shows: str) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "id", data.text_of(id))
+	data.put(out, "en", data.text_of(en))
+	data.put(out, "ru", data.text_of(ru))
+	let plays = data.new_object()
+	data.put(plays, "preset", data.text_of(ai))
+	if more!=0 { data.put(plays, id=="max"||id=="min" ? "workersPerBase" : "thinkTicks", data.number_of(more)) }
+	data.put(out, "ai", plays)
+	let observation = data.new_object()
+	for part in split(shows, " ") {
+		let at = find(part, ":")
+		data.put(observation, part[..at], data.number_of(int(part[at+1..])))
+	}
+	data.put(out, "observation", observation)
+	return out
+}
+
+fn _curves() -> [data.Node] = [
+	_curve("intro", "Tutorial", "Обучение", [2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 20],
+		"Small steps leave room to learn each new action.", "Маленькие шаги дают время освоить каждое новое действие."),
+	_curve("story", "Story", "Сюжет", [5, 7, 9, 11, 13, 15, 17, 20, 23, 26, 30],
+		"Few retries keep the story moving, even near the end.", "Редкие повторы сохраняют темп истории даже ближе к финалу."),
+	_curve("classic", "Classic", "Классика", [10, 14, 18, 22, 26, 30, 34, 38, 42, 46, 50],
+		"A steady climb for a campaign with regular unlocks.", "Равномерный рост для кампании с регулярным открытием навыков."),
+	_curve("waves", "Waves", "Волны", [10, 25, 15, 30, 20, 35, 25, 45, 30, 50, 55],
+		"Alternate tests with easier recovery levels.", "После испытаний идут лёгкие уровни для передышки."),
+	_curve("stairs", "Steps", "Ступени", [10, 10, 10, 20, 20, 30, 30, 40, 40, 50, 50],
+		"Practice at each plateau before the next jump.", "На каждой ступени есть время закрепить навык перед скачком."),
+	_curve("exponential", "Accelerating", "Ускорение", [5, 6, 8, 11, 15, 20, 26, 34, 44, 58, 75],
+		"Slow opening, steep finale as builds mature.", "Плавное начало и резкий рост к финалу, когда сборка героя уже сложилась."),
+	_curve("hardcore", "Hardcore", "Хардкор", [30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80],
+		"Experienced players face frequent retries from the start.", "Для опытных игроков, готовых к повторам с первых уровней."),
+	_curve("boss", "Boss peaks", "Боссы", [10, 15, 20, 50, 15, 25, 60, 20, 30, 40, 75],
+		"Three encounter peaks with a reset after each chapter.", "Три пика на боссах с передышкой в начале следующей главы."),
+	_curve("fair", "Even contest", "Равные шансы", [50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50],
+		"Equal odds throughout. For ranked games use matchmaking only.", "Постоянные равные шансы. В рейтинговой игре только подбор соперников."),
+	_curve("survival", "Survival", "Выживание", [5, 10, 16, 23, 31, 40, 50, 61, 73, 85, 95],
+		"Late waves push the limits of endurance.", "Последние волны проверяют, как долго удастся продержаться."),
+]
+
+fn _players() -> [data.Node] = [
+	_player("novice", "Novice", "Новичок", "easy", 45, "performance:250 wins:3 failures:5 ratingGap:-300"),
+	_player("casual", "Casual", "Любитель", "easy", 0, "performance:400 wins:5 ratingGap:-100"),
+	_player("average", "Average", "Средний", "normal", 0, "performance:500 wins:6"),
+	_player("experienced", "Experienced", "Опытный", "hard", 8, "performance:700 wins:8 ratingGap:150"),
+	_player("expert", "Expert", "Эксперт", "hard", 3, "performance:900 wins:9 ratingGap:350"),
+	_player("cautious", "Cautious", "Осторожный", "defender", 0, "performance:550 wins:6 pressure:200"),
+	_player("aggressive", "Aggressive", "Агрессивный", "rush", 0, "performance:650 wins:7 pressure:850"),
+	_player("economist", "Economist", "Экономист", "economist", 0, "performance:600 wins:6 powerPercent:120"),
+	_player("max", "High progression", "Макс. прокачка", "hard", 24, "levelPercent:150 powerPercent:160 wins:8"),
+	_player("min", "Low progression", "Мин. прокачка", "easy", 6, "levelPercent:60 powerPercent:50 wins:3"),
+]
+
+fn _opponents() -> [str] = ["easy", "normal", "hard"]
+
+fn _catalog(a: ops.Ask) -> data.Node! {
+	let out = data.new_object()
+	data.put(out, "templates", data.Node { kind: data.LIST, text: "", names: [], items: _curves() })
+	data.put(out, "profiles", data.Node { kind: data.LIST, text: "", names: [], items: _players() })
+	data.put(out, "opponents", ops.words(_opponents()))
+	if ops.has_param(a, "tuning") { data.put(out, "settings", _variants(data.member(a.params, "tuning"))?) }
+	return ops.result(out)
+}
+
+// ---- parameters, checked strictly: a wrong name or number must not pass for the default
+
+fn _only(at: data.Node, allowed: str) -> bool! {
+	if at.kind!=data.OBJECT { fail("Expected an object") }
+	let names = split(allowed, " ")
+	for x in at.names { if !contains(names, x) { fail("Unexpected option: "+x) } }
+	return true
+}
+
+fn _integer(at: data.Node, low, high: int) -> int! {
+	let s = at.text
+	let from = starts_with(s, "-") ? 1 : 0
+	var good = at.kind==data.NUMBER&&len(s)>from&&len(s)<=11
+	for i in from..len(s) { good = good&&s[i]>='0'&&s[i]<='9' }
+	if good {
+		let v = long(s)
+		if v>=long(low)&&v<=long(high) { return int(v) }
+	}
+	fail($"Expected an integer in {low}..{high}")
+}
+
+fn _option(at: data.Node, key: str, otherwise, low, high: int) -> int! {
+	if data.has_name(at, key) { return _integer(data.member(at, key), low, high)? }
+	return otherwise
+}
+
+fn _flag(at: data.Node, key: str) -> bool! {
+	let x = data.member(at, key)
+	if data.has_name(at, key)&&x.kind!=data.TRUTH { fail("Expected boolean") }
+	return x.text=="true"
+}
+
+fn _put_number(to: data.Node, key: str, value: int) { data.put(to, key, data.number_of(value)) }
+
+fn _copy(of: data.Node) -> data.Node = data.Node { kind: of.kind, text: of.text, names: of.names[..], items: of.items[..] }
+
+fn _nothing() -> data.Node = data.Node { kind: data.NOTHING, text: "", names: [], items: [] }
+
+// All settings that lists of values make together. Neighbours differ in one value, as maxStep of a curve counts steps in this order.
+fn _variants(tuning: data.Node) -> data.Node! {
+	let known = "hpPercent thinkTicks waveCountPercent waveIntervalPercent rewardPercent"
+	_only(tuning, known)?
+	var rows = [data.new_object()]
+	for key in split(known, " ") {
+		if !data.has_name(tuning, key) { continue }
+		let values = data.member(tuning, key)
+		if values.kind!=data.LIST||len(values.items)==0||len(values.items)>32/len(rows) { fail("Choose 2 to 32 combinations") }
+		let ticks = key=="thinkTicks"
+		let next: [data.Node] = []
+		let seen: [int] = []
+		for value in values.items {
+			let v = _integer(value, ticks ? 1 : 10, ticks ? 3600 : 300)?
+			if contains(seen, v) { fail("Duplicate parameter value") }
+			push(seen, v)
+			for k in 0..len(rows) {
+				let row = _copy(rows[len(seen)%2==1 ? k : len(rows)-1-k])
+				data.put(row, key, value)
+				push(next, row)
+			}
+		}
+		rows = next
+	}
+	if len(rows)<2 { fail("Choose at least two combinations") }
+	let out = data.new_object()
+	for i in 0..len(rows) { data.put(out, $"variant{i+1}", rows[i]) }
+	return out
+}
+
+struct _Policy {
+	mode: int
+	ease, harden, step, games, share: int
+	weights: [int]
+}
+
+// How the game may answer one player; without it the curve holds for all.
+fn _policy(spec: data.Node, levels: int) -> _Policy! {
+	let out = _Policy { mode: 0, ease: 250, harden: 200, step: 50, games: 10, share: 600, weights: [40, 20, 20, 15, 5] }
+	if !data.has_name(spec, "policy") { return out }
+	let at = data.member(spec, "policy")
+	_only(at, "mode ease harden step minGames powerShare weights excluded")?
+	let modes = ["off", "level", "power", "winRate", "rating", "assistance", "performance", "director", "smart"]
+	let name = data.text_in(at, "mode", "")
+	out.mode = -1
+	for i in 0..len(modes) { if modes[i]==name { out.mode = i } }
+	if out.mode<0 { fail("Unknown difficulty mode") }
+	out.ease = _option(at, "ease", out.ease, 0, 500)?
+	out.harden = _option(at, "harden", out.harden, 0, 500)?
+	out.step = _option(at, "step", out.step, 1, 500)?
+	out.games = _option(at, "minGames", out.games, 1, 1000)?
+	out.share = _option(at, "powerShare", out.share, 0, 1000)?
+	var sum = 100
+	if data.has_name(at, "weights") {
+		let weights = data.member(at, "weights")
+		if weights.kind!=data.LIST||len(weights.items)!=5 { fail("Expected five weights") }
+		sum = 0
+		for i in 0..5 {
+			out.weights[i] = _integer(weights.items[i], 0, 100)?
+			sum += out.weights[i]
+		}
+	}
+	if sum!=100 { fail("Weights must total 100") }
+	if data.has_name(at, "excluded") {
+		let excluded = data.member(at, "excluded")
+		if excluded.kind!=data.LIST||len(excluded.items)>1024 { fail("Expected excluded levels") }
+		for x in excluded.items { _integer(x, 1, levels)? }
+	}
+	return out
+}
+
+// ---- fitting
+
+fn _request(spec: data.Node, study: bool) -> data.Node {
+	let args = data.new_list()
+	let file = data.new_object()
+	data.put(file, "file", spec)
+	push(args.items, file)
+	if study { push(args.items, data.text_of("--study")) }
+	return ops.hand_over("ask", _TOOL, args)
+}
+
+// Asks the script for the presets that come closest to the curve of `spec`.
+fn _fit(a: ops.Ask, spec: data.Node) -> data.Node! {
+	ops.project(a, _CLOSED)?
+	if spec.kind!=data.OBJECT||len(data.indented(spec, 2))>131072 { fail("Expected a curve specification up to 128 KiB") }
+	let measured = data.without(spec, "policy")
+	if !data.has_name(spec, "tuning") { return _request(measured, false) }
+	let settings = _variants(data.member(spec, "tuning"))?
+	let presets = data.member(spec, "presets")
+	if len(presets.items)!=len(settings.items) { fail("Incomplete tuning measurements") }
+	for i in 0..len(settings.names) {
+		let id = presets.kind==data.LIST ? data.text_in(presets.items[i], "id", "") : ""
+		if id!=settings.names[i] { fail("Tuning results must match catalog order") }
+	}
+	return _request(data.without(measured, "tuning"), false)
+}
+
+// Its answer, with what the script does not need to know.
+fn _fitted(a: ops.Ask, spec: data.Node) -> data.Node! {
+	let out = ops.answers(a)[0]
+	_policy(spec, len(data.member(out, "levels").items))?
+	if data.has_name(spec, "tuning") {
+		data.put(out, "settings", _variants(data.member(spec, "tuning"))?)
+		data.put(out, "tuning", data.member(spec, "tuning"))
+	}
+	for key in ["profile", "heroLevel"] { if data.has_name(spec, key) { data.put(out, key, data.member(spec, key)) } }
+	return out
+}
+
+fn _preview(a: ops.Ask) -> data.Node! {
+	let spec = data.member(a.params, "spec")
+	if len(ops.answers(a))==0 { return _fit(a, spec)? }
+	return ops.result(_fitted(a, spec)?)
+}
+
+// ---- the saved curve
+
+fn _saved(a: ops.Ask) -> data.Node = data.member(a.around, _KEY)
+
+// What the windows show of a saved curve; "version" tells whether it changed since.
+fn _document(saved: data.Node) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "version", data.text_of(data.indented(saved, 2)))
+	data.put(out, "spec", data.member(saved, "spec"))
+	data.put(out, "presets", data.member(saved, "presets"))
+	if data.has_name(saved, "experiment") { data.put(out, "experiment", data.member(saved, "experiment")) }
+	if data.has_name(saved, "previous") { data.put(out, "canRollback", ops.truth(true)) }
+	if data.has_name(saved, "settings") { data.put(out, "settings", data.member(saved, "settings")) }
+	return out
+}
+
+fn _get(a: ops.Ask) -> data.Node! {
+	ops.project(a, _CLOSED)?
+	return ops.result(_document(_saved(a)))
+}
+
+fn _check_version(a: ops.Ask) -> bool! {
+	if data.member(a.around, "unsaved").text=="true" { fail("Save pending project edits first") }
+	let expected = data.member(a.params, "expectedVersion")
+	if expected.kind==data.TEXT { ops.project(a, _CLOSED)? }
+	if expected.kind!=data.TEXT||expected.text!=data.indented(_saved(a), 2) { fail("Difficulty changed. Reload before saving.") }
+	return true
+}
+
+// A fitted curve as it is saved: a preset for each level, none while there are only targets.
+fn _plan(a: ops.Ask, spec: data.Node) -> data.Node! {
+	let report = _fitted(a, spec)?
+	let ids = data.new_list()
+	if data.member(report, "targetsOnly").text!="true" {
+		for row in data.member(report, "levels").items {
+			let preset = data.member(row, "preset")
+			if preset.kind!=data.TEXT { fail("Identical loss rates cannot distinguish presets") }
+			push(ids.items, preset)
+		}
+		if len(ids.items)==0 { fail("Missing difficulty levels") }
+	}
+	let out = data.new_object()
+	data.put(out, "spec", spec)
+	data.put(out, "presets", ids)
+	if data.has_name(report, "settings") { data.put(out, "settings", data.member(report, "settings")) }
+	return out
+}
+
+fn _save(value: data.Node) -> data.Node {
+	return ops.save("difficultyCurve", value, "Edit difficulty curve", "difficulty curve", _document(value))
+}
+
+fn _set(a: ops.Ask) -> data.Node! {
+	_check_version(a)?
+	let saved = _saved(a)
+	if data.has_name(saved, "experiment")||data.has_name(saved, "previous") { fail("Finish the experiment before saving") }
+	let spec = data.member(a.params, "spec")
+	if len(ops.answers(a))==0 { return _fit(a, spec)? }
+	return _save(_plan(a, spec)?)
+}
+
+// ---- experiments: a part of the players gets another curve, and one of the two stays
+
+fn _is_id(s: str) -> bool {
+	for c in s {
+		let letter = c>='a'&&c<='z'||c>='A'&&c<='Z'
+		if !letter&&!(c>='0'&&c<='9')&&c!='_'&&c!='-' { return false }
+	}
+	return s!=""&&len(s)<=64
+}
+
+fn _start(a: ops.Ask, saved: data.Node) -> data.Node! {
+	_only(a.params, "action expectedVersion id percentB spec")?
+	if !_is_id(ops.text_param(a, "id", "")) { fail("Use a unique experiment ID (letters, digits, _ or -)") }
+	if data.has_name(saved, "experiment")||data.has_name(saved, "previous") { fail("Finish the previous experiment first") }
+	let count = len(data.member(saved, "presets").items)
+	if count==0 { fail("Save a measured baseline first") }
+	let spec = data.member(a.params, "spec")
+	if len(ops.answers(a))==0 { return _fit(a, spec)? }
+	let variant = _plan(a, spec)?
+	if len(data.member(variant, "presets").items)!=count||data.write(data.member(saved, "spec"))==data.write(spec) {
+		fail("Use a different measured plan with the same level count")
+	}
+	let trial = data.new_object()
+	data.put(trial, "id", data.member(a.params, "id"))
+	_put_number(trial, "percentB", _integer(data.member(a.params, "percentB"), 1, 99)?)
+	data.put(trial, "variant", variant)
+	data.put(saved, "experiment", trial)
+	return _save(saved)
+}
+
+fn _experiment(a: ops.Ask) -> data.Node! {
+	_check_version(a)?
+	let saved = _saved(a)
+	let action = ops.text_param(a, "action", "")
+	if action=="start" { return _start(a, saved)? }
+	_only(a.params, "action expectedVersion")?
+	let running = data.has_name(saved, "experiment")
+	let done = data.has_name(saved, "previous")
+	if action=="rollback"&&running { return _save(data.without(saved, "experiment")) }
+	if action=="promote"&&running {
+		let next = data.member(data.member(saved, "experiment"), "variant")
+		data.put(next, "previous", data.without(saved, "experiment"))
+		return _save(next)
+	}
+	if action=="rollback"&&done { return _save(data.member(saved, "previous")) }
+	if action=="finish"&&done { return _save(data.without(saved, "previous")) }
+	fail("Invalid experiment transition")
+}
+
+// ---- forecast of a campaign
+
+// The same for one text of the saved curve: the report of a server names the plan that it belongs to.
+fn _mark(of: str) -> str {
+	var h: u64 = 14695981039346656037
+	for c in of { h = (h^u64(c))*1099511628211 }
+	return str(h)
+}
+
+fn _study(a: ops.Ask) -> data.Node! {
+	_only(a.params, "spec forecast source rows experimentId expectedVersion server")?
+	let given = data.member(a.params, "rows")
+	let has_id = ops.has_param(a, "experimentId")
+	let server = _flag(a.params, "server")?
+	if server {
+		_check_version(a)?
+		if ops.has_param(a, "rows")||ops.has_param(a, "spec")||has_id { fail("Server reports require the saved plan and no manual input") }
+	}
+	let saved = _saved(a)
+	let id = data.text_in(data.member(saved, "experiment"), "id", "")
+	if ops.has_param(a, "rows")||has_id {
+		_check_version(a)?
+		let own = data.member(a.params, "experimentId")
+		if ops.has_param(a, "spec")||given.kind!=data.LIST||len(given.items)>2048||own.kind!=data.TEXT||own.text!=id {
+			fail("Use saved targets and the current experiment ID")
+		}
+		for row in given.items {
+			_only(row, "level arm players firstLosses")?
+			_integer(data.member(row, "level"), 1, 1024)?
+			_integer(data.member(row, "firstLosses"), 0, _integer(data.member(row, "players"), 1, _MOST)?)?
+			let arm = data.text_in(row, "arm", "")
+			if arm!="A"&&arm!="B" { fail("Invalid arm") }
+		}
+	}
+	let spec = ops.has_param(a, "spec") ? data.member(a.params, "spec") : data.member(saved, "spec")
+	let answers = ops.answers(a)
+	if len(answers)==0 { return _fit(a, spec)? }
+	if len(answers)==2 { return ops.result(answers[1]) }
+	let request = data.new_object()
+	data.put(request, "levels", data.member(_fitted(a, spec)?, "levels"))
+	if server {
+		let game = data.text_in(a.around, "manifest.id", "")
+		if game=="" { fail("Missing project ID") }
+		data.put(request, "gameId", data.text_of(game))
+		data.put(request, "plan", data.text_of(_mark(data.write(saved))))
+		data.put(request, "experimentId", data.text_of(id))
+	}
+	for key in ["rows", "source", "experimentId", "forecast"] {
+		if ops.has_param(a, key) { data.put(request, key, data.member(a.params, key)) }
+	}
+	if !ops.has_param(a, "forecast")&&data.has_name(spec, "forecast") { data.put(request, "forecast", data.member(spec, "forecast")) }
+	if len(data.indented(request, 2))>2097152 { fail("Oversized study request") }
+	return _request(request, true)
+}
+
+// ---- one player at one level
+
+fn _evaluate(a: ops.Ask) -> data.Node! {
+	let saved = _saved(a)
+	let arm = ops.text_param(a, "arm", "")
+	let own = ops.has_param(a, "spec")
+	if ops.has_param(a, "arm")&&(own||!data.has_name(saved, "experiment")||arm!="A"&&arm!="B") { fail("Expected active experiment arm") }
+	let ranked = data.member(data.member(a.params, "observation"), "ranked")
+	let other = arm=="B"&&!(ranked.kind==data.TRUTH&&ranked.text=="true")
+	let assigned = other ? data.member(data.member(saved, "experiment"), "variant") : saved
+	let spec = own ? data.member(a.params, "spec") : data.member(assigned, "spec")
+	let answers = ops.answers(a)
+	if len(answers)==0 { return _fit(a, spec)? }
+	let report = _fitted(a, spec)?
+	if len(answers)==1 { return _ask_advice(a, spec, report)? }
+	return ops.result(_advised(a, spec, report, answers[1])?)
+}
+
+fn _base(row: data.Node) -> int {
+	let band = data.member(row, "target").items
+	return amounts.nearest(500.0*(f64(band[0].text)+f64(band[1].text)))
+}
+
+// Checks what was seen of the player and hands it to the director of the engine, which knows nothing of documents.
+fn _ask_advice(a: ops.Ask, spec, report: data.Node) -> data.Node! {
+	_only(a.params, "spec arm level observation state checkpoint")?
+	let seen = data.member(a.params, "observation")
+	_only(seen, "levelPercent build powerPercent ratingGap performance pressure wins games failures ranked")?
+	let levels = data.member(report, "levels").items
+	let level = _integer(data.member(a.params, "level"), 1, len(levels))?
+	let p = _policy(spec, len(levels))?
+	let with = data.new_object()
+	_put_number(with, "mode", p.mode)
+	_put_number(with, "ease", p.ease)
+	_put_number(with, "harden", p.harden)
+	_put_number(with, "step", p.step)
+	_put_number(with, "minGames", p.games)
+	_put_number(with, "powerShare", p.share)
+	data.put(with, "weights", _numbers(p.weights))
+	_put_number(with, "levelPercent", _option(seen, "levelPercent", 100, 0, 1000)?)
+	_put_number(with, "powerPercent", _option(seen, "powerPercent", 100, 0, 1000)?)
+	_put_number(with, "ratingGap", _option(seen, "ratingGap", 0, -10000, 10000)?)
+	_put_number(with, "performance", _option(seen, "performance", 500, 0, 1000)?)
+	_put_number(with, "pressure", _option(seen, "pressure", 500, 0, 1000)?)
+	_put_number(with, "wins", _option(seen, "wins", 0, 0, 1000000)?)
+	_put_number(with, "games", _option(seen, "games", 0, 0, 1000000)?)
+	_put_number(with, "failures", _option(seen, "failures", 0, 0, 1000000)?)
+	data.put(with, "ranked", ops.truth(_flag(seen, "ranked")?))
+	if data.has_name(seen, "build") {
+		if data.has_name(seen, "powerPercent") { fail("Choose either build or powerPercent") }
+		data.put(with, "build", _power(data.member(seen, "build"))?)
+	}
+	data.put(with, "excluded", ops.truth(_is_excluded(spec, level)))
+	let state = data.member(a.params, "state")
+	if ops.has_param(a, "state") { _only(state, "lastTick lastCueTick difficulty initialized issuedCue")? }
+	let known = data.new_object()
+	for key in ["lastTick", "lastCueTick", "difficulty"] {
+		let most = key=="difficulty" ? 1000 : _MOST
+		if ops.has_param(a, "state") { _integer(data.member(state, key), 0, most)? }
+		_put_number(known, key, _option(state, key, key=="difficulty" ? 500 : 0, 0, most)?)
+	}
+	data.put(known, "initialized", ops.truth(_flag(state, "initialized")?))
+	data.put(known, "issuedCue", ops.truth(_flag(state, "issuedCue")?))
+	data.put(with, "state", known)
+	_put_number(with, "base", _base(levels[level-1]))
+	_put_number(with, "checkpoint", _option(a.params, "checkpoint", 1, 1, _MOST)?)
+	return ops.hand_over("ask", "advice", with)
+}
+
+fn _is_excluded(spec: data.Node, level: int) -> bool {
+	for x in data.member(data.member(spec, "policy"), "excluded").items { if int(x.text)==level { return true } }
+	return false
+}
+
+// How strong the build of the player is: [what it has, what is usual] of five things.
+fn _power(build: data.Node) -> data.Node! {
+	let keys = "equipment skills team economy form"
+	_only(build, keys)?
+	let out = data.new_list()
+	for key in split(keys, " ") {
+		let metric = data.member(build, key)
+		if metric.kind!=data.LIST||len(metric.items)!=2 { fail("Provide [actual, reference] for every power metric") }
+		push(out.items, _numbers([_integer(metric.items[0], 0, 1000000000)?, _integer(metric.items[1], 1, 1000000000)?]))
+	}
+	return out
+}
+
+fn _count(at: data.Node, key: str) -> int {
+	let x = data.member(at, key)
+	return x.kind==data.NUMBER ? int(f64(x.text)) : 0
+}
+
+fn _advised(a: ops.Ask, spec, report, advice: data.Node) -> data.Node! {
+	if advice.kind!=data.OBJECT { fail("Check observations, state and increasing checkpoint") }
+	let level = int(data.member(a.params, "level").text)
+	let row = data.member(report, "levels").items[level-1]
+	let seen = data.member(a.params, "observation")
+	let ranked = _flag(seen, "ranked")?
+	let out = data.new_object()
+	for key in ["state", "powerPercent"] { data.put(out, key, data.member(advice, key)) }
+	_put_number(out, "base", _base(row))
+	for key in ["target", "offset", "cue", "hint", "resource", "offerEasy", "calibrated"] { data.put(out, key, data.member(advice, key)) }
+	data.put(out, "matchmakingOnly", ops.truth(ranked))
+	data.put(out, "excluded", ops.truth(_is_excluded(spec, level)))
+	let usual = data.member(row, "preset")
+	data.put(out, "basePreset", usual)
+	var chosen = ranked ? _nothing() : usual
+	let offset = _count(advice, "offset")
+	if chosen.kind==data.TEXT&&offset!=0 {
+		let rate = f64(data.member(row, "lossRate").text)*1000.0
+		chosen = _closest(_samples(spec, level), chosen, rate, offset, _count(advice, "target"), _count(report, "maxStep"))
+	}
+	data.put(out, "preset", chosen)
+	if chosen.kind==data.TEXT&&data.has_name(report, "settings") {
+		data.put(out, "settings", data.member(data.member(report, "settings"), chosen.text))
+	}
+	return out
+}
+
+// The measured presets that hold at `level`.
+fn _samples(spec: data.Node, level: int) -> [data.Node] {
+	var out = data.member(spec, "presets").items
+	for stage in data.member(spec, "cohorts").items { if _count(stage, "from")<=level { out = data.member(stage, "presets").items } }
+	return out
+}
+
+// The preset whose losses come closest to `target`, no further from `now` than `reach` places and than the offset asks for.
+fn _closest(rows: [data.Node], now: data.Node, rate: f64, offset, target, reach: int) -> data.Node {
+	var start = 0
+	for i in 0..len(rows) { if data.text_in(rows[i], "id", "")==now.text { start = i } }
+	var out = now
+	var best = abs(rate-f64(target))
+	for i in 0..len(rows) {
+		if abs(i-start)>reach { continue }
+		let its = 1000.0*f64(_count(rows[i], "losses"))/f64(_count(rows[i], "matches"))
+		if (its-rate)*f64(offset)<=0.0||abs(its-rate)>f64(abs(offset))+0.00000001 { continue }
+		if abs(its-f64(target))+0.00000001<best {
+			out = data.member(rows[i], "id")
+			best = abs(its-f64(target))
+		}
+	}
+	return out
+}
+
+// ---- measuring a preset
+
+fn _trial(a: ops.Ask) -> data.Node! {
+	ops.project(a, "no game is open (open_game)")?
+	_only(a.params, "profile preset seed seconds heroLevel previewOnly reportMissingNativeModules tuning")?
+	let preset = ops.text_param(a, "preset", "")
+	let who = ops.text_param(a, "profile", "")
+	var ai = _nothing()
+	for x in _players() { if data.text_in(x, "id", "")==who { ai = data.member(x, "ai") } }
+	var settings = _nothing()
+	if ops.has_param(a, "tuning") {
+		settings = data.member(_variants(data.member(a.params, "tuning"))?, preset)
+		if settings.kind!=data.OBJECT { fail("Choose a variant from the tuning catalog") }
+	}
+	let tuned = settings.kind==data.OBJECT
+	if ai.kind!=data.OBJECT||!tuned&&!contains(_opponents(), preset) {
+		fail("Choose a player profile and opponent from balance_curve_catalog")
+	}
+	let opponent = data.new_object()
+	data.put(opponent, "preset", tuned ? data.text_of("normal") : data.member(a.params, "preset"))
+	if data.has_name(settings, "thinkTicks") { data.put(opponent, "thinkTicks", data.member(settings, "thinkTicks")) }
+	let with = data.new_object()
+	data.put(with, "ai", ai)
+	data.put(with, "opponent", opponent)
+	data.put(with, "settings", settings)
+	let seed = _option(a.params, "seed", 1, 1, _MOST)?
+	_put_number(with, "seed", seed)
+	_put_number(with, "seconds", _option(a.params, "seconds", 900, 1, 1800)?)
+	_put_number(with, "heroLevel", _option(a.params, "heroLevel", 0, 1, 255)?)
+	data.put(with, "previewOnly", ops.truth(_flag(a.params, "previewOnly")?))
+	let answers = ops.answers(a)
+	if len(answers)==0 { return ops.hand_over("ask", "trial", with) }
+	let seen = answers[0]
+	let out = _copy(a.params)
+	data.put(out, "outcomes", data.member(seen, "outcomes"))
+	if tuned { data.put(out, "settings", settings) }
+	for key in ["checks", "heroes"] { if len(data.member(seen, key).items)>0 { data.put(out, key, data.member(seen, key)) } }
+	data.put(out, "revision", data.member(seen, "revision"))
+	_put_number(out, "seed", seed)
+	return ops.result(out)
+}
+
+// ---- the table
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "balance_curve_catalog",
+			about: "Bilingual curves (loss percentages at campaign tenths), virtual players and opponent IDs.",
+			schema: @"{""properties"":{""tuning"":{""type"":""object"",""description"":""Optional lists of hpPercent, thinkTicks, "+
+				@"waveCountPercent, waveIntervalPercent or rewardPercent. 2 to 32 combinations.""}}}",
+			needs: "",
+			run: _catalog,
+		},
+		ops.Op {
+			name: "balance_curve_evaluate",
+			about: "Evaluate a saved or draft curve at a checkpoint. Pass observation plus optional prior state. Returns per-mille "+
+				"targets and suggestions only.",
+			schema: @"{""properties"":{""spec"":{""type"":""object""},""level"":{""type"":""integer""},""arm"":{""type"":""string"","+
+				@"""enum"":[""A"",""B""]},""observation"":{""type"":""object""},""state"":{""type"":""object""},"+
+				@"""checkpoint"":{""type"":""integer""}},""required"":[""level"",""observation""]}",
+			needs: "manifest.difficultyCurve",
+			run: _evaluate,
+		},
+		ops.Op {
+			name: "balance_curve_get",
+			about: "Read the saved difficulty specification, per-level preset IDs and edit version.",
+			schema: @"{}",
+			needs: "manifest.difficultyCurve",
+			run: _get,
+		},
+		ops.Op {
+			name: "balance_curve_preview",
+			about: "Fit measured presets [{id,losses,matches}] to curve [[level,lossRate]] starting at 1 or rules [[min,max]]. Rates "+
+				"are fractions. Optional maxStep bounds adjacent preset index changes. No project writes.",
+			schema: @"{""properties"":{""spec"":{""type"":""object""}},""required"":[""spec""]}",
+			needs: "",
+			run: _preview,
+		},
+		ops.Op {
+			name: "balance_curve_set",
+			about: "Recalculate and save a reviewed balance_curve_preview specification to game.json with project history. Pass "+
+				"expectedVersion from balance_curve_get. No live simulation changes.",
+			schema: @"{""properties"":{""spec"":{""type"":""object""},""expectedVersion"":{""type"":""string""}},"+
+				@"""required"":[""spec"",""expectedVersion""]}",
+			needs: "manifest.difficultyCurve unsaved",
+			run: _set,
+		},
+		ops.Op {
+			name: "balance_curve_study",
+			about: "Forecast a draft or saved campaign. Source target, measured, A or B. Use server=true with expectedVersion for the "+
+				"operator-selected server snapshot or supply aggregate rows with level, arm, players and firstLosses only, "+
+				"expectedVersion and experimentId (empty for baseline).",
+			schema: @"{""properties"":{""spec"":{""type"":""object""},""source"":{""type"":""string""},"+
+				@"""forecast"":{""type"":""object""},""server"":{""type"":""boolean""},""rows"":{""type"":""array"","+
+				@"""items"":{""type"":""object""}},""expectedVersion"":{""type"":""string""},"+
+				@"""experimentId"":{""type"":""string""}}}",
+			needs: "manifest.difficultyCurve manifest.id unsaved",
+			run: _study,
+		},
+		ops.Op {
+			name: "balance_curve_experiment",
+			about: "Start with a measured variant spec, unique id and percentB. Promote, rollback or finish (release rollback "+
+				"snapshot). Always pass expectedVersion.",
+			schema: @"{""properties"":{""action"":{""type"":""string"",""enum"":[""start"",""promote"",""rollback"",""finish""]},"+
+				@"""spec"":{""type"":""object""},""id"":{""type"":""string""},""percentB"":{""type"":""integer""},"+
+				@"""expectedVersion"":{""type"":""string""}},""required"":[""action"",""expectedVersion""]}",
+			needs: "manifest.difficultyCurve unsaved",
+			run: _experiment,
+		},
+		ops.Op {
+			name: "balance_curve_trial",
+			about: "Run a profile against one opponent twice, swapping seats with the same seed. Optional heroLevel uses project XP "+
+				"thresholds for all starting heroes on the profile side. previewOnly returns both starting rosters without ticking.",
+			schema: @"{""properties"":{""profile"":{""type"":""string""},""preset"":{""type"":""string""},"+
+				@"""seed"":{""type"":""integer""},""seconds"":{""type"":""integer""},""heroLevel"":{""type"":""integer"","+
+				@"""minimum"":1,""maximum"":255},""previewOnly"":{""type"":""boolean""},""tuning"":{""type"":""object"","+
+				@"""description"":""Same allowed values as catalog. Use the variant ID as preset.""},"+
+				@"""reportMissingNativeModules"":{""type"":""boolean"",""description"":""When the host lacks project modules, "+
+				@"return status missing_native_modules and their IDs without running the simulation. Otherwise run the normal "+
+				@"check.""}},""required"":[""profile"",""preset""]}",
+			needs: "simulation",
+			run: _trial,
+		},
+	]
+}

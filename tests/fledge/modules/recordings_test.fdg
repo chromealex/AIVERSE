@@ -1,0 +1,56 @@
+// Signals of several sources with one clock (engine/fledge/recordings.fdg).
+use recordings
+
+const ONE: long = 65536
+
+fn _capture() -> recordings.Recording {
+	let r = recordings.recording()
+	assert recordings.add(r, "distance", "camera", "mm", 0, 100)
+	assert recordings.add(r, "speed", "imu", "m/s", -30, 200)
+	for i in 0..7 { assert recordings.record(r, 0, i*100, i*ONE) }
+	assert recordings.record(r, 1, 30, -2*ONE)&&recordings.record(r, 1, 230, 4*ONE)&&recordings.record(r, 1, 430, none)
+	assert recordings.record(r, 1, 630, 7*ONE)&&recordings.record(r, 1, 1030, 9*ONE)
+	return r
+}
+
+fn _says(r: recordings.Recording, channel: int, time: long, quality: recordings.Quality, value: long) -> bool {
+	let x = recordings.at(r.channels[channel], time)
+	return x.quality==quality&&x.value==value
+}
+
+test "what a recording takes" {
+	let r = _capture()
+	for bad in [["speed", "other", "m", "10"], ["bad name", "a", "m", "10"], ["bad", "a", "", "10"], ["bad", "a", "m", "0"]] {
+		assert !recordings.add(r, bad[0], bad[1], bad[2], 0, int(bad[3]))
+	}
+	assert !recordings.record(r, 1, 1030, ONE)&&!recordings.record(r, 1, 800, ONE)&&!recordings.record(r, 1, 9223372036854775807, ONE)
+	assert !recordings.record(r, 0, 700, -9223372036854775807)&&!recordings.record(r, 3, 3, none)
+}
+
+test "values between the samples" {
+	let r = _capture()
+	assert _says(r, 0, 100, Recorded, ONE)&&_says(r, 1, 100, Interpolated, ONE)
+	for t in [-1, 201, 300, 400, 500, 800, 1001] { assert _says(r, 1, t, Missing, 0) }
+	assert _says(r, 1, 600, Recorded, 7*ONE)
+}
+
+test "the text of a recording" {
+	let r = _capture()
+	let text = recordings.encode(r)
+	let back = recordings.decode(text)?
+	assert recordings.encode(back)==text&&back.channels[1].source=="imu"&&back.channels[1].unit=="m/s"
+	for t in -1..1002 {
+		for i in 0..2 {
+			let x = recordings.at(back.channels[i], t)
+			assert _says(r, i, t, x.quality, x.value)
+		}
+	}
+	for bad in ["", "AITS2", "AITS1\n1 3", "AITS1\n@ a s foo 0 1", "AITS1\n@ a s mm 0 2\n-3 4x", "AITS1\n@ a s mm 0 2\n1 ?\n1 2", "AITS1\n@ a s mm 0 2\n1 999999999999999999999999", "AITS1\n\n"] {
+		assert recordings.decode(bad)==none
+	}
+	let far = recordings.decode("AITS1\r\n@ a b Hz 0 5\r\n-3 9007199254740993\r\n")?
+	assert _says(far, 0, -3, Recorded, 9007199254740993)
+	for i in 1..recordings.SAMPLES { assert recordings.record(far, 0, i, ONE) }
+	assert !recordings.record(far, 0, recordings.SAMPLES, ONE)
+	assert recordings.encode(recordings.decode(recordings.encode(far))?)==recordings.encode(far)
+}

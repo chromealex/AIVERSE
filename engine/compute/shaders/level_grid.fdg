@@ -1,8 +1,7 @@
-// Which things meet a box, through grids with larger and larger cells (engine/spatial/HierarchicalGrid.h,
-// GpuHierarchicalGrid.h)?
+// Which things meet a box, through grids with larger and larger cells (space_rows.levels in engine/fledge)?
 use rows
 
-const FEW = 256 // cells of a query that are looked up one by one, kGpuHGridMaxQueryCells
+const FEW = 256 // cells of a query that are looked up one by one
 
 struct Level {
 	low: ivec4 // its first and last cell

@@ -1,0 +1,677 @@
+// The mesher of the building generators: planar pieces of convex and concave outlines, boxes, cylinders and prisms with an index list for every
+// material. The vertices stand in memory that the caller keeps between calls (`v`); every finished mesh is told through `to` where it stands.
+
+use house_kit
+use math
+use random
+
+fn structure_at(self: house_kit.BuildingStyle, id: str) -> int {
+	for i in 0..len(self.structures) {
+		if self.structures[i].id==id {
+			return i
+		}
+	}
+	return -1
+}
+
+fn triangles(self: house_kit.StyledMesh) -> int {
+	return self.corners/3
+}
+
+// Free-function facades for existing call sites.
+fn append_material(mats: [house_kit.StyleMaterial], m: Mesher, text: str, seed: long) -> int {
+	return building_signage_builder_append_material(mats, m, text, seed)
+}
+
+fn dots(self: Mesher) -> int {
+	return self.used-self.first
+}
+
+fn pick(self: house_kit.StyleRange, g: random.Pcg) -> f32 {
+	return self.lo+(self.hi-self.lo)*house_kit.part(g)
+}
+
+fn at(self: house_kit.Face, u, v, n: f32) -> vec3 {
+	if self.side==0 {
+		return vec3(self.x0+u, v, self.z0-n)
+	} else if self.side==2 {
+		return vec3(self.x0+u, v, self.z1+n)
+	} else if self.side==1 {
+		return vec3(self.x1+n, v, self.z0+u)
+	} else {
+		return vec3(self.x0-n, v, self.z0+u)
+	}
+}
+
+// Cylinder along an axis (0 = x, 1 = y, 2 = z) from `from` for `len` metres.
+fn cylinder(self: Mesher, mat: int, from: vec3, axis: int, radius, len__: f32, sides: int, caps: bool) {
+	let a: [vec3] = []
+	let b: [vec3] = []
+	for i in 0..sides {
+		let t = 6.2831855*(f32(i)+0.5)/f32(sides)
+		let c = math.cosf(t)*radius
+		let s = math.sinf(t)*radius
+		var q = from
+		if axis==1 {
+			q.x += c
+			q.z += s
+		} else if axis==0 {
+			q.y += c
+			q.z += s
+		} else {
+			q.x += c
+			q.y += s
+		}
+		push(a, q)
+		q[axis] += len__
+		push(b, q)
+	}
+	prism(self, mat, a, b, caps, true)
+}
+
+// Computes an architectural column grid (number of bays and bay span) within [minBay, maxBay].
+fn pgs_column_grid(span_, min_bay, max_bay: f32) -> house_kit.PairIntF32 {
+	let lo = max(min_bay, 1.5)
+	let hi = max(lo, max_bay)
+	let mid = (lo+hi)*0.5
+	var bays = min(max(int(math.round(span_/mid)), 1), 24)
+	var bay_len = span_/f32(bays)
+	if bay_len>hi&&bays<24 {
+		bays++
+		bay_len = span_/f32(bays)
+	} else if bay_len<lo&&bays>1&&span_/(f32(bays-1))<=hi*1.08 {
+		bays--
+		bay_len = span_/f32(bays)
+	}
+	return house_kit.PairIntF32 { a: bays, b: bay_len }
+}
+
+fn arch_wall_span(self: house_kit.ArchWall) -> f32 {
+	return self.side%2==0 ? self.w : self.d
+}
+
+fn arch_wall_box(self: house_kit.ArchWall, m: Mesher, mat: int, u0, y0, n0, u1, y1, n1: f32) {
+	if self.side==0 {
+		mesher_box(m, mat, u0, y0, self.inset-n1, u1, y1, self.inset-n0, 0)
+	} else if self.side==1 {
+		mesher_box(m, mat, self.w-self.inset+n0, y0, u0, self.w-self.inset+n1, y1, u1, 0)
+	} else if self.side==2 {
+		mesher_box(m, mat, u0, y0, self.d-self.inset+n0, u1, y1, self.d-self.inset+n1, 0)
+	} else {
+		mesher_box(m, mat, self.inset-n1, y0, u0, self.inset-n0, y1, u1, 0)
+	}
+}
+
+// 3D steel H/I-beam column with bolted anchor baseplate (plus stiffeners & bolts in STRATA mode).
+fn add_i_beam_column(mesh: Mesher, wall: house_kit.ArchWall, steel_mat, plate_mat: int, u, y0, y1, width, depth: f32, strata: bool) {
+	if steel_mat<0||y1-y0<0.2 {
+		return
+	}
+	let half_w = width*0.5
+	let flange_t = min(max(depth*0.18, 0.035), 0.08)
+	let web_w = min(max(width*0.26, 0.04), 0.12)
+	arch_wall_box(wall, mesh, steel_mat, u-half_w, y0, -0.02, u+half_w, y1, flange_t)
+	arch_wall_box(wall, mesh, steel_mat, u-half_w, y0, depth-flange_t, u+half_w, y1, depth)
+	arch_wall_box(wall, mesh, steel_mat, u-web_w*0.5, y0, flange_t-0.01, u+web_w*0.5, y1, depth-flange_t+0.01)
+	let base_plate_mat: int = plate_mat>=0 ? plate_mat : steel_mat
+	arch_wall_box(wall, mesh, base_plate_mat, u-half_w*1.38, y0, -0.03, u+half_w*1.38, y0+0.08, depth+0.1)
+	if strata {
+		let k_bolt_r: f32 = 0.035
+		for su in [-half_w*1.12, half_w*1.12] {
+			for sn in [f32(0.06), depth+0.04] {
+				arch_wall_box(wall, mesh, base_plate_mat, u+su-k_bolt_r, y0+0.08, sn-k_bolt_r, u+su+k_bolt_r, y0+0.15, sn+k_bolt_r)
+			}
+		}
+		arch_wall_box(wall, mesh, base_plate_mat, u-half_w*1.25, y0+0.08, depth*0.35, u-half_w*0.95, y0+0.36, depth*0.65)
+		arch_wall_box(wall, mesh, base_plate_mat, u+half_w*0.95, y0+0.08, depth*0.35, u+half_w*1.25, y0+0.36, depth*0.65)
+	}
+}
+
+fn _v(p, t, n: vec3, tu, nu: f32) -> vec3 {
+	return vec3(p.x+t.x*tu+n.x*nu, p.y+t.y*tu+n.y*nu, p.z+t.z*tu+n.z*nu)
+}
+
+fn _ring_add_beam3_d(t, n: vec3, hw, embed, depth: f32, p: vec3) -> [vec3] {
+	return [_v(p, t, n, -hw, -embed), _v(p, t, n, hw, -embed), _v(p, t, n, hw, depth), _v(p, t, n, -hw, depth)]
+}
+
+// Generic 3D structural beam between two points on a wall/gable plane whose
+// outward unit normal is `outward`. Used for diagonal timber knee-braces,
+// gable struts, rafters and architectural bracing.
+fn add_beam3_d(m: Mesher, mat: int, a, b, outward: vec3, width, depth, embed: f32) {
+	if mat<0 {
+		return
+	}
+	let dx = b.x-a.x
+	let dy = b.y-a.y
+	let dz = b.z-a.z
+	let len__ = sqrt(dx*dx+dy*dy+dz*dz)
+	if len__<0.0001 {
+		return
+	}
+	let dir = vec3(dx/len__, dy/len__, dz/len__)
+	let nl = sqrt(outward.x*outward.x+outward.y*outward.y+outward.z*outward.z)
+	if nl<1e-05 {
+		return
+	}
+	let n = vec3(outward.x/nl, outward.y/nl, outward.z/nl)
+	var t = vec3(n.y*dir.z-n.z*dir.y, n.z*dir.x-n.x*dir.z, n.x*dir.y-n.y*dir.x)
+	let tl = sqrt(t.x*t.x+t.y*t.y+t.z*t.z)
+	if tl<0.0001 {
+		return
+	}
+	t = vec3(t.x/tl, t.y/tl, t.z/tl)
+	let hw = width*0.5
+	prism(m, mat, _ring_add_beam3_d(t, n, hw, embed, depth, a), _ring_add_beam3_d(t, n, hw, embed, depth, b), true, false)
+}
+
+fn _pt_slope(x_low, ux, nx, y_low, uy, ny, s, n_off, z: f32) -> vec3 {
+	return vec3(x_low+ux*s+nx*n_off, y_low+uy*s+ny*n_off, z)
+}
+
+// STRATA high-poly: individual staggered overlapping 3D roof tiles on a sloped roof plane.
+fn add_strata_roof_tiles(mesh: Mesher, tile_mat: int, x_low, y_low, x_high, y_high, z0, z1: f32, seed: long, strata_scale: f32) {
+	if tile_mat<0 {
+		return
+	}
+	let dx = x_high-x_low
+	let dy = y_high-y_low
+	let slope_len = math.hypotf(dx, dy)
+	let span_z = z1-z0
+	if slope_len<0.5||span_z<0.5 {
+		return
+	}
+	let ux = dx/slope_len
+	let uy = dy/slope_len
+	var nx = -uy
+	var ny = ux
+	if ny<0.0 {
+		nx = -nx
+		ny = -ny
+	}
+	let sc = min(max(strata_scale, 0.45), 3.2)
+	let course_pitch = min(max(0.28/sc, 0.08), 0.55)
+	let tile_w = min(max(0.22/sc, 0.065), 0.45)
+	let n_courses = min(max(int(math.round(slope_len/course_pitch)), 3), 240)
+	let n_cols = min(max(int(math.round(span_z/tile_w)), 3), 320)
+	let c_step = slope_len/f32(n_courses)
+	let w_step = span_z/f32(n_cols)
+	let k_tile_thick: f32 = 0.026
+	let k_lip_lift: f32 = 0.02
+	for c in 0..n_courses {
+		let s0 = c_step*f32(c)
+		let s1 = min(slope_len, s0+c_step*1.08)
+		let stagger: f32 = ((c&1))!=0 ? w_step*0.5 : 0.0
+		for col in 0..n_cols {
+			let tz0 = z0+w_step*f32(col)+stagger
+			if tz0>=z1-0.02 {
+				continue
+			}
+			let tz1 = min(tz0+w_step-0.012, z1)
+			if tz1-tz0<0.05 {
+				continue
+			}
+			let h = house_kit.mixed_pixel((seed^0x51a7), col, c)
+			let jitter = (f32((h&15)-7))*0.0012
+			let lift0 = 0.008+k_lip_lift+jitter
+			let lift1 = 0.004+jitter
+			let t_mid = (tz0+tz1)*0.5
+			let r0 = [_pt_slope(x_low, ux, nx, y_low, uy, ny, s0, lift0-k_tile_thick, tz0), _pt_slope(x_low, ux, nx, y_low, uy, ny, s0, lift0-k_tile_thick, tz1), _pt_slope(x_low, ux, nx, y_low, uy, ny, s0, lift0, tz1), _pt_slope(x_low, ux, nx, y_low, uy, ny, s0, lift0+0.012, t_mid), _pt_slope(x_low, ux, nx, y_low, uy, ny, s0, lift0, tz0)]
+			let r1 = [_pt_slope(x_low, ux, nx, y_low, uy, ny, s1, lift1-k_tile_thick, tz0), _pt_slope(x_low, ux, nx, y_low, uy, ny, s1, lift1-k_tile_thick, tz1), _pt_slope(x_low, ux, nx, y_low, uy, ny, s1, lift1, tz1), _pt_slope(x_low, ux, nx, y_low, uy, ny, s1, lift1+0.008, t_mid), _pt_slope(x_low, ux, nx, y_low, uy, ny, s1, lift1, tz0)]
+			prism(mesh, tile_mat, r0, r1, true, false)
+		}
+	}
+}
+
+fn _pt_slope_add_strata_corrugated_roof(x_low, ux, nx, y_low, uy, ny, s, n_off, z: f32) -> vec3 {
+	return vec3(x_low+ux*s+nx*n_off, y_low+uy*s+ny*n_off, z)
+}
+
+// STRATA high-poly: 3D corrugated roof sheets on a sloped roof plane.
+fn add_strata_corrugated_roof(mesh: Mesher, mat: int, x_low, y_low, x_high, y_high, z0, z1, strata_scale: f32) {
+	if mat<0 {
+		return
+	}
+	let dx = x_high-x_low
+	let dy = y_high-y_low
+	let slope_len = math.hypotf(dx, dy)
+	let span_z = z1-z0
+	if slope_len<0.5||span_z<0.5 {
+		return
+	}
+	let ux = dx/slope_len
+	let uy = dy/slope_len
+	var nx = -uy
+	var ny = ux
+	if ny<0.0 {
+		nx = -nx
+		ny = -ny
+	}
+	let sc = min(max(strata_scale, 0.45), 3.2)
+	let pitch = min(max(0.13/sc, 0.045), 0.28)
+	let k_rib_d: f32 = 0.036
+	let n_ribs = min(max(int(math.round(span_z/pitch)), 4), 520)
+	let courses = min(max(int(math.round(slope_len/min(max(2.0/sc, 0.45), 3.2))), 2), 40)
+	let step = span_z/f32(n_ribs)
+	let c_step = slope_len/f32(courses)
+	for c in 0..courses {
+		let s0 = c_step*f32(c)
+		let s1 = min(slope_len, s0+c_step+0.04)
+		let lap = 0.008*(f32(c&1))
+		for i in 0..n_ribs {
+			let zc = z0+(f32(i)+0.5)*step
+			let hw = step*0.32
+			let tw = step*0.16
+			let r0 = [_pt_slope_add_strata_corrugated_roof(x_low, ux, nx, y_low, uy, ny, s0, lap, zc-hw), _pt_slope_add_strata_corrugated_roof(x_low, ux, nx, y_low, uy, ny, s0, lap+k_rib_d, zc-tw), _pt_slope_add_strata_corrugated_roof(x_low, ux, nx, y_low, uy, ny, s0, lap+k_rib_d, zc+tw), _pt_slope_add_strata_corrugated_roof(x_low, ux, nx, y_low, uy, ny, s0, lap, zc+hw)]
+			let r1 = [_pt_slope_add_strata_corrugated_roof(x_low, ux, nx, y_low, uy, ny, s1, lap, zc-hw), _pt_slope_add_strata_corrugated_roof(x_low, ux, nx, y_low, uy, ny, s1, lap+k_rib_d, zc-tw), _pt_slope_add_strata_corrugated_roof(x_low, ux, nx, y_low, uy, ny, s1, lap+k_rib_d, zc+tw), _pt_slope_add_strata_corrugated_roof(x_low, ux, nx, y_low, uy, ny, s1, lap, zc+hw)]
+			prism(mesh, mat, r0, r1, true, false)
+		}
+	}
+}
+
+fn span(p: [vec2], x: f32) -> vec2 {
+	var lo: f32 = 1000000000.0
+	var hi: f32 = -1000000000.0
+	for i in 0..len(p) {
+		let a = p[i]
+		let b = p[(i+1)%len(p)]
+		if abs(x-a.x)<0.0001 {
+			lo = min(lo, a.y)
+			hi = max(hi, a.y)
+		}
+		if abs(b.x-a.x)<1e-06||x<min(a.x, b.x)-0.0001||x>max(a.x, b.x)+0.0001 {
+			continue
+		}
+		let t = min(max((x-a.x)/(b.x-a.x), 0.0), 1.0)
+		let z = a.y+(b.y-a.y)*t
+		lo = min(lo, z)
+		hi = max(hi, z)
+	}
+	return vec2(lo, hi)
+}
+
+// Append a procedural Cyrillic/Latin sign material to a mesh palette.
+// Always call unconditionally across all LODs so LOD material indices match.
+fn building_signage_builder_append_material(materials: [house_kit.StyleMaterial], mesh: Mesher, text: str, seed: long) -> int {
+	let sm = house_kit.new_style_material()
+	sm.id = "sign_board_"+str(seed&0xFFFF)
+	sm.color = vec3(1.0, 1.0, 1.0)
+	sm.metallic = 0.22
+	sm.roughness = 0.42
+	sm.emissive = vec3(0.1, 0.1, 0.09)
+	sm.emissive_strength = 0.45
+	sm.uv_scale = vec2(1.0, 1.0)
+	sm.surface_seed = seed
+	sm.sign_text = text
+	let idx = len(materials)
+	push(materials, sm)
+	push(mesh.patches, patch())
+	return idx
+}
+
+// Mount a steel-framed readable sign panel flush on the front (-Z) wall fascia.
+fn building_signage_builder_add_facade_panel(mesh: Mesher, sign_mat, frame_mat: int, center_x, y0, z_wall, width_, height: f32) {
+	if sign_mat<0||width_<0.8||height<0.3 {
+		return
+	}
+	let x0 = center_x-width_*0.5
+	let x1 = center_x+width_*0.5
+	let y1 = y0+height
+	let k_depth: f32 = 0.14
+	let bz = z_wall-k_depth
+	mesher_box(mesh, frame_mat, x0-0.08, y0-0.08, bz, x1+0.08, y1+0.08, z_wall+0.02, 0)
+	sign_quad(mesh, sign_mat, vec3(x1, y0, bz-0.015), vec3(x0, y0, bz-0.015), vec3(x0, y1, bz-0.015), vec3(x1, y1, bz-0.015), vec3(0.0, 0.0, f32(-1)))
+}
+
+fn is_strata_detail(self: house_kit.BuildingExteriorContext) -> bool {
+	return self.recipe.detail_mode==1&&self.visual_detail==0
+}
+
+fn strata_scale(self: house_kit.BuildingExteriorContext) -> f32 {
+	if !is_strata_detail(self)||self.recipe.target_triangles==0 {
+		return 1.0
+	}
+	let clamped = f32(min(max(self.recipe.target_triangles, 10000), 2000000))
+	return min(max(sqrt(clamped/90000.0), 0.48), 3.0)
+}
+
+// Room for the vertices and triangles of a building. It stays for the next one: the vertices from `first` to `used` and
+// `Patch.used` corners count. Vertices before `first` are of buildings that C has already heard of (`give`).
+struct Mesher {
+	v: [house_kit.StyledVertex]
+	first, used: int
+	patches: [Patch]
+	to: fn(ptr, int, int)
+}
+
+// Tells C about numbers that stand one after the other: how many there are, and what: the triangles of a material from 0 on, or one of these.
+const WHOLE: int = -1 // all triangles of a mesh are told, and it has so many vertices
+
+const ROW: int = -2 // the rest of what there is to say, as `Row` has it
+
+// memmove of nothing: C's address of an array.
+extern fn _corners_at(a, same: [u32], bytes: u64) -> ptr = "memmove"
+
+extern fn _row_at(a, same: [f64], bytes: u64) -> ptr = "memmove"
+
+// The triangles of one material.
+struct Patch {
+	i: [u32]
+	used: int
+}
+
+fn patch() -> Patch = Patch { i: array(1024, 0), used: 0 }
+
+// `v`: memory of the caller to begin with, which saves making room again and again.
+fn new_mesher(v: [house_kit.StyledVertex], to: fn(ptr, int, int)) -> Mesher = Mesher { v, first: 0, used: 0, patches: [], to }
+
+fn _dot() -> house_kit.StyledVertex = house_kit.StyledVertex { pos: vec3(0.0, 0.0, 0.0), nrm: vec3(0.0, 0.0, 0.0), uv: vec2(0.0, 0.0) }
+
+fn emptied(m: Mesher, materials: int) {
+	m.used = m.first
+	for p in m.patches { p.used = 0 }
+	while len(m.patches)<materials { push(m.patches, patch()) }
+	while len(m.patches)>materials { let _ = pop(m.patches) }
+}
+
+// Makes room for n more vertices; where they go in `v`.
+fn _room(self: Mesher, n: int) -> int {
+	let at = self.used
+	if at+n>len(self.v) {
+		let more = array(max(2*len(self.v), at+n), _dot())
+		for i in 0..at { more[i] = self.v[i] }
+		self.v = more
+	}
+	self.used = at+n
+	return at
+}
+
+fn _corners(self: Patch, n: int) -> int {
+	let at = self.used
+	if at+n>len(self.i) {
+		let more: [u32] = array(max(2*len(self.i), at+n), 0)
+		for i in 0..at { more[i] = self.i[i] }
+		self.i = more
+	}
+	self.used = at+n
+	return at
+}
+
+fn _face(self: Mesher, o: Patch, a, b, c, d, n: vec3, ua, ub, uc, ud: vec2) {
+	let at = _room(self, 4)
+	let v = self.v
+	v[at] = house_kit.StyledVertex { pos: a, nrm: n, uv: ua }
+	v[at+1] = house_kit.StyledVertex { pos: b, nrm: n, uv: ub }
+	v[at+2] = house_kit.StyledVertex { pos: c, nrm: n, uv: uc }
+	v[at+3] = house_kit.StyledVertex { pos: d, nrm: n, uv: ud }
+	let i = at-self.first
+	_two(o, i, i+1, i+2, i+3)
+}
+
+// The triangles a, b, c and a, c, d.
+fn _two(o: Patch, a, b, c, d: int) {
+	let at = _corners(o, 6)
+	let i = o.i
+	i[at] = a
+	i[at+1] = b
+	i[at+2] = c
+	i[at+3] = a
+	i[at+4] = c
+	i[at+5] = d
+}
+
+fn _two_back(o: Patch, a: int) {
+	let at = _corners(o, 6)
+	let i = o.i
+	i[at] = a
+	i[at+1] = a+2
+	i[at+2] = a+1
+	i[at+3] = a
+	i[at+4] = a+3
+	i[at+5] = a+2
+}
+
+fn mesher_box(self: Mesher, mat: int, x0, y0, z0, x1, y1, z1: f32, skip: int) {
+	if mat<0||mat>=len(self.patches)||x1-x0<0.0001||y1-y0<0.0001||z1-z0<0.0001 { return }
+	let o = self.patches[mat]
+	if skip&1==0 {
+		_face(self, o, vec3(x1, y0, z0), vec3(x1, y1, z0), vec3(x1, y1, z1), vec3(x1, y0, z1), vec3(1.0, 0.0, 0.0), vec2(z0, -y0), vec2(z0, -y1), vec2(z1, -y1), vec2(z1, -y0))
+	}
+	if skip&2==0 {
+		_face(self, o, vec3(x0, y0, z1), vec3(x0, y1, z1), vec3(x0, y1, z0), vec3(x0, y0, z0), vec3(-1.0, 0.0, 0.0), vec2(-z1, -y0), vec2(-z1, -y1), vec2(-z0, -y1), vec2(-z0, -y0))
+	}
+	if skip&4==0 {
+		_face(self, o, vec3(x0, y1, z0), vec3(x0, y1, z1), vec3(x1, y1, z1), vec3(x1, y1, z0), vec3(0.0, 1.0, 0.0), vec2(x0, z0), vec2(x0, z1), vec2(x1, z1), vec2(x1, z0))
+	}
+	if skip&8==0 {
+		_face(self, o, vec3(x0, y0, z1), vec3(x0, y0, z0), vec3(x1, y0, z0), vec3(x1, y0, z1), vec3(0.0, -1.0, 0.0), vec2(x0, -z1), vec2(x0, -z0), vec2(x1, -z0), vec2(x1, -z1))
+	}
+	if skip&16==0 {
+		_face(self, o, vec3(x1, y0, z1), vec3(x1, y1, z1), vec3(x0, y1, z1), vec3(x0, y0, z1), vec3(0.0, 0.0, 1.0), vec2(-x1, -y0), vec2(-x1, -y1), vec2(-x0, -y1), vec2(-x0, -y0))
+	}
+	if skip&32==0 {
+		_face(self, o, vec3(x0, y0, z0), vec3(x0, y1, z0), vec3(x1, y1, z0), vec3(x1, y0, z0), vec3(0.0, 0.0, -1.0), vec2(x0, -y0), vec2(x0, -y1), vec2(x1, -y1), vec2(x1, -y0))
+	}
+}
+
+fn _middle(p: [vec3], part: f32) -> vec3 {
+	var m = vec3(0.0, 0.0, 0.0)
+	for q in p { m += q/part }
+	return m
+}
+
+fn _away(c: vec3, pts: [vec3]) -> vec3 = _middle(pts, f32(len(pts)))-c
+
+fn _length(v: vec3) -> f32 = sqrt(v.x*v.x+v.y*v.y+v.z*v.z)
+
+fn _cross(a, b: vec3) -> vec3 = vec3(a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x)
+
+fn _across(a, b: vec3) -> f32 = a.x*b.x+a.y*b.y+a.z*b.z
+
+fn _radial(axis, q, centre: vec3) -> vec3 {
+	let r = q-centre
+	let s = r-axis*_across(r, axis)
+	let l = _length(s)
+	return l>0.0 ? s/l : s
+}
+
+fn prism(self: Mesher, mat: int, a, b: [vec3], caps, smooth: bool) {
+	let n = len(a)
+	if mat<0||n<3||n!=len(b) { return }
+	var c = vec3(0.0, 0.0, 0.0)
+	for q in a { c += q }
+	for q in b { c += q }
+	c = c/f32(n*2)
+	if smooth { _smooth_sides(self, mat, a, b) }
+	else {
+		for i in 0..n {
+			let j = i+1<n ? i+1 : 0
+			let p = a[i]/4.0+a[j]/4.0+b[j]/4.0+b[i]/4.0-c
+			_side(self, mat, a[i], a[j], b[j], b[i], p)
+		}
+	}
+	if caps {
+		poly(self, mat, a, _away(c, a))
+		poly(self, mat, b, _away(c, b))
+	}
+}
+
+// Sides of cylinders: normals of the corners stand off the axis through the middles of the rings.
+fn _smooth_sides(self: Mesher, mat: int, a, b: [vec3]) {
+	if mat>=len(self.patches) { return }
+	let n = len(a)
+	let ma = _middle(a, f32(n))
+	let mb = _middle(b, f32(n))
+	let way = mb-ma
+	let al = _length(way)
+	let axis: vec3 = al>0.0 ? way/al : way
+	let o = self.patches[mat]
+	let base = _room(self, 4*n)
+	let v = self.v
+	let named = base-self.first
+	let first = _radial(axis, a[0], ma)
+	let first_up = _radial(axis, b[0], mb)
+	var low = first
+	var high = first_up
+	var arc: f32 = 0.0
+	for i in 0..n {
+		let j = i+1<n ? i+1 : 0
+		let edge = _length(a[j]-a[i])
+		let next: vec3 = j==0 ? first : _radial(axis, a[j], ma)
+		let next_up: vec3 = j==0 ? first_up : _radial(axis, b[j], mb)
+		let at = base+4*i
+		v[at] = house_kit.StyledVertex { pos: a[i], nrm: low, uv: vec2(arc+0.0, 0.0) }
+		v[at+1] = house_kit.StyledVertex { pos: a[j], nrm: next, uv: vec2(arc+edge, 0.0) }
+		v[at+2] = house_kit.StyledVertex { pos: b[j], nrm: next_up, uv: vec2(arc+edge, al) }
+		v[at+3] = house_kit.StyledVertex { pos: b[i], nrm: high, uv: vec2(arc+0.0, al) }
+		if _across(_cross(a[j]-a[i], b[i]-a[i]), low)>=0.0 { _two_back(o, named+4*i) }
+		else { _two(o, named+4*i, named+4*i+1, named+4*i+2, named+4*i+3) }
+		arc += edge
+		low = next
+		high = next_up
+	}
+}
+
+fn _flat_uv(q, n: vec3) -> vec2 {
+	if abs(n.y)>0.7 { return vec2(q.x, q.z) }
+	return abs(n.x)>abs(n.z) ? vec2(q.z, -q.y) : vec2(q.x, -q.y)
+}
+
+fn _turning(a, b: vec3) -> vec3 = vec3((a.y-b.y)*(a.z+b.z), (a.z-b.z)*(a.x+b.x), (a.x-b.x)*(a.y+b.y))
+
+// poly() for four corners.
+fn _side(self: Mesher, mat: int, a, b, c, d, out: vec3) {
+	if mat<0||mat>=len(self.patches) { return }
+	let sum = _turning(a, b)+_turning(b, c)+_turning(c, d)+_turning(d, a)
+	let l = _length(sum)
+	if l<1e-08 { return }
+	let n = sum/l
+	let o = self.patches[mat]
+	if _across(n, out)<0.0 {
+		let m = -n
+		_face(self, o, d, c, b, a, m, _flat_uv(d, m), _flat_uv(c, m), _flat_uv(b, m), _flat_uv(a, m))
+	} else { _face(self, o, a, b, c, d, n, _flat_uv(a, n), _flat_uv(b, n), _flat_uv(c, n), _flat_uv(d, n)) }
+}
+
+fn poly(self: Mesher, mat: int, p: [vec3], out: vec3) {
+	let count = len(p)
+	if mat<0||mat>=len(self.patches)||count<3 { return }
+	var sum = vec3(0.0, 0.0, 0.0)
+	for i in 0..count { sum += _turning(p[i], p[i+1<count ? i+1 : 0]) }
+	let l = _length(sum)
+	if l<1e-08 { return }
+	var n = sum/l
+	let back = _across(n, out)<0.0
+	if back { n = -n }
+	let base = _room(self, count)
+	let v = self.v
+	for i in 0..count {
+		let q = p[back ? count-1-i : i]
+		v[base+i] = house_kit.StyledVertex { pos: q, nrm: n, uv: _flat_uv(q, n) }
+	}
+	let o = self.patches[mat]
+	let at = _corners(o, 3*(count-2))
+	let to = o.i
+	let named = base-self.first
+	for i in 0..count-2 {
+		to[at+3*i] = named
+		to[at+3*i+1] = named+i+1
+		to[at+3*i+2] = named+i+2
+	}
+}
+
+// Quarter turns about the middle of the footprint, then the origin. The box around all of it goes to `out`.
+fn into_world(m: Mesher, yaw: int, w, d, ox, oy, oz: f32, out: house_kit.StyledMesh) {
+	if m.used==m.first { return }
+	let v = m.v
+	let turned = yaw==1||yaw==3
+	let bx: f32 = yaw==1 ? d : (yaw==2 ? w : 0.0)
+	let bz: f32 = yaw==2 ? d : (yaw==3 ? w : 0.0)
+	let less_x = yaw==1||yaw==2
+	let less_z = yaw==2||yaw==3
+	var lo = vec3(3.4028235e38, 3.4028235e38, 3.4028235e38)
+	var hi = -lo
+	for i in m.first..m.used {
+		let s = v[i]
+		let x: f32 = turned ? s.pos.z : s.pos.x
+		let z: f32 = turned ? s.pos.x : s.pos.z
+		let nx: f32 = turned ? s.nrm.z : s.nrm.x
+		let nz: f32 = turned ? s.nrm.x : s.nrm.z
+		let p = vec3(f32(less_x ? bx-x : x)+ox, s.pos.y+oy, f32(less_z ? bz-z : z)+oz)
+		v[i] = house_kit.StyledVertex { pos: p, nrm: vec3(f32(less_x ? -nx : nx), s.nrm.y, f32(less_z ? -nz : nz)), uv: s.uv }
+		lo = vec3(min(lo.x, p.x), min(lo.y, p.y), min(lo.z, p.z))
+		hi = vec3(max(hi.x, p.x), max(hi.y, p.y), max(hi.z, p.z))
+	}
+	out.bounds_min = lo
+	out.bounds_max = hi
+}
+
+fn quad(self: Mesher, mat: int, p: [vec3], out: vec3, two_sided: bool) {
+	if mat<0||mat>=len(self.patches) { return }
+	let sum = _cross(p[1]-p[0], p[2]-p[0])
+	let l = _length(sum)
+	if l<1e-08 { return }
+	var n = sum/l
+	var b = p[1]
+	var d = p[3]
+	if _across(n, out)<0.0 {
+		n = -n
+		b = p[3]
+		d = p[1]
+	}
+	let o = self.patches[mat]
+	_face(self, o, p[0], b, p[2], d, n, _flat_uv(p[0], n), _flat_uv(b, n), _flat_uv(p[2], n), _flat_uv(d, n))
+	if two_sided { _face(self, o, p[0], d, p[2], b, -n, _flat_uv(p[0], -n), _flat_uv(d, -n), _flat_uv(p[2], -n), _flat_uv(b, -n)) }
+}
+
+fn sign_quad(self: Mesher, mat: int, bl, br, tr, tl, n: vec3) {
+	if mat<0||mat>=len(self.patches) { return }
+	_face(self, self.patches[mat], bl, br, tr, tl, n, vec2(0.0, 1.0), vec2(1.0, 1.0), vec2(1.0, 0.0), vec2(0.0, 0.0))
+}
+
+fn bearing_snapshot(mesh: Mesher) -> [int] = map(mesh.patches, p => p.used)
+
+fn counted(m: Mesher, out: house_kit.StyledMesh) {
+	out.dots = m.used-m.first
+	out.corners = 0
+	for p in m.patches { out.corners += p.used }
+}
+
+fn moved(m: Mesher, by: vec3) {
+	let v = m.v
+	for i in m.first..m.used { v[i].pos += by }
+}
+
+// Gives C the mesh that stands in the mesher. Its vertices stay, the next mesh goes behind them.
+fn give(m: Mesher) {
+	for i in 0..len(m.patches) {
+		let p = m.patches[i]
+		if p.used>0 { m.to(_corners_at(p.i, p.i, 0), i, p.used) }
+		p.used = 0
+	}
+	let none_: [u32] = [0]
+	m.to(_corners_at(none_, none_, 0), WHOLE, m.used-m.first)
+	m.first = m.used
+}
+
+fn tell(m: Mesher, row: [f64]) { m.to(_row_at(row, row, 0), ROW, len(row)) }
+
+fn _quiet(at: ptr, what, count: int) {}
+
+test "a box and a cylinder" {
+	let m = new_mesher([], _quiet)
+	emptied(m, 2)
+	mesher_box(m, 0, 0.0, 0.0, 0.0, 1.0, 2.0, 3.0, 0)
+	assert m.used==24&&m.patches[0].used==36
+	mesher_box(m, 1, 0.0, 0.0, 0.0, 1.0, 2.0, 3.0, 16|2)
+	assert m.used==40&&m.patches[1].used==24
+	mesher_box(m, 2, 0.0, 0.0, 0.0, 1.0, 2.0, 3.0, 0) // no such material
+	mesher_box(m, 0, 0.0, 0.0, 0.0, 1.0, 0.0, 3.0, 0) // flat
+	assert m.used==40
+	cylinder(m, 1, vec3(5.0, 0.0, 5.0), 1, 0.5, 2.0, 8, true)
+	assert m.used==40+8*4+2*8
+	for i in 40..m.used {
+		let p = m.v[i].pos
+		assert abs(p.x-5.0)<=0.501&&abs(p.z-5.0)<=0.501&&p.y>=0.0&&p.y<=2.0
+	}
+}

@@ -1,5 +1,6 @@
 #include "PrismaCompositor.h"
 #include "graph/ShaderGraph.h"
+#include <unordered_map>
 
 namespace nemi::render {
 namespace {

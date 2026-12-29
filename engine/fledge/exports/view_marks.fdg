@@ -1,4 +1,4 @@
-// Calls for the marks on the ground (view_marks.fdg, view_orb_marks.fdg, view_ways.fdg; engine/fledge/ViewMarks.h). `told` keeps for each mesh how many
+// Calls for the marks on the ground (view_marks.fdg, view_orb_marks.fdg, view_ways.fdg; engine/view/fledge/ViewMarks.h). `told` keeps for each mesh how many
 // points it has, and in the high half how many corners; more is added after them.
 use real
 use view_marks

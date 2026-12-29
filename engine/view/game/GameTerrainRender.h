@@ -33,7 +33,7 @@
 #include "../../game/GameData.h"
 #include "engine/nav/MapGrid.h"
 #include "GameTerrainDetail.h"
-#include "engine/fledge/ViewGround.h"
+#include "engine/view/fledge/ViewGround.h"
 #include "GameWaterNereid.h"
 #include "FieldSceneLayer.h"
 #include "SeasonSurface.h"

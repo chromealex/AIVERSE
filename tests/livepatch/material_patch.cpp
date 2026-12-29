@@ -129,7 +129,8 @@ int main(){
     rgba[0]=23;rgba[1]=45;rgba[2]=67;
     check(nemi::render::cameraEncodePngRgba8(16,16,rgba,png));
     auto makePacket=[&](const std::string& header,const std::vector<std::uint8_t>& body) {
-        std::vector<std::uint8_t> out(ImportedTextureMagic.begin(),ImportedTextureMagic.end());
+        constexpr std::string_view magic="LPIMG1\n";
+        std::vector<std::uint8_t> out(magic.begin(),magic.end());
         auto n=std::uint32_t(header.size());
         for(unsigned shift=0;shift<32;shift+=8)out.push_back(std::uint8_t(n>>shift));
         out.insert(out.end(),header.begin(),header.end());

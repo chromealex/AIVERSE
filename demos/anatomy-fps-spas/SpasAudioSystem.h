@@ -1,8 +1,8 @@
 #pragma once
 // Self-contained procedural 3D audio bank built on Nemi's canonical AudioEngine (miniaudio/WASAPI).
-// Registers 23 spatial/2D sound entries and installs 44.1 kHz PCM clips from SpasAudioSynths.
+// Registers 23 spatial/2D sound entries and installs 44.1 kHz PCM clips from fledge/sounds.fdg.
 
-#include "SpasAudioSynths.h"
+#include "Drawn.h"
 #include "engine/data/Json.h"
 #include "engine/render/Math3D.h"
 #include <algorithm>
@@ -119,30 +119,12 @@ private:
     }
 
     void installProceduralClips() {
-        using S = SpasAudioSynths;
-        installClip("shot_carbine",        S::synthCarbine(151u));
-        installClip("shot_buckshot",       S::synthShotgun(false, 101u));
-        installClip("shot_slug",           S::synthShotgun(true,  202u));
-        installClip("slicer_cut",          S::synthSlicerCut(253u));
-        installClip("slicer_rotate",       S::synthSlicerRotate(269u));
-        installClip("pump_rack",           S::synthPumpRack(303u));
-        installClip("reload_shell",        S::synthReloadShell(404u));
-        installClip("mag_reload",          S::synthMagReload(457u));
-        installClip("pin_pull",            S::synthPinPull(487u));
-        installClip("dry_fire",            S::synthDryFire(505u));
-        installClip("flesh_hit",           S::synthFleshHit(606u));
-        installClip("armor_hit",           S::synthMetalImpact(707u, true));
-        installClip("bone_crack",          S::synthBoneCrack(808u));
-        installClip("dismember",           S::synthDismember(909u, false));
-        installClip("gib_splat",           S::synthDismember(1010u, true));
-        installClip("limb_thud",           S::synthLimbThud(1111u));
-        installClip("ricochet",            S::synthMetalImpact(1212u, false));
-        installClip("glass_shatter",       S::synthGlassShatter(1249u));
-        installClip("concrete_fracture",   S::synthConcreteFracture(1277u));
-        installClip("mech_hydraulic_snap", S::synthMechHydraulicSnap(1291u));
-        installClip("chitin_crack",        S::synthChitinCrack(1301u));
-        installClip("blast_boom",          S::synthExplosion(1313u));
-        installClip("footstep",            S::synthFootstep(1414u));
+        for (const char* name : {"shot_carbine", "shot_buckshot", "shot_slug", "slicer_cut", "slicer_rotate", "pump_rack", "reload_shell",
+                                 "mag_reload", "pin_pull", "dry_fire", "flesh_hit", "armor_hit", "bone_crack", "dismember", "gib_splat",
+                                 "limb_thud", "ricochet", "glass_shatter", "concrete_fracture", "mech_hydraulic_snap", "chitin_crack",
+                                 "blast_boom", "footstep"}) {
+            installClip(name, drawn::sound(name));
+        }
     }
 
     audio::AudioEngine engine_;

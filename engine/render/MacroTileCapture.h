@@ -4,6 +4,7 @@
 // helper only packs those samples. It cannot infer visibility or replay
 // geometry. No new resource owner or persistent per-point allocation.
 #include "MacroScreenTiles.h"
+#include <algorithm>
 
 namespace nemi::render::macro {
 

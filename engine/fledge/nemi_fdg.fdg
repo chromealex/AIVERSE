@@ -9,9 +9,8 @@ use bignum/huge
 use contours
 use curves
 use decimate
-use delaunay
 use digests
-use exact
+use geometry/exact
 use exports/apps as _apps
 use exports/clients as _clients
 use exports/core as _core
@@ -406,36 +405,6 @@ fn _give_drawing(d: contours.Drawing, ends, counts: [int]) -> [curves.Flat] {
 
 @export(nemi_fdg_silhouette_widths) fn silhouette_widths(mask: [u8], wide, high, count: int) -> [int] {
 	return silhouettes.widths(silhouettes.Mask { pixels: mask, wide: wide, high: high }, count)
-}
-
-// 1, 0 or -1; see exact.fdg. `slow` 1 leaves out the short way for clear cases.
-@export(nemi_fdg_exact_side) fn exact_side(a, b, c, d: exact.Spot, slow: int) -> int {
-	return slow==1 ? exact.side_slow(a, b, c, d) : exact.side(a, b, c, d)
-}
-
-@export(nemi_fdg_exact_sphere) fn exact_sphere(a, b, c, d, e: exact.Spot, slow: int) -> int {
-	return slow==1 ? exact.sphere_slow(a, b, c, d, e) : exact.sphere(a, b, c, d, e)
-}
-
-@export(nemi_fdg_exact_turn) fn exact_turn(a, b, c: exact.Spot) -> int {
-	return exact.turn(a, b, c)
-}
-
-@export(nemi_fdg_delaunay_plane) fn delaunay_plane(points: [delaunay.Dot]) -> [delaunay.Corners] {
-	return delaunay.plane(points)
-}
-
-// `first` gets the first point at the place of each, `info` the number of places and why there is no mesh.
-@export(nemi_fdg_delaunay_space) fn delaunay_space(at: [exact.Spot], first, info: [int]) -> [delaunay.Cell] {
-	let s = delaunay.space(at)
-	for i in 0..len(at) { first[i] = s.first[i] }
-	info[0] = s.places
-	info[1] = s.failure
-	return s.cells
-}
-
-@export(nemi_fdg_delaunay_find) fn delaunay_find(at: [exact.Spot], cells: [delaunay.Cell], sides: [delaunay.Side], p: exact.Spot, hint: int) -> delaunay.Found {
-	return delaunay.find(at, cells, sides, p, hint)
 }
 
 // Right-to-left text of the UI: engine/i18n/TextDirection.h. Directions are 0 (that of the first letter), 1 and 2 (from

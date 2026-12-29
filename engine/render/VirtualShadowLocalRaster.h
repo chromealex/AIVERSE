@@ -11,25 +11,18 @@ namespace nemi::render {
 struct LocalShadowProjectionSet {
     LocalShadowFrame frame{};
     std::array<LocalShadowProjection,kLocalShadowLayers> projections{};
-    bool valid()const{
-        if(!frame.valid())return false;
-        for(size_t i=0;i<frame.maps.size();++i){
-            const auto& id=frame.maps[i];
-            if(!id.valid()){
-                if(projections[i].map.valid())return false;
-            }else if(!projections[i].valid()||projections[i].map!=id)return false;
-        }
-        return true;
-    }
+    bool valid()const;
     const LocalShadowProjection* find(LocalShadowPage page)const{
         return frame.contains(page)?&projections[size_t(page.layer)]:nullptr;
     }
 };
-inline bool localShadowSameProjection(const LocalShadowProjection& a,const LocalShadowProjection& b){
-    mat4 x,y;
-    if(a.map!=b.map||!a.matrix(true,x)||!b.matrix(true,y))return false;
-    return std::equal(x.m,x.m+16,y.m);
-}
+// Where a box lies in a map of the set.
+struct LocalShadowCoveredBox { double minX=0,minY=0,maxX=0,maxY=0; int32_t box=0,layer=-1; };
+// All maps that each of the boxes may touch. False: a box or a map is not valid.
+bool localShadowProjectBoxes(const LocalShadowProjectionSet& set,std::span<const LocalShadowWorldBounds> boxes,
+    std::vector<LocalShadowCoveredBox>& out);
+// The numbers of the boxes that touch a page. Returns how many were looked at.
+size_t localShadowTouching(std::span<const LocalShadowCoveredBox> covered,LocalShadowPage page,std::vector<int>& boxes);
 struct LocalShadowRasterCaster {
     uint64_t token=0; // host-owned draw identity, current update only
     LocalShadowWorldBounds bounds{};
@@ -42,10 +35,9 @@ public:
     using Binding=VirtualShadowDepthBinding<LocalShadowFrame>;
     using Change=VirtualShadowCasterChange<LocalShadowBounds>;
     using Draw=std::function<bool(gfx::Device&,uint64_t,const mat4&)>;
-    // Optional page-aware consumer of the same certified caster token.
-    // It may select exact subranges, never omit an uncertified caster.
-    using PageDraw=std::function<bool(gfx::Device&,uint64_t,const mat4&,LocalShadowPage)>;
-    using PageBoundary=std::function<bool(const mat4&)>;
+    // Optional consumer that draws a whole page itself. `covered`: where the casters lie in all maps, box: their place in the list.
+    // It may select exact subranges, never omit an uncertified caster. Counts what it tested and encoded.
+    using PageDraw=std::function<bool(gfx::Device&,const mat4&,LocalShadowPage,std::span<const LocalShadowCoveredBox> covered,LocalShadowRasterStats&)>;
     bool initialize(gfx::Device& d,int physicalPages){
         if(device_)return false;
         // Keep ownership even when initialization is partial; explicit
@@ -61,8 +53,7 @@ public:
             std::span<const LocalShadowRequest> requests,size_t budget,
             std::span<const LocalShadowRasterCaster> casters,
             std::span<const Change> changes,std::span<const LocalShadowBounds> excluded,
-            bool complete,bool invalidateAll,const Draw& draw,const PageDraw& pageDraw={},
-            const PageBoundary& beginPage={},const PageBoundary& finishPage={}){
+            bool complete,bool invalidateAll,const Draw& draw,const PageDraw& pageDraw={}){
         stats_={};
         const bool reset=!historyValid_||invalidateAll;
         historyValid_=false;
@@ -80,21 +71,14 @@ public:
                         return {};
             }
         }
-        struct Projected {uint64_t token;LocalShadowBounds bounds;};
-        std::array<std::vector<Projected>,kLocalShadowLayers> projected;
         try{
+            boxes_.clear();
             for(const auto& caster:casters){
                 if(!caster.token||!caster.bounds.valid())return {};
-                for(size_t i=0;i<set.frame.maps.size();++i){
-                    if(!set.frame.maps[i].valid())continue;
-                    LocalShadowBounds bounds;
-                    const auto coverage=set.projections[i].projectBounds(caster.bounds,bounds);
-                    if(coverage==LocalShadowCoverage::Invalid)return {};
-                    if(coverage==LocalShadowCoverage::Intersects){
-                        projected[i].push_back({caster.token,bounds});++stats_.projectedCasters;
-                    }
-                }
+                boxes_.push_back(caster.bounds);
             }
+            if(!localShadowProjectBoxes(set,boxes_,covered_))return {};
+            stats_.projectedCasters=covered_.size();
         }catch(...){return {};}
         const auto binding=atlas_.update(set.frame,requests,budget,changes,reset,
             [&](gfx::Device& gpu,const LocalShadowDepthAtlas::RasterPage& page){
@@ -102,15 +86,13 @@ public:
                 mat4 matrix;
                 if(!projection||!projection->pageMatrix(page.page,gpu.info().clipDepthZeroToOne,matrix))
                     return false;
-                if(beginPage&&!beginPage(matrix))return false;
-                for(const auto& caster:projected[size_t(page.page.layer)]){
-                    ++stats_.testedCasters;
-                    if(!caster.bounds.touches(page.page))continue;
-                    if(!(pageDraw?pageDraw(gpu,caster.token,matrix,page.page):
-                                    draw(gpu,caster.token,matrix)))return false;
+                if(pageDraw)return pageDraw(gpu,matrix,page.page,covered_,stats_);
+                stats_.testedCasters+=localShadowTouching(covered_,page.page,touching_);
+                for(const int i:touching_){
+                    if(!draw(gpu,casters[size_t(i)].token,matrix))return false;
                     ++stats_.encodedCasters;
                 }
-                return !finishPage||finishPage(matrix);
+                return true;
             },excluded);
         // Only a sampleable frame certifies this history. During warm-up
         // pending pages must survive: an accepted update without a ready
@@ -127,5 +109,8 @@ private:
     LocalShadowProjectionSet previous_{};
     bool historyValid_=false;
     LocalShadowRasterStats stats_{};
+    std::vector<LocalShadowWorldBounds> boxes_;
+    std::vector<LocalShadowCoveredBox> covered_;
+    std::vector<int> touching_;
 };
 } // namespace nemi::render

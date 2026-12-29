@@ -68,3 +68,12 @@ The third run (52445481950, 72cb3e09f) found, repaired since:
 "Layer dependencies": about 80 C++ files of parts lie in `engine/<folder>/fledge` of the folder that owns their headers now
 (docs/architecture-layers.md#tiers-inside-the-engine). `check_layers.py` finds no inversions. No branch on GitHub had changes in these
 files that were not merged. The other sessions of the port were not told: they could not be reached.
+
+After the merges with the other sessions (2341d8070):
+
+- All 212 tests of parts in Fledge pass on Linux.
+- `nemi_compute_gpu_vulkan` did not link: it lacked `nemi_video` and `nemi_fx`. It does now and passes on lavapipe, with the meshes of volumes
+  from `nemi_fdg_cave_edges_by` equal to those of the CPU.
+- Every `.cpp` that calls Fledge was checked with a compiler for 32 bits (`i686-w64-mingw32-g++-posix -fsyntax-only`), which finds the faults of
+  the web build in minutes: `GeometryClipmapHeightUpload`, `Minds.cpp`, `Plans.cpp` are repaired.
+- NOT RUN: builds for macOS, iOS, Android, Emscripten and MSVC with these repairs. The fourth run on GitHub is 52458559344.

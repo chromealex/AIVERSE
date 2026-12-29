@@ -28,7 +28,7 @@
 #include "../../render/SunShadowGroundSource.h"
 #include "../../game/GameData.h"
 #include "engine/nav/MapGrid.h"
-#include "engine/fledge/ViewMarks.h"
+#include "engine/view/fledge/ViewMarks.h"
 
 namespace nemi::render { class NativeMeshBatch; }
 

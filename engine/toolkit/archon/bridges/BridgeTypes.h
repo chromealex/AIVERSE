@@ -48,25 +48,14 @@ inline const char* bridgeSchemeName(BridgeScheme scheme) {
     return uint8_t(scheme) < 16 ? kNames[uint8_t(scheme)] : "beam";
 }
 
-inline BridgeScheme parseBridgeScheme(const std::string& name) {
-    for (uint8_t i = 0; i < 16; ++i)
-        if (name == bridgeSchemeName(BridgeScheme(i))) return BridgeScheme(i);
-    throw std::invalid_argument("Unknown bridge scheme: '" + name + "'");
-}
+BridgeScheme parseBridgeScheme(const std::string& name); // throws std::invalid_argument for other names
 
 inline const char* bridgeMaterialName(BridgeMaterialSystem material) {
     constexpr const char* kNames[] = {"steel", "rc-prestressed", "rc-precast", "stone", "timber"};
     return uint8_t(material) < 5 ? kNames[uint8_t(material)] : "steel";
 }
 
-inline BridgeMaterialSystem parseBridgeMaterial(const std::string& name) {
-    if (name == "steel") return BridgeMaterialSystem::Steel;
-    if (name == "rc-prestressed" || name == "prestressed") return BridgeMaterialSystem::RcPrestressed;
-    if (name == "rc-precast" || name == "precast") return BridgeMaterialSystem::RcPrecast;
-    if (name == "stone" || name == "stone-masonry" || name == "masonry") return BridgeMaterialSystem::StoneMasonry;
-    if (name == "timber" || name == "wood") return BridgeMaterialSystem::Timber;
-    throw std::invalid_argument("Unknown bridge material system: '" + name + "'");
-}
+BridgeMaterialSystem parseBridgeMaterial(const std::string& name); // throws std::invalid_argument for other names
 
 struct BridgeSpec {
     BridgeScheme scheme = BridgeScheme::TrussThrough;
@@ -109,64 +98,7 @@ struct GeneratedBridge {
     explicit operator bool() const noexcept { return error.empty() && !structure.mesh.vertices.empty(); }
 };
 
-inline BridgeSpec readBridgeSpec(const Json& json, const std::string& path = "bridge") {
-    if (!json.isObject()) throw JsonError(path + ": expected object");
-    BridgeSpec spec;
-    auto readFloat = [&](const char* key, float& out) {
-        if (!json.has(key)) return;
-        if (!json[key].isNumber() || !std::isfinite(json[key].toDouble()))
-            throw JsonError(path + "." + key + ": expected finite number");
-        out = float(json[key].toDouble());
-    };
-    if (json.has("scheme")) spec.scheme = parseBridgeScheme(json.getStr("scheme"));
-    if (json.has("material")) spec.material = parseBridgeMaterial(json.getStr("material"));
-    readFloat("length", spec.length);
-    readFloat("width", spec.width);
-    readFloat("deckHeight", spec.deckHeight);
-    readFloat("waterLevel", spec.waterLevel);
-    readFloat("footingDepth", spec.footingDepth);
-    readFloat("openFraction", spec.openFraction);
-    readFloat("liftClearance", spec.liftClearance);
-    if (json.has("spans"))
-        spec.spans = uint32_t(std::clamp(int(std::llround(json["spans"].toDouble(0))), 0, 12));
-    if (json.has("seed"))
-        spec.seed = uint64_t(std::max<double>(0., json["seed"].toDouble(42)));
-    if (json.has("sidewalks")) spec.sidewalks = json.getBool("sidewalks", true);
-    if (json.has("streetLamps")) spec.streetLamps = json.getBool("streetLamps", true);
-    if (json.has("targetTriangles")) {
-        spec.targetTriangles = uint32_t(std::clamp(
-            int64_t(std::llround(json["targetTriangles"].toDouble(0))), int64_t(0), int64_t(2000000)));
-    }
-    if (json.has("detail")) {
-        const auto d = json.getStr("detail");
-        if (d == "strata") spec.detail = BuildingDetailMode::Strata;
-        else if (d == "lod1") spec.detail = BuildingDetailMode::Lod1;
-        else if (d == "lod2") spec.detail = BuildingDetailMode::Lod2;
-        else if (d == "lod3") spec.detail = BuildingDetailMode::Lod3;
-        else spec.detail = BuildingDetailMode::Standard;
-    }
-    return spec;
-}
+// The reader is engine/fledge/recipe_file.fdg.
+BridgeSpec readBridgeSpec(const Json& json, const std::string& path = "bridge");
 
-namespace bridgeDetail {
-
-inline Real toFixedMm(float v) {
-    return Real::fromRatio(int64_t(std::llround(double(v) * 1000.)), 1000);
-}
-
-inline const char* validateBridgeSpec(const BridgeSpec& spec, uint32_t yaw) {
-    if (yaw > 3) return "Invalid bridge yaw (expected 0..3)";
-    if (spec.spans > 12) return "Bridge span count outside supported bounds (expected 0..12)";
-    if (!std::isfinite(spec.length) || !std::isfinite(spec.width) || !std::isfinite(spec.deckHeight) ||
-        spec.length < 12.f || spec.length > 320.f || spec.width < 4.f || spec.width > 36.f ||
-        spec.deckHeight < 2.0f || spec.deckHeight > 45.f ||
-        !std::isfinite(spec.waterLevel) || spec.waterLevel < 0.f || spec.waterLevel > 30.f ||
-        !std::isfinite(spec.footingDepth) || spec.footingDepth < 0.f || spec.footingDepth > 10.f ||
-        !std::isfinite(spec.openFraction) || spec.openFraction < 0.f || spec.openFraction > 1.f ||
-        !std::isfinite(spec.liftClearance) || spec.liftClearance < 4.f || spec.liftClearance > 30.f)
-        return "Bridge dimensions or parameters outside supported bounds";
-    return nullptr;
-}
-
-} // namespace bridgeDetail
 } // namespace nemi::lib::systems

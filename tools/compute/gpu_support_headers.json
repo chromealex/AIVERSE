@@ -34,7 +34,6 @@
     "engine/spatial/GpuGridTypes.h": "shared shader helper or buffer layout used by twins, not an algorithm",
     "engine/spatial/GpuMortonBvhTypes.h": "shared shader helper or buffer layout used by twins, not an algorithm",
     "engine/spatial/GpuMortonMaintenanceTypes.h": "shared shader helper or buffer layout used by twins, not an algorithm",
-    "engine/spatial/GpuPlocTypes.h": "shared shader helper or buffer layout used by twins, not an algorithm",
     "engine/spatial/GpuQuantizedBvhTypes.h": "shared shader helper or buffer layout used by twins, not an algorithm",
     "engine/spatial/GpuQueryTypes.h": "shared shader helper or buffer layout used by twins, not an algorithm",
     "engine/spatial/GpuWideBvhTypes.h": "shared shader helper or buffer layout used by twins, not an algorithm"

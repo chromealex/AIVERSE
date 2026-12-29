@@ -1,5 +1,5 @@
-// How far are two convex bodies from each other, or how deep are they in each other (engine/spatial/ConvexQuery.h,
-// GpuConvexQuery.h)? GJK, then EPA on a body of at most 48 corners and 96 faces.
+// How far are two convex bodies from each other, or how deep are they in each other (geometry/convex of the Fledge
+// package on the CPU)? GJK, then EPA on a body of at most 48 corners and 96 faces.
 
 const CORNERS = 48
 const FAR = 3.4e38

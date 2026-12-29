@@ -1,6 +1,6 @@
 // Joins, cuts and breaks closed meshes of triangles. The engine's modeling library uses it when a model is built.
 
-use exact
+use geometry/exact
 use math
 
 const _NEAR: f32 = 0.00001

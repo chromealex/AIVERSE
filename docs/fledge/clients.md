@@ -1,6 +1,6 @@
 # Fledge in the engine: clients
 
-Code: `apps/client`, `apps/actor`, `games`, `examples` and their Lua. Rules: [Fledge in the engine](../fledge-in-engine.md).
+Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
@@ -17,6 +17,7 @@ Code: `apps/client`, `apps/actor`, `games`, `examples` and their Lua. Rules: [Fl
 | The gamepad that plays like a mouse: cursor, what it holds on to, buttons and pairs of buttons | `engine/fledge/pad_cursor.fdg`, called through `engine/fledge/PadCursor.h` | Code in `apps/client/ClientGamepad.cpp` |
 | Files of saved and recorded matches, and a recorded way of the camera that a PULSE run plays again | `engine/fledge/{match_file,pulse_route}.fdg`, called through `engine/fledge/ClientFiles.h` | Their readers and writers in `apps/client/MatchFiles.h` and `ClientPulseRoute.h` |
 | The computer players of Bunker Wars: AI6, Bishop, Ashley, the state of the map, losses at towers, where and when skills are cast, openings, triggers, giving up | `games/bunker-wars/fledge/{battle,ranks,bishop,ashley,skills,script}.fdg`, called through `native/bw-ai/BwAIFledge.h` | Their decisions in `BwAI.cpp`, `BwAIBots.cpp`, `BwAIScript.cpp`, `BwAISkills.cpp` and `BwAIWorld.cpp` |
+| The demo `anatomy-fps-spas`: 28 pictures, 23 sounds, its weapons, the machine and the spider, what is left after a hit, the yard, how surfaces look | `demos/anatomy-fps-spas/fledge/*.fdg`, called through `Drawn.h` of the demo | The code that made them in `Schism*Textures.h`, `SofArenaTextures.h`, `SpasAudioSynths.h`, `OrganicGore*.h`, `ArchetypeRigBuilders.h`, `Weapon*.h` and `SofArena*.h` |
 
 ## View scripts
 
@@ -123,6 +124,26 @@ answers with orders, and `BwAI.cpp` and `BwAIBots.cpp` turn them into commands a
 
 Still C++: the state of the players and how it is saved, what a skill does as read from the rules (`BwAISkills.cpp`) and the reader of the
 settings (`BwAIData.cpp`).
+
+## The demo anatomy-fps-spas
+
+A library of its own as well, `nemi_anatomy_fdg` (`demos/anatomy-fps-spas/fledge`, target `nemi_anatomy_fledge`). Things have names:
+`models.fdg` puts weapons, bodies and pieces together from the shapes of `shapes.fdg`, `arena.fdg` has the boxes of the yard, `surfaces.fdg`
+the materials. `Drawn.cpp` turns what comes back into models, pictures and sounds of the engine.
+
+- Pictures are the same bytes as before, corners the same numbers (one differs by 3e-8). Samples of sounds differ by at most 1 of 32 000,
+  about one in 800.
+- An ask for the corners, triangles or parts of a thing makes it anew, as only one array comes back from a call.
+- `fledge_anatomy` checks sizes, order of corners and the mean of pictures and sounds.
+
+| Milliseconds, once at the start, x64, Release | C++ before | Fledge |
+| --- | --- | --- |
+| Pictures of the materials, 256x256 | 163 to 195 | 117 to 132 |
+| Pictures of the yard | 42 to 48 | 22 to 25 |
+| Pictures of the four weapons | 4.3 | 1.7, drawn once for all |
+| Sounds | 10.9 to 14.1 | 11.4 to 14.7 |
+
+Still C++: shots, wounds, ragdolls, how enemies walk and aim, the armory, the panel and the scripted runs.
 
 ## Place servers
 

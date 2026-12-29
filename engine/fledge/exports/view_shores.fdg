@@ -1,4 +1,4 @@
-// Calls for the banks of a map's water and the shores along them (view_shores.fdg, view_shore_mesh.fdg; engine/fledge/ViewShores.h).
+// Calls for the banks of a map's water and the shores along them (view_shores.fdg, view_shore_mesh.fdg; engine/view/fledge/ViewShores.h).
 use model_draft
 use view_shore_mesh as mesh
 use view_shores as shores

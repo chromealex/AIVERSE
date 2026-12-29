@@ -2,8 +2,10 @@
 use compute_policy
 use glsl_text
 use gpu
+use gpu_budget
 use gpu_check
 use gpu_sort
+use gpu_times
 use page_archive
 use page_mips
 use texture_residency
@@ -202,6 +204,70 @@ use virtual_prefetch
 	return gpu_check.read_into(gpu.Gpu { door }, ticket, to)
 }
 
+@export(nemi_fdg_gpu_steps) fn gpu_steps(door: ptr, rows: [long]) -> int {
+	return gpu_check.steps(gpu.Gpu { door }, rows)
+}
+
 @export(nemi_fdg_gpu_draws) fn gpu_draws(door: ptr, n: int) -> long {
 	return gpu_check.many_draws(gpu.Gpu { door }, n)
 }
+
+// ---- what the users of a device share (engine/gfx/GpuAllocationBudget.h, GpuBackgroundWorkBudget.h, GpuPresentationWorkBudget.h)
+
+@export(nemi_fdg_gpu_reserve) fn gpu_reserve(s: [long], bytes, most: long) -> bool { return gpu_budget.reserve(s, bytes, most) }
+
+@export(nemi_fdg_gpu_retire) fn gpu_retire(s, held: [long], bytes, fence: long) -> bool { return gpu_budget.retire(s, held, bytes, fence) }
+
+@export(nemi_fdg_gpu_collect) fn gpu_collect(s, held: [long], done: long) { gpu_budget.collect(s, held, done) }
+
+@export(nemi_fdg_gpu_background) fn gpu_background(s: [long], frame, fence, done, work, bytes: long) -> int {
+	return gpu_budget.background(s, frame, fence, done, work, bytes)
+}
+
+@export(nemi_fdg_gpu_picture_work) fn gpu_picture_work(s: [long], frame, fence, done, items, slots, nodes, pairs: long) -> int {
+	return gpu_budget.picture(s, frame, fence, done, items, slots, nodes, pairs)
+}
+
+// ---- times of the GPU (engine/gfx/GpuTimingRouter.h)
+
+@export(nemi_fdg_times_subscribe) fn times_subscribe(h: [long]) -> long { return gpu_times.subscribe(h) }
+
+@export(nemi_fdg_times_unsubscribe) fn times_unsubscribe(h: [long], tags: [gpu_times.FrameTag], times: [gpu_times.GpuTime], client: long) {
+	gpu_times.unsubscribe(h, tags, times, client)
+}
+
+@export(nemi_fdg_times_cancel) fn times_cancel(h: [long], tags: [gpu_times.FrameTag], client, tag: long) { gpu_times.cancel(h, tags, client, tag) }
+
+@export(nemi_fdg_times_ask) fn times_ask(h: [long], tags: [gpu_times.FrameTag], client, tag: long) -> long {
+	return gpu_times.ask(h, tags, client, tag)
+}
+
+@export(nemi_fdg_times_arrive) fn times_arrive(
+	h: [long], tags: [gpu_times.FrameTag], times: [gpu_times.GpuTime],
+	raw: long,
+	ms: f64,
+	valid: bool
+) { gpu_times.arrive(h, tags, times, raw, ms, valid) }
+
+@export(nemi_fdg_times_take) fn times_take(h: [long], times, to: [gpu_times.GpuTime], client: long) -> int {
+	return gpu_times.take(h, times, to, client)
+}
+
+@export(nemi_fdg_scope_begin) fn scope_begin(h: [long], parts: [gpu_times.ScopeTag], fence: long) -> long { return gpu_times.scope(h, parts, fence) }
+
+@export(nemi_fdg_scope_drop) fn scope_drop(h: [long], parts: [gpu_times.ScopeTag], raw: long) { gpu_times.drop_scope(h, parts, raw) }
+
+@export(nemi_fdg_scope_arrive) fn scope_arrive(
+	h: [long], parts: [gpu_times.ScopeTag], old: [gpu_times.GpuTime],
+	raw: long,
+	ms: f64,
+	valid: bool
+) { gpu_times.scope_arrive(h, parts, old, raw, ms, valid) }
+
+@export(nemi_fdg_scope_expire) fn scope_expire(h: [long], parts: [gpu_times.ScopeTag], done: long) { gpu_times.scope_expire(h, parts, done) }
+
+@export(nemi_fdg_scope_take) fn scope_take(h: [long], parts: [gpu_times.ScopeTag], to: [gpu_times.GpuTime], raw: long) -> bool {
+	return gpu_times.scope_take(h, parts, to, raw)
+}
+
+@export(nemi_fdg_scope_old) fn scope_old(h: [long], old, to: [gpu_times.GpuTime]) -> int { return gpu_times.take_old(h, old, to) }

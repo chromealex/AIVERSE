@@ -1,4 +1,5 @@
-// CPU policy for the directional sun-shadow clipmap. No GPU allocations or
+// CPU policy for the directional sun-shadow clipmap; the choices are in
+// engine/fledge/sun_shadow.fdg and shadow_wishes.fdg. No GPU allocations or
 // alternative page allocator: physical slots and generations belong to gfx.
 #pragma once
 
@@ -55,16 +56,6 @@ struct SunVsmPage {
     }
 };
 
-inline bool sunVsmPageCoordinate(double metres, int level, int64_t& out) {
-    const double span = sunVsmPageSpan(level);
-    if (!std::isfinite(metres) || span <= 0.0) return false;
-    const double cell = std::floor(metres / span);
-    if (!std::isfinite(cell) || cell < -double(kSunVsmCoordinateLimit) ||
-        cell > double(kSunVsmCoordinateLimit)) return false;
-    out = int64_t(cell);
-    return true;
-}
-
 struct SunVsmWindow {
     int64_t minX = 0, minY = 0;
     bool contains(SunVsmPage p, int guard = 0) const {
@@ -80,23 +71,7 @@ struct SunVsmFrame {
     std::array<SunVsmWindow, kSunVsmLevels> windows{};
     uint64_t spaceRevision = 0;
 
-    static SunVsmFrame at(double lightX, double lightY, uint64_t revision) {
-        SunVsmFrame f;
-        if (!revision) return f;
-        for (int l = 0; l < kSunVsmLevels; ++l) {
-            int64_t x, y;
-            if (!sunVsmPageCoordinate(lightX, l, x) ||
-                !sunVsmPageCoordinate(lightY, l, y) ||
-                x < -kSunVsmCoordinateLimit + kSunVsmPagesPerLevel ||
-                x > kSunVsmCoordinateLimit - kSunVsmPagesPerLevel ||
-                y < -kSunVsmCoordinateLimit + kSunVsmPagesPerLevel ||
-                y > kSunVsmCoordinateLimit - kSunVsmPagesPerLevel) return {};
-            f.windows[size_t(l)] = {x - kSunVsmPagesPerLevel / 2,
-                                     y - kSunVsmPagesPerLevel / 2};
-        }
-        f.spaceRevision = revision;
-        return f;
-    }
+    static SunVsmFrame at(double lightX, double lightY, uint64_t revision);
     bool valid() const {
         if (!spaceRevision) return false;
         for (const auto& w : windows)
@@ -112,13 +87,7 @@ struct SunVsmFrame {
             windows[size_t(p.level)].contains(p, guard);
     }
     SunVsmPage pageAt(double lightX, double lightY, int level,
-                      int guard = 0) const {
-        SunVsmPage p{level, 0, 0};
-        if (!sunVsmPageCoordinate(lightX, level, p.x) ||
-            !sunVsmPageCoordinate(lightY, level, p.y) || !contains(p, guard))
-            return {};
-        return p;
-    }
+                      int guard = 0) const;
     SunVsmPage fromKey(gfx::VirtualPageKey k) const {
         if (!spaceRevision || k.mip != 0 || k.layer < 0 || k.layer >= kSunVsmLevels ||
             k.x < 0 || k.x >= kSunVsmPagesPerLevel ||
@@ -129,13 +98,6 @@ struct SunVsmFrame {
         return contains(p) ? p : SunVsmPage{};
     }
 };
-
-inline double sunVsmQualityLimit(double eyeDistance) {
-    if (!std::isfinite(eyeDistance) || eyeDistance < 0.0) return 0.0;
-    if (eyeDistance <= 50.0) return 0.02;
-    if (eyeDistance <= 400.0) return 0.02 + (eyeDistance - 50.0) * (0.04 / 350.0);
-    return 0.06 * (eyeDistance / 400.0);
-}
 
 struct SunVsmSelection {
     SunVsmPage page;
@@ -148,23 +110,8 @@ struct SunVsmSelection {
 // than the footprint/quality bound, but never invent a level outside coverage.
 // Reserve one page at the clip edge for neighbour filtering; a coverage-driven
 // coarser choice is explicitly identified by withinQualityLimit.
-inline SunVsmSelection sunVsmSelect(const SunVsmFrame& f, double x, double y,
-                                     double eyeDistance, double footprint) {
-    const double limit = sunVsmQualityLimit(eyeDistance);
-    if (!f.valid() || limit <= 0.0 || !std::isfinite(footprint) || footprint < 0.0)
-        return {};
-    const double wanted = std::min(limit, footprint);
-    SunVsmSelection finest{}, best{};
-    for (int l = 0; l < kSunVsmLevels; ++l) {
-        const auto p = f.pageAt(x, y, l, 1);
-        if (!p.valid()) continue;
-        const double texel = sunVsmTexel(l);
-        const SunVsmSelection candidate{p, texel, texel <= limit};
-        if (!finest.page.valid()) finest = candidate;
-        if (texel <= wanted) best = candidate;
-    }
-    return best.page.valid() ? best : finest;
-}
+SunVsmSelection sunVsmSelect(const SunVsmFrame& f, double x, double y,
+                             double eyeDistance, double footprint);
 
 inline gfx::VirtualTextureFeedbackConfig sunVsmFeedbackConfig(
         size_t maxRequests = kSunVsmMaxRequests) {
@@ -226,8 +173,21 @@ struct SunVsmPagePolicy {
     using Bounds=SunVsmBounds;
     using Request=SunVsmRequest;
     static constexpr int tilesX=kSunVsmPagesPerLevel,tilesY=kSunVsmPagesPerLevel,layers=kSunVsmLevels;
-    static bool preserves(const Frame& old,const Frame& next,Page page){
-        return old.spaceRevision==next.spaceRevision&&next.contains(page);
+    // `first`: of the layers that show the levels of this frame.
+    static void show(const Frame& old,const Frame& next,std::span<VirtualShadowLayer> layers,int first=0){
+        for(int l=0;l<kSunVsmLevels;++l){
+            const auto& w=next.windows[size_t(l)];
+            layers[size_t(first+l)]={sunVsmPageSpan(l),int(w.minX),int(w.minY),first+l,next.spaceRevision!=0,
+                                     old.spaceRevision==next.spaceRevision};
+        }
+    }
+    static VirtualShadowWish place(const Page& p){
+        return p.valid()?VirtualShadowWish{p.level,int(p.x),int(p.y),0}:VirtualShadowWish{};
+    }
+    static VirtualShadowWish wish(const Frame&,const Page& p,int priority){auto w=place(p);w.priority=priority;return w;}
+    static Page page(const Frame&,int layer,int x,int y){return {layer,x,y};}
+    static VirtualShadowArea area(const Frame&,const Bounds& b,int first=0){
+        return {b.minX,b.minY,b.maxX,b.maxY,first,first+kSunVsmLevels};
     }
 };
 using SunVsmJob=VirtualShadowPageJob<SunVsmPage>;

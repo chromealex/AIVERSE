@@ -1405,6 +1405,8 @@ public:
     // no-ops; Metal emits labels only while an explicit trace is active.
     virtual void pushGpuDebugGroup(const char* label) { (void)label; }
     virtual void popGpuDebugGroup() {}
+    // The list of commands of a backend in Fledge, for code in Fledge that writes into it itself (engine/fledge/gpu_list.fdg).
+    virtual int64_t* commandList() { return nullptr; }
     virtual void setViewport(const Rect& r) = 0;
     virtual void setScissor(const Rect& r) = 0;   // w==0 disables
     virtual void setPipeline(PipelineHandle p) = 0;

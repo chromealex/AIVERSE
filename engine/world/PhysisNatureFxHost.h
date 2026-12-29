@@ -93,7 +93,7 @@ public:
 
 private:
     static int resolve(fx::ParticleSystem& ps, const fx::FileReader& files, const char* name,
-                       const char* builtin, std::vector<std::string>* errors) {
+                       const std::string& builtin, std::vector<std::string>* errors) {
         std::string text;
         if (files && files(std::string("fx/") + name + ".json", text)) {
             const int id = ps.effect(name);   // project override (errors stay in ps.errors())

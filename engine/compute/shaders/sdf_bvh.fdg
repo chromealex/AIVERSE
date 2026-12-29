@@ -1,5 +1,5 @@
 // The distance to the nearest of many simple bodies through a tree of boxes, and the way of a ray to them
-// (engine/spatial/SdfPrimitiveBvh.h, GpuSdfPrimitiveBvh.h).
+// (the tree: engine/fledge/float_tree.fdg).
 
 use boxes
 

@@ -1,4 +1,4 @@
-// The cost of the way from each node of a graph to the nearest goal: buildGraphFlow (engine/nav/GraphSearch.h, GpuGraphSearch.h).
+// The cost of the way from each node of a graph to the nearest goal: buildGraphFlow (engine/nav/GraphSearch.h, package `graphs`).
 // The host runs `sweep` until nothing gets better. Values only fall and are always costs of true ways, so the end is the same
 // on every device.
 

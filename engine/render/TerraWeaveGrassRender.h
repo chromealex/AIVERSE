@@ -170,14 +170,20 @@ inline std::unique_ptr<render::Model> makeMeadowGrassPatchModel(
         palette[i]={linear(s.rootColor),linear(s.midColor),linear(s.tipColor),linear(s.dryColor)};
     }
     model->vertices.reserve(size_t(candidates)*8/std::max(1u,quality.sampleStride));
+    std::vector<uint64_t> hashes;
     for(uint32_t slot=0;slot<candidates;++slot){
         const uint32_t sampleIndex=slot*quality.sampleStride;
         if(sampleIndex>=sourceSamples)break;
         const uint32_t logicalIndex=uint32_t(uint64_t(sampleIndex)*patch.maximumBlades/sourceSamples);
         const uint64_t h=detail::mix64(patch.seed^patch.key^(uint64_t(logicalIndex)*0x9e3779b97f4a7c15ULL));
-        if(h%1000u>=keep)continue;
-        const auto site=placeMeadowBlade(meadow,patch.bounds,h);
-        if(!site)continue;
+        if(h%1000u<keep)hashes.push_back(h);
+    }
+    std::vector<GrassBladeSite> sites(hashes.size());
+    placeMeadowBlades(meadow,patch.bounds,hashes,sites);
+    for(size_t slot=0;slot<sites.size();++slot){
+        const uint64_t h=hashes[slot];
+        const auto* site=&sites[slot];
+        if(!site->placed)continue;
         if(allows && !allows(site->xCm,site->zCm))continue;
         const int32_t y=ground(site->xCm,site->zCm);
         if(y< -1000000 || y>1000000)throw std::out_of_range("TerraWeave grass soil height");

@@ -1,0 +1,241 @@
+// What a player feels in a game: the block "haptics" of game.json (docs/haptics.md), and a look at effects without a device.
+use amounts
+use game_data as data
+use haptics as hap
+use haptics_file as file
+use json
+use json_part as part
+use ops
+
+const _CLOSED = "no game is open: call open_game first"
+const _MOST = 400 // samples of a curve
+const _STEP = 10 // milliseconds of a step of a phone
+
+let _targets = ["auto", "gamepad", "phone", "all"]
+
+fn _block(a: ops.Ask) -> data.Node = data.member(a.around, "manifest.haptics")
+
+fn _version(block: data.Node) -> str = data.indented(block, 2)
+
+fn _read(block: data.Node) -> file.File! {
+	return block.kind==data.NOTHING ? file.usual() : file.read(json.parse(data.write(block))?, true)
+}
+
+// The same for a block that has to be right.
+fn _right(block: data.Node) -> file.File! {
+	let f = _read(block)?
+	if f.fault!="" { fail(f.fault) }
+	return f
+}
+
+fn _counts(f: file.File) -> data.Node {
+	let events: [str] = []
+	for r in f.rules {
+		if !contains(events, r.event) { push(events, r.event) }
+	}
+	let out = data.new_object()
+	data.put(out, "effects", data.number_of(len(f.effects)))
+	data.put(out, "rules", data.number_of(len(f.rules)))
+	data.put(out, "events", ops.words(events))
+	return out
+}
+
+fn _written(f: file.File) -> data.Node! = data.parse(file.write(f))
+
+fn _get(a: ops.Ask) -> data.Node! {
+	ops.project(a, _CLOSED)?
+	let f = _read(_block(a))?
+	let out = data.new_object()
+	data.put(out, "haptics", _block(a))
+	data.put(out, "version", data.text_of(_version(_block(a))))
+	data.put(out, "defaults", _written(file.usual())?)
+	data.put(out, "valid", ops.truth(f.fault==""))
+	if f.fault!="" {
+		data.put(out, "error", data.text_of(f.fault))
+	} else {
+		data.put(out, "resolved", _written(f)?)
+		data.put(out, "summary", _counts(f))
+	}
+	return ops.result(out)
+}
+
+fn _validate(a: ops.Ask) -> data.Node! {
+	let out = _counts(_right(data.member(a.params, "haptics"))?)
+	data.put(out, "ok", ops.truth(true))
+	return ops.result(out)
+}
+
+fn _set(a: ops.Ask) -> data.Node! {
+	ops.project(a, _CLOSED)?
+	let before = _version(_block(a))
+	if ops.has_param(a, "expectedVersion")&&ops.text_param(a, "expectedVersion", "")!=before {
+		fail("Haptic settings changed. Read haptics_get again before saving.")
+	}
+	let block = data.member(a.params, "haptics")
+	let out = _counts(_right(block)?)
+	let changed = before!=_version(block)
+	data.put(out, "changed", ops.truth(changed))
+	data.put(out, "version", data.text_of(_version(block)))
+	data.put(out, "ok", ops.truth(true))
+	data.put(out, "summary", data.text_of(changed ? "game.json: haptics updated" : "game.json: haptics unchanged"))
+	return changed ? ops.save("haptics", block, "Edit haptic feedback", "тактильные сигналы", out) : ops.result(out)
+}
+
+// ---- a look at an effect
+
+fn _short(v: f32) -> data.Node = data.Node { kind: data.NUMBER, text: part.short(v, 4), names: [], items: [] }
+
+// Strength and sharpness over time, what the two motors of a gamepad do, and the steps of a phone.
+fn _curve(e: hap.Effect, scale, step: f32) -> data.Node {
+	let points = data.new_list()
+	let count = int(max(min(ceil(e.duration/step-1e-4), f32(_MOST)), -1.0))+1
+	for i in 0..min(_MOST, count) {
+		let t = min(e.duration, f32(i)*step)
+		let s = hap.sample(e.keys, e.duration, e.intensity, e.sharpness, t)
+		let strength = _unit(s.intensity*scale)
+		let m = hap.motors(strength, s.sharpness)
+		let p = data.new_object()
+		data.put(p, "t", _short(t))
+		data.put(p, "intensity", _short(strength))
+		data.put(p, "sharpness", _short(s.sharpness))
+		data.put(p, "low", _short(m.low))
+		data.put(p, "high", _short(m.high))
+		push(points.items, p)
+	}
+	let room = int(e.duration*1000.0)/_STEP+2
+	let ms: [u16] = array(room, 0)
+	let strong: [u8] = array(room, 0)
+	let sharp: [u8] = array(room, 0)
+	let used = hap.pattern(e.keys, e.duration, e.intensity, e.sharpness, scale, _STEP, ms, strong, sharp)
+	let times = data.new_list()
+	let levels = data.new_list()
+	var total = 0
+	for i in 0..used {
+		push(times.items, data.number_of(int(ms[i])))
+		push(levels.items, data.number_of(int(strong[i])))
+		total += int(ms[i])
+	}
+	let phone = data.new_object()
+	data.put(phone, "ms", times)
+	data.put(phone, "amplitude", levels)
+	data.put(phone, "totalMs", data.number_of(total))
+	let out = data.new_object()
+	data.put(out, "effect", data.text_of(e.id))
+	data.put(out, "duration", _short(e.duration))
+	data.put(out, "scale", _short(scale))
+	data.put(out, "samples", points)
+	data.put(out, "phone", phone)
+	return out
+}
+
+fn _unit(v: f32) -> f32 = v-v==0.0 ? min(max(v, 0.0), 1.0) : 0.0
+
+fn _effect(f: file.File, id: str) -> hap.Effect? {
+	for e in f.effects { if e.id==id { return e } }
+	return none
+}
+
+// The effects that an event of this size gives.
+fn _fired(f: file.File, event: str, magnitude, step: f32) -> data.Node {
+	let out = data.new_list()
+	for r in f.rules {
+		if r.event!=event { continue }
+		let level = hap.level(r.low, r.high, r.curve, r.gain, r.threshold, magnitude)
+		if level<=0.0 { continue }
+		if let e = _effect(f, r.effect) {
+			let one = _curve(e, r.held ? min(1.0, level) : level, step)
+			data.put(one, "level", _short(level))
+			data.put(one, "continuous", ops.truth(r.held))
+			data.put(one, "target", data.text_of(_targets[r.target]))
+			push(out.items, one)
+		}
+	}
+	return out
+}
+
+fn _asked(a: ops.Ask, f: file.File) -> hap.Effect! {
+	if ops.has_param(a, "definition") {
+		let fault: [str] = []
+		let e = file.effect("preview", json.parse(data.write(data.member(a.params, "definition")))?, fault)
+		if len(fault)>0 { fail(fault[0]) }
+		return e
+	}
+	let id = ops.text_param(a, "effect", "")
+	if let e = _effect(f, id) { return e }
+	fail("unknown effect '"+id+"': pass effect (an id), definition or event")
+}
+
+fn _preview(a: ops.Ask) -> data.Node! {
+	let f = _right(ops.has_param(a, "haptics") ? data.member(a.params, "haptics") : _block(a))?
+	let step = f32(ops.number_param(a, "step", 0.01))
+	if ops.has_param(a, "event") {
+		let event = ops.text_param(a, "event", "")
+		let magnitude = ops.number_param(a, "magnitude", 1.0)
+		let fired = _fired(f, event, f32(magnitude), step)
+		let out = data.new_object()
+		data.put(out, "event", data.text_of(event))
+		data.put(out, "magnitude", data.Node { kind: data.NUMBER, text: amounts.short(magnitude, 4), names: [], items: [] })
+		data.put(out, "fired", fired)
+		data.put(out, "summary", data.text_of($"{len(fired.items)} rule(s) fire for {event}"))
+		return ops.result(out)
+	}
+	let e = _asked(a, f)?
+	let out = _curve(e, f32(ops.number_param(a, "scale", 1.0)), step)
+	data.put(out, "summary", data.text_of($"{e.id}: {int(floor(f64(e.duration*1000.0)+0.5))} ms"))
+	return ops.result(out)
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "haptics_get",
+			about: "Haptic feedback of the open game: game.json 'haptics' {effects: {id: {duration, intensity, sharpness | keys: "+
+				"[[time, intensity, sharpness]]}}, rules: [{event, effect, min, max, curve, gain, threshold, cooldown, continuous, "+
+				"target, priority, who, magnitude}]}. Returns the block (null = engine defaults), what it resolves to with the "+
+				"built-in effect library, the defaults, a version for haptics_set and validation. Presentation only: never part of "+
+				"the simulation.",
+			schema: @"{""properties"":{},""additionalProperties"":false}",
+			needs: "manifest.haptics",
+			run: _get,
+		},
+		ops.Op {
+			name: "haptics_validate",
+			about: "Validate a game.json 'haptics' block without saving it (null validates removal: the engine defaults). Returns "+
+				"counts, the events it reacts to, or the first error with its path.",
+			schema: @"{""properties"":{""haptics"":{""type"":[""object"",""null""]}},""required"":[""haptics""],"+
+				@"""additionalProperties"":false}",
+			needs: "",
+			run: _validate,
+		},
+		ops.Op {
+			name: "haptics_set",
+			about: "Replace (or with null remove) game.json 'haptics'. Validated before saving; one History step (Undo/Redo). Pass "+
+				"expectedVersion from haptics_get to refuse a stale edit. Effects not in the block come from the built-in library; "+
+				"a 'rules' array replaces the default rules.",
+			schema: @"{""properties"":{""haptics"":{""type"":[""object"",""null""]},""expectedVersion"":{""type"":""string""}},"+
+				@"""required"":[""haptics""],""additionalProperties"":false}",
+			needs: "manifest.haptics",
+			run: _set,
+		},
+		ops.Op {
+			name: "haptics_preview",
+			about: "Preview without a device: either an effect (by id from the project or built-in library, or an inline 'definition') "+
+				"at 'scale', or an 'event' with a 'magnitude' run through the rules (which effects fire, at what level). Returns "+
+				"the intensity / sharpness envelope, the low / high gamepad motor curves and the phone waveform. Read-only.",
+			schema: @"{""properties"":{""effect"":{""type"":""string""},""definition"":{""type"":""object""},"+
+				@"""scale"":{""type"":""number"",""minimum"":0,""maximum"":2},""event"":{""type"":""string""},"+
+				@"""magnitude"":{""type"":""number""},""haptics"":{""type"":[""object"",""null""],"+
+				@"""description"":""block to preview instead of the project's""},""step"":{""type"":""number"",""minimum"":0.001,"+
+				@"""maximum"":0.5}},""additionalProperties"":false}",
+			needs: "manifest.haptics",
+			run: _preview,
+		},
+	]
+}
+
+test "an effect as motors and as steps of a phone" {
+	let e = hap.Effect { id: "e", duration: 0.02, intensity: 1.0, sharpness: 0.0, keys: [] }
+	let got = data.write(_curve(e, 0.5, 0.01))
+	assert contains(got, @"""samples"":[{""t"":0,""intensity"":0.5,""sharpness"":0,""low"":0.5,""high"":0},{""t"":0.01,")
+	assert contains(got, @"""phone"":{""ms"":[20],""amplitude"":[128],""totalMs"":20}")
+}

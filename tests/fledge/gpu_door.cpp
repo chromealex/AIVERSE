@@ -3,6 +3,7 @@
 #include "engine/compute/shaders/generated/radix_sort.h"
 #include "engine/fledge/Call.h"
 #include "engine/compute/fledge/DeviceDoor.h"
+#include "engine/gfx/fledge/Commands.h"
 #if NEMI_WITH_VULKAN
 #include "engine/gfx/vulkan/Vulkan.h"
 #endif
@@ -12,6 +13,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <sstream>
+#include <utility>
 
 using namespace nemi::gfx;
 
@@ -364,6 +366,110 @@ std::string calls(Written& d) {
     CHECK(wrong == 0);
 }
 
+// A device with a list of commands, as the backends in Fledge have it. What comes to the list, its uniforms by their bytes, and where it was
+// sent is the same if code in Fledge writes into it or C++ calls the device.
+struct Listed : Written {
+    int64_t takes;
+    mutable Commands list;
+    std::string played;
+    explicit Listed(int64_t t) : takes(t) {}
+    auto send() {
+        return [this](int64_t n, const int64_t* c) {
+            if (quiet) return;
+            for (; n--; c += 3) {
+                char text[100];
+                std::snprintf(text, sizeof text, "%d %d ", int(c[0] & 15), int(c[0] >> 32));
+                played += text;
+                if ((c[0] & 15) == 2) played.append(reinterpret_cast<const char*>(intptr_t(c[1])), size_t(c[2]));
+                else played.append(reinterpret_cast<const char*>(c + 1), 16);
+            }
+            played += "sent\n";
+        };
+    }
+    int64_t* commandList() override { return takes ? list.shared(takes) : nullptr; }
+    void setViewport(const Rect& r) override { list.add(send(), 8, 0, pair(r.x, r.y), pair(r.w, r.h)); }
+    void setScissor(const Rect& r) override { list.add(send(), 9, 0, pair(r.x, r.y), pair(r.w, r.h)); }
+    void setPipeline(PipelineHandle h) override { list.act(send(), 0, h.id); }
+    void setVertexBuffer(BufferHandle h, size_t at) override { list.add(send(), 3, h.id, int64_t(at)); }
+    void setIndexBuffer(BufferHandle h, size_t at) override { list.add(send(), 4, h.id, int64_t(at)); }
+    void setTexture(int slot, TextureHandle h) override { list.texture(send(), 1, slot, h.id); }
+    void setUniforms(int slot, const void* p, size_t n) override { list.uniforms(send(), 2, slot, p, n); }
+    void draw(uint32_t n, uint32_t first) override { list.act(send(), 5, n, first); }
+    void drawIndexed(uint32_t n, uint32_t first, int32_t base, uint32_t instances) override { list.act(send(), 6, n, pair(first, instances), base); }
+    void drawIndexedCanonical(uint32_t n, uint32_t first, int32_t base, uint32_t instances) override {
+        list.act(send(), 7, n, pair(first, instances), base);
+    }
+};
+
+void say(Device& d, const std::vector<int64_t>& rows) {
+    for (const int64_t* r = rows.data(); r != rows.data() + rows.size(); r += 5) {
+        const auto u = [r](int i) { return uint32_t(r[i]); };
+        const auto i = [r](int k) { return int(r[k]); };
+        switch (r[0]) {
+            case 0: d.setPipeline({u(1)}); break;
+            case 1: d.setTexture(i(1), {u(2)}); break;
+            case 2: {
+                std::vector<float> v;
+                for (int k = 0; k < i(2); ++k) v.push_back(float(i(3) + k));
+                d.setUniforms(i(1), v.data(), v.size() * 4);
+                break;
+            }
+            case 3: d.setVertexBuffer({u(1)}, size_t(r[2])); break;
+            case 4: d.setIndexBuffer({u(1)}, size_t(r[2])); break;
+            case 5: d.draw(u(1), u(2)); break;
+            case 6: d.drawIndexed(u(1), u(2), i(3), u(4)); break;
+            case 7: d.drawIndexedCanonical(u(1), u(2), i(3), u(4)); break;
+            case 8: d.setViewport({i(1), i(2), i(3), i(4)}); break;
+            case 9: d.setScissor({i(1), i(2), i(3), i(4)}); break;
+            default: {
+                const uint32_t v[3] = {u(2), u(3), u(4)};
+                d.setUniforms(i(1), v, sizeof v);
+            }
+        }
+    }
+}
+
+void lists() {
+    uint64_t state = 7;
+    const auto random = [&state](int n) {
+        state = state * 6364136223846793005u + 1442695040888963407u;
+        return int64_t((state >> 33) % uint64_t(n));
+    };
+    for (int round = 0; round < 300; ++round) {
+        const int64_t takes = round % 3 == 0 ? Commands::kAll : round % 3 == 1 ? 0 : random(1024);
+        Listed a(takes), b(0);
+        DeviceDoor door(a);
+        const nemi::fledge::detail::ThreadMemory memory;
+        for (int part = 0; part < 4; ++part) {
+            std::vector<int64_t> rows;
+            const int most = random(4) ? 40 : 1500;
+            for (int64_t n = random(600); n--;) {
+                const int64_t what = random(11), slot = random(20) ? random(5) : random(80);
+                int64_t r[5] = {what, slot, random(9), random(100), 1 + random(3)};
+                if (what == 2) r[2] = 1 + random(most);
+                if (what == 3 || what == 4) r[2] = random(2) * 5000000000;
+                if (what == 6) r[3] -= 50;
+                rows.insert(rows.end(), r, r + 5);
+            }
+            CHECK(nemi_fdg_gpu_steps(door.door(), {rows.data(), int64_t(rows.size())}) == int(rows.size() / 5));
+            say(b, rows);
+            if (random(2)) {   // C++ goes on in the list that Fledge wrote
+                const std::vector<int64_t> more = {1, 2, 8, 0, 0, 2, 1, 4, 5, 0, 5, 3, 0, 0, 0};
+                say(a, more);
+                say(b, more);
+            }
+            if (random(2)) a.list.play(a.send()), b.list.play(b.send());
+        }
+        a.list.play(a.send());
+        b.list.play(b.send());
+        if (a.played != b.played) {
+            CHECK(a.played == b.played);
+            std::printf("round %d\n", round);
+            return;
+        }
+    }
+}
+
 void speed(Written& d) {
     d.quiet = true;
     DeviceDoor door(d);
@@ -409,7 +515,12 @@ int main(int argc, char** argv) {
             if (x != y) std::printf("line %d: %s\n   was to be: %s\n", line, x.c_str(), y.c_str());
         }
     }
-    if (argc > 1 && !std::strcmp(argv[1], "--speed")) speed(d);
+    lists();
+    if (argc > 1 && !std::strcmp(argv[1], "--speed")) {
+        speed(d);
+        Listed listed(Commands::kAll);
+        speed(listed);
+    }
 #if NEMI_WITH_VULKAN
     std::string error;
     if (auto device = createVulkanDevice(VulkanWindow{}, &error)) picture(*device);

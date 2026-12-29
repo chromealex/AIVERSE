@@ -1,0 +1,164 @@
+// The camera over a ball: a planet from its ground to the whole ball and on to its system (engine/render/CameraSphereOrbit.h).
+// The place in focus is the origin of the view, and up is away from the ball.
+// GPU-TWIN: exempt, one camera a frame. SIMD: exempt, the same
+use math
+
+value struct PlanetOrbit {
+	pitch, distance, nearest, fov: f32
+	to, ahead: vec3 // directions: from the middle to the place in focus, and what is up on the screen
+	radius, farthest: f32
+	ball, system: f32 // 0..1: the whole ball, the whole system
+	origin, right, up, back: vec3 // of the view in the world
+	fresh, placed, moving: bool
+}
+
+value struct PlanetSeen {
+	middle: vec3
+	radius, ground: f32
+	system_middle: vec3
+	system_size: f32
+}
+
+value struct PlanetCamera {
+	pitch, near_end, far_end: f32
+}
+
+value struct PlanetStep {
+	orbit: PlanetOrbit
+	camera: PlanetCamera
+}
+
+fn _size(v: vec3) -> f32 = sqrt(dot(v, v))
+
+fn _unit(v: vec3) -> vec3 {
+	let l = sqrt(dot(v, v))
+	return l>0.00000001 ? v*(1.0/l) : vec3(0.0, 1.0, 0.0)
+}
+
+fn _mix(a, b: vec3, t: f32) -> vec3 = a+(b-a)*t
+
+fn _held(v, low, high: f32) -> f32 = v<low ? low : high<v ? high : v
+
+fn _along_ground(to, hint: vec3) -> vec3 {
+	let t = hint-to*dot(hint, to)
+	return dot(t, t)<0.000001 ? _unit(vec3(1.0, 0.0, 0.0)-to*to.x) : _unit(t)
+}
+
+fn place(o: PlanetOrbit, to, hint: vec3) -> PlanetOrbit {
+	var p = o
+	p.to = dot(to, to)>0.0 ? _unit(to) : vec3(0.0, 1.0, 0.0)
+	p.ahead = _along_ground(p.to, hint)
+	p.fresh = true
+	p.placed = false
+	p.moving = false
+	return p
+}
+
+// Another place in focus; what is up on the screen turns with it, so there are no poles.
+fn carry(o: PlanetOrbit, to: vec3) -> PlanetOrbit {
+	var p = o
+	let axis = cross(o.to, to)
+	let s = _size(axis)
+	let c = dot(o.to, to)
+	var f = o.ahead
+	if s>0.0000001 {
+		let k = axis*(1.0/s)
+		f = f*c+cross(k, f)*s+k*(dot(k, f)*(1.0-c))
+	}
+	p.to = to
+	p.ahead = _along_ground(to, f)
+	return p
+}
+
+// By so much of the ground to the right and up on the screen.
+fn move(o: PlanetOrbit, right, forward: f32) -> PlanetOrbit {
+	let r: f32 = max(o.radius, 1.0)
+	return carry(o, _unit(o.to+cross(o.ahead, o.to)*(right/r)+o.ahead*(forward/r)))
+}
+
+// By pixels of a view `height` pixels high: the ground stays under the pointer.
+fn pan(o: PlanetOrbit, dx, dy, height: f32) -> PlanetOrbit {
+	if !(height>0.0) { return o }
+	let b = o.ball
+	let pixel: f32 = 2.0*math.tan(o.fov*0.5)*max(o.distance*(1.0-b)+o.radius*b*1.2, 1.0)/height
+	return move(o, -dx*pixel, dy*pixel/max(sin(o.pitch), 0.35)*(1.0-b)+dy*pixel*b)
+}
+
+fn rotate(o: PlanetOrbit, by: f32) -> PlanetOrbit {
+	var p = o
+	p.ahead = _unit(o.ahead*cos(by)+cross(o.to, o.ahead)*sin(by))
+	return p
+}
+
+fn _smooth(from, to, x: f32) -> f32 {
+	let t = _held((x-from)/(to-from), 0.0, 1.0)
+	return t*t*(3.0-2.0*t)
+}
+
+fn update(was: PlanetOrbit, see: PlanetSeen, dt: f32) -> PlanetStep {
+	var o = was
+	let r = see.radius
+	o.radius = r
+	o.farthest = see.system_size*2.6
+	o.distance = _held(o.distance, o.nearest, o.farthest)
+	o.ball = _smooth(r*0.3, r*2.2, o.distance)
+	o.system = _smooth(r*5.0, max(r*6.0, see.system_size*0.9), o.distance)
+	var up = o.to
+	var back = -o.ahead
+	if o.system>0.0 {
+		let flat = vec3(-o.ahead.x, 0.0, -o.ahead.z)
+		let level: vec3 = dot(flat, flat)>0.000001 ? _unit(flat) : vec3(0.0, 0.0, 1.0)
+		up = _unit(_mix(up, vec3(0.0, 1.0, 0.0), o.system))
+		back = _unit(_mix(back, level, o.system))
+	}
+	back = _unit(back-up*dot(back, up))
+	let to = _mix(_mix(see.middle+o.to*(r+see.ground), see.middle, o.ball), see.system_middle, o.system)
+	// Another ball comes with an ease; on the same one nothing lags behind the pointer.
+	if o.moving {
+		let k: f32 = o.fresh||dt<=0.0 ? 1.0 : 1.0-exp(-dt*7.0)
+		if !o.placed {
+			o.origin = to
+			o.up = up
+			o.back = back
+		}
+		o.origin = _mix(o.origin, to, k)
+		o.up = _unit(_mix(o.up, up, k))
+		o.back = _unit(_mix(o.back, back, k))
+		if _size(o.origin-to)<max(r*0.01, 0.05)&&dot(o.up, up)>0.9999 { o.moving = false }
+	} else {
+		o.origin = to
+		o.up = up
+		o.back = back
+	}
+	o.placed = true
+	o.back = _unit(o.back-o.up*dot(o.back, o.up))
+	o.right = cross(o.up, o.back)
+	o.fresh = false
+	let pitch = _held(o.pitch, 0.05, 1.5607)
+	let eye = vec3(0.0, sin(pitch), cos(pitch))*o.distance
+	let high: f32 = max(_size(o.origin+o.right*eye.x+o.up*eye.y+o.back*eye.z-see.middle)-r-max(0.0, see.ground), 0.5)
+	return PlanetStep { orbit: o, camera: PlanetCamera { pitch: pitch, near_end: _held(high*0.08, 0.25, 200.0), far_end: max(1000.0, o.distance+see.system_size*2.5) } }
+}
+
+fn _start() -> PlanetOrbit = PlanetOrbit {
+	pitch: 0.95, distance: 24.0, nearest: 6.0, fov: 0.75, to: vec3(0.0, 1.0, 0.0), ahead: vec3(0.0, 0.0, -1.0), radius: 1.0, farthest: 1000.0, ball: 0.0,
+	system: 0.0, origin: vec3(0.0), right: vec3(1.0, 0.0, 0.0), up: vec3(0.0, 1.0, 0.0), back: vec3(0.0, 0.0, 1.0), fresh: true, placed: false, moving: false
+}
+
+test "near the ground its place is the origin, far away the middle of the system" {
+	let see = PlanetSeen { middle: vec3(100.0, 0.0, 0.0), radius: 50.0, ground: 2.0, system_middle: vec3(0.0), system_size: 400.0 }
+	var o = _start()
+	o.distance = 10.0
+	let low = update(o, see, 0.016)
+	assert(_size(low.orbit.origin-vec3(100.0, 52.0, 0.0))<0.001&&low.orbit.ball==0.0)
+	o.distance = 900.0
+	let high = update(o, see, 0.016)
+	assert(_size(high.orbit.origin)<0.001&&high.orbit.system==1.0)
+}
+
+test "going around the ball comes back without a jump" {
+	var o = _start()
+	o.radius = 50.0
+	for _ in 0..1000 { o = move(o, 0.0, 0.3141592653589793) }
+	assert(_size(o.to-vec3(0.0, 1.0, 0.0))<0.01&&abs(dot(o.to, o.ahead))<0.0001)
+}

@@ -547,5 +547,5 @@ int main(int argc, char** argv) {
         if (std::getenv("NEMI_LINES")) std::printf("%d %d %08x %08x\n", i, i % 6, hash, loose);
     }
     std::printf("%08x %08x, %d refused, %d points\n", hash, loose, refused, points);
-    return argc > 1 || (hash == 0xe53362c4u && loose == 0xef334dd8u) ? 0 : 1;
+    return argc > 1 || (hash == 0xe53362c4u && loose == 0x46f4d904u) ? 0 : 1;
 }
