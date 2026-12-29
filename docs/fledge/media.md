@@ -254,7 +254,7 @@ class as addresses, without a copy between.
   plugins and the permissions for the camera and the microphone. An older activity without a method answers "no", as before.
 - `android_input.fdg` makes events from the queue of Android: keys, a mouse, fingers and four gamepads. `android_start.fdg` reads the wishes that
   `adb` left, picks the fast cores and writes the log.
-- `http_java.fdg` makes web requests with Java's `HttpURLConnection`. `HttpAndroid.cpp` keeps the threads and the file that a download writes. The
+- `http_java.fdg` makes web requests with Java's `HttpURLConnection`. `engine/system/http/HttpAndroid.cpp` keeps the threads and the file that a download writes. The
   test makes the same requests as the one of Apple to a server of its own (`tests/fledge/web_server.h`): old and new gave the same text, and a request
   takes 0.55 ms with both.
 - `android_screen.fdg` has the size of the picture and OpenGL ES in the window, `android_files.fdg` the files of the APK, the prints of the engine and

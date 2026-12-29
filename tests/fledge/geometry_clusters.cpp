@@ -28,7 +28,10 @@ static void add(const void* data, size_t size) {
     const auto* bytes = static_cast<const uint8_t*>(data);
     for (size_t i = 0; i < size; ++i) hash = (hash ^ bytes[i]) * 16777619u;
 }
-static void add(uint64_t v) { add(&v, sizeof v); }
+template <class T> static void add(T v) { // numbers of 8 bytes, size_t or int64_t
+    const uint64_t whole = uint64_t(v);
+    add(&whole, sizeof whole);
+}
 static void add(float v) { add(&v, sizeof v); }
 template <class T> static void addAll(const std::vector<T>& list) { add(list.size()), add(list.data(), list.size() * sizeof(T)); }
 static uint32_t taken() {

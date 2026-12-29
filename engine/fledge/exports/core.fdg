@@ -3,53 +3,60 @@
 use amounts
 use atlas_pages
 use blake
+use box_gpu
+use box_tests
+use box_trees
 use breaking
-use collections
-use crowd_rules
-use ecs
-use geometry/space as corner_space
-use float_tree
-use light_bake
-use map_flow
-use map_steps
-use map_ways
-use mesh_field
-use meta_host
 use collab_change
 use collab_document
 use collab_guest
 use collab_host
 use collab_line
 use collab_relay
+use collections
+use crowd_rules
+use ecs
+use float_tree
 use game_data
 use game_rows
+use geodesic
+use geometry/space as corner_space
 use globs
+use gpu
+use ground_relief
+use ground_words
+use jump_flood
+use light_bake
+use map_flow
+use map_steps
+use map_ways
+use mesh_field
+use meta_host
 use mods
 use msgpack
 use nav_ground
 use navigation/ground as floor_finder
+use near_points
 use pack_file
 use patch_payloads
 use ray_tree
 use real
+use relaunch
+use road_data
 use road_edit
 use road_model
-use road_data
 use road_net
 use road_paint
 use road_rows
 use road_shapes
-use relaunch
 use road_types
+use scene_tree
 use sealing
 use signing
 use space_ways
 use spatial
 use static_boxes
 use vectors
-use scene_tree
-use ground_words
-use ground_relief
 
 // RGBA of the tile of a material of the roads.
 @export(nemi_fdg_road_tile) fn road_tile(mat, size: int) -> [u8] {
@@ -850,3 +857,97 @@ fn _rings(levels: [long], quarter: int, near: [long], tile: long, fade: int) -> 
 @export(nemi_fdg_relief_add) fn relief_add(levels: [long], quarter: int, near: [long], tile: long, metres: [f32], most: f32, heights: [f32]) -> bool = ground_relief.add(_rings(levels, quarter, near, tile, 1), metres, most, heights)
 @export(nemi_fdg_relief_same) fn relief_same(picture: str, heights: [f32], most: f32) -> bool = ground_relief.is_same(picture, heights, most)
 @export(nemi_fdg_relief_from_edge) fn relief_from_edge(kind, quarter, x, z: int) -> int = ground_relief.from_edge(kind, quarter, x, z)
+
+// Boxes and the regions that meet them: engine/spatial/Gpu*Types.h. `cells` and `words` are the same numbers twice, as floats and as bits.
+@export(nemi_fdg_box_sane) fn box_sane(box: [f32]) -> bool = box_tests.sane(box, 0)
+@export(nemi_fdg_box_question) fn box_question(cells: [f32], words: [u32]) -> bool = box_tests.question(cells, words)!=none
+@export(nemi_fdg_box_seen) fn box_seen(box, cells: [f32], words: [u32]) -> bool = box_tests.sees(box_tests.trusted(cells, words), box, 0)
+@export(nemi_fdg_box_may_hold) fn box_may_hold(box: [f32], always: bool, cells: [f32], words: [u32]) -> bool = box_tests.may_hold(box_tests.trusted(cells, words), box, 0, always)
+@export(nemi_fdg_box_flags) fn box_flags(boxes, cells: [f32], words: [u32], out: [u8]) { box_tests.flags(box_tests.trusted(cells, words), boxes, out) }
+@export(nemi_fdg_box_collect) fn box_collect(boxes, cells: [f32], words, out: [u32]) -> box_tests.Seen = box_tests.collect(box_tests.trusted(cells, words), boxes, out)
+@export(nemi_fdg_box_moved) fn box_moved(box, matrix, out: [f32]) -> bool = box_tests.moved(box, matrix, out)
+
+// For C: whether there are any, the trees, words of the entries, then those and the nodes.
+fn _trees(entries, nodes: [u32], roots: int) -> [u32] {
+	let out: [u32] = array(3+len(entries)+len(nodes), 0)
+	out[0] = 1
+	out[1] = roots
+	out[2] = len(entries)
+	for i in 0..len(entries) { out[3+i] = entries[i] }
+	for i in 0..len(nodes) { out[3+len(entries)+i] = nodes[i] }
+	return out
+}
+
+// width 0: only a grid, whose blocks are the nodes.
+@export(nemi_fdg_box_trees) fn box_trees_of(boxes: [f32], bits: [u32], width: int, base: f64, levels: long) -> [u32] {
+	if !box_trees.fine(len(bits)/8, base, levels) { return [] }
+	if width!=0 {
+		let t = box_trees.wide(boxes, bits, width, base, int(levels))
+		return _trees(t.entries, t.nodes, t.roots)
+	}
+	let g = box_trees.grid(boxes, bits, base, int(levels))
+	return _trees(g.entries, g.blocks, 0)
+}
+
+@export(nemi_fdg_box_small) fn box_small(nodes: [u32], roots: int) -> [u32] = box_trees.small(nodes, roots)
+@export(nemi_fdg_box_side) fn box_side(low, high, from, to: f32) -> long = box_trees.side(low, high, from, to)
+@export(nemi_fdg_box_unpack) fn box_unpack(node: [u32], root, out: [f32]) -> bool = box_trees.unpack(node, 0, root, out)
+// `tally`: nodes looked at, entries tested, wrong boxes.
+@export(nemi_fdg_box_ask_small) fn box_ask_small(entries: [u32], boxes: [f32], nodes: [u32], roots, width: int, cells: [f32], words: [u32], tally: [long]) -> [u32]! {
+	if let q = box_tests.question(cells, words) {
+		let f = box_trees.ask_small(entries, boxes, nodes, roots, width, q)
+		if f.fault!="" { fail(f.fault) }
+		tally[0] = f.nodes
+		tally[1] = f.tested
+		tally[2] = f.wrong
+		return f.list
+	}
+	fail("invalid compact BVH query packet")
+}
+
+@export(nemi_fdg_curve_plan) fn curve_plan(entries: long) -> box_trees.CurvePlan = box_trees.curve_plan(entries)
+@export(nemi_fdg_curve_tree_nodes) fn curve_tree_nodes(leaves: int) -> int = box_trees.tree_nodes(leaves)
+@export(nemi_fdg_curve_leaf_node) fn curve_leaf_node(entries, leaf: int) -> int = box_trees.leaf_node(box_trees.curve_plan(entries), leaf)
+@export(nemi_fdg_curve_key) fn curve_key(box, domain: [f32], i: long) -> long = box_trees.curve_key(box, 0, domain, i)
+@export(nemi_fdg_curve_sorted) fn curve_sorted(boxes, domain: [f32]) -> [long] = box_trees.sorted_keys(boxes, domain)
+@export(nemi_fdg_curve_round) fn curve_round(keys, out: [long], width: long) -> bool = box_trees.merge_round(keys, out, width)
+@export(nemi_fdg_curve_trees) fn curve_trees(boxes: [f32], bits: [u32], keys: [long]) -> [u32] {
+	if let t = box_trees.curve_trees(boxes, bits, keys) { return _trees(t.entries, t.nodes, t.roots) }
+	return []
+}
+@export(nemi_fdg_curve_inverse) fn curve_inverse(keys: [long], out: [u32]) -> bool = box_trees.inverse(keys, out)
+// `leaves` below 0: an entry says a place that is not there.
+@export(nemi_fdg_curve_mend) fn curve_mend(entries, nodes: [u32], boxes: [f32], bits, inverse, dirty: [u32]) -> box_trees.Mended =
+	box_trees.mend(entries, nodes, boxes, bits, inverse, dirty)??box_trees.Mended { leaves: -1, parents: 0, roots: 0, all: false }
+@export(nemi_fdg_mask) fn box_mask(list, counters, out: [u32]) { box_trees.mask(list, counters, out) }
+@export(nemi_fdg_ray_hits) fn ray_hits(boxes, rays: [f32], out: [long]) { box_trees.ray_hits(boxes, rays, out) }
+
+// The same work on the GPU: engine/spatial/Gpu*.h.
+@export(nemi_fdg_box_gpu_supported) fn box_gpu_supported(door: ptr, buffers: int, resident: bool) -> bool = box_gpu.supported(gpu.Gpu { door }, buffers, resident)
+@export(nemi_fdg_box_gpu_search) fn box_gpu_search(door: ptr, what: box_gpu.BoxSearch, kernels: [u32], buffers: [int], cells: [f32], words: [u32]) -> bool = box_gpu.search(gpu.Gpu { door }, what, kernels, buffers, cells, words)
+@export(nemi_fdg_box_gpu_mark) fn box_gpu_mark(door: ptr, kernels: [u32], indices, counters, mask: int, count: long) -> bool = box_gpu.mark(gpu.Gpu { door }, kernels, indices, counters, mask, count)
+@export(nemi_fdg_box_gpu_rays) fn box_gpu_rays(door: ptr, kernels: [u32], buffers: [int], numbers: [u32]) -> bool = box_gpu.rays(gpu.Gpu { door }, kernels, buffers, numbers)
+@export(nemi_fdg_box_gpu_sphere) fn box_gpu_sphere(door: ptr, kernels: [u32], buffers: [int], numbers: [u32]) -> bool = box_gpu.sphere_cells(gpu.Gpu { door }, kernels, buffers, numbers)
+@export(nemi_fdg_box_gpu_build) fn box_gpu_build(door: ptr, kernels: [u32], buffers: [int], count: long, domain: [f32], budget: u64) -> int = box_gpu.build(gpu.Gpu { door }, kernels, buffers, count, domain, _budget(budget))
+@export(nemi_fdg_box_gpu_refit) fn box_gpu_refit(door: ptr, kernels: [u32], buffers: [int], count: long, keys: int, budget: u64) -> bool = box_gpu.refit(gpu.Gpu { door }, kernels, buffers, count, keys, _budget(budget))
+@export(nemi_fdg_box_gpu_invert) fn box_gpu_invert(door: ptr, kernels: [u32], buffers: [int], count: long) -> bool = box_gpu.invert(gpu.Gpu { door }, kernels, buffers, count)
+@export(nemi_fdg_box_gpu_mend) fn box_gpu_mend(door: ptr, kernels: [u32], buffers: [int], count, dirty: long, budget: u64) -> bool = box_gpu.mend(gpu.Gpu { door }, kernels, buffers, count, dirty, _budget(budget))
+@export(nemi_fdg_box_gpu_pack) fn box_gpu_pack(door: ptr, kernels: [u32], nodes, out: int, count: long, budget: u64) -> bool = box_gpu.pack(gpu.Gpu { door }, kernels, nodes, out, count, _budget(budget))
+fn _budget(b: u64) -> long = long(min(b, 0x7FFFFFFFFFFFFFFF))
+
+// engine/spatial/JumpFlood.h and GpuNeighborGrid.h
+@export(nemi_fdg_flood_steps) fn flood_steps(nx, ny, nz: long, extra: jump_flood.FloodExtra) -> [int] = jump_flood.steps(jump_flood.Room { nx, ny, nz }, extra)
+@export(nemi_fdg_flood) fn flood(nx, ny, nz: long, seeds: [u32], extra: jump_flood.FloodExtra, out, far: [u32]) { jump_flood.flood(jump_flood.Room { nx, ny, nz }, seeds, extra, out, far) }
+@export(nemi_fdg_flood_nearest) fn flood_nearest(nx, ny, nz: long, seeds, out, far: [u32]) { jump_flood.nearest(jump_flood.Room { nx, ny, nz }, seeds, out, far) }
+@export(nemi_fdg_flood_errors) fn flood_errors(ids, far, true_ids, true_far: [u32]) -> jump_flood.Errors = jump_flood.errors(ids, far, true_ids, true_far)
+@export(nemi_fdg_flood_run) fn flood_run(door: ptr, kernels: [u32], buffers: [int], nx, ny, nz, count: long, extra: jump_flood.FloodExtra) -> int = jump_flood.run(gpu.Gpu { door }, kernels, buffers, jump_flood.Room { nx, ny, nz }, count, extra)
+// `rows` empty: only whether the search can be asked.
+@export(nemi_fdg_near) fn near(numbers: [u32], points: [int], closest: bool, rows: [u32]) -> bool {
+	if let s = near_points.search(numbers) {
+		if len(rows)>0 { near_points.find(s, points, closest, rows) }
+		return true
+	}
+	return false
+}
+@export(nemi_fdg_near_run) fn near_run(door: ptr, kernels: [u32], buffers: [int], numbers: [u32], closest: bool) -> bool = near_points.run(gpu.Gpu { door }, kernels, buffers, numbers, closest)
+@export(nemi_fdg_near_key_bits) fn near_key_bits(cells: long) -> int = near_points.key_bits(cells)

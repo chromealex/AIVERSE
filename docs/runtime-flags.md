@@ -114,16 +114,16 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_GL_UBO` | engine/gfx | `engine/gfx/gl/fledge/OpenGLDevice.cpp` |  |
 | `NEMI_GL_UNIFORM_MAP` | engine/gfx | `engine/gfx/gl/fledge/OpenGLDevice.cpp` |  |
 | `NEMI_GPU` | engine/gfx | `engine/gfx/GpuPreference.h`, `engine/platform/GraphicsSettings.h` | high-performance \| low-power \| system: which GPU of a two-GPU machine; wins over --gpu and game.json (docs/gpu-choice.md) |
-| `NEMI_GPU_AUTHORED_DRAWS` | engine/render | `engine/render/GpuSceneDrawCommands.h` |  |
-| `NEMI_GPU_COMPACT_DRAW_RECORDS` | engine/render | `engine/render/GpuSceneDrawCommands.h` |  |
+| `NEMI_GPU_AUTHORED_DRAWS` | engine/render | `engine/render/fledge/GpuCommands.cpp` |  |
+| `NEMI_GPU_COMPACT_DRAW_RECORDS` | engine/render | `engine/render/fledge/GpuCommands.cpp` |  |
 | `NEMI_GPU_ENCODED_ICB` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg`, `engine/render/Renderer3DModelGpu.cpp`, `engine/render/Renderer3DModelQueue.cpp` |  |
 | `NEMI_GPU_ICB_ADAPTIVE` | engine/render | `engine/render/Renderer3DModelGpu.cpp`, `engine/render/Renderer3DModelPass.cpp`, `engine/render/Renderer3DModelQueue.cpp` |  |
-| `NEMI_GPU_ICB_LOD` | engine/render | `engine/render/GpuSceneDrawCommands.h` |  |
+| `NEMI_GPU_ICB_LOD` | engine/render | `engine/render/fledge/GpuCommands.cpp` |  |
 | `NEMI_GPU_ICB_MIN_COMMANDS` | engine/render | `engine/render/Renderer3DModelGpu.cpp` |  |
 | `NEMI_GPU_ICB_RIGID` | engine/render | `engine/render/Renderer3DModelGpu.cpp` |  |
 | `NEMI_GPU_PASSES` | apps/renderbench | `apps/renderbench/GpuPassStats.h` |  |
 | `NEMI_GPU_SCENE_CULL` | engine/render | `engine/render/Renderer3DPersistentScene.cpp` |  |
-| `NEMI_GPU_TWO_PASS_HIZ` | engine/render | `engine/render/GpuSceneDrawCommands.h` |  |
+| `NEMI_GPU_TWO_PASS_HIZ` | engine/render | `engine/render/fledge/GpuCommands.cpp` |  |
 | `NEMI_GROUNDFX` | engine/view | `engine/view/game/GameGroundFx.cpp`, `engine/view/game/GamePlanetGroundFx.cpp` |  |
 | `NEMI_HAPTICS_PROBE` | apps/client | `apps/client/GameClient.cpp` |  |
 | `NEMI_HDR` | engine/render | `engine/render/Prisma.cpp` |  |
@@ -192,7 +192,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_MDI_GEOMETRY_SORT` | engine/render | `engine/render/Renderer3DCpuBatches.cpp` |  |
 | `NEMI_MDI_INSTANCE_PALETTE` | engine/render | `engine/render/Renderer3DModelPass.cpp` |  |
 | `NEMI_MDI_LAYOUT_CACHE` | engine/render | `engine/render/Renderer3DCpuBatches.cpp` |  |
-| `NEMI_METAL_ARCHIVE_CAPTURE` | engine/gfx | `engine/gfx/metal/MetalShaderAssets.h` |  |
+| `NEMI_METAL_ARCHIVE_CAPTURE` | engine/gfx | `engine/gfx/metal/fledge/metal/assets.fdg` |  |
 | `NEMI_METAL_CPU_MDI` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
 | `NEMI_METAL_CPU_MDI_EMPTY_TAIL` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
 | `NEMI_METAL_CPU_MDI_INHERIT_PIPELINE` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
@@ -201,14 +201,14 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_METAL_ICB_DIRTY_UPDATES` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
 | `NEMI_METAL_LABELS` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
 | `NEMI_METAL_LATE_DRAWABLE` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
-| `NEMI_METAL_LIBRARIES` | engine/gfx | `apps/renderbench/main.cpp`, `engine/gfx/metal/MetalShaderAssets.h` |  |
+| `NEMI_METAL_LIBRARIES` | engine/gfx | `apps/renderbench/main.cpp`, `engine/gfx/metal/fledge/metal/assets.fdg` |  |
 | `NEMI_METAL_MDI_MIN_COMMANDS` | engine/render | `engine/render/Renderer3DModelDetails.h` |  |
 | `NEMI_METAL_MESH` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
-| `NEMI_METAL_PRECOMPILED` | engine/gfx | `engine/gfx/metal/MetalShaderAssets.h` |  |
-| `NEMI_METAL_REQUIRE_PRECOMPILED` | engine/gfx | `engine/gfx/metal/MetalShaderAssets.h`, `engine/gfx/metal/fledge/metal/open.fdg` |  |
+| `NEMI_METAL_PRECOMPILED` | engine/gfx | `engine/gfx/metal/fledge/metal/assets.fdg` |  |
+| `NEMI_METAL_REQUIRE_PRECOMPILED` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
 | `NEMI_METAL_SCOPE_DIAGNOSTICS` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
-| `NEMI_METAL_SHADER_CACHE` | engine/gfx | `engine/gfx/metal/MetalShaderAssets.h` |  |
-| `NEMI_METAL_SOURCE_CAPTURE` | engine/gfx | `apps/renderbench/Bench.h`, `engine/gfx/metal/MetalShaderAssets.h` |  |
+| `NEMI_METAL_SHADER_CACHE` | engine/gfx | `engine/gfx/metal/fledge/metal/assets.fdg` |  |
+| `NEMI_METAL_SOURCE_CAPTURE` | engine/gfx | `apps/renderbench/Bench.h`, `engine/gfx/metal/fledge/metal/assets.fdg` |  |
 | `NEMI_METAL_SOURCE_SALT` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` | salt ")+e+"\n":std::string();}(); |
 | `NEMI_METAL_TRACE_FRAME` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
 | `NEMI_METAL_TRACE_PATH` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |

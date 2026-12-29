@@ -1,6 +1,7 @@
 // Starts the backend: which GPU, what it can do, and the settings of the environment. Ends it too.
 use c
 use metal/api as m
+use metal/assets
 use metal/compute
 use metal/draw
 use metal/frame
@@ -172,7 +173,7 @@ fn _times() -> s.Times {
 fn _empty(host: s.Host, row: ptr, prefix, linear_prefix: str) -> s.Device {
 	let set = _settings(s.flag_at(row, 3), s.flag_at(row, 4))
 	return s.Device {
-		times: _times(), tries: _trials(), host, set, seen: m.pointer(s.at(row, 1)), cell: c.alloc(4096), device: objc.nil(), queue: objc.nil(),
+		assets: assets.empty(), times: _times(), tries: _trials(), host, set, seen: m.pointer(s.at(row, 1)), cell: c.alloc(4096), device: objc.nil(), queue: objc.nil(),
 		layer: objc.take(m.pointer(s.at(row, 0))), cmd: objc.nil(), enc: objc.nil(), computing: objc.nil(), icb_blit: objc.nil(), recording: false,
 		in_pass: false, in_compute: false, in_icb: false, healthy: true, frame: 0, completed: 0,
 		last: s.Sent { command: objc.nil(), serial: 0, shown: false }, sent: [], frame_ms: 0.0, fb_w: 0, fb_h: 0, drawable: objc.nil(),
@@ -225,6 +226,7 @@ fn open(host: s.Host, row: ptr, prefix, linear_prefix: str) -> s.Device {
 		for _ in 0..s.UNIFORM_SLOTS { push(d.uniform_bytes, c.alloc(s.UNIFORM_MOST)) }
 	}
 	_capture(d)
+	assets.open(d, _version()>=(d.set.phone ? 14 : 11))
 	d.host.text(objc.text(m.name(d.device)))
 	return d
 }
@@ -237,6 +239,7 @@ fn close(d: s.Device) {
 	for p in d.pipeline_jobs { _drop_job(p.job) }
 	for x in d.compiles { _drop_job(x.job) }
 	for p in d.pipeline_jobs { c.free(p.row) }
+	assets.close(d)
 	for p in d.pipelines {
 		if p.live { c.free(p.row) }
 	}

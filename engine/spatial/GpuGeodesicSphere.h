@@ -33,18 +33,12 @@ class GpuGeodesicSphere {
 public:
     static bool supported(const gfx::Device& d){return gpuKernelSupported(d,6);}
     bool initialize(gfx::Device& d){
-        if(!supported(d))return false;
-        return set_.initialize(d,{compute::geodesic_sphere::cells()},
-                               "SPATIUM GPU geodesic sphere");
+        return supported(d)&&set_.create(d,{compute::geodesic_sphere::cells()},"SPATIUM GPU geodesic sphere");
     }
     // first must hold cellCount + 1 entries; centres cellCount; adj first[cellCount] (checked by the caller's pack).
     bool cellFromDir(gfx::Device& d,gfx::BufferHandle dirs,gfx::BufferHandle centres,gfx::BufferHandle faces,
                      gfx::BufferHandle first,gfx::BufferHandle adj,gfx::BufferHandle cells,const GpuGeodesicSphereParams& p){
-        using gpu_query_detail::bufferFits;
-        if(!set_.ready(d)||!d.frameSerial()||!p.info[0]||!p.info[1]||!gpuBuffersDistinct({dirs,centres,faces,first,adj,cells})||
-           !bufferFits(d,dirs,size_t(p.info[0])*32)||!bufferFits(d,centres,size_t(p.info[1])*16)||!bufferFits(d,faces,20*16)||
-           !bufferFits(d,first,(size_t(p.info[1])+1)*4)||!bufferFits(d,cells,size_t(p.info[0])*4))return false;
-        return set_.encode(d,0,{dirs,centres,faces,first,adj,cells},&p,sizeof p,p.info[0]);
+        return set_.ready(d)&&gpuSphereCells(d,set_.kernels(),{dirs,centres,faces,first,adj,cells},p.info);
     }
     void shutdown(gfx::Device& d){set_.shutdown(d);}
 };

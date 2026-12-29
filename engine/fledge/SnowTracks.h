@@ -25,6 +25,8 @@ struct TracksTick {
 };
 bool tickTracks(TracksTick& tick, bool planet, TrackRules rules);
 uint32_t trackDepth(std::span<const uint32_t> tracks, uint64_t entity, uint32_t place);
+// The tracks of a column as a smooth ground at (u, v) in 1/65536 of it, 0 at its edges.
+int64_t trackRelief(std::span<const uint32_t> tracks, uint64_t entity, uint32_t u, uint32_t v, int32_t parts);
 // The corners and `out`: place, force and area of each.
 int32_t trackFootprint(const uint32_t (&corners)[4], uint64_t force, uint64_t column, TrackRules rules, std::span<uint64_t, 768> out);
 int64_t spreadFootprint(std::span<uint64_t> places, uint64_t wanted);

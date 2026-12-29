@@ -56,8 +56,8 @@ Write new small fixed-size nests on members the same way, or use the explicit SI
 
 | Kernel | Header | Scalar reference | Parity test | GPU twin |
 |---|---|---|---|---|
-| SPATIUM bounded neighbour cube rejection (4 lanes, 8 with AVX2) | `engine/spatial/NeighborDistance.h` | `neighbor_detail::inside` | `simd_neighbor` | `GpuNeighborGrid.h` |
-| SPATIUM flat query scan (AABB and conservative frustum, invalid bounds fail open) | `engine/spatial/SpatialSimd.h` `spatialQueryFlags`, `spatialQueryCollect` | `gpuQueryVisible`, `validGpuBounds` | `simd_spatial_query` | `engine/spatial/GpuQuery.h` |
+| SPATIUM neighbours within a radius | `engine/fledge/near_points.fdg`: plain loops that the C compiler turns into SIMD of the target | an independent count of all pairs | `simd_neighbor` | `GpuNeighborGrid.h` |
+| SPATIUM flat query scan (AABB and conservative frustum, invalid bounds fail open) | `engine/fledge/box_tests.fdg` behind `spatialQueryFlags`, `spatialQueryCollect` of `engine/spatial/SpatialSimd.h` | the question of one box | `simd_spatial_query` | `engine/spatial/GpuQuery.h` |
 | Steps possible from the cells of a map (8 directions, levels and ramps, no corner cutting) | `engine/fledge/map_steps.fdg`, cached per movement layer by `MapGrid::stepsFor`; one byte per cell read by every search | the recorded digests | `fledge_map_grid` | exempt: only changed cells are asked again |
 | Slopes of soft ground, load carried by a patch | `engine/fledge/soft_ground.fdg` `_move`, `_push`: plain loops that the C compiler turns into SIMD of the target | the recorded digests | `fledge_soft_ground` | `engine/world/ground/GpuGround.h` (slopes) |
 | Heat conduction between cells (integer enthalpy) | `engine/fledge/heat.fdg` `_exchange`: plain loops that the C compiler turns into SIMD of the target | the recorded digests | `fledge_heat` | `engine/world/heat/GpuHeat.h` |

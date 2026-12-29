@@ -26,11 +26,11 @@ void check(const std::string& got, const std::string& want) {
 
 int main() {
     std::set<std::string> names;
-    for (const char* group : {"balance", "battle", "branding", "building", "checks", "cloud", "curves", "documents", "fields", "fog", "fx", "generator", "haptics", "heat", "language", "lens", "light", "links", "map", "modeling", "mods", "motion", "net", "neural", "objects", "online", "overlay", "packages", "planets", "port", "project", "projects", "raid", "roads", "routes", "scenario", "schema", "scripts", "sound", "strategic", "terrain", "tiles", "time", "ui", "voice", "water", "xr"})
+    for (const char* group : {"balance", "battle", "branding", "building", "checks", "cloud", "curves", "documents", "fields", "fog", "fx", "generator", "geometry", "ground", "haptics", "heat", "language", "lens", "light", "links", "liqua", "map", "modeling", "mods", "motion", "net", "neural", "objects", "online", "overlay", "packages", "planets", "port", "project", "projects", "proxies", "raid", "roads", "routes", "scenario", "schema", "scripts", "sound", "strategic", "terrain", "terraweave", "tiles", "time", "ui", "voice", "water", "xr"})
         for (const auto& op : fledge::editorOps(group)) {
             NEMI_TEST_CHECK(names.insert(op.name).second && !op.about.empty() && op.schema.starts_with("{"));
         }
-    NEMI_TEST_CHECK(names.size() == 432);
+    NEMI_TEST_CHECK(names.size() == 464);
     NEMI_TEST_CHECK(fledge::editorOps("none").empty());
 
     check(step("packages", "package_add", R"({"id":"stone@^1.0","force":true})"),
@@ -81,6 +81,30 @@ int main() {
     check(step("checks", "map_softlock_check", R"({"player":300,"budget":5,"destroyWalls":false})"),
           R"({"ask":["check.softlock",{"player":254,"unit":"","destroyWalls":false,"budget":1000,"frames":true,"out":"playtest/softlock"}]})");
     check(step("time", "timetravel_open", R"({"replay":"a.rpl"})", "{}"), R"({"ask":["time.open",{"replay":"a.rpl","compare":"","every":100}]})");
+    // Liquids, soft ground, scenery and far stand-ins (liqua_ops.fdg, ground_ops.fdg, geometry_ops.fdg, proxy_ops.fdg).
+    check(step("liqua", "liqua_preview", R"({"lattice":{"size":[4,3,2],"source":[1,2,1],"solid":[[3,2,1]],"steps":5}})"),
+          R"({"ask":["liqua.lattice",{"size":[4,3,2],"steps":5,"solid":[23],"source":21,"probe":21}]})");
+    check(step("liqua", "liqua_delete", R"({"id":"a"})", R"({"dir":"/game","got":[[{"volume":{"id":"a"},"facts":{"id":"a"}}],true]})"),
+          R"({"map":"liqua","value":null,"cells":[],"note":"","result":{"ok":true}})");
+    check(step("ground", "ground_preview", R"({"ground":{},"path":[[0,0],[0.25,0]],"seconds":1})",
+               R"({"dir":"/game","got":[{"wide":10,"deep":10,"cell":0.5,"material":"snow"}]})"),
+          R"({"ask":["ground.run",{"ground":{},"field":0,"type":"","walk":[0,0,0.0833,0,0.1667,0,0.25,0],"times":1,"rest":20}]})");
+    check(step("geometry", "geometry_strata_set", R"({"id":"b","mode":"lod"})",
+               R"({"dir":"/game","manifest.geometryScene":"s.json","got":[{"instances":[{"id":"a"},{"id":"b","strata":true}]},true]})"),
+          R"({"ask":["geometry.save",{"file":"s.json","scene":{"instances":[{"id":"a"},{"id":"b","strata":false}]}}]})");
+    check(step("proxies", "geometry_proxy_lod", R"({"type":"t.x","source":"a.glb","model":"b.glb","distance":40})",
+               R"({"dir":"/game","got":[{"model":"a.glb","lod":[{"model":"c.glb","distance":20}]},true]})"),
+          R"({"call":["rules_merge",{"path":"","value":{"types":{"t.x":{"view":{"lod":[{"model":"c.glb","distance":20},{"model":"b.glb","distance":40}]}}}}}]})");
+    // Landscapes of TERRAWEAVE (terraweave_ops.fdg).
+    check(step("terraweave", "terraweave_excavate", R"({"xCm":100,"zCm":200,"radiusCm":300,"depthCm":50,"mode":"fill"})",
+               R"({"dir":"/game","map.kind":"flat","map.terraweave":{"cellSizeCm":200,"originXcm":-400}})"),
+          R"({"ask":["terraweave.dig",{"cell":200,"x0":-400,"z0":0,"x":100,"z":200,"radius":300,"depth":50,"dig":false}]})");
+    check(step("terraweave", "terraweave_forest_set", R"({"spacingCm":900})", R"({"dir":"/game","map.kind":"flat","map.terraweaveForest":{"enabled":false}})"),
+          R"({"map":"terraweaveForest","value":{"version":1,"enabled":false,"spacingCm":900,"densityPermille":780,"maxSlopePermille":1250,"seedOffset":0},)"
+          R"("cells":[],"note":"TerraWeave forest recipe","result":{"version":1,"enabled":false,"spacingCm":900,"densityPermille":780,)"
+          R"("maxSlopePermille":1250,"seedOffset":0,"ok":true,"summary":"TerraWeave forest: off, spacing 900 cm, density 780 permille"}})");
+    check(step("terraweave", "terraweave_sparse_paint", R"({"xCm":0,"zCm":0,"mode":"dig"})", R"({"dir":"/game"})"),
+          "! TerraWeave sparse mode must be create/raise/lower");
     check(step("links", "view_pick", "{}"), "! Open HTML5 Studio and connect its agent link to use this tool");
 
     // A secret is marked, so that the host does not put it into a command line.

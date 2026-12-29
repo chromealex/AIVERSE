@@ -7,7 +7,9 @@ use flights
 use follow_rig
 use game_data
 use match_config
+use match_map
 use match_people
+use match_saved
 use model_draft
 use morph_bounds
 use people_edits
@@ -272,6 +274,22 @@ use vectors
 // Rules of a match (engine/actor/ActorConfig.cpp).
 @export(nemi_fdg_match_config) fn match_config_read(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), other: fn(int, int) -> bool) -> [long]! = match_config.read(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), other)
 @export(nemi_fdg_match_config_float) fn match_config_read_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), other: fn(int, int) -> bool) -> [long]! = match_config.read(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), other)
+
+// The map of a match, and matches that were saved (engine/actor/ActorModule.cpp).
+@export(nemi_fdg_match_walls) fn match_walls_run(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [real.Fix], w: [long], ask: fn(int, long, long) -> int, shared: bool) -> ! { match_map.walls(match_map.Map { b: rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), n: n, w: w, ask: ask }, shared)? }
+@export(nemi_fdg_match_walls_float) fn match_walls_run_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [real.Float], w: [long], ask: fn(int, long, long) -> int, shared: bool) -> ! { match_map.walls(match_map.Map { b: rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), n: n, w: w, ask: ask }, shared)? }
+@export(nemi_fdg_match_starts) fn match_starts_run(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [real.Fix], w: [long], ask: fn(int, long, long) -> int, teams: [int], wide, tall, limit: real.Fix, out: [real.Fix], bots: [u8]) -> ! { match_map.people(match_map.Map { b: rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), n: n, w: w, ask: ask }, teams, wide, tall, limit, out, bots)? }
+@export(nemi_fdg_match_starts_float) fn match_starts_run_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [real.Float], w: [long], ask: fn(int, long, long) -> int, teams: [int], wide, tall, limit: real.Float, out: [real.Float], bots: [u8]) -> ! { match_map.people(match_map.Map { b: rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), n: n, w: w, ask: ask }, teams, wide, tall, limit, out, bots)? }
+@export(nemi_fdg_match_things) fn match_things_run(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [real.Fix], w: [long], ask: fn(int, long, long) -> int, there: int, teams: [int], bomb: bool, weapons, most_loot, most_cars: int) -> ! { match_map.things(match_map.Map { b: rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), n: n, w: w, ask: ask }, there, teams, bomb, weapons, most_loot, most_cars)? }
+@export(nemi_fdg_match_things_float) fn match_things_run_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [real.Float], w: [long], ask: fn(int, long, long) -> int, there: int, teams: [int], bomb: bool, weapons, most_loot, most_cars: int) -> ! { match_map.things(match_map.Map { b: rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), n: n, w: w, ask: ask }, there, teams, bomb, weapons, most_loot, most_cars)? }
+@export(nemi_fdg_match_houses) fn match_houses_run(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [real.Fix], w: [long], ask: fn(int, long, long) -> int, weapons: int) -> ! { match_map.houses(match_map.Map { b: rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), n: n, w: w, ask: ask }, weapons)? }
+@export(nemi_fdg_match_houses_float) fn match_houses_run_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [real.Float], w: [long], ask: fn(int, long, long) -> int, weapons: int) -> ! { match_map.houses(match_map.Map { b: rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), n: n, w: w, ask: ask }, weapons)? }
+@export(nemi_fdg_match_surfaces) fn match_surfaces_run(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), typed: bool, named: fn(str) -> long, mark: fn(long, int, long)) -> ! { match_map.surfaces(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), typed, named, mark)? }
+@export(nemi_fdg_match_surfaces_float) fn match_surfaces_run_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), typed: bool, named: fn(str) -> long, mark: fn(long, int, long)) -> ! { match_map.surfaces(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), typed, named, mark)? }
+@export(nemi_fdg_match_rides) fn match_rides_run(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), count: int, typed: bool, n: [real.Fix], known: fn(long) -> bool, seat: fn(int, long)) -> ! { match_map.rides(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), count, typed, n, known, seat)? }
+@export(nemi_fdg_match_rides_float) fn match_rides_run_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), count: int, typed: bool, n: [real.Float], known: fn(long) -> bool, seat: fn(int, long)) -> ! { match_map.rides(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), count, typed, n, known, seat)? }
+@export(nemi_fdg_match_saved) fn match_saved_run(numbers: [long]) -> bool = match_saved.well(numbers, real.Fix { raw: 0 })
+@export(nemi_fdg_match_saved_float) fn match_saved_run_float(numbers: [long]) -> bool = match_saved.well(numbers, real.Float { v: 0.0 })
 
 // What somebody changes on a digital person by hand (engine/character/vivid/HumanEdits.cpp).
 fn _unheard(what, row: int, key, value: str) {}

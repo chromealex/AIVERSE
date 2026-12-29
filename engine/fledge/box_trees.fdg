@@ -1,0 +1,733 @@
+// Trees over boxes for the kernels in engine/compute/shaders: a sparse grid cut into blocks, trees of 4 or 8 children over the blocks, the same
+// with 16 bits for a side, and trees in the order of a curve (Morton), which the GPU builds and mends itself. What is here is what it has to give.
+//
+// An entry is a box and its place among the given ones, a node a box and 4 words: 12 words both. Nodes 0..roots are a list of the trees.
+use box_tests
+use random
+
+const ROW = 12
+const BLOCK = 64 // boxes
+const TREE_LEAVES = 64
+const TREE_NODES = 127
+
+struct Trees {
+	entries: [u32]
+	nodes: [u32]
+	roots: int
+}
+
+value struct _Key {
+	level: int
+	x: long
+	y: long
+	z: long
+	i: int
+}
+
+const _HALF = 4611686018427387904.0
+
+// Coarser cells for larger boxes; a wrong box and one that is too large for all levels have a cell for themselves.
+fn _key(b: [f32], i: int, base: f64, levels: int) -> _Key {
+	let at = 8*i
+	if !box_tests.sane(b, at) { return _Key { level: levels+1, x: 0, y: 0, z: 0, i } }
+	var extent = 0.0
+	for a in 0..3 { extent = max(extent, f64(b[at+a+4])-f64(b[at+a])) }
+	var level = 0
+	var size = base
+	while level<levels&&extent>size {
+		level++
+		size *= 2.0
+	}
+	if level==levels { return _Key { level, x: 0, y: 0, z: 0, i } }
+	let x = floor(f64(b[at])/size)
+	let y = floor(f64(b[at+1])/size)
+	let z = floor(f64(b[at+2])/size)
+	for v in [x, y, z] {
+		if !(v>=-_HALF&&v<_HALF) { return _Key { level: levels, x: 0, y: 0, z: 0, i } }
+	}
+	return _Key { level, x: long(x), y: long(y), z: long(z), i }
+}
+
+fn _less(a, b: _Key) -> bool {
+	if a.level!=b.level { return a.level<b.level }
+	if a.x!=b.x { return a.x<b.x }
+	if a.y!=b.y { return a.y<b.y }
+	if a.z!=b.z { return a.z<b.z }
+	return a.i<b.i
+}
+
+fn _entry(out, raw: [u32], at, i: int) {
+	for k in 0..8 { out[at+k] = raw[8*i+k] }
+	out[at+8] = i
+}
+
+fn _box(out: [u32], at: int, box: [f32]) {
+	for k in 0..8 { out[at+k] = box_tests.bits(box[k]) }
+}
+
+fn _around(box, b: [f32], at: int) {
+	for a in 0..3 {
+		box[a] = min(box[a], b[at+a])
+		box[a+4] = max(box[a+4], b[at+a+4])
+	}
+}
+
+struct Grid {
+	entries: [u32]
+	blocks: [u32] // a box around the entries; the first of them, how many, whether to skip the box, the level
+	boxes: [f32] // the same boxes
+}
+
+fn fine(count: long, base: f64, levels: long) -> bool {
+	return count<=box_tests.MOST_BOXES&&base>=0.000001&&base<=1000000000000000.0&&levels>=1&&levels<=32
+}
+
+// `raw`: the bits of the boxes.
+fn grid(b: [f32], raw: [u32], base: f64, levels: int) -> Grid {
+	let count = len(b)/8
+	let keys = map(range(0, count), i => _key(b, i, base, levels))
+	sort_by(keys, (p, q) => _less(p, q))
+	let g = Grid { entries: array(count*ROW, 0), blocks: [], boxes: [] }
+	let box: [f32] = array(8, 0.0)
+	var start = 0
+	while start<count {
+		let k = keys[start]
+		var end = start+1
+		while end<count&&end-start<BLOCK&&keys[end].level==k.level&&keys[end].x==k.x&&keys[end].y==k.y&&keys[end].z==k.z { end++ }
+		let wrong = k.level==levels+1
+		for i in 0..8 { box[i] = wrong ? 0.0 : b[8*k.i+i] }
+		for j in start..end {
+			_entry(g.entries, raw, j*ROW, keys[j].i)
+			if !wrong { _around(box, b, 8*keys[j].i) }
+		}
+		for v in box {
+			push(g.blocks, box_tests.bits(v))
+			push(g.boxes, v)
+		}
+		push(g.blocks, start)
+		push(g.blocks, end-start)
+		push(g.blocks, wrong ? 1 : 0)
+		push(g.blocks, k.level)
+		start = end
+	}
+	return g
+}
+
+// Each tree covers up to 64 blocks. A leaf says its first entry and how many, every node where to go on when it is not seen, and whether it is
+// always seen.
+fn wide(b: [f32], raw: [u32], width: int, base: f64, levels: int) -> Trees {
+	let g = grid(b, raw, base, levels)
+	let blocks = len(g.blocks)/ROW
+	let roots = (blocks+TREE_LEAVES-1)/TREE_LEAVES
+	let t = Trees { entries: g.entries, nodes: array(roots*ROW, 0), roots }
+	for r in 0..roots {
+		let first = len(t.nodes)/ROW
+		_grow(t.nodes, g, width, r*TREE_LEAVES, min(blocks, (r+1)*TREE_LEAVES))
+		t.nodes[r*ROW+8] = first
+		t.nodes[r*ROW+10] = len(t.nodes)/ROW
+	}
+	return t
+}
+
+fn _grow(nodes: [u32], g: Grid, width, begin, end: int) {
+	let at = len(nodes)
+	for _ in 0..ROW { push(nodes, 0) }
+	let box: [f32] = array(8, 0.0)
+	var some = false
+	for i in begin..end {
+		if g.blocks[i*ROW+10]!=0 {
+			nodes[at+11] = 1
+		} else if some {
+			_around(box, g.boxes, 8*i)
+		} else {
+			for k in 0..8 { box[k] = g.boxes[8*i+k] }
+			some = true
+		}
+	}
+	_box(nodes, at, box)
+	let count = end-begin
+	if count==1 {
+		nodes[at+8] = g.blocks[begin*ROW+8]
+		nodes[at+9] = g.blocks[begin*ROW+9]
+	} else {
+		let parts = min(width, count)
+		var first = begin
+		for i in 0..parts {
+			let last = first+count/parts+(i<count%parts ? 1 : 0)
+			_grow(nodes, g, width, first, last)
+			first = last
+		}
+	}
+	nodes[at+10] = len(nodes)/ROW
+}
+
+// ---- 16 bits for a side
+
+const SMALL = 8 // words of a small node: low and high of each side, nothing, then the 4 words of the node
+// In the list of trees the box is whole: low, then high, then the first node and the end.
+
+fn side(low, high, from, to: f32) -> long {
+	let extent = f64(to)-f64(from)
+	if !(extent>0.0) { return 0 }
+	let a = min(max((f64(low)-f64(from))*65535.0/extent, 0.0), 65535.0)
+	let b = min(max((f64(high)-f64(from))*65535.0/extent, 0.0), 65535.0)
+	return long(max(0.0, floor(a)-1.0))|long(min(65535.0, 1.0-floor(-b)))<<16
+}
+
+// The box of a small node into `to`; false if it has to count as seen. A little too large, whichever way a device rounds.
+fn unpack(nodes: [u32], node: int, root, to: [f32]) -> bool {
+	let at = node*SMALL
+	for i in 0..8 { to[i] = 0.0 }
+	if nodes[at+7]!=0||!box_tests.sane(root, 0) { return false }
+	for a in 0..3 {
+		let low = nodes[at+a]&65535
+		let high = nodes[at+a]>>16
+		if low>high { return false }
+		let from = root[a]
+		let extent = root[a+4]-from
+		let pad = (abs(from)+abs(root[a+4])+abs(extent))*f32(2e-6)+f32(1e-30)
+		to[a] = from+extent*(f32(low)*(f32(1.0)/f32(65535.0)))-pad
+		to[a+4] = from+extent*(f32(high)*(f32(1.0)/f32(65535.0)))+pad
+	}
+	return true
+}
+
+fn _read(nodes: [u32], at: int, box: [f32]) {
+	for k in 0..8 { box[k] = box_tests.number(nodes[at+k]) }
+}
+
+// The nodes of `wide` made small. A node whose box would come out too small counts as seen.
+fn small(nodes: [u32], roots: int) -> [u32] {
+	let out: [u32] = array(len(nodes)/ROW*SMALL, 0)
+	let root: [f32] = array(8, 0.0)
+	let box: [f32] = array(8, 0.0)
+	let back: [f32] = array(8, 0.0)
+	for r in 0..roots {
+		let first = int(nodes[r*ROW+8])
+		let end = int(nodes[r*ROW+10])
+		_read(nodes, first*ROW, root)
+		for a in 0..3 {
+			out[r*SMALL+a] = nodes[first*ROW+a]
+			out[r*SMALL+3+a] = nodes[first*ROW+4+a]
+		}
+		out[r*SMALL+6] = first
+		out[r*SMALL+7] = end
+		let known = box_tests.sane(root, 0)
+		for i in first..end {
+			let to = i*SMALL
+			for k in 0..4 { out[to+4+k] = nodes[i*ROW+8+k] }
+			if out[to+7]!=0 { continue }
+			_read(nodes, i*ROW, box)
+			if !known||!box_tests.sane(box, 0) {
+				out[to+7] = 1
+				continue
+			}
+			for a in 0..3 {
+				if box[a]<root[a]||box[a+4]>root[a+4] {
+					out[to+7] = 1
+					break
+				}
+				out[to+a] = side(box[a], box[a+4], root[a], root[a+4])
+			}
+			var good = unpack(out, i, root, back)
+			for a in 0..3 { good = good&&back[a]<=box[a]&&back[a+4]>=box[a+4] }
+			if !good { out[to+7] = 1 }
+		}
+	}
+	return out
+}
+
+struct Found {
+	list: [u32]
+	nodes: long
+	tested: long
+	wrong: long
+	fault: str
+}
+
+// What the kernel gives for small nodes, in rising order.
+fn ask_small(entries: [u32], boxes: [f32], nodes: [u32], roots, width: int, q: box_tests.Question) -> Found {
+	let count = len(entries)/ROW
+	let total = len(nodes)/SMALL
+	let f = Found { list: [], nodes: 0, tested: 0, wrong: 0, fault: "" }
+	if q.count!=count||width!=4&&width!=8||roots<0||roots>total||total>2*count||(count==0)!=(total==0)||(count==0)!=(roots==0) {
+		f.fault = "invalid compact BVH query packet"
+		return f
+	}
+	let root: [f32] = array(8, 0.0)
+	let box: [f32] = array(8, 0.0)
+	var last = long(roots)
+	for r in 0..roots {
+		for a in 0..3 {
+			root[a] = box_tests.number(nodes[r*SMALL+a])
+			root[a+4] = box_tests.number(nodes[r*SMALL+3+a])
+		}
+		let first = nodes[r*SMALL+6]
+		let end = nodes[r*SMALL+7]
+		if first!=last||first>=end||end>total||end-first>TREE_NODES {
+			f.fault = "invalid compact BVH root"
+			return f
+		}
+		var at = int(first)
+		while at<end {
+			let from = nodes[at*SMALL+4]
+			let n = nodes[at*SMALL+5]
+			let on = nodes[at*SMALL+6]
+			let sure = unpack(nodes, at, root, box)
+			if on<=at||on>end||nodes[at*SMALL+7]>1||n==0&&(from!=0||on-at<3)||n!=0&&(n>BLOCK||from>count||n>count-from||on!=at+1) {
+				f.fault = "invalid compact BVH node"
+				return f
+			}
+			f.nodes++
+			if !(q.frustum ? box_tests.may_hold(q, box, 0, !sure) : !sure||box_tests.sees(q, box, 0)) {
+				at = int(on)
+				continue
+			}
+			if n==0 {
+				at++
+				continue
+			}
+			f.tested += n
+			for e in int(from)..int(from+n) {
+				if entries[e*ROW+8]>=count {
+					f.fault = "invalid compact BVH entry"
+					return f
+				}
+				if !box_tests.sane(boxes, e*ROW) { f.wrong++ }
+				if box_tests.sees(q, boxes, e*ROW) { push(f.list, entries[e*ROW+8]) }
+			}
+			at = int(on)
+		}
+		last = end
+	}
+	if last!=total {
+		f.fault = "uncovered compact BVH nodes"
+		return f
+	}
+	sort_by(f.list, (a, b) => a<b)
+	for i in 1..len(f.list) {
+		if f.list[i]==f.list[i-1] { f.fault = "duplicate compact BVH result" }
+	}
+	return f
+}
+
+// ---- in the order of a curve
+
+const MOST_ENTRIES = 4000000
+const LEAF = 8 // entries
+const FULL_TREE = 73 // nodes over 64 leaves
+
+fn tree_nodes(leaves: int) -> int {
+	if leaves<=1 { return leaves }
+	if leaves<=8 { return 1+leaves }
+	return 1+leaves+(leaves+7)/8-(leaves%8==1 ? 1 : 0)
+}
+
+value struct CurvePlan {
+	scratch: long // bytes
+	output: long
+	build: long // work, about
+	refit: long
+	entries: int
+	leaves: int
+	roots: int
+	nodes: int
+	rounds: int // of merging
+	valid: bool
+}
+
+fn curve_plan(entries: long) -> CurvePlan {
+	if entries<=0||entries>MOST_ENTRIES { return CurvePlan { scratch: 0, output: 0, build: 0, refit: 0, entries: 0, leaves: 0, roots: 0, nodes: 0, rounds: 0, valid: entries==0 } }
+	let n = int(entries)
+	let leaves = (n+7)/8
+	let roots = (leaves+63)/64
+	let nodes = roots+(roots-1)*FULL_TREE+tree_nodes(leaves-(roots-1)*64)
+	let refit = entries*2+long(leaves)*3+nodes
+	var build = refit+entries
+	var rounds = 0
+	var width: long = 1
+	while width<entries {
+		rounds++
+		build += entries*(rounds+4)
+		width *= 2
+	}
+	return CurvePlan { scratch: entries*16+long(leaves)*48, output: entries*48+long(nodes)*48, build, refit, entries: n, leaves, roots, nodes, rounds, valid: true }
+}
+
+fn _spread(v: long) -> long {
+	var x = v&1023
+	x = (x|x<<16)&0x030000ff
+	x = (x|x<<8)&0x0300f00f
+	x = (x|x<<4)&0x030c30c3
+	return (x|x<<2)&0x09249249
+}
+
+// The key in the low half, the place of the box in the high one.
+fn curve_key(b: [f32], at: int, domain: [f32], i: long) -> long {
+	if !box_tests.sane(b, at) { return 0xFFFFFFFF|i<<32 }
+	var key: long = 0
+	for a in 0..3 {
+		let middle = b[at+a]*f32(0.5)+b[at+a+4]*f32(0.5)
+		let extent = max(domain[a+4]-domain[a], f32(1e-12))
+		let part = min(max((middle-domain[a])/extent, f32(0.0)), f32(1.0))*f32(1023.0)
+		key |= _spread(long(part))<<a
+	}
+	return key|i<<32
+}
+
+fn _order(k: long) -> long = (k&0xFFFFFFFF)<<31|k>>32
+
+fn sorted_keys(b, domain: [f32]) -> [long] {
+	let keys = map(range(0, len(b)/8), i => _order(curve_key(b, 8*i, domain, i)))
+	sort(keys)
+	return map(keys, k => k>>31|(k&0x7FFFFFFF)<<32)
+}
+
+// One round of the merge sort of the GPU: runs of `width` become runs of twice that.
+fn merge_round(keys, out: [long], width: long) -> bool {
+	let n = long(len(keys))
+	if n!=len(out)||n>MOST_ENTRIES||width<1||width>=n||width&(width-1)!=0 { return false }
+	for i in 0..int(n) {
+		let base = i/(2*width)*(2*width)
+		let middle = min(base+width, n)
+		let end = min(base+2*width, n)
+		let left = i<middle
+		let from = left ? middle : base
+		var low = from
+		var high = left ? end : middle
+		let own = _order(keys[i])
+		while low<high {
+			let m = low+(high-low)/2
+			if _order(keys[int(m)])<own { low = m+1 } else { high = m }
+		}
+		out[int(base+i-(left ? base : middle)+low-from)] = keys[i]
+	}
+	return true
+}
+
+struct _Node {
+	box: [f32]
+	words: [long]
+}
+
+fn _node() -> _Node = _Node { box: array(8, 0.0), words: array(4, 0) }
+
+fn _join(n: _Node, box: [f32], at: int, always: bool, first: bool) {
+	if always { n.words[3] = 1 }
+	for a in 0..3 {
+		n.box[a] = first ? box[at+a] : min(n.box[a], box[at+a])
+		n.box[a+4] = first ? box[at+a+4] : max(n.box[a+4], box[at+a+4])
+	}
+}
+
+fn _put(nodes: [u32], at: int, n: _Node) {
+	_box(nodes, at*ROW, n.box)
+	for k in 0..4 { nodes[at*ROW+8+k] = n.words[k] }
+}
+
+fn _take(nodes: [u32], at: int, n: _Node) {
+	_read(nodes, at*ROW, n.box)
+	for k in 0..4 { n.words[k] = nodes[at*ROW+8+k] }
+}
+
+// A leaf over the entries first..first+count, whose boxes are at their places in `b`.
+fn _leaf(entries: [u32], b: [f32], first, count, on: int) -> _Node {
+	let n = _node()
+	let nowhere: [f32] = array(8, 0.0)
+	n.words[0] = first
+	n.words[1] = count
+	n.words[2] = on
+	for j in 0..count {
+		let at = 8*int(entries[(first+j)*ROW+8])
+		let good = box_tests.sane(b, at)
+		_join(n, good ? b : nowhere, good ? at : 0, !good, j==0)
+	}
+	return n
+}
+
+// The node of a leaf.
+fn leaf_node(p: CurvePlan, leaf: int) -> int {
+	let r = leaf/64
+	let own = leaf%64
+	let count = min(64, p.leaves-r*64)
+	let start = p.roots+r*FULL_TREE
+	if count==1 { return start }
+	if count<=8 { return start+1+own }
+	let g = own/8*8
+	return start+1+g+g/8+(min(8, count-g)>1 ? 1 : 0)+own-g
+}
+
+// The nodes over the leaves of tree r, whose leaves are there. `touched`: only what lies over these leaves; empty for all. How many inner nodes.
+fn _tree(nodes: [u32], p: CurvePlan, r: int, touched: [u8]) -> int {
+	let first = r*64
+	let count = min(64, p.leaves-first)
+	if count==1 { return 0 }
+	let start = p.roots+r*FULL_TREE
+	let step = count<=8 ? 1 : 8
+	let root = _node()
+	let child = _node()
+	var made = 0
+	for g in range(0, (count+step-1)/step) {
+		let n = min(step, count-g*step)
+		let at = leaf_node(p, first+g*step)
+		let parent = _node()
+		if n==1 {
+			_take(nodes, at, parent)
+		} else if len(touched)>0&&!any(range(0, n), j => touched[first+g*step+j]!=0) {
+			_take(nodes, at-1, parent)
+		} else {
+			for j in 0..n {
+				_take(nodes, at+j, child)
+				_join(parent, child.box, 0, child.words[3]!=0, j==0)
+			}
+			parent.words[2] = at+n
+			_put(nodes, at-1, parent)
+			made++
+		}
+		_join(root, parent.box, 0, parent.words[3]!=0, g==0)
+	}
+	root.words[2] = start+tree_nodes(count)
+	_put(nodes, start, root)
+	return made
+}
+
+// Trees over the boxes in the order of `keys`, of which each place is there once; else none.
+fn curve_trees(b: [f32], raw: [u32], keys: [long]) -> Trees? {
+	let p = curve_plan(len(b)/8)
+	let t = Trees { entries: array(p.entries*ROW, 0), nodes: array(p.nodes*ROW, 0), roots: p.roots }
+	let seen: [u8] = array(p.entries, 0)
+	for i in 0..p.entries {
+		let j = int(keys[i]>>32&0x7FFFFFFF)
+		if keys[i]<0||j>=p.entries||seen[j]!=0 { return none }
+		seen[j] = 1
+		_entry(t.entries, raw, i*ROW, j)
+	}
+	for l in 0..p.leaves {
+		let at = leaf_node(p, l)
+		_put(t.nodes, at, _leaf(t.entries, b, l*8, min(8, p.entries-l*8), at+1))
+	}
+	for r in 0..p.roots {
+		let start = p.roots+r*FULL_TREE
+		t.nodes[r*ROW+8] = start
+		t.nodes[r*ROW+10] = start+tree_nodes(min(64, p.leaves-r*64))
+		_tree(t.nodes, p, r, [])
+	}
+	return t
+}
+
+// Where each box went; false if `keys` does not have every place once.
+fn inverse(keys: [long], out: [u32]) -> bool {
+	for i in 0..len(out) { out[i] = 0xFFFFFFFF }
+	for i in 0..len(keys) {
+		let id = keys[i]>>32
+		if id<0||id>=len(keys)||out[int(id)]!=0xFFFFFFFF { return false }
+		out[int(id)] = i
+	}
+	return true
+}
+
+value struct Mended {
+	leaves: int
+	parents: int
+	roots: int
+	all: bool // a wrong place in the list: every leaf is made again
+}
+
+// Takes the new boxes of the places in `dirty` into the trees that `curve_trees` made. None if an entry says a place that is not there.
+fn mend(entries, nodes: [u32], b: [f32], raw, inverse, dirty: [u32]) -> Mended? {
+	let p = curve_plan(len(b)/8)
+	let touched: [u8] = array(p.leaves, 0)
+	var all_ = false
+	for id in dirty {
+		if id>=p.entries||inverse[int(id)]>=p.entries||entries[int(inverse[int(id)])*ROW+8]!=id {
+			all_ = true
+			break
+		}
+		touched[int(inverse[int(id)])/8] = 1
+	}
+	if all_ {
+		for l in 0..p.leaves { touched[l] = 1 }
+	}
+	var leaves = 0
+	for l in 0..p.leaves {
+		if touched[l]==0 { continue }
+		leaves++
+		let count = min(8, p.entries-l*8)
+		for e in l*8..l*8+count {
+			let id = entries[e*ROW+8]
+			if id>=p.entries { return none }
+			for k in 0..8 { entries[e*ROW+k] = raw[8*int(id)+k] }
+		}
+		let at = leaf_node(p, l)
+		_put(nodes, at, _leaf(entries, b, l*8, count, at+1))
+	}
+	var parents = 0
+	var roots = 0
+	for r in 0..p.roots {
+		if !any(range(r*64, min(p.leaves, r*64+64)), l => touched[l]!=0) { continue }
+		roots++
+		parents += _tree(nodes, p, r, touched)
+	}
+	return Mended { leaves, parents, roots, all: all_ }
+}
+
+// ---- lists and rays
+
+// A word for each box, 1 for those of the list that `search` of box_gpu.fdg made, after one that says that all count as seen: when the list is
+// damaged. `counters` are the 4 of the search.
+fn mask(list, counters, out: [u32]) {
+	for i in 0..len(out) { out[i] = 0 }
+	if counters[2]!=0||counters[0]>=len(out)||counters[0]>len(list)||counters[1]>counters[0] {
+		out[0] = 1
+		return
+	}
+	for i in 0..int(counters[0]) {
+		let id = list[i]
+		if id>=len(out)-1||out[int(id)+1]!=0 { out[0] = 1 } else { out[int(id)+1] = 1 }
+	}
+}
+
+// Where a ray enters a box, from r[o+3] to `most`; -1 if it does not. A ray has a start and that number, a direction and the end.
+fn _enter(r: [f32], o: int, b: [f32], at: int, most: f32) -> Entered {
+	var near = r[o+3]
+	var far = most
+	let missed = Entered { t: 0.0, hit: false }
+	for a in 0..3 {
+		if !(b[at+a]<=b[at+a+4]) { return missed }
+		let from = r[o+a]
+		let way = r[o+a+4]
+		if way==0.0 {
+			if from<b[at+a]||from>b[at+a+4] { return missed }
+			continue
+		}
+		let s = (b[at+a]-from)/way
+		let t = (b[at+a+4]-from)/way
+		let low = t<s ? t : s
+		let high = s<t ? t : s
+		if near<low { near = low }
+		if high<far { far = high }
+	}
+	return near<=far ? Entered { t: near, hit: true } : missed
+}
+
+value struct Entered {
+	t: f32
+	hit: bool
+}
+
+// The first box of each ray in the low half and the bits of the distance in the high one, by asking them all: what the kernel ray_boxes gives.
+fn ray_hits(boxes, rays: [f32], out: [long]) {
+	for i in 0..len(out) {
+		var best = -1
+		var t = rays[8*i+7]
+		for j in 0..len(boxes)/8 {
+			let e = _enter(rays, 8*i, boxes, 8*j, t)
+			if e.hit&&(best<0||e.t<t) {
+				best = j
+				t = e.t
+			}
+		}
+		out[i] = best<0 ? 0xFFFFFFFF : best|(box_tests.bits(t)&0x7FFFFFFF)<<32|(box_tests.bits(t)>>31!=0 ? unchecked(1<<long(63)) : 0)
+	}
+}
+
+test "a ray takes the first box" {
+	let boxes: [f32] = [5.0, -1.0, -1.0, 0.0, 6.0, 1.0, 1.0, 0.0, 2.0, -1.0, -1.0, 0.0, 3.0, 1.0, 1.0, 0.0, 2.0, -1.0, -1.0, 0.0, 9.0, 1.0, 1.0, 0.0]
+	let rays: [f32] = [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 100.0, 0.0, 2.0, 0.0, 0.0, 1.0, 0.0, 0.0, 100.0]
+	let out: [long] = [0, 0]
+	ray_hits(boxes, rays, out)
+	assert out[0]==1|box_tests.bits(2.0)<<32&&out[1]==0xFFFFFFFF
+	let m: [u32] = array(4, 9)
+	mask([2, 0], [2, 0, 0, 0], m)
+	assert m[0]==0&&m[1]==1&&m[2]==0&&m[3]==1
+	mask([2, 2], [2, 0, 0, 0], m)
+	assert m[0]==1
+}
+
+fn _some(g: random.Pcg, n: int) -> [f32] {
+	let b: [f32] = array(8*n, 0.0)
+	for i in 0..n {
+		for a in 0..3 {
+			b[8*i+a] = f32(random.below(g, 200))
+			b[8*i+a+4] = b[8*i+a]+f32(random.below(g, 1<<i%7)) // not smaller than low
+		}
+		if i%50==49 { b[8*i+4] = f32(-1.0) }
+	}
+	return b
+}
+
+fn _raw(b: [f32]) -> [u32] {
+	let out: [u32] = array(len(b), 0)
+	for i in 0..len(b) { out[i] = box_tests.bits(b[i]) }
+	return out
+}
+
+fn _boxes(entries: [u32]) -> [f32] {
+	let out: [f32] = array(len(entries), 0.0)
+	for i in 0..len(entries) { out[i] = i%ROW<8 ? box_tests.number(entries[i]) : f32(0.0) }
+	return out
+}
+
+test "small trees give what each box says" {
+	let g = random.pcg(5, 1)
+	for n in [1, 9, 64, 700] {
+		let b = _some(g, n)
+		for width in [4, 8] {
+			let t = wide(b, _raw(b), width, 16.0, 4)
+			let nodes = small(t.nodes, t.roots)
+			for x in 0..10 {
+				let cells: [f32] = array(box_tests.QUESTION, 0.0)
+				for a in 0..3 {
+					cells[a] = f32(20*x)
+					cells[a+4] = f32(20*x+60)
+				}
+				let q = box_tests.Question { cells, count: n, frustum: false, planes: 0 }
+				let f = ask_small(t.entries, _boxes(t.entries), nodes, t.roots, width, q)
+				let want = filter(range(0, n), i => box_tests.sees(q, b, 8*i))
+				assert f.fault==""&&len(f.list)==len(want)&&all(range(0, len(want)), i => f.list[i]==want[i])
+			}
+			nodes[6] = 0
+			assert ask_small(t.entries, _boxes(t.entries), nodes, t.roots, width, box_tests.Question { cells: b, count: n, frustum: false, planes: 0 }).fault!=""
+		}
+	}
+}
+
+test "rounds of merging sort, and a mended tree is a new one" {
+	let g = random.pcg(6, 1)
+	for n in [1, 8, 9, 65, 520, 1100] {
+		let b = _some(g, n)
+		let domain: [f32] = [0.0, 0.0, 0.0, 0.0, 200.0, 200.0, 200.0, 0.0]
+		let sorted_ = sorted_keys(b, domain)
+		var keys = map(range(0, n), i => curve_key(b, 8*i, domain, i))
+		var other: [long] = array(n, 0)
+		var width: long = 1
+		while width<n {
+			assert merge_round(keys, other, width)
+			let k = keys
+			keys = other
+			other = k
+			width *= 2
+		}
+		assert _same(keys, sorted_)
+		let t = curve_trees(b, _raw(b), keys)
+		let places: [u32] = array(n, 0)
+		assert t!=none&&inverse(keys, places)
+		if let old = t {
+			assert len(old.nodes)==curve_plan(n).nodes*ROW
+			let dirty: [u32] = [0, n-1, n/2, 0]
+			for i in dirty {
+				for a in 0..3 { b[8*int(i)+a+4] = 300.0 }
+			}
+			let m = mend(old.entries, old.nodes, b, _raw(b), places, dirty)
+			assert m!=none
+			if let new = curve_trees(b, _raw(b), keys) { assert _same(new.nodes, old.nodes)&&_same(new.entries, old.entries) }
+			if let all_ = mend(old.entries, old.nodes, b, _raw(b), places, [n]) { assert all_.all&&all_.leaves==(n+7)/8 }
+		}
+		if n>1 {
+			keys[0] = keys[1]
+			assert curve_trees(b, _raw(b), keys)==none&&!inverse(keys, places)
+		}
+	}
+}
+
+fn _same[T: eq](a, b: [T]) -> bool = len(a)==len(b)&&all(range(0, len(a)), i => a[i]==b[i])
