@@ -1,0 +1,277 @@
+// Which volumes and clouds of particles a scene has now, how they follow their owners and when their ticks come. What draws and calculates
+// them belongs to the caller, who is asked with functions.
+//
+// SIMD and GPU-TWIN: exempt: a few effects in a frame.
+use vectors
+
+// Two numbers for each: `revision` and what it is made of.
+const MARK = 2
+const IS_THERE = 1 // wanted: it has a description
+const FIELD = 2
+const PARTICLES = 4
+const BY_DEPTH = 8 // the particles read the depth of the scene
+const PLACE = 4 // x, y, z, scale
+
+const _REACH: f32 = 1000000.0
+const _SMALLEST: f32 = 0.001
+const _LARGEST: f32 = 100.0
+
+struct Effects {
+	ids, names: [str] // of who has it, and of the effect
+	marks: [long]
+	places: [f32]
+}
+
+struct Host {
+	drop: fn(int) // one that is there
+	follow: fn(int, int) -> bool // the first is there, the second is wanted
+	admit: fn(int) -> bool // begin a wanted one; the host says why not
+	say: fn(str)
+}
+
+// What a scene allows. Two texts: too many new ones at once, too many at all.
+struct Rules {
+	most: int
+	too_new, too_many: str
+	follows: bool // moves with its owner, and starts again when its size or its parts change
+}
+
+fn _is_wanted(e: Effects, i: int, r: Rules) -> bool {
+	if e.ids[i]==""||e.marks[i*MARK+1]&IS_THERE==0 { return false }
+	if !r.follows { return true }
+	let at = i*PLACE
+	let p = e.places
+	return abs(p[at])<=_REACH&&abs(p[at+1])<=_REACH&&abs(p[at+2])<=_REACH&&p[at+3]>=_SMALLEST&&p[at+3]<=_LARGEST
+}
+
+fn _is_same(a: Effects, i: int, b: Effects, k: int, r: Rules) -> bool {
+	if a.marks[i*MARK]!=b.marks[k*MARK]||a.names[i]!=b.names[k] { return false }
+	return !r.follows||a.marks[i*MARK+1]|IS_THERE==b.marks[k*MARK+1]&&a.places[i*PLACE+3]==b.places[k*PLACE+3]
+}
+
+// Makes the scene what is wanted: of two with one id the first. New ones begin in the order of their ids. An effect that is not the same any
+// more goes and begins again; one that only moved keeps what it has.
+fn synchronize(now, wanted: Effects, r: Rules, host: Host) {
+	let places: {str: int} = {}
+	for i in 0..len(wanted.ids) { if _is_wanted(wanted, i, r)&&!has(places, wanted.ids[i]) { places[wanted.ids[i]] = i } }
+	let kept: {str: bool} = {}
+	for i in 0..len(now.ids) {
+		let k = get(places, now.ids[i], -1)
+		if k<0||!_is_same(now, i, wanted, k, r) {
+			host.drop(i)
+		} else if r.follows&&!host.follow(i, k) {
+			host.say("Invalid volume follow transform")
+			host.drop(i)
+		} else {
+			kept[now.ids[i]] = true
+		}
+	}
+	let ids = keys(places)
+	sort(ids)
+	var there = len(kept)
+	var tries = 0
+	for id in ids {
+		if has(kept, id) { continue }
+		tries++
+		if tries>r.most {
+			host.say(r.too_new)
+			return
+		}
+		if there>=r.most {
+			host.say(r.too_many)
+			return
+		}
+		if host.admit(places[id]) { there++ }
+	}
+}
+
+const TICK: f32 = 1.0/60.0
+const _MOST_TICKS = 4
+const _MOST_STEP: f32 = 0.1
+const SHOWN = 1 // it has a picture
+const FAILED = 2 // it stands still
+
+// Ticks of 1/60 s for each of a scene, at most four at once; a paused one gets a first tick for its picture. `phases` are the times that wait.
+// `tick` says 0: go on, 1: this tick has to be tried again, 2: never again.
+fn advance(phases: [f32], states: [int], dt: f32, tick: fn(int) -> int) {
+	for i in 0..len(phases) {
+		if states[i]&FAILED!=0 { continue }
+		phases[i] = min(f32(_MOST_TICKS)*TICK, phases[i]+min(dt, _MOST_STEP))
+		if states[i]&SHOWN==0&&phases[i]<TICK { continue }
+		for _ in 0.._MOST_TICKS {
+			if phases[i]<TICK { break }
+			let answer = tick(i)
+			if answer==2 { states[i] = states[i]|FAILED }
+			if answer!=0 { break }
+			phases[i] -= TICK
+		}
+	}
+}
+
+// The farthest first; of two that are as far the first of them.
+fn far_first(centers: [f32], x, y, z: f32) -> [int] {
+	let ways = map(range(0, len(centers)/3), i => _length2(centers, i*3, x, y, z))
+	let order = range(0, len(ways))
+	for i in 1..len(order) {
+		var k = i
+		while k>0&&ways[order[k-1]]<ways[order[k]] {
+			let a = order[k-1]
+			order[k-1] = order[k]
+			order[k] = a
+			k--
+		}
+	}
+	return order
+}
+
+fn _length2(p: [f32], at: int, x, y, z: f32) -> f32 {
+	let a = p[at]-x
+	let b = p[at+1]-y
+	let c = p[at+2]-z
+	return a*a+b*b+c*c
+}
+
+// ---- a gas of a scene
+
+// Places in the row of a gas (volume_records.fdg: `gas_table`).
+const _ORIGIN = 2
+const _CELL = 5
+const _LAMPS = 37
+const _LAMP = 8
+const _ONCE = 71
+const _SOURCES = 85
+const _SOURCE = 12
+
+fn _put(f: [f32], at: int, x, y, z, scale: f32) {
+	f[at] = f[at]*scale+x
+	f[at+1] = f[at+1]*scale+y
+	f[at+2] = f[at+2]*scale+z
+}
+
+// Puts a gas with its lamps and sources elsewhere, larger or smaller. `with_box`: else its cells stay where they are.
+fn put(f: [f32], w: [u32], x, y, z, scale: f32, with_box: bool) {
+	if with_box { _put(f, _ORIGIN, x, y, z, scale) }
+	f[_CELL] *= scale
+	for i in 0..int(w[_LAMPS]) {
+		let at = _LAMPS+1+i*_LAMP
+		_put(f, at, x, y, z, scale)
+		f[at+6] *= scale
+	}
+	_put_source(f, _ONCE, x, y, z, scale)
+	for i in 0..int(w[_SOURCES-1]) { _put_source(f, _SOURCES+i*_SOURCE, x, y, z, scale) }
+}
+
+fn _put_source(f: [f32], at: int, x, y, z, scale: f32) {
+	_put(f, at, x, y, z, scale)
+	f[at+3] *= scale
+}
+
+value struct Air { wind, gravity: vectors.Vec }
+
+// What the weather of a game does to a gas: its wind is a speed, which `response` (1/s) makes a push, and `blend` puts its gravity in the place
+// of the gas's own. `ask` gives a number of the weather, or none (not a number): x, y, z of the wind, then of gravity. Without all three
+// the gas keeps its own.
+fn air(own: Air, response, blend: f32, ask: fn(int) -> f32) -> Air {
+	var a = own
+	if response>0.0 {
+		let v = _three(ask, 0)
+		if _is_within(v, 10000.0) {
+			a.wind = vectors.Vec { x: _push(a.wind.x+v.x*response), y: _push(a.wind.y+v.y*response), z: _push(a.wind.z+v.z*response) }
+		}
+	}
+	if blend>0.0 {
+		let v = _three(ask, 3)
+		if _is_within(v, 100.0) {
+			let g = a.gravity
+			a.gravity = vectors.Vec { x: g.x+(v.x-g.x)*blend, y: g.y+(v.y-g.y)*blend, z: g.z+(v.z-g.z)*blend }
+		}
+	}
+	return a
+}
+
+const _MOST_PUSH: f32 = 100.0
+
+fn _push(v: f32) -> f32 = min(max(v, -_MOST_PUSH), _MOST_PUSH)
+
+fn _is_within(v: vectors.Vec, most: f32) -> bool = abs(v.x)<=most&&abs(v.y)<=most&&abs(v.z)<=most
+
+fn _three(ask: fn(int) -> f32, from: int) -> vectors.Vec {
+	let x = ask(from)
+	if x!=x { return vectors.Vec { x, y: x, z: x } }
+	let y = ask(from+1)
+	if y!=y { return vectors.Vec { x: y, y, z: y } }
+	return vectors.Vec { x, y, z: ask(from+2) }
+}
+
+// ---- tests
+
+struct _Seen { lines: [str], refuses: int }
+
+fn _note(s: _Seen, line: str) { push(s.lines, line) }
+
+fn _try(s: _Seen, line: str, i: int) -> bool {
+	push(s.lines, $"{line} {i}")
+	return s.refuses!=i
+}
+
+fn _host(s: _Seen) -> Host = Host { drop: i => _note(s, $"drop {i}"), follow: (i, k) => _try(s, $"follow {i}", k), admit: i => _try(s, "admit", i), say: t => _note(s, t) }
+
+test "a scene gets what is wanted" {
+	let now = Effects { ids: ["a", "b", "c"], names: ["fire", "fire", "fog"], marks: [1, 0, 1, 0, 1, PARTICLES], places: [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0] }
+	let wanted = Effects {
+		ids: ["z", "c", "a", "a", "", "e", "far"], names: ["fire", "fog", "fire", "fog", "fire", "fire", "fire"],
+		marks: [1, 1, 1, 1|PARTICLES, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+		places: [
+			0.0, 0.0, 0.0, 1.0, 5.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 2000000.0, 0.0, 0.0, 1.0
+		]
+	}
+	let s = _Seen { lines: [], refuses: 5 }
+	synchronize(now, wanted, Rules { most: 4, too_new: "new", too_many: "many", follows: true }, _host(s))
+	assert join(s.lines, ",")=="drop 0,drop 1,follow 2 1,admit 2,admit 5,admit 0"
+	let few = _Seen { lines: [], refuses: 1 }
+	synchronize(now, wanted, Rules { most: 1, too_new: "new", too_many: "many", follows: true }, _host(few))
+	assert join(few.lines, ",")=="drop 0,drop 1,follow 2 1,Invalid volume follow transform,drop 2,admit 2,new"
+	let loose = _Seen { lines: [], refuses: -1 }
+	synchronize(now, wanted, Rules { most: 2, too_new: "new", too_many: "many", follows: false }, _host(loose))
+	assert join(loose.lines, ",")=="drop 1,many"
+}
+
+test "ticks wait, stop and are few" {
+	let phases: [f32] = [0.0, 0.0, 0.0, 0.0]
+	let states = [SHOWN, 0, SHOWN|FAILED, SHOWN]
+	let s = _Seen { lines: [], refuses: 0 }
+	advance(phases, states, 0.01, i => 0)
+	assert phases[0]>0.0&&phases[2]==0.0
+	advance(phases, states, 9.0, i => _tick(s, i))
+	assert len(s.lines)==4+1+1&&states[3]&FAILED!=0&&phases[0]<TICK&&phases[1]>3.0*TICK
+}
+
+fn _tick(s: _Seen, i: int) -> int {
+	_note(s, $"{i}")
+	return i==0 ? 0 : i==1 ? 1 : 2
+}
+
+test "the farthest is first" {
+	let order = far_first([0.0, 0.0, 1.0, 0.0, 0.0, 5.0, 0.0, 0.0, -1.0, 0.0, 3.0, 0.0], 0.0, 0.0, 0.0)
+	assert join(map(order, i => $"{i}"), "")=="1302"
+}
+
+test "a gas is put elsewhere" {
+	let f: [f32] = array(280, 1.0)
+	let w: [u32] = array(280, 0)
+	w[_LAMPS] = 1
+	w[_SOURCES-1] = 2
+	put(f, w, 10.0, 20.0, 30.0, 2.0, false)
+	assert f[2]==1.0&&f[5]==2.0&&f[38]==12.0&&f[40]==32.0&&f[44]==2.0&&f[45]==1.0&&f[46]==1.0&&f[71]==12.0&&f[74]==2.0&&f[85]==12.0&&f[97+3]==2.0&&f[109]==1.0
+	put(f, w, 1.0, 0.0, 0.0, 1.0, true)
+	assert f[2]==2.0&&f[5]==2.0
+}
+
+test "weather pushes a gas" {
+	let own = Air { wind: vectors.Vec { x: 1.0, y: 0.0, z: 0.0 }, gravity: vectors.Vec { x: 0.0, y: -10.0, z: 0.0 } }
+	let a = air(own, 20.0, 0.5, i => i<3 ? 10.0 : 0.0)
+	assert a.wind.x==100.0&&a.wind.y==100.0&&a.gravity.y==-5.0
+	let b = air(own, 20.0, 0.5, i => i==1||i==5 ? 0.0/0.0 : 1.0)
+	assert b.wind.x==1.0&&b.gravity.y==-10.0
+	assert air(own, 0.0, 0.0, i => 1.0).gravity.y==-10.0
+}

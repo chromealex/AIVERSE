@@ -1636,7 +1636,8 @@ target_sources(nemi_fx PRIVATE engine/fx/SpectraFxFiles.cpp engine/fx/SpectraFxG
 target_sources(nemi_fx PRIVATE engine/fx/fledge/CueScheduler.cpp engine/fx/fledge/GraphPool.cpp
                                  engine/fx/fledge/GpuArena.cpp engine/fx/fledge/GpuEmitter.cpp engine/fx/fledge/HybridPlayback.cpp
                                  engine/fx/fledge/EntityEffects.cpp engine/fx/fledge/Surroundings.cpp
-                                 engine/fx/fledge/GpuGas.cpp engine/fx/fledge/VolumePictures.cpp)
+                                 engine/fx/fledge/GpuGas.cpp engine/fx/fledge/VolumePictures.cpp
+                                 engine/fx/fledge/SceneVolumes.cpp engine/fx/fledge/SharedFields.cpp)
 target_link_libraries(nemi_fx PUBLIC nemi_engine nemi_shader_graph)
 # SpectraFX is the official public name; retain nemi_fx for existing clients.
 add_library(NEMI::spectrafx ALIAS nemi_fx)
@@ -1674,6 +1675,7 @@ add_library(nemi_models STATIC
     engine/render/ModelTextureBudget.cpp
     engine/render/ModelSurfacePicking.cpp
     engine/render/Model.cpp
+    engine/render/GeometryClipmapGpuRenderer.cpp
     engine/render/ModelMerge.cpp   # static batching of parts that share a material
     engine/render/GpuMaterialState.cpp   # which materials may go in one call of the card
     engine/render/GlobalGeometryPool.cpp
