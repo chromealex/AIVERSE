@@ -457,9 +457,10 @@ build directory. CMake compiles it with the Fledge image codecs and the
 GPU entry points. No generated sources from this step are checked in.
 Generated code goes under
 `headless-fledge/<numeric mode>/<arch>`. The CMake target uses the chosen build configuration.
-Fresh single-architecture desktop GCC and Clang builds of the standard
-skirmish project select Fledge when given the pinned NEMI_FLEDGE_SOURCE
-checkout. Explicit ON or OFF still wins, including cached configurations.
+Fresh single-architecture desktop GCC and Clang builds select Fledge
+when given the pinned NEMI_FLEDGE_SOURCE checkout for skirmish in either
+mode and for all 30 catalog RTS templates in deterministic mode. Only
+direct children of the configured catalog with tested names qualify. Explicit ON or OFF still wins, including cached configurations.
 Use OFF for arbitrary runtime Lua, Lua twin comparison and native projects.
 Native project registrations, hot reload, MSVC and cross builds retain
 the original default. Test the selection with
