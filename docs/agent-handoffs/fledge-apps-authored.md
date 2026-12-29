@@ -316,4 +316,12 @@ functions of `StudioPlugin.h` but the manager's, the same. `tests/studio_plugins
 `run_standalone.sh` did not link since the rules moved; it has `EditorOps.cpp` now (its first program was built and passes by hand, the script as a whole was not run again). Not run:
 the manager, `StudioHost.cpp`, Windows, macOS, a build of the whole.
 
+## Stage 123: orders in a running match
+
+`play_commands.fdg` has the names of the orders, events and jobs of units, makes an order of JSON, and finds the units that a filter or an object of a map means.
+`SimTools.cpp` reads the world for it. `play_units` and `play_command` moved to `studio_links.fdg`.
+
+Checked against the old code: 45000 random orders in the matches of 36 templates, the units of their maps, the names of 300 events, the texts of the operations.
+One difference, on purpose: a whole number with an exponent (`1e3`) is taken now, it was refused. `tests/fledge/editor_ops.cpp` passes. Not run: Studio, a build of the whole.
+
 Next step: project files, other operations of the editor; collaboration on a map after `engine/collab`; materials and journals after `fs.is_link` of Fledge. The document of a map (`MapDoc.cpp`) goes last: 110 files use it.
