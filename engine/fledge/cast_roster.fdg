@@ -208,9 +208,9 @@ fn add_late(r: Roster, around: Around, origin: ivec3, out: holes.Thrown, limit: 
 fn _spend(r: Roster, much: int) -> bool = holes.spend(r.work, long(much))
 
 // Every node with a mesh is drawn, and only once. False: `order` says something else, or it is too much to look at.
-fn _in_order(r: Roster, m: drawn_model.Model, visit: fn(int) -> bool) -> bool {
-	if len(m.nodes)>_MOST_NODES||len(m.meshes)>_MOST_NODES||len(m.order)>len(m.nodes)||!_spend(r, len(m.nodes))||!_spend(r, len(m.order))||!_spend(r, len(m.meshes)) { return false }
-	for x in m.meshes { if !_spend(r, len(x.parts)) { return false } }
+fn in_order(w: holes.Work, m: drawn_model.Model, visit: fn(int) -> bool) -> bool {
+	if len(m.nodes)>_MOST_NODES||len(m.meshes)>_MOST_NODES||len(m.order)>len(m.nodes)||!holes.spend(w, long(len(m.nodes))+len(m.order)+len(m.meshes)) { return false }
+	for x in m.meshes { if !holes.spend(w, long(len(x.parts))) { return false } }
 	let seen: [u8] = array(len(m.nodes), 0)
 	for n in m.order {
 		if n<0||n>=len(seen)||seen[n]!=0 { return false }
@@ -219,14 +219,14 @@ fn _in_order(r: Roster, m: drawn_model.Model, visit: fn(int) -> bool) -> bool {
 	for n in 0..len(m.nodes) {
 		let mesh = m.nodes[n].mesh
 		if mesh<0 { continue }
-		if seen[n]==0||mesh>=len(m.meshes)||!_spend(r, len(m.meshes[mesh].parts))||!visit(n) { return false }
+		if seen[n]==0||mesh>=len(m.meshes)||!holes.spend(w, long(len(m.meshes[mesh].parts)))||!visit(n) { return false }
 	}
 	return true
 }
 
 // For an owner that adds its triangles itself: whether its model can be looked at.
 fn check_model(r: Roster, m: drawn_model.Model) -> bool {
-	if r.sealed||r.listens||!_now(r)||!_spend(r, 1)||!_in_order(r, m, _n => true) { return refuse(r) }
+	if r.sealed||r.listens||!_now(r)||!_spend(r, 1)||!in_order(r.work, m, _n => true) { return refuse(r) }
 	return true
 }
 
@@ -239,7 +239,7 @@ fn _way(r: Roster, d: drawn_model.Draw, k: holes.Kept?) -> int {
 	if d.level>0&&!d.own_level||d.traced!=none||d.chosen!=none||len(d.chosen_parts)>0||len(d.chosen_shadows)>0||cast_draw.asks_clusters(d)||r.looks_up&&d.tint.w!=1.0 { return 0 }
 	if d.own_level&&(len(m.skins)>0||custom) { return 0 }
 	let bent = Bent { is: len(m.skins)>0 }
-	if !_in_order(r, m, n => _look_at(r, d, n, custom, bent)) { return 0 }
+	if !in_order(r.work, m, n => _look_at(r, d, n, custom, bent)) { return 0 }
 	if d.own_level||d.moves||r.looks_up {
 		let looks = len(d.looks)>0 ? len(d.looks) : len(m.looks)
 		if looks>_MOST_NODES||!_spend(r, looks) { return 0 }

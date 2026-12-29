@@ -110,6 +110,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Pictures of models on the way to the card: as blocks, unpacked, smaller, with copies that keep holes of leaves; which pictures are kept for clicks and rays; faces in one texture; settings beside a model; heads of KTX2 files | `image_upload.fdg`, `model_upload.fdg`, `model_batching.fdg`, `ktx2_check.fdg` | the code in `Model.cpp`, `AlphaCoverageMips.h`, `Ktx2Transcode.h`, `ModelImageUploadTransaction.h`; `MaterialTechniqueData.h` |
 | What a model needs before it is drawn: the order of its nodes, boxes, names of clips, tables for the graphics card | `model_rows.fdg` | the code in `Model.cpp`, `ModelMerge.cpp` |
 | How far the nearest triangle of a scene is, for software shadows of corners: a tree that moves with its triangles, packed for the card | `distance_tree.fdg` | the code in `engine/render/LumaWeaveHybridSdfBvh.h`, `LumaWeaveHybridSdfBvhController.h`, `LumaWeaveHybridSdfBvhCompose.h` |
+| The programs of LUMA and of shadows in corners that a card gets; a picture of what a scene shows to rays, kept on the processor; clusters as shadow casters; lamps for LUMA and for bounced light; pages of leaves with holes | `luma_kernels.fdg`, `cast_seen.fdg`, `cast_strata.fdg`, `lamp_sources.fdg`, `ao_pages.fdg` | the `create*` functions of `LumaWeave*.h`, the code in `LumaCpuAlphaDrawCapture.h`, `LumaStrataCasterSource.h`, `LumaWeaveLegacyBridge.h`, `ModelAlphaCoverage.h`, `LumaWeaveHybridAo{AlphaRegistry,AutoAlphaAtlas}.h` |
 | Points of lit surfaces in a table of cells for the card; what an answer of the ray tracing of the card proves | `surface_table.fdg`, `card_hits.fdg` | `LumaWeaveDdgiSpatial{Index,Materials}.h`, `LumaWeaveHybridNativeEvidence.h` |
 | Distances to surfaces for LumaWeave without the graphics card: edits cut into solids, terrain and planets, bricks and which of them are in memory, bricks made from a model | `distance_volume.fdg`, `distance_ground.fdg`, `distance_bricks.fdg`, `distance_surface.fdg` | 88 headers `LumaWeave{Sdf*,HybridSdf*,SparseSdf}.h` |
 | Light probes of LumaWeave: the grids, which probe is next, how many rays, lamps near a point, points on surfaces | `probes.fdg`, `lamp_light.fdg` | headers `LumaWeaveDdgi*.h`, `LumaWeaveHybrid{Probe*,Radiance*,RayBudget,TracePolicy,SurfaceAttribution}.h` |
@@ -1185,6 +1186,34 @@ Origins are whole centimetres of 32 bits, before of 64.
 
 `GPU-TWIN`: `gi_movers.fdg` makes the triangles that only the card knows. `SIMD`: the vertices in `moved_vertices.fdg`; lists and choices are exempt.
 
+### The small rest of LUMA
+
+`luma_kernels.fdg` answers by name (`"ao_screen.ask"`) which program a card gets; a renderer gives the texts (`LumaTexts`). 4000 random cards with
+79 programs each: the same ones are made, with the same texts, 183,860 times yes and 132,140 times no.
+
+`cast_seen.fdg` and `lamp_sources.fdg`: 8000 random scenes with draws, settings and cards that change, 2286 sealed pictures with 120 rays each and up
+to eight lamps: every number is the same. After a refusal the count of work can differ, because checks come in another order; nobody reads it then.
+
+`ao_pages.fdg` keeps covers of pictures (64 MB in all) and their pages. A cover has a number that is never given again, where the C++ compared
+addresses of shared objects; whoever has a cover gives it back with `drop`. 4000 random games with 19,673 covers and 11,181 pages, also with full
+memory: the same.
+
+`cast_strata.fdg` only asks `strata_drawn.fdg` and passes on to `cast_draw.fdg`. It was read against the C++, not compared by a run.
+
+All were run with GCC and Clang.
+## A model with all its parts
+
+`whole_model.fdg` holds what the renderer draws (`drawn_model.fdg`) and beside it what only loading and authors need: vertices, names, places of nodes, moves of
+shapes, clips, pictures. Lists with one entry for each node, mesh, material and picture have the same numbers in both. A file gives a `model_draft.Draft`;
+`take` makes a model of it, `finish` puts right the order of the nodes, places at rest and boxes after any change.
+
+`whole_merge.fdg` puts parts together: draws of materials that differ only in colour, one draw for the shadows of solid parts, all parts of one material of a model
+that nothing moves. `whole_cards.fdg` adds two crossed cards for far away. `GPU-TWIN: exempt`: once for each model when it is loaded.
+
+Compared with `Model::finalize`, `prepareMaterialBatches`, `prepareShadowBatches`, `mergeStaticPrimitives` and `appendStaticImpostorLod` of 71045111d8 on 32600 random
+models, spoiled ones too: 46 million numbers, all names and all errors the same. One difference by intent: a mesh that keeps its node when others are merged loses a
+shadow draw that was made before. The C++ keeps the place of its triangles in the old list, which draws wrong ones; nothing in the engine calls it in that order.
+
 ## Ready, waits for its callers
 
 The code is in Fledge and gives what the C++ gives; the C++ stays until nobody includes it.
@@ -1201,14 +1230,9 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/render/AnimationMotion.h`: `anim_search.fdg`
 - `engine/render/AnimationRig.cpp`: `anim_rig.fdg`
 - `engine/render/AnimationRig.h`: `anim_rig.fdg`
+- `engine/render/DynamicGiHost.h`: `gi_host.fdg`
 - `engine/render/FullBodyIK.cpp`: `anim_rig.fdg`
 - `engine/render/FullBodyIK.h`: `anim_rig.fdg`
-- `engine/render/ModelClips.cpp`: `clip_sidecar.fdg`, `skeleton.fdg`
-- `engine/render/ModelClips.h`: `clip_sidecar.fdg`, `skeleton.fdg`
-- `engine/render/SurfaceLocomotion.cpp`: `anim_rig.fdg`
-- `engine/render/SurfaceLocomotion.h`: `anim_rig.fdg`
-- `engine/render/graph/GraphExecutionProfile.h`: `anim_graph.fdg`
-- `engine/render/DynamicGiHost.h`: `gi_host.fdg`
 - `engine/render/GiAttention.h`: `gi_queue.fdg`
 - `engine/render/GiChunkedGeometry.h`: `gi_world.fdg`
 - `engine/render/GiCpuAlphaImage.h`: `gi_holes.fdg`
@@ -1236,15 +1260,26 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/render/GiUpdateScheduler.h`: `gi_queue.fdg`
 - `engine/render/GiWorldDirtyAccumulator.h`: `gi_queue.fdg`
 - `engine/render/GpuResourceRetirement.h`: `gpu_owned.fdg`
+- `engine/render/HybridAoReactiveHistory.h`: `ao_scene.fdg`
+- `engine/render/HybridAoReceiverRegion.h`: `ao_scene.fdg`
 - `engine/render/HybridAoSceneHost.h`: `ao_host.fdg`
+- `engine/render/HybridAoScenePolicy.h`: `ao_scene.fdg`
 - `engine/render/LumaCasterDrawRoute.h`: `cast_roster.fdg`
+- `engine/render/LumaCheckedViewDemand.h`: `luma_layer.fdg`
+- `engine/render/LumaCpuAlphaDrawCapture.h`: `cast_seen.fdg`
 - `engine/render/LumaHost.h`: `luma_host.fdg`
+- `engine/render/LumaLightChoreography.h`: `moving_lamps.fdg`
 - `engine/render/LumaMixedCasterRoster.h`: `cast_roster.fdg`
 - `engine/render/LumaMixedSceneOwners.h`: `cast_owners.fdg`
 - `engine/render/LumaModelDrawCasterSource.h`: `cast_draw.fdg`
 - `engine/render/LumaRigidModelCasterSource.h`: `cast_draw.fdg`
 - `engine/render/LumaRtDeformCasterSource.h`: `cast_roster.fdg`
 - `engine/render/LumaSceneCasters.h`: `cast_holes.fdg`
+- `engine/render/LumaScreen.cpp`: `luma_screen.fdg`
+- `engine/render/LumaStrataCasterSource.h`: `cast_strata.fdg`
+- `engine/render/LumaWeaveAdaptiveBudget.h`: `luma_lights.fdg`
+- `engine/render/LumaWeaveAoMotionRaster.h`: `ao_scene.fdg`
+- `engine/render/LumaWeaveClusters.h`: `lamp_cells.fdg`
 - `engine/render/LumaWeaveDdgiAdaptiveBudget.h`: `probe_grids.fdg`
 - `engine/render/LumaWeaveDdgiAtlas.h`: `probe_grids.fdg`
 - `engine/render/LumaWeaveDdgiCascadeCompose.h`: `probe_rooms.fdg`
@@ -1268,8 +1303,88 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/render/LumaWeaveDdgiVisibilityDispatch.h`: `probe_rooms.fdg`
 - `engine/render/LumaWeaveDdgiVolume.h`: `probe_grids.fdg`
 - `engine/render/LumaWeaveDdgiVolumeRuntime.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeaveDirectReference.h`: `luma_lights.fdg`
+- `engine/render/LumaWeaveGpuPacket.h`: `luma_lights.fdg`
+- `engine/render/LumaWeaveHybridAoAlphaAbi.h`: `ao_pages.fdg`
+- `engine/render/LumaWeaveHybridAoAlphaGather.h`: `ao_build.fdg`
+- `engine/render/LumaWeaveHybridAoAlphaRegistry.h`: `ao_pages.fdg`
+- `engine/render/LumaWeaveHybridAoAutoAlphaAtlas.h`: `ao_pages.fdg`
+- `engine/render/LumaWeaveHybridAoComposite.h`: `ao_scene.fdg`
+- `engine/render/LumaWeaveHybridAoComputeBackend.h`: `ao_scene.fdg`
+- `engine/render/LumaWeaveHybridAoGeometryCooker.h`: `ao_build.fdg`
+- `engine/render/LumaWeaveHybridAoGeometryRing.h`: `ao_owners.fdg`
+- `engine/render/LumaWeaveHybridAoGpuBuild.h`: `ao_build.fdg`
+- `engine/render/LumaWeaveHybridAoGpuGeometryOwner.h`: `ao_owners.fdg`
+- `engine/render/LumaWeaveHybridAoGpuMorton.h`: `ao_build.fdg`
+- `engine/render/LumaWeaveHybridAoGpuSources.h`: `ao_build.fdg`
+- `engine/render/LumaWeaveHybridAoInstanceAbi.h`: `ao_build.fdg`
+- `engine/render/LumaWeaveHybridAoInstanceBuild.h`: `ao_build.fdg`
+- `engine/render/LumaWeaveHybridAoMortonScratch.h`: `ao_build.fdg`
+- `engine/render/LumaWeaveHybridAoNativeAssist.h`: `ao_hardware.fdg`
+- `engine/render/LumaWeaveHybridAoNativeAssistAdaptive.h`: `ao_hardware.fdg`
+- `engine/render/LumaWeaveHybridAoNativeDiagnostic.h`: `ao_hardware.fdg`
+- `engine/render/LumaWeaveHybridAoNativeOpaqueOwner.h`: `ao_hardware.fdg`
+- `engine/render/LumaWeaveHybridAoNativeOpaquePlan.h`: `ao_hardware.fdg`
+- `engine/render/LumaWeaveHybridAoNativeOpaqueValidity.h`: `ao_hardware.fdg`
+- `engine/render/LumaWeaveHybridAoOwner.h`: `ao_owners.fdg`
+- `engine/render/LumaWeaveHybridAoPoseHistoryBounds.h`: `ao_passes.fdg`
+- `engine/render/LumaWeaveHybridAoQuality.h`: `ao_passes.fdg`
+- `engine/render/LumaWeaveHybridAoRays.h`: `ao_passes.fdg`
+- `engine/render/LumaWeaveHybridAoReceivers.h`: `ao_passes.fdg`
+- `engine/render/LumaWeaveHybridAoRegionalArena.h`: `ao_owners.fdg`
+- `engine/render/LumaWeaveHybridAoRegionalOwner.h`: `ao_owners.fdg`
+- `engine/render/LumaWeaveHybridAoRendererCapture.h`: `ao_owners.fdg`
+- `engine/render/LumaWeaveHybridAoRigidMotion.h`: `ao_passes.fdg`
+- `engine/render/LumaWeaveHybridAoSoftwareOwner.h`: `ao_owners.fdg`
+- `engine/render/LumaWeaveHybridAoSoftwarePublication.h`: `ao_owners.fdg`
+- `engine/render/LumaWeaveHybridAoSoftwareTrace.h`: `ao_scene.fdg`
+- `engine/render/LumaWeaveHybridAoTemporal.h`: `ao_passes.fdg`
+- `engine/render/LumaWeaveHybridAoWeighted.h`: `ao_passes.fdg`
+- `engine/render/LumaWeaveHybridAtlas.h`: `mixed_plan.fdg`
+- `engine/render/LumaWeaveHybridAtlasPack.h`: `mixed_plan.fdg`
+- `engine/render/LumaWeaveHybridBackendPolicy.h`: `mixed_plan.fdg`
+- `engine/render/LumaWeaveHybridCompactAtlas.h`: `mixed_plan.fdg`
+- `engine/render/LumaWeaveHybridComposite.h`: `mixed_screen.fdg`
+- `engine/render/LumaWeaveHybridCompositeBridge.h`: `mixed_screen.fdg`
+- `engine/render/LumaWeaveHybridCoordinator.h`: `mixed_plan.fdg`
+- `engine/render/LumaWeaveHybridDepthDispatch.h`: `mixed_screen.fdg`
+- `engine/render/LumaWeaveHybridDepthPass.h`: `mixed_screen.fdg`
+- `engine/render/LumaWeaveHybridDepthResources.h`: `mixed_screen.fdg`
+- `engine/render/LumaWeaveHybridDepthScratch.h`: `mixed_plan.fdg`
+- `engine/render/LumaWeaveHybridEvidenceConvert.h`: `mixed_rays.fdg`
+- `engine/render/LumaWeaveHybridEvidenceFusion.h`: `mixed_rays.fdg`
+- `engine/render/LumaWeaveHybridFusedDispatch.h`: `mixed_rays.fdg`
 - `engine/render/LumaWeaveHybridHost.h`: `luma_host.fdg`
+- `engine/render/LumaWeaveHybridLightingDispatch.h`: `mixed_rays.fdg`
+- `engine/render/LumaWeaveHybridLightingResolver.h`: `mixed_rays.fdg`
+- `engine/render/LumaWeaveHybridNativeAoFrame.h`: `mixed_rays.fdg`
+- `engine/render/LumaWeaveHybridNativeBatch.h`: `mixed_rays.fdg`
+- `engine/render/LumaWeaveHybridNativeRuntime.h`: `mixed_rays.fdg`
+- `engine/render/LumaWeaveHybridRadianceQuery.h`: `mixed_rays.fdg`
+- `engine/render/LumaWeaveHybridResolution.h`: `mixed_plan.fdg`
+- `engine/render/LumaWeaveHybridResolutionGovernor.h`: `mixed_plan.fdg`
+- `engine/render/LumaWeaveHybridResolve.h`: `mixed_screen.fdg`
+- `engine/render/LumaWeaveHybridSdfBvh.h`: `distance_tree.fdg`
+- `engine/render/LumaWeaveHybridSdfBvhController.h`: `distance_tree.fdg`
+- `engine/render/LumaWeaveHybridSdfBvhUpload.h`: `distance_tree.fdg`
+- `engine/render/LumaWeaveHybridSdfGpuGenerate.h`: `distance_tree.fdg`
+- `engine/render/LumaWeaveHybridSdfGpuVolumeTrace.h`: `distance_tree.fdg`
+- `engine/render/LumaWeaveHybridSdfLightingResolve.h`: `distance_tree.fdg`
+- `engine/render/LumaWeaveHybridSdfTriangle.h`: `distance_tree.fdg`
+- `engine/render/LumaWeaveHybridStreamingDepth.h`: `mixed_screen.fdg`
+- `engine/render/LumaWeaveHybridTraceFrame.h`: `mixed_rays.fdg`
+- `engine/render/LumaWeaveHybridViewRuntime.h`: `mixed_screen.fdg`
+- `engine/render/LumaWeaveLegacyBridge.h`: `lamp_sources.fdg`
+- `engine/render/LumaWeaveLights.h`: `lamp_cells.fdg`
+- `engine/render/LumaWeaveMobileFallback.h`: `luma_lights.fdg`
+- `engine/render/LumaWeavePagedGeometryUpload.h`: `luma_send.fdg`
 - `engine/render/LumaWeavePostProcess.h`: `ao_layer.fdg`
+- `engine/render/LumaWeaveQuality.h`: `luma_lights.fdg`
+- `engine/render/LumaWeaveScreenMetal.h`: `luma_screen.fdg`
+- `engine/render/LumaWeaveShadowDiagnostics.h`: `luma_send.fdg`
+- `engine/render/LumaWeaveShadowGpuPacket.h`: `shadow_packet.fdg`
+- `engine/render/LumaWeaveShadowGpuUpload.h`: `luma_send.fdg`
+- `engine/render/LumaWeaveTextureRetirement.h`: `luma_send.fdg`
 - `engine/render/Macro.cpp`: `macro_plan.fdg`
 - `engine/render/Macro.h`: `macro_plan.fdg`
 - `engine/render/MacroAdaptiveReplay.h`: `macro_tiles.fdg`
@@ -1366,33 +1481,40 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/render/MacroUploadedRelief.h`: `relief_heights.fdg`
 - `engine/render/MacroVirtualPoints.cpp`: `macro_points.fdg`
 - `engine/render/MacroVirtualPoints.h`: `macro_points.fdg`
+- `engine/render/ModelAlphaCoverage.h`: `ao_pages.fdg`
+- `engine/render/ModelAlphaSpatialCoverage.h`: `ao_pages.fdg`
 - `engine/render/ModelCheckedAlphaDrawSidecars.h`: `cast_holes.fdg`
 - `engine/render/ModelCheckedNearestCutout.h`: `cast_holes.fdg`
 - `engine/render/ModelCheckedPackedWindRig.h`: `cast_holes.fdg`
+- `engine/render/ModelClips.cpp`: `clip_sidecar.fdg`, `skeleton.fdg`
+- `engine/render/ModelClips.h`: `clip_sidecar.fdg`, `skeleton.fdg`
 - `engine/render/ModelCpuPosePrimitive.h`: `cast_draw.fdg`
 - `engine/render/RenderLightingRuntime.h`: `lighting_host.fdg`
 - `engine/render/RenderLightingSettings.h`: `lighting_settings.fdg`
-- `engine/render/graph/TextureGraph.cpp`: `texture_run.fdg`
-- `engine/render/VirtualShadowDepthAtlas.h`: `shadow_owner.fdg`
-- `engine/render/VirtualShadowPageCache.h`: `shadow_owner.fdg`
-- `engine/render/SunShadowDepthAtlas.h`: `shadow_owner.fdg`
-- `engine/render/SunShadowClipmap.h`: `shadow_owner.fdg`
-- `engine/render/SunShadowProjection.h`: `sun_space.fdg`
+- `engine/render/ShadowPageCards.h`: `shadow_seek.fdg`
 - `engine/render/SunShadowAudience.h`: `sun_space.fdg`
 - `engine/render/SunShadowCasterPages.h`: `sun_pages.fdg`
+- `engine/render/SunShadowClipmap.h`: `shadow_owner.fdg`
+- `engine/render/SunShadowDepthAtlas.h`: `shadow_owner.fdg`
+- `engine/render/SunShadowProjection.h`: `sun_space.fdg`
+- `engine/render/SunShadowReceiverFeedback.h`: `shadow_asks.fdg`
+- `engine/render/SunShadowSampling.h`: `shadow_sampling.fdg`
 - `engine/render/SunShadowStrataLeaves.h`: `shadow_draws.fdg`
+- `engine/render/SunVirtualShadows.h`: `scene_shadows.fdg`
+- `engine/render/SurfaceLocomotion.cpp`: `anim_rig.fdg`
+- `engine/render/SurfaceLocomotion.h`: `anim_rig.fdg`
+- `engine/render/VirtualShadowDepthAtlas.h`: `shadow_owner.fdg`
+- `engine/render/VirtualShadowHostSettings.h`: `luma_host.fdg`
+- `engine/render/VirtualShadowLegacyGroundDemand.h`: `lamp_shadow.fdg`
+- `engine/render/VirtualShadowLightRegistry.h`: `lamp_pages.fdg`
+- `engine/render/VirtualShadowLocalCasterPages.h`: `lamp_pages.fdg`
+- `engine/render/VirtualShadowLocalFeedback.h`: `shadow_asks.fdg`
 - `engine/render/VirtualShadowLocalPages.h`: `lamp_pages.fdg`
 - `engine/render/VirtualShadowLocalProjection.h`: `lamp_shadow.fdg`
 - `engine/render/VirtualShadowLocalRaster.h`: `lamp_pages.fdg`
-- `engine/render/VirtualShadowLocalCasterPages.h`: `lamp_pages.fdg`
-- `engine/render/VirtualShadowLightRegistry.h`: `lamp_pages.fdg`
-- `engine/render/ShadowPageCards.h`: `shadow_seek.fdg`
-- `engine/render/SunShadowReceiverFeedback.h`: `shadow_asks.fdg`
-- `engine/render/SunShadowSampling.h`: `shadow_sampling.fdg`
-- `engine/render/SunVirtualShadows.h`: `scene_shadows.fdg`
-- `engine/render/VirtualShadowLegacyGroundDemand.h`: `lamp_shadow.fdg`
-- `engine/render/VirtualShadowLocalFeedback.h`: `shadow_asks.fdg`
 - `engine/render/VirtualShadowLocalSampling.h`: `shadow_sampling.fdg`
+- `engine/render/VirtualShadowPageCache.h`: `shadow_owner.fdg`
+- `engine/render/graph/GraphExecutionProfile.h`: `anim_graph.fdg`
 - `engine/render/VirtualShadowHostSettings.h`: `luma_host.fdg`
 - `engine/render/BvhWalkCycle.h`: `walk_clips.fdg`
 - `engine/render/BvhWalkRetarget.h`: `walk_clips.fdg`
@@ -1406,3 +1528,6 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/sim/CameraRigComponents.h`: `world_cameras.fdg`
 - `engine/sim/CameraViewportComponents.h`: `world_cameras.fdg`
 - `engine/render/graph/TextureGraph.cpp`: `texture_run.fdg`
+- `engine/render/ModelMerge.cpp`: `whole_merge.fdg`
+- `engine/render/ModelMerge.h`: `whole_merge.fdg`
+- `engine/render/StaticImpostorLod.h`: `whole_cards.fdg`
