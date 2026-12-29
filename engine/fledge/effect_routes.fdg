@@ -1,0 +1,146 @@
+// The file fx/gpu/routes.json: which events of the game play which emitters on the GPU, and the limits for all of them
+// (engine/fx/SpectraFxGpuRoutes.h). A file with an unknown field or a wrong value is refused as a whole, with the reason.
+use asset_fields as fields
+use effect_budget as budget
+use emitter_files as files
+use game_data as data
+use game_rows as doc
+
+const MOST = 64
+
+// Truths are 0 or 1; `room` is how many particles the pool of the route has.
+value struct EffectRoute { event, is_on, room: int, seconds, weight: f32 }
+
+// `quality`: a number of FxQuality, or -1 without one.
+value struct EffectLimits {
+	quality, ranks: int
+	frame, least: f32
+	near, far, pixels, beside, behind: f32
+}
+
+// `limits[0]` has the usual values and gets those of the file; `out` has room for MOST. Gives "" or what is wrong, then the emitter and the pool
+// of each route.
+fn read(d: doc.Doc, limits: [EffectLimits], out: [EffectRoute]) -> [str] {
+	let texts = [""]
+	texts[0] = _read(d, limits, out, texts)
+	return texts
+}
+
+fn _is_number(f: fields.Fields, name: str) -> bool = doc.kind_of(f.d, fields.find_in(f, name))==data.NUMBER
+
+fn _number(f: fields.Fields, name: str) -> f64 = doc.number(f.d, fields.find_in(f, name))
+
+fn _read(d: doc.Doc, limits: [EffectLimits], out: [EffectRoute], texts: [str]) -> str {
+	let root = doc.At { row: 0 }
+	let f = fields.fields(d)
+	let known = fields.enter(f, root, ["version", "routes", "gpuFrameBudgetMs", "minGpuSpawnScale", "sceneQuality", "cuePriority"])
+	if !fields.is_object(d, root)||!_is_number(f, "version")||floor(_number(f, "version"))!=1.0 { return "SpectraFX GPU routes require version 1" }
+	if !known { return "SpectraFX GPU routes: unknown field "+fields.strange(f) }
+	var l = limits[0]
+	l.quality = -1
+	if fields.has(f, "sceneQuality") {
+		if !fields.is_text(f, "sceneQuality") { return "sceneQuality must be off, low, medium or high" }
+		l.quality = fields.choice(f, "sceneQuality", ["off", "low", "medium", "high"], -1)
+		if l.quality<0 { return "unknown sceneQuality" }
+	}
+	if fields.has(f, "gpuFrameBudgetMs") {
+		if !_is_number(f, "gpuFrameBudgetMs") { return "gpuFrameBudgetMs must be numeric" }
+		let x = _number(f, "gpuFrameBudgetMs")
+		if !(x>=0.0&&x<=1000.0) { return "gpuFrameBudgetMs must be 0..1000 milliseconds" }
+		l.frame = f32(x)
+	}
+	if fields.has(f, "minGpuSpawnScale") {
+		if !_is_number(f, "minGpuSpawnScale") { return "minGpuSpawnScale must be numeric" }
+		let x = _number(f, "minGpuSpawnScale")
+		if !(x>=0.0&&x<=1.0) { return "minGpuSpawnScale must be 0..1" }
+		l.least = f32(x)
+	}
+	let list = fields.find_in(f, "routes")
+	let rank = fields.find_in(f, "cuePriority")
+	l.ranks = 0
+	if doc.kind_of(d, rank)!=data.NOTHING {
+		let part = [l]
+		let wrong = _ranks(f, rank, part)
+		if wrong!="" { return wrong }
+		l = part[0]
+	}
+	limits[0] = l
+	let n = doc.kind_of(d, list)==data.LIST ? d.rows[list.row].count : -1
+	if n<0||n>MOST { return "SpectraFX GPU routes must contain at most 64 entries" }
+	var row = list.row+1
+	for i in 0..n {
+		let wrong = _route(f, doc.At { row }, out, i, texts)
+		if wrong!="" { return wrong }
+		row = doc.after(d, row)
+	}
+	return ""
+}
+
+// That the field is there turns the ranks on.
+fn _ranks(f: fields.Fields, at: doc.At, to: [EffectLimits]) -> str {
+	if !fields.is_object(f.d, at) { return "cuePriority must be object" }
+	if !fields.enter(f, at, ["enabled", "nearDistance", "farDistance", "targetRadiusPixels", "peripheralMultiplier", "behindMultiplier"]) { return "unknown cuePriority field "+fields.strange(f) }
+	var l = to[0]
+	l.ranks = fields.flag(f, "enabled", 1)
+	if f.wrong { return "cuePriority.enabled must be bool" }
+	l.near = fields.number(f, "nearDistance", l.near)
+	l.far = fields.number(f, "farDistance", l.far)
+	l.pixels = fields.number(f, "targetRadiusPixels", l.pixels)
+	l.beside = fields.number(f, "peripheralMultiplier", l.beside)
+	l.behind = fields.number(f, "behindMultiplier", l.behind)
+	if f.wrong { return "invalid cuePriority number" }
+	to[0] = l
+	let w = budget.EffectWeights { near: l.near, far: l.far, pixels: l.pixels, beside: l.beside, behind: l.behind }
+	return budget.is_weights(w) ? "" : "cuePriority settings out of range"
+}
+
+fn _route(f: fields.Fields, at: doc.At, out: [EffectRoute], i: int, texts: [str]) -> str {
+	if !fields.is_object(f.d, at) { return "SpectraFX GPU route must be object" }
+	if !fields.enter(f, at, ["eventType", "asset", "oneShotSeconds", "enabled", "ownPlayerOnly", "sharedPool", "sharedPoolCapacity", "importance"]) { return "SpectraFX GPU route: unknown field "+fields.strange(f) }
+	var r = EffectRoute { event: fields.whole(f, "eventType", -1), is_on: 1, room: 8192, seconds: 3.0, weight: 1.0 }
+	if f.wrong||r.event<0||r.event>65535 { return "SpectraFX eventType must be uint16" }
+	let asset = fields.text(f, "asset", "")
+	if !files.is_name(asset) { return "SpectraFX invalid GPU emitter asset name" }
+	r.is_on = fields.flag(f, "enabled", 1)
+	if f.wrong { return "SpectraFX enabled must be bool" }
+	let is_own = fields.flag(f, "ownPlayerOnly", 1)
+	if f.wrong { return "SpectraFX ownPlayerOnly must be bool" }
+	// What an enemy does in secret must not show through an effect.
+	if is_own==0 { return "SpectraFX shared event visibility requires a host visibility adapter" }
+	if fields.has(f, "importance") {
+		if !_is_number(f, "importance") { return "importance must be numeric" }
+		let x = _number(f, "importance")
+		if !(x>=0.01&&x<=100.0) { return "importance must be a number in [0.01,100]" }
+		r.weight = f32(x)
+	}
+	let pool = fields.text(f, "sharedPool", "")
+	if fields.has(f, "sharedPool")&&!files.is_name(pool) { return "sharedPool requires a non-empty safe pool name" }
+	if fields.has(f, "sharedPoolCapacity") {
+		r.room = fields.whole(f, "sharedPoolCapacity", 0)
+		if f.wrong||r.room<1||r.room>65536 { return "sharedPoolCapacity requires an integer in 1..65536" }
+		if pool=="" { return "sharedPoolCapacity requires sharedPool" }
+	}
+	if fields.has(f, "oneShotSeconds") {
+		if !_is_number(f, "oneShotSeconds") { return "SpectraFX oneShotSeconds must be numeric" }
+		let x = _number(f, "oneShotSeconds")
+		if !(x>0.0&&x<=60.0) { return "SpectraFX oneShotSeconds must be in (0,60]" }
+		r.seconds = f32(x)
+	}
+	if pool!="" { for k in 0..i { if texts[2+2*k]==pool&&out[k].room!=r.room { return "sharedPoolCapacity mismatch across routes in same pool" } } }
+	for k in 0..i { if out[k].event==r.event { return "SpectraFX duplicate eventType route" } }
+	out[i] = r
+	push(texts, asset)
+	push(texts, pool)
+	return ""
+}
+
+test "routes of events" {
+	let limits = [EffectLimits { quality: 0, ranks: 0, frame: 0.0, least: 0.25, near: 12.0, far: 250.0, pixels: 24.0, beside: 0.25, behind: 0.05 }]
+	let out = array(MOST, EffectRoute { event: 0, is_on: 0, room: 0, seconds: 0.0, weight: 0.0 })
+	if let d = doc.open(data.bytes_of("{\"version\":1,\"sceneQuality\":\"low\",\"cuePriority\":{\"farDistance\":90},\"routes\":[{\"eventType\":7,\"asset\":\"hit\",\"sharedPool\":\"a\",\"sharedPoolCapacity\":64},{\"eventType\":8,\"asset\":\"b\"}]}")) {
+		assert join(read(d, limits, out), ",")==",hit,a,b,"&&limits[0].quality==1&&limits[0].ranks==1&&limits[0].far==90.0&&out[0].room==64
+	} else { assert false }
+	if let d = doc.open(data.bytes_of("{\"version\":1,\"routes\":[{\"eventType\":7,\"asset\":\"a\"},{\"eventType\":7,\"asset\":\"b\"}]}")) {
+		assert read(d, limits, out)[0]=="SpectraFX duplicate eventType route"
+	} else { assert false }
+}

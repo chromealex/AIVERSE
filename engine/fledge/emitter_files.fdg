@@ -219,18 +219,26 @@ fn _gpu(d: doc.Doc, to: [GpuEmitter], out: [str]) -> str {
 
 fn _is_safe(c: int) -> bool = c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='-'
 
+// A name of a file: letters, digits, _ and -.
+fn is_name(name: str) -> bool {
+	for i in 0..len(name) { if !_is_safe(name[i]) { return false } }
+	return name!=""&&len(name)<=64
+}
+
 fn _is_share(x: f32) -> bool = x>=0.0&&x<=1.0
 
 fn _within(x, low, high: f32) -> bool = x>=low&&x<=high
 
 // Whether the numbers of the spawner are in range.
-fn is_spawn(e: GpuEmitter) -> bool {
-	match e.spawn_shape {
-		POINT => if e.spawn_radius!=0.0 { return false }
-		RING|DISC|SPHERE => if !(e.spawn_radius>0.0&&e.spawn_radius-e.spawn_radius==0.0) { return false }
+fn is_spawn(e: GpuEmitter) -> bool = is_births(e.spawn_shape, e.spawn_radius, e.rate, e.per_metre, e.life, e.speed, e.spread)&&e.most>0&&e.most<=65536
+
+fn is_births(shape: int, radius, rate, per_metre, life, speed, spread: f32) -> bool {
+	match shape {
+		POINT => if radius!=0.0 { return false }
+		RING|DISC|SPHERE => if !(radius>0.0&&radius-radius==0.0) { return false }
 		_ => return false
 	}
-	return _within(e.rate, 0.0, 100000.0)&&_within(e.per_metre, 0.0, 100000.0)&&e.life>0.0&&e.life<=3600.0&&_within(e.speed, 0.0, 10000.0)&&_is_share(e.spread)&&e.most>0&&e.most<=65536
+	return _within(rate, 0.0, 100000.0)&&_within(per_metre, 0.0, 100000.0)&&life>0.0&&life<=3600.0&&_within(speed, 0.0, 10000.0)&&_is_share(spread)
 }
 
 fn _is_finite(x, y, z: f32) -> bool = x-x==0.0&&y-y==0.0&&z-z==0.0
