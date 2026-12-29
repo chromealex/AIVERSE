@@ -1,0 +1,86 @@
+// A planned network on the GPU, by the kernels of engine/compute/shaders/generated/neural.h, which do the same as neural.fdg: whole numbers bit for bit,
+// floats within 1e-4 + 1e-3 of their size. The constants are sent once, what a run works with stays in one buffer. What goes out stands at its start.
+use box_gpu
+use gpu
+use gpu_kernels
+use neural
+
+const KERNELS = 23 // one for each kind of step, in the order of neural.fdg
+const MOST_THREADS = 4194239 // of one dispatch: what 65535 groups of 64 hold, less one
+const WORDS = 84 // of a step: its head, slots, ints and floats
+
+struct Runner {
+	g: gpu.Gpu
+	kernels: [u32]
+	weights, memory: int // buffers
+	steps: [[u32]] // the words of each
+	given: long // so many numbers from the start of the memory hold all that is read back
+	split: long // threads of one dispatch
+}
+
+fn supported(g: gpu.Gpu) -> bool = box_gpu.supported(g, 2, false)
+
+// The words of a step. The third one is where a part of a large step begins.
+fn words(s: neural.Step[f32], kernel, count: int) -> [u32] {
+	let w: [u32] = [count, kernel, 0, 0]
+	for x in s.slot { push(w, long(x)&0xffffffff) }
+	for x in s.i { push(w, long(x)&0xffffffff) }
+	for x in s.f { push(w, gpu.bits(x)) }
+	return w
+}
+
+// `source(i)` gives the kernels. None if the device refuses one of them or the memory.
+fn open(g: gpu.Gpu, source: fn(int) -> ptr, steps: [[u32]], weights: [f32], memory: int, given: long) -> Runner? {
+	if !supported(g) { return none }
+	let kernels = gpu_kernels.make(g, KERNELS, "SYNAPSE neural kernels", source)
+	if len(kernels)==0 { return none }
+	let all = copy(weights)
+	while len(all)<4 { push(all, 0.0) }
+	let empty: [f32] = array(max(memory, 4), 0.0)
+	let r = Runner { g, kernels, weights: gpu.create_floats(g, gpu.STORAGE, all, 0, ""), memory: gpu.create_floats(g, gpu.STORAGE, empty, 0, ""), steps, given, split: MOST_THREADS }
+	if r.weights!=0&&r.memory!=0 { return r }
+	close(r)
+	return none
+}
+
+fn close(r: Runner) {
+	gpu_kernels.destroy(r.g, r.kernels)
+	if r.weights!=0 { gpu.destroy_buffer(r.g, r.weights) }
+	if r.memory!=0 { gpu.destroy_buffer(r.g, r.memory) }
+	r.weights = 0
+	r.memory = 0
+}
+
+// Numbers of an input, before the steps of a frame.
+fn give(r: Runner, slot: int, numbers: [f32]) { gpu.update_floats(r.g, r.memory, numbers, len(numbers), 4*long(slot)) }
+
+// Steps from..to in the open frame. After false the numbers are of no use.
+fn encode(r: Runner, from, to: int) -> bool {
+	if len(r.kernels)==0||gpu.frame(r.g)==0 { return false }
+	for k in from..to {
+		let w = r.steps[k]
+		let count = long(w[0])
+		let kernel = int(w[1])
+		if kernel<1||kernel>KERNELS { return false }
+		var at: long = 0
+		while at<count {
+			w[2] = at
+			let buffers = kernel==neural.RANDOM ? [r.memory] : [r.weights, r.memory]
+			if !gpu.run(r.g, int(r.kernels[kernel-1]), buffers, w, min(r.split, count-at), 1) { return false }
+			at += r.split
+		}
+	}
+	return true
+}
+
+// What goes out, after the GPU is done. Empty if the device refuses.
+fn results(r: Runner) -> [f32] {
+	let out: [f32] = array(int(max(r.given, 1)), 0.0)
+	return gpu.now_floats(r.g, r.memory, out) ? out : []
+}
+
+test "the words of a step" {
+	let s = neural.Step[f32] { w: [], a: [], bits: [], slot: [0, -2147483648, 0, 0, 0, 0, 0, 4], i: map(range(0, 64), i => -i), f: [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -2.0] }
+	let w = words(s, neural.MAT_MUL, 9)
+	assert len(w)==WORDS&&w[0]==9&&w[1]==2&&w[5]==2147483648&&w[11]==4&&w[13]==4294967295
+}

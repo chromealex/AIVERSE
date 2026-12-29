@@ -35,6 +35,9 @@ join() {
 
 join
 python3 tools/fledge/generate.py | tail -1 | cut -c1-300
+# Modules that nothing calls yet are in no generated file.
+git diff --name-only --diff-filter=d FETCH_HEAD HEAD -- 'engine/fledge/*.fdg' ':!engine/fledge/exports' ':!engine/fledge/game' | xargs -P "$(nproc)" -I{} bash -c '
+	said=$("${FLEDGE:-fledge}" check "$1" 2>&1) || { echo "$1: ${said:0:600}"; exit 1; }' _ {} || { echo "modules: not pushed"; exit 1; }
 {
 	git diff --name-only --diff-filter=d FETCH_HEAD HEAD -- 'engine/fledge/*.cpp' 'engine/*/fledge/*.cpp' 'tests/fledge/*.cpp' | sort -u
 	ls engine/fledge/generated/nemi_fdg*.c
