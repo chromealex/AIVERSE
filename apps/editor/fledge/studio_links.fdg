@@ -1,0 +1,614 @@
+// Operations that only an open Studio can do: agents see them here with their parameters, and Studio puts its own in their place.
+use ops
+use game_data as data
+
+fn _linked(_: ops.Ask) -> data.Node! { fail("Requires an authenticated HTML5 Studio agent link") }
+
+fn _shown(_: ops.Ask) -> data.Node! { fail("Open HTML5 Studio and connect its agent link to use this tool") }
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "collab_status",
+			about: "Collaborative session of the linked Studio: link state, participants with cursors/selections/status, recent "+
+				"changes with authors, invite (host only).",
+			schema: @"{""properties"":{},""additionalProperties"":false}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "collab_host",
+			about: "Start hosting the open map as a collaborative session; returns the invite others join with. address: what "+
+				"others dial (default: this machine's LAN address); port 0 = 47390 or a free one. relay: host:port of the "+
+				"developer's own nemi_collab_relay to host over the internet instead of the LAN.",
+			schema: @"{""properties"":{""address"":{""type"":""string""},""port"":{""type"":""integer"",""minimum"":0,"+
+				@"""maximum"":65535},""loopbackOnly"":{""type"":""boolean""},""relay"":{""type"":""string""},"+
+				@"""name"":{""type"":""string""}},""additionalProperties"":false}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "collab_join",
+			about: "Join a collaborative session with an invite (aiverse-collab:1:...); the linked Studio's map is replaced by the "+
+				"session map.",
+			schema: @"{""properties"":{""invite"":{""type"":""string""},""name"":{""type"":""string""}},""required"":[""invite""],"+
+				@"""additionalProperties"":false}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "collab_leave",
+			about: "Leave the collaborative session (the map keeps its current state).",
+			schema: @"{""properties"":{},""additionalProperties"":false}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "collab_presence",
+			about: "Tell the other participants what the agent is doing: name, status line, world cursor {x,y,z} and lease (ids it "+
+				"is working on). Selection comes from the Studio selection.",
+			schema: @"{""properties"":{""name"":{""type"":""string""},""status"":{""type"":""string""},"+
+				@"""cursor"":{""type"":""object"",""properties"":{""x"":{""type"":""number""},""y"":{""type"":""number""},"+
+				@"""z"":{""type"":""number""}}},""lease"":{""type"":""array"",""items"":{""type"":""string""}}},"+
+				@"""additionalProperties"":false}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "collab_undo",
+			about: "Undo the agent's own last map edit in the session; paths someone else changed since are skipped and counted.",
+			schema: @"{""properties"":{},""additionalProperties"":false}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "collab_redo",
+			about: "Redo the agent's own last undone map edit in the session.",
+			schema: @"{""properties"":{},""additionalProperties"":false}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "studio_planet_forest_live",
+			about: "Read the completed local ECS forest snapshot for the current saved planetary map. No remote simulation, no "+
+				"mutation.",
+			schema: @"{""properties"":{""expectedProject"":{""type"":""string""},""mapPath"":{""type"":""string""},"+
+				@"""expectedRevision"":{""type"":""string""}},""required"":[""expectedProject"",""mapPath"",""expectedRevision""],"+
+				@"""additionalProperties"":false}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "studio_planet_scene_get",
+			about: "Read desired and rendered surface body and the current Scene orbit camera, with project/map/revision guards.",
+			schema: @"{""properties"":{""expectedProject"":{""type"":""string""},""mapPath"":{""type"":""string""},"+
+				@"""expectedRevision"":{""type"":""string""}},""required"":[""expectedProject"",""mapPath"",""expectedRevision""],"+
+				@"""additionalProperties"":false}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "studio_planet_scene_body_set",
+			about: "Select a surface body in linked Studio, or empty body for Auto. Changes only transient Scene state; wait for "+
+				"activeBody before camera edits.",
+			schema: @"{""properties"":{""expectedProject"":{""type"":""string""},""mapPath"":{""type"":""string""},"+
+				@"""expectedRevision"":{""type"":""string""},""body"":{""type"":""string""}},""required"":[""expectedProject"","+
+				@"""mapPath"",""expectedRevision"",""body""],""additionalProperties"":false}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "studio_planet_scene_camera_set",
+			about: "Set the current planetary Scene orbit camera in body-local metres and radians. Transient view only; no ECS or "+
+				"document mutation.",
+			schema: @"{""properties"":{""expectedProject"":{""type"":""string""},""mapPath"":{""type"":""string""},"+
+				@"""expectedRevision"":{""type"":""string""},""body"":{""type"":""string""},""target"":{""type"":""array"","+
+				@"""items"":{""type"":""number""},""minItems"":3,""maxItems"":3},""distance"":{""type"":""number"",""minimum"":2,"+
+				@"""maximum"":8192},""yaw"":{""type"":""number"",""minimum"":-1000,""maximum"":1000},"+
+				@"""pitch"":{""type"":""number"",""minimum"":-1.5707963,""maximum"":1.5707963},""ortho"":{""type"":""boolean""}},"+
+				@"""required"":[""expectedProject"",""mapPath"",""expectedRevision"",""body"",""target"",""distance"",""yaw"","+
+				@"""pitch"",""ortho""],""additionalProperties"":false}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "studio_asset_history",
+			about: "Read current linked Studio asset history and project identity.",
+			schema: @"{""properties"":{},""additionalProperties"":false}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "studio_asset_catalog",
+			about: "Read existing linked Studio content GUIDs and importer settings; no metadata creation.",
+			schema: @"{""properties"":{""expectedProject"":{""type"":""string""},""offset"":{""type"":""integer""},"+
+				@"""limit"":{""type"":""integer""}},""required"":[""expectedProject""]}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "studio_asset_meta_patch",
+			about: "Change one existing asset importer setting through linked Studio history.",
+			schema: @"{""properties"":{""expectedProject"":{""type"":""string""},""expectedVersion"":{""type"":""string""},"+
+				@"""guid"":{""type"":""string""},""key"":{""type"":""string""},""value"":{}},""required"":[""expectedProject"","+
+				@"""expectedVersion"",""guid"",""key"",""value""]}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "studio_asset_folder_create",
+			about: "Create a content folder through linked Studio history.",
+			schema: @"{""properties"":{""expectedProject"":{""type"":""string""},""expectedVersion"":{""type"":""string""},"+
+				@"""parent"":{""type"":""string""},""name"":{""type"":""string""}},""required"":[""expectedProject"","+
+				@"""expectedVersion"",""parent"",""name""]}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "studio_history_capabilities",
+			about: "Inspect linked Studio history policy for every registered MCP operation. Unverified means potential side "+
+				"effects, not safe bulk undo.",
+			schema: @"{""properties"":{},""additionalProperties"":false}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "studio_asset_move_preview",
+			about: "Review internal content move or rename by existing GUIDs; no external import.",
+			schema: @"{""properties"":{""expectedProject"":{""type"":""string""},""expectedVersion"":{""type"":""string""},"+
+				@"""guids"":{""type"":""array"",""items"":{""type"":""string""},""minItems"":1,""maxItems"":64},"+
+				@"""destination"":{""type"":""string""},""newName"":{""type"":""string""}},""required"":[""expectedProject"","+
+				@"""expectedVersion"",""guids"",""destination""]}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "studio_asset_move_commit",
+			about: "Apply a reviewed linked Studio internal move using its token and explicit non-destructive decisions.",
+			schema: @"{""properties"":{""expectedProject"":{""type"":""string""},""expectedVersion"":{""type"":""string""},"+
+				@"""token"":{""type"":""string""},""decisions"":{""type"":""array"",""items"":{""type"":""object"","+
+				@"""properties"":{""id"":{""type"":""integer""},""action"":{""type"":""string"",""enum"":[""import"","+
+				@"""keep-both"",""skip""]}},""required"":[""id"",""action""]}}},""required"":[""expectedProject"","+
+				@"""expectedVersion"",""token"",""decisions""]}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "studio_asset_dependencies",
+			about: "Read known direct or multi-hop dependency edges by existing GUID, paginated.",
+			schema: @"{""properties"":{""expectedProject"":{""type"":""string""},""guid"":{""type"":""string""},"+
+				@"""depth"":{""type"":""integer"",""minimum"":1,""maximum"":16},""offset"":{""type"":""integer"",""minimum"":0,"+
+				@"""maximum"":65536},""limit"":{""type"":""integer"",""minimum"":1,""maximum"":100},"+
+				@"""direction"":{""type"":""string"",""enum"":[""all"",""incoming"",""outgoing""]},"+
+				@"""expectedToken"":{""type"":""string""}},""required"":[""expectedProject"",""guid""],"+
+				@"""additionalProperties"":false}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "studio_asset_recovery_storage",
+			about: "Read linked Studio logical recovery storage and quota.",
+			schema: @"{""properties"":{""expectedProject"":{""type"":""string""}},""required"":[""expectedProject""],"+
+				@"""additionalProperties"":false}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "studio_asset_trash_list",
+			about: "Read paginated recovery records and retained-history protection.",
+			schema: @"{""properties"":{""expectedProject"":{""type"":""string""},""offset"":{""type"":""integer"",""minimum"":0},"+
+				@"""limit"":{""type"":""integer"",""minimum"":1,""maximum"":100}},""required"":[""expectedProject""],"+
+				@"""additionalProperties"":false}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "studio_asset_trash_restore_review",
+			about: "Review exact recovery record identity for restore only.",
+			schema: @"{""properties"":{""expectedProject"":{""type"":""string""},""id"":{""type"":""string""}},"+
+				@"""required"":[""expectedProject"",""id""],""additionalProperties"":false}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "studio_asset_trash_restore",
+			about: "Restore a reviewed recovery record. Clears asset history; requires explicit confirmation.",
+			schema: @"{""properties"":{""expectedProject"":{""type"":""string""},""id"":{""type"":""string""},"+
+				@"""token"":{""type"":""string""},""expectedVersion"":{""type"":""string""},""confirmed"":{""type"":""boolean""}},"+
+				@"""required"":[""expectedProject"",""id"",""token"",""expectedVersion"",""confirmed""],"+
+				@"""additionalProperties"":false}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "studio_asset_delete",
+			about: "Move an existing GUID to reversible project trash. Requires confirmation and current asset history.",
+			schema: @"{""properties"":{""expectedProject"":{""type"":""string""},""guid"":{""type"":""string""},"+
+				@"""expectedVersion"":{""type"":""string""},""confirmed"":{""type"":""boolean""}},"+
+				@"""required"":[""expectedProject"",""guid"",""expectedVersion"",""confirmed""],""additionalProperties"":false}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "studio_asset_recovery_quota_set",
+			about: "Set retained trash quota in MiB with expected old value; zero means unlimited.",
+			schema: @"{""properties"":{""expectedProject"":{""type"":""string""},""expectedMiB"":{""type"":""integer"",""minimum"":0,"+
+				@"""maximum"":1048576},""quotaMiB"":{""type"":""integer"",""minimum"":0,""maximum"":1048576}},"+
+				@"""required"":[""expectedProject"",""expectedMiB"",""quotaMiB""],""additionalProperties"":false}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "studio_asset_trash_cleanup_review",
+			about: "Review selected history-unprotected recovery slots for cleanup. Permanent purge remains native UI only.",
+			schema: @"{""properties"":{""expectedProject"":{""type"":""string""},""ids"":{""type"":""array"","+
+				@"""items"":{""type"":""string""},""minItems"":1,""maxItems"":50}},""required"":[""expectedProject"",""ids""],"+
+				@"""additionalProperties"":false}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "studio_agent_history_list",
+			about: "Read retained conversation history links and exact owner boundaries; no mutation.",
+			schema: @"{""properties"":{""expectedProject"":{""type"":""string""},""offset"":{""type"":""integer"",""minimum"":0,"+
+				@"""maximum"":2000},""limit"":{""type"":""integer"",""minimum"":1,""maximum"":100}},"+
+				@"""required"":[""expectedProject""],""additionalProperties"":false}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "studio_agent_history_step",
+			about: "Undo or redo an exact retained agent edit at its current owner boundary. Stop the hosted agent first.",
+			schema: @"{""properties"":{""expectedProject"":{""type"":""string""},""scope"":{""type"":""string"",""enum"":[""map"","+
+				@"""project"",""assets""]},""historyId"":{""type"":""string""},""direction"":{""type"":""string"","+
+				@"""enum"":[""undo"",""redo""]},""expectedVersion"":{""type"":""string""},""confirmed"":{""type"":""boolean""}},"+
+				@"""required"":[""expectedProject"",""scope"",""historyId"",""direction"",""expectedVersion"",""confirmed""],"+
+				@"""additionalProperties"":false}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "studio_agent_batch_preview",
+			about: "Review the exact fully tracked conversation batch for undo or redo. Stop the hosted agent first.",
+			schema: @"{""properties"":{""expectedProject"":{""type"":""string""},""direction"":{""type"":""string"","+
+				@"""enum"":[""undo"",""redo""]}},""required"":[""expectedProject"",""direction""],""additionalProperties"":false}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "studio_agent_batch_apply",
+			about: "Apply a reviewed conversation batch using its exact token; stop the hosted agent first.",
+			schema: @"{""properties"":{""expectedProject"":{""type"":""string""},""direction"":{""type"":""string"","+
+				@"""enum"":[""undo"",""redo""]},""token"":{""type"":""string""},""confirmed"":{""type"":""boolean""}},"+
+				@"""required"":[""expectedProject"",""direction"",""token"",""confirmed""],""additionalProperties"":false}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "studio_owner_history",
+			about: "Read linked Map, Project and Assets owner history, version tokens, dirty flags and save availability.",
+			schema: @"{""properties"":{""expectedProject"":{""type"":""string""}},""required"":[""expectedProject""],"+
+				@"""additionalProperties"":false}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "studio_owner_history_step",
+			about: "Navigate one owner step or the advertised modelFolder pair in assets. Requires exact owner version and "+
+				"confirmation. Stop hosted agent first.",
+			schema: @"{""properties"":{""expectedProject"":{""type"":""string""},""scope"":{""type"":""string"",""enum"":[""map"","+
+				@"""project"",""assets""]},""direction"":{""type"":""string"",""enum"":[""undo"",""redo""]},"+
+				@"""expectedVersion"":{""type"":""string""},""confirmed"":{""type"":""boolean""},"+
+				@"""modelFolder"":{""type"":""boolean""}},""required"":[""expectedProject"",""scope"",""direction"","+
+				@"""expectedVersion"",""confirmed""],""additionalProperties"":false}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "studio_save_documents",
+			about: "Save the currently named map and dirty Project documents with native atomic checkpoints. No Save As or "+
+				"arbitrary file path.",
+			schema: @"{""properties"":{""expectedProject"":{""type"":""string""},""expectedMap"":{""type"":""string""},"+
+				@"""expectedOwnerVersion"":{""type"":""string""},""confirmed"":{""type"":""boolean""}},"+
+				@"""required"":[""expectedProject"",""expectedMap"",""expectedOwnerVersion"",""confirmed""],"+
+				@"""additionalProperties"":false}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "studio_asset_history_reset_review",
+			about: "Read a review of a damaged asset checkpoint. Archive/reset apply remains native UI only.",
+			schema: @"{""properties"":{""expectedProject"":{""type"":""string""}},""required"":[""expectedProject""],"+
+				@"""additionalProperties"":false}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "studio_preview_session",
+			about: "Authenticated independent native preview: open/update/reload/submit/poll/pick/close/closeAll. Supply "+
+				"expectedProject; open/update require camera; poll returns native PNG image when ready. No main Scene or map "+
+				"edits.",
+			schema: @"{""properties"":{""action"":{""type"":""string"",""enum"":[""open"",""update"",""reload"",""submit"",""poll"","+
+				@"""pick"",""close"",""closeAll""]},""expectedProject"":{""type"":""string""},""session"":{""type"":""string""},"+
+				@"""map"":{""type"":""string"",""description"":""Project-relative saved map; omit for current authored map""},"+
+				@"""camera"":{""type"":""object"",""properties"":{""x"":{""type"":""number""},""y"":{""type"":""number""},"+
+				@"""z"":{""type"":""number""},""distance"":{""type"":""number""},""yaw"":{""type"":""number""},"+
+				@"""pitch"":{""type"":""number""},""ortho"":{""type"":""boolean""}},""required"":[""x"",""y"",""z"",""distance"","+
+				@"""yaw"",""pitch"",""ortho""],""additionalProperties"":false},""width"":{""type"":""integer"",""minimum"":2,"+
+				@"""maximum"":512},""height"":{""type"":""integer"",""minimum"":2,""maximum"":512},"+
+				@"""ticket"":{""type"":""string""},""generation"":{""type"":""string""},""u"":{""type"":""number"",""minimum"":0,"+
+				@"""maximum"":1},""v"":{""type"":""number"",""minimum"":0,""maximum"":1},"+
+				@"""displayedTicket"":{""type"":""string""},""knownImage"":{""type"":""string""}},""required"":[""action"","+
+				@"""expectedProject""],""additionalProperties"":false}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "play_start",
+			about: "Launch the open map or client menu in the HTML Studio Game window.",
+			schema: @"{""properties"":{""speed"":{""type"":""number""},""human"":{""type"":""integer""},"+
+				@"""device"":{""type"":""string""},""client"":{""type"":""boolean""}}}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "play_stop",
+			about: "Stop the Studio play-test and return to editing.",
+			schema: @"{""properties"":{}}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "region_ownership_diagnostics",
+			about: "Read the last successful live region ownership reconciliation of the Studio Game window match.",
+			schema: @"{""properties"":{}}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "editor_select",
+			about: "Select map entities by docs with optional focus, inspect a project rule by key, the map, a named area, a region "+
+				"letter, a zero-based entity or a one-based player, or clear selection.",
+			schema: @"{""properties"":{""docs"":{""type"":""array"",""items"":{""type"":""integer"",""minimum"":0}},"+
+				@"""refs"":{""type"":""array"",""items"":{""type"":[""integer"",""string""]}},""epoch"":{""type"":""string""},"+
+				@"""focus"":{""type"":""boolean""},""kind"":{""type"":""string"",""enum"":[""entity"",""player"",""area"","+
+				@"""region"",""type"",""resource"",""tech"",""faction"",""map"",""none""]},""key"":{""type"":""string""},"+
+				@"""index"":{""type"":""integer"",""minimum"":0}}}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "geometry_stats",
+			about: "Read the last rendered Studio Scene geometry counters and completed GPU timings.",
+			schema: @"{""properties"":{}}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "editor_theme",
+			about: "Set Studio theme and accent.",
+			schema: @"{""properties"":{""mode"":{""type"":""string"",""enum"":[""dark"",""light""]},""accent"":{""type"":""string"","+
+				@"""enum"":[""blue"",""violet"",""teal"",""orange""]}}}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "editor_window",
+			about: "Open or close a panel, switch workspace or restore the layout.",
+			schema: @"{""properties"":{""id"":{""type"":""string""},""open"":{""type"":""boolean""},"+
+				@"""resetLayout"":{""type"":""boolean""},""workspace"":{""type"":""string"",""enum"":[""scene"",""world"","+
+				@"""look"",""animate"",""character"",""logic"",""publish""]}}}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "world_regions_status",
+			about: "Read region ownership in the current preview or match.",
+			schema: @"{""properties"":{}}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "world_entities",
+			about: "List and group filtered objects in the edit or play world.",
+			schema: @"{""properties"":{""filter"":{""type"":""string""},""group"":{""type"":""array"","+
+				@"""items"":{""type"":""string""}},""limit"":{""type"":""integer""}}}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "world_entity",
+			about: "Inspect a world object by reference or map index.",
+			schema: @"{""properties"":{""ref"":{""type"":""integer"",""minimum"":1},""doc"":{""type"":""integer"",""minimum"":0}}}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "editor_windows",
+			about: "List HTML Studio panels and their open state.",
+			schema: @"{""properties"":{}}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "editor_ui",
+			about: "Open a Studio panel, press a view toggle in it and choose dropdown options, without the pointer or window "+
+				"focus. Returns a request number; read the outcome and the panel's dropdowns and views with editor_ui_state.",
+			schema: @"{""properties"":{""panel"":{""type"":""string""},""view"":{""type"":""string""},""model"":{""type"":""string""},"+
+				@"""choose"":{""type"":""array"",""maxItems"":16,""items"":{""type"":""object"","+
+				@"""properties"":{""label"":{""type"":""string""},""value"":{""type"":""string""}},""required"":[""label"","+
+				@"""value""]}}}}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "editor_ui_state",
+			about: "Outcome of the last editor_ui request: done, ok or error, the window and the panel's dropdowns (label, value, "+
+				"options) and views (label, pressed).",
+			schema: @"{""properties"":{}}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "play_status",
+			about: "Current Studio play-test time, players, resources, units and result.",
+			schema: @"{""properties"":{}}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "device_set",
+			about: "Frame the Studio Game window as a device (phone simulator) or 'none'; orientation portrait | landscape; "+
+				"'safeArea' shows the safe-area insets. Keeps the current value of an omitted key.",
+			schema: @"{""properties"":{""device"":{""type"":""string""},""orientation"":{""type"":""string"",""enum"":[""portrait"","+
+				@"""landscape""]},""safeArea"":{""type"":""boolean""}}}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "animation_assets_open",
+			about: "Open the Studio Animation Assets panel (Humanoid Avatar, Ragdoll, Montage, Root Motion). Returns a request "+
+				"number; read the outcome with editor_ui_state.",
+			schema: @"{""properties"":{}}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "fx_preview",
+			about: "Play fx/<effect>.json in the Studio Effects panel preview (its own native viewport), then view_screenshot "+
+				"{window: 'all'} shows it. Options: loop, moving (circles the emitter), speed 0.1..2, quality off | low | medium "+
+				"| high. {stop: true} closes the preview. Returns a request number; read the outcome with editor_ui_state. "+
+				"Refused while the panel has unsaved edits.",
+			schema: @"{""properties"":{""effect"":{""type"":""string""},""loop"":{""type"":""boolean""},"+
+				@"""moving"":{""type"":""boolean""},""speed"":{""type"":""number"",""minimum"":0.1,""maximum"":2},"+
+				@"""quality"":{""type"":""string"",""enum"":[""off"",""low"",""medium"",""high""]},"+
+				@"""stop"":{""type"":""boolean""}}}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "material_preview",
+			about: "Show a library material in the Studio Materials panel GPU preview, then call view_screenshot {window: 'all'}. "+
+				"Without material the panel previews its selection. Returns a request number; read the outcome with "+
+				"editor_ui_state.",
+			schema: @"{""properties"":{""material"":{""type"":""string"",""description"":""library material name""}}}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "shader_graph_preview",
+			about: "Open a saved (name) or inline (graph) shader graph in the Studio Shader Graph panel. Refuses to replace unsaved "+
+				"edits. Returns a request number; read the outcome with editor_ui_state and shader_graph_preview_status.",
+			schema: @"{""properties"":{""name"":{""type"":""string""},""graph"":{""type"":""object""}}}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "shader_graph_preview_status",
+			about: "Shader Graph panel state reported by Studio (graph name, unsaved edits, compile diagnostic) and the native "+
+				"preview GPU diagnostic. Call after the panel rendered a frame.",
+			schema: @"{""properties"":{}}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "animation_runtime_status",
+			about: "Read per-entity animation diagnostics from the running Studio play-test.",
+			schema: @"{""properties"":{},""additionalProperties"":false}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "rig_runtime_status",
+			about: "Read per-entity animation diagnostics from the running Studio play-test.",
+			schema: @"{""properties"":{},""additionalProperties"":false}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "animation_editor_open",
+			about: "Open a saved or inline animation graph in the linked editor.",
+			schema: @"{""properties"":{""name"":{""type"":""string""},""graph"":{""type"":""object""}}}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "rig_editor_open",
+			about: "Open a saved or inline animation graph in the linked editor.",
+			schema: @"{""properties"":{""name"":{""type"":""string""},""graph"":{""type"":""object""}}}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "animation_editor_status",
+			about: "Read the linked editor draft, evaluated local pose and contact diagnostics.",
+			schema: @"{""properties"":{},""additionalProperties"":false}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "rig_editor_status",
+			about: "Read the linked editor draft, evaluated local pose and contact diagnostics.",
+			schema: @"{""properties"":{},""additionalProperties"":false}",
+			needs: "link",
+			run: _linked,
+		},
+		ops.Op {
+			name: "view_screenshot",
+			about: "HTML Studio captures its full main window by default (window: all). Game and PHYSIS capture their own visible "+
+				"native viewports. Scene screenshot defaults to clean render-texture capture; clean:false keeps viewport UI. "+
+				"Optional width/height render256..4096 up to8MP, pitch -89..89; camera inspection never changes the map.",
+			schema: @"{""properties"":{""window"":{""type"":""string"",""enum"":[""all"",""scene"",""game"",""physis""]},"+
+				@"""device"":{""type"":""string"",""description"":""device preset id (see device_list) or 'none'""},"+
+				@"""clean"":{""type"":""boolean""},""width"":{""type"":""integer""},""height"":{""type"":""integer""},"+
+				@"""x"":{""type"":""number""},""y"":{""type"":""number""},""z"":{""type"":""number""},"+
+				@"""distance"":{""type"":""number""},""pitch"":{""type"":""number""},""yaw"":{""type"":""number""}}}",
+			needs: "window",
+			run: _shown,
+		},
+		ops.Op {
+			name: "view_gizmos",
+			about: "Read or update Scene overlays for the local PHYSIS diagnostic heatmap, wind, fire spread, river flow, terrain "+
+				"slope, tree wind and erosion zones. Optional select is the map entity ID. Radius and spacing are metres. Use a "+
+				"non-clean Scene screenshot to capture overlays.",
+			schema: @"{""properties"":{""physisOutlines"":{""type"":""boolean""},""physisRadius"":{""type"":""integer"",""minimum"":6,"+
+				@"""maximum"":24},""physisStride"":{""type"":""integer"",""minimum"":1,""maximum"":4},"+
+				@"""physisLayer"":{""type"":""integer"",""minimum"":0,""maximum"":13},""physisHeatmap"":{""type"":""boolean""},"+
+				@"""physisWind"":{""type"":""boolean""},""physisFire"":{""type"":""boolean""},"+
+				@"""nereidFlow"":{""type"":""boolean""},""nereidAllWater"":{""type"":""boolean""},"+
+				@"""terraSlope"":{""type"":""boolean""},""terraSlopeAtTarget"":{""type"":""boolean""},"+
+				@"""terraTreeWind"":{""type"":""boolean""},""erosionZones"":{""type"":""boolean""},"+
+				@"""radius"":{""type"":""number""},""spacing"":{""type"":""number""},""select"":{""type"":""string""}}}",
+			needs: "window",
+			run: _shown,
+		},
+		ops.Op {
+			name: "view_ground",
+			about: "Read displayed ground heights in metres for world-space [x,z] points, in input order. Entity terrain maps "+
+				"sample terrain tile meshes with heightfield fallback.",
+			schema: @"{""properties"":{""points"":{""type"":""array"",""items"":{""type"":""array"",""minItems"":2,"+
+				@"""items"":{""type"":""number""}}}},""required"":[""points""]}",
+			needs: "window",
+			run: _shown,
+		},
+		ops.Op {
+			name: "view_pick",
+			about: "Inspect a point in the visible Scene using normalized u,v coordinates from the top left. Returns hit, map "+
+				"entity index and entityId. HTML Studio also reports the picked document objectId. The current selection is "+
+				"preserved.",
+			schema: @"{""properties"":{""u"":{""type"":""number"",""minimum"":0,""maximum"":1},""v"":{""type"":""number"","+
+				@"""minimum"":0,""maximum"":1}},""required"":[""u"",""v""]}",
+			needs: "window",
+			run: _shown,
+		},
+		ops.Op {
+			name: "view_focus",
+			about: "Focus the visible Scene camera on x,y,z. On a planet, x,z are cells on the face under the center of the "+
+				"viewport. Height defaults to zero on planar maps. Distance is optional.",
+			schema: @"{""properties"":{""x"":{""type"":""number""},""y"":{""type"":""number""},""z"":{""type"":""number""},"+
+				@"""distance"":{""type"":""number""}},""required"":[""x"",""z""]}",
+			needs: "window",
+			run: _shown,
+		},
+	]
+}

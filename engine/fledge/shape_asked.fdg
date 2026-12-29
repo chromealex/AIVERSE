@@ -21,13 +21,29 @@ fn is_known(s: data.Node) -> bool {
 	return s.kind!=data.OBJECT||!contains(["volumeCsg", "cable", "text", "svg", "outline"], data.text_in(s, "kind", "box"))
 }
 
-fn made(s: data.Node) -> mesh_change.Body! {
-	if s.kind!=data.OBJECT { fail("geometry must be an object") }
-	let kind = data.text_in(s, "kind", "box")
+value struct _Plain {
+	segments: int
+	radius, height: f32
+}
+
+fn _plain(s: data.Node, kind: str) -> _Plain! {
 	let segments = kind=="cable" ? 24 : _count(s, "segments", 24, 3, 128)?
 	let radius = answer.small(s, "radius", 0.5)?
 	let height = answer.small(s, "height", 1.0)?
 	if !(radius>0.0&&height>0.0) { fail("radius and height must be positive") }
+	return _Plain { segments, radius, height }
+}
+
+// What is asked of the shapes that are made elsewhere too.
+fn check(s: data.Node) -> ! { _plain(s, data.text_in(s, "kind", ""))? }
+
+fn made(s: data.Node) -> mesh_change.Body! {
+	if s.kind!=data.OBJECT { fail("geometry must be an object") }
+	let kind = data.text_in(s, "kind", "box")
+	let plain = _plain(s, kind)?
+	let segments = plain.segments
+	let radius = plain.radius
+	let height = plain.height
 	let b = match kind {
 		"boxes" => _elements(s, kind, "boxes", element_mesh.BOX, 13, 0)?
 		"skeleton" => _tubes(s)?
