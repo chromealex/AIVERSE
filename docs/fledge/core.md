@@ -181,6 +181,12 @@ The code is in Fledge and gives what the C++ gives (the digests in the tests of 
 - `engine/core/Indirect.h`: nothing, it only keeps headers small
 - `engine/nav/NavMesh.h`: `game/nav_mesh.fdg` (sums of `game/nav_trials.fdg`)
 - `engine/nav/OffMeshLinks.h`: `game/off_mesh_links.fdg` (as before; saving a `LinkTraversal` goes with the archive of `engine/mechanics`)
+- `engine/nav/GpuOrca.h`: `game/orca_gpu_batch.fdg`
+- `engine/nav/OrcaGpuBatch.h`: `game/orca_gpu_batch.fdg` (`run`, `submit`; the host asks `arrive` once a frame instead of a callback)
+- `engine/compute/ComputeTwinCatalog.h`: `compute_twins.fdg` (`tools/compute/check_twin_catalog.py` compares the rows)
+- `engine/compute/ComputeProfile.h`: `compute_profile.fdg`
+- `engine/compute/ComputePolicy.h`: `compute_choice.fdg`, `compute_policy.fdg`
+- `engine/compute/ComputeRuntime.h`: `compute_choice.fdg`
 
 ## Slower than the C++ was
 

@@ -7,8 +7,6 @@ use game/chance
 use collections
 use combat as engine_combat
 use game/command
-use game/compute_policy
-use game/compute_profile
 use game/computer_player
 use game/computer_player_terrain
 use game/crowd
@@ -23,7 +21,6 @@ use game/game_core
 use game/game_data
 use game/game_state
 use game/gfx
-use game/gpu_orca
 use game/graphs
 use graphs as engine_graphs
 use game/grid_field_data
@@ -50,7 +47,6 @@ use game/nereid_sphere_interactions
 use game/num
 use game/objectives
 use objectives as engine_objectives
-use game/orca_gpu_batch
 use game/packet
 use game/pairs
 use game/perks
@@ -265,47 +261,9 @@ fn in_place_in_place6(first: num.Num) -> [num.Num] {
 	return []
 }
 
-fn compute_twin_catalog_compute_twin_index(id: str) -> int {
-	pairs.stop("compute_twin_catalog_compute_twin_index")
-	return 0
-}
-
 fn liqua_gpu_step_supported(d: gfx.Device) -> bool {
 	pairs.stop("liqua_gpu_step_supported")
 	return false
-}
-
-fn compute_policy_set_gpu_available(me: compute_policy.ComputePolicy, twin: int, available: bool) {
-	pairs.stop("compute_policy_set_gpu_available")
-}
-
-fn gpu_orca_supported(d: gfx.Device) -> bool {
-	pairs.stop("gpu_orca_supported")
-	return false
-}
-
-fn gpu_orca_resident_supported(d: gfx.Device) -> bool {
-	pairs.stop("gpu_orca_resident_supported")
-	return false
-}
-
-fn orca_gpu_batch_run(me: orca_gpu_batch.OrcaGpuBatch, d: gfx.Device, profiler: compute_profile.ComputeProfiler?, agents: [gpu_orca.GpuOrcaAgent], neighbours: [u32], k: long, inv_time_horizon: num.Num, inv_dt: num.Num, out: [vec.V2]) -> bool {
-	pairs.stop("orca_gpu_batch_run")
-	return false
-}
-
-fn compute_profile_add_call(me: compute_profile.ComputeProfiler, twin: int, path: compute_profile.ComputePath, ns: u64) {
-	pairs.stop("compute_profile_add_call")
-}
-
-fn compute_policy_choose(me: compute_policy.ComputeContext, twin: int, call_: compute_policy.ComputeCall) -> compute_profile.ComputePath {
-	pairs.stop("compute_policy_choose")
-	return compute_profile.ComputePath.Cpu
-}
-
-fn gpu_orca_pack_gpu_orca_agent(pos: vec.V2, vel: vec.V2, radius: num.Num, speed: num.Num, preferred: vec.V2) -> gpu_orca.GpuOrcaAgent {
-	pairs.stop("gpu_orca_pack_gpu_orca_agent")
-	return gpu_orca.new_gpu_orca_agent()
 }
 
 fn senses_sense_step(words: [long], ask: senses.SenseQuestions, out: [long]) {
