@@ -13,8 +13,8 @@
     "engine/compute/shaders/particles.fdg",
     "engine/fx/SpectraFxExecutionPolicy.h",
     "engine/fx/SpectraFxGpuEvolution.h",
-    "engine/fx/FxInternal.h",
-    "engine/fx/FxSpawnBasis.h",
+    "engine/fledge/fx_show.fdg",
+    "engine/fledge/fx_world.fdg",
     "engine/fx/SpectraFxGpuSpawnScheduler.h",
     "engine/fx/SpectraFxGpuEmitterAsset.h"
   ],
