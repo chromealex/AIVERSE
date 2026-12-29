@@ -29,6 +29,7 @@
 #include "SunShadowDepthAtlas.h"
 #include "SunShadowReceiverFeedback.h"
 #include "SunShadowSampling.h"
+#include "ShadowPageCards.h"
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -193,34 +194,16 @@ public:
         const size_t side = size_t(own::kScratch) * kSunVsmPageTexels, quads = size_t(config.pages);
         auto budget = dev.acquireGpuAllocationBudget();
         const size_t bytes = layout_.depthBytes() * (config.moving ? 2 : 1) + side * side * 4 + kTableBytes +
-                             quads * (4 * sizeof(Corner) * 2 + 6 * sizeof(uint16_t));
+                             quads * (4 * 24 * 2 + 6 * sizeof(uint16_t));
         if (!budget || !budget->reserve(bytes)) return false;
         dev_ = &dev; budget_ = std::move(budget); charged_ = bytes; flip_ = dev.info().renderTargetFlipY;
         if (!cache_.initialize(config.pages) ||
             !table_.initialize(own::Policy::tilesX, own::Policy::tilesY, 1, own::Policy::layers)) return false;
         slots_.resize(size_t(config.pages));
-        const auto depth = [&](int w, int h, const char* label) {
-            gfx::TextureDesc d; d.width = w; d.height = h; d.format = gfx::PixelFormat::Depth; d.renderTarget = true;
-            d.filter = gfx::Filter::Nearest; d.mipLevels = 1; d.label = label;
-            return dev.createTexture(d);
-        };
-        atlas_ = depth(layout_.width(), layout_.height(), "virtual sun shadows");
-        if (config.moving) still_ = depth(layout_.width(), layout_.height(), "virtual sun shadows, still casters");
-        scratch_ = depth(int(side), int(side), "virtual sun shadows, region");
-        tableGpu_ = table_.createGpuTexture(dev, true);
-        if (!atlas_.valid() || (config.moving && !still_.valid()) || !scratch_.valid() || !tableGpu_.valid()) return false;
-        if (!pipeline(page_views::copy::kVertex, page_views::copy::kFragment, page_views::copy::kMetal, 1, copy_) || (config.moving &&
-            !pipeline(page_views::merge::kVertex, page_views::merge::kFragment, page_views::merge::kMetal, 2, merge_))) return false;
-        std::vector<uint16_t> order;
-        for (size_t i = 0; i < quads; ++i) for (int k : {0, 1, 2, 0, 2, 3}) order.push_back(uint16_t(i * 4 + size_t(k)));
-        for (auto& b : corners_) {
-            gfx::BufferDesc d; d.type = gfx::BufferType::Vertex; d.usage = gfx::Usage::Dynamic; d.size = quads * 4 * sizeof(Corner);
-            d.label = "virtual sun shadow tiles"; d.discardOnUpdate = true;
-            b = dev.createBuffer(d);
-        }
-        order_ = dev.createBuffer({gfx::BufferType::Index, gfx::Usage::Immutable, order.size() * sizeof(uint16_t), order.data(), "virtual sun shadow tile order"});
+        if (!card_.make(dev, {layout_.columns, layout_.width(), layout_.height(), int(side), flip_}, config.pages, config.moving,
+                        own::Policy::tilesX, own::Policy::tilesY, own::Policy::layers)) return false;
         for (auto& v : views_) if (!v.feedback.initialize(dev, config.feedbackWidth, config.feedbackHeight, &config_.asks)) return false;
-        ready_ = corners_[0].valid() && corners_[1].valid() && order_.valid();
+        ready_ = card_.whole();
         return ready_;
     }
     bool ready() const { return ready_; }
@@ -305,7 +288,7 @@ public:
         // Still casters: regions, then their tiles.
         bool written = true;
         if (!cells_.empty()) {
-            written = regions(drawStill, false) && tiles(config_.moving ? still_ : atlas_, copy_, 0, cells_, false);
+            written = regions(drawStill, false) && tiles(config_.moving, cells_, false);
             good_.clear();
             for (size_t i = 0; i < jobs_.size(); ++i) good_.push_back(written && cells_[i].x >= 0);
             cache_.finish(jobs_, good_);
@@ -342,7 +325,7 @@ public:
                 }
             }
             if (!tiles_.empty()) {
-                written = tiles(atlas_, merge_, 1, tiles_, true);
+                written = tiles(false, tiles_, true);
                 for (const auto& c : tiles_) {
                     Slot& s = slots_[size_t(c.slot)];
                     if (written) { s.fresh = false; s.moved = c.x >= 0; }
@@ -355,7 +338,7 @@ public:
         }
 
         table_.rebuild(cache_.residency());
-        if (table_.pendingRows()) table_.flush(dev, tableGpu_, kTableBytes);
+        if (table_.pendingRows()) table_.flush(dev, card_.table(), kTableBytes);
         stats_.answered = views_[size_t(shown_)].feedback.stats().consumedFence;
         stats_.requests = requests_.size(); stats_.resident = cache_.stats().resident;
         View& next = views_[size_t(1 - shown_)];
@@ -373,12 +356,11 @@ public:
 
     /// What the shader reads. pages.depthRange.w is 0 when there is nothing: sun_own.light() gives the fallback.
     const SunVirtualShadowsUniforms& uniforms() const { return uniforms_; }
-    gfx::TextureHandle atlas() const { return atlas_; }
-    gfx::TextureHandle table() const { return tableGpu_; }
+    gfx::TextureHandle atlas() const { return card_.atlas(); }
+    gfx::TextureHandle table() const { return card_.table(); }
     /// Inside a pass, also when render() gave false: a sampler needs a texture of its kind.
     void bind(gfx::Device& dev, int atlasSlot, int tableSlot, int uniformSlot) const {
-        dev.setTexture(atlasSlot, atlas_); dev.setTexture(tableSlot, tableGpu_);
-        dev.setUniforms(uniformSlot, &uniforms_, sizeof uniforms_);
+        card_.bind(dev, atlasSlot, tableSlot, uniformSlot, &uniforms_, sizeof uniforms_);
     }
 
     /// After a pass that wrote the depth of the picture, or of its ground: which pages it needs. The answer comes some
@@ -399,26 +381,18 @@ public:
     void releaseAfterIdle() {
         for (auto& v : views_) { v.feedback.releaseAfterIdle(); v.active = false; v.requests.clear(); }
         if (dev_) {
-            for (auto* p : {&copy_, &merge_}) {
-                if (p->pipe.valid()) dev_->destroyPipeline(p->pipe);
-                if (p->shader.valid()) dev_->destroyShader(p->shader);
-                *p = {};
-            }
-            for (auto* b : {&corners_[0], &corners_[1], &order_}) { if (b->valid()) dev_->destroyBuffer(*b); *b = {}; }
-            for (auto* t : {&atlas_, &still_, &scratch_, &tableGpu_}) { if (t->valid()) dev_->destroyTexture(*t); *t = {}; }
+            card_.drop(*dev_);
             if (budget_ && charged_) budget_->retire(charged_, 0);
         }
         budget_.reset(); charged_ = 0; cache_.resetAfterGpuRetired(); table_.clear();
         slots_.clear(); changes_.clear(); requests_.clear(); jobs_.clear();
-        uniforms_ = {}; stats_ = {}; dev_ = nullptr; ready_ = begun_ = false; cleared_ = {}; shown_ = 0; world_ = 0; coarser_ = 0; coarserSince_ = 0;
+        uniforms_ = {}; stats_ = {}; dev_ = nullptr; ready_ = begun_ = false; shown_ = 0; world_ = 0; coarser_ = 0; coarserSince_ = 0;
     }
 
 private:
     static constexpr size_t kTableBytes = size_t(sun_virtual_shadows::Policy::tilesX) * sun_virtual_shadows::Policy::tilesY *
                                           sun_virtual_shadows::Policy::layers * 4;
     static constexpr int kPatience = 90;        // frames until an unfinished step is shown all the same
-    struct Corner { float pos[2], texels[4]; };  // texels: in the atlas, in the scratch target
-    struct Pass { gfx::ShaderHandle shader; gfx::PipelineHandle pipe; };
     struct Slot { Page page; uint64_t wanted = 0; bool dirty = false, moved = false, fresh = false; };
     struct View {       // one position of the sun and one anchor
         SunShadowReceiverFeedback feedback;
@@ -481,20 +455,6 @@ private:
         }
     }
 
-    bool pipeline(const char* vs, const char* fs, const char* msl, int textures, Pass& out) {
-        gfx::ShaderDesc s;
-        s.glslVertex = vs; s.glslFragment = fs; s.msl = msl;
-        s.textureSlots = textures; s.uniformSlots = 0; s.requireLinkedProgram = true; s.label = "virtual sun shadow tiles";
-        out.shader = dev_->createShader(s);
-        if (!out.shader.valid()) return false;
-        gfx::PipelineDesc p;
-        p.shader = out.shader; p.attrs[0] = {0, gfx::VertexFormat::Float2, 0}; p.attrs[1] = {1, gfx::VertexFormat::Float4, 8};
-        p.attrCount = 2; p.stride = sizeof(Corner); p.depthOnly = true; p.colorWrite = false;
-        p.depthTest = p.depthWrite = p.depthAlwaysWrite = true; p.cull = gfx::CullMode::None; p.label = s.label;
-        out.pipe = dev_->createPipeline(p);
-        return out.pipe.valid();
-    }
-
     /// Pages from below in the scratch target -> its pixels from the top.
     gfx::Rect rect(const Block& b) const {
         constexpr int t = kSunVsmPageTexels, side = sun_virtual_shadows::kScratch * t;
@@ -511,62 +471,27 @@ private:
     bool regions(const Draw& draw, bool moving) {
         sun_virtual_shadows::gather(cells_, blocks_);
         if (!draw || blocks_.empty()) return false;
-        gfx::RenderTargetPassDesc pass;
-        pass.depth.texture = scratch_; pass.depth.clear = true; pass.clearDepth = 1; pass.requireLinkedPrograms = true;
-        if (!dev_->beginRenderTargets(pass)) return false;
-        for (const auto& b : blocks_) {
-            const auto r = region(b, moving);
-            dev_->setViewport(r.rect); dev_->setScissor(r.rect);
-            if (!draw(*dev_, r))
+        rects_.clear();
+        for (const auto& b : blocks_) rects_.push_back(rect(b));
+        if (!card_.regions(*dev_, rects_, [&](int i) {
+            const auto& b = blocks_[size_t(i)];
+            if (!draw(*dev_, region(b, moving)))
                 for (auto& c : cells_)
                     if (c.x >= b.x && c.x <= b.x + int(b.x1 - b.x0) && c.y >= b.y && c.y <= b.y + int(b.y1 - b.y0)) c.x = c.y = -1;
-        }
-        dev_->setScissor({});
-        dev_->endPass();
+        })) return false;
         (moving ? stats_.movingRegions : stats_.regions) = blocks_.size();
         return true;
     }
-    /// Copies cells to their tiles of `target`: from the scratch target, or (merge) that over the still depth.
-    bool tiles(gfx::TextureHandle target, const Pass& with, int buffer, std::span<const Cell> cells, bool merge) {
-        constexpr int t = kSunVsmPageTexels, side = sun_virtual_shadows::kScratch * t;
-        corner_.clear();
-        const float w = float(layout_.width()), h = float(layout_.height());
-        for (const auto& c : cells) {
-            if (c.x < 0 && !merge) continue;
-            const auto r = layout_.pageRect(c.slot);
-            // Rows of a texture run up on GL and down on the others; a page is stored with its own bottom at the
-            // lower edge on the screen in both.
-            const float x0 = float(r.x), x1 = x0 + t, low = flip_ ? float(r.y + t) : h - float(r.y + t), high = flip_ ? float(r.y) : low + t;
-            const float sx = float(c.x * t), slow = flip_ ? float(side - c.y * t) : float(c.y * t), shigh = flip_ ? slow - t : slow + t;
-            const auto put = [&](bool right, bool top) {
-                const float x = right ? x1 : x0, y = top ? high : low;
-                const float a = c.x < 0 ? -1.f : right ? sx + t : sx, b = c.x < 0 ? -1.f : top ? shigh : slow;
-                corner_.push_back({{x / w * 2 - 1, flip_ ? 1 - y / h * 2 : y / h * 2 - 1}, {x, y, a, b}});
-            };
-            put(false, false); put(true, false); put(true, true); put(false, true);
-        }
-        if (corner_.empty()) return true;
-        dev_->updateBuffer(corners_[size_t(buffer)], corner_.data(), corner_.size() * sizeof(Corner));
-        bool& was = cleared_[target == atlas_ ? 0 : 1];
-        gfx::RenderTargetPassDesc pass;
-        pass.depth.texture = target; pass.depth.clear = !was; pass.clearDepth = 1; pass.requireLinkedPrograms = true;
-        if (!dev_->beginRenderTargets(pass)) return false;
-        was = true;
-        dev_->setViewport({0, 0, layout_.width(), layout_.height()}); dev_->setScissor({0, 0, layout_.width(), layout_.height()});
-        bool ok = dev_->setPipelineChecked(with.pipe);
-        if (ok) {
-            dev_->setVertexBuffer(corners_[size_t(buffer)]); dev_->setIndexBuffer(order_);
-            if (merge) { dev_->setTexture(0, still_); dev_->setTexture(1, scratch_); } else dev_->setTexture(0, scratch_);
-            ok = dev_->drawIndexedChecked(uint32_t(corner_.size() / 4 * 6), 0, 0, 1, true);
-        }
-        dev_->setScissor({});
-        dev_->endPass();
-        return ok;
+    /// Copies cells to their tiles of the atlas, or of that of still casters: from the scratch target, or (merge) that over the still depth.
+    bool tiles(bool still, std::span<const Cell> cells, bool merge) {
+        places_.clear();
+        for (const auto& c : cells) places_.push_back({c.slot, c.x, c.y});
+        return card_.tiles(*dev_, places_, still, merge);
     }
     bool pack() {
         const View& v = views_[size_t(shown_)]; const auto& p = v.feedback.projection();
         const uint64_t fence = dev_->gpuSubmissionFence();
-        const SunVsmDepthBinding binding{atlas_, tableGpu_, layout_, v.feedback.frame(), fence, flip_};
+        const SunVsmDepthBinding binding{card_.atlas(), card_.table(), layout_, v.feedback.frame(), fence, flip_};
         SunVirtualShadowsUniforms u;
         if (!sunVsmPackSampling(binding, p, fence, 1, 1, dev_->info().clipDepthZeroToOne, config_.normalBias, u.pages)) return false;
         const auto turn = [&](float4& a, float w) { const float3 s = toScene({a.x, a.y, a.z}); a = {s.x, s.y, s.z, w}; };
@@ -585,10 +510,7 @@ private:
     SunVsmAtlasLayout layout_;
     sun_virtual_shadows::Cache cache_;
     gfx::VirtualTexturePageTable table_;
-    gfx::TextureHandle atlas_, still_, scratch_, tableGpu_;
-    Pass copy_, merge_;
-    std::array<gfx::BufferHandle, 2> corners_;
-    gfx::BufferHandle order_;
+    ShadowTilesCard card_;
     std::array<View, sun_virtual_shadows::kViews> views_;
     std::vector<Slot> slots_;
     std::vector<SunVirtualShadowMover> changes_;
@@ -598,10 +520,10 @@ private:
     std::vector<sun_virtual_shadows::Cache::Job> jobs_;
     std::vector<Cell> cells_, tiles_;
     std::vector<Block> blocks_;
-    std::vector<Corner> corner_;
+    std::vector<gfx::Rect> rects_;
+    std::vector<ShadowTilesCard::Cell> places_;
     SunVirtualShadowsUniforms uniforms_;
     SunVirtualShadowsStats stats_;
-    std::array<bool, 2> cleared_{};
     uint64_t serial_ = 0, epoch_ = 0, world_ = 0;
     int shown_ = 0;
     float coarser_ = 0;

@@ -31,6 +31,9 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | What is chosen for a frame: the quality of a slow device, the lens of close views, squares of the screen for MACRO, lamps and their cells, rooms with mirrors | `quality_steps.fdg`, `lens_focus.fdg`, `screen_tiles.fdg`, `lamp_cells.fdg`, `mirror_rooms.fdg` | the code in `QualityGovernor.cpp`, `MacroFocus.h`, `MacroScreenTiles.h`, `MacroAdaptiveReplay.h`, `MacroReplayFairness.h`, `MacroScreenResolve.h`, `LumaWeaveLights.h`, `LumaWeaveClusters.h`, `ReflectionProbes.h` |
 | Movements of a camera: behind a character, on a boom, on rails, around a planet, shaking, by mouse, for two eyes | `camera_ground.fdg`, `camera_boom.fdg`, `camera_rail.fdg`, `camera_planet.fdg`, `camera_lens.fdg`, `camera_rig.fdg` | the code in `Camera*.h` of `engine/render` and in `Camera.h`, `ThirdPersonCamera.h` of `engine/gameplay` |
 | Shadow maps in pages, for the sun and for lamps: which pages a picture reads, which are drawn again, the filter | `shadow_pages.fdg`, `shadow_wishes.fdg`, `sun_shadow.fdg`, `lamp_shadow.fdg` | the code in `SunShadow*.h`, `SunVirtualShadows.h`, `VirtualShadow*.h` |
+| Pages of shadows on the graphics card: the atlas, its table, the passes that draw pages | `shadow_atlas.fdg` | the code in `VirtualShadowDepthAtlas.h` |
+| The draw that asks which pages the picture needs | `shadow_seek.fdg` | the code in `SunShadowReceiverFeedback.h`, `VirtualShadowLocalFeedback.h` |
+| Pages of the sun for scenes with their own shaders: regions, copies, the atlas of what stays | `shadow_tiles.fdg` | the code in `SunVirtualShadows.h` |
 | What throws shadows: the casters of a frame and what changed among them, the leaves of STRATA models that a page draws | `shadow_casters.fdg`, `shadow_leaves.fdg` | the code in `SunShadowCasterPages.h`, `SunShadowStrataLeaves.h`, `VirtualShadowLocalCasterPages.h`, `VirtualShadowLocalRaster.h` |
 | PRISMA, the effects over a finished picture: the list of effects and ready looks, settings of a game and a map, what effects cost, zones around the camera, the order of passes and shared pictures | `post_effects.fdg`, `post_styles.fdg`, `post_settings.fdg`, `post_cost.fdg`, `post_volumes.fdg`, `frame_plan.fdg` | the code of `PrismaData.cpp`, `PrismaVolumeData.cpp`, `PrismaVolumes.h`, `PrismaRenderGraph.h`, `PrismaStylePresets.h` |
 | PRISMA, the numbers of a frame: scale of the scene by the time of the GPU, water on the lens and over the camera, shafts of the sun, everything the last pass gives its shader, the chain of passes from the glow to the shafts, measuring the light, and the numbers of shaded corners, reflections, movement, shutter, focus, frames brought together, SMAA and FSR; the size of the scene, the memory a view may have, the shifts of its frames | `post_frame.fdg`, `post_chain.fdg`, `post_passes.fdg`, `post_view.fdg` | the same code of `Prisma.cpp`, `PrismaAdaptiveResolution.h`, `PrismaLensWater.h` |
@@ -726,6 +729,15 @@ with the list of a backend a call costs less (gfx.md).
 `lamp_draw.fdg` gives a device the same 284000 calls as the C++ did, in 480 games with all qualities, also when things fail and when the device never rests
 (tests/fledge/lamp_draw.cpp). `LightSystem` keeps the lists of lamps and lets go of textures. The map of 200 lamps takes 45 microseconds (48 before), their
 glows 9.4 (10.1), the block for a shader 0.80 (0.69): that last one is slower, for the work on speed (Clang, Linux container).
+
+## Pages of shadows on the graphics card
+
+`shadow_atlas.fdg`, `shadow_seek.fdg` and `shadow_tiles.fdg` give a device the same calls as the C++ did: 636000 in 200 games with atlases for the sun and for
+lamps (tests/fledge/shadow_atlas.cpp), 745000 with whole frames of `SunVirtualShadows` and both feedbacks (tests/fledge/shadow_tiles.cpp), also when things
+fail and when the one who draws a page gives up. What a page is, which are wanted and when a page may be read stays with its owners in C++ templates.
+
+**Slower, for the work on speed before 6.0.0** (Clang, Linux container): 256 pages drawn in a frame 841 / 760 microseconds, a frame of `SunVirtualShadows` that
+draws 36 pages 26 / 23.
 
 ## Groups of triangles and boxes
 
