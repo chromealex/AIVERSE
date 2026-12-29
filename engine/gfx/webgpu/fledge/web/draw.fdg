@@ -1,0 +1,677 @@
+// Passes and draws.
+use c
+use js
+use web/pack
+use web/programs
+use web/samplers
+use web/state as s
+use web/textures
+use web/timing
+use web/window
+use webgpu as gpu
+
+// ---- passes
+
+fn _reset(d: s.Device) {
+	let p = d.pass
+	while len(p.colors)>0 { pop(p.colors) }
+	p.depth = s.NO_FORMAT
+	p.samples = 1
+	p.hdr = false
+	p.skipped = false
+	p.w = 0
+	p.h = 0
+	let k = d.known
+	k.pipeline = 0
+	k.groups = false
+	k.bound[0] = -1
+	k.bound[1] = -1
+	k.offsets_sent = false
+	k.vertices = 0
+	k.indices = 0
+}
+
+fn _open(d: s.Device, t: timing.Times, i: int, name: int) {
+	let p = d.passes
+	if d.stats { t.name = name }
+	p.stamped[i] = timing.mark(d, t, p.how[i])
+	d.pass.gpu = gpu.command_encoder_begin_render_pass(d.encoder, p.how[i])
+	d.pass.open = true
+	s.count(d, s.COUNT_PASSES, 1)
+	s.count(d, s.COUNT_PIXELS, long(d.pass.w)*d.pass.h)
+}
+
+// The place of the description that `count` cells of the row and `more` make; -1-place if it is yet to be written there.
+fn _known(d: s.Device, row: ptr, count: int, more: long) -> int {
+	let p = d.passes
+	var a = s.mix(count, more, s.FIRST)
+	var b = s.mix(count, more, s.SECOND)
+	for i in 0..count {
+		let v = s.at(row, i)
+		a = s.mix(a, v, s.FIRST)
+		b = s.mix(b, v, s.SECOND)
+	}
+	a = a==0 ? 1 : a
+	if p.count>=s.PASSES/2 { s.forget_passes(d) }
+	var i = int(a>>8&(s.PASSES-1))
+	while p.a[i]!=0&&(p.a[i]!=a||p.b[i]!=b) { i = (i+1)&(s.PASSES-1) }
+	// stamps of an earlier pass that this one would write again
+	if p.a[i]!=0&&!p.stamped[i] { return i }
+	if p.a[i]!=0 { s.drop_pass(p, i) } else { p.count += 1 }
+	p.a[i] = a
+	p.b[i] = b
+	return -1-i
+}
+
+fn _keep(d: s.Device, i: int, how: ptr) -> int {
+	let all = js.get(how, "colorAttachments")
+	d.passes.how[i] = how
+	d.passes.first[i] = js.length(all)>0 ? js.at(all, 0) : c.null()
+	js.release(all)
+	return i
+}
+
+fn _load(clear: bool) -> str { return clear ? "clear" : "load" }
+
+fn _color_part(clear: bool, store, color: str) -> str {
+	let load = _load(clear)
+	return $"{{'loadOp':'{load}','storeOp':'{store}','clearValue':{color}}}"
+}
+
+fn _depth_part(clear: bool, store: str, depth: f64) -> str {
+	let load = _load(clear)
+	let value = s.number(depth)
+	return $",'depthStencilAttachment':{{'depthLoadOp':'{load}','depthStoreOp':'{store}','depthClearValue':{value}}}"
+}
+
+// Row: from place `i` four floats.
+fn _color(row: ptr, i: int) -> str {
+	return $"[{s.number(s.float_at(row, i))},{s.number(s.float_at(row, i+1))},{s.number(s.float_at(row, i+2))},{s.number(s.float_at(row, i+3))}]"
+}
+
+fn attach_color(how, view: ptr, i: int) {
+	let all = js.get(how, "colorAttachments")
+	let x = js.at(all, i)
+	js.set(x, "view", view)
+	js.release(x)
+	js.release(all)
+}
+
+fn _depth_view(how, view: ptr) {
+	let x = js.get(how, "depthStencilAttachment")
+	js.set(x, "view", view)
+	js.release(x)
+}
+
+struct Ends {
+	color: ptr
+	depth: ptr
+}
+
+fn _screen(d: s.Device) -> Ends {
+	let none = Ends { color: c.null(), depth: c.null() }
+	if !d.window.blit&&!window.acquire(d) { return none }
+	push(d.pass.colors, d.window.blit ? s.RGBA8 : d.window.format)
+	d.pass.depth = s.SCREEN_DEPTH
+	d.pass.w = d.window.w
+	d.pass.h = d.window.h
+	return Ends { color: d.window.blit ? d.window.back_view : d.window.view, depth: d.window.depth_view }
+}
+
+fn _targets(d: s.Device, color, depth: int) -> Ends {
+	let p = d.pass
+	let ends = Ends { color: c.null(), depth: c.null() }
+	let a = s.texture(d, color)
+	let b = s.texture(d, depth)
+	if a>=0&&!s.is_depth(d.textures[a].format) {
+		let t = d.textures[a]
+		ends.color = t.view
+		push(p.colors, t.format)
+		p.w = t.w
+		p.h = t.h
+		p.hdr = t.format==s.RGBA16F
+	}
+	if b>=0&&s.is_depth(d.textures[b].format) {
+		let t = d.textures[b]
+		if a>=0&&(d.textures[a].w!=t.w||d.textures[a].h!=t.h) { return ends }
+		ends.depth = t.view
+		p.depth = t.format
+		if p.w==0 {
+			p.w = t.w
+			p.h = t.h
+		}
+	}
+	return ends
+}
+
+// Row: colour and depth target, clears colour, clears depth, the colour, the depth. No target: the screen.
+fn begin(d: s.Device, t: timing.Times, row: ptr) {
+	if c.is_null(d.encoder)||d.pass.open { return }
+	_reset(d)
+	let screen = s.at(row, 0)==0&&s.at(row, 1)==0
+	let ends = screen ? _screen(d) : _targets(d, s.int_at(row, 0), s.int_at(row, 1))
+	let color = !c.is_null(ends.color)
+	let depth = !c.is_null(ends.depth)
+	if !color&&!depth {
+		d.pass.skipped = true
+		return
+	}
+	let clears = s.flag_at(row, 3)
+	// The depth of the screen is never read or copied: it is written back to memory only once a pass has loaded it, which saves a GPU
+	// with tiles a write of the size of the screen for each pass. From the first such pass on it is always kept; that one frame may
+	// see a cleared depth.
+	if screen&&!clears&&!d.window.stores_depth {
+		d.window.stores_depth = true
+		d.host.say("[gfx] WebGPU: a screen pass loads depth; screen depth is stored from now on")
+	}
+	let stores = !screen||d.window.stores_depth
+	// a target that did not fit leaves its half out
+	var i = _known(d, row, 9, 1|(stores ? 2 : 0)|(color ? 4 : 0)|(depth ? 8 : 0))
+	if i<0 {
+		let first = color ? _color_part(s.flag_at(row, 2), "store", _color(row, 4)) : ""
+		let second = depth ? _depth_part(clears, stores ? "store" : "discard", s.float_at(row, 8)) : ""
+		let how = s.made($"{{'colorAttachments':[{first}]{second}}}")
+		if color { attach_color(how, ends.color, 0) }
+		if depth { _depth_view(how, ends.depth) }
+		i = _keep(d, -1-i, how)
+	} else if screen { js.set(d.passes.first[i], "view", ends.color) }
+	_open(d, t, i, screen ? timing.SCREEN : color ? timing.TARGET : timing.DEPTH)
+	s.count(d, s.COUNT_SCREEN, screen ? 1 : 0)
+	s.count(d, s.COUNT_COLOR_LOADS, color&&!s.flag_at(row, 2) ? 1 : 0)
+	s.count(d, s.COUNT_DEPTH_LOADS, depth&&!clears ? 1 : 0)
+	s.count(d, s.COUNT_SCREEN_DEPTH_LOADS, screen&&!clears ? 1 : 0)
+	s.count(d, s.COUNT_DEPTH_STORES, depth&&stores ? 1 : 0)
+}
+
+// One level and layer, or for a 3D texture all planes of a level. The caller lets it go.
+fn _part(t: s.Texture, level, layer: int) -> ptr {
+	let how = s.made($"{{'dimension':'{t.volume ? "3d" : "2d"}','baseMipLevel':{level},'mipLevelCount':1,'baseArrayLayer':{t.volume ? 0 : layer},'arrayLayerCount':1}}")
+	let v = gpu.texture_create_view_all(t.gpu, how)
+	js.release(how)
+	return v
+}
+
+fn _same_size(d: s.Device, t: s.Texture, level: int) -> bool {
+	let p = d.pass
+	let w = max(1, t.w>>level)
+	let h = max(1, t.h>>level)
+	if p.w==0 {
+		p.w = w
+		p.h = h
+		p.samples = t.samples
+	}
+	return p.w==w&&p.h==h&&p.samples==t.samples
+}
+
+const HEAD = 2 // colours, clear depth; then for each colour and the depth:
+const CELLS = 11 // texture, level, layer, clears, four floats, texture to resolve into, its level and layer
+
+// Whether attachment `i` of the row (COLORS: depth) can be drawn into.
+fn _fits(d: s.Device, row: ptr, i: int) -> bool {
+	let at = HEAD+i*CELLS
+	let k = s.texture(d, s.int_at(row, at))
+	if k<0 { return false }
+	let t = d.textures[k]
+	let level = s.int_at(row, at+1)
+	let layer = s.int_at(row, at+2)
+	if s.is_depth(t.format)!=(i==s.COLORS)||level<0||level>=t.mips { return false }
+	return !(t.volume&&layer>=max(1, t.depth>>level))&&_same_size(d, t, level)
+}
+
+fn _resolves(d: s.Device, row: ptr, at: int) -> int { return s.texture(d, s.int_at(row, at+8)) }
+
+fn _attachment(d: s.Device, row: ptr, i: int) -> str {
+	let at = HEAD+i*CELLS
+	let t = d.textures[s.texture(d, s.int_at(row, at))]
+	let plane = t.volume ? ",'depthSlice':"+str(s.at(row, at+2)) : ""
+	let store = _resolves(d, row, at)>=0 ? "discard" : "store"
+	return _color_part(s.flag_at(row, at+3), store, _color(row, at+4)+plane)
+}
+
+fn _attach(d: s.Device, how, row: ptr, i: int) {
+	let at = HEAD+i*CELLS
+	let all = js.get(how, "colorAttachments")
+	let x = js.at(all, i)
+	s.give(x, "view", _part(d.textures[s.texture(d, s.int_at(row, at))], s.int_at(row, at+1), s.int_at(row, at+2)))
+	let r = _resolves(d, row, at)
+	if r>=0 { s.give(x, "resolveTarget", _part(d.textures[r], s.int_at(row, at+9), s.int_at(row, at+10))) }
+	js.release(x)
+	js.release(all)
+}
+
+fn _targets_part(d: s.Device, row: ptr, count: int, depth: bool) -> ptr {
+	let at = HEAD+s.COLORS*CELLS
+	let colors = join(map(range(0, count), i => _attachment(d, row, i)), ",")
+	let second = depth ? _depth_part(s.flag_at(row, at+3), "store", s.float_at(row, 1)) : ""
+	let how = s.made($"{{'colorAttachments':[{colors}]{second}}}")
+	for i in 0..count { _attach(d, how, row, i) }
+	if depth {
+		let view = _part(d.textures[s.texture(d, s.int_at(row, at))], s.int_at(row, at+1), s.int_at(row, at+2))
+		_depth_view(how, view)
+		js.release(view)
+	}
+	return how
+}
+
+fn begin_targets(d: s.Device, t: timing.Times, row: ptr) -> bool {
+	if c.is_null(d.encoder)||d.pass.open { return s.no(d, ": invalid or nested render-target pass") }
+	_reset(d)
+	let count = s.int_at(row, 0)
+	d.pass.hdr = count>0
+	for i in 0..count {
+		if !_fits(d, row, i) { return s.no(d, ": bad colour attachment") }
+		let format = d.textures[s.texture(d, s.int_at(row, HEAD+i*CELLS))].format
+		push(d.pass.colors, format)
+		d.pass.hdr = d.pass.hdr&&format==s.RGBA16F
+	}
+	let at = HEAD+s.COLORS*CELLS
+	let depth = s.at(row, at)!=0
+	if depth&&!_fits(d, row, s.COLORS) { return s.no(d, ": bad depth attachment") }
+	if depth { d.pass.depth = d.textures[s.texture(d, s.int_at(row, at))].format }
+	var place = _known(d, row, depth ? at+4 : HEAD+count*CELLS, 0)
+	if place<0 { place = _keep(d, -1-place, _targets_part(d, row, count, depth)) }
+	_open(d, t, place, count>0 ? timing.TARGET : timing.DEPTH)
+	if d.stats {
+		for i in 0..count { s.count(d, s.COUNT_COLOR_LOADS, s.flag_at(row, HEAD+i*CELLS+3) ? 0 : 1) }
+		s.count(d, s.COUNT_DEPTH_LOADS, depth&&!s.flag_at(row, at+3) ? 1 : 0)
+		s.count(d, s.COUNT_DEPTH_STORES, depth ? 1 : 0)
+	}
+	return true
+}
+
+fn end(d: s.Device) {
+	d.pass.skipped = false
+	if !d.pass.open { return }
+	gpu.render_pass_encoder_end(d.pass.gpu)
+	js.release(d.pass.gpu)
+	d.pass.open = false
+}
+
+// ---- the window of a pass, with rows from the top; in memory they lie from the bottom, as in OpenGL
+
+fn _viewport(d: s.Device, at, size: long) {
+	let w = s.low(size)
+	let h = s.high(size)
+	if !d.pass.open||w<=0||h<=0 { return }
+	gpu.render_pass_encoder_set_viewport(d.pass.gpu, f64(s.low(at)), f64(d.pass.h-(s.high(at)+h)), f64(w), f64(h), 0.0, 1.0)
+}
+
+fn _within(v, from, to: int) -> int { return min(to, max(from, v)) }
+
+fn _scissor(d: s.Device, at, size: long) {
+	if !d.pass.open { return }
+	let across = max(1, d.pass.w)
+	let down = max(1, d.pass.h)
+	if s.low(size)<=0||s.high(size)<=0 {
+		gpu.render_pass_encoder_set_scissor_rect(d.pass.gpu, 0, 0, across, down)
+		return
+	}
+	let bottom = down-(s.high(at)+s.high(size))
+	let x = _within(s.low(at), 0, across)
+	let y = _within(bottom, 0, down)
+	gpu.render_pass_encoder_set_scissor_rect(d.pass.gpu, x, y, _within(s.low(at)+s.low(size), x, across)-x, _within(bottom+s.high(size), y, down)-y)
+}
+
+// ---- uniforms
+
+// The chunk of the frame that has room for `size` bytes.
+fn chunk_for(d: s.Device, size: long) -> int {
+	while d.chunk<len(d.chunks)&&d.chunks[d.chunk].used+size>s.CHUNK { d.chunk += 1 }
+	if d.chunk==len(d.chunks) {
+		let room = s.CHUNK+s.UNIFORM_RANGE
+		// Storage: the push block of a kernel.
+		let b = s.make_buffer(d, room, s.BUFFER_UNIFORM|s.BUFFER_STORAGE|s.BUFFER_COPY_DST, c.null())
+		push(d.chunks, s.Chunk { gpu: b, serial: s.serial(d), bytes: c.alloc(room), used: 0 })
+	}
+	return d.chunk
+}
+
+// Puts bytes into the chunk of `chunk_for`; gives the place where they begin.
+fn store(x: s.Chunk, data: ptr, size: long) -> long {
+	let start = x.used
+	c.copy_mem(c.offset(x.bytes, start), data, size)
+	x.used = (start+size+255)&-256
+	return start
+}
+
+fn _uniforms(d: s.Device, slot: int, data: ptr, size: long) {
+	if slot<0||slot>=s.UNIFORM_SLOTS||c.is_null(data)||size<=0 { return }
+	let bytes = min(size, s.UNIFORM_RANGE)
+	let k = chunk_for(d, bytes)
+	if d.uniform_chunks[slot]!=k {
+		d.uniform_chunks[slot] = k
+		d.known.groups = false
+	}
+	d.uniform_starts[slot] = store(d.chunks[k], data, bytes)
+}
+
+// ---- bind groups
+
+// A texture for a binding that has none, or one that does not suit it. OpenGL reads (0, 0, 0, 1) there, and 1 as depth.
+fn dummy(d: s.Device, b: pack.Binding) -> int {
+	let kind = b.kind==pack.DEPTH_TEXTURE ? 1 : b.sample==pack.SINT ? 2 : b.sample==pack.UINT ? 3 : 0
+	let key = kind*8+b.dim+(b.multisampled ? 64 : 0)
+	let have = get(d.dummies, key, -1)
+	if have>=0 { return have }
+	let layers = b.dim==pack.CUBE||b.dim==pack.CUBE_ARRAY ? 6 : 1
+	let format = kind==1 ? "depth32float" : kind==2 ? "rgba8sint" : kind==3 ? "rgba8uint" : "rgba8unorm"
+	let usage = s.TEXTURE_BINDING|(b.multisampled ? s.RENDER_ATTACHMENT : s.COPY_DST)
+	let how = s.made($"{{'label':'nemi dummy texture','size':[1,1,{layers}],'dimension':'{b.dim==pack.VOLUME ? "3d" : "2d"}','format':'{format}','sampleCount':{b.multisampled ? 4 : 1},'usage':{usage}}}")
+	let t = gpu.device_create_texture(d.gpu, how)
+	if !b.multisampled {
+		let texel = c.alloc(8)
+		c.set_u64_at(texel, 0, kind==1 ? 0x3F800000 : kind==0 ? 0xFF000000 : 0x01000000)
+		for layer in 0..layers { textures.put_texel(d, t, layer, texel) }
+		c.free(texel)
+	}
+	let shape = s.made($"{{'dimension':'{programs.view_dimension(b.dim)}'}}")
+	push(d.spare, s.SamplerObject { gpu: gpu.texture_create_view_all(t, shape), serial: s.serial(d), compare: false })
+	for x in [shape, t, how] { js.release(x) }
+	d.dummies[key] = len(d.spare)-1
+	return len(d.spare)-1
+}
+
+// What `view_of` gives: a place in one of three lists, times 4, and which one.
+const WHOLE = 0 // d.textures
+const OWN = 1 // d.views
+const SPARE = 2 // d.spare
+
+fn view_of(d: s.Device, texture, view: int, b: pack.Binding) -> int {
+	if texture<0||b.kind==pack.DEPTH_TEXTURE&&!s.is_depth(d.textures[texture].format) { return dummy(d, b)*4+SPARE }
+	if view>=0 {
+		let dimension = d.views[view].dimension
+		let same = b.dim==(dimension==s.D2_ARRAY ? pack.FLAT_ARRAY : dimension==s.D3 ? pack.VOLUME : pack.FLAT)
+		return same ? view*4+OWN : dummy(d, b)*4+SPARE
+	}
+	let t = d.textures[texture]
+	let same = b.dim==(t.array ? pack.FLAT_ARRAY : t.volume ? pack.VOLUME : pack.FLAT)
+	return same ? texture*4+WHOLE : dummy(d, b)*4+SPARE
+}
+
+fn handle(d: s.Device, view: int) -> ptr {
+	let i = view>>2
+	return (view&3)==WHOLE ? d.textures[i].view : (view&3)==OWN ? d.views[i].gpu : d.spare[i].gpu
+}
+
+fn view_serial(d: s.Device, view: int) -> long {
+	let i = view>>2
+	return (view&3)==WHOLE ? d.textures[i].serial : (view&3)==OWN ? d.views[i].serial : d.spare[i].serial
+}
+
+fn _view(d: s.Device, b: pack.Binding) -> int {
+	let slot = b.binding-s.FIRST_TEXTURE
+	let given = slot>=0&&slot<s.TEXTURE_SLOTS
+	let own = given&&d.bound_views[slot]!=0 ? s.find(d.view_ids, d.bound_views[slot]) : -1
+	return view_of(d, given ? s.texture(d, d.bound[slot]) : -1, own, b)
+}
+
+// Its place in d.made.
+fn _sampler(d: s.Device, v: s.Variant, b: pack.Binding) -> int {
+	let slot = b.binding-s.FIRST_TEXTURE
+	let compare = b.kind==pack.COMPARISON
+	let i = slot>=0&&slot<s.TEXTURE_SLOTS ? s.texture(d, d.bound[slot]) : -1
+	if i<0 { return samplers.common(d, samplers.PLAIN|(compare ? samplers.COMPARE : 0)) }
+	let plain = (v.unfilterable>>slot&1)!=0
+	let own = d.bound_samplers[slot]==0||plain ? -1 : s.find(d.sampler_ids, d.bound_samplers[slot])
+	if own>=0&&d.made[d.samplers[own]].compare==compare { return d.samplers[own] }
+	return samplers.common(d, samplers.of_texture(d.textures[i], compare, plain))
+}
+
+fn _chunk_of(d: s.Device, slot: int) -> s.Chunk {
+	let k = slot<s.UNIFORM_SLOTS ? d.uniform_chunks[slot] : -1
+	return d.chunks[max(0, k)]
+}
+
+fn _serial(d: s.Device, v: s.Variant, b: pack.Binding) -> long {
+	if b.kind==pack.UNIFORM { return _chunk_of(d, b.binding).serial }
+	if pack.is_sampler(b) { return d.made[_sampler(d, v, b)].serial }
+	return view_serial(d, _view(d, b))
+}
+
+fn _entry(d: s.Device, v: s.Variant, b: pack.Binding) -> ptr {
+	if b.kind==pack.UNIFORM { return buffer_entry(b.binding, _chunk_of(d, b.binding).gpu, 0, s.UNIFORM_RANGE) }
+	return gpu.bind_group_entry(b.binding, pack.is_sampler(b) ? d.made[_sampler(d, v, b)].gpu : handle(d, _view(d, b)))
+}
+
+fn buffer_entry(binding: int, buffer: ptr, start, size: long) -> ptr {
+	let part = gpu.buffer_binding(buffer)
+	js.set_num(part, "offset", f64(start))
+	js.set_num(part, "size", f64(size))
+	let e = gpu.bind_group_entry(binding, part)
+	js.release(part)
+	return e
+}
+
+// The place of the bind group with this key, or an empty one.
+fn find_group(t: s.Table, a, b: long) -> int {
+	var i = int(a>>8&(s.GROUPS-1))
+	while t.a[i]!=0&&(t.a[i]!=a||t.b[i]!=b) { i = (i+1)&(s.GROUPS-1) }
+	return i
+}
+
+// The bind group `group` for what is bound now: the same objects give the same group.
+fn _group(d: s.Device, v: s.Variant, group: int) -> int {
+	let all = d.programs[v.program].bindings
+	var a = s.mix(v.serial, group+1, s.FIRST)
+	var b = s.mix(v.serial, group+3, s.SECOND)
+	for x in all {
+		if x.group==group {
+			let id = _serial(d, v, x)
+			a = s.mix(a, id, s.FIRST)
+			b = s.mix(b, id, s.SECOND)
+		}
+	}
+	a = a==0 ? 1 : a
+	let i = find_group(d.table, a, b)
+	if d.table.a[i]!=0 { return i }
+	if d.table.count>=s.MOST_GROUPS {
+		s.forget_groups(d)
+		return _group(d, v, group)
+	}
+	let entries = map(filter(all, x => x.group==group), x => _entry(d, v, x))
+	keep_group(d, i, a, b, textures.bind_group(d, group==0 ? v.layout0 : v.layout1, s.list(entries)))
+	return i
+}
+
+// Puts a new one into the empty place that `find_group` gave.
+fn keep_group(d: s.Device, i: int, a, b: long, group: ptr) {
+	d.table.groups[i] = group
+	d.table.a[i] = a
+	d.table.b[i] = b
+	d.table.count += 1
+	s.count(d, s.COUNT_NEW_GROUPS, 1)
+}
+
+// ---- draws
+
+// The pipeline for the pass and the textures.
+fn _pipeline(d: s.Device, p: s.Pipeline) -> bool {
+	let k = d.known
+	if p.samples!=d.pass.samples { return s.no(d, ": pipeline sample count differs from the pass") }
+	if k.pipeline==d.pipeline&&programs.fits(d, p.variants[k.variant]) { return true }
+	let i = programs.variant(d, p)
+	if i<0 { return false }
+	if k.pipeline==d.pipeline&&k.variant==i { return true }
+	gpu.render_pass_encoder_set_pipeline(d.pass.gpu, p.variants[i].pipeline)
+	k.pipeline = d.pipeline
+	k.variant = i
+	k.groups = false
+	s.count(d, s.COUNT_PIPELINES, 1)
+	return true
+}
+
+fn _mark_textures(d: s.Device, p: s.Program) {
+	for b in p.bindings {
+		let slot = b.binding-s.FIRST_TEXTURE
+		let i = pack.is_texture(b)&&slot>=0&&slot<s.TEXTURE_SLOTS ? s.texture(d, d.bound[slot]) : -1
+		if i>=0 { d.textures[i].drawn = d.stretch }
+	}
+}
+
+fn _groups(d: s.Device, p: s.Pipeline) {
+	let k = d.known
+	let v = p.variants[k.variant]
+	let program = d.programs[v.program]
+	if len(d.chunks)==0 { chunk_for(d, 0) }
+	var first = k.bound[0]
+	if !k.groups {
+		first = _group(d, v, 0)
+		let second = _group(d, v, 1)
+		if d.table.a[first]==0 { first = _group(d, v, 0) } // the table was full
+		if second!=k.bound[1] {
+			gpu.render_pass_encoder_set_bind_group(d.pass.gpu, 1, d.table.groups[second])
+			k.bound[1] = second
+		}
+		_mark_textures(d, program)
+		k.groups = true
+	}
+	let count = len(program.uniforms)
+	var same = first==k.bound[0]&&k.offsets_sent
+	for i in 0..count {
+		let slot = program.uniforms[i]
+		let start = slot<s.UNIFORM_SLOTS&&d.uniform_chunks[slot]>=0 ? d.uniform_starts[slot] : 0
+		if k.offsets[i]!=start {
+			k.offsets[i] = start
+			same = false
+		}
+	}
+	if same { return }
+	gpu.render_pass_encoder_set_bind_group_dynamic_offsets_data(d.pass.gpu, 0, d.table.groups[first], k.offsets, 0, count)
+	k.bound[0] = first
+	k.offsets_sent = true
+	s.count(d, s.COUNT_GROUPS, 1)
+}
+
+fn _vertex_buffer(d: s.Device) -> bool {
+	let i = s.find(d.buffer_ids, d.vertices)
+	if i<0 { return false }
+	let b = d.buffers[i]
+	let k = d.known
+	b.drawn = d.stretch
+	if k.vertices!=b.serial||k.vertex_at!=d.vertex_at {
+		if d.vertex_at==0 {
+			gpu.render_pass_encoder_set_vertex_buffer(d.pass.gpu, 0, b.gpu)
+		} else {
+			gpu.render_pass_encoder_set_vertex_buffer_all(d.pass.gpu, 0, b.gpu, d.vertex_at, b.size-d.vertex_at)
+		}
+		k.vertices = b.serial
+		k.vertex_at = d.vertex_at
+		s.count(d, s.COUNT_VERTEX_BUFFERS, 1)
+	}
+	return true
+}
+
+const WIDE = 2 // IndexType::UInt32
+
+fn _index_buffer(d: s.Device, p: s.Pipeline) -> bool {
+	let i = s.find(d.buffer_ids, d.indices)
+	if i<0||p.index==0 { return false }
+	let b = d.buffers[i]
+	let k = d.known
+	b.drawn = d.stretch
+	if k.indices!=b.serial||k.index_at!=d.index_at||k.index!=p.index {
+		let kind = p.index==WIDE ? "uint32" : "uint16"
+		if d.index_at==0 {
+			gpu.render_pass_encoder_set_index_buffer(d.pass.gpu, b.gpu, kind)
+		} else {
+			gpu.render_pass_encoder_set_index_buffer_all(d.pass.gpu, b.gpu, kind, d.index_at, b.size-d.index_at)
+		}
+		k.indices = b.serial
+		k.index_at = d.index_at
+		k.index = p.index
+		s.count(d, s.COUNT_INDEX_BUFFERS, 1)
+	}
+	return true
+}
+
+fn _active(d: s.Device) -> s.Pipeline { return d.pipelines[(d.pipeline&1048575)-1] }
+
+fn _ready(d: s.Device, indexed: bool) -> bool {
+	if !d.pass.open||d.pipeline==0 { return false }
+	let p = _active(d)
+	if (!d.known.groups||d.known.pipeline!=d.pipeline)&&!_pipeline(d, p) { return false }
+	if p.attributes>0&&!_vertex_buffer(d)||indexed&&!_index_buffer(d, p) { return false }
+	_groups(d, p)
+	s.count(d, s.COUNT_DRAWS, 1)
+	return true
+}
+
+fn _draw(d: s.Device, count, first: int) {
+	if count==0||!_ready(d, false) { return }
+	if first==0 {
+		gpu.render_pass_encoder_draw(d.pass.gpu, count)
+	} else {
+		gpu.render_pass_encoder_draw_all(d.pass.gpu, count, 1, first, 0)
+	}
+}
+
+fn _draw_indexed(d: s.Device, count, first, base, instances: int) -> bool {
+	if count==0||instances==0||!_ready(d, true) { return false }
+	if first==0&&base==0&&instances==1 {
+		gpu.render_pass_encoder_draw_indexed(d.pass.gpu, count)
+	} else {
+		gpu.render_pass_encoder_draw_indexed_all(d.pass.gpu, count, instances, first, base, 0)
+	}
+	return true
+}
+
+// Refuses a draw that would be left out in silence. The base vertex is added to the index, as the engine means it.
+fn draw_checked(d: s.Device, count, first: long, base, instances: int) -> bool {
+	if !d.pass.open||d.pipeline==0 { return false }
+	let i = s.find(d.buffer_ids, d.indices)
+	let kind = _active(d).index
+	if i<0||kind==0||(first+count)*(kind==WIDE ? 4 : 2)>d.buffers[i].size-d.index_at { return false }
+	return _draw_indexed(d, int(count<<32>>32), int(first<<32>>32), base, instances)
+}
+
+const INDIRECT_BYTES = 20 // DrawIndexedIndirectCommand
+
+// One draw whose numbers a kernel has written.
+fn draw_indirect(d: s.Device, id: int, start: long) -> bool {
+	let i = s.find(d.buffer_ids, id)
+	if d.lost||!d.indirect||i<0||start<0||(start&3)!=0||d.buffers[i].kind<s.STORAGE||start+INDIRECT_BYTES>d.buffers[i].size { return false }
+	if !_ready(d, true) { return false }
+	gpu.render_pass_encoder_draw_indexed_indirect(d.pass.gpu, d.buffers[i].gpu, start)
+	return true
+}
+
+// ---- the list of commands from C++: 3 values of 8 bytes each, the first is command | x<<32
+
+const PIPELINE = 0 // id
+const TEXTURE = 1 // slot, id
+const UNIFORMS = 2 // slot, data, bytes
+const VERTICES = 3 // buffer, start
+const INDICES = 4
+const DRAW = 5 // count, first
+const DRAW_INDEXED = 6 // count, first | instances<<32, base vertex
+const VIEWPORT = 8 // 0, x | y<<32, w | h<<32
+const SCISSOR = 9
+
+fn play(d: s.Device, list: ptr, count: int) {
+	for i in 0..count {
+		let head = s.at(list, 3*i)
+		let x = s.high(head)
+		let a = s.at(list, 3*i+1)
+		match int(head&15) {
+			PIPELINE => programs.set_pipeline(d, x)
+			TEXTURE => textures.bind(d, x, int(a))
+			UNIFORMS => _uniforms(d, x, s.ptr_at(list, 3*i+1), s.at(list, 3*i+2))
+			VERTICES => _vertices(d, x, a)
+			INDICES => _indices(d, x, a)
+			DRAW => _draw(d, x, s.low(a))
+			DRAW_INDEXED => _draw_indexed(d, x, s.low(a), s.int_at(list, 3*i+2), s.high(a))
+			VIEWPORT => _viewport(d, a, s.at(list, 3*i+2))
+			_ => _scissor(d, a, s.at(list, 3*i+2))
+		}
+	}
+}
+
+fn _vertices(d: s.Device, id: int, start: long) {
+	d.vertices = id
+	d.vertex_at = start
+}
+
+fn _indices(d: s.Device, id: int, start: long) {
+	d.indices = id
+	d.index_at = start
+}

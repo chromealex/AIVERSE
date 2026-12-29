@@ -1,6 +1,6 @@
 // REEL CameraCapture (docs/video.md, stage V3): live frames from a webcam or phone camera, one API on every
 // platform. Backends, tried in order:
-//   avfoundation  macOS / iOS (AVCaptureSession, NV12)            engine/video/apple/CameraApple.mm
+//   avfoundation  macOS / iOS (AVCaptureSession, NV12)            engine/video/apple/CameraApple.cpp
 //   camera2       Android (NDK ACameraManager + AImageReader)     engine/video/android/CameraAndroid.cpp
 //   v4l2          Linux desktop (/dev/video*, NV12/YUYV/MJPEG)    engine/video/linux/CameraV4l2.cpp
 //   web           browsers (getUserMedia, RGBA)                   engine/video/web/CameraWeb.cpp

@@ -14,7 +14,7 @@
     "engine/gfx/Gfx.h",
     "engine/gfx/VirtualTextureFeedback.h",
     "engine/gfx/VirtualTexturePageTable.h",
-    "engine/gfx/gl/GfxGL.cpp",
+    "engine/gfx/gl/fledge/OpenGLDevice.cpp",
     "engine/render/Renderer3D.cpp",
     "engine/render/Renderer3DShadows.cpp",
     "engine/render/SunShadowFeedbackShaders.h",

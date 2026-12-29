@@ -99,10 +99,11 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends libegl-dev libgles-dev libgl1-mesa-dri
           CC=gcc NEMI_FLEDGE_OPT=-O0 bash tools/fledge/object.sh nemi_fdg.o
+          CC=gcc NEMI_FLEDGE_OPT=-O0 bash tools/fledge/object.sh nemi_gl_fdg.o gl
           g++ -std=c++20 -O0 -DNDEBUG -ffunction-sections -fdata-sections -fno-fast-math -ffp-contract=off \
             -I. -Ilibraries/include -Ithird_party/imgui tests/render/spatium_gpu_gles.cpp \
-            engine/gfx/gl/GfxGL.cpp engine/core/{Fixed,FixedMath}.cpp engine/spatial/CubeSphere.cpp \
-            engine/fledge/{Convex,Delaunay,Geodesic,SpaceIndex}.cpp engine/{compute/fledge/DeviceDoor,gfx/fledge/GpuShares,spatial/fledge/GpuSort}.cpp nemi_fdg.o \
+            engine/gfx/gl/fledge/OpenGLDevice.cpp engine/core/{Fixed,FixedMath}.cpp engine/spatial/CubeSphere.cpp \
+            engine/fledge/{Convex,Delaunay,Geodesic,SpaceIndex}.cpp engine/{compute/fledge/DeviceDoor,gfx/fledge/GpuShares,spatial/fledge/GpuSort}.cpp nemi_fdg.o nemi_gl_fdg.o \
             -Wl,--gc-sections -lEGL -lGLESv2 -pthread -ldl -lm -o lab-gles
           for scene in polaris resonance umbra; do
             NEMI_SPATIUM_GPU_ONLY="$scene" ./lab-gles | tee "$scene.log"

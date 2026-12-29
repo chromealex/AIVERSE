@@ -37,9 +37,9 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_BENCH_QUICK` | apps/renderbench | `apps/renderbench/Bench.h`, `apps/renderbench/main.cpp` |  |
 | `NEMI_BENCH_STARTUP` | apps/client | `apps/client/GameClient.cpp` |  |
 | `NEMI_BENCH_TIME_OF_DAY` | apps/renderbench | `apps/renderbench/Bench.h` |  |
-| `NEMI_BENCH_UNCAPPED` | engine/platform | `engine/platform/android/PlatformAndroid.cpp`, `engine/platform/macos/PlatformMac.mm` | benchmarks: no vsync cap |
+| `NEMI_BENCH_UNCAPPED` | engine/platform | `engine/platform/android/PlatformAndroid.cpp`, `engine/platform/macos/PlatformMac.cpp`, `engine/system/fledge/android_screen.fdg` | benchmarks: no vsync cap |
 | `NEMI_BIG_CORES` | engine/platform | `engine/system/fledge/android_start.fdg` |  |
-| `NEMI_BLOCKING_SHADERS` | engine/gfx | `engine/gfx/gl/GfxGL.cpp` |  |
+| `NEMI_BLOCKING_SHADERS` | engine/gfx | `engine/gfx/gl/fledge/OpenGLDevice.cpp` |  |
 | `NEMI_BODYCAM` | apps/renderbench | `apps/renderbench/WalkBodyCam.h` |  |
 | `NEMI_BRIDGE_HOME` | tools | `tools/nemibuild/fledge/command.fdg` |  |
 | `NEMI_BRIDGE_ORIGIN_E2E` | apps/client | `apps/client/MarkupDebugHost.h` |  |
@@ -106,13 +106,13 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_GEOMETRY_TERRAIN` | apps/client | `apps/client/GameClient.cpp` |  |
 | `NEMI_GFX` | engine/platform | `engine/platform/GraphicsSettings.h` |  |
 | `NEMI_GL` | engine/platform | `engine/platform/linux/PlatformLinux.cpp` |  |
-| `NEMI_GLES_GPU_TIMING` | engine/gfx | `engine/gfx/gl/GfxGL.cpp` |  |
-| `NEMI_GL_BUILD_THREADS` | engine/gfx | `engine/gfx/gl/GfxGL.cpp` | Android GLES background compiler threads. Defaults to one, zero disables the pool. |
-| `NEMI_GL_NATIVE_BASE_VERTEX` | engine/gfx | `engine/gfx/gl/GfxGL.cpp` |  |
-| `NEMI_GL_PROGRAM_CACHE` | engine/gfx | `engine/gfx/gl/GfxGL.cpp`, `engine/platform/android/PlatformAndroid.cpp` | Android GLES program binary cache directory. Set to 0 to disable. |
-| `NEMI_GL_PROGRAM_LOG` | engine/gfx | `engine/gfx/gl/GfxGL.cpp` | Set to 1 to log per-program Android GLES build and cache results. |
-| `NEMI_GL_UBO` | engine/gfx | `engine/gfx/gl/GfxGL.cpp` |  |
-| `NEMI_GL_UNIFORM_MAP` | engine/gfx | `engine/gfx/gl/GfxGL.cpp` |  |
+| `NEMI_GLES_GPU_TIMING` | engine/gfx | `engine/gfx/gl/fledge/OpenGLDevice.cpp` |  |
+| `NEMI_GL_BUILD_THREADS` | engine/gfx | `engine/gfx/gl/fledge/ProgramThreads.h` | Android GLES background compiler threads. Defaults to one, zero disables the pool. |
+| `NEMI_GL_NATIVE_BASE_VERTEX` | engine/gfx | `engine/gfx/gl/fledge/OpenGLDevice.cpp` |  |
+| `NEMI_GL_PROGRAM_CACHE` | engine/gfx | `engine/gfx/gl/fledge/ProgramThreads.h`, `engine/platform/android/PlatformAndroid.cpp` | Android GLES program binary cache directory. Set to 0 to disable. |
+| `NEMI_GL_PROGRAM_LOG` | engine/gfx | `engine/gfx/gl/fledge/OpenGLDevice.cpp` | Set to 1 to log per-program Android GLES build and cache results. |
+| `NEMI_GL_UBO` | engine/gfx | `engine/gfx/gl/fledge/OpenGLDevice.cpp` |  |
+| `NEMI_GL_UNIFORM_MAP` | engine/gfx | `engine/gfx/gl/fledge/OpenGLDevice.cpp` |  |
 | `NEMI_GPU` | engine/gfx | `engine/gfx/GpuPreference.h`, `engine/platform/GraphicsSettings.h` | high-performance \| low-power \| system: which GPU of a two-GPU machine; wins over --gpu and game.json (docs/gpu-choice.md) |
 | `NEMI_GPU_AUTHORED_DRAWS` | engine/render | `engine/render/GpuSceneDrawCommands.h` |  |
 | `NEMI_GPU_COMPACT_DRAW_RECORDS` | engine/render | `engine/render/GpuSceneDrawCommands.h` |  |
@@ -178,7 +178,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_MACRO_TEMPORAL_MRT` | engine/render | `engine/render/Renderer3DMainOpaque.cpp`, `engine/render/Renderer3DModelGpu.cpp` |  |
 | `NEMI_MACRO_TEMPORAL_RECEIVERS` | engine/render | `engine/render/Prisma.cpp`, `engine/render/Renderer3DModelGpu.cpp` |  |
 | `NEMI_MACRO_TILE_DEMANDS` | engine/render | `engine/render/Renderer3DSubmission.cpp` |  |
-| `NEMI_MAC_FRAME_HZ` | engine/platform | `engine/platform/macos/PlatformMac.mm` |  |
+| `NEMI_MAC_FRAME_HZ` | engine/platform | `engine/platform/macos/PlatformMac.cpp` |  |
 | `NEMI_MARKUP_E2E` | apps/client | `apps/client/MarkupDebugHost.h` |  |
 | `NEMI_MARKUP_E2E_COMMENT` | apps/client | `apps/client/MarkupDebugHost.h` | optional task text for the agent |
 | `NEMI_MARKUP_E2E_DELAY_FRAMES` | apps/client | `apps/client/MarkupDebugHost.h` |  |
@@ -285,10 +285,10 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_PULSE_TEST_CAPTURE` | apps/studio-native | `apps/studio-native/tests/StudioSessionTests.cpp` | Enable the Studio test that reads a configured PULSE capture. |
 | `NEMI_PULSE_THRESHOLD_MS` | apps/client | `apps/client/GameClient.cpp` | Frame duration threshold in milliseconds for PULSE capture. |
 | `NEMI_PULSE_WEB_FRAMES` | apps/client | `apps/client/GameClient.cpp` | Limit an HTML5 capture to this many gameplay frames outside route replay. |
-| `NEMI_PYTHON` | apps/editor | `apps/editor/core/FledgeOps.cpp`, `apps/editor/core/FxOps.cpp`, `apps/editor/core/PackageTool.cpp` (+5) |  |
+| `NEMI_PYTHON` | apps/editor | `apps/editor/core/FledgeOps.cpp`, `apps/editor/core/FxOps.cpp`, `apps/editor/core/PackageTool.cpp` (+4) |  |
 | `NEMI_REFLECTION_PROBES` | apps/renderbench | `apps/renderbench/Bench.h` |  |
 | `NEMI_RENDER_SAFE` | engine/render | `engine/render/GlobalGeometryPool.cpp`, `engine/render/Renderer3DModelPass.cpp` |  |
-| `NEMI_RENDER_SCALE` | engine/platform | `apps/renderbench/main.cpp`, `engine/platform/android/PlatformAndroid.cpp`, `engine/platform/ios/PlatformIOS.mm` (+1) | absolute render scale (0.25..1); overrides the adaptive scale |
+| `NEMI_RENDER_SCALE` | engine/platform | `apps/renderbench/main.cpp`, `engine/platform/ios/PlatformIOS.cpp`, `engine/platform/web/PlatformWeb.cpp` (+1) | absolute render scale (0.25..1); overrides the adaptive scale |
 | `NEMI_RENDER_SLOW_MS` | engine/render | `engine/render/Renderer3DDevice.cpp` |  |
 | `NEMI_RESOLUTION_GOVERNOR` | apps/client | `apps/client/GameClientMatch.cpp`, `apps/client/HostQuality.h` |  |
 | `NEMI_RTS_GROUND_CACHE` | engine/view | `engine/view/game/GameView.cpp` |  |

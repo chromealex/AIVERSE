@@ -1,0 +1,68 @@
+// Written by bind.py from head.fdg and messages.txt. Do not edit.
+use objc
+
+link "api.c"
+
+struct Pair {
+	x: f64
+	y: f64
+}
+
+struct Rect {
+	x: f64
+	y: f64
+	width: f64
+	height: f64
+}
+
+extern fn _constant(name: str) -> ptr = "nemi_apple_constant"
+// an object that a framework has under a name, nil when this system does not have it
+fn constant(name: str) -> objc.id { return objc.borrow(_constant(name)) }
+// a function with one number that only some of the systems have, -1 without it
+extern fn ask(name: str, a: int) -> int = "nemi_apple_ask"
+extern fn is_desktop() -> bool = "nemi_apple_is_desktop"
+extern fn keep_place(of: objc.id) = "nemi_apple_keep_place"
+// the method of the class above `of`
+extern fn above(o, of: objc.id, s: ptr) = "nemi_apple_super"
+extern fn above_yes(o, of: objc.id, s: ptr) -> bool = "nemi_apple_super_yes"
+extern fn above_pair(o, of: objc.id, s: ptr, x, y: f64) = "nemi_apple_super_pair"
+extern fn above_bool(o, of: objc.id, s: ptr, v: bool) = "nemi_apple_super_bool"
+// an object that lives as long as `o`
+extern fn attach(o: objc.id, name: ptr, value: objc.id) = "nemi_apple_attach"
+extern fn _attached(o: objc.id, name: ptr) -> ptr = "nemi_apple_attached"
+fn attached(o: objc.id, name: ptr) -> objc.id { return objc.take(_attached(o, name)) }
+extern fn copy(to: ptr, from: [u8], n: long) = "nemi_apple_copy"
+extern fn null(p: ptr) -> bool = "nemi_apple_null"
+extern fn no_planes() -> ptr = "nemi_apple_nothing"
+// the paths of a kind of folder of the user
+extern fn _folders(kind, whose: long, full: bool) -> ptr = "NSSearchPathForDirectoriesInDomains"
+fn folders(kind: long) -> objc.id { return objc.take(_folders(kind, 1, true)) }
+extern fn frame_rate(o: objc.id, least, most, wished: f32) = "nemi_apple_rate"
+extern fn start_phone(argc: int, argv: ptr, of: objc.id) -> int = "nemi_apple_main"
+extern fn _class_of(o: objc.id) -> ptr = "object_getClass"
+fn class_of(o: objc.id) -> objc.id { return objc.borrow(_class_of(o)) }
+extern fn answer(block: ptr, value: long) = "nemi_apple_answer"
+extern fn set_http(host: ptr) = "nemi_apple_set_http"
+extern fn http_redirects(call: long) -> bool = "nemi_apple_http_redirects"
+extern fn http_accepts(call: long, status: int, size: long) -> bool = "nemi_apple_http_accepts"
+extern fn http_header(call: long, name: str, name_size: long, value: str, value_size: long) = "nemi_apple_http_header"
+extern fn http_body(call: long, bytes: ptr, size: long) -> bool = "nemi_apple_http_body"
+extern fn http_ended(call, error: long, text: str, text_size: long) = "nemi_apple_http_ended"
+extern fn set_plugins(host: ptr) = "nemi_apple_set_plugins"
+extern fn plugin_answered(call: long, ok: bool, text: str, size: long) = "nemi_apple_plugin_answered"
+extern fn _plugin_call(plugin, method, args, reply: objc.id) -> ptr = "nemi_apple_plugin_call"
+fn plugin_call(plugin, method, args, reply: objc.id) -> objc.id { return objc.take(_plugin_call(plugin, method, args, reply)) }
+extern fn _claim(o: objc.id, name: ptr) -> ptr = "nemi_apple_claim"
+fn claim(o: objc.id, name: ptr) -> objc.id { return objc.own(_claim(o, name)) }
+fn utf8_text(data: objc.id) -> str { return objc.text(new_text(objc.cls("NSString"), data, 4)) } // NSUTF8StringEncoding
+// matrices go to `row` from `at` on, column by column
+extern fn transform(o: objc.id, row: [f32], at: int) = "nemi_apple_transform"
+extern fn projection(o: objc.id, orientation: long, width, height, near, far: f64, row: [f32], at: int) = "nemi_apple_projection"
+extern fn picture_place(o: objc.id, orientation: long, width, height: f64, six: [f32]) = "nemi_apple_picture_place"
+extern fn point(o: objc.id, name: ptr, row: [f32], at: int) = "nemi_apple_point"
+extern fn _anchor(of: objc.id, place: [f32]) -> ptr = "nemi_apple_anchor"
+fn anchor(of: objc.id, place: [f32]) -> objc.id { return objc.own(_anchor(of, place)) }
+extern fn outline(geometry: objc.id, row: [f32], at, most: int) -> int = "nemi_apple_outline"
+extern fn lock(picture: ptr, planes: bool, format: long, sizes: [int]) -> bool = "nemi_apple_lock"
+extern fn unlock(picture: ptr) = "nemi_apple_unlock"
+extern fn pixels(picture: ptr, planes: bool, plane: int) -> ptr = "nemi_apple_pixels"

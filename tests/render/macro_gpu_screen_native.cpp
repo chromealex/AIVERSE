@@ -564,7 +564,7 @@ void runTerrainReliefRayBatch(gfx::Device& dev){
 }
 } // namespace
 
-// PlatformMac.mm owns main() in the production runtime archive.
+// PlatformMac.cpp owns main() in the production runtime archive.
 // Match the native macOS host contract; Vulkan remains standalone.
 #if defined(NEMI_MACRO_TEST_METAL)
 int nemiMain(int, char**){

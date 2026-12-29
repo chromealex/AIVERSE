@@ -58,6 +58,7 @@ struct VoiceRelayMember {
 
 struct VoiceRelayServerStats { uint64_t accepted = 0, reconnects = 0, refusedFull = 0, closed = 0, controls = 0; };
 
+// Who is in which room and what they hear is Fledge (engine/fledge/voice_rooms.fdg); this class has the connections.
 class VoiceRelayServer {
 public:
     explicit VoiceRelayServer(VoiceRelayServerConfig cfg);
@@ -70,30 +71,21 @@ public:
     // Accepts connections, pumps every session, routes voice. Call every few milliseconds (voice is 50 packets/s).
     void update(uint64_t nowMs);
     // Moderation from the operator / backend (not reachable from clients).
-    void setServerMuted(uint32_t member, bool muted) { relay_.setServerMuted(member, muted); }
+    void setServerMuted(uint32_t member, bool muted);
     bool kick(uint32_t member);
     std::vector<VoiceRelayMember> members() const;
-    const VoiceRelay& relay() const { return relay_; }
+    const RelayStats& voiceStats() const { return voice_; }
     const VoiceRelayServerStats& stats() const { return stats_; }
     const net::SecureStats& transportStats() const { return listener_.stats(); }
 private:
-    struct Session {
-        VoiceRelayMember info;
-        std::unique_ptr<net::Conn> conn;
-    };
-    uint32_t groupOf(uint64_t room);
-    size_t roomSize(uint64_t room) const;
-    void drop(Session& s);
-    void deliver(uint32_t listener, std::span<const uint8_t> bytes);
-    VoiceRelayServerConfig cfg_;
-    net::SecureListener listener_;
-    VoiceRelay relay_;
-    std::map<uint32_t, Session> sessions_;                       // by member id
-    std::map<std::pair<uint64_t, std::string>, uint32_t> ids_;  // (room, playerId) -> member id, kept for reconnects
-    std::map<uint64_t, uint32_t> groups_;                       // room -> VoiceRelay group
-    uint32_t nextId_ = 1, nextGroup_ = 1;
-    uint64_t now_ = 0;
+    struct Object;
+    int64_t ask(int what, uint32_t member, void* bytes, int64_t size);
+    std::map<uint32_t, std::unique_ptr<net::Conn>> conns_;   // by member id
+    net::Bytes message_;
+    RelayStats voice_;                // the object writes these
     VoiceRelayServerStats stats_;
+    std::unique_ptr<Object> object_;
+    net::SecureListener listener_;
 };
 
 // Client side of the standalone relay: owns the connection, answers link() for VoiceChat.

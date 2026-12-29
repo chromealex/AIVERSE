@@ -1,0 +1,228 @@
+// Pages of a virtual texture from their files into the atlas on the GPU: `request` them, and `pump` once a frame.
+use gpu
+use page_files
+use page_mips
+use page_stream
+use texture_stream
+use virtual_pages
+use virtual_prefetch
+
+struct Wish {
+	key: long
+	ticket: long
+	sent: long // the ticket of the atlas, 0 while the page is on its way from the file
+	pin: bool
+}
+
+// What became of a page that was asked for. `why`: a number of a text below, 0 if it can be seen now.
+value struct End {
+	ticket: long
+	key: long
+	why: int
+}
+
+const NO_FILE = 1
+const NOT_ITS_SOURCE = 2
+const NO_GPU = 3 // see `error`
+
+struct Loader {
+	atlas: page_stream.Atlas
+	queue: page_files.Queue
+	accepts: fn(long, ptr, long) -> bool // key, pixels, bytes: whether to show this page
+	picky: bool // it is asked
+	wishes: {long: Wish} // by the key
+	sent: int // wishes that are on their way to the GPU
+	ends: [End] // of the last `pump`
+	planner: virtual_prefetch.Planner
+	on: bool
+	error: str
+}
+
+fn loader(g: gpu.Gpu, limits: texture_stream.Limits, files: page_files.Files, accepts: fn(long, ptr, long) -> bool) -> Loader {
+	return Loader { atlas: page_stream.atlas(g, limits), queue: page_files.queue(files), accepts, picky: false, wishes: {}, sent: 0, ends: [],
+		planner: virtual_prefetch.planner(), on: false, error: "" }
+}
+
+fn _no(l: Loader, why: str) -> long {
+	l.error = why
+	return 0
+}
+
+// `most`: tickets open at once; `room`: bytes of pages that are read ahead; `pages`: this many pages more.
+fn initialize(l: Loader, setup: page_stream.Setup, most: int, room: long, pages: int, picky: bool) -> bool {
+	shutdown(l)
+	if pages<1||pages>128 {
+		_no(l, "virtual atlas and disk-page configuration do not match")
+		return false
+	}
+	if !page_stream.initialize(l.atlas, setup) {
+		_no(l, l.atlas.error)
+		return false
+	}
+	if !page_files.start(l.queue, setup.tiles_x, setup.tiles_y, setup.levels, setup.layers, setup.side, most, room) {
+		_no(l, l.queue.error)
+		page_stream.shutdown(l.atlas)
+		return false
+	}
+	l.queue.room += pages
+	l.picky = picky
+	l.on = true
+	l.error = ""
+	return true
+}
+
+fn shutdown(l: Loader) {
+	page_files.stop(l.queue)
+	_forget(l)
+	page_stream.shutdown(l.atlas)
+	l.on = false
+}
+
+fn _forget(l: Loader) {
+	l.sent = 0
+	for key in keys(l.wishes) {
+		let w = l.wishes[key]
+		remove(l.wishes, key)
+		delete w
+	}
+}
+
+fn ready(l: Loader) -> bool { return l.on&&page_stream.ready(l.atlas) }
+
+fn resident(l: Loader, key: long) -> bool { return ready(l)&&key>=0&&virtual_pages.resolve(l.atlas.pages, key)>=0 }
+
+fn pending(l: Loader, key: long) -> bool { return l.on&&has(l.wishes, key) }
+
+// Asks for a page. Its ticket gets one end from a later `pump`, or `cancel`. 0 if it is here already or cannot be loaded now.
+fn request(l: Loader, key: long, pin: bool) -> long {
+	if !ready(l) { return _no(l, "virtual file streamer is not ready") }
+	if has(l.wishes, key) {
+		let w = l.wishes[key]
+		w.pin = w.pin||pin
+		return w.ticket
+	}
+	if resident(l, key) {
+		if pin { virtual_pages.pin(l.atlas.pages, key, true) }
+		return _no(l, "virtual page is already resident")
+	}
+	let ticket = page_files.request(l.queue, key)
+	if ticket==0 { return _no(l, l.queue.error) }
+	l.wishes[key] = Wish { key, ticket, sent: 0, pin }
+	l.error = ""
+	return ticket
+}
+
+// Asks for the pages that rectangles show; how many could not be asked for. After one of them comes no finer one: the next frame plans again.
+// `tickets` gets those of the others, `numbers` what virtual_prefetch.plan counts.
+fn see(l: Loader, regions: [virtual_prefetch.Region], limits: virtual_prefetch.Limits, numbers, tickets: [long]) -> int {
+	let last = limits.levels-1
+	let work = virtual_prefetch.plan(l.planner, regions, limits, key => _coming(l, key, limits.pin_coarsest&&virtual_pages.level_of(key)==last), numbers)
+	for r in work {
+		let ticket = request(l, virtual_pages.key_of(r.level, r.x, r.y, r.layer), r.pin)
+		if ticket==0 { return 1 }
+		push(tickets, ticket)
+	}
+	return 0
+}
+
+// Whether the page is here or on its way; then it is held if `keep`.
+fn _coming(l: Loader, key: long, keep: bool) -> bool {
+	if !resident(l, key)&&!pending(l, key) { return false }
+	if keep { pin(l, key, true) }
+	return true
+}
+
+fn cancel(l: Loader, ticket: long) -> bool {
+	for key in keys(l.wishes) {
+		let w = l.wishes[key]
+		if w.ticket!=ticket { continue }
+		if w.sent!=0 ? !page_stream.cancel(l.atlas, w.sent) : !page_files.cancel(l.queue, ticket) { return false }
+		if w.sent!=0 { l.sent-- }
+		remove(l.wishes, key)
+		delete w
+		return true
+	}
+	return false
+}
+
+fn pin(l: Loader, key: long, pinned: bool) -> bool {
+	if !ready(l) { return false }
+	if !has(l.wishes, key) { return key>=0&&virtual_pages.pin(l.atlas.pages, key, pinned) }
+	l.wishes[key].pin = pinned
+	return true
+}
+
+fn _end(l: Loader, w: Wish, why: int) {
+	push(l.ends, End { ticket: w.ticket, key: w.key, why })
+	if w.sent!=0 { l.sent-- }
+	remove(l.wishes, w.key)
+	delete w
+}
+
+// Once a frame, outside of passes: gives at most `most` pages that were read to the atlas, sends what the limits of a frame allow, and
+// brings the table up to date. `ends` has the pages that are through.
+fn pump(l: Loader, most: int) -> int {
+	while len(l.ends)>0 { pop(l.ends) }
+	if !l.on { return 0 }
+	page_files.advance(l.queue)
+	var staged = 0
+	while len(l.queue.ready)>0&&staged<most&&page_stream.ready(l.atlas) {
+		if !l.queue.ready[0].bad&&!_room(l) { break }
+		if _stage(l) { staged++ }
+	}
+	page_stream.drain(l.atlas)
+	for e in l.atlas.events {
+		if has(l.wishes, e.key) { _end(l, l.wishes[e.key], e.ok ? 0 : NO_GPU) }
+	}
+	if !page_stream.ready(l.atlas) { _break_down(l) }
+	return staged
+}
+
+// Whether the atlas can take a page now: else the page waits in the queue.
+fn _room(l: Loader) -> bool {
+	let a = l.atlas
+	if page_mips.chain_bytes(a.setup.side, a.setup.page_levels)>a.s.limits.waiting-a.s.total[texture_stream.WAITING] {
+		_no(l, "stream texture payload truncated or frame/staging budget exceeded")
+		return false
+	}
+	for s in a.pages.slots {
+		if s.key==virtual_pages.FREE||s.ready&&!s.pinned { return true }
+	}
+	_no(l, "physical page invalid, pending, resident or atlas slots pinned")
+	return false
+}
+
+// The oldest page that is ready; whether it is in the atlas now.
+fn _stage(l: Loader) -> bool {
+	let a = l.queue.ready[0]
+	let w = l.wishes[a.key]
+	if a.bad {
+		page_files.take(l.queue, gpu.nothing())
+		_end(l, w, NO_FILE)
+		return false
+	}
+	let c = l.atlas.setup
+	let from = page_stream.place(l.atlas)
+	let ring = l.atlas.s.ring
+	page_files.take(l.queue, gpu.inside(ring, from))
+	if l.picky&&!l.accepts(a.key, gpu.inside(ring, from), l.queue.page) {
+		_end(l, w, NOT_ITS_SOURCE)
+		return false
+	}
+	page_mips.build(ring, int(from), c.side, c.page_levels, c.srgb)
+	w.sent = page_stream.stage(l.atlas, a.key, from, w.pin)
+	if w.sent==0 { _no(l, l.atlas.error) } else { l.sent++ }
+	return w.sent!=0
+}
+
+// The atlas is lost: every wish ends, and only `initialize` helps.
+fn _break_down(l: Loader) {
+	l.error = l.atlas.error!="" ? l.atlas.error : l.atlas.s.error!="" ? l.atlas.s.error : "GPU virtual texture atlas quarantined"
+	for i in 0..len(l.ends) { l.ends[i] = End { ticket: l.ends[i].ticket, key: l.ends[i].key, why: l.ends[i].why==0 ? NO_GPU : l.ends[i].why } }
+	for key in keys(l.wishes) {
+		let w = l.wishes[key]
+		if w.sent==0 { page_files.cancel(l.queue, w.ticket) }
+		_end(l, w, NO_GPU)
+	}
+	l.on = false
+}

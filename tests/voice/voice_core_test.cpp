@@ -11,6 +11,8 @@
 #include <atomic>
 #include <chrono>
 #include <new>
+#include <optional>
+#include <span>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -258,27 +260,46 @@ void testVad() {
     CHECK(fa <= 0.05, "vad false alarm %.2f > 0.05", fa);
 }
 
+// Nothing but the codec: every frame goes out as it is.
+TransmitterSettings codecOnly() {
+    TransmitterSettings s;
+    s.mode = TalkMode::PushToTalk;
+    s.encoder.dtx = false;
+    s.capture.agc = s.capture.denoise = s.capture.highPass = false;
+    return s;
+}
+
+VoicePacket encoded(VoiceTransmitter& tx, std::span<const float> frame) {
+    std::vector<float> copy(frame.begin(), frame.end());
+    std::vector<std::vector<uint8_t>> out;
+    tx.process(copy, out);
+    const auto p = out.empty() ? std::nullopt : decodeVoicePacket(out[0].data(), out[0].size());
+    CHECK(p, "a frame that is said has a packet");
+    return p.value_or(VoicePacket{});
+}
+
 void testCodecRoundTrip() {
     const Signal s = makeSignal(4.f, -60.f, 31);
-    VoiceEncoder enc;
-    VoiceDecoder dec;
-    CHECK(enc.ok() && dec.ok(), "opus create");
+    VoiceTransmitter tx(1, codecOnly());
+    tx.setTalkHeld(true);
+    JitterBuffer dec({1, 1});
     std::vector<float> out(s.clean.size(), 0.f);
-    std::vector<uint8_t> pkt;
     size_t bytes = 0;
     int frames = 0;
     for (size_t i = 0; i + F <= s.clean.size(); i += F) {
-        const int n = enc.encode(std::span<const float>(s.clean.data() + i, F), pkt);
+        const VoicePacket pkt = encoded(tx, {s.clean.data() + i, F});
+        const int n = int(pkt.payload.size());
         CHECK(n > 0 && n <= int(kVoiceMaxPayload), "encode size %d", n);
         bytes += size_t(n);
         ++frames;
-        CHECK(dec.decode(pkt, std::span<float>(out.data() + i, F)), "decode");
+        dec.push(pkt, i / F * 20);
+        CHECK(dec.pull(std::span<float>(out.data() + i, F)) == FrameKind::Decoded, "decode");
     }
     const double kbps = double(bytes) * 8.0 / (frames * 0.02) / 1000.0;
     // Opus VOIP lookahead is 6.5 ms; compare 20 ms envelopes shifted by one frame worth of tolerance.
     const auto a = frameEnvelope(s.clean), b = frameEnvelope(out, 312);
     const double c = correlation(a, b);
-    std::printf("opus: %.1f kbit/s average (DTX on silence), envelope correlation %.3f\n", kbps, c);
+    std::printf("opus: %.1f kbit/s average, envelope correlation %.3f\n", kbps, c);
     CHECK(c > 0.95, "codec envelope correlation %.3f", c);
     CHECK(kbps < 30.0, "bitrate %.1f", kbps);
 }
@@ -361,12 +382,13 @@ void testJitterBuffer() {
     }
     // Duplicates and late packets are dropped; end-of-talk stops playout.
     JitterBuffer jb;
-    VoiceEncoder enc;
+    VoiceTransmitter tx(1, codecOnly());
+    tx.setTalkHeld(true);
     std::vector<float> f(F, 0.f), o(F);
     for (int i = 0; i < F; ++i) f[size_t(i)] = 0.2f * std::sin(2 * kPi * 440.f * i / kVoiceSampleRate);
     std::vector<uint8_t> pay;
     for (uint16_t s = 0; s < 4; ++s) {
-        enc.encode(f, pay);
+        pay = encoded(tx, f).payload;
         VoicePacket p{1, 0, s, 0, pay};
         jb.push(p, s * 20u);
         if (s == 1) jb.push(p, s * 20u);
@@ -463,12 +485,13 @@ const char* timingSkipReason() {
 void testBudget() {
     const auto sig = makeSignal(12.f, -45.f, 77);
     const int frames = int(sig.noisy.size()) / F;
-    CaptureChain chain;
-    VoiceEncoder enc;
+    VoiceTransmitter tx(1);
+    tx.setTalkHeld(true);
     JitterBuffer jb;
     std::vector<float> frame(F), out(F);
-    std::vector<uint8_t> pkt;
-    pkt.reserve(kVoiceMaxPayload);
+    std::vector<std::vector<uint8_t>> sent;
+    sent.reserve(1);
+    long datagrams = 0;
     VoicePacket vp;
     vp.payload.reserve(kVoiceMaxPayload);
     double sendNs = 0, recvNs = 0;
@@ -479,13 +502,14 @@ void testBudget() {
         const bool count = f >= warm;
         auto t0 = std::chrono::steady_clock::now();
         g_allocs = 0; g_countAllocs = count;
-        chain.process(frame);
-        const int bytes = enc.encode(frame, pkt);
+        sent.clear();
+        const int packets = tx.process(frame, sent);
         g_countAllocs = false;
         auto t1 = std::chrono::steady_clock::now();
-        if (count) { sendNs += std::chrono::duration<double, std::nano>(t1 - t0).count(); sendAllocs += g_allocs; }
+        if (count) { sendNs += std::chrono::duration<double, std::nano>(t1 - t0).count(); sendAllocs += g_allocs; datagrams += packets; }
         vp.seq = uint16_t(f);
-        vp.payload.assign(pkt.begin(), pkt.begin() + std::max(bytes, 0));
+        vp.payload.clear();
+        if (packets) vp.payload.assign(sent[0].begin() + kVoiceHeaderSize, sent[0].end());
         t0 = std::chrono::steady_clock::now();
         g_allocs = 0; g_countAllocs = count;
         jb.push(vp, uint64_t(f) * kVoiceFrameMs);
@@ -512,7 +536,7 @@ void testBudget() {
 #if defined(NEMI_VOICE_TEST_TSAN)
     std::printf("budget: allocation check not run (ThreadSanitizer owns operator new)\n");
 #else
-    CHECK(sendAllocs == 0, "send chain allocated %ld times after warm-up", sendAllocs);
+    CHECK(sendAllocs == datagrams, "send chain allocated %ld times after warm-up for %ld datagrams", sendAllocs, datagrams);
 #endif
 }
 } // namespace

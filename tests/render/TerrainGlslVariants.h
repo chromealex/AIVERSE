@@ -1,7 +1,7 @@
 // Every terrain shader variant body the GameTerrainRender owner can request
 // (TerrainRenderer::pipeline and the staged pipeline in GameTerrainRender.cpp):
 // host prelude (GameClient.cpp) and the texts of terrainProgram (GameTerrainProgram.h).
-// The backend adds its own head: GfxGL.cpp compileStart (#version + precision
+// The backend adds its own head: opengl/shaders.fdg (#version + precision
 // + colorShaderPrefix) or vk::translateGlsl (Vulkan). Used by
 // terrain_webgl_glsl (GL / GLES / WebGL2) and terrain_vulkan_glsl (SPIR-V).
 #pragma once

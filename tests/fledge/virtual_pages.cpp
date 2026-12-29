@@ -1,7 +1,7 @@
-// Virtual texture pages in Fledge (engine/fledge/virtual_pages.fdg, page_mips.fdg, virtual_prefetch.fdg): random work whose results
+// Virtual texture pages in Fledge (engine/fledge/virtual_pages.fdg, page_mips.fdg, page_store.fdg, virtual_prefetch.fdg): random work whose results
 // are those of the C++ before, as hashes.
 #include "engine/gfx/VirtualTextureFeedback.h"
-#include "engine/gfx/VirtualTexturePageArchiveWriter.h"
+#include "engine/gfx/VirtualTextureArchiveManifest.h"
 #include "engine/gfx/VirtualTexturePageTable.h"
 #include "engine/gfx/VirtualTexturePhysicalMips.h"
 #include "engine/gfx/VirtualTexturePrefetchWrap.h"
@@ -215,6 +215,73 @@ uint64_t archive() {
     return h.h;
 }
 
+// Good and spoiled archives as the reader sees them.
+uint64_t manifests() {
+    Hash h;
+    Random r{7};
+    const auto root = folder();
+    const auto add = [&](const VirtualTextureArchiveVersion& v, const std::string& error) {
+        h.bytes(error.data(), error.size());
+        for (const uint64_t n : {v.revision, v.contentHash, uint64_t(v.width), uint64_t(v.height), uint64_t(v.baseTilesX), uint64_t(v.baseTilesY),
+                                 uint64_t(v.mipLevels), uint64_t(v.virtualLayers), uint64_t(v.pageSize), uint64_t(v.gutter), uint64_t(v.addressU),
+                                 uint64_t(v.addressV), uint64_t(v.pageCount), uint64_t(v.archiveBytes), uint64_t(v.directory.empty())}) h.add(n);
+    };
+    const char* names[] = {"schema", "format", "revision", "contentHashFNV64", "width", "height", "tilesX", "tilesY", "mipLevels", "virtualLayers",
+                           "physicalPageSize", "gutter", "interiorPageSize", "pageCount", "archiveBytes", "addressU", "addressV", "sourceSha256"};
+    const char* values[] = {"0", "1", "2", "-1", "1.5", "\"clamp\"", "\"mirror\"", "\"border\"", "\"00ff00ff00FF00ff\"", "null", "[]", "99999999999999999999"};
+    for (int round = 0; round < 40; ++round) {
+        VirtualTextureArchivePackConfig c;
+        c.gutter = r.below(3); c.pageSize = 8 + r.below(16);
+        c.addressU = SamplerAddressMode(r.below(3)); c.addressV = SamplerAddressMode(r.below(3));
+        std::vector<VirtualTextureArchiveLayer> layers(size_t(1 + r.below(3)));
+        const int w = 1 + r.below(60), height = 1 + r.below(40);
+        std::vector<uint8_t> image(size_t(w) * size_t(height) * 4);
+        for (auto& b : image) b = uint8_t(r.next());
+        for (auto& l : layers) { l.width = w; l.height = height; l.rgba = image; }
+        if (r.below(8) == 0) c.maxPages = 3;
+        if (r.below(8) == 0) c.maxArchiveBytes = 4000;
+        if (r.below(8) == 0) layers.back().width++;
+        VirtualTextureArchiveVersion v;
+        std::string error;
+        const bool ok = VirtualTexturePageArchiveWriter::pack(root, uint64_t(round), layers, c, v, error);
+        add(v, error);
+        if (!ok) continue;
+        const auto file = v.directory / "manifest.json";
+        std::ifstream in(file, std::ios::binary);
+        const std::string good((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        in.close();
+        for (int k = 0; k < 30; ++k) {
+            nemi::Json json = nemi::Json::parse(good);
+            for (int n = k ? 1 + r.below(2) : 0; n > 0; --n) {
+                const char* name = names[r.below(18)];
+                json.set(name, nemi::Json::parse(values[r.below(12)]));
+            }
+            VirtualTextureArchiveVersion seen;
+            const uint64_t revision = r.below(4) ? 0 : uint64_t(r.below(40));
+            const size_t bytes = r.below(9) ? size_t(512) << 20 : size_t(3000), pages = r.below(9) ? 262144 : 4;
+            importVirtualTextureArchiveManifest(json, v.directory, seen, error, bytes, pages, revision);
+            add(seen, error);
+            std::ofstream(file, std::ios::binary) << json.dump();
+            loadVirtualTextureArchiveManifest(v.directory, seen, error, bytes, pages, revision);
+            add(seen, error);
+        }
+        std::ofstream(file, std::ios::binary) << good;
+        const auto page = v.directory / VirtualTextureDiskQueue::relativePath({v.mipLevels - 1, 0, 0, v.virtualLayers - 1});
+        std::filesystem::resize_file(page, 5);
+        VirtualTextureArchiveVersion seen;
+        loadVirtualTextureArchiveManifest(v.directory, seen, error);
+        add(seen, error);
+        std::filesystem::remove(page);
+        loadVirtualTextureArchiveManifest(v.directory, seen, error);
+        add(seen, error);
+        std::filesystem::remove(file);
+        loadVirtualTextureArchiveManifest(v.directory, seen, error);
+        add(seen, error);
+    }
+    std::filesystem::remove_all(root);
+    return h.h;
+}
+
 uint64_t residency() {
     Hash h;
     Random r{5};
@@ -314,7 +381,8 @@ int main(int argc, char** argv) {
     if (argc > 1 && !std::strcmp(argv[1], "times")) { times(); return 0; }
     const struct { const char* name; uint64_t is, was; } results[] = {
         {"pages", pages(), 0x930e9c4e36e5bcf3}, {"mips", mips(), 0xe10514e3e919a6ee}, {"prefetch", prefetch(), 0xd793e2929101c92f},
-        {"feedback", feedback(), 0x9acc467c2c25245a}, {"residency", residency(), 0x23ed436d817bd40e}, {"archive", archive(), 0xed26f01e5efe5664}};
+        {"feedback", feedback(), 0x9acc467c2c25245a}, {"residency", residency(), 0x23ed436d817bd40e}, {"archive", archive(), 0xed26f01e5efe5664},
+        {"manifests", manifests(), 0xdf36b4e8937e314f}};
     int bad = 0;
     for (const auto& r : results) {
         if (r.is == r.was) continue;
