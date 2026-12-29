@@ -14,3 +14,7 @@ variables when they came here; the scripts have NOT run since, and some want fil
   conflict with the newer main.
 - `tools/`: `check.sh NAME` (format and types of a module), `module.sh NAME` (its own tests), `mt.sh NAME`, `st.sh NAME` (a test file of `modules` or
   `system` in a gathered folder), `twice.sh` (exports named twice), `syn.py`, `syn1.sh` (syntax of C++ files with the flags of a compile database).
+
+C and C++ files have `.txt` behind their names here, so that no check takes them for sources of the engine. Take it off before use:
+
+    find . -name '*.txt' | grep -E '\.(c|cpp|h)\.txt$' | while read f; do mv "$f" "${f%.txt}"; done
