@@ -1055,7 +1055,6 @@
     "skills/core/nemi-random/SKILL.md",
     "tests/fledge/convex.cpp",
     "tests/libraries/spatium_pairs_knn.cpp",
-    "tests/libraries/spatium_queries44.cpp",
     "tests/libraries/spatium_queries45.cpp",
     "tests/render/spatium_gpu_convex45_fixture.h",
     "apps/editor/core/SplatOps.cpp",

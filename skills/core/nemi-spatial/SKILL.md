@@ -194,7 +194,7 @@ Reuse these before writing a private version:
 - Lights and fields: `ClusteredLightGrid.h` + `GpuClusteredLights.h` (view-space froxel clusters, sphere/spot lights, CSR lists; GPU output is the CPU list or a documented conservative superset), `JumpFlood.h` + `GpuJumpFlood.h` (2D/3D JFA nearest seed and distance, 1+JFA/JFA+1/JFA+2, GPU bit-exact with the CPU replay).
 - GPU BVH: `GpuPlocTypes.h` + `GpuPlocBuild.h` (GPU PLOC build and refit, bit-identical to the CPU reference, wide-forest output for `GpuRayQuery`/`GpuWideBvhQuery`), `CompressedWideBvh.h` (8-wide, 8-bit quantized children, CPU and GPU closest-hit/AABB/frustum).
 - Structures: `SparseBrickVolume.h` (8^3 bricks, ordered index, empty-brick skipping ray march), package `geometry` of Fledge: `exact` (exact predicates), `delaunay` (plane and space, `find` with the weights of the corners, e.g. for light probes), `ball` (smallest ball, a quick one, balls around balls).
-- Queries: `PotentiallyVisibleSet.h` (conservative from-region PVS over portals, versioned serialization), package `spatial` of Fledge: `rays` (the first thing on a ray), `motion` (boxes that move for one step: exact questions at a moment, over the step, rays).
+- Queries: `geometry/rooms` of Fledge (`sets`: what can be seen from any place of a room, conservative, as bytes; `seen`: from an eye), package `spatial` of Fledge: `rays` (the first thing on a ray), `motion` (boxes that move for one step: exact questions at a moment, over the step, rays).
 - Tests: `spatium_structures44`, `spatium_queries44`, `spatium_lights_jfa44`, `spatium_gpu_builds44_cpu`, `spatium_lod_obb44`; GPU fixtures in `spatium_gpu_vulkan`/`spatium_gpu_gles`.
 
 
