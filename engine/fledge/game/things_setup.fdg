@@ -1,0 +1,271 @@
+// What stands on a map at the start of a match: units and buildings with their turns and sizes, roads between them, regions with their owners, waves.
+use game/colliders
+use game/components
+use game/deformation_reader
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/json_values
+use game/map_grid
+use game/match_start as start
+use game/num
+use game/object_deformation
+use game/pairs
+use game/people_setup
+use game/pools
+use game/rule_book as book
+use game/settlers
+use game/sides
+use game/vec
+use game_rows as doc
+use json_tree
+use rules_doc
+
+const _MOST_TURN = 360000
+const _MOST_HEIGHT = 1000000
+const _MOST_SCALE = 10000
+
+struct _Pose { given: bool, yaw: num.Num, pose: components.AuthoredPose, posed: bool }
+
+fn _number(s: start.Start, j: doc.At, what: str) -> num.Num! {
+	if !rules_doc.is_number(s.r.b, j) { fail("map entity Transform: "+what+" must be numeric") }
+	return book.value(s.r, j)?
+}
+
+fn _three(s: start.Start, j: doc.At, what: str) -> [num.Num]! {
+	let out: [num.Num] = []
+	for x in rules_doc.items(s.r.b, j) { push(out, _number(s, x, what)?) }
+	return out
+}
+
+// "components.Transform" of the Studio: the turn about Y says where a unit looks, the rest is a pose of its own.
+fn _pose(s: start.Start, e: doc.At) -> _Pose! {
+	let one = num.one()
+	let zero = num.zero()
+	let usual = components.new_authored_pose()
+	let j = book.at(s.r, book.at(s.r, e, "components"), "Transform")
+	if !book.is_object(s.r, j) { return _Pose { given: false, yaw: zero, pose: usual, posed: false } }
+	var turn = [zero, zero, zero]
+	if book.has_key(s.r, j, "rotation") {
+		let r = book.at(s.r, j, "rotation")
+		if !book.is_list(s.r, r)||rules_doc.size(s.r.b, r)!=3 { fail("map entity Transform: rotation must be [x, y, z] degrees") }
+		turn = _three(s, r, "rotation")?
+	} else if book.has_key(s.r, j, "yaw") {
+		turn[1] = _number(s, book.at(s.r, j, "yaw"), "yaw")?
+	}
+	if any(turn, v => v>num.of(_MOST_TURN)||v<num.of(-_MOST_TURN)) { fail("map entity Transform: rotation out of range") }
+	let has_y = book.has_key(s.r, j, "y")
+	let y = has_y ? _number(s, book.at(s.r, j, "y"), "y")? : usual.y
+	if y>num.of(_MOST_HEIGHT)||y<num.of(-_MOST_HEIGHT) { fail("map entity Transform: y out of range") }
+	var size = [usual.scale.x, usual.scale.y, usual.scale.z]
+	if book.has_key(s.r, j, "scale") {
+		let k = book.at(s.r, j, "scale")
+		if rules_doc.is_number(s.r.b, k) {
+			size = array(3, book.value(s.r, k)?)
+		} else if book.is_list(s.r, k)&&rules_doc.size(s.r.b, k)==3 {
+			size = _three(s, k, "scale")?
+		} else {
+			fail("map entity Transform: scale must be a number or [x, y, z]")
+		}
+		if any(size, v => v<num.ratio(1, 1000)||v>num.of(_MOST_SCALE)) { fail("map entity Transform: scale out of range") }
+	}
+	let pose = components.AuthoredPose { has_y, y, rot_x: turn[0], rot_z: turn[2], scale: vec.V3 { x: size[0], y: size[1], z: size[2] } }
+	return _Pose { given: true, yaw: turn[1], pose, posed: has_y||turn[0]!=zero||turn[2]!=zero||any(size, v => v!=one) }
+}
+
+// Where a unit looks: 0 is north (-z), a quarter turn east (+x).
+fn _look(turns: num.Num) -> vec.V3 = vec.V3 { x: num.sine(turns), y: num.zero(), z: num.zero()-num.cosine(turns) }
+
+fn _bent(s: start.Start, e: doc.At, u: pools.Entity) -> ! {
+	let parts = book.at(s.r, e, "components")
+	if !book.has_key(s.r, parts, "Deformation") { return }
+	let view = start.rules_of(s).types[pools.get(s.g.unit, u).type_].view.tree
+	let shape = deformation_reader.read(s.r, book.at(s.r, parts, "Deformation"), json_tree.part(view, "sprite").kind==json_tree.OBJECT)?
+	pools.put(s.g.object_deformation, u, object_deformation.ObjectDeformation { shape })
+	return
+}
+
+const _EVERYONE = -1 // an owner who is an enemy of all
+
+// Returns the entity for each entry of the map: nobody for a circle that only stands in the way. The video and the scans of
+// entities ("VideoSource", "SplatScene") are parts of the client; they are put on these entities by it.
+fn entities(s: start.Start) -> [pools.Entity]! {
+	let g = s.g
+	let rules_ = start.rules_of(s)
+	let state = pairs.the(g.state)
+	state.colliders = colliders.StaticColliders { items: [], max_r: num.zero(), w: 0, h: 0, head: [], next: [] }
+	let placed: [pools.Entity] = []
+	for e in rules_doc.items(s.r.b, start.part(s, "entities")) {
+		let id = book.word(s.r, e, "type", "")
+		let type_ = game_data.find_type(rules_, id)
+		if type_<0 { fail("map entity: unknown type '"+id+"'") }
+		let own = rules_doc.int_of(book.whole(s.r, e, "owner", 0)?)
+		let owner = own==_EVERYONE ? game_data.HOSTILE_NEUTRAL : own
+		if (owner<0||owner>=sides.slots(g))&&owner!=game_data.HOSTILE_NEUTRAL { fail("map entity: owner out of range") }
+		let t = rules_.types[type_]
+		let at = start.map_pos(s, book.at(s.r, e, book.has_key(s.r, e, "at") ? "at" : "pos"))?
+		if t.collider {
+			push(state.colliders.items, colliders.Item { p: vec.V2 { x: at.x, y: at.z }, r: t.radius, layer: t.layer })
+			state.colliders.max_r = num.most(state.colliders.max_r, t.radius)
+			push(placed, pools.nobody())
+			continue
+		}
+		let u = game_core.spawn_(g, type_, owner, at, false)
+		push(placed, u)
+		let row = pools.row(g.unit, u)
+		if book.has_key(s.r, e, "facing") { g.unit.data[row].facing = _look(num.part(book.number(s.r, e, "facing", num.zero())?, 360)) }
+		let pose = _pose(s, e)?
+		if pose.given {
+			// Turns of the Studio go the other way round than "facing".
+			g.unit.data[row].facing = _look(num.part(num.of(360)-pose.yaw, 360))
+			if pose.posed { pools.put(g.authored_pose, u, pose.pose) }
+		}
+		_bent(s, e, u)?
+		let guards = pools.row(g.garrison, u)
+		if guards>=0 { g.garrison.data[guards].count_ = rules_doc.int_of(book.whole(s.r, e, "garrison", 0)?) }
+		let stock = pools.row(g.resource_stock, u)
+		if stock>=0&&book.has_key(s.r, e, "amount") { g.resource_stock.data[stock].amount = book.number(s.r, e, "amount", num.zero())? }
+	}
+	return placed
+}
+
+// Which bucket of the map holds a circle; each bucket lists them in the order of the map.
+fn colliders_built(s: start.Start) {
+	let state = pairs.the(s.g.state)
+	let c = state.colliders
+	c.w = max(1, (state.grid.w+colliders.BUCKET-1)/colliders.BUCKET)
+	c.h = max(1, (state.grid.h+colliders.BUCKET-1)/colliders.BUCKET)
+	c.head = array(c.w*c.h, -1)
+	c.next = array(len(c.items), -1)
+	for k in 0..len(c.items) {
+		let i = len(c.items)-1-k
+		let x = min(max(int(num.floored(c.items[i].p.x))/colliders.BUCKET, 0), c.w-1)
+		let y = min(max(int(num.floored(c.items[i].p.y))/colliders.BUCKET, 0), c.h-1)
+		c.next[i] = c.head[y*c.w+x]
+		c.head[y*c.w+x] = i
+	}
+}
+
+fn roads(s: start.Start, placed: [pools.Entity]) -> ! {
+	let net = game_state.settler_roads(s.g).roads
+	let all = rules_doc.items(s.r.b, start.part(s, "entities"))
+	let known: {str: pools.Entity} = {}
+	for i in 0..len(all) { if placed[i]!=pools.nobody()&&book.has_key(s.r, all[i], "id") { known[book.word(s.r, all[i], "id", "")] = placed[i] } }
+	for r in rules_doc.items(s.r.b, start.part(s, "roads")) {
+		let from = book.text(s.r, rules_doc.item(s.r.b, r, 0))
+		let to = book.text(s.r, rules_doc.item(s.r.b, r, 1))
+		if !has(known, from)||!has(known, to) { fail("map road: unknown entity id") }
+		let ends = map([known[from], known[to]], e => _node(net, e))
+		push(net.adj[ends[0]], ends[1])
+		push(net.adj[ends[1]], ends[0])
+	}
+	return
+}
+
+fn _node(net: map_grid.RoadGraph, e: pools.Entity) -> int {
+	let at = map_grid.node_of(net, e)
+	if at>=0 { return at }
+	push(net.nodes, e)
+	push(net.adj, [])
+	return len(net.nodes)-1
+}
+
+// Regions become entities behind the units of the map. An owner is named by the map, or has a building or the start in the region.
+fn regions(s: start.Start, painted: [game_state.MapRegion]) -> ! {
+	let g = s.g
+	let state = pairs.the(g.state)
+	for r in painted {
+		let e = game.create(g)
+		pools.put(g.map_region, e, r)
+		push(state.regions, e)
+	}
+	if len(state.regions)==0 { return }
+	for p in 1..sides.slots(g) {
+		let own = people_setup.player(s, p)
+		for name in book.texts(s.r, own, "regions") {
+			for e in state.regions { if pools.get(g.map_region, e).name==name { pools.get(g.map_region, e).owner = p } }
+		}
+		if book.has_key(s.r, own, "start") { _claim(s, start.map_pos(s, book.at(s.r, own, "start"))?, p) }
+	}
+	for i in 0..len(g.unit.owner) {
+		let e = g.unit.owner[i]
+		if !pools.has(g.owner, e)||!pools.has(g.transform, e) { continue }
+		let o = pools.get(g.owner, e).player
+		if o>0&&o<sides.slots(g)&&start.rules_of(s).types[g.unit.data[i].type_].structure { _claim(s, pools.get(g.transform, e).pos, o) }
+	}
+	return
+}
+
+fn _claim(s: start.Start, at: vec.V3, owner: int) {
+	let i = game_core.region_at(s.g, at)
+	if i<0 { return }
+	let r = pools.get(s.g.map_region, pairs.the(s.g.state).regions[i])
+	if r.owner==0 { r.owner = owner }
+}
+
+// A point of the way of a wave: a place, or the middle of a named area.
+fn _way_point(s: start.Start, j: doc.At) -> vec.V3! {
+	if !book.is_text(s.r, j) { return start.map_pos(s, j)? }
+	let a = book.at(s.r, start.part(s, "areas"), book.text(s.r, j))
+	if !book.is_list(s.r, a) { fail("map wave route: unknown area '"+book.text(s.r, j)+"'") }
+	return vec.V3 {
+		x: start.number_at(s, a, 0)?+num.part(start.number_at(s, a, 2)?, 2), y: num.zero(), z: start.number_at(s, a, 1)?+num.part(start.number_at(s, a, 3)?, 2)
+	}
+}
+
+fn waves(s: start.Start) -> ! {
+	let g = s.g
+	let state = pairs.the(g.state)
+	for j in rules_doc.items(s.r.b, start.part(s, "waves")) {
+		let w = game_state.new_wave_def()
+		w.tick = start.cut_ticks(s, book.number(s.r, j, "time", num.zero())?)
+		w.player = int(book.whole(s.r, j, "player", sides.slots(g)-1)?&255)
+		for u in book.items(s.r, j, "spawn") {
+			let id = book.word(s.r, u, "type", "")
+			let type_ = game_data.find_type(start.rules_of(s), id)
+			if type_<0 { fail("map wave: unknown type '"+id+"'") }
+			push(w.spawn_, pairs.Pair { a: type_, b: rules_doc.int_of(book.whole(s.r, u, "count", 1)?) })
+		}
+		w.at = start.map_pos(s, book.at(s.r, j, "at"))?
+		for p in book.items(s.r, j, "route") { push(w.route, _way_point(s, p)?) }
+		w.spread = book.number(s.r, j, "spread", w.spread)?
+		w.every = start.cut_ticks(s, book.number(s.r, j, "every", num.zero())?)
+		w.growth = book.number(s.r, j, "growth", num.one())?
+		w.repeats = rules_doc.int_of(book.whole(s.r, j, "repeats", 0)?)
+		if !contains(state.wave_players, w.player) { push(state.wave_players, w.player) }
+		let e = game.create(g)
+		pools.put(g.map_wave, e, game_state.MapWave { slot: len(state.waves), definition: w })
+		push(state.waves, e)
+	}
+	return
+}
+
+// Goods of the start go into the storehouses; entities of the map may hold some of their own ("inventory").
+fn goods(s: start.Start, placed: [pools.Entity]) -> ! {
+	let g = s.g
+	let rules_ = start.rules_of(s)
+	for p in 1..sides.slots(g) {
+		for r in 0..len(rules_.resources) {
+			if !settlers.is_good(g, r) { continue }
+			let e = sides.of(g, g.player_economy, p)
+			let amount = e.stock[r]
+			e.stock[r] = num.zero()
+			if amount>num.zero() { game_core.add_resource(g, p, r, amount) }
+		}
+	}
+	let all = rules_doc.items(s.r.b, start.part(s, "entities"))
+	for i in 0..len(all) {
+		if !book.has_key(s.r, all[i], "inventory") { continue }
+		if placed[i]==pools.nobody() { fail("map entity: 'inventory' on a collider") }
+		if !pools.has(g.inventory, placed[i]) { fail("map entity: 'inventory' on a type without one") }
+		let own = pools.get(g.inventory, placed[i])
+		for m in book.members(s.r, all[i], "inventory") {
+			let r = game_data.find_resource(rules_, m.name)
+			if r<0 { fail("map entity inventory: unknown resource '"+m.name+"'") }
+			own.have[r] = own.have[r]+book.value(s.r, m.value)?
+		}
+	}
+	settlers.sync_storehouses(g)
+	return
+}

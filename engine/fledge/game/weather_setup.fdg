@@ -1,0 +1,51 @@
+// "environment" of the rules and the map at the start of a match: weather, wind, zones, moving skills, trodden ground.
+use game/environment
+use game/grid_fields
+use game/match_start as start
+use game/num
+use game/pairs
+use game/rules_match
+use game/sides
+use game/vec
+use rules_environment
+
+const _STEPS = 10 // of a curve between two of its points
+
+fn _field(s: start.Start, id, where: str) -> int! {
+	if id=="" { return -1 }
+	let d = grid_fields.grid_fields_data(s.g)
+	let at = d==none ? -1 : grid_fields.grid_field_find(pairs.the(d), id)
+	if at<0 { fail("environment."+where+": unknown grid field '"+id+"' (rules \"fields\")") }
+	return at
+}
+
+fn setup(s: start.Start) -> ! {
+	let g = s.g
+	g.environment_config = none
+	let read = rules_environment.fresh_environment(s.r.b)
+	rules_environment.load_environment(s.r.b, read, s.read, start.rule(s, "environment"), start.part(s, "environment"))?
+	let d = rules_match.env_def(read)
+	if !d.active { return }
+	for line in d.splines { environment.env_spline_build(line, line.points, line.loop, _STEPS) }
+	d.weather.burn_field = _field(s, d.weather.burn_id, "weatherParams.lightningBurn")?
+	for t in d.trample {
+		t.field = _field(s, t.field_id, "trample")?
+		t.kill_field = _field(s, t.kill_id, "trample.killField")?
+		// In the rain a burning cell lights its neighbour less often.
+		if d.weather.rain&&t.kill_field>=0 { grid_fields.grid_field_set_spread_scale(g, t.kill_field, d.weather.rain_spread) }
+	}
+	g.environment_config = environment.EnvironmentConfig { def: d }
+	let zero = num.zero()
+	let nowhere = vec.V3 { x: zero, y: zero, z: zero }
+	let state = environment.EnvState {
+		puddles_state: 0, snow_state: 0, blizzard_state: d.weather.blizzard ? 0 : 1, lightning_state: 0,
+		puddles: d.weather.rain ? zero : num.one() // full water slows as dry ground does not: no rain counts as full
+		rain_timer: zero, snow_timer: zero, snow_fill: zero, blizzard_timer: zero, lightning_timer: zero, lightning_kill: zero, lightning_pos: nowhere, wind_force: nowhere,
+		wind_blow: zero, wind_idle: zero, wind_dir: 0, wind_visual: -1, autos: [], weather_killed: []
+	}
+	g.env_state = state
+	if d.wind.enabled { state.wind_idle = environment.env_range(g, d.wind.idle_min, d.wind.idle_max) }
+	sides.assign(g, g.side_fog_seen, () => environment.new_side_fog_seen())
+	state.autos = map(d.splines, x => environment.EnvAuto { timer: x.first_emission>zero ? x.first_emission : x.emit_period, late: false, moving: [] })
+	return
+}
