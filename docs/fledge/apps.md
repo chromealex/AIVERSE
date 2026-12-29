@@ -213,7 +213,7 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
 The modules give what the C++ gives and are not wired in: more than a hundred files of C++ use the document of a map by its fields, and move first.
 The order of writes with `fs.sync` is still C++ only, and so is the match that `MapDoc::validate` begins at its end (`map_issues.fdg` has the rest).
 
-- `apps/headless/ActorRunner.h` uses `game/headless_actor.fdg` and `game/actor_run.fdg` in the standalone runner. Five template saves and continuations agreed with native. The default executable still includes the header.
+- `apps/headless/ActorRunner.h` uses `game/headless_actor.fdg` and `game/actor_run.fdg` in the standalone runner. Five template saves and continuations agreed with native. The native compatibility build still includes the header.
 - `apps/editor/core/MapHistoryPersistence.cpp`: `map_history.fdg`
 - `apps/editor/core/MapDocPlanet.cpp`: `map_doc.fdg`, `map_issues.fdg`
 - `apps/editor/core/MapOps.cpp`: `map_host.fdg`, `map_issues.fdg`
@@ -457,8 +457,14 @@ build directory. CMake compiles it with the Fledge image codecs and the
 GPU entry points. No generated sources from this step are checked in.
 Generated code goes under
 `headless-fledge/<numeric mode>/<arch>`. The CMake target uses the chosen build configuration.
-The option defaults to off while external native modules, Lua twin
-comparison and runtime script loading still require their old hosts.
+Fresh single-architecture desktop GCC and Clang builds of the standard
+skirmish project select Fledge when given the pinned NEMI_FLEDGE_SOURCE
+checkout. Explicit ON or OFF still wins, including cached configurations.
+Use OFF for arbitrary runtime Lua, Lua twin comparison and native projects.
+Native project registrations, hot reload, MSVC and cross builds retain
+the original default. Test the selection with
+`cmake -P tests/tools/fledge_headless_default.cmake` and the executable
+with CTest's fledge_headless_cli and fledge_headless_modules.
 
 ## Voxel match inputs and movement
 
@@ -493,5 +499,5 @@ before selecting the implementation. Keep explicit project bindings.
 ## Project modules in standalone headless
 
 Port the resource and arena rules of the eight RTS examples. Keep declaration order,
-command bindings, state digests, rollback and old saves. Compare every tick against
+command bindings, state digests, rollback and old saves. Compare each logged checkpoint against
 a native build containing the same factories and load saves in both directions.

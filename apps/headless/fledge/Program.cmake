@@ -3,7 +3,6 @@
 if(CMAKE_CROSSCOMPILING OR MSVC)
     message(FATAL_ERROR "Standalone Fledge headless requires a native GCC or Clang build")
 endif()
-set(NEMI_FLEDGE_SOURCE "" CACHE PATH "Pinned Fledge source checkout with a release compiler")
 set(_compiler "${NEMI_FLEDGE_SOURCE}/target/release/fledge${CMAKE_EXECUTABLE_SUFFIX}")
 if(NOT EXISTS "${_compiler}")
     message(FATAL_ERROR "Set NEMI_FLEDGE_SOURCE to the pinned Fledge checkout after cargo build --release")
@@ -52,6 +51,12 @@ if(WIN32)
     target_link_options(nemi_headless PRIVATE -Wl,--stack,8388608)
 endif()
 if(NEMI_BUILD_TESTS)
+    add_test(NAME fledge_headless_default COMMAND "${CMAKE_COMMAND}" -P
+        "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_default.cmake")
+    if(NEMI_NUMERIC_MODE STREQUAL "deterministic")
+        add_test(NAME fledge_headless_modules COMMAND "${Python3_EXECUTABLE}"
+            "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_modules.py" $<TARGET_FILE:nemi_headless>)
+    endif()
     add_test(NAME fledge_headless_cli COMMAND "${Python3_EXECUTABLE}"
         "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_test.py" $<TARGET_FILE:nemi_headless>
         --numeric-mode "${NEMI_NUMERIC_MODE}" --target-arch "${_headless_arch}")

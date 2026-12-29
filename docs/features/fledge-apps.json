@@ -3,6 +3,9 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "apps/headless/fledge/Default.cmake",
+    "tests/tools/fledge_headless_default.cmake",
+    "docs/agent-handoffs/fledge-apps-headless-default.md",
     "engine/fledge/game/native.fdg",
     "engine/fledge/game/match_setup.fdg",
     "engine/fledge/game/match_run.fdg",
