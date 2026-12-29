@@ -64,7 +64,7 @@ fn _window(canvas: ptr) -> s.Window {
 
 fn _device(host: s.Host, seen, canvas: ptr) -> s.Device {
 	return s.Device {
-		host, seen, gpu: c.null(), queue: c.null(), encoder: c.null(), lost: false, closed: false, record: false, stats: false,
+		host, seen, gpu: c.null(), queue: c.null(), encoder: c.null(), lost: false, closed: false, record: false, stats: false, name: "",
 		counts: array(s.COUNTS, long(0)), bc: false, etc: false, astc: false, stamps: false, float_filter: false, indirect: false,
 		limits: s.Limits { textures: 16, samplers: 16, storages: 8, images: 4, layers: 256, volume: 2048, groups: 65535 }, slots: 16,
 		pack: pack.none(), next: 0, frame: 0, stretch: 1, window: _window(canvas),
@@ -178,7 +178,8 @@ fn _adapter(x: Start, adapter: ptr) {
 		_refuse(x, "")
 		return
 	}
-	x.b.d.host.name("WebGPU "+(about=="" ? maker+(kind=="" ? "" : " "+kind) : about))
+	x.b.d.name = "WebGPU "+(about=="" ? maker+(kind=="" ? "" : " "+kind) : about)
+	x.b.d.host.name(x.b.d.name)
 	let have = gpu.adapter_features(adapter)
 	let limits = gpu.adapter_limits(adapter)
 	let features = join(map(filter(_features(), f => _has(have, f)), f => "'"+f+"'"), ",")
@@ -271,7 +272,7 @@ fn _finish(x: Start) {
 	}
 	if d.stats { timing.enable(d, x.b.reads.times, true) }
 	x.over = true
-	d.host.say($"[gfx] WebGPU (surface {s.format_name(d.window.format)}, bc={_bit(d.bc)} etc2={_bit(d.etc)} astc={_bit(d.astc)} timestamps={_bit(d.stamps)}, present {d.window.blit ? "blit" : "direct"})")
+	d.host.say($"[gfx] {d.name} (surface {s.format_name(d.window.format)}, bc={_bit(d.bc)} etc2={_bit(d.etc)} astc={_bit(d.astc)} timestamps={_bit(d.stamps)}, present {d.window.blit ? "blit" : "direct"})")
 	d.host.ready(true, "")
 }
 

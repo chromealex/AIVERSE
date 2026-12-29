@@ -308,6 +308,7 @@ struct Device {
 	closed: bool // C++ has let go of it: nothing of its own may be called or written
 	record: bool
 	stats: bool
+	name: str // of the adapter, for messages
 	counts: [long] // COUNT_*, for the statistics
 	bc: bool
 	etc: bool
