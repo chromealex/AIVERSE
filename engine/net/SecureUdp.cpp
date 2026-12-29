@@ -4,7 +4,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
-#include "LatestChannel.h"
 #include "Reliable.h"
 #include "engine/fledge/NetSecure.h"
 
@@ -42,8 +41,7 @@ struct Session {
     uint64_t sendSeq = 0;
     ReplayWindow window;
     std::array<uint8_t, 16> cookie{};
-    ReliableChannel chan;
-    LatestChannel latest;
+    Channel chan;
     DatagramInbox inbox;
     Bytes packet;               // the last one sent; its memory is for the next
     uint64_t lastHeard = 0;
@@ -70,11 +68,9 @@ struct Session {
         raw(packet);
     }
     void flush(uint64_t now) {
-        auto strip = [&](uint8_t inner) {
-            return [this, inner](const Bytes& b) { if (b.size() >= kPacketHeader) sendInner(inner, b.data() + kPacketHeader, b.size() - kPacketHeader); };
-        };
-        chan.flush(now, 0, strip(kReliable));
-        latest.flush(0, strip(kLatest));
+        chan.flush(now, 0, [this](const Bytes& b) {
+            sendInner(PacketKind(b[2]) == PacketKind::Latest ? kLatest : kReliable, b.data() + kPacketHeader, b.size() - kPacketHeader);
+        });
     }
     void bye() { if (!closed && accepted) for (int i = 0; i < 2; ++i) sendInner(kBye, nullptr, 0); closed = true; }
     // Payload of an authenticated packet.
@@ -85,7 +81,7 @@ struct Session {
         const auto body = plain.subspan(1);
         switch (plain[0]) {
         case kReliable: chan.onData(body, now); break;
-        case kLatest: latest.receive(body); break;
+        case kLatest: chan.onLatest(body); break;
         case kDatagram: inbox.push(body.data(), body.size()); break;
         case kBye: closed = true; break;
         default: break;
@@ -97,8 +93,8 @@ class SecureSessionConn : public Conn {
 public:
     explicit SecureSessionConn(std::shared_ptr<Session> s) : s_(std::move(s)) {}
     void send(const Bytes& msg) override { if (!s_->closed) s_->chan.queue(msg); }
-    void sendLatest(const Bytes& msg) override { if (!s_->closed) s_->latest.queue(msg); }
-    bool recv(Bytes& msg) override { return s_->chan.recv(msg) || s_->latest.recv(msg); }
+    void sendLatest(const Bytes& msg) override { if (!s_->closed) s_->chan.queueLatest(msg); }
+    bool recv(Bytes& msg) override { return s_->chan.recv(msg); }
     bool sendDatagram(const Bytes& d) override {
         if (s_->closed || !s_->accepted || d.empty() || d.size() > kMaxConnDatagram) return false;
         s_->sendInner(kDatagram, d.data(), d.size());

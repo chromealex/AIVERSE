@@ -1,6 +1,6 @@
 #ifndef __EMSCRIPTEN__
 #include "Udp.h"
-#include "LatestChannel.h"
+#include "Reliable.h"
 #include <algorithm>
 #include <chrono>
 #include <random>
@@ -48,8 +48,8 @@ public:
     ~UdpClientConn() override { close(); }
 
     void send(const Bytes& msg) override { if (state_ != ConnState::Closed) chan_.queue(msg); }
-    void sendLatest(const Bytes& msg) override { if(state_!=ConnState::Closed)latest_.queue(msg); }
-    bool recv(Bytes& msg) override { return chan_.recv(msg) || latest_.recv(msg); }
+    void sendLatest(const Bytes& msg) override { if(state_!=ConnState::Closed)chan_.queueLatest(msg); }
+    bool recv(Bytes& msg) override { return chan_.recv(msg); }
     bool sendDatagram(const Bytes& d) override {
         if (state_ != ConnState::Connected || d.empty() || d.size() > kMaxConnDatagram) return false;
         ByteWriter w; writePacketHeader(w, PacketKind::Datagram, token_); w.buf.insert(w.buf.end(), d.begin(), d.end());
@@ -80,7 +80,7 @@ public:
             const auto body = packetBody(packet);
             if (kind == PacketKind::Accept && state_ == ConnState::Connecting) { state_ = ConnState::Connected; chan_.heard(now); }
             else if (kind == PacketKind::Data && state_ == ConnState::Connected) chan_.onData(body, now);
-            else if (kind == PacketKind::Latest && state_ == ConnState::Connected) { if(latest_.receive(body))chan_.heard(now); }
+            else if (kind == PacketKind::Latest && state_ == ConnState::Connected) { if(chan_.onLatest(body))chan_.heard(now); }
             else if (kind == PacketKind::Datagram && state_ == ConnState::Connected) { inbox_.push(body.data(), body.size()); chan_.heard(now); }
             else if (kind == PacketKind::Disconnect) { state_ = ConnState::Closed; return; }
         }
@@ -91,15 +91,13 @@ public:
         }
         if (chan_.failed() || now - chan_.lastHeard() > kSilenceTimeoutMs) { state_ = ConnState::Closed; return; }
         chan_.flush(now, token_, [&](const Bytes& b) { sendPacket(sock_, server_, b); });
-        latest_.flush(token_, [&](const Bytes& b) { sendPacket(sock_, server_, b); });
     }
 
 private:
     UdpSocket sock_;
     Address server_;
     uint32_t token_;
-    ReliableChannel chan_;
-    LatestChannel latest_;
+    Channel chan_;
     DatagramInbox inbox_;
     ConnState state_ = ConnState::Connecting;
     uint64_t started_ = 0, lastConnect_ = 0;
@@ -116,8 +114,7 @@ struct UdpListener::Peer {
     UdpSocket* sock = nullptr;
     Address addr;
     uint32_t token = 0;
-    ReliableChannel chan;
-    LatestChannel latest;
+    Channel chan;
     DatagramInbox inbox;
     bool closed = false;
 };
@@ -128,8 +125,8 @@ public:
     explicit UdpPeerConn(std::shared_ptr<UdpListener::Peer> p) : p_(std::move(p)) {}
     ~UdpPeerConn() override { close(); }
     void send(const Bytes& msg) override { if (!p_->closed) p_->chan.queue(msg); }
-    void sendLatest(const Bytes& msg) override { if(!p_->closed)p_->latest.queue(msg); }
-    bool recv(Bytes& msg) override { return p_->chan.recv(msg) || p_->latest.recv(msg); }
+    void sendLatest(const Bytes& msg) override { if(!p_->closed)p_->chan.queueLatest(msg); }
+    bool recv(Bytes& msg) override { return p_->chan.recv(msg); }
     bool sendDatagram(const Bytes& d) override {
         if (p_->closed || !p_->sock || d.empty() || d.size() > kMaxConnDatagram) return false;
         ByteWriter w; writePacketHeader(w, PacketKind::Datagram, p_->token); w.buf.insert(w.buf.end(), d.begin(), d.end());
@@ -149,7 +146,6 @@ public:
         if (p_->closed || !p_->sock) return;
         if (p_->chan.failed() || now - p_->chan.lastHeard() > kSilenceTimeoutMs) { p_->closed = true; return; }
         p_->chan.flush(now, p_->token, [&](const Bytes& b) { sendPacket(*p_->sock, p_->addr, b); });
-        p_->latest.flush(p_->token, [&](const Bytes& b) { sendPacket(*p_->sock, p_->addr, b); });
     }
 
 private:
@@ -190,7 +186,7 @@ std::vector<std::unique_ptr<Conn>> UdpListener::poll(uint64_t now) {
         }
         if (!peer || peer->token != token || peer->closed) continue;
         if (kind == PacketKind::Data) peer->chan.onData(body, now);
-        else if (kind == PacketKind::Latest) { if(peer->latest.receive(body))peer->chan.heard(now); }
+        else if (kind == PacketKind::Latest) { if(peer->chan.onLatest(body))peer->chan.heard(now); }
         else if (kind == PacketKind::Datagram) { peer->inbox.push(body.data(), body.size()); peer->chan.heard(now); }
         else if (kind == PacketKind::Disconnect) peer->closed = true;
     }

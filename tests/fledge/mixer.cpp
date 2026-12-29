@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <iterator>
+#include <span>
 #include <string>
 #include <vector>
 using namespace nemi::audio;
@@ -147,79 +148,108 @@ struct Scene {
     std::shared_ptr<const SoundField> fields[2];
     VoiceId last = 0;
 
+    static MixDistance distance() {
+        MixDistance d{.least = 0, .most = 0, .rolloff = 1, .air = 1, .reverb = 1, .model = int32_t(below(3))};
+        d.least = in(.5f, 5);
+        d.most = in(10, 40);
+        return d;
+    }
     void sound() {
-        MixCmd c;
-        c.kind = MixCmd::Play;
+        MixPlay c{};
+        std::shared_ptr<const Clip> clip;
+        std::shared_ptr<PcmFeed> feed;
         c.id = ++last;
         c.sound = int(below(5));
-        if (below(8)) c.clip = clips[below(6)]; else c.feed = feeds[below(2)];
+        if (below(8)) clip = clips[below(6)]; else feed = feeds[below(2)];
         c.volume = in(.2f, 1.5f);
-        c.soundVolume = in(.2f, 1);
+        c.own = in(.2f, 1);
         c.pitch = in(.3f, 2.5f);
         c.x = in(-9, 9); c.y = in(0, 3); c.z = in(-9, 9);
         c.fade = below(3) ? 0 : in(0, .1f);
-        c.bus = Bus(below(5));
+        c.bus = int(below(5));
         c.priority = int(below(3));
-        c.maxInstances = int(below(5));
-        c.steal = Steal(below(4));
-        for (auto& g : c.groups) g = int8_t(int(below(5)) - 1);
+        c.most = int(below(5));
+        c.steal = int(below(4));
+        for (int32_t* g : {&c.g0, &c.g1, &c.g2, &c.g3}) *g = int(below(5)) - 1;
         c.loop = below(3) == 0;
         c.spatial = below(4) != 0;
-        c.distance.model = Rolloff(below(3));
-        c.distance.minDistance = in(.5f, 5);
-        c.distance.maxDistance = in(10, 40);
-        c.pairDistance = c.distance;
+        c.distance = c.pair = distance();
+        c.pair_from = .3f;
         c.duck = below(3) ? 0 : in(0, 1);
-        c.sync = Quantize(below(4) ? 0 : below(3));
-        c.delayFrames = below(3) ? 0 : below(1500);
+        c.sync = int(below(4) ? 0 : below(3));
+        c.delay = below(3) ? 0 : below(1500);
         c.pan = below(2) ? 0 : in(-1, 1);
-        if (below(4) == 0 && c.clip) {
-            c.role = MixCmd::Near;
-            MixCmd far = c;
-            far.role = MixCmd::Far;
-            far.clip = clips[below(6)];
-            mixer.push(std::move(c));
-            mixer.push(std::move(far));
-            return;
-        }
-        mixer.push(std::move(c));
+        const auto play = [&](int role) {
+            mixer.play(clip, feed, [&](MixPlay& row) {
+                const MixPlay own = row;
+                row = c;
+                row.frames = own.frames, row.rate = own.rate, row.rms = own.rms, row.stereo = own.stereo, row.fed = own.fed;
+                row.role = role;
+            });
+        };
+        if (below(4) != 0 || !clip) { play(0); return; }
+        const auto far = clips[below(6)];
+        play(1);
+        clip = far;
+        play(2);
     }
-    void command() {
-        MixCmd c;
-        c.id = last ? 1 + below(last) : 0;
-        c.fade = in(0, .1f);
+    void order() {
+        const VoiceId id = last ? 1 + below(last) : 0;
+        const float fade = in(0, .1f);
+        const auto send = [&](SoundOrder what, auto fill) {
+            mixer.push(what, [&](MixOrder& o) { o.play.id = id, o.play.fade = fade; fill(o); });
+        };
         switch (below(14)) {
-        case 0: c.kind = MixCmd::Stop; break;
-        case 1: c.kind = MixCmd::SetPos; c.x = in(-9, 9); c.y = 1; c.z = in(-9, 9); break;
-        case 2: case 3:
-            c.kind = MixCmd::SetListener;
-            c.listener.pos[0] = in(-3, 3); c.listener.pos[1] = 1.5f; c.listener.pos[2] = in(-3, 3);
-            c.listener.forward[0] = in(-1, 1); c.listener.forward[2] = in(-1, 1);
-            break;
-        case 4:
-            c.kind = MixCmd::SetEnv;
-            c.env.rear = below(2) ? in(0, 1) : 0;
-            c.env.binaural = below(2) != 0;
-            c.env.doppler = below(2) ? in(0, 2) : 0;
-            c.env.reverb = below(4) != 0;
-            c.env.reverbSize = below(2) ? .5f : in(0, 1);
-            break;
-        case 5: c.kind = MixCmd::SetGains; for (auto& g : c.gains) g = in(.2f, 1); c.master = in(.3f, 1); break;
-        case 6: case 7: c.kind = MixCmd::Music; c.playlist = lists[below(4)]; break;
-        case 8: c.kind = below(3) ? MixCmd::MusicGain : MixCmd::StopMusic; c.volume = in(.3f, 1); break;
-        case 9: c.kind = MixCmd::SetIntensity; c.intensity = in(0, 1); break;
-        case 10: {
-            c.kind = MixCmd::SetGroups;
-            auto groups = std::make_shared<std::vector<SoundGroupDef>>(3);
-            for (auto& g : *groups) { g.max = int(below(4)); g.steal = Steal(below(4)); }
-            c.groupDefs = groups;
+        case 0: send(SoundOrder_STOP, [](MixOrder&) {}); break;
+        case 1: { const float x = in(-9, 9), z = in(-9, 9); send(SoundOrder_MOVE, [&](MixOrder& o) { o.play.x = x, o.play.y = 1, o.play.z = z; }); break; }
+        case 2: case 3: {
+            ListenerPose l;
+            l.pos[0] = in(-3, 3); l.pos[1] = 1.5f; l.pos[2] = in(-3, 3);
+            l.forward[0] = in(-1, 1); l.forward[2] = in(-1, 1);
+            send(SoundOrder_EAR, [&](MixOrder& o) { o.ear = earRow(l); });
             break;
         }
-        case 11: c.kind = MixCmd::SetVoice; c.setMask = uint8_t(below(8)); c.volume = in(0, 1); c.pan = in(-1, 1); c.pitch = in(.5f, 2); break;
-        case 12: c.kind = below(2) ? MixCmd::PauseVoice : MixCmd::SeekVoice; c.paused = below(2) != 0; c.startAt = in(0, .1f); break;
-        default: c.kind = MixCmd::SetField; if (const uint32_t k = below(3)) c.field = fields[k - 1]; break;
+        case 4: {
+            Environment e;
+            e.rear = below(2) ? in(0, 1) : 0;
+            e.binaural = below(2) != 0;
+            e.doppler = below(2) ? in(0, 2) : 0;
+            e.reverb = below(4) != 0;
+            e.reverbSize = below(2) ? .5f : in(0, 1);
+            send(SoundOrder_AIR, [&](MixOrder& o) { o.air = airRow(e); });
+            break;
         }
-        mixer.push(std::move(c));
+        case 5: {
+            float g[6];
+            for (float& x : std::span(g, 5)) x = in(.2f, 1);
+            g[5] = in(.3f, 1);
+            send(SoundOrder_GAINS, [&](MixOrder& o) { o.gains = {g[0], g[1], g[2], g[3], g[4], g[5]}; });
+            break;
+        }
+        case 6: case 7: mixer.music(lists[below(4)], fade); break;
+        case 8: { const bool gain = below(3) != 0; const float v = in(.3f, 1); send(gain ? SoundOrder_MUSIC_GAIN : SoundOrder_STOP_MUSIC, [&](MixOrder& o) { o.value = v; }); break; }
+        case 9: { const float v = in(0, 1); send(SoundOrder_INTENSITY, [&](MixOrder& o) { o.value = v; }); break; }
+        case 10:
+            send(SoundOrder_NO_GROUPS, [](MixOrder&) {});
+            for (int i = 0; i < 3; ++i) {
+                const int most = int(below(4)), steal = int(below(4));
+                send(SoundOrder_GROUP, [&](MixOrder& o) { o.play.most = most, o.play.steal = steal; });
+            }
+            break;
+        case 11: {
+            const int what = int(below(8));
+            const float volume = in(0, 1), pan = in(-1, 1), pitch = in(.5f, 2);
+            send(SoundOrder_CHANGE, [&](MixOrder& o) { o.play.sound = what, o.play.volume = volume, o.play.pan = pan, o.play.pitch = pitch; });
+            break;
+        }
+        case 12: {
+            const bool pause = below(2) != 0, on = below(2) != 0;
+            const float at = in(0, .1f);
+            send(pause ? SoundOrder_PAUSE : SoundOrder_SEEK, [&](MixOrder& o) { o.on = on, o.play.start = at; });
+            break;
+        }
+        default: { const uint32_t k = below(3); mixer.field(k ? fields[k - 1] : nullptr); break; }
+        }
     }
 };
 
@@ -237,12 +267,12 @@ static Row scene(uint32_t seed) {
     const SoundSpace space = level(6);
     for (auto& f : s.fields) f = field(space, point(8, 1, 2), 1 << 30);
     std::vector<float> out(2 * 2048);
-    std::vector<VoiceStatus> status;
+    std::vector<MixSeen> status;
     Row r{0, 0, 0};
     for (int step = 0; step < 60; ++step) {
         for (auto& f : s.feeds) for (uint32_t i = below(600); i > 0; --i) { const float x = in(-1, 1); f->write(&x, 1); }
         for (uint32_t i = below(3); i > 0; --i) s.sound();
-        for (uint32_t i = below(3); i > 0; --i) s.command();
+        for (uint32_t i = below(3); i > 0; --i) s.order();
         const int frames = int(1 + below(2047));
         s.mixer.render(out.data(), frames);
         for (int i = 0; i < frames * 2; ++i) { r.a += std::abs(double(out[size_t(i)])); r.b += double(out[size_t(i)]) * double(out[size_t(i)]); }

@@ -42,9 +42,18 @@ bool writeWav(const std::string& path, const std::vector<float>& stereo, int rat
 
 MixDistance distanceRow(const DistanceDef& d) { return {d.minDistance, d.maxDistance, d.rolloff, d.air, d.reverb, int32_t(d.model)}; }
 
-MixEar earRow(const ListenerPose& l) {
-    const auto spot = [](const float (&p)[3]) { return SoundSpot{p[0], p[1], p[2]}; };
-    return {spot(l.pos), spot(l.forward), spot(l.up), l.hearing};
+void place(MixPlay& row, VoiceId id, Bus bus, const PlayParams& p) {
+    row.id = id;
+    row.sound = kNoSound;
+    row.bus = int32_t(bus);
+    row.g0 = row.g1 = row.g2 = row.g3 = -1;
+    row.x = p.x, row.y = p.y, row.z = p.z;
+    row.volume = p.volume;
+    row.pitch = row.own = 1;
+    row.pair_from = 0.3f;
+    row.pan = p.pan;
+    row.start = std::max(0.0f, p.startAt);
+    row.spatial = p.positional;
 }
 
 // What engine/fledge/sound_choice.fdg has to know about a sound.
@@ -176,13 +185,19 @@ struct AudioEngine::Impl {
     // voice handles: starts still queued for the mixer (id -> command sequence, start time)
     struct PendingStart { uint64_t seq; float at; };
     std::map<VoiceId, PendingStart> pendingStarts;
-    mutable std::vector<VoiceStatus> status;
+    mutable std::vector<MixSeen> status;
     bool muted = false, paused = false;
     ListenerPose listener;
     Environment env;
     double time = 0;
     VoiceId nextId = 1;
     uint32_t rng[1] = {0x6C8E9CF5u};
+
+    VoiceId newVoice() {
+        const VoiceId made = nextId++;
+        if (nextId == kNoVoice) nextId = 1;
+        return made;
+    }
 
     // Commands reach the mixer only while something renders it; otherwise they would pile up.
     bool mixing() const { return initialized && (devOk ? !paused : !cfg.openDevice); }
@@ -193,53 +208,31 @@ struct AudioEngine::Impl {
         return {x, y, z, way.distance, way.gain, true};
     }
 
+    template <class Fill> void send(SoundOrder what, Fill fill) {
+        if (mixing()) mixer.push(what, fill);
+    }
     void sendGains() {
-        if (!mixing()) return;
-        MixCmd c;
-        c.kind = MixCmd::SetGains;
-        for (size_t i = 0; i < size_t(Bus::Count); ++i) c.gains[i] = busOn[i] ? bankGain[i] * user[i] : 0.0f;
-        c.master = muted ? 0.0f : bankMaster * userMaster;
-        mixer.push(std::move(c));
+        const auto gain = [this](Bus b) { return busOn[size_t(b)] ? bankGain[size_t(b)] * user[size_t(b)] : 0.0f; };
+        send(SoundOrder_GAINS, [&](MixOrder& o) {
+            o.gains = {gain(Bus::Sfx), gain(Bus::Ui), gain(Bus::Voice), gain(Bus::Music), gain(Bus::Ambient), muted ? 0.0f : bankMaster * userMaster};
+        });
     }
     void sendGroups() {
-        if (!mixing()) return;
-        MixCmd c;
-        c.kind = MixCmd::SetGroups;
-        c.groupDefs = std::make_shared<const std::vector<SoundGroupDef>>(groups);
-        mixer.push(std::move(c));
+        send(SoundOrder_NO_GROUPS, [](MixOrder&) {});
+        for (const auto& g : groups) send(SoundOrder_GROUP, [&](MixOrder& o) { o.play.most = g.max, o.play.steal = int32_t(g.steal); });
     }
     int headphones = -1;   // user override of env.binaural (-1 = bank)
     void sendEnv() {
-        if (!mixing()) return;
-        MixCmd c;
-        c.kind = MixCmd::SetEnv;
-        c.env = env;
-        if (headphones >= 0) c.env.binaural = headphones == 1;
-        mixer.push(std::move(c));
+        MixAir air = airRow(env);
+        if (headphones >= 0) air.binaural = headphones == 1;
+        send(SoundOrder_AIR, [&](MixOrder& o) { o.air = air; });
     }
-    std::shared_ptr<const SoundField> field, fieldBefore;   // the old one is freed here, not on the audio thread
-    void sendField() {
-        if (!mixing()) return;
-        MixCmd c;
-        c.kind = MixCmd::SetField;
-        c.field = field;
-        mixer.push(std::move(c));
-    }
-    void sendListener() {
-        if (!mixing()) return;
-        MixCmd c;
-        c.kind = MixCmd::SetListener;
-        c.listener = listener;
-        mixer.push(std::move(c));
-    }
+    std::shared_ptr<const SoundField> field;
+    void sendListener() { send(SoundOrder_EAR, [this](MixOrder& o) { o.ear = earRow(listener); }); }
     void startMusic(const std::string& name, float fade) {
         auto it = music.find(name);
         if (it == music.end() || !mixing()) return;
-        MixCmd c;
-        c.kind = MixCmd::Music;
-        c.playlist = it->second;
-        c.fade = fade;
-        mixer.push(std::move(c));
+        mixer.music(it->second, fade);
     }
 };
 
@@ -555,27 +548,15 @@ bool AudioEngine::hasMusic(std::string_view name) const { return impl_->music.co
 VoiceId AudioEngine::playClip(std::shared_ptr<const Clip> clip, const PlayParams& p, Bus bus, const DistanceDef& distance) {
     Impl& m = *impl_;
     if (!clip || clip->frames() == 0 || !m.mixing()) return kNoVoice;
-    const VoiceId vid = m.nextId++;
-    if (m.nextId == kNoVoice) m.nextId = 1;
-    MixCmd c;
-    c.kind = MixCmd::Play;
-    c.id = vid;
-    c.sound = kNoSound;
-    c.clip = std::move(clip);
-    c.volume = p.volume;
-    c.soundVolume = 1.0f;
-    c.pan = p.pan;
-    c.startAt = std::max(0.0f, p.startAt);
-    c.pitch = p.pitch;
-    c.bus = bus;
-    c.loop = p.loop > 0;
-    c.spatial = p.positional;
-    c.x = p.x; c.y = p.y; c.z = p.z;
-    c.distance = distance;
-    c.pairDistance = distance;
-    c.steal = Steal::None;
-    c.priority = 100;   // never stolen by effects
-    const uint64_t seq = m.mixer.push(std::move(c));
+    const VoiceId vid = m.newVoice();
+    const uint64_t seq = m.mixer.play(std::move(clip), nullptr, [&](MixPlay& row) {
+        place(row, vid, bus, p);
+        row.priority = 100;   // never stolen by effects
+        row.steal = int32_t(Steal::None);
+        row.pitch = p.pitch;
+        row.loop = p.loop > 0;
+        row.distance = row.pair = distanceRow(distance);
+    });
     m.pendingStarts[vid] = {seq, std::max(0.0f, p.startAt)};
     return vid;
 }
@@ -591,41 +572,36 @@ VoiceId AudioEngine::play(SoundId id, const PlayParams& p) {
     const ChoiceAsk ask{m.time, placed ? m.spot(p.x, p.y, p.z) : ChoiceSpot{}, m.env.speedOfSound, p.pitch, id, std::max(-1, p.variant), m.mixer.sampleRate(), p.positional, own};
     const ChoiceMade made = nemi_fdg_sound_choose(row(m.choices), row(m.groupCooldowns), row(m.lastPlay), row(m.lastGroupPlay), row(m.lastVariant), row(m.rng), earRow(m.listener), ask);
     if (!made.plays) return kNoVoice;
-    const VoiceId vid = m.nextId++;
-    if (m.nextId == kNoVoice) m.nextId = 1;
+    const VoiceId vid = m.newVoice();   // both halves of a near/far pair answer to it
 
-    auto pushVoice = [&](SoundId sid, MixCmd::Role role, int variant, float pitch) {
+    enum Role { Single, Near, Far };
+    auto pushVoice = [&](SoundId sid, Role role, int variant, float pitch) {
         const SoundDef& s = *sound(sid);
-        MixCmd c;
-        c.kind = MixCmd::Play;
-        c.id = vid;   // both halves of a near/far pair answer to the same voice id
-        c.sound = sid;
-        c.clip = own && sid == id ? p.clip : s.clips[size_t(variant)];
-        c.volume = s.volume * p.volume;
-        c.soundVolume = s.volume;
-        c.pan = p.pan;
-        c.startAt = std::max(0.0f, p.startAt);
-        c.pitch = pitch;
-        c.bus = s.bus;
-        c.priority = role == MixCmd::Far ? d->priority : s.priority;
-        c.maxInstances = s.maxInstances;
-        c.steal = s.steal;
-        for (size_t gi = 0; gi < s.groups.size() && gi < size_t(kMaxSoundGroups); ++gi) c.groups[gi] = int8_t(s.groups[gi]);
-        c.loop = p.loop < 0 ? s.loop : p.loop != 0;
-        c.spatial = made.spatial;
-        c.x = p.x; c.y = p.y; c.z = p.z;
-        c.distance = s.distance;
-        c.role = role;
-        c.pairDistance = d->distance;
-        c.pairFrom = d->farFrom;
-        c.delayFrames = uint32_t(made.delay);   // speed of sound: far explosions arrive late
-        c.duck = s.duckMusic;
-        c.sync = Quantize(s.sync);
-        const uint64_t seq = m.mixer.push(std::move(c));
-        if (role != MixCmd::Far) m.pendingStarts[vid] = {seq, std::max(0.0f, p.startAt)};
+        const uint64_t seq = m.mixer.play(own && sid == id ? p.clip : s.clips[size_t(variant)], nullptr, [&](MixPlay& row) {
+            place(row, vid, s.bus, p);
+            row.sound = sid;
+            row.delay = made.delay;   // speed of sound: far explosions arrive late
+            row.priority = role == Far ? d->priority : s.priority;
+            row.most = s.maxInstances;
+            row.steal = int32_t(s.steal);
+            int32_t* const groups[] = {&row.g0, &row.g1, &row.g2, &row.g3};
+            for (size_t i = 0; i < std::min(s.groups.size(), std::size(groups)); ++i) *groups[i] = s.groups[i];
+            row.role = role;
+            row.sync = s.sync;
+            row.volume *= s.volume;
+            row.own = s.volume;
+            row.pitch = pitch;
+            row.pair_from = d->farFrom;
+            row.duck = s.duckMusic;
+            row.distance = distanceRow(s.distance);
+            row.pair = distanceRow(d->distance);
+            row.loop = p.loop < 0 ? s.loop : p.loop != 0;
+            row.spatial = made.spatial;
+        });
+        if (role != Far) m.pendingStarts[vid] = {seq, std::max(0.0f, p.startAt)};
     };
-    pushVoice(id, made.paired ? MixCmd::Near : MixCmd::Single, made.variant, made.pitch);
-    if (made.far_variant >= 0) pushVoice(d->far, MixCmd::Far, made.far_variant, made.far_pitch);
+    pushVoice(id, made.paired ? Near : Single, made.variant, made.pitch);
+    if (made.far_variant >= 0) pushVoice(d->far, Far, made.far_variant, made.far_pitch);
     return vid;
 }
 
@@ -633,70 +609,40 @@ VoiceId AudioEngine::playFeed(std::shared_ptr<PcmFeed> feed, Bus bus, const Play
                               int priority, float duckMusic) {
     Impl& m = *impl_;
     if (!feed || !m.mixing()) return kNoVoice;
-    const VoiceId vid = m.nextId++;
-    if (m.nextId == kNoVoice) m.nextId = 1;
-    MixCmd c;
-    c.kind = MixCmd::Play;
-    c.id = vid;
-    c.feed = std::move(feed);
-    c.volume = p.volume;
-    c.pan = p.pan;
-    c.bus = bus;
-    c.priority = priority;
-    c.spatial = p.positional;
-    c.x = p.x; c.y = p.y; c.z = p.z;
-    c.distance = distance ? *distance : m.env.defaults;
-    c.duck = duckMusic;
-    c.fade = 0.01f;
-    m.mixer.push(std::move(c));
+    const VoiceId vid = m.newVoice();
+    m.mixer.play(nullptr, std::move(feed), [&](MixPlay& row) {
+        place(row, vid, bus, p);
+        row.priority = priority;
+        row.steal = int32_t(Steal::Farthest);
+        row.duck = duckMusic;
+        row.fade = 0.01f;
+        row.distance = row.pair = distanceRow(distance ? *distance : m.env.defaults);
+    });
     return vid;
 }
 
 void AudioEngine::stop(VoiceId v, float fade) {
-    if (v == kNoVoice || !impl_->mixing()) return;
-    MixCmd c;
-    c.kind = MixCmd::Stop;
-    c.id = v;
-    c.fade = fade;
-    impl_->mixer.push(std::move(c));
+    if (v != kNoVoice) impl_->send(SoundOrder_STOP, [&](MixOrder& o) { o.play.id = v, o.play.fade = fade; });
 }
 
 void AudioEngine::stopAll(float fade, uint32_t busMask) {
-    if (!impl_->mixing()) return;
-    MixCmd c;
-    c.kind = MixCmd::StopAll;
-    c.fade = fade;
-    c.busMask = busMask;
-    impl_->mixer.push(std::move(c));
+    impl_->send(SoundOrder_STOP_ALL, [&](MixOrder& o) { o.play.frames = busMask, o.play.fade = fade; });
 }
 
 void AudioEngine::setVoice(VoiceId v, const VoiceParams& p) {
-    if (v == kNoVoice || !impl_->mixing()) return;
-    MixCmd c;
-    c.kind = MixCmd::SetVoice;
-    c.id = v;
-    if (std::isfinite(p.volume)) { c.setMask |= 1; c.volume = p.volume; }
-    if (std::isfinite(p.pan)) { c.setMask |= 2; c.pan = p.pan; }
-    if (std::isfinite(p.pitch) && p.pitch > 0) { c.setMask |= 4; c.pitch = p.pitch; }
-    if (c.setMask) impl_->mixer.push(std::move(c));
+    const int32_t what = (std::isfinite(p.volume) ? 1 : 0) | (std::isfinite(p.pan) ? 2 : 0) | (std::isfinite(p.pitch) && p.pitch > 0 ? 4 : 0);
+    if (v != kNoVoice && what) impl_->send(SoundOrder_CHANGE, [&](MixOrder& o) {
+        o.play.id = v, o.play.sound = what;
+        o.play.volume = p.volume, o.play.pitch = p.pitch, o.play.pan = p.pan;
+    });
 }
 
 void AudioEngine::pauseVoice(VoiceId v, bool paused) {
-    if (v == kNoVoice || !impl_->mixing()) return;
-    MixCmd c;
-    c.kind = MixCmd::PauseVoice;
-    c.id = v;
-    c.paused = paused;
-    impl_->mixer.push(std::move(c));
+    if (v != kNoVoice) impl_->send(SoundOrder_PAUSE, [&](MixOrder& o) { o.play.id = v, o.on = paused; });
 }
 
 void AudioEngine::seekVoice(VoiceId v, float seconds) {
-    if (v == kNoVoice || !impl_->mixing() || !std::isfinite(seconds)) return;
-    MixCmd c;
-    c.kind = MixCmd::SeekVoice;
-    c.id = v;
-    c.startAt = std::max(0.0f, seconds);
-    impl_->mixer.push(std::move(c));
+    if (v != kNoVoice && std::isfinite(seconds)) impl_->send(SoundOrder_SEEK, [&](MixOrder& o) { o.play.id = v, o.play.start = std::max(0.0f, seconds); });
 }
 
 VoiceState AudioEngine::voiceState(VoiceId v) const {
@@ -720,12 +666,7 @@ float AudioEngine::clipSeconds(SoundId id, int variant) const {
 bool AudioEngine::scripted() const { return impl_->scripted; }
 
 void AudioEngine::setVoicePosition(VoiceId v, float x, float y, float z) {
-    if (v == kNoVoice || !impl_->mixing()) return;
-    MixCmd c;
-    c.kind = MixCmd::SetPos;
-    c.id = v;
-    c.x = x; c.y = y; c.z = z;
-    impl_->mixer.push(std::move(c));
+    if (v != kNoVoice) impl_->send(SoundOrder_MOVE, [&](MixOrder& o) { o.play.id = v, o.play.x = x, o.play.y = y, o.play.z = z; });
 }
 
 void AudioEngine::setListener(const ListenerPose& pose) {
@@ -747,9 +688,8 @@ void AudioEngine::setListener(float x, float z, float yaw, float radius) {
 void AudioEngine::setSoundField(std::shared_ptr<const SoundField> field) {
     Impl& m = *impl_;
     if (field == m.field) return;
-    m.fieldBefore = std::move(m.field);
     m.field = std::move(field);
-    m.sendField();
+    if (m.mixing()) m.mixer.field(m.field);
 }
 const std::shared_ptr<const SoundField>& AudioEngine::soundField() const { return impl_->field; }
 
@@ -813,11 +753,7 @@ void AudioEngine::stopMusic(float fade) {
     Impl& m = *impl_;
     m.currentMusic.clear();
     m.pendingMusic.clear();
-    if (!m.mixing()) return;
-    MixCmd c;
-    c.kind = MixCmd::StopMusic;
-    c.fade = fade;
-    m.mixer.push(std::move(c));
+    m.send(SoundOrder_STOP_MUSIC, [&](MixOrder& o) { o.play.fade = fade; });
 }
 
 const std::string& AudioEngine::currentMusic() const { return impl_->currentMusic; }
@@ -830,11 +766,7 @@ bool AudioEngine::musicHasLayers(std::string_view name) const {
 void AudioEngine::setMusicIntensity(float v) {
     Impl& m = *impl_;
     m.intensity = std::clamp(v, 0.0f, 1.0f);
-    if (!m.mixing()) return;
-    MixCmd c;
-    c.kind = MixCmd::SetIntensity;
-    c.intensity = m.intensity;
-    m.mixer.push(std::move(c));
+    m.send(SoundOrder_INTENSITY, [&](MixOrder& o) { o.value = m.intensity; });
 }
 
 float AudioEngine::musicIntensity() const { return impl_->intensity; }
@@ -844,11 +776,7 @@ void AudioEngine::setMusicGain(float v) {
     v = std::isfinite(v) ? std::clamp(v, 0.0f, 4.0f) : 1.0f;
     if (v == m.musicGain) return;
     m.musicGain = v;
-    if (!m.mixing()) return;
-    MixCmd c;
-    c.kind = MixCmd::MusicGain;
-    c.volume = v;
-    m.mixer.push(std::move(c));
+    m.send(SoundOrder_MUSIC_GAIN, [&](MixOrder& o) { o.value = v; });
 }
 float AudioEngine::musicGain() const { return impl_->musicGain; }
 
@@ -930,6 +858,7 @@ void AudioEngine::loadSettings(const std::string& text) {
 void AudioEngine::update(double dt) {
     Impl& m = *impl_;
     m.time += std::max(0.0, dt);
+    m.mixer.release();
     if (!m.pendingMusic.empty() && m.mixing()) { m.startMusic(m.pendingMusic, m.pendingFade); m.pendingMusic.clear(); }
     if (!m.pendingStarts.empty()) { // starts the mixer has applied are reported by its status
         uint64_t applied = 0;
