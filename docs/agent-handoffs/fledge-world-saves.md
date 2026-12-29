@@ -12,13 +12,15 @@ In `engine/fledge/game/`, not connected yet: the setup of a match moves first, t
 How they were compared (Linux container, x64, GCC), by a program that has the C++ and the Fledge and is not in the repository:
 
 - 375 tests that step a match, every 50 steps: the bytes of the state, its checksum, and what loading gives are the same;
-- the same tests with whole steps by `match_run.fdg`: the checksum after each step is that of the C++ of before the move (being run, see below).
+- the same tests with whole steps by `match_run.fdg`: the checksum after each step is that of the C++ of before the move. 38 of
+  the first 40 names are the same, one had an error that is mended and has not run again, one reads a map that the old tree has and this one has
+  not; the other 336 have not run yet.
 
 Mended in what a match does already: sleeping cars asked for a square of the speed instead of the speed, bosses of a cast were taken out of the wrong
 list of the living when a save was loaded, triggers without a memory of their own, a draw as the result of a match.
 Functions of `engine/fledge/game/` that were the same but for their names are one now: 3900 lines less.
 
-NOT RUN: bytes of replays and timelines against C++, float mode, exported games, Metal, WebAssembly, MSVC, macOS, iOS, Android, GPU, Studio tests.
+NOT RUN: the whole file of a save (`match_run.write`, `match_run.read`) against C++, whole steps of 336 tests, bytes of replays and timelines against C++, float mode, exported games, Metal, WebAssembly, MSVC, macOS, iOS, Android, GPU, Studio tests.
 
 Next: the setup of a match by the game clients thread calls `match_run`; then `MatchCrossing.cpp`, `MatchSession.cpp`, `Save.cpp` and
 `Simulation.cpp` go.
