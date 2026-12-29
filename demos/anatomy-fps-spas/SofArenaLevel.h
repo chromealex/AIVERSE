@@ -3,10 +3,13 @@
 // Runtime lighting/atmosphere, static-packet-cached rendering, pipeline-warmup model
 // collection, solid AABB collision, and raycast queries.
 
+#include "Called.h"
 #include "SofArenaBuilder.h"
+#include "VividEnemyTypes.h"
 #include "engine/render/Prisma.h"
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -29,11 +32,6 @@ struct RaySolidHit {
 
 class SofArenaLevel final {
 public:
-    static constexpr float kYardMinX = SofArenaBuilder::kYardMinX;
-    static constexpr float kYardMaxX = SofArenaBuilder::kYardMaxX;
-    static constexpr float kYardMinZ = SofArenaBuilder::kYardMinZ;
-    static constexpr float kYardMaxZ = SofArenaBuilder::kYardMaxZ;
-
     bool init(gfx::Device& device, const std::string& stylesDir) {
         SofArenaBuilder::buildAll(device, stylesDir, scene_);
         return true;
@@ -254,159 +252,38 @@ public:
     }
 
     render::float3 clampAndSlideXZ(render::float3 pos, float radius) const noexcept {
-        pos.x = std::clamp(pos.x, kYardMinX + radius, kYardMaxX - radius);
-        pos.z = std::clamp(pos.z, kYardMinZ + radius, kYardMaxZ - radius);
-
-        for (int pass = 0; pass < 2; ++pass) {
-            for (const auto& box : scene_.solids) {
-                if (box.maxPt.y < 0.25f) {
-                    continue;
-                }
-                const float cx = std::clamp(pos.x, box.minPt.x, box.maxPt.x);
-                const float cz = std::clamp(pos.z, box.minPt.z, box.maxPt.z);
-                const float dx = pos.x - cx;
-                const float dz = pos.z - cz;
-                const float distSq = dx * dx + dz * dz;
-                if (distSq < radius * radius) {
-                    if (distSq > 1e-6f) {
-                        const float d = std::sqrt(distSq);
-                        const float push = radius - d;
-                        pos.x += (dx / d) * push;
-                        pos.z += (dz / d) * push;
-                    } else {
-                        const float penLeft = std::abs(pos.x - box.minPt.x);
-                        const float penRight = std::abs(box.maxPt.x - pos.x);
-                        const float penBack = std::abs(pos.z - box.minPt.z);
-                        const float penFront = std::abs(box.maxPt.z - pos.z);
-                        const float m = std::min({penLeft, penRight, penBack, penFront});
-                        if (m == penLeft) pos.x = box.minPt.x - radius;
-                        else if (m == penRight) pos.x = box.maxPt.x + radius;
-                        else if (m == penBack) pos.z = box.minPt.z - radius;
-                        else pos.z = box.maxPt.z + radius;
-                    }
-                }
-            }
-        }
-        return pos;
+        const AnatomySpot spot = nemi_anatomy_stand(boxes(), pos.x, pos.z, radius);
+        return {spot.x, pos.y, spot.z};
     }
 
-    void collideFragment(render::float3& pos,
-                         render::float3& vel,
-                         float radius,
-                         bool& bounced) const noexcept {
-        bounced = false;
-        if (pos.x < kYardMinX + radius) {
-            pos.x = kYardMinX + radius;
-            vel.x = std::abs(vel.x) * 0.42f;
-            bounced = true;
-        } else if (pos.x > kYardMaxX - radius) {
-            pos.x = kYardMaxX - radius;
-            vel.x = -std::abs(vel.x) * 0.42f;
-            bounced = true;
-        }
-        if (pos.z < kYardMinZ + radius) {
-            pos.z = kYardMinZ + radius;
-            vel.z = std::abs(vel.z) * 0.42f;
-            bounced = true;
-        } else if (pos.z > kYardMaxZ - radius) {
-            pos.z = kYardMaxZ - radius;
-            vel.z = -std::abs(vel.z) * 0.42f;
-            bounced = true;
-        }
-
-        for (const auto& box : scene_.solids) {
-            if (pos.y - radius > box.maxPt.y || pos.y + radius < box.minPt.y) {
-                continue;
-            }
-            const float cx = std::clamp(pos.x, box.minPt.x, box.maxPt.x);
-            const float cy = std::clamp(pos.y, box.minPt.y, box.maxPt.y);
-            const float cz = std::clamp(pos.z, box.minPt.z, box.maxPt.z);
-            const float dx = pos.x - cx;
-            const float dy = pos.y - cy;
-            const float dz = pos.z - cz;
-            const float distSq = dx * dx + dy * dy + dz * dz;
-            if (distSq >= radius * radius) {
-                continue;
-            }
-            if (distSq > 1e-6f) {
-                const float d = std::sqrt(distSq);
-                const render::float3 n{dx / d, dy / d, dz / d};
-                pos += n * (radius - d);
-                const float vn = render::dot(vel, n);
-                if (vn < 0.0f) {
-                    vel = vel - n * (1.42f * vn);
-                    vel = vel * 0.72f;
-                    bounced = true;
-                }
-            }
-        }
+    // One step of who walks in the yard (0 a person, 1 the machine, 2 the spider), see fledge/walking.fdg; true when they walked.
+    bool walk(int who, EnemyBehaviorMode behavior, render::float3 player, render::float3 home, float speed, float ease, float dt,
+              render::float3& pos, float& yaw, float& phase) const noexcept {
+        const AnatomyWalk to = nemi_anatomy_walk(boxes(), who, static_cast<int>(behavior), {pos.x, pos.z, yaw, phase, 0}, {home.x, home.z},
+            {player.x, player.z}, speed, ease, dt);
+        if (to.going) pos = {to.x, who == 0 ? pos.y : 0.0f, to.z};
+        yaw = to.yaw;
+        phase = to.phase;
+        return to.going != 0;
     }
 
-    RaySolidHit raycastSolids(const render::float3& origin,
-                              const render::float3& dir,
-                              float maxDist) const noexcept {
-        RaySolidHit best;
-        best.distance = maxDist;
+    RaySolidHit raycastSolids(const render::float3& origin, const render::float3& dir, float maxDist) const noexcept {
+        const AnatomyEnd end = nemi_anatomy_ray(boxes(), origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, maxDist);
+        RaySolidHit hit;
+        hit.distance = end.way;
+        if (end.solid < -1) return hit;
+        hit.hit = true;
+        hit.point = origin + dir * end.way;
+        hit.normal = {end.x, end.y, end.z};
+        hit.metallic = end.solid >= 0 && scene_.solids[static_cast<std::size_t>(end.solid)].metallic;
+        return hit;
+    }
 
-        if (dir.y < -1e-5f && origin.y > 0.0f) {
-            const float t = -origin.y / dir.y;
-            if (t > 0.02f && t < best.distance) {
-                best.hit = true;
-                best.distance = t;
-                best.point = origin + dir * t;
-                best.normal = {0.0f, 1.0f, 0.0f};
-                best.metallic = false;
-            }
-        }
-
-        for (const auto& box : scene_.solids) {
-            float tMin = 0.02f;
-            float tMax = best.distance;
-            render::float3 hitNormal{0.0f, 1.0f, 0.0f};
-            bool ok = true;
-
-            const float o[3] = {origin.x, origin.y, origin.z};
-            const float d[3] = {dir.x, dir.y, dir.z};
-            const float bMin[3] = {box.minPt.x, box.minPt.y, box.minPt.z};
-            const float bMax[3] = {box.maxPt.x, box.maxPt.y, box.maxPt.z};
-
-            for (int axis = 0; axis < 3; ++axis) {
-                if (std::abs(d[axis]) < 1e-6f) {
-                    if (o[axis] < bMin[axis] || o[axis] > bMax[axis]) {
-                        ok = false;
-                        break;
-                    }
-                    continue;
-                }
-                const float invD = 1.0f / d[axis];
-                float t0 = (bMin[axis] - o[axis]) * invD;
-                float t1 = (bMax[axis] - o[axis]) * invD;
-                float sign = -1.0f;
-                if (t0 > t1) {
-                    std::swap(t0, t1);
-                    sign = 1.0f;
-                }
-                if (t0 > tMin) {
-                    tMin = t0;
-                    hitNormal = {axis == 0 ? sign : 0.0f,
-                                 axis == 1 ? sign : 0.0f,
-                                 axis == 2 ? sign : 0.0f};
-                }
-                tMax = std::min(tMax, t1);
-                if (tMin > tMax) {
-                    ok = false;
-                    break;
-                }
-            }
-            if (ok && tMin < best.distance) {
-                best.hit = true;
-                best.distance = tMin;
-                best.point = origin + dir * tMin;
-                best.normal = hitNormal;
-                best.metallic = box.metallic;
-            }
-        }
-        return best;
+    // The solids for calls into Fledge.
+    fl_arr_AnatomySolid boxes() const noexcept {
+        static_assert(sizeof(SolidBox) == sizeof(AnatomySolid) && offsetof(SolidBox, maxPt) == offsetof(AnatomySolid, to_x));
+        auto* first = const_cast<SolidBox*>(scene_.solids.data());
+        return {reinterpret_cast<AnatomySolid*>(first), static_cast<int64_t>(scene_.solids.size())};
     }
 
     const std::vector<SolidBox>& solids() const noexcept { return scene_.solids; }

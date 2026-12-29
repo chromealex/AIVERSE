@@ -114,6 +114,95 @@ FL_STATIC_ASSERT(offsetof(AnatomyFit, x) == 8);
 FL_STATIC_ASSERT(offsetof(AnatomyFit, y) == 12);
 FL_STATIC_ASSERT(offsetof(AnatomyFit, z) == 16);
 FL_STATIC_ASSERT(offsetof(AnatomyFit, muzzle) == 20);
+typedef struct AnatomyMove { int32_t joint; int32_t kind; float x; float y; float z; float angle; } AnatomyMove; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(AnatomyMove) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(AnatomyMove) == 4);
+FL_STATIC_ASSERT(offsetof(AnatomyMove, joint) == 0);
+FL_STATIC_ASSERT(offsetof(AnatomyMove, kind) == 4);
+FL_STATIC_ASSERT(offsetof(AnatomyMove, x) == 8);
+FL_STATIC_ASSERT(offsetof(AnatomyMove, y) == 12);
+FL_STATIC_ASSERT(offsetof(AnatomyMove, z) == 16);
+FL_STATIC_ASSERT(offsetof(AnatomyMove, angle) == 20);
+typedef struct AnatomyWalk { float x; float z; float yaw; float phase; int32_t going; } AnatomyWalk; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(AnatomyWalk) == 20);
+FL_STATIC_ASSERT(FL_ALIGNOF(AnatomyWalk) == 4);
+FL_STATIC_ASSERT(offsetof(AnatomyWalk, x) == 0);
+FL_STATIC_ASSERT(offsetof(AnatomyWalk, z) == 4);
+FL_STATIC_ASSERT(offsetof(AnatomyWalk, yaw) == 8);
+FL_STATIC_ASSERT(offsetof(AnatomyWalk, phase) == 12);
+FL_STATIC_ASSERT(offsetof(AnatomyWalk, going) == 16);
+typedef struct AnatomySpot { float x; float z; } AnatomySpot; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(AnatomySpot) == 8);
+FL_STATIC_ASSERT(FL_ALIGNOF(AnatomySpot) == 4);
+FL_STATIC_ASSERT(offsetof(AnatomySpot, x) == 0);
+FL_STATIC_ASSERT(offsetof(AnatomySpot, z) == 4);
+typedef struct AnatomySag { float high; float pitch; float roll; float x; float z; } AnatomySag; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(AnatomySag) == 20);
+FL_STATIC_ASSERT(FL_ALIGNOF(AnatomySag) == 4);
+FL_STATIC_ASSERT(offsetof(AnatomySag, high) == 0);
+FL_STATIC_ASSERT(offsetof(AnatomySag, pitch) == 4);
+FL_STATIC_ASSERT(offsetof(AnatomySag, roll) == 8);
+FL_STATIC_ASSERT(offsetof(AnatomySag, x) == 12);
+FL_STATIC_ASSERT(offsetof(AnatomySag, z) == 16);
+typedef struct AnatomyEnd { float way; float x; float y; float z; int32_t solid; } AnatomyEnd; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(AnatomyEnd) == 20);
+FL_STATIC_ASSERT(FL_ALIGNOF(AnatomyEnd) == 4);
+FL_STATIC_ASSERT(offsetof(AnatomyEnd, way) == 0);
+FL_STATIC_ASSERT(offsetof(AnatomyEnd, x) == 4);
+FL_STATIC_ASSERT(offsetof(AnatomyEnd, y) == 8);
+FL_STATIC_ASSERT(offsetof(AnatomyEnd, z) == 12);
+FL_STATIC_ASSERT(offsetof(AnatomyEnd, solid) == 16);
+typedef struct AnatomyLanding { int32_t events; float fall; } AnatomyLanding; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(AnatomyLanding) == 8);
+FL_STATIC_ASSERT(FL_ALIGNOF(AnatomyLanding) == 4);
+FL_STATIC_ASSERT(offsetof(AnatomyLanding, events) == 0);
+FL_STATIC_ASSERT(offsetof(AnatomyLanding, fall) == 4);
+typedef struct AnatomyShot { int32_t pellets; int32_t power; int32_t calibre; int32_t push; float spread; } AnatomyShot; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(AnatomyShot) == 20);
+FL_STATIC_ASSERT(FL_ALIGNOF(AnatomyShot) == 4);
+FL_STATIC_ASSERT(offsetof(AnatomyShot, pellets) == 0);
+FL_STATIC_ASSERT(offsetof(AnatomyShot, power) == 4);
+FL_STATIC_ASSERT(offsetof(AnatomyShot, calibre) == 8);
+FL_STATIC_ASSERT(offsetof(AnatomyShot, push) == 12);
+FL_STATIC_ASSERT(offsetof(AnatomyShot, spread) == 16);
+typedef struct AnatomyGun { int32_t weapon; int32_t carbine; int32_t shells; int32_t grenades; float pause; float equip; float load; float load_all; float load_sound; float kick; float bolt; float flash; float cut_flash; float pin; float pump_wait; float pump; int32_t case_kind; float aim; float roll; float step; float sway; int32_t events; bool aims; } AnatomyGun; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(AnatomyGun) == 92);
+FL_STATIC_ASSERT(FL_ALIGNOF(AnatomyGun) == 4);
+FL_STATIC_ASSERT(offsetof(AnatomyGun, weapon) == 0);
+FL_STATIC_ASSERT(offsetof(AnatomyGun, carbine) == 4);
+FL_STATIC_ASSERT(offsetof(AnatomyGun, shells) == 8);
+FL_STATIC_ASSERT(offsetof(AnatomyGun, grenades) == 12);
+FL_STATIC_ASSERT(offsetof(AnatomyGun, pause) == 16);
+FL_STATIC_ASSERT(offsetof(AnatomyGun, equip) == 20);
+FL_STATIC_ASSERT(offsetof(AnatomyGun, load) == 24);
+FL_STATIC_ASSERT(offsetof(AnatomyGun, load_all) == 28);
+FL_STATIC_ASSERT(offsetof(AnatomyGun, load_sound) == 32);
+FL_STATIC_ASSERT(offsetof(AnatomyGun, kick) == 36);
+FL_STATIC_ASSERT(offsetof(AnatomyGun, bolt) == 40);
+FL_STATIC_ASSERT(offsetof(AnatomyGun, flash) == 44);
+FL_STATIC_ASSERT(offsetof(AnatomyGun, cut_flash) == 48);
+FL_STATIC_ASSERT(offsetof(AnatomyGun, pin) == 52);
+FL_STATIC_ASSERT(offsetof(AnatomyGun, pump_wait) == 56);
+FL_STATIC_ASSERT(offsetof(AnatomyGun, pump) == 60);
+FL_STATIC_ASSERT(offsetof(AnatomyGun, case_kind) == 64);
+FL_STATIC_ASSERT(offsetof(AnatomyGun, aim) == 68);
+FL_STATIC_ASSERT(offsetof(AnatomyGun, roll) == 72);
+FL_STATIC_ASSERT(offsetof(AnatomyGun, step) == 76);
+FL_STATIC_ASSERT(offsetof(AnatomyGun, sway) == 80);
+FL_STATIC_ASSERT(offsetof(AnatomyGun, events) == 84);
+FL_STATIC_ASSERT(offsetof(AnatomyGun, aims) == 88);
+typedef struct AnatomyHold { float x; float y; float z; float pitch; float yaw; float pump; float drop; float pull; float light; } AnatomyHold; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(AnatomyHold) == 36);
+FL_STATIC_ASSERT(FL_ALIGNOF(AnatomyHold) == 4);
+FL_STATIC_ASSERT(offsetof(AnatomyHold, x) == 0);
+FL_STATIC_ASSERT(offsetof(AnatomyHold, y) == 4);
+FL_STATIC_ASSERT(offsetof(AnatomyHold, z) == 8);
+FL_STATIC_ASSERT(offsetof(AnatomyHold, pitch) == 12);
+FL_STATIC_ASSERT(offsetof(AnatomyHold, yaw) == 16);
+FL_STATIC_ASSERT(offsetof(AnatomyHold, pump) == 20);
+FL_STATIC_ASSERT(offsetof(AnatomyHold, drop) == 24);
+FL_STATIC_ASSERT(offsetof(AnatomyHold, pull) == 28);
+FL_STATIC_ASSERT(offsetof(AnatomyHold, light) == 32);
 #ifndef FL_TYPE_fl_arr_u8
 #define FL_TYPE_fl_arr_u8
 typedef struct { uint8_t *ptr; int64_t len; } fl_arr_u8;
@@ -164,6 +253,16 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_AnatomyMark) == FL_ALIGNOF(int64_t));
 typedef struct { float *ptr; int64_t len; } fl_arr_f32;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_f32) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_arr_AnatomyMove
+#define FL_TYPE_fl_arr_AnatomyMove
+typedef struct { AnatomyMove *ptr; int64_t len; } fl_arr_AnatomyMove;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_AnatomyMove) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_long
+#define FL_TYPE_fl_arr_long
+typedef struct { int64_t *ptr; int64_t len; } fl_arr_long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_long) == FL_ALIGNOF(int64_t));
+#endif
 
 /* the library: nemi_anatomy_fdg_init is optional (the first call does it); see spec/export.md */
 #define FLEDGE_NEMI_ANATOMY_FDG_ABI_VERSION 1u
@@ -200,6 +299,74 @@ fl_arr_f32 nemi_anatomy_surfaces(void);
 /* the result lives until the call after next on this thread: copy it, or call nemi_anatomy_fdg_keep() to keep it until nemi_anatomy_fdg_thread_end() */
 fl_str nemi_anatomy_surface_names(void);
 AnatomyFit nemi_anatomy_fit(fl_arr_f32 corners, int32_t stride, float lx, float ly, float lz, float tx, float ty, float tz);
+/* the result lives until the call after next on this thread: copy it, or call nemi_anatomy_fdg_keep() to keep it until nemi_anatomy_fdg_thread_end() */
+fl_str nemi_anatomy_joints(fl_str who);
+/* the result lives until the call after next on this thread: copy it, or call nemi_anatomy_fdg_keep() to keep it until nemi_anatomy_fdg_thread_end() */
+fl_arr_AnatomyMove nemi_anatomy_standing(float limp, float side, float walked, float walk, float shake, int32_t zone, float dx, float dz, float unit);
+/* the result lives until the call after next on this thread: copy it, or call nemi_anatomy_fdg_keep() to keep it until nemi_anatomy_fdg_thread_end() */
+fl_arr_AnatomyMove nemi_anatomy_falling(float done, float high, float shift, float dz, float seconds, float head, bool dead, int32_t lost, float unit);
+float nemi_anatomy_stride(float dt, float limp, float speed);
+/* the result lives until the call after next on this thread: copy it, or call nemi_anatomy_fdg_keep() to keep it until nemi_anatomy_fdg_thread_end() */
+fl_arr_AnatomyMove nemi_anatomy_machine(float walked, float speed, float limp, float side, float seconds, float shake, int32_t zone, float dx, float dz, int32_t lost);
+/* the result lives until the call after next on this thread: copy it, or call nemi_anatomy_fdg_keep() to keep it until nemi_anatomy_fdg_thread_end() */
+fl_arr_f32 nemi_anatomy_doll(fl_str who);
+/* the result lives until the call after next on this thread: copy it, or call nemi_anatomy_fdg_keep() to keep it until nemi_anatomy_fdg_thread_end() */
+fl_str nemi_anatomy_doll_joints(fl_str who);
+AnatomyWalk nemi_anatomy_walk(fl_arr_AnatomySolid solids, int32_t who, int32_t what, AnatomyWalk at, AnatomySpot home, AnatomySpot player, float speed, float ease, float dt);
+float nemi_anatomy_person_speed(float walk, float run, bool to_player, float legs, float limp);
+float nemi_anatomy_ease(int32_t who, float legs, float limp);
+AnatomySag nemi_anatomy_sag(float limp, float sx, float sz);
+AnatomySpot nemi_anatomy_stand(fl_arr_AnatomySolid solids, float x, float z, float radius);
+AnatomyEnd nemi_anatomy_ray(fl_arr_AnatomySolid solids, float x, float y, float z, float dx, float dy, float dz, float reach);
+float nemi_anatomy_stain(fl_arr_AnatomySolid solids, float x, float y, float z, float nx, float ny, float nz, float radius);
+void nemi_anatomy_drift(fl_arr_f32 rows, int32_t stride, int32_t age, float weight, float dt, bool lands);
+void nemi_anatomy_cases(fl_arr_f32 rows, int32_t stride, float dt);
+int32_t nemi_anatomy_grenade(fl_arr_AnatomySolid solids, fl_arr_f32 row, float dt);
+AnatomyLanding nemi_anatomy_piece(fl_arr_AnatomySolid solids, fl_arr_f32 row, float dt);
+bool nemi_anatomy_blown(fl_arr_f32 row, float x, float y, float z);
+void nemi_anatomy_grow(fl_arr_f32 rows, int32_t stride, float dt);
+/* the result lives until the call after next on this thread: copy it, or call nemi_anatomy_fdg_keep() to keep it until nemi_anatomy_fdg_thread_end() */
+fl_arr_f32 nemi_anatomy_sparks(fl_arr_long dice, float x, float y, float z, float nx, float ny, float nz, int32_t count);
+/* the result lives until the call after next on this thread: copy it, or call nemi_anatomy_fdg_keep() to keep it until nemi_anatomy_fdg_thread_end() */
+fl_arr_f32 nemi_anatomy_drops(fl_arr_long dice, float x, float y, float z, float dx, float dy, float dz, int32_t count);
+/* the result lives until the call after next on this thread: copy it, or call nemi_anatomy_fdg_keep() to keep it until nemi_anatomy_fdg_thread_end() */
+fl_arr_f32 nemi_anatomy_pool(fl_arr_long dice, float radius);
+/* the result lives until the call after next on this thread: copy it, or call nemi_anatomy_fdg_keep() to keep it until nemi_anatomy_fdg_thread_end() */
+fl_arr_f32 nemi_anatomy_thrown(fl_arr_long dice, int32_t kind, float dx, float dy, float dz);
+/* the result lives until the call after next on this thread: copy it, or call nemi_anatomy_fdg_keep() to keep it until nemi_anatomy_fdg_thread_end() */
+fl_arr_f32 nemi_anatomy_lumps(fl_arr_long dice, float x, float y, float z, float dx, float dy, float dz, int32_t count);
+/* the result lives until the call after next on this thread: copy it, or call nemi_anatomy_fdg_keep() to keep it until nemi_anatomy_fdg_thread_end() */
+fl_arr_f32 nemi_anatomy_splinter(fl_arr_long dice);
+/* the result lives until the call after next on this thread: copy it, or call nemi_anatomy_fdg_keep() to keep it until nemi_anatomy_fdg_thread_end() */
+fl_arr_f32 nemi_anatomy_kick(fl_arr_long dice, float dx, float dy, float dz, float force);
+AnatomyShot nemi_anatomy_shot(int32_t weapon, int32_t preset);
+/* the result lives until the call after next on this thread: copy it, or call nemi_anatomy_fdg_keep() to keep it until nemi_anatomy_fdg_thread_end() */
+fl_arr_f32 nemi_anatomy_pellets(fl_arr_long dice, float ax, float ay, float az, float rx, float ry, float rz, float ux, float uy, float uz, int32_t count, float spread);
+/* the result lives until the call after next on this thread: copy it, or call nemi_anatomy_fdg_keep() to keep it until nemi_anatomy_fdg_thread_end() */
+fl_arr_int nemi_anatomy_joined(fl_arr_int hits, int32_t how, int32_t most);
+int32_t nemi_anatomy_first(fl_arr_f32 balls, float x, float y, float z, float dx, float dy, float dz, float reach);
+float nemi_anatomy_push(int32_t weapon, int32_t what);
+/* the result lives until the call after next on this thread: copy it, or call nemi_anatomy_fdg_keep() to keep it until nemi_anatomy_fdg_thread_end() */
+fl_str nemi_anatomy_told(fl_str weapon, fl_str zones, fl_str layer, bool armour, int32_t wounds, int32_t fractures, int32_t severed, int32_t gibs);
+/* the result lives until the call after next on this thread: copy it, or call nemi_anatomy_fdg_keep() to keep it until nemi_anatomy_fdg_thread_end() */
+fl_str nemi_anatomy_told_blast(int32_t severed, int32_t gibs, int32_t shards);
+AnatomyGun nemi_anatomy_gun(void);
+int32_t nemi_anatomy_gun_holds(int32_t weapon);
+/* the result lives until the call after next on this thread: copy it, or call nemi_anatomy_fdg_keep() to keep it until nemi_anatomy_fdg_thread_end() */
+fl_str nemi_anatomy_gun_sound(int32_t weapon);
+int32_t nemi_anatomy_gun_left(AnatomyGun g, int32_t weapon);
+AnatomyGun nemi_anatomy_gun_take(AnatomyGun g, int32_t weapon);
+AnatomyGun nemi_anatomy_gun_ready(AnatomyGun g, int32_t weapon);
+AnatomyGun nemi_anatomy_gun_aim(AnatomyGun g, bool wish);
+AnatomyGun nemi_anatomy_gun_turn(AnatomyGun g, float by);
+AnatomyGun nemi_anatomy_gun_turn_on(AnatomyGun g);
+bool nemi_anatomy_gun_can_shoot(AnatomyGun g, int32_t weapon, bool endless);
+AnatomyGun nemi_anatomy_gun_shoot(AnatomyGun g, int32_t weapon, bool endless);
+bool nemi_anatomy_gun_can_load(AnatomyGun g);
+AnatomyGun nemi_anatomy_gun_load(AnatomyGun g);
+AnatomyGun nemi_anatomy_gun_go(AnatomyGun g, float dt, float walk);
+AnatomyGun nemi_anatomy_gun_step(AnatomyGun g, float dt);
+AnatomyHold nemi_anatomy_gun_hold(AnatomyGun g);
 
 #ifdef __cplusplus
 }

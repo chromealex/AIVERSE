@@ -18,6 +18,7 @@
 #include <vector>
 #include "../../data/Json.h"
 #include "engine/nav/MapGrid.h"
+#include "engine/view/fledge/ViewGround.h"
 
 namespace nemi::game::terrain {
 
@@ -38,6 +39,7 @@ struct DetailSurface {
     float at(int i, int j) const;                 // clamped sample
     float sample(float x, float z) const;         // bilinear, world (cell) coordinates, clamped to the map
     void init(int width, int height, int scale);  // flat 0
+    fledge::GroundSamples samples() const { return {w, h, k, hgt}; }
 };
 
 // Largest power-of-two scale <= want whose sample grid fits maxSamples (>= 1).

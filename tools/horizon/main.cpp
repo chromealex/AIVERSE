@@ -51,7 +51,7 @@ void help() {
 bool readBytes(const fs::path& file,std::vector<uint8_t>& bytes) {
     std::error_code ec;
     const uintmax_t size=fs::file_size(file,ec);
-    if(ec||size>terraweave::horizon_archive_detail::kMaxBytes)return false;
+    if(ec||size>terraweave::kHorizonArchiveMaxBytes)return false;
     std::ifstream f(file,std::ios::binary);
     if(!f)return false;
     bytes.assign(std::istreambuf_iterator<char>(f),{});

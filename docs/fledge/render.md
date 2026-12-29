@@ -11,6 +11,8 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Maps of Quake III, BSP, with their scripts | `model_bsp.fdg`, `bsp_scripts.fdg` | `engine/render/ModelBsp.cpp`, `BspShaderImages.h` |
 | Collada, DAE | `model_dae.fdg`, `dae_data.fdg` (sources, materials), `dae_shape.fdg`, `dae_nodes.fdg`, `dae_motion.fdg`; `xml.fdg` | `engine/render/ModelDae.cpp` |
 | glTF 2.0, .gltf and .glb | `model_gltf.fdg`, `gltf_data.fdg` (buffers, accessors), `gltf_looks.fdg` (pictures, materials), `gltf_shape.fdg`, `gltf_scene.fdg` | `engine/render/ModelGltf.cpp` |
+| Graphs of textures of the material editor: reading and checking, functions and parameters, formulas, drawing without the graphics card, the shaders of whole graphs and of single places, which places are made together and where their values stand | `texture_graphs.fdg`, `texture_ops.fdg`, `texture_fields.fdg`, `texture_formulas.fdg`, `texture_images.fdg`, `texture_draw.fdg`, `texture_shaders.fdg`, `graph_plan.fdg`; fine structure: `macro_fields.fdg` and `engine/render/shaders/macro_morph.fdg` | the code in `engine/render/graph/TextureGraph{,Gpu,KernelSource,CustomCompute,MacroSurface,Liveness,Fusion,DagLowering,PassSchedule,Incremental,OutputReuse}.h` |
+| Rays through the relief that such a graph makes: its steps, heights and how sure they are, one ray and two of different frames, how it goes over into the picture of heights, its lines for `macro_trace.fdg` | `relief_graph.fdg` | the code in `MacroSurfaceRayProgram.h`, `MacroSurfaceRayReintersection.h`, `MacroSurfaceRayText.h`, `MacroSurfaceRayTransition.h`, `MacroSurfaceGraphMetric.h` |
 | Pictures drawn from a description, their noise and cells | `texture_gen.fdg` | the code in `engine/render/TextureGen.cpp` |
 | The relief of a surface from its map of normals | `macro_relief.fdg` | the code in `engine/render/MacroNormal.cpp` |
 | What a material says about MACRO: presets, reading, limits | `macro_profile.fdg` | `MacroMaterial.h`, `MacroMaterialAuthoring.h`, `MacroMaterialBlock.h` |
@@ -276,7 +278,7 @@ Nanoseconds of one call before and now, GCC / Clang:
 | the look "cinematic" read | 6412 / 5367 | 6455 / 5411 |
 | settings of 4 to 8 effects read | 15392 / 11958 | 15284 / 11745 |
 | the same repaired | 1571 / 519 | 1379 / 467 |
-| the same written | 6575 / 7951 | 6720 / 7755 |
+| the same written | not measured again | 6300 / 6900 |
 | their cost for the editor | 36563 / 37462 | 39203 / 37462 |
 | zones mixed for a camera | 3707 / 3762 | 3611 / 3452 |
 | work of one effect | 7.0 / 48 | 7.0 / 49 |
@@ -320,6 +322,42 @@ Microseconds before and now, 4506 clusters: pages for the same view 96 / 34, for
 `GPU-TWIN: exempt`: work at import, whose steps depend on each other, and files; choosing clusters is `engine/compute/shaders/strata_select.fdg` there.
 `SIMD: exempt`: tables of points and edges, hashes of one word after another; the columns of packed pages have no checks inside, so the compiler makes
 vectors of them.
+
+## Graphs of textures in detail
+
+A graph is read once, its functions are put in its place and every property is checked (`texture_graphs.fdg`). `texture_draw.fdg` draws a place for
+all points at once, a formula too: each step of it goes over a row of points. `texture_shaders.fdg` writes the Metal and the GLSL of the same places;
+the functions of `engine/render/shaders` that both call stand in the texts by name. The fine structure of MACRO on the CPU is the module of the shaders
+itself. The drawing is the reference for the graphics card. `SIMD: exempt`: the C compiler makes vectors of the loops over the rows.
+
+Milliseconds of 256 x 256 points before and now, and microseconds of the rest, GCC / Clang:
+
+| | GCC | Clang |
+| --- | --- | --- |
+| noise in four sizes | 8.5 / 5.0 | 7.1 / 5.7 |
+| a pattern of bricks | 6.8 / 5.9 | 8.9 / 8.6 |
+| grains of MACRO | 70.9 / 25.2 | 66.6 / 27.6 |
+| noise and a sum | 13.7 / 2.1 | 7.3 / 2.2 |
+| gradient and warp | 16.0 / 1.9 | 9.8 / 1.6 |
+| gradient and a formula | - | 5.7 / 0.9 |
+| gradient and blur | - | 13.5 / 3.5 |
+| reading a graph, us | 52 / 33 | 44 / 35 |
+| the shader of a graph, us | 35 / 30 | 16 / 20 |
+| the shaders of all places, us | 116 / 88 | 64 / 68 |
+| how long nine places are needed, us | 0.47 / 0.74 | 0.36 / 0.47 |
+| whether an order of passes is right, us | - | 0.05 / 0.10 |
+
+Differences on purpose: every refusal is a `std::invalid_argument`, also of a document that is no graph at all; of several mistakes another one can
+be named first where pictures from files are read; a number that is spelt wrong, like `9-1`, is refused and not read up to the mistake; the text of a
+shader no longer depends on the compiler of the engine (GCC wrote the reads of the channels of a long colour formula in the opposite order).
+
+## Rays through the relief of a graph in detail
+
+`relief_graph.fdg` turns the places that the heights need into at most 24 steps and answers rays without a picture. It is the reference of
+`engine/render/shaders/macro_trace.fdg`; the patterns are the module of the shaders itself. `SIMD: exempt`: the parts of one ray depend on each other.
+Nanoseconds before and now, Clang on both sides: checking a graph 604 / 2746, its steps 1410 / 3372 (the properties cross as JSON text, once for a
+material), its lines 9816 / 7330, its name 282 / 949, the height at a place 1207 / 650, a ray 101966 / 52786, two rays 103642 / 53937, how much is
+shown 3 / 22 (the way into the library). The name of a graph is a text now; it is kept only in memory.
 
 ## Groups of triangles and boxes
 

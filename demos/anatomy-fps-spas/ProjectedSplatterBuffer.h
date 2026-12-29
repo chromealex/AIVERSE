@@ -78,7 +78,8 @@ public:
             const float distT = std::clamp(hit.distance / kRadiusDistanceNorm, 0.0f, 1.0f);
             float radius = (kBaseRadius + distT * kDistanceRadiusGain) *
                            (0.85f + static_cast<float>(rng.below(300)) * 0.001f);
-            radius = clampRadiusToSolidFace(level, hit.point, hit.normal, radius);
+            // so that it does not hang over the edge of a crate or barrier
+            radius = nemi_anatomy_stain(level.boxes(), hit.point.x, hit.point.y, hit.point.z, hit.normal.x, hit.normal.y, hit.normal.z, radius);
             if (radius < kMinDecalRadius) continue;
 
             const bool elongated = (std::abs(dot(rayDir, hit.normal)) < kGrazingCosThreshold);
@@ -125,8 +126,6 @@ private:
     static constexpr float kNormalLiftStep = 0.00045f;
     static constexpr uint64_t kLiftBuckets = 16u;
     static constexpr std::size_t kMetadataSlack = 16u;
-    static constexpr float kSolidFaceEps = 0.03f;
-    static constexpr float kFaceEdgeMarginScale = 0.90f;
 
     struct EntryMeta final {
         TargetVisualStyle style = TargetVisualStyle::OrganicBlood;
@@ -178,38 +177,6 @@ private:
         std::erase_if(metaBySerial_, [oldestKeep](const auto& kv) {
             return kv.first < oldestKeep;
         });
-    }
-
-    // Clamps decal radius to the nearest edge of the struck SolidBox face so splatters
-    // never float off crate corners or narrow concrete barrier edges.
-    static float clampRadiusToSolidFace(const SofArenaLevel& level,
-                                        render::float3 pt,
-                                        render::float3 nrm,
-                                        float desiredRadius) noexcept {
-        if (nrm.y > 0.9f && pt.y < 0.05f) {
-            return desiredRadius;
-        }
-        for (const auto& box : level.solids()) {
-            if (pt.x < box.minPt.x - kSolidFaceEps || pt.x > box.maxPt.x + kSolidFaceEps ||
-                pt.y < box.minPt.y - kSolidFaceEps || pt.y > box.maxPt.y + kSolidFaceEps ||
-                pt.z < box.minPt.z - kSolidFaceEps || pt.z > box.maxPt.z + kSolidFaceEps) {
-                continue;
-            }
-            float marginU = desiredRadius;
-            float marginV = desiredRadius;
-            if (std::abs(nrm.x) > 0.5f) {
-                marginU = std::min(pt.y - box.minPt.y, box.maxPt.y - pt.y);
-                marginV = std::min(pt.z - box.minPt.z, box.maxPt.z - pt.z);
-            } else if (std::abs(nrm.z) > 0.5f) {
-                marginU = std::min(pt.x - box.minPt.x, box.maxPt.x - pt.x);
-                marginV = std::min(pt.y - box.minPt.y, box.maxPt.y - pt.y);
-            } else {
-                marginU = std::min(pt.x - box.minPt.x, box.maxPt.x - pt.x);
-                marginV = std::min(pt.z - box.minPt.z, box.maxPt.z - pt.z);
-            }
-            return std::min(desiredRadius, std::max(0.0f, std::min(marginU, marginV) * kFaceEdgeMarginScale));
-        }
-        return desiredRadius;
     }
 
     render::ImpactMarkBuffer marks_;

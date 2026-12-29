@@ -161,3 +161,6 @@ and `plants.cpp` keep sums of its meshes and pictures.
   states of lifts (`lift_frames.fdg`), the parts and stops of a drawn lift and the check of its model file (`lift_layout.fdg`, `lift_model.fdg`)
   are the same to the bit in both numeric modes, also for 2800 damaged documents and models; `tests/fledge/building_ways.cpp` keeps digests.
   All steps between neighbouring columns are found once with the heights: 60 buildings with all questions take 42 ms instead of 72.
+- Documents of water, waterfalls and mouths of rivers (`water_files.fdg`, `engine/world/Nereid*Manifest.h`) are read from the rows of the JSON
+  without copies of the tree, also the water of entities: a map with nine of them in 0.035 ms instead of 0.041. Numbers and messages are the same
+  for 3000 changed documents in both modes (`tests/fledge/water_files.cpp`). A map whose mouths have two faults may name the other one.

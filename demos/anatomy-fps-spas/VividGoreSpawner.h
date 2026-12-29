@@ -3,6 +3,7 @@
 // and character-matched textured sub-chunks for Schism targets.
 // Re-exports TargetVisualStyle and ProjectedSplatterBuffer via ProjectedSplatterBuffer.h.
 
+#include "Called.h"
 #include "OrganicGoreMeshes.h"
 #include "ProjectedSplatterBuffer.h"
 #include "SofArenaLevel.h"
@@ -41,25 +42,21 @@ struct VividGoreSpawner final {
         bp.pos = pos;
         bp.pos.y = 0.014f + static_cast<float>(pools.size() % 11u) * 0.0005f;
         bp.currentRadius = 0.11f;
-        bp.targetRadius = std::clamp(
-            targetRadius * (0.82f + static_cast<float>(rng.below(420)) * 0.001f), 0.22f, 0.68f);
-        bp.yaw = static_cast<float>(rng.below(6283)) * 0.001f;
+        called::Dice dice(rng);
+        const fl_arr_f32 made = nemi_anatomy_pool(dice, targetRadius);
+        bp.targetRadius = made.ptr[0];
+        bp.yaw = made.ptr[1];
         pools.push_back(bp);
         if (pools.size() > kMaxBloodPools) pools.erase(pools.begin());
     }
 
     static void spawnBloodBurst(render::float3 origin, render::float3 dir, int count,
                                 std::vector<BloodParticle>& particles, Random& rng) {
-        for (int i = 0; i < count; ++i) {
-            BloodParticle p;
-            p.pos = origin;
-            p.vel = dir * (1.6f + static_cast<float>(rng.below(2400)) * 0.001f) + render::float3{
-                randSigned(rng, 1000, 0.0015f),
-                0.35f + static_cast<float>(rng.below(1500)) * 0.0009f,
-                randSigned(rng, 1000, 0.0015f)};
-            p.size = 0.0045f + static_cast<float>(rng.below(60)) * 0.0001f;
-            p.maxAge = 0.22f + static_cast<float>(rng.below(240)) * 0.001f;
-            particles.push_back(p);
+        called::Dice dice(rng);
+        const fl_arr_f32 made = nemi_anatomy_drops(dice, origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, count);
+        for (int64_t at = 0; at < made.len; at += called::kNumbers<BloodParticle>) {
+            const float* row = made.ptr + at;
+            particles.push_back({called::vec(row), called::vec(row + 3), row[6], row[7], row[8]});
         }
         if (particles.size() > kMaxBloodParticles) {
             particles.erase(particles.begin(),
@@ -74,15 +71,11 @@ struct VividGoreSpawner final {
         for (int k = 0; k < kArmorShardsPerBurst; ++k) {
             SeveredLimbPiece shard;
             shard.pieceKind = 2;
-            shard.pos = chestW + float3{
-                (static_cast<float>(rng.below(201)) - 100.0f) * 0.0012f,
-                (static_cast<float>(rng.below(181)) - 120.0f) * 0.0012f,
-                0.04f};
-            shard.vel = bodyWorld.transformDir({
-                randSigned(rng, 1000, 0.0028f),
-                0.25f + static_cast<float>(rng.below(750)) * 0.0010f,
-                1.6f + static_cast<float>(rng.below(1200)) * 0.0012f});
-            shard.angVel = randomAngularVelocity(rng, 0.011f, 0.011f, 0.011f);
+            called::Dice dice(rng);
+            const fl_arr_f32 made = nemi_anatomy_splinter(dice);
+            shard.pos = chestW + called::vec(made.ptr);
+            shard.vel = bodyWorld.transformDir(called::vec(made.ptr + 3));
+            shard.angVel = called::vec(made.ptr + 6);
             shard.gibScale = {0.052f, 0.016f, 0.048f};
             shard.restRadius = 0.018f;
             shard.hitRadius = 0.07f;
@@ -94,26 +87,19 @@ struct VividGoreSpawner final {
     static void spawnExtraMeatChunks(render::float3 origin, render::float3 baseVel, int count,
                                      std::vector<SeveredLimbPiece>& pieces, Random& rng,
                                      std::size_t maxPiecesBudget = kDefaultPiecesBudget) {
-        for (int i = 0; i < count; ++i) {
+        called::Dice dice(rng);
+        const fl_arr_f32 made = nemi_anatomy_lumps(dice, origin.x, origin.y, origin.z, baseVel.x, baseVel.y, baseVel.z, count);
+        for (int64_t at = 0; at < made.len; at += 13) {
+            const float* row = made.ptr + at;
             SeveredLimbPiece chunk;
             chunk.pieceKind = 1;
-            chunk.pos = origin + render::float3{
-                (static_cast<float>(rng.below(241)) - 120.0f) * 0.001f,
-                (static_cast<float>(rng.below(181)) - 60.0f) * 0.001f,
-                (static_cast<float>(rng.below(241)) - 120.0f) * 0.001f};
-            chunk.pos.y = std::max(0.14f, chunk.pos.y);
-            chunk.vel = baseVel * (0.55f + static_cast<float>(rng.below(600)) * 0.001f) + render::float3{
-                randSigned(rng, 1000, 0.0024f),
-                0.8f + static_cast<float>(rng.below(1800)) * 0.0012f,
-                randSigned(rng, 1000, 0.0024f)};
-            chunk.angVel = randomAngularVelocity(rng, 0.013f, 0.013f, 0.013f);
-            const float sx = 0.068f + static_cast<float>(rng.below(46)) * 0.001f;
-            const float sy = 0.055f + static_cast<float>(rng.below(38)) * 0.001f;
-            const float sz = 0.074f + static_cast<float>(rng.below(52)) * 0.001f;
-            chunk.gibScale = {sx, sy, sz};
-            chunk.restRadius = sy * 0.72f;
-            chunk.hitRadius = std::max({sx, sy, sz}) * 1.40f;
-            chunk.gibVariant = static_cast<int>(rng.below(3));
+            chunk.pos = called::vec(row);
+            chunk.vel = called::vec(row + 3);
+            chunk.angVel = called::vec(row + 6);
+            chunk.gibScale = called::vec(row + 9);
+            chunk.restRadius = chunk.gibScale.y * 0.72f;
+            chunk.hitRadius = std::max({chunk.gibScale.x, chunk.gibScale.y, chunk.gibScale.z}) * 1.40f;
+            chunk.gibVariant = static_cast<int>(row[12]);
             pushPiece(pieces, std::move(chunk), maxPiecesBudget);
         }
     }
@@ -143,8 +129,9 @@ struct VividGoreSpawner final {
         piece.zoneAnchorNodes = zoneToAnchorNode;
         piece.nodeMaterials = nodeMaterials;
         piece.pos = pivotWorld;
-        piece.vel = rawVel;
-        piece.angVel = randomAngularVelocity(rng, 0.0085f, 0.0065f, 0.0085f);
+        const Throw thrown = throwPiece(rng, 0, rawVel);
+        piece.vel = thrown.vel;
+        piece.angVel = thrown.angVel;
         piece.includeHair = !bundle->isSkinnedActor && includesHead && (bundle->asset.hair != nullptr);
         piece.cutCapLocalPos = hitWorld - pivotWorld;
         piece.cutCapRadius = includesHead ? 0.068f : 0.056f;
@@ -179,12 +166,9 @@ struct VividGoreSpawner final {
                 if (nodes.empty()) continue;
                 const float3 subWorld = computeSubChunkWorldPos(
                     mdl, facePose, modelWorld, anchor, cenIt->second[static_cast<std::size_t>(sc)], hitWorld, 0.18f);
-                const float3 vel = rawVel * (0.65f + static_cast<float>(rng.below(500)) * 0.001f) + float3{
-                    randSigned(rng, 1000, 0.0026f),
-                    1.0f + static_cast<float>(rng.below(1800)) * 0.0012f,
-                    randSigned(rng, 1000, 0.0026f)};
+                const Throw thrown = throwPiece(rng, 1, rawVel);
                 pushPiece(pieces, buildTexturedSubChunkPiece(
-                    bundle, mdl.nodes.size(), {subWorld, vel, randomAngularVelocity(rng, 0.012f, 0.012f, 0.012f), 0.068f, 0.14f, 0.040f},
+                    bundle, mdl.nodes.size(), {subWorld, thrown.vel, thrown.angVel, 0.068f, 0.14f, 0.040f},
                     mat4::translate(-subWorld) * modelWorld, facePose, nodes, pose), maxPiecesBudget);
                 ++spawned;
             }
@@ -208,12 +192,14 @@ struct VividGoreSpawner final {
     }
 
 private:
-    static float randSigned(Random& rng, int halfSpan, float scale) noexcept {
-        return (static_cast<float>(rng.below(halfSpan * 2 + 1)) - static_cast<float>(halfSpan)) * scale;
-    }
-
-    static render::float3 randomAngularVelocity(Random& rng, float sx, float sy, float sz) noexcept {
-        return {randSigned(rng, 1000, sx), randSigned(rng, 1000, sy), randSigned(rng, 1000, sz)};
+    struct Throw {
+        render::float3 vel{}, angVel{};
+    };
+    // Speed and turning of a piece thrown along `dir`, for the kinds of fledge/spatter.fdg.
+    static Throw throwPiece(Random& rng, int kind, render::float3 dir) {
+        called::Dice dice(rng);
+        const fl_arr_f32 made = nemi_anatomy_thrown(dice, kind, dir.x, dir.y, dir.z);
+        return {called::vec(made.ptr), called::vec(made.ptr + 3)};
     }
 
     static int findAnchorNode(const std::map<int64_t, int>& zoneToAnchorNode, int64_t zid) noexcept {
@@ -264,12 +250,9 @@ private:
                 if (nodes.empty()) continue;
                 const float3 subWorld = computeSubChunkWorldPos(
                     mdl, limb.localNodeMatrices, limbWorld, anchor, cenIt->second[static_cast<std::size_t>(sc)], limb.pos, 0.10f);
-                const float3 vel = blastDir * (2.6f + static_cast<float>(rng.below(1800)) * 0.001f) + float3{
-                    randSigned(rng, 1000, 0.0024f),
-                    1.5f + static_cast<float>(rng.below(1800)) * 0.0013f,
-                    randSigned(rng, 1000, 0.0024f)};
+                const Throw thrown = throwPiece(rng, 2, blastDir);
                 pushPiece(pieces, buildTexturedSubChunkPiece(
-                    limb.bundle, mdl.nodes.size(), {subWorld, vel, randomAngularVelocity(rng, 0.014f, 0.014f, 0.014f), 0.062f, 0.13f, 0.036f},
+                    limb.bundle, mdl.nodes.size(), {subWorld, thrown.vel, thrown.angVel, 0.062f, 0.13f, 0.036f},
                     mat4::translate(-subWorld) * limbWorld, limb.localNodeMatrices, nodes, limb.frozenPose), maxPiecesBudget);
                 ++count;
             }

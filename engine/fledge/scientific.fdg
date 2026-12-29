@@ -1,0 +1,67 @@
+// Numbers as texts with an exponent, like %.9e of C: "1.250000000e-01". The digits are those of the exact value, rounded half to even.
+
+const _LIMB: long = 1000000000
+
+fn _times(n: [long], by: long) {
+	var carry: long = 0
+	for i in 0..len(n) {
+		let v = n[i]*by+carry
+		n[i] = v%_LIMB
+		carry = v/_LIMB
+	}
+	if carry>0 { push(n, carry) }
+}
+
+// `places` digits after the point, 1 to 17.
+fn text(x: f64, places: int) -> str {
+	if x!=x { return "nan" }
+	let sign = x<0.0 ? "-" : ""
+	var size = abs(x)
+	if size-size!=0.0 { return sign+"inf" }
+	if size==0.0 { return sign+"0."+slice("00000000000000000", 0, places)+"e+00" }
+	// a whole number times or by a power of two
+	var halvings = 0
+	var doublings = 0
+	while size>=9007199254740992.0 {
+		size *= 0.5
+		doublings += 1
+	}
+	while size!=floor(size) {
+		size *= 2.0
+		halvings += 1
+	}
+	let whole = long(size)
+	let n: [long] = [whole%_LIMB]
+	if whole>=_LIMB { push(n, whole/_LIMB) }
+	for _ in 0..doublings { _times(n, 2) }
+	for _ in 0..halvings/13 { _times(n, 1220703125) } // a half is 5 tenths
+	for _ in 0..halvings%13 { _times(n, 5) }
+	let parts: [str] = [str(n[len(n)-1])]
+	for i in 1..len(n) {
+		let part = str(n[len(n)-1-i])
+		push(parts, slice("000000000", len(part), 9)+part)
+	}
+	let digits = join(parts, "")
+	var power = len(digits)-1-halvings
+	let keep = places+1
+	var head: long = 0
+	for i in 0..keep { head = head*10+(i<len(digits) ? int(digits[i])-'0' : 0) }
+	if len(digits)>keep {
+		var rest = false
+		for i in keep+1..len(digits) { if digits[i]!='0' { rest = true } }
+		if digits[keep]>'5'||digits[keep]=='5'&&(rest||head%2==1) { head += 1 }
+	}
+	var shown = str(head)
+	if len(shown)>keep {
+		shown = slice(shown, 0, keep)
+		power += 1
+	}
+	let e = str(abs(power))
+	return sign+slice(shown, 0, 1)+"."+slice(shown, 1, keep)+(power<0 ? "e-" : "e+")+(len(e)<2 ? "0" : "")+e
+}
+
+test "like printf" {
+	assert text(0.125, 9)=="1.250000000e-01"&&text(-65504.0, 9)=="-6.550400000e+04"&&text(0.0, 9)=="0.000000000e+00"
+	assert text(f64(f32(0.1)), 9)=="1.000000015e-01"&&text(9.99999999995, 9)=="1.000000000e+01"&&text(1e30, 3)=="1.000e+30"
+	assert text(2.5, 1)=="2.5e+00"&&text(0.0000000000000000000000000000000000000000000014, 9)=="1.400000000e-45"
+}
