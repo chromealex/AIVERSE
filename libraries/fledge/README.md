@@ -8,8 +8,6 @@ Each folder is a package with tests; general algorithms are packages of Fledge i
 | `behavior` | who a character has seen; the rest of it is in `engine/fledge` now |
 | `gamerules` | paying with several resources, goals |
 | `controls` | touch sticks, buttons and gestures; colours, sizes and keys for more players |
-| `gametime` | clock, shifts, errands, weather |
-| `growth` | production while the player is away, prestige; uses Fledge's package `bignum` |
 | `beacons` | adverts of Bluetooth LE sensors, presence in rooms |
 
 Their results were compared with the C++ headers on random input; nothing in the engine uses them yet. A package that is used moves to `engine/fledge`, as the puzzles did.

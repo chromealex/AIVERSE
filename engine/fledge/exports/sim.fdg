@@ -2,6 +2,7 @@
 use ai_choices
 use attention
 use bearing
+use bignum/huge
 use boss_brain
 use boss_schedule
 use capture_face
@@ -18,11 +19,13 @@ use climate
 use cloth
 use combat
 use culture
+use daybook
 use diplomacy
 use disasters
 use factory
 use figure_map
 use forecast
+use growth as absence
 use habits
 use heat
 use json
@@ -51,6 +54,7 @@ use pose
 use pose_change
 use pose_other
 use power_grid
+use prestige
 use puzzle_blocks
 use puzzle_bot
 use puzzle_boxes
@@ -77,6 +81,7 @@ use senses
 use settlement
 use settlement_bot
 use settlement_files
+use showers
 use small_talk
 use snow
 use snow_tracks
@@ -2097,3 +2102,32 @@ fn _town(folk: [settlement.SettleFolk], piles: [settlement.SettlePile], tickets:
 @export(nemi_fdg_plan_sound_limits) fn plan_sound_limits(limits: [long]) -> bool = next_plans.sound_limits(limits)
 @export(nemi_fdg_plan_explore) fn plan_explore(facts, yes, no: u64, actions: [u64], feedback: [u32], revision, last: u64, past: [u64], ids: [u32], context, model: u64, limits: [long], ranks: [long], f: [u32], budget: long, out: [long]) -> [long] = next_plans.explore(facts, next_plans.goal(yes, no), actions, feedback, revision, last, past, ids, context, model, limits, ranks, f, budget, out)
 @export(nemi_fdg_plan_turns) fn plan_turns(ids: [u64], last: u64, begun: bool, credits, each, period: long, out: [int]) -> bool = next_plans.turns(ids, last, begun, credits, each, period, out)
+
+@export(nemi_fdg_day_weekday) fn day_weekday(day: long, first: int) -> int = daybook.weekday(day, first)
+@export(nemi_fdg_day_minutes) fn day_minutes(tick: u64, c: daybook.DayClock) -> long = daybook.minutes(tick, c)
+@export(nemi_fdg_day_at) fn day_at(tick: u64, c: daybook.DayClock, out: [long]) { daybook.at(tick, c, out) }
+@export(nemi_fdg_day_tick_of) fn day_tick_of(minute: long, c: daybook.DayClock) -> u64 = daybook.tick_of(minute, c)
+@export(nemi_fdg_day_overnight) fn day_overnight(s: daybook.DayShift) -> bool = daybook.overnight(s)
+@export(nemi_fdg_day_length) fn day_length(s: daybook.DayShift) -> int = daybook.length(s)
+@export(nemi_fdg_day_of_shift) fn day_of_shift(day: long, minute: int, s: daybook.DayShift) -> long = daybook.day_of(day, minute, s)
+@export(nemi_fdg_day_works) fn day_works(day, person: long, rotating: bool, c: daybook.DayClock) -> bool = daybook.works(day, person, rotating, c)
+@export(nemi_fdg_day_on_shift) fn day_on_shift(day: long, minute: int, s: daybook.DayShift, person: long, rotating: bool, c: daybook.DayClock) -> bool = daybook.on_shift(day, minute, s, person, rotating, c)
+@export(nemi_fdg_day_until_shift) fn day_until_shift(day: long, minute: int, s: daybook.DayShift, person: long, rotating: bool, c: daybook.DayClock, horizon: int) -> long = daybook.until_shift(day, minute, s, person, rotating, c, horizon)
+@export(nemi_fdg_day_awake) fn day_awake(minute: int, s: daybook.DayShift, wake, sleep, rest: int) -> int = daybook.awake(minute, s, wake, sleep, rest)
+@export(nemi_fdg_day_need) fn day_need(now, had, period: long, cap: int) -> int = daybook.need(now, had, period, cap)
+@export(nemi_fdg_day_most) fn day_most(urgency: [int], least: int) -> int = daybook.most(urgency, least)
+@export(nemi_fdg_day_draw) fn day_draw(chance: [long], minute: int, people: long, one_in, from, to: int) -> [daybook.DayErrand] = daybook.draw(chance, minute, people, one_in, from, to)
+@export(nemi_fdg_day_ready) fn day_ready(pending: [daybook.DayErrand], minute, active, today, per_day, at_once: int) -> [int] = daybook.ready(pending, minute, active, today, per_day, at_once)
+@export(nemi_fdg_shower_rains) fn shower_rains(slot: long, c: showers.ShowerRules) -> bool = showers.rains(slot, c)
+@export(nemi_fdg_shower_begins) fn shower_begins(slot: long, c: showers.ShowerRules) -> f64 = showers.begins(slot, c)
+@export(nemi_fdg_shower_lasts) fn shower_lasts(slot: long, c: showers.ShowerRules) -> f64 = showers.lasts(slot, c)
+@export(nemi_fdg_shower_at) fn shower_at(seconds: f64, c: showers.ShowerRules) -> showers.ShowerNow = showers.at(seconds, c)
+@export(nemi_fdg_shower_phase) fn shower_phase(tick: u64, ticks: long, start: int) -> f64 = showers.phase(tick, ticks, start)
+
+@export(nemi_fdg_growth_after) fn growth_after(limbs, ends: [int], n: int, ticks: u64) -> [int] = absence.after(limbs, ends, n, ticks)
+@export(nemi_fdg_prestige_name) fn prestige_name(s: str) -> bool = prestige.name(s)
+@export(nemi_fdg_prestige_names) fn prestige_names(all: str, ends: [int]) -> bool = prestige.names(all, ends)
+@export(nemi_fdg_prestige_fault) fn prestige_fault(ids: [str], counts: [int], numbers: [huge.Huge], resets, keeps: [str]) -> str = prestige.fault(ids, counts, numbers, resets, keeps)
+// With 1 digit if there is nothing.
+@export(nemi_fdg_prestige_gain) fn prestige_gain(source, threshold, scale: huge.Huge, root: int) -> huge.Huge = prestige.gain(source, threshold, scale, root)??huge.Huge { negative: false, digits: 1, exponent: 0 }
+@export(nemi_fdg_prestige_kept) fn prestige_kept(target: str, values, keeps: [str], from: [u64], count: u64, stays: [int]) -> int = prestige.kept(target, values, keeps, from, count, stays)
