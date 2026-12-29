@@ -4,7 +4,9 @@
   "owner": "engine",
   "changed_paths": [
     "docs/agent-handoffs/fledge-world-waypoints.md",
+    "docs/agent-handoffs/fledge-world-waypoint-learning.md",
     "engine/fledge/game/waypoint_module.fdg",
+    "engine/fledge/game/waypoint_learning.fdg",
     "tests/fledge/modules/waypoint_module_test.fdg",
     "docs/agent-handoffs/fledge-world-resource-goal.md",
     "engine/fledge/game/resource_goal.fdg",

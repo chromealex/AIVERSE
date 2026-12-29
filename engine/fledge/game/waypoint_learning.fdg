@@ -1,0 +1,196 @@
+// The routes own observations and receipts. habits owns all inference and updates.
+// GPU-TWIN and SIMD exempt for ordered match dispatch and archive IO.
+use archive as ar
+use ecs
+use ecs_world as world
+use game/ai_policy_parts as policy
+use game/digest
+use game/game
+use game/match_run as run
+use game/persistent_ecs as registry
+use game/pools
+use game_data as data
+use game_rows as doc
+use habits
+use mind_turns as turns
+use rule_minds
+use rule_rows as rows
+use world_saves
+
+struct Trial {
+	model: ecs.Entity
+	small: [u16]
+	mid, results: [u32]
+	big, receipts: [u64]
+	rewards: [int]
+}
+fn _trial(model: ecs.Entity) -> Trial {
+	let v = Trial {model,small:[64,250,200],mid:array(14,0),big:array(5,0),results:[],rewards:[],receipts:[]}
+	v.mid[2]=600
+	return v
+}
+fn _valid(v: Trial) -> bool = v.model.index>=0&&habits.sound(v.small,v.mid,v.big,v.results,v.receipts,len(v.receipts)/3)
+fn _part(a: ar.Archive, old: Trial) -> Trial {
+	let v=a.writing ? old : _trial(ecs.nobody())
+	v.model=ar.entity(a,v.model)
+	for i in 0..3 { v.small[i]=ar.wide(a,v.small[i],2) }
+	v.mid[2]=ar.wide(a,v.mid[2],4)
+	for i in 2..5 { v.big[i]=ar.unsigned(a,v.big[i]) }
+	for i in 10..14 { v.mid[i]=ar.wide(a,v.mid[i],i==13 ? 1:4) }
+	let count=ar.count(a,len(v.receipts)/3,24)
+	if count>128||count>v.small[0] {a.ok=false; return v}
+	if !a.writing {
+		v.results=array(count*6,0)
+		v.rewards=array(count*6,0)
+		v.receipts=array(count*3,0)
+	}
+	for i in 0..count {
+		for j in i*6..i*6+3 {v.results[j]=ar.wide(a,v.results[j],4)}
+		let j=i*6+3
+		v.rewards[j]=ar.signed(a,v.rewards[j],4)
+		v.results[j]=long(v.rewards[j])&4294967295
+		v.receipts[3*i+2]=ar.unsigned(a,v.receipts[3*i+2])
+	}
+	if !_valid(v) {a.ok=false}
+	return v
+}
+
+// The native caller of habits.finish aliases three views of a packed row.
+// For separate Fledge columns, preserve moved rows by their receipt.
+fn _finish(v:Trial,now:long,reward:int) {
+	let n=len(v.receipts)/3
+	let ids=v.receipts[..]
+	let before=v.results[..]
+	let values=v.rewards[..]
+	let receipt=v.big[4]
+	for i in 0..6 {push(v.results,0); push(v.rewards,0)}
+	for i in 0..3 {push(v.receipts,0)}
+	let kept=habits.finish(v.small,v.mid,v.big,v.results,v.rewards,v.receipts,n,v.big[2],receipt,now,reward)
+	let size=kept<0 ? n : kept
+	v.receipts=v.receipts[..size*3]
+	v.results=v.results[..size*6]
+	v.rewards=v.rewards[..size*6]
+	if kept<0 {return}
+	let rows_by_id:{u64:int}={}
+	for i in 0..n {rows_by_id[ids[3*i+2]]=i}
+	for i in 0..size {
+		let id=v.receipts[3*i+2]
+		if id!=receipt {
+			let from=rows_by_id[id]
+			for j in 0..3 {v.results[i*6+j]=before[from*6+j]}
+			v.rewards[i*6+3]=values[from*6+3]
+		}
+		v.results[i*6+3]=long(v.rewards[i*6+3])&4294967295
+	}
+}
+
+struct Runtime { model:pools.Entity, online:bool, state:policy.Learned, trials:world.Pool[Trial] }
+
+fn _policy(config:data.Node) -> policy.Model! {
+	let s=rows.sheet(doc.read(data.bytes_of(data.write(config)))?,!feature("float"))
+	let root=rule_minds._keys(s,doc.At{row:0},"waypoints.learnedModel",["model","modelHash"])
+	rule_minds.weights(s,rule_minds._required(s,root,"model"))
+	let raw=rows.done(s)?
+	if raw[0]!=2 {fail("AI model identity or action vocabulary differs")}
+	let m=policy.Model{version:1,actions:array(18,0)}
+	for i in 0..2 {
+		let id=raw[i*9+1]
+		if id<1||id>2 {fail("AI model action vocabulary differs")}
+		for j in 0..9 {m.actions[(int(id)-1)*9+j]=int(raw[i*9+1+j])}
+	}
+	if !habits.sound_policy(1,policy.ids(m),m.actions) {fail("Invalid frozen AI model")}
+	let h=digest.new_hasher()
+	digest.text(h,"aiverse.ai.frozen-model.v1")
+	digest.narrow(h,1)
+	digest.narrow(h,2)
+	for i in 0..18 {
+		if i%9==0 {digest.narrow(h,m.actions[i])} else {digest.signed_narrow(h,m.actions[i])}
+	}
+	if str(unchecked(u64(h.at)))!=data.text_in(config,"modelHash","") {fail("AI model identity or action vocabulary differs")}
+	return m
+}
+fn _check(g:game.Game,r:Runtime,pinned:[int])->str {
+	let why="Pinned AI model differs from match setup"
+	if !pools.alive(g.living,r.model)||!pools.has(r.state.models,r.model) {return why}
+	let model=pools.get(r.state.models,r.model)
+	if model.version!=1||len(model.actions)!=len(pinned) {return why}
+	for i in 0..len(pinned) {if model.actions[i]!=pinned[i] {return why}}
+	return ""
+}
+fn install(m:run.Run,config:data.Node,online:bool)->Runtime! {
+	let model=_policy(config)?
+	let g=m.g
+	policy.directors(g,m.parts)
+	let state=policy.learned(g,m.parts)
+	let r=Runtime{model:game.create(g),online,state,trials:world.member(g.world)}
+	pools.put(state.models,r.model,model)
+	let pinned=model.actions[..]
+	registry.validator(m.parts,"ai.model.pin.waypoints",()=>_check(g,r,pinned))
+	if online {
+		registry.part(m.parts,world_saves.Part{name:"ai.learned.experience",version:1,go:a=>world_saves.pool(a,g.world,r.trials,_trial(ecs.nobody()),(e,x)=>_part(a,x))},registry.COMPONENT)
+	}
+	return r
+}
+
+fn sample(r:Runtime,actor:pools.Entity,now:long,visited,mask:int) {
+	let features=array(8,0)
+	if mask!=0 {features[visited]=1000}
+	pools.put(r.state.inputs,actor,policy.Input{model:r.model,features,tick:now,eligible_mask:mask,ready:mask!=0})
+}
+fn attach(r:Runtime,actor:pools.Entity) {
+	sample(r,actor,0,0,0)
+	pools.put(r.state.intents,actor,policy.Intent{tick:0,action:0,accepted:false})
+	if r.online {world.put(r.trials,pools.in_world(actor),_trial(pools.in_world(r.model)))}
+}
+fn outcome(r:Runtime,e:ecs.Entity,now:long,desired:long,arrived:bool) {
+	let i=world.row(r.trials,e)
+	if i<0||r.trials.data[i].mid[13]==0 {return}
+	world.changes(r.trials,i)
+	let v=r.trials.data[i]
+	if desired==v.mid[12] {_finish(v,now,arrived ? 1000 : -500)}
+	habits.expire(v.small,v.mid,v.big,v.results,v.receipts,v.big[2],now)
+}
+fn accepted(r:Runtime,actor:pools.Entity,revision:u64,now,action:long) {
+	let i=world.row(r.trials,pools.in_world(actor))
+	if i<0||!pools.has(r.state.inputs,actor) {return}
+	world.changes(r.trials,i)
+	let v=r.trials.data[i]
+	let x=pools.get(r.state.inputs,actor)
+	habits.begin(v.small,v.mid,v.big,v.results,v.receipts,v.big[2],revision,now,action,x.features)
+}
+fn _allowed(x:policy.Input,id:long)->long=(x.eligible_mask>>(int(id)-1))&1
+fn think(r:Runtime,t:turns.Turns,now:long) {
+	for actor in r.state.intents.owner {
+		let e=pools.in_world(actor)
+		if turns.thought(t,e,now,turns.LEARNED) {continue}
+		let out=policy.Intent{tick:now,action:0,accepted:false}
+		pools.put(r.state.intents,actor,out)
+		if !pools.has(r.state.inputs,actor) {continue}
+		let x=pools.get(r.state.inputs,actor)
+		if !x.ready||x.tick!=now||!habits.sound_situation(x.features,0) {continue}
+		let i=world.row(r.trials,e)
+		if i>=0 {
+			let v=r.trials.data[i]
+			if pools.of_world(v.model)!=x.model||!_valid(v)||v.mid[13]!=0 {continue}
+		}
+		if !turns.use_turn(t,e,now,turns.LEARNED,i>=0 ? 512:32)||!pools.has(r.state.models,x.model) {continue}
+		let m=pools.get(r.state.models,x.model)
+		let ids=policy.ids(m)
+		if x.eligible_mask>3||!habits.sound_policy(m.version,ids,m.actions) {continue}
+		if i>=0 {
+			let v=r.trials.data[i]
+			out.action=habits.decide(m.version,ids,m.actions,v.small,v.mid,v.big,v.results,v.rewards,v.receipts,x.features,id=>_allowed(x,id))
+		} else {
+			out.action=habits.choose(m.version,ids,m.actions,x.features,id=>_allowed(x,id))+1
+		}
+		out.accepted=true
+	}
+}
+fn act(r:Runtime,t:turns.Turns,gates:world.Pool[turns.MindStamp],actor:pools.Entity,now:long,revision:u64,deliver:fn(long)->bool)->int {
+	let e=pools.in_world(actor)
+	let i=world.row(gates,e)
+	if i<0||!turns.thought(t,e,now,turns.LEARNED)||!pools.has(r.state.intents,actor) {return turns.STALE}
+	let out=pools.get(r.state.intents,actor)
+	if !out.accepted||out.tick!=now||out.action==0 {return turns.STALE}
+	return turns.attempt(gates,i,turns.LEARNED,u64(out.action),now,revision,()=>deliver(out.action))
+}

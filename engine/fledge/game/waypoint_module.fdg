@@ -17,6 +17,7 @@ use game/persistent_ecs as registry
 use game/pools
 use game/row_in as take
 use game/vec
+use game/waypoint_learning as learning
 use game_data as data
 use game_rows as doc
 use memories
@@ -64,6 +65,7 @@ struct Person { big: [u64], small: [u16] }
 struct Profile { limits: [u32], traits: [u16] }
 struct Binding { actor: pools.Entity, owner: int, plan: long, points: [vec.V3], profile: Profile }
 struct Routes {
+	learn: learning.Runtime?
 	planner: mind.Planner
 	bindings: [Binding]
 	progress: world.Pool[Progress]
@@ -249,15 +251,16 @@ fn _bind(g: game.Game, placed: [pools.Entity], s: rows.Sheet, root: kit.Place, d
 	for i in 0..len(items) {
 		let path = $"waypoints.actors[{i}]"
 		let p = rule_minds._keys(s,items[i],path,["placedIndex","owner","definition","points","learned","profile"])
-		if kit.flag(s.r,p,"learned",false) { fail(path+": learned actor requires pinned model and no planner definition") }
+		let learned=kit.flag(s.r,p,"learned",false)
+		if learned&&(!kit.has(root,"learnedModel")||kit.has(p,"definition")) { fail(path+": learned actor requires pinned model and no planner definition") }
 		let index = rule_minds._field(s,p,"placedIndex",0,65535)
 		let owner = int(rule_minds._field(s,p,"owner",1,255))
-		let plan = rule_minds._field(s,p,"definition",1,turns.NEVER)
+		let plan = learned ? long(0):rule_minds._field(s,p,"definition",1,turns.NEVER)
 		if s.r.wrong!="" { fail(s.r.wrong) }
 		if index>=len(placed) { fail(path+": missing placed entity") }
 		let actor = placed[int(index)]
 		let key = pools.packed(actor)
-		if has(seen,key)||!eligible(g,actor,owner)||!any(defs.plans,d=>d.head[0]==plan) { fail(path+": ineligible actor or unknown definition") }
+		if has(seen,key)||!eligible(g,actor,owner)||!learned&&!any(defs.plans,d=>d.head[0]==plan) { fail(path+": ineligible actor or unknown definition") }
 		seen[key] = true
 		let pair = rule_minds._list(s,rule_minds._required(s,p,"points"),path+".points",2)
 		if len(pair)!=2 { fail(path+": two destination cells required") }
@@ -294,13 +297,25 @@ fn _observe(g: game.Game, r: Routes) {
 		let i = world.row(r.progress,e)
 		let j = world.row(p.sights,e)
 		let k = world.row(p.turns.thinkers,e)
-		if i<0||j<0||k<0 { continue }
-		let was = p.sights.data[j]
-		let sight = mind.MindSight { plan:was.plan,facts:was.facts,yes:was.yes,no:was.no,seen:turns.NEVER,revision:was.revision,feedback:was.feedback }
-		world.put(p.sights,e,sight)
+		if i<0||k<0 {continue}
+		var sight=mind.no_sight()
+		if b.plan==0 {
+			if let l=r.learn {
+				if !pools.has(l.state.inputs,b.actor) {continue}
+				learning.sample(l,b.actor,g.tick,0,0)
+			} else {continue}
+		} else {
+			if j<0 {continue}
+			let was = p.sights.data[j]
+			sight = mind.MindSight { plan:was.plan,facts:was.facts,yes:was.yes,no:was.no,seen:turns.NEVER,revision:was.revision,feedback:was.feedback }
+			world.put(p.sights,e,sight)
+		}
 		let prev = p.turns.thinkers.data[k]
 		world.put(p.turns.thinkers,e,turns.MindThinker { revision:prev.revision,channels:prev.channels,seen:turns.NEVER })
-		if !eligible(g,b.actor,b.owner) { continue }
+		if !eligible(g,b.actor,b.owner) {
+			if let l=r.learn {if b.plan==0 {learning.outcome(l,e,g.tick,0,false)}}
+			continue
+		}
 		let old = r.progress.data[i]
 		let v = Progress { visited:old.visited,retry_at:old.retry_at,accepted:old.accepted,revision:old.revision }
 		var arrived = false
@@ -310,11 +325,24 @@ fn _observe(g: game.Game, r: Routes) {
 		}
 		let stamp = world.row(p.gates,e)
 		let used = stamp>=0&&p.gates.data[stamp].used&&p.gates.data[stamp].revision==v.revision
-		if !observe(v,true,_idle(g,b.actor),arrived,g.tick,used) { continue }
+		let idle=_idle(g,b.actor)
+		if let l=r.learn {if b.plan==0 {learning.outcome(l,e,g.tick,idle ? desired(v) : 0,arrived)}}
+		if !observe(v,true,idle,arrived,g.tick,used) { continue }
 		world.put(r.progress,e,v)
-		sight.facts = facts(v)
-		sight.revision = v.revision
-		sight.seen = g.tick
+		if b.plan==0 {
+			if v.visited>=2 {continue}
+			if let l=r.learn {
+				var mask=0
+				for n in 0..2 {if _passable(g,b.actor,b.points[n]) {mask=mask|(1<<n)}}
+				if l.online {mask=mask&(1<<v.visited)}
+				if mask==0 {continue}
+				learning.sample(l,b.actor,g.tick,v.visited,mask)
+			}
+		} else {
+			sight.facts = facts(v)
+			sight.revision = v.revision
+			sight.seen = g.tick
+		}
 		world.put(p.turns.thinkers,e,turns.MindThinker { revision:v.revision,channels:prev.channels,seen:g.tick })
 	}
 }
@@ -342,11 +370,15 @@ fn _command(g: game.Game, r: Routes) {
 		let p = r.progress.data[i]
 		let need = desired(p)
 		if need==0 { continue }
-		let status = mind.act(r.planner,e,g.tick,action=>_deliver(g,b,need,action))
+		var status=turns.STALE
+		if b.plan==0 {
+			if let l=r.learn {status=learning.act(l,r.planner.turns,r.planner.gates,b.actor,g.tick,p.revision,action=>_deliver(g,b,need,action))}
+		} else {status=mind.act(r.planner,e,g.tick,action=>_deliver(g,b,need,action))}
 		if status!=turns.ACCEPTED&&status!=turns.REFUSED { continue }
 		if !world.has(r.progress,e) { continue }
 		let next = Progress { visited:p.visited,retry_at:p.retry_at,accepted:p.accepted,revision:p.revision }
 		if status==turns.ACCEPTED {
+			if let l=r.learn {if b.plan==0 {learning.accepted(l,b.actor,p.revision,g.tick,need)}}
 			_remember(r,e,p.revision,u64(need),u64(g.tick))
 			next.accepted = min(turns.NEVER,p.accepted+1)
 		}
@@ -365,37 +397,47 @@ fn _saved(r: Routes, parts: registry.Registry) {
 	registry.part(parts,world_saves.Part { name:"ai.personality",version:1,go:a=>world_saves.pool(a,w,r.people,_person(_profile()),(e,x)=>_person_part(a,x)) },registry.COMPONENT)
 }
 
-// A planner-only configuration. Other runtime channels need their own
-// persistent state before the full universal_ai project can be registered.
 fn install(m: run.Run, placed: [pools.Entity], config: data.Node) -> Routes! {
 	let g = m.g
 	if !core.rules(g).scripted_ai { fail("Waypoint demo requires the existing order capability and exclusive scripted AI seats") }
 	let sheet = rows.sheet(doc.read(data.bytes_of(data.write(config)))?,!feature("float"))
 	let root = rule_minds._keys(sheet,doc.At { row:0 },"waypoints",["planning","actors","authorizeCapture","learnedModel","livingWorld","onlineLearning","decisionAnalysis"])
-	if kit.has(root,"learnedModel")||kit.has(root,"livingWorld")||kit.flag(sheet.r,root,"onlineLearning",false)||kit.flag(sheet.r,root,"decisionAnalysis",false) { fail("waypoints: additional AI channels are unavailable") }
+	let online=kit.flag(sheet.r,root,"onlineLearning",false)
+	if kit.has(root,"livingWorld")||kit.flag(sheet.r,root,"decisionAnalysis",false) { fail("waypoints: additional AI channels are unavailable") }
 	let defs = _definitions(sheet,root)?
 	let bindings = _bind(g,placed,sheet,root,defs)?
+	let enabled=kit.has(root,"learnedModel")
+	if online&&(!enabled||defs.settings[2+turns.LEARNED]<512) {fail("waypoints.onlineLearning: pinned model and learned cap >= 512 required")}
+	if enabled&&defs.settings[2+turns.LEARNED]<32 {fail("waypoints.learnedModel: model hash and shared learned-channel budget required")}
+	if enabled!=any(bindings,b=>b.plan==0) {fail("waypoints: pinned model must have an explicit learned actor")}
+	var learn:learning.Runtime?=none
+	if enabled {learn=learning.install(m,data.member(config,"learnedModel"),online)?}
 	let t = turns.new_turns(g.world)
 	let p = mind.new_planner(t)
 	if !turns.share(t,defs.settings)||!mind.install(p,defs.plans,defs.settings[0],defs.settings[1]) { fail("invalid waypoint plans or shared budget") }
-	let r = Routes { planner:p,bindings,progress:world.member(g.world),memory:world.member(g.world),people:world.member(g.world) }
+	let r = Routes { learn,planner:p,bindings,progress:world.member(g.world),memory:world.member(g.world),people:world.member(g.world) }
 	for b in bindings {
 		let e = pools.in_world(b.actor)
 		world.put(r.progress,e,initial())
 		world.put(r.memory,e,_memory(b.profile))
 		world.put(r.people,e,_person(b.profile))
-		world.put(t.thinkers,e,turns.MindThinker { channels:1<<turns.PLANNING,revision:0,seen:turns.NEVER })
+		world.put(t.thinkers,e,turns.MindThinker { channels:1<<(b.plan==0 ? turns.LEARNED : turns.PLANNING),revision:0,seen:turns.NEVER })
+		world.put(p.gates,e,turns.no_stamp())
+		if b.plan==0 {
+			if let l=learn {learning.attach(l,b.actor)}
+			continue
+		}
 		let sight = mind.no_sight()
 		sight.plan = b.plan
 		sight.yes = 3
 		world.put(p.sights,e,sight)
 		world.put(p.wants,e,mind.no_want())
-		world.put(p.gates,e,turns.no_stamp())
 	}
 	_saved(r,m.parts)
 	run.add(m,"demo.ai.observe",false,g=>_observe(g,r))
 	run.add(m,"ai.shared-budget",false,g=>turns.give(t,g.tick))
 	run.add(m,"ai.plan",false,g=>mind.think(p,g.tick))
+	if let l=learn {run.add(m,"ai.learned",false,g=>learning.think(l,t,g.tick))}
 	run.add(m,"demo.ai.command",false,g=>_command(g,r))
 	return r
 }
