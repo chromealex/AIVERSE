@@ -1,7 +1,9 @@
 // The build of a game for each platform: which commands run in which order, the projects for Gradle, Xcode and Visual Studio, and what goes
-// into the folder of the target. What the packager still does in C++ (contents, pictures, plugins, keys) it is asked for.
+// into the folder of the target. What the packager still does in C++ (contents, pictures, keys) it is asked for.
+use amounts
 use fs
 use game_data as data
+use plugin_files as native
 use process
 use toolchains as chains
 
@@ -11,6 +13,7 @@ struct Work {
 	say: fn(str)
 	run: fn(str) -> int // a line of the shell, which writes to the terminal; gives its code
 	ask: fn(str, str, str) -> str
+	plugins: native.Set // of the target that is built
 }
 
 fn _is(w: Work, name: str) -> bool = w.facts[name]=="1"
@@ -24,7 +27,7 @@ fn _run(w: Work, line: str) -> int {
 	return w.run(line)
 }
 
-fn _must(w: Work, line: str) -> ! {
+fn must(w: Work, line: str) -> ! {
 	if _run(w, line)!=0 { fail("команда завершилась с ошибкой") }
 }
 
@@ -51,7 +54,8 @@ fn _write(w: Work, path, text: str) -> ! {
 	fail("не удалось записать "+path)
 }
 
-fn _read(path: str) -> str {
+// The whole file, or an empty text if there is none.
+fn text_of(path: str) -> str {
 	if let i = fs.info(path) { return fs.read(path, 0, i.size)??"" }
 	return ""
 }
@@ -73,29 +77,60 @@ fn _ninja(w: Work) -> str = _tool(w, "ninja") ? " -G Ninja" : ""
 
 const _GAME_ONLY = " -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_STUDIO_HTML5=OFF -DNEMI_BUILD_TOOLS=OFF -DNEMI_BUILD_TESTS=OFF -DNEMI_BUILD_HEADLESS=OFF -DNEMI_BUILD_SERVER=OFF -DNEMI_BUILD_FPS_CLIENT=OFF"
 
+fn _size(w: Work) -> str = " -DNEMI_RELEASE_SIZE="+_on_off(_is(w, "small"))
+
+// Always there, so that a folder of CMake that is used again forgets who a build before talked to.
+fn _bridge(w: Work) -> str {
+	let to = " -DNEMI_BRIDGE_ORIGIN="+w.facts["bridge origin"]+" -DNEMI_BRIDGE_BUILD="+w.facts["bridge build"]+" -DNEMI_BRIDGE_PROJECT="+w.facts["bridge project"]
+	return " -DNEMI_MARKUP_RELEASE="+_on_off(_is(w, "markup release"))+to
+}
+
+fn _files_below(dir: str) -> [str] = fs.walk(dir)??[]
+
+// The scripts of the view are compiled into the game (docs/fledge/clients.md): its own ones, or those of the engine.
+fn _scripts(w: Work) -> str! {
+	let own = any(_files_below(_in(w, w.facts["project"], "scripts")), p => ends_with(p, ".fdg"))
+	if !own { return " -DNEMI_SCRIPTS_DIR="+_q(w, _in(w, w.facts["engine"], "engine/fledge/scripts/generated")) }
+	let dir = _q(w, _temp(w, "scripts"))
+	let named = chains.variable(w.m, "NEMI_PYTHON")
+	let python = named!="" ? named : _on(w, "windows") ? "python" : "python3"
+	must(w, _q(w, python)+" "+_q(w, _in(w, w.facts["engine"], "tools/fledge/scripts.py"))+" --project "+_q(w, w.facts["project"])+" --out "+dir)?
+	return " -DNEMI_SCRIPTS_DIR="+dir
+}
+
+fn _parts(w: Work) -> str! = w.ask("module options", "", "")+_scripts(w)?+_bridge(w)
+
 // All of them each time: a folder of CMake that is used again would keep those of the build before.
-fn _options(w: Work, content, gen: str) -> str {
+fn _options(w: Work, content, gen: str) -> str! {
 	let f = w.facts
 	let game = " -DNEMI_GAME_NAME="+_q(w, f["name"])+" -DNEMI_GAME_ID="+f["id"]+" -DNEMI_GAME_VERSION="+f["version"]+" -DNEMI_GAME_BUILD="+f["build"]+" -DNEMI_GAME_EXECUTABLE="+f["exe"]
 	// Each project has its own native/, also when a folder of CMake is used again.
 	let head = " -DCMAKE_BUILD_TYPE="+f["config"]+" -DNEMI_CONTENT_DIR="+_q(w, content)+" -DNEMI_PROJECT_NOTICES="+_q(w, _temp(w, "project-notices.txt"))+" -DNEMI_NATIVE_DIR="
 	// Packages that are made on the computer of a developer hold no paths of it (platform/cmake/PortablePaths.cmake).
 	let paths = " -DNEMI_PORTABLE_PATHS="+_on_off(_is(w, "portable paths"))
-	return head+game+_GAME_ONLY+w.ask("options", "", "")+paths+(gen=="" ? "" : " -DNEMI_GEN_DIR="+_q(w, gen))+w.ask("look options", "", "")
+	return head+game+_GAME_ONLY+_parts(w)?+w.ask("protect options", "", "")+_size(w)+paths+(gen=="" ? "" : " -DNEMI_GEN_DIR="+_q(w, gen))+w.ask("look options", "", "")
 }
 
 fn _configure(w: Work, bdir: str) -> str = "cmake -S "+_q(w, w.facts["engine"])+" -B "+_q(w, bdir)
 
 fn _build(w: Work, bdir, more: str) -> ! {
-	_must(w, "cmake --build "+_q(w, bdir)+" --target nemi_client"+more)?
+	must(w, "cmake --build "+_q(w, bdir)+" --target nemi_client"+more)?
 }
 
 fn _jobs(w: Work) -> str = " -j "+w.facts["jobs"]
 
+// Finds the plugins that the game has for the target.
+fn load_plugins(w: Work, target: str) -> ! {
+	if w.plugins.build.platform==target { return }
+	let project = w.facts["project"]
+	w.plugins = native.load(w.m, w.say, w.facts["engine"], project, text_of(_in(w, project, "game.json")), target, w.facts["plugins"])?
+	for x in w.plugins.notes { _info(w, "плагин: "+x) }
+}
+
 // The option that names the plugins of the target.
-fn _plugins(w: Work, target, dir: str) -> str {
-	_do(w, "plugins", target, "")
-	return " -DNEMI_PLUGINS_FILE="+_q(w, w.ask("plugins cmake", dir, ""))
+fn _plugins(w: Work, target, dir: str) -> str! {
+	load_plugins(w, target)?
+	return " -DNEMI_PLUGINS_FILE="+_q(w, native.write_cmake(w.plugins, dir)?)
 }
 
 // The folder that a game for a computer is: the program, what plugins load, the notices and the content.
@@ -105,10 +140,62 @@ fn _game_folder(w: Work, target, program: str, more: [str]) -> str! {
 	_remove(w, dir)
 	_copy(w, program, _in(w, dir, _last(w, program)))?
 	for file in more { _copy(w, file, _in(w, dir, _last(w, file)))? }
-	_do(w, "plugin runtime", target, dir)
+	native.copy_runtime(w.plugins, dir)?
 	_copy(w, _in(w, out, "THIRD_PARTY_NOTICES.txt"), _in(w, dir, "THIRD_PARTY_NOTICES.txt"))?
 	_do(w, "place", _in(w, dir, "content"), "")
 	return dir
+}
+
+// ---- the report at the end of a target
+
+fn _bytes_of(path: str) -> long {
+	if let i = fs.info(path) {
+		if i.is_file { return i.size }
+	}
+	var all: long = 0
+	for f in fs.walk_info(path)??[] {
+		if f.info.is_file { all += f.info.size }
+	}
+	return all
+}
+
+// How large the result is and what is in it, for people and for the window of builds in Studio. The parts of a pack that are loaded later go
+// next to the result, not into it.
+fn _report(w: Work, target, made: str) -> ! {
+	if !fs.exists(made) { return }
+	let size = _bytes_of(made)
+	var line = target+": "+_last(w, made)+" — "+amounts.bytes_text(size)
+	_info(w, "размер: "+line)
+	let pack = _is(w, "pack") ? w.ask("pack folder", "", "") : ""
+	let parts = pack=="" ? "" : _in(w, pack, "chunks")
+	if fs.is_dir(parts) {
+		let to = _in(w, _out(w, target), "chunks")
+		_remove(w, to)
+		_copy(w, parts, to)?
+		line += ", докачка: "+amounts.bytes_text(_bytes_of(to))+" в "+to
+		_info(w, "части для докачки: "+to)
+	}
+	var report = line+"\n"
+	if !_is(w, "small")&&w.facts["config"]=="Release" { report += "оптимизация размера выключена (packaging.optimizeSize: false)\n" }
+	let content = pack=="" ? "" : _in(w, pack, "size-report.txt")
+	if fs.exists(content) { report += "\nконтент (content.rpak):\n"+text_of(content) }
+	let sound = w.ask("audio profile", "", "")
+	let sounds = _temp(w, "audio/"+sound+"-report.txt")
+	if sound!="off"&&fs.exists(sounds) { report += "\nзвук (профиль "+sound+"):\n"+text_of(sounds) }
+	_write(w, _in(w, _out(w, target), "size-report.txt"), report)?
+	let all = data.new_object()
+	data.put(all, "target", data.text_of(target))
+	data.put(all, "artifact", data.text_of(_last(w, made)))
+	data.put(all, "artifactBytes", data.Node { kind: data.NUMBER, text: str(size), names: [], items: [] })
+	let packed = pack=="" ? "" : text_of(_in(w, pack, "size-report.json"))
+	if packed!="" {
+		if let c = data.parse(packed) {
+			data.put(all, "pack", data.member(c, "pack"))
+			data.put(all, "atlas", data.member(c, "atlas"))
+			if data.has_name(c, "split") { data.put(all, "split", data.member(c, "split")) }
+		}
+	}
+	_write(w, _in(w, _out(w, target), "size-report.json"), data.indented(all, 2)+"\n")?
 }
 
 // ---- macOS
@@ -136,8 +223,8 @@ fn _mac(w: Work) -> ! {
 		if _is(w, "pack") { _info(w, "macOS: --precompile-metal собирает с распакованным контентом (без content.rpak)") }
 		pack = " -DNEMI_CONTENT_PACK= -DNEMI_PROTECT_CONTENT="
 	}
-	let options = _options(w, w.ask("content", "", ""), gen)+pack+" -DNEMI_PRECOMPILE_METAL="+_on_off(metal)+_plugins(w, "macos", gen)
-	_must(w, _configure(w, bdir)+_ninja(w)+options+" -DCMAKE_OSX_ARCHITECTURES=\"arm64;x86_64\" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0")?
+	let options = _options(w, w.ask("content", "", ""), gen)?+pack+" -DNEMI_PRECOMPILE_METAL="+_on_off(metal)+_plugins(w, "macos", gen)?
+	must(w, _configure(w, bdir)+_ninja(w)+options+" -DCMAKE_OSX_ARCHITECTURES=\"arm64;x86_64\" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0")?
 	_step(w, "macOS: сборка")
 	_build(w, bdir, " --config "+w.facts["config"]+_jobs(w))?
 	var app = _in(w, bdir, exe+".app")
@@ -146,11 +233,11 @@ fn _mac(w: Work) -> ! {
 	let made = _in(w, out, exe+".app")
 	_remove(w, made)
 	fs.make_dir(out)?
-	_must(w, "ditto "+_q(w, app)+" "+_q(w, made))?
+	must(w, "ditto "+_q(w, app)+" "+_q(w, made))?
 	_step(w, "macOS: подпись (ad-hoc)")
 	let _ = _run(w, "codesign --force --deep --sign - "+_q(w, made))
 	_info(w, "Готово: "+made)
-	_do(w, "report", "macos", made)
+	_report(w, "macos", made)?
 }
 
 // ---- iOS
@@ -178,7 +265,7 @@ struct _Xcode {
 
 fn _pods(w: Work, xc: str) -> _Xcode! {
 	let out = _Xcode { where: "-project "+_q(w, _in(w, xc, "NEMI.xcodeproj")), pods: false, stop: false }
-	let pods = w.ask("podfile", "15.0", "")
+	let pods = native.podfile(w.plugins, "15.0")
 	if pods=="" { return out }
 	_write(w, _in(w, xc, "Podfile"), pods)?
 	if !_tool(w, "pod") {
@@ -192,7 +279,7 @@ fn _pods(w: Work, xc: str) -> _Xcode! {
 	// CocoaPods stops without a UTF-8 locale, and Studio and the Finder start programs without one.
 	_step(w, "iOS: CocoaPods (SDK плагинов)")
 	_write(w, _in(w, xc, ".pod-http11.rb"), _POD_HTTP)?
-	_must(w, "cd "+_q(w, xc)+_POD_TRIES)?
+	must(w, "cd "+_q(w, xc)+_POD_TRIES)?
 	out.where = "-workspace "+_q(w, _in(w, xc, "NEMI.xcworkspace"))
 	out.pods = true
 	_info(w, "Открывайте NEMI.xcworkspace (не .xcodeproj): в нём SDK плагинов.")
@@ -245,9 +332,9 @@ fn _to_iphone(w: Work, x: _Xcode, xc: str) -> ! {
 	_step(w, "iOS: установка на подключённый iPhone")
 	let list = _temp(w, "build/ios-devices.json")
 	let _ = chains.output("xcrun", ["devicectl", "list", "devices", "--json-output", list])
-	let device = device_in(_read(list))
+	let device = device_in(text_of(list))
 	if device=="" { fail("нет доступного iPhone: подключите его кабелем (или сопрягите в Xcode > Devices) и включите режим разработчика") }
-	_must(w, "xcrun devicectl device install app --device "+device+" "+_q(w, app))?
+	must(w, "xcrun devicectl device install app --device "+device+" "+_q(w, app))?
 	// With --console it would write until the game ends, so the command for that is only shown.
 	if _run(w, "xcrun devicectl device process launch --device "+device+" "+w.facts["id"])!=0 {
 		_info(w, "Установлено, но не запущено: разблокируйте телефон и откройте "+w.facts["name"]+" вручную")
@@ -272,17 +359,17 @@ fn _ios(w: Work) -> ! {
 	_remove(w, src)
 	_do(w, "export", src, "")
 	_do(w, "place", content, "")
-	_do(w, "plugins", "ios", "")
-	_do(w, "plugins cmake", src, "") // goes with the project
+	load_plugins(w, "ios")?
+	let _ = native.write_cmake(w.plugins, src)? // goes with the project
 	_step(w, "iOS: иконки (asset catalog) и экран запуска")
 	_remove(w, gen)
 	_do(w, "brand", "ios", gen)
 	_step(w, "iOS: генерация Xcode-проекта")
-	var more = _options(w, content, gen)+" -DNEMI_PROJECT_NOTICES="+_q(w, _in(w, src, "project-notices.txt"))+" -DNEMI_CONTENT_PACK="
+	var more = _options(w, content, gen)?+" -DNEMI_PROJECT_NOTICES="+_q(w, _in(w, src, "project-notices.txt"))+" -DNEMI_CONTENT_PACK="
 	if _is(w, "pack") { more += _q(w, _in(w, content, "content.rpak")) }
 	if w.facts["team"]!="" { more += " -DNEMI_APPLE_TEAM_ID="+w.facts["team"] }
 	more += " -DNEMI_ARKIT="+_on_off(_is(w, "ar"))+" -DNEMI_AR_PROBE="+_on_off(_is(w, "ar probe"))
-	_must(w, "cmake -S "+_q(w, src)+" -B "+_q(w, xc)+" -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0"+more)?
+	must(w, "cmake -S "+_q(w, src)+" -B "+_q(w, xc)+" -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0"+more)?
 	let x = _pods(w, xc)?
 	if x.stop { return }
 	_info(w, "Проект: "+_in(w, xc, "NEMI.xcodeproj"))
@@ -357,7 +444,7 @@ fn _ar_marks(w: Work, to: [_Mark]) {
 	let probe = _is(w, "ar probe")
 	let from = "'com.google.ar:core:"+_ARCORE+"'\n"
 	// The plugin set may ask for the camera too: it is listed once.
-	let camera = w.ask("plugin camera", "", "")!="" ? "" : "    <uses-permission android:name=\"android.permission.CAMERA\" />\n"
+	let camera = w.plugins.wishes.camera ? "" : "    <uses-permission android:name=\"android.permission.CAMERA\" />\n"
 	_put(to, "AR_CMAKE_ARGS", ", '-DNEMI_ARCORE=ON', '-DARCORE_INCLUDE_DIR=' + file('src/main/cpp/arcore/include').absolutePath, '-DARCORE_LIB_DIR=' + file('build/arcore-native/jni').absolutePath"+(probe ? ", '-DNEMI_AR_PROBE=ON'" : ""))
 	_put(to, "AR_DEPENDENCIES", "    // phone AR: ARCore (Google Play Services for AR)\n    implementation "+from+"    arcoreNatives "+from)
 	_put(to, "AR_GRADLE", _AR_GRADLE)
@@ -385,9 +472,9 @@ fn _gradle_project(w: Work, sdk, proj: str) -> ! {
 	} else {
 		_info(w, "Android SDK не найден (ANDROID_HOME) — будет только проект")
 	}
-	_do(w, "plugins", "android", "")
-	let plugins = split(w.ask("plugin texts", "", ""), "\0") // name, text, name, text
-	var options = _gradle_list(w.ask("export options", "", ""))
+	load_plugins(w, "android")?
+	let plugins = native.android_texts(w.plugins)
+	var options = _gradle_list(w.ask("module options", "", "")+_bridge(w)+_size(w))
 	var header = ""
 	if _is(w, "ar") { header = _ar_header()? }
 	let ar: [_Mark] = []
@@ -412,15 +499,15 @@ fn _gradle_project(w: Work, sdk, proj: str) -> ! {
 	for m in ar { push(marks, m) }
 	let from = _in(w, f["engine"], "platform/android/template")
 	for path in fs.walk(from)? {
-		var text = _read(path)
+		var text = text_of(path)
 		for m in marks { text = replace(text, m.name, m.text) }
 		_write(w, proj+path[len(from)..], text)?
 	}
 	let cpp = _in(w, proj, "app/src/main/cpp")
 	_do(w, "export", cpp, "")
 	if header!="" { _copy(w, header, _in(w, cpp, "arcore/include/arcore_c_api.h"))? }
-	_do(w, "plugins cmake", cpp, "")
-	_do(w, "plugins java", _in(w, proj, "app/src/main/java"), "")
+	let _ = native.write_cmake(w.plugins, cpp)?
+	native.copy_java(w.plugins, _in(w, proj, "app/src/main/java"))?
 	_do(w, "place", _in(w, proj, "app/src/main/assets/content"), "")
 	_copy(w, _out(w, "android/THIRD_PARTY_NOTICES.txt"), _in(w, proj, "THIRD_PARTY_NOTICES.txt"))?
 }
@@ -446,7 +533,7 @@ fn _bridge_trust(w: Work, proj: str) -> ! {
 		_info(w, "MARKUP в Release: локальный CA моста доверен и в release APK (не публикуйте эту сборку)")
 		return
 	}
-	let text = _read(manifest)
+	let text = text_of(manifest)
 	if !contains(text, "<application>") { fail("Android debug manifest: <application> not found for --bridge-ca") }
 	_write(w, manifest, replace(text, "<application>", "<application android:networkSecurityConfig=\"@xml/nemi_bridge_network\">"))?
 	_info(w, "Agent Bridge: local CA trusted by the Debug APK only (network security config debug-overrides)")
@@ -482,7 +569,7 @@ fn _to_phone(w: Work, sdk, apk: str) -> ! {
 		return
 	}
 	_step(w, "Android: установка на подключённый телефон")
-	_must(w, _q(w, adb)+" install -r "+_q(w, apk))?
+	must(w, _q(w, adb)+" install -r "+_q(w, apk))?
 	if !_is(w, "markup") {
 		let _ = _run(w, _q(w, adb)+" shell monkey -p "+id+" -c android.intent.category.LAUNCHER 1")
 		return
@@ -524,9 +611,9 @@ fn _android(w: Work) -> ! {
 	let debug = w.facts["config"]=="Debug"
 	let here = (windows ? "cd /d " : "cd ")+_q(w, proj)+" && "
 	_step(w, "Android: gradle wrapper")
-	_must(w, here+_q(w, gradle)+" wrapper --gradle-version 8.10.2 -q")?
+	must(w, here+_q(w, gradle)+" wrapper --gradle-version 8.10.2 -q")?
 	_step(w, "Android: сборка APK")
-	_must(w, here+(windows ? "gradlew.bat " : "./gradlew ")+(debug ? "assembleDebug" : "assembleRelease")+(windows ? "" : " --console=plain"))?
+	must(w, here+(windows ? "gradlew.bat " : "./gradlew ")+(debug ? "assembleDebug" : "assembleRelease")+(windows ? "" : " --console=plain"))?
 	let variant = debug ? "debug" : "release"
 	let made = _in(w, proj, "app/build/outputs/apk/"+variant+"/app-"+variant+".apk")
 	if !fs.exists(made) { return }
@@ -534,7 +621,7 @@ fn _android(w: Work) -> ! {
 	_copy(w, made, apk)?
 	_info(w, "APK: "+apk)
 	_to_phone(w, sdk, apk)?
-	_do(w, "report", "android", apk)
+	_report(w, "android", apk)?
 }
 
 // ---- web
@@ -566,10 +653,10 @@ fn _web(w: Work) -> ! {
 	_do(w, "brand", "web", out)
 	if emcmake=="" { fail("Emscripten (emcmake) не найден, хотя проверка инструментов прошла — выполните nemibuild --check-toolchain web") }
 	_step(w, "Web: конфигурация (Emscripten)")
-	let plugins = _plugins(w, "web", _in(w, bdir, "gen"))
+	let plugins = _plugins(w, "web", _in(w, bdir, "gen"))?
 	let more = " -DNEMI_WEB_EXCEPTIONS="+exceptions+" -DNEMI_WEB_SHADER_WARMUP="+warmup
-	let options = _options(w, w.ask("content", "", ""), "")+more+w.ask("pack options", "", "")+plugins+w.ask("web key options", bdir, "")+w.ask("web graphics options", "", "")
-	_must(w, _q(w, emcmake)+" "+_configure(w, bdir)+_ninja(w)+options)?
+	let options = _options(w, w.ask("content", "", ""), "")?+more+w.ask("pack options", "", "")+plugins+w.ask("web key options", bdir, "")+w.ask("web graphics options", "", "")
+	must(w, _q(w, emcmake)+" "+_configure(w, bdir)+_ninja(w)+options)?
 	_step(w, "Web: сборка")
 	_build(w, bdir, _jobs(w))?
 	// shaders.wgslpack: the programs of WebGPU, which the page loads only where it uses that (docs/webgpu.md).
@@ -578,11 +665,11 @@ fn _web(w: Work) -> ! {
 		if fs.exists(from) { _copy(w, from, _in(w, out, file))? }
 	}
 	let page = _in(w, out, "index.html")
-	_write(w, page, replace(_read(page), "<title>Nemi</title>", "<title>"+w.facts["name"]+"</title>"))?
+	_write(w, page, replace(text_of(page), "<title>Nemi</title>", "<title>"+w.facts["name"]+"</title>"))?
 	_do(w, "brand", "web", out) // links and colours of the start for the new page
-	_do(w, "web plugins", out, "")
+	native.install_web(w.plugins, out)?
 	_info(w, "Готово: "+out+"  (проверка: python3 -m http.server -d "+_q(w, out)+")")
-	_do(w, "report", "web", out)
+	_report(w, "web", out)?
 }
 
 // ---- Windows
@@ -598,9 +685,9 @@ fn _windows_here(w: Work) -> ! {
 	_do(w, "brand", "windows", gen)
 	_step(w, ninja ? "Windows: конфигурация (Ninja)" : "Windows: конфигурация (Visual Studio)")
 	// Without MultiToolTask MSBuild compiles the files of a project one after another.
-	let options = _options(w, w.ask("content", "", ""), gen)+w.ask("pack options", "", "")+_plugins(w, "windows", gen)
+	let options = _options(w, w.ask("content", "", ""), gen)?+w.ask("pack options", "", "")+_plugins(w, "windows", gen)?
 	let tail = ninja ? "" : " \"-DCMAKE_VS_GLOBALS=UseMultiToolTask=true;EnforceProcessCountAcrossBuilds=true\""
-	_must(w, _configure(w, bdir)+(ninja ? " -G \"Ninja Multi-Config\"" : " -A x64")+options+tail)?
+	must(w, _configure(w, bdir)+(ninja ? " -G \"Ninja Multi-Config\"" : " -A x64")+options+tail)?
 	_step(w, "Windows: сборка")
 	// Else MSBuild and the server of debug data of /Zi stay for minutes after the build.
 	process.set_env("MSBUILDDISABLENODEREUSE", "1")?
@@ -614,7 +701,7 @@ fn _windows_here(w: Work) -> ! {
 	let library = _in(w, made, "nemi_fdg.dll")
 	let dir = _game_folder(w, "windows", _in(w, made, exe+".exe"), fs.exists(library) ? [library] : [])?
 	_info(w, "Готово: "+_in(w, dir, exe+".exe"))
-	_do(w, "report", "windows", dir)
+	_report(w, "windows", dir)?
 }
 
 fn _windows_across(w: Work, cxx: str) -> ! {
@@ -626,13 +713,13 @@ fn _windows_across(w: Work, cxx: str) -> ! {
 	_step(w, "Windows: иконка")
 	_do(w, "brand", "windows", gen)
 	_step(w, "Windows: кросс-компиляция ("+cxx+")")
-	let options = _options(w, w.ask("content", "", ""), gen)+w.ask("pack options", "", "")+_plugins(w, "windows", gen)
-	_must(w, _configure(w, bdir)+_ninja(w)+" -DCMAKE_TOOLCHAIN_FILE="+_q(w, chain)+options)?
+	let options = _options(w, w.ask("content", "", ""), gen)?+w.ask("pack options", "", "")+_plugins(w, "windows", gen)?
+	must(w, _configure(w, bdir)+_ninja(w)+" -DCMAKE_TOOLCHAIN_FILE="+_q(w, chain)+options)?
 	_build(w, bdir, _jobs(w))?
 	let name = w.facts["exe"]+".exe"
 	let dir = _game_folder(w, "windows", _in(w, bdir, name), [])?
 	_info(w, "Готово: "+_in(w, dir, name))
-	_do(w, "report", "windows", dir)
+	_report(w, "windows", dir)?
 }
 
 // The sources with a build.bat for a computer with Windows. How many processors that has is not known here: half of them compile.
@@ -642,15 +729,15 @@ fn _windows_sources(w: Work) -> ! {
 	let src = _out(w, "windows/"+f["exe"]+"-src")
 	_remove(w, src)
 	_do(w, "export", src, "")
-	_do(w, "plugins", "windows", "")
-	_do(w, "plugins cmake", src, "")
+	load_plugins(w, "windows")?
+	let _ = native.write_cmake(w.plugins, src)?
 	_do(w, "place", _in(w, src, "content"), "")
 	_do(w, "brand", "windows", _in(w, src, "gen"))
 	let splash = w.ask("splash colour", "", "")
 	let game = " -DNEMI_CONTENT_DIR=%~dp0content -DNEMI_GAME_NAME=\""+f["name"]+"\" -DNEMI_GAME_ID="+f["id"]+" -DNEMI_GAME_EXECUTABLE="+f["exe"]+(_is(w, "pack") ? " -DNEMI_CONTENT_PACK=%~dp0content\\content.rpak" : "")
 	let lines = [
 		"@echo off", "setlocal", "rem Requires Visual Studio 2022 (Desktop C++) and CMake.",
-		"cmake -S . -B build -A x64 \"-DCMAKE_VS_GLOBALS=UseMultiToolTask=true;EnforceProcessCountAcrossBuilds=true\""+game+" -DNEMI_GEN_DIR=%~dp0gen"+(splash=="" ? "" : " -DNEMI_SPLASH_BACKGROUND="+splash)+_GAME_ONLY+w.ask("module options", "", "")+" || exit /b 1",
+		"cmake -S . -B build -A x64 \"-DCMAKE_VS_GLOBALS=UseMultiToolTask=true;EnforceProcessCountAcrossBuilds=true\""+game+" -DNEMI_GEN_DIR=%~dp0gen"+(splash=="" ? "" : " -DNEMI_SPLASH_BACKGROUND="+splash)+_GAME_ONLY+w.ask("module options", "", "")+_bridge(w)+" || exit /b 1",
 		"set MSBUILDDISABLENODEREUSE=1", "if not defined _MSPDBSRV_ set _MSPDBSRV_=-shutdowntime 30", "set /a CL_JOBS=%NUMBER_OF_PROCESSORS%/2",
 		"if %CL_JOBS% LSS 1 set CL_JOBS=1",
 		"cmake --build build --target nemi_client --config "+f["config"]+" -j %NUMBER_OF_PROCESSORS% -- /p:CL_MPCount=%CL_JOBS% || exit /b 1",
@@ -679,13 +766,13 @@ fn _linux(w: Work) -> ! {
 	let bdir = _temp(w, "build/linux")
 	let exe = w.facts["exe"]
 	_step(w, "Linux: сборка")
-	let options = _options(w, w.ask("content", "", ""), "")+w.ask("pack options", "", "")+_plugins(w, "linux", _in(w, bdir, "gen"))
-	_must(w, _configure(w, bdir)+_ninja(w)+options)?
+	let options = _options(w, w.ask("content", "", ""), "")?+w.ask("pack options", "", "")+_plugins(w, "linux", _in(w, bdir, "gen"))?
+	must(w, _configure(w, bdir)+_ninja(w)+options)?
 	_build(w, bdir, _jobs(w))?
 	let dir = _game_folder(w, "linux", _in(w, bdir, exe), [])?
 	_do(w, "brand", "linux", dir) // icons and <exe>.desktop
 	_info(w, "Готово: "+_in(w, dir, exe))
-	_do(w, "report", "linux", dir)
+	_report(w, "linux", dir)?
 }
 
 fn build(w: Work, target: str) -> ! {

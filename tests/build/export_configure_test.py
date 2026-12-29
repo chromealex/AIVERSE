@@ -28,7 +28,7 @@ def exported_paths():
     loop = re.search(r"for \(const char\* d : \{([^}]*)\}\)", body)
     if loop:
         paths += re.findall(r'"([^"]+)"', loop.group(1))
-    for chain in re.findall(r"copy(?:Dir|File)\(o\.engine((?:\s*/\s*\"[^\"]+\")+)", body):
+    for chain in re.findall(r"copy(?:Dir|File)\(o\.path\(\"engine\"\)((?:\s*/\s*\"[^\"]+\")+)", body):
         paths.append("/".join(re.findall(r'"([^"]+)"', chain)))
     paths = sorted(set(paths))
     for need in ("engine", "CMakeLists.txt"):

@@ -3568,7 +3568,7 @@ if(NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS OR TARGET nemi_editor_core)
 endif()
 
 if(NEMI_BUILD_TOOLS)
-    add_executable(nemibuild tools/nemibuild/main.cpp tools/nemibuild/FileRules.cpp tools/nemibuild/Plugins.cpp)
+    add_executable(nemibuild tools/nemibuild/main.cpp tools/nemibuild/FileRules.cpp)
     target_sources(nemibuild PRIVATE tools/nemibuild/TextureCompress.cpp)   # agent-unity-materials: ASTC packaging
     target_sources(nemibuild PRIVATE tools/nemibuild/Toolchains.cpp tools/nemibuild/ToolchainInstall.cpp)   # toolchains agent
     target_link_libraries(nemibuild PRIVATE nemi_engine nemi_pack_writer nemi_audiopack nemi_plugins nemi_project_migrate nemi_editor_fledge nemi_build_fledge nemi_unpackers)
@@ -3936,7 +3936,6 @@ if(NEMI_BUILD_TESTS)
     target_link_libraries(nemi_tests PRIVATE nemi_plugins)     # native plugins bridge, store/ads services
     target_sources(nemi_tests PRIVATE tools/nemibuild/Toolchains.cpp)   # toolchain detection (fake HOME)
     target_link_libraries(nemi_tests PRIVATE nemi_build_fledge nemi_unpackers)
-    target_sources(nemi_tests PRIVATE tools/nemibuild/Plugins.cpp)   # plugin step: Info.plist / SKAdNetwork / Podfile (agent-sdk-plugins)
     target_link_libraries(nemi_tests PRIVATE nemi_editor_fledge)
     if(TARGET nemi_modelconv)   # model conversion step of packs (models agent)
         target_link_libraries(nemi_tests PRIVATE nemi_modelconv)
