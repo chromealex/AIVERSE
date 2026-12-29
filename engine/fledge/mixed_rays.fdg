@@ -1,0 +1,474 @@
+// Rays whose answers come from several sources (engine/render/LumaWeaveHybrid{BackendPolicy,TraceFrame,LightingDispatch,EvidenceFusion,EvidenceConvert,
+// MaterialQuery,NativeQuery,NativeBatch,NativeRuntime,NativeAoFrame,AoRuntime,AoOwner}.h): the picture on the screen, ray tracing hardware with the materials
+// of the scene, distance fields and trees in software. Four answers for each ray become one; with them corners get their shadows, if only hardware is asked.
+// GPU-TWIN: engine/compute/shaders/mixed_rays.fdg, ao_screen.fdg. SIMD: exempt, a few numbers for each call of the card
+use ao_build as build
+use ao_hardware as hard
+use ao_passes as passes
+use gpu
+use gpu_rays
+
+const _WORDS: long = 4294967295
+const _FAR: f32 = 1000000.0
+const _RECORDS = 16777216
+
+fn _works(g: gpu.Gpu, kernel: int) -> bool = kernel!=0&&gpu.healthy(g)&&gpu.can(g, gpu.COMPUTE)
+
+fn _modern(g: gpu.Gpu) -> bool {
+	let b = gpu.fact(g, gpu.BACKEND)
+	return b==gpu.METAL||b==gpu.VULKAN
+}
+
+fn _within(x: f32) -> bool = x>=0.0&&x<=_FAR
+
+fn _have(b: [build.AoBuffer], bytes: [long]) -> bool {
+	for i in 0..len(b) {
+		if b[i].handle==0||b[i].bytes<bytes[i] { return false }
+	}
+	return hard.distinct(b)
+}
+
+fn _row(a, b, c, d: long) -> [u32] {
+	let u: [u32] = array(4, 0)
+	u[0] = a
+	u[1] = b
+	u[2] = c
+	u[3] = d
+	return u
+}
+
+// ---- Who answers
+
+const NOBODY = 0
+const SCREEN = 1
+const SOFTWARE = 2
+const HARDWARE = 3
+
+// HybridBackendRequest and HybridBackendResources
+@c value struct MixedWish {
+	enabled, hardware, software, screen, real_hardware: bool // what may be used; `real_hardware`: not rays of the driver
+	have_screen, have_software, have_scene, have_kernel, have_small: bool // `have_small`: kernels of the software for GLES
+}
+
+fn who(g: gpu.Gpu, a: MixedWish) -> int {
+	if !a.enabled||!gpu.healthy(g) { return NOBODY }
+	let compute = gpu.can(g, gpu.COMPUTE)
+	let modern = _modern(g)
+	if a.hardware&&modern&&compute&&gpu.can(g, gpu.RAYS)&&(!a.real_hardware||gpu.fact(g, gpu.RAY_HARDWARE)!=0)&&a.have_scene&&a.have_kernel { return HARDWARE }
+	let small = gpu.fact(g, gpu.BACKEND)==gpu.GLES&&a.have_small&&gpu.can_with(g, gpu.GLES_RESOURCES, 4, 2)
+	if a.software&&(modern||small)&&compute&&a.have_software { return SOFTWARE }
+	return a.screen&&a.have_screen ? SCREEN : NOBODY
+}
+
+// ---- Single kernels
+
+// Four answers for each ray, of the screen, the hardware, the field and the tree, become one.
+fn fuse(g: gpu.Gpu, kernel: int, from, to: build.AoBuffer, count, work: long) -> bool {
+	if !_works(g, kernel)||count==0||count>_WORDS/4||count>work/4||!_have([from, to], [count*128, count*32]) { return false }
+	return gpu.run(g, kernel, [int(from.handle), int(to.handle)], _row(count, 0, 0, 0), count, 1)
+}
+
+// The middle of the distances between which something was hit, where they are no more than `width` apart.
+fn one_distance(g: gpu.Gpu, kernel: int, from, to: build.AoBuffer, count: long, width: f32, work: long) -> bool {
+	if !_works(g, kernel)||count==0||count>work||!_within(width)||!_have([from, to], [count*32, count*32]) { return false }
+	let u: [u32] = array(8, 0)
+	u[0] = count
+	u[4] = gpu.bits(width)
+	return gpu.run(g, kernel, [int(from.handle), int(to.handle)], u, count, 1)
+}
+
+// `answers`: hits in a field become answers. Else light of the screen, of a cache and from outside becomes one, with what the field says in `field`.
+fn light(g: gpu.Gpu, kernel: int, answers: bool, from, field, to: build.AoBuffer, count, work: long) -> bool {
+	if !_works(g, kernel)||count==0||count>work { return false }
+	if answers { return _have([from, to], [count*32, count*32])&&gpu.run(g, kernel, [int(from.handle), int(to.handle)], _row(count, 0, 0, 0), count, 1) }
+	return _have([from, field, to], [count*64, count*32, count*32])&&
+		gpu.run(g, kernel, [int(from.handle), int(field.handle), int(to.handle)], _row(count, 0, 0, 0), count, 1)
+}
+
+// Rays through a tree of the hardware, without materials.
+fn triangles(g: gpu.Gpu, kernel, tree: int, rays, hits: build.AoBuffer, count, mask, work: long) -> bool {
+	if !_works(g, kernel)||tree==0||!gpu.can(g, gpu.RAYS)||!_modern(g)||count==0||count>work||mask==0||mask>255 { return false }
+	if !_have([rays, hits], [count*32, count*32])||!gpu.begin_compute(g, kernel) { return false }
+	gpu.compute_buffer(g, 0, int(rays.handle))
+	gpu.compute_buffer(g, 1, int(hits.handle))
+	gpu.compute_words(g, _row(count, mask, 0, 0))
+	let ok = gpu_rays.bind_accel(g, _tree_slot(g), tree)&&gpu.dispatch(g, count, 1)
+	gpu.end_compute(g)
+	return ok
+}
+
+fn _tree_slot(g: gpu.Gpu) -> int = gpu.fact(g, gpu.BACKEND)==gpu.METAL ? 1 : 0
+
+// RtFrameResources, as far as rays need it. The buffers of its models come beside it.
+@c value struct MixedScene {
+	tree, materials, instances, table: u32
+	textures: u32 // how many the table holds
+	instance_count, material_count: u32
+	ready: bool
+}
+
+// The same with holes of materials: `hits` gets what is solid.
+fn solid(g: gpu.Gpu, kernel: int, s: MixedScene, geometry: [u32], rays, hits: build.AoBuffer, count, work: long) -> bool {
+	if kernel==0||!s.ready||s.tree==0||s.table==0||s.materials==0||s.instances==0 { return false }
+	if s.instance_count==0||s.material_count==0||s.instance_count>_RECORDS||s.material_count>_RECORDS||count==0||count>work { return false }
+	if !_have([rays, hits], [count*32, count*32])||hits.handle==s.materials||hits.handle==s.instances { return false }
+	if !gpu.healthy(g)||!gpu.can(g, gpu.RAYS)||!_modern(g)||!gpu.begin_compute(g, kernel) { return false }
+	gpu.compute_buffer(g, 0, int(s.materials))
+	gpu.compute_buffer(g, 1, int(s.instances))
+	gpu.compute_buffer(g, 2, int(rays.handle))
+	gpu.compute_buffer(g, 3, int(hits.handle))
+	let u: [u32] = array(12, 0)
+	u[3] = gpu.bits(f32(s.instance_count))
+	u[7] = gpu.bits(f32(s.material_count))
+	u[8] = count
+	u[9] = 5
+	gpu.compute_words(g, u)
+	let ok = gpu_rays.bind_table(g, int(s.table))&&gpu_rays.bind_accel(g, _tree_slot(g), int(s.tree))&&gpu.use_buffers(g, geometry)&&gpu.dispatch(g, count, 1)
+	gpu.end_compute(g)
+	return ok
+}
+
+// HybridNativePackParams. `certified`: all materials are known; `complete`: so is all geometry; `error` of a distance.
+@c value struct MixedPack {
+	count, certified, complete, none: u32
+	error, a, b, c: f32
+}
+
+// HybridTraceFrameBuffers
+@c value struct MixedRow {
+	rays, hits, evidence, fused: build.AoBuffer
+}
+
+// What the hardware found, as an answer among four.
+fn pack(g: gpu.Gpu, kernel: int, b: MixedRow, p: MixedPack, work: long) -> bool {
+	let n = long(p.count)
+	if !_works(g, kernel)||n==0||n>_WORDS/4||n>work/4||p.certified>1||p.complete>1||!_within(p.error) { return false }
+	if !_have([b.hits, b.rays, b.evidence], [n*32, n*32, n*128]) { return false }
+	let u: [u32] = array(8, 0)
+	u[0] = p.count
+	u[1] = p.certified
+	u[2] = p.complete
+	u[3] = p.none
+	u[4] = gpu.bits(p.error)
+	u[5] = gpu.bits(p.a)
+	u[6] = gpu.bits(p.b)
+	u[7] = gpu.bits(p.c)
+	return gpu.run(g, kernel, [int(b.hits.handle), int(b.rays.handle), int(b.evidence.handle)], u, n, 1)
+}
+
+fn _row_holds(b: MixedRow, n: long) -> bool = _have([b.rays, b.hits, b.evidence, b.fused], [n*32, n*32, n*128, n*32])
+
+// ---- All sources of a frame
+
+const STEP_SCREEN = 0
+const STEP_SOFTWARE = 1
+const STEP_PACK = 2
+const STEP_ORDER = 3 // between two kernels: may the next begin?
+const STEP_CONVERT = 4
+
+const UNAVAILABLE = 0
+const ENCODED = 1
+const FAILED = 2
+
+// HybridTraceFrameBudget
+@c value struct MixedWork {
+	screen, hardware, software, packing, fusion: long
+}
+
+// Which of them takes part, for the step that packs the answers.
+fn takes_part(a: MixedWish, how: int, w: MixedWork) -> int {
+	return (a.screen&&a.have_screen&&w.screen>0 ? 1 : 0)+(how==HARDWARE ? 2 : 0)+(a.software&&a.have_software&&w.software>0 ? 4 : 0)
+}
+
+// `go` does what the caller knows: the rays along the screen, those in software, and packing the answers.
+fn frame(g: gpu.Gpu, a: MixedWish, s: MixedScene, geometry: [u32], query, fusion: int, b: MixedRow, count: long, w: MixedWork, total: long, go: fn(int) -> bool) -> int {
+	let how = who(g, a)
+	if how==NOBODY||how==SCREEN { return UNAVAILABLE }
+	var left = total
+	for cost in [w.screen, w.hardware, w.software, w.packing, w.fusion] {
+		if cost>left { return FAILED }
+		left -= cost
+	}
+	if count==0||count>_WORDS/4||w.fusion<count*4||w.packing<count*4||fusion==0 { return FAILED }
+	let part = takes_part(a, how, w)
+	let hardware = how==HARDWARE
+	if hardware&&(query==0||w.hardware<count)||!hardware&&part<4||!_row_holds(b, count) { return FAILED }
+	if part%2==1&&(!go(STEP_SCREEN)||!go(STEP_ORDER)) { return FAILED }
+	if hardware&&(!solid(g, query, s, geometry, b.rays, b.hits, count, w.hardware)||!go(STEP_ORDER)) { return FAILED }
+	if part>=4&&(!go(STEP_SOFTWARE)||!go(STEP_ORDER)) { return FAILED }
+	if !go(STEP_PACK)||!go(STEP_ORDER) { return FAILED }
+	return fuse(g, fusion, b.evidence, b.fused, count, w.fusion)&&go(STEP_ORDER) ? ENCODED : FAILED
+}
+
+// Only the hardware answers: its rays, the packing of what it found, and one answer for each ray.
+fn batch(g: gpu.Gpu, query, packs, fuses: int, s: MixedScene, geometry: [u32], b: MixedRow, p: MixedPack, work: long, go: fn(int) -> bool) -> bool {
+	let n = long(p.count)
+	if n==0||n>work/9||query==0||packs==0||fuses==0||!_row_holds(b, n) { return false }
+	return solid(g, query, s, geometry, b.rays, b.hits, n, n)&&go(STEP_ORDER)&&pack(g, packs, b, p, n*4)&&go(STEP_ORDER)&&
+		fuse(g, fuses, b.evidence, b.fused, n, n*4)&&go(STEP_ORDER)
+}
+
+// ---- Room for rays of the hardware
+
+// The kernels that C makes.
+const QUERY = 0 // for so many textures
+const PACK = 1
+const FUSE = 2
+const PLACES = 3
+const RAYS = 4
+const ONE_DISTANCE = 5
+const SUMS = 6
+
+const EACH: long = 224 // bytes for a ray
+
+@c value struct MixedRoom {
+	b: MixedRow
+	query, pack, fuse: u32
+	capacity, textures: u32
+	fence: long
+	made, leased, broken, encoded: bool // `broken`: only an idle card makes it good again
+}
+
+fn _no_row() -> MixedRow {
+	let n = build.no_buffer()
+	return MixedRow { rays: n, hits: n, evidence: n, fused: n }
+}
+
+fn no_room() -> MixedRoom {
+	return MixedRoom { b: _no_row(), query: 0, pack: 0, fuse: 0, capacity: 0, textures: 0, fence: 0, made: false, leased: false, broken: false, encoded: false }
+}
+
+fn _buffer(g: gpu.Gpu, bytes: long, label: str) -> build.AoBuffer = build.AoBuffer {
+	handle: gpu.create_buffer(g, gpu.STORAGE, bytes, gpu.DYNAMIC, label), none: 0, bytes
+}
+
+fn make_room(g: gpu.Gpu, kernel: fn(int, int) -> int, r: [MixedRoom], i: int, capacity, textures, budget: long) -> bool {
+	if r[i].made||capacity==0||capacity>_WORDS/4||capacity>budget/EACH||!gpu.healthy(g) { return false }
+	r[i].made = true
+	r[i].broken = true
+	r[i].capacity = capacity
+	r[i].textures = textures
+	r[i].query = kernel(QUERY, int(textures))
+	r[i].pack = kernel(PACK, 0)
+	r[i].fuse = kernel(FUSE, 0)
+	if r[i].query==0||r[i].pack==0||r[i].fuse==0 { return false }
+	let label = "Hybrid native batch"
+	r[i].b.rays = _buffer(g, capacity*32, label)
+	if r[i].b.rays.handle==0 { return false }
+	r[i].b.hits = _buffer(g, capacity*32, label)
+	if r[i].b.hits.handle==0 { return false }
+	r[i].b.evidence = _buffer(g, capacity*128, label)
+	if r[i].b.evidence.handle==0 { return false }
+	r[i].b.fused = _buffer(g, capacity*32, label)
+	if r[i].b.fused.handle==0 { return false }
+	r[i].broken = false
+	return true
+}
+
+fn take(g: gpu.Gpu, r: [MixedRoom], i: int, done: long) -> bool {
+	if !r[i].made||r[i].leased||r[i].broken||r[i].fence>done||!gpu.healthy(g) { return false }
+	r[i].leased = true
+	r[i].encoded = false
+	return true
+}
+
+fn encode(g: gpu.Gpu, r: [MixedRoom], i: int, s: MixedScene, geometry: [u32], p: MixedPack, work: long, go: fn(int) -> bool) -> bool {
+	let x = r[i]
+	let n = long(p.count)
+	if !x.leased||x.encoded||s.textures!=x.textures||n>x.capacity { return false }
+	r[i].encoded = batch(g, int(x.query), int(x.pack), int(x.fuse), s, geometry, x.b, p, work, go)
+	return r[i].encoded
+}
+
+fn give_back(r: [MixedRoom], i: int, fence: long) -> bool {
+	if !r[i].leased { return false }
+	r[i].leased = false
+	r[i].encoded = false
+	if fence==0||fence<r[i].fence {
+		r[i].broken = true
+		return false
+	}
+	r[i].fence = fence
+	return true
+}
+
+fn _drop_all(g: gpu.Gpu, buffers: [build.AoBuffer], kernels: [u32]) {
+	for b in buffers {
+		if b.handle!=0 { gpu.destroy_buffer(g, int(b.handle)) }
+	}
+	for k in kernels {
+		if k!=0 { gpu.destroy_compute(g, int(k)) }
+	}
+}
+
+fn drop_room(g: gpu.Gpu, r: [MixedRoom], i: int) {
+	let x = r[i]
+	_drop_all(g, [x.b.rays, x.b.hits, x.b.evidence, x.b.fused], [x.query, x.pack, x.fuse])
+	r[i] = no_room()
+}
+
+value struct MixedCorners {
+	receivers, ranges, evidence, out: build.AoBuffer
+	generate, resolve, one: int // `one` 0: the caller makes one distance of two
+	count, each, turn: long
+	width: f32
+}
+
+// Shadows in corners from places that are there already, over room `i`. After this the room must be given back, whatever came of it.
+fn corners(g: gpu.Gpu, r: [MixedRoom], i: int, s: MixedScene, geometry: [u32], c: MixedCorners, given: MixedPack, done, work: long, go: fn(int) -> bool) -> bool {
+	let n = c.count*c.each
+	if n==0||c.each>1024||n>_WORDS/4||n>work/12||c.generate==0||c.resolve==0||!take(g, r, i, done) { return false }
+	var p = given
+	p.count = n
+	let rays = r[i].b.rays
+	if !passes.rays(g, c.generate, c.receivers, rays, c.ranges, c.count, c.each, c.turn, n)||!go(STEP_ORDER)||!encode(g, r, i, s, geometry, p, n*9, go) { return false }
+	let ok = c.one!=0 ? one_distance(g, c.one, r[i].b.fused, c.evidence, n, c.width, n) : go(STEP_CONVERT)
+	return ok&&go(STEP_ORDER)&&passes.sums(g, c.resolve, c.evidence, rays, c.ranges, c.out, _row(c.count, n, c.each, 0), n)&&go(STEP_ORDER)
+}
+
+// ---- Shadows in corners for a camera
+
+@c value struct MixedLook {
+	places, ranges, evidence, out: build.AoBuffer
+	extract, generate, one, sums: u32
+	pixels, each, textures: u32
+	fence: long
+	made, leased, broken, encoded: bool
+}
+
+fn _no_look() -> MixedLook {
+	let n = build.no_buffer()
+	return MixedLook {
+		places: n, ranges: n, evidence: n, out: n, extract: 0, generate: 0, one: 0, sums: 0, pixels: 0, each: 0, textures: 0, fence: 0,
+		made: false, leased: false, broken: false, encoded: false
+	}
+}
+
+fn _look_bytes(pixels, each: long) -> long = pixels*(96+256*each)
+
+fn looks_bytes(l: [MixedLook]) -> long {
+	var n: long = 0
+	for x in l { n += _look_bytes(x.pixels, x.each) }
+	return n
+}
+
+struct Corners {
+	g: gpu.Gpu
+	rooms: [MixedRoom]
+	looks: [MixedLook] // one for each room
+}
+
+fn drop_look(o: Corners, i: int) {
+	drop_room(o.g, o.rooms, i)
+	let x = o.looks[i]
+	_drop_all(o.g, [x.places, x.ranges, x.evidence, x.out], [x.extract, x.generate, x.one, x.sums])
+	o.looks[i] = _no_look()
+}
+
+fn _make_look(o: Corners, kernel: fn(int, int) -> int, i: int, pixels, each, textures, budget: long) -> bool {
+	let n = pixels*each
+	if o.looks[i].made||n>_WORDS/4||_look_bytes(pixels, each)>budget { return false }
+	o.looks[i].made = true
+	o.looks[i].broken = true
+	o.looks[i].pixels = pixels
+	o.looks[i].each = each
+	o.looks[i].textures = textures
+	if !make_room(o.g, kernel, o.rooms, i, n, textures, n*EACH) { return false }
+	o.looks[i].extract = kernel(PLACES, 0)
+	o.looks[i].generate = kernel(RAYS, 0)
+	o.looks[i].one = kernel(ONE_DISTANCE, 0)
+	o.looks[i].sums = kernel(SUMS, 0)
+	if o.looks[i].extract==0||o.looks[i].generate==0||o.looks[i].one==0||o.looks[i].sums==0 { return false }
+	let label = "Hybrid AO runtime"
+	o.looks[i].places = _buffer(o.g, pixels*48, label)
+	if o.looks[i].places.handle==0 { return false }
+	o.looks[i].ranges = _buffer(o.g, pixels*16, label)
+	if o.looks[i].ranges.handle==0 { return false }
+	o.looks[i].evidence = _buffer(o.g, n*32, label)
+	if o.looks[i].evidence.handle==0 { return false }
+	o.looks[i].out = _buffer(o.g, pixels*32, label)
+	if o.looks[i].out.handle==0 { return false }
+	o.looks[i].broken = false
+	return true
+}
+
+fn may_go(l: MixedLook, done: long) -> bool = !l.leased&&!l.broken&&l.fence<=done
+
+// HybridAoViewRequest
+@c value struct MixedAsk {
+	depth, surface: int
+	pixels, each, turn: long
+	memory, work: long
+	error, tolerance: f32
+	complete, good: bool
+}
+
+// Room for a picture; -1: there is none. What the card may still use stays, however little memory there is.
+fn open(o: Corners, kernel: fn(int, int) -> int, a: MixedAsk, s: MixedScene) -> int {
+	let g = o.g
+	let done = gpu.done_fence(g)
+	if !a.good||gpu.fence(g)<=done||!_works(g, 1)||!gpu.can(g, gpu.RAYS)||!_modern(g)||!s.ready||s.textures==0||a.depth==0||a.surface==0||a.depth==a.surface { return -1 }
+	if !gpu.can(g, gpu.TABLES)||s.textures>gpu.fact(g, gpu.TABLE_TEXTURES) { return -1 }
+	let need = _look_bytes(a.pixels, a.each)
+	var best = -1
+	for i in 0..len(o.looks) {
+		let x = o.looks[i]
+		if best<0&&x.made&&!x.broken&&a.pixels<=x.pixels&&a.each<=x.each&&s.textures==x.textures&&may_go(x, done) { best = i }
+	}
+	for i in 0..len(o.looks) {
+		let x = o.looks[i]
+		if i==best||x.pixels==0||!may_go(x, done) { continue }
+		let now = looks_bytes(o.looks)
+		if now>a.memory||best<0&&need>a.memory-now { drop_look(o, i) }
+	}
+	if looks_bytes(o.looks)>a.memory { return -1 }
+	if best>=0 { return best }
+	for i in 0..len(o.looks) {
+		if best<0&&o.looks[i].pixels==0&&may_go(o.looks[i], done) { best = i }
+	}
+	if best<0 {
+		for i in 0..len(o.looks) {
+			if may_go(o.looks[i], done) {
+				drop_look(o, i)
+				best = i
+				break
+			}
+		}
+	}
+	if best<0 { return -1 }
+	let left = a.memory-looks_bytes(o.looks)
+	return need<=left&&_make_look(o, kernel, best, a.pixels, a.each, s.textures, left) ? best : -1
+}
+
+// `p` and `w` say where the camera is, as in ao_passes.places. `looks[i].leased` afterwards: the room must be given back.
+fn draw(o: Corners, i: int, a: MixedAsk, s: MixedScene, geometry: [u32], p: [f32], w: [u32]) -> bool {
+	let g = o.g
+	let x = o.looks[i]
+	let n = a.pixels
+	if !x.made||x.broken||x.leased||n==0||n>x.pixels||a.each==0||a.each>x.each||!_within(a.tolerance)||n>a.work/(1+12*a.each) { return false }
+	if !take(g, o.rooms, i, gpu.done_fence(g)) { return false }
+	o.looks[i].leased = true
+	o.looks[i].encoded = false
+	let all = n*a.each
+	let rays = o.rooms[i].b.rays
+	let sure = MixedPack { count: all, certified: 1, complete: a.complete ? 1 : 0, none: 0, error: a.error, a: 0.0, b: 0.0, c: 0.0 }
+	o.looks[i].encoded = passes.places(g, int(x.extract), a.depth, a.surface, x.places, p, w, n)&&gpu.healthy(g)&&
+		passes.rays(g, int(x.generate), x.places, rays, x.ranges, n, a.each, a.turn, all)&&gpu.healthy(g)&&
+		encode(g, o.rooms, i, s, geometry, sure, all*9, next => gpu.healthy(g))&&
+		one_distance(g, int(x.one), o.rooms[i].b.fused, x.evidence, all, a.tolerance, all)&&gpu.healthy(g)&&
+		passes.sums(g, int(x.sums), x.evidence, rays, x.ranges, x.out, _row(n, all, a.each, 0), all)&&gpu.healthy(g)
+	return o.looks[i].encoded
+}
+
+fn close(o: Corners, i: int, fence: long) -> bool {
+	if !o.looks[i].leased { return false }
+	let ok = give_back(o.rooms, i, fence)
+	o.looks[i].leased = false
+	o.looks[i].encoded = false
+	if !ok||fence==0||fence<o.looks[i].fence {
+		o.looks[i].broken = true
+		return false
+	}
+	o.looks[i].fence = fence
+	return true
+}
