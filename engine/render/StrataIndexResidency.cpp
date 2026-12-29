@@ -16,24 +16,6 @@ constexpr size_t kMaxBudgetBytes = 64u * 1024u * 1024u;
 // Mesh pages: the vertex arena holds full 60-byte records, larger than the
 // index arena for the same triangles. Bounded like any fixed GPU arena.
 constexpr size_t kMaxVertexBudgetBytes = size_t(1024u) * 1024u * 1024u;
-
-bool validGeometry(const Asset& g) {
-    if (!validate(g.nodes, g.roots) ||
-        g.bounds.size() != g.nodes.size() || g.indices.empty())
-        return false;
-    for (size_t i = 0; i < g.nodes.size(); ++i) {
-        const auto& n = g.nodes[i];
-        if (!n.resident || n.indexCount > g.indices.size() ||
-            n.firstIndex > g.indices.size() - n.indexCount)
-            return false;
-        for (unsigned axis = 0; axis < 3; ++axis)
-            if (!std::isfinite(g.bounds[i].min[axis]) ||
-                !std::isfinite(g.bounds[i].max[axis]) ||
-                g.bounds[i].min[axis] > g.bounds[i].max[axis])
-                return false;
-    }
-    return true;
-}
 } // namespace
 
 std::vector<SceneIndexBudgetGrant> apportionSceneIndexBudget(
@@ -116,7 +98,7 @@ bool IndexResidency::initialize(gfx::Device& device, const ModelAsset& asset,
     uint64_t rootsBytes = 0;
     for (const auto& entry : asset.primitives) {
         const auto& g = entry.geometry;
-        if (!validGeometry(g)) return fail(error, "invalid Strata index residency hierarchy");
+        if (!complete(g)) return fail(error, "invalid Strata index residency hierarchy");
         std::vector<uint32_t> p(g.nodes.size(), invalidNode);
         for (size_t id = 0; id < g.nodes.size(); ++id) {
             const auto& n = g.nodes[id];

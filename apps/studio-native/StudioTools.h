@@ -177,15 +177,18 @@ inline std::string studioToolLabel(const std::string& op) {
 // ---- Input actions (input/actions.json, InputFlow asset) ----
 inline Json studioInputNames() {
     namespace ec = platform::enhanced_config;
-    Json out = Json::object(), keys = Json::array(), pad = Json::array(), axes = Json::array();
-    for (size_t i = 1; i < ec::detail::kKeyNames.size(); ++i) keys.push(Json::string(ec::detail::kKeyNames[i]));
-    for (const char* b : ec::detail::kPadButtons) pad.push(Json::string(b));
-    for (const char* a : ec::detail::kPadAxes) axes.push(Json::string(a));
-    out.set("keys", keys); out.set("padButtons", pad); out.set("padAxes", axes);
-    Json xrButtons = Json::array(), xrAxes = Json::array();
-    for (const char* b : ec::ei::kXrButtonNames) xrButtons.push(Json::string(b));
-    for (const char* a : ec::ei::kXrAxisNames) xrAxes.push(Json::string(a));
-    out.set("xrButtons", xrButtons); out.set("xrAxes", xrAxes);
+    using Device = ec::ei::Device;
+    Json out = Json::object();
+    const auto names = [&](const char* key, Device device) {
+        Json list = Json::array();
+        for (const std::string& name : ec::detail::controlNames(device)) if (name != "Unknown") list.push(Json::string(name));
+        out.set(key, list);
+    };
+    names("keys", Device::Keyboard);
+    names("padButtons", Device::GamepadButton);
+    names("padAxes", Device::GamepadAxis);
+    names("xrButtons", Device::XrButton);
+    names("xrAxes", Device::XrAxis);
     Json devices = Json::array();
     for (const auto d : {ec::ei::Device::Keyboard, ec::ei::Device::MouseButton, ec::ei::Device::MouseAxis, ec::ei::Device::MouseWheel,
                          ec::ei::Device::GamepadButton, ec::ei::Device::GamepadAxis, ec::ei::Device::Touch,

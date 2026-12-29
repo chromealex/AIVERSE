@@ -1,12 +1,18 @@
-// Shared haptic device system (Haptics.h): rules, mixing, settings and the backend dispatch.
+// Shared haptic device system (Haptics.h): the devices and what they get. The rules of it are engine/fledge/haptics.fdg.
 #include "engine/platform/Haptics.h"
+#include "engine/fledge/Call.h"
 
 #include <algorithm>
+#include <cstddef>
 
 namespace nemi::platform::haptics {
 namespace {
 const Backend* g_override = nullptr;
-float level(float v) { return std::clamp(v, 0.f, 1.f); }
+static_assert(sizeof(System::State) == sizeof(HapState) && offsetof(System::State, phone) == offsetof(HapState, phone));
+
+auto row(auto& list) { return fledge::detail::items(std::span(list)); }
+
+enum Way { Pad = 2, Phone = 4 };   // the bits of `ways` in haptics.fdg; 1 is that it plays at all
 } // namespace
 
 namespace detail {
@@ -26,7 +32,12 @@ void System::configure(Config config) {
 
 void System::setSettings(const Settings& s) {
     settings_ = s;
-    settings_.strength = std::isfinite(s.strength) ? std::clamp(s.strength, 0.f, 2.f) : 1.f;
+    settings_.strength = nemi_fdg_haptics_strength(s.strength);
+    State& state = state_[0];
+    state.strength = settings_.strength;
+    state.enabled = s.enabled;
+    state.gamepad = s.gamepad;
+    state.phone = s.phone;
     if (!settings_.enabled || settings_.strength <= 0) mixer_.stopAll();
 }
 
@@ -43,12 +54,7 @@ bool System::gamepadConnected() const {
     return false;
 }
 
-bool System::allowed(Target t, bool padConnected) const {
-    if (!settings_.enabled || settings_.strength <= 0) return false;
-    const bool pad = t == Target::Gamepad || t == Target::All || (t == Target::Auto && padConnected);
-    const bool phone = t == Target::Phone || t == Target::All || (t == Target::Auto && !padConnected);
-    return (pad && settings_.gamepad) || (phone && settings_.phone);
-}
+int System::ways(Target t, bool padConnected) const { return nemi_fdg_haptics_ways(row(state_), int32_t(t), padConnected); }
 
 void System::sendPhone(const Pattern& p) {
     const Backend& b = detail::backend();
@@ -58,19 +64,14 @@ void System::sendPhone(const Pattern& p) {
 }
 
 uint32_t System::play(const Effect& e, float scale, Target target, int priority) {
-    const bool pad = gamepadConnected();
-    if (!allowed(target, pad) || !(scale > 0)) { ++stats_.suppressed; return 0; }
+    const auto list = devices();
+    const auto has = [&](DeviceKind kind) { return std::any_of(list.begin(), list.end(), [&](const DeviceInfo& d) { return d.kind == kind; }); };
+    const int way = ways(target, has(DeviceKind::Gamepad));
+    if (!way || !(scale > 0)) { ++stats_.suppressed; return 0; }
     // the phone gets the whole envelope at once (its vibrator plays waveforms, not per-frame levels)
-    const bool phone = settings_.phone && (target == Target::Phone || target == Target::All || (target == Target::Auto && !pad));
-    if (phone) {
-        bool hasPhone = false;
-        for (const auto& d : devices()) hasPhone = hasPhone || d.kind == DeviceKind::Phone;
-        if (hasPhone) sendPhone(patternFor(e, std::min(2.f, scale * settings_.strength)));
-    }
-    const bool padOut = settings_.gamepad && (target == Target::Gamepad || target == Target::All || (target == Target::Auto && pad));
-    if (!padOut) { ++stats_.played; return 0; }
+    if ((way & Phone) && has(DeviceKind::Phone)) sendPhone(patternFor(e, std::min(2.f, scale * settings_.strength)));
     ++stats_.played;
-    return mixer_.play(e, scale, Target::Gamepad, priority);
+    return way & Pad ? mixer_.play(e, scale, Target::Gamepad, priority) : 0;
 }
 
 uint32_t System::play(const std::string& id, float scale, Target target, int priority) {
@@ -80,7 +81,7 @@ uint32_t System::play(const std::string& id, float scale, Target target, int pri
 }
 
 void System::setContinuous(const std::string& key, float intensity, float sharpness, Target target) {
-    mixer_.setContinuous(key, allowed(target, gamepadConnected()) ? intensity : 0.f, sharpness, target);
+    mixer_.setContinuous(key, ways(target, gamepadConnected()) ? intensity : 0.f, sharpness, target);
 }
 
 void System::fire(const Triggered& t) {
@@ -95,13 +96,13 @@ void System::fire(const Triggered& t) {
 int System::trigger(const std::string& event, float magnitude) {
     ++stats_.triggers;
     int fired = 0;
-    for (const auto& t : rules_.evaluate(event, magnitude, clock_)) { fire(t); ++fired; }
+    for (const auto& t : rules_.evaluate(event, magnitude, clock())) { fire(t); ++fired; }
     return fired;
 }
 
 bool System::triggerRule(size_t rule, float magnitude) {
     ++stats_.triggers;
-    const Triggered t = rules_.evaluateRule(rule, magnitude, clock_);
+    const Triggered t = rules_.evaluateRule(rule, magnitude, clock());
     if (!t.rule) return false;
     fire(t);
     return true;
@@ -111,48 +112,30 @@ void System::stopAll() {
     mixer_.stopAll();
     const Backend& b = detail::backend();
     if (b.stop) for (int d = 0; d < kMaxDevices; ++d) b.stop(d);
-    sent_ = {};
+    state_[0].low = state_[0].high = 0;
     stats_.lastGamepad = {};
 }
 
 void System::update(float dt) {
-    dt = std::isfinite(dt) ? std::clamp(dt, 0.f, 0.25f) : 0.f;
-    clock_ += dt;
     const auto list = devices();
     bool pad = false, phone = false;
     for (const auto& d : list) { pad = pad || d.kind == DeviceKind::Gamepad; phone = phone || d.kind == DeviceKind::Phone; }
-    const Mixer::Output mix = mixer_.advance(dt, pad);
-    const float k = settings_.enabled ? settings_.strength : 0.f;
-    Motors m{level(mix.gamepad.low * k), level(mix.gamepad.high * k)};
-    if (!settings_.gamepad) m = {};
     const Backend& b = detail::backend();
-    sinceSent_ += dt;
-    const bool changed = std::fabs(m.low - sent_.low) > 0.01f || std::fabs(m.high - sent_.high) > 0.01f;
-    const bool hold = (m.low > 0 || m.high > 0) && sinceSent_ >= kKeepAlive;
-    if ((changed || hold) && b.motors) {
+    const Mixer::Rows m = mixer_.rows();
+    const HapStep s = nemi_fdg_haptics_turn(row(state_), row(m.voices), row(m.keys), m.stride, row(m.channels), dt, pad, b.motors != nullptr, phone);
+    mixer_.passed();
+    if (s.send) {
         for (const auto& d : list)
             if (d.kind == DeviceKind::Gamepad) {
-                if (d.dualMotor) b.motors(d.index, m.low, m.high);
-                else { const float one = std::max(m.low, m.high); b.motors(d.index, one, one); }
+                const float both = std::max(s.low, s.high);
+                b.motors(d.index, d.dualMotor ? s.low : both, d.dualMotor ? s.high : both);
                 ++stats_.motorCalls;
             }
-        sent_ = m;
-        sinceSent_ = 0;
     }
-    stats_.lastGamepad = m;
-    // continuous channels routed to the phone: short slices while the level holds
-    const float phoneLevel = settings_.phone ? level(std::max(mix.phone.low, mix.phone.high) * k) : 0.f;
-    stats_.lastPhone = phoneLevel;
-    phoneSlice_ -= dt;
-    if (phone && phoneLevel > 0.03f && phoneSlice_ <= 0) {
-        Pattern p;
-        p.ms.push_back(uint16_t(kPhoneSlice * 1000.f));
-        p.amplitude.push_back(uint8_t(std::lround(phoneLevel * 255.f)));
-        const float sh = mix.phone.low + mix.phone.high > 0 ? mix.phone.high / (mix.phone.low + mix.phone.high) : 0.5f;
-        p.sharpness.push_back(uint8_t(std::lround(level(sh) * 255.f)));
-        sendPhone(p);
-        phoneSlice_ = kPhoneSlice;
-    }
+    stats_.lastGamepad = {s.low, s.high};
+    stats_.lastPhone = s.phone;
+    // a level that is held reaches the phone in short slices
+    if (s.slice) sendPhone({{uint16_t(kPhoneSlice * 1000.f)}, {uint8_t(std::lround(s.phone * 255.f))}, {uint8_t(std::lround(s.sharpness * 255.f))}});
 }
 
 } // namespace nemi::platform::haptics
