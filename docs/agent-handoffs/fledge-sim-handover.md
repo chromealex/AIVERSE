@@ -57,7 +57,10 @@ Not this area although near it: systems of LIQUA (`LiquaEcs.h`, `LiquaInstall.h`
 ## Pull requests in chromealex/fledge
 - [140](https://github.com/chromealex/fledge/pull/140), branch `claude/small-fields`: a `long` goes into a small field of a value struct as into any other small number.
 - [144](https://github.com/chromealex/fledge/pull/144), branch `claude/same-name-generic`: a generic function of one module is not hidden by a plain one of the same short name in another.
-Both were open and had their checks still in the queue when this was written. The owner lets us merge them ourselves when the checks are green. The engine does not
+- [77](https://github.com/chromealex/fledge/pull/77), branch `claude/wide-loops`: `build --release --wide`, AVX2 code for loops. Also still open. The commit in `generated/VERSION` has it, and so has
+  the branch `claude/last-1229` of PR 133: if that is merged, 77 needs nothing more. On its head some checks were cancelled, none failed.
+
+140 and 144 were open and had their checks still in the queue when this was written. The owner lets us merge them ourselves when the checks are green. The engine does not
 need them: it stays on the commit in `generated/VERSION`, and the ways around are below.
 
 ## How to compare with the old code
