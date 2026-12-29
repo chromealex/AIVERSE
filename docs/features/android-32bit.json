@@ -105,7 +105,7 @@
     },
     "platforms": {
       "status": "pass",
-      "note": "libmain.so linked for armeabi-v7a with NDK 27 in the cloud. Run on a phone NOT RUN, stated in the handoff.",
+      "note": "Sample APK with three ABIs: x86_64 emulator in CI, 32-bit process on a Galaxy A05s for a whole match. A 32-bit-only Android NOT RUN, stated in the handoff.",
       "evidence": [
         "docs/agent-handoffs/android-32bit-initial.md"
       ]

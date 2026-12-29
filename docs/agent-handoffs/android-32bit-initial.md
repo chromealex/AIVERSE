@@ -18,5 +18,14 @@ Compatibility: the APK grows by the other two native libraries. `["arm64-v8a"]` 
 
 Executed (Linux cloud, NDK 27.0.12077973, Release, every engine module, Vulkan on): `libmain.so` for armeabi-v7a links, all of
 its 1288 build steps; `tests/build/build-size/run.sh` PASS; studio-web `buildSize.test.mjs` 2 of 2.
-NOT RUN: an APK or AAB with three ABIs, a start on a 32-bit phone, native Studio, Mac.
-Next: dry run of the Release workflow on the version branch, then the APK on a phone with `adb install --abi armeabi-v7a`.
+CI 52366481130 on e59d8dc8e8: the Release APK of the sample game carries all three ABIs (88.8 MB; libmain.so 29.8 MB arm64-v8a,
+22.3 MB armeabi-v7a, 32.7 MB x86_64), passes `zipalign -P 16` and ran on the x86_64 emulator.
+Galaxy A05s, Android 15, the same APK with another package id, `adb install --abi armeabi-v7a`: primaryCpuAbi armeabi-v7a, GLES driver
+AArch32, a match against the bot for 3:50, no crash in logcat, 141 MB PSS without growth.
+NOT RUN: a phone whose Android is 32-bit only, an install from the AAB, frame rate in 32-bit mode, native Studio.
+
+5.2.1 also takes from main the iOS 27 launch fix (df5fb5d815) and the sea's question budget (44a109f84d); the owner agreed on 2026-12-28.
+
+Release checks on 0332c2fa52: package dry run 52378636482 passed on every platform. CI 52378641413 passed except Plugins (Android SDKs),
+FAILED twice: RuStore's Maven host does not serve the files of its SDK (red on main and every other branch since 2026-12-28 19:55 UTC).
+So the APK with all Android plugins and the plugin isolation check were NOT confirmed on 5.2.1; repeat them when the host answers.
