@@ -175,7 +175,7 @@ fn mech_tick_tactics(g: game.Game) {
 			}
 			let owner = g.owner.data[pools.row(g.owner, e)].player
 			let r2 = pairs.the(g.core.rules).types[g.unit.data[i].type_].radius
-			map_grid.query50(g, gs.hash_, g.transform.data[tr].pos, r2+num.one(), p1 => _step(g, e, mt, owner, tr, r2, hits, p1))
+			map_grid.query(g, gs.hash_, g.transform.data[tr].pos, r2+num.one(), p1 => _step(g, e, mt, owner, tr, r2, hits, p1))
 		}
 		for h in hits {
 			if pools.alive(g.living, h.v) {

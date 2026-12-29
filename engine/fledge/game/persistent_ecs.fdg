@@ -1,0 +1,362 @@
+// The components and resources that native systems keep in the entities of a match (engine/sim/PersistentEcs.h): each has a name and a version of its
+// layout, and lies in saves and checksums in the order of the names. All are registered while the match is set up. A save that cannot be read leaves
+// some of them changed: the match (match.fdg) then puts all of itself back.
+use game/archive
+use game/digest
+use game/pairs
+use game/pools
+
+const COMPONENT = 1
+const RESOURCE = 2
+const LARGEST = 33554432 // bytes of one of them
+const MOST_ENTITIES = 1000000
+const MOST = 1024
+const LARGEST_EDIT = 4096
+
+enum Edit { Add, Set, Remove }
+enum Found { Absent, Present, Failed }
+
+struct Reading { found: Found, bytes: [u8] }
+
+struct Older { version: long, read: fn(archive.Archive) }
+
+struct Schema {
+	id: str
+	kind: int
+	version: long
+	write: fn(archive.Archive)
+	read: fn(archive.Archive)
+	older: [Older]
+	value: fn(pools.Entity) -> Reading // of one component
+	put: fn(pools.Entity, [u8]?) -> str // sets it, or takes it away; what is wrong
+}
+
+struct Validator { name: str, check: fn() -> str } // what is wrong with the state that was loaded
+
+struct Registry {
+	all: [Schema]
+	validators: [Validator]
+	sealed: bool
+}
+
+// What a save had, for its checksum when layouts are older.
+struct Chunk { id: str, kind: int, version: long, bytes: [u8] }
+struct Loaded { chunks: [Chunk], migrated: bool }
+
+fn registry() -> Registry = Registry { all: [], validators: [], sealed: false }
+fn new_loaded() -> Loaded = Loaded { chunks: [], migrated: false }
+
+fn _is_id(s: str) -> bool {
+	if len(s)==0||len(s)>128 { return false }
+	for c in s {
+		let good = c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='-'||c=='.'||c==':'
+		if !good { return false }
+	}
+	return true
+}
+
+fn _insert(r: Registry, s: Schema) {
+	require(!r.sealed, "persistent ECS registration only during setup")
+	require(_is_id(s.id)&&s.version>0&&len(r.all)<MOST, "invalid persistent ECS ID/version/count")
+	var at = 0
+	while at<len(r.all)&&r.all[at].id<s.id { at += 1 }
+	require(at==len(r.all)||r.all[at].id!=s.id, "duplicate persistent ECS ID: "+s.id)
+	insert(r.all, at, s)
+}
+
+fn require(good: bool, why: str) {
+	if !good { pairs.stop(why) }
+}
+
+fn _write_pool[T](a: archive.Archive, p: pools.Pool[T], io: fn(archive.Archive, T) -> T) {
+	if len(p.owner)>MOST_ENTITIES {
+		archive.fail(a)
+		return
+	}
+	archive.count(a, len(p.owner), 0)
+	for i in 0..len(p.owner) {
+		archive.entity(a, p.owner[i])
+		io(a, pools.at(p, i))
+	}
+}
+
+fn _read_pool[T](a: archive.Archive, living: pools.Living, p: pools.Pool[T], io: fn(archive.Archive, T) -> T) {
+	let n = archive.half(a, 0)
+	if !a.ok||n>MOST_ENTITIES {
+		archive.fail(a)
+		return
+	}
+	pools.empty(p)
+	for _ in 0..int(n) {
+		let e = archive.entity(a, pools.nobody())
+		if !a.ok { return }
+		let fresh = p.fresh
+		let x = io(a, fresh())
+		if !a.ok||!pools.alive(living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.put(p, e, x)
+	}
+}
+
+fn _value[T](p: pools.Pool[T], version: long, io: fn(archive.Archive, T) -> T, e: pools.Entity) -> Reading {
+	let row = pools.row(p, e)
+	if row<0 { return Reading { found: Found.Absent, bytes: [] } }
+	let a = archive.writer()
+	a.format_version = version
+	io(a, pools.at(p, row))
+	return Reading { found: a.ok ? Found.Present : Found.Failed, bytes: a.data }
+}
+
+fn _put[T](living: pools.Living, p: pools.Pool[T], version: long, io: fn(archive.Archive, T) -> T, e: pools.Entity, bytes: [u8]?) -> str {
+	if !pools.alive(living, e) { return "value does not decode" }
+	if let b = bytes {
+		let fresh = p.fresh
+		var x = fresh()
+		if len(b)>0 {
+			let a = archive.reader(b)
+			a.format_version = version
+			x = io(a, x)
+			if !a.ok||archive.left(a)!=0 { return "value does not decode" }
+			let back = archive.writer()
+			back.format_version = version
+			io(back, x)
+			if !back.ok||!_same(back.data, b) { return "value is not canonical (re-encodes differently)" }
+		}
+		pools.put(p, e, x)
+		return ""
+	}
+	if !pools.has(p, e) { return "value does not decode" }
+	pools.drop(p, e)
+	return ""
+}
+
+fn _same(a, b: [u8]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) {
+		if a[i]!=b[i] { return false }
+	}
+	return true
+}
+
+// `io` writes a component or reads into it, as the archive says, and gives it back.
+fn component[T](r: Registry, living: pools.Living, p: pools.Pool[T], id: str, version: long, io: fn(archive.Archive, T) -> T) {
+	_insert(r, Schema { id: id, kind: COMPONENT, version: version, write: a => _write_pool(a, p, io), read: a => _read_pool(a, living, p, io), older: [], value: e => _value(p, version, io, e), put: (e, b) => _put(living, p, version, io, e, b) })
+}
+
+fn _write_one[T](a: archive.Archive, x: T?, io: fn(archive.Archive, T) -> T) {
+	archive.flag(a, x!=none)
+	if let y = x { io(a, y) }
+}
+
+fn _read_one[T](a: archive.Archive, set: fn(T?), fresh: fn() -> T, io: fn(archive.Archive, T) -> T) {
+	let there = archive.small(a, 0, 1)
+	if !a.ok||there>1 {
+		archive.fail(a)
+		return
+	}
+	let nothing: T? = none
+	if there==0 {
+		set(nothing)
+		return
+	}
+	let x = io(a, fresh())
+	if a.ok { set(x) }
+}
+
+fn resource[T](r: Registry, id: str, version: long, now: fn() -> T?, set: fn(T?), fresh: fn() -> T, io: fn(archive.Archive, T) -> T) {
+	_insert(r, Schema { id: id, kind: RESOURCE, version: version, write: a => _write_one(a, now(), io), read: a => _read_one(a, set, fresh, io), older: [], value: e => Reading { found: Found.Failed, bytes: [] }, put: (e, b) => "unknown persistent component" })
+}
+
+fn _find(r: Registry, id: str) -> int {
+	for i in 0..len(r.all) {
+		if r.all[i].id==id { return i }
+	}
+	return -1
+}
+
+fn _older(r: Registry, kind: int, id: str, version: long, read: fn(archive.Archive)) {
+	require(!r.sealed, "persistent ECS migration must register during setup")
+	let at = _find(r, id)
+	require(at>=0&&r.all[at].kind==kind, "native ECS migration type/ID not registered: "+id)
+	require(version>0&&version<r.all[at].version, "native ECS migration must target a strictly older version")
+	for x in r.all[at].older { require(x.version!=version, "duplicate native ECS migration version: "+id) }
+	push(r.all[at].older, Older { version: version, read: read })
+}
+
+// How a layout before today's is read.
+fn older_component[T](r: Registry, living: pools.Living, p: pools.Pool[T], id: str, version: long, io: fn(archive.Archive, T) -> T) { _older(r, COMPONENT, id, version, a => _read_pool(a, living, p, io)) }
+fn older_resource[T](r: Registry, id: str, version: long, set: fn(T?), fresh: fn() -> T, io: fn(archive.Archive, T) -> T) { _older(r, RESOURCE, id, version, a => _read_one(a, set, fresh, io)) }
+
+fn validator(r: Registry, name: str, check: fn() -> str) {
+	require(!r.sealed, "persistent ECS validators register during setup")
+	push(r.validators, Validator { name: name, check: check })
+}
+
+fn seal(r: Registry) { r.sealed = true }
+fn is_empty(r: Registry) -> bool = len(r.all)==0
+
+fn component_ids(r: Registry) -> [str] = map(filter(r.all, s => s.kind==COMPONENT), s => s.id)
+
+fn _of(r: Registry, id: str) -> Schema? {
+	let at = _find(r, id)
+	return at>=0&&r.all[at].kind==COMPONENT ? r.all[at] : none
+}
+
+fn component_value(r: Registry, id: str, e: pools.Entity) -> Reading {
+	if let s = _of(r, id) {
+		let value = s.value
+		return value(e)
+	}
+	return Reading { found: Found.Failed, bytes: [] }
+}
+
+fn components_of(r: Registry, e: pools.Entity) -> [str] {
+	let o: [str] = []
+	for s in r.all {
+		let value = s.value
+		if s.kind==COMPONENT&&value(e).found!=Found.Absent { push(o, s.id) }
+	}
+	return o
+}
+
+fn _invalid(r: Registry) -> str {
+	for v in r.validators {
+		let check = v.check
+		let why = check()
+		if why!="" { return v.name+": "+why }
+	}
+	return ""
+}
+
+// A component of a running match changed by an editor; what is wrong, and nothing is changed then.
+fn edit(r: Registry, living: pools.Living, op: Edit, id: str, e: pools.Entity, bytes: [u8]) -> str {
+	let found = _of(r, id)
+	if found==none { return "unknown persistent component" }
+	if !pools.alive(living, e) { return "stale entity" }
+	if len(bytes)>LARGEST_EDIT { return "value too large" }
+	let before = component_value(r, id, e)
+	if op==Edit.Add&&before.found==Found.Present { return "component already present" }
+	if op!=Edit.Add&&before.found!=Found.Present { return "component absent" }
+	if let s = found {
+		let put = s.put
+		let nothing: [u8]? = none
+		let why = put(e, op==Edit.Remove ? nothing : bytes)
+		if why!="" { return why }
+		let invalid = _invalid(r)
+		if invalid=="" { return "" }
+		put(e, before.found==Found.Present ? before.bytes : nothing)
+		return invalid
+	}
+	return ""
+}
+
+// Into a save, or out of it; what is wrong.
+fn through(r: Registry, a: archive.Archive, loaded: Loaded?) -> str {
+	let why = _through(r, a, loaded)
+	if why=="" { return "" }
+	archive.fail(a)
+	return "persistent ECS: "+why
+}
+
+fn _through(r: Registry, a: archive.Archive, loaded: Loaded?) -> str {
+	let n = archive.half(a, len(r.all))
+	if !a.ok||n!=len(r.all) { return "schema count differs or exceeds limit" }
+	for s in r.all {
+		let id = archive.text(a, s.id)
+		let kind = archive.small(a, s.kind, 1)
+		let version = archive.half(a, s.version)
+		if !a.ok||id!=s.id||kind!=s.kind { return "schema ID/kind mismatch: "+s.id }
+		if a.writing {
+			let part = archive.writer()
+			part.format_version = s.version
+			let write = s.write
+			write(part)
+			if !part.ok||len(part.data)>LARGEST { return "invalid/oversized payload: "+s.id }
+			archive.half(a, len(part.data))
+			for b in part.data { push(a.data, b) }
+		} else {
+			var read = s.read
+			if version!=s.version {
+				var known = false
+				for o in s.older {
+					if o.version==version {
+						read = o.read
+						known = true
+					}
+				}
+				if !known { return "unsupported schema version: "+s.id }
+			}
+			let size = archive.half(a, 0)
+			if !a.ok||size>LARGEST||size>archive.left(a) { return "invalid payload size: "+s.id }
+			let part = archive.reader(a.data[a.at..a.at+int(size)])
+			a.at += int(size)
+			part.format_version = version
+			part.from_steps = a.from_steps
+			read(part)
+			if !part.ok||archive.left(part)!=0 { return "invalid payload: "+s.id }
+			if let l = loaded {
+				if version!=s.version { l.migrated = true }
+				push(l.chunks, Chunk { id: s.id, kind: s.kind, version: version, bytes: part.data })
+			}
+		}
+	}
+	return a.writing ? "" : _invalid(r)
+}
+
+fn _chunk(s: Schema) -> Chunk {
+	let a = archive.writer()
+	a.format_version = s.version
+	let write = s.write
+	write(a)
+	require(a.ok, "persistent ECS hash failed: "+s.id)
+	return Chunk { id: s.id, kind: s.kind, version: s.version, bytes: a.data }
+}
+
+fn hash(r: Registry, h: digest.Hasher) {
+	if len(r.all)==0 { return }
+	hash_chunks(map(r.all, s => _chunk(s)), h)
+}
+
+fn hash_chunks(chunks: [Chunk], h: digest.Hasher) {
+	digest.text(h, "aiverse.native.ecs.v1")
+	digest.narrow(h, len(chunks))
+	for c in chunks {
+		digest.section(h, "ecs.persistent."+c.id, 0, 0)
+		digest.text(h, c.id)
+		digest.narrow(h, c.kind)
+		digest.narrow(h, c.version)
+		digest.raw(h, c.bytes)
+	}
+}
+
+struct _Mass { kilograms: long }
+
+test "components go through a save" {
+	let living = pools.new_living()
+	let p = pools.pool(() => _Mass { kilograms: 0 })
+	let r = registry()
+	component(r, living, p, "test.mass", 2, (a, x) => _mass(a, x))
+	let e = pools.born(living)
+	pools.put(p, e, _Mass { kilograms: 70 })
+	let w = archive.writer()
+	assert through(r, w, none)==""
+	let h = digest.new_hasher()
+	hash(r, h)
+	pools.drop(p, e)
+	assert edit(r, living, Edit.Add, "test.mass", e, [1, 0, 0, 0, 0, 0, 0, 0])==""&&pools.get(p, e).kilograms==1
+	assert edit(r, living, Edit.Add, "test.mass", e, [])=="component already present"
+	assert edit(r, living, Edit.Set, "test.mass", e, [1])=="value does not decode"
+	let back = archive.reader(w.data)
+	assert through(r, back, none)==""&&archive.left(back)==0&&pools.get(p, e).kilograms==70
+	let again = digest.new_hasher()
+	hash(r, again)
+	assert h.at==again.at
+	assert through(r, archive.reader(w.data[0..len(w.data)-1]), none)!=""
+}
+
+fn _mass(a: archive.Archive, x: _Mass) -> _Mass {
+	x.kilograms = archive.wide(a, x.kilograms, 8)
+	return x
+}

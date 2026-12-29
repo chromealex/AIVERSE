@@ -1,0 +1,198 @@
+// What a save keeps of vehicles and of a race.
+use game/archive
+use game/match_objectives
+use game/pools
+use game/projectile_data
+use game/projectile_program
+use game/race_course
+use game/race_session
+use game/vehicle_controllers
+use game/vehicle_persistence
+use game/vehicle_race
+use game/vehicle_seats
+use game/vehicles
+
+fn _io_body(a: archive.Archive, s: vehicle_controllers.VehicleState) {
+	s.position = archive.point(a, s.position)
+	s.velocity = archive.point(a, s.velocity)
+	s.yaw = archive.number(a, s.yaw)
+	s.yaw_rate = archive.number(a, s.yaw_rate)
+	s.pitch = archive.number(a, s.pitch)
+	s.roll = archive.number(a, s.roll)
+	s.steer = archive.number(a, s.steer)
+	s.rpm = archive.number(a, s.rpm)
+	s.airspeed = archive.number(a, s.airspeed)
+	s.sink = archive.number(a, s.sink)
+	s.long_accel = archive.number(a, s.long_accel)
+	s.track_left = archive.number(a, s.track_left)
+	s.track_right = archive.number(a, s.track_right)
+	s.gear = archive.signed(a, s.gear, 4)
+	s.shift_until = archive.half(a, s.shift_until)
+	s.slip_mask = archive.half(a, s.slip_mask)
+	s.last_tick = archive.half(a, s.last_tick)
+	s.grounded = archive.flag(a, s.grounded)
+	s.drifting = archive.flag(a, s.drifting)
+	s.stalled = archive.flag(a, s.stalled)
+	s.initialized = archive.flag(a, s.initialized)
+}
+
+fn io_seats(a: archive.Archive, s: vehicle_seats.VehicleSeatState) {
+	if a.writing {
+		let all = keys(s.occupants)
+		sort(all)
+		archive.count(a, len(all), 1)
+		for k in all {
+			archive.wide(a, k, 8)
+			archive.wide(a, s.occupants[k], 8)
+		}
+	} else {
+		let n = archive.count(a, 0, 1)
+		for k in keys(s.occupants) { remove(s.occupants, k) }
+		for _ in 0..n {
+			if !a.ok { return }
+			let k = archive.wide(a, 0, 8)
+			let who = archive.wide(a, 0, 8)
+			if !has(s.occupants, k) { s.occupants[k] = who }
+		}
+	}
+	s.team = archive.wide(a, s.team, 8)
+	s.last_request = archive.wide(a, s.last_request, 8)
+	s.last_tick = archive.half(a, s.last_tick)
+	s.locked = archive.flag(a, s.locked)
+	s.initialized = archive.flag(a, s.initialized)
+}
+
+fn io_drive(a: archive.Archive, c: vehicles.VehicleDrive) {
+	c.type_ = archive.wide(a, c.type_, 8)
+	_io_body(a, c.controller)
+	c.driver = archive.entity(a, c.driver)
+	c.player = archive.small(a, c.player, 1)
+	c.door_until = archive.half(a, c.door_until)
+	c.locked = archive.flag(a, c.locked)
+	c.deck = archive.signed(a, c.deck, 2)
+	c.autopilot = archive.flag(a, c.autopilot)
+	let p = c.pilot
+	p.throttle = archive.number(a, p.throttle)
+	p.brake = archive.number(a, p.brake)
+	p.steer = archive.number(a, p.steer)
+	p.pitch = archive.number(a, p.pitch)
+	p.roll = archive.number(a, p.roll)
+	p.yaw = archive.number(a, p.yaw)
+	p.handbrake = archive.flag(a, p.handbrake)
+	p.shift_up = archive.flag(a, p.shift_up)
+	p.shift_down = archive.flag(a, p.shift_down)
+	io_seats(a, c.seats)
+}
+
+fn io_occupant(a: archive.Archive, o: vehicles.VehicleOccupant) -> vehicles.VehicleOccupant {
+	let vehicle = archive.entity(a, o.vehicle)
+	let kind = archive.wide(a, o.type_, 8)
+	let position = archive.point(a, o.position)
+	let yaw = archive.number(a, o.yaw)
+	let speed = archive.number(a, o.speed)
+	return vehicles.VehicleOccupant { vehicle: vehicle, type_: kind, position: position, yaw: yaw, speed: speed, deck: archive.signed(a, o.deck, 2) }
+}
+
+fn io_race(a: archive.Archive, s: vehicle_race.RaceState) {
+	s.started = archive.flag(a, s.started)
+	s.winner_team = archive.signed(a, s.winner_team, 4)
+	let n = archive.count(a, len(s.racers), 1)
+	if !a.writing { s.racers = array(n, pools.new_entity()) }
+	for i in 0..n { s.racers[i] = archive.entity(a, s.racers[i]) }
+	let m = archive.count(a, len(s.grid), 1)
+	if !a.writing { s.grid = map(range(0, m), _ => race_course.new_race_grid_slot()) }
+	for at in s.grid {
+		at.position = archive.point(a, at.position)
+		at.yaw = archive.number(a, at.yaw)
+	}
+	vehicle_persistence.io(a, s.session)
+	if !a.writing&&(len(s.racers)>race_course.RACE_MAX_RACERS||!race_session.valid2(s.session)||s.started&&len(s.racers)!=len(s.session.race.racers)) { archive.fail(a) }
+}
+
+fn io_course(a: archive.Archive, s: race_course.RaceState) {
+	_io_route(a, s.route)
+	if a.writing {
+		let all = keys(s.racers)
+		sort(all)
+		archive.count(a, len(all), 1)
+		for k in all {
+			archive.wide(a, k, 8)
+			_io_racer(a, s.racers[k])
+		}
+	} else {
+		let n = archive.count(a, 0, 1)
+		for k in keys(s.racers) { remove(s.racers, k) }
+		for _ in 0..n {
+			if !a.ok { return }
+			let k = archive.wide(a, 0, 8)
+			let one = race_course.new_race_racer_state()
+			_io_racer(a, one)
+			if !has(s.racers, k) { s.racers[k] = one }
+		}
+	}
+	s.last_tick = archive.half(a, s.last_tick)
+	s.initialized = archive.flag(a, s.initialized)
+}
+
+fn _io_racer(a: archive.Archive, s: race_course.RaceRacerState) {
+	s.last = archive.point(a, s.last)
+	s.wrong_way_for = archive.half(a, s.wrong_way_for)
+	s.slow_for = archive.half(a, s.slow_for)
+	s.respawns = archive.half(a, s.respawns)
+	s.finish_tick = archive.half(a, s.finish_tick)
+	s.wrong_way = archive.flag(a, s.wrong_way)
+	s.seen = archive.flag(a, s.seen)
+}
+
+const ORIGINS = 3
+
+fn io_flight(a: archive.Archive, s: projectile_program.State) {
+	s.enabled = archive.flag(a, s.enabled)
+	s.direction = archive.point(a, s.direction)
+	s.distance_left = archive.number(a, s.distance_left)
+	s.lifetime_left = archive.number(a, s.lifetime_left)
+	s.age = archive.number(a, s.age)
+	s.radius = archive.number(a, s.radius)
+	s.damage_scale = archive.number(a, s.damage_scale)
+	s.cursor = archive.small(a, s.cursor, 2)
+	s.consumed = archive.small(a, s.consumed, 2)
+	s.split_budget = archive.small(a, s.split_budget, 2)
+	let n = archive.count(a, len(s.remaining), 1)
+	if !a.writing { s.remaining = array(n, 0) }
+	for i in 0..n { s.remaining[i] = archive.small(a, s.remaining[i], 2) }
+	let m = archive.count(a, len(s.hit), 1)
+	if !a.writing { s.hit = array(m, pools.new_entity()) }
+	for i in 0..m { s.hit[i] = archive.entity(a, s.hit[i]) }
+	if a.format_version>=6 {
+		s.gravity = archive.number(a, s.gravity)
+		s.vertical_speed = archive.number(a, s.vertical_speed)
+		s.ballistic = archive.flag(a, s.ballistic)
+	}
+	if a.format_version>=13 {
+		let from = archive.small(a, projectile_data.ordinal_flight_origin(s.origin), 1)
+		if from>ORIGINS { archive.fail(a) } else { s.origin = projectile_data.flight_origin_of(from) }
+	} else if !a.writing { s.origin = projectile_data.FlightOrigin.Unknown }
+	if s.cursor>16||len(s.remaining)>16||len(s.hit)>256||s.split_budget>256 { archive.fail(a) }
+}
+
+fn _io_route(a: archive.Archive, s: match_objectives.RouteState) {
+	let all = keys(s.racers)
+	sort(all)
+	let n = archive.count(a, len(all), 1)
+	if !a.writing { for k in all { remove(s.racers, k) } }
+	for i in 0..n {
+		if !a.ok { return }
+		let k = archive.wide(a, a.writing ? all[i] : 0, 8)
+		let r = a.writing ? s.racers[k] : match_objectives.RacerProgress { team: 0, lap: 0, next_gate: 0, last_gate_tick: 0, place: 0, finished: false }
+		r.team = archive.wide(a, r.team, 8)
+		r.lap = archive.half(a, r.lap)
+		r.next_gate = archive.half(a, r.next_gate)
+		r.last_gate_tick = archive.half(a, r.last_gate_tick)
+		r.place = archive.half(a, r.place)
+		r.finished = archive.flag(a, r.finished)
+		if !has(s.racers, k) { s.racers[k] = r }
+	}
+	s.finishers = archive.half(a, s.finishers)
+	s.last_tick = archive.half(a, s.last_tick)
+	s.initialized = archive.flag(a, s.initialized)
+}

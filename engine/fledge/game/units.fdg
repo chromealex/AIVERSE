@@ -1483,7 +1483,7 @@ fn sys_movement(g: game.Game) {
 				let t = rules.types[g.unit.data[u].type_]
 				let acc: [vec.V3] = [vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }]
 				let any_: [bool] = [false]
-				map_grid.query44(g, gs.hash_, g.transform.data[tr].pos, deformation_collision.contact_span(g, num.times(t.radius, 2)+num.one(), t.radius), p1 => _step_sys_movement2(g, e, rules, t, tr, dead_zone, weight, acc, any_, p1))
+				map_grid.query(g, gs.hash_, g.transform.data[tr].pos, deformation_collision.contact_span(g, num.times(t.radius, 2)+num.one(), t.radius), p1 => _step_sys_movement2(g, e, rules, t, tr, dead_zone, weight, acc, any_, p1))
 				// exact overlap: deterministic direction from entity indices
 				// the lighter / less busy one yields
 				if any_[0] {

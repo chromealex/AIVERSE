@@ -1,10 +1,13 @@
+use game/archive
 use game/chance
 use game/command
 use game/components
+use game/digest
 use game/events
 use game/game
 use game/game_core
 use game/game_data
+use game/game_state
 use game/helpers
 use game/json_values
 use game/mech
@@ -17,6 +20,7 @@ use game/raid_queries
 use game/script
 use game/sides
 use game/simulation
+use game/through
 use game/vec
 
 fn no_raid() -> raid_data.RaidRules = raid_data.raid_rules_with([], [], [], [], [], raid_data.raid_point_def_with("", [], ""), [], [])
@@ -1030,7 +1034,7 @@ fn raid_extract(g: game.Game, player: int, point: int) -> bool {
 		return false
 	}
 	secure_carried(g, pairs.the(p))
-	complete_defend2(g, rd, pairs.the(p), t => defenders(g, player, t))
+	complete_defend(g, rd, pairs.the(p), t => defenders(g, player, t))
 	// before the extraction takes the defended units off the map
 	let body: [pools.Entity] = [pools.nobody()]
 	let at: [vec.V3] = [vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }]
@@ -1057,19 +1061,6 @@ fn raid_extract(g: game.Game, player: int, point: int) -> bool {
 	events.emit(g, simulation.sim_event_with(components.EV_RAID_EXTRACTED, player, body[0], pools.nobody(), point, at[0]))
 	raid_resolve(g, player, RaidStatus.Extracted)
 	return true
-}
-
-// defend objectives whose units (own / allied, alive) are all there: done (the player gets out with them)
-fn complete_defend2(g: game.Game, r: raid_data.RaidRules, p: RaidPlayer, alive: fn(int) -> int) {
-	for k in 0..len(r.objectives) {
-		let o = r.objectives[k]
-		if o.kind!=raid_data.RaidObjKind.Defend||p.obj_done[k]!=0||alive(o.type_)<o.count_ {
-			continue
-		}
-		p.obj_done[k] = 1
-		p.obj_progress[k] = o.count_
-		events.emit(g, simulation.sim_event_with(components.EV_RAID_OBJECTIVE, p.slot, pools.nobody(), pools.nobody(), k|(1<<16), vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
-	}
 }
 
 fn _items(g: game.Game, rules: game_data.Rules, v: [pairs.Pair[int, int]]) -> json_values.Json {
@@ -1352,4 +1343,202 @@ fn hex(v: u64) -> str {
 		text += "0123456789abcdef"[d..d+1]
 	}
 	return text
+}
+
+fn new_raid_channel() -> RaidChannel {
+	return RaidChannel {
+		player: 0,
+		point: 0,
+		progress: num.zero()
+	}
+}
+
+fn io_player(a: archive.Archive, p: RaidPlayer) {
+	p.slot = archive.small(a, p.slot, 1)
+	p.team = archive.small(a, p.team, 1)
+	p.status = archive.small(a, p.status, 1)
+	p.end_tick = archive.half(a, p.end_tick)
+	p.point = archive.signed(a, p.point, 2)
+	p.killer = archive.small(a, p.killer, 1)
+	p.kills = archive.signed(a, p.kills, 4)
+	p.had_raider = archive.flag(a, p.had_raider)
+	through.through_list_pair_unsigned_short_int(a, p.secured)
+	through.through_list_pair_unsigned_short_int(a, p.lost)
+	through.through_list_num(a, p.carried_res)
+	through.through_list_num(a, p.secured_res)
+	through.through_list_int(a, p.obj_progress)
+	through.through_list_unsigned_char(a, p.obj_done)
+	p.hp_sum = archive.number(a, p.hp_sum)
+	p.hit = archive.flag(a, p.hit)
+}
+
+fn io_raid(g: game.Game, a: archive.Archive) {
+	let st = raid_store(g)
+	if st==none {
+		return
+	}
+	// The stream keeps the former layout: receipts (one per raid player, empty before the end), then the raid players in slot order.
+	var receipts: [str] = []
+	if a.writing {
+		for at_p in sides.having(g, g.raid_player) {
+			let p = sides.of(g, g.raid_player, at_p)
+			push(receipts, p.receipt)
+		}
+	}
+	pairs.the(st).phase = archive.small(a, pairs.the(st).phase, 1)
+	pairs.the(st).phase_tick = archive.half(a, pairs.the(st).phase_tick)
+	pairs.the(st).end_tick = archive.half(a, pairs.the(st).end_tick)
+	pairs.the(st).winner_team = archive.signed(a, pairs.the(st).winner_team, 4)
+	pairs.the(st).match_id = archive.unsigned(a, pairs.the(st).match_id)
+	through.through_list_str(a, receipts)
+	let np = archive.count(a, len(pairs.the(st).points), 4)
+	if !a.writing&&np!=len(pairs.the(st).points) {
+		archive.fail(a)
+		return
+	}
+	for p in pairs.the(st).points {
+		p.phase = archive.small(a, p.phase, 1)
+		p.until = archive.half(a, p.until)
+		p.fill = archive.number(a, p.fill)
+		p.used = archive.signed(a, p.used, 4)
+		p.caller = archive.small(a, p.caller, 1)
+		p.x = archive.number(a, p.x)
+		p.z = archive.number(a, p.z)
+	}
+	let nc = archive.count(a, len(pairs.the(st).channels), 4)
+	if !a.writing {
+		pairs.assign_with(pairs.the(st).channels, int(nc), () => new_raid_channel())
+	}
+	for c in pairs.the(st).channels {
+		c.player = archive.small(a, c.player, 1)
+		c.point = archive.small(a, c.point, 2)
+		c.progress = archive.number(a, c.progress)
+	}
+	if true {
+		// interactables touched: RaidUse components (ECS-only E2.3), packed-handle order as the former sorted list
+		let uses = pools.by_packed(g.raid_use)
+		let nu = archive.count(a, len(uses), 8)
+		if a.writing {
+			for e in uses {
+				var key = pools.packed(e)
+				let u = pools.row(g.raid_use, e)
+				key = archive.unsigned(a, key)
+				g.raid_use.data[u].user = archive.small(a, g.raid_use.data[u].user, 1)
+				g.raid_use.data[u].progress = archive.number(a, g.raid_use.data[u].progress)
+				g.raid_use.data[u].done = archive.signed(a, g.raid_use.data[u].done, 4)
+				g.raid_use.data[u].ready_at = archive.half(a, g.raid_use.data[u].ready_at)
+			}
+		} else {
+			for e in uses {
+				pools.drop(g.raid_use, e)
+			}
+			var i: long = 0
+			while i<nu&&a.ok {
+				var key: u64 = 0
+				var u = new_raid_use()
+				key = archive.unsigned(a, key)
+				u.user = archive.small(a, u.user, 1)
+				u.progress = archive.number(a, u.progress)
+				u.done = archive.signed(a, u.done, 4)
+				u.ready_at = archive.half(a, u.ready_at)
+				let e = pools.unpacked(key)
+				if !a.ok||!pools.alive(g.living, e)||pools.has(g.raid_use, e) {
+					archive.fail(a)
+					return
+				}
+				pools.put(g.raid_use, e, u)
+				i += 1
+			}
+		}
+	}
+	let raiders = game_state.sides_with_range_size(g, game_state.sides_with(g))
+	let nl = archive.count(a, raiders, 4)
+	if !a.writing&&(nl!=raiders||len(receipts)>0&&len(receipts)!=raiders) {
+		archive.fail(a)
+		return
+	}
+	var i = 0
+	for at_p in sides.having(g, g.raid_player) {
+		let p = sides.of(g, g.raid_player, at_p)
+		let slot = p.slot
+		io_player(a, p)
+		if !a.writing&&p.slot!=slot {
+			archive.fail(a)
+			return
+		}
+		if !a.writing {
+			p.receipt = len(receipts)==0 ? "" : receipts[i]
+		}
+		i += 1
+	}
+}
+
+// ---------------------------------------------------------------- hashing and saves
+fn hash_raid(g: game.Game, h: digest.Hasher) {
+	let st = raid_store(g)
+	if st==none {
+		return
+	}
+	digest.narrow(h, 0x8A1D)
+	digest.narrow(h, pairs.the(st).phase)
+	digest.narrow(h, pairs.the(st).phase_tick)
+	digest.narrow(h, pairs.the(st).end_tick)
+	digest.signed_narrow(h, pairs.the(st).winner_team)
+	for p in pairs.the(st).points {
+		digest.narrow(h, p.phase)
+		digest.narrow(h, p.until)
+		digest.number(h, p.fill)
+		digest.signed_narrow(h, p.used)
+		digest.narrow(h, p.caller)
+		digest.number(h, p.x)
+		digest.number(h, p.z)
+	}
+	digest.narrow(h, len(pairs.the(st).channels))
+	for c in pairs.the(st).channels {
+		digest.narrow(h, c.player)
+		digest.narrow(h, c.point)
+		digest.number(h, c.progress)
+	}
+	let uses = pools.by_packed(g.raid_use)
+	digest.narrow(h, len(uses))
+	for e in uses {
+		let u = pools.row(g.raid_use, e)
+		digest.entity(h, e)
+		digest.narrow(h, g.raid_use.data[u].user)
+		digest.number(h, g.raid_use.data[u].progress)
+		digest.signed_narrow(h, g.raid_use.data[u].done)
+		digest.narrow(h, g.raid_use.data[u].ready_at)
+	}
+	for at_p in sides.having(g, g.raid_player) {
+		let p = sides.of(g, g.raid_player, at_p)
+		digest.narrow(h, p.slot)
+		digest.narrow(h, p.status)
+		digest.narrow(h, p.end_tick)
+		digest.signed_narrow(h, p.point)
+		digest.signed_narrow(h, p.kills)
+		digest.number(h, p.hp_sum)
+		for row in p.secured {
+			digest.narrow(h, row.a)
+			digest.signed_narrow(h, row.b)
+		}
+		digest.narrow(h, 0xFFFF)
+		for row in p.lost {
+			digest.narrow(h, row.a)
+			digest.signed_narrow(h, row.b)
+		}
+		for r in p.carried_res {
+			digest.number(h, r)
+		}
+		for r in p.secured_res {
+			digest.number(h, r)
+		}
+		for k in 0..len(p.obj_progress) {
+			digest.signed_narrow(h, p.obj_progress[k])
+			digest.narrow(h, p.obj_done[k])
+		}
+	}
+	for at_p in sides.having(g, g.raid_player) {
+		let p = sides.of(g, g.raid_player, at_p)
+		digest.text(h, p.receipt)
+	}
 }

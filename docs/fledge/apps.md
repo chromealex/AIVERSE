@@ -243,6 +243,20 @@ The order of writes with `fs.sync` is still C++ only, and so is the match that `
 - `apps/studio-native/StudioSceneNavigationInput.h`: `scene_hands.fdg`
 - `apps/studio-native/StudioPanelInput.h`: `panel_hands.fdg`
 - `apps/studio-native/StudioPanelInputHost.h`: `panel_seats.fdg`
+- `apps/studio-native/StudioSceneShortcutInput.h`: `scene_keys.fdg`
+- `apps/studio-native/StudioSceneEditInput.h`: `scene_keys.fdg`
+- `apps/studio-native/StudioMarkupCapture.h`: `markup_captures.fdg` (without `StudioMarkupDrawable`, Metal)
+- `apps/studio-native/StudioSceneDocument.h`: `markup_captures.fdg`
+- `apps/studio-native/StudioSceneMarkupCapture.h`: `markup_captures.fdg`
+- `apps/studio-native/StudioMarkupDraft.h`: `markup_reviews.fdg`
+- `apps/studio-native/StudioMarkupInspectorGate.h`: `markup_reviews.fdg`
+- `apps/studio-native/StudioMarkupObjectDraft.h`: `markup_reviews.fdg`
+- `apps/studio-native/StudioMarkupFrameDelivery.h`: `markup_reviews.fdg`
+- `apps/studio-native/StudioMarkupReviewedDraft.h`: `markup_reviews.fdg`
+- `apps/studio-native/StudioMarkupAgentRequest.h`: `markup_reviews.fdg`
+- `apps/studio-native/StudioMarkupFreshRecheck.h`: `markup_reviews.fdg`
+- `apps/studio-native/StudioMarkupObjectTransaction.h`: `markup_object_change.fdg`
+- `apps/studio-native/StudioMarkupObjectOutcome.h`: `markup_object_change.fdg`
 
 `apps/editor/core/MapDoc.cpp` is `map_doc.fdg`, `map_edits.fdg` and `map_issues.fdg` but for that match.
 

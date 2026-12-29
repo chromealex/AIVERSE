@@ -1,4 +1,4 @@
-# fledge-view, stage 6: graphs of effects
+# fledge-view, stages 6 and 7: graphs of effects and their editor
 
 Owner: view, fx, ui. Branch `claude/project-thread-fwc56w`, into the port branch, target `6.0.0`.
 

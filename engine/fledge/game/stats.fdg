@@ -224,3 +224,12 @@ fn base_stat(t: game_data.UnitType, s: game_data.Stat) -> num.Num {
 		return num.zero()
 	}
 }
+
+fn new_type_mods() -> TypeMods {
+	return TypeMods {
+		add: array(18, num.zero()),
+		mul: array(18, num.zero())
+	}
+}
+
+fn clone_type_mods(x: TypeMods) -> TypeMods = TypeMods { add: x.add[..], mul: x.mul[..] }

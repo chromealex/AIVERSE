@@ -1,0 +1,4575 @@
+use game/archive
+use game/arsenal
+use game/attack_timing
+use game/avoidance
+use game/career
+use game/clones
+use game/commerce
+use game/common_components
+use game/components
+use game/direct_control
+use game/driving
+use game/encounters
+use game/environment
+use game/field_ops
+use game/flow_field
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/grid_fields
+use game/map_grid
+use game/map_zone
+use game/mech
+use game/modes
+use game/num
+use game/outside
+use game/pairs
+use game/planet_surface_state
+use game/pools
+use game/progression
+use game/projectile_program
+use game/projectile_programs
+use game/prompts
+use game/raid
+use game/raid_queries
+use game/routes
+use game/sides
+use game/stats
+use game/surface
+use game/through
+use game/traffic
+use game/triggers
+use game/vec
+use game/vehicle_controllers
+use game/vehicle_seats
+use game/vehicles
+
+const COUNT____: int = 76
+const POOLS_BEFORE21: int = COUNT____-1
+const POOLS_BEFORE20: int = POOLS_BEFORE21-2
+const GAMEPLAY_DATA_POOLS: int = 6
+const POOLS_BEFORE18: int = POOLS_BEFORE20-GAMEPLAY_DATA_POOLS
+const POOLS_BEFORE7: int = POOLS_BEFORE18-4
+const POOLS_BEFORE8: int = POOLS_BEFORE18-3
+const HASH_CADENCE: long = 1
+const HASH_REGIONS_AND_ZONES: long = 2
+const HASH_WAVES: long = 4
+
+fn io_state(g: game.Game, a: archive.Archive, s: game_state.GameState) {
+	// Side economies live on the side entities (ECS-only E1.2); the stream keeps the former slot-ordered list.
+	var sides_: [game_state.PlayerEconomy] = []
+	if a.writing {
+		for at_e in sides.all(g, g.player_economy) {
+			let e = sides.of(g, g.player_economy, at_e)
+			push(sides_, game_state.clone_player_economy(e))
+		}
+	}
+	io_mech(g, a, s.mech)
+	s.mech_active = archive.flag(a, s.mech_active)
+	through.through_list_player_economy(a, sides_)
+	if !a.writing {
+		if len(sides_)!=sides.slots(g) {
+			archive.fail(a)
+			return
+		}
+		// A save from before seat entities (ECS-only E1) has units at these indices.
+		let by_slot = g.side_roster.by_slot
+		for slot in 1..len(by_slot) {
+			let e = by_slot[slot]
+			if !pools.alive(g.living, e)||!pools.has(g.player_economy, e)||pools.has(g.transform, e)||pools.has(g.unit, e) {
+				archive.fail(a)
+				return
+			}
+		}
+		for i in 0..len(sides_) {
+			game_state.become_player_economy(sides.of(g, g.player_economy, i), sides_[i])
+		}
+	}
+	let width = s.grid.w
+	let height = s.grid.h
+	let tiles_: [i16] = a.writing ? [] : s.grid.region[..]
+	io_grid(a, s.grid)
+	if !a.writing&&(width!=s.grid.w||height!=s.grid.h||!clones.same_list_i16(tiles_, s.grid.region)) {
+		archive.fail(a)
+		return
+	}
+	let roads = game_state.settler_roads(g)
+	// ECS-only E5: own resources, former GameState stream layout
+	let lanes_ = game_state.lane_network(g)
+	through.through_road_graph(a, roads.roads)
+	through.through_spatial_hash(a, s.hash_)
+	s.roads_only = archive.flag(a, s.roads_only)
+	// Per-side vectors are Side* components (ECS-only E1.3); the stream keeps the former slot-ordered layout.
+	let vision_ = game_state.gather_sides(g, it => it.cells)
+	var visible_cells = game_state.gather_sides2(g, it => it.cells)
+	var auto_built = game_state.gather_sides3(g, it => it.count_)
+	var territory_cells = game_state.gather_sides4(g, it => it.cells)
+	var room_cells = game_state.gather_sides5(g, it => it.per_room)
+	var hand = game_state.gather_sides6(g, it => it.units)
+	var possessed = game_state.gather_sides7(g, it => it.unit)
+	var player_abilities = game_state.gather_sides8(g, it => it.list)
+	var fog_memory_ = game_state.gather_sides9(g, it => it.records)
+	io_rle(a, vision_)
+	through.through_list_list_int(a, visible_cells)
+	s.fog_mode = archive.small(a, s.fog_mode, 1)
+	io_rle2(a, s.vision_base)
+	io_rle2(a, s.vision_occ)
+	if !a.writing {
+		s.vision_token = 0
+	}
+	// a loaded state never matches a vision cache (Vision.cpp)
+	if a.format_version<20 {
+		io_legacy_regions(g, a, s)
+	}
+	if !a.ok {
+		return
+	}
+	let wave_players = s.wave_players[..]
+	through.through_victory_rules(a, s.victory)
+	through.through_list_num(a, s.tickets)
+	through.through_list_unsigned_char(a, s.wave_players)
+	if !a.writing&&!clones.same_list_u8(wave_players, s.wave_players) {
+		archive.fail(a)
+		return
+	}
+	if a.format_version<21 {
+		io_legacy_waves(g, a, s)
+	}
+	if !a.ok {
+		return
+	}
+	s.fields_dirty = archive.flag(a, s.fields_dirty)
+	s.next_wave_tick = archive.half(a, s.next_wave_tick)
+	through.through_list_num(a, s.score)
+	through.through_list_int(a, auto_built)
+	s.winner_team = archive.signed(a, s.winner_team, 4)
+	through.through_trigger_state(a, game_state.trigger_state(g))
+	through.through_list_int(a, territory_cells)
+	s.territory_total = archive.signed(a, s.territory_total, 4)
+	s.territory_dirty = archive.flag(a, s.territory_dirty)
+	through.through_list_room_zone(a, game_state.dungeon_rooms(g).room_zones)
+	through.through_list_list_int(a, room_cells)
+	s.rooms_dirty = archive.flag(a, s.rooms_dirty)
+	through.through_list_list_entity(a, hand)
+	through.through_list_entity(a, possessed)
+	through.through_list_list_player_ability_state(a, player_abilities)
+	s.next_group_id = archive.half(a, s.next_group_id)
+	io_rle3(a, roads.road_comp)
+	roads.roads_dirty = archive.flag(a, roads.roads_dirty)
+	through.through_list_lane(a, lanes_.lanes)
+	lanes_.lanes_dirty = archive.flag(a, lanes_.lanes_dirty)
+	lanes_.lane_signature = archive.half(a, lanes_.lane_signature)
+	through.through_list_unsigned_int(a, lanes_.lane_round_robin)
+	through.through_list_entry(a, game_state.resurface_queue(g).resurface)
+	// save version 4
+	if a.format_version>=14 {
+		s.path_seq = archive.half(a, s.path_seq)
+	}
+	// async path requests
+	if a.format_version>=16 {
+		through.through_list_list_fog_memory_record(a, fog_memory_)
+	} else if !a.writing {
+		// fog memory (FogMemory.cpp)
+		pairs.clear(fog_memory_)
+	}
+	if !a.writing&&a.ok {
+		let ok_ = game_state.scatter_sides_cells(g, vision_)&&game_state.scatter_sides2_cells(g, visible_cells)&&game_state.scatter_sides3_count_(g, auto_built)&&game_state.scatter_sides4_cells(g, territory_cells)&&game_state.scatter_sides5_per_room(g, room_cells)&&game_state.scatter_sides6_units(g, hand)&&game_state.scatter_sides7_unit(g, possessed)&&game_state.scatter_sides8_list(g, player_abilities)&&game_state.scatter_sides9_records(g, fog_memory_)
+		if !ok_ {
+			archive.fail(a)
+		}
+	}
+}
+
+// Run-length encoding for big per-cell layers (most cells repeat their neighbour).
+fn io_rle3(a: archive.Archive, v: [int]) {
+	if a.writing {
+		var n: long = len(v)
+		n = archive.half(a, n)
+		var i = 0
+		while i<len(v) {
+			var j = i+1
+			while j<len(v)&&v[j]==v[i]&&j-i<0x7FFFFFFF {
+				j += 1
+			}
+			var run: long = j-i
+			var val = v[i]
+			run = archive.half(a, run)
+			val = archive.signed(a, val, 4)
+			i = j
+		}
+		return
+	}
+	var n: long = 0
+	n = archive.half(a, n)
+	if n>64*1024*1024 {
+		archive.fail(a)
+		return
+	}
+	pairs.assign(v, int(n), 0)
+	var i = 0
+	while i<n&&a.ok {
+		var run: long = 0
+		var val = 0
+		run = archive.half(a, run)
+		val = archive.signed(a, val, 4)
+		if run==0||i+run>n {
+			archive.fail(a)
+			return
+		}
+		pairs.fill_part(v, i, i+run, val)
+		i += int(run)
+	}
+}
+
+// Run-length encoding for big per-cell layers (most cells repeat their neighbour).
+fn io_rle2(a: archive.Archive, v: [long]) {
+	if a.writing {
+		var n: long = len(v)
+		n = archive.half(a, n)
+		var i = 0
+		while i<len(v) {
+			var j = i+1
+			while j<len(v)&&v[j]==v[i]&&j-i<0x7FFFFFFF {
+				j += 1
+			}
+			var run: long = j-i
+			var val = v[i]
+			run = archive.half(a, run)
+			val = archive.wide(a, val, 8)
+			i = j
+		}
+		return
+	}
+	var n: long = 0
+	n = archive.half(a, n)
+	if n>64*1024*1024 {
+		archive.fail(a)
+		return
+	}
+	pairs.assign(v, int(n), 0)
+	var i = 0
+	while i<n&&a.ok {
+		var run: long = 0
+		var val: long = 0
+		run = archive.half(a, run)
+		val = archive.wide(a, val, 8)
+		if run==0||i+run>n {
+			archive.fail(a)
+			return
+		}
+		pairs.fill_part(v, i, i+run, val)
+		i += int(run)
+	}
+}
+
+fn io_rle(a: archive.Archive, v: [[u8]]) {
+	let n = archive.count(a, len(v), 1)
+	if !a.writing {
+		pairs.assign_with(v, int(n), () => [])
+	}
+	for x in v {
+		io_rle4(a, x)
+	}
+}
+
+// Run-length encoding for big per-cell layers (most cells repeat their neighbour).
+fn io_rle4(a: archive.Archive, v: [u8]) {
+	if a.writing {
+		var n: long = len(v)
+		n = archive.half(a, n)
+		var i = 0
+		while i<len(v) {
+			var j = i+1
+			while j<len(v)&&v[j]==v[i]&&j-i<0x7FFFFFFF {
+				j += 1
+			}
+			var run: long = j-i
+			var val = v[i]
+			run = archive.half(a, run)
+			val = archive.small(a, val, 1)
+			i = j
+		}
+		return
+	}
+	var n: long = 0
+	n = archive.half(a, n)
+	if n>64*1024*1024 {
+		archive.fail(a)
+		return
+	}
+	pairs.assign(v, int(n), 0)
+	var i = 0
+	while i<n&&a.ok {
+		var run: long = 0
+		var val = 0
+		run = archive.half(a, run)
+		val = archive.small(a, val, 1)
+		if run==0||i+run>n {
+			archive.fail(a)
+			return
+		}
+		pairs.fill_part(v, i, i+run, val)
+		i += int(run)
+	}
+}
+
+fn io_legacy_waves(g: game.Game, a: archive.Archive, s: game_state.GameState) {
+	let n = archive.count(a, 0, 1)
+	if !a.ok||n!=len(s.waves) {
+		archive.fail(a)
+		return
+	}
+	if a.writing {
+		return
+	}
+	// the only writer below v21 has no scripted waves
+	pools.empty(g.map_wave)
+	var slot: long = 0
+	while slot<n&&a.ok {
+		var wave = game_state.new_wave_def()
+		through.through_wave_def(a, wave)
+		if !a.ok {
+			return
+		}
+		s.waves[slot] = game.create(g)
+		game_state.become_map_wave(pools.place(g.map_wave, s.waves[slot], game_state.new_map_wave()), game_state.MapWave { slot: slot, definition: wave })
+		slot += 1
+	}
+}
+
+fn wave_roster(g: game.Game, a: archive.Archive, s: game_state.GameState, authored: [game_state.WaveDef]) -> bool {
+	let pool = g.map_wave
+	if len(pool.owner)!=len(s.waves) {
+		return false
+	}
+	let slots = array(len(pool.owner), pools.nobody())
+	for i in 0..len(pool.owner) {
+		let e = pool.owner[i]
+		let row = pool.data[i]
+		let wd = row.definition
+		if !pools.alive(g.living, e)||pools.has(g.player_info, e)||pools.has(g.unit, e)||pools.has(g.transform, e)||pools.has(g.map_region, e)||pools.has(g.map_zone, e)||row.slot>=len(slots)||slots[row.slot]!=pools.nobody()||wd.done<0||wd.repeats>=0&&wd.done>wd.repeats+1 {
+			return false
+		}
+		if !a.writing {
+			let expected = authored[row.slot]
+			if wd.player!=expected.player||!clones.same_list_pair_int_int(wd.spawn_, expected.spawn_)||wd.repeats!=expected.repeats||len(wd.route)!=len(expected.route) {
+				return false
+			}
+			if !archive.converted(a)&&(wd.tick!=expected.tick||wd.every!=expected.every||wd.at!=expected.at||wd.spread!=expected.spread||wd.growth!=expected.growth||!clones.same_list_v3(wd.route, expected.route)) {
+				return false
+			}
+		}
+		slots[row.slot] = e
+	}
+	if a.writing {
+		return clones.same_list_entity(slots, s.waves)
+	}
+	s.waves = slots
+	return true
+}
+
+// Trigger layouts are immutable for a match. Only use the authored input here
+// and at setup. Do not retain a second mutable runtime rectangle list.
+fn zone_roster(g: game.Game, a: archive.Archive, input: triggers.TriggerSet) -> bool {
+	let pool = g.map_zone
+	if !a.writing&&a.format_version<20 {
+		pools.empty(pool)
+		map_zone.create_map_zones(g, input)
+	}
+	if len(pool.owner)!=len(input.areas) {
+		return false
+	}
+	let index = g.map_zone_index
+	if index==none {
+		return len(pool.owner)==0
+	}
+	if len(pool.owner)!=len(pairs.the(index).by_slot) {
+		return false
+	}
+	let slots = array(len(pool.owner), pools.nobody())
+	for i in 0..len(pool.owner) {
+		let e = pool.owner[i]
+		let zone = pool.data[i]
+		let slot = zone.slot
+		if !pools.alive(g.living, e)||pools.has(g.player_info, e)||pools.has(g.unit, e)||pools.has(g.transform, e)||pools.has(g.map_region, e)||slot>=len(slots)||slots[slot]!=pools.nobody()||zone.name!=input.area_names[slot] {
+			return false
+		}
+		let b = zone.bounds
+		let expected = input.areas[slot]
+		if !archive.converted(a)&&(b.x!=expected.x||b.z!=expected.z||b.w!=expected.w||b.h!=expected.h) {
+			return false
+		}
+		slots[slot] = e
+	}
+	if a.writing {
+		return clones.same_list_entity(slots, pairs.the(index).by_slot)
+	}
+	g.map_zone_index = map_zone.MapZoneIndex { by_slot: slots }
+	pairs.the(g.map_zone_index)
+	return true
+}
+
+fn region_roster(g: game.Game, a: archive.Archive, s: game_state.GameState, authored: [game_state.MapRegion]?) -> bool {
+	let pool = g.map_region
+	let count_ = len(s.regions)
+	if len(pool.owner)!=count_||count_>256 {
+		return false
+	}
+	let slots = array(count_, pools.nobody())
+	for i in 0..count_ {
+		let e = pool.owner[i]
+		let r = pool.data[i]
+		if !pools.alive(g.living, e)||pools.has(g.player_info, e)||pools.has(g.unit, e)||pools.has(g.transform, e)||r.slot>=count_||slots[r.slot]!=pools.nobody()||r.owner!=game_data.HOSTILE_NEUTRAL&&r.owner>=sides.slots(g) {
+			return false
+		}
+		if authored!=none {
+			let expected = pairs.the(authored)[r.slot]
+			if r.name!=expected.name||!clones.same_list_u16(r.adjacent, expected.adjacent)||!archive.converted(a)&&r.center!=expected.center {
+				return false
+			}
+		} else if s.regions[r.slot]!=e {
+			return false
+		}
+		slots[r.slot] = e
+	}
+	if authored!=none {
+		s.regions = slots
+	}
+	return true
+}
+
+// Versions before 20 stored parallel lists. Rebuild the roster only after the old
+// allocator is restored: its units can occupy the indices reserved during setup.
+fn io_legacy_regions(g: game.Game, a: archive.Archive, s: game_state.GameState) {
+	var count_ = 0
+	var owners: [u8] = []
+	var adjacent: [[u16]] = []
+	var names: [str] = []
+	var centers: [vec.V3] = []
+	count_ = archive.signed(a, count_, 4)
+	through.through_list_unsigned_char(a, owners)
+	through.through_list_list_unsigned_short(a, adjacent)
+	through.through_list_str(a, names)
+	through.through_list_v3(a, centers)
+	let n = len(s.regions)
+	if !a.ok||count_!=n||len(owners)!=n||len(adjacent)!=n||len(names)!=n||len(centers)!=n {
+		archive.fail(a)
+		return
+	}
+	if a.writing {
+		return
+	}
+	// new writers use v20 whenever regions exist
+	pools.empty(g.map_region)
+	for i in 0..n {
+		s.regions[i] = game.create(g)
+		game_state.become_map_region(pools.place(g.map_region, s.regions[i], game_state.new_map_region()), game_state.MapRegion { slot: i, owner: owners[i], name: names[i], adjacent: adjacent[i], center: centers[i] })
+	}
+}
+
+fn io_grid(a: archive.Archive, g_: map_grid.MapGrid) {
+	g_.w = archive.signed(a, g_.w, 4)
+	g_.h = archive.signed(a, g_.h, 4)
+	g_.hf = archive.flag(a, g_.hf)
+	through.through_list_uint16_t_fixed(a, g_.slope_limit)
+	g_.sand_limit = archive.small(a, g_.sand_limit, 2)
+	g_.build_limit = archive.small(a, g_.build_limit, 2)
+	io_rle4(a, g_.flags)
+	io_rle5(a, g_.level)
+	io_rle6(a, g_.height)
+	io_rle6(a, g_.corner)
+	io_rle7(a, g_.slope)
+	io_rle7(a, g_.blocked)
+	io_rle4(a, g_.creep)
+	io_rle6(a, g_.field_res)
+	io_rle8(a, g_.field_amt)
+	io_rle6(a, g_.region)
+	io_rle4(a, g_.dig)
+	io_rle8(a, g_.dig_hp)
+	io_rle4(a, g_.dig_mark)
+	io_rle4(a, g_.territory)
+	io_rle6(a, g_.room)
+	io_rle4(a, g_.foundation)
+	// fidelity: concrete slabs
+	io_rle4(a, g_.wall)
+	g_.air_solid = archive.flag(a, g_.air_solid)
+	// dungeon walls (territory.fortify), rock-bound fliers (save version 3)
+}
+
+// Run-length encoding for big per-cell layers (most cells repeat their neighbour).
+fn io_rle8(a: archive.Archive, v: [num.Num]) {
+	if a.writing {
+		var n: long = len(v)
+		n = archive.half(a, n)
+		var i = 0
+		while i<len(v) {
+			var j = i+1
+			while j<len(v)&&v[j]==v[i]&&j-i<0x7FFFFFFF {
+				j += 1
+			}
+			var run: long = j-i
+			var val = v[i]
+			run = archive.half(a, run)
+			val = archive.number(a, val)
+			i = j
+		}
+		return
+	}
+	var n: long = 0
+	n = archive.half(a, n)
+	if n>64*1024*1024 {
+		archive.fail(a)
+		return
+	}
+	pairs.assign(v, int(n), num.zero())
+	var i = 0
+	while i<n&&a.ok {
+		var run: long = 0
+		var val = num.zero()
+		run = archive.half(a, run)
+		val = archive.number(a, val)
+		if run==0||i+run>n {
+			archive.fail(a)
+			return
+		}
+		pairs.fill_part(v, i, i+run, val)
+		i += int(run)
+	}
+}
+
+// Run-length encoding for big per-cell layers (most cells repeat their neighbour).
+fn io_rle7(a: archive.Archive, v: [u16]) {
+	if a.writing {
+		var n: long = len(v)
+		n = archive.half(a, n)
+		var i = 0
+		while i<len(v) {
+			var j = i+1
+			while j<len(v)&&v[j]==v[i]&&j-i<0x7FFFFFFF {
+				j += 1
+			}
+			var run: long = j-i
+			var val = v[i]
+			run = archive.half(a, run)
+			val = archive.small(a, val, 2)
+			i = j
+		}
+		return
+	}
+	var n: long = 0
+	n = archive.half(a, n)
+	if n>64*1024*1024 {
+		archive.fail(a)
+		return
+	}
+	pairs.assign(v, int(n), 0)
+	var i = 0
+	while i<n&&a.ok {
+		var run: long = 0
+		var val = 0
+		run = archive.half(a, run)
+		val = archive.small(a, val, 2)
+		if run==0||i+run>n {
+			archive.fail(a)
+			return
+		}
+		pairs.fill_part(v, i, i+run, val)
+		i += int(run)
+	}
+}
+
+// Run-length encoding for big per-cell layers (most cells repeat their neighbour).
+fn io_rle6(a: archive.Archive, v: [i16]) {
+	if a.writing {
+		var n: long = len(v)
+		n = archive.half(a, n)
+		var i = 0
+		while i<len(v) {
+			var j = i+1
+			while j<len(v)&&v[j]==v[i]&&j-i<0x7FFFFFFF {
+				j += 1
+			}
+			var run: long = j-i
+			var val = v[i]
+			run = archive.half(a, run)
+			val = archive.signed(a, val, 2)
+			i = j
+		}
+		return
+	}
+	var n: long = 0
+	n = archive.half(a, n)
+	if n>64*1024*1024 {
+		archive.fail(a)
+		return
+	}
+	pairs.assign(v, int(n), 0)
+	var i = 0
+	while i<n&&a.ok {
+		var run: long = 0
+		var val = 0
+		run = archive.half(a, run)
+		val = archive.signed(a, val, 2)
+		if run==0||i+run>n {
+			archive.fail(a)
+			return
+		}
+		pairs.fill_part(v, i, i+run, val)
+		i += int(run)
+	}
+}
+
+// Run-length encoding for big per-cell layers (most cells repeat their neighbour).
+fn io_rle5(a: archive.Archive, v: [i8]) {
+	if a.writing {
+		var n: long = len(v)
+		n = archive.half(a, n)
+		var i = 0
+		while i<len(v) {
+			var j = i+1
+			while j<len(v)&&v[j]==v[i]&&j-i<0x7FFFFFFF {
+				j += 1
+			}
+			var run: long = j-i
+			var val = v[i]
+			run = archive.half(a, run)
+			val = archive.signed(a, val, 1)
+			i = j
+		}
+		return
+	}
+	var n: long = 0
+	n = archive.half(a, n)
+	if n>64*1024*1024 {
+		archive.fail(a)
+		return
+	}
+	pairs.assign(v, int(n), 0)
+	var i = 0
+	while i<n&&a.ok {
+		var run: long = 0
+		var val = 0
+		run = archive.half(a, run)
+		val = archive.signed(a, val, 1)
+		if run==0||i+run>n {
+			archive.fail(a)
+			return
+		}
+		pairs.fill_part(v, i, i+run, val)
+		i += int(run)
+	}
+}
+
+// Decks and alliance requests are SideDeck / SideAllyRequests components (ECS-only E1.5); the stream keeps the former slot-ordered list.
+fn io_mech(g: game.Game, a: archive.Archive, x: mech.MechState) {
+	var decks = game_state.gather_sides10(g, it => it.abilities)
+	var ally_request = game_state.gather_sides11(g, it => it.to)
+	through.through_list_num(a, x.prices)
+	through.through_list_ground_item(a, x.ground_items)
+	through.through_list_list_int(a, decks)
+	through.through_list_list_unsigned_char(a, ally_request)
+	through.through_list_int(a, x.cycle_phase)
+	x.next_group = archive.half(a, x.next_group)
+	through.through_list_objective(a, x.objectives)
+	through.through_list_dialog(a, x.dialogs)
+	x.next_mission = archive.text(a, x.next_mission)
+	x.mission_result = archive.signed(a, x.mission_result, 1)
+	through.through_list_unsigned_char(a, x.cover)
+	through.through_list_bounty(a, x.bounties)
+	x.round_phase = archive.small(a, x.round_phase, 1)
+	x.round_index = archive.signed(a, x.round_index, 4)
+	x.phase_end = archive.half(a, x.phase_end)
+	through.through_list_round_unit(a, x.round_snapshot)
+	through.through_list_short(a, x.belt_res)
+	through.through_list_num(a, x.belt_amt)
+	through.through_list_num(a, x.belt_prog)
+	through.through_list_pair_int_unsigned_char(a, x.belt_plan)
+	x.turn_player = archive.small(a, x.turn_player, 1)
+	x.turn_index = archive.half(a, x.turn_index)
+	x.turn_start = archive.half(a, x.turn_start)
+	if !a.writing&&a.ok&&(!game_state.scatter_sides10_abilities(g, decks)||!game_state.scatter_sides11_to(g, ally_request)) {
+		archive.fail(a)
+	}
+}
+
+fn touch(g: game.Game) {
+
+}
+
+fn pool_list_touch(g: game.Game) {
+
+}
+
+fn pool_list_touch2(g: game.Game) {
+
+}
+
+fn pool_list_touch3(g: game.Game) {
+
+}
+
+fn pool_list_touch4(g: game.Game) {
+
+}
+
+fn run(g: game.Game, a: archive.Archive, n: int) {
+	var i = 0
+	let was = i
+	i += 1
+	if was<n {
+		io_pool(g, a)
+	}
+	let was2 = i
+	i += 1
+	if was2<n {
+		io_pool2(g, a)
+	}
+	let was3 = i
+	i += 1
+	if was3<n {
+		io_pool3(g, a)
+	}
+	let was4 = i
+	i += 1
+	if was4<n {
+		io_pool4(g, a)
+	}
+	let was5 = i
+	i += 1
+	if was5<n {
+		io_pool5(g, a)
+	}
+	let was6 = i
+	i += 1
+	if was6<n {
+		io_pool6(g, a)
+	}
+	let was7 = i
+	i += 1
+	if was7<n {
+		io_pool7(g, a)
+	}
+	let was8 = i
+	i += 1
+	if was8<n {
+		io_pool8(g, a)
+	}
+	let was9 = i
+	i += 1
+	if was9<n {
+		io_pool9(g, a)
+	}
+	let was10 = i
+	i += 1
+	if was10<n {
+		io_pool10(g, a)
+	}
+	let was11 = i
+	i += 1
+	if was11<n {
+		io_pool11(g, a)
+	}
+	let was12 = i
+	i += 1
+	if was12<n {
+		io_pool12(g, a)
+	}
+	let was13 = i
+	i += 1
+	if was13<n {
+		io_pool13(g, a)
+	}
+	let was14 = i
+	i += 1
+	if was14<n {
+		io_pool14(g, a)
+	}
+	let was15 = i
+	i += 1
+	if was15<n {
+		io_pool15(g, a)
+	}
+	let was16 = i
+	i += 1
+	if was16<n {
+		io_pool16(g, a)
+	}
+	let was17 = i
+	i += 1
+	if was17<n {
+		io_pool17(g, a)
+	}
+	let was18 = i
+	i += 1
+	if was18<n {
+		io_pool18(g, a)
+	}
+	let was19 = i
+	i += 1
+	if was19<n {
+		io_pool19(g, a)
+	}
+	let was20 = i
+	i += 1
+	if was20<n {
+		io_pool20(g, a)
+	}
+	let was21 = i
+	i += 1
+	if was21<n {
+		io_pool21(g, a)
+	}
+	let was22 = i
+	i += 1
+	if was22<n {
+		io_pool22(g, a)
+	}
+	let was23 = i
+	i += 1
+	if was23<n {
+		io_pool23(g, a)
+	}
+	let was24 = i
+	i += 1
+	if was24<n {
+		io_pool24(g, a)
+	}
+	let was25 = i
+	i += 1
+	if was25<n {
+		io_pool25(g, a)
+	}
+	let was26 = i
+	i += 1
+	if was26<n {
+		io_pool26(g, a)
+	}
+	let was27 = i
+	i += 1
+	if was27<n {
+		io_pool27(g, a)
+	}
+	let was28 = i
+	i += 1
+	if was28<n {
+		io_pool28(g, a)
+	}
+	let was29 = i
+	i += 1
+	if was29<n {
+		io_pool29(g, a)
+	}
+	let was30 = i
+	i += 1
+	if was30<n {
+		io_pool30(g, a)
+	}
+	let was31 = i
+	i += 1
+	if was31<n {
+		io_pool31(g, a)
+	}
+	let was32 = i
+	i += 1
+	if was32<n {
+		io_pool32(g, a)
+	}
+	let was33 = i
+	i += 1
+	if was33<n {
+		io_pool33(g, a)
+	}
+	let was34 = i
+	i += 1
+	if was34<n {
+		io_pool34(g, a)
+	}
+	let was35 = i
+	i += 1
+	if was35<n {
+		io_pool35(g, a)
+	}
+	let was36 = i
+	i += 1
+	if was36<n {
+		io_pool36(g, a)
+	}
+	let was37 = i
+	i += 1
+	if was37<n {
+		io_pool37(g, a)
+	}
+	let was38 = i
+	i += 1
+	if was38<n {
+		io_pool38(g, a)
+	}
+	let was39 = i
+	i += 1
+	if was39<n {
+		io_pool39(g, a)
+	}
+	let was40 = i
+	i += 1
+	if was40<n {
+		io_pool40(g, a)
+	}
+	let was41 = i
+	i += 1
+	if was41<n {
+		io_pool41(g, a)
+	}
+	let was42 = i
+	i += 1
+	if was42<n {
+		io_pool42(g, a)
+	}
+	let was43 = i
+	i += 1
+	if was43<n {
+		io_pool43(g, a)
+	}
+	let was44 = i
+	i += 1
+	if was44<n {
+		io_pool44(g, a)
+	}
+	let was45 = i
+	i += 1
+	if was45<n {
+		io_pool45(g, a)
+	}
+	let was46 = i
+	i += 1
+	if was46<n {
+		io_pool46(g, a)
+	}
+	let was47 = i
+	i += 1
+	if was47<n {
+		io_pool47(g, a)
+	}
+	let was48 = i
+	i += 1
+	if was48<n {
+		io_pool48(g, a)
+	}
+	let was49 = i
+	i += 1
+	if was49<n {
+		io_pool49(g, a)
+	}
+	let was50 = i
+	i += 1
+	if was50<n {
+		io_pool50(g, a)
+	}
+	let was51 = i
+	i += 1
+	if was51<n {
+		io_pool51(g, a)
+	}
+	let was52 = i
+	i += 1
+	if was52<n {
+		io_pool52(g, a)
+	}
+	let was53 = i
+	i += 1
+	if was53<n {
+		io_pool53(g, a)
+	}
+	let was54 = i
+	i += 1
+	if was54<n {
+		io_pool54(g, a)
+	}
+	let was55 = i
+	i += 1
+	if was55<n {
+		io_pool55(g, a)
+	}
+	let was56 = i
+	i += 1
+	if was56<n {
+		io_pool56(g, a)
+	}
+	let was57 = i
+	i += 1
+	if was57<n {
+		io_pool57(g, a)
+	}
+	let was58 = i
+	i += 1
+	if was58<n {
+		io_pool58(g, a)
+	}
+	let was59 = i
+	i += 1
+	if was59<n {
+		io_pool59(g, a)
+	}
+	let was60 = i
+	i += 1
+	if was60<n {
+		io_pool60(g, a)
+	}
+	let was61 = i
+	i += 1
+	if was61<n {
+		io_pool61(g, a)
+	}
+	let was62 = i
+	i += 1
+	if was62<n {
+		io_pool62(g, a)
+	}
+	let was63 = i
+	i += 1
+	if was63<n {
+		io_pool63(g, a)
+	}
+	let was64 = i
+	i += 1
+	if was64<n {
+		io_pool64(g, a)
+	}
+	let was65 = i
+	i += 1
+	if was65<n {
+		io_pool65(g, a)
+	}
+	let was66 = i
+	i += 1
+	if was66<n {
+		io_pool66(g, a)
+	}
+	let was67 = i
+	i += 1
+	if was67<n {
+		io_pool67(g, a)
+	}
+	let was68 = i
+	i += 1
+	if was68<n {
+		io_pool68(g, a)
+	}
+	let was69 = i
+	i += 1
+	if was69<n {
+		io_pool69(g, a)
+	}
+	let was70 = i
+	i += 1
+	if was70<n {
+		io_pool70(g, a)
+	}
+	let was71 = i
+	i += 1
+	if was71<n {
+		io_pool71(g, a)
+	}
+	let was72 = i
+	i += 1
+	if was72<n {
+		io_pool72(g, a)
+	}
+	let was73 = i
+	i += 1
+	if was73<n {
+		io_pool73(g, a)
+	}
+	let was74 = i
+	i += 1
+	if was74<n {
+		io_pool74(g, a)
+	}
+	let was75 = i
+	i += 1
+	if was75<n {
+		io_pool75(g, a)
+	}
+	let was76 = i
+	i += 1
+	if was76<n {
+		io_pool76(g, a)
+	}
+}
+
+fn io_pool76(g: game.Game, a: archive.Archive) {
+	let p = g.map_wave
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			through.through_map_wave(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = game_state.map_wave_with(game_state.wave_def_with([], []))
+		e = archive.entity(a, e)
+		through.through_map_wave(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool75(g: game.Game, a: archive.Archive) {
+	let p = g.map_zone
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			through.through_map_zone(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = map_zone.map_zone_with("", triggers.new_trig_area())
+		e = archive.entity(a, e)
+		through.through_map_zone(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool74(g: game.Game, a: archive.Archive) {
+	let p = g.map_region
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			through.through_map_region(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = game_state.map_region_with("", [])
+		e = archive.entity(a, e)
+		through.through_map_region(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool73(g: game.Game, a: archive.Archive) {
+	let p = g.upgrade_modifier
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_upgrade_modifier(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_upgrade_modifier()
+		e = archive.entity(a, e)
+		v = through.through_upgrade_modifier(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool72(g: game.Game, a: archive.Archive) {
+	let p = g.garrison_growth_mod
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_garrison_growth_mod(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_garrison_growth_mod()
+		e = archive.entity(a, e)
+		v = through.through_garrison_growth_mod(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool71(g: game.Game, a: archive.Archive) {
+	let p = g.defeat_guard
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			through.through_defeat_guard(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_defeat_guard()
+		e = archive.entity(a, e)
+		through.through_defeat_guard(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool70(g: game.Game, a: archive.Archive) {
+	let p = g.damage_taken
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_damage_taken(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_damage_taken()
+		e = archive.entity(a, e)
+		v = through.through_damage_taken(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool69(g: game.Game, a: archive.Archive) {
+	let p = g.send_gate
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_send_gate(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_send_gate()
+		e = archive.entity(a, e)
+		v = through.through_send_gate(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool68(g: game.Game, a: archive.Archive) {
+	let p = g.speed_modifier
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_speed_modifier(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_speed_modifier()
+		e = archive.entity(a, e)
+		v = through.through_speed_modifier(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool67(g: game.Game, a: archive.Archive) {
+	let p = g.vehicle_occupant
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_vehicle_occupant_of_map(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = vehicles.new_vehicle_occupant()
+		e = archive.entity(a, e)
+		v = through.through_vehicle_occupant_of_map(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool66(g: game.Game, a: archive.Archive) {
+	let p = g.vehicle_drive
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			through.through_vehicle_drive_of_map(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = vehicles.vehicle_drive_with(vehicle_controllers.vehicle_state_with(num.zero(), num.zero(), num.zero(), num.zero(), num.zero(), num.zero(), num.zero(), num.zero(), num.zero(), num.zero(), num.zero()), vehicle_controllers.new_vehicle_input(), vehicle_seats.vehicle_seat_state_with({}), [])
+		e = archive.entity(a, e)
+		through.through_vehicle_drive_of_map(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool65(g: game.Game, a: archive.Archive) {
+	let p = g.transfer
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_transfer(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_transfer()
+		e = archive.entity(a, e)
+		v = through.through_transfer(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool64(g: game.Game, a: archive.Archive) {
+	let p = g.pulled
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_pulled(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_pulled()
+		e = archive.entity(a, e)
+		v = through.through_pulled(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool63(g: game.Game, a: archive.Archive) {
+	let p = g.script_stats
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			through.through_script_stats(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.ScriptStats { list: [] }
+		e = archive.entity(a, e)
+		through.through_script_stats(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool62(g: game.Game, a: archive.Archive) {
+	outside.archive_part(g, a, outside.SCRIPT_DATA)
+}
+
+fn io_pool61(g: game.Game, a: archive.Archive) {
+	let p = g.altitude
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_altitude(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = mech.new_altitude()
+		e = archive.entity(a, e)
+		v = through.through_altitude(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool60(g: game.Game, a: archive.Archive) {
+	let p = g.turn_budget
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_turn_budget(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = mech.new_turn_budget()
+		e = archive.entity(a, e)
+		v = through.through_turn_budget(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool59(g: game.Game, a: archive.Archive) {
+	let p = g.crafter
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			through.through_crafter(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = mech.crafter_with([], [])
+		e = archive.entity(a, e)
+		through.through_crafter(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool58(g: game.Game, a: archive.Archive) {
+	let p = g.belt
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_belt(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = mech.new_belt()
+		e = archive.entity(a, e)
+		v = through.through_belt(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool57(g: game.Game, a: archive.Archive) {
+	let p = g.teleport_back
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_teleport_back(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_teleport_back()
+		e = archive.entity(a, e)
+		v = through.through_teleport_back(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool56(g: game.Game, a: archive.Archive) {
+	let p = g.trap_state
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_trap_state(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_trap_state()
+		e = archive.entity(a, e)
+		v = through.through_trap_state(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool55(g: game.Game, a: archive.Archive) {
+	let p = g.weathering
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_weathering(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_weathering()
+		e = archive.entity(a, e)
+		v = through.through_weathering(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool54(g: game.Game, a: archive.Archive) {
+	let p = g.morale
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_morale(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = mech.new_morale()
+		e = archive.entity(a, e)
+		v = through.through_morale(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool53(g: game.Game, a: archive.Archive) {
+	let p = g.grow_state
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_grow_state(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = mech.new_grow_state()
+		e = archive.entity(a, e)
+		v = through.through_grow_state(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool52(g: game.Game, a: archive.Archive) {
+	let p = g.turret
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			through.through_turret(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = mech.new_turret()
+		e = archive.entity(a, e)
+		through.through_turret(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool51(g: game.Game, a: archive.Archive) {
+	let p = g.suppression
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_suppression(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = mech.new_suppression()
+		e = archive.entity(a, e)
+		v = through.through_suppression(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool50(g: game.Game, a: archive.Archive) {
+	let p = g.item_bag
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			through.through_item_bag(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = mech.ItemBag { items: [], charges: [] }
+		e = archive.entity(a, e)
+		through.through_item_bag(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool49(g: game.Game, a: archive.Archive) {
+	let p = g.trader
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_trader(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = mech.new_trader()
+		e = archive.entity(a, e)
+		v = through.through_trader(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool48(g: game.Game, a: archive.Archive) {
+	let p = g.merging
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_merging(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = mech.new_merging()
+		e = archive.entity(a, e)
+		v = through.through_merging(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool47(g: game.Game, a: archive.Archive) {
+	let p = g.ammo
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			through.through_ammo(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = mech.new_ammo()
+		e = archive.entity(a, e)
+		through.through_ammo(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool46(g: game.Game, a: archive.Archive) {
+	let p = g.bridge_laid
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			through.through_bridge_laid(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = mech.bridge_laid_with([])
+		e = archive.entity(a, e)
+		through.through_bridge_laid(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool45(g: game.Game, a: archive.Archive) {
+	let p = g.formation
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_formation(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = mech.new_formation()
+		e = archive.entity(a, e)
+		v = through.through_formation(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool44(g: game.Game, a: archive.Archive) {
+	let p = g.eater
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_eater(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_eater()
+		e = archive.entity(a, e)
+		v = through.through_eater(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool43(g: game.Game, a: archive.Archive) {
+	let p = g.shield
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_shield(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_shield()
+		e = archive.entity(a, e)
+		v = through.through_shield(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool42(g: game.Game, a: archive.Archive) {
+	let p = g.rally_path
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			through.through_rally_path(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = mech.RallyPath { points: [] }
+		e = archive.entity(a, e)
+		through.through_rally_path(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool41(g: game.Game, a: archive.Archive) {
+	let p = g.veteran
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_veteran(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = mech.new_veteran()
+		e = archive.entity(a, e)
+		v = through.through_veteran(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool40(g: game.Game, a: archive.Archive) {
+	let p = g.boarded
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_boarded(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = mech.new_boarded()
+		e = archive.entity(a, e)
+		v = through.through_boarded(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool39(g: game.Game, a: archive.Archive) {
+	let p = g.transport
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			through.through_transport(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = mech.transport_with([])
+		e = archive.entity(a, e)
+		through.through_transport(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool38(g: game.Game, a: archive.Archive) {
+	let p = g.retreating
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_retreating(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = mech.new_retreating()
+		e = archive.entity(a, e)
+		v = through.through_retreating(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool37(g: game.Game, a: archive.Archive) {
+	let p = g.stance
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_stance(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = mech.new_stance()
+		e = archive.entity(a, e)
+		v = through.through_stance(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool36(g: game.Game, a: archive.Archive) {
+	let p = g.lane_walker
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_lane_walker(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_lane_walker()
+		e = archive.entity(a, e)
+		v = through.through_lane_walker(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool35(g: game.Game, a: archive.Archive) {
+	let p = g.carrier
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_carrier(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_carrier()
+		e = archive.entity(a, e)
+		v = through.through_carrier(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool34(g: game.Game, a: archive.Archive) {
+	let p = g.workshop
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_workshop(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_workshop()
+		e = archive.entity(a, e)
+		v = through.through_workshop(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool33(g: game.Game, a: archive.Archive) {
+	let p = g.inventory
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			through.through_inventory(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.Inventory { have: [], incoming: [], reserved: [] }
+		e = archive.entity(a, e)
+		through.through_inventory(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool32(g: game.Game, a: archive.Archive) {
+	let p = g.advancer
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_advancer(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_advancer()
+		e = archive.entity(a, e)
+		v = through.through_advancer(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool31(g: game.Game, a: archive.Archive) {
+	let p = g.claim_state
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_claim_state(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_claim_state()
+		e = archive.entity(a, e)
+		v = through.through_claim_state(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool30(g: game.Game, a: archive.Archive) {
+	let p = g.auto_train_state
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_auto_train_state(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_auto_train_state()
+		e = archive.entity(a, e)
+		v = through.through_auto_train_state(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool29(g: game.Game, a: archive.Archive) {
+	let p = g.portal_state
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_portal_state(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_portal_state()
+		e = archive.entity(a, e)
+		v = through.through_portal_state(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool28(g: game.Game, a: archive.Archive) {
+	let p = g.possessed
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_possessed(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_possessed()
+		e = archive.entity(a, e)
+		v = through.through_possessed(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool27(g: game.Game, a: archive.Archive) {
+	let p = g.needs
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_needs(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_needs()
+		e = archive.entity(a, e)
+		v = through.through_needs(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool26(g: game.Game, a: archive.Archive) {
+	let p = g.summon
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_summon(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_summon()
+		e = archive.entity(a, e)
+		v = through.through_summon(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool25(g: game.Game, a: archive.Archive) {
+	let p = g.guard
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_guard(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_guard()
+		e = archive.entity(a, e)
+		v = through.through_guard(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool24(g: game.Game, a: archive.Archive) {
+	let p = g.capture
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_capture(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_capture()
+		e = archive.entity(a, e)
+		v = through.through_capture(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool23(g: game.Game, a: archive.Archive) {
+	let p = g.group_tag
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_group_tag(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_group_tag()
+		e = archive.entity(a, e)
+		v = through.through_group_tag(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool22(g: game.Game, a: archive.Archive) {
+	let p = g.channel
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_channel(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_channel()
+		e = archive.entity(a, e)
+		v = through.through_channel(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool21(g: game.Game, a: archive.Archive) {
+	let p = g.area
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			through.through_area(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.area_with([])
+		e = archive.entity(a, e)
+		through.through_area(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool20(g: game.Game, a: archive.Archive) {
+	let p = g.statuses
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			through.through_statuses(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.statuses_with([])
+		e = archive.entity(a, e)
+		through.through_statuses(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool19(g: game.Game, a: archive.Archive) {
+	let p = g.ability_state
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			through.through_ability_state(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_ability_state()
+		e = archive.entity(a, e)
+		through.through_ability_state(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool18(g: game.Game, a: archive.Archive) {
+	let p = g.buffs
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			through.through_buffs(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.buffs_with([])
+		e = archive.entity(a, e)
+		through.through_buffs(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool17(g: game.Game, a: archive.Archive) {
+	let p = g.squad
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_squad(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_squad()
+		e = archive.entity(a, e)
+		v = through.through_squad(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool16(g: game.Game, a: archive.Archive) {
+	let p = g.transit
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_transit(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_transit()
+		e = archive.entity(a, e)
+		v = through.through_transit(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool15(g: game.Game, a: archive.Archive) {
+	let p = g.hero
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			through.through_hero(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_hero()
+		e = archive.entity(a, e)
+		through.through_hero(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool14(g: game.Game, a: archive.Archive) {
+	let p = g.projectile
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			through.through_projectile(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.projectile_with(projectile_program.state_with([], []))
+		e = archive.entity(a, e)
+		through.through_projectile(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool13(g: game.Game, a: archive.Archive) {
+	let p = g.garrison
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_garrison(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_garrison()
+		e = archive.entity(a, e)
+		v = through.through_garrison(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool12(g: game.Game, a: archive.Archive) {
+	let p = g.footprint
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_footprint(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_footprint()
+		e = archive.entity(a, e)
+		v = through.through_footprint(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool11(g: game.Game, a: archive.Archive) {
+	let p = g.extractor
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_extractor(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_extractor()
+		e = archive.entity(a, e)
+		v = through.through_extractor(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool10(g: game.Game, a: archive.Archive) {
+	let p = g.resource_stock
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_resource_stock(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_resource_stock()
+		e = archive.entity(a, e)
+		v = through.through_resource_stock(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool9(g: game.Game, a: archive.Archive) {
+	let p = g.construction
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_construction(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_construction()
+		e = archive.entity(a, e)
+		v = through.through_construction(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool8(g: game.Game, a: archive.Archive) {
+	let p = g.production
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			through.through_production(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.production_with([])
+		e = archive.entity(a, e)
+		through.through_production(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool7(g: game.Game, a: archive.Archive) {
+	let p = g.cargo
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_cargo(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_cargo()
+		e = archive.entity(a, e)
+		v = through.through_cargo(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool6(g: game.Game, a: archive.Archive) {
+	let p = g.combat
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			through.through_combat(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_combat()
+		e = archive.entity(a, e)
+		through.through_combat(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool5(g: game.Game, a: archive.Archive) {
+	let p = g.mobile
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			through.through_mobile(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.mobile_with([], [])
+		e = archive.entity(a, e)
+		through.through_mobile(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool4(g: game.Game, a: archive.Archive) {
+	let p = g.orders
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			through.through_orders(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.Orders { queue: [] }
+		e = archive.entity(a, e)
+		through.through_orders(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool3(g: game.Game, a: archive.Archive) {
+	let p = g.unit
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_unit(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = components.new_unit()
+		e = archive.entity(a, e)
+		v = through.through_unit(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool2(g: game.Game, a: archive.Archive) {
+	let p = g.owner
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_owner(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = common_components.new_owner()
+		e = archive.entity(a, e)
+		v = through.through_owner(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn io_pool(g: game.Game, a: archive.Archive) {
+	let p = g.transform
+	let n = archive.count(a, len(p.owner), 8)
+	if a.writing {
+		for i in 0..len(p.owner) {
+			var e = p.owner[i]
+			e = archive.entity(a, e)
+			p.data[i] = through.through_transform(a, p.data[i])
+		}
+		return
+	}
+	pools.empty(p)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		var v = common_components.new_transform()
+		e = archive.entity(a, e)
+		v = through.through_transform(a, v)
+		// The allocator is restored before built-in pools. Never admit
+		// duplicate rows, stale generations or destroyed entities from disk.
+		// Without this check a corrupt file can construct an inconsistent
+		// sparse set and break subsequent ECS queries, even before checksum.
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(p, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		pools.place(p, e, v)
+		i += 1
+	}
+}
+
+fn uses_gameplay_data(g: game.Game) -> bool {
+	return len(g.speed_modifier.owner)!=0||len(g.send_gate.owner)!=0||len(g.damage_taken.owner)!=0||len(g.defeat_guard.owner)!=0||len(g.garrison_growth_mod.owner)!=0||len(g.upgrade_modifier.owner)!=0
+}
+
+fn serialize_state(g: game.Game, a: archive.Archive) -> bool {
+	if !g.core.grid {
+		return outside.system_registration_serialize_state(g, pairs.the(g.core.systems), a)
+	}
+	let gs = game_core.state(g)
+	if !a.writing&&a.format_version<5 {
+		// A legacy save has no program state. Never silently add flight to existing shots.
+		for t in pairs.the(g.core.rules).types {
+			for wd in t.weapons {
+				if wd.flight.enabled {
+					archive.fail(a)
+					return false
+				}
+			}
+		}
+		for payload in pairs.the(g.core.rules).payloads {
+			for e in payload {
+				if e.delivery.flight.enabled {
+					archive.fail(a)
+					return false
+				}
+			}
+		}
+	}
+	if a.writing {
+		if g.core.script!=none {
+			outside.script_engine_flush(g, pairs.the(g.core.script))
+		}
+		// include writes made after scripts.flush
+		avoidance.collect_avoidance(g)
+		// pipelined ORCA batch in flight: into Mobile::plan (save version 17)
+		// every component type the world has must be in kPools (+1: the GameState resource is not a pool)
+		pool_list_touch4(g)
+		// creates the listed pools that don't exist yet
+		// kCorePools counts the seat pool even on maps with no players
+		pool_list_touch3(g)
+		pool_list_touch(g)
+		pool_list_touch2(g)
+		touch(g)
+	}
+	let host_pools = g.core.systems!=none&&a.writing ? outside.system_registration_touch_save_pools(g, pairs.the(g.core.systems)) : 0
+	// saved by the host below
+	// A disk load into an existing world must discard future input memory.
+	// The enclosing transactional load restores the old world on failure.
+	if !a.writing {
+		pools.empty(g.computer_player_state)
+	}
+	let expect = a.format_version<7 ? POOLS_BEFORE7 : (a.format_version<8 ? POOLS_BEFORE8 : (a.format_version<18 ? POOLS_BEFORE18 : (a.format_version<20 ? POOLS_BEFORE20 : (a.format_version<21 ? POOLS_BEFORE21 : COUNT____))))
+	var pools_: long = expect
+	// The high bit versions the module hash independently of the outer save and
+	// native ECS formats. Original files omit the weapon cooldown hash stream.
+	let cadence_hash: long = 1<<31
+	if a.writing {
+		for type_ in pairs.the(g.core.rules).types {
+			for weapon in type_.weapons {
+				if weapon.precise_cooldown||game_data.has_attack_timing(weapon) {
+					pools_ |= cadence_hash
+				}
+			}
+		}
+	}
+	pools_ = archive.half(a, pools_)
+	a.module_hash_version = (pools_&cadence_hash)!=0 ? HASH_CADENCE : long(0)
+	if a.format_version>=20 {
+		a.module_hash_version |= HASH_REGIONS_AND_ZONES
+	}
+	if a.format_version>=21 {
+		a.module_hash_version |= HASH_WAVES
+	}
+	pools_ &= cadence_hash^4294967295
+	// Native C++ extra pools are allowed only when registered for deterministic persistence.
+	// Simulation-owned pools (player seats) are saved by the Simulation itself.
+	// Setup definitions survive the allocator swap but their entity handles may now be stale.
+	let authored: [game_state.MapRegion] = []
+	let authored_waves: [game_state.WaveDef] = []
+	if !a.writing {
+		let waves = g.map_wave
+		if len(waves.owner)!=len(gs.waves) {
+			return false
+		}
+		pairs.resize_with(authored_waves, len(waves.owner), () => game_state.new_wave_def())
+		for i in 0..len(waves.owner) {
+			let row = waves.data[i]
+			if row.slot>=len(gs.waves)||waves.owner[i]!=gs.waves[row.slot] {
+				return false
+			}
+			authored_waves[row.slot] = game_state.clone_wave_def(row.definition)
+		}
+		let pool = g.map_region
+		if len(pool.owner)!=len(gs.regions)||len(pool.owner)>256 {
+			return false
+		}
+		pairs.resize_with(authored, len(pool.owner), () => game_state.new_map_region())
+		for i in 0..len(pool.owner) {
+			let r = pool.data[i]
+			if r.slot>=len(authored)||pool.owner[i]!=gs.regions[r.slot] {
+				return false
+			}
+			authored[r.slot] = game_state.clone_map_region(r)
+		}
+	}
+	if !a.writing&&pools_!=expect {
+		archive.fail(a)
+		return false
+	}
+	run(g, a, expect)
+	// Opt-in versioned module extension, following the built-in pool stream.
+	// Projects without groups retain the byte-identical legacy Buff encoding.
+	if len(pairs.the(g.core.rules).modifier_groups)>0 {
+		var magic: long = 0x47525031
+		var version: long = 1
+		magic = archive.half(a, magic)
+		version = archive.half(a, version)
+		if magic!=0x47525031||version!=1 {
+			archive.fail(a)
+			return false
+		}
+		var count_: long = len(pairs.the(g.core.rules).modifier_groups)
+		count_ = archive.half(a, count_)
+		if count_!=len(pairs.the(g.core.rules).modifier_groups) {
+			archive.fail(a)
+			return false
+		}
+		for expected in pairs.the(g.core.rules).modifier_groups {
+			var name = a.writing ? expected : ""
+			name = archive.text(a, name)
+			if name!=expected {
+				archive.fail(a)
+				return false
+			}
+		}
+		let buffs = g.buffs
+		var i = 0
+		while i<len(buffs.owner)&&a.ok {
+			let row = buffs.data[i]
+			for buff in row.list {
+				buff.stacking_group = archive.small(a, buff.stacking_group, 2)
+				if buff.stacking_group>count_ {
+					archive.fail(a)
+					return false
+				}
+			}
+			i += 1
+		}
+	}
+	// Opt-in attack timing extension; old rules retain their previous save layout.
+	var timed_weapons = false
+	for type_ in pairs.the(g.core.rules).types {
+		for weapon in type_.weapons {
+			timed_weapons = (game_data.has_attack_timing(weapon) ? 1 : 0)!=0||timed_weapons
+		}
+	}
+	if timed_weapons {
+		var magic: long = 0x41545031
+		var version: long = 1
+		// ATP1
+		magic = archive.half(a, magic)
+		version = archive.half(a, version)
+		if magic!=0x41545031||version!=1 {
+			archive.fail(a)
+			return false
+		}
+		let pool = g.combat
+		var i = 0
+		while i<len(pool.owner)&&a.ok {
+			for phase in pool.data[i].attack_timing {
+				phase.phase = attack_timing.weapon_attack_phase_of(archive.small(a, attack_timing.ordinal_weapon_attack_phase(phase.phase), 1))
+				phase.target_ = archive.entity(a, phase.target_)
+				phase.remaining = archive.number(a, phase.remaining)
+				if attack_timing.ordinal_weapon_attack_phase(phase.phase)>attack_timing.ordinal_weapon_attack_phase(attack_timing.WeaponAttackPhase.Recovery)||phase.remaining<num.zero()||phase.remaining>num.of(60)||phase.phase==attack_timing.WeaponAttackPhase.Idle&&(num.steps(phase.remaining)!=0||phase.target_.index!=4294967295)||phase.phase!=attack_timing.WeaponAttackPhase.Idle&&(num.steps(phase.remaining)==0||!(phase.target_.index!=4294967295)) {
+					archive.fail(a)
+					return false
+				}
+			}
+			i += 1
+		}
+	}
+	if !a.writing {
+		for i in 0..len(g.projectile.owner) {
+			if i>=len(g.projectile.owner) { break }
+			let p = pools.at(g.projectile, i)
+			let s = p.program
+			if !s.enabled {
+				continue
+			}
+			let f = projectile_programs.projectile_flight(g, p)
+			if f==none||!projectile_program.valid(s, p.speed, pairs.the(f))||s.cursor>len(pairs.the(f).modifiers)||len(s.remaining)!=len(pairs.the(f).modifiers)||p.speed<=num.zero()||p.speed>num.of(2000)||s.radius<num.zero()||s.radius>num.of(4)||s.damage_scale<num.zero()||s.damage_scale>num.of(64)||s.distance_left<num.zero()||s.distance_left>num.of(4096)||s.lifetime_left<num.zero()||s.lifetime_left>num.of(120)||s.age<num.zero()||s.age>num.of(120) {
+				archive.fail(a)
+				continue
+			}
+			if pairs.the(f).arc&&(p.total<num.zero()||p.travel<num.zero()||p.travel>num.of(128)||p.total>num.zero()&&(!s.ballistic||s.age>=p.total)||p.total==num.zero()&&p.travel!=num.zero()) {
+				archive.fail(a)
+				continue
+			}
+			for i2 in 0..len(s.remaining) {
+				if s.remaining[i2]>pairs.the(f).modifiers[i2].count_ {
+					archive.fail(a)
+				}
+			}
+		}
+	}
+	io_state(g, a, gs)
+	if !a.ok||!region_roster(g, a, gs, a.writing ? none : authored)||!zone_roster(g, a, pairs.the(g.core.triggers))||!wave_roster(g, a, gs, authored_waves) {
+		return false
+	}
+	if !a.writing {
+		// LivePatch Stage 46: a save written before types were appended to the rules (same types first, new ones
+		// after). Pad the per-type player arrays to the rules; a save of the same rules is unchanged.
+		let nt = len(pairs.the(g.core.rules).types)
+		for at_e in sides.all(g, g.player_economy) {
+			let e = sides.of(g, g.player_economy, at_e)
+			if len(e.type_count)>0&&len(e.type_count)<nt {
+				pairs.resize(e.type_count, nt, 0)
+			}
+			if len(e.type_count_all)>0&&len(e.type_count_all)<nt {
+				pairs.resize(e.type_count_all, nt, 0)
+			}
+			if len(e.type_disabled)>0&&len(e.type_disabled)<nt {
+				pairs.resize(e.type_disabled, nt, 0)
+			}
+			if len(e.mods)>0&&len(e.mods)<nt {
+				let neutral = stats.new_type_mods()
+				for st in 0..game_data.ordinal_stat(game_data.Stat.Count) {
+					neutral.add[st] = num.zero()
+					neutral.mul[st] = num.of(1)
+				}
+				pairs.resize_with(e.mods, nt, () => neutral)
+			}
+		}
+	}
+	// v12 was selected only for edited spherical terrain. From v13, other
+	// capabilities can require the same outer version, so tag this payload.
+	// Read canonical corners before native consumers or path rebuilding.
+	let planet = game_state.planet_surface_state2(g)
+	var has_planet_terrain = planet.revision!=0
+	if a.format_version>=13 {
+		has_planet_terrain = archive.flag(a, has_planet_terrain)
+	} else {
+		has_planet_terrain = a.format_version==12||a.legacy_planet_v11
+	}
+	if has_planet_terrain {
+		if planet.authored_surface==none||!gs.grid.hf {
+			archive.fail(a)
+			return false
+		}
+		var revision = planet.revision
+		var recipe = planet_surface_state.planet_surface_recipe_hash(pairs.the(planet.authored_surface))
+		revision = archive.unsigned(a, revision)
+		recipe = archive.unsigned(a, recipe)
+		if !a.ok||revision==0||recipe!=planet_surface_state.planet_surface_recipe_hash(pairs.the(planet.authored_surface)) {
+			archive.fail(a)
+			return false
+		}
+		if a.writing {
+			if planet.surface==none||!planet_surface_state.valid_planet_surface_corners(pairs.the(planet.authored_surface), pairs.the(planet.surface).corners) {
+				archive.fail(a)
+				return false
+			}
+			var corners = pairs.the(planet.surface).corners[..]
+			through.through_list_short(a, corners)
+		} else {
+			let expected = len(pairs.the(planet.authored_surface).corners)
+			let count_ = archive.count(a, 0, 2)
+			if !a.ok||count_!=expected||gs.grid.w!=pairs.the(planet.authored_surface).w||gs.grid.h!=pairs.the(planet.authored_surface).h {
+				archive.fail(a)
+				return false
+			}
+			let next = surface.clone_surface(pairs.the(planet.authored_surface))
+			let it = pairs.the(next)
+			for at_corner in 0..len(it.corners) {
+				it.corners[at_corner] = archive.signed(a, it.corners[at_corner], 2)
+			}
+			if !a.ok||!planet_surface_state.valid_planet_surface_corners(pairs.the(planet.authored_surface), pairs.the(next).corners) {
+				archive.fail(a)
+				return false
+			}
+			planet_surface_state.bind_planet_surface(g, gs, next, revision)
+			map_grid.invalidate_sphere_terrain(gs.grid)
+		}
+	} else if !a.writing&&planet.authored_surface!=none {
+		// Loading an older unedited save into an already edited match.
+		let changed = planet.revision!=0
+		planet_surface_state.bind_planet_surface(g, gs, planet.authored_surface, 0)
+		if changed {
+			map_grid.invalidate_sphere_terrain(gs.grid)
+		}
+	}
+	routes.io_routes(g, a, gs)
+	// Routes.cpp: only when the map / rules use routes, groups or a screen
+	if !outside.native_serialize(g, g.core.native, a) {
+		return false
+	}
+	// Lua state of games with their own scripts (the standard library keeps its state in GameState)
+	outside.archive_part(g, a, outside.SCRIPTS)
+	if grid_fields.grid_fields_data(g)!=none {
+		grid_fields.io_grid_fields(g, a)
+	}
+	// grid fields (games with rules / map fields only)
+	if raid_queries.raid_active(g) {
+		raid.io_raid(g, a)
+	}
+	// extraction raids (games with rules "raid" only)
+	if direct_control.direct_control_rules(g)!=none {
+		direct_control.io_direct_control(g, a)
+	}
+	// directly controlled heroes (games with rules "topDown" only)
+	if progression.progression_config(g)!=none {
+		progression.io_progression(g, a)
+	}
+	// in-match progression (games with rules "progression" only)
+	if encounters.encounter_config(g)!=none {
+		encounters.io_encounters(g, a)
+	}
+	// boss encounters (games with rules "encounters" only)
+	if environment.environment_def(g)!=none {
+		environment.io_environment(g, a)
+	}
+	// map environment (games with one only)
+	if driving.driving_data(g)!=none {
+		driving.io_driving(g, a)
+	}
+	// vehicles (games with rules "driving" only)
+	commerce.io_commerce(g, a)
+	// premises and accounts (games with rules "commerce" only)
+	career.io_careers(g, a)
+	// career ladders (games with rules "careers" only)
+	prompts.io_prompts(g, a)
+	// open prompts (games with rules "prompts" only)
+	field_ops.io_field_ops(g, a)
+	// countdowns, stockpiles, wind (games with field operations only)
+	if !modes.io_modes_state(g, a) {
+		return false
+	}
+	// match modes (games with modes only, Modes.cpp)
+	arsenal.io_arsenal(g, a)
+	// weapons, ammo, crates (games with rules "arsenal" only)
+	if traffic.traffic_data(g)!=none {
+		traffic.io_traffic(g, a)
+	}
+	// city traffic (games with rules "traffic" only)
+	// the frozen match outcome (save version 9). Without it a state loaded into a simulation that had already reached
+	// its end kept that result: result() answered early and the computer players stopped (restore desync).
+	let o = g.match_outcome
+	if o!=none {
+		if a.format_version>=9 {
+			var r = pairs.the(o).result
+			r = archive.signed(a, r, 4)
+			pairs.the(o).tick = archive.half(a, pairs.the(o).tick)
+			through.through_list_unsigned_char(a, pairs.the(o).blob)
+			pairs.the(o).result = r
+			if !a.writing&&(r<-1||r>255||(r!=0 ? 1 : 0)!=(len(pairs.the(o).blob)>0 ? 1 : 0)) {
+				archive.fail(a)
+			}
+		} else if !a.writing {
+			game_core.become_match_outcome(pairs.the(o), game_core.match_outcome_with([]))
+		}
+		// older saves: latched again by the next tick's "outcome" system
+	}
+	if !a.writing {
+		map_grid.invalidate_pathing(gs.grid)
+		// derived caches (clearance, HPA*) rebuild from the loaded cells
+		map_grid.clear_soft(gs.grid)
+		pairs.clear(gs.mech.group_speed)
+		// flow fields are a cache (pure functions of the grid): re-acquire the ones moving units follow, in ECS order,
+		// so they keep following them instead of dropping to A* (sysFlowFields drops units whose field is gone)
+		for i in 0..len(g.mobile.owner) {
+			if i>=len(g.mobile.owner) { break }
+			let e = g.mobile.owner[i]
+			let m = pools.at(g.mobile, i)
+			let u = pools.row_at(g.unit, e.index)
+			if u<0 { continue }
+			if !m.flow {
+				continue
+			}
+			let t = pairs.the(g.core.rules).types[g.unit.data[u].type_]
+			if flow_field.flow_acquire(gs.grid, m.goal, m.flow_radius, t.path_layer, map_grid.clearance_for(t.radius), g.tick)<0 {
+				m.flow = false
+			}
+		}
+		pairs.clear(game_core.core_scratch(g).slot_claims)
+	}
+	if g.core.systems!=none&&a.ok {
+		return outside.system_registration_serialize_state(g, pairs.the(g.core.systems), a)
+	}
+	// shared match: the host's state follows the grid's
+	return a.ok
+}
+
+fn io9(a: archive.Archive, r: game_state.FogMemoryRecord) {
+	r.entity = archive.entity(a, r.entity)
+	r.type_ = archive.small(a, r.type_, 2)
+	r.owner = archive.small(a, r.owner, 1)
+	r.flags = archive.small(a, r.flags, 1)
+	r.cell = archive.signed(a, r.cell, 4)
+	r.pos = archive.point(a, r.pos)
+	r.facing = archive.point(a, r.facing)
+	r.hp = archive.number(a, r.hp)
+	r.build = archive.number(a, r.build)
+	r.tick = archive.half(a, r.tick)
+}
+
+fn io3(a: archive.Archive, x: map_grid.SpatialHash) {
+	x.cell = archive.signed(a, x.cell, 4)
+	x.w = archive.signed(a, x.w, 4)
+	x.h = archive.signed(a, x.h, 4)
+	through.through_list_list_entity(a, x.buckets)
+	through.through_list_int(a, x.used)
+}
+
+fn io2(a: archive.Archive, x: map_grid.RoadGraph) {
+	through.through_list_entity(a, x.nodes)
+	through.through_list_list_unsigned_short(a, x.adj)
+}
+
+fn io27(a: archive.Archive, x: components.ScriptStats) {
+	through.through_list_entry_2(a, x.list)
+}
+
+fn io91(a: archive.Archive, x: components.Entry) {
+	x.stat = archive.small(a, x.stat, 1)
+	x.base = archive.number(a, x.base)
+}
+
+fn io4(a: archive.Archive, x: game_data.VictoryRules) {
+	x.mode = game_data.victory_mode_of(archive.small(a, game_data.ordinal_victory_mode(x.mode), 1))
+	x.tickets = archive.number(a, x.tickets)
+	x.ticket_drain = archive.number(a, x.ticket_drain)
+	x.survive_seconds = archive.number(a, x.survive_seconds)
+	x.key_loses = archive.flag(a, x.key_loses)
+	x.share = archive.number(a, x.share)
+}
+
+fn io6(a: archive.Archive, x: game_state.PlayerAbilityState) {
+	x.ready_at = archive.half(a, x.ready_at)
+	x.charges = archive.signed(a, x.charges, 4)
+	x.rearm = archive.number(a, x.rearm)
+	x.owned = archive.flag(a, x.owned)
+	x.level = archive.small(a, x.level, 1)
+	x.stolen_until = archive.half(a, x.stolen_until)
+	x.pending_at = archive.half(a, x.pending_at)
+	x.pending_point = archive.point(a, x.pending_point)
+	x.pending_target = archive.entity(a, x.pending_target)
+	x.next_auto = archive.half(a, x.next_auto)
+	if a.format_version>=8 {
+		x.slot = archive.signed(a, x.slot, 1)
+	}
+	// loadout slot
+}
+
+fn io5(a: archive.Archive, x: game_state.RoomZone) {
+	x.type_ = archive.small(a, x.type_, 2)
+	x.owner = archive.small(a, x.owner, 1)
+	through.through_list_int(a, x.cells)
+	x.center = archive.point(a, x.center)
+}
+
+fn io16(a: archive.Archive, x: game_state.MapWave) {
+	x.slot = archive.half(a, x.slot)
+	through.through_wave_def(a, x.definition)
+}
+
+fn io10(a: archive.Archive, x: game_state.WaveDef) {
+	x.tick = archive.half(a, x.tick)
+	x.player = archive.small(a, x.player, 1)
+	through.through_list_pair_unsigned_short_int(a, x.spawn_)
+	x.at = archive.point(a, x.at)
+	x.spread = archive.number(a, x.spread)
+	x.every = archive.half(a, x.every)
+	x.growth = archive.number(a, x.growth)
+	x.repeats = archive.signed(a, x.repeats, 4)
+	x.done = archive.signed(a, x.done, 4)
+	through.through_list_v3(a, x.route)
+}
+
+fn io18(a: archive.Archive, x: game_state.MapRegion) {
+	x.slot = archive.small(a, x.slot, 2)
+	x.owner = archive.small(a, x.owner, 1)
+	x.name = archive.text(a, x.name)
+	through.through_list_unsigned_short(a, x.adjacent)
+	x.center = archive.point(a, x.center)
+}
+
+fn io17(a: archive.Archive, x: map_zone.MapZone) {
+	let b = x.bounds
+	x.slot = archive.half(a, x.slot)
+	x.name = archive.text(a, x.name)
+	b.x = archive.number(a, b.x)
+	b.z = archive.number(a, b.z)
+	b.w = archive.number(a, b.w)
+	b.h = archive.number(a, b.h)
+}
+
+fn io(a: archive.Archive, x: game_state.PlayerEconomy) {
+	through.through_list_num(a, x.stock)
+	through.through_list_num(a, x.cap)
+	through.through_list_num(a, x.income)
+	through.through_list_num(a, x.cap_provided)
+	through.through_list_num(a, x.cap_used)
+	x.disabled_tags = archive.unsigned(a, x.disabled_tags)
+	x.production_mult = archive.number(a, x.production_mult)
+	x.supply_used = archive.number(a, x.supply_used)
+	x.supply_cap = archive.number(a, x.supply_cap)
+	through.through_list_int(a, x.type_count)
+	through.through_list_int(a, x.type_count_all)
+	through.through_list_unsigned_char(a, x.researched)
+	through.through_list_unsigned_char(a, x.researching)
+	through.through_list_type_mods(a, x.mods)
+	x.gather_mult = archive.number(a, x.gather_mult)
+	x.regions = archive.signed(a, x.regions, 4)
+	x.faction = archive.text(a, x.faction)
+	through.through_list_unsigned_char(a, x.type_disabled)
+	through.through_list_status_inst(a, x.statuses)
+	x.status_flags = archive.half(a, x.status_flags)
+	x.heroes_made = archive.signed(a, x.heroes_made, 4)
+	through.through_list_dead_hero(a, x.dead_heroes)
+	// originals heroes (save version 4: were hashed but not saved)
+}
+
+fn io8(a: archive.Archive, x: game_state.Entry) {
+	x.type_ = archive.small(a, x.type_, 2)
+	x.owner = archive.small(a, x.owner, 1)
+	x.at = archive.half(a, x.at)
+}
+
+fn io94(a: archive.Archive, x: game_state.DeadHero) {
+	x.type_ = archive.small(a, x.type_, 2)
+	x.level = archive.signed(a, x.level, 4)
+	x.xp = archive.number(a, x.xp)
+	for at_k in 0..len(x.skill) {
+		x.skill[at_k] = archive.small(a, x.skill[at_k], 1)
+	}
+}
+
+// state
+fn io92(a: archive.Archive, x: stats.TypeMods) {
+	through.through_list_num_fixed(a, x.add)
+	through.through_list_num_fixed(a, x.mul)
+}
+
+fn io37(a: archive.Archive, x: [mech.GrowState]) {
+	x[0].timer = archive.number(a, x[0].timer)
+}
+
+fn io38(a: archive.Archive, x: mech.Turret) {
+	through.through_list_v3_fixed(a, x.dir)
+	x.init = archive.flag(a, x.init)
+}
+
+fn io36(a: archive.Archive, x: [mech.Morale]) {
+	x[0].value_ = archive.number(a, x[0].value_)
+	x[0].fatigue = archive.number(a, x[0].fatigue)
+	x[0].run = archive.number(a, x[0].run)
+	x[0].last_pos = archive.point(a, x[0].last_pos)
+	x[0].charge_tick = archive.half(a, x[0].charge_tick)
+	x[0].last_charge = archive.half(a, x[0].last_charge)
+	x[0].last_fire = archive.half(a, x[0].last_fire)
+	x[0].state = archive.small(a, x[0].state, 1)
+	x[0].init = archive.flag(a, x[0].init)
+	x[0].out_of_supply = archive.flag(a, x[0].out_of_supply)
+}
+
+fn io31(a: archive.Archive, x: mech.Crafter) {
+	through.through_list_num(a, x.in_)
+	through.through_list_num(a, x.out)
+	x.timer = archive.number(a, x.timer)
+	x.out_timer = archive.number(a, x.out_timer)
+}
+
+fn io29(a: archive.Archive, x: [mech.Altitude]) {
+	x[0].target_ = archive.number(a, x[0].target_)
+	x[0].y = archive.number(a, x[0].y)
+}
+
+fn io30(a: archive.Archive, x: [mech.TurnBudget]) {
+	x[0].move = archive.number(a, x[0].move)
+	x[0].shots = archive.signed(a, x[0].shots, 4)
+	x[0].last_pos = archive.point(a, x[0].last_pos)
+	x[0].turn = archive.half(a, x[0].turn)
+}
+
+fn io32(a: archive.Archive, x: [mech.Belt]) {
+	x[0].dir = archive.small(a, x[0].dir, 1)
+}
+
+fn io39(a: archive.Archive, x: [mech.Suppression]) {
+	x[0].value_ = archive.number(a, x[0].value_)
+}
+
+fn io15(a: archive.Archive, x: mech.RoundUnit) {
+	x.owner = archive.small(a, x.owner, 1)
+	x.type_ = archive.small(a, x.type_, 2)
+	x.pos = archive.point(a, x.pos)
+}
+
+fn io14(a: archive.Archive, x: mech.Bounty) {
+	x.pos = archive.point(a, x.pos)
+	x.target_ = archive.entity(a, x.target_)
+	x.player = archive.small(a, x.player, 1)
+	x.res = archive.signed(a, x.res, 2)
+	x.reward = archive.number(a, x.reward)
+}
+
+fn io13(a: archive.Archive, x: mech.Dialog) {
+	x.speaker = archive.text(a, x.speaker)
+	x.portrait = archive.text(a, x.portrait)
+	x.voice = archive.text(a, x.voice)
+	x.text = archive.text(a, x.text)
+	x.duration = archive.number(a, x.duration)
+}
+
+fn io12(a: archive.Archive, x: mech.Objective) {
+	x.id = archive.text(a, x.id)
+	x.text = archive.text(a, x.text)
+	x.state = archive.small(a, x.state, 1)
+	x.player = archive.small(a, x.player, 1)
+	x.primary = archive.flag(a, x.primary)
+}
+
+fn io11(a: archive.Archive, x: mech.GroundItem) {
+	x.pos = archive.point(a, x.pos)
+	x.item = archive.small(a, x.item, 2)
+	x.charges = archive.signed(a, x.charges, 4)
+}
+
+fn io40(a: archive.Archive, x: mech.ItemBag) {
+	through.through_list_short(a, x.items)
+	through.through_list_short(a, x.charges)
+}
+
+fn io41(a: archive.Archive, x: [mech.Trader]) {
+	x[0].home = archive.entity(a, x[0].home)
+	x[0].dest = archive.entity(a, x[0].dest)
+	x[0].loaded = archive.flag(a, x[0].loaded)
+}
+
+fn io42(a: archive.Archive, x: [mech.Merging]) {
+	x[0].partner = archive.entity(a, x[0].partner)
+}
+
+fn io43(a: archive.Archive, x: mech.Ammo) {
+	through.through_list_int_fixed(a, x.left)
+	x.init = archive.flag(a, x.init)
+}
+
+fn io44(a: archive.Archive, x: mech.BridgeLaid) {
+	x.laid = archive.flag(a, x.laid)
+	through.through_list_int(a, x.cells)
+}
+
+fn io45(a: archive.Archive, x: [mech.Formation]) {
+	x[0].group = archive.half(a, x[0].group)
+	x[0].shape = archive.small(a, x[0].shape, 1)
+	x[0].offset = archive.point(a, x[0].offset)
+}
+
+fn io33(a: archive.Archive, x: [components.TeleportBack]) {
+	x[0].home = archive.point(a, x[0].home)
+	x[0].at = archive.half(a, x[0].at)
+	x[0].caster = archive.entity(a, x[0].caster)
+}
+
+fn io34(a: archive.Archive, x: [components.TrapState]) {
+	x[0].charges = archive.signed(a, x[0].charges, 4)
+	x[0].ready_at = archive.half(a, x[0].ready_at)
+}
+
+fn io35(a: archive.Archive, x: [components.Weathering]) {
+	x[0].bare = archive.number(a, x[0].bare)
+}
+
+fn io46(a: archive.Archive, x: [components.Eater]) {
+	x[0].kills = archive.signed(a, x[0].kills, 4)
+}
+
+fn io47(a: archive.Archive, x: [components.Shield]) {
+	x[0].value_ = archive.number(a, x[0].value_)
+	x[0].last_hit = archive.half(a, x[0].last_hit)
+}
+
+fn io48(a: archive.Archive, x: mech.RallyPath) {
+	through.through_list_v3(a, x.points)
+}
+
+fn io49(a: archive.Archive, x: [mech.Veteran]) {
+	x[0].level = archive.signed(a, x[0].level, 4)
+	x[0].xp = archive.number(a, x[0].xp)
+	x[0].last_hit = archive.entity(a, x[0].last_hit)
+}
+
+fn io50(a: archive.Archive, x: [mech.Boarded]) {
+	x[0].carrier = archive.entity(a, x[0].carrier)
+	x[0].fires = archive.flag(a, x[0].fires)
+}
+
+fn io51(a: archive.Archive, x: mech.Transport) {
+	through.through_list_entity(a, x.cargo)
+	x.used = archive.signed(a, x.used, 4)
+	x.unload_at = archive.point(a, x.unload_at)
+	x.unloading = archive.flag(a, x.unloading)
+	x.unload_at_point = archive.flag(a, x.unload_at_point)
+	x.next_unload = archive.half(a, x.next_unload)
+}
+
+fn io52(a: archive.Archive, x: [mech.Retreating]) {
+	x[0].to = archive.entity(a, x[0].to)
+	x[0].point = archive.point(a, x[0].point)
+}
+
+// agent-mech
+fn io53(a: archive.Archive, x: [mech.Stance]) {
+	x[0].mode = archive.small(a, x[0].mode, 1)
+	x[0].home = archive.point(a, x[0].home)
+	x[0].home_set = archive.flag(a, x[0].home_set)
+}
+
+fn io54(a: archive.Archive, x: [components.LaneWalker]) {
+	x[0].lane = archive.signed(a, x[0].lane, 4)
+	x[0].pos = archive.small(a, x[0].pos, 2)
+	x[0].reverse_ = archive.flag(a, x[0].reverse_)
+}
+
+fn io7(a: archive.Archive, x: components.Lane) {
+	x.a = archive.entity(a, x.a)
+	x.b = archive.entity(a, x.b)
+	x.offset = archive.signed(a, x.offset, 4)
+	through.through_list_v3(a, x.points)
+}
+
+fn io55(a: archive.Archive, x: [components.Carrier]) {
+	x[0].from = archive.entity(a, x[0].from)
+	x[0].to = archive.entity(a, x[0].to)
+	x[0].res = archive.signed(a, x[0].res, 2)
+	x[0].amount = archive.number(a, x[0].amount)
+	x[0].loaded = archive.number(a, x[0].loaded)
+}
+
+fn io56(a: archive.Archive, x: [components.Workshop]) {
+	x[0].progress = archive.number(a, x[0].progress)
+	x[0].running = archive.flag(a, x[0].running)
+}
+
+fn io57(a: archive.Archive, x: components.Inventory) {
+	through.through_list_num(a, x.have)
+	through.through_list_num(a, x.incoming)
+	through.through_list_num(a, x.reserved)
+}
+
+fn io58(a: archive.Archive, x: [components.Advancer]) {
+	x[0].unused = archive.small(a, x[0].unused, 1)
+}
+
+fn io59(a: archive.Archive, x: [components.ClaimState]) {
+	x[0].acc = archive.number(a, x[0].acc)
+}
+
+fn io60(a: archive.Archive, x: [components.AutoTrainState]) {
+	x[0].timer = archive.number(a, x[0].timer)
+}
+
+fn io61(a: archive.Archive, x: [components.PortalState]) {
+	x[0].timer = archive.number(a, x[0].timer)
+}
+
+fn io62(a: archive.Archive, x: [components.Possessed]) {
+	x[0].dir = archive.point(a, x[0].dir)
+	x[0].target_ = archive.entity(a, x[0].target_)
+	x[0].fire = archive.flag(a, x[0].fire)
+	x[0].last_tick = archive.half(a, x[0].last_tick)
+}
+
+fn io63(a: archive.Archive, x: [components.Needs]) {
+	x[0].hunger = archive.number(a, x[0].hunger)
+	x[0].sleep = archive.number(a, x[0].sleep)
+	x[0].happiness = archive.number(a, x[0].happiness)
+	x[0].pay_timer = archive.number(a, x[0].pay_timer)
+	x[0].unhappy_time = archive.number(a, x[0].unhappy_time)
+	x[0].leaving = archive.flag(a, x[0].leaving)
+}
+
+fn io64(a: archive.Archive, x: [components.Summon]) {
+	x[0].expire = archive.half(a, x[0].expire)
+	x[0].summoner_type = archive.small(a, x[0].summoner_type, 2)
+	x[0].summoner = archive.entity(a, x[0].summoner)
+}
+
+fn io65(a: archive.Archive, x: [components.Guard]) {
+	x[0].home = archive.point(a, x[0].home)
+	x[0].leash = archive.number(a, x[0].leash)
+	x[0].returning = archive.flag(a, x[0].returning)
+	x[0].next_wander = archive.half(a, x[0].next_wander)
+}
+
+fn io66(a: archive.Archive, x: [components.Capture]) {
+	x[0].progress = archive.number(a, x[0].progress)
+	x[0].team = archive.small(a, x[0].team, 1)
+}
+
+fn io67(a: archive.Archive, x: [components.GroupTag]) {
+	x[0].id = archive.half(a, x[0].id)
+	x[0].from = archive.entity(a, x[0].from)
+	x[0].to = archive.entity(a, x[0].to)
+}
+
+fn io68(a: archive.Archive, x: [components.Channel]) {
+	x[0].payload = archive.signed(a, x[0].payload, 2)
+	x[0].target_ = archive.entity(a, x[0].target_)
+	x[0].point = archive.point(a, x[0].point)
+	x[0].start_pos = archive.point(a, x[0].start_pos)
+	x[0].next_at = archive.half(a, x[0].next_at)
+	x[0].end_at = archive.half(a, x[0].end_at)
+	x[0].ability = archive.signed(a, x[0].ability, 4)
+	x[0].interval = archive.number(a, x[0].interval)
+}
+
+fn io26(a: archive.Archive, x: [components.Pulled]) {
+	x[0].target_ = archive.entity(a, x[0].target_)
+	x[0].start = archive.point(a, x[0].start)
+	x[0].dist = archive.number(a, x[0].dist)
+	x[0].way = archive.number(a, x[0].way)
+	x[0].vel = archive.number(a, x[0].vel)
+	x[0].accel = archive.number(a, x[0].accel)
+	x[0].min_vel = archive.number(a, x[0].min_vel)
+	x[0].max_vel = archive.number(a, x[0].max_vel)
+	x[0].done = archive.flag(a, x[0].done)
+}
+
+fn io25(a: archive.Archive, x: [components.Transfer]) {
+	x[0].from = archive.entity(a, x[0].from)
+	x[0].to = archive.entity(a, x[0].to)
+	x[0].owner = archive.small(a, x[0].owner, 1)
+	x[0].to_grab = archive.number(a, x[0].to_grab)
+	x[0].collected = archive.number(a, x[0].collected)
+	x[0].acc = archive.number(a, x[0].acc)
+	x[0].grab_left = archive.number(a, x[0].grab_left)
+	x[0].grab_vel = archive.number(a, x[0].grab_vel)
+	x[0].wait_ = archive.number(a, x[0].wait_)
+	x[0].fill_left = archive.number(a, x[0].fill_left)
+	x[0].fill_vel = archive.number(a, x[0].fill_vel)
+}
+
+fn io69(a: archive.Archive, x: components.Area) {
+	x.caster = archive.entity(a, x.caster)
+	x.source_type = archive.small(a, x.source_type, 2)
+	x.eff_list = archive.signed(a, x.eff_list, 2)
+	x.eff_index = archive.signed(a, x.eff_index, 2)
+	x.fire_at = archive.half(a, x.fire_at)
+	x.next_at = archive.half(a, x.next_at)
+	x.end_at = archive.half(a, x.end_at)
+	x.radius = archive.number(a, x.radius)
+	x.triggers = archive.signed(a, x.triggers, 4)
+	through.through_list_u64(a, x.touched)
+	x.dir = archive.point(a, x.dir)
+	x.dest = archive.point(a, x.dest)
+	x.lane = archive.signed(a, x.lane, 4)
+	x.lane_pos = archive.small(a, x.lane_pos, 2)
+	x.lane_reverse = archive.flag(a, x.lane_reverse)
+	x.follow = archive.entity(a, x.follow)
+	x.scale = archive.number(a, x.scale)
+	if a.format_version>=7 {
+		x.goal = archive.entity(a, x.goal)
+		x.arrived = archive.flag(a, x.arrived)
+		x.deaths = archive.signed(a, x.deaths, 4)
+	}
+	// skill objects
+	if a.format_version>=8 {
+		x.spent = archive.signed(a, x.spent, 4)
+	}
+}
+
+fn io70(a: archive.Archive, x: components.Statuses) {
+	through.through_list_status_inst(a, x.list)
+	x.flags = archive.half(a, x.flags)
+}
+
+fn io93(a: archive.Archive, x: components.StatusInst) {
+	x.def = archive.small(a, x.def, 2)
+	x.owner = archive.small(a, x.owner, 1)
+	x.source = archive.entity(a, x.source)
+	x.source_type = archive.small(a, x.source_type, 2)
+	x.until = archive.half(a, x.until)
+	x.next_tick = archive.half(a, x.next_tick)
+	x.stacks = archive.small(a, x.stacks, 2)
+	x.shield = archive.number(a, x.shield)
+	x.acc = archive.number(a, x.acc)
+	x.link_ = archive.entity(a, x.link_)
+	x.revert_type = archive.small(a, x.revert_type, 2)
+	x.revert_owner = archive.small(a, x.revert_owner, 1)
+	x.reverts_owner = archive.flag(a, x.reverts_owner)
+	x.captured_by = archive.small(a, x.captured_by, 1)
+	if a.format_version>=8 {
+		x.spent = archive.signed(a, x.spent, 4)
+		x.group = archive.half(a, x.group)
+	}
+}
+
+fn io71(a: archive.Archive, x: components.AbilityState) {
+	through.through_list_uint32_t_fixed(a, x.ready_at)
+	through.through_list_uint8_t_fixed(a, x.charges)
+	through.through_list_uint32_t_fixed(a, x.charge_at)
+	x.init = archive.flag(a, x.init)
+	x.busy_until = archive.half(a, x.busy_until)
+}
+
+fn io72(a: archive.Archive, x: components.Buffs) {
+	through.through_list_buff(a, x.list)
+	x.stun_until = archive.half(a, x.stun_until)
+}
+
+fn io95(a: archive.Archive, x: components.Buff) {
+	x.stat = game_data.stat_of(archive.small(a, game_data.ordinal_stat(x.stat), 1))
+	x.add = archive.number(a, x.add)
+	x.mul = archive.number(a, x.mul)
+	x.until = archive.half(a, x.until)
+	x.source_type = archive.small(a, x.source_type, 2)
+}
+
+fn io73(a: archive.Archive, x: [components.Squad]) {
+	x[0].reinforce_timer = archive.number(a, x[0].reinforce_timer)
+	x[0].reinforcing = archive.flag(a, x[0].reinforcing)
+}
+
+fn io74(a: archive.Archive, x: [components.Transit]) {
+	x[0].from = archive.signed(a, x[0].from, 2)
+	x[0].to = archive.signed(a, x[0].to, 2)
+	x[0].depart = archive.half(a, x[0].depart)
+	x[0].arrive = archive.half(a, x[0].arrive)
+	x[0].from_world = archive.point(a, x[0].from_world)
+	x[0].to_world = archive.point(a, x[0].to_world)
+	x[0].arrival = archive.point(a, x[0].arrival)
+}
+
+fn io75(a: archive.Archive, x: components.Hero) {
+	x.level = archive.signed(a, x.level, 4)
+	x.xp = archive.number(a, x.xp)
+	x.points = archive.small(a, x.points, 1)
+	for at_k in 0..len(x.skill) {
+		x.skill[at_k] = archive.small(a, x.skill[at_k], 1)
+	}
+}
+
+fn io76(a: archive.Archive, x: components.Projectile) {
+	x.target_ = archive.entity(a, x.target_)
+	x.source = archive.entity(a, x.source)
+	x.aim = archive.point(a, x.aim)
+	x.speed = archive.number(a, x.speed)
+	x.damage = archive.number(a, x.damage)
+	x.splash = archive.number(a, x.splash)
+	x.damage_type = archive.small(a, x.damage_type, 2)
+	x.owner = archive.small(a, x.owner, 1)
+	x.layers = archive.small(a, x.layers, 1)
+	x.eff_list = archive.signed(a, x.eff_list, 2)
+	x.eff_index = archive.signed(a, x.eff_index, 2)
+	x.on_hit = archive.signed(a, x.on_hit, 2)
+	x.on_hit_chance = archive.number(a, x.on_hit_chance)
+	x.source_type = archive.small(a, x.source_type, 2)
+	x.start = archive.point(a, x.start)
+	x.travel = archive.number(a, x.travel)
+	x.total = archive.number(a, x.total)
+	x.scale = archive.number(a, x.scale)
+	if a.format_version>=5 {
+		x.weapon = archive.signed(a, x.weapon, 1)
+		through.through_state(a, x.program)
+	}
+}
+
+fn io77(a: archive.Archive, x: [components.Garrison]) {
+	x[0].count_ = archive.signed(a, x[0].count_, 4)
+	x[0].growth = archive.number(a, x[0].growth)
+	x[0].damage_acc = archive.number(a, x[0].damage_acc)
+	x[0].pending_out = archive.signed(a, x[0].pending_out, 4)
+	x[0].lost = archive.signed(a, x[0].lost, 4)
+	x[0].pending_group = archive.half(a, x[0].pending_group)
+	x[0].pending_target = archive.entity(a, x[0].pending_target)
+}
+
+fn io78(a: archive.Archive, x: [components.Footprint]) {
+	x[0].x = archive.signed(a, x[0].x, 4)
+	x[0].y = archive.signed(a, x[0].y, 4)
+	x[0].w = archive.signed(a, x[0].w, 4)
+	x[0].h = archive.signed(a, x[0].h, 4)
+}
+
+fn io79(a: archive.Archive, x: [components.Extractor]) {
+	x[0].node_type = archive.small(a, x[0].node_type, 2)
+	x[0].remaining = archive.number(a, x[0].remaining)
+}
+
+fn io80(a: archive.Archive, x: [components.ResourceStock]) {
+	x[0].res = archive.signed(a, x[0].res, 2)
+	x[0].amount = archive.number(a, x[0].amount)
+	x[0].infinite = archive.flag(a, x[0].infinite)
+}
+
+fn io81(a: archive.Archive, x: [components.Construction]) {
+	x[0].progress = archive.number(a, x[0].progress)
+	x[0].paid = archive.number(a, x[0].paid)
+	x[0].builder = archive.entity(a, x[0].builder)
+	x[0].self_build = archive.flag(a, x[0].self_build)
+}
+
+fn io82(a: archive.Archive, x: components.Production) {
+	through.through_list_prod_item(a, x.queue)
+	x.rally = archive.point(a, x.rally)
+	x.has_rally = archive.flag(a, x.has_rally)
+	x.rally_target = archive.entity(a, x.rally_target)
+	x.ready = archive.small(a, x.ready, 2)
+	x.charges = archive.signed(a, x.charges, 4)
+	x.charge_timer = archive.number(a, x.charge_timer)
+}
+
+fn io96(a: archive.Archive, x: components.ProdItem) {
+	x.item = archive.signed(a, x.item, 4)
+	x.progress = archive.number(a, x.progress)
+	x.paid = archive.number(a, x.paid)
+	x.upgrade = archive.flag(a, x.upgrade)
+}
+
+fn io83(a: archive.Archive, x: [components.Cargo]) {
+	x[0].res = archive.signed(a, x[0].res, 2)
+	x[0].amount = archive.number(a, x[0].amount)
+	x[0].last_node = archive.entity(a, x[0].last_node)
+	x[0].last_pos = archive.point(a, x[0].last_pos)
+	x[0].field = archive.flag(a, x[0].field)
+}
+
+fn io84(a: archive.Archive, x: components.Combat) {
+	through.through_list_num_fixed(a, x.cooldown)
+	x.target_ = archive.entity(a, x.target_)
+	x.acquire_timer = archive.small(a, x.acquire_timer, 1)
+	x.auto_target = archive.flag(a, x.auto_target)
+	x.charge_target = archive.entity(a, x.charge_target)
+	x.charge_start = archive.half(a, x.charge_start)
+	x.slot_target = archive.entity(a, x.slot_target)
+	x.slot = archive.signed(a, x.slot, 1)
+	x.slot_tick = archive.half(a, x.slot_tick)
+	x.slot_pos = archive.point(a, x.slot_pos)
+}
+
+fn io85(a: archive.Archive, x: components.Mobile) {
+	through.through_list_v3(a, x.path)
+	x.path_pos = archive.small(a, x.path_pos, 2)
+	x.goal = archive.point(a, x.goal)
+	x.moving = archive.flag(a, x.moving)
+	x.goal_radius = archive.number(a, x.goal_radius)
+	x.stuck = archive.number(a, x.stuck)
+	through.through_list_unsigned_short(a, x.road_path)
+	x.vel = archive.point(a, x.vel)
+	x.yield_home = archive.point(a, x.yield_home)
+	x.yield_until = archive.half(a, x.yield_until)
+	x.yielded = archive.flag(a, x.yielded)
+	x.flow = archive.flag(a, x.flow)
+	x.flow_radius = archive.small(a, x.flow_radius, 1)
+	x.flow_stuck = archive.small(a, x.flow_stuck, 1)
+	x.flow_goal_cell = archive.signed(a, x.flow_goal_cell, 4)
+	x.flow_area = archive.number(a, x.flow_area)
+	x.flow_near = archive.small(a, x.flow_near, 2)
+	x.flow_arrived = archive.signed(a, x.flow_arrived, 4)
+	if a.format_version>=14 {
+		x.path_wait = archive.half(a, x.path_wait)
+		x.path_wait_tick = archive.half(a, x.path_wait_tick)
+		x.path_wait_nodes = archive.signed(a, x.path_wait_nodes, 4)
+		x.path_wait_priority = archive.signed(a, x.path_wait_priority, 1)
+		x.path_wait_soft = archive.small(a, x.path_wait_soft, 1)
+		x.path_wait_clear = archive.small(a, x.path_wait_clear, 1)
+	}
+	// async paths
+	if a.format_version>=17 {
+		x.plan = archive.flat(a, x.plan)
+		x.plan_tick = archive.half(a, x.plan_tick)
+	}
+}
+
+fn io86(a: archive.Archive, x: components.Orders) {
+	through.through_list_order(a, x.queue)
+}
+
+fn io97(a: archive.Archive, x: components.Order) {
+	x.type_ = components.order_type_of(archive.small(a, components.ordinal_order_type(x.type_), 1))
+	x.target_ = archive.entity(a, x.target_)
+	x.point = archive.point(a, x.point)
+	x.point2 = archive.point(a, x.point2)
+	x.param = archive.signed(a, x.param, 4)
+	x.state = archive.small(a, x.state, 1)
+	x.timer = archive.number(a, x.timer)
+	x.flow = archive.flag(a, x.flow)
+	if a.format_version>=16 {
+		x.remembered = archive.flag(a, x.remembered)
+	} else if !a.writing {
+		// order on a fog-memory target
+		x.remembered = false
+	}
+}
+
+fn io87(a: archive.Archive, x: [components.Unit]) {
+	x[0].type_ = archive.small(a, x[0].type_, 2)
+	x[0].hp = archive.number(a, x[0].hp)
+	x[0].flags = archive.small(a, x[0].flags, 2)
+	x[0].last_attacker = archive.small(a, x[0].last_attacker, 1)
+	x[0].facing = archive.point(a, x[0].facing)
+	x[0].energy = archive.number(a, x[0].energy)
+	x[0].last_hit_by = archive.entity(a, x[0].last_hit_by)
+}
+
+fn io19(a: archive.Archive, x: [components.UpgradeModifier]) {
+	x[0].cost = archive.number(a, x[0].cost)
+	x[0].time = archive.number(a, x[0].time)
+	x[0].replace_type = archive.signed(a, x[0].replace_type, 4)
+	x[0].refuse = archive.small(a, x[0].refuse, 1)
+}
+
+fn io20(a: archive.Archive, x: [components.GarrisonGrowthMod]) {
+	x[0].rate = archive.number(a, x[0].rate)
+	x[0].cap = archive.signed(a, x[0].cap, 4)
+}
+
+fn io21(a: archive.Archive, x: components.DefeatGuard) {
+	x.on = archive.small(a, x.on, 1)
+}
+
+fn io22(a: archive.Archive, x: [components.DamageTaken]) {
+	x[0].mul = archive.number(a, x[0].mul)
+}
+
+fn io23(a: archive.Archive, x: [components.SendGate]) {
+	x[0].refuse_incoming = archive.small(a, x[0].refuse_incoming, 1)
+	x[0].refuse_outgoing = archive.small(a, x[0].refuse_outgoing, 1)
+}
+
+// gameplay data written by game code (ECS-only E4.2, save version 18)
+fn io24(a: archive.Archive, x: [components.SpeedModifier]) {
+	x[0].add = archive.number(a, x[0].add)
+	x[0].mul = archive.number(a, x[0].mul)
+}
+
+fn io88(a: archive.Archive, x: [common_components.Owner]) {
+	x[0].player = archive.small(a, x[0].player, 1)
+}
+
+fn io89(a: archive.Archive, x: [common_components.Transform]) {
+	x[0].pos = archive.point(a, x[0].pos)
+	x[0].prev_pos = archive.point(a, x[0].prev_pos)
+	x[0].yaw = archive.number(a, x[0].yaw)
+}

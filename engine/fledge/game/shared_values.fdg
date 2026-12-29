@@ -1,0 +1,188 @@
+// Values that many entities have in common, such as the settings of a kind of thing: each is kept once, an entity has its number (0 is none).
+// Two values are the same when their bytes in a save are. `io` writes a value or reads into it, as the archive says, and gives it back.
+use game/archive
+use game/digest
+use game/pairs
+use game/pools
+
+const MOST = 1000000
+
+struct Shared[T] {
+	values: [T] // number 1 is at 0; nobody changes one
+	bytes: [[u8]]
+	by_hash: {long: [int]}
+	fresh: fn() -> T
+	io: fn(archive.Archive, T) -> T
+}
+
+fn shared[T](fresh: fn() -> T, io: fn(archive.Archive, T) -> T) -> Shared[T] = Shared { values: [], bytes: [], by_hash: {}, fresh: fresh, io: io }
+
+fn _bytes[T](s: Shared[T], v: T) -> [u8] {
+	let a = archive.writer()
+	let io = s.io
+	io(a, v)
+	if !a.ok { pairs.stop("a shared value cannot be written") }
+	return a.data
+}
+
+fn _hash(b: [u8]) -> long {
+	let h = digest.new_hasher()
+	digest.raw(h, b)
+	return digest.value_of(h)
+}
+
+fn _same(a, b: [u8]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) {
+		if a[i]!=b[i] { return false }
+	}
+	return true
+}
+
+fn _find[T](s: Shared[T], b: [u8], h: long) -> int {
+	if !has(s.by_hash, h) { return 0 }
+	for n in s.by_hash[h] {
+		if _same(s.bytes[n-1], b) { return n }
+	}
+	return 0
+}
+
+// The number of a value; the store keeps a copy of a new one.
+fn number_of[T](s: Shared[T], v: T) -> int = _number_of(s, _bytes(s, v))
+
+fn _number_of[T](s: Shared[T], b: [u8]) -> int {
+	let h = _hash(b)
+	let there = _find(s, b, h)
+	if there>0 { return there }
+	if len(s.values)>=MOST { pairs.stop("too many shared values") }
+	let fresh = s.fresh
+	let io = s.io
+	push(s.values, io(archive.reader(b), fresh()))
+	push(s.bytes, b)
+	let n = len(s.values)
+	if has(s.by_hash, h) { push(s.by_hash[h], n) } else { s.by_hash[h] = [n] }
+	return n
+}
+
+fn has_value[T](s: Shared[T], n: int) -> bool = n>0&&n<=len(s.values)
+fn value[T](s: Shared[T], n: int) -> T = s.values[n-1]
+
+// All values in a save, in the order of their numbers.
+fn through[T](a: archive.Archive, s: Shared[T]) {
+	let n = archive.half(a, len(s.values))
+	if !a.ok||n>MOST {
+		archive.fail(a)
+		return
+	}
+	if a.writing {
+		for b in s.bytes {
+			for x in b { push(a.data, x) }
+		}
+		return
+	}
+	s.values = []
+	s.bytes = []
+	s.by_hash = {}
+	let fresh = s.fresh
+	let io = s.io
+	for i in 0..int(n) {
+		let v = io(a, fresh())
+		if !a.ok { return }
+		if number_of(s, v)!=i+1 { // each value is there once
+			archive.fail(a)
+			return
+		}
+	}
+}
+
+fn write_number(a: archive.Archive, n: int) -> int = int(archive.half(a, n))
+
+// What is wrong with the numbers that entities have, "" if nothing.
+fn check[T](s: Shared[T], living: pools.Living, numbers: pools.Pool[int]) -> str {
+	for i in 0..len(numbers.owner) {
+		let e = numbers.owner[i]
+		let n = pools.at(numbers, i)
+		if !pools.alive(living, e)||!has_value(s, n) { return $"shared ref of entity {e.index}:{e.gen} has slot {n} but the shared store holds {len(s.values)} values" }
+	}
+	return ""
+}
+
+// Forgets the values that no entity has, and gives the others new numbers in the same order. How many went.
+fn compact[T](s: Shared[T], living: pools.Living, numbers: pools.Pool[int]) -> int {
+	if check(s, living, numbers)!="" { pairs.stop("cannot compact invalid shared references") }
+	let now = array(len(s.values)+1, 0)
+	for i in 0..len(numbers.owner) { now[pools.at(numbers, i)] = 1 }
+	let old = s.bytes
+	let before = len(old)
+	s.values = []
+	s.bytes = []
+	s.by_hash = {}
+	for n in 1..before+1 {
+		if now[n]>0 { now[n] = _number_of(s, old[n-1]) }
+	}
+	for i in 0..len(numbers.owner) { pools.put(numbers, numbers.owner[i], now[pools.at(numbers, i)]) }
+	return before-len(s.values)
+}
+
+// A table of the content of a game: made once, never changed, not in a save. A save has its fingerprint, and fits only the same table.
+struct Table[T] { values: [T], fingerprint: long }
+
+fn seal[T](s: Shared[T]) -> Table[T] {
+	let h = digest.new_hasher()
+	digest.text(h, "aiverse.ecs.static.v1")
+	digest.narrow(h, len(s.values))
+	for b in s.bytes { digest.raw(h, b) }
+	return Table { values: s.values, fingerprint: digest.value_of(h) }
+}
+
+fn in_table[T](t: Table[T], n: int) -> bool = n>0&&n<=len(t.values)
+
+// Binds an entity to a value of the table, once.
+fn bind[T](t: Table[T], fingerprint: long, living: pools.Living, numbers: pools.Pool[int], e: pools.Entity, n: int) -> bool {
+	if !pools.alive(living, e)||pools.has(numbers, e)||!in_table(t, n)||fingerprint!=t.fingerprint { return false }
+	pools.put(numbers, e, n)
+	return true
+}
+
+fn is_sound[T](t: Table[T], fingerprint: long, living: pools.Living, numbers: pools.Pool[int]) -> bool {
+	if fingerprint!=t.fingerprint { return false }
+	for i in 0..len(numbers.owner) {
+		if !pools.alive(living, numbers.owner[i])||!in_table(t, pools.at(numbers, i)) { return false }
+	}
+	return true
+}
+
+struct _Kind { weight: long, name: str }
+
+fn _kind(a: archive.Archive, k: _Kind) -> _Kind {
+	k.weight = archive.half(a, k.weight)
+	k.name = archive.text(a, k.name)
+	return k
+}
+
+test "a value is kept once" {
+	let s = shared(() => _Kind { weight: 0, name: "" }, (a, k) => _kind(a, k))
+	let living = pools.new_living()
+	let numbers = pools.pool(() => 0)
+	let a = number_of(s, _Kind { weight: 1, name: "log" })
+	let b = number_of(s, _Kind { weight: 2, name: "rock" })
+	let c = number_of(s, _Kind { weight: 3, name: "post" })
+	assert a==1&&b==2&&c==3&&number_of(s, _Kind { weight: 2, name: "rock" })==2
+	let e = pools.born(living)
+	let f = pools.born(living)
+	pools.put(numbers, e, c)
+	pools.put(numbers, f, a)
+	let w = archive.writer()
+	through(w, s)
+	let back = shared(() => _Kind { weight: 0, name: "" }, (a, k) => _kind(a, k))
+	let r = archive.reader(w.data)
+	through(r, back)
+	assert r.ok&&archive.left(r)==0&&value(back, 2).name=="rock"&&seal(back).fingerprint==seal(s).fingerprint
+	assert compact(s, living, numbers)==1&&pools.get(numbers, e)==2&&value(s, 2).name=="post"&&check(s, living, numbers)==""
+	pools.put(numbers, e, 9)
+	assert check(s, living, numbers)=="shared ref of entity 0:0 has slot 9 but the shared store holds 2 values"
+	let t = seal(back)
+	let kinds = pools.pool(() => 0)
+	assert bind(t, t.fingerprint, living, kinds, e, 3)&&!bind(t, t.fingerprint, living, kinds, e, 1)&&!bind(t, 5, living, kinds, f, 1)
+	assert is_sound(t, t.fingerprint, living, kinds)&&!is_sound(t, 5, living, kinds)
+}

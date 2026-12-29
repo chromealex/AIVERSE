@@ -1,7 +1,9 @@
 use game/avoidance
+use game/battle_deck
 use game/components
 use game/computer_player
 use game/game_data
+use game/game_state
 use game/grid_links
 use game/hero_input
 use game/map_grid
@@ -14,8 +16,11 @@ use game/projectile_data
 use game/race_bot
 use game/race_course
 use game/senses
+use game/stats
+use game/summons
 use game/surface
 use game/traffic
+use game/vec
 use game/vehicle_controllers
 use game/vehicle_seats
 use game/vehicle_surfaces
@@ -391,4 +396,116 @@ fn one_sphere_tables(a, b: surface.SphereTables?) -> bool {
 		return false
 	}
 	return b==none
+}
+
+fn clone_list_fog_memory_record(x: [game_state.FogMemoryRecord]) -> [game_state.FogMemoryRecord] {
+	let out: [game_state.FogMemoryRecord] = []
+	for v in x { push(out, game_state.clone_fog_memory_record(v)) }
+	return out
+}
+
+fn clone_list_player_ability_state(x: [game_state.PlayerAbilityState]) -> [game_state.PlayerAbilityState] {
+	let out: [game_state.PlayerAbilityState] = []
+	for v in x { push(out, game_state.clone_player_ability_state(v)) }
+	return out
+}
+
+fn clone_list_type_mods(x: [stats.TypeMods]) -> [stats.TypeMods] {
+	let out: [stats.TypeMods] = []
+	for v in x { push(out, stats.clone_type_mods(v)) }
+	return out
+}
+
+fn clone_list_status_inst(x: [components.StatusInst]) -> [components.StatusInst] {
+	let out: [components.StatusInst] = []
+	for v in x { push(out, components.clone_status_inst(v)) }
+	return out
+}
+
+fn clone_list_dead_hero(x: [game_state.DeadHero]) -> [game_state.DeadHero] {
+	let out: [game_state.DeadHero] = []
+	for v in x { push(out, game_state.clone_dead_hero(v)) }
+	return out
+}
+
+fn clone_map_long_player_progress(x: {long: perks.PlayerProgress}) -> {long: perks.PlayerProgress} {
+	let out: {long: perks.PlayerProgress} = {}
+	for k in keys(x) { out[k] = perks.clone_player_progress(x[k]) }
+	return out
+}
+
+fn clone_map_long_summon_point_state(x: {long: summons.SummonPointState}) -> {long: summons.SummonPointState} {
+	let out: {long: summons.SummonPointState} = {}
+	for k in keys(x) { out[k] = summons.clone_summon_point_state(x[k]) }
+	return out
+}
+
+fn clone_map_long_ally_record(x: {long: summons.AllyRecord}) -> {long: summons.AllyRecord} {
+	let out: {long: summons.AllyRecord} = {}
+	for k in keys(x) { out[k] = summons.clone_ally_record(x[k]) }
+	return out
+}
+
+fn clone_map_long_player_summons(x: {long: summons.PlayerSummons}) -> {long: summons.PlayerSummons} {
+	let out: {long: summons.PlayerSummons} = {}
+	for k in keys(x) { out[k] = summons.clone_player_summons(x[k]) }
+	return out
+}
+
+fn same_list_pair_int_int(a, b: [pairs.Pair[int, int]]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) {
+		if !(same_pair_int_int(a[i], b[i])) { return false }
+	}
+	return true
+}
+
+fn same_list_v3(a, b: [vec.V3]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) {
+		if !(a[i]==b[i]) { return false }
+	}
+	return true
+}
+
+fn same_list_entity(a, b: [pools.Entity]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) {
+		if !(a[i]==b[i]) { return false }
+	}
+	return true
+}
+
+fn same_list_u16(a, b: [u16]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) {
+		if !(a[i]==b[i]) { return false }
+	}
+	return true
+}
+
+fn clone_list_mod_occurrence(x: [perks.ModOccurrence]) -> [perks.ModOccurrence] {
+	let out: [perks.ModOccurrence] = []
+	for v in x { push(out, perks.clone_mod_occurrence(v)) }
+	return out
+}
+
+fn clone_map_int_long(x: {int: long}) -> {int: long} {
+	let out: {int: long} = {}
+	for k in keys(x) { out[k] = x[k] }
+	return out
+}
+
+fn same_pair_int_int(a, b: pairs.Pair[int, int]) -> bool = a.a==b.a&&a.b==b.b
+
+fn clone_list_deck_slot(x: [battle_deck.DeckSlot]) -> [battle_deck.DeckSlot] {
+	let out: [battle_deck.DeckSlot] = []
+	for v in x { push(out, battle_deck.clone_deck_slot(v)) }
+	return out
+}
+
+fn clone_list_offer_item(x: [perks.OfferItem]) -> [perks.OfferItem] {
+	let out: [perks.OfferItem] = []
+	for v in x { push(out, perks.clone_offer_item(v)) }
+	return out
 }

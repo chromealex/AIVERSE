@@ -1,0 +1,84 @@
+use game/archive
+use game/boss_encounter
+use game/boss_schedule
+use game/mob_behaviour
+use game/telegraphs
+use game/through
+
+fn io3(a: archive.Archive, s: boss_schedule.ScheduleState) {
+	s.next = archive.half(a, s.next)
+	s.last_tick = archive.half(a, s.last_tick)
+	through.through_list_long(a, s.selected)
+	through.through_list_encounter_request(a, s.requests)
+	through.through_boss_rotation(a, s.rotation)
+	s.initialized = archive.flag(a, s.initialized)
+}
+
+fn io5(a: archive.Archive, s: boss_schedule.BossRotation) {
+	s.seen_mask = archive.small(a, s.seen_mask, 1)
+	s.last = archive.small(a, s.last, 1)
+}
+
+fn io4(a: archive.Archive, r: boss_schedule.EncounterRequest) {
+	r.window = archive.wide(a, r.window, 8)
+	r.participant = archive.wide(a, r.participant, 8)
+	r.boss = archive.wide(a, r.boss, 8)
+	r.entity = archive.wide(a, r.entity, 8)
+	r.spawned_at = archive.half(a, r.spawned_at)
+	r.breather_until = archive.half(a, r.breather_until)
+	r.spawned = archive.flag(a, r.spawned)
+	r.defeated = archive.flag(a, r.defeated)
+	r.cancelled = archive.flag(a, r.cancelled)
+}
+
+fn io6(a: archive.Archive, s: telegraphs.TelegraphInstance) {
+	s.id = archive.wide(a, s.id, 8)
+	s.attack = archive.wide(a, s.attack, 8)
+	s.source = archive.wide(a, s.source, 8)
+	s.team = archive.wide(a, s.team, 8)
+	s.target_ = archive.wide(a, s.target_, 8)
+	s.started = archive.half(a, s.started)
+	s.last_tick = archive.half(a, s.last_tick)
+	s.last_strike = archive.half(a, s.last_strike)
+	s.pose.origin.x = archive.number(a, s.pose.origin.x)
+	s.pose.origin.y = archive.number(a, s.pose.origin.y)
+	s.pose.yaw = archive.number(a, s.pose.yaw)
+	s.caster.x = archive.number(a, s.caster.x)
+	s.caster.y = archive.number(a, s.caster.y)
+	s.live = archive.flag(a, s.live)
+	s.stepped = archive.flag(a, s.stepped)
+	s.released = archive.flag(a, s.released)
+	s.struck = archive.flag(a, s.struck)
+	through.through_list_long(a, s.hit)
+}
+
+fn io2(a: archive.Archive, s: mob_behaviour.MobState) {
+	s.mode = mob_behaviour.mob_mode_of(archive.small(a, mob_behaviour.ordinal_mob_mode(s.mode), 1))
+	s.target_ = archive.wide(a, s.target_, 8)
+	s.goal.x = archive.number(a, s.goal.x)
+	s.goal.y = archive.number(a, s.goal.y)
+	s.leg_from.x = archive.number(a, s.leg_from.x)
+	s.leg_from.y = archive.number(a, s.leg_from.y)
+	s.until = archive.half(a, s.until)
+	s.last_tick = archive.half(a, s.last_tick)
+	s.initialized = archive.flag(a, s.initialized)
+}
+
+fn io(a: archive.Archive, s: boss_encounter.BossState) {
+	s.boss = archive.wide(a, s.boss, 8)
+	s.phase = archive.half(a, s.phase)
+	s.started = archive.half(a, s.started)
+	s.phase_started = archive.half(a, s.phase_started)
+	s.ready_at = archive.half(a, s.ready_at)
+	s.last_tick = archive.half(a, s.last_tick)
+	s.cursor = archive.half(a, s.cursor)
+	through.through_map_long_unsigned_int(a, s.attack_ready)
+	through.through_map_long_unsigned_int(a, s.uses)
+	through.through_list_unsigned_int(a, s.add_next)
+	s.pending_attack = archive.wide(a, s.pending_attack, 8)
+	s.pending_key = archive.wide(a, s.pending_key, 8)
+	s.busy = archive.flag(a, s.busy)
+	s.enraged = archive.flag(a, s.enraged)
+	s.defeated = archive.flag(a, s.defeated)
+	s.initialized = archive.flag(a, s.initialized)
+}

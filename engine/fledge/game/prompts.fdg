@@ -1,11 +1,14 @@
+use game/archive
 use game/command
 use game/components
+use game/digest
 use game/game
 use game/game_core
 use game/outside
 use game/pairs
 use game/sides
 use game/texts
+use game/through
 
 const PROMPT_INTERACT: long = -1
 
@@ -153,4 +156,80 @@ fn consume_prompt(g: game.Game, cmd: command.Command) -> PromptInvocation? {
 
 fn prompt_store(g: game.Game) -> PromptStore? {
 	return g.prompt_store
+}
+
+fn new_prompt_pick() -> PromptPick {
+	return PromptPick {
+		tick: 0,
+		player: 0,
+		id: "",
+		option: 0
+	}
+}
+
+fn prompt_pick_with(id: str) -> PromptPick {
+	let it = new_prompt_pick()
+	it.id = id
+	return it
+}
+
+fn io_prompts(g: game.Game, a: archive.Archive) {
+	let st = prompt_store(g)
+	if st==none {
+		return
+	}
+	var n: long = sides.sides_of(g, g.side_prompt)
+	n = archive.half(a, n)
+	if !a.writing&&n!=sides.sides_of(g, g.side_prompt) {
+		archive.fail(a)
+		return
+	}
+	for s in 0..n {
+		let p = sides.of(g, g.side_prompt, s).prompt
+		p.id = archive.text(a, p.id)
+		p.title = archive.text(a, p.title)
+		through.through_list_str(a, p.lines)
+		through.through_list_str(a, p.options)
+	}
+	var np: long = len(pairs.the(st).picks)
+	np = archive.half(a, np)
+	if !a.writing {
+		if np>100000 {
+			archive.fail(a)
+			return
+		}
+		pairs.assign_with(pairs.the(st).picks, int(np), () => prompt_pick_with(""))
+	}
+	for k in pairs.the(st).picks {
+		k.tick = archive.half(a, k.tick)
+		k.player = archive.small(a, k.player, 1)
+		k.id = archive.text(a, k.id)
+		k.option = archive.signed(a, k.option, 4)
+	}
+}
+
+fn hash_prompts(g: game.Game, h: digest.Hasher) {
+	let st = prompt_store(g)
+	if st==none {
+		return
+	}
+	for s in 0..sides.sides_of(g, g.side_prompt) {
+		let p = sides.of(g, g.side_prompt, s).prompt
+		digest.text(h, p.id)
+		digest.text(h, p.title)
+		digest.narrow(h, len(p.lines))
+		for s2 in p.lines {
+			digest.text(h, s2)
+		}
+		digest.narrow(h, len(p.options))
+		for s2 in p.options {
+			digest.text(h, s2)
+		}
+	}
+	for k in pairs.the(st).picks {
+		digest.narrow(h, k.tick)
+		digest.narrow(h, k.player)
+		digest.text(h, k.id)
+		digest.signed_narrow(h, k.option)
+	}
 }

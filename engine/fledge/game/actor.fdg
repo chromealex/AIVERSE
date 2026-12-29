@@ -434,7 +434,11 @@ fn program_bytes(a: archive.Archive, s: host.Shot, origin: bool) {
 	p.gravity = archive.number(a, p.gravity)
 	p.vertical_speed = archive.number(a, p.vertical_speed)
 	p.ballistic = archive.flag(a, p.ballistic)
-	if origin { p.origin = projectile_data.flight_origin_of(int(archive.wide(a, projectile_data.ordinal_flight_origin(p.origin), 1))) }
+	if origin {
+		let from = int(archive.wide(a, projectile_data.ordinal_flight_origin(p.origin), 1))
+		p.origin = projectile_data.flight_origin_of(from)
+		if from>projectile_data.ordinal_flight_origin(projectile_data.FlightOrigin.Ricochet) { a.ok = false }
+	}
 	s.speed[0] = archive.number(a, s.speed[0])
 	s.target = _entity(a, s.target)
 }
@@ -460,11 +464,11 @@ fn car_bytes(a: archive.Archive, c: host.Cars, r: int) {
 	c.w[m.CAR4*r+m.C_HEALTH] = archive.signed(a, c.w[m.CAR4*r+m.C_HEALTH], 4)
 }
 
-fn round_bytes(a: archive.Archive, h: host.Host) {
-	for i in [m.S_START, m.S_END, m.S_BOOM, m.S_A, m.S_B, m.S_WINNER] { h.round4[i] = archive.signed(a, h.round4[i], 4) }
-	h.round1[m.S_PLANTED] = int(archive.wide(a, h.round1[m.S_PLANTED], 1))
-	actor_people.spot(a, h.round, m.S_BOMB)
-	h.round1[m.S_CARRIER] = int(archive.wide(a, h.round1[m.S_CARRIER], 1))
+fn round_bytes(a: archive.Archive, n: [num.Num], w: [int], b: [u8]) {
+	for i in [m.S_START, m.S_END, m.S_BOOM, m.S_A, m.S_B, m.S_WINNER] { w[i] = archive.signed(a, w[i], 4) }
+	actor_people.flag(a, b, m.S_PLANTED)
+	actor_people.spot(a, n, m.S_BOMB)
+	b[m.S_CARRIER] = int(archive.wide(a, b[m.S_CARRIER], 1))
 }
 
 fn _people_bytes(a: archive.Archive, p: actor_people.Crowd) {
@@ -489,7 +493,7 @@ fn sum_up(h: host.Host, s: fnv_sum.Sum) {
 	for e in things { thing_bytes(a, pools.get(h.things, e)) }
 	archive.count(a, len(cars), 1)
 	for r in cars { car_bytes(a, h.cars, r) }
-	round_bytes(a, h)
+	round_bytes(a, h.round, h.round4, h.round1)
 	archive.count(a, len(h.past), 1)
 	for f in h.past {
 		archive.wide(a, f.tick, 4)

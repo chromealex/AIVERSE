@@ -289,3 +289,21 @@ fn initialize(s: State, speed: [num.Num], f: projectile_data.ProjectileFlight, d
 	}
 	bake(s, speed, f)
 }
+
+fn valid(s: State, speed: num.Num, f: projectile_data.ProjectileFlight) -> bool {
+	if projectile_data.ordinal_flight_origin(s.origin)>projectile_data.ordinal_flight_origin(projectile_data.FlightOrigin.Ricochet) {
+		return false
+	}
+	if !s.enabled {
+		return true
+	}
+	if !f.enabled||s.cursor>len(f.modifiers)||len(s.remaining)!=len(f.modifiers)||len(s.hit)>256||s.split_budget>256||speed<=num.zero()||speed>num.of(2000)||s.radius<num.zero()||s.radius>num.of(4)||s.damage_scale<num.zero()||s.damage_scale>num.of(64)||s.distance_left<num.zero()||s.distance_left>num.of(4096)||s.lifetime_left<num.zero()||s.lifetime_left>num.of(120)||s.age<num.zero()||s.age>num.of(120)||s.gravity<num.zero()||s.gravity>num.of(200000)||num.size(s.vertical_speed)>num.of(12000000)||vec.square(s.direction)>num.ratio(101, 100) {
+		return false
+	}
+	for i in 0..len(s.remaining) {
+		if s.remaining[i]>f.modifiers[i].count_ {
+			return false
+		}
+	}
+	return true
+}
