@@ -12,7 +12,6 @@ struct ViewScripts::Impl::Compiled {
 namespace {
 thread_local ViewScripts::Impl* running = nullptr;                  // the scripts that run now
 thread_local ViewScripts::Impl::Compiled* starting = nullptr;       // the one whose start() runs
-thread_local int compiledHere = 0;                                  // scripts that have memory of this thread
 thread_local std::string given;                                     // the last text for a script, which copies it
 
 struct Running {
@@ -360,7 +359,7 @@ bool ViewScripts::Impl::startCompiled(const std::string& file, const std::string
     const std::string error = scriptError();
     nemi_scripts_keep();
     starting = nullptr;
-    ++compiledHere;
+    holdScripts();
     if (!script->call.fn || !error.empty()) {
         logLine(true, file + " " + error + " [view script disabled]");
         script->disabled = true;
@@ -393,7 +392,7 @@ bool ViewScripts::Impl::listens(std::string_view name) const {
 void ViewScripts::Impl::endCompiled() {
     // What a thread that has ended or another one kept cannot be freed from here.
     for (auto& script : compiled)
-        if (script->thread == std::this_thread::get_id() && --compiledHere == 0) nemi_scripts_thread_end();
+        if (script->thread == std::this_thread::get_id() ) letScriptsGo();
     compiled.clear();
     framed = false;
     event = nullptr;

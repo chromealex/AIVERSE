@@ -70,6 +70,7 @@
 #include "engine/view/RuntimeTextureGraphTask.h"
 #include "engine/services/Store.h"
 #include "engine/sim/Simulation.h"
+#include "engine/ui/MatchDocuments.h"
 #include "engine/ui/UiLayer.h"
 #include "engine/game/ComputerPlayer.h"
 #include "engine/game/Localize.h"
@@ -130,8 +131,6 @@ struct Notice { std::string text, style; double until; };
 class GameClient {
     friend class HostedClient;
     friend struct LuaApi;   // ClientScript.cpp: the `game` table for UI scripts
-    struct ScriptUiApi;     // ClientScriptUi.cpp: scripthost.event / send for engine/ui/lib/scriptui.lua
-    friend struct ScriptUiApi;
 public:
     GameClient();
     ~GameClient(); // out-of-line: owns an optional incomplete-type Caverns GPU host
@@ -531,9 +530,8 @@ private:
     bool scriptCommandKey(const std::vector<std::string>& actions, bool repeat);
     std::string scriptCommandHint();
     void issueViewCommands();
-    // ClientScriptUi.cpp: view scripts' ui.* -> data model "script" and ui/hud documents (scriptui.lua)
+    // ClientScriptUi.cpp: view scripts' ui.* -> data model "script" and ui/hud documents (engine/ui/MatchDocuments.h)
     void initScriptUi();
-    void scriptUiReset();
     void scriptUiFrame();
     int scriptCmd_ = -1;
     std::vector<Entity> scriptSelection_;
@@ -652,6 +650,7 @@ private:
     gfx::TextureHandle insetColor_, insetDepth_;
     int insetW_ = 0, insetH_ = 0;
     ImGuiLayer overlay_;      // world-space overlays of GameView (health bars) still draw through ImGui
+    ui::MatchDocuments matchDocuments_;   // outlives the context of ui_
     ui::UiLayer ui_;
     Rml::DataModelHandle model_;
     Rml::ElementDocument* menuDoc_ = nullptr;

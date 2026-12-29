@@ -618,7 +618,6 @@ end)
 <div class="root" data-model="script">
   <div class="panel">{{params.title}}: {{trained}}
     <button data-event-click="send('rally_cry')">Rally cry</button>          <!-- rules "commands" -->
-    <button data-event-click="send('muster', {where = {x = 10, z = 12}})">Muster</button>
     <button data-event-click="event('hide')">Hide</button>
   </div>
 </div>
@@ -632,9 +631,10 @@ end)
 | `ui.on("back", fn(args))` | Esc / Android Back (Back arrives as Escape) during a match (`playing` or `paused`). With such a handler the client skips its own pause / resume / tool cancel and leaves the key to the script: `args = {screen = "playing" \| "paused", platform = "android" \| "ios" \| "web" \| "macos" \| "windows" \| "linux"}`; return `true` to also cancel the pointer interaction in progress (a `map-drag` press, a skill drag, a tool mode). Pause / resume from the script with `view.ui_call('game.pause')` / `view.ui_call('game.resume')` (client, and the editor's Game window playing as in the client while it has focus) |
 | `view.state()` | the simulation scripts' `state` as of this tick (a copy; writing to it changes nothing) |
 
-`send('id', {...})` in a document sends a script command as the local player (the current selection
-is added as `units` unless given). The engine part is `engine/ui/lib/scriptui.lua` (model, documents)
-and `apps/client/ClientScriptUi.cpp` (bridge); the UI documents' general rules (styles, `@keys`,
+`send('id')` in a document sends a script command as the local player, with the current selection as its `units` and
+the defaults of its other arguments (a document has no way to write a table: a command with a point goes through `event` and
+`view.send`). The engine part is `engine/fledge/scripts/documents.fdg` (which documents show), `engine/ui/MatchDocuments.cpp`
+(the model) and `apps/client/ClientScriptUi.cpp` (bridge); the UI documents' general rules (styles, `@keys`,
 sandbox) are in docs/ui-scripting.md. Sample: `templates/scripted` (`ui/hud/war.rml`).
 
 Effect coordinates are world coordinates; optional `y` is absolute height (default 0.5,

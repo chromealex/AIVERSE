@@ -6,6 +6,7 @@ Code: `apps/client`, `apps/actor`, `games`, `examples` and their Lua. Rules: [Fl
 | --- | --- | --- |
 | View scripts of games | `engine/fledge/scripts/{view,ui,game,native,sound}.fdg` (what a script can ask), host `engine/view/game/GameViewScriptFledge.inl` | Lua of view scripts, script by script |
 | Scripts of `order-upgrade`, `client-command-controls`, `material-techniques`, `model-triplanar`, `voce-speech`, `universal_ai_gather` and the test game `lua_lab` | `scripts/view/*.fdg` of each | `scripts/view/*.lua` |
+| Documents of a match that view scripts open | `engine/fledge/scripts/documents.fdg`, host `engine/ui/MatchDocuments.cpp` | `engine/assets/ui/lib/scriptui.lua`, its bridge in `ClientScriptUi.cpp` |
 | The computer players of Bunker Wars: AI6, Bishop, Ashley, the state of the map, losses at towers, where and when skills are cast, openings, triggers, giving up | `games/bunker-wars/fledge/{battle,ranks,bishop,ashley,skills,script}.fdg`, called through `native/bw-ai/BwAIFledge.h` | Their decisions in `BwAI.cpp`, `BwAIBots.cpp`, `BwAIScript.cpp`, `BwAISkills.cpp` and `BwAIWorld.cpp` |
 
 ## View scripts
@@ -22,6 +23,10 @@ How to write one: [scripting](../scripting.md#view-scripts-in-fledge).
 - `native.snapshot("module")` gives what a native module shows to this player (`NativeModule::viewSnapshot`). The tree stays in the host; a
   script holds numbers for places in it, which end with its call. Nothing is parsed or copied for parts that it does not read.
 - `view.send("id", values, units)` takes the values in the order of the rules, not by name; a point is two of them.
+
+Documents of a match: the values of `ui.set` are JSON in `engine/ui/MatchDocuments.cpp`, which RmlUi reads as the data model `script` without
+Lua. `documents.fdg` is in the same program as the scripts, for every game, and decides which document shows. The Lua table `scriptui` and
+`scripthost` of the UI Lua are gone; nothing in this repository used them.
 
 Not there yet: `state` of simulation scripts, most `game.*` queries, pictures and transforms in `view.draw`, `view.draw_ground`,
 `entity_fx`, animation, paint layers, controls, progression, UI Lua (`ui/*.lua`), modules of a project's own, a changed script without a new

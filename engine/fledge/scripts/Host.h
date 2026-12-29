@@ -58,17 +58,39 @@
     X(bool, sound_speaking, (int32_t line, double *out), (line, out)) \
     X(const char *, sound_caption, (int32_t line, int32_t part), (line, part))
 
-typedef struct nemi_script_host {
+/* of documents.fdg */
+#define NEMI_DOCUMENT_HOST(X, V) \
+    X(int64_t, document_load, (const char *name), (name)) \
+    V(document_show, (int64_t id, bool visible), (id, visible)) \
+    V(document_close, (int64_t id), (id)) \
+    X(const char *, document_screens, (int64_t id), (id))
+
 #define NEMI_X(result, name, parameters, arguments) result (*name) parameters;
 #define NEMI_V(name, parameters, arguments) void (*name) parameters;
+typedef struct nemi_script_host {
     NEMI_SCRIPT_HOST(NEMI_X, NEMI_V)
+} nemi_script_host;
+typedef struct nemi_document_host {
+    NEMI_DOCUMENT_HOST(NEMI_X, NEMI_V)
+} nemi_document_host;
 #undef NEMI_X
 #undef NEMI_V
-} nemi_script_host;
 
 #ifdef __cplusplus
-extern "C"
+extern "C" {
 #endif
 /* Before the first script starts. The table has to stay. */
 void nemi_scripts_bind(const nemi_script_host *host);
+void nemi_documents_bind(const nemi_document_host *host);
+#ifdef __cplusplus
+}
+
+/* The memory of a thread is freed as a whole: when the last of those who hold it lets go. */
+extern "C" void nemi_scripts_thread_end(void);
+namespace nemi {
+inline thread_local int scriptHolders = 0;
+inline void holdScripts() { ++scriptHolders; }
+inline void letScriptsGo() { if (--scriptHolders == 0) nemi_scripts_thread_end(); }
+}
+#endif
 #endif
