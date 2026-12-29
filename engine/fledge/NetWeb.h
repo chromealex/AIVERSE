@@ -24,26 +24,7 @@ struct Url {
 };
 bool splitUrl(std::string_view url, Url& out);   // scheme://host[:port][/path]
 
-// The handshake of WebSocket. Heads go up to the end of their last header line.
-std::string acceptKey(std::string_view key);
-std::string question(std::string_view host, std::string_view path, std::string_view key);
-std::string answer(std::string_view head, bool& good);
-bool agreed(std::string_view head, std::string_view key);
-
-enum class FrameKind : uint8_t { More, Text, Bytes, Close, Ping, Pong, Other };
-struct Frame {   // laid out as in net_web.fdg
-    int32_t start = 0, size = 0;
-    FrameKind kind = FrameKind::Other;
-    bool last = false;
-};
-struct Reading {
-    int32_t used = 0, partial = 0;
-    bool damaged = false;
-};
-// The whole frames at the start of `bytes`, unmasked in place.
-std::vector<Frame> frames(std::span<uint8_t> bytes, bool server, Reading& reading);
-// One message as a frame. `code` is that of RFC 6455; `masks` is the state of a client's masks.
-std::vector<uint8_t> frame(int code, std::span<const uint8_t> bytes, bool server, uint32_t& masks);
+std::string acceptKey(std::string_view key);   // of the handshake of WebSocket
 
 struct Response {
     int status = 0;

@@ -1,0 +1,316 @@
+// How Studio shows the living forest of a planet: far plants as two crossed triangles in chunks, which chunks fit into the picture and into
+// memory, how a plant fades between its simple and its full look, the colours of a season, the sway in the wind, a trunk that lies.
+// apps/studio-native/StudioScene.cpp keeps the buffers and draws.
+// GPU-TWIN: exempt — some thousand plants when a chunk is new.
+// SIMD: exempt — as above.
+use handles
+use math
+use picking
+
+const BESIDE_NEW: f32 = 0.04 // a chunk that is not there yet must come nearer to the picture than one that is
+const BESIDE_OLD: f32 = 0.08
+
+const TREE_HEIGHT: f32 = 6.0
+const SHRUB_HEIGHT: f32 = 1.5
+
+const MOST_BYTES = 64*1024*1024
+const PLANT_CORNERS = 6
+
+value struct LivingPlant {
+	at, up, east: vec3
+	size, foliage: int // of 1000
+	shrub: int
+	known: int // 0: no place, 1: a place, 2: also its directions
+}
+
+// How a far plant looks. `right`, `up`, `ahead`: its frame; `h`: height, `w`: half of the width.
+value struct LivingShape {
+	right, up, ahead: vec3
+	h, w: f32
+	seen, leafy: int
+}
+
+value struct LivingCorner {
+	at, facing: vec3
+	leafy: int
+}
+
+value struct LivingCamera {
+	eye, target, ahead: vec3
+	inner: f32 // the ball of the planet that hides what is behind it
+	distance: f32
+	flat: int
+}
+
+// Plants `first`..`first+count` of a list. `there`: is it in memory already?
+value struct LivingChunk {
+	first, count, there: int
+}
+
+const STAYS = 0
+const OVER = 1 // no room in memory
+const BESIDE = 2 // outside of the picture
+const BEHIND = 3 // behind the planet
+
+value struct LivingPick {
+	distance: f32
+	chunk, bytes, state: int
+}
+
+value struct LivingFade {
+	before: f32 // how much of the full look it had
+	far: int
+	known: int // is there a full look
+}
+
+value struct LivingTint {
+	r, g, b, a: f32
+}
+
+value struct LivingSeason {
+	season, cover: int // of 10
+}
+
+value struct LivingSway {
+	x, z, phase: f32
+}
+
+value struct LivingTrunk {
+	center, axis, right: vec3
+	radius, half: f32
+	turned: int // is `right` known
+	trunk_radius, trunk_height: int // of the grown tree in centimetres, 0: a plain log
+}
+
+fn _unit(a: vec3) -> vec3 {
+	let l = sqrt(dot(a, a))
+	return l>0.00000001 ? a*(1.0/l) : vec3(0.0, 1.0, 0.0)
+}
+
+value struct _Frame {
+	right, up, ahead: vec3
+	whole: bool
+}
+
+fn _no_frame() -> _Frame = _Frame { right: vec3(0.0, 0.0, 0.0), up: vec3(0.0, 0.0, 0.0), ahead: vec3(0.0, 0.0, 0.0), whole: false }
+
+fn _frame(up, east: vec3) -> _Frame {
+	if dot(up, up)<0.5 { return _no_frame() }
+	let u = _unit(up)
+	let flat = east-u*dot(east, u)
+	if dot(flat, flat)<0.0001 { return _no_frame() }
+	let right = _unit(flat)
+	return _Frame { right: right, up: u, ahead: _unit(cross(right, u)), whole: true }
+}
+
+fn shape(p: LivingPlant, flora: f32) -> LivingShape {
+	let frame = p.known==2&&p.size>0&&p.size<=1000 ? _frame(p.up, p.east) : _no_frame()
+	let tall: f32 = p.shrub!=0 ? SHRUB_HEIGHT : TREE_HEIGHT
+	let h: f32 = flora*f32(p.size)*0.001*tall
+	let cover: f32 = f32(math.clamp(p.foliage, 0, 1000))*0.001
+	return LivingShape {
+		right: frame.right, up: frame.up, ahead: frame.ahead, h: h, w: h*(0.035+0.24*cover), seen: frame.whole ? 1 : 0,
+		leafy: cover>0.0 ? 1 : 0,
+	}
+}
+
+fn shapes(plants: [LivingPlant], flora: f32) -> [LivingShape] {
+	let out: [LivingShape] = []
+	for p in plants { push(out, shape(p, flora)) }
+	return out
+}
+
+// Six corners for each plant that is seen: two crossed triangles, three corners each.
+fn corners(plants: [LivingPlant], flora: f32) -> [LivingCorner] {
+	let out: [LivingCorner] = []
+	for p in plants {
+		let s = shape(p, flora)
+		if s.seen==0 { continue }
+		let u = _unit(p.up)
+		let e = _unit(p.east)
+		let n = _unit(cross(u, e))
+		for k in 0..2 {
+			let side: vec3 = k==0 ? e : n
+			let facing = _unit(cross(side, u))
+			push(out, LivingCorner { at: p.at-side*s.w, facing: facing, leafy: s.leafy })
+			push(out, LivingCorner { at: p.at+side*s.w, facing: facing, leafy: s.leafy })
+			push(out, LivingCorner { at: p.at+u*s.h, facing: facing, leafy: s.leafy })
+		}
+	}
+	return out
+}
+
+// What to do with each chunk: first those of the picture, the near ones before the far ones, then the others. A chunk with no place is left
+// out. `plant_bytes`: memory of one plant, `chunk_bytes`: what each chunk takes besides.
+fn plan(m: [f32], view: LivingCamera, plants: [LivingPlant], chunks: [LivingChunk], flora: f32, plant_bytes, chunk_bytes: int) -> [LivingPick] {
+	let near: [LivingPick] = []
+	let back: [LivingPick] = [] // turned away from the camera
+	let rest: [LivingPick] = []
+	for i in 0..len(chunks) {
+		let c = chunks[i]
+		var low = vec3(1.0/0.0, 1.0/0.0, 1.0/0.0)
+		var high = -low
+		for k in c.first..c.first+c.count {
+			let p = plants[k]
+			if p.known==0 { continue }
+			let h: f32 = flora*f32(math.clamp(p.size, 0, 1000))*0.006
+			let around = vec3(h, h, h)
+			low = min(low, p.at-around)
+			high = max(high, p.at+around)
+		}
+		if low.x-low.x!=0.0 { continue }
+		let center = (low+high)*0.5
+		let half = (high-low)*0.5
+		let bytes = c.count*plant_bytes+chunk_bytes
+		let margin: f32 = c.there!=0 ? BESIDE_OLD : BESIDE_NEW
+		if handles.box_beside(m, center, half, margin, view.distance) {
+			push(rest, LivingPick { distance: 0.0, chunk: i, bytes: bytes, state: BESIDE })
+			continue
+		}
+		if picking.shell_hides(view.eye, view.ahead, view.flat!=0, center, sqrt(dot(half, half)), view.inner) {
+			push(rest, LivingPick { distance: 0.0, chunk: i, bytes: bytes, state: BEHIND })
+			continue
+		}
+		let way = center-view.eye
+		let toward: vec3 = view.flat!=0 ? view.eye-view.target : view.eye-center
+		let pick = LivingPick { distance: dot(way, way), chunk: i, bytes: bytes, state: STAYS }
+		if dot(center, toward)<0.0 { push(back, pick) } else { push(near, pick) }
+	}
+	sort_by(near, p => p.distance)
+	sort_by(back, p => p.distance)
+	let out: [LivingPick] = []
+	var used = 0
+	for k in 0..len(near)+len(back) {
+		var pick = k<len(near) ? near[k] : back[k-len(near)]
+		if pick.bytes>MOST_BYTES-used { pick.state = OVER } else { used += pick.bytes }
+		push(out, pick)
+	}
+	for pick in rest { push(out, pick) }
+	return out
+}
+
+// How much of its full look each plant has now, 0..1. `step`: the most it may change; `jumps`: no time between, all at once. At most `most`
+// plants fade at a time. The far ones that end at 0 are simple.
+fn fades(all: [LivingFade], step: f32, jumps: bool, most: int) -> [f32] {
+	let out: [f32] = []
+	var fading = 0
+	for p in all {
+		if p.known==0 {
+			push(out, 0.0)
+			continue
+		}
+		let goal: f32 = p.far!=0 ? 0.0 : 1.0
+		let w = jumps||fading>=most ? goal : p.before+math.clamp(goal-p.before, -step, step)
+		push(out, w)
+		if (p.far!=0 ? w>0.001 : w<0.999) { fading += 1 }
+	}
+	return out
+}
+
+// `season`: -1000 winter .. 1000 summer; `told`: is it known. Trees that stay green keep their leaves.
+fn season(foliage, season: int, told, evergreen: bool) -> LivingSeason {
+	let part = told ? math.clamp((math.clamp(season, -100000, 100000)+1000)*10/2000, 0, 10) : 10
+	return LivingSeason { season: part, cover: (math.clamp(foliage, 0, 1000)*(evergreen ? 1000 : part*100)+99999)/100000 }
+}
+
+fn leaves(from: LivingTint, of: LivingSeason, evergreen: bool) -> LivingTint {
+	let cold: f32 = 1.0-f32(of.season)*0.1
+	var c = from
+	if evergreen {
+		c.r = c.r*(1.0-0.10*cold)
+		c.g = c.g*(1.0-0.20*cold)
+	} else {
+		c.r = min(1.0, c.r*(1.0+0.65*cold))
+		c.g = c.g*(1.0-0.58*cold)
+		c.b = c.b*(1.0-0.65*cold)
+	}
+	if of.cover>0&&of.cover<10 { c.a = c.a*(f32(of.cover)*0.1) }
+	return c
+}
+
+// `x`, `z`: the wind in metres for a second; `tick` of 7680, `key` of 1000: so that plants do not sway as one.
+fn sway(x, z: f64, tick, key: int) -> LivingSway {
+	let turn: f64 = 6.283185307179586
+	let round = turn*64.0
+	let at = turn*f64(tick)/120.0+f64(key)*0.001*turn
+	return LivingSway { x: f32(x)*0.035, z: f32(z)*0.035, phase: f32(at>=round ? at-round : at) }
+}
+
+// The matrix of a trunk that lies or falls, row by row; empty: it has no direction.
+fn trunk(t: LivingTrunk) -> [f32] {
+	let side = abs(t.axis.y)<0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)
+	let f = _frame(t.axis, t.turned!=0 ? t.right : side)
+	let out: [f32] = []
+	if !f.whole { return out }
+	let length = t.half+t.radius
+	var wide: f32 = t.radius*2.0
+	var long_way: f32 = length*2.0
+	var from = t.center
+	if t.trunk_height>0 { // a tree grows from its foot, a log lies around its middle
+		wide = 100.0*t.radius/f32(t.trunk_radius)
+		long_way = 200.0*length/f32(t.trunk_height)
+		from = vec3(f.up.x*-length+from.x, f.up.y*-length+from.y, f.up.z*-length+from.z)
+	}
+	for row in [vec3(f.right.x, f.up.x, f.ahead.x), vec3(f.right.y, f.up.y, f.ahead.y), vec3(f.right.z, f.up.z, f.ahead.z)] {
+		push(out, row.x*wide)
+		push(out, row.y*long_way)
+		push(out, row.z*wide)
+	}
+	push(out, from.x)
+	push(out, from.y)
+	push(out, from.z)
+	return out
+}
+
+// Roots that the ground does not cover any more: 1..3 by how much of their depth, 0: none.
+fn roots(depth, exposed: long) -> int {
+	if depth<=0||depth>10000||exposed<=0||exposed>depth { return 0 }
+	return int(math.clamp((exposed*3+depth-1)/depth, 1, 3))
+}
+
+fn _plant(x: f32) -> LivingPlant = LivingPlant {
+	at: vec3(x, 10.0, 0.0), up: vec3(0.0, 1.0, 0.0), east: vec3(1.0, 0.0, 0.0), size: 1000, foliage: 1000, shrub: 0, known: 2,
+}
+
+test "a far plant is two triangles as high as a tree" {
+	let got = corners([_plant(0.0)], 1.0)
+	assert len(got)==PLANT_CORNERS
+	assert got[2].at.y==16.0
+	assert got[0].leafy==1
+	var lost = _plant(0.0)
+	lost.up = vec3(0.0, 0.0, 0.0)
+	assert len(corners([lost], 1.0))==0
+	assert shapes([lost], 1.0)[0].seen==0
+}
+
+test "a plant fades step by step, and only so many at once" {
+	let new = LivingFade { before: 0.0, far: 0, known: 1 }
+	assert fades([new, new], 0.25, false, 1)[0]==0.25
+	assert fades([new], 0.25, true, 9)[0]==1.0
+	assert fades([LivingFade { before: 0.1, far: 1, known: 1 }], 0.25, false, 9)[0]==0.0
+}
+
+test "leaves fall in winter, not from evergreen trees" {
+	assert season(1000, -1000, true, false).cover==0
+	assert season(1000, -1000, true, true).cover==10
+	assert season(1000, 0, false, false).season==10
+	assert season(1, 1000, true, false).cover==1
+	let c = leaves(LivingTint { r: 0.5, g: 0.5, b: 0.5, a: 1.0 }, LivingSeason { season: 0, cover: 5 }, false)
+	assert c.r>0.8&&c.g<0.22&&c.a==0.5
+}
+
+test "roots come out in three steps" {
+	assert roots(90, 30)==1
+	assert roots(90, 31)==2
+	assert roots(90, 90)==3
+	assert roots(90, 91)==0
+}
+
+test "a tree that lies starts at its foot" {
+	let t = LivingTrunk {
+		center: vec3(0.0, 0.0, 0.0), axis: vec3(1.0, 0.0, 0.0), right: vec3(0.0, 1.0, 0.0), radius: 0.5, half: 1.5, turned: 1,
+		trunk_radius: 50, trunk_height: 400,
+	}
+	let m = trunk(t)
+	assert m[9]==-2.0&&m[1]==1.0
+}

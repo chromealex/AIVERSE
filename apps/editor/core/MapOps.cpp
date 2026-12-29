@@ -261,6 +261,7 @@ void setThing(DocEntity& e, const Json& with) {
         else if (name == "x") e.x = float(value.toDouble());
         else if (name == "z") e.z = float(value.toDouble());
         else if (name == "id") e.id = value.str();
+        else if (name == "at") e.at = value; // a place of a planet
         else if (name == "garrison") e.garrison = int(value.integer());
         else if (name == "amount") e.amount = float(value.toDouble());
         else if (value.isNull()) e.extra.erase(name);

@@ -112,6 +112,11 @@ std::vector<PeerLine> peerLines(render::float3 eye, render::float3 target) {
     return copiedAs<PeerLine>(nemi_editor_fdg_peer_lines(value(eye), value(target)));
 }
 
+float snapStep(float was, float asked, float least, float most) {
+    const BriefEditorMemory memory;
+    return nemi_editor_fdg_snap_step(was, asked, least, most);
+}
+
 bool boxBeside(const render::mat4& clip, render::float3 center, render::float3 half, float margin, float distance) {
     const BriefEditorMemory memory;
     return nemi_editor_fdg_box_beside(items(std::span(clip.m)), value(center), value(half), margin, distance);

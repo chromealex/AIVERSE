@@ -106,8 +106,11 @@ fn agreed(head, key: str) -> bool {
 }
 
 // Where the head of a message ends, after the empty line; -1 while it is not whole.
-fn head_end(d: [u8]) -> int {
-	for i in 0..len(d)-3 {
+fn head_end(d: [u8]) -> int = head_end_in(d, 0, len(d))
+
+// The same for the bytes from `from` to `to`.
+fn head_end_in(d: [u8], from, to: int) -> int {
+	for i in from..to-3 {
 		if d[i]==13&&d[i+1]==10&&d[i+2]==13&&d[i+3]==10 { return i+4 }
 	}
 	return -1
@@ -122,12 +125,6 @@ value struct WebFrame {
 	last: bool // of its message
 }
 
-value struct WebReading {
-	used: int    // bytes read
-	partial: int // bytes of the message that is coming in
-	damaged: bool
-}
-
 fn _kind(x: int) -> WebFrameKind {
 	return match x {
 		0 => More
@@ -140,49 +137,32 @@ fn _kind(x: int) -> WebFrameKind {
 	}
 }
 
-// The whole frames at the start of `d`, with their masks taken off in place. Stops after Close and at a damaged frame.
-fn frames(d: [u8], server: bool, reading: [WebReading]) -> [WebFrame] {
-	let out: [WebFrame] = []
-	var at = 0
-	reading[0].damaged = false
-	while len(d)-at>=2 {
-		let masked = d[at+1]>=MASKED
-		var size: long = d[at+1]&127
-		let wide = size==126 ? 2 : size==127 ? 8 : 0
-		if len(d)-at<2+wide { break }
-		if wide>0 {
-			size = 0
-			for i in 0..wide { size = size<<8|long(d[at+2+i]) }
-		}
-		// Clients always mask.
-		if size<0||size>MOST_MESSAGE||server&&!masked {
-			reading[0].damaged = true
-			break
-		}
-		let mask = at+2+wide
-		let start = mask+(masked ? 4 : 0)
-		if len(d)-start<size { break }
-		let n = int(size)
-		if masked {
-			for i in 0..n { d[start+i] = d[start+i]^d[mask+(i&3)] }
-		}
-		let kind = _kind(d[at]&15)
-		let last = d[at]>=LAST
-		if kind==Text||kind==Bytes { reading[0].partial = 0 }
-		if kind==More||kind==Text||kind==Bytes {
-			reading[0].partial += n
-			if reading[0].partial>MOST_MESSAGE {
-				reading[0].damaged = true
-				break
-			}
-			if last { reading[0].partial = 0 }
-		}
-		push(out, WebFrame { start: start, size: n, kind: kind, last: last })
-		at = start+n
-		if kind==Close { break }
+// The first frame of the bytes from `from` to `to`, with its mask taken off in place. `start` is 0 while more has to come, and -1
+// for a damaged one.
+fn next_frame(d: [u8], from, to: int, server: bool) -> WebFrame {
+	var f = WebFrame { start: 0, size: 0, kind: Other, last: false }
+	if to-from<2 { return f }
+	let masked = d[from+1]>=MASKED
+	var size: long = d[from+1]&127
+	let wide = size==126 ? 2 : size==127 ? 8 : 0
+	if to-from<2+wide { return f }
+	if wide>0 {
+		size = 0
+		for i in 0..wide { size = size<<8|long(d[from+2+i]) }
 	}
-	reading[0].used = at
-	return out
+	// Clients always mask.
+	if size<0||size>MOST_MESSAGE||server&&!masked {
+		f.start = -1
+		return f
+	}
+	let start = from+2+wide+(masked ? 4 : 0)
+	if to-start<size { return f }
+	f.start = start
+	f.size = int(size)
+	f.kind = _kind(d[from]&15)
+	f.last = d[from]>=LAST
+	if masked { _cross(d, start, f.size) }
+	return f
 }
 
 // The first frame of `d` for gRPC, which allows no extensions, wants masks from a client only and has short, whole frames of the
@@ -212,40 +192,54 @@ fn first_frame(d: [u8], masked: bool, most: long) -> WebFrame {
 	return f
 }
 
-// A whole message as one frame. A client passes the state of its masks.
-fn frame(code: int, d: [u8], server: bool, masks: [u32]) -> [u8] {
-	let out: [u8] = array(len(d)+MOST_START, 0)
-	return out[..frame_into(code, d, server, masks, out)]
-}
-
 const MOST_START = 14 // bytes of a frame before its message
 
-// The same into the memory of the host, which has place for MOST_START bytes more than the message; gives the bytes.
+// The start of a frame with a message of n bytes, to d[at..]; gives where the message goes. A client's has room for its mask.
+fn frame_head(code, n: int, server: bool, d: [u8], at: int) -> int {
+	let wide = n<126 ? 0 : n<65536 ? 2 : 8
+	d[at] = LAST|code
+	d[at+1] = (server ? 0 : MASKED)|(wide==0 ? n : wide==2 ? 126 : 127)
+	for i in 0..wide { d[at+1+wide-i] = int((long(n)>>(8*i))&255) }
+	return at+2+wide+(server ? 0 : 4)
+}
+
+// A client's masks: each from the one before.
+fn next_mask(mask: long) -> long = (mask*1664525+1013904223)&LOW
+
+// Puts the mask before the message at `start`, and over it.
+fn masked(d: [u8], start, n: int, mask: long) {
+	for i in 0..4 { d[start-4+i] = int((mask>>(8*i))&255) }
+	_cross(d, start, n)
+}
+
+// The four bytes before `start` over the n bytes from there.
+fn _cross(d: [u8], start, n: int) {
+	if n<64 {
+		for i in 0..n { d[start+i] = d[start+i]^d[start-4+(i&3)] }
+		return
+	}
+	// The round of one frees the key: this runs in the memory of connections too.
+	for _ in 0..1 {
+		let key: [u8] = array(64, 0)
+		for i in 0..64 { key[i] = d[start-4+(i&3)] }
+		for b in 0..n/64 {
+			let at = start+b*64
+			for i in 0..64 { d[at+i] = d[at+i]^key[i] }
+		}
+	}
+	for i in n/64*64..n { d[start+i] = d[start+i]^d[start-4+(i&3)] }
+}
+
+// A whole message as one frame into the memory of the host, which has place for MOST_START bytes more than the message; gives the
+// bytes. A client passes the state of its masks.
 fn frame_into(code: int, d: [u8], server: bool, masks: [u32], out: [u8]) -> int {
 	let n = len(d)
-	let wide = n<126 ? 0 : n<65536 ? 2 : 8
-	let start = 2+wide+(server ? 0 : 4)
-	out[0] = LAST|code
-	out[1] = (server ? 0 : MASKED)|(wide==0 ? n : wide==2 ? 126 : 127)
-	for i in 0..wide { out[1+wide-i] = int((long(n)>>(8*i))&255) }
-	if server {
-		for i in 0..n { out[start+i] = d[i] }
-		return start+n
+	let start = frame_head(code, n, server, out, 0)
+	for i in 0..n { out[start+i] = d[i] }
+	if !server {
+		masks[0] = next_mask(masks[0])
+		masked(out, start, n, masks[0])
 	}
-	let mask = (masks[0]*1664525+1013904223)&LOW
-	masks[0] = mask
-	for i in 0..4 { out[start-4+i] = int((mask>>(8*i))&255) }
-	if n<64 {
-		for i in 0..n { out[start+i] = d[i]^out[start-4+(i&3)] }
-		return start+n
-	}
-	let key: [u8] = array(64, 0)
-	for i in 0..64 { key[i] = out[start-4+(i&3)] }
-	for b in 0..n/64 {
-		let at = b*64
-		for i in 0..64 { out[start+at+i] = d[at+i]^key[i] }
-	}
-	for i in n/64*64..n { out[start+i] = d[i]^key[i&63] }
 	return start+n
 }
 
@@ -456,15 +450,16 @@ test "frames there and back" {
 	for n in [0, 5, 125, 126, 70000] {
 		let d: [u8] = array(n, 7)
 		let masks: [u32] = [1]
-		let f = frame(2, d, false, masks)
-		let state = [WebReading { used: 0, partial: 0, damaged: false }]
-		let all = frames(f, true, state)
-		assert len(all)==1&&all[0].size==n&&all[0].last&&state[0].used==len(f)&&all[0].kind==Bytes
-		if n>0 { assert f[all[0].start+n-1]==7 }
-		let one = first_frame(f, true, 100000)
-		assert one.start==all[0].start&&one.size==n&&one.last&&first_frame(f, false, 100000).start==-1
-		frames(frame(2, d, true, masks), true, state)
-		assert state[0].damaged
+		let f: [u8] = array(n+MOST_START, 0)
+		let whole = frame_into(2, d, false, masks, f)
+		let one = first_frame(f[..whole], true, 100000)
+		let same = next_frame(f, 0, whole, true)
+		assert same.size==n&&same.last&&same.start+n==whole&&same.kind==Bytes
+		if n>0 { assert f[same.start+n-1]==7 }
+		assert next_frame(f, 0, whole-1, true).start==0
+		assert one.start==same.start&&one.size==n&&one.last&&first_frame(f[..whole], false, 100000).start==-1
+		let served = frame_into(2, d, true, masks, f)
+		assert next_frame(f, 0, served, true).start==-1&&next_frame(f, 0, served, false).size==n
 	}
 }
 

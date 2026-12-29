@@ -41,6 +41,7 @@ use net_pace
 use net_rollback
 use net_secure
 use net_web
+use net_ws
 use online
 use plugin_text
 use real
@@ -60,6 +61,7 @@ use sound_words
 use space
 use neural_lines
 use physics_sound
+use speech_desk
 use speech_ipa
 use speech_line
 use speech_plan
@@ -353,28 +355,12 @@ use xr_tools
 	return net_web.accept_key(key)
 }
 
-@export(nemi_fdg_web_question) fn web_question(host, path, key: str) -> str {
-	return net_web.question(host, path, key)
-}
-
-@export(nemi_fdg_web_answer) fn web_answer(head: str, good: [bool]) -> str {
-	return net_web.answer(head, good)
-}
-
-@export(nemi_fdg_web_agreed) fn web_agreed(head, key: str) -> bool {
-	return net_web.agreed(head, key)
-}
-
 @export(nemi_fdg_web_head_end) fn web_head_end(d: [u8]) -> int {
 	return net_web.head_end(d)
 }
 
-@export(nemi_fdg_web_frames) fn web_frames(d: [u8], server: bool, reading: [net_web.WebReading]) -> [net_web.WebFrame] {
-	return net_web.frames(d, server, reading)
-}
-
-@export(nemi_fdg_web_frame) fn web_frame(code: int, d: [u8], server: bool, masks: [u32]) -> [u8] {
-	return net_web.frame(code, d, server, masks)
+@export(nemi_fdg_net_ws) fn net_ws_of(ask: fn(net_ws.WsAsk, ptr, long) -> long, host, path, key: str, masks: long, dead: bool, facts: ptr) -> fn(net_ws.WsOp, long, ptr) -> long {
+	return net_ws.open(ask, host, path, key, masks, dead, facts)
 }
 
 @export(nemi_fdg_web_frame_into) fn web_frame_into(code: int, d: [u8], server: bool, masks: [u32], out: [u8]) -> int {
@@ -1089,6 +1075,10 @@ struct HapticsEffect {
 @export(nemi_fdg_speech_bank) fn speech_bank(text: str) -> [u8] {
 	if let v = json.parse(text) { return reflect.encode(speech_line.read(v)) }
 	return []
+}
+
+@export(nemi_fdg_speech_desk) fn speech_desk_of(ask: fn(speech_desk.DeskAsk, long, long) -> long, most: int, facts: ptr) -> fn(speech_desk.DeskOp, long, long) -> long {
+	return speech_desk.open(ask, most, facts)
 }
 
 @export(nemi_fdg_speech_line_key) fn speech_line_key(text: str) -> str {

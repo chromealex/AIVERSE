@@ -1,4 +1,4 @@
-// When a weapon may fire (engine/mechanics/EcsWeaponLaunchSystems.h, EcsTimedMechanics.h): magazines that take time to change, shots on whole ticks or
+// When a weapon may fire (engine/mechanics/EcsWeaponLaunchSystems.h, EcsTimedMechanics.h, AttackTiming.h): magazines that take time to change, shots on whole ticks or
 // with a period of their own, several in one tick when it is short, and health that grows back.
 //
 // GPU-TWIN: exempt. A handful of numbers for each weapon a tick.
@@ -63,6 +63,33 @@ fn healed[T: real.Real](state: [T], points, most: int, dt: T) -> int {
 	return now
 }
 
+// What is left of a wait after `spent`. Numbers with a floating point: less than a nanosecond is the noise of the ticks added up and counts as over.
+fn _wait_left[T: real.Real](wait, spent: T) -> T {
+	let zero = real.whole(wait, 0)
+	let left = real.most(zero, wait)-spent
+	return real.float(left)<=0.000000001 ? zero : real.most(zero, left)
+}
+
+// x: what is left of a windup or a recovery, y: the part of `passed` that it did not need.
+fn attack_waited[T: real.Real](wait, passed: T) -> real.Flat[T] {
+	let zero = real.whole(wait, 0)
+	let have = real.most(zero, passed)
+	let left = _wait_left(wait, have)
+	return real.Flat { x: left, y: real.most(zero, have-real.most(zero, real.most(zero, wait)-left)) }
+}
+
+// After a shot the cooldown and the recovery run at the same time. `clocks`: what is left of both, 0 of a recovery that there is not.
+// Returns the part of `passed` that the next windup may use.
+fn attack_rested[T: real.Real](clocks: [T], passed: T) -> T {
+	let zero = real.whole(passed, 0)
+	let have = real.most(zero, passed)
+	let wait = real.most(real.most(zero, clocks[0]), clocks[1])
+	let used = real.most(zero, wait-_wait_left(wait, have))
+	clocks[0] = _wait_left(clocks[0], used)
+	clocks[1] = attack_waited(clocks[1], used).x
+	return real.most(zero, have-used)
+}
+
 test "a magazine takes its time" {
 	let m = reloaded(Magazine { loaded: 3, spare: 40, done: 0 }, 30, 60, 10, true)
 	assert m.done==70
@@ -77,4 +104,13 @@ test "a short period fires several times in a tick" {
 	let s = fired(c, 100, 0, 1, 5, 100, real.Fix { raw: 3277 }, true)
 	assert s.shots==4
 	assert c[0].raw==724
+}
+
+test "what a windup leaves goes on to the recovery" {
+	let after = attack_waited(real.Fix { raw: 1966 }, real.Fix { raw: 3277 })
+	assert after.x.raw==0&&after.y.raw==1311
+	let clocks = [real.Fix { raw: 655 }, real.Fix { raw: 983 }]
+	assert attack_rested(clocks, after.y).raw==328
+	assert clocks[0].raw==0&&clocks[1].raw==0
+	assert attack_waited(real.Float { v: 0.30000000000000004 }, real.Float { v: 0.3 }).x.v==0.0
 }

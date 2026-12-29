@@ -1,0 +1,145 @@
+// Ways of large and hurried vehicles (engine/mechanics/traffic/TrafficRoutes.h): the exit of a junction that leads to the destination over wide roads, and
+// a short way around something that blocks the road.
+//
+// GPU-TWIN: exempt. A few vehicles at a time ask, at junctions and when they are stuck.
+use graphs
+use real
+
+// A road: the junctions at its two ends (-1: none), and whether it has lanes and is wide enough.
+value struct DetourRoad {
+	low, high: int
+	lanes, wide: bool
+}
+
+// The side by which to leave a junction. `sides`: the road on each of its four sides, -1: none; `entered`: the side it came by; `usual`: the side for
+// when nothing leads there. The first and the last road may be narrow, but not the exit unless the destination is there.
+fn wide_exit(roads: [DetourRoad], junctions: int, sides: [int], here, entered, from, destination, usual: int) -> int {
+	if from==destination||here<0||here>=junctions { return usual }
+	let links: [[int]] = map(range(0, junctions+1), _ => [])
+	for i in 0..len(roads) {
+		let w = roads[i]
+		if !w.lanes||!(w.wide||i==from||i==destination) { continue }
+		if w.low>=0&&w.high>=0 {
+			push(links[w.low], w.high)
+			push(links[w.high], w.low)
+		}
+		if i==destination {
+			if w.low>=0 { push(links[junctions], w.low) }
+			if w.high>=0 { push(links[junctions], w.high) }
+		}
+	}
+	if let ways = graphs.bfs(links, junctions) {
+		var best: long = graphs.INFINITE
+		var exit = usual
+		for side in 0..len(sides) {
+			let q = sides[side]
+			if side==entered||q<0 { continue }
+			let w = roads[q]
+			if !w.lanes||(!w.wide&&q!=destination) { continue }
+			if q==destination { return side }
+			let other = w.low==here ? w.high : w.low
+			if other>=0&&ways.distance[other]<min(ways.distance[here], best) {
+				best = ways.distance[other]
+				exit = side
+			}
+		}
+		return exit
+	}
+	return usual
+}
+
+// How to look for a way around: `radius` steps of the size `step` to each side; the end may be `near` the goal; legs up to `leg`, looked at in
+// `looks` places of each cell.
+struct Around[T] {
+	step, near, leg: T
+	radius, looks: int
+}
+
+// The points x, y of a way over places where clear(x, y) is true, from `start` until near `goal`, without cutting corners; empty if there is none.
+fn around[T: real.Real](start, goal: real.Flat[T], how: Around[T], clear: fn(long, long) -> bool) -> [T] {
+	let r = max(how.radius, 1)
+	let n = 2*r+1
+	let xs = map(range(0, n), i => start.x+real.times(how.step, long(i-r)))
+	let ys = map(range(0, n), i => start.y+real.times(how.step, long(i-r)))
+	let free: [bool] = []
+	for y in ys { for x in xs { push(free, clear(real.bits(x), real.bits(y))) } }
+	let origin = r*n+r
+	free[origin] = true
+	let links: [[int]] = map(range(0, n*n), _ => [])
+	for y in 1..n-1 {
+		for x in 1..n-1 {
+			let i = y*n+x
+			if !free[i] { continue }
+			for down in -1..2 {
+				for right in -1..2 {
+					let to = i+down*n+right
+					if to!=i&&free[to]&&free[i+right]&&free[i+down*n] { push(links[i], to) }
+				}
+			}
+		}
+	}
+	let out: [T] = []
+	if let ways = graphs.bfs(links, origin) {
+		var end = -1
+		var best = real.whole(how.step, 100000)
+		for i in 0..n*n {
+			if ways.distance[i]==graphs.INFINITE { continue }
+			let far = _square(real.Flat { x: xs[i%n], y: ys[i/n] }, goal)
+			if far<best {
+				best = far
+				end = i
+			}
+		}
+		if end<0||how.near*how.near<best { return out }
+		let points: [real.Flat[T]] = []
+		var i = end
+		while i!=origin {
+			push(points, real.Flat { x: xs[i%n], y: ys[i/n] })
+			i = ways.parent[i]
+		}
+		push(points, start)
+		reverse(points)
+		push(out, start.x)
+		push(out, start.y)
+		var at = 0
+		while at+1<len(points) {
+			var next = at+1
+			while next+1<len(points)&&!(how.leg*how.leg<_square(points[next+1], points[at]))&&_sees(points[at], points[next+1], how.looks, clear) { next++ }
+			push(out, points[next].x)
+			push(out, points[next].y)
+			at = next
+		}
+	}
+	return out
+}
+
+fn _square[T: real.Real](a, b: real.Flat[T]) -> T {
+	let d = real.less(a, b)
+	return real.dot(d, d)
+}
+
+fn _sees[T: real.Real](a, b: real.Flat[T], looks: int, clear: fn(long, long) -> bool) -> bool {
+	let d = real.less(b, a)
+	let count = max(long(1), real.floored(real.times(real.root(real.dot(d, d)), long(looks)))+1)
+	for i in 1..count+1 {
+		let p = real.plus(a, real.scaled(d, real.ratio(a.x, i, count)))
+		if !clear(real.bits(p.x), real.bits(p.y)) { return false }
+	}
+	return true
+}
+
+test "around a wall" {
+	let how = Around { step: real.Fix { raw: 16384 }, near: real.Fix { raw: 98304 }, leg: real.Fix { raw: 131072 }, radius: 12, looks: 8 }
+	let at = real.Flat { x: real.Fix { raw: 0 }, y: real.Fix { raw: 0 } }
+	let goal = real.Flat { x: real.Fix { raw: 196608 }, y: real.Fix { raw: 0 } }
+	assert len(around(at, goal, how, (x, y) => x==x&&y==y))==8
+	let way = around(at, goal, how, (x, y) => !(x>50000&&x<80000&&abs(y)<60000))
+	assert len(way)>4&&way[len(way)-2].raw==196608
+	assert len(around(at, goal, how, (x, _) => x<50000))==0
+}
+
+test "a wide exit" {
+	let roads = [DetourRoad { low: 0, high: 1, lanes: true, wide: false }, DetourRoad { low: 0, high: 2, lanes: true, wide: true }, DetourRoad { low: 2, high: 1, lanes: true, wide: true }, DetourRoad { low: 1, high: -1, lanes: true, wide: false }]
+	assert wide_exit(roads, 3, [0, 1, -1, -1], 0, -1, -1, 3, 0)==1
+	assert wide_exit(roads, 3, [0, 1, -1, -1], 0, 1, -1, 3, 0)==0
+}

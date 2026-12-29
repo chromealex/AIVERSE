@@ -5,7 +5,6 @@
 #include "engine/platform/EnhancedInputPresets.h"
 #include "StudioHierarchyGroups.h"
 #include "engine/game/Components.h"
-#include "StudioOrientedCollider.h"
 #include "StudioEntityNesting.h"
 #include "apps/editor/fledge/EditorOps.h"
 #include "apps/editor/fledge/StudioForms.h"
@@ -360,6 +359,7 @@ bool validWorldProcessDocumentRef(const editor::MapDoc& map,std::string_view com
             entity.extra["components"].has(std::string(target))))++found;
     return found==1;
 }
+Json panelRule(const char* name, const Json& params) { return fledge::editorStep("panel_rules", name, params)["result"]; }
 Json objectsStep(const char* name, const Json& asked) { return fledge::editorStep("studio_objects", name, asked)["result"]; }
 // The objects that may point to others, without those that go.
 Json objectsWithParts(const editor::MapDoc& map,const std::set<int>& without={}) {
@@ -2927,7 +2927,8 @@ Json StudioSession::dispatch(const Json& request) {
                 Json asked=Json::array();
                 for(const auto& c:agentChanges_.items())if(c.getStr("scope")==scope&&c.getStr("historyId")==id&&!id.empty())asked.push(c);
                 bool allowed=false;
-                for(const auto& link:agentHistoryLinks(std::move(asked)).items())
+                const Json links=agentHistoryLinks(std::move(asked));
+                for(const auto& link:links.items())
                     allowed|=link.getStr("historyVersion")==p.getStr("expectedVersion")&&link.getBool(direction=="undo"?"canUndo":"canRedo");
                 if(!allowed)throw std::runtime_error("Agent edit is not at the current history boundary; refresh History");
                 if(scope=="map"){
@@ -3849,25 +3850,16 @@ Json StudioSession::dispatchImplCore(const Json& request) {
         } else if (method=="studio.assetDependencyPage"){
             if(ws_.project.dir.empty()||params.getStr("expectedProject")!=ws_.project.dir)
                 throw std::runtime_error("Dependency project changed");
-            const auto read=[&](const char* key,int64_t def,int64_t min,int64_t max){
-                if(!params.has(key))return def;
-                const auto v=params.getInt(key,-1);
-                if(!params[key].isNumber()||params[key].numberLiteral()!=std::to_string(v)||v<min||v>max)
-                    throw std::runtime_error("Invalid dependency page parameter");
-                return v;
-            };
             StudioAssetCatalog catalog(ws_.project.dir);catalog.rebuild(false);
             const auto entry=catalog.byPath(params.getStr("path"));
             if(!params["path"].isString()||!entry)throw std::runtime_error("Dependency asset is not indexed");
-            if((params.has("direction")&&!params["direction"].isString())||
-               (params.has("expectedToken")&&!params["expectedToken"].isString()))
-                throw std::runtime_error("Invalid dependency page selection");
-            const auto depth=read("depth",16,0,16),offset=read("offset",0,0,65536),limit=read("limit",50,1,100);
+            Json asked=Json::object();asked.set("params",params);
+            const Json page=panelRule("page",asked);
             StudioDependencyCoverage coverage;
             const auto refs=studioCollectProjectAssetReferences(ws_.project.dir,editor::loadMaterialLibrary(ws_),
                 ws_.project.rulesJson,ws_.map.toJson(),ws_.project.manifest,catalog.all(),&coverage);
-            auto result=studioDependencyPage(refs,entry->path,entry->directory,size_t(depth),params.getStr("direction","all"),
-                size_t(offset),size_t(limit),coverage.json(),params.getStr("expectedToken"));
+            auto result=studioDependencyPage(refs,entry->path,entry->directory,size_t(page.getInt("depth")),params.getStr("direction","all"),
+                size_t(page.getInt("offset")),size_t(page.getInt("limit")),coverage.json(),params.getStr("expectedToken"));
             result.set("path",str(entry->path));result.set("guid",str(entry->guid));
             reply.set("result",std::move(result));
         } else if (method == "studio.assetReferences") {
@@ -5110,12 +5102,10 @@ Json StudioSession::dispatchImplCore(const Json& request) {
         } else if (method == "studio.setProperties") {
             // Several properties of one component as ONE undo step (paste / reset).
             const Json& values=params["values"];
-            if(!values.isObject() || values.members().empty())throw std::runtime_error("Missing property values");
-            if(values.members().size()>64)throw std::runtime_error("Too many properties");
+            Json asked=Json::object();asked.set("params",params);
             std::vector<std::string> targets;
-            if(params["entityIds"].isArray()){for(const auto& v:params["entityIds"].items())if(v.isString())targets.push_back(v.str());}
-            else targets.push_back(params.getStr("entityId"));
-            if(targets.empty() || targets.size()>10000)throw std::runtime_error("Invalid entity list");
+            const Json picked=panelRule("targets",asked);
+            for(const auto& id:picked.items())targets.push_back(id.str());
             editor::MapDoc::CompoundEdit batch(ws_.map);
             if(params.has("expectedRevision")){
                 if(!params["expectedRevision"].isNumber()||params["expectedRevision"].integer(-1)!=int64_t(ws_.map.revision))throw std::runtime_error("Stale transform revision");
@@ -5194,29 +5184,9 @@ Json StudioSession::dispatchImplCore(const Json& request) {
                     if(!remaining.erase(id))continue;
                     auto& box=colliders.at(i);
                     if(lockedIds().contains(id) || hiddenIds().contains(id))throw std::runtime_error("Collider is locked or hidden.");
-                    if(componentId=="OrientedBoxCollider"){
-                        editOrientedCollider(box,values);
-                        continue;
-                    }
-                    if(box.has("yaw") ||
-                       box["min"].size()!=3 || box["max"].size()!=3)
-                        throw std::runtime_error("Select an editable axis-aligned box.");
-                    for(const auto& [key,value]:values.members()){
-                        if(key=="ledge"){
-                            if(value.type()!=Json::Type::Bool)throw std::runtime_error("Expected a ledge checkbox value.");
-                            if(values.getBool("ledge"))box.set("ledge",value);
-                            else box.erase("ledge");
-                            continue;
-                        }
-                        const auto axis=key.size()==4?std::string_view("XYZ").find(key.back()):std::string_view::npos;
-                        const auto bound=key.substr(0,3);
-                        if((bound!="min" && bound!="max") || axis==std::string_view::npos || !value.isNumber())
-                            throw std::runtime_error("Invalid collider coordinate.");
-                        box.member(bound).at(axis)=value;
-                    }
-                    for(size_t axis=0;axis<3;++axis)
-                        if(box["min"][axis].toDouble()>=box["max"][axis].toDouble())
-                            throw std::runtime_error("Each minimum must be less than its maximum.");
+                    Json sides=Json::object();
+                    sides.set("box",box);sides.set("values",values);
+                    box=panelRule(componentId=="OrientedBoxCollider"?"turned_box":"box",sides);
                 }
                 if(!remaining.empty())throw std::runtime_error("Collider no longer exists.");
                 if(staged!=ws_.map.toJson()){

@@ -12,6 +12,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | LIQUA: water with FLIP and APIC | `liquid_flip.fdg` | the step in `LiquaFlip.h` |
 | LIQUA: surface for pictures | `liquid_mesh.fdg` | the marching cubes in `LiquaMesh.h` |
 | Cloth | `cloth.fdg` | the solver in `Cloth.cpp` |
+| How often far cloths move | `cloth_lod.fdg` | the plan in `cloth/TemporalLod.cpp` |
 | Soft block of foam or gel under the hand, on the processor and the GPU | `volume.fdg`, `compute/shaders/volume.fdg` | `VolumeStep.inc`, `VolumeMetal.h.in` |
 | Destruction: debris that falls, rolls and topples, damage of a blast | `rubble.fdg` | the ticks in `Debris.h` |
 | Destruction: loads and bending of a building | `bearing.fdg` | the solver in `Load.h` |
@@ -38,7 +39,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | What the eye gets of the weather: fronts, funnels, hurricanes, lightning, clouds, rain | `seen_weather.fdg` | `world/PhysisWeatherPresentation.h`, `PhysisSkyBridge.h` |
 | Plants that nature broke, where its pictures look, the wind for plants and water, rules of a map for them | `plant_falls.fdg`, `nature_places.fdg` | `world/PhysisNatureFallHost.h`, `PhysisNaturePresentation.h`, `PhysisNatureRuntimeConfig.h`, parts of `PhysisNatureRuntime.h` |
 | Plates that answer to shots, the item of a station | `plates.fdg` | `mechanics/EcsReactiveTargets.h` |
-| Magazines, shots of a tick, health that grows back | `weapon_clock.fdg` | the rules in `mechanics/EcsTimedMechanics.h`, `EcsWeaponLaunchSystems.h` |
+| Magazines, shots of a tick, windups and recoveries, health that grows back | `weapon_clock.fdg` | the rules in `mechanics/EcsTimedMechanics.h`, `EcsWeaponLaunchSystems.h`, `AttackTiming.h` |
 | Hits handed on (NEXUS), exact transfers (TRANSMUTE) | `trades.fdg` | the rules in `mechanics/EcsDamageSystems.h`, `EcsTransmute.h` |
 | Tones that break things and their way through a building; shadows that carry | `resonance.fdg`, `umbra.fdg` | `mechanics/Resonance.h`, `world/ResonanceLinks.h`, `mechanics/Umbra.h`, `UmbraSupport.h` |
 | Snow on planets | `planet_snow.fdg` | `world/PhysisPlanetSnow*.h` |
@@ -104,6 +105,9 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | SYNAPSE: pictures for image networks, files of training examples | `neural_picture.fdg`, `neural_examples.fdg` | `NeuralImage.cpp`, `NeuralDataset.cpp` |
 | Models from documents: parts, joints, meshes, materials, bakes, fur, clips, report; the inspector | `document_*.fdg`, `model_shape.fdg`, `model_build.fdg`, `model_paint.fdg`, `model_scene.fdg`, `model_inspect.fdg` | `Document.cpp`, `Parts.cpp`, `Generators.cpp`, `Joints.cpp`, `MeshOps.cpp`, `TextureBake.cpp`, `Inspector.cpp` of `libraries/modeling` |
 | Streets: the net of roads, curved roads, drivers, ways on foot | `traffic.fdg` | `mechanics/Traffic.h` |
+| Wide roads for large vehicles, a way around a jam (package graphs) | `traffic_ways.fdg` | `mechanics/traffic/TrafficRoutes.h` |
+| Scenes of a story: lines, choices, people, consequences | `story_scenes.fdg`, `keyed.fdg` | the rules in `nemilib/mechanics/NarrativeScenes.h` |
+| Small stories: places, choices, facts | `small_stories.fdg`, `keyed.fdg` | `mechanics/Narrative.h` |
 
 What is left of these files holds the memory of a field and calls the functions. Their `io` layouts did not change, so saved
 games open.
@@ -316,6 +320,9 @@ The owner decided on 2026-12-29 to move the rest first and to tune afterwards, b
 - PHYSIS: reading a map 74 and 120 us, whether a field of an edit is sound 0.044 and 0.075 us, colours of 4,096 points 48 and 70 us.
 - PHYSIS: a frame of the weather for the eye 1.78 and 2.45 us, the rules of a map for its pictures 0.21 and 0.64 us.
 - Small steps of mechanics, nanoseconds: a plate 9 and 15, a hit on it 2 and 16, a tone 8 and 14, a weapon in a tick 23 and 46.
+- Stories, microseconds: a tick of a scene in which nothing happens 0.17 and 2.2, one with a command 3.1 and 12.3 (the story and the state cross the border at each
+  call), the check of a story 4.4 and 3.6. Small stories: what may be chosen 0.05 and 0.78, a choice 1.46 and 2.24.
+- Attacks, nanoseconds: a windup 1.8 and 5.1, a rest 1.8 and 12.
 - SHATTER: the beginning of many bodies at once (1.5 times), adding chunks one by one (1.25 times). Doors: 64 bodies at 8 doors (2.1 times).
 
 ## Differences

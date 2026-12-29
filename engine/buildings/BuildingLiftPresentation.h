@@ -133,20 +133,15 @@ inline BuildingLiftPresentationFrame buildingLiftVisualFrame(
         const float opening=
             it->second.snapshot().currentFloor==door.key.floor?
             liftDoorVisualOpen(it->second.snapshot()):0.f;
-        const float half=(door.x1-door.x0)*0.5f;
-        const float mid=(door.x0+door.x1)*0.5f;
-        const float leftX=door.x0-half*opening;
-        const float rightX=mid+half*opening;
         // The physical landing leaves are mounted just before the shaft.
         // Both use a door leaf mesh whose geometry begins at x=0/z=0.
+        const auto places=buildingLiftLeafPlaces(door.x0,door.x1,door.z,door.yMm,opening,
+                                                 buildingW,buildingD,origin,yaw);
         for(int side=0;side<2;++side){
             BuildingLiftVisualPose visual;
             visual.key=door.key;
             visual.left=(side==0);
-            visual.worldPosition=buildingLocalToWorld(
-                side==0?leftX:rightX,
-                float(door.yMm)/1000.f,door.z-0.06f,
-                buildingW,buildingD,origin,yaw);
+            visual.worldPosition=side==0?places.first:places.second;
             visual.yaw=yaw;visual.openFraction=opening;
             visual.stateRevision=it->second.snapshot().revision;
             frame.doorLeaves.push_back(visual);

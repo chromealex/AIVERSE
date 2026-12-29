@@ -15,7 +15,7 @@ struct SunVsmCostSample {
     SunVsmCostMode mode=SunVsmCostMode::Exact;
     double cpuMs=0,gpuMs=0;
     uint64_t cameraTriangles=0;
-    size_t retainedRecords=0;
+    uint64_t retainedRecords=0;
     bool gpuValid=false,matched=false,admitted=false,clean=false,qualityApproved=false;
 };
 constexpr size_t sunVsmCostIndex(SunVsmCostMode mode) noexcept {
@@ -25,7 +25,7 @@ constexpr size_t sunVsmCostIndex(SunVsmCostMode mode) noexcept {
 struct SunVsmCostSummary {
     double cpuMs=0,gpuMs=0;
     uint64_t cameraTriangles=0;
-    size_t retainedRecords=0;
+    uint64_t retainedRecords=0;
     bool ready=false;
 };
 

@@ -2,6 +2,7 @@
 // Pages and outlines of texture atlases, for tools/atlas. Written in Fledge (packages atlas and geometry). Throws
 // std::runtime_error when an item does not fit.
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <string>
 #include <vector>
@@ -66,16 +67,38 @@ struct AtlasSheet {
 std::vector<AtlasSheet> atlasSheets(const JsonRows& document);
 std::vector<AtlasSheet> atlasSheets(std::string_view text); // nothing when it is no JSON
 
-// The part of an RGBA picture that can be seen.
-struct AtlasSeen {
-    int32_t x, y, w, h, solid;
+// Draws the atlases of a game out of its pictures (apps/editor/fledge/atlas_build.fdg). `rules` as for atlasProps.
+struct AtlasSource {
+    std::string path;
+    bool sheet;         // the game cuts it up into frames of this size, see AtlasSheet
+    int32_t wide, tall;
 };
-AtlasSeen atlasSeen(std::span<const uint8_t> rgba, int w, int h, bool trim);
-
-// Draws a picture to a page, turned clockwise when asked: with its border `more` pixels outwards, or only a shape, see atlasShape.
-void atlasDraw(std::span<uint8_t> page, int wide, std::span<const uint8_t> rgba, int w, int h, const AtlasPlace& place, int more);
-void atlasDraw(std::span<uint8_t> page, int wide, std::span<const uint8_t> rgba, int w, int h, const AtlasPlace& place, std::span<const int32_t> shape);
-
-std::string atlasPageName(std::string_view group);
+struct AtlasPixels {
+    int w = 0, h = 0;   // 0: it cannot be read
+    const uint8_t* rgba = nullptr;
+};
+struct AtlasLimits {
+    bool trim;
+    int mostTexture, mipLevels;
+};
+struct AtlasDrawing {
+    struct LeftOut { std::string path, reason; int fits; }; // `fits`: the size at which it would go in, or -1
+    struct Group { std::string name; int textures, unique, pages; uint64_t used, area; };
+    struct Page { std::string group, file; bool alpha, mips; };
+    struct Texture { std::string path; int page, x, y, w, h, left, top, sourceW, sourceH; bool turned; std::vector<float> mesh; };
+    struct Sheet { std::string path; int across, down, w, h; };
+    int candidates = 0, copies = 0;
+    int64_t gpuBefore = 0;
+    std::vector<std::string> warnings;
+    std::vector<LeftOut> leftOut;
+    std::vector<Group> groups;
+    std::vector<Page> pages;
+    std::vector<Texture> textures;
+    std::vector<Sheet> sheets;
+    std::vector<int> used; // of the sources: those that the pages have now
+};
+// `sources` in the order of their paths. `read`: one of them, which stays until the next call; `page`: room for the pixels of the next page.
+AtlasDrawing drawAtlases(const JsonRows& rules, std::span<const AtlasSource> sources, const AtlasSettings& settings, const AtlasLimits& limits,
+                         const std::function<AtlasPixels(size_t)>& read, const std::function<uint8_t*(int, int)>& page);
 
 } // namespace nemi::fledge

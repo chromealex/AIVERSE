@@ -159,8 +159,7 @@ struct PrismaGraphLiveTarget {
 };
 inline std::vector<int> prismaCompositorCameraInputs(const PrismaCompositor& c){
     std::vector<int> used;
-    for(PrismaGraphId i=1;i<c.graph().resources().size();++i)
-        if(c.graph().resources()[i].external&&c.cameraInput(i)>=0)used.push_back(c.cameraInput(i));
+    for(const auto& p:c.pictures())if(p.camera>=0)used.push_back(p.camera);
     std::sort(used.begin(),used.end());used.erase(std::unique(used.begin(),used.end()),used.end());
     return used;
 }

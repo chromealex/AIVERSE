@@ -30,3 +30,12 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
   refuses the same on 18,000 random looks with wrong values and a card that fails at any call (`tests/fledge/sculpt_ids.cpp`). When one buffer cannot
   be made, the others are not asked for any more. A look at 80,000 triangles takes 2.0 to 2.2 ms with the corners from the processor and 3.7 with those
   from the card, on a card that does nothing.
+- The kernels that move a face (`face_card.fdg` behind `GpuActorStream`, `GpuMorphDeformer`, `GpuMorphMeshStream` and `GpuMorphSharedAsset`, which keep one
+  row of numbers each, `FaceCard.h`) see the same buffers, numbers and order on 6000 random scenes with two people, wrong values, lost frames and a card
+  that fails at any call, as Metal, Vulkan and GLES (`tests/fledge/face_card.cpp`). Without a fence on Vulkan a refusal now gives its reason, before it
+  was silent. A face of 50 shapes on 20,000 vertices takes 0.48 instead of 0.48 on Metal and 0.94 instead of 0.82 on Vulkan, on a card that does nothing.
+- The moving parts of buildings (`house_panes.fdg`, `lift_passage.fdg`, `room_sight.fdg`, the stairs in `building_route.fdg` and the orders of lifts in
+  `lift_frames.fdg`): boxes of doors, gates, windows and roofs that slide, doors and floors of lifts, ways over stairs, cells of the mesh of ways that a
+  box touches, the way out of a lift, passengers that ride, rooms one sees through doors. They are the same to the bit in both kinds of numbers for 400
+  houses, 24,000 views and 1500 rides (`tests/fledge/house_panes.cpp`). Slower: a place or the halves of a door take 0.05 instead of 0.002, as each is
+  a call now; the rooms one sees 3.7 instead of 2.9.

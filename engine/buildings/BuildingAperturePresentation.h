@@ -227,33 +227,13 @@ public:
             frame.error="No committed aperture presentation frame";
             return frame;
         }
-        const Real alpha=Real::fromRatio(
-            std::min(dtMs,animationMs),animationMs);
         for(auto& [id,e]:entries_){
-            // Stationary restored/initial partial poses must remain exact.
-            const Real target=Real::fromRatio(e.pose.physicalPermille,1000);
-            if(e.visualOpening<target)
-                e.visualOpening=fxMin(target,e.visualOpening+alpha);
-            else if(e.visualOpening>target)
-                e.visualOpening=fxMax(target,e.visualOpening-alpha);
-            for(uint8_t side=0;side<2;++side){
-                const Real shift=e.asset.halfTravel*e.visualOpening;
-                Vec3 position=e.pose.bounds.min;
-                if(e.asset.vertical){
-                    // Same geometry as BuildingDualLeafOwner::leafBounds.
-                    position.y+=e.asset.rise*e.visualOpening;
-                    if(side==1){
-                        if(e.asset.slidesAlongX)position.x+=e.asset.halfTravel;
-                        else position.z+=e.asset.halfTravel;
-                    }
-                }else if(e.asset.slidesAlongX){
-                    position.x+=side==0?-shift:e.asset.halfTravel+shift;
-                }else{
-                    position.z+=side==0?-shift:e.asset.halfTravel+shift;
-                }
-                frame.leaves.push_back({
-                    id,side,position,e.visualOpening,e.pose.revision});
-            }
+            BuildingPaneView view{e.pose.bounds.min,e.asset.halfTravel,e.asset.rise,e.visualOpening};
+            const auto places=buildingPaneFollow(view,e.asset.slidesAlongX,e.asset.vertical,
+                                                 e.pose.physicalPermille,dtMs,animationMs);
+            e.visualOpening=view.open;
+            frame.leaves.push_back({id,0,places.first,view.open,e.pose.revision});
+            frame.leaves.push_back({id,1,places.second,view.open,e.pose.revision});
         }
         frame.valid=true;
         return frame;
