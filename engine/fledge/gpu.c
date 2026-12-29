@@ -76,3 +76,52 @@ NEMI_GPU(int64_t, tell)(NemiGpuDoor *d, int32_t op, int64_t a, int64_t b, const 
     const NemiGpuMore more = {.text = {said}};
     return d->call(d, op, a, b, &more);
 }
+// Objects with memory of their own that Fledge code owns, see rooms.fdg.
+#if defined(NEMI_FLEDGE_PART) || defined(NEMI_FLEDGE_LIBRARY)
+typedef struct fl_memory fl_memory;
+fl_memory *nemi_fdg_memory_new(int64_t bytes);
+fl_memory *nemi_fdg_memory_use(fl_memory *m);
+int32_t nemi_fdg_memory_free(fl_memory *m);
+#else   // `fledge test` has no such memories: everything is in one
+typedef void fl_memory;
+#define nemi_fdg_memory_new(bytes) ((void)(bytes), (void *)"")
+#define nemi_fdg_memory_use(m) (m)
+#define nemi_fdg_memory_free(m) ((void)(m), 1)
+#endif
+#include <stdlib.h>
+typedef struct {
+    NemiGpuDoor door;         // whoever asks calls this
+    void *answers;            // a function value
+    fl_memory *room;
+} NemiRoomDoor;
+
+NEMI_GPU(void *, room)(int64_t bytes) { return nemi_fdg_memory_new(bytes); }
+NEMI_GPU(void *, room_here)(void) {
+    fl_memory *now = nemi_fdg_memory_use(0);
+    nemi_fdg_memory_use(now);
+    return now;
+}
+NEMI_GPU(int32_t, room_end)(void *room) { return nemi_fdg_memory_free((fl_memory *)room); }
+NEMI_GPU(int64_t, inside)(void *room, void *f, void *door, int64_t a, int64_t b, void *at) {
+    fl_memory *before = nemi_fdg_memory_use((fl_memory *)room);
+    const int64_t r = ((int64_t (*)(void *, void *, int64_t, int64_t, void *)) * (void **)f)(f, door, a, b, at);
+    nemi_fdg_memory_use(before);
+    return r;
+}
+static int64_t nemi_room_answer(NemiGpuDoor *d, int32_t what, int64_t a, int64_t b, const NemiGpuMore *more) {
+    NemiRoomDoor *r = (NemiRoomDoor *)d;
+    fl_memory *before = nemi_fdg_memory_use(r->room);
+    const int64_t v = ((int64_t (*)(void *, int32_t, int64_t, int64_t, void *)) * (void **)r->answers)(
+        r->answers, what, a, b, more ? (void *)(intptr_t)more->data : 0);
+    nemi_fdg_memory_use(before);
+    return v;
+}
+NEMI_GPU(void *, room_door)(void *room, void *f) {
+    NemiRoomDoor *r = (NemiRoomDoor *)calloc(1, sizeof *r);
+    if (!r) abort();
+    r->door.call = nemi_room_answer;
+    r->answers = f;
+    r->room = (fl_memory *)room;
+    return r;
+}
+NEMI_GPU(void, room_door_end)(void *door) { free(door); }

@@ -1,0 +1,601 @@
+// The effects of particles that a view plays (engine/fx/ParticleSystem.h), for code in Fledge: their names and files, with the answers that
+// `fx_show` needs from its owner. Pictures, meshes, files and the world come from functions that are given to it.
+//
+// All of it is called from the thread that draws. An effect that starts others may load their files in the middle of `update`, so no function here
+// may be called in a loop that is meant to free what it makes. Whoever takes a list looks at `e.show.out` and `e.show.list` before the next call.
+use fx_files
+use fx_show
+use fx_world as fw
+use game_data
+use gpu
+use gpu_draw
+use rooms
+use shader_graph
+use vectors
+
+struct FxPicture {
+	texture: int
+	u0, v0, u1, v1: f32
+}
+
+struct FxShape {
+	places, normals, areas: [f32] // 3, 3 and 2 numbers for each corner; there may be no normals and no places in the picture
+	corners: [int]
+}
+
+// Shaders, one after the other: quads, multiply, reactive, display, graph, graph for the display.
+struct FxShaders { vertex, fragment, metal: [str] }
+
+const _GRAPH = 4
+
+// What lies around. `sweep` gets from, to and the radius, 7 numbers, and puts the normal, the part of the way and the depth there.
+struct FxAround {
+	has: int // HAS_*
+	up: fn(vectors.Vec) -> vectors.Vec
+	altitude: fn(vectors.Vec) -> f32
+	ground: fn(f32, f32) -> f32
+	sweep: fn([f32]) -> bool
+}
+
+const HAS_UP = 1
+const HAS_ALTITUDE = 2
+const HAS_GROUND = 4
+const HAS_SWEEP = 8
+
+struct FxLoaders {
+	picture: fn(str) -> FxPicture?
+	shape: fn(str) -> FxShape?
+	file: fn(str) -> [u8]?
+	retire: fn(int, int) // what the device may still use: 0 pipeline, 1 shader, 2 buffer, 3 texture; and its number
+}
+
+struct FxNamed {
+	name: str
+	valid: bool
+	file: fx_files.FxFile
+}
+
+// A look that an editor may change: size and colour.
+struct FxLook {
+	effect: int
+	publication, version: long
+	size, r, g, b, a: f32
+	particles: int
+	name: str
+}
+
+const MOST_PARTICLES = 65536 // that a game may ask for
+const MOST_SWEEPS = 65536
+const _WORLD = 8 // numbers of a question
+
+struct Effects {
+	g: gpu.Gpu
+	has_device: bool
+	exact: bool // floating point simulation, see fx_read.fdg
+	shaders: FxShaders
+	around: FxAround
+	loaders: FxLoaders
+	named: [FxNamed]
+	by_name: {str: int}
+	errors: [str]
+	error: str // why there is nothing to draw with
+	quality: int
+	budgets: [int] // of low, medium and high, -1 as usual
+	hits: [int] // sweeps, hits, asked for beyond `most_sweeps`
+	most_sweeps: int
+	// The object and its memory.
+	home, room, door: ptr
+	show: fx_show.Shown
+	kept: [long]
+	v: [f32] // what goes to it
+	shapes: [FxShape] // one that it takes, or none
+	picture: [f32]
+	near: [f32] // a question about the world, and its answer
+	graph: shader_graph.ShaderProgram
+	graph_fault: str
+	defining: fx_show.FxGiven
+	wind, light: [f32] // 3 numbers, or none yet
+	what: fx_show.FxDo
+	said: str
+	asked: fx_show.FxAsk
+	call, answer, make: fn(ptr, long, long, ptr) -> long
+	world: fn(int, long, long, ptr) -> long
+}
+
+extern fn _bring(to, from: ptr, bytes: long) = "memcpy"
+extern fn _float_at(a: [f32], from: long) -> ptr = "fdg_c_offset"
+extern fn _long_at(a: [long], from: long) -> ptr = "fdg_c_offset"
+extern fn _int_at(a: [int], from: long) -> ptr = "fdg_c_offset"
+
+fn nothing_around() -> FxAround {
+	return FxAround { has: 0, up: p => vectors.vec(0.0, 1.0, 0.0), altitude: p => p.y, ground: (x, z) => 0.0, sweep: v => false }
+}
+
+fn _no_graph() -> shader_graph.ShaderProgram {
+	return shader_graph.ShaderProgram { domain: "", glsl: "", metal: "", vertex_glsl: "", vertex_metal: "", pictures: [], bright: 0, outputs: [], values: [], nodes: 0, samples: 0, uses_pages: false, least: 0 }
+}
+
+fn _nothing_given() -> fx_show.FxGiven = fx_show.FxGiven { name: "", programs: [], graphs: [], lanes: [], effect: fx_files.empty().effect }
+
+// The memory in use when it is made is that of its owner: it has to stay as long as the effects.
+fn effects(g: gpu.Gpu, exact: bool, shaders: FxShaders, loaders: FxLoaders) -> Effects {
+	let none_of = fx_show.show(g, false, [], (a, b, c, d) => 0, (a, n) => 0, (a, i) => "", gpu.nothing())
+	let e = Effects {
+		g, has_device: false, exact, shaders, around: nothing_around(), loaders, named: [], by_name: {}, errors: [], error: "", quality: fx_show.MEDIUM, budgets: [-1, -1, -1], hits: array(3, 0), most_sweeps: 8192
+		home: rooms.here(), room: gpu.nothing(), door: gpu.nothing(), show: none_of, kept: array(fx_show.KEPT, 0), v: array(32, 0.0), shapes: [], picture: array(4, 0.0), near: array(_WORLD, 0.0), graph: _no_graph(), graph_fault: "", defining: _nothing_given()
+		wind: [], light: [], what: fx_show.FxDo.FACTS, said: "", asked: fx_show.FxAsk.FAULT, call: (d, a, b, at) => 0, answer: (d, a, b, at) => 0, make: (d, a, b, at) => 0, world: (q, a, b, at) => 0
+	}
+	e.call = (d, a, b, at) => _called(e, d, a, b, at)
+	e.answer = (d, a, b, at) => _answered(e, a, b, at)
+	e.make = (d, a, b, at) => _made(e)
+	e.world = (q, a, b, at) => _lies(e, q, at)
+	e.door = rooms.door(e.home, e.world)
+	_renew(e, false)
+	return e
+}
+
+// ---- the object in its memory
+
+fn _made(e: Effects) -> long {
+	let ask: fn(fx_show.FxAsk, long, long, ptr) -> long = (what, a, b, at) => _ask(e, what, a, b, at)
+	e.show = fx_show.show(e.g, e.has_device, e.kept, ask, (what, name) => _name(e, what, name), (what, i) => _text(e, what, int(i)), e.door)
+	return 0
+}
+
+fn _called(e: Effects, door: ptr, a, b: long, at: ptr) -> long {
+	return match e.what {
+		DEFINE => gpu.yes(fx_show.define(e.show, int(a), e.defining, b!=0))
+		_ => fx_show.operate(e.show, e.what, door, a, b, at)
+	}
+}
+
+fn _do(e: Effects, what: fx_show.FxDo, a, b: long, at: ptr) -> long {
+	e.what = what
+	return rooms.inside(e.room, e.call, e.g.door, a, b, at)
+}
+
+fn _tell(e: Effects, what: fx_show.FxDo, a, b: long) -> long = _do(e, what, a, b, gpu.nothing())
+
+fn _give(e: Effects, what: fx_show.FxDo, a, b: long) -> long = _do(e, what, a, b, _float_at(e.v, 0))
+
+fn _put(e: Effects, k: int, p: vectors.Vec) {
+	e.v[k] = p.x
+	e.v[k+1] = p.y
+	e.v[k+2] = p.z
+}
+
+// ---- what it asks. These run in its memory; what the owner keeps is made at home.
+
+fn _home(e: Effects, what: fx_show.FxAsk, a, b: long) -> long {
+	e.asked = what
+	return rooms.inside(e.home, e.answer, gpu.nothing(), a, b, gpu.nothing())
+}
+
+fn _copy(s: str) -> str = str(game_data.bytes_of(s))
+
+fn _answered(e: Effects, a, b: long, at: ptr) -> long {
+	let what = e.asked
+	let said = _copy(e.said)
+	match what {
+		FAULT => { push(e.errors, said) }
+		ERROR => { e.error = said }
+		PICTURE => {
+			if let p = e.loaders.picture(said) {
+				if p.texture==0 { return 0 }
+				e.picture[0] = p.u0
+				e.picture[1] = p.v0
+				e.picture[2] = p.u1
+				e.picture[3] = p.v1
+				return p.texture
+			}
+		}
+		MESH => {
+			e.shapes = []
+			if let s = e.loaders.shape(said) {
+				push(e.shapes, s)
+				return 1
+			}
+		}
+		RETIRE => { e.loaders.retire(int(a), int(b)) }
+		EFFECT => {
+			// It may have been called for before the effect was replaced.
+			let calls = e.named[int(a)].file.effect.emitters[int(b>>32)].sub_emitters
+			let which = int(b&0x7fffffff)
+			return which<len(calls) ? long(effect(e, calls[which].effect)) : -1
+		}
+		_ => {}
+	}
+	return 0
+}
+
+fn _name(e: Effects, what: fx_show.FxAsk, name: str) -> long {
+	match what {
+		WARN => { return 0 } // it is a fault of the effect too
+		GRAPH => {
+			if let p = fx_files.compiled(name) {
+				e.graph = p
+				return len(p.pictures)
+			} else fault { e.graph_fault = fault }
+			return -1
+		}
+		_ => {}
+	}
+	e.said = name
+	return _home(e, what, 0, 0)
+}
+
+fn _text(e: Effects, what: fx_show.FxAsk, i: int) -> str = match what {
+	GRAPH_FAULT => e.graph_fault
+	GRAPH_PICTURE => i<len(e.graph.pictures) ? e.graph.pictures[i] : ""
+	_ => ""
+}
+
+fn _take_floats(from: [f32], bytes: long, at: ptr) -> long {
+	if bytes>0 { _bring(at, _float_at(from, 0), bytes) }
+	return len(from)
+}
+
+fn _ask(e: Effects, what: fx_show.FxAsk, a, b: long, at: ptr) -> long {
+	match what {
+		TAKE => {
+			if a==4 { return _take_floats(e.picture, b, at) }
+			let s = e.shapes[0]
+			if a==3 {
+				if b>0 { _bring(at, _int_at(s.corners, 0), b) }
+				return len(s.corners)
+			}
+			// They are counted by corners.
+			let from = a==0 ? s.places : a==1 ? s.normals : s.areas
+			return _take_floats(from, b, at)/(a==2 ? 2 : 3)
+		}
+		SHADER => { return _shader(e, int(a), e.shaders.fragment[int(a)], e.shaders.metal[int(a)], a>=2 ? 2 : 1) }
+		GRAPH_SHADER => {
+			let which = _GRAPH+int(a)
+			let regions: [f32] = array(4*int(b), 0.0)
+			if b>0 { _bring(_float_at(regions, 0), at, 16*b) }
+			let fragment = shader_graph.fill(e.shaders.fragment[which], e.graph, false, regions)??""
+			let metal = shader_graph.fill(e.shaders.metal[which], e.graph, true, regions)??""
+			return _shader(e, which, fragment, metal, a!=0 ? 6 : 5)
+		}
+		RETIRE|EFFECT => { return _home(e, what, a, b) }
+		_ => { return 0 }
+	}
+}
+
+fn _shader(e: Effects, which: int, fragment, metal: str, textures: int) -> long {
+	let labels = ["particles", "particles-multiply", "prisma particle reactive coverage", "display additive particles", "", ""]
+	return gpu_draw.create_shader(e.show.g, gpu_draw.shader_desc(e.shaders.vertex[which], fragment, metal, labels[which], textures, 1))
+}
+
+// What lies in the world, in the middle of a step. Thousands of times in a frame, so nothing may be made here.
+fn _lies(e: Effects, question: int, at: ptr) -> long {
+	let v = e.near
+	_bring(_float_at(v, 0), at, 4*_WORLD)
+	let p = vectors.vec(v[0], v[1], v[2])
+	let w = e.around
+	if question==fw.ASK_GROUND { v[0] = w.ground(p.x, p.y) }
+	if question==fw.ASK_UP { fw.put(v, 0, w.up(p)) }
+	if question==fw.ASK_ALTITUDE { v[0] = w.altitude(p) }
+	if question==fw.ASK_SCENE {
+		if e.hits[0]>=e.most_sweeps {
+			e.hits[2] += 1
+			return 0
+		}
+		e.hits[0] += 1
+		if !w.sweep(v) { return 0 }
+	}
+	_bring(at, _float_at(v, 0), 4*_WORLD)
+	return 1
+}
+
+// ---- life
+
+// Another object, which goes on with the counts of the one before.
+fn _renew(e: Effects, has_device: bool) {
+	for i in 0..fx_show.KEPT { e.kept[i] = e.show.now[i] }
+	let old = e.room
+	e.has_device = has_device
+	e.room = rooms.room(0)
+	rooms.inside(e.room, e.make, gpu.nothing(), 0, 0, gpu.nothing())
+	if gpu.address(old)!=0 { rooms.end(old) }
+	e.named = []
+	e.by_name = {}
+	_tell(e, fx_show.FxDo.CURVED, e.around.has, 0)
+	set_wind(e)
+	set_light(e)
+	_tell_quality(e)
+}
+
+// Takes a device, whose door is in `e.g` during each call that draws. No effects are left: they are loaded again. False: nothing can be drawn, see `error`.
+fn init(e: Effects) -> bool {
+	e.error = ""
+	shut(e, false, false)
+	_renew(e, true)
+	if _tell(e, fx_show.FxDo.INIT, 0, 0)!=0 { return true }
+	if e.error!="" { shut(e, false, false) }
+	return false
+}
+
+// `lost`: the device is gone, and what it had with it. `retires`: it may still use what it has.
+fn shut(e: Effects, lost, retires: bool) {
+	if e.has_device&&!lost { _tell(e, fx_show.FxDo.SHUT, gpu.yes(retires), 0) }
+	_renew(e, false)
+}
+
+// After it `e` is not to be used.
+fn end(e: Effects, lost, retires: bool) {
+	if e.has_device&&!lost { _tell(e, fx_show.FxDo.SHUT, gpu.yes(retires), 0) }
+	rooms.end(e.room)
+	rooms.shut_door(e.door)
+}
+
+// ---- settings
+
+fn _tell_quality(e: Effects) {
+	let counted = e.quality>=fx_show.LOW&&e.quality<=len(e.budgets)
+	_tell(e, fx_show.FxDo.QUALITY, e.quality, counted ? e.budgets[e.quality-1] : -1)
+}
+
+fn set_quality(e: Effects, quality: int) {
+	e.quality = quality
+	_tell_quality(e)
+}
+
+fn set_budgets(e: Effects, low, medium, high: int) {
+	e.budgets = map([low, medium, high], x => min(max(x, -1), MOST_PARTICLES))
+	_tell_quality(e)
+}
+
+fn set_around(e: Effects, around: FxAround, most_sweeps: int) {
+	e.around = around
+	e.most_sweeps = min(most_sweeps, MOST_SWEEPS)
+	for k in 0..3 { e.hits[k] = 0 }
+	_tell(e, fx_show.FxDo.CURVED, around.has, 0)
+}
+
+fn _three(e: Effects, what: fx_show.FxDo, v: [f32]) {
+	if len(v)<3 { return }
+	for k in 0..3 { e.v[k] = v[k] }
+	_give(e, what, 0, 0)
+}
+
+// Again, after `e.wind` or `e.light` have changed.
+fn set_wind(e: Effects) { _three(e, fx_show.FxDo.WIND, e.wind) }
+
+fn set_light(e: Effects) { _three(e, fx_show.FxDo.LIGHT, e.light) }
+
+// For worlds that are turned before they are seen: 16 numbers, or none for the usual way.
+fn set_space(e: Effects, matrix: [f32]) { _do(e, fx_show.FxDo.SPACE, gpu.yes(len(matrix)==16), 0, _float_at(matrix, 0)) }
+
+// Pictures or meshes have changed: they are loaded again with what plays going on.
+fn load_again(e: Effects, pictures, meshes: bool) {
+	if pictures { _tell(e, fx_show.FxDo.CLEAR_PICTURES, 0, 0) }
+	if meshes { _tell(e, fx_show.FxDo.CLEAR_MESHES, 0, 0) }
+	for i in 0..len(e.named) { if e.named[i].valid { _define(e, i, false) } }
+}
+
+// ---- effects
+
+fn _define(e: Effects, id: int, fresh: bool) {
+	let n = e.named[id]
+	let given = fx_show.FxGiven { name: n.name, programs: [], graphs: [], lanes: [], effect: n.file.effect }
+	let usual = ["age", "lifetime", "random", ""]
+	for p in n.file.parts {
+		push(given.programs, p.program)
+		push(given.graphs, p.graph)
+		for k in 0..4 { push(given.lanes, len(p.lanes)==4 ? p.lanes[k] : usual[k]) }
+	}
+	let before = e.defining
+	e.defining = given
+	_tell(e, fx_show.FxDo.DEFINE, id, gpu.yes(fresh))
+	e.defining = before
+}
+
+// The number of the effect, which may have been there before, or -1 for one that shows nothing. `file` belongs to the effects from now on.
+fn define(e: Effects, name: str, file: fx_files.FxFile) -> int {
+	let id = has(e.by_name, name) ? e.by_name[name] : len(e.named)
+	if id==len(e.named) {
+		push(e.named, FxNamed { name, valid: false, file })
+		e.by_name[name] = id
+	}
+	let n = e.named[id]
+	n.file = file
+	while len(file.effect.emitters)>16 { pop(file.effect.emitters) }
+	while len(file.parts)>len(file.effect.emitters) { pop(file.parts) }
+	while len(file.parts)<len(file.effect.emitters) { push(file.parts, fx_files.no_parts()) }
+	n.valid = len(file.effect.emitters)>0||file.effect.model.source!=""
+	let valid = n.valid
+	_define(e, id, true)
+	return valid ? id : -1
+}
+
+fn undefine(e: Effects, id: int) -> bool {
+	if _tell(e, fx_show.FxDo.UNDEFINE, id, 0)==0 { return false }
+	let n = e.named[id]
+	if has(e.by_name, n.name)&&e.by_name[n.name]==id { remove(e.by_name, n.name) }
+	n.name = ""
+	n.valid = false
+	n.file = fx_files.empty()
+	return true
+}
+
+// The number of an effect by its name, from fx/NAME.json at the first time; -1 if there is none, and what is wrong is in `errors`.
+fn effect(e: Effects, name: str) -> int {
+	if has(e.by_name, name) {
+		let id = e.by_name[name]
+		return e.named[id].valid ? id : -1
+	}
+	let path = $"fx/{name}.json"
+	let before = len(e.errors)
+	if let bytes = e.loaders.file(path) {
+		if let file = fx_files.of_text(str(bytes), path, e.exact, e.loaders.file, e.errors) {
+			if len(e.errors)==before { return define(e, name, file) }
+		} else fault { push(e.errors, $"{path}: {fault}") }
+	} else { push(e.errors, path+": file not found") }
+	// Remembered, so that not every event tries it again.
+	e.by_name[name] = len(e.named)
+	push(e.named, FxNamed { name, valid: false, file: fx_files.empty() })
+	return -1
+}
+
+fn forget_all(e: Effects, retires: bool) {
+	_tell(e, fx_show.FxDo.FORGET, gpu.yes(retires), 0)
+	e.named = []
+	e.by_name = {}
+}
+
+fn is_effect(e: Effects, id: int) -> bool = id>=0&&id<len(e.named)&&e.named[id].valid
+
+fn look(e: Effects, id: int) -> FxLook? {
+	if _tell(e, fx_show.FxDo.LOOK, id, 0)==0 { return none }
+	let n = e.show.list
+	let v = e.show.out
+	return FxLook { effect: id, publication: n[0], version: n[1], size: v[0], r: v[1], g: v[2], b: v[3], a: v[4], particles: int(n[2]), name: e.named[id].name }
+}
+
+// Those that have particles.
+fn looks(e: Effects, limit: int) -> [FxLook] {
+	let ids = e.show.list[0..int(_tell(e, fx_show.FxDo.LOOKS, min(limit, fx_show.MOST_LOOKS), 0))]
+	let all: [FxLook] = []
+	for id in ids { if let x = look(e, int(id)) { push(all, x) } }
+	return all
+}
+
+// Changes a look that `look` has given; false if somebody else has changed it since, or for numbers that are out of bounds.
+fn set_look(e: Effects, x: FxLook) -> bool {
+	for v in [x.r, x.g, x.b, x.a] { if !(v>=0.0&&v<=1.0) { return false } }
+	if !(x.size>=0.25&&x.size<=4.0) { return false }
+	_bring(_float_at(e.v, 0), _long_at([x.version], 0), 8)
+	let all = [x.size, x.r, x.g, x.b, x.a]
+	for k in 0..5 { e.v[2+k] = all[k] }
+	return _give(e, fx_show.FxDo.SET_LOOK, x.effect, x.publication)!=0
+}
+
+// ---- plays
+
+// The handle of a new play, 0 if there is none. `params`: 8 numbers for programs, or none.
+fn play(e: Effects, id: int, place, direction: vectors.Vec, scale: f32, colour, params: [f32]) -> int {
+	_put(e, 0, place)
+	_put(e, 3, direction)
+	e.v[6] = scale
+	for k in 0..4 { e.v[7+k] = colour[k] }
+	for k in 0..8 { e.v[11+k] = k<len(params) ? params[k] : 0.0 }
+	return unchecked(int(_give(e, fx_show.FxDo.PLAY, id, 0)))
+}
+
+fn play_named(e: Effects, name: str, place, direction: vectors.Vec, scale: f32, colour: [f32]) -> int {
+	let id = effect(e, name)
+	return id<0 ? 0 : play(e, id, place, direction, scale, colour, [])
+}
+
+fn set_parameter(e: Effects, handle, slot: int, value: f32, living: bool) -> bool {
+	e.v[0] = value
+	return slot>=0&&slot<8&&_give(e, fx_show.FxDo.PARAMETER, handle, long(slot)<<1|gpu.yes(living))!=0
+}
+
+fn move(e: Effects, handle: int, place: vectors.Vec) {
+	_put(e, 0, place)
+	_give(e, fx_show.FxDo.MOVE, handle, 0)
+}
+
+fn turn(e: Effects, handle: int, place, direction: vectors.Vec) {
+	_put(e, 0, place)
+	_put(e, 3, direction)
+	_give(e, fx_show.FxDo.MOVE, handle, 1)
+}
+
+fn finish(e: Effects, handle: int, place: vectors.Vec) {
+	_put(e, 0, place)
+	_give(e, fx_show.FxDo.FINISH, handle, 0)
+}
+
+// No new particles; those that live go on.
+fn stop(e: Effects, handle: int) { _tell(e, fx_show.FxDo.STOP, handle, 0) }
+
+fn kill(e: Effects, handle: int) { _tell(e, fx_show.FxDo.KILL, handle, 0) }
+
+fn is_alive(e: Effects, handle: int) -> bool = _tell(e, fx_show.FxDo.ALIVE, handle, 0)!=0
+
+fn is_playing(e: Effects, handle: int) -> bool = _tell(e, fx_show.FxDo.PLAYING, handle, 0)!=0
+
+// Starts the "manual" effects of its particles.
+fn call(e: Effects, handle: int) { _tell(e, fx_show.FxDo.MANUAL, handle, 0) }
+
+// In `show.list`: serial, effect, particles, whether it makes new ones; in `show.out` its time.
+fn tells(e: Effects, handle: int) -> bool = _tell(e, fx_show.FxDo.TELL, handle, 0)!=0
+
+// Models that effects show. Of each: 21 numbers in `show.out`, the matrix, time and colour, and 2 in `show.list`, handle and effect.
+fn models(e: Effects) -> int = int(_tell(e, fx_show.FxDo.MODELS, 0, 0))
+
+// Particles from elsewhere, 29 numbers each (`_import` of fx_show.fdg). All or none.
+fn bring(e: Effects, id: int, all: [f32]) -> bool {
+	let count = len(all)/fx_show.IMPORTED
+	return count<=MOST_PARTICLES&&_do(e, fx_show.FxDo.IMPORT, id, count, _float_at(all, 0))!=0
+}
+
+// Every particle: 14 numbers in `show.out`, 2 in `show.list`.
+fn snapshot(e: Effects) -> int = int(_tell(e, fx_show.FxDo.SNAPSHOT, 0, 0))
+
+fn clear(e: Effects) { _tell(e, fx_show.FxDo.CLEAR, 0, 0) }
+
+fn seed(e: Effects, x: int) { _tell(e, fx_show.FxDo.SEED, x, 0) }
+
+// ---- a frame
+
+// 26 numbers: view and projection, eye, forward, up, and how much the projection makes heights larger.
+fn set_view(e: Effects, v: [f32], width, height: int) { _do(e, fx_show.FxDo.VIEW, width, height, _float_at(v, 0)) }
+
+fn update(e: Effects, seconds: f32) {
+	for k in 0..3 { e.hits[k] = 0 }
+	e.v[0] = seconds
+	e.hits[1] = int(_give(e, fx_show.FxDo.UPDATE, 0, 0))
+}
+
+// Whether something has to be drawn after the picture is finished, with `display`.
+fn has_display(e: Effects) -> bool = _tell(e, fx_show.FxDo.HAS_DISPLAY, 0, 0)!=0
+
+// `later`: the frame calls `display` too. `lost`: the device is gone, only the counts go on.
+fn draw(e: Effects, r, g, b, density: f32, later, lost: bool) {
+	e.v[0] = r
+	e.v[1] = g
+	e.v[2] = b
+	e.v[3] = density
+	_give(e, fx_show.FxDo.DRAW, gpu.yes(later), gpu.yes(lost))
+}
+
+fn is_reactive(e: Effects) -> bool = _tell(e, fx_show.FxDo.IS_REACTIVE, 0, 0)!=0
+
+fn reactive(e: Effects, depth, width, height: int) -> int = width<=0||height<=0 ? 0 : int(_tell(e, fx_show.FxDo.REACTIVE, depth, long(width)<<32|height))
+
+fn display(e: Effects, depth, width, height: int) -> int = width<=0||height<=0 ? 0 : int(_tell(e, fx_show.FxDo.DISPLAY, depth, long(width)<<32|height))
+
+// Lamps that particles carry: 8 numbers in `show.out`, place, colour, radius and strength, and the particle in `show.list`.
+fn lights(e: Effects, most: int) -> int = int(_tell(e, fx_show.FxDo.LIGHTS, most, 0))
+
+// fx_show.PARTICLES and the numbers after it.
+fn count(e: Effects, what: int) -> long = e.show.now[what]
+
+fn recount(e: Effects) { _tell(e, fx_show.FxDo.RECOUNT, 0, 0) }
+
+fn _one_file(path: str) -> [u8]? {
+	if path!="fx/a.json" { return none }
+	return game_data.bytes_of("{\"emitters\": [{\"burst\": 5, \"life\": [1, 1], \"subEmitters\": [{\"on\": \"death\", \"effect\": \"b\"}]}]}")
+}
+
+fn _keep(kind, id: int) {}
+
+test "effects by their names, without a device" {
+	let none_of = FxShaders { vertex: [], fragment: [], metal: [] }
+	let e = effects(gpu.Gpu { door: gpu.nothing() }, true, none_of, FxLoaders { picture: n => none, shape: n => none, file: p => _one_file(p), retire: (k, i) => _keep(k, i) })
+	let here = vectors.vec(0.0, 1.0, 0.0)
+	assert play_named(e, "c", here, here, 1.0, [1.0, 1.0, 1.0, 1.0])==0
+	assert e.errors[0]=="fx/c.json: file not found"
+	set_quality(e, 3)
+	let h = play_named(e, "a", here, here, 1.0, [1.0, 1.0, 1.0, 1.0])
+	update(e, 0.1)
+	assert h!=0&&is_alive(e, h)&&count(e, fx_show.PARTICLES)==5&&snapshot(e)==5
+	kill(e, h)
+	assert !is_alive(e, h)&&effect(e, "c")==-1&&effect(e, "a")==1
+	assert undefine(e, 1)&&!is_effect(e, 1)
+	end(e, false, false)
+}
