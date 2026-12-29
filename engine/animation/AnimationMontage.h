@@ -29,10 +29,7 @@ struct MontageDefinition {
     std::vector<float> times;
 
     static std::shared_ptr<const MontageDefinition> compile(MontageDefinition d) {
-        if (!d.model || d.slot.empty() || d.slot.size()>128 ||
-            d.sections.empty() || d.sections.size()>128 ||
-            d.blendIn<0 || d.blendOut<0 ||
-            !std::isfinite(d.blendIn) || !std::isfinite(d.blendOut))
+        if (!d.model || !fledge::montagePossible(d.slot,d.sections.size(),d.blendIn,d.blendOut))
             throw std::invalid_argument("montage: invalid definition");
         std::vector<std::string> names;
         std::vector<float> clips;

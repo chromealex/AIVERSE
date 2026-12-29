@@ -173,6 +173,43 @@ fn leg(rows: [pose.Row], parents, order, nodes: [int]) -> f32 {
 	return many>0 ? sum/f32(many) : 1.0
 }
 
+// The bone that somebody means by its path, its name or a role that `paths` knows. -1: none, -2: several have this name.
+fn meant(b: Bones, roles, paths: [str], name: str) -> int {
+	var wanted = name
+	for turn in 0..len(roles)+1 {
+		if wanted=="" { return -1 }
+		if contains(wanted, "/") {
+			for i in 0..len(b.names) {
+				if path(b, i)??""==wanted { return i }
+			}
+			return -1
+		}
+		var found = -1
+		for i in 0..len(b.names) {
+			if b.names[i]==wanted {
+				if found>=0 { return -2 }
+				found = i
+			}
+		}
+		if found>=0 { return found }
+		var other = ""
+		for i in 0..len(roles) {
+			if roles[i]==wanted { other = paths[i] }
+		}
+		if other==wanted { return -1 }
+		wanted = other
+	}
+	return -1
+}
+
+// The first role whose bone this is.
+fn role_of(b: Bones, roles, paths: [str], node: int) -> str {
+	for i in 0..len(roles) {
+		if meant(b, roles, paths, paths[i])==node { return roles[i] }
+	}
+	return ""
+}
+
 fn growth(from, to: f32) -> f32 = from>0.00001 ? clamp(to/from, 0.1, 10.0) : 1.0
 
 // The nodes of two skeletons that move together: those with the same path, or with the path that `new_names` has beside the one in `old_names`.
