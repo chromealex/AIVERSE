@@ -315,7 +315,7 @@ void ActorHost::actorSystems(Simulation& sim,CharacterRef a,Input& input) {
     if(a.climbing){bool in=false;for(auto ladder:ladders_)in|=inside(a.pos,ladder);if(!in)a.climbing=false;}
     if(a.vehicle&&!vehicleDrive(sim,a.vehicle))if(auto* vp=w.tryGet<Vehicle>(vehicleEntity(sim,a.vehicle))) {
         auto& v=*vp;
-        if(!frozen){v.yaw+=Real::fromRatio(input.right,1000)*sim.dt()/4;auto delta=direction(v.yaw,{})*v.speed*Real::fromRatio(input.forward,1000)*sim.dt();auto hit=collision_.cast(v.pos+Vec3{{},1_fx,{}},delta,{1_fx,1_fx,2_fx});v.pos+=delta*(hit.hit?fxMax(Real{},hit.fraction-Real::fromRatio(1,100)):1_fx);v.pos.x=fxClamp(v.pos.x,-config_.worldLimit,config_.worldLimit);v.pos.z=fxClamp(v.pos.z,-config_.worldLimit,config_.worldLimit);v.velocity=delta/sim.dt();}
+        if(!frozen){v.yaw-=Real::fromRatio(input.right,1000)*sim.dt()/4;auto delta=direction(v.yaw,{})*v.speed*Real::fromRatio(input.forward,1000)*sim.dt();auto hit=collision_.cast(v.pos+Vec3{{},1_fx,{}},delta,{1_fx,1_fx,2_fx});v.pos+=delta*(hit.hit?fxMax(Real{},hit.fraction-Real::fromRatio(1,100)):1_fx);v.pos.x=fxClamp(v.pos.x,-config_.worldLimit,config_.worldLimit);v.pos.z=fxClamp(v.pos.z,-config_.worldLimit,config_.worldLimit);v.velocity=delta/sim.dt();}
         a.pos=v.pos+Vec3{{},1_fx,{}};a.velocity=v.velocity;
         if(!reportRegionMoveIfCrossed(sim,a.entity) ||
            !reportRegionMoveIfCrossed(sim,vehicleEntity(sim,a.vehicle)))
