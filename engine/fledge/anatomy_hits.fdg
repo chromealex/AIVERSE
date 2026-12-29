@@ -1,0 +1,253 @@
+// Which zones of a body a shot or a blast reaches, in order, and the box around a body.
+use anatomy
+use combat
+use real
+
+// The axes of a box that stands askew, in the frame of the body.
+value struct AnatomyBasis {
+	zone: long
+	right, up, forward: anatomy.AnatomyVec
+	given: bool
+}
+
+value struct _Found {
+	place: int
+	key: real.Fix // what they are sorted by
+	reach: real.Fix
+	at: anatomy.AnatomyVec
+}
+
+fn _fix(steps: long) -> real.Fix = real.Fix { raw: steps }
+
+fn _zero() -> anatomy.AnatomyVec = anatomy.vec(0, 0, 0)
+
+fn _sound(bases: [AnatomyBasis]) -> bool = !any(bases, b => b.given&&!_upright(b))
+
+fn _upright(b: AnatomyBasis) -> bool =
+	anatomy.near(b.right)&&anatomy.near(b.up)&&anatomy.near(b.forward)&&anatomy.some(b.right)&&anatomy.some(b.up)&&anatomy.some(b.forward)
+
+// Three axes of length 1.
+value struct _Axes { right, up, forward: anatomy.AnatomyVec }
+
+// The axes of a zone in the world, none for a box that only has a yaw.
+fn _axes(bases: [AnatomyBasis], zone: long, yaw: real.Fix) -> _Axes? {
+	for b in bases {
+		if b.zone!=zone { continue }
+		if !b.given { return none }
+		if yaw.raw==0 { return _Axes { right: anatomy.unit(b.right), up: anatomy.unit(b.up), forward: anatomy.unit(b.forward) } }
+		return _Axes { right: anatomy.unit(anatomy.turned(b.right, yaw)), up: anatomy.unit(anatomy.turned(b.up, yaw)), forward: anatomy.unit(anatomy.turned(b.forward, yaw)) }
+	}
+	return none
+}
+
+fn _in(a: _Axes, v: anatomy.AnatomyVec) -> anatomy.AnatomyVec =
+	anatomy.AnatomyVec { x: anatomy.dot(v, a.right), y: anatomy.dot(v, a.up), z: anatomy.dot(v, a.forward) }
+
+fn _turned_back(s: combat.Shape[real.Fix], v: anatomy.AnatomyVec) -> anatomy.AnatomyVec =
+	anatomy.AnatomyVec { x: v.x*s.back_cosine+v.z*s.back_sine, y: v.y, z: v.z*s.back_cosine-v.x*s.back_sine }
+
+fn _first(s: combat.Shape[real.Fix]) -> anatomy.AnatomyVec = anatomy.AnatomyVec { x: s.ax, y: s.ay, z: s.az }
+
+fn _center(s: combat.Shape[real.Fix]) -> anatomy.AnatomyVec =
+	s.kind==combat.CAPSULE ? anatomy.scaled(anatomy.plus(_first(s), anatomy.AnatomyVec { x: s.bx, y: s.by, z: s.bz }), _fix(32768)) : _first(s)
+
+// ---- A shot.
+
+// The part of the way where a line enters a box around the middle.
+value struct _Span { low, high: long }
+
+fn _slab(s: _Span, from, way, half: real.Fix) -> _Span {
+	if way.raw==0 { return from.raw<-half.raw||from.raw>half.raw ? _Span { low: 1, high: 0 } : s }
+	let a = ((real.minus(half)-from)/way).raw
+	let b = ((half-from)/way).raw
+	return _Span { low: max(s.low, min(a, b)), high: min(s.high, max(a, b)) }
+}
+
+fn _into_box(from, way: anatomy.AnatomyVec, hx, hy, hz: real.Fix) -> real.Fix? {
+	var s = _slab(_Span { low: 0, high: 65536 }, from.x, way.x, hx)
+	if s.low<=s.high { s = _slab(s, from.y, way.y, hy) }
+	if s.low<=s.high { s = _slab(s, from.z, way.z, hz) }
+	return s.low<=s.high ? _fix(s.low) : none
+}
+
+fn _off(from, way: anatomy.AnatomyVec, s: combat.Shape[real.Fix], part: long) -> long {
+	let t = _fix(part)
+	return combat.to_core(from.x+way.x*t, from.y+way.y*t, from.z+way.z*t, s).raw
+}
+
+// Into a ball or a capsule: first the nearest step of the way, then the first one inside.
+fn _into_round(from, way: anatomy.AnatomyVec, s: combat.Shape[real.Fix]) -> real.Fix? {
+	let near = (s.radius*s.radius).raw
+	if _off(from, way, s, 0)<=near { return _fix(0) }
+	var low: long = 0
+	var high: long = 65536
+	while high-low>3 {
+		let third = (high-low)/3
+		if _off(from, way, s, low+third)<=_off(from, way, s, high-third) { high -= third } else { low += third }
+	}
+	var best = low
+	var least = _off(from, way, s, low)
+	for t in low+1..high+1 {
+		let d = _off(from, way, s, t)
+		if d<least {
+			least = d
+			best = t
+		}
+	}
+	if least>near { return none }
+	var left: long = 0
+	var right = best
+	while right-left>1 {
+		let middle = left+(right-left)/2
+		if _off(from, way, s, middle)<=near { right = middle } else { left = middle }
+	}
+	return _fix(right)
+}
+
+fn _sort(all: [_Found]) {
+	for i in 1..len(all) {
+		let x = all[i]
+		var k = i
+		while k>0&&x.key<all[k-1].key {
+			all[k] = all[k-1]
+			k--
+		}
+		all[k] = x
+	}
+}
+
+fn _hit(zone: long, harm, amount, blow: int, at, way: anatomy.AnatomyVec) -> anatomy.AnatomyHit =
+	anatomy.AnatomyHit { zone, harm, amount, at, way, cut: anatomy.vec(0, 65536, 0), push: blow, trauma: min(amount, 1000), caliber: 0 }
+
+// Through how many zones at most, and how much is lost in each.
+value struct AnatomyBullet { power, most, loss, push: int, harm: u8 }
+
+fn _sound_blow(b: anatomy.Body, pose: [real.Fix], harm, power, push: int, bases: [AnatomyBasis]) -> bool =
+	anatomy.fault(b, true)==""&&combat.sound_pose(pose, 0)&&harm<anatomy.HARMS&&power>0&&power<=anatomy.STRONGEST&&push>=0&&push<=anatomy.PUSH&&_sound(bases)
+
+fn shot(b: anatomy.Body, pose: [real.Fix], from, to: anatomy.AnatomyVec, r: AnatomyBullet, bases: [AnatomyBasis]) -> [anatomy.AnatomyHit]? {
+	let way = anatomy.less(to, from)
+	if !_sound_blow(b, pose, r.harm, r.power, r.push, bases)||!anatomy.near(from)||!anatomy.near(to)||r.most==0||r.loss<0||r.loss>1000||!anatomy.some(way) { return none }
+	let p = combat.pose_at(pose, 0)
+	let found: [_Found] = []
+	for i in 0..len(b.zones) {
+		let z = b.zones[i]
+		if z.shape<0||anatomy.gone(b.now[i]) { continue }
+		let s = combat.placed(combat.shape_at(b.shapes, i*combat.SHAPE, z.shape), p)
+		if let t = _enters(s, from, way, z.key, p.yaw, bases) { push(found, _Found { place: i, key: t, reach: t, at: _zero() }) }
+	}
+	_sort(found)
+	let back = real.minus(p.yaw)
+	let side = anatomy.unit(anatomy.turned(way, back))
+	let out: [anatomy.AnatomyHit] = []
+	var power = r.power
+	for f in found {
+		if len(out)>=r.most||power<=0 { break }
+		let at = anatomy.plus(from, anatomy.scaled(way, f.key))
+		push(out, _hit(b.zones[f.place].key, r.harm, power, r.push, anatomy.turned(anatomy.less(at, _stand(p)), back), side))
+		power = int(long(power)*(1000-r.loss)/1000)
+	}
+	return out
+}
+
+fn _stand(p: combat.Pose[real.Fix]) -> anatomy.AnatomyVec = anatomy.AnatomyVec { x: p.x, y: p.y, z: p.z }
+
+fn _enters(s: combat.Shape[real.Fix], from, way: anatomy.AnatomyVec, zone: long, yaw: real.Fix, bases: [AnatomyBasis]) -> real.Fix? {
+	if s.kind!=combat.BOX { return _into_round(from, way, s) }
+	let there = anatomy.less(from, _first(s))
+	if let a = _axes(bases, zone, yaw) { return _into_box(_in(a, there), _in(a, way), s.hx, s.hy, s.hz) }
+	return _into_box(_turned_back(s, there), _turned_back(s, way), s.hx, s.hy, s.hz)
+}
+
+// ---- A blast.
+
+fn blast(b: anatomy.Body, pose: [real.Fix], middle: anatomy.AnatomyVec, radius: real.Fix, harm, power, most_push: int, bases: [AnatomyBasis]) -> [anatomy.AnatomyHit]? {
+	if !_sound_blow(b, pose, harm, power, most_push, bases)||!anatomy.near(middle)||radius.raw<=0||radius.raw>combat.LARGEST*65536 { return none }
+	let p = combat.pose_at(pose, 0)
+	let found: [_Found] = []
+	for i in 0..len(b.zones) {
+		let z = b.zones[i]
+		if z.shape<0||anatomy.gone(b.now[i]) { continue }
+		let s = combat.placed(combat.shape_at(b.shapes, i*combat.SHAPE, z.shape), p)
+		let off = _way_off(s, middle, z.key, p.yaw, bases)
+		let reach = radius+s.radius
+		if reach*reach<off { continue }
+		push(found, _Found { place: i, key: off, reach, at: _center(s) })
+	}
+	_sort(found)
+	let back = real.minus(p.yaw)
+	let out: [anatomy.AnatomyHit] = []
+	for f in found {
+		let part = real.within(_fix(65536)-real.root(f.key)/f.reach, real.ratio(f.key, 1, 10), _fix(65536)).raw
+		let way = anatomy.less(f.at, middle)
+		let side = anatomy.some(way) ? anatomy.unit(way) : anatomy.vec(0, 65536, 0)
+		push(out, _hit(b.zones[f.place].key, harm, int(max(1, part*power>>16)), int(part*most_push>>16), anatomy.turned(anatomy.less(f.at, _stand(p)), back), anatomy.turned(side, back)))
+	}
+	return out
+}
+
+fn _beyond(x, half: real.Fix) -> real.Fix = x-real.within(x, real.minus(half), half)
+
+fn _way_off(s: combat.Shape[real.Fix], from: anatomy.AnatomyVec, zone: long, yaw: real.Fix, bases: [AnatomyBasis]) -> real.Fix {
+	if s.kind==combat.BOX {
+		if let a = _axes(bases, zone, yaw) {
+			let v = _in(a, anatomy.less(from, _first(s)))
+			let d = anatomy.AnatomyVec { x: _beyond(v.x, s.hx), y: _beyond(v.y, s.hy), z: _beyond(v.z, s.hz) }
+			return anatomy.dot(d, d)
+		}
+	}
+	return combat.to_core(from.x, from.y, from.z, s)
+}
+
+// ---- The box around what is left of a body, in steps of 1/65536 metres: the low corner, then the high one. Two steps are for rounding.
+const _MORE = 2
+
+fn bounds(b: anatomy.Body, pose: [real.Fix], bases: [AnatomyBasis], out: [long]) -> bool {
+	if !combat.sound_pose(pose, 0) { return false }
+	let p = combat.pose_at(pose, 0)
+	var some = false
+	for i in 0..len(b.zones) {
+		let z = b.zones[i]
+		if z.shape<0||!_there(b, i) { continue }
+		let s = combat.placed(combat.shape_at(b.shapes, i*combat.SHAPE, z.shape), p)
+		var low = _first(s)
+		var high = low
+		var size = anatomy.AnatomyVec { x: s.radius, y: s.radius, z: s.radius }
+		if s.kind==combat.CAPSULE {
+			low = anatomy.AnatomyVec { x: real.least(s.ax, s.bx), y: real.least(s.ay, s.by), z: real.least(s.az, s.bz) }
+			high = anatomy.AnatomyVec { x: real.most(s.ax, s.bx), y: real.most(s.ay, s.by), z: real.most(s.az, s.bz) }
+		} else if s.kind==combat.BOX { size = _spread(_axes_of(s, z.key, p.yaw, bases), s) }
+		let corner = [low.x.raw-size.x.raw-_MORE, low.y.raw-size.y.raw-_MORE, low.z.raw-size.z.raw-_MORE, high.x.raw+size.x.raw+_MORE, high.y.raw+size.y.raw+_MORE, high.z.raw+size.z.raw+_MORE]
+		for k in 0..3 {
+			out[k+3] = some ? max(out[k+3], corner[k+3]) : corner[k+3]
+			out[k] = some ? min(out[k], corner[k]) : corner[k]
+		}
+		some = true
+	}
+	return some
+}
+
+// Whether the body has this zone still. It may be one of another profile.
+fn _there(b: anatomy.Body, i: int) -> bool {
+	let key = b.zones[i].key
+	if i<len(b.now)&&b.now[i].key==key { return !anatomy.gone(b.now[i]) }
+	return any(b.now, s => s.key==key&&!anatomy.gone(s))
+}
+
+fn _axes_of(s: combat.Shape[real.Fix], zone: long, yaw: real.Fix, bases: [AnatomyBasis]) -> _Axes {
+	for b in bases { if b.zone==zone&&b.given&&_upright(b) { return _axes(bases, zone, yaw)??_plain(s) } }
+	return _plain(s)
+}
+
+fn _plain(s: combat.Shape[real.Fix]) -> _Axes {
+	let right = anatomy.vec(65536, 0, 0)
+	let up = anatomy.vec(0, 65536, 0)
+	let forward = anatomy.vec(0, 0, 65536)
+	return s.yaw.raw==0 ? _Axes { right, up, forward } : _Axes { right: anatomy.turned(right, s.yaw), up, forward: anatomy.turned(forward, s.yaw) }
+}
+
+fn _spread(a: _Axes, s: combat.Shape[real.Fix]) -> anatomy.AnatomyVec = anatomy.AnatomyVec {
+	x: real.size(a.right.x)*s.hx+real.size(a.up.x)*s.hy+real.size(a.forward.x)*s.hz,
+	y: real.size(a.right.y)*s.hx+real.size(a.up.y)*s.hy+real.size(a.forward.y)*s.hz,
+	z: real.size(a.right.z)*s.hx+real.size(a.up.z)*s.hy+real.size(a.forward.z)*s.hz
+}

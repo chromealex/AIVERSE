@@ -1,5 +1,8 @@
 // C functions of the parts that belong to the simulation, the world and physics.
 use ai_choices
+use anatomy
+use anatomy_file
+use anatomy_hits
 use attention
 use bearing
 use bignum/huge
@@ -2196,3 +2199,24 @@ fn _sheet(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc = game_rows
 @export(nemi_fdg_lift_wrong) fn lift_wrong(floors: [long], x0, z0, x1, z1, thick: f32) -> str = building_lift.wrong(floors, x0, z0, x1, z1, thick)
 @export(nemi_fdg_lift_opening) fn lift_opening(phase, elapsed: int) -> f32 = building_lift.opening(phase, elapsed)
 @export(nemi_fdg_building_route) fn way_in_building(rooms, ids, from, to: [str], kinds: [int], start, goal: str, stairs, elevators, need_lift: bool, lifts: [int]) -> [int]! = building_route.plan(rooms, ids, from, to, kinds, start, goal, stairs, elevators, need_lift, lifts)
+
+// Bodies in layers (anatomy, anatomy_hits, anatomy_file).
+fn _layered_body(laws: anatomy.AnatomyLaws, zones: [anatomy.AnatomyZone], layers: [int], parts: [anatomy.AnatomyAbility], disarm: [int], shapes: [real.Fix], head: [long], now_count: int, now: [anatomy.AnatomyZoneNow], left: [int], pieces: [anatomy.AnatomyPiece], hurt: [anatomy.AnatomyWound]) -> anatomy.Body = anatomy.Body { laws, zones, layers, parts, disarm, shapes, head, now_count, now, left, pieces, wounds: hurt, parents: [] }
+@export(nemi_fdg_anatomy_fault) fn anatomy_fault(laws: anatomy.AnatomyLaws, zones: [anatomy.AnatomyZone], layers: [int], parts: [anatomy.AnatomyAbility], disarm: [int], shapes: [real.Fix], head: [long], now_count: int, now: [anatomy.AnatomyZoneNow], left: [int], pieces: [anatomy.AnatomyPiece], hurt: [anatomy.AnatomyWound], what: int) -> str = anatomy.wrong_with(_layered_body(laws, zones, layers, parts, disarm, shapes, head, now_count, now, left, pieces, hurt), what)
+@export(nemi_fdg_anatomy_step) fn anatomy_step(laws: anatomy.AnatomyLaws, zones: [anatomy.AnatomyZone], layers: [int], parts: [anatomy.AnatomyAbility], disarm: [int], shapes: [real.Fix], head: [long], now_count: int, now: [anatomy.AnatomyZoneNow], left: [int], pieces: [anatomy.AnatomyPiece], hurt: [anatomy.AnatomyWound], tick: long, hits: [anatomy.AnatomyHit], repairs: [anatomy.AnatomyFix]) -> [long] = anatomy.step(_layered_body(laws, zones, layers, parts, disarm, shapes, head, now_count, now, left, pieces, hurt), u32(tick), hits, repairs)??[]
+// `ok` gets 1 when everything was sound.
+@export(nemi_fdg_anatomy_shot) fn anatomy_shot(laws: anatomy.AnatomyLaws, zones: [anatomy.AnatomyZone], layers: [int], parts: [anatomy.AnatomyAbility], disarm: [int], shapes: [real.Fix], head: [long], now_count: int, now: [anatomy.AnatomyZoneNow], left: [int], pieces: [anatomy.AnatomyPiece], hurt: [anatomy.AnatomyWound], stand: [real.Fix], way: [real.Fix], shot: anatomy_hits.AnatomyBullet, bases: [anatomy_hits.AnatomyBasis], ok: [int]) -> [anatomy.AnatomyHit] {
+	let found = anatomy_hits.shot(_layered_body(laws, zones, layers, parts, disarm, shapes, head, now_count, now, left, pieces, hurt), stand, anatomy.AnatomyVec { x: way[0], y: way[1], z: way[2] }, anatomy.AnatomyVec { x: way[3], y: way[4], z: way[5] }, shot, bases)
+	ok[0] = found==none ? 0 : 1
+	return found??[]
+}
+@export(nemi_fdg_anatomy_blast) fn anatomy_blast(laws: anatomy.AnatomyLaws, zones: [anatomy.AnatomyZone], layers: [int], parts: [anatomy.AnatomyAbility], disarm: [int], shapes: [real.Fix], head: [long], now_count: int, now: [anatomy.AnatomyZoneNow], left: [int], pieces: [anatomy.AnatomyPiece], hurt: [anatomy.AnatomyWound], stand: [real.Fix], ball: [real.Fix], harm, power, push_most: int, bases: [anatomy_hits.AnatomyBasis], ok: [int]) -> [anatomy.AnatomyHit] {
+	let found = anatomy_hits.blast(_layered_body(laws, zones, layers, parts, disarm, shapes, head, now_count, now, left, pieces, hurt), stand, anatomy.AnatomyVec { x: ball[0], y: ball[1], z: ball[2] }, ball[3], harm, power, push_most, bases)
+	ok[0] = found==none ? 0 : 1
+	return found??[]
+}
+@export(nemi_fdg_anatomy_bounds) fn anatomy_bounds(laws: anatomy.AnatomyLaws, zones: [anatomy.AnatomyZone], layers: [int], parts: [anatomy.AnatomyAbility], disarm: [int], shapes: [real.Fix], head: [long], now_count: int, now: [anatomy.AnatomyZoneNow], left: [int], pieces: [anatomy.AnatomyPiece], hurt: [anatomy.AnatomyWound], stand: [real.Fix], bases: [anatomy_hits.AnatomyBasis], corners: [long]) -> bool = anatomy_hits.bounds(_layered_body(laws, zones, layers, parts, disarm, shapes, head, now_count, now, left, pieces, hurt), stand, bases, corners)
+@export(nemi_fdg_anatomy_read) fn anatomy_read(texts: [u8], spots: [game_data.TextSpot], path: str) -> [long]! = anatomy_file.read(_sheet(texts, spots), path)
+@export(nemi_fdg_anatomy_layer) fn anatomy_layer(sort, id, strength, tag: int, layer: [int]) = anatomy.usual_layer(sort, id, strength, tag, layer)
+@export(nemi_fdg_anatomy_wounds) fn anatomy_wounds(zones, severed, broken, cues: [long]) -> [long] = anatomy.wounds_of(zones, severed, broken, cues)
+@export(nemi_fdg_anatomy_along) fn anatomy_along(a, b: [real.Fix]) -> int = anatomy.along(anatomy.AnatomyVec { x: a[0], y: a[1], z: a[2] }, anatomy.AnatomyVec { x: b[0], y: b[1], z: b[2] })

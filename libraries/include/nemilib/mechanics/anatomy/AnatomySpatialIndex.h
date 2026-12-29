@@ -30,7 +30,7 @@ struct AnatomySpatialBodyEntry {
     const AnatomyProfileDef* profile = nullptr;
     const AnatomyBodyState* state = nullptr;
     CombatPose pose{};
-    const std::map<int64_t, AnatomyOrientedBoxBasis>* zoneBoxBases = nullptr;
+    const AnatomyBoxBases* zoneBoxBases = nullptr;
 };
 
 class AnatomySpatialIndex final {
@@ -47,88 +47,11 @@ public:
     std::size_t size() const noexcept { return bvh_.size(); }
     std::size_t nodeCount() const noexcept { return bvh_.nodeCount(); }
 
-    // Computes a conservative world-space inclusive Q47.16 integer AABB for one CombatShape.
-    static Bounds computeWorldShapeBounds(
-        const CombatShape& worldShape,
-        const AnatomyOrientedBoxBasis* boxBasis = nullptr) noexcept {
-        if (worldShape.kind == ShapeKind::Sphere) {
-            const int64_t r = toQuantizedCoord(worldShape.radius) + kRoundingPad;
-            const Point c = toQuantizedPoint(worldShape.a);
-            return {{c[0] - r, c[1] - r, c[2] - r}, {c[0] + r, c[1] + r, c[2] + r}};
-        }
-        if (worldShape.kind == ShapeKind::Capsule) {
-            const int64_t r = toQuantizedCoord(worldShape.radius) + kRoundingPad;
-            const Point a = toQuantizedPoint(worldShape.a);
-            const Point b = toQuantizedPoint(worldShape.b);
-            return {
-                {std::min(a[0], b[0]) - r, std::min(a[1], b[1]) - r, std::min(a[2], b[2]) - r},
-                {std::max(a[0], b[0]) + r, std::max(a[1], b[1]) + r, std::max(a[2], b[2]) + r}
-            };
-        }
-
-        Vec3 rAxis{1_fx, Fixed{}, Fixed{}};
-        Vec3 uAxis{Fixed{}, 1_fx, Fixed{}};
-        Vec3 fAxis{Fixed{}, Fixed{}, 1_fx};
-        if (boxBasis && boxBasis->enabled && boxBasis->isValid()) {
-            rAxis = fxNormalize(boxBasis->right);
-            uAxis = fxNormalize(boxBasis->up);
-            fAxis = fxNormalize(boxBasis->forward);
-        } else if (worldShape.yaw != Fixed{}) {
-            rAxis = rotateYaw(rAxis, worldShape.yaw);
-            fAxis = rotateYaw(fAxis, worldShape.yaw);
-        }
-
-        const int64_t ex = toQuantizedCoord(
-            fxAbs(rAxis.x) * worldShape.half.x +
-            fxAbs(uAxis.x) * worldShape.half.y +
-            fxAbs(fAxis.x) * worldShape.half.z) + kRoundingPad;
-        const int64_t ey = toQuantizedCoord(
-            fxAbs(rAxis.y) * worldShape.half.x +
-            fxAbs(uAxis.y) * worldShape.half.y +
-            fxAbs(fAxis.y) * worldShape.half.z) + kRoundingPad;
-        const int64_t ez = toQuantizedCoord(
-            fxAbs(rAxis.z) * worldShape.half.x +
-            fxAbs(uAxis.z) * worldShape.half.y +
-            fxAbs(fAxis.z) * worldShape.half.z) + kRoundingPad;
-        const Point c = toQuantizedPoint(worldShape.a);
-        return {{c[0] - ex, c[1] - ey, c[2] - ez}, {c[0] + ex, c[1] + ey, c[2] + ez}};
-    }
-
-    // Computes merged inclusive world AABB across all alive shaped zones of one body.
+    // Computes merged inclusive world AABB across all alive shaped zones of one body (anatomy_hits.fdg).
     static bool computeBodyBounds(const AnatomySpatialBodyEntry& entry, Bounds& outBounds) noexcept {
-        if (!entry.profile || !entry.state || !valid(entry.pose)) {
-            return false;
-        }
-        bool any = false;
-        Bounds merged{};
-        for (const auto& [zoneId, zoneDef] : entry.profile->zones) {
-            if (!zoneDef.hasLocalShape) continue;
-            const auto stIt = entry.state->zones.find(zoneId);
-            if (stIt == entry.state->zones.end() || !stIt->second.isAlive()) continue;
-
-            const CombatShape worldShape = toWorld(zoneDef.localShape, entry.pose);
-            const AnatomyOrientedBoxBasis* basisPtr = nullptr;
-            AnatomyOrientedBoxBasis worldBasis{};
-            if (entry.zoneBoxBases && worldShape.kind == ShapeKind::Box) {
-                const auto bIt = entry.zoneBoxBases->find(zoneId);
-                if (bIt != entry.zoneBoxBases->end() && bIt->second.enabled) {
-                    worldBasis = bIt->second.rotatedYaw(entry.pose.yaw);
-                    basisPtr = &worldBasis;
-                }
-            }
-            const Bounds zb = computeWorldShapeBounds(worldShape, basisPtr);
-            if (!any) {
-                merged = zb;
-                any = true;
-            } else {
-                for (std::size_t a = 0; a < 3; ++a) {
-                    merged.min[a] = std::min(merged.min[a], zb.min[a]);
-                    merged.max[a] = std::max(merged.max[a], zb.max[a]);
-                }
-            }
-        }
-        if (!any) return false;
-        outBounds = merged;
+        std::array<int64_t, 6> corners{};
+        if (!entry.profile || !entry.state || !anatomyBounds(*entry.profile, *entry.state, entry.pose, entry.zoneBoxBases, corners)) return false;
+        outBounds = {{corners[0], corners[1], corners[2]}, {corners[3], corners[4], corners[5]}};
         return true;
     }
 
@@ -184,10 +107,10 @@ public:
 
     // Queries sorted unique bodyIds whose AABB overlaps a radial blast sphere's AABB.
     void queryBlastCandidates(Vec3 blastCenter,
-                              Fixed radius,
+                              Real radius,
                               std::vector<uint64_t>& outBodyIds) const {
         outBodyIds.clear();
-        if (bvh_.size() == 0 || radius <= Fixed{} || !policyBounded(blastCenter)) {
+        if (bvh_.size() == 0 || radius <= Real{} || !policyBounded(blastCenter)) {
             return;
         }
         const int64_t r = toQuantizedCoord(radius);
@@ -217,15 +140,8 @@ public:
 
 private:
     static constexpr uint32_t kLeafMaxEntries = 4u;
-    static constexpr int64_t kRoundingPad = 2; // conservative Q16 rounding pad (~0.00003m)
 
-    static constexpr int64_t toQuantizedCoord(Fixed v) noexcept {
-        return static_cast<int64_t>(v.bits());
-    }
-
-    static int64_t toQuantizedCoord(FloatReal v) noexcept {
-        return static_cast<int64_t>(v.toFixed().bits());
-    }
+    static int64_t toQuantizedCoord(Real v) noexcept { return q16(v); }
 
     static Point toQuantizedPoint(Vec3 p) noexcept {
         return {toQuantizedCoord(p.x), toQuantizedCoord(p.y), toQuantizedCoord(p.z)};
