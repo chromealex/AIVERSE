@@ -1,0 +1,231 @@
+// How people and the machine limp, shake after a hit and fall: moves of joints, one after another, on top of the pose from a clip.
+use math
+
+// Joints by name, a line each, with the names that other models have for them. The numbers below are the places in these lists. The
+// joints of the machine from 1 to 6 are the zones of its body. A knee stands 2 and a foot 4 after its hip.
+const PERSON = "pelvis\nspine_01\nspine_02\nspine_03\nneck_01\nhead\nupperarm_l\nupperarm_r\nlowerarm_l\nlowerarm_r\nthigh_l\nthigh_r\ncalf_l\ncalf_r\nfoot_l\nfoot_r"
+const MACHINE = "root|chassis|body\nchassis|pelvis|body|root\nreactor_core|core\ncannon_arm_l|arm_l|upperarm_l\nmissile_pod_r|pod_r|upperarm_r\nstrut_leg_l|leg_l|thigh_l\nstrut_leg_r|leg_r|thigh_r\nknee_l|calf_l|shin_l\nknee_r|calf_r|shin_r\nfoot_l|ankle_l\nfoot_r|ankle_r"
+
+const PELVIS = 0
+const LOW_SPINE = 1
+const MID_SPINE = 2
+const TOP_SPINE = 3
+const NECK = 4
+const HEAD = 5
+const ARMS = 6
+const FOREARMS = 8
+const THIGHS = 10
+const CALVES = 12
+
+const CHASSIS = 1
+const CANNON = 3
+const POD = 4
+const STRUTS = 5
+const KNEES = 7
+
+const TURN = 0
+const SHIFT = 1
+const HOLD_BIND = 2 // the foot of this hip stays where it stands in the model
+const HOLD = 3      // the foot stays where the pose has it, not under the ground
+const HOLD_LOW = 4  // the same, at the height it has in the model
+const HALF_TURN: f32 = 3.1415927
+
+// TURN: by `angle` around x y z. SHIFT: by x y z. HOLD...: x y z is from the foot to where the knee points, `angle` how much of it
+value struct AnatomyMove {
+	joint, kind: int
+	x, y, z, angle: f32
+}
+
+fn names(who: str) -> str { return who=="machine" ? MACHINE : PERSON }
+
+fn _turn(m: [AnatomyMove], joint: int, x, y, z, angle: f32) {
+	if abs(angle)>=0.00001 { push(m, AnatomyMove { joint: joint, kind: TURN, x: x, y: y, z: z, angle: angle }) }
+}
+
+fn _nod(m: [AnatomyMove], joint: int, angle: f32) { _turn(m, joint, 1.0, 0.0, 0.0, angle) }
+
+fn _twist(m: [AnatomyMove], joint: int, angle: f32) { _turn(m, joint, 0.0, 1.0, 0.0, angle) }
+
+fn _lean(m: [AnatomyMove], joint: int, angle: f32) { _turn(m, joint, 0.0, 0.0, 1.0, angle) }
+
+fn _shift(m: [AnatomyMove], joint: int, x, y, z: f32) { push(m, AnatomyMove { joint: joint, kind: SHIFT, x: x, y: y, z: z, angle: 0.0 }) }
+
+fn _unit(x: f32) -> f32 { return math.clamp(x, 0.0, 1.0) }
+
+// A person on their feet. `limp` from 0 to 1 with the weak leg on `side` (1 left, -1 right), `walked` seconds of walking of which `walk`
+// is seen. `shake` seconds are left after a hit into `zone` along dx dz. `unit`: how long a metre is in the model
+fn standing(limp, side, walked, walk, shake: f32, zone: int, dx, dz, unit: f32) -> [AnatomyMove] {
+	let m: [AnatomyMove] = []
+	if limp>0.05 { _limp(m, limp*_weight(side, walked, walk), side, unit) }
+	if shake>0.0 {
+		let t = _unit(shake/0.34)
+		_hit(m, zone, math.sin(t*HALF_TURN)*(0.45+0.55*t), dx, math.clamp(dz, -1.0, 1.0), unit)
+	}
+	return m
+}
+
+// The leg gives way most while it carries the body
+fn _weight(side, walked, walk: f32) -> f32 { return walk>0.05 ? 0.35+0.65*max(0.0, math.sin(walked*5.2)*side) : 0.45 }
+
+fn _limp(m: [AnatomyMove], l, side, unit: f32) {
+	let leg: int = side>0.0 ? 0 : 1
+	_shift(m, PELVIS, -side*0.045*l*unit, -0.085*l*unit, 0.0)
+	_lean(m, PELVIS, -side*0.14*l)
+	_nod(m, LOW_SPINE, 0.10*l)
+	_lean(m, MID_SPINE, side*0.16*l)
+	_nod(m, THIGHS+leg, -0.24*l)
+	_nod(m, CALVES+leg, 0.42*l)
+}
+
+fn _hit(m: [AnatomyMove], zone: int, k, dx, dz, unit: f32) {
+	if zone==4 {
+		_nod(m, NECK, dz*0.48*k)
+		_nod(m, HEAD, dz*0.36*k)
+		_twist(m, HEAD, dx*0.38*k)
+	} else if zone>=5&&zone<=10 {
+		_hit_arm(m, zone<8 ? 0 : 1, k)
+	} else if zone>=11&&zone<=14 {
+		let leg: int = zone<13 ? 0 : 1
+		_shift(m, PELVIS, 0.0, -0.15*k*unit, 0.0)
+		_nod(m, LOW_SPINE, 0.18*k)
+		_nod(m, MID_SPINE, 0.16*k)
+		_nod(m, THIGHS+leg, -0.52*k)
+		_nod(m, CALVES+leg, 0.92*k)
+	} else {
+		_shift(m, PELVIS, dx*0.04*k*unit, -0.06*k*unit, dz*0.07*k*unit)
+		_nod(m, LOW_SPINE, 0.22*k)
+		_nod(m, MID_SPINE, 0.24*k)
+		_twist(m, TOP_SPINE, -dx*0.26*k)
+		_nod(m, NECK, -0.18*k)
+	}
+}
+
+// The body turns away with the arm, which is thrown back
+fn _hit_arm(m: [AnatomyMove], arm: int, k: f32) {
+	let side: f32 = arm==0 ? 1.0 : -1.0
+	_twist(m, MID_SPINE, -side*0.34*k)
+	_twist(m, TOP_SPINE, -side*0.24*k)
+	_nod(m, ARMS+arm, 0.46*k)
+	_lean(m, ARMS+arm, side*0.28*k)
+}
+
+// A person that falls (`done` from 0 to 1) to the side of `shift` and then lies. `high`: the pelvis over the ground in the model. `lost`:
+// 1 the left leg, 2 the right one, 4 the left arm, 8 the right one. `head`: the side to which a dead head rolls. First the knees give
+// way, then the hip meets the ground and the body rolls over it
+fn falling(done, high, shift, dz, seconds, head: f32, dead: bool, lost: int, unit: f32) -> [AnatomyMove] {
+	let m: [AnatomyMove] = []
+	let first = _unit(math.clamp(done, 0.0, 1.0)/0.46)
+	let a = first*first*(2.0-first)
+	let second = _unit((math.clamp(done, 0.0, 1.0)-0.36)/0.64)
+	let b = second*second*(3.0-2.0*second)
+	let side: f32 = shift>=0.0 ? 1.0 : -1.0
+	let drop = max(0.0, high-0.095*unit)*(0.48*a+0.52*b)
+	_shift(m, PELVIS, side*0.18*unit*b, -drop, math.clamp(dz, -1.0, 1.0)*0.22*unit*b)
+	_lean(m, PELVIS, side*(0.28*a+0.52*b))
+	_nod(m, PELVIS, -(0.14*a+1.18*b))
+	_twist(m, PELVIS, -side*0.24*b)
+	let breath: f32 = dead ? 0.0 : 0.028*math.sin(seconds*2.6)*b
+	_nod(m, LOW_SPINE, 0.24*a-0.06*b)
+	_nod(m, MID_SPINE, 0.26*a-0.08*b+breath)
+	_nod(m, TOP_SPINE, 0.18*a-0.04*b+breath)
+	_lean(m, MID_SPINE, -side*0.16*b)
+	_nod(m, NECK, 0.30*a-0.14*b)
+	let roll: f32 = dead ? head*0.42 : -side*0.28
+	_twist(m, HEAD, roll*b)
+	_lean(m, HEAD, side*0.18*b)
+	_fall_leg(m, 0, lost&1!=0, a, b)
+	_fall_leg(m, 1, lost&2!=0, a, b)
+	let hold = (1.0-b)*0.88
+	let legs = lost&3
+	if hold>0.05&&(legs==1||legs==2) {
+		let left: f32 = legs==2 ? 1.0 : -1.0
+		push(m, AnatomyMove { joint: legs==2 ? THIGHS : THIGHS+1, kind: HOLD_BIND, x: left*0.12*unit, y: 0.45*unit, z: 0.55*unit, angle: hold })
+	}
+	_fall_arms(m, lost, a*(1.0-b), b)
+	return m
+}
+
+// What is left of a lost leg is laid down, for it would point up from a body on its back
+fn _fall_leg(m: [AnatomyMove], leg: int, lost: bool, a, b: f32) {
+	let side: f32 = leg==0 ? 1.0 : -1.0
+	if lost {
+		_nod(m, THIGHS+leg, -0.10*a+0.56*b)
+		_lean(m, THIGHS+leg, side*(0.08*a+0.20*b))
+		_nod(m, CALVES+leg, 0.28*a+0.24*b)
+	} else {
+		_nod(m, THIGHS+leg, -0.36*a+0.22*b)
+		_nod(m, CALVES+leg, 0.84*a+0.22*b)
+		_lean(m, THIGHS+leg, side*0.16*b)
+	}
+}
+
+// The arms reach for the ground and then lie on it
+fn _fall_arms(m: [AnatomyMove], lost: int, reach, b: f32) {
+	if lost&4==0 {
+		_lean(m, ARMS, 0.32*reach+0.18*b)
+		_nod(m, ARMS, -0.52*reach+0.42*b)
+		_nod(m, FOREARMS, -0.45*reach-0.55*b)
+	}
+	if lost&8==0 {
+		_lean(m, ARMS+1, -0.32*reach-0.16*b)
+		_nod(m, ARMS+1, -0.48*reach+0.34*b)
+		_nod(m, FOREARMS+1, -0.42*reach-0.48*b)
+	}
+}
+
+// How much further the machine is in its step after `dt` seconds
+fn stride(dt, limp, speed: f32) -> f32 { return dt*(2.65-0.95*limp)*speed }
+
+// The machine: `walked` from `stride`, `speed` and `limp` from 0 to 1, the weak strut on `side`. `shake` seconds are left after a hit into
+// `zone` along dx dz. `lost`: 1 the left strut, 2 the right one, 4 the cannon, 8 the rockets
+fn machine(walked, speed, limp, side, seconds, shake: f32, zone: int, dx, dz: f32, lost: int) -> [AnatomyMove] {
+	let m: [AnatomyMove] = []
+	let s = math.sin(walked)
+	let dip = -0.14*limp*(0.55+0.45*max(0.0, s*side))
+	_shift(m, CHASSIS, 0.0, -0.055*abs(s)*speed+0.012*math.sin(seconds*1.8)+dip, 0.0)
+	_lean(m, CHASSIS, -side*0.17*limp+0.035*s*speed)
+	_twist(m, CHASSIS, -0.055*math.cos(walked)*speed)
+	_stride(m, 0, s, speed, side, limp, lost)
+	_stride(m, 1, -s, speed, -side, limp, lost)
+	for leg in 0..2 {
+		if lost&(leg+1)==0 {
+			let left: f32 = leg==0 ? 1.0 : -1.0
+			push(m, AnatomyMove { joint: STRUTS+leg, kind: speed<0.05 ? HOLD_LOW : HOLD, x: left*0.15, y: 0.55, z: 0.75, angle: 0.85 })
+		}
+	}
+	if shake>0.0 { _recoil(m, zone, _unit(shake/0.22), dx, dz, lost) }
+	return m
+}
+
+fn _stride(m: [AnatomyMove], leg: int, s, speed, weak, limp: f32, lost: int) {
+	if lost&(leg+1)!=0 { return }
+	let far: f32 = weak>0.0 ? 1.0-0.48*limp : 1.0
+	_nod(m, STRUTS+leg, 0.34*s*speed*far)
+	_nod(m, KNEES+leg, -0.28*max(0.0, s)*speed*far)
+}
+
+fn _recoil(m: [AnatomyMove], zone: int, left, dx, dz: f32, lost: int) {
+	let k = math.sin(left*HALF_TURN)*left
+	if zone==CANNON&&lost&4==0 {
+		_nod(m, CANNON, -0.28*k)
+		_twist(m, CHASSIS, -0.10*k)
+	} else if zone==POD&&lost&8==0 {
+		_nod(m, POD, -0.24*k)
+		_twist(m, CHASSIS, 0.10*k)
+	} else {
+		_nod(m, CHASSIS, dz*0.11*k)
+		_lean(m, CHASSIS, -dx*0.09*k)
+	}
+}
+
+test "a whole person at rest does not move" {
+	assert(len(standing(0.0, 1.0, 0.0, 0.0, 0.0, 0, 0.0, -1.0, 1.0))==0)
+	assert(len(split(names("person"), "\n"))==16&&len(split(names("machine"), "\n"))==11)
+}
+
+test "who falls comes down, and the leg that is left holds at first" {
+	let start = falling(0.3, 0.94, 1.0, -1.0, 0.0, 1.0, false, 1, 1.0)
+	let end = falling(1.0, 0.94, 1.0, -1.0, 0.0, 1.0, true, 1, 1.0)
+	assert(end[0].kind==SHIFT&&abs(end[0].y+0.845)<0.001&&start[0].y>end[0].y)
+	assert(any(start, a => a.kind==HOLD_BIND)&&!any(end, a => a.kind==HOLD_BIND))
+}
