@@ -3,6 +3,7 @@
 #include "engine/compute/shaders/generated/all.h"
 #include "engine/gfx/ColorSpace.h"
 #include "engine/render/ModelProgram.h"
+#include "tests/render/LandVariants.h"
 #include <fstream>
 #include <iostream>
 
@@ -104,6 +105,12 @@ void macro() {
     slab.macro.slab = true;
     add("slab", slab);
 }
+
+// The ground of a large world.
+void land() {
+    const auto prefix = gfx::colorShaderPrefix(true, true);
+    for (const auto& [name, variant] : test::landVariants()) write(name, prefix + render::landTexts(variant).metal);
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -116,5 +123,6 @@ int main(int argc, char** argv) {
         for (const auto& [name, kernel] : compute::allKernels(exact)) write(std::string("kernel_") + name + (exact ? "_exact" : ""), kernel.metal);
     models();
     macro();
+    land();
     return 0;
 }

@@ -14,7 +14,7 @@ const _HAS_ALTITUDE = 2
 const _HAS_GROUND = 4
 const _HAS_SCENE = 8
 
-fn _up(w: fw.World, place: vectors.Vec) -> vectors.Vec {
+fn up(w: fw.World, place: vectors.Vec) -> vectors.Vec {
 	fw.put(w.asked, 0, place)
 	let _answered = w.ask(fw.ASK_UP)
 	return fw.vec(w.asked, 0)
@@ -389,13 +389,13 @@ fn _ground(w: fw.World, i, e, slot: int, share, scale, dt: f32, body: f32) -> bo
 	let speed = w.p[i].speed
 	let height = w.emitters[e].height*scale
 	if w.s[fw.S_CURVED]&3==3 {
-		let up = _up(w, place)
+		let above = up(w, place)
 		fw.put(w.asked, 0, place)
 		let _answered = w.ask(fw.ASK_ALTITUDE)
 		let below = height+body-w.asked[0]
-		if !(below>0.0&&vectors.dot(speed, up)<0.0) { return false }
-		w.p[i].place = place+up*below
-		w.p[i].speed = _thrown(w, i, e, slot, share, scale, dt, speed, up)
+		if !(below>0.0&&vectors.dot(speed, above)<0.0) { return false }
+		w.p[i].place = place+above*below
+		w.p[i].speed = _thrown(w, i, e, slot, share, scale, dt, speed, above)
 		return true
 	}
 	w.asked[0] = place.x
@@ -509,7 +509,7 @@ fn _modules(w: fw.World, i, e, slot: int, share, scale, dt: f32, from: vectors.V
 	if w.emitters[e].force { speed = _force(w, i, e, slot, share, scale, dt, speed) }
 	if w.emitters[e].external>0.0 {
 		let wind = fw.vec(w.r, fw.R_WIND)
-		let here = w.s[fw.S_CURVED]&_HAS_UP!=0 ? upright(_up(w, w.p[i].place), wind) : wind
+		let here = w.s[fw.S_CURVED]&_HAS_UP!=0 ? upright(up(w, w.p[i].place), wind) : wind
 		speed = speed+here*(w.emitters[e].external*dt)
 		if slot>=0 { speed = _fields(w, i, e, slot, share, scale, dt, speed) }
 	}
@@ -540,7 +540,7 @@ fn _spin(w: fw.World, i, e, slot: int, share, scale, dt: f32, shown: vectors.Vec
 }
 
 // What pulls at a place.
-fn _pull(w: fw.World, place, gravity: vectors.Vec) -> vectors.Vec = w.s[fw.S_CURVED]&_HAS_UP!=0 ? upright(_up(w, place), gravity) : gravity
+fn _pull(w: fw.World, place, gravity: vectors.Vec) -> vectors.Vec = w.s[fw.S_CURVED]&_HAS_UP!=0 ? upright(up(w, place), gravity) : gravity
 
 // By which part the drag of an emitter slows a particle down.
 fn _dragged(w: fw.World, i, e: int, r: tb.Range, speed: vectors.Vec, share, dt: f32) -> f32 {

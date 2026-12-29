@@ -39,6 +39,11 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_str) == FL_ALIGNOF(int64_t));
 typedef struct { bool (*fn)(void *ctx, fl_str); void *ctx; } fl_fn_str__bool;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_str__bool) == FL_ALIGNOF(void *));
 #endif
+#ifndef FL_TYPE_fl_fn_str_str__bool
+#define FL_TYPE_fl_fn_str_str__bool
+typedef struct { bool (*fn)(void *ctx, fl_str, fl_str); void *ctx; } fl_fn_str_str__bool;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_str_str__bool) == FL_ALIGNOF(void *));
+#endif
 
 /* the library: nemi_scripts_init is optional (the first call does it); see spec/export.md */
 #define FLEDGE_NEMI_SCRIPTS_ABI_VERSION 1u
@@ -62,6 +67,12 @@ fl_fn_str__bool nemi_scripts_start3(void);
 fl_fn_str__bool nemi_scripts_start4(void);
 /* the result lives until the call after next on this thread: copy it, or call nemi_scripts_keep() to keep it until nemi_scripts_thread_end() */
 fl_fn_str__bool nemi_scripts_start5(void);
+/* the result lives until the call after next on this thread: copy it, or call nemi_scripts_keep() to keep it until nemi_scripts_thread_end() */
+fl_fn_str__bool nemi_scripts_start6(void);
+/* the result lives until the call after next on this thread: copy it, or call nemi_scripts_keep() to keep it until nemi_scripts_thread_end() */
+fl_fn_str__bool nemi_scripts_start7(void);
+/* the result lives until the call after next on this thread: copy it, or call nemi_scripts_keep() to keep it until nemi_scripts_thread_end() */
+fl_fn_str_str__bool nemi_scripts_documents(void);
 
 #ifdef __cplusplus
 }

@@ -1,9 +1,6 @@
 // CPU-only contract test, also built with simulated Web storage and opt-out.
 #include "engine/render/shaders/generated/model_draw.h"
 #include "engine/render/shaders/generated/model_shadow.h"
-#include "engine/render/MacroAppearanceShaders.h"
-#include "engine/render/MacroCompositeShaders.h"
-#include "engine/render/MacroReliefShaders.h"
 #include "engine/render/MacroScreenResolveShaders.h"
 #include "engine/render/MacroTileCaptureShaders.h"
 #include "engine/render/MacroTileCompositionShaders.h"
@@ -15,14 +12,11 @@
 #include "engine/render/LumaWeaveHybridAoNativeDiagnostic.h"
 #include "engine/render/RtDebugShaders.h"
 #include "engine/render/RtDebugShadersMetal.h"
-#include "engine/render/MacroAnalyticShaders.h"
 #include "engine/render/shaders/generated/particle_crystals.h"
 #include "engine/compute/shaders/generated/emitter.h"
 #include "engine/compute/shaders/generated/particles.h"
 #include "engine/fx/SpectraFxGpuAlphaSort.h"
 #include "engine/fx/SpectraFxGpuCompaction.h"
-#include "engine/render/GeometryClipmapMacroCompositeShaders.h"
-#include "engine/render/GeometryClipmapMacroReliefShaders.h"
 #include <fstream>
 #include <iostream>
 #include <string>
@@ -39,8 +33,7 @@ constexpr const char* kNativeOnlySources[]={
     macro::kScreenResolveMetal,macro::kScreenResolveVulkan,
     macro::kTileCaptureMetal,macro::kTileCaptureVulkan,
     macro::kTileCompositeMetal,macro::kTileCompositeVulkan,
-    macro::kTileFeatherMetal,macro::kTileFeatherVulkan,
-    macro::kAppearanceMsl,macro::kHeightReliefMsl,macro::kCompositeMsl,macro::kCrystalMsl
+    macro::kTileFeatherMetal,macro::kTileFeatherVulkan
 };
 constexpr bool nativeStorageContract(){
     for(const auto* source:kNativeOnlySources){
@@ -125,7 +118,7 @@ constexpr bool nativeAoStorageContract(){
     return true;
 }
 static_assert(nativeAoStorageContract());
-int main(int argc,char** argv) {
+int main() {
     const char* sharedRtBodies[]={rt::kRtHitGlsl,rt::kRtHitMsl,rtdn::kDnBlock,
         rtdn::kDnHelpers,rtdn::kDnTemporal,rtdn::kDnAtrous,rtdn::kDnUpsample};
     for(const auto* source:sharedRtBodies){
@@ -196,16 +189,11 @@ int main(int argc,char** argv) {
         std::cerr<<"FAIL SpectraFX GLSL crystal kernel\n";return 1;
     }
 #if defined(__EMSCRIPTEN__)
-    if(!macro::kAnalyticMsl.empty()||!crystalMetal.empty()||
-       !shaders::terrainAppearanceChartKernel(true).empty()||
-       !shaders::terrainMacroAnalyticBody(true).empty()||
-       !shaders::terrainMacroHeightMsl().empty()||
-       !shaders::terrainMacroArrayAnchorMsl().empty()||
-       !shaders::terrainMacroCompositeMsl().empty()){
+    if(!crystalMetal.empty()){
         std::cerr<<"FAIL native MSL retained or generated\n";return 1;
     }
 #else
-    if(macro::kAnalyticMsl.size()<10000||crystalMetal.size()<1000||
+    if(crystalMetal.size()<1000||
        crystalMetal.find("crystal_hit(")==std::string_view::npos){
         std::cerr<<"FAIL native MSL missing\n";return 1;
     }
@@ -216,30 +204,6 @@ int main(int argc,char** argv) {
         if(std::string_view(source).size()<1000){
             std::cerr<<"FAIL GLSL of a model missing\n";return 1;
         }
-    if(!unique(macro::kAnalyticGlsl,"// Rotate the existing normal-map result")||
-       !unique(macro::kHeightReliefGlsl,"// The full-resolution linear red channel represents signed metres:")){
-        std::cerr<<"FAIL MACRO extraction anchors\n";return 1;
-    }
-    constexpr std::string_view ordinary="//";
-#if defined(__EMSCRIPTEN__) && !defined(NEMI_WEB_KEEP_SHADER_COMMENTS)
-    if(std::string(macro::kAppearanceGlsl).find(ordinary)!=std::string::npos){
-#else
-    if(std::string(macro::kAppearanceGlsl).find(ordinary)==std::string::npos){
-#endif
-        std::cerr<<"FAIL comment storage mode\n";return 1;
-    }
-    const std::string appearance=macro::kAppearanceGlsl,analytic=macro::kAnalyticGlsl,
-        relief=macro::kHeightReliefGlsl,composite=macro::kCompositeGlsl,crystal=macro::kCrystalGlsl;
-    if(argc==2){
-        const std::string root=argv[1];
-        const std::string* sources[]={&appearance,&analytic,&relief,&composite,&crystal};
-        const char* names[]={"appearance","analytic","relief","composite","crystal"};
-        for(unsigned i=0;i<5;++i){
-            std::ofstream out(root+"."+names[i],std::ios::binary);
-            out.write(sources[i]->data(),static_cast<std::streamsize>(sources[i]->size()));
-            if(!out)return 2;
-        }
-    }else if(argc!=1)return 2;
     std::cout<<"PASS model shader source storage GLSL="<<fs.size()<<'\n';
     return 0;
 }

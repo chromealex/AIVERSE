@@ -502,7 +502,12 @@ add_library(nemi_engine STATIC
     engine/sim/Replay.cpp
     engine/sim/ReplayKeyframes.cpp
     engine/sim/ScenarioTimeline.cpp
-    engine/sim/ProjectileData.cpp)
+    engine/sim/ProjectileData.cpp
+    engine/xr/XrGrab.cpp
+    engine/xr/XrPanelView.cpp
+    engine/xr/XrRig.cpp
+    engine/xr/XrTeleport.cpp
+    engine/xr/XrWorldUi.cpp)
 target_include_directories(nemi_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 include(platform/cmake/Fledge.cmake)
 target_link_libraries(nemi_engine PUBLIC nemi_fledge)
@@ -4043,9 +4048,9 @@ if(NOT MSVC)
 endif()
 
 add_library(nemi_ui STATIC engine/ui/UiLayer.cpp engine/ui/UiPatch.cpp engine/ui/UiScreenReader.cpp engine/ui/UiRender.cpp engine/ui/UiFont.cpp engine/ui/UiTextFit.cpp engine/ui/UiStb.cpp engine/ui/UiKeyboard.cpp engine/ui/UiLua.cpp
-    engine/ui/UiLinear.cpp engine/ui/UiModelView.cpp)   # linear UI blending (ui-linear)
+    engine/ui/UiLinear.cpp engine/ui/UiModelView.cpp engine/ui/MatchDocuments.cpp)   # linear UI blending (ui-linear)
 target_include_directories(nemi_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE third_party/stb)
-target_link_libraries(nemi_ui PUBLIC nemi_rmlui nemi_rmlui_lua nemi_lua nemi_engine nemi_text nemi_fledge)
+target_link_libraries(nemi_ui PUBLIC nemi_rmlui nemi_rmlui_lua nemi_lua nemi_engine nemi_text nemi_fledge PRIVATE nemi_scripts)
 option(NEMI_CLIENT_WITH_FX "Include SpectraFX particles in packaged clients" ON)
 foreach(t ${NEMI_GAME_CLIENT_TARGETS})
     if(TARGET ${t})
@@ -4389,6 +4394,8 @@ foreach(t ${NEMI_GAME_CLIENT_TARGETS})
 endforeach()
 
 if(NEMI_BUILD_TESTS)
+    nemi_fledge_test(match_documents)
+    target_link_libraries(nemi_fledge_match_documents_tests PRIVATE nemi_ui)
     add_executable(nemi_ui_viewport_tests tests/ui_viewport.cpp tests/ui_font_effects.cpp tests/ui_screen_reader.cpp tests/ui_touch_scroll.cpp)
     target_link_libraries(nemi_ui_viewport_tests PRIVATE nemi_ui)
     target_compile_definitions(nemi_ui_viewport_tests PRIVATE NEMI_UI_ASSETS="${CMAKE_CURRENT_SOURCE_DIR}/engine/assets/ui")
@@ -9653,6 +9660,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
             target_link_libraries(nemi_compute_gpu_metal PRIVATE Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
             target_link_libraries(nemi_compute_gpu_metal PRIVATE nemi_speech nemi_fledge)
             target_link_libraries(nemi_compute_gpu_metal PRIVATE nemi_neural)
+            target_compile_definitions(nemi_compute_gpu_metal PRIVATE NEMI_RECORDED_KERNELS="${CMAKE_CURRENT_SOURCE_DIR}/tests/fledge/kernels/recorded")
             add_test(NAME compute_gpu_metal COMMAND nemi_compute_gpu_metal)
             set_tests_properties(compute_gpu_metal PROPERTIES LABELS "GPU;METAL" TIMEOUT 600 SKIP_RETURN_CODE 77)
             add_executable(nemi_video_mocap_gpu_metal tests/render/video_mocap_gpu_metal.mm engine/gfx/metal/GfxMetal.mm)
@@ -9703,6 +9711,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         target_link_libraries(nemi_compute_gpu_vulkan PRIVATE nemi_gfx_vulkan)
         target_link_libraries(nemi_compute_gpu_vulkan PRIVATE nemi_speech nemi_fledge)
         target_link_libraries(nemi_compute_gpu_vulkan PRIVATE nemi_neural)
+        target_compile_definitions(nemi_compute_gpu_vulkan PRIVATE NEMI_RECORDED_KERNELS="${CMAKE_CURRENT_SOURCE_DIR}/tests/fledge/kernels/recorded")
         add_test(NAME compute_gpu_vulkan COMMAND nemi_compute_gpu_vulkan)
         set_tests_properties(compute_gpu_vulkan PROPERTIES LABELS "GPU;Vulkan" TIMEOUT 600 SKIP_RETURN_CODE 77)
         # MIMIC video mocap GPU twins (engine/animation/capture/GpuCapture.h), tolerance against the CPU pipeline.
@@ -9789,6 +9798,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         target_link_libraries(nemi_compute_gpu_gles PRIVATE nemi_speech nemi_fledge)
         target_link_libraries(nemi_compute_gpu_gles PRIVATE nemi_neural)
         target_compile_features(nemi_compute_gpu_gles PRIVATE cxx_std_20)
+        target_compile_definitions(nemi_compute_gpu_gles PRIVATE NEMI_RECORDED_KERNELS="${CMAKE_CURRENT_SOURCE_DIR}/tests/fledge/kernels/recorded")
         add_test(NAME compute_gpu_gles COMMAND nemi_compute_gpu_gles)
         set_tests_properties(compute_gpu_gles PROPERTIES LABELS "GPU;GLES" TIMEOUT 600 SKIP_RETURN_CODE 77 ENVIRONMENT "EGL_PLATFORM=surfaceless")
         add_executable(nemi_video_mocap_gpu_gles tests/render/video_mocap_gpu_gles.cpp engine/gfx/gl/GfxGL.cpp)

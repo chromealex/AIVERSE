@@ -1,0 +1,222 @@
+// The kernels of engine/compute/shaders/corridor.fdg against navigation/mesh and navigation/crowd, both on the CPU. Some of
+// them are recorded for a GPU.
+use corridor as kernels
+use navigation/crowd
+use navigation/mesh
+use record
+use words
+
+const _SIZE = 40    // columns of a floor along x and z, each 1/4
+const _ROOM = 64    // rectangles that a way notes
+const _PLACES = 64  // points of a path
+
+struct _Land {
+	floor: mesh.Mesh
+	words: [uvec4]
+	portals: int    // where they start
+}
+
+// A floor with walls and steps.
+fn _land(d: words.Dice) -> _Land? {
+	let heights = array(_SIZE*_SIZE, 0.0)
+	for i in 0..18 {
+		let x = words.roll(d, _SIZE)
+		let z = words.roll(d, _SIZE)
+		let w = 1+words.roll(d, 9)
+		let l = 1+words.roll(d, 9)
+		let h = i%3==0 ? 0.25 : 0.0/0.0
+		for u in x..min(_SIZE, x+w) {
+			for v in z..min(_SIZE, z+l) { heights[v*_SIZE+u] = h }
+		}
+	}
+	let m = mesh.of_heights(_SIZE, _SIZE, 0.25, heights, 0.3)?
+	let all: [uvec4] = []
+	let gates: [uvec4] = []
+	for r in 0..len(m.rects) {
+		let low = mesh.low(m, r)
+		let high = mesh.high(m, r)
+		let ways = mesh.portals(m, r)
+		push(all, _place(low))
+		push(all, _place(high))
+		push(all, uvec4(u32(len(gates)/2), u32(len(ways)), 0, 0))
+		for p in ways {
+			push(gates, uvec4(u32(p.side), u32(p.to), 0, 0))
+			push(gates, words.pair(int(p.low*65536.0), int(p.high*65536.0)))
+		}
+	}
+	let start = len(all)
+	for g in gates { push(all, g) }
+	return _Land { floor: m, words: all, portals: start }
+}
+
+fn _place(p: crowd.Vec) -> uvec4 = words.pair(int(p.x*65536.0), int(p.y*65536.0))
+
+fn _point(d: words.Dice) -> uvec4 {
+	let x = words.roll(d, _SIZE<<14)
+	return words.pair(x, words.roll(d, _SIZE<<14))
+}
+
+fn _params(info, more, small: uvec4) -> kernels.Params = kernels.Params { info: info, more: more, small: small }
+
+fn _list(p: kernels.Params) -> [uvec4] = [p.info, p.more, p.small]
+
+fn _rect(land: _Land, p: uvec4) -> int {
+	let at = words.place(p)
+	return mesh.locate(land.floor, mesh.vec(at.x, 0.0, at.y), 1.0)??-1
+}
+
+fn _near(a, b: crowd.Vec, most: f64) -> bool = abs(a.x-b.x)<most&&abs(a.y-b.y)<most
+
+test "straight ways go as far as those of the package" {
+	var reached = 0
+	var other = 0
+	for seed in 0..12 {
+		let d = words.Dice { x: long(100+seed) }
+		if let land = _land(d) {
+			let gates: int = land.portals
+			let ways: [uvec4] = []
+			while len(ways)<3*100 {
+				let from = _point(d)
+				let r = _rect(land, from)
+				if r<0 { continue }
+				let n = len(ways)/3
+				push(ways, uvec4(u32(r), 0, u32(_ROOM), u32(2*_ROOM*n)))
+				push(ways, from)
+				push(ways, _point(d))
+			}
+			let n = len(ways)/3
+			let out = array(3*n, uvec4(0))
+			let seen: [u32] = array(2*_ROOM*n, u32(0))
+			let params = _params(uvec4(u32(n), u32(gates), 256, 0), uvec4(0), uvec4(0))
+			for i in 0..n { kernels.rays(uvec3(u32(i), 0, 0), land.words, ways, out, seen, params) }
+			for i in 0..n {
+				let w = mesh.walk(land.floor, int(ways[3*i].x), words.place(ways[3*i+1]), words.place(ways[3*i+2]))
+				let o = out[3*i]
+				if w.reached { reached++ }
+				var same = (o.x==1)==w.reached&&int(o.z)==len(w.steps)&&int(o.y)==w.steps[len(w.steps)-1].rect
+				same = same&&abs(words.number(out[3*i+1].x, out[3*i+1].y)-w.share)<0.001
+				for k in 0..len(w.steps) { same = same&&int(seen[2*_ROOM*i+2*k])==w.steps[k].rect }
+				if !same { other++ }
+			}
+			if seed<2 {
+				record.buffer("land", land.words)
+				record.buffer("ways", ways)
+				record.buffer("out", array(3*n, uvec4(0)))
+				record.numbers("seen", array(2*_ROOM*n, u32(0)))
+				record.run("corridor rays", n, _list(params), "land ways out seen")
+				record.check("out", out)
+				record.check_numbers("seen", seen)
+			}
+		}
+	}
+	assert reached>300
+	assert other<=6
+}
+
+test "cut corners stay on the floor" {
+	var more = 0
+	for seed in 0..6 {
+		let d = words.Dice { x: long(200+seed) }
+		if let land = _land(d) {
+			let gates: int = land.portals
+			let paths: [uvec4] = []
+			let points: [uvec4] = []
+			while len(paths)<40 {
+				let path = [_point(d)]
+				let first = _rect(land, path[0])
+				if first<0 { continue }
+				for k in 0..12 {
+					let next = _point(d)
+					let from = path[len(path)-1]
+					if len(path)<7&&mesh.walk(land.floor, _rect(land, from), words.place(from), words.place(next)).reached { push(path, next) }
+				}
+				if len(path)<3 { continue }
+				push(paths, uvec4(u32(first), u32(len(points)), u32(len(path)), u32(2*_PLACES*len(paths))))
+				for p in path { push(points, p) }
+			}
+			let n = len(paths)
+			let all = map(paths, p => p)
+			for p in points { push(all, p) }
+			let out = array(2*_PLACES*n, uvec4(0))
+			let results: [u32] = array(4*n, u32(0))
+			let params = _params(uvec4(u32(n), u32(gates), 256, 3), uvec4(u32(n), u32(_PLACES), 0, 0), uvec4(0))
+			for i in 0..n { kernels.cut_corners(uvec3(u32(i), 0, 0), land.words, all, out, results, params) }
+			for i in 0..n {
+				let count = int(results[4*i])
+				let base = _PLACES*(2*i+int(results[4*i+1]))
+				let old = int(paths[i].y)
+				assert results[4*i+2]==1&&results[4*i+3]==0&&count>=int(paths[i].z)
+				assert _near(words.place(out[base]), words.place(points[old]), 1e-9)
+				assert _near(words.place(out[base+count-1]), words.place(points[old+int(paths[i].z)-1]), 1e-9)
+				if count>int(paths[i].z) { more++ }
+				for k in 0..count-1 {
+					let r = _rect(land, out[base+k])
+					if r>=0 { assert mesh.walk(land.floor, r, words.place(out[base+k]), words.place(out[base+k+1])).share>0.99 }
+				}
+			}
+			if seed<2 {
+				record.buffer("land", land.words)
+				record.buffer("paths", all)
+				record.buffer("out", array(2*_PLACES*n, uvec4(0)))
+				record.numbers("results", array(4*n, u32(0)))
+				record.run("corridor cutCorners", n, _list(params), "land paths out results")
+				record.check("out", out)
+				record.check_numbers("results", results)
+			}
+		}
+	}
+	assert more>100
+}
+
+test "people steer as in navigation/crowd" {
+	let d = words.Dice { x: 300 }
+	let n = 96
+	let people: [uvec4] = []
+	for i in 0..n {
+		push(people, _point(d))
+		let x = words.roll(d, 40000)-20000
+		push(people, words.pair(x, words.roll(d, 40000)-20000))
+		push(people, _point(d))
+		push(people, _point(d))
+		let corners = words.roll(d, 3)
+		push(people, uvec4(u32(corners), 1, 0, 0))
+		let speed = 16384*(1+words.roll(d, 8))
+		push(people, words.pair(speed, 32768*(1+words.roll(d, 8))))
+		push(people, words.pair(131072, 98304))
+		push(people, words.one(32768*words.roll(d, 5)))
+	}
+	let time = 6554
+	for tick in 0..8 {
+		let all: [crowd.Agent] = []
+		for i in 0..n {
+			let most = words.place(people[8*i+5])
+			push(all, crowd.Agent { place: words.place(people[8*i]), velocity: words.place(people[8*i+1]), radius: 0.0, speed: most.x, acceleration: most.y })
+		}
+		let near = crowd.neighbours(all, 3.0)
+		let list: [u32] = [0]
+		for ids in near { push(list, u32(int(list[len(list)-1])+len(ids))) }
+		let start = len(list)
+		for ids in near {
+			for j in ids { push(list, u32(j)) }
+		}
+		let out = array(2*n, uvec4(0))
+		let params = _params(uvec4(u32(n), 0, 0, 0), uvec4(0, 0, u32(time), 0), uvec4(66, 0, u32(start), 0))
+		if tick%4==0 {
+			record.buffer("people", people)
+			record.numbers("list", list)
+			record.buffer("out", out)
+			record.run("corridor steer", n, _list(params), "people list out")
+		}
+		for i in 0..n { kernels.steer(uvec3(u32(i), 0, 0), people, list, out, params) }
+		if tick%4==0 { record.check("out", out) }
+		for i in 0..n {
+			let corners = map([people[8*i+2], people[8*i+3]][0..int(people[8*i+4].x)], w => words.place(w))
+			let wish = crowd.spread(all, i, near[i], crowd.follow(all[i], corners, 2.0), 1.5, words.place(people[8*i+7]).x)
+			let a = crowd.moved(all[i], wish, f64(time)/65536.0)
+			assert _near(a.place, words.place(out[2*i]), 0.001)
+			assert _near(a.velocity, words.place(out[2*i+1]), 0.002)
+			people[8*i] = out[2*i]
+			people[8*i+1] = out[2*i+1]
+		}
+	}
+}
