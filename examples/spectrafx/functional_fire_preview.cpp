@@ -1,7 +1,7 @@
 // Standalone CPU preview of the actual authored functional Field, not a GPU capture.
 #include "functional_fire.h"
-#include "engine/fx/SpectraFunctionalRayBins.h"
-#include "engine/fx/SpectraFunctionalScreenQuality.h"
+#include "engine/fx/SpectraFunctionalVolume.h"
+#include "engine/fx/SpectraFunctionalQuality.h"
 #include <fstream>
 #include <vector>
 #include <cstdlib>
@@ -54,7 +54,7 @@ int main(int argc,char** argv){
         policy.enabled=true;policy.continuous=qualityMode==3;ScreenQualityDecision q;
         if(!chooseScreenQuality(policy,pixels,3,std::min(budget,128u),light.shadowSteps,{},q))return 3;
         level=q.detailLevel;budget=q.steps;light.shadowSteps=q.shadowSteps;
-        std::cerr<<"pixels="<<q.pixels<<" detail="<<level<<" steps="<<budget<<" shadows="<<q.shadowSteps<<"\n";
+        std::cerr<<"pixels="<<pixels<<" detail="<<level<<" steps="<<budget<<" shadows="<<q.shadowSteps<<"\n";
     }
     // Optional argument 13 forces a fractional level for controlled A/B captures.
     if(argc>13)level=std::atof(argv[13]);
@@ -65,8 +65,9 @@ int main(int argc,char** argv){
     // Arg 15: 0 reference, 1 experimental all tiers, 2 filtered higher transitions.
     const int filterMode=argc>15?std::atoi(argv[15]):0;
     if(filterMode<0||filterMode>2)return 2;
-    const bool filtered=filterMode==1||(filterMode==2&&level>=1.f);
-    if(hotWeight>0&&!compileGpuProgramContinuous(preset,t,level,program))return 3;
+    const auto how=filterMode==1||(filterMode==2&&level>=1.f)?Field::Detail::Filtered:Field::Detail::Mixed;
+    Sample ready;if(!field.sample({},t,0,ready))return 2; // the threads share the rows of this time
+    if(hotWeight>0&&!compileGpuProgram(preset,t,level,program))return 3;
     const auto ton=[](float x){x=std::max(0.f,x*.9f);x=x/(1+x);return static_cast<unsigned char>(std::clamp(std::pow(x,1/2.2f),0.f,1.f)*255);};
     std::vector<unsigned char> img(size_t(w)*h*3);int bad=0;
 #ifdef _OPENMP
@@ -77,8 +78,8 @@ int main(int argc,char** argv){
         const V eye{x*cs-1.1f*sn,y,-1.1f*cs-x*sn};
         nemi::spectra::volume::RayResult ray;
         bool ok=false;
-        if(hotWeight>0){RayPlan plan;ok=(bins?planRayBins(program,eye,dir,0,2.2f,budget,unsigned(hotWeight),plan):planRay(program,eye,dir,0,2.2f,budget,hotWeight,plan))&&marchPlannedContinuous(field,plan,eye,dir,t,level,3.8f,ray,light,filtered);}
-        else ok=field.marchContinuous(eye,dir,0,2.2f,t,level,budget,3.8f,ray,light,filtered);
+        if(hotWeight>0){RayPlan plan;ok=planRay(program,eye,dir,0,2.2f,budget,hotWeight,!bins,plan)&&field.march(plan,eye,dir,t,level,3.8f,ray,light,how);}
+        else ok=field.march(eye,dir,0,2.2f,t,level,budget,3.8f,ray,light,how);
         if(!ok){++bad;continue;}
         const float bg=.003f+.008f*std::exp(-x*x*3-std::max(y,0.f)*2);
         const auto color=ray.radiance+V{bg,bg,bg*1.15f}*(1-ray.alpha);

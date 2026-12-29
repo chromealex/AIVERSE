@@ -1,5 +1,5 @@
 #pragma once
-#include "engine/fx/SpectraFunctionalSceneScheduler.h"
+#include "engine/fx/SpectraFunctionalBatch.h"
 #include "examples/spectrafx/functional_fire.h"
 #include <set>
 namespace nemi::spectra::functional::tests {
