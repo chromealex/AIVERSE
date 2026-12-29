@@ -109,6 +109,8 @@ fn is_there(w: Walk, a, b: cave_field.CavePoint) -> bool {
 	return in_world(low)&&in_world(high)&&_asked(w, IS_THERE, low, high)!=0
 }
 
+// How much air is around a place; below 0: how deep it is in a wall.
+fn depth(w: Walk, p: cave_field.CavePoint) -> long = cave_index.at(w.probe, p.x, p.y, p.z)
 fn _empty(w: Walk, p: cave_field.CavePoint) -> bool = in_world(p)&&cave_index.at(w.probe, p.x, p.y, p.z)>0
 fn _shape(w: Walk) -> cave_index.CaveBody =
 	cave_index.CaveBody { radius: w.body.radius, high: w.body.high, below: w.body.probe, step: w.body.apart }
