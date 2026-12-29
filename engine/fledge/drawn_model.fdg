@@ -1,5 +1,6 @@
 // Models and the draws of them as the renderer of scenes uses them while it runs: engine/render/Model.h and ModelDraw.h without what only
 // loading needs.
+use macro_profile
 use model_draft
 use screen_box
 use subsurface
@@ -30,6 +31,9 @@ struct Graph {
 	quality: int // the least one that it is used with
 	moves: bool // the vertices
 	pictures: int
+	linear: int // bits: the pictures that have to be linear light
+	paged: bool // reads a picture that comes in pages
+	scatters: bool // gives numbers of light inside the material
 }
 
 // Grains of another material of the model among those of this one.
@@ -73,8 +77,11 @@ struct Look {
 	block: subsurface.Block
 	human: vec2
 	eye: vec4
-	relief: bool // draws grains and scratches from up close
-	tile: vec2 // metres of the pictures, for `relief`
+	fine: macro_profile.MacroMaterial // grains and scratches from up close
+	heights: int // the picture of heights that was made from the normals, or -1
+	made: [u64] // by which run of a graph each of the six pictures was made, 0: by none; empty: all by none
+	graph_pictures: [int]
+	graph_made: [u64]
 	grains: Grains?
 }
 
@@ -127,6 +134,15 @@ struct BakedClip {
 	first, frames: int
 }
 
+struct Picture {
+	card, cover: int // textures: the picture, and its alpha alone; 0: not there
+	made: u64 // by which run of a graph
+	retired: bool // that run is over
+	two_numbers: bool // a normal without its third number
+	heights: bool // for the fine surface only
+	linear: bool // light, not colours
+}
+
 struct Model {
 	id: u64 // nothing else has it
 	path: str
@@ -138,7 +154,7 @@ struct Model {
 	skins: [Skin]
 	rules: [[Rule]] // for each material
 	sight: model_draft.Sight?
-	pictures: [int] // of the card, 0: not there
+	pictures: [Picture]
 	low, high: vec3
 	least_pixels: f32 // smaller nodes are not drawn; 0: all are
 	own_shadow_detail: bool
@@ -265,7 +281,7 @@ fn _same_block(a, b: subsurface.Block) -> bool {
 		a.picture==b.picture&&a.channel==b.channel&&a.forward==b.forward&&a.bends==b.bends&&a.lamps==b.lamps&&a.ambient==b.ambient&&a.occluded==b.occluded
 }
 
-fn _in_batches(l: Look) -> bool = !l.relief&&l.grains==none&&!l.pinned&&l.graph==none&&l.alpha==model_draft.Alpha.Opaque&&!l.clear
+fn _in_batches(l: Look) -> bool = l.fine.mode==macro_profile.MacroMode.Off&&l.grains==none&&!l.pinned&&l.graph==none&&l.alpha==model_draft.Alpha.Opaque&&!l.clear
 
 // They differ at most in colour, metal and roughness.
 fn like(a, b: Look) -> bool = _in_batches(a)&&_in_batches(b)&&_same_make(a, b)
@@ -283,7 +299,7 @@ fn _same_make(a, b: Look) -> bool {
 
 fn _same_graph(a, b: Graph?) -> bool {
 	if let x = a {
-		if let y = b { return x.kind==y.kind&&x.quality==y.quality&&x.moves==y.moves&&x.pictures==y.pictures }
+		if let y = b { return x.kind==y.kind&&x.quality==y.quality&&x.moves==y.moves&&x.pictures==y.pictures&&x.linear==y.linear&&x.paged==y.paged&&x.scatters==y.scatters }
 		return false
 	}
 	return b==none
@@ -297,10 +313,27 @@ fn _same_grains(a, b: Grains?) -> bool {
 	return b==none
 }
 
+fn _same_fine(a, b: macro_profile.MacroMaterial) -> bool {
+	return a.mode==b.mode&&a.detail==b.detail&&a.tile_u==b.tile_u&&a.tile_v==b.tile_v&&a.relief==b.relief&&a.height==b.height&&a.density==b.density&&a.seed==b.seed&&a.cell==b.cell&&a.small==b.small&&a.large==b.large&&a.tall==b.tall&&a.aspect==b.aspect&&a.layout==b.layout&&a.shade==b.shade&&a.contrast==b.contrast&&a.chroma==b.chroma&&a.first==b.first&&a.least==b.least&&a.persist==b.persist&&a.octaves==b.octaves&&a.grain_mix==b.grain_mix&&a.grain_tint==b.grain_tint&&a.pattern==b.pattern&&a.roughness==b.roughness&&a.stretch==b.stretch&&a.bends==b.bends&&a.couple==b.couple&&a.fine_u==b.fine_u&&a.fine_v==b.fine_v&&a.fine_tall==b.fine_tall&&a.fine_both==b.fine_both&&a.through==b.through&&a.through_bends==b.through_bends&&a.through_thick==b.through_thick&&a.absorb_red==b.absorb_red&&a.absorb_green==b.absorb_green&&a.absorb_blue==b.absorb_blue&&a.coat==b.coat&&a.coat_cover==b.coat_cover&&a.coat_thick==b.coat_thick&&a.coat_scale==b.coat_scale
+}
+
+fn _all(a, b: [u64]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) { if a[i]!=b[i] { return false } }
+	return true
+}
+
+fn _every(a, b: [int]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) { if a[i]!=b[i] { return false } }
+	return true
+}
+
 // Nothing tells them apart.
 fn same(a, b: Look) -> bool {
 	return _same_make(a, b)&&same4(a.colour, b.colour)&&a.metal==b.metal&&a.rough==b.rough&&a.alpha==b.alpha&&a.cutoff==b.cutoff&&
-		a.pinned==b.pinned&&a.clear==b.clear&&a.fringe==b.fringe&&a.relief==b.relief&&_same2(a.tile, b.tile)&&_same_graph(a.graph, b.graph)&&
+		a.pinned==b.pinned&&a.clear==b.clear&&a.fringe==b.fringe&&_same_fine(a.fine, b.fine)&&a.heights==b.heights&&_all(a.made, b.made)&&_all(a.graph_made, b.graph_made)&&
+		_every(a.graph_pictures, b.graph_pictures)&&_same_graph(a.graph, b.graph)&&
 		_same_grains(a.grains, b.grains)
 }
 
@@ -311,7 +344,7 @@ fn copied(l: Look) -> Look {
 		falloff: b.falloff, wrap: b.wrap, thin: b.thin, tint: b.tint, thickness: b.thickness, picture: b.picture, channel: b.channel,
 		forward: b.forward, bends: b.bends, lamps: b.lamps, ambient: b.ambient, occluded: b.occluded }
 	var graph: Graph? = none
-	if let g = l.graph { graph = Graph { kind: g.kind, quality: g.quality, moves: g.moves, pictures: g.pictures } }
+	if let g = l.graph { graph = Graph { kind: g.kind, quality: g.quality, moves: g.moves, pictures: g.pictures, linear: g.linear, paged: g.paged, scatters: g.scatters } }
 	var grains: Grains? = none
 	if let g = l.grains { grains = Grains { material: g.material, seed: g.seed, part: g.part, cell: g.cell, by_alpha: g.by_alpha } }
 	return Look { light: l.light, graph: graph, pinned: l.pinned, colour: l.colour, metal: l.metal, rough: l.rough, bumps: l.bumps,
@@ -321,7 +354,8 @@ fn copied(l: Look) -> Look {
 		normals: l.normals, occlusion_picture: l.occlusion_picture, glow_picture: l.glow_picture, team_picture: l.team_picture,
 		uv_at: l.uv_at, uv_size: l.uv_size, uv_turn: l.uv_turn, fixed_light: l.fixed_light, fixed_shade: l.fixed_shade,
 		shadow_spread: l.shadow_spread, through: l.through, scatter: l.scatter, scatter_colour: l.scatter_colour, scatter_wide: l.scatter_wide,
-		scatter_deep: l.scatter_deep, block: block, human: l.human, eye: l.eye, relief: l.relief, tile: l.tile, grains: grains }
+		scatter_deep: l.scatter_deep, block: block, human: l.human, eye: l.eye, fine: l.fine, heights: l.heights, made: copy(l.made),
+		graph_pictures: copy(l.graph_pictures), graph_made: copy(l.graph_made), grains: grains }
 }
 
 const MOST_BATCH_LOOKS = 64

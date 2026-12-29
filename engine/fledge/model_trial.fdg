@@ -2,6 +2,9 @@
 // C++ that was there before, so this file only grows at its end.
 use drawn_model
 use encoding
+use item_rows
+use look_rows
+use macro_profile
 use model_draft
 use model_kept
 use model_moves
@@ -9,6 +12,7 @@ use model_queue
 use model_submit
 use random
 use subsurface
+use texture_slots
 use wind_sway
 
 struct Dice { g: random.Pcg }
@@ -37,7 +41,12 @@ fn plain_look() -> drawn_model.Look {
 		team_strength: 1.0, picture: -1, metal_picture: -1, normals: -1, occlusion_picture: -1, glow_picture: -1, team_picture: -1,
 		uv_at: vec2(0.0), uv_size: vec2(1.0), uv_turn: 0.0, fixed_light: vec4(0.0), fixed_shade: vec2(1.0, 0.0), shadow_spread: 0.0, through: 0.0,
 		scatter: 0.0, scatter_colour: vec3(1.0), scatter_wide: 0.5, scatter_deep: 0.0, block: subsurface.plain(),
-		human: vec2(0.0), eye: vec4(0.0), relief: false, tile: vec2(1.0), grains: none }
+		human: vec2(0.0), eye: vec4(0.0), fine: macro_profile.plain(), heights: -1, made: [], graph_pictures: [],
+		graph_made: [], grains: none }
+}
+
+fn plain_picture(card: int) -> drawn_model.Picture {
+	return drawn_model.Picture { card: card, cover: 0, made: 0, retired: false, two_numbers: false, heights: false, linear: false }
 }
 
 fn look(d: Dice, count, pictures: int, lively: bool) -> drawn_model.Look {
@@ -58,12 +67,13 @@ fn look(d: Dice, count, pictures: int, lively: bool) -> drawn_model.Look {
 	if lively&&chance(d, 12) {
 		let which = below(d, 3)
 		let kinds = [drawn_model.GraphKind.Other, drawn_model.GraphKind.Wind, drawn_model.GraphKind.Canopy]
-		l.graph = drawn_model.Graph { kind: kinds[which], quality: which==0 ? below(d, 3) : 0, moves: which!=0||chance(d, 40), pictures: 0 }
+		l.graph = drawn_model.Graph { kind: kinds[which], quality: which==0 ? below(d, 3) : 0, moves: which!=0||chance(d, 40), pictures: 0, linear: 0, paged: false, scatters: false }
 	}
 	if lively&&chance(d, 12) {
 		l.grains = drawn_model.Grains { material: below(d, count), seed: u32(below(d, 100000)), part: 0.25+f32(below(d, 4))*0.25,
 			cell: chance(d, 90) ? 0.125 : 0.0, by_alpha: chance(d, 30) }
-		l.tile = vec2(1.0+share(d), 2.0)
+		l.fine.tile_u = 1.0+share(d)
+		l.fine.tile_v = 2.0
 	}
 	return l
 }
@@ -107,7 +117,7 @@ fn model(d: Dice, id: int, lively: bool) -> drawn_model.Model {
 		in_clusters: chance(d, 5), alias: false, vertices: chance(d, 98) ? id*10+1 : 0, indices: id*10+2, shapes: 0, pool: false, base_vertex: 0,
 		first_index: 0, index_bytes: 0, baked_skin: 0, baked_rate: 30.0, baked: [], has_baked: false, shape_change: 0,
 		look_change: 0 }
-	for _ in 0..below(d, 4) { push(m.pictures, chance(d, 90) ? 100*id+len(m.pictures) : 0) }
+	for _ in 0..below(d, 4) { push(m.pictures, plain_picture(chance(d, 90) ? 100*id+len(m.pictures) : 0)) }
 	let looks = 1+below(d, 4)
 	for _ in 0..looks { push(m.looks, look(d, looks, len(m.pictures), lively)) }
 	if looks>1&&chance(d, 40) { // some that go into one batch
@@ -508,7 +518,7 @@ fn _card(d: Dice) -> drawn_model.Draw {
 	m.rest = [place(d, 1.0)]
 	m.order = [0]
 	m.looks = [plain_look(), plain_look()]
-	m.looks[chance(d, 80) ? 0 : 1].graph = drawn_model.Graph { kind: drawn_model.GraphKind.Canopy, quality: 0, moves: true, pictures: 0 }
+	m.looks[chance(d, 80) ? 0 : 1].graph = drawn_model.Graph { kind: drawn_model.GraphKind.Canopy, quality: 0, moves: true, pictures: 0, linear: 0, paged: false, scatters: false }
 	m.rules = []
 	m.sight = none
 	m.pool = false
@@ -829,8 +839,203 @@ test "a mask cuts the shadow as it cuts the colour" {
 	l.cutoff = 0.0/0.0
 	assert !model_moves.cuts_alike(l)
 	l.cutoff = 0.5
-	l.graph = drawn_model.Graph { kind: drawn_model.GraphKind.Wind, quality: 0, moves: true, pictures: 0 }
+	l.graph = drawn_model.Graph { kind: drawn_model.GraphKind.Wind, quality: 0, moves: true, pictures: 0, linear: 0, paged: false, scatters: false }
 	assert model_moves.cuts_alike(l)
-	l.graph = drawn_model.Graph { kind: drawn_model.GraphKind.Field, quality: 0, moves: true, pictures: 0 }
+	l.graph = drawn_model.Graph { kind: drawn_model.GraphKind.Field, quality: 0, moves: true, pictures: 0, linear: 0, paged: false, scatters: false }
 	assert !model_moves.cuts_alike(l)
+}
+
+// A material with every number that the shader of models takes, and a model with pictures of all kinds for it.
+fn full_model(d: Dice) -> drawn_model.Model {
+	let m = scene(1, false, false).draws[0].model
+	m.pictures = []
+	for i in 0..9 {
+		push(m.pictures, drawn_model.Picture { card: chance(d, 85) ? 100+i : 0, cover: chance(d, 40) ? 200+i : 0, made: chance(d, 25) ? u64(1+below(d, 2)) : 0,
+			retired: chance(d, 5), two_numbers: chance(d, 20), heights: chance(d, 8), linear: chance(d, 25) })
+	}
+	return m
+}
+
+fn _made(d: Dice, count: int) -> [u64] {
+	let made: [u64] = []
+	for _ in 0..count { push(made, u64(below(d, 3))) }
+	return made
+}
+
+fn _colour(d: Dice) -> vec3 {
+	let r = share(d)
+	let g = share(d)*2.0
+	return vec3(r, g, share(d))
+}
+
+fn _some_block(d: Dice) -> subsurface.Block {
+	let modes = [subsurface.Mode.None, subsurface.Mode.Wrap, subsurface.Mode.Thin, subsurface.Mode.Volume]
+	let b = subsurface.plain()
+	b.mode = modes[below(d, 4)]
+	b.colour = _colour(d)
+	b.free = _colour(d)
+	b.strength = chance(d, 30) ? 0.0 : share(d)
+	b.backlight = share(d)*4.0
+	b.falloff = share(d)*8.0
+	b.wrap = share(d)
+	b.thin = chance(d, 40) ? 0.0 : share(d)
+	b.tint = _colour(d)
+	b.thickness = share(d)*3.0
+	b.picture = below(d, 11)-1
+	b.channel = below(d, 4)
+	b.forward = around(d, 0.9)
+	b.bends = 1.0+share(d)
+	b.lamps = chance(d, 50)
+	b.ambient = chance(d, 50)
+	b.occluded = chance(d, 50)
+	return b
+}
+
+fn full_look(d: Dice) -> drawn_model.Look {
+	let l = look(d, 4, 0, false)
+	let lights = [drawn_model.Light.Real, drawn_model.Light.Real, drawn_model.Light.Plain, drawn_model.Light.Skin, drawn_model.Light.Eye, drawn_model.Light.Hair,
+		drawn_model.Light.Cloth]
+	let teams = [model_draft.Team.None, model_draft.Team.Tint, model_draft.Team.Mask, model_draft.Team.BaseAlpha, model_draft.Team.VertexAlpha]
+	l.light = lights[below(d, 7)]
+	l.team = teams[below(d, 5)]
+	l.rough = share(d)
+	l.bumps = around(d, 2.0)
+	l.occlusion = share(d)
+	l.glow = _colour(d)
+	l.glow_strength = share(d)*8.0
+	l.shadow_spread = around(d, 2.0)
+	l.cutoff = chance(d, 10) ? 0.0 : share(d)*1.5
+	l.fringe = chance(d, 50)
+	l.own_shade = chance(d, 50)
+	l.back_shade = chance(d, 50)
+	l.vertex_colours = chance(d, 50)
+	l.team_strength = share(d)
+	l.uv_at = vec2(share(d), 0.25)
+	l.uv_size = vec2(1.0+share(d), 3.0)
+	l.uv_turn = around(d, 3.0)
+	l.fixed_light = vec4(share(d), 0.5, 0.75, 1.0)
+	l.fixed_shade = vec2(share(d), 0.5)
+	l.through = chance(d, 50) ? 0.0 : around(d, 1.5)
+	l.scatter = chance(d, 50) ? 0.0 : around(d, 1.5)
+	l.scatter_colour = _colour(d)
+	l.scatter_wide = share(d)*1.25
+	l.scatter_deep = chance(d, 40) ? 0.0 : share(d)*1.25
+	let wet: f32 = chance(d, 20) ? 0.0 : around(d, 1.5)
+	l.human = vec2(wet, share(d))
+	l.eye = vec4(share(d), 0.5, share(d), 0.0)
+	if chance(d, 50) { l.block = _some_block(d) }
+	l.picture = below(d, 11)-1
+	l.metal_picture = below(d, 11)-1
+	l.normals = below(d, 11)-1
+	l.occlusion_picture = below(d, 11)-1
+	l.glow_picture = below(d, 11)-1
+	l.team_picture = below(d, 11)-1
+	if chance(d, 60) { l.made = _made(d, 6) }
+	l.graph_made = _made(d, 4)
+	for _ in 0..4 { push(l.graph_pictures, below(d, 11)-1) }
+	if chance(d, 40) {
+		l.graph = drawn_model.Graph { kind: drawn_model.GraphKind.Other, quality: 0, moves: false, pictures: below(d, 5), linear: below(d, 16), paged: chance(d, 30),
+			scatters: chance(d, 40) }
+	}
+	return l
+}
+
+fn some_extra(d: Dice) -> look_rows.Extra {
+	let e = look_rows.Extra { grains: none, snow: 0.0, reveal: vec4(0.0), reveal_axis: vec4(0.0) }
+	if chance(d, 25) { e.grains = vec4(share(d), 1.0, around(d, 1.0), 7.0) }
+	if chance(d, 40) { e.snow = share(d)*1.5 }
+	if chance(d, 25) {
+		e.reveal = vec4(share(d), 2.0, 3.0, 0.5)
+		e.reveal_axis = vec4(0.0, 1.0, 0.0, 0.25)
+	}
+	return e
+}
+
+const LOOK_WORDS = 74
+
+// Its rows, how many of them, its six pictures, where it is cut out, and four pictures of a graph.
+fn look_words(seed: int) -> [long] {
+	let d = dice(seed)
+	let m = full_model(d)
+	let l = full_look(d)
+	let row = array(look_rows.DEEP_ROW, f32(0.0))
+	let count = look_rows.row(m, l, some_extra(d), row)
+	let out = map(row, x => long(encoding.f32_bits(f64(x))))
+	push(out, count)
+	let slots = [look_rows.Slot.Colour, look_rows.Slot.Metal, look_rows.Slot.Normal, look_rows.Slot.Glow, look_rows.Slot.Team]
+	for i in 0..5 { push(out, look_rows.card(m, l, slots[i], 1+i)) }
+	push(out, look_rows.occlusion_card(m, l, 9))
+	push(out, look_rows.cover(m, l))
+	for i in 0..4 { push(out, look_rows.graph_card(m, l, i, 8)) }
+	push(out, look_rows.has_inside(l) ? 1 : 0)
+	return out
+}
+
+fn slot_wants(d: Dice) -> texture_slots.Wants {
+	return texture_slots.Wants { slots: 12+below(d, 12), graph: chance(d, 60), graph_pictures: below(d, 7), graph_pages: chance(d, 50), pages: chance(d, 60),
+		around: chance(d, 50), cover: chance(d, 50) }
+}
+
+fn slot_words(seed: int) -> [long] {
+	let d = dice(seed)
+	let w = slot_wants(d)
+	let s = texture_slots.slots(w)
+	let bits = (s.graph ? 1 : 0)+(s.pages ? 2 : 0)+(s.cover ? 4 : 0)+(s.graph_left_out ? 8 : 0)
+	let shadow = chance(d, 30)
+	let sky = chance(d, 30)
+	let wind = chance(d, 30)
+	return [long(bits), long(s.graph_at), long(s.pages_at), long(s.table_at), long(s.around_at),
+		long(texture_slots.used(s, s.graph ? w.graph_pictures : 0, shadow, w.around, sky)), long(texture_slots.fine_used(w.around, wind, w.graph_pictures))]
+}
+
+// The rows of all things of a scene for one of the passes, then the commands for them.
+fn row_words(q: model_queue.Queue, seed: int) -> [long] {
+	let d = dice(seed)
+	let phases = [item_rows.Phase.Shadow, item_rows.Phase.Solid, item_rows.Phase.Clear, item_rows.Phase.Outline, item_rows.Phase.DepthAfter]
+	let which = below(d, 5)
+	let call = below(d, 5000)
+	let v = item_rows.View { phase: phases[which], mask: chance(d, 30), levels: chance(d, 30), calls: chance(d, 30), call: item_rows.call_colour(call) }
+	let row = array(item_rows.ROW, f32(0.0))
+	let out: [long] = [which, call, v.mask ? 1 : 0, v.levels ? 1 : 0, v.calls ? 1 : 0]
+	let all: [int] = []
+	for i in 0..len(q.items) {
+		push(all, i)
+		item_rows.row(q.items[i], v, u32(i*3), row, 0)
+		for x in row { push(out, bits(x)) }
+	}
+	let c: [u32] = []
+	push(out, item_rows.commands(q.items, all, c))
+	for x in c { push(out, long(x)) }
+	return out
+}
+
+// These three sums were made by the C++ before.
+test "materials reach the shader with the numbers and pictures that they always had" {
+	var h: u64 = 1469598103934665603
+	var deep = 0
+	for seed in 1..2000 {
+		let w = look_words(seed)
+		h = fold(h, w)
+		deep += w[60]==look_rows.DEEP_ROW ? 1 : 0
+	}
+	assert h==0x13d3a113d59560ca
+	assert deep==953
+}
+
+test "pictures get the slots that they always had" {
+	var h: u64 = 1469598103934665603
+	for seed in 1..2000 { h = fold(h, slot_words(seed)) }
+	assert h==0xcc59a8d01725a615
+}
+
+test "things of a scene and the commands for them are as they always were" {
+	var h: u64 = 1469598103934665603
+	for seed in 1..200 {
+		for lively in [false, true] {
+			let t = scene(seed, lively, true)
+			run(t)
+			h = fold(h, row_words(t.q, seed))
+		}
+	}
+	assert h==0xec822d2305de8004
 }
