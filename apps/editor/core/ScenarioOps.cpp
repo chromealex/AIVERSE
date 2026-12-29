@@ -197,9 +197,13 @@ Json look(const Run& r, const Json& checks, size_t at) {
     } catch (const std::exception& e) { return failure(at, e); }
 }
 
-Json watched(const Run& r, const Json& refs) {
-    Json out = Json::array();
+// Adds what the references name; each filter in a list counts for itself.
+void watch(const Run& r, const Json& refs, Json& out) {
     for (const auto& ref : refs.items()) {
+        if (ref.isArray()) {
+            watch(r, ref, out);
+            continue;
+        }
         std::vector<Entity> found;
         r.refs->resolve(ref, found);
         if (found.empty() && ref.isObject()) {
@@ -210,6 +214,11 @@ Json watched(const Run& r, const Json& refs) {
         }
         for (const Entity e : found) out.push(entityJson(*r.refs, e));
     }
+}
+
+Json watched(const Run& r, const Json& refs) {
+    Json out = Json::array();
+    watch(r, refs, out);
     return out;
 }
 
