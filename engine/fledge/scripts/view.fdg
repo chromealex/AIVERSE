@@ -19,6 +19,9 @@ extern fn nemi_view_position(unit: long, out: [f64]) -> bool
 extern fn nemi_view_to_screen(x: f64, z: f64, y: f64, out: [f64]) -> bool
 extern fn nemi_view_draw(points: [f64], colors: [u32], n: int, layer: int)
 extern fn nemi_view_send(command: str, args: [f64], n: int, units: [long], many: int) -> bool
+extern fn nemi_view_translate(key: str) -> str
+extern fn nemi_view_menu(action: str, args: str) -> str
+extern fn nemi_view_data(name: str) -> str
 
 // zoom: visible height in metres (ortho) or distance of the camera; pitch and yaw in degrees
 struct Camera {
@@ -149,3 +152,14 @@ fn draw(points: [f64], colors: [u32], layer: int) {
 fn send(command: str, args: [f64], units: [long]) -> bool {
 	return nemi_view_send(command, args, len(args), units, len(units))
 }
+
+// The text of the game in the player's language, the key itself when there is none; "" where no menus of a game run (the Game view
+// of the editor)
+fn translate(key: str) -> str = nemi_view_translate(key)
+
+// What call('action', ..) of a menu does (docs/ui-scripting.md). args: a JSON list; gives JSON, "" when the action answers nothing
+fn menu(action: str, args: str) -> str = nemi_view_menu(action, args)
+
+// A file with data of the game, only in start(): "wizard/hints" is scripts/wizard/hints.json as JSON. Until simulation scripts are in
+// Fledge too it can be scripts/wizard/hints.lua that returns a table. "" when there is neither
+fn data(name: str) -> str = nemi_view_data(name)

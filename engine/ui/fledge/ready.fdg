@@ -46,6 +46,11 @@ fn reward(data: {str: json.Value}, won: bool, rules: json.Value) -> json.Value {
 	let own = rules[won ? "win" : "loss"]
 	let gifts = profiles.missing(own) ? json.Obj(usual) : own
 	profiles.give(data, gifts)
+	level_up(data, rules)
+	return shown(gifts)
+}
+
+fn level_up(data: {str: json.Value}, rules: json.Value) {
 	var left = need(data, rules)
 	while left>0.0&&profiles.number(get(data, "xp", json.Null))>=left {
 		profiles.add(data, "xp", -left)
@@ -53,7 +58,6 @@ fn reward(data: {str: json.Value}, won: bool, rules: json.Value) -> json.Value {
 		profiles.add(data, "level", 1.0)
 		left = need(data, rules)
 	}
-	return shown(gifts)
 }
 
 // Bindings to gold and xp find a number when a match gives none

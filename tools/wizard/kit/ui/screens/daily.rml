@@ -4,17 +4,16 @@
     <link type="text/rcss" href="../theme.rcss"/>
     <link type="text/rcss" href="../screens.rcss"/>
     <link type="text/rcss" href="../skin.rcss"/>
-    <script>require('wizard_meta')</script>
 </head>
-<body>
+<body menu="wizard">
 <div class="root" data-model="meta">
     <div class="popup-bg">
         <div class="popup panel center">
             <h1>@wiz.daily</h1>
             <p><span>@wiz.daily.day</span> {{wizDaily.day}} / {{wizDaily.days}}</p>
             <p class="big">{{wizDaily.reward}}</p>
-            <button class="big primary" data-if="wizDaily.available" onclick="WizMeta.claimDaily()">@wiz.claim</button>
-            <button class="big" onclick="ui.closePopup('daily')">@meta.back</button>
+            <button class="big primary" data-if="wizDaily.available" data-event-click="call('wizard.claim')">@wiz.claim</button>
+            <button class="big" data-event-click="call('ui.closePopup', 'daily')">@meta.back</button>
         </div>
     </div>
 </div>

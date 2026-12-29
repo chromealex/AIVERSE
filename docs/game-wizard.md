@@ -43,7 +43,7 @@ Code: `apps/editor/core/GameWizard*.cpp` (no UI), `apps/editor/core/WizardOps.cp
   are drawn by the view script, the step's resources are topped up so it can't get stuck. Not for Knights and Merchants
   style road economies (generic shape there).
 - **Soft tutorial**: one-time hints (camera, idle workers, not enough resources, supply cap, army, garrisons, under
-  attack) from `scripts/wizard/hints_config.lua`; seen hints are remembered in the profile, the settings turn them off.
+  attack) from `scripts/wizard/hints.json`; seen hints are remembered in the profile, the settings turn them off.
 - **Levels**: `maps/wiz_level_N.json` = the base map + `generate` (the template's preset, a seed per level, the base map
   as the template); difficulty 0..2 by the curve, every N-th a boss; rewards, first-win rewards and star times in
   `ui/wizard.json`.

@@ -1,5 +1,5 @@
-/* What scripts of games in Fledge call in the engine: the `extern fn` lines of view.fdg, ui.fdg, game.fdg, native.fdg and
- * sound.fdg.
+/* What scripts of games in Fledge call in the engine: the `extern fn` lines of view.fdg, ui.fdg, game.fdg, state.fdg,
+ * native.fdg and sound.fdg.
  * The scripts can be a DLL of their own (NEMI_FLEDGE_DLL), which cannot see functions of the program, so the program
  * gives them this table (Host.c has the functions with the names that Fledge looks for). */
 #ifndef NEMI_FLEDGE_SCRIPTS_HOST_H
@@ -29,6 +29,13 @@
     V(view_draw, (const double *points, const uint32_t *colors, int32_t n, int32_t layer), (points, colors, n, layer)) \
     X(bool, view_send, (const char *command, const double *args, int32_t n, const int64_t *units, int32_t many), \
       (command, args, n, units, many)) \
+    X(const char *, view_translate, (const char *key), (key)) \
+    X(const char *, view_menu, (const char *action, const char *args), (action, args)) \
+    X(const char *, view_data, (const char *name), (name)) \
+    X(int64_t, state_version, (void), ()) \
+    X(int32_t, state_size, (void), ()) \
+    V(state_bytes, (uint8_t *out, int32_t n), (out, n)) \
+    X(double, state_real, (int64_t bits), (bits)) \
     V(ui_open, (const char *name, const char *params), (name, params)) \
     V(ui_close, (const char *name), (name)) \
     V(ui_text, (const char *key, const char *value), (key, value)) \
@@ -43,6 +50,8 @@
     X(const char *, game_unit_kind, (int64_t id), (id)) \
     X(double, game_resource, (int32_t player, const char *name), (player, name)) \
     X(int32_t, game_tick, (void), ()) \
+    X(bool, game_idle, (int64_t id), (id)) \
+    X(bool, game_supply, (int32_t player, double *out), (player, out)) \
     X(int32_t, native_snapshot, (const char *module), (module)) \
     X(int32_t, native_field, (int32_t value, const char *key), (value, key)) \
     X(int32_t, native_item, (int32_t value, int32_t at), (value, at)) \

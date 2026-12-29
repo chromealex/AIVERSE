@@ -1,8 +1,8 @@
 // The menus of a game (engine/ui/GameMenus.h) in RmlUi: profile, shop, screens, popups and the scripts of a game in Lua over them.
 // Two games: one from the templates of engine/ui/templates, one from the kit of the game wizard. Then clicks by chance.
 // The templates also play without any Lua: their screens have no scripts.
-// With arguments, the Lua that did this before (engine/assets/ui/lib/meta.lua) and the folder of the templates with scripts in Lua,
-// it plays the same with both and compares.
+// With arguments, the Lua that did this before (engine/assets/ui/lib/meta.lua), the folder of the templates and the kit of the wizard
+// with scripts in Lua, it plays the same with both and compares.
 #include <RmlUi/Core.h>
 #include <algorithm>
 #include <chrono>
@@ -38,7 +38,7 @@ local function canon(v, key)
     if key == "_watched" then return "times" end
     if type(v) == "table" then
         local names, out = {}, {}
-        for k in pairs(v) do if k ~= "rewarded" then names[#names + 1] = k end end   -- a note of the old template for results in its parameters
+        for k in pairs(v) do if k ~= "rewarded" and k ~= "settled" then names[#names + 1] = k end end   -- notes of old screens for results in their parameters
         table.sort(names, function(a, b) return tostring(a) < tostring(b) end)
         for _, k in ipairs(names) do out[#out + 1] = tostring(k) .. "=" .. canon(v[k], k) end
         return "{" .. table.concat(out, ",") .. "}"
@@ -98,7 +98,11 @@ function hostService(what, id, done)
     elseif what == "notice" then game.notice(id)
     elseif what == "howto" then game.howto(true)
     elseif what == "language" then game.setLanguage(id)
-    elseif what == "start" then game.start(tonumber(id), {difficulty = done})
+    elseif what == "start" then
+        local m = decodeText(id)
+        if type(m) == "table" then game.start(m.map, {difficulty = done, initialVars = m.initialVars}) else game.start(m, {difficulty = done}) end
+    elseif what == "sound" then sound.play(id)
+    elseif what == "interstitial" then ads.show("interstitial", function() end, id)
     elseif what == "restore" then store.restore(function(list) answer("restored", "", {done = done, list = list}) end)
     else ads.show("rewarded", function(r) answer("watched", id, {done = done, rewarded = r.rewarded}) end, id) end
 end
@@ -119,7 +123,7 @@ struct Game {
         if (path == "engine/fonts/ui.ttf" || path == "fonts/title.ttf") return read(root + "/engine/assets/fonts/ui.ttf", out);
         if (path == "engine/ui/keyboard.rml" || path.ends_with("keyboard.rml")) { out = "<rml><body/></rml>"; return true; }
         if (path.ends_with(".rcss")) return read(root + "/engine/assets/ui/" + std::filesystem::path(path).filename().string(), out);
-        return !scripts.empty() && path.ends_with(".lua") && read(root + scripts + path.substr(2), out);
+        return !scripts.empty() && path.ends_with(".lua") && read(scripts + path.substr(2), out);
     }
 };
 
@@ -236,6 +240,11 @@ struct Player {
         std::string text = e->GetAttribute<Rml::String>("onclick", "") + e->GetAttribute<Rml::String>("data-event-click", "");
         for (const auto& [from, to] : {std::pair<std::string, std::string>{"Shop_tab", "shop.tab"}, {"Shop_press", "shop.press"}, {"Levels_play", "levels.play"},
                  {"Settings_reset()", "call('settings.reset')"}, {"Dialog_close(", "call('dialog.close', "}, {"game.howto(true)", "call('game.howto', true)"},
+                 {"ui.home(); WizMeta.play()", "call('wizard.home_play')"}, {"WizMeta.resetTutorial(); WizMeta.startTutorial()", "call('wizard.tutorial_again')"},
+                 {"WizMeta.play()", "call('wizard.play')"}, {"WizMeta.startTutorial", "wizard.tutorial"}, {"WizMeta.startLevel", "wizard.level"}, {"WizMeta.buyUpgrade", "wizard.buy"},
+                 {"WizMeta.claimDaily()", "call('wizard.claim')"}, {"WizMeta.toggleHints()", "call('wizard.hints')"}, {"WizSettings_lang()", "call('settings.language')"},
+                 {"WizResult_double()", "call('wizard.double')"}, {"WizResult_next()", "call('wizard.next')"}, {"ui.popup('daily')", "call('ui.popup', 'daily')"},
+                 {"ui.closePopup('daily')", "call('ui.closePopup', 'daily')"},
                  {"ui.open(", "open("}, {"ui.back()", "back()"}, {"ui.home()", "call('ui.home')"}})
             if (const size_t at = text.find(from); at != std::string::npos) text.replace(at, from.size(), to);
         return text;
@@ -298,8 +307,9 @@ Game templates(const std::string& root, const std::string& screens) {
         {"ui/shop.json", SHOP},
         {"ui/screens.json", R"({"start":"home","afterMatch":"result","screens":{"dialog":{"popup":true}}})"}}};
 }
-Game wizard(const std::string& root) {
-    return {root, root + "/tools/wizard/kit/ui/screens", "/tools/wizard/kit/ui", {
+// `kit`: the folder of the kit; that of before had scripts in Lua, which games made with it have copies of
+Game wizard(const std::string& root, const std::string& kit) {
+    return {root, kit + "/ui/screens", kit + "/ui", {
         {"ui/profile.json", R"({"gold":100,"gems":0,"level":1,"xp":0,"name":"Bo"})"}, {"ui/shop.json", SHOP},
         {"ui/wizard.json", R"({"currencies":[{"id":"gold"},{"id":"gems"}],"levels":[{"map":2,"title":"@first","reward":{"gold":40},"firstReward":{"gold":90,"gems":1}},
             {"map":3,"stars":[10,20],"boss":true}],"upgrades":[{"id":"hp","name":"Health","max":2,"cost":{"gold":30},"growth":10}],
@@ -340,9 +350,9 @@ const Steps FIRST{
     "ui.screen('blank', {open = function() error('worse') end}) ui.open('blank')", "safeTop = 44 emit('resize')", "ui.start('shop')", "profile.reset()", "say(profile.data)",
     "flag('preview', true) ui.preview('dialog', {title = 'P'}) profile.add('gold', 3) shop.buyReal('pack', function(...) say('real', ...) end) shop.watch('free', function(...) say('ad', ...) end)", "emit('screen', 'playing')"};
 const Steps SECOND{"for _, e in ipairs({'open', 'close', 'shop'}) do game.on(e, function(d) say('event ' .. e, d) end) end", "profile.merge({gold = 500, old = {}})",
-    "ui.boot(false) emit('screen', 'menu')", "click('WizMeta.play')", "emit('matchEnd', {won = true, seconds = 90, map = 1, vars = {}})", "click('ui.home')", "click('\\'daily')", "click('claimDaily')",
-    "click('\\'upgrades')", "click('buyUpgrade')", "click('buyUpgrade')", "click('back()') click('\\'levels')", "click('startLevel')", "emit('matchEnd', {won = true, seconds = 400, map = 2, vars = {}})",
-    "click('_double') answerAll()", "click('_next')", "click('ui.home')", "click('\\'settings')", "click('toggleHints')", "click('_lang')"};
+    "ui.boot(false) emit('screen', 'menu')", "click('wizard.play')", "emit('matchEnd', {won = true, seconds = 90, map = 1, vars = {}})", "click('ui.home')", "click('\\'daily')", "click('wizard.claim')",
+    "click('\\'upgrades')", "click('wizard.buy')", "click('wizard.buy')", "click('back()') click('\\'levels')", "click('wizard.level')", "emit('matchEnd', {won = true, seconds = 400, map = 2, vars = {}})",
+    "click('wizard.double') answerAll()", "click('wizard.next')", "click('ui.home')", "click('\\'settings')", "click('wizard.hints')", "click('settings.language')"};
 
 // Without scripts: the ready screens and what happens around them
 const Steps THIRD{"boot()", "emit('screen', 'menu')", "click('open(\\'shop\\')')", "click('shop.press', 1)", "click('shop.press', 2)", "click('\\'product\\')')", "click('shop.press', 1) answerAll()",
@@ -444,7 +454,13 @@ int main(int count, char** given) {
         both("templates with scripts", old, FIRST, expected);
         both("templates", ready, FIRST, expected, before.empty() ? nullptr : &old);
     } else both("templates", ready, FIRST, expected);
-    both("wizard", wizard("."), SECOND, {"start 1", "sound wiz_buy", "ad rewarded double_reward"});
+    const Game made = wizard(".", "./tools/wizard/kit");
+    const Steps rewards{"start 1", "sound wiz_buy", "ad rewarded double_reward"};
+    if (count > 3) {   // a game made before
+        const Game old = wizard(".", given[3]);
+        both("wizard with scripts", old, SECOND, rewards);
+        both("wizard", made, SECOND, rewards, before.empty() ? nullptr : &old);
+    } else both("wizard", made, SECOND, rewards);
     const std::string alone = play(ready, THIRD, "", true, 400, nullptr, true), scripted = play(ready, THIRD, now, true, 400, nullptr, true);
     for (const char* some : {"notice en:meta.thanks", "start 1 {difficulty=1}", "start 3 ", "name=Ёлка", "howto true", "stars={1=3,2=2}", "ad rewarded free", "<button.active><#text.>Русский"})
         if (alone.find(some) == std::string::npos) { ++failures; std::printf("without Lua: no '%s' in\n%s\n", some, alone.substr(0, 9000).c_str()); break; }

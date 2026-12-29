@@ -12,7 +12,7 @@
         #hint button { margin-left: 8dp; }
     </style>
 </head>
-<!-- Game wizard kit: one soft-tutorial hint (scripts/view/wizard/hints.lua). -->
+<!-- Game wizard kit: one soft-tutorial hint (scripts/view/wizard/hints.fdg). -->
 <body>
 <div class="root" data-model="script">
     <div id="hint" class="panel">
