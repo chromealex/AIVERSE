@@ -17,7 +17,9 @@ rm -rf "$work/src"; mkdir -p "$work/src" "$work/f"
 cp "$here/$name/exports.fdg" "$work/src/nemi_fdg.fdg"
 [ ! -f "$here/$name/prepare.py" ] || python3 "$here/$name/prepare.py" "$work/src"
 cd "$work/src"
-"$FLEDGE" build --release --lib static nemi_fdg.fdg -o x.a --emit-c lab.c | { grep -v '"ok":true' || true; } | head -c 4000
+feature=   # game/num is one kind of number, chosen when it is compiled
+if [ "$mode" = f ] && grep -q '^use game/num' nemi_fdg.fdg; then feature="--feature float"; fi
+"$FLEDGE" build --release $feature --lib static nemi_fdg.fdg -o x.a --emit-c lab.c | { grep -v '"ok":true' || true; } | head -c 4000
 PYTHONPATH="$root/tools/fledge" PYTHONDONTWRITEBYTECODE=1 python3 -c 'import generate as g
 s = open("lab.c").read(); open("lab.c", "w").write(g.with_inlined_values(g.with_likely_loops(s)))'
 clang -std=gnu11 -fwrapv -O3 -fno-math-errno -fno-trapping-math -ffp-contract=off -fno-strict-aliasing -w -I. -c lab.c -o ../lab.o
