@@ -23,7 +23,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <functional>
 
 namespace nemi::xr {
@@ -33,6 +32,12 @@ struct XrHapticsOptions {
     float highHz = 250.0f;   // light motor only
     float pulseSeconds = 2.5f * platform::haptics::System::kKeepAlive;  // outlives one keep-alive gap
 };
+
+// What the one motor of a hand does for a heavy and a light one of a gamepad (engine/fledge/xr_runtime.fdg).
+struct XrHandBuzz { float amplitude, frequencyHz; };
+XrHandBuzz xrHandBuzz(float heavy, float light, float lowHz, float highHz);
+// The first gamepad slot below `most` without a bit in `used`, or -1.
+int xrFreeSlot(unsigned used, int most);
 
 class XrHapticsBridge {
 public:
@@ -78,17 +83,13 @@ public:
     void pulse(Hand h, float amplitude, float seconds, float frequencyHz = 0) {
         const auto& s = platform::haptics::system().settings();
         if (!controllers_ || !s.enabled || !s.gamepad || !sink_) return;
-        const float a = std::clamp(amplitude * s.strength, 0.0f, 1.0f);
+        const float a = XrHapticsBridge::amplitude(amplitude * s.strength, 0);
         if (a > 0) { sink_(h, a, seconds, frequencyHz); ++pulses_; }
     }
 
     // Amplitude and frequency for a heavy/light motor pair.
-    static float amplitude(float low, float high) { return std::clamp(std::max(low, high), 0.0f, 1.0f); }
-    float frequency(float low, float high) const {
-        const float sum = low + high;
-        const float t = sum > 0 ? high / sum : 0.0f;
-        return options_.lowHz + (options_.highHz - options_.lowHz) * t;
-    }
+    static float amplitude(float low, float high) { return xrHandBuzz(low, high, 0, 0).amplitude; }
+    float frequency(float low, float high) const { return xrHandBuzz(low, high, options_.lowHz, options_.highHz).frequencyHz; }
     std::uint64_t pulses() const { return pulses_; }
 
 private:
@@ -105,16 +106,15 @@ private:
         if (!b) return n;
         b->slots_ = {-1, -1};
         if (!b->controllers_) return n;
-        bool used[platform::haptics::kMaxGamepadDevices] = {};
+        unsigned used = 0;
         for (int i = 0; i < n; ++i)
             if (out[i].kind == platform::haptics::DeviceKind::Gamepad && out[i].index >= 0 &&
-                out[i].index < platform::haptics::kMaxGamepadDevices) used[out[i].index] = true;
+                out[i].index < platform::haptics::kMaxGamepadDevices) used |= 1u << out[i].index;
         static const char* names[2] = {"XR controller (left)", "XR controller (right)"};
         for (int h = 0; h < 2 && n < max; ++h) {
-            int s = 0;
-            while (s < platform::haptics::kMaxGamepadDevices && used[s]) ++s;
-            if (s == platform::haptics::kMaxGamepadDevices) break;
-            used[s] = true;
+            const int s = xrFreeSlot(used, platform::haptics::kMaxGamepadDevices);
+            if (s < 0) break;
+            used |= 1u << s;
             b->slots_[std::size_t(h)] = s;
             platform::haptics::DeviceInfo d;
             d.index = s;
@@ -135,7 +135,11 @@ private:
         if (!b) return;
         if (const int h = b->handOf(device); h >= 0) {
             if (low <= 0 && high <= 0) { if (b->stop_) b->stop_(Hand(h)); return; }
-            if (b->sink_) { b->sink_(Hand(h), amplitude(low, high), b->options_.pulseSeconds, b->frequency(low, high)); ++b->pulses_; }
+            if (b->sink_) {
+                const XrHandBuzz z = xrHandBuzz(low, high, b->options_.lowHz, b->options_.highHz);
+                b->sink_(Hand(h), z.amplitude, b->options_.pulseSeconds, z.frequencyHz);
+                ++b->pulses_;
+            }
             return;
         }
         if (b->inner_->motors) b->inner_->motors(device, low, high);

@@ -96,6 +96,7 @@ struct Item {
     int32_t kind, extra;
 };
 constexpr int32_t kTrouble = 11;
+constexpr size_t kKept = size_t(1) << 20;
 
 struct Row {
     std::vector<Item> items;
@@ -156,10 +157,14 @@ Value built(const Item*& at, const uint8_t* data) {
 } // namespace
 
 Bytes encode(const Value& v, EncodeOptions o) {
-    Row row;
+    thread_local Row row;   // kept: messages are many and small
+    row.items.clear();
+    row.bytes.clear();
     row.add(v);
     const ThreadMemory memory;
-    return copiedAs<uint8_t>(nemi_fdg_msgpack_write(items(std::span(row.items)), items(std::span(row.bytes)), o.legacyRaw));
+    Bytes out = copiedAs<uint8_t>(nemi_fdg_msgpack_write(items(std::span(row.items)), items(std::span(row.bytes)), o.legacyRaw));
+    if (row.items.capacity() * sizeof(Item) + row.bytes.capacity() > kKept) row = {};
+    return out;
 }
 
 bool decode(const uint8_t* data, size_t n, Value& out, std::string* error, size_t* consumed, DecodeLimits limits) {
