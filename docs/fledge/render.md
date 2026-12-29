@@ -16,6 +16,8 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | The same rays from one frame to the next: whether a matrix only turns and moves, the relief a pixel showed and shows, pieces and clusters of up to 128 triangles with a tree of boxes, which pixels are asked again, how many may be asked and drawn | `relief_history.fdg`, `relief_pieces.fdg`, `relief_pixels.fdg`, `relief_budget.fdg` | the code in `MacroRigidMotion.h`, `MacroTemporalReceivers.h`, `MacroSurfaceRay{History,PlanarModel,PlanarReplay,PlanarResolve,PlanarSchedule,ClusterIndices,RasterBudget,TriangleReplay,TriangleResolve,TriangleLargeBudget,TriangleLargeResolve,VirtualBvh,VirtualPage,StrataProof}.h` |
 | The lamps of a frame: which are shaded for each pixel, squares of the others in a map, glows, beams, dark spots under things, the block for the shaders; rooms that do not see the sky | `lamp_frame.fdg` | the code in `Lights.cpp`, `Lights.h`, `InteriorVolumes.h` |
 | Light worked out when a scene loads: rays through its triangles, light maps of lamps, probes for sun, sky and up to four bounces, the grid of lamps and its file, how open the corners of a mesh are and that file | `lit_scene.fdg`, `lit_probes.fdg`, `lamp_grid.fdg`, `mesh_open.fdg`; the tree is `ray_tree.fdg` | the code in `StaticPointShadows.h`, `ProbeEnvironment.h`, `ProbeTransport.h`, `StaticPointBounce.h`, `StaticLightGrid.h`, `LightGridCache.h`, `MeshOcclusion.h`, `MeshOcclusionCache.h`; `engine/spatial/SphereCellBins.h` |
+| Light that comes back from walls while it changes: which probes are worked out next, their rays, the lamps, sky and walls they see, what a point gets, moving the grid; trees of boxes for such rays, over pieces of a world and for the card, their checks, places of the pieces and what of it changed | `gi_lattice.fdg`, `gi_bounce.fdg`, `gi_tree.fdg`, `gi_pages.fdg` | the code in `GiUpdateScheduler.h`, `GiAttention.h`, `GiCpuTraceBudget.h`, `GiEnvironmentLight.h`, `GiWorldDirtyAccumulator.h`, `GiDynamicProbeReference.h`, `GiDynamicSampling.h`, `GiLightingComposition.h`, `GiTraceGeometry.h`, `GiChunkedGeometry.h`, `GiGpu{Bvh,BvhValidator,CasterRefitTopology,ChunkBvhCache,PagedBvhArena,ResidencyPlanner,SparsePatch}.h` |
+| Lamps of LumaWeave: how much work a view may be, the pace of a card, what lamps give a place, rows for the card, which ones a small device keeps; lamps that move by the time | `luma_lights.fdg`, `moving_lamps.fdg`; their grid is `lamp_cells.fdg` | the code in `LumaWeave{Quality,AdaptiveBudget,DirectReference,GpuPacket,MobileFallback}.h`, `LumaLightChoreography.h` |
 | Pictures drawn from a description, their noise and cells | `texture_gen.fdg` | the code in `engine/render/TextureGen.cpp` |
 | The relief of a surface from its map of normals | `macro_relief.fdg` | the code in `engine/render/MacroNormal.cpp` |
 | What a material says about MACRO: presets, reading, limits | `macro_profile.fdg` | `MacroMaterial.h`, `MacroMaterialAuthoring.h`, `MacroMaterialBlock.h` |
@@ -54,6 +56,8 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | The ground clipmap: squares around the eye, pages of heights, which tiles the squares may draw, their triangles for the light | `ground_rings.fdg`, `ground_heights.fdg`, `ground_cover.fdg` | the code in `engine/render/GeometryClipmap.h`, `GeometryClipmapBlocks.h`, `GeometryClipmapDrawData.h`, `GeometryClipmapHeightCache.h`, `GeometryClipmapBakedMorph.h`, `GeometryClipmapCoverage.h`, `GeometryClipmapSeamTransition.h`, `GeometryClipmapMaskedCoverage.h`, `GeometryClipmapOccluderTriangles.h`, `ConservativeClipAabb.h` |
 | Files of STRATA models that are ready to use (`.stratack`) | `strata_cook.fdg` | the code in `engine/render/StrataCooked.cpp` |
 | Archives of STRATA pages (`.strataidx`) | `strata_pages.fdg` | the format in `engine/render/StrataDiskPages.cpp` |
+| How far the nearest triangle of a scene is, for software shadows of corners: a tree that moves with its triangles, packed for the card | `distance_tree.fdg` | the code in `engine/render/LumaWeaveHybridSdfBvh.h`, `LumaWeaveHybridSdfBvhController.h`, `LumaWeaveHybridSdfBvhCompose.h` |
+| Points of lit surfaces in a table of cells for the card; what an answer of the ray tracing of the card proves | `surface_table.fdg`, `card_hits.fdg` | `LumaWeaveDdgiSpatial{Index,Materials}.h`, `LumaWeaveHybridNativeEvidence.h` |
 | Distances to surfaces for LumaWeave without the graphics card: edits cut into solids, terrain and planets, bricks and which of them are in memory, bricks made from a model | `distance_volume.fdg`, `distance_ground.fdg`, `distance_bricks.fdg`, `distance_surface.fdg` | 88 headers `LumaWeave{Sdf*,HybridSdf*,SparseSdf}.h` |
 | Light probes of LumaWeave: the grids, which probe is next, how many rays, lamps near a point, points on surfaces | `probes.fdg`, `lamp_light.fdg` | headers `LumaWeaveDdgi*.h`, `LumaWeaveHybrid{Probe*,Radiance*,RayBudget,TracePolicy,SurfaceAttribution}.h` |
 | Rays through the depth of a picture; two copies of a thing on the graphics card, one read and one written; which pages of a texture rays need | `screen_trace.fdg`, `double_buffer.fdg`, `page_wishes.fdg` | `LumaWeave{DepthPyramid,ScreenTrace}.h`, `LumaWeaveHybrid{HistoryRegistry,Vt*}.h` and others |
@@ -190,7 +194,6 @@ library (requests 83, 86, 87 and 89 of the Fledge repository). Squares of the sc
 
 Differences: `QualityGovernor::reset` also forgets the time of the measurement that it cuts off; before, that time counted into the next one.
 The places of the 48 samples of the lens are calculated, with the same nine digits as in the shaders.
-`LumaWeaveClusters::query` is still C++: only `LumaWeaveDirectReference.h` calls it, once for a place, and goes with it.
 
 ## Cameras in detail
 
@@ -425,6 +428,71 @@ The tree takes longer to make and is back after 4000 rays; a light map of 64 pix
 0.17 µs.
 
 `GPU-TWIN: exempt`: all of it is done once for a scene; the shaders read the grid.
+
+## Light that comes back from walls while it changes in detail
+
+The grid of probes on the CPU is the reference for `gi_probes` on the graphics card and the way where there are no compute shaders. The headers only
+declare now; `engine/render/fledge/{GiLattice,GiBounce,GiTree,GiPages}.cpp` hand the numbers over, and the rows for the card keep their layout.
+Pieces of a world lie in a sorted list (`GiGpuPagedBvhArena`), before in a map.
+
+Compared with the C++ before on 316 MB of numbers: grids that move and change, probes, trees, spoiled trees, pieces that come, change and go, layers of
+light (Clang and GCC): equal bit for bit; digests in tests/fledge/probe_light.cpp. Before and now with Clang, µs:
+
+| | before | now |
+|---|---|---|
+| take 32 of 16384 probes / by what matters | 457 / 857 | 147 / 666 |
+| a box of 8 x 8 x 8 changed / the grid moves by a cell | 3.3 / 27.3 | 2.2 / 21.1 |
+| a probe in 64 pieces / in one tree, 3 lamps | 102 / 44 | 99 / 29 |
+| a ray through 64 pieces | 2.3 | 2.2 |
+| tree of 200 / 8000 triangles | 23.5 / 5930 | 16.1 / 4700 |
+| a ray through it | 0.39 / 3.2 | 0.38 / 3.0 |
+| check it | 22 / 862 | 5 / 174 |
+| boxes level by level | 26 / 1020 | 13 / 572 |
+| what differs | 0.80 / 30 | 0.72 / 19 |
+| place 64 pieces / when nothing changed | 1253 / 998 | 1117 / 1064 |
+| replace a piece of 200 triangles / publish 64 pieces | 12.1 / 3.0 | 18.2 / 3.9 |
+
+Slower are the last row, whose tree is the better one of `ray_tree.fdg`, and calls that C++ made part of the caller: a probe is done 3 / 27 ns, a change
+of the world 101 / 228 ns, the light at a point 42 / 74 ns.
+
+`GPU-TWIN`: the grid is the twin of `gi_probes`; trees are made on the CPU and read by the card. `SIMD`: the boxes of a node are met four numbers at once.
+
+## Lamps of LumaWeave in detail
+
+`luma_lights.fdg` says how large a picture and how many tries a view may have, slows down when the card is late, gives the light of all lamps at a
+place as the reference of the shader `luma_direct`, and writes the rows that this shader reads. `moving_lamps.fdg` moves lamps by the time.
+
+Compared with the C++ before (Clang and GCC): equal bit for bit; digests in tests/fledge/luma_lights.cpp. If a file of settings has the same key twice,
+the last one counts, before the first one. Before and now with Clang, ns:
+
+| | before | now |
+|---|---|---|
+| light at a place, 30 lamps / 1000 lamps | 249 / 8805 | 248 / 7571 |
+| 4 tries | 266 | 299 |
+| rows of 30 / 1000 lamps | 52643 / 351034 | 50582 / 328566 |
+| keep 64 of 1000 lamps | 32324 | 27868 |
+| read a set of moving lamps / 200 lamps at a time | 2326 / 13699 | 3612 / 9820 |
+| limits of a view / a frame of the pace / one row | 7 / 3 / 3 | 42 / 42 / 50 |
+
+The last row is once for a frame, or for a lamp that changed.
+
+`distance_tree.fdg` halves the triangles of a node by their middles. Which triangles a leaf has is as before; their order in it came from the C++
+library and is now the same everywhere. Compared as sets: equal bit for bit; digests in tests/fledge/distance_tree.cpp. Before and now with Clang, µs,
+for 200 / 20000 triangles:
+
+| | before | now |
+|---|---|---|
+| build | 13.1 / 7230 | 12.5 / 5410 |
+| move | 1.64 / 318 | 1.31 / 236 |
+| pack for the card | 4.64 / 888 | 3.94 / 777 |
+| nearest triangle | 1.11 / 44.3 | 1.27 / 35.2 |
+
+`surface_table.fdg` was compared with the C++ on 30000 sets of points, good and spoiled: the table, the refusals and the light at 100000 places are equal;
+a table takes 19 instead of 32 µs. Nothing calls it yet, as nothing called the headers. The headers of bricks and of pages of distances
+(`LumaWeaveHybrid{SparseSdfPolicy,SdfClipmap,SdfBrickPool}.h`) had no caller either and are `distance_bricks.fdg`, which now also writes distances
+with a sign. `LumaWeaveHybridSdf*` headers that only bound buffers of kernels that are in Fledge are gone.
+
+`GPU-TWIN`: `luma_direct`, `field_make`, `ao_trace`, `surfaces_of` in `probe_lamps`.
 
 ## Groups of triangles and boxes
 

@@ -3,11 +3,12 @@
 // record, target selection and deterministic aim error. Bots never write simulation state: every policy
 // returns the same input struct a player controller produces, and the authoritative owner validates and
 // applies it through its ordinary command path. Fixed math, integer ticks, RNG only through the passed-in
-// engine Random (sim.rng() or an RNG the owner saves with the simulation).
+// engine Random (sim.rng() or an RNG the owner saves with the simulation). The rules are in engine/fledge/duels.fdg.
 #include "engine/mechanics/Melee.h"
+#include "engine/mechanics/fledge/Duels.h"
 #include "engine/core/FixedMath.h"
 #include "engine/core/Random.h"
-#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -25,9 +26,7 @@ struct BotDifficulty {
     Real aimError=Real::fromRatio(1,200);   // max |yaw| and |pitch| aim error in turns, re-sampled each decision
     int64_t misreadMilli=0;                   // chance 0..1000 to ignore an opponent's telegraphed attack
 };
-inline bool valid(const BotDifficulty& d){
-    return d.reactionTicks<=3600&&d.decisionTicks>=1&&d.decisionTicks<=3600&&d.aimError>=Real{}&&d.aimError<=Real::fromRatio(1,8)&&d.misreadMilli>=0&&d.misreadMilli<=1000;
-}
+inline bool valid(const BotDifficulty& d){return fledge::soundSkill(d.reactionTicks,d.decisionTicks,d.misreadMilli,d.aimError);}
 // 0 easy, 1 normal, 2 hard. Projects may author their own values instead (actionBots settings section).
 inline std::optional<BotDifficulty> difficultyPreset(int level){
     switch(level){
@@ -53,17 +52,16 @@ struct PerceivedTarget {
     MeleeThreat threat{};
 };
 inline bool botBounded(Vec3 p,Real m){return p.x>= -m&&p.x<=m&&p.y>= -m&&p.y<=m&&p.z>= -m&&p.z<=m;}
-inline bool valid(const MeleeThreat& t){return t.attack>=0&&t.windup<=3600&&t.active<=3600&&t.reach>=Real{}&&t.reach<=kBotSizeLimit&&(t.attack||(t.started==0&&t.windup==0&&t.active==0));}
-inline bool valid(const PerceivedTarget& t){
-    return t.id>0&&t.team>=0&&botBounded(t.position,kBotCoordLimit)&&botBounded(t.velocity,kBotSizeLimit)&&t.yaw>= -1_fx&&t.yaw<=1_fx
-        &&t.healthMilli>=0&&t.healthMilli<=1000&&valid(t.threat);
+// The rules read these structs as they lie, in words of 64 bits.
+static_assert(sizeof(Real)==8&&sizeof(PerceivedTarget)==128&&offsetof(PerceivedTarget,position)==16&&offsetof(PerceivedTarget,velocity)==40&&offsetof(PerceivedTarget,yaw)==64&&offsetof(PerceivedTarget,visible)==72
+    &&offsetof(PerceivedTarget,guarding)==73&&offsetof(PerceivedTarget,vulnerable)==74&&offsetof(PerceivedTarget,healthMilli)==80&&offsetof(PerceivedTarget,threat)==88);
+static_assert(sizeof(MeleeThreat)==40&&offsetof(MeleeThreat,started)==8&&offsetof(MeleeThreat,windup)==12&&offsetof(MeleeThreat,active)==16&&offsetof(MeleeThreat,reach)==24&&offsetof(MeleeThreat,unblockable)==32);
+namespace duelDetail {
+inline std::span<const int64_t> words(std::span<const PerceivedTarget> seen){return {reinterpret_cast<const int64_t*>(seen.data()),16*seen.size()};}
 }
-inline bool validTargets(std::span<const PerceivedTarget> targets){
-    if(targets.size()>kBotMaxTargets)return false;
-    std::vector<int64_t> ids;ids.reserve(targets.size());
-    for(const auto& t:targets){if(!valid(t))return false;ids.push_back(t.id);}
-    std::sort(ids.begin(),ids.end());return std::adjacent_find(ids.begin(),ids.end())==ids.end();
-}
+inline bool valid(const MeleeThreat& t){return fledge::soundSeenBlow<Real>(fledge::inPlace<const int64_t,5>(t));}
+inline bool valid(const PerceivedTarget& t){return fledge::soundOneSeen<Real>(duelDetail::words({&t,1}));}
+inline bool validTargets(std::span<const PerceivedTarget> targets){return fledge::soundSeen<Real>(duelDetail::words(targets));}
 // The threat a perceived attacker shows this tick: only windup/active phases are telegraphed.
 inline MeleeThreat meleeThreat(const mechanics::AttackSet& defs,const mechanics::MeleeState& s,uint32_t tick,Real reach,bool unblockable=false){
     auto phase=mechanics::attackPhase(defs,s,tick);
@@ -78,21 +76,10 @@ inline Vec2 rightOf(Vec2 forward){return {forward.y,-forward.x};}
 inline Real yawToward(Vec3 from,Vec3 to,Real fallback){auto d=to-from;if(d.x == Real{}&&d.z == Real{})return fallback;return fxAtan2Turns(d.x,d.z);}
 inline Real pitchToward(Vec3 from,Vec3 to){auto d=to-from;return fxAtan2Turns(d.y,Vec2{d.x,d.z}.length());}
 inline Vec2 yawForward(Real yaw){return {fxSinTurns(yaw),fxCosTurns(yaw)};}
-// Uniform integer offset in [-maximum,maximum] (raw units); consumes RNG only when maximum > 0.
-inline Real botJitter(Random& rng,Real maximum){if(maximum <= Real{})return {};return fromQ16(int64_t(rng.below(uint32_t(q16(maximum)*2+1)))-q16(maximum));}
-// Draws a 0..999 roll against a milli chance; consumes RNG only for chances strictly between 0 and 1000.
-inline bool botChance(Random& rng,int64_t milli){if(milli<=0)return false;if(milli>=1000)return true;return int64_t(rng.below(1000))<milli;}
-
 // Hostile visible target: keep `prefer` while it is visible and hostile, else the nearest (distance, id).
 // The bot itself (selfId) and same nonzero team members are skipped.
 inline const PerceivedTarget* pickTarget(Vec3 from,int64_t selfId,int64_t team,std::span<const PerceivedTarget> seen,int64_t prefer){
-    const PerceivedTarget* best=nullptr;Real bestDistance{};
-    for(const auto& t:seen){
-        if(!t.visible||t.id==selfId||(team!=0&&t.team==team))continue;
-        if(t.id==prefer)return &t;
-        auto d=(t.position-from).lengthSq();
-        if(!best||d<bestDistance||(d==bestDistance&&t.id<best->id)){best=&t;bestDistance=d;}
-    }
-    return best;
+    const auto at=fledge::duelTarget<Real>(fledge::inPlace<const Real,3>(from),selfId,team,duelDetail::words(seen),prefer);
+    return at<0?nullptr:&seen[std::size_t(at)/16];
 }
 }

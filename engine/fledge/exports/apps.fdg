@@ -1,5 +1,7 @@
 // C functions of the parts that belong to Studio, the programs and scripts.
+use agent_link
 use amounts
+use device_session
 use foresight
 use game_data
 use game_rows
@@ -12,6 +14,8 @@ use playtest_frame
 use playtest_report
 use playtest_watch as watch
 use real
+use service_mocks
+use service_text as service
 use softlock
 use telemetry
 
@@ -147,10 +151,6 @@ use telemetry
 	return telemetry.percentile(steps, count, longest, share)
 }
 
-@export(nemi_fdg_device_decimal) fn device_decimal(v: f64, places: int) -> str {
-	return amounts.decimal(v, places)
-}
-
 @export(nemi_fdg_device_without_paths) fn device_without_paths(s: [u8], out: [u8]) -> int {
 	return telemetry.clean(s, 0, len(s), out, 0)
 }
@@ -173,6 +173,99 @@ use telemetry
 
 @export(nemi_fdg_device_may_send) fn device_may_send(url: str) -> bool {
 	return telemetry.may_send_to(url)
+}
+
+// One session of telemetry (device_session.fdg): `row` is its numbers, `steps` the frames of the interval.
+@export(nemi_fdg_device_count_frame) fn device_count_frame(row: [f64], steps: [int], ms: f64) {
+	device_session.count_frame(row, steps, ms)
+}
+
+@export(nemi_fdg_session_start) fn session_start(row: [f64]) {
+	device_session.start(row)
+}
+
+@export(nemi_fdg_session_frame) fn session_frame(row: [f64], steps: [int], ms: f64) {
+	device_session.frame(row, steps, ms)
+}
+
+@export(nemi_fdg_session_rest) fn session_rest(row: [f64]) {
+	device_session.rest(row)
+}
+
+@export(nemi_fdg_session_wants_look) fn session_wants_look(row: [f64], now: f64) -> bool {
+	return device_session.wants_look(row, now)
+}
+
+@export(nemi_fdg_session_look) fn session_look(row: [f64], now, used, left: f64, warmth: int) {
+	device_session.look(row, now, used, left, warmth)
+}
+
+@export(nemi_fdg_session_is_over) fn session_is_over(row: [f64], now, every: f64) -> bool {
+	return device_session.is_over(row, now, every)
+}
+
+@export(nemi_fdg_session_close) fn session_close(row: [f64], now: f64) -> bool {
+	return device_session.close(row, now)
+}
+
+@export(nemi_fdg_session_renew) fn session_renew(row: [f64], steps: [int], now: f64) {
+	device_session.renew(row, steps, now)
+}
+
+@export(nemi_fdg_session_answered) fn session_answered(row: [f64], status: int, now: f64) -> int {
+	return device_session.answered(row, status, now)
+}
+
+@export(nemi_fdg_session_hurry) fn session_hurry(row: [f64]) {
+	device_session.hurry(row)
+}
+
+@export(nemi_fdg_session_may_post) fn session_may_post(row: [f64], now: f64) -> bool {
+	return device_session.may_post(row, now)
+}
+
+@export(nemi_fdg_session_posted) fn session_posted(row: [f64], now: f64) {
+	device_session.posted(row, now)
+}
+
+@export(nemi_fdg_session_cannot_post) fn session_cannot_post(row: [f64]) {
+	device_session.cannot_post(row)
+}
+
+@export(nemi_fdg_session_file_name) fn session_file_name(number: long, kind: str) -> str {
+	return device_session.file_name(number, kind)
+}
+
+@export(nemi_fdg_session_queue) fn session_queue(names: [str]) -> [str] {
+	return device_session.queue(names)
+}
+
+@export(nemi_fdg_session_last_number) fn session_last_number(names: [str]) -> long {
+	return device_session.last_number(names)
+}
+
+@export(nemi_fdg_session_surplus) fn session_surplus(files: [str], most: int, sending: str) -> [str] {
+	return device_session.surplus(files, most, sending)
+}
+
+@export(nemi_fdg_session_seconds) fn session_seconds(told, shortest: f64) -> f64 {
+	return device_session.seconds(told, shortest)
+}
+
+@export(nemi_fdg_session_settings) fn session_settings(block: str) -> [str] {
+	return device_session.settings(block)
+}
+
+@export(nemi_fdg_session_consent) fn session_consent(file: str) -> int {
+	return device_session.consent(file)
+}
+
+@export(nemi_fdg_session_consent_file) fn session_consent_file(yes: bool) -> str {
+	return device_session.consent_file(yes)
+}
+
+@export(nemi_fdg_session_status) fn session_status(session: str, flags: [bool], queued: int, every: f64, row: [f64], steps: [int]) -> str {
+	return device_session.status(session, flags, queued, every, row, steps)
 }
 
 // Whether the player of a map can get stuck (softlock.fdg): the map and the answer are rows of whole numbers.
@@ -263,3 +356,71 @@ fn _listed(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc {
 @export(nemi_fdg_mechanic_systems) fn mechanic_systems(effect, trigger: str) -> str = blocks.systems(effect, trigger)
 
 @export(nemi_fdg_mechanic_components) fn mechanic_components(effect, trigger: str) -> str = blocks.components(effect, trigger)
+
+// Services of a game (engine/services): the texts for their plugins and what these answer.
+@export(nemi_fdg_service_order) fn service_order(block, usual: str) -> [str] = service.order(block, usual)
+
+@export(nemi_fdg_service_message) fn service_message(rows: [str]) -> str = service.message(rows)
+
+@export(nemi_fdg_service_heard) fn service_heard(reply: str, names: [str], list: bool) -> [str] = service.heard(reply, names, list)
+
+@export(nemi_fdg_service_link) fn service_link(url: str) -> [str] = service.link(url)
+
+@export(nemi_fdg_service_mock) fn service_mock(name, state, method, args, set: str, now: long) -> [str] {
+	return service_mocks.call(name, state, method, args, set, now)
+}
+
+@export(nemi_fdg_store_catalog) fn store_catalog(block: str) -> [str] = service.catalog(block)
+
+@export(nemi_fdg_store_type) fn store_type(goods: [str], id: str) -> str = service.type_of(goods, id)
+
+@export(nemi_fdg_store_wares_message) fn store_wares_message(goods, ids: [str]) -> str = service.wares_message(goods, ids)
+
+@export(nemi_fdg_store_buy_message) fn store_buy_message(goods: [str], id: str) -> str = service.buy_message(goods, id)
+
+@export(nemi_fdg_store_finish_message) fn store_finish_message(goods: [str], id, token: str) -> str = service.finish_message(goods, id, token)
+
+@export(nemi_fdg_store_wares) fn store_wares(goods: [str], reply: str) -> [str] = service.wares(goods, reply)
+
+@export(nemi_fdg_store_bought) fn store_bought(goods: [str], reply: str, list: bool) -> [str] = service.bought(goods, reply, list)
+
+@export(nemi_fdg_analytics_fields) fn analytics_fields(fields: str) -> str = service.clean_fields(fields)
+
+@export(nemi_fdg_analytics_event) fn analytics_event(name, fields: str) -> str = service.event_message(name, fields)
+
+@export(nemi_fdg_analytics_design) fn analytics_design(id, fields: str, value: f64, valued: bool) -> str {
+	return service.design_message(id, fields, value, valued)
+}
+
+@export(nemi_fdg_analytics_progress) fn analytics_progress(status, path, fields, score: str) -> str {
+	return service.progress_message(status, path, fields, score)
+}
+
+@export(nemi_fdg_analytics_flow) fn analytics_flow(texts: [str], amount: f64, fields: str) -> str = service.flow_message(texts, amount, fields)
+
+@export(nemi_fdg_analytics_sale) fn analytics_sale(texts: [str], micros: long, receipt, fields: str) -> str {
+	return service.sale_message(texts, micros, receipt, fields)
+}
+
+// What a device and the bridge to an agent say to each other (engine/agent_bridge/fledge/AgentLink.h).
+@export(nemi_fdg_link_origin) fn link_origin(origin: str) -> bool = agent_link.is_origin(origin)
+
+@export(nemi_fdg_link_code) fn link_code(typed: str) -> str = agent_link.pairing_code(typed)
+
+@export(nemi_fdg_link_message) fn link_message(rows: [str]) -> str = agent_link.message(rows)
+
+@export(nemi_fdg_link_answer) fn link_answer(kind: int, body: str, asked: [str]) -> [str]! = agent_link.answer(kind, body, asked)
+
+@export(nemi_fdg_link_proposal) fn link_proposal(body: str, asked: [str], epoch, tick: long) -> [str]! = agent_link.proposal(body, asked, epoch, tick)
+
+@export(nemi_fdg_link_failure) fn link_failure(kind, status: int, late: bool, trouble, origin: str) -> [str] = agent_link.failure(kind, status, late, trouble, origin)
+
+@export(nemi_fdg_link_module) fn link_module(payload: str) -> str = agent_link.module_digest(payload)
+
+@export(nemi_fdg_link_kinds) fn link_kinds() -> [str] = agent_link.kinds()
+
+@export(nemi_fdg_link_options) fn link_options(options: [str]) -> bool = agent_link.are_options(options)
+
+@export(nemi_fdg_link_signed_text) fn link_signed_text(texts: [str], numbers: [u64]) -> str = agent_link.signed_text(texts, numbers)
+
+@export(nemi_fdg_link_signed) fn link_signed(texts: [str], numbers: [u64], payload: [u8]) -> bool = agent_link.is_signed(texts, numbers, payload)

@@ -5,12 +5,11 @@
 // server (tools/telemetry/telemetry_server.py) reads the same schema, and tests check it without a window.
 // Presentation/diagnostics only: nothing here is simulation state, so plain doubles are used (no Real / fixed point).
 #pragma once
-#include "engine/platform/PluginJson.h"
-
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -33,22 +32,14 @@ inline const char* name(Thermal t) {
 // Frame interval histogram with fixed buckets, so recording a frame never allocates: 0.25 ms steps up to 50 ms
 // (200 buckets), 2 ms steps up to 250 ms (100 buckets), one overflow bucket. Percentiles return the bucket's upper edge,
 // at most 0.25 ms off below 50 ms.
+using FrameSteps = std::array<uint32_t, 301>;
 struct FrameHistogram {
-    static constexpr int kFine = 200, kCoarse = 100, kBuckets = kFine + kCoarse + 1;
-    std::array<uint32_t, kBuckets> bucket{};
+    FrameSteps bucket{};
     uint64_t count = 0;
     double sumMs = 0, maxMs = 0;
     uint32_t over33 = 0, over50 = 0;   // frames slower than 30 fps / 20 fps
 
-    void add(double ms) {
-        if (!std::isfinite(ms) || ms < 0) return;
-        ++bucket[size_t(index(ms))];
-        ++count;
-        sumMs += ms;
-        maxMs = std::max(maxMs, ms);
-        if (ms > 1000.0 / 30.0) ++over33;
-        if (ms > 50.0) ++over50;
-    }
+    void add(double ms);
     static int index(double ms);
     double percentile(double q) const;
     double meanMs() const { return count ? sumMs / double(count) : 0; }
@@ -73,21 +64,6 @@ struct BuildInfo {
     std::string game, version, engine, build;
 };
 
-// One closed reporting interval of a session.
-struct IntervalStats {
-    double durationSec = 0;
-    FrameHistogram frames;
-    double rssMiB = 0, peakRssMiB = 0, availMiB = -1;   // availMiB < 0: unknown
-    bool memoryKnown = false;
-    std::array<double, 5> thermalSec{};                 // seconds in each Thermal state (index = enum value)
-    bool thermalKnown = false;
-    double throttleSec = 0;                             // seconds judged throttled (see Session::sampleVitals)
-    Thermal worst() const {
-        for (int i = 4; i >= 1; --i) if (thermalSec[size_t(i)] > 0) return Thermal(i);
-        return Thermal::Unknown;
-    }
-};
-
 // A crash captured by engine/platform/CrashCapture on the previous run.
 struct CrashRecord {
     std::string session;                // session id of the run that crashed
@@ -105,11 +81,9 @@ std::string scrubPaths(std::string_view in);
 // True when s still holds something scrubPaths would change (used by tests and the server-side check).
 inline bool hasPath(std::string_view s) { return scrubPaths(s) != s; }
 
-namespace json = plugins::json;
-json::Value num(double v, int decimals = 2);   // 0, 1 or 2 decimals
-
-// The reports as JSON text.
-std::string intervalJson(const std::string& session, uint32_t seq, const BuildInfo& b, const DeviceInfo& d, const IntervalStats& s);
+// The reports as JSON text. steps and numbers: what device_session.fdg keeps of an interval.
+std::string intervalJson(const std::string& session, uint32_t seq, const BuildInfo& b, const DeviceInfo& d, const FrameSteps& steps,
+                         std::span<const double> numbers);
 std::string crashJson(const CrashRecord& c, const BuildInfo& b, const DeviceInfo& d);
 
 // Crash grouping key: type, name and the first six frames with a module (FNV-1a 64, hex). The server computes the same.
