@@ -1,5 +1,7 @@
 #include "Ground.h"
 #include "Call.h"
+#include "engine/render/MeshBuilder.h"
+#include <array>
 
 namespace nemi::fledge {
 using namespace detail;
@@ -56,6 +58,47 @@ void coverTop(std::span<float> top, int w, int h, std::span<const float> triangl
 float topHeight(std::span<const float> top, int w, int h, float x, float z, float other) {
     keepUntilThreadEnds();
     return nemi_editor_fdg_ground_top(w, h, items(top), x, z, other);
+}
+
+GroundHoles groundHoles(const GroundSquares& s, std::span<const int64_t> shafts, std::span<const int64_t> filled) {
+    const EditorMemory memory;
+    const auto made = nemi_editor_fdg_ground_holes(s.w, s.h, s.scale, s.step, items(s.heights), items(shafts), items(filled));
+    constexpr const char* why[] = {"", "Caverns terrain cut work budget", "Caverns terrain cut triangle budget", "Caverns entrance polygon triangulation"};
+    const float* at = made.ptr + 3;
+    const auto count = size_t(made.ptr[2]);
+    GroundHoles out{.refused = int(made.ptr[1]), .why = why[int(made.ptr[0])]};
+    out.squares.assign(at, at + count);
+    out.counts.assign(at + count, at + 2 * count);
+    out.triangles.assign(at + 2 * count, static_cast<const float*>(made.ptr + made.len));
+    return out;
+}
+
+void addGround(render::MeshBuilder& to, const GroundSquares& s, std::span<const char> cells, const GroundHoles& holes) {
+    const size_t whole = size_t((s.w * s.scale + s.step - 1) / s.step) * size_t((s.h * s.scale + s.step - 1) / s.step) - holes.squares.size();
+    const size_t cut = holes.triangles.size() / 9;
+    const auto base = int32_t(to.vertexCount());
+    const auto room = to.grow(whole * 4 + cut * 3, whole * 6 + cut * 3);
+    const EditorMemory memory;
+    nemi_editor_fdg_ground_mesh(s.w, s.h, s.scale, s.step, items(s.heights), items(cells), items(std::span(holes.squares)), items(std::span(holes.counts)),
+                                items(std::span(holes.triangles)), base, items(room.vertices), items(room.indices));
+}
+
+void addGroundTriangles(render::MeshBuilder& to, std::span<const float> triangles) {
+    const auto base = uint32_t(to.vertexCount());
+    const auto room = to.grow(triangles.size() / 3, triangles.size() / 3);
+    for (size_t i = 0; i < room.indices.size(); ++i) room.indices[i] = base + uint32_t(i);
+    const EditorMemory memory;
+    nemi_editor_fdg_ground_triangles(items(triangles), items(room.vertices));
+}
+
+uint32_t groundColour(char cell) {
+    static const auto all = [] {
+        const EditorMemory memory;
+        std::array<uint32_t, 256> out;
+        std::memcpy(out.data(), nemi_editor_fdg_ground_colours().ptr, sizeof out);
+        return out;
+    }();
+    return all[uint8_t(cell)];
 }
 
 } // namespace nemi::fledge

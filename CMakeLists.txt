@@ -3468,9 +3468,9 @@ endif()
 if(NEMI_BUILD_TOOLS OR NEMI_BUILD_STUDIO_HTML5)
     # Editor core: project/map documents and the operation registry shared by the editor and nemimcp.
     add_library(nemi_editor_core STATIC apps/editor/core/MapDoc.cpp apps/editor/core/MapDocPlanet.cpp apps/editor/core/Workspace.cpp apps/editor/core/StudioPlayTools.cpp apps/editor/core/Net.cpp apps/editor/core/McpInstall.cpp apps/editor/core/Projects.cpp
-    apps/editor/core/DataOps.cpp apps/editor/core/BalanceOps.cpp apps/editor/core/NumberOps.cpp apps/editor/core/HapticsOps.cpp apps/editor/core/NeuralModelOps.cpp apps/editor/core/XrOps.cpp apps/editor/core/ShellCommand.cpp
-    apps/editor/core/SimTools.cpp apps/editor/core/ScenarioOps.cpp apps/editor/core/SchemaOps.cpp apps/editor/core/PruneOps.cpp apps/editor/core/CampaignOps.cpp apps/editor/core/StrategicOps.cpp
-    apps/editor/core/ToolchainOps.cpp apps/editor/core/CloudBuildOps.cpp apps/editor/core/WorldInspect.cpp)   # scenario_run, rules_lint, rules_schema keys
+    apps/editor/core/DataOps.cpp apps/editor/core/BalanceOps.cpp apps/editor/core/NumberOps.cpp apps/editor/core/NeuralModelOps.cpp apps/editor/core/XrOps.cpp apps/editor/core/ShellCommand.cpp
+    apps/editor/core/SimTools.cpp apps/editor/core/ScenarioOps.cpp apps/editor/core/SchemaOps.cpp apps/editor/core/PruneOps.cpp apps/editor/core/StrategicOps.cpp
+    apps/editor/core/WorldInspect.cpp)   # scenario_run, rules_lint, rules_schema keys
     target_link_libraries(nemi_editor_core PUBLIC nemi_game nemi_pack) # Studio history uses shared SHA-256
     target_link_libraries(nemi_editor_core PUBLIC nemi_editor_fledge)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/ProjectFileEdits.cpp apps/editor/core/ProjectHistoryPersistence.cpp apps/editor/core/MapHistoryPersistence.cpp)
@@ -4185,7 +4185,6 @@ if(TARGET nemi_editor_core)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/RaidOps.cpp)   # extraction raids (agent-extraction)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/RouteOps.cpp)   # Bunker Wars routes / screen
     target_sources(nemi_editor_core PRIVATE apps/editor/core/RoadOps.cpp)    # spline roads (docs/roads.md)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/FogOps.cpp)     # fog presets / memory (docs/fog-of-war.md)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/WaterOps.cpp)   # water from splines (docs/water.md)
 endif()
 
@@ -4203,7 +4202,7 @@ if(NEMI_BUILD_TESTS)
     endif()
 endif()
 if(TARGET nemi_editor_core)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/FxOps.cpp apps/editor/core/FxTemplates.cpp apps/editor/core/SpectraGpuFileOps.cpp)
+    target_sources(nemi_editor_core PRIVATE apps/editor/core/FxOps.cpp apps/editor/core/SpectraGpuFileOps.cpp)
     target_link_libraries(nemi_editor_core PUBLIC nemi_game_fx)
 endif()
 
@@ -4538,7 +4537,7 @@ endif()
 
 # Project import (shared Python pipeline + editor/MCP bridge).
 if(TARGET nemi_editor_core)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/PortOps.cpp apps/editor/core/PackageOps.cpp
+    target_sources(nemi_editor_core PRIVATE apps/editor/core/PortOps.cpp apps/editor/core/FledgeOps.cpp
         apps/editor/core/PackageTool.cpp)
 endif()
 if(NEMI_BUILD_TESTS AND Python3_Interpreter_FOUND)
@@ -6383,8 +6382,10 @@ endif()
 
 option(NEMI_BUILD_ANATOMY_FPS_DEMO "Build the interactive 3D SPAS-12 anatomy dismemberment FPS demo" OFF)
 if(NEMI_BUILD_ANATOMY_FPS_DEMO AND NEMI_DESKTOP)
-    add_executable(nemi_demo_anatomy_fps_spas demos/anatomy-fps-spas/main.cpp)
+    include(demos/anatomy-fps-spas/fledge/Library.cmake)
+    add_executable(nemi_demo_anatomy_fps_spas demos/anatomy-fps-spas/main.cpp demos/anatomy-fps-spas/Drawn.cpp)
     target_link_libraries(nemi_demo_anatomy_fps_spas PRIVATE
+        nemi_anatomy_fledge
         nemi_runtime
         nemi_audio
         NEMI::vivid_human

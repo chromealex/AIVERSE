@@ -225,7 +225,7 @@ fn material_file(name, out: [u8]) -> int {
 	return n+len(end)
 }
 
-fn _said(s: str, write: fn([u8], [u8]) -> int) -> str {
+fn said(s: str, write: fn([u8], [u8]) -> int) -> str {
 	let out: [u8] = array(3*len(s)+32, 0)
 	return str(out[..write(game_data.bytes_of(s), out)])
 }
@@ -235,8 +235,8 @@ fn _name(kind: int, s: str) -> bool = is_name(kind, game_data.bytes_of(s))
 test "names" {
 	assert _name(PLUGIN, "hospital-sdk")&&!_name(PLUGIN, "-a")&&!_name(PLUGIN, "Ab")&&!_name(PLUGIN, "a")
 	assert _name(PAGE, "a.html")&&!_name(PAGE, "a..html")&&!_name(PAGE, ".html")&&!_name(WINDOW, "_a")&&_name(SCREEN, "Main_1")
-	assert _said("hospital-sdk", title_of)=="Hospital SDK"&&_said("a--kit", title_of)=="A Kit"
-	assert _said("Red é", material_file)=="content/materials/Red%20%c3%a9.material.json"
+	assert said("hospital-sdk", title_of)=="Hospital SDK"&&said("a--kit", title_of)=="A Kit"
+	assert said("Red é", material_file)=="content/materials/Red%20%c3%a9.material.json"
 }
 
 test "versions" {

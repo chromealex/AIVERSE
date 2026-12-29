@@ -1,0 +1,198 @@
+// The mesh of a planet in the editor: its six faces with some squares on each side, as it is written and as a running game sends it.
+use ground_mesh
+
+value struct _Spot { x, y, z: f32 }
+
+fn _less(a, b: _Spot) -> _Spot = _Spot { x: a.x-b.x, y: a.y-b.y, z: a.z-b.z }
+fn _plus(a, b: _Spot) -> _Spot = _Spot { x: a.x+b.x, y: a.y+b.y, z: a.z+b.z }
+fn _by(a: _Spot, k: f32) -> _Spot = _Spot { x: a.x*k, y: a.y*k, z: a.z*k }
+fn _dot(a, b: _Spot) -> f32 = a.x*b.x+a.y*b.y+a.z*b.z
+fn _cross(a, b: _Spot) -> _Spot = _Spot { x: a.y*b.z-a.z*b.y, y: a.z*b.x-a.x*b.z, z: a.x*b.y-a.y*b.x }
+fn _unit(a: _Spot) -> _Spot {
+	let l = sqrt(_dot(a, a))
+	return l>1.0e-8 ? _by(a, 1.0/l) : _Spot { x: 0.0, y: 1.0, z: 0.0 }
+}
+fn _spot(list: [f32], i: int) -> _Spot = _Spot { x: list[i*3], y: list[i*3+1], z: list[i*3+2] }
+
+// Heights of the corners of `cells` by `cells` squares on each face, `scale` for each cell of the map; one step is `unit` metres.
+struct GlobeGround {
+	cells, scale: int
+	heights: [i16]
+	unit: f32
+}
+
+// At a place in cells.
+fn height(cells, scale: int, heights: [i16], unit: f32, face: int, a0, b0: f32) -> f32 {
+	let a = min(max(a0*f32(scale), 0.0), f32(cells))
+	let b = min(max(b0*f32(scale), 0.0), f32(cells))
+	let x = min(cells-1, int(a))
+	let y = min(cells-1, int(b))
+	let u = a-f32(x)
+	let v = b-f32(y)
+	let at = (face*(cells+1)+y)*(cells+1)+x
+	let near = f32(heights[at])*unit*(1.0-u)+f32(heights[at+1])*unit*u
+	let far = f32(heights[at+cells+1])*unit*(1.0-u)+f32(heights[at+cells+2])*unit*u
+	return near*(1.0-v)+far*v
+}
+
+struct GlobeMesh {
+	corners: [ground_mesh.MeshCorner]
+	numbers: [int]
+	count: int // of squares up to now
+	far: f32 // the farthest corner
+}
+
+fn mesh_into(corners: [ground_mesh.MeshCorner], numbers: [int]) -> GlobeMesh = GlobeMesh { corners, numbers, count: 0, far: 0.0 }
+
+// Adds a square whose outside is away from the middle; `written`: as the map has it, else of a running game; `bent`: light also shows its slope. 0: a corner is in the middle of the planet, 1: added, 2: added with
+// its corners the other way round, as some faces need it.
+fn _square(m: GlobeMesh, p0, p10, p2, p01: _Spot, colour: int, written, bent: bool) -> int {
+	let out = _cross(_less(p10, p0), _less(p2, p0))
+	let turned = _dot(out, p0)<0.0
+	let p1 = turned ? p01 : p10
+	let p3 = turned ? p10 : p01
+	var slope = _Spot { x: 0.0, y: 0.0, z: 0.0 }
+	if bent&&_dot(out, out)>1.0e-12 {
+		slope = _less(_unit(turned ? _by(out, -1.0) : out), _unit(_plus(_plus(_plus(p0, p1), p2), p3)))
+	}
+	let at = m.count*4
+	for i in 0..4 {
+		let p = i==0 ? p0 : i==1 ? p1 : i==2 ? p2 : p3
+		let l = sqrt(_dot(p, p))
+		if !(l>=0.01&&l<1.0e38) { return 0 }
+		m.far = max(m.far, l)
+		var n = _by(p, 1.0/l)
+		if written { n = _unit(_plus(n, slope)) }
+		m.corners[at+i] = ground_mesh.MeshCorner { x: p.x, y: p.y, z: p.z, nx: n.x, ny: n.y, nz: n.z, colour }
+	}
+	let k = m.count*6
+	m.numbers[k] = at
+	m.numbers[k+1] = at+1
+	m.numbers[k+2] = at+2
+	m.numbers[k+3] = at
+	m.numbers[k+4] = at+2
+	m.numbers[k+5] = at+3
+	m.count += 1
+	return turned ? 2 : 1
+}
+
+// `ways`: directions of the corners of `side` by `side` squares on each face; `colours`: one for each square. Marks the squares that are the other way round.
+fn authored(m: GlobeMesh, g: GlobeGround, side: int, radius: f32, ways: [f32], colours: [int], bent: bool, turned: [u8]) -> bool {
+	let cells = g.cells/g.scale
+	let line = side+1
+	for f in 0..6 {
+		let spots: [_Spot] = array(line*line, _Spot { x: 0.0, y: 0.0, z: 0.0 })
+		for y in 0..line {
+			let b = f32(y*cells)/f32(side)
+			for x in 0..line {
+				let at = y*line+x
+				spots[at] = _by(_spot(ways, f*line*line+at), radius+height(g.cells, g.scale, g.heights, g.unit, f, f32(x*cells)/f32(side), b))
+			}
+		}
+		for y in 0..side {
+			for x in 0..side {
+				let at = y*line+x
+				let how = _square(m, spots[at], spots[at+1], spots[at+line+1], spots[at+line], colours[m.count], true, bent)
+				if how==0 { return false }
+				turned[m.count-1] = how==2 ? 1 : 0
+			}
+		}
+	}
+	return true
+}
+
+// ---- a planet of a running game
+
+// `side` by `side` corners on each face, one for each `step`-th cell and the last; some squares have all their corners.
+struct LiveGlobe {
+	cells, step, side: int
+	radius: f32
+	heights: [i16] // in 1/16 metre
+	ways: [f32]
+	patches: [int] // face, x and y of each square with all corners
+	fine: [i16] // their heights, row by row, one after the other
+	fine_ways: [f32]
+	letters: [u8]
+}
+
+fn _known(g: LiveGlobe, all: [int], f, x, y: int) -> bool {
+	let n = g.side-1
+	return x>=0&&y>=0&&x<n&&y<n&&all[(f*n+y)*n+x]>=0
+}
+
+fn _on_line(a, b: _Spot, i, n: int) -> _Spot = _plus(a, _by(_less(b, a), f32(i)/f32(n)))
+
+// All faces, or `only` one of them if it is not below 0.
+fn live(m: GlobeMesh, g: LiveGlobe, only: int) -> bool {
+	let n = g.side-1
+	let all = array(6*n*n, -1) // where the heights of a square with all corners begin
+	var from = 0
+	for p in 0..len(g.patches)/3 {
+		let x = g.patches[p*3+1]
+		let y = g.patches[p*3+2]
+		all[(g.patches[p*3]*n+y)*n+x] = from
+		from += (min(g.step, g.cells-x*g.step)+1)*(min(g.step, g.cells-y*g.step)+1)
+	}
+	let colours = map(range(0, 256), i => ground_mesh.colour(i))
+	let spots = map(range(0, 6*g.side*g.side), i => _by(_spot(g.ways, i), g.radius+f32(g.heights[i])/16.0))
+	for f in 0..6 {
+		if only>=0&&only!=f { continue }
+		for y in 0..n {
+			for x in 0..n {
+				let at = (f*g.side+y)*g.side+x
+				let a = spots[at]
+				let b = spots[at+1]
+				let c = spots[at+g.side+1]
+				let d = spots[at+g.side]
+				let fine = all[(f*n+y)*n+x]
+				if fine<0 {
+					if _square(m, a, b, c, d, _colour_at(g, colours, f, x*g.step, y*g.step), false, false)==0 { return false }
+					continue
+				}
+				let w = min(g.step, g.cells-x*g.step)
+				let h = min(g.step, g.cells-y*g.step)
+				// Its edges are straight where the square beside has only four corners, so that no gap is seen.
+				let above = !_known(g, all, f, x, y-1)
+				let below = !_known(g, all, f, x, y+1)
+				let left = !_known(g, all, f, x-1, y)
+				let right = !_known(g, all, f, x+1, y)
+				let own: [_Spot] = array((w+1)*(h+1), a)
+				for j in 0..h+1 {
+					for i in 0..w+1 {
+						let k = j*(w+1)+i
+						if j==0&&above { own[k] = _on_line(a, b, i, w) }
+						else if j==h&&below { own[k] = _on_line(d, c, i, w) }
+						else if i==0&&left { own[k] = _on_line(a, d, j, h) }
+						else if i==w&&right { own[k] = _on_line(b, c, j, h) }
+						else { own[k] = _by(_spot(g.fine_ways, fine+k), g.radius+f32(g.fine[fine+k])/16.0) }
+					}
+				}
+				for j in 0..h {
+					for i in 0..w {
+						let k = j*(w+1)+i
+						let colour = _colour_at(g, colours, f, x*g.step+i, y*g.step+j)
+						if _square(m, own[k], own[k+1], own[k+w+2], own[k+w+1], colour, false, false)==0 { return false }
+					}
+				}
+			}
+		}
+	}
+	return true
+}
+
+fn _colour_at(g: LiveGlobe, colours: [int], f, x, y: int) -> int {
+	let at = (f*g.cells+y)*g.cells+x
+	return colours[at<len(g.letters) ? int(g.letters[at]) : 46]
+}
+
+test "a square looks away from the middle" {
+	let none = ground_mesh.MeshCorner { x: 0.0, y: 0.0, z: 0.0, nx: 0.0, ny: 0.0, nz: 0.0, colour: 0 }
+	let m = mesh_into(array(8, none), array(12, 0))
+	let a = _Spot { x: 0.0, y: 0.0, z: 5.0 }
+	let b = _Spot { x: 1.0, y: 0.0, z: 5.0 }
+	let c = _Spot { x: 1.0, y: 1.0, z: 5.0 }
+	let d = _Spot { x: 0.0, y: 1.0, z: 5.0 }
+	assert _square(m, a, b, c, d, 1, true, true)==1&&_square(m, a, d, c, b, 1, false, false)==2&&m.count==2
+	assert m.corners[1].x==1.0&&m.corners[5].x==1.0&&m.corners[4].nz==1.0
+	assert _square(m, _Spot { x: 0.0, y: 0.0, z: 0.0 }, b, c, d, 1, false, false)==0
+}

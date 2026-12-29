@@ -13,23 +13,37 @@ use atlas
 use atlas_rules
 use audio_bank as sounds
 use geometry/outline as outlines
+use balance_ops
 use build_files as game_parts
 use build_modules as optional
 use build_plugins as native
 use build_report as reports
 use build_settings as asks
+use build_window
 use cell_rows
 use cells as layers
+use cloud_ops
+use curve_ops
 use file_types
+use fog_ops
+use fx_ops
 use game_data as data
 use game_files
 use game_rows
 use globs
+use globe_mesh
 use ground
+use ground_mesh
 use handles
+use haptics_ops
 use icon_art
+use online_ops
+use ops
+use package_ops
 use picking
 use pictures
+use port_ops
+use project_ops
 use preview_view
 use place_samples
 use plant
@@ -41,11 +55,14 @@ use old_names
 use project_steps as project
 use relief
 use replays
+use replay_presets
 use resource_repair as repair
+use studio_plugins
 use surface_proxy as proxy
 use ui_art
 use ui_controls
 use ui_icons
+use ui_ops
 use ui_sheet
 use ui_tiles
 use wizard_content
@@ -341,6 +358,46 @@ fn _land(w, h: int, corners, fine: [i16], levels: [i8], level: f32) -> ground.La
 
 @export(nemi_editor_fdg_ground_top) fn ground_top(w, h: int, at: [f32], x, z, other: f32) -> f32 {
 	return ground.top_height(ground.Top { w: w, h: h, at: at }, x, z, other)
+}
+
+// The colour of each letter of a map.
+@export(nemi_editor_fdg_ground_colours) fn ground_colours() -> [int] = map(range(0, 256), i => ground_mesh.colour(i))
+
+// `shafts`: x, z, top, floor and radius of each; `filled`: x, y, z and radius of balls. Returns what is wrong, how many shafts stay closed, how many squares
+// have holes, these squares, how many triangles each has, and the triangles.
+@export(nemi_editor_fdg_ground_holes) fn ground_holes(w, h, scale, step: int, heights: [f32], shafts, filled: [long]) -> [f32] {
+	let found = ground_mesh.holes(ground_mesh.Squares { w, h, scale, step, heights }, ground_mesh.shafts_of(shafts), ground_mesh.balls_of(filled))
+	let out = [f32(found.wrong), f32(found.refused), f32(len(found.squares))]
+	for x in found.squares { push(out, f32(x)) }
+	for x in found.counts { push(out, f32(x)) }
+	for x in found.tris { push(out, x) }
+	return out
+}
+
+@export(nemi_editor_fdg_ground_mesh) fn ground_mesh_of(w, h, scale, step: int, heights: [f32], cells: [u8], squares, counts: [int], tris: [f32], base: int, corners: [ground_mesh.MeshCorner], numbers: [int]) {
+	let holes = ground_mesh.Holes { wrong: ground_mesh.GOOD, refused: 0, squares, counts, tris }
+	ground_mesh.mesh(ground_mesh.Squares { w, h, scale, step, heights }, cells, holes, base, corners, numbers)
+}
+
+@export(nemi_editor_fdg_ground_triangles) fn ground_triangles(tris: [f32], corners: [ground_mesh.MeshCorner]) {
+	ground_mesh.triangles(tris, 0, len(tris)/9, ground_mesh.colour(46), corners, 0)
+}
+
+// The mesh of a planet (GlobeMesh.h).
+@export(nemi_editor_fdg_globe_height) fn globe_height(cells, scale: int, heights: [i16], unit: f32, face: int, a, b: f32) -> f32 {
+	return globe_mesh.height(cells, scale, heights, unit, face, a, b)
+}
+
+// Returns how far its farthest corner is, 0: a corner is in the middle.
+@export(nemi_editor_fdg_globe_authored) fn globe_authored(cells, scale: int, heights: [i16], unit: f32, side: int, radius: f32, ways: [f32], colours: [int], bent: bool, turned: [u8], corners: [ground_mesh.MeshCorner], numbers: [int]) -> f32 {
+	let m = globe_mesh.mesh_into(corners, numbers)
+	let good = globe_mesh.authored(m, globe_mesh.GlobeGround { cells, scale, heights, unit }, side, radius, ways, colours, bent, turned)
+	return good ? m.far : 0.0
+}
+
+@export(nemi_editor_fdg_globe_live) fn globe_live(cells, step, side: int, radius: f32, heights: [i16], ways: [f32], patches: [int], fine: [i16], fine_ways: [f32], letters: [u8], only: int, corners: [ground_mesh.MeshCorner], numbers: [int]) -> bool {
+	let g = globe_mesh.LiveGlobe { cells, step, side, radius, heights, ways, patches, fine, fine_ways, letters }
+	return globe_mesh.live(globe_mesh.mesh_into(corners, numbers), g, only)
 }
 
 // A plant made from a photo (Plant.h).
@@ -1429,4 +1486,49 @@ fn _kit(frame, button: [u8], accent, base, trim: pictures.Color, painted, flat: 
 @export(nemi_editor_fdg_ui_component) fn ui_component(texts: [u8], spots: [int], frame, button: [u8], accent, base, trim: pictures.Color, painted, flat: bool, scale: int, image: [u8], w, h: int) -> [u8]! {
 	let from = _kit(frame, button, accent, base, trim, painted, flat)
 	return ui_controls.packed(ui_controls.sheet(data.tree(texts, texts, _spots(spots), 0), from, scale, pictures.Picture { w: w, h: h, px: image })?)
+}
+
+// ---- ops.fdg: operations of the editor (EditorOps.h)
+
+// Every group by itself: a call builds the texts of the one that it needs.
+fn _ops(group: str) -> [ops.Op] {
+	return match group {
+		"balance" => balance_ops.table()
+		"cloud" => cloud_ops.table()
+		"curves" => curve_ops.table()
+		"fog" => fog_ops.table()
+		"fx" => fx_ops.table()
+		"haptics" => haptics_ops.table()
+		"online" => online_ops.table()
+		"packages" => package_ops.table()
+		"port" => port_ops.table()
+		"project" => project_ops.table()
+		"build_window" => build_window.table()
+		"replay_presets" => replay_presets.table()
+		"studio_plugins" => studio_plugins.table()
+		"ui" => ui_ops.table()
+		_ => []
+	}
+}
+
+// Name, description, schema and needs of each operation of a group.
+@export(nemi_editor_fdg_op_table) fn op_table(group: str) -> [str] {
+	let out: [str] = []
+	for op in _ops(group) {
+		push(out, op.name)
+		push(out, op.about)
+		push(out, ops.schema(op.schema))
+		push(out, op.needs)
+	}
+	return out
+}
+
+// The step that a host makes for an operation, as JSON; `params` and `around` are JSON objects.
+@export(nemi_editor_fdg_op_step) fn op_step(group, name, params, around: str, file: [u8]) -> str! {
+	for op in _ops(group) {
+		if op.name==name {
+			return data.write(op.run(ops.Ask { params: data.parse(params)?, file: file, around: data.parse(around)? })?)
+		}
+	}
+	fail("unknown operation '"+name+"'")
 }

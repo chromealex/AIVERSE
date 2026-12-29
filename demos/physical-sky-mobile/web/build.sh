@@ -16,7 +16,7 @@ sdk=$(dirname "$compiler")
 "$sdk/emcc" -std=gnu11 -Oz -fwrapv -fno-math-errno -ffp-contract=off -fno-strict-aliasing -w -D__wasi__ -mno-simd128 \
   -c "$root/engine/fledge/generated/nemi_fdg.c" -o "$out/nemi_fdg.o"
 "$compiler" "$@" "$src/sky.cpp" "$root/engine/render/PhysicalSky.cpp" "$root/engine/gfx/gl/GfxGL.cpp" \
-  "$root/engine/fledge/GpuShares.cpp" "$out/nemi_fdg.o" \
+  "$root/engine/gfx/fledge/GpuShares.cpp" "$out/nemi_fdg.o" \
   -I"$root" -std=c++20 -Oz -DNDEBUG -ffile-prefix-map="$root"=. --no-entry \
   -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sMODULARIZE=1 -sEXPORT_ES6=1 \
   -sENVIRONMENT=web -sALLOW_MEMORY_GROWTH=1 -o "$out/engine.js"
