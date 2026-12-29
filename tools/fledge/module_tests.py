@@ -32,7 +32,7 @@ def waiting():
     for doc in (ROOT / "docs/fledge").glob("*.md"):
         part = doc.read_text().partition("\n" + READY + "\n")[2].split("\n## ")[0]
         for line in re.findall(r"^- `[^`]+`: (.*)$", part, re.M):
-            names |= {x for x in re.findall(r"`([\w/]+\.fdg)`", line) if (ROOT / "engine/fledge" / x).exists()}
+            names |= {(folder, x) for x in re.findall(r"`([\w/]+\.fdg)`", line) for folder in ("engine/fledge", "apps/editor/fledge") if (ROOT / folder / x).is_file()}
     return sorted(names)
 
 
@@ -44,15 +44,15 @@ def main():
     names = sys.argv[1:] or sorted(p.name.removesuffix("_test.fdg") for p in tests.glob("*_test.fdg"))
     failed = False
     with tempfile.TemporaryDirectory() as folder:
-        for path in [*(ROOT / "engine/fledge").glob("*.fdg"), *(ROOT / "engine/fledge").glob("fledge.*"), *tests.glob("*.fdg"), *tests.glob("*.txt")]:
+        for path in [*(ROOT / "engine/fledge").glob("*.fdg"), *(ROOT / "engine/fledge").glob("fledge.*"), *(ROOT / "engine/fledge").glob("*.c"), *tests.glob("*.fdg"), *tests.glob("*.c"), *tests.glob("*.txt")]:
             shutil.copy(path, folder)
         shutil.copytree(ROOT / "engine/fledge/game", Path(folder) / "game")
         subprocess.run([compiler, "fetch"], cwd=folder, check=True, stdout=subprocess.DEVNULL)
         for name in names:
             failed |= not test(compiler, folder, f"{name}_test.fdg")
-    for name in [] if sys.argv[1:] else waiting():
+    for home, name in [] if sys.argv[1:] else waiting():
         for options in [(), ("--feature", "float")] if name.startswith("game/") else [()]:
-            failed |= not test(compiler, ROOT / "engine/fledge", name, *options)
+            failed |= not test(compiler, ROOT / home, name, *options)
     sys.exit(failed)
 
 

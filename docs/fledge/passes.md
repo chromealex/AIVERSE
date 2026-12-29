@@ -50,6 +50,9 @@ one. The recorded sums are those of the C++ before. Its third group of scenes ha
 | `model_kept` | what is kept from picture to picture of draws that never move: places of nodes, and their parts | `Renderer3DStaticModels.*`, `StaticModelCachePolicy.h`, `ModelStaticEligibility.h` |
 | `model_moves` | the wind of the scene for a draw, streams of vertices that a kernel wrote, what an owner promises to the pages of the sun's shadow | `applyWindRig`, `Renderer3DModelShadowChecks.h`, the checks of `ModelVertexStreamOverride.h` |
 | `model_submit` | what a game calls for each model: all who collect draws, then the queue | `drawModel`, the start of `drawModelImpl` |
+| `look_rows` | the numbers of a material for the shader, light inside it, which picture stands in which slot | `MaterialSubsurface.h`, the rows of `Renderer3DModelDetails.h`, the finding of pictures in `Model.h` |
+| `item_rows` | the numbers of each thing, the commands that draw many at once, the colours of levels and calls for the editor | `packModelInstance`, `packModelIndirectCommands`, `LodDebugPalette.h` |
+| `texture_slots` | which slot of the card each picture gets, and what is left out when they do not suffice | `ModelSamplingPolicy.h` |
 | `model_trial` | random models, draws and pictures for the tests of these modules | |
 
 What a tool wants to know about the queue (the entity behind a part, the time it took, models that a test follows by name) comes with the frame that owns it.
@@ -65,6 +68,8 @@ places each, changes something in between, and needs the same queue with and wit
 
 With a wind, streams, promises (most hold, some are broken in one place) and the editor's views of a rig: 6000 scenes are the same with both compilers.
 
+The rows of 19999 random materials, their layouts of slots, and the rows and commands of all things of 5998 scenes are the same too.
+
 ## Ready, waits for its callers
 
 - `engine/render/Renderer3DModelQueue.cpp`: `model_queue.fdg`
@@ -75,6 +80,9 @@ With a wind, streams, promises (most hold, some are broken in one place) and the
 - `engine/render/Renderer3DModelShadowChecks.h`: `model_moves.fdg`
 - `engine/render/ModelHostRigidLod.h`: `model_queue.fdg`
 - `engine/render/ModelLodTransition.h`: `model_queue.fdg`
+- `engine/render/ModelSamplingPolicy.h`: `texture_slots.fdg`
+- `engine/render/MaterialSubsurface.h`: `look_rows.fdg`
+- `engine/render/LodDebugPalette.h`: `item_rows.fdg`
 
 ## Speeds
 

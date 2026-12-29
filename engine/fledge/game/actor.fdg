@@ -8,6 +8,7 @@ use game/actor_people
 use game/actor_play
 use game/actor_rules
 use game/actor_shots
+use game/actor_standing
 use game/fnv_sum
 use game/game
 use game/host_systems
@@ -56,7 +57,7 @@ fn begin(g: game.Game, rules_text, map_text: str, teams: [int], shared: host_sys
 		spawns: array(3*count, num.zero()), blows: r.melee.enabled ? blows : [0], bots: array(count, 0), teams, people: actor_people.crowd(count), who: [], gear: [],
 		shots: pools.pool(host.empty_shot), things: pools.pool(_nothing), cars: host.cars(), past: [], state: [1, 0], next: [1], round: array(8, num.zero()),
 		round4: array(16, 0), round1: array(64, 0), hurt_by: [], hurt_with: [], solids: world_solids.solids(32, num.zero()), made: [0], houses: [], soft: {}, first_things: [],
-		first_cars: host.cars(), shared, hits: [], buildings: {}, harms: []
+		first_cars: host.cars(), shared, hits: [], buildings: {}, harms: [], last: none
 	}
 	h.round1[m.S_CARRIER] = 1
 	let b = actor_rules.book(map_text)?
@@ -79,6 +80,7 @@ fn begin(g: game.Game, rules_text, map_text: str, teams: [int], shared: host_sys
 			host.lay(h, t)
 		}
 	}
+	_standing(h, b)?
 	if len(r.gear)>0 { for _ in 0..count { push(h.gear, actor_gear.bare()) } }
 	if r.melee.enabled&&!combat.sound_blows(h.blows) { fail("actor.melee: invalid attack timing") }
 	_lists(h)
@@ -87,6 +89,16 @@ fn begin(g: game.Game, rules_text, map_text: str, teams: [int], shared: host_sys
 }
 
 fn _nothing() -> host.Lying = host.Lying { id: 0, pos: vec.new_v3(), kind: 0, count: 1, ammo: 0, reserve: 0, extras: 0 }
+
+// The rules of the map go before those of the match.
+fn _standing(h: host.Host, b: rules.Book[num.Num]) -> ! {
+	let old = _at(b, "royale")
+	let new = _at(b, "lastStanding")
+	if old.row>=0&&new.row>=0 { fail("royale and lastStanding: keep one of them") }
+	if new.row>=0 { actor_standing.begin(h, actor_standing.read(rules.json(b, new), "map.lastStanding")?)? } else if old.row>=0 {
+		actor_standing.begin(h, actor_standing.read(rules.json(b, old), "map.royale")?)?
+	} else if h.rules.standing!="" { actor_standing.begin(h, actor_standing.read(h.rules.standing, "actor.lastStanding")?)? }
+}
 
 fn _content(rules_text, map_text: str) -> u64! {
 	let s = fnv_sum.sum()
@@ -144,20 +156,6 @@ fn _wall(h: host.Host, n: [num.Num], what: int, a: long) -> int {
 	return world_solids.put_face(h.solids, a, world_solids.Face { a: host.three(one), b: host.three(two), c: host.three(actor_people.three(n, 6)) }, h.made[0]) ? 1 : 0
 }
 
-fn _lying(h: host.Host, kind: long, count: int, pos: vec.V3) -> host.Lying {
-	let t = host.Lying { id: 0, pos, kind: int(kind), count, ammo: 0, reserve: 0, extras: 0 }
-	if kind>=200 {
-		t.count = 1
-		if let d = actor_gear.find(h.rules.gear, kind-200) { t.ammo = int(d.durability) }
-	} else if kind>=100 {
-		let gun = h.rules.weapons[int(kind-100)]
-		t.count = 1
-		t.ammo = gun.magazine
-		t.reserve = gun.reserve
-	}
-	return t
-}
-
 fn _houses(h: host.Host, b: rules.Book[num.Num]) -> [host.Lying]! {
 	let out: [host.Lying] = []
 	if rules.is_null(b, _at(b, "buildings")) { return out }
@@ -183,7 +181,7 @@ fn _house(h: host.Host, b: rules.Book[num.Num], n: [num.Num], w, next: [long], s
 	}
 	if what==_GEAR { return actor_gear.find(h.rules.gear, a)!=none ? 1 : 0 }
 	if what==_SPOT { actor_people.put(n, 0, spots[0][int(a)]) }
-	if what==_THING { push(out, _lying(h, a, int(x), actor_people.three(n, 0))) }
+	if what==_THING { push(out, host.lying(h, a, int(x), actor_people.three(n, 0))) }
 	return 0
 }
 
@@ -222,7 +220,7 @@ fn _thing(h: host.Host, n: [num.Num], what: int, a, x: long) -> int {
 	if what==_GEAR { return actor_gear.find(h.rules.gear, a)!=none ? 1 : 0 }
 	if what==_BLOCKED { return host.blocked(h, one, actor_people.three(n, 3)) ? 1 : 0 }
 	if what==_THING {
-		let t = _lying(h, a, int(x), one)
+		let t = host.lying(h, a, int(x), one)
 		t.id = host.number(h)
 		host.lay(h, t)
 	}
@@ -238,7 +236,7 @@ fn _lists(h: host.Host) {
 	let mode = r.mode=="deathmatch" ? 0 : r.mode=="elimination" ? 1 : r.mode=="lastStanding" ? 2 : 3
 	h.whole = [
 		mode, r.friendly ? 1 : 0, r.rate, r.rewind, r.timeout, r.respawn, r.round, r.zone_start, r.zone_long, r.zone_damage, s.enabled ? 1 : 0, s.knockdown ? 1 : 0, s.kill, s.win, s.loss,
-		s.heal, s.revive, s.bleed, s.freeze, s.buy, s.plant, s.defuse, s.bomb, s.rounds, s.fuse, s.smoke, s.flash, len(r.gear)>0 ? 1 : 0, r.standing!="" ? 1 : 0, 0, b.enabled ? 1 : 0,
+		s.heal, s.revive, s.bleed, s.freeze, s.buy, s.plant, s.defuse, s.bomb, s.rounds, s.fuse, s.smoke, s.flash, len(r.gear)>0 ? 1 : 0, h.last!=none ? 1 : 0, 0, b.enabled ? 1 : 0,
 		b.damage, b.parry, b.stagger, 1, actor_people.BLADE4, actor_people.BLADE, host.BUILDINGS, host.BLADES
 	]
 	h.numbers = [
@@ -286,11 +284,13 @@ fn tick(h: host.Host) {
 	if h.state[1]==0&&h.rules.mechanics.enabled { actor_play.shots(h) }
 	if h.state[1]!=0 { return }
 	if h.rules.mechanics.enabled { actor_play.rounds(h) }
+	actor_standing.tick(h)
 	if h.state[1]!=0 { return }
 	push(h.past, host.Frame { tick: h.g.tick, people: actor_people.copied(h.people) })
 	while len(h.past)>h.rules.rewind+1 { remove(h.past, 0) }
 	actor_play.people(h)
 	if h.rules.mode=="bomb" { return }
+	actor_standing.settle(h)
 	actor_play.ending(h)
 }
 
@@ -491,6 +491,12 @@ fn sum_up(h: host.Host, s: fnv_sum.Sum) {
 		archive.signed(more, shot.w[0], 4)
 		program_bytes(more, shot, shot.program.origin!=projectile_data.FlightOrigin.Unknown)
 		fnv_sum.bytes(s, more.data)
+	}
+	if let last = h.last {
+		let run = archive.writer()
+		archive.flag(run, true)
+		actor_standing.bytes(run, last, h.hurt_by, h.hurt_with)
+		fnv_sum.bytes(s, run.data)
 	}
 	for l in h.gear { fnv_sum.mask(s, actor_gear.mark(l)) }
 }

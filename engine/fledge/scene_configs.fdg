@@ -1,0 +1,360 @@
+// Settings of prefabs that never change (engine/scene/PrefabStatic*.h, engine/sim/PrefabStaticCatalog.h): a kind of them, such as weapons,
+// is a catalog that all worlds and scenes share. An entity has only the number of its settings; equal ones are kept once. A world says
+// in its saves which catalog it was made with, by a mark of its contents.
+use archive
+use digests
+use ecs
+use ecs_world as world
+use game_data as data
+use hashes
+use scene_loading as loading
+use scene_manifest as list
+
+const MOST_PREFABS = 100000
+const MOST_BYTES = 4194304
+const MOST_SAVED_NAME = 112
+
+struct Catalog[T] {
+	values: [T]
+	numbers: {str: int} // of the settings of a prefab, from 1
+	table, mark: u64 // of the values; of these and the names
+}
+
+// What a world remembers of its catalog.
+struct Bound { there: bool, table, mark: u64 }
+
+struct Configs[T] {
+	catalog: Catalog[T]
+	w: world.World
+	numbers: world.Pool[int]
+	bound: Bound
+}
+
+fn _bytes[T](value: T, code: fn(archive.Archive, T)) -> [u8] {
+	let a = archive.writer()
+	code(a, value)
+	return a.data
+}
+
+// `code` lists the fields of the settings, as for a save. The order in which the prefabs are given does not matter.
+fn catalog[T](names: [str], values: [T], code: fn(archive.Archive, T)) -> Catalog[T]! {
+	let order = range(0, len(names))
+	sort_by(order, i => names[i])
+	let out: Catalog[T] = Catalog { values: [], numbers: {}, table: 0, mark: 0 }
+	let coded: [[u8]] = []
+	let known: {str: [int]} = {}
+	for i in order {
+		if !list.is_key(names[i])||has(out.numbers, names[i]) { fail("duplicate prefab static key: "+names[i]) }
+		let bytes = _bytes(values[i], code)
+		let h = str(hashes.fnv64_bytes(hashes.FNV64, bytes))
+		if !has(known, h) { known[h] = [] }
+		var number = 0
+		for k in known[h] { if digests.equal(coded[k-1], bytes) { number = k } }
+		if number==0 {
+			push(out.values, values[i])
+			push(coded, bytes)
+			number = len(out.values)
+			push(known[h], number)
+		}
+		out.numbers[names[i]] = number
+	}
+	let a = archive.writer()
+	archive.text(a, "aiverse.ecs.static.v1")
+	archive.wide(a, len(coded), 4)
+	out.table = hashes.fnv64_bytes(hashes.FNV64, a.data)
+	for bytes in coded { out.table = hashes.fnv64_bytes(out.table, bytes) }
+	let b = archive.writer()
+	archive.text(b, "aiverse.ecs.prefab-static.v1")
+	archive.unsigned(b, out.table)
+	archive.wide(b, len(names), 4)
+	for i in order {
+		archive.text(b, names[i])
+		archive.wide(b, out.numbers[names[i]], 4)
+	}
+	out.mark = hashes.fnv64_bytes(hashes.FNV64, b.data)
+	return out
+}
+
+// {"version": 1, "domain": "weapon", "prefabs": [{"id": "prefabs/soldier", "config": {…}}, …]}. `decode` has to refuse what is wrong.
+fn read[T](j: data.Node, domain: str, decode: fn(data.Node) -> T!, code: fn(archive.Archive, T)) -> Catalog[T]! {
+	if !list.is_key(domain) { fail("invalid expected prefab config domain") }
+	let version = data.member(j, "version")
+	let name = data.member(j, "domain")
+	let all = data.member(j, "prefabs")
+	if version.kind!=data.NUMBER||version.text!="1"||name.kind!=data.TEXT||name.text!=domain||all.kind!=data.LIST { fail("invalid prefab static v1 document") }
+	if len(all.items)>MOST_PREFABS { fail("too many prefab static definitions") }
+	let names: [str] = []
+	let values: [T] = []
+	let seen: {str: bool} = {}
+	for x in all.items {
+		let id = data.member(x, "id")
+		let config = data.member(x, "config")
+		if x.kind!=data.OBJECT||id.kind!=data.TEXT||config.kind!=data.OBJECT { fail("prefab static entry expects id/config") }
+		if !list.is_key(id.text)||has(seen, id.text) { fail("invalid or duplicate prefab static key: "+id.text) }
+		seen[id.text] = true
+		if let v = decode(config) { push(values, v) } else e { fail($"invalid {id.text}: {e}") }
+		push(names, id.text)
+	}
+	if len(names)==0 { fail("prefab static document is empty") }
+	return catalog(names, values, code)?
+}
+
+fn read_text[T](text, domain: str, decode: fn(data.Node) -> T!, code: fn(archive.Archive, T)) -> Catalog[T]! {
+	if len(text)>MOST_BYTES { fail("prefab static authored JSON exceeds 4 MiB") }
+	return read(data.parse(text)?, domain, decode, code)?
+}
+
+// ---- in a world
+
+fn configs[T](w: world.World, c: Catalog[T]) -> Configs[T] {
+	return Configs { catalog: c, w, numbers: world.member(w), bound: Bound { there: false, table: 0, mark: 0 } }
+}
+
+fn is_bound[T](c: Configs[T]) -> bool = c.bound.there&&c.bound.mark==c.catalog.mark&&c.bound.table==c.catalog.table
+
+fn can_bind[T](c: Configs[T]) -> bool = !c.bound.there||is_bound(c)
+
+// False: the world was made with another catalog.
+fn bind[T](c: Configs[T]) -> bool {
+	if !can_bind(c) { return false }
+	c.bound = Bound { there: true, table: c.catalog.table, mark: c.catalog.mark }
+	return true
+}
+
+fn number_of[T](c: Catalog[T], prefab: str) -> int = has(c.numbers, prefab) ? c.numbers[prefab] : 0
+
+// Once for an entity.
+fn attach[T](c: Configs[T], e: ecs.Entity, prefab: str) -> bool {
+	let n = number_of(c.catalog, prefab)
+	if n==0||!is_bound(c)||!world.alive(c.w.entities, e)||world.has(c.numbers, e) { return false }
+	world.put(c.numbers, e, n)
+	return true
+}
+
+fn of[T](c: Configs[T], e: ecs.Entity) -> T? {
+	let r = world.row(c.numbers, e)
+	if r<0||!is_bound(c)||!_is_number(c, c.numbers.data[r]) { return none }
+	return c.catalog.values[c.numbers.data[r]-1]
+}
+
+fn _is_number[T](c: Configs[T], n: int) -> bool = n>0&&n<=len(c.catalog.values)
+
+// After a save was read.
+fn is_valid[T](c: Configs[T]) -> bool = is_bound(c)&&all(c.numbers.data, n => _is_number(c, n))
+
+fn number(a: archive.Archive, n: int) -> int = int(archive.wide(a, n, 4)&2147483647)
+
+fn bound(a: archive.Archive, b: Bound) {
+	b.there = archive.flag(a, b.there)
+	b.table = archive.unsigned(a, b.table)
+	b.mark = archive.unsigned(a, b.mark)
+}
+
+// ---- for the things of a scene
+
+// Gives a new entity its settings, then `after` its state. `optional`: things without settings of this kind are fine.
+fn spawner[T](c: Configs[T], optional: bool, after: (fn(ecs.Entity, loading.Thing) -> !)?) -> fn(ecs.Entity, loading.Thing) -> ! {
+	return (e, thing) => _spawn(c, optional, after, e, thing)
+}
+
+fn _spawn[T](c: Configs[T], optional: bool, after: (fn(ecs.Entity, loading.Thing) -> !)?, e: ecs.Entity, thing: loading.Thing) -> ! {
+	if !world.alive(c.w.entities, e) { fail("prefab scene spawn rejected stale Entity") }
+	if !is_bound(c) { fail("prefab static catalog is not bound to this World") }
+	if number_of(c.catalog, thing.prefab)==0 {
+		if !optional { fail("unknown static prefab: "+thing.prefab) }
+	} else if !attach(c, e, thing.prefab) {
+		fail("failed to attach immutable prefab config: "+thing.prefab)
+	}
+	_then(after, e, thing, "prefab instance initializer rejected")?
+}
+
+fn _then(after: (fn(ecs.Entity, loading.Thing) -> !)?, e: ecs.Entity, thing: loading.Thing, otherwise: str) -> ! {
+	if let go = after {
+		if let _ = go(e, thing) {} else why { fail(why=="" ? otherwise : why) }
+	}
+}
+
+// One after the other, until one refuses.
+fn chain(stages: [fn(ecs.Entity, loading.Thing) -> !]) -> fn(ecs.Entity, loading.Thing) -> ! = (e, thing) => _chain(stages, e, thing)
+
+fn _chain(stages: [fn(ecs.Entity, loading.Thing) -> !], e: ecs.Entity, thing: loading.Thing) -> ! {
+	for s in stages { _then(s, e, thing, "prefab stage rejected: "+thing.prefab)? }
+}
+
+// ---- several kinds of settings for the same things
+
+struct Domain {
+	name: str
+	saved: str // its name in saves
+	can_bind, bind, is_valid: fn() -> bool
+	check, attach: fn(ecs.Entity, loading.Thing) -> !
+}
+
+struct Domains {
+	w: world.World
+	all: [Domain] // by name
+	sealed: bool
+}
+
+fn domains(w: world.World) -> Domains = Domains { w, all: [], sealed: false }
+
+fn domain[T](name, saved: str, c: Configs[T], optional: bool) -> Domain {
+	return Domain {
+		name, saved, can_bind: () => can_bind(c), bind: () => bind(c), is_valid: () => is_valid(c),
+		check: (e, thing) => _check(c, name, optional, e, thing), attach: (e, thing) => _attach(c, name, e, thing)
+	}
+}
+
+fn _check[T](c: Configs[T], name: str, optional: bool, e: ecs.Entity, thing: loading.Thing) -> ! {
+	if !is_bound(c) { fail("static domain is not bound to ECS World: "+name) }
+	if number_of(c.catalog, thing.prefab)==0 {
+		if optional { return }
+		fail($"required static domain {name} has no prefab: {thing.prefab}")
+	}
+	if world.has(c.numbers, e) { fail("duplicate static component for domain: "+name) }
+}
+
+fn _attach[T](c: Configs[T], name: str, e: ecs.Entity, thing: loading.Thing) -> ! {
+	if number_of(c.catalog, thing.prefab)==0 { return }
+	if !attach(c, e, thing.prefab) { fail($"static config attachment failed for {name}: {thing.prefab}") }
+}
+
+fn _is_saved_name(s: str) -> bool {
+	if s==""||len(s)>MOST_SAVED_NAME { return false }
+	for i in 0..len(s) {
+		let c = s[i]
+		if !(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='.'||c=='_'||c=='-'||c==':') { return false }
+	}
+	return true
+}
+
+fn add(d: Domains, x: Domain) -> bool {
+	if d.sealed||!list.is_key(x.name)||!_is_saved_name(x.saved)||any(d.all, y => y.name==x.name||y.saved==x.saved) { return false }
+	push(d.all, x)
+	sort_by(d.all, y => y.name)
+	return true
+}
+
+fn seal(d: Domains) -> bool {
+	if d.sealed||len(d.all)==0 { return false }
+	d.sealed = true
+	return true
+}
+
+// All or none.
+fn bind_all(d: Domains) -> bool {
+	if !d.sealed||!all(d.all, x => x.can_bind()) { return false }
+	for x in d.all { if !x.bind() { return false } }
+	return true
+}
+
+fn are_valid(d: Domains) -> bool = d.sealed&&all(d.all, x => x.is_valid())
+
+// All kinds are checked before the entity gets the first.
+fn spawner_of(d: Domains, after: (fn(ecs.Entity, loading.Thing) -> !)?) -> fn(ecs.Entity, loading.Thing) -> ! {
+	assert d.sealed
+	return (e, thing) => _spawn_all(d, after, e, thing)
+}
+
+fn _spawn_all(d: Domains, after: (fn(ecs.Entity, loading.Thing) -> !)?, e: ecs.Entity, thing: loading.Thing) -> ! {
+	if !world.alive(d.w.entities, e) { fail("multi-domain spawn rejected dead Entity") }
+	for x in d.all { x.check(e, thing)? }
+	for x in d.all { x.attach(e, thing)? }
+	_then(after, e, thing, "multi-domain instance initialization failed")?
+}
+
+// ---- for the inspector of the editor, which can only read them
+
+struct Inspector {
+	id: str
+	append: fn(ecs.Entity, data.Node, data.Node) -> bool // the entity, the components and what is said about their fields
+}
+
+fn _hex(x: u64) -> str {
+	let digits = "0123456789abcdef"
+	var out = ""
+	for i in 0..16 { out += digits[int(x>>(60-4*i)&15)..int(x>>(60-4*i)&15)+1] }
+	return out
+}
+
+fn _truth(x: bool) -> data.Node = data.Node { kind: data.TRUTH, text: str(x), names: [], items: [] }
+
+fn is_component(id: str) -> bool = id!=""&&len(id)<=128&&!contains(id, ".")
+
+fn inspector[T](c: Configs[T], id, title: str, describe: (fn(T) -> data.Node)?) -> Inspector {
+	return Inspector { id, append: (e, parts, about) => _append(c, id, title, describe, e, parts, about) }
+}
+
+fn _append[T](c: Configs[T], id, title: str, describe: (fn(T) -> data.Node)?, e: ecs.Entity, parts, about: data.Node) -> bool {
+	if !is_component(id)||parts.kind!=data.OBJECT||about.kind!=data.OBJECT { return false }
+	if let value = of(c, e) {
+		var detail = data.new_object()
+		if let say = describe { detail = say(value) }
+		if detail.kind!=data.OBJECT {
+			let text = data.write(detail)
+			detail = data.new_object()
+			data.put(detail, "description", data.text_of(text))
+		}
+		let fields = data.new_object()
+		data.put(fields, "slot", data.number_of(c.numbers.data[world.row(c.numbers, e)]))
+		data.put(fields, "uniqueConfigs", data.number_of(len(c.catalog.values)))
+		data.put(fields, "catalogRevision", data.text_of(_hex(c.catalog.mark)))
+		data.put(fields, "tableRevision", data.text_of(_hex(c.catalog.table)))
+		data.put(fields, "config", detail)
+		data.put(parts, id, fields)
+		let said = data.new_object()
+		for name in fields.names {
+			let m = data.new_object()
+			data.put(m, "editable", _truth(false))
+			data.put(m, "title", data.text_of(name))
+			data.put(m, "kind", data.text_of(name=="slot"||name=="uniqueConfigs" ? "number" : "string"))
+			data.put(said, name, m)
+		}
+		let s = data.new_object()
+		data.put(s, "title", data.text_of(title=="" ? id : title))
+		data.put(s, "fields", said)
+		data.put(about, id, s)
+		return true
+	}
+	return false
+}
+
+struct _Gun { power: int, name: str }
+
+fn _code(a: archive.Archive, g: _Gun) {
+	g.power = archive.signed(a, g.power, 4)
+	g.name = archive.text(a, g.name)
+}
+
+fn _gun(j: data.Node) -> _Gun! {
+	let power = data.member(j, "power")
+	if power.kind!=data.NUMBER { fail("no power") }
+	return _Gun { power: int(power.text), name: data.text_in(j, "name", "") }
+}
+
+test "settings of prefabs" {
+	let text = "{\"version\":1,\"domain\":\"gun\",\"prefabs\":[{\"id\":\"b\",\"config\":{\"power\":3}},{\"id\":\"a\",\"config\":{\"power\":5}},{\"id\":\"c\",\"config\":{\"power\":3}}]}"
+	let c = read_text(text, "gun", j => _gun(j), (a, g) => _code(a, g))?
+	assert len(c.values)==2&&number_of(c, "a")==1&&number_of(c, "b")==2&&number_of(c, "c")==2&&number_of(c, "d")==0
+	let w = world.world()
+	let all_ = domains(w)
+	let guns = configs(w, c)
+	assert add(all_, domain("gun", "game.gun", guns, false))&&!add(all_, domain("gun", "x", guns, false))&&seal(all_)
+	let make = spawner_of(all_, none)
+	let thing = loading.Thing { id: 1, parent: 0, prefab: "b", properties: data.new_object() }
+	let e = world.create(w.entities)
+	if let _ = make(e, thing) { assert false } else why { assert why=="static domain is not bound to ECS World: gun" }
+	assert bind_all(all_)
+	make(e, thing)?
+	if let g = of(guns, e) { assert g.power==3 } else { assert false }
+	if let _ = make(e, thing) { assert false } else why { assert why=="duplicate static component for domain: gun" }
+	let parts = data.new_object()
+	assert inspector(guns, "gun", "", none).append(e, parts, data.new_object())&&data.member(data.member(parts, "gun"), "slot").text=="2"
+	assert are_valid(all_)
+	let other = catalog(["a"], [_Gun { power: 5, name: "" }], (a, g) => _code(a, g))?
+	let changed = configs(w, other)
+	changed.bound = guns.bound
+	assert !can_bind(changed)&&!is_valid(changed)
+	world.destroy(w, e)
+	assert of(guns, e)==none
+}

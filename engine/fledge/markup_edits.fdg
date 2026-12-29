@@ -1,0 +1,142 @@
+// Changes that a developer or an agent makes to a stopped game with MARKUP: the text of a change of its things, and what became of each. Nothing
+// here touches the game: LIVEPATCH tries a change and takes it back. Names and rules are in markup_changes.fdg.
+use markup_changes as rules
+
+// What the game lets change: fields of parts, and whether things may be made and removed.
+struct Fields {
+	parts, names: [str]
+	kinds: [int] // WHOLE, NUMBER, VECTOR of markup_changes
+	make, remove: bool
+}
+
+fn field(f: Fields, part, name: str) -> int {
+	for i in 0..len(f.names) { if f.parts[i]==part&&f.names[i]==name { return i } }
+	return -1
+}
+
+// One change, all of it or nothing: of one thing, or of the world, where things are made.
+struct Change {
+	fields: Fields
+	target: str
+	steps: [str]
+	removed: bool
+}
+
+const _MOST_STEPS = 16
+
+fn change(fields: Fields, target: str) -> Change = Change { fields, target, steps: [], removed: false }
+
+fn _world(c: Change) -> bool = c.target=="world"
+
+fn _step(c: Change, text: str) -> bool {
+	if text=="" { return false }
+	push(c.steps, text)
+	return true
+}
+
+fn set(c: Change, part, name: str, v: [f64]) -> bool {
+	let i = _world(c)||c.removed ? -1 : field(c.fields, part, name)
+	return i>=0&&_step(c, rules.set(len(c.steps), part, name, c.fields.kinds[i], v))
+}
+
+fn take_away(c: Change) -> bool {
+	if _world(c)||c.removed||!c.fields.remove||len(c.steps)>=_MOST_STEPS { return false }
+	c.removed = true
+	return _step(c, "{\"op\":\"remove\"}")
+}
+
+fn make(c: Change, kind: str, owner: long, at: [f64]) -> bool = _world(c)&&c.fields.make&&_step(c, rules.make(len(c.steps), kind, owner, at))
+
+// "" if there is nothing to do.
+fn text(c: Change) -> str = rules.payload(c.steps)
+
+// ---- What became of them ----
+
+struct Entry {
+	id: str // of the change in LIVEPATCH, or of a draft
+	target, words, language, build: str // language of logic: lua, cpp; build: the one it is in
+	tick: u64
+	state: rules.MarkupChange
+	differences: [str] // between Lua and C++
+}
+
+struct History { entries: [Entry] }
+
+fn history() -> History = History { entries: [] }
+
+fn entry(id, target, words, language: str, author, domain, ways: int, tick: u64) -> Entry {
+	let state = rules.MarkupChange { author, domain, outcome: 0, carry: 0, apply: 0, chosen: 0, same: 0, options: ways, version: 0, differences: 0, keep: 0 }
+	return Entry { id, target, words, language, build: "", tick, state, differences: [] }
+}
+
+fn find(h: History, id: str) -> int {
+	for i in 0..len(h.entries) { if h.entries[i].id==id { return i } }
+	return -1
+}
+
+fn add(h: History, e: Entry) -> bool {
+	if !rules.may_add(len(h.entries), e.id, e.target, e.words, find(h, e.id)>=0, e.state) { return false }
+	e.state.keep = rules.may_keep(e.state.domain, e.language) ? 1 : 0
+	push(h.entries, e)
+	return true
+}
+
+fn become(h: History, id: str, next: int) -> bool {
+	let i = find(h, id)
+	if i<0||!rules.may_become(h.entries[i].state, next) { return false }
+	h.entries[i].state.outcome = next
+	return true
+}
+
+// How logic is to be tried. Lua that is tried at once is not kept, even if it is accepted.
+fn choose(h: History, id: str, way: int) -> bool {
+	let i = find(h, id)
+	if i<0||!rules.may_choose(h.entries[i].state, way) { return false }
+	h.entries[i].state.chosen = way
+	if way==rules.TRY_NOW { h.entries[i].state.keep = 0 }
+	return true
+}
+
+// How the game took the logic, and the version of the module that runs now.
+fn applied(h: History, id: str, how: int, version: long) -> bool {
+	let i = find(h, id)
+	if i<0||!rules.may_apply(h.entries[i].state, how, version) { return false }
+	h.entries[i].state.apply = how
+	h.entries[i].state.version = how==1 ? version : 0
+	return true
+}
+
+// Lua and C++ were compared.
+fn compared(h: History, id: str, differences: [str]) -> bool {
+	let i = find(h, id)
+	if i<0||!rules.may_compare(h.entries[i].state, map(differences, d => len(d))) { return false }
+	h.entries[i].state.same = len(differences)==0 ? 1 : 2
+	h.entries[i].state.differences = len(differences)
+	h.entries[i].differences = copy(differences)
+	return true
+}
+
+fn carry(h: History, id: str, next: int, build: str) -> bool {
+	let i = find(h, id)
+	if i<0||!rules.may_carry(h.entries[i].state, next, len(build)) { return false }
+	if next==3 { h.entries[i].build = build }
+	h.entries[i].state.carry = next
+	return true
+}
+
+fn line(e: Entry) -> str = rules.line(e.state, e.target, e.build)
+
+test "a change and its history" {
+	let fields = Fields { parts: ["Health"], names: ["hp"], kinds: [rules.WHOLE], make: true, remove: true }
+	let c = change(fields, "entity:1:2")
+	assert text(c)==""&&!set(c, "Health", "mp", [1.0])&&!set(c, "Health", "hp", [1.5])&&set(c, "Health", "hp", [5.0])
+	assert !make(c, "tank", 1, [0.0, 0.0, 0.0])&&take_away(c)&&!take_away(c)&&!set(c, "Health", "hp", [5.0])
+	assert make(change(fields, "world"), "tank", 1, [0.0, 0.0, 0.0])&&!take_away(change(fields, "world"))
+	let h = history()
+	assert add(h, entry("a", "rules", "faster", "lua", 1, 3, 3, u64(4)))&&!add(h, entry("a", "", "", "", 0, 0, 0, u64(4)))
+	assert add(h, entry("b", "rules", "faster", "cpp", 1, 3, 3, u64(4)))&&h.entries[0].state.keep==0&&h.entries[1].state.keep==1
+	assert choose(h, "b", rules.TRY_REBUILT)&&!choose(h, "b", rules.TRY_NOW)&&!choose(h, "c", 1)
+	assert compared(h, "b", ["x"])&&h.entries[1].state.same==2&&applied(h, "b", 1, 3)&&!applied(h, "b", 1, 0)
+	assert become(h, "b", 1)&&become(h, "b", 2)&&!become(h, "b", 1)
+	assert !carry(h, "b", 3, "77")&&carry(h, "b", 2, "")&&carry(h, "b", 3, "77")&&contains(line(h.entries[1]), "in build 77")
+}
