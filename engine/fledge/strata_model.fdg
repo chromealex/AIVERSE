@@ -118,6 +118,9 @@ fn _reason(f: From, m, p: int, way: StrataWay) -> str {
 	return ""
 }
 
+// Whether a part of a model that has not been sent to the card can be drawn in clusters.
+fn fits(f: From, mesh, part: int) -> bool = _reason(f, mesh, part, StrataWay { prepared: true, tolerant: true })==""
+
 fn _tree(f: From, p: model_draft.DraftPart, marks: [int], o: strata.StrataOptions) -> strata.Tree! {
 	let from: [int] = []
 	let mesh = strata.part_of(f.vertices, f.words, f.indices, p.first_index, p.indices, marks, from)

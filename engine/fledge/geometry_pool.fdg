@@ -1,0 +1,285 @@
+// Buffers of the card that many models share, so that they can be drawn by one call (engine/render/GlobalGeometryPool.cpp). Where the pieces lie is
+// decided in pool_page.fdg; this makes the buffers and copies into them. More indices for a model that is there already (its clusters,
+// strata_drawn.fdg) lie in the same buffer.
+
+use gpu
+use pool_page
+use process
+
+const VERTEX = 60 // bytes
+const _MOST_HOLES = 256 // of each kind in a page
+
+struct PoolPage {
+	buffer: int
+	room: pool_page.PoolRoom
+	free, late, free_strips: [pool_page.PoolHole] // pairs to use again, pairs that wait to be the last ones, indices to use again
+	models, strips: int // that are there now
+	strip_bytes: long
+	reused, reused_strips: long
+}
+
+struct Pool {
+	pages: [PoolPage]
+	on, reuse, coarser: bool // reuse: in place; coarser: models with simpler meshes too, if they do not say
+}
+
+fn pool() -> Pool {
+	return Pool { pages: [], on: !_is("NEMI_RENDER_SAFE", "1")&&!_is("NEMI_GEOMETRY_POOL", "off")&&!_is("NEMI_GEOMETRY_POOL", "0"),
+		reuse: _is("NEMI_GEOMETRY_POOL_RECYCLE", "1"), coarser: _is("NEMI_GEOMETRY_POOL_RIGID_LOD", "1") }
+}
+
+fn _is(name, what: str) -> bool = (process.env(name)??"")==what
+
+// A model as the pool looks at it.
+struct PoolModel {
+	alone: bool // it wants buffers of its own
+	coarser: int // simpler meshes are fine: 1 yes, 0 no, -1 as the pool says
+	clusters, skins, clips, variants, shapes: bool
+	vertices, indices: long
+	meshes: [int] // for each: whether it bends, how many simpler ones, how many parts
+	simpler: [pool_page.PoolCoarser]
+	parts: [u8] // bits: shapes, joints, variants
+}
+
+enum PoolAnswer { Fits, Off, Card, Empty, Alone, Unsafe, Large }
+
+fn answer_name(a: PoolAnswer) -> str {
+	match a {
+		Fits => { return "eligible for shared geometry upload" }
+		Off => { return "geometry pooling disabled" }
+		Card => { return "backend has no compatible shared indexed MDI buffers" }
+		Empty => { return "model has no CPU vertex/index data" }
+		Alone => { return "asset explicitly requests dedicated buffers" }
+		Unsafe => { return "model is not rigid geometry-pool eligible" }
+		Large => { return "model exceeds 16 MiB pool upload limit" }
+	}
+}
+
+// Why a model cannot share, 0: it can. The numbers are those of RigidGeometryPoolBlock.
+fn blocked(m: PoolModel, coarser: bool) -> int {
+	if m.clusters { return 1 }
+	if m.skins { return 2 }
+	if m.clips { return 3 }
+	if m.variants { return 4 }
+	if m.shapes { return 5 }
+	return pool_page.blocked(m.meshes, m.simpler, m.parts, coarser)
+}
+
+fn block_name(b: int) -> str {
+	return ["eligible rigid geometry", "streamed/cluster geometry", "skinned geometry", "authored animation clips", "authored material variants", "morph texture",
+		"deformable mesh", "rigid LOD pooling disabled", "invalid rigid LOD reference/threshold", "morph target primitive", "skinned primitive joint palette",
+		"primitive material variants"][b]
+}
+
+fn _can(g: gpu.Gpu) -> bool = gpu.can(g, gpu.MULTI_DRAW)&&gpu.can_update_shared(g)
+
+fn answer(g: gpu.Gpu, p: Pool, m: PoolModel) -> PoolAnswer {
+	if !p.on { return PoolAnswer.Off }
+	if m.alone { return PoolAnswer.Alone }
+	if !_can(g) { return PoolAnswer.Card }
+	if m.vertices==0||m.indices==0 { return PoolAnswer.Empty }
+	if blocked(m, m.coarser>0||m.coarser<0&&p.coarser)!=0 { return PoolAnswer.Unsafe }
+	return pool_page.small_enough(m.vertices, VERTEX, m.indices) ? PoolAnswer.Fits : PoolAnswer.Large
+}
+
+// Where a model lies: both kinds in `page.buffer`.
+struct Placed {
+	page: PoolPage
+	vertex, first: long // number of the first vertex and of the first index
+	vertex_bytes, index_bytes: long // all that it holds, more than it needs if it got a piece of another one
+	gone: bool
+}
+
+fn _settle(p: PoolPage, done: long) {
+	p.room.holes = len(p.free)
+	p.room.waiting = len(p.late)
+	p.room = pool_page.settle(p.room, p.late, p.free, u64(done))
+	while len(p.free)>p.room.holes { pop(p.free) }
+	while len(p.late)>p.room.waiting { pop(p.late) }
+}
+
+fn _take(list: [pool_page.PoolHole], at: int) -> pool_page.PoolHole {
+	let h = list[at]
+	list[at] = list[len(list)-1]
+	pop(list)
+	return h
+}
+
+fn _page(g: gpu.Gpu, bytes: long) -> PoolPage? {
+	let size = pool_page.page_size(bytes)
+	let buffer = gpu.create_buffer(g, gpu.STORAGE, size, gpu.DYNAMIC, "Nemi global rigid geometry page")
+	if buffer==0 { return none }
+	return PoolPage { buffer, room: pool_page.PoolRoom { size, vertices: 0, triangles: size, taken_back: 0, holes: 0, waiting: 0 }, free: [], late: [], free_strips: [],
+		models: 0, strips: 0, strip_bytes: 0, reused: 0, reused_strips: 0 }
+}
+
+// A model that `answer` says fits; none: the card has no room or did not take it.
+fn place(g: gpu.Gpu, p: Pool, vertices, indices: [u32]) -> Placed? {
+	let vertex_bytes = long(len(vertices))*4
+	let index_bytes = long(len(indices))*4
+	let done = gpu.healthy(g) ? gpu.done_frame(g) : 0
+	if done!=0 {
+		for page in p.pages { _settle(page, done) }
+	}
+	var into: PoolPage? = none
+	var hole = -1
+	if p.reuse&&done!=0 { // whole pairs only, never a part of one
+		for page in p.pages {
+			hole = pool_page.hole(page.free, vertex_bytes, index_bytes, u64(done))
+			if hole>=0 {
+				into = page
+				break
+			}
+		}
+	}
+	if into==none {
+		for page in p.pages {
+			if pool_page.fits(page.room.vertices, page.room.triangles, vertex_bytes, index_bytes) {
+				into = page
+				break
+			}
+		}
+	}
+	let new = into==none
+	if new { into = _page(g, vertex_bytes+index_bytes) }
+	if let page = into {
+		let at = hole>=0 ? page.free[hole].vertex : page.room.vertices
+		let first = hole>=0 ? page.free[hole].triangle : page.room.triangles-index_bytes
+		if !gpu.update_shared_words(g, page.buffer, vertices, len(vertices), at)||!gpu.update_shared_words(g, page.buffer, indices, len(indices), first) {
+			if new { gpu.destroy_buffer(g, page.buffer) }
+			return none
+		}
+		var holds = vertex_bytes
+		var holds_indices = index_bytes
+		if hole>=0 {
+			let h = _take(page.free, hole)
+			holds = h.vertex_bytes
+			holds_indices = h.triangle_bytes
+			page.reused += 1
+		} else {
+			page.room.vertices += vertex_bytes
+			page.room.triangles = first
+		}
+		if new { push(p.pages, page) }
+		page.models += 1
+		return Placed { page, vertex: at/VERTEX, first: first/4, vertex_bytes: holds, index_bytes: holds_indices, gone: false }
+	}
+	return none
+}
+
+fn _left(g: gpu.Gpu, p: Pool, page: PoolPage) {
+	if page.models>0||page.strips>0 { return }
+	for i in 0..len(p.pages) {
+		if p.pages[i].buffer==page.buffer {
+			remove(p.pages, i)
+			break
+		}
+	}
+	gpu.destroy_buffer(g, page.buffer)
+}
+
+fn _last(page: PoolPage) -> bool = page.models+page.strips==0
+
+fn forget(g: gpu.Gpu, p: Pool, m: Placed) {
+	if m.gone { return }
+	m.gone = true
+	m.page.models -= 1
+	let frame = _last(m.page) ? 0 : gpu.frame(g)
+	if frame!=0 {
+		let h = pool_page.PoolHole { vertex: m.vertex*VERTEX, triangle: m.first*4, frame: u64(frame), vertex_bytes: m.vertex_bytes, triangle_bytes: m.index_bytes }
+		if p.reuse {
+			if len(m.page.free)<_MOST_HOLES { push(m.page.free, h) }
+		} else {
+			if len(m.page.late)>=_MOST_HOLES { remove(m.page.late, 0) }
+			push(m.page.late, h)
+		}
+	}
+	_left(g, p, m.page)
+}
+
+// More indices for a model that is there.
+struct Strip {
+	of: Placed
+	first, bytes: long
+	count: int
+	gone: bool
+}
+
+fn add(g: gpu.Gpu, p: Pool, m: Placed, indices: [u32]) -> Strip? {
+	if !p.on||m.gone||!gpu.healthy(g)||!_can(g)||len(indices)==0||!pool_page.small_enough(0, 1, long(len(indices)))||
+		!pool_page.corners_good(indices, m.vertex_bytes/VERTEX) { return none }
+	let bytes = long(len(indices))*4
+	let page = m.page
+	let hole = pool_page.hole(page.free_strips, 0, bytes, u64(p.reuse ? gpu.done_frame(g) : 0))
+	if hole<0&&!pool_page.fits(page.room.vertices, page.room.triangles, 0, bytes) { return none }
+	let at = hole>=0 ? page.free_strips[hole].triangle : page.room.triangles-bytes
+	var holds = bytes
+	if !gpu.update_shared_words(g, page.buffer, indices, len(indices), at) { return none }
+	if hole>=0 {
+		holds = _take(page.free_strips, hole).triangle_bytes
+		page.reused_strips += 1
+	} else { page.room.triangles = at }
+	page.strips += 1
+	page.strip_bytes += holds
+	return Strip { of: m, first: at/4, bytes: holds, count: len(indices), gone: false }
+}
+
+fn valid(s: Strip) -> bool = !s.gone&&!s.of.gone
+
+fn drop(g: gpu.Gpu, p: Pool, s: Strip) {
+	if s.gone { return }
+	s.gone = true
+	let page = s.of.page
+	page.strips -= 1
+	page.strip_bytes -= s.bytes
+	if p.reuse&&len(page.free_strips)<_MOST_HOLES&&gpu.healthy(g) {
+		let frame = gpu.frame(g)
+		if frame!=0 { push(page.free_strips, pool_page.PoolHole { vertex: 0, triangle: s.first*4, frame: u64(frame), vertex_bytes: 0, triangle_bytes: s.bytes }) }
+	}
+	_left(g, p, page)
+}
+
+struct PoolCounts {
+	pages, models, strips: int
+	bytes, used: long
+	free, free_now, free_strips, free_strips_now: int // pieces that were given back, and those that the card is done with
+	reused, reused_strips, strip_bytes: long
+}
+
+fn used(p: PoolPage) -> long = p.room.vertices+p.room.size-p.room.triangles
+
+fn counts(g: gpu.Gpu, p: Pool) -> PoolCounts {
+	let o = PoolCounts { pages: len(p.pages), models: 0, strips: 0, bytes: 0, used: 0, free: 0, free_now: 0, free_strips: 0, free_strips_now: 0, reused: 0, reused_strips: 0, strip_bytes: 0 }
+	let done = u64(gpu.done_frame(g))
+	let known = done!=0&&gpu.healthy(g)
+	for page in p.pages {
+		o.models += page.models
+		o.strips += page.strips
+		o.bytes += page.room.size
+		o.used += used(page)
+		o.free += len(page.free)
+		o.free_strips += len(page.free_strips)
+		o.reused += page.reused
+		o.reused_strips += page.reused_strips
+		o.strip_bytes += page.strip_bytes
+		if known {
+			o.free_now += pool_page.done_count(page.free, done)
+			if p.reuse { o.free_strips_now += pool_page.done_count(page.free_strips, done) }
+		}
+	}
+	return o
+}
+
+// The pages of some models, each page once: how many, their bytes and how many of these are used.
+fn pages_of(models: [Placed]) -> [long] {
+	let seen: {int: bool} = {}
+	let o: [long] = [0, 0, 0]
+	for m in models {
+		if m.gone||has(seen, m.page.buffer) { continue }
+		seen[m.page.buffer] = true
+		o[0] += 1
+		o[1] += m.page.room.size
+		o[2] += used(m.page)
+	}
+	return o
+}

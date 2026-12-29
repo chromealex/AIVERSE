@@ -97,6 +97,11 @@ struct Look {
 	graphed: bool // rays can meet the graph that its heights were made from
 }
 
+// The triangles of a part in groups for mesh shaders: a table of the card, or 0.
+value struct Groups {
+	table, first, count: int
+}
+
 struct Part {
 	first, count: u32 // indices
 	first_vertex, vertices: u32
@@ -108,6 +113,7 @@ struct Part {
 	first_shape: int // cell of the texture with shapes
 	has_page: bool // its vertices have a place in a page of baked light
 	in_shadow_batch: bool
+	groups: Groups
 }
 
 // Parts that look alike but for their colours, as one.
@@ -271,6 +277,8 @@ struct Draw {
 	change: u64 // counted by who changes what else is here; 0: nobody counts, so nothing of it is kept
 	owner, owner_change: u64 // of `looks`, if somebody counts their changes; else 0
 }
+
+fn no_groups() -> Groups = Groups { table: 0, first: 0, count: 0 }
 
 // A model as it is, once.
 fn new_draw(m: Model, world: mat4) -> Draw {

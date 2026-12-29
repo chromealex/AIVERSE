@@ -55,9 +55,6 @@ value struct Chart {
 	tallest: int // the largest number in it, or -1
 }
 
-// Clusters of a part in a buffer of the card.
-value struct Clusters { buffer, first, count: int }
-
 struct OldPose {
 	pose: [f32] // 984: place, motion, switches, joints
 	shapes: [f32] // 136
@@ -86,7 +83,6 @@ struct Others {
 	chart: fn(drawn_model.Model, drawn_model.Look) -> Chart
 	resident: fn(model_queue.Item) -> int // the pages of the sun were made from this very shape: 1, or from one close to it: 2
 	old_pose: fn(int) -> OldPose? // of an item
-	clusters: fn(model_queue.Item) -> Clusters
 	mesh_many: fn(model_queue.Item, [f32], [f32], int) -> bool // draws many by clusters: their uniforms, all their rows, how many
 	ray: fn(model_queue.Item) -> u64 // the graph of the surface that rays can meet now, or 0
 	ray_shows: fn(u64, f64) -> bool // at so many pixels for a metre
@@ -184,7 +180,7 @@ fn new_counts() -> BatchCounts {
 fn no_others() -> Others {
 	return Others { lights: _ => _nothing(), trace: () => _nothing(), behind: () => _nothing(), sun_pages: () => false, lamp_pages: _ => false, baked: _ => _nothing(),
 		paged: (_, _b) => none, chart: (_, _b) => Chart { width: 0, height: 0, tallest: -1 }, resident: _ => 0, old_pose: _ => none,
-		clusters: _ => Clusters { buffer: 0, first: 0, count: 0 }, mesh_many: (_, _b, _c, _d) => false, ray: _ => 0, ray_shows: (_, _b) => false,
+		mesh_many: (_, _b, _c, _d) => false, ray: _ => 0, ray_shows: (_, _b) => false,
 		ray_texts: _ => [], ray_pays: (_, _b) => false, receives: _ => false, sent: _ => _nothing(), repeats: _ => _nothing(), trouble: () => _nothing() }
 }
 
@@ -626,7 +622,7 @@ fn _keep_owner(d: Drawing, it: model_queue.Item, m: _Made) {
 	d.pass.owner = m.fine
 	d.pass.owner_grains = int(m.numbers.layer&255)
 	d.owner = fine_words(m.numbers, true)
-	_add(d.owner, vec4(l.uv_size.x, l.uv_size.y, l.uv_at.x, l.uv_at.y))
+	_add(d.owner, vec4(l.uv_size, l.uv_at))
 	let two: f32 = look_rows.two_numbers(it.model, l) ? 1.0 : 0.0
 	_add(d.owner, vec4(cos(l.uv_turn), sin(l.uv_turn), l.bumps, two))
 	d.owner_normal = look_rows.card(it.model, l, look_rows.Slot.Normal, 0)
@@ -938,9 +934,9 @@ fn _by_clusters(d: Drawing, which: [int], c: Call, first, base: long) -> bool {
 	look[15] = f32(int(look[15])&7)
 	for i in 0..look_rows.ROW { push(u, look[i]) }
 	let whole = it.n.first==it.part.first&&it.n.count==it.part.count
-	let k = whole ? d.others.clusters(it) : Clusters { buffer: 0, first: 0, count: 0 }
-	if count==1 { return draw.draw_mesh(d.g, long(it.n.count), first, base, _bytes(u), k.buffer, k.first, k.count) }
-	if k.buffer==0||k.count==0||count>d.pass.instances { return false }
+	let k = whole ? it.part.groups : drawn_model.no_groups()
+	if count==1 { return draw.draw_mesh(d.g, long(it.n.count), first, base, _bytes(u), k.table, k.first, k.count) }
+	if k.table==0||k.count==0||count>d.pass.instances { return false }
 	for i in which { if d.items[i].n.flags&drawn_model.STATIC==0||!item_rows.same_part(d.items[i], it) { return false } }
 	return d.others.mesh_many(it, u, rows, count)
 }

@@ -1,0 +1,241 @@
+// What the parts of a gRPC client share: results, what is heard of a call, and who carries calls to a server (grpc_h2.fdg, grpc_web.fdg).
+// Heads are names in small letters and values in turn; the value of a name that ends in "-bin" is raw bytes, in base64 on the wire.
+// GPU-TWIN: exempt — short texts. SIMD: exempt — the same.
+use digests
+use grpc_answer
+use grpc_text
+use http_in
+use net_web
+
+const OK = 0
+const CANCELLED = 1
+const UNKNOWN = 2
+const INVALID_ARGUMENT = 3
+const DEADLINE_EXCEEDED = 4
+const NOT_FOUND = 5
+const ALREADY_EXISTS = 6
+const PERMISSION_DENIED = 7
+const RESOURCE_EXHAUSTED = 8
+const FAILED_PRECONDITION = 9
+const ABORTED = 10
+const OUT_OF_RANGE = 11
+const UNIMPLEMENTED = 12
+const INTERNAL = 13
+const UNAVAILABLE = 14
+const DATA_LOSS = 15
+const UNAUTHENTICATED = 16
+
+struct Status {
+	code: int
+	why: str
+	heads: [str] // that came with the end
+}
+
+fn status(code: int, why: str) -> Status = Status { code, why, heads: [] }
+
+// The answer came, but its bytes are damaged.
+fn unread(s: Status) -> Status = Status { code: INTERNAL, why: "failed to parse response message", heads: s.heads }
+
+fn code_name(code: int) -> str {
+	return match code {
+		0 => "OK"
+		1 => "CANCELLED"
+		3 => "INVALID_ARGUMENT"
+		4 => "DEADLINE_EXCEEDED"
+		5 => "NOT_FOUND"
+		6 => "ALREADY_EXISTS"
+		7 => "PERMISSION_DENIED"
+		8 => "RESOURCE_EXHAUSTED"
+		9 => "FAILED_PRECONDITION"
+		10 => "ABORTED"
+		11 => "OUT_OF_RANGE"
+		12 => "UNIMPLEMENTED"
+		13 => "INTERNAL"
+		14 => "UNAVAILABLE"
+		15 => "DATA_LOSS"
+		16 => "UNAUTHENTICATED"
+		_ => "UNKNOWN"
+	}
+}
+
+fn text(s: Status) -> str = s.why=="" ? code_name(s.code) : $"{code_name(s.code)}: {s.why}"
+
+fn value(heads: [str], name: str) -> str? {
+	for i in 0..len(heads)/2 { if heads[i*2]==name { return heads[i*2+1] } }
+	return none
+}
+
+// ---------------------------------------------------------------- servers
+
+struct Target {
+	host, path: str
+	port: int
+	safe: bool // TLS
+}
+
+// "https://host[:port][/path]" or with "http://"
+fn target(url: str) -> Target? {
+	let port = [0]
+	let safe = [false]
+	let parts = grpc_text.target(url, port, safe)
+	return len(parts)==2 ? Target { host: parts[0], path: parts[1], port: port[0], safe: safe[0] } : none
+}
+
+fn authority(t: Target) -> str {
+	let host = contains(t.host, ":") ? $"[{t.host}]" : t.host
+	return t.port==(t.safe ? 443 : 80) ? host : $"{host}:{t.port}"
+}
+
+// ---------------------------------------------------------------- calls on their way
+
+struct Question {
+	path: str // "/package.Service/Method", with that of the server before it
+	heads: [str] // of the caller, as on the wire
+	single: bool // one message, and nothing after it
+}
+
+enum News { Heads([str]), Message([u8]), End(Status) } // End is the last
+
+struct Talk {
+	say: fn([u8]) // a message
+	finish: fn() // nothing follows
+	drop: fn() // nobody listens any more
+}
+
+struct Carrier {
+	open: fn(Question, fn(News)) -> Talk
+	step: fn(long) // time in ms; calls hear only from here
+	why: fn() -> str // the last thing that went wrong
+}
+
+// ---------------------------------------------------------------- heads
+
+fn _is_raw(name: str) -> bool = len(name)>4&&ends_with(name, "-bin")
+
+fn bytes(s: str) -> [u8] {
+	let out: [u8] = []
+	for c in s { push(out, c) }
+	return out
+}
+
+fn wire_value(name, value: str) -> str = _is_raw(name) ? str(digests.base64(bytes(value), false, true)) : value
+
+// In place
+fn open_raw(heads: [str]) -> [str] {
+	let ok = [0]
+	for i in 0..len(heads)/2 {
+		if !_is_raw(heads[i*2]) { continue }
+		let raw = digests.from_base64(bytes(heads[i*2+1]), false, true, ok)
+		if ok[0]!=0 { heads[i*2+1] = str(raw) }
+	}
+	return heads
+}
+
+// "name: value" in lines, as gRPC-Web and the bridge have them in a message
+fn block(heads: [str]) -> [u8] {
+	let out: [u8] = []
+	for i in 0..len(heads)/2 {
+		for c in heads[i*2] { push(out, c) }
+		push(out, ':')
+		push(out, ' ')
+		for c in heads[i*2+1] { push(out, c) }
+		push(out, 13)
+		push(out, 10)
+	}
+	return out
+}
+
+fn from_block(d: [u8]) -> [str] {
+	var lines = http_in.no_lines(16)
+	let n = grpc_text.lines(d, 0, len(d), lines, 0)
+	if n>len(lines) {
+		lines = http_in.no_lines(n)
+		grpc_text.lines(d, 0, len(d), lines, 0)
+	}
+	let out: [str] = []
+	for l in lines[..n] {
+		push(out, str(d[l.name..l.name+l.name_size]))
+		push(out, str(d[l.value..l.value+l.value_size]))
+	}
+	return out
+}
+
+// ---------------------------------------------------------------- answers
+
+fn plain(s: str) -> str {
+	let d = bytes(s)
+	return str(d[..grpc_text.unescape(d)])
+}
+
+fn escaped(s: str) -> str {
+	let d: [u8] = array(len(s)*3, 0)
+	return str(d[..grpc_text.escape(s, d)])
+}
+
+struct Heard {
+	on: bool // the call goes on with `heads`, or it ends with `status`
+	heads: [str]
+	status: Status
+}
+
+fn no_answer() -> [grpc_answer.Answer] = [grpc_answer.Answer { kind: ENDS, code: 0 }]
+
+// From what a function of grpc_answer.fdg gave. `opened`: the raw values are bytes already.
+fn heard(out: [grpc_answer.Answer], list: [str], opened: bool) -> Heard {
+	if out[0].kind==GOES_ON { return Heard { on: true, heads: open_raw(list), status: status(OK, "") } }
+	let why = out[0].kind==SAID ? plain(list[0]) : list[0]
+	let rest = list[1..]
+	return Heard { on: false, heads: [], status: Status { code: out[0].code, why, heads: opened ? rest : open_raw(rest) } }
+}
+
+fn heard_end(heads: [str], missing: str, opened: bool) -> Status {
+	let out = no_answer()
+	let list = grpc_answer.end(heads, missing, out)
+	return heard(out, list, opened).status
+}
+
+// ---------------------------------------------------------------- messages in a stream
+
+const BLOCK = 0x80 // heads, not a message
+const _START = 5
+
+fn packed(message: [u8], kind: int) -> [u8] {
+	let n = len(message)
+	let out: [u8] = array(n+_START, 0)
+	out[0] = kind
+	out[1] = (n>>24)&255
+	out[2] = (n>>16)&255
+	out[3] = (n>>8)&255
+	out[4] = n&255
+	for i in 0..n { out[i+_START] = message[i] }
+	return out
+}
+
+struct Unpack {
+	bytes: [u8]
+}
+
+fn unpack() -> Unpack = Unpack { bytes: [] }
+
+fn feed(u: Unpack, more: [u8]) { if len(u.bytes)==0 { u.bytes = more } else { for b in more { push(u.bytes, b) } } }
+
+fn wrong_piece(kind: grpc_text.PieceKind) -> Status {
+	return status(INTERNAL, kind==Packed ? "compressed messages are not supported (we advertise identity only)" : $"message larger than {grpc_text.MOST_MESSAGE} bytes")
+}
+
+// Gives the whole messages to `take` until that says false; what is left stays.
+fn each(u: Unpack, take: fn(grpc_text.PieceKind, [u8]) -> bool) {
+	let found = array(32, grpc_text.Piece { start: 0, size: 0, kind: Message })
+	var at = 0
+	var n = len(found)
+	var go = true
+	while go&&n==len(found) {
+		n = grpc_text.pieces(u.bytes, at, found)
+		for p in found[..n] {
+			go = take(p.kind, u.bytes[p.start..p.start+p.size])
+			at = p.start+p.size
+			if !go { break }
+		}
+	}
+	if at>0 { u.bytes = u.bytes[at..] }
+}

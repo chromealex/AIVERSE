@@ -25,6 +25,8 @@ value struct AoRoomState { status, broken: int }
 
 fn _none() -> AoRoom = AoRoom { raw: build.no_buffer(), keys: build.no_buffer(), more: build.no_buffer(), bytes: 0, fence: 0, triangles: 0, sorts: false, ready: false }
 
+fn no_rooms() -> [AoRoom] = array(3, _none())
+
 fn drop_buffer(g: gpu.Gpu, b: build.AoBuffer) {
 	if b.handle!=0 { gpu.destroy_buffer(g, int(b.handle)) }
 }
@@ -203,6 +205,8 @@ fn drop_rooms(g: gpu.Gpu, rooms: [AoRoom], s: [AoRoomState]) {
 const _BYTES: long = 512 // of the answers of a call
 
 fn _no_probes() -> AoProbes = AoProbes { out: build.no_buffer(), fence: 0, ticket: 0, count: 0, kernel: 0 }
+
+fn no_probes() -> [AoProbes] = array(3, _no_probes())
 
 fn probe_bytes(p: [AoProbes]) -> long {
 	var n: long = 0

@@ -16,6 +16,7 @@ use real
 use snow
 use weather
 use winds
+use world_saves as saves
 
 const MOST_CELLS = 1048576
 const MOST_SNOW_CELLS = 262144
@@ -567,7 +568,7 @@ fn contacts[T: real.Real](n: parts.Nature[T], step: long) {
 	for r in 0..many { ecs_world.changes(n.contact, r) }
 	let rows = array(many, 0)
 	let places = array(3*many, n.zero)
-	let asked = n.begun ? touch.asked(n.contact.owner, parts.column(n.probe), rows, places, n.zero) : 0
+	let asked = n.begun ? touch.asked(n.contact.owner, saves.column(n.probe), rows, places, n.zero) : 0
 	let some = places[0..3*asked]
 	touch.feel(n.contact.data, skies.grid(n), rows[0..asked], some, skies.winds_at(n, skies.fields(n), some), skies.pulls_at(n, skies.pulls(n), some), n.tick, step, n.zero)
 }
@@ -575,14 +576,14 @@ fn contacts[T: real.Real](n: parts.Nature[T], step: long) {
 fn strains[T: real.Real](n: parts.Nature[T]) {
 	for r in 0..len(n.strain.data) { ecs_world.changes(n.strain, r) }
 	let causes = touch.Causes {
-		fibre: parts.column(n.fibre), force: parts.column(n.force), body: parts.column(n.body), contact: parts.column(n.contact), probe: parts.column(n.probe)
+		fibre: saves.column(n.fibre), force: saves.column(n.force), body: saves.column(n.body), contact: saves.column(n.contact), probe: saves.column(n.probe)
 	}
 	touch.strain(n.strain.owner, n.strain.data, causes, n.tick, n.zero)
 }
 
 fn news[T: real.Real](n: parts.Nature[T]) {
 	for r in 0..len(n.news.data) { ecs_world.changes(n.news, r) }
-	touch.report(n.news.owner, n.news.data, parts.column(n.strain), n.tick)
+	touch.report(n.news.owner, n.news.data, saves.column(n.strain), n.tick)
 }
 
 // ---- what broke ----
