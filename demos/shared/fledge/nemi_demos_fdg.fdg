@@ -1,11 +1,13 @@
 // What the small web demos have in Fledge. Every @export is a C function; the C++ of a demo calls it.
 // A picture comes as rows of solids.ROWS times four numbers, which demos/shared/ShapeView.h draws.
+use bench
 use chronos
 use composer
 use fold
 use forensics
 use glyph
 use hills
+use house
 use melting
 use meshes
 use nexus
@@ -162,6 +164,35 @@ fn _mesh(shape: int, size: vec3, detail: f32) -> meshes.Mesh { return shape==0 ?
 	workshop.picture(s, things, bars, ripples, z, half)
 	return s.rows
 }
+
+// The bench of the melting demo, see bench.fdg for the rows. `what`: 0 the stand, 1 the slope with lava, 2 the cells of the tower
+@export(nemi_demos_bench_shape) fn bench_shape(what: int) -> [int] { return what==0 ? bench.stand() : what==1 ? bench.lava() : bench.tower() }
+@export(nemi_demos_bench_cell) fn bench_cell(x, y, z: f32, wide, deep: int) -> vec3 { return bench.cell(vec3(x, y, z), wide, deep) }
+@export(nemi_demos_bench_hit) fn bench_hit(matter: [u8], wide, high, deep: int, x, y, z, dx, dy, dz: f32) -> vec4 {
+	return bench.hit(matter, wide, high, deep, vec3(x, y, z), vec3(dx, dy, dz))
+}
+@export(nemi_demos_bench_tally) fn bench_tally(matter: [u8], energies, warmth, middles: [int], stone: int) -> bench.DemosMelt {
+	return bench.tally(matter, energies, warmth, middles, stone)
+}
+
+// The house of the sound demo, see house.fdg for the rows. `who`: seven numbers of the listener.
+@export(nemi_demos_house_bank) fn house_bank() -> str { return house.bank() }
+@export(nemi_demos_house_materials) fn house_materials() -> str { return house.materials() }
+@export(nemi_demos_house_doors) fn house_doors() -> [f32] { return house.doors() }
+@export(nemi_demos_house_walls) fn house_walls(doors: [f32]) -> [f32] { return house.walls(doors) }
+@export(nemi_demos_house_places) fn house_places() -> [f32] { return house.places() }
+@export(nemi_demos_house_blocks) fn house_blocks(walls, doors: [f32], material: int, corner_x, corner_z, wide, deep: f32) -> [f32] {
+	return house.blocks(walls, doors, material, corner_x, corner_z, wide, deep)
+}
+@export(nemi_demos_house_door_at) fn house_door_at(doors: [f32], x, y, z, dx, dy, dz: f32) -> int {
+	return house.door_at(doors, vec3(x, y, z), vec3(dx, dy, dz))
+}
+@export(nemi_demos_house_walk) fn house_walk(who: [f32], x, z: f32) { house.walk_to(who, x, z) }
+@export(nemi_demos_house_step) fn house_step(who: [f32], seconds: f32, walls, doors, places, way: [f32]) {
+	house.step(who, seconds, walls, doors, places, way)
+}
+@export(nemi_demos_house_swing) fn house_swing(doors, beats: [f32], seconds: f32) { house.swing(doors, beats, seconds) }
+@export(nemi_demos_house_rings) fn house_rings(clock: [f64], seconds: f64) -> house.DemosRings { return house.rings(clock, seconds) }
 
 @export(nemi_demos_rooms) fn rooms_picture(time: f32, material: int, walls, doors: [f32], who: rooms.DemosListener, sources, ways: [f32], points: [int]) -> [vec4] {
 	let s = solids.none_yet()
