@@ -1334,7 +1334,7 @@ fn _icon_studio(texts: [u8], spots: [int], usual: str, sizes: [int], px: [u8], f
 	imports.check(importer, key, data.tree(texts, texts, _spots(spots), 0))?
 }
 
-// ---- file_types.fdg, markup_words.fdg
+// ---- file_types.fdg, engine/fledge/markup_words.fdg
 
 @export(nemi_editor_fdg_type_command) fn type_command(program: str) -> str = file_types.command(program)
 

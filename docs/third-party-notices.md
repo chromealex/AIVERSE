@@ -36,7 +36,7 @@ which libraries they link. It does not imply that every listed component ships.
 | miniaudio | MIT-0 / Unlicense; current header and separate license (their copyright years differ) |
 | stb, stb_image_write, stb_vorbis | MIT / Unlicense |
 | RmlUi | MIT (6.3: the root license covers every source file), robin_hood, itlib, debugger font OFL-1.1 notice |
-| ufbx | MIT / Unlicense |
+| ufbx (its rules for FBX files, ported to Fledge) | MIT / Unlicense |
 | xatlas (its unwrap, ported to Fledge) | MIT; Thekla/NVIDIA attributions, OpenNL BSD-style notice |
 | stb_truetype (its fonts, ported to Fledge) | MIT or public domain; Sean Barrett and others |
 | Zstandard | BSD option selected; Tino Reichardt, Yann Collet and libdivsufsort MIT attribution |

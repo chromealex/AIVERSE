@@ -1,0 +1,323 @@
+// nemi_i18n: string tables of the engine and of games.
+//
+//   nemi_i18n check   [--project templates/skirmish] [--engine engine/assets]
+//       Validates engine tables against English and the game's tables against its data
+//       (names in rules/maps/game.json). Exit code 1 if there are errors.
+//   nemi_i18n extract --project templates/skirmish --lang ru [--write]
+//       Prints lang/ru.json with every translatable key: existing translations are kept,
+//       missing ones get the source text and a // TODO comment. --write saves it.
+//   nemi_i18n languages --project DIR --add site|de,ja,...
+//       Adds languages to game.json ("site" = the 9 site languages) and writes their tables.
+//   nemi_i18n status  --project DIR                 translated / TODO / missing per language
+//   nemi_i18n pending --project DIR --lang de [--limit N]
+//       JSON batch of strings that still need a translation (for an agent or translator).
+//   nemi_i18n apply   --project DIR --lang de --in answers.json
+//       Checks the answers ({key: text | {plural forms}}) and writes them into lang/de.json.
+//   nemi_i18n fonts   --project DIR [--lang de]     characters no UI font can draw (CJK, Arabic...)
+//   nemi_i18n fit     --project DIR [--lang de] [--ratio 1.5]   translations much wider than the source
+//   --engine-tables: pending/apply/status/fonts/fit on engine/assets/lang instead of the game.
+use game_data as data
+use locale_text
+use markup_words
+use places
+use project_texts as texts
+use string_table
+
+const USAGE = "usage: nemi_i18n check [--project DIR] [--engine DIR]\n"+
+	"       nemi_i18n extract --project DIR --lang TAG [--write]\n"+
+	"       nemi_i18n languages --project DIR --add site|TAG,TAG...\n"+
+	"       nemi_i18n status  --project DIR [--engine-tables]\n"+
+	"       nemi_i18n pending --project DIR --lang TAG [--limit N] [--engine-tables]\n"+
+	"       nemi_i18n apply   --project DIR --lang TAG --in FILE.json [--engine-tables]\n"+
+	"       nemi_i18n fonts   --project DIR [--lang TAG] [--engine-tables]\n"+
+	"       nemi_i18n fit     --project DIR [--lang TAG] [--ratio 1.5] [--engine-tables]\n"
+
+struct Asked {
+	command, project, engine, language, add, answers: str
+	limit: int
+	ratio: f32
+	save, of_engine: bool
+}
+
+struct Said {
+	code: int
+	out, notes: [str] // pieces of standard output and of the error output
+	write: [str] // path and text of each file
+}
+
+// The number at the start of a text, 0 without one.
+fn _number(s: str) -> f64 {
+	var i = 0
+	var points = 0
+	if i<len(s)&&(s[i]=='-'||s[i]=='+') { i++ }
+	let from = i
+	while i<len(s)&&(s[i]>='0'&&s[i]<='9'||s[i]=='.'&&points==0) {
+		if s[i]=='.' { points++ }
+		i++
+	}
+	if i-from<=points { return 0.0 }
+	let size = f64("0"+s[from..i]+(s[i-1]=='.' ? "0" : ""))
+	return s[0]=='-' ? -size : size
+}
+
+fn _asked(args: [str], engine: str) -> Asked? {
+	if len(args)==0 { return none }
+	let a = Asked {
+		command: args[0], project: "", engine, language: "", add: "", answers: "", limit: 0, ratio: 1.5, save: false, of_engine: false,
+	}
+	var i = 1
+	while i<len(args) {
+		let name = args[i]
+		i++
+		if name=="--write" {
+			a.save = true
+			continue
+		}
+		if name=="--engine-tables" {
+			a.of_engine = true
+			continue
+		}
+		if i>=len(args) { return none }
+		let value = args[i]
+		i++
+		match name {
+			"--project" => a.project = value
+			"--engine" => a.engine = value
+			"--lang" => a.language = value
+			"--add" => a.add = value
+			"--in" => a.answers = value
+			"--limit" => a.limit = int(min(max(_number(value), 0.0), 1.0e9))
+			"--ratio" => a.ratio = f32(_number(value))
+			_ => return none
+		}
+	}
+	return a
+}
+
+fn _say(to: Said, line: str) { push(to.out, line+"\n") }
+
+// Tells them and gives how many are wrong.
+fn _report(to: Said, issues: [string_table.Issue], file: str) -> int {
+	var wrong = 0
+	for x in issues {
+		if x.wrong { wrong++ }
+		_say(to, file+": "+(x.wrong ? "error" : "warning")+": "+x.key+": "+x.message)
+	}
+	return wrong
+}
+
+fn _notes_in(issues: [string_table.Issue]) -> int = len(filter(issues, x => !x.wrong))
+
+struct _Count { wrong, notes: int }
+
+fn _table(f: texts.Files, path: str) -> string_table.Table! {
+	let t = string_table.new_table()
+	string_table.merge(t, texts.document(f, path)?)?
+	return t
+}
+
+// Tables of the engine: every language against English.
+fn _check_engine(to: Said, n: _Count, f: texts.Files, assets: str) -> ! {
+	let dir = assets+"/lang"
+	if !texts.is_there(f, dir+"/") { return }
+	let en = _table(f, dir+"/en.json")?
+	n.wrong += _report(to, string_table.check(en, "en", en, "en"), dir+"/en.json")
+	for name in texts.listed(f, dir, ".json") {
+		if name=="en.json" { continue }
+		let path = dir+"/"+name
+		let t = _table(f, path)?
+		if !has(t.meta, "@language") { _say(to, path+@": warning: no ""@language"" (name of the language in itself)") }
+		let issues = string_table.check(en, "en", t, name[0..len(name)-5])
+		n.notes += _notes_in(issues)
+		n.wrong += _report(to, issues, path)
+	}
+}
+
+// Documents of the interface: every {{ 'key' | tr(lang) }} has to be in the table, and text written into the document itself cannot be
+// translated.
+fn _check_markup(to: Said, n: _Count, f: texts.Files, dir: str, table: string_table.Table, table_name: str) {
+	for name in texts.listed(f, dir, ".rml") {
+		let path = dir+"/"+name
+		let text = texts.read(f, path)??""
+		for key in locale_text.markup_keys(text) {
+			if has(table.entries, key) { continue }
+			_say(to, path+": error: key '"+key+"' is not in "+table_name)
+			n.wrong++
+		}
+		for word in markup_words.shown(data.bytes_of(text)) {
+			_say(to, path+": warning: hard-coded text '"+word+"' (use {{ 'key' | tr(lang) }})")
+			n.notes++
+		}
+	}
+}
+
+fn _check_game(to: Said, n: _Count, p: texts.Project) -> ! {
+	let source = p.languages.source
+	for tag in p.languages.available {
+		if tag!="en"&&!texts.is_there(p.files, p.assets+"/lang/"+tag+".json") {
+			_say(to, p.dir+"/game.json: warning: engine has no '"+tag+"' table, menus will fall back to English")
+			n.notes++
+		}
+		if tag==source { continue }
+		let path = p.dir+"/lang/"+tag+".json"
+		if !texts.is_there(p.files, path) {
+			_say(to, path+": warning: missing (run: nemi_i18n extract --project "+p.dir+" --lang "+tag+" --write)")
+			n.notes++
+			continue
+		}
+		// A table of a game may also hold other words for texts of the engine.
+		let all = string_table.check(p.base, source, _table(p.files, path)?, tag)
+		let issues = filter(all, x => !contains(x.message, "stale key")||!has(p.engine.entries, x.key))
+		n.notes += _notes_in(issues)
+		n.wrong += _report(to, issues, path)
+	}
+}
+
+fn _check(to: Said, a: Asked, f: texts.Files) -> ! {
+	let n = _Count { wrong: 0, notes: 0 }
+	_check_engine(to, n, f, a.engine)?
+	let engine = texts.load(f, "", a.engine, true)?
+	_check_markup(to, n, f, a.engine+"/ui", engine.engine, "engine/assets/lang/en.json")
+	if a.project!="" {
+		let p = texts.load(f, a.project, a.engine, true)?
+		// Documents of a game may use keys of the engine and its own.
+		let own = p.dir+"/lang/"+p.languages.source+".json"
+		if texts.is_there(f, own) { string_table.merge(engine.engine, texts.document(f, own)?)? }
+		_check_markup(to, n, f, p.dir+"/ui", engine.engine, "engine en + "+own)
+		_check_game(to, n, p)?
+	}
+	_say(to, $"{n.wrong} error(s), {n.notes} warning(s)")
+	to.code = n.wrong>0 ? 1 : 0
+}
+
+fn _extract(to: Said, a: Asked, p: texts.Project) -> ! {
+	let table = texts.extract(p, a.language)?
+	if !a.save {
+		push(to.out, table.text)
+		push(to.notes, $"{table.missing} to translate\n")
+		return
+	}
+	let path = p.dir+"/lang/"+locale_text.tag_of(a.language)+".json"
+	push(to.write, path)
+	push(to.write, table.text)
+	push(to.notes, path+$": {table.missing} to translate\n")
+}
+
+fn _languages(to: Said, a: Asked, p: texts.Project) -> ! {
+	let added = texts.add(p, filter(split(a.add, ","), x => x!=""))?
+	for i in 0..len(added.paths) {
+		push(to.write, added.paths[i])
+		push(to.write, added.texts[i])
+	}
+	let list = join(p.languages.available, ", ")
+	_say(to, "languages: "+list+$" ({len(added.languages)} new); tables written to lang/, translate with: nemi_i18n pending")
+}
+
+fn _status(to: Said, a: Asked, p: texts.Project) -> ! {
+	for tag in texts.targets(p, a.of_engine, "") {
+		let t = texts.open(p, tag, a.of_engine)?
+		let n = string_table.status(t.base, t.target, t.todo)
+		let line = places.left(tag, 6)+" "+places.right(str(n[1]), 4)+$"/{n[0]} translated, {n[2]} TODO, {n[3]} missing"
+		_say(to, line+(t.text=="" ? "  (no table yet)" : ""))
+	}
+}
+
+fn _fonts(to: Said, a: Asked, p: texts.Project) -> ! {
+	for tag in texts.targets(p, a.of_engine, a.language) {
+		let x = texts.lacking(p, texts.open(p, tag, a.of_engine)?)
+		let count = len(x.characters)
+		if count==0 {
+			_say(to, tag+": ok")
+			continue
+		}
+		to.code = 1
+		let fonts = join(x.fonts, ", ")
+		let shown = texts.shown(x.characters, 24)+(count>24 ? "..." : "")
+		_say(to, tag+$": error: {count} characters have no glyph in any UI font ("+fonts+"): "+shown)
+		_say(to, "  used by: "+join(x.keys, ", "))
+		let family = x.advice=="" ? "a Noto Sans family" : x.advice
+		_say(to, "  fix: put a font that covers them ("+family+") into the game, e.g. fonts/"+tag+".ttf, and add")
+		_say(to, @"       ""@font"": ""fonts/"+tag+@".ttf"" to lang/"+tag+".json")
+	}
+}
+
+fn _fit(to: Said, a: Asked, p: texts.Project) -> ! {
+	var total = 0
+	for tag in texts.targets(p, a.of_engine, a.language) {
+		for x in texts.wide(p, texts.open(p, tag, a.of_engine)?, a.ratio, 50) {
+			let more = places.fixed(f64((x.ratio-1.0)*100.0), 0)
+			let sizes = places.fixed(f64(x.width), 0)+" px vs "+places.fixed(f64(x.source_width), 0)+" px at 16 px"
+			_say(to, tag+": warning: "+x.key+" is "+more+"% wider than the source ("+sizes+"): \""+x.text+"\"")
+			total++
+		}
+	}
+	_say(to, $"{total} string(s) much wider than the source; check them on a phone screen (i18n_fit_check)")
+}
+
+fn _pending(to: Said, a: Asked, p: texts.Project) -> ! {
+	let t = texts.open(p, a.language, a.of_engine)?
+	_say(to, data.indented(string_table.pending(t.base, t.base_tag, t.target, t.tag, t.todo, a.limit), 2))
+}
+
+fn _apply(to: Said, a: Asked, p: texts.Project) -> ! {
+	let t = texts.open(p, a.language, a.of_engine)?
+	let done = string_table.apply(t.text, t.base, t.base_tag, t.tag, texts.document(p.files, a.answers)?)
+	if len(done.keys)>0 {
+		push(to.write, t.file)
+		push(to.write, done.text)
+	}
+	let refused = _report(to, done.issues, t.file)
+	_say(to, $"{len(done.keys)} applied, {refused} refused")
+	to.code = refused>0 ? 1 : 0
+}
+
+fn _is_complete(a: Asked) -> bool {
+	return match a.command {
+		"check" => true
+		"extract" => a.project!=""&&a.language!=""
+		"languages" => (a.of_engine||a.project!="")&&a.add!=""
+		"status"|"fonts"|"fit" => a.of_engine||a.project!=""
+		"pending" => (a.of_engine||a.project!="")&&a.language!=""
+		"apply" => (a.of_engine||a.project!="")&&a.language!=""&&a.answers!=""
+		_ => false
+	}
+}
+
+fn _do(to: Said, a: Asked, f: texts.Files) -> ! {
+	if a.command=="check" {
+		_check(to, a, f)?
+		return
+	}
+	let p = texts.load(f, a.project, a.engine, false)?
+	match a.command {
+		"extract" => _extract(to, a, p)?
+		"languages" => _languages(to, a, p)?
+		"status" => _status(to, a, p)?
+		"fonts" => _fonts(to, a, p)?
+		"fit" => _fit(to, a, p)?
+		"pending" => _pending(to, a, p)?
+		_ => _apply(to, a, p)?
+	}
+}
+
+fn _folder(path: str) -> str = len(path)>1&&ends_with(path, "/") ? path[0..len(path)-1] : path
+
+// `args` without the name of the program. What is said does not count while `files` wants more.
+fn run(args: [str], engine: str, files: texts.Files) -> Said {
+	let out = Said { code: 0, out: [], notes: [], write: [] }
+	if let a = _asked(args, engine) {
+		if _is_complete(a) {
+			a.project = _folder(a.project)
+			a.engine = _folder(a.engine)
+			match _do(out, a, files) {
+				ok => {}
+				err(e) => {
+					out.code = 1
+					push(out.notes, "nemi_i18n: "+e+"\n")
+				}
+			}
+			return out
+		}
+	}
+	return Said { code: 2, out: [], notes: [USAGE], write: [] }
+}

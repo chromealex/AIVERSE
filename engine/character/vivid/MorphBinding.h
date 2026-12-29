@@ -38,7 +38,11 @@ public:
 
 private:
     std::size_t nodeCount_ = 0;
-    std::vector<MorphRoute> routes_;
+    struct Compiled { // the layout of face_routes.fdg
+        std::int32_t channel=0,node=0,target=0;
+        float gain=0;
+    };
+    std::vector<Compiled> routes_;
 };
 
 // Routes every morph target of the Model whose name is one of the 52 ARKit

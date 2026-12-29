@@ -1,0 +1,214 @@
+// Things that can break (engine/destruction/Asset.h): their files, the way back to a file, and the settings of all destruction.
+use encoding
+use game_data as data
+use game_rows as doc
+use json_tree as tree
+use rule_rows as rows
+
+const _MOST_CHUNKS = 4096
+const _MOST_BONDS = 16384
+const _LEVELS = 8
+const _HEALTH: long = 1000000000
+const _BOND: long = 1000000000
+const _MASS: long = 524288
+const _SPIN = 2048
+const _BODIES = 16384
+
+fn _text(s: rows.Sheet, o: doc.At, key: str) -> str = rows.text(s, rows.below(s, o, key))
+
+fn _whole(s: rows.Sheet, o: doc.At, key: str, other: long) -> long = rows.loose(s, rows.below(s, o, key), other)
+
+fn _on(s: rows.Sheet, o: doc.At, key: str) -> bool = doc.flag(s.r.doc, rows.below(s, o, key), false)
+
+// A number of the simulation. A build with floating point numbers also takes exponents here.
+fn _real(s: rows.Sheet, v: doc.At) -> f64 {
+	if s.exact { return rows.put_size(s, v, "") }
+	let x = doc.number(s.r.doc, v)
+	rows.put_float(s, x)
+	return x
+}
+
+fn _box(s: rows.Sheet, v: doc.At, at: str) {
+	let all = doc.kind_of(s.r.doc, v)==data.LIST&&doc.size_of(s.r.doc, v)==6 ? doc.list_of(s.r.doc, v) : []
+	var numbers = len(all)==6
+	for one in all { if doc.kind_of(s.r.doc, one)!=data.NUMBER { numbers = false } }
+	if !numbers {
+		rows.say(s, at+"box needs 6 numbers")
+		return
+	}
+	let size = array(6, 0.0)
+	for i in 0..6 { size[i] = _real(s, all[i]) }
+	for i in 0..3 { if size[i+3]<size[i] { rows.say(s, at+"box min exceeds max") } }
+}
+
+fn _chunks(s: rows.Sheet, all: [doc.At]) {
+	let levels = array(len(all), 0)
+	let ids: {str: bool} = {}
+	for i in 0..len(all) {
+		let c = all[i]
+		let at = $"chunk {i}: "
+		if doc.kind_of(s.r.doc, c)!=data.OBJECT { rows.say(s, at+"not an object") }
+		let id = _text(s, c, "id")
+		rows.put_text(s, id)
+		rows.put_text(s, _text(s, c, "node"))
+		let parent = _whole(s, c, "parent", -1)
+		let health = _whole(s, c, "health", 100)
+		let armour = _whole(s, c, "armor", 0)
+		let mass = _whole(s, c, "mass", 1)
+		if mass<1||mass>_MASS { rows.say(s, at+"mass 1..524288") }
+		if id=="" { rows.say(s, at+"id is empty") }
+		if parent<-1||parent>=long(i) { rows.say(s, at+"parent must be an earlier chunk") } else {
+			levels[i] = parent<0 ? 0 : levels[int(parent)]+1
+			if levels[i]>=_LEVELS { rows.say(s, at+"too many levels") }
+		}
+		if health<=0||health>_HEALTH||armour<0||armour>_HEALTH { rows.say(s, at+"health 1..1e9, armor 0..1e9") }
+		rows.put_all(s, [parent, _on(s, c, "anchored") ? 1 : 0, health, armour, mass])
+		_box(s, rows.below(s, c, "box"), at)
+		if has(ids, id) { rows.say(s, at+"duplicate id") }
+		ids[id] = true
+	}
+}
+
+fn _bonds(s: rows.Sheet, all: [doc.At], many: long) {
+	for i in 0..len(all) {
+		let a = _whole(s, all[i], "a", -1)
+		let b = _whole(s, all[i], "b", -1)
+		let strength = _whole(s, all[i], "strength", 0)
+		if a<0||b<0||a>=many||b>=many||a==b { rows.say(s, $"bond {i}: a and b must be two chunk indices") }
+		if strength<=0||strength>_BOND { rows.say(s, $"bond {i}: strength 1..1e9") }
+		rows.put_all(s, [a, b, strength])
+	}
+}
+
+fn _between(s: rows.Sheet, o: doc.At, key: str, other, low, high: long, limits: str) {
+	let n = _whole(s, o, key, other)
+	if n<low||n>high { rows.say(s, "runtimeFracture."+key+" "+limits) }
+	rows.put(s, n)
+}
+
+fn read(s: rows.Sheet, o: doc.At) {
+	if doc.kind_of(s.r.doc, o)!=data.OBJECT||_text(s, o, "format")!="aiverse.destruction" { rows.say(s, "format is not aiverse.destruction") }
+	if _whole(s, o, "version", 0)!=1 { rows.say(s, "unsupported destruction asset version") }
+	let id = _text(s, o, "id")
+	if id=="" { rows.say(s, "asset id is empty") }
+	rows.put_text(s, id)
+	rows.put_text(s, _text(s, o, "model"))
+	rows.put_text(s, _text(s, o, "interiorMaterial"))
+	let material = _whole(s, o, "material", 0)
+	if material<0||material>0xffffffff { rows.say(s, "material out of range") }
+	rows.put(s, material)
+	let chunks = rows.items(s, rows.below(s, o, "chunks"), _MOST_CHUNKS, "chunks: 1..4096 required")
+	if len(chunks)==0 { rows.say(s, "chunks: 1..4096 required") }
+	let bonds = rows.items_if(s, rows.below(s, o, "bonds"), _MOST_BONDS, "bonds: at most 16384")
+	rows.put(s, long(len(chunks)))
+	_chunks(s, chunks)
+	rows.put(s, long(len(bonds)))
+	_bonds(s, bonds, long(len(chunks)))
+	let later = rows.below(s, o, "runtimeFracture")
+	let there = doc.kind_of(s.r.doc, later)!=data.NOTHING
+	rows.put(s, there ? 1 : 0)
+	if !there { return }
+	if doc.kind_of(s.r.doc, later)!=data.OBJECT { rows.say(s, "runtimeFracture must be an object") }
+	_between(s, later, "pieces", 8, 2, 32, "2..32")
+	_between(s, later, "grid", 12, 2, 32, "2..32")
+	_between(s, later, "maxLevel", 2, 1, long(_LEVELS-1), "1..7")
+	_between(s, later, "bondPerFace", 4, 1, _BOND, "1..1e9")
+	let least = rows.below(s, later, "minSize")
+	if least.row<0 { rows.put(s, rows.ABSENT) } else if doc.kind_of(s.r.doc, least)!=data.NUMBER { rows.say(s, "runtimeFracture.minSize must be a number") } else if _real(s, least)<0.0 { rows.say(s, "runtimeFracture.minSize must not be negative") }
+}
+
+// ---- The way back.
+fn _set(o: tree.Tree, name: str, x: tree.Tree) {
+	push(o.names, name)
+	push(o.items, x)
+}
+
+fn _set_text(o: tree.Tree, name, x: str) { if x!="" { _set(o, name, tree.text(x)) } }
+
+fn _number(r: rows.Row) -> tree.Tree = tree.decimals(rows.taken_real(r), r.exact ? 5 : 6)
+
+fn _whole_number(r: rows.Row) -> tree.Tree = tree.literal(str(rows.taken(r)))
+
+fn _set_whole(o: tree.Tree, r: rows.Row, names: str) { for name in split(names, " ") { _set(o, name, _whole_number(r)) } }
+
+fn write(r: rows.Row) -> str {
+	let j = tree.object([], [])
+	_set(j, "format", tree.text("aiverse.destruction"))
+	_set(j, "version", tree.literal("1"))
+	_set(j, "id", tree.text(rows.taken_text(r)))
+	_set_text(j, "model", rows.taken_text(r))
+	let inside = rows.taken_text(r)
+	_set_whole(j, r, "material")
+	_set_text(j, "interiorMaterial", inside)
+	let chunks: [tree.Tree] = []
+	for _ in 0..int(rows.taken(r)) {
+		let c = tree.object([], [])
+		_set(c, "id", tree.text(rows.taken_text(r)))
+		_set_text(c, "node", rows.taken_text(r))
+		_set_whole(c, r, "parent")
+		_set(c, "anchored", tree.flag(rows.taken(r)!=0))
+		_set_whole(c, r, "health armor mass")
+		let box: [tree.Tree] = []
+		for _ in 0..6 { push(box, _number(r)) }
+		_set(c, "box", tree.list(box))
+		push(chunks, c)
+	}
+	_set(j, "chunks", tree.list(chunks))
+	let bonds: [tree.Tree] = []
+	for _ in 0..int(rows.taken(r)) {
+		let b = tree.object([], [])
+		_set_whole(b, r, "a b strength")
+		push(bonds, b)
+	}
+	_set(j, "bonds", tree.list(bonds))
+	if rows.taken(r)!=0 {
+		let later = tree.object([], [])
+		_set_whole(later, r, "pieces grid maxLevel")
+		_set(later, "minSize", _number(r))
+		_set_whole(later, r, "bondPerFace")
+		_set(j, "runtimeFracture", later)
+	}
+	return tree.write(j)
+}
+
+// ---- The settings of a world. What the file leaves out stays as it is.
+const _FLAGS = "loadPaths sharedLoad bendingLoad"
+const _DEBRIS = "brittle splitOnDetach scatter splitOnImpact tumble topple maxBodies lifetime"
+
+fn _slot(s: rows.Sheet, name: int, words: str) -> int {
+	let all = split(words, " ")
+	for i in 0..len(all) { if doc.says(s.r.doc, name, all[i]) { return i } }
+	return -1
+}
+
+fn _switch(s: rows.Sheet, v: doc.At) -> long = doc.kind_of(s.r.doc, v)==data.TRUTH ? (doc.flag(s.r.doc, v, false) ? 1 : 0) : rows.ABSENT
+
+fn settings(s: rows.Sheet, file: doc.At) {
+	if doc.kind_of(s.r.doc, file)!=data.OBJECT { rows.say(s, "settings must be an object") }
+	let all = doc.object_of(s.r.doc, file)
+	let flags = array(3, rows.ABSENT)
+	for name in all.names {
+		let k = _slot(s, name, _FLAGS)
+		if k>=0 { flags[k] = _switch(s, doc.At { row: name+1 }) } else if !doc.says(s.r.doc, name, "debris") { rows.say(s, "unknown settings key: "+doc.text_of(s.r.doc, name)) }
+	}
+	rows.put_all(s, flags)
+	let out = array(8, rows.ABSENT)
+	let debris = rows.below(s, file, "debris")
+	if doc.kind_of(s.r.doc, debris)!=data.NOTHING {
+		if doc.kind_of(s.r.doc, debris)!=data.OBJECT { rows.say(s, "settings.debris must be an object") }
+		for name in doc.object_of(s.r.doc, debris).names {
+			let v = doc.At { row: name+1 }
+			let x = doc.number(s.r.doc, v)
+			let k = _slot(s, name, _DEBRIS)
+			if k<0 { rows.say(s, "unknown settings.debris key: "+doc.text_of(s.r.doc, name)) } else if k<2 { out[k] = _switch(s, v) } else {
+				let low = k==6 ? 1.0 : 0.0
+				let high = k<4 ? 64.0 : k==4 ? 2048.0 : k==5 ? f64(_SPIN) : k==6 ? f64(_BODIES) : 1000000000.0
+				if !(x>=low&&x<=high) {
+					let told = k<4 ? "0..64 m/s" : k==4 ? "0..2048 (Q8, 256 = 1x)" : k==5 ? $"0..{_SPIN} (Q14 rad/tick)" : k==6 ? $"1..{_BODIES}" : "ticks >= 0"
+					rows.say(s, doc.text_of(s.r.doc, name)+": "+told)
+				} else { out[k] = k<4 ? long(x*256.0+0.5) : long(x) }
+			}
+		}
+	}
+	rows.put_all(s, out)
+}

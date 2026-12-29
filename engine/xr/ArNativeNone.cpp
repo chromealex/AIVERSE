@@ -1,5 +1,5 @@
 // Nemi XR · no native AR backend in this build (stage X8). ARCore: engine/xr/ArCoreBackend.cpp (NEMI_ARCORE),
-// ARKit: engine/xr/ArKitBackend.mm (NEMI_ARKIT).
+// ARKit: engine/xr/ArKitBackend.cpp (NEMI_ARKIT).
 // GPU-TWIN: exempt — stub, no computation.
 #include "engine/xr/ArNativeBackend.h"
 

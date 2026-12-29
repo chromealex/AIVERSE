@@ -47,6 +47,9 @@ struct VirtualTexturePrefetchStats {
     bool candidateLimitReached = false;
 };
 
+class VirtualTextureFileStreamer;
+struct VirtualTexturePrefetchDispatch;
+
 // The caller owns the mapping from 3D visibility, camera, landscape, UI etc.
 // to UV coverage. This planner has no game-module or engine-world dependencies.
 // Request plans are stable for identical input, independent of hash order.
@@ -97,6 +100,8 @@ public:
     bool ready() const { return initialized_; }
 
 private:
+    friend VirtualTexturePrefetchDispatch prefetchVisibleVirtualPages(VirtualTextureFileStreamer&, VirtualTexturePrefetchPlanner&,
+                                                                      const std::vector<VirtualTextureVisibleRegion>&);
     bool initialized_ = false;
     VirtualTexturePrefetchConfig config_;
     VirtualTexturePrefetchStats stats_;

@@ -1,0 +1,381 @@
+// The window of iOS: a view with a layer for Metal that takes touches, the pointer of an iPad and the keyboards, its scene and the turns of the
+// program. Everything runs on the main thread inside `run`, which ends with the program. GPU-TWIN: exempt - calls of the operating system.
+use apple/api as a
+use apple/events as e
+use objc
+
+const POINTER = 3 // UITouchTypeIndirectPointer: a mouse or a trackpad
+const SECOND_BUTTON = 2
+const ALL_SCROLLS = 3
+const RETURN_IS_DONE = 9 // UIReturnKeyDone
+const NO = 1 // of UITextAutocorrectionType, UITextSpellCheckingType, UITextSmartQuotesType, UITextSmartDashesType
+const COMMAND_OR_CONTROL = 0x140000
+const DOCUMENTS = 9
+
+struct Host {
+	laid: fn(f64, f64, f64) // width and height in points, pixels in a point
+	edges: fn(f64, f64, f64, f64) // what the screen's round corners and camera take: left, top, right, bottom
+	happened: fn(int, f32, f32, f32, f32, long, int)
+	typed: fn(str)
+	erased: fn()
+	typing: fn() -> bool // a text field of the program is open
+	hidden: fn() // the person closed the keyboard
+	keyboard: fn(f64) // its height over the view
+	made: fn(ptr, ptr) // the view and its layer: the device is made, the program starts
+	turn: fn()
+	back: fn() // no time has passed in the background
+	closed: fn()
+}
+
+struct Phone {
+	host: Host
+	factor: f64 // of the pixels of the screen
+	button: int // of the pointer
+	view: objc.id
+	view_class: objc.id
+	controller_class: objc.id
+	link: objc.id
+	window: objc.id
+}
+
+extern fn _gives_long(f: fn(objc.id) -> long) -> ptr = "fdg_objc_block"
+extern fn _with_bool(f: fn(objc.id, bool)) -> ptr = "fdg_objc_block"
+
+fn _app() -> objc.id { return objc.send(objc.cls("UIApplication"), "sharedApplication") }
+
+fn _screen(view: objc.id) -> objc.id {
+	let window = a.window_of(view)
+	return objc.is_nil(window) ? objc.send(objc.cls("UIScreen"), "mainScreen") : a.screen_of(window)
+}
+
+// ---- the view
+
+fn _new_view(m: Phone) -> objc.id {
+	let screen = a.bounds(objc.send(objc.cls("UIScreen"), "mainScreen"))
+	let v = a.new_view(objc.cls("NemiMetalView"), screen.x, screen.y, screen.width, screen.height)
+	let center = objc.send(objc.cls("NSNotificationCenter"), "defaultCenter")
+	a.observe(center, v, objc.sel("keyboardFrame:"), a.constant("UIKeyboardWillChangeFrameNotification"), objc.nil())
+	a.observe(center, v, objc.sel("keyboardHide:"), a.constant("UIKeyboardWillHideNotification"), objc.nil())
+	a.set_many_touches(v, true)
+	a.add_recognizer(v, a.new_recognizer(objc.cls("UIHoverGestureRecognizer"), v, objc.sel("hover:")))
+	let scroll = a.new_recognizer(objc.cls("UIPanGestureRecognizer"), v, objc.sel("scroll:"))
+	a.set_scrolls(scroll, ALL_SCROLLS)
+	a.set_touches(scroll, a.list()) // fingers do not scroll
+	a.add_recognizer(v, scroll)
+	m.view = v
+	return v
+}
+
+fn _edges(m: Phone, view: objc.id) {
+	let i = a.safe_insets(view) // top, left, bottom, right
+	m.host.edges(i.y, i.x, i.height, i.width)
+}
+
+fn _lay(m: Phone, view: objc.id) {
+	a.above(view, m.view_class, objc.sel("layoutSubviews"))
+	let scale = a.native_scale(_screen(view))*m.factor
+	a.set_content_scale(view, scale)
+	a.set_layer_scale(a.layer_of(view), scale)
+	let b = a.bounds(view)
+	m.host.laid(b.width, b.height, scale)
+	_edges(m, view)
+	e.simple(m.host.happened, e.RESIZED)
+}
+
+fn _new_edges(m: Phone, view: objc.id) {
+	a.above(view, m.view_class, objc.sel("safeAreaInsetsDidChange"))
+	_edges(m, view)
+}
+
+// The functions that read a touch or a key are apart from those that tell the host about it: what a function makes ends with it only when it calls
+// nothing of the host. So the methods get their events as `ptr`, and none is held after its method.
+struct Touch {
+	x: f64
+	y: f64
+	pointer: bool
+	key: long
+	right: bool
+	flags: long
+}
+
+fn _many(set: ptr) -> int { return int(a.count(objc.borrow(set))) }
+
+fn _touch(view, touches, event: ptr, i: int) -> Touch {
+	let t = a.at(objc.send(objc.borrow(touches), "allObjects"), i)
+	let ev = objc.borrow(event)
+	let p = a.place_of_touch(t, objc.borrow(view))
+	if a.touch_type(t)!=POINTER { return Touch { x: p.x, y: p.y, pointer: false, key: objc.key(t), right: false, flags: 0 } }
+	return Touch { x: p.x, y: p.y, pointer: true, key: 0, right: a.buttons(ev)&SECOND_BUTTON!=0, flags: a.flags(ev) }
+}
+
+// Fingers are touches. A mouse or a trackpad gives its buttons, so orders with the right one and frames work as on a computer.
+fn _touches(m: Phone, view, touches, event: ptr, kind: int) {
+	for i in 0.._many(touches) {
+		let t = _touch(view, touches, event, i)
+		if !t.pointer {
+			m.host.happened(kind, f32(t.x), f32(t.y), 0.0, 0.0, t.key, 0)
+			continue
+		}
+		if kind==e.TOUCH_BEGIN { m.button = t.right ? 1 : 0 }
+		let mouse = kind==e.TOUCH_BEGIN ? e.MOUSE_DOWN : kind==e.TOUCH_MOVE ? e.MOUSE_MOVE : e.MOUSE_UP
+		m.host.happened(mouse, f32(t.x), f32(t.y), 0.0, 0.0, m.button, e.modifiers(t.flags))
+	}
+}
+
+fn _place(view, g: ptr) -> a.Pair { return a.place_of_touch(objc.borrow(g), objc.borrow(view)) }
+
+fn _hover(m: Phone, view, g: ptr) {
+	let p = _place(view, g)
+	m.host.happened(e.MOUSE_MOVE, f32(p.x), f32(p.y), 0.0, 0.0, 0, 0)
+}
+
+fn _moved(view, g: ptr) -> a.Pair {
+	let d = a.moved_by(objc.borrow(g), objc.borrow(view))
+	a.set_moved_by(objc.borrow(g), 0.0, 0.0, objc.borrow(view))
+	return d
+}
+
+// Two fingers on a trackpad or a wheel: 40 points are about one step
+fn _scroll(m: Phone, view, g: ptr) {
+	let d = _moved(view, g)
+	let p = _place(view, g)
+	if d.x!=0.0||d.y!=0.0 { m.host.happened(e.MOUSE_WHEEL, f32(p.x), f32(p.y), f32(d.x)/40.0, f32(d.y)/40.0, 0, 0) }
+}
+
+// ---- keyboards
+
+// How much of the view the keyboard takes
+fn _covered(view, note: ptr) -> f64 {
+	let v = objc.borrow(view)
+	let r = a.rect_of(a.value_of(objc.send(objc.borrow(note), "userInfo"), a.constant("UIKeyboardFrameEndUserInfoKey")))
+	let f = a.rect_from(v, r.x, r.y, r.width, r.height, objc.send(_screen(v), "coordinateSpace"))
+	let b = a.bounds(v)
+	return max(0.0, b.y+b.height-f.y)
+}
+
+fn _resign(m: Phone, view: objc.id) -> bool {
+	let gone = a.above_yes(view, m.view_class, objc.sel("resignFirstResponder"))
+	if gone { m.host.hidden() } // the host knows whether it asked for that
+	return gone
+}
+
+// Arrows and function keys have letters of their own range, which are no text.
+fn _is_text(letters: objc.id) -> bool {
+	let n = int(a.length(letters))
+	for i in 0..n {
+		let c = a.unit(letters, i)
+		if c<32||c==127||c>=0xf700&&c<=0xf8ff { return false }
+	}
+	return n>0
+}
+
+struct Press {
+	there: bool // some have no key
+	code: long
+	flags: long
+	text: bool
+}
+
+fn _press(presses: ptr, i: int) -> Press {
+	let k = objc.send(a.at(objc.send(objc.borrow(presses), "allObjects"), i), "key")
+	if objc.is_nil(k) { return Press { there: false, code: 0, flags: 0, text: false } }
+	return Press { there: true, code: a.hid_code(k), flags: a.flags(k), text: _is_text(a.characters(k)) }
+}
+
+fn _letters(presses: ptr, i: int) -> str {
+	return objc.text(a.characters(objc.send(a.at(objc.send(objc.borrow(presses), "allObjects"), i), "key")))
+}
+
+// A real keyboard. The controller gets its keys while no text field is open: it takes no text, so the keyboard of the screen stays away.
+fn _presses(m: Phone, presses: ptr, down: bool) {
+	for i in 0.._many(presses) {
+		let k = _press(presses, i)
+		if !k.there { continue }
+		m.host.happened(down ? e.KEY_DOWN : e.KEY_UP, 0.0, 0.0, 0.0, 0.0, k.code, e.modifiers(k.flags))
+		if !down||k.flags&COMMAND_OR_CONTROL!=0||m.host.typing()||!k.text { continue }
+		m.host.typed(_letters(presses, i))
+	}
+}
+
+fn _seen(m: Phone, controller: objc.id, animated: bool) {
+	a.above_bool(controller, m.controller_class, objc.sel("viewDidAppear:"), animated)
+	if !m.host.typing() { a.become_first(controller) }
+}
+
+// Shows the keyboard of the screen, or hides it
+fn keyboard(view: ptr, show: bool) {
+	let v = objc.borrow(view)
+	if show==a.is_first(v) { return }
+	if show {
+		a.become_first(v)
+		return
+	}
+	a.resign_first(v)
+	a.become_first(objc.send(a.window_of(v), "rootViewController")) // a real keyboard works on
+}
+
+// ---- the program
+
+fn _loaded(m: Phone, controller: objc.id) {
+	a.above(controller, m.controller_class, objc.sel("viewDidLoad"))
+	let view = objc.send(controller, "view")
+	a.layout_now(view)
+	m.host.made(objc.raw(view), objc.raw(a.layer_of(view)))
+	m.host.back()
+	let link = a.display_link(controller, objc.sel("tick"))
+	m.link = link
+	a.frame_rate(link, 30.0, 120.0, 60.0)
+	a.add_link(link, objc.send(objc.cls("NSRunLoop"), "mainRunLoop"), a.constant("NSRunLoopCommonModes"))
+}
+
+fn _turn(m: Phone) {
+	let pool = objc.pool()
+	m.host.turn()
+	objc.drain(pool)
+}
+
+// One window for the whole run: a scene that the system takes away in the background and connects again gets it back, so the program and its
+// device are never made twice.
+fn _connect(m: Phone, self, scene, options: objc.id) {
+	if !objc.is_a(scene, "UIWindowScene") { return }
+	if objc.is_nil(m.window) {
+		m.window = a.new_phone_window(objc.cls("UIWindow"), scene)
+		a.set_root(m.window, objc.new("NemiViewController"))
+	} else { a.set_scene(m.window, scene) }
+	a.show_window(m.window)
+	a.later(self, objc.sel("nemiLinks:"), options, false)
+}
+
+// What the program was opened with: after the start, when plugins have added their methods
+fn _links(options: objc.id) {
+	_open_links(objc.send(options, "URLContexts"))
+	let activities = objc.send(objc.send(options, "userActivities"), "allObjects")
+	for i in 0..int(a.count(activities)) { _activity(a.at(activities, i)) }
+}
+
+// The system gives links only to the scene; plugins (deeplinks, appsflyer) add methods of the application's delegate.
+fn _open_links(contexts: objc.id) {
+	let app = _app()
+	let delegate = objc.send(app, "delegate")
+	if !a.answers(delegate, objc.sel("application:openURL:options:")) { return }
+	let all = objc.send(contexts, "allObjects")
+	for i in 0..int(a.count(all)) {
+		let c = a.at(all, i)
+		let from = objc.send(c, "options")
+		let o = objc.send(objc.cls("NSMutableDictionary"), "dictionary")
+		a.put(o, objc.send(from, "sourceApplication"), a.constant("UIApplicationOpenURLOptionsSourceApplicationKey"))
+		a.put(o, objc.send(from, "annotation"), a.constant("UIApplicationOpenURLOptionsAnnotationKey"))
+		a.put(o, a.number_of(a.open_in_place(from)), a.constant("UIApplicationOpenURLOptionsOpenInPlaceKey"))
+		a.give_url(delegate, app, objc.send(c, "URL"), o)
+	}
+}
+
+fn _nothing(o: objc.id) {}
+
+fn _activity(activity: objc.id) {
+	let app = _app()
+	let delegate = objc.send(app, "delegate")
+	if !a.answers(delegate, objc.sel("application:continueUserActivity:restorationHandler:")) { return }
+	a.give_activity(delegate, app, activity, objc.block1(_nothing))
+}
+
+// The system stops programs that use the GPU in the background.
+fn _away(m: Phone) {
+	a.set_paused(m.link, true)
+	e.simple(m.host.happened, e.FOCUS_LOST)
+}
+
+fn _again(m: Phone) {
+	m.host.back()
+	a.set_paused(m.link, false)
+	e.simple(m.host.happened, e.FOCUS_GAINED)
+}
+
+fn _layer_class(self: objc.id) -> objc.id { return objc.cls("CAMetalLayer") }
+
+fn _yes(self: objc.id) -> bool { return true }
+
+fn _no(self: objc.id) -> long { return NO }
+
+fn _done(self: objc.id) -> long { return RETURN_IS_DONE }
+
+fn _zero(self: objc.id) -> long { return 0 }
+
+fn _on(c: objc.id, name: str, f: fn(objc.id, objc.id)) { objc.method(c, name, "v@:@", objc.block2(f)) }
+
+fn _on2(c: objc.id, name: str, f: fn(objc.id, objc.id, objc.id)) { objc.method(c, name, "v@:@@", objc.block3(f)) }
+
+fn _gives(c: objc.id, name: str, f: fn(objc.id) -> long) { objc.method(c, name, "q@:", objc.take(_gives_long(f))) }
+
+extern fn _with_event(f: fn(ptr, ptr)) -> ptr = "fdg_objc_block"
+extern fn _with_events(f: fn(ptr, ptr, ptr)) -> ptr = "fdg_objc_block"
+
+fn _event(c: objc.id, name: str, f: fn(ptr, ptr)) { objc.method(c, name, "v@:@", objc.take(_with_event(f))) }
+
+fn _events(c: objc.id, name: str, f: fn(ptr, ptr, ptr)) { objc.method(c, name, "v@:@@", objc.take(_with_events(f))) }
+
+extern fn _four(f: fn(objc.id, objc.id, objc.id, objc.id)) -> ptr = "fdg_objc_block"
+extern fn _three_yes(f: fn(objc.id, objc.id, objc.id) -> bool) -> ptr = "fdg_objc_block"
+
+fn _launched(self, app, options: objc.id) -> bool { return true }
+
+fn run(argc: int, argv: ptr, factor: f64, host: Host) -> int {
+	let none = objc.nil()
+	let m = Phone { host, factor, button: 0, view: none, view_class: none, controller_class: none, link: none, window: none }
+	// The functions of the classes are made here: they live as long as the function that makes them.
+	let v = objc.subclass("UIView", "NemiMetalView", ["UIKeyInput"])??none
+	m.view_class = v
+	objc.method(a.class_of(v), "layerClass", "#@:", objc.block1_id(_layer_class))
+	// For names and talk in games: nothing is corrected, and Done closes the keyboard.
+	for name in ["autocorrectionType", "spellCheckingType", "smartQuotesType", "smartDashesType"] { _gives(v, name, _no) }
+	for name in ["autocapitalizationType", "keyboardType"] { _gives(v, name, _zero) }
+	_gives(v, "returnKeyType", _done)
+	objc.method(v, "canBecomeFirstResponder", "B@:", objc.block1_bool(self => m.host.typing()))
+	objc.method(v, "hasText", "B@:", objc.block1_bool(_yes)) // so that it can be erased: the text itself is in the program
+	_on(v, "insertText:", (self, t) => m.host.typed(objc.text(t)))
+	objc.method(v, "deleteBackward", "v@:", objc.block1(self => m.host.erased()))
+	objc.method(v, "resignFirstResponder", "B@:", objc.block1_bool(self => _resign(m, self)))
+	_event(v, "keyboardFrame:", (self, n) => m.host.keyboard(_covered(self, n)))
+	_on(v, "keyboardHide:", (self, n) => m.host.keyboard(0.0))
+	objc.method(v, "layoutSubviews", "v@:", objc.block1(self => _lay(m, self)))
+	objc.method(v, "safeAreaInsetsDidChange", "v@:", objc.block1(self => _new_edges(m, self)))
+	_events(v, "touchesBegan:withEvent:", (self, t, ev) => _touches(m, self, t, ev, e.TOUCH_BEGIN))
+	_events(v, "touchesMoved:withEvent:", (self, t, ev) => _touches(m, self, t, ev, e.TOUCH_MOVE))
+	_events(v, "touchesEnded:withEvent:", (self, t, ev) => _touches(m, self, t, ev, e.TOUCH_END))
+	_events(v, "touchesCancelled:withEvent:", (self, t, ev) => _touches(m, self, t, ev, e.TOUCH_CANCEL))
+	_event(v, "hover:", (self, g) => _hover(m, self, g))
+	_event(v, "scroll:", (self, g) => _scroll(m, self, g))
+	objc.register(v)
+
+	let c = objc.subclass("UIViewController", "NemiViewController", [])??none
+	m.controller_class = c
+	objc.method(c, "loadView", "v@:", objc.block1(self => objc.send1(self, "setView:", _new_view(m))))
+	for name in ["canBecomeFirstResponder", "prefersStatusBarHidden", "prefersHomeIndicatorAutoHidden"] { objc.method(c, name, "B@:", objc.block1_bool(_yes)) }
+	objc.method(c, "viewDidAppear:", "v@:B", objc.take(_with_bool((self, animated) => _seen(m, self, animated))))
+	_events(c, "pressesBegan:withEvent:", (self, p, ev) => _presses(m, p, true))
+	_events(c, "pressesEnded:withEvent:", (self, p, ev) => _presses(m, p, false))
+	_events(c, "pressesCancelled:withEvent:", (self, p, ev) => _presses(m, p, false))
+	objc.method(c, "viewDidLoad", "v@:", objc.block1(self => _loaded(m, self)))
+	objc.method(c, "tick", "v@:", objc.block1(self => _turn(m)))
+	objc.register(c)
+
+	// Info.plist.in names this class: a program for the iOS 27 SDK without scenes is stopped at its start.
+	let s = objc.subclass("UIResponder", "NemiSceneDelegate", ["UIWindowSceneDelegate"])??none
+	objc.method(s, "scene:willConnectToSession:options:", "v@:@@@", objc.take(_four((self, scene, session, options) => _connect(m, self, scene, options))))
+	_on(s, "nemiLinks:", (self, options) => _links(options))
+	_on(s, "sceneWillResignActive:", (self, scene) => _away(m))
+	_on(s, "sceneDidBecomeActive:", (self, scene) => _again(m))
+	_on2(s, "scene:openURLContexts:", (self, scene, contexts) => _open_links(contexts))
+	_on2(s, "scene:continueUserActivity:", (self, scene, activity) => _activity(activity))
+	objc.register(s)
+
+	let d = objc.subclass("UIResponder", "NemiAppDelegate", ["UIApplicationDelegate"])??none
+	objc.method(d, "application:didFinishLaunchingWithOptions:", "B@:@@", objc.take(_three_yes(_launched)))
+	objc.method(d, "window", "@@:", objc.block1_id(self => m.window)) // plugins show their pages over it
+	_on(d, "setWindow:", (self, w) => _keep(m, w))
+	_on(d, "applicationWillTerminate:", (self, app) => m.host.closed())
+	objc.register(d)
+	return a.start_phone(argc, argv, objc.nsstr("NemiAppDelegate"))
+}
+
+fn _keep(m: Phone, window: objc.id) { m.window = window }

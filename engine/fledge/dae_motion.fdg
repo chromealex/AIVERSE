@@ -346,7 +346,7 @@ fn _clip(m: _Motion, name: str, tracks: [int], start, end: f32) {
 	}
 	let nodes = keys(of)
 	sort(nodes)
-	let clip = model_draft.Clip { name: name, length: 0.0, channels: [] }
+	let clip = model_draft.clip(name, 0.0)
 	for n in nodes { clip.length = max(clip.length, _moved(m, clip, n, of[n], start, end)) }
 	if end>=0.0 { clip.length = max(0.0, end-start) }
 	if len(clip.channels)==0 {

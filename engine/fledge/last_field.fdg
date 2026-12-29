@@ -1,0 +1,462 @@
+// The field of a match that the last one standing wins: a circle that closes in phases, places under fire, crates from the sky and the flight that brings everybody
+// in. Everything takes one step per tick; the numbers of a step come from a stream of random numbers that lies in the state. A step gives how many events there
+// are, or -1 for rules, a state or a tick that are wrong, and then changes nothing.
+use chances
+use real
+
+const TICKS: long = 100000000
+const FAR: long = 1000000 // metres
+const PHASES = 32
+
+// ---- Circles, 3 numbers each: x, z and the radius; the edge counts as inside.
+fn _from[T: real.Real](a, b: T) -> bool = b<a||a==b // a is not below b, and both are numbers
+fn _up_to[T: real.Real](a, most: T) -> bool = a<most||a==most
+fn _place[T: real.Real](v: T) -> bool = _from(v, real.whole(v, -FAR))&&_up_to(v, real.whole(v, FAR))
+fn _length[T: real.Real](v: T) -> bool = _from(v, real.whole(v, 0))&&_up_to(v, real.whole(v, FAR))
+fn _above[T: real.Real](v: T) -> bool = real.whole(v, 0)<v
+fn _zero[T: real.Real](v: T) -> T = real.whole(v, 0)
+fn _one[T: real.Real](v: T) -> T = real.whole(v, 1)
+fn _time(t: long) -> bool = t<=TICKS
+
+fn sound_circle[T: real.Real](r: [T], i: int) -> bool = _place(r[i])&&_place(r[i+1])&&_length(r[i+2])
+
+// Least x and z, greatest x and z.
+fn sound_bounds[T: real.Real](r: [T], i: int) -> bool = _place(r[i])&&_place(r[i+1])&&_place(r[i+2])&&_place(r[i+3])&&r[i]<r[i+2]&&r[i+1]<r[i+3]
+
+fn inside[T: real.Real](x, z, radius, px, pz: T) -> bool {
+	let dx = px-x
+	let dz = pz-z
+	return _up_to(dx*dx+dz*dz, radius*radius)
+}
+
+// How far a point is from the edge, 0 inside.
+fn beyond[T: real.Real](x, z, radius, px, pz: T) -> T {
+	let dx = px-x
+	let dz = pz-z
+	let d = real.root(dx*dx+dz*dz)
+	return radius<d ? d-radius : _zero(d)
+}
+
+fn _next(begun: bool, last, tick: long) -> bool = tick<=TICKS&&(!begun||tick>last)
+
+fn _between[T: real.Real](a, b, t: T) -> T = a+(b-a)*t
+
+// A point of the disc of radius 1, each as likely; the middle after 24 tries.
+fn _in_disc[T: real.Real](stream: [long], like: T) -> real.Flat[T] {
+	for _ in 0..24 {
+		let x = real.times(chances.unit(stream, like), 2)-_one(like)
+		let y = real.times(chances.unit(stream, like), 2)-_one(like)
+		if _up_to(x*x+y*y, _one(like)) { return real.Flat { x, y } }
+	}
+	return real.Flat { x: _zero(like), y: _zero(like) }
+}
+
+fn _put[T](to: [T], at: int, a, b, c: T) {
+	to[at] = a
+	to[at+1] = b
+	to[at+2] = c
+}
+
+fn _copy[T](to: [T], at: int, from: [T], i: int) { _put(to, at, from[i], from[i+1], from[i+2]) }
+
+// ---- The circle that closes. Rules: when it starts, damage before that and how often, then for each phase how long it waits and shrinks, its damage, how
+// often, whether it has a middle of its own. Numbers: bounds, the first circle, how far a middle may go off (0 to 1), then for each phase its radius and middle.
+const Z_START = 0
+const Z_EARLY = 1
+const Z_EARLY_EACH = 2
+const Z_PHASES = 3
+const P_WAIT = 0
+const P_SHRINK = 1
+const P_DAMAGE = 2
+const P_EACH = 3
+const P_FIXED = 4
+const PHASE = 5
+const Z_FIRST = 4
+const Z_PULL = 7
+const Z_RADII = 8
+
+// State: stage, phase, when the stage began, last tick, whether it has begun, two numbers of the stream; and the circles from which and to which it goes.
+const S_STAGE = 0
+const S_PHASE = 1
+const S_SINCE = 2
+const S_LAST = 3
+const S_BEGUN = 4
+const S_STREAM = 5
+const IDLE = 0
+const WAITING = 1
+const SHRINKING = 2
+const CLOSED = 3
+
+// Events: kind and phase, and the circle.
+const ANNOUNCED = 0
+const SHRINKS = 1
+const SHRUNK = 2
+const _CLOSED = 3
+
+fn _phases(d: [long]) -> int = (len(d)-Z_PHASES)/PHASE
+
+fn sound_zone[T: real.Real](d: [long], r: [T]) -> bool {
+	let zero = _zero(r[0])
+	let count = _phases(d)
+	if !sound_bounds(r, 0)||!sound_circle(r, Z_FIRST)||!_above(r[Z_FIRST+2])||!_time(d[Z_START])||r[Z_PULL]<zero||_one(zero)<r[Z_PULL]||count<1||count>PHASES { return false }
+	if d[Z_EARLY]<0||d[Z_EARLY]!=0&&d[Z_EARLY_EACH]==0 { return false }
+	var last = r[Z_FIRST+2]
+	for i in 0..count {
+		let p = Z_PHASES+i*PHASE
+		let n = Z_RADII+i*3
+		if !_time(d[p+P_WAIT])||!_time(d[p+P_SHRINK])||!_length(r[n])||d[p+P_DAMAGE]<0||!_time(d[p+P_EACH])||d[p+P_DAMAGE]!=0&&d[p+P_EACH]==0 { return false }
+		if d[p+P_FIXED]!=0&&!(_place(r[n+1])&&_place(r[n+2]))||last<r[n] { return false }
+		last = r[n]
+	}
+	return true
+}
+
+fn sound_zone_state[T: real.Real](s: [long], c: [T]) -> bool =
+	s[S_STAGE]<=CLOSED&&s[S_PHASE]<PHASES&&sound_circle(c, 0)&&sound_circle(c, 3)&&_time(s[S_SINCE])&&s[S_STREAM+1]&1==1&&(s[S_BEGUN]!=0||s[S_STAGE]==IDLE&&s[S_LAST]==0)
+
+struct _Told[T] { events: [int], circles: [T], count: int }
+
+fn _tell[T](t: _Told[T], kind: int, what: long, c: [T], at: int) {
+	t.events[2*t.count] = kind
+	t.events[2*t.count+1] = unchecked(int(what))
+	_copy(t.circles, 3*t.count, c, at)
+	t.count += 1
+}
+
+fn _announce[T: real.Real](d: [long], r: [T], s, stream: [long], c: [T], at: long, told: _Told[T]) {
+	let i = int(s[S_PHASE])
+	let n = Z_RADII+i*3
+	var x = r[n+1]
+	var z = r[n+2]
+	if d[Z_PHASES+i*PHASE+P_FIXED]==0 {
+		let free = (c[2]-r[n])*r[Z_PULL]
+		let off = _in_disc(stream, free)
+		x = c[0]+off.x*free
+		z = c[1]+off.y*free
+	}
+	_put(c, 3, real.within(x, r[0], r[2]), real.within(z, r[1], r[3]), r[n])
+	s[S_STAGE] = WAITING
+	s[S_SINCE] = at
+	_tell(told, ANNOUNCED, s[S_PHASE], c, 3)
+}
+
+// The events of a tick: at most three for each phase and one for the end.
+fn zone[T: real.Real](d: [long], r: [T], s: [long], c: [T], tick: long, events: [int], circles: [T]) -> int {
+	let count = _phases(d)
+	if !sound_zone(d, r)||!sound_zone_state(s, c)||!_next(s[S_BEGUN]!=0, s[S_LAST], tick)||s[S_PHASE]>=count { return -1 }
+	let told = _Told { events, circles, count: 0 }
+	let stream = [s[S_STREAM], s[S_STREAM+1]]
+	if s[S_BEGUN]==0 {
+		s[S_BEGUN] = 1
+		_copy(c, 0, r, Z_FIRST)
+		_copy(c, 3, r, Z_FIRST)
+	}
+	s[S_LAST] = tick
+	if s[S_STAGE]==IDLE&&tick>=d[Z_START] { _announce(d, r, s, stream, c, d[Z_START], told) }
+	for _ in 0..PHASES*3 { // one tick may go through several stages
+		if s[S_STAGE]==IDLE||s[S_STAGE]==CLOSED { break }
+		let waits = s[S_STAGE]==WAITING
+		let end = s[S_SINCE]+d[Z_PHASES+int(s[S_PHASE])*PHASE+(waits ? P_WAIT : P_SHRINK)]
+		if tick<end { break }
+		if waits {
+			s[S_STAGE] = SHRINKING
+			s[S_SINCE] = end
+			_tell(told, SHRINKS, s[S_PHASE], c, 3)
+			continue
+		}
+		_copy(c, 0, c, 3)
+		_tell(told, SHRUNK, s[S_PHASE], c, 3)
+		if s[S_PHASE]+1>=count {
+			s[S_STAGE] = CLOSED
+			s[S_SINCE] = end
+			_tell(told, _CLOSED, s[S_PHASE], c, 3)
+		} else {
+			s[S_PHASE] += 1
+			_announce(d, r, s, stream, c, end, told)
+		}
+	}
+	s[S_STREAM] = stream[0]
+	return told.count
+}
+
+// The circle of a tick. `first` is the one of the rules, `c` those of the state; `shrink` is how long the phase shrinks, -1 if the rules do not have it.
+fn zone_now[T: real.Real](stage, since: long, begun: bool, shrink, tick: long, first, c, out: [T]) {
+	if stage!=SHRINKING||shrink<0 { _copy(out, 0, stage==IDLE&&!begun ? first : c, 0) } else if shrink==0||tick>=since+shrink { _copy(out, 0, c, 3) } else if tick<=since { _copy(out, 0, c, 0) } else {
+		let t = real.ratio(c[0], tick-since, shrink)
+		for i in 0..3 { out[i] = _between(c[i], c[i+3], t) }
+	}
+}
+
+// ---- Places under fire. Rules: first tick, ticks from one to the next, how long it goes on, how many (0: no end), warning before it, ticks between shells, how
+// many at once, damage. Numbers: radius of the place, radius of a shell.
+const B_FIRST = 0
+const B_EACH = 1
+const B_LONG = 2
+const B_MOST = 3
+const B_WARNING = 4
+const B_SHELLS_EACH = 5
+const B_SHELLS = 6
+const B_DAMAGE = 7
+
+// State: stage, how many there were, when it begins, last tick, whether it has begun, two numbers of the stream; and the place.
+const F_STAGE = 0
+const F_COUNT = 1
+const F_FROM = 2
+const F_LAST = 3
+const F_BEGUN = 4
+const F_STREAM = 5
+const F_WAITING = 0
+const F_WARNED = 1
+const F_ACTIVE = 2
+const F_DONE = 3
+
+const WARNING = 0
+const STARTED = 1
+const SHELL = 2
+const ENDED = 3
+
+fn sound_fire[T: real.Real](d: [long], r: [T]) -> bool =
+	_time(d[B_FIRST])&&d[B_EACH]>0&&_time(d[B_EACH])&&d[B_LONG]>0&&d[B_LONG]<=d[B_EACH]&&_above(r[0])&&_length(r[0])&&_time(d[B_WARNING])&&d[B_SHELLS_EACH]>0&&d[B_SHELLS]>0&&d[B_SHELLS]<=64&&_above(r[1])&&_length(r[1])&&d[B_DAMAGE]>=0
+
+fn sound_fire_state[T: real.Real](s: [long], place: [T]) -> bool = s[F_STREAM+1]&1==1&&s[F_STAGE]<=F_DONE&&sound_circle(place, 0)&&_time(s[F_FROM])&&(s[F_BEGUN]!=0||s[F_LAST]==0)
+
+// `safe` is the circle that is safe now: places lie inside of it.
+fn fire[T: real.Real](d: [long], r: [T], s: [long], place, safe: [T], tick: long, events: [int], circles: [T]) -> int {
+	if !sound_fire(d, r)||!sound_fire_state(s, place)||!sound_circle(safe, 0)||!_next(s[F_BEGUN]!=0, s[F_LAST], tick) { return -1 }
+	let told = _Told { events, circles, count: 0 }
+	let stream = [s[F_STREAM], s[F_STREAM+1]]
+	s[F_BEGUN] = 1
+	s[F_LAST] = tick
+	if s[F_STAGE]==F_WAITING&&tick+d[B_WARNING]>=s[F_FROM] {
+		let radius = real.least(r[0], safe[2])
+		let off = _in_disc(stream, radius)
+		_put(place, 0, safe[0]+off.x*(safe[2]-radius), safe[1]+off.y*(safe[2]-radius), radius)
+		s[F_COUNT] += 1
+		s[F_STAGE] = F_WARNED
+		_tell(told, WARNING, s[F_COUNT], place, 0)
+	}
+	if s[F_STAGE]==F_WARNED&&tick>=s[F_FROM] {
+		s[F_STAGE] = F_ACTIVE
+		_tell(told, STARTED, s[F_COUNT], place, 0)
+	}
+	if s[F_STAGE]==F_ACTIVE&&tick>=s[F_FROM]+d[B_LONG] {
+		_tell(told, ENDED, s[F_COUNT], place, 0)
+		s[F_FROM] += d[B_EACH]
+		s[F_STAGE] = d[B_MOST]!=0&&s[F_COUNT]>=d[B_MOST] ? F_DONE : F_WAITING
+	} else if s[F_STAGE]==F_ACTIVE&&((tick-s[F_FROM])&0xffffffff)%d[B_SHELLS_EACH]==0 {
+		for _ in 0..int(d[B_SHELLS]) {
+			let off = _in_disc(stream, r[1])
+			_tell(told, SHELL, s[F_COUNT], [place[0]+off.x*place[2], place[1]+off.y*place[2], r[1]], 0)
+		}
+	}
+	s[F_STREAM] = stream[0]
+	return told.count
+}
+
+// ---- Crates. Rules: first tick, ticks from one to the next, how many, how long one falls, what is in it. Numbers: height, how far they stay from the edge.
+const C_FIRST = 0
+const C_EACH = 1
+const C_MOST = 2
+const C_FALL = 3
+const C_WHAT = 4
+
+// State: how many there were, last tick, whether it has begun, two numbers of the stream. Crates that fall: number, when it was told, when it lands, whether it has
+// landed; and where. There is room for one more behind them.
+const D_COUNT = 0
+const D_LAST = 1
+const D_BEGUN = 2
+const D_STREAM = 3
+const CRATE = 4
+const CRATES = 256
+
+fn sound_crates[T: real.Real](d: [long], r: [T]) -> bool = _time(d[C_FIRST])&&d[C_EACH]>0&&_time(d[C_EACH])&&d[C_MOST]<=CRATES&&_time(d[C_FALL])&&_length(r[0])&&d[C_WHAT]>0&&_length(r[1])
+
+fn sound_crates_state[T: real.Real](s, falling: [long], places: [T], count: int) -> bool {
+	if s[D_STREAM+1]&1==0||count>CRATES||s[D_BEGUN]==0&&s[D_LAST]!=0 { return false }
+	for i in 0..count {
+		let f = i*CRATE
+		if falling[f]==0||falling[f]>s[D_COUNT]||falling[f+2]<falling[f+1]||!_place(places[2*i])||!_place(places[2*i+1])||falling[f+3]!=0 { return false }
+	}
+	return true
+}
+
+fn _swap[T](list: [T], a, b: int) {
+	let x = list[a]
+	list[a] = list[b]
+	list[b] = x
+}
+
+// Gives how many crates still fall, -1 if something is wrong. Those that land now stand behind them, both in their order. `news` gets whether a new one was told
+// (the last of those that fall, or of those that land if it does so at once) and how many land.
+fn crates[T: real.Real](d: [long], r: [T], s, falling: [long], places: [T], count: int, area: [T], tick: long, news: [int]) -> int {
+	if !sound_crates(d, r)||!sound_crates_state(s, falling, places, count)||!sound_circle(area, 0)||!_next(s[D_BEGUN]!=0, s[D_LAST], tick) { return -1 }
+	s[D_BEGUN] = 1
+	s[D_LAST] = tick
+	var all = count
+	if s[D_COUNT]<d[C_MOST]&&tick>=d[C_FIRST]&&(tick-d[C_FIRST])/d[C_EACH]>=s[D_COUNT] {
+		let stream = [s[D_STREAM], s[D_STREAM+1]]
+		s[D_COUNT] += 1
+		let wide = r[1]<area[2] ? area[2]-r[1] : _zero(r[1])
+		let off = _in_disc(stream, wide)
+		falling[count*CRATE] = s[D_COUNT]
+		falling[count*CRATE+1] = tick
+		falling[count*CRATE+2] = tick+d[C_FALL]
+		falling[count*CRATE+3] = 0
+		places[2*count] = area[0]+off.x*wide
+		places[2*count+1] = area[1]+off.y*wide
+		s[D_STREAM] = stream[0]
+		all++
+	}
+	news[0] = all-count
+	var kept = 0
+	for i in 0..all { // one that goes on moves up in front of those that land
+		if tick>=falling[i*CRATE+2] { continue }
+		for k in 0..i-kept {
+			let at = i-k
+			for n in 0..CRATE { _swap(falling, at*CRATE+n, at*CRATE+n-CRATE) }
+			for n in 0..2 { _swap(places, 2*at+n, 2*at+n-2) }
+		}
+		kept++
+	}
+	news[1] = all-kept
+	return kept
+}
+
+// Where a crate is, from its height to the ground.
+fn crate_height[T: real.Real](high: T, told, lands, tick: long, ground: T) -> T {
+	let t = lands==told||tick>=lands ? _one(high) : tick<=told ? _zero(high) : real.ratio(high, tick-told, lands-told)
+	return ground+high-high*t
+}
+
+// ---- The flight. Numbers: metres in a tick, height, how far outside it starts and ends, how far from the middle it may pass, what part of its speed one who jumps
+// keeps; `door`: ticks until the door opens. A flight is where it starts and ends (three numbers each), its first tick and how long it takes, -1 if there is none.
+fn sound_flight_rules[T: real.Real](r: [T], door: long) -> bool =
+	_above(r[0])&&_up_to(r[0], real.whole(r[0], 1000))&&_length(r[1])&&_length(r[2])&&_length(r[3])&&_time(door)&&_from(r[4], _zero(r[4]))&&_up_to(r[4], _one(r[4]))
+
+fn _spot[T: real.Real](p: [T], i: int) -> bool = _place(p[i])&&_place(p[i+1])&&_place(p[i+2])
+
+fn sound_flight[T: real.Real](begun: bool, start, takes: long, way: [T]) -> bool = !begun||_spot(way, 0)&&_spot(way, 3)&&takes>0&&_time(takes)&&_time(start)
+
+// Straight through a point near the middle, on any heading. Gives how long it takes, 0 for wrong rules or a flight without end.
+fn plan_flight[T: real.Real](r: [T], door: long, bounds: [T], stream: [long], start: long, way: [T]) -> long {
+	if !sound_flight_rules(r, door)||!sound_bounds(bounds, 0)||!_time(start) { return 0 }
+	let heading = chances.unit(stream, r[0])
+	let dx = real.sine(heading)
+	let dz = real.cosine(heading)
+	let off = _in_disc(stream, r[3])
+	let x = real.within(real.part(bounds[0]+bounds[2], 2)+off.x*r[3], bounds[0], bounds[2])
+	let z = real.within(real.part(bounds[1]+bounds[3], 2)+off.y*r[3], bounds[1], bounds[3])
+	let wide = bounds[2]-bounds[0]
+	let deep = bounds[3]-bounds[1]
+	let half = real.part(real.root(wide*wide+deep*deep), 2)+r[2]
+	_put(way, 0, x-dx*half, r[1], z-dz*half)
+	_put(way, 3, x+dx*half, r[1], z+dz*half)
+	let takes = real.cut(real.times(half, 2)/r[0])+1
+	return takes<=TICKS ? takes : 0
+}
+
+fn flight_at[T: real.Real](start, takes: long, way: [T], tick: long, out: [T]) {
+	if takes<0||tick<=start { _copy(out, 0, way, 0) } else if tick>=start+takes { _copy(out, 0, way, 3) } else {
+		let t = real.ratio(way[0], tick-start, takes)
+		for i in 0..3 { out[i] = _between(way[i], way[i+3], t) }
+	}
+}
+
+fn flight_speed[T: real.Real](takes: long, way, out: [T]) { for i in 0..3 { out[i] = takes<0 ? _zero(way[0]) : (way[i+3]-way[i])/real.whole(way[0], takes) } }
+
+// ---- One who jumps. Numbers: gravity, speed down, that of a dive, speed ahead, that of a dive, both under a parachute, how fast one steers, the height where the
+// parachute opens by itself and the least one to open it by hand; `delay`: ticks before that is allowed.
+const J_GRAVITY = 0
+const J_FALL = 1
+const J_DIVE = 2
+const J_AHEAD = 3
+const J_DIVE_AHEAD = 4
+const J_CHUTE = 5
+const J_CHUTE_AHEAD = 6
+const J_STEER = 7
+const J_OPENS = 8
+const J_LOWEST = 9
+
+const ABOARD = 0
+const FALLS = 1
+const UNDER_CHUTE = 2
+const LANDED = 3
+
+const JUMPED = 0
+const THROWN_OUT = 1
+const OPENED = 2
+const TOUCHED = 3
+
+const NOTHING = 4 // no event; -1 is for something wrong
+
+fn sound_jump[T: real.Real](r: [T], delay: long) -> bool {
+	for i in 0..8 { if _up_to(r[i], _zero(r[i]))||real.whole(r[i], 1000)<r[i] { return false } }
+	return _from(r[J_DIVE], r[J_FALL])&&_from(r[J_OPENS], r[J_LOWEST])&&_from(r[J_LOWEST], _zero(r[0]))&&_length(r[J_OPENS])&&_time(delay)
+}
+
+// State: phase, since when, last tick, whether it has begun; place and speed.
+fn sound_jumper[T: real.Real](s: [long], p: [T]) -> bool {
+	for i in 3..6 { if !_up_to(real.size(p[i]), real.whole(p[i], 1000)) { return false } }
+	return s[0]<=LANDED&&_spot(p, 0)&&(s[3]!=0||s[2]==0)
+}
+
+fn _towards[T: real.Real](v, target, step: T) -> T = v<target ? real.least(v+step, target) : real.most(v-step, target)
+
+// Rules of the jump and the flight, the flight, the state, where one steers (x, z), what one does (1 jump, 2 open, 4 dive) and the height of the ground.
+fn jump[T: real.Real](r: [T], delay: long, flight: [T], door, start, takes: long, way: [T], s: [long], p: [T], move_x, move_z: T, does: int, ground: T, tick: long) -> int {
+	let one = _one(ground)
+	if !sound_jump(r, delay)||!sound_flight_rules(flight, door)||!sound_flight(true, start, takes, way)||!sound_jumper(s, p)||!_place(ground)||!_next(s[3]!=0, s[2], tick)||one<real.size(move_x)||one<real.size(move_z) { return -1 }
+	let phase = int(s[0])
+	if phase==LANDED {
+		s[2] = tick
+		s[3] = 1
+		return NOTHING
+	}
+	let n = [p[0], p[1], p[2], p[3], p[4], p[5]] // place and speed after it
+	var event = NOTHING
+	var next = phase
+	if phase==ABOARD {
+		let speed = [one, one, one]
+		flight_at(start, takes, way, tick, n)
+		flight_speed(takes, way, speed)
+		let jumps = does&1!=0&&tick>=start+door
+		if jumps||tick>=start+takes {
+			next = FALLS
+			event = jumps ? JUMPED : THROWN_OUT
+			_put(n, 3, speed[0]*flight[4], _zero(one), speed[2]*flight[4])
+		} else { _copy(n, 3, speed, 0) }
+	} else {
+		var x = move_x
+		var z = move_z
+		if one<x*x+z*z {
+			let l = real.root(x*x+z*z)
+			x = x/l
+			z = z/l
+		}
+		let chute = phase==UNDER_CHUTE
+		let dives = does&4!=0
+		let down = r[chute ? J_CHUTE : dives ? J_DIVE : J_FALL]
+		let ahead = r[chute ? J_CHUTE_AHEAD : dives ? J_DIVE_AHEAD : J_AHEAD]
+		n[4] = _towards(p[4], real.minus(down), chute ? real.times(r[J_GRAVITY], 2) : r[J_GRAVITY])
+		n[3] = _towards(p[3], x*ahead, r[J_STEER])
+		n[5] = _towards(p[5], z*ahead, r[J_STEER])
+		for i in 0..3 { n[i] = p[i]+n[i+3] }
+		let height = n[1]-ground
+		if _up_to(height, _zero(height)) {
+			next = LANDED
+			event = TOUCHED
+			n[1] = ground
+			_put(n, 3, _zero(one), _zero(one), _zero(one))
+		} else if !chute&&(_up_to(height, r[J_OPENS])||does&2!=0&&_from(height, r[J_LOWEST])&&tick>=s[1]+delay) {
+			next = UNDER_CHUTE
+			event = OPENED
+		}
+		if !_spot(n, 0) { return -1 }
+	}
+	if next!=phase { s[1] = tick }
+	s[0] = next
+	s[2] = tick
+	s[3] = 1
+	for i in 0..6 { p[i] = n[i] }
+	return event
+}

@@ -1,0 +1,318 @@
+// The shapes of FBX files: polygons with what their corners have, and the moved points of blend shapes.
+use fbx_file
+
+// A value of `wide` numbers for every corner of the polygons: `at` has its place in `values`. A layer without values is not there.
+struct Layer {
+	wide: int
+	values: [f64]
+	at: [int]
+}
+
+struct Set {
+	index: int
+	layer: Layer
+	along: Layer // the tangents of a set of texture coordinates
+	across: Layer
+}
+
+// The texture of every face, in files before version 7.
+struct Picture {
+	prop: str
+	faces: [int]
+	same: bool
+}
+
+struct Mesh {
+	points: [f64]
+	corners: [int] // a point for every corner
+	starts: [int] // the first corner of every face, and the number of corners
+	edges: [int] // two corners each
+	normals: Layer
+	uvs: [Set]
+	colours: [Set]
+	soft_edges: [int] // 0 or 1; empty if the file does not say it
+	soft_faces: [int]
+	materials: [int] // for every face
+	pictures: [Picture]
+}
+
+// The points of a blend shape that differ, and by how much.
+struct Shape {
+	points: [int]
+	moved: [f64]
+	turned: [f64] // changes of the normals, or empty
+}
+
+const _MISSING: long = -9223372036854775807
+
+fn _small(v: long) -> int {
+	return unchecked(int(v))
+}
+
+fn _mapping(e: fbx_file.Element) -> str? {
+	return fbx_file.text(e, "MappingInformationType")
+}
+
+// Indices outside, and those that miss, stand for the last item.
+fn _within(at: [int], corners: int, items: int) -> [int] {
+	let out = array(corners, items-1)
+	for i in 0..min(corners, len(at)) {
+		let k = at[i]
+		if k>=0&&k<items { out[i] = k }
+	}
+	return out
+}
+
+fn _per_face(m: Mesh, at: [int], items: int) -> [int] {
+	let out = array(len(m.corners), items-1)
+	for face in 0..len(m.starts)-1 {
+		let k = face<len(at) ? at[face] : -1
+		if k>=0&&k<items { for i in m.starts[face]..m.starts[face+1] { out[i] = k } }
+	}
+	return out
+}
+
+fn _absent() -> Layer {
+	return Layer { wide: 1, values: [], at: [] }
+}
+
+fn there(l: Layer) -> bool {
+	return len(l.values)>0
+}
+
+fn _layer(m: Mesh, e: fbx_file.Element, data: str, index: str, wide: int) -> Layer! {
+	let values = fbx_file.reals(e, data)??[]
+	if len(values)%wide!=0 { fail($"a layer of {data} has {len(values)} numbers") }
+	let items = len(values)/wide
+	if items==0 { return _absent() }
+	let listed = fbx_file.wholes(e, index)!=none
+	let given = fbx_file.wholes(e, index)??[]
+	let corners = len(m.corners)
+	var mapping = _mapping(e)??""
+	// some old exporters write ByPolygon and mean ByPolygonVertex
+	if mapping=="ByPolygon"&&(listed ? len(given) : items)==corners { mapping = "ByPolygonVertex" }
+	var at: [int] = []
+	if mapping=="ByPolygonVertex" {
+		at = _within(listed ? given : range(0, corners), corners, items)
+	} else if mapping=="ByVertex"||mapping=="ByVertice" {
+		at = _within(!listed ? m.corners : map(m.corners, k => k<len(given) ? given[k] : -1), corners, items)
+	} else if mapping=="ByPolygon" {
+		at = _per_face(m, listed ? given : range(0, len(m.starts)-1), items)
+	} else if mapping=="AllSame" {
+		at = array(corners, 0)
+	} else {
+		return _absent()
+	}
+	return Layer { wide: wide, values: values, at: at }
+}
+
+// One item for each of `n`, where the last one stands for those that miss.
+fn _filled(given: [int]?, n: int) -> [int] {
+	if given==none { return [] }
+	let l = given??[]
+	let last = len(l)>0 ? l[len(l)-1] : 0
+	return map(range(0, n), i => i<len(l) ? l[i] : last)
+}
+
+fn _marks(e: fbx_file.Element, name: str) -> [int]? {
+	if let l = fbx_file.list(e, name, fbx_file.MARKS) { return l.wholes }
+	return none
+}
+
+// The points and polygons alone. The last corner of a polygon is written as -1-point.
+fn _polygons(points: [f64], given: [int]) -> Mesh! {
+	if len(points)%3!=0 { fail($"a mesh has {len(points)} coordinates") }
+	let n = len(points)/3
+	let corners = array(len(given), 0)
+	let starts = [0]
+	for i in 0..len(given) {
+		let last = given[i]<0||i==len(given)-1
+		let k = given[i]<0 ? -1-given[i] : given[i]
+		if k>=n { fail($"Bad index: {k} of {n} points") }
+		corners[i] = k
+		if last { push(starts, i+1) }
+	}
+	return Mesh { points: points, corners: corners, starts: starts, edges: [], normals: _absent(), uvs: [], colours: [], soft_edges: [], soft_faces: [], materials: [],
+		pictures: [] }
+}
+
+fn _edges(m: Mesh, given: [int], at: [int]) -> ! {
+	let n = len(m.corners)
+	for from in at {
+		if from<0||from>=n { continue }
+		var to = from
+		if given[from]<0||from==n-1 {
+			while to>0&&given[to-1]>=0 { to-- }
+		} else {
+			to++
+		}
+		push(m.edges, from)
+		push(m.edges, to)
+	}
+}
+
+fn _picture_prop(name: str) -> str {
+	if name=="LayerElementTexture" { return "Diffuse" }
+	if len(name)<=20||!ends_with(name, "Textures") { return "" }
+	let prop = name[12..(len(name)-8)]
+	return ends_with(prop, "_") ? prop[0..(len(prop)-1)] : prop
+}
+
+fn _materials(m: Mesh, e: fbx_file.Element, mapping: str) -> [int]! {
+	let faces = len(m.starts)-1
+	if mapping=="ByPolygon" { return _filled(fbx_file.wholes(e, "Materials"), faces) }
+	if mapping!="AllSame" { return [] }
+	let given = fbx_file.wholes(e, "Materials")??[]
+	if len(given)==0 { fail("a mesh without the number of its material") }
+	return array(faces, given[0])
+}
+
+struct _Found {
+	along: [Set]
+	across: [Set]
+	materials: [int]
+}
+
+fn _read_layer(m: Mesh, e: fbx_file.Element, f: _Found) -> ! {
+	let name = e.name
+	if !starts_with(name, "LayerElement") { return }
+	let index = fbx_file.is_number(e, 0) ? _small(e.values[0].whole) : 0
+	let faces = len(m.starts)-1
+	if name=="LayerElementNormal" {
+		if !there(m.normals) { m.normals = _layer(m, e, "Normals", "NormalsIndex", 3)? }
+	} else if name=="LayerElementBinormal" {
+		let l = _layer(m, e, "Binormals", "BinormalsIndex", 3)?
+		if there(l) { push(f.across, Set { index: index, layer: l, along: _absent(), across: _absent() }) }
+	} else if name=="LayerElementTangent" {
+		let l = _layer(m, e, "Tangents", "TangentsIndex", 3)?
+		if there(l) { push(f.along, Set { index: index, layer: l, along: _absent(), across: _absent() }) }
+	} else if name=="LayerElementUV" {
+		let l = _layer(m, e, "UV", "UVIndex", 2)?
+		if there(l) { push(m.uvs, Set { index: index, layer: l, along: _absent(), across: _absent() }) }
+	} else if name=="LayerElementColor" {
+		let l = _layer(m, e, "Colors", "ColorIndex", 4)?
+		if there(l) { push(m.colours, Set { index: index, layer: l, along: _absent(), across: _absent() }) }
+	} else if name=="LayerElementSmoothing" {
+		let mapping = _mapping(e)??""
+		if mapping=="ByEdge"&&len(m.soft_edges)==0 {
+			m.soft_edges = _filled(_marks(e, "Smoothing"), len(m.edges)/2)
+		} else if mapping=="ByPolygon"&&len(m.soft_faces)==0 {
+			m.soft_faces = _filled(_marks(e, "Smoothing"), faces)
+		}
+	} else if name=="LayerElementMaterial" {
+		if len(f.materials)==0 { f.materials = _materials(m, e, _mapping(e)??"")? }
+	} else if name=="LayerElementPolygonGroup"||name=="LayerElementHole" {
+		if _mapping(e)==none { fail("a layer without MappingInformationType") }
+	} else {
+		let prop = _picture_prop(name)
+		if prop!=""&&_mapping(e)!=none {
+			push(m.pictures, Picture { prop: prop, faces: fbx_file.wholes(e, "TextureId")??[], same: _mapping(e)??""=="AllSame" })
+		}
+	}
+}
+
+fn _of_index(sets: [Set], index: int, other: Set?) -> Set? {
+	for s in sets { if s.index==index { return s } }
+	return other
+}
+
+// Which tangents belong to which texture coordinates.
+fn _join(m: Mesh, e: fbx_file.Element, f: _Found) {
+	var uv: Set? = none
+	var along: Set? = none
+	var across: Set? = none
+	for k in e.kids {
+		if k.name!="LayerElement" { continue }
+		let at = fbx_file.whole(k, "TypedIndex", _MISSING)
+		if at==_MISSING { continue }
+		let type = fbx_file.text(k, "Type")??""
+		let index = _small(at)
+		if type=="LayerElementUV" {
+			uv = _of_index(m.uvs, index, uv)
+		} else if type=="LayerElementBinormal" {
+			across = _of_index(f.across, index, across)
+		} else if type=="LayerElementTangent" {
+			along = _of_index(f.along, index, along)
+		}
+	}
+	if let s = uv {
+		if let a = across { s.across = a.layer }
+		if let a = along { s.along = a.layer }
+	}
+}
+
+fn _nothing() -> Mesh {
+	return Mesh { points: [], corners: [], starts: [0], edges: [], normals: _absent(), uvs: [], colours: [], soft_edges: [], soft_faces: [], materials: [], pictures: [] }
+}
+
+fn read(e: fbx_file.Element) -> Mesh! {
+	if fbx_file.kid(e, "Vertices")==none { return _nothing() }
+	let points = fbx_file.reals(e, "Vertices")??[]
+	let given = fbx_file.wholes(e, "PolygonVertexIndex")??[]
+	let m = _polygons(points, given)?
+	_edges(m, given, fbx_file.wholes(e, "Edges")??[])?
+	let f = _Found { along: [], across: [], materials: [] }
+	for k in e.kids { _read_layer(m, k, f)? }
+	let faces = len(m.starts)-1
+	m.materials = len(f.materials)>0 ? f.materials : array(faces, 0)
+	for k in e.kids { if k.name=="Layer" { _join(m, k, f) } }
+	sort_by(m.uvs, (a, b) => _before(a.index, b.index))
+	sort_by(m.colours, (a, b) => _before(a.index, b.index))
+	return m
+}
+
+// Files before version 6 have everything in the model itself.
+fn read_old(e: fbx_file.Element, version: int) -> Mesh! {
+	let m = _polygons(fbx_file.reals(e, "Vertices")??[], fbx_file.wholes(e, "PolygonVertexIndex")??[])?
+	let points = len(m.points)/3
+	let corners = len(m.corners)
+	if let normals = fbx_file.reals(e, "Normals") {
+		let n = len(normals)/3
+		if n==points&&(n!=corners||version==5000) {
+			m.normals = Layer { wide: 3, values: normals, at: m.corners }
+		} else if n==corners {
+			m.normals = Layer { wide: 3, values: normals, at: range(0, corners) }
+		}
+	}
+	if let k = fbx_file.kid(e, "GeometryUVInfo") {
+		let l = _layer(m, k, "TextureUV", "TextureUVVerticeIndex", 2)?
+		if there(l) { push(m.uvs, Set { index: 0, layer: l, along: _absent(), across: _absent() }) }
+	}
+	if fbx_file.text(e, "MaterialAssignation")==none { fail("a mesh without MaterialAssignation") }
+	let mapping = fbx_file.text(e, "MaterialAssignation")??""
+	let given = fbx_file.wholes(e, "Materials")??[]
+	let faces = len(m.starts)-1
+	m.materials = array(faces, 0)
+	if mapping=="ByPolygon" {
+		if fbx_file.wholes(e, "Materials")!=none { m.materials = _filled(fbx_file.wholes(e, "Materials"), faces) }
+	} else if mapping=="AllSame"&&len(given)>0 {
+		m.materials = array(faces, given[0])
+	}
+	return m
+}
+
+fn shape(e: fbx_file.Element) -> Shape! {
+	let moved = fbx_file.reals(e, "Vertices")??[]
+	let points = fbx_file.wholes(e, "Indexes")??[]
+	let turned = fbx_file.reals(e, "Normals")??[]
+	if len(points)*3!=len(moved)||(fbx_file.kid(e, "Normals")!=none&&len(turned)!=len(moved)) { fail($"a shape has {len(moved)} coordinates for {len(points)} points") }
+	let s = Shape { points: points, moved: moved, turned: turned }
+	var sorted = true
+	for i in 1..len(points) { if _before(points[i], points[i-1]) { sorted = false } }
+	if sorted { return s }
+	let order = range(0, len(points))
+	sort_by(order, (a, b) => _before(points[a], points[b]))
+	s.points = map(order, i => points[i])
+	s.moved = _ordered(moved, order)
+	if len(turned)>0 { s.turned = _ordered(turned, order) }
+	return s
+}
+
+// Numbers below 0 come last.
+fn _before(a: int, b: int) -> bool {
+	return (a<0)!=(b<0) ? b<0 : a<b
+}
+
+fn _ordered(v: [f64], order: [int]) -> [f64] {
+	return map(range(0, len(order)*3), i => v[order[i/3]*3+i%3])
+}

@@ -39,7 +39,7 @@
     "engine/platform/android/PlatformAndroid.cpp",
     "engine/platform/gamepad/GamepadAndroid.cpp",
     "engine/platform/haptics/HapticsAndroid.cpp",
-    "engine/platform/haptics/HapticsApple.mm",
+    "engine/platform/haptics/HapticsApple.cpp",
     "engine/platform/haptics/HapticsCommon.cpp",
     "engine/platform/haptics/HapticsLinux.cpp",
     "engine/platform/haptics/HapticsNone.cpp",
@@ -146,7 +146,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "macOS arm64: all tests ran and the client with HapticsApple.mm built (no pad attached: device behaviour untested). Windows, Linux evdev, web, iOS, Android backends not built; A05s device job pending.",
+      "note": "macOS arm64: all tests ran and the client with HapticsApple.cpp built (no pad attached: device behaviour untested). Windows, Linux evdev, web, iOS, Android backends not built; A05s device job pending.",
       "evidence": [
         "docs/evidence/haptic-feedback-mac-88.log.txt",
         "docs/evidence/haptic-feedback-mac-84.log.txt"

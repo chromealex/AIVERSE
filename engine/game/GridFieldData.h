@@ -98,13 +98,8 @@ struct FieldEmitDef {
 };
 
 struct Rules;
-// rules "fields" (and the "field" blocks of types); called by loadRules after types and effects are parsed.
-void loadGridFieldRules(Rules& r, const Json& j);
 // Applies map "gridFields" (parameter overrides, new fields, initial values) to a copy of the rules' fields.
 void applyMapGridFields(std::vector<GridFieldDef>& defs, const Json& map, const Rules& r);
-// One field definition from JSON (rules or map); `base` = defaults (an existing definition being overridden).
-GridFieldDef parseGridField(const std::string& id, const Json& j, const Rules& r, const std::vector<GridFieldDef>& all, const GridFieldDef* base);
-
 // Initial values of a field from its map entry (GridFieldDef::initial: "values" RLE / {"<layer>": RLE}, "fill"
 // rects / circles): layers * cells values (the default elsewhere). Shared by the simulation setup and the editor.
 bool buildInitialField(const GridFieldDef& d, int mapW, int mapH, int layers, std::vector<int32_t>& v, std::string* err);

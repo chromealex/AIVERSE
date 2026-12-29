@@ -396,7 +396,7 @@ fn _movement(r: _Reader) {
 	var last = 0
 	for s in r.shapes { last = max(last, s.frames[len(s.frames)-1].x) }
 	for m in r.moves { last = max(last, m.when[len(m.when)-1]) }
-	let clip = model_draft.Clip { name: "Idle", length: unchecked(f32(last+1))/_RATE, channels: [] }
+	let clip = model_draft.clip("Idle", unchecked(f32(last+1))/_RATE)
 	for s in r.shapes {
 		for f in s.frames {
 			let c = model_draft.Channel { node: f.y, path: model_draft.Path.Size, join: model_draft.Join.Steps, times: [], values: [] }

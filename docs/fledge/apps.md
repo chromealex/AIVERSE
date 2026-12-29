@@ -36,7 +36,8 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | The game wizard: choice of a template, tutorial, levels, meta game, texts, the look, sounds, branding, skin | `apps/editor/fledge/wizard_{kit,plan,tutorial,meta,content}.fdg` | C++ of `apps/editor/core/GameWizard*.cpp`; files, copies and the check with bots stay there |
 | Links between files of a project: models to buffers and pictures, moves, paths in maps and rules, what leads on to what | `apps/editor/fledge/asset_links.fdg` | `StudioAssetReferences.h` (rest of it: files, budgets, repairs) |
 | Project files as a type of the Linux desktop: the type, the entry in the menu, which program opens them | `apps/editor/fledge/file_types.fdg` | `apps/editor/core/FileAssoc.cpp` |
-| Words in documents of the interface that no translation reaches | `apps/editor/fledge/markup_words.fdg` | `tools/i18n/main.cpp` |
+| Words in documents of the interface that no translation reaches | `engine/fledge/markup_words.fdg` | `i18n_tool.fdg` |
+| Tables, fonts and widths of the languages of a project; the program `nemi_i18n` | `engine/fledge/project_texts.fdg`, `language_answers.fdg`, `i18n_tool.fdg` | `engine/i18n/ProjectLocalization.cpp`, `tools/i18n/main.cpp`, `apps/editor/core/LocalizationOps.cpp` |
 | Journal of MARKUP about work given to agents: records, addresses, what may be added or taken away | `apps/editor/fledge/agent_runs.fdg` | `apps/studio-native/StudioMarkupAgentJournal.h` (rest: files) |
 | Status of the network of a Place group from the files of its player | `apps/editor/fledge/place_samples.fdg` | `apps/studio-native/StudioPlaceGroup.h` (rest: the process and its files) |
 | Check of a map: objects, players, buildings that stand in each other | `apps/editor/fledge/map_check.fdg` | `apps/editor/core/MapDoc.cpp` (rest: slopes, the trial load) |

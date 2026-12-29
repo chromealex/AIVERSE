@@ -108,7 +108,7 @@
     "engine/view/AnimatedSceneAttachmentSources.h",
     "engine/view/View.h",
     "engine/xr/ArCoreBackend.cpp",
-    "engine/xr/ArKitBackend.mm",
+    "engine/xr/ArKitBackend.cpp",
     "engine/xr/ArNativeBackend.h",
     "engine/xr/ArProbe.h",
     "engine/xr/ArSession.h",

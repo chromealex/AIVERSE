@@ -63,7 +63,7 @@ A handshake works like netcode.io connect tokens, with its own wire format:
 - **Response**: `0xA3`, the cookie encrypted with the derived c2s key. This proves the client holds
   the ticket keys and receives at its source address. A stolen sealed part is useless without the keys.
 - **Data**: `0xA4`, session id, sequence number, then an XChaCha20-Poly1305 payload. The 13-byte
-  header is authenticated. The payload carries the existing `ReliableChannel` or `LatestChannel`
+  header is authenticated. The payload carries the existing `Channel`
   bytes, or bye / accept. A 256-packet replay window drops duplicates and replays.
 - **NAT and handover**: only the client initiates. Keepalives every 250 ms hold the NAT mapping.
   When an authenticated packet with a newer sequence number arrives from a new address, the session

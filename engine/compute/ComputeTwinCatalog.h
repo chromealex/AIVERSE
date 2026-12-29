@@ -258,7 +258,6 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("playtest.softlock", "playtest", "engine/playtest/SoftlockCheck.cpp", "", Exempt) \
     X("playtest.softlock_map", "playtest", "engine/game/SoftlockMap.cpp", "", Exempt) \
     X("i18n.text_direction", "i18n", "engine/i18n/TextDirection.h", "", Exempt) \
-    X("i18n.font_set", "i18n", "engine/i18n/FontSet.h", "", Exempt) \
     X("i18n.project_tables", "i18n", "engine/i18n/ProjectLocalization.h", "", Exempt) \
     X("i18n.source_strings", "i18n", "engine/i18n/SourceStrings.cpp", "", Exempt) \
     X("ui.patch_layout", "ui", "engine/ui/UiPatch.h", "", Exempt) \
@@ -323,7 +322,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("xr.ar_native_backend", "xr", "engine/xr/ArNativeBackend.h", "", Exempt) \
     X("xr.ar_native_none", "xr", "engine/xr/ArNativeNone.cpp", "", Exempt) \
     X("xr.arcore_backend", "xr", "engine/xr/ArCoreBackend.cpp", "", Exempt) \
-    X("xr.arkit_backend", "xr", "engine/xr/ArKitBackend.mm", "", Exempt) \
+    X("xr.arkit_backend", "xr", "engine/xr/ArKitBackend.cpp", "", Exempt) \
     X("xr.ar_probe", "xr", "engine/xr/ArProbe.h", "", Exempt) \
     X("xr.ar_camera_background", "xr", "engine/xr/ArCameraBackground.h", "", Exempt) \
     X("xr.webxr_protocol", "xr", "engine/xr/WebXrProtocol.h", "", Exempt) \

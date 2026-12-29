@@ -3,7 +3,10 @@
 #include "engine/audio/gen/SoundProvider.h"
 #include "engine/audio/gen/ProceduralSound.h"
 #include "engine/video/VideoCodecPlatform.h"
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <numeric>
 #include <random>
 
 using namespace nemi;
@@ -46,13 +49,32 @@ int main() {
         add(yuyvFrame(w, h, {}, web.data(), wide, k));
     }
     check("frames", 0x6a856da70a5d11daull);
+    // The sines and powers of music come from the C library, whose last bits differ between systems: the sum is that of glibc, and
+    // everywhere the parts have the same lengths and, but for a thousandth, the same loudness.
+    std::vector<double> loud;
     for (const char* text : {"calm piano", "tense chiptune battle", "happy orchestral waltz", "dark drums"}) {
         audio::gen::SoundRequest q;
         q.kind = audio::gen::SoundKind::Music; q.text = text; q.seed = uint32_t(R(1000)); q.bars = 4; q.sampleRate = 22050;
         const auto r = audio::gen::generateSound(q);
         add(r.ok); add(r.stems.size());
-        for (const auto& s : r.stems) for (const int16_t v : s.clip->pcm) add(uint16_t(v));
+        for (const auto& s : r.stems) {
+            loud.push_back(double(s.clip->pcm.size()));
+            loud.push_back(std::sqrt(std::accumulate(s.clip->pcm.begin(), s.clip->pcm.end(), 0.0, [](double all, double v) { return all + v * v; }) / loud.back()));
+            for (const int16_t v : s.clip->pcm) add(uint16_t(v));
+        }
     }
+#ifdef __GLIBC__
     check("music", 0x8c700406387f1f9full);
+#endif
+    const std::vector<double> want{
+        588000.00, 1857.06, 588000.00, 3163.39, 588000.00, 1283.58, 588000.00, 1539.23, 407076.00, 1314.24, 407076.00, 4130.02,
+        407076.00, 1460.30, 407076.00, 2833.37, 264600.00, 2141.12, 264600.00, 4367.62, 264600.00, 1996.64, 264600.00, 4176.45,
+        529200.00, 4176.81, 529200.00, 6507.20, 529200.00, 2604.62};
+    if (!std::ranges::equal(loud, want, [](double a, double b) { return std::abs(a - b) <= 0.001 * b; })) {
+        std::printf("music differs from the C++ code:");
+        for (const double v : loud) std::printf(" %.2f,", v);
+        std::printf("\n");
+        ++wrong;
+    }
     return wrong != 0;
 }

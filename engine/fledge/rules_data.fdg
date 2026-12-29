@@ -1,0 +1,4260 @@
+// What rules say: the structs of engine/game/GameData.h and its neighbours with their usual values.
+use game_rows as doc
+use real
+use rules_doc as rules
+
+const ADD_SCORE = 19
+const ADD_VARIABLE = 11
+const ALIVE = 6
+const ATTACK_MOVE = 21
+const BUFF = 8
+const CAMERA = 27
+const CAST_ABILITY = 24
+const COUNT_ = 0
+const DAMAGE = 6
+const DEFEAT = 16
+const DIALOG = 26
+const DISABLE_TRIGGER = 18
+const DISABLE_TYPE = 14
+const ENABLE_TRIGGER = 17
+const ENABLE_TYPE = 13
+const END_MISSION = 28
+const GIVE = 1
+const GOAL_CASTER = 7
+const GOAL_ENEMY_STRUCTURE = 6
+const GOAL_GROUP_SOURCE = 4
+const GOAL_GROUP_TARGET = 3
+const GOAL_OWN_STRUCTURE = 5
+const GOAL_POINT = 1
+const GOAL_TARGET = 2
+const HEAL = 7
+const KILL = 4
+const LAYER_AIR = 2
+const LAYER_GROUND = 1
+const LAYER_NAVAL = 4
+const LAYER_ORBIT = 16
+const LAYER_SAND_ONLY = 8
+const MEMORY_STRUCTURES = 1
+const MEMORY_UNITS = 2
+const MESSAGE = 9
+const MOVE_UNITS = 22
+const NO_TYPE = 65535
+const OBJECTIVE = 25
+const RANDOM = 4
+const REGIONS_OWNED = 7
+const REMOVE_ = 5
+const RESEARCH = 12
+const RESEARCHED = 3
+const RESET_COOLDOWNS = 31
+const RESOURCE = 1
+const SCRIPT = 29
+const SCRIPT_SAYS = 8
+const SET_OWNER = 3
+const SET_PRODUCTION = 32
+const SET_REGION_OWNER = 20
+const SET_RESOURCE = 30
+const SET_TICKETS = 23
+const SET_VARIABLE = 10
+const SPAWN_ = 0
+const ST_ALERT = 16384
+const ST_BLIND = 128
+const ST_DISARM = 4
+const ST_FAKE = 1024
+const ST_FLYING = 512
+const ST_FREEZE_REGEN = 8192
+const ST_HIDDEN = 256
+const ST_HYPNOTISED = 262144
+const ST_IGNORE_DEFENSE = 2048
+const ST_INVISIBLE = 32
+const ST_INVULNERABLE = 16
+const ST_LOCK = 64
+const ST_REVEALED = 32768
+const ST_ROOT = 8
+const ST_SILENCE = 2
+const ST_SKILL_IMMUNE = 131072
+const ST_SPREADS = 4096
+const ST_STUN = 1
+const ST_UNTARGETABLE = 65536
+const TAKE = 2
+const TIME = 5
+const TIME_SCALE = 33
+const VARIABLE = 2
+const VICTORY = 15
+
+enum AcquisitionOrder { Nearest, RowMajor }
+
+fn ordinal_acquisition_order(x: AcquisitionOrder) -> int {
+	return match x {
+		AcquisitionOrder.Nearest => 0
+		AcquisitionOrder.RowMajor => 1
+	}
+}
+
+fn acquisition_order_of(x: int) -> AcquisitionOrder {
+	return match x {
+		1 => AcquisitionOrder.RowMajor
+		_ => AcquisitionOrder.Nearest
+	}
+}
+
+enum AreaMotion { Static, Toward, Lane, Wander, Follow, Orbit }
+
+fn ordinal_area_motion(x: AreaMotion) -> int {
+	return match x {
+		AreaMotion.Static => 0
+		AreaMotion.Toward => 1
+		AreaMotion.Lane => 2
+		AreaMotion.Wander => 3
+		AreaMotion.Follow => 4
+		AreaMotion.Orbit => 5
+	}
+}
+
+fn area_motion_of(x: int) -> AreaMotion {
+	return match x {
+		1 => AreaMotion.Toward
+		2 => AreaMotion.Lane
+		3 => AreaMotion.Wander
+		4 => AreaMotion.Follow
+		5 => AreaMotion.Orbit
+		_ => AreaMotion.Static
+	}
+}
+
+enum AreaTrigger { Once, Periodic, Contact }
+
+fn ordinal_area_trigger(x: AreaTrigger) -> int {
+	return match x {
+		AreaTrigger.Once => 0
+		AreaTrigger.Periodic => 1
+		AreaTrigger.Contact => 2
+	}
+}
+
+fn area_trigger_of(x: int) -> AreaTrigger {
+	return match x {
+		1 => AreaTrigger.Periodic
+		2 => AreaTrigger.Contact
+		_ => AreaTrigger.Once
+	}
+}
+
+enum ArmorModel { Subtract, Percent, Classes }
+
+fn ordinal_armor_model(x: ArmorModel) -> int {
+	return match x {
+		ArmorModel.Subtract => 0
+		ArmorModel.Percent => 1
+		ArmorModel.Classes => 2
+	}
+}
+
+fn armor_model_of(x: int) -> ArmorModel {
+	return match x {
+		1 => ArmorModel.Percent
+		2 => ArmorModel.Classes
+		_ => ArmorModel.Subtract
+	}
+}
+
+enum BuildMode { Walk, Warp, Morph }
+
+fn ordinal_build_mode(x: BuildMode) -> int {
+	return match x {
+		BuildMode.Walk => 0
+		BuildMode.Warp => 1
+		BuildMode.Morph => 2
+	}
+}
+
+fn build_mode_of(x: int) -> BuildMode {
+	return match x {
+		1 => BuildMode.Warp
+		2 => BuildMode.Morph
+		_ => BuildMode.Walk
+	}
+}
+
+enum ClaimBy { Both, Units, Workers }
+
+fn ordinal_claim_by(x: ClaimBy) -> int {
+	return match x {
+		ClaimBy.Both => 0
+		ClaimBy.Units => 1
+		ClaimBy.Workers => 2
+	}
+}
+
+fn claim_by_of(x: int) -> ClaimBy {
+	return match x {
+		1 => ClaimBy.Units
+		2 => ClaimBy.Workers
+		_ => ClaimBy.Both
+	}
+}
+
+enum CostModel { Upfront, Progressive }
+
+fn ordinal_cost_model(x: CostModel) -> int {
+	return match x {
+		CostModel.Upfront => 0
+		CostModel.Progressive => 1
+	}
+}
+
+fn cost_model_of(x: int) -> CostModel {
+	return match x {
+		1 => CostModel.Progressive
+		_ => CostModel.Upfront
+	}
+}
+
+enum DominationRule { Auto, HoldAny, HoldAll }
+
+fn ordinal_domination_rule(x: DominationRule) -> int {
+	return match x {
+		DominationRule.Auto => 0
+		DominationRule.HoldAny => 1
+		DominationRule.HoldAll => 2
+	}
+}
+
+fn domination_rule_of(x: int) -> DominationRule {
+	return match x {
+		1 => DominationRule.HoldAny
+		2 => DominationRule.HoldAll
+		_ => DominationRule.Auto
+	}
+}
+
+enum EffectKind { Damage, Heal, Stun, Buff, Spawn, Blink, Status, Dispel, Knockback, Teleport, Resource, EnergyBurn, Reveal, Kill, Area, Projectile, Chain, Cast, GarrisonKill, GarrisonAdd, GarrisonConvert, GarrisonPanic, Capture, Swap, Transform, Level, Equalize, Link, Redirect, SendBack, Clone, Formation, Convert, PlayerStatus, EqualizeResource, Sacrifice, StealSkill, Cooldown, AddCharges, TeleportGroup, Script, Field, Pull, Defeat, GarrisonSend, CloseGroups }
+
+fn ordinal_effect_kind(x: EffectKind) -> int {
+	return match x {
+		EffectKind.Damage => 0
+		EffectKind.Heal => 1
+		EffectKind.Stun => 2
+		EffectKind.Buff => 3
+		EffectKind.Spawn => 4
+		EffectKind.Blink => 5
+		EffectKind.Status => 6
+		EffectKind.Dispel => 7
+		EffectKind.Knockback => 8
+		EffectKind.Teleport => 9
+		EffectKind.Resource => 10
+		EffectKind.EnergyBurn => 11
+		EffectKind.Reveal => 12
+		EffectKind.Kill => 13
+		EffectKind.Area => 14
+		EffectKind.Projectile => 15
+		EffectKind.Chain => 16
+		EffectKind.Cast => 17
+		EffectKind.GarrisonKill => 18
+		EffectKind.GarrisonAdd => 19
+		EffectKind.GarrisonConvert => 20
+		EffectKind.GarrisonPanic => 21
+		EffectKind.Capture => 22
+		EffectKind.Swap => 23
+		EffectKind.Transform => 24
+		EffectKind.Level => 25
+		EffectKind.Equalize => 26
+		EffectKind.Link => 27
+		EffectKind.Redirect => 28
+		EffectKind.SendBack => 29
+		EffectKind.Clone => 30
+		EffectKind.Formation => 31
+		EffectKind.Convert => 32
+		EffectKind.PlayerStatus => 33
+		EffectKind.EqualizeResource => 34
+		EffectKind.Sacrifice => 35
+		EffectKind.StealSkill => 36
+		EffectKind.Cooldown => 37
+		EffectKind.AddCharges => 38
+		EffectKind.TeleportGroup => 39
+		EffectKind.Script => 40
+		EffectKind.Field => 41
+		EffectKind.Pull => 42
+		EffectKind.Defeat => 43
+		EffectKind.GarrisonSend => 44
+		EffectKind.CloseGroups => 45
+	}
+}
+
+fn effect_kind_of(x: int) -> EffectKind {
+	return match x {
+		1 => EffectKind.Heal
+		2 => EffectKind.Stun
+		3 => EffectKind.Buff
+		4 => EffectKind.Spawn
+		5 => EffectKind.Blink
+		6 => EffectKind.Status
+		7 => EffectKind.Dispel
+		8 => EffectKind.Knockback
+		9 => EffectKind.Teleport
+		10 => EffectKind.Resource
+		11 => EffectKind.EnergyBurn
+		12 => EffectKind.Reveal
+		13 => EffectKind.Kill
+		14 => EffectKind.Area
+		15 => EffectKind.Projectile
+		16 => EffectKind.Chain
+		17 => EffectKind.Cast
+		18 => EffectKind.GarrisonKill
+		19 => EffectKind.GarrisonAdd
+		20 => EffectKind.GarrisonConvert
+		21 => EffectKind.GarrisonPanic
+		22 => EffectKind.Capture
+		23 => EffectKind.Swap
+		24 => EffectKind.Transform
+		25 => EffectKind.Level
+		26 => EffectKind.Equalize
+		27 => EffectKind.Link
+		28 => EffectKind.Redirect
+		29 => EffectKind.SendBack
+		30 => EffectKind.Clone
+		31 => EffectKind.Formation
+		32 => EffectKind.Convert
+		33 => EffectKind.PlayerStatus
+		34 => EffectKind.EqualizeResource
+		35 => EffectKind.Sacrifice
+		36 => EffectKind.StealSkill
+		37 => EffectKind.Cooldown
+		38 => EffectKind.AddCharges
+		39 => EffectKind.TeleportGroup
+		40 => EffectKind.Script
+		41 => EffectKind.Field
+		42 => EffectKind.Pull
+		43 => EffectKind.Defeat
+		44 => EffectKind.GarrisonSend
+		45 => EffectKind.CloseGroups
+		_ => EffectKind.Damage
+	}
+}
+
+enum EnvZoneKind { Water, Road, Other }
+
+fn ordinal_env_zone_kind(x: EnvZoneKind) -> int {
+	return match x {
+		EnvZoneKind.Water => 0
+		EnvZoneKind.Road => 1
+		EnvZoneKind.Other => 3
+	}
+}
+
+enum FieldEffectKind { Damage, Speed, BlockMove, BlockVision, Status, Yield, Reveal }
+
+fn ordinal_field_effect_kind(x: FieldEffectKind) -> int {
+	return match x {
+		FieldEffectKind.Damage => 0
+		FieldEffectKind.Speed => 1
+		FieldEffectKind.BlockMove => 2
+		FieldEffectKind.BlockVision => 3
+		FieldEffectKind.Status => 4
+		FieldEffectKind.Yield => 5
+		FieldEffectKind.Reveal => 6
+	}
+}
+
+fn field_effect_kind_of(x: int) -> FieldEffectKind {
+	return match x {
+		1 => FieldEffectKind.Speed
+		2 => FieldEffectKind.BlockMove
+		3 => FieldEffectKind.BlockVision
+		4 => FieldEffectKind.Status
+		5 => FieldEffectKind.Yield
+		6 => FieldEffectKind.Reveal
+		_ => FieldEffectKind.Damage
+	}
+}
+
+enum FieldKernelKind { Decay, Diffuse, Spread, Flow, Consume }
+
+fn ordinal_field_kernel_kind(x: FieldKernelKind) -> int {
+	return match x {
+		FieldKernelKind.Decay => 0
+		FieldKernelKind.Diffuse => 1
+		FieldKernelKind.Spread => 2
+		FieldKernelKind.Flow => 3
+		FieldKernelKind.Consume => 4
+	}
+}
+
+fn field_kernel_kind_of(x: int) -> FieldKernelKind {
+	return match x {
+		1 => FieldKernelKind.Diffuse
+		2 => FieldKernelKind.Spread
+		3 => FieldKernelKind.Flow
+		4 => FieldKernelKind.Consume
+		_ => FieldKernelKind.Decay
+	}
+}
+
+enum FieldWho { Any, Enemies, Own }
+
+fn ordinal_field_who(x: FieldWho) -> int {
+	return match x {
+		FieldWho.Any => 0
+		FieldWho.Enemies => 1
+		FieldWho.Own => 2
+	}
+}
+
+fn field_who_of(x: int) -> FieldWho {
+	return match x {
+		1 => FieldWho.Enemies
+		2 => FieldWho.Own
+		_ => FieldWho.Any
+	}
+}
+
+enum FogMode { Full, Explored, None }
+
+fn ordinal_fog_mode(x: FogMode) -> int {
+	return match x {
+		FogMode.Full => 0
+		FogMode.Explored => 1
+		FogMode.None => 2
+	}
+}
+
+fn fog_mode_of(x: int) -> FogMode {
+	return match x {
+		1 => FogMode.Explored
+		2 => FogMode.None
+		_ => FogMode.Full
+	}
+}
+
+enum ProjectileModKind { Damage, Speed, Radius, Split, Ricochet, FlyThrough }
+
+fn ordinal_projectile_mod_kind(x: ProjectileModKind) -> int {
+	return match x {
+		ProjectileModKind.Damage => 0
+		ProjectileModKind.Speed => 1
+		ProjectileModKind.Radius => 2
+		ProjectileModKind.Split => 3
+		ProjectileModKind.Ricochet => 4
+		ProjectileModKind.FlyThrough => 5
+	}
+}
+
+fn projectile_mod_kind_of(x: int) -> ProjectileModKind {
+	return match x {
+		1 => ProjectileModKind.Speed
+		2 => ProjectileModKind.Radius
+		3 => ProjectileModKind.Split
+		4 => ProjectileModKind.Ricochet
+		5 => ProjectileModKind.FlyThrough
+		_ => ProjectileModKind.Damage
+	}
+}
+
+enum RaidContest { Block, Ignore, Reset }
+
+fn ordinal_raid_contest(x: RaidContest) -> int {
+	return match x {
+		RaidContest.Block => 0
+		RaidContest.Ignore => 1
+		RaidContest.Reset => 2
+	}
+}
+
+fn raid_contest_of(x: int) -> RaidContest {
+	return match x {
+		1 => RaidContest.Ignore
+		2 => RaidContest.Reset
+		_ => RaidContest.Block
+	}
+}
+
+enum RaidLeave { Reset, Pause }
+
+fn ordinal_raid_leave(x: RaidLeave) -> int {
+	return match x {
+		RaidLeave.Reset => 0
+		RaidLeave.Pause => 1
+	}
+}
+
+fn raid_leave_of(x: int) -> RaidLeave {
+	return match x {
+		1 => RaidLeave.Pause
+		_ => RaidLeave.Reset
+	}
+}
+
+enum RaidLoss { Drop, Destroy }
+
+fn ordinal_raid_loss(x: RaidLoss) -> int {
+	return match x {
+		RaidLoss.Drop => 0
+		RaidLoss.Destroy => 1
+	}
+}
+
+fn raid_loss_of(x: int) -> RaidLoss {
+	return match x {
+		1 => RaidLoss.Destroy
+		_ => RaidLoss.Drop
+	}
+}
+
+enum RaidObjKind { Collect, Reach, Kill, Interact, Script, Defend }
+
+fn ordinal_raid_obj_kind(x: RaidObjKind) -> int {
+	return match x {
+		RaidObjKind.Collect => 0
+		RaidObjKind.Reach => 1
+		RaidObjKind.Kill => 2
+		RaidObjKind.Interact => 3
+		RaidObjKind.Script => 4
+		RaidObjKind.Defend => 5
+	}
+}
+
+fn raid_obj_kind_of(x: int) -> RaidObjKind {
+	return match x {
+		1 => RaidObjKind.Reach
+		2 => RaidObjKind.Kill
+		3 => RaidObjKind.Interact
+		4 => RaidObjKind.Script
+		5 => RaidObjKind.Defend
+		_ => RaidObjKind.Collect
+	}
+}
+
+enum RaidScope { Player, Point }
+
+fn ordinal_raid_scope(x: RaidScope) -> int {
+	return match x {
+		RaidScope.Player => 0
+		RaidScope.Point => 1
+	}
+}
+
+fn raid_scope_of(x: int) -> RaidScope {
+	return match x {
+		1 => RaidScope.Point
+		_ => RaidScope.Player
+	}
+}
+
+enum ResourceKind { Stock, Flow, Capacity }
+
+fn ordinal_resource_kind(x: ResourceKind) -> int {
+	return match x {
+		ResourceKind.Stock => 0
+		ResourceKind.Flow => 1
+		ResourceKind.Capacity => 2
+	}
+}
+
+fn resource_kind_of(x: int) -> ResourceKind {
+	return match x {
+		1 => ResourceKind.Flow
+		2 => ResourceKind.Capacity
+		_ => ResourceKind.Stock
+	}
+}
+
+enum Shape { Target, Circle, Line, Cone, Ring, Map, Group }
+
+fn ordinal_shape(x: Shape) -> int {
+	return match x {
+		Shape.Target => 0
+		Shape.Circle => 1
+		Shape.Line => 2
+		Shape.Cone => 3
+		Shape.Ring => 4
+		Shape.Map => 5
+		Shape.Group => 6
+	}
+}
+
+fn shape_of(x: int) -> Shape {
+	return match x {
+		1 => Shape.Circle
+		2 => Shape.Line
+		3 => Shape.Cone
+		4 => Shape.Ring
+		5 => Shape.Map
+		6 => Shape.Group
+		_ => Shape.Target
+	}
+}
+
+enum SmartRule { Auto, LowestHpAlly, DensestEnemy, StrongestEnemyStructure, WeakestOwnStructure, LargestEnemyGroup, OwnStructureUnderAttack, Self, EnemyPlayer, DebuffedOwn, OwnProducer }
+
+fn ordinal_smart_rule(x: SmartRule) -> int {
+	return match x {
+		SmartRule.Auto => 0
+		SmartRule.LowestHpAlly => 1
+		SmartRule.DensestEnemy => 2
+		SmartRule.StrongestEnemyStructure => 3
+		SmartRule.WeakestOwnStructure => 4
+		SmartRule.LargestEnemyGroup => 5
+		SmartRule.OwnStructureUnderAttack => 6
+		SmartRule.Self => 7
+		SmartRule.EnemyPlayer => 8
+		SmartRule.DebuffedOwn => 9
+		SmartRule.OwnProducer => 10
+	}
+}
+
+fn smart_rule_of(x: int) -> SmartRule {
+	return match x {
+		1 => SmartRule.LowestHpAlly
+		2 => SmartRule.DensestEnemy
+		3 => SmartRule.StrongestEnemyStructure
+		4 => SmartRule.WeakestOwnStructure
+		5 => SmartRule.LargestEnemyGroup
+		6 => SmartRule.OwnStructureUnderAttack
+		7 => SmartRule.Self
+		8 => SmartRule.EnemyPlayer
+		9 => SmartRule.DebuffedOwn
+		10 => SmartRule.OwnProducer
+		_ => SmartRule.Auto
+	}
+}
+
+enum SortBy { None, Nearest, Farthest, LowestHp, HighestHp, LevelLow, LevelHigh, GarrisonLow, GarrisonHigh, Random }
+
+fn ordinal_sort_by(x: SortBy) -> int {
+	return match x {
+		SortBy.None => 0
+		SortBy.Nearest => 1
+		SortBy.Farthest => 2
+		SortBy.LowestHp => 3
+		SortBy.HighestHp => 4
+		SortBy.LevelLow => 5
+		SortBy.LevelHigh => 6
+		SortBy.GarrisonLow => 7
+		SortBy.GarrisonHigh => 8
+		SortBy.Random => 9
+	}
+}
+
+fn sort_by_of(x: int) -> SortBy {
+	return match x {
+		1 => SortBy.Nearest
+		2 => SortBy.Farthest
+		3 => SortBy.LowestHp
+		4 => SortBy.HighestHp
+		5 => SortBy.LevelLow
+		6 => SortBy.LevelHigh
+		7 => SortBy.GarrisonLow
+		8 => SortBy.GarrisonHigh
+		9 => SortBy.Random
+		_ => SortBy.None
+	}
+}
+
+enum Stacking { Refresh, Stack, Independent, Keep }
+
+fn ordinal_stacking(x: Stacking) -> int {
+	return match x {
+		Stacking.Refresh => 0
+		Stacking.Stack => 1
+		Stacking.Independent => 2
+		Stacking.Keep => 3
+	}
+}
+
+fn stacking_of(x: int) -> Stacking {
+	return match x {
+		1 => Stacking.Stack
+		2 => Stacking.Independent
+		3 => Stacking.Keep
+		_ => Stacking.Refresh
+	}
+}
+
+enum StanceMode { Aggressive, Defensive, Hold, Passive }
+
+fn ordinal_stance_mode(x: StanceMode) -> int {
+	return match x {
+		StanceMode.Aggressive => 0
+		StanceMode.Defensive => 1
+		StanceMode.Hold => 2
+		StanceMode.Passive => 3
+	}
+}
+
+fn stance_mode_of(x: int) -> StanceMode {
+	return match x {
+		1 => StanceMode.Defensive
+		2 => StanceMode.Hold
+		3 => StanceMode.Passive
+		_ => StanceMode.Aggressive
+	}
+}
+
+enum Stat { MaxHp, Armor, Damage, Range, Speed, Sight, GatherRate, AttackSpeed, ProductionSpeed, EnergyRegen, Defense, GarrisonCap, CooldownRate, UpgradeCost, Lifesteal, DamageTaken, Scale, Armor2, Count }
+
+fn ordinal_stat(x: Stat) -> int {
+	return match x {
+		Stat.MaxHp => 0
+		Stat.Armor => 1
+		Stat.Damage => 2
+		Stat.Range => 3
+		Stat.Speed => 4
+		Stat.Sight => 5
+		Stat.GatherRate => 6
+		Stat.AttackSpeed => 7
+		Stat.ProductionSpeed => 8
+		Stat.EnergyRegen => 9
+		Stat.Defense => 10
+		Stat.GarrisonCap => 11
+		Stat.CooldownRate => 12
+		Stat.UpgradeCost => 13
+		Stat.Lifesteal => 14
+		Stat.DamageTaken => 15
+		Stat.Scale => 16
+		Stat.Armor2 => 17
+		Stat.Count => 18
+	}
+}
+
+fn stat_of(x: int) -> Stat {
+	return match x {
+		1 => Stat.Armor
+		2 => Stat.Damage
+		3 => Stat.Range
+		4 => Stat.Speed
+		5 => Stat.Sight
+		6 => Stat.GatherRate
+		7 => Stat.AttackSpeed
+		8 => Stat.ProductionSpeed
+		9 => Stat.EnergyRegen
+		10 => Stat.Defense
+		11 => Stat.GarrisonCap
+		12 => Stat.CooldownRate
+		13 => Stat.UpgradeCost
+		14 => Stat.Lifesteal
+		15 => Stat.DamageTaken
+		16 => Stat.Scale
+		17 => Stat.Armor2
+		18 => Stat.Count
+		_ => Stat.MaxHp
+	}
+}
+
+enum TargetKind { None, Self, Unit, Point, Structure, Group, Player, PointPair }
+
+fn ordinal_target_kind(x: TargetKind) -> int {
+	return match x {
+		TargetKind.None => 0
+		TargetKind.Self => 1
+		TargetKind.Unit => 2
+		TargetKind.Point => 3
+		TargetKind.Structure => 4
+		TargetKind.Group => 5
+		TargetKind.Player => 6
+		TargetKind.PointPair => 7
+	}
+}
+
+fn target_kind_of(x: int) -> TargetKind {
+	return match x {
+		1 => TargetKind.Self
+		2 => TargetKind.Unit
+		3 => TargetKind.Point
+		4 => TargetKind.Structure
+		5 => TargetKind.Group
+		6 => TargetKind.Player
+		7 => TargetKind.PointPair
+		_ => TargetKind.None
+	}
+}
+
+enum TerrainModel { Levels, Flat, Heightfield }
+
+fn ordinal_terrain_model(x: TerrainModel) -> int {
+	return match x {
+		TerrainModel.Levels => 0
+		TerrainModel.Flat => 1
+		TerrainModel.Heightfield => 2
+	}
+}
+
+fn terrain_model_of(x: int) -> TerrainModel {
+	return match x {
+		1 => TerrainModel.Flat
+		2 => TerrainModel.Heightfield
+		_ => TerrainModel.Levels
+	}
+}
+
+enum TerrainReq { Any, Rock, Creep }
+
+fn ordinal_terrain_req(x: TerrainReq) -> int {
+	return match x {
+		TerrainReq.Any => 0
+		TerrainReq.Rock => 1
+		TerrainReq.Creep => 2
+	}
+}
+
+fn terrain_req_of(x: int) -> TerrainReq {
+	return match x {
+		1 => TerrainReq.Rock
+		2 => TerrainReq.Creep
+		_ => TerrainReq.Any
+	}
+}
+
+enum TimeWin { MaxPoints, Compare }
+
+fn ordinal_time_win(x: TimeWin) -> int {
+	return match x {
+		TimeWin.MaxPoints => 0
+		TimeWin.Compare => 1
+	}
+}
+
+fn time_win_of(x: int) -> TimeWin {
+	return match x {
+		1 => TimeWin.Compare
+		_ => TimeWin.MaxPoints
+	}
+}
+
+enum TrigCmp { Ge, Gt, Le, Lt, Eq, Ne }
+
+fn ordinal_trig_cmp(x: TrigCmp) -> int {
+	return match x {
+		TrigCmp.Ge => 0
+		TrigCmp.Gt => 1
+		TrigCmp.Le => 2
+		TrigCmp.Lt => 3
+		TrigCmp.Eq => 4
+		TrigCmp.Ne => 5
+	}
+}
+
+enum TrigEvent { Start, Time, Every, EnterArea, LeaveArea, UnitDied, Built, Trained, Researched, Captured, Resource, Variable, Wave, RegionClaimed, PlayerDefeated, Ability, LevelUp }
+
+fn ordinal_trig_event(x: TrigEvent) -> int {
+	return match x {
+		TrigEvent.Start => 0
+		TrigEvent.Time => 1
+		TrigEvent.Every => 2
+		TrigEvent.EnterArea => 3
+		TrigEvent.LeaveArea => 4
+		TrigEvent.UnitDied => 5
+		TrigEvent.Built => 6
+		TrigEvent.Trained => 7
+		TrigEvent.Researched => 8
+		TrigEvent.Captured => 9
+		TrigEvent.Resource => 10
+		TrigEvent.Variable => 11
+		TrigEvent.Wave => 12
+		TrigEvent.RegionClaimed => 13
+		TrigEvent.PlayerDefeated => 14
+		TrigEvent.Ability => 15
+		TrigEvent.LevelUp => 16
+	}
+}
+
+enum VictoryMode { NoStructures, NoUnits, NoEntities, KeyUnits, Tickets, Survive, Score, Territory }
+
+fn ordinal_victory_mode(x: VictoryMode) -> int {
+	return match x {
+		VictoryMode.NoStructures => 0
+		VictoryMode.NoUnits => 1
+		VictoryMode.NoEntities => 2
+		VictoryMode.KeyUnits => 3
+		VictoryMode.Tickets => 4
+		VictoryMode.Survive => 5
+		VictoryMode.Score => 6
+		VictoryMode.Territory => 7
+	}
+}
+
+fn victory_mode_of(x: int) -> VictoryMode {
+	return match x {
+		1 => VictoryMode.NoUnits
+		2 => VictoryMode.NoEntities
+		3 => VictoryMode.KeyUnits
+		4 => VictoryMode.Tickets
+		5 => VictoryMode.Survive
+		6 => VictoryMode.Score
+		7 => VictoryMode.Territory
+		_ => VictoryMode.NoStructures
+	}
+}
+
+struct Place[T] {
+	x, y, z: T
+}
+
+struct PairIntInt {
+	a: int
+	b: int
+}
+
+struct PairModTargetStatMod[T] {
+	a: ModTarget
+	b: StatMod[T]
+}
+
+struct PairTT[T] {
+	a: T
+	b: T
+}
+
+struct PairU64StatMod[T] {
+	a: u64
+	b: StatMod[T]
+}
+
+struct PairIntStatMod[T] {
+	a: int
+	b: StatMod[T]
+}
+
+struct PairU64T[T] {
+	a: u64
+	b: T
+}
+
+struct PairIntT[T] {
+	a: int
+	b: T
+}
+
+struct PairStrTrigEvent {
+	a: str
+	b: TrigEvent
+}
+
+struct PairStrLong {
+	a: str
+	b: long
+}
+
+struct PairStrEffectKind {
+	a: str
+	b: EffectKind
+}
+
+struct PairStrSmartRule {
+	a: str
+	b: SmartRule
+}
+
+struct PairStrShape {
+	a: str
+	b: Shape
+}
+
+struct PairStrSortBy {
+	a: str
+	b: SortBy
+}
+
+struct PairStrTrigCmp {
+	a: str
+	b: TrigCmp
+}
+
+struct PairStrInt {
+	a: str
+	b: int
+}
+
+struct Rules[T] {
+	acquisition_order: AcquisitionOrder
+	modifier_groups: [str]
+	has_min_unit_speed: bool
+	has_max_unit_speed: bool
+	min_unit_speed: T
+	max_unit_speed: T
+	scripted_ai: bool
+	ai_controller: str
+	mech: MechRules[T]
+	overkill: bool
+	resources: [ResourceDef[T]]
+	tag_names: [str]
+	armor_types: [str]
+	damage_types: [str]
+	damage_table: [[T]]
+	types: [UnitType[T]]
+	techs: [TechDef[T]]
+	factions: [FactionDef[T]]
+	upkeep: [UpkeepTier[T]]
+	supply_cap: T
+	max_queue: int
+	cost_model: CostModel
+	sell_refund: T
+	build_radius: int
+	level_height: T
+	wave_clock: T
+	auto_build_pool: [int]
+	auto_build_cost: [Amount[T]]
+	auto_build_growth: T
+	victory: VictoryRules[T]
+	heights: HeightRules[T]
+	ai: AIRules
+	fog: FogRules[T]
+	terrain: TerrainRules[T]
+	regions: RegionRules[T]
+	diggables: [DiggableDef[T]]
+	rooms: [RoomDef[T]]
+	territory: TerritoryRules[T]
+	hand: HandRules[T]
+	possession: PossessionRules[T]
+	player_abilities: [PlayerAbilityDef[T]]
+	payloads: [[EffectDef[T]]]
+	statuses: [StatusDef[T]]
+	status_tag_names: [str]
+	st_temp: int
+	st_link: int
+	st_redirect: int
+	st_fake: int
+	any_collect: bool
+	any_hit_cap: bool
+	any_death_gain: bool
+	user_statuses: int
+	loadout_slots: int
+	building_storage: bool
+	road_network: RoadNetworkRules[T]
+	lanes: LaneRules[T]
+	routes: RouteRules[T]
+	movement: MovementRules[T]
+	settlers: bool
+	advanced_effects: bool
+	dungeon: bool
+	armor: ArmorRules[T]
+	heroes: HeroRules[T]
+	originals: bool
+	player_mod_types: [int]
+	per_unit_resources: [int]
+	foundation: FoundationRules[T]
+	traps: [TrapDef[T]]
+	fidelity: bool
+	st_trap_hidden: int
+	st_trap_seen: int
+	grid_fields: [GridFieldDef[T]]
+	raid: RaidRules[T]
+	modes: ModesRules[T]
+	perk_hits: [int]
+}
+
+struct VictoryRules[T] {
+	mode: VictoryMode
+	tickets: T
+	ticket_drain: T
+	survive_seconds: T
+	key_loses: bool
+	share: T
+}
+
+struct FogRules[T] {
+	mode: FogMode
+	share_allies: bool
+	line_of_sight: bool
+	rock_height: T
+	ellipse: int
+	memory: int
+}
+
+struct HeightRules[T] {
+	block_vision: bool
+	miss_uphill: T
+	range_per_level: T
+	damage_per_level: T
+}
+
+struct TerrainRules[T] {
+	model: TerrainModel
+	max_slope_ground: T
+	max_slope_sand: T
+	build_slope: T
+	uphill_speed: T
+	downhill_speed: T
+	eye_height: T
+	target_height: T
+	slope_classes: [T]
+}
+
+struct ResourceDef[T] {
+	id: str
+	name: str
+	kind: ResourceKind
+	start: T
+	storage: T
+	capped: bool
+	field: bool
+	field_regrow: T
+	field_cell_max: T
+	deficit_production_mult: T
+	deficit_disable_tags: u64
+	global: bool
+	convert_to: int
+	regen: T
+	convert_rate: T
+	gain_kill: T
+	gain_capture: T
+	gain_captured: T
+	gain_upgrade: T
+	gain_lost: T
+	gain_defended: T
+	min: T
+	hud_label_format: str
+	per_unit_mods: [PairU64StatMod[T]]
+}
+
+struct UnitType[T] {
+	mech: MechType[T]
+	id: str
+	name: str
+	tags: u64
+	structure: bool
+	walls: [[T]]
+	collider: bool
+	max_hp: T
+	armor: T
+	armor_type: int
+	regen: T
+	invulnerable: bool
+	selectable: bool
+	radius: T
+	vision_block: T
+	eye_height: T
+	sees_over: bool
+	mass: T
+	layer: int
+	path_layer: int
+	max_slope: T
+	speed: T
+	transit_speed: T
+	footprint_w: int
+	footprint_h: int
+	body_height: T
+	sight: T
+	weapons: [WeaponDef[T]]
+	max_energy: T
+	energy_regen: T
+	start_energy: T
+	abilities: [AbilityDef[T]]
+	statuses: [int]
+	level: int
+	blocks_lanes: bool
+	hero: bool
+	xp_levels: [int]
+	per_level: [StatMod[T]]
+	xp_value: T
+	bounty: [Amount[T]]
+	unique_: bool
+	members: int
+	reinforce_cost: [Amount[T]]
+	reinforce_time: T
+	cost: [Amount[T]]
+	build_time: T
+	supply_used: T
+	supply_provided: T
+	income: [Amount[T]]
+	storage: [Amount[T]]
+	provides: [Amount[T]]
+	consumes: [Amount[T]]
+	produces: [int]
+	researches: [int]
+	builds: [int]
+	build_mode: BuildMode
+	build_power: T
+	gathers: [GatherDef[T]]
+	resource_node: int
+	resource_amount: T
+	owner_only: bool
+	dropoff_mask: long
+	requires: [Requirement]
+	charges_max: int
+	charge_interval: T
+	warp_field: int
+	warp_time: T
+	place_on: int
+	takes_over_node: bool
+	terrain_req: TerrainReq
+	extends_base: bool
+	creep_radius: int
+	field_spawn_rate: T
+	field_spawn_res: int
+	field_spawn_radius: int
+	deploys_to: int
+	wreck: [Amount[T]]
+	sellable: bool
+	garrison_max: int
+	spawn_unit: int
+	spawn_interval: T
+	capturable: bool
+	garrison_defense: T
+	garrison_decay: T
+	enters_garrison: bool
+	capture_time: T
+	capture_radius: T
+	victory_point: bool
+	captures_region: bool
+	leash: T
+	wanders: bool
+	wander_radius: T
+	worker: bool
+	counts_for_victory: bool
+	key: bool
+	wave_unit: int
+	wave_count: int
+	upgrades: [int]
+	score: T
+	dig_rate: T
+	claimer_time: T
+	claim_radius: T
+	claim_rate: T
+	claimed_by_territory: bool
+	has_needs: bool
+	needs: NeedsDef[T]
+	attractable: bool
+	attract: AttractDef[T]
+	portal_interval: T
+	portal_pool: [int]
+	store_capacity: T
+	recipe: RecipeDef[T]
+	carrier_capacity: T
+	train_from: int
+	auto_train_unit: int
+	auto_train_interval: T
+	armor2: T
+	class_armors: [T]
+	class_mask: u64
+	shield_max: T
+	shield_regen: T
+	shield_delay: T
+	shield_armor: T
+	max_gatherers: int
+	field_id: int
+	field_radius: T
+	needs_field: int
+	queue_slots: int
+	crewed: bool
+	crew: int
+	crew_open: bool
+	crew_accepts: u64
+	crews: bool
+	infect_by: u64
+	infect_spawn: int
+	infect_count: int
+	eats: int
+	resurface: T
+	on_death: int
+	upgrade_garrison: int
+	capture_as: int
+	garrison_keep: int
+	clash: bool
+	player_mods: [PairModTargetStatMod[T]]
+	player_mods_max: int
+	player_mods_by_count: [[T]]
+	learn_at: [[int]]
+	cost_growth: T
+	crush_tags: u64
+	faction_mask: long
+	auto_train_advance: bool
+	requires_regions: int
+	owns_region: bool
+	death_field_res: int
+	death_field_radius: T
+	death_field_amount: T
+	foundation: bool
+	weathers: bool
+	trap: int
+	field_emit: [FieldEmitDef[T]]
+	view: doc.At
+	card_slot: doc.At
+	hotkey: str
+}
+
+struct TechDef[T] {
+	id: str
+	name: str
+	cost: [Amount[T]]
+	levels: int
+	cost_growth: T
+	time: T
+	requires: [Requirement]
+	effects: [PairModTargetStatMod[T]]
+	requires_any_count: int
+	requires_any: [int]
+	card_slot: doc.At
+	hotkey: str
+}
+
+struct DiggableDef[T] {
+	ch: int
+	hardness: T
+	yields: [Amount[T]]
+	infinite: bool
+	fortifiable: bool
+}
+
+struct Amount[T] {
+	res: int
+	value: T
+}
+
+struct RoomDef[T] {
+	id: str
+	name: str
+	cost: [Amount[T]]
+	supply: T
+	income: [Amount[T]]
+	storage: [Amount[T]]
+	provides: [Amount[T]]
+	work_yield: [Amount[T]]
+	work_cost: [Amount[T]]
+	work_xp: T
+	view: doc.At
+}
+
+struct WeaponDef[T] {
+	flight: ProjectileFlight[T]
+	id: str
+	range: T
+	min_range: T
+	damage: T
+	cooldown: T
+	precise_cooldown: bool
+	windup: T
+	backswing: T
+	targets: int
+	target_tags: u64
+	ignore_tags: u64
+	extra_targets: int
+	extra_target_tags: u64
+	extra_ignore_tags: u64
+	projectile_speed: T
+	splash: T
+	damage_type: int
+	on_hit: int
+	on_hit_chance: T
+	charge_time: T
+	range_aspect: T
+	armor_class: int
+	attack_light: bool
+	hits_walls: bool
+	wrecks_tag: str
+	bonus: [PairU64T[T]]
+	kills_crew: T
+	attacks: [ClassAttack[T]]
+}
+
+struct ProjectileFlight[T] {
+	enabled: bool
+	homing: bool
+	block_terrain: bool
+	radius: T
+	max_distance: T
+	lifetime: T
+	gravity: T
+	vertical_speed: T
+	split_budget: int
+	modifiers: [ProjectileModifier[T]]
+	arc: bool
+	arc_height: T
+	arc_height_per_distance: T
+}
+
+struct AbilityDef[T] {
+	id: str
+	name: str
+	target: TargetKind
+	range: T
+	cooldown: T
+	initial_cooldown: T
+	energy_cost: T
+	cost: [Amount[T]]
+	required_level: int
+	requires: [int]
+	autocast: bool
+	effects: [EffectDef[T]]
+	payload: int
+	aura: bool
+	aura_radius: T
+	cast_time: T
+	backswing: T
+	channel: bool
+	channel_time: T
+	channel_interval: T
+	charges_max: int
+	smart: SmartRule
+	levels: [AbilityDef[T]]
+	card_slot: doc.At
+}
+
+struct StatMod[T] {
+	stat: Stat
+	add: T
+	mul: T
+	lerp: T
+	floor_: T
+	stacking_group: int
+}
+
+struct Requirement {
+	tech: bool
+	index: int
+}
+
+struct GatherDef[T] {
+	res: int
+	carry: T
+	time: T
+}
+
+struct NeedsDef[T] {
+	hunger: NeedDef[T]
+	sleep: NeedDef[T]
+	pay_interval: T
+	pay: [Amount[T]]
+	works: [int]
+	work_time: T
+	happy_start: T
+	unmet_rate: T
+	recovery: T
+	slap_loss: T
+	unpaid_loss: T
+	leave_below: T
+	leave_after: T
+}
+
+struct NeedDef[T] {
+	enabled: bool
+	interval: T
+	room: int
+	structure: int
+	starve: T
+	time: T
+	cost: [Amount[T]]
+}
+
+struct AttractDef[T] {
+	rooms: [PairIntInt]
+	resources: [Amount[T]]
+	weight: T
+}
+
+struct RecipeDef[T] {
+	enabled: bool
+	in_: [Amount[T]]
+	out: [Amount[T]]
+	time: T
+	from_res: int
+	radius: T
+	buffer: int
+}
+
+struct ModTarget {
+	tags: u64
+	type: int
+	all: bool
+}
+
+struct FactionDef[T] {
+	id: str
+	name: str
+	start: [FactionStart[T]]
+}
+
+struct FactionStart[T] {
+	type: int
+	dx: T
+	dz: T
+	count: int
+}
+
+struct UpkeepTier[T] {
+	supply: T
+	gather_mult: T
+	res_mask: long
+	income_mult: T
+}
+
+struct RegionRules[T] {
+	enabled: bool
+	claim_cost: [Amount[T]]
+	claim_cost_growth: T
+	build_only_owned: bool
+	production_per_region: T
+	require_explored: bool
+	supply_lines: bool
+	clear_first: bool
+}
+
+struct TerritoryRules[T] {
+	enabled: bool
+	claim_by: ClaimBy
+	start_from_regions: bool
+	start_radius: int
+	build_only_owned: bool
+	income_per_cell: [Amount[T]]
+	fortify_time: T
+}
+
+struct HandRules[T] {
+	max: int
+	own_territory_only: bool
+	slap_damage: T
+	slap_duration: T
+	slap_speed: T
+	slap_work: T
+}
+
+struct PossessionRules[T] {
+	enabled: bool
+	first_person: bool
+	cost: [Amount[T]]
+	drain: [Amount[T]]
+}
+
+struct PlayerAbilityDef[T] {
+	id: str
+	name: str
+	cost: [Amount[T]]
+	cooldown: T
+	initial_cooldown: T
+	charges_max: int
+	rearm_cost: [Amount[T]]
+	rearm_time: T
+	target: TargetKind
+	effects: [EffectDef[T]]
+	payload: int
+	cast_time: T
+	requires: [int]
+	passive: bool
+	status: int
+	auto_every: T
+	smart: SmartRule
+	levels: [PlayerAbilityDef[T]]
+}
+
+struct RoadNetworkRules[T] {
+	enabled: bool
+	cost: [Amount[T]]
+	speed: T
+	required: bool
+}
+
+struct LaneRules[T] {
+	enabled: bool
+	left: int
+	right: int
+	spacing: T
+}
+
+struct MovementRules[T] {
+	rvo: bool
+	separation: bool
+	neighbors: int
+	time_horizon: T
+	flow: FlowFieldRules[T]
+	blocked_goal_nearest: bool
+	path_mode: int
+	hybrid_maze_ratio: T
+	air_over_rock: bool
+	planet_hpa_cells: int
+	async_paths: bool
+	pipelined_avoidance: bool
+	path_budget: int
+	path_aging: int
+	magic_box: T
+}
+
+struct StatusDef[T] {
+	id: str
+	name: str
+	tags: u64
+	flags: long
+	mods: [StatMod[T]]
+	tick_amount: T
+	tick_damage_type: int
+	tick_interval: T
+	tick_payload: int
+	shield: T
+	stacking: Stacking
+	max_stacks: int
+	on_expire: int
+	on_captured: int
+	on_hit: int
+	income_mult: [Amount[T]]
+	garrison_per_second: T
+	send_share: T
+	capture_sent: bool
+	view: doc.At
+	spread_chance: T
+	slots: long
+	on_spawn: int
+	end_on_capture: bool
+	commandable: bool
+	command_capture: bool
+	command_percent: T
+	transfer: bool
+	transfer_grab: T
+	transfer_fill: T
+	transfer_speed: T
+	transfer_percent: T
+	collect: bool
+	collect_add: T
+	hit_cap: T
+	end_when_empty: bool
+	death_gain: [Amount[T]]
+}
+
+struct TrapDef[T] {
+	radius: T
+	filter: TargetFilter[T]
+	payload: int
+	charges: int
+	rearm: T
+	arm_time: T
+	hidden: bool
+	reveal_for: T
+	remove_when_empty: bool
+}
+
+struct EffectDef[T] {
+	kind: EffectKind
+	amount: T
+	amount_max: T
+	random_amount: bool
+	chain_fx: str
+	use_weapon_damage: bool
+	weapon_damage: T
+	weapon_index: int
+	percent: T
+	radius: T
+	duration: T
+	chance: T
+	damage_type: int
+	mod: StatMod[T]
+	spawn_type: int
+	count: int
+	limit: int
+	enemies: bool
+	allies: bool
+	filter: TargetFilter[T]
+	status: int
+	payload: int
+	delivery: DeliveryDef[T]
+	resource: int
+	transfer: bool
+	gain: [Amount[T]]
+	to_type: int
+	keep_chance: T
+	level_delta: int
+	dispel_tags: u64
+	dispel_from: int
+	mode: int
+	fake: bool
+	of_lost: bool
+	from_caster: bool
+	kill_tags: u64
+	tp_from: int
+	tp_to: int
+	script_fn: str
+	script_args: doc.At
+	field_name: str
+	field: int
+	field_op: int
+	field_amount: T
+	field_value: int
+	budget: int
+	area_radius: bool
+	levels: T
+	levels_max: bool
+	slot_mask: long
+	duration_max: T
+	every: T
+	run_to: int
+	max_points: int
+	target_chance: T
+	swap_type: bool
+}
+
+struct TargetFilter[T] {
+	shape: Shape
+	width: T
+	angle: T
+	ring: T
+	enemies: bool
+	allies: bool
+	self: bool
+	neutral: bool
+	layers: int
+	units: bool
+	structures: bool
+	garrisons: bool
+	in_transit: bool
+	tags: u64
+	ignore_tags: u64
+	type: int
+	min_level: int
+	max_level: int
+	max_targets: int
+	sort_: SortBy
+	own_first: bool
+	area: str
+	explicit_shape: bool
+	route: int
+	aspect: T
+}
+
+struct MechRules[T] {
+	any: bool
+	defend_radius: T
+	retreat: bool
+	retreat_speed: T
+	retreat_damage_taken: T
+	transports: bool
+	detection: bool
+	max_detect: T
+	toggles: bool
+	veterancy: bool
+	vet: VeterancyTable[T]
+	vet_heal: bool
+	vet_from_cost: T
+	walls: bool
+	gates: bool
+	bridges: bool
+	tunnels: bool
+	ammo: bool
+	merge: bool
+	tunnel_nets: [str]
+	market: bool
+	currency: int
+	base_price: [T]
+	market_fee: T
+	price_step: T
+	lot: T
+	tribute_fee: T
+	tribute: bool
+	diplomacy: bool
+	traders: bool
+	items: [ItemDef[T]]
+	has_items: bool
+	cycles: [CycleDef[T]]
+	hazards: [HazardDef[T]]
+	deck: bool
+	hand: int
+	deploy_near: T
+	deploy_own_half: bool
+	cover_levels: [T]
+	cover_tags: u64
+	suppression: bool
+	sup_decay: T
+	sup_suppressed: T
+	sup_pinned: T
+	sup_speed: T
+	sup_attack: T
+	sup_tags: u64
+	combat3: bool
+	staffing: bool
+	growth: bool
+	autonomy: bool
+	power: bool
+	infection: bool
+	ruins_any: bool
+	rounds: bool
+	prepare_time: T
+	fight_time: T
+	round_count: int
+	round_reset: bool
+	lives_res: int
+	damage_per_unit: T
+	round_income: [Amount[T]]
+	morale: bool
+	morale_max: T
+	morale_regen: T
+	hit_loss: T
+	ally_death: T
+	ally_radius: T
+	flank_side: T
+	flank_rear: T
+	waver_at: T
+	rout_at: T
+	rally_at: T
+	rout_speed: T
+	waver_attack: T
+	general_regen: T
+	general_radius: T
+	general_death: T
+	morale_tags: u64
+	general_tags: u64
+	fatigue: bool
+	fat_run: T
+	fat_fight: T
+	fat_recover: T
+	tired_at: T
+	exhausted_at: T
+	tired_mul: T
+	exhausted_mul: T
+	fatigue_tags: u64
+	charge: bool
+	supply: bool
+	supply_tags: u64
+	supply_attrition: T
+	supply_speed: T
+	supply_attack: T
+	army_block: bool
+	conveyors: bool
+	altitude: bool
+	turns: bool
+	turn_move_seconds: T
+	turn_attacks: int
+	turn_time_limit: T
+}
+
+struct ArmorRules[T] {
+	model: ArmorModel
+	negative_exp: bool
+	plain_floor: bool
+	classes: [str]
+	base_classes: int
+	per_point: T
+	min_damage: T
+	min_share: T
+}
+
+struct RaidRules[T] {
+	enabled: bool
+	pvp: bool
+	duration: T
+	start_delay: T
+	raider_types: [int]
+	raider_tags: u64
+	loss: RaidLoss
+	pickup_radius: T
+	remove_all: bool
+	end_on_first_extract: bool
+	item_value: [long]
+	item_asset: [str]
+	loot: [RaidLootTable[T]]
+	interact: [RaidInteractDef[T]]
+	any_interact: bool
+	point_defaults: RaidPointDef[T]
+	points: [RaidPointDef[T]]
+	objectives: [RaidObjectiveDef[T]]
+}
+
+struct RaidLootTable[T] {
+	id: str
+	rolls_min: int
+	rolls_max: int
+	entries: [RaidLootEntry[T]]
+	total: long
+}
+
+struct RaidInteractDef[T] {
+	on: bool
+	hold: T
+	range: T
+	loot: int
+	objective: str
+	fn_: str
+	uses: int
+	cooldown: T
+	consume: bool
+	single: bool
+	interrupt_on_damage: bool
+	leave: RaidLeave
+}
+
+struct RaidPointDef[T] {
+	id: str
+	x: T
+	z: T
+	radius: T
+	channel: T
+	opens_at: T
+	open: T
+	sleep: T
+	arrival: T
+	departure: T
+	requires: [str]
+	scope: RaidScope
+	contest: RaidContest
+	leave: RaidLeave
+	interrupt_on_damage: bool
+	capacity: int
+	call: bool
+	follow: bool
+	team: int
+	fn_: str
+}
+
+struct RaidObjectiveDef[T] {
+	id: str
+	text: str
+	kind: RaidObjKind
+	item: int
+	type: int
+	x: T
+	z: T
+	radius: T
+	count: int
+	shared: bool
+	required: bool
+	reward: [PairStrLong]
+}
+
+struct MechType[T] {
+	stance: StanceMode
+	stance_set: bool
+	retreat_point: bool
+	cargo_size: int
+	transport: TransportDef[T]
+	detects: T
+	toggles: [ToggleDef[T]]
+	veterancy: int
+	vet_table: VeterancyTable[T]
+	kill_xp: T
+	wall: bool
+	gate: int
+	bridge: bool
+	tunnel: int
+	ammo: [int]
+	dock_slots: int
+	rearm_time: T
+	merge_with: int
+	merge_result: int
+	split_type: int
+	split_count: int
+	market: bool
+	trade_rate: T
+	inventory_slots: int
+	shop_items: [int]
+	shop_radius: T
+	drops: [ItemDrop[T]]
+	gives_cover: int
+	arcs: bool
+	arc_side: T
+	arc_rear: T
+	suppress: [T]
+	turret_rate: [T]
+	crater: [T]
+	infect: [int]
+	ruins: int
+	crush_damage: T
+	crush_tags: u64
+	staff: int
+	grow_unit: int
+	grow_interval: T
+	grow_cost: [Amount[T]]
+	autonomous: bool
+	power_field: T
+	needs_power: bool
+	infect_spawn: int
+	infect_count: int
+	morale_max: T
+	charge_bonus: T
+	charge_run: T
+	charge_shock: T
+	charge_cooldown: T
+	supply_radius: T
+	belt_speed: T
+	belt_accepts: u64
+	out_res: int
+	out_amount: T
+	out_interval: T
+	craft_in: [Amount[T]]
+	craft_out: [Amount[T]]
+	craft_time: T
+	alt_min: T
+	alt_max: T
+	alt_climb: T
+	alt_start: T
+}
+
+struct ItemDef[T] {
+	id: str
+	name: str
+	cost: [Amount[T]]
+	mods: [StatMod[T]]
+	heal: T
+	energy: T
+	status: int
+	status_duration: T
+	charges: int
+	consumable: bool
+}
+
+struct RaidLootEntry[T] {
+	item: int
+	res: int
+	count_min: int
+	count_max: int
+	amount: T
+	weight: long
+}
+
+struct GridFieldDef[T] {
+	id: str
+	fixed: bool
+	resolution: int
+	def: int
+	min: int
+	max: int
+	per_player: bool
+	kernels: [FieldKernelDef]
+	effects: [FieldEffectDef[T]]
+	view: doc.At
+	initial: doc.At
+}
+
+struct ModesRules[T] {
+	any: bool
+	stats: bool
+	garrison_points: bool
+	domination: bool
+	dom_hold: T
+	dom_rule: DominationRule
+	dom_type: int
+	dom_garrison: int
+	koh: bool
+	koh_score: T
+	koh_team_score: T
+	koh_rate: T
+	koh_alarm: T
+	koh_type: int
+	koh_garrison: int
+	time_limit: bool
+	time_seconds: T
+	time_win: TimeWin
+	time_coef: T
+	time_speed: [PairTT[T]]
+	sudden_death: bool
+	sd_at: T
+	sd_preview: T
+	sd_preview_speed: T
+	sd_end: T
+	sd_counter: T
+	sd_status: int
+	sd_rule_sets: [[TimedRule[T]]]
+	zones: bool
+	zone_start: [ZoneStep[T]]
+	zone_steps: [ZoneStep[T]]
+	zone_neutral_type: int
+	zone_sd_delay: T
+	conquest_team: bool
+	timed_rules: [TimedRule[T]]
+	levels: [ResourceLevels[T]]
+}
+
+struct ResourceLevels[T] {
+	res: int
+	levels: [LevelDef[T]]
+}
+
+struct TimedRule[T] {
+	status: int
+	slots: [TimeSlot[T]]
+	level_res: int
+}
+
+struct ZoneStep[T] {
+	rect: ModeRect[T]
+	stay: T
+	move: T
+	next: int
+}
+
+struct FlowFieldRules[T] {
+	min_group: int
+	min_cells: int
+	waves: bool
+	spread: T
+	max_fields: int
+	budget_mb: int
+}
+
+struct AIPlayerRules {
+	set: bool
+	preset: str
+	knobs: AIRules
+	think_ticks: int
+	aggression_milli: int
+}
+
+struct AIRules {
+	workers_per_base: int
+	first_attack_army: int
+	army_growth: int
+	max_attack_army: int
+	towers: int
+	scouts: int
+	invasion_size: int
+	climb_weight: int
+	exposure_weight: int
+	escalate_seconds: int
+	terrain: int
+}
+
+struct TriggerSet[T] {
+	defs: [TriggerDef[T]]
+	area_names: [str]
+	areas: [TrigArea[T]]
+}
+
+struct TrigArea[T] {
+	x: T
+	z: T
+	w: T
+	h: T
+}
+
+struct Parser[T] {
+	r: Rules[T]
+	set: TriggerSet[T]
+	where: str
+}
+
+struct TriggerDef[T] {
+	id: str
+	once: bool
+	enabled: bool
+	for_each_player: bool
+	event: TrigEvent
+	seconds: T
+	area: int
+	filter: TrigFilter
+	player: TrigPlayer
+	index: int
+	name: str
+	cmp: TrigCmp
+	value: T
+	conditions: [TrigCondition[T]]
+	actions: [TrigAction[T]]
+}
+
+struct TrigAction[T] {
+	kind: int
+	player: TrigPlayer
+	filter: TrigFilter
+	area: int
+	triggering_unit: bool
+	type: int
+	count: int
+	index: int
+	amount: T
+	duration: T
+	mod: StatMod[T]
+	at: Place[T]
+	has_at: bool
+	attack_move: bool
+	text: str
+	name: str
+	op: str
+	speaker: str
+	portrait: str
+	voice: str
+	flag: bool
+	args: doc.At
+}
+
+struct EnvDef[T] {
+	active: bool
+	scale: T
+	weather: EnvWeatherDef[T]
+	wind: EnvWindDef[T]
+	zones: [EnvZone[T]]
+	splines: [EnvSpline[T]]
+	trample: [EnvTrampleDef[T]]
+	fog: EnvFogDef[T]
+}
+
+struct EnvFogDef[T] {
+	memory: bool
+	start_size: T
+	start_time: T
+}
+
+struct EnvWeatherDef[T] {
+	rain: bool
+	snow: bool
+	lightning: bool
+	blizzard: bool
+	winter: bool
+	puddles_fill: T
+	puddles_dry: T
+	rain_wait: T
+	no_rain_wait: T
+	snow_restore: T
+	snow_wait: T
+	snow_fill_chance: T
+	snow_fill_min: T
+	snow_fill_max: T
+	blizzard_wait: T
+	blizzard_fill: T
+	blizzard_kill_speed: T
+	blizzard_speed: T
+	blizzard_resist_min: T
+	blizzard_resist_max: T
+	lightning_kill_time: T
+	lightning_range: T
+	lightning_time: T
+	lightning_wait: T
+	lightning_kill_chance: int
+	lightning_structure_kill: int
+	burn_id: str
+	rain_spread: T
+	blizzard_var: str
+	burn_field: int
+	burn_value: int
+	burn_radius: T
+}
+
+struct EnvWindDef[T] {
+	enabled: bool
+	idle_min: T
+	idle_max: T
+	blow_min: T
+	blow_max: T
+	force_min: T
+	force_max: T
+}
+
+struct EnvZone[T] {
+	id: str
+	tag: str
+	kind: EnvZoneKind
+	poly: [Place[T]]
+	center: Place[T]
+	radius: T
+	slowdown: T
+}
+
+struct EnvSpline[T] {
+	id: str
+	points: [Place[T]]
+	nodes: [Place[T]]
+	cum: [T]
+	length: T
+	loop: bool
+	skill: int
+	velocity: T
+	emit_period: T
+	first_emission: T
+	enabled: bool
+}
+
+struct EnvTrampleDef[T] {
+	field_id: str
+	kill_id: str
+	field: int
+	per_second: T
+	speed: [PairTT[T]]
+	lerp_speed: T
+	restore: T
+	snow_restore: bool
+	kill_field: int
+	kill_above: int
+	hide_status: int
+	hide_above: T
+	skip_roads: bool
+}
+
+struct ProjectileModifier[T] {
+	kind: ProjectileModKind
+	factor: T
+	radius: T
+	angle: T
+	after: T
+	count: int
+	timed: bool
+}
+
+struct ClassAttack[T] {
+	cls: int
+	amount: T
+}
+
+struct HeroRules[T] {
+	skills: bool
+	max: int
+	free_first: bool
+	tiers: [int]
+	revive: bool
+	revive_share: T
+	revive_per_level: T
+	revive_time_share: T
+	revive_max_time: T
+	revive_max_cost: [Amount[T]]
+}
+
+struct FoundationRules[T] {
+	enabled: bool
+	start_hp: T
+	decay: T
+	floor_: T
+	lost_with_building: bool
+}
+
+struct LevelDef[T] {
+	at: T
+	mod_tags: [u64]
+	mod_stat: [int]
+	mod_add: [T]
+	mod_mul: [T]
+	decay_every: T
+	decay_amount: T
+	decay_after: T
+}
+
+struct VeterancyTable[T] {
+	xp: [T]
+	per_level: [StatMod[T]]
+	set: bool
+}
+
+struct TransportDef[T] {
+	slots: int
+	accept_tags: u64
+	accept_layers: int
+	fire_from: int
+	load_range: T
+	unload_interval: T
+	kill_on_death: T
+	kill_on_death_set: bool
+	heal: T
+	damage_per_cargo: T
+	weapon_from_cargo: bool
+}
+
+struct ToggleDef[T] {
+	ability: int
+	status: int
+	drain: T
+}
+
+struct FieldEmitDef[T] {
+	field: int
+	amount: int
+	radius: T
+	mode: int
+	period: long
+	while_building: bool
+}
+
+struct FieldKernelDef {
+	kind: FieldKernelKind
+	period: long
+	phase: long
+	amount: int
+	percent: int
+	rate: int
+	eight: bool
+	above: int
+	below: int
+	set: int
+	chance: int
+	fuel_chance: int
+	fuel: FieldFuelDef
+	units_per_height: long
+	min_depth: int
+	fuel_field: int
+	out: int
+}
+
+struct FieldFuelDef {
+	field: int
+	field_min: int
+	materials: [int]
+	terrain: str
+	tags: u64
+}
+
+struct FieldEffectDef[T] {
+	kind: FieldEffectKind
+	above: int
+	period: long
+	per_second: T
+	damage_type: int
+	mul: T
+	height: T
+	status: int
+	seconds: T
+	resource: int
+	scaled: bool
+	who: FieldWho
+	tags: u64
+	not_tags: u64
+	units: bool
+	structures: bool
+	all: bool
+}
+
+struct TimeSlot[T] {
+	check_time: bool
+	inverse: bool
+	from: T
+	to: T
+	iterate: bool
+	every: T
+	duration: T
+	level_behind: bool
+	behind: int
+	every_abilities: int
+}
+
+struct ModeRect[T] {
+	x: T
+	z: T
+	w: T
+	h: T
+}
+
+struct TrigFilter {
+	type: int
+	tags: u64
+	structures: bool
+	units: bool
+}
+
+struct TrigPlayer {
+	slot: int
+	rel: int
+}
+
+struct Compared[T] {
+	cmp: TrigCmp
+	v: T
+}
+
+struct TrigCondition[T] {
+	kind: int
+	player: TrigPlayer
+	filter: TrigFilter
+	area: int
+	index: int
+	name: str
+	cmp: TrigCmp
+	value: T
+	negate: bool
+	args: doc.At
+}
+
+struct DeliveryDef[T] {
+	flight: ProjectileFlight[T]
+	speed: T
+	homing: bool
+	arc: bool
+	collide: bool
+	arc_height: T
+	scatter: T
+	falloff: T
+	delay: T
+	lifetime: T
+	interval: T
+	trigger: AreaTrigger
+	motion: AreaMotion
+	max_triggers: int
+	sight: T
+	blocks_vision: T
+	teleport: bool
+	teleport_offset: Place[T]
+	death_spawn: int
+	jumps: int
+	jump_radius: T
+	jump_falloff: T
+	origins: int
+	consume: bool
+	goal: int
+	on_arrive: int
+	on_expire: int
+	on_death: int
+	lifetime_max: T
+	accel: T
+	min_speed: T
+	max_speed: T
+	from_point: bool
+	grow: T
+	orbit_a: T
+	orbit_b: T
+	orbit_speed: T
+	orbit_expand: T
+	stagger: T
+	offsets: [real.Flat[T]]
+	shuffle: bool
+	shots: int
+}
+
+struct CycleDef[T] {
+	id: str
+	length: T
+	offset: T
+	phases: [CyclePhase[T]]
+}
+
+struct CyclePhase[T] {
+	id: str
+	until: T
+	status: int
+}
+
+struct HazardDef[T] {
+	field: int
+	area: str
+	status: int
+	damage: T
+	tags: u64
+	layers: int
+}
+
+struct ItemDrop[T] {
+	item: int
+	chance: T
+}
+
+struct RouteRules[T] {
+	lines: int
+	column_padding: T
+	fly_column_padding: T
+	trim: T
+	smooth: int
+	in_out: T
+	jitter: T
+	fade: T
+	coverage_step: T
+	groups: bool
+	row_spacing: T
+	fly_row_spacing: T
+	fly_all: bool
+	fly_single: bool
+}
+
+fn new_ai_player_rules[T: real.Real](one: T) -> AIPlayerRules {
+	return AIPlayerRules {
+		set: false
+		preset: ""
+		knobs: new_ai_rules(one)
+		think_ticks: -1
+		aggression_milli: -1
+	}
+}
+
+fn new_ai_rules[T: real.Real](one: T) -> AIRules {
+	return AIRules {
+		workers_per_base: -1
+		first_attack_army: -1
+		army_growth: -1
+		max_attack_army: -1
+		towers: -1
+		scouts: -1
+		invasion_size: -1
+		climb_weight: -1
+		exposure_weight: -1
+		escalate_seconds: -1
+		terrain: -1
+	}
+}
+
+fn new_ability_def[T: real.Real](one: T) -> AbilityDef[T] {
+	return AbilityDef {
+		id: ""
+		name: ""
+		target: TargetKind.None
+		range: real.whole(one, 6)
+		cooldown: real.whole(one, 10)
+		initial_cooldown: real.whole(one, 0)
+		energy_cost: real.whole(one, 0)
+		cost: []
+		required_level: 1
+		requires: []
+		autocast: true
+		effects: []
+		payload: -1
+		aura: false
+		aura_radius: real.whole(one, 0)
+		cast_time: real.whole(one, 0)
+		backswing: real.whole(one, 0)
+		channel: false
+		channel_time: real.whole(one, 0)
+		channel_interval: real.ratio(one, 1, 2)
+		charges_max: 0
+		smart: SmartRule.Auto
+		levels: []
+		card_slot: rules.nowhere()
+	}
+}
+
+fn new_cycle_def[T: real.Real](one: T) -> CycleDef[T] {
+	return CycleDef {
+		id: ""
+		length: real.whole(one, 600)
+		offset: real.whole(one, 0)
+		phases: []
+	}
+}
+
+fn new_cycle_phase[T: real.Real](one: T) -> CyclePhase[T] {
+	return CyclePhase {
+		id: ""
+		until: real.whole(one, 0)
+		status: -1
+	}
+}
+
+fn new_diggable_def[T: real.Real](one: T) -> DiggableDef[T] {
+	return DiggableDef {
+		ch: 'D'
+		hardness: real.whole(one, 3)
+		yields: []
+		infinite: false
+		fortifiable: true
+	}
+}
+
+fn new_effect_def[T: real.Real](one: T) -> EffectDef[T] {
+	return EffectDef {
+		kind: EffectKind.Damage
+		amount: real.whole(one, 0)
+		amount_max: real.whole(one, 0)
+		random_amount: false
+		chain_fx: ""
+		use_weapon_damage: false
+		weapon_damage: real.whole(one, 0)
+		weapon_index: 0
+		percent: real.whole(one, 0)
+		radius: real.whole(one, 0)
+		duration: real.whole(one, 0)
+		chance: real.whole(one, 1)
+		damage_type: 0
+		mod: new_stat_mod(one)
+		spawn_type: 0xFFFF
+		count: 1
+		limit: 0
+		enemies: true
+		allies: false
+		filter: new_target_filter(one)
+		status: -1
+		payload: -1
+		delivery: new_delivery_def(one)
+		resource: -1
+		transfer: false
+		gain: []
+		to_type: 0xFFFF
+		keep_chance: real.whole(one, 0)
+		level_delta: 0
+		dispel_tags: 0
+		dispel_from: 0
+		mode: 0
+		fake: false
+		of_lost: false
+		from_caster: false
+		kill_tags: 0
+		tp_from: 0
+		tp_to: 0
+		script_fn: ""
+		script_args: rules.nowhere()
+		field_name: ""
+		field: -1
+		field_op: 0
+		field_amount: real.whole(one, 0)
+		field_value: 0
+		budget: 0
+		area_radius: false
+		levels: real.whole(one, 0)
+		levels_max: false
+		slot_mask: 0
+		duration_max: real.whole(one, 0)
+		every: real.whole(one, 0)
+		run_to: -1
+		max_points: 1
+		target_chance: real.whole(one, 1)
+		swap_type: false
+	}
+}
+
+fn new_env_def[T: real.Real](one: T) -> EnvDef[T] {
+	return EnvDef {
+		active: false
+		scale: real.whole(one, 1)
+		weather: new_env_weather_def(one)
+		wind: new_env_wind_def(one)
+		zones: []
+		splines: []
+		trample: []
+		fog: new_env_fog_def(one)
+	}
+}
+
+fn new_env_spline[T: real.Real](one: T) -> EnvSpline[T] {
+	return EnvSpline {
+		id: ""
+		points: []
+		nodes: []
+		cum: []
+		length: real.whole(one, 0)
+		loop: false
+		skill: -1
+		velocity: real.whole(one, 100)
+		emit_period: real.whole(one, 10)
+		first_emission: real.whole(one, -1)
+		enabled: true
+	}
+}
+
+fn new_env_trample_def[T: real.Real](one: T) -> EnvTrampleDef[T] {
+	return EnvTrampleDef {
+		field_id: ""
+		kill_id: ""
+		field: -1
+		per_second: real.whole(one, 0)
+		speed: []
+		lerp_speed: real.whole(one, -1)
+		restore: real.whole(one, 0)
+		snow_restore: false
+		kill_field: -1
+		kill_above: 1
+		hide_status: -1
+		hide_above: real.whole(one, 0)
+		skip_roads: true
+	}
+}
+
+fn new_env_zone[T: real.Real](one: T) -> EnvZone[T] {
+	return EnvZone {
+		id: ""
+		tag: ""
+		kind: EnvZoneKind.Other
+		poly: []
+		center: Place { x: real.whole(one, 0), y: real.whole(one, 0), z: real.whole(one, 0) }
+		radius: real.whole(one, 0)
+		slowdown: real.whole(one, 1)
+	}
+}
+
+fn new_faction_def[T: real.Real](one: T) -> FactionDef[T] {
+	return FactionDef {
+		id: ""
+		name: ""
+		start: []
+	}
+}
+
+fn new_faction_start[T: real.Real](one: T) -> FactionStart[T] {
+	return FactionStart {
+		type: 0
+		dx: real.whole(one, 0)
+		dz: real.whole(one, 0)
+		count: 1
+	}
+}
+
+fn new_field_effect_def[T: real.Real](one: T) -> FieldEffectDef[T] {
+	return FieldEffectDef {
+		kind: FieldEffectKind.Damage
+		above: 1
+		period: 10
+		per_second: real.whole(one, 0)
+		damage_type: 0
+		mul: real.whole(one, 1)
+		height: real.whole(one, 2)
+		status: -1
+		seconds: real.whole(one, 0)
+		resource: -1
+		scaled: false
+		who: FieldWho.Any
+		tags: 0
+		not_tags: 0
+		units: true
+		structures: true
+		all: false
+	}
+}
+
+fn new_field_emit_def[T: real.Real](one: T) -> FieldEmitDef[T] {
+	return FieldEmitDef {
+		field: -1
+		amount: 0
+		radius: real.whole(one, 0)
+		mode: 0
+		period: 10
+		while_building: false
+	}
+}
+
+fn new_field_kernel_def[T: real.Real](one: T) -> FieldKernelDef {
+	return FieldKernelDef {
+		kind: FieldKernelKind.Decay
+		period: 5
+		phase: 0
+		amount: 0
+		percent: 0
+		rate: 0
+		eight: false
+		above: 1
+		below: 1
+		set: 1
+		chance: 0
+		fuel_chance: 0
+		fuel: new_field_fuel_def(one)
+		units_per_height: 65536
+		min_depth: 0
+		fuel_field: -1
+		out: 0
+	}
+}
+
+fn new_grid_field_def[T: real.Real](one: T) -> GridFieldDef[T] {
+	return GridFieldDef {
+		id: ""
+		fixed: false
+		resolution: 1
+		def: 0
+		min: (-2147483647-1)
+		max: 2147483647
+		per_player: false
+		kernels: []
+		effects: []
+		view: rules.nowhere()
+		initial: rules.nowhere()
+	}
+}
+
+fn new_hazard_def[T: real.Real](one: T) -> HazardDef[T] {
+	return HazardDef {
+		field: -1
+		area: ""
+		status: -1
+		damage: real.whole(one, 0)
+		tags: 0
+		layers: 1
+	}
+}
+
+fn new_item_def[T: real.Real](one: T) -> ItemDef[T] {
+	return ItemDef {
+		id: ""
+		name: ""
+		cost: []
+		mods: []
+		heal: real.whole(one, 0)
+		energy: real.whole(one, 0)
+		status: -1
+		status_duration: real.whole(one, 10)
+		charges: 0
+		consumable: true
+	}
+}
+
+fn new_level_def[T: real.Real](one: T) -> LevelDef[T] {
+	return LevelDef {
+		at: real.whole(one, 0)
+		mod_tags: []
+		mod_stat: []
+		mod_add: []
+		mod_mul: []
+		decay_every: real.whole(one, 0)
+		decay_amount: real.whole(one, 0)
+		decay_after: real.whole(one, 0)
+	}
+}
+
+fn new_mod_target[T: real.Real](one: T) -> ModTarget {
+	return ModTarget {
+		tags: 0
+		type: NO_TYPE
+		all: false
+	}
+}
+
+fn new_modes_rules[T: real.Real](one: T) -> ModesRules[T] {
+	return ModesRules {
+		any: false
+		stats: false
+		garrison_points: true
+		domination: false
+		dom_hold: real.ratio(one, 3, 2)
+		dom_rule: DominationRule.Auto
+		dom_type: 0xFFFF
+		dom_garrison: -1
+		koh: false
+		koh_score: real.whole(one, 300)
+		koh_team_score: real.whole(one, 300)
+		koh_rate: real.whole(one, 1)
+		koh_alarm: real.whole(one, 100)
+		koh_type: 0xFFFF
+		koh_garrison: -1
+		time_limit: false
+		time_seconds: real.whole(one, 120)
+		time_win: TimeWin.MaxPoints
+		time_coef: real.whole(one, 1)
+		time_speed: []
+		sudden_death: false
+		sd_at: real.whole(one, 0)
+		sd_preview: real.whole(one, 3)
+		sd_preview_speed: real.ratio(one, 1, 2)
+		sd_end: real.whole(one, 0)
+		sd_counter: real.whole(one, 0)
+		sd_status: -1
+		sd_rule_sets: []
+		zones: false
+		zone_start: []
+		zone_steps: []
+		zone_neutral_type: 0xFFFF
+		zone_sd_delay: real.whole(one, 0)
+		conquest_team: false
+		timed_rules: []
+		levels: []
+	}
+}
+
+fn new_player_ability_def[T: real.Real](one: T) -> PlayerAbilityDef[T] {
+	return PlayerAbilityDef {
+		id: ""
+		name: ""
+		cost: []
+		cooldown: real.whole(one, 0)
+		initial_cooldown: real.whole(one, 0)
+		charges_max: 0
+		rearm_cost: []
+		rearm_time: real.whole(one, 30)
+		target: TargetKind.Point
+		effects: []
+		payload: -1
+		cast_time: real.whole(one, 0)
+		requires: []
+		passive: false
+		status: -1
+		auto_every: real.whole(one, 0)
+		smart: SmartRule.Auto
+		levels: []
+	}
+}
+
+fn new_projectile_flight[T: real.Real](one: T) -> ProjectileFlight[T] {
+	return ProjectileFlight {
+		enabled: false
+		homing: false
+		block_terrain: true
+		radius: real.ratio(one, 1, 10)
+		max_distance: real.whole(one, 30)
+		lifetime: real.whole(one, 10)
+		gravity: real.whole(one, 0)
+		vertical_speed: real.whole(one, 0)
+		split_budget: 64
+		modifiers: []
+		arc: false
+		arc_height: real.whole(one, 0)
+		arc_height_per_distance: real.whole(one, 0)
+	}
+}
+
+fn new_projectile_modifier[T: real.Real](one: T) -> ProjectileModifier[T] {
+	return ProjectileModifier {
+		kind: ProjectileModKind.Damage
+		factor: real.whole(one, 1)
+		radius: real.whole(one, 5)
+		angle: real.whole(one, 30)
+		after: real.whole(one, 0)
+		count: 1
+		timed: false
+	}
+}
+
+fn new_raid_interact_def[T: real.Real](one: T) -> RaidInteractDef[T] {
+	return RaidInteractDef {
+		on: false
+		hold: real.whole(one, 2)
+		range: real.whole(one, 2)
+		loot: -1
+		objective: ""
+		fn_: ""
+		uses: 1
+		cooldown: real.whole(one, 0)
+		consume: true
+		single: true
+		interrupt_on_damage: false
+		leave: RaidLeave.Reset
+	}
+}
+
+fn new_raid_loot_entry[T: real.Real](one: T) -> RaidLootEntry[T] {
+	return RaidLootEntry {
+		item: -1
+		res: -1
+		count_min: 1
+		count_max: 1
+		amount: real.whole(one, 0)
+		weight: 1
+	}
+}
+
+fn new_raid_loot_table[T: real.Real](one: T) -> RaidLootTable[T] {
+	return RaidLootTable {
+		id: ""
+		rolls_min: 1
+		rolls_max: 1
+		entries: []
+		total: 0
+	}
+}
+
+fn new_raid_objective_def[T: real.Real](one: T) -> RaidObjectiveDef[T] {
+	return RaidObjectiveDef {
+		id: ""
+		text: ""
+		kind: RaidObjKind.Script
+		item: -1
+		type: 0xFFFF
+		x: real.whole(one, 0)
+		z: real.whole(one, 0)
+		radius: real.whole(one, 3)
+		count: 1
+		shared: false
+		required: false
+		reward: []
+	}
+}
+
+fn new_resource_def[T: real.Real](one: T) -> ResourceDef[T] {
+	return ResourceDef {
+		id: ""
+		name: ""
+		kind: ResourceKind.Stock
+		start: real.whole(one, 0)
+		storage: real.whole(one, 0)
+		capped: false
+		field: false
+		field_regrow: real.whole(one, 0)
+		field_cell_max: real.whole(one, 100)
+		deficit_production_mult: real.ratio(one, 1, 2)
+		deficit_disable_tags: 0
+		global: false
+		convert_to: -1
+		regen: real.whole(one, 0)
+		convert_rate: real.whole(one, 1)
+		gain_kill: real.whole(one, 0)
+		gain_capture: real.whole(one, 0)
+		gain_captured: real.whole(one, 0)
+		gain_upgrade: real.whole(one, 0)
+		gain_lost: real.whole(one, 0)
+		gain_defended: real.whole(one, 0)
+		min: real.whole(one, 0)
+		hud_label_format: ""
+		per_unit_mods: []
+	}
+}
+
+fn new_resource_levels[T: real.Real](one: T) -> ResourceLevels[T] {
+	return ResourceLevels {
+		res: -1
+		levels: []
+	}
+}
+
+fn new_room_def[T: real.Real](one: T) -> RoomDef[T] {
+	return RoomDef {
+		id: ""
+		name: ""
+		cost: []
+		supply: real.whole(one, 0)
+		income: []
+		storage: []
+		provides: []
+		work_yield: []
+		work_cost: []
+		work_xp: real.whole(one, 0)
+		view: rules.nowhere()
+	}
+}
+
+fn new_rules[T: real.Real](one: T) -> Rules[T] {
+	return Rules {
+		acquisition_order: AcquisitionOrder.Nearest
+		modifier_groups: []
+		has_min_unit_speed: false
+		has_max_unit_speed: false
+		min_unit_speed: real.whole(one, 0)
+		max_unit_speed: real.whole(one, 0)
+		scripted_ai: false
+		ai_controller: "builtin"
+		mech: new_mech_rules(one)
+		overkill: false
+		resources: []
+		tag_names: []
+		armor_types: []
+		damage_types: []
+		damage_table: []
+		types: []
+		techs: []
+		factions: []
+		upkeep: []
+		supply_cap: real.whole(one, 200)
+		max_queue: 5
+		cost_model: CostModel.Upfront
+		sell_refund: real.ratio(one, 1, 2)
+		build_radius: 0
+		level_height: real.ratio(one, 3, 2)
+		wave_clock: real.whole(one, 0)
+		auto_build_pool: []
+		auto_build_cost: []
+		auto_build_growth: real.whole(one, 0)
+		victory: new_victory_rules(one)
+		heights: new_height_rules(one)
+		ai: new_ai_rules(one)
+		fog: new_fog_rules(one)
+		terrain: new_terrain_rules(one)
+		regions: new_region_rules(one)
+		diggables: []
+		rooms: []
+		territory: new_territory_rules(one)
+		hand: new_hand_rules(one)
+		possession: new_possession_rules(one)
+		player_abilities: []
+		payloads: []
+		statuses: []
+		status_tag_names: []
+		st_temp: -1
+		st_link: -1
+		st_redirect: -1
+		st_fake: -1
+		any_collect: false
+		any_hit_cap: false
+		any_death_gain: false
+		user_statuses: 0
+		loadout_slots: 0
+		building_storage: false
+		road_network: new_road_network_rules(one)
+		lanes: new_lane_rules(one)
+		routes: new_route_rules(one)
+		movement: new_movement_rules(one)
+		settlers: false
+		advanced_effects: false
+		dungeon: false
+		armor: new_armor_rules(one)
+		heroes: new_hero_rules(one)
+		originals: false
+		player_mod_types: []
+		per_unit_resources: []
+		foundation: new_foundation_rules(one)
+		traps: []
+		fidelity: false
+		st_trap_hidden: -1
+		st_trap_seen: -1
+		grid_fields: []
+		raid: new_raid_rules(one)
+		modes: new_modes_rules(one)
+		perk_hits: []
+	}
+}
+
+fn new_stat_mod[T: real.Real](one: T) -> StatMod[T] {
+	return StatMod {
+		stat: Stat.Damage
+		add: real.whole(one, 0)
+		mul: real.whole(one, 1)
+		lerp: real.whole(one, 0)
+		floor_: real.whole(one, 0)
+		stacking_group: 0
+	}
+}
+
+fn new_status_def[T: real.Real](one: T) -> StatusDef[T] {
+	return StatusDef {
+		id: ""
+		name: ""
+		tags: 0
+		flags: 0
+		mods: []
+		tick_amount: real.whole(one, 0)
+		tick_damage_type: 0
+		tick_interval: real.whole(one, 1)
+		tick_payload: -1
+		shield: real.whole(one, 0)
+		stacking: Stacking.Refresh
+		max_stacks: 1
+		on_expire: -1
+		on_captured: -1
+		on_hit: -1
+		income_mult: []
+		garrison_per_second: real.whole(one, 0)
+		send_share: real.whole(one, 1)
+		capture_sent: false
+		view: rules.nowhere()
+		spread_chance: real.whole(one, 1)
+		slots: 0
+		on_spawn: -1
+		end_on_capture: false
+		commandable: false
+		command_capture: false
+		command_percent: real.whole(one, 0)
+		transfer: false
+		transfer_grab: real.whole(one, 0)
+		transfer_fill: real.whole(one, 0)
+		transfer_speed: real.whole(one, 1)
+		transfer_percent: real.whole(one, 1)
+		collect: false
+		collect_add: real.whole(one, 0)
+		hit_cap: real.whole(one, 0)
+		end_when_empty: false
+		death_gain: []
+	}
+}
+
+fn new_tech_def[T: real.Real](one: T) -> TechDef[T] {
+	return TechDef {
+		id: ""
+		name: ""
+		cost: []
+		levels: 1
+		cost_growth: real.whole(one, 0)
+		time: real.whole(one, 30)
+		requires: []
+		effects: []
+		requires_any_count: 0
+		requires_any: []
+		card_slot: rules.nowhere()
+		hotkey: ""
+	}
+}
+
+fn new_time_slot[T: real.Real](one: T) -> TimeSlot[T] {
+	return TimeSlot {
+		check_time: false
+		inverse: false
+		from: real.whole(one, 0)
+		to: real.whole(one, 0)
+		iterate: false
+		every: real.whole(one, 0)
+		duration: real.whole(one, 0)
+		level_behind: false
+		behind: 0
+		every_abilities: 0
+	}
+}
+
+fn new_timed_rule[T: real.Real](one: T) -> TimedRule[T] {
+	return TimedRule {
+		status: -1
+		slots: []
+		level_res: -1
+	}
+}
+
+fn new_toggle_def[T: real.Real](one: T) -> ToggleDef[T] {
+	return ToggleDef {
+		ability: -1
+		status: -1
+		drain: real.whole(one, 0)
+	}
+}
+
+fn new_trap_def[T: real.Real](one: T) -> TrapDef[T] {
+	return TrapDef {
+		radius: real.whole(one, 1)
+		filter: new_target_filter(one)
+		payload: -1
+		charges: 0
+		rearm: real.whole(one, 2)
+		arm_time: real.whole(one, 0)
+		hidden: true
+		reveal_for: real.whole(one, 3)
+		remove_when_empty: true
+	}
+}
+
+fn new_trig_action[T: real.Real](one: T) -> TrigAction[T] {
+	return TrigAction {
+		kind: MESSAGE
+		player: new_trig_player(one)
+		filter: new_trig_filter(one)
+		area: -1
+		triggering_unit: false
+		type: NO_TYPE
+		count: 1
+		index: -1
+		amount: real.whole(one, 0)
+		duration: real.whole(one, 0)
+		mod: new_stat_mod(one)
+		at: Place { x: real.whole(one, 0), y: real.whole(one, 0), z: real.whole(one, 0) }
+		has_at: false
+		attack_move: false
+		text: ""
+		name: ""
+		op: ""
+		speaker: ""
+		portrait: ""
+		voice: ""
+		flag: false
+		args: rules.nowhere()
+	}
+}
+
+fn new_trig_condition[T: real.Real](one: T) -> TrigCondition[T] {
+	return TrigCondition {
+		kind: COUNT_
+		player: new_trig_player(one)
+		filter: new_trig_filter(one)
+		area: -1
+		index: -1
+		name: ""
+		cmp: TrigCmp.Ge
+		value: real.whole(one, 0)
+		negate: false
+		args: rules.nowhere()
+	}
+}
+
+fn new_trig_filter[T: real.Real](one: T) -> TrigFilter {
+	return TrigFilter {
+		type: NO_TYPE
+		tags: 0
+		structures: false
+		units: false
+	}
+}
+
+fn new_trig_player[T: real.Real](one: T) -> TrigPlayer {
+	return TrigPlayer {
+		slot: -1
+		rel: 0
+	}
+}
+
+fn new_trigger_def[T: real.Real](one: T) -> TriggerDef[T] {
+	return TriggerDef {
+		id: ""
+		once: true
+		enabled: true
+		for_each_player: false
+		event: TrigEvent.Start
+		seconds: real.whole(one, 0)
+		area: -1
+		filter: new_trig_filter(one)
+		player: new_trig_player(one)
+		index: -1
+		name: ""
+		cmp: TrigCmp.Ge
+		value: real.whole(one, 0)
+		conditions: []
+		actions: []
+	}
+}
+
+fn new_unit_type[T: real.Real](one: T) -> UnitType[T] {
+	return UnitType {
+		mech: new_mech_type(one)
+		id: ""
+		name: ""
+		tags: 0
+		structure: false
+		walls: []
+		collider: false
+		max_hp: real.whole(one, 100)
+		armor: real.whole(one, 0)
+		armor_type: 0
+		regen: real.whole(one, 0)
+		invulnerable: false
+		selectable: true
+		radius: real.ratio(one, 1, 2)
+		vision_block: real.whole(one, 0)
+		eye_height: real.whole(one, 0)
+		sees_over: false
+		mass: real.whole(one, 1)
+		layer: LAYER_GROUND
+		path_layer: LAYER_GROUND
+		max_slope: real.whole(one, -1)
+		speed: real.whole(one, 0)
+		transit_speed: real.whole(one, 0)
+		footprint_w: 0
+		footprint_h: 0
+		body_height: real.whole(one, 0)
+		sight: real.whole(one, 8)
+		weapons: []
+		max_energy: real.whole(one, 0)
+		energy_regen: real.whole(one, 0)
+		start_energy: real.whole(one, 0)
+		abilities: []
+		statuses: []
+		level: 1
+		blocks_lanes: false
+		hero: false
+		xp_levels: []
+		per_level: []
+		xp_value: real.whole(one, 0)
+		bounty: []
+		unique_: false
+		members: 1
+		reinforce_cost: []
+		reinforce_time: real.whole(one, 4)
+		cost: []
+		build_time: real.whole(one, 10)
+		supply_used: real.whole(one, 0)
+		supply_provided: real.whole(one, 0)
+		income: []
+		storage: []
+		provides: []
+		consumes: []
+		produces: []
+		researches: []
+		builds: []
+		build_mode: BuildMode.Walk
+		build_power: real.whole(one, 1)
+		gathers: []
+		resource_node: -1
+		resource_amount: real.whole(one, 0)
+		owner_only: false
+		dropoff_mask: 0
+		requires: []
+		charges_max: 0
+		charge_interval: real.whole(one, 0)
+		warp_field: -1
+		warp_time: real.whole(one, 0)
+		place_on: NO_TYPE
+		takes_over_node: false
+		terrain_req: TerrainReq.Any
+		extends_base: true
+		creep_radius: 0
+		field_spawn_rate: real.whole(one, 0)
+		field_spawn_res: -1
+		field_spawn_radius: 3
+		deploys_to: NO_TYPE
+		wreck: []
+		sellable: true
+		garrison_max: 0
+		spawn_unit: NO_TYPE
+		spawn_interval: real.whole(one, 0)
+		capturable: false
+		garrison_defense: real.whole(one, 1)
+		garrison_decay: real.whole(one, 1)
+		enters_garrison: false
+		capture_time: real.whole(one, 0)
+		capture_radius: real.whole(one, 3)
+		victory_point: false
+		captures_region: false
+		leash: real.whole(one, 10)
+		wanders: false
+		wander_radius: real.whole(one, 20)
+		worker: false
+		counts_for_victory: true
+		key: false
+		wave_unit: NO_TYPE
+		wave_count: 1
+		upgrades: []
+		score: real.whole(one, 1)
+		dig_rate: real.whole(one, 0)
+		claimer_time: real.whole(one, 0)
+		claim_radius: real.whole(one, 0)
+		claim_rate: real.whole(one, 0)
+		claimed_by_territory: false
+		has_needs: false
+		needs: new_needs_def(one)
+		attractable: false
+		attract: new_attract_def(one)
+		portal_interval: real.whole(one, 0)
+		portal_pool: []
+		store_capacity: real.whole(one, 0)
+		recipe: new_recipe_def(one)
+		carrier_capacity: real.whole(one, 0)
+		train_from: NO_TYPE
+		auto_train_unit: NO_TYPE
+		auto_train_interval: real.whole(one, 5)
+		armor2: real.whole(one, 0)
+		class_armors: []
+		class_mask: 0
+		shield_max: real.whole(one, 0)
+		shield_regen: real.whole(one, 0)
+		shield_delay: real.whole(one, 10)
+		shield_armor: real.whole(one, 0)
+		max_gatherers: 0
+		field_id: -1
+		field_radius: real.whole(one, 0)
+		needs_field: -1
+		queue_slots: 1
+		crewed: false
+		crew: NO_TYPE
+		crew_open: false
+		crew_accepts: 0
+		crews: false
+		infect_by: 0
+		infect_spawn: NO_TYPE
+		infect_count: 1
+		eats: 0
+		resurface: real.whole(one, 60)
+		on_death: -1
+		upgrade_garrison: 0
+		capture_as: NO_TYPE
+		garrison_keep: 0
+		clash: false
+		player_mods: []
+		player_mods_max: 0
+		player_mods_by_count: []
+		learn_at: []
+		cost_growth: real.whole(one, 0)
+		crush_tags: 0
+		faction_mask: 0
+		auto_train_advance: true
+		requires_regions: 0
+		owns_region: false
+		death_field_res: -1
+		death_field_radius: real.whole(one, 3)
+		death_field_amount: real.whole(one, 100)
+		foundation: false
+		weathers: true
+		trap: -1
+		field_emit: []
+		view: rules.nowhere()
+		card_slot: rules.nowhere()
+		hotkey: ""
+	}
+}
+
+fn new_upkeep_tier[T: real.Real](one: T) -> UpkeepTier[T] {
+	return UpkeepTier {
+		supply: real.whole(one, 0)
+		gather_mult: real.whole(one, 1)
+		res_mask: 0xFFFFFFFF
+		income_mult: real.whole(one, 1)
+	}
+}
+
+fn new_veterancy_table[T: real.Real](one: T) -> VeterancyTable[T] {
+	return VeterancyTable {
+		xp: []
+		per_level: []
+		set: false
+	}
+}
+
+fn new_weapon_def[T: real.Real](one: T) -> WeaponDef[T] {
+	return WeaponDef {
+		flight: new_projectile_flight(one)
+		id: ""
+		range: real.whole(one, 1)
+		min_range: real.whole(one, 0)
+		damage: real.whole(one, 5)
+		cooldown: real.whole(one, 1)
+		precise_cooldown: true
+		windup: real.whole(one, 0)
+		backswing: real.whole(one, 0)
+		targets: LAYER_GROUND
+		target_tags: 0
+		ignore_tags: 0
+		extra_targets: 0
+		extra_target_tags: 0
+		extra_ignore_tags: 0
+		projectile_speed: real.whole(one, 0)
+		splash: real.whole(one, 0)
+		damage_type: 0
+		on_hit: -1
+		on_hit_chance: real.whole(one, 1)
+		charge_time: real.whole(one, 0)
+		range_aspect: real.whole(one, 1)
+		armor_class: 0
+		attack_light: true
+		hits_walls: false
+		wrecks_tag: ""
+		bonus: []
+		kills_crew: real.whole(one, 0)
+		attacks: []
+	}
+}
+
+fn new_zone_step[T: real.Real](one: T) -> ZoneStep[T] {
+	return ZoneStep {
+		rect: new_mode_rect(one)
+		stay: real.whole(one, 0)
+		move: real.whole(one, 0)
+		next: -1
+	}
+}
+
+fn new_armor_rules[T: real.Real](one: T) -> ArmorRules[T] {
+	return ArmorRules {
+		model: ArmorModel.Subtract
+		negative_exp: false
+		plain_floor: false
+		classes: []
+		base_classes: 0
+		per_point: real.ratio(one, 6, 100)
+		min_damage: real.whole(one, 0)
+		min_share: real.ratio(one, 1, 5)
+	}
+}
+
+fn new_attract_def[T: real.Real](one: T) -> AttractDef[T] {
+	return AttractDef {
+		rooms: []
+		resources: []
+		weight: real.whole(one, 1)
+	}
+}
+
+fn new_delivery_def[T: real.Real](one: T) -> DeliveryDef[T] {
+	return DeliveryDef {
+		flight: new_projectile_flight(one)
+		speed: real.whole(one, 12)
+		homing: false
+		arc: false
+		collide: false
+		arc_height: real.whole(one, 2)
+		scatter: real.whole(one, 0)
+		falloff: real.whole(one, 0)
+		delay: real.whole(one, 0)
+		lifetime: real.whole(one, 0)
+		interval: real.whole(one, 1)
+		trigger: AreaTrigger.Once
+		motion: AreaMotion.Static
+		max_triggers: 0
+		sight: real.whole(one, 0)
+		blocks_vision: real.whole(one, 0)
+		teleport: false
+		teleport_offset: Place { x: real.whole(one, 0), y: real.whole(one, 0), z: real.whole(one, 0) }
+		death_spawn: 0xFFFF
+		jumps: 0
+		jump_radius: real.whole(one, 4)
+		jump_falloff: real.whole(one, 1)
+		origins: -1
+		consume: false
+		goal: 0
+		on_arrive: -1
+		on_expire: -1
+		on_death: -1
+		lifetime_max: real.whole(one, 0)
+		accel: real.whole(one, 0)
+		min_speed: real.whole(one, 0)
+		max_speed: real.whole(one, 0)
+		from_point: false
+		grow: real.whole(one, 0)
+		orbit_a: real.whole(one, 0)
+		orbit_b: real.whole(one, 0)
+		orbit_speed: real.whole(one, 0)
+		orbit_expand: real.whole(one, 0)
+		stagger: real.whole(one, 0)
+		offsets: []
+		shuffle: false
+		shots: 0
+	}
+}
+
+fn new_env_fog_def[T: real.Real](one: T) -> EnvFogDef[T] {
+	return EnvFogDef {
+		memory: true
+		start_size: real.whole(one, 0)
+		start_time: real.whole(one, 0)
+	}
+}
+
+fn new_env_weather_def[T: real.Real](one: T) -> EnvWeatherDef[T] {
+	return EnvWeatherDef {
+		rain: false
+		snow: false
+		lightning: false
+		blizzard: false
+		winter: false
+		puddles_fill: real.whole(one, 20)
+		puddles_dry: real.whole(one, 20)
+		rain_wait: real.whole(one, 60)
+		no_rain_wait: real.whole(one, 30)
+		snow_restore: real.ratio(one, 5, 1000)
+		snow_wait: real.whole(one, 30)
+		snow_fill_chance: real.ratio(one, 6, 10)
+		snow_fill_min: real.whole(one, 40)
+		snow_fill_max: real.whole(one, 60)
+		blizzard_wait: real.whole(one, 30)
+		blizzard_fill: real.whole(one, 40)
+		blizzard_kill_speed: real.whole(one, 5)
+		blizzard_speed: real.ratio(one, 1, 2)
+		blizzard_resist_min: real.whole(one, 1)
+		blizzard_resist_max: real.whole(one, 2)
+		lightning_kill_time: real.whole(one, 2)
+		lightning_range: real.whole(one, 80)
+		lightning_time: real.whole(one, 30)
+		lightning_wait: real.whole(one, 30)
+		lightning_kill_chance: 70
+		lightning_structure_kill: 10
+		burn_id: ""
+		rain_spread: real.ratio(one, 1, 2)
+		blizzard_var: "blizzard"
+		burn_field: -1
+		burn_value: 100
+		burn_radius: real.whole(one, 0)
+	}
+}
+
+fn new_env_wind_def[T: real.Real](one: T) -> EnvWindDef[T] {
+	return EnvWindDef {
+		enabled: false
+		idle_min: real.whole(one, 5)
+		idle_max: real.whole(one, 10)
+		blow_min: real.whole(one, 5)
+		blow_max: real.whole(one, 10)
+		force_min: real.whole(one, 40)
+		force_max: real.whole(one, 80)
+	}
+}
+
+fn new_field_fuel_def[T: real.Real](one: T) -> FieldFuelDef {
+	return FieldFuelDef {
+		field: -1
+		field_min: 1
+		materials: []
+		terrain: ""
+		tags: 0
+	}
+}
+
+fn new_fog_rules[T: real.Real](one: T) -> FogRules[T] {
+	return FogRules {
+		mode: FogMode.Full
+		share_allies: true
+		line_of_sight: false
+		rock_height: real.whole(one, 2)
+		ellipse: 1
+		memory: 0
+	}
+}
+
+fn new_foundation_rules[T: real.Real](one: T) -> FoundationRules[T] {
+	return FoundationRules {
+		enabled: false
+		start_hp: real.ratio(one, 1, 2)
+		decay: real.ratio(one, 1, 4)
+		floor_: real.ratio(one, 1, 2)
+		lost_with_building: true
+	}
+}
+
+fn new_hand_rules[T: real.Real](one: T) -> HandRules[T] {
+	return HandRules {
+		max: 0
+		own_territory_only: true
+		slap_damage: real.whole(one, 5)
+		slap_duration: real.whole(one, 10)
+		slap_speed: real.ratio(one, 3, 2)
+		slap_work: real.ratio(one, 3, 2)
+	}
+}
+
+fn new_height_rules[T: real.Real](one: T) -> HeightRules[T] {
+	return HeightRules {
+		block_vision: true
+		miss_uphill: real.whole(one, 0)
+		range_per_level: real.whole(one, 0)
+		damage_per_level: real.whole(one, 0)
+	}
+}
+
+fn new_hero_rules[T: real.Real](one: T) -> HeroRules[T] {
+	return HeroRules {
+		skills: false
+		max: 0
+		free_first: false
+		tiers: []
+		revive: false
+		revive_share: real.ratio(one, 1, 2)
+		revive_per_level: real.ratio(one, 1, 10)
+		revive_time_share: real.whole(one, 1)
+		revive_max_time: real.whole(one, 0)
+		revive_max_cost: []
+	}
+}
+
+fn new_lane_rules[T: real.Real](one: T) -> LaneRules[T] {
+	return LaneRules {
+		enabled: false
+		left: 0
+		right: 0
+		spacing: real.ratio(one, 35, 100)
+	}
+}
+
+fn new_mech_rules[T: real.Real](one: T) -> MechRules[T] {
+	return MechRules {
+		any: false
+		defend_radius: real.whole(one, 6)
+		retreat: false
+		retreat_speed: real.ratio(one, 5, 4)
+		retreat_damage_taken: real.ratio(one, 3, 4)
+		transports: false
+		detection: false
+		max_detect: real.whole(one, 0)
+		toggles: false
+		veterancy: false
+		vet: new_veterancy_table(one)
+		vet_heal: true
+		vet_from_cost: real.whole(one, 1)
+		walls: false
+		gates: false
+		bridges: false
+		tunnels: false
+		ammo: false
+		merge: false
+		tunnel_nets: []
+		market: false
+		currency: -1
+		base_price: []
+		market_fee: real.ratio(one, 3, 10)
+		price_step: real.whole(one, 3)
+		lot: real.whole(one, 100)
+		tribute_fee: real.ratio(one, 3, 10)
+		tribute: false
+		diplomacy: false
+		traders: false
+		items: []
+		has_items: false
+		cycles: []
+		hazards: []
+		deck: false
+		hand: 4
+		deploy_near: real.whole(one, 0)
+		deploy_own_half: false
+		cover_levels: []
+		cover_tags: 0
+		suppression: false
+		sup_decay: real.whole(one, 10)
+		sup_suppressed: real.whole(one, 30)
+		sup_pinned: real.whole(one, 80)
+		sup_speed: real.ratio(one, 1, 2)
+		sup_attack: real.ratio(one, 3, 4)
+		sup_tags: 0
+		combat3: false
+		staffing: false
+		growth: false
+		autonomy: false
+		power: false
+		infection: false
+		ruins_any: false
+		rounds: false
+		prepare_time: real.whole(one, 30)
+		fight_time: real.whole(one, 60)
+		round_count: 10
+		round_reset: true
+		lives_res: -1
+		damage_per_unit: real.whole(one, 1)
+		round_income: []
+		morale: false
+		morale_max: real.whole(one, 100)
+		morale_regen: real.whole(one, 2)
+		hit_loss: real.whole(one, 100)
+		ally_death: real.whole(one, 6)
+		ally_radius: real.whole(one, 6)
+		flank_side: real.ratio(one, 3, 2)
+		flank_rear: real.whole(one, 2)
+		waver_at: real.whole(one, 40)
+		rout_at: real.whole(one, 20)
+		rally_at: real.whole(one, 60)
+		rout_speed: real.ratio(one, 5, 4)
+		waver_attack: real.ratio(one, 17, 20)
+		general_regen: real.whole(one, 6)
+		general_radius: real.whole(one, 10)
+		general_death: real.whole(one, 30)
+		morale_tags: 0
+		general_tags: 0
+		fatigue: false
+		fat_run: real.whole(one, 2)
+		fat_fight: real.whole(one, 4)
+		fat_recover: real.whole(one, 5)
+		tired_at: real.whole(one, 50)
+		exhausted_at: real.whole(one, 85)
+		tired_mul: real.ratio(one, 17, 20)
+		exhausted_mul: real.ratio(one, 3, 5)
+		fatigue_tags: 0
+		charge: false
+		supply: false
+		supply_tags: 0
+		supply_attrition: real.ratio(one, 1, 100)
+		supply_speed: real.ratio(one, 4, 5)
+		supply_attack: real.ratio(one, 4, 5)
+		army_block: false
+		conveyors: false
+		altitude: false
+		turns: false
+		turn_move_seconds: real.whole(one, 4)
+		turn_attacks: 1
+		turn_time_limit: real.whole(one, 0)
+	}
+}
+
+fn new_mech_type[T: real.Real](one: T) -> MechType[T] {
+	return MechType {
+		stance: StanceMode.Aggressive
+		stance_set: false
+		retreat_point: false
+		cargo_size: 1
+		transport: new_transport_def(one)
+		detects: real.whole(one, 0)
+		toggles: []
+		veterancy: -1
+		vet_table: new_veterancy_table(one)
+		kill_xp: real.whole(one, 0)
+		wall: false
+		gate: 0
+		bridge: false
+		tunnel: -1
+		ammo: []
+		dock_slots: 0
+		rearm_time: real.whole(one, 1)
+		merge_with: 0xFFFF
+		merge_result: 0xFFFF
+		split_type: 0xFFFF
+		split_count: 0
+		market: false
+		trade_rate: real.whole(one, 0)
+		inventory_slots: 0
+		shop_items: []
+		shop_radius: real.whole(one, 4)
+		drops: []
+		gives_cover: 0
+		arcs: false
+		arc_side: real.whole(one, 1)
+		arc_rear: real.whole(one, 1)
+		suppress: []
+		turret_rate: []
+		crater: []
+		infect: []
+		ruins: 0xFFFF
+		crush_damage: real.whole(one, 0)
+		crush_tags: 0
+		staff: 0
+		grow_unit: 0xFFFF
+		grow_interval: real.whole(one, 0)
+		grow_cost: []
+		autonomous: false
+		power_field: real.whole(one, 0)
+		needs_power: false
+		infect_spawn: 0xFFFF
+		infect_count: 0
+		morale_max: real.whole(one, 0)
+		charge_bonus: real.whole(one, 0)
+		charge_run: real.whole(one, 0)
+		charge_shock: real.whole(one, 0)
+		charge_cooldown: real.whole(one, 0)
+		supply_radius: real.whole(one, 0)
+		belt_speed: real.whole(one, 0)
+		belt_accepts: 0
+		out_res: -1
+		out_amount: real.whole(one, 0)
+		out_interval: real.whole(one, 0)
+		craft_in: []
+		craft_out: []
+		craft_time: real.whole(one, 0)
+		alt_min: real.whole(one, 0)
+		alt_max: real.whole(one, 0)
+		alt_climb: real.whole(one, 0)
+		alt_start: real.whole(one, 0)
+	}
+}
+
+fn new_mode_rect[T: real.Real](one: T) -> ModeRect[T] {
+	return ModeRect {
+		x: real.whole(one, 0)
+		z: real.whole(one, 0)
+		w: real.whole(one, 0)
+		h: real.whole(one, 0)
+	}
+}
+
+fn new_movement_rules[T: real.Real](one: T) -> MovementRules[T] {
+	return MovementRules {
+		rvo: true
+		separation: true
+		neighbors: 8
+		time_horizon: real.ratio(one, 3, 2)
+		flow: new_flow_field_rules(one)
+		blocked_goal_nearest: false
+		path_mode: 0
+		hybrid_maze_ratio: real.ratio(one, 15, 100)
+		air_over_rock: true
+		planet_hpa_cells: 256*256
+		async_paths: false
+		pipelined_avoidance: false
+		path_budget: 8
+		path_aging: 30
+		magic_box: real.whole(one, 0)
+	}
+}
+
+fn new_needs_def[T: real.Real](one: T) -> NeedsDef[T] {
+	return NeedsDef {
+		hunger: new_need_def(one)
+		sleep: new_need_def(one)
+		pay_interval: real.whole(one, 0)
+		pay: []
+		works: []
+		work_time: real.whole(one, 10)
+		happy_start: real.whole(one, 1)
+		unmet_rate: real.ratio(one, 1, 100)
+		recovery: real.ratio(one, 1, 200)
+		slap_loss: real.ratio(one, 1, 10)
+		unpaid_loss: real.ratio(one, 3, 10)
+		leave_below: real.ratio(one, 1, 5)
+		leave_after: real.whole(one, 30)
+	}
+}
+
+fn new_possession_rules[T: real.Real](one: T) -> PossessionRules[T] {
+	return PossessionRules {
+		enabled: false
+		first_person: false
+		cost: []
+		drain: []
+	}
+}
+
+fn new_raid_rules[T: real.Real](one: T) -> RaidRules[T] {
+	return RaidRules {
+		enabled: false
+		pvp: false
+		duration: real.whole(one, 600)
+		start_delay: real.whole(one, 0)
+		raider_types: []
+		raider_tags: 0
+		loss: RaidLoss.Drop
+		pickup_radius: real.ratio(one, 3, 2)
+		remove_all: true
+		end_on_first_extract: false
+		item_value: []
+		item_asset: []
+		loot: []
+		interact: []
+		any_interact: false
+		point_defaults: new_raid_point_def(one)
+		points: []
+		objectives: []
+	}
+}
+
+fn new_recipe_def[T: real.Real](one: T) -> RecipeDef[T] {
+	return RecipeDef {
+		enabled: false
+		in_: []
+		out: []
+		time: real.whole(one, 8)
+		from_res: -1
+		radius: real.whole(one, 8)
+		buffer: 2
+	}
+}
+
+fn new_region_rules[T: real.Real](one: T) -> RegionRules[T] {
+	return RegionRules {
+		enabled: false
+		claim_cost: []
+		claim_cost_growth: real.whole(one, 0)
+		build_only_owned: true
+		production_per_region: real.whole(one, 0)
+		require_explored: false
+		supply_lines: false
+		clear_first: false
+	}
+}
+
+fn new_road_network_rules[T: real.Real](one: T) -> RoadNetworkRules[T] {
+	return RoadNetworkRules {
+		enabled: false
+		cost: []
+		speed: real.ratio(one, 3, 2)
+		required: true
+	}
+}
+
+fn new_route_rules[T: real.Real](one: T) -> RouteRules[T] {
+	return RouteRules {
+		lines: 6
+		column_padding: real.ratio(one, 1, 2)
+		fly_column_padding: real.ratio(one, 9, 8)
+		trim: real.ratio(one, 1, 4)
+		smooth: 10
+		in_out: real.ratio(one, 5, 2)
+		jitter: real.ratio(one, 1, 8)
+		fade: real.ratio(one, 1, 2)
+		coverage_step: real.ratio(one, 5, 4)
+		groups: false
+		row_spacing: real.ratio(one, 7, 4)
+		fly_row_spacing: real.whole(one, 3)
+		fly_all: false
+		fly_single: false
+	}
+}
+
+fn new_target_filter[T: real.Real](one: T) -> TargetFilter[T] {
+	return TargetFilter {
+		shape: Shape.Target
+		width: real.whole(one, 1)
+		angle: real.ratio(one, 1, 2)
+		ring: real.whole(one, 0)
+		enemies: true
+		allies: false
+		self: false
+		neutral: false
+		layers: 0xFF
+		units: true
+		structures: true
+		garrisons: false
+		in_transit: false
+		tags: 0
+		ignore_tags: 0
+		type: 0xFFFF
+		min_level: 0
+		max_level: 1<<20
+		max_targets: 0
+		sort_: SortBy.None
+		own_first: false
+		area: ""
+		explicit_shape: false
+		route: 0
+		aspect: real.whole(one, 1)
+	}
+}
+
+fn new_terrain_rules[T: real.Real](one: T) -> TerrainRules[T] {
+	return TerrainRules {
+		model: TerrainModel.Levels
+		max_slope_ground: real.whole(one, 1)
+		max_slope_sand: real.whole(one, -1)
+		build_slope: real.ratio(one, 35, 100)
+		uphill_speed: real.ratio(one, 1, 2)
+		downhill_speed: real.ratio(one, 1, 5)
+		eye_height: real.whole(one, 1)
+		target_height: real.ratio(one, 1, 2)
+		slope_classes: []
+	}
+}
+
+fn new_territory_rules[T: real.Real](one: T) -> TerritoryRules[T] {
+	return TerritoryRules {
+		enabled: false
+		claim_by: ClaimBy.Both
+		start_from_regions: false
+		start_radius: 0
+		build_only_owned: false
+		income_per_cell: []
+		fortify_time: real.whole(one, 0)
+	}
+}
+
+fn new_victory_rules[T: real.Real](one: T) -> VictoryRules[T] {
+	return VictoryRules {
+		mode: VictoryMode.NoStructures
+		tickets: real.whole(one, 500)
+		ticket_drain: real.whole(one, 1)
+		survive_seconds: real.whole(one, 600)
+		key_loses: true
+		share: real.ratio(one, 9, 10)
+	}
+}
+
+fn new_flow_field_rules[T: real.Real](one: T) -> FlowFieldRules[T] {
+	return FlowFieldRules {
+		min_group: 0
+		min_cells: 0
+		waves: false
+		spread: real.ratio(one, 4, 10)
+		max_fields: 64
+		budget_mb: 32
+	}
+}
+
+fn new_need_def[T: real.Real](one: T) -> NeedDef[T] {
+	return NeedDef {
+		enabled: false
+		interval: real.whole(one, 60)
+		room: -1
+		structure: NO_TYPE
+		starve: real.whole(one, 0)
+		time: real.whole(one, 4)
+		cost: []
+	}
+}
+
+fn new_raid_point_def[T: real.Real](one: T) -> RaidPointDef[T] {
+	return RaidPointDef {
+		id: ""
+		x: real.whole(one, 0)
+		z: real.whole(one, 0)
+		radius: real.whole(one, 3)
+		channel: real.whole(one, 5)
+		opens_at: real.whole(one, 0)
+		open: real.whole(one, 0)
+		sleep: real.whole(one, 0)
+		arrival: real.whole(one, 0)
+		departure: real.ratio(one, 5, 2)
+		requires: []
+		scope: RaidScope.Player
+		contest: RaidContest.Block
+		leave: RaidLeave.Reset
+		interrupt_on_damage: true
+		capacity: 0
+		call: false
+		follow: false
+		team: 0
+		fn_: ""
+	}
+}
+
+fn new_transport_def[T: real.Real](one: T) -> TransportDef[T] {
+	return TransportDef {
+		slots: 0
+		accept_tags: 0
+		accept_layers: 1
+		fire_from: 0
+		load_range: real.ratio(one, 3, 2)
+		unload_interval: real.ratio(one, 1, 2)
+		kill_on_death: real.whole(one, 1)
+		kill_on_death_set: false
+		heal: real.whole(one, 0)
+		damage_per_cargo: real.whole(one, 0)
+		weapon_from_cargo: false
+	}
+}
+
+fn copy_grid_field_def[T: real.Real](x: GridFieldDef[T]) -> GridFieldDef[T] {
+	return GridFieldDef {
+		id: x.id
+		fixed: x.fixed
+		resolution: x.resolution
+		def: x.def
+		min: x.min
+		max: x.max
+		per_player: x.per_player
+		kernels: copy(x.kernels)
+		effects: copy(x.effects)
+		view: x.view
+		initial: x.initial
+	}
+}
+
+fn copy_raid_point_def[T: real.Real](x: RaidPointDef[T]) -> RaidPointDef[T] {
+	return RaidPointDef {
+		id: x.id
+		x: x.x
+		z: x.z
+		radius: x.radius
+		channel: x.channel
+		opens_at: x.opens_at
+		open: x.open
+		sleep: x.sleep
+		arrival: x.arrival
+		departure: x.departure
+		requires: copy(x.requires)
+		scope: x.scope
+		contest: x.contest
+		leave: x.leave
+		interrupt_on_damage: x.interrupt_on_damage
+		capacity: x.capacity
+		call: x.call
+		follow: x.follow
+		team: x.team
+		fn_: x.fn_
+	}
+}
+
+fn copy_victory_rules[T: real.Real](x: VictoryRules[T]) -> VictoryRules[T] {
+	return VictoryRules {
+		mode: x.mode
+		tickets: x.tickets
+		ticket_drain: x.ticket_drain
+		survive_seconds: x.survive_seconds
+		key_loses: x.key_loses
+		share: x.share
+	}
+}

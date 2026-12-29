@@ -1,0 +1,322 @@
+// Textures that fill while the program runs: parts of them wait here and go to the GPU in turn, so many bytes and so many parts a frame.
+// On the thread of the device. All pixels that wait lie in one ring, so a part needs no memory of its own.
+use gpu
+use gpu_draw
+use texture_layout
+
+struct Limits {
+	gpu: long // bytes of all textures
+	waiting: long // bytes of all parts that wait
+	frame: long // bytes that go to the GPU in one `drain`
+	parts: long // and how many parts
+}
+
+value struct Held {
+	id: long // 0: this place is free
+	bytes: long
+	texture: int
+	format: int
+	width: int
+	height: int
+	depth: int
+	layers: int
+	levels: int
+	dimension: int
+	failed: bool // a part did not get there, and no other will be sent
+}
+
+value struct Part {
+	ticket: long
+	id: long
+	from: long // in the ring
+	size: long
+	region: gpu_draw.Region
+}
+
+value struct Sent {
+	ticket: long
+	id: long
+	ok: bool
+}
+
+// Places of `total`, which C++ reads as TextureStreamStats
+const GPU_BYTES = 0
+const WAITING = 1 // bytes
+const PARTS = 2 // that wait
+const TEXTURES = 3
+const DONE = 4 // parts
+const FAILED = 5
+const CANCELLED = 6
+const ROOM = 7 // bytes of the ring
+
+// An id is the place in `held` with the number of the texture above it. Ids and tickets never come again, also when the device gives the
+// number of a texture again.
+struct Stream {
+	g: gpu.Gpu
+	limits: Limits
+	held: [Held]
+	names: [long] // for each place its id, and the texture with 1<<32 when it failed: C++ looks there
+	parts: [Part] // a ring too
+	first: int
+	sent: [Sent] // by the last `drain`, `ended` of them
+	ended: int
+	ring: [u8]
+	tail: long // where the next pixels may go
+	asked: gpu_draw.Region // what `wanted` looked at, with its pitches
+	total: [long]
+	row: [long] // for the device
+	made: long
+	last_ticket: long
+	error: str
+}
+
+const PLACES = 0xFFFFF // the bits of an id that are its place
+const KEPT: long = 16777216 // bytes of a ring that stays while nothing waits
+
+fn stream(g: gpu.Gpu, limits: Limits) -> Stream {
+	let asked = gpu_draw.Region { level: 0, layer: 0, x: 0, y: 0, z: 0, w: 0, h: 0, depth: 0, pitch: 0, slice: 0, quick: false }
+	return Stream { g, limits, held: [], names: [], parts: [], first: 0, sent: [], ended: 0, ring: [], tail: 0, asked,
+		total: array(8, long(0)), row: array(12, long(0)), made: 0, last_ticket: 0, error: "" }
+}
+
+fn _no(s: Stream, why: str) -> long {
+	s.error = why
+	return 0
+}
+
+// Why the device refused; its own words if it has some.
+fn refusal(s: Stream, why: str) -> str {
+	let said = gpu.last_error(s.g)
+	return said=="" ? why : said
+}
+
+fn place(s: Stream, id: long) -> int {
+	let at = int(id&PLACES)
+	return id>0&&at<len(s.held)&&s.held[at].id==id ? at : -1
+}
+
+fn _name(s: Stream, at: int) {
+	let h = s.held[at]
+	s.names[2*at] = h.id
+	s.names[2*at+1] = long(h.texture)|(h.failed ? long(1)<<32 : 0)
+}
+
+// Of a texture without pixels; `label` is not kept. 0 if there is no place for it.
+fn create(s: Stream, d: gpu_draw.TextureDesc) -> long {
+	let plain = d.flags&(gpu_draw.TARGET|gpu_draw.COMPARE|gpu_draw.MIPMAPS|gpu_draw.IMAGE)==0&&d.samples==1&&len(d.level_bytes)==0
+	if !plain||!texture_layout.sizes_fit(d)||texture_layout.pixel_bytes(d.format)==0||
+		!gpu.can_with(s.g, gpu.DIMENSION, d.dimension, 0)||!gpu.can_with(s.g, gpu.FORMAT, d.format, 0) {
+		return _no(s, "stream texture requires supported, empty uncompressed sampled storage")
+	}
+	d.levels = max(1, d.levels)
+	let bytes = texture_layout.bytes(d)
+	if bytes==0||bytes>s.limits.gpu-s.total[GPU_BYTES] { return _no(s, "texture streaming GPU budget exceeded or invalid dimensions") }
+	var at = 0
+	while at<len(s.held)&&s.held[at].id!=0 { at++ }
+	if at>PLACES { return _no(s, "texture streaming GPU budget exceeded or invalid dimensions") }
+	let texture = gpu_draw.create_texture(s.g, d, [])
+	if texture==0 { return _no(s, refusal(s, "GPU texture allocation failed")) }
+	s.made++
+	let id = s.made<<20|long(at)
+	let h = Held { id, bytes, texture, format: d.format, width: d.width, height: d.height, depth: d.depth, layers: d.layers, levels: d.levels,
+		dimension: d.dimension, failed: false }
+	if at==len(s.held) {
+		push(s.held, h)
+		push(s.names, 0)
+		push(s.names, 0)
+	}
+	s.held[at] = h
+	_name(s, at)
+	s.total[GPU_BYTES] += bytes
+	s.total[TEXTURES]++
+	s.error = ""
+	return id
+}
+
+// The texture of the device, 0 for an id that is unknown.
+fn texture(s: Stream, id: long) -> int {
+	let at = place(s, id)
+	return at<0 ? 0 : s.held[at].texture
+}
+
+fn failed(s: Stream, id: long) -> bool {
+	let at = place(s, id)
+	return at<0||s.held[at].failed
+}
+
+// The bytes that a part needs, or 0 and what is wrong with it. `asked` gets the pitches that are 0 in `r`.
+fn _measure(s: Stream, h: Held, r: gpu_draw.Region) -> long {
+	if r.level<0||r.level>=h.levels||r.layer<0||r.x<0||r.y<0||r.z<0||r.w<1||r.h<1||r.depth<1||r.pitch<0||r.slice<0 {
+		return _no(s, "invalid streamed texture subresource")
+	}
+	let deep = h.dimension==gpu_draw.D3 ? texture_layout.at_level(h.depth, r.level) : 1
+	if r.x>texture_layout.at_level(h.width, r.level)-r.w||r.y>texture_layout.at_level(h.height, r.level)-r.h||r.z>deep-r.depth||
+		r.layer>=h.layers {
+		return _no(s, "texture stream upload exceeds mip/layer bounds")
+	}
+	let tight = long(r.w)*texture_layout.pixel_bytes(h.format)
+	let pitch = r.pitch==0 ? tight : long(r.pitch)
+	if pitch<tight||pitch>0x7FFFFFFF { return _no(s, "invalid streamed row pitch") }
+	let least = pitch*r.h
+	let slice = r.slice==0 ? least : long(r.slice)
+	if slice<least||slice>0x7FFFFFFF { return _no(s, "invalid streamed slice pitch") }
+	var q = r
+	q.pitch = int(pitch)
+	q.slice = int(slice)
+	s.asked = q
+	return slice*(r.depth-1)+least
+}
+
+// How many bytes the part will need, 0 if it cannot be taken now.
+fn wanted(s: Stream, id: long, r: gpu_draw.Region, given: long) -> long {
+	let at = place(s, id)
+	if given<0||at<0||s.held[at].failed { return _no(s, "unknown/failed stream resource or null upload buffer") }
+	let bytes = _measure(s, s.held[at], r)
+	if bytes==0 { return 0 }
+	if bytes>given||bytes>s.limits.frame||bytes>s.limits.waiting-s.total[WAITING] {
+		return _no(s, "stream texture payload truncated or frame/staging budget exceeded")
+	}
+	return bytes
+}
+
+// Where `size` bytes in a row are free in the ring, or -1.
+fn free_at(s: Stream, size: long) -> long {
+	let room = long(len(s.ring))
+	if s.total[PARTS]==0 { return size<=room ? 0 : -1 }
+	let head = s.parts[s.first].from
+	if s.tail<=head { return head-s.tail>=size ? s.tail : -1 }
+	if room-s.tail>=size { return s.tail }
+	return head>=size ? 0 : -1
+}
+
+fn has_room(s: Stream, parts: int, size: long) -> bool { return s.total[PARTS]+parts<=len(s.parts)&&free_at(s, size)>=0 }
+
+// So that so many more parts with so many bytes together fit. The rest of this file takes no memory, but for `create`.
+fn make_room(s: Stream, parts: int, size: long) {
+	let waits = int(s.total[PARTS])
+	if waits+parts>len(s.parts) {
+		var n = 64
+		while n<waits+parts { n *= 2 }
+		let none_ = Part { ticket: 0, id: 0, from: 0, size: 0, region: s.asked }
+		let more: [Part] = array(n, none_)
+		for i in 0..waits { more[i] = s.parts[s.first+i&len(s.parts)-1] }
+		delete s.parts
+		s.parts = more
+		s.first = 0
+		let list: [Sent] = array(n, Sent { ticket: 0, id: 0, ok: false })
+		for i in 0..s.ended { list[i] = s.sent[i] }
+		delete s.sent
+		s.sent = list
+	}
+	if free_at(s, size)>=0 { return }
+	let ring: [u8] = array(int(min(0x7FFFFFFF, max(65536, 2*(s.total[WAITING]+size)))), 0)
+	var to: long = 0
+	for i in 0..waits {
+		let at = s.first+i&len(s.parts)-1
+		var p = s.parts[at]
+		gpu.copy(gpu.inside(ring, to), gpu.inside(s.ring, p.from), p.size)
+		p.from = to
+		s.parts[at] = p
+		to += p.size
+	}
+	delete s.ring
+	s.ring = ring
+	s.tail = to
+	s.total[ROOM] = len(ring)
+}
+
+// Puts the part that `wanted` looked at last at the end; its ticket. Its pixels are in the ring already, where `free_at` said.
+fn put(s: Stream, id, from, size: long) -> long {
+	s.last_ticket++
+	s.parts[s.first+int(s.total[PARTS])&len(s.parts)-1] = Part { ticket: s.last_ticket, id, from, size, region: s.asked }
+	s.tail = from+size
+	s.total[PARTS]++
+	s.total[WAITING] += size
+	s.error = ""
+	return s.last_ticket
+}
+
+// Takes out the parts with these tickets or, when they are 0, all of this texture; how many. The others keep their order.
+fn take_out(s: Stream, ticket, to_ticket, id: long) -> int {
+	let mask = len(s.parts)-1
+	let waits = int(s.total[PARTS])
+	var kept = 0
+	for i in 0..waits {
+		let p = s.parts[s.first+i&mask]
+		if ticket!=0 ? p.ticket>=ticket&&p.ticket<=to_ticket : p.id==id {
+			s.total[WAITING] -= p.size
+		} else {
+			if kept<i { s.parts[s.first+kept&mask] = p }
+			kept++
+		}
+	}
+	s.total[PARTS] = kept
+	s.total[CANCELLED] += waits-kept
+	return waits-kept
+}
+
+fn cancel(s: Stream, ticket: long) -> bool { return ticket>0&&take_out(s, ticket, ticket, 0)>0 }
+
+fn destroy(s: Stream, id: long) -> bool {
+	let at = place(s, id)
+	if at<0 { return false }
+	take_out(s, 0, 0, id)
+	var h = s.held[at]
+	gpu_draw.destroy_texture(s.g, h.texture)
+	s.total[GPU_BYTES] -= h.bytes
+	s.total[TEXTURES]--
+	h.id = 0
+	h.texture = 0
+	s.held[at] = h
+	_name(s, at)
+	return true
+}
+
+// Sends parts in their order while the limits of a frame allow it, outside of passes; how many. `sent` says how each one ended. When one
+// fails, the others of its texture go too: destroy the texture and make another one.
+fn drain(s: Stream) -> int {
+	var left = s.limits.frame
+	var n = 0
+	while s.total[PARTS]>0&&n<s.limits.parts {
+		let p = s.parts[s.first]
+		if p.size>left { break }
+		left -= p.size
+		let at = place(s, p.id)
+		let ok = gpu_draw.update_region_with(s.g, s.held[at].texture, p.region, gpu.inside(s.ring, p.from), p.size, s.row)
+		s.first = s.first+1&len(s.parts)-1
+		s.total[PARTS]--
+		s.total[WAITING] -= p.size
+		s.sent[n] = Sent { ticket: p.ticket, id: p.id, ok }
+		n++
+		if ok {
+			s.total[DONE]++
+			continue
+		}
+		s.total[FAILED]++
+		s.error = "GPU streaming subresource upload failed"
+		var h = s.held[at]
+		h.failed = true
+		s.held[at] = h
+		_name(s, at)
+		take_out(s, 0, 0, p.id)
+	}
+	s.ended = n
+	return n
+}
+
+// Gives a large ring back when nothing is in it.
+fn tidy(s: Stream) {
+	if s.total[PARTS]!=0||s.total[ROOM]<=KEPT { return }
+	delete s.ring
+	s.ring = []
+	s.total[ROOM] = 0
+}
+
+fn shutdown(s: Stream) {
+	s.total[PARTS] = 0
+	s.total[WAITING] = 0
+	for h in s.held {
+		if h.id!=0 { destroy(s, h.id) }
+	}
+	tidy(s)
+}
