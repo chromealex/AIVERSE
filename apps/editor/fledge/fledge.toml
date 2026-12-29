@@ -7,3 +7,4 @@ capabilities = ""
 geometry = { git = "https://github.com/chromealex/fledge", path = "packages/geometry", rev = "daf7494932fd4fcf507c0c8a6584fdedb72497b1" }
 atlas = { git = "https://github.com/chromealex/fledge", path = "packages/atlas", rev = "daf7494932fd4fcf507c0c8a6584fdedb72497b1" }
 graphs = { git = "https://github.com/chromealex/fledge", path = "packages/graphs", rev = "daf7494932fd4fcf507c0c8a6584fdedb72497b1" }
+noise = { git = "https://github.com/chromealex/fledge", path = "packages/noise", rev = "daf7494932fd4fcf507c0c8a6584fdedb72497b1" }

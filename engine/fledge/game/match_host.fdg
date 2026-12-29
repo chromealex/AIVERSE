@@ -1,0 +1,92 @@
+// What the host of a match asks before it starts one: the variables a player's setup adds to a map (engine/game/InitialVars.h), whether the game has
+// scripts of its own (UserScriptEvidence.h) and whether the built-in computer player is needed (LocalComputerAdmission.h).
+use data_fields
+use game/command
+use game/num
+use game/simulation
+use game_data as data
+
+const _MOST_VARS = 128
+const _LONGEST_NAME = 128
+const _LARGEST = 1000000
+const _DEEPEST = 256 // Json::kMaxParseDepth
+
+fn _in_name(c: int) -> bool = c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='.'||c=='-'
+
+fn check_vars(values: data.Node) -> ! {
+	if values.kind==data.NOTHING { return }
+	if values.kind!=data.OBJECT||len(values.items)>_MOST_VARS { fail($"initialVars: expected an object with at most {_MOST_VARS} entries") }
+	for i in 0..len(values.items) {
+		let name = values.names[i]
+		if name==""||len(name)>_LONGEST_NAME { fail($"initialVars: variable name must contain 1..{_LONGEST_NAME} characters") }
+		for c in name {
+			if !_in_name(int(c)) { fail("initialVars: invalid variable name '"+name+"'") }
+		}
+		let x = data_fields.number(values.items[i], num.zero())?
+		let whole = num.floored(x)
+		if values.items[i].kind!=data.NUMBER||num.of(whole)!=x||whole<-_LARGEST||whole>_LARGEST { fail($"initialVars: '{name}' must be an integer in -{_LARGEST}..{_LARGEST}") }
+	}
+	return
+}
+
+// The map with the variables of the setup over its own.
+fn with_vars(map_: data.Node, over: data.Node) -> data.Node! {
+	check_vars(over)?
+	let own = data.member(map_, "initialVars")
+	check_vars(own)?
+	let all = own.kind==data.NOTHING ? data.new_object() : data.twin(own)
+	for i in 0..len(over.items) { data.put(all, over.names[i], over.items[i]) }
+	check_vars(all)?
+	return len(all.items)>0 ? data.with_member(map_, "initialVars", all) : map_
+}
+
+fn _declared(x: data.Node) -> bool = x.kind!=data.NOTHING&&(x.kind!=data.LIST&&x.kind!=data.OBJECT||len(x.items)>0)
+
+fn _is_script_key(name: str) -> bool = name=="scripts"||name=="viewScripts"||name=="$scriptSources"||name=="commands"||name=="nativeModules"||name=="fn"||name=="scriptFn"
+
+fn _names_script(x: data.Node, depth: int) -> bool {
+	if depth>_DEEPEST { return true }
+	if x.kind==data.TEXT { return x.text=="script" }
+	for i in 0..len(x.items) {
+		if x.kind==data.OBJECT&&_is_script_key(x.names[i])&&_declared(x.items[i])||_names_script(x.items[i], depth+1) { return true }
+	}
+	return false
+}
+
+// Do these rules or this map need scripts? What cannot be told counts as yes, so that a package never loses them.
+fn uses_scripts(doc: data.Node) -> bool = doc.kind!=data.OBJECT||_names_script(doc, 0)
+
+struct Local {
+	human: int // slot of the player at this machine
+	spectator: bool
+	restoring: bool // a save is loaded
+	saved_bots: bool // that had computer players
+	fast_forward: bool
+}
+
+// A map without computer seats may still need the built-in player: for each seat it says nothing of and nobody sits on.
+fn needs_computer(seats: [simulation.PlayerInfo], map_: data.Node, l: Local) -> bool {
+	if l.restoring { return l.saved_bots }
+	if l.fast_forward { return true }
+	let given = data.member(map_, "players")
+	for s in seats {
+		let told = given.kind==data.LIST&&s.slot>=1&&s.slot<=len(given.items)&&data.has_name(given.items[s.slot-1], "controller")
+		if told ? s.controller==command.SeatController.Computer : s.slot!=l.human||l.spectator { return true }
+	}
+	return false
+}
+
+test "variables of a setup" {
+	let m = data.parse("{\"size\":8,\"initialVars\":{\"a\":1,\"b\":2}}")?
+	assert data.write(with_vars(m, data.parse("{\"b\":-7,\"c.x\":1000000}")?)?)=="{\"size\":8,\"initialVars\":{\"a\":1,\"b\":-7,\"c.x\":1000000}}"
+	assert data.write(m)=="{\"size\":8,\"initialVars\":{\"a\":1,\"b\":2}}"
+	assert data.write(with_vars(data.parse("{}")?, data.nothing())?)=="{}"
+	for bad in ["[]", "{\"\":1}", "{\"a b\":1}", "{\"a\":0.5}", "{\"a\":1000001}", "{\"a\":\"1\"}"] {
+		if let _ = with_vars(m, data.parse(bad)?) { assert false } else why { assert starts_with(why, "initialVars: ") }
+	}
+}
+
+test "scripts of a game" {
+	for plain in ["{}", "{\"scripts\":[],\"commands\":{}}", "{\"types\":[{\"name\":\"tank\"}]}"] { assert !uses_scripts(data.parse(plain)?) }
+	for own in ["[]", "{\"scripts\":[\"a.lua\"]}", "{\"x\":{\"effects\":[\"script\"]}}", "{\"fn\":7}"] { assert uses_scripts(data.parse(own)?) }
+}

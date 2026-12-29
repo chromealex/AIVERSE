@@ -1,0 +1,692 @@
+// The rings on drawn water for shaders that read them from a picture: rings chosen by the processor are packed into one of a few pictures, or the card
+// chooses them from all rings itself, whichever is measured to be quicker; and the card marks rings that a tile cannot see (engine/render/Renderer3DRipples.cpp,
+// NereidRippleAtlas.h, NereidRippleGpuSelection.h, NereidRippleGpuCull.h). Only for the picture.
+// GPU-TWIN: exempt, it hands work to kernels of ripples.fdg in engine/compute/shaders. SIMD: exempt, copies of rows.
+use compute_profile
+use encoding
+use gpu
+use gpu_draw
+use gpu_times
+use math
+use mesh_draw
+use ripple_plan
+use time
+
+const PICTURES = 6
+const ROWS = 32 // of a picture, ripple_plan.WIDE points each
+const MOST_DRAWS = 4096
+const PICTURE_BYTES = 131072
+const CULL_WIDE = 64 // the picture with the marks of MOST_DRAWS draws
+const PICK_WIDE = 256 // the picture with the rings of MOST_DRAWS draws
+const TALL = 64
+const EVENT_WORDS = 12 // of ripples.RippleEvent
+const ROW_WORDS = 8
+const LATE = 8 // times that are waited for
+
+struct Kernels {
+	pick, cull: int // or 0
+}
+
+struct _Picture {
+	texture: int
+	points: [f32] // what is in it
+	whole: bool // all of that arrived
+	fence: long
+}
+struct _Cull {
+	rows, marks: int
+	fence: long
+}
+struct _Pick {
+	events, rows, source, chosen: int
+	fence: long
+}
+struct _Late {
+	tag, seen: long
+	kind: ripple_plan.RippleKind
+	ms: f64
+}
+
+// What became of the rings of a picture: NereidRippleAtlasStats.
+struct Report {
+	asked, ready, used, fell_back: bool
+	rings, packs, draws: int
+	uploaded, uniforms, uniforms_before, held: long // bytes
+	made, reused, unchanged, uploads, busy, refused: int
+	cull_asked, culled, cull_failed: bool
+	cull_rows, cull_good: int
+	cull_sent, cull_held: long
+	pick_asked, picked, pick_failed: bool
+	pick_rows, pick_rings, pick_draws: int
+	pick_sent: long
+	left_to_card, chosen_here: int // draws
+	mode, why: int
+	on_card: bool
+	pairs, copied: u64
+	asks, askers, all: int
+	timed: bool
+	cpu_seen, card_seen, late: int
+	cpu, card: f64
+}
+
+fn report() -> Report = Report {
+	asked: false, ready: false, used: false, fell_back: false, rings: 0, packs: 0, draws: 0, uploaded: 0, uniforms: 0, uniforms_before: 0, held: 0, made: 0, reused: 0, unchanged: 0,
+	uploads: 0, busy: 0, refused: 0, cull_asked: false, culled: false, cull_failed: false, cull_rows: 0, cull_good: 0, cull_sent: 0, cull_held: 0, pick_asked: false, picked: false,
+	pick_failed: false, pick_rows: 0, pick_rings: 0, pick_draws: 0, pick_sent: 0, left_to_card: 0, chosen_here: 0, mode: 0, why: 0, on_card: false, pairs: 0, copied: 0, asks: 0,
+	askers: 0, all: 0, timed: false, cpu_seen: 0, card_seen: 0, late: 0, cpu: 0.0, card: 0.0
+}
+
+struct Rings {
+	asked, cull_asked, pick_asked: bool
+	kernels: Kernels
+	mode: int // see ripple_plan.fdg
+	proven, timed: bool
+	cpu, card: f32 // how busy they are, from 0 to 1, or below 0
+	shared: bool // the draws of now read the picture: see `bind`
+	texture: int // what this view reads, 0: nothing
+	parts: [ripple_plan.RipplePart] // of each draw
+	marks: int
+	chosen, source: int
+	picked: [bool] // draws that the card chooses for
+	pictures: [_Picture]
+	culls: [_Cull]
+	picks: [_Pick]
+	times: [ripple_plan.RippleTimes]
+	now: u64 // pictures with times
+	late: [_Late]
+	timer: compute_profile.Timer // of the device
+	report: Report
+}
+
+fn _no_time() -> ripple_plan.RippleTimes = ripple_plan.RippleTimes {
+	rings: 0, asks: 0, askers: 0, draws: 0, most: 0, cpu: 0.0, cpu_count: 0, card: 0.0, card_count: 0, made: 0, used: 0, changed: 0, last_cpu: 0, last_card: 0, taken: false,
+	on_card: true, choices: 0
+}
+
+fn new_rings(timer: compute_profile.Timer) -> Rings {
+	let r = Rings {
+		asked: false, cull_asked: false, pick_asked: false, kernels: Kernels { pick: 0, cull: 0 }, mode: ripple_plan.AUTO, proven: false, timed: false, cpu: -1.0, card: -1.0, shared: false,
+		texture: 0, parts: [], marks: 0, chosen: 0, source: 0, picked: [], pictures: [], culls: [], picks: [], times: [], now: 0, late: [], timer, report: report()
+	}
+	_empty(r)
+	return r
+}
+
+fn _empty(r: Rings) {
+	r.pictures = []
+	r.culls = []
+	r.picks = []
+	for _ in 0..PICTURES {
+		push(r.pictures, _Picture { texture: 0, points: [], whole: false, fence: 0 })
+		push(r.culls, _Cull { rows: 0, marks: 0, fence: 0 })
+		push(r.picks, _Pick { events: 0, rows: 0, source: 0, chosen: 0, fence: 0 })
+	}
+	r.times = array(32, _no_time())
+	r.now = 0
+}
+
+// The view is over. What was made stays for the next one.
+fn retire(r: Rings) {
+	r.shared = false
+	r.texture = 0
+	r.marks = 0
+	r.parts = []
+	r.chosen = 0
+	r.source = 0
+	r.picked = []
+}
+
+fn _drop_texture(g: gpu.Gpu, t: int) { if t!=0 { gpu_draw.destroy_texture(g, t) } }
+fn _drop_buffer(g: gpu.Gpu, b: int) { if b!=0 { gpu.destroy_buffer(g, b) } }
+fn _drop_kernel(g: gpu.Gpu, k: int) { if k!=0 { gpu.destroy_compute(g, k) } }
+
+// The card is idle.
+fn destroy(g: gpu.Gpu, r: Rings) {
+	retire(r)
+	for p in r.pictures { _drop_texture(g, p.texture) }
+	for c in r.culls {
+		_drop_buffer(g, c.rows)
+		_drop_texture(g, c.marks)
+	}
+	_drop_kernel(g, r.kernels.cull)
+	for p in r.picks {
+		_drop_buffer(g, p.events)
+		_drop_buffer(g, p.rows)
+		_drop_texture(g, p.source)
+		_drop_texture(g, p.chosen)
+	}
+	_drop_kernel(g, r.kernels.pick)
+	for l in r.late { _give_up(r, l.tag) }
+	_empty(r)
+	r.kernels = Kernels { pick: 0, cull: 0 }
+	r.late = []
+	r.cull_asked = false
+	r.pick_asked = false
+	r.mode = ripple_plan.AUTO
+	r.proven = false
+	r.timed = false
+	r.cpu = -1.0
+	r.card = -1.0
+}
+
+// ---- rings chosen by the processor
+
+fn _choose(r: Rings, d: mesh_draw.MeshDraw) {
+	if mesh_draw.choose_rings(d) { r.report.chosen_here += 1 }
+}
+
+fn _waits(d: mesh_draw.MeshDraw) -> bool {
+	if let w = d.water {
+		if let a = w.ask { return a.waits }
+	}
+	return false
+}
+
+// All draws that still wait. `but_card`: not those that the card chooses for.
+fn choose_all(r: Rings, draws: [mesh_draw.MeshDraw], but_card: bool) {
+	for i in 0..len(draws) {
+		if !_waits(draws[i]) { continue }
+		if but_card&&_picked(r, i) { r.report.left_to_card += 1 }
+		else { _choose(r, draws[i]) }
+	}
+}
+
+fn _picked(r: Rings, i: int) -> bool = r.chosen!=0&&i<len(r.picked)&&r.picked[i]
+
+// ---- times
+
+fn _give_up(r: Rings, tag: long) { gpu_times.drop_scope(r.timer.h, r.timer.parts, tag) }
+
+fn _ms(ms: f64) -> bool = ms>0.0&&ms<=1000.0
+
+fn _take_times(g: gpu.Gpu, r: Rings) {
+	if !r.timed { return }
+	r.now += 1
+	compute_profile.poll(r.timer, g)
+	let got = [gpu_times.GpuTime { tag: 0, ms: 0.0, client: 0, valid: false }]
+	let left: [_Late] = []
+	for l in r.late {
+		if gpu_times.scope_take(r.timer.h, r.timer.parts, got, l.tag) {
+			if got[0].valid&&_ms(got[0].ms) { ripple_plan.record(r.times, r.now, l.kind, true, l.ms+got[0].ms, u64(l.seen)) }
+		} else if r.now-u64(l.seen)<=240 { push(left, l) }
+		else { _give_up(r, l.tag) }
+	}
+	r.late = left
+}
+
+fn _begin_time(g: gpu.Gpu, r: Rings) -> long {
+	let tag = gpu_times.scope(r.timer.h, r.timer.parts, gpu.fence(g))
+	if tag==0||!gpu.begin_scope(g, tag) { return 0 }
+	r.timer.h[gpu_times.PARTS] += 1
+	return tag
+}
+
+// ---- a view
+
+// Before the passes of a view are written down. `reads` says whether its shader for rings in a picture can draw to the target of it now; `wide`:
+// the light on water is the simpler one, which rings reach from further away than the card looks for them.
+fn prepare(g: gpu.Gpu, r: Rings, draws: [mesh_draw.MeshDraw], white: int, wide: bool, reads: fn() -> bool) {
+	retire(r)
+	let to = report()
+	r.report = to
+	to.asked = r.asked
+	to.cull_asked = r.cull_asked
+	to.cull_failed = r.cull_asked
+	to.pick_asked = r.pick_asked
+	to.pick_failed = r.pick_asked
+	to.mode = r.mode
+	_take_times(g, r)
+	to.timed = r.timed
+	to.late = len(r.late)
+	_decided(to, ripple_plan.way(r.mode, r.proven, false, true, ripple_plan.RippleWork { rings: 0, asks: 0, askers: 0, draws: 0 }, r.cpu, r.card))
+	for p in r.pictures { if p.texture!=0 { to.held += PICTURE_BYTES } }
+	if !r.asked {
+		choose_all(r, draws, false)
+		return
+	}
+	if len(draws)>MOST_DRAWS||!reads() {
+		to.fell_back = true
+		choose_all(r, draws, false)
+		return
+	}
+	// The card first, then only the draws that it did not take.
+	if r.kernels.pick!=0 { _pick(g, r, draws) }
+	choose_all(r, draws, true)
+	let points: [f32] = []
+	let packs = _pack(r, draws, points)
+	if packs<0 {
+		_fall_back(r, draws)
+		return
+	}
+	if len(points)==0 {
+		if r.chosen!=0 {
+			r.texture = white // nothing to pack
+			to.ready = true
+		} else { r.parts = [] }
+		return
+	}
+	let texture = _upload(g, r, points)
+	if texture==0 {
+		_fall_back(r, draws)
+		return
+	}
+	r.texture = texture
+	to.ready = true
+	to.rings = len(points)/8
+	to.packs = packs
+	if r.kernels.pick==0&&!wide { _cull(g, r, draws, to.rings) }
+}
+
+fn _decided(to: Report, w: ripple_plan.RippleWay) {
+	to.on_card = w.card
+	to.why = w.why
+	to.pairs = w.pairs
+	to.copied = w.bytes
+}
+
+fn _fall_back(r: Rings, draws: [mesh_draw.MeshDraw]) {
+	choose_all(r, draws, false)
+	retire(r)
+	r.report.left_to_card = 0
+	r.report.pick_failed = r.pick_asked
+	if r.report.on_card {
+		r.report.on_card = false
+		r.report.why = ripple_plan.WHY_FAILED
+	}
+	r.report.fell_back = true
+}
+
+fn _wants(d: mesh_draw.MeshDraw) -> mesh_draw.Water? {
+	if !mesh_draw.seen_through(d)||!mesh_draw.asks(d, mesh_draw.WATER)||!mesh_draw.alive(d) { return none }
+	return d.water
+}
+
+// Packs the rings of all draws into `points`. Gives how many different packs there are, or -1.
+fn _pack(r: Rings, draws: [mesh_draw.MeshDraw], points: [f32]) -> int {
+	r.parts = array(len(draws), ripple_plan.RipplePart { first: 0, count: 0 })
+	let parts: [ripple_plan.RipplePart] = array(len(draws), ripple_plan.RipplePart { first: 0, count: 0 })
+	let seats: [int] = array(2*ripple_plan.MOST, 0)
+	let room: [f32] = array(8*(ripple_plan.MOST+ripple_plan.SLOTS), 0.0)
+	let out = [ripple_plan.RipplePart { first: 0, count: 0 }]
+	var used = 0
+	var packs = 0
+	for i in 0..len(draws) {
+		if _picked(r, i) { continue }
+		if let w = _wants(draws[i]) {
+			let made = ripple_plan.pack(w.rings, w.shapes, room, used, parts, packs, seats, out)
+			if made<0 { return -1 }
+			r.parts[i] = out[0]
+			if made>0 {
+				packs += 1
+				used += int(out[0].count)
+			}
+		}
+	}
+	for i in 0..8*used { push(points, room[i]) }
+	return packs
+}
+
+extern fn _compare(a, b: ptr, bytes: long) -> int = "memcmp"
+fn _same(a, b: [f32]) -> bool = len(a)==len(b)&&_compare(gpu.inside_floats(a, 0), gpu.inside_floats(b, 0), 4*long(len(a)))==0
+
+// Into a picture that the card does not read now, or finds one that has these very points.
+fn _upload(g: gpu.Gpu, r: Rings, points: [f32]) -> int {
+	let to = r.report
+	let fence = gpu.fence(g)
+	let done = gpu.done_fence(g)
+	let slots: [ripple_plan.RippleSlot] = []
+	var found = false
+	for p in r.pictures {
+		let same = !found&&p.texture!=0&&p.whole&&_same(p.points, points)
+		if same { found = true }
+		push(slots, ripple_plan.RippleSlot { there: p.texture!=0, same, fence: u64(p.fence) })
+	}
+	let seat = ripple_plan.slot(slots, u64(fence), u64(done))
+	if !gpu.healthy(g)||seat.slot<0 {
+		to.busy += 1
+		return 0
+	}
+	let p = r.pictures[seat.slot]
+	if seat.same {
+		p.fence = max(p.fence, fence)
+		to.unchanged += 1
+		return p.texture
+	}
+	if p.texture==0 {
+		p.texture = gpu_draw.create_texture(g, gpu_draw.texture_desc(ripple_plan.WIDE, ROWS, gpu_draw.RGBA32F, 0, "NEREID persistent ripple atlas slot"), [])
+		if p.texture==0 { return 0 }
+		p.whole = false
+		to.made += 1
+		to.held += PICTURE_BYTES
+	} else { to.reused += 1 }
+	let spans = array(len(points)/4/ripple_plan.WIDE+1, ripple_plan.RippleSpan { x: 0, y: 0, wide: 0 })
+	let n = ripple_plan.spans(p.whole ? p.points : [], points, spans)
+	// Before the first write: if one fails, nobody uses it until the card is done, and all of it is written again.
+	p.fence = fence
+	p.whole = false
+	for i in 0..n {
+		let s = spans[i]
+		let bytes = 16*int(s.wide)
+		if !gpu_draw.update_region_at(g, p.texture, _region(int(s.x), int(s.y), int(s.wide), 1, bytes), gpu.inside_floats(points, 16*(long(s.y)*ripple_plan.WIDE+long(s.x))), bytes) {
+			to.refused += 1
+			return 0
+		}
+		to.uploads += 1
+		to.uploaded += bytes
+	}
+	p.points = points
+	p.whole = true
+	return p.texture
+}
+
+fn _region(x, y, w, h, pitch: int) -> gpu_draw.Region = gpu_draw.Region { level: 0, layer: 0, x, y, z: 0, w, h, depth: 1, pitch, slice: 0, quick: false }
+
+// ---- rings chosen by the card
+
+struct _Asks {
+	source: mesh_draw.RingSource?
+	rows: [u32]
+	picked: [bool]
+	askers, most, waiting: int
+	asks: int // different ones
+}
+
+fn _word(x: f32) -> u32 = u32(encoding.f32_bits(f64(x)))
+
+value struct _Ask {
+	west, south, east, north: u64
+	water: u64
+	most: int
+}
+
+fn _asks(draws: [mesh_draw.MeshDraw]) -> _Asks {
+	let a = _Asks { source: none, rows: array(ROW_WORDS*len(draws), u32(0)), picked: array(len(draws), false), askers: 0, most: 0, waiting: 0, asks: 0 }
+	let known: {str: bool} = {}
+	for i in 0..len(draws) {
+		if let w = _wants(draws[i]) {
+			if let q = w.ask {
+				if !mesh_draw.good_ask(q) { continue }
+				if a.source==none {
+					if !mesh_draw.good_source(q.source) { continue }
+					a.source = q.source
+				}
+				if let s = a.source { if s.id!=q.source.id { continue } }
+				let at = ROW_WORDS*i
+				a.rows[at] = _word(q.west)
+				a.rows[at+1] = _word(q.south)
+				a.rows[at+2] = _word(q.east)
+				a.rows[at+3] = _word(q.north)
+				a.rows[at+4] = long(q.water&4294967295)
+				a.rows[at+5] = long(q.water>>32)
+				a.rows[at+6] = q.most
+				a.rows[at+7] = 1
+				a.picked[i] = true
+				a.askers += 1
+				a.most += q.most
+				if q.waits { a.waiting += 1 }
+				let e = q.exact
+				known[$"{e.west+0.0} {e.south+0.0} {e.east+0.0} {e.north+0.0} {q.water} {q.most}"] = true
+			}
+		}
+	}
+	a.asks = len(known)
+	return a
+}
+
+fn _pick(g: gpu.Gpu, r: Rings, draws: [mesh_draw.MeshDraw]) {
+	let to = r.report
+	if !gpu.healthy(g)||len(draws)==0||len(draws)>MOST_DRAWS { return }
+	let fence = gpu.fence(g)
+	let done = gpu.done_fence(g)
+	if fence==0||done>=fence { return }
+	let a = _asks(draws)
+	var free: _Pick? = none
+	for p in r.picks {
+		if p.fence==0||(done!=0&&p.fence<=done) {
+			free = p
+			break
+		}
+	}
+	let rings = _ring_count(a)
+	let first = ripple_plan.way(r.mode, r.proven, true, free!=none, ripple_plan.RippleWork { rings, asks: a.asks, askers: a.askers, draws: len(draws) }, r.cpu, r.card)
+	let kind = ripple_plan.RippleKind { rings, asks: a.asks, askers: a.askers, draws: len(draws), most: a.most }
+	// Only alike work is compared: when all of it waits, the processor does what the card would do.
+	let fair = r.timed&&a.askers!=0&&a.waiting==a.askers&&(r.mode==ripple_plan.ADAPTIVE||r.mode==ripple_plan.AUTO)
+	_decided(to, first)
+	var on_card = first.card
+	if fair&&first.card&&first.why==ripple_plan.WHY_WORTH {
+		let c = ripple_plan.choose(r.times, r.now, kind)
+		on_card = c.on_card
+		to.on_card = on_card
+		to.why = c.why
+		to.cpu_seen = int(c.cpu_count)
+		to.card_seen = int(c.card_count)
+		to.cpu = c.cpu
+		to.card = c.card
+	}
+	to.asks = a.asks
+	to.askers = a.askers
+	to.all = len(draws)
+	if on_card {
+		if let s = a.source {
+			if let p = free {
+				let why = to.why
+				to.on_card = false // until it is done
+				to.why = ripple_plan.WHY_FAILED
+				if _send(g, r, a, s, p, fence, len(draws), fair&&first.card, kind) {
+					to.on_card = true
+					to.why = why
+				}
+				return
+			}
+		}
+	}
+	if fair&&first.card {
+		let began = time.monotonic()
+		for i in 0..len(draws) { if a.picked[i] { _choose(r, draws[i]) } }
+		ripple_plan.record(r.times, r.now, kind, false, f64(time.monotonic()-began)*1e-6, r.now)
+	}
+}
+
+fn _ring_count(a: _Asks) -> int {
+	if let s = a.source { return len(s.events) }
+	return 0
+}
+
+fn _storage(g: gpu.Gpu, had: int, bytes: long, label: str) -> int = had!=0 ? had : gpu.create_buffer(g, gpu.STORAGE, bytes, gpu.DYNAMIC, label)
+
+fn _event_rows(s: mesh_draw.RingSource) -> [u32] {
+	let rows: [u32] = []
+	for e in s.events {
+		for v in [e.x, e.z, e.radius, e.strength, e.way_x, e.way_z, e.narrow, e.wake] { push(rows, _word(v)) }
+		push(rows, e.low)
+		push(rows, e.high)
+		push(rows, e.a)
+		push(rows, e.b)
+	}
+	return rows
+}
+
+fn _send(g: gpu.Gpu, r: Rings, a: _Asks, s: mesh_draw.RingSource, p: _Pick, fence: long, draws: int, timed: bool, kind: ripple_plan.RippleKind) -> bool {
+	let to = r.report
+	p.events = _storage(g, p.events, 4*EVENT_WORDS*mesh_draw.MOST_EVENTS, "NEREID complete source events")
+	if p.events==0 { return false }
+	p.rows = _storage(g, p.rows, 4*ROW_WORDS*MOST_DRAWS, "NEREID selection queries")
+	if p.rows==0 { return false }
+	if p.source==0 { p.source = gpu_draw.create_texture(g, gpu_draw.texture_desc(256, 2, gpu_draw.RGBA32F, 0, "NEREID source event data"), []) }
+	if p.source==0 { return false }
+	if p.chosen==0 {
+		p.chosen = gpu_draw.create_texture(g, gpu_draw.texture_desc(PICK_WIDE, TALL, gpu_draw.RGBA16F, gpu_draw.IMAGE+gpu_draw.TARGET, "NEREID GPU Top-K indices"), [])
+	}
+	if p.chosen==0 { return false }
+	p.fence = fence
+	let began = time.monotonic()
+	let tag = timed&&len(r.late)<LATE ? _begin_time(g, r) : 0
+	let ok = _write(g, r, a, s, p, draws)
+	if tag!=0 { gpu.end_scope(g) }
+	if !ok {
+		if tag!=0 { _give_up(r, tag) }
+		return false
+	}
+	if tag!=0 {
+		push(r.late, _Late { tag, seen: long(r.now), kind, ms: f64(time.monotonic()-began)*1e-6 })
+		to.late = len(r.late)
+	}
+	r.chosen = p.chosen
+	r.source = p.source
+	r.picked = a.picked
+	to.picked = true
+	to.pick_failed = false
+	to.pick_rows = a.askers
+	to.pick_rings = len(s.events)
+	return true
+}
+
+fn _write(g: gpu.Gpu, r: Rings, a: _Asks, s: mesh_draw.RingSource, p: _Pick, draws: int) -> bool {
+	let n = len(s.events)
+	let events = _event_rows(s)
+	if !gpu.update_storage(g, p.events, events, len(events), 0)||!gpu.update_storage(g, p.rows, a.rows, len(a.rows), 0) { return false }
+	let points: [f32] = array(2048, 0.0)
+	for i in 0..n {
+		let e = s.events[i]
+		let at = 8*i
+		points[at] = e.x
+		points[at+1] = e.z
+		points[at+2] = e.radius
+		points[at+3] = e.strength
+		points[at+4] = e.way_x
+		points[at+5] = e.way_z
+		points[at+6] = e.narrow
+		points[at+7] = e.wake
+	}
+	if !gpu_draw.update_region_at(g, p.source, _region(0, 0, 256, 2, 4096), gpu.inside_floats(points, 0), 8192) { return false }
+	r.report.pick_sent = 4*long(len(events))+4*long(len(a.rows))+8192
+	return _run(g, r.kernels.pick, [p.events, p.rows], 0, p.chosen, draws, n)
+}
+
+fn _run(g: gpu.Gpu, kernel: int, buffers: [int], from, to, rows, rings: int) -> bool {
+	if !gpu.healthy(g)||!gpu.begin_compute(g, kernel) { return false }
+	for i in 0..len(buffers) { gpu.compute_buffer(g, i, buffers[i]) }
+	if from!=0 { gpu.compute_texture(g, 0, from) }
+	gpu.compute_words(g, [rows, rings, 0, 0])
+	let ok = gpu.compute_image(g, 0, to)&&gpu.dispatch(g, rows, 1)
+	gpu.end_compute(g)
+	return ok&&gpu.healthy(g)
+}
+
+// ---- marks of the rings that a tile can see
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn _only_moved(m: [f32]) -> bool {
+	for c in 0..4 {
+		for i in 0..4 {
+			let v = m[4*c+i]
+			if !_finite(v)||((c!=3||i==3)&&v!=(c==i ? f32(1.0) : f32(0.0))) { return false }
+		}
+	}
+	return true
+}
+
+const EDGE: f32 = 0.25 // metres
+const FAR: f32 = 99999.0
+
+fn _tile(d: mesh_draw.MeshDraw) -> vec4? {
+	if !mesh_draw.has_box(d)||!mesh_draw.asks(d, mesh_draw.WATER)||mesh_draw.asks(d, mesh_draw.FALLS)||!_only_moved(d.model) { return none }
+	if let w = d.water {
+		let west: f32 = w.box[0]+d.model[12]
+		let south: f32 = w.box[2]+d.model[14]
+		let east: f32 = w.box[3]+d.model[12]
+		let north: f32 = w.box[5]+d.model[14]
+		if !_finite(west)||!_finite(south)||!_finite(east)||!_finite(north)||west>east||south>north { return none }
+		if max(max(abs(west), abs(south)), max(abs(east), abs(north)))>FAR { return none }
+		return vec4(west, south, east, north)+vec4(-EDGE, -EDGE, EDGE, EDGE)
+	}
+	return none
+}
+
+fn _cull(g: gpu.Gpu, r: Rings, draws: [mesh_draw.MeshDraw], rings: int) {
+	let to = r.report
+	if !r.cull_asked||r.kernels.cull==0||!gpu.healthy(g) { return }
+	let fence = gpu.fence(g)
+	let done = gpu.done_fence(g)
+	if fence==0||done>=fence||len(draws)==0 { return }
+	let rows: [u32] = array(ROW_WORDS*len(draws), 0)
+	var good = 0
+	for i in 0..len(draws) {
+		let at = ROW_WORDS*i
+		rows[at+4] = r.parts[i].first
+		rows[at+5] = r.parts[i].count
+		if r.parts[i].count==0 { continue }
+		if let b = _tile(draws[i]) {
+			rows[at] = _word(b.x)
+			rows[at+1] = _word(b.y)
+			rows[at+2] = _word(b.z)
+			rows[at+3] = _word(b.w)
+			rows[at+6] = 1
+			good += 1
+		}
+	}
+	if good==0 { return }
+	let row_bytes: long = 4*ROW_WORDS*MOST_DRAWS
+	let mark_bytes: long = 8*CULL_WIDE*TALL
+	var free: _Cull? = none
+	for c in r.culls {
+		if c.rows!=0 { to.cull_held += row_bytes }
+		if c.marks!=0 { to.cull_held += mark_bytes }
+		if free==none&&(c.fence==0||(done!=0&&c.fence<=done)) { free = c }
+	}
+	if let c = free {
+		if c.rows==0 {
+			c.rows = _storage(g, 0, row_bytes, "NEREID ripple cull rows")
+			if c.rows==0 { return }
+			to.cull_held += row_bytes
+		}
+		if c.marks==0 {
+			c.marks = gpu_draw.create_texture(g, gpu_draw.texture_desc(CULL_WIDE, TALL, gpu_draw.RGBA16F, gpu_draw.IMAGE+gpu_draw.TARGET, "NEREID ripple cull mask"), [])
+			if c.marks==0 { return }
+			to.cull_held += mark_bytes
+		}
+		c.fence = fence
+		if !gpu.update_storage(g, c.rows, rows, len(rows), 0) { return }
+		to.cull_sent = 4*long(len(rows))
+		if !_run(g, r.kernels.cull, [c.rows], r.texture, c.marks, len(draws), rings) { return }
+		r.marks = c.marks
+		to.culled = true
+		to.cull_failed = false
+		to.cull_rows = len(draws)
+		to.cull_good = good
+	}
+}
+
+// ---- draws
+
+// Gives the numbers of draw `i` to the shader: `numbers` as mesh_draw.bind wrote them, or, if it reads the rings from the picture, only the others with
+// the place of the rings.
+fn send(g: gpu.Gpu, r: Rings, i: int, numbers: [f32], white: int) {
+	if !r.shared {
+		gpu_draw.set_floats(g, 0, numbers)
+		return
+	}
+	let few: [f32] = array(mesh_draw.FEW_NUMBERS, 0.0)
+	for k in 0..24 { few[k] = numbers[k] }
+	for k in 0..16 { few[28+k] = numbers[152+k] }
+	few[24] = f32(int(r.parts[i].first))
+	few[25] = f32(int(r.parts[i].count))
+	if r.kernels.cull!=0 {
+		few[26] = r.marks!=0 ? f32(i+1) : f32(0.0)
+		gpu_draw.set_texture(g, 8, r.marks!=0 ? r.marks : white)
+	}
+	if r.kernels.pick!=0 {
+		let mine = _picked(r, i)
+		few[27] = mine ? f32(i+1) : f32(0.0)
+		gpu_draw.set_texture(g, 8, r.chosen!=0 ? r.chosen : white)
+		gpu_draw.set_texture(g, 9, r.source!=0 ? r.source : white)
+		if mine { r.report.pick_draws += 1 }
+	}
+	gpu_draw.set_texture(g, 7, r.texture)
+	gpu_draw.set_floats(g, 0, few)
+	r.report.draws += 1
+	r.report.uniforms += 4*mesh_draw.FEW_NUMBERS
+	r.report.uniforms_before += 4*mesh_draw.NUMBERS
+}

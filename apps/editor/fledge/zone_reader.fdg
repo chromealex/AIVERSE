@@ -1,0 +1,33 @@
+// What the readers of the running game say of the part "physis" of a map while Studio changes it (climate_files.fdg): they know names, types, limits
+// of places and sizes, and which switches a zone needs.
+use climate_files
+use data_fields
+use game_data as data
+use game_rows
+use real
+use rules_doc
+use zone_edits
+
+const _RATE = 20 // ticks in a second; it only scales rates
+
+fn _deaf(what, row: int, key, value: str) {}
+
+fn _source[T: real.Real](config: data.Node, rate: long, style: int, one: T) -> climate_files.Source[T] {
+	let d = game_rows.open(data.bytes_of(data.write(config)))??rules_doc.fail_open()
+	return climate_files.source(rules_doc.open(d.text, d.rows, one, false, _deaf), 0, rate, style)
+}
+
+// Wind, storms and gravity by name. `on`: whether the map allows each of them.
+fn zones[T: real.Real](config: data.Node, one: T) -> [climate_files.Named]! {
+	let on = map(["enableWindZones", "enableStorms", "enableGravityFields"], key => data_fields.flag_in(config, key, false))
+	return climate_files.zones(_source(config, 1, 0, one), on)
+}
+
+// True, or it fails with the first thing that is wrong.
+fn check[T: real.Real](config: data.Node, one: T) -> bool! {
+	zone_edits.check(config)?
+	zones(config, one)?
+	climate_files.tornadoes(_source(config, _RATE, 1, one))?
+	climate_files.weathers(_source(config, _RATE, 1, one))?
+	return true
+}
