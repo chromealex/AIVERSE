@@ -560,6 +560,7 @@ fn _plain(w: fw.World, first, owner: int, dt: f32) -> int {
 	let p = w.p
 	let q = w.q
 	let emitters = w.emitters
+	let keys = w.keys
 	var count = w.s[fw.S_PARTICLES]
 	var i = first
 	while i<count {
@@ -571,9 +572,13 @@ fn _plain(w: fw.World, first, owner: int, dt: f32) -> int {
 		let drag = emitters[e].drag
 		let slowed = emitters[e].slowed
 		let evenly = emitters[e].slowed_evenly
+		let flat = drag.keys==0&&drag.low==drag.high
+		let by_size = emitters[e].drag_by_size
+		let by_speed = emitters[e].drag_by_speed
 		let left = evenly ? 1.0/(1.0+drag.low*dt) : 1.0
 		let spin = emitters[e].spin
 		let spins = emitters[e].spins
+		let base = emitters[e].base/2
 		while i<count&&q[i].effect==effect&&q[i].emitter==emitter {
 			if owner!=0&&q[i].owner!=owner { return i }
 			let per_life = p[i].per_life
@@ -589,8 +594,27 @@ fn _plain(w: fw.World, first, owner: int, dt: f32) -> int {
 			}
 			let place = p[i].place
 			var speed = p[i].speed+gravity*(dt*p[i].scale*p[i].gravity)
-			if slowed { speed = speed*(evenly ? left : _dragged(w, i, e, drag, speed, min(age*per_life, 1.0), dt)) }
-			let turn = spins ? _turn(w, i, spin, e, min(age*per_life, 1.0), dt) : p[i].spin*dt
+			if evenly {
+				speed = speed*left
+			} else if slowed {
+				var k = drag.low
+				if drag.keys!=0 {
+					k = fw.own_curve(keys, base, drag.curve, drag.keys, drag.lower, drag.lower_keys, min(age*per_life, 1.0), q[i].uid, 3)
+				} else if !flat {
+					k += (drag.high-drag.low)*fw.own(q[i].uid, 3)
+				}
+				if by_size {
+					let part = p[i].size/p[i].scale
+					k *= part*part
+				}
+				if by_speed { k *= fw.long_of(speed)/p[i].scale }
+				speed = speed*(1.0/(1.0+k*dt))
+			}
+			var turn = p[i].spin*dt
+			if spins {
+				let side: f32 = q[i].flags&fw.TURNS_BACK!=0 ? -1.0 : 1.0
+				turn = fw.own_curve(keys, base, spin.curve, spin.keys, spin.lower, spin.lower_keys, min(age*per_life, 1.0), q[i].uid, 31)*fw.DEGREE*dt*side
+			}
 			p[i].age = age
 			p[i].speed = speed
 			p[i].place = place+speed*dt
