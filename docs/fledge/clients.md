@@ -326,6 +326,10 @@ differs: two clouds of smoke at one place cover the view once, not twice.
 | The panel, two matches | 6.4, 5.1 | 6.7, 4.9 |
 | Buttons on a touch screen | 1.4-1.5 | 1.0 |
 
+## Hosted unit battles
+
+The move of `apps/battle` is in progress. `game/battle_bot.fdg` queues the steering and taps of `RtsBattleGame::bot`. The timing, random stream and taps agree over 12,800 stationary pilot calls. The two-hero test covers steering. Project loading, match creation, rollback positions, results and the network host still have C++ owners. GPU-TWIN and SIMD exempt for the two scalar deadlines and ordered command appends. Steering uses the existing direct control system. See [battle bot](../agent-handoffs/fledge-clients-battle-bot.md).
+
 ## The duel of the battle network
 
 `apps/battle/HeroDuel.h` keeps heroes and bullets as entities and gives them to Fledge as rows. 160 duels of 1 to 8 players, 192 000 ticks with bots and with

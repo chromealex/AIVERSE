@@ -3,6 +3,9 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-clients-battle-bot.md",
+    "engine/fledge/game/battle_bot.fdg",
+    "tests/fledge/modules/battle_bot_test.fdg",
     "docs/agent-handoffs/fledge-clients-actor-screen.md",
     "apps/actor/ScreenView.h",
     "apps/actor/LastStandingHud.h",
