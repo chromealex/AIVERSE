@@ -15,6 +15,8 @@ target_link_libraries(nemi_fledge_project_steps_tests PRIVATE nemi_project_migra
 nemi_editor_fledge_test(road_edit)
 target_link_libraries(nemi_fledge_road_edit_tests PRIVATE nemi_editor_core)
 nemi_editor_fledge_test(file_types)
+nemi_editor_fledge_test(map_check)
+nemi_editor_fledge_test(area_edit)
 nemi_editor_fledge_test(asset_moves)
 target_link_libraries(nemi_fledge_asset_moves_tests PRIVATE nemi_editor_core)
 nemi_editor_fledge_test(pictures)

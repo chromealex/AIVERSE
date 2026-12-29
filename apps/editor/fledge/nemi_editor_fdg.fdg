@@ -1,5 +1,6 @@
 // The code of Studio and of the editor tools that is written in Fledge. Every @export is a C function; the headers next to
 // this file call them (docs/fledge-in-engine.md). A game does not contain this library.
+use area_edit
 use agent_settings as agents
 use agent_work
 use agent_runs as agent_journal
@@ -1363,4 +1364,38 @@ fn _agent_part(what: str) -> agent_journal.Part = what=="link" ? agent_journal.P
 
 @export(nemi_editor_fdg_map_overlaps) fn map_overlaps(x, z: [f32], kind: [int], types: [str], wide, tall: [int]) -> [str] {
 	return map_check.overlaps(map_check.Objects { x, z, owner: [], kind, ids: [], types }, wide, tall)
+}
+
+// ---- area_edit.fdg
+
+@export(nemi_editor_fdg_area_middle) fn area_middle(of: [i64]) -> i64 {
+	return area_edit.middle(of)
+}
+
+@export(nemi_editor_fdg_area_scaled) fn area_scaled(center, half, pivot, n, d: i64, alone: bool) -> area_edit.Span {
+	return area_edit.scaled(area_edit.Span { center, half }, pivot, n, d, alone)
+}
+
+@export(nemi_editor_fdg_area_inside) fn area_inside(center, half: i64) -> bool {
+	return area_edit.is_inside(area_edit.Span { center, half })
+}
+
+@export(nemi_editor_fdg_area_dragged) fn area_dragged(center, half: i64, side: int, to: i64, both: bool) -> area_edit.Span {
+	return area_edit.dragged(area_edit.Span { center, half }, side, to, both)
+}
+
+@export(nemi_editor_fdg_area_group) fn area_group(rows: [i64], pivot_x, nx, dx, pivot_z, nz, dz: i64, alone: bool) -> [i64] {
+	return area_edit.group(rows, pivot_x, nx, dx, pivot_z, nz, dz, alone)
+}
+
+@export(nemi_editor_fdg_area_snap) fn area_snap(own_center, own_half, zero: f64, rows: [f64], names: [str], to, reach: f64) -> [f64] {
+	return area_edit.snap(own_center, own_half, zero, rows, names, to, reach)
+}
+
+@export(nemi_editor_fdg_area_pulled) fn area_pulled(kind: int, size, x, z, owner_x, owner_z: f32) -> f32 {
+	return area_edit.pulled(kind, size, x, z, owner_x, owner_z)
+}
+
+@export(nemi_editor_fdg_points_near) fn points_near(points: [f32], x, y, reach: f64) -> [int] {
+	return area_edit.near(points, x, y, reach)
 }

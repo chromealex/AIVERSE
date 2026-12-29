@@ -498,6 +498,11 @@ FL_STATIC_ASSERT(offsetof(Launch, w) == 36);
 FL_STATIC_ASSERT(offsetof(Launch, h) == 40);
 FL_STATIC_ASSERT(offsetof(Launch, icon) == 44);
 FL_STATIC_ASSERT(offsetof(Launch, moving) == 45);
+typedef struct Span { int64_t center; int64_t half; } Span; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Span) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(Span) == 8);
+FL_STATIC_ASSERT(offsetof(Span, center) == 0);
+FL_STATIC_ASSERT(offsetof(Span, half) == 8);
 #ifndef FL_TYPE_fl_arr_u8
 #define FL_TYPE_fl_arr_u8
 typedef struct { uint8_t *ptr; int64_t len; } fl_arr_u8;
@@ -622,6 +627,11 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ChangedFile) == FL_ALIGNOF(int64_t));
 #define FL_TYPE_fl_arr_IconLook
 typedef struct { IconLook *ptr; int64_t len; } fl_arr_IconLook;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_IconLook) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_f64
+#define FL_TYPE_fl_arr_f64
+typedef struct { double *ptr; int64_t len; } fl_arr_f64;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_f64) == FL_ALIGNOF(int64_t));
 #endif
 
 /* the library: nemi_editor_fdg_init is optional (the first call does it); see spec/export.md */
@@ -1054,6 +1064,17 @@ fl_arr_str nemi_editor_fdg_map_objects(fl_arr_f32 x, fl_arr_f32 z, fl_arr_int ow
 fl_arr_str nemi_editor_fdg_map_players(fl_arr_str names, fl_arr_str factions, fl_arr_int flags, fl_arr_int owner, bool scripted);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_str nemi_editor_fdg_map_overlaps(fl_arr_f32 x, fl_arr_f32 z, fl_arr_int kind, fl_arr_str types, fl_arr_int wide, fl_arr_int tall);
+int64_t nemi_editor_fdg_area_middle(fl_arr_long of);
+Span nemi_editor_fdg_area_scaled(int64_t center, int64_t half, int64_t pivot, int64_t n, int64_t d, bool alone);
+bool nemi_editor_fdg_area_inside(int64_t center, int64_t half);
+Span nemi_editor_fdg_area_dragged(int64_t center, int64_t half, int32_t side, int64_t to, bool both);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_long nemi_editor_fdg_area_group(fl_arr_long rows, int64_t pivot_x, int64_t nx, int64_t dx, int64_t pivot_z, int64_t nz, int64_t dz, bool alone);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_f64 nemi_editor_fdg_area_snap(double own_center, double own_half, double zero, fl_arr_f64 rows, fl_arr_str names, double to, double reach);
+float nemi_editor_fdg_area_pulled(int32_t kind, float size, float x, float z, float owner_x, float owner_z);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_int nemi_editor_fdg_points_near(fl_arr_f32 points, double x, double y, double reach);
 
 #ifdef __cplusplus
 }
