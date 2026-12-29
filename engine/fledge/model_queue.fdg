@@ -930,7 +930,7 @@ fn _lit(q: Queue, m: drawn_model.Model, node: int, part: drawn_model.Part, look:
 	if let sight = m.sight {
 		if part.has_page&&mesh==0&&i>=0&&i<len(sight.light) {
 			let picture = sight.light[i]
-			if picture>=0&&picture<len(m.pictures)&&m.pictures[picture]!=0 {
+			if picture>=0&&picture<len(m.pictures)&&m.pictures[picture].card!=0 {
 				l.pages += 1
 				return _Lit { how: 1, page: -2-picture, at: vec4(1.0, 1.0, 0.0, 0.0) }
 			}
@@ -984,7 +984,7 @@ fn _mix(q: Queue, looks: [drawn_model.Look], it: Item, g: drawn_model.Grains) {
 	if other.alpha!=model_draft.Alpha.Opaque||other.light!=drawn_model.Light.Real { return }
 	if g.by_alpha||g.part<1.0 {
 		let part: f32 = g.by_alpha ? -(1.0+g.part) : g.part
-		it.n.grains = vec4(it.look.tile.x/g.cell, it.look.tile.y/g.cell, part, f32(encoding.f32_from_bits(u64(g.seed))))
+		it.n.grains = vec4(it.look.fine.tile_u/g.cell, it.look.fine.tile_v/g.cell, part, f32(encoding.f32_from_bits(u64(g.seed))))
 		it.n.traced_grains = it.n.light==0&&it.n.shapes<0&&it.look.graph==none&&other.graph==none&&q.slots>=16
 		it.n.side = 1
 		push(q.items, twin(it))
