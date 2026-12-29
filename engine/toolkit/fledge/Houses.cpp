@@ -200,6 +200,16 @@ FunctionalBuildingResult generateFunctionalBuilding(const BuildingStyle& style, 
     return out;
 }
 
+std::string functionalBuildingReport(const BuildingStyle& style, const FunctionalBuildingRecipe& recipe, bool saved) {
+    const ThreadMemory memory;
+    Row row;
+    row(style, Vec3{}, recipe);
+    const fl_fn_ptr_int_int__void silent{[](void*, void*, int32_t, int32_t) {}, nullptr};
+    fl_str told{};
+    if (nemi_fdg_house_report(row.numbers(), row.text(), saved, items(std::span(room())), silent, &told)) throw std::runtime_error(nemi_fdg_error());
+    return text(told);
+}
+
 void generateFunctionalBuildingVisualLods(const BuildingStyle& style, const FunctionalBuildingRecipe& recipe, FunctionalBuildingResult& base,
     Vec3 origin, uint32_t yaw, bool includeInitialLiftPlatform, bool includeDynamicPanels) {
     if (!base) return;

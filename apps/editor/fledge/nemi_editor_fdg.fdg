@@ -21,6 +21,7 @@ use studio_links
 use texture_files
 use agent_runs as agent_journal
 use agent_settings as agents
+use agent_cli
 use agent_clients
 use agent_session
 use agent_work
@@ -49,6 +50,7 @@ use build_settings as asks
 use build_window
 use building_ops
 use building_requests
+use building_upkeep
 use building_rooms
 use cave_ops
 use cell_rows
@@ -171,8 +173,10 @@ use voice_ops
 use wizard_content
 use wizard_kit
 use wizard_meta
+use wizard_ops
 use wizard_plan
 use wizard_tutorial
+use wizard_work
 use world_save_ops
 use world_tree
 use zone_edits
@@ -999,34 +1003,6 @@ fn _spots(from: [int]) -> [data.TextSpot] {
 
 fn _doc(texts: [u8], spots: [int]) -> game_rows.Doc = game_rows.Doc { text: texts, plain: texts, rows: _spots(spots) }
 
-// One part of the work of the game wizard (Wizard.h). The game is given as JsonRows of C++, the answer is a document.
-@export(nemi_editor_fdg_wizard) fn wizard(part: str, texts: [u8], spots: [int]) -> str! {
-	let g = wizard_kit.open(data.tree(texts, texts, _spots(spots), 0))
-	match part {
-		"pick" => wizard_plan.pick(g)?
-		"plan" => wizard_plan.plan(g)
-		"catalog" => wizard_plan.catalog(g)?
-		"look" => wizard_content.look(g)
-		"import" => wizard_content.import(g)?
-		"branding" => wizard_content.branding(g)?
-		"names" => wizard_meta.ai_names(g)
-		"tutorial" => wizard_tutorial.tutorial(g)?
-		"hints" => wizard_tutorial.hints(g)?
-		"levels" => wizard_meta.levels(g)?
-		"meta" => wizard_meta.meta(g)?
-		"texts" => wizard_meta.ai_texts(g)
-		"money" => wizard_meta.money(g)?
-		"languages" => wizard_meta.languages(g)
-		"report" => wizard_meta.report(g)
-		_ => fail("no such part of the wizard: "+part)
-	}
-	return wizard_kit.close(g)
-}
-
-@export(nemi_editor_fdg_wizard_skin) fn wizard_skin(px: [u8], key_art, menu: str) -> str {
-	return wizard_content.skin(px, key_art, menu)
-}
-
 // ---- asset_links.fdg
 
 @export(nemi_editor_fdg_link_path) fn link_path(kind: int, source, name: str) -> str {
@@ -1789,10 +1765,13 @@ fn _ops(group: str) -> [ops.Op] {
 		"studio_preview" => studio_preview.table()
 		"studio_runtime" => studio_runtime.table()
 		"studio_viewport" => studio_viewport.table()
+		"agent_cli" => agent_cli.table()
 		"agent_clients" => agent_clients.table()
 		"agent_session" => agent_session.table()
 		"native_build" => native_build.table()
 		"project_rules" => project_rules.table()
+		"wizard" => wizard_ops.table()
+		"wizard_work" => wizard_work.table()
 		"studio_telemetry" => studio_telemetry.table()
 		"material_rules" => material_rules.table()
 		"asset_repairs" => asset_repairs.table()
@@ -1846,7 +1825,9 @@ fn _ops(group: str) -> [ops.Op] {
 
 // The same for buildings and bridges of Studio (building_requests.fdg).
 @export(nemi_editor_fdg_building_step) fn building_step(name: str, texts: [u8], spots: [int], second: int, rows: [int]) -> [str]! {
-	return _step(building_requests.table(), name, texts, spots, second, [], rows)
+	let all = building_requests.table()
+	for part in building_upkeep.table() { push(all, part) }
+	return _step(all, name, texts, spots, second, [], rows)
 }
 
 // The same for the rooms of a building (building_rooms.fdg).

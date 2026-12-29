@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -77,28 +78,15 @@ public:
     // renderer thread. ECS World owns actor generation and its lifetime.
     bool enqueue(const World& ecs,const BuildingApertureCommand& command,
                  std::string* error=nullptr){
-        if(sceneId_==0||command.sceneId!=sceneId_||
-           !command.actor.valid()||!ecs.alive(command.actor)||
-           !command.sequence||command.socketId.empty()||
-           command.graphDomains==0||
-           (command.graphDomains&~kBuildingGraphAll)!=0){
-            if(error)*error="Invalid authenticated aperture command envelope";
-            return false;
-        }
-        const uint64_t id=command.actor.packed();
-        const auto it=lastAccepted_.find(id);
-        if(it!=lastAccepted_.end()&&command.sequence<=it->second){
-            if(error)*error="Replayed aperture command sequence";
-            return false;
-        }
-        for(const auto& queued:queue_)
-            if(queued.actor==command.actor&&
-               queued.sequence==command.sequence){
-                if(error)*error="Duplicate queued aperture command";
-                return false;
-            }
-        if(queue_.size()>=kMaximumCommands){
-            if(error)*error="Aperture command queue budget exceeded";
+        const bool good=sceneId_!=0&&command.sceneId==sceneId_&&command.actor.valid()&&ecs.alive(command.actor)&&
+            command.sequence&&!command.socketId.empty()&&command.graphDomains&&!(command.graphDomains&~kBuildingGraphAll);
+        const auto last=lastAccepted_.find(command.actor.packed());
+        std::vector<uint64_t> waiting;
+        for(const auto& queued:queue_){waiting.push_back(queued.actor.packed());waiting.push_back(queued.sequence);}
+        static constexpr const char* text[]={"","Invalid authenticated aperture command envelope","Replayed aperture command sequence",
+            "Duplicate queued aperture command","Aperture command queue budget exceeded"};
+        if(const auto wrong=rules::mayEnqueue(good,last==lastAccepted_.end()?0:last->second,command.actor.packed(),command.sequence,waiting,kMaximumCommands)){
+            if(error)*error=text[wrong];
             return false;
         }
         queue_.push_back(command);
@@ -117,111 +105,76 @@ public:
             return frame;
         }
         lastTick_=tick;
-        // A failed graph consumer never rolls back committed physics.
-        // Retry that same revision before consuming new commands.
-        if(apertures.hasPendingGraphs()){
-            const auto retry=apertures.retryGraphPublication(router);
-            if(!retry.graphsAcknowledged){
-                frame.error=retry.error.empty()?
-                    "Graph publication remains pending":retry.error;
-                frame.revision=apertures.revision();
-                return frame;
-            }
-        }
-        if(steppedMotion_&&apertures.motionActive()){
-            const auto move=apertures.advanceMotion(
-                spatial,router,stepPermille_);
-            frame.revision=apertures.revision();
-            if(!move.collisionCommitted||!move.graphsAcknowledged){
-                frame.error=move.error.empty()?
-                    "Moving aperture awaiting physics or graph commit":move.error;
-                return frame;
-            }
-            // Do not accept a new command during a moving physical leaf.
-            if(apertures.motionActive()){
-                frame.error="Physical aperture traversal is still in progress";
-                return frame;
-            }
-        }
-        // Preserves authoritative arrival order and places a strict
-        // budget on per-tick collision/graph mutations.
-        size_t handled=0;
-        while(!queue_.empty()&&handled<kMaximumPerTick){
-            auto cmd=std::move(queue_.front());
-            queue_.erase(queue_.begin());
-            ++handled;
-            BuildingApertureCommandOutcome outcome;
-            outcome.actor=cmd.actor;
-            outcome.sequence=cmd.sequence;
-            auto reject=[&](const char* reason){
-                outcome.reason=reason;
-                frame.commands.push_back(std::move(outcome));
-            };
-            if(cmd.sceneId!=sceneId_||!ecs.alive(cmd.actor)){
-                reject("Actor retired or scene identity changed");
-                continue;
-            }
-            // Check sequence AGAIN in the world-owner phase. A later
-            // packet may have been queued before its earlier predecessor.
-            const uint64_t id=cmd.actor.packed();
-            if(lastAccepted_.contains(id)&&
-               cmd.sequence<=lastAccepted_.at(id)){
-                reject("Out-of-order authenticated actor command");
-                continue;
-            }
-            const auto poses=apertures.poses();
-            const auto it=std::find_if(poses.begin(),poses.end(),
-                [&](const BuildingAperturePose& pose){
-                    return pose.socketId==cmd.socketId;
-                });
-            if(it==poses.end()){
-                reject("Unknown aperture socket");
-                continue;
-            }
-            if(!authorize_(cmd.actor,cmd.socketId,cmd.open)||
-               !reachable_(cmd.actor,it->bounds)){
-                reject("Actor not authorized or not at the physical interaction zone");
-                continue;
-            }
-            if(steppedMotion_){
-                std::string issue;
-                if(!apertures.beginMotion(
-                       cmd.socketId,cmd.open,cmd.graphDomains,&issue)){
-                    outcome.reason=issue;
-                    frame.commands.push_back(std::move(outcome));
-                    continue;
+        // A failed graph consumer never rolls back committed physics: that revision is told
+        // again before new commands. No command starts while a physical leaf moves, and
+        // each is checked again here. The order is that of engine/fledge/house_orders.fdg.
+        BuildingApertureCommand cmd;
+        std::optional<BuildingAperturePose> pose;
+        std::string said;
+        bool committed=false,told=false;
+        const auto answers=[&](int32_t what,int32_t a,int32_t)->int64_t{
+            switch(what){
+                case rules::OrderWaiting:return apertures.hasPendingGraphs();
+                case rules::OrderRetry:{
+                    const auto retry=apertures.retryGraphPublication(router);
+                    said=retry.error;return retry.graphsAcknowledged;
                 }
-                lastAccepted_[id]=cmd.sequence;
-                outcome.accepted=true;
-                frame.commands.push_back(std::move(outcome));
-                frame.error="Physical aperture motion queued for subsequent ticks";
-                break;
+                case rules::OrderMoving:return apertures.motionActive();
+                case rules::OrderAdvance:{
+                    const auto move=apertures.advanceMotion(spatial,router,stepPermille_);
+                    said=move.error;return move.collisionCommitted&&move.graphsAcknowledged;
+                }
+                case rules::OrderNext:
+                    if(queue_.empty())return 0;
+                    cmd=std::move(queue_.front());queue_.erase(queue_.begin());
+                    said.clear();committed=told=false;return 1;
+                case rules::OrderAlive:return cmd.sceneId==sceneId_&&ecs.alive(cmd.actor);
+                case rules::OrderLate:{
+                    const auto it=lastAccepted_.find(cmd.actor.packed());
+                    return it!=lastAccepted_.end()&&cmd.sequence<=it->second;
+                }
+                case rules::OrderKnown:{
+                    pose.reset();
+                    for(auto& p:apertures.poses())if(p.socketId==cmd.socketId){pose=std::move(p);break;}
+                    return pose?int64_t(pose->physicalPermille):-1;
+                }
+                case rules::OrderOpens:return cmd.open;
+                case rules::OrderMay:return authorize_(cmd.actor,cmd.socketId,cmd.open)&&reachable_(cmd.actor,pose->bounds);
+                case rules::OrderBegin:return apertures.beginMotion(cmd.socketId,cmd.open,cmd.graphDomains,&said);
+                case rules::OrderSet:{
+                    const auto result=apertures.setOpen(cmd.socketId,cmd.open,spatial,router,cmd.graphDomains);
+                    committed=result.collisionCommitted;told=result.graphsAcknowledged;said=result.error;
+                    return (committed?1:0)|(told?2:0);
+                }
+                case rules::OrderSay:{
+                    static constexpr const char* text[]={"","","Actor retired or scene identity changed","",
+                        "Out-of-order authenticated actor command","Unknown aperture socket","",
+                        "Actor not authorized or not at the physical interaction zone"};
+                    BuildingApertureCommandOutcome outcome;
+                    outcome.actor=cmd.actor;outcome.sequence=cmd.sequence;
+                    outcome.physicsCommitted=committed;outcome.graphAccepted=told;
+                    // Once physics is committed it must never be replayed by a
+                    // duplicate command, even if a graph callback was unavailable.
+                    outcome.accepted=committed||a==rules::AnswerGood;
+                    outcome.reason=a==rules::AnswerOwn?said:text[a];
+                    if(outcome.accepted)lastAccepted_[cmd.actor.packed()]=cmd.sequence;
+                    frame.commands.push_back(std::move(outcome));
+                    return 0;
+                }
+                default:return 0;
             }
-            const auto result=apertures.setOpen(
-                cmd.socketId,cmd.open,spatial,router,cmd.graphDomains);
-            outcome.physicsCommitted=result.collisionCommitted;
-            outcome.graphAccepted=result.graphsAcknowledged;
-            // Once physics is committed it must never be replayed by a
-            // duplicate command, even if a graph callback was unavailable.
-            if(result.collisionCommitted){
-                lastAccepted_[id]=cmd.sequence;
-                outcome.accepted=true;
-            }
-            outcome.reason=result.error;
-            frame.commands.push_back(std::move(outcome));
-            if(result.collisionCommitted&&!result.graphsAcknowledged){
-                frame.error=result.error.empty()?
-                    "Committed collision; graph owners pending":result.error;
-                break;
-            }
-        }
+        };
+        static constexpr const char* text[]={"","Graph publication remains pending","Moving aperture awaiting physics or graph commit",
+            "Physical aperture traversal is still in progress","Physical aperture motion queued for subsequent ticks",
+            "Committed collision; graph owners pending","Graph consumers have not acknowledged latest physical state"};
+        const auto wrong=rules::slabsTick(steppedMotion_,rules::asker(answers));
+        const bool own=wrong==rules::OrderPending||wrong==rules::OrderStuck||wrong==rules::OrderUntold;
+        if(wrong)frame.error=own&&!said.empty()?said:text[wrong];
         frame.revision=apertures.revision();
-        if(!apertures.hasPendingGraphs()&&!apertures.motionActive()&&
-           frame.error.empty()){
+        if(!wrong){
             frame.committedPoses=apertures.poses();
             frame.complete=true;
-        }else if(frame.error.empty())
-            frame.error="Graph consumers have not acknowledged latest physical state";
+        }
         return frame;
     }
 

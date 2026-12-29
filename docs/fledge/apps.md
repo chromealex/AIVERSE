@@ -90,6 +90,8 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | The inspector of an object in Studio, components that it can get, its mesh and materials | `apps/editor/fledge/studio_inspector.fdg` | `StudioSession.cpp` (`entityFacts` says what the engine knows of the object) |
 | Marks over the scene: World Processes of a map and of a running game, the graph of a building, curves; handles of World Processes and their drag | `apps/editor/fledge/{scene_marks,process_drag}.fdg` | `StudioWorldProcessesGizmos.h`, `StudioWorldProcessesEditing.h`, `StudioHost.cpp`; the way there is `StudioSceneMarks.h` |
 | Smaller pictures in a game package | `apps/editor/fledge/pictures.fdg` (`shrunk`) | `tools/nemibuild/FileRules.cpp` |
+| What Studio tells about a generated building, and the recipe kept beside its model | `engine/fledge/house_report.fdg` | C++ of `apps/studio-native/StudioBuildingGeneration.h` |
+| Materials of a generated building that changed since: what it is made of, where its recipe lies, whether it is stale | `apps/editor/fledge/building_upkeep.fdg` | C++ of `apps/studio-native/{StudioBuildingDependencies,StudioBuildingRegeneration}.h` (files and digests stay) |
 | Rooms of a building for Studio: checks, floors, links, ways from room to room | `apps/editor/fledge/building_rooms.fdg` (package `graphs`) | C++ of `apps/studio-native/StudioBuildingTopology.h` |
 | Records of MARKUP's history: their bytes, names and summary | `apps/editor/fledge/markup_records.fdg` | C++ of `apps/studio-native/StudioMarkupHistory.h` (rest of it: files) |
 | Panels of Studio with their operations, which of them only read, files that a script names, which requests change the document | `apps/editor/fledge/studio_tools.fdg` | `apps/studio-native/StudioTools.h`, C++ of `StudioSession.cpp`, `StudioHost.cpp` |
@@ -118,6 +120,8 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Liquids, soft ground, static scenery and STRATA, far stand-ins of models, for agents | `apps/editor/fledge/{liqua_ops,ground_ops,geometry_ops,proxy_ops}.fdg` | C++ of `apps/editor/core/{LiquaOps,GroundOps,GeometryOps,SurfaceProxyOps}.cpp` |
 | Landscapes of TERRAWEAVE for agents and the previews of Studio: hills, digging, meadows, forests, painted terrain, far rings | `apps/editor/fledge/terraweave_ops.fdg` | C++ of `apps/editor/core/TerraWeave{Ops,EarthworksOps,ClipmapOps,SparseOps,MapAdapter}.h` |
 | Graphs of animation, avatars, montages, root motion and ragdolls for agents and Studio | `apps/editor/fledge/animation_ops.fdg` | C++ of `apps/editor/core/AnimationOps.cpp`, `AnimationDocument.cpp` |
+| Work of the game wizard: answers, plan, steps, report | `apps/editor/fledge/wizard_work.fdg`, `wizard_ops.fdg` | `GameWizard.cpp` but its host, `GameWizardContent.cpp`, `GameWizardMeta.cpp`, `WizardOps.cpp`, `StudioGameWizard.h` |
+| Where the program of an AI agent is and how it starts | `apps/editor/fledge/agent_cli.fdg` | a part of `WizardAgent.cpp` |
 | Studio built for one project: its command, programs, whether it is still good | `apps/editor/fledge/native_build.fdg` | most of `NativeBuild.cpp` |
 | Templates, projects opened lately, the files of a new project | `apps/editor/fledge/project_rules.fdg` | most of `Projects.cpp` |
 | Clients of AI and their settings for the MCP server | `apps/editor/fledge/agent_clients.fdg` | most of `McpInstall.cpp` |

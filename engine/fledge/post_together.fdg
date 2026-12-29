@@ -1,0 +1,460 @@
+// Frames brought together (engine/render/Prisma.cpp): the new frame is mixed with the one before, whose place each pixel finds by the picture of
+// movements. Surfaces of MACRO that wrote themselves down find their place one by one (relief_history.fdg), and up to two of them look with
+// rays for the very point of the frame before (relief_pixels.fdg). A view has two pictures that take turns and one of the receivers.
+use gpu
+use gpu_draw as draw
+use post_draw
+use post_passes as passes
+use post_store as store
+use relief_budget
+use relief_history as history
+use relief_pieces as pieces
+use relief_pixels as pixels
+
+const TOGETHER = 13 // programs, as Prisma::Prog counts them
+const TOGETHER_RECEIVERS = 30
+const TOGETHER_STORE = 31
+
+// What a program that looks with rays is made for.
+const PLANE = 0 // a flat piece, or two
+const FACES = 1 // a patch of 1 or 2 triangles
+const MANY_FACES = 2 // of 3 to 16, all of them in the numbers
+const PAGED_FACES = 3 // of 3 to 128, in a picture
+
+const NUMBERS = 52 // of the pass
+const _ROWS = 640 // of 32 receivers
+const _FEW_ROWS = 160
+const _MANY = 644 // numbers of up to 16 triangles
+
+value struct TogetherEye {
+	cap: relief_budget.SiteCap
+	first, second, receivers: int // pictures, 0: not there yet
+	width, height, from_width, from_height: int
+	now: int // which of the two holds
+	valid: bool
+	receivers_valid: bool
+	phases: bool // they were written while the picture was shifted
+}
+
+value struct TogetherAsk {
+	projection, before: mat4 // of now and of the frame before
+	number, read, done: u64 // the last time that was measured: its number, the fence when it was read, the last fence that is done
+	ms, wish: f64
+	turn, turn_before: vec2 // by how much of the picture the frames are shifted
+	uniforms: long // the most bytes that a pass takes
+	width, height: int // of the result
+	picture, depth, own_depth, movement, covered, black, written: int // `covered`, `movement`: 0 if there are none; `written`: the receivers of now
+	split: int // so many receivers of the list are of now
+	turned: bool // this view is shifted from frame to frame
+	settled: bool // the scene itself says that it is not shifted
+	previous: bool // there was a frame before
+	fits, mapped, involved: bool // the surfaces of MACRO allow the frame before; one moved as a whole; there are some
+	receivers, can: bool // the receivers of now can be used; and the view may have a picture of them
+	replayed, drawn: bool // they were drawn once more, or together with the scene
+	points, shifted_points: bool // switches: look for points, also when both frames are shifted
+	pairs, adaptive, several, faces, faces_once, many, paged: bool // look with rays: at all, by the time of the card, at two pieces, at patches
+}
+
+value struct TogetherDrawn {
+	eye: TogetherEye
+	ms: f64 // the time that counted
+	picture: int // 0: nothing was drawn
+	history, could, local: bool // the frame before was used, could have been, and surface by surface
+	stored: bool // the receivers of now are written down
+	phases, both_phases: bool // this frame, and the one before too, are shifted by the steps of the receivers
+	rows, graphs, points: int // of receivers that were found again, of reliefs, by their points
+	looks: int // how many of them with rays, 0 to 2
+	sites, cap, stride, phase: int
+	owner_a, owner_b, covers_a, covers_b: int
+	triangles, tests, nodes, page_bytes: int
+	adapts, timed, page_again: bool
+}
+
+struct TogetherFrom {
+	view, before: [f32] // see post_frame.VIEW; the camera of the frame before as the pass takes it
+	list: [history.ReliefReceiver] // of now, then of the frame before
+	pieces: [pieces.ReliefPiece] // what the receivers count from 1
+	patches: [pieces.ReliefPatch]
+	triangles: [pieces.ReliefFace]
+	scales: [pixels.ReliefScale] // of the programs
+	page: [f32] // 5 numbers of the picture of a patch: see relief_pieces, and whether it was there already
+	program: fn(int) -> bool // makes a program ready
+	planned: fn(int, int, int) -> int // ... for the relief of one receiver, or two (-1), and one of PLANE..PAGED_FACES
+	first: fn(int, int) -> bool // whether the relief of the one goes before that of the other
+	paged: fn(int) -> int // the picture with the triangles of a receiver
+}
+
+// How receivers find their place.
+struct _Plan {
+	rows: [f32]
+	a, b, extra: [f32]
+	first, second: pixels.PixelPlan
+	n: history.RowsMade
+	patch: int // 0: none
+	pipeline, kind, page, cap: int
+}
+
+fn _empty(eye: TogetherEye) -> TogetherDrawn = TogetherDrawn {
+	eye, ms: 0.0, picture: 0, history: false, could: false, local: false, stored: false, phases: false, both_phases: false, rows: 0, graphs: 0, points: 0, looks: 0, sites: 0,
+	cap: 0, stride: 0, phase: 0, owner_a: 0, owner_b: 0, covers_a: 0, covers_b: 0, triangles: 0, tests: 0, nodes: 0, page_bytes: 0, adapts: false, timed: false, page_again: false
+}
+
+fn _floats(n: int) -> [f32] = array(n, f32(0.0))
+
+fn _drop_receivers(d: post_draw.Drawing, before: TogetherEye) -> TogetherEye {
+	var e = before
+	store.wait_for(d.s, e.receivers, 0)
+	e.receivers = 0
+	e.receivers_valid = false
+	e.phases = false
+	e.cap = relief_budget.no_cap()
+	return e
+}
+
+fn _own(d: post_draw.Drawing, width, height: int, label: str) -> int = draw.create_texture(d.s.g, draw.texture_desc(width, height, draw.RGBA16F, draw.TARGET, label), [])
+
+// The picture of receivers of a view, or none if it can not have one.
+fn _with_receivers(d: post_draw.Drawing, before: TogetherEye, a: TogetherAsk, f: TogetherFrom) -> TogetherEye {
+	var e = before
+	if !a.can||!f.program(TOGETHER_RECEIVERS)||!f.program(TOGETHER_STORE) { return _drop_receivers(d, e) }
+	if e.receivers!=0 {
+		match draw.texture_info(d.s.g, e.receivers) {
+			none => {}
+			some(i) => { if i.width==a.width&&i.height==a.height&&i.format==draw.RGBA16F { return e } }
+		}
+		e = _drop_receivers(d, e)
+	}
+	e.receivers = _own(d, a.width, a.height, "MACRO lossless packed receiver history")
+	e.receivers_valid = false
+	return e
+}
+
+fn _still(v: vec2) -> bool = v.x==0.0&&v.y==0.0
+
+fn _no_plan() -> pixels.PixelPlan = pixels.PixelPlan { receiver: -1, stride: 0, sites: 0, covers: 0 }
+
+fn _find(f: TogetherFrom, a: TogetherAsk, e: TogetherEye, both: bool) -> _Plan {
+	let p = _Plan { rows: _floats(_ROWS), a: [], b: [], extra: [], first: _no_plan(), second: _no_plan(), n: history.RowsMade { all: 0, graphs: 0, points: 0 }, patch: 0, pipeline: 0, kind: PLANE, page: 0, cap: relief_budget.USUAL_SITES }
+	let many = len(f.list)-a.split
+	if !e.valid||!a.previous||!e.receivers_valid||a.split<1||many<1||a.split>history.MOST_RECEIVERS||many>history.MOST_RECEIVERS { return p }
+	// A step of whole pixels needs both frames to stand still; a point can also be found between two steps of the shift that are known.
+	let still = !a.turned&&_still(a.turn)&&_still(a.turn_before)&&a.settled&&!e.phases
+	let v = history.HistoryView {
+		projection: a.projection, before: a.before, jitter: both ? a.turn : vec2(0.0), jitter_before: both ? a.turn_before : vec2(0.0), width: a.width, height: a.height,
+		graphs: still||both, points: a.points, jittered: both
+	}
+	p.n = history.rows(f.list, a.split, v, p.rows)
+	return p
+}
+
+fn _less(p: _Plan, n: int) {
+	p.n = history.RowsMade { all: p.n.all-n, graphs: p.n.graphs-n, points: p.n.points-n }
+}
+
+fn _owner(q: pixels.PixelPlan, numbers: [f32]) -> f32 = q.receiver<0 ? f32(0.0) : numbers[0]
+
+fn _before(q: pixels.PixelPlan, numbers: [f32]) -> f32 = q.receiver<0 ? f32(0.0) : numbers[1]
+
+// Which receivers look with rays. A relief that moved between two pixels is never matched by the usual way if rays were asked for: its row goes.
+fn _choose(p: _Plan, f: TogetherFrom, a: TogetherAsk) {
+	if p.n.points==0 { return }
+	if a.pairs {
+		p.a = _floats(pixels.PLAN)
+		p.b = _floats(pixels.PLAN)
+		p.extra = _floats(pixels.EXTRA)
+		let again = a.replayed&&!a.drawn
+		if again&&a.faces&&a.faces_once&&(a.paged||a.uniforms>=4*(NUMBERS+_ROWS+pixels.PLAN+pixels.EXTRA)) {
+			p.first = pixels.patch_plan(f.list, a.split, p.rows, a.width, a.height, f.patches, f.triangles, f.scales, a.paged ? 128 : a.many ? 16 : 2, p.a, p.extra)
+			if p.first.receiver>=0 { p.patch = f.list[p.first.receiver].patch }
+		}
+		let finest = map(f.scales, s => s.finest)
+		if again&&p.patch==0 { p.first = pixels.plan(f.list, a.split, p.rows, a.width, a.height, f.pieces, finest, 0, a.several, p.a) }
+		if a.several||a.faces {
+			if a.several&&p.patch==0&&p.first.receiver>=0&&a.uniforms>=4*(NUMBERS+_ROWS+2*pixels.PLAN) {
+				p.second = pixels.plan(f.list, a.split, p.rows, a.width, a.height, f.pieces, finest, int(p.a[0]), true, p.b)
+			}
+			_less(p, pixels.keep_planned(p.rows, _owner(p.first, p.a), _before(p.first, p.a), _owner(p.second, p.b), _before(p.second, p.b)))
+			// Always in the same order, else a pair would need two programs.
+			if p.second.receiver>=0&&f.first(p.second.receiver, p.first.receiver) {
+				let q = p.first
+				p.first = p.second
+				p.second = q
+				let numbers = p.a
+				p.a = p.b
+				p.b = numbers
+			}
+		}
+	}
+	if p.n.points>0 {
+		// Clusters of STRATA only with rays.
+		let clusters: [u32] = []
+		for i in 0..a.split {
+			let r = f.list[i]
+			if r.paired&&r.owner!=0&&!any(f.list[0..i], o => o.owner==r.owner) { push(clusters, r.owner) }
+		}
+		let planned = p.patch!=0
+		_less(p, pixels.keep_clusters(p.rows, clusters, planned ? p.a[0] : f32(0.0), planned ? p.a[1] : f32(0.0)))
+	}
+}
+
+fn _spread(p: _Plan, a: TogetherAsk, round: u64, turning: bool) -> bool {
+	let s = relief_budget.sites(u64(a.width), u64(a.height), u64(p.cap), round, turning)
+	if s.stride==0 { return false }
+	p.a[2] = f32(s.stride)
+	p.a[19] = f32(s.phase)
+	p.first = pixels.PixelPlan { receiver: p.first.receiver, stride: s.stride, sites: s.sites, covers: p.first.covers }
+	if p.second.receiver>=0 {
+		p.b[2] = f32(s.stride)
+		p.b[19] = f32(s.phase)
+		p.second = pixels.PixelPlan { receiver: p.second.receiver, stride: s.stride, sites: s.sites, covers: p.second.covers }
+	}
+	return true
+}
+
+// The program for the rays, how many places ask in this frame, and the triangles. Without a program nothing may look for its point.
+fn _prepare(p: _Plan, f: TogetherFrom, a: TogetherAsk, cap: relief_budget.SiteCap, few, many: [f32]) {
+	if p.first.receiver<0 { return }
+	var good = true
+	if a.adaptive {
+		p.cap = cap.cap
+		good = _spread(p, a, cap.round, true)
+	}
+	if p.patch!=0 {
+		let patch = f.patches[p.patch-1]
+		p.kind = patch.faces<=2 ? FACES : a.paged ? PAGED_FACES : MANY_FACES
+		if p.kind==MANY_FACES {
+			p.cap = relief_budget.patch_sites(u64(p.cap), u64(patch.faces))
+			good = good&&_spread(p, a, cap.round, a.adaptive)&&relief_budget.pack_rows(p.rows, few)&&pixels.put_patch(patch, f.triangles, many)
+		}
+		if p.kind==PAGED_FACES {
+			p.cap = min(p.cap, 1024)
+			good = good&&_spread(p, a, cap.round, a.adaptive)
+		}
+	}
+	if good { p.pipeline = f.planned(p.first.receiver, p.second.receiver, p.kind) }
+	if p.pipeline!=0&&p.kind==PAGED_FACES {
+		p.page = f.paged(p.first.receiver)
+		if p.page==0 { p.pipeline = 0 }
+	}
+	if p.pipeline==0 {
+		if pixels.drop_row(p.rows, p.a[0], p.a[1]) { _less(p, 1) }
+		if p.second.receiver>=0&&pixels.drop_row(p.rows, p.b[0], p.b[1]) { _less(p, 1) }
+		p.first = _no_plan()
+		p.second = _no_plan()
+		p.patch = 0
+	}
+}
+
+fn _add(to, from: [f32]) { for x in from { push(to, x) } }
+
+// All numbers of the pass for receivers.
+fn _pack(p: _Plan, f: TogetherFrom, numbers, few, many: [f32]) -> [f32] {
+	let all: [f32] = []
+	_add(all, numbers)
+	_add(all, p.pipeline!=0&&p.kind==MANY_FACES ? few : p.rows)
+	if p.pipeline==0 { return all }
+	_add(all, p.a)
+	if p.kind==MANY_FACES { _add(all, many) }
+	if p.kind==PAGED_FACES { for i in 0..4 { push(all, f.page[i]) } }
+	if p.kind==FACES { _add(all, p.extra) }
+	if p.kind==PLANE&&p.second.receiver>=0 { _add(all, p.b) }
+	return all
+}
+
+fn _pictures(d: post_draw.Drawing, a: TogetherAsk, before: int) {
+	draw.set_texture(d.s.g, 0, a.picture)
+	draw.set_texture(d.s.g, 1, before)
+	draw.set_texture(d.s.g, 2, a.movement!=0 ? a.movement : a.black)
+	draw.set_texture(d.s.g, 3, a.depth)
+	draw.set_texture(d.s.g, 4, a.covered!=0 ? a.covered : a.black)
+}
+
+fn bring(d: post_draw.Drawing, v: [f32], s: passes.PassView, a: TogetherAsk, before: TogetherEye, f: TogetherFrom) -> TogetherDrawn {
+	let g = d.s.g
+	var e = before
+	if e.width!=a.width||e.height!=a.height||e.from_width!=s.width||e.from_height!=s.height {
+		store.wait_for(d.s, e.first, 0)
+		store.wait_for(d.s, e.second, 0)
+		e = _drop_receivers(d, e)
+		e.first = 0
+		e.second = 0
+		e.width = a.width
+		e.height = a.height
+		e.from_width = s.width
+		e.from_height = s.height
+		e.valid = false
+		e.now = 0
+	}
+	if e.first==0 { e.first = _own(d, a.width, a.height, "prisma temporal camera history") }
+	if e.second==0 { e.second = _own(d, a.width, a.height, "prisma temporal camera history") }
+	if e.first==0||e.second==0 {
+		e.valid = false
+		return _empty(_drop_receivers(d, e))
+	}
+	let to = e.now==0 ? e.second : e.first
+	let old = e.now==0 ? e.first : e.second
+	var local = a.receivers
+	if local {
+		e = _with_receivers(d, e, a, f)
+		local = e.receivers!=0
+	}
+	var out = _empty(e)
+	out.phases = local&&a.replayed&&!a.drawn&&a.points&&a.shifted_points&&a.turned&&a.settled&&
+		history.one_jitter(f.list[0..a.split], a.projection, a.width, a.height, a.turn)
+	out.both_phases = out.phases&&e.phases&&history.one_jitter(f.list[a.split..len(f.list)], a.before, a.width, a.height, a.turn_before)
+	if !a.adaptive { e.cap = relief_budget.no_cap() }
+	let numbers = _floats(NUMBERS)
+	var together = passes.Together {
+		x: a.turn.x, y: a.turn.y, before_x: a.turn_before.x, before_y: a.turn_before.y, width: a.width, height: a.height, history: false, covered: a.covered!=0, local: true,
+		phases: out.phases, drawn: a.drawn, mapped: a.mapped
+	}
+	if local {
+		let p = _find(f, a, e, out.both_phases)
+		_choose(p, f, a)
+		if a.adaptive&&p.first.receiver>=0 {
+			e.cap = relief_budget.measured(e.cap, a.number, a.ms, a.read, a.done, a.wish)
+			out.timed = e.cap.judged
+		}
+		let few = _floats(p.patch!=0 ? _FEW_ROWS : 0)
+		let many = _floats(p.patch!=0 ? _MANY : 0)
+		_prepare(p, f, a, e.cap, few, many)
+		out.history = e.valid&&a.previous&&e.receivers_valid&&p.n.all>0
+		together.history = out.history
+		passes.together(numbers, v, f.view, f.before, s, together)
+		local = _by_receivers(d, a, p, f, numbers, few, many, to, out.history ? old : a.black, out.history ? e.receivers : a.black)
+		if local&&out.history {
+			out.rows = p.n.all
+			out.graphs = p.n.graphs
+			out.points = p.n.points
+			if p.pipeline!=0 {
+				if a.adaptive { e.cap.round += 1 }
+				out = _told(out, p, f, a)
+			}
+		}
+	}
+	out.could = e.valid&&a.previous&&a.movement!=0
+	out.local = local
+	if !local {
+		out.history = out.could&&(a.mapped||a.fits)&&!(a.pairs&&a.faces&&a.involved)
+		together.local = false
+		together.history = out.history
+		passes.together(numbers, v, f.view, f.before, s, together)
+		let pass = draw.pass_desc(to, a.own_depth)
+		pass.a = 1.0
+		draw.begin_pass(g, pass)
+		draw.set_pipeline(g, d.pipelines[TOGETHER])
+		draw.viewport(g, 0, 0, a.width, a.height)
+		draw.set_vertices(g, d.triangle, 0)
+		draw.set_floats(g, 0, numbers)
+		_pictures(d, a, out.history ? old : a.black)
+		draw.draw(g, 3, 0)
+		draw.end_pass(g)
+		d.passes += 1
+	}
+	// Nothing reads the receivers of the frame before any more: those of now take their place.
+	if local&&e.receivers!=0 { out.stored = _write_down(d, a, e.receivers, numbers) }
+	if out.stored {
+		e.receivers_valid = true
+		e.phases = out.phases
+	} else { e = _drop_receivers(d, e) }
+	e.now = 1-e.now
+	e.valid = true
+	out.eye = e
+	out.picture = to
+	return out
+}
+
+fn _by_receivers(d: post_draw.Drawing, a: TogetherAsk, p: _Plan, f: TogetherFrom, numbers, few, many: [f32], to, old, receivers: int) -> bool {
+	let g = d.s.g
+	let color = draw.attachment(to, 0, 0)
+	color.a = 1.0
+	if !draw.begin_targets(g, [color], draw.attachment(a.own_depth, 0, 0), 1.0, false) { return false }
+	if !draw.set_pipeline_checked(g, p.pipeline!=0 ? p.pipeline : d.pipelines[TOGETHER_RECEIVERS]) {
+		draw.end_pass(g)
+		return false
+	}
+	draw.viewport(g, 0, 0, a.width, a.height)
+	draw.set_vertices(g, d.triangle, 0)
+	draw.set_floats(g, 0, _pack(p, f, numbers, few, many))
+	_pictures(d, a, old)
+	draw.set_texture(g, 5, a.written)
+	draw.set_texture(g, 6, receivers)
+	if p.pipeline!=0&&p.kind==PAGED_FACES { draw.set_texture(g, 7, p.page) }
+	draw.draw(g, 3, 0)
+	draw.end_pass(g)
+	d.passes += 1
+	return gpu.healthy(g)
+}
+
+fn _write_down(d: post_draw.Drawing, a: TogetherAsk, receivers: int, numbers: [f32]) -> bool {
+	let g = d.s.g
+	var stored = false
+	if !draw.begin_targets(g, [draw.attachment(receivers, 0, 0)], draw.attachment(a.own_depth, 0, 0), 1.0, false) { return false }
+	if draw.set_pipeline_checked(g, d.pipelines[TOGETHER_STORE]) {
+		draw.viewport(g, 0, 0, a.width, a.height)
+		draw.set_vertices(g, d.triangle, 0)
+		draw.set_floats(g, 0, numbers)
+		draw.set_texture(g, 3, a.depth)
+		draw.set_texture(g, 5, a.written)
+		draw.draw(g, 3, 0)
+		d.passes += 1
+		stored = gpu.healthy(g)
+	}
+	draw.end_pass(g)
+	return stored
+}
+
+// For the report: how much the rays may do at most.
+fn _told(before: TogetherDrawn, p: _Plan, f: TogetherFrom, a: TogetherAsk) -> TogetherDrawn {
+	var out = before
+	out.looks = p.second.receiver>=0 ? 2 : 1
+	out.sites = p.first.sites
+	out.cap = p.cap
+	out.stride = int(p.a[2])
+	out.phase = int(p.a[19])
+	out.owner_a = int(p.a[0])
+	out.covers_a = p.first.covers
+	if p.second.receiver>=0 {
+		out.owner_b = int(p.b[0])
+		out.covers_b = p.second.covers
+	}
+	out.adapts = a.adaptive
+	if out.timed { out.ms = a.ms }
+	if p.patch!=0 {
+		out.triangles = f.patches[p.patch-1].faces
+		out.tests = 18*p.first.sites*(p.kind==PAGED_FACES ? 16 : out.triangles)
+	}
+	if p.kind==PAGED_FACES {
+		out.nodes = 18*p.first.sites*64
+		out.page_bytes = int(f.page[2]*f.page[3])*16
+		out.page_again = f.page[4]!=0.0
+	}
+	return out
+}
+
+fn _none() -> TogetherFrom = TogetherFrom {
+	view: [], before: [], list: [], pieces: [], patches: [], triangles: [], scales: [], page: [], program: (i) => false, planned: (a, b, c) => 0, first: (a, b) => false, paged: (a) => 0
+}
+
+fn _some() -> _Plan = _Plan {
+	rows: _floats(_ROWS), a: _floats(pixels.PLAN), b: _floats(pixels.PLAN), extra: _floats(pixels.EXTRA), first: _no_plan(), second: _no_plan(),
+	n: history.RowsMade { all: 0, graphs: 0, points: 0 }, patch: 0, pipeline: 7, kind: PLANE, page: 0, cap: 0
+}
+
+test "each program gets the numbers that its shader reads" {
+	let p = _some()
+	let numbers = _floats(NUMBERS)
+	let f = _none()
+	f.page = _floats(5)
+	assert(4*len(_pack(p, f, numbers, [], []))==3200)
+	p.second = pixels.PixelPlan { receiver: 1, stride: 1, sites: 1, covers: 1 }
+	assert(4*len(_pack(p, f, numbers, [], []))==3632)
+	p.kind = FACES
+	assert(4*len(_pack(p, f, numbers, [], []))==3408)
+	p.kind = PAGED_FACES
+	assert(4*len(_pack(p, f, numbers, [], []))==3216)
+	p.kind = MANY_FACES
+	assert(4*len(_pack(p, f, numbers, _floats(_FEW_ROWS), _floats(_MANY)))==3856)
+	p.pipeline = 0
+	assert(4*len(_pack(p, f, numbers, [], []))==2768)
+}

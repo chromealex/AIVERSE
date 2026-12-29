@@ -57,29 +57,31 @@ public:
         if(attached_||!sceneId||!obstruction||poses.size()!=ids.size())
             return fail("Invalid dual-leaf scene, collider IDs or sweep probe");
         std::map<std::string,Entry> next;
-        std::set<uint32_t> reserved;
+        rules::Openings authored;
+        std::vector<int64_t> pairs,saved;
         for(const auto& pose:poses){
-            auto found=ids.find(pose.socketId);
-            if(found==ids.end()||pose.socketId.empty()||
-               pose.moving||!poseBoundsValid(pose.bounds)||
-               !found->second.first||!found->second.second||
-               found->second.first==found->second.second||
-               !reserved.insert(found->second.first).second||
-               !reserved.insert(found->second.second).second)
-                return fail("Duplicate or invalid physical leaf definition");
+            const auto found=ids.find(pose.socketId);
+            const bool known=found!=ids.end()&&!pose.socketId.empty();
+            authored.rows.push_back({pose.physicalPermille,pose.open,pose.moving,0,0,0});
+            authored.shut.push_back(pose.bounds);
+            pairs.push_back(known?found->second.first:0);pairs.push_back(known?found->second.second:0);
+            if(!restoredPositions)continue;
+            const auto it=restoredPositions->find(pose.socketId);
+            saved.push_back(it==restoredPositions->end()?-1:it->second);
+        }
+        if(const auto wrong=rules::openingsFault(authored,pairs,saved))
+            return fail(wrong==1?"Duplicate or invalid physical leaf definition":
+                wrong==2?"Invalid authored initial leaf progress":"Missing/invalid restored leaf progress");
+        for(const auto& pose:poses){
+            const auto found=ids.find(pose.socketId);
             Entry e;
             e.state.pose=pose;
             // Preserve a validated authored initial physical position,
             // including a half-open panel; only 1000 unlocks the passage.
-            if(pose.physicalPermille>1000)
-                return fail("Invalid authored initial leaf progress");
             e.state.position=pose.open?1000:pose.physicalPermille;
             e.state.pose.open=e.state.position==1000;
             if(restoredPositions){
-                const auto it=restoredPositions->find(pose.socketId);
-                if(it==restoredPositions->end()||it->second>1000)
-                    return fail("Missing/invalid restored leaf progress");
-                e.state.position=it->second;
+                e.state.position=restoredPositions->at(pose.socketId);
                 // A partial restored leaf is physically blocked and
                 // stationary until the command owner reauthorizes motion.
                 e.state.pose.open=e.state.position==1000;
@@ -93,25 +95,20 @@ public:
         }
         // SpatialWorld::add replaces an existing ID. Reject rather than
         // borrowing colliders that belong to other scene/physics owners.
-        for(uint32_t id:reserved)
-            if(spatial.colliders().contains(id))
+        for(const auto id:pairs)
+            if(spatial.colliders().contains(uint32_t(id)))
                 return fail("Dual-leaf collider ID is already owned");
-        std::vector<uint32_t> added;
-        for(const auto& [key,e]:next){
-            (void)key;
-            if(e.state.position==1000)continue;
-            const auto bounds=leafBounds(e.state.pose.bounds,e.state.position,e.state.pose.kind);
-            if(!spatial.add({e.state.ids.first,bounds.first})){
-                for(uint32_t id:added)spatial.remove(id);
-                return fail("Could not attach first physical leaf");
-            }
-            added.push_back(e.state.ids.first);
-            if(!spatial.add({e.state.ids.second,bounds.second})){
-                for(uint32_t id:added)spatial.remove(id);
-                return fail("Could not attach second physical leaf");
-            }
-            added.push_back(e.state.ids.second);
-        }
+        std::vector<const BuildingDualLeafState*> list;
+        std::vector<uint8_t> open;
+        for(const auto& [key,e]:next){(void)key;list.push_back(&e.state);open.push_back(e.state.position==1000);}
+        const auto put=rules::inWorld(spatial,[&](int32_t i){const auto& two=list[size_t(i/2)]->ids;return i%2?two.second:two.first;},
+            [&](int32_t i,int32_t){
+                const auto& s=*list[size_t(i/2)];
+                const auto both=leafBounds(s.pose.bounds,s.position,s.pose.kind);
+                return i%2?both.second:both.first;
+            },[](int32_t,int32_t,int32_t){return int64_t(0);});
+        if(const auto refused=rules::holdLeaves(open,2,rules::asker(put));refused>=0)
+            return fail(refused%2?"Could not attach second physical leaf":"Could not attach first physical leaf");
         entries_=std::move(next);
         probe_=std::move(obstruction);
         sceneId_=sceneId;revision_=restoredRevision;
@@ -144,19 +141,14 @@ public:
 
     bool begin(const std::string& socketId,bool targetOpen,uint32_t domains,
                std::string* error=nullptr){
-        if(!attached_||faulted_||pending_||moving()||!domains||
-           (domains&~kBuildingGraphAll)){
-            if(error)*error="Dual-leaf motion busy or invalid domains";return false;
+        int32_t at=-1;
+        auto all=openings(&socketId,&at);
+        const auto begun=attached_?rules::beginOpening(all,at,targetOpen,domains,kBuildingGraphAll):rules::Moved::Busy;
+        if(begun!=rules::Moved::Done){
+            if(error)*error=begun==rules::Moved::Busy?"Dual-leaf motion busy or invalid domains":"Unknown aperture or already at target";
+            return false;
         }
-        auto it=entries_.find(socketId);
-        if(it==entries_.end()||
-           it->second.state.position==(targetOpen?1000:0)){
-            if(error)*error="Unknown aperture or already at target";return false;
-        }
-        it->second.state.targetOpen=targetOpen;
-        it->second.state.moving=true;
-        it->second.state.pose.moving=true;
-        it->second.domains=domains;
+        taken(all,at);
         if(error)error->clear();
         return true;
     }
@@ -165,69 +157,29 @@ public:
                                  BuildingGraphChangeRouter& router,
                                  uint16_t step=100){
         BuildingDualLeafStep result;
-        if(!attached_||faulted_||pending_||!step||step>250||revision_==UINT64_MAX){
-            result.error="Dual-leaf scene unavailable or graph ACK pending";
+        auto all=openings();
+        const auto ids=[&]{return std::next(entries_.begin(),all.at)->second.state.ids;};
+        const auto answers=rules::inWorld(spatial,[&](int32_t leaf){return leaf?ids().second:ids().first;},
+            [&](int32_t leaf,int32_t after){return all.box[size_t((after?2:0)+leaf)];},
+            [&](int32_t,int32_t,int32_t){return int64_t(probe_(all.box[4],all.box[5],ids().first,ids().second));});
+        const auto moved=attached_?rules::advanceOpening(all,2,step,rules::asker(answers)):rules::Moved::Busy;
+        if(moved!=rules::Moved::Done){
+            faulted_=all.broken!=0;
+            result.error=moved==rules::Moved::Busy?"Dual-leaf scene unavailable or graph ACK pending":
+                moved==rules::Moved::Idle?"No active dual-leaf motion":
+                moved==rules::Moved::Blocked?"Swept actor or cargo obstructs moving leaves":
+                moved==rules::Moved::Lost?"Authoritative leaf collider ownership changed":
+                moved==rules::Moved::Broken?"Dual-leaf rollback failed; scene requires reconciliation":
+                    "Dual-leaf collision commit rejected; old state restored";
             return result;
         }
-        auto it=std::find_if(entries_.begin(),entries_.end(),
-            [](const auto& p){return p.second.state.moving;});
-        if(it==entries_.end()){result.error="No active dual-leaf motion";return result;}
-        auto& e=it->second;
-        const auto previous=e.state.position;
-        const uint16_t next=e.state.targetOpen?
-            uint16_t(std::min<int>(1000,previous+step)):
-            uint16_t(std::max<int>(0,int(previous)-step));
-        const auto old=leafBounds(e.state.pose.bounds,previous,e.state.pose.kind);
-        const auto proposed=leafBounds(e.state.pose.bounds,next,e.state.pose.kind);
-        const auto sweepA=merge(old.first,proposed.first);
-        const auto sweepB=merge(old.second,proposed.second);
-        if(probe_(sweepA,sweepB,e.state.ids.first,e.state.ids.second)){
-            result.error="Swept actor or cargo obstructs moving leaves";return result;
-        }
-        const auto& registered=spatial.colliders();
-        if(!colliderEquals(registered,e.state.ids.first,old.first,previous==1000)||
-           !colliderEquals(registered,e.state.ids.second,old.second,previous==1000)){
-            result.error="Authoritative leaf collider ownership changed";
-            return result;
-        }
-        // Stage both updates, and restore both old shapes if a publish
-        // fails. Neither graph state nor progress advances on rejection.
-        if(previous!=1000){
-            spatial.remove(e.state.ids.first);
-            spatial.remove(e.state.ids.second);
-        }
-        const bool fullyOpen=(next==1000);
-        bool firstOk=true,secondOk=true;
-        if(!fullyOpen){
-            firstOk=spatial.add({e.state.ids.first,proposed.first});
-            if(firstOk)secondOk=spatial.add({e.state.ids.second,proposed.second});
-        }
-        if(!firstOk||!secondOk){
-            spatial.remove(e.state.ids.first);
-            spatial.remove(e.state.ids.second);
-            if(previous!=1000&&
-               (!spatial.add({e.state.ids.first,old.first})||
-                !spatial.add({e.state.ids.second,old.second}))){
-                faulted_=true;
-                result.error="Dual-leaf rollback failed; scene requires reconciliation";
-            }else result.error="Dual-leaf collision commit rejected; old state restored";
-            return result;
-        }
-        e.state.position=next;
-        e.state.pose.physicalPermille=next;
-        e.state.pose.open=fullyOpen;
-        e.state.moving=next!=(e.state.targetOpen?1000:0);
-        e.state.pose.moving=e.state.moving;
-        e.state.pose.revision=++revision_;
+        const auto& e=taken(all,all.at);
         pending_=BuildingGraphChange{
             sceneId_,revision_,e.state.pose.featureIndex,
             BuildingGraphChangeKind::Moved,e.domains,
-            merge(sweepA,sweepB),fullyOpen};
-        result.committed=true;result.revision=revision_;
+            all.box[6],e.state.pose.open};
+        result=tell(router);
         result.finished=!e.state.moving;
-        const auto ack=router.publish(*pending_);
-        result.graphsAcknowledged=ack.complete;result.error=ack.error;
-        if(ack.complete)pending_.reset();
         return result;
     }
 
@@ -242,20 +194,12 @@ public:
         }
         pending_=BuildingGraphChange{sceneId_,++revision_,UINT32_MAX,
             BuildingGraphChangeKind::Moved,domains,affected,false};
-        result.committed=true;result.revision=revision_;
-        const auto ack=router.publish(*pending_);
-        result.graphsAcknowledged=ack.complete;result.error=ack.error;
-        if(ack.complete)pending_.reset();
-        return result;
+        return tell(router);
     }
     BuildingDualLeafStep retry(BuildingGraphChangeRouter& router){
         BuildingDualLeafStep result;
         if(!pending_){result.error="No pending graph event";return result;}
-        result.committed=true;result.revision=pending_->revision;
-        auto ack=router.publish(*pending_);
-        result.graphsAcknowledged=ack.complete;result.error=ack.error;
-        if(ack.complete)pending_.reset();
-        return result;
+        return tell(router);
     }
 
     bool captureMotionCheckpoint(std::vector<BuildingLeafMotionCheckpoint>& out)const{
@@ -269,21 +213,17 @@ public:
     // reserved IDs. Rehydrate command target and per-leaf revision without
     // moving a collider, advancing time, or allocating a model.
     bool restoreMotionCheckpoint(const std::vector<BuildingLeafMotionCheckpoint>& saved){
-        if(!attached_||faulted_||pending_||saved.size()!=entries_.size())return false;
-        std::set<std::string> seen;size_t moving=0;
+        if(!attached_)return false;
+        std::map<std::string,int64_t> places;
+        for(const auto& [id,e]:entries_){(void)e;places.emplace(id,int64_t(places.size()));}
+        std::vector<rules::SavedOpening> list;
         for(const auto& item:saved){
-            const auto it=entries_.find(item.socketId);
-            if(it==entries_.end()||!seen.insert(item.socketId).second||
-               item.poseRevision>revision_||(item.domains&~kBuildingGraphAll)||
-               (item.moving&&(!item.domains||++moving>1||
-                    it->second.state.position==(item.targetOpen?1000:0))))return false;
+            const auto it=places.find(item.socketId);
+            list.push_back({it==places.end()?-1:it->second,int64_t(item.poseRevision),item.domains,item.targetOpen,item.moving});
         }
-        for(const auto& item:saved){
-            auto& e=entries_.at(item.socketId);
-            e.state.pose.revision=item.poseRevision;e.domains=item.domains;
-            e.state.targetOpen=item.targetOpen;e.state.moving=item.moving;
-            e.state.pose.moving=item.moving;
-        }
+        auto all=openings();
+        if(!rules::resumeOpenings(all,list,kBuildingGraphAll))return false;
+        for(size_t i=0;i<all.rows.size();++i)taken(all,int64_t(i));
         return true;
     }
     uint64_t sceneId()const noexcept{return sceneId_;}
@@ -339,24 +279,33 @@ public:
     }
 private:
     struct Entry{BuildingDualLeafState state;uint32_t domains=0;};
-    static bool poseBoundsValid(const world::Bounds& b){
-        return b.min.x<b.max.x&&b.min.y<b.max.y&&b.min.z<b.max.z;
+    rules::Openings openings(const std::string* socketId=nullptr,int32_t* at=nullptr)const{
+        rules::Openings out;
+        out.broken=faulted_;out.waits=pending_.has_value();out.number=int64_t(revision_);
+        for(const auto& [id,e]:entries_){
+            if(socketId&&*socketId==id)*at=int32_t(out.rows.size());
+            const auto& s=e.state;
+            out.rows.push_back({s.position,s.pose.open,s.moving,s.targetOpen,int64_t(s.pose.revision),e.domains});
+            out.shut.push_back(s.pose.bounds);out.rises.push_back(s.pose.kind==BuildingFeatureKind::Window);
+        }
+        return out;
     }
-    static bool equals(const world::Bounds& a,const world::Bounds& b){
-        return a.min.x==b.min.x&&a.min.y==b.min.y&&a.min.z==b.min.z&&
-               a.max.x==b.max.x&&a.max.y==b.max.y&&a.max.z==b.max.z;
+    Entry& taken(const rules::Openings& from,int64_t at){
+        auto& e=std::next(entries_.begin(),at)->second;
+        const auto& r=from.rows[size_t(at)];
+        e.state.position=e.state.pose.physicalPermille=uint16_t(r.share);e.state.pose.open=r.open!=0;
+        e.state.moving=e.state.pose.moving=r.moves!=0;e.state.targetOpen=r.goal!=0;
+        e.state.pose.revision=uint64_t(r.changed);e.domains=uint32_t(r.owners);
+        faulted_=from.broken!=0;revision_=uint64_t(from.number);
+        return e;
     }
-    static bool colliderEquals(const world::SpatialWorld::Colliders& colliders,
-                               uint32_t id,const world::Bounds& b,bool absent){
-        const auto it=colliders.find(id);
-        return absent?it==colliders.end():
-            it!=colliders.end()&&equals(it->second.bounds,b);
-    }
-    static world::Bounds merge(const world::Bounds& a,const world::Bounds& b){
-        return {{fxMin(a.min.x,b.min.x),fxMin(a.min.y,b.min.y),
-                 fxMin(a.min.z,b.min.z)},
-                {fxMax(a.max.x,b.max.x),fxMax(a.max.y,b.max.y),
-                 fxMax(a.max.z,b.max.z)}};
+    BuildingDualLeafStep tell(BuildingGraphChangeRouter& router){
+        BuildingDualLeafStep result;
+        result.committed=true;result.revision=pending_->revision;
+        const auto ack=router.publish(*pending_);
+        result.graphsAcknowledged=ack.complete;result.error=ack.error;
+        if(ack.complete)pending_.reset();
+        return result;
     }
 public:
     // Shared physical leaf geometry (also used by presentation tests).
