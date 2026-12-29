@@ -1,0 +1,585 @@
+// The finest details of the materials of the ground (MACRO): colour bands and grains counted from a fixed place of the world, the relief of each repeat, and
+// their numbers and picture for the shaders (engine/render/TerrainControlMacro{Profiles,Grains,Relief}.h, TerrainControlAppearanceChart.h and the pool of
+// TerrainControlMacroAssetPublication.h).
+// GPU-TWIN: the shaders read what is packed here. SIMD: exempt, 32 materials
+use gpu
+use gpu_draw
+use gpu_trace
+use ground_atlas as atlas
+use ground_map as paint
+use ground_words as words
+use macro_look
+use macro_optics as optics
+use macro_profile as profile
+use macro_relief
+use relief_heights
+use relief_rays
+
+const MATERIALS = 32
+const RELIEF_TEXTURES = 15 // that a shader with relief reads
+const MOST_TEXELS: long = 1048576 // of all layers of the relief
+const MOST_KEPT: long = 16777216 // bytes of heights for rays
+
+// ---- the materials
+
+struct FineRelief {
+	width, height: int
+	heights: [f32] // metres
+	normals: [f32] // three for each
+	given: bool // the heights came from a picture and not from the normals
+}
+
+struct FineSlot {
+	asset: str
+	domain: u64 // the number of the surface, the same for ever
+	look: profile.MacroMaterial
+	relief: FineRelief?
+}
+
+struct GroundFine {
+	id: u64
+	x, z: long // cm: where the patterns begin; never the camera
+	slots: [FineSlot?]
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn in_reach(x, z: long) -> bool = x>=-words.LIMIT&&x<=words.LIMIT&&z>=-words.LIMIT&&z<=words.LIMIT
+
+// Whether a repeat of the material is as large as the ground lays it down.
+fn same_repeat(p: profile.MacroMaterial, repeat: int) -> bool {
+	let m = f64(repeat)*0.01
+	return m>0.0&&abs(f64(p.tile_u)-m)<=m*1e-5&&abs(f64(p.tile_v)-m)<=m*1e-5
+}
+
+// For import, too slow for a frame. `rgba` are the normals, `heights` a picture of heights or nothing.
+fn bake(p: profile.MacroMaterial, repeat, width, height: int, rgba, heights: [u8], rounds: int) -> FineRelief! {
+	if !profile.good(p)||p.mode==profile.MacroMode.Off||!same_repeat(p, repeat)||(p.mode==profile.MacroMode.Height)!=(len(heights)>0) {
+		fail("terrain MACRO incompatible material metric/height source")
+	}
+	let n = width>0&&height>0&&width<=macro_relief.MOST_SIDE&&height<=macro_relief.MOST_SIDE ? width*height : 0
+	let out = FineRelief { width, height, heights: array(n, 0.0), normals: array(3*n, 0.0), given: len(heights)>0 }
+	let t = macro_relief.ReliefTile { width, height, metres: vec2(p.tile_u, p.tile_v), bound: p.relief, flat: false, scale: 1.0, iterations: rounds, tolerance: 0.000001 }
+	macro_relief.make(rgba, heights, t, out.heights, out.normals)?
+	return out
+}
+
+fn _good_relief(t: FineRelief, p: profile.MacroMaterial) -> bool {
+	return t.width>=2&&t.height>=2&&t.width<=macro_relief.MOST_SIDE&&t.height<=macro_relief.MOST_SIDE&&len(t.heights)==t.width*t.height&&len(t.normals)==3*len(t.heights)&&
+		t.given==(p.mode==profile.MacroMode.Height)
+}
+
+fn good_fine(f: GroundFine, materials: [paint.GroundMaterial]) -> bool {
+	if !in_reach(f.x, f.z)||len(f.slots)!=MATERIALS { return false }
+	for i in 0..MATERIALS {
+		if let s = f.slots[i] {
+			if !paint.is_material(materials[i])||s.asset!=materials[i].asset||!profile.good(s.look) { return false }
+			if s.look.mode==profile.MacroMode.Off {
+				if s.relief!=none { return false }
+				continue
+			}
+			if s.domain==0||!same_repeat(s.look, materials[i].repeat) { return false }
+			if let t = s.relief {
+				if !_good_relief(t, s.look) { return false }
+			}
+		}
+	}
+	return true
+}
+
+// ---- colours, for the shader
+
+fn _u(n: long) -> u32 = u32(n)
+
+fn _bits(x: f32) -> u32 = _u(gpu.bits(x))
+
+fn put_look(out: [u32], at: int, p: optics.MacroPack) {
+	for i in 0..4 {
+		out[at+i] = _bits(p.metric[i])
+		out[at+4+i] = _bits(p.detail[i])
+	}
+	out[at+8] = _u(p.seed)
+	out[at+9] = _u(p.bands)
+	out[at+10] = _u(p.tier)
+	out[at+11] = _u(p.layer)
+}
+
+fn _origin(out: [u32], at: int, x, z, du, dv: long, size: f32) {
+	let a = words.chart(x, du, size)
+	let b = words.chart(z, dv, size)
+	out[at] = a.cell
+	out[at+1] = b.cell
+	out[at+2] = a.part
+	out[at+3] = b.part
+}
+
+// How much longer a pattern is along an axis.
+fn _long(pattern: int, along: bool) -> long = pattern==(along ? 1 : 2) ? 8 : pattern==(along ? 3 : 4) ? 32 : 1
+
+fn _copy(out: [u32], from, to: int) {
+	for k in 0..4 { out[to+k] = out[from+k] }
+}
+
+// Where the four grids of a pattern begin: the cell, and the part of a cell in 1/2^32, so that it can be doubled for each finer band.
+fn chart_origins(out: [u32], at: int, x, z: long, p: optics.MacroPack) {
+	let pattern = int(p.bands>>8&255)
+	let coarse = p.metric.z
+	_origin(out, at, x, z, _long(pattern, true), _long(pattern, false), coarse)
+	if pattern!=5&&pattern!=6 {
+		for i in 1..4 { _copy(out, at, at+4*i) }
+		return
+	}
+	let bands = int(p.bands&255)
+	var fine = coarse
+	for _ in 1..bands { fine = fine*0.5 }
+	if bands==0 { fine = coarse*2.0 }
+	// The grids of layers of sand are turned: (4/5, 3/5) and (7/25, -24/25).
+	_origin(out, at+4, 4*x+3*z, -3*x+4*z, 5, 5, coarse)
+	_origin(out, at+8, 7*x-24*z, 24*x+7*z, 25, 25, coarse)
+	_origin(out, at+12, x, z, 1, 1, min(coarse, max(fine, p.metric.w*32.0)))
+}
+
+const LOOK_WORDS = 900
+const _OFFSET = 384 // the origin of the picture from that of the patterns, metres
+const _ORIGINS = 388
+
+// The colours of all materials for a picture with its origin at x, z. `most`: the finest level, 1 to 3. None: no material needs it.
+fn pack_looks(f: GroundFine, x, z: long, most: int) -> [u32]? {
+	if most<1||most>3||!in_reach(x, z)||!in_reach(f.x, f.z) { return none }
+	let out: [u32] = array(LOOK_WORDS, 0)
+	out[_OFFSET] = _bits(f32(f64(x-f.x)*0.01))
+	out[_OFFSET+1] = _bits(f32(f64(z-f.z)*0.01))
+	var any = false
+	for i in 0..MATERIALS {
+		if let s = f.slots[i] {
+			var p = optics.pack_look(s.look, s.domain)
+			if p.good {
+				chart_origins(out, _ORIGINS+16*i, x-f.x, z-f.z, p)
+				p.tier = min(p.tier, most)
+			} else if most>=2&&s.relief!=none&&relief_rays.relief_shown(s.look)||most==3&&macro_look.grains_shown(s.look) {
+				p = optics.empty_pack() // its relief needs the origin all the same
+				p.tier = min(s.look.detail, most)
+			} else { continue }
+			p.metric.x = 1.0
+			p.metric.y = 1.0
+			put_look(out, 12*i, p)
+			any = true
+		}
+	}
+	return any ? out : none
+}
+
+// ---- grains, for the shader
+
+struct GroundGrains {
+	packs: [optics.MacroPack]
+	cells: [u32] // for each material the cell of the origin along x and z
+	parts: [f32] // and the rest, in cells
+}
+
+const GRAIN_WORDS = 1024
+
+fn grain_words(g: GroundGrains) -> [u32] {
+	let out: [u32] = array(GRAIN_WORDS, 0)
+	for i in 0..MATERIALS {
+		let p = g.packs[i]
+		let at = 28*i
+		put_look(out, at, p)
+		for k in 0..4 {
+			out[at+12+k] = _bits(p.grain[k])
+			out[at+16+k] = _bits(p.shape[k])
+			out[at+20+k] = _bits(p.view[k])
+			out[at+24+k] = _bits(p.pigment[k])
+		}
+		out[896+4*i] = g.cells[2*i]
+		out[897+4*i] = g.cells[2*i+1]
+		out[898+4*i] = _bits(g.parts[2*i])
+		out[899+4*i] = _bits(g.parts[2*i+1])
+	}
+	return out
+}
+
+fn _is_grains(p: optics.MacroPack) -> bool = p.tier>=3&&p.grain.x>0.0&&p.grain.w>0.0&&(p.layer==0||p.pigment.z==1.0)
+
+// The cell of a grain that a place lies in, exactly.
+fn grain_cell(cm: long, cell: f32) -> words.ChartPart {
+	if cm<-2*words.LIMIT||cm>2*words.LIMIT||!_finite(cell)||cell<0.000001||cell>1000.0 { return words.ChartPart { cell: 0, part: 0, rest: 0.0, good: false } }
+	return words.chart(cm, 1, cell)
+}
+
+fn _put_charts(g: GroundGrains, f: GroundFine, x, z: long) -> bool {
+	if !in_reach(x, z)||!in_reach(f.x, f.z) { return false }
+	for i in 0..MATERIALS {
+		if !_is_grains(g.packs[i]) { continue }
+		let a = grain_cell(x-f.x, g.packs[i].grain.x)
+		let b = grain_cell(z-f.z, g.packs[i].grain.x)
+		if !a.good||!b.good { return false }
+		g.cells[2*i] = a.cell
+		g.cells[2*i+1] = b.cell
+		g.parts[2*i] = a.rest
+		g.parts[2*i+1] = b.rest
+	}
+	return true
+}
+
+fn no_grains() -> GroundGrains = GroundGrains { packs: array(MATERIALS, optics.empty_pack()), cells: array(64, 0), parts: array(64, 0.0) }
+
+// The origins of the grains again, after relief was added.
+fn chart_grains(g: GroundGrains, f: GroundFine, x, z: long) -> bool {
+	let next = GroundGrains { packs: g.packs, cells: array(64, 0), parts: array(64, 0.0) }
+	if !_put_charts(next, f, x, z) { return false }
+	g.cells = next.cells
+	g.parts = next.parts
+	return true
+}
+
+struct FineSight {
+	to_eye: vec3
+	flat: bool // all rays go that way
+	zero_to_one: bool // depth
+}
+
+// Materials with grains alone. `moved`: the triangles have the relief already.
+fn pack_grains(f: GroundFine, most: int, moved: bool, s: FineSight, x, z: long) -> GroundGrains? {
+	if most!=3||moved||!in_reach(f.x, f.z) { return none }
+	let out = no_grains()
+	var any = false
+	for i in 0..MATERIALS {
+		if let m = f.slots[i] {
+			if m.domain==0||m.relief!=none||m.look.layout!=1||m.look.shade>0.0||profile.coated(m.look) { continue }
+			var p = optics.pack_grains(m.look, s.to_eye, s.flat, s.zero_to_one)
+			if !p.good { continue }
+			p.metric.x = 1.0
+			p.metric.y = 1.0
+			out.packs[i] = p
+			any = true
+		}
+	}
+	return any&&_put_charts(out, f, x, z) ? out : none
+}
+
+// How many samples a side of a pixel gets: 4 for grains, 2 for relief alone.
+fn samples_wanted(g: GroundGrains) -> int {
+	var rate = 0
+	for p in g.packs {
+		if _is_grains(p) { return 4 }
+		if p.layer!=0&&p.tier>=2&&p.grain.w>0.0 { rate = 2 }
+	}
+	return rate
+}
+
+// ---- the picture of the relief: a layer for each material that has one
+
+struct ReliefSheet {
+	fine: GroundFine
+	width, height, layers: int
+	layer: [int] // of each material, from 1; 0: none
+}
+
+fn good_sheet(l: ReliefSheet) -> bool {
+	let most = macro_relief.MOST_SIDE
+	if l.width<2||l.height<2||l.width>most||l.height>most||l.layers<1||l.layers>MATERIALS||long(l.width)*l.height*l.layers>MOST_TEXELS { return false }
+	var seen: long = 0
+	for i in 0..MATERIALS {
+		let at = l.layer[i]
+		if at==0 { continue }
+		if at<0||at>l.layers||(seen>>(at-1)&1)==1 { return false }
+		if !_shown(l.fine, i) { return false }
+		let s = _slot(l, i)
+		let t = _tile(l, i)
+		if s.domain==0||!_good_relief(t, s.look)||t.width>l.width||t.height>l.height { return false }
+		seen = seen|long(1)<<(at-1)
+	}
+	return seen==(long(1)<<l.layers)-1
+}
+
+fn _shown(f: GroundFine, i: int) -> bool {
+	if let s = f.slots[i] { return s.relief!=none&&relief_rays.relief_shown(s.look) }
+	return false
+}
+
+fn _nothing() -> FineRelief = FineRelief { width: 0, height: 0, heights: [], normals: [], given: false }
+
+// Of a material that has a layer.
+fn _slot(l: ReliefSheet, i: int) -> FineSlot {
+	if let s = l.fine.slots[i] { return s }
+	return FineSlot { asset: "", domain: 0, look: profile.plain(), relief: none }
+}
+
+fn _tile(l: ReliefSheet, i: int) -> FineRelief {
+	if let t = _slot(l, i).relief { return t }
+	return _nothing()
+}
+
+struct ReliefUpload {
+	sheet: ReliefSheet
+	bytes: [u8] // two for a height, then 0 and 255; layer after layer
+}
+
+fn _bytes_of(l: ReliefSheet) -> [u8]? {
+	let n = l.width*l.height*l.layers
+	let out: [u8] = array(4*n, 0)
+	for i in 0..n {
+		out[4*i] = 128
+		out[4*i+3] = 255
+	}
+	for i in 0..MATERIALS {
+		if l.layer[i]==0 { continue }
+		let t = _tile(l, i)
+		let bound = _slot(l, i).look.relief
+		for y in 0..t.height {
+			for x in 0..t.width {
+				let h = t.heights[y*t.width+x]
+				if !_finite(h)||abs(h)>bound { return none }
+				let c = relief_heights.code(h, bound)
+				let at = 4*(((l.layer[i]-1)*l.height+y)*l.width+x)
+				out[at] = c>>8
+				out[at+1] = c&255
+			}
+		}
+	}
+	return out
+}
+
+// Once for the materials of a ground. A tile that is smaller than the others lies in the corner of its layer.
+fn upload_of(f: GroundFine) -> ReliefUpload? {
+	let l = ReliefSheet { fine: f, width: 0, height: 0, layers: 0, layer: array(MATERIALS, 0) }
+	for i in 0..MATERIALS {
+		if !_shown(f, i) { continue }
+		let t = _tile(l, i)
+		l.width = max(l.width, t.width)
+		l.height = max(l.height, t.height)
+		l.layers += 1
+		l.layer[i] = l.layers
+	}
+	if !good_sheet(l) { return none }
+	if let b = _bytes_of(l) { return ReliefUpload { sheet: l, bytes: b } }
+	return none
+}
+
+// Whether the bytes are still those of the heights.
+fn good_upload(u: ReliefUpload) -> bool {
+	if !good_sheet(u.sheet) { return false }
+	if let b = _bytes_of(u.sheet) { return len(b)==len(u.bytes)&&all(range(0, len(b)), i => b[i]==u.bytes[i]) }
+	return false
+}
+
+fn _above(x: f32) -> f32 = gpu.number(gpu.bits(x)+1) // the next number after one above 0
+
+fn _code(u: ReliefUpload, texel: int) -> int = int(u.bytes[4*texel])*256+int(u.bytes[4*texel+1])
+
+// The steepest slope of each material along u and v, metres for one repeat, a little more than it is.
+fn slopes_of(u: ReliefUpload) -> [f32] {
+	let l = u.sheet
+	let out: [f32] = array(64, 0.0)
+	for i in 0..MATERIALS {
+		if l.layer[i]==0 { continue }
+		let t = _tile(l, i)
+		let first = (l.layer[i]-1)*l.height*l.width
+		var du = 0
+		var dv = 0
+		for y in 0..t.height {
+			for x in 0..t.width {
+				du = max(du, abs(_code(u, first+y*l.width+x)-_code(u, first+y*l.width+(x+1==t.width ? 0 : x+1))))
+				dv = max(dv, abs(_code(u, first+y*l.width+x)-_code(u, first+(y+1==t.height ? 0 : y+1)*l.width+x)))
+			}
+		}
+		let step = f64(_slot(l, i).look.relief)/32767.0
+		out[2*i] = _above(f32(f64(du+2)*step*f64(t.width)*1.00001))
+		out[2*i+1] = _above(f32(f64(dv+2)*step*f64(t.height)*1.00001))
+	}
+	return out
+}
+
+// ---- on the card
+
+fn resource(all: [gpu_trace.TextureResource], texture: int) -> gpu_trace.TextureResource? {
+	if texture==0 { return none }
+	for r in all {
+		if r.texture==texture { return r }
+	}
+	return none
+}
+
+// Layers that a shader can read and nobody writes.
+fn is_layers(r: gpu_trace.TextureResource) -> bool {
+	return r.dimension==gpu_draw.D2_ARRAY&&r.samples==1&&r.width>0&&r.height>0&&r.depth==1&&r.layers>0&&r.layers<=65536&&r.levels>0&&!r.target&&!r.image
+}
+
+fn on_card(l: ReliefSheet, texture: int, all: [gpu_trace.TextureResource]) -> bool {
+	if !good_sheet(l) { return false }
+	if let r = resource(all, texture) {
+		return is_layers(r)&&r.format==gpu_draw.RGBA8&&r.width==l.width&&r.height==l.height&&r.layers==l.layers&&r.levels==1
+	}
+	return false
+}
+
+struct ReliefLease {
+	hold: atlas.GroundHold
+	sheet: ReliefSheet
+	texture: int
+	slopes: [f32] // u and v of each material
+	kept: [[u8]] // the same two bytes for each height of each material, for rays; empty: they were not asked for
+	kept_bytes: long
+}
+
+struct ReliefPool {
+	rooms: atlas.Rooms
+	leases: [ReliefLease?]
+	sent, again, refused, failed: long
+}
+
+fn relief_pool(id: u64, g: gpu.Gpu, ledger: fn(int, long) -> long, count: int) -> ReliefPool! {
+	let d = gpu_draw.texture_desc(0, 0, gpu_draw.RGBA8, gpu_draw.REPEAT, "Terrain MACRO signed relief")
+	d.dimension = gpu_draw.D2_ARRAY
+	d.levels = 1
+	return ReliefPool { rooms: atlas.rooms(id, g, ledger, d, 0, count)?, leases: array(count, none), sent: 0, again: 0, refused: 0, failed: 0 }
+}
+
+fn _refuse(p: ReliefPool) -> ReliefLease? {
+	p.refused += 1
+	return none
+}
+
+fn owns_relief(p: ReliefPool, l: ReliefLease) -> bool = atlas.owns(p.rooms, l.hold)
+
+fn _kept(u: ReliefUpload) -> [[u8]]? {
+	let l = u.sheet
+	let out: [[u8]] = []
+	var sum: long = 0
+	for i in 0..MATERIALS {
+		let own: [u8] = []
+		if l.layer[i]!=0 {
+			let t = _tile(l, i)
+			sum += 2*long(t.width)*t.height
+			if sum>MOST_KEPT { return none }
+			for y in 0..t.height {
+				for x in 0..t.width {
+					let at = 4*(((l.layer[i]-1)*l.height+y)*l.width+x)
+					push(own, u.bytes[at])
+					push(own, u.bytes[at+1])
+				}
+			}
+		}
+		push(out, own)
+	}
+	return out
+}
+
+// The relief of a ground, sent once. `keep`: its heights too, for rays of the processor.
+fn publish(p: ReliefPool, u: ReliefUpload, keep: bool) -> ReliefLease? {
+	let r = p.rooms
+	let g = r.g
+	let b = gpu.fact(g, gpu.BACKEND)
+	if !atlas.may_write(r)||!gpu.can_with(g, gpu.DIMENSION, gpu_draw.D2_ARRAY, 0)||gpu.fact(g, gpu.FRAGMENT_TEXTURES)<RELIEF_TEXTURES||
+		gpu.fact(g, gpu.UNIFORM_BYTES)<4*GRAIN_WORDS||b!=gpu.METAL&&b!=gpu.VULKAN||!good_upload(u) {
+		return _refuse(p)
+	}
+	let l = u.sheet
+	for at in p.leases {
+		if let old = at {
+			if !atlas.owns(r, old.hold)||old.sheet.fine.id!=l.fine.id { continue }
+			let o = old.sheet
+			if o.width!=l.width||o.height!=l.height||o.layers!=l.layers||!all(range(0, MATERIALS), i => o.layer[i]==l.layer[i])||!on_card(o, old.texture, gpu_trace.textures(g))||
+				keep&&len(old.kept)==0 {
+				return _refuse(p)
+			}
+			p.again += 1
+			return old
+		}
+	}
+	let done = gpu.done_fence(g)
+	var at = -1
+	for i in 0..len(r.all) {
+		if !atlas.is_free(r, i, done) { continue }
+		at = i
+		if r.all[i].texture==0 { break }
+	}
+	if at<0 { return _refuse(p) }
+	atlas.empty(r, at)
+	r.desc.width = l.width
+	r.desc.height = l.height
+	r.desc.layers = l.layers
+	r.size = 4*long(l.width)*l.height*l.layers
+	if !atlas.make(r, at) { return _refuse(p) }
+	atlas.open(r, at)
+	if let out = _send(p, at, u, keep) {
+		p.leases[at] = out
+		p.sent += 1
+		return out
+	}
+	p.failed += 1
+	return none
+}
+
+fn _send(p: ReliefPool, at: int, u: ReliefUpload, keep: bool) -> ReliefLease? {
+	let r = p.rooms
+	let l = u.sheet
+	let texture = r.all[at].texture
+	if !on_card(l, texture, gpu_trace.textures(r.g)) { return none }
+	var kept: [[u8]] = []
+	var kept_bytes: long = 0
+	if keep {
+		if let k = _kept(u) { kept = k } else { return none }
+		for k in kept { kept_bytes += len(k) }
+	}
+	let slopes = slopes_of(u)
+	let size = 4*l.width*l.height
+	for i in 0..l.layers {
+		let part = gpu_draw.Region { level: 0, layer: i, x: 0, y: 0, z: 0, w: l.width, h: l.height, depth: 1, pitch: 4*l.width, slice: size, quick: false }
+		if !gpu_draw.update_region_at(r.g, texture, part, gpu.inside(u.bytes, long(i)*size), size)||!gpu.healthy(r.g) { return none }
+	}
+	return ReliefLease { hold: atlas.close(r, at), sheet: l, texture, slopes, kept, kept_bytes }
+}
+
+// A frame draws with it.
+fn mark(p: ReliefPool, l: ReliefLease, fence: long) -> bool = fence!=0&&fence==gpu.fence(p.rooms.g)&&atlas.picture(p.rooms, l.hold)!=0
+
+fn shut_relief(p: ReliefPool, wait: bool) -> bool {
+	if !atlas.shut(p.rooms, wait) { return false }
+	p.leases = array(len(p.leases), none)
+	p.sent = 0
+	p.again = 0
+	p.refused = 0
+	p.failed = 0
+	return true
+}
+
+// Whether it is the relief of these materials, and none of the pictures `others`.
+fn is_relief_of(l: ReliefLease, f: GroundFine, others: [int], all: [gpu_trace.TextureResource]) -> bool {
+	return l.sheet.fine.id==f.id&&!contains(others, l.texture)&&on_card(l.sheet, l.texture, all)
+}
+
+// ---- relief, for the shader
+
+// The numbers of the relief of a material: its layer, the size of its tile, and how far it goes.
+fn pack_relief(l: ReliefSheet, i, most: int, s: FineSight) -> optics.MacroPack {
+	let no = optics.empty_pack()
+	if most<2||most>3||i<0||i>=MATERIALS||!good_sheet(l)||l.layer[i]==0 { return no }
+	let look = _slot(l, i).look
+	if look.fine_u!=1||look.fine_v!=1||look.fine_tall!=0.0||look.fine_both { return no }
+	var p = optics.pack_heights(look, s.to_eye, s.flat, s.zero_to_one)
+	if !p.good { return no }
+	let t = _tile(l, i)
+	p.tier = min(p.tier, most)
+	p.layer = l.layer[i]
+	p.shape.x = f32(t.width)
+	p.shape.y = f32(t.height)
+	p.grain.x = 1.0
+	return p
+}
+
+// Grains on the relief: `ground` is what pack_relief gave, with the slopes and the reach of the blend already in it. Not good: it stays as it is.
+fn pack_both(l: ReliefSheet, i, most: int, s: FineSight, ground: optics.MacroPack) -> optics.MacroPack {
+	let no = optics.empty_pack()
+	if most!=3||i<0||i>=MATERIALS||!good_sheet(l)||l.layer[i]==0||ground.layer!=l.layer[i]||ground.pigment.z!=0.0 { return no }
+	let look = _slot(l, i).look
+	if look.layout!=1||look.shade>0.0||profile.coated(look) { return no }
+	var p = optics.pack_both(look, s.to_eye, s.flat, s.zero_to_one)
+	if !p.good { return no }
+	p.layer = l.layer[i]
+	p.detail = vec4(ground.shape.x, ground.shape.y, ground.grain.y, ground.grain.z)
+	p.pigment.z = 1.0
+	p.pigment.w = ground.shape.w
+	return p
+}

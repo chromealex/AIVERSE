@@ -1,0 +1,550 @@
+// The materials of the painted ground for a draw: which layers of the textures each has, whether pages of virtual textures stand in for them, and all that a view
+// binds, held until the view lets go (engine/render/TerrainControl{Material,StreamedHeight,VirtualBinding,PbrBinding}.h).
+// GPU-TWIN and SIMD: exempt, numbers of 32 materials for the shader
+use gpu
+use gpu_draw
+use gpu_trace
+use ground_atlas as atlas
+use ground_fine as fine
+use ground_map as paint
+use ground_relief
+use ground_triangle
+use ground_words as words
+use page_loader
+use page_stream
+use texture_stream
+use virtual_pages
+
+const MATERIALS = 32
+const MOST_LAYERS = 4096
+const VIRTUAL_TEXTURES = 13
+
+// ---- the layers of each material
+
+struct GroundTextures { base, normal, height: int } // colour and shade, normal and roughness, height; an array of layers each
+
+struct GroundLayers {
+	asset: str
+	base, normal, height: int
+}
+
+struct GroundPalette {
+	values: [f32] // four for each material: its layers and the cm of a repeat
+	used, strewn: long // a bit for each material
+}
+
+fn same_layers(a, b: GroundLayers) -> bool = a.base==b.base&&a.normal==b.normal&&a.height==b.height
+
+fn _is_colour(r: gpu_trace.TextureResource) -> bool = fine.is_layers(r)&&(r.format==gpu_draw.RGBA8_SRGB||r.format==gpu_draw.RGBA8)
+
+fn _is_height(r: gpu_trace.TextureResource) -> bool = fine.is_layers(r)&&(r.format==gpu_draw.R8||r.format==gpu_draw.R16F||r.format==gpu_draw.R32F||r.format==gpu_draw.RGBA8)
+
+// None if two or none of the list are meant: no layer is guessed.
+fn layers_of(all: [GroundLayers], asset: str) -> GroundLayers? {
+	var out: GroundLayers? = none
+	for l in all {
+		if l.asset!=asset { continue }
+		if out!=none { return none }
+		out = l
+	}
+	return out
+}
+
+fn palette(materials: [paint.GroundMaterial], all: [GroundLayers], t: GroundTextures, resources: [gpu_trace.TextureResource]) -> GroundPalette? {
+	if !paint.good_materials(materials)||len(all)>MOST_LAYERS||t.base==t.normal||t.base==t.height||t.normal==t.height { return none }
+	if let b = fine.resource(resources, t.base) {
+		if let n = fine.resource(resources, t.normal) {
+			if let h = fine.resource(resources, t.height) {
+				if !_is_colour(b)||!fine.is_layers(n)||n.format!=gpu_draw.RGBA8||!_is_height(h) { return none }
+				return _palette(materials, all, b.layers, n.layers, h.layers)
+			}
+		}
+	}
+	return none
+}
+
+fn _palette(materials: [paint.GroundMaterial], all: [GroundLayers], base, normal, height: int) -> GroundPalette? {
+	let out = GroundPalette { values: array(4*MATERIALS, 0.0), used: 0, strewn: 0 }
+	for i in 0..MATERIALS {
+		let m = materials[i]
+		if !paint.is_material(m) { continue }
+		if let l = layers_of(all, m.asset) {
+			if l.base<0||l.base>=base||l.normal<0||l.normal>=normal||l.height<0||l.height>=height { return none }
+			out.values[4*i] = f32(l.base)
+			out.values[4*i+1] = f32(l.normal)
+			out.values[4*i+2] = f32(l.height)
+			out.values[4*i+3] = f32(m.repeat)
+			out.used = out.used|long(1)<<i
+			if m.strewn { out.strewn = out.strewn|long(1)<<i }
+		} else { return none }
+	}
+	return out
+}
+
+// ---- heights that are read from pages, and are the very same as in the texture
+
+struct HeightLayer {
+	layer: int // in the texture
+	mips: ground_relief.Relief // its pictures, down to one point
+}
+
+struct HeightProof {
+	id: u64
+	source: u64 // GroundAssets.source
+	texture: int
+	layers: [HeightLayer] // of the pages
+	side, gutter: int // of a page
+}
+
+fn _power(n: int) -> bool = n>0&&(n&(n-1))==0
+
+fn height_proof(id, source: u64, texture, side, gutter: int, layers: [HeightLayer]) -> HeightProof? {
+	if source==0||texture==0||side<4||side>4096||gutter<1||gutter>=(side+1)/2||len(layers)<1||len(layers)>16||len(layers[0].mips.pictures)==0 { return none }
+	let w = layers[0].mips.widths[0]
+	let h = layers[0].mips.heights[0]
+	let core = side-2*gutter
+	if w<1||h<1||w>16384||h>16384||w%core!=0||h%core!=0||!_power(w/core)||!_power(h/core) { return none }
+	var levels = 1
+	while max(w, h)>>levels>0 { levels += 1 }
+	var bytes: long = 0
+	for l in layers {
+		let m = l.mips
+		if len(m.pictures)!=levels { return none }
+		for i in 0..levels {
+			let size = long(max(1, w>>i))*max(1, h>>i)
+			if m.widths[i]!=max(1, w>>i)||m.heights[i]!=max(1, h>>i)||len(m.pictures[i])!=size { return none }
+			bytes += size
+			if bytes>ground_relief.MOST_BYTES { return none }
+		}
+	}
+	return HeightProof { id, source, texture, layers, side, gutter }
+}
+
+fn _proves(p: HeightProof, source: u64, r: gpu_trace.TextureResource, s: page_stream.Setup, gutter, bias: f32, page_layer, layer: int) -> bool {
+	let m = p.layers[0].mips
+	let core = p.side-2*p.gutter
+	return p.source==source&&r.texture==p.texture&&r.width==m.widths[0]&&r.height==m.heights[0]&&r.levels==len(m.pictures)&&(r.format==gpu_draw.R8||r.format==gpu_draw.RGBA8)&&
+		s.tiles_x==m.widths[0]/core&&s.tiles_y==m.heights[0]/core&&s.side==p.side&&gutter==f32(p.gutter)&&bias==0.0&&page_layer>=0&&page_layer<len(p.layers)&&
+		p.layers[page_layer].layer==layer
+}
+
+// For page_loader.Loader.accepts: a page whose red, its border too, is that of the texture.
+fn accepts(p: HeightProof, key: long, pixels: [u8]) -> bool {
+	let level = virtual_pages.level_of(key)
+	let layer = virtual_pages.layer_of(key)
+	if key<0||layer>=len(p.layers)||len(pixels)!=4*p.side*p.side { return false }
+	let m = p.layers[layer].mips
+	if level>=len(m.pictures) { return false }
+	let core = p.side-2*p.gutter
+	let w = m.widths[level]
+	let h = m.heights[level]
+	let x0 = virtual_pages.x_of(key)
+	let y0 = virtual_pages.y_of(key)
+	if x0>(w-1)/core||y0>(h-1)/core { return false }
+	let red = m.pictures[level]
+	for y in 0..p.side {
+		let v = int(words.around(y0*core+y-p.gutter, h))
+		for x in 0..p.side {
+			let u = int(words.around(x0*core+x-p.gutter, w))
+			if pixels[4*(y*p.side+x)]!=red[v*w+u] { return false }
+		}
+	}
+	return true
+}
+
+fn accepts_at(p: HeightProof, key: long, pixels: ptr, bytes: long) -> bool = bytes==4*long(p.side)*p.side&&accepts(p, key, gpu.bytes_at(pixels, int(bytes)))
+
+// ---- virtual textures
+
+enum GroundPages { Never, Maybe, Always }
+
+struct PageDomain { // of colours, normals or heights
+	loader: page_loader.Loader
+	epoch: u64 // another one whenever the loader is opened again
+	proof: u64 // HeightProof.id of what the loader asks, 0: nothing
+	gutter, bias: f32 // pixels; levels
+	repeats: bool // the borders are those of a texture that repeats, and all pages are linear
+}
+
+struct PageMaterial {
+	asset: str
+	layers: [int] // of the three domains; -1: from the texture
+}
+
+struct PageAssets {
+	id: u64
+	domains: [PageDomain]
+	materials: [PageMaterial]
+	mark: fn(long) -> bool // that a frame with this fence reads the pages
+	may_pump: fn() -> bool // whether nobody reads them now
+	proof: HeightProof?
+}
+
+struct PageDomainSeen {
+	atlas, table: int
+	tiles_x, tiles_y, levels, layers, side: int
+	epoch: u64
+}
+
+struct PageView {
+	assets: PageAssets
+	domains: [PageDomainSeen]
+	layers: [int] // four for each material: of the three domains, and 1 if the heights of the pages are proven
+	params: [f32] // four for each domain: texels, border, levels to add
+	layout: [int] // four for each domain: tiles, levels, layers
+	steady: long // materials whose heights always come from the texture
+}
+
+fn textures_of(l: page_loader.Loader) -> ivec2 = ivec2(texture_stream.texture(l.atlas.s, l.atlas.texture), l.atlas.table_texture)
+
+fn _seen(d: PageDomain) -> PageDomainSeen {
+	let c = d.loader.atlas.setup
+	let t = textures_of(d.loader)
+	return PageDomainSeen { atlas: t.x, table: t.y, tiles_x: c.tiles_x, tiles_y: c.tiles_y, levels: c.levels, layers: c.layers, side: c.side, epoch: d.epoch }
+}
+
+fn _same_seen(a, b: PageDomainSeen) -> bool {
+	return a.epoch==b.epoch&&a.tiles_x==b.tiles_x&&a.tiles_y==b.tiles_y&&a.levels==b.levels&&a.layers==b.layers&&a.side==b.side&&a.atlas==b.atlas&&a.table==b.table
+}
+
+fn pages_current(v: PageView) -> bool {
+	for i in 0..3 {
+		let d = v.assets.domains[i]
+		if !page_loader.ready(d.loader)||!d.loader.atlas.setup.by_level||!_same_seen(_seen(d), v.domains[i]) { return false }
+	}
+	return true
+}
+
+// Whether the shader and what it writes about the pages it has seen can work with a table of these sizes.
+fn good_layout(x, y, levels, layers, side: int, gutter, bias: f32) -> bool {
+	if !_power(x)||x>2048||x!=y||layers<1||layers>16||side<4||side>4096||!(gutter>=1.0)||floor(gutter)!=gutter||2.0*gutter>=f32(side)||!(abs(bias)<=8.0) { return false }
+	return levels>=1&&levels<=12&&x==1<<(levels-1)
+}
+
+fn _good_domain(g: gpu.Gpu, d: PageDomain, s: PageDomainSeen, resources: [gpu_trace.TextureResource]) -> bool {
+	let c = d.loader.atlas.setup
+	if !d.repeats||!page_loader.ready(d.loader)||!c.by_level||c.srgb||!good_layout(c.tiles_x, c.tiles_y, c.levels, c.layers, c.side, d.gutter, d.bias) { return false }
+	if let a = fine.resource(resources, s.atlas) {
+		if let t = fine.resource(resources, s.table) {
+			return fine.is_layers(a)&&fine.is_layers(t)&&a.format==gpu_draw.RGBA8&&t.format==gpu_draw.RGBA8&&a.width==c.side&&a.height==c.side&&a.layers==c.pages&&
+				a.levels==c.page_levels&&t.width==c.tiles_x&&t.height==c.tiles_y&&t.layers==c.layers*c.levels&&t.levels==1
+		}
+	}
+	return false
+}
+
+// `steady`: materials whose heights shall come from the texture `height` unless the pages are proven to be the same.
+fn page_view(g: gpu.Gpu, materials: [paint.GroundMaterial], a: PageAssets, resources: [gpu_trace.TextureResource], steady: long, p: GroundPalette, source: u64, height: int) -> PageView? {
+	if gpu.fact(g, gpu.FRAGMENT_TEXTURES)<VIRTUAL_TEXTURES||gpu.fact(g, gpu.UNIFORM_BYTES)<4*PAGE_WORDS||len(a.materials)>MOST_LAYERS||len(a.domains)!=3 { return none }
+	let out = PageView { assets: a, domains: [], layers: array(4*MATERIALS, -1), params: [], layout: [], steady: 0 }
+	let ids: [int] = []
+	for d in a.domains {
+		let s = _seen(d)
+		if !_good_domain(g, d, s, resources) { return none }
+		push(out.domains, s)
+		let core = f32(s.side)-2.0*d.gutter
+		for v in [f32(s.tiles_x)*core, f32(s.tiles_y)*core, d.gutter, d.bias] { push(out.params, v) }
+		for v in [s.tiles_x, s.tiles_y, s.levels, s.layers] { push(out.layout, v) }
+		for t in [s.atlas, s.table] {
+			if contains(ids, t) { return none }
+			push(ids, t)
+		}
+	}
+	var any = false
+	var used: long = 0
+	for i in 0..MATERIALS {
+		out.layers[4*i+3] = 0
+		if !paint.is_material(materials[i]) { continue }
+		used = used|long(1)<<i
+		var found = false
+		for m in a.materials {
+			if m.asset!=materials[i].asset { continue }
+			if found { return none }
+			found = true
+			for c in 0..3 {
+				if m.layers[c]<-1||m.layers[c]>=out.domains[c].layers { return none }
+				out.layers[4*i+c] = m.layers[c]
+				any = any||m.layers[c]>=0
+			}
+		}
+	}
+	if !any||(steady&~used)!=0 { return none }
+	out.steady = steady&~_proven(out, resources, steady, p, source, height)
+	for i in 0..MATERIALS {
+		if (steady>>i&1)==0 { continue }
+		if (out.steady>>i&1)==1 { out.layers[4*i+2] = -1 } else { out.layers[4*i+3] = 1 }
+	}
+	return out
+}
+
+fn _proven(v: PageView, resources: [gpu_trace.TextureResource], steady: long, p: GroundPalette, source: u64, height: int) -> long {
+	var out: long = 0
+	let d = v.assets.domains[2]
+	if let h = v.assets.proof {
+		if d.proof!=h.id { return 0 }
+		if let r = fine.resource(resources, height) {
+			for i in 0..MATERIALS {
+				if (steady>>i&1)==1&&_proves(h, source, r, d.loader.atlas.setup, d.gutter, d.bias, v.layers[4*i+2], int(p.values[4*i+2])) { out = out|long(1)<<i }
+			}
+		}
+	}
+	return out
+}
+
+// Whether what was seen through one view says anything about the other.
+fn same_routes(a, b: PageView) -> bool = a.assets.id==b.assets.id&&a.steady==b.steady&&all(range(0, 4*MATERIALS), i => a.layers[i]==b.layers[i])
+
+fn same_pages(a, b: PageView) -> bool {
+	if !same_routes(a, b) { return false }
+	for i in 0..3 {
+		let x = a.domains[i]
+		let y = b.domains[i]
+		if x.atlas!=y.atlas||x.table!=y.table||x.epoch!=y.epoch { return false }
+	}
+	return true
+}
+
+fn mark_pages(g: gpu.Gpu, v: PageView) -> bool {
+	let mark = v.assets.mark
+	return gpu.fence(g)!=0&&gpu.healthy(g)&&pages_current(v)&&mark(gpu.fence(g))
+}
+
+const PAGE_WORDS = 160
+
+fn _u(n: long) -> u32 = u32(n)
+
+fn _word(v: int) -> u32 {
+	return _u(long(v)&4294967295)
+}
+
+fn _bits(x: f32) -> u32 {
+	return _u(gpu.bits(x))
+}
+
+// What a small picture of the seen pages shows: one domain, one of the two materials of a cell, one of the four squares that lie over each other, one of two levels.
+struct PageLook {
+	channel, over, square, upper: int
+	x, y: f32 // its size as a part of the real one
+}
+
+fn _whole_look() -> PageLook = PageLook { channel: 0, over: 0, square: 0, upper: 0, x: 1.0, y: 1.0 }
+
+fn page_words(v: PageView, l: PageLook) -> [u32] {
+	let out: [u32] = array(PAGE_WORDS, 0)
+	for i in 0..4*MATERIALS { out[i] = _word(v.layers[i]) }
+	for i in 0..12 {
+		out[128+i] = _bits(v.params[i])
+		out[140+i] = _word(v.layout[i])
+	}
+	out[152] = _word(l.channel)
+	out[153] = _word(l.over)
+	out[154] = _word(l.square)
+	out[155] = _word(l.upper)
+	out[156] = _bits(l.x)
+	out[157] = _bits(l.y)
+	return out
+}
+
+fn bind_pages(g: gpu.Gpu, v: PageView, l: PageLook) {
+	for i in 0..3 {
+		gpu_draw.set_texture(g, 7+2*i, v.domains[i].atlas)
+		gpu_draw.set_texture(g, 8+2*i, v.domains[i].table)
+	}
+	gpu_draw.set_words(g, 3, page_words(v, l))
+}
+
+fn bind_all_pages(g: gpu.Gpu, v: PageView) { bind_pages(g, v, _whole_look()) }
+
+// One look for each picture, 48 in turn.
+fn page_look(frame: int, x, y: f32) -> PageLook = PageLook { channel: frame%3, over: frame/3%2, square: frame/6%4, upper: frame/24, x, y }
+
+fn good_look(l: PageLook) -> bool {
+	return l.channel>=0&&l.channel<3&&l.over>=0&&l.over<=1&&l.square>=0&&l.square<=3&&l.upper>=0&&l.upper<=1&&l.x>0.0&&l.x<=16.0&&l.y>0.0&&l.y<=16.0
+}
+
+// The next look, from `frame` on, whose domain has pages at all; -1: none has.
+fn next_look(v: PageView, frame: int) -> int {
+	let on = array(3, false)
+	for i in 0..MATERIALS {
+		for c in 0..3 { on[c] = on[c]||v.layers[4*i+c]>=0 }
+	}
+	for i in 0..3 {
+		let next = (frame%48+i)%48
+		if on[next%3] { return next }
+	}
+	return -1
+}
+
+// ---- all that a view draws the ground with
+
+struct GroundAssets {
+	id: u64
+	source: u64 // of the textures; the same after relief was added to them. 0: they are gone
+	textures: GroundTextures
+	layers: [GroundLayers]
+	mark: fn(long) -> bool // that a frame with this fence reads them
+	repeats: bool // they are sampled so
+	how: GroundPages
+	pages: PageAssets?
+	fine: fine.GroundFine?
+	relief: fine.ReliefLease? // held as long as these are
+	linear: bool // the heights are sampled without anything special, so a ray can mix them
+	steady: long // materials whose heights shall not wait for pages
+}
+
+// The side of the texture of heights if a ray may mix them, else 0.
+fn blend_reach(a: GroundAssets, resources: [gpu_trace.TextureResource]) -> f32 {
+	if !a.linear||!a.repeats { return 0.0 }
+	if let r = fine.resource(resources, a.textures.height) {
+		if fine.is_layers(r)&&(r.format==gpu_draw.R8||r.format==gpu_draw.RGBA8)&&r.width<=16384&&r.height<=16384 { return f32(max(r.width, r.height)) }
+	}
+	return 0.0
+}
+
+const PBR_WORDS = 144
+
+struct GroundDress {
+	nears: atlas.NearPool
+	near: atlas.NearLease
+	origins: atlas.PlacesPool
+	origin: atlas.PlacesLease
+	fars: atlas.FarPool?
+	far: atlas.FarLease?
+	assets: GroundAssets
+	paint: paint.GroundPaint
+	middle: ground_triangle.GroundMiddle
+	contrast: f32
+	palette: GroundPalette
+	words: [u32] // PBR_WORDS
+	pages: PageView?
+	most: int // of the fine details
+	looks: [u32]? // of ground_fine.pack_looks
+}
+
+fn hold(d: GroundDress) {
+	atlas.hold(d.near.hold)
+	atlas.hold(d.origin.hold)
+	if let f = d.far { atlas.hold(f.hold) }
+}
+
+fn release(d: GroundDress) {
+	atlas.release(d.near.hold)
+	atlas.release(d.origin.hold)
+	if let f = d.far { atlas.release(f.hold) }
+}
+
+struct DressAsk {
+	assets: GroundAssets
+	middle: ground_triangle.GroundMiddle
+	contrast: f32 // 0 to 8: how clearly the higher material comes through
+	most: int // of the fine details, 0 to 3
+}
+
+fn _far_fits(g: gpu.Gpu, near: atlas.NearLease, fars: atlas.FarPool?, far: atlas.FarLease?) -> bool {
+	if let p = fars {
+		if let l = far {
+			return atlas.owns_far(p, l)&&l.window.ground==near.window.ground&&paint.same_stamp(l.window.stamp, near.window.stamp)&&l.view==near.view&&
+				gpu.fact(g, gpu.FRAGMENT_TEXTURES)>=8&&gpu.fact(g, gpu.UNIFORM_BYTES)>=400
+		}
+		return false
+	}
+	return far==none
+}
+
+// None: the view keeps the ordinary ground. Whoever keeps the result holds it.
+fn dress(g: gpu.Gpu, m: paint.GroundPaint, nears: atlas.NearPool, near: atlas.NearLease, origins: atlas.PlacesPool, fars: atlas.FarPool?, far: atlas.FarLease?, ask: DressAsk) -> GroundDress? {
+	let a = ask.assets
+	if gpu.fence(g)==0||!gpu.healthy(g)||!gpu.can_update_shared(g)||gpu.fact(g, gpu.FRAGMENT_TEXTURES)<7||gpu.fact(g, gpu.UNIFORM_BYTES)<4*PBR_WORDS||
+		!atlas.owns_near(nears, near)||near.window.ground!=m.id||!paint.same_stamp(near.window.stamp, m.stamp)||a.source==0||!a.repeats||
+		!(ask.contrast>=0.0&&ask.contrast<=8.0)||!_far_fits(g, near, fars, far)||ask.most<0||ask.most>3 {
+		return none
+	}
+	var looks: [u32]? = none
+	if let f = a.fine {
+		if !fine.good_fine(f, m.materials) { return none }
+		if gpu.fact(g, gpu.UNIFORM_BYTES)>=4*fine.LOOK_WORDS { looks = fine.pack_looks(f, ask.middle.x, ask.middle.z, ask.most) }
+	}
+	let resources = gpu_trace.textures(g)
+	if let p = palette(m.materials, a.layers, a.textures, resources) {
+		var pages: PageView? = none
+		if a.how!=GroundPages.Never {
+			let steady = blend_reach(a, resources)>0.0 ? a.steady&p.used : 0
+			if let v = a.pages { pages = page_view(g, m.materials, v, resources, steady, p, a.source, a.textures.height) }
+			if far!=none&&gpu.fact(g, gpu.FRAGMENT_TEXTURES)<14 { pages = none }
+			if pages==none&&a.how==GroundPages.Always { return none }
+		}
+		if let o = atlas.places(origins, atlas.places_key(m.materials, ask.middle.x, ask.middle.z)) {
+			let out = GroundDress {
+				nears, near, origins, origin: o, fars, far, assets: a, paint: m, middle: ask.middle, contrast: ask.contrast, palette: p, words: [], pages
+				most: a.fine!=none ? ask.most : 0, looks
+			}
+			out.words = dress_words(out, resources)
+			return out
+		}
+	}
+	return none
+}
+
+fn _levels(resources: [gpu_trace.TextureResource], texture: int) -> f32 {
+	if let r = fine.resource(resources, texture) { return f32(r.levels-1) }
+	return 0.0
+}
+
+fn dress_words(d: GroundDress, resources: [gpu_trace.TextureResource]) -> [u32] {
+	let out: [u32] = array(PBR_WORDS, 0)
+	for i in 0..4*MATERIALS { out[i] = _bits(d.palette.values[i]) }
+	let w = d.near.window
+	let s = d.paint.g.spacing
+	let whole = [int(w.x), int(w.z), w.side, int(s), int(words.down(d.middle.x, s)), int(words.down(d.middle.z, s)), int(words.around(d.middle.x, s)), int(words.around(d.middle.z, s)),
+		d.paint.g.usual]
+	for i in 0..9 { out[128+i] = _word(whole[i]) }
+	out[137] = _u(d.palette.used)
+	out[138] = _u(d.palette.strewn)
+	out[140] = _bits(d.contrast)
+	out[141] = _bits(_levels(resources, d.assets.textures.base))
+	out[142] = _bits(_levels(resources, d.assets.textures.normal))
+	out[143] = _bits(_levels(resources, d.assets.textures.height))
+	return out
+}
+
+fn is_of(d: GroundDress, m: ground_triangle.GroundMiddle, view: u64) -> bool {
+	if d.assets.source==0||!atlas.owns_near(d.nears, d.near)||!atlas.owns_places(d.origins, d.origin)||d.near.view!=view||d.middle.x!=m.x||d.middle.y!=m.y||d.middle.z!=m.z { return false }
+	if let l = d.far {
+		if let p = d.fars { return atlas.owns_far(p, l)&&l.view==view&&l.window.ground==d.near.window.ground&&paint.same_stamp(l.window.stamp, d.near.window.stamp) }
+		return false
+	}
+	return d.fars==none
+}
+
+struct DressPictures { words, places, far: int }
+
+// The pictures for a draw of this frame; `far` is 0 without a far ground.
+fn pictures(g: gpu.Gpu, d: GroundDress) -> DressPictures? {
+	let mark = d.assets.mark
+	if d.assets.source==0||gpu.fence(g)==0||!gpu.healthy(g)||!mark(gpu.fence(g)) { return none }
+	let out = DressPictures { words: atlas.picture(d.nears.rooms, d.near.hold), places: atlas.picture(d.origins.rooms, d.origin.hold), far: 0 }
+	if out.words==0||out.places==0 { return none }
+	if let l = d.far {
+		if let p = d.fars { out.far = atlas.picture(p.rooms, l.hold) }
+		if out.far==0 { return none }
+	}
+	return out
+}
+
+// Texture 0 is the shadow of the sun and 1 the heights of the ground.
+fn bind(g: gpu.Gpu, d: GroundDress, p: DressPictures, with_pages: bool) {
+	gpu_draw.set_texture(g, 2, p.words)
+	gpu_draw.set_texture(g, 3, d.assets.textures.base)
+	gpu_draw.set_texture(g, 4, d.assets.textures.normal)
+	gpu_draw.set_texture(g, 5, d.assets.textures.height)
+	gpu_draw.set_texture(g, 6, p.places)
+	gpu_draw.set_words(g, 2, d.words)
+	if let l = d.far {
+		gpu_draw.set_texture(g, with_pages ? 13 : 7, p.far)
+		gpu_draw.set_words(g, 4, l.uniforms)
+	}
+}
+
+fn bind_looks(g: gpu.Gpu, d: GroundDress) {
+	if let l = d.looks { gpu_draw.set_words(g, 5, l) }
+}

@@ -1,0 +1,163 @@
+// Which pages of virtual textures the ground needs, for one view: small pictures in which each pixel names a page, drawn now and then and read some frames
+// later (engine/render/TerrainControlVirtualFeedback.h). What stands before the ground is not drawn, so a few pages too many may be asked for.
+// GPU-TWIN and SIMD: exempt, see page_feedback.fdg
+use ao_hardware as hard
+use gpu
+use ground_pbr as pbr
+use page_feedback
+use page_loader
+use virtual_prefetch
+
+struct GroundPagesSetup {
+	width, height: int
+	requests: int // of each domain for one picture
+	pages: int // of each domain that go to the card in a frame
+	frames: int // that ask for the pages of one picture
+}
+
+struct GroundPagesCount { captures, refused, requests, pages: long }
+
+struct GroundPagesSeen {
+	g: gpu.Gpu
+	ledger: fn(int, long) -> long
+	passes: [page_feedback.Feedback] // of colours, normals and heights
+	view: pbr.PageView?
+	owner: u64 // of the view
+	setup: GroundPagesSetup
+	bytes, last: long
+	on, ready: bool
+	next: int // of the 48 looks
+	count: GroundPagesCount
+}
+
+fn usual() -> GroundPagesSetup = GroundPagesSetup { width: 256, height: 144, requests: 16, pages: 4, frames: 8 }
+
+fn _no_count() -> GroundPagesCount = GroundPagesCount { captures: 0, refused: 0, requests: 0, pages: 0 }
+
+fn seen_pages(g: gpu.Gpu, ledger: fn(int, long) -> long) -> GroundPagesSeen {
+	return GroundPagesSeen { g, ledger, passes: [], view: none, owner: 0, setup: usual(), bytes: 0, last: 0, on: false, ready: false, next: 0, count: _no_count() }
+}
+
+fn _good(s: GroundPagesSetup) -> bool {
+	return s.width>0&&s.height>0&&s.width<=2048&&s.height<=2048&&s.requests>0&&s.requests<=256&&s.pages>0&&s.pages<=64&&s.frames>0&&s.frames<=1024
+}
+
+fn _limits(d: pbr.PageDomainSeen, requests: int) -> virtual_prefetch.Limits {
+	return virtual_prefetch.Limits { tiles_x: d.tiles_x, tiles_y: d.tiles_y, levels: d.levels, layers: d.layers, regions: 256, candidates: 4096, examined: 16384, requests, pin_coarsest: true }
+}
+
+// After a failure `shut` gives back what was made.
+fn open(o: GroundPagesSeen, v: pbr.PageView, owner: u64, s: GroundPagesSetup) -> bool {
+	let g = o.g
+	if o.on||owner==0||gpu.fence(g)==0||!gpu.healthy(g)||!gpu.can_update_shared(g)||!pbr.pages_current(v)||!_good(s) { return false }
+	let bytes = long(s.width)*s.height*8*3
+	if o.ledger(hard.RESERVE, bytes)==0 { return false }
+	o.bytes = bytes
+	o.on = true
+	o.view = v
+	o.owner = owner
+	o.setup = s
+	o.last = gpu.fence(g)
+	for d in v.domains {
+		let f = page_feedback.feedback(g)
+		push(o.passes, f)
+		let setup = page_feedback.Setup { width: s.width, height: s.height, depth: true, seen: _limits(d, s.requests), pixels: long(s.width)*s.height, unique: 4096, most: 256, frames: s.frames }
+		if !page_feedback.open(f, setup) { return false }
+	}
+	o.ready = true
+	return true
+}
+
+fn is_of(o: GroundPagesSeen, v: pbr.PageView, owner: u64) -> bool {
+	if !o.ready||o.owner!=owner { return false }
+	if let own = o.view { return pbr.pages_current(own)&&pbr.pages_current(v)&&pbr.same_pages(own, v) }
+	return false
+}
+
+// Before anything of a frame is drawn: asks for pages that were seen and lets the loaders work, if nobody reads the pages now.
+fn update(o: GroundPagesSeen) -> bool {
+	let g = o.g
+	if !o.ready||!gpu.healthy(g)||gpu.fence(g)==0||!gpu.can_update_shared(g) { return false }
+	if let v = o.view {
+		let may = v.assets.may_pump
+		if !pbr.pages_current(v)||!may() { return false }
+		o.last = max(o.last, gpu.fence(g))
+		var ok = true
+		for i in 0..3 {
+			let l = v.assets.domains[i].loader
+			let f = o.passes[i]
+			if !page_feedback.can_draw(f)||f.targets.active||!page_loader.ready(l) {
+				ok = false
+				continue
+			}
+			let numbers: [long] = array(virtual_prefetch.PLAN_NUMBERS, 0)
+			let tickets: [long] = []
+			page_feedback.load(f, l, numbers, tickets)
+			o.count.requests += len(tickets)
+			o.count.pages += page_loader.pump(l, o.setup.pages)
+			ok = ok&&page_loader.ready(l)
+		}
+		return ok&&pbr.pages_current(v)
+	}
+	return false
+}
+
+// What draws the ground: `prepare` makes its pipelines before the pass, `draw` draws its triangles as the view has them.
+struct GroundPainter {
+	prepare: fn() -> bool
+	draw: fn(pbr.PageLook) -> bool
+}
+
+// The next of the 48 pictures, for a view of `width` x `height`. One that is refused is tried again.
+fn capture(o: GroundPagesSeen, view: u64, d: pbr.GroundDress, width, height: int, p: GroundPainter) -> bool {
+	if _capture(o, view, d, width, height, p) {
+		o.count.captures += 1
+		return true
+	}
+	o.count.refused += 1
+	return false
+}
+
+fn _capture(o: GroundPagesSeen, view: u64, d: pbr.GroundDress, width, height: int, p: GroundPainter) -> bool {
+	let g = o.g
+	if let v = d.pages {
+		if !is_of(o, v, view)||gpu.fence(g)==0||!gpu.can_update_shared(g)||width<=0||height<=0||o.setup.width>width||o.setup.height>height { return false }
+		let at = pbr.next_look(v, o.next)
+		if at<0 { return false }
+		let look = pbr.page_look(at, f32(o.setup.width)/f32(width), f32(o.setup.height)/f32(height))
+		let f = o.passes[look.channel]
+		if f.targets.active||page_feedback.pending(f)||f.fresh||len(f.late)>0&&f.left>0 { return false }
+		let prepare = p.prepare
+		let draw = p.draw
+		if !prepare() { return false }
+		o.last = max(o.last, gpu.fence(g))
+		if !page_feedback.begin(f) { return false }
+		let whole = draw(look)
+		if !page_feedback.end(f, whole) { return false }
+		o.next = (at+1)%48
+		return true
+	}
+	return false
+}
+
+fn shut(o: GroundPagesSeen, wait: bool) -> bool {
+	let g = o.g
+	if !o.on { return true }
+	if gpu.fence(g)!=0 { return false }
+	for f in o.passes {
+		if f.targets.active { return false }
+	}
+	if o.last>gpu.done_fence(g)&&(!wait||!gpu.wait_resources(g)) { return false }
+	for f in o.passes { page_feedback.close(f) }
+	o.ledger(hard.RETIRE, o.bytes)
+	o.passes = []
+	o.view = none
+	o.owner = 0
+	o.bytes = 0
+	o.last = 0
+	o.on = false
+	o.ready = false
+	o.next = 0
+	o.count = _no_count()
+	return true
+}

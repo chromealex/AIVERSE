@@ -1,0 +1,174 @@
+// The painted ground of a world: which materials there are, the word of each cell (ground_words.fdg), and what the last change was, so that pictures on the
+// graphics card get only what is new (engine/world/TerrainControlMap.h).
+// GPU-TWIN and SIMD: see ground_words.fdg.
+use ground_words as words
+
+const MOST_EDITS = 65536 // in one stroke
+const LAST: u64 = 18446744073709551615
+
+struct GroundMaterial {
+	asset: str // "": there is none with this number
+	repeat: int // cm of one repeat
+	strewn: bool // laid down in small pieces, so that no repeat shows
+}
+
+fn no_material() -> GroundMaterial = GroundMaterial { asset: "", repeat: 0, strewn: false }
+
+fn is_material(m: GroundMaterial) -> bool = m.asset!=""
+
+fn good_materials(all: [GroundMaterial]) -> bool {
+	if len(all)!=words.MATERIALS { return false }
+	for m in all {
+		if m.asset==""&&(m.repeat!=0||m.strewn) { return false }
+		if m.asset!=""&&(len(m.asset)>1024||contains(m.asset, "\0")||m.repeat<1||m.repeat>1000000) { return false }
+	}
+	return true
+}
+
+fn same_materials(a, b: [GroundMaterial]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) {
+		if a[i].asset!=b[i].asset||a[i].repeat!=b[i].repeat||a[i].strewn!=b[i].strewn { return false }
+	}
+	return true
+}
+
+// `epoch` changes when a saved ground is loaded, `revision` with each stroke.
+value struct GroundStamp { epoch, revision: u64 }
+
+fn same_stamp(a, b: GroundStamp) -> bool = a.epoch==b.epoch&&a.revision==b.revision
+
+value struct GroundEdit {
+	cell: long // words.key
+	before, after: int
+}
+
+struct GroundChange {
+	from, to: GroundStamp
+	edits: [GroundEdit] // by cell, only those that change something
+	dirty: words.Dirty
+}
+
+struct GroundPaint {
+	id: u64 // no other ground has it
+	g: words.Ground
+	materials: [GroundMaterial]
+	stamp: GroundStamp
+	last: GroundChange?
+}
+
+struct GroundSaved {
+	version: int
+	spacing: long
+	usual: int
+	materials: [GroundMaterial]
+	revision: u64
+	keys: [long]
+	words: [int]
+}
+
+fn new_map(id: u64, spacing: long, materials: [GroundMaterial], usual: int) -> GroundPaint! {
+	if spacing<10||spacing>100000 { fail("the cells of a painted ground are 10 to 100000 cm wide") }
+	if !good_materials(materials) { fail("a material of the ground is wrong") }
+	var known: long = 0
+	for i in 0..len(materials) {
+		if is_material(materials[i]) { known = known|long(1)<<i }
+	}
+	if !words.fits(known, usual) { fail("the usual word of the ground names a material that is not there") }
+	return GroundPaint { id, g: words.Ground { spacing, usual, known, keys: [], words: [] }, materials, stamp: GroundStamp { epoch: 1, revision: 0 }, last: none }
+}
+
+fn in_world(x, z: long) -> bool = x>=-words.LIMIT&&x<words.LIMIT&&z>=-words.LIMIT&&z<words.LIMIT
+
+// At a place in cm.
+fn word_near(m: GroundPaint, x, z: long) -> int = words.word_at(m.g, words.down(x, m.g.spacing), words.down(z, m.g.spacing))
+
+fn _none_dirty() -> words.Dirty = words.dirty([])
+
+// One stroke, all of it or nothing. Edits that change nothing do not count.
+fn edit(m: GroundPaint, edits: [GroundEdit], expected: GroundStamp) -> GroundChange! {
+	if !same_stamp(expected, m.stamp)||len(edits)>MOST_EDITS { fail("the stroke is too large, or the ground has changed since") }
+	let cells = map(edits, e => e.cell)
+	let before = map(edits, e => e.before)
+	let after = map(edits, e => e.after)
+	let order = array(len(edits), 0)
+	let out: [long] = array(6, 0)
+	let bad = words.check_edits(m.g, cells, before, after, order, out)
+	if bad==words.OUTSIDE { fail("a cell lies outside of the world") }
+	if bad==words.CONFLICT { fail("two edits of one cell, or the cell has another word") }
+	if bad==words.UNKNOWN { fail("a word names a material that is not there") }
+	let change = GroundChange { from: m.stamp, to: m.stamp, edits: [], dirty: _none_dirty() }
+	if out[0]==0 { return change }
+	if m.stamp.revision==LAST { fail("no revision is left") }
+	if bad!=words.DONE { fail("too many cells are painted") }
+	for i in 0..int(out[0]) { push(change.edits, edits[order[i]]) }
+	change.dirty = words.dirty([out[1], out[2], out[3], out[4]])
+	change.to = GroundStamp { epoch: m.stamp.epoch, revision: m.stamp.revision+1 }
+	let keys: [long] = array(int(out[5]), 0)
+	let now = array(int(out[5]), 0)
+	words.edit(m.g, cells, after, order, int(out[0]), keys, now)
+	m.g.keys = keys
+	m.g.words = now
+	m.stamp = change.to
+	m.last = change
+	return change
+}
+
+fn save(m: GroundPaint) -> GroundSaved {
+	return GroundSaved { version: 1, spacing: m.g.spacing, usual: m.g.usual, materials: m.materials, revision: m.stamp.revision, keys: m.g.keys[0..len(m.g.keys)], words: m.g.words[0..len(m.g.words)] }
+}
+
+// Of the same ground. The epoch is a new one even if the revision is not.
+fn restore(m: GroundPaint, s: GroundSaved) -> ! {
+	if s.version!=1||s.spacing!=m.g.spacing||s.usual!=m.g.usual||!same_materials(s.materials, m.materials)||len(s.keys)>words.MOST_CELLS||len(s.keys)!=len(s.words)||
+		m.stamp.epoch==LAST {
+		fail("the saved ground is of another world")
+	}
+	let order = array(len(s.keys), 0)
+	if !words.check_cells(m.g, s.keys, s.words, order) { fail("the saved ground is spoiled") }
+	m.g.keys = map(order, i => s.keys[i])
+	m.g.words = map(order, i => s.words[i])
+	m.stamp = GroundStamp { epoch: m.stamp.epoch+1, revision: s.revision }
+	m.last = none
+}
+
+// What has changed since a picture was made.
+struct GroundNews {
+	known: bool // false: anything may have changed
+	dirty: words.Dirty
+}
+
+fn news(m: GroundPaint, since: GroundStamp) -> GroundNews {
+	if same_stamp(since, m.stamp) { return GroundNews { known: true, dirty: _none_dirty() } }
+	if let c = m.last {
+		if same_stamp(c.from, since)&&same_stamp(c.to, m.stamp) { return GroundNews { known: true, dirty: c.dirty } }
+	}
+	return GroundNews { known: false, dirty: _none_dirty() }
+}
+
+fn _materials() -> [GroundMaterial] {
+	let out = map(range(0, 32), i => no_material())
+	out[0] = GroundMaterial { asset: "grass", repeat: 200, strewn: false }
+	out[3] = GroundMaterial { asset: "sand", repeat: 300, strewn: true }
+	return out
+}
+
+test "strokes on the ground, saved and loaded" {
+	if let m = new_map(1, 100, _materials(), 0) {
+		let at = words.key(3, -2)
+		if let c = edit(m, [GroundEdit { cell: at, before: 0, after: 96 }, GroundEdit { cell: words.key(4, 4), before: 0, after: 0 }], m.stamp) {
+			assert len(c.edits)==1&&c.dirty.some&&c.dirty.low_x==3&&c.dirty.high_z==-2
+			assert word_near(m, 350, -150)==96&&word_near(m, 0, 0)==0&&m.stamp.revision==1
+			assert news(m, c.from).known&&news(m, c.from).dirty.some&&!news(m, m.stamp).dirty.some
+		} else { assert false }
+		let s = save(m)
+		if let _c = edit(m, [GroundEdit { cell: at, before: 0, after: 3 }], m.stamp) { assert false } else e { assert len(e)>0 }
+		if let _c = edit(m, [GroundEdit { cell: at, before: 96, after: 1 }], m.stamp) { assert false } else e { assert len(e)>0 }
+		if let _c = edit(m, [GroundEdit { cell: at, before: 96, after: 0 }], m.stamp) { assert len(m.g.keys)==0 } else { assert false }
+		if let _ = restore(m, s) { assert word_near(m, 300, -200)==96&&m.stamp.epoch==2&&m.stamp.revision==1&&!news(m, GroundStamp { epoch: 1, revision: 1 }).known } else { assert false }
+		s.spacing = 200
+		if let _ = restore(m, s) { assert false } else e { assert len(e)>0 }
+	} else { assert false }
+	if let _m = new_map(1, 5, _materials(), 0) { assert false } else e { assert len(e)>0 }
+	if let _m = new_map(1, 100, _materials(), 1) { assert false } else e { assert len(e)>0 }
+}

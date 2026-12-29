@@ -1,0 +1,511 @@
+// What the ground is painted with, on the graphics card, for each view: the words near the camera, the words far away in pages, and where the textures
+// begin (engine/render/TerrainControl{MapRhi,FarPages,AtlasPool,FarPool}.h and the phases of TerrainControlPbrBinding.h). A picture that somebody
+// holds never changes, and one that the card may still read is not written; without a free one the view keeps what it had.
+// GPU-TWIN and SIMD: exempt, the calculations are in ground_words.fdg; here is only what is sent.
+use ao_hardware as hard
+use gpu
+use gpu_draw
+use ground_map as paint
+use ground_words as words
+
+const MOST_SIDE = 1024
+const MOST_ROOMS = 32
+
+// ---- the rooms of pictures of one size
+
+// Who has a picture: counted by hand, `n` holders besides the pool itself.
+struct GroundHold {
+	pool, number: u64
+	room: int
+	n: int
+}
+
+fn hold(h: GroundHold) { h.n += 1 }
+
+fn release(h: GroundHold) { h.n -= 1 }
+
+struct _Room {
+	texture: int
+	bytes: long
+	fence: long
+	hold: GroundHold? // of what is in it, if it may be drawn
+	full: bool // the whole of its last window is in it
+}
+
+struct Rooms {
+	id: u64
+	g: gpu.Gpu
+	ledger: fn(int, long) -> long // see ao_hardware.fdg
+	desc: gpu_draw.TextureDesc
+	size: long // bytes of a picture
+	on: bool
+	all: [_Room]
+	last: long
+	given: u64
+}
+
+fn _room() -> _Room = _Room { texture: 0, bytes: 0, fence: 0, hold: none, full: false }
+
+fn rooms(id: u64, g: gpu.Gpu, ledger: fn(int, long) -> long, desc: gpu_draw.TextureDesc, size: long, count: int) -> Rooms! {
+	if count<1||count>MOST_ROOMS { fail("a pool of pictures of the ground has 1 to 32 of them") }
+	return Rooms { id, g, ledger, desc, size, on: false, all: map(range(0, count), i => _room()), last: 0, given: 0 }
+}
+
+// Between the passes of a frame.
+fn may_write(r: Rooms) -> bool = gpu.fence(r.g)!=0&&gpu.healthy(r.g)&&gpu.can_update_shared(r.g)&&gpu.can_with(r.g, gpu.FORMAT, r.desc.format, 0)
+
+fn is_free(r: Rooms, i: int, done: long) -> bool {
+	if let h = r.all[i].hold {
+		if h.n>0 { return false }
+	}
+	return r.all[i].fence==0||r.all[i].fence<=done
+}
+
+// Its picture, made if there is none yet. False: the card has no memory for it.
+fn make(r: Rooms, i: int) -> bool {
+	let o = r.all[i]
+	r.on = true
+	if o.texture!=0 { return true }
+	if r.ledger(hard.RESERVE, r.size)==0 { return false }
+	o.texture = gpu_draw.create_texture(r.g, r.desc, [])
+	if o.texture==0 {
+		r.ledger(hard.RETIRE, r.size)
+		return false
+	}
+	o.bytes = r.size
+	return true
+}
+
+// Nobody can draw it any more; now it may be written.
+fn open(r: Rooms, i: int) {
+	let o = r.all[i]
+	o.hold = none
+	o.full = false
+	o.fence = gpu.fence(r.g)
+	r.last = max(r.last, o.fence)
+}
+
+fn close(r: Rooms, i: int) -> GroundHold {
+	r.given += 1
+	let h = GroundHold { pool: r.id, number: r.given, room: i, n: 0 }
+	r.all[i].hold = h
+	r.all[i].full = true
+	return h
+}
+
+fn owns(r: Rooms, h: GroundHold) -> bool {
+	if h.pool!=r.id||h.room>=len(r.all) { return false }
+	let o = r.all[h.room]
+	if let now = o.hold { return now.number==h.number&&o.full&&o.texture!=0 }
+	return false
+}
+
+// The picture for a draw of this frame, 0: it is gone. To be asked in each frame, for the card reads it until the fence that is noted here.
+fn picture(r: Rooms, h: GroundHold) -> int {
+	let fence = gpu.fence(r.g)
+	if !r.on||fence==0||!gpu.healthy(r.g)||!owns(r, h) { return 0 }
+	let o = r.all[h.room]
+	o.fence = max(o.fence, fence)
+	r.last = max(r.last, fence)
+	return o.texture
+}
+
+// Between frames, when nobody holds anything. `wait`: for the card, if it is not done.
+fn shut(r: Rooms, wait: bool) -> bool {
+	if !r.on { return true }
+	if gpu.fence(r.g)!=0 { return false }
+	for o in r.all {
+		if let h = o.hold {
+			if h.n>0 { return false }
+		}
+	}
+	if r.last>gpu.done_fence(r.g)&&(!wait||!gpu.wait_resources(r.g)) { return false }
+	for i in 0..len(r.all) { empty(r, i) }
+	r.on = false
+	r.last = 0
+	return true
+}
+
+// Takes the picture itself away, so that one of another size can be there. Only of a free room.
+fn empty(r: Rooms, i: int) {
+	if r.all[i].texture!=0 { gpu_draw.destroy_texture(r.g, r.all[i].texture) }
+	if r.all[i].bytes!=0 { r.ledger(hard.RETIRE, r.all[i].bytes) }
+	r.all[i] = _room()
+}
+
+fn resident(r: Rooms) -> int = len(filter(r.all, o => o.bytes!=0))
+
+fn bytes(r: Rooms) -> long {
+	var n: long = 0
+	for o in r.all { n += o.bytes }
+	return n
+}
+
+fn _is_picture(r: Rooms, texture: int) -> bool {
+	if let t = gpu_draw.texture_info(r.g, texture) { return t.format==r.desc.format&&t.width==r.desc.width&&t.height==r.desc.height }
+	return false
+}
+
+fn _part(x, y, w, h, texel: int) -> gpu_draw.Region {
+	return gpu_draw.Region { level: 0, layer: 0, x, y, z: 0, w, h, depth: 1, pitch: w*texel, slice: w*h*texel, quick: false }
+}
+
+// ---- near the camera: a word for each cell
+
+struct NearWindow {
+	ground: u64 // GroundPaint.id
+	stamp: paint.GroundStamp
+	x, z: long // the lowest cell
+	side: int
+}
+
+fn plan_near(m: paint.GroundPaint, x, z: long, side: int) -> NearWindow! {
+	if side<8||side>MOST_SIDE { fail("a picture of the ground is 8 to 1024 cells wide") }
+	if !paint.in_world(x, z) { fail("the camera is outside of the world") }
+	let far: long = 9223372036854775807
+	let a = words.window(m.g.spacing, words.down(x, m.g.spacing), side)
+	let b = words.window(m.g.spacing, words.down(z, m.g.spacing), side)
+	if a==far||b==far { fail("the world has fewer cells than the picture") }
+	return NearWindow { ground: m.id, stamp: m.stamp, x: a, z: b, side }
+}
+
+fn good_near(w: NearWindow, m: paint.GroundPaint) -> bool {
+	return w.ground==m.id&&w.stamp.epoch!=0&&w.side>=8&&w.side<=MOST_SIDE&&words.is_cell(m.g.spacing, w.x, w.z)&&words.is_cell(m.g.spacing, w.x+w.side-1, w.z+w.side-1)
+}
+
+fn same_near(a, b: NearWindow) -> bool = a.ground==b.ground&&paint.same_stamp(a.stamp, b.stamp)&&a.x==b.x&&a.z==b.z&&a.side==b.side
+
+// What to send, as words.near gives it: a list with only a 0 if all is there. None: it would be more than `most` words.
+fn near_words(m: paint.GroundPaint, next: NearWindow, was: NearWindow?, most: long) -> [int]? {
+	var there: [long] = []
+	var dirty = words.dirty([])
+	if let w = was {
+		let n = paint.news(m, w.stamp)
+		if good_near(w, m)&&w.side==next.side&&n.known {
+			there = [w.x, w.z]
+			dirty = n.dirty
+			if w.x==next.x&&w.z==next.z&&!dirty.some { return [0] }
+		}
+	}
+	let out = words.near(m.g, next.x, next.z, next.side, there, dirty, most)
+	return len(out)==0 ? none : out
+}
+
+struct NearLease {
+	hold: GroundHold
+	window: NearWindow
+	view: u64
+}
+
+struct AtlasCount { sent, parts, refused: long }
+
+struct NearPool {
+	rooms: Rooms
+	side: int
+	leases: [NearLease?] // of each room; the window stays when the room is only partly written
+	count: AtlasCount
+}
+
+fn near_pool(id: u64, g: gpu.Gpu, ledger: fn(int, long) -> long, side, count: int) -> NearPool! {
+	if side<8||side>MOST_SIDE { fail("a picture of the ground is 8 to 1024 cells wide") }
+	let d = gpu_draw.texture_desc(side, side, gpu_draw.RGBA8, 0, "Terrain control words")
+	d.levels = 1
+	let r = rooms(id, g, ledger, d, long(side)*side*4, count)?
+	return NearPool { rooms: r, side, leases: array(count, none), count: AtlasCount { sent: 0, parts: 0, refused: 0 } }
+}
+
+fn owns_near(p: NearPool, l: NearLease) -> bool = owns(p.rooms, l.hold)
+
+// The words around a camera at x, z in cm. None: not in this frame.
+fn near(p: NearPool, m: paint.GroundPaint, view: u64, x, z, most: long) -> NearLease? {
+	if view!=0&&may_write(p.rooms) {
+		if let next = plan_near(m, x, z, p.side) {
+			if let l = _near(p, m, view, next, most) { return l }
+		}
+	}
+	p.count.refused += 1
+	return none
+}
+
+fn _near(p: NearPool, m: paint.GroundPaint, view: u64, next: NearWindow, most: long) -> NearLease? {
+	let r = p.rooms
+	for l in p.leases {
+		if let old = l {
+			if old.view==view&&owns(r, old.hold)&&same_near(old.window, next) { return old }
+		}
+	}
+	let done = gpu.done_fence(r.g)
+	var best = 0
+	var at = -1
+	var was: NearWindow? = none
+	for i in 0..len(r.all) {
+		if !is_free(r, i, done) { continue }
+		var good = r.all[i].texture!=0 ? 2 : 1
+		var there: NearWindow? = none
+		if let old = p.leases[i] {
+			if r.all[i].full {
+				there = old.window
+				if old.view==view { good = 3 }
+			}
+		}
+		if good>best {
+			best = good
+			at = i
+			was = there
+		}
+	}
+	if at<0 { return none }
+	if let send = near_words(m, next, was, most) { return _send_near(p, at, view, next, send) }
+	return none
+}
+
+fn _send_near(p: NearPool, at: int, view: u64, next: NearWindow, send: [int]) -> NearLease? {
+	let r = p.rooms
+	if !make(r, at) { return none }
+	open(r, at)
+	let texture = r.all[at].texture
+	if !_is_picture(r, texture) { return none }
+	let first = 1+5*send[0]
+	for i in 0..send[0] {
+		let k = 1+5*i
+		let part = _part(send[k], send[k+1], send[k+2], send[k+3], 4)
+		if !gpu_draw.update_region_at(r.g, texture, part, gpu.inside_ints(send, 4*long(first)+send[k+4]), part.slice) { return none }
+	}
+	if !gpu.healthy(r.g) { return none }
+	let l = NearLease { hold: close(r, at), window: next, view }
+	p.leases[at] = l
+	p.count.sent += 4*long(len(send)-first)
+	p.count.parts += send[0]
+	return l
+}
+
+fn shut_near(p: NearPool, wait: bool) -> bool {
+	if !shut(p.rooms, wait) { return false }
+	p.leases = array(len(p.leases), none)
+	p.count = AtlasCount { sent: 0, parts: 0, refused: 0 }
+	return true
+}
+
+// ---- far away: pages of ever larger cells
+
+const FAR_SIDE = 128 // of a level: 4 x 4 pages of 32 x 32 words
+const MOST_PAGES = 384
+
+struct FarWindow {
+	ground: u64
+	stamp: paint.GroundStamp
+	levels: int
+	origins: [int] // x and z of the lowest page of each level
+}
+
+struct FarWork { pages, seen, counted: long } // that may be done for one picture
+
+fn far_work() -> FarWork = FarWork { pages: MOST_PAGES, seen: 16777216, counted: 262144 }
+
+fn plan_far(m: paint.GroundPaint, x, z: long, levels: int) -> FarWindow! {
+	if levels<1||levels>words.LEVELS { fail("the far ground has 1 to 24 levels") }
+	if !paint.in_world(x, z) { fail("the camera is outside of the world") }
+	let origins = array(2*words.LEVELS, 0)
+	words.far_origins(words.down(x, m.g.spacing), words.down(z, m.g.spacing), levels, origins)
+	return FarWindow { ground: m.id, stamp: m.stamp, levels, origins }
+}
+
+fn good_far(w: FarWindow, m: paint.GroundPaint) -> bool {
+	return w.ground==m.id&&w.stamp.epoch!=0&&w.levels>=1&&w.levels<=words.LEVELS&&len(w.origins)==2*words.LEVELS&&words.far_good(m.g.spacing, w.origins, w.levels)
+}
+
+fn same_far(a, b: FarWindow) -> bool = a.ground==b.ground&&paint.same_stamp(a.stamp, b.stamp)&&a.levels==b.levels&&_same(a.origins, b.origins)
+
+fn _good_cells(m: paint.GroundPaint, r: words.Dirty) -> bool {
+	return r.low_x<=r.high_x&&r.low_z<=r.high_z&&words.is_cell(m.g.spacing, r.low_x, r.low_z)&&words.is_cell(m.g.spacing, r.high_x, r.high_z)
+}
+
+fn far_covers(w: FarWindow, m: paint.GroundPaint, cells: words.Dirty) -> bool = good_far(w, m)&&_good_cells(m, cells)&&words.far_covers(w.origins, w.levels, cells)
+
+// How many levels a pool needs so that a camera there sees all of these cells; 0: no number is enough.
+fn levels_needed(m: paint.GroundPaint, x, z: long, cells: words.Dirty) -> int! {
+	if !_good_cells(m, cells)||!paint.in_world(x, z) { fail("the far ground is asked for cells outside of the world") }
+	return words.far_levels(words.down(x, m.g.spacing), words.down(z, m.g.spacing), cells)
+}
+
+// Level, x and z of each page that has to be sent.
+fn far_pages(m: paint.GroundPaint, next: FarWindow, was: FarWindow?) -> [int] {
+	if let w = was {
+		let n = paint.news(m, w.stamp)
+		if good_far(w, m)&&w.levels==next.levels&&n.known { return words.far_changed(next.origins, next.levels, w.origins, n.dirty) }
+	}
+	return words.far_changed(next.origins, next.levels, [], words.dirty([]))
+}
+
+fn _same(a, b: [int]) -> bool = len(a)==len(b)&&all(range(0, len(a)), i => a[i]==b[i])
+
+fn _word(v: long) -> u32 = u32(v&4294967295)
+
+// For the shader: the lowest page of each level, the cells of a word, the row of the picture; then the levels and the first and last cell of the world.
+fn far_uniforms(w: FarWindow, spacing: long) -> [u32] {
+	let out: [u32] = array(100, 0)
+	for i in 0..w.levels {
+		out[i*4] = _word(w.origins[i*2])
+		out[i*4+1] = _word(w.origins[i*2+1])
+		out[i*4+2] = _word(long(1)<<i)
+		out[i*4+3] = _word(i*FAR_SIDE)
+	}
+	out[96] = _word(w.levels)
+	out[97] = _word(words.lowest(spacing))
+	out[98] = _word(words.highest(spacing))
+	return out
+}
+
+struct FarLease {
+	hold: GroundHold
+	window: FarWindow
+	uniforms: [u32]
+	view: u64
+}
+
+struct FarPool {
+	rooms: Rooms
+	levels: int
+	leases: [FarLease?]
+	count: AtlasCount // parts: pages
+	seen: long // painted cells that were counted
+}
+
+fn far_pool(id: u64, g: gpu.Gpu, ledger: fn(int, long) -> long, levels, count: int) -> FarPool! {
+	if levels<1||levels>words.LEVELS { fail("the far ground has 1 to 24 levels") }
+	let d = gpu_draw.texture_desc(FAR_SIDE, FAR_SIDE*levels, gpu_draw.RGBA8, 0, "Terrain categorical far control pages")
+	d.levels = 1
+	let r = rooms(id, g, ledger, d, long(FAR_SIDE)*FAR_SIDE*4*levels, count)?
+	return FarPool { rooms: r, levels, leases: array(count, none), count: AtlasCount { sent: 0, parts: 0, refused: 0 }, seen: 0 }
+}
+
+fn owns_far(p: FarPool, l: FarLease) -> bool = owns(p.rooms, l.hold)
+
+fn far(p: FarPool, m: paint.GroundPaint, view: u64, x, z: long, work: FarWork) -> FarLease? {
+	if view!=0&&may_write(p.rooms)&&work.pages<=MOST_PAGES&&work.seen<=67108864&&work.counted<=2097152 {
+		if let next = plan_far(m, x, z, p.levels) {
+			if let l = _far(p, m, view, next, work) { return l }
+		}
+	}
+	p.count.refused += 1
+	return none
+}
+
+fn _far(p: FarPool, m: paint.GroundPaint, view: u64, next: FarWindow, work: FarWork) -> FarLease? {
+	let r = p.rooms
+	for l in p.leases {
+		if let old = l {
+			if old.view==view&&owns(r, old.hold)&&same_far(old.window, next) { return old }
+		}
+	}
+	let done = gpu.done_fence(r.g)
+	var pages: [int] = []
+	var at = -1
+	for i in 0..len(r.all) {
+		if !is_free(r, i, done) { continue }
+		// The one with the least to send, whoever had it.
+		var was: FarWindow? = none
+		var mine = false
+		if let old = p.leases[i] {
+			mine = old.view==view
+			if r.all[i].full { was = old.window }
+		}
+		let more = far_pages(m, next, was)
+		if at<0||len(more)<len(pages)||len(more)==len(pages)&&mine {
+			at = i
+			pages = more
+		}
+	}
+	let count = len(pages)/3
+	if at<0||count>work.pages { return none }
+	let out: [long] = array(2, 0)
+	var send: [int] = []
+	if count>0 {
+		send = words.far(m.g, next.origins, next.levels, pages, work.seen, work.counted, out)
+		if len(send)==0 { return none }
+	}
+	if !make(r, at) { return none }
+	open(r, at)
+	let texture = r.all[at].texture
+	if !_is_picture(r, texture) { return none }
+	for i in 0..count {
+		let px = int(words.around(pages[i*3+1], 4))*32
+		let py = pages[i*3]*FAR_SIDE+int(words.around(pages[i*3+2], 4))*32
+		if !gpu_draw.update_region_at(r.g, texture, _part(px, py, 32, 32, 4), gpu.inside_ints(send, 4096*long(i)), 4096) { return none }
+	}
+	if !gpu.healthy(r.g) { return none }
+	let l = FarLease { hold: close(r, at), window: next, uniforms: far_uniforms(next, m.g.spacing), view }
+	p.leases[at] = l
+	p.count.sent += 4096*long(count)
+	p.count.parts += count
+	p.seen += out[0]
+	return l
+}
+
+fn shut_far(p: FarPool, wait: bool) -> bool {
+	if !shut(p.rooms, wait) { return false }
+	p.leases = array(len(p.leases), none)
+	p.count = AtlasCount { sent: 0, parts: 0, refused: 0 }
+	p.seen = 0
+	return true
+}
+
+// ---- where the textures of all materials begin, seen from the origin of the picture
+
+struct PlacesKey {
+	x, z: long // cm
+	repeats: [int]
+}
+
+fn places_key(materials: [paint.GroundMaterial], x, z: long) -> PlacesKey = PlacesKey { x, z, repeats: map(materials, m => m.repeat) }
+
+fn same_places(a, b: PlacesKey) -> bool = a.x==b.x&&a.z==b.z&&_same(a.repeats, b.repeats)
+
+struct PlacesLease {
+	hold: GroundHold
+	key: PlacesKey
+}
+
+struct PlacesPool {
+	rooms: Rooms
+	leases: [PlacesLease?]
+}
+
+fn places_pool(id: u64, g: gpu.Gpu, ledger: fn(int, long) -> long, count: int) -> PlacesPool! {
+	let d = gpu_draw.texture_desc(words.PHASES, words.MATERIALS, gpu_draw.RGBA32F, 0, "Terrain control UV phase table")
+	d.levels = 1
+	return PlacesPool { rooms: rooms(id, g, ledger, d, long(words.PHASES)*words.MATERIALS*16, count)?, leases: array(count, none) }
+}
+
+fn owns_places(p: PlacesPool, l: PlacesLease) -> bool = owns(p.rooms, l.hold)
+
+fn places(p: PlacesPool, key: PlacesKey) -> PlacesLease? {
+	let r = p.rooms
+	if !may_write(r) { return none }
+	for l in p.leases {
+		if let old = l {
+			if owns(r, old.hold)&&same_places(old.key, key) { return old }
+		}
+	}
+	let done = gpu.done_fence(r.g)
+	var at = -1
+	for i in 0..len(r.all) {
+		if !is_free(r, i, done) { continue }
+		at = i
+		if r.all[i].texture==0 { break }
+	}
+	if at<0||!make(r, at) { return none }
+	let table: [f32] = array(words.PHASES*words.MATERIALS*4, 0.0)
+	words.places(key.repeats, key.x, key.z, table)
+	open(r, at)
+	if !gpu_draw.update_region_at(r.g, r.all[at].texture, _part(0, 0, words.PHASES, words.MATERIALS, 16), gpu.inside_floats(table, 0), r.size)||!gpu.healthy(r.g) { return none }
+	let l = PlacesLease { hold: close(r, at), key }
+	p.leases[at] = l
+	return l
+}
+
+fn shut_places(p: PlacesPool, wait: bool) -> bool {
+	if !shut(p.rooms, wait) { return false }
+	p.leases = array(len(p.leases), none)
+	return true
+}
