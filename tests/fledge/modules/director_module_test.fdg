@@ -1,0 +1,120 @@
+// Fixtures mirror examples/native/universal_ai_director. The test runner
+// works in a standalone package without the repository's example files.
+use game/components
+use game/director_module as lab
+use game/encounters
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/outside
+use game/pools
+use game_data as data
+use relaunch
+
+fn _wish() -> setup.Wish {
+	let rules = join([
+		"{\"victory\":{\"mode\":\"survive\",\"seconds\":300}",
+		",\"fogOfWar\":{\"mode\":\"none\"}",
+		",\"ai\":{\"controller\":\"scripted\"}",
+		",\"diplomacy\":true",
+		",\"encounters\":{\"wavePacing\":{\"maxRestTicks\":60}}",
+		",\"nativeModules\":[{\"id\":\"ai_director_lab\",\"config\":{\"director\":{\"schema\":1,\"interval\":10,\"cooldown\":80,\"restAt\":650,\"challengeAt\":200},\"negotiators\":{\"participantUtility\":100,\"allyUtility\":100},\"challengeType\":\"challenger\",\"spawnCell\":[20,10]}}]",
+		",\"types\":{",
+		"\"observer\":{\"name\":\"Observer\",\"health\":{\"max\":1000},\"view\":{\"shape\":\"tower\",\"scale\":0.5}}",
+		",\"participant\":{\"name\":\"Participant\",\"health\":{\"max\":200},\"move\":{\"speed\":3,\"radius\":0.4},\"sight\":12,\"weapons\":[{\"damage\":20,\"range\":3,\"cooldown\":1}],\"view\":{\"shape\":\"soldier\",\"scale\":1}}",
+		",\"ally\":{\"name\":\"Independent ally\",\"health\":{\"max\":200},\"view\":{\"shape\":\"tower\",\"scale\":1}}",
+		",\"opponent\":{\"name\":\"Encounter anchor\",\"health\":{\"max\":1000},\"view\":{\"shape\":\"tower\",\"scale\":1}}",
+		",\"challenger\":{\"name\":\"Challenge unit\",\"health\":{\"max\":60},\"move\":{\"speed\":3,\"radius\":0.4},\"weapons\":[{\"damage\":8,\"range\":1.5,\"cooldown\":1}],\"view\":{\"shape\":\"soldier\",\"scale\":0.8}}",
+		"}}"
+		], "")
+	let map_ = join([
+		"{\"name\":\"Director and alliance laboratory\"",
+		",\"size\":[32,24]",
+		",\"players\":[",
+		"{\"name\":\"Observer\",\"controller\":\"human\",\"start\":[3,3],\"team\":1}",
+		",{\"name\":\"Participant\",\"controller\":\"computer\",\"start\":[10,10],\"team\":2}",
+		",{\"name\":\"Negotiating faction\",\"controller\":\"computer\",\"start\":[10,17],\"team\":3}",
+		",{\"name\":\"Encounter faction\",\"controller\":\"computer\",\"start\":[27,17],\"team\":4}",
+		"]",
+		",\"terrain\":{\"rows\":[",
+		join(array(24, "\"................................\""), ", "),
+		"]}",
+		",\"entities\":[",
+		"{\"type\":\"observer\",\"owner\":1,\"pos\":[3.5,3.5]}",
+		",{\"type\":\"participant\",\"owner\":2,\"pos\":[10.5,10.5],\"id\":\"participant\"}",
+		",{\"type\":\"ally\",\"owner\":3,\"pos\":[10.5,17.5],\"id\":\"negotiator\"}",
+		",{\"type\":\"opponent\",\"owner\":4,\"pos\":[27.5,17.5]}",
+		"]}"
+		], "")
+	return setup.Wish { rules, map_, seed: 1, rate: 20, ways: -1, host: none, script: none, delay: 2, record: true, role: run.Role.Offline }
+}
+
+test "director module negotiates, challenges and restores at the native checkpoints" {
+	let m = setup.begin(_wish())?
+	let r = m.run
+	let g = m.g
+	assert !outside.simulation_allied(g, 2, 3)
+	assert run.step(r)
+	assert outside.simulation_allied(g, 2, 3)
+	assert any(g.events, e => e.type_==components.EV_DIPLOMACY&&e.player==3&&e.value_==258)
+	assert any(g.events, e => e.type_==lab.NATIVE&&e.player==2&&e.value_==lab.CHALLENGE)
+	assert len(g.unit.owner)==5
+	for _ in 1..20 { assert run.step(r) }
+	if !num.FLOAT { assert relaunch.hex16(run.checksum(r))=="d85fd5588812f6dd" }
+	let bytes = run.write(r)
+	assert len(bytes)>0
+	let mark = run.moment(r)
+	for _ in 0..5 { assert run.step(r) }
+	let after = run.checksum(r)
+	run.go_back(r, mark)
+	for _ in 0..5 { assert run.step(r) }
+	assert run.checksum(r)==after
+	assert run.read(r, bytes)==""
+	for _ in 20..100 { assert run.step(r) }
+	if !num.FLOAT { assert relaunch.hex16(run.checksum(r))=="84bffc324920e34d" }
+}
+
+test "director module grants a wounded participant a rest" {
+	let m = setup.begin(_wish())?
+	m.g.unit.data[pools.row(m.g.unit, m.placed[1])].hp = num.of(20)
+	assert run.step(m.run)
+	assert any(m.g.events, e => e.type_==lab.NATIVE&&e.value_==lab.REST)
+	assert !encounters.enc_wave_challenge_allowed(m.g, 2)
+	assert len(m.g.unit.owner)==4
+}
+
+fn _case(which: str) -> setup.Played! {
+	let wish = _wish()
+	let rules = data.parse(wish.rules)?
+	let config = data.member(data.member(rules, "nativeModules").items[0], "config")
+	if which=="no-ally" { data.put(data.member(config, "negotiators"), "allyUtility", data.number_of(0)) }
+	if which=="occupied" { data.put(config, "spawnCell", data.parse("[10,10]")?) }
+	if which=="threshold" { data.put(data.member(config, "director"), "restAt", data.number_of(200)) }
+	if which=="wrong-type" { data.put(config, "challengeType", data.text_of("observer")) }
+	if which=="bad-seat" {
+		let map_ = data.parse(wish.map_)?
+		data.put(data.member(map_, "players").items[2], "controller", data.text_of("human"))
+		wish.map_ = data.write(map_)
+	}
+	wish.rules = data.write(rules)
+	return setup.begin(wish)?
+}
+
+test "director module needs two willing parties and a free spawn cell" {
+	for name in ["no-ally", "occupied"] {
+		let m = _case(name)?
+		assert run.step(m.run)
+		assert any(m.g.events, e => e.type_==lab.NATIVE&&e.value_==lab.CHALLENGE)
+		assert outside.simulation_allied(m.g, 2, 3)==(name=="occupied")
+		assert len(m.g.unit.owner)==(name=="occupied" ? 4 : 5)
+		for _ in 1..20 { assert run.step(m.run) }
+		let expected = name=="occupied" ? "8ea3c52c14601ccf" : "5a5623bbb7092069"
+		if !num.FLOAT { assert relaunch.hex16(run.checksum(m.run))==expected }
+	}
+}
+
+test "director module rejects incompatible seats, pacing and unit types" {
+	if let _ = _case("threshold") { assert false } else why { assert why=="director: invalid thresholds or interval" }
+	if let _ = _case("wrong-type") { assert false } else why { assert why=="directorLab: challenge must be a mobile armed unit" }
+	if let _ = _case("bad-seat") { assert false } else why { assert why=="directorLab: requires scripted computer seats, encounter pacing and alliance capability" }
+}

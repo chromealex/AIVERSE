@@ -71,6 +71,7 @@ for Studio. For the end of the port: reading takes 1.5 times as long as the C++ 
 - `examples/genres/rts/survival/native/GameRules.cpp` uses `game/resource_goal.fdg` in standalone matches. Native project builds still link the factory.
 - `examples/genres/rts/survivors/native/GameRules.cpp` uses `game/wave_rules.fdg` in standalone matches. Native project builds still link the factory.
 - `examples/genres/rts/tower-defense/native/GameRules.cpp` uses `game/wave_rules.fdg` in standalone matches. Native project builds still link the factory.
+- `examples/native/universal_ai_director/native/DirectorModule.cpp` uses `game/director_module.fdg` in standalone matches. Native project builds still link the factory.
 - `apps/battle/BattleLoad.cpp` runs in `game/battle_load.fdg` and `game/battle_duel_host.fdg` for both game hosts. Native callers still use the old code. The Fledge runner rejects invalid dimensions, clocks and float lockstep.
 - `apps/battle/UnitBattle.cpp`: `game/battle_project.fdg`, `game/battle_map.fdg`, `game/battle_bot.fdg` serve the load host in `game/battle_load.fdg` and await the native callers
 - `engine/data/AssetLicenses.h`: `asset_licenses.fdg` of nemibuild; the editor calls it still
@@ -625,3 +626,18 @@ the game its own replay ID. Float replays require an identical build ID.
 ArenaRules in survivors, moba, action-rpg and tower-defense.
 Run `python3 tools/fledge/module_tests.py wave_rules` to check the event
 order, player commands and allowed state changes on restore.
+
+## Universal AI director
+
+The standalone game installs `ai_director_lab` through
+`game/director_module.fdg`. The two factions spend their own grants from
+`mind_turns` and request an alliance through the normal diplomacy command.
+The encounter owner grants rest or allows a challenge. The project consumes
+its events once and checks the spawn cell before issuing an attack.
+
+Run `python3 tools/fledge/module_tests.py director_module` for native
+checkpoints, save and rollback, wounded participants, occupied spawn cells,
+refused alliances and rejected configurations. Persistent state includes the
+shared budget, dispatch stamps, policy, observations, decisions, event cursor
+and progress. The five unused learned and social component pools must stay
+empty in this example.

@@ -1,0 +1,417 @@
+// The director laboratory in examples/native/universal_ai_director.
+// Policies only propose actions. The match still owns diplomacy, pacing,
+// unit creation and orders, including revalidation after the AI stages.
+use ai_choices
+use archive
+use attention
+use ecs
+use ecs_world as world
+use game/archive as save
+use game/command
+use game/components
+use game/encounters
+use game/events
+use game/game
+use game/game_core as core
+use game/game_data as units
+use game/map_grid as grid
+use game/match_run
+use game/num
+use game/outside
+use game/pairs
+use game/persistent_ecs as kept
+use game/pools
+use game/sides
+use game/simulation
+use game/vec
+use game_data as data
+use game_rows as doc
+use mind_turns as turns
+use rule_minds
+use rule_rows as rows
+use tension
+use world_saves
+
+const NATIVE = 105 // Components.h kEvNative
+const REST = 8201
+const CHALLENGE = 8202
+const REST_TICKS = 60
+const MOST = 3
+
+struct _Director { settings, state: [int] }
+value struct _Input { tick: long, health, pressure: int, ready: bool }
+value struct _Intent { tick: long, difficulty, cue: int, accepted: bool }
+value struct _Query { definition, budget: long }
+value struct _Choice { tick: long, valid: bool, offer: u64, least, total: long }
+struct _Progress { challenge: pools.Entity, rests, requests, spawned, proposals, alliances: long }
+struct _Cursor { tick: long, initialized: bool }
+
+struct _Lab {
+	director, anchor, partner: pools.Entity
+	point: vec.V3
+	kind, left, right: int
+	minds: turns.Turns
+	stamps: world.Pool[turns.MindStamp]
+	directors: world.Pool[_Director]
+	inputs: world.Pool[_Input]
+	intents: world.Pool[_Intent]
+	queries: world.Pool[_Query]
+	choices: world.Pool[_Choice]
+	progress: _Progress?
+	cursor: _Cursor?
+}
+
+fn _progress() -> _Progress = _Progress { challenge: pools.nobody(), rests: 0, requests: 0, spawned: 0, proposals: 0, alliances: 0 }
+fn _cursor() -> _Cursor = _Cursor { tick: 0, initialized: false }
+fn _input(tick: long) -> _Input = _Input { tick, health: 0, pressure: 0, ready: false }
+fn _intent(tick: long) -> _Intent = _Intent { tick, difficulty: 0, cue: 0, accepted: false }
+fn _choice(tick: long) -> _Choice = _Choice { tick, valid: false, offer: 0, least: 0, total: 0 }
+
+fn _director_io(a: archive.Archive, d: _Director) -> _Director {
+	let c = map(d.settings, x => archive.signed(a, x, 4))
+	let s = map(d.state[..3], x => archive.signed(a, x, 4))
+	let began = archive.flag(a, d.state[3]&1!=0)
+	let issued = archive.flag(a, d.state[3]&256!=0)
+	push(s, (began ? 1 : 0)+(issued ? 256 : 0))
+	if !tension.sound_settings(c)||!tension.sound(s)||s[2]<c[0]||s[2]>c[1] { a.ok = false }
+	return _Director { settings: c, state: s }
+}
+
+fn _input_io(a: archive.Archive, x: _Input) -> _Input {
+	let tick = archive.wide(a, x.tick, 4)
+	let health = archive.signed(a, x.health, 4)
+	let pressure = archive.signed(a, x.pressure, 4)
+	if health<0||health>1000||pressure<0||pressure>1000 { a.ok = false }
+	return _Input { tick, health, pressure, ready: archive.flag(a, x.ready) }
+}
+
+fn _intent_io(a: archive.Archive, x: _Intent) -> _Intent {
+	let tick = archive.wide(a, x.tick, 4)
+	let difficulty = archive.signed(a, x.difficulty, 4)
+	let cue = int(archive.wide(a, x.cue, 1))
+	let accepted = archive.flag(a, x.accepted)
+	if difficulty<0||difficulty>1000||cue>2||!accepted&&cue!=0 { a.ok = false }
+	return _Intent { tick, difficulty, cue, accepted }
+}
+
+fn _query_io(a: archive.Archive, x: _Query) -> _Query {
+	let definition = archive.wide(a, x.definition, 4)
+	let budget = archive.wide(a, x.budget, 4)
+	if definition==0||budget==0||budget>65536 { a.ok = false }
+	return _Query { definition, budget }
+}
+
+fn _choice_io(a: archive.Archive, x: _Choice) -> _Choice {
+	let tick = archive.wide(a, x.tick, 4)
+	let valid = archive.flag(a, x.valid)
+	let offer = archive.unsigned(a, x.offer)
+	let least = archive.wide(a, x.least, 8)
+	let total = archive.wide(a, x.total, 8)
+	if !valid&&offer!=0||offer==0&&(least!=0||total!=0)||least<0||least>2000000||total<least||total>64000000 { a.ok = false }
+	return _Choice { tick, valid, offer, least, total }
+}
+
+fn _progress_io(a: save.Archive, p: _Progress) -> _Progress {
+	p.challenge = save.entity(a, p.challenge)
+	p.rests = save.half(a, p.rests)
+	p.requests = save.half(a, p.requests)
+	p.spawned = save.half(a, p.spawned)
+	p.proposals = save.half(a, p.proposals)
+	p.alliances = save.half(a, p.alliances)
+	if p.spawned>p.requests||p.spawned>MOST||p.alliances>p.proposals||p.alliances>1 { save.fail(a) }
+	return p
+}
+
+fn _cursor_io(a: save.Archive, c: _Cursor) -> _Cursor {
+	c.tick = save.half(a, c.tick)
+	c.initialized = save.flag(a, c.initialized)
+	if !c.initialized&&c.tick!=0 { save.fail(a) }
+	return c
+}
+
+fn _set_progress(l: _Lab, p: _Progress?) { l.progress = p }
+fn _set_cursor(l: _Lab, c: _Cursor?) { l.cursor = c }
+fn _save_pool[T](r: match_run.Run, id: str, p: world.Pool[T], blank: T, io: fn(archive.Archive, T) -> T) {
+	kept.part(r.parts, world_saves.Part { name: id, version: 1, go: a => world_saves.pool(a, r.g.world, p, blank, (e, x) => io(a, x)) }, kept.COMPONENT)
+}
+
+// These schemas are registered by the native adaptive and social libraries.
+// The lab never installs learned or social actors. Refuse foreign rows.
+fn _empty(a: archive.Archive) { if archive.wide(a, 0, 4)!=0 { a.ok = false } }
+fn _old(a: archive.Archive, t: turns.Turns, v: int) { if !turns.old_budget(a, t, v) { a.ok = false } }
+fn _register(r: match_run.Run, l: _Lab) {
+	let t = l.minds
+	let parts = turns.saved(t)
+	kept.part(r.parts, parts[0], kept.COMPONENT)
+	kept.part(r.parts, parts[1], kept.RESOURCE)
+	for v in 1..12 { kept.older_part(r.parts, world_saves.Part { name: parts[1].name, version: v, go: a => _old(a, t, v) }, kept.RESOURCE) }
+	kept.validator(r.parts, "ai.budget.config", () => turns.fits(t))
+	_save_pool(r, "ai.planning.dispatch", l.stamps, turns.no_stamp(), turns.stamp_part)
+	_save_pool(r, "ai.director.state", l.directors, _Director { settings: array(9, 0), state: array(4, 0) }, _director_io)
+	_save_pool(r, "ai.director.input", l.inputs, _input(0), _input_io)
+	_save_pool(r, "ai.director.intent", l.intents, _intent(0), _intent_io)
+	_save_pool(r, "ai.negotiation.query", l.queries, _Query { definition: 1, budget: 2 }, _query_io)
+	_save_pool(r, "ai.negotiation.intent", l.choices, _choice(0), _choice_io)
+	for id in ["ai.learned.model", "ai.learned.input", "ai.learned.intent", "ai.social.query", "ai.social.intent"] {
+		kept.part(r.parts, world_saves.Part { name: id, version: 1, go: _empty }, kept.COMPONENT)
+	}
+	kept.resource(r.parts, "demo.ai.director.progress", 1, () => l.progress, x => _set_progress(l, x), () => _progress(), (a, p) => _progress_io(a, p))
+	kept.resource(r.parts, "demo.ai.director.events", 1, () => l.cursor, x => _set_cursor(l, x), () => _cursor(), (a, c) => _cursor_io(a, c))
+}
+
+fn _computer(g: game.Game, side: int) -> bool {
+	if let p = outside.simulation_player(g, side) { return p.alive&&p.controller==command.SeatController.Computer }
+	return false
+}
+
+fn _owns(g: game.Game, e: pools.Entity, side: int) -> bool {
+	if !pools.alive(g.living, e)||!pools.has(g.owner, e)||pools.get(g.owner, e).player!=side||!pools.has(g.unit, e) { return false }
+	let u = pools.get(g.unit, e)
+	return u.hp>num.zero()&&u.flags&(components.UNIT_OFF_MAP|components.UNIT_POSSESSED|components.UNIT_UNDER_CONSTRUCTION)==0
+}
+
+fn _eligible(g: game.Game, e: pools.Entity, from, to: int) -> bool {
+	if !core.has_grid(g)||!core.rules(g).scripted_ai||!core.rules(g).mech.diplomacy||!_computer(g, from)||!_computer(g, to)||!_owns(g, e, from)||outside.simulation_allied(g, from, to) { return false }
+	if max(from, to)>=sides.sides_of(g, g.side_ally_requests) { return false }
+	let requests = sides.of(g, g.side_ally_requests, from).to
+	return to<len(requests)&&from<len(sides.of(g, g.side_ally_requests, to).to)&&requests[to]==0
+}
+
+fn _sample(l: _Lab, e: pools.Entity, tick: long, ready: bool) {
+	let p = l.minds.thinkers
+	let i = world.row(p, pools.in_world(e))
+	if i<0 { return }
+	world.changes(p, i)
+	p.data[i] = turns.MindThinker { revision: u64(tick+1), channels: p.data[i].channels, seen: ready ? tick : turns.NEVER }
+}
+
+fn _observe(g: game.Game, l: _Lab) {
+	let e = pools.in_world(l.director)
+	var input = _input(g.tick)
+	if world.row(l.inputs, e)>=0 {
+		if _computer(g, 2)&&_owns(g, l.anchor, 2) {
+			let maximum = core.stat(g, l.anchor, units.Stat.MaxHp)
+			if maximum>num.zero() {
+				let health = int(max(0, min(1000, num.floored(num.times(pools.get(g.unit, l.anchor).hp/maximum, 1000)))))
+				let active = l.progress!=none&&pools.alive(g.living, pairs.the(l.progress).challenge)
+				input = _Input { tick: g.tick, health, pressure: max(1000-health, active ? 500 : 0), ready: true }
+			}
+		}
+		world.put(l.inputs, e, input)
+	}
+	_sample(l, l.director, g.tick, input.ready)
+	_sample(l, l.anchor, g.tick, _eligible(g, l.anchor, 2, 3))
+	_sample(l, l.partner, g.tick, _eligible(g, l.partner, 3, 2))
+}
+
+fn _direct(g: game.Game, l: _Lab) {
+	for e in l.intents.owner {
+		if turns.thought(l.minds, e, g.tick, turns.DIRECTOR) { continue }
+		var result = _intent(g.tick)
+		let i = world.row(l.inputs, e)
+		let j = world.row(l.directors, e)
+		if i>=0&&j>=0&&l.inputs.data[i].ready&&l.inputs.data[i].tick==g.tick&&turns.use_turn(l.minds, e, g.tick, turns.DIRECTOR, 1) {
+			let input = l.inputs.data[i]
+			let d = l.directors.data[j]
+			let state = copy(d.state)
+			let cue = tension.step(d.settings, state, input.health, input.pressure, g.tick)
+			if cue>=0 {
+				world.put(l.directors, e, _Director { settings: d.settings, state })
+				result = _Intent { tick: g.tick, difficulty: state[2], cue, accepted: true }
+			}
+		}
+		world.put(l.intents, e, result)
+	}
+}
+
+fn _negotiate(g: game.Game, l: _Lab) {
+	for e in l.choices.owner {
+		if turns.thought(l.minds, e, g.tick, turns.NEGOTIATION) { continue }
+		var result = _choice(g.tick)
+		let i = world.row(l.queries, e)
+		if i>=0&&turns.use_turn(l.minds, e, g.tick, turns.NEGOTIATION, l.queries.data[i].budget) {
+			// The two parties require utility 1 each. Offer 1 carries their independent valuations.
+			let out: [long] = [0, 0, 0]
+			ai_choices.agree([2, 0, 3, 0], [0, 0, 1, 0, 0, 0, 1, 0], [1], [2, 0, 3, 0], [0, 0, l.left, 0, 0, 0, l.right, 0], l.queries.data[i].budget, out)
+			result = _Choice { tick: g.tick, valid: out[0]!=-2, offer: out[0]==0 ? 1 : 0, least: out[1], total: out[2] }
+		}
+		world.put(l.choices, e, result)
+	}
+}
+
+fn _attempt(g: game.Game, l: _Lab, e: ecs.Entity, channel: int, action: u64, act: fn() -> bool) {
+	let i = world.row(l.stamps, e)
+	let j = turns.seen_now(l.minds, e, g.tick)
+	if i>=0&&j>=0&&turns.thought(l.minds, e, g.tick, channel) {
+		turns.attempt(l.stamps, i, channel, action, g.tick, l.minds.thinkers.data[j].revision, act)
+	}
+}
+
+fn _request(g: game.Game, l: _Lab, p: _Progress, cue: int) -> bool {
+	if !_computer(g, 2)||!_owns(g, l.anchor, 2) { return false }
+	if cue==tension.CHALLENGE {
+		if !_computer(g, 4)||!core.hostile(g, 2, 4)||p.spawned>=MOST||pools.alive(g.living, p.challenge)||!encounters.enc_wave_challenge_allowed(g, 2) { return false }
+	} else if cue!=tension.REST||!encounters.enc_request_wave_rest(g, 2, REST_TICKS) { return false }
+	events.emit(g, simulation.sim_event_with3(NATIVE, 2, l.director, pools.nobody(), cue==tension.REST ? REST : CHALLENGE))
+	return true
+}
+
+fn _propose(g: game.Game, l: _Lab, p: _Progress, actor: pools.Entity, from, to: int, offer: u64) -> bool {
+	if offer!=1||!_eligible(g, actor, from, to)||!_owns(g, l.anchor, 2)||!_owns(g, l.partner, 3) { return false }
+	let prior = len(g.events)
+	let c = command.new_command()
+	c.tick = g.tick
+	c.player = from
+	c.type_ = components.CMD_DIPLOMACY
+	c.param = to|256
+	core.apply_command(g, c)
+	if outside.simulation_allied(g, from, to) {
+		var received = false
+		for i in prior..len(g.events) {
+			let ev = g.events[i]
+			if ev.type_==components.EV_DIPLOMACY&&ev.player==from&&ev.value_==c.param { received = true }
+		}
+		if !received { return false }
+		p.alliances = 1
+	} else if sides.of(g, g.side_ally_requests, from).to[to]==0 { return false }
+	p.proposals = min(turns.NEVER, p.proposals+1)
+	return true
+}
+
+fn _alliance(g: game.Game, l: _Lab, p: _Progress, actor: pools.Entity, from, to: int) {
+	let e = pools.in_world(actor)
+	let i = world.row(l.choices, e)
+	if i<0||world.row(l.queries, e)<0 { return }
+	let out = l.choices.data[i]
+	if out.valid&&out.tick==g.tick&&out.offer!=0 {
+		_attempt(g, l, e, turns.NEGOTIATION, out.offer, () => _propose(g, l, p, actor, from, to, out.offer))
+	}
+}
+
+fn _dispatch(g: game.Game, l: _Lab) {
+	if l.progress==none||encounters.encounter_config(g)==none { return }
+	let p = pairs.the(l.progress)
+	let e = pools.in_world(l.director)
+	let i = world.row(l.intents, e)
+	let j = world.row(l.inputs, e)
+	if i>=0&&j>=0&&l.inputs.data[j].tick==g.tick&&l.inputs.data[j].ready {
+		let out = l.intents.data[i]
+		if out.accepted&&out.tick==g.tick&&out.cue!=0 {
+			_attempt(g, l, e, turns.DIRECTOR, u64(out.cue), () => _request(g, l, p, out.cue))
+		}
+	}
+	_alliance(g, l, p, l.anchor, 2, 3)
+	_alliance(g, l, p, l.partner, 3, 2)
+}
+
+fn _spawn(g: game.Game, l: _Lab, p: _Progress) {
+	if p.spawned>=MOST||pools.alive(g.living, p.challenge)||!_computer(g, 4)||!_computer(g, 2)||!_owns(g, l.anchor, 2)||!core.hostile(g, 4, 2)||!encounters.enc_wave_challenge_allowed(g, 2) { return }
+	if !grid.passable_at(core.state(g).grid, l.point, core.rules(g).types[l.kind].path_layer) { return }
+	for e in g.transform.owner {
+		if pools.alive(g.living, e)&&pools.has(g.unit, e)&&vec.length2(vec.ground(pools.get(g.transform, e).pos-l.point))<num.of(2) { return }
+	}
+	let e = core.spawn_(g, l.kind, 4, l.point, false)
+	if !_owns(g, e, 4) { return }
+	p.challenge = e
+	p.spawned += 1
+	let attack = command.command_with([e], [])
+	attack.tick = g.tick
+	attack.player = 4
+	attack.type_ = components.CMD_ATTACK
+	attack.target_ = l.anchor
+	if pools.has(g.transform, l.anchor) { attack.point = pools.get(g.transform, l.anchor).pos }
+	core.apply_command(g, attack)
+}
+
+fn _content(g: game.Game, l: _Lab) {
+	if l.progress==none||l.cursor==none||encounters.encounter_config(g)==none { return }
+	let p = pairs.the(l.progress)
+	let cursor = pairs.the(l.cursor)
+	if cursor.initialized&&cursor.tick>=g.tick||len(g.events)>4096 { pairs.stop("Director content event stage invalid or over budget") }
+	// Project the whole batch before spawning, as spawn may emit more events.
+	let requests: [long] = []
+	for ev in g.events {
+		if ev.type_==NATIVE&&ev.player==2&&ev.a==l.director&&_owns(g, l.anchor, 2)&&(ev.value_==REST||ev.value_==CHALLENGE) { push(requests, ev.value_) }
+	}
+	cursor.tick = g.tick
+	cursor.initialized = true
+	for request in requests {
+		if request==REST { p.rests = min(turns.NEVER, p.rests+1) }
+		else {
+			p.requests = min(turns.NEVER, p.requests+1)
+			_spawn(g, l, p)
+		}
+	}
+}
+
+fn _thinker(l: _Lab, actor: pools.Entity, channel: int) {
+	let e = pools.in_world(actor)
+	world.put(l.minds.thinkers, e, turns.MindThinker { revision: 0, channels: long(1)<<channel, seen: turns.NEVER })
+	world.put(l.stamps, e, turns.no_stamp())
+	if channel==turns.NEGOTIATION {
+		world.put(l.queries, e, _Query { definition: 1, budget: 2 })
+		world.put(l.choices, e, _choice(0))
+	}
+}
+
+fn install(r: match_run.Run, config: data.Node, placed: [pools.Entity]) -> ! {
+	let g = r.g
+	let s = rows.sheet(doc.read(data.bytes_of(data.write(config)))?, !feature("float"))
+	let root = doc.At { row: 0 }
+	let keys_ = ["director", "negotiators", "challengeType", "spawnCell"]
+	rows.need(s, rows.place(s, root, "directorLab", keys_), keys_)
+	rule_minds.pace(s, rows.below(s, root, "director"))
+	if s.r.wrong!="" { fail(s.r.wrong) }
+	let c = [0, 1000, 500, 50, 25, 800, 200, 10, 60]
+	for i in 0..9 { if s.out[i]!=rows.ABSENT { c[i] = unchecked(int(s.out[i])) } }
+	if !tension.sound_settings(c) { fail("director: invalid thresholds or interval") }
+	let rules = core.rules(g)
+	let ec = encounters.encounter_config(g)
+	if core.systems(g)!=none||!core.has_grid(g)||core.state(g).grid.surf!=none||!rules.scripted_ai||!rules.mech.diplomacy||ec==none||pairs.the(ec).rules.max_wave_rest_ticks<REST_TICKS||!_computer(g, 2)||!_computer(g, 3)||!_computer(g, 4) {
+		fail("directorLab: requires scripted computer seats, encounter pacing and alliance capability")
+	}
+	if len(placed)!=4 { fail("directorLab: expected observer, participant, ally and opponent anchors") }
+	let anchor = placed[1]
+	let partner = placed[2]
+	if !_owns(g, anchor, 2)||!_owns(g, partner, 3)||!_owns(g, placed[3], 4)||outside.simulation_allied(g, 2, 3)||outside.simulation_allied(g, 2, 4) { fail("directorLab: invalid authored seats or anchor ownership") }
+	let kind = units.find_type(rules, data.text_in(config, "challengeType", ""))
+	let cell = rows.items(s, rows.below(s, root, "spawnCell"), 2, "directorLab.spawnCell: expected bounded array")
+	if len(cell)!=2||kind<0||kind>=len(rules.types) { fail("directorLab: invalid challenge content") }
+	let unit = rules.types[kind]
+	if unit.structure||unit.speed<=num.zero()||len(unit.weapons)==0 { fail("directorLab: challenge must be a mobile armed unit") }
+	let map_ = core.state(g).grid
+	let x = rows.num_at(s, cell[0], "directorLab.spawnCell", ".x", 0, map_.w-1)
+	let z = rows.num_at(s, cell[1], "directorLab.spawnCell", ".z", 0, map_.h-1)
+	let n = rows.place(s, rows.below(s, root, "negotiators"), "directorLab.negotiators", ["participantUtility", "allyUtility"])
+	let left = rows.num(s, n, "participantUtility", 0, 1000)
+	let right = rows.num(s, n, "allyUtility", 0, 1000)
+	if s.r.wrong!="" { fail(s.r.wrong) }
+	let point = grid.cell_center(map_, int(x), int(z))
+	if !grid.passable_at(map_, point, unit.path_layer) { fail("directorLab: blocked spawn point") }
+
+	let minds = turns.new_turns(g.world)
+	let settings: [u32] = array(2+attention.CHANNELS, 0)
+	settings[0] = 9
+	settings[1] = 1
+	settings[2+turns.DIRECTOR] = 1
+	settings[2+turns.NEGOTIATION] = 2
+	if !turns.share(minds, settings) { fail("invalid or duplicate shared AI budget") }
+	let director = game.create(g)
+	let l = _Lab { director, anchor, partner, point, kind, left: int(left), right: int(right), minds,
+		stamps: world.member(g.world), directors: world.member(g.world), inputs: world.member(g.world),
+		intents: world.member(g.world), queries: world.member(g.world), choices: world.member(g.world), progress: _progress(), cursor: _cursor() }
+	_register(r, l)
+	_thinker(l, director, turns.DIRECTOR)
+	_thinker(l, anchor, turns.NEGOTIATION)
+	_thinker(l, partner, turns.NEGOTIATION)
+	let e = pools.in_world(director)
+	world.put(l.directors, e, _Director { settings: c, state: [0, 0, min(c[1], max(c[0], 500)), 0] })
+	world.put(l.inputs, e, _input(0))
+	world.put(l.intents, e, _intent(0))
+	match_run.add(r, "demo.ai.director.observe", false, g => _observe(g, l))
+	match_run.add(r, "ai.budget", false, g => turns.give(minds, g.tick))
+	match_run.add(r, "ai.director", false, g => _direct(g, l))
+	match_run.add(r, "ai.negotiation", false, g => _negotiate(g, l))
+	match_run.add(r, "demo.ai.director.dispatch", false, g => _dispatch(g, l))
+	match_run.add(r, "demo.ai.director.content", false, g => _content(g, l))
+}
