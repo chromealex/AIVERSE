@@ -1,0 +1,106 @@
+// What a page of Studio gets of a running planet at once: a limit for the lines and one for the bytes, shared by the layers that are shown. This is for the
+// picture only; how many entities there are does not depend on it.
+use game_data as data
+use studio_layers as shared
+
+const MOST_BYTES = 786432
+const MOST_LINES = 4096
+const MOST_LAYERS = 13
+const _ROOT = 4096 // bytes for what is around the layers
+
+fn _layers(count: int) -> int = min(max(count, 1), MOST_LAYERS)
+
+fn share(total, layers: int) -> int = total/_layers(layers)
+
+// How many owners one layer shows of at most `most`.
+fn owners(most, layers: int) -> int = most>0 ? max(1, share(most, layers)) : 0
+
+struct Lines { left, left_in_layer, dropped: int }
+
+fn lines() -> Lines = Lines { left: MOST_LINES, left_in_layer: 0, dropped: 0 }
+
+fn begin_layer(l: Lines, most: int) { l.left_in_layer = min(l.left, most) }
+
+// May one more line be drawn?
+fn take(l: Lines) -> bool {
+	if l.left==0||l.left_in_layer==0 {
+		l.dropped += 1
+		return false
+	}
+	l.left -= 1
+	l.left_in_layer -= 1
+	return true
+}
+
+fn _truth(on: bool) -> data.Node = data.Node { kind: data.TRUTH, text: str(on), names: [], items: [] }
+
+fn _size(x: data.Node) -> int = len(data.indented(x, -1))
+
+// Shortens the lists of a layer from their ends, by turns, until it has at most `most` bytes. Its counts still tell of all. False: that is not enough.
+fn fit(layer: data.Node, most: int) -> bool {
+	if _size(layer)<=most { return true }
+	if layer.kind!=data.OBJECT { return false }
+	data.put(layer, "truncated", _truth(true))
+	data.put(layer, "payloadTruncated", _truth(true))
+	let sizes: [int] = []
+	let counts: [int] = []
+	let all: [[data.Node]] = []
+	for x in layer.items {
+		if x.kind!=data.LIST { continue }
+		for row in x.items { push(sizes, _size(row)) }
+		push(counts, len(x.items))
+		push(all, x.items)
+		x.items = []
+	}
+	let used = _size(layer)
+	if used>most { return false }
+	let kept = shared.rows_that_fit(sizes, counts, used, most)
+	var i = 0
+	for x in layer.items {
+		if x.kind!=data.LIST { continue }
+		x.items = all[i][0..kept[i]]
+		i += 1
+	}
+	return _size(layer)<=most
+}
+
+struct Payload {
+	layers: int
+	trimmed, omitted: [str]
+}
+
+fn payload(layers: int) -> Payload = Payload { layers: _layers(layers), trimmed: [], omitted: [] }
+
+fn add(p: Payload, out: data.Node, key: str, layer: data.Node) {
+	if !fit(layer, share(MOST_BYTES-_ROOT, p.layers)) {
+		push(p.omitted, key)
+		return
+	}
+	if data.member(layer, "payloadTruncated").kind==data.TRUTH&&data.member(layer, "payloadTruncated").text=="true" { push(p.trimmed, key) }
+	data.put(out, key, layer)
+}
+
+fn _texts(all: [str]) -> data.Node = data.Node { kind: data.LIST, text: "", names: [], items: map(all, x => data.text_of(x)) }
+
+fn finish(p: Payload, out: data.Node) {
+	let about = data.new_object()
+	data.put(about, "payloadLimitBytes", data.number_of(MOST_BYTES))
+	data.put(about, "lineLimit", data.number_of(MOST_LINES))
+	data.put(about, "sampleLayers", data.number_of(p.layers))
+	data.put(about, "trimmedLayers", _texts(p.trimmed))
+	data.put(about, "omittedLayers", _texts(p.omitted))
+	data.put(out, "diagnosticBudget", about)
+}
+
+test "limits" {
+	let l = lines()
+	begin_layer(l, 1)
+	assert take(l)&&!take(l)&&l.dropped==1&&l.left==MOST_LINES-1&&owners(10, 4)==2&&owners(3, 9)==1&&owners(0, 1)==0&&share(26, 99)==2
+	let x = data.parse("{\"n\":9,\"a\":[111,222,333,444,555,666,777,888,999],\"b\":[\"long long text\"]}")?
+	assert fit(x, 1000)&&len(x.names)==3&&fit(x, 71)&&len(data.member(x, "a").items)==2&&!fit(x, 20)
+	let p = payload(1)
+	let out = data.new_object()
+	add(p, out, "ok", data.new_object())
+	finish(p, out)
+	assert data.write(out)=="{\"ok\":{},\"diagnosticBudget\":{\"payloadLimitBytes\":786432,\"lineLimit\":4096,\"sampleLayers\":1,\"trimmedLayers\":[],\"omittedLayers\":[]}}"
+}
