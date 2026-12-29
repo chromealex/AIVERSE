@@ -1,0 +1,98 @@
+// How often a piece of cloth moves (engine/cloth/TemporalLod.h): far ones every few ticks, with steps as long as they waited. Cloths that hang in the same
+// way are one group, and the group moves as often as its nearest one.
+//
+// GPU-TWIN: exempt. A few numbers for each cloth a tick.
+
+const LEVELS = 4
+
+struct Rates {
+	far: [f32] // metres at which each level after the first begins
+	periods: [int] // ticks of each level
+	slack: f32 // part of a distance by which a cloth goes on with its level
+	spread: bool // groups move at different ticks
+}
+
+value struct ClothHang {
+	waited, level: int
+	known, forced: bool
+}
+
+fn _finite(v: f32) -> bool = v-v==0.0
+
+// 1: the distances are wrong, 2: the periods, 3: the first period or the slack, 0: nothing.
+fn fault(r: Rates) -> int {
+	var before: f32 = 0.0
+	for d in r.far {
+		if !_finite(d)||d<=before { return 1 }
+		before = d
+	}
+	var period = 0
+	for p in r.periods {
+		if p<1||p>6||p<period { return 2 }
+		period = p
+	}
+	return r.periods[0]!=1||!_finite(r.slack)||r.slack<0.0||r.slack>=0.5 ? 3 : 0
+}
+
+// The cloth has waited for one more tick. `asked`: a level that the host wants, -1: by distance; `all`: every cloth moves at every tick. Returns the
+// seconds that it has to make up.
+fn wait(r: Rates, hangs: [ClothHang], i: int, distance: f32, asked: int, all: bool) -> f32 {
+	var h = hangs[i]
+	if all {
+		h.level = 0
+	} else if asked>=0 {
+		h.level = asked
+	} else if !h.known {
+		h.level = 0
+		while h.level<LEVELS-1&&distance>r.far[h.level] { h.level++ }
+	} else {
+		while h.level<LEVELS-1&&distance>r.far[h.level]*(1.0+r.slack) { h.level++ }
+		while h.level>0&&distance<r.far[h.level-1]*(1.0-r.slack) { h.level-- }
+	}
+	h.known = true
+	h.waited++
+	hangs[i] = h
+	return min(f32(0.1), f32(h.waited)/60.0)
+}
+
+// Which groups move now: `leaders`, the first cloth of each cloth's group; the seconds of the others become 0. `counts`: cloths of each level.
+// `lowest`: no level below it; `lanes`: cloths that move at the same time.
+fn plan(r: Rates, hangs: [ClothHang], leaders: [int], seconds: [f32], counts: [long], lowest, lanes: int, tick: long) {
+	let level = array(len(hangs), LEVELS-1)
+	let forced = array(len(hangs), false)
+	for i in 0..len(hangs) {
+		if seconds[i]==0.0 { continue }
+		let h = hangs[i]
+		let first = leaders[i]
+		level[first] = min(level[first], max(lowest, h.level))
+		forced[first] = forced[first]||h.forced
+	}
+	for i in 0..len(hangs) {
+		if seconds[i]==0.0 { continue }
+		let first = leaders[i]
+		let own = level[first]
+		let period = r.periods[own]
+		counts[own] = counts[own]+1
+		if forced[first]||hangs[i].waited>=period||(r.spread&&tick%long(period)==long(first/lanes%period)) {
+			hangs[i].waited = 0
+			hangs[i].forced = false
+		} else {
+			seconds[i] = 0.0
+		}
+	}
+}
+
+test "a far cloth waits" {
+	let r = Rates { far: [20.0, 50.0, 100.0], periods: [1, 2, 4, 6], slack: 0.1, spread: false }
+	assert fault(r)==0
+	let hangs = [ClothHang { waited: 0, level: 0, known: false, forced: false }]
+	let counts: [long] = [0, 0, 0, 0]
+	let seconds = [wait(r, hangs, 0, 60.0, -1, false)]
+	plan(r, hangs, [0], seconds, counts, 0, 4, 1)
+	assert hangs[0].level==2&&seconds[0]==0.0&&counts[2]==1
+	for _ in 0..3 {
+		seconds[0] = wait(r, hangs, 0, 60.0, -1, false)
+		plan(r, hangs, [0], seconds, counts, 0, 4, 1)
+	}
+	assert seconds[0]>0.066&&seconds[0]<0.067&&hangs[0].waited==0
+}

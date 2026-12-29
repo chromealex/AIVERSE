@@ -1,16 +1,14 @@
-// Nemi SpectraFX: game-independent, presentation-only VFX cue scheduler.
+// Nemi SpectraFX: game-independent, presentation-only VFX cue scheduler (engine/fledge/fx_cues.fdg).
 // No gameplay ownership, event enums, render handles in ECS, or background work.
 // Uses one existing BatchWorld for all CPU graph/effect instances.
 // The host controls when BatchWorld::update()/draw() run, exactly once per frame.
 #pragma once
-#include "engine/core/SceneRows.h"
-
 #include "SpectraBatchWorld.h"
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <map>
+#include <memory>
 #include <span>
 #include <string>
 #include <vector>
@@ -67,7 +65,7 @@ struct CueSchedulerStats {
 class CueScheduler final {
 public:
     explicit CueScheduler(BatchWorld& world, CueBudgets budgets = {});
-    ~CueScheduler() { resetForRollback(); }
+    ~CueScheduler();
     CueScheduler(const CueScheduler&) = delete;
     CueScheduler& operator=(const CueScheduler&) = delete;
 
@@ -105,31 +103,15 @@ public:
     size_t registeredEffects() const { return effects_.size(); }
     const std::string& lastError() const { return error_; }
 private:
-    struct EffectRef { int id = -1; };
-    struct Active {
-        fx::FxHandle handle;
-        int effectId = -1;
-        std::string effectName;
-        uint32_t revision = 0;
-        float scale = 1.0f;
-        bool killOnDetach = false;
-        std::array<float,8> programParams{};
-        uint8_t programParamMask=0;
-    };
-    struct Queued {
-        int effectId = -1;
-        CueEvent cue;
-    };
-    void retire(const Active& active);
-    void trackOneShot(fx::FxHandle handle);
-    BatchWorld& world_;
+    struct State;
+    int64_t call(int what, int64_t a = 0, int64_t b = 0, const std::vector<float>* numbers = nullptr, const std::vector<int64_t>* words = nullptr) const;
+    void count();
+    std::unique_ptr<State> state_;
     CueBudgets budgets_;
     CueSchedulerStats stats_;
-    std::map<std::string, EffectRef> effects_;
-    std::map<uint32_t, std::string> bindings_;
-    view::OrderedSceneRows<Active> active_;
-    std::deque<Queued> queue_;
-    std::deque<fx::FxHandle> oneShots_;
+    std::map<std::string, int> effects_; // their numbers in fx_cues.fdg
+    std::vector<float> numbers_;
+    std::vector<int64_t> words_;
     bool haveTick_ = false;
     std::string error_;
 };

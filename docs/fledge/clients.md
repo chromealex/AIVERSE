@@ -40,6 +40,7 @@ Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. R
 | Campaigns of provinces and armies: reading, saving, orders, battles without a match, maps of battles, the machine as a player | `engine/fledge/campaign.fdg` | The same in `engine/game/Strategic.cpp`, which keeps the World and plays battles as matches |
 | The program `nemi_glsl_webgpu_spv`: GLSL to SPIR-V that Tint can write as WGSL | `tools/webgpu/fledge/*.fdg`, a library of its own | `tools/webgpu/glsl_webgpu_spv.cpp`, now only the start of the program |
 | Projects of older engines, `nemibuild --migrate`: which files are looked at, the include graph of the rules, reading, writing, the reports | `apps/editor/fledge/{project_migrate,project_steps,old_names}.fdg`, called by `tools/migrate/ProjectMigrate.cpp` | The same in `ProjectMigrate.cpp` |
+| Texture atlases of a build: frames, copies, groups, pages, counts | `apps/editor/fledge/atlas_build.fdg` | The same in `tools/atlas/AtlasBuild.cpp`, which reads pictures and writes the files |
 | The house of `demos/sound-rooms`: walls, doors, the walk, when things sound; the bench of `demos/melting`: its shapes, what a ray meets, how much is solid | `demos/shared/fledge/{house,bench}.fdg` | The same in `House.cpp` and `Bench.cpp` |
 
 ## View scripts
@@ -372,3 +373,8 @@ code is a DLL.
 
 - The house: 112,500 steps with walks, doors, coverings and rays, the same places, beats, gains and distances, bit for bit.
 - The bench: 22,500 steps and 450,000 rays, the same cells, energies and counts. A step takes 0.85 ms as before.
+
+## Texture atlases
+
+- 27,000 random games with 65,000 pictures against the code before: the same pages, `atlas.json`, reports and warnings, byte for byte.
+- Slower with many tiny pictures: 1,000 such games take 1.55 against 1.09 s. To speed up before 6.0.0.
