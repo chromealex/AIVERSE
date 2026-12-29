@@ -13,8 +13,8 @@ inline size_t preflightContainerSource(const std::string& encoded,size_t budget)
     require(encoded.size()<=16u*1024u*1024u,"encoded texture container exceeds budget");
     uint32_t w=0,h=0,levels=0;
     if(isKtx2(encoded)){
-        ktx2_bridge_detail::Source src;std::string error;
-        if(!ktx2_bridge_detail::inspect(encoded,src,error))throw std::invalid_argument(error);
+        Ktx2Head src;std::string error;
+        if(!inspectKtx2(encoded,src,error))throw std::invalid_argument(error);
         require(!src.oneD&&!src.volume&&src.layers==1&&src.faces==1&&!src.basis,"texture graph requires non-Basis 2D KTX2");
         w=uint32_t(src.width);h=uint32_t(src.height);levels=uint32_t(src.mips);
         // All supported blocks occupy <=4 bytes/texel except small edge

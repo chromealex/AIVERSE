@@ -83,19 +83,9 @@ gfx::PipelineHandle Prisma::macroPlanarReceiverProgram(const macro::SurfaceRayPr
     try{
         const auto texts=macro_history::texts({bytesNeeded,&p,second,virtualTriangle?128:largeTriangle?16:triangle?2:0});
         if(texts.fragment.size()+texts.metal.size()>macro::maxSurfaceRayPlanarResolveSourceBytes)return {};
-        gfx::ShaderDesc sd;
-        sd.glslVertex=texts.vertex.c_str();sd.glslFragment=texts.fragment.c_str();sd.msl=texts.metal.c_str();
-        sd.textureSlots=virtualTriangle?8:7;sd.uniformSlots=1;sd.linearTarget=true;
-        sd.label=virtualTriangle?"PRISMA paired virtual triangle graph history":largeTriangle?"PRISMA paired large triangle graph history":
-            triangle?"PRISMA paired triangle graph history":"PRISMA paired planar graph history";
-        const auto shader=dev_->createShader(sd);
-        if(!shader.valid())return {};
-        gfx::PipelineDesc pd;
-        pd.shader=shader;pd.attrs[0]={0,gfx::VertexFormat::Float2,0};
-        pd.attrCount=1;pd.stride=8;pd.indexType=gfx::IndexType::None;pd.cull=gfx::CullMode::None;
-        pd.depthTest=false;pd.depthWrite=false;pd.colorFormat=gfx::PixelFormat::RGBA16F;pd.label=sd.label;
-        const auto pipe=dev_->createPipeline(pd);
-        if(!pipe.valid()){dev_->destroyShader(shader);return {};}
+        gfx::ShaderHandle shader;
+        const auto pipe=makeProgram(virtualTriangle?37:largeTriangle?36:triangle?35:34,texts.vertex.c_str(),texts.fragment.c_str(),texts.metal.c_str(),shader);
+        if(!pipe.valid()){if(shader.valid())dev_->destroyShader(shader);return {};}
         result={shader,pipe};return pipe;
     }catch(...){return {};}
 }

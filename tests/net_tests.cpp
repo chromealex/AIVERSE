@@ -12,7 +12,7 @@
 #include "engine/net/Conn.h"
 #include "apps/server/GameData.h"
 #include "engine/i18n/GameLanguage.h"
-#include "engine/i18n/Translation.h"
+#include "engine/i18n/GameLanguage.h"
 #include "engine/net/NetClient.h"
 #include "engine/net/NetLocalize.h"
 #include "engine/net/server/Server.h"
@@ -1018,11 +1018,13 @@ TEST(net_texts_are_localization_keys) {
     en.addTable("en", readTable("en")); en.setLanguage("en");
     ru.addTable("en", readTable("en")); ru.addTable("ru", readTable("ru")); ru.setLanguage("ru");
     const auto& keys = net::netTextKeys();
+    ru.setLanguage("ru", {}); // without the fallback to English
     for (auto& k : keys) {
-        CHECK(en.catalog("en")->find(k) != nullptr);
-        CHECK(ru.catalog("ru")->find(k) != nullptr);
-        if (!ru.catalog("ru")->find(k)) std::printf("    missing in ru: %s\n", k.c_str());
+        CHECK(en.has(k));
+        CHECK(ru.has(k));
+        if (!ru.has(k)) std::printf("    missing in ru: %s\n", k.c_str());
     }
+    ru.setLanguage("ru");
     for (auto& k : g_seenKeys) {   // the code emits nothing outside the list
         CHECK(std::find(keys.begin(), keys.end(), k) != keys.end());
         if (std::find(keys.begin(), keys.end(), k) == keys.end()) std::printf("    unlisted key: %s\n", k.c_str());

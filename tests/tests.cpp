@@ -842,6 +842,7 @@ TEST(json_edit_and_dump_roundtrip) {
 
 // ---------------- Localization (engine/i18n) ----------------
 #include "engine/i18n/GameLanguage.h"
+#include "engine/i18n/ProjectLocalization.h"
 #include "engine/game/Localize.h"
 #include <filesystem>
 #include <fstream>
@@ -907,9 +908,8 @@ TEST(i18n_format_and_lookup) {
 }
 
 TEST(i18n_check_finds_problems) {
-    i18n::Catalog en, ru;
-    en.merge(Json::parse(R"({"a": "Hello {name}", "b": "B", "c": {"one": "{count} x", "other": "{count} xs"}, "d": "D"})"));
-    ru.merge(Json::parse(R"({"a": "Привет {nmae}", "b": "B", "c": {"one": "{count} х", "other": "{count} х"}, "e": "лишний", "d": "Д {"})"));
+    const Json en = Json::parse(R"({"a": "Hello {name}", "b": "B", "c": {"one": "{count} x", "other": "{count} xs"}, "d": "D"})");
+    const Json ru = Json::parse(R"({"a": "Привет {nmae}", "b": "B", "c": {"one": "{count} х", "other": "{count} х"}, "e": "лишний", "d": "Д {"})");
     auto issues = i18n::check(en, "en", ru, "ru");
     auto has = [&](const std::string& key, const std::string& part, i18n::Issue::Severity s) {
         for (auto& i : issues) if (i.key == key && i.message.find(part) != std::string::npos && i.severity == s) return true;
@@ -928,14 +928,12 @@ TEST(i18n_engine_tables_complete) {
     for (const char* lang : {"ru"}) {
         std::string enText, text;
         CHECK(read("engine/lang/en.json", enText) && read(std::string("engine/lang/") + lang + ".json", text));
-        i18n::Catalog en, other;
-        en.merge(Json::parse(enText));
-        other.merge(Json::parse(text));
+        const Json en = Json::parse(enText), other = Json::parse(text);
         int problems = 0;
         for (auto& i : i18n::check(en, "en", other, lang))
             if (i.message.find("not translated yet") == std::string::npos) { ++problems; std::printf("  %s %s: %s\n", lang, i.key.c_str(), i.message.c_str()); }
         CHECK(problems == 0);
-        CHECK(!other.meta().at("@language").empty());
+        CHECK(!other.getStr("@language").empty());
     }
 }
 
@@ -967,12 +965,10 @@ TEST(i18n_game_data_names) {
     CHECK(L.tr("menu.map") == "Map");
 
     // Every data string is reachable through a key, and the shipped tables cover them.
-    std::vector<std::pair<std::string, Json>> maps;
-    for (auto& m : manifest["maps"].items()) { CHECK(read(m.getStr("file"), text)); maps.push_back({m.getStr("file"), Json::parse(text)}); }
-    auto strings = game::collectSourceStrings(manifest, rulesJson, maps);
-    CHECK(strings.size() > 10);
-    i18n::loadGameLocalization(L, read, langs, "ru");
-    for (auto& s : strings) CHECK(L.catalog("ru") && L.catalog("ru")->find(s.key));
+    const Json status = i18n::projectAnswer("i18n.status", Json::object(), std::string(NEMI_TEMPLATES_DIR) + "/skirmish",
+                                            std::string(NEMI_SOURCE_DIR) + "/engine/assets");
+    const Json& ru = status["languages"][size_t(1)];
+    CHECK(ru.getStr("language") == "ru" && ru.getInt("total") > 10 && ru.getInt("missing") == 0);
 }
 
 TEST(i18n_localize_rules_changes_only_names) {

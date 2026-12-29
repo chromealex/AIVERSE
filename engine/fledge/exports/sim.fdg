@@ -133,6 +133,7 @@ use pickups
 use pipes
 use planet_sites
 use planet_snow
+use planet_steps
 use planet_tiles
 use plans as next_plans
 use plant_falls
@@ -3703,3 +3704,35 @@ fn _deaf(what, row: int, key, value: str) {}
 @export(nemi_fdg_homing_fly_float) fn homing_fly_float(n: [real.Float], w: [u32], b: [u8], owner: [ecs.Entity], gone, landed, many: [int]) { homing_shots.fly(homing_shots.Shots { n, w, b }, owner, gone, landed, many) }
 @export(nemi_fdg_homing_bounce_float) fn homing_bounce_float(n: [real.Float], part: real.Float, out: [real.Float]) { homing_shots.bounce(n, part, out) }
 @export(nemi_fdg_snow_loads_float) fn snow_loads_of_float(normals, ups: [real.Float], impulses: [f32], column: [long], place: [int], area: [long], rate, wants: long, out, covered: [long]) -> int = snow_loads.gather(normals, ups, impulses, column, place, area, rate, wants, out, covered)
+// What happens on the ground of planets, step by step: planet_steps.fdg.
+@export(nemi_fdg_step_wish) fn step_wish(before, rose, sank: long) -> long = planet_steps.bank_wish(before, rose, sank)
+@export(nemi_fdg_step_bank) fn step_bank(wish, low, high, floor, roof: long) -> long = planet_steps.bank_steps(wish, low, high, floor, roof)
+@export(nemi_fdg_step_cm) fn step_cm(height: long) -> long = planet_steps.cm(height)
+@export(nemi_fdg_step_used) fn step_used(fell, moved, wood_made, wood_seen, wood_left, now: long) -> bool = planet_steps.used_up(fell, moved, wood_made, wood_seen, wood_left, now)
+@export(nemi_fdg_step_rows) fn step_rows(ids, among: [long], out: [int]) -> bool = planet_steps.rows_of(ids, among, out)
+@export(nemi_fdg_step_gap) fn step_gap(most: real.Fix) -> bool = planet_steps.sound_gap(most)
+@export(nemi_fdg_step_footing) fn step_footing(gaps: [real.Fix], most: real.Fix, least: long) -> int = planet_steps.footing(gaps, most, least)
+@export(nemi_fdg_step_stands) fn step_stands(is, frame: [real.Fix]) -> bool = planet_steps.stands_in(is, frame)
+@export(nemi_fdg_step_way) fn step_way(ahead: [real.Fix], least: real.Fix) -> bool = planet_steps.sound_way(ahead, least)
+@export(nemi_fdg_step_upright) fn step_upright(pull, frame, ahead: [real.Fix], least: real.Fix, out: [real.Fix]) -> int = planet_steps.upright(pull, frame, ahead, least, out)
+@export(nemi_fdg_step_grounded) fn step_grounded(high, ground: real.Fix) -> bool = planet_steps.grounded(high, ground)
+@export(nemi_fdg_step_field) fn step_field(radius: real.Fix, wide, cell, deep: long) -> bool = planet_steps.field_fits(radius, wide, cell, deep)
+@export(nemi_fdg_step_reach) fn step_reach(reach: real.Fix) -> bool = planet_steps.sound_reach(reach)
+@export(nemi_fdg_step_place) fn step_place(place: [real.Fix]) -> bool = planet_steps.sound_place(place)
+@export(nemi_fdg_step_wires) fn step_wires(from, places: [real.Fix], ids: [long], reach: real.Fix, most: int, which: [int], far: [real.Fix]) -> int = planet_steps.wires(from, places, ids, reach, most, which, far)
+@export(nemi_fdg_step_air) fn step_air(parts: [real.Fix], snow_: real.Fix) -> bool = planet_steps.sound_air(parts, snow_)
+@export(nemi_fdg_step_distance) fn step_distance(far: real.Fix) -> bool = planet_steps.sound_distance(far)
+@export(nemi_fdg_step_drinks) fn step_drinks(water: long, wet: real.Fix) -> long = planet_steps.drinks(water, wet)
+@export(nemi_fdg_step_gap_float) fn step_gap_float(most: real.Float) -> bool = planet_steps.sound_gap(most)
+@export(nemi_fdg_step_footing_float) fn step_footing_float(gaps: [real.Float], most: real.Float, least: long) -> int = planet_steps.footing(gaps, most, least)
+@export(nemi_fdg_step_stands_float) fn step_stands_float(is, frame: [real.Float]) -> bool = planet_steps.stands_in(is, frame)
+@export(nemi_fdg_step_way_float) fn step_way_float(ahead: [real.Float], least: real.Float) -> bool = planet_steps.sound_way(ahead, least)
+@export(nemi_fdg_step_upright_float) fn step_upright_float(pull, frame, ahead: [real.Float], least: real.Float, out: [real.Float]) -> int = planet_steps.upright(pull, frame, ahead, least, out)
+@export(nemi_fdg_step_grounded_float) fn step_grounded_float(high, ground: real.Float) -> bool = planet_steps.grounded(high, ground)
+@export(nemi_fdg_step_field_float) fn step_field_float(radius: real.Float, wide, cell, deep: long) -> bool = planet_steps.field_fits(radius, wide, cell, deep)
+@export(nemi_fdg_step_reach_float) fn step_reach_float(reach: real.Float) -> bool = planet_steps.sound_reach(reach)
+@export(nemi_fdg_step_place_float) fn step_place_float(place: [real.Float]) -> bool = planet_steps.sound_place(place)
+@export(nemi_fdg_step_wires_float) fn step_wires_float(from, places: [real.Float], ids: [long], reach: real.Float, most: int, which: [int], far: [real.Float]) -> int = planet_steps.wires(from, places, ids, reach, most, which, far)
+@export(nemi_fdg_step_air_float) fn step_air_float(parts: [real.Float], snow_: real.Float) -> bool = planet_steps.sound_air(parts, snow_)
+@export(nemi_fdg_step_distance_float) fn step_distance_float(far: real.Float) -> bool = planet_steps.sound_distance(far)
+@export(nemi_fdg_step_drinks_float) fn step_drinks_float(water: long, wet: real.Float) -> long = planet_steps.drinks(water, wet)

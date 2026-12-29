@@ -5,7 +5,6 @@
 // them. Textures: the game's (road type "look.textures") or procedural tiles generated before the first road is built. No shaders of its own:
 // everything is drawn through Renderer3D::drawModel (PBR, shadows, lightmaps as static scenery).
 #pragma once
-#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -19,6 +18,7 @@
 #include "engine/render/SpriteBatch.h"
 #include "engine/render/TextureCache.h"
 #include "RoadNet.h"
+#include "engine/roads/fledge/RoadLooks.h"
 
 namespace nemi::roads {
 
@@ -54,8 +54,8 @@ public:
     struct PreparedRebuild;
     bool needsVisualPreparation() const noexcept {
         return dirty_ || ghostDirty_ ||
-            int(std::lround(wet_*32.f))!=wetStep_ ||
-            int(std::lround(puddles_*32.f))!=puddleStep_;
+            fledge::roadRainStep(wet_)!=wetStep_ ||
+            fledge::roadRainStep(puddles_)!=puddleStep_;
     }
     std::shared_ptr<PreparedRebuild> prepareRebuild(
         gfx::Device& dev,const std::function<float(float,float)>& heightAt,
@@ -121,13 +121,7 @@ public:
     void setWeather(float wet, float puddles);
     float wet() const { return wet_; }
     float puddles() const { return puddles_; }
-    struct PuddleSpot {
-        render::float3 c;                        // centre on the road surface (world units)
-        render::float2 dir{1, 0};                // long axis (unit, xz)
-        float len = 1, width = 1;                // full size (world units)
-        float from = 0;                          // puddles level it starts to show at
-        bool dirt = false;                       // on a dirt / gravel road (muddy water)
-    };
+    using PuddleSpot = fledge::RoadPuddleSpot;
     // every spot of the network, for a game that draws its own (reflective) water in them
     const std::vector<PuddleSpot>& puddleSpots() const { return spots_; }
     // a spot's size at a puddles level: 0 below its `from`, 1 at puddles 1
@@ -202,11 +196,7 @@ private:
     std::vector<Chunk> chunks_;
     BatchStats batchStats_;
     uint64_t surfaceGeneration_ = 1; // increments whenever road geometry/surface is rebuilt
-    // standable road surface: tiles of 8x8 cells, kSurfRes samples per cell, height * 2048 (INT16_MIN: none)
-    static constexpr int kSurfTile = 8, kSurfRes = 8, kSurfSide = kSurfTile * kSurfRes;
-    struct SurfTile { int16_t h[kSurfSide * kSurfSide]; };
-    std::map<int64_t, SurfTile> surface_;
-    float surfaceSample(int sx, int sz, bool& ok) const;
+    fledge::RoadGround surface_; // standable road surface
     std::vector<PropModel> propModels_;
     // Candidate only, during prepareRebuild(): the published owner's props.
     const std::vector<PropModel>* propSource_ = nullptr;
