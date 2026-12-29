@@ -1644,7 +1644,8 @@ target_sources(nemi_fx PRIVATE engine/fx/fledge/CueScheduler.cpp engine/fx/fledg
                                  engine/fx/fledge/GpuArena.cpp engine/fx/fledge/GpuEmitter.cpp engine/fx/fledge/HybridPlayback.cpp
                                  engine/fx/fledge/EntityEffects.cpp engine/fx/fledge/Surroundings.cpp
                                  engine/fx/fledge/GpuGas.cpp engine/fx/fledge/VolumePictures.cpp
-                                 engine/fx/fledge/SceneVolumes.cpp engine/fx/fledge/SharedFields.cpp)
+                                 engine/fx/fledge/SceneVolumes.cpp engine/fx/fledge/SharedFields.cpp
+                                 engine/fx/fledge/ProgramAlone.cpp engine/fx/fledge/KeptFiles.cpp)
 target_link_libraries(nemi_fx PUBLIC nemi_engine nemi_shader_graph)
 # SpectraFX is the official public name; retain nemi_fx for existing clients.
 add_library(NEMI::spectrafx ALIAS nemi_fx)
