@@ -1,0 +1,551 @@
+// The liquids of a map (its section "liqua", docs/liqua.md; engine/fluid/LiquaData.h): what each volume shall be, checked, and its entities in the world.
+use archive
+use ecs
+use ecs_world
+use encoding
+use flood
+use game_data as data
+use game_rows as doc
+use liquid
+use liquid_file
+use liquid_flip
+use liquid_hold
+use liquid_world
+use real
+use rule_rows as rows
+use rules_doc
+use space
+use water_world
+
+const MOST_VOLUMES = 32
+
+struct Fill[T] { low, high: space.Three[T], material: int, heat: T }
+struct Box[T] { low, high: space.Three[T] }
+
+struct Flood {
+	surface: long // of the water of the map that the flood fills from
+	grid: water_world.Flood
+	links: [liquid_world.Trade]
+}
+
+struct Ground[T] {
+	size: [int]
+	at: [T] // corner and size of a cell, metres
+	values: [T]
+}
+
+struct Plan[T] {
+	id: str
+	s: liquid.Setup[T]
+	presets: [int] // of each material
+	substeps: int
+	fills: [Fill[T]]
+	nozzles: [liquid_world.Nozzle[T]]
+	drains: [Box[T]]
+	flip, twisted: bool // on a grid; with APIC
+	nereid: bool // hands over to the waters of NEREID
+	flood: Flood?
+	terrain: bool // the land of the map is its ground
+	ground: Ground[T]
+	radius: f64 // of a particle as it is drawn, metres; 0: from the spacing
+	resolution: int
+	mesh, walls: bool
+	limited: bool // it has a limit of its own
+	zone: liquid_world.Zone[T]?
+	by_camera: bool // only for who looks: the match does not have it
+}
+
+// The row of a volume, read one by one. What was left out keeps its value.
+struct _In[T] { r: rows.Row, zero: T }
+
+fn _next[T: real.Real](n: _In[T]) -> long = rows.taken(n.r)
+fn _on[T: real.Real](n: _In[T]) -> bool = rows.taken(n.r)!=0
+
+fn _whole[T: real.Real](n: _In[T], other: long) -> long {
+	let x = rows.taken(n.r)
+	return x==rows.ABSENT ? other : x
+}
+
+fn _real[T: real.Real](n: _In[T], other: T) -> T {
+	let x = rows.taken(n.r)
+	if x==rows.ABSENT { return other }
+	return real.held(n.zero, !n.r.exact&&x==9221120237041090561 ? rows.ABSENT : x)
+}
+
+fn _three[T: real.Real](n: _In[T], other: space.Three[T]) -> space.Three[T] {
+	let x = _real(n, other.x)
+	let y = _real(n, other.y)
+	return space.Three { x, y, z: _real(n, other.z) }
+}
+
+fn _flood_of[T: real.Real](n: _In[T]) -> Flood! {
+	let surface = _next(n)
+	let f = water_world.new_flood()
+	f.side = int(_next(n))
+	f.x = _next(n)
+	f.z = _next(n)
+	for _ in 0..int(_next(n)) {
+		let x = _next(n)
+		let z = _next(n)
+		for v in [x, z, _next(n), 0, -1, 0, 0, 0, 0] { push(f.cells, int(v)) }
+	}
+	let why = water_world.problem(f)
+	if why!="" { fail("flood: "+why) }
+	let links: [liquid_world.Trade] = []
+	for _ in 0..int(_next(n)) {
+		let t = liquid_world.new_trade()
+		t.x = int(_next(n))
+		t.z = int(_next(n))
+		t.release = _on(n)
+		let most = _next(n)
+		if t.release { t.jet = int(_whole(n, t.jet)) } else {
+			t.lip = _whole(n, t.lip)
+			t.intake = _whole(n, t.intake)
+		}
+		push(links, t)
+		for v in [t.x, t.z, t.release ? 1 : 0, int(most), -1, 0, 0] { push(f.ports, v) }
+	}
+	return Flood { surface, grid: f, links }
+}
+
+// One volume of the section.
+fn volume[T: real.Real](d: doc.Doc, at: doc.At, zero: T) -> Plan[T]! {
+	let exact = _is_exact(zero)
+	let sheet = rows.sheet(d, exact)
+	liquid_file.read(sheet, at)
+	let n = _In { r: rows.Row { row: rows.done(sheet)?, at: 0, exact }, zero }
+	let id = rows.taken_text(n.r)
+	let kind = _next(n)
+	let s = liquid_world.usual_setup(zero)
+	s.low = _three(n, s.low)
+	s.high = _three(n, s.high)
+	s.h = _real(n, s.h)
+	s.spacing = _real(n, s.spacing)
+	if _on(n) { s.gravity = _three(n, s.gravity) }
+	s.iterations = int(min(max(_next(n), 0), 17)) // more or fewer than it may have
+	s.ambient = _real(n, s.ambient)
+	s.density = _real(n, s.density)
+	let substeps = int(_next(n))
+	let presets: [int] = []
+	for i in 0..int(_next(n)) {
+		let preset = int(_next(n))
+		push(presets, preset)
+		let usual = liquid_hold.preset(zero, preset)
+		for k in 0..liquid.KINDS { s.materials[liquid.KINDS*i+k] = _real(n, usual[k]) }
+		s.solidifies[i] = _whole(n, zero<usual[9] ? 1 : 0)!=0 ? 1 : 0
+	}
+	if len(presets)==0 { push(presets, liquid_hold.WATER) }
+	let open = _on(n)
+	if !liquid.possible(s) { fail("parameters out of range (box, h, spacing, iterations, materials)") }
+	s.open = open
+	let o = space.Three { x: zero, y: zero, z: zero }
+	let fills: [Fill[T]] = []
+	for _ in 0..int(_next(n)) {
+		let low = _three(n, o)
+		let high = _three(n, o)
+		let material = int(_whole(n, 0))
+		push(fills, Fill { low, high, material, heat: _real(n, s.ambient) })
+	}
+	let nozzles: [liquid_world.Nozzle[T]] = []
+	for _ in 0..int(_next(n)) {
+		let e = liquid_world._nozzle(zero)
+		e.at = _three(n, o)
+		e.speed = _three(n, o)
+		e.radius = _real(n, e.radius)
+		e.material = int(_whole(n, 0))
+		e.heat = _real(n, s.ambient)
+		e.enabled = _whole(n, 1)!=0
+		push(nozzles, e)
+	}
+	let drains: [Box[T]] = []
+	for _ in 0..int(_next(n)) {
+		let low = _three(n, o)
+		push(drains, Box { low, high: _three(n, o) })
+	}
+	let nereid = _on(n)
+	let terrain = _on(n)
+	let radius = encoding.f64_from_bits(u64(_next(n)))
+	let resolution = int(_next(n))
+	let walls = _on(n)
+	let mesh = _on(n)
+	let limited = _on(n)
+	if limited {
+		s.limit_low = _three(n, s.limit_low)
+		s.limit_high = _three(n, s.limit_high)
+	}
+	var zone: liquid_world.Zone[T]? = none
+	var by_camera = false
+	if _on(n) {
+		let z = liquid_world.new_zone(zero)
+		z.radius = _real(n, z.radius)
+		z.depth = _real(n, z.depth)
+		z.margin = _real(n, z.margin)
+		let mid = space.scaled(space.plus(s.low, s.high), real.ratio(zero, 1, 2))
+		z.center = space.Three { x: mid.x, y: zero, z: mid.z }
+		if _on(n) {
+			let x = _real(n, mid.x)
+			z.center = space.Three { x, y: zero, z: _real(n, mid.z) }
+		}
+		z.has_level = _on(n)
+		if z.has_level { z.level = _real(n, zero) }
+		by_camera = _on(n)
+		zone = z
+	}
+	var own: Flood? = none
+	if _on(n) { own = _flood_of(n)? }
+	let p = Plan {
+		id, s, presets, substeps, fills, nozzles, drains, flip: kind!=0, twisted: kind==2, nereid, flood: own, terrain, ground: Ground { size: [0, 0, 0], at: [zero, zero, zero, zero], values: [] }
+		radius, resolution, mesh, walls, limited, zone, by_camera
+	}
+	if p.flip&&(terrain||open||!_is_water(p)||!_fits(p)) { fail("solver: flip/apic needs one water material and a closed bounded box aligned to h") }
+	return p
+}
+
+fn _is_water[T: real.Real](p: Plan[T]) -> bool = len(p.presets)==1&&p.presets[0]==liquid_hold.WATER&&liquid_flip.is_water(p.s, 0)
+
+// Whether the empty box runs on a grid.
+fn _fits[T: real.Real](p: Plan[T]) -> bool {
+	let v = liquid_world.solver(p.s)
+	return liquid_world.begin(v)&&len(liquid_world.grid_of(v))>0
+}
+
+// All volumes of the section; `at` may be nothing.
+fn section[T: real.Real](d: doc.Doc, at: doc.At, zero: T) -> [Plan[T]]! {
+	let out: [Plan[T]] = []
+	if at.row<0||doc.kind_of(d, at)==data.NOTHING { return out }
+	if doc.kind_of(d, at)!=data.OBJECT { fail(_SHAPE) }
+	let list = doc.value_of(d, at, "volumes")
+	let kind = list.row<0 ? data.NOTHING : doc.kind_of(d, list)
+	if kind==data.NOTHING { return out }
+	if kind!=data.LIST { fail(_SHAPE) }
+	let all = doc.list_of(d, list)
+	if len(all)>MOST_VOLUMES { fail("liqua.volumes: at most 32") }
+	for i in 0..len(all) {
+		if let p = volume(d, all[i], zero) {
+			if any(out, x => x.id==p.id) { fail($"liqua.volumes[{i}]: duplicate id {p.id}") }
+			push(out, p)
+		} else why { fail($"liqua.volumes[{i}]: {why}") }
+	}
+	if len(filter(out, p => p.flood!=none))>1 { fail("flood: only one NEREID grid per world") }
+	if len(filter(out, p => p.mesh))>1 { fail("render.surface: select mesh on at most one tank per map") }
+	return out
+}
+
+const _SHAPE = "liqua: expected { \"volumes\": [...] }"
+
+// An open liquid without a limit of its own gets that of the map, so many metres wide and deep.
+fn limit[T: real.Real](p: Plan[T], wide, deep: T) {
+	if !p.s.open||p.limited { return }
+	let k = liquid_hold.limits(p.s, wide, deep)
+	p.s.limit_low = space.Three { x: k[0], y: k[1], z: k[2] }
+	p.s.limit_high = space.Three { x: k[3], y: k[4], z: k[5] }
+}
+
+// The land under it becomes its ground.
+fn lay_ground[T: real.Real](p: Plan[T], height: fn(T, T) -> T) { p.ground.values = liquid_hold.height_ground(p.s, height, p.ground.size, p.ground.at) }
+
+// The volume with its first particles; none: the solver refuses it.
+fn built[T: real.Real](p: Plan[T]) -> liquid_world.Volume[T]? {
+	let v = liquid_world.solver(p.s)
+	liquid_world.twist(v, p.twisted)
+	if !liquid_world.begin(v)||!liquid_world.set_ground(v, p.ground.size, p.ground.at, p.ground.values) { return none }
+	for f in p.fills { liquid_world.fill(v, f.low, f.high, f.material, f.heat) }
+	// nobody starts in the ground
+	if len(p.ground.values)>0 { liquid_world.remove(v, liquid_hold.Region[T] { kind: liquid_hold.BURIED, numbers: [], shapes: [] }) }
+	if p.flip&&(p.terrain||!_is_water(p)||len(liquid_world.grid_of(v))==0) { return none }
+	return liquid_world.Volume { v, substeps: p.substeps, enabled: true, flip: p.flip, blocked: false, steps: 0, lost: 0 }
+}
+
+// Puts the volume into the world with an entity for each of its nozzles, drains and links. `source`: the water that a flood is filled from. Nobody: the
+// solver refuses it, or its flood has no water or is not the only one.
+fn spawn_all[T: real.Real](h: liquid_world.Liquids[T], p: Plan[T], nereid: bool, source: ecs.Entity) -> ecs.Entity! {
+	let w = h.w.entities
+	if p.flood!=none&&(!water_world._lives(h.waters, source)||h.waters.flood!=none) { return ecs.nobody() }
+	if let u = built(p) {
+		let e = ecs_world.create(w)
+		ecs_world.put(h.volumes, e, u)
+		let look = liquid_world.new_look()
+		for i in 0..len(p.presets) { look.presets[i] = p.presets[i] }
+		look.radius = long(p.radius*1000.0+0.5)
+		look.resolution = p.resolution
+		look.mesh = p.mesh
+		look.walls = p.walls ? 1 : 0
+		ecs_world.put(h.looks, e, look)
+		if let z = p.zone {
+			z.volume = e
+			ecs_world.put(h.zones, e, z)
+		}
+		for n in p.nozzles { ecs_world.put(h.emitters, ecs_world.create(w), liquid_world.Emitter { volume: e, n: liquid_world._copy(n), emitted: 0 }) }
+		for d in p.drains { ecs_world.put(h.drains, ecs_world.create(w), liquid_world.Drain { volume: e, low: d.low, high: d.high, enabled: true, removed: 0 }) }
+		if let f = p.flood {
+			for i in 0..len(f.grid.ports)/flood.PORT {
+				let port = flood.PORT*i
+				if f.grid.ports[port+2]!=0 { continue }
+				f.grid.ports[port+4] = source.index
+				f.grid.ports[port+5] = source.gen
+			}
+			let why = water_world.problem(f.grid)
+			if why!="" { fail(why) }
+			h.waters.flood = f.grid
+			for t in f.links {
+				t.volume = e
+				ecs_world.put(h.trades, ecs_world.create(w), t)
+			}
+		}
+		if p.nereid&&nereid {
+			ecs_world.put(h.handovers, ecs_world.create(w), liquid_world.Handover { volume: e, water: ecs.nobody(), enabled: true, handed: 0, cubic: h.zero })
+		}
+		return e
+	}
+	return ecs.nobody()
+}
+
+// ---- the way back to a file
+
+fn _put[T: real.Real](to: [long], xs: [T]) { for x in xs { push(to, real.bits(x)) } }
+fn _put_box[T: real.Real](to: [long], low, high: space.Three[T]) { _put(to, [low.x, low.y, low.z, high.x, high.y, high.z]) }
+fn _put_flag(to: [long], on: bool) { push(to, on ? 1 : 0) }
+
+// The volume as the text of a file, in the order of liquid_file.write.
+fn written[T: real.Real](p: Plan[T]) -> str {
+	let s = p.s
+	let zero = real.whole(s.h, 0)
+	let to: [long] = [len(p.id)]
+	for i in 0..(len(p.id)+7)/8 {
+		var part: long = 0
+		for k in 8*i..min(8*i+8, len(p.id)) { part = part|long(p.id[k])<<(8*(k%8)) }
+		push(to, part)
+	}
+	push(to, p.twisted ? 2 : p.flip ? 1 : 0)
+	_put_box(to, s.low, s.high)
+	_put(to, [s.h, s.spacing])
+	push(to, p.substeps)
+	push(to, s.iterations)
+	_put(to, [s.gravity.x, s.gravity.y, s.gravity.z, s.ambient, s.density])
+	push(to, len(p.presets))
+	for i in 0..len(p.presets) {
+		push(to, p.presets[i])
+		let usual = liquid_hold.preset(zero, p.presets[i])
+		for k in 0..liquid.KINDS { _put(to, [s.materials[liquid.KINDS*i+k], usual[k]]) }
+		push(to, s.solidifies[i])
+		_put_flag(to, zero<usual[9])
+	}
+	push(to, len(p.fills))
+	for f in p.fills {
+		_put_box(to, f.low, f.high)
+		push(to, f.material)
+		_put(to, [f.heat])
+	}
+	push(to, len(p.nozzles))
+	for n in p.nozzles {
+		_put_box(to, n.at, n.speed)
+		_put(to, [n.radius])
+		push(to, n.material)
+		_put(to, [n.heat])
+		_put_flag(to, n.enabled)
+	}
+	push(to, len(p.drains))
+	for d in p.drains { _put_box(to, d.low, d.high) }
+	let limited = s.open&&p.limited
+	for on in [p.nereid, p.terrain, s.open, limited] { _put_flag(to, on) }
+	if limited { _put_box(to, s.limit_low, s.limit_high) }
+	_put_flag(to, p.zone!=none)
+	if let z = p.zone {
+		_put(to, [z.radius, z.depth, z.margin, z.center.x, z.center.z])
+		_put_flag(to, z.has_level)
+		if z.has_level { _put(to, [z.level]) }
+		_put_flag(to, p.by_camera)
+	}
+	_put_flag(to, p.flood!=none)
+	if let f = p.flood { _put_flood(to, f) }
+	push(to, unchecked(long(encoding.f64_bits(p.radius))))
+	push(to, p.resolution)
+	_put_flag(to, p.mesh)
+	_put_flag(to, p.walls)
+	return liquid_file.write(rows.Row { row: to, at: 0, exact: _is_exact(zero) })
+}
+
+fn _put_flood(to: [long], f: Flood) {
+	let g = f.grid
+	for x in [f.surface, g.side, g.x, g.z, len(g.cells)/flood.CELL] { push(to, x) }
+	for i in 0..len(g.cells)/flood.CELL { for k in 0..3 { push(to, g.cells[flood.CELL*i+k]) } }
+	push(to, len(f.links))
+	for i in 0..len(f.links) {
+		let t = f.links[i]
+		_put_flag(to, t.release)
+		for x in [long(t.x), t.z, g.ports[flood.PORT*i+3]] { push(to, x) }
+		if t.release { push(to, t.jet) } else {
+			push(to, t.lip)
+			push(to, t.intake)
+		}
+	}
+}
+
+// ---- a volume alone, for the preview of an editor
+
+struct Preview {
+	particles, emitted, drained, lost: long // `lost` left the limit of an open volume
+	spawned, returned: long // by its zone
+	numbers: [f64] // liquid_hold.report
+	steps: long
+	digest: u64
+}
+
+// `after` runs after each tick; a volume with a flood has to be bound to one there.
+fn preview[T: real.Real](p: Plan[T], ticks: int, after: (fn(liquid_world.Solver[T], int))?) -> Preview! {
+	if p.flood!=none&&after==none { fail("flood: preview requires a bound NEREID grid") }
+	let zero = real.whole(p.s.h, 0)
+	let out = Preview { particles: 0, emitted: 0, drained: 0, lost: 0, spawned: 0, returned: 0, numbers: array(9, 0.0), steps: 0, digest: 0 }
+	if let u = built(p) {
+		let w = ecs_world.world()
+		let waters = water_world.waters_on(w, zero)
+		let h = liquid_world.liquids_on(w, waters, zero)
+		let e = ecs_world.create(w.entities)
+		ecs_world.put(h.volumes, e, u)
+		for n in p.nozzles { ecs_world.put(h.emitters, ecs_world.create(w.entities), liquid_world.Emitter { volume: e, n: liquid_world._copy(n), emitted: 0 }) }
+		for d in p.drains { ecs_world.put(h.drains, ecs_world.create(w.entities), liquid_world.Drain { volume: e, low: d.low, high: d.high, enabled: true, removed: 0 }) }
+		if let z = p.zone {
+			z.volume = e
+			ecs_world.put(h.zones, e, z)
+		}
+		liquid_world.tick_zones(h, e => none)
+		for t in 0..ticks {
+			liquid_world.tick(h, e => none, none)
+			if u.blocked { fail("FLIP refused the preview batch") }
+			liquid_world.tick_zones(h, e => none)
+			if let go = after { go(u.v, t) }
+		}
+		out.particles = liquid_world.count(u.v)
+		for x in h.emitters.data { out.emitted += x.emitted }
+		for x in h.drains.data { out.drained += x.removed }
+		for z in h.zones.data {
+			out.spawned += z.spawned
+			out.returned += z.returned
+		}
+		out.lost = u.lost
+		out.steps = u.steps
+		out.numbers = liquid_hold.report(u.v.s, u.v.o)
+		out.digest = liquid_hold.digest(u.v.o)
+	}
+	return out
+}
+
+fn _is_exact[T: real.Real](zero: T) -> bool = real.bits(real.whole(zero, 1))==65536
+
+fn _of_text(text: str) -> [Plan[real.Fix]]! {
+	let b = rules_doc._book(text, [])
+	return section(b.doc, doc.At { row: 0 }, real.Fix { raw: 0 })
+}
+
+fn _saved(h: liquid_world.Liquids[real.Fix]) -> [u8] {
+	let w = archive.writer()
+	for p in liquid_world.parts(h) {
+		let go = p.go
+		go(w)
+	}
+	for p in [liquid_world.zone_part(h), liquid_world.handover_part(h), liquid_world.trade_part(h)] {
+		let go = p.go
+		go(w)
+	}
+	assert w.ok
+	return w.data
+}
+
+fn _loaded(bytes: [u8], entities: int) -> liquid_world.Liquids[real.Fix] {
+	let zero = real.Fix { raw: 0 }
+	let w = ecs_world.world()
+	for _ in 0..entities { ecs_world.create(w.entities) }
+	let h = liquid_world.liquids_on(w, water_world.waters_on(w, zero), zero)
+	let r = archive.reader(bytes)
+	for p in liquid_world.parts(h) {
+		let go = p.go
+		go(r)
+	}
+	for p in [liquid_world.zone_part(h), liquid_world.handover_part(h), liquid_world.trade_part(h)] {
+		let go = p.go
+		go(r)
+	}
+	assert r.ok&&archive.left(r)==0
+	return h
+}
+
+fn _worlds(plans: [Plan[real.Fix]]) -> liquid_world.Liquids[real.Fix]! {
+	let zero = real.Fix { raw: 0 }
+	let w = ecs_world.world()
+	let h = liquid_world.liquids_on(w, water_world.waters_on(w, zero), zero)
+	for p in plans { assert (spawn_all(h, p, true, ecs.nobody())?).index>=0 }
+	return h
+}
+
+test "a pool with a nozzle, a drain and a ball: a save goes on alike" {
+	let zero = real.Fix { raw: 0 }
+	let plans = _of_text("{\"volumes\":[{\"id\":\"a\",\"box\":{\"lo\":[0,0,0],\"hi\":[0.8,1,0.8]},\"h\":0.2,\"materials\":[{\"preset\":\"lava\"},{\"preset\":\"water\"}],\"fills\":[{\"lo\":[0,0,0],\"hi\":[0.8,0.4,0.8],\"temperature\":1000}],\"emitters\":[{\"position\":[0.4,0.8,0.4],\"velocity\":[0,-2,0],\"radius\":0.12,\"material\":1}],\"drains\":[{\"lo\":[0,0,0],\"hi\":[0.2,0.2,0.2]}],\"nereid\":true}]}")?
+	assert len(plans)==1&&len(plans[0].presets)==2&&plans[0].nereid&&plans[0].substeps==2
+	let h = _worlds(plans)?
+	let ball = ecs_world.create(h.w.entities)
+	let side = real.ratio(zero, 1, 10)
+	let still = space.Three { x: zero, y: zero, z: zero }
+	ecs_world.put(h.floaters, ball, liquid_world.Floater { volume: h.volumes.owner[0], shape: 0, halves: space.Three { x: side, y: side, z: side }, push: still, turn: still })
+	let at = space.Three { x: real.ratio(zero, 2, 5), y: real.ratio(zero, 1, 5), z: real.ratio(zero, 2, 5) }
+	let pose: fn(ecs.Entity) -> liquid_world.Pose[real.Fix]? = e => liquid_world.Pose { at, x: zero, y: zero, z: zero, w: real.whole(zero, 1) }
+	for _ in 0..12 { liquid_world.tick(h, pose, none) }
+	assert h.volumes.data[0].steps==24&&h.emitters.data[0].emitted>0&&h.drains.data[0].removed>0&&h.floaters.data[0].push.y!=zero
+	let bytes = _saved(h)
+	let other = _loaded(bytes, len(h.w.entities.gens))
+	assert str(_saved(other))==str(bytes)
+	for _ in 0..4 {
+		liquid_world.tick(h, pose, none)
+		liquid_world.tick(other, pose, none)
+	}
+	assert str(_saved(other))==str(_saved(h))
+}
+
+test "a grid that refuses says so, an open liquid follows its zone and falls off the map" {
+	let zero = real.Fix { raw: 0 }
+	let plans = _of_text("{\"volumes\":[{\"id\":\"f\",\"box\":{\"lo\":[0,0,0],\"hi\":[0.8,0.8,0.8]},\"h\":0.2,\"solver\":\"apic\",\"fills\":[{\"lo\":[0,0,0],\"hi\":[0.4,0.8,0.8]}]},{\"id\":\"z\",\"bounds\":\"open\",\"box\":{\"lo\":[2,0,2],\"hi\":[4,2,4]},\"h\":0.2,\"zone\":{\"radius\":0.7,\"depth\":0.4,\"level\":1}},{\"id\":\"o\",\"bounds\":\"open\",\"box\":{\"lo\":[0,0,0],\"hi\":[1,1,1]},\"h\":0.2,\"fills\":[{\"lo\":[0,0,0],\"hi\":[0.4,0.4,0.4]}],\"limit\":{\"lo\":[-1,-0.2,-1],\"hi\":[2,2,2]}}]}")?
+	for p in plans { limit(p, real.whole(zero, 8), real.whole(zero, 8)) }
+	assert plans[1].s.limit_high.x==real.whole(zero, 8)&&plans[2].s.limit_high.x==real.whole(zero, 2)
+	let h = _worlds(plans)?
+	for _ in 0..20 {
+		liquid_world.tick(h, e => none, none)
+		liquid_world.tick_zones(h, e => none)
+	}
+	let f = h.volumes.data[0]
+	assert f.flip&&f.steps==40&&!f.blocked&&len(f.v.o.twist)==9*liquid_world.count(f.v)
+	assert h.zones.data[0].spawned>20&&h.zones.data[0].filled&&liquid_world.count(h.volumes.data[1].v)>0
+	assert h.volumes.data[2].lost>0
+	let bytes = _saved(h)
+	assert str(_saved(_loaded(bytes, len(h.w.entities.gens))))==str(bytes)
+	// a body in it: a grid cannot do that
+	let side = real.ratio(zero, 1, 10)
+	let still = space.Three { x: zero, y: zero, z: zero }
+	ecs_world.put(h.floaters, ecs_world.create(h.w.entities), liquid_world.Floater { volume: h.volumes.owner[0], shape: 1, halves: space.Three { x: side, y: side, z: side }, push: still, turn: still })
+	liquid_world.tick(h, e => liquid_world.Pose { at: still, x: zero, y: zero, z: zero, w: real.whole(zero, 1) }, none)
+	assert f.blocked&&f.steps==40
+}
+
+test "what is wrong with a section" {
+	let box = "\"box\":{\"lo\":[0,0,0],\"hi\":[1,1,1]}"
+	for x in [
+		["[]", "liqua: expected { \"volumes\": [...] }"], ["{\"volumes\":[{}]}", "liqua.volumes[0]: id: 1-48 characters of A-Z a-z 0-9 _ -"],
+		["{\"volumes\":[{\"id\":\"a\","+box+"},{\"id\":\"a\","+box+"}]}", "liqua.volumes[1]: duplicate id a"],
+		["{\"volumes\":[{\"id\":\"a\","+box+",\"h\":-1}]}", "liqua.volumes[0]: parameters out of range (box, h, spacing, iterations, materials)"],
+		["{\"volumes\":[{\"id\":\"a\","+box+",\"solver\":\"flip\",\"h\":0.3}]}", "liqua.volumes[0]: solver: flip/apic needs one water material and a closed bounded box aligned to h"]
+	] {
+		if let _ = _of_text(x[0]) { assert false } else why { assert why==x[1] }
+	}
+	assert len(_of_text("null")?)==0&&len(_of_text("{}")?)==0
+}
+
+test "a volume goes to a file and back, and a preview says what a run did" {
+	let text = "{\"id\":\"tank-07_x\",\"solver\":\"flip\",\"box\":{\"lo\":[0,0,0],\"hi\":[0.8,0.8,0.8]},\"h\":0.2,\"spacing\":0.5,\"substeps\":2,\"iterations\":3,\"gravity\":[0,-9.81,0],\"ambient\":20,\"density\":1000,\"materials\":[{\"preset\":\"water\"}],\"fills\":[{\"lo\":[0,0,0],\"hi\":[0.4,0.4,0.8],\"material\":0,\"temperature\":20}],\"emitters\":[],\"drains\":[]"
+	let grid = ",\"flood\":{\"surfaceId\":4,\"gridCm\":40,\"cells\":[[0,0,0],[1,0,5]],\"ports\":[{\"kind\":\"inflow\",\"x\":0,\"z\":0,\"maxCmPerTick\":9,\"lipCm\":10,\"maxIntake\":256}]}"
+	for more in ["}", grid+"}"] {
+		let once = written(_of_text("{\"volumes\":["+text+more+"]}")?[0])
+		let again = written(_of_text("{\"volumes\":["+once+"]}")?[0])
+		assert once==again&&starts_with(once, "{\"id\":\"tank-07_x\",\"solver\":\"flip\"")&&contains(once, "ports")==(more!="}")
+	}
+	let p = _of_text("{\"volumes\":["+text+"}]}")?[0]
+	let r = preview(p, 5, none)?
+	assert r.particles==128&&r.steps==10&&r.numbers[3]>0.0&&r.digest==(preview(p, 5, none)?).digest
+}

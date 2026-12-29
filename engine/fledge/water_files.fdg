@@ -471,6 +471,19 @@ fn waters[T: real.Real](r: Reader[T], roots: [int], shown: bool) -> bool! {
 	return true
 }
 
+// The surfaces of a "nereidWater" that all are sound, as whoever steps the water needs them: of each the sixteen numbers with which `_contact` begins (id,
+// kind, form, enabled, surface, bottom, centre, flow, priority, halves, radius); one that is none keeps its usual value.
+fn stands[T: real.Real](d: doc.Doc, some: T, at: doc.At) -> [[f64]]! {
+	waters(reader(d, some), [at.row], true)?
+	let out: [[f64]] = []
+	for one in doc.list_of(d, doc.get(doc.object_of(d, at), "surfaces")) {
+		let r = reader(d, some)
+		_contact(r, one)?
+		push(out, r.out[0..16])
+	}
+	return out
+}
+
 // Waterfalls: how many uploads a frame, how many falls, and for each its ids, how it joins the waters, its flow, form, mesh and colours.
 fn falls[T: real.Real](r: Reader[T], at: doc.At) -> bool! {
 	let d = r.d

@@ -1,0 +1,186 @@
+// Boxes of flowing air or water on a lattice as components of entities (engine/fluid/LiquaLattice.h, LiquaLatticeEcs.h); each goes on by a step of
+// liquid_lattice.fdg in a tick.
+use archive
+use ecs
+use ecs_world
+use liquid_lattice as lattice
+use real
+use space
+use world_saves
+
+const MOST_CELLS = 131072
+
+struct Box[T] {
+	g: lattice.Grid[T]
+	next, smoke: [T] // room for the work of a step
+}
+
+struct Boxes[T] {
+	w: ecs_world.World
+	all: ecs_world.Pool[Box[T]]
+	zero: T
+}
+
+fn boxes_on[T: real.Real](w: ecs_world.World, zero: T) -> Boxes[T] = Boxes { w, all: ecs_world.member(w), zero }
+
+// How many cells a box of this size has; 0: too many or none.
+fn cells(nx, ny, nz: long) -> int {
+	if nx<1||ny<1||nz<1||nx>MOST_CELLS||ny>MOST_CELLS||nz>MOST_CELLS||nx*ny>MOST_CELLS||nx*ny*nz>MOST_CELLS { return 0 }
+	return int(nx*ny*nz)
+}
+
+fn _is_rate[T: real.Real](x: T) -> bool = real.whole(x, 0)<x&&real.at_most(x, real.whole(x, 1))
+
+fn sound[T: real.Real](g: lattice.Grid[T]) -> bool {
+	let n = cells(g.nx, g.ny, g.nz)
+	return n>0&&_is_rate(g.omega)&&len(g.cells)==lattice.MANY*n&&len(g.solid)==n&&(len(g.smoke)==0||len(g.smoke)==n)
+}
+
+fn _none[T: real.Real](zero: T) -> space.Three[T] = space.Three { x: zero, y: zero, z: zero }
+
+fn _box[T: real.Real](g: lattice.Grid[T]) -> Box[T] = Box { g, next: [], smoke: [] }
+
+// A box at rest; none: it cannot be.
+fn box[T: real.Real](nx, ny, nz: int, omega: T) -> Box[T]? {
+	let n = cells(nx, ny, nz)
+	if n==0||!_is_rate(omega) { return none }
+	let one = array(lattice.MANY, omega)
+	lattice.rest(real.whole(omega, 1), _none(real.whole(omega, 0)), one)
+	let all = array(lattice.MANY*n, omega)
+	for i in 0..len(all) { all[i] = one[i%lattice.MANY] }
+	let solid: [u32] = array(n, 0)
+	return _box(lattice.Grid { nx, ny, nz, omega, solid, cells: all, smoke: [] })
+}
+
+// Sets the matter of a cell; false: too thin, too dense, too fast, or the cell is solid.
+fn seed[T: real.Real](g: lattice.Grid[T], i: int, density: T, speed: space.Three[T]) -> bool {
+	let most = real.ratio(density, 1, 10)
+	let least = real.minus(most)
+	if !sound(g)||i<0||i>=len(g.solid)||g.solid[i]!=0||!real.in_range(density, real.ratio(density, 1, 2), real.ratio(density, 3, 2)) { return false }
+	if !real.in_range(speed.x, least, most)||!real.in_range(speed.y, least, most)||!real.in_range(speed.z, least, most)||most*most<space.dot(speed, speed) { return false }
+	let one = array(lattice.MANY, density)
+	lattice.rest(density, speed, one)
+	for q in 0..lattice.MANY { g.cells[lattice.MANY*i+q] = one[q] }
+	return true
+}
+
+fn seed_smoke[T: real.Real](g: lattice.Grid[T], i: int, mass: T) -> bool {
+	let zero = real.whole(mass, 0)
+	if !sound(g)||i<0||i>=len(g.solid)||g.solid[i]!=0||!real.in_range(mass, zero, real.whole(mass, 1)) { return false }
+	if len(g.smoke)==0 { g.smoke = array(len(g.solid), zero) }
+	g.smoke[i] = mass
+	return true
+}
+
+fn step_box[T: real.Real](b: Box[T]) -> bool {
+	let g = b.g
+	if !sound(g) { return false }
+	if len(g.smoke)>0 {
+		if len(b.smoke)!=len(g.smoke) { b.smoke = array(len(g.smoke), g.omega) }
+		lattice.blow(g, b.smoke)
+		let was = g.smoke
+		g.smoke = b.smoke
+		b.smoke = was
+	}
+	if len(b.next)!=len(g.cells) { b.next = array(len(g.cells), g.omega) }
+	lattice.step(g, b.next)
+	let was = g.cells
+	g.cells = b.next
+	b.next = was
+	return true
+}
+
+fn tick[T: real.Real](h: Boxes[T]) { for b in h.all.data { step_box(b) } }
+
+// ---- saves
+
+// `smoky`: with smoke, since version 2. The size is known to be sound before any room is made.
+fn _io[T: real.Real](a: archive.Archive, old: Box[T], smoky: bool, zero: T) -> Box[T] {
+	let g = old.g
+	let nx = archive.wide(a, g.nx, 4)
+	let ny = archive.wide(a, g.ny, 4)
+	let nz = archive.wide(a, g.nz, 4)
+	let omega = archive.number(a, g.omega)
+	let n = cells(nx, ny, nz)
+	if !a.ok||n==0||!_is_rate(omega)||(a.writing ? !sound(g) : archive.left(a)<n*(4+lattice.MANY*8)) {
+		a.ok = false
+		return old
+	}
+	let out = a.writing ? g : lattice.Grid { nx: int(nx), ny: int(ny), nz: int(nz), omega, solid: array(n, 0), cells: array(lattice.MANY*n, zero), smoke: [] }
+	let most = real.whole(zero, 2*MOST_CELLS)
+	for i in 0..n {
+		let solid = archive.wide(a, out.solid[i], 4)
+		if solid>1 {
+			a.ok = false
+			return old
+		}
+		out.solid[i] = solid
+		for q in lattice.MANY*i..lattice.MANY*(i+1) {
+			let f = archive.number(a, out.cells[q])
+			out.cells[q] = f
+			if !real.in_range(f, zero, most) {
+				a.ok = false
+				return old
+			}
+		}
+	}
+	if !smoky||!a.ok||!archive.flag(a, len(out.smoke)>0) { return _box(out) }
+	if !a.ok||!a.writing&&archive.left(a)<n*8 {
+		a.ok = false
+		return old
+	}
+	if !a.writing { out.smoke = array(n, zero) }
+	for i in 0..n {
+		let m = archive.number(a, out.smoke[i])
+		out.smoke[i] = m
+		if !real.in_range(m, zero, real.whole(zero, MOST_CELLS)) {
+			a.ok = false
+			return old
+		}
+	}
+	return _box(out)
+}
+
+fn _part[T: real.Real](h: Boxes[T], version: int) -> world_saves.Part {
+	let one = real.whole(h.zero, 1)
+	let blank = _box(lattice.Grid { nx: 0, ny: 0, nz: 0, omega: one, solid: [], cells: [], smoke: [] })
+	return world_saves.Part { name: "liqua.lattice", version, go: a => world_saves.pool(a, h.w, h.all, blank, (e, b) => _io(a, b, version>1, h.zero)) }
+}
+
+fn part[T: real.Real](h: Boxes[T]) -> world_saves.Part = _part(h, 2)
+fn before[T: real.Real](h: Boxes[T]) -> world_saves.Part = _part(h, 1)
+
+test "smoke moves with the flow, nothing is lost, and a save goes on alike" {
+	let zero = real.Fix { raw: 0 }
+	let h = boxes_on(ecs_world.world(), zero)
+	if let b = box(6, 5, 4, real.Fix { raw: 60000 }) {
+		b.g.solid[3] = 1
+		assert seed(b.g, 40, real.Fix { raw: 80000 }, space.Three { x: real.Fix { raw: 6000 }, y: zero, z: zero })
+		assert !seed(b.g, 3, real.Fix { raw: 80000 }, _none(zero))&&!seed(b.g, 4, real.Fix { raw: 200000 }, _none(zero))
+		assert seed_smoke(b.g, 41, real.Fix { raw: 65536 })
+		ecs_world.put(h.all, ecs_world.create(h.w.entities), b)
+	} else { assert false }
+	assert box(1000, 1000, 1000, real.Fix { raw: 1 })==none&&box(1, 1, 1, zero)==none
+	for _ in 0..20 { tick(h) }
+	let g = h.all.data[0].g
+	assert g.smoke[41].raw<65536&&g.smoke[41].raw>0
+	let w = archive.writer()
+	let go = part(h).go
+	go(w)
+	assert w.ok
+	let other = boxes_on(ecs_world.world(), zero)
+	ecs_world.create(other.w.entities)
+	let back = part(other).go
+	let r = archive.reader(w.data)
+	back(r)
+	assert r.ok&&archive.left(r)==0
+	for _ in 0..5 {
+		tick(h)
+		tick(other)
+	}
+	let a = archive.writer()
+	let b = archive.writer()
+	go(a)
+	back(b)
+	assert str(a.data)==str(b.data)&&str(a.data)!=str(w.data)
+}

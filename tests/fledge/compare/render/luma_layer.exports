@@ -1,0 +1,9 @@
+use x_layer_game
+use lamp_cells
+use lamp_choice
+use luma_lights
+use shadow_packet
+
+@export(nemi_fdg_layer_game) fn layer_game(vertex, fragment, metal: str, door: ptr, kernel: fn(int) -> int, room: fn(long, bool) -> bool, tick: fn(), say: fn(long), give: fn(long) -> bool, script: [long], lamps: [luma_lights.LumaRow], policies: [shadow_packet.ShadowPolicy], cells: [lamp_cells.LampCell], list, grid: [u32], raw_lamps, raw_cells, raw_list: [u8], at: [long], tris, nodes: [int], raw_tris, raw_nodes: [u8], tree_at: [long], inverse, view: [u32], eyes: [vec3], head: [ivec4], rows: [shadow_packet.ShadowRow], maps: [vec4], live: [lamp_choice.LampMap], raw_head, raw_rows, raw_maps: [u8], num: [long], layout: [vec4]) {
+	x_layer_game.play(vertex, fragment, metal, door, kernel, room, tick, say, give, script, x_layer_game.Things { lamps, policies, cells, list, grid, raw_lamps, raw_cells, raw_list, at, tris, nodes, raw_tris, raw_nodes, tree_at, inverse, view, eyes, head, rows, maps, live, raw_head, raw_rows, raw_maps, num, layout })
+}

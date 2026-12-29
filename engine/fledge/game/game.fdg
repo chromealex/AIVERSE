@@ -1,6 +1,7 @@
 use ecs_world
 use ground_world
 use heat_world
+use liquid_world
 use nature_parts
 use compute_choice
 use game/ability_data
@@ -283,6 +284,7 @@ struct Game {
 	world: ecs_world.World // also of the modules that keep their own components (nature_world.fdg, heat_world.fdg); `living` is its entities
 	living: ecs_world.Entities
 	heat: heat_world.Heat[num.Num]? // of a map with "heat"
+	liquids: liquid_world.Liquids[num.Num]? // of a map with "liqua"
 	nature: nature_parts.Nature[num.Num]? // of a map with "physis"
 	soft_ground: ground_world.Ground[num.Num]? // of a map with "ground"
 	// The casts of encounters have numbers of their own.
@@ -512,6 +514,7 @@ fn _empty(world: ecs_world.World) -> Game {
 		world: world,
 		living: world.entities,
 		heat: none,
+		liquids: none,
 		nature: none,
 		soft_ground: none,
 		casting: pools.new_living(),
