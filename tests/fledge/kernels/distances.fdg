@@ -115,7 +115,7 @@ fn _volume(name: str, s: _Shape, size, parts: int, turn: [f32]) {
 	record.numbers($"field{name}", _words(true_field.values))
 	record.buffer($"places{name}", map(places, q => record.bits(q)))
 	record.numbers($"found{name}", array(100, u32(0)))
-	record.run("mesh_distance sample_at", 100, [p.size, record.bits(p.origin), p.range], $"field{name} places{name} found{name}")
+	record.run("mesh_distance sampleAt", 100, [p.size, record.bits(p.origin), p.range], $"field{name} places{name} found{name}")
 	record.near($"found{name}", most, _words(found))
 }
 
