@@ -165,8 +165,9 @@ API unsigned char CFBooleanGetValue(const void* p) { return p == kCFBooleanTrue;
 // ---- CoreMedia
 API Time CMTimeMake(int64_t v, int32_t scale) { return {v, scale, 1, 0}; }
 API Time CMTimeConvertScale(Time t, int32_t scale, uint32_t) {
-    const __int128 up = __int128(t.value) * scale;
-    const __int128 half = t.scale / 2;
+    __extension__ using Wide = __int128;
+    const Wide up = Wide(t.value) * scale;
+    const Wide half = t.scale / 2;
     return {int64_t((up >= 0 ? up + half : up - half) / t.scale), scale, t.flags, 0};
 }
 static int32_t formatOf(size_t n, const uint8_t* const* p, const size_t* size, int prefix, const char* kind, Thing** out) {

@@ -335,7 +335,8 @@ static void times() {
     CameraRenderScheduler s;
     uint64_t frame = 1;
     timed("plan of 4 cameras", 20000, [&](int) {
-        const auto p = s.buildPlan(world, ++frame, double(frame));
+        ++frame;
+        const auto p = s.buildPlan(world, frame, double(frame));
         for (const auto& j : p.jobs) s.acknowledge(j.entity, j.output, frame, double(frame), true);
     });
     const Camera c = camera();
