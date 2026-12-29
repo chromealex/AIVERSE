@@ -42,3 +42,5 @@ foreach(test lightmap_uv model_bsp model_dae model_files model_games model_gltf 
 endforeach()
 nemi_fledge_test(clipmap)
 target_link_libraries(nemi_fledge_clipmap_tests PRIVATE nemi_engine)
+nemi_fledge_test(macro_rays)
+target_link_libraries(nemi_fledge_macro_rays_tests PRIVATE nemi_macro nemi_materials)

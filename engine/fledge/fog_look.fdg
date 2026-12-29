@@ -1,6 +1,7 @@
 // How the fog of war looks: engine/view/VisibilityField.h has the meaning of every field, in the same order; C++ reads a `FogLook` in place.
 // Numbers out of range are moved into it, and what has the wrong type counts as not said.
-use json_tree as jt
+use game_data as data
+use game_rows as doc
 
 value struct FogColour { r, g, b: f32 }
 
@@ -155,19 +156,35 @@ fn preset(to: [FogLook], name: str) -> bool {
 	return true
 }
 
-fn _size(t: jt.Tree) -> int = t.kind==jt.LIST||t.kind==jt.OBJECT ? len(t.items) : 0
+fn _kind(d: doc.Doc, v: doc.At) -> int = doc.kind_of(d, v)
 
-fn _part(x: jt.Tree) -> f32 {
-	let v = jt.number_of(x)
-	return f32(v>1.0 ? v/255.0 : v)
+fn _part(d: doc.Doc, v: doc.At, name: str) -> doc.At = doc.value_of(d, v, name)
+
+fn _has(d: doc.Doc, v: doc.At, name: str) -> bool = doc.value_of(d, v, name).row>=0
+
+fn _number_of(d: doc.Doc, v: doc.At) -> f64 = doc.number(d, v)
+
+fn _text(d: doc.Doc, v: doc.At, name, other: str) -> str {
+	let x = doc.value_of(d, v, name)
+	return doc.kind_of(d, x)==data.TEXT ? doc.text_of(d, x.row) : other
+}
+
+fn _is_true(d: doc.Doc, v: doc.At) -> bool = doc.kind_of(d, v)==data.TRUTH&&doc.says(d, v.row, "true")
+
+fn _size(d: doc.Doc, v: doc.At) -> int = _kind(d, v)==data.LIST||_kind(d, v)==data.OBJECT ? d.rows[v.row].count : 0
+
+fn _share(d: doc.Doc, at: doc.At) -> f32 {
+	let x = doc.number(d, at)
+	return f32(x>1.0 ? x/255.0 : x)
 }
 
 // [8, 10, 14] or [0.03, 0.04, 0.05].
-fn _colour(t: jt.Tree, name: str, now: FogColour) -> FogColour {
-	let c = jt.part(t, name)
-	if _size(c)<3 { return now }
-	if c.kind==jt.OBJECT { return _rgb(0.0, 0.0, 0.0) }
-	return _rgb(_part(c.items[0]), _part(c.items[1]), _part(c.items[2]))
+fn _colour(d: doc.Doc, t: doc.At, name: str, now: FogColour) -> FogColour {
+	let c = _part(d, t, name)
+	if _size(d, c)<3 { return now }
+	if _kind(d, c)==data.OBJECT { return _rgb(0.0, 0.0, 0.0) }
+	let items = doc.list_of(d, c)
+	return _rgb(_share(d, items[0]), _share(d, items[1]), _share(d, items[2]))
 }
 
 fn _within(x: f64, low, high: f32) -> f32 {
@@ -175,110 +192,116 @@ fn _within(x: f64, low, high: f32) -> f32 {
 	return v<low ? low : high<v ? high : v
 }
 
-fn _number(t: jt.Tree, name: str, now, low, high: f32) -> f32 = jt.has_name(t, name) ? _within(jt.number_of(jt.part(t, name)), low, high) : now
+fn _number(d: doc.Doc, t: doc.At, name: str, now, low, high: f32) -> f32 = _has(d, t, name) ? _within(_number_of(d, _part(d, t, name)), low, high) : now
 
 // The same, but what is no number changes nothing.
-fn _if_number(t: jt.Tree, name: str, now, low, high: f32) -> f32 = jt.part(t, name).kind==jt.NUMBER ? _number(t, name, now, low, high) : now
+fn _if_number(d: doc.Doc, t: doc.At, name: str, now, low, high: f32) -> f32 = _kind(d, _part(d, t, name))==data.NUMBER ? _number(d, t, name, now, low, high) : now
 
-fn _flag(t: jt.Tree, name: str, other: bool) -> bool {
-	let v = jt.part(t, name)
-	return v.kind==jt.FLAG ? v.text!="" : other
+fn _flag(d: doc.Doc, t: doc.At, name: str, other: bool) -> bool {
+	let v = _part(d, t, name)
+	return _kind(d, v)==data.TRUTH ? _is_true(d, v) : other
 }
 
 fn _choice(name: str, words: [str]) -> int = max(find(words, name), 0)
 
-fn _volume(t: jt.Tree, now: FogVolume) -> FogVolume {
+fn _volume(d: doc.Doc, t: doc.At, now: FogVolume) -> FogVolume {
 	var v = now
-	if t.kind==jt.FLAG { v.enabled = t.text!="" ? 1 : 0 }
-	if t.kind!=jt.OBJECT { return v }
-	v.enabled = _flag(t, "enabled", true) ? 1 : 0
-	if jt.has_name(t, "style") {
-		if jt.text_of(t, "style", "")=="shroud" { // its own usual values, which the names below may change
+	if _kind(d, t)==data.TRUTH { v.enabled = _is_true(d, t) ? 1 : 0 }
+	if _kind(d, t)!=data.OBJECT { return v }
+	v.enabled = _flag(d, t, "enabled", true) ? 1 : 0
+	if _has(d, t, "style") {
+		if _text(d, t, "style", "")=="shroud" { // its own usual values, which the names below may change
 			v = FogVolume {
 				enabled: v.enabled, style: SHROUD, edge: 0.5, height: 1.8, density: 2.6, explored: 0.45, colour: _rgb(0.02, 0.025, 0.045), scale: 2.5, coverage: 0.75,
 				softness: 0.4, wind_x: 0.25, wind_z: 0.1, self_shadow: 0.0, ambient: 0.1
 			}
 		} else { v.style = 0 }
 	}
-	v.edge = _if_number(t, "edge", v.edge, 0.0, 10.0)
-	v.height = _if_number(t, "height", v.height, 0.2, 1000.0)
-	v.density = _if_number(t, "density", v.density, 0.0, 100.0)
-	v.explored = _if_number(t, "explored", v.explored, 0.0, 1.0)
-	v.scale = _if_number(t, "scale", v.scale, 0.1, 1000.0)
-	v.coverage = _if_number(t, "coverage", v.coverage, 0.0, 1.0)
-	v.softness = _if_number(t, "softness", v.softness, 0.01, 1.0)
-	v.self_shadow = _if_number(t, "selfShadow", v.self_shadow, 0.0, 1.0)
-	v.ambient = _if_number(t, "ambient", v.ambient, 0.0, 10.0)
-	v.colour = _colour(t, "color", v.colour)
-	let wind = jt.part(t, "wind")
-	if wind.kind==jt.LIST&&len(wind.items)>=2 {
-		v.wind_x = _within(jt.number_of(wind.items[0]), -1000.0, 1000.0)
-		v.wind_z = _within(jt.number_of(wind.items[1]), -1000.0, 1000.0)
+	v.edge = _if_number(d, t, "edge", v.edge, 0.0, 10.0)
+	v.height = _if_number(d, t, "height", v.height, 0.2, 1000.0)
+	v.density = _if_number(d, t, "density", v.density, 0.0, 100.0)
+	v.explored = _if_number(d, t, "explored", v.explored, 0.0, 1.0)
+	v.scale = _if_number(d, t, "scale", v.scale, 0.1, 1000.0)
+	v.coverage = _if_number(d, t, "coverage", v.coverage, 0.0, 1.0)
+	v.softness = _if_number(d, t, "softness", v.softness, 0.01, 1.0)
+	v.self_shadow = _if_number(d, t, "selfShadow", v.self_shadow, 0.0, 1.0)
+	v.ambient = _if_number(d, t, "ambient", v.ambient, 0.0, 10.0)
+	v.colour = _colour(d, t, "color", v.colour)
+	let wind = _part(d, t, "wind")
+	if _kind(d, wind)==data.LIST&&_size(d, wind)>=2 {
+		v.wind_x = _within(doc.number(d, doc.list_of(d, wind)[0]), -1000.0, 1000.0)
+		v.wind_z = _within(doc.number(d, doc.list_of(d, wind)[1]), -1000.0, 1000.0)
 	}
 	return v
 }
 
 // What a block "fogOfWar" says changes `to[0]`.
-fn read(to: [FogLook], t: jt.Tree) {
-	if t.kind!=jt.OBJECT { return }
+fn read(to: [FogLook], d: doc.Doc, t: doc.At) {
+	if _kind(d, t)!=data.OBJECT { return }
 	var l = to[0]
-	if jt.has_name(t, "show") { l.show = _flag(t, "show", true) ? 1 : 0 }
-	let mode = jt.text_of(t, "mode", "")
+	if _has(d, t, "show") { l.show = _flag(d, t, "show", true) ? 1 : 0 }
+	let mode = _text(d, t, "mode", "")
 	if mode=="none"||mode=="off" { l.show = 0 }
-	l.colour = _colour(t, "color", l.colour)
-	l.unexplored = _number(t, "unexplored", l.unexplored, 0.0, 1.0)
-	l.explored = _number(t, "explored", l.explored, 0.0, 1.0)
-	if jt.has_name(t, "style") { l.style = _choice(jt.text_of(t, "style", ""), ["smooth", "cells", "grid", "pattern"]) }
-	if jt.has_name(t, "softness") { l.softness = int(max(min(jt.number_of(jt.part(t, "softness")), 6.0), 0.0)) }
-	l.fade = _number(t, "fade", l.fade, 0.0, 5.0)
-	l.noise = _number(t, "noise", l.noise, 0.0, 1.0)
-	if jt.has_name(t, "height") { l.height = f32(jt.number_of(jt.part(t, "height"))) }
-	if jt.has_name(t, "pattern") { l.pattern = _choice(jt.text_of(t, "pattern", ""), ["flat", "clouds", "paper", "tactical", "pixel"]) }
-	l.pattern_scale = _number(t, "patternScale", l.pattern_scale, 0.05, 64.0)
-	l.second = _colour(t, "color2", l.second)
-	l.contrast = _number(t, "patternContrast", l.contrast, 0.0, 1.0)
-	if _size(jt.part(t, "exploredColor"))>=3 {
-		l.explored_colour = _colour(t, "exploredColor", l.explored_colour)
+	l.colour = _colour(d, t, "color", l.colour)
+	l.unexplored = _number(d, t, "unexplored", l.unexplored, 0.0, 1.0)
+	l.explored = _number(d, t, "explored", l.explored, 0.0, 1.0)
+	if _has(d, t, "style") { l.style = _choice(_text(d, t, "style", ""), ["smooth", "cells", "grid", "pattern"]) }
+	if _has(d, t, "softness") { l.softness = int(max(min(_number_of(d, _part(d, t, "softness")), 6.0), 0.0)) }
+	l.fade = _number(d, t, "fade", l.fade, 0.0, 5.0)
+	l.noise = _number(d, t, "noise", l.noise, 0.0, 1.0)
+	if _has(d, t, "height") { l.height = f32(_number_of(d, _part(d, t, "height"))) }
+	if _has(d, t, "pattern") { l.pattern = _choice(_text(d, t, "pattern", ""), ["flat", "clouds", "paper", "tactical", "pixel"]) }
+	l.pattern_scale = _number(d, t, "patternScale", l.pattern_scale, 0.05, 64.0)
+	l.second = _colour(d, t, "color2", l.second)
+	l.contrast = _number(d, t, "patternContrast", l.contrast, 0.0, 1.0)
+	if _size(d, _part(d, t, "exploredColor"))>=3 {
+		l.explored_colour = _colour(d, t, "exploredColor", l.explored_colour)
 		l.explored_colour_set = 1
 	}
-	let edge = jt.part(t, "edge")
-	if edge.kind==jt.OBJECT {
-		l.edge_colour = _colour(edge, "color", l.edge_colour)
-		l.edge = _number(edge, "strength", l.edge, 0.0, 1.0)
-		l.edge_width = _number(edge, "width", l.edge_width, 0.01, 1.0)
-	} else { l.edge = _if_number(t, "edge", l.edge, 0.0, 1.0) }
-	let grade = jt.part(t, "memoryGrade") // of remembered ground
-	if grade.kind==jt.OBJECT {
-		l.desaturate = _number(grade, "desaturate", l.desaturate, 0.0, 1.0)
-		l.darken = _number(grade, "darken", l.darken, 0.0, 1.0)
-		l.scanlines = _number(grade, "scanlines", l.scanlines, 0.0, 1.0)
-		l.tint = _colour(grade, "tint", l.tint)
+	let edge = _part(d, t, "edge")
+	if _kind(d, edge)==data.OBJECT {
+		l.edge_colour = _colour(d, edge, "color", l.edge_colour)
+		l.edge = _number(d, edge, "strength", l.edge, 0.0, 1.0)
+		l.edge_width = _number(d, edge, "width", l.edge_width, 0.01, 1.0)
+	} else { l.edge = _if_number(d, t, "edge", l.edge, 0.0, 1.0) }
+	let grade = _part(d, t, "memoryGrade") // of remembered ground
+	if _kind(d, grade)==data.OBJECT {
+		l.desaturate = _number(d, grade, "desaturate", l.desaturate, 0.0, 1.0)
+		l.darken = _number(d, grade, "darken", l.darken, 0.0, 1.0)
+		l.scanlines = _number(d, grade, "scanlines", l.scanlines, 0.0, 1.0)
+		l.tint = _colour(d, grade, "tint", l.tint)
 	}
-	l.volume = _volume(jt.part(t, "volume"), l.volume)
-	let ghosts = jt.part(t, "memoryLook") // of remembered objects
-	if ghosts.kind==jt.OBJECT {
-		l.memory_tint = _colour(ghosts, "tint", l.memory_tint)
-		l.memory_opacity = _number(ghosts, "opacity", l.memory_opacity, 0.0, 1.0)
-		l.memory_desaturate = _number(ghosts, "desaturate", l.memory_desaturate, 0.0, 1.0)
+	l.volume = _volume(d, _part(d, t, "volume"), l.volume)
+	let ghosts = _part(d, t, "memoryLook") // of remembered objects
+	if _kind(d, ghosts)==data.OBJECT {
+		l.memory_tint = _colour(d, ghosts, "tint", l.memory_tint)
+		l.memory_opacity = _number(d, ghosts, "opacity", l.memory_opacity, 0.0, 1.0)
+		l.memory_desaturate = _number(d, ghosts, "desaturate", l.memory_desaturate, 0.0, 1.0)
 	}
-	let grid = jt.part(t, "grid")
-	if grid.kind==jt.OBJECT {
-		let show = jt.text_of(grid, "show", "fog")
+	let grid = _part(d, t, "grid")
+	if _kind(d, grid)==data.OBJECT {
+		let show = _text(d, grid, "show", "fog")
 		l.grid_everywhere = show=="all"||show=="always" ? 1 : 0
-		let alpha = jt.part(grid, "alpha")
-		l.grid_alpha = show=="none" ? 0.0 : _within(alpha.kind==jt.NUMBER ? jt.number_of(alpha) : 0.12, 0.0, 1.0)
-		l.grid = _colour(grid, "color", l.grid)
-	} else if grid.kind!=jt.NOTHING { l.grid_alpha = grid.kind==jt.FLAG&&grid.text!="" ? 0.12 : 0.0 } // "grid": true
+		let alpha = _part(d, grid, "alpha")
+		l.grid_alpha = show=="none" ? 0.0 : _within(_kind(d, alpha)==data.NUMBER ? _number_of(d, alpha) : 0.12, 0.0, 1.0)
+		l.grid = _colour(d, grid, "color", l.grid)
+	} else if _kind(d, grid)!=data.NOTHING { l.grid_alpha = _kind(d, grid)==data.TRUTH&&_is_true(d, grid) ? 0.12 : 0.0 } // "grid": true
 	to[0] = l
 }
 
 // The look of the rules of a game, then what the view says about it. Gives the name of the look they start from.
-fn of(to: [FogLook], rules, view: jt.Tree) -> str {
-	let name = jt.text_of(view, "preset", jt.text_of(rules, "preset", "classic"))
+fn of(to: [FogLook], d: doc.Doc, rules, view: doc.At) -> str {
+	let name = _text(d, view, "preset", _text(d, rules, "preset", "classic"))
 	let known = preset(to, name)
-	read(to, rules)
-	read(to, view)
+	read(to, d, rules)
+	read(to, d, view)
 	return known&&name!="" ? name : "classic"
+}
+
+// The same for a list of the two.
+fn of_both(to: [FogLook], d: doc.Doc) -> str {
+	let both = doc.list_of(d, doc.At { row: 0 })
+	return of(to, d, both[0], both[1])
 }
 
 fn _four(to: [f32], at: int, c: FogColour, a: f32) {
@@ -323,12 +346,17 @@ fn sheet(l: [FogLook], time: f64, low, outside: bool, wide, high: int, to: [f32]
 	_four(to, 16+STYLE, _rgb(outside ? 1.0 : 0.0, 0.0, 0.0), 0.0)
 }
 
+fn _looked(to: [FogLook], text: str) -> str {
+	if let d = doc.open(data.bytes_of(text)) { return of_both(to, d) }
+	return "no document"
+}
+
 test "looks of a game and of a view" {
 	let l = [usual()]
-	assert of(l, jt.read("{\"preset\":\"paper\",\"softness\":9,\"grid\":true}")?, jt.read("{\"color\":[255,0,0.5],\"volume\":{\"style\":\"shroud\",\"height\":3}}")?)=="paper"
+	assert _looked(l, "[{\"preset\":\"paper\",\"softness\":9,\"grid\":true},{\"color\":[255,0,0.5],\"volume\":{\"style\":\"shroud\",\"height\":3}}]")=="paper"
 	assert l[0].softness==6&&l[0].colour.r==1.0&&l[0].colour.b==0.5&&l[0].pattern==PAPER&&l[0].grid_alpha==0.12
 	assert l[0].volume.enabled==1&&l[0].volume.style==SHROUD&&l[0].volume.height==3.0&&l[0].volume.density==2.6
-	assert of(l, jt.nothing(), jt.read("{\"preset\":\"nobody\"}")?)=="classic"&&l[0].softness==2
+	assert _looked(l, "[null,{\"preset\":\"nobody\"}]")=="classic"&&l[0].softness==2
 	let to: [f32] = array(48, 0.0)
 	sheet(l, 10001.5, false, true, 64, 32, to)
 	assert to[5]==64.0&&to[13]==1.5&&to[31]==1.5&&to[44]==1.0

@@ -1,0 +1,131 @@
+// What a graphics device (gpu.fdg) tells tools: the passes of a frame on the GPU, counters of models, the textures there are, and what a
+// library of a vendor needs from Vulkan.
+use gpu
+
+extern fn _named(door: ptr, op: int, a: long, to: [long], none: ptr, bytes: long, name: str) -> long = "nemi_gpu_make"
+
+const TIMELINE = 160
+const PASS_LABEL = 161
+const TAKE_FRAME = 162
+const TAKE_PASS = 163
+const PASS_NAME = 164
+const MODEL_COUNTERS = 165
+const SAMPLE_MODEL = 166
+const TAKE_MODEL = 167
+const TEXTURES = 168
+const NATIVE = 169
+const NATIVE_IMAGE = 170
+const NATIVE_BARRIER = 171
+
+struct PassTime {
+	label: str
+	ms: f64
+	start_ms: f64
+}
+
+struct FramePasses {
+	frame: long
+	ms: f64
+	encoders: int
+	dropped: int
+	passes: [PassTime]
+}
+
+fn _ms(ns: long) -> f64 {
+	return f64(ns)*1e-6
+}
+
+// Times of every pass, where the device can.
+fn enable_timeline(g: gpu.Gpu, on: bool) -> bool {
+	return gpu.ask(g.door, TIMELINE, gpu.yes(on), 0)!=0
+}
+
+// Of the passes that begin from now on.
+fn set_label(g: gpu.Gpu, label: str) {
+	_named(g.door, PASS_LABEL, 0, [], gpu.nothing(), 0, label)
+}
+
+// Some frames later, the frames that are done.
+fn take_timeline(g: gpu.Gpu) -> [FramePasses] {
+	let out: [FramePasses] = []
+	let to: [long] = array(5, 0)
+	while gpu.answer(g.door, TAKE_FRAME, 0, 0, to, 40)!=0 {
+		let f = FramePasses { frame: to[0], ms: _ms(to[1]), encoders: int(to[2]), dropped: int(to[3]), passes: [] }
+		let n = int(to[4])
+		for i in 0..n {
+			gpu.answer(g.door, TAKE_PASS, i, 0, to, 16)
+			push(f.passes, PassTime { label: pass_name(g.door, PASS_NAME, i, 0), ms: _ms(to[0]), start_ms: _ms(to[1]) })
+		}
+		push(out, f)
+	}
+	return out
+}
+
+extern fn pass_name(door: ptr, op: int, a, b: long) -> str = "nemi_gpu_name"
+
+struct ModelCounter {
+	frame: long
+	shadow_ticks: long
+	opaque_ticks: long
+	valid: bool
+}
+
+fn enable_counters(g: gpu.Gpu, on: bool) -> bool {
+	return gpu.ask(g.door, MODEL_COUNTERS, gpu.yes(on), 0)!=0
+}
+
+fn sample_model(g: gpu.Gpu, phase: int, start: bool) -> bool {
+	return gpu.ask(g.door, SAMPLE_MODEL, phase, gpu.yes(start))!=0
+}
+
+fn take_counters(g: gpu.Gpu) -> [ModelCounter] {
+	let out: [ModelCounter] = []
+	let to: [long] = array(4, 0)
+	while gpu.answer(g.door, TAKE_MODEL, 0, 0, to, 32)!=0 {
+		push(out, ModelCounter { frame: to[0], shadow_ticks: to[1], opaque_ticks: to[2], valid: to[3]!=0 })
+	}
+	return out
+}
+
+struct TextureResource {
+	texture: int
+	dimension: int
+	format: int
+	width: int
+	height: int
+	depth: int
+	layers: int
+	levels: int
+	samples: int
+	target: bool
+	image: bool
+	bytes: long // about
+}
+
+fn textures(g: gpu.Gpu) -> [TextureResource] {
+	let out: [TextureResource] = []
+	let n = int(gpu.ask(g.door, TEXTURES, -1, 0))
+	let r: [long] = array(12, 0)
+	for i in 0..n {
+		gpu.answer(g.door, TEXTURES, i, 0, r, 96)
+		push(out, TextureResource { texture: int(r[0]), dimension: int(r[1]), format: int(r[2]), width: int(r[3]), height: int(r[4]), depth: int(r[5]), layers: int(r[6]), levels: int(r[7]), samples: int(r[8]), target: r[9]!=0, image: r[10]!=0, bytes: r[11] })
+	}
+	return out
+}
+
+// Addresses of the instance, the GPU, the device, the command buffer and vkGetInstanceProcAddr, and the queue family; empty unless a frame
+// of Vulkan records outside of a pass.
+fn native(g: gpu.Gpu) -> [long] {
+	let to: [long] = array(6, 0)
+	return gpu.answer(g.door, NATIVE, 0, 0, to, 48)!=0 ? to : []
+}
+
+// Addresses of the image and its view, VkFormat, width, height, whether it is a depth, whether a kernel writes it.
+fn native_image(g: gpu.Gpu, texture: int) -> [long] {
+	let to: [long] = array(7, 0)
+	return gpu.answer(g.door, NATIVE_IMAGE, texture, 0, to, 56)!=0 ? to : []
+}
+
+fn native_barrier(g: gpu.Gpu, texture, from, to: int) -> bool {
+	return gpu.ask(g.door, NATIVE_BARRIER, texture, gpu.pair(from, to))!=0
+}
