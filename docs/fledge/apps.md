@@ -147,6 +147,10 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Plans of AI and frozen models, mechanics on entities and from a description, questions to recordings of PULSE | `apps/editor/fledge/ai_ops.fdg`, `mechanic_ops.fdg`, `pulse_ops.fdg` | C++ of `apps/editor/core/AiGraphOps.h`, `MechanicOps.h`, `MechanicComposerOps.cpp`, `PulseOps.h` |
 | Who is out, who won, waves, automatic buildings, selling | `engine/fledge/match_rules.fdg` | `engine/game/lua/{victory,waves,commands}.lua` |
 
+## Checks during the port
+
+The [module runner](../../tools/fledge/module_tests.py) also tries the modules listed under “Ready, waits for its callers”. A module there can have no tests. Report that case as skipped and keep the named suites, system tests and in-place tests mandatory. [Stage and verification](../agent-handoffs/fledge-apps-module-discovery.md).
+
 ## The library of the editor
 
 Studio, the editor and their tools have a library of their own, so that games do not carry it: `apps/editor/fledge` with the root
