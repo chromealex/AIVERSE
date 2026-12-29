@@ -1,7 +1,7 @@
 # From C++ to Fledge with a tool
 
 `tools/fledge/translate.py CONFIG.json` reads the syntax tree clang makes of a header and writes Fledge. It is for the port of the engine
-and goes away with the last C++ file. It took `dressStructure` of `engine/toolkit/BuildingStructure.h` (4600 lines) without a gap.
+and goes away with the last C++ file. Checked with Fledge bfaf6c4b06 and clang 18. It took `dressStructure` of `engine/toolkit/BuildingStructure.h` (4600 lines) without a gap.
 
 What it does not know stands in the output as `TODO(...)`; `fledge check` finds the rest.
 
@@ -38,3 +38,18 @@ index), references kept in structs, exceptions, streams and formatting, `++` ins
 4. Write the few hot functions by hand (`hand`). What helped: no arrays as arguments of small functions, storage that stays for the next
    round, no work repeated inside of loops.
 5. Give the names a last look: a translated file is edited by hand from then on.
+6. A file of thousands of lines gets split: types and what all share, one file for each generator, one for the way to C++.
+   Files may use each other in circles.
+
+## Meshes and other big results
+
+One row of numbers for a whole mesh made the bridges two times slower than C++, as every vertex was copied three times. `house_mesh.fdg` and
+`Houses.cpp` do it this way, and the crossing costs next to nothing:
+
+- C++ gives an array of vertices that it keeps between calls (`thread_local`). Fledge writes into it and grows it if it is too small. The export
+  returns the array, so C++ copies the vertices once and keeps the greater size for the next call.
+- C++ gives a function `to: fn(ptr, int, int)`. Fledge tells it where each list of indices stands and how long it is. The address of an array comes
+  from `extern fn at(a, same: [u32], bytes: u64) -> ptr = "memmove"` with 0 bytes.
+- What is left of the result, a few hundred numbers, goes as one row of `f64` through the same function.
+- Meshes of one call (levels of detail) stand one after the other in the same array.
+- Seeds of 64 bits cross as two halves.
