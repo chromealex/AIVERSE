@@ -1,13 +1,14 @@
 // Unpacker plugins: host-side support for archive formats the engine doesn't know (zip, tar,
 // archives of other games, ...). A plugin is a folder with `unpacker.json` and a program in any
 // language; see tools/unpackers/PROTOCOL.md. Plugins only run in host tools (assetpipe, nemibuild,
-// editor/MCP) to convert archives into .rpak — the game runtime reads .rpak only.
+// editor/MCP) to convert archives into .rpak; the game runtime reads .rpak only. Manifests, the choice and the runs of programs
+// are Fledge: tools/nemibuild/fledge/unpackers.fdg.
 #pragma once
 #include <cstdint>
 #include <string>
 #include <vector>
 
-#include "PackWriter.h"
+#include "engine/pack/PackWriter.h"
 
 namespace nemi::pack {
 
@@ -52,6 +53,7 @@ public:
     bool handshake(const UnpackerInfo& u, std::string* error = nullptr) const;
 
 private:
+    void look(const std::vector<std::string>& dirs, const std::string& manifest);
     std::vector<UnpackerInfo> list_;
     std::vector<std::string> errors_;
 };
