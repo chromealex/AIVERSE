@@ -1,0 +1,188 @@
+// Links between places that no walk connects (docs/nav.md, engine/nav/OffMeshLinks.h): jumps, drops, ladders, climbs, doors and teleports. `plan`
+// finds the cheapest way over the walks of any mesh and these links; `step` takes a body over one of them tick by tick.
+// GPU-TWIN: exempt, some dozens of places for one question. SIMD: exempt, for the same reason.
+use game/num
+use game/policy_common
+use game/vec
+
+enum LinkKind { Jump, Drop, Ladder, Climb, Door, Teleport }
+
+struct NavLink {
+	id: long
+	from, to: vec.V3
+	kind: LinkKind
+	cost: num.Num // 0: the straight way
+	bidirectional, enabled: bool
+	traverse_ticks: long
+	arc_height: num.Num
+}
+
+const MAX_LINKS = 512
+
+fn new_nav_link() -> NavLink {
+	return NavLink { id: 0, from: vec.new_v3(), to: vec.new_v3(), kind: LinkKind.Jump, cost: num.zero(), bidirectional: false, enabled: true, traverse_ticks: 30, arc_height: num.one() }
+}
+
+fn _good_place(p: vec.V3) -> bool = _near(p.x)&&_near(p.y)&&_near(p.z)
+
+fn _near(a: num.Num) -> bool = -num.of(100000)<=a&&a<=num.of(100000)
+
+fn good(l: NavLink) -> bool {
+	if l.id<=0||!_good_place(l.from)||!_good_place(l.to)||l.from==l.to||l.cost<num.zero()||l.cost>num.of(100000) { return false }
+	return (l.kind==LinkKind.Teleport||l.traverse_ticks>0)&&l.traverse_ticks<=36000&&l.arc_height>=num.zero()&&l.arc_height<=num.of(100)
+}
+
+// The links of an owner lie in the order of their numbers, each number once.
+fn good_all(links: [NavLink]) -> bool {
+	if len(links)>MAX_LINKS { return false }
+	for i in 0..len(links) { if !good(links[i])||i>0&&links[i-1].id>=links[i].id { return false } }
+	return true
+}
+
+fn find(links: [NavLink], id: long) -> int {
+	var low = 0
+	var high = len(links)
+	while low<high {
+		let mid = (low+high)/2
+		if links[mid].id<id { low = mid+1 } else { high = mid }
+	}
+	return low<len(links)&&links[low].id==id ? low : -1
+}
+
+fn link_cost(l: NavLink) -> num.Num = l.cost>num.zero() ? l.cost : vec.length(l.to-l.from)
+
+// ---- a way over them
+
+struct PathLeg {
+	target: vec.V3
+	link: long // 0: a walk
+	reverse: bool
+}
+
+struct LinkPath {
+	legs: [PathLeg]
+	cost: num.Num
+}
+
+const _WALK = 0
+const _FORWARD = 1
+const _BACK = 2
+
+// The cheapest way from `start` to `goal`. `walk` says how far one place is from another on foot, none if one cannot walk there; it is asked once at
+// most for a pair of places. The places are the start, the goal and the two ends of each link; of equal ones the first is left first.
+fn plan(links: [NavLink], start, goal: vec.V3, walk: fn(vec.V3, vec.V3) -> num.Num?) -> LinkPath? {
+	if !good_all(links)||!_good_place(start)||!_good_place(goal) { return none }
+	let places = [start, goal]
+	for l in links {
+		push(places, l.from)
+		push(places, l.to)
+	}
+	let n = len(places)
+	let far = num.of(1099511627776)
+	let cost = array(n, far)
+	let from = array(n, -1)
+	let way = array(n, _WALK)
+	let done = array(n, false)
+	cost[0] = num.zero()
+	while true {
+		var at = -1
+		for i in 0..n { if !done[i]&&cost[i]<far&&(at<0||cost[i]<cost[at]) { at = i } }
+		if at<0||at==1 { break }
+		done[at] = true
+		for to in 0..n {
+			if done[to] { continue }
+			if let c = walk(places[at], places[to]) { if c>=num.zero() { _reach(cost, from, way, at, to, c, _WALK) } }
+		}
+		if at<2 { continue }
+		let l = links[(at-2)/2]
+		let first = at%2==0
+		let other = first ? at+1 : at-1
+		if l.enabled&&(first||l.bidirectional)&&!done[other] { _reach(cost, from, way, at, other, link_cost(l), first ? _FORWARD : _BACK) }
+	}
+	if cost[1]>=far { return none }
+	let back: [PathLeg] = []
+	var at = 1
+	while at!=0 {
+		// a walk that another walk goes on with is one walk
+		let walks = way[at]==_WALK
+		if !walks||len(back)==0||back[len(back)-1].link!=0 {
+			push(back, PathLeg { target: places[at], link: walks ? 0 : links[(at-2)/2].id, reverse: way[at]==_BACK })
+		}
+		at = from[at]
+	}
+	reverse(back)
+	return LinkPath { legs: back, cost: cost[1] }
+}
+
+fn _reach(cost: [num.Num], from, way: [int], at, to: int, more: num.Num, how: int) {
+	let c = cost[at]+more
+	if c<cost[to] {
+		cost[to] = c
+		from[to] = at
+		way[to] = how
+	}
+}
+
+// ---- over one of them
+
+struct LinkTraversal {
+	link, start, last_tick, waited: long
+	reverse, active, initialized: bool
+}
+
+struct LinkStep {
+	position: vec.V3 // of the feet
+	finished, waiting: bool
+}
+
+fn new_link_traversal() -> LinkTraversal = LinkTraversal { link: 0, start: 0, last_tick: 0, waited: 0, reverse: false, active: false, initialized: false }
+
+fn good_traversal(t: LinkTraversal) -> bool = t.link>=0&&(!t.active||t.link>0)
+
+fn begin(t: LinkTraversal, links: [NavLink], link: long, reverse: bool, tick: long) -> bool {
+	let i = find(links, link)
+	if i<0||!links[i].enabled||t.active||reverse&&!links[i].bidirectional||!policy_common.policy_tick_ok(t.initialized, t.last_tick, tick) { return false }
+	t.link = link
+	t.start = tick
+	t.last_tick = tick
+	t.waited = 0
+	t.reverse = reverse
+	t.active = true
+	t.initialized = true
+	return true
+}
+
+// Where the body is at `tick`, none if it is on no link or the tick has been. `door_open` is asked for doors only: before a closed one it waits.
+fn step(links: [NavLink], t: LinkTraversal, tick: long, door_open: bool) -> LinkStep? {
+	if !t.active||tick<=t.last_tick { return none }
+	let i = find(links, t.link)
+	if i<0 { return none }
+	let l = links[i]
+	let a = t.reverse ? l.to : l.from
+	let b = t.reverse ? l.from : l.to
+	t.last_tick = tick
+	if l.kind==LinkKind.Door&&!door_open {
+		t.waited = t.waited+1
+		t.start = t.start+1
+		return LinkStep { position: a, finished: false, waiting: true }
+	}
+	let age = (tick-t.start)&0xFFFFFFFF
+	if l.kind==LinkKind.Teleport||age>=l.traverse_ticks {
+		t.active = false
+		return LinkStep { position: b, finished: true, waiting: false }
+	}
+	return LinkStep { position: _between(l, a, b, num.ratio(age, l.traverse_ticks)), finished: false, waiting: false }
+}
+
+fn _between(l: NavLink, a, b: vec.V3, f: num.Num) -> vec.V3 {
+	if l.kind==LinkKind.Ladder||l.kind==LinkKind.Climb {
+		// up or down first, then off it
+		let rise = num.ratio(4, 5)
+		if f<=rise { return vec.V3 { x: a.x, y: a.y+(b.y-a.y)*(f/rise), z: a.z } }
+		let k = (f-rise)/(num.one()-rise)
+		return vec.V3 { x: a.x+(b.x-a.x)*k, y: b.y, z: a.z+(b.z-a.z)*k }
+	}
+	let p = a+(b-a)*f
+	if l.kind!=LinkKind.Jump&&l.kind!=LinkKind.Drop { return p }
+	return vec.V3 { x: p.x, y: p.y+num.times(l.arc_height*f*(num.one()-f), 4), z: p.z }
+}

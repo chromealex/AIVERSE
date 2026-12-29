@@ -1,0 +1,357 @@
+// What LUMA gives the card and takes away again (engine/render/LumaWeave{PagedGeometryUpload,ShadowGpuUpload,ShadowDiagnostics,TextureRetirement}.h): the tree
+// of triangles in two buffers by turns, so that rays read the last whole one while the next is written, the maps of lamps for one frame, counts that come
+// back later, and pictures that wait until nothing draws with them any more.
+// GPU-TWIN: exempt, only moves bytes. SIMD: exempt, copies whole blocks and compares with memcmp
+use gpu
+use gpu_draw
+use gi_pages
+use gi_tree
+use lamp_cells
+
+extern fn _compare(a, b: [int], n: long) -> int = "memcmp"
+
+const _BYTES = 16 // a word of the shaders has four numbers
+
+// ---- pictures that wait
+
+// The numbers of those that may go, in the order in which they came; the others move up. `fences`: 0 for one the device cannot tell about, it waits
+// until the card stands still. Gives how many go.
+fn freed(textures: [u32], fences: [long], n: int, done: long, out: [u32]) -> int {
+	if done==0 { return 0 }
+	var gone = 0
+	for i in 0..n {
+		if fences[i]!=0&&fences[i]<=done {
+			out[gone] = textures[i]
+			gone += 1
+		} else {
+			textures[i-gone] = textures[i]
+			fences[i-gone] = fences[i]
+		}
+	}
+	return gone
+}
+
+// The fence after which nothing draws with what is in use, or 0 if nobody knows: once unknown it stays so. `old` -1: nothing used it so far.
+fn used(old, fence: long) -> long = old>=0&&(old==0||fence<old) ? 0 : fence
+
+// ---- the maps of lamps
+
+const SLOTS = 3
+const SLOT = 3 // numbers of each: the buffer, its fence, its bytes
+
+value struct ShadowSent {
+	buffer: int // 0: not sent
+	words, counts: int // where the maps begin, and the counters: 0 none
+	begun: bool // the memory was asked for
+	made: bool // there is a new buffer, also when the kernel cannot take it
+}
+
+// Gives back the buffers of frames that are done; true if `now` was among them.
+fn collect_maps(g: gpu.Gpu, slots: [long], room: fn(long, bool) -> bool, done: long, now: int) -> bool {
+	var gone = false
+	for i in 0..SLOTS {
+		let b = int(slots[i*SLOT])
+		if b==0||slots[i*SLOT+1]>done { continue }
+		if b==now { gone = true }
+		gpu.destroy_buffer(g, b)
+		room(slots[i*SLOT+2], false)
+		for k in 0..SLOT { slots[i*SLOT+k] = 0 }
+	}
+	return gone
+}
+
+fn maps_free(slots: [long], done: long) -> bool {
+	for i in 0..SLOTS {
+		if slots[i*SLOT]!=0&&slots[i*SLOT+1]>done { return false }
+	}
+	return true
+}
+
+fn _works(g: gpu.Gpu) -> bool {
+	let b = gpu.fact(g, gpu.BACKEND)
+	return b==gpu.METAL||b==gpu.VULKAN
+}
+
+// Whether a frame can take maps now: not twice for the same one.
+fn maps_can(g: gpu.Gpu, last: long) -> bool {
+	let fence = gpu.fence(g)
+	return fence!=0&&fence>last&&gpu.healthy(g)&&gpu.can(g, gpu.COMPUTE)&&gpu.can_update_shared(g)&&_works(g)
+}
+
+// The cells with their lamps, then the head, the lamps and the maps, then the counters if they are wanted. `room`: asks for memory, or gives it back.
+fn send_maps(g: gpu.Gpu, slots: [long], room: fn(long, bool) -> bool, atlas, table: int, width, height, side: int, cells, list, head, lamps, maps: [u8], count: bool) -> ShadowSent {
+	var out = ShadowSent { buffer: 0, words: 0, counts: 0, begun: false, made: false }
+	var at = 0
+	while at<SLOTS&&slots[at*SLOT]!=0 { at += 1 }
+	if at==SLOTS||!_atlas_good(g, atlas, width, height)||!_table_good(g, table, side) { return out }
+	let many = len(cells)/_BYTES
+	if many==0||many>lamp_cells.MOST_CELLS||len(list)/4>1048576 { return out }
+	let first = len(cells)+(len(list)+15)/16*16
+	let size = first+len(head)+len(lamps)+len(maps)
+	if count&&(size%16!=0||size/16>=16777216) { return out }
+	let data: [u8] = array(size+(count ? 32 : 0), 0)
+	_put(data, 0, cells)
+	_put(data, len(cells), list)
+	_put(data, first, head)
+	_put(data, first+len(head), lamps)
+	_put(data, first+len(head)+len(lamps), maps)
+	if !room(len(data), true) { return out }
+	out.begun = true
+	let b = gpu.create_bytes(g, gpu.STORAGE, data, 0, "Luma VSM same-frame shadow sidecar")
+	if b==0 {
+		room(len(data), false)
+		return out
+	}
+	slots[at*SLOT] = b
+	slots[at*SLOT+1] = gpu.fence(g)
+	slots[at*SLOT+2] = len(data)
+	out.made = true
+	if !gpu.fits(g, b, len(data)) { return out }
+	out.buffer = b
+	out.words = first/16
+	out.counts = count ? size/16 : 0
+	return out
+}
+
+fn _put(to: [u8], at: int, from: [u8]) {
+	if len(from)>0 { gpu.copy(gpu.inside(to, at), gpu.inside(from, 0), len(from)) }
+}
+
+fn _atlas_good(g: gpu.Gpu, texture, width, height: int) -> bool {
+	if let t = gpu_draw.texture_info(g, texture) { return t.format==gpu_draw.DEPTH&&t.samples==1&&t.replays&&t.width==width&&t.height==height }
+	return false
+}
+
+fn _table_good(g: gpu.Gpu, texture, side: int) -> bool {
+	if let t = gpu_draw.texture_info(g, texture) { return t.format==gpu_draw.RGBA8&&t.samples==1&&t.width==side&&t.height==side }
+	return false
+}
+
+// ---- counts of the shader
+
+// LumaVsmCounterReport
+value struct ShadowCounts {
+	world, geometry, source, fence: u64
+	serial, most: u64
+	hits, misses, rays_only, plain: u32
+	rays, none0, none1, none2: u32
+	known: bool
+}
+
+fn _counts_good(c: ShadowCounts) -> bool {
+	let all = long(c.hits)+long(c.misses)+long(c.rays_only)+long(c.plain)
+	return u64(all)<=c.most&&long(c.rays)<=long(c.misses)+long(c.rays_only)&&c.none0==0&&c.none1==0&&c.none2==0
+}
+
+// 0: there was no question, 1: asked, 2: all places are taken or the device will not.
+fn ask_counts(g: gpu.Gpu, tickets: [long], waits: [ShadowCounts], buffer, word: int, a: ShadowCounts) -> int {
+	if word==0||a.serial==0||a.most==0||a.most>1000000000||a.fence!=u64(gpu.fence(g)) { return 0 }
+	var at = 0
+	while at<len(tickets)&&tickets[at]!=0 { at += 1 }
+	if at==len(tickets) { return 2 }
+	let t = gpu.read_buffer(g, buffer, long(word)*_BYTES, 32)
+	if t==0 { return 2 }
+	tickets[at] = t
+	waits[at] = a
+	return 1
+}
+
+fn collect_counts(g: gpu.Gpu, tickets: [long], waits: [ShadowCounts], last: [ShadowCounts], done: long) {
+	for i in 0..len(tickets) {
+		if tickets[i]==0 { continue }
+		let bytes = gpu.ready(g, tickets[i])
+		if bytes<0||waits[i].fence>u64(done) { continue }
+		if waits[i].serial>last[0].serial {
+			var c = waits[i]
+			if bytes==32 {
+				let n: [u32] = array(8, 0)
+				gpu.take_into(g, tickets[i], n)
+				c.hits = n[0]
+				c.misses = n[1]
+				c.rays_only = n[2]
+				c.plain = n[3]
+				c.rays = n[4]
+				c.none0 = n[5]
+				c.none1 = n[6]
+				c.none2 = n[7]
+				c.known = _counts_good(c)
+			}
+			last[0] = c
+		}
+		gpu.drop(g, tickets[i])
+		tickets[i] = 0
+	}
+}
+
+// ---- the tree of triangles
+
+const TRI = 16 // numbers of a triangle
+const NODE = 12 // and of a node
+const _PARTS = 16 // pieces that are sent on their own
+
+value struct PagedSlot {
+	tri_room, node_room: long
+	fence: long // the last frame that read or wrote it
+	tris, nodes, state: int // buffers
+	good: bool // what the CPU keeps is what is in the buffers
+	unknown: bool // read in a frame without a fence
+	gpu: bool // a kernel made it
+}
+
+// LumaWeavePagedGeometryUpload::Stats
+value struct PagedStats {
+	bytes, parts, tri_bytes, node_bytes, room: long
+	full, again, gpu: bool
+}
+
+const REFUSED = 0
+const SAME = 1
+const SENT = 2
+
+fn _no_stats() -> PagedStats = PagedStats { bytes: 0, parts: 0, tri_bytes: 0, node_bytes: 0, room: 0, full: false, again: false, gpu: false }
+
+fn paged_room(s: [PagedSlot]) -> long {
+	var n: long = 0
+	for x in s { n += x.tri_room*TRI*4+x.node_room*NODE*4+(x.state!=0 ? 4 : 0) }
+	return n
+}
+
+fn _next(active: int) -> int = active==0 ? 1 : 0
+
+fn _busy(g: gpu.Gpu, s: PagedSlot) -> bool = s.unknown||s.fence!=0&&gpu.done_fence(g)<s.fence
+
+fn _buffer(g: gpu.Gpu, bytes: long) -> int = gpu.create_buffer(g, gpu.STORAGE, bytes, 0, "Luma paged BVH publication slot")
+
+// Makes the buffers of a slot larger if they have to be. `state`: also the number in which a kernel says how it went.
+fn _grow(g: gpu.Gpu, s: [PagedSlot], at: int, tris, nodes, most_tris, most_nodes: int, state: bool) -> bool {
+	let x = s[at]
+	let t = gi_pages.grow(int(x.tri_room), tris, most_tris)
+	let n = gi_pages.grow(int(x.node_room), nodes, most_nodes)
+	let more_tris = x.tris==0||t>x.tri_room
+	let more_nodes = x.nodes==0||n>x.node_room
+	let more_state = state&&x.state==0
+	var a = 0
+	var b = 0
+	var c = 0
+	var ok = true
+	if more_tris {
+		a = _buffer(g, long(t)*TRI*4)
+		ok = a!=0
+	}
+	if more_nodes&&(ok||state) {
+		b = _buffer(g, long(n)*NODE*4)
+		ok = ok&&b!=0
+	}
+	if more_state {
+		c = _buffer(g, 4)
+		ok = ok&&c!=0
+	}
+	if !ok {
+		for h in [a, b, c] {
+			if h!=0 { gpu.destroy_buffer(g, h) }
+		}
+		return false
+	}
+	if more_tris {
+		if x.tris!=0 { gpu.destroy_buffer(g, x.tris) }
+		s[at].tris = a
+		s[at].tri_room = t
+	}
+	if more_nodes {
+		if x.nodes!=0 { gpu.destroy_buffer(g, x.nodes) }
+		s[at].nodes = b
+		s[at].node_room = n
+	}
+	if more_state { s[at].state = c }
+	return true
+}
+
+fn _equal(a, b: [int]) -> bool = len(a)==len(b)&&(len(a)==0||_compare(a, b, 4*long(len(a)))==0)
+
+fn _send(g: gpu.Gpu, buffer: int, data, old: [int], words: int, fresh: bool, stats: PagedStats) -> PagedStats {
+	var s = stats
+	s.room = 0
+	let parts = array(min(_PARTS, len(data)/words+1), gi_tree.GiRow { first: 0, count: 0 })
+	let p = gi_pages.patch(old, data, words, fresh, parts)
+	if p.full!=0 { s.full = true }
+	for i in 0..p.parts {
+		let bytes = long(parts[i].count)*words*4
+		let from = long(parts[i].first)*words*4
+		if !gpu.update_storage_at(g, buffer, gpu.inside_ints(data, from), bytes, from) {
+			s.room = -1
+			return s
+		}
+		s.bytes += bytes
+		s.parts += 1
+	}
+	return s
+}
+
+// `kept`: what the CPU knows of the slots, triangles and nodes of the first, then of the second. `still`: whether what is sent is still so.
+fn publish(g: gpu.Gpu, s: [PagedSlot], active: [int], stats: [PagedStats], tris, nodes, tris0, nodes0, tris1, nodes1: [int], most_tris, most_nodes: int, still: fn() -> bool) -> int {
+	let fence = gpu.fence(g)
+	if fence==0||!gpu.healthy(g)||!gpu.can_update_shared(g)||len(tris)==0||len(tris)/TRI>most_tris||len(nodes)/NODE>most_nodes||!still() { return REFUSED }
+	let old = active[0]
+	if old>=0&&!s[old].gpu&&s[old].good&&_equal(old==0 ? tris0 : tris1, tris)&&_equal(old==0 ? nodes0 : nodes1, nodes) {
+		stats[0] = _no_stats()
+		stats[0].again = true
+		stats[0].room = paged_room(s)
+		return SAME
+	}
+	let at = _next(old)
+	if _busy(g, s[at]) { return REFUSED }
+	let before = s[at]
+	if !_grow(g, s, at, len(tris)/TRI, len(nodes)/NODE, most_tris, most_nodes, false) { return REFUSED }
+	s[at].good = false
+	s[at].fence = fence // also what was sent before a refusal has to end
+	if !still() { return REFUSED }
+	let a = _send(g, s[at].tris, tris, at==0 ? tris0 : tris1, TRI, !before.good||s[at].tris!=before.tris, _no_stats())
+	if a.room<0 { return REFUSED }
+	var b = _send(g, s[at].nodes, nodes, at==0 ? nodes0 : nodes1, NODE, !before.good||s[at].nodes!=before.nodes, a)
+	if b.room<0||!gpu.healthy(g)||!still() { return REFUSED }
+	b.tri_bytes = a.bytes
+	b.node_bytes = b.bytes-a.bytes
+	b.room = paged_room(s)
+	stats[0] = b
+	s[at].good = true
+	s[at].gpu = false
+	active[0] = at
+	return SENT
+}
+
+// The same for a tree that kernels make: `make` gets the three buffers and writes down all their work in this frame.
+fn publish_made(g: gpu.Gpu, s: [PagedSlot], active: [int], stats: [PagedStats], tris, nodes, more: long, most_tris, most_nodes: int, make: fn(int, int, int) -> bool) -> bool {
+	let fence = gpu.fence(g)
+	let b = gpu.fact(g, gpu.BACKEND)
+	if b!=gpu.METAL&&!(b==gpu.VULKAN&&gpu.can_with(g, gpu.STORAGE_UNIFORMS, 9, 0)&&gpu.can(g, gpu.STORAGE_COPY)) { return false }
+	if fence==0||gpu.frame(g)==0||!gpu.healthy(g)||!gpu.can_update_shared(g)||tris==0||tris>most_tris||nodes==0||nodes>2*tris+4096||more>most_nodes-nodes { return false }
+	let at = _next(active[0])
+	if _busy(g, s[at])||!_grow(g, s, at, int(tris), int(nodes+more), most_tris, most_nodes, true) { return false }
+	s[at].good = false
+	s[at].gpu = false
+	s[at].fence = fence
+	if !make(s[at].tris, s[at].nodes, s[at].state)||!gpu.healthy(g) { return false }
+	s[at].gpu = true
+	active[0] = at
+	stats[0] = _no_stats()
+	stats[0].gpu = true
+	stats[0].room = paged_room(s)
+	return true
+}
+
+fn paged_read(g: gpu.Gpu, s: [PagedSlot], active: int) {
+	let f = gpu.fence(g)
+	if f==0 { s[active].unknown = true } else { s[active].fence = max(s[active].fence, f) }
+}
+
+fn paged_stop(g: gpu.Gpu, s: [PagedSlot]) -> bool {
+	for x in s {
+		if _busy(g, x) { return false }
+	}
+	for x in s {
+		for b in [x.tris, x.nodes, x.state] {
+			if b!=0 { gpu.destroy_buffer(g, b) }
+		}
+	}
+	return true
+}

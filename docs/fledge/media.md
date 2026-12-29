@@ -123,7 +123,7 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 - Objects: values that are set wait in the server and go into its numbers together. Reliable messages of one broadcast can go in another order
   from object to object; for one object the order is the same.
 - `GPU-TWIN: exempt` for objects: bits of some hundred objects for each client, one after the other. `SIMD: exempt` for the same reason.
-- Nothing of this area was taken away because nobody calls it. `engine/spatial/SparseCellBuckets.h` has no user now; it stays.
+- Nothing of this area was taken away because nobody calls it. `engine/spatial/SparseCellBuckets.h` is `frames` of `engine/fledge/cell_stores.fdg` now.
 - Reports of desyncs: writing takes 0.7 times as long as in the C++, comparing 0.65 times, reading 1.5 times. The offset of one object after a
   correction costs 24 ns (C++ 6). `GPU-TWIN: exempt` and `SIMD: exempt`: small files, one number after the other.
 - Ways of sound and the mixer give the same samples to the bit with the same C library. The search of a level takes 0.8 times as long as in the

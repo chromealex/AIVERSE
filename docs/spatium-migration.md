@@ -4,7 +4,7 @@ Issue #341. Stage 11. The goal is to migrate first-party spatial-query implement
 
 ## Canonical API
 
-`engine/spatial/{Spatial,Bvh,AdaptiveSpatial,HierarchicalSpatial}.h` own integer spatial primitives. The former library include paths are removed; the CMake target `NEMI::lib_spatial` and namespace `nemi::lib::algorithms` are unchanged. Engine code must not include the libraries layer. Integer simulation stays deterministic with an explicit CPU backend; presentation may use measured CPU/GPU routing once parity and device gates pass.
+`engine/fledge/box_search.fdg` and the package `spatial` of Fledge own the search for boxes of whole numbers (`engine/spatial/BoxIndex.h` for C++ that has not moved). The former library include paths are removed; the CMake target `NEMI::lib_spatial` and namespace `nemi::lib::algorithms` are unchanged. Engine code must not include the libraries layer. Integer simulation stays deterministic with an explicit CPU backend; presentation may use measured CPU/GPU routing once parity and device gates pass.
 
 ## First consumers
 
@@ -173,11 +173,11 @@ Metal frame-cost keys now include process-local device, scene/fixture scope, sou
 
 ## Stage 33A — LumaWeave DDGI cell addressing migration
 
-`DdgiSpatialIndex::build` now uses `engine/spatial/FloatCellRange.h` for bounded closed support AABB cell addressing. Keep the existing DDGI hash, linear probing, z/y/x traversal, source order, per-cell candidate cap, packed 32-byte cell ABI and GPU lookup shader unchanged. Failed conversion/build never publishes a partial index. CPU comparison against the frozen former builder requires identical packed bytes and success/refusal decisions across generated and boundary workloads. Other GI acceleration structures, GPU lookup/lighting and native acceptance remain with LumaWeave.
+`DdgiSpatialIndex::build` now uses `float_cells` of `engine/fledge/grid_walks.fdg` for bounded closed support AABB cell addressing. Keep the existing DDGI hash, linear probing, z/y/x traversal, source order, per-cell candidate cap, packed 32-byte cell ABI and GPU lookup shader unchanged. Failed conversion/build never publishes a partial index. CPU comparison against the frozen former builder requires identical packed bytes and success/refusal decisions across generated and boundary workloads. Other GI acceleration structures, GPU lookup/lighting and native acceptance remain with LumaWeave.
 
 ## Stage 33B — SpectraFX normalized packed grid
 
-SpectraFX functional spatial AABB insertion uses the shared `clampedNormalizedFloatCellRange` in `FloatCellRange.h`. The separate normalized finite-grid contract retains double arithmetic, floor then clamp, the existing 0.0001 cell-unit edge pad, 4x4x4 layout, 64-bit masks, 66 packed rows, float point addressing and shader ABI. Part boxes, transport, scoring and owner-side admission stay with SpectraFX. On invalid helper input the shared outputs are transactional and the owner clears its index for full-scan fallback. The existing functional volume test now includes a frozen pre-migration builder comparing every mask and packed row, plus helper refusal and boundary coverage. Authored, not compiled/run; native shader and catalog gates remain pending.
+SpectraFX functional spatial AABB insertion uses the shared `cells_within` of `engine/fledge/grid_walks.fdg`. The separate normalized finite-grid contract retains double arithmetic, floor then clamp, the existing 0.0001 cell-unit edge pad, 4x4x4 layout, 64-bit masks, 66 packed rows, float point addressing and shader ABI. Part boxes, transport, scoring and owner-side admission stay with SpectraFX. On invalid helper input the shared outputs are transactional and the owner clears its index for full-scan fallback. The existing functional volume test now includes a frozen pre-migration builder comparing every mask and packed row, plus helper refusal and boundary coverage. Authored, not compiled/run; native shader and catalog gates remain pending.
 
 ## Stage 33C — GI and bake ray/AABB predicates
 

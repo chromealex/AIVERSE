@@ -1,0 +1,54 @@
+// C functions of programs of particles without an emitter (program_alone.fdg) and of files that stay (kept_files.fdg, graph_library.fdg).
+use gpu
+use graph_library
+use json_tree as jt
+use kept_files
+use program_alone as alone
+
+fn _crowd(sources, particles: [u32], changes: [long]) -> alone.Crowd = alone.Crowd { sources, particles, changes }
+
+@export(nemi_fdg_alone_create) fn alone_create(sources, particles: [u32], changes: [long], values: [f32]) -> int = alone.create(_crowd(sources, particles, changes), values)
+@export(nemi_fdg_alone_is_source) fn alone_is_source(sources: [u32], source, generation: long) -> bool = alone.is_source(_crowd(sources, [], []), source, generation)
+@export(nemi_fdg_alone_retire) fn alone_retire(sources: [u32], changes: [long], source, generation: long) -> bool = alone.retire(_crowd(sources, [], changes), source, generation)
+@export(nemi_fdg_alone_set) fn alone_set(sources, particles: [u32], changes: [long], source, generation, first: long, values: [f32], all_of_them: bool) -> bool = alone.set(_crowd(sources, particles, changes), source, generation, first, values, all_of_them)
+@export(nemi_fdg_alone_spawn) fn alone_spawn(sources, particles: [u32], changes: [long], i, source, generation: long) -> bool = alone.settle(_crowd(sources, particles, changes), i, source, generation)
+@export(nemi_fdg_alone_born) fn alone_born(particles: [u32], changes: [long], i: long) -> bool = alone.born(_crowd([], particles, changes), i)
+@export(nemi_fdg_alone_kill) fn alone_kill(particles: [u32], changes: [long], i: long) -> bool = alone.kill(_crowd([], particles, changes), i)
+@export(nemi_fdg_alone_clear) fn alone_clear(particles: [u32], changes: [long]) { alone.clear(_crowd([], particles, changes)) }
+
+@export(nemi_fdg_alone_begin) fn alone_begin(places: [u32], free, counts: [int]) { alone.begin(alone.Places { places, free, counts }) }
+@export(nemi_fdg_alone_acquire) fn alone_acquire(places: [u32], free, counts: [int], sources, particles: [u32], changes: [long], source, generation: long) -> int = alone.acquire(alone.Places { places, free, counts }, _crowd(sources, particles, changes), source, generation)
+@export(nemi_fdg_alone_is_alive) fn alone_is_alive(places: [u32], i, generation: long, waits: bool) -> bool {
+	let p = alone.Places { places, free: [], counts: [] }
+	return waits ? alone.needs_birth(p, i, generation) : alone.is_alive(p, i, generation)
+}
+@export(nemi_fdg_alone_told) fn alone_told(places, particles: [u32], changes: [long], i, generation: long) -> bool = alone.birth_told(alone.Places { places, free: [], counts: [] }, _crowd([], particles, changes), i, generation)
+@export(nemi_fdg_alone_release) fn alone_release(places: [u32], free, counts: [int], particles: [u32], changes: [long], i, generation: long) -> bool = alone.release(alone.Places { places, free, counts }, _crowd([], particles, changes), i, generation)
+
+// The pass: `s` is what it keeps. They give what is wrong, or "".
+@export(nemi_fdg_alone_open) fn alone_open(door: ptr, s: [int], kernel: ptr, code: [u32], most: long) -> str = alone.open(gpu.Gpu { door }, s, kernel, code, most)
+@export(nemi_fdg_alone_close) fn alone_close(door: ptr, s: [int]) { alone.close(gpu.Gpu { door }, s) }
+// `has_own`: each particle has the values in `each`, not `values`.
+@export(nemi_fdg_alone_run) fn alone_run(door: ptr, s: [int], states: int, count: long, stage: int, dt: f32, values: [f32], has_own: bool, each, told: [u32]) -> str = alone.run(gpu.Gpu { door }, s, alone.Step { states, count, stage, dt, values, has_own, each }, told)
+
+// ---- files
+
+@export(nemi_fdg_kept_reads) fn kept_reads(row: [long]) -> bool = kept_files.needs_reading(row)
+@export(nemi_fdg_kept_same) fn kept_same(row: [long], bytes: [u8]) -> bool = kept_files.is_same(row, bytes)
+@export(nemi_fdg_kept_keep) fn kept_keep(row: [long], bytes: [u8]) { kept_files.keep(row, bytes) }
+@export(nemi_fdg_kept_stay) fn kept_stay(row: [long]) -> bool = kept_files.stay(row)
+
+// The functions of `graph` with those of a library, or what is wrong, a line for each reason. Only the functions begin with "{". Without a graph
+// only the library is looked at, and what is right gives "".
+@export(nemi_fdg_library_merge) fn library_merge(graph, library: str, replaces: bool) -> str {
+	if let t = _merged(graph, library, replaces) { return t } else e { return e }
+}
+
+fn _merged(graph, library: str, replaces: bool) -> str! {
+	let more = jt.read(library)?
+	if graph=="" {
+		graph_library.check(more)?
+		return ""
+	}
+	return jt.write(graph_library.merged(jt.read(graph)?, more, replaces)?)
+}
