@@ -6,10 +6,13 @@ use game/actor_rules
 use game/num
 use game_data as data
 use game_rows as doc
+use packet
 use real
 use rules_data
 use rules_doc
+use rules_fields
 use rules_game
+use rules_packets
 use rules_raid
 
 const _CONTROL = "directControl"
@@ -17,7 +20,7 @@ const _OLD_CONTROL = "topDown"
 
 fn _nothing() {}
 
-fn _opened(j: data.Node) -> rules_doc.Book[num.Num]! {
+fn opened(j: data.Node) -> rules_doc.Book[num.Num]! {
 	if let rows = doc.open(data.bytes_of(data.write(j))) {
 		return rules_doc.Book { doc: rows, one: num.one(), hears: false, tell: (a, b, c, d) => _nothing(), given: len(rows.rows) }
 	}
@@ -35,7 +38,7 @@ fn read(rules: data.Node) -> rules_data.Rules[num.Num]! {
 		let x = data.member(all, block)
 		if x.kind!=data.NOTHING&&x.kind!=data.OBJECT { fail(block+": expected an object") }
 	}
-	let b = _opened(all)?
+	let b = opened(all)?
 	let start = doc.At { row: 0 }
 	let r = rules_game.load_rules(b, start, ["builtin", "scripted"])?
 	rules_raid.load_raid_rules(b, r, start)?
@@ -51,7 +54,26 @@ fn check_session(rules: data.Node) -> ! {
 }
 
 // The rules of a computer player; the text says where they are from.
-fn check_player(ai: data.Node, at: str) -> ! { let _ = rules_game.parse_ai_player_rules(_opened(ai)?, doc.At { row: 0 }, at)? }
+fn check_player(ai: data.Node, at: str) -> ! { let _ = rules_game.parse_ai_player_rules(opened(ai)?, doc.At { row: 0 }, at)? }
+
+// The raid of a map: what the rules say with "raid" of the map over it. The rules stay as they are.
+fn raid_of(r: rules_data.Rules[num.Num], map_: data.Node) -> rules_data.RaidRules[num.Num]! {
+	let b = opened(map_)?
+	let usual = r.raid
+	let to = packet.new_packet()
+	rules_packets.put_raid_rules(b, to, usual)
+	r.raid = rules_packets.take_raid_rules(packet.opened(to.n), num.one())
+	let own = rules_raid.raid_rules_for_map(b, r, doc.At { row: 0 })
+	r.raid = usual
+	return own?
+}
+
+// The fields of a grid with "gridFields" of a map over them, `initial` of each in the document `b` of the map.
+fn fields_of(b: rules_doc.Book[num.Num], r: rules_data.Rules[num.Num]) -> [rules_data.GridFieldDef[num.Num]]! {
+	let out = map(r.grid_fields, d => rules_data.copy_grid_field_def(d))
+	rules_fields.apply_map_grid_fields(b, out, doc.At { row: 0 }, r)?
+	return out
+}
 
 fn type_of(r: rules_data.Rules[num.Num], id: str) -> rules_data.UnitType[num.Num]? {
 	for t in r.types { if t.id==id { return t } }

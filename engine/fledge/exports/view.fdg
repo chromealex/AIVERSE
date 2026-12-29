@@ -42,7 +42,6 @@ use splash_play
 use ui_colour
 use ui_patch
 use ui_reader
-use ui_touch
 use vectors
 use real
 use cube_sphere
@@ -283,12 +282,6 @@ fn _cuts(r: [int]) -> ui_patch.Cuts = ui_patch.Cuts { outer: _rect(r, 0), inner:
 }
 
 @export(nemi_fdg_ui_collapse) fn ui_collapse(text: str) -> str = ui_reader.collapse(text)
-
-// A finger on a list (engine/ui/UiTouchScroll.h).
-@export(nemi_fdg_ui_touch_begin) fn ui_touch_begin(touch: [f64], at: f64) -> bool = ui_touch.begin(touch, at)
-@export(nemi_fdg_ui_touch_move) fn ui_touch_move(touch: [f64], dx, dy: f32, at: f64) { ui_touch.move(touch, dx, dy, at) }
-@export(nemi_fdg_ui_touch_end) fn ui_touch_end(touch: [f64], at: f64) -> bool = ui_touch.end(touch, at)
-@export(nemi_fdg_ui_touch_step) fn ui_touch_step(touch: [f64], dt: f32) { ui_touch.step(touch, dt) }
 
 // 2D skeletons (engine/spine/SpineSkeleton.h). The skeleton goes over in the binary form of `reflect`; its rows come back in place.
 @export(nemi_fdg_spine_read) fn spine_read(text, atlas: str, scale: f32) -> [u8]! = reflect.encode(spine_rig.read(text, atlas, scale)?)

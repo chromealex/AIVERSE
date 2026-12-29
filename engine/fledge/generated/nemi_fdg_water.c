@@ -7654,6 +7654,22 @@ FL_STATIC_ASSERT(sizeof(WaterWind) == sizeof(S_water_scene_WaterWind));
 static inline S_water_scene_WaterGust fl_in_WaterGust(WaterGust v) { S_water_scene_WaterGust r; memcpy(&r, &v, sizeof r); return r; }
 FL_STATIC_ASSERT(sizeof(WaterGust) == sizeof(S_water_scene_WaterGust));
 __attribute__((visibility("default"))) WaterBudget nemi_fdg_water_budget(int32_t fl_a0) {
+	if (TN_LIKELY(tn_lib_ready)) {
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			S_water_budget_WaterBudget x = f_budget_water((int32_t)(fl_a0));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return fl_out_WaterBudget(x);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		WaterBudget none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -7671,16 +7687,36 @@ __attribute__((visibility("default"))) WaterBudget nemi_fdg_water_budget(int32_t
 	return r;
 }
 __attribute__((visibility("default"))) float nemi_fdg_water_mark(int32_t fl_a0) {
-	tn_lib_ok();
-	float x = f_mark_water((int32_t)(fl_a0));
-	return (float)(x);
+	{
+		tn_lib_ok(); // a short call
+		float x = f_mark_water((int32_t)(fl_a0));
+		return (float)(x);
+	}
 }
 __attribute__((visibility("default"))) float nemi_fdg_water_mark_of(float fl_a0) {
-	tn_lib_ok();
-	float x = f_mark_of_water((float)(fl_a0));
-	return (float)(x);
+	{
+		tn_lib_ok(); // a short call
+		float x = f_mark_of_water((float)(fl_a0));
+		return (float)(x);
+	}
 }
 __attribute__((visibility("default"))) uint64_t nemi_fdg_water_pair_bytes(int32_t fl_a0, int32_t fl_a1, int32_t fl_a2, int32_t fl_a3) {
+	if (TN_LIKELY(tn_lib_ready)) {
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			uint64_t x = f_pair_bytes_water((int32_t)(fl_a0), (int32_t)(fl_a1), (int32_t)(fl_a2), (int32_t)(fl_a3));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return (uint64_t)(x);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		uint64_t none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -7701,11 +7737,28 @@ __attribute__((visibility("default"))) uint64_t nemi_fdg_water_pair_bytes(int32_
 	return r;
 }
 __attribute__((visibility("default"))) bool nemi_fdg_water_room_for_two(int32_t fl_a0, double fl_a1, bool fl_a2) {
-	tn_lib_ok();
-	uint8_t x = f_room_for_two_water((int32_t)(fl_a0), (double)(fl_a1), (uint8_t)((fl_a2) != 0));
-	return ((x) != 0);
+	{
+		tn_lib_ok(); // a short call
+		uint8_t x = f_room_for_two_water((int32_t)(fl_a0), (double)(fl_a1), (uint8_t)((fl_a2) != 0));
+		return ((x) != 0);
+	}
 }
 __attribute__((visibility("default"))) void nemi_fdg_water_fade_from(fl_arr_int fl_a0, int32_t fl_a1) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			f_fade_from_water(&s0, (int32_t)(fl_a1));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return;
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		return;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -7718,6 +7771,21 @@ __attribute__((visibility("default"))) void nemi_fdg_water_fade_from(fl_arr_int 
 	} else tn_lib_failed(&fr);
 }
 __attribute__((visibility("default"))) void nemi_fdg_water_fade_on(fl_arr_int fl_a0, int32_t fl_a1) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			f_fade_on_water(&s0, (int32_t)(fl_a1));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return;
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		return;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -7730,11 +7798,30 @@ __attribute__((visibility("default"))) void nemi_fdg_water_fade_on(fl_arr_int fl
 	} else tn_lib_failed(&fr);
 }
 __attribute__((visibility("default"))) float nemi_fdg_water_fade_weight(int32_t fl_a0) {
-	tn_lib_ok();
-	float x = f_fade_weight_water((int32_t)(fl_a0));
-	return (float)(x);
+	{
+		tn_lib_ok(); // a short call
+		float x = f_fade_weight_water((int32_t)(fl_a0));
+		return (float)(x);
+	}
 }
 __attribute__((visibility("default"))) bool nemi_fdg_water_faded(fl_arr_int fl_a0) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			uint8_t x = f_faded_water(&s0);
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return ((x) != 0);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		bool none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -7794,6 +7881,22 @@ __attribute__((visibility("default"))) int32_t nemi_fdg_water_go(fl_arr_WaterBud
 	return r;
 }
 __attribute__((visibility("default"))) RingShare nemi_fdg_water_share(float fl_a0) {
+	if (TN_LIKELY(tn_lib_ready)) {
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			S_water_budget_RingShare x = f_share_water((float)(fl_a0));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return fl_out_RingShare(x);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		RingShare none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -7811,6 +7914,22 @@ __attribute__((visibility("default"))) RingShare nemi_fdg_water_share(float fl_a
 	return r;
 }
 __attribute__((visibility("default"))) RingShare nemi_fdg_water_share_at(float fl_a0, int64_t fl_a1, double fl_a2, double fl_a3, double fl_a4, double fl_a5, double fl_a6, double fl_a7) {
+	if (TN_LIKELY(tn_lib_ready)) {
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			S_water_budget_RingShare x = f_share_at_water((float)(fl_a0), (int64_t)(fl_a1), (double)(fl_a2), (double)(fl_a3), (double)(fl_a4), (double)(fl_a5), (double)(fl_a6), (double)(fl_a7));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return fl_out_RingShare(x);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		RingShare none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -7869,6 +7988,23 @@ __attribute__((visibility("default"))) bool nemi_fdg_water_watch(fl_arr_WaterGua
 	return r;
 }
 __attribute__((visibility("default"))) int32_t nemi_fdg_water_ready(fl_arr_WaterPicture fl_a0, int32_t fl_a1) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			int32_t x = f_ready_water(&s0, (int32_t)(fl_a1));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return (int32_t)(x);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		int32_t none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -7927,6 +8063,13 @@ __attribute__((visibility("default"))) bool nemi_fdg_water_told(fl_arr_WaterPict
 	return r;
 }
 __attribute__((visibility("default"))) int32_t nemi_fdg_ripple_mode(fl_str fl_a0) {
+	if (TN_LIKELY(tn_lib_brief(fl_a0.ptr, fl_a0.len))) {
+		tn_lib_text s0;
+		tn_lib_fill(&s0, fl_a0.ptr, fl_a0.len);
+		tn_lib_ok(); // a short call
+		int32_t x = f_ripple_mode((tn_str *)&s0);
+		return (int32_t)(x);
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -7993,14 +8136,18 @@ __attribute__((visibility("default"))) bool nemi_fdg_ripple_proven(fl_str fl_a0)
 	return r;
 }
 __attribute__((visibility("default"))) bool nemi_fdg_ripple_asks(int32_t fl_a0, bool fl_a1) {
-	tn_lib_ok();
-	uint8_t x = f_ripple_asks((int32_t)(fl_a0), (uint8_t)((fl_a1) != 0));
-	return ((x) != 0);
+	{
+		tn_lib_ok(); // a short call
+		uint8_t x = f_ripple_asks((int32_t)(fl_a0), (uint8_t)((fl_a1) != 0));
+		return ((x) != 0);
+	}
 }
 __attribute__((visibility("default"))) RippleWay nemi_fdg_ripple_way(int32_t fl_a0, bool fl_a1, bool fl_a2, bool fl_a3, RippleWork fl_a4, float fl_a5, float fl_a6) {
-	tn_lib_ok();
-	S_ripple_plan_RippleWay x = f_ripple_way((int32_t)(fl_a0), (uint8_t)((fl_a1) != 0), (uint8_t)((fl_a2) != 0), (uint8_t)((fl_a3) != 0), fl_in_RippleWork(fl_a4), (float)(fl_a5), (float)(fl_a6));
-	return fl_out_RippleWay(x);
+	{
+		tn_lib_ok(); // a short call
+		S_ripple_plan_RippleWay x = f_ripple_way((int32_t)(fl_a0), (uint8_t)((fl_a1) != 0), (uint8_t)((fl_a2) != 0), (uint8_t)((fl_a3) != 0), fl_in_RippleWork(fl_a4), (float)(fl_a5), (float)(fl_a6));
+		return fl_out_RippleWay(x);
+	}
 }
 __attribute__((visibility("default"))) bool nemi_fdg_ripple_record(fl_arr_RippleTimes fl_a0, uint64_t fl_a1, RippleKind fl_a2, bool fl_a3, double fl_a4, uint64_t fl_a5) {
 	tn_lib_frame fr;
@@ -8069,6 +8216,23 @@ __attribute__((visibility("default"))) int32_t nemi_fdg_ripple_pack(fl_arr_f32 f
 	return r;
 }
 __attribute__((visibility("default"))) RippleSeat nemi_fdg_ripple_slot(fl_arr_RippleSlot fl_a0, uint64_t fl_a1, uint64_t fl_a2) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			S_ripple_plan_RippleSeat x = f_ripple_slot(&s0, (uint64_t)(fl_a1), (uint64_t)(fl_a2));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return fl_out_RippleSeat(x);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		RippleSeat none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -8108,6 +8272,13 @@ __attribute__((visibility("default"))) int32_t nemi_fdg_ripple_changes(fl_arr_f3
 	return r;
 }
 __attribute__((visibility("default"))) int32_t nemi_fdg_water_mode(fl_str fl_a0) {
+	if (TN_LIKELY(tn_lib_brief(fl_a0.ptr, fl_a0.len))) {
+		tn_lib_text s0;
+		tn_lib_fill(&s0, fl_a0.ptr, fl_a0.len);
+		tn_lib_ok(); // a short call
+		int32_t x = f_water_mode((tn_str *)&s0);
+		return (int32_t)(x);
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -8175,21 +8346,45 @@ __attribute__((visibility("default"))) bool nemi_fdg_water_proven(int32_t fl_a0,
 	return r;
 }
 __attribute__((visibility("default"))) int32_t nemi_fdg_water_why(int32_t fl_a0, bool fl_a1, bool fl_a2, bool fl_a3, bool fl_a4) {
-	tn_lib_ok();
-	int32_t x = f_water_why((int32_t)(fl_a0), (uint8_t)((fl_a1) != 0), (uint8_t)((fl_a2) != 0), (uint8_t)((fl_a3) != 0), (uint8_t)((fl_a4) != 0));
-	return (int32_t)(x);
+	{
+		tn_lib_ok(); // a short call
+		int32_t x = f_water_why((int32_t)(fl_a0), (uint8_t)((fl_a1) != 0), (uint8_t)((fl_a2) != 0), (uint8_t)((fl_a3) != 0), (uint8_t)((fl_a4) != 0));
+		return (int32_t)(x);
+	}
 }
 __attribute__((visibility("default"))) int32_t nemi_fdg_water_waits(int32_t fl_a0, int32_t fl_a1, bool fl_a2) {
-	tn_lib_ok();
-	int32_t x = f_water_waits((int32_t)(fl_a0), (int32_t)(fl_a1), (uint8_t)((fl_a2) != 0));
-	return (int32_t)(x);
+	{
+		tn_lib_ok(); // a short call
+		int32_t x = f_water_waits((int32_t)(fl_a0), (int32_t)(fl_a1), (uint8_t)((fl_a2) != 0));
+		return (int32_t)(x);
+	}
 }
 __attribute__((visibility("default"))) bool nemi_fdg_water_lite(WaterDraw fl_a0) {
-	tn_lib_ok();
-	uint8_t x = f_water_lite(fl_in_WaterDraw(fl_a0));
-	return ((x) != 0);
+	{
+		tn_lib_ok(); // a short call
+		uint8_t x = f_water_lite(fl_in_WaterDraw(fl_a0));
+		return ((x) != 0);
+	}
 }
 __attribute__((visibility("default"))) int32_t nemi_fdg_ripples_to_front(fl_arr_f32 fl_a0, fl_arr_f32 fl_a1) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len) && tn_lib_whole(fl_a1.ptr, fl_a1.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_arr s1 = { (tn_len)fl_a1.len, (tn_len)fl_a1.len, (void *)fl_a1.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			int32_t x = f_ripples_to_front(&s0, &s1);
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return (int32_t)(x);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		int32_t none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -8209,16 +8404,39 @@ __attribute__((visibility("default"))) int32_t nemi_fdg_ripples_to_front(fl_arr_
 	return r;
 }
 __attribute__((visibility("default"))) bool nemi_fdg_water_follows(int64_t fl_a0, int64_t fl_a1, int64_t fl_a2, int64_t fl_a3, int64_t fl_a4) {
-	tn_lib_ok();
-	uint8_t x = f_water_follows((int64_t)(fl_a0), (int64_t)(fl_a1), (int64_t)(fl_a2), (int64_t)(fl_a3), (int64_t)(fl_a4));
-	return ((x) != 0);
+	{
+		tn_lib_ok(); // a short call
+		uint8_t x = f_water_follows((int64_t)(fl_a0), (int64_t)(fl_a1), (int64_t)(fl_a2), (int64_t)(fl_a3), (int64_t)(fl_a4));
+		return ((x) != 0);
+	}
 }
 __attribute__((visibility("default"))) bool nemi_fdg_water_same_plane(float fl_a0, float fl_a1, float fl_a2) {
-	tn_lib_ok();
-	uint8_t x = f_water_same_plane((float)(fl_a0), (float)(fl_a1), (float)(fl_a2));
-	return ((x) != 0);
+	{
+		tn_lib_ok(); // a short call
+		uint8_t x = f_water_same_plane((float)(fl_a0), (float)(fl_a1), (float)(fl_a2));
+		return ((x) != 0);
+	}
 }
 __attribute__((visibility("default"))) bool nemi_fdg_water_box(fl_arr_SheetPoint fl_a0, fl_arr_u32 fl_a1, int64_t fl_a2, int64_t fl_a3, fl_arr_f32 fl_a4) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len) && tn_lib_whole(fl_a1.ptr, fl_a1.len) && tn_lib_whole(fl_a4.ptr, fl_a4.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_arr s1 = { (tn_len)fl_a1.len, (tn_len)fl_a1.len, (void *)fl_a1.ptr };
+		tn_arr s4 = { (tn_len)fl_a4.len, (tn_len)fl_a4.len, (void *)fl_a4.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			uint8_t x = f_water_box(&s0, &s1, (int64_t)(fl_a2), (int64_t)(fl_a3), &s4);
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return ((x) != 0);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		bool none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -8262,6 +8480,25 @@ __attribute__((visibility("default"))) bool nemi_fdg_water_box_seen(fl_arr_f32 f
 	return r;
 }
 __attribute__((visibility("default"))) bool nemi_fdg_scene_water_bounds(int32_t fl_a0, fl_arr_Fix fl_a1, fl_arr_Fix fl_a2, fl_arr_f64 fl_a3) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a1.ptr, fl_a1.len) && tn_lib_whole(fl_a2.ptr, fl_a2.len) && tn_lib_whole(fl_a3.ptr, fl_a3.len))) {
+		tn_arr s1 = { (tn_len)fl_a1.len, (tn_len)fl_a1.len, (void *)fl_a1.ptr };
+		tn_arr s2 = { (tn_len)fl_a2.len, (tn_len)fl_a2.len, (void *)fl_a2.ptr };
+		tn_arr s3 = { (tn_len)fl_a3.len, (tn_len)fl_a3.len, (void *)fl_a3.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			uint8_t x = f_scene_bounds((int32_t)(fl_a0), &s1, &s2, &s3);
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return ((x) != 0);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		bool none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -8283,6 +8520,25 @@ __attribute__((visibility("default"))) bool nemi_fdg_scene_water_bounds(int32_t 
 	return r;
 }
 __attribute__((visibility("default"))) bool nemi_fdg_scene_water_bounds_float(int32_t fl_a0, fl_arr_Float fl_a1, fl_arr_Float fl_a2, fl_arr_f64 fl_a3) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a1.ptr, fl_a1.len) && tn_lib_whole(fl_a2.ptr, fl_a2.len) && tn_lib_whole(fl_a3.ptr, fl_a3.len))) {
+		tn_arr s1 = { (tn_len)fl_a1.len, (tn_len)fl_a1.len, (void *)fl_a1.ptr };
+		tn_arr s2 = { (tn_len)fl_a2.len, (tn_len)fl_a2.len, (void *)fl_a2.ptr };
+		tn_arr s3 = { (tn_len)fl_a3.len, (tn_len)fl_a3.len, (void *)fl_a3.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			uint8_t x = f_scene_bounds_float((int32_t)(fl_a0), &s1, &s2, &s3);
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return ((x) != 0);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		bool none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -8304,6 +8560,23 @@ __attribute__((visibility("default"))) bool nemi_fdg_scene_water_bounds_float(in
 	return r;
 }
 __attribute__((visibility("default"))) bool nemi_fdg_scene_water_within(fl_arr_f64 fl_a0, double fl_a1, double fl_a2, double fl_a3) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			uint8_t x = f_scene_within(&s0, (double)(fl_a1), (double)(fl_a2), (double)(fl_a3));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return ((x) != 0);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		bool none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -8324,14 +8597,18 @@ __attribute__((visibility("default"))) bool nemi_fdg_scene_water_within(fl_arr_f
 	return r;
 }
 __attribute__((visibility("default"))) int32_t nemi_fdg_scene_water_detail(double fl_a0, double fl_a1, double fl_a2, double fl_a3, int32_t fl_a4, float fl_a5) {
-	tn_lib_ok();
-	int32_t x = f_scene_detail((double)(fl_a0), (double)(fl_a1), (double)(fl_a2), (double)(fl_a3), (int32_t)(fl_a4), (float)(fl_a5));
-	return (int32_t)(x);
+	{
+		tn_lib_ok(); // a short call
+		int32_t x = f_scene_detail((double)(fl_a0), (double)(fl_a1), (double)(fl_a2), (double)(fl_a3), (int32_t)(fl_a4), (float)(fl_a5));
+		return (int32_t)(x);
+	}
 }
 __attribute__((visibility("default"))) double nemi_fdg_scene_water_anchor(double fl_a0, double fl_a1) {
-	tn_lib_ok();
-	double x = f_scene_anchor((double)(fl_a0), (double)(fl_a1));
-	return (double)(x);
+	{
+		tn_lib_ok(); // a short call
+		double x = f_scene_anchor((double)(fl_a0), (double)(fl_a1));
+		return (double)(x);
+	}
 }
 __attribute__((visibility("default"))) bool nemi_fdg_scene_fall_beyond(fl_arr_Fix fl_a0, Fix fl_a1, Fix fl_a2, bool fl_a3, float fl_a4, Fix fl_a5, fl_arr_Fix fl_a6) {
 	tn_lib_frame fr;
@@ -8434,6 +8711,21 @@ __attribute__((visibility("default"))) bool nemi_fdg_scene_fall_fit_float(int32_
 	return r;
 }
 __attribute__((visibility("default"))) void nemi_fdg_scene_fall_seam(fl_arr_FallPoint fl_a0, int32_t fl_a1, bool fl_a2) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			f_fall_seam(&s0, (int32_t)(fl_a1), (uint8_t)((fl_a2) != 0));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return;
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		return;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -8447,16 +8739,26 @@ __attribute__((visibility("default"))) void nemi_fdg_scene_fall_seam(fl_arr_Fall
 	} else tn_lib_failed(&fr);
 }
 __attribute__((visibility("default"))) WaterWind nemi_fdg_scene_wind_sane(WaterWind fl_a0) {
-	tn_lib_ok();
-	S_water_scene_WaterWind x = f_wind_sane(fl_in_WaterWind(fl_a0));
-	return fl_out_WaterWind(x);
+	{
+		tn_lib_ok(); // a short call
+		S_water_scene_WaterWind x = f_wind_sane(fl_in_WaterWind(fl_a0));
+		return fl_out_WaterWind(x);
+	}
 }
 __attribute__((visibility("default"))) bool nemi_fdg_scene_wind_good(WaterGust fl_a0) {
-	tn_lib_ok();
-	uint8_t x = f_wind_good(fl_in_WaterGust(fl_a0));
-	return ((x) != 0);
+	{
+		tn_lib_ok(); // a short call
+		uint8_t x = f_wind_good(fl_in_WaterGust(fl_a0));
+		return ((x) != 0);
+	}
 }
 __attribute__((visibility("default"))) WaterWind nemi_fdg_scene_wind(WaterWind fl_a0, fl_arr_WaterGust fl_a1, double fl_a2, double fl_a3) {
+	if (TN_LIKELY(tn_lib_whole(fl_a1.ptr, fl_a1.len))) {
+		tn_arr s1 = { (tn_len)fl_a1.len, (tn_len)fl_a1.len, (void *)fl_a1.ptr };
+		tn_lib_ok(); // a short call
+		S_water_scene_WaterWind x = f_scene_wind(fl_in_WaterWind(fl_a0), &s1, (double)(fl_a2), (double)(fl_a3));
+		return fl_out_WaterWind(x);
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -8477,12 +8779,16 @@ __attribute__((visibility("default"))) WaterWind nemi_fdg_scene_wind(WaterWind f
 	return r;
 }
 __attribute__((visibility("default"))) float nemi_fdg_scene_sunk(double fl_a0) {
-	tn_lib_ok();
-	float x = f_scene_sunk((double)(fl_a0));
-	return (float)(x);
+	{
+		tn_lib_ok(); // a short call
+		float x = f_scene_sunk((double)(fl_a0));
+		return (float)(x);
+	}
 }
 __attribute__((visibility("default"))) float nemi_fdg_scene_sunk_light(double fl_a0, float fl_a1) {
-	tn_lib_ok();
-	float x = f_scene_sunk_light((double)(fl_a0), (float)(fl_a1));
-	return (float)(x);
+	{
+		tn_lib_ok(); // a short call
+		float x = f_scene_sunk_light((double)(fl_a0), (float)(fl_a1));
+		return (float)(x);
+	}
 }

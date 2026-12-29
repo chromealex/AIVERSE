@@ -9413,9 +9413,11 @@ __attribute__((visibility("default"))) fl_str nemi_fdg_look_kind_name(int32_t fl
 	return r;
 }
 __attribute__((visibility("default"))) int32_t nemi_fdg_look_cell_kind(int32_t fl_a0, bool fl_a1) {
-	tn_lib_ok();
-	int32_t x = f_cell_kind((int32_t)(fl_a0), (uint8_t)((fl_a1) != 0));
-	return (int32_t)(x);
+	{
+		tn_lib_ok(); // a short call
+		int32_t x = f_cell_kind((int32_t)(fl_a0), (uint8_t)((fl_a1) != 0));
+		return (int32_t)(x);
+	}
 }
 __attribute__((visibility("default"))) fl_arr_str nemi_fdg_look_terrain(fl_arr_TerrainRow fl_a0, fl_arr_GroundKind fl_a1, fl_arr_GroundLayer fl_a2, fl_arr_str fl_a3, fl_arr_u8 fl_a4, fl_arr_TextSpot fl_a5, fl_fn_str__void fl_a6) {
 	tn_lib_frame fr;
@@ -9652,6 +9654,22 @@ __attribute__((visibility("default"))) fl_str nemi_fdg_planet_detail_fault(int64
 	return r;
 }
 __attribute__((visibility("default"))) void nemi_fdg_planet_heights(fl_arr_u8 fl_a0, fl_arr_u8 fl_a1) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len) && tn_lib_whole(fl_a1.ptr, fl_a1.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_arr s1 = { (tn_len)fl_a1.len, (tn_len)fl_a1.len, (void *)fl_a1.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			f_heights_view_data(&s0, &s1);
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return;
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		return;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {

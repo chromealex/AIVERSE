@@ -21,7 +21,7 @@ const _GRAVEL = 4 // and behind it dirt and grass
 
 fn _lanes(all: [road_types.Lane[num.Num]]) -> [road_net.Lane[num.Num]] = map(all, l => road_net.Lane { use_of: l.use_of, width: l.width })
 
-fn _kind(k: road_types.Kind[num.Num]) -> road_net.Kind[num.Num] = road_net.Kind {
+fn kind(k: road_types.Kind[num.Num]) -> road_net.Kind[num.Num] = road_net.Kind {
 	name: k.id, highway: k.category=="highway", unpaved: k.surface>=_GRAVEL, median: k.median, forward: _lanes(k.forward), backward: _lanes(k.backward),
 	sides: [k.left.shoulder, k.left.sidewalk, k.right.shoulder, k.right.sidewalk]
 }
@@ -42,7 +42,7 @@ fn read(b: rules_doc.Book[num.Num], network: doc.At, kinds: [road_types.Kind[num
 	let bridges: [Bridge?] = map(all.bridges, b => b.there ? Bridge { scheme: b.scheme, material: b.material, open: b.open } : none)
 	return Roads {
 		kinds, bridges,
-		net: road_net.Net { nodes: all.nodes, edges: all.edges, kinds: map(kinds, k => _kind(k)), step: real.most(step, num.ratio(1, 8)), metres, ground: (x, y) => num.zero(), has_ground: false, issue: s => _nothing() }
+		net: road_net.Net { nodes: all.nodes, edges: all.edges, kinds: map(kinds, k => kind(k)), step: real.most(step, num.ratio(1, 8)), metres, ground: (x, y) => num.zero(), has_ground: false, issue: s => _nothing() }
 	}
 }
 

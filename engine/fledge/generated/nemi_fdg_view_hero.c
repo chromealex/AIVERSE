@@ -3464,24 +3464,32 @@ static void fl_tramp_e7661bee(void *self, tn_str * b0, int32_t b1, int64_t b2) {
 	((void (*)(void *, fl_str, int32_t, int64_t))((void **)self)[1])(((void **)self)[2], (fl_str){ tn_lib_cstr(b0), (b0)->len }, (int32_t)(b1), (int64_t)(b2));
 }
 __attribute__((visibility("default"))) StickHold nemi_fdg_stick_begin(StickLook fl_a0, StickHold fl_a1, vec2 fl_a2, vec2 fl_a3) {
-	tn_lib_ok();
-	S_hero_controls_StickHold x = f_stick_begin_view_hero(fl_in_StickLook(fl_a0), fl_in_StickHold(fl_a1), fl_in_vec2(fl_a2), fl_in_vec2(fl_a3));
-	return fl_out_StickHold(x);
+	{
+		tn_lib_ok(); // a short call
+		S_hero_controls_StickHold x = f_stick_begin_view_hero(fl_in_StickLook(fl_a0), fl_in_StickHold(fl_a1), fl_in_vec2(fl_a2), fl_in_vec2(fl_a3));
+		return fl_out_StickHold(x);
+	}
 }
 __attribute__((visibility("default"))) StickHold nemi_fdg_stick_move(StickLook fl_a0, StickHold fl_a1, vec2 fl_a2) {
-	tn_lib_ok();
-	S_hero_controls_StickHold x = f_stick_move_view_hero(fl_in_StickLook(fl_a0), fl_in_StickHold(fl_a1), fl_in_vec2(fl_a2));
-	return fl_out_StickHold(x);
+	{
+		tn_lib_ok(); // a short call
+		S_hero_controls_StickHold x = f_stick_move_view_hero(fl_in_StickLook(fl_a0), fl_in_StickHold(fl_a1), fl_in_vec2(fl_a2));
+		return fl_out_StickHold(x);
+	}
 }
 __attribute__((visibility("default"))) vec2 nemi_fdg_stick_value(StickLook fl_a0, StickHold fl_a1) {
-	tn_lib_ok();
-	S_vec2 x = f_stick_value_view_hero(fl_in_StickLook(fl_a0), fl_in_StickHold(fl_a1));
-	return fl_out_vec2(x);
+	{
+		tn_lib_ok(); // a short call
+		S_vec2 x = f_stick_value_view_hero(fl_in_StickLook(fl_a0), fl_in_StickHold(fl_a1));
+		return fl_out_vec2(x);
+	}
 }
 __attribute__((visibility("default"))) vec2 nemi_fdg_hero_ground(float fl_a0, float fl_a1, float fl_a2) {
-	tn_lib_ok();
-	S_vec2 x = f_on_ground_view_hero((float)(fl_a0), (float)(fl_a1), (float)(fl_a2));
-	return fl_out_vec2(x);
+	{
+		tn_lib_ok(); // a short call
+		S_vec2 x = f_on_ground_view_hero((float)(fl_a0), (float)(fl_a1), (float)(fl_a2));
+		return fl_out_vec2(x);
+	}
 }
 __attribute__((visibility("default"))) HeroOrder nemi_fdg_hero_frame(HeroRules fl_a0, HeroFrame fl_a1, fl_arr_HeroTarget fl_a2, HeroAim fl_a3) {
 	tn_lib_frame fr;

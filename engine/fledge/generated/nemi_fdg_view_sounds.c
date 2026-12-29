@@ -4240,22 +4240,30 @@ __attribute__((visibility("default"))) int32_t nemi_fdg_sounds_click(SoundVoice 
 	return r;
 }
 __attribute__((visibility("default"))) float nemi_fdg_sounds_cooled(float fl_a0, double fl_a1) {
-	tn_lib_ok();
-	float x = f_cooled_view_sounds((float)(fl_a0), (double)(fl_a1));
-	return (float)(x);
+	{
+		tn_lib_ok(); // a short call
+		float x = f_cooled_view_sounds((float)(fl_a0), (double)(fl_a1));
+		return (float)(x);
+	}
 }
 __attribute__((visibility("default"))) float nemi_fdg_sounds_level(float fl_a0) {
-	tn_lib_ok();
-	float x = f_level_view_sounds((float)(fl_a0));
-	return (float)(x);
+	{
+		tn_lib_ok(); // a short call
+		float x = f_level_view_sounds((float)(fl_a0));
+		return (float)(x);
+	}
 }
 __attribute__((visibility("default"))) int32_t nemi_fdg_sounds_change(float fl_a0, double fl_a1, bool fl_a2) {
-	tn_lib_ok();
-	int32_t x = f_change_view_sounds((float)(fl_a0), (double)(fl_a1), (uint8_t)((fl_a2) != 0));
-	return (int32_t)(x);
+	{
+		tn_lib_ok(); // a short call
+		int32_t x = f_change_view_sounds((float)(fl_a0), (double)(fl_a1), (uint8_t)((fl_a2) != 0));
+		return (int32_t)(x);
+	}
 }
 __attribute__((visibility("default"))) SoundEar nemi_fdg_sounds_ear(vec3 fl_a0, vec3 fl_a1, float fl_a2) {
-	tn_lib_ok();
-	S_game_sounds_SoundEar x = f_ear_view_sounds(fl_in_vec3(fl_a0), fl_in_vec3(fl_a1), (float)(fl_a2));
-	return fl_out_SoundEar(x);
+	{
+		tn_lib_ok(); // a short call
+		S_game_sounds_SoundEar x = f_ear_view_sounds(fl_in_vec3(fl_a0), fl_in_vec3(fl_a1), (float)(fl_a2));
+		return fl_out_SoundEar(x);
+	}
 }

@@ -1,3 +1,4 @@
+use ecs_world
 use game/ability_data
 use game/ai_controllers
 use game/arsenal
@@ -22422,9 +22423,18 @@ fn fill_nav_mesh_portal(r: Row, x: nav_mesh.Portal) {
 	x.y = num.of_bits(unchecked(u64(next(r))))
 }
 
+fn _wholes(r: Row) -> [int] = map(take_list_long(r), x => int(x))
+
+fn fill_living(r: Row, w: ecs_world.Entities) {
+	w.gens = _wholes(r)
+	w.alive = bytes_of(take_list_long(r))
+	w.free = _wholes(r)
+	w.later = map(take_list_entity(r), e => pools.in_world(e))
+}
+
 fn load(g: game.Game, r: Row) {
-	g.living = pools.Living { gens: halves_of(take_list_long(r)), alive: bytes_of(take_list_long(r)), free: halves_of(take_list_long(r)), later: take_list_entity(r) }
-	g.casting = pools.Living { gens: halves_of(take_list_long(r)), alive: bytes_of(take_list_long(r)), free: halves_of(take_list_long(r)), later: take_list_entity(r) }
+	fill_living(r, g.living)
+	fill_living(r, g.casting)
 	g.tick = next(r)
 	g.tick_rate = next(r)
 	g.restored = next(r)
@@ -22631,14 +22641,8 @@ fn load(g: game.Game, r: Row) {
 
 // The same into a match that is at work: who holds an object of it still holds the right one.
 fn refresh(g: game.Game, r: Row) {
-	fill_list_u32(r, g.living.gens)
-	fill_bytes(r, g.living.alive)
-	fill_list_u32(r, g.living.free)
-	fill_list_entity(r, g.living.later)
-	fill_list_u32(r, g.casting.gens)
-	fill_bytes(r, g.casting.alive)
-	fill_list_u32(r, g.casting.free)
-	fill_list_entity(r, g.casting.later)
+	fill_living(r, g.living)
+	fill_living(r, g.casting)
 	g.tick = next(r)
 	g.tick_rate = next(r)
 	g.restored = next(r)
@@ -22849,12 +22853,12 @@ fn save(g: game.Game, o: [long], cuts: [long]) {
 	give_list_long(o, map(g.living.gens, x => long(x)))
 	give_list_long(o, map(g.living.alive, x => long(x)))
 	give_list_long(o, map(g.living.free, x => long(x)))
-	give_list_entity(o, g.living.later)
+	give_list_entity(o, map(g.living.later, e => pools.of_world(e)))
 	push(cuts, len(o))
 	give_list_long(o, map(g.casting.gens, x => long(x)))
 	give_list_long(o, map(g.casting.alive, x => long(x)))
 	give_list_long(o, map(g.casting.free, x => long(x)))
-	give_list_entity(o, g.casting.later)
+	give_list_entity(o, map(g.casting.later, e => pools.of_world(e)))
 	push(cuts, len(o))
 	push(o, g.tick)
 	push(o, g.tick_rate)
