@@ -23,6 +23,7 @@ use face_shapes
 use flood
 use fog_sight
 use forest
+use glb_out
 use globe
 use grass_cover
 use grass_picture
@@ -1404,6 +1405,14 @@ fn _surface(nodes: [near_surface.NearNode], points: [vectors.Vec], corners, ids:
 	ranges: [building_pages.RoomRange], vertices: int, parts: [building_pages.RoomPart], materials: int, before, after: [int], limit: int, out: [int]
 ) -> [building_pages.RoomGroup] {
 	return building_pages.rooms(ranges, vertices, parts, materials, before, after, limit, out)
+}
+
+// Buildings as a glTF file (engine/buildings/BuildingGlbWriter.h).
+@export(nemi_fdg_glb_write) fn glb_write(
+	points: [f32], corners: [int], meshes: [glb_out.GlbMesh], names: [str], parts: [glb_out.GlbPart], looks: [glb_out.GlbLook],
+	look_names, pictures: [str], lights: [glb_out.GlbLight], light_names: [str]
+) -> [u8]! {
+	return glb_out.write(points, corners, meshes, names, parts, looks, look_names, pictures, lights, light_names)?
 }
 
 // What a server tells about the lifts of a building (engine/buildings/BuildingLiftReplication.h).

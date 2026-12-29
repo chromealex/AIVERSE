@@ -1218,7 +1218,7 @@ static inline S_vec3 f__way_planet_map(S_planet_map_MapGlobe v0, float v1, float
 static void f_globe(tn_arr * v0, tn_arr * v1, S_planet_map_MapGlobe v2, S_vec3 v3, int32_t v4);
 static void f_planet(tn_arr * v0, tn_arr * v1, tn_arr * v2, tn_arr * v3, tn_arr * v4, S_planet_map_MapGlobe v5, tn_arr * v6, float v7);
 static inline S_vec3 f_planet_at(S_planet_map_MapGlobe v0, float v1, float v2);
-static inline S_playtest_frame_PlaytestView f__view(double v0, double v1, double v2, double v3, int32_t v4);
+static inline S_playtest_frame_PlaytestView f__view_playtest_frame(double v0, double v1, double v2, double v3, int32_t v4);
 static inline int32_t f__near_playtest_frame(double v0);
 static inline S_playtest_frame_PlaytestView f_view_playtest_frame(tn_arr * v0, tn_arr * v1, int32_t v2);
 static void f__set_playtest_frame(tn_arr * v0, int32_t v1, int32_t v2);
@@ -14639,7 +14639,7 @@ break;
 }
 return t_1;
 }
-static inline S_playtest_frame_PlaytestView f__view(double v0, double v1, double v2, double v3, int32_t v4) {
+static inline S_playtest_frame_PlaytestView f__view_playtest_frame(double v0, double v1, double v2, double v3, int32_t v4) {
 int32_t v5;
 double v6;
 int32_t t_1 = 64 > v4 ? 64 : v4;
@@ -14681,7 +14681,7 @@ double t_7 = ((double *)v0->p)[t_6];
 int64_t t_8 = (int64_t)3;
 if (__builtin_expect((uint64_t)t_8 >= (uint64_t)v0->len, 0)) tn_panic(1, 117977382947, t_8, v0->len);
 double t_9 = ((double *)v0->p)[t_8];
-S_playtest_frame_PlaytestView t_10 = f__view(t_3, t_5, t_7, t_9, v2);
+S_playtest_frame_PlaytestView t_10 = f__view_playtest_frame(t_3, t_5, t_7, t_9, v2);
 return t_10;
 }
 v3 = (1e300);
@@ -14726,7 +14726,7 @@ v6 = (64.0);
 double t_26 = tn_max_f64((v5 - v3), (v6 - v4));
 double t_27 = tn_max_f64((4.0), ((0.05) * t_26));
 v8 = t_27;
-S_playtest_frame_PlaytestView t_28 = f__view((v3 - v8), (v4 - v8), (v5 + v8), (v6 + v8), v2);
+S_playtest_frame_PlaytestView t_28 = f__view_playtest_frame((v3 - v8), (v4 - v8), (v5 + v8), (v6 + v8), v2);
 return t_28;
 }
 static void f__set_playtest_frame(tn_arr * v0, int32_t v1, int32_t v2) {

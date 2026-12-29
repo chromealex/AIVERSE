@@ -10896,6 +10896,49 @@ FL_STATIC_ASSERT(sizeof(RoomPart) == 8);
 FL_STATIC_ASSERT(FL_ALIGNOF(RoomPart) == 4);
 FL_STATIC_ASSERT(offsetof(RoomPart, material) == 0);
 FL_STATIC_ASSERT(offsetof(RoomPart, count) == 4);
+typedef struct GlbMesh { int32_t first_point; int32_t points; int32_t first_part; int32_t parts; int32_t levels; vec3 low; vec3 high; float most; bool node; } GlbMesh; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(GlbMesh) == 52);
+FL_STATIC_ASSERT(FL_ALIGNOF(GlbMesh) == 4);
+FL_STATIC_ASSERT(offsetof(GlbMesh, first_point) == 0);
+FL_STATIC_ASSERT(offsetof(GlbMesh, points) == 4);
+FL_STATIC_ASSERT(offsetof(GlbMesh, first_part) == 8);
+FL_STATIC_ASSERT(offsetof(GlbMesh, parts) == 12);
+FL_STATIC_ASSERT(offsetof(GlbMesh, levels) == 16);
+FL_STATIC_ASSERT(offsetof(GlbMesh, low) == 20);
+FL_STATIC_ASSERT(offsetof(GlbMesh, high) == 32);
+FL_STATIC_ASSERT(offsetof(GlbMesh, most) == 44);
+FL_STATIC_ASSERT(offsetof(GlbMesh, node) == 48);
+typedef struct GlbPart { int32_t look; int32_t first; int32_t count; } GlbPart; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(GlbPart) == 12);
+FL_STATIC_ASSERT(FL_ALIGNOF(GlbPart) == 4);
+FL_STATIC_ASSERT(offsetof(GlbPart, look) == 0);
+FL_STATIC_ASSERT(offsetof(GlbPart, first) == 4);
+FL_STATIC_ASSERT(offsetof(GlbPart, count) == 8);
+typedef struct GlbLook { vec3 color; vec3 glow; vec4 turn; float angle; float metallic; float roughness; float strength; float normal_scale; float hollow; int32_t base; int32_t rough; int32_t normal; int32_t shade; int32_t light; bool early; } GlbLook; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(GlbLook) == 88);
+FL_STATIC_ASSERT(FL_ALIGNOF(GlbLook) == 4);
+FL_STATIC_ASSERT(offsetof(GlbLook, color) == 0);
+FL_STATIC_ASSERT(offsetof(GlbLook, glow) == 12);
+FL_STATIC_ASSERT(offsetof(GlbLook, turn) == 24);
+FL_STATIC_ASSERT(offsetof(GlbLook, angle) == 40);
+FL_STATIC_ASSERT(offsetof(GlbLook, metallic) == 44);
+FL_STATIC_ASSERT(offsetof(GlbLook, roughness) == 48);
+FL_STATIC_ASSERT(offsetof(GlbLook, strength) == 52);
+FL_STATIC_ASSERT(offsetof(GlbLook, normal_scale) == 56);
+FL_STATIC_ASSERT(offsetof(GlbLook, hollow) == 60);
+FL_STATIC_ASSERT(offsetof(GlbLook, base) == 64);
+FL_STATIC_ASSERT(offsetof(GlbLook, rough) == 68);
+FL_STATIC_ASSERT(offsetof(GlbLook, normal) == 72);
+FL_STATIC_ASSERT(offsetof(GlbLook, shade) == 76);
+FL_STATIC_ASSERT(offsetof(GlbLook, light) == 80);
+FL_STATIC_ASSERT(offsetof(GlbLook, early) == 84);
+typedef struct GlbLight { vec3 at; vec3 color; float intensity; float range; } GlbLight; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(GlbLight) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(GlbLight) == 4);
+FL_STATIC_ASSERT(offsetof(GlbLight, at) == 0);
+FL_STATIC_ASSERT(offsetof(GlbLight, color) == 12);
+FL_STATIC_ASSERT(offsetof(GlbLight, intensity) == 24);
+FL_STATIC_ASSERT(offsetof(GlbLight, range) == 28);
 typedef struct LiftNow { int64_t height; uint64_t revision; uint32_t name; uint32_t floor; uint32_t wanted; uint32_t elapsed; uint32_t riders; uint8_t phase; } LiftNow; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(LiftNow) == 40);
 FL_STATIC_ASSERT(FL_ALIGNOF(LiftNow) == 8);
@@ -14646,6 +14689,26 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_RoomRange) == FL_ALIGNOF(int64_t));
 #define FL_TYPE_fl_arr_RoomPart
 typedef struct { RoomPart *ptr; int64_t len; } fl_arr_RoomPart;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_RoomPart) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_GlbMesh
+#define FL_TYPE_fl_arr_GlbMesh
+typedef struct { GlbMesh *ptr; int64_t len; } fl_arr_GlbMesh;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_GlbMesh) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_GlbPart
+#define FL_TYPE_fl_arr_GlbPart
+typedef struct { GlbPart *ptr; int64_t len; } fl_arr_GlbPart;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_GlbPart) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_GlbLook
+#define FL_TYPE_fl_arr_GlbLook
+typedef struct { GlbLook *ptr; int64_t len; } fl_arr_GlbLook;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_GlbLook) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_GlbLight
+#define FL_TYPE_fl_arr_GlbLight
+typedef struct { GlbLight *ptr; int64_t len; } fl_arr_GlbLight;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_GlbLight) == FL_ALIGNOF(int64_t));
 #endif
 #ifndef FL_TYPE_fl_arr_LiftNow
 #define FL_TYPE_fl_arr_LiftNow
@@ -18682,6 +18745,8 @@ void nemi_fdg_page_fill(fl_arr_u8 page, int32_t r, int32_t g, int32_t b, int32_t
 void nemi_fdg_page_paint(fl_arr_u8 page, int32_t size, fl_arr_PageChart charts, int32_t material, fl_arr_u8 pattern, int32_t n);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_RoomGroup nemi_fdg_room_groups(fl_arr_RoomRange ranges, int32_t vertices, fl_arr_RoomPart parts, int32_t materials, fl_arr_int before, fl_arr_int after, int32_t limit, fl_arr_int a7);
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_glb_write(fl_arr_f32 points, fl_arr_int corners, fl_arr_GlbMesh meshes, fl_arr_str names, fl_arr_GlbPart parts, fl_arr_GlbLook looks, fl_arr_str look_names, fl_arr_str pictures, fl_arr_GlbLight lights, fl_arr_str light_names, fl_arr_u8 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_str nemi_fdg_lift_fault(uint64_t scene, fl_arr_LiftNow lifts, fl_arr_LiftRider riders);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */

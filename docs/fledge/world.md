@@ -155,6 +155,9 @@ and `plants.cpp` keep sums of its meshes and pictures.
 - Meadows, brushes, fire and wind for a picture and pages of buildings are the same to the bit; `tests/fledge/meadow.cpp`, `ground_brush.cpp`,
   `nature_cues.cpp`, `building_pages.cpp` keep digests of the C++. Where two flames or scars have the same key, their order was not fixed
   before; now it is. If a building has several faults, another one of them may be named.
+- Buildings as `.glb` files (`glb_out.fdg`, `engine/buildings/BuildingGlbWriter.h`): 40 made-up buildings give the same data to the byte and the same
+  JSON as the C++, only its numbers now have all digits of a float (the C++ wrote six) and empty lists are left out. A mesh of 200,000 points takes
+  as long as before (20 to 30 ms on a busy machine).
 - Slower are one look into the field of fire and wind (12 to 79 ns), the sounds of fires and tornadoes (0.85 to 1.4 us) and the smallest dab (58 to
   79 ns), by the time of calls from C++, and the choice among hundreds of scars (up to 1.1).
 - The ground and the ways of a building between its boxes (`building_ground.fdg`, `engine/buildings/BuildingNavSource.h`), the packets of the
