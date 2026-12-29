@@ -241,7 +241,7 @@ struct _Fade {
 // A stream of vertices fits the model: "" or what is wrong. `ready`: the card can read it.
 fn stream_trouble(d: drawn_model.Draw, ready: bool) -> str {
 	if let s = d.stream {
-		if !_stream_fits(d.model, s) { return "model vertex override: rejected invalid/pooled 60B stream" }
+		if !stream_fits(d.model, s) { return "model vertex override: rejected invalid/pooled 60B stream" }
 	} else {
 		return ""
 	}
@@ -251,7 +251,7 @@ fn stream_trouble(d: drawn_model.Draw, ready: bool) -> str {
 	return ""
 }
 
-fn _stream_fits(m: drawn_model.Model, s: drawn_model.Stream) -> bool {
+fn stream_fits(m: drawn_model.Model, s: drawn_model.Stream) -> bool {
 	if s.buffer==0||s.count==0||m.vertices==0||m.indices==0 { return false }
 	if m.pool||m.base_vertex!=0||m.first_index!=0||m.in_clusters { return false }
 	var end: long = 0
@@ -270,7 +270,7 @@ fn _stream_fits(m: drawn_model.Model, s: drawn_model.Stream) -> bool {
 // there are any, keep the shapes.
 fn own_level_fits(d: drawn_model.Draw, graphs_fit: bool) -> bool {
 	let m = d.model
-	if !d.own_level||d.level<0||len(m.skins)>0||d.still!=none||d.variant>=0||len(d.node_looks)>0||len(d.shapes)>0||d.baked!=none||
+	if !d.own_level||d.level<0||d.traced!=none||len(m.skins)>0||d.still!=none||d.variant>=0||len(d.node_looks)>0||len(d.shapes)>0||d.baked!=none||
 		d.stream!=none||d.chosen!=none||len(d.chosen_parts)>0||len(d.chosen_shadows)>0||m.in_clusters||m.sight!=none||len(m.rules)>0||
 		len(d.places)>0&&len(d.places)!=len(m.nodes)||len(d.looks)>0&&len(d.looks)<len(m.looks)||!graphs_fit { return false }
 	for n in m.nodes {
