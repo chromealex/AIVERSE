@@ -6,7 +6,7 @@ Input: a directory written by a native Vulkan run with NEMI_SHADER_CORPUS_DIR=<d
 stage = vert | frag | comp | rq.
 
 Step 1 (this script): optional GLSL -> SPIR-V with the WebGPU prelude (--glsl-tool,
-tools/webgpu/glsl_webgpu_spv.cpp), then SPIR-V -> WGSL with Tint (`tint --format wgsl`). Writes <out>/<name>.wgsl
+tools/webgpu/fledge), then SPIR-V -> WGSL with Tint (`tint --format wgsl`). Writes <out>/<name>.wgsl
 for each success and <out>/report.json with per-shader status and the first error line.
 Step 2: tools/webgpu/validate_wgsl.mjs compiles every WGSL module in a real browser (WebGPU)
 and adds the browser verdict to the same report.

@@ -6,6 +6,8 @@ use blake
 use box_gpu
 use box_tests
 use box_trees
+use morton_routes
+use route_costs
 use breaking
 use collab_change
 use collab_document
@@ -921,6 +923,43 @@ fn _trees(entries, nodes: [u32], roots: int) -> [u32] {
 	box_trees.mend(entries, nodes, boxes, bits, inverse, dirty)??box_trees.Mended { leaves: -1, parents: 0, roots: 0, all: false }
 @export(nemi_fdg_mask) fn box_mask(list, counters, out: [u32]) { box_trees.mask(list, counters, out) }
 @export(nemi_fdg_ray_hits) fn ray_hits(boxes, rays: [f32], out: [long]) { box_trees.ray_hits(boxes, rays, out) }
+
+// Trees that stay on the graphics device: what they need, and what the ways cost.
+@export(nemi_fdg_morton_route) fn morton_route(ready: bool, old: morton_routes.MortonStamp, next: morton_routes.MortonUpdate) -> int =
+	morton_routes.choose(ready, old, next)
+@export(nemi_fdg_morton_step) fn morton_step(old_names: [u64], old_boxes: [f32], old_source: u64, stamp: morton_routes.MortonStamp, names: [u64], boxes: [f32],
+	source, scene, storage: u64, space: [f32], dirty: [u32], out: [morton_routes.MortonUpdate]) -> bool {
+	let old = morton_routes.Boxes { names: old_names, boxes: old_boxes, source: old_source }
+	if let u = morton_routes.propose(old, stamp, morton_routes.Boxes { names, boxes, source }, scene, storage, space, dirty) {
+		out[0] = u
+		return true
+	}
+	return false
+}
+@export(nemi_fdg_trials_fine) fn trials_fine(l: morton_routes.TrialLimits) -> bool = morton_routes.trials_fine(l)
+@export(nemi_fdg_trial) fn trial(state: [morton_routes.TrialState], l: morton_routes.TrialLimits, frame: u64, instances: long, nodes: u64, ranges: long) -> bool =
+	morton_routes.reserve(state, l, frame, instances, nodes, ranges)
+@export(nemi_fdg_way_prepare) fn way_prepare(key: [route_costs.WayKey], costs: [route_costs.WayCost], asked: route_costs.WayKey) -> bool =
+	route_costs.prepare(key, costs, asked)
+@export(nemi_fdg_way_record) fn way_record(key: [route_costs.WayKey], costs: [route_costs.WayCost], asked: route_costs.WayKey, way, source: int, cpu_ms, gpu_ms: f64) -> bool =
+	route_costs.record(key, costs, asked, way, source, cpu_ms, gpu_ms)
+@export(nemi_fdg_way_estimate) fn way_estimate(key: route_costs.WayKey, costs: [route_costs.WayCost], way: int) -> route_costs.WayCost =
+	route_costs.estimate(key, costs, way)
+@export(nemi_fdg_way_prefer) fn way_prefer(key: [route_costs.WayKey], costs: [route_costs.WayCost], way: int, allowed: bool) -> bool =
+	route_costs.prefer(key, costs, way, allowed)
+@export(nemi_fdg_work_class_fine) fn work_class_fine(kind: [u32]) -> bool = route_costs.class_fine(kind, 0)
+@export(nemi_fdg_work_class) fn work_class(boxes, cells: [f32], words: [u32], matrix: [f32], width, height: long, out: [u32]) -> bool =
+	route_costs.classify(boxes, cells, words, matrix, width, height, out)
+@export(nemi_fdg_work_place) fn work_place(kinds, kind: [u32]) -> int = route_costs.place(kinds, kind)
+@export(nemi_fdg_work_use) fn work_use(kinds: [u32], used: [u64], kind: [u32], frame: u64, create: bool) -> int =
+	route_costs.use_place(kinds, used, kind, frame, create)
+@export(nemi_fdg_box_work_fine) fn box_work_fine(w: route_costs.BoxWork) -> bool = route_costs.work_fine(w)
+@export(nemi_fdg_box_measure) fn box_measure(costs: [route_costs.BoxCost], count: int, w: route_costs.BoxWork, backend, source: int, cost: [f64], tick, gap: u64) -> int =
+	route_costs.measure(costs, count, w, backend, source, cost, tick, gap)
+@export(nemi_fdg_box_measured) fn box_measured(costs: [route_costs.BoxCost], w: route_costs.BoxWork, backend: int, now: u64, samples: long, age: u64) -> int =
+	route_costs.measured(costs, w, backend, now, samples, age)
+@export(nemi_fdg_box_route) fn box_route(w: route_costs.BoxWork, ways: [route_costs.BoxWay], costs: [route_costs.BoxCost], p: route_costs.BoxPolicy, current: int,
+	now, changed: u64) -> route_costs.BoxRoute = route_costs.route(w, ways, costs, p, current, now, changed)
 
 // The same work on the GPU: engine/spatial/Gpu*.h.
 @export(nemi_fdg_box_gpu_supported) fn box_gpu_supported(door: ptr, buffers: int, resident: bool) -> bool = box_gpu.supported(gpu.Gpu { door }, buffers, resident)
