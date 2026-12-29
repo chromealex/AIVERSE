@@ -6,6 +6,7 @@ Code: `engine/gfx` and the C++ of `engine/compute`; the shaders are with [render
 | --- | --- | --- |
 | Shaders of the engine as text for Vulkan and WebGPU: bindings, `main()` with the depth of Vulkan, inputs of four bytes, the hash | `engine/fledge/glsl_text.fdg` | C++ of `engine/gfx/vulkan/VkGlslText.cpp` |
 | Vulkan device: instance, device, window, memory, buffers, textures, pipelines, draws, compute, ray tracing, reads, times | `engine/gfx/fledge/vulkan/*.fdg` over `vk` of Fledge | C++ of `engine/gfx/vulkan/` (12 files) |
+| GLSL to SPIR-V with glslang: programs, compute shaders, files of compiled ones, recordings | `engine/gfx/fledge/vulkan/shaders.fdg` over the C interface of glslang | C++ of `engine/gfx/vulkan/VkShaderCompiler.cpp` |
 | Virtual textures: slots of the atlas and the page table, mip levels of a page, which pages to load, reading what the GPU asks for, the file of pages; levels of a streamed texture | `engine/fledge/{virtual_pages,page_mips,virtual_prefetch,page_archive,texture_residency}.fdg` | C++ in 8 headers `engine/gfx/VirtualTexture*.h`, `TextureMipResidency.h` |
 | Direct3D 11 and 9: device, window, target, resources, draws, reads | `engine/gfx/d3d/fledge/direct3d/*.fdg` over `com` of Fledge | C++ of `engine/gfx/d3d/` |
 | Metal device: window, buffers, textures, pipelines, draws, indirect draws from the CPU and the GPU, mesh shaders, compute, ray tracing, reads, times | `engine/gfx/metal/fledge/metal/*.fdg` over `objc` of Fledge | `engine/gfx/metal/GfxMetal.mm`, `MetalRayTracing.h` |
@@ -19,7 +20,8 @@ opens the device and gives back a function; every operation goes through it with
 (`nemi_cpu_fdg`, `CpuDevice.cpp`) are made the same way. The names of the Windows SDK for Direct3D come from `bind.sh` in its directory.
 Metal (`nemi_metal_fdg`, `MetalDevice.mm`) sends its messages with `metal/api.c`, which `bind.py` makes from `messages.txt`: a call of
 `objc_msgSend` with fixed types for each message. `MetalDevice.mm` keeps the packed shaders (`MetalShaderAssets.h`). It writes pipelines, textures, uniforms, buffers and draws into a list and sends
-that with one call, before any other operation or when the list is full: a call into Fledge costs more than most of them. GLSL is compiled by glslang there (`VkShaderCompiler.cpp`).
+that with one call, before any other operation or when the list is full: a call into Fledge costs more than most of them.
+`shaders.fdg` is a function for the whole program, as programs are compiled by threads: what these share is memory of C behind a mutex.
 
 ## A graphics device for code in Fledge
 
@@ -41,6 +43,8 @@ Milliseconds on one core of an x64 Linux machine, `-O2` for the C++ and the rele
 | --- | --- | --- |
 | Text of 72 files with shaders, 4.5 MB, to GLSL 4.50 | 12.7 | 13.0 |
 | Hash of the same text | 5.9 | 5.8 |
+| 173 compute shaders that were compiled before, from their files | 414 (compiled again) | 17 |
+| 40 programs from their files | 3.0 | 3.1 |
 
 Vulkan, instructions per operation with those of the driver (lavapipe, callgrind; times of so short calls are noise on a shared machine):
 

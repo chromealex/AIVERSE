@@ -1,0 +1,165 @@
+// The files of saved and recorded matches (apps/client/MatchFiles.h): which names a file may have and where the parts of it are. The parts
+// stay in the memory of the host, a match may have 256 MB.
+// Letters AVMF, 1 as 16 bits, 1 for a record; then the map and the settings as texts, the seed and the sum of the content as 64 bits. Behind them
+// one text with the record, or one with the match and a byte with the number of computer players, a byte and a text for each. A text has its size before it.
+use byte_words
+
+const _MARK = 0x464d5641
+
+const _OLD_MATCH = 0x56535452 // RTSV, how matches of 4.x begin
+
+const PLAYER = 3 // numbers for a computer player: who, where the text is, its size
+
+// What is wrong.
+const GOOD = 0
+const UNKNOWN = 1
+const OLD = 2
+const BROKEN = 3
+
+value struct MatchPlaces {
+	seed: u64
+	content: u64
+	map: int
+	map_size: int
+	setup: int
+	setup_size: int
+	body: int
+	body_size: int
+	players: int
+	fault: int
+}
+
+fn is_name(s: str) -> bool {
+	if len(s)==0||len(s)>64 { return false }
+	for i in 0..len(s) {
+		let c = s[i]
+		if !(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='-') { return false }
+	}
+	return true
+}
+
+// Of a file: 0 it is none of ours, 1 a match, 2 a bare record.
+fn kind_of(stem, ending: str, record: bool) -> int {
+	if !is_name(stem) { return 0 }
+	return ending==(record ? ".avreplay" : ".avsave") ? 1 : record&&ending==".rpl" ? 2 : 0
+}
+
+fn _long(out: [u8], x: u64) { for i in 0..8 { push(out, int(x>>8*i&255)) } }
+
+// The size of a text. It stands before it.
+fn _size(out: [u8], n: int) { for i in 0..4 { push(out, n>>8*i&255) } }
+
+fn _text(out: [u8], s: str) {
+	_size(out, len(s))
+	for i in 0..len(s) { push(out, s[i]) }
+}
+
+// All before the record or the match.
+fn head(map, setup: str, seed, content: u64, record: bool, body: int) -> [u8] {
+	let out: [u8] = []
+	_size(out, _MARK)
+	push(out, 1)
+	push(out, 0)
+	push(out, record ? 1 : 0)
+	_text(out, map)
+	_text(out, setup)
+	_long(out, seed)
+	_long(out, content)
+	_size(out, body)
+	return out
+}
+
+struct _Reader {
+	from: [u8]
+	at: int
+	good: bool
+}
+
+// The place of the next `n` bytes, 0 where there are not so many.
+fn _next(r: _Reader, n: int) -> int {
+	if n<0||n>len(r.from)-r.at {
+		r.good = false
+		r.at = len(r.from)
+		return 0
+	}
+	r.at += n
+	return r.at-n
+}
+
+fn _byte(r: _Reader) -> int {
+	let at = _next(r, 1)
+	return r.good ? r.from[at] : 0
+}
+
+fn _word(r: _Reader) -> int {
+	let at = _next(r, 4)
+	return r.good ? byte_words.get(r.from, at) : 0
+}
+
+fn _wide(r: _Reader) -> u64 {
+	let at = _next(r, 8)
+	if !r.good { return 0 }
+	return u64(long(byte_words.get(r.from, at))&0xffffffff|long(byte_words.get(r.from, at+4))<<32)
+}
+
+// Where the parts are; `players` has room for 255. A record is good or not only when the host has read it.
+fn places(from: [u8], record: bool, players: [int]) -> MatchPlaces {
+	var out = MatchPlaces { seed: 0, content: 0, map: 0, map_size: 0, setup: 0, setup_size: 0, body: 0, body_size: 0, players: 0, fault: UNKNOWN }
+	let r = _Reader { from, at: 0, good: true }
+	if _word(r)!=_MARK||_byte(r)!=1||_byte(r)!=0||!r.good||_byte(r)!=(record ? 1 : 0) { return out }
+	let map = _word(r)
+	out.map = _next(r, map)
+	let setup = _word(r)
+	out.setup = _next(r, setup)
+	out.seed = _wide(r)
+	out.content = _wide(r)
+	let body = _word(r)
+	out.body = _next(r, body)
+	if r.good {
+		out.map_size = map
+		out.setup_size = setup
+		out.body_size = body
+	}
+	if !record {
+		if out.body_size>=4&&byte_words.get(from, out.body)==_OLD_MATCH {
+			out.fault = OLD
+			return out
+		}
+		let count = _byte(r)
+		for i in 0..count {
+			if !r.good { break }
+			players[i*PLAYER] = _byte(r)
+			let n = _word(r)
+			players[i*PLAYER+1] = _next(r, n)
+			players[i*PLAYER+2] = n
+		}
+		out.players = count
+	}
+	out.fault = r.good&&r.at==len(from)&&map>0 ? GOOD : BROKEN
+	return out
+}
+
+fn _many(n: int) -> str {
+	let out: [u8] = []
+	for _ in 0..n { push(out, 97) }
+	return str(out)
+}
+
+test "names" {
+	assert is_name("a-Z_09")&&!is_name("")&&!is_name("../a")&&!is_name("a.b")&&!is_name(_many(65))&&is_name(_many(64))
+	assert kind_of("a", ".avsave", false)==1&&kind_of("a", ".avsave", true)==0&&kind_of("a", ".rpl", true)==2&&kind_of("a", ".rpl", false)==0
+}
+
+test "a file comes back" {
+	let all = head("maps/a.json", "{}", 7, 0xfedcba9876543210, false, 5)
+	for c in "match" { push(all, c) }
+	for c in [1, 4, 2, 0, 0, 0, 65, 66] { push(all, c) }
+	let players = array(255*PLAYER, 0)
+	let p = places(all, false, players)
+	assert p.fault==GOOD&&p.seed==7&&p.content==0xfedcba9876543210&&p.map_size==11&&p.setup_size==2&&p.body_size==5&&p.players==1
+	assert all[p.map]=='m'&&all[p.setup]=='{'&&all[p.body]=='m'&&players[0]==4&&players[2]==2&&all[players[1]]==65
+	assert places(all, true, players).fault==UNKNOWN
+	pop(all)
+	assert places(all, false, players).fault==BROKEN
+	assert places([], false, players).fault==UNKNOWN
+}

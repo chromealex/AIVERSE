@@ -2,18 +2,18 @@
 // A game-independent ordering policy. It never discards gameplay events,
 // mutates ECS, or issues RHI commands. Existing FIFO drain remains the default.
 #pragma once
-#include "engine/core/SceneRows.h"
 #include <algorithm>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
-#include <queue>
-#include <unordered_map>
-#include <utility>
+#include <span>
 #include <vector>
 
 namespace nemi::fx {
+
+// engine/fledge/cue_graph.fdg, `rank`. Actions are 0 Play, 1 Move, 2 Stop, 3 Kill. Gives how many places are in `out`.
+size_t rankCues(std::span<const uint64_t> keys, std::span<const uint8_t> actions, std::span<const double> scores,
+                size_t limit, std::span<uint32_t> out);
 
 // Each nonzero instance key is a FIFO group: a Stop/Kill can NEVER overtake
 // that instance's Play/Move, even if another effect has higher significance.
@@ -21,61 +21,19 @@ namespace nemi::fx {
 template<class Cue, class Score>
 std::vector<size_t> rankPresentationCues(const std::deque<Cue>& queued,
                                          size_t limit, Score&& significance) {
-    std::vector<size_t> result;
-    if(limit==0 || queued.empty()) return result;
-    struct Group {
-        std::vector<size_t> indices;
-        size_t next=0;
-        bool needsLifecycle=false;
-    };
-    std::vector<Group> groups;
-    groups.reserve(queued.size());
-    view::SceneRows<size_t> keyed;
-    keyed.reserve(queued.size());
-    for(size_t index=0;index<queued.size();++index) {
-        const auto& cue=queued[index];
-        size_t group=groups.size();
-        if(cue.key!=0) {
-            const auto [it,inserted]=keyed.emplace(cue.key,group);
-            if(!inserted) group=it->second;
-            else groups.emplace_back();
-        } else groups.emplace_back();
-        groups[group].indices.push_back(index);
-        if(cue.action==Cue::Action::Kill || cue.action==Cue::Action::Stop)
-            groups[group].needsLifecycle=true;
+    const size_t n=queued.size();
+    if(limit==0 || n==0) return {};
+    std::vector<uint64_t> keys(n);
+    std::vector<uint8_t> actions(n);
+    std::vector<double> scores(n);
+    std::vector<uint32_t> order(std::min(limit,n));
+    for(size_t i=0;i<n;++i) {
+        keys[i]=queued[i].key;
+        actions[i]=static_cast<uint8_t>(queued[i].action);
+        scores[i]=static_cast<double>(significance(queued[i]));
     }
-    struct Candidate {double score;size_t index;size_t group;};
-    struct Less {
-        bool operator()(const Candidate& a,const Candidate& b) const {
-            if(a.score!=b.score)return a.score<b.score;
-            return a.index>b.index; // stable producer order for ties
-        }
-    };
-    std::priority_queue<Candidate,std::vector<Candidate>,Less> ready;
-    const auto candidate=[&](size_t g) {
-        const auto& group=groups[g];
-        const size_t idx=group.indices[group.next];
-        const auto& cue=queued[idx];
-        const double raw=static_cast<double>(significance(cue));
-        const double score=std::isfinite(raw)?std::clamp(raw,0.0,1000000.0):0.0;
-        // Preserve lifecycle under saturation; priority inheritance ensures
-        // any Play/Move that a queued Stop/Kill depends on is also drained.
-        const bool lifecycle=cue.action==Cue::Action::Stop ||
-                             cue.action==Cue::Action::Kill;
-        return Candidate{score+(lifecycle?4000000.0:
-                    group.needsLifecycle?2000000.0:0.0),idx,g};
-    };
-    for(size_t g=0;g<groups.size();++g)ready.push(candidate(g));
-    result.reserve(std::min(limit,queued.size()));
-    while(!ready.empty() && result.size()<limit) {
-        const Candidate current=ready.top();
-        ready.pop();
-        result.push_back(current.index);
-        auto& group=groups[current.group];
-        if(++group.next<group.indices.size())
-            ready.push(candidate(current.group));
-    }
-    return result;
+    order.resize(rankCues(keys,actions,scores,order.size(),order));
+    return {order.begin(),order.end()};
 }
 
 } // namespace nemi::fx

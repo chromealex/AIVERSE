@@ -347,6 +347,8 @@ void GameClient::initAudio() {
     scriptSound_ = &scriptSoundImpl_;
     viewScripts_.setSound(scriptSound_);
     viewScripts_.setUiCall([this](lua_State* L) { return luaUiCall(L); });
+    viewScripts_.setMenus([this](const std::string& key) { return tr(key, {}); },
+                          [this](const std::string& action, const Json& args) { return menus_.act(action, args); });
     std::string text;
     if (platform::readContentFile(manifest_.getStr("audio", "audio.json"), text)) { // a game without audio.json is silent
         try {

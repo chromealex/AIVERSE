@@ -2,7 +2,7 @@
 """WGSL translation coverage of the engine shader corpus (WebGPU web backend, stage W0).
 
 Input: a directory written by a native Vulkan run with NEMI_SHADER_CORPUS_DIR=<dir>
-(engine/gfx/vulkan/VkShaderCompiler.cpp): <fnv>.<stage>.glsl + <fnv>.<stage>.spv per program,
+(engine/gfx/fledge/vulkan/shaders.fdg): <fnv>.<stage>.glsl + <fnv>.<stage>.spv per program,
 stage = vert | frag | comp | rq.
 
 Step 1 (this script): optional GLSL -> SPIR-V with the WebGPU prelude (--glsl-tool,

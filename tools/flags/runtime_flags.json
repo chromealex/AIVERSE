@@ -577,6 +577,10 @@
    "area": "engine/render",
    "summary": ""
   },
+  "NEMI_MACRO_GPU_ICB_MODE": {
+   "area": "engine/gfx",
+   "summary": ""
+  },
   "NEMI_MACRO_LOCAL_TILES": {
    "area": "engine/render",
    "summary": ""
@@ -1561,7 +1565,6 @@
   "NEMI_LAND_TILE",
   "NEMI_LAND_TRACE",
   "NEMI_MACRO",
-  "NEMI_MACRO_GPU_ICB_MODE",
   "NEMI_MACRO_GRAPH",
   "NEMI_MACRO_KIND",
   "NEMI_MACRO_OWNER",

@@ -30,11 +30,6 @@ void copyKit(GameMaker::Ctx& c) {
         nemi::pack::copyFileReplaceOrThrow(it->path(), to);
         ++n;
     }
-    // menus: ui/main.lua loads the wizard's meta first (an existing main.lua keeps its code after it)
-    const std::string mainLua = c.path("ui/main.lua");
-    const std::string old = readText(mainLua);
-    if (old.find("wizard_meta") == std::string::npos)
-        writeText(mainLua, "-- Game wizard: the meta game (ui/wizard_meta.lua, config ui/wizard.json)\nrequire('wizard_meta')\n" + old);
     c.did("набор мастера: " + std::to_string(n) + " файлов (tools/wizard/kit)");
 }
 
