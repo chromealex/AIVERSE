@@ -1,6 +1,8 @@
+use game/archive
 use game/chance
 use game/clones
 use game/components
+use game/digest
 use game/direct_control
 use game/driving
 use game/game
@@ -15,6 +17,7 @@ use game/pairs
 use game/pools
 use game/service_custody
 use game/sides
+use game/through
 use game/traffic_city
 use game/traffic_commute
 use game/traffic_gangs
@@ -1598,7 +1601,7 @@ fn tr_spawn_person(g: game.Game, unused: TrafficStore, foci: [vec.V2], min_dist:
 			}
 		}
 		let clear: [bool] = [true]
-		map_grid.query13(g, gs.hash_, v3(pos), num.ratio(1, 2), p1 => _step(g, pos, clear, p1))
+		map_grid.query(g, gs.hash_, v3(pos), num.ratio(1, 2), p1 => _step(g, pos, clear, p1))
 		if !clear[0] {
 			continue
 		}
@@ -2331,7 +2334,7 @@ fn tr_plan(g: game.Game, st: TrafficStore, c: TrafficCar) {
 	let range2 = num.of(3)+vc*num.ratio(3, 2)
 	let blocker: [pools.Entity] = [pools.nobody()]
 	let best_gap: [num.Num] = [range2]
-	map_grid.query14(g, gs.hash_, v3(pos), range2+num.of(1), p1 => _step_tr_plan2(g, c, t, pos, dir_ref, range2, drv, half_wid, fwd, half_len, v, want, pts, fire_response, best_gap, blocker, p1))
+	map_grid.query(g, gs.hash_, v3(pos), range2+num.of(1), p1 => _step_tr_plan2(g, c, t, pos, dir_ref, range2, drv, half_wid, fwd, half_len, v, want, pts, fire_response, best_gap, blocker, p1))
 	// Never disable physical obstacle awareness to break a deadlock.
 	// lamp posts, light props, people on the sidewalk
 	// Emergency vehicles also retain obstacle awareness.
@@ -2416,7 +2419,7 @@ fn tr_plan(g: game.Game, st: TrafficStore, c: TrafficCar) {
 				} else {
 					if fire_response||response_priority {
 						let obstacles: [Obstacle] = []
-						map_grid.query15(g, gs.hash_, v3(pos), num.of(10), p1 => _step_tr_plan3(g, c, drv, obstacles, p1))
+						map_grid.query(g, gs.hash_, v3(pos), num.of(10), p1 => _step_tr_plan3(g, c, drv, obstacles, p1))
 						var axis = fwd
 						let cell = map_grid.cell_of(gs.grid, v3(pos))
 						let piece = cell>=0 ? t.net.piece_at[cell] : -1
@@ -2497,7 +2500,7 @@ fn tr_plan(g: game.Game, st: TrafficStore, c: TrafficCar) {
 		if !traffic_on_road(t, rear)||!map_grid.passable_at(gs.grid, v3(rear), game_data.LAYER_GROUND) {
 			clear[0] = false
 		}
-		map_grid.query16(g, gs.hash_, v3(pos), half_len+num.of(3), p1 => _step_tr_plan4(g, c, drv, fwd, pos, half_len, half_wid, clear, p1))
+		map_grid.query(g, gs.hash_, v3(pos), half_len+num.of(3), p1 => _step_tr_plan4(g, c, drv, fwd, pos, half_len, half_wid, clear, p1))
 		// The other body's axes matter too: two diagonal boxes can have
 		// overlapping forward/side projections while remaining disjoint.
 		c.input = vehicle_controllers.new_vehicle_input()
@@ -2532,7 +2535,7 @@ fn tr_plan(g: game.Game, st: TrafficStore, c: TrafficCar) {
 		want[0] = num.least(want[0], num.ratio(5, 2))
 		if blocker[0].index!=4294967295 {
 			let safe: [bool] = [true]
-			map_grid.query17(g, gs.hash_, v3(pos), half_len+num.of(2), p1 => _step_tr_plan5(g, c, pos, fwd, half_len, half_wid, safe, p1))
+			map_grid.query(g, gs.hash_, v3(pos), half_len+num.of(2), p1 => _step_tr_plan5(g, c, pos, fwd, half_len, half_wid, safe, p1))
 			if safe[0] {
 				want[0] = num.most(want[0], num.ratio(1, 2))
 			}
@@ -4032,4 +4035,461 @@ fn traffic_light2(t: TrafficSignalTiming, offset: long, tick: long, axis: Traffi
 
 fn v3(p: vec.V2) -> vec.V3 {
 	return vec.V3 { x: p.x, y: num.zero(), z: p.y }
+}
+
+fn new_traffic_waypoint() -> TrafficWaypoint {
+	return TrafficWaypoint {
+		p: vec.V2 { x: num.zero(), y: num.zero() },
+		junction: -1,
+		axis: 0,
+		turn: 0
+	}
+}
+
+fn new_traffic_blow() -> TrafficBlow {
+	return TrafficBlow {
+		e: pools.nobody(),
+		damage: num.zero(),
+		tick: 0
+	}
+}
+
+fn new_traffic_patient() -> TrafficPatient {
+	return TrafficPatient {
+		type_: 65535,
+		at: vec.V2 { x: num.zero(), y: num.zero() },
+		release: 0,
+		citizen: -1
+	}
+}
+
+fn new_traffic_event() -> TrafficEvent {
+	return TrafficEvent {
+		type_: 0,
+		unit_type: 0,
+		pos: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		a: pools.nobody(),
+		b: pools.nobody(),
+		blow: num.zero()
+	}
+}
+
+fn new_traffic_light_prop() -> TrafficLightProp {
+	return TrafficLightProp {
+		e: pools.nobody(),
+		junction: -1,
+		axis: 0,
+		shown: 255
+	}
+}
+
+fn io_traffic(g: game.Game, a: archive.Archive) {
+	let st = traffic_store(g)
+	if st==none {
+		return
+	}
+	// cars, people and used cars are components (ECS-only E2.5); the stream keeps the former sorted lists
+	var cars = game_state.gather_by_index(g)
+	var people = game_state.gather_by_index2(g)
+	through.through_list_traffic_car(a, cars)
+	through.through_list_traffic_person(a, people)
+	through.through_list_traffic_light_prop(a, pairs.the(st).lights)
+	through.through_list_int(a, pairs.the(st).lit)
+	pairs.the(st).placed = archive.flag(a, pairs.the(st).placed)
+	pairs.the(st).next_adopt = archive.half(a, pairs.the(st).next_adopt)
+	pairs.the(st).next_emergency = archive.half(a, pairs.the(st).next_emergency)
+	if true {
+		let list = pools.by_index(g.traffic_used_car)
+		let n = archive.count(a, len(list), 12)
+		let used: [pairs.Pair[pools.Entity, long]] = []
+		if a.writing {
+			for e in list {
+				push(used, pairs.Pair { a: e, b: g.traffic_used_car.data[pools.row(g.traffic_used_car, e)].since })
+			}
+		} else {
+			pairs.resize_with(used, int(n), () => pairs.Pair { a: pools.new_entity(), b: 0 })
+		}
+		for row in used {
+			if !a.ok {
+				return
+			}
+			row.a = archive.entity(a, row.a)
+			row.b = archive.half(a, row.b)
+		}
+		if !a.writing&&a.ok {
+			for e in list {
+				pools.drop(g.traffic_used_car, e)
+			}
+			for i in 0..len(used) {
+				if !pools.alive(g.living, used[i].a)||i!=0&&used[i-1].a.index>=used[i].a.index {
+					archive.fail(a)
+					return
+				}
+				pools.put(g.traffic_used_car, used[i].a, TrafficUsedCar { since: used[i].b })
+			}
+		}
+	}
+	through.through_list_traffic_incident(a, pairs.the(st).incidents)
+	pairs.the(st).next_incident = archive.half(a, pairs.the(st).next_incident)
+	pairs.the(st).towed = archive.half(a, pairs.the(st).towed)
+	through.through_list_traffic_patient(a, pairs.the(st).patients)
+	through.through_list_traffic_event(a, pairs.the(st).happened)
+	through.through_list_traffic_blow(a, pairs.the(st).blows)
+	through.through_list_traffic_citizen(a, pairs.the(st).citizens)
+	pairs.the(st).citizen_cursor = archive.half(a, pairs.the(st).citizen_cursor)
+	through.through_list_traffic_car(a, pairs.the(st).gone)
+	if !a.writing&&a.ok&&(!game_state.scatter_by_index(g, cars)||!game_state.scatter_by_index2(g, people)) {
+		archive.fail(a)
+		return
+	}
+	if true {
+		let g_ = pairs.the(st).gang
+		g_.state = archive.small(a, g_.state, 1)
+		g_.leader = archive.signed(a, g_.leader, 4)
+		g_.target_ = archive.signed(a, g_.target_, 4)
+		g_.loot = archive.signed(a, g_.loot, 4)
+		through.through_list_int(a, g_.members)
+		g_.car = archive.entity(a, g_.car)
+		through.through_list_entity(a, g_.crew)
+		g_.until = archive.half(a, g_.until)
+		g_.call = archive.half(a, g_.call)
+		g_.held = archive.small(a, g_.held, 1)
+		through.through_list_entity(a, pairs.the(st).exempt)
+		pairs.the(st).next_gang = archive.half(a, pairs.the(st).next_gang)
+		pairs.the(st).gang_loot = archive.wide(a, pairs.the(st).gang_loot, 8)
+		pairs.the(st).gang_robberies = archive.half(a, pairs.the(st).gang_robberies)
+		pairs.the(st).gang_caught = archive.half(a, pairs.the(st).gang_caught)
+	}
+	if !a.writing {
+		for at_c in pools.by_index(g.traffic_car) {
+			let c = pools.get(g.traffic_car, at_c)
+			c.input = vehicle_controllers.new_vehicle_input()
+		}
+	}
+}
+
+fn hash_traffic(g: game.Game, h: digest.Hasher) {
+	let st = traffic_store(g)
+	if st==none {
+		return
+	}
+	let cars = game_state.gather_by_index(g)
+	let people = game_state.gather_by_index2(g)
+	digest.narrow(h, len(cars))
+	for c in cars {
+		digest.entity(h, c.e)
+		digest.narrow(h, c.kind)
+		digest.signed_narrow(h, c.last_stop)
+		digest.narrow(h, c.dwell_until)
+		digest.signed_narrow(h, c.line)
+		digest.narrow(h, c.line_leg)
+		digest.signed_narrow(h, c.service)
+		digest.signed_narrow(h, c.citizen)
+		digest.narrow(h, c.task)
+		digest.narrow(h, c.call)
+		digest.narrow(h, c.task_until)
+		digest.signed_narrow(h, c.dest_piece)
+		digest.signed_narrow(h, c.home_piece)
+		digest.number(h, c.dest_along)
+		digest.number(h, c.home_along)
+		digest.narrow(h, len(c.crew))
+		for cm in c.crew {
+			digest.entity(h, cm)
+		}
+		digest.narrow(h, c.wp)
+		digest.signed_narrow(h, c.tail_piece)
+		digest.signed_narrow(h, c.tail_dir)
+		digest.narrow(h, c.tail_lane)
+		digest.number(h, c.cruise)
+		digest.narrow(h, c.stopped)
+		digest.entity(h, c.blocker)
+		digest.entity(h, c.ignore)
+		digest.narrow(h, c.ignore_until)
+		digest.narrow(h, c.reverse_until)
+		digest.narrow(h, c.lost_since)
+		digest.number(h, c.anchor.x)
+		digest.number(h, c.anchor.y)
+		digest.narrow(h, c.anchor_tick)
+		digest.narrow(h, len(c.route))
+		for p in c.route {
+			digest.number(h, p.p.x)
+			digest.number(h, p.p.y)
+			digest.signed_narrow(h, p.junction)
+			digest.narrow(h, p.axis|(p.turn<<8&4294967295))
+		}
+	}
+	digest.narrow(h, len(people))
+	for p in people {
+		digest.entity(h, p.e)
+		digest.narrow(h, ordinal_ped_state(p.state)|((p.panic ? 1 : 0)<<8&4294967295))
+		digest.narrow(h, p.idx)
+		digest.narrow(h, p.leg_end)
+		digest.narrow(h, p.until)
+		digest.narrow(h, p.moved)
+		digest.signed_narrow(h, p.citizen)
+		digest.signed_narrow(h, p.goal)
+		digest.number(h, p.side)
+		digest.number(h, p.hp)
+		digest.point(h, p.last_pos)
+		digest.narrow(h, p.leg_pt)
+		digest.narrow(h, len(p.leg))
+		for q in p.leg {
+			digest.point(h, q)
+		}
+		digest.narrow(h, len(p.path))
+		for c in p.path {
+			digest.signed_narrow(h, c)
+		}
+	}
+	digest.narrow(h, len(pairs.the(st).lights))
+	for l in pairs.the(st).lights {
+		digest.entity(h, l.e)
+		digest.signed_narrow(h, l.junction)
+		digest.narrow(h, l.axis|(l.shown<<8&4294967295))
+	}
+	digest.narrow(h, len(pairs.the(st).incidents))
+	for i in pairs.the(st).incidents {
+		digest.narrow(h, i.id)
+		digest.narrow(h, i.kind|(i.state<<8&4294967295))
+		digest.number(h, i.pos.x)
+		digest.number(h, i.pos.y)
+		digest.entity(h, i.subject)
+		digest.entity(h, i.offender)
+		digest.narrow(h, i.born)
+		digest.narrow(h, i.assigned)
+		digest.entity(h, i.responder)
+		digest.narrow(h, i.victim)
+		digest.narrow(h, i.fatal ? 1 : 0)
+		digest.signed_narrow(h, i.citizen)
+	}
+	digest.narrow(h, len(pairs.the(st).patients))
+	for q in pairs.the(st).patients {
+		digest.narrow(h, q.type_)
+		digest.number(h, q.at.x)
+		digest.number(h, q.at.y)
+		digest.narrow(h, q.release)
+		digest.signed_narrow(h, q.citizen)
+	}
+	digest.narrow(h, len(pairs.the(st).citizens))
+	digest.narrow(h, pairs.the(st).citizen_cursor)
+	for c in pairs.the(st).citizens {
+		if c.held||c.off||c.journey!=0 {
+			digest.narrow(h, c.held ? 1 : 0)
+			digest.narrow(h, c.off ? 1 : 0)
+			digest.narrow(h, c.journey)
+		}
+	}
+	if true {
+		let g_ = pairs.the(st).gang
+		digest.narrow(h, g_.state)
+		digest.signed_narrow(h, g_.leader)
+		digest.signed_narrow(h, g_.target_)
+		digest.signed_narrow(h, g_.loot)
+		digest.entity(h, g_.car)
+		digest.narrow(h, g_.until)
+		digest.narrow(h, g_.call)
+		digest.narrow(h, g_.held)
+		digest.narrow(h, len(g_.members))
+		for cm in g_.members {
+			digest.signed_narrow(h, cm)
+		}
+		digest.narrow(h, len(g_.crew))
+		for cm in g_.crew {
+			digest.entity(h, cm)
+		}
+		digest.narrow(h, len(pairs.the(st).exempt))
+		for cm in pairs.the(st).exempt {
+			digest.entity(h, cm)
+		}
+		digest.narrow(h, pairs.the(st).next_gang)
+		digest.wide(h, unchecked(long(u64(pairs.the(st).gang_loot))))
+		digest.narrow(h, pairs.the(st).gang_robberies)
+		digest.narrow(h, pairs.the(st).gang_caught)
+	}
+	for c in pairs.the(st).citizens {
+		digest.narrow(h, c.type_|(c.shift<<16&4294967295)|(c.state<<24&4294967295))
+		digest.signed_narrow(h, c.home)
+		digest.signed_narrow(h, c.work)
+		digest.entity(h, c.e)
+		digest.number(h, c.from.x)
+		digest.number(h, c.from.y)
+		digest.narrow(h, c.left)
+		digest.narrow(h, c.eta)
+		digest.narrow(h, c.commute|(c.leg<<8&4294967295)|(c.car_type<<16&4294967295))
+		digest.entity(h, c.car)
+		digest.signed_narrow(h, c.stop_a)
+		digest.signed_narrow(h, c.stop_b)
+		digest.signed_narrow(h, c.line)
+		digest.signed_narrow(h, c.school)
+		digest.narrow(h, c.via)
+	}
+	digest.narrow(h, len(pairs.the(st).blows))
+	for b in pairs.the(st).blows {
+		digest.entity(h, b.e)
+		digest.number(h, b.damage)
+		digest.narrow(h, b.tick)
+	}
+	digest.narrow(h, len(pairs.the(st).happened))
+	for e in pairs.the(st).happened {
+		digest.narrow(h, e.type_|(e.unit_type<<16&4294967295))
+		digest.point(h, e.pos)
+		digest.entity(h, e.a)
+		digest.entity(h, e.b)
+		digest.number(h, e.blow)
+	}
+	digest.narrow(h, pairs.the(st).next_incident)
+	digest.narrow(h, pairs.the(st).towed)
+	let used = pools.by_index(g.traffic_used_car)
+	digest.narrow(h, len(used))
+	for e in used {
+		digest.entity(h, e)
+		digest.narrow(h, g.traffic_used_car.data[pools.row(g.traffic_used_car, e)].since)
+	}
+	digest.narrow(h, len(pairs.the(st).gone))
+	for c in pairs.the(st).gone {
+		digest.entity(h, c.e)
+		digest.narrow(h, c.call)
+		digest.narrow(h, len(c.crew))
+		for cm in c.crew {
+			digest.entity(h, cm)
+		}
+	}
+	digest.narrow(h, len(pairs.the(st).lit))
+	for j in pairs.the(st).lit {
+		digest.signed_narrow(h, j)
+	}
+	digest.narrow(h, pairs.the(st).placed ? 1 : 0)
+	digest.narrow(h, pairs.the(st).next_adopt)
+	digest.narrow(h, pairs.the(st).next_emergency)
+}
+
+fn io3(a: archive.Archive, l: TrafficLightProp) {
+	l.e = archive.entity(a, l.e)
+	l.junction = archive.signed(a, l.junction, 4)
+	l.axis = archive.small(a, l.axis, 1)
+	l.shown = archive.small(a, l.shown, 1)
+}
+
+fn io6(a: archive.Archive, e: TrafficEvent) {
+	e.type_ = archive.small(a, e.type_, 2)
+	e.unit_type = archive.small(a, e.unit_type, 2)
+	e.pos = archive.point(a, e.pos)
+	e.a = archive.entity(a, e.a)
+	e.b = archive.entity(a, e.b)
+	e.blow = archive.number(a, e.blow)
+}
+
+fn io7(a: archive.Archive, b: TrafficBlow) {
+	b.e = archive.entity(a, b.e)
+	b.damage = archive.number(a, b.damage)
+	b.tick = archive.half(a, b.tick)
+}
+
+fn io5(a: archive.Archive, q: TrafficPatient) {
+	q.type_ = archive.small(a, q.type_, 2)
+	q.at.x = archive.number(a, q.at.x)
+	q.at.y = archive.number(a, q.at.y)
+	q.release = archive.half(a, q.release)
+	q.citizen = archive.signed(a, q.citizen, 4)
+}
+
+fn io4(a: archive.Archive, i: TrafficIncident) {
+	i.id = archive.half(a, i.id)
+	i.kind = archive.small(a, i.kind, 1)
+	i.state = archive.small(a, i.state, 1)
+	i.pos.x = archive.number(a, i.pos.x)
+	i.pos.y = archive.number(a, i.pos.y)
+	i.subject = archive.entity(a, i.subject)
+	i.offender = archive.entity(a, i.offender)
+	i.born = archive.half(a, i.born)
+	i.assigned = archive.half(a, i.assigned)
+	i.responder = archive.entity(a, i.responder)
+	i.victim = archive.small(a, i.victim, 2)
+	i.fatal = archive.flag(a, i.fatal)
+	i.citizen = archive.signed(a, i.citizen, 4)
+}
+
+fn io8(a: archive.Archive, c: TrafficCitizen) {
+	c.type_ = archive.small(a, c.type_, 2)
+	c.home = archive.signed(a, c.home, 4)
+	c.work = archive.signed(a, c.work, 4)
+	c.shift = archive.small(a, c.shift, 1)
+	c.state = archive.small(a, c.state, 1)
+	c.e = archive.entity(a, c.e)
+	c.from.x = archive.number(a, c.from.x)
+	c.from.y = archive.number(a, c.from.y)
+	c.left = archive.half(a, c.left)
+	c.eta = archive.half(a, c.eta)
+	c.commute = archive.small(a, c.commute, 1)
+	c.leg = archive.small(a, c.leg, 1)
+	c.car_type = archive.small(a, c.car_type, 2)
+	c.car = archive.entity(a, c.car)
+	c.stop_a = archive.signed(a, c.stop_a, 4)
+	c.stop_b = archive.signed(a, c.stop_b, 4)
+	c.line = archive.signed(a, c.line, 2)
+	c.school = archive.signed(a, c.school, 4)
+	c.via = archive.small(a, c.via, 1)
+	c.held = archive.flag(a, c.held)
+	c.off = archive.flag(a, c.off)
+	c.journey = archive.small(a, c.journey, 1)
+}
+
+fn io2(a: archive.Archive, p: TrafficPerson) {
+	p.e = archive.entity(a, p.e)
+	p.state = ped_state_of(archive.small(a, ordinal_ped_state(p.state), 1))
+	through.through_list_int(a, p.path)
+	p.idx = archive.small(a, p.idx, 2)
+	p.leg_end = archive.small(a, p.leg_end, 2)
+	through.through_list_v3(a, p.leg)
+	p.leg_pt = archive.small(a, p.leg_pt, 2)
+	p.until = archive.half(a, p.until)
+	p.moved = archive.half(a, p.moved)
+	p.side = archive.number(a, p.side)
+	p.hp = archive.number(a, p.hp)
+	p.last_pos = archive.point(a, p.last_pos)
+	p.panic = archive.flag(a, p.panic)
+	p.citizen = archive.signed(a, p.citizen, 4)
+	p.goal = archive.signed(a, p.goal, 4)
+}
+
+fn io(a: archive.Archive, c: TrafficCar) {
+	c.service = archive.signed(a, c.service, 1)
+	c.task = archive.small(a, c.task, 1)
+	c.call = archive.half(a, c.call)
+	c.task_until = archive.half(a, c.task_until)
+	c.dest_piece = archive.signed(a, c.dest_piece, 4)
+	c.home_piece = archive.signed(a, c.home_piece, 4)
+	c.dest_along = archive.number(a, c.dest_along)
+	c.home_along = archive.number(a, c.home_along)
+	through.through_list_entity(a, c.crew)
+	c.citizen = archive.signed(a, c.citizen, 4)
+	c.line = archive.signed(a, c.line, 2)
+	c.line_leg = archive.small(a, c.line_leg, 2)
+	c.e = archive.entity(a, c.e)
+	c.kind = archive.small(a, c.kind, 1)
+	c.last_stop = archive.signed(a, c.last_stop, 4)
+	c.dwell_until = archive.half(a, c.dwell_until)
+	through.through_list_traffic_waypoint(a, c.route)
+	c.wp = archive.small(a, c.wp, 2)
+	c.tail_piece = archive.signed(a, c.tail_piece, 4)
+	c.tail_dir = archive.signed(a, c.tail_dir, 1)
+	c.tail_lane = archive.small(a, c.tail_lane, 1)
+	c.cruise = archive.number(a, c.cruise)
+	c.stopped = archive.half(a, c.stopped)
+	c.blocker = archive.entity(a, c.blocker)
+	c.ignore = archive.entity(a, c.ignore)
+	c.ignore_until = archive.half(a, c.ignore_until)
+	c.reverse_until = archive.half(a, c.reverse_until)
+	c.lost_since = archive.half(a, c.lost_since)
+	c.anchor.x = archive.number(a, c.anchor.x)
+	c.anchor.y = archive.number(a, c.anchor.y)
+	c.anchor_tick = archive.half(a, c.anchor_tick)
+}
+
+fn io9(a: archive.Archive, p: TrafficWaypoint) {
+	p.p.x = archive.number(a, p.p.x)
+	p.p.y = archive.number(a, p.p.y)
+	p.junction = archive.signed(a, p.junction, 4)
+	p.axis = archive.small(a, p.axis, 1)
+	p.turn = archive.small(a, p.turn, 1)
 }

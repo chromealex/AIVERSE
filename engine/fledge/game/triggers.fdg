@@ -723,3 +723,14 @@ fn sys_triggers(g: game.Game) {
 		}
 	}
 }
+
+fn clone_trig_area(x: TrigArea) -> TrigArea = TrigArea { x: x.x, z: x.z, w: x.w, h: x.h }
+
+fn new_trigger_runtime() -> TriggerRuntime {
+	return TriggerRuntime {
+		enabled: 0,
+		fired: array(256, false),
+		edge: array(256, false),
+		inside: []
+	}
+}

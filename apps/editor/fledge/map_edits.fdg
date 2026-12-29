@@ -152,16 +152,21 @@ fn add_thing(m: MapDoc, e: map_doc.MapThing) -> int {
 fn remove_thing(m: MapDoc, i: int) {
 	if i<0||i>=len(m.map.things) { return }
 	begin(m)
-	remove(m.map.things, i)
+	take_thing(m.map, i)
+}
+
+// Without a step to undo. The roads of the thing go too.
+fn take_thing(d: map_doc.MapData, i: int) {
+	remove(d.things, i)
 	let roads: [int] = []
-	for r in 0..len(m.map.roads)/2 {
-		let a = m.map.roads[2*r]
-		let b = m.map.roads[2*r+1]
+	for r in 0..len(d.roads)/2 {
+		let a = d.roads[2*r]
+		let b = d.roads[2*r+1]
 		if a==i||b==i { continue }
 		push(roads, a>i ? a-1 : a)
 		push(roads, b>i ? b-1 : b)
 	}
-	m.map.roads = roads
+	d.roads = roads
 }
 
 fn _without_road(roads: [int], a, b: int) -> [int] {

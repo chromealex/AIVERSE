@@ -3,8 +3,8 @@ use game/num
 use game/outside
 use game/pairs
 use game/perks
-use pickups as engine_pickups
 use game/vec
+use pickups as engine_pickups
 
 const PICKUP_MAX_SPAWNS: int = 65536
 const PICKUP_MAX_COLLECTORS: int = 64
@@ -261,3 +261,34 @@ fn _move(w: [long], o: [num.Num], h: [u32], from, to: int) {
 	}
 }
 // deep
+
+const PICKUP_MAX_ORBS: int = 65536
+
+fn new_orb_spawn() -> OrbSpawn {
+	return OrbSpawn {
+		owner: 0,
+		value_: 0,
+		position: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+	}
+}
+
+fn clone_pickup_state(x: PickupState) -> PickupState = PickupState { orbs: clones.clone_list_xp_orb(x.orbs), next_id: x.next_id, last_tick: x.last_tick, initialized: x.initialized }
+
+fn valid(s: PickupState) -> bool {
+	return len(s.orbs)<=PICKUP_MAX_ORBS&&_sound_orbs(s)
+}
+
+// Orbs in the order of their numbers, with sound owners, values, places and times.
+fn _sound_orbs(s: PickupState) -> bool {
+	if len(s.orbs)>PICKUP_MAX_ORBS||s.next_id<1 { return false }
+	let far = num.of(100000)
+	var last: long = 0
+	for o in s.orbs {
+		if o.id<=last||o.id>=s.next_id||o.owner<0||o.value_<1||o.value_>1000000000000||o.target_<0||o.ready_at<o.spawned_at||o.speed<num.of(0) { return false }
+		if !_within(o.position.x, far)||!_within(o.position.y, far)||!_within(o.position.z, far) { return false }
+		last = o.id
+	}
+	return true
+}
+
+fn _within(v, far: num.Num) -> bool = !(v<num.of(0)-far)&&!(far<v)

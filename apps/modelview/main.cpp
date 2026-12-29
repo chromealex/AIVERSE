@@ -14,7 +14,7 @@
 //   procedural animation), cycling idle -> move -> attack -> death -> respawn.
 #include "../../engine/platform/Platform.h"
 #include "../../engine/render/Animation.h"
-#include "../../engine/render/ImGuiLayer.h"
+#include "../../engine/render/FlatWindow.h"
 #include "../../engine/render/ModelMerge.h"
 #include "../../engine/render/Renderer3D.h"
 #include "../../engine/render/Prisma.h"
@@ -25,7 +25,6 @@
 #include "../../engine/view/AttachmentLayout.h"
 #include "../../engine/view/SceneAttachmentHost.h"
 #include "../../engine/view/AnimatedSceneAttachmentSources.h"
-#include "imgui.h"
 #include "Gallery.h"
 #include "HeadlessModelCapture.h"
 #include "NativeScenePreview.h"
@@ -151,7 +150,7 @@ struct Viewer {
 
     gfx::Device* dev = nullptr;
     Renderer3D r3d;
-    ImGuiLayer gui;
+    FlatWindow gui;
     Camera cam;
     std::map<std::string, std::unique_ptr<Model>> models;
     std::unique_ptr<ModelAssetProvider> nativeModels=
@@ -948,7 +947,7 @@ struct Viewer {
             attachmentsDirty=false;
         }
         d.beginFrame(platform::framebufferWidth(), platform::framebufferHeight());
-        gui.newFrame(dt);
+        gui.newFrame();
         if (walkMode) {
             const float fdt = float(std::clamp(dt, 0.0, 0.1));
             const quat rot = quat::axisAngle({0, 1, 0}, walkYaw) * quat::axisAngle({1, 0, 0}, walkPitch);
@@ -1118,119 +1117,111 @@ struct Viewer {
         // ModelResourceCache retains ownership for actual GPU completion.
         childPackets.clear();
         attachmentPackets.clear();
-        ImGui::SetNextWindowPos(ImVec2(8, 8));
-        ImGui::SetNextWindowBgAlpha(0.72f);
-        ImGui::Begin("info", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing);
+        gui.nextPlace(8, 8);
+        gui.nextAlpha(0.72f);
+        gui.begin("info", gui.Fits|gui.Plain);
         static const char* q[] = {"low", "medium", "high"};
         // Clickable camera mode & walk-through toolbar (works with both mouse click AND hotkeys!)
-        if (ImGui::Button(walkMode ? "[F] Mode: FPS WALK (click for Orbit)" : "[F] Mode: ORBIT (click for FPS Walk)")) {
+        if (gui.button(walkMode ? "[F] Mode: FPS WALK (click for Orbit)" : "[F] Mode: ORBIT (click for FPS Walk)")) {
             toggleWalkMode();
         }
-        ImGui::SameLine();
-        if (ImGui::Button("[R] Front Door 1.7m")) resetWalkToFront();
-        ImGui::SameLine();
-        if (ImGui::Button("[I] Step Inside")) resetWalkInside();
-        ImGui::SameLine();
-        if (ImGui::Button(showGround ? "[G] Ground: ON" : "[G] Ground: OFF")) showGround = !showGround;
-        ImGui::Text("materials: %s   draw calls: %u   mode: %s",
-            q[int(r3d.materialQuality())], r3d.drawCalls(),
-            walkMode ? "FPS WALK" : "ORBIT");
+        gui.sameLine();
+        if (gui.button("[R] Front Door 1.7m")) resetWalkToFront();
+        gui.sameLine();
+        if (gui.button("[I] Step Inside")) resetWalkInside();
+        gui.sameLine();
+        if (gui.button(showGround ? "[G] Ground: ON" : "[G] Ground: OFF")) showGround = !showGround;
+        gui.format("materials: %s   draw calls: %u   mode: %s", q[int(r3d.materialQuality())], r3d.drawCalls(), walkMode ? "FPS WALK" : "ORBIT");
         if (walkMode) {
-            ImGui::Text("pos: (%.1f, %.2f, %.1f)  |  WASD/Arrows walk  |  Drag mouse look  |  E/Q up/dn  |  Shift fast  |  Alt slow",
-                walkPos.x, walkPos.y, walkPos.z);
+            gui.format("pos: (%.1f, %.2f, %.1f)  |  WASD/Arrows walk  |  Drag mouse look  |  E/Q up/dn  |  Shift fast  |  Alt slow", walkPos.x, walkPos.y, walkPos.z);
         } else {
-            ImGui::TextUnformatted("Drag orbit  |  Wheel zoom  |  Press W/A/S/D or [F] to walk inside  |  [I] teleport inside  |  [R] front door");
+            gui.label("Drag orbit  |  Wheel zoom  |  Press W/A/S/D or [F] to walk inside  |  [I] teleport inside  |  [R] front door");
         }
         for (auto& in : inst)
             if (in.model) {
-                ImGui::Text("%s  %s", in.path.c_str(), in.clip >= 0 ? in.model->clips[size_t(in.clip)].name.c_str() : "(bind pose)");
+                gui.format("%s  %s", in.path.c_str(), in.clip >= 0 ? in.model->clips[size_t(in.clip)].name.c_str() : "(bind pose)");
                 auto mi = mergeInfo.find(in.path);
-                if (mi != mergeInfo.end()) ImGui::Text("  %s", mi->second.c_str());
+                if (mi != mergeInfo.end()) gui.format("  %s", mi->second.c_str());
             }
         if(!facialRigFile.empty()) {
-            ImGui::Text("Facial Control Rig: %s",facialRigFile.c_str());
-            ImGui::TextUnformatted("Saved Studio JSON | Native Animator + FacialControlRig");
+            gui.format("Facial Control Rig: %s", facialRigFile.c_str());
+            gui.label("Saved Studio JSON | Native Animator + FacialControlRig");
             if(!lastFacialError.empty())
-                ImGui::TextWrapped("Facial: %s",lastFacialError.c_str());
+                gui.formatWrapped("Facial: %s", lastFacialError.c_str());
         }
         if(scenePreview) {
-            ImGui::Separator();
-            ImGui::Text("MotionWeave native scenes: %zu; ready draws: %zu",
-                        scenePreview->sceneCount(),scenePreview->drawnParents());
-            ImGui::Text("authoritative Entities: %zu; GPU pack leases: %zu",
-                        scenePreview->authoritativeEntities(),
-                        scenePreview->sharedProviderRefs());
-            if(ImGui::Button("Add scene")) {
+            gui.separator();
+            gui.format("MotionWeave native scenes: %zu; ready draws: %zu", scenePreview->sceneCount(), scenePreview->drawnParents());
+            gui.format("authoritative Entities: %zu; GPU pack leases: %zu", scenePreview->authoritativeEntities(), scenePreview->sharedProviderRefs());
+            if(gui.button("Add scene")) {
                 std::string error;
                 if(!scenePreview->request(
                         "scenes/motionweave-area",scene::LoadMode::Additive,
                         false,error))log.push_back(error);
             }
-            ImGui::SameLine();
-            if(ImGui::Button("Replace scene")) {
+            gui.sameLine();
+            if(gui.button("Replace scene")) {
                 std::string error;
                 if(!scenePreview->request(
                         "scenes/motionweave-area",scene::LoadMode::Replace,
                         false,error))log.push_back(error);
             }
-            if(ImGui::Button("Snapshot"))scenePreview->saveSnapshot();
-            ImGui::SameLine();
-            if(ImGui::Button("Restore") && scenePreview->hasSnapshot())
+            if(gui.button("Snapshot"))scenePreview->saveSnapshot();
+            gui.sameLine();
+            if(gui.button("Restore") && scenePreview->hasSnapshot())
                 restoreSceneSnapshotRequested=true; // next safe owner barrier
             if(!scenePreview->lastError().empty())
-                ImGui::TextWrapped("Scene: %s",scenePreview->lastError().c_str());
+                gui.formatWrapped("Scene: %s", scenePreview->lastError().c_str());
         }
         if (portrait.valid()) {
             const bool flip = d.info().renderTargetFlipY;
-            ImGui::Image(ImTextureRef(ImTextureID(portrait.id)), ImVec2(128, 128), ImVec2(0, flip ? 0.f : 1.f), ImVec2(1, flip ? 1.f : 0.f));
+            gui.image(portrait.id, 128, 128, 0, flip ? 0.f : 1.f, 1, flip ? 1.f : 0.f);
         }
-        if (gallery) for (auto& ev : gallery->recentEvents()) ImGui::TextColored(ImVec4(1, 0.5f, 0.85f, 1), "event: %s", ev.c_str());
-        if (!r3d.modelError().empty()) ImGui::TextColored(ImVec4(1, 0.4f, 0.3f, 1), "%s", r3d.modelError().c_str());
-        ImGui::End();
+        if (gallery) for (auto& ev : gallery->recentEvents()) gui.format(0xFFD980FFu, "event: %s", ev.c_str());
+        if (!r3d.modelError().empty()) gui.label(r3d.modelError(), 0xFF4C66FFu);
+        gui.end();
         if(attachmentPreview) {
-            ImGui::Begin("Attachments");
-            ImGui::TextUnformatted("Real imported child Models on named sockets");
-            ImGui::TextUnformatted("Changes apply next frame; models remain provider-owned");
+            gui.begin("Attachments");
+            gui.label("Real imported child Models on named sockets");
+            gui.label("Changes apply next frame; models remain provider-owned");
             for(size_t i=0;i<attachmentSpecs.size();++i) {
-                ImGui::PushID(int(i));
+                gui.push(int(i));
                 auto& spec=attachmentSpecs[i];
-                if(ImGui::Checkbox("##enabled",&spec.enabled))
+                if(gui.check("##enabled", &spec.enabled))
                     attachmentsDirty=true;
-                ImGui::SameLine();
-                ImGui::Text("%s @ %s",spec.modelSource.c_str(),spec.socketName.c_str());
+                gui.sameLine();
+                gui.format("%s @ %s", spec.modelSource.c_str(), spec.socketName.c_str());
                 char authoredId[129]{};
                 std::snprintf(authoredId,sizeof(authoredId),"%s",spec.id.c_str());
-                if(ImGui::InputText("Prefab child ID",authoredId,
-                                    sizeof(authoredId))) {
+                if(gui.edit("Prefab child ID", authoredId)) {
                     spec.id=authoredId;
                     attachmentsDirty=true;
                 }
-                if(ImGui::Checkbox("Independent animation",&spec.animated))
+                if(gui.check("Independent animation", &spec.animated))
                     attachmentsDirty=true;
                 char graphPath[512]{};
                 std::snprintf(graphPath,sizeof(graphPath),"%s",
                               spec.animationGraph.c_str());
                 if(spec.animated &&
-                   ImGui::InputText("AnimationGraph file",graphPath,
-                                    sizeof(graphPath))) {
+                   gui.edit("AnimationGraph file", graphPath)) {
                     spec.animationGraph=graphPath;
                     attachmentsDirty=true;
                 }
                 float offset[]={spec.local.m[12],spec.local.m[13],spec.local.m[14]};
-                if(ImGui::DragFloat3("Socket offset",offset,0.01f)) {
+                if(gui.drag3("Socket offset", offset, 0.01f)) {
                     spec.local.m[12]=offset[0];
                     spec.local.m[13]=offset[1];
                     spec.local.m[14]=offset[2];
                     attachmentsDirty=true;
                 }
-                ImGui::SameLine();
-                if(ImGui::SmallButton("Detach")) {
+                gui.sameLine();
+                if(gui.smallButton("Detach")) {
                     attachmentSpecs.erase(attachmentSpecs.begin()+i);
                     attachmentsDirty=true;
-                    ImGui::PopID();
+                    gui.pop();
                     break;
                 }
-                ImGui::PopID();
+                gui.pop();
             }
             // Live, host-owned graph overrides; edit parameters without
             // republishing immutable Models/Graphs or mutating worker state.
@@ -1239,10 +1230,10 @@ struct Viewer {
                     for(const auto& [childId,published]:
                         attachmentGeneration->childGraphs[actor]) {
                         if(!published || !published->graph)continue;
-                        ImGui::PushID(int(actor));
-                        ImGui::PushID(childId.c_str());
-                        if(ImGui::TreeNode("Animated child parameters")) {
-                            ImGui::Text("Actor %zu / %s",actor,childId.c_str());
+                        gui.push(int(actor));
+                        gui.push(childId);
+                        if(gui.openTree("Animated child parameters")) {
+                            gui.format("Actor %zu / %s", actor, childId.c_str());
                             const auto& defaults=published->graph->defaults();
                             auto& override=attachmentGeneration->parameterOverrides[
                                 {actor,childId}];
@@ -1250,7 +1241,7 @@ struct Viewer {
                                 float edited=value;
                                 const auto found=override.values.find(name);
                                 if(found!=override.values.end())edited=found->second;
-                                if(ImGui::DragFloat(name.c_str(),&edited,0.01f))
+                                if(gui.drag(name, &edited, 0.01f))
                                     override.values[name]=edited;
                             }
                             for(const auto& [name,value]:defaults.vectors) {
@@ -1261,49 +1252,44 @@ struct Viewer {
                                     edited[1]=found->second.y;
                                     edited[2]=found->second.z;
                                 }
-                                if(ImGui::DragFloat3(name.c_str(),edited,0.01f))
+                                if(gui.drag3(name, edited, 0.01f))
                                     override.vectors[name]={edited[0],edited[1],edited[2]};
                             }
-                            if(ImGui::SmallButton("Reset graph overrides"))
+                            if(gui.smallButton("Reset graph overrides"))
                                 override={};
                             const auto status=attachmentGeneration->animations.restoreResult(
                                 {1,"actor-"+std::to_string(actor),childId});
-                            ImGui::Text("Playback restore: %llu accepted / %llu rejected",
-                                static_cast<unsigned long long>(status.restored),
-                                static_cast<unsigned long long>(status.rejected));
-                            ImGui::TreePop();
+                            gui.format("Playback restore: %llu accepted / %llu rejected", static_cast<unsigned long long>(status.restored), static_cast<unsigned long long>(status.rejected));
+                            gui.closeTree();
                         }
-                        ImGui::PopID();
-                        ImGui::PopID();
+                        gui.pop();
+                        gui.pop();
                     }
                 }
             }
-            ImGui::InputText("Child model file",newAttachmentModel,
-                             sizeof(newAttachmentModel));
-            ImGui::InputText("Socket name",newAttachmentSocket,
-                             sizeof(newAttachmentSocket));
-            if(ImGui::Button("Attach") && newAttachmentModel[0] &&
+            gui.edit("Child model file", newAttachmentModel);
+            gui.edit("Socket name", newAttachmentSocket);
+            if(gui.button("Attach") && newAttachmentModel[0] &&
                newAttachmentSocket[0]) {
                 attachmentSpecs.push_back(
                     {newAttachmentModel,newAttachmentSocket,true});
                 newAttachmentModel[0]=newAttachmentSocket[0]='\0';
                 attachmentsDirty=true;
             }
-            ImGui::SameLine();
-            if(ImGui::Button("Rebuild"))attachmentsDirty=true;
-            ImGui::SameLine();
-            if(ImGui::Button("Reload model files"))reimportRequested=true;
-            ImGui::Checkbox("Watch source files",&watchModelFiles);
-            if(ImGui::Button("Save"))saveAttachmentConfig();
-            ImGui::Text("Retired provider generations: %zu",
-                        retiredNativeScenes.size());
+            gui.sameLine();
+            if(gui.button("Rebuild"))attachmentsDirty=true;
+            gui.sameLine();
+            if(gui.button("Reload model files"))reimportRequested=true;
+            gui.check("Watch source files", &watchModelFiles);
+            if(gui.button("Save"))saveAttachmentConfig();
+            gui.format("Retired provider generations: %zu", retiredNativeScenes.size());
             if(!attachmentConfigPath.empty())
-                ImGui::TextWrapped("Config: %s",attachmentConfigPath.c_str());
+                gui.formatWrapped("Config: %s", attachmentConfigPath.c_str());
             if(!nativeReloadError.empty())
-                ImGui::TextWrapped("Reload: %s",nativeReloadError.c_str());
+                gui.formatWrapped("Reload: %s", nativeReloadError.c_str());
             if(!log.empty())
-                ImGui::TextWrapped("%s",log.back().c_str());
-            ImGui::End();
+                gui.wrapped(log.back());
+            gui.end();
         }
         gui.render();
         d.endPass();
@@ -1348,9 +1334,9 @@ struct Viewer {
         using platform::EventType;
         using platform::Key;
         const bool isKey = (e.type == EventType::KeyDown || e.type == EventType::KeyUp);
-        const bool imguiConsumed = gui.handleEvent(e);
-        if (!isKey && imguiConsumed) return;
-        if (isKey && ImGui::GetIO().WantTextInput) return;
+        const bool taken = gui.handleEvent(e);
+        if (!isKey && taken) return;
+        if (isKey && gui.wantsKeyboard()) return;
         if (e.type == EventType::MouseDown) { dragging = true; lastX = e.x; lastY = e.y; }
         else if (e.type == EventType::MouseUp) dragging = false;
         else if (e.type == EventType::MouseMove && dragging) {

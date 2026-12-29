@@ -162,6 +162,7 @@ fn _none(v: [num.Num], at, n: int) { for i in at..at+n { v[i] = num.zero() } }
 
 fn spot(a: archive.Archive, v: [num.Num], at: int) { for i in at..at+3 { v[i] = archive.number(a, v[i]) } }
 fn _four(a: archive.Archive, v: [int], at: int) { v[at] = archive.signed(a, v[at], 4) }
+fn flag(a: archive.Archive, v: [u8], at: int) { v[at] = archive.flag(a, v[at]!=0) ? 1 : 0 }
 fn _one(a: archive.Archive, v: [u8], at: int) { v[at] = int(archive.wide(a, v[at], 1)) }
 
 // A person as snapshots and checksums have them (io of CharacterSnapshot in engine/actor/ActorMotor.cpp).
@@ -195,20 +196,20 @@ fn person(a: archive.Archive, c: Crowd, k: int) {
 	_four(a, c.arms4, arms+m.SHOTS)
 	_four(a, c.arms4, arms+m.HITS)
 	_four(a, c.arms4, arms+m.SWITCH)
-	_one(a, c.arms1, arms1+m.HELD)
-	_one(a, c.body1, body1+m.GROUNDED)
-	_one(a, c.body1, body1+m.CROUCHED)
+	flag(a, c.arms1, arms1+m.HELD)
+	flag(a, c.body1, body1+m.GROUNDED)
+	flag(a, c.body1, body1+m.CROUCHED)
 	_input(a, c, k)
 	_four(a, c.health, hp+m.ARMOR)
 	_four(a, c.money, i)
 	_one(a, c.arms1, arms1+m.OWNED)
 	for j in 0..4 { _one(a, c.arms1, arms1+m.EXTRAS+j) }
 	c.arms[m.ARMS*i+m.RECOIL] = archive.number(a, c.arms[m.ARMS*i+m.RECOIL])
-	_one(a, c.arms1, arms1+m.AIMING)
-	_one(a, c.body1, body1+m.PRONE)
-	_one(a, c.health1, m.HEALTH1*i+m.DOWNED)
-	_one(a, c.body1, body1+m.CLIMBING)
-	_one(a, c.body1, body1+m.FROZEN)
+	flag(a, c.arms1, arms1+m.AIMING)
+	flag(a, c.body1, body1+m.PRONE)
+	flag(a, c.health1, m.HEALTH1*i+m.DOWNED)
+	flag(a, c.body1, body1+m.CLIMBING)
+	flag(a, c.body1, body1+m.FROZEN)
 	_four(a, c.health, hp+m.BLEED)
 	_four(a, c.health, hp+m.BLIND)
 	_four(a, c.body4, m.BODY4*i+m.VEHICLE)
@@ -250,7 +251,7 @@ fn blade(a: archive.Archive, c: Crowd, k: int) {
 	_four(a, c.blade4, BLADE4*i+m.B_PARRY)
 	_four(a, c.blade4, BLADE4*i+m.B_STAGGER)
 	_one(a, c.blade1, BLADE1*i+m.B_LOCK)
-	_one(a, c.blade1, BLADE1*i+m.B_GUARDS)
-	_one(a, c.blade1, BLADE1*i+m.B_TIP)
+	flag(a, c.blade1, BLADE1*i+m.B_GUARDS)
+	flag(a, c.blade1, BLADE1*i+m.B_TIP)
 	spot(a, c.blade, BLADE*i)
 }
