@@ -1,4 +1,4 @@
-// What of the overlays goes to the renderer and to ImGui. Their shapes: engine/view/fledge/OverlayShapes.h.
+// What of the overlays goes to the renderer and to ImGui. Their shapes: engine/view/game/fledge/OverlayShapes.h.
 #include "GameOverlays.h"
 #include "GameView.h"
 #include "../../game/GameCore.h"

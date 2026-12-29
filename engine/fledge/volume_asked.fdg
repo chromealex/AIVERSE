@@ -1,0 +1,197 @@
+// The fields of a volume from a document, with their checks (docs/modeling.md, "Volume CSG geometry").
+// GPU-TWIN: exempt: read once for an edit.
+use answer
+use game_data as data
+use math
+use mesh_change
+use mesh_field
+use solids
+use volume_field as field
+
+let _NAMES: [str] = [
+	"sphere", "box", "cylinder", "densityTexture", "noise", "union", "subtract", "intersect", "roundedBox", "capsule", "torus", "cone", "ellipsoid", "plane", "mesh", "smoothUnion", "smoothSubtract",
+	"smoothIntersect", "shell", "offset"
+]
+
+const _MOST_TEXELS = 262144
+const _MOST_SAMPLES = 4194304
+
+struct _Reader {
+	ids: [str]
+	list: field.FieldList
+	row: data.Node
+	id: str
+}
+
+fn _earlier(r: _Reader, name: str) -> int! {
+	let wanted = data.text_in(r.row, name, "")
+	for i in 0..len(r.ids) { if r.ids[i]==wanted { return i } }
+	fail(r.id+": "+name+" must reference an earlier field")
+}
+
+fn _above(r: _Reader, name: str, other: f32) -> f32! {
+	let v = answer.small_as(r.row, name, other, r.id)?
+	if !(v>0.0) { fail(r.id+": "+name+" must be positive") }
+	return v
+}
+
+fn _spot(v: vec3) -> solids.Vec3 = solids.Vec3 { x: v.x, y: v.y, z: v.z }
+
+// The turn about x, then y, then z.
+fn _turned(from: field.FieldOp, by: vec3) -> field.FieldOp {
+	let cx: f32 = math.cosf(by.x)
+	let sx: f32 = math.sinf(by.x)
+	let cy: f32 = math.cosf(by.y)
+	let sy: f32 = math.sinf(by.y)
+	let cz: f32 = math.cosf(by.z)
+	let sz: f32 = math.sinf(by.z)
+	var f = from
+	f.turned = 1
+	f.x = solids.Vec3 { x: cz*cy, y: cz*sy*sx-sz*cx, z: cz*sy*cx+sz*sx }
+	f.y = solids.Vec3 { x: sz*cy, y: sz*sy*sx+cz*cx, z: sz*sy*cx-cz*sx }
+	f.z = solids.Vec3 { x: -sy, y: cy*sx, z: cy*cx }
+	return f
+}
+
+fn _dense(r: _Reader, from: field.FieldOp) -> field.FieldOp! {
+	let n = answer.exact(r.row, "dimension", 0, 2, 64, "invalid density texture dimension")?
+	let texels = data.member(r.row, "texels")
+	let total = n*n*n
+	let first = len(r.list.bytes)
+	if n<2||texels.kind!=data.LIST||len(texels.items)!=total||first+total>_MOST_TEXELS { fail(r.id+": density texture size or budget mismatch") }
+	let threshold = answer.small_as(r.row, "threshold", 0.5, r.id)?
+	if !(threshold>=0.0&&threshold<=1.0) { fail(r.id+": threshold outside [0,1]") }
+	for t in texels.items {
+		if t.kind!=data.NUMBER { fail("density texel must be an integer byte") }
+		let v = is_f64(t.text) ? f64(t.text) : -1.0
+		if !(v==floor(v)&&v>=0.0&&v<=255.0) { fail("invalid density texel") }
+		push(r.list.bytes, int(v))
+	}
+	var f = from
+	f.dimension = n
+	f.threshold = threshold
+	f.first = first
+	return f
+}
+
+// Where the shape stands: turned, mirrored, again and again, twisted and bent.
+fn _placed(r: _Reader, from: field.FieldOp) -> field.FieldOp! {
+	var f = from
+	if data.has_name(r.row, "rotation") { f = _turned(f, answer.vector_as(r.row, "rotation", vec3(0.0, 0.0, 0.0), r.id+" rotation")?) }
+	for c in data.bytes_of(data.text_in(r.row, "mirror", "")) {
+		if c<'x'||c>'z' { fail(r.id+": mirror lists axes x, y, z") }
+		f.mirror = f.mirror|1<<int(c)-'x'
+	}
+	if data.has_name(r.row, "repeat") {
+		let again = data.member(r.row, "repeat")
+		let apart = answer.vector_as(again, "spacing", vec3(0.0, 0.0, 0.0), r.id+" repeat spacing")?
+		let times = answer.vector_as(again, "count", vec3(1.0, 1.0, 1.0), r.id+" repeat count")?
+		let count: [f32] = [times.x, times.y, times.z]
+		let step: [f32] = [apart.x, apart.y, apart.z]
+		for a in 0..3 { if !(count[a]>=1.0&&count[a]<=64.0&&floor(count[a])==count[a]&&step[a]>=0.0) { fail(r.id+": repeat count 1..64, spacing >= 0") } }
+		f.apart = _spot(apart)
+		f.times_x = int(times.x)
+		f.times_y = int(times.y)
+		f.times_z = int(times.z)
+		if f.times_x*f.times_y*f.times_z>4096 { fail(r.id+": repeat count product above 4096") }
+	}
+	f.twist = answer.small_as(r.row, "twist", 0.0, r.id+" twist")?
+	f.bend = answer.small_as(r.row, "bend", 0.0, r.id+" bend")?
+	if !(abs(f.twist)<=100.0&&abs(f.bend)<=100.0) { fail(r.id+": twist/bend outside +/-100 rad/m") }
+	return f
+}
+
+fn _shape(r: _Reader, kind: int, geometry: fn(data.Node) -> mesh_change.Body!) -> field.FieldOp! {
+	var f = field.op(kind)
+	f.centre = _spot(answer.vector_as(r.row, "center", vec3(0.0, 0.0, 0.0), r.id)?)
+	f.size = _spot(answer.vector_as(r.row, "size", vec3(1.0, 1.0, 1.0), r.id)?)
+	let least: f32 = min(min(f.size.x, f.size.y), f.size.z)
+	if !(least>0.0) { fail(r.id+": size must be positive") }
+	if kind==field.BALL||kind==field.DRUM||kind==field.CAPSULE||kind==field.TORUS||kind==field.CONE { f.radius = _above(r, "radius", 0.5)? }
+	if kind==field.ROUND_BOX {
+		f.radius = answer.small_as(r.row, "radius", 0.05, r.id)?
+		if !(f.radius>=0.0&&2.0*f.radius<=least) { fail(r.id+": radius outside [0, half the smallest size]") }
+	}
+	if kind==field.TORUS { f.radius2 = _above(r, "tube", 0.1)? }
+	if kind==field.CONE {
+		f.radius2 = answer.small_as(r.row, "topRadius", 0.0, r.id)?
+		if !(f.radius2>=0.0) { fail(r.id+": topRadius must not be negative") }
+	}
+	if kind==field.NOISE {
+		if data.has_name(r.row, "input") { f.left = _earlier(r, "input")? }
+		f.frequency = answer.small_as(r.row, "frequency", 1.0, r.id)?
+		f.amplitude = answer.small_as(r.row, "amplitude", 0.15, r.id)?
+		f.seed = answer.exact(r.row, "seed", 0, 0, 1000000, "invalid volume noise seed")?
+		if !(f.frequency>0.0&&f.frequency<=128.0) { fail(r.id+": frequency outside (0,128]") }
+		return f
+	}
+	if kind==field.DENSITY { return _dense(r, f) }
+	if kind==field.MESH {
+		let from = data.member(r.row, "geometry")
+		if from.kind!=data.OBJECT||data.text_in(from, "kind", "")=="volumeCsg" { fail(r.id+": mesh needs a non-volume geometry object") }
+		let b = geometry(from)?
+		let n = answer.exact(r.row, "dimension", 48, 4, mesh_field.MOST_SIZE, "mesh field dimension must be an integer in [4,128]")?
+		if len(r.list.samples)+n*n*n>_MOST_SAMPLES { fail(r.id+": mesh field lattice budget exceeded") }
+		let m = field.mesh_op(r.list, b, n, r.id)?
+		f.dimension = m.dimension
+		f.low = m.low
+		f.step = m.step
+		f.first = m.first
+	}
+	return _placed(r, f)
+}
+
+fn _op(r: _Reader, kind: int, geometry: fn(data.Node) -> mesh_change.Body!) -> field.FieldOp! {
+	var f = field.op(kind)
+	if kind==field.UNION||kind==field.SUBTRACT||kind==field.INTERSECT||kind==field.SOFT_UNION||kind==field.SOFT_SUBTRACT||kind==field.SOFT_INTERSECT {
+		f.left = _earlier(r, "a")?
+		f.right = _earlier(r, "b")?
+		if kind>=field.SOFT_UNION {
+			f.soft = _above(r, "k", 0.1)?
+			if !(f.soft<=100.0) { fail(r.id+": k must be at most 100") }
+		}
+		return f
+	}
+	if kind==field.SHELL {
+		f.left = _earlier(r, "input")?
+		f.radius2 = _above(r, "thickness", 0.05)?
+		return f
+	}
+	if kind==field.OFFSET {
+		f.left = _earlier(r, "input")?
+		f.radius = answer.small_as(r.row, "amount", 0.0, r.id)?
+		return f
+	}
+	return _shape(r, kind, geometry)
+}
+
+fn fields(s: data.Node, geometry: fn(data.Node) -> mesh_change.Body!) -> field.FieldList! {
+	let nodes = data.member(s, "fields")
+	if nodes.kind!=data.LIST||len(nodes.items)==0||len(nodes.items)>field.MOST { fail("volume needs 1..48 fields") }
+	let list = field.FieldList { ops: [], bytes: [], samples: [], even: true, margin: 0.0 }
+	let r = _Reader { ids: [], list, row: nodes.items[0], id: "" }
+	for row in nodes.items {
+		r.row = row
+		r.id = data.text_in(row, "id", "")
+		if r.id==""||len(r.id)>96||contains(r.ids, r.id) { fail("duplicate or empty volume field id") }
+		let name = data.text_in(row, "op", "")
+		var kind = -1
+		for k in 0..len(_NAMES) { if _NAMES[k]==name { kind = k } }
+		if kind<0 { fail("unknown volume field operation") }
+		let f = _op(r, kind, geometry)?
+		if kind==field.NOISE { list.margin += abs(f.amplitude) }
+		if kind==field.DENSITY||kind==field.ELLIPSOID||kind==field.MESH||f.twist!=0.0||f.bend!=0.0||f.times_x*f.times_y*f.times_z>1 { list.even = false }
+		push(r.ids, r.id)
+		push(list.ops, f)
+	}
+	if r.id!=data.text_in(s, "root", "") { fail("volume root must be the final field") }
+	return list
+}
+
+fn asked(s: data.Node, geometry: fn(data.Node) -> mesh_change.Body!, stopped: fn() -> bool) -> mesh_change.Body! {
+	let list = fields(s, geometry)?
+	let n = answer.exact(s, "resolution", 16, 4, 512, "volume resolution must be an integer in [4,512]")?
+	let low = answer.vector_as(s, "min", vec3(-1.0, -1.0, -1.0), "volume min")?
+	let high = answer.vector_as(s, "max", vec3(1.0, 1.0, 1.0), "volume max")?
+	return field.surface(list, n, low, high, answer.truth(s, "skipEmpty", true), stopped)
+}

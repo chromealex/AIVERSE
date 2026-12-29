@@ -95,8 +95,11 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Panels of Studio with their operations, which of them only read, files that a script names, which requests change the document | `apps/editor/fledge/studio_tools.fdg` | `apps/studio-native/StudioTools.h`, C++ of `StudioSession.cpp`, `StudioHost.cpp` |
 | Properties of a map and its players, names of steps back, overlays in the preview | `apps/editor/fledge/{studio_map,studio_overlays}.fdg` | C++ of `StudioSession.cpp`, `StudioMapBlocks.h`, `StudioOverlayPlan.h` |
 | What a page asks of a private preview and of the scene window: camera, size, keys, pointer, touches, pads | `apps/editor/fledge/{studio_preview,studio_viewport}.fdg` | C++ of `StudioHost.cpp` |
+| The agent beside a person in Studio: what its operations change, its steps in the histories, undo of a whole conversation, checks of its calls, its task and start | `apps/editor/fledge/agent_session.fdg` | `StudioAgentHistoryPolicy.h`, `planHistoryBatch` of `StudioHistoryCoordinator.h`, C++ of `StudioSession.cpp` |
 | Layers over the scene of Studio, how many rows of a running planet fit into one message | `apps/editor/fledge/studio_layers.fdg` | `apps/studio-native/{StudioNatureLayers,StudioWorldProcessLiveOptions,StudioPlanetLiveBudget}.h` |
 | Files that the texts of a project name, and where | `apps/editor/fledge/asset_names.fdg` | C++ of `apps/studio-native/StudioAssetUsage.h` (rest of it: reading the files) |
+| Rules, settings, history and builds of a project for agents; the operations that only an open Studio does | `apps/editor/fledge/{game_documents,game_projects,studio_links}.fdg` | C++ of `apps/editor/core/Workspace.cpp` (host: `GameDocuments.cpp`) |
+| Planets, forests planted on them and the generator of maps, for agents | `apps/editor/fledge/{planet_ops,gen_ops}.fdg` | C++ of `apps/editor/core/{PlanetOps,PlanetDetailOps,GenOps}.cpp`, `PlanetForestDocument.h` |
 | Who is out, who won, waves, automatic buildings, selling | `engine/fledge/match_rules.fdg` | `engine/game/lua/{victory,waves,commands}.lua` |
 
 ## The library of the editor
@@ -166,3 +169,5 @@ To be made faster before 6.0.0, measured on one core of an x86-64 server.
 | Layers over the scene, one change (`studio_layers.fdg`) | 0.25 us | 0.93 us | The same |
 | Names of files in 20 MB of texts (`asset_names.fdg`) | 55 ms | 78 ms | Byte by byte instead of `memchr` |
 | One name looked for in 20 MB of texts | 5.8 ms | 16 ms | The same |
+| A change of a model, 170 KB and 1 MB of its document | 3 ms, 13 ms | 4.5 ms, 35 ms | The document goes to Fledge as text and back |
+| 1,500 runs of the wizard of a new game | 95 s | 101 s | The same |

@@ -1,0 +1,393 @@
+// Letters, logos and drawn outlines as solid bodies with a bevel (docs/modeling.md, "3D text and logos"): contours.fdg and svg.fdg draw
+// the lines, outlines.fdg cuts them into triangles, here they become thick.
+// GPU-TWIN: the rings of the bevel in engine/compute/shaders/outline.fdg; the rest is exempt: built once for an edit.
+use answer
+use contours
+use curves
+use game_data as data
+use glyphs
+use math
+use mesh_change
+use outlines
+use places
+use solids
+use svg
+
+const _PI: f32 = 3.1415927
+const _MOST_POINTS = 200000
+
+value struct ThickForm {
+	depth: f32
+	bevel: f32
+	smooth: f32 // corners with a larger angle have an edge, in radians
+	segments: int // of a round bevel
+	round, front, back: int
+}
+
+// One ring around an outline: how far it is in, from 0 to 1 of the bevel, its height, and how much its normal goes out and up.
+value struct ThickRing {
+	inset, z, out, up: f32
+}
+
+value struct RingSpot {
+	at, before, after: solids.Vec3 // the normals of the edge before the point and of the one after it
+}
+
+struct Solid {
+	body: mesh_change.Body
+	bevel: f32
+	regions, holes, points: int
+	notes: [str]
+	rings: [ThickRing]
+	rims: [outlines.Rimmed]
+}
+
+fn ring_spot(p: outlines.Rimmed, r: ThickRing) -> RingSpot {
+	let keep: f32 = f32(1.0)-r.inset
+	var a = p.before
+	var b = p.after
+	if p.smooth!=0 {
+		let x: f32 = a.x+b.x
+		let y: f32 = a.y+b.y
+		let far: f32 = math.sqrt(x*x+y*y)
+		let k: f32 = far>1e-12 ? f32(1.0)/far : f32(0.0)
+		a = contours.flat(x*k, y*k)
+		b = a
+	}
+	return RingSpot {
+		at: solids.Vec3 { x: p.point.x*keep+p.target.x*r.inset, y: p.point.y*keep+p.target.y*r.inset, z: r.z }, before: solids.Vec3 { x: a.x*r.out, y: a.y*r.out, z: r.up },
+		after: solids.Vec3 { x: b.x*r.out, y: b.y*r.out, z: r.up }
+	}
+}
+
+fn _ring(inset, z, out, up: f32) -> ThickRing = ThickRing { inset, z, out, up }
+
+// The rings from back to front; `joined[k]` tells if there is a wall between ring k and the next.
+fn _rings(f: ThickForm, bevel: f32, joined: [bool]) -> [ThickRing] {
+	if f.depth<=0.0 { return [_ring(0.0, 0.0, 1.0, 0.0)] }
+	let h: f32 = f.depth*0.5
+	let s: f32 = h-bevel
+	if bevel<=0.0 {
+		push(joined, true)
+		return [_ring(0.0, -h, 1.0, 0.0), _ring(0.0, h, 1.0, 0.0)]
+	}
+	if f.round==0 {
+		let c: f32 = math.sqrt(f32(0.5))
+		for x in [true, false, true, false, true] { push(joined, x) }
+		return [_ring(1.0, -h, c, -c), _ring(0.0, -s, c, -c), _ring(0.0, -s, 1.0, 0.0), _ring(0.0, s, 1.0, 0.0), _ring(0.0, s, c, c), _ring(1.0, h, c, c)]
+	}
+	let out: [ThickRing] = []
+	let n = f.segments
+	for i in 0..2*n+2 {
+		let k = i<=n ? n-i : i-n-1
+		let t: f32 = f32(k)/f32(n)*_PI*0.5
+		let c: f32 = math.cosf(t)
+		let u: f32 = math.sinf(t)
+		let z: f32 = s+bevel*u
+		let inset: f32 = k==n ? f32(1.0) : f32(1.0)-c
+		push(out, i<=n ? _ring(inset, -z, c, -u) : _ring(inset, z, c, u))
+		if i>0 { push(joined, true) }
+	}
+	return out
+}
+
+fn _same(a, b: solids.Vec3) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z
+
+fn _zeros(n: int) -> str {
+	var s = ""
+	for i in 0..n { s += "0" }
+	return s
+}
+
+// As "%.4g" of C, for numbers above 0.
+fn _four(v: f64) -> str {
+	if !(v>0.0) { return "0" }
+	var e = int(floor(math.log10(v)))
+	var m = math.round(v/math.pow(10.0, f64(e-3)))
+	if m>=10000.0 {
+		e += 1
+		m = math.round(v/math.pow(10.0, f64(e-3)))
+	}
+	var s = str(int(m))
+	while len(s)>1&&s[len(s)-1..len(s)]=="0" { s = s[0..len(s)-1] }
+	if e>=0&&e<4 {
+		if len(s)<=e+1 { return s+_zeros(e+1-len(s)) }
+		return s[0..e+1]+"."+s[e+1..len(s)]
+	}
+	if e<0&&e>=-4 { return "0."+_zeros(-e-1)+s }
+	let tail = (e<0 ? "e-" : "e+")+(abs(e)<10 ? "0" : "")+str(abs(e))
+	return (len(s)>1 ? s[0..1]+"."+s[1..len(s)] : s)+tail
+}
+
+fn thick(points: [curves.Flat], ends: [int], f: ThickForm, stopped: fn() -> bool) -> Solid! {
+	if !(f.depth>=0.0&&f.depth<=1000.0) { fail("depth must be 0..1000 m") }
+	if !(f.bevel>=0.0&&f.bevel<=100.0) { fail("bevel must be 0..100 m") }
+	if f.segments<1||f.segments>16 { fail("bevelSegments must be 1..16") }
+	var lx: f32 = 3.4028234663852886e38
+	var ly: f32 = lx
+	var hx: f32 = -lx
+	var hy: f32 = -lx
+	for p in points {
+		lx = min(lx, p.x)
+		ly = min(ly, p.y)
+		hx = max(hx, p.x)
+		hy = max(hy, p.y)
+	}
+	let extent: f32 = max(hx-lx, hy-ly)
+	if len(ends)==0||!(extent>0.0) { fail("outline is empty") }
+	let notes: [str] = []
+	let asked: f32 = min(f.bevel, f.depth*0.5)
+	if asked<f.bevel { push(notes, "bevel clamped to half the depth") }
+	if stopped() { fail("build cancelled") }
+	let eps: f32 = extent*1e-6
+	let plan = outlines.plan(points, ends, eps, asked, math.cosf(f.smooth))?
+	if plan.bevel<asked { push(notes, "bevel reduced from "+_four(f64(asked))+" to "+_four(f64(plan.bevel))+" m: strokes are thinner than twice the bevel") }
+	let joined: [bool] = []
+	let rings = _rings(f, plan.bevel, joined)
+	let s = Solid { body: mesh_change.Body { points: [], corners: [] }, bevel: plan.bevel, regions: len(plan.region_rings), holes: plan.holes, points: len(plan.points), notes, rings, rims: plan.points }
+	let inv: f32 = f32(1.0)/extent
+	var start = 0
+	var ring = 0
+	var cap = 0
+	for region in 0..len(plan.region_rings) {
+		if stopped() { fail("build cancelled") }
+		let last_ring = plan.region_rings[region]
+		let last_cap = plan.region_caps[region]
+		let end = plan.ring_ends[last_ring-1]
+		let spots = map(rings, r => map(plan.points[start..end], p => ring_spot(p, r)))
+		var first = start
+		while ring<last_ring {
+			let stop = plan.ring_ends[ring]
+			for e in first..stop { _wall(s, spots, joined, start, e, e+1<stop ? e+1 : first, f.depth*0.5, inv) }
+			first = stop
+			ring += 1
+		}
+		if f.back!=0 { _cap(s, spots[0], plan, start, cap, last_cap, false, lx, ly, inv) }
+		if f.front!=0 { _cap(s, spots[len(spots)-1], plan, start, cap, last_cap, true, lx, ly, inv) }
+		if len(s.body.points)>500000||len(s.body.corners)>1500000 { fail("geometry budget exceeded") }
+		start = end
+		cap = last_cap
+	}
+	return s
+}
+
+fn _add(s: Solid, at, normal: solids.Vec3, u, v: f32) { push(s.body.points, mesh_change.vertex(at, solids.unit(normal), u, v)) }
+
+// The walls over one edge of an outline.
+fn _wall(s: Solid, spots: [[RingSpot]], joined: [bool], start, from, to: int, h, inv: f32) {
+	let p = s.rims[from].point
+	let q = s.rims[to].point
+	let dx = f64(f32(q.x-p.x))
+	let dy = f64(f32(q.y-p.y))
+	let far = f32(math.sqrt(dx*dx+dy*dy))
+	let a = from-start
+	let b = to-start
+	for k in 0..len(joined) {
+		if !joined[k] { continue }
+		let v0: f32 = (s.rings[k].z+h)*inv
+		let v1: f32 = (s.rings[k+1].z+h)*inv
+		let low = spots[k][a]
+		let low_next = spots[k][b]
+		let high = spots[k+1][a]
+		let high_next = spots[k+1][b]
+		// A bevel can make an edge a point.
+		let bottom = _same(low.at, low_next.at)
+		let top = _same(high_next.at, high.at)
+		if bottom&&top { continue }
+		let base = len(s.body.points)
+		_add(s, low.at, low.after, 0.0, v0)
+		_add(s, low_next.at, low_next.before, far*inv, v0)
+		_add(s, high_next.at, high_next.before, far*inv, v1)
+		_add(s, high.at, high.after, 0.0, v1)
+		if !bottom { for i in [0, 1, 2] { push(s.body.corners, base+i) } }
+		if !top { for i in [0, 2, 3] { push(s.body.corners, base+i) } }
+	}
+}
+
+fn _cap(s: Solid, spots: [RingSpot], plan: outlines.Plan, start, from, end: int, front: bool, lx, ly, inv: f32) {
+	let base = len(s.body.points)
+	for i in 0..len(spots) {
+		let p = s.rims[start+i].point
+		_add(s, spots[i].at, solids.Vec3 { x: 0.0, y: 0.0, z: front ? 1.0 : -1.0 }, (p.x-lx)*inv, (p.y-ly)*inv)
+	}
+	var c = from
+	while c<end {
+		let i = plan.caps[c]-start
+		let j = plan.caps[c+1]-start
+		let k = plan.caps[c+2]-start
+		c += 3
+		if _same(spots[i].at, spots[j].at)||_same(spots[j].at, spots[k].at)||_same(spots[k].at, spots[i].at) { continue }
+		push(s.body.corners, base+(front ? i : k))
+		push(s.body.corners, base+j)
+		push(s.body.corners, base+(front ? k : i))
+	}
+}
+
+// ---- Letters and drawings ----
+
+struct Drawn {
+	points: [curves.Flat]
+	ends: [int]
+	notes: [str]
+}
+
+fn _hex(n: int) -> str {
+	var s = ""
+	var x = n
+	while x>0||len(s)<4 {
+		s = "0123456789ABCDEF"[x%16..x%16+1]+s
+		x /= 16
+	}
+	return s
+}
+
+fn letters(font: glyphs.Font, text: str, how: contours.Layout) -> Drawn! {
+	if !(how.size>1e-4&&how.size<=1000.0) { fail("text size must be 0.0001..1000 m") }
+	if len(text)>4096 { fail("text is longer than 4096 bytes") }
+	if !(how.tolerance>0.0&&how.tolerance<=0.1) { fail("tolerance must be 0..0.1") }
+	let missing: [int] = []
+	let d = contours.text(font, data.bytes_of(text), how, missing)?
+	let notes: [str] = []
+	if len(missing)>0 {
+		var list = ""
+		for i in 0..min(len(missing), 8) { list += (i>0 ? ", " : "")+"U+"+_hex(missing[i]) }
+		push(notes, "font has no glyph for "+list+(len(missing)>8 ? " ..." : ""))
+	}
+	return Drawn { points: d.points, ends: d.ends, notes }
+}
+
+let _LEFT_OUT: [str] = ["<foreignObject>", "<image>", "<text>", "<use>", "line (no area)", "unfilled shape"]
+
+fn picture(text: str, width, height, tolerance: f32) -> Drawn! {
+	if !(tolerance>0.0&&tolerance<=0.1) { fail("tolerance must be 0..0.1") }
+	if !(width>=0.0&&height>=0.0&&width<=1000.0&&height<=1000.0) { fail("SVG width/height must be 0..1000 m") }
+	let skipped = array(svg.KINDS, 0)
+	let d = svg.outlines_of(text, width, height, tolerance, skipped)?
+	let notes: [str] = []
+	for i in 0..svg.KINDS { if skipped[i]>0 { push(notes, "skipped "+str(skipped[i])+" "+_LEFT_OUT[i]+(skipped[i]>1 ? "s" : "")) } }
+	return Drawn { points: d.points, ends: d.ends, notes }
+}
+
+// ---- From a document ----
+
+// What a document names and does not have in itself: the file of a letter (kind 0) or a drawing (kind 1). `open` gives its size or less than 0;
+// `part` gives its bytes from a place on, eight at a time.
+struct Shelf {
+	stopped: fn() -> bool
+	open: fn(str, int) -> int
+	part: fn(int) -> long
+}
+
+fn _file(shelf: Shelf, name: str, kind: int) -> [u8]! {
+	let n = shelf.open(name, kind)
+	if n<0 { fail("'"+name+"' cannot be read") }
+	let out: [u8] = array(n, 0)
+	var at = 0
+	while at<n {
+		let eight = shelf.part(at)
+		for k in 0..min(8, n-at) { out[at+k] = int(eight>>(8*k)&255) }
+		at += 8
+	}
+	return out
+}
+
+fn _within(s: data.Node, name: str, other, low, high: f32) -> f32! {
+	let v = answer.small(s, name, other)?
+	if !(v>=low&&v<=high) { fail(name+" outside "+places.fixed(f64(low), 6)+".."+places.fixed(f64(high), 6)) }
+	return v
+}
+
+fn _lines(s: data.Node, shelf: Shelf) -> Drawn! {
+	let kind = data.text_in(s, "kind", "")
+	if kind=="text" {
+		let text = data.text_in(s, "text", "")
+		if text=="" { fail("text geometry needs \"text\"") }
+		let size = _within(s, "size", 0.2, 1e-4, 1000.0)?
+		let spacing = _within(s, "letterSpacing", 0.0, -1.0, 10.0)?
+		let leading = _within(s, "lineSpacing", 1.0, 0.1, 10.0)?
+		let side = match data.text_in(s, "align", "center") {
+			"left" => 0
+			"center" => 1
+			"right" => 2
+			_ => fail("align must be left, center or right")
+		}
+		let tolerance = _within(s, "tolerance", 0.004, 1e-5, 0.1)?
+		let name = data.text_in(s, "font", "inter-semibold")
+		let font = match glyphs.open_in(_file(shelf, name, 0)?, 0) {
+			ok(f) => f
+			err(e) => fail("font '"+(name=="" ? "inter-semibold" : name)+"' is not a TrueType/OpenType font")
+		}
+		return letters(font, text, contours.Layout { size, spacing, leading, side, tolerance })
+	}
+	if kind=="svg" {
+		let width = _within(s, "width", 0.0, 0.0, 1000.0)?
+		let height = _within(s, "height", 0.0, 0.0, 1000.0)?
+		let tolerance = _within(s, "tolerance", 0.002, 1e-5, 0.1)?
+		var text = data.text_in(s, "svg", "")
+		if text=="" {
+			let file = data.text_in(s, "file", "")
+			if file=="" { fail("svg geometry needs \"svg\" (inline document) or \"file\" (project path)") }
+			text = str(_file(shelf, file, 1)?)
+		}
+		return picture(text, width, height, tolerance)
+	}
+	let d = Drawn { points: [], ends: [], notes: [] }
+	let list = data.member(s, "contours")
+	if list.kind!=data.LIST||len(list.items)<1||len(list.items)>4096 { fail("outline needs 1..4096 contours") }
+	for c in list.items {
+		if c.kind!=data.LIST||len(c.items)<3||len(c.items)>65536 { fail("outline contour needs 3..65536 [x, y] points") }
+		for p in c.items {
+			if p.kind!=data.LIST||len(p.items)!=2 { fail("outline point needs two coordinates") }
+			push(d.points, contours.flat(answer.small_of(p.items[0], 0.0, "contours")?, answer.small_of(p.items[1], 0.0, "contours")?))
+		}
+		if len(d.points)>_MOST_POINTS { fail("outline has more than 200000 points") }
+		push(d.ends, len(d.points))
+	}
+	return d
+}
+
+fn _form(s: data.Node) -> ThickForm! {
+	let depth = _within(s, "depth", 0.05, 0.0, 1000.0)?
+	let bevel = _within(s, "bevel", 0.0, 0.0, 100.0)?
+	let segments = answer.whole(s, "bevelSegments", 3)
+	let profile = data.text_in(s, "bevelProfile", "chamfer")
+	if profile!="chamfer"&&profile!="round" { fail("bevelProfile must be chamfer or round") }
+	let angle: f32 = _within(s, "smoothAngle", 35.0, 0.0, 180.0)?
+	let smooth: f32 = angle*_PI/f32(180.0)
+	return ThickForm { depth, bevel, smooth, segments, round: profile=="round" ? 1 : 0, front: answer.truth(s, "front", true) ? 1 : 0, back: answer.truth(s, "back", true) ? 1 : 0 }
+}
+
+// The body of a "text", "svg" or "outline", and what is worth to know of it.
+fn asked(s: data.Node, shelf: Shelf, about: [data.Node]) -> mesh_change.Body! {
+	let d = _lines(s, shelf)?
+	if len(d.ends)==0 { fail("outline geometry has no closed shapes") }
+	let made = thick(d.points, d.ends, _form(s)?, shelf.stopped)?
+	let anchor = data.text_in(s, "anchor", "bottom")
+	if !contains(["bottom", "baseline", "center"], anchor) { fail("anchor must be bottom, baseline or center") }
+	let points = made.body.points
+	var low = solids.Vec3 { x: 1e30, y: 1e30, z: 1e30 }
+	var high = solids.Vec3 { x: -1e30, y: -1e30, z: -1e30 }
+	for p in points {
+		low = solids.Vec3 { x: min(low.x, p.at.x), y: min(low.y, p.at.y), z: min(low.z, p.at.z) }
+		high = solids.Vec3 { x: max(high.x, p.at.x), y: max(high.y, p.at.y), z: max(high.z, p.at.z) }
+	}
+	if len(points)==0 {
+		low = solids.Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+		high = low
+	}
+	let up: f32 = anchor=="bottom" ? -low.y : anchor=="center" ? -(low.y+high.y)*0.5 : f32(0.0)
+	let right: f32 = anchor=="center"&&data.text_in(s, "kind", "")=="outline" ? -(low.x+high.x)*0.5 : f32(0.0)
+	for i in 0..len(points) { points[i].at = solids.Vec3 { x: points[i].at.x+right, y: points[i].at.y+up, z: points[i].at.z } }
+	let j = data.new_object()
+	data.put(j, "size", answer.list([answer.num(f64(f32(high.x-low.x)), 4), answer.num(f64(f32(high.y-low.y)), 4), answer.num(f64(f32(high.z-low.z)), 4)]))
+	data.put(j, "regions", data.number_of(made.regions))
+	data.put(j, "holes", data.number_of(made.holes))
+	data.put(j, "points", data.number_of(made.points))
+	data.put(j, "triangles", data.number_of(len(made.body.corners)/3))
+	data.put(j, "bevel", answer.num(f64(made.bevel), 5))
+	let notes = copy(d.notes)
+	for n in made.notes { push(notes, n) }
+	data.put(j, "warnings", answer.words(notes))
+	push(about, j)
+	return made.body
+}

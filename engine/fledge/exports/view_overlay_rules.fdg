@@ -1,4 +1,4 @@
-// Calls for when and where the elements that help a player are seen (overlay_rules.fdg, engine/view/fledge/OverlayRules.cpp).
+// Calls for when and where the elements that help a player are seen (overlay_rules.fdg, engine/view/game/fledge/OverlayRules.cpp).
 use game_data
 use game_rows
 use overlay_look as look

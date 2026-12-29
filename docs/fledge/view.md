@@ -552,7 +552,7 @@ A filled place asks for the height of each corner once, the old code did it up t
 
 `overlay_rules.fdg` says when an element is seen and where it stands: conditions and filters of units, fading in and out, what happened in the game as
 texts that rise, and the words of labels. `GameOverlays` looks up units, areas and orders in the world of the game and hands them over as rows
-(`view/fledge/OverlayRules.h`). A condition is a row that stands before its parts. What a death gave is counted in 1/65536, also in a game that
+(`view/game/fledge/OverlayRules.h`). A condition is a row that stands before its parts. What a death gave is counted in 1/65536, also in a game that
 calculates with real numbers. 3500 random games of 25 frames, with all kinds of anchors, conditions,
 events and labels, gave the same places, texts and words in every bit; units with statuses, orders and variables are covered by the tests of the engine.
 
@@ -615,7 +615,7 @@ Microseconds:
 ### Sounds of a game
 
 `game_sounds.fdg` reads which sounds `audio.json` gives to units, weapons, abilities and moments, and answers what is heard for an event, an order, a
-click, the same unit chosen again and again, a fight that comes and goes, and where the ear of a camera is. `view/fledge/GameSounds.h` is its C++
+click, the same unit chosen again and again, a fight that comes and goes, and where the ear of a camera is. `view/game/fledge/GameSounds.h` is its C++
 side; `GameAudio` looks up the units and plays. 5000 random files with 300 events each: the same tables, warnings
 and sounds. Reading a file takes 11.5 us, before 9.3 (1.23, to do).
 
@@ -639,6 +639,11 @@ to the old: 1.0, 1.03, 1.15 (to do) and 1.04.
 Differences: a step of gas that is not ready counts as refused; the numbers of the last step and the direction of view do not outlive
 `shutdown`; a birth in particles that are not ready no longer counts as refused; sorting and packing notice a failed dispatch as the step does,
 but still go on. Particles of a graph that are made again no longer start with the view of the ones before.
+
+- `graph_pool.fdg` shares clouds between many sources (`GpuPoolWorld`, `GraphPool.cpp`): effects, groups, births by time and way, less births under
+  load, looks and programs that change while a source lives, and the reset. 18,000 random scenarios through a device that writes down each call, 3,000 of
+  them with groups on the graphics card: no difference, 1.06 times the time (to do). Texts, definitions and the particles of the processor stay C++ until
+  their owners move.
 
 ### 2D skeletons
 

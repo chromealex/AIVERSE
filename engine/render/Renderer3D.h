@@ -69,7 +69,6 @@
 #include "ModelStaticEligibility.h"
 #include "CpuMdiAdaptivePolicy.h"
 #include "AutoCpuBatchPolicy.h"
-#include "StaticCrossModelBatchPolicy.h"
 #include "PersistentGpuSceneUpload.h"
 #include "GpuSceneCulling.h"
 #include "GpuSceneDrawCommands.h"
@@ -631,7 +630,7 @@ public:
         cpuBatches_.cpuMdiPages_.clear(); // reset page-specific costs on whole-scene reload
         cpuBatches_.cpuMdiAdaptive_ = {};
         cpuBatches_.autoCpuBatch_ = {};
-        cpuBatches_.staticCrossPreflight_.release(); // retire temporary scene identities/capacity
+        cpuBatches_.drawOrder_.release(); // retire temporary scene identities/capacity
         cpuBatches_.clearLayouts(); // release borrowed primitive/model references
         staticModels_.staticRenderPacketBytes_ = 0;
         staticModels_.staticMaterialOwnerBytes_ = 0;

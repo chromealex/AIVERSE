@@ -1,0 +1,603 @@
+// Planets from a seed as documents: the ground of one body of a world made by hand, or a whole world with suns, planets and moons, where the players
+// start on one planet or each on their own (docs/planets.md). The ground is of planet_land.fdg, the things of planet_fill.fdg.
+use cube_sphere
+use game_data as data
+use game_rows as doc
+use map_build
+use map_fill
+use map_ground
+use map_noise
+use map_request as q
+use map_shape
+use planet_fill
+use planet_land
+use real
+use rules_doc
+use space
+
+const ONE: long = 65536
+const NEVER: long = 9223372036854775807
+const TWO_PI: long = 411775 // steps of 1/65536
+
+fn _part(a, b: long) -> long = a*ONE/b
+
+fn _relief[T: real.Real](m: q.Making[T]) -> planet_land.PlanetRelief! = planet_land.PlanetRelief {
+	scale: q.part(m, "scale", _part(24, 1))?, noise: m.noise, octaves: q.few(m, "octaves", 5, 1, 8)?,
+	gain: int(q.share(m, "roughness", _part(1, 2), _part(1, 10), _part(9, 10))?), ridged: int(q.share(m, "ridged", _part(3, 10), 0, ONE)?),
+	warp: int(q.share(m, "warp", _part(1, 2), 0, 4*ONE)?), relief: int(q.share(m, "relief", _part(8, 1), _part(1, 2), _part(60, 1))?>>4),
+	craters: q.few(m, "craters", 0, 0, 64)?, water: int(q.share(m, "water", _part(3, 10), 0, _part(95, 100))?), weave: q.word(m, "heights", "terraweave")!="fbm"
+}
+
+fn _air[T: real.Real](m: q.Making[T]) -> planet_land.PlanetAir! = planet_land.PlanetAir {
+	noise: m.noise, peaks: int(q.part(m, "peaks", _part(97, 100))?), ice: int(q.share(m, "ice", _part(1, 10), 0, ONE)?),
+	barren: m.preset=="moon"||q.says(m, "barren", false), smooth: m.r.facts.smooth, weave: q.word(m, "heights", "terraweave")!="fbm"
+}
+
+// Another seed for each body.
+fn _other_noise(noise, i: int) -> int = unchecked(int(map_noise.hash((unchecked(u64(noise))&0xffffffff)^(u64(i)*0x9e3779b9&0xffffffff))))
+
+// ---- the ground of a body as a document ----
+
+// Names of materials for each thing that grows or lies on a cell, the best first.
+fn _materials_of() -> [str] = [
+	"lakebed earth sand", "sand path earth", "grass earth snow", "forest grass earth", "sand desert path", "dirt earth path", "rock stone earth",
+	"snow ice rock", "mud earth dirt"
+]
+
+fn _write_ground(body: data.Node, side: int, heights: [int], cells, biomes: [u8], layers: [str], look: data.Node) {
+	let of = map(_materials_of(), names => q.layer_of(layers, split(names, " "), 4))
+	let faces = data.new_list()
+	let materials = data.new_list()
+	let n = side*side
+	for face in 0..6 {
+		let f = data.new_object()
+		data.put(f, "rows", q.letters_node(slice(cells, face*n, (face+1)*n), side))
+		push(faces.items, f)
+		if len(layers)==0 { continue }
+		let kinds: [u8] = array(n, map_shape.OPEN)
+		for i in 0..n {
+			let l = of[biomes[face*n+i]]
+			if l>=0 { kinds[i] = '0'+l }
+		}
+		push(materials.items, q.letters_node(kinds, side))
+	}
+	let terrain = data.new_object()
+	data.put(terrain, "faces", faces)
+	data.put(terrain, "corners", q.numbers_node(map(heights, h => min(max(h/(map_shape.STEP/16), -32000), 32000))))
+	if len(layers)>0 { data.put(terrain, "material", materials) }
+	if len(look.names)>0 { data.put(terrain, "detailLook", look) }
+	data.put(body, "terrain", terrain)
+	data.put(body, "seaLevel", q.whole(0))
+}
+
+// What small things of the ground look like where it is smooth: craters on bare bodies, calm ground in oceans.
+fn _look[T: real.Real](m: q.Making[T]) -> data.Node {
+	let out = data.new_object()
+	if m.preset=="moon"||q.says(m, "barren", false) {
+		data.put(out, "craters", q.raw("0.7"))
+		data.put(out, "roughness", q.raw("0.08"))
+	} else if m.preset=="ocean" { data.put(out, "roughness", q.raw("0.04")) }
+	return out
+}
+
+// Block "generate" of a body: only its ground, and where players could start.
+fn body[T: real.Real](m: q.Making[T], j: doc.At) -> data.Node! {
+	let b = m.b
+	let name = rules_doc.text(b, j, "id", "")
+	if q.word(m, "shape", "planet")!="planet" {
+		fail("body '"+name+"' generate: preset '"+m.preset+"' is for flat maps (use rocky, ocean or moon)")
+	}
+	let side = q.number_of(b, j, "faceSize", q.count(m, "faceSize", 32)?)?
+	if side<4||side>512 { fail("body '"+name+"': faceSize must be 4..512") }
+	let p = planet_land.planet(side, b.one)
+	let made = planet_land.make(p, _relief(m)?, _air(m)?, m.players, q.count(m, "baseRadius", max(3, side/8))?)
+	let out = q.opened(b, j)
+	_write_ground(out, side, p.heights, p.cells, p.biomes, m.layers, _look(m))
+	let g = data.new_object()
+	data.put(g, "preset", data.text_of(m.preset))
+	data.put(g, "faceSize", q.whole(side))
+	let starts = data.new_list()
+	for i in 0..len(made)-1 {
+		let c = cube_sphere.cell_of(p.ball, int(made[i]))
+		let s = data.new_object()
+		data.put(s, "body", data.text_of(name))
+		data.put(s, "face", q.whole(c.face))
+		data.put(s, "x", q.number(long(c.x)*ONE+32768))
+		data.put(s, "y", q.number(long(c.y)*ONE+32768))
+		push(starts.items, s)
+	}
+	data.put(g, "starts", starts)
+	let least = made[len(made)-1]
+	if least>=0 { data.put(g, "minStartArc", q.number(least)) }
+	data.put(out, "generated", g)
+	return data.without(out, "generate")
+}
+
+// ---- a whole world ----
+
+struct _Body {
+	at: doc.At // where it is described
+	id: str
+	node: data.Node // what is written of it
+	kind, side: int
+}
+
+struct _Sort {
+	near, far, moon, pole, owner: int
+	places: [map_ground.MapPlace] // near a start, from it
+	more: data.Node // amount
+}
+
+fn _new_sort() -> _Sort = _Sort { near: 0, far: 0, moon: 0, pole: 0, owner: 0, places: [], more: data.new_object() }
+
+// A place of the template: on a face of a body, or flat.
+struct _Spot {
+	known: bool // there is one
+	planet: bool
+	body: str
+	face: int
+	x, y: long
+}
+
+fn _spot[T: real.Real](b: rules_doc.Book[T], j: doc.At) -> _Spot! {
+	if rules_doc.is_object(b, j) {
+		return _Spot {
+			known: true, planet: true, body: rules_doc.text(b, j, "body", ""), face: q.number_of(b, j, "face", 0)?,
+			x: q.steps(b, rules_doc.at(b, j, "x"), 0)?, y: q.steps(b, rules_doc.at(b, j, "y"), 0)?
+		}
+	}
+	let flat = rules_doc.is_list(b, j)&&rules_doc.size(b, j)>=2
+	let p = q.place(b, j)?
+	return _Spot { known: flat, planet: false, body: "", face: 0, x: flat ? p.x : 0, y: flat ? p.y : 0 }
+}
+
+fn _spot_of[T: real.Real](b: rules_doc.Book[T], e: doc.At) -> _Spot! = _spot(b, rules_doc.at(b, e, rules_doc.has(b, e, "at") ? "at" : "pos"))?
+
+struct _World[T] {
+	m: q.Making[T]
+	bodies: [_Body]
+	template: doc.At // its world
+	usual: int // side of a face
+	near: long
+}
+
+fn _default_body(id: str, side: int, kind, orbit: str) -> str {
+	return "{\"id\":\""+id+"\",\"kind\":\""+kind+$"\",\"radius\":{max(4, side*2/3)},\"faceSize\":{side},\"orbitAltitude\":{max(3, side/6)}"+
+		(orbit=="" ? "}" : ",\"orbit\":"+orbit+"}")
+}
+
+fn _kind_of[T: real.Real](b: rules_doc.Book[T], j: doc.At) -> str = rules_doc.text(b, j, "kind", "planet")
+
+fn _described[T: real.Real](b: rules_doc.Book[T], j: doc.At, i: int) -> _Body {
+	let kind = _kind_of(b, j)
+	return _Body {
+		at: j, id: rules_doc.text(b, j, "id", "body"+str(i)), node: q.opened(b, j), side: 1,
+		kind: kind=="star" ? planet_fill.STAR : (kind=="moon" ? planet_fill.MOON : planet_fill.PLANET)
+	}
+}
+
+fn _named[T: real.Real](b: rules_doc.Book[T], j: doc.At, id: str) -> _Body {
+	let out = _described(b, j, 0)
+	out.id = id
+	data.put(out.node, "id", data.text_of(id))
+	return out
+}
+
+fn _orbit(around: str, radius, period: int, phase: long) -> data.Node {
+	let o = data.new_object()
+	data.put(o, "around", data.text_of(around))
+	data.put(o, "radius", q.whole(radius))
+	data.put(o, "period", q.whole(period))
+	if phase>=0 { data.put(o, "phase", q.number(phase)) }
+	return o
+}
+
+// The bodies and the name of the one where players start.
+fn _bodies[T: real.Real](m: q.Making[T], template: doc.At, usual: int, shared: bool, out: [_Body]) -> str {
+	let b = m.b
+	var first = rules_doc.text(b, template, "start", "")
+	var all = rules_doc.items(b, rules_doc.at(b, template, "bodies"))
+	if len(all)==0 {
+		var text = "[{\"id\":\"sun\",\"kind\":\"star\",\"radius\":40,\"visual\":{\"color\":[255,220,160]}},"
+		text += _default_body("terra", usual, "planet", "{\"around\":\"sun\",\"radius\":400,\"period\":1200,\"phase\":0.1}")
+		if q.says(m, "moon", true) { text += ","+_default_body("luna", max(8, usual/2), "moon", "{\"around\":\"terra\",\"radius\":60,\"period\":300}") }
+		all = rules_doc.items(b, q.add(b, text+"]"))
+		first = "terra"
+	}
+	if shared {
+		for i in 0..len(all) { push(out, _described(b, all[i], i)) }
+		return first
+	}
+	// The same planet for each player around the star.
+	var model = q.nowhere()
+	for j in all { if model.row<0&&_kind_of(b, j)=="planet"&&(first==""||rules_doc.text(b, j, "id", "")==first) { model = j } }
+	if model.row<0||!rules_doc.is_object(b, model) { model = q.add(b, _default_body("terra", usual, "planet", "")) }
+	var star = ""
+	for i in 0..len(all) {
+		if _kind_of(b, all[i])!="star" { continue }
+		push(out, _described(b, all[i], len(out)))
+		if star=="" { star = rules_doc.text(b, all[i], "id", "") }
+	}
+	for p in 0..m.players {
+		let x = _named(b, model, "world"+str(p+1))
+		if star!="" { data.put(x.node, "orbit", _orbit(star, 400, 1200, long(p)*ONE/m.players)) }
+		push(out, x)
+	}
+	for j in all { // moons go around the star, between the worlds
+		if _kind_of(b, j)!="moon" { continue }
+		let x = _described(b, j, len(out))
+		if star!="" { data.put(x.node, "orbit", _orbit(star, 250, 700, -1)) }
+		push(out, x)
+	}
+	return "world1"
+}
+
+fn _template_body[T: real.Real](w: _World[T], id: str) -> doc.At {
+	let b = w.m.b
+	for j in rules_doc.items(b, rules_doc.at(b, w.template, "bodies")) { if rules_doc.text(b, j, "id", "")==id { return j } }
+	return q.nowhere()
+}
+
+value struct _Way {
+	x, y: long
+	known: bool
+}
+
+fn _nowhere() -> _Way = _Way { x: 0, y: 0, known: false }
+
+// Cells from one place of the template to another on the same body, along the sides of the face of the first.
+fn _between[T: real.Real](w: _World[T], a, p: _Spot) -> _Way! {
+	if !a.known||!p.known { return _nowhere() }
+	if !a.planet { return _Way { known: true, x: p.x-a.x, y: p.y-a.y } }
+	if p.body!=a.body { return _nowhere() }
+	let b = w.m.b
+	let side = q.number_of(b, _template_body(w, a.body), "faceSize", 0)?
+	if side<=0 { return _nowhere() }
+	if p.face==a.face { return _Way { known: true, x: p.x-a.x, y: p.y-a.y } }
+	let ball = cube_sphere.sphere(side, b.one)
+	let from = cube_sphere.towards(ball, a.face, real.from_steps(b.one, a.x), real.from_steps(b.one, a.y))
+	let v = space.gap(cube_sphere.towards(ball, p.face, real.from_steps(b.one, p.x), real.from_steps(b.one, p.y)), from)
+	let cell = real.steps(real.part(real.from_steps(b.one, TWO_PI), long(4*side)))
+	return _Way {
+		known: true, x: real.steps(space.dot(v, cube_sphere.along(a.face, 1, from)))*ONE/cell, y: real.steps(space.dot(v, cube_sphere.along(a.face, 2, from)))*ONE/cell
+	}
+}
+
+fn _anchors[T: real.Real](w: _World[T], players: int) -> [_Spot]! {
+	let b = w.m.b
+	let out: [_Spot] = []
+	let all = rules_doc.at(b, w.m.template, "players")
+	for i in 0..players { push(out, _spot(b, rules_doc.at(b, rules_doc.item(b, all, i), "start"))?) }
+	for e in rules_doc.items(b, rules_doc.at(b, w.m.template, "entities")) {
+		let owner = q.number_of(b, e, "owner", 0)?
+		if owner>=1&&owner<=players&&!out[owner-1].known { out[owner-1] = _spot_of(b, e)? }
+	}
+	return out
+}
+
+// What the template has: the start of its first player goes into `kit`, the rest into `sorts` by type.
+fn _count_template[T: real.Real](w: _World[T], kit: [map_build.Item], sorts: [_Sort?]) -> ! {
+	let m = w.m
+	let b = m.b
+	let players = max(1, rules_doc.size(b, rules_doc.at(b, m.template, "players")))
+	let anchors = _anchors(w, players)?
+	for e in rules_doc.items(b, rules_doc.at(b, m.template, "entities")) {
+		let kind = q.type_of(m.r, rules_doc.text(b, e, "type", ""))
+		if kind<0 { continue }
+		let owner = q.number_of(b, e, "owner", 0)?
+		let p = _spot_of(b, e)?
+		if owner>1 { continue }
+		if owner==1 {
+			let d = _between(w, anchors[0], p)?
+			if d.known {
+				let more = data.new_object()
+				map_build.keep(b, e, more, "garrison", true)
+				push(kit, map_build.Item { kind, count: 1, x: d.x, y: d.y, more })
+			}
+			continue
+		}
+		let s = sorts[kind]??_new_sort()
+		sorts[kind] = s
+		map_build.keep(b, e, s.more, "amount", false)
+		if p.planet&&(!anchors[0].known||p.body!=anchors[0].body) {
+			if anchors[0].known&&_kind_of(b, _template_body(w, p.body))=="moon" { s.moon += 1 } else { s.far += 1 }
+			continue
+		}
+		var best: long = NEVER
+		var to = 0
+		var first = map_ground.MapPlace { x: 0, y: 0 }
+		for i in 0..players {
+			let d = _between(w, anchors[i], p)?
+			let far = map_noise.far(d.x, d.y)
+			if !d.known||far>=best { continue }
+			best = far
+			to = i
+			if i==0 { first = map_ground.MapPlace { x: d.x, y: d.y } }
+		}
+		if best<=w.near {
+			s.near += 1
+			if to==0 { push(s.places, first) }
+		} else {
+			s.far += 1
+		}
+	}
+	for x in sorts {
+		if let s = x {
+			s.near = (s.near+players-1)/players
+			s.far = (s.far+players/2)/players
+		}
+	}
+}
+
+fn _is(s: _Sort?) -> bool {
+	if let _ = s { return true }
+	return false
+}
+
+fn _by_rules[T: real.Real](m: q.Making[T], sorts: [_Sort?]) {
+	for i in 0..len(sorts) {
+		let k = map_build.sort_of(m.r, i)
+		let s = _new_sort()
+		if k==map_fill.MINE||k==map_fill.SPOT {
+			s.near = 4
+			s.far = 2
+			s.moon = 4
+		} else if k==map_fill.TREE {
+			s.near = 2
+			s.far = 4
+			s.moon = 4
+		} else if k==map_fill.CREEP {
+			s.far = 1
+			s.owner = -1
+		} else {
+			continue
+		}
+		sorts[i] = s
+	}
+}
+
+fn _asked_sorts[T: real.Real](m: q.Making[T], sorts: [_Sort?]) -> ! {
+	let b = m.b
+	for o in rules_doc.items(b, q.setting(m, "objects")) {
+		let name = rules_doc.text(b, o, "type", "")
+		let kind = q.type_of(m.r, name)
+		if kind<0 {
+			q.warn(m, "objects: unknown type '"+name+"'")
+			continue
+		}
+		let s = sorts[kind]??_new_sort()
+		sorts[kind] = s
+		s.near = q.number_of(b, o, "near", s.near)?
+		s.far = q.number_of(b, o, "far", s.far)?
+		s.moon = q.number_of(b, o, "moon", s.moon)?
+		s.pole = q.number_of(b, o, "pole", s.pole)?
+		if rules_doc.has(b, o, "near") { s.places = [] }
+		map_build.keep(b, o, s.more, "amount", true)
+	}
+}
+
+fn _with[T: real.Real](m: q.Making[T], p: doc.At, preset: str, noise: int) -> q.Making[T] = q.Making {
+	r: m.r, b: m.b, map: m.map, template: m.template, asked: m.asked, p, preset, symmetry: m.symmetry, request: m.request, seed: m.seed, noise,
+	players: m.players, layers: m.layers, warnings: []
+}
+
+fn _place_node(body: str, e: planet_fill.WorldEvent) -> data.Node {
+	let at = data.new_object()
+	data.put(at, "body", data.text_of(body))
+	data.put(at, "face", q.whole(e.face))
+	data.put(at, "x", q.number(e.x))
+	data.put(at, "y", q.number(e.y))
+	return at
+}
+
+fn _written_names() -> [str] = [
+	"generate", "terrain", "fields", "entities", "regions", "roads", "terrainMaterial", "size", "players", "name", "tiles", "territory", "generated", "world"
+]
+
+fn make[T: real.Real](m: q.Making[T]) -> data.Node! {
+	let b = m.b
+	let facts = m.r.facts
+	let layout = q.word(m, "layout", "shared")
+	if layout!="shared"&&layout!="separate" { fail("generate.params.layout: shared or separate") }
+	let shared = layout=="shared"
+	let turns = shared&&m.symmetry!="none" ? max(1, m.players) : 1
+	let usual = q.few(m, "faceSize", m.players<=2 ? 24 : (m.players<=4 ? 32 : 40), 8, 128)?
+	let template = rules_doc.at(b, m.template, "world")
+	let bodies: [_Body] = []
+	let first = _bodies(m, template, usual, shared, bodies)
+	if len(bodies)>16 { fail("generate: at most 16 bodies") }
+	let base = q.few(m, "baseRadius", max(4, usual/3), 2, 24)?
+	let moon_riches = q.share(m, "moonResources", 2*ONE, 0, 8*ONE)?
+	let grounds: [planet_fill.WorldBody] = []
+	for x in bodies {
+		x.node = data.without(data.without(x.node, "terrain"), "generated")
+		var build = 2147483647
+		var walk = 2147483647
+		if x.kind!=planet_fill.STAR {
+			x.side = q.number_of(b, x.at, "faceSize", usual)?
+			if x.side<4||x.side>256 { fail("body '"+x.id+"': faceSize must be 4..256 for generation") }
+			let radius = rules_doc.number(b, x.at, "radius", real.whole(b.one, max(4, x.side*2/3)))?
+			let cell = real.steps(real.part(radius*real.from_steps(b.one, TWO_PI), long(4*x.side)))
+			if facts.smooth { // rise along a cell, less than what the rules allow
+				build = int((facts.build*cell>>16)*map_shape.STEP>>16)*7/10
+				walk = int((facts.walk*cell>>16)*map_shape.STEP>>16)*7/10
+			}
+		}
+		push(grounds, planet_fill.WorldBody { kind: x.kind, side: x.side, build, walk })
+	}
+	var main = -1
+	for i in 0..len(bodies) { if main<0&&bodies[i].kind!=planet_fill.STAR&&(first==""||bodies[i].id==first) { main = i } }
+	for i in 0..len(bodies) { if main<0&&bodies[i].kind!=planet_fill.STAR { main = i } }
+	if main<0 { fail("generate: the world has no body with a surface") }
+
+	let moon = q.preset(b, m.r.rules, "moon")?
+	let reliefs: [planet_land.PlanetRelief] = []
+	let airs: [planet_land.PlanetAir] = []
+	for i in 0..len(bodies) {
+		let own = bodies[i].kind==planet_fill.MOON&&m.preset!="moon"
+		// All planets of a layout with one for each player are the same.
+		let noise = !shared&&bodies[i].kind!=planet_fill.MOON ? m.noise : _other_noise(m.noise, i)
+		let x = _with(m, own ? moon : m.p, own ? "moon" : m.preset, noise)
+		push(airs, _air(x)?)
+		push(reliefs, _relief(own ? _with(m, rules_doc.with_all(b, moon, q.setting(m, "moonParams")), "moon", noise) : x)?)
+	}
+
+	let w = _World { m, bodies, template, usual, near: long(max(6, q.count(m, "nearRadius", max(8, usual/3))?))<<16 }
+	let kit: [map_build.Item] = []
+	let sorts: [_Sort?] = array(len(m.r.things), none)
+	_count_template(w, kit, sorts)?
+	if len(kit)==0&&!facts.kits { map_build.own_kit(m, kit, false) }
+	if len(filter(sorts, s => _is(s)))==0 { _by_rules(m, sorts) }
+	_asked_sorts(m, sorts)?
+	let all: [_Sort] = []
+	let given: [planet_fill.WorldSort] = []
+	let places: [map_fill.FillPlace] = []
+	for i in 0..len(sorts) {
+		if let s = sorts[i] {
+			push(all, s)
+			push(given, planet_fill.WorldSort {
+				kind: i, owner: s.owner, near: s.near, far: s.far, moon: s.moon, pole: s.pole, places: len(places), placed: len(s.places)
+			})
+			for p in s.places { push(places, map_fill.FillPlace { x: p.x, y: p.y, radius: 0 }) }
+		}
+	}
+	let types = map(m.r.things, t => map_fill.FillType { building: t.building, wide: t.wide, high: t.high, yard: false })
+	let rich = map(range(0, len(types)), i => map_build.sort_of(m.r, i)<=map_fill.SPOT ? 1 : 0)
+	let items = map(kit, i => map_fill.FillItem { kind: i.kind, count: i.count, x: i.x, y: i.y })
+	let plan = planet_fill.WorldPlan {
+		seed: m.seed, near: w.near, riches: q.share(m, "resources", ONE, 0, 8*ONE)?, moon_riches, players: m.players, main, turns, base,
+		core: q.few(m, "coreRadius", 3, 1, base)?, shared, joined: q.word(m, "connect", "ground")!="none"
+	}
+	var corner_count = 0
+	var cell_count = 0
+	for x in bodies {
+		if x.kind==planet_fill.STAR { continue }
+		corner_count += 6*(x.side+1)*(x.side+1)
+		cell_count += 6*x.side*x.side
+	}
+	let heights = array(corner_count, 0)
+	let cells: [u8] = array(cell_count, 0)
+	let biomes: [u8] = array(cell_count, 0)
+	let events = planet_fill.make(plan, b.one, grounds, reliefs, airs, types, items, given, places, rich, heights, cells, biomes)
+	return _written(w, layout, turns, events, kit, all, heights, cells, biomes)?
+}
+
+fn _written[T: real.Real](
+	w: _World[T], layout: str, turns: int, events: [planet_fill.WorldEvent], kit: [map_build.Item], sorts: [_Sort], heights: [int], cells, biomes: [u8]
+) -> data.Node! {
+	let m = w.m
+	let b = m.b
+	let r = m.r
+	let entities = data.new_list()
+	let starts: [planet_fill.WorldEvent] = []
+	let riches: [int] = []
+	let counts: {str: int} = {}
+	var repairs = 0
+	for e in events {
+		if e.what==planet_fill.START {
+			push(starts, e)
+		} else if e.what==planet_fill.PUT {
+			let name = r.names[e.kind]
+			let t = data.new_object()
+			data.put(t, "type", data.text_of(name))
+			data.put(t, "owner", q.whole(e.owner))
+			data.put(t, "at", _place_node(w.bodies[e.body].id, e))
+			let more = e.from<0 ? kit[-1-e.from].more : sorts[e.from].more
+			for i in 0..len(more.names) { data.put(t, more.names[i], more.items[i]) }
+			push(entities.items, t)
+			counts[name] = (has(counts, name) ? counts[name] : 0)+1
+		} else if e.what==planet_fill.NO_ROOM {
+			q.warn(m, "kit: no room for '"+r.names[e.kind]+"'")
+		} else if e.what==planet_fill.FEW {
+			q.warn(m, $"only {e.from} of {e.more} '"+r.names[e.kind]+"' near each base")
+		} else if e.what==planet_fill.REPAIRS {
+			repairs = e.from
+		} else if e.what==planet_fill.RICHES {
+			push(riches, e.from)
+		}
+	}
+	let out = data.new_object()
+	data.put(out, "name", data.text_of(rules_doc.text(b, m.map, "name", "Generated world")))
+	q.keep_others(m, out, _written_names())
+	data.put(out, "players", q.players_node(m, i => _place_node(w.bodies[starts[i].body].id, starts[i])))
+	let list = data.new_list()
+	var corner = 0
+	var cell = 0
+	for x in w.bodies {
+		let node = data.without(x.node, "generate")
+		if x.kind!=planet_fill.STAR {
+			let n = 6*(x.side+1)*(x.side+1)
+			let c = 6*x.side*x.side
+			_write_ground(node, x.side, slice(heights, corner, corner+n), slice(cells, cell, cell+c), slice(biomes, cell, cell+c), m.layers, data.new_object())
+			corner += n
+			cell += c
+		}
+		push(list.items, node)
+	}
+	let world = data.new_object()
+	data.put(world, "bodies", list)
+	data.put(world, "start", data.text_of(w.bodies[starts[0].body].id))
+	for x in rules_doc.members(b, w.template) { if x.name!="bodies"&&x.name!="start" { data.put(world, x.name, q.as_is(b, x.value)) } }
+	data.put(out, "world", world)
+	data.put(out, "entities", entities)
+
+	let g = q.report(m)
+	data.put(g, "layout", data.text_of(layout))
+	data.put(g, "symmetry", data.text_of(turns<=1 ? "none" : (turns==2||turns==4 ? "polar-exact" : "polar")))
+	data.put(g, "repairs", q.whole(repairs))
+	let names = keys(counts)
+	sort(names)
+	let objects = data.new_object()
+	for n in names { data.put(objects, n, q.whole(counts[n])) }
+	data.put(g, "objects", objects)
+	data.put(g, "nearResources", q.numbers_node(riches))
+	if m.players>1&&any(riches, v => v!=riches[0]) { q.warn(m, "resources near the starts differ: "+q.numbers_node(riches).text) }
+	if layout=="shared"&&m.players>1 {
+		_compare(w, out, g)?
+	} else if layout!="shared" {
+		let orbit = any(r.things, t => t.orbit)
+		if !orbit { q.warn(m, "separate worlds but no orbit-layer unit in the rules: players cannot reach each other") }
+		data.put(g, "connected", q.truth(orbit))
+	}
+	if len(m.warnings)>0 { data.put(g, "warnings", q.texts_node(m.warnings)) }
+	data.put(out, "generated", g)
+	return out
+}
+
+// How far the players are from each other. The host starts a match on the map and is then asked for WAY between two players, from 0.
+fn _compare[T: real.Real](w: _World[T], map: data.Node, g: data.Node) -> ! {
+	let m = w.m
+	let wrong = m.r.tell(data.write(map))
+	if wrong!="" { fail("generated world does not load: "+wrong) }
+	let nearest = array(m.players, NEVER)
+	let paths = data.new_list()
+	var all = true
+	var least: long = NEVER
+	for a in 0..m.players {
+		for b in a+1..m.players {
+			let far = m.r.ask(map_build.WAY, a, b, 0, 0)
+			push(paths.items, q.raw($"[{a+1},{b+1},"+(far<0 ? "\"none\"" : q.decimal(far))+"]"))
+			if far<0 {
+				all = false
+				continue
+			}
+			least = min(least, far)
+			nearest[a] = min(nearest[a], far)
+			nearest[b] = min(nearest[b], far)
+		}
+	}
+	data.put(g, "paths", paths)
+	data.put(g, "connected", q.truth(all))
+	if !all { q.warn(m, "some start areas are not connected by ground") }
+	if least==NEVER||least<=0 { return }
+	// Players on the other side are farther away on purpose, so only the nearest one of each counts.
+	var low: long = NEVER
+	var high: long = 0
+	for v in nearest {
+		low = min(low, v)
+		high = max(high, v)
+	}
+	let spread = low>0&&high!=NEVER ? (high-low)*1000/low : 0
+	data.put(g, "pathSpread", q.whole(spread))
+	if spread>q.count(m, "maxPathSpread", 150)? { q.warn(m, $"path distances to the nearest rival differ by {spread/10}%") }
+}

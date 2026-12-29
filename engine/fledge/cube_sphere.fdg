@@ -177,6 +177,9 @@ fn stepped[T: real.Real](s: CubeSphere[T], face: int, d: space.Three[T], x, y: l
 	return unit(space.plus(space.scaled(d, real.cosine(turn)), space.scaled(space.over(v, l), real.sine(turn))))
 }
 
+// The direction along x (1) or y (2) of a face, along the ground at d.
+fn along[T: real.Real](face, which: int, d: space.Three[T]) -> space.Three[T] = _flat(d, _axis(face, which))
+
 // An axis of a face as a direction along the ground at d.
 fn _flat[T: real.Real](d: space.Three[T], a: _Point) -> space.Three[T] {
 	let v = space.Three { x: real.whole(d.x, a.x), y: real.whole(d.x, a.y), z: real.whole(d.x, a.z) }

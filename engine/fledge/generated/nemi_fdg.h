@@ -2092,33 +2092,6 @@ FL_STATIC_ASSERT(offsetof(ComputeStats, cpu_calls) == 40);
 FL_STATIC_ASSERT(offsetof(ComputeStats, gpu_calls) == 44);
 FL_STATIC_ASSERT(offsetof(ComputeStats, gpu_timed) == 48);
 FL_STATIC_ASSERT(offsetof(ComputeStats, gpu_untimed) == 52);
-typedef struct ComputeState { int64_t frames; int64_t dropped; double cpu; double gpu; int32_t target; int32_t captured; bool capturing; bool runs; bool device; } ComputeState; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(ComputeState) == 48);
-FL_STATIC_ASSERT(FL_ALIGNOF(ComputeState) == 8);
-FL_STATIC_ASSERT(offsetof(ComputeState, frames) == 0);
-FL_STATIC_ASSERT(offsetof(ComputeState, dropped) == 8);
-FL_STATIC_ASSERT(offsetof(ComputeState, cpu) == 16);
-FL_STATIC_ASSERT(offsetof(ComputeState, gpu) == 24);
-FL_STATIC_ASSERT(offsetof(ComputeState, target) == 32);
-FL_STATIC_ASSERT(offsetof(ComputeState, captured) == 36);
-FL_STATIC_ASSERT(offsetof(ComputeState, capturing) == 40);
-FL_STATIC_ASSERT(offsetof(ComputeState, runs) == 41);
-FL_STATIC_ASSERT(offsetof(ComputeState, device) == 42);
-typedef struct ComputeRow { ComputeStats last; ComputeStats captured; double cpu; double gpu; double average_cpu; double average_gpu; uint32_t elements; uint8_t mode; uint8_t path; bool switchable; bool live; bool available; } ComputeRow; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(ComputeRow) == 160);
-FL_STATIC_ASSERT(FL_ALIGNOF(ComputeRow) == 8);
-FL_STATIC_ASSERT(offsetof(ComputeRow, last) == 0);
-FL_STATIC_ASSERT(offsetof(ComputeRow, captured) == 56);
-FL_STATIC_ASSERT(offsetof(ComputeRow, cpu) == 112);
-FL_STATIC_ASSERT(offsetof(ComputeRow, gpu) == 120);
-FL_STATIC_ASSERT(offsetof(ComputeRow, average_cpu) == 128);
-FL_STATIC_ASSERT(offsetof(ComputeRow, average_gpu) == 136);
-FL_STATIC_ASSERT(offsetof(ComputeRow, elements) == 144);
-FL_STATIC_ASSERT(offsetof(ComputeRow, mode) == 148);
-FL_STATIC_ASSERT(offsetof(ComputeRow, path) == 149);
-FL_STATIC_ASSERT(offsetof(ComputeRow, switchable) == 150);
-FL_STATIC_ASSERT(offsetof(ComputeRow, live) == 151);
-FL_STATIC_ASSERT(offsetof(ComputeRow, available) == 152);
 typedef struct SortPlan { int32_t groups; int32_t levels; int32_t words; } SortPlan; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(SortPlan) == 12);
 FL_STATIC_ASSERT(FL_ALIGNOF(SortPlan) == 4);
@@ -2151,29 +2124,6 @@ FL_STATIC_ASSERT(FL_ALIGNOF(Sent) == 8);
 FL_STATIC_ASSERT(offsetof(Sent, ticket) == 0);
 FL_STATIC_ASSERT(offsetof(Sent, id) == 8);
 FL_STATIC_ASSERT(offsetof(Sent, ok) == 16);
-typedef struct TwinSample { double median; double p95; uint32_t n; } TwinSample; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(TwinSample) == 24);
-FL_STATIC_ASSERT(FL_ALIGNOF(TwinSample) == 8);
-FL_STATIC_ASSERT(offsetof(TwinSample, median) == 0);
-FL_STATIC_ASSERT(offsetof(TwinSample, p95) == 8);
-FL_STATIC_ASSERT(offsetof(TwinSample, n) == 16);
-typedef struct TwinRow { TwinSample cpu; TwinSample gpu; TwinSample wait; TwinSample read; uint64_t upload; uint64_t readback; uint64_t compared; uint64_t mismatches; double error; uint32_t elements; bool supported; bool ran; bool same; bool exact; } TwinRow; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(TwinRow) == 144);
-FL_STATIC_ASSERT(FL_ALIGNOF(TwinRow) == 8);
-FL_STATIC_ASSERT(offsetof(TwinRow, cpu) == 0);
-FL_STATIC_ASSERT(offsetof(TwinRow, gpu) == 24);
-FL_STATIC_ASSERT(offsetof(TwinRow, wait) == 48);
-FL_STATIC_ASSERT(offsetof(TwinRow, read) == 72);
-FL_STATIC_ASSERT(offsetof(TwinRow, upload) == 96);
-FL_STATIC_ASSERT(offsetof(TwinRow, readback) == 104);
-FL_STATIC_ASSERT(offsetof(TwinRow, compared) == 112);
-FL_STATIC_ASSERT(offsetof(TwinRow, mismatches) == 120);
-FL_STATIC_ASSERT(offsetof(TwinRow, error) == 128);
-FL_STATIC_ASSERT(offsetof(TwinRow, elements) == 136);
-FL_STATIC_ASSERT(offsetof(TwinRow, supported) == 140);
-FL_STATIC_ASSERT(offsetof(TwinRow, ran) == 141);
-FL_STATIC_ASSERT(offsetof(TwinRow, same) == 142);
-FL_STATIC_ASSERT(offsetof(TwinRow, exact) == 143);
 typedef struct Layer { float from; float to; float duration; float attack; float release; float volume; float duty; float shake_rate; float shake_depth; float lowpass; int32_t crush; float delay; Wave wave; } Layer; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(Layer) == 52);
 FL_STATIC_ASSERT(FL_ALIGNOF(Layer) == 4);
@@ -16960,16 +16910,6 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ComputeSwitch) == FL_ALIGNOF(int64_t));
 typedef struct { ComputeStats *ptr; int64_t len; } fl_arr_ComputeStats;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ComputeStats) == FL_ALIGNOF(int64_t));
 #endif
-#ifndef FL_TYPE_fl_arr_ComputeState
-#define FL_TYPE_fl_arr_ComputeState
-typedef struct { ComputeState *ptr; int64_t len; } fl_arr_ComputeState;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ComputeState) == FL_ALIGNOF(int64_t));
-#endif
-#ifndef FL_TYPE_fl_arr_ComputeRow
-#define FL_TYPE_fl_arr_ComputeRow
-typedef struct { ComputeRow *ptr; int64_t len; } fl_arr_ComputeRow;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ComputeRow) == FL_ALIGNOF(int64_t));
-#endif
 #ifndef FL_TYPE_fl_arr_FrameTag
 #define FL_TYPE_fl_arr_FrameTag
 typedef struct { FrameTag *ptr; int64_t len; } fl_arr_FrameTag;
@@ -17044,11 +16984,6 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_FeedbackOp_long_long__bool) == FL_ALIGNOF(void
 #define FL_TYPE_fl_fn_arr_Region__void
 typedef struct { void (*fn)(void *ctx, fl_arr_Region); void *ctx; } fl_fn_arr_Region__void;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_arr_Region__void) == FL_ALIGNOF(void *));
-#endif
-#ifndef FL_TYPE_fl_arr_TwinRow
-#define FL_TYPE_fl_arr_TwinRow
-typedef struct { TwinRow *ptr; int64_t len; } fl_arr_TwinRow;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_TwinRow) == FL_ALIGNOF(int64_t));
 #endif
 #ifndef FL_TYPE_fl_arr_i16
 #define FL_TYPE_fl_arr_i16
@@ -22563,11 +22498,6 @@ void nemi_fdg_compute_apply(fl_arr_ComputeTwin rows, fl_arr_ComputeSwitch log, f
 void nemi_fdg_compute_frame(fl_arr_ComputeTwin rows, fl_arr_ComputeSwitch log, fl_arr_long counts, fl_arr_ComputeStats seen, fl_arr_ComputeStats late, double cpu_ms, double gpu_ms, bool throttled);
 void nemi_fdg_compute_averages(fl_arr_ComputeStats seen, fl_arr_bool ran, fl_arr_f64 all, fl_arr_f32 sums);
 void nemi_fdg_compute_add(fl_arr_ComputeStats sum, fl_arr_ComputeStats one);
-/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_str nemi_fdg_compute_report(fl_arr_ComputeState state, fl_str device, fl_arr_ComputeRow rows, fl_arr_str texts, fl_arr_f32 history, fl_arr_ComputeSwitch switches);
-/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_str nemi_fdg_compute_refused(fl_str action, fl_str twin, fl_str mode, bool known, int64_t frames);
-int32_t nemi_fdg_compute_mode(fl_str name);
 int32_t nemi_fdg_gpu_sort(void *door, fl_arr_u32 kernels, int32_t a, int32_t b, int32_t scratch, int64_t count, int32_t bits, int64_t most);
 SortPlan nemi_fdg_gpu_sort_plan(int64_t count, int64_t most, fl_arr_int starts, fl_arr_int sizes);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
@@ -22597,15 +22527,6 @@ int32_t nemi_fdg_scope_old(fl_arr_long h, fl_arr_GpuTime old, fl_arr_GpuTime to)
 fl_fn_StreamOp_long_long_ptr__long nemi_fdg_streams_open(void *door, fl_arr_long limits, fl_fn_str__void said, fl_fn_long_ptr_long__bool accepts, fl_fn_long_long__void read, fl_fn_void__long next, fl_fn_long_ptr__void take, fl_fn_ptr_ptr__void where, fl_fn_arr_long_arr_PageSlot_arr_int_arr_int__void pages, fl_fn_void__arr_Region regions, fl_fn_arr_long__void tickets, fl_fn_arr_long_arr_long_arr_long_arr_Sent_arr_long__void names);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_fn_FeedbackOp_long_long__bool nemi_fdg_feedback_open(void *door, fl_fn_str__void said, fl_fn_arr_Region__void give, fl_fn_ptr_ptr__void where);
-int32_t nemi_fdg_gpu_choose(fl_arr_int kinds, fl_arr_long bytes, fl_arr_bool usable, int32_t preference);
-bool nemi_fdg_gpu_weak(fl_str name);
-bool nemi_fdg_gpu_mobile(fl_str name);
-int32_t nemi_fdg_gpu_ray_tier(fl_str name, bool traces, bool tables);
-TwinSample nemi_fdg_twin_summary(fl_arr_f64 times);
-/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_str nemi_fdg_twin_report(fl_arr_TwinRow rows, fl_arr_str texts, fl_str backend, fl_str device, bool software, bool table);
-bool nemi_fdg_twin_software(fl_str device);
-bool nemi_fdg_twin_passed(fl_arr_TwinRow rows, bool same);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_i16 nemi_fdg_sound_effect(fl_arr_Layer layers, int32_t rate, int64_t seed);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */

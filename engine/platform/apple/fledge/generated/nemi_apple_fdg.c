@@ -10959,11 +10959,11 @@ static struct fdg_objc_desc fdg_objc_desc = {0, sizeof(struct fdg_objc_block)};
 void tn_cb_enter(void *fn, void *ret);
 void *tn_cb_leave(void *result);
 #if defined(TN_UNIT) && !defined(FDG_HOME)
-extern void (*fledge_cb_enter)(void *, void *);
-extern void *(*fledge_cb_leave)(void *);
+extern void (*nemi_apple_fdg_cb_enter)(void *, void *);
+extern void *(*nemi_apple_fdg_cb_leave)(void *);
 #else
-void (*fledge_cb_enter)(void *, void *) = tn_cb_enter;
-void *(*fledge_cb_leave)(void *) = tn_cb_leave;
+void (*nemi_apple_fdg_cb_enter)(void *, void *) = tn_cb_enter;
+void *(*nemi_apple_fdg_cb_leave)(void *) = tn_cb_leave;
 #endif
 static __attribute__((naked)) void fdg_objc_invoke(void) {
 #if defined(__aarch64__)
@@ -10979,8 +10979,8 @@ static __attribute__((naked)) void fdg_objc_invoke(void) {
                      "stp q4, q5, [sp, #144]\n"
                      "stp q6, q7, [sp, #176]\n"
                      "mov x1, x30\n"
-                     "adrp x16, _fledge_cb_enter@GOTPAGE\n"
-                     "ldr x16, [x16, _fledge_cb_enter@GOTPAGEOFF]\n"
+                     "adrp x16, _nemi_apple_fdg_cb_enter@GOTPAGE\n"
+                     "ldr x16, [x16, _nemi_apple_fdg_cb_enter@GOTPAGEOFF]\n"
                      "ldr x16, [x16]\n"
                      "blr x16\n"
                      "ldp x0, x1, [sp, #16]\n"
@@ -10999,8 +10999,8 @@ static __attribute__((naked)) void fdg_objc_invoke(void) {
                      "stp x0, x1, [sp, #-80]!\n"
                      "stp q0, q1, [sp, #16]\n"
                      "stp q2, q3, [sp, #48]\n"
-                     "adrp x16, _fledge_cb_leave@GOTPAGE\n"
-                     "ldr x16, [x16, _fledge_cb_leave@GOTPAGEOFF]\n"
+                     "adrp x16, _nemi_apple_fdg_cb_leave@GOTPAGE\n"
+                     "ldr x16, [x16, _nemi_apple_fdg_cb_leave@GOTPAGEOFF]\n"
                      "ldr x16, [x16]\n"
                      "blr x16\n"
                      "mov x30, x0\n"
@@ -11026,7 +11026,7 @@ static __attribute__((naked)) void fdg_objc_invoke(void) {
                      "movups %xmm6, 96(%rsp)\n"
                      "movups %xmm7, 112(%rsp)\n"
                      "movq 184(%rsp), %rsi\n" // the return address
-                     "movq _fledge_cb_enter@GOTPCREL(%rip), %rax\n"
+                     "movq _nemi_apple_fdg_cb_enter@GOTPCREL(%rip), %rax\n"
                      "callq *(%rax)\n"
                      "movups (%rsp), %xmm0\n"
                      "movups 16(%rsp), %xmm1\n"
@@ -11053,7 +11053,7 @@ static __attribute__((naked)) void fdg_objc_invoke(void) {
                      "movups %xmm0, 16(%rsp)\n"
                      "movups %xmm1, 32(%rsp)\n"
                      "movq %rax, %rdi\n"
-                     "movq _fledge_cb_leave@GOTPCREL(%rip), %rax\n"
+                     "movq _nemi_apple_fdg_cb_leave@GOTPCREL(%rip), %rax\n"
                      "callq *(%rax)\n"
                      "movq %rax, %r11\n"
                      "movq (%rsp), %rax\n"
@@ -11068,7 +11068,7 @@ static void *fdg_objc_fn(const char *name) { return dlsym(RTLD_DEFAULT, name); }
 #define FDG_OBJC 1
 // objc_msgSend (and objc_msgSend_stret on x86-64) for the helpers below; set with the first selector, which every
 // message needs first (fdg_objc_sel). The runtime library is linked without libobjc, so they are not named here.
-FDG_OBJC_SHARED void *fledge_objc_send, *fledge_objc_send_stret, *fledge_objc_claim;
+FDG_OBJC_SHARED void *nemi_apple_fdg_objc_send, *nemi_apple_fdg_objc_send_stret, *nemi_apple_fdg_objc_claim;
 #endif
 // (FDG_OBJC is undefined, so 0, on other systems)
 #if FDG_OBJC
@@ -11081,10 +11081,10 @@ static void *fdg_objc_malloc_block, *fdg_objc_retain_sel;
 static void fdg_objc_ready(void) {
     static int once;
     if (!tn_once(&once)) return;
-    fledge_objc_send = fdg_objc_fn("objc_msgSend");
-    fledge_objc_claim = fdg_objc_fn("objc_retainAutoreleasedReturnValue");
+    nemi_apple_fdg_objc_send = fdg_objc_fn("objc_msgSend");
+    nemi_apple_fdg_objc_claim = fdg_objc_fn("objc_retainAutoreleasedReturnValue");
 #if defined(__x86_64__)
-    fledge_objc_send_stret = fdg_objc_fn("objc_msgSend_stret");
+    nemi_apple_fdg_objc_send_stret = fdg_objc_fn("objc_msgSend_stret");
 #endif
     fdg_objc_reg = (void *(*)(const char *))fdg_objc_fn("sel_registerName");
     fdg_objc_name = (const char *(*)(void *))fdg_objc_fn("sel_getName");
@@ -11114,8 +11114,8 @@ static inline void fdg_objc_msg_regs(void) {
     __asm__ volatile("stp x29, x30, [sp, #-32]!\n"
                      "mov x29, sp\n"
                      "str x7, [sp, #16]\n"
-                     "adrp x16, _fledge_objc_send@GOTPAGE\n"
-                     "ldr x16, [x16, _fledge_objc_send@GOTPAGEOFF]\n"
+                     "adrp x16, _nemi_apple_fdg_objc_send@GOTPAGE\n"
+                     "ldr x16, [x16, _nemi_apple_fdg_objc_send@GOTPAGEOFF]\n"
                      "ldr x16, [x16]\n"
                      "blr x16\n"
                      "ldr x9, [sp, #16]\n"
@@ -11127,8 +11127,8 @@ static inline void fdg_objc_msg_regs(void) {
 }
 static inline void fdg_objc_msg_mem(void) {
     __asm__ volatile("mov x8, x7\n"
-                     "adrp x16, _fledge_objc_send@GOTPAGE\n"
-                     "ldr x16, [x16, _fledge_objc_send@GOTPAGEOFF]\n"
+                     "adrp x16, _nemi_apple_fdg_objc_send@GOTPAGE\n"
+                     "ldr x16, [x16, _nemi_apple_fdg_objc_send@GOTPAGEOFF]\n"
                      "ldr x16, [x16]\n"
                      "br x16\n");
 }
@@ -11136,13 +11136,13 @@ static inline void fdg_objc_msg_stret(void) { __asm__ volatile("brk #1\n"); }
 static inline void fdg_objc_msg_claim(void) {
     __asm__ volatile("stp x29, x30, [sp, #-16]!\n"
                      "mov x29, sp\n"
-                     "adrp x16, _fledge_objc_send@GOTPAGE\n"
-                     "ldr x16, [x16, _fledge_objc_send@GOTPAGEOFF]\n"
+                     "adrp x16, _nemi_apple_fdg_objc_send@GOTPAGE\n"
+                     "ldr x16, [x16, _nemi_apple_fdg_objc_send@GOTPAGEOFF]\n"
                      "ldr x16, [x16]\n"
                      "blr x16\n"
                      "mov x29, x29\n"
-                     "adrp x16, _fledge_objc_claim@GOTPAGE\n"
-                     "ldr x16, [x16, _fledge_objc_claim@GOTPAGEOFF]\n"
+                     "adrp x16, _nemi_apple_fdg_objc_claim@GOTPAGE\n"
+                     "ldr x16, [x16, _nemi_apple_fdg_objc_claim@GOTPAGEOFF]\n"
                      "ldr x16, [x16]\n"
                      "blr x16\n"
                      "ldp x29, x30, [sp], #16\n"
@@ -11154,7 +11154,7 @@ static inline void fdg_objc_msg_regs(void) {
                      "movq %rsp, %rbp\n"
                      "pushq %r9\n"
                      "subq $8, %rsp\n"
-                     "movq _fledge_objc_send@GOTPCREL(%rip), %r11\n"
+                     "movq _nemi_apple_fdg_objc_send@GOTPCREL(%rip), %r11\n"
                      "callq *(%r11)\n"
                      "movq -8(%rbp), %r9\n"
                      "movq %rax, (%r9)\n"
@@ -11166,16 +11166,16 @@ static inline void fdg_objc_msg_regs(void) {
 }
 static inline void fdg_objc_msg_mem(void) { __asm__ volatile("ud2\n"); }
 static inline void fdg_objc_msg_stret(void) {
-    __asm__ volatile("movq _fledge_objc_send_stret@GOTPCREL(%rip), %r11\n"
+    __asm__ volatile("movq _nemi_apple_fdg_objc_send_stret@GOTPCREL(%rip), %r11\n"
                      "jmpq *(%r11)\n");
 }
 static inline void fdg_objc_msg_claim(void) {
     __asm__ volatile("pushq %rbp\n"
                      "movq %rsp, %rbp\n"
-                     "movq _fledge_objc_send@GOTPCREL(%rip), %r11\n"
+                     "movq _nemi_apple_fdg_objc_send@GOTPCREL(%rip), %r11\n"
                      "callq *(%r11)\n"
                      "movq %rax, %rdi\n"
-                     "movq _fledge_objc_claim@GOTPCREL(%rip), %r11\n"
+                     "movq _nemi_apple_fdg_objc_claim@GOTPCREL(%rip), %r11\n"
                      "callq *(%r11)\n"
                      "popq %rbp\n"
                      "retq\n");
@@ -11320,7 +11320,7 @@ static inline void fdg_objc_drain(void *p) { tn_objc_pop(p); }
 static inline int64_t fdg_objc_retain_count(void *o) {
 #if FDG_OBJC
     fdg_objc_ready();
-    return o ? ((int64_t(*)(void *, void *))fledge_objc_send)(o, fdg_objc_retain_sel) : 0;
+    return o ? ((int64_t(*)(void *, void *))nemi_apple_fdg_objc_send)(o, fdg_objc_retain_sel) : 0;
 #else
     (void)o;
     return 0;
@@ -11382,13 +11382,13 @@ typedef struct { uint64_t v[4]; } fdg_objc_u4;
 typedef struct { uint64_t v[6]; } fdg_objc_u6;
 static void *fdg_objc_send(void) {
     fdg_objc_ready();
-    return fledge_objc_send;
+    return nemi_apple_fdg_objc_send;
 }
 #if defined(__x86_64__)
 // x86-64 returns structs of more than 16 bytes through objc_msgSend_stret
 static void *fdg_objc_send_big(void) {
     fdg_objc_ready();
-    return fledge_objc_send_stret;
+    return nemi_apple_fdg_objc_send_stret;
 }
 #else
 #define fdg_objc_send_big fdg_objc_send

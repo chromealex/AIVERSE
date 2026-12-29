@@ -4,6 +4,7 @@ use amounts
 use cells
 use game_data as data
 use ops
+use planet_ops
 
 const _CLOSED = "no game is open: call open_game first"
 const _OUTSIDE = "file must stay inside the game folder"
@@ -72,6 +73,7 @@ fn _relief(a: ops.Ask, name: str) -> data.Node = data.member(data.member(a.aroun
 let _BRUSHES = ["raise", "lower", "smooth", "flatten", "noise", "set", "erode", "stamp"]
 
 fn _sculpt(a: ops.Ask) -> data.Node! {
+	if ops.has_param(a, "body") { return planet_ops.sculpt(a)? }
 	let _ = ops.project(a, _CLOSED)?
 	let op = ops.text_param(a, "op", "")
 	if !contains(_BRUSHES, op) { fail("op must be raise, lower, smooth, flatten, noise or set") }
@@ -141,6 +143,7 @@ fn _rounded(list: data.Node, places: int) -> data.Node {
 }
 
 fn _detail(a: ops.Ask) -> data.Node! {
+	if ops.has_param(a, "body") { return planet_ops.detail(a)? }
 	let _ = ops.project(a, _CLOSED)?
 	let action = ops.text_param(a, "action", "")
 	let scale = str(min(max(ops.whole_param(a, "scale", 4), long(1)), long(8)))
@@ -199,6 +202,7 @@ const _NO_PAINT = 46 // '.'
 fn _limited(n: long, most: int) -> int = int(min(max(n, long(-most)), long(most)))
 
 fn _material(a: ops.Ask) -> data.Node! {
+	if ops.has_param(a, "body") { return planet_ops.material(a)? }
 	let _ = ops.project(a, _CLOSED)?
 	let size = data.member(a.around, "map.size").items
 	let w = int(size[0].text)

@@ -4,8 +4,8 @@
 #include "Http2.h"
 #include "Transport.h"
 #include <algorithm>
-#include <cstdlib>
 #include <map>
+#include <utility>
 
 namespace nemi::grpc::detail {
 namespace {
@@ -160,16 +160,7 @@ class H2Transport final : public Transport, public h2::Connection::Handler {
             if (c->closed)
                 continue;
             c->sid = h2_->newStreamId();
-            hpack::HeaderList h{{":method", "POST"},
-                                {":scheme", target_.tls ? "https" : "http"},
-                                {":path", c->req.path},
-                                {":authority", target_.authority()},
-                                {"content-type", "application/grpc"},
-                                {"te", "trailers"},
-                                {"grpc-accept-encoding", "identity"},
-                                {"user-agent", cfg_.userAgent}};
-            for (const auto &kv : c->req.headers)
-                h.push_back(kv);
+            const hpack::HeaderList h = askH2(target_, cfg_.userAgent, c->req);
             h2_->sendHeaders(c->sid, h, false, out);
             live_[c->sid] = c;
         }
@@ -207,48 +198,11 @@ class H2Transport final : public Transport, public h2::Connection::Handler {
         H2Call *c = byId(sid);
         if (!c)
             return;
-        Metadata md;
-        int httpStatus = 0;
-        std::string contentType;
-        for (auto &[k, v] : headers) {
-            if (k == ":status")
-                httpStatus = std::atoi(v.c_str());
-            else if (k == "content-type")
-                contentType = v;
-            if (!k.empty() && k[0] != ':')
-                md.emplace_back(std::move(k), std::move(v));
-        }
-        decodeBinaryValues(md);
-        if (!c->headersDone) {
-            c->headersDone = true;
-            if (httpStatus != 200) {
-                Status s;
-                if (!statusFromMetadata(md, s))
-                    s = {statusFromHttp(httpStatus), "HTTP status " + std::to_string(httpStatus), {}};
-                close(*c, s);
-                return;
-            }
-            if (contentType.rfind("application/grpc", 0) != 0) {
-                close(*c, {StatusCode::Unknown, "unexpected content-type '" + contentType + "'", {}});
-                return;
-            }
-            if (endStream) { // trailers-only response
-                Status s;
-                if (!statusFromMetadata(md, s))
-                    s = {StatusCode::Internal, "response without grpc-status", {}};
-                close(*c, s);
-                return;
-            }
-            if (c->sink)
-                c->sink->onHeaders(md);
-            return;
-        }
-        Status s;
-        if (!statusFromMetadata(md, s))
-            s = {StatusCode::Internal, "trailers without grpc-status", {}};
-        if (s.ok() && c->deframer.buffered())
-            s = {StatusCode::Internal, "truncated message before trailers", {}};
-        close(*c, s);
+        Heard h = heardH2(headers, std::exchange(c->headersDone, true), endStream, c->deframer.buffered() > 0);
+        if (!h.goesOn)
+            close(*c, std::move(h.status));
+        else if (c->sink)
+            c->sink->onHeaders(std::move(h.heads));
     }
     void onData(uint32_t sid, std::string_view data, bool endStream) override {
         H2Call *c = byId(sid);
@@ -272,11 +226,7 @@ class H2Transport final : public Transport, public h2::Connection::Handler {
     }
     void onReset(uint32_t sid, uint32_t code) override {
         if (H2Call *c = byId(sid))
-            close(*c, {code == h2::RefusedStream ? StatusCode::Unavailable
-                       : code == h2::Cancel      ? StatusCode::Cancelled
-                       : code == h2::EnhanceYourCalm ? StatusCode::ResourceExhausted
-                                                 : StatusCode::Internal,
-                       "stream reset by the server (HTTP/2 error " + std::to_string(code) + ")", {}});
+            close(*c, heardReset(code));
     }
     void onGoaway(uint32_t lastSid, uint32_t code, const std::string &debug) override {
         lastError_ = "GOAWAY " + std::to_string(code) + (debug.empty() ? "" : ": " + debug);

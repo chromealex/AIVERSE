@@ -1,0 +1,286 @@
+// Which lamps get shadow maps in a picture: those that light most, near the eye, as long as there are maps. A lamp keeps its maps while it is chosen
+// and does not turn (engine/render/VirtualShadowLightRegistry.h). Also what a surface needs to know of the lamps on it, if all of them fit
+// (engine/render/VirtualShadowSurfaceLights.h).
+// GPU-TWIN: exempt, some lamps once in a picture. SIMD: exempt, a list with many conditions
+use lamp_shadow
+use math
+
+const MAPS = 16
+const CONE = 1
+const AROUND = 2
+const _OWNERS = 2 // whose lamps may have maps
+
+value struct LampSource {
+	key, lifetime: u64
+	place, way, colour: vec3
+	radius, power, rank, wish, outer: f32
+	owner, kind: int
+}
+
+// A map that there was in the last picture.
+value struct LampMap {
+	key, lifetime: u64
+	owner, kind, side: int
+	live: bool
+}
+
+value struct LampSeat {
+	view: lamp_shadow.LampView
+	source: int // -1: the map is free
+	side: int
+	fresh: int // 0: looks as before, else the how manyth new one it is
+}
+
+// Places in the numbers.
+const _FIT = 0
+const _LAMPS = 1
+const _MAPS_USED = 2
+const _TWICE = 3
+const _BAD = 4
+const _NO_ROOM = 5
+const _KEPT = 6
+
+struct _Candidate {
+	score: f64
+	source, sides: int
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn _finite3(v: vec3) -> bool = _finite(v.x)&&_finite(v.y)&&_finite(v.z)
+
+fn near_end(radius: f32) -> f32 {
+	let n = radius*f32(0.001)
+	return n<f32(0.001) ? 0.001 : n>f32(0.05) ? 0.05 : n
+}
+
+fn _look(s: LampSource, side: int) -> lamp_shadow.LampLook {
+	if s.kind==CONE { return lamp_shadow.cone(s.place, s.way, s.outer, near_end(s.radius), s.radius) }
+	return lamp_shadow.side(s.place, near_end(s.radius), s.radius, side)
+}
+
+fn _good(s: LampSource) -> bool {
+	return s.key!=0&&s.owner>=0&&s.owner<_OWNERS&&(s.kind==CONE||s.kind==AROUND)&&_finite3(s.place)&&_finite3(s.colour)&&_finite(s.radius)&&s.radius>f32(0.01) &&
+		s.radius<=32768.0&&_finite(s.power)&&s.power>0.0&&_finite(s.rank)&&_finite(s.wish)&&_finite(s.outer)
+}
+
+fn _not_below(x: f64) -> f64 = x>0.0 ? x : 0.0
+
+fn _score(s: LampSource, eye: vec3) -> f64 {
+	let d = s.place-eye
+	let far = f64(sqrt(d.x*d.x+d.y*d.y+d.z*d.z))
+	let light = _not_below(0.3*f64(s.colour.x)+0.55*f64(s.colour.y)+0.15*f64(s.colour.z))
+	let power: f32 = s.rank>=0.0 ? s.rank : s.power
+	return light*f64(power)*f64(s.radius)*_not_below(1.0+f64(s.wish))/(1.0+far*0.08)
+}
+
+fn _same_lamp(m: LampMap, s: LampSource) -> bool = m.live&&m.owner==s.owner&&m.key==s.key&&m.lifetime==s.lifetime&&m.kind==s.kind
+
+// The order of lamps with the same score.
+fn _before(a, b: LampSource) -> bool {
+	if a.owner!=b.owner { return a.owner<b.owner }
+	return a.key!=b.key ? a.key<b.key : a.lifetime<b.lifetime
+}
+
+fn _free_place(out: [LampSeat]) -> int {
+	for i in 0..len(out) {
+		if out[i].source<0 { return i }
+	}
+	return -1
+}
+
+// Fills `out`, one for each map. `maps` and `views` are those of the last picture, `most` how many maps there may be. Gives how many are used.
+fn choose(sources: [LampSource], eye: vec3, most: int, maps: [LampMap], views: [lamp_shadow.LampView], out: [LampSeat], numbers: [int]) -> int {
+	let keys: [{u64: int}] = [{}, {}, {}, {}]
+	for s in sources {
+		if s.key!=0 { keys[s.owner&3][s.key] = get(keys[s.owner&3], s.key, 0)+1 }
+	}
+	var list: [_Candidate] = []
+	for i in 0..len(sources) {
+		let s = sources[i]
+		if s.lifetime==0 { continue }
+		if s.key!=0&&keys[s.owner&3][s.key]!=1 {
+			numbers[_TWICE] += 1
+			continue
+		}
+		let sides: int = s.kind==CONE ? 1 : 6
+		var fine = _good(s)
+		for k in 0..sides { fine = fine&&_look(s, k).good }
+		var score: f64 = fine ? _score(s, eye) : 0.0
+		if !fine||!(score-score==0.0)||score<=0.0 {
+			numbers[_BAD] += 1
+			continue
+		}
+		for m in maps {
+			if _same_lamp(m, s) {
+				score *= 1.25
+				break
+			}
+		}
+		push(list, _Candidate { score, source: i, sides })
+	}
+	numbers[_FIT] = len(list)
+	sort_by(list, (a, b) => a.score!=b.score ? a.score>b.score : _before(sources[a.source], sources[b.source]))
+	let empty = lamp_shadow.LampView { place: vec3(0.0, 0.0, 0.0), ahead: vec3(0.0, 0.0, 0.0), up: vec3(0.0, 0.0, 0.0), right: vec3(0.0, 0.0, 0.0), near_end: 0.0, far_end: 0.0, half: 0.0 }
+	for i in 0..len(out) { out[i] = LampSeat { view: empty, source: -1, side: 0, fresh: 0 } }
+	// The maps that stay keep their places, so the new ones wait until all of those are known.
+	let waiting: [LampSeat] = []
+	var room = min(most, len(out))
+	var fresh = 0
+	for c in list {
+		if c.sides>room {
+			numbers[_NO_ROOM] += 1
+			continue
+		}
+		room -= c.sides
+		numbers[_LAMPS] += 1
+		numbers[_MAPS_USED] += c.sides
+		for k in 0..c.sides {
+			let s = sources[c.source]
+			let view = _look(s, k).view
+			var at = -1
+			for i in 0..len(maps) {
+				if maps[i].side==k&&_same_lamp(maps[i], s) {
+					at = i
+					break
+				}
+			}
+			let kept = at>=0&&lamp_shadow.same(view, views[at])
+			if kept {
+				numbers[_KEPT] += 1
+			} else {
+				fresh += 1
+			}
+			let p = LampSeat { view, source: c.source, side: k, fresh: kept ? 0 : fresh }
+			if at>=0 {
+				out[at] = p
+			} else {
+				push(waiting, p)
+			}
+		}
+	}
+	for p in waiting {
+		let at = _free_place(out)
+		if at>=0 { out[at] = p }
+	}
+	return numbers[_MAPS_USED]
+}
+
+// What a shader needs to read the maps of a lamp: 26 rows of four numbers.
+const _ROWS = 26
+const _NO_SHADOW = 4 // the way of making shadows that makes none
+const _RAYS = 2 // and the one by rays only
+
+fn _same3(a, b: vec3) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z
+
+fn _four(v: vec3, w: f32) -> vec4 = vec4(v.x, v.y, v.z, w)
+
+// The first map of a lamp if all of its sides are there and look out of one point, else -1.
+fn _whole(maps: [LampMap], views: [lamp_shadow.LampView], owner: int, key, lifetime: u64) -> int {
+	var first = -1
+	var sides = 0
+	for i in 0..len(maps) {
+		let m = maps[i]
+		if !m.live||m.owner!=owner||m.key!=key||m.lifetime!=lifetime { continue }
+		let v = views[i]
+		if first<0 { first = i }
+		let f = views[first]
+		if m.kind!=maps[first].kind||!_same3(v.place, f.place)||v.near_end!=f.near_end||v.far_end!=f.far_end { return -1 }
+		if m.kind==AROUND {
+			let l = lamp_shadow.side(v.place, v.near_end, v.far_end, m.side)
+			if !l.good||!lamp_shadow.same(v, l.view) { return -1 }
+		}
+		sides |= 1<<m.side
+	}
+	if first<0||sides!=(maps[first].kind==AROUND ? 63 : 1) { return -1 }
+	return first
+}
+
+fn _write(maps: [LampMap], views: [lamp_shadow.LampView], first: int, layout: vec4, out: [vec4], at: int) {
+	let a = maps[first]
+	out[at] = _four(views[first].place, a.kind==AROUND ? 2.0 : 1.0)
+	out[at+1] = layout
+	for side in 0..6 { out[at+5+side*4] = vec4(0.0, 0.0, 0.0, -1.0) }
+	for i in 0..len(maps) {
+		let m = maps[i]
+		if !m.live||m.owner!=a.owner||m.key!=a.key||m.lifetime!=a.lifetime { continue }
+		let v = views[i]
+		let to = at+2+m.side*4
+		out[to] = _four(v.right, 0.0)
+		out[to+1] = _four(v.up, 0.0)
+		out[to+2] = _four(v.ahead, 0.0)
+		out[to+3] = vec4(v.near_end, v.far_end, v.half, f32(i))
+	}
+}
+
+// Fills the 26 rows for one lamp. Nothing is written if a part is missing.
+fn sampling(maps: [LampMap], views: [lamp_shadow.LampView], owner: int, key, lifetime: u64, layout: vec4, out: [vec4]) -> bool {
+	let first = _whole(maps, views, owner, key, lifetime)
+	if first>=0 { _write(maps, views, first, layout, out, 0) }
+	return first>=0
+}
+
+// A lamp on a surface.
+value struct SurfaceLamp {
+	key, lifetime: u64
+	place, way, colour: vec3
+	radius, power, inner, outer: f32
+	shadows: int // the way of making them
+	shaped: bool // it is a ball or a tube
+}
+
+const _SURFACE_ROWS = 30 // of a lamp
+const _SURFACE_START = 6
+
+fn _cone(l: SurfaceLamp) -> bool = l.outer>-1.5
+
+fn _surface_good(l: SurfaceLamp) -> bool {
+	if l.shadows<0||l.shadows>_NO_SHADOW||!_finite3(l.place)||!_finite3(l.colour)||!_finite3(l.way)||!_finite(l.radius)||l.radius<=f32(0.01) { return false }
+	if !_finite(l.power)||l.power<0.0||l.shaped||!_finite(l.inner)||!_finite(l.outer) { return false }
+	if _cone(l)&&(l.outer>=l.inner||l.inner>1.0||l.outer<-1.0) { return false }
+	let e = l.colour*l.power
+	return _finite3(e)&&!(e.x<0.0)&&!(e.y<0.0)&&!(e.z<0.0)
+}
+
+// Whether the maps of the lamp look as it shines now.
+fn _still(l: SurfaceLamp, maps: [LampMap], views: [lamp_shadow.LampView]) -> bool {
+	for i in 0..len(maps) {
+		let m = maps[i]
+		if !m.live||m.owner!=0||m.key!=l.key||m.lifetime!=l.lifetime { continue }
+		if m.kind!=(_cone(l) ? CONE : AROUND) { return false }
+		let now = _cone(l) ? lamp_shadow.cone(l.place, l.way, l.outer, near_end(l.radius), l.radius) : lamp_shadow.side(l.place, near_end(l.radius), l.radius, m.side)
+		if !now.good||!lamp_shadow.same(now.view, views[i]) { return false }
+	}
+	return true
+}
+
+// Fills the rows of all lamps and row 5, how many there are and how many of them have maps. `spot`: the lamp that has the map of old. Gives how many have
+// maps, -1 if a lamp cannot be shown this way.
+fn surface(lamps: [SurfaceLamp], maps: [LampMap], views: [lamp_shadow.LampView], spot: int, layout: vec4, out: [vec4]) -> int {
+	var mapped = 0
+	for i in 0..len(lamps) {
+		let l = lamps[i]
+		if !_surface_good(l) { return -1 }
+		let e = l.colour*l.power
+		let at = _SURFACE_START+i*_SURFACE_ROWS
+		let off = l.shadows==_NO_SHADOW
+		out[at] = _four(l.place, l.radius)
+		out[at+1] = _four(e, l.inner)
+		out[at+2] = _four(l.way, _cone(l) ? l.outer : -2.0)
+		let old: f32 = i==spot&&!off ? 1.0 : 0.0
+		let dark: f32 = off ? 1.0 : 0.0
+		out[at+3] = vec4(old, dark, 0.0, 0.0)
+		if l.key==0||l.lifetime==0||off||l.shadows==_RAYS { continue }
+		var same = 0
+		for o in lamps {
+			if o.key==l.key { same += 1 }
+		}
+		if same!=1 { continue }
+		let first = _whole(maps, views, 0, l.key, l.lifetime)
+		if first<0||!_still(l, maps, views) { continue }
+		_write(maps, views, first, layout, out, at+4)
+		mapped += 1
+	}
+	out[5] = vec4(f32(len(lamps)), f32(mapped), 0.0, 0.0)
+	return mapped
+}

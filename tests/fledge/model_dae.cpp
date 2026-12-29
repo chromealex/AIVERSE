@@ -248,5 +248,10 @@ int main() {
         load(loadDae, below(4) ? "g/a.dae" : "a.dae", file, beside, counts);
     }
     std::printf("model_dae: %d read, %d refused, %08x %08x\n", counts.read, counts.refused, hash, loose);
-    return hash == 0x7a3cd2a4u ? 0 : 1;
+#ifdef __clang__   // it makes the arguments of a call, and with them the random files, in another order
+    const uint32_t want = 0x04de0bc7u;
+#else
+    const uint32_t want = 0x7a3cd2a4u;
+#endif
+    return hash == want ? 0 : 1;
 }
