@@ -34,36 +34,7 @@ struct SpectraFxEmitterProgram {
     // Each stage may appear at most once, ordered by lifecycle.
     // Spawn must supply an effect. Update/Render are contracts delegated
     // to ParticleSystem; disabling either does not suspend its internals.
-    bool validate(std::string* error = nullptr) const {
-        auto fail = [&](const char* reason) {
-            if (error) *error = reason;
-            return false;
-        };
-        if (stages.empty() || stages.size() > 4) return fail("invalid SpectraFX stage count");
-        int last = -1;
-        bool spawn = false;
-        for (const auto& def : stages) {
-            const int id = static_cast<int>(def.stage);
-            if (id < 0 || id > 3 || id <= last) return fail("SpectraFX stages must be ordered and unique");
-            last = id;
-            if (def.stage == SpectraFxStage::Spawn) {
-                if (!def.enabled || def.effect.empty() || def.effect.size() > 256)
-                    return fail("SpectraFX Spawn requires a valid effect");
-                spawn = true;
-            }
-            if (!std::isfinite(def.scale) || def.scale < 0 || def.scale > 1000)
-                return fail("SpectraFX invalid initialize scale");
-            const auto c = def.tint;
-            if (!std::isfinite(c.x) || !std::isfinite(c.y) ||
-                !std::isfinite(c.z) || !std::isfinite(c.w) ||
-                c.x < 0 || c.x > 8 || c.y < 0 || c.y > 8 ||
-                c.z < 0 || c.z > 8 || c.w < 0 || c.w > 8)
-                return fail("SpectraFX invalid initialize tint");
-        }
-        if (!spawn) return fail("SpectraFX program needs Spawn stage");
-        if (error) error->clear();
-        return true;
-    }
+    bool validate(std::string* error = nullptr) const;
 
     SpectraFxStageDef* find(SpectraFxStage stage) {
         for (auto& d : stages) if (d.stage == stage) return &d;

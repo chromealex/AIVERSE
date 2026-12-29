@@ -244,9 +244,31 @@ bytes, with GCC and with Clang. Microseconds, 256 by 256 cells:
 | fade and blur | 504 | 216 | 0.43 | 0.50 |
 | fade | 295 | 56.3 | 0.19 | 0.24 |
 | sheet | 1544 | 767 | 0.50 | 0.83 |
-| read a look | 0.93 | 1.51 | 1.6 | 1.6 |
+| read a look | 1.20 | 1.48 | 1.24 | not measured |
 
-A look is read once when a game starts. Its 0.6 us more are the text that carries the values from the C++ `Json` to Fledge; they go when `Json` does.
+A look is read once when a game starts. Its 0.3 us more are the rows that carry the values from the C++ `Json` to Fledge; they go when `Json` does.
+
+### Graphs of cues and files of emitters
+
+`cue_graph.fdg` checks graphs of cues, sends cues through them, changes, reads and writes them, and orders waiting cues. `emitter_files.fdg` reads
+the stages of an emitter and emitters on the GPU. Both take their fields from `asset_fields.fdg`. 180000 checks of random graphs, files and
+queues, a third of them broken, gave the same results and the same reasons, with one difference: a graph with `"version": 1e3` is refused for its version, not for the exponent. Microseconds:
+
+| Work | Before | Now, GCC | Ratio |
+| --- | --- | --- | --- |
+| a cue through 7 nodes | 0.139 | 0.081 | 0.58 |
+| order 256 of 1024 cues, some with keys | 63.7 | 21.5 | 0.34 |
+| order 256 of 1024 cues without keys | 44.0 | 21.0 | 0.48 |
+| text of a graph | 4.69 | 3.63 | 0.78 |
+| text of an emitter's stages | 1.78 | 1.45 | 0.81 |
+| text of an emitter on the GPU | 5.34 | 3.19 | 0.60 |
+| the same three from a `Json` | 2.30, 0.88, 3.24 | 2.47, 0.92, 2.27 | 1.07, 1.06, 0.70 |
+| write a graph as a `Json` | 3.09 | 3.62 | 1.17 |
+| 10 changes of a graph | 0.777 | 0.789 | 1.02 |
+| check the stages of an emitter | 0.017 | 0.032 | 1.9 |
+
+A third of writing is Fledge, the rest reads the text into the C++ `Json` again. Checking stages is one call of 15 ns when an emitter is defined.
+With Clang, before the last changes: a cue 0.99, the orders 0.34 and 0.39; the files were 0.83 to 1.4 from a `Json`, texts are not measured.
 
 ### 2D skeletons
 
