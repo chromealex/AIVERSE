@@ -3,9 +3,11 @@
 // be called from any thread. An address of the network is the `sockaddr` of the system in 128 bytes, a socket its handle, -1 for none.
 // docs/fledge/media.md
 use camera_v4l2
+use codecs_android
 use native
 use pads
 use speech_linux
+use speech_windows
 use sockets
 use tls_openssl
 use tls_schannel
@@ -238,8 +240,8 @@ use window_x11
 	return 0
 }
 
-@export fn nemi_system_fdg_xinput_read(row: [long], pad: int, now: long, buttons: [bool], axes: [f32]) -> bool {
-	return pads.windows_read(row, pad, now, buttons, axes)
+@export fn nemi_system_fdg_xinput_poll(row: [long], known: int, now: long, buttons: [bool], axes: [f32]) -> int {
+	return pads.windows_poll(row, known, now, buttons, axes)
 }
 
 @export fn nemi_system_fdg_xinput_motors(row: [long]) -> bool { return pads.windows_motors(row) }
@@ -282,3 +284,61 @@ use window_x11
 	speech_linux.stop(running)
 	return 0
 }
+
+@export fn nemi_system_fdg_sapi_there(voice: [long]) -> bool { return speech_windows.there(voice) }
+
+@export fn nemi_system_fdg_sapi_say(voice: [long], text: str, interrupt: bool) -> bool { return speech_windows.say(voice, text, interrupt) }
+
+@export fn nemi_system_fdg_sapi_stop(voice: [long]) -> int {
+	speech_windows.stop(voice)
+	return 0
+}
+
+@export fn nemi_system_fdg_windows_reader() -> bool { return speech_windows.reader() }
+
+// ---------------------------------------------------------------- codecs of Android, for engine/video/android
+// `row`: the numbers of a codec (codecs_android.CELLS), zeros at first. `take` gets each result: codecs_android.fdg says what.
+@export fn nemi_system_fdg_media_close(row: [long]) -> int {
+	codecs_android.close(row)
+	return 0
+}
+
+@export fn nemi_system_fdg_media_reset(row: [long]) -> int {
+	codecs_android.reset(row)
+	return 0
+}
+
+@export fn nemi_system_fdg_media_open_pictures(row: [long], hevc: bool, width, height: int, first: ptr, first_size: int, second: ptr, second_size: int) -> bool {
+	return codecs_android.open_pictures(row, hevc, width, height, first, first_size, second, second_size)
+}
+
+@export fn nemi_system_fdg_media_open_sound(row: [long], rate, channels: int, config: ptr, size: int) -> bool {
+	return codecs_android.open_sound(row, rate, channels, config, size)
+}
+
+@export fn nemi_system_fdg_media_put(row: [long], data: ptr, size: int, time: long, take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) -> bool {
+	return codecs_android.put(row, data, size, time, take)
+}
+
+@export fn nemi_system_fdg_media_finish(row: [long], take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) -> int {
+	codecs_android.finish(row, take)
+	return 0
+}
+
+@export fn nemi_system_fdg_media_start_pictures(row: [long], width, height, frames, per, kilobits, keys: int) -> bool {
+	return codecs_android.start_pictures(row, width, height, frames, per, kilobits, keys)
+}
+
+@export fn nemi_system_fdg_media_start_sound(row: [long], rate, channels: int) -> int { return codecs_android.start_sound(row, rate, channels) }
+
+@export fn nemi_system_fdg_media_put_picture(row: [long], light, color: ptr, stride, color_stride, width, height: int, time: long, take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) -> bool {
+	return codecs_android.put_picture(row, light, color, stride, color_stride, width, height, time, take)
+}
+
+@export fn nemi_system_fdg_media_put_sound(row: [long], data: ptr, count: int, time: long, end: bool, take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) -> int {
+	return codecs_android.put_sound(row, data, count, time, end, take)
+}
+
+@export fn nemi_system_fdg_media_results(row: [long], take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) -> bool { return codecs_android.results(row, 0, take) }
+
+@export fn nemi_system_fdg_media_end(row: [long], asked: bool, take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) -> bool { return codecs_android.end(row, asked, take) }
