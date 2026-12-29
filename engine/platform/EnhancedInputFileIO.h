@@ -70,9 +70,10 @@ inline bool loadAssetFile(const std::filesystem::path& file,Asset& out,std::stri
 }
 inline bool saveAssetFile(const std::filesystem::path& file,const Asset& asset,std::string* error=nullptr) {
     try {
-        const Json serialized=writeAsset(asset);
+        const std::string text=writeAssetText(asset);
         Asset checked;
-        if(!readAsset(serialized,checked,error))return false;
+        if(!readAssetText(text,checked,error))return false;
+        const Json serialized=Json::parse(text);
         return detail::saveValidatedJsonFile(file,serialized,error);
     }catch(const std::exception& e){
         return detail::inputFileError(error,e.what());
