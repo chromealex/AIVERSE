@@ -1,8 +1,6 @@
 // SPATIUM stage 45: sparse voxel octree, mesh SDF, SDF primitive BVH and BVH
 // rotations, against brute-force oracles. Standalone (headers only).
-#include "engine/spatial/BvhRotations.h"
 #include "engine/spatial/MeshSdf.h"
-#include "engine/spatial/SdfPrimitiveBvh.h"
 #include "engine/spatial/SparseVoxelOctree.h"
 #include <cmath>
 #include <cstdio>
@@ -60,56 +58,9 @@ static void testMeshSdf(){
     const float t=vol.sphereTrace({-8,0.3f,0.2f},{1,0,0},16);
     CHECK(std::abs(t-(8-std::sqrt(25-0.13f)))<0.1f);
 }
-static void testSdfBvh(){
-    std::mt19937 rng(453);std::uniform_real_distribution<float> u(-50,50),r(0.2f,3);
-    std::vector<GpuSdfPrimitive> prims(400);
-    for(uint32_t k=0;k<prims.size();++k){
-        auto& s=prims[k];const float type=float(k%3);
-        s.a={u(rng),u(rng),u(rng),type};
-        s.b=type==2?std::array<float,4>{s.a[0]+u(rng)*0.1f,s.a[1]+u(rng)*0.1f,s.a[2],0}:std::array<float,4>{r(rng),r(rng),r(rng),0};
-        s.c={r(rng)*0.5f,0,0,0};
-    }
-    SdfPrimitiveBvh b;b.build(prims);
-    for(int k=0;k<3000;++k){
-        const std::array<float,3> p{u(rng)*1.2f,u(rng)*1.2f,u(rng)*1.2f};
-        float best=INFINITY;uint32_t id=~0u;
-        for(uint32_t j=0;j<prims.size();++j){const float d=sdfPrimitiveDistance(prims[j],p);if(d<best){best=d;id=j;}}
-        const auto h=b.distance(p);CHECK(h.distance==best);CHECK(h.primitive==id);
-    }
-}
-static void testBvhRotations(){
-    std::mt19937 rng(454);std::uniform_real_distribution<float> u(0,1000),e(0.5f,20);
-    std::vector<std::array<float,6>> boxes(5000);
-    for(auto& b:boxes)for(int a=0;a<3;++a){const float c=u(rng),h=e(rng);b[size_t(a)]=c-h;b[size_t(a)+3]=c+h;}
-    // Build over shuffled order with a leaf size of 1 after scrambling the centres: a deliberately poor tree.
-    FloatBoxHierarchy h;h.build(boxes,2);
-    for(auto& b:boxes){const float dx=u(rng)*0.3f-150;b[0]+=dx;b[3]+=dx;}
-    for(size_t k=h.nodes.size();k-->0;){
-        auto& nd=h.nodes[k];
-        if(nd.info[2]==FloatBoxHierarchy::kLeaf){
-            for(int a=0;a<3;++a){nd.lo[size_t(a)]=INFINITY;nd.hi[size_t(a)]=-INFINITY;}
-            for(uint32_t j=nd.info[0];j<nd.info[0]+nd.info[1];++j)for(int a=0;a<3;++a){nd.lo[size_t(a)]=std::min(nd.lo[size_t(a)],boxes[h.order[j]][size_t(a)]);nd.hi[size_t(a)]=std::max(nd.hi[size_t(a)],boxes[h.order[j]][size_t(a)+3]);}
-        }else{const auto un=unionBox(h.nodes[nd.info[2]],h.nodes[nd.info[3]]);nd.lo=un.lo;nd.hi=un.hi;}
-    }
-    auto nodes=h.nodes;const double before=bvhSurfaceCost(nodes);
-    const auto st=optimizeBvhRotations(nodes,8);
-    CHECK(bvhSurfaceCost(nodes)<=before);
-    // Structure intact: every primitive reachable once, every inner box contains its children.
-    std::vector<uint32_t> seen(boxes.size(),0);std::vector<uint32_t> stack{0};
-    while(!stack.empty()){
-        const auto& nd=nodes[stack.back()];stack.pop_back();
-        if(nd.info[2]==FloatBoxHierarchy::kLeaf){for(uint32_t j=nd.info[0];j<nd.info[0]+nd.info[1];++j)++seen[h.order[j]];continue;}
-        for(uint32_t c:{nd.info[2],nd.info[3]})for(int a=0;a<3;++a){CHECK(nodes[c].lo[size_t(a)]>=nd.lo[size_t(a)]);CHECK(nodes[c].hi[size_t(a)]<=nd.hi[size_t(a)]);}
-        stack.push_back(nd.info[2]);stack.push_back(nd.info[3]);
-    }
-    for(uint32_t s:seen)CHECK(s==1);
-    std::printf("  BVH rotations: %u passes, %u rotations, SAH proxy %.2f -> %.2f\n",st.passes,st.rotations,before,bvhSurfaceCost(nodes));
-}
 int main(){
     testSvo();
     testMeshSdf();
-    testSdfBvh();
-    testBvhRotations();
 
     if(failures){std::printf("spatium_structures45: %d FAILURES\n",failures);return 1;}
     std::printf("spatium_structures45: all checks passed\n");

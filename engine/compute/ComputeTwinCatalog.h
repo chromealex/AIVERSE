@@ -29,7 +29,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
 
 // Keep one entry per line: the catalog guard parses this list.
 #define NEMI_COMPUTE_TWINS(X) \
-    X("spatial.bvh_rotations", "spatial", "engine/spatial/BvhRotations.h", "engine/spatial/GpuBvhRotations.h", BitExact) \
+    X("spatial.bvh_rotations", "spatial", "tests/fledge/kernels/fields.fdg", "engine/compute/shaders/box_rotations.fdg", BitExact) \
     X("spatial.candidate_mask", "spatial", "engine/spatial/GpuCandidateMaskTypes.h", "engine/spatial/GpuCandidateMask.h", BitExact) \
     X("spatial.cascaded_shadow_cull", "spatial", "engine/spatial/CascadedShadowCulling.h", "engine/spatial/GpuCascadedShadowCull.h", Conservative) \
     X("spatial.clustered_lights", "spatial", "engine/fledge/light_cells.fdg", "engine/compute/shaders/light_clusters.fdg", Conservative) \
@@ -55,10 +55,10 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("spatial.radix_sort", "spatial", "engine/spatial/GpuMortonBvhTypes.h", "engine/spatial/GpuRadixSort.h", BitExact) \
     X("spatial.ray_query", "spatial", "engine/spatial/GpuRayQuery.h", "engine/spatial/GpuRayQuery.h", Tolerance) \
     X("spatial.box_tree", "spatial", "tests/fledge/kernels/box_trees.fdg", "engine/compute/shaders/loose_tree.fdg", BitExact) \
-    X("spatial.sdf_primitive_bvh", "spatial", "engine/spatial/SdfPrimitiveBvh.h", "engine/spatial/GpuSdfPrimitiveBvh.h", Tolerance) \
+    X("spatial.sdf_primitive_bvh", "spatial", "tests/fledge/kernels/fields.fdg", "engine/compute/shaders/sdf_bvh.fdg", Tolerance) \
     X("spatial.shape_cast", "spatial", "tests/fledge/kernels/ways.fdg", "engine/compute/shaders/shape_cast.fdg", Tolerance) \
     X("spatial.sparse_voxel_octree", "spatial", "engine/spatial/SparseVoxelOctree.h", "engine/spatial/GpuSparseVoxelOctree.h", BitExact) \
-    X("spatial.sphere_index", "spatial", "engine/spatial/SphereIndex.h", "engine/spatial/GpuSphereIndex.h", BitExact) \
+    X("spatial.sphere_index", "spatial", "tests/fledge/kernels/fields.fdg", "engine/compute/shaders/sphere_index.fdg", BitExact) \
     X("spatial.swept_contacts", "spatial", "tests/fledge/kernels/box_trees.fdg", "engine/compute/shaders/swept_boxes.fdg", BitExact) \
     X("spatial.temporal_visibility", "spatial", "engine/spatial/TemporalVisibilityTypes.h", "engine/spatial/GpuTemporalVisibility.h", BitExact) \
     X("spatial.wide_bvh_query", "spatial", "tests/fledge/kernels/ways.fdg", "engine/spatial/GpuWideBvhQuery.h", Tolerance) \

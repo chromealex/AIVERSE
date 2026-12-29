@@ -1,4 +1,5 @@
 // Trees of the package `spatial` as rows for kernels (loose_tree.fdg, swept_boxes.fdg, near_points.fdg).
+use math
 use spatial
 use spatial/bvh
 use spatial/kd
@@ -188,4 +189,41 @@ fn _node(out: Forest, b: spatial.Box, info: [int]) {
 	push(out.low, b.low)
 	push(out.high, b.high)
 	for v in info { push(out.info, v) }
+}
+
+// ---- Points on a sphere (sphere_index.fdg) ----
+
+// Groups of points close together: x, y, z and the radius of a ball around each, and which points it has:
+// order[first[i]..first[i+1]]. Coordinates are whole numbers of at most 2^20.
+struct Groups {
+	balls, first, order: [int]
+}
+
+fn groups(points: [kd.Vec]) -> Groups? {
+	let out = Groups { balls: [], first: [], order: [] }
+	for p in points {
+		if !(max(max(abs(p.x), abs(p.y)), abs(p.z))<=1048576.0) { return none }
+	}
+	if let t = kd.tree(points) {
+		for n in t.nodes {
+			if n.left>=0||n.count==0 { continue }
+			let center = kd.Vec { x: floor((n.low.x+n.high.x)*0.5), y: floor((n.low.y+n.high.y)*0.5), z: floor((n.low.z+n.high.z)*0.5) }
+			var far = 0.0
+			push(out.first, len(out.order))
+			for i in n.first..n.first+n.count {
+				far = max(far, kd.squared_distance(center, points[t.order[i]]))
+				push(out.order, t.order[i])
+			}
+			for v in [center.x, center.y, center.z, floor(math.sqrt(far))+2.0] { push(out.balls, int(v)) }
+		}
+		push(out.first, len(out.order))
+		return out
+	}
+	return none
+}
+
+// How long the straight line between two places is that are `turns` of a circle apart on a sphere with a radius of
+// 65536: never too short.
+fn chord(turns: f64) -> int {
+	return int(floor(131072.0*math.sin(math.PI*min(max(turns, 0.0), 0.5))))+2
 }

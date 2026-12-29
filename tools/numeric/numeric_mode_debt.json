@@ -160,7 +160,6 @@
   "engine/spatial/CubeSphere.cpp": 9,
   "engine/spatial/CubeSphere.h": 1,
   "engine/spatial/GpuCubeSphere.h": 3,
-  "engine/spatial/SphereIndex.h": 9,
   "engine/spatial/SphereTopology.h": 9,
   "engine/spatial/Surface.h": 2,
   "engine/toolkit/BuildingGen.h": 2,

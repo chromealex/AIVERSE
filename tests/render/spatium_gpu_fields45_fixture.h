@@ -1,7 +1,6 @@
 #pragma once
 #include "spatium_gpu45_common.h"
 #include "engine/spatial/GpuMeshSdf.h"
-#include "engine/spatial/GpuSdfPrimitiveBvh.h"
 #include "engine/spatial/GpuSparseVoxelOctree.h"
 #include <cmath>
 
@@ -97,53 +96,5 @@ inline void runSvo(gfx::Device& d){
     }
     gv.shutdown(d);
     std::cout<<"SPATIUM GPU sparse voxel octree parity PASS\n";
-}
-inline void runSdfBvh(gfx::Device& d){
-    if(!GpuSdfPrimitiveBvh::supported(d)){std::cout<<"SPATIUM GPU SDF BVH SKIP\n";return;}
-    GpuSdfPrimitiveBvh gb;require(gb.initialize(d),"compile SDF BVH kernel",d);
-    Rng r(55);
-    std::vector<GpuSdfPrimitive> prims(3000);
-    for(uint32_t k=0;k<prims.size();++k){
-        auto& s=prims[k];const float cx=r.unit()*200-100,cy=r.unit()*20,cz=r.unit()*200-100;
-        s.a={cx,cy,cz,float(k%3)};
-        s.b=k%3==1?std::array<float,4>{0.3f+r.unit()*2,0.3f+r.unit()*2,0.3f+r.unit()*2,0}:std::array<float,4>{cx+r.unit()*4-2,cy+r.unit()*4,cz+r.unit()*4-2,0};
-        s.c={k%3==1?r.unit()*0.3f:0.2f+r.unit()*1.5f,0,0,0};
-    }
-    SdfPrimitiveBvh bvh;bvh.build(prims);
-    const uint32_t nq=6000;
-    std::vector<std::array<float,4>> q(2*nq);
-    for(uint32_t k=0;k<nq;++k){
-        q[2*k]={r.unit()*220-110,r.unit()*30-5,r.unit()*220-110,0};
-        float dx=r.unit()*2-1,dy=r.unit()*0.6f-0.5f,dz=r.unit()*2-1;const float l=std::sqrt(dx*dx+dy*dy+dz*dz);
-        q[2*k+1]={dx/l,dy/l,dz/l,300};
-    }
-    Buffers b(d);
-    const auto nb=b.upload(bvh.hierarchy().nodes),ob=b.upload(bvh.hierarchy().order),pb=b.upload(prims),qb=b.upload(q),rb=b.make(size_t(nq)*16);
-    for(uint32_t mode=0;mode<2;++mode){
-        GpuSdfQueryParams p{};p.info={nq,uint32_t(bvh.hierarchy().nodes.size()),mode,256};p.trace={1e-3f,0,0,0};
-        submit(d,[&]{return gb.dispatch(d,nb,ob,pb,qb,rb,p,uint32_t(prims.size()));});
-        const auto res=b.read<std::array<float,4>>(rb,nq);
-        uint32_t same=0,near=0;
-        for(uint32_t k=0;k<nq;++k){
-            const std::array<float,3> o{q[2*k][0],q[2*k][1],q[2*k][2]},dir{q[2*k+1][0],q[2*k+1][1],q[2*k+1][2]};
-            if(mode==0){
-                const auto w=bvh.distance(o);
-                uint32_t id;std::memcpy(&id,&res[k][1],4);
-                // Brute force agrees with the CPU BVH.
-                if(k<500){float bf=INFINITY;for(const auto& s:prims)bf=std::min(bf,sdfPrimitiveDistance(s,o));require(bf==w.distance,"CPU SDF BVH equals brute force",d);}
-                require(std::fabs(res[k][0]-w.distance)<=1e-5f*(1+std::fabs(w.distance)),"GPU SDF BVH distance "+std::to_string(k),d);
-                if(id==w.primitive&&res[k][0]==w.distance)++same;else ++near;
-            }else{
-                const float w=bvh.sphereTrace(o,dir,300);
-                const bool ok=res[k][0]==w||(w>=0&&res[k][0]>=0&&std::fabs(res[k][0]-w)<=2e-3f*(1+w));
-                if(!ok){   // marches may diverge only where a step lands within float rounding of eps
-                    require(++near<=nq/200,"GPU SDF trace "+std::to_string(k)+" gpu "+std::to_string(res[k][0])+" cpu "+std::to_string(w),d);
-                }else ++same;
-            }
-        }
-        std::cout<<"  SDF BVH "<<(mode?"trace":"distance")<<": "<<same<<"/"<<nq<<" identical, "<<near<<" within float rounding\n";
-    }
-    gb.shutdown(d);
-    std::cout<<"SPATIUM GPU SDF primitive BVH parity PASS\n";
 }
 } // namespace nemi::spatial::test45
