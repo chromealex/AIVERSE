@@ -1,0 +1,343 @@
+// The open project: game.json, its rules put together from their files, and the history of both. Files come and go through its host, which writes
+// several of them as one change or not at all.
+//
+// GPU-TWIN: exempt — once for a change by a person.
+use game_data as data
+use project_history as history
+
+struct ProjectHost {
+	read: fn(str) -> str! // the text of a plain file
+	publish: fn([history.FileEdit]) -> ! // all of them or none, and only if they are as `before`
+	begin_history: fn(str, [str], str) -> str! // the folder, the checkpoint that is expected if there is one, an empty one: makes it, and gives what is there
+	check: fn(data.Node) -> ! // that the game loads with these rules
+	check_actor: fn(data.Node) -> ! // the same for a session of actors
+	epoch: fn() -> str
+}
+
+struct Project {
+	host: ProjectHost
+	dir: str
+	manifest: data.Node
+	rules: data.Node // of all files together; "extends" stays as written
+	origin: str // which part is from which file, see `split_up`
+	files: [str] // of the rules, the first one is the main one; paths from the folder of the project
+	texts: [str] // as they are on the disk
+	plain: [str] // as a save would write them now: a file is written only if this changes
+	manifest_text: str
+	fault: str // of the rules after the last change, they stay as they were for a game
+	rules_dirty, manifest_dirty: bool
+	history: history.ProjectHistory
+	checkpoint: [str] // as it is on the disk, one or none
+	warning: str // why there is no history of before
+	needs_reload: bool // the rules are from another file now
+}
+
+fn _rules_of(manifest: data.Node) -> str = data.text_in(manifest, "rules", "rules.json")
+
+fn _module_of(manifest: data.Node) -> str = data.text_in(manifest, "module", "game")
+
+fn _shown(at: data.Node) -> str = data.indented(at, 2)
+
+struct _Rules {
+	doc: data.Node
+	origin: str
+	files, texts: [str]
+	paths: [str] // as `compose` names them
+}
+
+fn _all_rules(dir, name: str, read: fn(str) -> str!) -> _Rules! {
+	let first = dir+"/"+name
+	let paths: [str] = []
+	let texts: [str] = []
+	let wanted = data.wanted("", "", first)
+	var i = 0
+	while i<len(wanted) {
+		let path = wanted[i]
+		i++
+		if contains(paths, path) { continue }
+		if let text = read(path) {
+			push(paths, path)
+			push(texts, text)
+			for more in data.wanted(path, text, first) { push(wanted, more) }
+		}
+	}
+	let c = data.compose(first, paths, texts)?
+	let root = data.clean(dir+"/")
+	return _Rules { doc: c.doc, origin: data.origin_of(c), files: map(c.files, f => _below(f, root)), texts: map(c.files, f => c.texts[f]), paths: c.files }
+}
+
+fn _below(path, root: str) -> str = starts_with(path, root) ? path[len(root)..] : path
+
+fn _parts(rules: data.Node, origin: str, count: int) -> [str]! = map(data.split_up(rules, origin, max(count, 1))?, x => _shown(x)+"\n")
+
+fn _check(host: ProjectHost, manifest, rules: data.Node) -> ! { if _module_of(manifest)=="actor" { host.check_actor(rules)? } else { host.check(rules)? } }
+
+fn opened(dir: str, host: ProjectHost) -> Project! {
+	let text = host.read(dir+"/game.json")?
+	let manifest = match data.parse(text) {
+		ok(x) => x
+		err(e) => fail(dir+"/game.json: "+e)
+	}
+	let r = _all_rules(dir, _rules_of(manifest), host.read)?
+	_check(host, manifest, r.doc)?
+	let p = Project {
+		host, dir, manifest, rules: r.doc, origin: r.origin, files: r.files, texts: r.texts, plain: _parts(r.doc, r.origin, len(r.files))?, manifest_text: text, fault: "",
+		rules_dirty: false, manifest_dirty: false, history: history.empty(host.epoch()), checkpoint: [], warning: "", needs_reload: false
+	}
+	if let saved = host.read(dir+"/"+history.CHECKPOINT) {
+		push(p.checkpoint, saved)
+		if let h = history.decoded(saved, _texts_now(p), host.epoch()) { p.history = h } else e { p.warning = e }
+	}
+	return p
+}
+
+fn _texts_now(p: Project) -> {str: str} {
+	let out: {str: str} = {}
+	out["game.json"] = p.manifest_text
+	for i in 0..len(p.files) { out[p.files[i]] = p.texts[i] }
+	return out
+}
+
+fn is_actor(p: Project) -> bool = _module_of(p.manifest)=="actor"
+
+// Whether the game loads with the rules as they are now.
+fn reload(p: Project) -> bool {
+	p.fault = ""
+	if let _ = _check(p.host, p.manifest, p.rules) { return true } else e {
+		p.fault = e
+		return false
+	}
+}
+
+fn _edit(path, before, after: str) -> history.FileEdit = history.FileEdit { path, before, after, is_new: false }
+
+fn _publish(p: Project, edits: [history.FileEdit], next: history.ProjectHistory) -> ! {
+	if history.token(next)==history.token(p.history) {
+		p.host.publish(edits)?
+		return
+	}
+	// An empty checkpoint is a safe beginning even if the change fails after it.
+	let before = p.host.begin_history(p.dir, p.checkpoint, history.encoded(history.empty(""))?)?
+	if len(p.checkpoint)==0 { push(p.checkpoint, before) }
+	let after = history.encoded(next)?
+	let all = edits[..]
+	push(all, _edit(history.CHECKPOINT, before, after))
+	p.host.publish(all)?
+	p.history = next
+	p.checkpoint = [after]
+	p.warning = ""
+}
+
+// The files of the rules as they would be saved: the plan, and their texts, plain and as written.
+struct _Saved {
+	edits: [history.FileEdit]
+	texts, plain: [str]
+}
+
+fn _saved_rules(p: Project) -> _Saved! {
+	let plain = _parts(p.rules, p.origin, len(p.files))?
+	if len(p.files)==0||p.files[0]!=data.clean(_rules_of(p.manifest)) { fail("Rules file set changed; reopen the project") }
+	let out = _Saved { edits: [], texts: [], plain }
+	for i in 0..len(plain) {
+		let after = p.plain[i]==plain[i] ? p.texts[i] : plain[i]
+		push(out.edits, _edit(p.files[i], p.texts[i], after))
+		push(out.texts, after)
+	}
+	return out
+}
+
+// Without a label the change is not tracked, and the history before it is gone. `with` may have a new file that is written with it, or nothing.
+fn save_rules(p: Project, label: str, with: [history.FileEdit]) -> ! {
+	let made = _saved_rules(p)?
+	let edits = [_edit("game.json", p.manifest_text, p.manifest_text)]
+	for e in made.edits { push(edits, e) }
+	let next = history.copied(p.history)
+	history.record(next, edits[..], p.needs_reload ? "" : label)
+	for e in with {
+		if !e.is_new { fail("Expected a new project file") }
+		push(edits, e)
+	}
+	_publish(p, edits, next)?
+	p.texts = made.texts
+	p.plain = made.plain
+	p.rules_dirty = false
+}
+
+fn _is_other_source(a, b: data.Node) -> bool = _rules_of(a)!=_rules_of(b)||_module_of(a)!=_module_of(b)
+
+fn save_manifest(p: Project, label: str) -> ! {
+	let before = data.parse(p.manifest_text)?
+	let text = _shown(p.manifest)
+	let after = _shown(before)==text ? p.manifest_text : text+"\n"
+	let edits = [_edit("game.json", p.manifest_text, after)]
+	let is_other = _is_other_source(before, p.manifest)
+	// The history knows the rules that belong to a manifest, so that it does not bring one back beside rules that have changed.
+	let tracked = label!=""&&!p.needs_reload&&!is_other&&_shown(data.member(before, "maps"))==_shown(data.member(p.manifest, "maps"))
+	if tracked { for i in 0..len(p.files) { push(edits, _edit(p.files[i], p.texts[i], p.texts[i])) } }
+	let next = history.copied(p.history)
+	history.record(next, edits, tracked ? label : "")
+	_publish(p, edits, next)?
+	p.manifest_text = after
+	p.manifest_dirty = false
+	p.needs_reload = p.needs_reload||is_other
+}
+
+// The changes of a document that Studio saves together with others: it publishes them itself, so the project counts them as written already. They go
+// into no step, and the history before them is gone.
+fn staged_save(p: Project) -> [history.FileEdit]! {
+	if !p.rules_dirty&&!p.manifest_dirty { return [] }
+	let old = data.parse(p.manifest_text)?
+	let is_other = _is_other_source(old, p.manifest)
+	if p.rules_dirty&&(is_other||p.needs_reload) { fail("Reopen after changing the rules source or module before saving rules") }
+	let shown = _shown(p.manifest)
+	let manifest = p.manifest_dirty&&_shown(old)!=shown ? shown+"\n" : p.manifest_text
+	let edits = [_edit("game.json", p.manifest_text, manifest)]
+	var made = _Saved { edits: [], texts: p.texts, plain: p.plain }
+	if p.rules_dirty { made = _saved_rules(p)? } else if p.manifest_dirty&&!is_other {
+		for i in 0..len(p.files) { push(made.edits, _edit(p.files[i], p.texts[i], p.texts[i])) }
+	}
+	for e in made.edits { push(edits, e) }
+	let next = history.copied(p.history)
+	history.record(next, edits[..], "")
+	if history.token(next)!=history.token(p.history) {
+		let before = p.host.begin_history(p.dir, p.checkpoint, history.encoded(history.empty(""))?)?
+		let after = history.encoded(next)?
+		push(edits, _edit(history.CHECKPOINT, before, after))
+		p.checkpoint = [after]
+		p.history = next
+		p.warning = ""
+	}
+	p.texts = made.texts
+	p.plain = made.plain
+	p.manifest_text = manifest
+	p.needs_reload = p.needs_reload||p.manifest_dirty&&is_other
+	p.rules_dirty = false
+	p.manifest_dirty = false
+	return edits
+}
+
+// ---- undo and redo
+
+fn version(p: Project) -> str = p.dir+"|project|"+history.token(p.history)
+
+fn _flag(on: bool) -> data.Node = data.Node { kind: data.TRUTH, text: on ? "true" : "false", names: [], items: [] }
+
+fn _number(n: long) -> data.Node = data.Node { kind: data.NUMBER, text: str(n), names: [], items: [] }
+
+fn status(p: Project) -> data.Node {
+	let steps = data.new_list()
+	for i in 0..len(p.history.steps) {
+		let row = data.new_object()
+		data.put(row, "label", data.text_of(p.history.steps[i].label))
+		data.put(row, "done", _flag(i<p.history.position))
+		push(steps.items, row)
+	}
+	let out = data.new_object()
+	data.put(out, "scope", data.text_of("project"))
+	data.put(out, "steps", steps)
+	data.put(out, "persistent", _flag(true))
+	if p.warning!="" { data.put(out, "persistenceWarning", data.text_of(p.warning)) }
+	data.put(out, "position", _number(p.history.position))
+	data.put(out, "bytes", _number(p.history.size))
+	data.put(out, "maxSteps", _number(history.MOST_STEPS))
+	data.put(out, "maxBytes", _number(history.MOST_BYTES))
+	data.put(out, "version", data.text_of(version(p)))
+	let blocked = p.dir==""||p.rules_dirty||p.manifest_dirty||p.needs_reload
+	data.put(out, "canUndo", _flag(!blocked&&history.can_undo(p.history)))
+	data.put(out, "canRedo", _flag(!blocked&&history.can_redo(p.history)))
+	if blocked {
+		let why = p.needs_reload ? "Reopen after changing rules source or module" : "Open a project and save pending changes first"
+		data.put(out, "blockedReason", data.text_of(why))
+	}
+	return out
+}
+
+// `seen`: the version of the history that the person looked at.
+fn step(p: Project, forward: bool, seen: str) -> ! {
+	if seen!=version(p) { fail("Project history changed; refresh before navigating") }
+	if p.dir==""||p.rules_dirty||p.manifest_dirty||p.needs_reload { fail("Project history requires an open, saved project with unchanged rules source") }
+	let found = history.next(p.history, forward)?.files
+	let edits = forward ? found : history.reversed(found)?
+	// Changes that nobody has marked as such are not lost.
+	if _shown(p.manifest)!=_shown(data.parse(p.manifest_text)?) { fail("Unsaved manifest changes") }
+	let plain = _parts(p.rules, p.origin, len(p.files))?
+	if len(edits)!=len(p.files)+1 { fail("Project history dependency set changed") }
+	let after: {str: str} = {}
+	let before: {str: str} = {}
+	for e in edits {
+		if has(after, e.path) { fail("Duplicate project history dependency") }
+		after[e.path] = e.after
+		before[e.path] = e.before
+	}
+	if get(before, "game.json", "")!=p.manifest_text { fail("Manifest history baseline changed") }
+	for i in 0..len(plain) {
+		if plain[i]!=p.plain[i]||!has(before, p.files[i])||before[p.files[i]]!=p.texts[i] { fail("Rules history baseline changed") }
+	}
+	// The whole target has to load before anything is written.
+	let manifest = data.parse(after["game.json"])?
+	if manifest.kind!=data.OBJECT||_is_other_source(manifest, p.manifest)||_shown(data.member(manifest, "maps"))!=_shown(data.member(p.manifest, "maps")) {
+		fail("Project history topology changed")
+	}
+	let root = data.clean(p.dir+"/")
+	let r = _all_rules(p.dir, _rules_of(p.manifest), path => _from(after, _below(path, root)))?
+	if join(r.files, "\n")!=join(p.files, "\n") { fail("Project history rules include set changed") }
+	let made = _parts(r.doc, r.origin, len(r.files))?
+	_check(p.host, manifest, r.doc)?
+	let next = history.copied(p.history)
+	history.advance(next, forward)
+	_publish(p, edits, next)?
+	p.manifest = manifest
+	p.manifest_text = after["game.json"]
+	p.rules = r.doc
+	p.origin = r.origin
+	p.texts = r.texts
+	p.plain = made
+	p.fault = ""
+}
+
+fn _from(texts: {str: str}, path: str) -> str! {
+	if path=="game.json"||!has(texts, path) { fail("no such file") }
+	return texts[path]
+}
+
+test "a project is saved, taken back and opened again" {
+	let disk = {"g/game.json": "{\"rules\":\"r.json\"}", "g/r.json": "{\"include\":[\"more.json\"],\"a\":1}", "g/more.json": "{\"b\":2}"}
+	let host = ProjectHost {
+		read: path => _from_disk(disk, path), publish: edits => _to_disk(disk, edits), begin_history: (dir, expected, first) => _begun(disk, first),
+		check: _ => _fine(), check_actor: _ => _fine(), epoch: () => "1"
+	}
+	let p = opened("g", host)?
+	assert join(p.files, " ")=="r.json more.json"
+	data.put(p.rules, "b", _number(3))
+	p.rules_dirty = true
+	save_rules(p, "Three", [])?
+	assert disk["g/r.json"]=="{\"include\":[\"more.json\"],\"a\":1}"
+	assert disk["g/more.json"]=="{\"b\": 3}\n"
+	let q = opened("g", host)?
+	assert q.warning==""
+	step(q, false, version(q))?
+	assert disk["g/more.json"]=="{\"b\":2}"
+	assert data.write(data.member(q.rules, "b"))=="2"
+	data.put(q.rules, "b", _number(4))
+	q.rules_dirty = true
+	assert len(staged_save(q)?)==4
+	assert !history.can_undo(q.history)&&!history.can_redo(q.history)
+}
+
+fn _fine() -> ! {}
+
+fn _from_disk(disk: {str: str}, path: str) -> str! {
+	if !has(disk, path) { fail("no such file") }
+	return disk[path]
+}
+
+fn _to_disk(disk: {str: str}, edits: [history.FileEdit]) -> ! {
+	for e in edits { if get(disk, "g/"+e.path, "")!=e.before { fail("changed") } }
+	for e in edits { disk["g/"+e.path] = e.after }
+}
+
+fn _begun(disk: {str: str}, first: str) -> str! {
+	let path = "g/"+history.CHECKPOINT
+	if !has(disk, path) { disk[path] = first }
+	return disk[path]
+}

@@ -4,6 +4,7 @@ use game/actor_gear
 use game/actor_people
 use game/actor_rules
 use game/actor_standing
+use game/actor_vehicles
 use game/game
 use game/host_systems
 use game/num
@@ -20,6 +21,7 @@ use world_solids
 const MOST_SHOTS = 256
 const MOST_THINGS = 256
 const MOST_CARS = 32
+const CAR_HEALTH = 500
 
 // Names of solids: houses of the map, turned boxes, buildings of the grid by the index of their entity.
 const HOUSES: long = 1073741824
@@ -80,6 +82,7 @@ struct Host {
 	numbers, gun, ladders, sites, spawns: [num.Num]
 	blows: [long]
 	bots: [u8]
+	nobody: [u8] // in place of `bots` in a race: its bots do not walk
 	teams: [int]
 	// The match.
 	people: actor_people.Crowd
@@ -106,8 +109,9 @@ struct Host {
 	shared: host_systems.SharedMatch?
 	hits: [host_systems.GridHit]
 	buildings: {long: pools.Entity}
-	harms: [int]
-	last: actor_standing.Standing? // the rules and the match of the last one standing // the kind of damage of each weapon there
+	harms: [int] // the kind of damage of each weapon there
+	last: actor_standing.Standing? // the rules and the match of the last one standing
+	rides: actor_vehicles.Rides // cars with a type, and the race
 }
 
 // ---- space ----
@@ -205,7 +209,7 @@ fn park(h: Host, pos: vec.V3, speed: num.Num) {
 	for _ in 0..m.CAR4 { push(c.w, 0) }
 	for _ in 0..m.CAR1 { push(c.b, 0) }
 	c.w[r*m.CAR4] = int(number(h))
-	c.w[r*m.CAR4+m.C_HEALTH] = 500
+	c.w[r*m.CAR4+m.C_HEALTH] = CAR_HEALTH
 	actor_people.put(c.n, r*m.CAR+m.C_AT, pos)
 	c.n[r*m.CAR+m.C_SPEED] = speed
 }

@@ -1,0 +1,221 @@
+// The history of the documents of a project (game.json and the files of its rules): exact texts of all of them before and after each change, so
+// undo and redo work after a restart too. A change that is not tracked, or one that is too large, empties it: it never has a gap.
+//
+// GPU-TWIN: exempt — once for a change by a person.
+use digests
+use game_data as data
+use ops
+
+const MOST_STEPS = 64
+const MOST_BYTES: long = 16777216
+const MOST_FILE: long = 134217728 // of the checkpoint
+const CHECKPOINT = ".aiverse-cache/project-history.json"
+
+const _LABEL = 256
+const _STEP: long = 240 // what a step, a change of a file and a file that moves cost beside their texts
+const _FILE: long = 152
+const _MOVED: long = 168
+
+// A change of a file of the project, `path` from its folder.
+struct FileEdit {
+	path: str
+	before, after: str
+	is_new: bool // there must be no such file, and it is not undone
+}
+
+// A file or folder of assets that moves.
+struct MovedFile {
+	from, to: str
+	bytes: str // of the small file beside an asset
+	digest: str // of the asset, or of a whole folder
+	is_folder: bool
+	digest_after: str // if its references are repaired
+}
+
+struct AssetMove {
+	files: [MovedFile]
+	has_materials, had_materials: bool // the document of materials after and before, if there is one
+	materials_before, materials_after: str
+	to_trash: bool // `to` is a place in the trash of the project
+	is_new: bool // undo puts it into the trash
+	is_replaced: bool // pairs: the old file to its slot, the new one from its slot
+	documents: [FileEdit] // models that name the files
+}
+
+struct ProjectStep {
+	label: str
+	files: [FileEdit]
+	size: long
+	move: [AssetMove] // one or none
+	id: str
+}
+
+struct ProjectHistory {
+	epoch: str // another one for every open project, so a version is never used twice
+	steps: [ProjectStep]
+	position: int // steps that are done
+	size: long
+	version: long
+}
+
+fn empty(epoch: str) -> ProjectHistory = ProjectHistory { epoch, steps: [], position: 0, size: 0, version: 0 }
+
+fn copied(h: ProjectHistory) -> ProjectHistory = ProjectHistory { epoch: h.epoch, steps: h.steps[..], position: h.position, size: h.size, version: h.version }
+
+fn token(h: ProjectHistory) -> str = h.epoch+":"+str(h.version)
+
+fn next_id(h: ProjectHistory) -> str = h.epoch+":"+str(h.version+1)
+
+fn can_undo(h: ProjectHistory) -> bool = h.position>0
+
+fn can_redo(h: ProjectHistory) -> bool = h.position<len(h.steps)
+
+fn next(h: ProjectHistory, forward: bool) -> ProjectStep! {
+	if forward&&!can_redo(h) { fail("No project edit to redo") }
+	if !forward&&!can_undo(h) { fail("No project edit to undo") }
+	return h.steps[forward ? h.position : h.position-1]
+}
+
+fn advance(h: ProjectHistory, forward: bool) {
+	h.position += forward ? 1 : -1
+	h.version += 1
+}
+
+fn reset(h: ProjectHistory) {
+	h.steps = []
+	h.position = 0
+	h.size = 0
+	h.version += 1
+}
+
+fn reversed(edits: [FileEdit]) -> [FileEdit]! {
+	for e in edits { if e.is_new { fail("Save-only creation cannot enter reversible history") } }
+	return map(edits, e => FileEdit { path: e.path, before: e.after, after: e.before, is_new: false })
+}
+
+// Not in the middle of a letter: a label has names of files, often in Cyrillic.
+fn _short(label: str) -> str {
+	var n = min(len(label), _LABEL)
+	while n>0&&n<len(label)&&(label[n]&0xc0)==0x80 { n-- }
+	return label[0..n]
+}
+
+fn _add(h: ProjectHistory, label: str, files: [FileEdit], move: [AssetMove], size: long) {
+	let n = _STEP+min(len(label), _LABEL)+len(next_id(h))+size
+	if n>MOST_BYTES {
+		reset(h)
+		return
+	}
+	while len(h.steps)>h.position { h.size -= pop(h.steps).size }
+	while len(h.steps)>0&&(len(h.steps)>=MOST_STEPS||n>MOST_BYTES-h.size) { h.size -= remove(h.steps, 0).size }
+	push(h.steps, ProjectStep { label: _short(label), files, size: n, move, id: next_id(h) })
+	h.size += n
+	h.position = len(h.steps)
+	h.version += 1
+}
+
+fn _size(edits: [FileEdit]) -> long {
+	var n: long = 0
+	for e in edits { n += _FILE+len(e.path)+len(e.before)+len(e.after) }
+	return n
+}
+
+// After the files are written. Without a label they are not tracked.
+fn record(h: ProjectHistory, edits: [FileEdit], label: str) {
+	var same = true
+	for e in edits { same = same&&e.before==e.after }
+	if same { return }
+	if label=="" { reset(h) } else { _add(h, label, edits, [], _size(edits)) }
+}
+
+fn record_move(h: ProjectHistory, move: AssetMove, label: str) {
+	if len(move.files)==0 { return }
+	var n = _size(move.documents)+len(move.materials_before)+len(move.materials_after)
+	for f in move.files { n += _MOVED+len(f.from)+len(f.to)+len(f.bytes)+len(f.digest)+len(f.digest_after) }
+	_add(h, label, [], [move], n)
+}
+
+// ---- the checkpoint
+
+fn _digest(s: str) -> str = str(digests.hex(digests.sha256(data.bytes_of(s)), false))
+
+fn _object(names: str, items: [data.Node]) -> data.Node = data.Node { kind: data.OBJECT, text: "", names: split(names, " "), items }
+
+fn _list(items: [data.Node]) -> data.Node = data.Node { kind: data.LIST, text: "", names: [], items }
+
+fn _file(e: FileEdit) -> data.Node = _object("path before after", [data.text_of(e.path), data.text_of(e.before), data.text_of(e.after)])
+
+fn encoded(h: ProjectHistory) -> str! {
+	let steps: [data.Node] = []
+	for s in h.steps {
+		if len(s.move)>0 { fail("Asset history cannot be saved by Project owner") }
+		for e in s.files { if starts_with(e.path, ".aiverse-cache/") { fail("History cannot edit recovery storage") } }
+		push(steps, _object("label files", [data.text_of(s.label), _list(map(s.files, e => _file(e)))]))
+	}
+	let payload = data.write(_object("position steps", [data.number_of(h.position), _list(steps)]))
+	let out = data.write(_object("version sha256 payload", [data.number_of(1), data.text_of(_digest(payload)), data.text_of(payload)]))+"\n"
+	if len(out)>MOST_FILE { fail("Project history checkpoint exceeds disk budget") }
+	return out
+}
+
+fn _is_same(a, b: {str: str}) -> bool {
+	if len(a)!=len(b) { return false }
+	for k in keys(a) { if get(b, k, "")!=a[k]||!has(b, k) { return false } }
+	return true
+}
+
+// `now`: the texts of the documents by their paths; the history has to end or begin with them.
+fn decoded(text: str, now: {str: str}, epoch: str) -> ProjectHistory! {
+	if len(text)>MOST_FILE { fail("Project history checkpoint exceeds disk budget") }
+	let file = data.parse(text)?
+	let payload = data.text_in(file, "payload", "")
+	if ops.whole_of(data.member(file, "version"), 0)!=1||_digest(payload)!=data.text_in(file, "sha256", "") {
+		fail("Project history checkpoint checksum mismatch")
+	}
+	let body = data.parse(payload)?
+	let rows = data.member(body, "steps")
+	let position = ops.whole_of(data.member(body, "position"), -1)
+	if rows.kind!=data.LIST||len(rows.items)>MOST_STEPS||position<0||position>len(rows.items) { fail("Invalid project history checkpoint cursor") }
+	let h = empty(epoch)
+	var last: {str: str} = {}
+	for i in 0..len(rows.items) {
+		let row = rows.items[i]
+		let label = data.text_in(row, "label", "")
+		let files = data.member(row, "files")
+		if label==""||len(label)>_LABEL||files.kind!=data.LIST||len(files.items)!=len(now) { fail("Project history document set changed") }
+		let edits: [FileEdit] = []
+		let before: {str: str} = {}
+		let after: {str: str} = {}
+		for f in files.items {
+			let e = _read_file(f)?
+			if !has(now, e.path)||has(before, e.path) { fail("Invalid project history dependency") }
+			before[e.path] = e.before
+			after[e.path] = e.after
+			push(edits, e)
+		}
+		if i>0&&!_is_same(before, last) { fail("Discontinuous project history checkpoint") }
+		if i==0&&position==0&&!_is_same(before, now)||position==i+1&&!_is_same(after, now) { fail("Project files changed since history checkpoint") }
+		last = after
+		record(h, edits, label)
+		if len(h.steps)!=i+1 { fail("Project history checkpoint exceeds retained budget") }
+	}
+	while h.position>position { advance(h, false) }
+	return h
+}
+
+fn _read_file(f: data.Node) -> FileEdit! {
+	if data.member(f, "before").kind!=data.TEXT||data.member(f, "after").kind!=data.TEXT { fail("Invalid project history dependency") }
+	return FileEdit { path: data.text_in(f, "path", ""), before: data.text_in(f, "before", ""), after: data.text_in(f, "after", ""), is_new: false }
+}
+
+test "a history comes back at its place" {
+	let h = empty("e")
+	record(h, [FileEdit { path: "game.json", before: "a", after: "b", is_new: false }], "one")
+	record(h, [FileEdit { path: "game.json", before: "b", after: "c", is_new: false }], "two")
+	advance(h, false)
+	let again = decoded(encoded(h)?, {"game.json": "b"}, "f")?
+	assert(again.position==1&&len(again.steps)==2&&next(again, true)?.label=="two"&&token(again)=="f:3")
+	if let _ = decoded(encoded(h)?, {"game.json": "c"}, "f") { assert(false) }
+	record(h, [FileEdit { path: "game.json", before: "b", after: "d", is_new: false }], "")
+	assert(len(h.steps)==0&&h.size==0)
+}
