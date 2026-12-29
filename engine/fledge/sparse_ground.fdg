@@ -1,0 +1,185 @@
+// A ground that is there only where somebody made it (engine/world/TerraWeaveSparseTerrainAuthoring.h): tiles that a brush touches, tiles that are
+// flat, how fine each one is drawn from where one stands, and edges between fine and coarse tiles without gaps. Whole centimetres.
+use ground_stream
+
+value struct GroundFineness { // corners along a side of a tile, from near to far, and from where on the next one is for
+	far1, far2, far3: long
+	n0, n1, n2, n3: int
+	probe: int // corners along a side by which one tells that a tile is flat
+}
+
+value struct GroundView {
+	x, z: int
+	corners: int
+	tier: int
+	flat: int
+	west, east, north, south: int // corners of the neighbours, 0 without one
+}
+
+const _FARTHEST: long = 1000000000 // cm, of the generated world
+const _WALL: long = 100000000 // cm, of the world where things collide
+
+const GOOD = 0
+const BAD_PROBE = 1
+const NOT_NESTED = 2
+const BAD_DISTANCE = 3
+
+fn fineness_fault(f: GroundFineness) -> int {
+	if f.probe<3||f.probe>129 { return BAD_PROBE }
+	let n = [f.n0, f.n1, f.n2, f.n3]
+	let far = [f.far1, f.far2, f.far3]
+	for i in 0..4 {
+		if n[i]<2||n[i]>129||i>0&&(n[i-1]-1)%(n[i]-1)!=0 { return NOT_NESTED }
+		if i<3&&(far[i]<100||far[i]>_FARTHEST||i>0&&far[i]<=far[i-1]) { return BAD_DISTANCE }
+	}
+	return GOOD
+}
+
+// Does the tile lie in the world where things collide?
+fn inside(x, z, side: long) -> bool = x*side>=-_WALL&&x*side<=_WALL-side&&z*side>=-_WALL&&z*side<=_WALL-side
+
+fn tile_at(x, z: long, metres: int) -> ground_stream.GroundSquare? {
+	let side = metres*100
+	let tx = ground_stream.cell(x, side)
+	let tz = ground_stream.cell(z, side)
+	if !inside(tx, tz, side) { return none }
+	return ground_stream.GroundSquare { x: int(tx), y: 0, z: int(tz) }
+}
+
+const OUTSIDE = 1
+const TOO_MANY = 2
+
+// The tiles that a round brush touches and that are not in `tiles`, which is in order. `fault` gets why it cannot be.
+fn touched(tiles: [ground_stream.GroundSquare], x, z: long, radius, metres: int, fault: [int]) -> [ground_stream.GroundSquare] {
+	let side = metres*100
+	if tile_at(x, z, metres)==none {
+		fault[0] = OUTSIDE
+		return []
+	}
+	let x0 = ground_stream.cell(x-radius, side)
+	let x1 = ground_stream.cell(x+radius, side)
+	let z0 = ground_stream.cell(z-radius, side)
+	let z1 = ground_stream.cell(z+radius, side)
+	if (x1-x0+1)*(z1-z0+1)>256 {
+		fault[0] = TOO_MANY
+		return []
+	}
+	let came: [ground_stream.GroundSquare] = []
+	for tz in z0..z1+1 {
+		let dz = min(max(z, tz*side), (tz+1)*side)-z
+		for tx in x0..x1+1 {
+			let dx = min(max(x, tx*side), (tx+1)*side)-x
+			if dx*dx+dz*dz>long(radius)*radius { continue }
+			if !inside(tx, tz, side) {
+				fault[0] = OUTSIDE
+				return []
+			}
+			if !ground_stream.has_tile(tiles, int(tx), int(tz)) { push(came, ground_stream.GroundSquare { x: int(tx), y: 0, z: int(tz) }) }
+		}
+	}
+	return came
+}
+
+// Are these tiles of this ground, each one once? They get in order.
+fn put_in_order(tiles: [ground_stream.GroundSquare], metres: int) -> bool {
+	if any(tiles, t => t.y!=0||!inside(t.x, t.z, metres*100)) { return false }
+	sort_by(tiles, (a, b) => a.x!=b.x ? a.x<b.x : a.z<b.z)
+	return all(range(1, len(tiles)), i => tiles[i].x!=tiles[i-1].x||tiles[i].z!=tiles[i-1].z)
+}
+
+// Has the tile the same height everywhere? `dug` are the heights that somebody changed in it, `ask` gives that of a place.
+fn flat(x, z: int, metres, probe: int, dug: [int], ask: fn(long, long) -> int) -> bool {
+	let side = long(metres)*100
+	let base = ask(x*side, z*side)
+	if any(dug, h => h!=base) { return false }
+	for j in 0..probe {
+		for i in 0..probe {
+			if ask(x*side+i*side/(probe-1), z*side+j*side/(probe-1))!=base { return false }
+		}
+	}
+	return true
+}
+
+// How fine each tile is drawn that is not farther than `most` (0: all of them). Tiles beside each other are at most one step apart; those that are
+// flat are one square.
+fn views(tiles: [ground_stream.GroundSquare], x, z: long, metres: int, f: GroundFineness, most: long, is_flat: fn(int, int) -> bool) -> [GroundView] {
+	let side = long(metres)*100
+	let seen: [ground_stream.GroundSquare] = []
+	let tier: [int] = []
+	for t in tiles {
+		let dx = t.x*side+side/2-x
+		let dz = t.z*side+side/2-z
+		let far = dx*dx+dz*dz
+		if most>0&&far>most*most { continue }
+		push(seen, t)
+		push(tier, (far>=f.far1*f.far1 ? 1 : 0)+(far>=f.far2*f.far2 ? 1 : 0)+(far>=f.far3*f.far3 ? 1 : 0))
+	}
+	let n = len(seen)
+	let beside = array(4*n, -1) // west, east, north, south
+	var w = 0
+	for i in 0..n {
+		let t = seen[i]
+		while w<i&&(seen[w].x<t.x-1||seen[w].x==t.x-1&&seen[w].z<t.z) { w++ }
+		if w<i&&seen[w].x==t.x-1&&seen[w].z==t.z {
+			beside[4*i] = w
+			beside[4*w+1] = i
+		}
+		if i>0&&seen[i-1].x==t.x&&seen[i-1].z==t.z-1 {
+			beside[4*i+2] = i-1
+			beside[4*i-1] = i
+		}
+	}
+	let queue = range(0, n)
+	var next = 0
+	while next<len(queue) {
+		let i = queue[next]
+		next++
+		for k in 0..4 {
+			let o = beside[4*i+k]
+			if o>=0&&tier[o]>tier[i]+1 {
+				tier[o] = tier[i]+1
+				push(queue, o)
+			}
+		}
+	}
+	let fine = [f.n0, f.n1, f.n2, f.n3]
+	let corners = map(range(0, n), i => is_flat(seen[i].x, seen[i].z) ? 2 : fine[tier[i]])
+	let of: fn(int) -> int = i => i<0 ? 0 : corners[i]
+	return map(range(0, n), i => GroundView {
+		x: seen[i].x, z: seen[i].z, corners: corners[i], tier: tier[i], flat: corners[i]==2 ? 1 : 0, west: of(beside[4*i]), east: of(beside[4*i+1]), north: of(beside[4*i+2]),
+		south: of(beside[4*i+3]),
+	})
+}
+
+// Puts the corners of an edge on the straight lines of a coarser neighbour. False if the two do not fit into each other.
+fn stitch(heights: [int], n, west, east, north, south: int) -> bool {
+	return _edge(heights, n, west, 0, n)&&_edge(heights, n, east, n-1, n)&&_edge(heights, n, north, 0, 1)&&_edge(heights, n, south, (n-1)*n, 1)
+}
+
+fn _edge(heights: [int], n, coarse, first, step: int) -> bool {
+	if coarse==0||coarse>=n { return true }
+	if coarse<2||(n-1)%(coarse-1)!=0 { return false }
+	let wide = (n-1)/(coarse-1)
+	for i in 1..n-1 {
+		let part = i%wide
+		if part==0 { continue }
+		let low = i-part
+		let all = long(heights[first+low*step])*(wide-part)+long(heights[first+(low+wide)*step])*part
+		heights[first+i*step] = int(all<0 ? -((wide/2-all)/wide) : (all+wide/2)/wide)
+	}
+	return true
+}
+
+test "tiles from fine to coarse" {
+	let f = GroundFineness { far1: 32000, far2: 96000, far3: 256000, n0: 33, n1: 17, n2: 9, n3: 5, probe: 33 }
+	assert fineness_fault(f)==GOOD
+	let fault = [GOOD]
+	let tiles = touched([], 0, 0, 100, 256, fault)
+	assert len(tiles)==4&&fault[0]==GOOD
+	assert put_in_order(tiles, 256)
+	let v = views(tiles, 0, 0, 256, f, 0, (x, z) => x==0&&z==0)
+	assert len(v)==4&&v[0].corners==33&&v[3].flat==1&&v[0].east==33&&v[0].west==0&&v[2].south==2
+	let h = [0, 5, 9, 0, 0, 0, 0, 0, -7]
+	assert stitch(h, 3, 0, 2, 2, 0)
+	assert h[1]==5&&h[5]==1
+}

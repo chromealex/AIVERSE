@@ -1,0 +1,285 @@
+// What of a STRATA model is drawn for all pictures of a frame together (engine/render/StrataPortableRender.h): one list of clusters that is fine
+// enough for each of them, as every pass draws the same triangles. The rows of a tree are those of strata_tree.fdg.
+use strata_tree
+
+const WIDTH = strata_tree.WIDTH
+const MOST = 65536 // clusters
+const BLOCK = 256 // indices
+const RUN = 8
+
+// What walk() says when there is no list.
+const NO_CHILDREN = -1
+const BROKEN = -2
+
+fn _finite(x: f32) -> bool { return x-x==0.0 }
+
+// Why the renderer cannot draw a part, or nothing. `ceiling`: the vertices of the model, `count` its indices in this part.
+fn trouble(nodes: [int], numbers: [f32], roots: [int], boxes: [f32], indices: [int], ceiling: long, material, count: int) -> str {
+	for i in indices {
+		if long(i)&4294967295>=ceiling { return "Strata index exceeds original vertex allocation" }
+	}
+	var leaves: long = 0
+	for id in 0..len(nodes)/WIDTH {
+		let at = id*WIDTH
+		let first = nodes[at+2]
+		if nodes[at+6]&255==0||nodes[at+4]!=material||first<0||first>len(indices)-nodes[at+3] {
+			return "Strata primitive includes nonresident or foreign material clusters"
+		}
+		let box = id*strata_tree.BOX
+		for k in box..box+3 {
+			if !_finite(boxes[k])||!_finite(boxes[k+3])||boxes[k]>boxes[k+3] { return "nonfinite or inverted Strata cluster bounds" }
+		}
+		if nodes[at+1]==0 {
+			leaves += long(nodes[at+3])
+			continue
+		}
+		for child in nodes[at]..nodes[at]+nodes[at+1] {
+			if numbers[at+5]<numbers[child*WIDTH+5] { return "nonconservative Strata parent LOD error" }
+			let inner = child*strata_tree.BOX
+			for k in 0..3 {
+				if boxes[box+k]>boxes[inner+k]||boxes[box+3+k]<boxes[inner+3+k] { return "Strata parent bounds omit child geometry" }
+			}
+		}
+	}
+	return leaves==long(count) ? "" : "Strata leaf frontier does not cover full source primitive"
+}
+
+// The pictures
+
+struct _Views {
+	parents: [int]
+	shown: [int]
+	before, after: [u8]
+}
+
+fn _seen(s: strata_tree.StrataSight, pixels, calm: f32) -> bool {
+	for column in 0..4 {
+		let c = s.clip[column]
+		if !_finite(c.x)||!_finite(c.y)||!_finite(c.z)||!_finite(c.w) { return false }
+	}
+	return s.width>=1.0&&s.height>=1.0&&s.width<=32768.0&&s.height<=32768.0&&_finite(pixels)&&pixels>0.0&&calm>=0.0&&calm<=0.45
+}
+
+// The clusters for picture `i`, -1 if there are none or too many.
+fn _picture(w: _Views, nodes: [int], numbers: [f32], roots: [int], boxes: [f32], sight: strata_tree.StrataSight, pixels, calm: f32, here: [u8], known: bool) -> int {
+	if !_seen(sight, pixels, calm) { return -1 }
+	let ask = strata_tree.StrataAsk { pixels: pixels, calm: calm, most: long(MOST), known: true }
+	let none: [u8] = []
+	let plan = strata_tree.plan(nodes, numbers, roots, boxes, sight, here, ask, known ? w.before : none, w.shown, w.after)
+	return plan.cut.good&&!plan.cut.past ? plan.cut.count : -1
+}
+
+fn _views(count: int, calm: f32) -> _Views {
+	let kept = calm>0.0 ? count : 0
+	return _Views { parents: [], shown: array(count, 0), before: array(kept, 0), after: array(kept, 0) }
+}
+
+// Marks in `finer` the clusters that some picture needs in finer parts. `pixels`: how wrong each picture may be. With `calm` (strata_tree.fdg)
+// `before` has for each picture the clusters that were replaced the last time, if `had` says so, and `after` gets them for the next time.
+// `here`: what is in the memory of the card, empty for all. Not true if a picture has no answer.
+fn refine(nodes: [int], numbers: [f32], roots: [int], boxes: [f32], sights: [strata_tree.StrataSight], pixels: [f32], calm: f32, here, had, before, after, finer: [u8]) -> bool {
+	let count = len(nodes)/WIDTH
+	let w = _views(count, calm)
+	w.parents = array(count, -1)
+	for id in 0..count {
+		let first = nodes[id*WIDTH]
+		for k in first..first+nodes[id*WIDTH+1] { w.parents[k] = id }
+	}
+	for i in 0..len(sights) {
+		let known = calm>0.0&&had[i]!=0
+		if known {
+			for k in 0..count { w.before[k] = before[i*count+k] }
+		}
+		let shown = _picture(w, nodes, numbers, roots, boxes, sights[i], pixels[i], calm, here, known)
+		if shown<0 { return false }
+		for k in 0..len(w.after) { after[i*count+k] = w.after[k] }
+		for k in 0..shown {
+			var up = w.parents[w.shown[k]]
+			while up>=0&&finer[up]==0 {
+				finer[up] = 1
+				up = w.parents[up]
+			}
+		}
+	}
+	return true
+}
+
+// Every cluster in the finest parts that are there.
+fn refine_all(nodes: [int], here, finer: [u8]) {
+	for id in 0..len(finer) {
+		let children = nodes[id*WIDTH+1]
+		var all = children>0
+		if len(here)>0 {
+			for k in nodes[id*WIDTH]..nodes[id*WIDTH]+children {
+				if here[k]==0 { all = false }
+			}
+		}
+		finer[id] = all ? 1 : 0
+	}
+}
+
+// The clusters that the pictures would like to have, one picture after the other; [-1] if one has no answer.
+fn wishes(nodes: [int], numbers: [f32], roots: [int], boxes: [f32], sights: [strata_tree.StrataSight], pixels: [f32], calm: f32, had, before: [u8]) -> [int] {
+	let count = len(nodes)/WIDTH
+	let w = _views(count, calm)
+	let none: [u8] = []
+	let out: [int] = []
+	for i in 0..len(sights) {
+		let known = calm>0.0&&had[i]!=0
+		if known {
+			for k in 0..count { w.before[k] = before[i*count+k] }
+		}
+		let shown = _picture(w, nodes, numbers, roots, boxes, sights[i], pixels[i], calm, none, known)
+		if shown<0 { return [-1] }
+		for k in 0..shown { push(out, w.shown[k]) }
+	}
+	return out
+}
+
+// The clusters to draw, from the roots down. `offset`: where the indices of the part begin, `end` where those of the model do.
+fn walk(nodes: [int], roots: [int], finer: [u8], material, most: int, offset, end: long, shown: [int]) -> int {
+	let next: [int] = []
+	var count = 0
+	for k in 0..len(roots) { push(next, roots[len(roots)-1-k]) }
+	while len(next)>0 {
+		let id = pop(next)
+		let at = id*WIDTH
+		let child = nodes[at]
+		let children = nodes[at+1]
+		if finer[id]!=0&&children>0 {
+			for k in child..child+children {
+				if nodes[k*WIDTH+6]&255==0 { return NO_CHILDREN }
+			}
+			for k in 0..children { push(next, child+children-1-k) }
+			continue
+		}
+		if nodes[at+6]&255==0||nodes[at+4]!=material||count>=most||offset+long(nodes[at+2])+long(nodes[at+3])>end { return BROKEN }
+		shown[count] = id
+		count += 1
+	}
+	return count
+}
+
+// Clusters that are drawn as one: the first index and their number, the first cluster and their number, the first group of a mesh shader and
+// their number (0: the groups are not next to each other), and the first vertex and their number.
+// `spans` has first index, vertex and vertices of each cluster; empty: they follow `offset`. `groups` has the first and the number for all clusters
+// of the part, or nothing. `merge`: clusters whose indices are next to each other; `all`: any. `runs` gets RUN numbers for each, `out` its box.
+fn runs(nodes: [int], boxes: [f32], shown: [int], count, offset: int, spans, groups: [int], merge, all: bool, rows: [int], out: [f32]) -> int {
+	var made = 0
+	for i in 0..count {
+		let id = shown[i]
+		let first = len(spans)>0 ? spans[i*3] : offset+nodes[id*WIDTH+2]
+		let size = nodes[id*WIDTH+3]
+		let vertex = len(spans)>0 ? spans[i*3+1] : 0
+		let vertices = len(spans)>0 ? spans[i*3+2] : 0
+		let group = len(groups)>0 ? groups[id*2] : 0
+		let many = len(groups)>0 ? groups[id*2+1] : 0
+		let box = id*strata_tree.BOX
+		let last = (made-1)*RUN
+		if made>0&&(all||merge&&rows[last]+rows[last+1]==first) {
+			rows[last+1] += size
+			rows[last+3] += 1
+			rows[last+5] = rows[last+5]>0&&rows[last+4]+rows[last+5]==group ? rows[last+5]+many : 0
+			let end = max(rows[last+6]+rows[last+7], vertex+vertices)
+			rows[last+6] = min(rows[last+6], vertex)
+			rows[last+7] = end-rows[last+6]
+			let to = (made-1)*strata_tree.BOX
+			for k in 0..3 {
+				out[to+k] = min(out[to+k], boxes[box+k])
+				out[to+3+k] = max(out[to+3+k], boxes[box+3+k])
+			}
+			continue
+		}
+		let at = made*RUN
+		rows[at] = first
+		rows[at+1] = size
+		rows[at+2] = i
+		rows[at+3] = 1
+		rows[at+4] = group
+		rows[at+5] = many
+		rows[at+6] = vertex
+		rows[at+7] = vertices
+		for k in 0..strata_tree.BOX { out[made*strata_tree.BOX+k] = boxes[box+k] }
+		made += 1
+	}
+	return made
+}
+
+// A number for the clusters of all parts, one part after the other from SEED on.
+fn signature(before: u64, part: int, shown: [int], count: int) -> u64 {
+	var out = before
+	for i in 0..count { out = unchecked((out^(u64(part)<<32^u64(shown[i])))*1099511628211) }
+	return out
+}
+
+// Indices in half the memory: for each BLOCK its least index and where it begins, times 2 and 1 more if it has whole numbers; then the
+// numbers above the least, two in a word if they all fit.
+fn pack(indices: [int]) -> [int] {
+	let blocks = (len(indices)+BLOCK-1)/BLOCK
+	let out: [int] = array(blocks*2, 0)
+	for b in 0..blocks {
+		let end = min(len(indices), (b+1)*BLOCK)
+		var low = indices[b*BLOCK]
+		var high = low
+		for k in b*BLOCK..end {
+			low = min(low, indices[k])
+			high = max(high, indices[k])
+		}
+		let wide = high-low>65535
+		out[b*2] = low
+		out[b*2+1] = len(out)*2+(wide ? 1 : 0)
+		if wide {
+			for k in b*BLOCK..end { push(out, indices[k]) }
+			continue
+		}
+		var k = b*BLOCK
+		while k<end {
+			push(out, unchecked((k+1<end ? indices[k+1]-low : 0)<<16)|indices[k]-low)
+			k += 2
+		}
+	}
+	return out
+}
+
+// Indices `first` to `first+count` of what pack() made, to `at` of `out`.
+fn unpack(packed: [int], first, count: int, out: [int], at: int) {
+	for i in 0..count {
+		let k = first+i
+		let b = k/BLOCK*2
+		let inner = k%BLOCK
+		let place = packed[b+1]/2
+		out[at+i] = packed[b+1]%2==1 ? packed[place+inner] : packed[b]+(packed[place+inner/2]>>(inner%2*16)&65535)
+	}
+}
+
+test "packed indices" {
+	let list: [int] = []
+	for i in 0..600 { push(list, i<256 ? 70000+i*250 : i*(i<512 ? 300 : 1)) }
+	let packed = pack(list)
+	assert len(packed)==6+128+256+44
+	let out: [int] = array(600, 0)
+	unpack(packed, 3, 590, out, 1)
+	for i in 0..590 { assert out[i+1]==list[i+3] }
+}
+
+test "two pictures of a tree" {
+	let nodes = [1, 2, 0, 3, 0, 0, 1, -1, 0, 3, 3, 0, 0, 1, -1, 0, 6, 3, 0, 0, 1]
+	let numbers: [f32] = array(21, 0.0)
+	numbers[5] = 0.5
+	let boxes: [f32] = [-0.5, 0.0, 0.0, 0.5, 0.5, 0.5, -0.5, 0.0, 0.0, 0.0, 0.5, 0.5, 0.0, 0.0, 0.0, 0.5, 0.5, 0.5]
+	let indices = [0, 1, 2, 0, 1, 2, 2, 1, 3]
+	assert trouble(nodes, numbers, [0], boxes, indices, 4, 0, 6)==""
+	assert trouble(nodes, numbers, [0], boxes, indices, 3, 0, 6)=="Strata index exceeds original vertex allocation"
+	let sight = strata_tree.StrataSight { clip: mat4(1.0), width: 100.0, height: 100.0, zero: true, cull: false, calm: true }
+	let finer: [u8] = [0, 0, 0]
+	let after: [u8] = array(6, 0)
+	assert refine(nodes, numbers, [0], boxes, [sight, sight], [100.0, 1.0], 0.1, [], [0, 0], after, after, finer)
+	assert finer[0]==1&&after[0]==0&&after[3]==1
+	assert len(wishes(nodes, numbers, [0], boxes, [sight, sight], [100.0, 1.0], 0.0, [], []))==3
+	let shown = [0, 0, 0]
+	assert walk(nodes, [0], finer, 0, 9, 0, 9, shown)==2&&shown[0]==1&&walk(nodes, [0], finer, 0, 9, 1, 9, shown)==BROKEN
+	let rows: [int] = array(24, 0)
+	let out: [f32] = array(18, 0.0)
+	assert runs(nodes, boxes, shown, 2, 10, [], [], true, false, rows, out)==1&&rows[0]==13&&rows[1]==6&&out[3]==0.5
+	assert runs(nodes, boxes, shown, 2, 10, [], [], false, false, rows, out)==2&&rows[8]==16
+}

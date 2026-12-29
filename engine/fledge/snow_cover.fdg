@@ -1,0 +1,36 @@
+// How snow on the ground looks (engine/render/TerraWeaveSnowVisualPolicy.h): each triangle gets one of six thicknesses, 0 to 5 centimetres, and
+// grass is not drawn where it is under the snow.
+const THICKEST = 5
+
+fn bucket(a, b, c: int) -> int {
+	let sum = a+b+c
+	return sum>0 ? min(THICKEST, max(1, (sum+1)/3)) : 0
+}
+
+// Of the two triangles of each cell, in the order of terrain_patch.fdg. `out` has room for all of them.
+fn buckets(depth: [u16], n: int, out: [u8]) -> bool {
+	if n<2||n>129||len(depth)!=n*n||len(out)!=2*(n-1)*(n-1)||any(depth, h => int(h)>20000) { return false }
+	var k = 0
+	for z in 0..n-1 {
+		for x in 0..n-1 {
+			let a = z*n+x
+			out[k] = bucket(int(depth[a]), int(depth[a+n+1]), int(depth[a+1]))
+			out[k+1] = bucket(int(depth[a]), int(depth[a+n]), int(depth[a+n+1]))
+			k += 2
+		}
+	}
+	return true
+}
+
+// Wind may lift the blades by a quarter of a metre.
+fn buries(high: f32, depth: int, wind: bool) -> bool {
+	if !(high>0.0)||high-high!=0.0||depth<=0 { return false }
+	return f32(depth)*f32(0.01)>=high+f32(wind ? 0.25 : 0.0)
+}
+
+test "thickness of snow" {
+	assert bucket(0, 0, 0)==0&&bucket(1, 0, 0)==1&&bucket(9, 9, 9)==5&&bucket(3, 3, 3)==3
+	let out: [u8] = array(2, 0)
+	assert buckets([0, 0, 3, 3], 2, out)&&out[0]==1&&out[1]==2
+	assert buries(0.29, 30, false)&&!buries(0.3, 30, true)
+}

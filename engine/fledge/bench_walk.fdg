@@ -1,0 +1,61 @@
+// Where a walk through a scene of renderbench starts (--start, ?start=): numbers, or the name of a pose of the recipe.
+
+fn _is_letter(c: int) -> bool = c>='a'&&c<='z'||c>='A'&&c<='Z'||c=='_'
+
+// A letter or '_' first, then letters, digits, '_' or '-': numbers are never names.
+fn is_pose_name(s: str) -> bool {
+	if s==""||!_is_letter(int(s[0])) { return false }
+	for i in 0..len(s) {
+		let c = int(s[i])
+		if !_is_letter(c)&&!(c>='0'&&c<='9')&&c!='-' { return false }
+	}
+	return true
+}
+
+fn _finite(x: f64) -> bool = x-x==0.0
+
+// "x,y,z[,yaw[,pitch]]" in metres and degrees.
+fn start(text: str) -> [f64]! {
+	let out: [f64] = []
+	for part in split(text, ",") {
+		// a blank in front of a number is fine, one behind it is not
+		if part==""||part[len(part)-1]<=' '||!is_f64(part)||!_finite(f64(part)) { fail("--start: expected x,y,z[,yaw[,pitch]] in metres / degrees, got '"+text+"'") }
+		push(out, f64(part))
+	}
+	if len(out)<3||len(out)>5 { fail("--start: expected 3 to 5 numbers (x,y,z[,yaw[,pitch]]), got '"+text+"'") }
+	return out
+}
+
+// The same, or a pose: `values` are the numbers of all of them, `counts` how many each has.
+fn start_at(text: str, names: [str], counts: [int], values: [f64]) -> [f64]! {
+	if !is_pose_name(text) { return start(text)? }
+	var from = 0
+	for i in 0..len(names) {
+		if names[i]!=text {
+			from += counts[i]
+			continue
+		}
+		if counts[i]<3||counts[i]>5 { fail("walk.poses."+text+": expected [x,y,z,yaw?,pitch?]") }
+		let out = values[from..from+counts[i]]
+		if any(out, x => !_finite(x)) { fail("walk.poses."+text+": numbers must be finite") }
+		return out
+	}
+	fail("--start: no pose '"+text+"' in walk.poses"+(len(names)==0 ? " (the recipe has none)" : " (have: "+join(names, ", ")+")"))
+}
+
+fn _said(run: fn() -> [f64]!) -> str {
+	match run() {
+		ok(list) => { return str(len(list)) }
+		err(e) => { return e }
+	}
+}
+
+test "the start of a walk" {
+	assert is_pose_name("_a")&&is_pose_name("yard-1")&&!is_pose_name("1a")&&!is_pose_name("a b")&&!is_pose_name("")
+	assert _said(() => start("1.5,0.05,-7.2"))=="3"&&_said(() => start("1,2,3,90,-10"))=="5"
+	assert contains(_said(() => start("1,,3")), "expected x,y,z")&&contains(_said(() => start("1,2")), "3 to 5")&&contains(_said(() => start("1,2,3m")), "in metres")&&contains(_said(() => start("1,2,3 ")), "in metres")
+	assert _said(() => start_at("yard", ["door", "yard"], [2, 3], [1.0, 2.0, 4.0, 0.0, 8.0]))=="3"
+	assert _said(() => start_at("door", ["door"], [2], [1.0, 2.0]))=="walk.poses.door: expected [x,y,z,yaw?,pitch?]"
+	assert _said(() => start_at("gate", ["door", "yard"], [0, 0], []))=="--start: no pose 'gate' in walk.poses (have: door, yard)"
+	assert _said(() => start_at("gate", [], [], []))=="--start: no pose 'gate' in walk.poses (the recipe has none)"
+}
