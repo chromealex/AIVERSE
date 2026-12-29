@@ -209,7 +209,6 @@
   "engine/world/TerraWeaveShorelineRaster.h": 7,
   "engine/world/TerraWeaveSnowHeightField.h": 5,
   "engine/world/TerraWeaveTerrainPatch.h": 8,
-  "engine/world/TerrainBrush.h": 2,
   "engine/world/TriangleCollision.cpp": 22,
   "engine/world/WorldAssets.cpp": 12,
   "engine/world/WorldProcessSurfaceFrame.h": 2,

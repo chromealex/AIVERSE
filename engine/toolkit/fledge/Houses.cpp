@@ -1,6 +1,6 @@
 // Houses, structures of games and bridges: the C++ side of house_told.fdg. Styles and recipes go to Fledge as a row of numbers and one text; a mesh
 // comes back as triangles that `Told` hears about and vertices in memory that stays with the thread, the rest of a result as a row.
-#include "HouseRows.h"
+#include "engine/toolkit/fledge/HouseRows.h"
 #include "engine/fledge/Call.h"
 
 namespace nemi::lib::systems {
@@ -80,7 +80,7 @@ struct Told {
 };
 
 template <class T> T number(double x) {
-    if constexpr (kExact) return T::fromRaw(int64_t(x * 65536.0));
+    if constexpr (kExact) return T::fromRatio(int64_t(x * 65536.0), 65536);
     else return T::fromDouble(x);
 }
 
