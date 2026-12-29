@@ -66,7 +66,7 @@ template <class S> void keepApart(const MobRules<S>& r, int64_t id, std::span<co
 template <class S> int32_t stepMob(const MobRules<S>& r, const MobRun<S>& run, uint32_t tick, std::span<S, 2> point, void* owner, bool (*walks)(void*), std::span<S, 4> out) {
     const SmallMemory memory;
     return CALL(mobs_step)(items(r.words), items(r.numbers), items(run.state), items(run.ways), int64_t(tick), items(run.self), items(run.places), seen<int64_t>(run.seen), seen<S>(run.seen),
-                           seen<uint8_t>(run.seen), seen<int64_t>(run.near), seen<S>(run.near), items(run.chance), items(point), fl_fn_void__bool{walks, owner}, items(out));
+                           seen<uint8_t>(run.seen), seen<int64_t>(run.around), seen<S>(run.around), items(run.chance), items(point), fl_fn_void__bool{walks, owner}, items(out));
 }
 
 #define BOTH(S) \

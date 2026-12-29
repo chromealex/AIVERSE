@@ -55,9 +55,9 @@ inline constexpr int32_t kSpaceMost = 1 << 20;
 std::vector<SpaceWay> spaceWays(const SpaceCells& space, SpaceSearch search, std::span<const SpaceEnds> ends, int32_t most = kSpaceMost);
 SpaceWay spaceWay(const SpaceCells& space, SpaceSearch search, SpaceCell start, SpaceCell goal, int32_t most = kSpaceMost);
 
-// Where a field may go: bricks at most `near` from a goal (-1: no limit), and bricks at most `wide` beside a line through `along`.
+// Where a field may go: bricks at most `within` from a goal (-1: no limit), and bricks at most `wide` beside a line through `along`.
 struct SpaceArea {
-    int32_t near = -1;
+    int32_t within = -1;
     std::vector<SpaceCell> along;
     int32_t wide = 0;
     int32_t most = 65536; // bricks

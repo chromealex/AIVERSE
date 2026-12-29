@@ -76,7 +76,7 @@ SpaceWay spaceWay(const SpaceCells& space, SpaceSearch search, SpaceCell start, 
 
 std::vector<SpaceStep> spaceField(const SpaceCells& space, std::span<const SpaceCell> goals, const SpaceArea& area, std::span<const SpaceCell> cells) {
     const Rows rows(space);
-    const std::array<int32_t, 3> limits{area.near, area.wide, area.most};
+    const std::array<int32_t, 3> limits{area.within, area.wide, area.most};
     const ThreadMemory memory;
     Reader r(nemi_fdg_space_field(items(std::span(rows.size)), items(rows.bricks), items(rows.blocked), items(rows.joins), items(ints(goals)),
                                   items(std::span(limits)), items(ints(std::span(area.along))), items(ints(cells))));

@@ -1,5 +1,6 @@
 // Light inside of things (engine/render/Subsurface.h). The recorded result is that of the C++ that the Fledge code took the place of: it must
 // not change with the platform.
+#include <array>
 #include "engine/render/Subsurface.h"
 #include <chrono>
 #include <cstdio>
@@ -50,9 +51,9 @@ static std::string value(const std::string& type) {
     if (!below(25)) return "[" + number() + "]";
     if (type == "color") return below(5) ? "[" + number() + "," + number() + "," + (below(20) ? number() : "true") + "]" : number();
     if (type == "bool") return below(2) ? "true" : "false";
-    if (type == "mode") return std::string("\"") + (const char*[]){"none", "wrap", "thin", "volume", "Thin"}[below(5)] + "\"";
+    if (type == "mode") return std::string("\"") + std::array{"none", "wrap", "thin", "volume", "Thin"}[below(5)] + "\"";
     if (type == "channel") return below(3) ? std::string("\"") + "rgbax"[below(5)] + "\"" : number();
-    if (type == "texture") return (const char*[]){"\"\"", "\"a.png\"", "\"none.png\"", "7"}[below(4)];
+    if (type == "texture") return std::array{"\"\"", "\"a.png\"", "\"none.png\"", "7"}[below(4)];
     return number();
 }
 

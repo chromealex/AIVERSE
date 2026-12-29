@@ -1,0 +1,388 @@
+// Settlements from JSON files (libraries/include/nemilib/mechanics/ColonyData.h and nemilib/bots/ColonyPlannerData.h say how they look).
+use json
+use json_fields as fields
+use json_values as js
+use power_grid as grid
+use settlement as town
+use settlement_bot as bot
+
+const ANY: long = 9223372036854775807
+const EXACT = 9007199254740992.0 // the numbers of JSON are whole up to here
+
+fn _whole(j: json.Value, path: str, low, high: long) -> long! {
+	let x = match j {
+		Num(n) => n
+		_ => fail($"{path}: expected integer")
+	}
+	if floor(x)!=x { fail($"{path}: expected integer") }
+	if x<f64(low)||x>f64(high)||abs(x)>EXACT { fail($"{path}: must be in {low}..{high}") }
+	return long(x)
+}
+
+fn _must(j: json.Value, key, path: str, low, high: long) -> long! {
+	if !js.has_key(j, key) { fail($"{path}.{key}: required") }
+	return _whole(j[key], path+"."+key, low, high)
+}
+
+fn _may(j: json.Value, key, path: str, low, high, other: long) -> long! {
+	return js.has_key(j, key) ? (_whole(j[key], path+"."+key, low, high)?) : other
+}
+
+fn _list(j: json.Value, key, path: str, most: int) -> [json.Value]! {
+	if !js.has_key(j, key) { return [] }
+	if let list = fields.items(j[key]) { if len(list)<=most { return list } }
+	fail($"{path}.{key}: expected an array of at most {most} entries")
+}
+
+// Pairs of an id and an amount, added to `out` in the order of the ids; gives how many.
+fn _pairs(j: json.Value, key, path: str, out: [long]) -> int! {
+	let list = _list(j, key, path, 256)?
+	let from = len(out)
+	for i in 0..len(list) {
+		let p = $"{path}.{key}[{i}]"
+		let pair = fields.items(list[i])??[]
+		if len(pair)!=2 { fail(p+": expected [id, amount]") }
+		let id = _whole(pair[0], p+"[0]", 1, ANY)?
+		let n = _whole(pair[1], p+"[1]", 1, town.AMOUNT_MOST)?
+		var at = len(out)
+		while at>from&&out[at-2]>=id { at -= 2 }
+		if at<len(out)&&out[at]==id { fail($"{p}[0]: duplicate id {id}") }
+		insert(out, at, id)
+		insert(out, at+1, n)
+	}
+	return len(list)
+}
+
+struct _Known {
+	ids: {long: bool}
+	what: str
+}
+
+fn _new(k: _Known, id: long, path: str) -> ! {
+	if has(k.ids, id) { fail($"{path}.id: duplicate id {id}") }
+	k.ids[id] = true
+}
+
+fn _knows(k: _Known, id: long, path: str) -> ! {
+	if !has(k.ids, id) { fail($"{path}: unknown {k.what} {id}") }
+}
+
+fn laws(j: json.Value, c: town.SettleConfig) -> town.Laws! {
+	let root = "colony"
+	fields.only(j, root, " restNeed needs restores meals workTypes recipes blueprints gathers hauls alerts ")?
+	let l = town.Laws { c, rest: 0, needs: [], restores: [], meals: [], trades: [], recipes: [], plans: [], gathers: [], hauls: [], dangers: [], pairs: [] }
+	let needs = _Known { ids: {}, what: "need" }
+	let list = _list(j, "needs", root, town.MOST_KINDS)?
+	for i in 0..len(list) {
+		let p = $"colony.needs[{i}]"
+		let n = list[i]
+		fields.only(n, p, " id decayPerTick initial lowAt criticalAt recoveredAt mood ")?
+		let id = _must(n, "id", p, 1, ANY)?
+		let decay = _must(n, "decayPerTick", p, 0, town.NEED_MOST)?
+		let first = _may(n, "initial", p, 0, town.NEED_MOST, town.NEED_MOST)?
+		let low = _must(n, "lowAt", p, 0, town.NEED_MOST)?
+		let critical = _must(n, "criticalAt", p, 0, town.NEED_MOST)?
+		let recovered = _may(n, "recoveredAt", p, 0, town.NEED_MOST, town.NEED_MOST)?
+		if critical>low||low>recovered { fail(p+": criticalAt <= lowAt <= recoveredAt required") }
+		let moods = _list(n, "mood", p, 32)?
+		let from = len(l.pairs)
+		var before: long = -1
+		for k in 0..len(moods) {
+			let q = $"{p}.mood[{k}]"
+			fields.only(moods[k], q, " below mood ")?
+			let below = _must(moods[k], "below", q, 0, town.NEED_MOST+1)?
+			let mood = _must(moods[k], "mood", q, -town.MOOD_MOST, town.MOOD_MOST)?
+			if below<=before { fail(q+".below: must be ascending") }
+			before = below
+			push(l.pairs, below)
+			push(l.pairs, mood)
+		}
+		_new(needs, id, p)?
+		push(l.needs, town.SettleNeed { id, decay, first, low, critical, recovered, from, count: len(moods), odd: false })
+	}
+	l.rest = _may(j, "restNeed", root, 0, ANY, 0)?
+	if l.rest!=0 { _knows(needs, l.rest, "colony.restNeed")? }
+	let trades = _Known { ids: {}, what: "work type" }
+	let types = _list(j, "workTypes", root, town.MOST_KINDS)?
+	for i in 0..len(types) {
+		let p = $"colony.workTypes[{i}]"
+		fields.only(types[i], p, " id defaultPriority ")?
+		let id = _must(types[i], "id", p, 1, ANY)?
+		let priority = _may(types[i], "defaultPriority", p, 0, 4, 3)?
+		_new(trades, id, p)?
+		push(l.trades, town.SettleTrade { id, priority, odd: false })
+	}
+	let restores = _list(j, "restores", root, 256)?
+	for i in 0..len(restores) {
+		let p = $"colony.restores[{i}]"
+		let r = restores[i]
+		fields.only(r, p, " activity need perTick ")?
+		if !js.has_key(r, "activity") { fail(p+".activity: required") }
+		let doing = fields.choice(r["activity"], p+".activity", ["sleeping", "leisure", "working"])?
+		let need = _must(r, "need", p, 1, ANY)?
+		let per_tick = _must(r, "perTick", p, 1, town.NEED_MOST)?
+		_knows(needs, need, p+".need")?
+		push(l.restores, [town.SLEEPING, town.RESTING, town.WORKING][doing])
+		push(l.restores, need)
+		push(l.restores, per_tick)
+	}
+	let meals = _list(j, "meals", root, 256)?
+	for i in 0..len(meals) {
+		let p = $"colony.meals[{i}]"
+		let m = meals[i]
+		fields.only(m, p, " resource need amount ticks ")?
+		let resource = _must(m, "resource", p, 1, ANY)?
+		let need = _must(m, "need", p, 1, ANY)?
+		let amount = _must(m, "amount", p, 1, town.NEED_MOST)?
+		let ticks = _may(m, "ticks", p, 1, 1000000, 1)?
+		_knows(needs, need, p+".need")?
+		for n in [resource, need, amount, ticks] { push(l.meals, n) }
+	}
+	_jobs(j, l, trades)?
+	sort_by(l.needs, x => x.id)
+	sort_by(l.trades, x => x.id)
+	sort_by(l.recipes, x => x.id)
+	sort_by(l.plans, x => x.id)
+	sort_by(l.gathers, x => x.id)
+	sort_by(l.hauls, x => x.id)
+	sort_by(l.dangers, x => x.id)
+	let wrong = town.fault(l, town.places(l))
+	if wrong!="" { fail("colony."+wrong) }
+	return l
+}
+
+fn _jobs(j: json.Value, l: town.Laws, trades: _Known) -> ! {
+	let root = "colony"
+	let most = town.AMOUNT_MOST
+	let recipes = _list(j, "recipes", root, town.MOST_KINDS)?
+	var known = _Known { ids: {}, what: "" }
+	for i in 0..len(recipes) {
+		let p = $"colony.recipes[{i}]"
+		let r = recipes[i]
+		fields.only(r, p, " id workstationType workType work inputs outputs ")?
+		let id = _must(r, "id", p, 1, ANY)?
+		let station = _must(r, "workstationType", p, 1, ANY)?
+		let trade = _must(r, "workType", p, 1, ANY)?
+		let work = _must(r, "work", p, 1, most)?
+		let from = len(l.pairs)
+		let count = _pairs(r, "inputs", p, l.pairs)?
+		let out_from = len(l.pairs)
+		let out_count = _pairs(r, "outputs", p, l.pairs)?
+		if out_count==0 { fail(p+".outputs: at least one output") }
+		_knows(trades, trade, $"colony.recipe {id}.workType")?
+		_new(known, id, p)?
+		push(l.recipes, town.SettleRecipe { id, station, trade, work, from, count, out_from, out_count, odd: false })
+	}
+	let plans = _list(j, "blueprints", root, town.MOST_KINDS)?
+	known = _Known { ids: {}, what: "" }
+	for i in 0..len(plans) {
+		let p = $"colony.blueprints[{i}]"
+		let b = plans[i]
+		fields.only(b, p, " id workType work workstationType needsPower cost ")?
+		let id = _must(b, "id", p, 1, ANY)?
+		let trade = _must(b, "workType", p, 1, ANY)?
+		let work = _must(b, "work", p, 1, most)?
+		let station = _may(b, "workstationType", p, 0, ANY, 0)?
+		let power = fields.flag(b, "needsPower", p, false)?
+		let from = len(l.pairs)
+		let count = _pairs(b, "cost", p, l.pairs)?
+		_knows(trades, trade, $"colony.blueprint {id}.workType")?
+		_new(known, id, p)?
+		push(l.plans, town.SettlePlan { id, trade, work, station, from, count, power, odd: false })
+	}
+	let gathers = _list(j, "gathers", root, town.MOST_KINDS)?
+	known = _Known { ids: {}, what: "" }
+	for i in 0..len(gathers) {
+		let p = $"colony.gathers[{i}]"
+		let g = gathers[i]
+		fields.only(g, p, " id workType resource yield work ")?
+		let id = _must(g, "id", p, 1, ANY)?
+		let trade = _must(g, "workType", p, 1, ANY)?
+		let resource = _must(g, "resource", p, 1, ANY)?
+		let yields = _must(g, "yield", p, 1, most)?
+		let work = _must(g, "work", p, 1, most)?
+		_knows(trades, trade, $"colony.gather {id}.workType")?
+		_new(known, id, p)?
+		push(l.gathers, town.SettleGather { id, trade, resource, yields, work, odd: false })
+	}
+	let hauls = _list(j, "hauls", root, town.MOST_KINDS)?
+	known = _Known { ids: {}, what: "" }
+	for i in 0..len(hauls) {
+		let p = $"colony.hauls[{i}]"
+		let h = hauls[i]
+		fields.only(h, p, " id from to resource keep batch work workType ")?
+		let id = _must(h, "id", p, 1, ANY)?
+		let from = _must(h, "from", p, 1, ANY)?
+		let to = _must(h, "to", p, 1, ANY)?
+		let resource = _must(h, "resource", p, 1, ANY)?
+		let keep = _must(h, "keep", p, 1, most)?
+		let batch = _must(h, "batch", p, 1, most)?
+		let work = _must(h, "work", p, 1, most)?
+		let trade = _must(h, "workType", p, 1, ANY)?
+		if from==to { fail(p+".to: must differ from 'from'") }
+		_knows(trades, trade, $"colony.haul {id}.workType")?
+		_new(known, id, p)?
+		push(l.hauls, town.SettleHaul { id, from, to, resource, keep, batch, work, trade, odd: false })
+	}
+	let dangers = _list(j, "alerts", root, town.MOST_KINDS)?
+	known = _Known { ids: {}, what: "" }
+	for i in 0..len(dangers) {
+		let p = $"colony.alerts[{i}]"
+		let a = dangers[i]
+		fields.only(a, p, " id workType priority workPerSeverity mood preempt ignoreSchedule ")?
+		let id = _must(a, "id", p, 1, ANY)?
+		let trade = _must(a, "workType", p, 1, ANY)?
+		let priority = _may(a, "priority", p, -1000000, 1000000, 100)?
+		let work = _must(a, "workPerSeverity", p, 1, most)?
+		let mood = _may(a, "mood", p, -town.MOOD_MOST, town.MOOD_MOST, 0)?
+		let preempts = fields.flag(a, "preempt", p, true)?
+		let any_hour = fields.flag(a, "ignoreSchedule", p, true)?
+		_knows(trades, trade, $"colony.alert {id}.workType")?
+		_new(known, id, p)?
+		push(l.dangers, town.SettleDanger { id, trade, priority, work, mood, preempts, any_hour, odd: false })
+	}
+}
+
+fn _put(out: [long], numbers: [long]) {
+	for n in numbers { push(out, n) }
+}
+
+fn _put_pairs(out, pairs: [long], from, count: int) {
+	push(out, count)
+	for k in from..from+2*count { push(out, pairs[k]) }
+}
+
+// All laws in one row: the need for rest, then each list with its length in front, pairs with their number in front.
+fn row_of_laws(l: town.Laws) -> [long] {
+	let out: [long] = [l.rest, len(l.needs)]
+	for n in l.needs {
+		_put(out, [n.id, n.decay, n.first, n.low, n.critical, n.recovered])
+		_put_pairs(out, l.pairs, n.from, n.count)
+	}
+	push(out, len(l.restores)/3)
+	_put(out, l.restores)
+	push(out, len(l.meals)/4)
+	_put(out, l.meals)
+	push(out, len(l.trades))
+	for w in l.trades { _put(out, [w.id, w.priority]) }
+	push(out, len(l.recipes))
+	for r in l.recipes {
+		_put(out, [r.id, r.station, r.trade, r.work])
+		_put_pairs(out, l.pairs, r.from, r.count)
+		_put_pairs(out, l.pairs, r.out_from, r.out_count)
+	}
+	push(out, len(l.plans))
+	for b in l.plans {
+		_put(out, [b.id, b.trade, b.work, b.station, b.power ? 1 : 0])
+		_put_pairs(out, l.pairs, b.from, b.count)
+	}
+	push(out, len(l.gathers))
+	for g in l.gathers { _put(out, [g.id, g.trade, g.resource, g.yields, g.work]) }
+	push(out, len(l.hauls))
+	for h in l.hauls { _put(out, [h.id, h.from, h.to, h.resource, h.keep, h.batch, h.work, h.trade]) }
+	push(out, len(l.dangers))
+	for a in l.dangers { _put(out, [a.id, a.trade, a.priority, a.work, a.mood, a.preempts ? 1 : 0, a.any_hour ? 1 : 0]) }
+	return out
+}
+
+// A grid as a row: the delay, the number of spots and each with ten numbers by their ids, then the links as pairs, rising.
+fn power(j: json.Value) -> [long]! {
+	let root = "power"
+	fields.only(j, root, " nodes links restoreDelayTicks ")?
+	let out: [long] = [_may(j, "restoreDelayTicks", root, 0, 100000000, 0)?]
+	let nodes = _list(j, "nodes", root, 65536)?
+	let spots: [grid.PowerSpot] = []
+	let medium: {long: long} = {}
+	for i in 0..len(nodes) {
+		let p = $"power.nodes[{i}]"
+		let n = nodes[i]
+		fields.only(n, p, " id medium kind output demand priority capacity rate charge enabled ")?
+		let id = _must(n, "id", p, 1, ANY)?
+		let of = _may(n, "medium", p, 1, ANY, 1)?
+		if !js.has_key(n, "kind") { fail(p+".kind: required") }
+		let kind = fields.choice(n["kind"], p+".kind", ["producer", "consumer", "storage", "conduit"])?
+		let output = _may(n, "output", p, 0, grid.MOST, 0)?
+		let demand = _may(n, "demand", p, 0, grid.MOST, 0)?
+		let priority = _may(n, "priority", p, -1000000, 1000000, 0)?
+		let capacity = _may(n, "capacity", p, 0, grid.MOST, 0)?
+		let rate = _may(n, "rate", p, 0, grid.MOST, 0)?
+		let charge = _may(n, "charge", p, 0, capacity, 0)?
+		let on = fields.flag(n, "enabled", p, true)?
+		if has(medium, id) { fail($"{p}.id: duplicate or invalid node {id}") }
+		medium[id] = of
+		push(spots, grid.PowerSpot { id, medium: of, output, demand, priority, capacity, rate, charge, dark_until: 0, kind, on, served: false, odd: false })
+	}
+	sort_by(spots, a => a.id)
+	push(out, len(spots))
+	for a in spots { _put(out, [a.id, a.medium, a.kind, a.output, a.demand, a.priority, a.capacity, a.rate, a.charge, a.on ? 1 : 0]) }
+	let list = _list(j, "links", root, 262144)?
+	let links: [grid.PowerLink] = []
+	for i in 0..len(list) {
+		let p = $"power.links[{i}]"
+		let pair = fields.items(list[i])??[]
+		if len(pair)!=2 { fail(p+": expected [a, b]") }
+		let a = _whole(pair[0], p+"[0]", 1, ANY)?
+		let b = _whole(pair[1], p+"[1]", 1, ANY)?
+		push(links, grid.PowerLink { a: min(a, b), b: max(a, b), i })
+	}
+	sort_by(links, x => x.b)
+	sort_by(links, x => x.a)
+	// The first in the file that is wrong
+	var wrong = len(links)
+	for k in 0..len(links) {
+		let x = links[k]
+		if x.a==x.b||!has(medium, x.a)||!has(medium, x.b)||k>0&&links[k-1].a==x.a&&links[k-1].b==x.b { wrong = min(wrong, x.i) } else if medium[x.a]!=medium[x.b] { wrong = min(wrong, x.i) }
+	}
+	if wrong<len(links) { fail($"power.links[{wrong}]: unknown node, self link, medium mismatch or duplicate link") }
+	for x in links {
+		push(out, x.a)
+		push(out, x.b)
+	}
+	return out
+}
+
+// The rules of the bot as a row: interval, commands in one plan, the number of rules and each with id, priority, what it does, ref, value,
+// pile, open jobs, cooldown and the number of its conditions with four numbers each.
+fn planner(j: json.Value, ids: [long], ends: [int]) -> [long]! {
+	let root = "planner"
+	fields.only(j, root, " intervalTicks maxCommands rules ")?
+	let interval = _may(j, "intervalTicks", root, 1, 10000000, 60)?
+	let most = _may(j, "maxCommands", root, 1, 256, 4)?
+	let plan = bot.Plan { interval, most, rules: [], when: [] }
+	let list = _list(j, "rules", root, 1024)?
+	for i in 0..len(list) {
+		let p = $"planner.rules[{i}]"
+		let r = list[i]
+		fields.only(r, p, " id priority when action ref value stockpile maxOpen cooldownTicks ")?
+		let id = _must(r, "id", p, 1, ANY)?
+		let priority = _may(r, "priority", p, -1000000, 1000000, 0)?
+		if !js.has_key(r, "action") { fail(p+".action: required") }
+		let action = fields.choice(r["action"], p+".action", ["build", "bill", "gather", "priority"])?
+		let ref = _must(r, "ref", p, 1, ANY)?
+		let value = _may(r, "value", p, 0, town.AMOUNT_MOST, 0)?
+		let pile = _may(r, "stockpile", p, 0, ANY, 0)?
+		let most_open = _may(r, "maxOpen", p, 1, 1024, 1)?
+		let cooldown = _may(r, "cooldownTicks", p, 0, 100000000, 0)?
+		let when = _list(r, "when", p, 16)?
+		let from = len(plan.when)/4
+		for k in 0..len(when) {
+			let q = $"{p}.when[{k}]"
+			let w = when[k]
+			fields.only(w, q, " metric ref below threshold ")?
+			if !js.has_key(w, "metric") { fail(q+".metric: required") }
+			let what = fields.choice(w["metric"], q+".metric", ["stockPerColonist", "stock", "powerDeficit", "coldColonists", "needLow", "structures", "openJobs", "alerts", "colonists", "custom"])?
+			let about = _may(w, "ref", q, 0, ANY, 0)?
+			let below = fields.flag(w, "below", q, true)?
+			_put(plan.when, [long(what), about, below ? 1 : 0, _must(w, "threshold", q, -4611686018427387904, ANY/2)?])
+		}
+		push(plan.rules, bot.SettleRule { id, priority, ref, value, pile, most_open, cooldown, from, count: len(when), action })
+	}
+	let wrong = bot.fault(plan, ids, ends)
+	if wrong!="" { fail(wrong) }
+	let out: [long] = [interval, most, len(plan.rules)]
+	for r in plan.rules {
+		_put(out, [r.id, r.priority, long(r.action), r.ref, r.value, r.pile, r.most_open, r.cooldown, long(r.count)])
+		_put(out, plan.when[4*r.from..4*(r.from+r.count)])
+	}
+	return out
+}

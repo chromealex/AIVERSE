@@ -122,6 +122,11 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | Tactics, a choice of the bot | 77 us | 9.6 us |
 | Tactics: line, shot, cover, sight, distance | 0.16, 0.26, 0.15, 0.08, 0.03 us | 0.19, 0.29, 0.09, 0.09, 0.06 us |
 | Tactics: check of a state, scenario file | 0.23, 8.8 us | 0.38, 19 us |
+| Settlement: a tick with 12 people, with 30 to 80 | 3.6, 20.2 us | 3.7, 13.4 us |
+| Settlement, a tick of the planner, small and large | 0.37, 0.46 us | 0.79, 1.27 us |
+| Settlement: check of a state, files of laws, planner, grid | 0.41, 13.0, 9.6, 6.7 us | 0.81, 22.9, 15.7, 11.0 us |
+| Power grid: a tick with 14 parts, with 50 to 600, what is connected | 1.2, 91, 10.0 us | 0.80, 32, 8.0 us |
+| Jobs: a worker takes one, with a condition | 0.040, 0.041 us | 0.061, 0.068 us |
 
 The temperature of one cell costs a call (0.06 us), so code that reads many takes `HeatField::temperatures()` once.
 
@@ -150,6 +155,9 @@ https://github.com/chromealex/fledge/pull/86; the one in `generated/VERSION` is 
 - `StormEvent`, `TornadoTrack`, `TornadoNature` and `NatureCarriable` begin with their numbers, in the order of `tornado.fdg`, so the rules
   work on them in place. Saves keep their order.
 - A burning spot of a map (`applyIgnition`) with a radius of more than 512 cells lights the grid; before it lit nothing.
+
+- `stepColony` gives `nullopt` and leaves the state as it was when laws or a state name something that is not there; before it threw
+  `std::out_of_range` halfway. Settlement files with a number such as `00` are refused.
 
 - MIMIC: `smoothTrack(track, settings)` smooths all joints; `smoothJoint` is gone.
 
