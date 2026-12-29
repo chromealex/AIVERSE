@@ -1,0 +1,51 @@
+// Local authority only. Replay never opens the job directory.
+// GPU-TWIN and SIMD exempt for host IO, process arguments and timing.
+use c
+use cli
+use game/ai_llm_host as host
+use game/ai_llm_spool as spool
+use game/community_host as local
+use game/community_replay as files
+use game/community_session as session
+use game/headless_build
+use standalone_build
+use time
+
+extern fn _stderr(text: str) = "fdg_cli_eprint"
+extern fn _flush(stream: ptr) -> int = "fflush"
+
+fn _log(line: str) {
+	print(line)
+	_flush(c.null())
+}
+
+fn _run(a: [str], build: str) -> files.Reply! {
+	if len(a)==2&&a[0]=="--replay" { return files.play(a[1],build) }
+	if len(a)!=6||a[0]!="--live" { return local.usage() }
+	let limit = local.ticks(a[5])?
+	let s = session.make(a[1],a[2],29,20,2)?
+	let lab = session.live(s)?
+	let jobs = spool.open(a[3],1,30000)?
+	let pump = host.create(spool.transport(jobs))
+	if !host.reset(pump,1) {
+		host.close(pump)
+		spool.close(jobs)
+		fail("Cannot start advice session")
+	}
+	_log("Spool ready: "+jobs.path)
+	let reply = local.live(lab,pump,a[1],a[2],a[4],build,limit,_log,ms=>time.sleep(ms))
+	host.close(pump)
+	spool.close(jobs)
+	return reply
+}
+
+fn main() {
+	if let reply = _run(args(),headless_build.id(standalone_build.PREFIX)) {
+		if reply.out!="" { print(reply.out) }
+		if reply.error!="" { _stderr(reply.error+"\n") }
+		exit(reply.code)
+	} else why {
+		_stderr(why+"\n")
+		exit(2)
+	}
+}

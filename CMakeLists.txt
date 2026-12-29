@@ -3847,7 +3847,7 @@ if(NEMI_BUILD_HEADLESS)
         target_link_libraries(nemi_headless PRIVATE nemi_game nemi_net)   # nemi_net: lockstep desync reports
         target_link_libraries(nemi_headless PRIVATE NEMI::lib_puzzle_solvers)   # --softlock: puzzles of the map
     endif()
-    if(UNIX AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)
+    if(UNIX AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND NOT TARGET nemi_community_llm_host)
         add_executable(nemi_community_llm_host
             apps/headless/CommunityLlmHost.cpp
             examples/native/universal_ai_gather/native/GatherModule.cpp)

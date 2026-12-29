@@ -3,6 +3,12 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/community_host.fdg",
+    "engine/fledge/game/headless_build.fdg",
+    "tests/fledge/modules/community_host_test.fdg",
+    "tests/tools/fledge_community_host.py",
+    "apps/headless/fledge/community.fdg",
+    "docs/agent-handoffs/fledge-apps-community-host.md",
     "tests/tools/fledge_headless_gather.py",
     "docs/agent-handoffs/fledge-apps-gather.md",
     "docs/agent-handoffs/fledge-apps-capture.md",

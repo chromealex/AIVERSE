@@ -75,7 +75,7 @@ def stage_rules(folder, module, project):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--app", choices=("battle", "headless"), default="battle")
+    parser.add_argument("--app", choices=("battle", "headless", "community"), default="battle")
     parser.add_argument("--numeric-mode", choices=("deterministic", "float"), default="deterministic",
                         help="headless simulation number format")
     parser.add_argument("--emit-c-only", action="store_true", help="keep generated C for the headless CMake target")
@@ -84,10 +84,10 @@ def main():
     parser.add_argument("--rules", type=Path, help="Fledge file defining register(s: rule_scripts.Scripts)")
     parser.add_argument("--rules-project", type=Path, help="project whose Lua scripts were ported by --rules")
     args = parser.parse_args()
-    if args.app != "headless" and args.numeric_mode == "float":
-        parser.error("float mode requires --app headless")
-    if args.emit_c_only and (args.app != "headless" or not args.release):
-        parser.error("--emit-c-only requires --app headless --release")
+    if args.app == "battle" and args.numeric_mode == "float":
+        parser.error("float mode requires --app headless or community")
+    if args.emit_c_only and (args.app == "battle" or not args.release):
+        parser.error("--emit-c-only requires --app headless or community with --release")
     if args.target_arch and not args.emit_c_only:
         parser.error("--target-arch requires --emit-c-only")
     if args.rules or args.rules_project:
@@ -127,7 +127,11 @@ def main():
             prefix = f"nemi-{engine}|{version.replace(' ', '_')}|"
             (folder / "standalone_build.fdg").write_text(
                 f"const PREFIX = {json.dumps(prefix)}\n", encoding="utf-8")
-        for path in (ENGINE / "fledge.toml", ENGINE / "fledge.lock", ROOT / "apps" / args.app / "fledge/main.fdg"):
+        entry = ROOT / "apps" / args.app / "fledge/main.fdg"
+        if args.app == "community":
+            entry = ROOT / "apps/headless/fledge/community.fdg"
+        shutil.copyfile(entry, folder / "main.fdg")
+        for path in (ENGINE / "fledge.toml", ENGINE / "fledge.lock"):
             shutil.copyfile(path, folder / path.name)
         env = dict(os.environ, TMPDIR=temp)
         home = Path(os.environ.get("FLEDGE_HOME", Path.home() / ".fledge")).resolve()

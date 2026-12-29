@@ -536,3 +536,9 @@ Compare both executables with sample capture enabled. Inspect the resource
 bytes in the save after five confirmed planner orders and exchange the
 saves and replays. For gathering, compare the original project and its
 variants against the native factory, including rollback and bot state.
+
+### Local community advice host
+
+Run the Gather Lab authority with one private spool and a recorded
+future command. Playback must run without a spool or an inference worker.
+Compare request labels, session reset, CLI errors and replay checksums.

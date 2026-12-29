@@ -51,28 +51,49 @@ endif()
 # script or returning to the generic build with an older source timestamp.
 string(SHA256 _rules_key "${_rules_inputs}")
 file(GENERATE OUTPUT "${_work}/binding.key" CONTENT "${_rules_key}\n")
-add_custom_command(OUTPUT "${_work}/program.c"
-    COMMAND "${CMAKE_COMMAND}" -E make_directory "${_work}"
-    COMMAND "${CMAKE_COMMAND}" -E env "FLEDGE=${_compiler}"
-        "${Python3_EXECUTABLE}" -B "${_builder}" --app headless --release
-        --numeric-mode "${NEMI_NUMERIC_MODE}" --target-arch "${_headless_arch}"
-        ${_rules_args} --emit-c-only "${_work}/pending.c"
-    COMMAND "${CMAKE_COMMAND}" -E rename "${_work}/pending.c" "${_work}/program.c"
-    DEPENDS "${_work}/binding.key" ${_rules_inputs} ${_modules} "${_compiler}" "${_builder}" "${CMAKE_CURRENT_LIST_DIR}/main.fdg"
-        "${PROJECT_SOURCE_DIR}/CMakeLists.txt" "${PROJECT_SOURCE_DIR}/tools/release/release_assets.py"
-        "${_engine}/fledge.lock" "${_engine}/fledge.toml" "${_engine}/generated/VERSION"
-    VERBATIM)
 set(_lib "${NEMI_FLEDGE_SOURCE}/std/lib")
-add_executable(nemi_headless "${_work}/program.c" "${_engine}/gpu.c"
-    "${_lib}/jpeg.c" "${_lib}/png.c" "${_lib}/stb.c" "${_lib}/deflate.c")
-target_include_directories(nemi_headless PRIVATE "${NEMI_FLEDGE_SOURCE}/vendor")
-target_compile_features(nemi_headless PRIVATE c_std_11)
-target_compile_options(nemi_headless PRIVATE -w)
 find_package(Threads REQUIRED)
-target_link_libraries(nemi_headless PRIVATE Threads::Threads m ${CMAKE_DL_LIBS})
-if(WIN32)
-    target_link_libraries(nemi_headless PRIVATE ws2_32)
-    target_link_options(nemi_headless PRIVATE -Wl,--stack,8388608)
+function(nemi_fledge_headless_program name app entry stem)
+    if(app STREQUAL "community")
+        set(_rules_args)
+        set(_rules_inputs)
+    endif()
+    add_custom_command(OUTPUT "${_work}/${stem}.c"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${_work}"
+        COMMAND "${CMAKE_COMMAND}" -E env "FLEDGE=${_compiler}"
+            "${Python3_EXECUTABLE}" -B "${_builder}" --app ${app} --release
+            --numeric-mode "${NEMI_NUMERIC_MODE}" --target-arch "${_headless_arch}"
+            ${_rules_args} --emit-c-only "${_work}/${stem}.pending.c"
+        COMMAND "${CMAKE_COMMAND}" -E rename "${_work}/${stem}.pending.c" "${_work}/${stem}.c"
+        DEPENDS "${_work}/binding.key" ${_rules_inputs} ${_modules} "${_compiler}" "${_builder}" "${CMAKE_CURRENT_LIST_DIR}/${entry}.fdg"
+            "${PROJECT_SOURCE_DIR}/CMakeLists.txt" "${PROJECT_SOURCE_DIR}/tools/release/release_assets.py"
+            "${_engine}/fledge.lock" "${_engine}/fledge.toml" "${_engine}/generated/VERSION"
+        VERBATIM)
+    add_executable(${name} "${_work}/${stem}.c" "${_engine}/gpu.c"
+        "${_lib}/jpeg.c" "${_lib}/png.c" "${_lib}/stb.c" "${_lib}/deflate.c")
+    target_include_directories(${name} PRIVATE "${NEMI_FLEDGE_SOURCE}/vendor")
+    target_compile_features(${name} PRIVATE c_std_11)
+    target_compile_options(${name} PRIVATE -w)
+    target_link_libraries(${name} PRIVATE Threads::Threads m ${CMAKE_DL_LIBS})
+    if(WIN32)
+        target_link_libraries(${name} PRIVATE ws2_32)
+        target_link_options(${name} PRIVATE -Wl,--stack,8388608)
+    endif()
+endfunction()
+nemi_fledge_headless_program(nemi_headless headless main program)
+if(UNIX AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)
+    option(NEMI_FLEDGE_COMMUNITY_HOST "Use the Fledge Gather Lab authority and POSIX spool" OFF)
+    if(NEMI_FLEDGE_COMMUNITY_HOST)
+        if(NOT ((APPLE AND _headless_arch STREQUAL "arm64") OR
+                (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND _headless_arch MATCHES "^(arm64|x86_64)$")))
+            message(FATAL_ERROR "The Fledge job spool requires macOS arm64 or Linux arm64/x86_64")
+        endif()
+        nemi_fledge_headless_program(nemi_community_llm_host community community community)
+        if(NEMI_BUILD_TESTS)
+            add_test(NAME fledge_community_host COMMAND "${Python3_EXECUTABLE}"
+                "${PROJECT_SOURCE_DIR}/tests/tools/fledge_community_host.py" $<TARGET_FILE:nemi_community_llm_host>)
+        endif()
+    endif()
 endif()
 if(NEMI_BUILD_TESTS)
     add_test(NAME fledge_headless_default COMMAND "${CMAKE_COMMAND}" -P
