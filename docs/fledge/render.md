@@ -79,6 +79,8 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Which lamps have maps of shadows, how their maps are read, lamps of a surface with their maps | `lamp_choice.fdg` | the code in `VirtualShadowLightRegistry.h`, `VirtualShadowLocalSampling.h`, `VirtualShadowSurfaceLights.h` |
 | Free pieces of the buffers for dark corners, how their trees are joined, boxes where something moved | `ao_ranges.fdg` | the code in `LumaWeaveHybridAoRegionalArena.h`, `HybridAoReactiveHistory.h`, `LumaWeaveHybridAoInstanceBuild.h` |
 | The cheapest way to draw ground under the shadows of the sun, by measured pictures; which pass draws which shape | `sun_costs.fdg` | the code in `SunVsmResidentCostPolicy.h`, `SunVsmResidentRasterPolicy.h` |
+| Whether two materials look the same to the card, so that things with them go in one call | `material_match.fdg` | the code in `GpuMaterialState.h` |
+| Models that share buffers of the card: places, pieces that are used again, which models may | `pool_page.fdg` | the code in `GlobalGeometryPool.cpp`, `GeometryPoolEligibility.h` |
 | What a model needs before it is drawn: the order of its nodes, boxes, names of clips, tables for the graphics card | `model_rows.fdg` | the code in `Model.cpp`, `ModelMerge.cpp` |
 | How far the nearest triangle of a scene is, for software shadows of corners: a tree that moves with its triangles, packed for the card | `distance_tree.fdg` | the code in `engine/render/LumaWeaveHybridSdfBvh.h`, `LumaWeaveHybridSdfBvhController.h`, `LumaWeaveHybridSdfBvhCompose.h` |
 | Points of lit surfaces in a table of cells for the card; what an answer of the ray tracing of the card proves | `surface_table.fdg`, `card_hits.fdg` | `LumaWeaveDdgiSpatial{Index,Materials}.h`, `LumaWeaveHybridNativeEvidence.h` |
@@ -671,6 +673,21 @@ renderer may take some back (`batch_choice.fdg`), and the parts are put in order
 A pass, us, Clang, before and now: 100 parts of 8 kinds 8.0 / 5.3, 1000 of 8 kinds 112 / 48, 10000 of 8 kinds 1490 / 530; with 400 kinds
 100 parts 7.6 / 11.9, 1000 parts 111 / 131, 10000 parts 1640 / 1820 (slower, to be made faster before 6.0.0). `GPU-TWIN: exempt`: a few thousand
 rows whose order the processor needs at once to give the commands.
+
+## Materials that look the same, models in one buffer
+
+Compared with the C++ before (Clang and GCC): the same answers and numbers for 60000 pairs of materials, the same places in 24000 steps of models that come
+and go, with and without `NEMI_GEOMETRY_POOL_RECYCLE`. Digests: tests/fledge/{material_match,pool_page}.cpp.
+
+| What, µs | GCC before | now | Clang before | now |
+|---|---|---|---|---|
+| two plain materials | 0.227 | 0.255 | 0.214 | **0.379** |
+| two materials of sand | 0.500 | **1.033** | 0.496 | **1.573** |
+| the number of a plain one | 0.055 | **0.117** | 0.067 | **0.153** |
+| the number of sand | 0.376 | **0.447** | 0.397 | **0.598** |
+| a model put in and taken out | 53.0 | 54.2 | 52.4 | 53.9 |
+
+Bold: slower, for the work on speed before 6.0.0 (the rows of a material could be kept from one frame to the next).
 
 ## Groups of triangles and boxes
 

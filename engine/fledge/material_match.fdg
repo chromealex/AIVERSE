@@ -1,0 +1,170 @@
+// Whether two materials look the same to the graphics card, so that things with them may go in one call, and a number for each look
+// (engine/render/GpuMaterialState.h). A material comes as two rows: the numbers (N_) and the choices, colours of teams, pictures (K_).
+// GPU-TWIN: exempt, decides what the card is told. SIMD: exempt, short rows compared once for a pair
+
+// Numbers.
+const _CUT = 0
+const _LOOK = 1 // how strong team colours, bumps and shade are, colours, places of pictures, light, skin, eyes
+const _LOOK_END = 39
+const _TINT = 9 // of these: metal and rough follow the four of the colour
+const _INSIDE = 39 // light inside
+const _INSIDE_END = 56
+const _MIX_CELL = 56
+const _MIX_PART = 57
+const _TILE = 58 // from here on: numbers of MACRO, which has rules of its own for what looks the same
+const _FINE_COLOURS = 60 // strength, chroma, scales, persistence, grains
+const _FINE_ROUGH = 67
+const _FINE_IOR = 69
+const _COAT = 71
+const _GLASS = 74
+const _GRAIN_SHADE = 80
+const _GRAINS = 81 // cell, sizes, height, aspect, density
+const _RAISED = 87
+const _FINE_RAISED = 88
+const NUMBERS = 89
+
+// Choices.
+const _SHADING = 0 // then how it is seen through, 8 switches
+const _TEAM = 10
+const _INSIDE_KIND = 11
+const _INSIDE_PICTURE = 12 // then its channel, switches
+const _INSIDE_TEXTURE = 15
+const _TEXTURES = 16 // six, then the one with holes, then three switches for how they are read
+const _GRAPH_TEXTURES = 26
+const _GRAPH_COUNT = 30
+const _MIX = 31 // the other material, seed, by vertex
+const _RELIEF = 34
+const _RELIEF_TEXTURE = 35
+const _HAS_COLOURS = 36
+const _HAS_COAT = 37
+const _HAS_GLASS = 38
+const _HAS_GRAINS = 39
+const _SEED = 40
+const _DETAIL = 41
+const _OCTAVES = 42
+const _PATTERN = 43
+const _COAT_KIND = 44
+const _LAYOUT = 45
+const _MODE = 46
+const _FINE_U = 47
+const _FINE_V = 48
+const _FINE_BOTH = 49
+const CHOICES = 50
+
+const _NOBODY: u64 = 4294967295 // no other material
+
+// The same for all but MACRO and the text of a graph.
+fn same(a, b: [f32], ka, kb: [u64]) -> bool {
+	for i in 0.._HAS_COLOURS {
+		if ka[i]!=kb[i] { return false }
+	}
+	for i in 0.._TILE {
+		if a[i]!=b[i] { return false }
+	}
+	return true
+}
+
+fn mix(h, word: u64) -> u64 { unchecked { return (h^word)*1099511628211 } }
+
+// From here on the numbers come as their bits. Both zeros are one number.
+fn _zero(v: long) -> bool = v&0x7fffffff==0
+
+fn _number(h: u64, v: long) -> u64 = mix(h, _zero(v) ? 0 : u64(v))
+
+fn _numbers(h: u64, n: [u32], from, to: int) -> u64 {
+	var x = h
+	for i in from..to { x = _number(x, n[i]) }
+	return x
+}
+
+fn _words(h: u64, k: [u64], from, to: int) -> u64 {
+	var x = h
+	for i in from..to { x = mix(x, k[i]) }
+	return x
+}
+
+fn text(h: u64, bytes: [u8]) -> u64 {
+	var x = mix(h, u64(len(bytes)))
+	unchecked { for b in bytes { x = (x^u64(b))*1099511628211 } }
+	return x
+}
+
+fn _macro(start: u64, n: [u32], k: [u64]) -> u64 {
+	var h = start
+	if k[_HAS_COLOURS]!=0 {
+		h = _words(mix(h, 0x4d4143524f434f4c), k, _SEED, _DETAIL+1)
+		h = mix(_numbers(h, n, _TILE, _FINE_COLOURS+5), k[_OCTAVES])
+		h = _numbers(h, n, _FINE_COLOURS+5, _FINE_ROUGH)
+		if k[_PATTERN]!=0 { h = mix(mix(h, 0x4d4143524f504154), k[_PATTERN]) }
+		if !_zero(n[_FINE_ROUGH])||!_zero(n[_FINE_ROUGH+1]) { h = _numbers(mix(h, 0x4d4143524f4d4943), n, _FINE_ROUGH, _FINE_IOR) }
+		if !_zero(n[_FINE_IOR])||!_zero(n[_FINE_IOR+1]) { h = _numbers(mix(h, 0x4d4143524f4f5054), n, _FINE_IOR, _COAT) }
+	}
+	if k[_HAS_COAT]!=0 { h = _numbers(mix(mix(h, 0x4d4143524f434f41), k[_COAT_KIND]), n, _COAT, _GLASS) }
+	if k[_HAS_GLASS]!=0 { h = _numbers(mix(h, 0x4d4143524f534c42), n, _GLASS, _GRAIN_SHADE) }
+	if k[_HAS_GRAINS]!=0 {
+		h = mix(mix(h, 0x4d4143524f47454f), k[_SEED])
+		if k[_LAYOUT]!=1 { h = mix(h, k[_LAYOUT]) } // the first layout keeps its number
+		if !_zero(n[_GRAIN_SHADE]) { h = _number(mix(h, 0x4d4943524f53554e), n[_GRAIN_SHADE]) }
+		h = _numbers(_numbers(h, n, _GRAINS, _RAISED), n, _TILE, _TILE+2)
+		h = _number(h, n[_RAISED])
+	}
+	if k[_RELIEF]!=0 {
+		h = mix(mix(mix(h, 0x4d4143524f484754), k[_DETAIL]), k[_MODE])
+		h = _number(_numbers(h, n, _TILE, _TILE+2), n[_RAISED])
+		if k[_FINE_U]!=1||k[_FINE_V]!=1||!_zero(n[_FINE_RAISED])||k[_FINE_BOTH]!=0 {
+			h = _words(mix(h, 0x4d46494e45484754), k, _FINE_U, _FINE_V+1)
+			h = mix(_number(h, n[_FINE_RAISED]), k[_FINE_BOTH])
+			if n[_FINE_RAISED]>0&&n[_FINE_RAISED]<=0x7f800000 { h = mix(h, k[_SEED]) }
+		}
+		h = mix(h, k[_RELIEF_TEXTURE])
+	}
+	return h
+}
+
+// The number of a look. Looks that are the same have the same one; others may, seldom. `start`: the number of the text of its graph.
+fn number(start: u64, n: [u32], k: [u64]) -> u64 {
+	var h = start
+	if k[_MIX]!=_NOBODY { h = _numbers(_words(mix(h, 0x504d4958), k, _MIX, _RELIEF), n, _MIX_CELL, _TILE) }
+	h = _macro(h, n, k)
+	h = _number(_words(h, k, _SHADING, 2), n[_CUT])
+	h = _words(h, k, 2, _INSIDE_KIND)
+	h = mix(_numbers(h, n, _LOOK, _LOOK_END), k[_INSIDE_KIND])
+	if k[_INSIDE_KIND]!=0 {
+		h = _words(_numbers(h, n, _INSIDE, _INSIDE_END), k, _INSIDE_PICTURE, _INSIDE_TEXTURE)
+		if k[_INSIDE_PICTURE]>>63==0 { h = mix(h, k[_INSIDE_TEXTURE]) }
+	}
+	return _words(h, k, _TEXTURES, _GRAPH_TEXTURES+int(k[_GRAPH_COUNT]))
+}
+
+// ---- commands that the card writes itself: what of a material chooses the program and its state
+
+const _P_GRAPH = 0
+const _P_ALPHA = 1
+const _P_CLEAR = 2
+const _P_BOTH_SIDES = 3
+const _P_THROWS = 4
+const _P_TAKES = 5
+const _P_BUMPS = 6
+const _P_MACRO = 7
+const PIPELINE = 8
+
+fn _plain(k: [u64]) -> bool = k[_P_GRAPH]==0&&k[_P_ALPHA]==0&&k[_P_CLEAR]==0&&k[_P_MACRO]==0
+
+fn same_state(a, b: [u64]) -> bool {
+	for i in _P_BOTH_SIDES.._P_MACRO {
+		if a[i]!=b[i] { return false }
+	}
+	return true
+}
+
+fn same_pipeline(a, b: [u64]) -> bool = _plain(a)&&_plain(b)&&same_state(a, b)
+
+fn pipeline_number(k: [u64]) -> u64 = _words(14695981039346656037, k, 0, _P_MACRO)
+
+// How much light goes through a thin thing (whole part, steps of 1/255) and how deep it goes inside (the rest), in one number.
+fn thin_and_deep(thin, deep: f32) -> f32 {
+	let t: f32 = thin-thin==0.0 ? max(min(thin, 1.0), 0.0) : 0.0
+	let d: f32 = deep-deep==0.0 ? max(min(deep, 0.999), 0.0) : 0.0
+	let whole: f32 = math.round(t*255.0)
+	return whole+d
+}
