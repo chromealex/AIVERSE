@@ -1,0 +1,130 @@
+// Which rooms of a house one can see from a place inside it: through the doors between them, and through the doors behind those.
+
+// A door between two rooms: `across_x` when its wall stands across x. `x`, `y`, `z` are the middle of its lower edge.
+value struct RoomDoor {
+	from, to: int
+	x, y, z, wide, high: f64
+	across_x: bool
+}
+
+const EDGE = 0.15 // m, a door counts as larger by so much
+const WALL = 0.36 // from the border of a room to its air
+const SLACK = 0.02 // behind a plane by so much is out of sight
+
+// The planes of a view: the way through each door on it adds four, a, b, c and d of ax+by+cz+d. `back`: the step before.
+struct _Views {
+	room, back: [int]
+	planes: [f64]
+}
+
+fn _seen(v: _Views, step: int, corners: [f64]) -> bool {
+	var at = step
+	while at>0 {
+		for p in 4*(at-1)..4*at {
+			var out = 0
+			while out<4&&v.planes[4*p]*corners[3*out]+v.planes[4*p+1]*corners[3*out+1]+v.planes[4*p+2]*corners[3*out+2]+v.planes[4*p+3]<-SLACK { out++ }
+			if out==4 { return false }
+		}
+		at = v.back[at]
+	}
+	return true
+}
+
+fn _passed(v: _Views, step, room: int) -> bool {
+	var at = step
+	while at>=0 {
+		if v.room[at]==room { return true }
+		at = v.back[at]
+	}
+	return false
+}
+
+// The room of a place, or -1: in none, or in two. `rooms`: x, y, z of both corners of each.
+fn _room(rooms: [f32], eye: [f64]) -> int {
+	var found = -1
+	for i in 0..len(rooms)/6 {
+		var inside = true
+		for k in 0..3 {
+			let rim: f64 = k==1 ? 0.01 : WALL
+			if !(eye[k]>f64(rooms[6*i+k])+rim&&eye[k]<f64(rooms[6*i+k+3])-rim) { inside = false }
+		}
+		if !inside { continue }
+		if found>=0 { return -1 }
+		found = i
+	}
+	return found
+}
+
+// Sets `seen` of each room that can be seen. False: it is not clear, so all rooms must be shown (a place in a wall or a door, more
+// than `most` ways).
+fn look(rooms: [f32], doors: [RoomDoor], eye: [f64], most: long, seen: [u8]) -> bool {
+	let first = _room(rooms, eye)
+	if first<0||most==0 { return false }
+	let v = _Views { room: [first], back: [-1], planes: [] }
+	let c = array(12, 0.0)
+	var i = 0
+	while i<len(v.room) {
+		if long(len(v.room))>most { return false }
+		let room = v.room[i]
+		seen[room] = 1
+		for d in doors {
+			if d.from!=room&&d.to!=room { continue }
+			let next = d.from==room ? d.to : d.from
+			if _passed(v, i, next) { continue }
+			let k = d.across_x ? 0 : 2
+			let axis = d.across_x ? d.x : d.z
+			let middle = d.across_x ? d.z : d.x
+			let half = d.wide*0.5+EDGE
+			let low = d.y-EDGE
+			let high = d.y+d.high+EDGE
+			if abs(eye[k]-axis)<EDGE { return false }
+			for n in 0..4 {
+				c[3*n+k] = axis
+				c[3*n+1] = n<2 ? low : high
+				c[3*n+2-k] = n==0||n==3 ? middle-half : middle+half
+			}
+			if !_seen(v, i, c) { continue }
+			for n in 0..4 { if !_plane(v.planes, eye, c, 3*n, 3*((n+1)%4), [d.x, (low+high)*0.5, d.z]) { return false } }
+			push(v.room, next)
+			push(v.back, i)
+		}
+		i++
+	}
+	return true
+}
+
+// The plane through the eye and an edge of a door, with the middle of the door before it.
+fn _plane(planes, eye, c: [f64], i, j: int, middle: [f64]) -> bool {
+	let ax = c[i]-eye[0]
+	let ay = c[i+1]-eye[1]
+	let az = c[i+2]-eye[2]
+	let bx = c[j]-eye[0]
+	let by = c[j+1]-eye[1]
+	let bz = c[j+2]-eye[2]
+	var x = ay*bz-az*by
+	var y = az*bx-ax*bz
+	var z = ax*by-ay*bx
+	let size = sqrt(x*x+y*y+z*z)
+	if size<0.00000001 { return false }
+	x /= size
+	y /= size
+	z /= size
+	if x*(middle[0]-eye[0])+y*(middle[1]-eye[1])+z*(middle[2]-eye[2])<0.0 {
+		x = -x
+		y = -y
+		z = -z
+	}
+	push(planes, x)
+	push(planes, y)
+	push(planes, z)
+	push(planes, -(x*eye[0]+y*eye[1]+z*eye[2]))
+	return true
+}
+
+test "through one door" {
+	let rooms: [f32] = [0.0, 0.0, 0.0, 4.0, 3.0, 4.0, 4.0, 0.0, 0.0, 8.0, 3.0, 4.0]
+	let doors = [RoomDoor { from: 0, to: 1, x: 4.0, y: 0.2, z: 2.0, wide: 1.2, high: 2.2, across_x: true }]
+	let seen: [u8] = [0, 0]
+	assert look(rooms, doors, [1.0, 1.6, 2.0], 512, seen)&&seen[1]==1
+	assert !look(rooms, doors, [3.95, 1.6, 2.0], 512, seen)
+}

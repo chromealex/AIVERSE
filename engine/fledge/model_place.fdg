@@ -1,0 +1,354 @@
+// Pointing at a model (docs/modeling.md, "Edges, symmetry and snapping", "Viewport"): what a ray meets, the nearest corner, edge or face, a node
+// put on another one, a node moved, turned or sized by a drag, and a stroke of a brush drawn on the picture.
+// GPU-TWIN: exempt: one point, ray or drag at a time.
+use answer
+use document_tools
+use game_data as data
+use joint_reach
+use math
+use model_draft
+use model_scene
+use model_space
+
+const _DIGITS = 6
+const _MOST_POINTS = 4096
+
+fn _say(v: vec3) -> data.Node = answer.vector(v, _DIGITS)
+fn _num(v: f32) -> data.Node = answer.num(f64(v), _DIGITS)
+
+// A number as it is, without a limit.
+fn _real(x: data.Node) -> f32 = x.kind==data.NUMBER&&is_f64(x.text) ? f32(f64(x.text)) : 0.0
+fn _spot(x: data.Node) -> vec3 = vec3(_real(answer.item(x, 0)), _real(answer.item(x, 1)), _real(answer.item(x, 2)))
+fn _whole(v: f32) -> data.Node = data.Node { kind: data.NUMBER, text: str(f64(v)), names: [], items: [] }
+fn _exact(v: vec3) -> data.Node = answer.list([_whole(v.x), _whole(v.y), _whole(v.z)])
+
+// A direction in the space that `back` leads to.
+fn _way(back: mat4, v: vec3) -> vec3 = model_draft.point(back, v)-model_draft.point(back, vec3(0.0))
+
+// ---- Rays ----
+
+value struct ModelHit {
+	node, triangle: int // node -1: nothing
+	far: f32
+	at, normal, own_normal: vec3 // facing where the ray comes from; the last in the space of the node
+}
+
+fn _nothing() -> ModelHit = ModelHit { node: -1, triangle: 0, far: 3.4028234663852886e38, at: vec3(0.0), normal: vec3(0.0), own_normal: vec3(0.0) }
+
+// The distance along the ray, or 0 (Moeller and Trumbore; both sides count).
+fn _met(from, way, a, b, c: vec3) -> f32 {
+	let e1 = b-a
+	let e2 = c-a
+	let p = cross(way, e2)
+	let det = dot(e1, p)
+	if abs(det)<1e-12 { return 0.0 }
+	let share: f32 = 1.0/det
+	let t = from-a
+	let u: f32 = dot(t, p)*share
+	if u<0.0||u>1.0 { return 0.0 }
+	let q = cross(t, e1)
+	let v: f32 = dot(way, q)*share
+	if v<0.0||u+v>1.0 { return 0.0 }
+	return dot(e2, q)*share
+}
+
+fn _facing(way, a, b, c: vec3) -> vec3 {
+	let n = model_draft.unit(cross(b-a, c-a))
+	return dot(n, way)>0.0 ? n*-1.0 : n
+}
+
+// The first triangle that a ray meets, of one node or, `only` -1, of all.
+fn met(s: model_scene.Scene, from, way: vec3, only: int) -> ModelHit {
+	var node = -1
+	var triangle = 0
+	var best: f32 = 3.4028234663852886e38
+	var normal = vec3(0.0)
+	for p in s.pieces {
+		if only>=0&&p.node!=only { continue }
+		for t in 0..p.count/3 {
+			let k = p.first+3*t
+			let a = model_scene.point(s, p, k)
+			let b = model_scene.point(s, p, k+1)
+			let c = model_scene.point(s, p, k+2)
+			let far = _met(from, way, a, b, c)
+			if !(far>0.0&&far<best) { continue }
+			best = far
+			node = p.node
+			triangle = k/3
+			normal = _facing(way, a, b, c)
+		}
+	}
+	if node<0 { return _nothing() }
+	return ModelHit { node: node, triangle: triangle, far: best, at: from+way*best, normal: normal, own_normal: model_draft.unit(_way(model_draft.inverse(s.at[node]), normal)) }
+}
+
+fn picked(s: model_scene.Scene, ray: data.Node) -> data.Node {
+	let h = met(s, _spot(answer.item(ray, 0)), _spot(answer.item(ray, 1)), -1)
+	if h.node<0 { return data.new_object() }
+	return answer.object(["node", "triangle", "far", "at", "normal", "own"], [data.number_of(h.node), data.number_of(h.triangle), _whole(h.far), _exact(h.at), _exact(h.normal), _exact(h.own_normal)])
+}
+
+// The same for people and agents; `select` is ready for the modifier that pulls faces out.
+fn told(name: str, hit: data.Node) -> data.Node {
+	if !data.has_name(hit, "at") { return answer.object(["hit"], [answer.flag(false)]) }
+	let select = answer.object(["normal", "angle"], [_say(_spot(data.member(hit, "own"))), data.number_of(10)])
+	return answer.object(["hit", "node", "triangle", "position", "normal", "distance", "select"], [answer.flag(true), data.text_of(name), data.member(hit, "triangle"), _say(_spot(data.member(hit, "at"))),
+		_say(_spot(data.member(hit, "normal"))), _num(_real(data.member(hit, "far"))), select])
+}
+
+// The box of all that is seen, or nothing.
+fn bounds(s: model_scene.Scene) -> data.Node {
+	var low = vec3(1e30)
+	var high = vec3(-1e30)
+	for p in s.pieces {
+		for k in p.first..p.first+p.count {
+			let at = model_scene.point(s, p, k)
+			low = min(low, at)
+			high = max(high, at)
+		}
+	}
+	if low.x>high.x { return answer.list([_exact(vec3(0.0)), _exact(vec3(0.0))]) }
+	return answer.list([_exact(low), _exact(high)])
+}
+
+// ---- Snapping ----
+
+value struct _Near {
+	far: f32
+	node: int
+	at, normal: vec3
+}
+
+fn _on_line(p, a, b: vec3) -> vec3 {
+	let e = b-a
+	let l = dot(e, e)
+	let t: f32 = l>0.0 ? min(max(dot(p-a, e)/l, 0.0), 1.0) : 0.0
+	return a+e*t
+}
+
+// What is nearest to a point: a corner, an edge, a face.
+fn _nearest(s: model_scene.Scene, p: vec3, only, skip: str) -> [_Near] {
+	let best = array(3, _Near { far: 3.4028234663852886e38, node: -1, at: vec3(0.0), normal: vec3(0.0) })
+	for x in s.pieces {
+		if only!=""&&s.names[x.node]!=only||skip!=""&&s.names[x.node]==skip { continue }
+		for t in 0..x.count/3 {
+			let a = model_scene.point(s, x, x.first+3*t)
+			let b = model_scene.point(s, x, x.first+3*t+1)
+			let c = model_scene.point(s, x, x.first+3*t+2)
+			let n = model_draft.unit(cross(b-a, c-a))
+			_offer(best, 0, p, a, n, x.node)
+			_offer(best, 0, p, b, n, x.node)
+			_offer(best, 0, p, c, n, x.node)
+			_offer(best, 1, p, _on_line(p, a, b), n, x.node)
+			_offer(best, 1, p, _on_line(p, b, c), n, x.node)
+			_offer(best, 1, p, _on_line(p, c, a), n, x.node)
+			_offer(best, 2, p, joint_reach.nearest(p, a, b, c), n, x.node)
+		}
+	}
+	return best
+}
+
+fn _offer(best: [_Near], kind: int, p, at, normal: vec3, node: int) {
+	let far = model_space.size_of(at-p)
+	if far<best[kind].far { best[kind] = _Near { far: far, node: node, at: at, normal: normal } }
+}
+
+fn _stepped(v, step: f32) -> f32 = step>0.0 ? math.roundf(v/step)*step : v
+fn _on_grid(v: vec3, step: f32) -> vec3 = vec3(_stepped(v.x, step), _stepped(v.y, step), _stepped(v.z, step))
+
+fn snapped(s: model_scene.Scene, point, options: data.Node) -> data.Node! {
+	let p = _spot(point)
+	let radius: f32 = answer.small_as(options, "radius", 0.05, "snap radius")?
+	let grid: f32 = answer.small_as(options, "grid", 0.0, "snap grid")?
+	if !(radius>=0.0&&grid>=0.0) { fail("snap radius and grid must not be negative") }
+	let kinds = ["vertex", "edge", "face", "grid"]
+	let wanted = data.member(options, "targets")
+	let targets = wanted.kind==data.LIST ? map(wanted.items, x => x.kind==data.TEXT ? x.text : "") : kinds
+	for t in targets {
+		if !contains(kinds, t) { fail("snap targets are vertex, edge, face, grid") }
+	}
+	let best = _nearest(s, p, data.text_in(options, "node", ""), data.text_in(options, "exclude", ""))
+	for t in targets {
+		if t=="grid" {
+			if grid<=0.0 { continue }
+			let q = _on_grid(p, grid)
+			return answer.object(["kind", "position", "distance"], [data.text_of(t), _say(q), _num(model_space.size_of(q-p))])
+		}
+		let b = best[t=="vertex" ? 0 : t=="edge" ? 1 : 2]
+		if b.node<0||b.far>radius { continue }
+		return answer.object(["kind", "position", "normal", "node", "distance"], [data.text_of(t), _say(b.at), _say(b.normal), data.text_of(s.names[b.node]), _num(b.far)])
+	}
+	return answer.object(["kind", "position", "distance"], [data.text_of("none"), _say(p), data.number_of(0)])
+}
+
+// ---- Nodes ----
+
+fn _node_in(doc: data.Node, id, more: str) -> int! {
+	let nodes = answer.items_in(doc, "nodes")
+	var at = -1
+	for i in 0..len(nodes) {
+		if data.text_in(nodes[i], "id", "")==id { at = i }
+	}
+	if at<0 { fail("unknown node '"+id+"'"+more) }
+	return at
+}
+
+// The matrix to the space of the parent of a node.
+fn _above(s: model_scene.Scene, node: str) -> mat4! {
+	let i = model_scene.find(s, node)
+	if i<0 { fail("node is not part of the built model") }
+	return s.parents[i]>=0 ? model_draft.inverse(s.at[s.parents[i]]) : model_draft.same()
+}
+
+// The document with a node on the surface of another one: where a ray meets it, or at its place nearest to "origin".
+fn placed(s: model_scene.Scene, doc: data.Node, node, onto: str, options: data.Node) -> data.Node! {
+	if node==onto { fail("a node cannot be placed on itself") }
+	let i = _node_in(doc, node, "")?
+	let ground = model_scene.find(s, onto)
+	if ground<0 { fail("unknown surface node '"+onto+"'") }
+	let back = _above(s, node)?
+	let origin: vec3 = answer.vector_as(options, "origin", vec3(0.0), "place origin")?
+	var at = vec3(0.0)
+	var normal = vec3(0.0)
+	if data.has_name(options, "direction") {
+		let way = model_draft.unit(answer.vector_as(options, "direction", vec3(0.0, -1.0, 0.0), "place direction")?)
+		let h = met(s, origin, way, ground)
+		if h.node<0 { fail("place ray misses '"+onto+"'") }
+		at = h.at
+		normal = h.normal
+	} else {
+		let b = _nearest(s, origin, onto, "")[2]
+		if b.node<0||b.far>1e6 { fail("surface node '"+onto+"' has no faces") }
+		// as rounded as an author would have it from a snap
+		at = _spot(_say(b.at))
+		normal = _spot(_say(b.normal))
+		if model_space.size_of(origin-at)>1e-6&&dot(origin-at, normal)<0.0 { normal = normal*-1.0 }
+	}
+	let offset: f32 = answer.small_as(options, "offset", 0.0, "place offset")?
+	var n = answer.with(answer.items_in(doc, "nodes")[i], "translation", _say(model_draft.point(back, at+normal*offset)))
+	let align = data.member(options, "align")
+	if align.kind==data.NOTHING||align.kind==data.TRUTH&&align.text=="true" {
+		let forward: vec3 = answer.vector_as(options, "forward", vec3(0.0, 0.0, 1.0), "place forward")?
+		var q = model_space.upright(model_draft.unit(_way(back, normal)), _way(back, forward))
+		let spin: f32 = answer.small_as(options, "spin", 0.0, "place spin")?
+		if spin!=0.0 { q = model_draft.unit_turn(model_draft.turned_by(q, model_space.around(vec3(0.0, 1.0, 0.0), spin*model_space.PI/180.0))) }
+		n = answer.with(n, "rotation", answer.turn(q, _DIGITS))
+	}
+	return document_tools.with_node(doc, i, n)
+}
+
+// From where a picture of the model is made.
+struct _View {
+	forward: vec3
+	far, spread: f32 // distance to the middle, and the tangent of half the angle of the picture
+}
+
+fn _view(x: data.Node) -> _View {
+	return _View { forward: model_draft.unit(_spot(answer.item(x, 1))-_spot(answer.item(x, 0))), far: _real(answer.item(x, 2)), spread: _real(answer.item(x, 3)) }
+}
+
+fn _plain(n: data.Node, name: str, other: vec3) -> vec3! {
+	let x = data.member(n, name)
+	if x.kind==data.NOTHING { return other }
+	if x.kind!=data.LIST||len(x.items)!=3||len(filter(x.items, k => k.kind!=data.NUMBER))>0 { fail("gizmo needs a plain numeric "+name+" (bound to a parameter?)") }
+	return _spot(x)
+}
+
+// The document after a drag over the picture, whose width and height are 1. "snap" gives steps for places, angles and sizes.
+fn dragged(s: model_scene.Scene, doc: data.Node, node, mode: str, drag, view, snap: data.Node) -> data.Node! {
+	let step: f32 = answer.small_as(snap, "move", 0.0, "snap move")?
+	let angle: f32 = answer.small_as(snap, "angle", 0.0, "snap angle")?
+	let size: f32 = answer.small_as(snap, "scale", 0.0, "snap scale")?
+	if !(step>=0.0&&angle>=0.0&&size>=0.0) { fail("snap steps must not be negative") }
+	let dx = _real(answer.item(drag, 0))
+	let dy = _real(answer.item(drag, 1))
+	if !(abs(dx)<=4.0&&abs(dy)<=4.0) { fail("gizmo drag must be finite fractions of the view (|d| <= 4)") }
+	if !contains(["translate", "rotate", "scale"], mode) { fail("gizmo mode is translate, rotate or scale") }
+	let i = _node_in(doc, node, " (instance children are edited on the instance node)")?
+	let back = _above(s, node)?
+	let n = answer.items_in(doc, "nodes")[i]
+	let v = _view(view)
+	let right = model_draft.unit(cross(v.forward, vec3(0.0, 1.0, 0.0)))
+	let up = cross(right, v.forward)
+	if mode=="translate" {
+		// over the whole picture: as far as it shows in the middle of the model
+		let across: f32 = 2.0*v.far*v.spread
+		let own: vec3 = _plain(n, "translation", vec3(0.0))?
+		let moved = own+_way(back, (right*dx-up*dy)*across)
+		return document_tools.with_node(doc, i, answer.with(n, "translation", _say(_on_grid(moved, step))))
+	}
+	if mode=="rotate" {
+		// half a turn over the whole picture: sideways around what is up in it, up and down around its right
+		let r = data.member(n, "rotation")
+		var q = model_draft.no_turn()
+		if r.kind!=data.NOTHING {
+			if r.kind!=data.LIST||len(r.items)!=4||len(filter(r.items, k => k.kind!=data.NUMBER))>0 { fail("gizmo needs a plain numeric rotation (bound to a parameter?)") }
+			q = vec4(_real(r.items[0]), _real(r.items[1]), _real(r.items[2]), _real(r.items[3]))
+		}
+		let one: f32 = angle*model_space.PI/180.0
+		let turn = model_draft.turned_by(model_space.around(model_draft.unit(_way(back, up)), _stepped(dx*model_space.PI, one)), model_space.around(model_draft.unit(_way(back, right)), _stepped(dy*model_space.PI, one)))
+		return document_tools.with_node(doc, i, answer.with(n, "rotation", answer.turn(model_draft.unit_turn(model_draft.turned_by(turn, q)), _DIGITS)))
+	}
+	let grown: f32 = math.expf(-dy*2.0) // up is larger
+	let own: vec3 = _plain(n, "scale", vec3(1.0))?
+	var now = own*grown
+	if size>0.0 { now = max(_on_grid(now, size), vec3(size)) }
+	return document_tools.with_node(doc, i, answer.with(n, "scale", _say(now)))
+}
+
+// ---- Strokes ----
+
+fn _between(ask: data.Node, name: str, other, low, high: f32, what, room: str) -> f32! {
+	let x: f32 = answer.small_as(ask, name, other, what)?
+	if !(x>=low&&x<=high) { fail(what+" must be in "+room) }
+	return x
+}
+
+fn _near_one(x: data.Node) -> f32 = min(max(_real(x), 0.0), 1.0)
+
+// The stroke that points on the picture draw on a node, the first that they meet if none is named. `rays` has a ray for each good point.
+fn drawn(s: model_scene.Scene, ask, rays, view: data.Node) -> data.Node! {
+	let points = data.member(ask, "points")
+	if points.kind!=data.LIST||len(points.items)<1||len(points.items)>_MOST_POINTS { fail("sculpt needs 1..4096 view points [x, y, pressure?]") }
+	let node = data.text_in(ask, "node", "")
+	var own = node=="" ? -1 : model_scene.find(s, node)
+	if node!=""&&own<0 { fail("unknown node '"+node+"'") }
+	let aspect: f32 = answer.small_as(ask, "aspect", 1.0, "aspect")?
+	let out: [data.Node] = []
+	var dropped = 0
+	for i in 0..len(points.items) {
+		let p = points.items[i]
+		if p.kind!=data.LIST||len(p.items)!=2&&len(p.items)!=3||len(filter(p.items, k => k.kind!=data.NUMBER))>0 { fail("sculpt view point is [x, y] or [x, y, pressure]") }
+		if !(aspect>0.0) { fail("pick aspect must be positive") }
+		let ray = answer.item(rays, i)
+		let h = met(s, _spot(answer.item(ray, 0)), _spot(answer.item(ray, 1)), -1)
+		if h.node<0||own>=0&&h.node!=own {
+			dropped++
+			continue
+		}
+		own = h.node
+		let at = model_draft.point(model_draft.inverse(s.at[own]), h.at)
+		let pressure: f32 = len(p.items)==3 ? _near_one(p.items[2]) : 1.0
+		push(out, answer.list(map([at.x, at.y, at.z, h.own_normal.x, h.own_normal.y, h.own_normal.z, pressure], v => _num(v))))
+	}
+	let r = answer.object(["used", "dropped", "node"], [data.number_of(len(out)), data.number_of(dropped), data.text_of(len(out)==0 ? "" : s.names[own])])
+	if len(out)==0 { return r }
+	let stroke = answer.object(["brush"], [data.text_of(data.text_in(ask, "brush", "pull"))])
+	if data.has_name(ask, "radiusView") {
+		// a part of the picture, at the middle of the model
+		let part: f32 = _between(ask, "radiusView", 0.05, 1e-4, 1.0, "sculpt radiusView", "[0.000100,1.000000]")?
+		let v = _view(view)
+		let world: f32 = part*2.0*v.far*v.spread
+		let m = s.at[own]
+		let size: f32 = (model_space.size_of(m[0].xyz)+model_space.size_of(m[1].xyz)+model_space.size_of(m[2].xyz))/3.0
+		data.put(stroke, "radius", _num(world/max(size, 1e-6)))
+	} else {
+		data.put(stroke, "radius", _num(_between(ask, "radius", 0.1, 1e-5, 1000.0, "sculpt radius", "[0.000010,1000.000000]")?))
+	}
+	for k in ["strength", "spacing", "symmetry"] {
+		if data.has_name(ask, k) { data.put(stroke, k, data.member(ask, k)) }
+	}
+	data.put(stroke, "points", answer.list(out))
+	data.put(r, "stroke", stroke)
+	return r
+}

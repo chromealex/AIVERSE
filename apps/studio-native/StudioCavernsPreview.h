@@ -3,6 +3,7 @@
 // Caverns streaming, STRATA/GeometryScene and fence retirement pipeline.
 // Never mutates MapDoc, gameplay ECS, collision or navigation.
 #include "apps/editor/core/MapDoc.h"
+#include "apps/editor/fledge/EditorOps.h"
 #include "apps/editor/core/TerraWeavePlanetCavernsDoc.h"
 #include "engine/world/TerraWeaveCavernsArchive.h"
 #include "engine/world/TerraWeaveCavernsClientVisualHost.h"
@@ -30,19 +31,10 @@ public:
         const bool paging=input.getBool("paging",paging_);
         auto budget=budget_;
         if(input.has("budgets")){
-            const auto& b=input["budgets"];
-            if(!b.isObject())throw std::invalid_argument("Caverns budgets object");
-            const auto bytes=[&](const char* key){
-                const auto& v=b[key];const auto n=v.toDouble();
-                if(!v.isNumber()||!std::isfinite(n)||std::trunc(n)!=n||n<4||n>2147483648.||int64_t(n)%4)
-                    throw std::invalid_argument(std::string("Caverns invalid byte budget: ")+key);
-                return size_t(n);
-            };
-            budget={bytes("perSourceBytes"),bytes("perShardBytes"),bytes("deviceBytes"),
-                    bytes("perSourceUploadBytes"),bytes("perShardUploadBytes"),bytes("deviceUploadBytes"),true};
-            if(budget.perSourceBytes>budget.perShardBytes||budget.perShardBytes>budget.deviceBytes||
-               budget.perSourceUploadBytes>budget.perShardUploadBytes||budget.perShardUploadBytes>budget.deviceUploadBytes)
-                throw std::invalid_argument("Caverns budgets must ascend source/shard/device");
+            Json asked=Json::object();asked.set("budgets",input["budgets"]);
+            const Json bytes=fledge::editorStep("panel_rules","cave_memory",asked)["result"];
+            const auto of=[&](size_t i){return size_t(bytes[i].integer());};
+            budget={of(0),of(1),of(2),of(3),of(4),of(5),true};
         }
         const bool changed=budget.perSourceBytes!=budget_.perSourceBytes||budget.perShardBytes!=budget_.perShardBytes||
             budget.deviceBytes!=budget_.deviceBytes||budget.perSourceUploadBytes!=budget_.perSourceUploadBytes||

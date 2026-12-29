@@ -1,0 +1,598 @@
+// The command `assetpipe`: what its line asks for, the steps and all it says, as text for people or as one line of JSON for programs. Packs (.rpak)
+// are read and written by the engine: Work.ask, see AssetCommand.h.
+use amounts
+use command
+use fs
+use game_data as data
+use json
+use unpackers
+
+const _USAGE = @"usage:
+  assetpipe pack -o <out.rpak> [--level N] [--store] [--threads N] [--ignore <glob>]... <dir>[=<prefix>]...
+       split: --chunk-size 8MB [--base-size 40MB] [--total-size 1GB] [--fill-base] [--base <glob>]... [--order <glob>]... [--chunks-dir D]
+  assetpipe import -o <out.rpak> [--format F] [--include <glob>]... [--external] <archive|dir>[=<prefix>]...
+  assetpipe list <archive>
+  assetpipe verify <pack>...
+  assetpipe extract <archive> <dir>
+  assetpipe diff <old.rpak> <new.rpak>
+  assetpipe formats
+  assetpipe probe <file>...
+  assetpipe unpackers new <dir> <name>
+  assetpipe unpackers check [<name>...]
+  assetpipe atlas [--profile P] -o <dir> <dir>[=<prefix>]...
+pack/import also take --atlas <profile>
+global: --json  --unpackers <dir>  --project <dir>  --engine <dir>
+"
+
+struct Work {
+	say: fn(str) // to the output, as it stands
+	note: fn(str) // to the place for faults
+	ask: fn(str, str, str) -> str
+	windows: bool
+	json: bool
+	engine, project: str
+	folders: [str] // more places with unpackers
+}
+
+// How the command goes on: a code to end with, or -1.
+const _GO = -1
+
+fn _usage(w: Work) -> int {
+	w.say(_USAGE)
+	return 2
+}
+
+fn _wrong(w: Work, why: str) -> int {
+	if w.json { w.say("{\"ok\":false,\"error\":"+json.quote(why)+"}\n") } else { w.say("ОШИБКА: "+why+"\n") }
+	return 1
+}
+
+// The engine answers with texts that a zero byte ends each, or with "!" and why it cannot.
+fn _ask(w: Work, what, a, b: str) -> [str]! {
+	let answer = w.ask(what, a, b)
+	if starts_with(answer, "!") { fail(slice(answer, 1, len(answer))) }
+	let out = split(answer, chr(0))
+	let _ = pop(out)
+	return out
+}
+
+fn _set(w: Work, name, value: str) { let _ = w.ask("set "+name, value, "") }
+
+struct _Answer {
+	all: [str]
+	at: int
+}
+
+fn _next(a: _Answer) -> str {
+	a.at++
+	return a.all[a.at-1]
+}
+
+fn _listed(a: _Answer) -> [str] {
+	let out: [str] = []
+	for _ in 0..int(_next(a)) { push(out, _next(a)) }
+	return out
+}
+
+fn _quoted(list: [str]) -> str = join(map(list, x => json.quote(x)), ",")
+
+fn _truth(on: bool) -> str = on ? "true" : "false"
+
+// ---- unpackers
+
+fn _formats(w: Work) -> unpackers.Search {
+	let s = unpackers.search(w.windows)
+	for list in [unpackers.usual(w.engine, w.project, w.windows), w.folders] {
+		for dir in list { unpackers.look(s, dir) }
+	}
+	if !w.json {
+		for e in s.errors { w.note("предупреждение: плагин пропущен: "+e+"\n") }
+	}
+	return s
+}
+
+fn _found(w: Work, s: unpackers.Search, file: str) -> unpackers.Unpacker! {
+	return s.found[unpackers.detect(s.found, file, w.note)?]
+}
+
+// ---- pack and import
+
+struct _Input { path, prefix: str }
+
+struct _Order {
+	out, format, atlas, chunks: str
+	split: bool
+	inputs: [_Input]
+}
+
+// "path=prefix". A name of a file may have a '=' of its own.
+fn _input(arg: str) -> _Input {
+	var at = len(arg)-1
+	while at>=0&&arg[at]!='=' { at-- }
+	if at<0||fs.exists(arg) { return _Input { path: arg, prefix: "" } }
+	return _Input { path: slice(arg, 0, at), prefix: slice(arg, at+1, len(arg)) }
+}
+
+// The bytes of 8MB, 1.5G or 300; -1 if it is none of these.
+fn size_of(s: str) -> long {
+	var i = 0
+	while i<len(s)&&(s[i]>='0'&&s[i]<='9'||s[i]=='.') { i++ }
+	var scale: f64 = match upper(slice(s, i, len(s))) {
+		"" => 1.0
+		"B" => 1.0
+		"K" => 1024.0
+		"KB" => 1024.0
+		"M" => 1048576.0
+		"MB" => 1048576.0
+		"G" => 1073741824.0
+		"GB" => 1073741824.0
+		_ => -1.0
+	}
+	if i==0||scale<0.0 { return -1 }
+	let parts = split(slice(s, 0, i), ".") // what follows a second point does not count
+	let whole = parts[0]=="" ? "0" : parts[0]
+	let rest = len(parts)<2||parts[1]=="" ? "0" : parts[1]
+	return long(f64(whole+"."+rest)*scale)
+}
+
+// Reads what follows `pack` or `import` and tells the engine; gives _GO or the code to end with.
+fn _read_order(w: Work, args: [str], importing: bool, o: _Order) -> int {
+	let values = ["--level", "--threads", "--ignore", "--base", "--order"]
+	let sizes = ["--chunk-size", "--base-size", "--total-size"]
+	var i = 0
+	while i<len(args) {
+		let s = args[i]
+		i++
+		let more = importing&&(s=="--format"||s=="--include")
+		if s=="-o"||s=="--out"||s=="--atlas"||s=="--chunks-dir"||more||contains(values, s)||contains(sizes, s) {
+			if i>=len(args) { return _usage(w) }
+			let v = args[i]
+			i++
+			if s=="-o"||s=="--out" {
+				o.out = v
+			} else if s=="--atlas" {
+				o.atlas = v
+			} else if s=="--chunks-dir" {
+				o.chunks = v
+			} else if s=="--format" {
+				o.format = v
+			} else if s=="--level"||s=="--threads" {
+				_set(w, slice(s, 2, len(s)), str(command.number(v)))
+			} else if contains(sizes, s) {
+				if s=="--chunk-size" { o.split = true }
+				let n = size_of(v)
+				if n<0 {
+					w.say("ОШИБКА: размер \""+v+"\" — ожидается число с KB/MB/GB\n")
+					return 2
+				}
+				_set(w, slice(s, 2, len(s)), str(n))
+			} else {
+				_set(w, slice(s, 2, len(s)), v)
+			}
+		} else if s=="--store"||s=="--fill-base"||importing&&s=="--external" {
+			_set(w, slice(s, 2, len(s)), "1")
+		} else if starts_with(s, "-") {
+			return _usage(w)
+		} else {
+			push(o.inputs, _input(s))
+		}
+	}
+	return o.out==""||len(o.inputs)==0 ? _usage(w) : _GO
+}
+
+// The game.json that has the settings of atlases: that of the first folder at the root of the pack.
+fn _root_game(w: Work, inputs: [_Input]) {
+	for x in inputs {
+		let file = fs.join(x.path, "game.json")
+		if x.prefix==""&&fs.exists(file) {
+			_set(w, "game", file)
+			return
+		}
+	}
+}
+
+fn _write(w: Work, o: _Order, imports: str) -> int! {
+	if o.atlas!="" { _root_game(w, o.inputs) }
+	let chunks = o.chunks=="" ? w.ask("beside", o.out, "chunks") : o.chunks
+	_set(w, "atlas", o.atlas)
+	_set(w, "chunks", o.split ? chunks : "")
+	let a = _Answer { all: _ask(w, "write", o.out, "")?, at: 0 }
+	let files = _next(a)
+	let raw = _next(a)
+	let packed = _next(a)
+	let twice = _next(a)
+	let foreign = _next(a)!=""
+	let hash = _next(a)
+	let report = _next(a)
+	let atlas = _next(a) // as a document, then as text
+	let atlas_report = _next(a)
+	let base = _next(a)
+	let total = _next(a)
+	let warnings = _listed(a)
+	let atlas_warnings = _listed(a)
+	let parts = _listed(a) // file, bytes, files, sha256
+	if w.json {
+		var line = "{\"ok\":true,\"out\":"+json.quote(o.out)+",\"files\":"+files+",\"rawBytes\":"+raw+",\"packBytes\":"+packed+",\"duplicates\":"+twice+
+			",\"external\":"+_truth(foreign)+",\"contentHash\":"+json.quote(hash)+",\"imports\":["+imports+"]"
+		if o.atlas!="" { line += ",\"atlas\":"+atlas }
+		if o.split {
+			line += ",\"split\":{\"baseBytes\":"+base+",\"totalBytes\":"+total+",\"chunksDir\":"+json.quote(chunks)+",\"chunks\":["
+			for i in 0..len(parts)/4 {
+				line += (i>0 ? "," : "")+"{\"file\":"+json.quote(parts[4*i])+",\"bytes\":"+parts[4*i+1]+",\"files\":"+parts[4*i+2]+",\"sha256\":"+json.quote(parts[4*i+3])+"}"
+			}
+			line += "]}"
+		}
+		w.say(line+",\"warnings\":["+_quoted(warnings)+"]}\n")
+		return 0
+	}
+	for list in [warnings, atlas_warnings] {
+		for m in list { w.say("предупреждение: "+m+"\n") }
+	}
+	w.say(o.out+"\n"+report+(o.atlas=="" ? "" : atlas_report)+"хеш контента: "+hash+"\n")
+	if o.split {
+		w.say("разбиение: в паке "+amounts.bytes_text(long(base))+", частей "+str(len(parts)/4)+" в "+chunks+", всего "+amounts.bytes_text(long(total))+"\n")
+		for i in 0..len(parts)/4 { w.say("  "+parts[4*i]+"  "+amounts.bytes_text(long(parts[4*i+1]))+", файлов "+parts[4*i+2]+"\n") }
+	}
+	if foreign { w.say("ВНИМАНИЕ: пак содержит внешний (сторонний) контент — не коммитить и не распространять.\n") }
+	return 0
+}
+
+fn _order() -> _Order = _Order { out: "", format: "", atlas: "", chunks: "", split: false, inputs: [] }
+
+fn _pack(w: Work, args: [str]) -> int! {
+	let o = _order()
+	let end = _read_order(w, args, false, o)
+	if end!=_GO { return end }
+	for x in o.inputs { let _ = _ask(w, fs.exists(x.path)&&!fs.is_dir(x.path) ? "add file" : "add folder", x.path, x.prefix)? }
+	return _write(w, o, "")
+}
+
+fn _import(w: Work, args: [str]) -> int! {
+	let o = _order()
+	let end = _read_order(w, args, true, o)
+	if end!=_GO { return end }
+	let _ = _formats(w)
+	_set(w, "engine", w.engine)
+	_set(w, "project", w.project)
+	for dir in w.folders { _set(w, "unpackers", dir) }
+	_set(w, "format", o.format)
+	let told: [str] = []
+	for x in o.inputs {
+		let r = match _ask(w, "import", x.path, x.prefix) {
+			ok(all) => all
+			err(why) => fail(x.path+": "+why)
+		}
+		if !w.json { w.say(x.path+": "+r[0]+", файлов "+r[1]+(r[2]=="" ? "" : " (внешний контент)")+"\n") }
+		push(told, "{\"source\":"+json.quote(x.path)+",\"format\":"+json.quote(r[0])+",\"prefix\":"+json.quote(x.prefix)+",\"files\":"+r[1]+
+			",\"external\":"+_truth(r[2]!="")+"}")
+	}
+	return _write(w, o, join(told, ","))
+}
+
+fn _atlas(w: Work, args: [str]) -> int! {
+	let o = _order()
+	var profile = "linux"
+	var i = 0
+	while i<len(args) {
+		let s = args[i]
+		i++
+		if s=="-o"||s=="--out"||s=="--profile" {
+			if i>=len(args) { return _usage(w) }
+			if s=="--profile" { profile = args[i] } else { o.out = args[i] }
+			i++
+		} else if starts_with(s, "-") {
+			return _usage(w)
+		} else {
+			push(o.inputs, _input(s))
+		}
+	}
+	if o.out==""||len(o.inputs)==0 { return _usage(w) }
+	for x in o.inputs { let _ = _ask(w, "add folder", x.path, x.prefix)? }
+	_root_game(w, o.inputs)
+	let r = _ask(w, "draw atlas", o.out, profile)? // the report as a document and as text
+	if w.json { w.say("{\"ok\":true,\"out\":"+json.quote(o.out)+",\"atlas\":"+r[0]+"}\n") } else { w.say(r[1]+"-> "+o.out+"\n") }
+	return 0
+}
+
+// ---- what is in an archive
+
+struct _File {
+	path: str
+	size, stored: long
+	zstd: bool
+	chunk: int
+	hash: str
+}
+
+struct _Pack {
+	foreign: bool
+	hash: str
+	bytes: long // of the file itself
+	files: [_File]
+}
+
+fn _open(w: Work, path: str) -> _Pack! {
+	let a = _Answer { all: _ask(w, "open", path, "")?, at: 0 }
+	let p = _Pack { foreign: _next(a)!="", hash: _next(a), bytes: long(_next(a)), files: [] }
+	while a.at<len(a.all) {
+		push(p.files, _File { path: _next(a), size: long(_next(a)), stored: long(_next(a)), zstd: _next(a)!="", chunk: int(_next(a)), hash: _next(a) })
+	}
+	return p
+}
+
+fn _list_pack(w: Work, path: str) -> int! {
+	let p = _open(w, path)?
+	var raw: long = 0
+	let told: [str] = []
+	for f in p.files {
+		raw += f.size
+		let codec = f.zstd ? "zstd" : "store"
+		push(told, w.json ? "{\"path\":"+json.quote(f.path)+",\"size\":"+str(f.size)+",\"stored\":"+str(f.stored)+",\"codec\":\""+codec+"\"}"
+			: amounts.bytes_text(f.size)+"\t"+amounts.bytes_text(f.stored)+"\t"+codec+"\t"+(f.chunk==0 ? "" : "часть "+str(f.chunk))+"\t"+f.path+"\n")
+	}
+	if w.json {
+		w.say("{\"ok\":true,\"format\":\"rpak\",\"external\":"+_truth(p.foreign)+",\"contentHash\":"+json.quote(p.hash)+",\"entries\":["+join(told, ",")+"]}\n")
+		return 0
+	}
+	w.say(join(told, "")+str(len(p.files))+" файлов, "+amounts.bytes_text(raw)+" -> "+amounts.bytes_text(p.bytes)+", хеш контента "+p.hash+
+		(p.foreign ? ", ВНЕШНИЙ контент" : "")+"\n")
+	return 0
+}
+
+fn _list(w: Work, path: str) -> int! {
+	let u = _found(w, _formats(w), path)?
+	if u.own { return _list_pack(w, path) }
+	let all = unpackers.list(u, path, w.note)?
+	var raw: long = 0
+	let told: [str] = []
+	for i in 0..len(all)/2 {
+		let size = long(all[2*i+1])
+		raw += size
+		push(told, w.json ? "{\"path\":"+json.quote(all[2*i])+",\"size\":"+str(size)+"}" : amounts.bytes_text(size)+"\t"+all[2*i]+"\n")
+	}
+	if w.json {
+		w.say("{\"ok\":true,\"format\":"+json.quote(u.name)+",\"external\":"+_truth(u.foreign)+",\"entries\":["+join(told, ",")+"]}\n")
+		return 0
+	}
+	w.say(join(told, "")+str(len(told))+" файлов, "+amounts.bytes_text(raw)+", формат "+u.name+" ("+u.title+")\n")
+	return 0
+}
+
+// The engine says first whether the pack opens, then what is wrong with it: "chunk", why, "file", why.
+fn _verify(w: Work, packs: [str]) -> int! {
+	var bad = false
+	let told: [str] = []
+	for path in packs {
+		let faults: [str] = []
+		match _ask(w, "check", path, "") {
+			ok(all) => {
+				for i in 0..len(all)/2 {
+					if !w.json { w.say((all[2*i]=="chunk" ? "  часть: " : "  повреждён: ")+all[2*i+1]+"\n") }
+					push(faults, all[2*i+1])
+				}
+			}
+			err(why) => push(faults, why)
+		}
+		let first = len(faults)==0 ? "" : faults[0]
+		if !w.json { w.say(path+": "+(len(faults)==0 ? "OK" : "ОШИБКИ ("+str(len(faults))+") "+first)+"\n") }
+		push(told, "{\"pack\":"+json.quote(path)+",\"errors\":"+str(len(faults))+(first=="" ? "" : ",\"error\":"+json.quote(first))+"}")
+		if len(faults)>0 { bad = true }
+	}
+	if w.json { w.say("{\"ok\":"+_truth(!bad)+",\"results\":["+join(told, ",")+"]}\n") }
+	return bad ? 1 : 0
+}
+
+fn _extract(w: Work, path, dir: str) -> int! {
+	let u = _found(w, _formats(w), path)?
+	if u.own {
+		let _ = _ask(w, "extract", path, dir)?
+	} else {
+		let _ = unpackers.extract(u, path, dir, w.note)?
+	}
+	if w.json {
+		w.say("{\"ok\":true,\"format\":"+json.quote(u.name)+",\"out\":"+json.quote(dir)+"}\n")
+	} else {
+		w.say(path+" ("+u.name+") -> "+dir+"\n")
+	}
+	return 0
+}
+
+let _SIGNS = ["+", "~", "-"] // new, changed, gone
+
+fn _by_path(p: _Pack) -> {str: _File} {
+	let out: {str: _File} = {}
+	for f in p.files { out[f.path] = f }
+	return out
+}
+
+fn _sorted(p: _Pack) -> [str] {
+	let out = map(p.files, f => f.path)
+	sort(out)
+	return out
+}
+
+fn _diff(w: Work, before, after: str) -> int! {
+	let a = _open(w, before)?
+	let b = _open(w, after)?
+	let old = _by_path(a)
+	let new = _by_path(b)
+	let paths: [str] = []
+	let kinds: [int] = [] // places in _SIGNS
+	var patch: long = 0
+	for path in _sorted(b) {
+		let f = new[path]
+		if has(old, path)&&old[path].hash==f.hash&&old[path].size==f.size { continue }
+		push(paths, path)
+		push(kinds, has(old, path) ? 1 : 0)
+		patch += f.stored
+	}
+	for path in _sorted(a) {
+		if has(new, path) { continue }
+		push(paths, path)
+		push(kinds, 2)
+	}
+	let count = [0, 0, 0]
+	let told: [str] = []
+	for i in 0..len(paths) {
+		count[kinds[i]]++
+		let sign = _SIGNS[kinds[i]]
+		push(told, w.json ? "{\"op\":\""+sign+"\",\"path\":"+json.quote(paths[i])+"}" : sign+" "+paths[i]+"\n")
+	}
+	if w.json {
+		w.say("{\"ok\":true,\"added\":"+str(count[0])+",\"changed\":"+str(count[1])+",\"removed\":"+str(count[2])+",\"patchBytes\":"+str(patch)+
+			",\"changes\":["+join(told, ",")+"]}\n")
+		return 0
+	}
+	w.say(join(told, "")+"добавлено "+str(count[0])+", изменено "+str(count[1])+", удалено "+str(count[2])+"; объём изменений ~"+amounts.bytes_text(patch)+"\n")
+	return 0
+}
+
+// ---- formats
+
+fn _of_unpacker(u: unpackers.Unpacker) -> str {
+	return "{\"name\":"+json.quote(u.name)+",\"title\":"+json.quote(u.title)+",\"version\":"+json.quote(u.version)+",\"builtin\":"+_truth(u.own)+
+		",\"external\":"+_truth(u.foreign)+",\"manifest\":"+json.quote(u.manifest)+",\"extensions\":["+_quoted(u.endings)+"],\"capabilities\":["+
+		_quoted(u.can)+"]}"
+}
+
+fn _all_formats(w: Work) -> int {
+	let s = _formats(w)
+	if w.json {
+		w.say("{\"ok\":true,\"protocol\":"+str(unpackers.PROTOCOL)+",\"formats\":["+join(map(s.found, u => _of_unpacker(u)), ",")+"],\"errors\":["+
+			_quoted(s.errors)+"]}\n")
+		return 0
+	}
+	w.say("формат\tрасширения\tописание\n")
+	for u in s.found {
+		let own = u.own ? "  [встроенный]" : ""
+		w.say(u.name+"\t"+(len(u.endings)==0 ? "-" : join(u.endings, " "))+"\t"+u.title+own+"\n")
+	}
+	w.say("\nплагины ищутся в: "+w.ask("inside", w.ask("inside", w.engine, "tools"), "unpackers")+", $NEMI_UNPACKERS, <проект>/unpackers, --unpackers\n")
+	return 0
+}
+
+fn _probe(w: Work, files: [str]) -> int {
+	let s = _formats(w)
+	var unknown = false
+	let told: [str] = []
+	for file in files {
+		var format = "dir"
+		if !fs.is_dir(file) {
+			format = match _found(w, s, file) {
+				ok(u) => u.name
+				err(_) => ""
+			}
+		}
+		if format=="" { unknown = true }
+		if !w.json { w.say(file+": "+(format=="" ? "неизвестный формат" : format)+"\n") }
+		push(told, "{\"file\":"+json.quote(file)+",\"format\":"+(format=="" ? "null" : json.quote(format))+"}")
+	}
+	if w.json { w.say("{\"ok\":true,\"results\":["+join(told, ",")+"]}\n") }
+	return unknown ? 1 : 0
+}
+
+fn _new_unpacker(w: Work, dir, name: str) -> int! {
+	let _ = unpackers.make(dir, name, w.engine)?
+	let made = w.ask("inside", dir, name)
+	if w.json {
+		w.say("{\"ok\":true,\"dir\":"+json.quote(made)+"}\n")
+	} else {
+		w.say("создан плагин: "+made+" (unpacker.json + unpack.py; протокол: tools/unpackers/PROTOCOL.md)\n")
+	}
+	return 0
+}
+
+// The name in a manifest that is read here, or what is named.
+fn _asked_for(w: Work, s: unpackers.Search, what: str) -> str! {
+	let is_manifest = w.ask("name", what, "")=="unpacker.json"
+	let file = is_manifest ? what : w.ask("inside", what, "unpacker.json")
+	if !is_manifest&&!fs.exists(file) { return what }
+	let before = len(s.errors)
+	unpackers.load(s, file)
+	if len(s.errors)>before { fail(pop(s.errors)) }
+	return data.text_in(data.parse(fs.read(file, 0, fs.info(file)?.size)?)?, "name", "")
+}
+
+fn _check_unpackers(w: Work, asked: [str]) -> int! {
+	let s = _formats(w)
+	let names: [str] = []
+	for what in asked { push(names, _asked_for(w, s, what)?) }
+	if len(names)==0 {
+		for u in s.found {
+			if !u.own { push(names, u.name) }
+		}
+	}
+	var bad = false
+	let told: [str] = []
+	for name in names {
+		var why = "not found"
+		var good = false
+		for u in s.found {
+			if u.name!=name { continue }
+			match unpackers.check(u, w.note) {
+				ok(_) => { good = true }
+				err(e) => { why = e }
+			}
+		}
+		if !good { bad = true }
+		if !w.json { w.say(name+": "+(good ? "OK" : "ОШИБКА — "+why)+"\n") }
+		push(told, "{\"name\":"+json.quote(name)+",\"ok\":"+_truth(good)+(good ? "" : ",\"error\":"+json.quote(why))+"}")
+	}
+	for e in s.errors {
+		bad = true
+		if !w.json { w.say("ОШИБКА манифеста: "+e+"\n") }
+	}
+	if w.json { w.say("{\"ok\":"+_truth(!bad)+",\"results\":["+join(told, ",")+"],\"manifestErrors\":["+_quoted(s.errors)+"]}\n") }
+	return bad ? 1 : 0
+}
+
+// ---- the line
+
+fn _do(w: Work, what: str, args: [str]) -> int! {
+	let n = len(args)
+	if what=="pack" { return _pack(w, args) }
+	if what=="import" { return _import(w, args) }
+	if what=="list"&&n==1 { return _list(w, args[0]) }
+	if what=="verify"&&n>=1 { return _verify(w, args) }
+	if what=="extract"&&n==2 { return _extract(w, args[0], args[1]) }
+	if what=="diff"&&n==2 { return _diff(w, args[0], args[1]) }
+	if what=="formats" { return _all_formats(w) }
+	if what=="probe"&&n>=1 { return _probe(w, args) }
+	if what=="atlas" { return _atlas(w, args) }
+	if what=="unpackers"&&n>=1 {
+		if args[0]=="new"&&n==3 { return _new_unpacker(w, args[1], args[2]) }
+		if args[0]=="check" { return _check_unpackers(w, slice(args, 1, n)) }
+		if args[0]=="list" { return _all_formats(w) }
+	}
+	let end = _usage(w)
+	return what=="-h"||what=="--help" ? 0 : end
+}
+
+// The code that the program ends with.
+fn run(w: Work, line: [str]) -> int {
+	let args: [str] = []
+	var i = 0
+	while i<len(line) { // these may stand anywhere
+		let s = line[i]
+		i++
+		if s=="--json" {
+			w.json = true
+		} else if s=="--unpackers"||s=="--project"||s=="--engine" {
+			if i>=len(line) { return _usage(w) }
+			if s=="--unpackers" { push(w.folders, line[i]) } else if s=="--project" { w.project = line[i] } else { w.engine = line[i] }
+			i++
+		} else {
+			push(args, s)
+		}
+	}
+	if len(args)==0 { return _usage(w) }
+	return match _do(w, args[0], slice(args, 1, len(args))) {
+		ok(code) => code
+		err(why) => _wrong(w, why)
+	}
+}
+
+test "sizes on the line" {
+	assert size_of("8MB")==8388608&&size_of("1.5k")==1536&&size_of("300")==300&&size_of("2Gb")==2147483648&&size_of(".5M")==524288
+	assert size_of("MB")==-1&&size_of("8 MB")==-1&&size_of("")==-1&&size_of("1.5.9k")==1536&&size_of("7B")==7
+}

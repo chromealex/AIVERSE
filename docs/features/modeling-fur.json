@@ -99,10 +99,10 @@
     "libraries/include/nemilib/modeling/GpuFur.h",
     "libraries/modeling/Document.cpp",
     "libraries/modeling/Export.cpp",
-    "libraries/modeling/FurBuild.h",
+    "engine/fledge/fur_coat.fdg",
     "libraries/modeling/Geometry.cpp",
-    "libraries/modeling/MeshOps.cpp",
-    "libraries/modeling/TextureBake.cpp",
+    "engine/fledge/mesh_change.fdg",
+    "engine/fledge/model_paint.fdg",
     "skills/catalog.json",
     "skills/visuals/nemi-modeling/SKILL.md",
     "tests/modeling/fur.inc",
@@ -123,8 +123,8 @@
       "status": "pass",
       "note": "Optional lockWidth uses the three existing tuft faces for a bent strip in LOD0. Bounded geometry setup reuses the shared GPU/CPU undercoat.",
       "evidence": [
-        "libraries/modeling/MeshOps.cpp",
-        "libraries/modeling/TextureBake.cpp",
+        "engine/fledge/mesh_change.fdg",
+        "engine/fledge/model_paint.fdg",
         "tests/modeling/fur.inc",
         "apps/modelview/main.cpp"
       ]

@@ -130,6 +130,43 @@ fn drop[T](p: Pool[T], e: ecs.Entity) {
 	if row(p, e)>=0 { drop_at(p, e.index) }
 }
 
+// ---- a world: entities, and what has to go with one
+
+// `leave` has a function for each pool of the world. The pools themselves are fields of the struct of the game or of the module that
+// owns them, so that every component keeps its type.
+struct World {
+	entities: Entities
+	leave: [fn(int)]
+}
+
+fn world() -> World = World { entities: entities(), leave: [] }
+
+// A pool whose components go when their entity goes.
+fn member[T](w: World) -> Pool[T] {
+	let p: Pool[T] = pool()
+	push(w.leave, index => drop_at(p, index))
+	return p
+}
+
+// Takes the entity and all its components at once. Inside a loop over a pool use `destroy_later`.
+fn destroy(w: World, e: ecs.Entity) {
+	if !alive(w.entities, e) { return }
+	for f in w.leave { f(e.index) }
+	gone(w.entities, e)
+}
+
+fn destroy_later(w: World, e: ecs.Entity) { push(w.entities.later, e) }
+
+// After each system: what it wanted to be gone, in the order in which it said so. One that is told twice goes once.
+fn flush(w: World) {
+	var i = 0
+	while i<len(w.entities.later) {
+		destroy(w, w.entities.later[i])
+		i++
+	}
+	while len(w.entities.later)>0 { pop(w.entities.later) }
+}
+
 // ---- snapshots of pools whose components are only numbers
 
 fn paged[T](p: Pool[T]) {
@@ -259,4 +296,25 @@ test "snapshots share pages and come back" {
 	let same = second.pages[3].id
 	release(p, second)
 	assert keep(p).pages[3].id==same
+}
+
+test "an entity takes its components along, and its index comes back with the next generation" {
+	let w = world()
+	let hp: Pool[int] = member(w)
+	let name: Pool[str] = member(w)
+	let a = create(w.entities)
+	let b = create(w.entities)
+	put(hp, a, 5)
+	put(hp, b, 7)
+	put(name, b, "b")
+	destroy_later(w, a)
+	destroy_later(w, a)
+	assert has(hp, a)
+	flush(w)
+	assert !alive(w.entities, a)&&!has(hp, a)
+	assert hp.owner[0].index==b.index&&hp.data[0]==7&&name.data[row(name, b)]=="b"
+	let c = create(w.entities)
+	assert c.index==a.index&&c.gen==a.gen+1&&!has(hp, c)
+	destroy(w, a)
+	assert alive(w.entities, c)&&len(w.entities.later)==0
 }

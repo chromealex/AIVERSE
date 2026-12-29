@@ -559,7 +559,7 @@ A node with a `joint` key moves relative to its parent: lids, doors, drawers, wh
 - Studio: Modeling → Workbench → **Moving parts and joints**: per joint a value slider (saves one revision on release),
   **Check range** (sweep, shows the free range and where the part hits), **Open/close clip**; a form to add or change the
   joint of the picked part (type, axis, limits) with **Pivot at picked point**; **Physics scene** shows the Box3D JSON.
-- Library: `<nemilib/modeling/Joints.h>` (`parseJoints`, `jointMatrix`, `applyJoints`, `jointList`, `setJointValues`,
+- Library: `<nemilib/modeling/Joints.h>` (`applyJoints`, `jointList`, `setJointValues`,
   `setJoint`, `jointClip`, `jointPhysics`, `jointSweep`, `jointCatalog`). Example: `examples/modeling/scripts/chest.lua`
   (lid hinge on a parameter, drawer slider with a physics spring, swinging handles, an `Open` clip).
 - GPU twin: the sweep's per-point work (nearest-triangle distance and ray-crossing parity per sample and point,
@@ -750,7 +750,7 @@ reports with PNG thumbnails (0–512 px); `node` + `bake` set or (with `bake:nul
 stores it as the next revision. Studio: Modeling → Workbench → **Texture baking** (node, detailed source, resolution,
 wear preset, maps, LOD levels; **Bake** previews, **Bake and save** stores). Example: `examples/modeling/texture-bake.json`
 (volume CSG crate with grooves, bolts and dents baked onto a chamfered box and its LOD). Library:
-`applyTextureBakes`, `textureBakeCatalog` in `Modeling.h`; kernels `TextureBake.h`.
+`textureBakeCatalog` in `Modeling.h`; kernels `TextureBake.h`.
 
 Limits: one UV set; overlapping UV charts keep the first triangle per texel; UVs outside 0..1 are skipped (counted as
 `uvOutsideTriangles`); non-uniform node scale bends the tangent frame slightly; at most 16 Mi texels per document and

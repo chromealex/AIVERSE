@@ -45,5 +45,6 @@ MoveTimeline moveTimeline(std::span<const AssetMove> moves);
 std::string importKind(std::string_view path); // "texture", "model", "audio" or "data"
 std::string importSettings(std::string_view kind); // the usual ones, as JSON
 void checkImportSetting(std::string_view kind, std::string_view key, const JsonRows& value);
+bool isEditorSidecar(std::string_view name); // a file of the editor next to the assets (asset_records.fdg)
 
 } // namespace nemi::fledge

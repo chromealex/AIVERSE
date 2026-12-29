@@ -5,6 +5,7 @@
 #include "engine/render/StrataSpatialAdaptive.h"
 #include "engine/render/StrataSpatialIndirectProbe.h"
 #include "engine/render/StrataSpatialBatchMask.h"
+#include "engine/spatial/LegacyClipEnvelope.h"
 #include "engine/render/StrataSpatialBatchCalibration.h"
 #include "engine/compute/shaders/generated/strata_select.h"
 #include "engine/render/StrataGpuCasterFrontier.h"

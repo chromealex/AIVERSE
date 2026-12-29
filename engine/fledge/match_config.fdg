@@ -23,14 +23,29 @@ struct _Reader[T] {
 
 fn _wrong(what: str) -> ! { fail("actor."+what) }
 
-fn _whole[T: real.Real](r: _Reader[T], j: doc.At, key: str, usual, low, high: long) -> long! {
-	if rules.has(r.b, j, key) {
-		let v = rules.at(r.b, j, key)
-		if !rules.is_number(r.b, v)||real.steps(rules.as_real(r.b, v, r.b.one)?)%65536!=0 { _wrong(key+": expected integer")? }
+// A whole number of an object of the document; also for the map of a match (match_map.fdg).
+fn whole_in[T: real.Real](b: rules.Book[T], j: doc.At, key: str, usual, low, high: long) -> long! {
+	if rules.has(b, j, key) {
+		let v = rules.at(b, j, key)
+		if !rules.is_number(b, v)||real.steps(rules.as_real(b, v, b.one)?)%65536!=0 { _wrong(key+": expected integer")? }
 	}
-	let v = rules.whole(r.b, j, key, usual)?
+	let v = rules.whole(b, j, key, usual)?
 	if v<low||v>high { _wrong(key+": outside supported range")? }
 	return v
+}
+
+fn _whole[T: real.Real](r: _Reader[T], j: doc.At, key: str, usual, low, high: long) -> long! = whole_in(r.b, j, key, usual, low, high)?
+
+// Three coordinates into `out`.
+fn triple[T: real.Real](b: rules.Book[T], j: doc.At, out: [T], at: int) -> ! {
+	if !rules.is_list(b, j)||rules.size(b, j)!=3 { fail("actor: expected three coordinates") }
+	for i in 0..3 {
+		let x = rules.item(b, j, i)
+		if !rules.is_number(b, x) { fail("actor: non-numeric coordinate") }
+		let v = rules.as_real(b, x, b.one)?
+		if real.whole(b.one, 100000)<real.size(v) { fail("actor: coordinate exceeds 100 km") }
+		out[at+i] = v
+	}
 }
 
 fn _put_whole[T: real.Real](r: _Reader[T], j: doc.At, key: str, usual, low, high: long) -> long! {
@@ -58,14 +73,9 @@ fn _ask[T: real.Real](r: _Reader[T], part, row: int) -> ! {
 }
 
 fn _put_place[T: real.Real+packet.Sent](r: _Reader[T], j: doc.At) -> ! {
-	let b = r.b
-	if !rules.is_list(b, j)||rules.size(b, j)!=3 { fail("actor: expected three coordinates") }
-	for x in rules.items(b, j) {
-		if !rules.is_number(b, x) { fail("actor: non-numeric coordinate") }
-		let v = rules.as_real(b, x, b.one)?
-		if real.whole(b.one, 100000)<real.size(v) { fail("actor: coordinate exceeds 100 km") }
-		packet.real_out(r.p, v)
-	}
+	let v = array(3, r.b.one)
+	triple(r.b, j, v, 0)?
+	for x in v { packet.real_out(r.p, x) }
 }
 
 fn _weapon[T: real.Real+packet.Sent](r: _Reader[T], w: doc.At) -> ! {

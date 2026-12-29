@@ -275,16 +275,8 @@ existing MapData signed-int16 corner format, **1/16 map metre** per
 sample. Coordinates and output ranges are validated; overflow/saturation
 throws instead of corrupting map heights. Offset/spacing can be configured.
 
-`apps/editor/core/TerraWeaveMapAdapter.h` provides:
-```cpp
-#include "apps/editor/core/TerraWeaveMapAdapter.h"
-nemi::editor::bakeTerraWeaveTerrain(
-    mapDoc, terrainSettings, {0, 0, 100});
-// For intentional regeneration replacing authored corner data:
-nemi::editor::bakeTerraWeaveTerrain(
-    mapDoc, terrainSettings, {0, 0, 100},
-    nemi::editor::TerraWeaveExistingTerrain::ReplaceExplicitly);
-```
+The operation `terraweave_generate` (`apps/editor/fledge/terraweave_ops.fdg`, heights in
+`apps/editor/core/TerraWeaveOps.cpp`) makes the hills; `overwrite` replaces authored corners.
 
 The editor adapter writes through `MapDoc::beginEdit()` and
 `MapDoc::touched()` after constructing all generated heights, preserving
@@ -501,7 +493,7 @@ actions using the same `Workspace::call` operations as agents:
   sanitized generator metadata into `map.extra.terraweave` (version 1).
 
 Both operations are registered in
-`apps/editor/core/TerraWeaveOps.h` via `registerTerrainOps`
+`apps/editor/fledge/terraweave_ops.fdg`
 and are reachable through the existing editor/MCP registry. Example:
 
 ```json
@@ -686,7 +678,7 @@ The fragment is added to an otherwise valid existing
 `WorldScene` root manifest with `async`, `assets`, and
 `chunks` populated according to `docs/large-worlds.md`.
 No new world format is implied for legacy RTS `MapDoc` maps;
-their editor generator is in `TerraWeaveOps.h` and separate.
+their editor generator is in `TerraWeaveOps.cpp` and separate.
 The forest here is **render-only**: it does not create authoritative
 colliders, navmesh obstacles, harvested resource entities or changed
 RTS/FPS simulation checksums. Terrain heights derive from the

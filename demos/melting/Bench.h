@@ -36,7 +36,7 @@ public:
     float kelvinAt() const;                              // where the tool points
 
 private:
-    void stand();
+    void build(int shape, float speed);
     void count();
     heat::HeatField field_;
     Tool tool_ = Tool::Flame;

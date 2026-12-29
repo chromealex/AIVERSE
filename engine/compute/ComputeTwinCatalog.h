@@ -138,6 +138,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("video.builtin_codec", "video", "engine/video/VideoCodec.h", "", Exempt) \
     X("video.media_clock", "video", "engine/video/VideoClock.h", "", Exempt) \
     X("video.codec_config", "video", "engine/video/CodecConfig.h", "", Exempt) \
+    X("video.plane_copies", "video", "engine/video/VideoPlanes.cpp", "", Exempt) \
     X("video.platform_codecs", "video", "engine/video/VideoCodecPlatform.h", "", Exempt) \
     X("video.camera_capture", "video", "engine/video/CameraCapture.h", "", Exempt) \
     X("video.clip_recorder", "video", "engine/video/ClipRecorder.h", "", Exempt) \
@@ -176,24 +177,24 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("vivid.body_measurements", "vivid", "engine/character/vivid/HumanMaterials.cpp", "", Exempt) \
     X("vivid.sparse_morph", "vivid", "engine/character/vivid/SparseMorph.h", "engine/character/vivid/GpuMorph.h", Tolerance) \
     X("modeling.sdf_field", "modeling", "libraries/include/nemilib/modeling/SdfField.h", "libraries/include/nemilib/modeling/GpuSdfField.h", Tolerance) \
-    X("modeling.volume_mesh", "modeling", "libraries/modeling/VolumeCsg.cpp", "libraries/include/nemilib/modeling/GpuVolumeMesh.h", Tolerance) \
+    X("modeling.volume_mesh", "modeling", "engine/fledge/volume_field.fdg", "libraries/include/nemilib/modeling/GpuVolumeMesh.h", Tolerance) \
     X("modeling.mesh_smooth", "modeling", "libraries/include/nemilib/modeling/MeshOps.h", "libraries/include/nemilib/modeling/GpuMeshOps.h", Tolerance) \
     X("modeling.mesh_displace", "modeling", "libraries/include/nemilib/modeling/MeshOps.h", "libraries/include/nemilib/modeling/GpuMeshOps.h", Tolerance) \
-    X("modeling.mesh_decimate", "modeling", "libraries/modeling/MeshOps.cpp", "", Exempt) \
+    X("modeling.mesh_decimate", "modeling", "engine/fledge/mesh_change.fdg", "", Exempt) \
     X("modeling.texture_bake_trace", "modeling", "libraries/include/nemilib/modeling/TextureBake.h", "libraries/include/nemilib/modeling/GpuTextureBake.h", Tolerance) \
     X("modeling.texture_bake_wear", "modeling", "libraries/include/nemilib/modeling/TextureBake.h", "libraries/include/nemilib/modeling/GpuTextureBake.h", Tolerance) \
-    X("modeling.texture_bake_setup", "modeling", "libraries/modeling/TextureBake.cpp", "", Exempt) \
+    X("modeling.texture_bake_setup", "modeling", "engine/fledge/model_paint.fdg", "", Exempt) \
     X("modeling.view_raster", "modeling", "libraries/include/nemilib/modeling/ImageMatch.h", "libraries/include/nemilib/modeling/GpuImageMatch.h", Tolerance) \
     X("modeling.silhouette_match", "modeling", "libraries/include/nemilib/modeling/ImageMatch.h", "libraries/include/nemilib/modeling/GpuImageMatch.h", BitExact) \
     X("modeling.image_contour", "modeling", "libraries/modeling/ImageMatch.cpp", "", Exempt) \
     X("modeling.outline_extrude", "modeling", "libraries/include/nemilib/modeling/Outline.h", "libraries/include/nemilib/modeling/GpuOutline.h", Tolerance) \
     X("modeling.outline_triangulate", "modeling", "libraries/modeling/Outline.cpp", "", Exempt) \
-    X("modeling.curves", "modeling", "libraries/modeling/Curves.cpp", "", Exempt) \
-    X("modeling.edges", "modeling", "libraries/modeling/Edges.cpp", "", Exempt) \
-    X("modeling.rounding", "modeling", "libraries/modeling/Advanced.cpp", "", Exempt) \
+    X("modeling.curves", "modeling", "engine/fledge/curves.fdg", "", Exempt) \
+    X("modeling.edges", "modeling", "engine/fledge/model_place.fdg", "", Exempt) \
+    X("modeling.rounding", "modeling", "engine/fledge/rounding.fdg", "", Exempt) \
     X("modeling.shapes", "modeling", "libraries/modeling/Geometry.cpp", "", Exempt) \
     X("modeling.fur", "modeling", "libraries/include/nemilib/modeling/Fur.h", "libraries/include/nemilib/modeling/GpuFur.h", Tolerance) \
-    X("modeling.generator_layout", "modeling", "libraries/modeling/Generators.cpp", "", Exempt) \
+    X("modeling.generator_layout", "modeling", "engine/fledge/generators.fdg", "", Exempt) \
     X("modeling.generator_mesh", "modeling", "libraries/include/nemilib/modeling/Generators.h", "libraries/include/nemilib/modeling/GpuGenerators.h", Tolerance) \
     X("world.terrain_sculpt", "world", "engine/world/TerrainBrush.h", "engine/world/GpuTerrainBrush.h", Tolerance) \
     X("world.terrain_splat", "world", "engine/world/TerrainBrush.h", "engine/world/GpuTerrainBrush.h", Tolerance) \
@@ -222,6 +223,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("physis.lightning", "physis", "engine/physis/PhysisLightning.h", "", Exempt) \
     X("physis.weather", "physis", "engine/physis/PhysisWeather.h", "", Exempt) \
     X("audio.contact_scene", "audio", "engine/audio/contact/PhysicsSound.cpp", "", Exempt) \
+    X("audio.voice_mix", "audio", "engine/audio/Mixer.h", "", Exempt) \
     X("audio.spatial_mix", "audio", "engine/audio/AudioMixer.h", "", Exempt) \
     X("neural.gemm", "neural", "engine/fledge/neural.fdg", "engine/neural/GpuNeural.h", Tolerance) \
     X("neural.conv", "neural", "engine/fledge/neural.fdg", "engine/neural/GpuNeural.h", Tolerance) \
@@ -233,7 +235,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("neural.quantize", "neural", "engine/fledge/neural.fdg", "engine/neural/GpuNeural.h", BitExact) \
     X("modeling.sculpt", "modeling", "libraries/include/nemilib/modeling/Sculpt.h", "libraries/include/nemilib/modeling/GpuSculpt.h", Tolerance) \
     X("modeling.joint_sweep", "modeling", "libraries/include/nemilib/modeling/JointSweep.h", "libraries/include/nemilib/modeling/GpuJointSweep.h", Tolerance) \
-    X("modeling.joints", "modeling", "libraries/modeling/Joints.cpp", "", Exempt) \
+    X("modeling.joints", "modeling", "engine/fledge/model_motion.fdg", "", Exempt) \
     X("animation.motion_path", "animation", "engine/animation/director/MotionPath.h", "", Exempt) \
     X("animation.motion_registry", "animation", "engine/animation/director/MotionProvider.h", "", Exempt) \
     X("animation.pose_registry", "animation", "engine/animation/capture/PoseEstimator.h", "", Exempt) \
@@ -300,7 +302,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("destruction.runtime_split", "destruction", "engine/destruction/Split.h", "engine/destruction/GpuDestructionSplit.h", BitExact) \
     X("destruction.core", "destruction", "engine/destruction/Destruction.h", "", Exempt) \
     X("destruction.asset", "destruction", "engine/destruction/Asset.h", "", Exempt) \
-    X("destruction.asset_export", "destruction", "libraries/modeling/Destruction.cpp", "", Exempt) \
+    X("destruction.asset_export", "destruction", "engine/fledge/model_break.fdg", "", Exempt) \
     X("destruction.debris_box3d", "destruction", "engine/destruction/DestructionDebris.h", "", Exempt) \
     X("destruction.adapters", "destruction", "engine/destruction/Adapters.h", "", Exempt) \
     X("destruction.shards", "destruction", "engine/destruction/Shards.h", "", Exempt) \

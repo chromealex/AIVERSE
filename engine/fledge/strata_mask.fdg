@@ -1,0 +1,191 @@
+// A quick look at the instances of a STRATA scene before their clusters are looked at: a tree over their boxes on the graphics device (box_gpu.fdg)
+// gives a word for each, 1 where the view may see it. The tree may stay from frame to frame; morton_routes.fdg says what it needs then. Nothing
+// waits here: while the device still uses the buffers of a storage, everything is refused and the caller does without the mask.
+use box_gpu
+use box_tests
+use box_trees
+use gpu
+use morton_routes
+
+const STORES = 3 // storages, each with buffers of its own
+const HANDLES = 12
+// Buffers of a storage: 0 boxes, 1 keys, 2 keys again, 3 leaves, 4 entries, 5 nodes, 6 places of seen ones, 7 counters, 8 mask; and for a tree that stays 9
+// places of entries, 10 numbers of changed boxes, 11 a word for each leaf. 12: room for a radix sort, or 0.
+const MASK = 8
+const PLACES = 9
+
+value struct MaskLease {
+	stamp: morton_routes.MortonStamp // what the tree has
+	fence, topology: long // until when the buffers are in use
+	keys: int // the buffer with the sorted ones, 0: no tree
+	metadata: int
+	warm: bool // the tree may stay
+	bound: bool // the places of entries are there
+}
+
+value struct MaskInput {
+	update: morton_routes.MortonUpdate // all 0: a tree for once
+	frame, topology, bytes, work: long // the most memory and work that is allowed
+	metadata: int
+	store: int
+	certified: bool // the owner knows that each box holds all clusters of its instance
+	verify: bool // the kernel looks again at those that the mask leaves out
+}
+
+struct MaskAsked {
+	input: MaskInput
+	buffers: [int]
+	domain, cells: [f32] // the space of the boxes; the planes of the view
+	words: [u32]
+}
+
+struct Masks {
+	trees, search, mark, mends: [u32] // kernels
+	leases: [MaskLease]
+	buffers: [int]
+	domains: [f32]
+}
+
+fn forget(m: Masks) {
+	for i in 0..STORES { _cold(m, i) }
+}
+
+fn _cold(m: Masks, i: int) {
+	let l = m.leases[i]
+	m.leases[i] = MaskLease { stamp: l.stamp, fence: l.fence, topology: l.topology, keys: l.keys, metadata: l.metadata, warm: false, bound: l.bound }
+}
+
+fn _done(g: gpu.Gpu, fence: long) -> bool = morton_routes.finished(u64(fence), u64(gpu.done_fence(g)))
+
+// Whether the storage is free and shares no buffer with another one. To ask before the caller writes into the buffers.
+fn free(g: gpu.Gpu, m: Masks, a: MaskAsked) -> bool {
+	let i = a.input
+	if i.store<0||i.store>=STORES||!gpu.healthy(g)||gpu.fence(g)==0||i.frame==0||i.frame!=gpu.frame(g)||i.metadata==0 { return false }
+	if !_done(g, m.leases[i.store].fence) { return false }
+	for k in 0..HANDLES {
+		let b = a.buffers[k]
+		if b==0 { continue }
+		if b==i.metadata { return false }
+		for j in 0..k {
+			if a.buffers[j]==b { return false }
+		}
+		for s in 0..STORES {
+			if s==i.store { continue }
+			if b==m.leases[s].metadata { return false }
+			for j in 0..HANDLES {
+				if m.buffers[s*HANDLES+j]==b { return false }
+			}
+		}
+	}
+	for s in 0..STORES {
+		if s==i.store { continue }
+		for j in 0..HANDLES {
+			if m.buffers[s*HANDLES+j]==i.metadata { return false }
+		}
+	}
+	return true
+}
+
+value struct Needs {
+	bytes: long
+	places: long
+	flags: long
+}
+
+// Memory of a storage for `count` boxes, for once or to stay.
+fn needs(p: box_trees.CurvePlan, stays: bool) -> Needs {
+	let n = long(p.entries)
+	let places = n*4
+	let flags = long(p.leaves+1)*4
+	let once = p.scratch+p.output+n*32+n*8+16+4
+	return Needs { bytes: stays ? once+places+n*4+flags : once, places, flags }
+}
+
+fn _empty(u: morton_routes.MortonUpdate) -> bool {
+	let s = u.stamp
+	return s.geometry==0&&s.storage==0&&s.topology==0&&s.previous==0&&s.count==0&&u.dirty==0&&!u.complete&&!u.rebuild
+}
+
+// Writes down the work for the mask of `count` instances. What was done with the tree, or REFUSED; then nothing of it may be used.
+fn prepare(g: gpu.Gpu, m: Masks, a: MaskAsked, count: long, metadata: int) -> int {
+	let i = a.input
+	if i.metadata!=metadata||!free(g, m, a) { return morton_routes.REFUSED }
+	let at = i.store
+	let l = m.leases[at]
+	var same = l.metadata==metadata
+	for k in 0..HANDLES {
+		same = same&&m.buffers[at*HANDLES+k]==a.buffers[k]
+		m.buffers[at*HANDLES+k] = a.buffers[k]
+	}
+	// From here on the buffers count as in use, whatever happens.
+	let fence = gpu.fence(g)
+	m.leases[at] = MaskLease { stamp: l.stamp, fence, topology: l.topology, keys: l.keys, metadata, warm: false, bound: l.bound }
+	return _write(g, m, a, count, l, same&&l.warm)
+}
+
+fn _write(g: gpu.Gpu, m: Masks, a: MaskAsked, count: long, l: MaskLease, warm: bool) -> int {
+	let i = a.input
+	let at = i.store
+	let b = a.buffers
+	let stays = i.update.stamp.scene!=0
+	if !i.certified||count<=0||count>morton_routes.MOST||i.topology==0||!box_tests.sane(a.domain, 0) { return morton_routes.REFUSED }
+	if box_tests.question(a.cells, a.words)==none||a.words[32]!=count||a.words[33]!=1 { return morton_routes.REFUSED }
+	if stays {
+		if i.update.stamp.count!=count||i.update.stamp.topology!=u64(i.topology) { return morton_routes.REFUSED }
+	} else if !_empty(i.update)||b[9]!=0||b[10]!=0||b[11]!=0 {
+		return morton_routes.REFUSED
+	}
+	let used = stays ? HANDLES : PLACES
+	for k in 0..used {
+		if b[k]==0 { return morton_routes.REFUSED }
+	}
+	var same = warm
+	for k in 0..8 { same = same&&m.domains[at*8+k]==a.domain[k] }
+	let route = stays ? morton_routes.choose(same, l.stamp, i.update) : morton_routes.REBUILD
+	if route==morton_routes.REFUSED { return route }
+	let p = box_trees.curve_plan(count)
+	let need = needs(p, stays)
+	let dirty = long(i.update.dirty)
+	var work: long = 0
+	if route==morton_routes.REBUILD { work = stays ? p.build+count : p.build }
+	if route==morton_routes.FULL_REFIT { work = p.refit }
+	if route==morton_routes.DIRTY_REFIT { work = dirty+long(p.leaves)+1+p.refit }
+	if work>i.work||need.bytes>i.bytes { return morton_routes.REFUSED }
+	let bytes: [long] = [count*32, count*8, count*8, long(p.leaves)*48, count*48, long(p.nodes)*48, count*4, 16, (count+1)*4, need.places, count*4, need.flags]
+	for k in 0..used {
+		if !gpu.fits(g, b[k], bytes[k]) { return morton_routes.REFUSED }
+	}
+	var keys = l.keys
+	var bound = l.bound
+	let sorted = [b[0], b[1], b[2], b[3], b[4], b[5], b[12]]
+	if route==morton_routes.REBUILD {
+		m.leases[at] = _lease(m.leases[at], 0, false)
+		keys = box_gpu.build(g, m.trees, sorted, count, a.domain, i.work)
+		if keys==0 { return morton_routes.REFUSED }
+		bound = stays
+		if stays&&!box_gpu.invert(g, m.mends, [keys, b[PLACES], b[4], b[5]], count) { return morton_routes.REFUSED }
+	} else if route==morton_routes.FULL_REFIT {
+		if keys==0||l.topology!=i.topology||!box_gpu.refit(g, m.trees, sorted, count, keys, i.work) { return morton_routes.REFUSED }
+	} else if route==morton_routes.DIRTY_REFIT {
+		if keys==0||!bound||l.topology!=i.topology { return morton_routes.REFUSED }
+		if !box_gpu.mend(g, m.mends, [b[0], b[10], b[11], b[PLACES], b[4], b[5], keys], count, dirty, i.work) { return morton_routes.REFUSED }
+	}
+	m.leases[at] = _lease(m.leases[at], keys, bound)
+	let words: [u32] = array(40, 0)
+	for k in 0..36 { words[k] = a.words[k] }
+	words[36] = p.nodes
+	words[37] = p.roots
+	words[38] = 8
+	if !box_gpu.search(g, box_gpu.BoxSearch.Wide, m.search, [b[5], b[4], b[6], b[7]], a.cells, words) { return morton_routes.REFUSED }
+	if !box_gpu.mark(g, m.mark, b[6], b[7], b[MASK], count) { return morton_routes.REFUSED }
+	if stays {
+		for k in 0..8 { m.domains[at*8+k] = a.domain[k] }
+		let n = m.leases[at]
+		m.leases[at] = MaskLease { stamp: i.update.stamp, fence: n.fence, topology: route==morton_routes.REBUILD ? i.topology : l.topology, keys, metadata: n.metadata, warm: true, bound }
+	}
+	return route
+}
+
+fn _lease(l: MaskLease, keys: int, bound: bool) -> MaskLease {
+	return MaskLease { stamp: l.stamp, fence: l.fence, topology: l.topology, keys, metadata: l.metadata, warm: false, bound }
+}

@@ -5,7 +5,7 @@
   "changed_paths": [
     "CMakeLists.txt",
     "apps/editor/core/LightOps.cpp",
-    "apps/editor/core/TransmuteOps.h",
+    "apps/editor/fledge/mechanic_ops.fdg",
     "apps/studio-native/StudioAgentHistoryPolicy.h",
     "apps/studio-native/StudioSession.cpp",
     "apps/studio-native/tests/StudioSessionTests.cpp",
@@ -194,7 +194,7 @@
       "status": "pass",
       "note": "Registry and live stdio edits passed for transmute_get and transmute_set including stale scopes, rejected edits, undo/redo and roundtrip.",
       "evidence": [
-        "apps/editor/core/TransmuteOps.h",
+        "apps/editor/fledge/mechanic_ops.fdg",
         "tools/mcp/test_transmute_stdio.py",
         "docs/evidence/transmute-rhi-510.log.txt",
         "docs/evidence/transmute-main-510.log.txt"

@@ -113,7 +113,7 @@ if(EXISTS ${NEMI_FLEDGE_ROOT}/tools/nemibuild/fledge)
     # The part of it that runs programs (tools/nemibuild/fledge), only for computers: nemi_build_fledge.
     set(_build_parts ${NEMI_FLEDGE_ROOT}/tools/nemibuild/fledge)
     add_library(nemi_build_fledge STATIC EXCLUDE_FROM_ALL ${_build_parts}/BuildTools.cpp ${_build_parts}/BuildModules.cpp
-        ${_build_parts}/Platforms.cpp ${_build_parts}/PluginFiles.cpp ${_build_parts}/BrandFiles.cpp)
+        ${_build_parts}/Platforms.cpp ${_build_parts}/PluginFiles.cpp ${_build_parts}/BrandFiles.cpp ${_build_parts}/AssetCommand.cpp)
     target_include_directories(nemi_build_fledge PUBLIC ${NEMI_FLEDGE_ROOT})
     target_compile_features(nemi_build_fledge PUBLIC cxx_std_20)
     target_link_libraries(nemi_build_fledge PUBLIC Threads::Threads)
@@ -126,20 +126,24 @@ function(nemi_fledge_add_gfx target)
     target_include_directories(${target} PUBLIC ${NEMI_FLEDGE_ROOT})
     target_link_libraries(${target} PUBLIC Threads::Threads)
     if(CMAKE_SIZEOF_VOID_P EQUAL 8)
-        set(_files ${NEMI_FLEDGE_ROOT}/engine/gfx/fledge/generated/nemi_gfx_fdg.c)
-        if(NEMI_FLEDGE_DLL)   # a DLL cannot see glslang in the program
-            list(APPEND _files ${NEMI_FLEDGE_ROOT}/engine/gfx/fledge/GlslangHost.c)
-            target_compile_definitions(${target} PRIVATE NEMI_FLEDGE_DLL=1)
-            # Its functions named glslang_* are for the DLL alone: the program has the real ones.
-            file(READ ${NEMI_FLEDGE_ROOT}/engine/gfx/fledge/generated/nemi_gfx_fdg.c _text)
-            string(REGEX MATCHALL "\"glslang_[A-Za-z_]+\"" _hidden "${_text}")
-            list(REMOVE_DUPLICATES _hidden)
-            string(REPLACE "\"" "" _hidden "${_hidden}")
-            list(JOIN _hidden ":" _hidden)
-            set(_hidden "-Wl,--exclude-symbols,${_hidden}")
-        endif()
-        nemi_fledge_add_c(${target} nemi_gfx_fdg "${_files}" ${_hidden})
+        nemi_fledge_add_glslang(${target} nemi_gfx_fdg ${NEMI_FLEDGE_ROOT}/engine/gfx/fledge/generated/nemi_gfx_fdg.c)
     endif()
+endfunction()
+# A library that calls glslang.
+function(nemi_fledge_add_glslang target name file)
+    set(_files ${file})
+    if(NEMI_FLEDGE_DLL)   # a DLL cannot see glslang in the program
+        list(APPEND _files ${NEMI_FLEDGE_ROOT}/engine/gfx/fledge/GlslangHost.c)
+        target_compile_definitions(${target} PRIVATE NEMI_FLEDGE_DLL=1)
+        # Its functions named glslang_* are for the DLL alone: the program has the real ones.
+        file(READ ${file} _text)
+        string(REGEX MATCHALL "\"glslang_[A-Za-z_]+\"" _hidden "${_text}")
+        list(REMOVE_DUPLICATES _hidden)
+        string(REPLACE "\"" "" _hidden "${_hidden}")
+        list(JOIN _hidden ":" _hidden)
+        set(_hidden "-Wl,--exclude-symbols,${_hidden}")
+    endif()
+    nemi_fledge_add_c(${target} ${name} "${_files}" ${_hidden})
 endfunction()
 
 # The device without a GPU (engine/gfx/cpu/fledge) and Direct3D (engine/gfx/d3d/fledge), whose C++ side the target has too.

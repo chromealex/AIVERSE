@@ -1,7 +1,4 @@
 #include "GpuMorphSharedAsset.h"
-#include "engine/compute/Pipeline.h"
-#include "engine/compute/shaders/generated/vivid.h"
-#include "VividComputePipeline.h"
 #include "engine/fledge/Call.h"
 
 #include <limits>
@@ -61,86 +58,15 @@ bool GpuMorphSharedAsset::initialize(gfx::Device& device,
     positionLo_={box[0],box[1],box[2]},positionHi_={box[3],box[4],box[5]};
     // Packing preserves joint/weight bytes; both shaders skip zero weights.
     requiredPaletteSlots_=std::uint32_t(nemi_fdg_morph_slots(items(vertices)));
+    if(!card_.share(device,{packed.data(),library.gpuDeltas().data(),library.gpuVertexOffsets().data(),library.gpuVertexLinks().data(),vertices.data(),
+                            vertices.size(),library.targets(),library.gpuDeltas().size(),library.gpuVertexOffsets().size(),library.gpuVertexLinks().size()},
+                    true,true,"VIVID shared morph",error_))return false;
     device_=&device;
-    morphKernel_=compute::createPipeline(device,compute::vivid::morph(),
-                                         "VIVID shared morph CSR gather");
-    if(!morphKernel_.valid()) {
-        error_="VIVID shared morph: morph pipeline: "+device.lastError();
-        release();return false;
-    }
-    packKernel_=compute::createPipeline(device,compute::vivid::packVertices(),
-                                        "VIVID shared 60B mesh packing",true);
-    if(!packKernel_.valid()) {
-        error_="VIVID shared morph: mesh pipeline: "+device.lastError();
-        release();return false;
-    }
-
-    auto make=[&](std::size_t slot,const void* source,
-                  std::size_t count,std::size_t stride,const char* label) {
-        gfx::BufferDesc desc{};
-        desc.type=gfx::BufferType::Storage;
-        desc.usage=gfx::Usage::Immutable;
-        desc.size=count?count*stride:16;
-        desc.data=count?source:nullptr;
-        desc.label=label;
-        data_[slot]=allocateVividComputeBuffer(device,desc);
-        return data_[slot].valid();
-    };
-    if(!make(0,packed.data(),packed.size(),sizeof(GpuMorphVertex),
-             "VIVID shared bind pose 48B") ||
-       !make(1,library.gpuDeltas().data(),library.gpuDeltas().size(),
-             sizeof(GpuMorphDelta),"VIVID shared morph deltas") ||
-       !make(2,library.gpuVertexOffsets().data(),
-             library.gpuVertexOffsets().size(),sizeof(std::uint32_t),
-             "VIVID shared CSR offsets") ||
-       !make(3,library.gpuVertexLinks().data(),
-             library.gpuVertexLinks().size(),sizeof(GpuMorphLink),
-             "VIVID shared CSR links") ||
-       !make(4,vertices.data(),vertices.size(),
-             sizeof(render::ModelVertex),"VIVID shared 60B original")) {
-        error_="VIVID shared morph: GPU upload failed: "+device.lastError();
-        release();return false;
-    }
-
-    vertexCount_=vertices.size();
-    targetCount_=library.targets();
     gpuBytes_=total;
-    params_.vertices=static_cast<std::uint32_t>(vertexCount_);
-    params_.targets=static_cast<std::uint32_t>(targetCount_);
-    params_.deltas=static_cast<std::uint32_t>(library.deltas());
-    params_.links=static_cast<std::uint32_t>(library.gpuVertexLinks().size());
     return true;
-}
-
-bool GpuMorphSharedAsset::ready() const noexcept {
-    if(!device_ || !morphKernel_.valid() || !packKernel_.valid() ||
-       !vertexCount_)return false;
-    for(const auto& handle:data_)if(!handle.valid())return false;
-    return true;
-}
-GpuMorphUniforms GpuMorphSharedAsset::morphUniforms(bool normalize) const noexcept {
-    auto result=params_;
-    result.normalizeDirections=normalize?1u:0u;
-    return result;
-}
-GpuMorphMeshParams GpuMorphSharedAsset::meshUniforms() const noexcept {
-    GpuMorphMeshParams p{};
-    p.vertexCount=static_cast<std::uint32_t>(vertexCount_);
-    return p;
 }
 void GpuMorphSharedAsset::release() noexcept {
-    if(device_) {
-        for(auto& handle:data_) {
-            if(handle.valid())device_->destroyBuffer(handle);
-            handle={};
-        }
-        if(packKernel_.valid())device_->destroyCompute(packKernel_);
-        if(morphKernel_.valid())device_->destroyCompute(morphKernel_);
-    }
+    if(device_)card_.drop(*device_);
     device_=nullptr;
-    morphKernel_={};
-    packKernel_={};
-    vertexCount_=targetCount_=gpuBytes_=0;
-    params_={};positionEnvelopeValid_=false;positionLo_=positionHi_={};requiredPaletteSlots_=0;
 }
 } // namespace nemi::vivid
