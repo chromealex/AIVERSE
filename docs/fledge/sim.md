@@ -599,6 +599,13 @@ worlds of Fledge.
 Snow and tracks in it the same way: 320 random worlds in both number modes (flat maps with sleeping parts, planets and moons, wrong weather, wrong loads, cells that
 are gone, broken saves), all bytes of the saves and all answers after every tick equal.
 
+## SYNAPSE session checks on macOS arm64
+
+The CPU session test runs 17 ONNX fixtures with four option sets and five inputs per set. On macOS arm64 the original C++ and Fledge
+agree on all 17 cumulative checksums. The final one differs from the original test reference. The test selects the
+[measured C++ sequence](../agent-handoffs/fledge-sim-neural-macos-arm64.md) only for that target. All other targets keep the
+existing final checksum. The inference code and floating-point flags are unchanged.
+
 ## Slow places left for the end of the move
 
 - `neural_session.fdg` runs each step on one thread; `NeuralSession` splits large ones over the pool of the host (`SessionOptions::workers`). The language lets

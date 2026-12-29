@@ -3,6 +3,8 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/neural_session.fdg",
+    "docs/agent-handoffs/fledge-sim-neural-macos-arm64.md",
     "engine/fledge/game/battle_duel_host.fdg",
     "tests/fledge/modules/battle_duel_host_test.fdg",
     "docs/agent-handoffs/fledge-sim-battle-duel.md",
