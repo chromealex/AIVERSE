@@ -13,6 +13,9 @@ struct CutNativePayload {
     std::unique_ptr<render::Model> model;
     std::vector<SurfaceRectCm> dirty;
 };
+// Triangles in centimetres as solid ones of the simulation, and as the same ones that are drawn from (ox, oz) on (engine/fledge/cave_show.fdg).
+void cutNativeTriangles(const std::vector<CutTriangleCm>& source,double ox,double oz,float uvScale,
+        std::vector<world::Triangle>& collision,render::Model& model);
 inline CutNativePayload buildCutNativePayload(const CutSurface& src,
         int32_t cellSizeMetres,const render::Model* materialSource=nullptr,
         float uvScale=0.05f) {
@@ -41,37 +44,7 @@ inline CutNativePayload buildCutNativePayload(const CutSurface& src,
         m.baseColor={0.30f,0.35f,0.22f,1.f};m.roughness=.9f;m.doubleSided=true;
         model->materials.push_back(std::move(m));
     }
-    model->vertices.reserve(src.triangles.size()*3);
-    model->indices.reserve(src.triangles.size()*3);
-    out.collision.reserve(src.triangles.size());
-    auto fixedPoint=[](CutVertexCm p)->Vec3 {
-        auto toFixed=[](double cm)->Real {
-            if(!std::isfinite(cm)||std::abs(cm)>100000000.0)
-                throw std::out_of_range("Caverns collision vertex extent");
-            return Real::fromRatio(int64_t(std::llround(cm)),100);
-        };
-        return {toFixed(p.x),toFixed(p.y),toFixed(p.z)};
-    };
-    for(const auto& t:src.triangles){
-        const world::Triangle collider{fixedPoint(t.a),fixedPoint(t.b),fixedPoint(t.c)};
-        if(!world::SpatialWorld::validTriangle(collider))
-            throw std::invalid_argument("Caverns invalid clipped triangle");
-        out.collision.push_back(collider);
-        const auto p=[&](Vec3 v)->render::float3{
-            return {float(v.x.toDouble()-double(ox)/100.),
-                    float(v.y.toDouble()),
-                    float(v.z.toDouble()-double(oz)/100.)};
-        };
-        const render::float3 a=p(collider.a),b=p(collider.b),c=p(collider.c);
-        const auto normal=render::normalize(render::cross(b-a,c-a));
-        for(const auto& v:{a,b,c}) {
-            render::ModelVertex mv;mv.pos=v;mv.nrm=normal;
-            mv.uv={float(double(ox)/100.+v.x)*uvScale,
-                   float(double(oz)/100.+v.z)*uvScale};
-            model->indices.push_back(uint32_t(model->vertices.size()));
-            model->vertices.push_back(mv);
-        }
-    }
+    cutNativeTriangles(src.triangles,double(ox)/100.,double(oz)/100.,uvScale,out.collision,*model);
     render::Primitive primitive;primitive.material=0;primitive.firstIndex=0;
     primitive.indexCount=uint32_t(model->indices.size());primitive.firstVertex=0;
     primitive.vertexCount=uint32_t(model->vertices.size());
