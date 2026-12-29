@@ -1,0 +1,51 @@
+// The normal match in apps/headless/main.cpp. Replay owns the checkpoints
+// whether or not a log file was requested. The caller owns file I/O.
+// GPU-TWIN and SIMD exempt for ordered sampling and writing the text.
+use game/command
+use game/match_run
+use game/replay
+use match_bytes
+use relaunch
+
+fn begin(r: match_run.Run, build: str) -> replay.Replay {
+	let rep = replay.new_replay(build)
+	rep.seed = r.seed
+	rep.tick_rate = r.g.tick_rate
+	rep.delay = r.delay
+	return rep
+}
+
+// Call once after each successful step, including after loading a game.
+// The interval is in ticks and is independent of the tick rate.
+fn observe(rep: replay.Replay, r: match_run.Run) {
+	let tick = r.g.tick
+	if rep.sums_every>0&&tick>0&&tick%rep.sums_every==0 {
+		push(rep.sums, replay.Sum { tick, value: match_run.checksum(r) })
+	}
+}
+
+fn finish(rep: replay.Replay, r: match_run.Run) {
+	rep.end = r.g.tick
+	rep.last_sum = match_run.checksum(r)
+	rep.commands = map(r.executed, c => command.clone_command(c))
+}
+
+fn _line(tick, sum: long) -> str = str(tick)+" "+relaunch.hex16(sum)+"\n"
+
+// The final row is unconditional, even when it repeats the last checkpoint.
+fn log(rep: replay.Replay) -> str {
+	let rows = ["# tickRate "+str(rep.tick_rate)+"\n"]
+	for s in rep.sums { push(rows, _line(s.tick, s.value)) }
+	push(rows, _line(rep.end, rep.last_sum))
+	return join(rows, "")
+}
+
+// The line sent to stdout even in quiet mode. The host appends the newline.
+fn summary(rep: replay.Replay) -> str = "Checksum: "+relaunch.hex16(rep.last_sum)
+
+// Leave the file untouched when --checksum-log was omitted. The original CLI
+// ignores stream errors here and reports failures only for --record.
+fn write_log(rep: replay.Replay, path: str, write: fn(str, [u8]) -> bool) -> bool {
+	if path=="" { return true }
+	return write(path, match_bytes.letters(log(rep)))
+}

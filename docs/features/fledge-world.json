@@ -3,6 +3,9 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-world-headless-sums.md",
+    "engine/fledge/game/headless_sums.fdg",
+    "tests/fledge/modules/headless_sums_test.fdg",
     "docs/features/projectile-trail-alignment.json",
     "engine/game/ProjectilePrograms.cpp",
     "engine/game/Effects.cpp",
