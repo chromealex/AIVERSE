@@ -12,7 +12,7 @@ namespace detail_carry {
 inline std::array<int64_t,4> words(int64_t key,const CarryableDef& d){return {key,d.collider,d.throwable,key!=d.id};}
 inline std::array<Real,4> numbers(const CarryableDef& d){return {d.mass,d.half.x,d.half.y,d.half.z};}
 inline fledge::HandRows<Real> rows(PhysRoom& room,const Carryables& defs){
-    auto r=room.rows();auto* w=physEnd(r.words,4*defs.size());auto* n=physEnd(r.numbers,4*defs.size());
+    auto r=room.rows();auto* w=fledge::rowEnd(r.words,4*defs.size());auto* n=fledge::rowEnd(r.numbers,4*defs.size());
     for(const auto& [id,d]:defs){w=std::ranges::copy(words(id,d),w).out;n=std::ranges::copy(numbers(d),n).out;}
     return r;
 }
@@ -70,17 +70,17 @@ template<class Collision> std::optional<CarryReport> stepCarry(const Interaction
     if(!physTickOk(state.initialized,state.lastTick,tick)||input.carriers.size()>kPhysMaxCommands||input.objects.size()>kPhysMaxObjects)return out;
     PhysRoom room;const auto things=detail_carry::rows(room,defs),held=room.rows(),flying=room.rows(),who=room.rows(),free=room.rows(),does=room.rows();
     std::array<int32_t,2> many{int32_t(state.held.size()),int32_t(state.flights.size())};const std::size_t hands=input.carriers.size();
-    auto* w=physEnd(held.words,5*(state.held.size()+hands));auto* n=physEnd(held.numbers,3*(state.held.size()+hands));
-    for(const auto& [carrier,h]:state.held){physWrite(w,carrier,h.object,h.since,h.chargeStart,h.charging);physWriteAt(n,h.position);}
-    w=physEnd(flying.words,4*(state.flights.size()+hands));n=physEnd(flying.numbers,6*(state.flights.size()+hands));
-    for(const auto& [object,f]:state.flights){physWrite(w,object,f.thrower,f.throwerCollider,f.age);physWriteAt(n,f.position,f.velocity);}
+    auto* w=fledge::rowEnd(held.words,5*(state.held.size()+hands));auto* n=fledge::rowEnd(held.numbers,3*(state.held.size()+hands));
+    for(const auto& [carrier,h]:state.held){fledge::rowWrite(w,carrier,h.object,h.since,h.chargeStart,h.charging);physWriteAt(n,h.position);}
+    w=fledge::rowEnd(flying.words,4*(state.flights.size()+hands));n=fledge::rowEnd(flying.numbers,6*(state.flights.size()+hands));
+    for(const auto& [object,f]:state.flights){fledge::rowWrite(w,object,f.thrower,f.throwerCollider,f.age);physWriteAt(n,f.position,f.velocity);}
     std::vector<const CarrierInput*> order;order.reserve(hands);for(const auto& x:input.carriers)order.push_back(&x);
     std::sort(order.begin(),order.end(),[](const auto* a,const auto* b){return a->carrier<b->carrier;});
-    w=physEnd(who.words,5*hands);n=physEnd(who.numbers,8*hands);
-    for(const auto* x:order){physWrite(w,x->carrier,x->collider,x->pickUp,x->drop,x->charge);physWriteAt(n,x->position,x->velocity);physWrite(n,x->yaw,x->pitch);}
+    w=fledge::rowEnd(who.words,5*hands);n=fledge::rowEnd(who.numbers,8*hands);
+    for(const auto* x:order){fledge::rowWrite(w,x->carrier,x->collider,x->pickUp,x->drop,x->charge);physWriteAt(n,x->position,x->velocity);fledge::rowWrite(n,x->yaw,x->pitch);}
     std::vector<const CarryObjectPose*> lies;lies.reserve(input.objects.size());for(const auto& o:input.objects)lies.push_back(&o);
     std::sort(lies.begin(),lies.end(),[](const auto* a,const auto* b){return a->id<b->id;});
-    w=physEnd(free.words,lies.size());n=physEnd(free.numbers,3*lies.size());for(const auto* o:lies){physWrite(w,o->id);physWriteAt(n,o->position);}
+    w=fledge::rowEnd(free.words,lies.size());n=fledge::rowEnd(free.numbers,3*lies.size());for(const auto* o:lies){fledge::rowWrite(w,o->id);physWriteAt(n,o->position);}
     does.words.resize(3*hands);does.numbers.resize(6*hands);
     fledge::HandTold<Real> told{room.row(),room.places()};told.room(state.flights.size()+2*hands);
     PhysWorld<Collision> world(collision);

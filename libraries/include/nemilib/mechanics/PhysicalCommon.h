@@ -89,8 +89,8 @@ private:
 };
 
 // The collision of the owner as Fledge asks it (engine/fledge/handling.fdg).
-template<class Collision> struct PhysWorld:fledge::HandWorld<Real> {
-    explicit PhysWorld(const Collision& c,bool stands=false):collision(&c){this->world=this;this->look=stands?&PhysWorld::standing:&PhysWorld::moving;}
+template<class Collision,bool Stands=false> struct PhysWorld:fledge::HandWorld<Real> {
+    explicit PhysWorld(const Collision& c):collision(&c){this->world=this;if constexpr(Stands)this->look=&PhysWorld::standing;else this->look=&PhysWorld::moving;}
     PhysWorld(const PhysWorld&)=delete;PhysWorld& operator=(const PhysWorld&)=delete;
     const Collision* collision;
 private:
@@ -106,12 +106,8 @@ private:
 };
 using PhysRoom=fledge::HandRoom<Real>;
 using PhysPlaces=std::vector<Real>;
-// Room for `many` more numbers at the end of a row, to write one after the other.
-template<class T> inline T* physEnd(std::vector<T>& out,std::size_t many){const auto from=out.size();out.resize(from+many);return out.data()+from;}
-template<class T,class... V> inline void physWrite(T*& to,const V&... v){T* p=to;((*p++=T(v)),...);to=p;}
-template<class T,class... V> inline void physAdd(std::vector<T>& out,const V&... v){auto* to=physEnd(out,sizeof...(v));physWrite(to,v...);}
-template<class... V> inline void physWriteAt(Real*& to,const V&... v){(physWrite(to,v.x,v.y,v.z),...);}
-inline void physPut(PhysPlaces& out,Vec3 v){physAdd(out,v.x,v.y,v.z);}
+template<class... V> inline void physWriteAt(Real*& to,const V&... v){(fledge::rowWrite(to,v.x,v.y,v.z),...);}
+inline void physPut(PhysPlaces& out,Vec3 v){fledge::rowAdd(out,v.x,v.y,v.z);}
 inline Vec3 physAt(const Real* n){return {n[0],n[1],n[2]};}
 template<class T> bool physSortedUnique(const std::vector<T>& v){for(std::size_t i=1;i<v.size();++i)if(!(v[i-1]<v[i]))return false;return true;}
 }

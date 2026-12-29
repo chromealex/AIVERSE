@@ -16,12 +16,12 @@ using BreakableDefs=std::map<int64_t,BreakableDef>;
 namespace detail_breakables {
 inline fledge::BreakRows rows(PhysRoom& room){auto &things=room.row(),&rules=room.row(),&steps=room.row(),&pieces=room.row();return {things,rules,steps,pieces};}
 inline void put(const fledge::BreakRows& r,int64_t key,const BreakableDef& d){
-    const auto falls=[&](const std::vector<DebrisSpec>& list){auto* w=physEnd(r.pieces,2*list.size());for(const auto& x:list)physWrite(w,x.kind,x.count);return int64_t(r.pieces.size()/2);};
+    const auto falls=[&](const std::vector<DebrisSpec>& list){auto* w=fledge::rowEnd(r.pieces,2*list.size());for(const auto& x:list)fledge::rowWrite(w,x.kind,x.count);return int64_t(r.pieces.size()/2);};
     const auto rule=int64_t(r.rules.size()/3),step=int64_t(r.steps.size()/4);
-    {auto* w=physEnd(r.rules,3*d.damage.size());for(const auto& x:d.damage)physWrite(w,x.type,x.scaleMilli,x.threshold);}
-    for(const auto& x:d.stages){const auto from=int64_t(r.pieces.size()/2);physAdd(r.steps,x.stage,x.health,from,falls(x.debris));}
+    {auto* w=fledge::rowEnd(r.rules,3*d.damage.size());for(const auto& x:d.damage)fledge::rowWrite(w,x.type,x.scaleMilli,x.threshold);}
+    for(const auto& x:d.stages){const auto from=int64_t(r.pieces.size()/2);fledge::rowAdd(r.steps,x.stage,x.health,from,falls(x.debris));}
     const auto from=int64_t(r.pieces.size()/2);
-    physAdd(r.things,key,d.health,d.defaultScaleMilli,key!=d.id,rule,int64_t(r.rules.size()/3),step,int64_t(r.steps.size()/4),from,falls(d.brokenDebris));
+    fledge::rowAdd(r.things,key,d.health,d.defaultScaleMilli,key!=d.id,rule,int64_t(r.rules.size()/3),step,int64_t(r.steps.size()/4),from,falls(d.brokenDebris));
 }
 }
 inline bool valid(const BreakableDef& d){PhysRoom room;const auto r=detail_breakables::rows(room);detail_breakables::put(r,d.id,d);return fledge::soundBreaking(r);}
@@ -46,10 +46,10 @@ inline std::optional<BreakableReport> stepBreakables(const BreakableDefs& defs,B
     if(!physTickOk(state.initialized,state.lastTick,tick)||damage.size()>kPhysMaxCommands)return out;
     PhysRoom room;const auto things=detail_breakables::rows(room);auto &now=room.row(),&blows=room.row(),&events=room.row(),&falls=room.row();
     for(const auto& [id,d]:defs)detail_breakables::put(things,id,d);
-    {auto* w=physEnd(now,5*state.objects.size());for(const auto& [id,x]:state.objects)physWrite(w,id,x.health,x.stage,x.lastDamage,x.broken);}
+    {auto* w=fledge::rowEnd(now,5*state.objects.size());for(const auto& [id,x]:state.objects)fledge::rowWrite(w,id,x.health,x.stage,x.lastDamage,x.broken);}
     std::vector<const DamageInput*> order;order.reserve(damage.size());for(const auto& x:damage)order.push_back(&x);
     std::stable_sort(order.begin(),order.end(),[](const auto* a,const auto* b){return a->object!=b->object?a->object<b->object:a->id<b->id;});
-    {auto* w=physEnd(blows,5*order.size());for(const auto* x:order)physWrite(w,x->id,x->object,x->type,x->amount,!physBounded(x->position));}
+    {auto* w=fledge::rowEnd(blows,5*order.size());for(const auto* x:order)fledge::rowWrite(w,x->id,x->object,x->type,x->amount,!physBounded(x->position));}
     if(!fledge::stepBreaking(things,now,blows,events,falls))return out;
     auto& r=out.emplace();r.events.reserve(events.size()/3);r.debris.reserve(falls.size()/5);
     for(std::size_t i=0;i<events.size();i+=3){const auto& x=*order[std::size_t(events[i+1])];r.events.push_back({InteractionEventKind(events[i]),x.object,x.source,events[i+2],0,x.position});}

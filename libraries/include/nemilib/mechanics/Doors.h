@@ -46,15 +46,15 @@ template<class Collision> std::optional<DoorReport> stepDoors(const InteractionC
     std::optional<DoorReport> out;
     if(!physTickOk(state.initialized,state.lastTick,tick)||commands.size()>kPhysMaxCommands)return out;
     PhysRoom room;const auto doors=room.rows(),orders=room.rows();auto &now=room.row(),&keys=room.row(),&shown=room.row();auto& boxes=room.places();
-    {auto* w=physEnd(doors.words,10*defs.size());auto* n=physEnd(doors.numbers,13*defs.size());
+    {auto* w=fledge::rowEnd(doors.words,10*defs.size());auto* n=fledge::rowEnd(doors.numbers,13*defs.size());
     for(const auto& [id,d]:defs){w=std::ranges::copy(detail_doors::words(id,d),w).out;n=std::ranges::copy(detail_doors::numbers(d),n).out;}}
-    {auto* w=physEnd(now,7*state.doors.size());for(const auto& [id,x]:state.doors)physWrite(w,id,int64_t(x.phase),x.openness,x.openedAt,x.actor,x.locked,x.blocked);}
+    {auto* w=fledge::rowEnd(now,7*state.doors.size());for(const auto& [id,x]:state.doors)fledge::rowWrite(w,id,int64_t(x.phase),x.openness,x.openedAt,x.actor,x.locked,x.blocked);}
     std::vector<const DoorCommand*> order;order.reserve(commands.size());for(const auto& x:commands)order.push_back(&x);
     std::stable_sort(order.begin(),order.end(),[](const auto* a,const auto* b){return a->door!=b->door?a->door<b->door:a->actor<b->actor;});
     for(const auto* x:order){const auto from=int64_t(keys.size());if(x->keys.size()>kPhysMaxKeys)return out;keys.insert(keys.end(),x->keys.begin(),x->keys.end());
-        physAdd(orders.words,x->actor,x->door,int64_t(x->action),x->scripted,from,int64_t(keys.size()));physPut(orders.numbers,x->position);}
+        fledge::rowAdd(orders.words,x->actor,x->door,int64_t(x->action),x->scripted,from,int64_t(keys.size()));physPut(orders.numbers,x->position);}
     shown.resize(state.doors.size());boxes.resize(6*state.doors.size());fledge::HandTold<Real> told{room.row(),room.places()};told.room(2*(order.size()+state.doors.size()));
-    PhysWorld<Collision> world(collision,true);
+    PhysWorld<Collision,true> world(collision);
     if(!fledge::stepDoorRows(interactionLaws(c),doors,now,state.lastTick,tick,orders,keys,world,shown,boxes,told))return out;
     auto& r=out.emplace();physEvents(r.events,told);r.doors.reserve(state.doors.size());const int64_t *w=now.data(),*open=shown.data();const Real* b=boxes.data();
     for(auto& [id,x]:state.doors){x={DoorPhase(w[1]),w[2],uint32_t(w[3]),w[4],w[5]!=0,w[6]!=0};r.doors.push_back({id,x.phase,*open,{physAt(b),physAt(b+3)},x.locked,x.blocked});w+=7;++open;b+=6;}

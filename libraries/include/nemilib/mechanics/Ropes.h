@@ -52,20 +52,20 @@ inline std::optional<RopeReport> stepRopes(const InteractionConfig& c,const Rope
     std::optional<RopeReport> out;
     if(!physTickOk(state.initialized,state.lastTick,tick)||input.bodies.size()>kPhysMaxObjects||input.commands.size()>kPhysMaxCommands)return out;
     PhysRoom room;const auto ropes=room.rows(),now=room.rows(),who=room.rows(),change=room.rows();auto &beads=room.places(),&speeds=room.places(),&shown=room.places();
-    {auto* w=physEnd(ropes.words,7*defs.size());auto* n=physEnd(ropes.numbers,12*defs.size());
+    {auto* w=fledge::rowEnd(ropes.words,7*defs.size());auto* n=fledge::rowEnd(ropes.numbers,12*defs.size());
     for(const auto& [id,d]:defs){w=std::ranges::copy(detail_ropes::words(id,d),w).out;n=std::ranges::copy(detail_ropes::numbers(d),n).out;}}
-    const auto end=[](PhysPlaces& to,const RopeEnd& e){physAdd(to,e.point.x,e.point.y,e.point.z,e.mass);};
+    const auto end=[](PhysPlaces& to,const RopeEnd& e){fledge::rowAdd(to,e.point.x,e.point.y,e.point.z,e.mass);};
     for(const auto& [id,r]:state.ropes){
         const auto from=int64_t(beads.size()/3);const bool odd=r.points.size()!=r.velocities.size();
         if(!odd&&!r.points.empty()){const Real *p=&r.points.front().x,*v=&r.velocities.front().x;beads.insert(beads.end(),p,p+3*r.points.size());speeds.insert(speeds.end(),v,v+3*r.points.size());}
-        physAdd(now.words,id,int64_t(r.a.anchor),int64_t(r.b.anchor),r.a.body,r.b.body,r.broken,from,int64_t(beads.size()/3),odd);end(now.numbers,r.a);end(now.numbers,r.b);now.numbers.push_back(r.tension);
+        fledge::rowAdd(now.words,id,int64_t(r.a.anchor),int64_t(r.b.anchor),r.a.body,r.b.body,r.broken,from,int64_t(beads.size()/3),odd);end(now.numbers,r.a);end(now.numbers,r.b);now.numbers.push_back(r.tension);
     }
     std::vector<const RopeBodyPose*> poses;poses.reserve(input.bodies.size());for(const auto& p:input.bodies)poses.push_back(&p);
     std::sort(poses.begin(),poses.end(),[](const auto* a,const auto* b){return a->body<b->body;});
     for(const auto* p:poses){who.words.push_back(p->body);physPut(who.numbers,p->position);}
     std::vector<const RopeCommand*> order;order.reserve(input.commands.size());for(const auto& x:input.commands)order.push_back(&x);
     std::stable_sort(order.begin(),order.end(),[](const auto* a,const auto* b){return a->rope!=b->rope?a->rope<b->rope:a->end<b->end;});
-    for(const auto* x:order){physAdd(change.words,x->rope,x->end,int64_t(x->action),int64_t(x->anchor.anchor),x->anchor.body);end(change.numbers,x->anchor);}
+    for(const auto* x:order){fledge::rowAdd(change.words,x->rope,x->end,int64_t(x->action),int64_t(x->anchor.anchor),x->anchor.body);end(change.numbers,x->anchor);}
     shown.resize(13*state.ropes.size());fledge::HandTold<Real> told{room.row(),room.places()};told.room(order.size()+state.ropes.size());
     if(!fledge::stepRopeRows(interactionLaws(c),ropes,now,beads,speeds,dt,who,change,shown,told))return out;
     auto& report=out.emplace();physEvents(report.events,told);report.ropes.reserve(state.ropes.size());

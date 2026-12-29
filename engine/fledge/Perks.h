@@ -44,6 +44,22 @@ private:
     size_t before;
 };
 using PerkRoom = CallRows<int64_t>;
+// Room for `many` more numbers at the end of a row, to write one after the other.
+template <class T> inline T* rowEnd(std::vector<T>& row, size_t many) {
+    const size_t from = row.size();
+    row.resize(from + many);
+    return row.data() + from;
+}
+template <class T, class... V> inline void rowWrite(T*& to, const V&... v) {
+    T* p = to;
+    ((*p++ = T(v)), ...);
+    to = p;
+}
+template <class T, class... V> inline void rowAdd(std::vector<T>& row, const V&... v) {
+    T* to = rowEnd(row, sizeof...(v));
+    rowWrite(to, v...);
+}
+
 // What a player has.
 struct PerkHand {
     explicit PerkHand(PerkRoom& room) : player(room.row()), slots(room.row()), gains(room.row()), units(room.row()), offer(room.row()) {}

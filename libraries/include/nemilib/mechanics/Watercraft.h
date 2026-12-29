@@ -20,7 +20,7 @@ struct Hull {Real mass{};Vec3 centerOfMass{};Real inertia{};std::vector<Vec3> po
 inline std::optional<Hull> assembleHull(std::span<const HullBlock> blocks){
     if(blocks.empty()||blocks.size()>4096)return std::nullopt;
     fledge::HandRoom<Real> room;auto &rows=room.places(),&points=room.places();rows.reserve(5*blocks.size());points.resize(4*blocks.size());
-    for(const auto& b:blocks)physAdd(rows,b.position.x,b.position.y,b.position.z,b.mass,b.volume);
+    for(const auto& b:blocks)fledge::rowAdd(rows,b.position.x,b.position.y,b.position.z,b.mass,b.volume);
     std::array<Real,5> n{};const int many=fledge::hullOf<Real>(rows,n,points);if(many<0)return std::nullopt;
     Hull h{n[0],{n[1],n[2],n[3]},n[4]};h.points.reserve(many);h.pointVolume.reserve(many);
     for(int i=0;i<many;++i){const Real* p=points.data()+4*i;h.points.push_back({p[0],p[1],p[2]});h.pointVolume.push_back(p[3]);}
@@ -38,7 +38,7 @@ template<class Water> std::optional<BoatReport> stepBoat(const BoatConfig& c,con
     if(!policyTickOk(state.initialized,state.lastTick,tick)||hull.pointVolume.size()<hull.points.size())return std::nullopt;
     struct Asked {std::array<Real,4> ask{};std::remove_reference_t<Water>* water;} asked{{},&water};
     fledge::HandRoom<Real> room;auto& points=room.places();points.reserve(4*hull.points.size());
-    for(std::size_t i=0;i<hull.points.size();++i){const auto& p=hull.points[i];physAdd(points,p.x,p.y,p.z,hull.pointVolume[i]);}
+    for(std::size_t i=0;i<hull.points.size();++i){const auto& p=hull.points[i];fledge::rowAdd(points,p.x,p.y,p.z,hull.pointVolume[i]);}
     const std::array<Real,9> laws{c.waterDensity,c.gravity,c.linearDrag,c.quadDrag,c.angularDamping,c.maxThrust,c.rudderTurn,c.blockHeight,c.capsizeRoll};
     const std::array<Real,5> frame{hull.mass,hull.centerOfMass.x,hull.centerOfMass.y,hull.centerOfMass.z,hull.inertia};auto s=state;
     std::array<Real,12> n{s.position.x,s.position.y,s.position.z,s.velocity.x,s.velocity.y,s.velocity.z,s.yaw,s.pitch,s.roll,s.yawRate,s.pitchRate,s.rollRate};std::array<Real,2> told{};

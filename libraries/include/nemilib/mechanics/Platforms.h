@@ -16,8 +16,8 @@ using PlatformDefs=std::map<int64_t,PlatformDef>;
 namespace detail_platforms {
 inline fledge::PlatformRows<Real> rows(PhysRoom& room){auto &words=room.row(),&waits=room.row();auto &numbers=room.places(),&places=room.places();return {words,numbers,places,waits};}
 inline void put(const fledge::PlatformRows<Real>& r,int64_t key,const PlatformDef& d){
-    const auto from=int64_t(r.places.size()/3),wait=int64_t(r.waits.size());{auto* w=physEnd(r.places,3*d.waypoints.size());for(auto p:d.waypoints)physWriteAt(w,p);}r.waits.insert(r.waits.end(),d.waits.begin(),d.waits.end());
-    physAdd(r.words,key,int64_t(d.mode),from,int64_t(r.places.size()/3),wait,int64_t(r.waits.size()),key!=d.id);physAdd(r.numbers,d.half.x,d.half.y,d.half.z,d.speed);
+    const auto from=int64_t(r.places.size()/3),wait=int64_t(r.waits.size());{auto* w=fledge::rowEnd(r.places,3*d.waypoints.size());for(auto p:d.waypoints)physWriteAt(w,p);}r.waits.insert(r.waits.end(),d.waits.begin(),d.waits.end());
+    fledge::rowAdd(r.words,key,int64_t(d.mode),from,int64_t(r.places.size()/3),wait,int64_t(r.waits.size()),key!=d.id);fledge::rowAdd(r.numbers,d.half.x,d.half.y,d.half.z,d.speed);
 }
 }
 inline bool valid(const PlatformDef& d){PhysRoom room;const auto r=detail_platforms::rows(room);detail_platforms::put(r,d.id,d);return fledge::soundPlatform(r);}
@@ -44,11 +44,11 @@ inline std::optional<PlatformReport> stepPlatforms(const InteractionConfig& c,co
     for(const auto& [id,d]:defs)detail_platforms::put(platforms,id,d);
     for(const auto& [id,p]:state.platforms){
         const auto from=int64_t(riders.size());riders.insert(riders.end(),p.riders.begin(),p.riders.end());
-        physAdd(now.words,id,p.target,p.waitUntil,p.direction,p.active,p.waiting,p.finished,from,int64_t(riders.size()));physPut(now.numbers,p.position);physPut(now.numbers,p.velocity);physPut(now.numbers,p.delta);
+        fledge::rowAdd(now.words,id,p.target,p.waitUntil,p.direction,p.active,p.waiting,p.finished,from,int64_t(riders.size()));physPut(now.numbers,p.position);physPut(now.numbers,p.velocity);physPut(now.numbers,p.delta);
     }
-    for(const auto& x:commands)physAdd(orders,x.platform,x.active);
+    for(const auto& x:commands)fledge::rowAdd(orders,x.platform,x.active);
     std::vector<RiderContact> order(contacts.begin(),contacts.end());std::sort(order.begin(),order.end(),[](const auto& a,const auto& b){return a.rider<b.rider;});
-    for(const auto& x:order)physAdd(stands,x.rider,x.platform);
+    for(const auto& x:order)fledge::rowAdd(stands,x.rider,x.platform);
     aboard.resize(order.size());fledge::HandTold<Real> told{room.row(),room.places()};told.room(2*state.platforms.size()+order.size()+riders.size());
     if(!fledge::stepPlatformRows(interactionLaws(c),platforms,now,riders,tick,dt,orders,stands,aboard,told))return out;
     auto& r=out.emplace();physEvents(r.events,told);r.platforms.reserve(state.platforms.size());const int64_t* w=now.words.data();const Real* n=now.numbers.data();

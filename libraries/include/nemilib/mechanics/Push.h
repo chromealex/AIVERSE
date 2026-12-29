@@ -39,13 +39,13 @@ template<class Collision> std::optional<PushReport> stepPush(const InteractionCo
     std::optional<PushReport> out;
     if(!physTickOk(state.initialized,state.lastTick,tick)||commands.size()>kPhysMaxCommands)return out;
     PhysRoom room;const auto things=room.rows(),now=room.rows(),who=room.rows();
-    {auto* w=physEnd(things.words,6*defs.size());auto* n=physEnd(things.numbers,5*defs.size());
+    {auto* w=fledge::rowEnd(things.words,6*defs.size());auto* n=fledge::rowEnd(things.numbers,5*defs.size());
     for(const auto& [id,d]:defs){w=std::ranges::copy(detail_push::words(id,d),w).out;n=std::ranges::copy(detail_push::numbers(d),n).out;}}
-    {auto* w=physEnd(now.words,6*state.bodies.size());auto* n=physEnd(now.numbers,12*state.bodies.size());
-    for(const auto& [id,b]:state.bodies){physWrite(w,id,b.actor,b.moveStart,b.moving,b.blocked,b.resisted);physWriteAt(n,b.position,b.velocity,b.from,b.to);}}
+    {auto* w=fledge::rowEnd(now.words,6*state.bodies.size());auto* n=fledge::rowEnd(now.numbers,12*state.bodies.size());
+    for(const auto& [id,b]:state.bodies){fledge::rowWrite(w,id,b.actor,b.moveStart,b.moving,b.blocked,b.resisted);physWriteAt(n,b.position,b.velocity,b.from,b.to);}}
     std::vector<const PushCommand*> order;order.reserve(commands.size());for(const auto& x:commands)order.push_back(&x);
     std::stable_sort(order.begin(),order.end(),[](const auto* a,const auto* b){return a->object!=b->object?a->object<b->object:a->actor<b->actor;});
-    for(const auto* x:order){physAdd(who.words,x->actor,x->object,x->pull);physPut(who.numbers,x->direction);who.numbers.push_back(x->force);}
+    for(const auto* x:order){fledge::rowAdd(who.words,x->actor,x->object,x->pull);physPut(who.numbers,x->direction);who.numbers.push_back(x->force);}
     fledge::HandTold<Real> told{room.row(),room.places()};told.room(3*state.bodies.size());
     PhysWorld<Collision> world(collision);
     if(!fledge::stepPushed(interactionLaws(c),things,now,state.lastTick,tick,dt,who,world,told))return out;
