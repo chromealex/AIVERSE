@@ -455,6 +455,61 @@ fn send_id(h: host.Host, id: u64, to: vec.V3) -> ! {
 	fail("stable ID is missing or tombstoned")
 }
 
+// ---- a car given over from outside ----
+
+// What is wrong with those in a car that shall go over, "" if nothing is.
+fn _torn(h: host.Host, e: pools.Entity, d: vehicles.VehicleDrive) -> str {
+	let drives = d.driver.index!=pools.NONE
+	if drives&&!pools.alive(h.g.living, d.driver) { return "vehicle driver is stale" }
+	if drives&&_rides(h, d.driver)!=0&&_rides(h, d.driver)!=pools.packed(e)+1 { return "driver occupant points to another vehicle" }
+	let known = [e]
+	if drives { push(known, d.driver) }
+	let seen: {long: bool} = {}
+	for seat in pairs.in_order_of_keys(d.seats.occupants) {
+		let slot = d.seats.occupants[seat]
+		if seat<=0||slot<=0||has(seen, slot) { return "duplicate or invalid seat occupants" }
+		seen[slot] = true
+		let who = _slot(h, slot)
+		if !pools.alive(h.g.living, who)||who==e { return "seat actor has no live ECS entity" }
+		if _rides(h, who)!=0&&_rides(h, who)!=pools.packed(e)+1 { return "seat actor belongs to another vehicle" }
+		push(known, who)
+	}
+	let grid = h.g.vehicle_occupant
+	for i in 0..len(grid.owner) {
+		if grid.data[i].vehicle!=e&&any(known, x => x==grid.owner[i]) { return "inconsistent reverse occupant link" }
+	}
+	return ""
+}
+
+// A car with a type and all in it goes from the region `from` to the one that it stands in now, `to` (three numbers each), at once and not at the end
+// of the tick: all of them or, with an error, none.
+fn hand_over(h: host.Host, e: pools.Entity, from, to: [int]) -> ! {
+	let row = _car(h, e)
+	if h.regions==none||row==len(h.cars.owner) { fail("world-space region ownership or vehicle is unavailable") }
+	let r = pairs.the(h.regions)
+	if !actor.ready(h) { fail("destination collision/navigation is not ready") }
+	let at = host.car_pos(h.cars, row)
+	if actor_land.is_open(h)&&!actor_land.covers_around(h, at, num.of(2)) { fail("destination vehicle bounds are not collision resident") }
+	if _cell(h, at.x)!=to[0]||_cell(h, at.y)!=to[1]||_cell(h, at.z)!=to[2] { fail("vehicle has not reached the destination region") }
+	let drive = vehicles.drive_of(h.g, e)
+	if drive==none { fail("entity is not a shared VehicleDrive") }
+	let d = pairs.the(drive)
+	let why = _torn(h, e, d)
+	if why!="" { fail(why) }
+	let moving: [book.Owned] = []
+	for who in _crew(h, e, d)? {
+		let id = id_of(r, pools.unpacked(who))
+		if id==0 { fail("vehicle group member lacks stable region identity") }
+		let at = _row(r, id)
+		if at<0||r.b.rows[at].live!=1||r.b.rows[at].x!=from[0]||r.b.rows[at].y!=from[1]||r.b.rows[at].z!=from[2] {
+			fail("vehicle group has stale or conflicting region owners")
+		}
+		push(moving, r.b.rows[at])
+	}
+	_room(r.b, len(moving))
+	if !book.transfer(r.b.rows, r.b.notes, r.b.before, r.b.book, moving, to[0], to[1], to[2], true) { fail("transfer failed ledger validation; no owner changed") }
+}
+
 // Before the keys of a tick: only what was ordered up to now is done in it, if the world is there for the tick.
 fn ready(h: host.Host, there: bool) { if let r = h.regions { r.ready = there ? map(r.moves, x => Move { id: x.id, to: x.to }) : [] } }
 
