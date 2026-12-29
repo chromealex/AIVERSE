@@ -1,0 +1,190 @@
+// Pictures for networks that make a picture from a picture (engine/neural/NeuralImage.h): tiles in and out, a plain change of size,
+// how much two pictures differ, files in PPM. A picture has four bytes a pixel: red, green, blue, alpha.
+
+// Red, green and blue of a square of the picture, one after the other, from 0 to 1. Outside of the picture its edge goes on.
+fn take(x: [f32], pixels: [u8], wide, high, left, top, side: int) {
+	let plane = side*side
+	for v in 0..side {
+		let row = inside(top+v, high)*wide
+		for u in 0..side {
+			let from = (row+inside(left+u, wide))*4
+			let to = v*side+u
+			x[to] = f32(pixels[from])/255.0
+			x[to+plane] = f32(pixels[from+1])/255.0
+			x[to+2*plane] = f32(pixels[from+2])/255.0
+		}
+	}
+}
+
+fn inside(x, size: int) -> int = max(0, min(x, size-1))
+
+// To the nearest whole number, for numbers from 0 on.
+fn near(x: f32) -> int = int(f64(x)+0.5)
+
+// Writes a part of an answer of the network, `side` pixels wide, into the picture. The part begins at `skip` in both directions.
+fn put(pixels: [u8], y: [f32], pixels_wide, left, top, part_wide, part_high, side, skip: int) {
+	let plane = side*side
+	for v in 0..part_high {
+		let from = (skip+v)*side+skip
+		let to = ((top+v)*pixels_wide+left)*4
+		for u in 0..part_wide {
+			for c in 0..3 {
+				pixels[to+u*4+c] = near(max(0.0, min(y[from+u+c*plane], 1.0))*255.0)
+			}
+		}
+	}
+}
+
+struct Between {
+	low, high: [int]
+	share: [f32] // of `high`
+}
+
+fn between(to, from: int) -> Between {
+	let b = Between { low: array(to, 0), high: array(to, 0), share: array(to, 0.0) }
+	for i in 0..to {
+		let at = max(0.0, min((f32(i)+0.5)*f32(from)/f32(to)-0.5, f32(from-1)))
+		let low = int(at)
+		b.low[i] = low
+		b.high[i] = min(low+1, from-1)
+		b.share[i] = at-f32(low)
+	}
+	return b
+}
+
+// The picture in another size: the four pixels around each place, weighed.
+fn resize(out: [u8], out_wide, out_high: int, pixels: [u8], wide, high: int) {
+	let across = between(out_wide, wide)
+	let down = between(out_high, high)
+	for y in 0..out_high {
+		let upper = down.low[y]*wide
+		let lower = down.high[y]*wide
+		let fy = down.share[y]
+		for x in 0..out_wide {
+			let left = across.low[x]
+			let right = across.high[x]
+			let fx = across.share[x]
+			let to = (y*out_wide+x)*4
+			for c in 0..4 {
+				let a = f32(pixels[(upper+left)*4+c])*(1.0-fx)+f32(pixels[(upper+right)*4+c])*fx
+				let b = f32(pixels[(lower+left)*4+c])*(1.0-fx)+f32(pixels[(lower+right)*4+c])*fx
+				out[to+c] = near(max(0.0, min(a*(1.0-fy)+b*fy, 255.0)))
+			}
+		}
+	}
+}
+
+// How close the colours of two pictures of one size are, in decibels; 99 if they are the same.
+fn closeness(a, b: [u8]) -> f64 {
+	var squares: long = 0
+	for i in 0..len(a)/4 {
+		for c in 0..3 {
+			let d = a[i*4+c]-b[i*4+c]
+			squares += d*d
+		}
+	}
+	if squares==0 {
+		return 99.0
+	}
+	return 10.0*math.log10(255.0*255.0/(f64(squares)/(f64(len(a)/4)*3.0)))
+}
+
+fn _space(c: int) -> bool = c==' '||c>=9&&c<=13
+
+// A word of the head of a PPM file from byte `at` on, and the place behind it. Lines that begin with # are remarks.
+fn _word(file: [u8], at: int) -> [int] {
+	var from = at
+	while from<len(file)&&(_space(file[from])||file[from]=='#') {
+		if file[from]=='#' {
+			while from<len(file)&&file[from]!='\n' { from++ }
+		} else {
+			from++
+		}
+	}
+	var to = from
+	while to<len(file)&&!_space(file[to]) { to++ }
+	return [from, to]
+}
+
+// A size of a PPM file, or 0.
+fn _size(file: [u8], word: [int]) -> int {
+	if word[1]-word[0]>9 {
+		return 0
+	}
+	var n = 0
+	for i in word[0]..word[1] {
+		if file[i]<'0'||file[i]>'9' {
+			return 0
+		}
+		n = n*10+file[i]-'0'
+	}
+	return n
+}
+
+struct Ppm {
+	wide, high: int
+	from: int // where its colours begin
+}
+
+// The head of a binary PPM file with 8 bits a colour.
+fn ppm(file: [u8]) -> Ppm? {
+	let kind = _word(file, 0)
+	if kind[1]-kind[0]!=2||file[kind[0]]!='P'||file[kind[0]+1]!='6' {
+		return none
+	}
+	let w = _word(file, kind[1])
+	let h = _word(file, w[1])
+	let most = _word(file, h[1])
+	let wide = _size(file, w)
+	let high = _size(file, h)
+	let from = most[1]+1
+	if wide==0||high==0||_size(file, most)!=255||long(len(file))<from+long(wide)*high*3 {
+		return none
+	}
+	return Ppm { wide, high, from }
+}
+
+fn from_ppm(pixels: [u8], file: [u8], from: int) {
+	for i in 0..len(pixels)/4 {
+		for c in 0..3 {
+			pixels[i*4+c] = file[from+i*3+c]
+		}
+		pixels[i*4+3] = 255
+	}
+}
+
+fn to_ppm(pixels: [u8], wide, high: int) -> [u8] {
+	let head = $"P6\n{wide} {high}\n255\n"
+	let out: [u8] = array(len(head)+wide*high*3, 0)
+	for i in 0..len(head) {
+		out[i] = head[i]
+	}
+	for i in 0..wide*high {
+		for c in 0..3 {
+			out[len(head)+i*3+c] = pixels[i*4+c]
+		}
+	}
+	return out
+}
+
+test "a file and back" {
+	let pixels: [u8] = [1, 2, 3, 255, 4, 5, 6, 255]
+	let file = to_ppm(pixels, 2, 1)
+	if let head = ppm(file) {
+		assert head.wide==2&&head.high==1
+		let again: [u8] = array(8, 0)
+		from_ppm(again, file, head.from)
+		assert closeness(pixels, again)==99.0
+	} else {
+		assert false
+	}
+	pop(file)
+	assert ppm(file)==none
+}
+
+test "the same size changes nothing" {
+	let pixels: [u8] = [1, 2, 3, 255, 4, 5, 6, 255]
+	let out: [u8] = array(8, 0)
+	resize(out, 2, 1, pixels, 2, 1)
+	assert closeness(pixels, out)==99.0
+}

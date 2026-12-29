@@ -1,0 +1,465 @@
+// Authored routes between the points of a garrison game (engine/game/RoutesData.h): the keys of the rules, the routes and the screen of a map, and
+// the lines that units walk: Catmull-Rom curves through the points of a route, one beside the other, cut at both ends.
+use game_data as data
+use game_rows as doc
+use json_out as put
+use packet
+use real
+use rules_data
+use rules_doc as rules
+
+const _MOST_LINES = 8
+const _SLOW: long = 2 // the bit of a zone where units are slower
+
+fn _above_zero[T: real.Real](x: T) -> bool = real.whole(x, 0)<x
+
+fn _not_below[T: real.Real](x: T) -> T = real.most(real.whole(x, 0), x)
+
+fn read_rules[T: real.Real](b: rules.Book[T], lanes: doc.At, r: rules_data.RouteRules[T]) -> ! {
+	let j = rules.at(b, lanes, "routes")
+	if !rules.is_null(b, j) {
+		if !rules.is_object(b, j) { fail("rules lanes.routes: expected an object") }
+		r.lines = int(_within(rules.whole(b, j, "lines", r.lines)?, 1, _MOST_LINES))
+		r.column_padding = rules.number(b, j, "columnPadding", r.column_padding)?
+		r.fly_column_padding = rules.number(b, j, "flyColumnPadding", r.fly_column_padding)?
+		r.trim = _not_below(rules.number(b, j, "trim", r.trim)?)
+		r.smooth = int(_within(rules.whole(b, j, "smooth", r.smooth)?, 0, 64))
+		r.in_out = _not_below(rules.number(b, j, "inOut", r.in_out)?)
+		r.jitter = _not_below(rules.number(b, j, "jitter", r.jitter)?)
+		r.fade = _not_below(rules.number(b, j, "fade", r.fade)?)
+		r.coverage_step = rules.number(b, j, "coverageStep", r.coverage_step)?
+		if !_above_zero(r.coverage_step) { fail("rules lanes.routes.coverageStep: must be > 0") }
+	}
+	let g = rules.at(b, lanes, "groups")
+	if rules.is_null(b, g) { return }
+	if rules.is_truth(b, g) {
+		r.groups = rules.as_flag(b, g, false)
+		return
+	}
+	if !rules.is_object(b, g) { fail("rules lanes.groups: expected an object or true") }
+	r.groups = rules.flag(b, g, "enabled", true)
+	r.row_spacing = rules.number(b, g, "rowSpacing", r.row_spacing)?
+	r.fly_row_spacing = rules.number(b, g, "flyRowSpacing", r.fly_row_spacing)?
+	r.fly_all = rules.flag(b, g, "flyAll", r.fly_all)
+	r.fly_single = rules.flag(b, g, "flySingle", r.fly_single)
+	if !_above_zero(r.row_spacing)||!_above_zero(r.fly_row_spacing) { fail("rules lanes.groups: rowSpacing must be > 0") }
+}
+
+// `n` as an int of C++, which keeps its low 32 bits, between two numbers.
+fn _within(n, low, high: long) -> long = min(max(long(unchecked(int(n))), low), high)
+
+// ---- a route ----
+
+struct _Covered[T] {
+	tower: str
+	distances: [T]
+}
+
+struct Route[T] {
+	from, to: str
+	points: [real.Flat[T]]
+	offsets: [T] // eight for each point: how much farther to the side each line goes
+	zones: [long]
+	slow: [T]
+	lines: [[real.Flat[T]]]
+	blockers: [str]
+	covered: [_Covered[T]]
+	flying: bool
+}
+
+fn _bare[T](from, to: str, points: [real.Flat[T]]) -> Route[T] {
+	return Route { from, to, points, offsets: [], zones: [], slow: [], lines: [], blockers: [], covered: [], flying: false }
+}
+
+fn _fault(index: int, what: str) -> str = $"map route {index}: {what}"
+
+// Two numbers; no items when it is something else.
+fn _spot[T: real.Real](b: rules.Book[T], j: doc.At) -> [real.Flat[T]]! {
+	let v = rules.items(b, j)
+	if len(v)<2||!rules.is_number(b, v[0])||!rules.is_number(b, v[1]) {
+		let none_: [real.Flat[T]] = []
+		return none_
+	}
+	let x = rules.as_real(b, v[0], b.one)?
+	return [real.Flat { x: x, y: rules.as_real(b, v[1], b.one)? }]
+}
+
+fn read_route[T: real.Real](b: rules.Book[T], j: doc.At, index: int) -> Route[T]! {
+	if !rules.is_object(b, j) { fail(_fault(index, "expected an object")) }
+	let r = _bare[T](rules.text(b, j, "from", ""), rules.text(b, j, "to", ""), [])
+	if r.from==""||r.to=="" { fail(_fault(index, "needs \"from\" and \"to\" (entity ids)")) }
+	if r.from==r.to { fail(_fault(index, "\"from\" and \"to\" are the same entity")) }
+	let nothing = real.whole(b.one, 0)
+	let points = rules.places(b, rules.at(b, j, "points"))
+	for i in 0..len(points) {
+		let p = points[i]
+		let whole = rules.is_object(b, p)
+		let spot = _spot(b, whole ? rules.at(b, p, "at") : p)?
+		if len(spot)==0 {
+			fail(_fault(index, "point "+str(i)+(whole ? ": \"at\" must be [x, z]" : ": expected [x, z] or {\"at\": [x, z], ...}")))
+		}
+		push(r.points, spot[0])
+		let side = array(_MOST_LINES, nothing)
+		var zone: long = 0
+		var slow = nothing
+		if whole {
+			let o = rules.at(b, p, "offsets")
+			if !rules.is_null(b, o)&&!rules.is_list(b, o) { fail(_fault(index, $"point {i}: \"offsets\" must be an array of numbers")) }
+			let all = rules.items(b, o)
+			for k in 0..min(len(all), _MOST_LINES) { side[k] = rules.as_real(b, all[k], nothing)? }
+			zone = max(rules.whole(b, p, "zone", 0)?, 0)&0xffffffff
+			slow = rules.number(b, p, "slowdown", nothing)?
+		}
+		for x in side { push(r.offsets, x) }
+		push(r.zones, zone)
+		push(r.slow, slow)
+	}
+	if len(points)<2 { fail(_fault(index, "needs at least 2 points")) }
+	let lines = rules.places(b, rules.at(b, j, "lines"))
+	for k in 0..len(lines) {
+		let nodes = rules.places(b, lines[k])
+		let line: [real.Flat[T]] = []
+		for i in 0..len(nodes) {
+			let spot = _spot(b, nodes[i])?
+			if len(spot)==0 { fail(_fault(index, $"line {k} node {i}: expected [x, z]")) }
+			push(line, spot[0])
+		}
+		push(r.lines, line)
+	}
+	for x in rules.items(b, rules.at(b, j, "blockers")) { push(r.blockers, rules.as_text(b, x, "")) }
+	for c in rules.items(b, rules.at(b, j, "towersCoverage")) {
+		if !rules.is_object(b, c)||rules.text(b, c, "point", "")=="" { fail(_fault(index, "towersCoverage entries need \"point\" (entity id) and \"distances\"")) }
+		let distances: [T] = []
+		for x in rules.items(b, rules.at(b, c, "distances")) { push(distances, rules.as_real(b, x, nothing)?) }
+		if len(distances)>21 { fail(_fault(index, "towersCoverage: at most 21 distances")) }
+		push(r.covered, _Covered { tower: rules.text(b, c, "point", ""), distances })
+	}
+	r.flying = rules.flag(b, j, "flying", false)
+	return r
+}
+
+// ---- between C++ and here ----
+
+fn _put_flats[T: packet.Sent](p: packet.Packet, all: [real.Flat[T]]) {
+	packet.put(p, len(all))
+	for v in all {
+		packet.real_out(p, v.x)
+		packet.real_out(p, v.y)
+	}
+}
+
+fn _put_reals[T: packet.Sent](p: packet.Packet, all: [T]) {
+	packet.put(p, len(all))
+	for v in all { packet.real_out(p, v) }
+}
+
+fn _flat_in[T: packet.Sent](p: packet.Packet, one: T) -> real.Flat[T] {
+	let x = packet.real_in(p, one)
+	return real.Flat { x: x, y: packet.real_in(p, one) }
+}
+
+fn _flats[T: packet.Sent](p: packet.Packet, one: T) -> [real.Flat[T]] = map(range(0, packet.number(p)), _ => _flat_in(p, one))
+
+fn _reals[T: packet.Sent](p: packet.Packet, one: T) -> [T] = map(range(0, packet.number(p)), _ => packet.real_in(p, one))
+
+fn put_route[T: packet.Sent](p: packet.Packet, r: Route[T]) {
+	packet.text(p, r.from)
+	packet.text(p, r.to)
+	_put_flats(p, r.points)
+	_put_reals(p, r.offsets)
+	packet.put(p, len(r.zones))
+	for z in r.zones { packet.put(p, z) }
+	_put_reals(p, r.slow)
+	put_lines(p, r.lines)
+	packet.put(p, len(r.blockers))
+	for s in r.blockers { packet.text(p, s) }
+	packet.put(p, len(r.covered))
+	for c in r.covered {
+		packet.text(p, c.tower)
+		_put_reals(p, c.distances)
+	}
+	packet.flag(p, r.flying)
+}
+
+fn take_route[T: packet.Sent](p: packet.Packet, one: T) -> Route[T] {
+	let from = packet.word(p)
+	let to = packet.word(p)
+	let points = _flats(p, one)
+	let offsets = _reals(p, one)
+	let zones = map(range(0, packet.number(p)), _ => packet.take(p))
+	let slow = _reals(p, one)
+	let lines = map(range(0, packet.number(p)), _ => _flats(p, one))
+	let blockers = map(range(0, packet.number(p)), _ => packet.word(p))
+	let covered = map(range(0, packet.number(p)), _ => _covered(p, one))
+	return Route { from, to, points, offsets, zones, slow, lines, blockers, covered, flying: packet.truth(p) }
+}
+
+fn _covered[T: packet.Sent](p: packet.Packet, one: T) -> _Covered[T] {
+	let tower = packet.word(p)
+	return _Covered { tower, distances: _reals(p, one) }
+}
+
+fn put_lines[T: packet.Sent](p: packet.Packet, lines: [[real.Flat[T]]]) {
+	packet.put(p, len(lines))
+	for line in lines { _put_flats(p, line) }
+}
+
+fn put_screen[T: packet.Sent](p: packet.Packet, s: Screen[T]) {
+	for x in [s.size.x, s.size.y, s.middle.x, s.middle.y, s.left, s.right, s.top, s.bottom, s.smooth] { packet.real_out(p, x) }
+}
+
+// ---- to JSON ----
+
+fn _shown[T: real.Real](o: put.Out, x: T) { put.decimal(o, real.float(x), 5) }
+
+fn _shown_flat[T: real.Real](o: put.Out, v: real.Flat[T]) {
+	put.list(o, 2)
+	_shown(o, v.x)
+	_shown(o, v.y)
+}
+
+fn write_route[T: real.Real](r: Route[T]) -> [int] {
+	let o = put.new_out()
+	let nothing = real.whole(r.points[0].x, 0)
+	put.object(o, 3+(len(r.lines)>0 ? 1 : 0)+(len(r.blockers)>0 ? 1 : 0)+(len(r.covered)>0 ? 1 : 0)+(r.flying ? 1 : 0))
+	put.word_at(o, "from", r.from)
+	put.word_at(o, "to", r.to)
+	put.name(o, "points")
+	put.list(o, len(r.points))
+	for i in 0..len(r.points) {
+		let side = i*_MOST_LINES<len(r.offsets) ? r.offsets[i*_MOST_LINES..(i+1)*_MOST_LINES] : []
+		let zone: long = i<len(r.zones) ? r.zones[i] : 0
+		let slow = i<len(r.slow) ? r.slow[i] : nothing
+		if all(side, x => x==nothing)&&zone==0&&slow==nothing {
+			_shown_flat(o, r.points[i])
+			continue
+		}
+		let slower = real.steps(slow)!=0
+		put.object(o, 2+(zone!=0 ? 1 : 0)+(slower ? 1 : 0))
+		put.name(o, "at")
+		_shown_flat(o, r.points[i])
+		put.name(o, "offsets")
+		put.list(o, len(side))
+		for x in side { _shown(o, x) }
+		if zone!=0 { put.whole_at(o, "zone", zone) }
+		if slower {
+			put.name(o, "slowdown")
+			_shown(o, slow)
+		}
+	}
+	if len(r.lines)>0 {
+		put.name(o, "lines")
+		put.list(o, len(r.lines))
+		for line in r.lines {
+			put.list(o, len(line))
+			for v in line { _shown_flat(o, v) }
+		}
+	}
+	if len(r.blockers)>0 {
+		put.name(o, "blockers")
+		put.list(o, len(r.blockers))
+		for s in r.blockers { put.word(o, s) }
+	}
+	if len(r.covered)>0 {
+		put.name(o, "towersCoverage")
+		put.list(o, len(r.covered))
+		for c in r.covered {
+			put.object(o, 2)
+			put.word_at(o, "point", c.tower)
+			put.name(o, "distances")
+			put.list(o, len(c.distances))
+			for x in c.distances { _shown(o, x) }
+		}
+	}
+	if r.flying {
+		put.name(o, "flying")
+		put.truth(o, true)
+	}
+	return o.rows
+}
+
+// ---- the lines ----
+
+fn _unit[T: real.Real](v: real.Flat[T]) -> real.Flat[T] {
+	let long_ = real.root(real.dot(v, v))
+	let nothing = real.whole(v.x, 0)
+	return nothing<long_ ? real.Flat { x: v.x/long_, y: v.y/long_ } : real.Flat { x: nothing, y: nothing }
+}
+
+// A curve through the nodes with steps-1 more points between two of them.
+fn _curve[T: real.Real](nodes: [real.Flat[T]], steps: int) -> [real.Flat[T]] {
+	let out = [nodes[0]]
+	let one = nodes[0].x
+	// how much of the four nodes around counts at each step
+	let share: [T] = []
+	let half = real.ratio(one, 1, 2)
+	let more = real.ratio(one, 3, 2)
+	let most = real.ratio(one, 5, 2)
+	for s in 1..steps+1 {
+		let t = real.part(real.whole(one, s), steps)
+		let t2 = t*t
+		let t3 = t2*t
+		push(share, real.minus(half)*t3+t2-half*t)
+		push(share, more*t3-most*t2+real.whole(one, 1))
+		push(share, real.minus(more)*t3+real.times(t2, 2)+half*t)
+		push(share, half*t3-half*t2)
+	}
+	let last = len(nodes)-1
+	for i in 0..last {
+		let a = nodes[max(i-1, 0)]
+		let b = nodes[i]
+		let c = nodes[i+1]
+		let d = nodes[min(i+2, last)]
+		for s in 0..steps {
+			let k = s*4
+			push(out, real.Flat {
+				x: a.x*share[k]+b.x*share[k+1]+c.x*share[k+2]+d.x*share[k+3], y: a.y*share[k]+b.y*share[k+1]+c.y*share[k+2]+d.y*share[k+3]
+			})
+		}
+	}
+	return out
+}
+
+fn _towards[T: real.Real](from, to: real.Flat[T], step: T) -> real.Flat[T] {
+	let way = real.less(to, from)
+	let far = real.root(real.dot(way, way))
+	return !(step<far)||far==real.whole(step, 0) ? to : real.plus(from, real.scaled(way, step/far))
+}
+
+fn _square[T: real.Real](a, b: real.Flat[T]) -> T {
+	let v = real.less(a, b)
+	return real.dot(v, v)
+}
+
+// Cuts both ends, as the routes that exist were drawn for: at the start the node that moves stays only when nodes within `off` went away; at the
+// end it always goes.
+fn _trimmed[T: real.Real](line: [real.Flat[T]], off: T) -> [real.Flat[T]] {
+	let n = len(line)
+	if n<2||!(real.times(off, 4)<real.distance(line[0], line[n-1])) { return line }
+	let near = off*off
+	var i = 1
+	while i<n&&!(near<_square(line[i], line[0])) { i += 1 }
+	// i-1 nodes went away, and the last place of them holds the node that moves
+	let out: [real.Flat[T]] = []
+	if i==n { return out }
+	if i>1 { push(out, _towards(line[0], line[i], off)) }
+	for k in (i>1 ? i+1 : i)..n { push(out, line[k]) }
+	var end = len(out)-1
+	while end>0&&!(near<_square(out[end-1], out[len(out)-1])) { end -= 1 }
+	while len(out)>max(end, 0) { pop(out) }
+	return out
+}
+
+fn _right[T: real.Real](v: real.Flat[T]) -> real.Flat[T] = _unit(real.Flat { x: real.minus(v.y), y: v.x })
+
+// How far line `k` goes from a point between two others.
+fn _aside[T: real.Real](at, before, next: real.Flat[T], more: T, k: int, width: T) -> real.Flat[T] {
+	let first = _right(real.less(at, before))
+	var side = _unit(real.plus(first, _right(real.less(next, at))))
+	let nothing = real.whole(width, 0)
+	if side.x==nothing&&side.y==nothing { side = first }
+	let half = real.ratio(width, 1, 2)
+	let column = k<2 ? half : k%2==0 ? half+real.ratio(width, k, 2) : real.ratio(width, k, 2)
+	let off = real.plus(real.scaled(side, width*column), real.scaled(side, more))
+	return k%2==0 ? real.Flat { x: nothing-off.x, y: nothing-off.y } : off
+}
+
+fn walk_lines[T: real.Real](r: Route[T], rules_: rules_data.RouteRules[T]) -> [[real.Flat[T]]] {
+	let out: [[real.Flat[T]]] = []
+	let n = len(r.points)
+	let width = r.flying ? rules_.fly_column_padding : rules_.column_padding
+	for k in 0..int(rules_.lines) {
+		var way = r.points
+		if k<len(r.lines)&&len(r.lines[k])>1 {
+			way = r.lines[k]
+		} else {
+			way = map(range(0, n), i => i==0||i==n-1 ? r.points[i] : real.plus(r.points[i], _aside(r.points[i], r.points[i-1], r.points[i+1], _more(r, i, k), k, width)))
+		}
+		let line = _trimmed(_curve(way, int(rules_.smooth)+1), rules_.trim)
+		push(out, len(line)<2 ? [way[0], way[len(way)-1]] : line)
+	}
+	return out
+}
+
+fn _more[T: real.Real](r: Route[T], point, line: int) -> T {
+	let i = point*_MOST_LINES+line
+	return i<len(r.offsets) ? r.offsets[i] : real.whole(r.points[0].x, 0)
+}
+
+fn length[T: real.Real](points: [real.Flat[T]], one: T) -> T {
+	var sum = real.whole(one, 0)
+	for i in 1..len(points) { sum = sum+real.distance(points[i], points[i-1]) }
+	return sum
+}
+
+// How long a route is for a computer player: parts between two slow points count more.
+fn felt_length[T: real.Real](r: Route[T], one: T) -> T {
+	let nothing = real.whole(one, 0)
+	var sum = nothing
+	for i in 1..len(r.points) {
+		var part = real.distance(r.points[i], r.points[i-1])
+		if i<len(r.zones)&&(r.zones[i]&r.zones[i-1]&_SLOW)!=0 {
+			let slow = real.most(r.slow[i-1], r.slow[i])
+			if nothing<slow { part = part*slow }
+		}
+		sum = sum+part
+	}
+	return sum
+}
+
+// The points of a route through the air: straight up and down at the ends.
+fn flight[T: real.Real](from, to: real.Flat[T], in_out: T) -> [real.Flat[T]] {
+	let way = real.less(to, from)
+	let far = real.root(real.dot(way, way))
+	let along = _unit(way)
+	let up = real.plus(from, real.scaled(along, in_out))
+	let down = real.plus(from, real.scaled(along, far-in_out))
+	let two = real.whole(in_out, 2)
+	let sum = real.plus(up, down)
+	return [from, up, real.Flat { x: sum.x/two, y: sum.y/two }, down, to]
+}
+
+// ---- the screen of a map ----
+
+struct Screen[T] {
+	size, middle: real.Flat[T]
+	left, right, top, bottom, smooth: T
+}
+
+fn read_screen[T: real.Real](b: rules.Book[T], j: doc.At, wide, high: long, smooth: T) -> Screen[T]! {
+	if !rules.is_object(b, j) { fail("map screen: expected an object") }
+	let nothing = real.whole(b.one, 0)
+	let size = _spot(b, rules.at(b, j, "size"))?
+	if len(size)==0||!_above_zero(size[0].x)||!_above_zero(size[0].y) { fail("map screen: \"size\" must be [w, h] > 0") }
+	var middle = real.Flat { x: real.part(real.whole(b.one, wide), 2), y: real.part(real.whole(b.one, high), 2) }
+	if rules.has(b, j, "center") {
+		let m = _spot(b, rules.at(b, j, "center"))?
+		if len(m)==0 { fail("map screen: \"center\" must be [x, z]") }
+		middle = m[0]
+	}
+	let ends = array(4, nothing)
+	let e = rules.at(b, j, "bounds")
+	if rules.is_list(b, e) {
+		let all = rules.items(b, e)
+		if len(all)!=4 { fail("map screen: \"bounds\" must be [left, right, top, bottom]") }
+		for i in 0..4 { ends[i] = rules.as_real(b, all[i], nothing)? }
+	} else if rules.is_object(b, e) {
+		let names = ["left", "right", "top", "bottom"]
+		for i in 0..4 { ends[i] = rules.number(b, e, names[i], nothing)? }
+	}
+	return Screen {
+		size: size[0], middle, left: ends[0], right: ends[1], top: ends[2], bottom: ends[3], smooth: _not_below(rules.number(b, j, "smooth", smooth)?)
+	}
+}
+
+// Whether two points are on one screen: neither names any, or both name the same.
+fn together(a, b: [int]) -> bool = len(a)==0&&len(b)==0||any(a, x => find(b, x)>=0)
+
+test "the ends of a line go" {
+	let one = real.Fix { raw: 0 }
+	let line = map(range(0, 9), i => real.Flat { x: real.whole(one, i), y: one })
+	let cut_ = _trimmed(line, real.ratio(one, 1, 2))
+	assert len(cut_)==7&&cut_[0].x.raw==65536&&cut_[6].x.raw==7*65536
+	let more = _trimmed(line, real.ratio(one, 3, 2))
+	assert len(more)==5&&more[0].x.raw==98304
+}

@@ -1,0 +1,1101 @@
+// Diplomacy of campaigns (engine/game/StrategicDiplomacy.h): what players ask of each other, treaties with payments, lords and their vassals,
+// what is signed when a round begins, and all of it as JSON. Relations and treaties themselves are diplomacy.fdg.
+//
+// Between calls a campaign is one list of numbers, which only this file reads.
+
+use data_fields as fields
+use diplomacy as dip
+use game_data as data
+use game_rows as doc
+use json_out as put
+use real
+
+const MOST_PLAYERS = 16
+const _PATIENCE = 10 // for how many rounds a request stays
+const _LATEST = 4294967295
+const _MILLION = 1000000
+const _MOST = 1000000000 // of the number in an event
+
+fn _treaties() -> [str] = ["war", "peace", "nonAggression", "openBorders", "tradePact", "alliance", "vassal"]
+let _LEAST_ROUNDS = [0, 10, 10, 0, 10, 20, 0] // before a treaty can be broken
+
+const OFFER = 0
+const BREAK = 1
+const WAR = 2
+const DEAL = 3
+const END_DEAL = 4
+
+fn _kinds() -> [str] = ["offer", "break", "war", "deal", "endDeal"]
+
+// What `giver` pays: once at the signing, and in every round.
+struct Thing {
+	giver: long
+	what: str
+	now, each: long
+}
+
+struct Request {
+	from, to, kind, treaty, since: long
+	taken: bool
+	things: [Thing]
+	rounds: long
+}
+
+struct Contract {
+	from, to: long
+	left: long // rounds still to pay; 0 for tribute
+	tribute: bool
+	things: [Thing]
+}
+
+struct Trade {
+	what: str
+	much: long
+}
+
+struct Lord { subject, lord: long }
+
+struct Campaign {
+	players, turn: long
+	machines: [bool] // by the number of the player
+	trade: [Trade] // by name
+	world: dip.World
+	asked: [Request] // by pair, as the contracts
+	contracts: [Contract]
+	lords: [Lord] // by subject
+	receipts: [long] // from, to, tribute, paid, rounds left
+	events: [long] // kind, from, to, treaty, a number
+}
+
+const RECEIPT = 5
+const EVENT = 5
+
+fn _rules() -> dip.Rules {
+	let rules: [long] = [1, -1000, 0, 2, 0, 150, 3, 100, 50, 4, 50, 100, 5, 400, 300, 6, -1000, 400]
+	return dip.Rules { rules, truce: 10, shared: 150, war: -300 }
+}
+
+// The numbers: players, round, machines (a bit each), then for each pair of players its treaties (a bit each) and from bit 8 on the end of its truce;
+// behind them the rest.
+const _TURN = 1
+const _MACHINES = 2
+const _LOOKS = 3
+
+fn _spot(a, b: long) -> int {
+	let low = int(min(a, b))
+	let high = int(max(a, b))
+	return _LOOKS+(high-1)*(high-2)/2+low-1
+}
+
+fn _put_text(out: [long], s: str) {
+	push(out, len(s))
+	for i in 0..len(s) { push(out, long(s[i])) }
+}
+
+fn _put_things(out: [long], things: [Thing]) {
+	push(out, len(things))
+	for t in things {
+		push(out, t.giver)
+		push(out, t.now)
+		push(out, t.each)
+		_put_text(out, t.what)
+	}
+}
+
+fn _put_all(out, from: [long]) {
+	push(out, len(from))
+	for v in from { push(out, v) }
+}
+
+fn fold(c: Campaign) -> [long] {
+	let pairs = int(c.players*(c.players-1)/2)
+	let out = array(_LOOKS+pairs, long(0))
+	out[0] = c.players
+	out[_TURN] = c.turn
+	for i in 0..len(c.machines) { if c.machines[i] { out[_MACHINES] = out[_MACHINES]|long(1)<<i } }
+	for p in c.world.pairs {
+		var look = p.truce<<8
+		for i in 0..len(p.treaties)/2 { look = look|long(1)<<int(p.treaties[2*i]) }
+		out[_spot(p.a, p.b)] = look
+	}
+	push(out, len(c.trade))
+	for t in c.trade {
+		push(out, t.much)
+		_put_text(out, t.what)
+	}
+	push(out, len(c.world.pairs))
+	for p in c.world.pairs {
+		push(out, p.a)
+		push(out, p.b)
+		push(out, p.truce)
+		_put_all(out, p.moods)
+		_put_all(out, p.treaties)
+	}
+	push(out, len(c.asked))
+	for r in c.asked {
+		push(out, r.from)
+		push(out, r.to)
+		push(out, r.kind)
+		push(out, r.treaty)
+		push(out, r.since)
+		push(out, r.taken ? 1 : 0)
+		push(out, r.rounds)
+		_put_things(out, r.things)
+	}
+	push(out, len(c.contracts))
+	for t in c.contracts {
+		push(out, t.from)
+		push(out, t.to)
+		push(out, t.left)
+		push(out, t.tribute ? 1 : 0)
+		_put_things(out, t.things)
+	}
+	push(out, len(c.lords))
+	for l in c.lords {
+		push(out, l.subject)
+		push(out, l.lord)
+	}
+	_put_all(out, c.receipts)
+	_put_all(out, c.events)
+	return out
+}
+
+struct _Reader {
+	n: [long]
+	at: int
+}
+
+fn _next(r: _Reader) -> long {
+	r.at += 1
+	return r.n[r.at-1]
+}
+
+fn _next_text(r: _Reader) -> str {
+	let s: [u8] = array(int(_next(r)), 0)
+	for i in 0..len(s) { s[i] = int(_next(r)) }
+	return str(s)
+}
+
+fn _next_all(r: _Reader) -> [long] {
+	let count = int(_next(r))
+	r.at += count
+	return r.n[r.at-count..r.at]
+}
+
+fn _next_things(r: _Reader) -> [Thing] {
+	let out: [Thing] = []
+	for _ in 0..int(_next(r)) {
+		let giver = _next(r)
+		let now = _next(r)
+		let each = _next(r)
+		push(out, Thing { giver, now, each, what: _next_text(r) })
+	}
+	return out
+}
+
+fn _empty(players: long) -> Campaign {
+	let world = dip.World { pairs: [], factions: [] }
+	for p in 1..int(players)+1 { push(world.factions, long(p)) }
+	return Campaign { players, turn: 0, machines: array(int(players)+1, false), trade: [], world, asked: [], contracts: [], lords: [], receipts: [], events: [] }
+}
+
+fn unfold(n: [long]) -> Campaign {
+	let c = _empty(n[0])
+	c.turn = n[_TURN]
+	for i in 0..len(c.machines) { c.machines[i] = n[_MACHINES]>>i&1!=0 }
+	let r = _Reader { n, at: _LOOKS+int(c.players*(c.players-1)/2) }
+	for _ in 0..int(_next(r)) {
+		let much = _next(r)
+		push(c.trade, Trade { much, what: _next_text(r) })
+	}
+	for _ in 0..int(_next(r)) {
+		let a = _next(r)
+		let b = _next(r)
+		let truce = _next(r)
+		let moods = _next_all(r)
+		push(c.world.pairs, dip.Pair { a, b, truce, sum: 0, moods, treaties: _next_all(r) })
+	}
+	for _ in 0..int(_next(r)) {
+		let from = _next(r)
+		let to = _next(r)
+		let kind = _next(r)
+		let treaty = _next(r)
+		let since = _next(r)
+		let taken = _next(r)!=0
+		let rounds = _next(r)
+		push(c.asked, Request { from, to, kind, treaty, since, taken, rounds, things: _next_things(r) })
+	}
+	for _ in 0..int(_next(r)) {
+		let from = _next(r)
+		let to = _next(r)
+		let left = _next(r)
+		let tribute = _next(r)!=0
+		push(c.contracts, Contract { from, to, left, tribute, things: _next_things(r) })
+	}
+	for _ in 0..int(_next(r)) {
+		let subject = _next(r)
+		push(c.lords, Lord { subject, lord: _next(r) })
+	}
+	c.receipts = _next_all(r)
+	c.events = _next_all(r)
+	return c
+}
+
+// Questions that need only the first numbers.
+
+fn _look(n: [long], a, b: long) -> long = a==b||min(a, b)<1||max(a, b)>n[0] ? 0 : n[_spot(a, b)]
+
+fn has(n: [long], a, b, treaty: long) -> bool = _look(n, a, b)>>int(treaty)&1!=0
+
+fn machine(n: [long], p: long) -> bool = p>0&&p<=n[0]&&n[_MACHINES]>>int(p)&1!=0
+
+// One must not attack the other: a treaty stands between them.
+fn protects(n: [long], a, b, round: long) -> bool {
+	let look = _look(n, a, b)
+	return look&1==0&&(look&124!=0||look&2!=0&&(round&_LATEST)<look>>8)
+}
+
+// One may walk through the land of the other.
+fn passage(n: [long], a, b: long) -> bool {
+	if a==b { return true }
+	let look = _look(n, a, b)
+	return look&1==0&&look&104!=0
+}
+
+// Requests.
+
+fn _key(a, b: long) -> long = min(a, b)<<8|max(a, b)
+
+fn _is(c: Campaign, a, b, treaty: long) -> bool = dip._has(c.world, a, b, treaty)
+
+fn _asked(c: Campaign, key: long) -> int {
+	for i in 0..len(c.asked) { if _key(c.asked[i].from, c.asked[i].to)==key { return i } }
+	return -1
+}
+
+fn _contract(c: Campaign, key: long) -> int {
+	for i in 0..len(c.contracts) { if _key(c.contracts[i].from, c.contracts[i].to)==key { return i } }
+	return -1
+}
+
+fn _lord_of(c: Campaign, subject: long) -> long {
+	for l in c.lords { if l.subject==subject { return l.lord } }
+	return 0
+}
+
+fn _ask(c: Campaign, r: Request) {
+	push(c.asked, r)
+	sort_by(c.asked, x => _key(x.from, x.to))
+}
+
+fn _oblige(c: Campaign, t: Contract) {
+	push(c.contracts, t)
+	sort_by(c.contracts, x => _key(x.from, x.to))
+}
+
+fn _rule_over(c: Campaign, l: Lord) {
+	push(c.lords, l)
+	sort_by(c.lords, x => x.subject)
+}
+
+fn _payable(things: [Thing], a, b: long) -> bool {
+	if len(things)==0||len(things)>32||a<=0||b<=0||a==b { return false }
+	for i in 0..len(things) {
+		let t = things[i]
+		if t.giver!=a&&t.giver!=b||len(t.what)==0||len(t.what)>64||t.now<0||t.now>_MILLION||t.each<0||t.each>_MILLION||t.now==0&&t.each==0 { return false }
+		for k in 0..i { if things[k].giver==t.giver&&things[k].what==t.what { return false } }
+	}
+	return true
+}
+
+fn _place(names: [str], name: str) -> int {
+	for i in 0..len(names) { if names[i]==name { return i } }
+	return -1
+}
+
+fn _known(things: [Thing], names: [str]) -> bool {
+	for t in things { if _place(names, t.what)<0 { return false } }
+	return true
+}
+
+// Moves what a contract asks between two rows of `money`, all or nothing. All debts are held against what was there before, so nobody pays with what
+// comes in by the same deal.
+fn _settle[T: real.Real](money: [T], names: [str], a, b: long, things: [Thing], signing: bool) -> bool {
+	let wide = len(names)
+	if !_payable(things, a, b)||!_known(things, names)||int(max(a, b))>=len(money)/max(wide, 1) { return false }
+	let debts = array(len(things), long(0))
+	for i in 0..len(things) {
+		let t = things[i]
+		debts[i] = (t.each+(signing ? t.now : 0))*65536
+		if real.steps(money[int(t.giver)*wide+_place(names, t.what)])<debts[i] { return false }
+	}
+	let old = money[0..len(money)]
+	for i in 0..len(things) {
+		let at = int(things[i].giver)*wide+_place(names, things[i].what)
+		money[at] = real.from_steps(money[at], real.steps(money[at])-debts[i])
+	}
+	for i in 0..len(things) {
+		let at = int(things[i].giver==a ? b : a)*wide+_place(names, things[i].what)
+		let there = real.steps(money[at])
+		if there>9223372036854775807-debts[i] {
+			for k in 0..len(money) { money[k] = old[k] }
+			return false
+		}
+		money[at] = real.from_steps(money[at], there+debts[i])
+	}
+	return true
+}
+
+fn _is_offer(r: Request) -> bool = r.kind==OFFER||r.kind==DEAL
+
+fn _sound(r: Request) -> bool {
+	if r.kind==OFFER&&r.treaty==dip.VASSAL {
+		if r.rounds!=0||!_payable(r.things, r.from, r.to) { return false }
+		for t in r.things { if t.giver!=r.to||t.now!=0||t.each==0 { return false } }
+		return true
+	}
+	if r.kind==DEAL {
+		if !_payable(r.things, r.from, r.to) { return false }
+		for t in r.things { if t.each>0 { return r.rounds>=1&&r.rounds<=100 } }
+		return r.rounds==0
+	}
+	return len(r.things)==0&&r.rounds==0
+}
+
+// No vassal has vassals, and nobody has two lords.
+fn _may_rule(c: Campaign, lord, subject: long) -> bool {
+	if lord==subject { return false }
+	for l in c.lords { if l.subject==lord||l.subject==subject||l.lord==subject { return false } }
+	return true
+}
+
+fn _joined(routes: [long], a, b: long) -> bool {
+	for i in 0..len(routes)/2 { if _key(routes[2*i], routes[2*i+1])==_key(a, b) { return true } }
+	return false
+}
+
+fn _may_offer(c: Campaign, a, b, treaty: long, routes: [long]) -> bool {
+	return treaty>=dip.PEACE&&treaty<=dip.ALLIANCE&&!_is(c, a, b, treaty)&&(treaty==dip.PEACE)==_is(c, a, b, dip.WAR)&&
+		(treaty!=dip.TRADE||len(c.trade)>0&&_joined(routes, a, b))
+}
+
+fn _allowed(c: Campaign, r: Request, routes: [long]) -> bool {
+	if !_sound(r) { return false }
+	let free = !_is(c, r.from, r.to, dip.WAR)&&_contract(c, _key(r.from, r.to))<0
+	if r.kind==DEAL { return free }
+	if r.treaty==dip.VASSAL { return free&&!_is(c, r.from, r.to, dip.VASSAL)&&_may_rule(c, r.from, r.to) }
+	return _may_offer(c, r.from, r.to, r.treaty, routes)
+}
+
+fn _may_break(c: Campaign, a, b, treaty, round: long) -> bool {
+	let at = dip._place(c.world, a, b)
+	if treaty==dip.WAR||at<0 { return false }
+	let p = c.world.pairs[at]
+	let place = dip._treaty(p, treaty)
+	return place>=0&&!(treaty==dip.PEACE&&round<p.truce)&&round>=p.treaties[place+1]+_LEAST_ROUNDS[int(treaty)]
+}
+
+fn _may_fight(c: Campaign, a, b, round: long) -> bool {
+	let at = dip._place(c.world, a, b)
+	if at<0 { return true }
+	let p = c.world.pairs[at]
+	if round<p.truce { return false }
+	for i in 0..len(p.treaties)/2 { if !_may_break(c, a, b, p.treaties[2*i], round) { return false } }
+	return true
+}
+
+// Where the facts about a faction (dip.FACT numbers each) are, or -1.
+fn _fact(facts: [long], id: long) -> int {
+	for i in 0..len(facts)/dip.FACT { if facts[dip.FACT*i]==id { return dip.FACT*i } }
+	return -1
+}
+
+fn _active(facts: [long], id: long) -> bool {
+	let at = _fact(facts, id)
+	return at>=0&&(facts[at+dip.F_LAND]>0||facts[at+dip.F_SOLDIERS]>0)
+}
+
+// Reading.
+
+fn _whole(d: doc.Doc, at: doc.At, low, high: long) -> long! {
+	let n = doc.number(d, at)
+	if doc.kind_of(d, at)!=data.NUMBER||!(n>=f64(low)&&n<=f64(high))||floor(n)!=n { fail("Invalid strategic diplomacy integer") }
+	return fields.whole_at(d, at, 0)
+}
+
+fn _whole_in(d: doc.Doc, at: doc.At, name: str, low, high: long) -> long! = _whole(d, doc.value_of(d, at, name), low, high)
+
+fn _there(d: doc.Doc, at: doc.At, name: str) -> bool = doc.value_of(d, at, name).row>=0
+
+fn _truth(d: doc.Doc, at: doc.At, name, error: str) -> bool! {
+	let x = doc.value_of(d, at, name)
+	if doc.kind_of(d, x)!=data.TRUTH { fail(error) }
+	return doc.flag(d, x, false)
+}
+
+fn _names(d: doc.Doc, at: doc.At, known: [str]) -> bool! {
+	if doc.kind_of(d, at)!=data.OBJECT { fail("Invalid strategic diplomacy object") }
+	let seen = array(len(known), false)
+	for row in doc.object_of(d, at).names {
+		let name = doc.text_of(d, row)
+		let i = _place(known, name)
+		if i<0||seen[i] { fail("Unknown or duplicate strategic diplomacy field: "+name) }
+		seen[i] = true
+	}
+	return true
+}
+
+// The items of a list with `most` at most.
+fn _rows(d: doc.Doc, at: doc.At, most: long, error: str) -> [doc.At]! {
+	if doc.kind_of(d, at)!=data.LIST||doc.size_of(d, at)>most { fail(error) }
+	return doc.list_of(d, at)
+}
+
+fn _treaty_in(d: doc.Doc, at: doc.At) -> long! {
+	let i = _place(_treaties(), doc.word(d, at, ""))
+	if i<0 { fail("Unsupported campaign treaty") }
+	return i
+}
+
+fn _kind_in(d: doc.Doc, at: doc.At) -> long! {
+	let i = _place(_kinds(), doc.word(d, at, ""))
+	if i<0 { fail("Invalid diplomacy request") }
+	return i
+}
+
+fn _things(d: doc.Doc, at: doc.At, a, b: long) -> [Thing]! {
+	let out: [Thing] = []
+	for row in _rows(d, at, 32, "Invalid treaty payments")? {
+		_names(d, row, ["giver", "resource", "amount", "perRound"])?
+		let giver = _whole_in(d, row, "giver", 1, MOST_PLAYERS)?
+		let now = _there(d, row, "amount") ? (_whole_in(d, row, "amount", 0, _MILLION)?) : 0
+		let each = _there(d, row, "perRound") ? (_whole_in(d, row, "perRound", 0, _MILLION)?) : 0
+		push(out, Thing { giver, now, each, what: doc.word(d, doc.value_of(d, row, "resource"), "") })
+	}
+	if !_payable(out, a, b) { fail("Invalid or duplicate treaty payment") }
+	sort_by(out, (x, y) => x.giver<y.giver||x.giver==y.giver&&x.what<y.what)
+	return out
+}
+
+fn read(d: doc.Doc, players, round: long) -> [long]! {
+	let j = doc.At { row: 0 }
+	_names(d, j, ["schema", "aiPlayers", "lastRound", "pairs", "tradeIncome", "pending", "lastEvents", "contracts", "overlords", "paymentReceipts"])?
+	let scope = "Invalid strategic diplomacy scope"
+	if players<2||players>MOST_PLAYERS||round<1 { fail(scope) }
+	_whole_in(d, j, "schema", 1, 1)?
+	let machines = _rows(d, doc.value_of(d, j, "aiPlayers"), players, scope)?
+	let all = players*(players-1)/2
+	let pairs = _rows(d, doc.value_of(d, j, "pairs"), all, scope)?
+	let c = _empty(players)
+	for p in machines {
+		let id = int(_whole(d, p, 1, players)?)
+		if c.machines[id] { fail("Duplicate autonomous faction") }
+		c.machines[id] = true
+	}
+	let last = _there(d, j, "lastRound") ? (_whole_in(d, j, "lastRound", 0, round)?) : 0
+	if last!=0&&last!=round { fail("Diplomacy round differs from campaign") }
+	c.turn = last
+	if _there(d, j, "tradeIncome") { _read_trade(c, d, doc.value_of(d, j, "tradeIncome"))? }
+	for row in pairs { _read_pair(c, d, row, round)? }
+	if _there(d, j, "pending") {
+		for row in _rows(d, doc.value_of(d, j, "pending"), all, "Invalid diplomacy request count")? { _read_request(c, d, row, round)? }
+	}
+	if _there(d, j, "overlords") {
+		for row in _rows(d, doc.value_of(d, j, "overlords"), players, "Invalid overlords")? {
+			_names(d, row, ["subject", "lord"])?
+			let subject = _whole_in(d, row, "subject", 1, players)?
+			let lord = _whole_in(d, row, "lord", 1, players)?
+			if !_may_rule(c, lord, subject)||!_is(c, lord, subject, dip.VASSAL) { fail("Invalid vassal direction") }
+			_rule_over(c, Lord { subject, lord })
+		}
+	}
+	if _there(d, j, "contracts") {
+		for row in _rows(d, doc.value_of(d, j, "contracts"), all, "Invalid treaty contract count")? { _read_contract(c, d, row)? }
+	}
+	for p in c.world.pairs {
+		if dip._treaty(p, dip.VASSAL)<0 { continue }
+		let at = _contract(c, _key(p.a, p.b))
+		if at<0||!c.contracts[at].tribute { fail("Vassal treaty lacks directional tribute") }
+	}
+	if _there(d, j, "paymentReceipts") {
+		for row in _rows(d, doc.value_of(d, j, "paymentReceipts"), 121, "Invalid payment receipts")? { _read_receipt(c, d, row)? }
+	}
+	if _there(d, j, "lastEvents") {
+		for row in _rows(d, doc.value_of(d, j, "lastEvents"), 256, "Invalid diplomacy event count")? { _read_event(c, d, row)? }
+	}
+	return fold(c)
+}
+
+fn _read_trade(c: Campaign, d: doc.Doc, at: doc.At) -> bool! {
+	if doc.kind_of(d, at)!=data.OBJECT||doc.size_of(d, at)>16 { fail("Invalid trade income definition") }
+	let all = doc.object_of(d, at)
+	for i in 0..len(all.names) {
+		let what = doc.text_of(d, all.names[i])
+		if len(what)==0||len(what)>64 { fail("Invalid trade income resource") }
+		let much = _whole(d, all.values[i], 1, _MILLION)?
+		for t in c.trade { if t.what==what { fail("Invalid trade income resource") } }
+		push(c.trade, Trade { what, much })
+	}
+	sort_by(c.trade, (x, y) => x.what<y.what)
+	return true
+}
+
+fn _read_pair(c: Campaign, d: doc.Doc, row: doc.At, round: long) -> bool! {
+	_names(d, row, ["a", "b", "relation", "modifiers", "war", "peace", "nonAggression", "openBorders", "tradePact", "alliance", "vassal", "truceUntil"])?
+	let a = _whole_in(d, row, "a", 1, c.players)?
+	let b = _whole_in(d, row, "b", 1, c.players)?
+	if a>=b { fail("Diplomacy pairs must be ordered") }
+	let moods: [long] = []
+	let modifiers = doc.value_of(d, row, "modifiers")
+	if _there(d, row, "relation") {
+		if modifiers.row>=0 { fail("Use initial relation or exact saved modifiers, not both") }
+		let relation = _whole_in(d, row, "relation", -1000, 1000)?
+		if relation!=0 {
+			let mood: [long] = [1, relation, 0, 0]
+			for v in mood { push(moods, v) }
+		}
+	} else if modifiers.row>=0 {
+		for m in _rows(d, modifiers, 112, "Invalid diplomacy modifier count")? {
+			_names(d, m, ["key", "value", "expires", "decay"])?
+			let key = _whole_in(d, m, "key", 1, _MILLION)?
+			let value = _whole_in(d, m, "value", -_MILLION, _MILLION)?
+			let ends = _whole_in(d, m, "expires", 0, _LATEST)?
+			let mood: [long] = [key, value, ends, _whole_in(d, m, "decay", 0, _MILLION)?]
+			var good = c.turn==0||ends==0||ends>c.turn
+			for i in 0..len(moods)/dip.MOOD { if moods[dip.MOOD*i]==key { good = false } }
+			if !good { fail("Invalid or expired saved diplomacy modifier") }
+			for v in mood { push(moods, v) }
+		}
+	}
+	let treaties: [long] = []
+	for t in 0..len(_treaties()) {
+		if !_there(d, row, _treaties()[t]) { continue }
+		push(treaties, long(t))
+		push(treaties, _whole_in(d, row, _treaties()[t], 0, c.turn!=0 ? c.turn : round)?)
+	}
+	let truce = _there(d, row, "truceUntil") ? (_whole_in(d, row, "truceUntil", 0, round+10)?) : 0
+	let p = dip.Pair { a, b, truce, sum: 0, moods, treaties }
+	if dip._war(p)&&(len(treaties)!=2||truce!=0)||truce!=0&&dip._treaty(p, dip.PEACE)<0||dip._treaty(p, dip.TRADE)>=0&&len(c.trade)==0||
+		dip._place(c.world, a, b)>=0 { fail("Invalid or duplicate diplomacy pair") }
+	push(c.world.pairs, p)
+	sort_by(c.world.pairs, x => _key(x.a, x.b))
+	return true
+}
+
+fn _read_request(c: Campaign, d: doc.Doc, row: doc.At, round: long) -> bool! {
+	_names(d, row, ["from", "to", "kind", "treaty", "created", "accepted", "items", "duration"])?
+	let taken = _truth(d, row, "accepted", "Invalid consent flag")?
+	let from = _whole_in(d, row, "from", 1, c.players)?
+	let to = _whole_in(d, row, "to", 1, c.players)?
+	let kind = _kind_in(d, doc.value_of(d, row, "kind"))?
+	let treaty = _treaty_in(d, doc.value_of(d, row, "treaty"))?
+	let since = _whole_in(d, row, "created", 1, round)?
+	let none: [Thing] = []
+	let things = _there(d, row, "items") ? (_things(d, doc.value_of(d, row, "items"), from, to)?) : none
+	let rounds = _there(d, row, "duration") ? (_whole_in(d, row, "duration", 0, 100)?) : 0
+	let r = Request { from, to, kind, treaty, since, taken, things, rounds }
+	let bare = kind==WAR||kind==DEAL||kind==END_DEAL
+	if from==to||bare!=(treaty==dip.WAR)||!_sound(r)||!_is_offer(r)&&taken||round-since>_PATIENCE||_asked(c, _key(from, to))>=0 {
+		fail("Invalid saved diplomacy request")
+	}
+	_ask(c, r)
+	return true
+}
+
+fn _read_contract(c: Campaign, d: doc.Doc, row: doc.At) -> bool! {
+	_names(d, row, ["from", "to", "remaining", "tribute", "items"])?
+	let tribute = _truth(d, row, "tribute", "Invalid tribute flag")?
+	let from = _whole_in(d, row, "from", 1, c.players)?
+	let to = _whole_in(d, row, "to", 1, c.players)?
+	let left = _whole_in(d, row, "remaining", 0, 99)?
+	let things = _things(d, doc.value_of(d, row, "items"), from, to)?
+	var good = from!=to&&!_is(c, from, to, dip.WAR)&&_contract(c, _key(from, to))<0
+	for t in things { if t.now!=0||t.each==0||tribute&&t.giver!=to { good = false } }
+	if tribute ? left!=0||_lord_of(c, to)!=from : left==0||_is(c, from, to, dip.VASSAL) { good = false }
+	if !good { fail("Invalid saved treaty contract") }
+	_oblige(c, Contract { from, to, left, tribute, things })
+	return true
+}
+
+fn _read_receipt(c: Campaign, d: doc.Doc, row: doc.At) -> bool! {
+	_names(d, row, ["from", "to", "tribute", "paid", "remaining"])?
+	let tribute = _truth(d, row, "tribute", "Invalid payment receipt")?
+	let paid = _truth(d, row, "paid", "Invalid payment receipt")?
+	let from = _whole_in(d, row, "from", 1, c.players)?
+	let to = _whole_in(d, row, "to", 1, c.players)?
+	let left = _whole_in(d, row, "remaining", 0, 99)?
+	if from==to||tribute&&left!=0 { fail("Invalid payment parties") }
+	_receipt(c, from, to, tribute, paid, left)
+	return true
+}
+
+fn _receipt(c: Campaign, from, to: long, tribute, paid: bool, left: long) {
+	let all: [long] = [from, to, tribute ? 1 : 0, paid ? 1 : 0, left]
+	for v in all { push(c.receipts, v) }
+}
+
+fn _read_event(c: Campaign, d: doc.Doc, row: doc.At) -> bool! {
+	_names(d, row, ["kind", "a", "b", "treaty", "value"])?
+	let kind = _whole_in(d, row, "kind", 0, 5)?
+	let a = _whole_in(d, row, "a", 1, c.players)?
+	let b = _whole_in(d, row, "b", 1, c.players)?
+	let treaty = _treaty_in(d, doc.value_of(d, row, "treaty"))?
+	let all: [long] = [kind, a, b, treaty, _whole_in(d, row, "value", -_MOST, _MOST)?]
+	if a==b { fail("Invalid diplomacy event parties") }
+	for v in all { push(c.events, v) }
+	return true
+}
+
+// Whether all that is asked and owed is among the goods of the campaign.
+fn known(n: [long], names: [str]) -> bool {
+	let c = unfold(n)
+	for r in c.asked { if !_known(r.things, names) { return false } }
+	for t in c.contracts { if !_known(t.things, names) { return false } }
+	return true
+}
+
+// A good that trade brings and that the campaign has not, or "".
+fn strange(n: [long], names: [str]) -> str {
+	for t in unfold(n).trade { if _place(names, t.what)<0 { return t.what } }
+	return ""
+}
+
+// Writing.
+
+fn _write_things(o: put.Out, things: [Thing]) {
+	put.list(o, len(things))
+	for t in things {
+		put.object(o, 4)
+		put.whole_at(o, "giver", t.giver)
+		put.word_at(o, "resource", t.what)
+		put.whole_at(o, "amount", t.now)
+		put.whole_at(o, "perRound", t.each)
+	}
+}
+
+fn _write_pair(o: put.Out, p: dip.Pair) {
+	put.object(o, 3+len(p.treaties)/2+(p.truce!=0 ? 1 : 0))
+	put.whole_at(o, "a", p.a)
+	put.whole_at(o, "b", p.b)
+	put.name(o, "modifiers")
+	put.list(o, len(p.moods)/dip.MOOD)
+	for i in 0..len(p.moods)/dip.MOOD {
+		let m = dip.MOOD*i
+		put.object(o, 4)
+		put.whole_at(o, "key", p.moods[m])
+		put.whole_at(o, "value", p.moods[m+1])
+		put.whole_at(o, "expires", p.moods[m+2])
+		put.whole_at(o, "decay", p.moods[m+3])
+	}
+	for i in 0..len(p.treaties)/2 { put.whole_at(o, _treaties()[int(p.treaties[2*i])], p.treaties[2*i+1]) }
+	if p.truce!=0 { put.whole_at(o, "truceUntil", p.truce) }
+}
+
+fn _write_request(o: put.Out, r: Request) {
+	put.object(o, 6+(len(r.things)>0 ? 1 : 0)+(r.rounds!=0 ? 1 : 0))
+	put.whole_at(o, "from", r.from)
+	put.whole_at(o, "to", r.to)
+	put.word_at(o, "kind", _kinds()[int(r.kind)])
+	put.word_at(o, "treaty", _treaties()[int(r.treaty)])
+	put.whole_at(o, "created", r.since)
+	put.truth_at(o, "accepted", r.taken)
+	if len(r.things)>0 {
+		put.name(o, "items")
+		_write_things(o, r.things)
+	}
+	if r.rounds!=0 { put.whole_at(o, "duration", r.rounds) }
+}
+
+fn _write_contract(o: put.Out, t: Contract) {
+	put.object(o, 5)
+	put.whole_at(o, "from", t.from)
+	put.whole_at(o, "to", t.to)
+	put.whole_at(o, "remaining", t.left)
+	put.truth_at(o, "tribute", t.tribute)
+	put.name(o, "items")
+	_write_things(o, t.things)
+}
+
+// The document that `read` takes, as json_out.fdg writes it.
+fn write(n: [long]) -> [int] {
+	let o = put.new_out()
+	_write(o, unfold(n))
+	return o.rows
+}
+
+fn _write(o: put.Out, c: Campaign) {
+	put.object(o, 10)
+	put.whole_at(o, "schema", 1)
+	put.whole_at(o, "lastRound", c.turn)
+	put.name(o, "aiPlayers")
+	put.list(o, len(filter(c.machines, m => m)))
+	for i in 0..len(c.machines) { if c.machines[i] { put.whole(o, i) } }
+	put.name(o, "tradeIncome")
+	put.object(o, len(c.trade))
+	for t in c.trade { put.whole_at(o, t.what, t.much) }
+	put.name(o, "pairs")
+	put.list(o, len(c.world.pairs))
+	for p in c.world.pairs { _write_pair(o, p) }
+	put.name(o, "pending")
+	put.list(o, len(c.asked))
+	for r in c.asked { _write_request(o, r) }
+	put.name(o, "contracts")
+	put.list(o, len(c.contracts))
+	for t in c.contracts { _write_contract(o, t) }
+	put.name(o, "overlords")
+	put.list(o, len(c.lords))
+	for l in c.lords {
+		put.object(o, 2)
+		put.whole_at(o, "subject", l.subject)
+		put.whole_at(o, "lord", l.lord)
+	}
+	put.name(o, "paymentReceipts")
+	put.list(o, len(c.receipts)/RECEIPT)
+	for i in 0..len(c.receipts)/RECEIPT {
+		let r = RECEIPT*i
+		put.object(o, 5)
+		put.whole_at(o, "from", c.receipts[r])
+		put.whole_at(o, "to", c.receipts[r+1])
+		put.truth_at(o, "tribute", c.receipts[r+2]!=0)
+		put.truth_at(o, "paid", c.receipts[r+3]!=0)
+		put.whole_at(o, "remaining", c.receipts[r+4])
+	}
+	put.name(o, "lastEvents")
+	put.list(o, len(c.events)/EVENT)
+	for i in 0..len(c.events)/EVENT {
+		let e = EVENT*i
+		put.object(o, 5)
+		put.whole_at(o, "kind", c.events[e])
+		put.whole_at(o, "a", c.events[e+1])
+		put.whole_at(o, "b", c.events[e+2])
+		put.word_at(o, "treaty", _treaties()[int(c.events[e+3])])
+		put.whole_at(o, "value", c.events[e+4])
+	}
+}
+
+// All that players see of it: factions with their facts and names, goods, pairs, terms.
+fn view(n, facts, routes: [long], names, goods: [str], turn: long) -> [int] {
+	let c = unfold(n)
+	let o = put.new_out()
+	let many = len(facts)/dip.FACT
+	put.object(o, 5)
+	put.truth_at(o, "enabled", true)
+	put.name(o, "factions")
+	put.list(o, many)
+	for i in 0..many {
+		let f = dip.FACT*i
+		put.object(o, 7)
+		put.whole_at(o, "id", facts[f])
+		put.word_at(o, "name", names[int(facts[f])])
+		put.truth_at(o, "active", _active(facts, facts[f]))
+		put.truth_at(o, "ai", facts[f+dip.F_MACHINE]!=0)
+		put.whole_at(o, "military", facts[f+dip.F_SOLDIERS])
+		put.whole_at(o, "territory", facts[f+dip.F_LAND])
+		put.whole_at(o, "economy", facts[f+dip.F_WEALTH])
+	}
+	put.name(o, "resources")
+	put.list(o, len(goods))
+	for g in goods { put.word(o, g) }
+	put.name(o, "pairs")
+	put.list(o, many*(many-1)/2)
+	for i in 0..many { for k in i+1..many { _write_view(o, c, n, facts[dip.FACT*i], facts[dip.FACT*k], routes, turn) } }
+	put.name(o, "terms")
+	_write(o, c)
+	return o.rows
+}
+
+fn _write_view(o: put.Out, c: Campaign, n: [long], a, b: long, routes: [long], turn: long) {
+	let at = dip._place(c.world, a, b)
+	put.object(o, at<0 ? 8 : 9)
+	put.whole_at(o, "a", a)
+	put.whole_at(o, "b", b)
+	put.whole_at(o, "relation", dip.relation(c.world, _rules(), a, b))
+	put.truth_at(o, "route", _joined(routes, a, b))
+	put.truth_at(o, "protected", protects(n, a, b, turn))
+	put.truth_at(o, "passage", passage(n, a, b))
+	put.truth_at(o, "canWar", _may_fight(c, a, b, turn))
+	let none: [long] = []
+	let treaties = at<0 ? none : c.world.pairs[at].treaties
+	if at>=0 { put.whole_at(o, "truceUntil", c.world.pairs[at].truce) }
+	put.name(o, "treaties")
+	put.list(o, len(treaties)/2)
+	for i in 0..len(treaties)/2 {
+		put.object(o, 3)
+		put.word_at(o, "kind", _treaties()[int(treaties[2*i])])
+		put.whole_at(o, "since", treaties[2*i+1])
+		put.truth_at(o, "canBreak", _may_break(c, a, b, treaties[2*i], turn))
+	}
+}
+
+// What `player` asks for: the numbers after it, or nothing if it is not allowed. An offer is no consent of the other one, who takes or rejects it.
+// `money`: a row of goods for each player, from 0 on.
+fn request[T: real.Real](n: [long], player: long, d: doc.Doc, round: long, facts, routes: [long], goods: [str], money: [T]) -> [long]! {
+	let j = doc.At { row: 0 }
+	_names(d, j, ["action", "other", "treaty", "items", "duration"])?
+	let c = unfold(n)
+	let other = _whole_in(d, j, "other", 1, MOST_PLAYERS)?
+	if player==other||other>c.players||!_active(facts, player)||!_active(facts, other) { return [] }
+	let action = doc.word(d, doc.value_of(d, j, "action"), "")
+	let at = _asked(c, _key(player, other))
+	let treaty = doc.value_of(d, j, "treaty")
+	let items = doc.value_of(d, j, "items")
+	let duration = doc.value_of(d, j, "duration")
+	if action=="accept"||action=="reject"||action=="cancel" {
+		if treaty.row>=0||items.row>=0||duration.row>=0||at<0 { return [] }
+		let r = c.asked[at]
+		if r.taken||(action=="cancel" ? r.from!=player : !_is_offer(r)||r.to!=player) { return [] }
+		if action=="accept" {
+			if !_allowed(c, r, routes) { return [] }
+			r.taken = true
+		} else { _forget(c, at) }
+		return fold(c)
+	}
+	if at>=0 { return [] }
+	let kind = _kind_in(d, doc.value_of(d, j, "action"))?
+	let bare = kind==WAR||kind==END_DEAL||kind==DEAL
+	if bare&&treaty.row>=0 { return [] }
+	let what: long = bare ? dip.WAR : (_treaty_in(d, treaty)?)
+	let none: [Thing] = []
+	let things = items.row>=0 ? (_things(d, items, player, other)?) : none
+	let rounds = duration.row>=0 ? (_whole(d, duration, 0, 100)?) : 0
+	let r = Request { from: player, to: other, kind, treaty: what, since: round, taken: false, things, rounds }
+	if !_sound(r)||!_known(things, goods) { return [] }
+	if kind==WAR {
+		if !_may_fight(c, player, other, round) { return [] }
+	} else if kind==END_DEAL {
+		let k = _contract(c, _key(player, other))
+		if k<0||c.contracts[k].tribute { return [] }
+	} else if kind==BREAK {
+		if !_may_break(c, player, other, what, round) { return [] }
+	} else if !_allowed(c, r, routes) { return [] }
+	// Nobody pledges what is not there; it is looked at again when they sign.
+	if len(things)>0&&!_settle(money[0..len(money)], goods, player, other, things, true) { return [] }
+	_ask(c, r)
+	return fold(c)
+}
+
+fn _forget(c: Campaign, at: int) {
+	for i in at..len(c.asked)-1 { c.asked[i] = c.asked[i+1] }
+	pop(c.asked)
+}
+
+// What opens a round: debts are paid, then the oldest request that is ready is carried out, or else two machines may agree on a treaty; pacts of trade
+// bring their income. The numbers after it, or nothing if something is not sound, and then `money` is what it was.
+fn advance[T: real.Real](n: [long], round: long, facts, routes: [long], goods: [str], money: [T]) -> [long] {
+	let c = unfold(n)
+	if round>_LATEST-50||round<=c.turn { return [] }
+	for i in 0..len(facts)/dip.FACT {
+		let f = dip.FACT*i
+		if facts[f]<1||facts[f]>c.players||facts[f+dip.F_SOLDIERS]<0||facts[f+dip.F_SOLDIERS]>_MILLION { return [] }
+	}
+	c.receipts = []
+	c.events = []
+	c.asked = filter(c.asked, r => (round-r.since&_LATEST)<=_PATIENCE&&_active(facts, r.from)&&_active(facts, r.to))
+	var purse = money[0..len(money)]
+	var owed = _collect(c, facts, goods, purse)
+	let chosen = _oldest(c, facts)
+	if chosen<0 {
+		let deal = _bargain(c, facts, routes)
+		c.contracts = owed
+		if !_turn(c, facts, deal, round) { return [] }
+	} else {
+		let r = c.asked[chosen]
+		_forget(c, chosen)
+		let after = purse[0..len(purse)] // as it is if they sign
+		let command = _prepare(c, r, facts, routes, goods, after, round)
+		if r.kind==END_DEAL { owed = filter(owed, t => t.tribute||_key(t.from, t.to)!=_key(r.from, r.to)) }
+		c.contracts = owed
+		if len(command)==0&&r.kind!=END_DEAL { dip._tell(c.events, dip.REJECTED, r.from, r.to, r.treaty, 0) }
+		if !_turn(c, facts, command, round) { return [] }
+		if len(command)>0&&len(r.things)>0 {
+			if _taken(c.events, r) {
+				purse = after
+				if !_sign(c, r) { return [] }
+			} else { _receipt(c, r.from, r.to, r.treaty==dip.VASSAL, false, 0) }
+		}
+	}
+	// War, and a treaty that is broken, end what was owed.
+	c.lords = filter(c.lords, l => _is(c, l.subject, l.lord, dip.VASSAL))
+	c.contracts = filter(c.contracts, t => !_is(c, t.from, t.to, dip.WAR)&&(!t.tribute||_is(c, t.from, t.to, dip.VASSAL)))
+	for i in 0..len(c.events)/EVENT { c.events[EVENT*i+4] = min(max(c.events[EVENT*i+4], -_MOST), _MOST) }
+	if !_trade(c, routes, goods, purse) { return [] }
+	for i in 0..len(money) { money[i] = purse[i] }
+	return fold(c)
+}
+
+// Debts of this round. Who cannot pay ends a deal; tribute stays owed. Gives the contracts that are left.
+fn _collect[T: real.Real](c: Campaign, facts: [long], goods: [str], money: [T]) -> [Contract] {
+	let out: [Contract] = []
+	for t in c.contracts {
+		if !_active(facts, t.from)||!_active(facts, t.to)||_is(c, t.from, t.to, dip.WAR) {
+			if t.tribute { push(out, t) }
+			continue
+		}
+		let paid = _settle(money, goods, t.from, t.to, t.things, false)
+		if !t.tribute { t.left = paid ? t.left-1 : 0 }
+		_receipt(c, t.from, t.to, t.tribute, paid, t.left)
+		if t.tribute||t.left>0 { push(out, t) }
+	}
+	return out
+}
+
+fn _machine(facts: [long], id: long) -> bool {
+	let at = _fact(facts, id)
+	return at>=0&&facts[at+dip.F_MACHINE]!=0
+}
+
+// The oldest request that need not wait for the answer of a person, the lowest pair of several; or -1.
+fn _oldest(c: Campaign, facts: [long]) -> int {
+	var best = -1
+	for i in 0..len(c.asked) {
+		let r = c.asked[i]
+		if _is_offer(r)&&!r.taken&&!_machine(facts, r.to) { continue }
+		if best<0||r.since<c.asked[best].since { best = i }
+	}
+	return best
+}
+
+fn _command(kind: int, a, b, treaty: long, forced: bool, things: [Thing], treaties: [long]) -> [long] {
+	let out: [long] = [long(kind), a, b, treaty, 0, 0, 0, 0, forced ? 1 : 0, a, b, len(things), len(treaties)]
+	for t in things {
+		let row: [long] = [t.giver, t.now, t.each, 1]
+		for v in row { push(out, v) }
+	}
+	for t in treaties { push(out, t) }
+	return out
+}
+
+// The command of diplomacy.fdg for a request, or nothing if it is not allowed now. `money` goes from hand to hand.
+fn _prepare[T: real.Real](c: Campaign, r: Request, facts, routes: [long], goods: [str], money: [T], round: long) -> [long] {
+	let none: [Thing] = []
+	if r.kind==END_DEAL { return [] }
+	if r.kind==BREAK { return _may_break(c, r.from, r.to, r.treaty, round) ? _command(dip.K_BREAK, r.from, r.to, r.treaty, false, none, []) : [] }
+	if r.kind==WAR { return _may_fight(c, r.from, r.to, round) ? _command(dip.K_WAR, r.from, r.to, r.treaty, false, none, []) : [] }
+	let rules = _rules()
+	let treaties: [long] = r.kind==OFFER ? [r.treaty] : []
+	if !_allowed(c, r, routes)||r.kind==OFFER&&dip.relation(c.world, rules, r.from, r.to)<rules.rules[dip._rule(rules, r.treaty)+1] { return [] }
+	if len(r.things)>0&&!_settle(money, goods, r.from, r.to, r.things, true) { return [] }
+	if r.kind==OFFER { return _command(dip.K_PROPOSE, r.from, r.to, r.treaty, r.taken, r.things, treaties) }
+	let command = _command(dip.K_PROPOSE, r.from, r.to, r.treaty, r.taken, r.things, treaties)
+	if !r.taken&&dip.worth(c.world, rules, facts, r.from, r.to, command[dip.COMMAND..len(command)], treaties, r.rounds)<0 { return [] }
+	// diplomacy.fdg looks ten rounds ahead, so it gets all that is paid as one payment.
+	for i in 0..len(r.things) {
+		let at = dip.COMMAND+dip.ITEM*i
+		command[at+1] += command[at+2]*r.rounds
+		command[at+2] = 0
+	}
+	return command
+}
+
+fn _turn(c: Campaign, facts, commands: [long], round: long) -> bool {
+	let told = dip.step(c.world, _rules(), facts, commands, round)
+	if len(told)==0 { return false }
+	for i in 4..4+EVENT*int(told[1]) { push(c.events, told[i]) }
+	c.turn = round
+	for p in c.world.pairs { if len(p.moods)>112*dip.MOOD||dip._war(p)&&(len(p.treaties)!=2||p.truce!=0) { return false } }
+	return true
+}
+
+fn _taken(events: [long], r: Request) -> bool {
+	for i in 0..len(events)/EVENT { if events[EVENT*i]==dip.ACCEPTED&&events[EVENT*i+1]==r.from&&events[EVENT*i+2]==r.to { return true } }
+	return false
+}
+
+// A deal or tribute that is agreed; the first payment is made.
+fn _sign(c: Campaign, r: Request) -> bool {
+	let tribute = r.kind==OFFER&&r.treaty==dip.VASSAL
+	let left = tribute||r.rounds==0 ? 0 : r.rounds-1
+	let things: [Thing] = []
+	for t in r.things { if t.each>0 { push(things, Thing { giver: t.giver, what: t.what, now: 0, each: t.each }) } }
+	if tribute {
+		if !_is(c, r.from, r.to, dip.VASSAL)||_lord_of(c, r.to)!=0 { return false }
+		_rule_over(c, Lord { subject: r.to, lord: r.from })
+	}
+	if tribute||left>0 {
+		if _contract(c, _key(r.from, r.to))>=0 { return false }
+		_oblige(c, Contract { from: r.from, to: r.to, left, tribute, things })
+	}
+	_receipt(c, r.from, r.to, tribute, true, left)
+	return true
+}
+
+// The treaty that leaves most to the one of two machines that gains least, then most to both; the first of several.
+fn _bargain(c: Campaign, facts, routes: [long]) -> [long] {
+	let rules = _rules()
+	let nothing: [long] = []
+	var best = nothing
+	var least: long = 0
+	var most: long = 0
+	for a in 1..len(c.machines) {
+		for b in a+1..len(c.machines) {
+			let x = long(a)
+			let y = long(b)
+			if !c.machines[a]||!c.machines[b]||!_machine(facts, x)||!_machine(facts, y)||_asked(c, _key(x, y))>=0 { continue }
+			var its = nothing // of this pair
+			var low = least
+			var sum = most
+			for t in dip.PEACE..dip.ALLIANCE+1 {
+				let treaty = long(t)
+				if !_may_offer(c, x, y, treaty, routes) { continue }
+				let one = dip.worth(c.world, rules, facts, y, x, nothing, [treaty], 10)
+				let other = dip.worth(c.world, rules, facts, x, y, nothing, [treaty], 10)
+				if one<1||other<1 { continue }
+				if one>_MILLION||other>_MILLION {
+					its = nothing
+					break
+				}
+				let gain = min(one, other)
+				if len(best)+len(its)==0||gain>low||gain==low&&one+other>sum {
+					its = _command(dip.K_PROPOSE, x, y, dip.WAR, false, [], [treaty])
+					low = gain
+					sum = one+other
+				}
+			}
+			if len(its)>0 {
+				best = its
+				least = low
+				most = sum
+			}
+		}
+	}
+	return best
+}
+
+// Both sides of a pact get the income of trade as long as their lands touch.
+fn _trade[T: real.Real](c: Campaign, routes: [long], goods: [str], money: [T]) -> bool {
+	for i in 0..len(routes)/2 {
+		let a = routes[2*i]
+		let b = routes[2*i+1]
+		if !_is(c, a, b, dip.TRADE)||_is(c, a, b, dip.WAR) { continue }
+		for t in c.trade {
+			let good = _place(goods, t.what)
+			if good<0 { return false }
+			for p in [a, b] {
+				let at = int(p)*len(goods)+good
+				let more = real.whole(money[at], t.much)
+				if real.steps(money[at])>9223372036854775807-real.steps(more) { return false }
+				money[at] = money[at]+more
+			}
+		}
+	}
+	return true
+}
+
+fn _coins(n: long) -> real.Fix = real.Fix { raw: n*65536 }
+
+test "a deal between a person and a machine" {
+	let text = "{\"schema\":1,\"aiPlayers\":[2],\"pairs\":[]}"
+	let goods = ["gold", "iron"]
+	if let d = doc.open(data.bytes_of(text)) {
+		let n = read(d, 2, 1)?
+		let facts: [long] = [1, 5, 0, 1, 0, 2, 5, 0, 1, 1]
+		let money = [_coins(0), _coins(0), _coins(100), _coins(0), _coins(0), _coins(50)]
+		let ask = "{\"action\":\"deal\",\"other\":2,\"duration\":3,\"items\":[{\"giver\":1,\"resource\":\"gold\",\"perRound\":10}]}"
+		if let q = doc.open(data.bytes_of(ask)) {
+			let asked = request(n, 1, q, 1, facts, [], goods, money)?
+			let then = advance(asked, 2, facts, [], goods, money)
+			assert money[2].raw==90*65536&&money[4].raw==10*65536&&unfold(then).contracts[0].left==2
+			assert !protects(then, 1, 2, 2)&&machine(then, 2)&&!machine(then, 1)
+		} else { assert false }
+	} else { assert false }
+}

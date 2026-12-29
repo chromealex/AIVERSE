@@ -660,14 +660,11 @@ add_library(nemi_game STATIC
     engine/game/Settlers.cpp
     engine/game/Lanes.cpp
     engine/game/Avoidance.cpp
-    engine/game/EffectsData.cpp
     engine/game/Effects.cpp
     engine/game/SkillObjects.cpp
     engine/game/Skills.cpp
     engine/game/ComputerPlayerHost.cpp
-    engine/game/OriginalsData.cpp
     engine/game/Originals.cpp
-    engine/game/FidelityData.cpp
     engine/game/Fidelity.cpp
     engine/game/ModesData.cpp
     engine/game/Modes.cpp
@@ -828,7 +825,7 @@ endif()
 file(GLOB NEMI_MECH_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/engine/game/Mech*.cpp)
 list(REMOVE_ITEM NEMI_MECH_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/engine/game/MechAI.cpp")
 target_sources(nemi_game PRIVATE ${NEMI_MECH_SOURCES} engine/game/Save.cpp engine/game/Campaign.cpp   # + save states, campaigns
-    engine/game/Strategic.cpp)   # strategic map: provinces, armies, battles on GameCore
+    engine/game/Strategic.cpp engine/game/StrategicDiplomacy.cpp)   # strategic map: provinces, armies, battles on GameCore
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_strategic_ai_diplomacy_test tests/strategic_ai_diplomacy_test.cpp)
     target_link_libraries(nemi_strategic_ai_diplomacy_test PRIVATE nemi_game)
@@ -6222,6 +6219,9 @@ if(NEMI_ENABLE_PHYSICS)
             target_compile_options(nemi_physics_scene_tests PRIVATE -Wall -Wextra)
         endif()
         add_test(NAME physics_scene COMMAND nemi_physics_scene_tests ${PROJECT_SOURCE_DIR}/examples/physics/scene.json)
+        add_executable(nemi_fledge_body_scenes_tests tests/fledge/body_scenes.cpp)
+        target_link_libraries(nemi_fledge_body_scenes_tests PRIVATE NEMI::physics)
+        add_test(NAME fledge_body_scenes COMMAND nemi_fledge_body_scenes_tests)
         add_executable(nemi_static_box_batch_test tests/physics/static_box_batch.cpp)
         target_include_directories(nemi_static_box_batch_test PRIVATE ${PROJECT_SOURCE_DIR})
         target_link_libraries(nemi_static_box_batch_test PRIVATE nemi_fledge)
