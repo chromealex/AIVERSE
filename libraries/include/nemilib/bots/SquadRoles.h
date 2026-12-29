@@ -2,11 +2,9 @@
 // Squad/team roles (action-bots): deterministic role assignment (attacker/defender/support/flanker) from the
 // objective stance and team composition with stable tie-breaks and hysteresis, plus simple formation slots.
 // Orders are goals for each member's own controller/navigation (melee or shooter bot, unit move command, ...);
-// the squad policy never moves anybody itself.
+// the squad policy never moves anybody itself. The rules are in engine/fledge/squads.fdg.
 #include "ObjectivePolicy.h"
-#include "engine/core/Hash.h"
 #include <array>
-#include <tuple>
 namespace nemi::lib::bots {
 enum class SquadRole:uint8_t {Attacker,Defender,Support,Flanker};
 inline constexpr std::size_t kSquadRoles=4,kSquadMaxMembers=256;
@@ -27,41 +25,29 @@ struct SquadState {uint64_t composition=0;uint32_t lastAssign=0,lastTick=0;Vec2 
 struct RoleOrder {int64_t id=0;SquadRole role=SquadRole::Attacker;uint32_t slot=0;Vec3 goal{};};
 struct SquadPlan {bool reassigned=false;std::array<uint32_t,kSquadRoles> counts{};std::vector<RoleOrder> orders;}; // orders sorted by id
 
-inline bool valid(const SquadConfig& c){
-    int64_t offense=0,defense=0;
-    for(std::size_t i=0;i<kSquadRoles;++i){if(c.offense[i]<0||c.offense[i]>1000000||c.defense[i]<0||c.defense[i]>1000000)return false;offense+=c.offense[i];defense+=c.defense[i];}
-    return offense>0&&defense>0&&c.intervalTicks>=1&&c.intervalTicks<=36000&&c.spacing>Real{}&&c.spacing<=kBotSizeLimit&&c.supportDistance>=Real{}&&c.supportDistance<=kBotSizeLimit
-        &&c.flankDistance>=Real{}&&c.flankDistance<=kBotSizeLimit&&c.defendRadius>=Real{}&&c.defendRadius<=kBotSizeLimit&&uint8_t(c.attackShape)<=uint8_t(FormationShape::Ring);
+namespace squadDetail {
+inline fledge::SquadLaws<Real> laws(const SquadConfig& c){
+    return {{c.offense[0],c.offense[1],c.offense[2],c.offense[3],c.defense[0],c.defense[1],c.defense[2],c.defense[3],c.intervalTicks,int64_t(c.attackShape)},{c.spacing,c.supportDistance,c.flankDistance,c.defendRadius}};
 }
+inline std::array<int64_t,4> memory(const SquadState& s){return {int64_t(s.composition),s.lastAssign,s.lastTick,s.initialized};}
+inline void roles(fledge::LifeRow& row,const SquadState& s){auto* w=fledge::rowEnd(row,2*s.roles.size());for(const auto& r:s.roles)fledge::rowWrite(w,r.id,int64_t(r.role));}
+}
+inline bool valid(const SquadConfig& c){return fledge::soundSquadLaws(squadDetail::laws(c));}
 inline bool valid(const SquadState& s){
-    if(s.roles.size()>kSquadMaxMembers||s.heading.x< -1_fx||s.heading.x>1_fx||s.heading.y< -1_fx||s.heading.y>1_fx)return false;
-    int64_t previous=0;for(const auto& r:s.roles){if(r.id<=previous||uint8_t(r.role)>uint8_t(SquadRole::Flanker))return false;previous=r.id;}
-    if(!s.initialized)return s.composition==0&&s.lastAssign==0&&s.lastTick==0&&s.heading==Vec2{}&&s.roles.empty();
-    return s.lastAssign<=s.lastTick;
+    fledge::LifeRoom room;auto& roles=room.row();squadDetail::roles(roles,s);
+    return fledge::soundSquadMemory<Real>(squadDetail::memory(s),roles,std::array<Real,2>{s.heading.x,s.heading.y});
 }
 // Largest-remainder split of n members over the weights; leftovers go to the largest remainder, then lower role index.
 inline std::optional<std::array<uint32_t,kSquadRoles>> roleCounts(const std::array<int64_t,kSquadRoles>& weights,uint32_t n){
-    int64_t sum=0;for(auto w:weights){if(w<0||w>1000000)return std::nullopt;sum+=w;}
-    if(sum<=0||n>kSquadMaxMembers)return std::nullopt;
-    std::array<uint32_t,kSquadRoles> out{};std::array<int64_t,kSquadRoles> rest{};uint32_t used=0;
-    for(std::size_t i=0;i<kSquadRoles;++i){out[i]=uint32_t(int64_t(n)*weights[i]/sum);rest[i]=weights[i]?int64_t(n)*weights[i]%sum:-1;used+=out[i];}
-    while(used<n){std::size_t best=0;for(std::size_t i=1;i<kSquadRoles;++i)if(rest[i]>rest[best])best=i;++out[best];rest[best]=-1;++used;}
-    return out;
+    std::array<int32_t,kSquadRoles> many{};if(!fledge::squadCounts(weights,n,many))return std::nullopt;
+    return std::array<uint32_t,kSquadRoles>{uint32_t(many[0]),uint32_t(many[1]),uint32_t(many[2]),uint32_t(many[3])};
 }
 // Local slot offsets (x = right, y = forward) for count members; deterministic, index 0 leads.
 inline std::vector<Vec2> formationOffsets(FormationShape shape,uint32_t count,Real spacing){
-    std::vector<Vec2> out;out.reserve(count);
-    for(uint32_t i=0;i<count;++i){
-        switch(shape){
-        case FormationShape::Line:out.push_back({spacing*(int64_t(2*i)-int64_t(count-1))/2,{}});break;
-        case FormationShape::Column:out.push_back({{},-(spacing*int64_t(i))});break;
-        case FormationShape::Wedge:{int64_t k=(i+1)/2;Real side=i%2?-1_fx:1_fx;out.push_back({spacing*k*side,-(spacing*k)});break;}
-        case FormationShape::Ring:{auto a=Real::fromRatio(i,count);out.push_back({fxSinTurns(a)*spacing,fxCosTurns(a)*spacing});break;}
-        }
-    }
+    static_assert(sizeof(Vec2)==2*sizeof(Real));std::vector<Vec2> out(count);
+    fledge::squadShape<Real>(int32_t(shape),spacing,{reinterpret_cast<Real*>(out.data()),2*std::size_t(count)});
     return out;
 }
-inline Vec3 formationGoal(Vec3 anchor,Vec2 forward,Vec2 offset){auto right=rightOf(forward);return {anchor.x+right.x*offset.x+forward.x*offset.y,anchor.y,anchor.z+right.y*offset.x+forward.y*offset.y};}
 
 // Once per squad per tick. Reassigns on the first call, whenever the alive composition (ids, role masks, stance)
 // changes, and every intervalTicks; otherwise keeps the stored roles so goals stay stable. On reassignment roles
@@ -70,57 +56,18 @@ inline Vec3 formationGoal(Vec3 anchor,Vec2 forward,Vec2 offset){auto right=right
 // squared distance to the role anchor, id), so survivors keep their roles when the counts allow. nullopt: invalid
 // input or repeated/backwards tick (state untouched).
 inline std::optional<SquadPlan> stepSquad(const SquadConfig& c,SquadState& state,uint32_t tick,Vec3 objective,SquadStance stance,std::span<const SquadMember> members){
-    if(!valid(c)||!valid(state)||uint8_t(stance)>uint8_t(SquadStance::Defense)||!botBounded(objective,kBotCoordLimit)||members.size()>kSquadMaxMembers
-        ||(state.initialized&&tick<=state.lastTick))return std::nullopt;
-    std::vector<const SquadMember*> alive;
-    {std::vector<int64_t> ids;for(const auto& m:members){if(m.id<=0||!botBounded(m.position,kBotCoordLimit)||m.roles==0||m.roles>kAllRoles)return std::nullopt;ids.push_back(m.id);if(m.alive)alive.push_back(&m);}
-     std::sort(ids.begin(),ids.end());if(std::adjacent_find(ids.begin(),ids.end())!=ids.end())return std::nullopt;}
-    std::sort(alive.begin(),alive.end(),[](auto a,auto b){return a->id<b->id;});
-    Hasher h;h.u32(uint32_t(stance));for(auto* m:alive){h.i64(m->id);h.u32(m->roles);}
-    auto s=state;SquadPlan plan;
-    plan.reassigned=!s.initialized||h.value()!=s.composition||tick-s.lastAssign>=c.intervalTicks;
-    if(plan.reassigned){
-        auto counts=roleCounts(stance==SquadStance::Offense?c.offense:c.defense,uint32_t(alive.size()));if(!counts)return std::nullopt;
-        Vec3 centre{};for(auto* m:alive)centre+=m->position/Real::fromInt(int64_t(alive.size()));
-        auto heading=planarUnit({objective.x-centre.x,objective.z-centre.z});if(heading==Vec2{})heading=s.heading==Vec2{}?Vec2{{},1_fx}:s.heading;
-        auto right=rightOf(heading);
-        std::array<Vec3,kSquadRoles> anchor{objective,objective,
-            Vec3{objective.x-heading.x*c.supportDistance,objective.y,objective.z-heading.y*c.supportDistance},
-            Vec3{objective.x+right.x*c.flankDistance,objective.y,objective.z+right.y*c.flankDistance}};
-        std::vector<RoleSlot> roles;std::vector<bool> taken(alive.size(),false);
-        auto previous=[&](int64_t id)->int{for(const auto& r:s.roles)if(r.id==id)return int(r.role);return -1;};
-        auto remaining=*counts;
-        for(auto role:{SquadRole::Support,SquadRole::Flanker,SquadRole::Defender,SquadRole::Attacker}){
-            for(uint32_t k=0;k<(*counts)[uint8_t(role)];++k){
-                // Surplus: more untaken holders of a previous role than that role still has slots.
-                std::array<int64_t,kSquadRoles> holders{};
-                for(std::size_t i=0;i<alive.size();++i)if(!taken[i])if(auto p=previous(alive[i]->id);p>=0)++holders[std::size_t(p)];
-                std::size_t pick=alive.size();std::tuple<bool,int,Real,int64_t> best{};
-                for(std::size_t i=0;i<alive.size();++i){
-                    if(taken[i])continue;
-                    const auto* m=alive[i];
-                    auto p=previous(m->id);
-                    int keep=p==int(role)?0:(p<0||holders[std::size_t(p)]>int64_t(remaining[std::size_t(p)]))?1:2;
-                    std::tuple<bool,int,Real,int64_t> key{!(m->roles&roleBit(role)),keep,(m->position-anchor[uint8_t(role)]).lengthSq(),m->id};
-                    if(pick==alive.size()||key<best){pick=i;best=key;}
-                }
-                taken[pick]=true;--remaining[uint8_t(role)];roles.push_back({alive[pick]->id,role});
-            }
-        }
-        std::sort(roles.begin(),roles.end(),[](auto a,auto b){return a.id<b.id;});
-        s.roles=std::move(roles);s.composition=h.value();s.lastAssign=tick;s.heading=heading;plan.counts=*counts;
-    }else for(const auto& r:s.roles)++plan.counts[uint8_t(r.role)];
-    auto right=rightOf(s.heading);
-    std::array<Vec3,kSquadRoles> anchor{objective,objective,
-        Vec3{objective.x-s.heading.x*c.supportDistance,objective.y,objective.z-s.heading.y*c.supportDistance},
-        Vec3{objective.x+right.x*c.flankDistance,objective.y,objective.z+right.y*c.flankDistance}};
-    const std::array<FormationShape,kSquadRoles> shapes{c.attackShape,FormationShape::Ring,FormationShape::Line,FormationShape::Column};
-    for(std::size_t role=0;role<kSquadRoles;++role){
-        auto spacing=role==uint8_t(SquadRole::Defender)?(c.defendRadius>Real{}?c.defendRadius:c.spacing):c.spacing;
-        auto offsets=formationOffsets(shapes[role],plan.counts[role],spacing);uint32_t slot=0;
-        for(const auto& r:s.roles)if(uint8_t(r.role)==role){plan.orders.push_back({r.id,r.role,slot,formationGoal(anchor[role],s.heading,offsets[slot])});++slot;}
-    }
-    std::sort(plan.orders.begin(),plan.orders.end(),[](const auto& a,const auto& b){return a.id<b.id;});
-    s.lastTick=tick;s.initialized=true;state=std::move(s);return plan;
+    if(members.size()>kSquadMaxMembers)return std::nullopt;
+    fledge::LifeRoom room;fledge::LifePlaces<Real> numbers;auto &roles=room.row(),&rows=room.row(),&orders=room.row();auto &places=numbers.row(),&goals=numbers.row();
+    squadDetail::roles(roles,state);auto* w=fledge::rowEnd(rows,3*members.size());auto* p=fledge::rowEnd(places,3*members.size());
+    for(const auto& m:members){fledge::rowWrite(w,m.id,m.roles,m.alive);fledge::rowWrite(p,m.position.x,m.position.y,m.position.z);}
+    const auto most=std::max(members.size(),state.roles.size());fledge::rowEnd(orders,3*most);fledge::rowEnd(goals,3*most);
+    auto memory=squadDetail::memory(state);std::array<Real,2> heading{state.heading.x,state.heading.y};std::array<int32_t,5> counts{};
+    if(!fledge::stepSquadRows<Real>(squadDetail::laws(c),memory,heading,roles,rows,places,tick,squadDetail::row(objective),int32_t(stance),orders,goals,counts))return std::nullopt;
+    std::optional<SquadPlan> out;auto& plan=out.emplace();plan.reassigned=memory[1]==int64_t(tick);for(std::size_t i=0;i<kSquadRoles;++i)plan.counts[i]=uint32_t(counts[i]);
+    if(plan.reassigned){state.roles.resize(roles.size()/2);for(std::size_t i=0;i<state.roles.size();++i)state.roles[i]={roles[2*i],SquadRole(roles[2*i+1])};}
+    state.composition=uint64_t(memory[0]);state.lastAssign=uint32_t(memory[1]);state.lastTick=tick;state.initialized=true;state.heading={heading[0],heading[1]};
+    plan.orders.resize(state.roles.size());auto* o=orders.data();auto* g=goals.data();
+    for(auto& x:plan.orders){x={o[0],SquadRole(o[1]),uint32_t(o[2]),{g[0],g[1],g[2]}};o+=3;g+=3;}
+    return out;
 }
 }

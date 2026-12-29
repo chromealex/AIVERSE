@@ -1,0 +1,999 @@
+// Work that waits for places: jobs go through steps, each step needs one place in some pools at the same time (nemilib/process). A plan is asked
+// what would happen; nothing here is the state of a game. Times are whole numbers in the unit of the caller.
+use random
+
+const LONGEST: long = 31622400000 // 366 days of milliseconds; every time fits 35 bits
+const WORK: long = 1000000
+const _TRIES: long = 20000000
+
+const POOL = 3 // id, places, where its changes end
+const CHANGE = 2 // when, places from then on
+const JOB = 5 // id, arrival, how urgent, where its steps end, where what it keeps to its end ends
+const STEP = 5 // pool, how long, up to how much more or less, number of its chance, where its other pools end
+
+struct Sheet {
+	horizon: long
+	pools, changes, jobs, steps, more, kept: [long]
+}
+
+const QUEUED = 0
+const SERVED = 1
+const COMPLETED = 2
+
+// What is wrong with a sheet.
+const LIMITS = 1
+const BAD_POOL = 2
+const BAD_CHANGE = 3
+const CHANGES_WORK = 4
+const BAD_JOB = 5
+const BAD_KEPT = 6
+const BAD_CHANCE = 7
+const BAD_STEP = 8
+const CLAIMS_WORK = 9
+const BAD_BUNDLE = 10
+const BOTH_WAYS = 11
+const TOO_LONG = 12
+const BAD_SEARCH = 20
+const BAD_CHOICE = 21
+const TOO_MANY = 22
+const BAD_OPTION = 23
+const BAD_OPTION_CHANGE = 24
+const SEARCH_WORK = 25
+const NOT_ALIKE = 30
+const OTHER_ARRIVALS = 31
+const BAD_TRIAL = 40
+const TRIAL_WORK = 41
+
+// A sheet that was checked: pools and jobs by their id, claims by the number of the pool.
+struct Plan {
+	horizon, work: long // work: changes and claims
+	pool_ids, job_ids: [long]
+	input: [int] // of the pools: the row in the sheet
+	of: [int] // of the jobs: the row in the sheet
+	first, last, kept_first, kept_last: [int] // of the jobs
+	claims, until: [int] // of the steps: pools, in order, with those that the job keeps at its first step
+	kept: [int]
+	stays: [bool] // of the pools: those that jobs keep
+	steps: [long]
+}
+
+// When there are how many places.
+struct Shifts {
+	places: [long]
+	dates: [long] // when<<20|number
+	whose: [int]
+	then: [long]
+}
+
+struct _Ids {
+	ids: [long]
+	at: [int] // by id if the ids are small
+}
+
+fn _find(s: _Ids, id: long) -> int {
+	if len(s.at)>0 { return id<len(s.at) ? s.at[id] : -1 }
+	var low = 0
+	var high = len(s.ids)
+	while low<high {
+		let middle = (low+high)/2
+		if s.ids[middle]<id { low = middle+1 } else { high = middle }
+	}
+	return low<len(s.ids)&&s.ids[low]==id ? low : -1
+}
+
+// Ids with the number of their row, in order.
+fn _in_order(rows: [long], wide: int) -> [long] {
+	let all = array(len(rows)/wide, long(0))
+	var rising = true
+	for i in 0..len(all) {
+		all[i] = rows[wide*i]<<20|long(i)
+		if i>0&&all[i]<all[i-1] { rising = false }
+	}
+	if !rising { sort(all) }
+	return all
+}
+
+fn _twice(order: [long]) -> [bool] {
+	let twice = array(len(order), false)
+	for i in 1..len(order) { if order[i]>>20==order[i-1]>>20 { twice[order[i]&1048575] = true } }
+	return twice
+}
+
+// 0 if the row of changes is good.
+fn _sound_changes(changes: [long], from, to: int, horizon, places: long) -> bool {
+	var before: long = -1
+	for i in from..to {
+		let at = changes[CHANGE*i]
+		if at<=before||at<0||at>=horizon||changes[CHANGE*i+1]>places { return false }
+		before = at
+	}
+	return true
+}
+
+fn _none() -> Plan = Plan { horizon: 0, work: 0, pool_ids: [], job_ids: [], input: [], of: [], first: [], last: [], kept_first: [], kept_last: [], claims: [], until: [], kept: [], stays: [], steps: [] }
+
+// `wrong[0]` is what is wrong, or 0.
+fn plan(s: Sheet, wrong: [int]) -> Plan {
+	let pools = len(s.pools)/POOL
+	let jobs = len(s.jobs)/JOB
+	wrong[0] = LIMITS
+	if s.horizon<=0||s.horizon>LONGEST||pools==0||pools>4096||jobs>100000 { return _none() }
+	let order = _in_order(s.pools, POOL)
+	let twice = _twice(order)
+	var work: long = 0
+	var from = 0
+	for i in 0..pools {
+		let p = POOL*i
+		let to = int(s.pools[p+2])
+		if s.pools[p]==0||s.pools[p+1]==0||s.pools[p+1]>100000||twice[i]||to-from>1024 {
+			wrong[0] = BAD_POOL
+			return _none()
+		}
+		if !_sound_changes(s.changes, from, to, s.horizon, s.pools[p+1]) {
+			wrong[0] = BAD_CHANGE
+			return _none()
+		}
+		work += to-from
+		from = to
+		if work>WORK {
+			wrong[0] = CHANGES_WORK
+			return _none()
+		}
+	}
+	let ids = array(pools, long(0))
+	let input = array(pools, 0)
+	for i in 0..pools {
+		ids[i] = order[i]>>20
+		input[i] = int(order[i]&1048575)
+	}
+	let most = ids[pools-1]
+	let find = _Ids { ids, at: array(most<=65536 ? int(most)+1 : 0, -1) }
+	if most<=65536 { for i in 0..pools { find.at[ids[i]] = i } }
+
+	let queue = _in_order(s.jobs, JOB)
+	let again = _twice(queue)
+	let steps = len(s.steps)/STEP
+	let claims = array(steps+len(s.more)+len(s.kept), 0)
+	let until = array(steps, 0)
+	let kept = array(len(s.kept), 0)
+	let stays = array(pools, false)
+	let passes = array(pools, false)
+	var n = 0
+	var step = 0
+	var other = 0
+	var keep = 0
+	for j in 0..jobs {
+		let row = JOB*j
+		let last = int(s.jobs[row+3])
+		let keeps = int(s.jobs[row+4])
+		if s.jobs[row]==0||again[j]||s.jobs[row+1]<0||s.jobs[row+1]>=s.horizon||last==step||last-step>1024||keeps-keep>16||s.jobs[row+2]>100 {
+			wrong[0] = BAD_JOB
+			return _none()
+		}
+		let kept_from = keep
+		while keep<keeps {
+			let p = _find(find, s.kept[keep])
+			if p<0||_has(kept, kept_from, keep, p) {
+				wrong[0] = BAD_KEPT
+				return _none()
+			}
+			kept[keep] = p
+			stays[p] = true
+			keep += 1
+		}
+		work += keeps-kept_from
+		let same = _same_chance(s.steps, step, last)
+		let begin = step
+		while step<last {
+			let k = STEP*step
+			if step==same {
+				wrong[0] = BAD_CHANCE
+				return _none()
+			}
+			let to = int(s.steps[k+4])
+			let p = _find(find, s.steps[k])
+			let long_ = s.steps[k+1]
+			let spread = s.steps[k+2]
+			if p<0||long_<=0||long_>LONGEST||spread<0||spread>=long_||spread>LONGEST-long_||to-other>16 {
+				wrong[0] = BAD_STEP
+				return _none()
+			}
+			let first = n
+			_claim(claims, first, n, p)
+			passes[p] = true
+			n += 1
+			while other<to {
+				let q = _find(find, s.more[other])
+				if q<0||_has(claims, first, n, q) {
+					wrong[0] = BAD_BUNDLE
+					return _none()
+				}
+				_claim(claims, first, n, q)
+				passes[q] = true
+				n += 1
+				other += 1
+			}
+			work += n-first
+			if step==begin {
+				for i in kept_from..keep {
+					_claim(claims, first, n, kept[i])
+					n += 1
+				}
+			}
+			until[step] = n
+			if work>WORK {
+				wrong[0] = CLAIMS_WORK
+				return _none()
+			}
+			step += 1
+		}
+	}
+	for i in 0..pools {
+		if stays[i]&&passes[i] {
+			wrong[0] = BOTH_WAYS
+			return _none()
+		}
+	}
+	wrong[0] = 0
+	let out = Plan { horizon: s.horizon, work, pool_ids: ids, job_ids: array(jobs, long(0)), input, of: array(jobs, 0), first: array(jobs, 0), last: array(jobs, 0), kept_first: array(jobs, 0), kept_last: array(jobs, 0), claims, until, kept, stays, steps: s.steps }
+	for i in 0..jobs {
+		let j = int(queue[i]&1048575)
+		out.job_ids[i] = queue[i]>>20
+		out.of[i] = j
+		out.last[i] = int(s.jobs[JOB*j+3])
+		out.kept_last[i] = int(s.jobs[JOB*j+4])
+		out.first[i] = j>0 ? int(s.jobs[JOB*j-JOB+3]) : 0
+		out.kept_first[i] = j>0 ? int(s.jobs[JOB*j-JOB+4]) : 0
+	}
+	return out
+}
+
+fn _has(list: [int], from, to, v: int) -> bool {
+	for i in from..to { if list[i]==v { return true } }
+	return false
+}
+
+// Puts a pool where it belongs among list[from..to].
+fn _claim(list: [int], from, to, v: int) {
+	var i = to
+	while i>from&&list[i-1]>v {
+		list[i] = list[i-1]
+		i -= 1
+	}
+	list[i] = v
+}
+
+// The first step in from..to that draws the chance of one before it, or -1.
+fn _same_chance(steps: [long], from, to: int) -> int {
+	var named = false
+	for k in from..to { if steps[STEP*k+2]!=0&&steps[STEP*k+3]!=0 { named = true } }
+	if !named { return -1 }
+	var seen: [long] = []
+	for k in from..to { if steps[STEP*k+2]!=0 { push(seen, _chance(steps, from, k)<<10|long(k-from)) } }
+	sort(seen)
+	var out = -1
+	for i in 1..len(seen) {
+		let k = from+int(seen[i]&1023)
+		if seen[i]>>10==seen[i-1]>>10&&(out<0||k<out) { out = k }
+	}
+	return out
+}
+
+fn _chance(steps: [long], from, k: int) -> long = steps[STEP*k+3]!=0 ? steps[STEP*k+3]-1 : long(k-from)
+
+fn shifts(p: Plan, s: Sheet) -> Shifts {
+	let out = Shifts { places: array(len(p.input), long(0)), dates: [], whose: [], then: [] }
+	for i in 0..len(p.input) {
+		let row = p.input[i]
+		out.places[i] = s.pools[POOL*row+1]
+		_dates(out, i, s.changes, row>0 ? int(s.pools[POOL*row-POOL+2]) : 0, int(s.pools[POOL*row+2]))
+	}
+	sort(out.dates)
+	return out
+}
+
+fn _dates(s: Shifts, pool: int, changes: [long], from, to: int) {
+	for i in from..to {
+		push(s.dates, changes[CHANGE*i]<<20|long(len(s.whose)))
+		push(s.whose, pool)
+		push(s.then, changes[CHANGE*i+1])
+	}
+}
+
+fn arrivals(p: Plan, s: Sheet) -> [long] {
+	let out = array(len(p.of), long(0))
+	for i in 0..len(out) { out[i] = s.jobs[JOB*p.of[i]+1] }
+	return out
+}
+
+fn urgent(p: Plan, s: Sheet) -> [long] {
+	let out = array(len(p.of), long(0))
+	for i in 0..len(out) { out[i] = s.jobs[JOB*p.of[i]+2] }
+	return out
+}
+
+// How long a step takes. Its chance depends on nothing but the seed, the job and the step, so it is the same whatever else happens.
+fn duration(steps: [long], from, k: int, seed: u64, job: long) -> long {
+	let time = steps[STEP*k+1]
+	let spread = steps[STEP*k+2]
+	return spread==0 ? time : time-spread+_below(random.derive_seed(seed, u64(job), u64(_chance(steps, from, k))), 2*spread+1)
+}
+
+fn _below(seed: u64, n: long) -> long {
+	let g = random.pcg(seed, 0)
+	let many = u64(n)
+	let least = unchecked(u64(0)-many)%many
+	var v = random.draw64(g)
+	while v<least { v = random.draw64(g) }
+	return long(v%many)
+}
+
+// All that changes while a plan runs; for many runs one after the other.
+struct Floor {
+	busy, offered, over, changed, inside, open, queued, longest: [long] // of the pools
+	head: [int] // of the pools: the job that waits for it and goes first
+	key, since, waited, done: [long] // of the jobs
+	step, state, blocked, child, beside, before: [int] // child, beside, before: the heap of those who wait for the same pool
+	asked: [bool]
+	wishes, ends, comes: [long] // heaps of keys; those who come, in order
+	seen: [int]
+	is_seen: [bool]
+}
+
+fn floor(p: Plan) -> Floor {
+	let n = len(p.pool_ids)
+	let m = len(p.job_ids)
+	return Floor {
+		busy: array(n, long(0)), offered: array(n, long(0)), over: array(n, long(0)), changed: array(n, long(0)), inside: array(n, long(0)), open: array(n, long(0)), queued: array(n, long(0)), longest: array(n, long(0)),
+		head: array(n, -1),
+		key: array(m, long(0)), since: array(m, long(0)), waited: array(m, long(0)), done: array(m, long(-1)),
+		step: array(m, 0), state: array(m, 0), blocked: array(m, -1), child: array(m, -1), beside: array(m, -1), before: array(m, -1),
+		asked: array(m, false),
+		wishes: array(m, long(0)), ends: array(m, long(0)), comes: array(m, long(0)),
+		seen: array(n, 0), is_seen: array(n, false),
+	}
+}
+
+fn _put(heap: [long], n: int, v: long) {
+	var i = n
+	while i>0 {
+		let up = (i-1)/2
+		if heap[up]<=v { break }
+		heap[i] = heap[up]
+		i = up
+	}
+	heap[i] = v
+}
+
+// Takes the least of n away.
+fn _drop(heap: [long], n: int) {
+	let v = heap[n-1]
+	var i = 0
+	while true {
+		var c = 2*i+1
+		if c>=n-1 { break }
+		if c+1<n-1&&heap[c+1]<heap[c] { c += 1 }
+		if v<=heap[c] { break }
+		heap[i] = heap[c]
+		i = c
+	}
+	heap[i] = v
+}
+
+fn _account(f: Floor, p: int, now: long) {
+	let time = now-f.changed[p]
+	if time==0 { return }
+	let inside = f.inside[p]
+	let open = f.open[p]
+	f.busy[p] += time*inside
+	f.offered[p] += time*open
+	if inside>open { f.over[p] += time*(inside-open) }
+	f.changed[p] = now
+}
+
+// Those who wait for one pool are a pairing heap by key.
+fn _join(f: Floor, a, b: int) -> int {
+	let first = f.key[b]<f.key[a] ? b : a
+	let second = first==a ? b : a
+	let c = f.child[first]
+	f.beside[second] = c
+	if c>=0 { f.before[c] = second }
+	f.before[second] = first
+	f.child[first] = second
+	f.beside[first] = -1
+	f.before[first] = -1
+	return first
+}
+
+fn _gather(f: Floor, from: int) -> int {
+	if from<0 { return -1 }
+	var pairs = -1
+	var c = from
+	while c>=0 {
+		let a = c
+		let b = f.beside[a]
+		if b<0 {
+			f.beside[a] = pairs
+			pairs = a
+			break
+		}
+		c = f.beside[b]
+		let one = _join(f, a, b)
+		f.beside[one] = pairs
+		pairs = one
+	}
+	var out = -1
+	while pairs>=0 {
+		let next = f.beside[pairs]
+		f.beside[pairs] = -1
+		out = out<0 ? pairs : _join(f, out, pairs)
+		pairs = next
+	}
+	f.before[out] = -1
+	return out
+}
+
+fn _wait(f: Floor, p, job: int) {
+	f.child[job] = -1
+	f.beside[job] = -1
+	f.before[job] = -1
+	f.blocked[job] = p
+	f.head[p] = f.head[p]<0 ? job : _join(f, f.head[p], job)
+}
+
+fn _stop_waiting(f: Floor, job: int) {
+	let p = f.blocked[job]
+	f.blocked[job] = -1
+	let rest = _gather(f, f.child[job])
+	if f.head[p]==job {
+		f.head[p] = rest
+		return
+	}
+	let left = f.before[job]
+	let right = f.beside[job]
+	if f.child[left]==job { f.child[left] = right } else { f.beside[left] = right }
+	if right>=0 { f.before[right] = left }
+	if rest>=0 { f.head[p] = _join(f, f.head[p], rest) }
+}
+
+// The first who waits for the pool may try again if there is a place; the new number of wishes.
+fn _offer(f: Floor, p, many: int) -> int {
+	let job = f.head[p]
+	if job<0||f.inside[p]>=f.open[p]||f.asked[job] { return many }
+	f.asked[job] = true
+	_put(f.wishes, many, f.key[job])
+	return many+1
+}
+
+fn _leave(f: Floor, p: int, now: long, many: int) -> int {
+	_account(f, p, now)
+	f.inside[p] -= 1
+	return _offer(f, p, many)
+}
+
+fn _see(f: Floor, p, seen: int) -> int {
+	if f.is_seen[p] { return seen }
+	f.is_seen[p] = true
+	f.seen[seen] = p
+	return seen+1
+}
+
+fn _from(p: Plan, k: int) -> int = k>0 ? p.until[k-1] : 0
+
+// Runs the plan from 0 to its horizon; false if it takes too many tries. `comes`: when each job arrives.
+fn run(p: Plan, s: Shifts, f: Floor, comes, urgent: [long], seed: u64) -> bool {
+	let pools = len(p.pool_ids)
+	let jobs = len(p.job_ids)
+	let horizon = p.horizon
+	for i in 0..pools {
+		f.busy[i] = 0
+		f.offered[i] = 0
+		f.over[i] = 0
+		f.changed[i] = 0
+		f.inside[i] = 0
+		f.open[i] = s.places[i]
+		f.queued[i] = 0
+		f.longest[i] = 0
+		f.head[i] = -1
+	}
+	var rising = true
+	for j in 0..jobs {
+		f.waited[j] = 0
+		f.since[j] = 0
+		f.done[j] = -1
+		f.step[j] = 0
+		f.state[j] = QUEUED
+		f.blocked[j] = -1
+		f.asked[j] = false
+		f.comes[j] = comes[j]<<17|long(j)
+		if j>0&&f.comes[j]<f.comes[j-1] { rising = false }
+	}
+	if !rising { sort(f.comes) }
+	var date = 0
+	var come = 0
+	var wishes = 0
+	var ends = 0
+	var tries: long = 0
+	while true {
+		var now = horizon+1
+		if come<jobs { now = min(now, f.comes[come]>>17) }
+		if ends>0 { now = min(now, f.ends[0]>>17) }
+		if date<len(s.dates) { now = min(now, s.dates[date]>>20) }
+		if now>horizon { break }
+		// First the changes; who has a place then keeps it to the end of the step.
+		while date<len(s.dates)&&s.dates[date]>>20==now {
+			let which = s.dates[date]&1048575
+			let pool = s.whose[which]
+			_account(f, pool, now)
+			f.open[pool] = s.then[which]
+			wishes = _offer(f, pool, wishes)
+			date += 1
+		}
+		var seen = 0
+		// Then all who are ready, and those who come, before anybody gets a place.
+		while true {
+			var job = -1
+			if ends>0&&f.ends[0]>>17==now {
+				job = int(f.ends[0]&131071)
+				_drop(f.ends, ends)
+				ends -= 1
+				let k = p.first[job]+f.step[job]
+				let last = p.until[k]
+				for i in _from(p, k)..last {
+					let pool = p.claims[i]
+					if !p.stays[pool] { wishes = _leave(f, pool, now, wishes) }
+				}
+				f.step[job] += 1
+				if k+1==p.last[job] {
+					for i in p.kept_first[job]..p.kept_last[job] { wishes = _leave(f, p.kept[i], now, wishes) }
+					f.state[job] = COMPLETED
+					f.done[job] = now
+					continue
+				}
+			} else if come<jobs&&f.comes[come]>>17==now {
+				job = int(f.comes[come]&131071)
+				come += 1
+			} else { break }
+			f.state[job] = QUEUED
+			f.since[job] = now
+			let k = p.first[job]+f.step[job]
+			let last = p.until[k]
+			for i in _from(p, k)..last {
+				let pool = p.claims[i]
+				f.queued[pool] += 1
+				seen = _see(f, pool, seen)
+			}
+			f.key[job] = (100-urgent[job])<<52|now<<17|long(job)
+			f.asked[job] = true
+			_put(f.wishes, wishes, f.key[job])
+			wishes += 1
+		}
+		// The most urgent goes first, then who waits longest, then the lower id. All places or none; who is blocked waits for one of the pools.
+		while now<horizon&&wishes>0 {
+			tries += 1
+			if tries>_TRIES { return false }
+			let job = int(f.wishes[0]&131071)
+			_drop(f.wishes, wishes)
+			wishes -= 1
+			f.asked[job] = false
+			let old = f.blocked[job]
+			if old>=0 {
+				_stop_waiting(f, job)
+				wishes = _offer(f, old, wishes)
+			}
+			let k = p.first[job]+f.step[job]
+			let from = _from(p, k)
+			let to = p.until[k]
+			var i = from
+			while i<to&&f.inside[p.claims[i]]<f.open[p.claims[i]] { i += 1 }
+			if i<to {
+				_wait(f, p.claims[i], job)
+				continue
+			}
+			for c in from..to {
+				let pool = p.claims[c]
+				_account(f, pool, now)
+				f.inside[pool] += 1
+				f.queued[pool] -= 1
+				seen = _see(f, pool, seen)
+			}
+			f.waited[job] += now-f.since[job]
+			f.state[job] = SERVED
+			_put(f.ends, ends, now+duration(p.steps, p.first[job], k, seed, p.job_ids[job])<<17|long(job))
+			ends += 1
+		}
+		for i in 0..seen {
+			let pool = f.seen[i]
+			f.is_seen[pool] = false
+			f.longest[pool] = max(f.longest[pool], f.queued[pool])
+		}
+	}
+	for i in 0..pools { _account(f, i, horizon) }
+	for j in 0..jobs { if f.state[j]==QUEUED { f.waited[j] += horizon-f.since[j] } }
+	return true
+}
+
+const JOB_TOLD = 4 // id and state<<32, waited, when it was completed or -1, how urgent
+const POOL_TOLD = 7 // id and places<<32, busy, longest queue and queued<<32, places taken, offered, over, open
+
+// One run: `jobs` and `pools` as the C++ keeps them, `sums`: completed, queued, served, mean wait. What is wrong, or 0.
+fn once(s: Sheet, seed: u64, jobs, pools, sums: [long]) -> int {
+	let wrong = array(1, 0)
+	let p = plan(s, wrong)
+	if wrong[0]!=0 { return wrong[0] }
+	let f = floor(p)
+	let hurry = urgent(p, s)
+	let when = shifts(p, s)
+	if !run(p, when, f, arrivals(p, s), hurry, seed) { return TOO_LONG }
+	let count = array(3, long(0))
+	var waited: long = 0
+	for j in 0..len(p.job_ids) {
+		let at = JOB_TOLD*j
+		jobs[at+3] = hurry[j]
+		jobs[at] = p.job_ids[j]|long(f.state[j])<<32
+		jobs[at+1] = f.waited[j]
+		jobs[at+2] = f.done[j]
+		count[f.state[j]] += 1
+		waited += f.waited[j]
+	}
+	for i in 0..len(p.pool_ids) {
+		let at = POOL_TOLD*i
+		pools[at+6] = f.open[i]
+		pools[at] = p.pool_ids[i]|when.places[i]<<32
+		pools[at+1] = f.busy[i]
+		pools[at+2] = f.longest[i]|f.queued[i]<<32
+		pools[at+3] = f.inside[i]
+		pools[at+4] = f.offered[i]
+		pools[at+5] = f.over[i]
+	}
+	sums[0] = count[COMPLETED]
+	sums[1] = count[QUEUED]
+	sums[2] = count[SERVED]
+	sums[3] = len(p.job_ids)>0 ? waited/len(p.job_ids) : 0
+	return 0
+}
+
+fn work(s: Sheet, wrong: [int]) -> long = plan(s, wrong).work
+
+// Two plans with the same jobs, `repeats` times with the same chances. `runs`: seed, mean wait and completed of both each time; `sums`: means of
+// the differences in waiting and in what was completed, the wait at 5 and at 95 of 100.
+fn compare(a, b: Sheet, repeats: long, seed: u64, runs, sums: [long]) -> int {
+	let wrong = array(1, 0)
+	let p = plan(a, wrong)
+	if wrong[0]!=0 { return wrong[0] }
+	let q = plan(b, wrong)
+	if wrong[0]!=0 { return wrong[0] }
+	let jobs = len(p.job_ids)
+	if repeats==0||repeats>1000||p.work+q.work>2000000/repeats||a.horizon!=b.horizon||jobs!=len(q.job_ids) { return NOT_ALIKE }
+	let comes = arrivals(p, a)
+	let others = arrivals(q, b)
+	for i in 0..jobs { if p.job_ids[i]!=q.job_ids[i]||comes[i]!=others[i] { return OTHER_ARRIVALS } }
+	let f = floor(p)
+	let g = floor(q)
+	let when = shifts(p, a)
+	let then = shifts(q, b)
+	let hurry = urgent(p, a)
+	let speed = urgent(q, b)
+	let gaps = array(int(repeats), long(0))
+	for i in 0..int(repeats) {
+		let one = random.derive_seed(seed, 0, u64(i))
+		if !run(p, when, f, comes, hurry, one)||!run(q, then, g, others, speed, one) { return TOO_LONG }
+		runs[5*i+4] = _completed(g)
+		runs[5*i] = unchecked(long(one))
+		runs[5*i+1] = _mean_wait(f)
+		runs[5*i+2] = _mean_wait(g)
+		runs[5*i+3] = _completed(f)
+		gaps[i] = runs[5*i+2]-runs[5*i+1]
+		sums[0] += gaps[i]
+		sums[1] += runs[5*i+4]-runs[5*i+3]
+	}
+	sort(gaps)
+	sums[0] = sums[0]/repeats
+	sums[1] = sums[1]/repeats
+	sums[2] = gaps[(repeats*5+99)/100-1]
+	sums[3] = gaps[(repeats*95+99)/100-1]
+	return 0
+}
+
+fn _completed(f: Floor) -> long {
+	var n: long = 0
+	for v in f.state { if v==COMPLETED { n += 1 } }
+	return n
+}
+
+fn _mean_wait(f: Floor) -> long {
+	var sum: long = 0
+	for v in f.waited { sum += v }
+	return len(f.waited)>0 ? sum/len(f.waited) : 0
+}
+
+// What one run says about waiting; the means are rounded up.
+struct _Run {
+	completed, waited, elapsed, worst: long // worst: the mean wait of those equally urgent who waited longest
+}
+
+fn _look(p: Plan, f: Floor, comes, urgent, group: [long]) -> _Run {
+	for i in 0..len(group) { group[i] = 0 }
+	var completed: long = 0
+	var waited: long = 0
+	var elapsed: long = 0
+	for j in 0..len(p.job_ids) {
+		let ready = f.state[j]==COMPLETED
+		if ready { completed += 1 }
+		waited += f.waited[j]
+		elapsed += (ready ? f.done[j] : p.horizon)-comes[j]
+		group[2*urgent[j]] += f.waited[j]
+		group[2*urgent[j]+1] += 1
+	}
+	var worst: long = 0
+	for i in 0..101 { if group[2*i+1]>0 { worst = max(worst, _up(group[2*i], group[2*i+1])) } }
+	return _Run { completed, waited, elapsed, worst }
+}
+
+fn _up(sum, n: long) -> long = (sum+n-1)/n
+
+// What a search may cost and must reach, in this order: budget, costs whatever is chosen, least completed, longest mean wait, longest of a group,
+// repeats, how many answers, what counts most (0 cost, 1 wait, 2 time), longest mean time.
+const _DEAREST: long = 1000000000000
+const OPTION = 5 // id, pool, cost, places, where its changes end
+const CHOICE = 2 // pool, where its options end
+const FOUND = 8 // cost, completed, worst completed, mean wait, worst mean, worst of a group, mean time, worst; then the option of each choice
+
+fn _bad_search(l: [long], jobs: int) -> bool =
+	l[0]<0||l[0]>_DEAREST||l[1]<0||l[1]>_DEAREST||l[2]>jobs||l[3]<0||l[3]>LONGEST||l[4]<0||l[4]>LONGEST||l[8]<0||l[8]>LONGEST||l[5]==0||l[5]>100||l[6]==0||l[6]>20||l[7]<0||l[7]>2
+
+// Is the answer a before b? Costs, waits, completed and times are in the order of FOUND, then the choices.
+fn before(a, b: [long], first: long) -> bool {
+	if first==0&&a[0]!=b[0] { return a[0]<b[0] }
+	if first==2&&a[6]!=b[6] { return a[6]<b[6] }
+	if a[3]!=b[3] { return a[3]<b[3] }
+	if a[1]!=b[1] { return a[1]>b[1] }
+	if a[0]!=b[0] { return a[0]<b[0] }
+	for i in FOUND..min(len(a), len(b)) { if a[i]!=b[i] { return a[i]<b[i] } }
+	return len(a)<len(b)
+}
+
+// Tries every way to choose one option for each pool. `counts`: ways, tried, over budget, not good enough, good. The best answers one after the
+// other, each FOUND and its options by the id of the pool; `wrong[0]` is what is wrong, or 0.
+fn search(s: Sheet, choices, options, changes, limits: [long], seed: u64, counts: [long], wrong: [int]) -> [long] {
+	var out: [long] = []
+	let p = plan(s, wrong)
+	if wrong[0]!=0 { return out }
+	let jobs = len(p.job_ids)
+	let many = len(choices)/CHOICE
+	wrong[0] = BAD_SEARCH
+	if jobs==0||many==0||many>8||_bad_search(limits, jobs) { return out }
+	let repeats = limits[5]
+	let order = _in_order(choices, CHOICE)
+	let find = _Ids { ids: p.pool_ids, at: [] }
+	let pools = array(many, 0)
+	let first = array(many+1, 0) // in `ways`
+	var ways: [int] = [] // options of each choice by id
+	var combinations: long = 1
+	var work = p.work+jobs+len(p.pool_ids)
+	var before_: long = 0
+	for d in 0..many {
+		let row = int(order[d]&1048575)
+		let from = row>0 ? int(choices[CHOICE*row-1]) : 0
+		let to = int(choices[CHOICE*row+1])
+		let id = order[d]>>20
+		pools[d] = _find(find, id)
+		if id==before_||pools[d]<0||to==from||to-from>32 {
+			wrong[0] = BAD_CHOICE
+			return out
+		}
+		before_ = id
+		if combinations>512/(to-from) {
+			wrong[0] = TOO_MANY
+			return out
+		}
+		combinations *= to-from
+		let mine = array(to-from, long(0))
+		for i in from..to { mine[i-from] = options[OPTION*i]<<20|long(i) }
+		sort(mine)
+		var last: long = 0
+		var most = 0
+		for one in mine {
+			let i = int(one&1048575)
+			let o = OPTION*i
+			let start = i>0 ? int(options[o-1]) : 0
+			let end = int(options[o+4])
+			if options[o]==0||options[o]==last||options[o+1]!=id||options[o+2]<0||options[o+2]>_DEAREST||options[o+3]==0||options[o+3]>100000||end-start>1024 {
+				wrong[0] = BAD_OPTION
+				return out
+			}
+			last = options[o]
+			if !_sound_changes(changes, start, end, s.horizon, options[o+3]) {
+				wrong[0] = BAD_OPTION_CHANGE
+				return out
+			}
+			most = max(most, end-start)
+			push(ways, i)
+		}
+		work += most
+		first[d+1] = len(ways)
+	}
+	if work>2000000/combinations/repeats {
+		wrong[0] = SEARCH_WORK
+		return out
+	}
+	counts[0] = combinations
+	let usual = shifts(p, s)
+	let claims = p.work-len(usual.whose)
+	let chosen = array(len(p.pool_ids), false)
+	for d in 0..many { chosen[pools[d]] = true }
+	let comes = arrivals(p, s)
+	let hurry = urgent(p, s)
+	let f = floor(p)
+	let group = array(202, long(0))
+	let digits = array(many, 0)
+	let wide = FOUND+many
+	let best: [[long]] = []
+	for _ in 0..combinations {
+		let c = array(wide, long(0))
+		c[0] = limits[1]
+		c[2] = long(jobs)
+		for d in 0..many {
+			let o = OPTION*ways[first[d]+digits[d]]
+			c[0] += options[o+2]
+			c[FOUND+d] = options[o]
+		}
+		if c[0]>limits[0] { counts[2] += 1 } else {
+			counts[1] += 1
+			let when = _changed(usual, chosen, pools, first, digits, ways, options, changes)
+			if len(when.whose)>WORK||claims+len(when.whose)>WORK {
+				wrong[0] = len(when.whose)>WORK ? CHANGES_WORK : CLAIMS_WORK
+				return out
+			}
+			var waited: long = 0
+			var elapsed: long = 0
+			for r in 0..repeats {
+				if !run(p, when, f, comes, hurry, random.derive_seed(seed, 0, u64(r))) {
+					wrong[0] = TOO_LONG
+					return out
+				}
+				let one = _look(p, f, comes, hurry, group)
+				c[1] += one.completed
+				c[2] = min(c[2], one.completed)
+				waited += one.waited
+				elapsed += one.elapsed
+				c[4] = max(c[4], _up(one.waited, jobs))
+				c[5] = max(c[5], one.worst)
+				c[7] = max(c[7], _up(one.elapsed, jobs))
+			}
+			c[3] = _up(waited, jobs*repeats)
+			c[6] = _up(elapsed, jobs*repeats)
+			if c[2]<limits[2]||c[4]>limits[3]||c[5]>limits[4]||c[7]>limits[8] { counts[3] += 1 } else {
+				counts[4] += 1
+				if len(best)<limits[6] { push(best, c) } else if before(c, best[len(best)-1], limits[7]) { best[len(best)-1] = c }
+				var i = len(best)-1
+				while i>0&&before(best[i], best[i-1], limits[7]) {
+					let up = best[i-1]
+					best[i-1] = best[i]
+					best[i] = up
+					i -= 1
+				}
+			}
+		}
+		var d = many-1
+		while d>=0 {
+			digits[d] += 1
+			if digits[d]<first[d+1]-first[d] { break }
+			digits[d] = 0
+			d -= 1
+		}
+	}
+	for c in best { for v in c { push(out, v) } }
+	wrong[0] = 0
+	return out
+}
+
+fn _changed(usual: Shifts, chosen: [bool], pools, first, digits, ways: [int], options, changes: [long]) -> Shifts {
+	let out = Shifts { places: array(len(usual.places), long(0)), dates: [], whose: [], then: [] }
+	for i in 0..len(usual.places) { out.places[i] = usual.places[i] }
+	for date in usual.dates {
+		let which = date&1048575
+		if chosen[usual.whose[which]] { continue }
+		push(out.dates, date>>20<<20|long(len(out.whose)))
+		push(out.whose, usual.whose[which])
+		push(out.then, usual.then[which])
+	}
+	for d in 0..len(pools) {
+		let i = ways[first[d]+digits[d]]
+		out.places[pools[d]] = options[OPTION*i+3]
+		_dates(out, pools[d], changes, i>0 ? int(options[OPTION*i-1]) : 0, int(options[OPTION*i+4]))
+	}
+	sort(out.dates)
+	return out
+}
+
+// A trial of a plan with other chances than the search had: jobs come earlier or later by up to `spread`, and at a peak closer together.
+// `t`: repeats, spread, how much closer in thousandths.
+fn _bad_spread(horizon: long, t: [long]) -> bool = horizon<=0||horizon>LONGEST||t[1]<0||t[1]>LONGEST||t[2]<1000||t[2]>4000
+
+fn demand(ids, comes: [long], horizon: long, t: [long], seed: u64, peak: bool, out: [long]) -> bool {
+	if _bad_spread(horizon, t) { return false }
+	var first = horizon
+	for v in comes { first = min(first, v) }
+	for i in 0..len(ids) {
+		let moved = t[1]>0 ? _below(random.derive_seed(seed, 1, u64(ids[i])), 2*t[1]+1)-t[1] : 0
+		let at = min(max(comes[i]+moved, 0), horizon-1)
+		out[i] = peak ? first+(at-first)*1000/t[2] : at
+	}
+	return true
+}
+
+fn _bad_trial(s: Sheet, l, t: [long]) -> bool =
+	len(s.jobs)==0||t[0]==0||t[0]>100||t[1]<0||t[1]>LONGEST||t[2]<1000||t[2]>4000||l[2]>len(s.jobs)/JOB||l[3]<0||l[3]>LONGEST||l[4]<0||l[4]>LONGEST||l[8]<0||l[8]>LONGEST
+
+fn sound_trial(s: Sheet, limits, t: [long]) -> int {
+	if _bad_trial(s, limits, t) { return BAD_TRIAL }
+	let wrong = array(1, 0)
+	let p = plan(s, wrong)
+	if wrong[0]!=0 { return wrong[0] }
+	return p.work+len(p.job_ids)+len(p.pool_ids)>1000000/t[0] ? TRIAL_WORK : 0
+}
+
+const TRIED = 12 // repeats, passed, failed by what was completed, by the wait, by a group, by the time, worst completed, completed, mean wait, 95 of 100, mean time, worst group
+
+// Both the usual demand and the peak; `out` has room for two TRIED.
+fn trial(s: Sheet, limits, t: [long], seed: u64, out: [long]) -> int {
+	let bad = sound_trial(s, limits, t)
+	if bad!=0 { return bad }
+	let p = plan(s, array(1, 0))
+	let jobs = len(p.job_ids)
+	let repeats = int(t[0])
+	let usual = arrivals(p, s)
+	let hurry = urgent(p, s)
+	let when = shifts(p, s)
+	let f = floor(p)
+	let comes = array(jobs, long(0))
+	let group = array(202, long(0))
+	let means = array(repeats, long(0))
+	for peak in 0..2 {
+		let o = TRIED*peak
+		out[o+11] = 0
+		for i in 0..11 { out[o+i] = 0 }
+		out[o] = t[0]
+		out[o+6] = long(jobs)
+		var waited: long = 0
+		var elapsed: long = 0
+		for r in 0..repeats {
+			demand(p.job_ids, usual, p.horizon, t, random.derive_seed(seed, 0x484f4c44415252, u64(r)), peak==1, comes)
+			if !run(p, when, f, comes, hurry, random.derive_seed(seed, 0x484f4c44535256, u64(r))) { return TOO_LONG }
+			let one = _look(p, f, comes, hurry, group)
+			let wait = _up(one.waited, jobs)
+			let few = one.completed<limits[2]
+			let slow = wait>limits[3]
+			let unfair = one.worst>limits[4]
+			let late = _up(one.elapsed, jobs)>limits[8]
+			if few { out[o+2] += 1 }
+			if slow { out[o+3] += 1 }
+			if unfair { out[o+4] += 1 }
+			if late { out[o+5] += 1 }
+			if !few&&!slow&&!unfair&&!late { out[o+1] += 1 }
+			out[o+6] = min(out[o+6], one.completed)
+			out[o+7] += one.completed
+			out[o+11] = max(out[o+11], one.worst)
+			means[r] = wait
+			waited += one.waited
+			elapsed += one.elapsed
+		}
+		out[o+8] = _up(waited, jobs*t[0])
+		out[o+10] = _up(elapsed, jobs*t[0])
+		sort(means)
+		out[o+9] = means[(repeats*95+99)/100-1]
+	}
+	return 0
+}
+
+test "two wait for one place" {
+	let s = Sheet { horizon: 20, pools: [1, 1, 0], changes: [], jobs: [2, 0, 0, 1, 0, 1, 0, 0, 2, 0], steps: [1, 5, 0, 0, 0, 1, 5, 0, 0, 0], more: [], kept: [] }
+	let jobs = array(8, long(0))
+	let pools = array(7, long(0))
+	let sums = array(4, long(0))
+	assert once(s, 0, jobs, pools, sums)==0
+	assert sums[0]==2&&sums[3]==2
+	assert jobs[0]==1|2<<32&&jobs[1]==0&&jobs[2]==5
+	assert jobs[5]==5&&jobs[6]==10&&pools[1]==10
+}

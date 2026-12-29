@@ -1,0 +1,92 @@
+// Promises that somebody made (nemilib/systems/Oath.h): what is not to be put on or used while they hold, what they give, and how they end.
+// The rows are the structs of C++ as they lie, in words of 32 bits; tags take two.
+
+const OATH = 12 // id, group of which one may hold or 0, since when, until when, tags not to put on, tags not to use, tags it gives, what breaking it does, nothing
+const RULE = 18 // id, group, for how long, nothing, tags to have all of, any of, none of, then as from the fifth of OATH
+const ENDED = 3 // id, how, what it does
+const EVENT = 4 // 0 for put on, 1 for used, and in the next 8 bits 0 for tried, 1 for done, 2 for forced; nothing; tags of the thing
+const MOST = 4
+
+const _EXPIRED: long = 0
+const _BROKEN: long = 1
+const _CANCELLED: long = 2
+
+// The first `many` promises; `last` is the tick they were last settled at, or -1 if they never were.
+fn sound(oaths: [u32], many: int, last: long) -> bool {
+	if many>MOST||last<-1 { return false }
+	for i in 0..many {
+		let a = OATH*i
+		if oaths[a]==0||(oaths[a+8]|oaths[a+9])==0||(oaths[a+4]|oaths[a+5]|oaths[a+6]|oaths[a+7])==0||oaths[a+3]<=oaths[a+2]||oaths[a+3]<=last { return false }
+		if i>0&&oaths[a+2]<oaths[a+2-OATH] { return false }
+		for k in 0..i { if oaths[a]==oaths[OATH*k]||oaths[a+1]!=0&&oaths[a+1]==oaths[OATH*k+1] { return false } }
+	}
+	return true
+}
+
+// Writes the new promise behind the others if it may be made.
+fn accept(oaths: [u32], many: int, last: long, rule: [u32], tick: long, bearer, wears: [u32]) -> bool {
+	if !sound(oaths, many, last)||many==MOST||tick<=last||rule[2]==0||tick>0xFFFFFFFF-rule[2] { return false }
+	if (bearer[0]&rule[4])!=rule[4]||(bearer[1]&rule[5])!=rule[5]||(bearer[0]&rule[8]|bearer[1]&rule[9])!=0 { return false }
+	if (rule[6]|rule[7])!=0&&(bearer[0]&rule[6]|bearer[1]&rule[7])==0||(wears[0]&rule[10]|wears[1]&rule[11])!=0 { return false }
+	if rule[0]==0||(rule[14]|rule[15])==0||(rule[10]|rule[11]|rule[12]|rule[13])==0||many>0&&tick<oaths[OATH*many+2-OATH] { return false }
+	for k in 0..many { if rule[0]==oaths[OATH*k]||rule[1]!=0&&rule[1]==oaths[OATH*k+1] { return false } }
+	let a = OATH*many
+	for k in 4..OATH { oaths[a+k] = rule[k+6] }
+	oaths[a] = rule[0]
+	oaths[a+1] = rule[1]
+	oaths[a+2] = tick
+	oaths[a+3] = tick+rule[2]
+	return true
+}
+
+// Everything that happened in a tick. Gives how many ended, or -1 if something is wrong; the others move up.
+fn settle(oaths: [u32], many: int, last, tick: long, events: [u32], cancel: long, ended: [u32]) -> int {
+	if !sound(oaths, many, last)||tick<=last||many>0&&tick<oaths[OATH*many+2-OATH]||len(events)>64*EVENT { return -1 }
+	var worn: long = 0
+	var worn_high: long = 0
+	var used: long = 0
+	var used_high: long = 0
+	for i in 0..len(events)/EVENT {
+		let e = EVENT*i
+		let kind = events[e]&255
+		let how = events[e]>>8&255
+		if kind>1||how>2 { return -1 }
+		if how!=1 { continue }
+		if kind==0 {
+			worn = worn|events[e+2]
+			worn_high = worn_high|events[e+3]
+		} else {
+			used = used|events[e+2]
+			used_high = used_high|events[e+3]
+		}
+	}
+	var kept = 0
+	var out = 0
+	for i in 0..many {
+		let a = OATH*i
+		let broken = (oaths[a+4]&worn|oaths[a+5]&worn_high|oaths[a+6]&used|oaths[a+7]&used_high)!=0
+		let expired = tick>=oaths[a+3]
+		if expired||broken||oaths[a]==cancel {
+			ended[ENDED*out+2] = broken&&!expired ? oaths[a+10] : 0
+			ended[ENDED*out] = oaths[a]
+			ended[ENDED*out+1] = expired ? _EXPIRED : broken ? _BROKEN : _CANCELLED
+			out += 1
+			continue
+		}
+		if kept<i { for k in 0..OATH { oaths[OATH*kept+k] = oaths[a+k] } }
+		kept += 1
+	}
+	for k in OATH*kept..OATH*many { oaths[k] = 0 }
+	return out
+}
+
+fn gives(oaths: [u32], many: int, last: long) -> long {
+	if !sound(oaths, many, last) { return 0 }
+	var low: long = 0
+	var high: long = 0
+	for i in 0..many {
+		low = low|oaths[OATH*i+8]
+		high = high|oaths[OATH*i+9]
+	}
+	return low|high<<32
+}

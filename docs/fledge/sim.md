@@ -48,6 +48,12 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Carrying and throwing, pushing, ropes, doors, platforms that move, things that break | `handling.fdg` (what they share), `carrying.fdg`, `pushing.fdg`, `ropes.fdg`, `door_moves.fdg`, `platforms.fdg`, `breaking_things.fdg` | the rules in `nemilib/mechanics/Carry.h`, `Push.h`, `Ropes.h`, `Doors.h`, `Platforms.h`, `Breakables.h`, `InteractionConfig.h`, `PhysicalCommon.h` |
 | Boats and aircraft | `boats.fdg` | the steps in `nemilib/mechanics/Watercraft.h` |
 | What people of a settlement are to each other, the politics of a city, buses by a timetable, quests, matches of heroes | `relations.fdg`, `city_politics.fdg`, `transit.fdg`, `quests.fdg`, `hero_match.fdg` | the rules in `nemilib/mechanics/ColonistRelations.h`, `CityPolicy.h`, `TransitSchedules.h`, `QuestJournal.h`, `HeroMatch.h` |
+| Things with rolled properties and gems, elements that react, promises | `items.fdg`, `oaths.fdg` | the rules in `nemilib/mechanics/ItemAffixes.h`, `nemilib/systems/Oath.h` |
+| What a group works on, who of it does what and where they stand | `squads.fdg` | the rules in `nemilib/bots/ObjectivePolicy.h`, `SquadRoles.h` |
+| What a shot goes through, explosions, throws and where to aim | `shots.fdg` | the rules in `nemilib/mechanics/Ballistics.h` (`traceLayers` asks the world and stays C++) |
+| Magazines, heat, charging, parts of a weapon | `feeds.fdg` | the rules in `nemilib/mechanics/WeaponMods.h` |
+| Bots in a fight, hand to hand and with a gun | `duels.fdg` | the rules in `nemilib/bots/ActionBotCommon.h`, `MeleeBot.h`, `RangedBot.h` |
+| Jobs that wait for places: runs, comparison, search for the best plan, trials | `workflows.fdg` | the rules in `nemilib/process` |
 | Ball games: rules, how a team stands, the player of the machine | `sports.fdg`, `sports_team.fdg` | the rules in `nemilib/mechanics/SportsRules.h`, `SportsFormation.h`, `nemilib/bots/SportsBot.h` |
 | Production while nobody plays, prestige in layers | `growth.fdg`, `prestige.fdg`, Fledge's package `bignum` | `nemilib/strategy/Offline.h`, `mechanics/prestige/PrestigeLayers.h` |
 | How mobs behave: wandering, hunting, fleeing, keeping apart | `mobs.fdg` | the step in `mechanics/MobBehaviour.h` |
@@ -171,6 +177,19 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | The same with 2 people, 4 lots, 2 lines, 2 quests, 3 heroes | 0.34, 0.42, 0.65, 0.83, 0.69 us | 0.78, 0.61, 1.04, 0.69, 0.83 us: the way from C++ and the maps of its state |
 | One tick of a ball game with 6, 22 and 50 players | 0.30, 1.00, 2.34 us | 0.38, 0.68, 1.21 us |
 | One decision of the machine for a team of 3, 11 and 25 | 3.1, 9.7, 21.1 us | 2.9, 8.4, 18.5 us |
+| Jobs that wait for places, small and large plan: one run | 6.8, 56 us | 4.1, 21 us |
+| The same: comparison; search; trial | 83, 937; 79, 1044; 71, 705 us | 29, 236; 26, 252; 22, 174 us |
+| A bot hand to hand, 2 and 12 around it | 0.26, 0.36 us | 0.25, 0.39 us |
+| A bot with a gun, 2 and 12 around it | 0.14, 0.26 us | 0.17, 0.28 us |
+| Where to aim at somebody who moves; one throw | 0.44; 0.22 us | 0.28; 0.20 us |
+| An explosion among 4 and 24 | 0.17, 0.86 us | 0.21, 1.1 us |
+| A shot through 1 and 6 layers | 0.05, 0.12 us | 0.11, 0.22 us: the way from C++ |
+| A tick of a magazine, of a charge | 0.02, 0.01 us | 0.04, 0.03 us: the way from C++ |
+| Parts of a weapon: put one on; all stats, small and large | 0.06, 0.16; 0.12, 0.37 us | 0.11, 0.40; 0.17, 0.55 us: maps of C++ to rows |
+| A thing: roll, a new affix, another affix, new values, its stats, check | 0.44 to 1.4, 0.13 to 0.33, 0.30 to 0.61, 0.09, 0.17, 0.07 us | 0.43 to 1.2, 0.20 to 0.48, 0.29 to 0.60, 0.17, 0.23, 0.12 us: the way from C++ |
+| Elements on 4 and 24 targets | 0.35, 2.1 us | 0.49, 2.3 us |
+| A squad of 4 and 24: roles and places, choice of an objective | 0.33, 1.96 us; 0.10, 0.36 us | 0.32, 1.53 us; 0.16, 0.45 us |
+| Promises: accept, settle, check | 0.03, 0.04, 0.005 us | 0.035, 0.06, 0.013 us: the way from C++ |
 | Errands of 400 people for a day, those that begin now | 1.57, 0.042 us | 1.67, 0.092 us |
 | Clock, shift, next shift, need, weather | 0.003, 0.003, 0.003, 0.001, 0.035 us | 0.025, 0.018, 0.020, 0.018, 0.064 us: the way from C++, which ends with the C++ |
 | 448 bridges of all kinds | 146 ms | 114 ms |
