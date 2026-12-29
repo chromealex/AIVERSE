@@ -1,9 +1,13 @@
-#include "tools/nemibuild/Plugins.h"
 #include "tools/nemibuild/Notices.h"
+#include "tools/nemibuild/fledge/PluginFiles.h"
 #include <cassert>
+#include <fstream>
 #include <iostream>
+#include <sstream>
+#include <stdexcept>
 namespace fs = std::filesystem;
 using namespace nemi::build;
+using nemi::fledge::preparePlugins;
 static void write(const fs::path& p, const std::string& s) { fs::create_directories(p.parent_path()); std::ofstream(p) << s; }
 static std::string read(const fs::path& p) { std::ifstream f(p); std::stringstream s; s << f.rdbuf(); return s.str(); }
 int main(int argc, char** argv) {
@@ -20,26 +24,20 @@ int main(int argc, char** argv) {
     assert(assets.find("native library license") != std::string::npos);
     assert(assets.find("must not leak") == std::string::npos);
     write(project / "plugins/test/plugin.json", R"({"android":{"dependencies":["test:sdk:1"]},"web":{"scripts":["https://example.invalid/sdk.js"]}})");
-    auto set = loadPlugins(engine, project, R"({"plugins":{"test":{}}})", "android", "");
     bool failed = false;
-    try { writePluginNotices(set, out); } catch (const std::runtime_error&) { failed = true; }
+    try { preparePlugins(engine, project, R"({"plugins":{"test":{}}})", "android", "", out); } catch (const std::runtime_error&) { failed = true; }
     assert(failed);
     write(project / "licenses/sdk.txt", "SDK and transitive dependency licenses\n");
-    set = loadPlugins(engine, project, R"({"plugins":{"test":{"notices":["licenses/sdk.txt"]}}})", "android", "");
-    writePluginsCMake(set, out);
+    preparePlugins(engine, project, R"({"plugins":{"test":{"notices":["licenses/sdk.txt"]}}})", "android", "", out);
     assert(read(out / "plugin-notices.txt").find("SDK and transitive") != std::string::npos);
     assert(read(out / "plugins.cmake").find("NEMI_PLUGIN_NOTICES") != std::string::npos);
-    set = loadPlugins(engine, project, R"({"plugins":{"test":{"notices":["missing.txt"]}}})", "android", "");
     failed = false;
-    try { writePluginNotices(set, out); } catch (const std::runtime_error&) { failed = true; }
+    try { preparePlugins(engine, project, R"({"plugins":{"test":{"notices":["missing.txt"]}}})", "android", "", out); } catch (const std::runtime_error&) { failed = true; }
     assert(failed);
-    set = loadPlugins(engine, project, "{}", "android", "");
-    writePluginNotices(set, out);
+    preparePlugins(engine, project, "{}", "android", "", out);
     assert(read(out / "plugin-notices.txt").find("SDK and transitive") == std::string::npos);
     // Platform-specific configuration, override and unsupported platform isolation.
-    set = loadPlugins(engine, project, R"({"plugins":{"test":{"notices":{"android":["licenses/sdk.txt"],"web":["missing.txt"]}}}})", "android", "test");
-    writePluginNotices(set, out);
-    set = loadPlugins(engine, project, R"({"plugins":{"test":{}}})", "linux", "test");
-    writePluginNotices(set, out);
+    preparePlugins(engine, project, R"({"plugins":{"test":{"notices":{"android":["licenses/sdk.txt"],"web":["missing.txt"]}}}})", "android", "test", out);
+    preparePlugins(engine, project, R"({"plugins":{"test":{}}})", "linux", "test", out);
     std::cout << "plugin and project notices OK\n";
 }

@@ -16,7 +16,6 @@ use audio_bank as sounds
 use geometry/outline as outlines
 use balance_ops
 use build_files as game_parts
-use build_plugins as native
 use build_report as reports
 use build_settings as asks
 use build_window
@@ -1034,76 +1033,6 @@ fn _put(change: agents.Change, place: [int]) -> str {
 
 @export(nemi_editor_fdg_audio_report) fn audio_report(from, to, labels: [str], sizes: [long], warnings: [str]) -> str {
 	return sounds.report(from, to, labels, sizes, warnings)
-}
-
-// ---- native plugins in a build, see BuildPlugins.h
-// `plugins`: name, plugin.json and settings of each. `env`: name and value of each. `game`: game.json. Lists of texts begin with the
-// number of values, and the warnings follow them.
-
-fn _told(values, warnings: [str]) -> [str] {
-	let out = [str(len(values))]
-	for x in values { push(out, x) }
-	for x in warnings { push(out, x) }
-	return out
-}
-
-// Voice, its reason, camera, its reason, mocks (1 or 0), then the names of the plugins.
-@export(nemi_editor_fdg_plugins_wished) fn plugins_wished(game, only: str) -> [str]! {
-	let w = native.wishes(data.parse(game)?, only)
-	let out = [w.voice ? "1" : "0", w.voice_reason, w.camera ? "1" : "0", w.camera_reason, w.mocks ? "1" : "0"]
-	for x in w.names { push(out, x) }
-	return out
-}
-
-@export(nemi_editor_fdg_plugins_fit) fn plugins_fit(manifest, platform: str) -> bool! {
-	return native.has_part(data.parse(manifest)?, platform)
-}
-
-@export(nemi_editor_fdg_plugins_env) fn plugins_env(manifest, settings: str) -> [str]! {
-	return native.wanted_env(data.parse(manifest)?, data.parse(settings)?)
-}
-
-@export(nemi_editor_fdg_plugins_files) fn plugins_files(platform: str, plugin, env: [str], what: str) -> [str]! {
-	let b = native.build(platform, plugin, env)?
-	return _told(native.files_of(b, what), b.warnings)
-}
-
-// Of one plugin. The number of files in the folder of the plugin comes first among the values.
-@export(nemi_editor_fdg_plugins_notices) fn plugins_notices(platform: str, plugin, env: [str]) -> [str]! {
-	let b = native.build(platform, plugin, env)?
-	let n = native.notices(b)?
-	let all = [str(len(n.own))]
-	for x in n.own { push(all, x) }
-	for x in n.game { push(all, x) }
-	return _told(all, b.warnings)
-}
-
-@export(nemi_editor_fdg_plugins_fits) fn plugins_fits(name, pattern: str) -> bool {
-	return globs.matches(pattern, name)
-}
-
-@export(nemi_editor_fdg_plugins_cmake) fn plugins_cmake(platform: str, plugins, env: [str], w: native.Asked, voice_reason, camera_reason: str, sources, includes, libraries, runtime: [str]) -> [str]! {
-	let b = native.build(platform, plugins, env)?
-	return _told([native.cmake(b, native.wished(w, voice_reason, camera_reason), sources, includes, libraries, runtime)], b.warnings)
-}
-
-@export(nemi_editor_fdg_plugins_android) fn plugins_android(platform: str, plugins, env: [str], w: native.Asked) -> [str]! {
-	let b = native.build(platform, plugins, env)?
-	return _told(native.android(b, native.wished(w, "", "")), b.warnings)
-}
-
-@export(nemi_editor_fdg_plugins_podfile) fn plugins_podfile(platform: str, plugins, env: [str], version: str) -> [str]! {
-	let b = native.build(platform, plugins, env)?
-	return _told([native.podfile(b, version)], b.warnings)
-}
-
-@export(nemi_editor_fdg_plugins_tags) fn plugins_tags(platform: str, plugins, env, files: [str], counts: [int]) -> [str]! {
-	let b = native.build(platform, plugins, env)?
-	return _told([native.web_tags(b, files, counts)], b.warnings)
-}
-
-@export(nemi_editor_fdg_plugins_page) fn plugins_page(page, tags: str) -> str? {
-	return native.with_tags(page, tags)
 }
 
 // ---- settings of a build, see BuildSettings.h
