@@ -3,6 +3,7 @@
 use drawn_model
 use encoding
 use model_draft
+use model_kept
 use model_queue
 use random
 use subsurface
@@ -101,7 +102,8 @@ fn model(d: Dice, id: int, lively: bool) -> drawn_model.Model {
 	let m = drawn_model.Model { id: u64(id), path: chance(d, 85) ? $"model{id}" : "", nodes: [], order: [], rest: [], meshes: [], looks: [], skins: [],
 		rules: [], sight: none, pictures: [], low: vec3(0.0), high: vec3(0.0), least_pixels: 0.0, own_shadow_detail: chance(d, 25),
 		in_clusters: chance(d, 5), alias: false, vertices: chance(d, 98) ? id*10+1 : 0, indices: id*10+2, shapes: 0, pool: false, base_vertex: 0,
-		first_index: 0, index_bytes: 0, baked_skin: 0, baked_rate: 30.0, baked: [], has_baked: false }
+		first_index: 0, index_bytes: 0, baked_skin: 0, baked_rate: 30.0, baked: [], has_baked: false, shape_change: 0,
+		look_change: 0 }
 	for _ in 0..below(d, 4) { push(m.pictures, chance(d, 90) ? 100*id+len(m.pictures) : 0) }
 	let looks = 1+below(d, 4)
 	for _ in 0..looks { push(m.looks, look(d, looks, len(m.pictures), lively)) }
@@ -168,7 +170,7 @@ fn model(d: Dice, id: int, lively: bool) -> drawn_model.Model {
 	for one in m.meshes { _batches(d, m, one, room) }
 	let nodes = meshes+below(d, 4)
 	for i in 0..nodes {
-		let n = drawn_model.Node { mesh: i<meshes ? i : chance(d, 50) ? below(d, meshes) : -1, skin: -1, bent: [] }
+		let n = drawn_model.Node { mesh: i<meshes ? i : chance(d, 50) ? below(d, meshes) : -1, skin: -1, loose: false, bent: [] }
 		if shaped {
 			for _ in 0..4 {
 				let v: f32 = chance(d, 50) ? share(d) : chance(d, 5) ? 1.5 : 0.0
@@ -281,7 +283,7 @@ fn plain_draw(m: drawn_model.Model, world: mat4) -> drawn_model.Draw {
 		team: vec3(1.0), team_glow: 0.0, flash: 0.0, flash_colour: 0, burnt: 0.0, outline: vec4(0.0), flags: 0, variant: -1, only_material: -1,
 		materials: [], nodes: [], moves: false, motion: vec4(0.0), most_motion: 0.0, level: -1, level_shown: -1.0, own_level: false, stream: none,
 		still: none, sure: drawn_model.Sure { stream: false, moves: false, wind: false, card: false }, chosen: none, chosen_parts: [],
-		chosen_shadows: [], layers: 1, clip_id: 0, packed: false }
+		chosen_shadows: [], layers: 1, clip_id: 0, change: 0, owner: 0, owner_change: 0 }
 }
 
 fn _chosen(d: Dice, m: drawn_model.Model, buffer: int) -> [drawn_model.Chosen] {
@@ -499,7 +501,7 @@ fn _card(d: Dice) -> drawn_model.Draw {
 	for i in 0..2 { push(one.parts, _part(d, room, vec3(0.0), 1.0, i)) }
 	_measure(one)
 	m.meshes = [one]
-	m.nodes = [drawn_model.Node { mesh: 0, skin: -1, bent: [] }]
+	m.nodes = [drawn_model.Node { mesh: 0, skin: -1, loose: false, bent: [] }]
 	m.rest = [place(d, 1.0)]
 	m.order = [0]
 	m.looks = [plain_look(), plain_look()]
@@ -640,4 +642,82 @@ fn _sum(fades: bool) -> u64 {
 test "the parts of random models are queued as they always were" {
 	assert _sum(true)==0xfe62acfd3a9f202d
 	assert _sum(false)==0x33033ef06344a250
+}
+
+// The same scene from places that lie close together; in some pictures something changes. With what is kept and without it the queue has to be
+// the same. Gives how many nodes came from what was kept.
+fn _kept_agrees(seed: int, lively: bool) -> long {
+	let a = scene(seed, lively, true)
+	let b = scene(seed, lively, true)
+	let d = dice(seed+70000)
+	let k = model_kept.new_kept(false, true)
+	for t in [a, b] {
+		t.q.light.active = seed%8==0
+		t.q.detail.watch = false
+		t.q.detail.report = false
+		t.q.card_picks = seed%2==0
+		for i in 0..len(t.draws) {
+			if i%4!=3 { t.draws[i].change = 1 }
+			if i%3==0 {
+				t.draws[i].owner = u64(i+1)
+				t.draws[i].owner_change = 1
+			}
+		}
+	}
+	let clip = a.q.clip
+	let sun = a.q.sun.clip
+	var used: long = 0
+	for picture in 0..8 {
+		let move = place(d, 0.3)
+		let what = below(d, 6)
+		let which = below(d, len(a.draws))
+		let much = share(d)
+		for t in [a, b] {
+			let q = t.q
+			let c = t.draws[which]
+			q.items = []
+			q.joints = []
+			q.shapes = []
+			q.counts = model_queue.new_counts()
+			let step = mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), move[3])
+			q.clip = drawn_model.times(clip, step)
+			q.sun.clip = drawn_model.times(sun, move)
+			q.eye = q.eye+move[3].xyz
+			if what==0 { c.tint.x = much }
+			if what==1 { c.world = drawn_model.times(c.world, move) }
+			if what==2||what==3 {
+				let l = len(c.looks)>0 ? c.looks[0] : c.model.looks[0]
+				l.rough = much
+				l.casts = !l.casts
+				if what==2 { c.model.look_change += 1 }
+				for x in t.draws { // some see it by comparing, and owners count it
+					if what==3&&x.owner!=0 { x.owner_change += 1 }
+				}
+			}
+			if what==4 {
+				c.model.meshes[0].parts[0].material = 0
+				c.model.shape_change += 1
+			}
+		}
+		model_kept.begin(k)
+		for i in 0..len(a.draws) {
+			if !model_queue.is_wanted(a.q, a.draws[i])||model_queue.stream_trouble(a.draws[i], true)!="" { continue }
+			let fixed = model_queue.own_level_fits(a.draws[i], a.graphs_fit[i])
+			model_queue.queue(a.q, a.draws[i], fixed, (low, high) => low.x+high.y>0.0)
+			model_kept.queue(k, b.q, b.draws[i], fixed, (low, high) => low.x+high.y>0.0)
+		}
+		assert fold(fold(0, words(a.q)), counted(a.q))==fold(fold(0, words(b.q)), counted(b.q))
+		used += k.about.nodes_used
+	}
+	for x in a.draws { model_kept.forget(k, x.id) }
+	assert k.items==0&&len(keys(k.parts))==0
+	return used
+}
+
+test "what is kept of models that never move changes nothing in the queue" {
+	var used: long = 0
+	for seed in 1..400 {
+		for lively in [false, true] { used += _kept_agrees(seed, lively) }
+	}
+	assert used>500
 }
