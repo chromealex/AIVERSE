@@ -1072,6 +1072,7 @@ struct S26_Page {
     vec2 uv;
     vec2 scale;
     int layer;
+    int level;
 };
 
 struct Ground {
@@ -1600,20 +1601,20 @@ float wrapped(float x_1, int mode_1) {
 #if defined(NEMI_MODEL_VT)
 S26_Page page_of(highp sampler2DArray atlas_1, highp sampler2DArray table_1, vec2 uv_1, int layer_1, float rim_1, ivec2 modes_1) {
     bool local_1 = false;
-    S26_Page none_1 = S26_Page(vec2(0.5), vec2(0.0), -1);
+    S26_Page none_1 = S26_Page(vec2(0.5), vec2(0.0), -1, -1);
     ivec2 tiles_1 = ivec2(uvec2(textureSize(table_1, 0).xy));
     if (!((layer_1 < 0))) {
         local_1 = (layer_1 >= int(uint(textureSize(table_1, 0).z)));
     } else {
         local_1 = true;
     }
-    bool _e23 = local_1;
-    if (((_e23 || (tiles_1.x <= 0)) || (tiles_1.y <= 0))) {
+    bool _e24 = local_1;
+    if (((_e24 || (tiles_1.x <= 0)) || (tiles_1.y <= 0))) {
         return none_1;
     }
-    float _e34 = wrapped(uv_1.x, modes_1.x);
-    float _e37 = wrapped(uv_1.y, modes_1.y);
-    vec2 at_1 = clamp(vec2(_e34, _e37), vec2(0.0), vec2(0.99999994));
+    float _e35 = wrapped(uv_1.x, modes_1.x);
+    float _e38 = wrapped(uv_1.y, modes_1.y);
+    vec2 at_1 = clamp(vec2(_e35, _e38), vec2(0.0), vec2(0.99999994));
     vec4 found_1 = texelFetch(table_1, ivec3(min(max(ivec2(ivec2((at_1 * vec2(vec2(tiles_1))))), ivec2(0)), (tiles_1 - ivec2(1))), layer_1), 0);
     ivec4 number_var_1 = ivec4(ivec4(floor(((found_1 * 255.0) + vec4(0.5)))));
     if ((number_var_1.w < 128)) {
@@ -1629,7 +1630,7 @@ S26_Page page_of(highp sampler2DArray atlas_1, highp sampler2DArray table_1, vec
     if (((edge_1.x >= 0.5) || (edge_1.y >= 0.5))) {
         return none_1;
     }
-    return S26_Page(mix(edge_1, (vec2(1.0) - edge_1), fract((at_1 * across_1))), ((vec2(1.0) - (2.0 * edge_1)) * across_1), place_1);
+    return S26_Page(mix(edge_1, (vec2(1.0) - edge_1), fract((at_1 * across_1))), ((vec2(1.0) - (2.0 * edge_1)) * across_1), place_1, number_var_1.z);
 }
 #endif
 
@@ -7708,6 +7709,7 @@ struct S26_Page {
     float2 uv;
     float2 scale;
     int layer;
+    int level_;
 };
 
 struct Ground {
@@ -8371,7 +8373,7 @@ R"(    }
 }
 
 inline __attribute__((always_inline)) S26_Page page_of(texture2d_array<float> atlas, texture2d_array<float> table, float2 uv, int layer, float rim, int2 modes) {
-    S26_Page none = S26_Page{float2(0.5f), float2(0.0f), -1};
+    S26_Page none = S26_Page{float2(0.5f), float2(0.0f), -1, -1};
     int2 tiles = int2(int(table.get_width()), int(table.get_height()));
     if ((((layer < 0) || (layer >= int(table.get_array_size()))) || (tiles.x <= 0)) || (tiles.y <= 0)) {
         return none;
@@ -8392,7 +8394,7 @@ inline __attribute__((always_inline)) S26_Page page_of(texture2d_array<float> at
     if ((edge.x >= 0.5f) || (edge.y >= 0.5f)) {
         return none;
     }
-    return S26_Page{mix(edge, 1.0f - edge, fract(at * across)), (1.0f - 2.0f * edge) * across, place};
+    return S26_Page{mix(edge, 1.0f - edge, fract(at * across)), (1.0f - 2.0f * edge) * across, place, number_var.z};
 }
 
 inline __attribute__((always_inline)) float4 between_levels(texture2d_array<float> atlas, sampler smooth_sampler, texture2d_array<float> table, float2 uv, int layer, float rim, float4 other, float2 x_step, float2 y_step, float level_, int levels, int2 modes) {
@@ -12660,6 +12662,7 @@ struct S26_Page {
     vec2 uv;
     vec2 scale;
     int layer;
+    int level;
 };
 
 struct Ground {
@@ -12676,6 +12679,13 @@ struct S11_Painted {
     vec4 n;
     vec4 under;
     vec4 depth;
+};
+
+struct S6_Origins {
+    uvec4 pocket;
+    uvec4 even;
+    uvec4 odd;
+    uvec4 fine;
 };
 
 struct S13_Earth {
@@ -13047,13 +13057,13 @@ flat in int _vs2fs_location11;
 #if defined(LIGHTMAP)
 smooth in vec2 _vs2fs_location12;
 #else
-#define _vs2fs_location12 vec2(0.0)
+)"
+R"(#define _vs2fs_location12 vec2(0.0)
 #endif
 #if defined(PROBES)
 smooth in vec3 _vs2fs_location13;
 #else
-)"
-R"(#define _vs2fs_location13 vec3(0.0)
+#define _vs2fs_location13 vec3(0.0)
 #endif
 #if defined(PROBES)
 smooth in vec3 _vs2fs_location14;
@@ -13198,13 +13208,13 @@ S5_Hit missed(vec3 position_1, vec3 normal_1, vec2 uv_1, float depth_1) {
 
 #if ((!(defined(NEMI_OPAQUE_UNLIT))) && (NEMI_Q >= 1) && (defined(NEMI_REFLECTION_PROBES))) || (NEMI_MACRO_SIDE == 2) || (NEMI_MACRO_SIDE == 1)
 S7_Share share(vec2 uv_1, vec4 params_1, float vertex_alpha_1) {
-    float fraction_1 = ((params_1.z < 0.0) ? ((-(params_1.z) - 1.0) * vertex_alpha_1) : params_1.z);
+    float fraction_var_1 = ((params_1.z < 0.0) ? ((-(params_1.z) - 1.0) * vertex_alpha_1) : params_1.z);
     vec2 p_1 = (uv_1 * params_1.xy);
-    float _e15 = dFdx(fraction_1);
-    float _e17 = dFdy(fraction_1);
+    float _e15 = dFdx(fraction_var_1);
+    float _e17 = dFdy(fraction_var_1);
     vec2 _e22 = dFdx(p_1);
     vec2 _e24 = dFdy(p_1);
-    return S7_Share(fraction_1, (0.5 * (abs(_e15) + abs(_e17))), max(length(_e22), length(_e24)));
+    return S7_Share(fraction_var_1, (0.5 * (abs(_e15) + abs(_e17))), max(length(_e22), length(_e24)));
 }
 #endif
 
@@ -13355,11 +13365,11 @@ S28_Chart chart(vec3 position_1, vec3 normal_in_1, vec2 uv_1, vec3 dx_1, vec3 dy
     float denom_1 = max((length(mx_1) * length(my_1)), 1e-30);
     if ((abs(jac_1) < (denom_1 * 0.0001))) {
         S28_Chart _e124 = on_1;
-        return _e124;
+)"
+R"(        return _e124;
     }
     U_1 = (((dx_1 * my_1.y) - (dy_1 * mx_1.y)) / vec3(jac_1));
-)"
-R"(    V_1 = (((dy_1 * mx_1.x) - (dx_1 * my_1.x)) / vec3(jac_1));
+    V_1 = (((dy_1 * mx_1.x) - (dx_1 * my_1.x)) / vec3(jac_1));
     vec3 _e141 = U_1;
     bool _e142 = macro_look_finite3_(_e141);
     if (!(!(_e142))) {
@@ -15802,12 +15812,12 @@ R"(    h_1 = (((uint(c_1.x) * 2654435769u) ^ (uint(c_1.y) * 2246822507u)) ^ seed
 #endif
 
 #if (NEMI_MACRO_SIDE == 2) || (NEMI_MACRO_SIDE == 1)
-float site_rank(uint h_1, float fraction_1, float weight_footprint_1) {
+float site_rank(uint h_1, float fraction_var_1, float weight_footprint_1) {
     float rank_1 = ((float((h_1 >> 12u)) + 0.5) / 1048576.0);
     if ((weight_footprint_1 <= 1e-6)) {
-        return ((rank_1 < fraction_1) ? 1.0 : 0.0);
+        return ((rank_1 < fraction_var_1) ? 1.0 : 0.0);
     }
-    return smoothstep((rank_1 - weight_footprint_1), (rank_1 + weight_footprint_1), fraction_1);
+    return smoothstep((rank_1 - weight_footprint_1), (rank_1 + weight_footprint_1), fraction_var_1);
 }
 #endif
 
@@ -15820,12 +15830,12 @@ float coverage(vec2 uv_1, vec4 params_1, S7_Share here_1, float grain_anchor_1, 
     float r_2 = 0.0;
     int y_1 = -1;
     int x_1 = 0;
-    float fraction_1 = here_1.fraction;
+    float fraction_var_1 = here_1.fraction;
     float weight_footprint_1 = here_1.step_;
     float footprint_1 = here_1.footprint;
     p_1 = (uv_1 * params_1.xy);
-    if ((((fraction_1 <= 0.0) || (fraction_1 >= 1.0)) || (footprint_1 >= 1.25))) {
-        return clamp(fraction_1, 0.0, 1.0);
+    if ((((fraction_var_1 <= 0.0) || (fraction_var_1 >= 1.0)) || (footprint_1 >= 1.25))) {
+        return clamp(fraction_var_1, 0.0, 1.0);
     }
     uint seed_1 = floatBitsToUint(params_1.w);
     if ((grain_anchor_1 > 0.0)) {
@@ -15871,7 +15881,7 @@ float coverage(vec2 uv_1, vec4 params_1, S7_Share here_1, float grain_anchor_1, 
                     vec2 delta_1 = (((vec2(vec2(offset_1)) + vec2(0.25)) + (0.5 * jitter_1)) - local_1);
                     float d_3 = dot(delta_1, delta_1);
                     uint _e89 = site_hash((origin_1 + offset_1), (seed_1 ^ 2911926141u));
-                    float _e90 = site_rank(_e89, fraction_1, weight_footprint_1);
+                    float _e90 = site_rank(_e89, fraction_var_1, weight_footprint_1);
                     float _e91 = d_1;
                     if ((d_3 < _e91)) {
                         float _e93 = d_1;
@@ -15898,7 +15908,7 @@ float coverage(vec2 uv_1, vec4 params_1, S7_Share here_1, float grain_anchor_1, 
     float _e113 = r_2;
     float _e117 = r_1;
     float resolved_1 = mix((0.5 * (_e112 + _e113)), _e117, max(grain_anchor_1, edge_1));
-    return mix(resolved_1, fraction_1, smoothstep(0.35, 1.25, footprint_1));
+    return mix(resolved_1, fraction_var_1, smoothstep(0.35, 1.25, footprint_1));
 }
 #endif
 
@@ -16288,20 +16298,20 @@ float wrapped(float x_1, int mode_1) {
 #if defined(NEMI_MODEL_VT)
 S26_Page page_of(highp sampler2DArray atlas_1, highp sampler2DArray table_1, vec2 uv_1, int layer_1, float rim_1, ivec2 modes_1) {
     bool local_1 = false;
-    S26_Page none_1 = S26_Page(vec2(0.5), vec2(0.0), -1);
+    S26_Page none_1 = S26_Page(vec2(0.5), vec2(0.0), -1, -1);
     ivec2 tiles_1 = ivec2(uvec2(textureSize(table_1, 0).xy));
     if (!((layer_1 < 0))) {
         local_1 = (layer_1 >= int(uint(textureSize(table_1, 0).z)));
     } else {
         local_1 = true;
     }
-    bool _e23 = local_1;
-    if (((_e23 || (tiles_1.x <= 0)) || (tiles_1.y <= 0))) {
+    bool _e24 = local_1;
+    if (((_e24 || (tiles_1.x <= 0)) || (tiles_1.y <= 0))) {
         return none_1;
     }
-    float _e34 = wrapped(uv_1.x, modes_1.x);
-    float _e37 = wrapped(uv_1.y, modes_1.y);
-    vec2 at_1 = clamp(vec2(_e34, _e37), vec2(0.0), vec2(0.99999994));
+    float _e35 = wrapped(uv_1.x, modes_1.x);
+    float _e38 = wrapped(uv_1.y, modes_1.y);
+    vec2 at_1 = clamp(vec2(_e35, _e38), vec2(0.0), vec2(0.99999994));
     vec4 found_1 = texelFetch(table_1, ivec3(min(max(ivec2(ivec2((at_1 * vec2(vec2(tiles_1))))), ivec2(0)), (tiles_1 - ivec2(1))), layer_1), 0);
     ivec4 number_var_1 = ivec4(ivec4(floor(((found_1 * 255.0) + vec4(0.5)))));
     if ((number_var_1.w < 128)) {
@@ -16317,7 +16327,7 @@ S26_Page page_of(highp sampler2DArray atlas_1, highp sampler2DArray table_1, vec
     if (((edge_1.x >= 0.5) || (edge_1.y >= 0.5))) {
         return none_1;
     }
-    return S26_Page(mix(edge_1, (vec2(1.0) - edge_1), fract((at_1 * across_1))), ((vec2(1.0) - (2.0 * edge_1)) * across_1), place_1);
+    return S26_Page(mix(edge_1, (vec2(1.0) - edge_1), fract((at_1 * across_1))), ((vec2(1.0) - (2.0 * edge_1)) * across_1), place_1, number_var_1.z);
 }
 #endif
 
@@ -16418,10 +16428,10 @@ vec4 along_pixel(highp sampler2DArray atlas_1, highp sampler2DArray table_1, vec
         bool _e40 = is_small(bias_1);
         local_4 = !(_e40);
     } else {
-        local_4 = true;
-    }
 )"
-R"(    bool _e43 = local_4;
+R"(        local_4 = true;
+    }
+    bool _e43 = local_4;
     if (!(_e43)) {
         bool _e47 = is_small(rim_1);
         local_5 = !(_e47);
@@ -16535,6 +16545,12 @@ Ground in_team(vec4 base_1, float picture_alpha_1, float own_alpha_1, float row_
     return Ground(mix(base_1.xyz, (team_1 * _e50), w_1), w_1, _e53);
 }
 
+#if ((NEMI_MACRO == 2) && (NEMI_MACRO >= 1)) || ((NEMI_MACRO == 4) && (NEMI_MACRO >= 1)) || ((NEMI_MACRO == 1) && (NEMI_MACRO >= 1)) || ((NEMI_MACRO == 3) && (NEMI_MACRO >= 1)) || ((NEMI_MACRO_OWNER >= 2) && (NEMI_MACRO_SIDE == 2)) || ((NEMI_MACRO_OWNER >= 2) && (NEMI_MACRO_SIDE == 1))
+vec2 fraction(uvec4 origin_1) {
+    return (vec2(float(origin_1.z), float(origin_1.w)) * 2.3283064e-10);
+}
+#endif
+
 #if ((NEMI_MACRO == 2) && (NEMI_MACRO >= 1)) || ((NEMI_MACRO == 4) && (NEMI_MACRO >= 1)) || ((NEMI_MACRO == 1) && (NEMI_MACRO >= 1)) || ((NEMI_MACRO == 3) && (NEMI_MACRO >= 1)) || ((!(defined(NEMI_OPAQUE_UNLIT))) && (NEMI_MACRO >= 1))
 float macro_look_hash(uint seed_1, ivec2 cell_var_1, uint channel_1) {
     uint _e5 = mix32_(uint(cell_var_1.x));
@@ -16552,6 +16568,21 @@ float macro_look_noise(uint seed_1, ivec2 cell_var_1, vec2 f_1, uint ch_1) {
     float _e16 = macro_look_hash(seed_1, (cell_var_1 + ivec2(0, 1)), ch_1);
     float _e21 = macro_look_hash(seed_1, (cell_var_1 + ivec2(1, 1)), ch_1);
     return mix(mix(_e4, _e9, f_1.x), mix(_e16, _e21, f_1.x), f_1.y);
+}
+#endif
+
+#if ((NEMI_MACRO == 2) && (NEMI_MACRO >= 1)) || ((NEMI_MACRO == 4) && (NEMI_MACRO >= 1)) || ((NEMI_MACRO == 1) && (NEMI_MACRO >= 1)) || ((NEMI_MACRO == 3) && (NEMI_MACRO >= 1))
+ivec2 shifted(uvec4 origin_1, ivec2 cell_var_1) {
+    return ivec2(int((origin_1.x + uint(cell_var_1.x))), int((origin_1.y + uint(cell_var_1.y))));
+}
+#endif
+
+#if ((NEMI_MACRO == 2) && (NEMI_MACRO >= 1)) || ((NEMI_MACRO == 4) && (NEMI_MACRO >= 1)) || ((NEMI_MACRO == 1) && (NEMI_MACRO >= 1)) || ((NEMI_MACRO == 3) && (NEMI_MACRO >= 1))
+uvec4 finer(uvec4 origin_1, uint i_1) {
+    if ((i_1 == 0u)) {
+        return origin_1;
+    }
+    return uvec4(((origin_1.x << uint(i_1)) + (origin_1.z >> uint((32u - i_1)))), ((origin_1.y << uint(i_1)) + (origin_1.w >> uint((32u - i_1)))), (origin_1.z << uint(i_1)), (origin_1.w << uint(i_1)));
 }
 #endif
 
@@ -16580,7 +16611,7 @@ float sediment_band(ivec2 cell_var_1, vec2 f_1, uint seed_1, uint band_var_1, fl
 #endif
 
 #if ((NEMI_MACRO == 2) && (NEMI_MACRO >= 1)) || ((NEMI_MACRO == 4) && (NEMI_MACRO >= 1)) || ((NEMI_MACRO == 1) && (NEMI_MACRO >= 1)) || ((NEMI_MACRO == 3) && (NEMI_MACRO >= 1))
-vec3 refine_albedo(vec3 base_1, vec2 uv_1, vec2 du_1, vec2 dv_1, vec4 metric_1, vec4 detail_1, uvec4 keys_1) {
+vec3 refine_albedo_from(S6_Origins from_1, vec3 base_1, vec2 uv_1, vec2 du_1, vec2 dv_1, vec4 metric_1, vec4 detail_1, uvec4 keys_1) {
     bool local_1 = false;
     bool local_2 = false;
     bool local_3 = false;
@@ -16600,251 +16631,276 @@ vec3 refine_albedo(vec3 base_1, vec2 uv_1, vec2 du_1, vec2 dv_1, vec4 metric_1, 
     float mono_1 = 0.0;
     vec3 n_1 = vec3(0.0);
     vec3 delta_1 = vec3(0.0);
-    bool _e7 = macro_look_finite3_(base_1);
-    if (!(!(_e7))) {
-        bool _e12 = finite2_(uv_1);
-        local_1 = !(_e12);
+    bool _e8 = macro_look_finite3_(base_1);
+    if (!(!(_e8))) {
+        bool _e13 = finite2_(uv_1);
+        local_1 = !(_e13);
     } else {
         local_1 = true;
     }
-    bool _e15 = local_1;
-    if (!(_e15)) {
-        bool _e19 = finite2_(du_1);
-        local_2 = !(_e19);
+    bool _e16 = local_1;
+    if (!(_e16)) {
+        bool _e20 = finite2_(du_1);
+        local_2 = !(_e20);
     } else {
         local_2 = true;
     }
-    bool _e22 = local_2;
-    if (!(_e22)) {
-        bool _e26 = finite2_(dv_1);
-        local_3 = !(_e26);
+    bool _e23 = local_2;
+    if (!(_e23)) {
+        bool _e27 = finite2_(dv_1);
+        local_3 = !(_e27);
     } else {
         local_3 = true;
     }
-    bool _e29 = local_3;
-    if (!((((((_e29 || (min(base_1.x, min(base_1.y, base_1.z)) < 0.0)) || (max(base_1.x, max(base_1.y, base_1.z)) > 1.0)) || (detail_1.x <= 0.0)) || (detail_1.w <= 0.0)) || (keys_1.y == 0u)))) {
-        uint _e63 = macro_look_part(keys_1.z, 0u);
-        local_4 = (_e63 == 0u);
+    bool _e30 = local_3;
+    if (!((((((_e30 || (min(base_1.x, min(base_1.y, base_1.z)) < 0.0)) || (max(base_1.x, max(base_1.y, base_1.z)) > 1.0)) || (detail_1.x <= 0.0)) || (detail_1.w <= 0.0)) || (keys_1.y == 0u)))) {
+        uint _e64 = macro_look_part(keys_1.z, 0u);
+        local_4 = (_e64 == 0u);
     } else {
         local_4 = true;
     }
-    bool _e67 = local_4;
-    if (_e67) {
+    bool _e68 = local_4;
+    if (_e68) {
         return base_1;
     }
     p_1 = (uv_1 * metric_1.xy);
     footprint_1 = max(length((du_1 * metric_1.xy)), length((dv_1 * metric_1.xy)));
-    float _e79 = footprint_1;
-    float _e81 = p_1.x;
-    float _e84 = p_1.y;
-    footprint_1 = max(_e79, (max(abs(_e81), abs(_e84)) * 2.3841858e-7));
-    uint _e92 = macro_look_part(keys_1.y, 0u);
-    uint _e95 = macro_look_part(keys_1.y, 8u);
-    if ((_e95 == 1u)) {
-        float _e99 = p_1.x;
-        p_1.x = (_e99 * 0.125);
+    float _e80 = footprint_1;
+    float _e82 = p_1.x;
+    float _e85 = p_1.y;
+    footprint_1 = max(_e80, (max(abs(_e82), abs(_e85)) * 2.3841858e-7));
+    uint _e93 = macro_look_part(keys_1.y, 0u);
+    uint _e96 = macro_look_part(keys_1.y, 8u);
+    if ((_e96 == 1u)) {
+        float _e100 = p_1.x;
+        p_1.x = (_e100 * 0.125);
     } else {
-        if ((_e95 == 2u)) {
-            float _e105 = p_1.y;
-            p_1.y = (_e105 * 0.125);
+        if ((_e96 == 2u)) {
+            float _e106 = p_1.y;
+            p_1.y = (_e106 * 0.125);
         } else {
-            if ((_e95 == 3u)) {
-                float _e111 = p_1.x;
-                p_1.x = (_e111 * 0.03125);
+            if ((_e96 == 3u)) {
+                float _e112 = p_1.x;
+                p_1.x = (_e112 * 0.03125);
             } else {
-                if ((_e95 == 4u)) {
-                    float _e117 = p_1.y;
-                    p_1.y = (_e117 * 0.03125);
+                if ((_e96 == 4u)) {
+                    float _e118 = p_1.y;
+                    p_1.y = (_e118 * 0.03125);
                 }
             }
         }
     }
-    bool sediment_1 = ((_e95 == 5u) || (_e95 == 6u));
-    float _e125 = footprint_1;
-    float meso_1 = (sediment_1 ? smoothstep(0.00055, 0.0025, (_e125 / metric_1.z)) : 1.0);
+    bool sediment_1 = ((_e96 == 5u) || (_e96 == 6u));
+    float _e126 = footprint_1;
+    float meso_1 = (sediment_1 ? smoothstep(0.00055, 0.0025, (_e126 / metric_1.z)) : 1.0);
     if ((meso_1 < 1.0)) {
-        float last_band_1 = (metric_1.z * exp2((1.0 - float(_e92))));
+        float last_band_1 = (metric_1.z * exp2((1.0 - float(_e93))));
         float fine_scale_1 = min(metric_1.z, max(last_band_1, (metric_1.w * 32.0)));
-        vec2 _e149 = p_1;
-        vec2 q_1 = (_e149 / vec2(fine_scale_1));
-        float _e156 = footprint_1;
-        if ((((fine_scale_1 < (metric_1.z * 0.125)) && (_e156 < (0.5 * fine_scale_1))) && (max(abs(q_1.x), abs(q_1.y)) < 1048576.0))) {
+        vec2 _e150 = p_1;
+        vec2 _e154 = fraction(from_1.fine);
+        vec2 q_1 = ((_e150 / vec2(fine_scale_1)) + _e154);
+        float _e160 = footprint_1;
+        if ((((fine_scale_1 < (metric_1.z * 0.125)) && (_e160 < (0.5 * fine_scale_1))) && (max(abs(q_1.x), abs(q_1.y)) < 1048576.0))) {
             t_1 = (q_1 - floor(q_1));
-            vec2 _e172 = t_1;
-            vec2 _e173 = t_1;
-            vec2 _e175 = t_1;
-            t_1 = ((_e172 * _e173) * (vec2(3.0) - (2.0 * _e175)));
-            float _e185 = footprint_1;
-            vec2 _e199 = t_1;
-            float _e201 = macro_look_noise((keys_1.x ^ 600618129u), ivec2(ivec2(floor(q_1))), _e199, 0u);
-            fine_1 = (((0.16 * detail_1.x) * (1.0 - smoothstep(0.125, 0.5, (_e185 / fine_scale_1)))) * _e201);
+            vec2 _e176 = t_1;
+            vec2 _e177 = t_1;
+            vec2 _e179 = t_1;
+            t_1 = ((_e176 * _e177) * (vec2(3.0) - (2.0 * _e179)));
+            float _e189 = footprint_1;
+            ivec2 _e204 = shifted(from_1.fine, ivec2(ivec2(floor(q_1))));
+            vec2 _e205 = t_1;
+            float _e207 = macro_look_noise((keys_1.x ^ 600618129u), _e204, _e205, 0u);
+            fine_1 = (((0.16 * detail_1.x) * (1.0 - smoothstep(0.125, 0.5, (_e189 / fine_scale_1)))) * _e207);
         }
         if ((meso_1 == 0.0)) {
-            float _e209 = fine_1;
-            return (base_1 + (min(base_1, (vec3(1.0) - base_1)) * _e209));
+            float _e215 = fine_1;
+            return (base_1 + (min(base_1, (vec3(1.0) - base_1)) * _e215));
         }
     }
     if (sediment_1) {
-        vec2 _e214 = p_1;
-        vec2 q_2 = (_e214 / vec2(metric_1.z));
+        vec2 _e220 = p_1;
+        vec2 _e225 = fraction(from_1.pocket);
+        vec2 q_2 = ((_e220 / vec2(metric_1.z)) + _e225);
         if ((max(abs(q_2.x), abs(q_2.y)) < 1048576.0)) {
             f_1 = (q_2 - floor(q_2));
-            vec2 _e228 = f_1;
-            vec2 _e229 = f_1;
-            vec2 _e231 = f_1;
-            f_1 = ((_e228 * _e229) * (vec2(3.0) - (2.0 * _e231)));
-            vec2 _e244 = f_1;
-            float _e246 = macro_look_noise((keys_1.x ^ 3894978971u), ivec2(ivec2(floor(q_2))), _e244, 0u);
-            pocket_1 = clamp((0.05 + (1.5 * _e246)), -0.9, 0.95);
+            vec2 _e237 = f_1;
+            vec2 _e238 = f_1;
+            vec2 _e240 = f_1;
+)"
+R"(            f_1 = ((_e237 * _e238) * (vec2(3.0) - (2.0 * _e240)));
+            ivec2 _e254 = shifted(from_1.pocket, ivec2(ivec2(floor(q_2))));
+            vec2 _e255 = f_1;
+            float _e257 = macro_look_noise((keys_1.x ^ 3894978971u), _e254, _e255, 0u);
+            pocket_1 = clamp((0.05 + (1.5 * _e257)), -0.9, 0.95);
         }
     }
     scale_1 = metric_1.z;
     bool loop_init_1 = true;
     while(true) {
         if (!loop_init_1) {
-            uint _e396 = i_1;
-            i_1 = (_e396 + 1u);
+            uint _e421 = i_1;
+            i_1 = (_e421 + 1u);
         }
         loop_init_1 = false;
-        uint _e264 = i_1;
-        if ((_e264 < 24u)) {
+        uint _e275 = i_1;
+        if ((_e275 < 24u)) {
         } else {
             break;
         }
         {
-            uint _e266 = i_1;
-            float _e268 = scale_1;
-            float _e272 = amplitude_1;
-            if ((((_e266 >= _e92) || (_e268 < metric_1.w)) || (_e272 <= 0.0))) {
+            uint _e277 = i_1;
+            float _e279 = scale_1;
+            float _e283 = amplitude_1;
+            if ((((_e277 >= _e93) || (_e279 < metric_1.w)) || (_e283 <= 0.0))) {
                 break;
             }
-            float _e276 = footprint_1;
-            float _e277 = scale_1;
-            float ratio_1 = (_e276 / _e277);
+            float _e287 = footprint_1;
+            float _e288 = scale_1;
+            float ratio_1 = (_e287 / _e288);
             if ((ratio_1 >= 0.5)) {
                 break;
             }
-            vec2 _e281 = p_1;
-            float _e282 = scale_1;
-            lattice_1 = (_e281 / vec2(_e282));
+            vec2 _e292 = p_1;
+            float _e293 = scale_1;
+            lattice_1 = (_e292 / vec2(_e293));
             if (sediment_1) {
-                uint _e292 = i_1;
-                vec2 axis_var_1 = (((_e292 & 1u) != 0u) ? vec2(0.28, -0.96) : vec2(0.8, 0.6));
-                vec2 _e298 = lattice_1;
-                vec2 _e304 = lattice_1;
-)"
-R"(                lattice_1 = vec2(dot(axis_var_1, _e298), dot(vec2(-(axis_var_1.y), axis_var_1.x), _e304));
+                uint _e303 = i_1;
+                vec2 axis_var_1 = (((_e303 & 1u) != 0u) ? vec2(0.28, -0.96) : vec2(0.8, 0.6));
+                vec2 _e309 = lattice_1;
+                vec2 _e315 = lattice_1;
+                lattice_1 = vec2(dot(axis_var_1, _e309), dot(vec2(-(axis_var_1.y), axis_var_1.x), _e315));
             }
-            vec2 _e307 = lattice_1;
-            bool _e308 = finite2_(_e307);
-            float _e311 = lattice_1.x;
-            float _e314 = lattice_1.y;
-            if ((!(_e308) || (max(abs(_e311), abs(_e314)) >= 1048576.0))) {
+            uint _e320 = i_1;
+            uint _e326 = i_1;
+            uvec4 _e327 = finer((((_e320 & 1u) != 0u) ? from_1.odd : from_1.even), _e326);
+            vec2 _e328 = lattice_1;
+            vec2 _e329 = fraction(_e327);
+            lattice_1 = (_e328 + _e329);
+            vec2 _e331 = lattice_1;
+            bool _e332 = finite2_(_e331);
+            float _e335 = lattice_1.x;
+            float _e338 = lattice_1.y;
+            if ((!(_e332) || (max(abs(_e335), abs(_e338)) >= 1048576.0))) {
                 break;
             }
-            vec2 _e320 = lattice_1;
-            vec2 floor_cell_1 = floor(_e320);
-            ivec2 cell_var_1 = ivec2(ivec2(floor_cell_1));
-            vec2 _e324 = lattice_1;
-            t_2 = (_e324 - floor_cell_1);
-            vec2 _e327 = t_2;
-            vec2 _e328 = t_2;
-            vec2 _e330 = t_2;
-            t_2 = ((_e327 * _e328) * (vec2(3.0) - (2.0 * _e330)));
-            float _e337 = amplitude_1;
-            float weight_1 = (_e337 * (1.0 - smoothstep(0.125, 0.5, ratio_1)));
-            uint _e345 = i_1;
-            uint _e346 = mix32_(_e345);
-            uint _e348 = mix32_((keys_1.x ^ _e346));
-            vec2 _e349 = t_2;
-            float _e351 = macro_look_noise(_e348, cell_var_1, _e349, 0u);
-            mono_1 = _e351;
-            if (((_e95 == 5u) || (_e95 == 6u))) {
-                vec2 _e358 = lattice_1;
-                uint _e360 = i_1;
-                float _e361 = mono_1;
-                float _e362 = pocket_1;
-                float _e365 = sediment_band(cell_var_1, (_e358 - floor_cell_1), _e348, _e360, ratio_1, _e361, _e362, (_e95 == 6u));
-                mono_1 = _e365;
+            vec2 _e344 = lattice_1;
+            vec2 floor_cell_1 = floor(_e344);
+            ivec2 _e348 = shifted(_e327, ivec2(ivec2(floor_cell_1)));
+            vec2 _e349 = lattice_1;
+            t_2 = (_e349 - floor_cell_1);
+            vec2 _e352 = t_2;
+            vec2 _e353 = t_2;
+            vec2 _e355 = t_2;
+            t_2 = ((_e352 * _e353) * (vec2(3.0) - (2.0 * _e355)));
+            float _e362 = amplitude_1;
+            float weight_1 = (_e362 * (1.0 - smoothstep(0.125, 0.5, ratio_1)));
+            uint _e370 = i_1;
+            uint _e371 = mix32_(_e370);
+            uint _e373 = mix32_((keys_1.x ^ _e371));
+            vec2 _e374 = t_2;
+            float _e376 = macro_look_noise(_e373, _e348, _e374, 0u);
+            mono_1 = _e376;
+            if (((_e96 == 5u) || (_e96 == 6u))) {
+                vec2 _e383 = lattice_1;
+                uint _e385 = i_1;
+                float _e386 = mono_1;
+                float _e387 = pocket_1;
+                float _e390 = sediment_band(_e348, (_e383 - floor_cell_1), _e373, _e385, ratio_1, _e386, _e387, (_e96 == 6u));
+                mono_1 = _e390;
             }
-            float _e366 = mono_1;
-            n_1 = vec3(_e366);
+            float _e391 = mono_1;
+            n_1 = vec3(_e391);
             if ((detail_1.y > 0.0)) {
-                vec3 _e372 = n_1;
-                vec2 _e373 = t_2;
-                float _e375 = macro_look_noise(_e348, cell_var_1, _e373, 1u);
-                vec2 _e376 = t_2;
-                float _e378 = macro_look_noise(_e348, cell_var_1, _e376, 2u);
-                vec2 _e379 = t_2;
-                float _e381 = macro_look_noise(_e348, cell_var_1, _e379, 3u);
-                n_1 = mix(_e372, vec3(_e375, _e378, _e381), detail_1.y);
+                vec3 _e397 = n_1;
+                vec2 _e398 = t_2;
+                float _e400 = macro_look_noise(_e373, _e348, _e398, 1u);
+                vec2 _e401 = t_2;
+                float _e403 = macro_look_noise(_e373, _e348, _e401, 2u);
+                vec2 _e404 = t_2;
+                float _e406 = macro_look_noise(_e373, _e348, _e404, 3u);
+                n_1 = mix(_e397, vec3(_e400, _e403, _e406), detail_1.y);
             }
-            vec3 _e385 = sum_1;
-            vec3 _e386 = n_1;
-            sum_1 = (_e385 + (weight_1 * _e386));
-            float _e389 = amplitude_1;
-            amplitude_1 = (_e389 * detail_1.z);
-            float _e392 = scale_1;
-            scale_1 = (_e392 * 0.5);
+            vec3 _e410 = sum_1;
+            vec3 _e411 = n_1;
+            sum_1 = (_e410 + (weight_1 * _e411));
+            float _e414 = amplitude_1;
+            amplitude_1 = (_e414 * detail_1.z);
+            float _e417 = scale_1;
+            scale_1 = (_e417 * 0.5);
         }
     }
-    vec3 _e398 = sum_1;
-    delta_1 = clamp((_e398 * (detail_1.x / detail_1.w)), vec3(-1.0), vec3(1.0));
+    vec3 _e423 = sum_1;
+    delta_1 = clamp((_e423 * (detail_1.x / detail_1.w)), vec3(-1.0), vec3(1.0));
     if ((meso_1 < 1.0)) {
-        float _e411 = fine_1;
-        vec3 _e413 = delta_1;
-        delta_1 = mix(vec3(_e411), _e413, meso_1);
+        float _e436 = fine_1;
+        vec3 _e438 = delta_1;
+        delta_1 = mix(vec3(_e436), _e438, meso_1);
     }
-    vec3 _e419 = delta_1;
-    return (base_1 + (min(base_1, (vec3(1.0) - base_1)) * _e419));
+    vec3 _e444 = delta_1;
+    return (base_1 + (min(base_1, (vec3(1.0) - base_1)) * _e444));
+}
+#endif
+
+#if ((NEMI_MACRO == 2) && (NEMI_MACRO >= 1)) || ((NEMI_MACRO == 4) && (NEMI_MACRO >= 1)) || ((NEMI_MACRO == 1) && (NEMI_MACRO >= 1)) || ((NEMI_MACRO == 3) && (NEMI_MACRO >= 1))
+vec3 refine_albedo(vec3 base_1, vec2 uv_1, vec2 du_1, vec2 dv_1, vec4 metric_1, vec4 detail_1, uvec4 keys_1) {
+    uvec4 none_1 = uvec4(0u);
+    vec3 _e10 = refine_albedo_from(S6_Origins(none_1, none_1, none_1, none_1), base_1, uv_1, du_1, dv_1, metric_1, detail_1, keys_1);
+    return _e10;
+}
+#endif
+
+#if ((NEMI_MACRO == 2) && (NEMI_MACRO >= 1)) || ((NEMI_MACRO == 4) && (NEMI_MACRO >= 1))
+vec3 coloured(vec3 chart_var_1, vec3 base_1, S5_Hit hit_1, vec4 metric_1, vec4 detail_1, uvec4 keys_1, vec4 pigment_1) {
+    bool local_1 = false;
+    bool local_2 = false;
+    uvec4 local_keys_1 = uvec4(0u);
+    vec3 grain_field_1 = vec3(0.0);
+    if (!(((!(hit_1.grain_hit) || (detail_1.x <= 0.0)) || (pigment_1.x <= 0.0)))) {
+        bool _e20 = macro_look_finite3_(base_1);
+        local_1 = !(_e20);
+    } else {
+        local_1 = true;
+    }
+    bool _e23 = local_1;
+    if (!(((_e23 || (min(base_1.x, min(base_1.y, base_1.z)) < 0.0)) || (max(base_1.x, max(base_1.y, base_1.z)) > 1.0)))) {
+        bool _e44 = finite2_(hit_1.local_metric);
+        local_2 = !(_e44);
+    } else {
+        local_2 = true;
+    }
+    bool _e47 = local_2;
+    if (_e47) {
+        return chart_var_1;
+    }
+    uint _e52 = mix32_(uint(hit_1.grain_cell.x));
+    uint _e59 = mix32_((uint(hit_1.grain_cell.y) ^ 2839729435u));
+    uint _e62 = mix32_(1835623282u);
+    uint _e64 = mix32_((((keys_1.x ^ _e52) ^ _e59) ^ _e62));
+    local_keys_1 = keys_1;
+    local_keys_1.x = _e64;
+    grain_field_1 = base_1;
+    float footprint_1 = hit_1.local_footprint;
+    if ((pigment_1.y < 1.0)) {
+        uvec4 _e82 = local_keys_1;
+        vec3 _e83 = refine_albedo(base_1, hit_1.local_metric, vec2(footprint_1, 0.0), vec2(0.0, footprint_1), vec4(1.0, 1.0, metric_1.z, metric_1.w), detail_1, _e82);
+        grain_field_1 = _e83;
+    }
+    float _e87 = macro_look_hash(_e64, ivec2(0), 0u);
+    float _e92 = macro_look_hash(_e64, ivec2(0), 1u);
+    float _e96 = macro_look_hash(_e64, ivec2(0), 2u);
+    float _e100 = macro_look_hash(_e64, ivec2(0), 3u);
+    vec3 tint_1 = mix(vec3(_e87), vec3(_e92, _e96, _e100), detail_1.y);
+    vec3 grain_tint_1 = (base_1 + ((min(base_1, (vec3(1.0) - base_1)) * tint_1) * detail_1.x));
+    vec3 _e112 = grain_field_1;
+    return mix(chart_var_1, mix(_e112, grain_tint_1, pigment_1.y), (pigment_1.x * hit_1.visibility));
 }
 #endif
 
 #if ((NEMI_MACRO == 2) && (NEMI_MACRO >= 1)) || ((NEMI_MACRO == 4) && (NEMI_MACRO >= 1))
 vec3 grain_albedo(vec3 base_1, S5_Hit hit_1, vec2 du_1, vec2 dv_1, vec4 metric_1, vec4 detail_1, uvec4 keys_1, vec4 pigment_1) {
-    bool local_1 = false;
-    bool local_2 = false;
-    uvec4 local_keys_1 = uvec4(0u);
-    vec3 grain_field_1 = vec3(0.0);
     vec3 _e9 = refine_albedo(base_1, hit_1.uv, du_1, dv_1, metric_1, detail_1, keys_1);
-    if (!(((!(hit_1.grain_hit) || (detail_1.x <= 0.0)) || (pigment_1.x <= 0.0)))) {
-        bool _e23 = macro_look_finite3_(base_1);
-        local_1 = !(_e23);
-    } else {
-        local_1 = true;
-    }
-    bool _e26 = local_1;
-    if (!(((_e26 || (min(base_1.x, min(base_1.y, base_1.z)) < 0.0)) || (max(base_1.x, max(base_1.y, base_1.z)) > 1.0)))) {
-        bool _e47 = finite2_(hit_1.local_metric);
-        local_2 = !(_e47);
-    } else {
-        local_2 = true;
-    }
-    bool _e50 = local_2;
-    if (_e50) {
-        return _e9;
-    }
-    uint _e55 = mix32_(uint(hit_1.grain_cell.x));
-    uint _e62 = mix32_((uint(hit_1.grain_cell.y) ^ 2839729435u));
-    uint _e65 = mix32_(1835623282u);
-    uint _e67 = mix32_((((keys_1.x ^ _e55) ^ _e62) ^ _e65));
-    local_keys_1 = keys_1;
-    local_keys_1.x = _e67;
-    grain_field_1 = base_1;
-    float footprint_1 = hit_1.local_footprint;
-    if ((pigment_1.y < 1.0)) {
-        uvec4 _e85 = local_keys_1;
-        vec3 _e86 = refine_albedo(base_1, hit_1.local_metric, vec2(footprint_1, 0.0), vec2(0.0, footprint_1), vec4(1.0, 1.0, metric_1.z, metric_1.w), detail_1, _e85);
-        grain_field_1 = _e86;
-    }
-    float _e90 = macro_look_hash(_e67, ivec2(0), 0u);
-    float _e95 = macro_look_hash(_e67, ivec2(0), 1u);
-    float _e99 = macro_look_hash(_e67, ivec2(0), 2u);
-    float _e103 = macro_look_hash(_e67, ivec2(0), 3u);
-    vec3 tint_1 = mix(vec3(_e90), vec3(_e95, _e99, _e103), detail_1.y);
-    vec3 grain_tint_1 = (base_1 + ((min(base_1, (vec3(1.0) - base_1)) * tint_1) * detail_1.x));
-    vec3 _e115 = grain_field_1;
-    return mix(_e9, mix(_e115, grain_tint_1, pigment_1.y), (pigment_1.x * hit_1.visibility));
+    vec3 _e10 = coloured(_e9, base_1, hit_1, metric_1, detail_1, keys_1, pigment_1);
+    return _e10;
 }
 #endif
 
@@ -16946,7 +17002,8 @@ S13_Earth earth(vec3 n_1, vec3 base_1, vec3 smooth_n_1, vec4 tangent_1, vec2 uv_
             vec4 _e84 = textureGrad(normals_1, vec2(p_1), x_1, y_1);
             vec2 xy_1 = ((_e84.xy * 2.0) - vec2(1.0));
             vec2 _e91 = slope_1;
-            slope_1 = (_e91 + ((weight_1 * ((u_1 * xy_1.x) + (v_1 * xy_1.y))) / vec2(length(u_1))));
+)"
+R"(            slope_1 = (_e91 + ((weight_1 * ((u_1 * xy_1.x) + (v_1 * xy_1.y))) / vec2(length(u_1))));
         }
     }
     t_1 = (tangent_1.xyz - (smooth_n_1 * dot(smooth_n_1, tangent_1.xyz)));
@@ -16994,8 +17051,7 @@ vec2 sediment_slope(vec2 chart_var_1, float scale_1, float footprint_1, uint see
     float bend_1 = ((randoms_1.y - 0.5) * 2.8);
     float crosswise_1 = (dot(offset_1, across_1) - ((bend_1 * along_var_1) * along_var_1));
     float length_radius_1 = mix(0.21, 0.36, randoms_1.w);
-)"
-R"(    float width_radius_1 = mix(0.075, (dark_1 ? 0.17 : 0.14), randoms_1.x);
+    float width_radius_1 = mix(0.075, (dark_1 ? 0.17 : 0.14), randoms_1.x);
     float u_1 = (along_var_1 / length_radius_1);
     float v_1 = (crosswise_1 / width_radius_1);
     float bell_1 = max(((1.0 - (u_1 * u_1)) - (v_1 * v_1)), 0.0);
@@ -17224,7 +17280,8 @@ vec2 microfacet_field(vec2 uv_1, vec2 du_1, vec2 dv_1, vec4 metric_1, uvec4 keys
     if ((_e7 == 0u)) {
         return vec2(0.0, aniso_weight_1);
     }
-    vec2 floor_cell_1 = floor(lattice_1);
+)"
+R"(    vec2 floor_cell_1 = floor(lattice_1);
     t_1 = (lattice_1 - floor_cell_1);
     vec2 _e140 = t_1;
     vec2 _e141 = t_1;
@@ -17302,8 +17359,7 @@ vec3 optics_field(vec2 uv_1, vec2 du_1, vec2 dv_1, vec4 metric_1, uvec4 keys_1) 
         field_1.y = fade_1;
     }
     field_1.z = ((float(_e10) * 0.003921569) * fade_1);
-)"
-R"(    vec3 _e102 = field_1;
+    vec3 _e102 = field_1;
     return _e102;
 }
 #endif
@@ -17579,7 +17635,8 @@ vec2 disk(int i_1) {
         row_var_1 = mat4x4(vec4(-0.613, 0.617, 0.17, -0.04), vec4(-0.299, 0.791, 0.645, 0.493), vec4(-0.651, 0.717, 0.421, 0.027), vec4(-0.817, -0.271, -0.705, -0.668))[two_1];
     } else {
         if ((two_1 < 8)) {
-            row_var_1 = mat4x4(vec4(0.977, -0.108, 0.063, -0.233), vec4(0.346, -0.894, -0.272, 0.416), vec4(-0.025, 0.919, -0.389, -0.144), vec4(0.733, -0.627, 0.282, 0.512))[(two_1 - 4)];
+)"
+R"(            row_var_1 = mat4x4(vec4(0.977, -0.108, 0.063, -0.233), vec4(0.346, -0.894, -0.272, 0.416), vec4(-0.025, 0.919, -0.389, -0.144), vec4(0.733, -0.627, 0.282, 0.512))[(two_1 - 4)];
         } else {
             row_var_1 = mat4x4(vec4(-0.9, 0.16, 0.88, 0.25), vec4(-0.48, -0.86, 0.49, 0.86), vec4(-0.08, -0.98, 0.97, -0.36), vec4(-0.96, -0.36, 0.41, -0.73))[(two_1 - 8)];
         }
@@ -17660,8 +17717,7 @@ float sun_light(S21_Frame frame_1, highp sampler2DShadow sun_map_1, S25_SunPlace
                 float _e59 = r_1;
                 vec2 o_2 = ((vec2(float((_e47 - 2 * (_e47 / 2))), float((_e51 / 2))) - vec2(0.5)) * _e59);
                 float _e61 = few_1;
-)"
-R"(                float _e68 = sun_compare(sun_map_1, (at_1.uv + o_2), (at_1.depth + dot(at_1.slope, o_2)));
+                float _e68 = sun_compare(sun_map_1, (at_1.uv + o_2), (at_1.depth + dot(at_1.slope, o_2)));
                 few_1 = (_e61 + _e68);
             }
         }
@@ -17918,7 +17974,8 @@ float sun_light(S21_Frame frame_1, highp sampler2D sun_map_1, S25_SunPlace at_1,
     }
 #endif
     if ((frame_1.quality.x < 0.9)) {
-        float _e24 = sun_depth(sun_map_1, at_1.uv);
+)"
+R"(        float _e24 = sun_depth(sun_map_1, at_1.uv);
         return step(at_1.depth, _e24);
     }
     if ((frame_1.quality.x < 2.0)) {
@@ -17989,8 +18046,7 @@ float sun_light(S21_Frame frame_1, highp sampler2D sun_map_1, S25_SunPlace at_1,
                     if (flat_1) {
                         vec2 _e122 = tap_1;
                         tap_1 = clamp(((floor((_e122 / vec2(texel_var_1))) + vec2(0.5)) * texel_var_1), vec2((0.5 * texel_var_1)), vec2((1.0 - (0.5 * texel_var_1))));
-)"
-R"(                    }
+                    }
                     vec2 _e141 = tap_1;
                     vec2 _e146 = tap_1;
                     float _e147 = sun_depth(sun_map_1, _e146);
@@ -18239,7 +18295,8 @@ bool are_finite(vec4 v_1) {
         bool _e6 = is_finite(v_1.y);
         local_1 = _e6;
     } else {
-        local_1 = false;
+)"
+R"(        local_1 = false;
     }
     bool _e8 = local_1;
     if (_e8) {
@@ -18330,8 +18387,7 @@ int choose_level(S24_Pages pages_1, vec2 q_1, float distance_1, float footprint_
                     int _e41 = i_1;
                     best_1 = _e41;
                 }
-)"
-R"(            }
+            }
         }
     }
     int _e45 = best_1;
@@ -18578,7 +18634,8 @@ float pixel_size(S24_Pages pages_1, S21_Frame frame_1, vec3 place_1) {
     }
     vec4 _e53 = from_screen(pages_1, frame_1.from_clip, uv_1, depth_1);
     vec4 _e62 = from_screen(pages_1, frame_1.from_clip, (uv_1 + vec2((1.0 / pages_1.source.x), 0.0)), depth_1);
-    vec4 _e71 = from_screen(pages_1, frame_1.from_clip, (uv_1 + vec2(0.0, (1.0 / pages_1.source.y))), depth_1);
+)"
+R"(    vec4 _e71 = from_screen(pages_1, frame_1.from_clip, (uv_1 + vec2(0.0, (1.0 / pages_1.source.y))), depth_1);
     bool _e72 = are_finite(_e53);
     if (!(!(_e72))) {
         bool _e77 = are_finite(_e62);
@@ -18645,8 +18702,7 @@ float hill_shadow(S21_Frame frame_1, highp sampler2D heights_1, vec3 place_1) {
         return 1.0;
     }
     vec2 way_1 = (sun_1.xz / vec2(across_1));
-)"
-R"(    float rise_1 = (sun_1.y / across_1);
+    float rise_1 = (sun_1.y / across_1);
     float grow_1 = pow((frame_1.field_height.z / 0.6), 0.05);
     bool loop_init_1 = true;
     while(true) {
@@ -18914,7 +18970,8 @@ ivec3 cube_texel(int resolution_1, int side_1, ivec2 texel_var_1) {
 }
 #endif
 
-#if !(defined(NEMI_OPAQUE_UNLIT))
+)"
+R"(#if !(defined(NEMI_OPAQUE_UNLIT))
 int cube_place(S3_Shadow s_1, ivec3 at_1) {
     return ((((s_1.offset + 1) + ((at_1.x * s_1.resolution) * s_1.resolution)) + (at_1.z * s_1.resolution)) + at_1.y);
 }
@@ -18982,8 +19039,7 @@ float cube_shadow(highp sampler2D light_map_1, int width_1, int offset_1, vec3 f
     float texel_var_1 = ((2.0 * length(from_1)) / float(resolution_1));
     vec3 p_1 = (from_1 + (n_1 * (texel_var_1 * (0.5 + (1.5 * sqrt(max((1.0 - (facing_1 * facing_1)), 0.0)))))));
     float distance_1 = length(p_1);
-)"
-R"(    vec3 way_1 = (p_1 / vec3(max(distance_1, 1e-6)));
+    vec3 way_1 = (p_1 / vec3(max(distance_1, 1e-6)));
     taps_1 = most_1;
     if ((_e10.y < 0.0)) {
         int _e40 = taps_1;
@@ -19238,7 +19294,8 @@ float dielectric_fresnel(float ior_1, float cosine_1) {
 #endif
 
 #if (!(defined(NEMI_OPAQUE_UNLIT))) && (NEMI_MACRO >= 1) && (NEMI_Q >= 1)
-vec3 optics_fresnel(vec3 original_1, vec3 optics_1, float cosine_1, float metallic_1) {
+)"
+R"(vec3 optics_fresnel(vec3 original_1, vec3 optics_1, float cosine_1, float metallic_1) {
     float weight_1 = (optics_1.y * (1.0 - metallic_1));
     if (!((weight_1 > 0.0))) {
         return original_1;
@@ -19328,8 +19385,7 @@ float microfacet_direct(float legacy_d_1, float legacy_vis_1, float rough_1, flo
     if ((!(_e85) || (abs(jac_1) <= (scale_1 * 0.0001)))) {
         return legacy_1;
     }
-)"
-R"(    uint _e94 = macro_look_part(keys_1.y, 8u);
+    uint _e94 = macro_look_part(keys_1.y, 8u);
     tangent_1 = (((_e94 == 2u) || (_e94 == 4u)) ? (((dpdy_1 * dudx_1.x) - (dpdx_1 * dudy_1.x)) / vec3(jac_1)) : (((dpdx_1 * dudy_1.y) - (dpdy_1 * dudx_1.y)) / vec3(jac_1)));
     vec3 _e116 = tangent_1;
     bool _e117 = macro_look_finite3_(_e116);
@@ -19562,7 +19618,8 @@ float way_through(S21_Frame frame_1, highp sampler2DShadow sun_map_1, vec3 place
 #endif
 
 #endif
-#if !defined(NEMI_HW_SHADOW)
+)"
+R"(#if !defined(NEMI_HW_SHADOW)
 #if !(defined(NEMI_OPAQUE_UNLIT))
 float way_through(S21_Frame frame_1, highp sampler2D sun_map_1, vec3 place_1, float most_1) {
     vec3 _e6 = map_place(frame_1.sun_projection, frame_1.shadow, place_1);
@@ -19633,8 +19690,7 @@ float screen_rays_brightness(vec3 c_1) {
 }
 #endif
 
-)"
-R"(#if (!(defined(NEMI_OPAQUE_UNLIT))) && (NEMI_HDR) && (NEMI_Q >= 1)
+#if (!(defined(NEMI_OPAQUE_UNLIT))) && (NEMI_HDR) && (NEMI_Q >= 1)
 vec3 limited(vec3 c_1, float most_1) {
     float _e2 = screen_rays_brightness(c_1);
     if ((_e2 > most_1)) {
@@ -19850,7 +19906,8 @@ S22_Hit reflected(S21_Frame frame_1, highp sampler2D colours_1, highp sampler2D 
                                 } else {
                                     break;
                                 }
-                                {
+)"
+R"(                                {
                                     int _e399 = k_2;
                                     float angle_1 = (begin_1 + (float(_e399) * 2.3999631));
                                     int _e404 = k_2;
@@ -19909,8 +19966,7 @@ vec3 hair_shine(vec3 t_1, vec3 n_1, vec3 way_1, vec3 eye_1, vec3 base_1, float w
     float s_1 = sqrt(max((1.0 - (c_1 * c_1)), 0.0));
     float s_2 = sqrt(max((1.0 - (c_2 * c_2)), 0.0));
     vec3 hue_1 = (base_1 / vec3(max(max(base_1.x, base_1.y), max(base_1.z, 0.0001))));
-)"
-R"(    float along_var_1 = dot(t_1, way_1);
+    float along_var_1 = dot(t_1, way_1);
     vec3 front_1 = (vec3((pow(s_1, mix(60.0, 280.0, (1.0 - wide_1))) * 0.16)) + ((mix(vec3(1.0), hue_1, 0.6) * pow(s_2, mix(14.0, 64.0, (1.0 - wide_1)))) * 0.07));
     vec3 back_1 = (((mix(base_1, hue_1, 0.5) * pow(max(dot(-(way_1), eye_1), 0.0), 6.0)) * sqrt(max((1.0 - (along_var_1 * along_var_1)), 0.0))) * 0.45);
     return ((front_1 * smoothstep(-0.2, 0.4, dot(n_1, way_1))) + back_1);
@@ -19966,7 +20022,7 @@ vec4 transmission(highp sampler2D colours_1, highp sampler2D depths_1, mat4x4 vp
     bool local_1 = false;
     bool local_2 = false;
     bool local_3 = false;
-    vec2 shifted_1 = vec2(0.0);
+    vec2 shifted_var_1 = vec2(0.0);
     vec4 behind_1 = vec4(0.0);
     ci_1 = -(dot(incident_1, normal_1));
     float _e12 = ci_1;
@@ -20015,23 +20071,23 @@ vec4 transmission(highp sampler2D colours_1, highp sampler2D depths_1, mat4x4 vp
         return vec4(0.0);
     }
     vec3 _e89 = project(vp_1, (position_1 + offset_1), depth_convention_1);
-    shifted_1 = ((_e89.z == -1.0) ? _e76.xy : _e89.xy);
+    shifted_var_1 = ((_e89.z == -1.0) ? _e76.xy : _e89.xy);
     ivec2 wide_1 = ivec2(uvec2(textureSize(colours_1, 0).xy));
     ivec2 deep_1 = ivec2(uvec2(textureSize(depths_1, 0).xy));
     if (((((wide_1.x <= 0) || (wide_1.y <= 0)) || (wide_1.x != deep_1.x)) || (wide_1.y != deep_1.y))) {
         return vec4(0.0);
     }
-    vec2 _e118 = shifted_1;
+    vec2 _e118 = shifted_var_1;
     vec2 pixels_1 = ((_e118 - _e76.xy) * vec2(vec2(wide_1)));
     float reach_1 = length(pixels_1);
     bool _e125 = finite(reach_1);
     if (!(_e125)) {
         return vec4(0.0);
     }
-    vec2 _e130 = shifted_1;
-    shifted_1 = (_e76.xy + ((_e130 - _e76.xy) * min(1.0, (32.0 / max(reach_1, 1e-6)))));
+    vec2 _e130 = shifted_var_1;
+    shifted_var_1 = (_e76.xy + ((_e130 - _e76.xy) * min(1.0, (32.0 / max(reach_1, 1e-6)))));
     float guard_1 = max(_e76.z, _e78.z);
-    vec2 _e144 = shifted_1;
+    vec2 _e144 = shifted_var_1;
     vec4 _e146 = background(colours_1, depths_1, _e144, wide_1, depth_convention_1.x, guard_1);
     behind_1 = _e146;
     float _e149 = behind_1.w;
@@ -20177,7 +20233,8 @@ S3_Key key_light_buf4_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1) {
     vec3 way_1 = vec3(0.0);
     int i_1 = 0;
     int i_2 = 0;
-    vec3 bright_1 = vec3(0.2126, 0.7152, 0.0722);
+)"
+R"(    vec3 bright_1 = vec3(0.2126, 0.7152, 0.0722);
     bool _e13 = has_grid_buf3_();
     if (_e13) {
         vec4 _e16 = u5[21];
@@ -20260,8 +20317,7 @@ vec3 lamps_in_eye_buf5_(vec3 place_1, vec3 n_1, vec3 eye_1, float power_1) {
     vec3 sum_1 = vec3(0.0);
     int i_1 = 0;
     float _e10 = u5[1].x;
-)"
-R"(    int i_end_1 = min(int(_e10), 8);
+    int i_end_1 = min(int(_e10), 8);
     bool loop_init_1 = true;
     while(true) {
         if (!loop_init_1) {
@@ -20549,7 +20605,8 @@ vec4 bounced_buf10_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1) {
     }
     bool _e23 = local_1;
     if (_e23) {
-        return vec4(0.0, 0.0, 0.0, 1.0);
+)"
+R"(        return vec4(0.0, 0.0, 0.0, 1.0);
     }
     vec4 grid_1 = u5[21];
     vec4 _e34 = u5[22];
@@ -20629,8 +20686,7 @@ vec4 bounced_buf10_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1) {
                 if ((_e175 == 6)) {
                     corner_1 = (_e93 + _e96);
                 }
-)"
-R"(                int _e179 = i_1;
+                int _e179 = i_1;
                 if ((_e179 == 7)) {
                     corner_1 = (_e94 + _e96);
                 }
@@ -20882,7 +20938,8 @@ float room_least_buf13_(vec3 place_1) {
             if ((much_1 > 0.0)) {
                 float _e27 = least_1;
                 float _e33 = u5[(row_var_1 + 1)].w;
-                float _e36 = room_distance_buf12_(row_var_1, place_1);
+)"
+R"(                float _e36 = room_distance_buf12_(row_var_1, place_1);
                 least_1 = max(_e27, (much_1 * (1.0 - smoothstep(0.0, max(_e33, 0.001), _e36))));
             }
         }
@@ -20960,8 +21017,7 @@ S3_Lit lamp_light_material_light_buf15_(highp sampler2D light_map_1, vec3 place_
         return _e17;
     }
     lit_1 = S3_Lit(vec3(0.0), vec3(0.0), max(_e7, _e8));
-)"
-R"(    float gloss_1 = (1.0 - rough_1);
+    float gloss_1 = (1.0 - rough_1);
     float _e30 = u5[0].w;
     if ((_e30 > 0.5)) {
         vec2 _e34 = map_uv_buf9_(place_1.xz);
@@ -21203,7 +21259,8 @@ float local_pages_visible_buf18_(int first_1, vec3 place_1, float bias_1, highp 
         side_1 = _e42;
     }
     int _e43 = side_1;
-    if ((_e43 < 0)) {
+)"
+R"(    if ((_e43 < 0)) {
         return -1.0;
     }
     int _e49 = side_1;
@@ -21272,8 +21329,7 @@ float local_pages_visible_buf18_(int first_1, vec3 place_1, float bias_1, highp 
                         }
                         compare_1 = _e174.depth;
                         int _e180 = target_1;
-)"
-R"(                        if ((_e180 != from_1)) {
+                        if ((_e180 != from_1)) {
                             tap_1 = ivec2(ivec2(clamp((_e174.uv * 16384.0), vec2(0.0), vec2(16383.0))));
                         }
                     }
@@ -21525,7 +21581,8 @@ float cloud_shade_buf22_(vec3 place_1) {
 void main() {
     Corner corner_1 = Corner(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4, _vs2fs_location5, _vs2fs_location6, _vs2fs_location7, _vs2fs_location8, _vs2fs_location9, _vs2fs_location10, _vs2fs_location11, _vs2fs_location12, _vs2fs_location13, _vs2fs_location14, _vs2fs_location15, _vs2fs_location16, _vs2fs_location17, _vs2fs_location18, _vs2fs_location19, _vs2fs_location20);
     bool in_front_1 = gl_FrontFacing;
-    vec3 place_1 = vec3(0.0);
+)"
+R"(    vec3 place_1 = vec3(0.0);
     vec2 uv_1 = vec2(0.0);
     Drawn drawn_1 = Drawn(vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0), 0.0);
     vec4 tint_1 = vec4(0.0);
@@ -21603,8 +21660,7 @@ void main() {
     vec3 grazing_1 = vec3(0.0);
     float room_share_1 = 0.0;
     vec2 parts_1 = vec2(0.0);
-)"
-R"(    vec3 direct_1 = vec3(0.0);
+    vec3 direct_1 = vec3(0.0);
     vec3 passed_1 = vec3(1.0);
     vec3 passes_1 = vec3(1.0);
     bool local_3 = false;
@@ -21928,7 +21984,8 @@ R"(    vec3 direct_1 = vec3(0.0);
 #if STUDIO_DEBUG_VIEW == 10
     {
         vec4 _e297 = tint_1;
-        vec3 _e303 = place_1;
+)"
+R"(        vec3 _e303 = place_1;
         vec3 _e313 = encode((_e297.xyz * (0.3 + (0.7 * abs(dot(normalize(corner_1.n), normalize((frame_1.eye.xyz - _e303))))))));
         drawn_1.shown = vec4(_e313, 1.0);
         Drawn _e316 = drawn_1;
@@ -22020,8 +22077,7 @@ R"(    vec3 direct_1 = vec3(0.0);
                 {
                     discard;
                 }
-)"
-R"(            }
+            }
             float _e409 = draw_1.y;
             glowing_edge_1 = (1.0 - smoothstep(0.0, 0.06, (order_1 - _e409)));
         }
@@ -22267,7 +22323,8 @@ R"(            }
                 float index_1 = material_1.uv1_.z;
                 vec3 n_2 = normalize(corner_1.n);
                 vec4 tangent_1 = corner_1.tangent;
-                vec3 t_1 = normalize((tangent_1.xyz - (n_2 * dot(n_2, tangent_1.xyz))));
+)"
+R"(                vec3 t_1 = normalize((tangent_1.xyz - (n_2 * dot(n_2, tangent_1.xyz))));
                 vec3 b_1 = (cross(n_2, t_1) * tangent_1.w);
                 vec3 ray_1 = refract(-(eye_1), n_2, (1.0 / clamp(index_1, 1.0, 2.0)));
                 float r_1 = (length((uv_2 - optics_1.xy)) / optics_1.z);
@@ -22345,8 +22402,7 @@ R"(            }
     vec4 _e1017 = picture_1;
     bool _e1025 = flag(material_1, 16);
     float _e1028 = picture_1.w;
-)"
-R"(    base_1 = (_e1013 * vec4((_e1025 ? clamp(_e1017.xyz, vec3(0.0), vec3(1.0)) : _e1016), _e1028));
+    base_1 = (_e1013 * vec4((_e1025 ? clamp(_e1017.xyz, vec3(0.0), vec3(1.0)) : _e1016), _e1028));
     bool _e1033 = flag(material_1, 2);
     if (!(_e1033)) {
         bool _e1038 = flag(material_1, 4);
@@ -22589,7 +22645,8 @@ R"(    base_1 = (_e1013 * vec4((_e1025 ? clamp(_e1017.xyz, vec3(0.0), vec3(1.0))
         float up_1 = (_e1478 ? sqrt(max(0.0, (1.0 - dot(_e1467.xy, _e1469.xy)))) : _e1466);
         float _e1481 = found_1.x;
         float _e1487 = found_1.y;
-        vec3 _e1493 = n_1;
+)"
+R"(        vec3 _e1493 = n_1;
         n_1 = normalize((((t_2 * (_e1481 * material_1.pbr.z)) + (b_2 * (_e1487 * material_1.pbr.z))) + (_e1493 * up_1)));
     }
 #endif
@@ -22661,8 +22718,7 @@ R"(    base_1 = (_e1013 * vec4((_e1025 ? clamp(_e1017.xyz, vec3(0.0), vec3(1.0))
                     vec3 support_1 = hit_1.support_tangent;
                     vec3 t_3 = normalize((tangent_2.xyz - (normal_1 * dot(normal_1, tangent_2.xyz))));
                     vec3 mapped_1 = n_1;
-)"
-R"(                    vec3 source_1 = normalize((((t_3 * support_1.x) + ((cross(normal_1, t_3) * tangent_2.w) * support_1.y)) + (normal_1 * support_1.z)));
+                    vec3 source_1 = normalize((((t_3 * support_1.x) + ((cross(normal_1, t_3) * tangent_2.w) * support_1.y)) + (normal_1 * support_1.z)));
                     vec3 grain_normal_1 = hit_1.normal;
                     vec3 k_1 = cross(source_1, grain_normal_1);
                     n_1 = normalize(((mapped_1 + cross(k_1, mapped_1)) + (cross(k_1, cross(k_1, mapped_1)) / vec3(max((1.0 + dot(source_1, grain_normal_1)), 0.01)))));
@@ -22932,7 +22988,8 @@ R"(                    vec3 source_1 = normalize((((t_3 * support_1.x) + ((cross
                 float _e2032 = open_1;
                 float _e2033 = iris_1;
                 open_1 = (_e2032 * mix(1.0, 0.6, smoothstep(1.4, 2.4, _e2033)));
-            }
+)"
+R"(            }
             float _e2041 = rough_1;
             rough_1 = clamp(_e2041, 0.045, 1.0);
             {
@@ -22988,8 +23045,7 @@ R"(                    vec3 source_1 = normalize((((t_3 * support_1.x) + ((cross
             float _e2123 = rough_1;
             float _e2124 = rough_1;
             float _e2126 = rough_1;
-)"
-R"(            float _e2128 = rough_1;
+            float _e2128 = rough_1;
             rough_1 = sqrt(sqrt(clamp(((((_e2123 * _e2124) * _e2126) * _e2128) + min((0.5 * (dot(x_turn_1, x_turn_1) + dot(y_turn_1, y_turn_1))), 0.18)), 0.0, 1.0)));
             float _e2143 = metallic_1;
             metallic_1 = clamp(_e2143, 0.0, 1.0);
@@ -23222,7 +23278,8 @@ R"(            float _e2128 = rough_1;
                     if ((_e2461 > 0.5)) {
                         vec3 moment_1 = (((more_1.yzw * 255.0) - vec3(128.0)) / vec3(127.0));
                         bake_weight_1 = min(length(moment_1), 1.0);
-                        bake_way_1 = (moment_1 / vec3(max(length(moment_1), 0.0001)));
+)"
+R"(                        bake_way_1 = (moment_1 / vec3(max(length(moment_1), 0.0001)));
                         vec3 _e2481 = bake_1;
                         vec3 _e2482 = n_1;
                         vec3 _e2483 = bake_way_1;
@@ -23284,8 +23341,7 @@ R"(            float _e2128 = rough_1;
                 float _e2586 = rough_1;
                 float _e2588 = rough_1;
                 float e_1 = clamp(((2.0 / (((_e2583 * _e2584) * _e2586) * _e2588)) - 2.0), 1.0, 512.0);
-)"
-R"(                shine_1 = ((((straight_1 * pow(to_half_1, e_1)) * (e_1 + 8.0)) * 0.125) * facing_1);
+                shine_1 = ((((straight_1 * pow(to_half_1, e_1)) * (e_1 + 8.0)) * 0.125) * facing_1);
                 vec3 _e2605 = all_around_1;
                 float _e2607 = rough_1;
                 mirrored_1 = (((straight_1 * _e2605) * (1.0 - _e2607)) * 0.5);
@@ -23478,7 +23534,8 @@ R"(                shine_1 = ((((straight_1 * pow(to_half_1, e_1)) * (e_1 + 8.0)
                     float _e2998 = lit_1;
                     vec3 _e3003 = bake_1;
                     vec4 _e3006 = u4[3];
-                    all_around_1 = max((_e2996 - ((sun_1 * facing_1) * (1.0 - _e2998))), min(_e3003, _e3006.xyz));
+)"
+R"(                    all_around_1 = max((_e2996 - ((sun_1 * facing_1) * (1.0 - _e2998))), min(_e3003, _e3006.xyz));
                     direct_1 = vec3(0.0);
                 }
             }
@@ -23539,8 +23596,7 @@ R"(                shine_1 = ((((straight_1 * pow(to_half_1, e_1)) * (e_1 + 8.0)
                                 float _e3108 = inner_1.depth.w;
                                 passes_1 = exp(((-(_e3102.xyz) * _e3098) / vec3(_e3108)));
                             }
-)"
-R"(                        }
+                        }
                     }
                     S12_Inner inner_2 = inner_1;
                     vec3 n_3 = n_1;
@@ -23736,7 +23792,8 @@ R"(                        }
             if (is_eye_1) {
                 float wet_2 = clamp(material_1.uv1_.w, 0.0, 1.0);
                 float index_2 = clamp(material_1.uv1_.z, 1.0, 2.0);
-                float head_on_1 = ((index_2 - 1.0) / (index_2 + 1.0));
+)"
+R"(                float head_on_1 = ((index_2 - 1.0) / (index_2 + 1.0));
                 float film_2 = ((head_on_1 * head_on_1) + ((1.0 - (head_on_1 * head_on_1)) * pow((1.0 - clamp(facing_2, 0.0, 1.0)), 5.0)));
                 if ((optics_1.z > 0.0)) {
                     float _e3556 = iris_1;
@@ -23780,8 +23837,7 @@ R"(                        }
                     vec3 _e3661 = c_1;
                     float _e3662 = lit_1;
                     float _e3666 = rough_1;
-)"
-R"(                    c_1 = (_e3661 + ((((sun_1 * _e3662) * vec3((pow(to_half_1, 96.0) * (1.0 - _e3666)))) * (0.15 + (0.68 * wet_2))) * (0.25 + (4.0 * film_2))));
+                    c_1 = (_e3661 + ((((sun_1 * _e3662) * vec3((pow(to_half_1, 96.0) * (1.0 - _e3666)))) * (0.15 + (0.68 * wet_2))) * (0.25 + (4.0 * film_2))));
                 }
             }
             if (is_hair_1) {
@@ -24295,6 +24351,7 @@ struct S26_Page {
     float2 uv;
     float2 scale;
     int layer;
+    int level_;
 };
 
 struct Ground {
@@ -24311,6 +24368,13 @@ struct S11_Painted {
     float4 n;
     float4 under;
     float4 depth;
+};
+
+struct S6_Origins {
+    uint4 pocket;
+    uint4 even;
+    uint4 odd;
+    uint4 fine;
 };
 
 struct S13_Earth {
@@ -24567,12 +24631,12 @@ inline __attribute__((always_inline)) S16_Shape mixed_buf2(S16_Shape shape, int 
         int first = int(info.x) + (target * int(info.z) + vertex_ - int(info.y)) * 2;
         s.at = s.at + float4(weight * targets.read(uint2(cell(first, wide))).xyz, 0.0f);
         s.n = s.n + weight * targets.read(uint2(cell(first + 1, wide))).xyz;
-    }
+)"
+R"(    }
     return s;
 }
 
-)"
-R"(inline __attribute__((always_inline)) float4 texel_buf3(constant float4* rows, texture2d<float> probes, int i) {
+inline __attribute__((always_inline)) float4 texel_buf3(constant float4* rows, texture2d<float> probes, int i) {
     int wide = int(rows[3].w);
     return probes.read(uint2(int2(i % wide, i / wide)));
 }
@@ -24957,9 +25021,9 @@ inline __attribute__((always_inline)) S5_Hit missed(float3 position, float3 norm
 }
 
 inline __attribute__((always_inline)) S7_Share share(float2 uv, float4 params, float vertex_alpha) {
-    float fraction = select(params.z, ((-params.z) - 1.0f) * vertex_alpha, params.z < 0.0f);
+    float fraction_var = select(params.z, ((-params.z) - 1.0f) * vertex_alpha, params.z < 0.0f);
     float2 p = uv * params.xy;
-    return S7_Share{fraction, 0.5f * (abs(dfdx(fraction)) + abs(dfdy(fraction))), max(length(dfdx(p)), length(dfdy(p)))};
+    return S7_Share{fraction_var, 0.5f * (abs(dfdx(fraction_var)) + abs(dfdy(fraction_var))), max(length(dfdx(p)), length(dfdy(p)))};
 }
 
 inline __attribute__((always_inline)) float anchor(float2 du, float2 dv, float2 metric, float diameter) {
@@ -25229,9 +25293,9 @@ inline __attribute__((always_inline)) S5_Hit trace_height(float3 position, float
     float start = float(0.0f);
     float best = float(0.0f);
     float3 best_n = float3(0.0f, 0.0f, 1.0f);
-    bool complete = false;
 )"
-R"(    for (int i = 0, i_end7 = 64; i < i_end7; i++) {
+R"(    bool complete = false;
+    for (int i = 0, i_end7 = 64; i < i_end7; i++) {
         float tx = select((float(cell_var.x + select(0, 1, delta.x > 0.0f)) - x0.x) / delta.x, limit, delta.x == 0.0f);
         float ty = select((float(cell_var.y + select(0, 1, delta.y > 0.0f)) - x0.y) / delta.y, limit, delta.y == 0.0f);
         float end = min(limit, min(tx, ty));
@@ -26194,21 +26258,21 @@ inline __attribute__((always_inline)) uint site_hash(int2 c, uint seed) {
     return h ^ (h >> 16);
 }
 
-inline __attribute__((always_inline)) float site_rank(uint h, float fraction, float weight_footprint) {
+inline __attribute__((always_inline)) float site_rank(uint h, float fraction_var, float weight_footprint) {
     float rank = (float(h >> 12) + 0.5f) / 1048576.0f;
     if (weight_footprint <= 1e-6f) {
-        return select(0.0f, 1.0f, rank < fraction);
+        return select(0.0f, 1.0f, rank < fraction_var);
     }
-    return smoothstep(rank - weight_footprint, rank + weight_footprint, fraction);
+    return smoothstep(rank - weight_footprint, rank + weight_footprint, fraction_var);
 }
 
 inline __attribute__((always_inline)) float coverage(float2 uv, float4 params, S7_Share here, float grain_anchor, int2 grain_cell, float2 cells_per_grain) {
-    float fraction = here.fraction;
+    float fraction_var = here.fraction;
     float weight_footprint = here.step_;
     float footprint = here.footprint;
     float2 p = uv * params.xy;
-    if (((fraction <= 0.0f) || (fraction >= 1.0f)) || (footprint >= 1.25f)) {
-        return clamp(fraction, 0.0f, 1.0f);
+    if (((fraction_var <= 0.0f) || (fraction_var >= 1.0f)) || (footprint >= 1.25f)) {
+        return clamp(fraction_var, 0.0f, 1.0f);
     }
     uint seed = as_type<uint>(params.w);
     if (grain_anchor > 0.0f) {
@@ -26227,7 +26291,7 @@ inline __attribute__((always_inline)) float coverage(float2 uv, float4 params, S
             float2 jitter = float2(float(h & 1023u), float((h >> 10) & 1023u)) / 1023.0f;
             float2 delta = float2(float2(offset)) + 0.25f + 0.5f * jitter - local;
             float d = dot(delta, delta);
-            float rank = site_rank(site_hash(origin + offset, seed ^ 2911926141u), fraction, weight_footprint);
+            float rank = site_rank(site_hash(origin + offset, seed ^ 2911926141u), fraction_var, weight_footprint);
             if (d < d1) {
                 d2 = d1;
                 r2 = r1;
@@ -26243,7 +26307,7 @@ inline __attribute__((always_inline)) float coverage(float2 uv, float4 params, S
     }
     float edge = smoothstep(0.0f, max(footprint, 1e-5f), sqrt(d2) - sqrt(d1));
     float resolved = mix(0.5f * (r1 + r2), r1, max(grain_anchor, edge));
-    return mix(resolved, fraction, smoothstep(0.35f, 1.25f, footprint));
+    return mix(resolved, fraction_var, smoothstep(0.35f, 1.25f, footprint));
 }
 
 inline __attribute__((always_inline)) bool flag(S16_Material material, int bit) {
@@ -26507,7 +26571,7 @@ inline __attribute__((always_inline)) float wrapped(float x, int mode) {
 }
 
 inline __attribute__((always_inline)) S26_Page page_of(texture2d_array<float> atlas, texture2d_array<float> table, float2 uv, int layer, float rim, int2 modes) {
-    S26_Page none = S26_Page{float2(0.5f), float2(0.0f), -1};
+    S26_Page none = S26_Page{float2(0.5f), float2(0.0f), -1, -1};
     int2 tiles = int2(int(table.get_width()), int(table.get_height()));
     if ((((layer < 0) || (layer >= int(table.get_array_size()))) || (tiles.x <= 0)) || (tiles.y <= 0)) {
         return none;
@@ -26528,7 +26592,7 @@ inline __attribute__((always_inline)) S26_Page page_of(texture2d_array<float> at
     if ((edge.x >= 0.5f) || (edge.y >= 0.5f)) {
         return none;
     }
-    return S26_Page{mix(edge, 1.0f - edge, fract(at * across)), (1.0f - 2.0f * edge) * across, place};
+    return S26_Page{mix(edge, 1.0f - edge, fract(at * across)), (1.0f - 2.0f * edge) * across, place, number_var.z};
 }
 
 inline __attribute__((always_inline)) float4 between_levels(texture2d_array<float> atlas, sampler smooth_sampler, texture2d_array<float> table, float2 uv, int layer, float rim, float4 other, float2 x_step, float2 y_step, float level_, int levels, int2 modes) {
@@ -26634,6 +26698,10 @@ inline __attribute__((always_inline)) Ground in_team(float4 base, float picture_
     return Ground{mix(base.xyz, team * k, w), w, alpha};
 }
 
+inline __attribute__((always_inline)) float2 fraction(uint4 origin) {
+    return float2(float(origin.z), float(origin.w)) * 2.3283064e-10f;
+}
+
 inline __attribute__((always_inline)) float macro_look_hash(uint seed, int2 cell_var, uint channel) {
     uint h = mix32(((seed ^ mix32(uint(cell_var.x))) ^ mix32(uint(cell_var.y) ^ 2839729435u)) ^ mix32(channel));
     return float(h >> 8) * (2.0f / 16777215.0f) - 1.0f;
@@ -26641,6 +26709,17 @@ inline __attribute__((always_inline)) float macro_look_hash(uint seed, int2 cell
 
 inline __attribute__((always_inline)) float macro_look_noise(uint seed, int2 cell_var, float2 f, uint ch) {
     return mix(mix(macro_look_hash(seed, cell_var, ch), macro_look_hash(seed, cell_var + int2(1, 0), ch), f.x), mix(macro_look_hash(seed, cell_var + int2(0, 1), ch), macro_look_hash(seed, cell_var + int2(1, 1), ch), f.x), f.y);
+}
+
+inline __attribute__((always_inline)) int2 shifted(uint4 origin, int2 cell_var) {
+    return int2(int(origin.x + uint(cell_var.x)), int(origin.y + uint(cell_var.y)));
+}
+
+inline __attribute__((always_inline)) uint4 finer(uint4 origin, uint i) {
+    if (i == 0u) {
+        return origin;
+    }
+    return uint4((origin.x << i) + (origin.z >> (32u - i)), (origin.y << i) + (origin.w >> (32u - i)), origin.z << i, origin.w << i);
 }
 
 inline __attribute__((always_inline)) float sediment_band(int2 cell_var, float2 f, uint seed, uint band_var, float ratio, float field, float pocket, bool dark) {
@@ -26660,7 +26739,7 @@ inline __attribute__((always_inline)) float sediment_band(int2 cell_var, float2 
     return 0.23f * field + pigment * 2.8f;
 }
 
-inline __attribute__((always_inline)) float3 refine_albedo(float3 base, float2 uv, float2 du, float2 dv, float4 metric, float4 detail, uint4 keys) {
+inline __attribute__((always_inline)) float3 refine_albedo_from(S6_Origins from, float3 base, float2 uv, float2 du, float2 dv, float4 metric, float4 detail, uint4 keys) {
     if ((((((((((!macro_look_finite3(base)) || (!finite2(uv))) || (!finite2(du))) || (!finite2(dv))) || (min(base.x, min(base.y, base.z)) < 0.0f)) || (max(base.x, max(base.y, base.z)) > 1.0f)) || (detail.x <= 0.0f)) || (detail.w <= 0.0f)) || (keys.y == 0u)) || (macro_look_part(keys.z, 0u) == 0u)) {
         return base;
     }
@@ -26690,11 +26769,11 @@ inline __attribute__((always_inline)) float3 refine_albedo(float3 base, float2 u
     if (meso < 1.0f) {
         float last_band = metric.z * exp2(1.0f - float(bands));
         float fine_scale = min(metric.z, max(last_band, metric.w * 32.0f));
-        float2 q = p / fine_scale;
+        float2 q = p / fine_scale + fraction(from.fine);
         if (((fine_scale < metric.z * 0.125f) && (footprint < 0.5f * fine_scale)) && (max(abs(q.x), abs(q.y)) < 1048576.0f)) {
             float2 t = q - floor(q);
             t = t * t * (3.0f - 2.0f * t);
-            fine = 0.16f * detail.x * (1.0f - smoothstep(0.125f, 0.5f, footprint / fine_scale)) * macro_look_noise(keys.x ^ 600618129u, int2(int2(floor(q))), t, 0u);
+            fine = 0.16f * detail.x * (1.0f - smoothstep(0.125f, 0.5f, footprint / fine_scale)) * macro_look_noise(keys.x ^ 600618129u, shifted(from.fine, int2(int2(floor(q)))), t, 0u);
         }
         if (meso == 0.0f) {
             return base + min(base, float3(1.0f) - base) * fine;
@@ -26702,11 +26781,11 @@ inline __attribute__((always_inline)) float3 refine_albedo(float3 base, float2 u
     }
     float pocket = float(0.0f);
     if (sediment) {
-        float2 q = p / metric.z;
+        float2 q = p / metric.z + fraction(from.pocket);
         if (max(abs(q.x), abs(q.y)) < 1048576.0f) {
             float2 f = q - floor(q);
             f = f * f * (3.0f - 2.0f * f);
-            pocket = clamp(0.05f + 1.5f * macro_look_noise(keys.x ^ 3894978971u, int2(int2(floor(q))), f, 0u), -0.9f, 0.95f);
+            pocket = clamp(0.05f + 1.5f * macro_look_noise(keys.x ^ 3894978971u, shifted(from.pocket, int2(int2(floor(q)))), f, 0u), -0.9f, 0.95f);
         }
     }
     float scale = metric.z;
@@ -26725,11 +26804,13 @@ inline __attribute__((always_inline)) float3 refine_albedo(float3 base, float2 u
             float2 axis_var = select(float2(0.8f, 0.6f), float2(0.28f, -0.96f), (i & 1u) != 0u);
             lattice = float2(dot(axis_var, lattice), dot(float2(-axis_var.y, axis_var.x), lattice));
         }
+        uint4 origin = finer(select(from.even, from.odd, (i & 1u) != 0u), i);
+        lattice = lattice + fraction(origin);
         if ((!finite2(lattice)) || (max(abs(lattice.x), abs(lattice.y)) >= 1048576.0f)) {
             break;
         }
         float2 floor_cell = floor(lattice);
-        int2 cell_var = int2(int2(floor_cell));
+        int2 cell_var = shifted(origin, int2(int2(floor_cell)));
         float2 t = lattice - floor_cell;
         t = t * t * (3.0f - 2.0f * t);
         float weight = amplitude * (1.0f - smoothstep(0.125f, 0.5f, ratio));
@@ -26753,8 +26834,12 @@ inline __attribute__((always_inline)) float3 refine_albedo(float3 base, float2 u
     return base + min(base, float3(1.0f) - base) * delta;
 }
 
-inline __attribute__((always_inline)) float3 grain_albedo(float3 base, S5_Hit hit, float2 du, float2 dv, float4 metric, float4 detail, uint4 keys, float4 pigment) {
-    float3 chart_var = refine_albedo(base, hit.uv, du, dv, metric, detail, keys);
+inline __attribute__((always_inline)) float3 refine_albedo(float3 base, float2 uv, float2 du, float2 dv, float4 metric, float4 detail, uint4 keys) {
+    uint4 none = uint4(0u);
+    return refine_albedo_from(S6_Origins{none, none, none, none}, base, uv, du, dv, metric, detail, keys);
+}
+
+inline __attribute__((always_inline)) float3 coloured(float3 chart_var, float3 base, S5_Hit hit, float4 metric, float4 detail, uint4 keys, float4 pigment) {
     if (((((((!hit.grain_hit) || (detail.x <= 0.0f)) || (pigment.x <= 0.0f)) || (!macro_look_finite3(base))) || (min(base.x, min(base.y, base.z)) < 0.0f)) || (max(base.x, max(base.y, base.z)) > 1.0f)) || (!finite2(hit.local_metric))) {
         return chart_var;
     }
@@ -26770,6 +26855,10 @@ inline __attribute__((always_inline)) float3 grain_albedo(float3 base, S5_Hit hi
     float3 tint = mix(float3(mono), float3(macro_look_hash(seed, int2(0), 1u), macro_look_hash(seed, int2(0), 2u), macro_look_hash(seed, int2(0), 3u)), detail.y);
     float3 grain_tint = base + min(base, float3(1.0f) - base) * tint * detail.x;
     return mix(chart_var, mix(grain_field, grain_tint, pigment.y), pigment.x * hit.visibility);
+}
+
+inline __attribute__((always_inline)) float3 grain_albedo(float3 base, S5_Hit hit, float2 du, float2 dv, float4 metric, float4 detail, uint4 keys, float4 pigment) {
+    return coloured(refine_albedo(base, hit.uv, du, dv, metric, detail, keys), base, hit, metric, detail, keys, pigment);
 }
 
 inline __attribute__((always_inline)) float3 white_of_eye(float3 base, float2 at, float wet) {
@@ -26788,7 +26877,8 @@ inline __attribute__((always_inline)) float chance(float cell_var, float more) {
 }
 
 inline __attribute__((always_inline)) float hair_cover(float mode, float2 uv, float3 own, float3 n, float3 tangent) {
-    if (mode > 5.5f) {
+)"
+R"(    if (mode > 5.5f) {
         float share_var = min(1.0f, 0.060625f / max(fwidth(uv.x), 0.0001f));
         return mix(share_var, 1.0f, smoothstep(0.93f, 0.95f, uv.y));
     }
@@ -26811,8 +26901,7 @@ inline __attribute__((always_inline)) float hair_cover(float mode, float2 uv, fl
     float h = chance(cell_var, floor(dot(own, t) * 35.0f + fract(sin(cell_var) * 43.7f) * 3.0f) * 78.233f);
     float wide = max(fwidth(across), 0.0001f);
     float strand = 1.0f - smoothstep(0.35f, 0.35f + wide, abs(fract(across) - 0.5f));
-)"
-R"(    return mix(strand * step(0.22f, h), 0.3f, smoothstep(0.35f, 1.0f, wide));
+    return mix(strand * step(0.22f, h), 0.3f, smoothstep(0.35f, 1.0f, wide));
 }
 
 inline __attribute__((always_inline)) float3 snowed(float3 base, float3 n, float3 place, float4 snow, bool leaves) {
@@ -27006,7 +27095,8 @@ inline __attribute__((always_inline)) float3 sediment_normal(float3 n, float2 uv
 inline __attribute__((always_inline)) float2 microfacet_field(float2 uv, float2 du, float2 dv, float4 metric, uint4 keys) {
     uint strength = macro_look_part(keys.y, 16u);
     uint aniso = macro_look_part(keys.y, 24u);
-    if (((((((strength | aniso) == 0u) || (macro_look_part(keys.z, 0u) == 0u)) || (!finite2(uv))) || (!finite2(du))) || (!finite2(dv))) || (!(metric.z > 0.0f))) {
+)"
+R"(    if (((((((strength | aniso) == 0u) || (macro_look_part(keys.z, 0u) == 0u)) || (!finite2(uv))) || (!finite2(du))) || (!finite2(dv))) || (!(metric.z > 0.0f))) {
         return float2(0.0f);
     }
     float2 p = uv * metric.xy;
@@ -27043,8 +27133,7 @@ inline __attribute__((always_inline)) float2 microfacet_field(float2 uv, float2 
     float2 floor_cell = floor(lattice);
     float2 t = lattice - floor_cell;
     t = t * t * (3.0f - 2.0f * t);
-)"
-R"(    float n = macro_look_noise(mix32(keys.x ^ 1835426147u), int2(int2(floor_cell)), t, 0u);
+    float n = macro_look_noise(mix32(keys.x ^ 1835426147u), int2(int2(floor_cell)), t, 0u);
     return float2(float(strength) * (1.0f / 255.0f) * fade * n, aniso_weight);
 }
 
@@ -27283,7 +27372,8 @@ inline __attribute__((always_inline)) float sun_light(S21_Frame frame, texture2d
         return 1.0f;
     }
 #if defined(NEMI_MOBILE_SINGLE_COMPARE)
-    {
+)"
+R"(    {
         return sun_compare(sun_map, at.uv, at.depth);
     }
 #endif
@@ -27317,8 +27407,7 @@ inline __attribute__((always_inline)) float sun_light(S21_Frame frame, texture2d
             } else {
                 float2 tap = at.uv + o;
                 if (flat) {
-)"
-R"(                    tap = clamp((floor(tap / texel_var) + 0.5f) * texel_var, float2(0.5f * texel_var), float2(1.0f - 0.5f * texel_var));
+                    tap = clamp((floor(tap / texel_var) + 0.5f) * texel_var, float2(0.5f * texel_var), float2(1.0f - 0.5f * texel_var));
                 }
                 float gap = at.depth + dot(at.slope, tap - at.uv) - sun_depth(sun_map, tap);
                 if (gap > 1e-6f) {
@@ -27575,7 +27664,8 @@ inline __attribute__((always_inline)) float filtered(S24_Pages pages, float2 q, 
         sum += step(depth + dot(slope, off * l.w), z) * a;
         all_ += a;
     }
-    return select(-1.0f, sum / max(all_, 0.0001f), all_ > 0.0f);
+)"
+R"(    return select(-1.0f, sum / max(all_, 0.0001f), all_ > 0.0f);
 }
 
 inline __attribute__((always_inline)) float visible(S24_Pages pages, float3 place, float3 n, float distance_, float footprint, texture2d<float> picture, texture2d_array<float> table, bool split, texture2d<float> moving, texture2d_array<float> moving_table) {
@@ -27598,8 +27688,7 @@ inline __attribute__((always_inline)) float visible(S24_Pages pages, float3 plac
     for (int i = level_, i_end32 = min(level_ + 3, 8); i < i_end32; i++) {
         float texel_var = level_of(pages, i).w;
         float3 p = as_light(pages, place + normal * (texel_var * pages.range.z * (0.35f + back)));
-)"
-R"(        float lit = filtered(pages, p.xy, (pages.range.y - p.z) / range - 0.25f * texel_var / range, slope, i, picture, table, split, moving, moving_table);
+        float lit = filtered(pages, p.xy, (pages.range.y - p.z) / range - 0.25f * texel_var / range, slope, i, picture, table, split, moving, moving_table);
         if (lit >= 0.0f) {
             return lit;
         }
@@ -27860,7 +27949,8 @@ inline __attribute__((always_inline)) float cube_lit(texture2d<float> light_map,
     return select(0.0f, 1.0f, s.distance_ - s.bias_ <= depth);
 }
 
-inline __attribute__((always_inline)) float cube_smooth(texture2d<float> light_map, int width, S3_Shadow s, int2 by, float2 f) {
+)"
+R"(inline __attribute__((always_inline)) float cube_smooth(texture2d<float> light_map, int width, S3_Shadow s, int2 by, float2 f) {
     return mix(mix(cube_lit(light_map, width, s, by), cube_lit(light_map, width, s, by + int2(1, 0)), f.x), mix(cube_lit(light_map, width, s, by + int2(0, 1)), cube_lit(light_map, width, s, by + int2(1, 1)), f.x), f.y);
 }
 
@@ -27886,8 +27976,7 @@ inline __attribute__((always_inline)) float cube_shadow(texture2d<float> light_m
     if (head.y < 0.0f) {
         taps = min(taps, 4);
     }
-)"
-R"(    float3 at = cube_side(way);
+    float3 at = cube_side(way);
     float2 t = (at.yz * 0.5f + 0.5f) * float(resolution) - 0.5f;
     float2 f = t - floor(t);
     int2 base = int2(int2(floor(t)));
@@ -28126,7 +28215,8 @@ inline __attribute__((always_inline)) S20_Room seen(S20_Rooms rooms, texture2d<f
         if (w <= 0.0f) {
             continue;
         }
-        float3 way = way_from_picture(place, ray, low.xyz, high.xyz, taken.xyz, rough);
+)"
+R"(        float3 way = way_from_picture(place, ray, low.xyz, high.xyz, taken.xyz, rough);
         float3 light = mix(room_probes_band(rooms.head, pictures, pictures_sampler, way, fine, taken.w), room_probes_band(rooms.head, pictures, pictures_sampler, way, min(fine + 1.0f, 3.0f), taken.w), at - fine);
         room.light = room.light + light * (low.w * w);
         room.share += w;
@@ -28154,8 +28244,7 @@ inline __attribute__((always_inline)) float3 through(S12_Inner inner, float3 way
         left = left * min((1.0f - g * g) / (k * sqrt(k)), 16.0f);
     }
     if (inner.thin.w > 1.0001f) {
-)"
-R"(        float edge = (inner.thin.w - 1.0f) / (inner.thin.w + 1.0f);
+        float edge = (inner.thin.w - 1.0f) / (inner.thin.w + 1.0f);
         float straight = edge * edge;
         left = left * (1.0f - (straight + (1.0f - straight) * powr(1.0f - clamp(facing, 0.0f, 1.0f), 5.0f)));
     }
@@ -28385,7 +28474,8 @@ inline __attribute__((always_inline)) float hair_light(float3 t, float3 n, float
     return mix(max((dot(n, way) + 0.5f) / 1.5f, 0.0f), sqrt(max(1.0f - along_var * along_var, 0.0f)) * 0.8f, 0.45f);
 }
 
-inline __attribute__((always_inline)) float3 hair_shine(float3 t, float3 n, float3 way, float3 eye, float3 base, float wide) {
+)"
+R"(inline __attribute__((always_inline)) float3 hair_shine(float3 t, float3 n, float3 way, float3 eye, float3 base, float wide) {
     float3 half_ = normalize(way + eye);
     float c1 = dot(normalize(t + n * 0.1f), half_);
     float c2 = dot(normalize(t - n * 0.14f), half_);
@@ -28408,8 +28498,7 @@ inline __attribute__((always_inline)) bool finite4(float4 v) {
 
 inline __attribute__((always_inline)) float3 project(float4x4 vp, float3 p, float3 depth_convention) {
     float4 clip = vp * float4(p, 1.0f);
-)"
-R"(    if ((!finite4(clip)) || (!(clip.w > 0.0f))) {
+    if ((!finite4(clip)) || (!(clip.w > 0.0f))) {
         return float3(0.0f, 0.0f, -1.0f);
     }
     float2 uv = clip.xy / clip.w * 0.5f + 0.5f;
@@ -28452,20 +28541,20 @@ inline __attribute__((always_inline)) float4 transmission(texture2d<float> colou
         return float4(0.0f);
     }
     float3 bent = project(vp, position + offset, depth_convention);
-    float2 shifted = select(bent.xy, centre.xy, bent.z == (-1.0f));
+    float2 shifted_var = select(bent.xy, centre.xy, bent.z == (-1.0f));
     int2 wide = int2(int(colours.get_width()), int(colours.get_height()));
     int2 deep = int2(int(depths.get_width()), int(depths.get_height()));
     if ((((wide.x <= 0) || (wide.y <= 0)) || (wide.x != deep.x)) || (wide.y != deep.y)) {
         return float4(0.0f);
     }
-    float2 pixels = (shifted - centre.xy) * float2(float2(wide));
+    float2 pixels = (shifted_var - centre.xy) * float2(float2(wide));
     float reach = length(pixels);
     if (!finite(reach)) {
         return float4(0.0f);
     }
-    shifted = centre.xy + (shifted - centre.xy) * min(1.0f, 32.0f / max(reach, 1e-6f));
+    shifted_var = centre.xy + (shifted_var - centre.xy) * min(1.0f, 32.0f / max(reach, 1e-6f));
     float guard = max(centre.z, leaves.z);
-    float4 behind = background(colours, depths, shifted, wide, depth_convention.x, guard);
+    float4 behind = background(colours, depths, shifted_var, wide, depth_convention.x, guard);
     if (behind.w == 0.0f) {
         behind = background(colours, depths, centre.xy, wide, depth_convention.x, guard);
     }
@@ -28660,7 +28749,8 @@ inline __attribute__((always_inline)) float3 boxes_light_buf7(constant float4* b
         if (rest <= 0.0f) {
             break;
         }
-        float4 c = box_light_buf6(boxes, probes, box, place, n);
+)"
+R"(        float4 c = box_light_buf6(boxes, probes, box, place, n);
         sum = sum + rest * c.w * c.xyz;
         rest = rest * (1.0f - c.w);
     }
@@ -28690,8 +28780,7 @@ inline __attribute__((always_inline)) float3 from_lamps_buf8(S12_Inner inner, co
         if (lamp.fade <= 0.0f) {
             continue;
         }
-)"
-R"(        sum = sum + lamps[13 + i].xyz * (lamp.fade * 0.6f) * from_lamp(inner, n, lamp.way, eye, sheet, depth, tint);
+        sum = sum + lamps[13 + i].xyz * (lamp.fade * 0.6f) * from_lamp(inner, n, lamp.way, eye, sheet, depth, tint);
     }
     return sum;
 }
@@ -28941,7 +29030,8 @@ inline __attribute__((always_inline)) float spot_light_buf16(constant float4* ro
     float4 how = rows[4];
     float2 at = q.xy * 0.5f + 0.5f;
     float2 uv = float2(at.x, select(at.y, 1.0f - at.y, how.z > 0.5f));
-    float d = q.z * how.x + how.y - 0.0015f;
+)"
+R"(    float d = q.z * how.x + how.y - 0.0015f;
     if (((((uv.x < 0.0f) || (uv.y < 0.0f)) || (uv.x > 1.0f)) || (uv.y > 1.0f)) || (!((d >= 0.0f) && (d <= 1.0f)))) {
         return 1.0f;
     }
@@ -28965,8 +29055,7 @@ inline __attribute__((always_inline)) S30_Seen seen_from_buf17(constant float4* 
 }
 
 inline __attribute__((always_inline)) float local_pages_visible_buf18(constant float4* rows, int first, float3 place, float bias_, texture2d<float> atlas, texture2d_array<float> table) {
-)"
-R"(    float4 lamp = rows[first];
+    float4 lamp = rows[first];
     float4 layout = rows[first + 1];
     if ((((lamp.w != 1.0f) && (lamp.w != 2.0f)) || (!local_pages_is_finite(place))) || (!((bias_ >= 0.0f) && (bias_ <= 0.05f)))) {
         return -1.0f;
@@ -29227,7 +29316,8 @@ fragment Drawn fs_main(Corner corner [[stage_in]]
     , texture2d<float> heights [[texture(10)]]
     , sampler height_sampler [[sampler(10)]]
 #endif
-#if (((!(defined(NEMI_OPAQUE_UNLIT))) && (NEMI_HDR) && (NEMI_Q >= 1)) || ((NEMI_HDR) && (NEMI_Q >= 1) && (defined(NEMI_MACRO_SLAB)))) && !defined(NEMI_ICB_PBR)
+)"
+R"(#if (((!(defined(NEMI_OPAQUE_UNLIT))) && (NEMI_HDR) && (NEMI_Q >= 1)) || ((NEMI_HDR) && (NEMI_Q >= 1) && (defined(NEMI_MACRO_SLAB)))) && !defined(NEMI_ICB_PBR)
     , texture2d<float> colours [[texture(11)]]
 #endif
 #if ((!(defined(NEMI_OPAQUE_UNLIT))) && (NEMI_HDR) && (NEMI_Q >= 1)) && !defined(NEMI_ICB_PBR)
@@ -29254,8 +29344,7 @@ fragment Drawn fs_main(Corner corner [[stage_in]]
     , texture2d<float> sun_pages_map [[texture(25)]]
     , texture2d_array<float> page_table [[texture(26)]]
 #endif
-)"
-R"(#if (!(defined(NEMI_OPAQUE_UNLIT))) && (defined(NEMI_SUN_PAGES)) && (defined(NEMI_SUN_PAGES) && defined(NEMI_SUN_PAGES_SPLIT))
+#if (!(defined(NEMI_OPAQUE_UNLIT))) && (defined(NEMI_SUN_PAGES)) && (defined(NEMI_SUN_PAGES) && defined(NEMI_SUN_PAGES_SPLIT))
     , texture2d<float> moving_map [[texture(27)]]
     , texture2d_array<float> moving_table [[texture(28)]]
 #endif
@@ -29594,7 +29683,8 @@ corner.position.z,
                 float2 owner_uv = float2(dot(scaled, owner.rotation.xy), dot(scaled, float2(-owner.rotation.y, owner.rotation.x))) + owner.scale_offset.zw;
                 float2 owner_x = dfdx(owner_uv);
                 float2 owner_y = dfdy(owner_uv);
-                float near = anchor(owner_x, owner_y, owner.metric.xy, owner.grain.z);
+)"
+R"(                float near = anchor(owner_x, owner_y, owner.metric.xy, owner.grain.z);
                 clumps = optics.xy * owner.grain.x / owner.metric.xy;
                 if ((((near > 0.0f) && (share_var.fraction > 0.0f)) && (share_var.fraction < 1.0f)) && (share_var.footprint < 1.25f)) {
                     S13_Pixel at = S13_Pixel{place, normalize(corner.n), owner_uv, px, py, owner_x, owner_y, in_front, corner.position.z};
@@ -29625,8 +29715,7 @@ corner.position.z,
                         discard_fragment();
                     }
                 }
-)"
-R"(                anchor_var = anchor(ux, uy, relief.metric.xy, relief.grain.z);
+                anchor_var = anchor(ux, uy, relief.metric.xy, relief.grain.z);
             }
 #endif
             loose = 0.0f;
@@ -29913,7 +30002,8 @@ R"(                anchor_var = anchor(ux, uy, relief.metric.xy, relief.grain.z)
 #endif
         }
         float up = select(found.z, sqrt(max(0.0f, 1.0f - dot(found.xy, found.xy))), flag(material, 32));
-        n = normalize(t * (found.x * material.pbr.z) + b * (found.y * material.pbr.z) + n * up);
+)"
+R"(        n = normalize(t * (found.x * material.pbr.z) + b * (found.y * material.pbr.z) + n * up);
     }
 #endif
 #if !(defined(NEMI_OPAQUE_UNLIT))
@@ -29961,8 +30051,7 @@ R"(                anchor_var = anchor(ux, uy, relief.metric.xy, relief.grain.z)
                 }
 #endif
                 if (turns) {
-)"
-R"(                    n = rotate_normal(n, site_shading_normal(smooth_n, corner.tangent, hit.support_tangent), hit.normal);
+                    n = rotate_normal(n, site_shading_normal(smooth_n, corner.tangent, hit.support_tangent), hit.normal);
                 }
                 if (((relief.keys.w & 255u) == 10u) && hit.grain_hit) {
                     n = normalize(mix(n, hit.normal, hit.visibility));
@@ -30242,7 +30331,8 @@ R"(                    n = rotate_normal(n, site_shading_normal(smooth_n, corner
 #endif
             float shine_open = float(1.0f);
             int bake_mode = 0;
-#if defined(PROBES)
+)"
+R"(#if defined(PROBES)
             {
                 if (baked[0].w > 0.5f) {
                     float3 found = baked[1].w * max(corner.around_all + corner.around_x * n.x + corner.around_y * n.y + corner.around_z * n.z, float3(0.0f));
@@ -30269,8 +30359,7 @@ R"(                    n = rotate_normal(n, site_shading_normal(smooth_n, corner
                         bake_weight = min(length(moment), 1.0f);
                         bake_way = moment / max(length(moment), 0.0001f);
                         bake = bake * mix(1.0f, clamp((1.0f + dot(n, bake_way)) / max(1.0f + dot(shadow_n, bake_way), 0.25f), 0.0f, 2.0f), bake_weight);
-)"
-R"(                    }
+                    }
                 }
                 shine_open = clamp(brightness(bake) / max(brightness(all_around), 0.0001f), 0.0f, 1.0f);
                 all_around = bake;
@@ -30500,7 +30589,8 @@ R"(                    }
                         float3 even = normalize(mix(select(shadow_n, -shadow_n, dot(shadow_n, n) < 0.0f), n, 0.35f));
                         float wide = max(rough, min(2.0f * length(n - even), 0.6f));
                         S22_Hit hit = reflected(frame, colours, colours_sampler, depths, depths_sampler, place + n * 0.02f, even, eye, wide, false);
-                        c = c + (hit.colour * weight - mirrored) * open * (hit.sure * (1.0f - smoothstep(0.45f, 0.8f, rough)));
+)"
+R"(                        c = c + (hit.colour * weight - mirrored) * open * (hit.sure * (1.0f - smoothstep(0.45f, 0.8f, rough)));
                     }
                 }
 #endif
@@ -30532,8 +30622,7 @@ R"(                    }
                 }
 #endif
             }
-)"
-R"(            if (is_eye) {
+            if (is_eye) {
                 float wet = clamp(material.uv1.w, 0.0f, 1.0f);
                 float index = clamp(material.uv1.z, 1.0f, 2.0f);
                 float head_on = (index - 1.0f) / (index + 1.0f);

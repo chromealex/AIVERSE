@@ -1,0 +1,356 @@
+// The kernels of engine/compute/shaders/nav_layers.fdg against navigation/ground, both on the CPU: solids, floors, the steps between
+// them and what is left after the edges are cut away are the same. Regions are compared with a search from floor to floor, outlines
+// with what an outline has to be. Prints some runs for the GPU.
+use nav_layers as kernels
+use navigation/ground
+use navigation/mesh
+use record
+use words
+
+const _WIDE = 30
+const _DEEP = 26
+const _MOST = 8 // solids of a column
+const _TILE = 8
+const _ERROR = 5 // quarter columns
+
+struct _Scene {
+	ground: ground.Ground
+	shapes: [ivec4]
+	field, counter: [u32]
+	info: uvec4
+	person: ivec4
+	misc: uvec4
+	more: uvec4
+	told: bool // whether the runs are printed
+}
+
+// A window of columns: from x0, z0 to x1, z1.
+fn _all() -> uvec4 = uvec4(0, 0, u32(_WIDE-1), u32(_DEEP-1))
+fn _columns(w: uvec4) -> int = int(w.z-w.x+1)*int(w.w-w.y+1)
+
+fn _corner(d: words.Dice, high: int) -> mesh.Vec {
+	let x = f64(words.roll(d, 4*_WIDE+16)-8)*0.0625
+	let y = f64(words.roll(d, high))*0.125
+	return mesh.vec(x, y, f64(words.roll(d, 4*_DEEP+16)-8)*0.0625)
+}
+
+fn _box(d: words.Dice) -> ground.Box {
+	let a = _corner(d, 20)
+	let size = mesh.vec(f64(words.roll(d, 24))*0.0625, f64(words.roll(d, 20))*0.125, f64(words.roll(d, 24))*0.0625)
+	return ground.Box { low: a, high: mesh.vec(a.x+size.x, a.y+size.y, a.z+size.z), area: words.roll(d, 4)-1 }
+}
+
+fn _plate(out: [ground.Triangle], a, b: mesh.Vec, area: int) {
+	let c = mesh.vec(b.x, a.y, a.z)
+	let e = mesh.vec(a.x, b.y, b.z)
+	push(out, ground.Triangle { a: a, b: c, c: b, area: area })
+	push(out, ground.Triangle { a: a, b: b, c: e, area: area })
+}
+
+fn _scene(seed: int) -> _Scene? {
+	let d = words.Dice { x: long(seed) }
+	let triangles: [ground.Triangle] = []
+	_plate(triangles, mesh.vec(0.0, 0.0, 0.0), mesh.vec(7.5, 0.0, 6.5), 0)
+	for i in 0..3+seed%4 { // ramps and roofs
+		let a = _corner(d, 40)
+		let b = mesh.vec(a.x+1.0+f64(words.roll(d, 40))*0.0625, a.y+f64(words.roll(d, 10))*0.125, a.z+1.0+f64(words.roll(d, 40))*0.0625)
+		_plate(triangles, a, b, words.roll(d, 3))
+	}
+	for i in 0..seed%5 {
+		let a = _corner(d, 60)
+		let b = _corner(d, 60)
+		push(triangles, ground.Triangle { a: a, b: b, c: _corner(d, 60), area: words.roll(d, 4)-1 })
+	}
+	let boxes = map(range(0, seed%3), i => _box(d))
+	let s = ground.settings(mesh.vec(0.0, 0.0, 0.0), mesh.vec(7.5, 12.0, 6.5))
+	s.radius = f64(seed%4)*0.25
+	s.tile = _TILE
+	let g = ground.ground(s, triangles, boxes)?
+	let around: int = 2*g._f.radius
+	let tall: int = g._f.tall
+	let climb: int = g._f.climb
+	let scene = _Scene {
+		ground: g, shapes: [], field: [], counter: array(4, u32(0)), info: uvec4(u32(_WIDE), u32(_DEEP), u32(_MOST), u32(around)),
+		person: ivec4(tall, climb, 4, _TILE), misc: uvec4(0), more: uvec4(0), told: seed>=20&&seed<23
+	}
+	_shape(scene)
+	let parts = kernels.parts(scene.info)
+	scene.field = array(int(parts.sides+36*parts.all), u32(0))
+	return scene
+}
+
+fn _shape(s: _Scene) {
+	let g = s.ground
+	let out: [ivec4] = []
+	for t in g._f.faces {
+		for v in [t.a, t.b, t.c] { push(out, ivec4(int(v.x), int(v.y), int(v.z), 0)) }
+	}
+	let faces = len(out)
+	for i in 0..len(g._f.faces) { 
+		let kind: int = g._f.faces[i].area+1
+		push(out, ivec4(3*i, 3*i+1, 3*i+2, kind))
+	}
+	let boxes = len(out)
+	for b in keys(g.boxes) {
+		let low = g.boxes[b].low
+		let high = g.boxes[b].high
+		let kind: int = g.boxes[b].area+1
+		push(out, ivec4(int(low.x*16.0), int(low.y*8.0), int(low.z*16.0), kind))
+		push(out, ivec4(int(high.x*16.0), int(high.y*8.0), int(high.z*16.0), 0))
+	}
+	s.shapes = out
+	s.misc = uvec4(u32(len(g._f.faces)), u32(len(g.boxes)), 0, 7)
+	let height: int = g._f.height
+	s.more = uvec4(u32(height), u32(_ERROR), u32(faces), u32(boxes))
+}
+
+// One kernel for a window, `per` times for each column.
+fn _run(s: _Scene, name: str, window: uvec4, part, per: int, kernel: fn(uvec3, kernels.Params)) {
+	let misc = uvec4(s.misc.x, s.misc.y, u32(part), s.misc.w)
+	let p = kernels.Params { info: s.info, person: s.person, window: window, misc: misc, more: s.more }
+	let n = _columns(window)*per
+	for i in 0..n { kernel(uvec3(u32(i), 0, 0), p) }
+	if !s.told { return }
+	var buffers = "field"
+	if name=="solids" { buffers = "shapes field counter" }
+	if name=="floors" { buffers = "shapes field" }
+	if name=="regions" { buffers = "field counter" }
+	let person = uvec4(u32(s.person.x), u32(s.person.y), u32(s.person.z), u32(s.person.w))
+	record.run($"nav_layers {name}", n, [s.info, person, window, misc, s.more], buffers)
+}
+
+fn _tell(s: _Scene, name: str) {
+	if s.told { record.buffer(name, map(s.shapes, v => uvec4(u32(v.x), u32(v.y), u32(v.z), u32(v.w)))) }
+}
+
+fn _solids(s: _Scene) {
+	let all = _all()
+	_run(s, "solids", all, 0, 1, (i, p) => kernels.solids(i, s.shapes, s.field, s.counter, p))
+	_run(s, "filterFloors", all, 0, 1, (i, p) => kernels.filter_floors(i, s.field, p))
+}
+
+// Floors in one window, the edges in another one that is larger, regions and outlines in whole tiles.
+fn _floors(s: _Scene, w, wide, tiles: uvec4) {
+	_run(s, "floors", w, 0, 1, (i, p) => kernels.floors(i, s.shapes, s.field, p))
+	_run(s, "connect", w, 0, 1, (i, p) => kernels.connect(i, s.field, p))
+	_run(s, "erodeBegin", wide, 0, _MOST, (i, p) => kernels.erode_begin(i, s.field, p))
+	if s.info.w>0 {
+		for r in 0..int(s.info.w)+2 { _run(s, "erode", wide, r%2, _MOST, (i, p) => kernels.erode(i, s.field, p)) }
+	}
+	_run(s, "erodeEnd", wide, 0, _MOST, (i, p) => kernels.erode_end(i, s.field, p))
+	_run(s, "regionsBegin", tiles, 0, _MOST, (i, p) => kernels.regions_begin(i, s.field, p))
+	while true {
+		let before = s.counter[1]
+		for r in 0..2 { _run(s, "regions", tiles, r, _MOST, (i, p) => kernels.regions(i, s.field, s.counter, p)) }
+		if s.counter[1]==before { break }
+	}
+	_run(s, "sidesBegin", tiles, 0, 4*_MOST, (i, p) => kernels.sides_begin(i, s.field, p))
+	for r in 0..12 { _run(s, "sidesJump", tiles, r%2, 4*_MOST, (i, p) => kernels.sides_jump(i, s.field, p)) }
+	_run(s, "simplify", tiles, 0, 4*_MOST, (i, p) => kernels.simplify(i, s.field, p))
+}
+
+fn _word(s: _Scene, at: u32, i: int) -> int { return int(long(s.field[int(at)+i])) }
+
+// How many columns are not what the package has.
+fn _other(s: _Scene) -> int {
+	let f = s.ground._f
+	let p = kernels.parts(s.info)
+	var other = 0
+	for c in 0.._WIDE*_DEEP {
+		var same = _word(s, u32(0), c)==len(f.solids[c])&&_word(s, p.count, c)==len(f.spaces[c])
+		for k in 0..len(f.solids[c]) {
+			let solid = f.solids[c][k]
+			let i = c*_MOST+k
+			if long(s.field[int(p.solid)+2*i])!=long(solid.low)+65536*long(solid.high) { same = false }
+			if _word(s, p.solid, 2*i+1)!=solid.area+1+256*(solid.kept+1) { same = false }
+		}
+		for k in 0..len(f.spaces[c]) {
+			let space = f.spaces[c][k]
+			let i = c*_MOST+k
+			if long(s.field[int(p.floors)+i])!=long(space.y)+65536*long(space.room) { same = false }
+			if _word(s, p.ground, i)!=space.area+1 { same = false }
+			for d in 0..4 {
+				let to = int(space.near>>d*16&65535)
+				if int(s.field[int(p.beside)+i]>>8*u32(d)&255)!=(to==65535 ? 255 : to) { same = false }
+			}
+			let kind = space.area>=0&&space.wall>=2*f.radius ? space.area+1 : 0
+			if _word(s, p.left, i)!=kind { same = false }
+		}
+		if !same { other++ }
+	}
+	return other
+}
+
+// The floor that belongs to floor i on side d, or -1.
+fn _linked(s: _Scene, i, d: int) -> int {
+	let f = s.ground._f
+	let p = kernels.parts(s.info)
+	let c = i/_MOST
+	let to = ground._go(f, ground._At { column: c, space: i%_MOST }, d)
+	if to.space<0 { return -1 }
+	let j = to.column*_MOST+to.space
+	let back = ground._go(f, to, (d+2)%4)
+	if back.column!=c||back.space!=i%_MOST||_word(s, p.left, j)!=_word(s, p.left, i) { return -1 }
+	if c%_WIDE/_TILE!=to.column%_WIDE/_TILE||c/_WIDE/_TILE!=to.column/_WIDE/_TILE { return -1 }
+	return j
+}
+
+// The region of each floor: 1 more than the least floor that a walk over linked floors reaches.
+fn _regions(s: _Scene) -> [int] {
+	let p = kernels.parts(s.info)
+	let out = array(_WIDE*_DEEP*_MOST, 0)
+	for i in 0..len(out) {
+		if out[i]!=0||_word(s, p.left, i)==0||i%_MOST>=_word(s, p.count, i/_MOST) { continue }
+		out[i] = i+1
+		let open = [i]
+		while len(open)>0 {
+			let at = pop(open)
+			for d in 0..4 {
+				let n = _linked(s, at, d)
+				if n>=0&&out[n]==0 {
+					out[n] = i+1
+					push(open, n)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// Checks all outlines: each side of a floor with another region behind it is in one of them, the sides follow each other, around as much
+// ground as the region has, and the corners that stay are not too far away. Gives the number of outlines, or -1.
+fn _outlines(s: _Scene, region: [int]) -> int {
+	let p = kernels.parts(s.info)
+	let sides = int(p.sides)
+	let all = 4*int(p.all)
+	let size = array(len(region)+1, 0)
+	let around = array(len(region)+1, 0)
+	let seen = array(all, false)
+	var count = 0
+	for i in 0..len(region) { size[region[i]] += 1 }
+	for e in 0..all {
+		let here = region[e/4]
+		var is_side = here>0
+		if is_side {
+			let n = _linked(s, e/4, e%4)
+			is_side = n<0||region[n]!=here
+		}
+		if is_side!=(s.field[sides+e]!=u32(4294967295)) { return -1 }
+		if !is_side||int(s.field[sides+2*all+e])!=e { continue }
+		count++
+		let line: [int] = []
+		var at = e
+		while true {
+			if seen[at]||region[at/4]!=here||int(s.field[sides+2*all+at])!=e { return -1 }
+			seen[at] = true
+			push(line, at)
+			let c = at/4/_MOST
+			let d = at%4
+			let x = c%_WIDE+int(d==1||d==2)
+			let z = c/_WIDE+int(d==0||d==1)
+			if int(s.field[sides+5*all+at])!=x+65536*z { return -1 }
+			let next = int(s.field[sides+at])
+			let from = next/4/_MOST // the next side begins where this one ends
+			let turn = next%4
+			if from%_WIDE+int(turn==2||turn==3)!=x||from/_WIDE+int(turn==1||turn==2)!=z { return -1 }
+			if d==0 { around[here] -= c%_WIDE }
+			if d==2 { around[here] += c%_WIDE+1 }
+			at = next
+			if at==e { break }
+		}
+		if !_close(s, line) { return -1 }
+	}
+	for e in 0..all {
+		if s.field[sides+e]!=u32(4294967295)&&!seen[e] { return -1 }
+	}
+	for r in 1..len(size) {
+		if size[r]!=around[r] { return -1 }
+	}
+	return count
+}
+
+fn _close(s: _Scene, line: [int]) -> bool {
+	let sides = int(kernels.parts(s.info).sides)
+	let all = 4*_WIDE*_DEEP*_MOST
+	let n = len(line)
+	let x = map(line, e => int(s.field[sides+5*all+e]&65535))
+	let z = map(line, e => int(s.field[sides+5*all+e]>>16))
+	let stays = filter(range(0, n), i => s.field[sides+8*all+line[i]]!=0)
+	if len(stays)==0 { return false }
+	for k in 0..len(stays) {
+		let a = stays[k]
+		let b = stays[(k+1)%len(stays)]
+		let dx = x[b]-x[a]
+		let dz = z[b]-z[a]
+		var i = (a+1)%n
+		while i!=b {
+			if s.field[sides+7*all+line[(a+1)%n]]!=0 { break } // between two regions all corners between are left out
+			let area = 4*(dx*(z[i]-z[a])-dz*(x[i]-x[a]))
+			let long_way = dx*dx+dz*dz
+			if long_way>0 {
+				if long(area)*area>long(_ERROR*_ERROR)*long_way { return false }
+			} else if 16*((x[i]-x[a])*(x[i]-x[a])+(z[i]-z[a])*(z[i]-z[a]))>_ERROR*_ERROR {
+				return false
+			}
+			i = (i+1)%n
+		}
+	}
+	return true
+}
+
+fn _same_regions(s: _Scene, region: [int]) -> bool {
+	let p = kernels.parts(s.info)
+	return all(range(0, len(region)), i => i%_MOST>=_word(s, p.count, i/_MOST)||_word(s, p.region, i)==region[i])
+}
+
+test "the mesh from triangles is that of the package" {
+	var outlines = 0
+	var floors = 0
+	for seed in 0..40 {
+		if let s = _scene(seed) {
+			_tell(s, "shapes")
+			if s.told {
+				record.numbers("field", s.field)
+				record.numbers("counter", s.counter)
+			}
+			_solids(s)
+			_floors(s, _all(), _all(), _all())
+			assert s.counter[0]==0
+			assert _other(s)==0
+			let region = _regions(s)
+			assert _same_regions(s, region)
+			let n = _outlines(s, region)
+			assert n>=0
+			outlines += n
+			floors += len(filter(region, r => r>0))
+			// A box comes. Only the columns near it are computed again, and the result is that for the whole world.
+			let d = words.Dice { x: long(1000+seed) }
+			let x = 4+words.roll(d, _WIDE-12)
+			let z = 4+words.roll(d, _DEEP-12)
+			let low = mesh.vec(f64(x)*0.25, 0.0, f64(z)*0.25)
+			ground.put(s.ground, ground.Box { low: low, high: mesh.vec(low.x+1.0, 2.0, low.z+0.75), area: seed%3-1 })
+			ground.update(s.ground)
+			_shape(s)
+			_tell(s, "shapes")
+			let r: int = s.ground._f.radius+2
+			let near = uvec4(u32(x-1), u32(z-1), u32(x+4), u32(z+4))
+			let wide = uvec4(u32(max(x-1-r, 0)), u32(max(z-1-r, 0)), u32(min(x+4+r, _WIDE-1)), u32(min(z+4+r, _DEEP-1)))
+			let from_x = max(int(wide.x)-1, 0)/_TILE*_TILE
+			let from_z = max(int(wide.y)-1, 0)/_TILE*_TILE
+			let to_x = min((min(int(wide.z)+1, _WIDE-1)/_TILE+1)*_TILE, _WIDE)-1
+			let to_z = min((min(int(wide.w)+1, _DEEP-1)/_TILE+1)*_TILE, _DEEP)-1
+			_floors(s, near, wide, uvec4(u32(from_x), u32(from_z), u32(to_x), u32(to_z)))
+			assert _other(s)==0
+			let after = _regions(s)
+			assert _same_regions(s, after)
+			assert _outlines(s, after)>=0
+			if s.told {
+				record.check_numbers("field", s.field)
+				record.check_numbers("counter", s.counter)
+			}
+		} else {
+			assert false
+		}
+	}
+	assert outlines>400&&floors>10000
+}

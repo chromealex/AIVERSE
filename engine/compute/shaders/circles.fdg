@@ -1,0 +1,360 @@
+// shaders.py: exact
+// Ways around circles, as navigation/circles of Fledge finds them: the straight lines that touch two of them, the arcs between those
+// and where circles cross. A search over `costs` and the arcs gives the shortest one (tests/fledge/kernels/circles.fdg). Run
+// `points`, `lines` and `crossings`, then `arcs`. Angles are in turns.
+//
+// input: for each circle its center and {radius, 0}, then the free points. nodes: for each place {point}, {angle, circle, 1 if it
+// is free, 0}: 8 for each pair of circles, 2 for each free point and circle, then the free points.
+use number
+use plane
+
+struct Params {
+	info: uvec4 // circles, free points, nodes, lines
+	skin: uvec4 // xy: how deep a way may go into a circle
+}
+
+fn none() -> u32 { return u32(4294967295) }
+fn zero() -> number.Number { return number.whole(0) }
+fn _words(a: plane.Two) -> uvec4 { return uvec4(a.x.low, a.x.high, a.y.low, a.y.high) }
+fn center(input: [uvec4], c: u32) -> plane.Two { return plane.from(input[2*c]) }
+fn radius(input: [uvec4], c: u32) -> number.Number { return plane.of(input[2*c+1].x, input[2*c+1].y) }
+fn turned(a: plane.Two) -> plane.Two { return plane.two(-a.y, a.x) }
+fn is_zero(a: number.Number) -> bool { return (a.low|a.high)==0 }
+
+fn shifted(a: number.Number, bits: u32) -> number.Number {
+	if bits==0 { return a }
+	return plane.of(a.low>>bits|a.high<<(32-bits), u32(int(a.high)>>int(bits)))
+}
+
+// The angle of the direction whose tangent is 1/2^k, in 2^-30 turns.
+fn small_angle(k: int) -> int {
+	var four = ivec4(134217728, 79233351, 41864727, 21251189)
+	if k>=16 {
+		four = ivec4(2608, 1304, 652, 326)
+		if k>=28 {
+			four = ivec4(1, 0, 0, 0)
+		} else if k>=24 {
+			four = ivec4(10, 5, 3, 1)
+		} else if k>=20 {
+			four = ivec4(163, 81, 41, 20)
+		}
+	} else if k>=12 {
+		four = ivec4(41722, 20861, 10430, 5215)
+	} else if k>=8 {
+		four = ivec4(667541, 333772, 166886, 83443)
+	} else if k>=4 {
+		four = ivec4(10666833, 5338616, 2669960, 1335061)
+	}
+	return four[k%4]
+}
+
+// fxAtan2Turns of the engine: over -1/2 to 1/2, 65536 to a turn.
+fn angle_of(a: plane.Two) -> int {
+	var x = a.x
+	var y = a.y
+	if is_zero(x)&&is_zero(y) { return 0 }
+	var angle = 0
+	if x<zero() {
+		let t = x
+		if y<zero() {
+			x = -y
+			y = t
+			angle = -268435456
+		} else {
+			x = y
+			y = -t
+			angle = 268435456
+		}
+	}
+	for g in 0..64 {
+		if number.size(x).high<512&&number.size(y).high<512 { break }
+		x = shifted(x, u32(1))
+		y = shifted(y, u32(1))
+	}
+	for g in 0..64 {
+		if number.size(x).high>=256||number.size(y).high>=256 { break }
+		x = x+x
+		y = y+y
+	}
+	for k in 0..31 {
+		let dx = shifted(x, u32(k))
+		let dy = shifted(y, u32(k))
+		if zero()<y {
+			x = x+dy
+			y = y-dx
+			angle += small_angle(k)
+		} else if y<zero() {
+			x = x-dy
+			y = y+dx
+			angle -= small_angle(k)
+		} else {
+			break
+		}
+	}
+	let turns = (angle+8192)>>14
+	if turns<=-32768 { return turns+65536 }
+	if turns>32768 { return turns-65536 }
+	return turns
+}
+
+// A length in 1/256, rounded up, at least 1.
+fn cost_of(length: number.Number) -> u32 {
+	if length<zero() { return u32(1) }
+	let v = length+plane.of(u32(255), u32(0))
+	let c = v.low>>8|v.high<<24
+	return select(c, u32(1), v.high>>8==0&&c==0)
+}
+
+fn inside(input: [uvec4], circles: u32, p: plane.Two, skin: number.Number) -> bool {
+	for c in 0..int(circles) {
+		let r = radius(input, u32(c))-skin
+		let d = p-center(input, u32(c))
+		if zero()<r&&plane.dot2(d, d)<r*r { return true }
+	}
+	return false
+}
+
+// No circle cuts the way from a to b.
+fn clear(input: [uvec4], circles: u32, a, b: plane.Two, skin: number.Number) -> bool {
+	let d = b-a
+	let dd = plane.dot2(d, d)
+	for c in 0..int(circles) {
+		let r = radius(input, u32(c))-skin
+		if !(zero()<r) { continue }
+		let at = center(input, u32(c))
+		var t = zero()
+		if zero()<dd {
+			t = plane.dot2(at-a, d)/dd
+			if t<zero() { t = zero() }
+			if number.whole(1)<t { t = number.whole(1) }
+		}
+		let off = at-(a+d*t)
+		if plane.dot2(off, off)<r*r { return false }
+	}
+	return true
+}
+
+value struct Touch {
+	found: bool
+	way: plane.Two // from the center to where the line touches, of length 1
+}
+
+// The line that touches a circle, seen along u over the distance d; k is the difference or the sum of the radii.
+fn touch(u: plane.Two, d, k: number.Number, other: bool) -> Touch {
+	if !(number.size(k)<d) { return Touch { found: false, way: u } }
+	let c = k/d
+	let s = number.root(number.whole(1)-c*c)
+	let a = u*c
+	let b = turned(u)*s
+	if other { return Touch { found: true, way: a-b } }
+	return Touch { found: true, way: a+b }
+}
+
+fn pair_number(i, j, n: u32) -> u32 { return i*n-i*(i+1)/2+(j-i-1) }
+
+@compute(64)
+fn points(@builtin(global_invocation_id) id: uvec3, input, nodes: [uvec4], params: Params) {
+	let i = id.x
+	if i>=params.info.z { return }
+	let n = params.info.x
+	let skin = plane.of(params.skin.x, params.skin.y)
+	let of_pairs = 4*n*(n-1)
+	let free = of_pairs+2*n*params.info.y
+	var circle = none()
+	var way = plane.two(zero(), zero())
+	if i<of_pairs {
+		let line = i/2
+		let second = i%2==1
+		let k = line%4
+		var a = u32(0)
+		var rest = line/4
+		while rest>=n-1-a {
+			rest -= n-1-a
+			a += 1
+		}
+		let b = a+1+rest
+		let v = center(input, b)-center(input, a)
+		let d = plane.length2(v)
+		if zero()<d {
+			let across = k>=2
+			let ra = radius(input, a)
+			let rb = radius(input, b)
+			var r = ra-rb
+			if across { r = ra+rb }
+			let t = touch(v/d, d, r, k%2==1)
+			if t.found {
+				circle = select(a, b, second)
+				way = t.way
+				if second&&across { way = plane.two(zero(), zero())-way }
+			}
+		}
+	} else if i<free {
+		let t = i-of_pairs
+		let c = t/2%n
+		let v = plane.from(input[2*n+t/2/n])-center(input, c)
+		let d = plane.length2(v)
+		if zero()<d {
+			let found = touch(v/d, d, radius(input, c), t%2==1)
+			if found.found {
+				circle = c
+				way = found.way
+			}
+		}
+	}
+	var point = plane.two(zero(), zero())
+	var angle = 0
+	var good = false
+	if i>=free {
+		point = plane.from(input[2*n+(i-free)])
+		good = true
+	} else if circle!=none() {
+		let at = center(input, circle)
+		point = at+way*radius(input, circle)
+		angle = angle_of(point-at)
+		good = true
+	}
+	if good { good = !inside(input, n, point, skin) }
+	nodes[2*i] = _words(point)
+	nodes[2*i+1] = uvec4(u32(angle), circle, select(u32(0), u32(1), good), 0)
+}
+
+// The cost of each straight line, 0 if there is a circle in the way.
+@compute(64)
+fn lines(@builtin(global_invocation_id) id: uvec3, input, nodes: [uvec4], costs: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.w { return }
+	let n = params.info.x
+	let m = params.info.y
+	let of_pairs = 4*n*(n-1)
+	let free = of_pairs+2*n*m
+	var a = 2*i
+	var b = 2*i+1
+	if i>=of_pairs/2 {
+		let t = i-of_pairs/2
+		if t<2*n*m {
+			a = free+t/2/n
+			b = of_pairs+t
+		} else {
+			var rest = t-2*n*m
+			var p = u32(0)
+			while rest>=m-1-p {
+				rest -= m-1-p
+				p += 1
+			}
+			a = free+p
+			b = free+p+1+rest
+		}
+	}
+	var cost = u32(0)
+	if nodes[2*a+1].z!=0&&nodes[2*b+1].z!=0 {
+		let from = plane.from(nodes[2*a])
+		let to = plane.from(nodes[2*b])
+		if clear(input, n, from, to, plane.of(params.skin.x, params.skin.y)) { cost = cost_of(plane.length2(to-from)) }
+	}
+	costs[i] = cost
+}
+
+// {1, angles} where circle j crosses circle i.
+@compute(64)
+fn crossings(@builtin(global_invocation_id) id: uvec3, input, blocks: [uvec4], params: Params) {
+	let n = params.info.x
+	if id.x>=n*n { return }
+	let i = id.x/n
+	let j = id.x%n
+	var block = uvec4(0)
+	if i!=j {
+		let ri = radius(input, i)
+		let rj = radius(input, j)
+		let v = center(input, j)-center(input, i)
+		let d = plane.length2(v)
+		if zero()<d&&d<ri+rj&&number.size(ri-rj)<d {
+			let u = v/d
+			let along = (d*d+ri*ri-rj*rj)/(d+d)
+			let a = u*along
+			let b = turned(u)*number.root(ri*ri-along*along)
+			block = uvec4(1, u32(angle_of(a+b)), u32(angle_of(a-b)), 0)
+		}
+	}
+	blocks[id.x] = block
+}
+
+// For each node the next one around its circle and the cost of the arc to there, 0 if it is blocked.
+@compute(64)
+fn arcs(@builtin(global_invocation_id) id: uvec3, input, nodes, blocks: [uvec4], out: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.z { return }
+	let n = params.info.x
+	let of_pairs = 4*n*(n-1)
+	let node = nodes[2*i+1]
+	var next = none()
+	var cost = u32(0)
+	if node.z!=0&&node.y!=none() {
+		let circle = node.y
+		let here = int(node.x)
+		var first = none() // the one with the least angle
+		var first_angle = 0
+		var next_angle = 0
+		let of_others = (n-1)*4
+		for e in 0..int(of_others+2*params.info.y) {
+			var o = u32(0)
+			if u32(e)<of_others {
+				var j = u32(e)/4
+				if j>=circle { j += 1 }
+				let low = min(circle, j)
+				o = 2*(pair_number(low, max(circle, j), n)*4+u32(e)%4)+select(u32(1), u32(0), circle==low)
+			} else {
+				let t = u32(e)-of_others
+				o = of_pairs+(t/2*n+circle)*2+t%2
+			}
+			let other = nodes[2*o+1]
+			if other.z==0||other.y!=circle||o==i { continue }
+			let angle = int(other.x)
+			if first==none()||angle<first_angle||angle==first_angle&&o<first {
+				first = o
+				first_angle = angle
+			}
+			if (angle>here||angle==here&&o>i)&&(next==none()||angle<next_angle||angle==next_angle&&o<next) {
+				next = o
+				next_angle = angle
+			}
+		}
+		if first!=none() {
+			var size = next_angle-here
+			if next==none() {
+				next = first
+				size = first_angle-here+65536
+			}
+			var free = true
+			for j in 0..int(n) {
+				if !free { break }
+				if u32(j)==circle { continue }
+				let block = blocks[circle*n+u32(j)]
+				if block.x==0 { continue }
+				for s in 0..2 {
+					var x = int(select(block.z, block.y, s==0))-here
+					if x<0 { x += 65536 }
+					if x>0&&x<size { free = false }
+				}
+			}
+			let at = center(input, circle)
+			let r = radius(input, circle)
+			if free {
+				// The middle of the arc may be inside a circle that crosses it nowhere.
+				let a = plane.from(nodes[2*i])-at
+				var middle = a+(plane.from(nodes[2*next])-at)
+				if size==32768||is_zero(plane.dot2(middle, middle)) {
+					middle = turned(a)
+				} else if size>32768 {
+					middle = plane.two(zero(), zero())-middle
+				}
+				let l = plane.length2(middle)
+				if zero()<l {
+					if inside(input, n, at+middle*(r/l), plane.of(params.skin.x, params.skin.y)) { free = false }
+				}
+			}
+			if free { cost = cost_of(r*plane.of(u32(size), u32(size>>31))*plane.of(u32(411775), u32(0))) }
+		}
+	}
+	out[2*i] = next
+	out[2*i+1] = cost
+}
