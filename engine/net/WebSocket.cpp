@@ -9,7 +9,7 @@
 #ifndef __EMSCRIPTEN__
 #include "Socket.h"
 #else
-#include <emscripten/websocket.h>
+#include "engine/platform/web/fledge/Web.h"
 #endif
 
 namespace nemi::net {
@@ -202,46 +202,33 @@ std::unique_ptr<Conn> connectWebSocket(const std::string& url) {
 #else
 // ---------------------------------------------------------------- browser WebSocket (Emscripten)
 namespace {
-class BrowserWsConn final : public Conn {
+class BrowserWsConn final : public Conn, nemi::web::Socket {
 public:
     explicit BrowserWsConn(const std::string& url) : url_(url) {
-        EmscriptenWebSocketCreateAttributes attr;
-        emscripten_websocket_init_create_attributes(&attr);
-        attr.url = url_.c_str();
-        attr.createOnMainThread = EM_TRUE;
-        ws_ = emscripten_websocket_new(&attr);
-        if (ws_ <= 0) { state_ = ConnState::Closed; return; }
-        emscripten_websocket_set_onopen_callback(ws_, this, [](int, const EmscriptenWebSocketOpenEvent*, void* u) -> EM_BOOL {
-            auto* self = static_cast<BrowserWsConn*>(u);
-            self->state_ = ConnState::Connected;
-            for (auto& m : self->queued_) emscripten_websocket_send_binary(self->ws_, m.data(), uint32_t(m.size()));
-            self->queued_.clear();
-            return EM_TRUE;
-        });
-        emscripten_websocket_set_onmessage_callback(ws_, this, [](int, const EmscriptenWebSocketMessageEvent* e, void* u) -> EM_BOOL {
-            auto* self = static_cast<BrowserWsConn*>(u);
-            if (!e->isText) self->in_.emplace_back(e->data, e->data + e->numBytes);
-            return EM_TRUE;
-        });
-        emscripten_websocket_set_onclose_callback(ws_, this, [](int t, const EmscriptenWebSocketCloseEvent* e, void* u) -> EM_BOOL {
-            static_cast<BrowserWsConn*>(u)->state_ = ConnState::Closed; (void)t; (void)e; return EM_TRUE; });
-        emscripten_websocket_set_onerror_callback(ws_, this, [](int t, const EmscriptenWebSocketErrorEvent* e, void* u) -> EM_BOOL {
-            static_cast<BrowserWsConn*>(u)->state_ = ConnState::Closed; (void)t; (void)e; return EM_TRUE; });
+        if (!connect(url)) state_ = ConnState::Closed;
     }
-    ~BrowserWsConn() override { close(); if (ws_ > 0) emscripten_websocket_delete(ws_); }
+    ~BrowserWsConn() override { close(); }
     void send(const Bytes& msg) override {
-        if (state_ == ConnState::Connected) emscripten_websocket_send_binary(ws_, const_cast<uint8_t*>(msg.data()), uint32_t(msg.size()));
+        if (state_ == ConnState::Connected) Socket::send(msg.data(), msg.size());
         else if (state_ == ConnState::Connecting) queued_.push_back(msg);
     }
     bool recv(Bytes& msg) override { if (in_.empty()) return false; msg = std::move(in_.front()); in_.pop_front(); return true; }
-    void update(uint64_t) override {}
+    void update(uint64_t) override { nemi::web::breathe(); }
     ConnState state() const override { return state_; }
-    void close() override { if (state_ != ConnState::Closed && ws_ > 0) emscripten_websocket_close(ws_, 1000, "bye"); state_ = ConnState::Closed; }
+    void close() override { Socket::close("bye"); state_ = ConnState::Closed; }
     std::string describe() const override { return "ws " + url_; }
 
 private:
+    void opened() override {
+        state_ = ConnState::Connected;
+        for (const auto& m : queued_) Socket::send(m.data(), m.size());
+        queued_.clear();
+    }
+    void* room(size_t size) override { return in_.emplace_back(size).data(); }
+    void message() override {}
+    void closed() override { state_ = ConnState::Closed; }
+
     std::string url_;
-    EMSCRIPTEN_WEBSOCKET_T ws_ = 0;
     ConnState state_ = ConnState::Connecting;
     std::deque<Bytes> in_;
     std::vector<Bytes> queued_;

@@ -2,11 +2,13 @@
 // complete entity list; the renderer consumes the actual ModelDraw once.
 #pragma once
 #include "Renderer3D.h"
+#include "SunShadowActorRoster.h"
 #include "SunShadowRigidPose.h"
 #include "SunShadowSkinSource.h"
 #include "SunShadowBakedSource.h"
 #include "SunShadowVertexStreamSource.h"
 #include "ModelVertexStreamOverride.h"
+#include "ModelCpuPosePrimitive.h"
 #include <vector>
 
 namespace nemi::render {
@@ -20,44 +22,6 @@ inline bool sunVsmFiniteOutline(float4 outline)noexcept{
     return std::isfinite(outline.x)&&std::isfinite(outline.y)&&std::isfinite(outline.z)&&
         std::isfinite(outline.w)&&outline.w>=0.f;
 }
-struct SunVsmActorRoster {
-    SunVsmWorldBounds domain{};
-    std::vector<uint64_t> expected;
-    std::vector<uint8_t> seen;
-    std::vector<std::pair<uint64_t,uint32_t>> attachments;
-    bool refused=false;
-    bool begin(std::vector<uint64_t> ids,SunVsmWorldBounds bounds){
-        refused=true;expected.clear();seen.clear();attachments.clear();
-        if(!bounds.valid()||ids.size()>4096)return false;
-        std::sort(ids.begin(),ids.end());
-        if((!ids.empty()&&!ids.front())||std::adjacent_find(ids.begin(),ids.end())!=ids.end())return false;
-        expected=std::move(ids);seen.assign(expected.size(),0);domain=bounds;refused=false;
-        return true;
-    }
-    bool consume(uint64_t id,const SunVsmWorldBounds& actual){
-        const auto i=std::lower_bound(expected.begin(),expected.end(),id);
-        if(refused||i==expected.end()||*i!=id||
-           !sunVsmPoseInsideEnvelope(actual,domain)){refused=true;return false;}
-        auto& bit=seen[size_t(i-expected.begin())];
-        if(bit){refused=true;return false;}
-        bit=1;return true;
-    }
-    bool consumeAttachment(uint64_t parent,uint32_t slot,const SunVsmWorldBounds& actual){
-        const auto i=std::lower_bound(expected.begin(),expected.end(),parent);
-        if(refused||i==expected.end()||*i!=parent||!seen[size_t(i-expected.begin())]||
-           !sunVsmPoseInsideEnvelope(actual,domain)||attachments.size()>=16384){
-            refused=true;return false;
-        }
-        const auto key=std::pair{parent,slot};
-        const auto a=std::lower_bound(attachments.begin(),attachments.end(),key);
-        if(a!=attachments.end()&&*a==key){refused=true;return false;}
-        attachments.insert(a,key);return true;
-    }
-    bool complete()const{
-        return !refused&&std::all_of(seen.begin(),seen.end(),[](uint8_t b){return b==1;});
-    }
-};
-
 // Exact rigid node pose (including a rigid articulated vehicle). No
 // displacement, skin, morph, shader graph, alternate geometry or masks.
 // Material overrides are checked for the actual referenced primitive.
@@ -199,8 +163,7 @@ inline bool sunVsmPredeformedActorDrawBounds(const ModelDraw& d,const gfx::Devic
                     if(joint>=rig.joints.size()||joint>=rig.inverseBind.size()||
                        rig.joints[joint]<0||size_t(rig.joints[joint])>=pose.size())return false;
                     const auto matrix=modelSkinJointMatrix(rig,joint,pose);
-                    for(float v:matrix.m)if(!std::isfinite(v))return false;
-                    if(matrix.m[3]!=0||matrix.m[7]!=0||matrix.m[11]!=0||matrix.m[15]!=1)return false;
+                    if(!modelCpuFiniteAffine(matrix))return false;
                 }
                 skin=true;
                 if(!proof.append(skinBounds,d.world))return false;

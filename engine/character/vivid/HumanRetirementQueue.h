@@ -3,6 +3,7 @@
 // Never delete a Model before all GPU draws referencing its vertex stream end.
 #pragma once
 #include "HumanPreview.h"
+#include "HumanResidency.h"
 #include "GpuActorStream.h"
 #include "CpuActorStream.h"
 #include "engine/render/AsyncResourceRetirementQueue.h"
@@ -50,27 +51,12 @@ public:
         const HumanPreviewAsset& human,
         const GpuActorStream* actor,
         const CpuActorStream* cpuActor) noexcept {
-        auto add=[](std::uint64_t& total,std::uint64_t amount) {
-            const auto max=std::numeric_limits<std::uint64_t>::max();
-            total=amount>max-total?max:total+amount;
-        };
-        std::uint64_t total=0;
-        if(human.head)
-            add(total,render::estimateModelResident(*human.head).knownBytes());
-        if(human.hair)
-            add(total,render::estimateModelResident(*human.hair).knownBytes());
-        if(actor) {
-            const auto count=actor->vertexCount();
-            if(count>std::numeric_limits<std::uint64_t>::max()/
-                     (sizeof(GpuMorphVertex)+sizeof(render::ModelVertex)))
-                return std::numeric_limits<std::uint64_t>::max();
-            add(total,std::uint64_t(count)*
-                (sizeof(GpuMorphVertex)+sizeof(render::ModelVertex)));
-        }
-        if(cpuActor && human.head)
-            add(total,std::uint64_t(human.head->vertices.size())*
-                sizeof(render::ModelVertex));
-        return total;
+        const std::uint64_t pairs[]={
+            human.head?render::estimateModelResident(*human.head).knownBytes():0,1,
+            human.hair?render::estimateModelResident(*human.hair).knownBytes():0,1,
+            actor?std::uint64_t(actor->vertexCount()):0,sizeof(GpuMorphVertex)+sizeof(render::ModelVertex),
+            cpuActor&&human.head?std::uint64_t(human.head->vertices.size()):0,sizeof(render::ModelVertex)};
+        return humanBytes(pairs);
     }
     static std::uint64_t estimatedBytes(const Resident& resident) noexcept {
         return estimatedCurrentBytes(resident.human,resident.actor.get(),
@@ -92,11 +78,7 @@ public:
     // satisfy these budgets, even if they have been pending many frames.
     bool canPublish(std::uint64_t nextRetiredBytes) noexcept {
         const auto state=residency();
-        const bool slots=limits_.maxPending!=0 &&
-            state.pending<limits_.maxPending;
-        const bool bytes=nextRetiredBytes<=limits_.maxEstimatedBytes &&
-            state.estimatedBytes<=limits_.maxEstimatedBytes-nextRetiredBytes;
-        if(!slots || !bytes) {
+        if(!humanRoom(state.pending,limits_.maxPending,state.estimatedBytes,nextRetiredBytes,limits_.maxEstimatedBytes)) {
             ++blocked_;
             return false;
         }
