@@ -160,8 +160,8 @@ bool readEffect(const std::string& json, const std::string& where, fx::EffectDef
     return true;
 }
 
-std::vector<unsigned char> effectBytes(const fx::EffectDef& effect) {
-    Writing w{{}, true, true};
+std::vector<unsigned char> effectBytes(const fx::EffectDef& effect, bool distances) {
+    Writing w{{}, distances, true};
     one(w, const_cast<fx::EffectDef&>(effect));
     return std::move(w.bytes);
 }

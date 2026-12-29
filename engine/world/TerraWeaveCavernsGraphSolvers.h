@@ -39,36 +39,9 @@ inline CavePathResult solveCaveGraph(
         return result;
     CaveNavigationDataProvider::validateProfile(query.agent);
     const int64_t pitch=settings.cellCm;
-    const int64_t margin=pitch*settings.regionMarginCells;
-    const auto low=[margin](int64_t a,int64_t b){
-        return std::max<int64_t>(-kLimitCm,std::min(a,b)-margin);
-    };
-    const auto high=[margin](int64_t a,int64_t b){
-        return std::min<int64_t>(kLimitCm,std::max(a,b)+margin);
-    };
-    const PointCm first{low(query.start.x,query.goal.x),
-                        low(query.start.y,query.goal.y),
-                        low(query.start.z,query.goal.z)};
-    const PointCm last{high(query.start.x,query.goal.x),
-                       high(query.start.y,query.goal.y),
-                       high(query.start.z,query.goal.z)};
-    const auto dimension=[pitch](int64_t a,int64_t b)->uint32_t {
-        const uint64_t n=uint64_t((b-a)/pitch)+1;
-        return uint32_t(std::min<uint64_t>(n,UINT32_MAX));
-    };
-    CaveGraphGrid cfg;
-    cfg.origin=first;
-    cfg.width=dimension(first.x,last.x);
-    cfg.height=dimension(first.y,last.y);
-    cfg.depth=dimension(first.z,last.z);
-    cfg.cellCm=settings.cellCm;
-    cfg.maxCells=settings.maxNodes;
-    // Use division bounds: multiplying three arbitrary uint32_t values
-    // can overflow uint64_t before testing the configured node budget.
-    if(cfg.width>settings.maxNodes ||
-       cfg.height>settings.maxNodes/cfg.width ||
-       cfg.depth>settings.maxNodes/(uint64_t(cfg.width)*cfg.height))
-        return result;
+    const CaveGraphGrid cfg=caveGridBetween(query.start,query.goal,settings.cellCm,settings.regionMarginCells,settings.maxNodes);
+    if(!cfg.width)return result; // more cells than the budget
+    const PointCm first=cfg.origin;
     auto source=std::make_shared<CaveNavigationGridView>(data,cfg,query.agent);
     const auto project=[pitch](int64_t x,int64_t origin,uint32_t dimension){
         return int32_t(std::min<int64_t>(
