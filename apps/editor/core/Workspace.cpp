@@ -2,15 +2,14 @@
 #include "ModelingImageOps.h"
 #include "ShellCommand.h"
 #include "Workspace.h"
+#include "ProjectAssetWriteLock.h"
 #include "apps/editor/fledge/TimeSeries.h"
 #include "PhysisNatureCommandSchema.h"
 #include "StudioPlayTools.h"
 #include <nemilib/runtime/WorkBudget.h>
 #include "ShaderGraphOps.h"
 #include "GraphOps.h"
-#include "AiGraphOps.h"
 #include "FeatureGateOps.h"
-#include "PulseOps.h"
 #include "AnimationPreviewSession.h"
 #if NEMI_MOTION_DIRECTOR
 #include "MotionDirectorOps.h"
@@ -23,7 +22,6 @@
 #include "SchemaOps.h"
 namespace nemi::editor { void registerActorOps(Workspace& ws); void registerWorldPersistenceOps(Workspace& ws); }
 #include "OnlineOps.h"
-namespace nemi::editor { void registerMechanicComposerOps(Workspace& ws); }    // mechanics from a description (engine/playtest/MechanicComposer.h)
 namespace nemi::editor { void registerNeuralMaterialOps(Workspace& ws); }   // maps compressed by a network (docs/neural-materials.md)
 namespace nemi::editor { void registerWorldShardOps(Workspace& ws); }   // one world on several servers (engine/net/shard)
 namespace nemi::editor { void registerUiOps(Workspace& ws); }
@@ -392,7 +390,7 @@ Workspace::Workspace() { registerFledgeOps(*this, "lens"); registerFledgeOps(*th
 #if NEMI_VIDEO_MOCAP
     registerMocapOps(*this);            // 4.2.0 preview, off by default
 #endif
-    registerShaderGraphOps(*this); registerActorOps(*this); registerWorldPersistenceOps(*this); registerCoreOps(); registerFledgeOps(*this, "documents"); registerFledgeOps(*this, "projects"); registerFledgeOps(*this, "links"); registerFledgeOps(*this, "map"); registerFledgeOps(*this, "objects"); registerFledgeOps(*this, "port"); registerFledgeOps(*this, "packages"); registerFledgeOps(*this, "tiles"); registerFledgeOps(*this, "terrain"); registerFledgeOps(*this, "terraweave"); registerTerraWeaveCavernsOps(*this); registerFledgeOps(*this, "generator"); registerFledgeOps(*this, "project"); registerBalanceOps(*this); registerNumberOps(*this); registerFledgeOps(*this, "haptics"); registerFledgeOps(*this, "neural"); registerXrInspectors(); registerFledgeOps(*this, "xr"); registerFledgeOps(*this, "sound"); registerFledgeOps(*this, "voice"); registerLightOps(*this); registerPhysisOps(*this); registerFxOps(*this); registerOverlayOps(*this); registerFledgeOps(*this, "overlay"); registerFledgeOps(*this, "branding"); registerDeviceLinkOps(*this); registerFledgeOps(*this, "planets"); registerFledgeOps(*this, "scenario"); registerSchemaOps(*this); registerMaterialOps(*this); registerPostFxOps(*this); registerFledgeOps(*this, "scripts"); registerFledgeOps(*this, "cloud"); registerNativeBuildOps(*this); registerFledgeOps(*this, "strategic"); registerUiOps(*this); registerFledgeOps(*this, "language"); registerVideoOps(*this); registerSplatOps(*this); registerFledgeOps(*this, "fields"); registerFledgeOps(*this, "raid"); registerFledgeOps(*this, "routes"); registerFledgeOps(*this, "roads"); registerFledgeOps(*this, "fog"); registerFledgeOps(*this, "water"); registerWizardOps(*this); registerLightBakeOps(*this); registerHumanCreatorOps(*this); registerFledgeOps(*this, "building"); registerGraphOps(*this); registerAiGraphOps(*this);
+    registerShaderGraphOps(*this); registerActorOps(*this); registerWorldPersistenceOps(*this); registerCoreOps(); registerFledgeOps(*this, "documents"); registerFledgeOps(*this, "projects"); registerFledgeOps(*this, "links"); registerFledgeOps(*this, "map"); registerFledgeOps(*this, "objects"); registerFledgeOps(*this, "port"); registerFledgeOps(*this, "packages"); registerFledgeOps(*this, "tiles"); registerFledgeOps(*this, "terrain"); registerFledgeOps(*this, "terraweave"); registerTerraWeaveCavernsOps(*this); registerFledgeOps(*this, "generator"); registerFledgeOps(*this, "project"); registerBalanceOps(*this); registerNumberOps(*this); registerFledgeOps(*this, "haptics"); registerFledgeOps(*this, "neural"); registerXrInspectors(); registerFledgeOps(*this, "xr"); registerFledgeOps(*this, "sound"); registerFledgeOps(*this, "voice"); registerLightOps(*this); registerPhysisOps(*this); registerFxOps(*this); registerOverlayOps(*this); registerFledgeOps(*this, "overlay"); registerFledgeOps(*this, "branding"); registerDeviceLinkOps(*this); registerFledgeOps(*this, "planets"); registerFledgeOps(*this, "scenario"); registerSchemaOps(*this); registerMaterialOps(*this); registerPostFxOps(*this); registerFledgeOps(*this, "scripts"); registerFledgeOps(*this, "cloud"); registerNativeBuildOps(*this); registerFledgeOps(*this, "strategic"); registerUiOps(*this); registerFledgeOps(*this, "language"); registerVideoOps(*this); registerSplatOps(*this); registerFledgeOps(*this, "fields"); registerFledgeOps(*this, "raid"); registerFledgeOps(*this, "routes"); registerFledgeOps(*this, "roads"); registerFledgeOps(*this, "fog"); registerFledgeOps(*this, "water"); registerWizardOps(*this); registerLightBakeOps(*this); registerHumanCreatorOps(*this); registerFledgeOps(*this, "building"); registerGraphOps(*this); registerFledgeOps(*this, "ai");
 #ifdef NEMI_BATTLE_OPS
     registerFledgeOps(*this, "battle");
 #endif
@@ -404,7 +402,7 @@ Workspace::Workspace() { registerFledgeOps(*this, "lens"); registerFledgeOps(*th
     registerFledgeOps(*this, "liqua");
     registerFledgeOps(*this, "heat");
     registerFledgeOps(*this, "ground");
-    registerMechanicComposerOps(*this);
+    registerFledgeOps(*this, "mechanics");
     registerNeuralMaterialOps(*this);
     registerWorldShardOps(*this);
     // Discoverable, genre-independent SpectraFX native Studio tools.
@@ -829,7 +827,7 @@ Json deviceListJson(const std::string& filter) {
 
 void Workspace::registerCoreOps() {
     registerStudioPlayTools(*this);
-    registerPulseOps(*this, shellQuote);
+    registerFledgeOps(*this, "pulse");
     auto add = [this](const char* name, const char* desc, const char* sch, OpFn fn) {
         registerOp({name, desc, schema(sch), std::move(fn)});
     };

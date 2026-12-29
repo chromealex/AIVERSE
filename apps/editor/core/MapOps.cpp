@@ -293,6 +293,7 @@ Json mapNeed(const Workspace& ws, const std::string& name) {
     if (name == "world") return Json::fromBool(d.worldSpace);
     if (name == "kind") return str(d.worldSpace ? "scene" : d.planet() ? "planet" : "flat");
     if (name == "path") return str(ws.map.path);
+    if (name == "revision") return str(std::to_string(ws.map.revision));
     if (name == "file") return str(ws.map.path.empty() ? "" : ws.relative(ws.map.path));
     if (name == "players") return playersJson(d.players);
     if (name.starts_with("extra.")) return d.extra[name.substr(6)];

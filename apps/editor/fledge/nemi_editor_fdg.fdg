@@ -22,6 +22,7 @@ use agent_runs as agent_journal
 use agent_settings as agents
 use agent_session
 use agent_work
+use ai_ops
 use animation_ops
 use app_icons
 use area_edit
@@ -105,6 +106,7 @@ use map_tiles
 use markup_records
 use markup_words
 use material_rules
+use mechanic_ops
 use map_strew
 use modeling_ops
 use mods_ops
@@ -123,6 +125,7 @@ use plant
 use port_ops
 use preview_view
 use project_ops
+use pulse_ops
 use project_migrate as migrate
 use project_steps as project
 use raid_ops
@@ -1567,6 +1570,7 @@ fn _kit(frame, button: [u8], accent, base, trim: pictures.Color, painted, flat: 
 // Every group by itself: a call builds the texts of the one that it needs.
 fn _ops(group: str) -> [ops.Op] {
 	return match group {
+		"ai" => ai_ops.table()
 		"animation" => animation_ops.table()
 		"balance" => balance_ops.table()
 		"cloud" => cloud_ops.table()
@@ -1586,7 +1590,9 @@ fn _ops(group: str) -> [ops.Op] {
 		"liqua" => liqua_ops.table()
 		"ground" => ground_ops.table()
 		"geometry" => geometry_ops.table()
+		"mechanics" => mechanic_ops.table()
 		"proxies" => proxy_ops.table()
+		"pulse" => pulse_ops.table()
 		"terraweave" => terraweave_ops.table()
 		"terraweave parts" => terraweave_ops.parts()
 		"map" => map_ops.table()

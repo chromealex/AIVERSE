@@ -16,6 +16,7 @@
 //   map          a part of the open map, or a list of parts with a list of values, then `result`; "players" is a part too
 //   things       {"remove": [places, the last one first], "set": [[place, {"type", "owner", "x", "z", "id", "garrison", "amount", and more,
 //                null to take that away}]], "add": [the same without a place]} of the open map, then `result`; with `map` one step to undo
+//                "revision" of these is the member of the result that says the revision of the map after it
 //   file         `result` with the text of a file of the engine as "text"
 //   ask          something that takes long, such as matches: [what, with]. Then the operation is called again, with all answers up to now
 //                as "got" in `around`; a script gets {"file": VALUE} in its arguments as the path of a file with that JSON
