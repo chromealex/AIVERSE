@@ -115,15 +115,10 @@ public:
             if(u->unit.orderRegion==previewRegion(cursor.x,cursor.z))return false;
             if(u->air&&config_.getBool("singleUnitAirRoutes",false))return true;
         }
-        // Every source must be connected through owned regions to the destination.
-        std::map<int,std::vector<int>> edges;
-        for(int z=0;z<grid_->h;++z)for(int x=0;x<grid_->w;++x){int a=region(float(x),float(z));if(a<0)continue;
-            for(auto [dx,dz]:{std::pair{1,0},std::pair{0,1}}){int b=region(float(x+dx),float(z+dz));if(b>=0&&a!=b){edges[a].push_back(b);edges[b].push_back(a);}}
-        }
-        std::vector<int> queue{target};std::map<int,bool> seen{{target,true}};
-        for(size_t i=0;i<queue.size();++i)for(int b:edges[queue[i]])if(!seen[b]&&anchors.count(b)&&anchors.at(b).owner==me_){seen[b]=true;queue.push_back(b);}
-        for(int r:sources)if(!seen[r]||(scriptedGroups_&&sourceAnchor(r).owner!=me_))return false;
-        return !sources.empty();
+        std::vector<int> own;
+        for(const auto& [r,a]:anchors)if(a.owner==me_)own.push_back(r);
+        if(scriptedGroups_)for(int r:sources)if(sourceAnchor(r).owner!=me_)return false;
+        return reaches(own,target); // every source must be connected through owned regions to the destination
     }
     const std::vector<PreviewUnit>& preview() const {
         const int target=previewRegion(cursor.x,cursor.z);
@@ -134,52 +129,8 @@ public:
             if(valid()){preview_.push_back(u->unit);previewCount_=1;}
             return preview_;
         }
-        const int total=grid_->w*grid_->h;std::vector<int> distance(size_t(total),-1),queue;
-        std::vector<std::pair<Real,Real>> edges;
-        auto neighbors=[&](int c,auto fn){const int x=c%grid_->w,z=c/grid_->w;for(auto [dx,dz]:{std::pair{-1,0},std::pair{1,0},std::pair{0,-1},std::pair{0,1}}){int nx=x+dx,nz=z+dz;if(nx>=0&&nz>=0&&nx<grid_->w&&nz<grid_->h)fn(nz*grid_->w+nx);}};
-        auto owned=[&](int c){return size_t(c)<grid_->territory.size()&&grid_->territory[size_t(c)]==me_;};
-        const auto& targetRegions=scriptedGroups_?canonicalRegions_:regions_;
-        for(int c=0;c<total;++c)if(targetRegions[size_t(c)]==target)neighbors(c,[&](int n){
-            if(targetRegions[size_t(n)]<0||targetRegions[size_t(n)]==target)return;
-            edges.push_back({Real::fromRatio(c%grid_->w+n%grid_->w+1,2),Real::fromRatio(c/grid_->w+n/grid_->w+1,2)});
-            if(owned(n)&&distance[size_t(n)]<0){distance[size_t(n)]=0;queue.push_back(n);}
-        });
-        if(scriptedGroups_) {
-            // The game ranks equal path distances against the entire authored
-            // boundary, including coast and map-edge segments.
-            edges.clear();
-            for(int c=0;c<total;++c)if(targetRegions[size_t(c)]==target) {
-                int x=c%grid_->w,z=c/grid_->w;
-                for(auto [dx,dz]:{std::pair{-1,0},std::pair{1,0},std::pair{0,-1},std::pair{0,1}}) {
-                    int nx=x+dx,nz=z+dz;
-                    if(nx>=0&&nz>=0&&nx<grid_->w&&nz<grid_->h&&targetRegions[size_t(nz*grid_->w+nx)]==target)continue;
-                    edges.push_back({Real::fromRatio(2*x+1+dx,2),Real::fromRatio(2*z+1+dz,2)});
-                }
-            }
-        }
-        for(size_t i=0;i<queue.size();++i)neighbors(queue[i],[&](int n){if(regions_[size_t(n)]>=0&&owned(n)&&distance[size_t(n)]<0){distance[size_t(n)]=distance[size_t(queue[i])]+1;queue.push_back(n);}});
-        struct Rank {PreviewUnit unit;int distance;Real near;int count=1;bool reserve=false;};
-        for(int source:sources){if(source==region(cursor.x,cursor.z))continue;std::vector<Rank> ranked;
-            const auto route=reserveOrigins_.find({source,target});
-            if(reserveCounts_.contains(source)&&(route==reserveOrigins_.end()||route->second<0||route->second>=total))continue;
-            const auto start=arrowStart(source);const int originalSource=previewRegion(start.x,start.z);
-            auto nearDistance=[&](Real ux,Real uz){Real near=Real::fromInt(1000000);for(auto [x,z]:edges){auto dx=x-ux,dz=z-uz;near=std::min(near,dx*dx+dz*dz);}return near;};
-            for(const auto& u:units_)if(u.region==source&&u.orderRegion!=target&&u.cell>=0&&u.cell<total&&distance[size_t(u.cell)]>=0&&(!scriptedGroups_||u.groupEligible||canonicalRegions_[size_t(u.cell)]==originalSource)){
-                Real near=Real::fromInt(1000000);for(auto [x,z]:edges){auto dx=x-u.x,dz=z-u.z;near=std::min(near,dx*dx+dz*dz);}ranked.push_back({u,distance[size_t(u.cell)],near});
-            }
-            auto count=reserveCounts_.find(source);auto origin=reserveOrigins_.find({source,target});
-            if(count!=reserveCounts_.end()&&count->second>0&&origin!=reserveOrigins_.end()) {
-                int c=origin->second;
-                if(c>=0&&c<total&&owned(c)&&distance[size_t(c)]>=0) {
-                    PreviewUnit virtualUnit;virtualUnit.x=Real::fromRatio(2*(c%grid_->w)+1,2);virtualUnit.z=Real::fromRatio(2*(c/grid_->w)+1,2);
-                    ranked.push_back({virtualUnit,distance[size_t(c)],nearDistance(virtualUnit.x,virtualUnit.z),count->second,true});
-                }
-            }
-            std::sort(ranked.begin(),ranked.end(),[](const Rank&a,const Rank&b){if(a.distance!=b.distance)return a.distance<b.distance;if(a.near!=b.near)return a.near<b.near;if(a.reserve!=b.reserve)return a.reserve;return a.unit.entity.packed()<b.unit.entity.packed();});
-            int n=0;for(const auto& r:ranked)n+=r.count;
-            int take=n>1?std::min(n-1,std::max(1,n*ratio/100)):n;previewCount_+=take;
-            for(const auto& r:ranked){int selected=std::min(take,r.count);if(selected&&!r.reserve)preview_.push_back(r.unit);take-=selected;if(!take)break;}
-        }return preview_;
+        choose(target);
+        return preview_;
     }
     std::vector<PreviewUnit> accepted() const {
         std::vector<PreviewUnit> result;if(!dragging)return result;
@@ -221,17 +172,8 @@ public:
         const int original=int(a.point.z)*grid_->w+int(a.point.x);
         if(original>=0&&size_t(original)<grid_->territory.size()&&grid_->territory[size_t(original)]==a.owner)return a.point;
         // The building stays fixed; the control flag follows the surviving land.
-        float sx=0,sz=0;int count=0;
-        for(size_t c=0;c<regions_.size()&&c<grid_->territory.size();++c)
-            if(regions_[c]==a.region&&grid_->territory[c]==a.owner){sx+=float(c%grid_->w)+.5f;sz+=float(c/grid_->w)+.5f;++count;}
-        if(!count)return a.point;
-        sx/=count;sz/=count;float distance=1e30f;auto point=a.point;
-        for(size_t c=0;c<regions_.size()&&c<grid_->territory.size();++c)
-            if(regions_[c]==a.region&&grid_->territory[c]==a.owner){
-                float x=float(c%grid_->w)+.5f,z=float(c/grid_->w)+.5f,d=(x-sx)*(x-sx)+(z-sz)*(z-sz);
-                if(d<distance){distance=d;point={x,a.point.y,z};}
-            }
-        return point;
+        const int cell=flagCell(a);
+        return cell<0?a.point:render::float3{float(cell%grid_->w)+.5f,a.point.y,float(cell/grid_->w)+.5f};
     }
     // Control markers follow land ownership independently of the fixed building icon.
     std::vector<render::float2> controlFlags(const render::Camera& camera,float w,float h) const {
@@ -245,86 +187,7 @@ public:
     }
     struct Stroke {render::float2 a,b;float width=5,alpha=1,highlight=0;bool shadow=false;};
     std::vector<Stroke> strokes(const render::Camera& camera,float w,float h,double time,
-                               const std::function<float(float,float)>& groundHeight={}){
-        arrows.erase(std::remove_if(arrows.begin(),arrows.end(),[&](const Arrow&a){return a.until<=time;}),arrows.end());
-        std::vector<Stroke> out;
-        if(w<=0||h<=0)return out;
-        auto draw=arrows;
-        if(dragging){
-            if(singleUnit())draw.push_back({gestureStart_,cursor,time+1.4});
-            else for(int r:sources)if(anchors.count(r))draw.push_back({arrowStart(r),cursor,time+1.4});
-        }
-        const auto vp=camera.proj(w/h,false)*camera.view();
-        auto project=[&](render::float3 p,render::float2& result){
-            auto c=vp*render::float4{p.x,p.y,p.z,1};if(c.w<=.0001f)return false;
-            result={(c.x/c.w*.5f+.5f)*w,(1-(c.y/c.w*.5f+.5f))*h};return true;
-        };
-        for(size_t index=0;index<draw.size();++index){
-            const auto& a=draw[index];
-            const float dx=a.to.x-a.from.x,dz=a.to.z-a.from.z,distance=std::hypot(dx,dz);
-            if(distance<.01f)continue;
-            const bool preview=index>=arrows.size();
-            const float age=preview?0:float(std::clamp(time-(a.until-1.4),0.0,1.4));
-            const float fade=float(std::clamp((a.until-time)/.4,0.0,1.0));
-            const float alpha=fade*fade*(3-2*fade);
-            const float sweep=float(std::fmod(time*.65,1.0));
-            constexpr int kSamples=48;
-            render::float2 paths[2][kSamples+1];
-            bool visible=true;
-            // Both paths share ground coordinates. Only the arrow rises into a vertical arch.
-            const float arch=std::clamp(distance*.22f,.4f,7.0f);
-            for(int i=0;i<=kSamples;++i){
-                const float t=float(i)/kSamples,bend=4*t*(1-t);
-                const float x=a.from.x+dx*t-dz*.045f*bend,z=a.from.z+dz*t+dx*.045f*bend;
-                const float ground=groundHeight?groundHeight(x,z):0;
-                visible &= project({x,ground+.025f,z},paths[0][i]);
-                visible &= project({x,ground+.3f+arch*bend,z},paths[1][i]);
-            }
-            if(!visible)continue;
-            for(int layer=0;layer<2;++layer){
-                const bool shadow=layer==0;
-                auto* path=paths[layer];float arc[kSamples+1]{};
-                for(int i=1;i<=kSamples;++i)arc[i]=arc[i-1]+std::hypot(path[i].x-path[i-1].x,path[i].y-path[i-1].y);
-                const float length=arc[kSamples];if(length<16)continue;
-                auto point=[&](float d){
-                    d=std::clamp(d,0.0f,length);int i=1;
-                    while(i<kSamples&&arc[i]<d)++i;
-                    float t=(d-arc[i-1])/std::max(.001f,arc[i]-arc[i-1]);
-                    return render::float2{path[i-1].x+(path[i].x-path[i-1].x)*t,path[i-1].y+(path[i].y-path[i-1].y)*t};
-                };
-                const float head=std::min(25.0f,length*.3f),shaft=length-head;
-                const float width=std::min(9.0f,length*.12f),opacity=alpha*(shadow?.13f:1.0f);
-                auto prev=path[0];
-                for(int i=1;i<=kSamples;++i){
-                    auto next=point(std::min(arc[i],shaft));
-                    const float along=std::min(arc[i],shaft)/std::max(1.0f,shaft);
-                    const float delta=along-sweep;
-                    const float sheen=.12f+.22f*along+.25f*std::exp(-delta*delta/0.012f);
-                    const float taper=.55f+.45f*std::min(1.0f,along*5);
-                    out.push_back({prev,next,width*taper,opacity,sheen,shadow});prev=next;
-                    if(arc[i]>=shaft)break;
-                }
-                auto end=point(shaft),tip=path[kSamples];
-                float tx=tip.x-end.x,ty=tip.y-end.y,tangent=std::hypot(tx,ty);
-                if(tangent<.001f)continue;
-                tx/=tangent;ty/=tangent;
-                for(int i=0;i<=16;++i){
-                    float t=float(i)/16,r=head*.42f*(1-t);
-                    render::float2 c{end.x+(tip.x-end.x)*t,end.y+(tip.y-end.y)*t};
-                    out.push_back({{c.x-ty*r,c.y+tx*r},{c.x+ty*r,c.y-tx*r},tangent/16+(shadow?0:1),opacity,.34f,shadow});
-                }
-            }
-            if(!preview&&age<.6f){
-                const float progress=age/.6f,radius=7+18*progress;
-                const auto q=paths[0][kSamples];
-                for(int i=0;i<24;++i){
-                    float a0=float(i)*6.2831853f/24,a1=float(i+1)*6.2831853f/24;
-                    out.push_back({{q.x+std::cos(a0)*radius,q.y+std::sin(a0)*radius},
-                                   {q.x+std::cos(a1)*radius,q.y+std::sin(a1)*radius},2,alpha*(1-progress)*.65f,.55f});
-                }
-            }
-        }return out;
-    }
+                               const std::function<float(float,float)>& groundHeight={});
     void fit(render::Camera& camera,float width,float height,bool reset=false){
         if(!grid_||width<=0||height<=0)return;
         const float distance=std::max(float(grid_->h)*std::sin(camera.pitch),float(grid_->w)*height/width)*.56f/std::tan(camera.fovY*.5f);
@@ -370,42 +233,21 @@ private:
         const auto prefix=groups.getStr("groupPrefix");
         if(!prefix.empty()&&enabled!=vars.end()&&enabled->second>Real{}) {
             scriptedGroups_=true;
-            // Canonical region cells are stable independently of JSON region IDs.
-            std::map<int,int> canonical;
-            for(size_t c=0;c<grid_->region.size();++c)if(grid_->region[c]>=0)
-                canonical.try_emplace(grid_->region[c],int(c));
-            canonicalRegions_=regions_;
-            for(const auto& [id,cell]:canonical)originalRegionKeys_.push_back(cell);
-            for(size_t c=0;c<regions_.size();++c)if(regions_[c]>=0) {
-                const int original=canonical.at(regions_[c]);regions_[c]=original;canonicalRegions_[c]=original;
+            groupRegions([&](int original){
                 const auto it=vars.find(prefix+std::to_string(original));
-                if(it==vars.end())continue;
-                const auto target=it->second.toInt()-1;
-                if(target<0||size_t(target)>=grid_->region.size()||grid_->region[size_t(target)]<0)continue;
-                // Invalid/stale data must not combine different owners for input.
-                if(grid_->territory.size()==regions_.size()&&grid_->territory[c]!=grid_->territory[size_t(target)])continue;
-                regions_[c]=int(target);
-            }
+                return it==vars.end()?-1:int(std::clamp<int64_t>(it->second.toInt()-1,-1,INT32_MAX));
+            });
             return;
         }
         if(!config_.getBool("mergeConnectedTerritory",false)||grid_->territory.size()!=regions_.size())return;
-        std::vector<bool> seen(regions_.size(),false);
-        const int neutralOffset=int(regions_.size());
-        for(size_t start=0;start<regions_.size();++start){
-            if(seen[start]||grid_->region[start]<0)continue;
-            const auto owner=grid_->territory[start];
-            if(!owner){regions_[start]=neutralOffset+grid_->region[start];seen[start]=true;continue;}
-            std::vector<int> queue{int(start)};seen[start]=true;
-            for(size_t i=0;i<queue.size();++i){
-                int c=queue[i],x=c%grid_->w,z=c/grid_->w;regions_[size_t(c)]=int(start);
-                for(auto [dx,dz]:{std::pair{-1,0},std::pair{1,0},std::pair{0,-1},std::pair{0,1}}){
-                    int nx=x+dx,nz=z+dz;if(nx<0||nz<0||nx>=grid_->w||nz>=grid_->h)continue;
-                    const size_t n=size_t(nz*grid_->w+nx);
-                    if(!seen[n]&&grid_->region[n]>=0&&grid_->territory[n]==owner){seen[n]=true;queue.push_back(int(n));}
-                }
-            }
-        }
+        joinTerritory();
     }
+    // engine/view/fledge/RegionSwipe.cpp, calls of region_swipe.fdg
+    void groupRegions(const std::function<int(int)>& target); // `target`: with which cell the region goes whose first cell this is, -1: none
+    void joinTerritory();
+    bool reaches(const std::vector<int>& own,int target) const;
+    void choose(int target) const;                            // into preview_ and previewCount_
+    int flagCell(const Anchor& a) const;
     struct SingleUnit {PreviewUnit unit;int ability=-1;bool air=false;};
     Entity single_;
     std::vector<SingleUnit> singleUnits_;

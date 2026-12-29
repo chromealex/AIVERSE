@@ -331,7 +331,7 @@ static void f_world_view_overlay_shapes(tn_arr * v0, tn_arr * v1, tn_arr * v2, t
 static inline uint8_t f_cell_view_overlay_shapes(int32_t v0, int32_t v1, int32_t v2, S_overlay_draw_PlaceRules v3, tn_arr * v4, tn_arr * v5, tn_arr * v6, tn_arr * v7, tn_arr * v8, tn_arr * v9, tn_arr * v10, tn_arr * v11, tn_arr * v12, tn_arr * v13, tn_arr * v14);
 static tn_arr * f_screen_view_overlay_shapes(tn_arr * v0, tn_arr * v1, tn_arr * v2, tn_arr * v3, tn_arr * v4, tn_arr * v5, float v6, tn_arr * v7);
 static tn_str * f_plan_view_overlay_shapes(tn_arr * v0, tn_arr * v1, tn_arr * v2, tn_arr * v3, tn_arr * v4, tn_arr * v5, float v6, tn_arr * v7, tn_arr * v8, tn_arr * v9);
-static inline float f_sinf(float v0);
+static inline float f_sinf_math(float v0);
 static tn_str * f_quote_json(tn_str * v0);
 static void * f_writer(void);
 static tn_str * f_written_json(void * v0);
@@ -487,7 +487,7 @@ t_2->f1 = v5;
 tn_str * t_3 = f_plan_overlay_draw(t_1, v6, t_2, v7, v8, v9);
 return t_3;
 }
-static inline float f_sinf(float v0) { return x_sinf(v0); }
+static inline float f_sinf_math(float v0) { return x_sinf(v0); }
 static tn_str * f_quote_json(tn_str * v0) {
 void * v1;
 void * t_1 = f_writer();
@@ -1887,7 +1887,7 @@ v5 = t_6;
 if ((!((uint8_t)tn_lt_f32((0.0f), v5)))) {
 return v4;
 }
-v6 = ((0.5f) + ((0.5f) * (f_sinf(((v3 * (6.2831855f)) * v5)))));
+v6 = ((0.5f) + ((0.5f) * (f_sinf_math(((v3 * (6.2831855f)) * v5)))));
 tn_arr * t_7 = v0->f1;
 int64_t t_8 = (int64_t)v1;
 if (__builtin_expect((uint64_t)t_8 >= (uint64_t)t_7->len, 0)) tn_panic(1, 17616076957, t_8, t_7->len);

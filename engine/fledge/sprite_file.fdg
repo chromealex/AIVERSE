@@ -1,0 +1,198 @@
+// The block "sprite" of a type (docs/game-format.md): size and place of a drawing that stands in the world, its clips and its shadow.
+use game_data as data
+use game_rows as doc
+use view_fields as look
+
+const BILLBOARD = 0
+const UPRIGHT = 1
+const FLAT = 2 // it lies on the ground
+
+value struct SpriteForm {
+	frame_w, frame_h, facings: int
+	mode: int
+	anchor_x, anchor_y: f32 // a part of the frame, from its top left corner
+	width, height: f32
+	right, front: f32 // of the middle of the object
+	nearer, lift, corpse: f32 // `nearer`: the ground does not cut it. `corpse`: seconds
+	is_mirrored, has_team, turns, is_structure: int
+}
+
+value struct SpriteClip {
+	start, count: int
+	fps: f32
+	loops, is_there: int
+}
+
+const NO_SHADE = 0
+const BLOB = 1
+const CAST = 2
+
+value struct SpriteShade {
+	mode: int
+	blob_w, blob_h, blob_alpha: f32
+	height: f32 // of what casts
+	right, front: f32
+	deep: f32 // above 0: it casts once more so far behind
+	is_lit: int
+}
+
+fn _clip_names() -> [str] = ["idle", "move", "attack", "work", "build", "die"]
+const DEATH = 5
+
+// The drawing itself: what a file does not say comes from the picture and the type.
+value struct SpriteUsual {
+	picture_w, picture_h: int
+	across, down: int // cells of a structure
+	shade, is_lit: int
+	is_structure, flies, is_soft: int // `is_soft`: its picture bends
+}
+
+fn _shade_mode(d: doc.Doc, at: doc.At, other: int) -> int {
+	if look.is_text(d, at) {
+		return match doc.text_of(d, at.row) {
+			"cast" => CAST
+			"blob" => BLOB
+			"none"|"off" => NO_SHADE
+			_ => other
+		}
+	}
+	return doc.kind_of(d, at)==data.TRUTH ? look.is_true(d, at) ? BLOB : NO_SHADE : other
+}
+
+// What the block "sprites" of a game says for all: the shadow, and 4 more for lit ones.
+fn usual(d: doc.Doc, at: doc.At, now: int) -> int {
+	let b = look.open(d, at)
+	return _shade_mode(d, look.part(b, "shadow"), now&3)|(look.flag(b, "lit", now&4!=0) ? 4 : 0)
+}
+
+fn shade(d: doc.Doc, at: doc.At, fixed: bool, u: SpriteUsual, flat: bool, width, height: f32) -> SpriteShade {
+	let b = look.open(d, at)
+	let own = look.part(b, "shadow")
+	let more = look.open(d, own)
+	// Without a word buildings have no blob.
+	var mode = _shade_mode(d, own, u.shade)
+	if own.row<0||doc.kind_of(d, own)==data.NOTHING { mode = u.shade==BLOB&&u.is_structure!=0 ? NO_SHADE : u.shade }
+	if look.is_object(d, own) { mode = _shade_mode(d, look.part(more, "mode"), BLOB) }
+	var w: f32 = width*0.8
+	var h: f32 = w*0.55
+	if u.is_structure!=0 {
+		w = f32(u.across)*1.3
+		h = f32(u.down)*1.3
+	}
+	let size = look.part(more, "size")
+	let first = look.item(d, size, 0)
+	w = look.exact(d, first, fixed, w)
+	h = look.exact(d, look.item(d, size, 1), fixed, look.is_number(d, first) ? w*0.55 : h)
+	let off = look.part(b, "shadowOffset")
+	return SpriteShade {
+		mode: flat ? NO_SHADE : mode
+		blob_w: w, blob_h: h, blob_alpha: look.within(look.exact(d, look.part(more, "alpha"), fixed, 0.35), 0.0, 1.0)
+		height: max(0.05, look.exact(d, look.part(b, "castHeight"), fixed, height))
+		right: look.exact(d, look.item(d, off, 0), fixed, 0.0), front: look.exact(d, look.item(d, off, 1), fixed, 0.0)
+		deep: max(0.0, look.exact(d, look.part(b, "castDepth"), fixed, u.is_structure!=0 ? f32(u.down) : 0.0))
+		is_lit: look.flag(b, "lit", u.is_lit!=0) ? 1 : 0
+	}
+}
+
+fn _on(x: bool) -> int = x ? 1 : 0
+
+fn form(d: doc.Doc, at: doc.At, fixed: bool, u: SpriteUsual) -> SpriteForm {
+	let b = look.open(d, at)
+	let frame = look.part(b, "frame")
+	let wide = int(look.whole(d, look.item(d, frame, 0), u.picture_w))
+	var high = int(look.whole(d, look.item(d, frame, 1), wide))
+	let facings = max(1, int(look.whole(d, look.part(b, "facings"), 1)))
+	let mode = match look.word(b, "mode", "") {
+		"ground" => FLAT
+		"upright" => UPRIGHT
+		_ => BILLBOARD
+	}
+	let flat = mode==FLAT
+	// A picture that bends and has one frame is used in full, also if it is no square.
+	if u.is_soft!=0&&!look.has(b, "frame")&&!look.has(b, "actions")&&facings==1 { high = u.picture_h }
+	let slope = f32(high)/f32(max(1, wide))
+	let size = look.part(b, "size")
+	var w: f32 = 0.0
+	var h: f32 = 0.0
+	if look.has(b, "pixelsPerCell") {
+		let fine = max(1.0, look.exact(d, look.part(b, "pixelsPerCell"), fixed, 32.0))
+		w = f32(wide)/fine
+		h = f32(high)/fine
+	} else if doc.kind_of(d, size)==data.LIST {
+		w = look.exact(d, look.item(d, size, 0), fixed, 1.0)
+		h = look.exact(d, look.item(d, size, 1), fixed, w*slope)
+	} else {
+		w = look.exact(d, size, fixed, u.is_structure!=0 ? f32(u.across) : 1.0)
+		h = w*slope
+	}
+	let scale = look.exact(d, look.part(b, "scale"), fixed, 1.0)
+	w *= scale
+	h *= scale
+	let anchor = look.part(b, "anchor")
+	let off = look.part(b, "offset")
+	return SpriteForm {
+		frame_w: wide, frame_h: high, facings, mode
+		anchor_x: look.exact(d, look.item(d, anchor, 0), fixed, 0.5), anchor_y: look.exact(d, look.item(d, anchor, 1), fixed, flat ? 0.5 : 1.0)
+		width: w, height: h
+		right: look.exact(d, look.item(d, off, 0), fixed, 0.0)
+		// Buildings stand on the front edge of their cells.
+		front: look.exact(d, look.item(d, off, 1), fixed, u.is_structure!=0&&!flat ? f32(u.down)*0.5 : 0.0)
+		nearer: look.exact(d, look.part(b, "depthBias"), fixed, flat ? 0.0 : h*0.5+0.3), lift: look.exact(d, look.part(b, "lift"), fixed, u.flies!=0 ? 1.2 : 0.0)
+		corpse: look.exact(d, look.part(b, "corpseTime"), fixed, 4.0)
+		is_mirrored: _on(look.flag(b, "mirror", false)&&facings%4==0), has_team: _on(look.word(b, "team", "magenta")!="none")
+		turns: _on(flat&&look.flag(b, "rotate", false)), is_structure: u.is_structure
+	}
+}
+
+fn clips(d: doc.Doc, at: doc.At, fixed: bool, out: [SpriteClip]) {
+	let all = look.below(look.open(d, at), "actions")
+	let names = _clip_names()
+	for i in 0..len(names) {
+		let own = look.part(all, names[i])
+		var c = SpriteClip { start: 0, count: 1, fps: 8.0, loops: 1, is_there: 0 }
+		if doc.kind_of(d, own)==data.LIST {
+			c.start = int(look.whole(d, look.item(d, own, 0), 0))
+			c.count = int(look.whole(d, look.item(d, own, 1), 1))
+			c.fps = look.exact(d, look.item(d, own, 2), fixed, 8.0)
+			c.is_there = 1
+		} else if look.is_object(d, own) {
+			let b = look.open(d, own)
+			c.start = int(look.whole(d, look.part(b, "start"), 0))
+			c.count = int(look.whole(d, look.part(b, "count"), 1))
+			c.fps = look.exact(d, look.part(b, "fps"), fixed, 8.0)
+			c.loops = _on(look.flag(b, "loop", true))
+			c.is_there = 1
+		}
+		if i==DEATH { c.loops = 0 }
+		c.count = max(1, c.count)
+		out[i] = c
+	}
+	if out[0].is_there==0 { out[0] = SpriteClip { start: 0, count: 1, fps: 0.0, loops: 1, is_there: 1 } }
+}
+
+fn _read(text: str, u: SpriteUsual, out: [SpriteClip]) -> SpriteForm {
+	let d = doc.open(data.bytes_of(text))??doc.Doc { text: [], plain: [], rows: [] }
+	clips(d, doc.At { row: 0 }, true, out)
+	return form(d, doc.At { row: 0 }, true, u)
+}
+
+fn _tank() -> SpriteUsual {
+	return SpriteUsual { picture_w: 64, picture_h: 32, across: 2, down: 3, shade: BLOB, is_lit: 0, is_structure: 0, flies: 0, is_soft: 0 }
+}
+
+test "a drawing of a unit" {
+	let out = array(6, SpriteClip { start: 0, count: 1, fps: 0.0, loops: 0, is_there: 0 })
+	let text = @"{""frame"":[32,48],""facings"":8,""mirror"":true,""size"":2,""actions"":{""move"":[4,6,12],""die"":{""start"":9,""count"":0,""loop"":true}}}"
+	let f = _read(text, _tank(), out)
+	assert f.frame_h==48&&f.height==3.0&&f.is_mirrored==1&&f.has_team==1&&f.nearer==1.8
+	assert out[0].fps==0.0&&out[1].count==6&&out[5].loops==0&&out[5].count==1&&out[2].is_there==0
+}
+
+test "a drawing of a building" {
+	let out = array(6, SpriteClip { start: 0, count: 1, fps: 0.0, loops: 0, is_there: 0 })
+	var u = _tank()
+	u.is_structure = 1
+	u.is_soft = 1
+	let f = _read("{\"pixelsPerCell\":16,\"offset\":[0.25]}", u, out)
+	assert f.frame_h==32&&f.width==4.0&&f.height==2.0&&f.front==1.5&&f.right==0.25
+}
