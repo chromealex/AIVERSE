@@ -1,7 +1,5 @@
-// SPATIUM stage 44: PVS, ray packets and motion BVH against brute-force oracles. Standalone (headers only).
-#include "engine/spatial/MotionBvh.h"
+// SPATIUM stage 44: PVS against brute-force oracles. Standalone (headers only).
 #include "engine/spatial/PotentiallyVisibleSet.h"
-#include "engine/spatial/RayPacket.h"
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -13,202 +11,10 @@
 
 using namespace nemi;
 using namespace nemi::spatial;
-namespace alg=nemi::lib::algorithms;
 
 static int failures=0;
 #define CHECK(cond) do{if(!(cond)){++failures;std::fprintf(stderr,"FAIL %s:%d %s\n",__FILE__,__LINE__,#cond);if(failures>20)std::exit(1);}}while(0)
 
-using B3=alg::SpatialGrid<3,uint32_t>::Bounds;
-
-// ---------------------------------------------------------------- packets
-template<std::size_t W,std::size_t P>
-static void packetCase(std::mt19937_64& rng,alg::BvhBuildPolicy policy,std::size_t& rays,RayPacketStats& pst,RayPacketStats& sst){
-    std::uniform_int_distribution<int64_t> pos(-1000,1000),ext(0,80);
-    const uint32_t n=400;
-    std::vector<B3> boxes(n);
-    std::vector<alg::BvhEntry<3,uint32_t>> entries;
-    for(uint32_t i=0;i<n;++i){
-        for(int k=0;k<3;++k){boxes[i].min[k]=pos(rng);boxes[i].max[k]=boxes[i].min[k]+ext(rng);}
-        entries.push_back({i,boxes[i]});
-    }
-    alg::Bvh<3,uint32_t,W> bvh;bvh.build(entries,4,policy);
-    auto boxHit=[&](uint32_t id,const Ray<3>& r)->std::optional<double>{
-        double tn;if(rayIntervalAabb(prepareRay(r),boxes[id],r.tmin,r.tmax,tn))return tn;return std::nullopt;
-    };
-    // Sphere inscribed in the box (double math, hits inside the box).
-    auto sphereHit=[&](uint32_t id,const Ray<3>& r)->std::optional<double>{
-        const auto& b=boxes[id];
-        double c[3],rad=1e30;
-        for(int k=0;k<3;++k){c[k]=0.5*(double(b.min[k])+double(b.max[k]));rad=std::min(rad,0.5*double(b.max[k]-b.min[k]));}
-        double oc[3];for(int k=0;k<3;++k)oc[k]=r.origin[k]-c[k];
-        const double a=r.direction[0]*r.direction[0]+r.direction[1]*r.direction[1]+r.direction[2]*r.direction[2];
-        const double hb=oc[0]*r.direction[0]+oc[1]*r.direction[1]+oc[2]*r.direction[2];
-        const double cc=oc[0]*oc[0]+oc[1]*oc[1]+oc[2]*oc[2]-rad*rad*0.999;
-        const double disc=hb*hb-a*cc;
-        if(a==0||disc<0)return std::nullopt;
-        const double s=std::sqrt(disc);
-        double t=(-hb-s)/a;if(t<r.tmin)t=(-hb+s)/a;
-        if(t<r.tmin||t>r.tmax)return std::nullopt;
-        return t;
-    };
-    std::uniform_real_distribution<double> u(-1,1);
-    for(int round=0;round<60;++round){
-        RayPacket<3,P> packet;
-        const bool coherent=round%3!=0;
-        packet.count=round%5==0?uint32_t(1+rng()%P):uint32_t(P);
-        const double base[3]={u(rng)*1200,u(rng)*1200,u(rng)*1200};
-        double dir[3]={u(rng),u(rng),u(rng)};
-        for(uint32_t i=0;i<P;++i){
-            Ray<3> r;
-            for(int k=0;k<3;++k){
-                r.origin[k]=coherent?base[k]+u(rng)*5:u(rng)*1200;
-                r.direction[k]=coherent?-base[k]/1200+dir[k]*0.05+u(rng)*0.02:u(rng);
-            }
-            if(round%7==0)r.direction[rng()%3]=0;   // parallel axis
-            if(round%4==1){r.tmin=std::fabs(u(rng))*100;r.tmax=r.tmin+std::fabs(u(rng))*3000;}
-            packet.rays[i]=r;
-        }
-        for(int prim=0;prim<2;++prim){
-            auto run=[&](auto&& hitFn){
-                const auto hits=bvhPacketClosest(bvh,packet,hitFn,&pst);
-                for(uint32_t i=0;i<packet.count;++i){
-                    ++rays;
-                    const auto single=bvhRayClosest(bvh,packet.rays[i],hitFn,&sst);
-                    CHECK(single.hit==hits[i].hit);
-                    if(single.hit&&hits[i].hit){CHECK(single.t==hits[i].t);CHECK(single.id==hits[i].id);}
-                    // Brute force over every entry.
-                    RayHit<uint32_t> brute;
-                    for(uint32_t id=0;id<n;++id){
-                        const auto t=hitFn(id,packet.rays[i]);
-                        if(t&&*t>=packet.rays[i].tmin&&*t<=packet.rays[i].tmax&&(!brute.hit||*t<brute.t||(*t==brute.t&&id<brute.id))){brute.hit=true;brute.t=*t;brute.id=id;}
-                    }
-                    if(prim==0){
-                        CHECK(brute.hit==hits[i].hit);
-                        if(brute.hit&&hits[i].hit){CHECK(brute.t==hits[i].t);CHECK(brute.id==hits[i].id);}
-                    }
-                }
-                for(uint32_t i=packet.count;i<P;++i)CHECK(!hits[i].hit);
-            };
-            if(prim==0)run(boxHit);else run(sphereHit);
-        }
-    }
-    // Batch helper equals per-ray results.
-    std::vector<Ray<3>> batch;
-    for(int i=0;i<37;++i){Ray<3> r;for(int k=0;k<3;++k){r.origin[k]=u(rng)*1200;r.direction[k]=u(rng);}batch.push_back(r);}
-    std::vector<RayHit<uint32_t>> out;
-    bvhRaysClosest<P>(bvh,std::span<const Ray<3>>(batch),boxHit,out);
-    for(std::size_t i=0;i<batch.size();++i){
-        const auto s=bvhRayClosest(bvh,batch[i],boxHit);
-        CHECK(s.hit==out[i].hit&&(!s.hit||(s.t==out[i].t&&s.id==out[i].id)));
-    }
-}
-
-static void testPackets(){
-    std::mt19937_64 rng(44001);
-    std::size_t rays=0;RayPacketStats pst,sst;
-    const alg::BvhBuildPolicy policies[]={alg::BvhBuildPolicy::Median,alg::BvhBuildPolicy::Sah,alg::BvhBuildPolicy::Ploc};
-    for(auto policy:policies){
-        packetCase<2,4>(rng,policy,rays,pst,sst);
-        packetCase<2,8>(rng,policy,rays,pst,sst);
-        packetCase<4,16>(rng,policy,rays,pst,sst);
-        packetCase<8,8>(rng,policy,rays,pst,sst);
-    }
-    std::printf("packets: %zu rays compared (packet==single, box primitive ==brute); packet nodeTests=%zu packetRejects=%zu rayBoxTests=%zu prim=%zu; single nodeTests=%zu rayBoxTests=%zu prim=%zu\n",
-        rays,pst.nodeTests,pst.packetRejects,pst.rayBoxTests,pst.primitiveTests,sst.nodeTests,sst.rayBoxTests,sst.primitiveTests);
-    CHECK(pst.packetRejects>0);
-}
-
-// ---------------------------------------------------------------- motion
-static void testMotion(){
-    std::mt19937_64 rng(44002);
-    using MB=MotionBvh<3,uint32_t>;
-    std::uniform_int_distribution<int64_t> pos(-30000,30000),ext(0,3000),mv(-20000,20000);
-    std::size_t checks=0,hits=0,rayChecks=0,rayHits=0;MB::Stats st;
-    for(int scene=0;scene<6;++scene){
-        const uint32_t n=300+scene*40;
-        std::vector<MotionEntry<3,uint32_t>> es;
-        for(uint32_t i=0;i<n;++i){
-            MotionEntry<3,uint32_t> e;e.id=i*7+3;
-            for(int k=0;k<3;++k){
-                e.b0.min[k]=pos(rng);e.b0.max[k]=e.b0.min[k]+ext(rng);
-                const int64_t d=mv(rng);
-                e.b1.min[k]=e.b0.min[k]+d;e.b1.max[k]=e.b1.min[k]+ext(rng);   // also resizes
-            }
-            if(i%11==0)e.b1=e.b0;   // static
-            es.push_back(e);
-        }
-        if(scene==5){es[0].b0.min={-kMotionCoordLimit,-kMotionCoordLimit,-kMotionCoordLimit};es[0].b1.max={kMotionCoordLimit,kMotionCoordLimit,kMotionCoordLimit};es[0].b1.min=es[0].b0.min;es[0].b0.max=es[0].b1.max;}
-        MB bvh;bvh.build(es,1+scene%4);
-        std::vector<uint32_t> got,want;
-        for(int q=0;q<400;++q){
-            B3 box;
-            for(int k=0;k<3;++k){box.min[k]=pos(rng);box.max[k]=box.min[k]+ext(rng)*4;}
-            MotionTime t;
-            const int mode=q%4;
-            if(mode==0)t={0,1};else if(mode==1)t={1,1};
-            else{t.den=int64_t(1+rng()%kMotionTimeDenLimit);t.num=int64_t(rng()%uint64_t(t.den+1));}
-            bvh.queryAt(box,t,got,&st);
-            want.clear();for(const auto& e:es)if(MB::overlapsAt(e.b0,e.b1,box,t))want.push_back(e.id);
-            std::sort(want.begin(),want.end());CHECK(got==want);hits+=want.size();
-            // Outer integer bounds contain the exact interpolation.
-            for(int s=0;s<3;++s){const auto& e=es[rng()%es.size()];const auto ob=MB::outerBoundsAt(e.b0,e.b1,t);
-                for(int k=0;k<3;++k){CHECK(ob.min[k]*t.den<=MB::scaled(e.b0.min[k],e.b1.min[k],t));CHECK(ob.max[k]*t.den>=MB::scaled(e.b0.max[k],e.b1.max[k],t));}}
-            bvh.queryUnion(box,got,&st);
-            want.clear();for(const auto& e:es)if(MB::overlapsUnion(e.b0,e.b1,box))want.push_back(e.id);
-            std::sort(want.begin(),want.end());CHECK(got==want);
-            std::vector<uint32_t> unionIds=want;
-            bvh.queryDuring(box,got,&st);
-            want.clear();
-            for(const auto& e:es){
-                // Independent oracle: the feasible time set is a closed
-                // interval whose ends are 0, 1 or a constraint boundary.
-                std::vector<std::pair<int64_t,int64_t>> cand{{0,1},{1,1}};
-                for(int k=0;k<3;++k){
-                    const int64_t bm=e.b1.min[k]-e.b0.min[k],bx=e.b1.max[k]-e.b0.max[k];
-                    if(bm)cand.push_back(bm>0?std::pair{box.max[k]-e.b0.min[k],bm}:std::pair{e.b0.min[k]-box.max[k],-bm});
-                    if(bx)cand.push_back(bx>0?std::pair{box.min[k]-e.b0.max[k],bx}:std::pair{e.b0.max[k]-box.min[k],-bx});
-                }
-                bool any=false;
-                for(auto [num,den]:cand){
-                    if(num<0||num>den)continue;
-                    if(MB::overlapsAt(e.b0,e.b1,box,MotionTime{num,den})){any=true;break;}
-                }
-                CHECK(any==MB::overlapsDuring(e.b0,e.b1,box));
-                if(any)want.push_back(e.id);
-            }
-            std::sort(want.begin(),want.end());CHECK(got==want);
-            CHECK(std::includes(unionIds.begin(),unionIds.end(),want.begin(),want.end()));
-            // Sampled times: overlap at t implies overlap during.
-            for(int s=0;s<4;++s){
-                const auto& e=es[rng()%es.size()];
-                const MotionTime ts{int64_t(rng()%1001),1000};
-                if(MB::overlapsAt(e.b0,e.b1,box,ts))CHECK(MB::overlapsDuring(e.b0,e.b1,box));
-            }
-            ++checks;
-            // Ray at time t.
-            Ray<3> r;std::uniform_real_distribution<double> u(-1,1);
-            for(int k=0;k<3;++k){r.origin[k]=u(rng)*60000;r.direction[k]=u(rng);}
-            if(q%9==0)r.direction[q%3]=0;
-            if(q%5==0){r.tmin=std::fabs(u(rng))*1000;r.tmax=r.tmin+std::fabs(u(rng))*400000;}
-            const auto h=bvh.raycastAt(r,t,&st);
-            RayHit<uint32_t> brute;const auto pr=prepareRay(r);
-            for(const auto& e:es){
-                const auto th=MB::rayAt(e.b0,e.b1,pr,t,pr.tmax);
-                if(th&&(!brute.hit||*th<brute.t||(*th==brute.t&&e.id<brute.id))){brute.hit=true;brute.t=*th;brute.id=e.id;}
-            }
-            CHECK(h.hit==brute.hit);if(h.hit&&brute.hit){CHECK(h.t==brute.t);CHECK(h.id==brute.id);}
-            ++rayChecks;rayHits+=brute.hit;
-        }
-    }
-    bool threw=false;
-    try{MB b;std::vector<MotionEntry<3,uint32_t>> bad(1);bad[0].b0.max[0]=kMotionCoordLimit+1;b.build(bad);}catch(const std::invalid_argument&){threw=true;}
-    CHECK(threw);
-    threw=false;
-    try{MB b;std::vector<uint32_t> o;b.queryAt(B3{},MotionTime{2,1},o);}catch(const std::invalid_argument&){threw=true;}
-    CHECK(threw);
-    std::printf("motion: %zu box query sets x3 (at/union/during) == brute (%zu at-hits), %zu timed rays == brute (%zu hits); nodeVisits=%zu entryTests=%zu\n",
-        checks,hits,rayChecks,rayHits,st.nodeVisits,st.entryTests);
-}
 
 // ---------------------------------------------------------------- PVS
 struct RoomGrid {
@@ -372,8 +178,6 @@ static void testPvs(){
 }
 
 int main(){
-    testPackets();
-    testMotion();
     testPvs();
     if(failures){std::printf("spatium_queries44: %d FAILURES\n",failures);return 1;}
     std::printf("spatium_queries44: all checks passed\n");

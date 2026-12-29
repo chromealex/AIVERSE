@@ -33,7 +33,7 @@ limit, write down what exactly it lacks.
 | Curves, sweep, loft and lathe of the modeling library | `engine/fledge/curves.fdg` | C++ of `libraries/modeling` |
 | Plain shapes, modifiers and collision fits of the modeling library | `engine/fledge/shapes.fdg` | C++ of `libraries/modeling` |
 | Smooth subdivision and bevels of convex meshes | `engine/fledge/rounding.fdg` | C++ of `libraries/modeling` |
-| Delaunay triangulations in the plane and in space, exact signs | `engine/fledge/delaunay.fdg`, `exact.fdg` | C++ of `engine/spatial` |
+| Delaunay triangulations in the plane and in space, exact signs | package `geometry` (`delaunay`, `exact`) | C++ of `engine/spatial` |
 | Sphere of nearly equal cells, steps between the cells of a sphere | `engine/fledge/geodesic.fdg` | C++ of `engine/spatial/SphereTopology.h` |
 | Generators of houses, rooms, stairs, fences, trees, bushes and rocks | `engine/fledge/generators.fdg`, `buildings.fdg`, `plants.fdg`, `model_text.fdg` | C++ of `libraries/modeling` |
 | Silhouettes of pictures: clean masks, outlines, turned profiles | `engine/fledge/silhouettes.fdg` | C++ of `libraries/modeling` |

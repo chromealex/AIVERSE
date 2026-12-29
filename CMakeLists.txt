@@ -9416,8 +9416,8 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         morton_snapshot morton_delta morton_measured_route legacy_clip_envelope
         morton_batch_workload morton_batch_trial_budget device_background_budget
         metal_icb_instance_rows metal_icb_roster metal_icb_reservations metal_frame_cost
-        presentation_work_budget ddgi_cell_range exact_metric segment_cells pairs_knn trees_lists incremental_visibility hzb
-        cpu_occlusion swept_events treelet curves shadow_casters portals interest
+        presentation_work_budget ddgi_cell_range exact_metric segment_cells pairs_knn trees_lists hzb
+        cpu_occlusion treelet curves shadow_casters portals
         structures44 queries44 lights_jfa44 gpu_builds44_cpu queries45 structures45)
         add_executable(nemi_spatium_${_spatium_fixture}_tests tests/libraries/spatium_${_spatium_fixture}.cpp)
         target_include_directories(nemi_spatium_${_spatium_fixture}_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -9433,7 +9433,6 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     # (structures44: 53 s on the Mac Debug gate); give them headroom.
     set_tests_properties(spatium_structures44 spatium_structures45 spatium_queries44 spatium_queries45 PROPERTIES TIMEOUT 240)
     target_link_libraries(nemi_spatium_trees_lists_tests PRIVATE Threads::Threads)
-    target_link_libraries(nemi_spatium_structures44_tests PRIVATE nemi_fledge)
     target_link_libraries(nemi_spatium_structures45_tests PRIVATE nemi_fledge)
     # Stage 48: sphere index over the cube-sphere (links the cube-sphere and fixed-point sources).
     add_executable(nemi_spatium_structures48_tests tests/libraries/spatium_structures48.cpp

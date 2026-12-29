@@ -309,7 +309,7 @@ See `docs/agent-handoffs/spatium-stage43-migrations.md`.
 
 Available in `engine/spatial`, not yet wired into the lighting pipeline: `ClusteredLightGrid.h` +
 `GpuClusteredLights.h` (view-space froxel light lists, sphere and spot lights, CSR output with overflow flag),
-`Tetrahedralization.h` (Delaunay + point location with barycentric weights for probe blending), `JumpFlood.h` +
+`geometry/delaunay` of Fledge (Delaunay + point location with barycentric weights for probe blending), `JumpFlood.h` +
 `GpuJumpFlood.h` (GPU distance fields / Voronoi), `SparseBrickVolume.h` (sparse 8^3 bricks with ray march),
 `GpuPlocBuild.h` (GPU BVH build/refit) and `CompressedWideBvh.h`. `LocalFog.cpp` box distance now calls
 `spatial::obbSignedDistance` (bit-identical, `spatium_lod_obb44`). See

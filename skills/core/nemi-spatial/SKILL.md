@@ -165,7 +165,7 @@ Reuse these before writing a new broad phase or neighbour search:
 - kNN: `SpatialGrid::nearest` uses exact Chebyshev shell expansion; `Bvh::nearest(p,k,out)` is branch-and-bound. Both are exact with stable-ID ties.
 - `Bvh::build(entries,leaf,BvhBuildPolicy::Sah)` (integer binned SAH) and `rebuildIfDegraded(percent)`; `AdaptiveSpatial::Config::{bvhPolicy,rebuildPercent}`.
 - `NeighborList.h` `VerletNeighborList` (radius + skin); `ParallelQueryBatch.h` (deterministic batch over any parallelFor).
-- Moving camera: `RegionClass` classifiers, `Bvh::visitVisible/visitVisibilityDelta`, `IncrementalVisibility.h`. Bump the tree revision after any refit/rebuild.
+- Moving camera: `RegionClass` classifiers, `Bvh::visitVisible/visitVisibilityDelta`; in Fledge `visible` and `moved` of `spatial/bvh`. Bump the tree revision after any refit/rebuild.
 - GPU: `GpuRadixSort.h` (stable 4-bit LSD, portable, no subgroups); Morton build uses it when `GpuMortonBuffers::radixScratch` is set. `GpuNeighborGrid.h` gives exact integer fixed-radius neighbour rows with `gpuNeighborReference` as CPU fallback. Flat query compaction aggregates per workgroup; grid query runs one workgroup per block.
 
 ## SPATIUM owns spatial hashing and culling algorithms (stage 41)
@@ -176,7 +176,7 @@ SPATIUM is the single home for space partitioning, hashing, broad phase, neighbo
 Reuse before writing a private grid, BVH or culling loop:
 - GPU: `GpuRayQuery.h` (batched stackless closest-hit rays over the plain wide BVH forest, `gpuRayReference` CPU fallback); `GpuNeighborGrid.h` hashed unbounded mode (no world box) and k-nearest rows.
 - Occlusion/culling: `CpuOcclusionRaster.h` (conservative CPU depth raster feeding `buildHzbPyramid`/`hzbBoxHidden`), `ShadowCasterCulling.h` (`DirectionalShadowCull`), `PortalVisibility.h` (`PortalGraph::visibleCells`, cells + portals with view-plane clipping).
-- Broad phase: package `spatial/contacts` of Fledge (exact rational time of impact for CCD), `PairEvents.h` (`PairEvents<Id>` begin/end from any pair source), `InterestManagement.h` (`InterestManager` network AOI with enter/leave hysteresis).
+- Broad phase: package `spatial/contacts` of Fledge (exact rational time of impact for CCD), `spatial/changes` (`changes`: what began and ended between two lists of pairs; `heard`: who is near enough to hear of what, with a wider rim to leave).
 - Trees: `Bvh::rebuildDegradedSubtrees(percent)` (treelet repair), `BvhBuildPolicy::Ploc`; curves: `SpaceFillingCurve.h` (`mortonKey/mortonKey3/hilbertKey` and decode).
 - Owner adapters (pick by shape of the data): `SortedCellGrid` (static integer snapshot; `visitPoint`, `visitCellMembers`, `visitOccupiedCells`), `SparseCellBuckets` (persistent per-frame integer buckets), `DenseCellLists` (one-cell bounded map, ascending members), `SortedCellEntries` + `floatCellCoord` (float-keyed solver scratch with capacity reuse), `CenterCellClusters` (loose cluster grid / point buckets with `visitNeighborhood`), `KeyedIntervalIndex` (keyed 1-axis prefix-max sweep), `fledge::RayTree` (`engine/fledge/RayTree.h`: rays against float triangles, first or any hit).
 - Not migrated in stage 42 (closed in stage 43, below). Subgroup traversal waits for an RHI subgroup capability.
@@ -193,8 +193,8 @@ Reuse these before writing a private version:
 - LOD and shapes: `QuadtreeLod.h` (`refineQuadtreeDepthFirst` owner-driven walk used by MACRO `planView` and the planet chunk tree; `selectQuadtreeLod` best-first selection with budget, restricted 2:1 neighbours and morph factor), `OrientedBox.h` (OBB SAT, OBB-AABB, ray, distance, frustum, PCA fit; physics static boxes and local fog use it). Fixed-point combat hitboxes and IK contact generation stay with their owners.
 - Lights and fields: `ClusteredLightGrid.h` + `GpuClusteredLights.h` (view-space froxel clusters, sphere/spot lights, CSR lists; GPU output is the CPU list or a documented conservative superset), `JumpFlood.h` + `GpuJumpFlood.h` (2D/3D JFA nearest seed and distance, 1+JFA/JFA+1/JFA+2, GPU bit-exact with the CPU replay).
 - GPU BVH: `GpuPlocTypes.h` + `GpuPlocBuild.h` (GPU PLOC build and refit, bit-identical to the CPU reference, wide-forest output for `GpuRayQuery`/`GpuWideBvhQuery`), `CompressedWideBvh.h` (8-wide, 8-bit quantized children, CPU and GPU closest-hit/AABB/frustum).
-- Structures: `SparseBrickVolume.h` (8^3 bricks, ordered index, empty-brick skipping ray march), `Tetrahedralization.h` (exact predicates, Delaunay, point location with barycentric weights, e.g. light probes), `BoundingSphere.h` (Welzl minimal sphere, Ritter, merge).
-- Queries: `PotentiallyVisibleSet.h` (conservative from-region PVS over portals, versioned serialization), `RayPacket.h` (packet traversal over `Bvh`, identical to single rays), `MotionBvh.h` (bounds at t0/t1, exact queries at a time, over an interval, timed rays).
+- Structures: `SparseBrickVolume.h` (8^3 bricks, ordered index, empty-brick skipping ray march), package `geometry` of Fledge: `exact` (exact predicates), `delaunay` (plane and space, `find` with the weights of the corners, e.g. for light probes), `ball` (smallest ball, a quick one, balls around balls).
+- Queries: `PotentiallyVisibleSet.h` (conservative from-region PVS over portals, versioned serialization), package `spatial` of Fledge: `rays` (the first thing on a ray), `motion` (boxes that move for one step: exact questions at a moment, over the step, rays).
 - Tests: `spatium_structures44`, `spatium_queries44`, `spatium_lights_jfa44`, `spatium_gpu_builds44_cpu`, `spatium_lod_obb44`; GPU fixtures in `spatium_gpu_vulkan`/`spatium_gpu_gles`.
 
 
