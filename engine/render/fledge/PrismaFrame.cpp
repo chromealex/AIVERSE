@@ -197,4 +197,39 @@ void prismaScreenRows(PrismaSpaceRows& rows, PrismaScreenPass pass, const Prisma
     nemi_fdg_post_screen(all(rows), int32_t(pass), Numbers(in.effect), in.width, in.height, in.fromWidth, in.fromHeight, int32_t(in.quality), in.samplesPerAxis, in.flipped);
 }
 
+PrismaSizing prismaSizing(const PrismaSizeAsk& a) {
+    PostAsk q{};
+    q.width = a.width, q.height = a.height, q.level = int32_t(a.quality), q.history_mib = int32_t(std::min(a.maxHistoryMiB, 0x7fffffffu));
+    q.wanted = a.temporal && a.temporal->enabled && a.together, q.least = a.temporal ? int32_t(a.temporal->minQuality) : 0;
+    q.works = a.healthy, q.hdr = a.hdr, q.shift = a.jitter, q.larger = a.upscale, q.follows = a.adaptive;
+    const PostSizing s = nemi_fdg_post_sizing(Numbers(a.temporal), q);
+    return {PrismaSizing::Mode(s.mode), s.scale, s.follows, s.memory};
+}
+std::pair<int, int> prismaDrawnSize(int width, int height, float scale) {
+    const PostSize s = nemi_fdg_post_drawn_size(width, height, scale);
+    return {s.width, s.height};
+}
+uint64_t prismaKnownBytes(std::initializer_list<uint64_t> parts) { return nemi_fdg_post_known_bytes({const_cast<uint64_t*>(parts.begin()), int64_t(parts.size())}); }
+bool prismaOwnTime(uint64_t sequence, uint64_t fenceAtRead, uint64_t completedFence) {
+    PostTimed t{};
+    t.sequence = sequence, t.read = fenceAtRead, t.done = completedFence;
+    return nemi_fdg_post_own_time(t);
+}
+PrismaShifted prismaShift(PrismaShift& s, const Camera& camera, float pixels, int width, int height) {
+    PostShift b{};
+    b.sequence = s.jitterSequence, b.x = s.currentJitterUv.x, b.y = s.currentJitterUv.y, b.before_x = s.previousJitterUv.x, b.before_y = s.previousJitterUv.y;
+    b.most = s.lastJitterPixels, b.angle = s.previousFovY, b.closest = s.previousNear, b.farthest = s.previousFar;
+    b.known = s.projectionKnown, b.straight = s.previousOrtho, b.on = s.jitterActive;
+    PostLens l{};
+    l.angle = camera.fovY, l.closest = camera.zNear, l.farthest = camera.zFar, l.straight = camera.ortho;
+    const Shifted out = nemi_fdg_post_shift(b, l, pixels, width, height);
+    const PostShift& n = out.shift;
+    s = {n.sequence, {n.x, n.y}, {n.before_x, n.before_y}, n.on, n.most, n.known, n.straight, n.angle, n.closest, n.farthest};
+    return {{out.x, out.y}, out.changed, out.fresh};
+}
+float2 prismaPhase(uint64_t sequence) {
+    const auto p = nemi_fdg_post_phase(sequence);
+    return {p.x, p.y};
+}
+
 } // namespace nemi::render

@@ -1,7 +1,9 @@
 #pragma once
+#include "apps/editor/fledge/StudioTexts.h"
 #include "engine/data/Json.h"
 #include <algorithm>
 #include <cstddef>
+#include <utility>
 #include <vector>
 
 namespace nemi::studio {
@@ -39,27 +41,20 @@ inline bool fitPlanetLiveLayer(Json& layer,size_t bytes){
     if(!layer.isObject())return false;
     layer.set("truncated",Json::fromBool(true));
     layer.set("payloadTruncated",Json::fromBool(true));
-    struct Rows { Json* target; std::vector<Json> original; size_t cursor=0; bool blocked=false; };
-    std::vector<Rows> lists;
+    std::vector<std::pair<Json*,std::vector<Json>>> lists;
+    std::vector<int> sizes,counts;
     for(auto& member:layer.membersMut())if(member.second.isArray()){
         auto& rows=member.second.itemsMut();
+        for(const auto& row:rows)sizes.push_back(int(row.dump(-1).size()));
+        counts.push_back(int(rows.size()));
         lists.push_back({&member.second,{}});
-        lists.back().original.swap(rows);
+        lists.back().second.swap(rows);
     }
-    size_t used=layer.dump(-1).size();
+    const size_t used=layer.dump(-1).size();
     if(used>bytes)return false;
-    bool progress=true;
-    while(progress){
-        progress=false;
-        for(auto& list:lists){
-            if(list.blocked||list.cursor==list.original.size())continue;
-            const auto rowBytes=list.original[list.cursor].dump(-1).size()+(list.cursor?1:0);
-            if(rowBytes>bytes-used){list.blocked=true;continue;}
-            used+=rowBytes;
-            list.target->push(std::move(list.original[list.cursor++]));
-            progress=true;
-        }
-    }
+    const auto kept=fledge::rowsThatFit(sizes,counts,used,bytes);
+    for(size_t i=0;i<lists.size();++i)
+        for(int row=0;row<kept[i];++row)lists[i].first->push(std::move(lists[i].second[size_t(row)]));
     // Exact final check also protects against changes to Json formatting.
     return layer.dump(-1).size()<=bytes;
 }

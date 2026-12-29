@@ -94,6 +94,7 @@ use post_effects
 use post_frame
 use post_passes
 use post_settings
+use post_view
 use post_volumes
 use probe_grids
 use quality_steps
@@ -109,6 +110,8 @@ use relief_pixels
 use relief_rays
 use rig_settings
 use scene_groups
+use ray_tables
+use sprite_rows
 use screen_box
 use screen_needs
 use screen_tiles
@@ -2796,6 +2799,20 @@ fn _post_settings(kind: int, on: bool, least: int, values: [f32], text: str) -> 
 	post_passes.screen(to, kind, v, width, height, from_width, from_height, level, each, flipped)
 }
 
+@export(nemi_fdg_post_known_bytes) fn post_known_bytes(parts: [u64]) -> u64 { return post_view.known_bytes(parts) }
+
+@export(nemi_fdg_post_own_time) fn post_own_time(t: post_view.PostTimed) -> bool { return post_view.own_time(t) }
+
+@export(nemi_fdg_post_sizing) fn post_sizing(v: [f32], a: post_view.PostAsk) -> post_view.PostSizing { return post_view.sizing(v, a) }
+
+@export(nemi_fdg_post_drawn_size) fn post_drawn_size(width, height: int, scale: f32) -> post_cost.PostSize { return post_view.drawn_size(width, height, scale) }
+
+@export(nemi_fdg_post_shift) fn post_shift(before: post_view.PostShift, l: post_view.PostLens, most: f32, width, height: int) -> post_view.Shifted {
+	return post_view.shifted(before, l, most, width, height)
+}
+
+@export(nemi_fdg_post_phase) fn post_phase(sequence: u64) -> vec2 { return post_view.phase(sequence) }
+
 // The name and the label of each class of devices, then its three sizes and its two times.
 @export(nemi_fdg_post_devices) fn post_devices(numbers: [int], times: [f32]) -> [str] {
 	let out: [str] = []
@@ -4320,3 +4337,24 @@ fn _heat_field(c: heat.Config, laws: [heat.Law], matter: [u8], energy, air: [int
 @export(nemi_fdg_model_channels) fn model_channels(rgba: [u8], at, many: int, out: [u8]) { model_rows.channels(rgba, at, many, out) }
 
 @export(nemi_fdg_model_face_pixels) fn model_face_pixels(moves, out: [f32]) { model_rows.face_pixels(moves, out) }
+
+@export(nemi_fdg_sprite_frame) fn sprite_frame(s: sprite_rows.SpriteSheet, uv: vec4) -> int = sprite_rows.frame(s, uv)
+
+@export(nemi_fdg_sprite_shape) fn sprite_shape(s: sprite_rows.SpriteSheet, at: int, r: sprite_rows.SpritePiece, mesh: [f32], uv: vec4, out: [vec2]) -> sprite_rows.SpriteCut {
+	return sprite_rows.shape(s, at, r, mesh, uv, out)
+}
+
+@export(nemi_fdg_sprite_order) fn sprite_order(quads: [sprite_rows.SpriteQuad], order: [int], corners: [sprite_rows.SpriteCorner]) {
+	sprite_rows.order(quads, order, corners)
+}
+
+@export(nemi_fdg_sprite_runs) fn sprite_runs(quads: [sprite_rows.SpriteQuad], order: [int], mask: u32) -> [u32] = sprite_rows.runs(quads, order, mask)
+
+@export(nemi_fdg_sprite_casters) fn sprite_casters(casters: [sprite_rows.SpriteCaster], corners: [sprite_rows.SpriteCorner]) -> [u32] {
+	return sprite_rows.casters(casters, corners)
+}
+
+// The tables that a ray of the card reads where it hits (ray_tables.fdg), to be made and called in a memory of their own.
+@export(nemi_fdg_ray_tables) fn ray_tables_of(facts: ptr) -> fn(ray_tables.RayDo, long, long, long, ptr, ptr) -> long = ray_tables.open(facts)
+
+@export(nemi_fdg_ray_row) fn ray_row(o: ray_tables.RayDrawn, material, flags: long) -> ray_tables.RayThing = ray_tables.row(o, material, flags)

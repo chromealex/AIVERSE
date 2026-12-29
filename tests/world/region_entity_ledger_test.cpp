@@ -5,6 +5,7 @@
 #include "engine/world/UnifiedEntitySection.h"
 #include "engine/world/UnifiedComponentSection.h"
 #include "engine/world/UnifiedResourceSection.h"
+#include <algorithm>
 #include <chrono>
 #include <atomic>
 #include <thread>
@@ -60,9 +61,9 @@ static void checkLedger() {
     NEMI_TEST_CHECK(first.lastRevision()==revision);
     NEMI_TEST_CHECK(first.despawn(102,b));
     NEMI_TEST_CHECK(first.liveCount()==2);
-    NEMI_TEST_CHECK(!first.liveIds().contains(102));
-    NEMI_TEST_CHECK(first.liveIds().contains(101) &&
-                       first.liveIds().contains(103));
+    NEMI_TEST_CHECK(!std::ranges::binary_search(first.liveIds(),102));
+    NEMI_TEST_CHECK(std::ranges::binary_search(first.liveIds(),101) &&
+                       std::ranges::binary_search(first.liveIds(),103));
     NEMI_TEST_CHECK(!first.despawn(102,b));
     NEMI_TEST_CHECK(!first.spawn(102,a)); // tombstone prevents resurrection
     NEMI_TEST_CHECK(!first.transfer(102,b,c));
