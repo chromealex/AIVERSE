@@ -1,4 +1,4 @@
-"""Voice chat over MCP (apps/editor/core/VoiceOps.cpp): voice_get / voice_set (validation, stale version, undoable write)
+"""Voice chat over MCP (apps/editor/fledge/voice_ops.fdg): voice_get / voice_set (validation, stale version, undoable write)
 and voice_simulate (routing per channel, noise reduction, loss recovery, WAVs)."""
 import base64
 import json

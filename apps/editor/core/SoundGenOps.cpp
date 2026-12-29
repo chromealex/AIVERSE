@@ -1,32 +1,20 @@
-// Sound generation in the editor and over MCP (engine/audio/gen): describe a sound or a piece of music in words,
-// hear it, and put it into the game's audio.json.
-//
-//   audio_generate_providers   built-in providers plus the project's process providers (audio/providers.json)
-//   audio_generate_preview     render without saving: summary, understood words, synth layers, WAV previews
-//   audio_generate_sound       add / replace a sound: keep the description ("generate", rendered at load, deterministic)
-//                              or bake WAV files (always for model providers)
-//   audio_generate_music       add / replace music: "generate" (adaptive stems at load) or baked stem files + layers
-//   audio_generate_livepatch   the LPSGEN1 payload for a MARKUP edit on pause (sound-gen: / music-gen:)
-//
-// Process providers plug learned text-to-audio models in without engine changes. audio/providers.json:
-//   {"providers": [{"id": "my.model", "name": "...", "command": ["python3", "tools/my_model.py"],
-//                   "kinds": ["effect", "ambient", "music"], "timeoutSeconds": 120}]}
-// The command (run in the project folder, no shell expansion of the request) gets one argument: a request JSON file
-// {kind, text, seed, duration, variations, bpm, bars, beatsPerBar, key, scale, sampleRate, outDir}. It writes WAV /
-// OGG / FLAC / MP3 files into outDir and prints one JSON line {"stems": [{"name", "file", "intensity"}], "bpm",
-// "beatsPerBar", "loopSeconds", "summary"}. The command is project content, trusted like the project's build
-// commands; runtime banks never run it (its output is baked into files). Example: tools/audio/providers/.
+// What the operations audio_generate_* and audio_contact_* of apps/editor/fledge/sound_ops.fdg need of the host: the makers of sounds
+// (engine/audio/gen, and the programs that a game brings), the engine that checks audio.json, and files.
 #include "SoundGenOps.h"
 #include "BrandingOps.h"
+#include "FledgeOps.h"
 #include "ShellCommand.h"
+#include "apps/editor/fledge/EditorOps.h"
 
 #include "engine/audio/Audio.h"
 #include "engine/audio/Synth.h"
 #include "engine/audio/contact/ContactSound.h"
 #include "engine/audio/gen/ProceduralSound.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <random>
@@ -37,12 +25,6 @@ namespace nemi::editor {
 namespace {
 namespace fs = std::filesystem;
 namespace gen = nemi::audio::gen;
-
-constexpr size_t kMaxPreviewBytes = 12u * 1024u * 1024u;
-
-void needProject(const Workspace& ws) {
-    if (ws.project.dir.empty()) throw std::runtime_error("no game is open: call open_game first");
-}
 
 std::string readFile(const fs::path& p) {
     std::ifstream in(p, std::ios::binary);
@@ -59,14 +41,19 @@ void writeFile(const fs::path& p, const std::string& bytes) {
     o << bytes;
 }
 
-bool safeName(const std::string& n) {
-    if (n.empty() || n.size() > 64) return false;
-    for (char c : n)
-        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.')) return false;
-    return n.find("..") == std::string::npos && n.front() != '.';
+Json rule(const char* name, std::initializer_list<std::pair<const char*, const std::string*>> with) {
+    Json params = Json::object();
+    for (const auto& [key, value] : with) params.set(key, Json::string(*value));
+    return fledge::editorStep("sound_rules", name, params);
 }
 
-// ---------------------------------------------------------------- process providers
+Json words(const std::vector<std::string>& w) {
+    Json a = Json::array();
+    for (const auto& x : w) a.push(Json::string(x));
+    return a;
+}
+
+// ---------------------------------------------------------------- programs of a game that make sounds
 struct ProcessProviderDef {
     std::string id, name;
     std::vector<std::string> command;
@@ -79,17 +66,11 @@ std::vector<ProcessProviderDef> processProviders(const Workspace& ws) {
     if (ws.project.dir.empty()) return out;
     const fs::path f = fs::path(ws.project.dir) / "audio" / "providers.json";
     if (!fs::is_regular_file(f)) return out;
-    Json j;
-    try { j = Json::parse(readFile(f)); } catch (const std::exception& e) { throw std::runtime_error(std::string("audio/providers.json: ") + e.what()); }
-    for (const auto& p : j["providers"].items()) {
-        ProcessProviderDef d;
-        d.id = p.getStr("id");
-        d.name = p.getStr("name", d.id);
-        for (const auto& c : p["command"].items()) d.command.push_back(c.str());
-        for (const auto& k : p["kinds"].items()) d.kinds.push_back(k.str());
-        d.timeout = int(std::clamp<int64_t>(p.getInt("timeoutSeconds", 120), 5, 1800));
-        if (d.id.empty() || d.command.empty() || d.id == "sfx.procedural" || d.id == "music.procedural")
-            throw std::runtime_error("audio/providers.json: every provider needs a unique id and a command");
+    const std::string text = readFile(f);
+    for (const Json rows = rule("programs", {{"text", &text}}); const Json& row : rows.items()) {
+        ProcessProviderDef d{row.getStr("id"), row.getStr("name"), {}, {}, int(row.getInt("seconds", 120))};
+        for (const auto& c : row["command"].items()) d.command.push_back(c.str());
+        for (const auto& k : row["kinds"].items()) d.kinds.push_back(k.str());
         out.push_back(std::move(d));
     }
     return out;
@@ -165,10 +146,9 @@ public:
         if (status != 0) { r.error = def_.id + " failed (exit " + std::to_string(status) + "): " + out.substr(0, 400); fs::remove_all(tmp, ec); return r; }
         Json res;
         try {
-            const size_t brace = out.rfind("\n{");
-            res = Json::parse(brace == std::string::npos ? out : out.substr(brace + 1));
+            res = rule("reply", {{"said", &out}, {"provider", &def_.id}, {"title", &def_.name}});
         } catch (const std::exception& e) {
-            r.error = def_.id + ": the provider must print one JSON line: " + e.what();
+            r.error = e.what();
             fs::remove_all(tmp, ec);
             return r;
         }
@@ -179,15 +159,14 @@ public:
             std::string why;
             if (!audio::decodeClipAs(readFile(f), 0, 0, *clip, why) || clip->pcm.empty()) { r.error = def_.id + ": cannot decode " + st.getStr("file") + ": " + why; break; }
             clip->rms = audio::measureRms(*clip);
-            r.stems.push_back({st.getStr("name", "take" + std::to_string(r.stems.size() + 1)), float(st["intensity"].toDouble(0)), std::move(clip)});
+            r.stems.push_back({st.getStr("name"), float(st["intensity"].toDouble(0)), std::move(clip)});
         }
         fs::remove_all(tmp, ec);
         if (!r.error.empty()) { r.stems.clear(); return r; }
-        if (r.stems.empty()) { r.error = def_.id + ": no stems in the reply"; return r; }
         r.bpm = float(res["bpm"].toDouble(0));
-        r.beatsPerBar = int(res["beatsPerBar"].toDouble(4));
+        r.beatsPerBar = int(res.getInt("beatsPerBar", 4));
         r.loopSeconds = float(res["loopSeconds"].toDouble(0));
-        r.summary = res.getStr("summary", def_.name);
+        r.summary = res.getStr("summary");
         r.ok = true;
         return r;
     }
@@ -206,62 +185,82 @@ std::unique_ptr<gen::SoundProviderRegistry> registryFor(const Workspace& ws) {
     return reg;
 }
 
-gen::SoundKind kindOf(const Json& p, gen::SoundKind def) {
-    gen::SoundKind k = def;
-    if (p.has("kind") && !gen::soundKindFromName(p.getStr("kind"), k)) throw std::runtime_error("kind must be effect, ambient or music");
-    return k;
-}
-
-gen::SoundRequest requestOf(const Json& p, gen::SoundKind kind) {
-    Json spec = Json::object();
-    for (const char* k : {"text", "seed", "variations", "duration", "bpm", "bars", "beatsPerBar", "key", "scale", "sampleRate"})
-        if (p.has(k)) spec.set(k, p[k]);
+gen::SoundRequest requestOf(const Json& with) {
+    gen::SoundKind kind = gen::SoundKind::Effect;
+    gen::soundKindFromName(with.getStr("kind"), kind);
     gen::SoundRequest q;
     std::string provider, err;
-    if (!gen::soundRequestFromJson(spec, kind, q, provider, err)) throw std::runtime_error(err);
+    if (!gen::soundRequestFromJson(with["request"], kind, q, provider, err)) throw std::runtime_error(err);
     return q;
 }
 
-Json stemInfo(const gen::SoundStem& s, bool audioData) {
+Json stemInfo(const gen::SoundStem& s) {
     Json o = Json::object();
     o.set("name", Json::string(s.name));
-    o.set("intensity", Json::number(double(s.intensity), 3));
-    o.set("seconds", Json::number(double(s.clip->seconds()), 3));
+    o.set("intensity", exactNumber(s.intensity));
+    o.set("seconds", exactNumber(s.clip->seconds()));
     o.set("channels", Json::number(int64_t(s.clip->channels)));
     o.set("sampleRate", Json::number(int64_t(s.clip->sampleRate)));
     int peak = 0;
     for (auto v : s.clip->pcm) peak = std::max(peak, std::abs(int(v)));
-    o.set("peak", Json::number(double(peak) / 32768.0, 4));
-    o.set("rms", Json::number(double(s.clip->rms), 4));
-    if (audioData) o.set("wav_base64", Json::string(base64Encode(gen::encodeWav(s.clip->pcm, s.clip->channels, s.clip->sampleRate))));
+    o.set("peak", Json::number(int64_t(peak)));
+    o.set("rms", exactNumber(s.clip->rms));
     return o;
 }
 
-Json words(const std::vector<std::string>& w) {
-    Json a = Json::array();
-    for (const auto& x : w) a.push(Json::string(x));
-    return a;
-}
-
-gen::SoundResult run(const Workspace& ws, const gen::SoundRequest& q, const std::string& provider) {
-    auto reg = registryFor(ws);
-    gen::SoundResult r = gen::generateSound(q, provider, nullptr, reg.get());
-    if (!r.ok) throw std::runtime_error(r.error.empty() ? "generation failed" : r.error);
+Json providers(const Workspace& ws) {
+    Json list = Json::array();
+    for (const auto& i : registryFor(ws)->list()) {
+        Json o = Json::object();
+        o.set("id", Json::string(i.id));
+        o.set("name", Json::string(i.name));
+        const std::pair<const char*, bool> marks[] = {{"effect", i.caps.effects}, {"ambient", i.caps.ambient}, {"music", i.caps.music},
+            {"deterministic", i.caps.deterministic}, {"runtime", i.caps.runtime}, {"remote", i.caps.remote}};
+        for (const auto& [key, is] : marks) o.set(key, Json::fromBool(is));
+        list.push(std::move(o));
+    }
+    Json r = Json::object();
+    r.set("list", std::move(list));
+    r.set("archetypes", words(gen::effectArchetypes()));
+    r.set("moods", words(gen::musicMoods()));
+    r.set("styles", words(gen::musicStyles()));
     return r;
 }
 
-Json readBank(const Workspace& ws, std::string& before, bool& existed) {
-    const fs::path f = fs::path(ws.project.dir) / "audio.json";
-    existed = fs::is_regular_file(f);
-    if (!existed) { before.clear(); return Json::object(); }
-    before = readFile(f);
-    try {
-        Json j = Json::parse(before);
-        if (!j.isObject()) throw std::runtime_error("audio.json must be an object");
-        return j;
-    } catch (const std::exception& e) {
-        throw std::runtime_error(std::string("audio.json is not valid JSON, fix it first: ") + e.what());
+Json make(const Workspace& ws, const Json& with) {
+    const gen::SoundRequest q = requestOf(with);
+    const auto reg = registryFor(ws);
+    const gen::SoundResult res = gen::generateSound(q, with.getStr("provider"), nullptr, reg.get());
+    if (!res.ok) throw std::runtime_error(res.error.empty() ? "generation failed" : res.error);
+    const std::string bake = with.getStr("bake");
+    const size_t most = size_t(with.getInt("audio", 0));
+    size_t bytes = 0;
+    Json stems = Json::array(), kept = Json::array();
+    for (const auto& s : res.stems) {
+        bytes += s.clip->pcm.size() * 2;
+        Json one = stemInfo(s);
+        if (!bake.empty()) {
+            const std::string file = bake + (q.kind == gen::SoundKind::Music ? s.name : std::to_string(stems.size() + 1)) + ".wav";
+            writeFile(fs::path(ws.project.dir) / file, gen::encodeWav(s.clip->pcm, s.clip->channels, s.clip->sampleRate));
+            one.set("file", Json::string(file));
+        }
+        kept.push(bytes <= most ? Json::string(wavBase64(s.clip->pcm, s.clip->channels, s.clip->sampleRate)) : Json());
+        stems.push(std::move(one));
     }
+    Json r = Json::object();
+    r.set("provider", Json::string(res.provider));
+    r.set("summary", Json::string(res.summary));
+    r.set("matched", words(res.matched));
+    r.set("ignored", words(res.ignored));
+    r.set("stems", std::move(stems));
+    r.set("bytes", Json::number(int64_t(bytes)));
+    r.set("bpm", exactNumber(res.bpm));
+    r.set("beatsPerBar", Json::number(int64_t(res.beatsPerBar)));
+    r.set("loopSeconds", exactNumber(res.loopSeconds));
+    r.set("request", gen::soundRequestToJson(q));
+    if (q.kind != gen::SoundKind::Music) r.set("synth", gen::synthToJson(gen::describeEffect(q.text, q.seed, 0, q.duration).layers));
+    if (most) r.set("kept", std::move(kept));
+    return r;
 }
 
 void saveBank(Workspace& ws, const Json& bank, const std::string& what) {
@@ -283,355 +282,79 @@ void saveBank(Workspace& ws, const Json& bank, const std::string& what) {
     ws.note({Change::Project, 0, 0, -1, -1, -1, what});
 }
 
-std::string bakeStem(const Workspace& ws, const std::string& folder, const std::string& file, const gen::SoundStem& st) {
-    const std::string rel = folder + "/" + file;
-    writeFile(fs::path(ws.project.dir) / rel, gen::encodeWav(st.clip->pcm, st.clip->channels, st.clip->sampleRate));
-    return rel;
-}
-
-const char* kContactProps =
-    R"("material":{"description":"name from audio_contact_materials or {base, density, young, poisson, loss, grain, rough, friction}"},)"
-    R"("shape":{"type":"object","description":"{box:[x,y,z]} | {sphere:radius} | {capsule:[radius,height]} | {cylinder:[radius,height]}, metres; wall: thickness of a hollow body"},)"
-    R"("against":{"description":"material of the other body, default concrete"},"againstShape":{"type":"object"},)"
-    R"("speed":{"description":"m/s, or [slow, fast]: one variation per speed"},"variations":{"type":"integer","minimum":1,"maximum":8},)"
-    R"("motion":{"enum":["impact","scrape","roll"]},"force":{"type":"number","description":"N, scrape and roll; default: the weight"},)"
-    R"("at":{"type":"array","description":"point of the blow, -1..1 of the half size; default: the lower side"},)"
-    R"("held":{"type":"number","minimum":0,"maximum":1},"seconds":{"type":"number"},"seed":{"type":"integer","minimum":0})";
-Json contactOf(const Json& p) {
-    Json c = Json::object();
-    for (const char* k : {"material", "shape", "against", "againstShape", "speed", "variations", "motion", "force", "at", "held", "seconds", "seed"}) if (p.has(k)) c.set(k, p[k]);
-    return c;
-}
-// Stems with loudness, plus what vibrates: the strongest tones a person can name.
-Json contactInfo(const Json& c, bool audioData, std::string& summary) {
+Json contact(const Json& with) {
     using namespace audio::contact;
+    const Json& c = with["contact"];
     const Body body = Body::make(materialFromJson(c["material"], "material"), shapeFromJson(c["shape"], "shape"));
-    Json stems = Json::array(), modes = Json::array();
-    char line[200];
-    double loudest = 0, longest = 0;
-    int i = 0;
+    const bool audio = with.getBool("audio");
+    Json stems = Json::array(), tones = Json::array(), kept = Json::array();
     for (const auto& sound : contactFromJson(c, "contact")) {
         gen::SoundStem st;
         float volume = 1;
         st.clip = audio::contact::toClip(sound, &volume);
-        st.name = "variation " + std::to_string(++i);
-        Json o = stemInfo(st, audioData);
-        o.set("decibels", Json::number(double(sound.decibels()), 1));
-        o.set("volume", Json::number(double(volume), 3));
-        loudest = std::max(loudest, double(sound.decibels()));
-        longest = std::max(longest, double(sound.pressure.size()) / sound.sampleRate);
+        Json o = stemInfo(st);
+        o.set("decibels", exactNumber(sound.decibels()));
+        o.set("volume", exactNumber(volume));
+        o.set("length", exactNumber(double(sound.pressure.size()) / sound.sampleRate));
+        if (audio) kept.push(Json::string(wavBase64(st.clip->pcm, st.clip->channels, st.clip->sampleRate)));
         stems.push(std::move(o));
     }
     for (int k = 0; k < std::min(body.modes(), 12); ++k) {
-        Json o = Json::object();
-        o.set("hz", Json::number(double(body.frequency(k)), 1));
-        o.set("seconds", Json::number(double(body.ring(k)), 3));
-        modes.push(std::move(o));
+        Json tone = Json::array();
+        tone.push(exactNumber(body.frequency(k)));
+        tone.push(exactNumber(body.ring(k)));
+        tones.push(std::move(tone));
     }
-    std::snprintf(line, sizeof line, "%s, %.3g kg: %d audible vibrations%s, %.0f dB at 1 m, %.2f s", body.material().name.c_str(), double(body.mass()), body.modes(),
-                  body.modes() ? (" from " + std::to_string(int(std::lround(body.frequency(0)))) + " Hz").c_str() : "", loudest, longest);
-    summary = line;
     Json r = Json::object();
-    r.set("summary", Json::string(summary));
-    r.set("mass", Json::number(double(body.mass()), 4));
-    r.set("modes", modes);
-    r.set("stems", stems);
-    r.set("contact", c);
+    r.set("name", Json::string(body.material().name));
+    r.set("mass", exactNumber(body.mass()));
+    r.set("count", Json::number(int64_t(body.modes())));
+    r.set("tones", std::move(tones));
+    r.set("stems", std::move(stems));
+    if (audio) r.set("kept", std::move(kept));
     return r;
 }
 
-const char* kGenProps =
-    R"("text":{"type":"string","description":"what it should sound like, any of the supported languages - English, Russian"},)"
-    R"("seed":{"type":"integer","minimum":0},"duration":{"type":"number","minimum":0,"maximum":150},)"
-    R"("provider":{"type":"string","description":"provider id from audio_generate_providers; default: built-in procedural"},)";
+Json contactMaterials() {
+    Json list = Json::array();
+    for (const auto& m : audio::contact::materials()) {
+        Json o = Json::object();
+        o.set("name", Json::string(m.name));
+        const std::pair<const char*, double> values[] = {{"density", m.density}, {"young", m.young}, {"poisson", m.poisson}, {"loss", m.loss},
+            {"grain", m.grain}, {"rough", m.rough}, {"friction", m.friction}};
+        for (const auto& [key, value] : values) o.set(key, exactNumber(value));
+        list.push(std::move(o));
+    }
+    return list;
+}
 
 } // namespace
 
-Json readAudioBank(const Workspace& ws) { std::string before; bool existed; return readBank(ws, before, existed); }
-void saveAudioBank(Workspace& ws, const Json& bank, const std::string& what) { saveBank(ws, bank, what); }
+Json exactNumber(double v) {
+    char text[40];
+    std::snprintf(text, sizeof text, "%.17g", std::isfinite(v) ? v : 0.0);
+    return Json::numberText(text);
+}
 
-void registerSoundGenOps(Workspace& ws) {
-    Workspace* w = &ws;
-    auto add = [&ws](const char* name, const char* desc, const std::string& schema, Workspace::OpFn fn) {
-        ws.registerOp({name, desc, Json::parse(schema), std::move(fn), false});
-    };
-    add("audio_generate_providers",
-        "Sound generation providers: the built-in deterministic ones (sfx.procedural: effects and ambience from words; "
-        "music.procedural: adaptive music from words) and the open game's process providers (audio/providers.json, e.g. a "
-        "learned text-to-audio model). Lists ids, capabilities, whether a provider may run inside a game build (runtime) "
-        "or is baked into files by the editor, the effect archetypes, music moods and styles the built-ins understand.",
-        R"({"properties":{},"additionalProperties":false})", [w](const Json&) {
-            auto reg = registryFor(*w);
-            Json list = Json::array();
-            for (const auto& i : reg->list()) {
-                Json o = Json::object();
-                o.set("id", Json::string(i.id));
-                o.set("name", Json::string(i.name));
-                Json kinds = Json::array();
-                if (i.caps.effects) kinds.push(Json::string("effect"));
-                if (i.caps.ambient) kinds.push(Json::string("ambient"));
-                if (i.caps.music) kinds.push(Json::string("music"));
-                o.set("kinds", kinds);
-                o.set("deterministic", Json::fromBool(i.caps.deterministic));
-                o.set("runtime", Json::fromBool(i.caps.runtime));
-                o.set("remote", Json::fromBool(i.caps.remote));
-                list.push(std::move(o));
-            }
-            Json r = Json::object();
-            r.set("providers", list);
-            r.set("archetypes", words(gen::effectArchetypes()));
-            r.set("moods", words(gen::musicMoods()));
-            r.set("styles", words(gen::musicStyles()));
-            r.set("summary", Json::string(std::to_string(list.size()) + " provider(s)"));
-            return r;
-        });
-    add("audio_generate_preview",
-        "Render a sound or a piece of music from a description without saving anything. Returns the provider's summary, the "
-        "words it understood and ignored, per stem (effect: one per variation; music: pad, bass, melody, drums with the adaptive "
-        "intensity at which each fades in) length / peak / loudness and, with includeAudio, a WAV as base64 for listening "
-        "(effects include it by default). For built-in effects also returns the editable synth layers (audio.json 'synth').",
-        std::string(R"({"properties":{)") + kGenProps +
-            R"("kind":{"enum":["effect","ambient","music"]},"variations":{"type":"integer","minimum":1,"maximum":8},
-            "bpm":{"type":"number"},"bars":{"type":"integer","minimum":1,"maximum":64},"beatsPerBar":{"type":"integer"},"key":{"type":"string"},
-            "scale":{"type":"string"},"includeAudio":{"type":"boolean"}},"required":["text"],"additionalProperties":false})",
-        [w](const Json& p) {
-            const gen::SoundKind kind = kindOf(p, gen::SoundKind::Effect);
-            const gen::SoundRequest q = requestOf(p, kind);
-            const gen::SoundResult res = run(*w, q, p.getStr("provider"));
-            const bool audioData = p.has("includeAudio") ? p.getBool("includeAudio") : kind != gen::SoundKind::Music;
-            size_t bytes = 0;
-            Json stems = Json::array();
-            for (const auto& s : res.stems) {
-                bytes += s.clip->pcm.size() * 2;
-                stems.push(stemInfo(s, audioData && bytes <= kMaxPreviewBytes));
-            }
-            Json r = Json::object();
-            r.set("provider", Json::string(res.provider));
-            r.set("summary", Json::string(res.summary));
-            r.set("matched", words(res.matched));
-            r.set("ignored", words(res.ignored));
-            r.set("stems", stems);
-            if (res.bpm > 0) { r.set("bpm", Json::number(double(res.bpm), 2)); r.set("beatsPerBar", Json::number(int64_t(res.beatsPerBar))); }
-            if (res.loopSeconds > 0) r.set("loopSeconds", Json::number(double(res.loopSeconds), 3));
-            if (res.provider == "sfx.procedural") r.set("synth", gen::synthToJson(gen::describeEffect(q.text, q.seed, 0, q.duration).layers));
-            r.set("generate", gen::soundRequestToJson(q, p.getStr("provider")));
-            if (audioData && bytes > kMaxPreviewBytes) r.set("note", Json::string("audio omitted for stems past 12 MB; bake to listen"));
-            return r;
-        });
-    add("audio_contact_materials",
-        "Materials of contact sounds (docs/contact-sound.md): density, stiffness, losses and roughness of steel, glass, wood, "
-        "stone and others. A sound or a physics body names one of them, or changes single values with {\"base\": name, ...}.",
-        R"({"properties":{},"additionalProperties":false})", [](const Json&) {
-            Json list = Json::array();
-            for (const auto& m : audio::contact::materials()) {
-                Json o = Json::object();
-                o.set("name", Json::string(m.name));
-                o.set("density", Json::number(double(m.density), 1));
-                o.set("young", Json::number(double(m.young), 0));
-                o.set("poisson", Json::number(double(m.poisson), 3));
-                o.set("loss", Json::number(double(m.loss), 5));
-                o.set("grain", Json::number(double(m.grain), 6));
-                o.set("rough", Json::number(double(m.rough), 3));
-                o.set("friction", Json::number(double(m.friction), 3));
-                list.push(std::move(o));
-            }
-            Json r = Json::object();
-            r.set("summary", Json::string(std::to_string(list.size()) + " materials"));
-            r.set("materials", list);
-            return r;
-        });
-    add("audio_contact_preview",
-        "Compute the sound of an object that hits, scrapes over or rolls on another one from its material, size and speed; saves "
-        "nothing. Returns the mass, the tones and how long they ring, per variation length / loudness in dB at 1 m and a WAV as "
-        "base64 (includeAudio, default true).",
-        std::string(R"({"properties":{)") + kContactProps + R"(,"includeAudio":{"type":"boolean"}},"required":["material","shape"],"additionalProperties":false})",
-        [](const Json& p) { std::string summary; return contactInfo(contactOf(p), p.getBool("includeAudio", true), summary); });
-    add("audio_contact_sound",
-        "Add or replace a sound of the open game's audio.json that is computed from a contact: stores {\"contact\": {...}}, no "
-        "files; the bank computes it when it loads. Scrape and roll become loops. Other keys of an existing entry are kept. The "
-        "engine checks the bank before it is saved.",
-        std::string(R"({"properties":{"name":{"type":"string"},)") + kContactProps + R"(,"bus":{"enum":["sfx","ui","ambient"]},"volume":{"type":"number"}},"required":["name","material","shape"],"additionalProperties":false})",
-        [w](const Json& p) {
-            needProject(*w);
-            const std::string name = p.getStr("name");
-            if (!safeName(name)) throw std::runtime_error("name: letters, digits, _ - . (<= 64)");
-            const Json c = contactOf(p);
-            std::string summary, before;
-            Json r = contactInfo(c, false, summary);
-            bool existed = false;
-            Json bank = readBank(*w, before, existed);
-            Json& sounds = bank.member("sounds");
-            const bool replaced = sounds.has(name);
-            Json entry = replaced && sounds[name].isObject() ? sounds[name] : Json::object();
-            for (const char* k : {"file", "files", "synth", "generate", "contact"}) entry.erase(k);
-            entry.set("contact", c);
-            if (p.has("bus")) entry.set("bus", p["bus"]);
-            if (p.has("volume")) entry.set("volume", p["volume"]);
-            if (p.has("motion")) entry.set("loop", Json::fromBool(p.getStr("motion") != "impact"));
-            sounds.set(name, entry);
-            saveBank(*w, bank, std::string(replaced ? "Звук заменён: " : "Звук создан: ") + name);
-            r.set("ok", Json::fromBool(true));
-            r.set("name", Json::string(name));
-            r.set("entry", entry);
-            r.set("summary", Json::string("audio.json: sound '" + name + "' " + (replaced ? "replaced: " : "added: ") + summary));
-            return r;
-        });
-    add("audio_generate_sound",
-        "Add or replace a sound of the open game's audio.json from a description. mode 'describe' (default for the built-in "
-        "provider) stores {\"generate\": ...}: tiny, deterministic, rendered when the bank loads and editable on pause in MARKUP "
-        "(sound-gen:NAME). mode 'bake' writes WAV files to sounds/gen/NAME_N.wav and stores \"files\" (always used for model "
-        "providers, whose output never runs in a game build). mode 'synth' stores the built-in recipe as editable synth layers. "
-        "Other keys of an existing entry (volume, pitch, groups, distances) are kept; bus / volume / loop / spatial may be set. "
-        "The engine checks the bank before it is saved.",
-        std::string(R"({"properties":{"name":{"type":"string"},)") + kGenProps +
-            R"("kind":{"enum":["effect","ambient"]},"variations":{"type":"integer","minimum":1,"maximum":8},
-            "mode":{"enum":["describe","bake","synth"]},"bus":{"enum":["sfx","ui","voice","ambient"]},"volume":{"type":"number"},
-            "loop":{"type":"boolean"},"spatial":{"type":"boolean"}},"required":["name","text"],"additionalProperties":false})",
-        [w](const Json& p) {
-            needProject(*w);
-            const std::string name = p.getStr("name");
-            if (!safeName(name)) throw std::runtime_error("name: letters, digits, _ - . (<= 64)");
-            const std::string provider = p.getStr("provider");
-            const gen::SoundKind kind = kindOf(p, p.getStr("bus") == "ambient" || p.getBool("loop") ? gen::SoundKind::Ambient : gen::SoundKind::Effect);
-            const gen::SoundRequest q = requestOf(p, kind);
-            const bool builtin = provider.empty() || provider == "sfx.procedural";
-            const std::string mode = p.getStr("mode", builtin ? "describe" : "bake");
-            if (!builtin && mode != "bake") throw std::runtime_error("model providers are baked into files: use mode 'bake'");
-            const gen::SoundResult res = run(*w, q, provider);   // also validates the description for 'describe'
-            std::string before;
-            bool existed = false;
-            Json bank = readBank(*w, before, existed);
-            Json& sounds = bank.member("sounds");
-            Json entry = sounds.has(name) && sounds[name].isObject() ? sounds[name] : Json::object();
-            for (const char* k : {"file", "files", "synth", "generate", "contact"}) entry.erase(k);
-            Json files = Json::array();
-            if (mode == "describe") {
-                entry.set("generate", gen::soundRequestToJson(q));
-            } else if (mode == "synth") {
-                entry.set("synth", gen::synthToJson(gen::describeEffect(q.text, q.seed, 0, q.duration).layers));
-            } else {
-                for (size_t i = 0; i < res.stems.size(); ++i)
-                    files.push(Json::string(bakeStem(*w, "sounds/gen", name + "_" + std::to_string(i + 1) + ".wav", res.stems[i])));
-                entry.set("files", files);
-            }
-            if (p.has("bus")) entry.set("bus", Json::string(p.getStr("bus")));
-            if (p.has("volume")) entry.set("volume", p["volume"]);
-            if (p.has("loop")) entry.set("loop", Json::fromBool(p.getBool("loop")));
-            if (p.has("spatial")) entry.set("spatial", Json::fromBool(p.getBool("spatial")));
-            const bool replaced = sounds.has(name);
-            sounds.set(name, entry);
-            saveBank(*w, bank, std::string(replaced ? "Звук заменён: " : "Звук создан: ") + name);
-            Json r = Json::object();
-            r.set("ok", Json::fromBool(true));
-            r.set("name", Json::string(name));
-            r.set("mode", Json::string(mode));
-            r.set("entry", entry);
-            r.set("files", files);
-            r.set("provider", Json::string(res.provider));
-            r.set("matched", words(res.matched));
-            r.set("ignored", words(res.ignored));
-            r.set("summary", Json::string("audio.json: sound '" + name + "' " + (replaced ? "replaced" : "added") + " (" + mode + "): " + res.summary));
-            return r;
-        });
-    add("audio_generate_music",
-        "Add or replace music of the open game's audio.json from a description (mood, style, tempo, bars, key, mode). mode "
-        "'describe' (default for the built-in provider) stores {\"generate\": ...}: adaptive stems (pad, bass, melody, drums) "
-        "rendered at load with their bpm grid, seamless loop and intensity layers (setMusicIntensity), editable on pause in "
-        "MARKUP (music-gen:NAME). mode 'bake' writes the stems to music/gen/NAME_STEM.wav and stores them as \"layers\" with "
-        "bpm and loop points (always for model providers). Volume / transition of an existing entry are kept.",
-        std::string(R"({"properties":{"name":{"type":"string"},)") + kGenProps +
-            R"("bpm":{"type":"number","minimum":40,"maximum":240},"bars":{"type":"integer","minimum":1,"maximum":64},
-            "beatsPerBar":{"type":"integer","minimum":2,"maximum":7},"key":{"type":"string"},"scale":{"type":"string"},
-            "mode":{"enum":["describe","bake"]},"volume":{"type":"number"}},"required":["name","text"],"additionalProperties":false})",
-        [w](const Json& p) {
-            needProject(*w);
-            const std::string name = p.getStr("name");
-            if (!safeName(name)) throw std::runtime_error("name: letters, digits, _ - . (<= 64)");
-            const std::string provider = p.getStr("provider");
-            const gen::SoundRequest q = requestOf(p, gen::SoundKind::Music);
-            const bool builtin = provider.empty() || provider == "music.procedural";
-            const std::string mode = p.getStr("mode", builtin ? "describe" : "bake");
-            if (!builtin && mode != "bake") throw std::runtime_error("model providers are baked into files: use mode 'bake'");
-            const gen::SoundResult res = run(*w, q, provider);
-            std::string before;
-            bool existed = false;
-            Json bank = readBank(*w, before, existed);
-            Json& music = bank.member("music");
-            Json entry = music.has(name) && music[name].isObject() ? music[name] : Json::object();
-            for (const char* k : {"files", "layers", "generate", "loopStart", "loopEnd", "bpm", "beatsPerBar"}) entry.erase(k);
-            Json layers = Json::array();
-            if (mode == "describe") {
-                entry.set("generate", gen::soundRequestToJson(q));
-            } else {
-                for (const auto& st : res.stems) {
-                    Json l = Json::object();
-                    l.set("file", Json::string(bakeStem(*w, "music/gen", name + "_" + st.name + ".wav", st)));
-                    l.set("intensity", Json::number(double(st.intensity), 3));
-                    layers.push(std::move(l));
-                }
-                if (res.stems.size() == 1) {
-                    Json one = Json::array();
-                    one.push(layers[0]["file"]);
-                    entry.set("files", std::move(one));
-                } else {
-                    entry.set("layers", layers);
-                }
-                if (res.bpm > 0) { entry.set("bpm", Json::number(double(res.bpm), 2)); entry.set("beatsPerBar", Json::number(int64_t(res.beatsPerBar))); }
-                if (res.loopSeconds > 0) { entry.set("loopStart", Json::number(int64_t(0))); entry.set("loopEnd", Json::number(double(res.loopSeconds), 4)); }
-            }
-            if (p.has("volume")) entry.set("volume", p["volume"]);
-            const bool replaced = music.has(name);
-            music.set(name, entry);
-            saveBank(*w, bank, std::string(replaced ? "Музыка заменена: " : "Музыка создана: ") + name);
-            Json r = Json::object();
-            r.set("ok", Json::fromBool(true));
-            r.set("name", Json::string(name));
-            r.set("mode", Json::string(mode));
-            r.set("entry", entry);
-            r.set("provider", Json::string(res.provider));
-            r.set("matched", words(res.matched));
-            r.set("ignored", words(res.ignored));
-            r.set("summary", Json::string("audio.json: music '" + name + "' " + (replaced ? "replaced" : "added") + " (" + mode + "): " + res.summary));
-            return r;
-        });
-    add("audio_generate_livepatch",
-        "The LivePatch payload that changes a sound or music of the running game on pause (MARKUP), rendered on the device by "
-        "the built-in providers: target sound-gen:NAME (a description or synth layers; preview plays it once) or music-gen:NAME. "
-        "Returns {kind: \"Sound\", target, payload_base64} for livepatch_propose and the audio.json value to carry over after Accept "
-        "(audio_generate_sound / audio_generate_music with mode 'describe', or game_file_write).",
-        R"({"properties":{"target":{"enum":["sound","music"]},"name":{"type":"string"},"text":{"type":"string"},"synth":{},
-            "seed":{"type":"integer","minimum":0},"variations":{"type":"integer","minimum":1,"maximum":8},"duration":{"type":"number"},
-            "bpm":{"type":"number"},"bars":{"type":"integer"},"key":{"type":"string"},"scale":{"type":"string"},"preview":{"type":"boolean"}},
-            "required":["target","name"],"additionalProperties":false})",
-        [](const Json& p) {
-            const bool music = p.getStr("target") == "music";
-            const std::string name = p.getStr("name");
-            if (!safeName(name)) throw std::runtime_error("name: letters, digits, _ - . (<= 64)");
-            Json header = Json::object();
-            if (p.has("synth")) {
-                if (music) throw std::runtime_error("synth layers are for sounds");
-                std::vector<audio::SynthLayer> layers;
-                std::string err;
-                if (!audio::parseSynth(p["synth"], layers, err)) throw std::runtime_error(err);
-                header.set("synth", p["synth"]);
-            } else {
-                const gen::SoundRequest q = requestOf(p, music ? gen::SoundKind::Music : gen::SoundKind::Effect);
-                header.set("generate", gen::soundRequestToJson(q));
-            }
-            if (!music && p.getBool("preview")) header.set("preview", Json::fromBool(true));
-            const std::string h = header.dump(-1);
-            if (h.size() > 4096) throw std::runtime_error("payload header larger than 4096 bytes");
-            std::string raw = "LPSGEN1\n";
-            for (int i = 0; i < 4; ++i) raw += char((h.size() >> (8 * i)) & 0xFF);
-            raw += h;
-            Json r = Json::object();
-            r.set("kind", Json::string("Sound"));
-            r.set("target", Json::string((music ? "music-gen:" : "sound-gen:") + name));
-            r.set("payload_base64", Json::string(base64Encode(raw)));
-            r.set("carry_over", header.has("synth") ? header["synth"] : header["generate"]);
-            r.set("summary", Json::string("LivePatch " + std::string(music ? "music-gen:" : "sound-gen:") + name + " (" + std::to_string(raw.size()) + " bytes)"));
-            return r;
-        });
+std::string wavBase64(const std::vector<int16_t>& pcm, int channels, int rate) { return base64Encode(gen::encodeWav(pcm, channels, rate)); }
+
+std::optional<Json> soundAnswer(Workspace& ws, const std::string& what, const Json& with) {
+    if (what == "sound.providers") return providers(ws);
+    if (what == "sound.make") return make(ws, with);
+    if (what == "sound.request") return gen::soundRequestToJson(requestOf(with));
+    if (what == "sound.contact") return contact(with);
+    if (what == "sound.materials") return contactMaterials();
+    if (what == "sound.synth") {
+        std::vector<audio::SynthLayer> layers;
+        std::string err;
+        if (!audio::parseSynth(with, layers, err)) throw std::runtime_error(err);
+        return Json::fromBool(true);
+    }
+    if (what == "sound.save") {
+        saveBank(ws, with["bank"], with.getStr("note"));
+        return Json::fromBool(true);
+    }
+    return soundSpaceAnswer(ws, what, with);
 }
 
 } // namespace nemi::editor

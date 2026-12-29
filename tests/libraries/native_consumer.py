@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Build an external native module with the actual engine CMake, then relocate its source export."""
-import json
-import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]
+sys.path.insert(0,str(ROOT/"tests/build"))
+import exported_sources
 
 def run(command):
     result=subprocess.run(command,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
@@ -26,22 +27,8 @@ with tempfile.TemporaryDirectory(prefix='rts-native-libraries-') as temp:
     build(ROOT,project,tmp/'build-external')
     print('External game native module compiled with selected per-skill libraries')
     # Use the real source-export directory list, so removing libraries from it breaks this test.
-    code=(ROOT/'tools/nemibuild/main.cpp').read_text()
-    body=code.split('void exportSources(',1)[1].split('// Native plugins',1)[0]
-    match=re.search(r'for \(const char\* d : \{([^}]+)\}\)',body)
-    assert match, 'source export directory list not found'
     exported=tmp/'exported';exported.mkdir()
-    for directory in re.findall(r'"([^"]+)"',match.group(1)):
-        shutil.copytree(ROOT/directory,exported/directory)
-    shutil.copytree(ROOT/'apps/client',exported/'apps/client')
-    # The single tool sources exportSources copies (the root CMakeLists adds their targets unconditionally).
-    shutil.copytree(ROOT/'tools/migrate',exported/'tools/migrate')
-    (exported/'tools/ecs').mkdir(parents=True)
-    shutil.copy2(ROOT/'tools/ecs/check_ecs.py',exported/'tools/ecs/check_ecs.py')
-    (exported/'tools/speech').mkdir(parents=True)
-    shutil.copy2(ROOT/'tools/speech/say.cpp',exported/'tools/speech/say.cpp')
-    shutil.copy2(ROOT/'CMakeLists.txt',exported/'CMakeLists.txt')
-    shutil.copy2(ROOT/'LICENSE',exported/'LICENSE')   # exportSources copies it: the notices step reads it
+    exported_sources.copy_to(exported)
     shutil.copytree(project/'native',exported/'native')
     # Original project is removed; content/native fallback must use the exported module.
     shutil.rmtree(project)

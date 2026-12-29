@@ -15,6 +15,12 @@ use far_ground
 use far_updates
 use frame_plan
 use game_data
+use gi_bounce
+use gi_lattice
+use gi_pages
+use distance_tree
+use geometry/space
+use gi_tree
 use grain_rays
 use grain_shapes
 use graph
@@ -29,6 +35,8 @@ use lamp_cells
 use lamp_frame
 use lamp_grid
 use lamp_shadow
+use luma_lights
+use moving_lamps
 use lens_focus
 use lightmap_uv
 use lit_probes
@@ -3372,4 +3380,187 @@ fn _open_model(corners: [model_draft.DraftVertex], indices: [int], meshes: [mesh
 
 @export(nemi_fdg_mesh_open_read) fn mesh_open_read(corners: [model_draft.DraftVertex], matters: [mesh_open.OpenMatter], bytes: [u8], key: u64) -> bool! {
 	return mesh_open.read(_open_model(corners, [], [], [], matters), bytes, key)
+}
+
+// ---- light probes that are worked out while the game runs (engine/render/GiUpdateScheduler.h, GiWorldDirtyAccumulator.h, GiAttention.h,
+// GiCpuTraceBudget.h). A `serial` is the last revision that was given; each mark takes the next.
+@export(nemi_fdg_gi_good) fn gi_good(l: gi_lattice.GiLattice) -> bool = gi_lattice.good(l)
+
+@export(nemi_fdg_gi_mark_all) fn gi_mark_all(slots: [gi_lattice.GiSlot], reason: int, serial: long) { gi_lattice.mark_all(slots, reason, serial) }
+
+@export(nemi_fdg_gi_clean) fn gi_clean(slots: [gi_lattice.GiSlot], serial: long) { gi_lattice.clean(slots, serial) }
+
+@export(nemi_fdg_gi_count) fn gi_count(slots: [gi_lattice.GiSlot]) -> gi_lattice.GiCount = gi_lattice.count(slots)
+
+@export(nemi_fdg_gi_good_box) fn gi_good_box(low, high: vec3, more: f32) -> bool = gi_lattice.good_box(low, high)&&gi_lattice.finite(more)&&more>=0.0
+
+// `out` has room for all slots; gives how many were marked.
+@export(nemi_fdg_gi_mark) fn gi_mark(slots: [gi_lattice.GiSlot], l: gi_lattice.GiLattice, low, high: vec3, more: f32, reason: int, serial: long, out: [int]) -> int {
+	return gi_lattice.mark(slots, l, low, high, more, reason, serial, out, 0)
+}
+
+@export(nemi_fdg_gi_place) fn gi_place(l: gi_lattice.GiLattice, at: int) -> vec3 = gi_lattice.place(l, at)
+
+@export(nemi_fdg_gi_claim) fn gi_claim(slots: [gi_lattice.GiSlot], l: gi_lattice.GiLattice, budget: int, focus: vec3, oldest: bool, weights: [f32]) -> [gi_lattice.GiTicket] {
+	return gi_lattice.claim(slots, l, budget, focus, oldest, weights, 0.0, [])
+}
+
+@export(nemi_fdg_gi_claim_near) fn gi_claim_near(slots: [gi_lattice.GiSlot], l: gi_lattice.GiLattice, budget: int, focus: vec3, oldest: bool, floor: f32, sources: [gi_lattice.GiSource]) -> [gi_lattice.GiTicket] {
+	return gi_lattice.claim(slots, l, budget, focus, oldest, [], floor, sources)
+}
+
+@export(nemi_fdg_gi_finish) fn gi_finish(slots: [gi_lattice.GiSlot], at: int, revision: long) -> bool = gi_lattice.finish(slots, at, revision)
+
+@export(nemi_fdg_gi_give_back) fn gi_give_back(slots: [gi_lattice.GiSlot], at: int) -> bool = gi_lattice.give_back(slots, at)
+
+@export(nemi_fdg_gi_moved) fn gi_moved(l: gi_lattice.GiLattice, x, y, z: int) -> gi_lattice.GiLattice = gi_lattice.moved(l, x, y, z)
+
+@export(nemi_fdg_gi_scroll) fn gi_scroll(slots: [gi_lattice.GiSlot], l: gi_lattice.GiLattice, x, y, z, reason: int, serial: long) -> [int] {
+	return gi_lattice.scroll(slots, l, x, y, z, reason, serial)
+}
+
+@export(nemi_fdg_gi_change) fn gi_change(regions: [gi_lattice.GiRegion], many: int, r: gi_lattice.GiRegion, more: f32) -> int = gi_lattice.change(regions, many, r, more)
+
+@export(nemi_fdg_gi_mark_regions) fn gi_mark_regions(slots: [gi_lattice.GiSlot], l: gi_lattice.GiLattice, regions: [gi_lattice.GiRegion], serial: long) -> [int] {
+	return gi_lattice.mark_regions(slots, l, regions, serial)
+}
+
+@export(nemi_fdg_gi_weight) fn gi_weight(place: vec3, floor: f32, sources: [gi_lattice.GiSource]) -> f32 = gi_lattice.weight(place, floor, sources)
+
+@export(nemi_fdg_gi_choose) fn gi_choose(waiting: long, target, cost: f64, most: int) -> int = gi_lattice.choose(waiting, target, cost, most)
+
+@export(nemi_fdg_gi_observe) fn gi_observe(cost: f64, claimed: long, ms: f64) -> f64 = gi_lattice.observe(cost, claimed, ms)
+
+// ---- light that probes get back from walls (engine/render/GiDynamicProbeReference.h, GiDynamicSampling.h)
+@export(nemi_fdg_gi_good_sky) fn gi_good_sky(s: gi_bounce.GiSky) -> bool = gi_bounce.good_sky(s)
+
+@export(nemi_fdg_gi_arrange) fn gi_arrange(lamps: [gi_bounce.GiLamp]) -> int = gi_bounce.arrange(lamps)
+
+@export(nemi_fdg_gi_lamps_changed) fn gi_lamps_changed(slots: [gi_lattice.GiSlot], l: gi_lattice.GiLattice, before, now: [gi_bounce.GiLamp], reach: f32, serial: long) -> [int] {
+	return gi_bounce.lamps_changed(slots, l, before, now, reach, serial)
+}
+
+// With `asked` the rays go to `ask`, else through the triangles.
+@export(nemi_fdg_gi_update) fn gi_update(nodes: [ray_tree.RayNode], rays: [ray_tree.RayTri], tris: [lit_scene.LitTri], colors: [vec3], asked: bool, ask: fn(vec3, vec3, f32, bool) -> gi_bounce.GiSeen, tickets: [gi_lattice.GiTicket], lamps: [gi_bounce.GiLamp], sky: gi_bounce.GiSky, samples: int, reach: f32, rows: [vec4]) -> gi_bounce.GiWork {
+	let world = gi_bounce.GiWorld { scene: lit_scene.scene(nodes, rays, tris, colors), asked: asked, ask: ask }
+	return gi_bounce.update(world, tickets, lamps, sky, samples, reach, rows)
+}
+
+@export(nemi_fdg_gi_sample) fn gi_sample(rows: [vec4], l: gi_lattice.GiLattice, place, normal: vec3) -> vec3 = gi_bounce.sample(rows, l, place, normal)
+
+@export(nemi_fdg_gi_mix) fn gi_mix(l: gi_bounce.GiLayers) -> gi_bounce.GiMixed = gi_bounce.mix(l)
+
+@export(nemi_fdg_gi_good_light) fn gi_good_light(v: vec3) -> bool = gi_bounce.good_light(v)
+
+// ---- trees of boxes for rays on the card (engine/render/GiGpuBvh.h, GiGpuBvhValidator.h, GiGpuCasterRefitTopology.h) and over the pieces
+// of a world (GiChunkedGeometry.h, GiGpuChunkBvhCache.h)
+@export(nemi_fdg_gi_tree) fn gi_tree_of(tris: [gi_tree.GiTri], order: [int]) -> [gi_tree.GiNode] = gi_tree.build(tris, order)
+
+@export(nemi_fdg_gi_over) fn gi_over(boxes: [gi_tree.GiBox], order: [int]) -> [gi_tree.GiNode] = gi_tree.over(boxes, order)
+
+@export(nemi_fdg_gi_above) fn gi_above(boxes: [gi_tree.GiBox], roots: [int]) -> [gi_tree.GiNode] = gi_tree.above(boxes, roots)
+
+@export(nemi_fdg_gi_settle) fn gi_settle(nodes: [gi_tree.GiNode], node, tri: int, to: [gi_tree.GiNode]) { gi_tree.settle(nodes, node, tri, to) }
+
+value struct GiWay {
+	distance: f32
+	nodes, pieces: int
+}
+
+@export(nemi_fdg_gi_walk) fn gi_walk(nodes: [gi_tree.GiNode], order: [int], boxes: [gi_tree.GiBox], from, way: vec3, limit: f32, near: fn(int, f32) -> f32) -> GiWay {
+	let w = gi_tree.GiWalk { nodes: nodes, order: order, boxes: boxes, from: from, way: way, near: near, seen: 0, asked: 0 }
+	let distance = gi_tree.walk(w, limit)
+	return GiWay { distance: distance, nodes: w.seen, pieces: w.asked }
+}
+
+@export(nemi_fdg_gi_trace) fn gi_trace(nodes: [gi_tree.GiNode], tris: [gi_tree.GiTri], from, way: vec3, limit: f32, stack: [int]) -> gi_tree.GiHit {
+	return gi_tree.trace(nodes, tris, gi_tree.Bare { unused: true }, from, way, limit, 0.0, stack)
+}
+
+@export(nemi_fdg_gi_trace_skin) fn gi_trace_skin(nodes: [gi_tree.GiNode], tris: [gi_tree.GiTri], from, way: vec3, limit, more: f32, stack: [int], ask: fn(int, f32, f32, f32) -> f32) -> gi_tree.GiHit {
+	return gi_tree.trace(nodes, tris, gi_tree.Asked { ask: ask }, from, way, limit, more, stack)
+}
+
+@export(nemi_fdg_gi_check) fn gi_check(nodes: [gi_tree.GiNode], tris: [gi_tree.GiTri], most: int) -> gi_tree.GiCheck = gi_tree.check(nodes, tris, most)
+
+@export(nemi_fdg_gi_why) fn gi_why(fault: int) -> str = gi_tree.why(fault)
+
+@export(nemi_fdg_gi_reach) fn gi_reach(l: gi_lattice.GiLattice, way, lamp: f32) -> gi_tree.GiBox = gi_tree.reach(l, way, lamp)
+
+@export(nemi_fdg_gi_touched) fn gi_touched(boxes: [gi_tree.GiBox], r: gi_tree.GiBox, out: [int]) { gi_tree.touched(boxes, r, out) }
+
+@export(nemi_fdg_gi_shape) fn gi_shape(many: int, levels: [gi_tree.GiRow]) -> [gi_tree.GiNode] = gi_tree.shape(many, levels)
+
+@export(nemi_fdg_gi_good_tri) fn gi_good_tri(t: gi_tree.GiTri) -> bool = gi_tree.good_tri(t)
+
+@export(nemi_fdg_gi_refit) fn gi_refit(nodes: [gi_tree.GiNode], tris: [gi_tree.GiTri]) { gi_tree.refit(nodes, tris) }
+
+// ---- places in the buffers of the card (engine/render/GiGpuPagedBvhArena.h, GiGpuSparsePatch.h)
+@export(nemi_fdg_gi_plan) fn gi_plan(pages: [gi_pages.GiPage], pieces: [gi_pages.GiPiece], told: gi_pages.GiLayout, tri_gaps, node_gaps: [gi_pages.GiSpan], tri_limit, node_limit: int, now: [gi_pages.GiPage]) -> gi_pages.GiLayout {
+	return gi_pages.plan(pages, pieces, told, tri_gaps, node_gaps, tri_limit, node_limit, now)
+}
+
+@export(nemi_fdg_gi_put) fn gi_put(p: gi_pages.GiPage, tris: [gi_tree.GiTri], nodes: [gi_tree.GiNode], to_tris: [gi_tree.GiTri], to_nodes: [gi_tree.GiNode]) { gi_pages.put(p, tris, nodes, to_tris, to_nodes) }
+
+@export(nemi_fdg_gi_grow) fn gi_grow(old, need, most: int) -> int = gi_pages.grow(old, need, most)
+
+@export(nemi_fdg_gi_patch) fn gi_patch(old, now: [int], words: int, fresh: bool, parts: [gi_tree.GiRow]) -> gi_pages.GiPatch = gi_pages.patch(old, now, words, fresh, parts)
+
+// ---- LumaWeave: how much work a view may be, lamps of a place, rows for the card
+
+@export(nemi_fdg_luma_limits) fn luma_limits(quality: int) -> luma_lights.LumaLimits = luma_lights.limits(quality)
+
+@export(nemi_fdg_luma_choose) fn luma_choose(quality, wide, high: int, lamps, near, casters: long, most: luma_lights.LumaLimits) -> luma_lights.LumaChoice {
+	return luma_lights.choose(quality, wide, high, lamps, near, casters, most)
+}
+
+@export(nemi_fdg_luma_good_pace) fn luma_good_pace(p: luma_lights.LumaPace, first: int) -> bool = luma_lights.good_pace(p, first)
+
+@export(nemi_fdg_luma_set_pace) fn luma_set_pace(p: luma_lights.LumaPace, quality: int) -> luma_lights.LumaPace = luma_lights.set_pace(p, quality)
+
+@export(nemi_fdg_luma_observe) fn luma_observe(p: luma_lights.LumaPace, ms: f32) -> luma_lights.LumaPace = luma_lights.observe(p, ms)
+
+@export(nemi_fdg_luma_gather) fn luma_gather(lamps: [lamp_cells.SceneLamp], few: [u32], whole: bool, at, normal: vec3, samples: int, seed: u64, seen: fn(int) -> f32) -> luma_lights.LumaGiven {
+	return luma_lights.gather(lamps, few, whole, at, normal, samples, seed, seen)
+}
+
+@export(nemi_fdg_luma_shadow_ray) fn luma_shadow_ray(l: lamp_cells.SceneLamp, at, normal: vec3) -> luma_lights.LumaRay = luma_lights.shadow_ray(l, at, normal)
+
+@export(nemi_fdg_luma_row) fn luma_row(l: lamp_cells.SceneLamp) -> luma_lights.LumaRow = luma_lights.row(l)
+
+@export(nemi_fdg_luma_rows) fn luma_rows(lamps: [lamp_cells.SceneLamp], out: [luma_lights.LumaRow]) { luma_lights.rows(lamps, out) }
+
+@export(nemi_fdg_luma_check) fn luma_check(cells: [lamp_cells.LampCell], list: [u32], lamps: int) -> int = luma_lights.check(cells, list, lamps)
+
+@export(nemi_fdg_luma_keep) fn luma_keep(lamps: [lamp_cells.SceneLamp], focus: vec3, reach: f32, out: [lamp_frame.PointLamp]) -> luma_lights.LumaKept = luma_lights.keep(lamps, focus, reach, out)
+
+@export(nemi_fdg_moving_lamps_read) fn moving_lamps_read(text: str, group: fn(moving_lamps.MovingGroup), color: fn(vec3), names: fn(str, str)) -> moving_lamps.MovingSet! {
+	let m = moving_lamps.read(text)?
+	for g in m.groups { group(g) }
+	for c in m.colors { color(c) }
+	names(m.switch, m.cell)
+	return m.set
+}
+
+@export(nemi_fdg_moving_lamps_at) fn moving_lamps_at(set: moving_lamps.MovingSet, groups: [moving_lamps.MovingGroup], colors: [vec3], seconds: f64, level: f32, out: [lamp_cells.SceneLamp], halos: [moving_lamps.MovingHalo]) -> int {
+	return moving_lamps.at(set, groups, colors, seconds, level, out, halos)
+}
+
+// The nearest triangle of a scene (engine/render/LumaWeaveHybridSdfBvh.h).
+@export(nemi_fdg_distance_tree) fn distance_tree_of(tris: [space.Triangle], nodes: [distance_tree.DistNode], order: [int]) -> int = distance_tree.build(tris, nodes, order)
+
+@export(nemi_fdg_distance_cost) fn distance_cost(nodes: [distance_tree.DistNode], tris: int) -> f64 = distance_tree.cost(nodes, tris)
+
+@export(nemi_fdg_distance_refit) fn distance_refit(tris: [space.Triangle], nodes: [distance_tree.DistNode], order: [int]) -> bool = distance_tree.refit(tris, nodes, order)
+
+@export(nemi_fdg_distance_follow) fn distance_follow(old: distance_tree.DistState, tris: [space.Triangle], nodes: [distance_tree.DistNode], order: [int], topology, geometry: long, allowed: bool, ratio: f64) -> distance_tree.DistState {
+	return distance_tree.follow(old, tris, nodes, order, topology, geometry, allowed, ratio)
+}
+
+@export(nemi_fdg_distance_pack) fn distance_pack(nodes: [distance_tree.DistNode], tris: [space.Triangle], order: [int], origin: space.Vec, rows: [distance_tree.DistRow], out: [distance_tree.DistTri]) -> f64 {
+	return distance_tree.pack(nodes, tris, order, origin, rows, out)
+}
+
+@export(nemi_fdg_distance_nearest) fn distance_nearest(nodes: [distance_tree.DistNode], tris: [space.Triangle], order: [int], p: space.Vec, most: long, stack: [int], ways: [f64]) -> f64 {
+	return distance_tree.nearest(nodes, tris, order, p, most, stack, ways)
 }

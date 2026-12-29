@@ -2,9 +2,8 @@
 // compute-storage support. Keeps the ray tracer bounded by BOTH the host's
 // configured maximum probe batch and the observed CPU cost. The caller can
 // still supply an explicit budget via GiDynamicRuntime::update().
-// This is presentation scheduling, never authoritative world/game state.
+// This is presentation scheduling, never authoritative world/game state. The code is Fledge: engine/fledge/gi_lattice.fdg.
 #pragma once
-#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <stdexcept>
@@ -32,27 +31,12 @@ public:
     size_t maxProbes() const { return maxProbes_; }
     double estimatedProbeMs() const { return costPerProbeMs_; }
 
-    size_t choose(size_t pending) const {
-        if (!pending) return 0;
-        // Cold-start conservative default. At least one probe moves forward
-        // even if one job costs more than the requested CPU frame budget.
-        const double unitMs=costPerProbeMs_>0 ? costPerProbeMs_ : 0.5;
-        const size_t byTime=std::max<size_t>(1,
-            size_t(std::min<double>(double(maxProbes_),
-                                    std::floor(targetMs_/unitMs))));
-        return std::min(pending,std::min(maxProbes_,byTime));
-    }
+    // One probe at least, even if it costs more than the frame has.
+    size_t choose(size_t pending) const;
 
     // Wall time includes CPU ray tracing and RHI atlas upload. Never infer
     // Vulkan/Metal GPU time from these CPU timings.
-    void observe(size_t claimed,double elapsedMilliseconds) {
-        if (!claimed || !std::isfinite(elapsedMilliseconds) ||
-            elapsedMilliseconds<=0) return;
-        const double observed=std::clamp(elapsedMilliseconds/double(claimed),
-                                         0.00001,1000.0);
-        costPerProbeMs_=costPerProbeMs_>0
-            ? .75*costPerProbeMs_+.25*observed : observed;
-    }
+    void observe(size_t claimed,double elapsedMilliseconds);
 
 private:
     double targetMs_=kDefaultTargetMs;
