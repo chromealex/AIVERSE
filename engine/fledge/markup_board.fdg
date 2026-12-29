@@ -1,0 +1,191 @@
+// What one developer draws and writes on the picture of a stopped game: marks, their notes, the comment, and what is to be hidden before
+// anything leaves the device. Everything belongs to one frame: with another picture the drawing begins anew.
+use markup_report as report
+use markup_shapes as shapes
+use redact
+
+struct Board {
+	frame: [u64] // of markup_shapes, zeros: none
+	marks: shapes.Marks // those that are done
+	drawing: bool
+	tool: int // of the mark that is being drawn
+	line: [f32]
+	comment: str
+}
+
+fn _none() -> shapes.Marks = shapes.Marks { tools: [], counts: [], points: [], notes: [] }
+
+fn board() -> Board = Board { frame: array(4, u64(0)), marks: _none(), drawing: false, tool: 0, line: [], comment: "" }
+
+fn forget(b: Board) {
+	b.frame = array(4, u64(0))
+	b.marks = _none()
+	b.drawing = false
+	b.line = []
+	b.comment = ""
+}
+
+// Is the board about this frame?
+fn about(b: Board, f: [u64]) -> bool = b.frame[0]!=0&&shapes.frames_same(b.frame, f, 0)
+
+fn begin(b: Board, f: [u64]) -> bool {
+	if !shapes.frame_good(f, 0) { return false }
+	if about(b, f) { return true }
+	forget(b)
+	b.frame = [f[0], f[1], f[2], f[3]]
+	return true
+}
+
+fn _count(b: Board) -> int = len(b.marks.tools)
+
+// The first number of a mark in the list of points.
+fn _first(m: shapes.Marks, i: int) -> int {
+	var at = 0
+	for k in 0..i { at += m.counts[k]*2 }
+	return at
+}
+
+fn start(b: Board, f: [u64], tool: int, x, y: f32) -> bool {
+	if !about(b, f)||b.drawing||_count(b)>=shapes.MOST_MARKS||!shapes.point_good(x, y)||tool<shapes.PEN||tool>shapes.ARROW { return false }
+	b.drawing = true
+	b.tool = tool
+	b.line = [x, y]
+	return true
+}
+
+// The pen adds a point, every other tool moves its second one.
+fn draw(b: Board, f: [u64], x, y: f32) -> bool {
+	if !about(b, f)||!b.drawing||!shapes.point_good(x, y) { return false }
+	let n = len(b.line)
+	if b.tool==shapes.PEN {
+		if b.line[n-2]==x&&b.line[n-1]==y { return true }
+		if n/2>=shapes.MOST_POINTS { return false }
+	} else if n>2 {
+		b.line[2] = x
+		b.line[3] = y
+		return true
+	}
+	push(b.line, x)
+	push(b.line, y)
+	return true
+}
+
+fn stop(b: Board, f: [u64]) -> bool {
+	if !about(b, f)||!b.drawing { return false }
+	b.drawing = false
+	return true
+}
+
+// The mark is done. One without any size is no mark.
+fn finish(b: Board, f: [u64]) -> bool {
+	if !stop(b, f) { return false }
+	if let box = shapes.bounds(b.line, 0, len(b.line)/2) {
+		if shapes.empty(box) { return false }
+		push(b.marks.tools, b.tool)
+		push(b.marks.counts, len(b.line)/2)
+		push(b.marks.notes, "")
+		for v in b.line { push(b.marks.points, v) }
+		return true
+	}
+	return false
+}
+
+// Takes mark `i` away with its note; those after it move up.
+fn erase(b: Board, f: [u64], i: int) -> bool {
+	let m = b.marks
+	if !about(b, f)||b.drawing||i<0||i>=len(m.tools) { return false }
+	let at = _first(m, i)
+	let after = m.points[at+m.counts[i]*2..len(m.points)]
+	m.points = m.points[0..at]
+	for v in after { push(m.points, v) }
+	remove(m.tools, i)
+	remove(m.counts, i)
+	remove(m.notes, i)
+	return true
+}
+
+fn undo(b: Board, f: [u64]) -> bool = erase(b, f, _count(b)-1)
+
+fn say(b: Board, f: [u64], words: str) -> bool {
+	if !about(b, f)||!report.words_good(words) { return false }
+	b.comment = words
+	return true
+}
+
+fn note(b: Board, f: [u64], i: int, words: str) -> bool {
+	if !about(b, f)||i<0||i>=_count(b)||!report.note_good(words) { return false }
+	b.marks.notes[i] = words
+	return true
+}
+
+// Can it be given to someone? There has to be a mark, and words that say what to do.
+fn ready(b: Board, f: [u64]) -> bool = about(b, f)&&!b.drawing&&_count(b)>0&&report.asks(b.marks.notes, b.comment)
+
+// What is to be given: a copy, which the board does not change any more.
+fn given(b: Board) -> shapes.Marks {
+	let m = b.marks
+	return shapes.Marks { tools: copy(m.tools), counts: copy(m.counts), points: copy(m.points), notes: copy(m.notes) }
+}
+
+// ---- What is hidden ----
+
+const _MOST_HIDDEN = 32
+
+// Boxes that become black in every picture that leaves (two corners in any order), and words that become blank in every text. The boxes are of
+// one picture, the words stay.
+struct Hidden {
+	boxes: [f32]
+	words: [str]
+}
+
+fn hidden() -> Hidden = Hidden { boxes: [], words: [] }
+
+fn hide(h: Hidden, ax, ay, bx, by: f32) -> bool {
+	if len(h.boxes)/4>=_MOST_HIDDEN||!shapes.point_good(ax, ay)||!shapes.point_good(bx, by)||ax==bx||ay==by { return false }
+	for v in [ax, ay, bx, by] { push(h.boxes, v) }
+	return true
+}
+
+fn show_last(h: Hidden) {
+	let n = len(h.boxes)
+	if n>0 { h.boxes = h.boxes[0..n-4] }
+}
+
+// Words with commas between them.
+fn hide_words(h: Hidden, list: str) -> bool {
+	if let words = redact.terms(list) {
+		h.words = words
+		return true
+	}
+	return false
+}
+
+fn next_picture(h: Hidden) { h.boxes = [] }
+
+test "marks of a frame" {
+	let f = [u64(1), u64(2), u64(100), u64(50)]
+	let other = [u64(1), u64(3), u64(100), u64(50)]
+	let b = board()
+	assert !start(b, f, shapes.PEN, 0.1, 0.1)
+	assert begin(b, f)&&!begin(b, array(4, u64(0)))&&about(b, f)&&!about(b, other)
+	assert !start(b, f, 7, 0.1, 0.1)&&!start(b, f, shapes.PEN, 1.5, 0.1)
+	assert start(b, f, shapes.PEN, 0.1, 0.1)&&!start(b, f, shapes.PEN, 0.1, 0.1)&&!ready(b, f)
+	assert draw(b, f, 0.1, 0.1)&&len(b.line)==2&&draw(b, f, 0.2, 0.3)&&draw(b, f, 0.4, 0.3)&&finish(b, f)
+	assert start(b, f, shapes.ARROW, 0.5, 0.5)&&draw(b, f, 0.6, 0.5)&&draw(b, f, 0.7, 0.5)&&finish(b, f)
+	assert start(b, f, shapes.RECTANGLE, 0.5, 0.5)&&!finish(b, f)&&!b.drawing
+	assert b.marks.counts[0]==3&&b.marks.counts[1]==2&&!ready(b, f)
+	assert note(b, f, 1, "bigger")&&!note(b, f, 2, "bigger")&&!note(b, f, 0, "two\nlines")&&ready(b, f)
+	let kept = given(b)
+	assert erase(b, f, 0)&&len(b.marks.points)==4&&b.marks.notes[0]=="bigger"&&len(kept.points)==10
+	assert undo(b, f)&&!undo(b, f)&&say(b, f, "hello")&&!ready(b, f)
+	assert begin(b, other)&&b.comment==""
+}
+
+test "what is hidden" {
+	let h = hidden()
+	assert hide(h, 0.1, 0.1, 0.0, 0.5)&&!hide(h, 0.1, 0.1, 0.1, 0.5)&&len(h.boxes)==4
+	assert hide_words(h, " me , you")&&len(h.words)==2
+	show_last(h)
+	show_last(h)
+	assert len(h.boxes)==0
+}
