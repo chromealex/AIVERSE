@@ -21,34 +21,12 @@ struct WaterVortexFieldComponent {
     bool enabled=true;
 };
 inline constexpr size_t kMaxWaterVortices=16;
-inline bool validWaterVortexField(const WaterVortexFieldComponent& field) {
-    if(!field.enabled || field.vortices.size()>kMaxWaterVortices)return false;
-    for(const auto& vortex:field.vortices) {
-        if(vortex.radius<=Real{} || vortex.radius>10000_fx ||
-           fxAbs(vortex.circulation)>1000_fx ||
-           fxAbs(vortex.radial)>1000_fx)return false;
-    }
-    return true;
+inline std::span<const Real> vortexNumbers(const WaterVortexFieldComponent& field) {
+    static_assert(sizeof(WaterVortex)==5*sizeof(Real));
+    return {reinterpret_cast<const Real*>(field.vortices.data()),field.vortices.size()*5};
 }
-// Local velocity due to a spatially bounded vortex field. The resolved
-// water body still owns base flow; this is an additive optional component.
-inline Vec3 waterVortexVelocity(const WaterVortexFieldComponent* field,
-                               Vec3 point) {
-    if(!field || !validWaterVortexField(*field))return {};
-    Vec2 sum{};
-    for(const auto& vortex:field->vortices) {
-        const Vec2 displacement=point.xz()-vortex.center;
-        const Real distance=displacement.length();
-        if(distance<=Real{} || distance>=vortex.radius)continue;
-        const Vec2 direction=displacement/distance;
-        const Vec2 tangent{-direction.y,direction.x};
-        const Real falloff=1_fx-distance/vortex.radius;
-        const Real weight=falloff*falloff;
-        sum+=tangent*(vortex.circulation*weight)+
-             direction*(vortex.radial*weight);
-    }
-    return {fxClamp(sum.x,-1000_fx,1000_fx),Real{},
-            fxClamp(sum.y,-1000_fx,1000_fx)};
+inline bool validWaterVortexField(const WaterVortexFieldComponent& field) {
+    return field.enabled && WaterMath::goodEddies(vortexNumbers(field));
 }
 // Unified resolved local flow used by both water samplers and presentation.
 // River profile is optional; vortices may be attached to any footprint.
@@ -58,11 +36,24 @@ inline Vec3 waterCurrentWithVortices(
         const WaterCurrentFieldComponent* current,
         const WaterVortexFieldComponent* vortices,
         Vec3 position) {
-    const Vec3 river=waterCurrentAt(body,geometry,current,position);
-    const Vec3 eddy=waterVortexVelocity(vortices,position);
-    return {fxClamp(river.x+eddy.x,-1000_fx,1000_fx),
-            river.y,
-            fxClamp(river.z+eddy.z,-1000_fx,1000_fx)};
+    const bool river=current && current->enabled && geometry && geometry->enabled &&
+        geometry->kind==WaterGeometryKind::RiverSpline;
+    Vec3 flow=body.flow;
+    if(!river && (!vortices || !vortices->enabled)) { // most waters
+        flow.x=fxClamp(flow.x,-1000_fx,1000_fx);
+        flow.z=fxClamp(flow.z,-1000_fx,1000_fx);
+        return flow;
+    }
+    using Numbers=std::span<const Real>;
+    WaterMath::flowAt(flow,river?waterShape(*geometry):Numbers(),river?currentNumbers(*current):Numbers(),
+        river?current->bankFade:Real{},vortices && vortices->enabled?vortexNumbers(*vortices):Numbers(),position.x,position.z);
+    return flow;
+}
+// Local velocity due to a spatially bounded vortex field. The resolved
+// water body still owns base flow; this is an additive optional component.
+inline Vec3 waterVortexVelocity(const WaterVortexFieldComponent* field,
+                               Vec3 point) {
+    return waterCurrentWithVortices({},nullptr,nullptr,field,point);
 }
 inline void io(Archive& a,WaterVortex& v) {
     a(v.center.x,v.center.y,v.radius,v.circulation,v.radial);

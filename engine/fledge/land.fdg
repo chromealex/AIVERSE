@@ -1,0 +1,315 @@
+// A generated landscape (engine/world/TerraWeave.h): heights, climate, what kind of land it is, and where plants stand on it. All in whole
+// numbers and by the place alone, so every machine gets the same, however the land is cut into pieces. A fraction is a number of 65536ths.
+//
+// GPU-TWIN: exempt. Made once when a piece of land loads.
+use plant_soil
+use lattice
+use trees
+
+value struct LandShape {
+	seed: u64
+	base, relief: int // cm
+	period: int // of the largest hills, cm
+	octaves: int
+}
+
+value struct LandAir {
+	seed: u64
+	sea: int // cm
+	warm, damp: int // of 1000
+	period: int // cm
+	varies: int
+	cools: int // of 1000 in 100 m
+}
+
+value struct LandClimate {
+	warm, damp: int
+	kind: int
+}
+
+const DAMP: u64 = 0xf19c54d1 // sets the noise of damp apart from that of warmth
+
+const OCEAN = 0
+const TUNDRA = 1
+const DESERT = 2
+const GRASSLAND = 3
+const FOREST = 4
+const WETLAND = 5
+const ALPINE = 6
+
+fn good_shape(s: LandShape) -> bool = s.period>0&&s.octaves>0&&s.octaves<=12&&s.relief>=0
+
+fn good_air(a: LandAir) -> bool = a.period>0&&a.varies>=0
+
+fn part(a, b: long) -> long = unchecked(a*b)/65536
+
+fn smooth(t: long) -> long = part(part(t, t), 3*65536-2*t)
+
+fn between(a, b, t: long) -> long = a+part(b-a, t)
+
+// A number from -65535 to 65535 for each corner of a grid.
+fn corner(line, row, seed: u64) -> long = long(trees.mix(seed^line^row)&65535)*2-65535
+
+// A place in a cell of the grid of a noise: the lines and rows of its four corners, and how far it is between them, eased.
+value struct LandCell {
+	line0, line1, row0, row1: u64
+	u, v: long
+}
+
+value struct LandSide {
+	first, second: u64
+	part: long
+}
+
+fn _across(x: long, period: int) -> LandSide {
+	let s = lattice.spot(x, period)
+	return LandSide { first: lattice.line(s.cell), second: lattice.line(s.cell+1), part: smooth(s.part) }
+}
+
+fn _along(z: long, period: int) -> LandSide {
+	let s = lattice.spot(z, period)
+	return LandSide { first: lattice.row(s.cell), second: lattice.row(s.cell+1), part: smooth(s.part) }
+}
+
+fn _cell(x, z: LandSide) -> LandCell = LandCell { line0: x.first, line1: x.second, row0: z.first, row1: z.second, u: x.part, v: z.part }
+
+// Several noises of one period at one place share this.
+fn cell(x, z: long, period: int) -> LandCell = _cell(_across(x, period), _along(z, period))
+
+// From -65535 to 65535, smooth over `period` cm.
+fn noise(x, z: long, period: int, seed: u64) -> long = within(cell(x, z, period), seed)
+
+fn within(c: LandCell, seed: u64) -> long {
+	let near = between(corner(c.line0, c.row0, seed), corner(c.line1, c.row0, seed), c.u)
+	return between(near, between(corner(c.line0, c.row1, seed), corner(c.line1, c.row1, seed), c.u), c.v)
+}
+
+// Hills of all sizes together: each next is half as wide and half as high.
+value struct Hills {
+	sum, all, weight: long
+	period: int
+}
+
+fn hills(s: LandShape) -> Hills = Hills { sum: 0, all: 0, weight: 65536, period: s.period }
+fn seed_of(s: LandShape, i: int) -> u64 = s.seed+u64(i)*7919
+
+fn with(h: Hills, noise: long) -> Hills {
+	return Hills { sum: h.sum+part(noise, h.weight), all: h.all+h.weight, weight: max(1, h.weight/2), period: max(1, h.period/2) }
+}
+
+fn high(s: LandShape, h: Hills) -> int = int(_high(s, h.sum, h.all))
+
+fn _high(s: LandShape, sum, all: long) -> long = min(max(long(s.base)+long(s.relief)*sum/all, -2147483648), 2147483647)
+
+fn height(s: LandShape, x, z: long) -> int {
+	var h = hills(s)
+	for i in 0..s.octaves { h = with(h, noise(x, z, h.period, seed_of(s, i))) }
+	return high(s, h)
+}
+
+// The kind of land at a height, by its climate.
+fn kind(warm, damp, height, sea: int) -> int {
+	if height<sea { return OCEAN }
+	if long(height)-sea>300000 { return ALPINE }
+	if warm<250 { return TUNDRA }
+	if damp>750 { return WETLAND }
+	if warm>650&&damp<320 { return DESERT }
+	return damp<440 ? GRASSLAND : FOREST
+}
+
+// The climate at x, z, where the land is `height` cm high.
+fn climate(a: LandAir, x, z: long, height: int) -> LandClimate {
+	let c = cell(x, z, a.period)
+	return weather(a, within(c, a.seed), within(c, a.seed^DAMP), height, 0)
+}
+
+// The climate by the noise of warmth and of damp; `colder` is taken away from the warmth.
+fn weather(a: LandAir, warmth, dampness: long, height: int, colder: long) -> LandClimate {
+	let warm = int(min(max(a.warm+warmth*a.varies/65536-max(0, long(height)-a.sea)*a.cools/10000-colder, 0), 1000))
+	let damp = int(min(max(a.damp+dampness*a.varies/65536, 0), 1000))
+	return LandClimate { warm, damp, kind: kind(warm, damp, height, a.sea) }
+}
+
+// Heights where each of `xs` meets each of `zs`, by rows.
+fn heights(s: LandShape, xs, zs: [long]) -> [int] {
+	let sums = array(len(xs)*len(zs), long(0))
+	var h = hills(s)
+	for i in 0..s.octaves {
+		_add(sums, xs, zs, h.period, h.weight, seed_of(s, i))
+		h = with(h, 0)
+	}
+	let all = h.all
+	return map(sums, sum => high(s, Hills { sum, all, weight: 0, period: 0 }))
+}
+
+// Adds a noise of a grid. What belongs to a column or a row is made once for all of it.
+fn _add(sums: [long], xs, zs: [long], period: int, weight: long, seed: u64) {
+	let columns = map(xs, x => _across(x, period))
+	for j in 0..len(zs) {
+		let row = _along(zs[j], period)
+		for i in 0..len(xs) { sums[j*len(xs)+i] += part(within(_cell(columns[i], row), seed), weight) }
+	}
+}
+
+fn steps(from: long, count, step: int) -> [long] = map(range(0, count), i => from+long(i)*step)
+
+// Heights of (side+1)² corners `step` cm apart, by rows, then their kinds of land.
+fn piece(s: LandShape, a: LandAir, x0, z0: long, side, step: int) -> [int] {
+	let n = (side+1)*(side+1)
+	let xs = steps(x0, side+1, step)
+	let zs = steps(z0, side+1, step)
+	let out = heights(s, xs, zs)
+	let warm = array(n, long(0))
+	let damp = array(n, long(0))
+	_add(warm, xs, zs, a.period, 65536, a.seed)
+	_add(damp, xs, zs, a.period, 65536, a.seed^DAMP)
+	for i in 0..n { push(out, weather(a, warm[i], damp[i], out[i], 0).kind) }
+	return out
+}
+
+// How steep the land is: thousandths of rise over way, along x or z.
+fn slope(s: LandShape, x, z: long, step: int) -> int {
+	var h = hills(s)
+	var west: long = 0
+	var east: long = 0
+	var north: long = 0
+	var south: long = 0
+	for i in 0..s.octaves {
+		let seed = seed_of(s, i)
+		let column = _across(x, h.period)
+		let row = _along(z, h.period)
+		west += part(within(_cell(_across(x-step, h.period), row), seed), h.weight)
+		east += part(within(_cell(_across(x+step, h.period), row), seed), h.weight)
+		north += part(within(_cell(column, _along(z-step, h.period)), seed), h.weight)
+		south += part(within(_cell(column, _along(z+step, h.period)), seed), h.weight)
+		h = with(h, 0)
+	}
+	let dx = abs(_high(s, east, h.all)-_high(s, west, h.all))
+	let dz = abs(_high(s, south, h.all)-_high(s, north, h.all))
+	return int(min(max(dx, dz)*1000/(2*step), 2147483647))
+}
+
+// The order of fields is that of FoliageSpecies.
+value struct LandSpecies {
+	youngest, oldest: u64 // ticks
+	ripe, life: u64
+	id: u32
+	kinds: u32 // of land, a bit for each
+	weight: u32
+	low, high: int // cm
+	steep: int
+	smallest, largest: u32 // of 1000
+	light, water, food: u32 // of 1000
+	habit: u8
+}
+
+value struct LandPlant {
+	key: u64
+	x, z: long
+	age: u64
+	species: int // its number in the list
+	height: int
+	turn, size: u32 // thousandths of a degree and of its size
+}
+
+value struct LandSpread {
+	seed: u64
+	step: int // of the grid, at most one plant in a cell
+	density: int // of 1000
+}
+
+value struct LandBox {
+	x0, z0, x1, z1: long // the last two are outside
+}
+
+const CHOICE: u64 = 0x55ad31dbd6a80fef
+const LOOKS: u64 = 0x96325a3b789abd12
+
+const GRASS = 2 // the habit of grass, which grows in patches and not here
+
+const FINE = 0
+const BAD = 1
+const TWICE = 2
+const TOO_LARGE = 3
+
+fn good_species(s: LandSpecies) -> bool {
+	return s.weight>0&&s.smallest<=s.largest&&s.habit<GRASS&&s.oldest>=s.youngest&&s.oldest<=plant_soil.LONGEST&&s.ripe<=plant_soil.LONGEST&&
+		s.life<=plant_soil.LONGEST&&s.light<=1000&&s.water<=1000&&s.food<=1000
+}
+
+fn check(b: LandBox, r: LandSpread, species: [LandSpecies]) -> int {
+	if any(species, s => !good_species(s)) { return BAD }
+	for i in 0..len(species) { for k in 0..i { if species[i].id==species[k].id { return TWICE } } }
+	let wide = lattice.cell(b.x1-1, r.step)-lattice.cell(b.x0, r.step)+1
+	let deep = lattice.cell(b.z1-1, r.step)-lattice.cell(b.z0, r.step)+1
+	return wide>1000000||deep>1000000/wide ? TOO_LARGE : FINE
+}
+
+// The plants in a box, by rows of the grid. The order of the species does not matter.
+fn plants(s: LandShape, a: LandAir, r: LandSpread, b: LandBox, species: [LandSpecies], free: [LandBox]) -> [LandPlant] {
+	let out: [LandPlant] = []
+	let order = range(0, len(species))
+	sort_by(order, (i, k) => species[i].id<species[k].id)
+	for cz in lattice.cell(b.z0, r.step)..lattice.cell(b.z1-1, r.step)+1 {
+		for cx in lattice.cell(b.x0, r.step)..lattice.cell(b.x1-1, r.step)+1 {
+			let h = lattice.hash(cx, cz, r.seed)
+			let x = cx*r.step+long(r.step)*(250+long(h&0xffff)*500/65535)/1000
+			let z = cz*r.step+long(r.step)*(250+long(h>>16&0xffff)*500/65535)/1000
+			if !_inside(b, x, z)||trees.mix(h)%1000>=u64(r.density)||any(free, f => _inside(f, x, z)) { continue }
+			let ground = height(s, x, z)
+			let i = pick(species, order, climate(a, x, z, ground).kind, ground, slope(s, x, z, 100), trees.mix(h^CHOICE))
+			if i>=0 { push(out, _plant(species[i], i, h, x, z, ground)) }
+		}
+	}
+	return out
+}
+
+fn _inside(b: LandBox, x, z: long) -> bool = x>=b.x0&&x<b.x1&&z>=b.z0&&z<b.z1
+
+// One of the species that grow on such land, by their weights; -1: none does. Without an order: as they are in the list.
+fn pick(species: [LandSpecies], order: [int], kind, ground, steep: int, chance: u64) -> int {
+	var all: u64 = 0
+	for s in species { if _grows(s, kind, ground, steep) { all += u64(s.weight) } }
+	if all==0 { return -1 }
+	var left = chance%all
+	for k in 0..len(species) {
+		let i = len(order)>0 ? order[k] : k
+		if !_grows(species[i], kind, ground, steep) { continue }
+		if left<u64(species[i].weight) { return i }
+		left -= u64(species[i].weight)
+	}
+	return -1
+}
+
+fn _grows(s: LandSpecies, kind, ground, steep: int) -> bool = (long(s.kinds)>>kind)&1==1&&ground>=s.low&&ground<=s.high&&steep<=s.steep
+
+fn _plant(s: LandSpecies, i: int, key: u64, x, z: long, height: int) -> LandPlant {
+	let h = trees.mix(key^LOOKS)
+	let ages = s.oldest-s.youngest
+	return LandPlant {
+		key
+		x
+		z
+		age: s.youngest+(ages>0 ? trees.mix(h^u64(0x39edce154c88aa71))%(ages+1) : 0)
+		species: i
+		height
+		turn: int(h%360000)
+		size: long(s.smallest)+long((h>>20)%(u64(s.largest-s.smallest)+1))
+	}
+}
+
+test "pieces of land fit together" {
+	let s = LandShape { seed: 1, base: 0, relief: 6000, period: 6400, octaves: 5 }
+	let a = LandAir { seed: 2, sea: -2500, warm: 600, damp: 550, period: 32000, varies: 320, cools: 45 }
+	let left = piece(s, a, -800, 0, 8, 100)
+	let right = piece(s, a, 0, 0, 8, 100)
+	assert all(range(0, 9), i => left[9*i+8]==right[9*i])&&len(left)==162
+	let oak = LandSpecies {
+		youngest: 0, oldest: 100, ripe: 10, life: 0, id: 4, kinds: 126, weight: 1, low: -100000, high: 100000, steep: 100000, smallest: 850, largest: 1150,
+		light: 1000, water: 1000, food: 1000, habit: 0
+	}
+	let r = LandSpread { seed: 3, step: 450, density: 850 }
+	let whole = plants(s, a, r, LandBox { x0: 0, z0: 0, x1: 9000, z1: 9000 }, [oak], [])
+	let part = plants(s, a, r, LandBox { x0: 0, z0: 0, x1: 4000, z1: 9000 }, [oak], [])
+	assert len(whole)>200&&len(part)==len(filter(whole, p => p.x<4000))
+}

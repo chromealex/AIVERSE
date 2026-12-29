@@ -264,5 +264,9 @@ ecfg::Asset xrReference() {
     static const ecfg::Asset made = preset(2);
     return made;
 }
+ecfg::Asset xrSimulator() {
+    static const ecfg::Asset made = preset(3);
+    return made;
+}
 
 } // namespace nemi::platform::enhanced_presets

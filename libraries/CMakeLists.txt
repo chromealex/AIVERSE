@@ -118,7 +118,8 @@ else()
     set(_nemi_root "${CMAKE_CURRENT_LIST_DIR}/..")
     add_library(nemi_input_flow STATIC EXCLUDE_FROM_ALL
         "${_nemi_root}/engine/platform/input/InputFlow.cpp" "${_nemi_root}/engine/platform/input/InputFile.cpp" "${_nemi_root}/engine/platform/input/InputDevices.cpp"
-        "${_nemi_root}/engine/platform/HapticsData.cpp" "${_nemi_root}/engine/data/Json.cpp" "${_nemi_root}/engine/core/Fixed.cpp")
+        "${_nemi_root}/engine/platform/HapticsData.cpp" "${_nemi_root}/engine/platform/KeyNames.cpp" "${_nemi_root}/engine/platform/XrSimulator.cpp"
+        "${_nemi_root}/engine/data/Json.cpp" "${_nemi_root}/engine/core/Fixed.cpp")
     target_compile_features(nemi_input_flow PUBLIC cxx_std_20)
     target_include_directories(nemi_input_flow PUBLIC "${_nemi_root}")
     target_link_libraries(nemi_input_flow PUBLIC nemi_fledge)

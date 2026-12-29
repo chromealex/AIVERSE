@@ -7,6 +7,8 @@
 // waterSphereFromJson / spawnWaterSpheres, then registers the systems (or NativeWaterPipelineConfig::enableSphereWater).
 #pragma once
 #include "engine/world/nereid/NereidBuoyancySystems.h"
+#include <array>
+#include <span>
 #include "engine/core/FixedMath.h"
 #include "engine/data/Json.h"
 #include <stdexcept>
@@ -58,17 +60,8 @@ inline bool validWaterSphere(const WaterSphereComponent& s) {
     return s.enabled && s.surfaceRadius > Real{} && s.floorRadius >= Real{} && s.floorRadius < s.surfaceRadius;
 }
 
-inline Vec3 sphereCross(Vec3 a, Vec3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
-
 inline bool validWaterSphereWaves(const WaterSphereWavesComponent& w) {
     return w.amplitude >= Real{} && w.period > Real{} && w.cycles >= Real{} && w.direction.lengthSq() > Real{};
-}
-
-// Swell offset of the surface at radial direction `up` and time `seconds` (0 without waves).
-inline Real sphereWaveOffset(const WaterSphereWavesComponent* w, Vec3 up, Real seconds) {
-    if (!w || w->amplitude == Real{} || !validWaterSphereWaves(*w)) return Real{};
-    const Real along = up.dot(w->direction) / w->direction.length();
-    return w->amplitude * fxSinTurns(seconds / w->period + w->cycles * along);
 }
 
 // Pure sampling of one sphere body (nothing found when the probe sits on the centre).
@@ -76,25 +69,22 @@ inline SphereWaterSample sampleWaterSphere(Entity entity, const WaterSphereCompo
                                            const WaterSphereWavesComponent* waves = nullptr, Real seconds = {}) {
     SphereWaterSample out;
     if (!validWaterSphere(s)) return out;
-    const Vec3 r = position - s.center;
-    const Real dist = r.length();
-    if (dist <= Real{}) return out;
+    const Real sea[] = {s.center.x, s.center.y, s.center.z, s.surfaceRadius, s.floorRadius, s.axis.x, s.axis.y, s.axis.z, s.currentSpeed};
+    static_assert(sizeof(WaterSphereWavesComponent) == 6 * sizeof(Real));
+    std::array<Real, 11> at;
+    const int32_t found = WaterMath::sea(sea, waves ? std::span(reinterpret_cast<const Real*>(waves), 6) : std::span<const Real>(), position, seconds, at);
+    if (!found) return out;
     out.body = entity;
     out.kind = s.kind;
-    out.up = r / dist;
-    out.surfaceRadius = s.surfaceRadius + sphereWaveOffset(waves, out.up, seconds);
-    if (out.surfaceRadius <= s.floorRadius) out.surfaceRadius = s.floorRadius + fromQ16(1);
+    out.up = {at[0], at[1], at[2]};
+    out.surfaceRadius = at[3];
     out.floorRadius = s.floorRadius;
-    out.depth = fxClamp(out.surfaceRadius - dist, Real{}, out.surfaceRadius - s.floorRadius);
-    out.surfacePoint = s.center + out.up * out.surfaceRadius;
+    out.depth = at[4];
+    out.flow = {at[5], at[6], at[7]};
+    out.surfacePoint = {at[8], at[9], at[10]};
     out.priority = s.priority;
     out.found = true;
-    out.submerged = dist < out.surfaceRadius && dist >= s.floorRadius;
-    if (s.currentSpeed != Real{}) {   // east = axis x up, scaled so the surface moves at currentSpeed
-        const Vec3 east = sphereCross(s.axis, out.up);
-        const Real len = east.length();
-        if (len > Real{}) out.flow = east * s.currentSpeed / len;
-    }
+    out.submerged = found == 2;
     return out;
 }
 
@@ -126,11 +116,7 @@ inline SphereWaterSample sampleSphereWater(const World& world, Vec3 position, Re
 inline WaterForceComponent computeSphereWaterForces(const SphereWaterSample& sample, const WaterBuoyancyComponent& params,
                                                     Vec3 velocity) {
     WaterForceComponent out;
-    if (!sample.found || !sample.submerged || !validBuoyancy(params)) return out;
-    out.immersedFraction = fxClamp(sample.depth / params.immersionHeight, Real{}, 1_fx);
-    const Vec3 relative = velocity - sample.flow;
-    out.acceleration = sample.up * (params.buoyancyAcceleration * out.immersedFraction) +
-                       relative * (-params.linearDrag * out.immersedFraction);
+    if (sample.found && sample.submerged && validBuoyancy(params)) pushByWater(out, sample.depth, sample.up, velocity, sample.flow, params);
     return out;
 }
 

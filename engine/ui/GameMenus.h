@@ -21,9 +21,10 @@ public:
         std::function<std::string(const std::string& key, const std::string& name, double n)> text;   // `name`: an argument or ""
         std::function<bool(const std::string& key)> hasText;
         std::function<bool(const std::string& what)> is;                       // "store", "ads", "preview"
-        std::function<Json(const std::string& what)> facts;                    // "game", "safe"
+        std::function<Json(const std::string& what)> facts;                    // "game", "languages", "safe"
         std::function<void(bool on)> engineMenu;
-        // "products", "buy", "finish", "restore", "watch"; results come back through answer() with the same `done`
+        // "products", "buy", "finish", "restore", "watch": results come back through answer() with the same `done`.
+        // "notice" with a text, "howto", "language" with a tag, "start" with the number of a map from 1 and its difficulty as `done`
         std::function<void(const std::string& what, const std::string& id, int done)> service;
     };
     GameMenus();

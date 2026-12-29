@@ -23,18 +23,15 @@ struct WaterCurrentFieldComponent {
     bool enabled=true;
 };
 
+inline std::span<const Real> currentNumbers(const WaterCurrentFieldComponent& field) {
+    static_assert(sizeof(WaterCurrentNode)==3*sizeof(Real));
+    return {reinterpret_cast<const Real*>(field.nodes.data()),field.nodes.size()*3};
+}
 inline bool validWaterCurrentField(const WaterCurrentFieldComponent& field,
                                    const WaterGeometryComponent* geometry) {
-    if(!field.enabled || !geometry || !geometry->enabled ||
-       geometry->kind!=WaterGeometryKind::RiverSpline ||
-       !validWaterGeometry(*geometry) ||
-       field.nodes.size()!=geometry->points.size() ||
-       field.bankFade<0_fx || field.bankFade>1_fx)return false;
-    for(const auto& node:field.nodes)
-        if(node.downstream < -1000_fx || node.downstream > 1000_fx ||
-           node.lateral < -1000_fx || node.lateral > 1000_fx ||
-           node.shear < -1000_fx || node.shear > 1000_fx)return false;
-    return true;
+    return field.enabled && geometry && geometry->enabled &&
+        geometry->kind==WaterGeometryKind::RiverSpline &&
+        WaterMath::goodCurrent(waterShape(*geometry),currentNumbers(field),field.bankFade);
 }
 
 // Pure fixed-point computation shared by reference and indexed sampling.
@@ -44,53 +41,12 @@ inline Vec3 waterCurrentAt(const WaterBodyComponent& body,
                           const WaterGeometryComponent* geometry,
                           const WaterCurrentFieldComponent* field,
                           Vec3 position) {
-    if(!field || !validWaterCurrentField(*field,geometry))return body.flow;
-    const auto& points=geometry->points;
-    size_t best=points.size();
-    Real bestDistance{};
-    Real bestT{};
-    Vec2 bestClosest{};
-    for(size_t i=1;i<points.size();++i) {
-        const Vec2 a{points[i-1].x,points[i-1].z};
-        const Vec2 d{points[i].x-a.x,points[i].z-a.y};
-        const Real lenSq=d.lengthSq();
-        if(lenSq<=Real{})continue;
-        const Vec2 p=position.xz();
-        const Real t=fxClamp((p-a).dot(d)/lenSq,0_fx,1_fx);
-        const Vec2 closest=a+d*t;
-        const Real distance=(p-closest).lengthSq();
-        if(best==points.size() || distance<bestDistance) {
-            best=i;bestDistance=distance;bestT=t;bestClosest=closest;
-        }
-    }
-    if(best==points.size())return body.flow;
-    const Vec2 a{points[best-1].x,points[best-1].z};
-    const Vec2 d{points[best].x-a.x,points[best].z-a.y};
-    const Real len=d.length();
-    if(len<=Real{})return body.flow;
-    const Vec2 tangent=d/len;
-    const Vec2 right{tangent.y,-tangent.x};
-    const auto& from=field->nodes[best-1];
-    const auto& to=field->nodes[best];
-    const Real downstream=from.downstream+(to.downstream-from.downstream)*bestT;
-    const Real lateral=from.lateral+(to.lateral-from.lateral)*bestT;
-    const Real shear=from.shear+(to.shear-from.shear)*bestT;
-    const Real width=points[best-1].halfWidth+
-        (points[best].halfWidth-points[best-1].halfWidth)*bestT;
-    const Real signedSide=fxClamp(
-        ((position.xz()-bestClosest).dot(right))/width,-1_fx,1_fx);
-    // Fade additional currents at the river banks: avoids high-speed
-    // velocities persisting outside a spline's hydraulic footprint.
-    const Real distanceFromBank=1_fx-fxAbs(signedSide);
-    const Real edge=field->bankFade>Real{} ?
-        fxClamp(distanceFromBank/field->bankFade,0_fx,1_fx) : 1_fx;
-    const Real along=(downstream+shear*signedSide)*edge;
-    const Real across=lateral*edge;
-    return body.flow+Vec3{
-        tangent.x*along+right.x*across,
-        Real{},
-        tangent.y*along+right.y*across
-    };
+    if(!field || !field->enabled || !geometry || !geometry->enabled ||
+       geometry->kind!=WaterGeometryKind::RiverSpline)return body.flow;
+    Vec3 flow=body.flow;
+    WaterMath::current(flow,waterShape(*geometry),
+        currentNumbers(*field),field->bankFade,position.x,position.z);
+    return flow;
 }
 
 inline void io(Archive& a,WaterCurrentNode& node) {
