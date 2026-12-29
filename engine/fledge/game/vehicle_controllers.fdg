@@ -829,6 +829,62 @@ fn step_vehicle(d: VehicleControllerDef, s: VehicleState, tick: long, dt: num.Nu
 	return out
 }
 
+// Whether the numbers of a vehicle can be driven at all.
+fn sound(d: VehicleControllerDef) -> bool {
+	let numbers: [num.Num] = []
+	let counts: [int] = []
+	let kind = car_rows(d, numbers, counts)
+	return kind>=0&&engine_vehicle.sound(kind, numbers, counts)
+}
+
+fn usual_vehicle() -> VehicleControllerDef = VehicleControllerDef {
+	kind: VehicleKind.Wheeled, wheeled: _usual_wheeled(),
+	tracked: VehicleTrackedConfig {
+		mass: num.of(30000), gravity: _gravity(), max_speed: num.of(15), reverse_speed: num.of(6), acceleration: num.of(4), braking: num.of(8), track_width: num.ratio(28, 10),
+		lateral_grip: num.of(8), drag: num.ratio(1, 10), pivot_speed: num.of(3)
+	},
+	hover: VehicleHoverConfig {
+		mass: num.of(800), gravity: _gravity(), height: num.ratio(15, 10), stiffness: num.of(30), damping: num.of(9), thrust: num.of(9000), reverse_thrust: num.of(4000),
+		drag: num.ratio(15, 10), lateral_damping: num.ratio(15, 10), turn_rate: num.ratio(45, 100), yaw_response: num.of(3)
+	},
+	flight: VehicleFlightConfig {
+		mass: num.of(5000), gravity: _gravity(), thrust: num.of(60000), drag: num.ratio(15, 10), stall_speed: num.of(35), recover_speed: num.of(42), pitch_rate: num.ratio(2, 10),
+		roll_rate: num.ratio(5, 10), yaw_rate: num.ratio(5, 100), max_pitch: num.ratio(2, 10), max_roll: num.ratio(2, 10), bank_turn_rate: num.ratio(12, 100),
+		level_rate: num.ratio(15, 100), stall_authority: num.ratio(3, 10), stall_pitch_drop: num.ratio(8, 100), sink_recovery: num.of(4), ground_friction: num.of(2)
+	}
+}
+
+fn _gravity() -> num.Num = num.ratio(981, 100)
+fn _point(x, y: num.Num) -> VehicleCurvePoint = VehicleCurvePoint { x, y }
+fn _hundredths(x, y: long) -> VehicleCurvePoint = _point(num.ratio(x, 100), num.ratio(y, 100))
+
+fn _usual_wheel(x, z: long, front: bool) -> VehicleWheelDef {
+	return VehicleWheelDef { offset: vec.V3 { x: num.ratio(x, 10), y: num.zero(), z: num.ratio(z, 10) }, radius: num.ratio(33, 100), driven: !front, steered: front, braked: true, handbrake: !front }
+}
+
+fn _usual_wheeled() -> VehicleWheeledConfig = VehicleWheeledConfig {
+	mass: num.of(1200), gravity: _gravity(), cg_height: num.ratio(45, 100), torque: [_hundredths(90000, 17000), _hundredths(450000, 26000), _hundredths(700000, 20000)],
+	idle_rpm: num.of(900), redline_rpm: num.of(7000), shift_up_rpm: num.of(6300), shift_down_rpm: num.of(2600),
+	gears: [num.ratio(32, 10), num.ratio(21, 10), num.ratio(15, 10), num.ratio(115, 100), num.ratio(92, 100)], reverse_gear: num.of(3), final_drive: num.ratio(37, 10),
+	efficiency: num.ratio(85, 100), shift_ticks: 12, automatic: true, brake_force: num.of(14000), handbrake_force: num.of(6000), handbrake_grip: num.ratio(35, 100),
+	max_steer: num.ratio(1, 10), steer_rate: num.ratio(1, 2), steer_falloff_speed: num.of(40), friction: num.ratio(11, 10),
+	longitudinal_grip: [_hundredths(100, 100), _point(num.of(2), num.ratio(8, 10))], lateral_grip: [_hundredths(0, 0), _hundredths(2, 100), _hundredths(8, 85)],
+	drag: num.ratio(4, 10), rolling: num.of(12), drift_enter: num.ratio(3, 100), drift_exit: num.ratio(15, 1000), drift_min_speed: num.of(8),
+	wheels: [_usual_wheel(-8, 13, true), _usual_wheel(8, 13, true), _usual_wheel(-8, -13, false), _usual_wheel(8, -13, false)],
+	suspension: VehicleSuspensionConfig { stiffness: num.zero(), damping: num.of(3000), travel: num.ratio(2, 10), bump_stop: num.of(10), anti_roll: num.zero() }
+}
+
+test "the usual vehicles can be driven" {
+	let d = usual_vehicle()
+	for kind in [VehicleKind.Wheeled, VehicleKind.Tracked, VehicleKind.Hover, VehicleKind.Flight] {
+		d.kind = kind
+		assert sound(d)
+	}
+	d.kind = VehicleKind.Wheeled
+	d.wheeled.gears = []
+	assert !sound(d)
+}
+
 fn vehicle_state_with(yaw: num.Num, yaw_rate: num.Num, pitch: num.Num, roll: num.Num, steer: num.Num, rpm: num.Num, airspeed: num.Num, sink: num.Num, long_accel: num.Num, track_left: num.Num, track_right: num.Num) -> VehicleState {
 	let it = new_vehicle_state()
 	it.yaw = yaw

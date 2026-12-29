@@ -1,0 +1,1138 @@
+// Draws things of the queue that share a program in one call: chooses the program and what to do if the card does not have it, gives the card
+// their numbers and pictures and draws them (engine/render/Renderer3DModelBatches.cpp, drawModelBatch). What belongs to other parts of the renderer,
+// such as the maps of shadows, comes as functions in `Others`.
+use drawn_model
+use encoding
+use gpu
+use gpu_draw as draw
+use item_rows
+use look_match
+use look_rows
+use macro_optics
+use macro_profile
+use model_choice
+use model_draft
+use model_moves
+use model_programs
+use model_queue
+use model_texts
+use screen_needs
+use selected_draws
+use sun_costs
+use texture_slots
+use wind_sway
+
+const MOST_LOOKS = 64 // in one call that gives each thing a material of its own
+const MOST_RAY_DRAWS = 64 // things in one call whose surface rays meet
+const MOST_RECEIVERS = 32 // of parts of a picture that is drawn again
+const _HEIGHTS = 13 // slot
+const _AGAIN = 15 // slot of what the loose edge of grains follows, and of the shape that a picture cuts out
+const _LEVELS_VIEW = 10 // of the editor: levels of detail
+
+// Who sees it.
+struct Eye {
+	clip: mat4
+	place, target: vec3
+	toward: vec3 // to the eye, if all rays go the same way; one long
+	flat, from_zero: bool // the first: all rays do
+	width, height: int
+}
+
+// The colour of a material that comes in pages.
+struct Paged {
+	pages, table: int // textures
+	layer: int
+	border: f32 // cells around each page
+	across, down: int // what happens outside of the picture
+	levels: int // 0: one level only
+	width, height: f32
+	bias: f32
+	taps: int
+}
+
+value struct Chart {
+	width, height: int // of the picture of heights, 0: not known
+	tallest: int // the largest number in it, or -1
+}
+
+struct OldPose {
+	pose: [f32] // 984: place, motion, switches, joints
+	shapes: [f32] // 136
+}
+
+// One thing that went to the card.
+struct Sent {
+	item: int // of the queue
+	kind: int // `selected_draws.DIRECT`, ...
+	pipeline, vertices, indices: int
+	count, instances, first, base, first_instance: long
+	member: int // of the instances
+	fine: int
+	palette: bool
+	ray: u64
+}
+
+// What other parts of the renderer do. The slots are fixed: lights 5 and 9, the traced picture 10, what is behind 11 and 12.
+struct Others {
+	lights: fn(bool) // true: with the shine of lit ground
+	trace, behind: fn()
+	sun_pages: fn() -> bool // false: it could not
+	lamp_pages: fn(bool) -> bool // true: beside those of the sun
+	baked: fn(model_queue.Item)
+	paged: fn(drawn_model.Model, drawn_model.Look) -> Paged?
+	chart: fn(drawn_model.Model, drawn_model.Look) -> Chart
+	resident: fn(model_queue.Item) -> int // the pages of the sun were made from this very shape: 1, or from one close to it: 2
+	old_pose: fn(int) -> OldPose? // of an item
+	mesh_many: fn(model_queue.Item, [f32], [f32], int) -> bool // draws many by clusters: their uniforms, all their rows, how many
+	ray: fn(model_queue.Item) -> u64 // the graph of the surface that rays can meet now, or 0
+	ray_shows: fn(u64, f64) -> bool // at so many pixels for a metre
+	ray_texts: fn(u64) -> [model_texts.RayText] // for OpenGL and Metal, or empty: no room for it
+	ray_pays: fn(long, int) -> bool // so many indices of so many things fit into what rays may cost
+	receives: fn(model_queue.Item) -> bool // one with borrowed pictures whose picture may be kept
+	sent: fn(Sent)
+	repeats: fn([int]) // things of one call, for the pass that draws all of them again
+	trouble: fn() // a draw got lost, so that the list of what was sent is not whole
+}
+
+// Draws that read pages of shadows.
+struct Receivers {
+	draws, plain, refused: long // with pages; without, though the pass has them; programs that failed
+	many, members: long
+	streams, cuts, wind, posed, baked: long
+	resident, close, close_plain: long
+	both, around, sky: long
+}
+
+struct RayCounts {
+	draws, many, members, borrowed, mixed: long
+	programs, lost: long // no program; a draw that failed
+	lists, list_failures: long
+}
+
+struct RoleCounts {
+	casters, seen: [long] // triangles by the kind of the pass
+	lost, wrong: long
+}
+
+struct BatchCounts {
+	calls, triangles: long
+	many, members: long // calls with more than one thing, and those things
+	draws, things, parts: [long] // by phase: calls, things and triangles
+	sun, lamps: Receivers
+	rays: RayCounts
+	roles: RoleCounts
+	plates: long
+}
+
+// What a pass draws with. The renderer changes it from pass to pass; the last part is kept up here.
+struct Drawing {
+	g: gpu.Gpu
+	programs: model_programs.Programs
+	pass: model_choice.Pass
+	others: Others
+	items: [model_queue.Item]
+	joints, shapes: [f32]
+	eye: Eye
+	white, black, flat_normal: int // textures
+	around: int // the pages of light from all around, and its numbers
+	around_rows: [f32]
+	sky: int
+	sky_turn, sky_light: f32
+	rooms: int
+	snow: f32
+	reveal: vec4 // where the hero is and how far to cut; 0: nowhere
+	by_screen: bool // leaves out details that the screen cannot show
+	rays: bool // the pass may trace the graphs of surfaces
+	ray_width, ray_height: int
+	tracked: bool // the pictures of fine surfaces are kept for the next frame
+	closed: bool // the list of what the main picture has is finished
+	repeats, repeats_bent: bool // the pass writes down what is drawn, and has things that bend
+	pooled: bool // Vulkan counts the first vertex of models in a shared buffer
+	far, probe, mirror: bool // which pass it is, for the counts
+	card_rows: [int] // for each item its row among the commands of the card, or -1; empty: there are none
+	old_rows: [u32] // for each item its row in the picture before; empty: none
+	// Kept up here
+	pipeline: int
+	last: model_queue.Item?
+	owner: [u32] // the fine surface that loose grains lie on
+	owner_normal, owner_heights: int
+	call: int // number for colours
+	broken: bool // no program for the targets of this pass
+	part_repeated: bool // the list for the pass that draws again has a hole
+	counts: BatchCounts
+	one, deep, rows: [f32]
+	used_rows: int
+}
+
+fn new_receivers() -> Receivers {
+	return Receivers { draws: 0, plain: 0, refused: 0, many: 0, members: 0, streams: 0, cuts: 0, wind: 0, posed: 0, baked: 0, resident: 0, close: 0,
+		close_plain: 0, both: 0, around: 0, sky: 0 }
+}
+
+fn new_counts() -> BatchCounts {
+	return BatchCounts { calls: 0, triangles: 0, many: 0, members: 0, draws: array(5, long(0)), things: array(5, long(0)), parts: array(5, long(0)),
+		sun: new_receivers(), lamps: new_receivers(),
+		rays: RayCounts { draws: 0, many: 0, members: 0, borrowed: 0, mixed: 0, programs: 0, lost: 0, lists: 0, list_failures: 0 },
+		roles: RoleCounts { casters: array(10, long(0)), seen: array(10, long(0)), lost: 0, wrong: 0 }, plates: 0 }
+}
+
+// Other parts draw nothing: for tests, and to begin with.
+fn no_others() -> Others {
+	return Others { lights: _ => _nothing(), trace: () => _nothing(), behind: () => _nothing(), sun_pages: () => false, lamp_pages: _ => false, baked: _ => _nothing(),
+		paged: (_, _b) => none, chart: (_, _b) => Chart { width: 0, height: 0, tallest: -1 }, resident: _ => 0, old_pose: _ => none,
+		mesh_many: (_, _b, _c, _d) => false, ray: _ => 0, ray_shows: (_, _b) => false,
+		ray_texts: _ => [], ray_pays: (_, _b) => false, receives: _ => false, sent: _ => _nothing(), repeats: _ => _nothing(), trouble: () => _nothing() }
+}
+
+fn _nothing() {}
+
+fn drawing(g: gpu.Gpu, p: model_programs.Programs, pass: model_choice.Pass, others: Others, items: [model_queue.Item], eye: Eye) -> Drawing {
+	return Drawing { g: g, programs: p, pass: pass, others: others, items: items, joints: [], shapes: [], eye: eye, white: 0, black: 0, flat_normal: 0, around: 0,
+		around_rows: [], sky: 0, sky_turn: 0.0, sky_light: 1.0, rooms: 0, snow: 0.0, reveal: vec4(0.0), by_screen: false, rays: false, ray_width: 0, ray_height: 0,
+		tracked: false, closed: false, repeats: false, repeats_bent: false, pooled: false, far: false, probe: false, mirror: false, card_rows: [], old_rows: [],
+		pipeline: 0, last: none, owner: [], owner_normal: 0, owner_heights: 0, call: 0, broken: false, part_repeated: false, counts: new_counts(),
+		one: array(item_rows.ROW, f32(0.0)), deep: array(look_rows.DEEP_ROW, f32(0.0)), rows: [], used_rows: 0 }
+}
+
+// Another pass has given the card something else.
+fn forget(d: Drawing) {
+	d.pipeline = 0
+	d.last = none
+}
+
+// ---- How to draw
+
+enum List { None, Clusters, Cpu, Card } // rays: who writes the commands that follow
+
+struct Call {
+	phase: item_rows.Phase
+	submit: bool // else everything is only made ready for commands that follow
+	card: bool // the rows of the things lie in a buffer of the card
+	palette: bool // each thing with its own colour, metal and roughness
+	tile: model_choice.Tile
+	place: [f32] // of the part of a picture: 12 numbers
+	forced: int // the fine surface that has to come out, or -1
+	checked: bool // exactly that one, or nothing
+	safe: bool // tells if the program could not be set
+	ray: u64 // the graph that a part of a picture was drawn with
+	list: List
+	indices: long // for rays: at most so many are drawn by the commands
+}
+
+struct Drawn {
+	good: bool
+	fine: int
+	screen: int // which details the screen shows: model_choice.FINE_*
+	ray: u64
+}
+
+fn call(phase: item_rows.Phase) -> Call {
+	return Call { phase: phase, submit: true, card: false, palette: false, tile: model_choice.Tile.None, place: [], forced: -1, checked: false, safe: false, ray: 0,
+		list: List.None, indices: 0 }
+}
+
+fn _no() -> Drawn = Drawn { good: false, fine: 0, screen: model_choice.FINE_ALL, ray: 0 }
+
+fn _is_solid(c: Call) -> bool = c.phase==item_rows.Phase.Solid
+fn _is_lit(c: Call) -> bool = c.phase==item_rows.Phase.Solid||c.phase==item_rows.Phase.Clear
+
+fn phase_number(p: item_rows.Phase) -> int {
+	return match p {
+		item_rows.Phase.Shadow => 0
+		item_rows.Phase.Solid => 1
+		item_rows.Phase.Clear => 2
+		item_rows.Phase.Outline => 3
+		item_rows.Phase.DepthAfter => 4
+	}
+}
+
+fn _allowed(d: Drawing, which: [int], c: Call) -> bool {
+	let n = len(which)
+	let solid = _is_solid(c)
+	let whole = c.tile==model_choice.Tile.Receiver
+	let tile = c.tile!=model_choice.Tile.None
+	if n==0||c.safe&&(c.submit||!c.card||n!=1||!solid||tile||c.palette) { return false }
+	if tile {
+		if d.items[which[0]].n.side!=0||c.submit||!solid||c.palette||!whole&&(n!=1||c.card)||len(c.place)!=12 { return false }
+		if whole&&(n>MOST_RECEIVERS||n>1&&n>d.pass.instances) { return false }
+		if whole { for i in which { if i>=MOST_RECEIVERS { return false } } }
+	}
+	if c.ray!=0&&(!tile||whole||c.forced!=3) { return false }
+	if c.list==List.Clusters&&(tile||c.submit||n!=1||!solid||c.card||c.palette) { return false }
+	if (c.list==List.Cpu||c.list==List.Card)&&(tile||c.submit||n<2||!solid||c.palette) { return false }
+	return !c.checked||c.submit&&n==1&&solid&&!tile&&!c.card&&!c.palette&&c.forced>=2&&c.forced<=4
+}
+
+fn _same_pages(a, b: Paged?) -> bool {
+	if let x = a {
+		if let y = b {
+			return x.pages==y.pages&&x.table==y.table&&x.layer==y.layer&&x.border==y.border&&x.across==y.across&&x.down==y.down&&x.levels==y.levels&&
+				x.width==y.width&&x.height==y.height&&x.bias==y.bias&&x.taps==y.taps
+		}
+		return false
+	}
+	return b==none
+}
+
+// Whether the colours of all come from the same pages.
+fn pages_alike(d: Drawing, which: [int]) -> bool {
+	let a = d.items[which[0]]
+	let first = d.others.paged(a.model, a.look)
+	for i in which { if !_same_pages(first, d.others.paged(d.items[i].model, d.items[i].look)) { return false } }
+	return true
+}
+
+fn _bends(it: model_queue.Item) -> bool = it.n.joints>=0||it.n.baked||it.n.shapes>=0
+
+// ---- The program
+
+struct _Made {
+	pipeline: int
+	fine: int
+	plate: bool
+	numbers: macro_optics.MacroPack
+	heights: int // texture
+	screen: int
+	close: bool
+	later: bool // it is still being made
+	ray: u64
+	sun, lamps: bool
+	moving: bool // a call of many that move, all in a way that the pages of shadows know
+}
+
+fn _get(d: Drawing, it: model_queue.Item, a: model_choice.Ask, m: _Made, rays: [model_texts.RayText]) -> int {
+	if let c = model_choice.choose(d.pass, it, a) {
+		m.fine = c.fine
+		m.plate = c.plate
+		if c.trouble!="" {
+			d.programs.error = c.trouble
+			return 0
+		}
+		let got = model_programs.program(d.programs, d.g, c, rays, false)
+		m.later = m.later||got.state==model_programs.State.Later
+		return got.pipeline
+	}
+	return 0
+}
+
+// The heights and grains of a material only fit a rigid thing that is drawn whole.
+fn _close_fits(d: Drawing, which: [int], c: Call) -> bool {
+	let l = d.items[which[0]].look
+	if !_is_solid(c)||!look_match.has_grains(l)&&!look_match.has_heights(l) { return true }
+	for i in which {
+		let it = d.items[i]
+		let n = it.n
+		if !n.rigid||n.node<0||n.node>=len(it.model.nodes)||it.model.nodes[n.node].mesh!=n.mesh||_bends(it)||it.stream!=none||len(it.looks)>0 { return false }
+		if n.fade<1.0||n.fades_out||n.light!=0||n.burnt>0.0||n.flags&drawn_model.REVEALS!=0 { return false }
+	}
+	return true
+}
+
+// How far the wind moves its corners, or below 0: not known.
+fn _sways(d: Drawing, it: model_queue.Item) -> f32 {
+	if !it.n.bends { return 0.0 }
+	if len(it.looks)>0 { return -1.0 }
+	if let g = it.look.graph {
+		if d.pass.quality<g.quality||!g.moves { return 0.0 }
+		if g.kind!=drawn_model.GraphKind.Wind { return -1.0 }
+		let far = wind_sway.farthest(it.n.motion.x, it.n.motion.y)
+		return far<=10.0 ? far : -1.0
+	}
+	return 0.0
+}
+
+// Which details of all these things the screen can show. What is not known is drawn in full.
+fn _on_screen(d: Drawing, which: [int], c: Call) -> int {
+	if !d.by_screen||!_is_solid(c)||!d.pass.main||d.pass.aside||!look_match.is_fine(d.items[which[0]].look) { return model_choice.FINE_ALL }
+	var all = 0
+	for i in which {
+		if all==model_choice.FINE_ALL { return all }
+		let it = d.items[i]
+		if !it.n.rigid||it.n.card_count>0||it.chosen!=none||it.stream!=none { return model_choice.FINE_ALL }
+		let far = _sways(d, it)
+		if far<0.0 { return model_choice.FINE_ALL }
+		let scale = screen_needs.pixels_of_metre(d.eye.clip, it.n.world, it.part.low-vec3(far), it.part.high+vec3(far), d.eye.width, d.eye.height)
+		let map = d.others.chart(it.model, it.look)
+		all |= screen_needs.parts(it.look.fine, scale, map.width, map.height)
+	}
+	return all
+}
+
+// The numbers of heights and grains. False: the picture or the camera does not do.
+fn _numbers(d: Drawing, it: model_queue.Item, m: _Made) -> bool {
+	let f = it.look.fine
+	let e = d.eye
+	if m.fine<3 {
+		m.numbers = macro_optics.pack_grains(f, e.toward, e.flat, e.from_zero)
+		return m.numbers.good
+	}
+	m.heights = d.pass.heights(it.model, it.look)
+	if m.heights==0 { return false }
+	m.numbers = m.fine==4 ? macro_optics.pack_both(f, e.toward, e.flat, e.from_zero) : macro_optics.pack_heights(f, e.toward, e.flat, e.from_zero)
+	if !m.numbers.good { return false }
+	let top = f.height>=0 ? d.others.chart(it.model, it.look).tallest : -1
+	if top>=0 { // below 0 stands for a known part of the height, 0 for all of it
+		let most: f32 = clamp(f32(top)*(2.0/255.0)-1.0+0.000001, 0.0, 1.0)
+		if m.fine==4 { m.numbers.pigment.w = -1.0-most } else if m.numbers.grain.y==0.0 { m.numbers.grain.y = -1.0-most }
+	}
+	return true
+}
+
+fn _ask(c: Call, many: bool, m: _Made) -> model_choice.Ask {
+	let a = model_choice.ask(c.phase, many)
+	a.card = c.card
+	a.palette = c.palette
+	a.screen = m.screen
+	return a
+}
+
+// The program with the most details that works: all of them, without heights and grains, plain.
+fn _program(d: Drawing, which: [int], c: Call) -> _Made? {
+	let it = d.items[which[0]]
+	let exact = c.tile!=model_choice.Tile.None||c.checked
+	let m = _Made { pipeline: 0, fine: 0, plate: false, numbers: macro_optics.empty_pack(), heights: 0, screen: exact ? model_choice.FINE_ALL : _on_screen(d, which, c),
+		close: _close_fits(d, which, c), later: false, ray: 0, sun: false, lamps: false, moving: false }
+	let many = len(which)>1
+	let a = _ask(c, many, m)
+	a.close = m.close
+	a.tile = c.tile
+	a.forced = c.forced
+	a.checked = c.checked
+	a.ray = c.ray
+	m.pipeline = _get(d, it, a, m, c.ray!=0 ? d.others.ray_texts(c.ray) : [])
+	let plate_ready = !m.plate||macro_optics.plate_shown(it.look.fine)
+	let ready = m.pipeline==0||m.fine<2||_numbers(d, it, m)
+	if exact {
+		if m.pipeline==0||!ready||m.fine!=c.forced { return none }
+		return _ray(d, which, c, m) ? m : none
+	}
+	if m.fine>=2&&(m.pipeline==0||!ready) {
+		let plate = m.plate
+		let b = _ask(c, many, m)
+		b.close = false
+		m.pipeline = _get(d, it, b, m, [])
+		m.plate = plate
+	}
+	if m.pipeline==0&&(m.fine!=0||m.plate)||!plate_ready {
+		let b = _ask(c, many, m)
+		b.close = false
+		b.fine = false
+		m.pipeline = _get(d, it, b, m, [])
+	}
+	if ready&&!_ray(d, which, c, m) { return none }
+	return m
+}
+
+// ---- Surfaces whose graph is traced instead of read from a picture of heights
+
+fn _plain_for_rays(d: Drawing, it, first: model_queue.Item, c: Call) -> bool {
+	let n = it.n
+	if it.model.id!=first.model.id||!n.rigid||n.card_count>0||n.bends||it.stream!=none||n.colour_role!=0||n.shadow_role!=0||len(it.looks)>0 { return false }
+	if it.chosen!=none&&(d.tracked||c.list!=List.Clusters)||d.tracked&&it.model.alias&&!d.others.receives(it) { return false }
+	if !n.in_view||n.tint.w<0.99||n.flags&(drawn_model.CLEAR|drawn_model.FADES_SOLID|drawn_model.REVEALS)!=0 { return false }
+	if n.first!=it.part.first||n.count!=it.part.count||n.count==0||n.count%3!=0||c.submit&&(n.first!=first.n.first||n.count!=first.n.count) { return false }
+	return look_match.same(first.model, first.look, it.model, it.look, false, d.pass.heights)
+}
+
+// All of a call have to have the same graph, wherever the one without it stands. False: the card is lost.
+fn _ray(d: Drawing, which: [int], c: Call, m: _Made) -> bool {
+	let count = len(which)
+	let listed = c.list!=List.None
+	if !d.rays||!_is_solid(c)||c.palette||c.tile!=model_choice.Tile.None||!c.submit&&!listed||listed&&c.indices<=0 { return true }
+	if c.card&&c.list!=List.Card||c.list==List.Card&&!c.card||d.tracked&&(c.list==List.Clusters||c.list==List.Card) { return true }
+	if count>MOST_RAY_DRAWS||count>d.pass.instances||!d.pass.main||d.pass.aside||d.closed||m.pipeline==0||!m.close { return true }
+	if m.fine!=3&&!(d.by_screen&&m.fine<2&&m.screen&model_choice.FINE_HEIGHTS==0) { return true }
+	let first = d.items[which[0]]
+	if !first.n.rigid { return true }
+	var some = false
+	for i in which { some = some||d.items[i].look.graphed }
+	if !some { return true }
+	let ray = d.others.ray(first)
+	var fits = ray!=0
+	var shown = false
+	var indices: long = 0
+	for i in which {
+		if !fits { break }
+		let it = d.items[i]
+		fits = _plain_for_rays(d, it, first, c)&&d.others.ray(it)==ray
+		if !fits { break }
+		let scale = screen_needs.pixels_of_metre(d.eye.clip, it.n.world, it.part.low, it.part.high, d.ray_width, d.ray_height)
+		shown = shown||d.others.ray_shows(ray, scale)
+		indices += long(it.n.count)
+	}
+	if (c.list==List.Cpu||c.list==List.Card)&&indices!=c.indices { fits = false }
+	if !fits&&count>1 { d.counts.rays.mixed += 1 }
+	if !fits||!shown { return true }
+	let heights = d.pass.heights(first.model, first.look)
+	let numbers = macro_optics.pack_heights(first.look.fine, d.eye.toward, d.eye.flat, d.eye.from_zero)
+	// All triangles count, also of things that the card may leave out.
+	if heights==0||!numbers.good||!d.others.ray_pays(c.list==List.Clusters ? c.indices : indices, count) { return true }
+	let error = d.programs.error
+	let texts = d.others.ray_texts(ray)
+	if len(texts)==2 {
+		let own = _Made { pipeline: 0, fine: 0, plate: false, numbers: numbers, heights: heights, screen: m.screen|model_choice.FINE_HEIGHTS, close: true, later: false,
+			ray: ray, sun: false, lamps: false, moving: false }
+		let a = _ask(c, count>1, own)
+		a.ray = ray
+		own.pipeline = _get(d, first, a, own, texts)
+		if own.pipeline!=0&&own.fine==3&&draw.set_pipeline_checked(d.g, own.pipeline) {
+			m.pipeline = own.pipeline
+			m.ray = ray
+			m.fine = 3
+			m.heights = heights
+			m.numbers = numbers
+			m.screen = own.screen
+			return true
+		}
+	}
+	d.counts.rays.programs += 1
+	d.programs.error = error
+	forget(d)
+	return gpu.healthy(d.g)
+}
+
+// ---- Shadows in pages
+
+fn _finite4(v: vec4) -> bool = v.x-v.x==0.0&&v.y-v.y==0.0&&v.z-v.z==0.0&&v.w-v.w==0.0
+
+const _NO_PAGES = 4|1|128 // NOT_SHADED, UNLIT, REVEALS
+
+// Many that move are right in pages of shadows if every one of them is known to be there as it is drawn here.
+fn _moves_alike(d: Drawing, which: [int]) -> bool {
+	let a = d.items[which[0]]
+	if len(which)>d.pass.instances||a.n.joints>=0||a.n.shapes>=0||a.stream!=none||a.model.page!=0||a.model.base_vertex!=0||a.model.first_index!=0 { return false }
+	for i in which {
+		let b = d.items[i]
+		let n = b.n
+		if !item_rows.same_part(a, b)||n.material!=a.n.material||n.baked!=a.n.baked||n.sure_pose!=a.n.sure_pose||n.sure_wind!=a.n.sure_wind { return false }
+		if n.joints>=0||n.shapes>=0||b.stream!=none||b.chosen!=none||n.card_count>0||n.light!=0||n.colour_role!=0||n.shadow_role!=0||n.side!=0||len(b.looks)>0 { return false }
+		if n.fade<1.0||n.fades_out||n.card_fade!=0.0||n.tint.w<0.99||n.burnt>0.0||n.flags&(_NO_PAGES|drawn_model.CLEAR)!=0||!_finite4(n.motion) { return false }
+		if !drawn_model.same(a.look, b.look) { return false }
+	}
+	return true
+}
+
+fn _none_moves(d: Drawing, which: [int]) -> bool {
+	for i in which {
+		let it = d.items[i]
+		if it.n.sure_wind||it.n.sure_pose||_bends(it)||it.stream!=none { return false }
+	}
+	return true
+}
+
+// 1: the pages of the sun were made from the very triangles that are drawn, 2: from ones close to them.
+fn _resident(d: Drawing, it: model_queue.Item, many: bool) -> int {
+	let n = it.n
+	if many||!n.rigid||n.first!=it.part.first||n.count!=it.part.count||it.chosen!=none||n.card_count>0 { return 0 }
+	let how = d.others.resident(it)
+	if how!=2 { return how }
+	return n.sun_role==2&&!n.casts&&!n.in_shadow&&n.count>0&&n.count%3==0 ? 2 : 0
+}
+
+fn _may_receive(d: Drawing, it: model_queue.Item, resident: int) -> bool {
+	let n = it.n
+	let l = it.look
+	if n.flags&_NO_PAGES!=0||it.model.alias&&resident==0||n.colour_role!=0||n.side!=0||n.tint.w<0.99||n.burnt>0.0||len(it.looks)>0 { return false }
+	if !n.rigid&&!n.sure_stream&&!n.sure_pose&&!n.sure_wind||l.graph!=none&&!n.sure_wind { return false }
+	return l.alpha==model_draft.Alpha.Opaque||model_moves.cuts_alike(l)
+}
+
+// Takes the program that reads pages instead of the common map. If that does not work, the one that was found stays.
+fn _shadow_pages(d: Drawing, which: [int], c: Call, m: _Made, resident: int) {
+	let p = d.pass
+	let many = len(which)>1
+	if !c.submit||!_is_solid(c)||c.card||c.palette||c.checked||c.tile!=model_choice.Tile.None||m.ray!=0||m.plate||!p.sun_pages&&!p.lamp_pages { return }
+	let it = d.items[which[0]]
+	if many {
+		m.moving = (it.n.baked&&it.n.sure_pose||it.n.sure_wind)&&_moves_alike(d, which)
+		if !m.moving&&(it.n.baked&&it.n.sure_pose||it.n.sure_wind||!_none_moves(d, which)) { return }
+	}
+	let lamps = p.lamp_pages&&m.fine==0&&(!many||m.moving)
+	let error = d.programs.error
+	let own = _Made { pipeline: 0, fine: 0, plate: false, numbers: m.numbers, heights: 0, screen: m.screen, close: false, later: false, ray: 0, sun: false,
+		lamps: false, moving: false }
+	let a = _ask(c, many, m)
+	a.close = false
+	a.fine = false
+	if p.sun_pages&&_may_receive(d, it, resident) {
+		a.sun = true
+		if resident==0&&lamps {
+			a.lamps = true
+			let both = _get(d, it, a, own, [])
+			if both!=0&&draw.set_pipeline_checked(d.g, both)&&d.others.sun_pages()&&d.others.lamp_pages(true) {
+				m.pipeline = both
+				m.sun = true
+				m.lamps = true
+			} else {
+				d.counts.lamps.refused += 1
+				forget(d)
+			}
+			a.lamps = false
+		}
+		if !m.sun {
+			a.fine = m.fine!=0
+			a.close = m.close
+			let alone = _get(d, it, a, own, [])
+			if alone!=0&&own.fine==m.fine&&draw.set_pipeline_checked(d.g, alone)&&d.others.sun_pages() {
+				m.pipeline = alone
+				m.sun = true
+			} else {
+				d.counts.sun.refused += 1
+				forget(d)
+			}
+		}
+		d.programs.error = error
+	}
+	if m.sun||!lamps||!_may_receive(d, it, 0) { return }
+	a.sun = false
+	a.lamps = true
+	a.fine = false
+	a.close = false
+	let alone = _get(d, it, a, own, [])
+	d.programs.error = error
+	if alone!=0&&draw.set_pipeline_checked(d.g, alone)&&d.others.lamp_pages(false) {
+		m.pipeline = alone
+		m.lamps = true
+	} else {
+		d.counts.lamps.refused += 1
+		forget(d)
+	}
+}
+
+// ---- What the card is given
+
+fn _bits(x: f32) -> u32 = u32(encoding.f32_bits(f64(x)))
+
+fn _add(o: [u32], v: vec4) {
+	push(o, _bits(v.x))
+	push(o, _bits(v.y))
+	push(o, _bits(v.z))
+	push(o, _bits(v.w))
+}
+
+// The numbers of a fine surface: the first 12 for colours, all 28 for heights and grains.
+fn fine_words(m: macro_optics.MacroPack, all: bool) -> [u32] {
+	let o: [u32] = []
+	_add(o, m.metric)
+	_add(o, m.detail)
+	for v in [m.seed, m.bands, m.tier, m.layer] { push(o, u32(v)) }
+	if all { for v in [m.grain, m.shape, m.view, m.pigment] { _add(o, v) } }
+	return o
+}
+
+// The edge of loose grains is cut by the surface below them, so that one is kept.
+fn _keep_owner(d: Drawing, it: model_queue.Item, m: _Made) {
+	let l = it.look
+	d.pass.owner = m.fine
+	d.pass.owner_grains = int(m.numbers.layer&255)
+	d.owner = fine_words(m.numbers, true)
+	_add(d.owner, vec4(l.uv_size, l.uv_at))
+	let two: f32 = look_rows.two_numbers(it.model, l) ? 1.0 : 0.0
+	_add(d.owner, vec4(cos(l.uv_turn), sin(l.uv_turn), l.bumps, two))
+	d.owner_normal = look_rows.card(it.model, l, look_rows.Slot.Normal, 0)
+	d.owner_heights = m.fine==4 ? m.heights : 0
+}
+
+fn _bind_fine(d: Drawing, it: model_queue.Item, c: Call, m: _Made) -> bool {
+	if m.plate { // what is behind it may have changed since the last one
+		d.others.behind()
+		let f = it.look.fine
+		let flat: f32 = d.eye.flat ? 1.0 : 0.0
+		draw.set_floats(d.g, 6, [f.through_bends, f.through_thick, f.through, flat, f.absorb_red, f.absorb_green, f.absorb_blue, f32(0.0)])
+	} else if m.fine>=2 {
+		if m.fine>=3 { draw.set_texture(d.g, _HEIGHTS, m.heights) }
+		draw.set_words(d.g, 6, fine_words(m.numbers, true))
+	} else if m.fine==1 {
+		let p = macro_optics.pack_look(it.look.fine, 0) // the same for all things with this material
+		if !p.good { return false }
+		draw.set_words(d.g, 6, fine_words(p, false))
+	}
+	return true
+}
+
+struct _Slots {
+	s: texture_slots.Slots
+	graph: drawn_model.Graph? // the one that is used
+	wind: bool
+	pictures: int
+	paged: Paged?
+	around, looks: bool
+}
+
+fn _slots(d: Drawing, it: model_queue.Item, c: Call) -> _Slots {
+	let p = d.pass
+	let l = it.look
+	var graph: drawn_model.Graph? = none
+	if let g = l.graph { if p.quality>=g.quality { graph = g } }
+	var pictures = 0
+	var reads_pages = false
+	if let g = graph {
+		pictures = g.pictures
+		reads_pages = g.paged
+	}
+	let looks = _is_solid(c)&&(c.palette||len(it.looks)>0)
+	let paged = _is_lit(c)&&!looks ? d.others.paged(it.model, l) : none
+	let cut = l.alpha==model_draft.Alpha.Mask&&(c.phase!=item_rows.Phase.Outline||p.mask)&&look_rows.cover(it.model, l)!=0
+	let s = texture_slots.slots(texture_slots.Wants { slots: p.slots, graph: graph!=none, graph_pictures: pictures, graph_pages: reads_pages, pages: paged!=none,
+		around: _is_lit(c)&&p.around, cover: cut })
+	var wind = false
+	if let g = graph { wind = s.graph&&g.kind==drawn_model.GraphKind.Wind }
+	return _Slots { s: s, graph: s.graph ? graph : none, wind: wind, pictures: s.graph ? pictures : 0, paged: s.pages ? paged : none,
+		around: _is_lit(c)&&p.around, looks: looks }
+}
+
+fn _bind_light(d: Drawing, c: Call, m: _Made, k: _Slots) {
+	let p = d.pass
+	if _is_lit(c)&&p.sky {
+		draw.set_floats(d.g, 6, [d.sky_turn, d.sky_light, f32(0.0), f32(0.0)])
+		draw.set_texture(d.g, 13, d.sky)
+	}
+	if _is_lit(c)&&p.rooms {
+		var used = texture_slots.used(k.s, k.pictures, false, k.around, p.sky)
+		if m.fine!=0 { used = max(used, texture_slots.fine_used(k.around, k.wind, k.pictures)) }
+		if p.quality!=0&&p.capture==model_choice.Capture.None&&used<p.slots { draw.set_texture(d.g, used, d.rooms) }
+	}
+	if k.around {
+		draw.set_floats(d.g, k.s.pages||m.fine!=0 ? 7 : 6, d.around_rows)
+		draw.set_texture(d.g, m.fine!=0 ? (k.wind ? 16 : 14) : k.s.around_at, d.around)
+	}
+}
+
+// The things whose material each number of the palette is.
+struct _Palette {
+	first: [int]
+	full: bool
+}
+
+fn _in_palette(d: Drawing, p: _Palette, i: int) -> int {
+	let it = d.items[i]
+	for k in 0..len(p.first) {
+		let o = d.items[p.first[k]]
+		if o.model.id==it.model.id&&o.n.material==it.n.material&&drawn_model.same4(o.look.colour, it.look.colour)&&o.look.metal==it.look.metal&&
+			o.look.rough==it.look.rough { return k }
+	}
+	if len(p.first)==MOST_LOOKS {
+		p.full = true
+		return 0
+	}
+	push(p.first, i)
+	return len(p.first)-1
+}
+
+// Whether the materials of all fit into one palette.
+fn palette_fits(d: Drawing, which: [int]) -> bool {
+	let p = _Palette { first: [], full: false }
+	for i in which { _in_palette(d, p, i) }
+	return !p.full
+}
+
+fn _card_row(d: Drawing, item: int) -> int = item<len(d.card_rows) ? d.card_rows[item] : -1
+
+fn _bind_things(d: Drawing, which: [int], c: Call, palette: _Palette) -> bool {
+	let p = d.pass
+	let many = len(which)>1
+	let shown = _is_lit(c)&&p.main
+	var tint = vec4(1.0)
+	if shown&&p.calls {
+		d.call += 1
+		tint = item_rows.call_colour(d.call)
+	}
+	if c.card { return true }
+	let view = item_rows.View { phase: c.phase, mask: p.mask, levels: shown&&p.view==_LEVELS_VIEW, calls: shown&&p.calls, call: tint }
+	let sorted = !c.submit&&many&&_is_solid(c)&&d.items[which[0]].n.card_fade>0.0&&c.tile==model_choice.Tile.None&&!c.palette&&c.list==List.None
+	let motion = _is_solid(c)&&(p.extra==model_choice.Extra.Motion||p.extra==model_choice.Extra.MotionBent)
+	if many&&len(d.rows)!=p.instances*item_rows.ROW {
+		d.rows = array(p.instances*item_rows.ROW, f32(0.0))
+		d.used_rows = 0
+	}
+	if many { for i in 0..d.used_rows*item_rows.ROW { d.rows[i] = 0.0 } }
+	let to = many ? d.rows : d.one
+	var most = 0
+	for i in 0..len(which) {
+		let item = which[i]
+		var extra: u32 = c.palette ? u32(_in_palette(d, palette, item)) : 0
+		if palette.full { return false }
+		if c.tile==model_choice.Tile.Receiver { extra = u32(selected_draws.owner_of(selected_draws.DIRECT, item)) }
+		if motion&&item<len(d.old_rows)&&d.old_rows[item]!=0&&len(d.items[item].looks)==0 { extra = d.old_rows[item] }
+		let other = sorted ? _card_row(d, item) : -1
+		let row = other>=0 ? other : i
+		item_rows.row(d.items[item], view, extra, to, row*item_rows.ROW)
+		most = max(most, row+1)
+	}
+	if many { d.used_rows = most }
+	draw.set_floats(d.g, 0, to)
+	return true
+}
+
+fn _axis(d: Drawing) -> vec4 {
+	let e = d.eye
+	let to: vec3 = e.flat ? e.target : d.reveal.xyz
+	let way: vec3 = e.place-to
+	let far: f32 = length(way)
+	let by_one: f32 = far>0.0 ? 1.0/far : 1.0
+	let a: vec3 = way*by_one
+	let by: f32 = e.flat ? 0.0 : 1.0/max(far, 0.01)
+	return vec4(a.x, a.y, a.z, by)
+}
+
+fn _bind_material(d: Drawing, it: model_queue.Item, c: Call) {
+	let n = it.n
+	let grains: vec4? = _is_solid(c)&&n.side!=0 ? n.grains : none
+	let cut = c.phase!=item_rows.Phase.Shadow&&d.pass.main&&n.flags&drawn_model.REVEALS!=0&&d.reveal.w>0.0
+	let e = look_rows.Extra { grains: grains, snow: n.side!=0||n.flags&drawn_model.NO_SNOW!=0 ? 0.0 : d.snow, reveal: cut ? d.reveal : vec4(0.0),
+		reveal_axis: cut ? _axis(d) : vec4(0.0) }
+	let count = look_rows.row(it.model, it.look, e, d.deep)
+	draw.set_floats(d.g, 2, count==look_rows.DEEP_ROW ? d.deep : d.deep[0..count])
+}
+
+fn _bind_pictures(d: Drawing, it: model_queue.Item, c: Call, m: _Made, k: _Slots) {
+	let g = d.g
+	let l = it.look
+	draw.set_texture(g, 1, look_rows.card(it.model, l, look_rows.Slot.Colour, d.white))
+	if l.alpha==model_draft.Alpha.Mask&&k.s.cover { draw.set_texture(g, _AGAIN, look_rows.cover(it.model, l)) }
+	let at = k.wind&&m.fine!=0 ? 14 : k.s.graph_at
+	for i in 0..k.pictures { draw.set_texture(g, at+i, look_rows.graph_card(it.model, l, i, d.white)) }
+	if c.phase==item_rows.Phase.Shadow { return }
+	draw.set_texture(g, 2, look_rows.card(it.model, l, look_rows.Slot.Metal, d.white))
+	draw.set_texture(g, 3, look_rows.card(it.model, l, look_rows.Slot.Normal, d.flat_normal))
+	draw.set_texture(g, 4, look_rows.occlusion_card(it.model, l, d.white))
+	draw.set_texture(g, 5, look_rows.card(it.model, l, look_rows.Slot.Glow, d.white))
+	draw.set_texture(g, 6, look_rows.card(it.model, l, look_rows.Slot.Team, d.black))
+}
+
+fn _bind_pages(d: Drawing, k: _Slots) {
+	if let p = k.paged {
+		draw.set_texture(d.g, k.s.pages_at, p.pages)
+		draw.set_texture(d.g, k.s.table_at, p.table)
+		let row: [f32] = [f32(p.layer), p.border, f32(p.across), f32(p.down)]
+		if p.levels>0 { for v in [p.width, p.height, f32(p.levels), p.bias, f32(p.taps), f32(0.0), f32(0.0), f32(0.0)] { push(row, v) } }
+		draw.set_floats(d.g, 6, row)
+	}
+}
+
+fn _put_look(row: [f32], at: int, l: drawn_model.Look) {
+	row[at] = l.colour.x
+	row[at+1] = l.colour.y
+	row[at+2] = l.colour.z
+	row[at+3] = l.colour.w
+	row[at+4] = l.metal
+	row[at+5] = l.rough
+}
+
+fn _bind_palette(d: Drawing, it: model_queue.Item, c: Call, palette: _Palette) {
+	if !c.palette&&(!_is_solid(c)||len(it.looks)==0) { return }
+	let row = array(MOST_LOOKS*8, f32(0.0))
+	if c.palette { for i in 0..len(palette.first) { _put_look(row, i*8, d.items[palette.first[i]].look) } } else {
+		for i in 0..min(len(it.looks), MOST_LOOKS) { _put_look(row, i*8, it.looks[i]) }
+	}
+	draw.set_floats(d.g, 3, row)
+}
+
+fn _bind_pose(d: Drawing, it: model_queue.Item, c: Call, k: _Slots, which: int) {
+	let n = it.n
+	if n.joints>=0 { draw.set_floats(d.g, 3, d.joints[n.joints..n.joints+drawn_model.JOINT_CELLS]) } else if n.baked {
+		var known = false
+		if let l = d.last { known = l.n.baked&&item_rows.same_part(l, it) }
+		if !known {
+			let row = array(drawn_model.MOST_JOINTS, f32(0.0))
+			for i in 0..min(len(it.part.joints), len(row)) { row[i] = f32(it.part.joints[i]) }
+			draw.set_floats(d.g, 3, row)
+		}
+	}
+	if n.shapes>=0 {
+		let row = array(2*drawn_model.MOST_SHAPES+8, f32(0.0))
+		for i in 0..2*drawn_model.MOST_SHAPES { row[i] = d.shapes[n.shapes+i] }
+		let at = 2*drawn_model.MOST_SHAPES
+		row[at] = f32(it.part.first_shape)
+		row[at+1] = f32(it.part.first_vertex)
+		row[at+2] = f32(it.part.vertices)
+		row[at+3] = f32(it.part.shapes)
+		row[at+4] = f32(it.model.shapes_wide)
+		row[at+5] = d.shapes[n.shapes+at]
+		draw.set_floats(d.g, 4, row)
+	}
+	let p = d.pass
+	if p.extra!=model_choice.Extra.MotionBent||!_is_solid(c)||!_bends(it)||k.around||p.sky||k.graph!=none||k.s.pages||n.light!=0||k.looks { return }
+	if it.look.normals>=0&&p.quality!=0||look_rows.has_inside(it.look) { return }
+	let old = d.others.old_pose(which)??OldPose { pose: array(984, f32(0.0)), shapes: array(136, f32(0.0)) }
+	draw.set_floats(d.g, 6, old.pose)
+	draw.set_floats(d.g, 7, old.shapes)
+}
+
+// Gives the card all that the program reads. `palette` gets the materials of the things.
+fn _bind(d: Drawing, which: [int], c: Call, m: _Made) -> bool {
+	let it = d.items[which[0]]
+	let n = it.n
+	let solid = _is_solid(c)
+	if solid&&n.side==1&&n.traced_grains&&(m.fine==2||m.fine==4) { _keep_owner(d, it, m) }
+	let owned = solid&&n.side==2&&d.pass.owner!=0
+	if owned {
+		draw.set_words(d.g, 4, d.owner)
+		if d.pass.owner==4 { draw.set_texture(d.g, _AGAIN, d.owner_heights) }
+	}
+	if c.tile!=model_choice.Tile.None&&c.tile!=model_choice.Tile.Receiver { draw.set_floats(d.g, 7, c.place) }
+	if !_bind_fine(d, it, c, m) { return false }
+	let k = _slots(d, it, c)
+	_bind_light(d, c, m, k)
+	let palette = _Palette { first: [], full: false }
+	if !_bind_things(d, which, c, palette) { return false }
+	var other_model = true
+	var other_look = true
+	var other_flags = false
+	var was_grains = false
+	if let l = d.last {
+		other_model = l.model.id!=it.model.id||c.phase!=item_rows.Phase.Shadow&&l.n.light!=0 // light of another part has taken two slots
+		other_look = !look_match.same(l.model, l.look, it.model, it.look, false, d.pass.heights)
+		other_flags = (l.n.flags^n.flags)&(drawn_model.REVEALS|drawn_model.NO_SNOW)!=0
+		was_grains = l.n.side!=0
+	}
+	if other_look||other_flags||was_grains||n.side!=0 { _bind_material(d, it, c) }
+	if other_look||other_model||k.wind { _bind_pictures(d, it, c, m, k) }
+	_bind_pages(d, k)
+	if other_model {
+		draw.set_texture(d.g, 7, it.model.clips!=0 ? it.model.clips : d.white)
+		draw.set_texture(d.g, 8, it.model.shapes!=0 ? it.model.shapes : d.white)
+	}
+	if owned { draw.set_texture(d.g, 7, d.owner_normal) }
+	if n.light!=0&&_is_lit(c) { d.others.baked(it) }
+	_bind_palette(d, it, c, palette)
+	_bind_pose(d, it, c, k, which[0])
+	draw.set_vertices(d.g, vertices(it), 0)
+	draw.set_indices(d.g, it.model.indices, 0)
+	return true
+}
+
+fn vertices(it: model_queue.Item) -> int {
+	if let s = it.stream { return s.buffer }
+	return it.model.vertices
+}
+
+// ---- The draw
+
+fn canonical(d: Drawing, it: model_queue.Item) -> bool {
+	return d.pass.backend==model_choice.Backend.Vulkan&&d.pooled&&it.model.page!=0&&it.n.flags&drawn_model.STATIC!=0&&it.n.rigid&&!_bends(it)&&it.look.graph==none
+}
+
+fn _bytes(row: [f32]) -> [u8] {
+	let o: [u8] = []
+	for x in row {
+		let b = _bits(x)
+		for i in 0..4 { push(o, (b>>u32(i*8))&255) }
+	}
+	return o
+}
+
+// Models that borrow their pictures have clusters, which Metal draws without the common stage for vertices.
+fn _by_clusters(d: Drawing, which: [int], c: Call, first, base: long) -> bool {
+	let it = d.items[which[0]]
+	let count = len(which)
+	if !_is_solid(c)||c.card||!it.model.alias||d.pass.backend!=model_choice.Backend.Metal||count>1&&it.n.flags&drawn_model.STATIC==0 { return false }
+	if d.others.resident(it)==1 { return false }
+	let rows = count>1 ? d.rows : d.one
+	let u: [f32] = []
+	for i in 0..item_rows.ROW { push(u, rows[i]) }
+	for i in 0..4 { for v in [d.eye.clip[i].x, d.eye.clip[i].y, d.eye.clip[i].z, d.eye.clip[i].w] { push(u, v) } }
+	let look = array(look_rows.DEEP_ROW, f32(0.0))
+	look_rows.row(it.model, it.look, look_rows.Extra { grains: none, snow: 0.0, reveal: vec4(0.0), reveal_axis: vec4(0.0) }, look)
+	look[11] = it.look.occlusion
+	look[15] = f32(int(look[15])&7)
+	for i in 0..look_rows.ROW { push(u, look[i]) }
+	let whole = it.n.first==it.part.first&&it.n.count==it.part.count
+	let k = whole ? it.part.groups : drawn_model.no_groups()
+	if count==1 { return draw.draw_mesh(d.g, long(it.n.count), first, base, _bytes(u), k.table, k.first, k.count) }
+	if k.table==0||k.count==0||count>d.pass.instances { return false }
+	for i in which { if d.items[i].n.flags&drawn_model.STATIC==0||!item_rows.same_part(d.items[i], it) { return false } }
+	return d.others.mesh_many(it, u, rows, count)
+}
+
+// Draws what is bound. False: nothing was drawn.
+fn _send(d: Drawing, which: [int], c: Call, m: _Made, plain: int) -> bool {
+	let it = d.items[which[0]]
+	let g = d.g
+	let count = long(it.n.count)
+	let first = long(it.n.first)+long(it.model.first_index)
+	let base = long(it.model.base_vertex)
+	let many = long(len(which))
+	let whole = canonical(d, it)
+	if c.checked { return draw.draw_checked(g, count, first, base, many, whole)&&gpu.healthy(g) }
+	let role = it.n.sun_role!=0
+	if m.sun||m.lamps {
+		if !draw.draw_checked(g, count, first, base, many, whole) {
+			var saved = gpu.healthy(g)
+			if saved {
+				d.counts.lamps.refused += m.lamps ? 1 : 0
+				d.counts.sun.refused += m.sun ? 1 : 0
+				m.lamps = false
+				m.sun = false
+				m.pipeline = plain
+				forget(d)
+				saved = draw.set_pipeline_checked(g, plain)
+				if saved {
+					d.pipeline = plain
+					saved = draw.draw_checked(g, count, first, base, many, whole)
+				}
+			}
+			if !saved {
+				d.counts.roles.lost += role ? 1 : 0
+				return false
+			}
+		}
+		if role&&!gpu.healthy(g) {
+			d.counts.roles.lost += 1
+			return false
+		}
+		return true
+	}
+	if role||m.ray!=0 {
+		if draw.draw_checked(g, count, first, base, many, whole)&&(!role||gpu.healthy(g)) {
+			if !role { _count_ray(d, it, len(which)) }
+			return true
+		}
+		if role { d.counts.roles.lost += 1 } else {
+			d.counts.rays.lost += 1
+			d.others.trouble()
+		}
+		forget(d)
+		return false
+	}
+	if _by_clusters(d, which, c, first, base) { return true }
+	if whole { draw.draw_canonical(g, count, first, base, many) } else { draw.draw_indexed(g, count, first, base, many) }
+	return true
+}
+
+fn _count_ray(d: Drawing, it: model_queue.Item, count: int) {
+	let r = d.counts.rays
+	r.draws += 1
+	if count>1 {
+		r.many += 1
+		r.members += count
+	}
+	r.borrowed += it.model.alias ? 1 : 0
+}
+
+fn _count_receiver(r: Receivers, it: model_queue.Item, m: _Made, count: int) {
+	r.draws += 1
+	if m.moving {
+		r.many += 1
+		r.members += count
+	}
+	r.streams += it.n.sure_stream ? 1 : 0
+	r.cuts += it.look.alpha==model_draft.Alpha.Mask ? 1 : 0
+	r.wind += it.n.sure_wind ? 1 : 0
+	r.posed += it.n.sure_pose ? 1 : 0
+	r.baked += it.n.sure_pose&&it.n.baked ? 1 : 0
+}
+
+fn _count_role(d: Drawing, it: model_queue.Item, c: Call, m: _Made, resident: int) {
+	if it.n.sun_role==0 { return }
+	let p = d.pass
+	let r = d.counts.roles
+	let kind = sun_costs.pass_of(phase_number(c.phase), p.main, p.aside, d.far, d.probe, d.mirror, p.capture==model_choice.Capture.Material,
+		p.capture==model_choice.Capture.Surface)
+	if kind>=10 { r.wrong += 1 } else if it.n.sun_role==1 { r.casters[kind] += long(it.n.count/3) } else { r.seen[kind] += long(it.n.count/3) }
+	if kind!=7||it.n.sun_role!=2 { return }
+	if m.sun&&resident==2 { d.counts.sun.close += 1 } else { d.counts.sun.close_plain += 1 }
+}
+
+fn _count_pages(d: Drawing, it: model_queue.Item, c: Call, m: _Made, resident, count: int) {
+	let p = d.pass
+	if m.lamps {
+		let r = d.counts.lamps
+		_count_receiver(r, it, m, count)
+		r.both += m.sun ? 1 : 0
+		r.around += p.around ? 1 : 0
+		r.sky += p.sky ? 1 : 0
+	}
+	if m.sun {
+		_count_receiver(d.counts.sun, it, m, count)
+		d.counts.sun.resident += resident==1 ? 1 : 0
+	} else if p.sun_pages&&_is_solid(c) { d.counts.sun.plain += 1 }
+}
+
+fn _tell(d: Drawing, which: [int], c: Call, m: _Made) {
+	let it = d.items[which[0]]
+	let many = len(which)
+	for k in 0..many {
+		d.others.sent(Sent { item: which[k], kind: canonical(d, it) ? selected_draws.CANONICAL : selected_draws.DIRECT, pipeline: m.pipeline, vertices: vertices(it),
+			indices: it.model.indices, count: long(it.n.count), instances: many, first: long(it.n.first)+long(it.model.first_index), base: long(it.model.base_vertex),
+			first_instance: 0, member: k, fine: m.fine, palette: c.palette, ray: m.ray })
+	}
+}
+
+fn _one_by_one(d: Drawing, which: [int], c: Call) -> Drawn {
+	if !c.submit { return _no() }
+	var good = true
+	for i in which { if !batch(d, [i], call(c.phase)).good { good = false } }
+	return Drawn { good: good, fine: 0, screen: model_choice.FINE_ALL, ray: 0 }
+}
+
+// Draws the things `which` of the queue, or makes the card ready for commands that draw them. They share all but their rows.
+fn batch(d: Drawing, which: [int], c: Call) -> Drawn {
+	if !_allowed(d, which, c) { return _no() }
+	let it = d.items[which[0]]
+	let p = d.pass
+	let many = len(which)>1
+	let solid = _is_solid(c)
+	let role = it.n.sun_role
+	if role!=0&&(!c.submit||many||c.card||c.palette||c.tile!=model_choice.Tile.None||c.checked||
+		!sun_costs.drawn(role, phase_number(c.phase), p.main, p.aside, p.capture!=model_choice.Capture.None)) {
+		d.counts.roles.wrong += 1
+		return _no()
+	}
+	if many&&_is_lit(c)&&!pages_alike(d, which) { return _one_by_one(d, which, c) }
+	if many&&solid&&(p.extra==model_choice.Extra.MotionBent||d.repeats&&d.repeats_bent)&&_bends(it) { return _one_by_one(d, which, c) }
+	if let m = _program(d, which, c) { return _draw(d, which, c, m) }
+	return _no()
+}
+
+fn _draw(d: Drawing, which: [int], c: Call, m: _Made) -> Drawn {
+	let it = d.items[which[0]]
+	let p = d.pass
+	let solid = _is_solid(c)
+	if m.pipeline==0 {
+		if solid&&p.extra!=model_choice.Extra.None&&!m.later { d.broken = true }
+		if solid&&d.repeats { d.part_repeated = true }
+		return _no()
+	}
+	let plain = m.pipeline
+	let resident = solid&&c.submit ? _resident(d, it, len(which)>1) : 0
+	_shadow_pages(d, which, c, m, resident)
+	if m.pipeline!=d.pipeline {
+		if c.tile!=model_choice.Tile.None||c.checked||c.safe { if !draw.set_pipeline_checked(d.g, m.pipeline) { return _no() } } else if m.ray==0&&!m.sun&&!m.lamps {
+			draw.set_pipeline(d.g, m.pipeline)
+		}
+		d.pipeline = m.pipeline
+		if c.phase!=item_rows.Phase.Shadow {
+			d.others.lights(!(p.rays&&solid)) // rays bring the shine of the ground themselves
+			d.others.trace()
+			d.others.behind()
+		}
+	}
+	if !_bind(d, which, c, m) { return _no() }
+	let done = Drawn { good: true, fine: m.fine, screen: m.screen, ray: m.ray }
+	if !c.submit { return done }
+	if !_send(d, which, c, m, plain) { return _no() }
+	_count_role(d, it, c, m, resident)
+	_count_pages(d, it, c, m, resident, len(which))
+	if d.repeats&&solid { d.others.repeats(which) }
+	d.counts.plates += m.plate ? 1 : 0
+	if !p.again { _tell(d, which, c, m) }
+	d.last = it
+	count(d, c.phase, long(it.n.count/3)*len(which), len(which))
+	d.counts.triangles += long(it.n.count/3)*len(which)
+	if len(which)>1 {
+		d.counts.many += 1
+		d.counts.members += len(which)
+	}
+	return done
+}
+
+// One call to the card.
+fn count(d: Drawing, phase: item_rows.Phase, triangles: long, things: int) {
+	let k = d.counts
+	let at = phase_number(phase)
+	k.calls += 1
+	k.draws[at] += 1
+	k.things[at] += things
+	k.parts[at] += triangles
+}

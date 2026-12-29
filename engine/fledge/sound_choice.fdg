@@ -139,14 +139,6 @@ fn choose(sounds: [ChoiceSound], groups: [f32], last, last_group: [f64], variant
 	return out
 }
 
-// The loudness of samples, 0..1.
-fn loudness(samples: [i16]) -> f32 {
-	if len(samples)==0 { return 0.0 }
-	var sum: long = 0
-	for x in samples { sum += long(int(x)*int(x)) }
-	return f32(math.sqrt(f64(sum)/f64(len(samples)))/32768.0)
-}
-
 // One line for each setting: a name and a number.
 fn write(m: ChoiceMix, volumes: [f32], silent: [u8]) -> str {
 	let names = split(_BUSES, " ")

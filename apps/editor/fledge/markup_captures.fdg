@@ -1,0 +1,217 @@
+// Pictures that Studio takes for MARKUP: one at a time for a window, of a game that stands still or of the scene of a map. A picture counts only for
+// what was asked: another size, another frame or a document that has changed since then gives none. The host copies the pixels and says when they came.
+use live_session as live
+
+const _WIDEST = 4096
+const _MOST_PIXELS = 8388608
+
+// A frame is four numbers: the run of the game or the reading of the document, the frame in it, width and height.
+fn frame_good(f: [u64]) -> bool = live.is_frame(f)&&f[2]<=u64(_WIDEST)&&f[3]<=u64(_WIDEST)&&f[2]*f[3]<=u64(_MOST_PIXELS)
+
+fn _same(a, b: [u64]) -> bool = a[0]==b[0]&&a[1]==b[1]&&a[2]==b[2]&&a[3]==b[3]
+
+// Copies that the graphics card still makes hold their place, also when nobody wants the picture any more.
+struct Slot { ticket: Ticket }
+
+struct Ticket { done: bool }
+
+fn slot() -> Slot = Slot { ticket: Ticket { done: true } }
+
+fn is_busy(s: Slot) -> bool = !s.ticket.done
+
+fn acquire(s: Slot) -> Ticket? {
+	if is_busy(s) { return none }
+	s.ticket = Ticket { done: false }
+	return s.ticket
+}
+
+// A thing that a pixel belongs to: the world that made it, and its number with its generation above it.
+value struct Owned {
+	world, entity: u64
+}
+
+// Do the things in a picture still live, and is the picture the one that is shown?
+fn owners_live(made, now: [u64], world: u64, owners: [Owned], lives: fn(u64, u64) -> bool) -> bool {
+	if !live.is_frame(now)||!_same(made, now)||world==0||len(owners)==0 { return false }
+	for o in owners {
+		let index = o.entity&4294967295
+		if o.world!=world||index==4294967295||!lives(index, o.entity>>32) { return false }
+	}
+	return true
+}
+
+struct Picture {
+	frame: [u64]
+	tick: u64
+	rgba: [u8]
+}
+
+// ---- of a game
+
+struct Read {
+	frame: [u64]
+	tick: u64
+	done, taken: bool
+	picture: Picture?
+}
+
+fn read(frame: [u64], tick: u64) -> Read = Read { frame: copy(frame), tick, done: false, taken: false, picture: none }
+
+fn _fits(rgba: [u8], w, h: u64) -> bool = u64(len(rgba))==w*h*4
+
+fn _is(size: u64, n: int) -> bool = n>=0&&size==u64(n)
+
+fn finish(r: Read, serial: u64, w, h: int, rgba: [u8]) {
+	if r.done { return }
+	r.done = true
+	if !frame_good(r.frame)||serial!=r.frame[1]||!_is(r.frame[2], w)||!_is(r.frame[3], h)||!_fits(rgba, r.frame[2], r.frame[3]) { return }
+	r.picture = Picture { frame: r.frame, tick: r.tick, rgba }
+}
+
+// The picture, once; none if the game went on in the meantime.
+fn take(r: Read, epoch, tick: u64, paused: bool) -> Picture? {
+	if !r.done||r.taken { return none }
+	r.taken = true
+	let p = r.picture
+	r.picture = none
+	return paused&&epoch==r.frame[0]&&tick==r.tick ? p : none
+}
+
+// ---- of the scene of a map
+
+// Which document, and which reading and change of it.
+struct Document {
+	project, path, history: str
+	epoch, revision: u64
+}
+
+fn same_document(a, b: Document) -> bool = a.project==b.project&&a.path==b.path&&a.history==b.history&&a.epoch==b.epoch&&a.revision==b.revision
+
+struct Camera {
+	eye, target: [f32] // 3
+	fov, near, far: f32
+	ortho: bool
+}
+
+fn camera_good(c: Camera) -> bool =
+	all(c.eye, v => v-v==0.0)&&all(c.target, v => v-v==0.0)&&c.fov>0.0&&c.fov<3.141593&&c.near-c.near==0.0&&c.far-c.far==0.0&&c.near<c.far
+
+const _MOST_CHOSEN = 32
+const _MOST_LOOKED_AT = 128
+const _MOST_NAMED = 8192
+const _ENTITY = "entity:@"
+
+// The stable name of a thing of a map.
+fn is_thing(id: str) -> bool {
+	if len(id)<=8||len(id)>128||!starts_with(id, _ENTITY) { return false }
+	for c in id[8..len(id)] { if !(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='-'||c=='_'||c=='.') { return false } }
+	return true
+}
+
+// What was chosen when the picture was asked for; not what lies under a mark.
+struct Chosen {
+	ids: [str]
+	omitted: int
+}
+
+fn chosen(all: [str], lives: fn(str) -> bool) -> Chosen {
+	let ids: [str] = []
+	for i in 0..min(len(all), _MOST_LOOKED_AT) {
+		let id = all[i]
+		if len(ids)<_MOST_CHOSEN&&is_thing(id)&&!contains(ids, id)&&lives(id[8..len(id)]) { push(ids, id) }
+	}
+	return Chosen { ids, omitted: len(all)-len(ids) }
+}
+
+// Numbers for the things that were drawn, from 1, for one picture.
+struct Roster {
+	ids: [str]
+	numbers: {str: int}
+}
+
+fn roster() -> Roster = Roster { ids: [], numbers: {} }
+
+// 0: it gets none.
+fn number_of(r: Roster, id: str, lives: fn(str) -> bool) -> int {
+	if !is_thing(id) { return 0 }
+	if has(r.numbers, id) { return r.numbers[id] }
+	if len(r.ids)>=_MOST_NAMED||!lives(id[8..len(id)]) { return 0 }
+	push(r.ids, id)
+	r.numbers[id] = len(r.ids)
+	return len(r.ids)
+}
+
+fn thing_of(r: Roster, number: u64) -> str? = number>0&&number<=u64(len(r.ids)) ? r.ids[int(number)-1] : none
+
+struct ScenePicture {
+	document: Document
+	picture: Picture
+	camera: Camera
+	owners: Roster
+}
+
+struct SceneRead {
+	document: Document
+	w, h: int
+	begun: Begun?
+	done, taken: bool
+	picture: ScenePicture?
+}
+
+struct Begun {
+	frame: [u64]
+	camera: Camera
+	owners: Roster
+}
+
+fn scene_read(document: Document, w, h: int) -> SceneRead = SceneRead { document, w, h, begun: none, done: false, taken: false, picture: none }
+
+// The scene has been drawn: what it was, and what stood in it.
+fn begin(r: SceneRead, now: Document, serial: u64, w, h: int, camera: Camera, owners: Roster) -> bool {
+	if r.done||r.begun!=none||!same_document(now, r.document)||w!=r.w||h!=r.h||w<1||h<1||!camera_good(camera) { return false }
+	let frame = [now.epoch, serial, u64(w), u64(h)]
+	if !frame_good(frame) { return false }
+	r.begun = Begun { frame, camera, owners }
+	return true
+}
+
+fn finish_scene(r: SceneRead, w, h: int, rgba: [u8]) {
+	if r.done { return }
+	r.done = true
+	if let b = r.begun {
+		if w!=r.w||h!=r.h||!_fits(rgba, u64(w), u64(h)) { return }
+		r.picture = ScenePicture { document: r.document, picture: Picture { frame: b.frame, tick: 0, rgba }, camera: b.camera, owners: b.owners }
+	}
+}
+
+fn take_scene(r: SceneRead, now: Document) -> ScenePicture? {
+	if !r.done||r.taken { return none }
+	r.taken = true
+	let p = r.picture
+	r.picture = none
+	return same_document(now, r.document) ? p : none
+}
+
+test "a picture counts for what was asked" {
+	let f = [u64(1), u64(5), u64(2), u64(1)]
+	let r = read(f, 9)
+	assert take(r, 1, 9, true)==none
+	finish(r, 5, 2, 1, array(8, 7))
+	assert take(r, 1, 9, true)!=none&&take(r, 1, 9, true)==none
+	let late = read(f, 9)
+	finish(late, 5, 2, 1, array(8, 7))
+	assert take(late, 1, 10, true)==none
+	let s = slot()
+	let t = acquire(s) ?? Ticket { done: true }
+	assert is_busy(s)&&acquire(s)==none
+	t.done = true
+	assert !is_busy(s)
+}
+
+test "things of a map" {
+	let r = roster()
+	let yes: fn(str) -> bool = id => id!="gone"
+	assert number_of(r, "entity:@a", yes)==1&&number_of(r, "entity:@b", yes)==2&&number_of(r, "entity:@a", yes)==1&&number_of(r, "entity:@gone", yes)==0
+	let c = chosen(["entity:@a", "entity:@a", "x", "entity:@gone"], yes)
+	assert len(c.ids)==1&&c.omitted==3
+}

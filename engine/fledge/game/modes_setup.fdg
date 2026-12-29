@@ -1,0 +1,236 @@
+// Modes of a match at its start (rules "modes", "matchModes" and "ruleSets", map "modes" and "matchMode"): points, scores, zones, timed rules.
+use game/chance
+use game/effects
+use game/game
+use game/game_core
+use game/game_data
+use game/helpers
+use game/match_start as start
+use game/modes
+use game/modes_data as data
+use game/num
+use game/num_packet
+use game/pairs
+use game/pools
+use game/rule_book as book
+use game/rules_match
+use game/sides
+use game/vec
+use game_rows as doc
+use packet
+use rules_data
+use rules_doc
+use rules_game
+use rules_modes
+use rules_packets
+
+// Members of an object that is being put together: a later block replaces or takes away what an earlier one gave.
+struct _Made { some: bool, names: [str], rows: [int], values: [doc.At] }
+
+fn _off(s: start.Start, j: doc.At) -> bool = rules_doc.is_truth(s.r.b, j)&&!rules_doc.as_flag(s.r.b, j, true)
+
+fn _without[T](a: [T], at: int) -> [T] {
+	let out = a[0..at]
+	for x in a[at+1..] { push(out, x) }
+	return out
+}
+
+fn _merge(s: start.Start, m: _Made, from: doc.At) {
+	if _off(s, from) {
+		m.some = false
+		m.names = []
+		m.rows = []
+		m.values = []
+	}
+	if !book.is_object(s.r, from) { return }
+	m.some = true
+	let o = doc.object_of(s.r.b.doc, from)
+	for i in 0..len(o.names) {
+		let name = doc.text_of(s.r.b.doc, o.names[i])
+		let at = book.index_of(m.names, name)
+		if _off(s, o.values[i]) {
+			if at<0 { continue }
+			m.names = _without(m.names, at)
+			m.rows = _without(m.rows, at)
+			m.values = _without(m.values, at)
+		} else if at>=0 {
+			m.values[at] = o.values[i]
+		} else {
+			push(m.names, name)
+			push(m.rows, o.names[i])
+			push(m.values, o.values[i])
+		}
+	}
+}
+
+// The name of the preset that the map or the rules choose.
+fn preset(s: start.Start) -> str = book.word(s.r, s.map_, "matchMode", book.word(s.r, s.rules, "matchMode", ""))
+
+// "modes" of the rules, of the chosen preset and of the map as one block; no block at all gives nothing.
+fn effective(s: start.Start) -> doc.At! {
+	let m = _Made { some: false, names: [], rows: [], values: [] }
+	_merge(s, m, start.rule(s, "modes"))
+	let id = preset(s)
+	if id!="" {
+		let p = book.at(s.r, start.rule(s, "matchModes"), id)
+		if !book.is_object(s.r, p) { fail("matchMode: unknown preset '"+id+"'") }
+		m.some = true
+		_merge(s, m, book.at(s.r, p, "modes"))
+	}
+	_merge(s, m, start.part(s, "modes"))
+	return m.some ? rules_doc.object_of(s.r.b, m.rows, m.values) : rules_doc.nowhere()
+}
+
+// Winning as the preset wants it. A map with its own "victory" keeps that.
+fn _victory(s: start.Start, id: str) -> ! {
+	if id==""||start.has_part(s, "victory") { return }
+	let own = book.at(s.r, book.at(s.r, start.rule(s, "matchModes"), id), "victory")
+	if book.is_null(s.r, own) { return }
+	let to = packet.new_packet()
+	rules_packets.put_victory_rules(s.r.b, to, s.read.victory)
+	pairs.the(s.g.state).victory = rules_match.victory_rules(rules_game.load_victory(s.r.b, own, rules_packets.take_victory_rules(packet.opened(to.n), num.one()))?)
+	return
+}
+
+const _DOMINATION = 1
+const _HILL = 2
+
+fn _one_kind(name: str) -> int = name=="domination" ? _DOMINATION : name=="kingOfTheHill" ? _HILL : 0
+
+// A name or a list of names: one point can serve both modes.
+fn _kind(s: start.Start, j: doc.At, wrong: str) -> int! {
+	var all = 0
+	if book.is_list(s.r, j) {
+		for x in rules_doc.items(s.r.b, j) {
+			let one = _one_kind(book.text(s.r, x))
+			if one==0 { fail(wrong) }
+			all |= one
+		}
+	} else {
+		all = _one_kind(book.text(s.r, j))
+	}
+	if all==0 { fail(wrong) }
+	return all
+}
+
+struct _Marked { type_: int, pos: vec.V3, kind: int }
+
+fn _points(s: start.Start, m: data.ModesRules, state: data.ModesState) -> ! {
+	let g = s.g
+	let rules_ = start.rules_of(s)
+	let by_type = array(len(rules_.types), 0)
+	for t in book.members(s.r, s.rules, "types") {
+		if !book.has_key(s.r, t.value, "modePoint") { continue }
+		let kind = _kind(s, book.at(s.r, t.value, "modePoint"), "type '"+t.name+"': modePoint must be domination or kingOfTheHill")?
+		let at = game_data.find_type(rules_, t.name)
+		if at>=0 { by_type[at] = kind }
+	}
+	let marked: [_Marked] = []
+	for e in book.items(s.r, s.map_, "entities") {
+		if !book.has_key(s.r, e, "modePoint") { continue }
+		let kind = _kind(s, book.at(s.r, e, "modePoint"), "map entity: modePoint must be domination or kingOfTheHill")?
+		let at = game_data.find_type(rules_, book.word(s.r, e, "type", ""))
+		if at>=0 { push(marked, _Marked { type_: at, pos: start.map_pos(s, book.at(s.r, e, book.has_key(s.r, e, "at") ? "at" : "pos"))?, kind }) }
+	}
+	let found: [pairs.Pair[pools.Entity, int]] = []
+	for i in 0..len(g.unit.owner) {
+		let e = g.unit.owner[i]
+		let type_ = g.unit.data[i].type_
+		if !rules_.types[type_].structure||!pools.has(g.transform, e) { continue }
+		let pos = pools.get(g.transform, e).pos
+		var kind = by_type[type_]
+		for x in marked { if x.type_==type_&&helpers.dist2_d(x.pos, pos)<num.ratio(1, 2) { kind = x.kind } }
+		if kind&_DOMINATION!=0&&m.domination { push(found, pairs.Pair { a: e, b: _DOMINATION }) } else if kind&_HILL!=0&&m.koh { push(found, pairs.Pair { a: e, b: _HILL }) }
+	}
+	for f in found {
+		let first = f.b==_DOMINATION
+		let to = first ? m.dom_type : m.koh_type
+		if to!=65535 { effects.change_unit_type(g, f.a, to) }
+		let guards = first ? m.dom_garrison : m.koh_garrison
+		let row = pools.row(g.garrison, f.a)
+		if row>=0&&guards>=0 { g.garrison.data[row].count_ = guards }
+		let owner = pools.get(g.owner, f.a).player
+		// The owner at the start begins the time of holding.
+		push(state.points, data.ModePoint { e: f.a, kind: f.b, last_owner: owner, hold: modes.neutral_owner(owner) ? num.zero() : m.dom_hold })
+	}
+	return
+}
+
+// One score for each team; teams of several players begin with their own number.
+fn _hill(s: start.Start, m: data.ModesRules, state: data.ModesState) {
+	let teams = map(start.players(s.g), p => p.team)
+	var last = 0
+	for t in teams { last = max(last, t) }
+	let shared = any(teams, t => len(filter(teams, x => x==t))>1)
+	state.koh_score = array(last+1, shared ? m.koh_team_score : m.koh_score)
+	state.koh_alarmed = array(last+1, 0)
+}
+
+// The chain of zones of a player begins where the first building stands.
+fn _zones(s: start.Start, m: data.ModesRules) {
+	let g = s.g
+	let rules_ = start.rules_of(s)
+	for p in 1..sides.slots(g) {
+		for i in 0..len(g.unit.owner) {
+			let e = g.unit.owner[i]
+			if !rules_.types[g.unit.data[i].type_].structure||!pools.has(g.owner, e)||!pools.has(g.transform, e)||pools.get(g.owner, e).player!=p { continue }
+			for k in 0..len(m.zone_start) {
+				if !modes.in_rect(m.zone_start[k].rect, pools.get(g.transform, e).pos) { continue }
+				let z = sides.of(g, g.side_match, p).zone
+				z.on = true
+				z.start = k
+				z.rect = data.clone_mode_rect(m.zone_start[k].rect)
+				break
+			}
+			break
+		}
+	}
+}
+
+fn _slot_later(x: data.TimeSlot, by: num.Num) -> data.TimeSlot = data.TimeSlot {
+	check_time: x.check_time, inverse: x.inverse, from: x.check_time ? x.from+by : x.from, to: x.check_time ? x.to+by : x.to, iterate: x.iterate, every: x.every,
+	duration: x.duration, level_behind: x.level_behind, behind: x.behind, every_abilities: x.every_abilities
+}
+
+fn _later(r: data.TimedRule, by: num.Num) -> data.TimedRule = data.TimedRule { status: r.status, level_res: r.level_res, slots: map(r.slots, x => _slot_later(x, by)) }
+
+fn setup(s: start.Start) -> ! {
+	let g = s.g
+	let m = rules_match.modes_rules(rules_modes.parse_modes(s.r.b, s.read, effective(s)?)?)
+	m.any_ = m.any_||start.rules_of(s).modes.any_
+	g.core.modes = m
+	g.modes_config = game_core.ModesConfig { rules: m }
+	_victory(s, preset(s))?
+	if !m.any_ { return }
+	let state = pairs.the(g.state).modes
+	state.time_left = m.time_seconds
+	_points(s, m, state)?
+	_hill(s, m, state)
+	sides.assign(g, g.side_match, () => data.new_side_match())
+	if m.zones { _zones(s, m) }
+	// Sets of rules chosen for this match, as in a lobby.
+	for x in book.items(s.r, s.map_, "ruleSets") {
+		let id = book.text(s.r, x)
+		let list = book.at(s.r, start.rule(s, "ruleSets"), id)
+		if !book.is_list(s.r, list) { fail("map ruleSets: unknown rule set '"+id+"'") }
+		for r in rules_modes.parse_timed_rules(s.r.b, s.read, "ruleSets."+id, list)? { push(m.timed_rules, rules_match.timed_rule(r)) }
+	}
+	// Sudden death: one set for everyone, later on maps with zones.
+	if len(m.sd_rule_sets)>0 {
+		state.sd_rule_set = int(chance.below(g.chance, len(m.sd_rule_sets)))
+		for r in m.sd_rule_sets[state.sd_rule_set] { push(m.timed_rules, _later(r, m.zones ? m.zone_sd_delay : num.zero())) }
+	}
+	for p in 0..sides.slots(g) {
+		let own = sides.of(g, g.side_match, p)
+		own.rule_on = array(len(m.timed_rules), 0)
+		own.decay_timer = array(len(m.levels), num.zero())
+		own.last_stock = map(m.levels, l => sides.of(g, g.player_economy, p).stock[l.res])
+		own.last_gain = array(len(m.levels), 0)
+		own.level = array(len(m.levels), -1)
+		for l in 0..len(m.levels) { own.level[l] = modes.mode_level(g, p, l) }
+		own.stats = array(data.MS_COUNT, 0)
+		own.ability_uses = array(len(start.rules_of(s).player_abilities), 0)
+		own.outcome = 0
+	}
+	return
+}

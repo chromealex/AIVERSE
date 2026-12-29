@@ -156,7 +156,7 @@ fn some_model(seed: int) -> drawn_model.Model {
 fn some_look(seed: int, c: Case) -> drawn_model.Look {
 	let d = model_trial.dice(seed+2000003)
 	let kind = seed%10
-	let l = kind>=8||model_trial.chance(d, 6) ? model_trial.full_look(d) : model_trial.plain_look()
+	let l = kind>=8||model_trial.chance(d, 6) ? model_trial.full_look(d) : drawn_model.plain_look()
 	if kind<8 {
 		l.normals = model_trial.chance(d, 90) ? 1 : -1
 		l.picture = model_trial.below(d, 3)-1
@@ -199,7 +199,7 @@ fn _continuous() -> macro_profile.MacroMaterial {
 let _GIVES: [str] = ["roughness", "metallic", "occlusion", "emission", "normal", "subsurfaceColor", "transmission", "vertexOffset", "vertexNormal", "alpha"]
 
 // `wind`, `canopy`: the code of the two graphs of the engine.
-fn _graph(c: Case, wind, canopy: drawn_model.Code?) -> drawn_model.Graph? {
+fn some_graph(c: Case, wind, canopy: drawn_model.Code?) -> drawn_model.Graph? {
 	if c.graph==0 { return none }
 	if c.graph<3 {
 		let kind = c.graph==1 ? drawn_model.GraphKind.Wind : drawn_model.GraphKind.Canopy
@@ -211,7 +211,7 @@ fn _graph(c: Case, wind, canopy: drawn_model.Code?) -> drawn_model.Graph? {
 	let moves = c.graph_gives>>7&3!=0
 	let code = drawn_model.Code { id: 3, gl: "vec4 v0=SG_SAMPLE(sg_uv);\n", metal: "float4 v0=SG_SAMPLE(sg_uv);\n", point_gl: moves ? "vec4 v8;\n" : "",
 		point_metal: moves ? "float4 v8;\n" : "", functions_gl: "vec4 own_gl();\n", functions_metal: "float4 own_metal();\n", gives: gives }
-	return drawn_model.Graph { kind: drawn_model.GraphKind.Other, quality: c.graph_quality, moves: moves, pictures: c.graph_pictures, linear: 0,
+	return drawn_model.Graph { kind: drawn_model.GraphKind.Other, quality: c.graph_quality, moves: c.graph_gives>>7&1!=0, pictures: c.graph_pictures, linear: 0,
 		paged: c.graph_paged!=0, scatters: c.graph_gives>>5&3!=0, code: code }
 }
 
@@ -288,7 +288,7 @@ fn _bits(x: f32) -> long = long(encoding.f32_bits(f64(x)))
 fn _choice(seed: int, wind, canopy: drawn_model.Code?, refusals: [str]) -> model_choice.Choice? {
 	let c = some_case(seed)
 	let l = some_look(seed, c)
-	l.graph = _graph(c, wind, canopy)
+	l.graph = some_graph(c, wind, canopy)
 	return model_choice.choose(some_pass(c, refusals), some_item(c, some_model(seed), l), some_ask(c))
 }
 

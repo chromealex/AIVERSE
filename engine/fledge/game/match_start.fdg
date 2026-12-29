@@ -1,0 +1,74 @@
+// What the parts of the setup of a match share: the match that is being made, and the rules and the map as one document.
+use game/game
+use game/game_core
+use game/game_data
+use game/num
+use game/pairs
+use game/pools
+use game/rule_book as book
+use game/simulation
+use game/vec
+use game_rows as doc
+use game/num_packet
+use game/surface
+use packet
+use rules_data
+use rules_doc
+use world_block
+
+struct Start {
+	g: game.Game
+	r: book.Reader
+	rules: doc.At
+	map_: doc.At
+	seed: u64 // of the match
+	read: rules_data.Rules[num.Num] // the rules as the readers of the document made them; what a map changes is changed in a copy
+}
+
+// The part of the rules, or of the map, with this name.
+fn rule(s: Start, key: str) -> doc.At = book.at(s.r, s.rules, key)
+fn part(s: Start, key: str) -> doc.At = book.at(s.r, s.map_, key)
+fn has_part(s: Start, key: str) -> bool = book.has_key(s.r, s.map_, key)
+fn rules_of(s: Start) -> game_data.Rules = pairs.the(s.g.core.rules)
+fn names(s: Start) -> [str] = map(rules_of(s).types, t => t.id)
+fn resources(s: Start) -> [str] = map(rules_of(s).resources, r => r.id)
+
+fn cut_ticks(s: Start, seconds: num.Num) -> long = num.cut(num.times(seconds, s.g.tick_rate))&4294967295
+
+// Seats of players in the order of their numbers, from 1.
+fn seats(g: game.Game) -> [pools.Entity] {
+	let all = g.player_roster
+	return all==none ? [] : pairs.the(all).by_slot[..]
+}
+
+fn players(g: game.Game) -> [simulation.PlayerInfo] = map(seats(g), e => pools.get(g.player_info, e))
+
+// A place in a row of numbers of the document; what is not there is zero.
+fn number_at(s: Start, j: doc.At, i: int) -> num.Num! = book.value(s.r, rules_doc.item(s.r.b, j, i))
+fn whole_at(s: Start, j: doc.At, i: int) -> long! = rules_doc.as_whole(s.r.b, rules_doc.item(s.r.b, j, i), 0)
+
+// A list of rows of letters; `other` where there is no letter.
+fn letter(rows: [str], x, y: int, other: int) -> int {
+	if y<0||y>=len(rows)||x<0||x>=len(rows[y]) { return other }
+	return int(rows[y][x])
+}
+
+fn rows_of(s: Start, j: doc.At) -> [str] = map(rules_doc.items(s.r.b, j), x => book.text(s.r, x))
+
+// A place of the map: [x, z], [x, y, z], or {"body", "face", "x", "y"} of a planet.
+fn map_pos(s: Start, j: doc.At) -> vec.V3! {
+	let surf = pairs.the(s.g.state).grid.surf
+	if !book.is_object(s.r, j) {
+		let out = vec.V3 { x: number_at(s, j, 0)?, y: num.zero(), z: number_at(s, j, rules_doc.size(s.r.b, j)>=3 ? 2 : 1)? }
+		if surf!=none { fail("map position: planet maps place things with {\"body\", \"face\", \"x\", \"y\"}") }
+		return out
+	}
+	if surf==none { fail("map position {body, face, x, y}: the map has no world block") }
+	let on = pairs.the(surf)
+	let p = packet.opened(world_block.place_at(s.r.b, j, map(on.bodies, x => x.id), map(on.bodies, x => x.face_size), on.start_body)?)
+	let body = packet.number(p)
+	let face = packet.number(p)
+	let x = packet.real_in(p, num.one())
+	let y = packet.real_in(p, num.one())
+	return surface.anchor(body)+surface.face_point(on, body, face, x, y, true)
+}

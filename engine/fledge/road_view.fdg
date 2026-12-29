@@ -968,8 +968,8 @@ fn _card_model(c: _Card, d: model_draft.Draft, pictures: [int]) -> drawn_model.M
 	return drawn_model.Model {
 		id: u64(id), path: "", nodes: [drawn_model.Node { mesh: -1, skin: -1, loose: false, bent: [] }], order: [0], rest: [_moved(vec3(0.0))], meshes: [], looks: [],
 		skins: [], rules: [], sight: none, pictures: [], low: vec3(0.0), high: vec3(0.0), least_pixels: 0.0, own_shadow_detail: false, in_clusters: false,
-		alias: false, vertices: 1, indices: 2, shapes: 0, pool: false, base_vertex: 0, first_index: 0, index_bytes: 4, baked_skin: -1, baked_rate: 0.0,
-		baked: [], has_baked: false, shape_change: 1, look_change: 1
+		alias: false, vertices: 1, indices: 2, shapes: 0, page: 0, base_vertex: 0, first_index: 0, index_bytes: 4, baked_skin: -1, baked_rate: 0.0,
+		baked: [], has_baked: false, clips: 0, shapes_wide: 0, shape_change: 1, look_change: 1
 	}
 }
 

@@ -68,12 +68,12 @@ fn graph_card(m: drawn_model.Model, l: drawn_model.Look, i, other: int) -> int {
 	return other
 }
 
-fn _linear(m: drawn_model.Model, l: drawn_model.Look, s: Slot) -> bool {
+fn is_linear(m: drawn_model.Model, l: drawn_model.Look, s: Slot) -> bool {
 	if let p = picture(m, l, s) { return p.card!=0&&p.linear }
 	return false
 }
 
-fn _two_numbers(m: drawn_model.Model, l: drawn_model.Look) -> bool {
+fn two_numbers(m: drawn_model.Model, l: drawn_model.Look) -> bool {
 	if let p = picture(m, l, Slot.Normal) { return p.card!=0&&p.two_numbers }
 	return false
 }
@@ -134,7 +134,7 @@ fn occlusion_card(m: drawn_model.Model, l: drawn_model.Look, other: int) -> int 
 
 // ---- Rows
 
-fn _light_number(l: drawn_model.Light) -> f32 {
+fn light_number(l: drawn_model.Light) -> f32 {
 	return match l {
 		drawn_model.Light.Real => 0.0
 		drawn_model.Light.Plain => 1.0
@@ -145,7 +145,7 @@ fn _light_number(l: drawn_model.Light) -> f32 {
 	}
 }
 
-fn _team_number(t: model_draft.Team) -> f32 {
+fn team_number(t: model_draft.Team) -> f32 {
 	return match t {
 		model_draft.Team.None => 0.0
 		model_draft.Team.Tint => 1.0
@@ -172,11 +172,11 @@ fn _surface(m: drawn_model.Model, l: drawn_model.Look, out: [f32]) {
 	// Below 0: only the soft edge that the material with the mask leaves out.
 	let edge: f32 = l.alpha==model_draft.Alpha.Blend&&l.fringe&&l.cutoff>0.0 ? -min(l.cutoff, 1.0) : 0.0
 	out[12] = l.alpha==model_draft.Alpha.Mask ? l.cutoff : edge
-	out[13] = _team_number(l.team)
+	out[13] = team_number(l.team)
 	out[14] = l.team_strength
 	let shade = l.own_shade ? (l.back_shade ? 6 : 2) : 0
-	let linear = (_linear(m, l, Slot.Glow) ? 8 : 0)+(_linear(m, l, Slot.Colour) ? 16 : 0)
-	out[15] = f32((l.vertex_colours ? 1 : 0)+shade+linear+(_two_numbers(m, l) ? 32 : 0))
+	let linear = (is_linear(m, l, Slot.Glow) ? 8 : 0)+(is_linear(m, l, Slot.Colour) ? 16 : 0)
+	out[15] = f32((l.vertex_colours ? 1 : 0)+shade+linear+(two_numbers(m, l) ? 32 : 0))
 }
 
 // Three rows: where the pictures lie; their turn, the kind of light and two numbers of it; its colour.
@@ -186,7 +186,7 @@ fn _lit(l: drawn_model.Look, out: [f32]) {
 	out[18] = l.uv_size.x
 	out[19] = l.uv_size.y
 	out[20] = l.uv_turn
-	out[21] = _light_number(l.light)
+	out[21] = light_number(l.light)
 	let real = l.light==drawn_model.Light.Real
 	let plain = l.light==drawn_model.Light.Plain
 	out[22] = real ? clamp(l.scatter, 0.0, 1.0) : plain ? l.fixed_shade.x : l.human.x

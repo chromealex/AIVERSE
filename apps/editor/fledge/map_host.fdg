@@ -6,6 +6,7 @@ use game_data as data
 use map_doc
 use map_edits
 use map_files
+use map_issues
 use ops
 use workspace as space
 
@@ -274,7 +275,7 @@ fn _new(w: space.Workspace, with: data.Node) -> data.Node {
 	return _size(w.map.doc.map)
 }
 
-// `what` without "map." in front. The check of a map is with the host, because the game itself takes part in it.
+// `what` without "map." in front.
 fn answer(w: space.Workspace, what: str, with: data.Node) -> data.Node! {
 	let m = w.map.doc
 	let yes = ops.truth(true)
@@ -304,6 +305,7 @@ fn answer(w: space.Workspace, what: str, with: data.Node) -> data.Node! {
 		"document" => _document(m, with)
 		"files" => ops.words(fs.list(space.dir(w)+"/maps")??[])
 		"new" => _new(w, with)
+		"check" => map_issues.issues(w)
 		_ => w.host.other(w, "map."+what, with)?
 	}
 }

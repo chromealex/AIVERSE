@@ -1,0 +1,384 @@
+// Pictures of a map that pages of Studio ask for: who asks, of which document, from which camera, which picture is on its way and who may have it.
+// The host says who the owner is, never the page. Pages of packages get only the maps that they were given.
+use markup_captures as captures
+
+const MOST = 8        // rooms open at once
+const _MOST_FRAMES = 2 // pictures on their way
+const _LAST_ID: u64 = 9007199254740991 // JavaScript counts no further
+
+// Numbers that never come twice while Studio runs.
+struct Numbers { next: u64 }
+
+fn numbers() -> Numbers = Numbers { next: 1 }
+
+fn next_id(n: Numbers, wrong: str) -> u64! {
+	if n.next>_LAST_ID { fail(wrong) }
+	n.next += 1
+	return n.next-1
+}
+
+fn _first[T](all: [T], is: fn(T) -> bool) -> T? {
+	for x in all { if is(x) { return x } }
+	return none
+}
+
+value struct Camera {
+	x, y, z, distance, yaw, pitch: f64
+	ortho: bool
+}
+
+fn camera_good(c: Camera) -> bool =
+	all([c.x, c.y, c.z, c.distance, c.yaw, c.pitch], v => v>=-1000000.0&&v<=1000000.0)&&c.distance>0.0&&c.pitch>=-89.0&&c.pitch<=89.0
+
+fn _same_camera(a, b: Camera) -> bool =
+	a.x==b.x&&a.y==b.y&&a.z==b.z&&a.distance==b.distance&&a.yaw==b.yaw&&a.pitch==b.pitch&&a.ortho==b.ortho
+
+fn _document_good(d: captures.Document) -> bool = d.project!=""&&d.path!=""&&d.history!=""
+
+struct Room {
+	id, owner, reading: u64 // reading: a new number after each change
+	document: captures.Document
+	camera: Camera
+	chosen: str
+}
+
+// A picture that was asked for, as the room was then.
+struct Frame {
+	ticket, room, reading: u64
+	document: captures.Document
+	camera: Camera
+	width, height: int
+	chosen: str
+}
+
+struct Rooms {
+	numbers: Numbers
+	open: [Room]
+	frames: [Frame]
+}
+
+fn rooms(n: Numbers) -> Rooms = Rooms { numbers: n, open: [], frames: [] }
+
+fn _new(r: Rooms) -> u64! = next_id(r.numbers, "Preview identity exhausted")?
+
+fn open(r: Rooms, owner: u64, d: captures.Document, c: Camera) -> u64! {
+	if owner==0||!_document_good(d)||!camera_good(c)||len(r.open)>=MOST { fail("Invalid or exhausted preview session") }
+	let id = _new(r)?
+	push(r.open, Room { id, owner, reading: _new(r)?, document: d, camera: c, chosen: "" })
+	return id
+}
+
+fn _room(r: Rooms, id: u64) -> Room? = _first(r.open, x => x.id==id)
+
+fn _own(r: Rooms, owner, id: u64) -> Room! {
+	if let x = _room(r, id) { if x.owner==owner { return x } }
+	fail("Unknown preview session")
+}
+
+fn update(r: Rooms, owner, id: u64, d: captures.Document, c: Camera) -> ! {
+	if !_document_good(d)||!camera_good(c) { fail("Invalid preview state") }
+	let x = _own(r, owner, id)?
+	let same = captures.same_document(x.document, d)
+	if same&&_same_camera(x.camera, c) { return }
+	if !same { x.chosen = "" }
+	x.reading = _new(r)?
+	x.document = d
+	x.camera = c
+}
+
+fn invalidate(r: Rooms, owner, id: u64) -> ! {
+	let x = _own(r, owner, id)?
+	x.chosen = ""
+	x.reading = _new(r)?
+}
+
+// Does the room still look as the picture shows it?
+fn is_current(r: Rooms, f: Frame) -> bool {
+	if let x = _room(r, f.room) { return x.reading==f.reading }
+	return false
+}
+
+fn is_ticket_current(r: Rooms, ticket: u64) -> bool {
+	if let f = _first(r.frames, x => x.ticket==ticket) { return is_current(r, f) }
+	return false
+}
+
+fn choose(r: Rooms, owner: u64, f: Frame, thing: str) -> bool! {
+	let x = _own(r, owner, f.room)?
+	if !is_current(r, f)||len(thing)>4096 { return false }
+	if x.chosen!=thing {
+		x.reading = _new(r)?
+		x.chosen = thing
+	}
+	return true
+}
+
+// The picture; no item while another picture of the room, or two of others, are on their way.
+fn begin(r: Rooms, owner, id: u64, w, h: int) -> [Frame]! {
+	let x = _own(r, owner, id)?
+	if w<1||h<1||w>2048||h>2048||w*h>2097152 { fail("Invalid preview frame dimensions") }
+	if len(r.frames)>=_MOST_FRAMES||any(r.frames, f => f.room==id) { return [] }
+	let f = Frame { ticket: _new(r)?, room: id, reading: x.reading, document: x.document, camera: x.camera, width: w, height: h, chosen: x.chosen }
+	push(r.frames, f)
+	return [f]
+}
+
+// Once for each ticket, also when the room is closed. False: throw the pixels away.
+fn finish(r: Rooms, ticket: u64) -> bool {
+	let current = is_ticket_current(r, ticket)
+	r.frames = filter(r.frames, f => f.ticket!=ticket)
+	return current
+}
+
+fn close(r: Rooms, owner, id: u64) -> ! {
+	_own(r, owner, id)?
+	r.open = filter(r.open, x => x.id!=id)
+}
+
+fn close_owner(r: Rooms, owner: u64) { r.open = filter(r.open, x => x.owner!=owner) }
+
+fn close_project(r: Rooms, project: str) { r.open = filter(r.open, x => x.document.project!=project) }
+
+fn has_room(r: Rooms, id: u64) -> bool = any(r.open, x => x.id==id)
+
+fn owns(r: Rooms, owner, id: u64) -> bool = owner!=0&&any(r.open, x => x.id==id&&x.owner==owner)
+
+// ---- pictures that wait for their page: one for each room
+
+struct Shelf[T] { ready: [Ready[T]] }
+
+struct Ready[T] {
+	frame: Frame
+	picture: T
+}
+
+fn prune[T](s: Shelf[T], r: Rooms) { s.ready = filter(s.ready, x => is_current(r, x.frame)) }
+
+fn is_waiting[T](s: Shelf[T], room: u64) -> bool = any(s.ready, x => x.frame.room==room)
+
+fn publish[T](s: Shelf[T], r: Rooms, f: Frame, picture: T) -> bool {
+	prune(s, r)
+	if !is_current(r, f)||is_waiting(s, f.room)||len(s.ready)>=MOST { return false }
+	push(s.ready, Ready[T] { frame: f, picture })
+	return true
+}
+
+// Room 0: of all rooms of the owner.
+fn take[T](s: Shelf[T], r: Rooms, owner, room: u64) -> [Ready[T]] {
+	prune(s, r)
+	let mine: fn(Ready[T]) -> bool = x => owns(r, owner, x.frame.room)&&(room==0||room==x.frame.room)
+	let out = filter(s.ready, mine)
+	s.ready = filter(s.ready, x => !mine(x))
+	return out
+}
+
+// ---- pixels that the graphics card gives back, once
+
+struct Pixels {
+	width, height: int
+	rgba: [u8]
+}
+
+struct Readback {
+	width, height: int
+	came: Pixels?
+	taken: bool
+}
+
+fn readback(w, h: int) -> Readback = Readback { width: w, height: h, came: none, taken: false }
+
+// A picture of another size comes as an empty one.
+fn complete(b: Readback, w, h: int, rgba: [u8]) {
+	if b.came!=none||b.taken { return }
+	let good = w==b.width&&h==b.height&&w>=2&&h>=2&&w<=2048&&h<=2048&&w*h<=2097152&&len(rgba)==w*h*4
+	b.came = good ? Pixels { width: w, height: h, rgba } : Pixels { width: 0, height: 0, rgba: [] }
+}
+
+fn take_pixels(b: Readback) -> Pixels? {
+	let p = b.came
+	if p!=none { b.taken = true }
+	b.came = none
+	return p
+}
+
+// ---- which page a room belongs to: each place on a page is an owner of its own
+
+const _FIRST_OWNER: u64 = 9223372036854775808
+
+struct _Bound {
+	room, view, owner: u64
+}
+
+struct Pages {
+	bound: [_Bound] // by the number of the room
+	next: u64
+}
+
+fn pages() -> Pages = Pages { bound: [], next: _FIRST_OWNER }
+
+fn new_owner(p: Pages, view: u64) -> u64! {
+	if view==0||len(p.bound)>=MOST||p.next==18446744073709551615 { fail("Invalid or exhausted preview WebView") }
+	p.next += 1
+	return p.next-1
+}
+
+fn bind(p: Pages, view, room, owner: u64) -> ! {
+	if view==0||room==0||owner<_FIRST_OWNER||owner>=p.next||len(p.bound)>=MOST||any(p.bound, x => x.room==room) { fail("Invalid preview WebView binding") }
+	if any(p.bound, x => x.owner==owner) { fail("Duplicate preview owner") }
+	push(p.bound, _Bound { room, view, owner })
+	sort_by(p.bound, x => x.room)
+}
+
+fn owner_of(p: Pages, view, room: u64) -> u64! {
+	if let x = _first(p.bound, x => x.room==room) { if view!=0&&x.view==view { return x.owner } }
+	fail("Unknown preview session for this WebView")
+}
+
+fn unbind(p: Pages, view, room: u64) -> ! {
+	owner_of(p, view, room)?
+	p.bound = filter(p.bound, x => x.room!=room)
+}
+
+fn rooms_of(p: Pages, view: u64) -> [u64] = view==0 ? [] : map(filter(p.bound, x => x.view==view), x => x.room)
+
+// ---- pages of packages: what each was given, before any of its code runs
+
+struct Grant {
+	package, project: str
+	maps: [str]
+	picking: bool
+}
+
+struct _Page {
+	view: u64
+	active: bool
+	grant: Grant
+}
+
+struct Scopes { pages: [_Page] }
+
+fn scopes() -> Scopes = Scopes { pages: [] }
+
+fn _nothing_given() -> Grant = Grant { package: "", project: "", maps: [], picking: false }
+
+fn reserve(s: Scopes, view: u64) -> ! {
+	if view==0||is_restricted(s, view)||len(s.pages)>=16 { fail("Invalid or exhausted package preview view") }
+	push(s.pages, _Page { view, active: false, grant: _nothing_given() })
+}
+
+fn _package_good(name: str) -> bool {
+	if name==""||len(name)>128 { return false }
+	for c in name { if !(c>='a'&&c<='z'||c>='0'&&c<='9'||c=='-'||c=='_'||c=='.') { return false } }
+	return true
+}
+
+// A path inside the project, as a page may name it; its parts.
+fn parts_of(path: str) -> [str]! {
+	if path==""||len(path)>1024 { fail("Invalid preview relative path") }
+	for c in path { if c=='\\'||c==':'||c=='\0' { fail("Invalid preview relative path") } }
+	if starts_with(path, "/") { fail("Absolute preview path") }
+	let parts = split(path, "/")
+	if ends_with(path, "/")||contains(parts, ".")||contains(parts, "..") { fail("Invalid preview path component") }
+	return filter(parts, x => x!="")
+}
+
+fn _ends_in_json(name: str) -> bool = len(name)>5&&ends_with(name, ".json")
+
+fn authorize(s: Scopes, view: u64, g: Grant) -> ! {
+	let page = _first(s.pages, x => x.view==view)
+	let maps: [str] = []
+	for m in g.maps { if !contains(maps, m) { push(maps, m) } }
+	if let p = page {
+		if p.active||!_package_good(g.package)||g.project==""||len(g.project)>4096||len(maps)==0||len(maps)>32 { fail("Invalid preview package grant") }
+		sort(maps)
+		for m in maps {
+			let parts = parts_of(m)?
+			if parts[0]!="maps"||len(parts)<2||!_ends_in_json(parts[len(parts)-1])||join(parts, "/")!=m {
+				fail("Package preview map must be canonical project-relative maps/*.json")
+			}
+		}
+		p.grant = Grant { package: g.package, project: g.project, maps, picking: g.picking }
+		p.active = true
+	} else { fail("Invalid preview package grant") }
+}
+
+fn is_restricted(s: Scopes, view: u64) -> bool = any(s.pages, x => x.view==view)
+
+fn granted(s: Scopes, view: u64, project: str) -> Grant! {
+	if let p = _first(s.pages, x => x.view==view) { if p.active&&p.grant.project==project { return p.grant } }
+	fail("Package preview authorization revoked or project changed")
+}
+
+fn check(s: Scopes, view: u64, project, action: str) -> ! {
+	let g = granted(s, view, project)?
+	if contains(["open", "update", "input", "reload", "submit", "poll", "close"], action)||action=="pick"&&g.picking { return }
+	fail("Package preview capability denied")
+}
+
+// Only maps that are saved under a name; and two rooms for a package.
+fn check_open(s: Scopes, view: u64, project, path: str, widget: bool, p: Pages) -> ! {
+	let g = granted(s, view, project)?
+	if widget||!contains(g.maps, path) { fail("Package preview map or Lua callback denied") }
+	var open = 0
+	for x in s.pages { if x.active&&x.grant.package==g.package { open += len(rooms_of(p, x.view)) } }
+	if open>=2 { fail("Package preview session budget exceeded") }
+}
+
+fn revoke(s: Scopes, view: u64) {
+	for x in s.pages {
+		if x.view==view {
+			x.active = false
+			x.grant = _nothing_given()
+		}
+	}
+}
+
+fn revoke_all(s: Scopes) { for x in s.pages { revoke(s, x.view) } }
+
+// Only when the page is gone: a page that lost its rights must not pass for one of Studio.
+fn forget(s: Scopes, view: u64) { s.pages = filter(s.pages, x => x.view!=view) }
+
+fn _doc(revision: int) -> captures.Document = captures.Document { project: "p", path: "m", history: "h", epoch: 1, revision: u64(revision) }
+
+fn _look(distance: f64) -> Camera = Camera { x: 0.0, y: 0.0, z: 0.0, distance, yaw: 0.0, pitch: 35.0, ortho: false }
+
+test "a picture counts while the room looks as it did" {
+	let r = rooms(numbers())
+	let a = open(r, 7, _doc(1), _look(10.0))?
+	let b = open(r, 8, _doc(1), _look(10.0))?
+	let f = begin(r, 7, a, 64, 64)?[0]
+	assert len(begin(r, 7, a, 64, 64)?)==0
+	let g = begin(r, 8, b, 64, 64)?[0]
+	let s = Shelf[str] { ready: [] }
+	assert publish(s, r, f, "one")&&!publish(s, r, f, "two")&&publish(s, r, g, "three")
+	assert len(take(s, r, 7, b))==0&&take(s, r, 7, 0)[0].picture=="one"
+	update(r, 8, b, _doc(1), _look(12.0))?
+	assert len(take(s, r, 8, 0))==0&&!finish(r, g.ticket)&&finish(r, f.ticket)
+	assert (open(r, 0, _doc(1), _look(1.0))??0)==0&&(choose(r, 8, f, "x")??true)
+	close_project(r, "p")
+	assert !has_room(r, a)
+}
+
+test "a package sees its own maps and two rooms" {
+	let s = scopes()
+	let p = pages()
+	reserve(s, 1)?
+	authorize(s, 1, Grant { package: "a", project: "p", maps: ["maps/b.json", "maps/a.json"], picking: false })?
+	check_open(s, 1, "p", "maps/a.json", false, p)?
+	check(s, 1, "p", "poll")?
+	bind(p, 1, 5, new_owner(p, 1)?)?
+	bind(p, 1, 3, new_owner(p, 1)?)?
+	assert join(map(rooms_of(p, 1), x => str(x)), " ")=="3 5"&&(owner_of(p, 2, 3)??0)==0
+	revoke_all(s)
+	assert is_restricted(s, 1)&&len(s.pages[0].grant.maps)==0
+	forget(s, 1)
+	assert !is_restricted(s, 1)
+}
+
+test "pixels come once and in the right size" {
+	let b = readback(2, 2)
+	complete(b, 2, 2, array(15, 0))
+	complete(b, 2, 2, array(16, 0))
+	if let x = take_pixels(b) { assert x.width==0 } else { assert false }
+	assert take_pixels(b)==none
+}
