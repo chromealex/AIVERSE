@@ -866,3 +866,15 @@ map's explicit null. `parse` uses `forest.good_species`, `world_papers.tree`
 and `trees.recipe_size` to validate ecology and resolve ARBOR trunks.
 Three focused tests passed in both fixed and float modes. Placement and
 PHYSIS weather binding still belong to the installer.
+
+### Planet forest ecology
+
+Port the resource archive, initial state and staged spherical update with
+`forest.step`. Check canopy, offspring, grass retirement and deadwood
+delivery against the native ecology adapter.
+
+`process_ecology.install` registers `terraweave.forest_ecology` v1 with
+54-byte history or 75-byte lineage records. `advance` returns the next
+ecology, land, root delivery and optional deadwood for publication together.
+The focused fixed and float tests each passed four cases, including retry
+of cross-body seed placement and retirement of inherited grass clumps.

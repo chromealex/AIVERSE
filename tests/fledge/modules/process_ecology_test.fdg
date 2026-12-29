@@ -1,0 +1,161 @@
+use forest
+use game/archive as ar
+use game/match_run as run
+use game/pairs
+use game/persistent_ecs as kept
+use game/process_ecology as ecology
+use game/process_climate as climate
+use game/process_deadwood as wood
+use game/process_forest_authority as authority
+use game/process_forest_config as policy
+use game/process_roots as roots
+use game/num
+use game/surface
+use game/vec
+use game_data as data
+use nature_falls as terra
+use plant_soil as soil
+
+test "process ecology archives the v1 envelope with both native life record sizes" {
+	let m = run.new_run(1,20,0,false,run.Role.Offline)
+	let runtime = ecology.install(m)?
+	let schema = m.parts.all[kept._find(m.parts,ecology.ID)]
+	assert schema.version==1&&schema.kind==kept.RESOURCE&&len(kept._chunk(schema).bytes)==42
+	if let _ = ecology.install(m) { assert false } else why { assert why!="" }
+	for v in [1,2] {
+		let x = pairs.the(runtime.state)
+		x.version = v
+		x.initialized = true
+		x.initial = 3
+		x.last = 17
+		x.cursor = 9
+		x.revision = 8
+		var l = forest._new_life(soil.PlantId {species:7,key:55},15)
+		l.flood = 5
+		l.shade = 2
+		l.drought = 6
+		l.sown = 3
+		l.dead = true
+		if v==2 {
+			l.parent = 11
+			l.generation = 1
+			l.ripens = 780
+			l.drinks = 1024
+			l.settled = true
+			l.sapling = true
+		}
+		x.plants = [l]
+		let bytes = kept._chunk(schema).bytes
+		assert len(bytes)==42+(v==1 ? 54 : 75)
+		assert bytes[1]==v&&bytes[42]==7&&bytes[46]==55&&bytes[54]==15&&bytes[62]==2&&bytes[70]==5&&bytes[78]==6&&bytes[86]==3&&bytes[94]==1
+		if v==2 { assert bytes[96]==11&&bytes[104]==1&&bytes[108]==12&&bytes[109]==3&&bytes[113]==4&&bytes[116]==1 }
+		let save = ar.writer()
+		assert kept.through(m.parts,save,none)==""
+		x.plants = []
+		assert kept.through(m.parts,ar.reader(save.data),none)==""
+		let after = pairs.the(runtime.state)
+		assert after.version==v&&after.cursor==9&&after.plants[0].sown==3&&after.plants[0].ripens==l.ripens
+		for bad in [1,5,54] {
+			let damaged = copy(bytes)
+			damaged[bad] = 98
+			let a = ar.reader(damaged[1..])
+			ecology.io(a,ecology.fresh())
+			assert !a.ok
+		}
+		let cut = ar.reader(bytes[1..len(bytes)-1])
+		ecology.io(cut,ecology.fresh())
+		assert !cut.ok
+	}
+}
+
+// checkPlanetForestEcology, tests/world_processes_gamecore_native_test.cpp
+struct _World { m: run.Run, s: surface.Surface, c: policy.Config, start: ecology.Outcome }
+
+fn _setup(grass: bool) -> _World! {
+	let body = surface.BodyDef {
+		id:"terra",kind:surface.BodyKind.Planet,radius:num.of(64),face_size:8,
+		sea_level:num.zero(),orbit_altitude:num.zero(),parent:-1,orbit_radius:num.zero(),
+		orbit_period:num.zero(),orbit_phase:num.zero(),pos:vec.new_v3(),row_base:0,corner_base:0
+	}
+	let moon = surface.clone_body_def(body)
+	moon.id = "moon"
+	let s = surface.Surface {bodies:[body,moon],start_body:0,w:0,h:0,corners:[],tab:none}
+	surface.surface_build(s)
+	let m = run.new_run(1,20,0,false,run.Role.Offline)
+	let land = terra.Land {revision:0,ground:0,plants:[]}
+	let delivery = roots.fresh()
+	let n = grass ? 1 : 2
+	for i in 0..n {
+		var p = authority.fresh()
+		p.id = soil.PlantId {key:u64(17+i),species:1}
+		if grass { p.roots = authority.profile(soil.GRASS)? }
+		p.care.age = 10
+		p.care.ripe = 10
+		p.care.life = 100
+		push(land.plants,p)
+		let planted = surface.cell_center(s,surface.grid_cell(s,i,0,7,7))
+		push(delivery.bindings,roots.Binding {id:p.id,body_id:s.bodies[i].id,planted})
+	}
+	let genes = grass ? ",\"inheritancePermille\":800,\"variationPermille\":100" : ""
+	let cfg = data.parse("{\"growthInterval\":1,\"species\":[{\"id\":1,\"matureTicks\":10,\"lifespanTicks\":100,\"seedIntervalTicks\":1,\"seedSpreadCm\":2000"+genes+"}],\"plants\":[]}")?
+	let c = policy.parse(cfg,data.new_object())?
+	if grass { c.maximum = 2 }
+	let batch = pairs.the(climate.prepare(m.g,s,[],none,0))
+	let start = pairs.the(ecology.advance(m.g,s,ecology.fresh(),land,delivery,wood.init(s,500),c,0,
+		(rows,base)=>climate.sample(batch,rows,base),id=>false))
+	return _World {m,s,c,start}
+}
+
+fn _step(f: _World,x: ecology.Outcome,tick: long) -> ecology.Outcome? {
+	let b = climate.prepare(f.m.g,f.s,[],none,u64(tick))?
+	return ecology.advance(f.m.g,f.s,x.state,x.land,x.delivery,x.wood,f.c,tick,
+		(rows,base)=>climate.sample(b,rows,base),id=>false)
+}
+
+test "process ecology stages two bodies and replays seed placement deterministically" {
+	let f = _setup(false)?
+	assert f.start.state.initialized&&len(f.start.state.plants)==0&&f.start.land.revision==0
+	let next = pairs.the(_step(f,f.start,1))
+	let retry = pairs.the(_step(f,f.start,1))
+	assert next.evaluated==2&&len(next.born)==2&&len(next.delivery.bindings)==4&&len(next.land.plants)==4
+	assert next.land.revision==1&&next.state.revision==1&&next.state.version==1
+	assert f.start.state.revision==0&&len(f.start.land.plants)==2&&len(f.start.delivery.bindings)==2
+	for i in 0..len(next.born) {
+		let child = next.born[i]
+		assert f.s.bodies[surface.body_at(f.s,child.planted)].id==child.body_id
+		assert child.body_id==f.s.bodies[i].id&&child.id.key==retry.born[i].id.key&&child.planted==retry.born[i].planted
+	}
+	assert pairs.the(_step(f,next,1)).evaluated==0&&_step(f,next,0)==none
+	f.start.delivery.bindings[0].body_id = "moon"
+	assert _step(f,f.start,1)==none&&len(f.start.state.plants)==0
+}
+
+test "process ecology retires grass without logs and releases a population slot" {
+	let f = _setup(true)?
+	let born = pairs.the(_step(f,f.start,1))
+	assert len(born.born)==1&&born.state.version==2
+	let child = born.born[0].id.key
+	assert any(born.state.plants,l=>l.id.key==child&&l.parent==17&&l.generation==1)
+	let second = pairs.the(_step(f,born,2))
+	assert any(second.land.plants,p=>p.id.key==child&&p.care.age==1)
+	let death = pairs.the(_step(f,second,90))
+	assert len(death.died)==1&&death.died[0].key==17&&len(death.delivery.bindings)==1
+	assert len(death.land.plants)==1&&len(death.state.plants)==1&&len(pairs.the(death.wood).logs)==0
+	assert len(pairs.the(_step(f,death,91)).land.plants)==2
+}
+
+test "process ecology shades neighbors on one body and stages wood only once" {
+	let f = _setup(false)?
+	let x = f.start
+	x.delivery.bindings[1].body_id = "terra"
+	x.delivery.bindings[1].planted = x.delivery.bindings[0].planted
+	f.c.maximum = 2
+	let next = pairs.the(_step(f,x,1))
+	assert next.land.plants[0].care.light==350&&next.land.plants[1].care.light==350
+	let death = pairs.the(_step(f,next,90))
+	assert len(death.died)==2&&len(pairs.the(death.wood).logs)==2&&len(pairs.the(next.wood).logs)==0
+	let after = pairs.the(_step(f,death,91))
+	assert len(after.died)==0&&len(pairs.the(after.wood).logs)==2
+	next.land.revision = 18446744073709551615
+	assert _step(f,next,90)==none&&len(pairs.the(next.wood).logs)==0&&next.state.last==1
+}
