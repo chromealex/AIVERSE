@@ -82,3 +82,7 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
   instead of 23.3. Slower: 1000 lists 12.2 ms instead of 9.1, 1500 rivers 5.4 instead of 5.1, 4000 changes of doors 0.9 instead of 0.6. Different from
   before on purpose: a model of a world may do without `.batching.json` and `.wind.json` next to it. Until now such a piece of the world was refused, so
   `examples/world/streamed` showed nothing.
+- **Papers of a world** (`world_papers.fdg`, `meadow_papers.fdg`): what the JSON of a world says about its files, the walls and ground of a piece, its
+  forest, horizon and meadows, with the same complaints about wrong ones. Compared with the C++ before on 600 worlds, 400 pieces, 4000 trees, 2000
+  forests, 1500 horizons and 4000 meadows and grasses (`tests/fledge/world_papers.cpp`). Meadows 28 ms instead of 111. Slower: worlds 13.5 instead of
+  9.1, pieces 7.3 instead of 4.7, trees 7.0 instead of 4.2, horizons 57 instead of 45. A world is read once, when it is opened.
