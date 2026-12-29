@@ -1,0 +1,116 @@
+use fs
+use game/command
+use game/components as unit
+use game/computer_player_host as bots
+use game/game_state as state
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/outpost_rules as outpost
+use game/pairs
+use game/pools
+use game/simulation as sim
+use process
+use sample_digest
+
+fn _file(name: str) -> str! {
+	let path = (process.env("CPATH")??"../..")+"/demos/campaign-encounter/"+name
+	return fs.read(path,0,fs.info(path)?.size)?
+}
+
+fn _start(seed: u64) -> setup.Played! = setup.begin(setup.Wish {
+	rules:_file("rules.json")?,map_:_file("maps/outpost.json")?,seed,rate:20,ways:-1,
+	host:none,script:none,delay:2,record:true,role:run.Role.Offline
+})?
+
+test "border outpost reproduces the original possession sequence and restores the started flag" {
+	// tests/lua_port_parity_test.cpp submits the two commands at seconds 2 and 15.
+	for seed in 1..4 {
+		let p = _start(u64(seed))?
+		let r = p.run
+		let g = p.g
+		assert len(g.core.native.entries)==1&&g.core.native.entries[0].id=="encounter"
+		let fields = g.core.native.entries[0].fields
+		assert fields["started"]==0&&outpost.valid(fields,{"started":1})
+		assert !outpost.valid(fields,{"started":2})&&!outpost.valid(fields,{"started":-1})
+		assert !outpost.valid(fields,{})&&!outpost.valid(fields,{"started":1,"extra":0})
+		var messages = 0
+		let restored = _start(u64(seed))?.run
+		while g.tick<600 {
+			if g.tick==40||g.tick==300 {
+				let c = command.new_command()
+				c.player = 1
+				c.type_ = unit.CMD_POSSESS
+				if g.tick==40 { c.units = [p.placed[1]] }
+				assert run.submit(r,c)==g.tick+2
+			}
+			if g.tick==311 {
+				assert run.read(restored,run.write(r))==""
+				assert restored.g.core.native.entries[0].fields["started"]==1
+				assert run.checksum(restored)==run.checksum(r)
+			}
+			for player in 1..3 { bots.computer_player_update(g,player,seed) }
+			assert run.step(r)
+			for e in g.events { if e.type_==unit.EV_MESSAGE { messages++ } }
+			if g.tick>311 {
+				assert run.step(restored)
+				assert run.checksum(restored)==run.checksum(r)
+			}
+		}
+		assert messages==3&&run.result(r)==0&&fields["started"]==1
+		let text = state.trigger_state(g).messages
+		assert len(text)==3&&starts_with(text[0],"Select a scout")&&starts_with(text[1],"Move with WASD")&&text[2]=="The scout retreated."
+		// tests/lua_port/baseline.txt, deterministic, seeds 1 through 3.
+		if !num.FLOAT { assert unchecked(u64(sample_digest.gameplay(r)))==0xcc47b8e2a62a0bb7 }
+	}
+}
+
+test "border outpost preserves event order, filters wound codes and lets GameCore capture" {
+	let p = _start(1)?
+	assert run.step(p.run)
+	let g = p.g
+	let fields = g.core.native.entries[0].fields
+	let scout = p.placed[1]
+	let watch = p.placed[3]
+	g.events = []
+	for i in 0..5 { push(g.events,sim.sim_event_with3(unit.EV_CAMPAIGN_WOUND,2,scout,watch,i)) }
+	push(g.events,sim.sim_event_with3(unit.EV_POSSESSED,2,pools.nobody(),scout,0))
+	push(g.events,sim.sim_event_with3(unit.EV_CAMPAIGN_FIGHT_END,1,scout,watch,1))
+	outpost.tick(g,fields)
+	assert len(g.events)==12
+	for i in 0..3 {
+		let e = g.events[7+i]
+		let names = ["head","torso","leg"]
+		assert e.type_==unit.EV_MESSAGE&&e.player==2&&pairs.the(e.message).text=="Scout wounded: "+names[i]
+	}
+	let capture = g.events[10]
+	assert capture.type_==unit.EV_CAPTURED&&capture.a==scout&&capture.player==2&&capture.value_==1
+	assert pools.get(g.owner,scout).player==2
+	assert g.events[11].player==1&&pairs.the(g.events[11].message).text=="The watch captured the scout."
+}
+
+test "border outpost distinguishes a lost captor from a retreat and admits a neutral captor" {
+	let p = _start(1)?
+	assert run.step(p.run)
+	let g = p.g
+	let fields = g.core.native.entries[0].fields
+	let scout = p.placed[1]
+	let watch = p.placed[3]
+	g.events = [sim.sim_event_with3(unit.EV_CAMPAIGN_FIGHT_END,1,scout,watch,1)]
+	let owner = pools.row(g.owner,watch)
+	g.owner.data[owner].player = 7
+	outpost.tick(g,fields)
+	assert len(g.events)==1&&pools.get(g.owner,scout).player==1
+	g.owner.data[owner].player = 0
+	let row = pools.row(g.unit,watch)
+	let hp = g.unit.data[row].hp
+	g.unit.data[row].hp = num.zero()
+	outpost.tick(g,fields)
+	assert len(g.events)==1&&pools.get(g.owner,scout).player==1
+	g.unit.data[row].hp = hp
+	outpost.tick(g,fields)
+	assert len(g.events)==3&&pools.get(g.owner,scout).player==0
+	g.events = [sim.sim_event_with3(unit.EV_CAMPAIGN_FIGHT_END,1,pools.nobody(),watch,1)]
+	outpost.tick(g,fields)
+	assert len(g.events)==2&&pairs.the(g.events[1].message).text=="The scout retreated."
+}

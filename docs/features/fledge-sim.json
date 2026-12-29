@@ -3,6 +3,10 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/outpost_rules.fdg",
+    "tests/fledge/modules/outpost_rules_test.fdg",
+    "tests/fledge/modules/sample_digest.fdg",
+    "docs/agent-handoffs/fledge-sim-outpost.md",
     "engine/fledge/game/workshop_time.fdg",
     "tests/fledge/modules/workshop_time_test.fdg",
     "docs/agent-handoffs/fledge-sim-workshop-time.md",
