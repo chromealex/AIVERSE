@@ -18,6 +18,7 @@
 #include "PackageTool.h"
 #include "PortOps.h"
 #include "RaidOps.h"
+#include "RoadOps.h"
 #include "RouteOps.h"
 #include "SoundGenOps.h"
 #include "StudioPlugin.h"
@@ -126,6 +127,7 @@ Json find(Workspace& ws, const std::string& what, Json with, const Json& params)
     if (auto answer = motionAnswer(ws, what, with)) return *std::move(answer);
 #endif
     if (auto answer = fieldAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = roadAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = routeAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = tileAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = waterAnswer(ws, what, with)) return *std::move(answer);

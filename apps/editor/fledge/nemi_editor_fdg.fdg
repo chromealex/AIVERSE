@@ -51,6 +51,7 @@ use lens_ops
 use light_ops
 use field_ops
 use map_check
+use road_ops
 use route_ops
 use tile_ops
 use water_bake
@@ -1502,6 +1503,7 @@ fn _ops(group: str) -> [ops.Op] {
 		"fog" => fog_ops.table()
 		"fx" => fx_ops.table()
 		"fields" => field_ops.table()
+		"roads" => road_ops.table()
 		"routes" => route_ops.table()
 		"tiles" => tile_ops.table()
 		"water" => water_ops.table()
