@@ -1,0 +1,152 @@
+// The generator of maps for agents and the window «Генерация»: its presets, a new map in place of the open one, a map made at the start of each
+// match. The generator is engine/game/gen; apps/editor/core/GenOps.cpp runs it.
+use game_data as data
+use ops
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", "gen."+what, with)
+
+fn _object(names: [str], items: [data.Node]) -> data.Node {
+	let out = data.new_object()
+	for i in 0..len(names) { data.put(out, names[i], items[i]) }
+	return out
+}
+
+const _PARAMS = "shape, size [w,h], water 0..1, rivers 0..1, lakes, shallows, levels 0..9, plateau, peaks, relief (world units), "+
+	"scale (feature size, cells), octaves, roughness, ridged, warp, thermal, erosion, erosionRate, talus, moisture, "+
+	"temperature, latitude, baseRadius, startSpread, startJitter, starts [[x,y]...], kit [{type, offset, count}], "+
+	"objects [{type, near, far, centre, owner, garrison, amount}], trees, resources (multipliers), fieldRadius, "+
+	"fieldsFar, regions, regionsPerPlayer, roads, connect (ground|shallows|none), border, lanes, laneWidth, bend, "+
+	"open, obstacles, gold, gems, bedrock, caverns, faceSize, ice, craters"
+
+fn _presets(a: ops.Ask) -> data.Node! {
+	let found = ops.answer(a)??data.nothing()
+	if found.kind==data.NOTHING { return _ask("presets", data.nothing()) }
+	let out = data.new_object()
+	let start = data.member(a.around, "map.generate")
+	if start.kind==data.OBJECT {
+		let seed = data.member(start, "seed")
+		data.put(out, "matchStart", _object(["preset", "seed"], [
+			data.text_of(data.text_in(start, "preset", "")),
+			data.text_of(seed.kind==data.NUMBER ? seed.text : data.text_in(start, "seed", "match")),
+		]))
+	}
+	data.put(out, "presets", found)
+	data.put(out, "params", data.text_of(_PARAMS))
+	data.put(out, "summary", data.text_of(str(len(found.items))+" пресетов генерации"))
+	return ops.result(out)
+}
+
+fn _disable(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, "Open a project first")?
+	let done = _object(["ok"], [ops.truth(true)])
+	if data.member(a.around, "map.generate").kind==data.NOTHING { return ops.result(done) }
+	return ops.map_part("generate", data.nothing(), [], "Disable match-start generation", done)
+}
+
+const _WRONG_SEED = "Seed must be a whole number between 0 and 9223372036854775807"
+const _MOST = "9223372036854775807"
+
+// The seed as digits: a text keeps all of a long one.
+fn _seed(a: ops.Ask) -> str! {
+	if !ops.has_param(a, "seedText") { return str(ops.whole_param(a, "seed", 1)) }
+	let given = ops.text_param(a, "seedText", "")
+	var digits = given
+	while len(digits)>1&&digits[0]=='0' { digits = digits[1..] }
+	for c in digits { if c<'0'||c>'9' { fail(_WRONG_SEED) } }
+	if digits==""||len(digits)>len(_MOST)||(len(digits)==len(_MOST)&&digits>_MOST) { fail(_WRONG_SEED) }
+	return digits
+}
+
+fn _generate(a: ops.Ask) -> data.Node! {
+	let preset = ops.text_param(a, "preset", "classic")
+	let digits = _seed(a)?
+	let seed = data.Node { kind: data.NUMBER, text: digits, names: [], items: [] }
+	let given = data.member(a.params, "params")
+	let params = given.kind==data.OBJECT ? given : given.kind==data.TEXT&&given.text!="" ? data.parse(given.text)? : data.new_object()
+	let mode = ops.text_param(a, "mode", "bake")
+	let players = ops.whole_node(ops.whole_param(a, "players", 2))
+	let symmetry = data.text_of(ops.text_param(a, "symmetry", "auto"))
+	let found = ops.answer(a)??data.nothing()
+	if mode=="match"||mode=="fixed" {
+		let _ = ops.project(a, "no game is open: call open_game first")?
+		if found.kind==data.NOTHING { return _ask("check", data.text_of(preset)) }
+		let block = _object(["preset", "seed", "players", "symmetry"], [data.text_of(preset), mode=="match" ? data.text_of("match") : seed, players, symmetry])
+		if len(params.names)>0||len(params.items)>0 { data.put(block, "params", params) }
+		let parts = data.new_list()
+		push(parts.items, block)
+		push(parts.items, data.nothing())
+		let answer = ops.done("Карта будет генерироваться при старте матча ("+preset+")")
+		return ops.map_parts(["generate", "generated"], parts, "Генерация при старте матча: "+preset, answer)
+	}
+	if mode!="bake" { fail("mode must be bake, match or fixed") }
+	let _ = ops.project(a, "no game is open: call open_game first")?
+	if found.kind==data.NOTHING {
+		return _ask("bake", _object(["preset", "seed", "players", "symmetry", "params", "useTemplate", "keepSize"], [
+			data.text_of(preset), seed, players, symmetry, params, ops.truth(!ops.has_param(a, "useTemplate")||ops.flag_param(a, "useTemplate")),
+			ops.truth(ops.flag_param(a, "keepSize")),
+		]))
+	}
+	let made = data.member(found, "generated")
+	let size = data.member(found, "size")
+	let out = _object(["ok", "generated"], [ops.truth(true), made])
+	var place = size.items[0].text+"x"+size.items[1].text
+	if data.member(found, "planet").text=="true" {
+		place = data.text_in(made, "layout", "")
+		let bodies = data.member(found, "surfaces")
+		for i in 0..len(bodies.names) { if bodies.items[i].text!="0" { place += " "+bodies.names[i]+":"+bodies.items[i].text } }
+		data.put(out, "layout", data.text_of(place))
+	} else { data.put(out, "size", size) }
+	data.put(out, "entities", data.member(found, "entities"))
+	let joined = data.member(made, "connected")
+	var summary = "Сгенерировано: "+preset+" seed "+digits+", "+place
+	if joined.kind==data.TRUTH&&joined.text=="false" { summary += ", базы не связаны" }
+	for x in data.member(made, "warnings").items { summary += "; "+(x.kind==data.TEXT ? x.text : "") }
+	data.put(out, "summary", data.text_of(summary))
+	let step = ops.result(out)
+	let all = data.new_list()
+	for x in [0, 0, int(size.items[0].text)-1, int(size.items[1].text)-1] { push(all.items, data.number_of(x)) }
+	data.put(step, "kind", data.text_of("map"))
+	data.put(step, "cells", all)
+	return ops.noted(step, "Карта сгенерирована: "+preset)
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "gen_presets",
+			about: "List the map generator presets (built into the engine + the game's rules 'mapgen.presets'): id, title, hint, "+
+				"default params. Planet presets (rocky, ocean, moon) build a whole planet map (map_generate) or one body's "+
+				"terrain (world.bodies[].generate).",
+			schema: @"{""properties"":{}}",
+			needs: "map.generate",
+			run: _presets,
+		},
+		ops.Op {
+			name: "map_generation_disable",
+			about: "Remove generation at match start from the open map. Keeps its current terrain and entities. Undoable.",
+			schema: @"{""properties"":{}}",
+			needs: "map.generate",
+			run: _disable,
+		},
+		ops.Op {
+			name: "map_generate",
+			about: "Generate the open map with the deterministic map generator (same code as match-time generation): preset "+
+				"(gen_presets), seed, players (1..8), symmetry (auto | none | point | mirror | mirror-y | mirror4 | rot4 | "+
+				"rotational), params (overrides, see gen_presets). The open map's player 1 objects are the start kit and its "+
+				"neutral objects decide what is placed (useTemplate: false = rules heuristics). Result: starts, path lengths "+
+				"between starts (engine pathfinder), connectivity, warnings. Planet presets (rocky, ocean, moon) build a whole "+
+				"planet map: bodies from the open map's world block (or sun + planet + moon), params.layout 'shared' (all "+
+				"players on one body, polar rotational symmetry) or 'separate' (one identical planet each), moons get "+
+				"params.moonResources x the resources. mode: 'bake' (default) writes a static map (undoable); 'match' only "+
+				"stores a 'generate' block so every match generates a new map from the match seed ('seed': 'match'); 'fixed' "+
+				"stores the block with this seed.",
+			schema: @"{""properties"":{""preset"":{""type"":""string""},""seed"":{""type"":""integer""},"+
+				@"""seedText"":{""type"":""string"",""description"":""Exact decimal seed; takes precedence over seed.""},"+
+				@"""players"":{""type"":""integer""},""symmetry"":{""type"":""string""},""params"":{""type"":""object""},"+
+				@"""mode"":{""type"":""string"",""enum"":[""bake"",""match"",""fixed""]},""useTemplate"":{""type"":""boolean""},"+
+				@"""keepSize"":{""type"":""boolean""}},""required"":[""preset""]}",
+			needs: "",
+			run: _generate,
+		},
+	]
+}
