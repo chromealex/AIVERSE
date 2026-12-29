@@ -3,9 +3,9 @@
 #pragma once
 #include "VirtualShadowLocalRaster.h"
 #include "VirtualShadowLocalSampling.h"
+#include "SunShadowProjection.h"
 #include "engine/gfx/VirtualTextureFeedbackPass.h"
 #include "shaders/generated/page_views.h"
-#include <map>
 
 namespace nemi::render {
 // One map of a lamp for each asked pixel, `phase` turns which one: all have their turn. What was not asked still
@@ -22,10 +22,8 @@ inline bool localShadowMakeFeedbackUniforms(const LocalShadowProjectionSet& set,
         unsigned phase,LocalShadowFeedbackUniforms& out){
     out={};
     if(!set.valid()||width<1||height<1||w<1||h<1||w>width||h>height)return false;
-    for(float a:vp.m)if(!std::isfinite(a))return false;
-    const auto inv=vp.inverse(),check=vp*inv;
-    for(int r=0;r<4;++r)for(int c=0;c<4;++c)
-        if(!std::isfinite(check.at(r,c))||std::abs(check.at(r,c)-(r==c?1.f:0.f))>.02f)return false;
+    mat4 inv;
+    if(!shadowViewInverse(vp,inv))return false;
     LocalShadowFeedbackUniforms u{};
     u.inverseViewProj=inv;
     u.source={float(width),float(height),zeroToOne?1.f:0.f,flipY?1.f:0.f};
@@ -46,79 +44,10 @@ struct LocalShadowFeedbackStats {
     size_t direct=0,expanded=0,stale=0,omitted=0;
     bool pending=false;
 };
-inline void localShadowExpandRequests(std::span<const gfx::VirtualTextureVisibleRegion> regions,
+void localShadowExpandRequests(std::span<const gfx::VirtualTextureVisibleRegion> regions,
         const LocalShadowProjectionSet& captured,const LocalShadowProjectionSet& current,
         std::vector<LocalShadowRequest>& out,LocalShadowFeedbackStats& stats,
-        size_t limit=kVirtualShadowMaxRequests){
-    out.clear();stats.direct=stats.expanded=stats.stale=stats.omitted=0;
-    if(!captured.valid()||!current.valid()){stats.stale=regions.size();return;}
-    limit=std::min(limit,kVirtualShadowMaxRequests);
-    std::map<LocalShadowPage,int> direct,halo;
-    size_t droppedHalo=0;
-    auto addHalo=[&](LocalShadowPage p,int priority){
-        if(!p.valid()||direct.count(p))return;
-        auto it=halo.find(p);
-        if(it!=halo.end())it->second=std::max(it->second,priority);
-        else if(halo.size()<kVirtualShadowMaxRequests)halo.emplace(p,priority);
-        else ++droppedHalo;
-    };
-    auto rank=[](const auto& a,const auto& b){
-        return a.priority!=b.priority?a.priority>b.priority:a.page<b.page;
-    };
-    for(const auto& r:regions.first(std::min(regions.size(),kVirtualShadowMaxRequests))){
-        if(r.desiredMip!=0||!std::isfinite(r.u0)||!std::isfinite(r.v0)||
-           r.u0<0||r.u0>=1||r.v0<0||r.v0>=1){++stats.stale;continue;}
-        const auto key=gfx::VirtualPageKey{0,int(r.u0*kLocalShadowTiles),int(r.v0*kLocalShadowTiles),r.layer};
-        const auto p=localShadowFeedbackRequest(key,r.priority,captured.frame,current.frame).page;
-        if(!p.valid()||!localShadowSameProjection(captured.projections[size_t(p.layer)],
-                current.projections[size_t(p.layer)])){++stats.stale;continue;}
-        auto& v=direct[p];v=std::max(v,std::max(1,r.priority));
-    }
-    for(const auto& [p,priority]:direct){
-        const auto& src=current.projections[size_t(p.layer)];
-        for(int y=-1;y<=1;++y)for(int x=-1;x<=1;++x){
-            if(!x&&!y)continue;
-            LocalShadowPage n{p.map,p.layer,p.x+x,p.y+y};
-            if(!n.valid()&&p.map.kind==VirtualShadowLightKind::Point){
-                // Project the boundary neighbour's center onto the adjacent
-                // face. Include a conservative one-page halo there as well.
-                const float a=2.f*(float(n.x)+.5f)/kLocalShadowTiles-1.f;
-                const float b=2.f*(float(n.y)+.5f)/kLocalShadowTiles-1.f;
-                const auto ray=src.forward+src.right*a+src.up*b;
-                const int face=localShadowPointFace(ray);
-                for(size_t layer=0;layer<current.frame.maps.size();++layer){
-                    const auto& id=current.frame.maps[layer];
-                    if(!id.valid()||id.owner!=p.map.owner||id.light!=p.map.light||id.lifetime!=p.map.lifetime||
-                       id.kind!=VirtualShadowLightKind::Point||id.face!=face)continue;
-                    const auto& dst=current.projections[layer];
-                    const float z=dot(dst.forward,ray);
-                    if(!(z>0))break;
-                    const double u=std::clamp(.5+.5*dot(dst.right,ray)/z,0.,1.);
-                    const double v=std::clamp(.5+.5*dot(dst.up,ray)/z,0.,1.);
-                    const auto center=current.frame.pageAt(int(layer),u,v);
-                    if(center.valid())for(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx){
-                        LocalShadowPage edge{center.map,center.layer,center.x+dx,center.y+dy};
-                        addHalo(edge,std::max(1,priority/8));
-                    }
-                    break;
-                }
-                continue;
-            }
-            addHalo(n,std::max(1,priority/8));
-        }
-    }
-    std::vector<LocalShadowRequest> ranked;
-    ranked.reserve(direct.size()+halo.size());
-    for(const auto& [p,v]:direct)ranked.push_back({p,v});
-    const auto directCount=ranked.size();
-    for(const auto& [p,v]:halo)ranked.push_back({p,v});
-    std::sort(ranked.begin(),ranked.begin()+directCount,rank);
-    std::sort(ranked.begin()+directCount,ranked.end(),rank);
-    const auto take=std::min(limit,ranked.size());
-    out.assign(ranked.begin(),ranked.begin()+take);
-    stats.direct=std::min(take,directCount);stats.expanded=take;
-    stats.omitted=droppedHalo+ranked.size()-take+(regions.size()-std::min(regions.size(),kVirtualShadowMaxRequests));
-}
+        size_t limit=kVirtualShadowMaxRequests);
 class LocalShadowReceiverFeedback {
 public:
     static constexpr int maxWidth=480,maxHeight=270;

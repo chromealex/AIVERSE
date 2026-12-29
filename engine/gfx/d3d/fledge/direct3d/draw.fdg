@@ -301,12 +301,12 @@ const VERTICES = 3 // buffer, start
 const INDICES = 4
 const DRAW = 5 // count, first
 const DRAW_INDEXED = 6 // count, first, base vertex
-const VIEWPORT = 7 // 0, x | y<<32, width | height<<32
-const SCISSOR = 8
-const BEGIN = 9 // 0, the row of begin_pass
-const END = 10
-const UPDATE = 11 // buffer, where, bytes | start<<32
-const FRAME = 12 // 0, width | height<<32
+const VIEWPORT = 8 // 0, x | y<<32, width | height<<32
+const SCISSOR = 9
+const BEGIN = 10 // 0, the row of begin_pass
+const END = 11
+const UPDATE = 12 // buffer, where, bytes | start<<32
+const FRAME = 13 // 0, width | height<<32
 
 fn play(d: s.Device, list: ptr, count: int) {
 	for i in 0..count {

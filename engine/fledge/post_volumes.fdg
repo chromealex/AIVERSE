@@ -1,0 +1,379 @@
+// Zones in the world with their own effects for the picture: how much each of them counts for a camera, and what the camera gets from all
+// of them together. How people write them (engine/render/PrismaVolumes.h, PrismaVolumeData.h).
+use data_fields
+use game_data
+use json_tree as jt
+use post_effects as fx
+
+const EVERYWHERE = 0
+const SPHERE = 1
+const BOX = 2
+
+// The bits of `flags`: the zone is on; it says itself whether effects and the whole range of light are on; its effects are on.
+const ON = 1
+const SAYS_ON = 2
+const SAYS_HDR = 4
+const EFFECTS_ON = 8
+
+value struct PostZone {
+	at, half: vec3 // of a box
+	radius, fade, weight: f32 // fade: how far outside of it the zone ends
+	priority, layers: int
+	shape, flags, hdr: int
+	first, count: int // its effects
+}
+
+// The bits of `said`: what the author of a zone wrote. The rest stays as the camera had it.
+const SAID_ON = 1
+const SAID_LEAST = 2
+const SAID_TEXT = 4
+const SAID_GRAPH = 8
+const SAID = 16 // these bits and the marks count; else everything was meant
+
+// An effect in a list. Its numbers and their marks begin at `values`; the texts are in C++: those of the effect `text`, -1: the usual one.
+value struct PostUse {
+	kind, least: int
+	on: int
+	values, count: int
+	text, graph: int
+	said: int
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn _finite3(v: vec3) -> bool = _finite(v.x)&&_finite(v.y)&&_finite(v.z)
+
+fn _unit(x: f32) -> f32 = x<0.0 ? 0.0 : x>1.0 ? 1.0 : x
+
+fn _beyond(x, half: f32) -> f32 = max(0.0, abs(x)-max(0.0, half))
+
+// From 0 to 1: how much a zone counts for a camera.
+fn influence(z: PostZone, camera: vec3, layers: int) -> f32 {
+	if z.flags&ON==0||z.layers&layers==0||!_finite(z.weight)||z.weight<=0.0||!_finite(z.fade)||!_finite(z.radius) { return 0.0 }
+	if !_finite3(camera)||!_finite3(z.at) { return 0.0 }
+	let weight = _unit(z.weight)
+	if z.shape==EVERYWHERE { return weight }
+	let p = camera-z.at
+	var far: f32 = 0.0
+	if z.shape==SPHERE {
+		far = max(0.0, length(p)-max(0.0, z.radius))
+	} else {
+		if !_finite3(z.half) { return 0.0 }
+		far = length(vec3(_beyond(p.x, z.half.x), _beyond(p.y, z.half.y), _beyond(p.z, z.half.z)))
+	}
+	if z.fade<=0.0 { return far<=0.0 ? weight : f32(0.0) }
+	return weight*_unit(1.0-far/z.fade)
+}
+
+struct _Mix {
+	uses: [PostUse]
+	values: [f32]
+}
+
+fn _find(m: _Mix, kind: int) -> int {
+	for i in 0..len(m.uses) {
+		if m.uses[i].kind==kind { return i }
+	}
+	return -1
+}
+
+fn _strength(f: fx.Field, kind: int) -> bool = f.key=="intensity"||f.key=="amount"||kind==fx.TILT_SHIFT&&f.key=="blur"
+
+// An effect that the camera did not have, without strength, so that it can come slowly; fresh[i]: a number that begins at 0.
+// None if it has nothing to begin with.
+fn _faint(m: _Mix, kind: int, fresh: [bool]) -> PostUse? {
+	let e = fx.effect(kind)
+	var can = kind==fx.COLOR_GRADE||kind==fx.TILT_SHIFT
+	for f in e.fields { can = can||f.key=="intensity"||f.key=="amount" }
+	if !can { return none }
+	let first = len(m.values)
+	for v in fx.usual(e) { push(m.values, v) }
+	var at = 0
+	for f in e.fields {
+		for k in at..at+fx.width(f) {
+			fresh[k] = _strength(f, kind)
+			if fresh[k] { m.values[first+k] = 0.0 }
+		}
+		at += fx.width(f)
+	}
+	return PostUse { kind, least: e.least, on: 1, values: first, count: at, text: -1, graph: -1, said: 0 }
+}
+
+// Brings an effect of a zone into the picture.
+fn _bring(m: _Mix, z: PostUse, number: int, values: [f32], marks: [u8], t: f32) {
+	let all = z.said&SAID==0
+	let half = t>=0.5
+	var at = _find(m, z.kind)
+	if z.on==0 {
+		if at>=0&&half&&(all||z.said&SAID_ON!=0) { m.uses[at].on = 0 }
+		return
+	}
+	let fresh = array(fx.MOST, false)
+	if at<0 {
+		at = len(m.uses)
+		if let f = _faint(m, z.kind, fresh) {
+			push(m.uses, f)
+		} else {
+			if !half { return } // there or not, nothing between
+			var u = z
+			u.values = len(m.values)
+			u.text = number
+			u.graph = number
+			for i in z.values..z.values+z.count { push(m.values, values[i]) }
+			push(m.uses, u)
+			return
+		}
+	}
+	let u = m.uses[at]
+	if half {
+		if all||z.said&SAID_ON!=0 { m.uses[at].on = 1 }
+		if all||z.said&SAID_LEAST!=0 { m.uses[at].least = z.least }
+	}
+	if z.kind==fx.SHADER_GRAPH {
+		if half&&(all||z.said&SAID_GRAPH!=0) { m.uses[at].graph = number }
+		return
+	}
+	for i in 0..min(u.count, z.count) {
+		if all||marks[z.values+i]!=0||fresh[i] { m.values[u.values+i] += (values[z.values+i]-m.values[u.values+i])*t }
+	}
+	if half&&(all||z.said&SAID_TEXT!=0) { m.uses[at].text = number }
+}
+
+// What a camera gets: `base` with the zones on top, the more important later. All effects stand in `uses`, those of the camera first
+// (`base` of them). head[0]: whether effects are on, head[1]: hdr as in post_settings. The result is in the order of the numbers of the
+// effects; each has all its numbers in `out`, and all of them fit to be used.
+fn mix(zones: [PostZone], camera: vec3, layers: int, uses: [PostUse], base: int, values: [f32], marks: [u8], head: [int], out: [f32]) -> [PostUse] {
+	let m = _Mix { uses: [], values: [] }
+	for i in 0..base {
+		var u = uses[i]
+		u.values = len(m.values)
+		u.text = i
+		u.graph = i
+		for k in uses[i].values..uses[i].values+u.count { push(m.values, values[k]) }
+		push(m.uses, u)
+	}
+	let order: [int] = []
+	for i in 0..len(zones) { push(order, i) }
+	sort_by(order, (a, b) => zones[a].priority<zones[b].priority||zones[a].priority==zones[b].priority&&a<b)
+	for i in order {
+		let z = zones[i]
+		let t = influence(z, camera, layers)
+		if t<=0.0 { continue }
+		if t>=0.5 {
+			if z.flags&SAYS_ON!=0 { head[0] = z.flags&EFFECTS_ON!=0 ? 1 : 0 }
+			if z.flags&SAYS_HDR!=0 { head[1] = z.hdr }
+		}
+		for k in z.first..z.first+z.count { _bring(m, uses[k], k, values, marks, t) }
+	}
+	let places: [int] = []
+	for i in 0..len(m.uses) { push(places, i) }
+	sort_by(places, (a, b) => m.uses[a].kind<m.uses[b].kind||m.uses[a].kind==m.uses[b].kind&&a<b)
+	let list: [PostUse] = []
+	let zero: f32 = 0.0
+	var n = 0
+	for i in places {
+		var u = m.uses[i]
+		let e = fx.effect(u.kind)
+		let count = fx.numbers(e)
+		for k in 0..count { out[n+k] = k<u.count ? m.values[u.values+k] : zero/zero }
+		fx.clean(e, out, n)
+		u.count = count
+		u.values = n
+		n += u.count
+		push(list, u)
+	}
+	return list
+}
+
+// ---- as people write them
+
+struct ZoneText {
+	zone: PostZone
+	name: str
+	trouble: str // what is wrong, "" if nothing
+	again: bool // the name stands twice; said after its effects were read
+}
+
+fn _number(t: jt.Tree, key: str, other: f32, low, high: f64) -> f32! {
+	let v = jt.part(t, key)
+	if v.kind==jt.NOTHING&&!jt.has_name(t, key) { return other }
+	if v.kind!=jt.NUMBER { fail(key+" must be a number") }
+	let x = jt.number_of(v)
+	if !(x>=low&&x<=high) { fail(key+" outside allowed range") }
+	return f32(x)
+}
+
+fn _place(t: jt.Tree, key: str) -> vec3! {
+	let v = jt.part(t, key)
+	if v.kind!=jt.LIST||len(v.items)!=3 { fail(key+" must be [x,y,z]") }
+	let p: [f32] = []
+	for i in v.items {
+		if i.kind!=jt.NUMBER { fail(key+" contains a non-number") }
+		let x = jt.number_of(i)
+		if !(abs(x)<=1000000.0) { fail(key+" outside world coordinate range") }
+		push(p, f32(x))
+	}
+	return vec3(p[0], p[1], p[2])
+}
+
+fn _priority(t: jt.Tree) -> int! {
+	if !jt.has_name(t, "priority") { return 0 }
+	let v = jt.part(t, "priority")
+	let n: long = v.kind==jt.NUMBER ? (data_fields.whole(game_data.Node { kind: game_data.NUMBER, text: v.text, names: [], items: [] }, 0)?) : 100001
+	if n<-100000||n>100000 { fail("priority must be integer in [-100000,100000]") }
+	return int(n)
+}
+
+fn _layers(t: jt.Tree) -> int! {
+	if !jt.has_name(t, "layerMask") { return -1 }
+	let v = jt.part(t, "layerMask")
+	if v.kind!=jt.NUMBER { fail("layerMask must be unsigned 32-bit integer") }
+	var mask: long = 0
+	for i in 0..len(v.text) {
+		let c = int(v.text[i])-int('0')
+		if c<0||c>9 { fail("layerMask must be unsigned 32-bit integer") }
+		mask = mask*10+long(c)
+		if mask>4294967295 { fail("layerMask exceeds 32 bits") }
+	}
+	return int(mask>2147483647 ? mask-4294967296 : mask)
+}
+
+fn _zone(t: jt.Tree, spare: str) -> ZoneText! {
+	if t.kind!=jt.OBJECT { fail("volume entry must be an object") }
+	if jt.has_name(t, "id")&&!jt.is_text(t, "id") { fail("volume id must be a string") }
+	let name = jt.text_of(t, "id", spare)
+	if name==""||len(name)>96 { fail("volume id must be 1..96 characters") }
+	let kind = jt.text_of(t, "shape", "global")
+	let shape = find(["global", "sphere", "box"], kind)
+	if shape<0 { fail($"unknown shape '{kind}'") }
+	let weight = _number(t, "weight", 1.0, 0.0, 1.0)?
+	let fade = _number(t, "blendDistance", 0.0, 0.0, 100000.0)?
+	let priority = _priority(t)?
+	let layers = _layers(t)?
+	var at = vec3(0.0)
+	var half = vec3(1.0)
+	var radius: f32 = 1.0
+	if shape!=EVERYWHERE { at = _place(t, "center")? }
+	if shape==SPHERE { radius = _number(t, "radius", 1.0, 0.00001, 100000.0)? }
+	if shape==BOX {
+		half = _place(t, "halfExtents")?
+		if half.x<=0.0||half.y<=0.0||half.z<=0.0 { fail("box halfExtents must be positive on all axes") }
+	}
+	let profile = jt.part(t, "profile")
+	if profile.kind!=jt.OBJECT { fail("profile must be a postfx settings object") }
+	let on = jt.part(t, "enabled")
+	var flags = on.kind==jt.FLAG&&on.text=="" ? 0 : ON
+	if jt.has_name(profile, "enabled") { flags = flags|SAYS_ON }
+	if jt.has_name(profile, "hdr") { flags = flags|SAYS_HDR }
+	let zone = PostZone { at, half, radius, fade, weight, priority, layers, shape, flags, hdr: 0, first: 0, count: 0 }
+	return ZoneText { zone, name, trouble: "", again: false }
+}
+
+// The zones of a block. `scope` begins the names of those without one.
+fn read(list: jt.Tree, scope: str) -> [ZoneText] {
+	let out: [ZoneText] = []
+	for i in 0..len(list.items) {
+		let z = match _zone(list.items[i], $"{scope}{i}") {
+			ok(x) => x
+			err(e) => ZoneText { zone: PostZone { at: vec3(0.0), half: vec3(0.0), radius: 0.0, fade: 0.0, weight: 0.0, priority: 0, layers: 0, shape: 0, flags: 0, hdr: 0, first: 0, count: 0 }, name: "", trouble: e, again: false }
+		}
+		if z.trouble=="" {
+			for o in out { if o.trouble==""&&o.name==z.name { z.again = true } }
+		}
+		push(out, z)
+	}
+	return out
+}
+
+// Which numbers of the effects of a profile were written: for each effect that is known its kind, its bits of SAID and its marks.
+fn said(profile: jt.Tree) -> [int] {
+	let list = jt.part(profile, "effects")
+	let at = array(fx.DLSS+2, -1) // of each kind, the last one counts
+	let order: [int] = []
+	if list.kind!=jt.LIST { return [] }
+	for i in 0..len(list.items) {
+		let kind = fx.named(jt.text_of(list.items[i], "type", ""))
+		if kind<0 { continue }
+		if at[kind]<0 { push(order, kind) }
+		at[kind] = i
+	}
+	let out: [int] = []
+	for kind in order {
+		let e = list.items[at[kind]]
+		var bits = SAID
+		if jt.has_name(e, "enabled") { bits = bits|SAID_ON }
+		if jt.has_name(e, "minQuality") { bits = bits|SAID_LEAST }
+		if jt.has_name(e, "graph") { bits = bits|SAID_GRAPH }
+		let marks: [int] = []
+		for f in fx.effect(kind).fields {
+			let written = jt.has_name(e, f.key)
+			if f.kind==fx.TEXT&&written { bits = bits|SAID_TEXT }
+			for _ in 0..fx.width(f) { push(marks, written ? 1 : 0) }
+		}
+		push(out, kind)
+		push(out, bits)
+		push(out, len(marks))
+		for m in marks { push(out, m) }
+	}
+	return out
+}
+
+// A new zone as an editor writes it.
+fn made(name: str, shape: int, at: vec3) -> jt.Tree! {
+	if name==""||len(name)>96 { fail("PRISMA volume id must be 1..96 characters") }
+	if !_finite3(at) { fail("PRISMA volume center must be finite") }
+	let out = jt.object(["id", "shape"], [jt.text(name), jt.text(shape==EVERYWHERE ? "global" : shape==SPHERE ? "sphere" : "box")])
+	if shape!=EVERYWHERE {
+		push(out.names, "center")
+		push(out.items, jt.list([jt.decimals(f64(at.x), 3), jt.decimals(f64(at.y), 3), jt.decimals(f64(at.z), 3)]))
+	}
+	if shape==SPHERE {
+		push(out.names, "radius")
+		push(out.items, jt.literal("8"))
+	}
+	if shape==BOX {
+		push(out.names, "halfExtents")
+		push(out.items, jt.list([jt.literal("8"), jt.literal("8"), jt.literal("8")]))
+	}
+	push(out.names, "blendDistance")
+	push(out.items, jt.literal("2"))
+	push(out.names, "profile")
+	push(out.items, jt.object(["effects"], [jt.list([])]))
+	return out
+}
+
+fn _sphere(weight: f32) -> PostZone = PostZone { at: vec3(0.0), half: vec3(1.0), radius: 2.0, fade: 2.0, weight, priority: 0, layers: -1, shape: SPHERE, flags: ON, hdr: 0, first: 0, count: 0 }
+
+test "a zone fades outside of its sphere" {
+	assert influence(_sphere(1.0), vec3(1.0, 0.0, 0.0), -1)==1.0
+	assert influence(_sphere(1.0), vec3(3.0, 0.0, 0.0), -1)==0.5
+	assert influence(_sphere(1.0), vec3(5.0, 0.0, 0.0), -1)==0.0
+	assert influence(_sphere(1.0), vec3(1.0, 0.0, 0.0), 0)==0.0
+}
+
+test "an effect that a camera does not have comes slowly" {
+	let values = fx.usual(fx.effect(fx.VIGNETTE))
+	values[0] = 1.0
+	values[1] = 0.9
+	let use = PostUse { kind: fx.VIGNETTE, least: fx.LOW, on: 1, values: 0, count: len(values), text: 0, graph: 0, said: 0 }
+	var z = _sphere(0.25)
+	z.count = 1
+	let out = array(fx.MOST, f32(0.0))
+	let marks: [u8] = []
+	let list = mix([z], vec3(0.0), -1, [use], 0, values, marks, [1, 0], out)
+	assert len(list)==1&&list[0].kind==fx.VIGNETTE&&list[0].text==-1
+	assert out[0]==0.25
+	assert abs(out[1]-0.6)<1e-6 // from the usual 0.5
+}
+
+test "zones as people write them" {
+	let t = jt.read("[{\"shape\":\"sphere\",\"center\":[1,2,3],\"radius\":4,\"profile\":{\"hdr\":\"on\"}},{\"profile\":{}},{\"id\":\"a:0\",\"profile\":{}},{\"shape\":\"cone\"},{\"layerMask\":4294967296,\"profile\":{}}]")?
+	let z = read(t, "a:")
+	assert z[0].trouble==""&&z[0].name=="a:0"&&z[0].zone.radius==4.0&&z[0].zone.flags==ON|SAYS_HDR
+	assert z[1].name=="a:1"&&!z[1].again
+	assert z[2].again
+	assert z[3].trouble=="unknown shape 'cone'"
+	assert z[4].trouble=="layerMask exceeds 32 bits"
+	let made_one = made("x", BOX, vec3(1.0, 2.5, 0.0))?
+	assert read(jt.list([made_one]), "")[0].trouble==""
+}

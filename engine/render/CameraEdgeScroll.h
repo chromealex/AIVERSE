@@ -19,32 +19,20 @@ struct CameraEdgeScroll {
 };
 
 class EdgeScrollPointer {
-    struct Axis {
-        int direction = 0;
+public:
+    struct Axis { // EdgeWait in Fledge
         float elapsed = 0;
+        int direction = 0;
+    };
 
-        float sample(float position, float extent, const CameraEdgeScroll& settings, float dt) {
-            const float zone = std::min(settings.zonePx, extent * 0.5f);
-            const int side = int(position > extent - zone) - int(position < zone);
-            if (side != direction) { direction = side; elapsed = 0; }
-            if (!side || dt <= 0) return 0;
-            const float wait = std::max(0.f, settings.delaySeconds - elapsed);
-            elapsed = std::min(settings.delaySeconds, elapsed + dt);
-            return side * settings.speed * std::max(0.f, dt - wait) / dt;
-        }
-    } x_, y_;
+private:
+    Axis x_, y_;
 
 public:
     void reset() { x_ = {}; y_ = {}; }
 
-    float2 sample(const CameraEdgeScroll& settings, float x, float y, float w, float h,
-                  float dt, bool enabled) {
-        if (!enabled || w <= 0 || h <= 0 || x < 0 || y < 0 || x > w || y > h) {
-            reset();
-            return {};
-        }
-        return {x_.sample(x, w, settings, dt), -y_.sample(y, h, settings, dt)};
-    }
+    // engine/fledge/camera_ground.fdg, edge
+    float2 sample(const CameraEdgeScroll& settings, float x, float y, float w, float h, float dt, bool enabled);
 };
 
 } // namespace nemi::render

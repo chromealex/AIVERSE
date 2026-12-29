@@ -313,3 +313,35 @@ fn many_draws(g: gpu.Gpu, n: int) -> long {
 	}
 	return n
 }
+
+// Commands of a pass, five numbers each: which one and what it takes. The caller says the same to a device in C++.
+fn steps(g: gpu.Gpu, rows: [long]) -> int {
+	let numbers: [f32] = []
+	for i in 0..len(rows)/5 {
+		let a = rows[5*i+1]
+		let b = rows[5*i+2]
+		let c = int(rows[5*i+3])
+		let d = int(rows[5*i+4])
+		match int(rows[5*i]) {
+			0 => gpu_draw.set_pipeline(g, int(a))
+			1 => gpu_draw.set_texture(g, int(a), int(b))
+			2 => {
+				while len(numbers)>0 { pop(numbers) }
+				for k in 0..int(b) { push(numbers, f32(c+k)) }
+				gpu_draw.set_floats(g, int(a), numbers)
+			}
+			3 => gpu_draw.set_vertices(g, int(a), b)
+			4 => gpu_draw.set_indices(g, int(a), b)
+			5 => gpu_draw.draw(g, a, b)
+			6 => gpu_draw.draw_indexed(g, a, b, c, d)
+			7 => gpu_draw.draw_canonical(g, a, b, c, d)
+			8 => gpu_draw.viewport(g, int(a), int(b), c, d)
+			9 => gpu_draw.scissor(g, int(a), int(b), c, d)
+			_ => {
+				let words: [u32] = [int(b), c, d]
+				gpu_draw.set_words(g, int(a), words)
+			}
+		}
+	}
+	return len(rows)/5
+}

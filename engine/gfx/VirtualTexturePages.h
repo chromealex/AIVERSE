@@ -101,6 +101,7 @@ public:
 
 private:
     friend class VirtualTexturePageTable;
+    friend struct VirtualTexturePageMemory; // engine/fledge/Shadows.cpp: the pages of shadow maps
     // The memory of engine/fledge/virtual_pages.fdg, which has the code.
     struct Slot {
         int64_t key = -1, generation = 0, lastUsed = 0;

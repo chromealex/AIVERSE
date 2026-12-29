@@ -1,0 +1,327 @@
+// The camera over the ground of a game: it follows what is in focus with an ease, looks ahead of it, pulls back with its speed, stays within
+// the map (engine/render/CameraBehavior.h, engine/gameplay/Camera.h). Only for what is seen: nothing of the simulation depends on it.
+// GPU-TWIN: exempt, one camera a frame. SIMD: exempt, the same
+use math
+
+extern fn remainderf(x: f32, y: f32) -> f32
+
+const KEEP = 0
+const PERSPECTIVE = 1
+const FLAT = 2
+
+const _PI: f32 = 3.14159265358979
+const _DEGREE: f32 = 0.017453292519943278
+
+// Where the camera looks from: degrees for `yaw` and `pitch`.
+value struct GroundPose {
+	x, z, zoom, yaw, pitch: f32
+}
+
+value struct GroundLimits {
+	least_x, most_x, least_z, most_z, least_zoom, most_zoom, least_pitch, most_pitch: f32
+}
+
+value struct GroundMove {
+	pose: GroundPose
+	good: bool
+}
+
+value struct FollowSettings {
+	pitch, yaw: f32 // degrees
+	distance, nearest, farthest: f32
+	smoothing: f32 // 1/s, 0 at once
+	ahead, aim_ahead, ahead_smoothing: f32
+	speed_from, speed_to, speed_distance, speed_smoothing: f32 // the camera pulls back between these speeds
+	speed_ahead: f32 // seconds of the movement
+	most_ahead: f32 // 0: any
+	margin: f32 // from the edges of the map
+	fov: f32 // degrees, 0: as it is
+	projection: u8
+	keeps_ahead, bounds, fog: bool
+}
+
+value struct FollowSeen {
+	focus: vec3
+	move_x, move_z, aim_x, aim_z: f32
+	map_w, map_h, map_x, map_z: f32 // no size: no map
+	dt: f32
+	known, aiming, by_move, own_height: bool
+}
+
+value struct FollowState {
+	ahead_x, ahead_z: f32 // along the wish to move
+	last_x, last_z, speed_x, speed_z, speed: f32
+	lead_x, lead_z: f32 // along the movement
+	zoom_more, zoom, zoom_given: f32
+	started, moved: bool
+}
+
+value struct FollowCamera {
+	to: vec3
+	distance, pitch, yaw, fov: f32
+	nearest, farthest, near_end, far_end: f32
+	flat: bool
+}
+
+value struct CameraStep {
+	state: FollowState
+	camera: FollowCamera
+}
+
+value struct ClipPlanes {
+	near_end, far_end: f32
+}
+
+value struct OverheadZoom {
+	distance, nearest, farthest: f32
+	given: bool
+}
+
+// The edges of the screen move the camera: which edge the pointer is at and for how long.
+value struct EdgeWait {
+	elapsed: f32
+	side: int
+}
+
+value struct EdgePush {
+	push: f32
+	wait: EdgeWait
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn _held(v, low, high: f32) -> f32 = v<low ? low : high<v ? high : v
+
+fn _fits(p: GroundPose) -> bool = _finite(p.x)&&_finite(p.z)&&_finite(p.zoom)&&_finite(p.yaw)&&_finite(p.pitch)
+
+fn _possible(l: GroundLimits) -> bool {
+	if !_finite(l.least_x)||!_finite(l.most_x)||!_finite(l.least_z)||!_finite(l.most_z)||!_finite(l.least_zoom) { return false }
+	if !_finite(l.most_zoom)||!_finite(l.least_pitch)||!_finite(l.most_pitch) { return false }
+	return l.least_x<=l.most_x&&l.least_z<=l.most_z&&l.least_zoom>0.0&&l.least_zoom<=l.most_zoom&&l.least_pitch<=l.most_pitch
+}
+
+// The same pose within the limits; as it was where it or the limits make no sense.
+fn within(p: GroundPose, l: GroundLimits) -> GroundMove {
+	if !_fits(p)||!_possible(l) { return GroundMove { pose: p, good: false } }
+	return GroundMove {
+		pose: GroundPose {
+			x: _held(p.x, l.least_x, l.most_x), z: _held(p.z, l.least_z, l.most_z), zoom: _held(p.zoom, l.least_zoom, l.most_zoom),
+			yaw: remainderf(p.yaw, 360.0), pitch: _held(p.pitch, l.least_pitch, l.most_pitch)
+		},
+		good: true
+	}
+}
+
+// Nearer to `target`, quicker with a larger `response`.
+fn nearer(now, target: GroundPose, l: GroundLimits, dt, response: f32) -> GroundMove {
+	let to = within(target, l)
+	if !_fits(now)||!_finite(dt)||!_finite(response)||dt<0.0||response<0.0||!to.good { return GroundMove { pose: now, good: false } }
+	let t: f32 = 1.0-exp(-response*dt)
+	let g = to.pose
+	let out = within(GroundPose {
+		x: now.x+(g.x-now.x)*t, z: now.z+(g.z-now.z)*t, zoom: now.zoom+(g.zoom-now.zoom)*t, yaw: now.yaw+remainderf(g.yaw-now.yaw, 360.0)*t,
+		pitch: now.pitch+(g.pitch-now.pitch)*t
+	}, l)
+	return out.good ? out : GroundMove { pose: now, good: false }
+}
+
+fn settings(from: FollowSettings) -> FollowSettings {
+	var c = from
+	c.speed_ahead = max(0.0, c.speed_ahead)
+	c.most_ahead = max(0.0, c.most_ahead)
+	c.pitch = _held(c.pitch, 5.0, 90.0)
+	c.yaw = remainderf(c.yaw, 360.0)
+	c.fov = c.fov>0.0 ? _held(c.fov, 1.0, 120.0) : 0.0
+	c.nearest = max(1.0, min(c.nearest, c.distance))
+	c.farthest = max(c.farthest, c.distance)
+	return c
+}
+
+// How near and how far the camera sees at this distance: the nearest grows with it, so far things keep their order.
+fn clip(distance: f32) -> ClipPlanes = ClipPlanes { near_end: max(0.5, distance*0.02), far_end: max(1000.0, distance*4.0) }
+
+// By how much the fog of the distance is thinner, so the same view has the same fog with another lens.
+fn fog(c: FollowSettings) -> f32 {
+	if !c.fog||c.fov<=0.0 { return 1.0 }
+	let usual: f32 = 43.0*_DEGREE*0.5
+	let s: f32 = math.tan(c.fov*_DEGREE*0.5)/math.tan(usual)
+	return _held(s, 0.02, 4.0)
+}
+
+fn _ease(rate, dt: f32) -> f32 = rate>0.0 ? 1.0-exp(-rate*dt) : 1.0
+
+fn follow(c: FollowSettings, see: FollowSeen, was: FollowState, camera: FollowCamera) -> CameraStep {
+	var s = was
+	let dt: f32 = max(0.0, see.dt)
+	let f = see.focus
+	var l = GroundLimits { least_x: -10000.0, most_x: 10000.0, least_z: -10000.0, most_z: 10000.0, least_zoom: 1.0, most_zoom: 200.0, least_pitch: 5.0, most_pitch: 90.0 }
+	if c.bounds&&see.map_w>0.0&&see.map_h>0.0 {
+		let half_w: f32 = see.map_w*0.5
+		let half_h: f32 = see.map_h*0.5
+		l.least_x = see.map_x+min(c.margin, half_w)
+		l.most_x = see.map_x+max(see.map_w-c.margin, half_w)
+		l.least_z = see.map_z+min(c.margin, half_h)
+		l.most_z = see.map_z+max(see.map_h-c.margin, half_h)
+	}
+	// The speed of what is in focus, from its movement between frames. A jump is no speed.
+	let by_speed = c.speed_to>c.speed_from
+	if (by_speed||c.speed_ahead>0.0)&&see.known {
+		if see.dt>0.0 {
+			if s.moved {
+				let dx = f.x-s.last_x
+				let dz = f.z-s.last_z
+				let jump: f32 = math.hypot(dx, dz)
+				let vx: f32 = jump>8.0 ? 0.0 : dx/dt
+				let vz: f32 = jump>8.0 ? 0.0 : dz/dt
+				let k: f32 = 1.0-exp(-10.0*dt) // frames are uneven
+				s.speed_x += (vx-s.speed_x)*k
+				s.speed_z += (vz-s.speed_z)*k
+			}
+			s.last_x = f.x
+			s.last_z = f.z
+			s.moved = true
+		}
+	} else {
+		s.moved = false
+		s.speed_x = 0.0
+		s.speed_z = 0.0
+	}
+	s.speed = math.hypot(s.speed_x, s.speed_z)
+	var less: f32 = 0.0
+	var more: f32 = 0.0
+	if by_speed {
+		let x = _held((s.speed-c.speed_from)/(c.speed_to-c.speed_from), 0.0, 1.0)
+		let t: f32 = x*x*(3.0-2.0*x)
+		let far: f32 = c.speed_distance-c.distance
+		let k: f32 = s.started ? _ease(c.speed_smoothing, dt) : 1.0
+		s.zoom_more += (far*t-s.zoom_more)*k
+		less = min(0.0, far)
+		more = max(0.0, far)
+	} else { s.zoom_more = 0.0 }
+	l.least_zoom = max(1.0, c.nearest+less)
+	l.most_zoom = c.farthest+more
+	// Ahead of the wish to move and of the aim. Without a wish it stays, if the settings say so.
+	let wishes = see.by_move&&(see.move_x!=0.0||see.move_z!=0.0)||see.aiming
+	let t = _ease(c.ahead_smoothing, dt)
+	if wishes||!c.keeps_ahead||!see.by_move {
+		let mx: f32 = see.by_move ? see.move_x : 0.0
+		let mz: f32 = see.by_move ? see.move_z : 0.0
+		let ax: f32 = see.aiming ? see.aim_x*c.aim_ahead : 0.0
+		let az: f32 = see.aiming ? see.aim_z*c.aim_ahead : 0.0
+		s.ahead_x += (mx*c.ahead+ax-s.ahead_x)*t
+		s.ahead_z += (mz*c.ahead+az-s.ahead_z)*t
+	}
+	// Ahead of the movement: this follows the speed down to nothing.
+	if c.speed_ahead>0.0 {
+		s.lead_x += (s.speed_x*c.speed_ahead-s.lead_x)*t
+		s.lead_z += (s.speed_z*c.speed_ahead-s.lead_z)*t
+	} else {
+		s.lead_x = 0.0
+		s.lead_z = 0.0
+	}
+	var ox: f32 = s.ahead_x+s.lead_x
+	var oz: f32 = s.ahead_z+s.lead_z
+	if c.most_ahead>0.0 {
+		let long: f32 = math.hypot(ox, oz)
+		if long>c.most_ahead {
+			ox *= c.most_ahead/long
+			oz *= c.most_ahead/long
+		}
+	}
+	// What the player changed (wheel, two fingers) is the camera without the part of the speed.
+	s.zoom = s.started ? _held(s.zoom+(camera.distance-s.zoom_given), c.nearest, c.farthest) : c.distance
+	let now = GroundPose { x: camera.to.x, z: camera.to.z, zoom: camera.distance, yaw: camera.yaw*180.0/_PI, pitch: camera.pitch*180.0/_PI }
+	let to = GroundPose { x: see.known ? f.x+ox : now.x, z: see.known ? f.z+oz : now.z, zoom: s.zoom+s.zoom_more, yaw: c.yaw, pitch: c.pitch }
+	var next: GroundMove = GroundMove { pose: to, good: false }
+	if !s.started||c.smoothing<=0.0 { s.started = see.known } else { next = nearer(now, to, l, dt, c.smoothing) }
+	let p = next.good ? next.pose : within(to, l).pose
+	s.zoom_given = p.zoom
+	let planes = clip(p.zoom)
+	let height: f32 = see.own_height ? (see.known ? f.y : camera.to.y) : 0.0
+	let px: f32 = p.x
+	let pz: f32 = p.z
+	return CameraStep {
+		state: s,
+		camera: FollowCamera {
+			to: vec3(px, height, pz), distance: p.zoom, pitch: p.pitch*_PI/180.0, yaw: p.yaw*_PI/180.0, fov: c.fov>0.0 ? c.fov*_DEGREE : camera.fov,
+			nearest: c.nearest+s.zoom_more, farthest: c.farthest+s.zoom_more, near_end: planes.near_end, far_end: planes.far_end,
+			flat: c.projection==KEEP ? camera.flat : c.projection==FLAT
+		}
+	}
+}
+
+// The distance of a camera from above that shows `zoom` cells of a flat view, or stands that far.
+fn overhead_distance(flat: bool, fov, zoom: f32) -> f32 = flat ? zoom*0.5/math.tan(fov*0.5) : zoom
+
+// `cell` pixels for one cell say how much is seen in a flat view of `height` pixels.
+fn overhead(flat: bool, fov, zoom, least, most, cell, height: f32, now: OverheadZoom) -> OverheadZoom {
+	let nearest: f32 = least>0.0 ? overhead_distance(flat, fov, least) : now.nearest
+	let farthest: f32 = most>0.0 ? overhead_distance(flat, fov, most) : now.farthest
+	let wanted: f32 = flat&&cell>0.0&&height>0.0 ? height/cell : zoom
+	if !(wanted>0.0) { return OverheadZoom { distance: min(max(now.distance, nearest), farthest), nearest: nearest, farthest: farthest, given: false } }
+	return OverheadZoom { distance: _held(overhead_distance(flat, fov, wanted), nearest, max(nearest, farthest)), nearest: nearest, farthest: farthest, given: true }
+}
+
+// How far the pointer at `at` of `size` pixels pushes the camera: after `delay` seconds within `zone` pixels of an edge.
+fn edge(at, size, zone, delay, speed, dt: f32, was: EdgeWait) -> EdgePush {
+	let z: f32 = min(zone, size*0.5)
+	let side = (at>size-z ? 1 : 0)-(at<z ? 1 : 0)
+	var w = was
+	if side!=w.side { w = EdgeWait { elapsed: 0.0, side: side } }
+	if side==0||!(dt>0.0) { return EdgePush { push: 0.0, wait: w } }
+	let still: f32 = max(0.0, delay-w.elapsed)
+	w.elapsed = min(delay, w.elapsed+dt)
+	return EdgePush { push: f32(side)*speed*max(0.0, dt-still)/dt, wait: w }
+}
+
+fn _usual() -> FollowSettings = FollowSettings {
+	pitch: 58.0, yaw: 0.0, distance: 20.0, nearest: 10.0, farthest: 40.0, smoothing: 6.0, ahead: 2.5, aim_ahead: 1.5, ahead_smoothing: 3.0, speed_from: 0.0,
+	speed_to: 0.0, speed_distance: 0.0, speed_smoothing: 1.5, speed_ahead: 0.0, most_ahead: 0.0, margin: 0.0, fov: 0.0, projection: KEEP, keeps_ahead: true,
+	bounds: true, fog: true
+}
+
+fn _still() -> FollowState = FollowState {
+	ahead_x: 0.0, ahead_z: 0.0, last_x: 0.0, last_z: 0.0, speed_x: 0.0, speed_z: 0.0, speed: 0.0, lead_x: 0.0, lead_z: 0.0, zoom_more: 0.0, zoom: 0.0,
+	zoom_given: 0.0, started: false, moved: false
+}
+
+fn _camera() -> FollowCamera = FollowCamera {
+	to: vec3(0.0), distance: 30.0, pitch: 0.95, yaw: 0.0, fov: 0.75, nearest: 6.0, farthest: 120.0, near_end: 0.5, far_end: 1000.0, flat: false
+}
+
+fn _at(x, z, dt: f32) -> FollowSeen = FollowSeen {
+	focus: vec3(x, 0.0, z), move_x: 0.0, move_z: 0.0, aim_x: 0.0, aim_z: 0.0, map_w: 100.0, map_h: 100.0, map_x: 0.0, map_z: 0.0, dt: dt, known: true,
+	aiming: false, by_move: true, own_height: false
+}
+
+test "a pose stays within the limits and turns the short way" {
+	let l = GroundLimits { least_x: -10.0, most_x: 10.0, least_z: -10.0, most_z: 10.0, least_zoom: 1.0, most_zoom: 200.0, least_pitch: 5.0, most_pitch: 89.0 }
+	let m = nearer(GroundPose { x: 0.0, z: 0.0, zoom: 20.0, yaw: 179.0, pitch: 45.0 }, GroundPose { x: 100.0, z: 0.0, zoom: 20.0, yaw: -179.0, pitch: 45.0 }, l, 1.0, 8.0)
+	assert(m.good&&m.pose.x>9.0&&m.pose.x<=10.0&&m.pose.yaw<0.0)
+	assert(!nearer(m.pose, m.pose, l, -1.0, 8.0).good)
+	var bad = l
+	bad.least_zoom = 300.0
+	assert(!within(m.pose, bad).good)
+}
+
+test "a fast focus pulls the camera back and ahead, and the map holds it" {
+	var c = _usual()
+	c.speed_from = 4.0
+	c.speed_to = 16.0
+	c.speed_distance = 30.0
+	c.speed_ahead = 0.3
+	var step = follow(c, _at(20.0, 50.0, 0.0), _still(), _camera())
+	assert(step.camera.to.x==20.0&&step.camera.to.z==50.0&&step.camera.distance==20.0)
+	for i in 1..121 { step = follow(c, _at(20.0+f32(i)*0.3, 50.0, 1.0/60.0), step.state, step.camera) }
+	assert(step.state.speed>15.0&&step.camera.distance>24.0&&step.camera.to.x>54.0)
+	step = follow(c, _at(-30.0, 50.0, 0.0), _still(), step.camera)
+	assert(step.camera.to.x==0.0)
+}
+
+test "an edge of the screen pushes after its delay" {
+	let first = edge(99.0, 100.0, 3.0, 0.5, 2.0, 0.25, EdgeWait { elapsed: 0.0, side: 0 })
+	assert(first.push==0.0&&first.wait.side==1)
+	let later = edge(99.0, 100.0, 3.0, 0.5, 2.0, 0.5, first.wait)
+	assert(later.push==1.0)
+	assert(edge(50.0, 100.0, 3.0, 0.5, 2.0, 0.5, later.wait).wait.side==0)
+}

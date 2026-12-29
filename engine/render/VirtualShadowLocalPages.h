@@ -7,6 +7,7 @@
 #include "ShadowVisibilityProvider.h"
 #include <array>
 #include <cmath>
+#include <span>
 #include <tuple>
 
 namespace nemi::render {
@@ -93,8 +94,16 @@ struct LocalShadowPagePolicy{
     using Bounds=LocalShadowBounds;
     using Request=LocalShadowRequest;
     static constexpr int tilesX=kLocalShadowTiles,tilesY=kLocalShadowTiles,layers=kLocalShadowLayers;
-    static bool preserves(const Frame& old,const Frame& next,Page p){
-        return old.contains(p)&&next.contains(p);
+    static void show(const Frame& old,const Frame& next,std::span<VirtualShadowLayer> layers);
+    static VirtualShadowWish place(const Page& p){return p.valid()?VirtualShadowWish{p.layer,p.x,p.y,0}:VirtualShadowWish{};}
+    static VirtualShadowWish wish(const Frame& f,const Page& p,int priority){
+        return f.contains(p)?VirtualShadowWish{p.layer,p.x,p.y,priority}:VirtualShadowWish{};
+    }
+    static Page page(const Frame& f,int layer,int x,int y){return {f.maps[size_t(layer)],layer,x,y};}
+    // Of a map that is not shown: nothing, its pages are already gone or stale.
+    static VirtualShadowArea area(const Frame& f,const Bounds& b){
+        for(int l=0;l<layers;++l)if(f.maps[size_t(l)]==b.map)return {b.minX,b.minY,b.maxX,b.maxY,l,l+1};
+        return {};
     }
     static Bounds rasterBounds(Page p){
         if(!p.valid())return {};

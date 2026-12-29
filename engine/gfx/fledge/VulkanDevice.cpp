@@ -533,6 +533,7 @@ public:
         return op(GfxOp_BEGIN_TARGETS, 0, 0, row.data()) != 0;
     }
     void endPass() override { op(GfxOp_END_PASS); }
+    int64_t* commandList() override { return list_.shared(Commands::kAll); }
     void setViewport(const Rect& r) override { add(Viewport, 0, pair(r.x, r.y), pair(r.w, r.h)); }
     void setScissor(const Rect& r) override { add(Scissor, 0, pair(r.x, r.y), pair(r.w, r.h)); }
     void setPipeline(PipelineHandle h) override { act(Pipeline, h.id); }
