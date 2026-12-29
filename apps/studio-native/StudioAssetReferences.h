@@ -5,13 +5,15 @@
 #include "apps/studio-native/StudioAssetCatalog.h"
 #include "engine/data/Json.h"
 #include "engine/render/Xml.h"
-#include "engine/pack/Sha256.h"
 #include "apps/editor/core/ProjectFileEdits.h"
 #include "apps/studio-native/StudioModelRepairBytes.h"
 #include "apps/studio-native/StudioTextResourceRepair.h"
 #include "apps/editor/fledge/AssetLinks.h"
+#include "apps/editor/fledge/EditorOps.h"
 #include <iterator>
 #include <map>
+#include <unordered_map>
+#include <string_view>
 #include <algorithm>
 #include <cctype>
 #include <set>
@@ -58,45 +60,21 @@ inline std::map<std::string, std::string> studioReferenceGuids(
 inline std::vector<StudioAssetReference> studioCollectAssetReferences(
     const Json& materials, const Json& rules,
     const std::vector<StudioAssetEntry>& assets) {
-    const auto guids = studioReferenceGuids(assets);
-    std::vector<StudioAssetReference> out;
-    auto append = [&](const char* document, const std::string& owner,
-                      const std::string& field, const Json& value, bool writable) {
-        if (!value.isString() || value.str().empty()) return;
-        const auto found = guids.find(value.str());
-        StudioAssetReference ref;
-        ref.document = document; ref.owner = owner; ref.field = field;
-        ref.path = value.str(); ref.writable = writable;
-        if (found != guids.end()) ref.guid = found->second;
-        out.push_back(std::move(ref));
-    };
-    for (const auto& [name, material] : materials.members()) {
-        if (!material.isObject()) continue;
-        for (const char* field : kStudioTextureFields)
-            append("materials.json", name, field, material[field], true);
-        // Keep dormant height-map references too: they remain authored
-        // dependencies when a material is temporarily disabled.
-        append("materials.json",name,"aiverseMacro.heightTexture",
-               material["aiverseMacro"]["heightTexture"],true);
-        for (const auto& file : material["neural"]["features"].items())
-            append("materials.json", name, "neural.features", file, false);
-    }
-    // Actual rules schema: types.<type>.view.model may be string,
-    // string-array, or entries with a "file" string. The runtime uses
+    // Actual rules schema: types.<type>.view.model may be string, string-array, or entries with a "file" string. The runtime uses
     // those paths directly; never rewrite rules/includes here.
-    for (const auto& [name, type] : rules["types"].members()) {
-        const Json& model = type["view"]["model"];
-        if (model.isString()) {
-            append("rules.json", name, "view.model", model, false);
-        } else if (model.isArray()) {
-            std::size_t index = 0;
-            for (const auto& entry : model.items()) {
-                const std::string key = "view.model[" + std::to_string(index++) + "]";
-                if (entry.isString()) append("rules.json", name, key, entry, false);
-                else if (entry.isObject())
-                    append("rules.json", name, key + ".file", entry["file"], false);
-            }
-        }
+    constexpr std::string_view content = "content/";
+    std::unordered_map<std::string_view, const std::string*> guids;
+    for (const auto& asset : assets)
+        if (!asset.directory && !asset.guid.empty()) guids.emplace(asset.path, &asset.guid);
+    auto files = fledge::namedFiles(materials, rules["types"]);
+    std::vector<StudioAssetReference> out;
+    out.reserve(files.size());
+    for (auto& file : files) {
+        if (file.field.empty()) continue;
+        const std::string_view path = file.path;
+        const auto guid = path.starts_with(content) ? guids.find(path.substr(content.size())) : guids.end();
+        out.push_back({file.field.starts_with("view.") ? "rules.json" : "materials.json", std::move(file.owner), std::move(file.field), file.path,
+            guid == guids.end() ? std::string{} : *guid->second, file.writable});
     }
     return out;
 }
@@ -106,42 +84,9 @@ inline std::vector<StudioAssetReference> studioCollectAssetReferences(
 inline std::size_t studioRemapMaterialReferences(
     Json& materials, const std::map<std::string, std::string>& relocated) {
     if (relocated.empty()) return 0;
-    std::vector<std::pair<std::string, Json>> edits;
-    std::size_t updated = 0;
-    for (const auto& [name, material] : materials.members()) {
-        if(material.isString()){
-            const auto match=relocated.find(material.str());
-            if(match!=relocated.end()){
-                edits.emplace_back(name,Json::string(match->second));
-                ++updated;
-            }
-            continue;
-        }
-        if (!material.isObject()) continue;
-        Json candidate = material;
-        bool changed = false;
-        for (const char* field : kStudioTextureFields) {
-            const Json& current = candidate[field];
-            if (!current.isString()) continue;
-            const auto match = relocated.find(current.str());
-            if (match == relocated.end()) continue;
-            candidate.set(field, Json::string(match->second));
-            ++updated;
-            changed = true;
-        }
-        if(candidate["aiverseMacro"].isObject()){
-            Json block=candidate["aiverseMacro"];
-            const auto match=relocated.find(block.getStr("heightTexture"));
-            if(block["heightTexture"].isString()&&match!=relocated.end()){
-                block.set("heightTexture",Json::string(match->second));
-                candidate.set("aiverseMacro",std::move(block));
-                ++updated;changed=true;
-            }
-        }
-        if (changed) edits.emplace_back(name, std::move(candidate));
-    }
-    for (auto& edit : edits) materials.set(edit.first, std::move(edit.second));
-    return updated;
+    std::vector<fledge::FileMove> moves;
+    for (const auto& [from, to] : relocated) moves.push_back({from, to, false});
+    return fledge::relinkMaterials(materials, moves);
 }
 
 inline bool studioReferenceMatchesPath(const std::string& value,const std::string& path,bool directory){
@@ -506,138 +451,86 @@ inline void studioCheckGltfRelocations(const std::filesystem::path& project,
     for(size_t i=0;i<refs.size();++i)
         if(!stay[i])throw std::runtime_error("Asset move would change model resource resolution: "+refs[i].document+" "+refs[i].field);
 }
-// Repair typed textual glTF slots against their projected owner and target.
-// The original and new complete bytes are retained verbatim.
-inline std::string studioRelativeGltfUri(const std::string& owner,const std::string& target){
-    auto uri=fledge::linkTo(fledge::LinkKind::Gltf,owner,target);
-    if(uri.empty())throw std::runtime_error("Cannot encode safe relative glTF URI");
-    return uri;
+// A model with only what repairs look at: "buffers" and "images".
+inline Json studioModelLists(const Json& doc){
+    Json out=Json::object();
+    for(const char* group:{"buffers","images"})if(doc.has(group))out.set(group,doc[group]);
+    return out;
 }
+// Repair typed textual resource slots against their projected owner and target; what changes is planned by asset_repairs.fdg.
+// The original and new complete bytes are retained verbatim.
 inline std::vector<editor::ProjectFileEdit> studioPlanGltfRepairs(const std::filesystem::path& project,
     const std::vector<StudioReferenceRelocation>& moves,const std::vector<editor::ProjectFileEdit>* replay=nullptr){
     namespace fs=std::filesystem;
-    struct Pending{std::string before;StudioModelRepairDocument doc;std::string tailDigest{};uint64_t tailBytes=0;};
-    std::map<std::string,Pending> pending;
-    struct TextDemand{std::string original,desired;bool changed=false;};
-    std::map<std::string,std::map<std::string,TextDemand>> demands;
-    std::set<std::string> changedText;
-    size_t bytes=0;
     const auto root=fs::canonical(project);
     if(moves.empty())return {};
     const auto refs=studioCollectGltfReferences(project,{},nullptr,true);
-    const auto stay=fledge::linksStay(studioAssetLinks(refs),moves);
-    for(size_t at=0;at<refs.size();++at){
-        const auto& ref=refs[at];
-        const bool safe=ref.path.empty()||stay[at];
-        const auto owner=studioRelocatedReferencePath(ref.document,moves),target=studioRelocatedReferencePath(ref.path,moves);
-        const auto physical=ref.editDocument.empty()?ref.document:ref.editDocument;
-        // An inverse move may keep the repaired URI valid while restoring its
-        // original equivalent spelling. Recheck the retained document's slots.
-        const bool replayMovedOwner=safe&&!ref.path.empty()&&owner!=ref.document&&replay&&
-            std::any_of(replay->begin(),replay->end(),[&](const auto& edit){return edit.path==physical;});
-        if(ref.owner=="OBJ resource"||ref.owner=="DAE resource"){
-            const auto key=ref.owner=="DAE resource"?ref.field:std::to_string(ref.editLine)+"/"+ref.editSlot;
-            std::string desired=ref.uri;
-            if(!safe||replayMovedOwner){
-                for(const auto& move:moves)
-                    if(target==ref.path&&studioReferenceMatchesPath(ref.path,move.to,move.directory))
-                        throw std::runtime_error("Move would adopt an existing destination reference");
-                if(ref.owner=="OBJ resource"){
-                    desired=fledge::linkTo(fledge::LinkKind::Obj,owner,target);
-                    if(desired.empty()||
-                       (ref.editSlot!="mtllib"&&desired.find_first_of(" \t\r\n")!=std::string::npos))
-                        throw std::runtime_error("Wavefront loader cannot represent repaired resource name");
-                }else desired=studioRelativeGltfUri(owner,target);
-                changedText.insert(physical);
-            }
-            // Shared MTL slots are resolved relative to each consuming OBJ.
-            // Keep every consumer's demand, including unchanged/unsupported slots.
-            auto& slots=demands[physical];
-            const auto it=slots.find(key);
-            if(it==slots.end())slots.emplace(key,TextDemand{ref.uri,desired,desired!=ref.uri});
-            else if(it->second.original!=ref.uri||it->second.desired!=desired)
-                throw std::runtime_error("Shared MTL requires incompatible resource paths: "+physical);
-            continue;
-        }
-        if(safe&&!replayMovedOwner)continue;
-        for(const auto& move:moves)
-            if(target==ref.path&&studioReferenceMatchesPath(ref.path,move.to,move.directory))
-                throw std::runtime_error("Move would adopt an existing destination reference");
-        if(ref.owner!="glTF resource"||!studioRepairModelExtension(fs::path(ref.document))||(owner==ref.document&&target==ref.path)||
-           !studioSafeModelResourceFile(root,ref.document))
-            throw std::runtime_error("Model resource cannot be repaired safely: "+ref.document+" "+ref.field);
-        auto it=pending.find(ref.document);
-        if(it==pending.end()){
-            if(pending.size()>=32)throw std::runtime_error("glTF repair document count exceeded");
-            const auto path=root/ref.document;
-            bool compact=fs::file_size(path)>1024u*1024u&&fs::path(ref.document).extension()==".glb"&&studioGlbMagicFile(path);
-            if(replay)for(const auto& saved:*replay)if(saved.path.generic_string()==ref.document)
-                compact=studioStreamingResource(saved);
-            Pending value;
-            if(compact){
-                auto snapshot=studioReadGlbPrefix(path);
-                value.before=std::move(snapshot.prefix);value.tailDigest=std::move(snapshot.digest);value.tailBytes=snapshot.tailBytes;
-                value.doc.json=studioDecodeGlbPrefix(value.before,value.tailBytes);
-            }else{
-                if(fs::file_size(path)>StudioResourceEditBudget/2-bytes)throw std::runtime_error("glTF repair history budget exceeded");
-                value.before=editor::readProjectFileBytes(path);
-                value.doc=studioDecodeModelRepair(fs::path(ref.document),value.before);
-            }
-            if(value.before.size()>StudioResourceEditBudget/2-bytes)throw std::runtime_error("glTF repair history budget exceeded");
-            bytes+=value.before.size();it=pending.emplace(ref.document,std::move(value)).first;
-        }
-        // Use typed slots only, and validate the exact original URI.
-        bool found=false;
-        for(const char* group:{"buffers","images"}){
-            const auto prefix=std::string("/")+group+"/";
-            if(!ref.field.starts_with(prefix))continue;
-            const auto& entries=it->second.doc.json[group];
-            for(size_t i=0;i<entries.size();++i){
-                if(ref.field!=prefix+std::to_string(i)+"/uri")continue;
-                auto item=entries[i];
-                if(item.getStr("uri")!=ref.uri)throw std::runtime_error("glTF URI changed during repair planning");
-                item.set("uri",Json::string(studioRelativeGltfUri(owner,target)));
-                auto array=entries;array.at(i)=std::move(item);it->second.doc.json.set(group,std::move(array));
-                found=true;break;
-            }
-            if(found)break;
-        }
-        if(!found)throw std::runtime_error("Unknown glTF repair slot");
+    std::vector<std::string> slots,retained;
+    for(const auto& ref:refs)slots.push_back(ref.owner=="OBJ resource"?std::to_string(ref.editLine)+"/"+ref.editSlot:ref.field);
+    std::vector<fledge::LinkPlace> places;
+    for(size_t i=0;i<refs.size();++i)places.push_back({refs[i].editDocument.empty()?refs[i].document:refs[i].editDocument,slots[i]});
+    if(replay)for(const auto& edit:*replay)retained.push_back(edit.path.generic_string());
+    struct Planned{bool model=false;std::vector<fledge::LinkRepair> links;};
+    std::map<std::string,Planned> planned;
+    for(auto& repair:fledge::linkRepairs(studioAssetLinks(refs),places,moves,retained)){
+        auto& file=planned[repair.file];
+        file.model=repair.model;
+        if(!repair.slot.empty())file.links.push_back(std::move(repair));
     }
+    if(planned.size()>32)throw std::runtime_error("Resource repair document count exceeded");
+    constexpr size_t half=StudioResourceEditBudget/2;
     std::vector<editor::ProjectFileEdit> result;
-    size_t afterBytes=0;
-    for(const auto& path:changedText){
-        if(pending.size()+result.size()>=32||!studioRepairModelExtension(fs::path(path))||
-           !studioSafeModelResourceFile(root,path)||fs::file_size(root/path)>StudioResourceEditBudget/2-bytes)
-            throw std::runtime_error("Text resource repair history budget or file type");
-        auto before=editor::readProjectFileBytes(root/path);
-        if(before.size()>StudioResourceEditBudget/2-bytes)throw std::runtime_error("Text resource repair budget exceeded");
-        bytes+=before.size();
-        const auto slots=studioTextSlots(fs::path(path),before);
-        std::map<std::string,std::string> replacements;
-        for(const auto& [key,demand]:demands.at(path)){
-            if(!demand.changed)continue;
-            const auto slot=std::find_if(slots.begin(),slots.end(),[&](const auto& value){return value.key==key;});
-            if(slot==slots.end()||slot->value!=demand.original)
-                throw std::runtime_error("Text resource changed during repair planning");
-            replacements.emplace(key,fs::path(path).extension()==".dae"?fledge::xmlEscaped(demand.desired):demand.desired);
+    size_t beforeBytes=0,afterBytes=0;
+    for(const auto& [name,file]:planned){
+        const fs::path path=name;
+        if(!studioRepairModelExtension(path)||!studioSafeModelResourceFile(root,name))
+            throw std::runtime_error("Model resource cannot be repaired safely: "+name);
+        const auto fits=[&](uint64_t size){
+            if(size>half-beforeBytes)throw std::runtime_error("Resource repair history budget exceeded");
+        };
+        editor::ProjectFileEdit edit{path,{},{}};
+        bool compact=file.model&&fs::file_size(root/path)>1024u*1024u&&path.extension()==".glb"&&studioGlbMagicFile(root/path);
+        if(file.model&&replay)for(const auto& saved:*replay)if(saved.path.generic_string()==name)compact=studioStreamingResource(saved);
+        if(compact){
+            auto snapshot=studioReadGlbPrefix(root/path);
+            edit.before=std::move(snapshot.prefix);edit.tailDigest=std::move(snapshot.digest);edit.tailBytes=snapshot.tailBytes;
+        }else{
+            fits(fs::file_size(root/path));
+            edit.before=editor::readProjectFileBytes(root/path);
         }
-        auto after=studioPatchResourceText(fs::path(path),before,slots,replacements);
-        if(after.size()>StudioResourceEditBudget/2-afterBytes)throw std::runtime_error("Text resource repair budget exceeded");
-        afterBytes+=after.size();
-        result.push_back({fs::path(path),std::move(before),std::move(after)});
-    }
-    bytes+=afterBytes;
-    for(auto& [path,edit]:pending){
-        auto after=edit.tailDigest.empty()?studioEncodeModelRepair(edit.doc):studioEncodeGlbPrefix(edit.doc.json,edit.tailBytes);
+        fits(edit.before.size());
+        beforeBytes+=edit.before.size();
+        if(file.model){
+            StudioModelRepairDocument doc;
+            if(compact)doc.json=studioDecodeGlbPrefix(edit.before,edit.tailBytes);
+            else doc=studioDecodeModelRepair(path,edit.before);
+            Json params=studioModelLists(doc.json),links=Json::array();
+            for(const auto& link:file.links){
+                Json row=Json::array();
+                for(const auto* text:{&link.slot,&link.was,&link.now})row.push(Json::string(*text));
+                links.push(std::move(row));
+            }
+            params.set("links",std::move(links));
+            const Json lists=fledge::editorStep("asset_repairs","model",params);
+            for(const auto& [group,list]:lists.members())doc.json.set(group,list);
+            edit.after=compact?studioEncodeGlbPrefix(doc.json,edit.tailBytes):studioEncodeModelRepair(doc);
+        }else{
+            const auto found=studioTextSlots(path,edit.before);
+            std::map<std::string,std::string> replacements;
+            for(const auto& link:file.links){
+                const auto slot=std::find_if(found.begin(),found.end(),[&](const auto& value){return value.key==link.slot;});
+                if(slot==found.end()||slot->value!=link.was)throw std::runtime_error("Text resource changed during repair planning");
+                replacements.emplace(link.slot,path.extension()==".dae"?fledge::xmlEscaped(link.now):link.now);
+            }
+            edit.after=studioPatchResourceText(path,edit.before,found,replacements);
+        }
         // The same planner runs in both replay directions. Bound each side
         // independently so a larger JSON chunk never makes undo impossible.
-        if(after.size()>StudioResourceEditBudget/2-afterBytes||
-           after.size()>StudioResourceEditBudget-bytes)
-            throw std::runtime_error("glTF repair history budget exceeded");
-        afterBytes+=after.size();bytes+=after.size();
-        result.push_back({fs::path(path),std::move(edit.before),std::move(after),std::move(edit.tailDigest),edit.tailBytes});
+        if(edit.after.size()>half-afterBytes)throw std::runtime_error("Resource repair history budget exceeded");
+        afterBytes+=edit.after.size();
+        result.push_back(std::move(edit));
     }
+    size_t bytes=beforeBytes+afterBytes;
     const auto indexPath=root/"materials.json";
     if(fs::is_regular_file(fs::symlink_status(indexPath))){
         const auto index=Json::parseFile(indexPath.string());
@@ -651,27 +544,10 @@ inline std::vector<editor::ProjectFileEdit> studioPlanGltfRepairs(const std::fil
             auto before=editor::readProjectFileBytes(root/path);
             auto material=Json::parse(before);
             if(!material.isObject())throw std::runtime_error("Invalid material: "+name);
-            bool changed=false;
-            for(const auto* key:kStudioTextureFields){
-                const auto source=material.getStr(key);
-                if(source.empty())continue;
-                const auto target=studioRelocatedReferencePath(source,moves);
-                if(target==source)continue;
-                material.set(key,Json::string(target));
-                changed=true;
-            }
-            if(material["aiverseMacro"].isObject()){
-                Json block=material["aiverseMacro"];
-                const auto source=block.getStr("heightTexture");
-                if(!source.empty()){
-                    const auto target=studioRelocatedReferencePath(source,moves);
-                    if(target!=source){
-                        block.set("heightTexture",Json::string(target));
-                        material.set("aiverseMacro",std::move(block));changed=true;
-                    }
-                }
-            }
-            if(!changed)continue;
+            Json only=Json::object();
+            only.set(name,std::move(material));
+            if(!fledge::relinkMaterials(only,moves))continue;
+            material=std::move(*only.find(name));
             auto after=material.dump(2)+"\n";
             if(result.size()>=32||before.size()>StudioResourceEditBudget-bytes||
                after.size()>StudioResourceEditBudget-bytes-before.size())
@@ -694,33 +570,24 @@ inline std::string studioCanonicalGltfRepair(const std::string& path,const std::
     }
     if(!studioRepairGltfExtension(std::filesystem::path(path))){
         const auto slots=studioTextSlots(std::filesystem::path(path),bytes);
-        std::map<std::string,std::string> normalized;
+        Json params=Json::object(),rows=Json::array();
         for(const auto& slot:slots){
-            if(std::filesystem::path(path).extension()==".dae"){
-                const auto resolved=studioDaeResourcePath(path,slot.value);
-                if(!resolved.empty())normalized.emplace(slot.key,fledge::xmlEscaped(resolved));
-            }else{
-                const auto& value=slot.value;
-                if(!value.empty()&&value.front()!='/'&&value.find_first_of(":\\")==std::string::npos)
-                    normalized.emplace(slot.key,std::filesystem::path(value).lexically_normal().generic_string());
-            }
+            Json row=Json::array();row.push(Json::string(slot.key));row.push(Json::string(slot.value));rows.push(std::move(row));
         }
+        params.set("path",Json::string(path));params.set("slots",std::move(rows));
+        const Json files=fledge::editorStep("asset_repairs","text_files",params);
+        std::map<std::string,std::string> normalized;
+        for(const auto& [key,value]:files.members())normalized.emplace(key,value.str());
         return studioPatchResourceText(std::filesystem::path(path),bytes,slots,normalized);
     }
     StudioModelRepairDocument model;
     if(tailDigest.empty())model=studioDecodeModelRepair(std::filesystem::path(path),bytes);
     else{model.binary=true;model.json=studioDecodeGlbPrefix(bytes,tailBytes);model.tail=tailDigest;}
     auto& doc=model.json;
-    for(const char* group:{"buffers","images"}){
-        auto array=doc[group];
-        if(!array.isArray())continue;
-        for(size_t i=0;i<array.size();++i){
-            auto item=array[i];const auto uri=item.getStr("uri");
-            const auto resolved=studioGltfResourcePath(path,uri);
-            if(!resolved.empty()){item.set("uri",Json::string(resolved));array.at(i)=std::move(item);}
-        }
-        doc.set(group,std::move(array));
-    }
+    Json params=studioModelLists(doc);
+    params.set("source",Json::string(path));
+    const Json lists=fledge::editorStep("asset_repairs","model_files",params);
+    for(const auto& [group,list]:lists.members())doc.set(group,list);
     // Include binary identity, with explicit framing to avoid collisions.
     const auto normalized=doc.dump(-1);
     return std::string(model.binary?"glb:":"text:")+std::to_string(normalized.size())+":"+normalized+model.tail;
@@ -841,45 +708,12 @@ inline Json studioDependencyTraversalJson(const std::vector<StudioAssetReference
 inline Json studioDependencyPage(const std::vector<StudioAssetReference>& refs,
     const std::string& path,bool directory,size_t depth,const std::string& direction,
     size_t offset,size_t limit,const Json& coverage,const std::string& expectedToken){
-    if(depth>16||limit<1||limit>100||offset>65536||
-       (direction!="all"&&direction!="incoming"&&direction!="outgoing")||
-       (depth==0&&direction!="all"))throw std::runtime_error("Invalid dependency page");
-    pack::Sha256 hash;
-    const auto add=[&](const std::string& value){
-        const auto len=std::to_string(value.size())+":";
-        hash.update(len.data(),len.size());hash.update(value.data(),value.size());
-    };
-    add(path);add(std::to_string(depth));add(directory?"folder":"file");add(coverage.dump(-1));
-    Json rows=Json::array();
-    size_t total=0,incoming=0,outgoing=0,unresolved=0;
-    const auto emit=[&](const StudioAssetReference& ref,const char* side,size_t hop,bool cycle){
-        auto row=studioReferenceGraphJson({ref})[0];
-        if(hop){
-            row.set("direction",Json::string(side));row.set("depth",Json::number(int64_t(hop)));
-            row.set("cycle",Json::fromBool(cycle));
-        }
-        add(row.dump(-1));add(ref.uri);
-        if(ref.guid.empty())++unresolved;
-        if(std::string(side)=="incoming")++incoming;
-        if(std::string(side)=="outgoing")++outgoing;
-        if(direction=="all"||direction==side){
-            if(total>=offset&&rows.size()<limit)rows.push(std::move(row));
-            ++total;
-        }
-    };
-    if(depth==0){
-        for(const auto& ref:studioAssetDependencyEdges(refs,path,directory))emit(ref,"all",0,false);
-    }else{
-        for(bool reverse:{true,false})
-            for(const auto& visit:studioTraverseAssetDependencies(refs,path,directory,reverse,depth))
-                emit(refs[visit.edge],reverse?"incoming":"outgoing",visit.depth,visit.cycle);
-    }
-    const auto digest=hash.finish();const auto token=pack::toHex(digest.data(),digest.size());
-    if(!expectedToken.empty()&&expectedToken!=token)throw std::runtime_error("Dependency graph changed; refresh from page one");
-    Json out=Json::object();out.set("items",std::move(rows));out.set("token",Json::string(token));
-    out.set("total",Json::number(int64_t(total)));out.set("incoming",Json::number(int64_t(incoming)));
-    out.set("outgoing",Json::number(int64_t(outgoing)));out.set("unresolved",Json::number(int64_t(unresolved)));
-    out.set("coverage",coverage);out.set("depth",Json::number(int64_t(depth)));return out;
+    std::vector<fledge::LinkOwner> owners;
+    owners.reserve(refs.size());
+    for(const auto& ref:refs)owners.push_back({ref.owner,ref.field,ref.guid,ref.writable});
+    const auto whole=[](size_t value){return int(std::min<size_t>(value,1u<<20));}; // more is refused there
+    return Json::parse(fledge::linkPage(studioAssetLinks(refs),owners,
+        {path,directory,whole(depth),direction,expectedToken,whole(offset),whole(limit)},coverage.dump(-1)));
 }
 
 } // namespace nemi::studio

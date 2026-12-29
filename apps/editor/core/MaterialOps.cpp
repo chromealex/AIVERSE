@@ -2,6 +2,7 @@
 #include "engine/view/MaterialLibraryFiles.h"
 #include <random>
 #include "MaterialOps.h"
+#include "apps/editor/fledge/EditorOps.h"
 #include "apps/editor/fledge/ResourceRepair.h"
 #include "GraphAssetTransaction.h"
 #include "TexturePublicationJournal.h"
@@ -95,20 +96,29 @@ void editRules(Workspace& ws, const std::string& what, const std::function<void(
     if (!ws.project.saveRules(&err)) throw std::runtime_error(err);
 }
 
-Json& member(Json& obj, const std::string& key) {
-    if (!obj[key].isObject()) obj.set(key, Json::object());
-    return *obj.find(key);
+// What a material may have, who uses one and where it goes: apps/editor/fledge/material_rules.fdg.
+Json rule(const char* name, std::initializer_list<std::pair<const char*, const Json*>> with) {
+    Json params = Json::object();
+    for (const auto& [key, value] : with) params.set(key, *value);
+    return fledge::editorStep("material_rules", name, params);
 }
 
-// model files of a type's view ("model": "a.glb" | [..., {"file": ...}])
-std::vector<std::string> modelFiles(const Json& view) {
-    std::vector<std::string> out;
-    const Json& m = view["model"];
-    if (m.isString()) out.push_back(m.str());
-    for (const auto& e : m.items()) {
-        if (e.isString()) out.push_back(e.str());
-        else if (e.isObject() && !e.getStr("file").empty()) out.push_back(e.getStr("file"));
+// What the views of all types say about models and materials, by the names of the types.
+Json views(const Workspace& ws) {
+    Json out = Json::object();
+    for (const auto& [id, type] : ws.project.rulesJson["types"].members()) {
+        const Json& view = type["view"];
+        Json part = Json::object();
+        for (const char* key : {"model", "materials", "assign"})
+            if (view.has(key)) part.set(key, view[key]);
+        out.set(id, std::move(part));
     }
+    return out;
+}
+
+Json texts(const std::vector<std::string>& list) {
+    Json out = Json::array();
+    for (const auto& text : list) out.push(Json::string(text));
     return out;
 }
 
@@ -132,15 +142,6 @@ Json modelSummary(const Workspace& ws, const std::string& file) {
         r.set("error", Json::string(e.what()));
     }
     return r;
-}
-
-bool usesMaterial(const Json& j, const std::string& name) {
-    if (j.isString()) return j.str() == name;
-    if (j.isObject()) {
-        if (j["use"].isString() && j.getStr("use") == name) return true;
-        if (j["base"].isString() && j.getStr("base") == name) return true;
-    }
-    return false;
 }
 
 Json patternSchema() {
@@ -177,58 +178,33 @@ const char* kMaterialDoc =
 
 } // namespace
 
-const std::vector<std::string>& materialKeys() {
-    static const std::vector<std::string> keys = {"shaderGraph", "neural", "color", "metallic", "roughness", "thinTransmission", "shadowDiffusion", "sssStrength", "sssScale", "sssThickness", "sssColor", "emissive", "emissiveStrength", "alpha", "cutoff",
-                                                  "doubleSided", "unlit", "castShadow", "receiveShadow", "vertexColors", "team", "teamStrength",
-                                                  "teamMask", "texture", "normalMap", "emissiveMap", "uvScale", "base", "use", "replace", "description",
-                                                  "metallicRoughnessMap", "occlusionMap", "occlusionStrength", "normalScale", "uvOffset", "subsurface", "aiverseMacro"};
-    return keys;
-}
-
 std::vector<std::string> checkMaterial(const Json& m) {
-    std::vector<std::string> out;
-    if (!m.isObject()) { out.push_back("a material is an object"); return out; }
-    const auto& keys = materialKeys();
-    for (const auto& [k, v] : m.members()) {
-        if (std::find(keys.begin(), keys.end(), k) == keys.end()) { out.push_back("unknown key '" + k + "'"); continue; }
-        if (k == "shaderGraph") { try { render::graph::compile(v, "material"); } catch (const std::exception& e) { out.push_back(e.what()); } }
-        if (k == "neural") { try { render::neural::fromJson(v); } catch (const std::exception& e) { out.push_back(e.what()); } }
-        if ((k == "color" || k == "emissive" || k == "sssColor") && (!v.isArray() || v.size() < 3)) out.push_back(k + " must be [r, g, b]");
-        if (k == "sssColor" && v.isArray() && v.size() >= 3) {
-            for (size_t channel=0; channel<3; ++channel)
-                if (!v[channel].isNumber() || !std::isfinite(v[channel].toDouble()) ||
-                    v[channel].toDouble()<0 || v[channel].toDouble()>1) {
-                    out.push_back("sssColor channels must be numbers 0..1");
-                    break;
-                }
-        }
-        if ((k == "metallic" || k == "roughness" || k == "thinTransmission" || k == "shadowDiffusion" || k == "sssStrength" || k == "sssScale" || k == "sssThickness" || k == "cutoff" || k == "teamStrength") && (!v.isNumber() || !std::isfinite(v.toDouble()) || v.toDouble() < 0 || v.toDouble() > 1))
-            out.push_back(k + " must be a number 0..1");
-        if (k == "alpha") {
-            render::AlphaMode mode;
-            if (!v.isString() || !render::parseMaterialBlend(v.str(), mode))
-                out.push_back("alpha must be opaque, mask, blend, additive or additive-unweighted");
-        }
-        if (k == "team" && v.str() != "tint" && v.str() != "mask" && v.str() != "alpha" && v.str() != "vertex" && v.str() != "none")
-            out.push_back("team must be tint, mask, alpha, vertex or none");
-        if ((k == "uvScale" || k == "uvOffset") && (!v.isArray() || v.size() != 2)) out.push_back(k + " must be [u, v]");
-        if (k == "occlusionStrength" && (!v.isNumber() || v.toDouble() < 0 || v.toDouble() > 1)) out.push_back(k + " must be a number 0..1");
-        if (k == "aiverseMacro") {
+    // What the parts of the engine that read these keys say.
+    Json found = Json::object();
+    for (const auto& [key, value] : m.members()) {
+        const auto note = [&, &name = key](const std::string& message) {
+            if (!found.has(name)) found.set(name, Json::array());
+            found.member(name).push(Json::string(message));
+        };
+        try {
+            if (key == "shaderGraph") render::graph::compile(value, "material");
+            if (key == "neural") render::neural::fromJson(value);
+        } catch (const std::exception& e) { note(e.what()); }
+        if (key == "aiverseMacro") {
             render::macro::MaterialProfile profile;
             std::string error;
-            if(!render::macro::validateLibraryMacroProfile(v,profile,&error))out.push_back(error);
+            if (!render::macro::validateLibraryMacroProfile(value, profile, &error)) note(error);
         }
-        if (k == "subsurface") {
-            // Same parser as the engine (Subsurface.h); textures are only checked for being strings here.
-            Json fields = v;
-            if (fields.isObject() && fields.has("thicknessMap")) {
-                if (!fields["thicknessMap"].isString()) out.push_back("subsurface: thicknessMap must be a texture path");
-                fields.erase("thicknessMap");
-            }
+        if (key == "subsurface") {
+            Json fields = value;
+            fields.erase("thicknessMap"); // a picture is not read here
             render::Subsurface block;
-            render::applySubsurfaceJson(block, fields, [&](const std::string& message) { out.push_back(message); });
+            render::applySubsurfaceJson(block, fields, note);
         }
     }
+    std::vector<std::string> out;
+    const Json problems = rule("check", {{"material", &m}, {"found", &found}});
+    for (const auto& problem : problems.items()) out.push_back(problem.str());
     return out;
 }
 
@@ -737,22 +713,12 @@ void registerMaterialOps(Workspace& ws) {
             Json r = okJson();
             r.set("library", loadMaterialLibrary(*w));
             r.set("files", materialFilePaths(*w));
-            Json types = Json::array();
-            const std::string only = p.getStr("type");
-            for (const auto& [id, t] : w->project.rulesJson["types"].members()) {
-                if (!only.empty() && id != only) continue;
-                const Json& view = t["view"];
-                const auto files = modelFiles(view);
-                if (files.empty() && only.empty()) continue;
-                Json tj = Json::object();
-                tj.set("type", Json::string(id));
-                if (view.has("materials")) tj.set("materials", view["materials"]);
-                if (view.has("assign")) tj.set("assign", view["assign"]);
+            const Json all = views(*w), only = Json::string(p.getStr("type"));
+            Json types = rule("types", {{"views", &all}, {"type", &only}});
+            for (size_t i = 0; i < types.size(); ++i) {
                 Json models = Json::array();
-                for (const auto& f : files) models.push(modelSummary(*w, f));
-                tj.set("models", models);
-                if (files.empty()) tj.set("note", Json::string("built-in shape: materials \"*\" applies to all its parts"));
-                types.push(tj);
+                for (const auto& file : types[i]["models"].items()) models.push(modelSummary(*w, file.str()));
+                types.at(i).set("models", models);
             }
             r.set("types", types);
             return r;
@@ -783,22 +749,10 @@ void registerMaterialOps(Workspace& ws) {
     add("material_get", "One library material, flattened with its \"base\" chain.",
         R"({"properties": {"name": {"type": "string"}}, "required": ["name"]})", [w](const Json& p) {
             needProject(*w);
-            const Json lib = loadMaterialLibrary(*w);
-            const std::string name = p.getStr("name");
-            if (!lib[name].isObject()) throw std::runtime_error("no library material '" + name + "'");
-            Json flat = Json::object();
-            std::vector<std::string> chain;
-            std::string cur = name;
-            for (int depth = 0; depth < 8 && lib[cur].isObject(); ++depth) {
-                chain.push_back(cur);
-                for (const auto& [k, v] : lib[cur].members()) if (k != "base" && !flat.has(k)) flat.set(k, v);
-                cur = lib[cur].getStr("base");
-                if (cur.empty()) break;
-            }
+            const Json library = loadMaterialLibrary(*w), name = Json::string(p.getStr("name"));
             Json r = okJson();
-            r.set("material", lib[name]);
-            r.set("resolved", flat);
-            r.set("chain", strs(chain));
+            const Json parts = rule("resolved", {{"library", &library}, {"name", &name}});
+            for (const auto& [key, value] : parts.members()) r.set(key, value);
             return r;
         });
 
@@ -811,30 +765,15 @@ void registerMaterialOps(Workspace& ws) {
             "merge": {"type": "boolean"}, "createOnly": {"type":"boolean"}, "requireExisting":{"type":"boolean"}}, "required": ["name", "material"]})J", [w](const Json& p) {
             needProject(*w);
             const std::string name = p.getStr("name");
-            if (name.empty() || name.find_first_of(" \t/\\\"") != std::string::npos) throw std::runtime_error("material name must be one word (letters, digits, _ -)");
-            Json mat = p["material"];
+            const Json named = Json::string(name);
+            rule("name", {{"name", &named}});
             graph_asset::Transaction tx(fs::path(w->project.dir)/"materials.json",w->project.dir);
             Json lib = loadMaterialLibrary(*w);
-            if(p.getBool("createOnly")&&lib.has(name))throw std::runtime_error("Material already exists");
-            if(p.getBool("requireExisting")&&!lib[name].isObject())throw std::runtime_error("Material no longer exists");
-            if (p.getBool("merge") && lib[name].isObject()) {
-                Json cur = lib[name];
-                for (const auto& [k, v] : mat.members()) cur.set(k, v);
-                mat = cur;
-            }
-            const auto problems = checkMaterial(mat);
-            if (!problems.empty()) throw std::runtime_error("material '" + name + "': " + problems[0]);
-            if (mat["base"].isString() && !lib[mat.getStr("base")].isObject() && mat.getStr("base") != name)
-                throw std::runtime_error("material '" + name + "': base '" + mat.getStr("base") + "' is not in the library");
-            if (mat.getStr("base") == name) throw std::runtime_error("a material can't be its own base");
+            const Json mat = rule("draft", {{"library", &lib}, {"params", &p}}), problems = texts(checkMaterial(mat));
             std::vector<std::string> warnings;
-            for (const char* k : {"texture", "normalMap", "emissiveMap", "teamMask", "metallicRoughnessMap", "occlusionMap"})
-                if (mat[k].isString() && !mat.getStr(k).empty() &&
-                    !fs::exists(gameFile(*w, mat.getStr(k)))) warnings.push_back(std::string(k) + " '" + mat.getStr(k) + "' does not exist yet");
-            const auto& macro=mat["aiverseMacro"];
-            if((macro.getStr("mode")=="normalHeight"||macro.getStr("mode")=="granular")&&
-               !macro.getStr("heightTexture").empty()&&!fs::exists(gameFile(*w,macro.getStr("heightTexture"))))
-                warnings.push_back("MACRO heightTexture '"+macro.getStr("heightTexture")+"' does not exist yet");
+            const Json pictures = rule("ready", {{"library", &lib}, {"name", &named}, {"material", &mat}, {"problems", &problems}});
+            for (const auto& picture : pictures.items())
+                if (!fs::exists(gameFile(*w, picture[0].str()))) warnings.push_back(picture[1].str());
             const bool existed = lib.has(name);
             lib.set(name, mat);
             const Json savedIndex = saveMaterialLibraryLocked(*w, tx, lib, std::string(existed ? "Материал изменён: " : "Материал создан: ") + name);
@@ -851,21 +790,12 @@ void registerMaterialOps(Workspace& ws) {
             const std::string name = p.getStr("name");
             graph_asset::Transaction tx(fs::path(w->project.dir)/"materials.json",w->project.dir);
             Json lib = loadMaterialLibrary(*w);
-            if (!lib.has(name)) throw std::runtime_error("no library material '" + name + "'");
-            std::vector<std::string> users;
-            for (const auto& [id, t] : w->project.rulesJson["types"].members()) {
-                for (const char* block : {"materials", "assign"})
-                    for (const auto& [k, v] : t["view"][block].members()) if (usesMaterial(v, name)) users.push_back(id);
-                for (const auto& e : t["view"]["model"].items())
-                    for (const char* block : {"materials", "assign"})
-                        for (const auto& [k, v] : e[block].members()) if (usesMaterial(v, name)) users.push_back(id);
-            }
-            for (const auto& [k, v] : lib.members()) if (k != name && usesMaterial(v, name)) users.push_back("material " + k);
-            if (!users.empty() && !p.getBool("force")) throw std::runtime_error("material '" + name + "' is used by " + users[0] + (users.size() > 1 ? " and others" : "") + " (force: true deletes it anyway)");
+            const Json all = views(*w), named = Json::string(name), force = Json::fromBool(p.getBool("force"));
+            const Json users = rule("leaving", {{"library", &lib}, {"views", &all}, {"name", &named}, {"force", &force}});
             lib.erase(name);
             saveMaterialLibraryLocked(*w, tx, lib, "Материал удалён: " + name);
             Json r = okJson();
-            r.set("usedBy", strs(users));
+            r.set("usedBy", users);
             return r;
         });
 
@@ -882,47 +812,26 @@ void registerMaterialOps(Workspace& ws) {
             needProject(*w);
             const std::string type = p.getStr("type");
             if (!w->project.rulesJson["types"][type].isObject()) throw std::runtime_error("unknown type '" + type + "'");
-            const bool byNode = p.has("node");
-            const std::string key = byNode ? p.getStr("node") : p.getStr("target", "*");
-            if (key.empty()) throw std::runtime_error(byNode ? "node is empty" : "target is empty");
-            const std::string block = byNode ? "assign" : "materials";
-            const bool remove = p.getBool("remove");
-            if (!remove) {
-                const Json& m = p["material"];
-                if (m.isString()) {
-                    if (!loadMaterialLibrary(*w)[m.str()].isObject()) throw std::runtime_error("no library material '" + m.str() + "' (material_set creates it)");
-                } else if (m.isObject()) {
-                    const auto problems = checkMaterial(m);
-                    if (!problems.empty()) throw std::runtime_error(problems[0]);
-                } else {
-                    throw std::runtime_error("material must be a library name or an object");
-                }
-            }
-            // warn when the target / node doesn't exist in any of the type's models
-            std::vector<std::string> warnings;
             const Json& view = w->project.rulesJson["types"][type]["view"];
-            const auto files = modelFiles(view);
-            if (!remove && key != "*" && !files.empty()) {
-                bool found = false;
-                for (const auto& f : files) {
-                    const Json s = modelSummary(*w, f);
-                    for (const auto& n : s[byNode ? "nodes" : "materials"].items()) {
-                        const std::string nm = n.str();
-                        if (byNode ? (key.find_first_of("*?") != std::string::npos || nm == key) : nm == key) found = true;
-                    }
-                }
-                if (!found) warnings.push_back(std::string(byNode ? "node '" : "material '") + key + "' not found in the type's model(s) (material_list lists them)");
-            }
-            editRules(*w, "Материал: " + type + " / " + key, [&](Json& rules) {
-                Json& v = member(member(member(rules, "types"), type), "view");
-                Json& b = member(v, block);
-                if (remove) b.erase(key);
-                else b.set(key, p["material"]);
-                if (b.size() == 0) v.erase(block);
+            const Json& material = p["material"];
+            const bool remove = p.getBool("remove");
+            const Json library = !remove && material.isString() ? loadMaterialLibrary(*w) : Json();
+            const Json problems = texts(!remove && material.isObject() ? checkMaterial(material) : std::vector<std::string>{});
+            Json models = Json::array();
+            const Json files = rule("asked", {{"params", &p}, {"view", &view}, {"library", &library}, {"problems", &problems}});
+            for (const auto& file : files.items())
+                models.push(modelSummary(*w, file.str()));
+            const Json applied = rule("applied", {{"params", &p}, {"view", &view}, {"models", &models}});
+            editRules(*w, "Материал: " + type + " / " + applied.getStr("key"), [&](Json& rules) {
+                Json next = view.isObject() ? view : Json::object();
+                const auto block = applied.getStr("block");
+                if (applied["value"].isNull()) next.erase(block);
+                else next.set(block, applied["value"]);
+                rules.member("types").member(type).set("view", std::move(next));
             });
             Json r = okJson();
-            r.set("summary", Json::string(std::string(remove ? "Материал снят: " : "Материал назначен: ") + type + " / " + key));
-            r.set("warnings", strs(warnings));
+            r.set("summary", applied["summary"]);
+            r.set("warnings", applied["warnings"]);
             return r;
         });
 
