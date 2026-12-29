@@ -230,3 +230,53 @@ fn finish(@builtin(global_invocation_id) id: uvec3, draws, counters, before, aft
 		draws[4] = u32(0)
 	}
 }
+
+struct Encode {
+	room, commands: u32 // clusters, and how many commands there are
+	staged_first, staged: u32 // where the indices of the clusters begin, and how many
+	first_index, indices: u32 // of the whole mesh
+	base_vertex, token: u32
+	primitive, material: u32
+}
+
+// Commands for draws that the card encodes itself (Metal). Everything is looked at before the first is written: a cluster of somebody else, one that is
+// there twice or indices that overlap, and the whole mesh is drawn instead.
+@compute(1)
+fn encode(@builtin(global_invocation_id) id: uvec3, ranges: [Selected], counters: [u32], commands, status: [u32], params: Encode) {
+	if id.x!=0 { return }
+	let made = counters[0]
+	var failed = counters[1]!=0||counters[3]!=0||made>params.room
+	if !failed {
+		for i in u32(0)..made {
+			let what = ranges[i].what
+			let from = ranges[i].from
+			if what.x!=params.token||from.y!=params.primitive||what.w!=params.material||from.w!=0||what.z==0||what.z%3!=0||from.z>params.staged||what.z>params.staged-from.z||
+				what.y!=params.staged_first+from.z { failed = true }
+			if failed { break }
+			for j in u32(0)..i {
+				let other = ranges[j].from
+				if from.x==other.x||from.z<other.z+ranges[j].what.z&&other.z<from.z+what.z { failed = true }
+			}
+		}
+	}
+	for i in u32(0)..params.commands {
+		var count = u32(0)
+		var first = u32(0)
+		if failed {
+			if i==0 {
+				count = params.indices
+				first = params.first_index
+			}
+		} else if i<made {
+			count = ranges[i].what.z
+			first = ranges[i].what.y
+		}
+		let used = count!=0
+		commands[i*5] = count
+		commands[i*5+1] = select(u32(0), u32(1), used)
+		commands[i*5+2] = first
+		commands[i*5+3] = select(u32(0), params.base_vertex, used)
+		commands[i*5+4] = u32(0)
+	}
+	status[0] = select(u32(0), u32(1), failed)
+}
