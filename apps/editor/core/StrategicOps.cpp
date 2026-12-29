@@ -87,7 +87,7 @@ Json everything(const StrategicGame& g) {
     r.set("saveText", str(state.dump(2))); // whole numbers stay exact in it: a window never makes a save out of `state`
     r.set("state", std::move(state));
     r.set("diplomacy", strategic::campaignDiplomacyView(g));
-    r.set("checksum", Json::number(int64_t(strategic::campaignChecksum(g) & 0x7FFFFFFFFFFFFull)));
+    r.set("checksum", Json::number(int64_t(strategic::campaignChecksum(g) & 0x7FFFFFFFFFFFull)));
     return r;
 }
 
