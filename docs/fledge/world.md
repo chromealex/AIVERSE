@@ -5,6 +5,8 @@ Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`
 [Streamed actor setup](../agent-handoffs/fledge-world-actor-stream-nature.md) binds collision content only after successful map and PHYSIS setup. Compare tracked storms and streamed climate through save and continuation.
 
 [Arena map environment](../agent-handoffs/fledge-world-actor-nature.md) runs the common PHYSIS map installer before sealing the actor match, with native archive and restore checks.
+[Path search costs](../agent-handoffs/fledge-world-nav-topology.md) compares a bounded flat A* frontier, funnel work and reused hybrid crossings against the Release Skirmish host with 1024 requests per mode.
+
 [Restore checksum cost](../agent-handoffs/fledge-world-restore-digest.md) reduces repeated work on small integer fields in ordinary simulation checksums. Tests compare against the native accumulator and verify section traces.
 
 [Prepared grid setup](../agent-handoffs/fledge-world-restore-parsing.md) uses the parsed map and rules from host selection for both ordinary and fresh matches.

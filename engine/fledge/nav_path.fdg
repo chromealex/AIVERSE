@@ -144,6 +144,10 @@ struct Gate[T] {
 	left, right: real.Flat[T]
 }
 
+// The determinant of the two differences, without temporary Flat objects.
+fn _turn[T: real.Real](a, b, apex: real.Flat[T]) -> T =
+	(a.x-apex.x)*(b.y-apex.y)-(a.y-apex.y)*(b.x-apex.x)
+
 // The gates where the string bends, each doubled, with 1 more if it bends at the right end. The first gate is the start,
 // the last one the goal.
 fn bends[T: real.Real](gates: [Gate[T]]) -> [int] {
@@ -158,8 +162,8 @@ fn bends[T: real.Real](gates: [Gate[T]]) -> [int] {
 	var i = 1
 	while i<len(gates) {
 		let g = gates[i]
-		if real.across(real.less(right, apex), real.less(g.right, apex))>=zero {
-			if real.same(apex, right)||real.across(real.less(left, apex), real.less(g.right, apex))<=zero {
+		if _turn(right, g.right, apex)>=zero {
+			if real.same(apex, right)||_turn(left, g.right, apex)<=zero {
 				right = g.right
 				r = i
 			} else {
@@ -171,8 +175,8 @@ fn bends[T: real.Real](gates: [Gate[T]]) -> [int] {
 				continue
 			}
 		}
-		if real.across(real.less(left, apex), real.less(g.left, apex))<=zero {
-			if real.same(apex, left)||real.across(real.less(right, apex), real.less(g.left, apex))>=zero {
+		if _turn(left, g.left, apex)<=zero {
+			if real.same(apex, left)||_turn(right, g.left, apex)>=zero {
 				left = g.left
 				l = i
 			} else {
@@ -189,7 +193,7 @@ fn bends[T: real.Real](gates: [Gate[T]]) -> [int] {
 	return out
 }
 
-struct _Reach {
+value struct _Reach {
 	start, end: long
 }
 
@@ -362,7 +366,7 @@ fn _rest[T: real.Real](goal: real.Flat[T], hops: [Hop[T]]) -> [T] {
 fn _by_rooms[T: real.Real](n: Net[T], from, to: Stop[T], start, end: int, hops: [Hop[T]], most: long, b: Book[T]) -> int {
 	let goal = _flat(to)
 	let zero = real.whole(n.cell, 0)
-	let rest = _rest(goal, hops)
+	let rest: [T] = len(hops)==0 ? [] : _rest(goal, hops)
 	let open: [_Next[T]] = []
 	_note(b, open, start, zero, _flat(from), _left(_flat(from), goal, hops, rest), _NO, _NO)
 	var visits = 0
@@ -492,7 +496,8 @@ fn find[T: real.Real](n: Net[T], from, to: Stop[T], start, end: int, hops: [Hop[
 		part += 2
 		here = Stop { x: h.to_x, y: h.to_y, z: h.to_z, part: part }
 	}
-	pull(n, here, to, doors[first..], rooms[first..], out)
+	if first==0 { pull(n, here, to, doors, rooms, out) }
+	else { pull(n, here, to, doors[first..], rooms[first..], out) }
 	answer[0] = Answer { cost: cost, rooms: count, visits: visits }
 	return out
 }

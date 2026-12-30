@@ -212,8 +212,11 @@ fn _base(g_: Graph, a: long, b: long) -> long {
 }
 
 fn find_path(me: CompositePlanner, start: vec.V2, goal: vec.V2, q: CompositeQuery) -> CompositePath {
+	return find_prepared(me, start, q, prepare(me, start, goal, q))
+}
+
+fn find_prepared(me: CompositePlanner, start: vec.V2, q: CompositeQuery, s: Search) -> CompositePath {
 	var out = new_composite_path()
-	let s = prepare(me, start, goal, q)
 	if s.start==COMPOSITE_NONE||s.goal==COMPOSITE_NONE {
 		return out
 	}
@@ -444,6 +447,56 @@ fn _node(me: CompositePlanner, ids: {str: long}, g_: Graph, r: long, p: vec.V2) 
 	push(g_.nodes, Node { region: r, p: p })
 	ids[it] = id
 	return id
+}
+
+// Grid transitions are fixed until the mesh or tile doors change. Keep only
+// their static adjacency, never the solver, visibility or per-query leg data.
+struct Crossings {
+	regions: [u32]
+	nodes: [Node]
+	by_region: [[u32]]
+	cross: [[pairs.Pair[long, long]]]
+}
+
+fn crossings(regions: [u32], ts: [CompositeTransition]) -> Crossings {
+	let p = new_composite_planner()
+	p.regions = regions
+	p.transitions = ts
+	// With no locator both ends are outside the graph.
+	let origin = vec.V2 {x:num.zero(),y:num.zero()}
+	let g = prepare(p,origin,origin,new_composite_query()).graph
+	return Crossings {regions,nodes:g.nodes,by_region:g.by_region,cross:g.cross}
+}
+
+fn _endpoint(g: Graph, region: long, p: vec.V2) -> long {
+	if region>=len(g.by_region) { return COMPOSITE_NONE }
+	let ids = g.by_region[region]
+	// Exactly the same quantized identity and first-appearance order as _node.
+	for id in ids {
+		let here = g.nodes[id].p
+		if num.steps(here.x)==num.steps(p.x)&&num.steps(here.y)==num.steps(p.y) { return id }
+	}
+	let id = len(g.nodes)
+	push(g.nodes,Node {region,p})
+	push(g.cross,[])
+	g.by_region[region] = ids[..]
+	push(g.by_region[region],id)
+	return id
+}
+
+fn prepare_crossings(me: CompositePlanner, c: Crossings, start, goal: vec.V2, q: CompositeQuery) -> Search {
+	let s = new_search()
+	let g = s.graph
+	g.planner = me
+	g.q = q
+	g.nodes = c.nodes[..]
+	g.by_region = c.by_region[..]
+	g.cross = c.cross[..]
+	let locate = pairs.the(me.region_of)
+	s.start = _endpoint(g,locate(start),start)
+	s.goal = _endpoint(g,locate(goal),goal)
+	s.links = grid_links.make_grid_links(len(g.nodes),[])
+	return s
 }
 
 // Abstract graph with the path ends (start / goal kCompositeNone when outside every region).

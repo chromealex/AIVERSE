@@ -1,0 +1,109 @@
+use game/composite_planner as plan
+use game/map_grid as grid
+use game/outside
+use game/map_ways as rows
+use map_steps
+use map_ways as solver
+use game/num
+use game/pairs
+use game/vec
+
+fn _point(x:int) -> vec.V2 = vec.V2 {x:num.of(x), y:num.zero()}
+
+test "nav crossings keep the original ordered nodes with duplicate doors and query ends" {
+	let regions:[u32] = [1,2,3]
+	let door = plan.CompositeTransition {region_a:0,region_b:1,a:_point(3),b:_point(4),cost:0}
+	let ts = [door,plan.CompositeTransition {region_a:1,region_b:2,a:_point(7),b:_point(8),cost:0},door]
+	let base = plan.crossings(regions,ts)
+	let planner = plan.new_composite_planner()
+	plan.composite_planner_build(planner,regions,p => long(num.steps(p.x)>>18),none,ts,[])
+	let q = plan.new_composite_query()
+	for a in [1,3,7,9,12] {
+		for b in [1,2,4,8,11] {
+			let old = plan.prepare(planner,_point(a),_point(b),q)
+			let now = plan.prepare_crossings(planner,base,_point(a),_point(b),q)
+			assert old.start==now.start&&old.goal==now.goal
+			let x = old.graph
+			let y = now.graph
+			assert len(x.nodes)==len(y.nodes)&&len(x.cross)==len(y.cross)
+			for i in 0..len(x.nodes) {
+				assert x.nodes[i].p==y.nodes[i].p&&x.nodes[i].region==y.nodes[i].region
+				assert len(x.cross[i])==len(y.cross[i])
+				for j in 0..len(x.cross[i]) {
+					assert x.cross[i][j].a==y.cross[i][j].a&&x.cross[i][j].b==y.cross[i][j].b
+				}
+			}
+			for i in 0..len(regions) {
+				assert len(x.by_region[i])==len(y.by_region[i])
+				for j in 0..len(x.by_region[i]) { assert x.by_region[i][j]==y.by_region[i][j] }
+			}
+			assert len(base.nodes)==4&&len(base.by_region[1])==2
+		}
+	}
+}
+
+fn _map(wall:int) -> grid.MapGrid {
+	let g = grid.new_map_grid()
+	grid.map_grid_init(g,32,16)
+	grid.set_path_mode(g,grid.PATH_HYBRID)
+	grid.block(g,15,0,1,wall,1)
+	return g
+}
+
+test "nav crossings refresh when an open tile border closes and reopens" {
+	let g = _map(9)
+	let a = grid.cell_center(g,1,4)
+	let b = grid.cell_center(g,30,4)
+	let path:[vec.V3] = []
+	let expected:[vec.V3] = []
+	var last = 9
+	for wall in [9,16,9] {
+		if last!=wall { grid.block(g,15,9,1,7,wall==16 ? 1 : -1) }
+		last = wall
+		for clearance in [0,1,0] {
+			let cold = _map(wall)
+			let reached = grid.find_path(g,a,b,1,path,40000,clearance,false)
+			assert reached==(wall==9)
+			assert reached==grid.find_path(cold,a,b,1,expected,40000,clearance,false)
+			assert len(path)==len(expected)
+			for k in 0..len(path) { assert path[k]==expected[k] }
+			let graph = pairs.the(pairs.the(grid.nav_for(g,1).prepared).crossings)
+			assert (len(graph.nodes)>0)==reached
+		}
+	}
+}
+
+test "nav crossings compact search agrees with wide labels at bit boundaries" {
+	let a = rows.new_map_rows()
+	let b = rows.new_map_rows()
+	for height in [16,17] {
+		let width = 4096
+		let n = width*height
+		let mask:[u8] = array(n,0)
+		let room:[u8] = array(n,0)
+		let taken:[u8] = array(n,1)
+		for i in 1..n {
+			if i%width!=0 { mask[i] = 2 }
+		}
+		let land = map_steps.land(width,mask,[])
+		let start = n-1
+		let goal = n-width
+		for size in [0,1,1024,1025] {
+			let body = map_steps.Body {size,room,taken,start,goal}
+			let plane = map_steps.Plane {land,body,open:[]}
+			let guess = solver.Straight {width,x:0,y:height-1}
+			let budget = size==1024 ? width : 5
+			let small = outside.flat_way(a,plane,0,height-1,start,goal,budget)
+			outside._begin_rows(b,n)
+			let wide = solver.search(b.cost,b.round,b.before,b.now,start,goal,budget,guess)
+			solver.go_on(wide,land,body,guess,2147483647)
+			assert small.best==wide.best&&small.left==wide.left&&small.state==wide.state
+			assert small.nearest==wide.nearest&&small.cost[small.best]==wide.cost[wide.best]
+			assert (small.state==solver.FOUND)==(budget==width)
+			let x = solver.cells(small)
+			let y = solver.cells(wide)
+			assert len(x)==len(y)
+			for j in 0..len(x) { assert x[j]==y[j] }
+		}
+	}
+}
