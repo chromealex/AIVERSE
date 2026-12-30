@@ -88,8 +88,10 @@ fn apply(map_: data.Node, t: tiles.Tiles) -> ! {
 	data.put(map_, "fields", kept)
 }
 
-fn prepare(text: str, read: fn(str) -> str!) -> data.Node! {
-	var m = data.parse(text)?
+fn prepare(text: str, read: fn(str) -> str!) -> data.Node! = prepare_loaded(data.parse(text)?,read)
+
+fn prepare_loaded(map_:data.Node, read: fn(str) -> str!) -> data.Node! {
+	var m = map_
 	let bodies = data.member(data.member(m, "world"), "bodies")
 	if bodies.kind==data.LIST {
 		for body in bodies.items {

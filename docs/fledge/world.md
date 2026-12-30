@@ -2,6 +2,8 @@
 
 Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Playtest and softlock map files](../agent-handoffs/fledge-world-headless-map-files.md) use native file diagnostics before generation or tile preparation. Map syntax errors carry the source name, while tile and parameter errors retain their own messages.
+
 [Actor CLI failures](../agent-handoffs/fledge-world-actor-errors.md) restores native filename diagnostics and setup order for explicit maps. CLI tests cover saved matches, worker settings, invalid saves and optional modes against ActorRunner.h.
 
 [Deformation motion](../agent-handoffs/fledge-world-deformation-authority.md) registers the motion component and its migrations only for dynamic mesh recipes in an explicitly authorized simulation. Tests cover six world roles, session admission, rollback and ordinary headless matter saves with zero, one and four workers.

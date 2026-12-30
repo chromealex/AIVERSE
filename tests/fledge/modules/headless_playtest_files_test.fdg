@@ -1,3 +1,4 @@
+use game/headless_cli as runner
 use game/headless_generate as generate
 use game/headless_playtest as observed
 use game_data as data
@@ -49,4 +50,34 @@ test "playtest files sort run names and diagnose the first missing or broken JSO
 	let doc = data.parse(summary)?
 	assert data.member(doc,"runs").text=="2"&&summary==data.indented(doc,2)
 	assert has(files,"out/report.md")&&has(files,"out/report.html")
+}
+
+test "playtest files diagnose the map before tiles, rules and generation parameters" {
+	let files = {
+		"p/game.json": @"{""maps"":[{""file"":""base""}]}",
+		"p/base":"{", "p/empty":"", "p/rules.json":"{",
+		"p/tiled":@"{""tiles"":{""tileset"":""missing""}}",
+		"p/valid":"{}", "copy.map.json":"original"
+	}
+	let read:fn(str)->[u8]! = key=>_read(files,key)
+	let write:fn(str,[u8])->bool = (key,b)=>_write(files,key,b)
+	for mode in ["--playtest","--softlock"] {
+		let first = runner.run([mode,"out"],"p","test",read,write)
+		assert first.code==2&&first.out==""&&first.error=="error: p/base: JSON error at 1:2: expected key"
+		for generated in [false,true] {
+			let paths = ["missing","empty","base"]
+			let messages = ["cannot open p/missing","p/empty: JSON error at 1:1: unexpected end","p/base: JSON error at 1:2: expected key"]
+			for i in 0..len(paths) {
+				let args = [mode,"out","--map",paths[i]]
+				if generated { for v in ["--generate","field","--gen-params","{","--record","copy"] { push(args,v) } }
+				let reply = runner.run(args,"p","test",read,write)
+				assert reply.code==2&&reply.out==""&&reply.error=="error: "+messages[i]
+			}
+		}
+		let tiled = runner.run([mode,"out","--map","tiled"],"p","test",read,write)
+		assert tiled.error=="error: map tiles: tileset not found: missing"
+		let params = runner.run([mode,"out","--map","valid","--generate","field","--gen-params","{","--record","copy"],"p","test",read,write)
+		assert params.error=="error: JSON error at 1:2: expected key"
+		assert files["copy.map.json"]=="original"&&len(files)==7
+	}
 }

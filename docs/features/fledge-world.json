@@ -3,6 +3,8 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/battle_map.fdg",
+    "docs/agent-handoffs/fledge-world-headless-map-files.md",
     "engine/fledge/game/headless_json.fdg",
     "docs/agent-handoffs/fledge-world-actor-errors.md",
     "tests/fledge/modules/actor_commander_test.fdg",

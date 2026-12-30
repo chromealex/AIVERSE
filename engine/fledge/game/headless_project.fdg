@@ -8,6 +8,7 @@ use game/match_run
 use game/match_setup
 use game/replay
 use game_data as data
+use game/headless_json
 use headless_binding
 use headless_options as cli
 use rules_doc
@@ -34,7 +35,8 @@ fn _require_module(module:str) -> ! {
 fn _wish(module, rules_path, map_path, root: str, read: fn(str) -> str!, seed: u64, rate, delay: long, role: match_run.Role, flow, ways: int) -> match_setup.Wish! {
 	_require_module(module)?
 	let asset: fn(str) -> str! = name => read(root+name)
-	let m = battle_map.prepare(read(map_path)?, asset)?
+	// Only the initial Json::parseFile failure carries the map path.
+	let m = battle_map.prepare_loaded(headless_json.parse_text_file(map_path,read)?, asset)?
 	let rules = actor_project.rules_of(rules_path, read)?
 	let script = headless_rules.load(rules, m, asset, headless_binding.compiled())?.script
 	if flow>=0 { _flow(rules, flow) }
@@ -45,7 +47,7 @@ fn _wish(module, rules_path, map_path, root: str, read: fn(str) -> str!, seed: u
 
 fn source(a: cli.Args, read: fn(str) -> str!) -> str! {
 	let root = a.project+"/"
-	let manifest = data.parse(read(root+"game.json")?)?
+	let manifest = headless_json.parse_text_file(root+"game.json",read)?
 	_require_module(data.text_in(manifest,"module","game"))?
 	return _source(a, manifest)?
 }
@@ -61,7 +63,7 @@ fn _source(a: cli.Args, manifest: data.Node) -> str! {
 fn prepare(a: cli.Args, read: fn(str) -> str!) -> Prepared! {
 	if a.generate!=""&&a.generated_path=="" { fail("headless: --generate needs a generated map file") }
 	let root = a.project+"/"
-	let manifest = data.parse(read(root+"game.json")?)?
+	let manifest = headless_json.parse_text_file(root+"game.json",read)?
 	let module = data.text_in(manifest, "module", "game")
 	_require_module(module)?
 	let rules_path = root+data.text_in(manifest, "rules", "rules.json")
