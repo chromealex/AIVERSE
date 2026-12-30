@@ -1,4 +1,7 @@
 use encoding
+use chunk_store as chunks
+use fs
+use digests
 use game/actor_content as content
 use game/headless_cli as cli
 use game/num
@@ -19,7 +22,7 @@ fn _fixture(split_:bool,compressed:bool) -> {str:[u8]} {
 	let rows = pack.table([CELL],[entry])
 	let link = split_ ? len(rows) : 0
 	let part = str(pack.chunk_head(1,7))+block
-	if split_ { for b in pack.chunk_table(["piece.rpkc"],[long(len(part))],array(32,0)) { push(rows,b) } }
+	if split_ { for b in pack.chunk_table(["piece.rpkc"],[long(len(part))],digests.sha256(encoding.bytes(part))) { push(rows,b) } }
 	let table = compressed ? zstd.encode(str(rows),6) : str(rows)
 	let body = split_ ? "" : block
 	let h = pack.PackHead {toc_at:pack.HEAD+len(body),toc_stored:len(table),toc_raw:len(rows),toc_hash:unchecked(long(hashes.fnv64(str(rows)))),
@@ -91,4 +94,25 @@ test "actor content streamed archive beats a damaged loose cell through CLI and 
 	let loose:fn(str)->[u8]! = name=>name==MAIN ? fail("no pack") : name=="p/cell.json" ? encoding.bytes("{}") : read(name)?
 	let plain = cli.run(["--max-seconds","1","--seed","1"],"p","test",loose,(name,b)=>false)
 	assert plain.code==0&&ends_with(plain.out,split(answer.out," ms\nChecksum: ")[1])
+}
+
+test "actor content reader sees a verified download and a later cache mount" {
+	let root = fs.temp_dir()?
+	let fixture = _fixture(true,true)
+	let cdn = fs.join(root,"cdn")
+	let cache = fs.join(root,"cache")
+	fs.make_dir(cdn)?
+	fs.write(fs.join(root,"content.rpak"),str(fixture[MAIN]))?
+	fs.write(fs.join(cdn,"piece.rpkc"),str(fixture[PART]))?
+	let first = chunks.manager(cache,[cdn],none)
+	let read = content.reader_with_cache(content.disk(),root,first)
+	if let _ = read(CELL) { assert false } else why { assert contains(why,"missing content chunk") }
+	chunks.request_all(first)
+	chunks.poll(first)
+	chunks.poll(first)
+	assert chunks.progress(first).ready==1
+	assert read(CELL)?=="{}"
+	let second = chunks.manager(cache,[],none)
+	let restored = content.reader_with_cache(content.disk(),root,second)
+	assert chunks.progress(second).ready==1&&restored(CELL)?=="{}"
 }

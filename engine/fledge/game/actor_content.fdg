@@ -1,5 +1,6 @@
 // ContentReader.cpp for the headless actor world. GPU-TWIN and SIMD exempt
 // for file admission, table lookup and ordered reads. Only open packs here.
+use chunk_store as chunks
 use encoding
 use fs
 use hashes
@@ -16,8 +17,7 @@ const _SEALED = "world: protected content requires a protected reader"
 struct Source { size:long, read:fn(long,long)->str! }
 struct Files { open:fn(str)->Source? }
 struct Index {
-	base:Source, content:long, entries:{str:pack.PackEntry}
-	names:[str], sizes:[long]
+	base:Source, entries:{str:pack.PackEntry}, mount:chunks.Mount
 }
 
 fn _source(path:str) -> Source? {
@@ -68,21 +68,16 @@ fn _directory(s:Source) -> Index! {
 	if error!="" { fail(error) }
 	let entries:{str:pack.PackEntry} = {}
 	for e in rows { entries[str(t[e.path_at..e.path_at+e.path_size])] = e }
-	let names:[str] = []
-	let sizes:[long] = []
-	for c in pack.read_chunks(t,h.chunk_table) {
-		push(names,str(t[c.name_at..c.name_at+c.name_size]))
-		push(sizes,c.size)
-	}
-	return Index {base:s,content:h.content,entries,names,sizes}
+	return Index {base:s,entries,mount:chunks.directory(h.content,t,h.chunk_table)}
 }
 
 fn _part(files:Files,root:str,index:Index,chunk:int) -> Source! {
 	if chunk==0 { return index.base }
-	let name = index.names[chunk-1]
+	let name = index.mount.parts[chunk-1].name
 	if !world_papers.safe_path(name) { fail("world: invalid chunk path") }
-	if let s = files.open(root+name) {
-		let why = pack.check_chunk(encoding.bytes(_read(s,0,pack.CHUNK_HEAD)?),s.size,index.sizes[chunk-1],chunk,index.content,name)
+	let path = get(index.mount.paths,chunk,root+name)
+	if let s = files.open(path) {
+		let why = chunks.check(index.mount,chunk,s.size,encoding.bytes(_read(s,0,pack.CHUNK_HEAD)?))
 		if why!="" { fail(why) }
 		return s
 	}
@@ -105,9 +100,18 @@ fn _asset(files:Files,root:str,index:Index?,name:str) -> str! {
 }
 
 fn reader(files:Files,project:str) -> fn(str)->str! {
+	return reader_with_cache(files,project,none)
+}
+
+// A host can mount a cache before advancing its existing transfer loop.
+// Opening the reader alone never fetches a chunk or blocks the frame.
+fn reader_with_cache(files:Files,project:str,cache:chunks.Manager?) -> fn(str)->str! {
 	let root = project+"/"
 	if let s = files.open(root+_BASE) {
-		if let index = _directory(s) { return name=>_asset(files,root,index,name) }
+		if let index = _directory(s) {
+			if let manager = cache { chunks.add(manager,index.mount) }
+			return name=>_asset(files,root,index,name)
+		}
 		else why {
 			// A failed open of an ordinary pack leaves the loose reader active.
 			// Once an entry is found, any read failure is final for that entry.
