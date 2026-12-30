@@ -3,6 +3,9 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/voxel_replication.fdg",
+    "tests/fledge/modules/voxel_replication_test.fdg",
+    "docs/agent-handoffs/fledge-apps-voxel-replication.md",
     "games/bunker-wars/native/project_native.fdg",
     "tests/fledge/modules/bw_ai_installer_test.fdg",
     "docs/agent-handoffs/fledge-apps-bw-installer.md",

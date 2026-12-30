@@ -1,0 +1,87 @@
+use game/voxel_world as w
+use game/voxel_replication as vm
+use game/pairs
+
+test "voxel peer wire records preserve signed coordinates and reject incomplete batches" {
+	let b:[u8] = ['V','M',2,2,4,6]
+	let p = pairs.the(vm.decode(b,4,0)).pos
+	assert p.x==1&&p.y==2&&p.z==3
+	push(b,1)
+	assert vm.decode(b,4,0)==none
+	let bytes:[u8] = ['V','M',3,1,1,0,128,1,3,200,129,1]
+	let m = pairs.the(vm.decode(bytes,4,1))
+	let e = m.edits[0]
+	assert e.x== -1&&e.y==0&&e.z==64&&e.id==3&&e.carried==200&&e.revision==129
+	assert str(vm.encode(m))==str(bytes)
+	for i in 0..len(bytes) { assert vm.decode(bytes[0..i],4,1)==none }
+	assert vm.decode(bytes,3,1)==none&&vm.decode(bytes,4,0)==none
+	let mirror = w.world(0,0,4)?
+	assert w.insert(mirror,w.empty(0,0,0))
+	assert vm.apply(mirror,['V','M',3,2,0,0,0,2,0,1,0,0,0,9,0,2])==none
+	assert w.block(mirror,0,0,0)==0
+}
+
+test "voxel peer sends nearest first and unloads outside the snapshot budget" {
+	let s = w.world(-1,1,4)?
+	let p = vm.peer()
+	for x in [1,0,-1] { assert w.insert(s,w.empty(x,0,0)) }
+	assert w.insert(s,w.empty(0,1,0))
+	let first = vm.pump(p,s,0,0,0,1,1,4,1)
+	assert len(first)==1&&p.stats.chunks==1&&p.stats.pending==3&&p.stats.bytes==len(first[0])
+	let m = w.world(-1,1,4)?
+	assert pairs.the(vm.apply(m,first[0])).inserted==1&&w.block(m,0,0,0)==0
+	let next = vm.pump(p,s,0,0,0,1,1,2,4096)
+	assert p.stats.pending==1&&len(next)==2
+	assert pairs.the(vm.apply(m,next[0])).added[0].x== -1
+	assert pairs.the(vm.apply(m,next[1])).added[0].x==1
+	let gone = vm.pump(p,s,1,0,0,0,0,0,0)
+	assert p.stats.unloads==2&&p.stats.bytes==0&&len(gone)==2
+	assert pairs.the(vm.apply(m,gone[0])).removed[0].x== -1
+	assert len(pairs.the(vm.apply(m,gone[0])).removed)==0
+	assert pairs.the(vm.apply(m,gone[1])).removed[0].x==0&&len(m.chunks)==1
+}
+
+test "voxel peer mirror applies sequential edits once and resends on gaps" {
+	let s = w.world(0,0,4)?
+	let m = w.world(0,0,4)?
+	let p = vm.peer()
+	assert w.insert(s,w.empty(0,0,0))
+	assert vm.apply(m,vm.pump(p,s,0,0,0,1,0,1,4096)[0])!=none
+	w.set(s,2,3,4,1,8)
+	w.set(s,2,3,4,3,9)
+	let sent = vm.pump(p,s,0,0,0,1,0,0,0)
+	assert len(sent)==1&&p.stats.edits==2&&p.stats.chunks==0
+	let r = pairs.the(vm.apply(m,sent[0]))
+	assert len(r.applied)==2&&r.old[0]==0&&r.old[1]==1&&w.meta(m,2,3,4)==9
+	assert len(m.edits)==0&&len(pairs.the(vm.apply(m,sent[0])).applied)==0
+	w.set(s,2,3,4,2,0)
+	w.set(s,1,1,1,1,0)
+	w.set(s,2,3,4,0,0)
+	s.edits = [s.edits[2],s.edits[4]]
+	let full = vm.pump(p,s,0,0,0,1,0,1,4096)
+	assert len(full)==1&&p.stats.resends==1&&p.stats.chunks==1&&p.stats.edits==0
+	assert pairs.the(vm.apply(m,full[0])).inserted==1&&w.block(m,1,1,1)==1&&w.block(m,2,3,4)==0
+	assert pairs.the(w.chunk(m,0,0,0)).non_air==1
+	w.set(s,1,1,1,3,1)
+	s.edits = []
+	assert len(vm.pump(p,s,0,0,0,1,0,1,4096))==1&&p.stats.resends==1
+}
+
+test "voxel peer native radius two shows thirteen columns across five layers" {
+	let s = w.world(-4,7,5)?
+	let p = vm.peer()
+	for x in -2..3 {
+		for z in -2..3 {
+			for y in 2..7 { assert w.insert(s,w.empty(x,y,z)) }
+		}
+	}
+	let batch = vm.pump(p,s,0,4,0,2,2,10,262144)
+	assert len(batch)==10&&p.stats.pending==55
+	let first = pairs.the(vm.decode(batch[0],5,0))
+	assert first.pos.x==0&&first.pos.y==4&&first.pos.z==0
+	let mirror = w.world(-4,7,5)?
+	let broken = batch[0][..]
+	push(broken,0)
+	assert vm.apply(mirror,broken)==none&&len(mirror.chunks)==0
+	assert pairs.the(vm.apply(mirror,vm.encode(first))).inserted==1
+}

@@ -210,6 +210,8 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
 
 ## Ready, waits for its callers
 
+- `engine/net/voxel/VoxelReplication.h`: `game/voxel_replication.fdg` for the Fledge voxel session. Native peers still include the header.
+
 The modules give what the C++ gives and are not wired in: more than a hundred files of C++ use the document of a map by its fields, and move first.
 The order of writes with `fs.sync` is still C++ only, and so is the match that `MapDoc::validate` begins at its end (`map_issues.fdg` has the rest).
 
@@ -705,3 +707,5 @@ BW environment. Read weather restrictions and hill scoring from match modes with
 BW controller. Register only for the project binding and verify the actual command queue, per-seat state and replay after rollback.
 
 Support an explicit bw_ai v1 entry beside the controller in a project build. Retain the typed empty state for native archives.
+
+Voxel session transport. Preserve VM wire bytes, per-peer revisions, snapshot budgets, unload order and gap recovery before connecting the Fledge client mirror.
