@@ -13,30 +13,28 @@ use headless_options as cli
 
 struct Reply { code: int, out, error: str }
 
-fn _walk(dir: str, paths: [str]) {
+// Sorting each directory before descending follows std::filesystem::path
+// component ordering. Sorting full strings would place "a.b/" before "a/".
+fn _walk(dir: str, out: {str:str}) {
 	let names = fs.list(dir)??[]
 	sort(names)
 	for name in names {
 		let path = fs.join(dir, name)
 		if fs.is_dir(path) {
-			if !fs.is_link(path) { _walk(path, paths) }
+			if !fs.is_link(path) { _walk(path, out) }
 		} else if ends_with(name, ".twin.lua") {
-			if let info = fs.info(path) { if info.is_file { push(paths, path) } } else _ {}
+			let id = name[..len(name)-len(".twin.lua")]
+			if !has(out,id) {
+				if let info = fs.info(path) { if info.is_file { out[id] = path } } else _ {}
+			}
 		}
 	}
 }
 
 // First matching filename in sorted directory order, like findLuaTwins.
 fn find(project: str) -> {str: str} {
-	let paths: [str] = []
-	_walk(fs.join(project, "native"), paths)
-	sort(paths)
 	let out: {str: str} = {}
-	for path in paths {
-		let name = fs.base(path)
-		let id = name[..len(name)-len(".twin.lua")]
-		if !has(out, id) { out[id] = path }
-	}
+	_walk(fs.join(project, "native"), out)
 	return out
 }
 

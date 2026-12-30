@@ -34,8 +34,15 @@ end
 """
 
 
-def check(project, runner, source, cap):
-    (project / "native/income.twin.lua").write_text(source, encoding="utf-8")
+def check(project, runner, source, cap, duplicate=False):
+    first = project / "native"
+    if duplicate:
+        other = first / "a.b"
+        other.mkdir(exist_ok=True)
+        (other / "income.twin.lua").write_text(EDIT, encoding="utf-8")
+        first = first / "a"
+        first.mkdir(exist_ok=True)
+    (first / "income.twin.lua").write_text(source, encoding="utf-8")
     rules = {"types": {"pawn": {"health": {"max": 40}}},
              "victory": {"mode": "survive", "seconds": 600},
              "resources": {"gold": {"kind": "stock", "start": 0, "capped": cap, "storage": 7}},
@@ -72,11 +79,18 @@ def main():
         (project / "a.json").write_text(json.dumps({
             "size": [12, 12], "players": [{"name": "Ann"}, {"name": "Bob"}],
             "entities": [{"type": "pawn", "pos": [3, 3], "owner": 1}]}), encoding="utf-8")
+        reference = None
         for source, cap in ((original, False), (original, True), (EDIT, False)):
             reports = [check(project, p.resolve(), source, cap) for p in args.runner]
             assert all(row == reports[0] for row in reports), reports
+            if reference is None:
+                reference = reports[0]
             print("Income", "edited" if source == EDIT else "original", "cap", cap,
                   "first divergence", reports[0]["firstDivergence"], flush=True)
+        # "a" precedes both "a.b" and the existing file at native's root.
+        for runner in args.runner:
+            assert check(project, runner.resolve(), original, False, duplicate=True) == reference
+        print("Income duplicate twin selection OK", flush=True)
 
 
 if __name__ == "__main__":
