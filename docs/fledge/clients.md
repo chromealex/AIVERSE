@@ -1144,6 +1144,13 @@ Read the simulation seed, clock, player and economy snapshots. Compare
 resource transfers, team queries and snapshot isolation against
 [the original Lua game API](../agent-handoffs/fledge-clients-twin-economy.md).
 
+### Evaluate file constants with IEEE bit-pattern operations
+
+Use the existing f32 and f64 implementations before binding a world.
+Check result adjustment in declaration lists, nested calls and grid
+queries against the [Lua reference](../agent-handoffs/fledge-clients-twin-ieee-constants.md).
+Only scalar results may be captured by hooks.
+
 ### Locate runtime failures in imported Lua hooks
 
 Carry source lines through tokenization, parsing and invocation. Compare

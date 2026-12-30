@@ -3,6 +3,8 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/twin_ieee_constants_test.fdg",
+    "docs/agent-handoffs/fledge-clients-twin-ieee-constants.md",
     "docs/agent-handoffs/fledge-clients-twin-locations.md",
     "tests/fledge/modules/twin_identity_test.fdg",
     "tests/fledge/modules/twin_locations_test.fdg",

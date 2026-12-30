@@ -41,7 +41,7 @@ fn _name(r: _Reader) -> str! {
 
 fn _local(r: _Reader) -> str! {
 	let name = _name(r)?
-	if _parameter(r,name)||r.definition!=""&&name=="id"||contains(["_","_ENV","_G","tick","game","fx","twin","ipairs","error"],name) {
+	if _parameter(r,name)||r.definition!=""&&name=="id"||contains(["_","_ENV","_G","tick","game","fx","twin","f32","f64","ipairs","error"],name) {
 		fail("twin: reserved name "+name)
 	}
 	return name

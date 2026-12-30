@@ -1,0 +1,63 @@
+use game/headless_twins as twins
+use game/twin_syntax as syntax
+use game/twin_tick as twin
+use headless_options as cli
+
+const MAP = @"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""pawn"",""pos"":[2,2],""owner"":1},{""type"":""pawn"",""pos"":[6,2],""owner"":2}]}"
+const RULES = @"{""types"":{""pawn"":{""health"":{""max"":40}}},""resources"":{""gold"":{""kind"":""stock"",""start"":0}},""nativeModules"":[{""id"":""income""}],""victory"":{""mode"":""survive"",""seconds"":600}}"
+
+// Script.cpp opens the IEEE functions before NativeLua loads this file.
+const SOURCE = @"local ONE <const> = f32.fromint(1)
+local PI4=f32.atan2(ONE,ONE)
+local NEG=f64.fromint(-3)
+local WIDE=f32.tof64(ONE)
+local SUM=f64.tof32(f64.add(WIDE,NEG))
+local MARK,S,C,MISSING=42,f32.sincos(ONE)
+FIRST,TAIL=f32.sincos(ONE),f32.floorint(SUM)
+local ONLY,NIL=(f32.sincos(ONE))
+local PAIR=f32.add(f32.sincos(ONE))
+local DIST=f32.sqdist({x=0,y=0},{x=ONE,y=ONE})
+local CELL=f32.cellat({x=ONE,y=ONE},2,2)
+local OPEN=f32.segment({[0]=true},nil,{[0]=7},1,1,7,nil,{x=0,y=0},{x=0,y=0})
+local LESS=f64.lt(NEG,WIDE)
+function tick(s)
+  if game.tick()~=0 then return end
+  print(ONE,PI4,NEG,WIDE,SUM,MARK,S,C,MISSING,FIRST,TAIL,ONLY,NIL,PAIR,DIST,CELL,OPEN,LESS)
+  for _,p in ipairs(game.players()) do game.give(p,twin.resource_name(s.v.resource),fx.raw(s.v.amount)) end
+end"
+
+fn _read(path:str) -> str! {
+	if path=="p/game.json" { return @"{""maps"":[{""file"":""a.json""}]}" }
+	if path=="p/rules.json" { return RULES }
+	if path=="p/a.json" { return MAP }
+	if path=="income.lua" { return SOURCE }
+	fail("unknown input "+path)
+}
+
+test "twin ieee constants match native Lua results before binding the world" {
+	let a=cli.parse(["--lua-twin-parity","--require-twins","--quiet","--seed","37","--twin-ticks","2"],"p")?
+	let lines:[str]=[]
+	let reply=twins.compare_logging(a,_read,{"income":"income.lua"},line=>push(lines,line))?
+	if reply.code!=0 { fail(reply.out) }
+	let expected="[lua:income] 1065353216\t1061752795\t-4609434218613702656\t4607182418800017408\t3221225472\t42\t"+
+		"1062693540\t1057640768\tnil\t1062693540\t-2\t1062693540\tnil\t1068555762\t1073741824\t3\ttrue\ttrue\n"
+	assert len(lines)==1
+	if lines[0]!=expected { fail(lines[0]) }
+	let h=twin.prepare_all(syntax.hooks(SOURCE)?,{})?
+	assert len(h.records)==0&&h.constants["OPEN"].kind==twin.BOOLEAN&&h.constants["NIL"].kind==twin.NIL
+}
+
+fn _load(prefix:str) -> twin.Hook! {
+	return twin.prepare_all(syntax.hooks(prefix+" function tick(s) end")?,{})?
+}
+
+test "twin ieee constants reject invalid discarded calls and keep game APIs hidden" {
+	for prefix in ["local x=1,f32.add(0,-1)","local x=f32.add((f32.sincos(0)))",
+		"local x=f64.fromint(game.tick())","local x=f32.fromint(math.random())",
+		"local x=f32.cellat({x=0,y=game.tick()},1,1)","local x=f32.floorint(0x7fc00000)",
+		"local x=f64.eq(0,fx(1))","local x={x=f32.fromint(1)}","local f64=0 local x=f64.fromint(1)"] {
+		if let _=_load(prefix) { fail(prefix) } else _ {}
+	}
+	let h=_load("local x=true or f32.add(0,-1) local y=f64.eq(0,0) and f32.fromint(-3)")?
+	assert h.constants["x"].n==1&&h.constants["y"].n==0xc0400000
+}

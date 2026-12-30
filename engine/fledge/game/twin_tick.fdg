@@ -35,7 +35,7 @@ const TWIN_MEMORY = 64*1024*1024
 // NativeLua caps a VM at 64 MiB. Bound allocations from concatenation
 // before joining, including the case where a loop doubles a string.
 struct Strings { left:int }
-struct Initializers { values:{str:Value}, strings:Strings, custom_text:bool }
+struct Initializers { hook:Hook, custom_text:bool }
 
 // A Lua table has identity independently of its backing row. A local
 // assignment aliases this object. Each state read wraps the row afresh.
@@ -168,6 +168,7 @@ fn prepare(tree:syntax.Node,fields:{str:long}) -> Hook! {
 fn prepare_all(bodies:{str:syntax.Node},fields:{str:long}) -> Hook! {
 	let constants:{str:Value} = {}
 	let strings = Strings {left:TWIN_MEMORY}
+	let hook = Hook {compiled:none,module_id:"",stderr:none,seed:0,records:[],logged:{},bodies,cmd:none,copy:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],constants,depth:0,line:0,budget:0,strings,available:strings.left,errors:0,last:""}
 	for name in keys(bodies) {
 		let names:[str] = []
 		if name=="script_command" { push(names,"id") }
@@ -175,7 +176,7 @@ fn prepare_all(bodies:{str:syntax.Node},fields:{str:long}) -> Hook! {
 		_check(body,names,0)?
 		if len(body.args)>0&&body.args[0].op=="file" {
 			let declarations = body.args[0].args
-			let scope = Initializers {values:constants,strings,custom_text:false}
+			let scope = Initializers {hook,custom_text:false}
 			for i in 0..len(declarations) {
 				let f = declarations[i]
 				if !_constant(f) {
@@ -185,15 +186,17 @@ fn prepare_all(bodies:{str:syntax.Node},fields:{str:long}) -> Hook! {
 				if has(constants,f.text) { continue }
 				// Lua evaluates even discarded expressions in the old scope.
 				let init = f.args[0]
-				let values:[Value] = []
-				for expr in init.args { push(values,_initializer(expr,scope)?) }
+				let values = _initial_values(init.args,0,scope,false)?
+				// Inline point/grid arguments are temporary. No table is captured.
+				hook.records = []
 				for j in 0..int(init.text) {
 					constants[declarations[i+j].text] = _at(values,j)
 				}
 			}
 		}
 	}
-	return Hook {compiled:none,module_id:"",stderr:none,seed:0,records:[],logged:{},bodies,cmd:none,copy:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],constants,depth:0,line:0,budget:0,strings,available:strings.left,errors:0,last:""}
+	hook.available = strings.left
+	return hook
 }
 
 fn _spend(h:Hook) -> ! {
@@ -384,8 +387,47 @@ fn _concat(strings:Strings,a,b:Value) -> Value! {
 	return _text(left+right)
 }
 
+// Lua adjusts all calls except the final unparenthesized call to
+// one result. Preserve the full tail both in assignments and arguments.
+fn _initial_values(nodes:[syntax.Node],start:int,scope:Initializers,tables:bool) -> [Value]! {
+	let values:[Value] = []
+	for i in start..len(nodes) {
+		let n = nodes[i]
+		if i==len(nodes)-1&&n.op=="query"&&syntax.ieee(n.text) {
+			for v in _initial_ieee(n,scope)? { push(values,v) }
+		} else if tables { push(values,_initial_arg(n,scope)?) }
+		else { push(values,_initializer(n,scope)?) }
+	}
+	return values
+}
+
+// ScriptIeee's point and segment operations accept raw Lua tables.
+// Only literals passed to the pure API may allocate these scratch records.
+fn _initial_arg(n:syntax.Node,scope:Initializers) -> Value! {
+	if n.op!="record"&&n.op!="list" { return _initializer(n,scope)? }
+	let table = _record(scope.hook,{})
+	if n.op=="record" {
+		var i = 0
+		while i<len(n.args) {
+			let key = _initializer(n.args[i],scope)?
+			let value = _initial_arg(n.args[i+1],scope)?
+			_put(scope.hook,table,key,value)?
+			i+=2
+		}
+	} else {
+		let values = _initial_values(n.args,0,scope,true)?
+		for i in 0..len(values) { _put(scope.hook,table,_number(i+1),values[i])? }
+	}
+	return table
+}
+
+fn _initial_ieee(n:syntax.Node,scope:Initializers) -> [Value]! {
+	let args = _initial_values(n.args,0,scope,true)?
+	return ieee.call(scope.hook,n.text,args)?
+}
+
 // NativeLua hides the world during chunk loading. Evaluate only pure
-// scalar expressions in declaration order, without a Game or a hook.
+// scalar expressions in declaration order, without binding a Game or invoking a hook.
 fn _initializer(node:syntax.Node,scope:Initializers) -> Value! {
 	let op = node.op
 	let name = node.text
@@ -393,15 +435,15 @@ fn _initializer(node:syntax.Node,scope:Initializers) -> Value! {
 	if op=="bool" { return _bool(name=="true") }
 	if op=="nil" { return _nil() }
 	if op=="string" { return _text(name) }
-	if op=="var"&&has(scope.values,name) { return scope.values[name] }
-	if op=="apply"&&name=="tostring"&&!scope.custom_text&&!has(scope.values,name) {
-		let args:[Value] = []
-		for i in 1..len(node.args) { push(args,_initializer(node.args[i],scope)?) }
+	if op=="single" { return _initializer(node.args[0],scope)? }
+	if op=="query"&&syntax.ieee(name) { return _at(_initial_ieee(node,scope)?,0) }
+	if op=="var"&&has(scope.hook.constants,name) { return scope.hook.constants[name] }
+	if op=="apply"&&name=="tostring"&&!scope.custom_text&&!has(scope.hook.constants,name) {
+		let args = _initial_values(node.args,1,scope,false)?
 		return _text(_display(_at(args,0),false))
 	}
 	if op=="method"||op=="call"&&starts_with(name,"fx.") {
-		let args:[Value] = []
-		for child in node.args { push(args,_initializer(child,scope)?) }
+		let args = _initial_values(node.args,0,scope,false)?
 		if op=="method"&&args[0].kind!=FIXED { fail("expected fx receiver") }
 		return _fx_call(name,args)?
 	}
@@ -413,7 +455,7 @@ fn _initializer(node:syntax.Node,scope:Initializers) -> Value! {
 		return _initializer(node.args[1],scope)?
 	}
 	let right = _initializer(node.args[1],scope)?
-	if op==".." { return _concat(scope.strings,left,right)? }
+	if op==".." { return _concat(scope.hook.strings,left,right)? }
 	return _op(op,left,right)?
 }
 
