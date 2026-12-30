@@ -39,7 +39,7 @@ struct Initializers { values:{str:Value}, strings:Strings, custom_text:bool }
 // A Lua table has identity independently of its backing row. A local
 // assignment aliases this object. Each state read wraps the row afresh.
 struct Row { items:[long], shared:bool, named:int }
-struct Record { fields:{str:Value}, sequence:{long:Value} }
+struct Record { fields:{str:Value}, sequence:{long:Value}, border:int }
 struct Value { kind:int, n:long, text:str, items:Row? }
 struct Local { name:str, value:Value }
 // Function values carry an index into this invocation's table. Captured
@@ -54,7 +54,7 @@ struct Hook {
 	logged:{str:bool}
 	bodies:{str:syntax.Node}
 	cmd:command.Command?
-	units, args:Value?
+	units, args, copy:Value?
 	results, extra:[Value]
 	fields:{str:long}
 	arrays:{str:[long]}
@@ -192,7 +192,7 @@ fn prepare_all(bodies:{str:syntax.Node},fields:{str:long}) -> Hook! {
 			}
 		}
 	}
-	return Hook {compiled:none,module_id:"",stderr:none,seed:0,records:[],logged:{},bodies,cmd:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],constants,depth:0,budget:0,strings,available:strings.left,errors:0,last:""}
+	return Hook {compiled:none,module_id:"",stderr:none,seed:0,records:[],logged:{},bodies,cmd:none,copy:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],constants,depth:0,budget:0,strings,available:strings.left,errors:0,last:""}
 }
 
 fn _spend(h:Hook) -> ! {
@@ -448,7 +448,32 @@ fn _edit(row:Row,index:long,value:Value) -> ! {
 
 // NativeLua.cpp pushCommand builds a private table for this call.
 // Entity bits are preserved even when the generation sets the sign bit.
+// NativeLua::pushCommand creates a fresh mutable table. Materialize it
+// on escape or first write, retaining any previously read array aliases.
+fn _copy(h:Hook,g:game.Game) -> Value! {
+	if let copy = h.copy { return copy }
+	if let c = h.cmd {
+		let fields:{str:Value} = {}
+		for key in ["type","player","param","flags","tick","seq","target","x","y","z","units","args"] {
+			fields[key] = _command(h,g,syntax.Node {op:"cmd",text:key,args:[]},c)?
+		}
+		let copy = _record(h,fields)
+		h.copy = copy
+		return copy
+	}
+	fail("command unavailable")
+}
+
+fn _member(h:Hook,g:game.Game,node:syntax.Node,table:Value) -> Value! {
+	let value = get(_fields(h,table)?,node.text,_nil())
+	if node.op=="cmd" { return value }
+	if node.op=="cmd_size" { return _number(_length(h,value)?) }
+	let key = _expr(h,g,node.args[0])?
+	return _index(h,value,key)?
+}
+
 fn _command(h:Hook,g:game.Game,node:syntax.Node,c:command.Command) -> Value! {
+	if let copy = h.copy { return _member(h,g,node,copy)? }
 	let name = node.text
 	if name=="type" { return _number(c.type_) }
 	if name=="player" { return _number(c.player) }
@@ -637,7 +662,7 @@ fn _apply(h:Hook,g:game.Game,node:syntax.Node) -> [Value]! {
 // inside the invocation, so aliases share edits but the ECS never sees them.
 fn _record(h:Hook,fields:{str:Value}) -> Value {
 	let n = len(h.records)
-	push(h.records,Record {fields,sequence:{}})
+	push(h.records,Record {fields,sequence:{},border:0})
 	return Value {kind:RECORD,n,text:"",items:none}
 }
 
@@ -648,6 +673,29 @@ fn _fields(h:Hook,table:Value) -> {str:Value}! {
 		return {}
 	}
 	fail("filter table expected")
+}
+
+fn _length(h:Hook,table:Value) -> long! {
+	if table.kind==RECORD {
+		let seq = h.records[int(table.n)].sequence
+		var n = long(h.records[int(table.n)].border)
+		while n>0&&!has(seq,n) { _spend(h)?; n-=1 }
+		while has(seq,n+1) { _spend(h)?; n+=1 }
+		return n
+	}
+	if table.kind==STRING { return long(len(table.text)) }
+	return long(len(_row(table)?.items))
+}
+
+fn _index(h:Hook,table,key:Value) -> Value! {
+	if key.kind==STRING { return get(_fields(h,table)?,key.text,_nil()) }
+	if table.kind==RECORD {
+		let seq = h.records[int(table.n)].sequence
+		return key.kind==INTEGER ? get(seq,key.n,_nil()) : _nil()
+	}
+	let row = _row(table)?
+	let i = _integer(key)?
+	return i>=1&&i<=len(row.items) ? _number(row.items[int(i)-1]) : _nil()
 }
 
 fn _put(h:Hook,table,key,value:Value) -> ! {
@@ -722,14 +770,16 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 	_spend(h)?
 	let name = node.text
 	let op = node.op
-	if op=="reference" { return Value {kind:name=="state" ? STATE : COMMAND,n:0,text:"",items:none} }
+	if op=="reference" {
+		if name=="command" { return _copy(h,g)? }
+		return Value {kind:STATE,n:0,text:"",items:none}
+	}
 	if op=="proxy" {
 		let owner = _expr(h,g,node.args[0])?
 		let operation = node.args[1]
 		if owner.kind==RECORD||owner.kind==LIST {
-			if operation.op=="cmd"||operation.op=="module" {
-				return get(_fields(h,owner)?,operation.op=="module" ? "id" : operation.text,_nil())
-			}
+			if name=="command" { return _member(h,g,operation,owner)? }
+			if operation.op=="module" { return get(_fields(h,owner)?,"id",_nil()) }
 		}
 		if owner.kind!=(name=="state" ? STATE : COMMAND) { fail("expected hook "+name+" table") }
 		return _expr(h,g,operation)?
@@ -745,25 +795,8 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 	if op=="nil" { return _nil() }
 	if op=="length"||op=="index" {
 		let table = _expr(h,g,node.args[0])?
-		if op=="length" {
-			if table.kind==RECORD {
-				let seq = h.records[int(table.n)].sequence
-				var n:long = 0
-				while has(seq,n+1) { _spend(h)?; n+=1 }
-				return _number(n)
-			}
-			if table.kind==STRING { return _number(len(table.text)) }
-			return _number(len(_row(table)?.items))
-		}
-		let key = _expr(h,g,node.args[1])?
-		if key.kind==STRING { return get(_fields(h,table)?,key.text,_nil()) }
-		if table.kind==RECORD {
-			let seq = h.records[int(table.n)].sequence
-			return key.kind==INTEGER ? get(seq,key.n,_nil()) : _nil()
-		}
-		let row = _row(table)?
-		let i = _integer(key)?
-		return i>=1&&i<=len(row.items) ? _number(row.items[int(i)-1]) : _nil()
+		if op=="length" { return _number(_length(h,table)?) }
+		return _index(h,table,_expr(h,g,node.args[1])?)?
 	}
 	if op=="record" {
 		let result = _record(h,{})
@@ -781,10 +814,13 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 		let values = _values(h,g,node.args,0)?
 		// Nested tables (e.g. control points) retain their identities. The
 		// NativeState array path below still accepts only dense integers.
-		if any(values,v=>v.kind==RECORD||v.kind==LIST) {
+		if len(values)==0||any(values,v=>v.kind!=INTEGER) {
 			let list = _record(h,{})
 			for i in 0..len(values) {
-				if values[i].kind!=NIL { h.records[int(list.n)].sequence[long(i)+1] = values[i] }
+				if values[i].kind!=NIL {
+					h.records[int(list.n)].sequence[long(i)+1] = values[i]
+					h.records[int(list.n)].border = i+1
+				}
 			}
 			return list
 		}
@@ -950,6 +986,19 @@ fn _store(h:Hook,node:syntax.Node,index:Value?,value:Value) -> ! {
 		else { fail("s.v."+key+": integer expected (store fx values raw: fx.rawof(x))") }
 	} else if value.kind==NIL {
 		if has(h.arrays,key) { remove(h.arrays,key) }
+	} else if value.kind==RECORD {
+		// NativeLua::arraysNewIndex commits only after validating the whole sequence.
+		let size = _length(h,value)?
+		if size>1048576 { fail("s.a."+key+": more than 1048576 values") }
+		_slots(h,int(size))?
+		let items:[long] = []
+		let seq = h.records[int(value.n)].sequence
+		for i in 0..int(size) {
+			let v = get(seq,long(i)+1,_nil())
+			if v.kind!=INTEGER { fail("s.a."+key+"["+str(i+1)+"]: integer expected (fx values raw: fx.rawof(x))") }
+			push(items,v.n)
+		}
+		h.arrays[key] = items
 	} else if let row = value.items {
 		if len(row.items)>1048576 { fail("s.a."+key+": more than 1048576 values") }
 		h.arrays[key] = row.items
@@ -1080,6 +1129,7 @@ fn invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?) -> bool {
 	while len(h.locals)>0 { pop(h.locals) }
 	while len(h.closures)>0 { pop(h.closures) }
 	h.cmd = none
+	h.copy = none
 	h.records = []
 	h.units = none
 	h.args = none

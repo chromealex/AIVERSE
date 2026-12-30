@@ -175,7 +175,7 @@ fn _atom(r: _Reader, depth: int) -> Node! {
 			node = _fx_call(r,nested,"fx."+name,node)?
 			continue
 		}
-		if !contains(["call","apply","query","index","var"],node.op) { break }
+		if !contains(["call","apply","query","index","var","reference"],node.op) { break }
 		if _peek(r)!="."&&_peek(r)!="[" { break }
 		nested++
 		if nested>_DEPTH { fail("twin: field chain too deep") }
@@ -455,12 +455,21 @@ fn _target(r:_Reader,depth:int,local:bool) -> Node! {
 		let op = state.op=="array" ? "store" : "set"
 		return _proxy(r,owner,"state",Node {op,text:state.text,args:state.args})
 	}
-	let name = r.extended ? (_loop_name(r)?) : (_local(r)?)
+	let command = r.extended&&r.command!=""&&_peek(r)==r.command
+	let name = command ? (_name(r)?) : (r.extended ? (_loop_name(r)?) : (_local(r)?))
 	if _peek(r)=="["||_peek(r)=="." {
-		let row = Node {op:"var",text:name,args:[]}
-		let index = _index(r,depth)?
+		var row = Node {op:command ? "reference" : "var",text:command ? "command" : name,args:[]}
+		var index = _index(r,depth)?
+		var nested = depth
+		while r.extended&&(_peek(r)=="["||_peek(r)==".") {
+			nested++
+			if nested>_DEPTH { fail("twin: field chain too deep") }
+			row = Node {op:"index",text:"",args:[row,index]}
+			index = _index(r,nested)?
+		}
 		return Node {op:"edit",text:"",args:[row,index]}
 	}
+	if command { fail("twin: cannot replace a command parameter") }
 	return Node {op:"assign",text:name,args:[]}
 }
 
@@ -543,7 +552,7 @@ fn _statement(r: _Reader, depth: int) -> Node! {
 		if r.extended&&_take(r,"function") { return _function(r,depth)? }
 		return _assignment(r,depth,true)?
 	}
-	if r.extended&&_peek(r)!=""&&r.tokens[r.at+1]=="."&&!contains(["game","fx","twin","math",r.command],_peek(r)) {
+	if r.extended&&_peek(r)!=""&&r.tokens[r.at+1]=="."&&!contains(["game","fx","twin","math"],_peek(r)) {
 		return _assignment(r,depth,false)?
 	}
 	if _peek(r)==r.state||contains(["a","v","id"],_member(r))||
@@ -594,7 +603,12 @@ fn _frozen(n:Node,names:{str:bool}) -> ! {
 	for child in n.args { _frozen(child,names)? }
 }
 
-fn _retired(name:str) -> bool = contains(["unit_speed","allow_send","damage","unit_died","assault","allow_defeat","garrison_growth","upgrade_order"],name)
+fn _retired(name:str) -> str {
+	let hints = {"unit_speed":"write SpeedModifier","allow_send":"write SendGate","damage":"write DamageTaken",
+		"unit_died":"read died / removed events in tick","assault":"read assault events in tick",
+		"allow_defeat":"write DefeatGuard","garrison_growth":"write GarrisonGrowthMod","upgrade_order":"write UpgradeModifier"}
+	return get(hints,name,"")
+}
 
 fn _hook_name(name:str) -> bool = contains(["tick","command","script_command","filter_command"],name)
 
@@ -641,7 +655,7 @@ fn hooks(source: str) -> {str:Node}! {
 		}
 		let name = _peek(r)
 		if !_hook_name(name) {
-			if !local&&_retired(name) { fail("twin: retired hook "+name) }
+			if !local&&_retired(name)!="" { fail("twin: "+name+": this hook is gone since 5.0: "+_retired(name)) }
 			if has(names,name) { fail("twin: duplicate helper "+name) }
 			r.helper = true
 			let fn_ = _function(r,1)?

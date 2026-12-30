@@ -1144,6 +1144,13 @@ Read the simulation seed, clock, player and economy snapshots. Compare
 resource transfers, team queries and snapshot isolation against
 [the original Lua game API](../agent-handoffs/fledge-clients-twin-economy.md).
 
+### Match the native hook boundary
+
+Check command copies, sparse local keys, array validation and deduplicated
+diagnostics against NativeLua. Keep both original files pending while the
+importer accepts only part of Lua. Record the [comparison and remaining
+gaps](../agent-handoffs/fledge-clients-twin-bridge.md).
+
 ### Use the simulation RNG and report imported Lua hook output
 
 Check shared RNG consumption and separate native twin stderr from the

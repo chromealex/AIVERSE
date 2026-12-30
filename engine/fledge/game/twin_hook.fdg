@@ -69,7 +69,7 @@ fn _parse(g:game.Game,b:Binding,source:str) -> tick.Hook! {
 	let h = tick.prepare_all(bodies,b.fields)?
 	if built_in { h.compiled = income_twin.tick }
 	if has(h.bodies,"filter_command")&&(get(g.core.native.declared,b.id,long(0))&native.NATIVE_HOOK_COMMAND)==0 {
-		fail("filter_command: module does not declare this hook")
+		fail("filter_command: the C++ module does not declare this hook in hooks(), the engine never calls it")
 	}
 	if has(h.bodies,"script_command")&&rule_scripts.of(g)==none { fail("missing script host") }
 	if tick.has_tick(h)&&b.base==none { fail("no replaceable native tick") }
@@ -202,7 +202,9 @@ fn install(r:sim.Run,id,source:str,fields:{str:long}) -> tick.Hook! {
 fn _report(h:tick.Hook,g:game.Game,id:str) {
 	if len(h.logged)>=64||has(h.logged,h.last) { return }
 	h.logged[h.last] = true
-	rule_scripts.mistake(g,"[lua:"+id+"] "+h.last)
+	let message = "[lua:"+id+"] "+h.last
+	if let write = h.stderr { write(message+"\n") }
+	else { rule_scripts.mistake(g,message) }
 }
 
 fn _call(h:tick.Hook,g:game.Game,id,name,definition:str,c:command.Command?) -> bool {
