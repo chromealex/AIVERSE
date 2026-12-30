@@ -148,7 +148,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "On 5133395650 the measured preview used 630 and 1261 pixels per edge at DPR 1 and 2. Full beard geometry increased head.bin from 81093868 to 94887820 bytes. Age edits still link shaders.",
+      "note": "On 3f9e7bf458 full strand frames increase head.bin by 13758384 bytes. Chrome blink draws reused programs at two densities. Age edits still link shaders.",
       "evidence": [
         "tests/vivid/portrait_bench.cjs",
         "docs/evidence/vivid-living-face-material.json",
@@ -161,7 +161,8 @@
         "docs/evidence/vivid-living-face-light.json",
         "docs/evidence/vivid-living-face-morph.json",
         "docs/evidence/vivid-living-face-complexion.json",
-        "docs/evidence/vivid-living-face-strands.json"
+        "docs/evidence/vivid-living-face-strands.json",
+        "docs/evidence/vivid-living-face-hair-light.json"
       ]
     },
     "platforms": {
@@ -186,7 +187,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "The measured portrait supports high DPI within the Web host budget. The offline bridge uses full stubble, adult beard roots and elder brow curls.",
+      "note": "The measured portrait example enables --strand-light. Turn the key to inspect the two colour groups and change age to reposition the highlights.",
       "evidence": [
         "demos/vivid-portrait/README.md",
         "demos/vivid-portrait/main.cpp",
@@ -206,12 +207,13 @@
         "docs/evidence/vivid-living-face-light.json",
         "docs/evidence/vivid-living-face-morph.json",
         "docs/evidence/vivid-living-face-complexion.json",
-        "docs/evidence/vivid-living-face-strands.json"
+        "docs/evidence/vivid-living-face-strands.json",
+        "docs/evidence/vivid-living-face-hair-light.json"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "On 5133395650 nine Mac tests plus cold and warm Chrome edits on Nobody at two densities and Iris passed. Reproduced 50 measured and 15 catalog frames. Preserved geometry outside Chestnut and Ash.",
+      "note": "On 3f9e7bf458 compared all strand frames with original ribbons, verified six light comparisons and reproduced 50 measured and 15 catalog frames. Nine Mac tests passed.",
       "evidence": [
         "docs/evidence/vivid-living-face-youth.json",
         "docs/evidence/vivid-living-face-relief.json",
@@ -222,7 +224,8 @@
         "docs/evidence/vivid-living-face-light.json",
         "docs/evidence/vivid-living-face-morph.json",
         "docs/evidence/vivid-living-face-complexion.json",
-        "docs/evidence/vivid-living-face-strands.json"
+        "docs/evidence/vivid-living-face-strands.json",
+        "docs/evidence/vivid-living-face-hair-light.json"
       ]
     },
     "handoff": {
@@ -265,6 +268,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-strands.json"
+    "docs/evidence/vivid-living-face-hair-light.json"
   ]
 }

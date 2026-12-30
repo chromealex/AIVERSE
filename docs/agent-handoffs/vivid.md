@@ -7523,3 +7523,27 @@ Exposure patch error moved from 19.46 to 19.29. The crown remains
 visibly sparse. Next evaluate strand tangents and VIVID hair lighting
 while retaining the dark and grey colour groups. Additional identities,
 tool coverage and the release gates remain open.
+
+## Hair light along measured fibres · 2026-12-30
+
+On feature/vivid60-nobody, 3f9e7bf458 adds --strand-light to the
+offline bridge. HumanMaterials.cpp maps the two measured colours to
+the existing Hair lobes. HumanFaceShape.cpp derives the axis from the
+paired age normals. Flat brow normals retain the projected bind tangent.
+Lashes retain the prior material. The export adds 13,758,384 bytes.
+tests/vivid/nobody_strand_light.mjs compared 573,266 tangents across
+94,024 strands with the previous geometry and sparse closure buffers.
+
+The first native build linked Studio before the age tangent change.
+Relinked Creator, Studio, MCP and the appearance test. Captured the
+four anchors in Creator. Signed Human Creator 0.2.0 passed Studio
+window, first frame, reset, wetness, cheek pressure, age, save,
+load and apply. See docs/evidence/vivid-living-face-hair-light.json
+for nine Mac tests, two browser densities and 65 reproducible frames.
+Across six direct comparisons the hair changed while the sampled
+nose and shirt patches stayed identical. The two key angles produced
+mean absolute brow differences of 13.07 and 7.46 against plain PBR.
+The reference exposure error rose from 19.29 to 19.62. No claim
+of a closer overall match. Next address the remaining sparse crown,
+skin detail and softbox balance. Additional identities, tool coverage
+and release gates remain open.
