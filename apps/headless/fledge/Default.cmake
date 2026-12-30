@@ -71,7 +71,10 @@ function(nemi_headless_default result)
     # documents are self-contained. Track every map, not only the first.
     if(NOT supported AND NOT CMAKE_SCRIPT_MODE_FILE AND Python3_EXECUTABLE
        AND NEMI_FLEDGE_SOURCE AND (NOT NEMI_FLEDGE_RULES_MAP OR NEMI_FLEDGE_RULES)
-       AND NOT NEMI_NATIVE_DIR AND _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native"
+       AND _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native"
+       AND (NOT NEMI_NATIVE_DIR OR (NEMI_NATIVE_DIR STREQUAL _native_dir
+            AND NOT EXISTS "${_native_dir}/CMakeLists.txt"
+            AND (EXISTS "${_native_dir}/project_native.fdg" OR EXISTS "${_native_dir}/project_ai.fdg")))
        AND IS_ABSOLUTE "${NEMI_CONTENT_DIR}" AND EXISTS "${NEMI_CONTENT_DIR}/game.json")
         file(GLOB native_inputs CONFIGURE_DEPENDS "${_native_dir}" "${_native_dir}/*")
         file(GLOB extensions CONFIGURE_DEPENDS "${NEMI_CONTENT_DIR}/scripts")
