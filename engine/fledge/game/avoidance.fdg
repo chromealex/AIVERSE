@@ -7,6 +7,7 @@ use game/colliders
 use game/components
 use game/crowd
 use game/dense_cell_lists
+use game/dense_buckets
 use game/direct_control
 use game/driving
 use game/effects
@@ -631,6 +632,37 @@ fn _step_move_agents3(g: game.Game, added: [int], k: int, a: Agent, ray_len_sq: 
 	aside[0] = away*(a.speed*num.most(num.zero(), num.one()-side/clear))
 }
 
+// Small rosters often query hundreds of empty cells per mover.
+// Sort occupied cell IDs once before the workers start. The next build
+// only needs their set to clear the old heads.
+const SPARSE_LIMIT = 48
+
+fn order_occupied(cells: dense_cell_lists.DenseCellLists) {
+	if len(cells.used)>1&&len(cells.used)<=SPARSE_LIMIT { sort(cells.used) }
+}
+
+fn visit_near(cells: dense_cell_lists.DenseCellLists, w: dense_buckets.BucketRect, visit: fn(int)) {
+	if dense_buckets.bucket_rect_empty(w) { return }
+	let n = len(cells.used)
+	if n>SPARSE_LIMIT||(w.x1-w.x0+1)*(w.y1-w.y0+1)<=n*3 {
+		dense_cell_lists.visit(cells,w,visit)
+		return
+	}
+	let first = w.y0*cells.w+w.x0
+	let last = w.y1*cells.w+w.x1
+	for cell in cells.used {
+		if cell<first { continue }
+		if cell>last { break }
+		let x = cell%cells.w
+		if x<w.x0||x>w.x1 { continue }
+		var j = cells.head[cell]
+		while j>=0 {
+			visit(j)
+			j = cells.next[j]
+		}
+	}
+}
+
 fn _avoid(local_: Neighbours, g: game.Game, agents: [Agent], cell_grid: bool, cells: dense_cell_lists.DenseCellLists, k: int, gs: game_state.GameState, by_index: [int], allies: [u8], orca_batch: bool, tick: long, orca_statics: [pairs.Pair[vec.V2, num.Num]], orca_solve_list: [u32], orca_nb: [u32], orca_k: long, inv_th: num.Num, inv_dt: num.Num, from: int, to: int, yields2: [YieldReq], solve_ns: [u64]) {
 	let others2 = local_.others
 	let nb = local_.nb
@@ -648,7 +680,7 @@ fn _avoid(local_: Neighbours, g: game.Game, agents: [Agent], cell_grid: bool, ce
 		if cell_grid {
 			let reach_sq = reach*reach
 			let window = dense_cell_lists.clamped_rect(cells, num.floored(a.p.x-reach), num.floored(a.p.y-reach), num.floored(a.p.x+reach), num.floored(a.p.y+reach))
-			dense_cell_lists.visit(cells, window, p1 => _step_move_agents(g, agents, a, reach_sq, nb, p1))
+			visit_near(cells, window, p1 => _step_move_agents(g, agents, a, reach_sq, nb, p1))
 			// same flow crowd: skipped below anyway
 		} else {
 			map_grid.query32(gs.hash_, vec.V3 { x: a.p.x, y: num.zero(), z: a.p.y }, reach, p1 => _step_move_agents2(g, a, by_index, agents, reach, nb, p1))
@@ -858,9 +890,13 @@ fn move_agents(g: game.Game) {
 	}
 	let crossing_scratch: [driving.CrossingWait] = [driving.new_crossing_wait()]
 	let agents = work.agents
-	pairs.clear(agents)
 	let by_index = work.by_index
-	pairs.clear(by_index)
+	// Only the previous roster could have written nonnegative entries.
+	for old in agents {
+		if old.e.index<len(by_index) { by_index[old.e.index] = -1 }
+	}
+	pairs.clear(agents)
+	var active = 0
 	for i in 0..len(g.mobile.owner) {
 		if i>=len(g.mobile.owner) { break }
 		let e = g.mobile.owner[i]
@@ -881,6 +917,7 @@ fn move_agents(g: game.Game) {
 			if len(by_index)<=e.index {
 				pairs.resize(by_index, int(e.index+1), -1)
 			}
+			active = max(active,int(e.index+1))
 			by_index[e.index] = len(agents)
 			push(agents, _agent(work, e, vec.ground(g.transform.data[tr].pos), vec.ground(hv[0]), vec.V2 { x: num.zero(), y: num.zero() }, vec.V2 { x: num.zero(), y: num.zero() }, pairs.the(g.core.rules).types[g.unit.data[u].type_].radius, num.zero(), pairs.the(g.core.rules).types[g.unit.data[u].type_].layer, g.owner.data[pools.row(g.owner, e)].player, false, false))
 			continue
@@ -958,11 +995,17 @@ fn move_agents(g: game.Game) {
 		if !a.moving {
 			a.arrived = m.flow_arrived
 		}
-		let ord = pools.find(g.orders, e)
-		a.idle = !a.moving&&(ord==none||len(pairs.the(ord).queue)==0)&&(g.unit.data[u].flags&components.UNIT_HOLD)==0&&!(pools.find(g.combat, e)!=none&&pools.alive(g.living, pools.get(g.combat, e).target_))
+		if !a.moving&&(g.unit.data[u].flags&components.UNIT_HOLD)==0 {
+			let ord = pools.row(g.orders,e)
+			if ord<0||len(pools.at(g.orders,ord).queue)==0 {
+				let combat = pools.row(g.combat,e)
+				a.idle = combat<0||!pools.alive(g.living,pools.at(g.combat,combat).target_)
+			}
+		}
 		if len(by_index)<=e.index {
 			pairs.resize(by_index, int(e.index+1), -1)
 		}
+		active = max(active,int(e.index+1))
 		by_index[e.index] = len(agents)
 		push(agents, a)
 	}
@@ -983,9 +1026,11 @@ fn move_agents(g: game.Game) {
 		if len(by_index)<=e.index {
 			pairs.resize(by_index, int(e.index+1), -1)
 		}
+		active = max(active,int(e.index+1))
 		by_index[e.index] = len(agents)
 		push(agents, _agent(work, e, vec.ground(g.transform.data[pools.row(g.transform, e)].pos), vec.V2 { x: num.zero(), y: num.zero() }, vec.V2 { x: num.zero(), y: num.zero() }, vec.V2 { x: num.zero(), y: num.zero() }, pairs.the(g.core.rules).types[g.unit.data[u].type_].radius, num.zero(), pairs.the(g.core.rules).types[g.unit.data[u].type_].layer, g.owner.data[pools.row(g.owner, e)].player, false, false))
 	}
+	pairs.resize(by_index,active,-1)
 	let yields = work.yields
 	pairs.clear(yields)
 	let others = work.serial.others
@@ -999,6 +1044,7 @@ fn move_agents(g: game.Game) {
 	let gh = max(g_.h, 1)
 	if cell_grid {
 		dense_cell_lists.build(cells, gw, gh, len(agents), i => dense_cell_lists.clamped_cell(num.floored(agents[i].p.x), num.floored(agents[i].p.y), gw, gh))
+		order_occupied(cells)
 	}
 	var gpu_chosen = false
 	if g.core.compute.policy!=none {
