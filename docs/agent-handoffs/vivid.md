@@ -7181,3 +7181,14 @@ and corneal highlights visible, pupils fixed. No active gaze, refraction
 or wet rim. Keep generated portraits local. Structural manifest passed.
 Next integrate the age-dependent skin data, lashes and hair. Check the
 lid seam again in motion before judging the final portrait.
+
+### Measured pigment · 8053b3ee7d
+
+See tools/vivid-creator/README.md for --eyes --skin. Each live preset
+uses VIVID_AGE_Skin. Fledge 17/17 and Mac face shape and appearance
+2/2 passed. The new synthetic tile test verifies four endpoints and
+a blend at age 42 in the CPU baker. Creator Metal captured all four
+real anchors. The lip boundary and age spots follow the UVs. The
+58-year medium-scale detail is too strong and frontal lighting looks
+glossy. No original microrelief, optical parity or web recheck yet.
+Next add measured roots, brows and lashes and review colour in context.
