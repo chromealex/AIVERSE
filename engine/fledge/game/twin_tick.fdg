@@ -219,16 +219,58 @@ fn _prepare(bodies:{str:syntax.Node},fields:{str:long},declarations:[syntax.Node
 	return hook
 }
 
+// Only visible bindings should cost frame slots on each invocation.
+// Discard overwritten globals once, after validation and evaluation.
+fn _compact(h:Hook,declarations:[syntax.Node]) {
+	if !any(declarations,d=>starts_with(d.text,"@")) { return }
+	let live:[syntax.Node] = []
+	let offsets = [0]
+	for d in declarations {
+		if !starts_with(d.text,"@") { push(live,d) }
+		else if has(h.constants,d.text) { remove(h.constants,d.text) }
+		push(offsets,len(live))
+	}
+	for name in keys(h.bodies) {
+		let body = h.bodies[name]
+		if len(live)==0 {
+			body.args = body.args[1..]
+		} else {
+			let frame = body.args[0]
+			frame.args = live
+			frame.text = str(offsets[int(frame.text)])
+		}
+	}
+}
+
 // NativeLua performs the retired and current hook checks after running
 // the top level, using kRetiredFns and kFns order rather than source order.
 fn prepare_module(source,id:str,fields:{str:long}) -> Hook! {
 	let file = syntax.chunk(source)?
+	// Replaced callbacks never execute, but still have to be valid at
+	// their declaration sites. Share one advancing lexical scope so a
+	// sequence of rewrites does not recheck the file for every body.
+	if len(file.previous)>0 {
+		let names:[str] = []
+		for f in file.declarations { if _global(f) { push(names,_binding(f)) } }
+		var i = 0
+		for d in file.previous {
+			while i<d.before {
+				let f = file.declarations[i]
+				if !_global(f) { push(names,_binding(f)) }
+				i++
+			}
+			if d.name=="script_command" { push(names,"id") }
+			_check(d.body,names,0)?
+			if d.name=="script_command" { pop(names) }
+		}
+	}
 	let hook = _prepare(file.bodies,fields,file.declarations,id)?
 	let retired = syntax.retired(file.declarations)
 	if retired!="" { fail(retired) }
 	for name in ["tick","command","script_command","filter_command"] {
 		if has(hook.constants,name)&&hook.constants[name].kind!=NIL { fail(name+": must be a function") }
 	}
+	_compact(hook,file.declarations)
 	return hook
 }
 

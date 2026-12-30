@@ -1144,6 +1144,13 @@ Read the simulation seed, clock, player and economy snapshots. Compare
 resource transfers, team queries and snapshot isolation against
 [the original Lua game API](../agent-handoffs/fledge-clients-twin-economy.md).
 
+### Resolve the final global hook
+
+Check every imported hook body and evaluate each top-level initializer
+before selecting the surviving callback. Cover replacement by a function,
+a scalar or nil, declaration order and compiled fallback after reload
+in the [redefinition checks](../agent-handoffs/fledge-clients-twin-redefine.md).
+
 ### Validate imported hook globals in native order
 
 Evaluate the complete declaration list before checking retired hooks,

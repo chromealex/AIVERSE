@@ -1,0 +1,103 @@
+use game/headless_twins as twins
+use game/match_run as run
+use game/match_setup as setup
+use game/twin_hook
+use game/twin_tick
+use game_data as data
+use headless_options as cli
+
+const MAP = @"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""pawn"",""pos"":[2,2],""owner"":1},{""type"":""pawn"",""pos"":[6,2],""owner"":2}]}"
+const RULES = @"{""types"":{""pawn"":{""health"":{""max"":40}}},""resources"":{""gold"":{""kind"":""stock"",""start"":0}},""nativeModules"":[{""id"":""income""}],""victory"":{""mode"":""survive"",""seconds"":600}}"
+fn _read(path,source:str) -> str! {
+	if path=="p/game.json" { return @"{""maps"":[{""file"":""a.json""}]}" }
+	if path=="p/rules.json" { return RULES }
+	if path=="p/a.json" { return MAP }
+	if path=="income.lua" { return source }
+	fail("unexpected "+path)
+}
+
+fn _match() -> run.Run! {
+	let w=setup._small(MAP)
+	w.rules=RULES
+	w.seed=37
+	return setup.begin(w)?.run
+}
+
+test "twin redefine selects only the final hook and its lexical scope" {
+	let r=_match()?
+	let source=@"local n=41
+function tick(s) error('bad') end
+local m=n+1
+function command(s,c) error('unused') end
+function tick(state) state.v.answer=m end
+command=nil"
+	assert run.apply_data(r,"lua:income",data.bytes_of(source))==run.EditResult.Ok
+	let restored=_match()?
+	assert run.read(restored,run.write(r))==""
+	for m in [r,restored] {
+		assert run.step(m)&&m.g.core.native.entries[0].fields["answer"]==42
+		if let h=twin_hook.status(m.g,"income") {
+			assert len(h.bodies)==1&&has(h.bodies,"tick")&&h.errors==0
+		} else { assert false }
+	}
+	assert run.checksum(r)==run.checksum(restored)
+	let last="function tick(s) end function tick(s) error('last') end"
+	assert run.apply_data(r,"lua:income",data.bytes_of(last))==run.EditResult.Ok
+	assert run.step(r)
+	if let h=twin_hook.status(r.g,"income") {
+		assert h.errors==1&&h.last=="tick: income.twin.lua:1: last"
+	} else { assert false }
+}
+
+test "twin redefine checks earlier code and initializer errors before admitting the final globals" {
+	let r=_match()?
+	let previous="function tick(s) s.v.hit=1 end"
+	assert run.apply_data(r,"lua:income",data.bytes_of(previous))==run.EditResult.Ok
+	for row in [
+		["function tick(s) end tick=false","tick: must be a function"],
+		["tick,tick=false,nil","tick: must be a function"],
+		["tick=1//0 function tick(s) end","top level: income.twin.lua:1: attempt to divide by zero"],
+		["tick,command=nil,1//0 command=nil","top level: income.twin.lua:1: attempt to divide by zero"],
+		["function damage(s) end damage=nil function unit_speed(s) end","unit_speed: this hook is gone since 5.0: write SpeedModifier"],
+		["function damage(s) end function damage(s) end tick=false","damage: this hook is gone since 5.0: write DamageTaken"],
+		["tick=false command=false function tick(state) end","command: must be a function"],
+		["function tick(s) local a=1.5 end tick=nil","income.twin.lua:1: float literal 1.5 - use fx(\"1.5\") or an integer"]
+	] {
+		let why=run.check_data(r,"lua:income",row[0])
+		if why!="lua:income: "+row[1] { fail(row[0]+" got "+why) }
+	}
+	for source in ["function tick(s) s.v.x= end function tick(s) end",
+		"function tick(s) s.v.x=later end local later=1 function tick(s) end",
+		"function tick(s) s.v.x=missing end tick=nil",
+		"local function f() end function tick(s) f=1 end tick=nil",
+		"function command(s,c) s.v.x=c.unknown end command=nil"] {
+		assert run.apply_data(r,"lua:income",data.bytes_of(source))==run.EditResult.Refused
+		assert run.data_state(r,"lua:income")==previous
+	}
+	assert run.step(r)&&r.g.core.native.entries[0].fields["hit"]==1
+}
+
+test "twin redefine matches two native income ticks after replacement and fallback" {
+	let a=cli.parse(["--lua-twin-parity","--require-twins","--seed","37","--twin-ticks","2"],"p")?
+	let payout="function tick(s) if game.tick()==0 then for _,p in ipairs(game.players()) do game.give(p,twin.resource_name(s.v.resource),fx.raw(s.v.amount)) end end end"
+	for source in ["function tick(s) error('bad') end "+payout,"tick=false "+payout,
+		"function tick(s) error('bad') end tick=nil","function filter_command(s,c) end filter_command=nil",
+		"tick,command=false,nil tick=nil","tick,tick=nil,false",
+		"function damage(s) end damage=false","function damage(s) end damage=nil"] {
+		let reply=twins.compare_sources(a,path=>_read(path,source)?,{"income":"income.lua"})?
+		if reply.code!=0 { fail(source+" got "+reply.out) }
+		let report=data.parse(reply.out[len("LUA TWIN PARITY ")..])?
+		assert data.member(report,"firstDivergence").text=="-1"
+		assert data.member(report,"ticks").text=="2"&&data.member(report,"twinned").items[0].text=="income"
+	}
+}
+
+test "twin redefine leaves no dead captures or extra frame work in the tick path" {
+	let simple=twin_tick.prepare_module("tick=false function tick(s) s.v.x=1 end","income",{})?
+	assert len(simple.constants)==0&&len(simple.bodies["tick"].args)==1
+	let source="tick=false local a=2 tick=nil local b=3 function tick(s) s.v.x=a+b end local c=4"
+	let h=twin_tick.prepare_module(source,"income",{})?
+	let frame=h.bodies["tick"].args[0]
+	assert len(h.constants)==3&&frame.op=="file"&&len(frame.args)==3&&frame.text=="2"
+	assert frame.args[0].text=="a"&&frame.args[1].text=="b"&&frame.args[2].text=="c"
+}

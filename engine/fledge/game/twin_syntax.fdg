@@ -632,14 +632,29 @@ fn _retired(name:str) -> str {
 
 fn _hook_name(name:str) -> bool = contains(["tick","command","script_command","filter_command"],name)
 
-// Keep one file binding per name for closure capture. Attach the complete
-// expression list to the first binding so checks run before adding any local.
-fn _constants(r:_Reader,local:bool,names:{str:bool},declarations:[Node]) -> ! {
+// Keep each overwritten initializer in the chunk, under an internal
+// name that cannot appear in Lua. The final global keeps its public name.
+// A negative index refers to a callback rather than a declaration.
+struct _Globals { replacing:bool, latest:{str:int} }
+
+fn _replaceable(g:_Globals,name:str) -> bool = g.replacing&&(_hook_name(name)||_retired(name)!="")
+
+fn _bind(g:_Globals,name:str,index:int,declarations:[Node]) {
+	let previous = get(g.latest,name,-1)
+	if previous>=0 { declarations[previous].text = "@"+str(previous) }
+	g.latest[name] = index
+}
+
+// Attach the complete expression list to the first binding so checks
+// run before adding any local. Lua commits parallel stores right to left.
+fn _constants(r:_Reader,local:bool,names:{str:bool},declarations:[Node],g:_Globals) -> ! {
 	let start = len(declarations)
 	while true {
 		let name = !local&&_hook_name(_peek(r)) ? (_name(r)?) : (_local(r)?)
 		if local&&_hook_name(name) { fail("twin: reserved hook name "+name) }
-		if has(names,name) { fail("twin: duplicate declaration "+name) }
+		let replace = !local&&_replaceable(g,name)
+		if has(names,name)&&!(replace&&has(g.latest,name)) { fail("twin: duplicate declaration "+name) }
+		if replace&&!has(g.latest,name) { g.latest[name] = -1 }
 		if local { _attribute(r)? }
 		names[name] = false
 		push(declarations,Node {line:0,op:local ? "constant" : "global_constant",text:name,args:[]})
@@ -653,12 +668,21 @@ fn _constants(r:_Reader,local:bool,names:{str:bool},declarations:[Node]) -> ! {
 			push(values,v)
 		}
 	}
+	if !local {
+		var i = len(declarations)
+		while i>start {
+			i--
+			let name = declarations[i].text
+			if has(g.latest,name) { _bind(g,name,i,declarations) }
+		}
+	}
 	push(declarations[start].args,Node {line:0,op:"initializers",text:str(len(declarations)-start),args:values})
 }
 
 // An accepted Lua chunk can have no hooks. Keep the declarations
 // independently so the importer still checks every initializer.
-struct Chunk { bodies:{str:Node}, declarations:[Node] }
+struct Definition { name:str, body:Node, before:int }
+struct Chunk { bodies:{str:Node}, declarations:[Node], previous:[Definition] }
 
 fn retired(declarations:[Node]) -> str {
 	for name in ["unit_speed","allow_send","damage","unit_died","assault","allow_defeat","garrison_growth","upgrade_order"] {
@@ -671,26 +695,31 @@ fn retired(declarations:[Node]) -> str {
 
 // Global functions are resolved after loading the chunk. A file-local
 // helper is visible only to itself and declarations that follow it.
-fn chunk(source:str) -> Chunk! {
+fn chunk(source:str) -> Chunk! = _chunk(source,true)?
+
+fn _chunk(source:str,replacing:bool) -> Chunk! {
 	let lines:[int] = []
 	let r = _Reader { lines,tokens:lua_tokens.located(source,true,lines)?,at:0,loops:0,helper:false,variadic:false,extended:true,state:"",command:"",definition:"" }
 	let out: {str:Node} = {}
 	let declarations:[Node] = []
 	let names:{str:bool} = {}
-	let before:{str:int} = {}
+	let globals = _Globals {replacing,latest:{}}
+	let definitions:[Definition] = []
 	while _peek(r)!="" {
 		r.state = ""
 		r.definition = ""
 		r.command = ""
 		let local = _take(r,"local")
 		if !_take(r,"function") {
-			_constants(r,local,names,declarations)?
+			_constants(r,local,names,declarations,globals)?
 			continue
 		}
 		let line = r.lines[r.at-1]
 		let name = _peek(r)
 		if !_hook_name(name) {
-			if has(names,name) { fail("twin: duplicate helper "+name) }
+			if !local&&_replaceable(globals,name)&&(!has(names,name)||has(globals.latest,name)) {
+				_bind(globals,name,len(declarations),declarations)
+			} else if has(names,name) { fail("twin: duplicate helper "+name) }
 			r.helper = true
 			let fn_ = _function(r,1)?
 			r.helper = false
@@ -701,8 +730,8 @@ fn chunk(source:str) -> Chunk! {
 		}
 		if local { fail("twin: hook must be global") }
 		r.at++
-		if has(out,name) { fail("twin: duplicate hook "+name) }
-		before[name] = len(declarations)
+		if !replacing&&has(globals.latest,name) { fail("twin: duplicate hook "+name) }
+		_bind(globals,name,-1-len(definitions),declarations)
 		_need(r,"(")?
 		r.state = _name(r)?
 		r.definition = ""
@@ -723,28 +752,36 @@ fn chunk(source:str) -> Chunk! {
 			r.variadic = true
 		}
 		_need(r,")")?
-		out[name] = _body(r)?
-		out[name].line = line
+		let body = _body(r)?
+		body.line = line
+		push(definitions,Definition {name,body,before:len(declarations)})
 		r.variadic = false
 	}
-	for name in keys(out) { if has(names,name) { fail("twin: duplicate hook "+name) } }
-	if len(declarations)>0 {
-		for f in declarations { _frozen(f,names)? }
-		for name in keys(out) {
-			if name=="script_command"&&has(names,"id") { fail("twin: reserved name id") }
-			_frozen(out[name],names)?
-			let args = [Node {line:0,op:"file",text:str(before[name]),args:declarations}]
-			for statement in out[name].args { push(args,statement) }
-			out[name] = Node {line:out[name].line,op:"block",text:"",args}
+	let previous:[Definition] = []
+	for f in declarations { _frozen(f,names)? }
+	for i in 0..len(definitions) {
+		let d = definitions[i]
+		let name = d.name
+		if !replacing&&has(names,name) { fail("twin: duplicate hook "+name) }
+		if name=="script_command"&&has(names,"id") { fail("twin: reserved name id") }
+		_frozen(d.body,names)?
+		if globals.latest[name]!=-1-i {
+			push(previous,d)
+			continue
 		}
+		if len(declarations)>0 {
+			let args = [Node {line:0,op:"file",text:str(d.before),args:declarations}]
+			for statement in d.body.args { push(args,statement) }
+			out[name] = Node {line:d.body.line,op:"block",text:"",args}
+		} else { out[name] = d.body }
 	}
-	return Chunk {bodies:out,declarations}
+	return Chunk {bodies:out,declarations,previous}
 }
 
 // Direct statement tests and kernel imports still require an executable
 // hook. A module replacing legacy callbacks uses chunk instead.
 fn hooks(source:str) -> {str:Node}! {
-	let file = chunk(source)?
+	let file = _chunk(source,false)?
 	let problem = retired(file.declarations)
 	if problem!="" { fail("twin: "+problem) }
 	if len(file.bodies)==0 { fail("twin: expected a hook") }
