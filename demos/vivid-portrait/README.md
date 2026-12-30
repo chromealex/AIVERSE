@@ -361,3 +361,29 @@ forehead and chin in the pigment chart. The child anchor uses a wider
 filter and compensates for the signed neutral pose. The face at 34,
 inner lid margins and lip seam retain the original shape. Fine lines
 below the vertex spacing still depend on texture detail.
+
+### Transfer the measured eyebrows
+
+Run the brow pass on the final fitted face. Retain the previous pack
+and its benchmark frames for comparison. The source must have the
+age groom and strand lighting enabled.
+
+```sh
+python3 -B tools/vivid-creator/transfer_strands.py "$ANCHORS/live" "$IRIS_RELIEF" "$IRIS_BROWS" --brows
+python3 -B tools/vivid-creator/transfer_strands.py "$ANCHORS/live" "$OMAR_RELIEF" "$OMAR_BROWS" --brows
+```
+
+The previous brow cards guide the centre of each arch. The converter
+projects the measured four- and six-segment ribbons onto the fitted
+skin triangles. Their signed age offsets use the same barycentric
+coordinates throughout the curve. Each pigment group references the
+existing scalp material. The flat ribbon normals retain a projected
+tangent, and root shadows are baked into the four age tiles.
+
+Build both results with the same portrait benchmark settings as the
+relief pass and run the checks on the two capture pairs.
+
+```sh
+python3 -B tests/vivid/portrait_brows.py "$ANCHORS/live" "$IRIS_RELIEF" "$IRIS_BROWS" "$IRIS_RELIEF_CAPTURES" "$IRIS_BROW_CAPTURES"
+python3 -B tests/vivid/portrait_brows.py "$ANCHORS/live" "$OMAR_RELIEF" "$OMAR_BROWS" "$OMAR_RELIEF_CAPTURES" "$OMAR_BROW_CAPTURES"
+```

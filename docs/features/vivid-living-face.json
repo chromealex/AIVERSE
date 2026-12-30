@@ -41,6 +41,7 @@
     "tests/vivid/portrait_bust.py",
     "tests/vivid/portrait_neck.py",
     "tests/vivid/portrait_strands.py",
+    "tests/vivid/portrait_brows.py",
     "tests/vivid/portrait_eyes.py",
     "tests/vivid/portrait_relief.py",
     "tools/vivid-creator/transfer_relief.py",

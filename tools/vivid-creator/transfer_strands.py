@@ -1,4 +1,4 @@
-"""Bind the measured Nobody scalp ribbons to an age-fitted VIVID Heads bust."""
+"""Bind the measured Nobody scalp or brow ribbons to an age-fitted VIVID Heads bust."""
 import argparse
 import json
 from pathlib import Path
@@ -59,7 +59,48 @@ def turn(x, before, after):
     return x+first+np.cross(axis, first)/np.maximum(.01, 1+np.sum(before*after, axis=1, keepdims=True))
 
 
-def bind_group(source, part, skin, faces, catalog, uv, shadow):
+def attach_brows(roots, arch, skin, faces, uv):
+    # The catalog cards have different arches, especially at the tail.
+    # Fit the centre curve on each side, retaining the measured spread
+    # of the individual roots around the source arch in millimetres.
+    x = abs(roots[:, 0])
+    source_y = np.interp(x*1000, np.arange(12.5, 65, 5),
+                         [16.8, 16.5, 17.9, 19.5, 20.5, 22, 22.1, 22.4, 19.6, 17.1, 16.4])*.001
+    xy = np.empty_like(roots[:, :2])
+    for sign in (-1, 1):
+        side = sign*roots[:, 0] > 0
+        card = arch[arch[:, 0]*sign > 0]
+        u = np.clip((x[side]-.011)/.052, 0, 1)
+        lateral = abs(card[:, 0])
+        target = lateral.min()+u*np.ptp(lateral)
+        weights = np.exp(-((target[:, None]-lateral)/.005)**2)
+        center = weights@card[:, 1]/weights.sum(1)
+        xy[side, 0] = sign*target
+        xy[side, 1] = np.maximum(.004, center)+.62*(roots[side, 1]-source_y[side])
+
+    # Intersect front-facing skin in the fitted face chart, excluding
+    # the eye cavity, back of the head and scalp islands.
+    chart = uv[faces].mean(1)
+    patch = faces[(chart[:, 0] > .77) & (chart[:, 0] < .843) & (abs(chart[:, 1]-.51684) < .092)]
+    tree = cKDTree(skin[patch, :2].mean(1))
+    candidates = patch[tree.query(xy, k=64)[1]]
+    a, b, c = skin[candidates].transpose(2, 0, 1, 3)
+    e, f, d = (b-a)[..., :2], (c-a)[..., :2], xy[:, None]-a[..., :2]
+
+    def det(v, w):
+        return v[..., 0]*w[..., 1]-v[..., 1]*w[..., 0]
+
+    with np.errstate(divide='ignore', invalid='ignore'):
+        u, v = det(d, f)/det(e, f), det(e, d)/det(e, f)
+        w = np.stack((1-u-v, u, v), axis=2)
+        z = np.sum(skin[candidates, 2]*w, axis=2)
+    z[~np.all(w >= 0, axis=2)] = -np.inf
+    pick = np.arange(len(roots)), z.argmax(1)
+    valid = np.isfinite(z[pick])
+    return valid, candidates[pick][valid], w[pick][valid]
+
+
+def bind_group(source, part, skin, faces, catalog, uv, shadow, arch=None):
     coords = source.channel(part, None, 'TEXCOORD_0')
     base = source.channel(part, None)
     pairs = np.flatnonzero(coords[::2, 0] == 0)*2
@@ -69,11 +110,16 @@ def bind_group(source, part, skin, faces, catalog, uv, shadow):
     root = (base[pairs]+base[pairs+1])*.5
     use = np.isin(count, [8, 12]) & ((root[:, 1] > .002) | (root[:, 2] < -.025))
     use &= (root[:, 1] > -.075) & ((root[:, 2] < -.006) | (root[:, 1] > .035))
-    valid, tri, w = attach(root[use], skin, faces)
+    if arch is None:
+        valid, tri, w = attach(root[use], skin, faces)
+    else:
+        # The exporter reserves four and six segments for brow hairs.
+        use = np.isin(count, [10, 14])
+        valid, tri, w = attach_brows(root[use], arch, skin, faces, uv)
     lengths = count[use][valid]
     starts = pairs[use][valid]
-    if len(starts) < .96*use.sum():
-        raise ValueError('Scalp projection lost too many roots')
+    if not len(starts) or len(starts) < (.99 if arch is not None else .96)*use.sum():
+        raise ValueError('Fibre projection lost too many roots')
     first = np.cumsum(lengths)-lengths
     lane = np.repeat(np.arange(len(lengths)), lengths)
     ids = np.arange(len(lane))+np.repeat(starts-first, lengths)
@@ -116,12 +162,18 @@ def bind_group(source, part, skin, faces, catalog, uv, shadow):
     magnitude = np.linalg.norm(neutral[1], axis=1, keepdims=True)
     neutral = neutral[0], neutral[1]/magnitude
     samples = {age: (pos, normal/magnitude) for age, (pos, normal) in samples.items()}
-    tangent = unit(np.cross(neutral[1][::2], neutral[1][1::2]))
-    tangents = np.column_stack((np.repeat(tangent, 2, axis=0), source.channel(part, None, 'TANGENT')[ids, 3]))
+    original = source.channel(part, None, 'TANGENT')[ids]
+    if arch is None:
+        tangent = np.repeat(unit(np.cross(neutral[1][::2], neutral[1][1::2])), 2, axis=0)
+    else:
+        # Brow edges share a flat normal. Transport the authored tangent
+        # from the 58-year source to the signed neutral pose.
+        tangent = unit(turn(original[:, :3], source.channel(part, None, 'NORMAL')[ids], neutral[1]))
+    tangents = np.column_stack((tangent, original[:, 3]))
     return coords[ids], pigment, tangents, neutral, samples, indices
 
 
-def bake(live, pack, output):
+def bake(live, pack, output, brows=False):
     path, = pack.glob('VividHeads/*/*-short.gltf')
     actor = path.stem.split('-')[0]
     if actor not in ('iris', 'omar') or output.resolve().is_relative_to(pack.resolve()):
@@ -135,10 +187,18 @@ def bake(live, pack, output):
     skin = parts[0]
     if 'VIVID_TRANSFER_Skin' not in look['materials'] or not (path.parent/'bust.bin').exists():
         raise ValueError('Expected a fitted bust')
-    hair, = (p for p in parts if doc['materials'][p['material']]['name'] == 'Hair')
+    replace = 'Brows' if brows else 'Hair'
+    hair, = (p for p in parts if doc['materials'][p['material']]['name'] == replace)
     parts.remove(hair)
-    del look['materials']['Hair']
-    look['values'].update({'hair.shine': .36, 'hair.shineWidth': .53, 'hair.roughness': .59})
+    del look['materials'][replace]
+    arch = None
+    if brows:
+        if 'VIVID_AGE_Chestnut' not in look['materials']:
+            raise ValueError('Transfer scalp strands before brows')
+        arch = head.channel(hair, None)+head.channel(hair, 'VIVID_ID_'+actor)
+        arch += (1-MATURE)*head.channel(hair, 'VIVID_TRANSFER_58')
+    else:
+        look['values'].update({'hair.shine': .36, 'hair.shineWidth': .53, 'hair.roughness': .59})
     faces = head.read(skin['indices']).reshape(-1, 3)
     uv = head.channel(skin, None, 'TEXCOORD_0')
     catalog = {}
@@ -168,7 +228,7 @@ def bake(live, pack, output):
     for name in ('VIVID_AGE_Chestnut', 'VIVID_AGE_Ash'):
         part, = (p for p in source.mesh['primitives'] if source.doc['materials'][p['material']]['name'] == name)
         coords, pigment, tangent, bind, samples, indices = bind_group(
-            source, part, catalog[58][0], faces, catalog, uv, shadow)
+            source, part, catalog[58][0], faces, catalog, uv, shadow, arch)
         attributes = dict(POSITION=append(bind[0]), NORMAL=append(bind[1]), TEXCOORD_0=append(coords),
                           TANGENT=append(tangent), COLOR_0=append(pigment))
         zero = append(np.zeros_like(bind[0]))
@@ -180,22 +240,27 @@ def bake(live, pack, output):
                                     NORMAL=append(samples[age][1]-samples[24][1])))
             else:
                 targets.append(dict(POSITION=zero, NORMAL=zero))
+        if brows:
+            material, = [i for i, m in enumerate(doc['materials']) if m['name'] == name]
+        else:
+            material = len(doc['materials'])
+            doc['materials'].append(source.doc['materials'][part['material']])
         parts.append(dict(attributes=attributes, indices=append(indices, True),
-                          material=len(doc['materials']), targets=targets))
-        doc['materials'].append(source.doc['materials'][part['material']])
+                          material=material, targets=targets))
         look['materials'][name] = 'hair'
-    doc['buffers'].append(dict(uri='strands.bin', byteLength=len(extra)))
+    binary = 'brows.bin' if brows else 'strands.bin'
+    doc['buffers'].append(dict(uri=binary, byteLength=len(extra)))
     with Image.open(path.parent/'age-pigment.png') as image:
         atlas = np.array(image)
     for j, age in enumerate(AGES):
         row, col = divmod(j, 2)
         tile = atlas[row*2048:(row+1)*2048, col*2048:(col+1)*2048]
         density = gaussian_filter(shadow[age], 6)
-        tile[:] = np.rint(tile*np.exp(-np.minimum(1.6, density*19))[..., None])
+        tile[:] = np.rint(tile*np.exp(-np.minimum(1.6, density*(2 if brows else 19)))[..., None])
     shutil.copytree(pack, output)
     target = output/path.relative_to(pack)
     Image.fromarray(atlas).save(target.parent/'age-pigment.png', compress_level=2)
-    (target.parent/'strands.bin').write_bytes(extra)
+    (target.parent/binary).write_bytes(extra)
     target.write_text(json.dumps(doc, separators=(',', ':')))
     (output/look_path).write_text(json.dumps(look, separators=(',', ':')))
 
@@ -204,5 +269,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ('live', 'pack', 'output'):
         parser.add_argument(key, type=Path)
+    parser.add_argument('--brows', action='store_true', help='Fit brow fibres after the face relief pass')
     args = parser.parse_args()
-    bake(args.live, args.pack, args.output)
+    bake(args.live, args.pack, args.output, args.brows)

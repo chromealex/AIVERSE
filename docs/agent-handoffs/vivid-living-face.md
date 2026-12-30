@@ -250,3 +250,11 @@ Use the measured neck to guide the transition from the recipient skull
 to the Nobody shirt. Preserve the signed pose seams, face, pigment,
 eyes and hair. Check geometry between anchors and inspect both bodies
 under changing light. Compare neck banding with the earlier relief packs.
+
+### Measured brow fibres
+
+Retarget Nobody brow roots to the final fitted face. Retain recipient
+arch shape and use the measured age-specific fibre direction, curl,
+width and colour. Share the scalp material and deformation path.
+Verify both brow regions, root attachment through the age curve,
+lighting, signed Studio persistence and HTML5 interactions.
