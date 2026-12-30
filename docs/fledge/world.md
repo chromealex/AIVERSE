@@ -556,3 +556,12 @@ Use the grid setup for actor maps with a grid size and rules with types.
 Install characters in the same match and restore their save through the
 actor CLI. Keep world-space maps without grid content on the standalone
 path. See [the shared actor handoff](../agent-handoffs/fledge-world-actor-shared.md).
+
+### Shared match damage
+
+Check a character's bullets against grid bodies and a guard's arrows
+against the character. Cover death, respawn, cover, ally rules and
+fractional health on the [shared arena](../agent-handoffs/fledge-world-shared-damage.md).
+A hit now enters the current grid queue in time for the shared
+character system to apply armor and credit the attacker. Actor-only
+recordings retain their local queue when no grid resource exists.

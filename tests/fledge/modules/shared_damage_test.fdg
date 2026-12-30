@@ -1,0 +1,171 @@
+// tests/shared_match_test.cpp arena(), shotsHurtTheGrid and unitsHurtCharacters.
+use game/actor_people as people
+use game/command
+use game/components
+use game/crossing
+use game/game_core
+use game/game_data as kinds
+use game/headless_actor as fps
+use game/match_run as run
+use game/num
+use game/pools
+use game/shared_match
+use game/vec
+use game_data as data
+use game/pairs
+
+const RULES = @"{""victory"":{""mode"":""survive"",""seconds"":3000},""resources"":{""gold"":{""kind"":""stock""}},
+	""armorTypes"":[""flesh"",""stone""],""damageTable"":{""bullet"":{""stone"":0.5},""arrow"":{""flesh"":1}},
+	""types"":{
+		""guard"":{""health"":{""max"":100,""armorType"":""flesh""},""move"":{""speed"":2,""radius"":0.4},""sight"":8,
+			""weapons"":[{""id"":""bow"",""range"":6,""damage"":10,""cooldown"":1,""damageType"":""arrow""}]},
+		""porter"":{""health"":{""max"":100,""armorType"":""flesh""},""move"":{""speed"":2,""radius"":0.4},""sight"":8},
+		""keep"":{""health"":{""max"":200,""armorType"":""stone""},""structure"":{""footprint"":[4,2]}}},
+	""actor"":{""tickRate"":20,""mode"":""deathmatch"",""worldLimit"":128,""roundTicks"":1000000,""respawnTicks"":40,
+		""weapon"":{""damage"":25,""intervalTicks"":4,""damageType"":""bullet""}}}"
+const MAP = @"{""size"":[32,32],""players"":[{""team"":1},{""team"":2}],""spawns"":[[8.5,0.01,4.5],[28.5,0.01,28.5]],
+	""colliders"":[{""id"":1,""min"":[-64,-2,-64],""max"":[96,0,96]}]}"
+
+fn _missing(name:str) -> str! { fail(name) }
+
+fn _arena(friendly, wall: bool) -> fps.Match! {
+	let rules = data.parse(RULES)?
+	let map_ = data.parse(MAP)?
+	if friendly { data.put(data.member(rules,"actor"),"friendlyFire",data.parse("true")?) }
+	if wall { push(data.member(map_,"colliders").items,data.parse(@"{""id"":2,""min"":[2,0,6],""max"":[15,4,6.5]}")?) }
+	return fps._shared(rules,map_,7,20,_missing)?
+}
+
+fn _place(m:fps.Match, id:str, owner,z:int) -> pools.Entity {
+	let g = m.r.g
+	let at = vec.V3 { x:id=="keep" ? num.of(8) : num.ratio(17,2), y:num.zero(), z:num.of(z) }
+	return game_core.spawn_(g,kinds.find_type(pairs.the(g.core.rules),id),owner,at,false)
+}
+
+fn _body(m:fps.Match) -> pools.Entity = shared_match.character_units(m.r.g,2)[0]
+fn _hp(m:fps.Match,e:pools.Entity) -> num.Num = pools.get(m.r.g.unit,e).hp
+
+fn _fire(m:fps.Match) {
+	let c = command.new_command()
+	c.player = 1
+	c.seq = m.r.g.tick+1
+	c.tick = m.r.g.tick
+	c.type_ = 1
+	c.args_ = [0,0,0,0,1,c.tick,0,0]
+	run.inject(m.r,c)
+	assert run.step(m.r)
+}
+
+test "shared damage bullets hit the nearest body and record the killer" {
+	let m = _arena(false,false)?
+	let enemy = _place(m,"porter",2,10)
+	let behind = _place(m,"porter",2,13)
+	_fire(m)
+	assert _hp(m,enemy)==num.of(75)&&_hp(m,behind)==num.of(100)
+	let u = pools.get(m.r.g.unit,enemy)
+	assert u.last_attacker==1&&u.last_hit_by==_body(m)
+	var died = false
+	for _ in 0..20 {
+		_fire(m)
+		for ev in m.r.g.events { if ev.type_==components.EV_DIED&&ev.a==enemy { died = true } }
+	}
+	assert died&&!pools.alive(m.r.g.living,enemy)&&_hp(m,behind)<num.of(100)
+}
+
+test "shared damage buildings and allies shield the next body" {
+	let m = _arena(false,false)?
+	let keep = _place(m,"keep",2,9)
+	let hidden = _place(m,"porter",2,13)
+	_fire(m)
+	assert _hp(m,keep)==num.of(200)-num.ratio(25,2)&&_hp(m,hidden)==num.of(100)
+	for friendly in [false,true] {
+		let own = _arena(friendly,false)?
+		let ally = _place(own,"porter",1,10)
+		let foe = _place(own,"porter",2,13)
+		_fire(own)
+		assert _hp(own,ally)==num.of(friendly ? 75 : 100)&&_hp(own,foe)==num.of(100)
+	}
+}
+
+fn _steps(m:fps.Match,count:int) { for _ in 0..count { assert run.step(m.r) } }
+
+test "shared damage guard kills the character and the body returns on respawn" {
+	let m = _arena(false,false)?
+	let guard = _place(m,"guard",2,9)
+	_steps(m,15)
+	let p = m.h.people
+	assert people.health(p,1)==90&&pools.get(m.r.g.combat,guard).target_==_body(m)
+	assert _hp(m,_body(m))==num.of(90)
+	let life = people.life(p,1)
+	var died = false
+	for _ in 0..300 {
+		assert run.step(m.r)
+		for ev in m.r.g.events { if ev.type_==components.EV_DIED&&ev.player==1 { died = true } }
+		if died { break }
+	}
+	assert died&&people.health(p,1)==0&&_body(m)==pools.nobody()
+	_steps(m,45)
+	assert people.health(p,1)>0&&people.life(p,1)==life+1&&_body(m)!=pools.nobody()
+}
+
+test "shared damage guards respect teams and actor walls" {
+	let ally = _arena(false,false)?
+	_place(ally,"guard",1,9)
+	_steps(ally,60)
+	assert people.health(ally.h.people,1)==100
+	for wall in [false,true] {
+		let covered = _arena(false,wall)?
+		let hold = command.new_command()
+		hold.type_ = components.CMD_HOLD
+		hold.player = 2
+		hold.seq = 1
+		hold.units = [_place(covered,"guard",2,9)]
+		run.inject(covered.r,hold)
+		_steps(covered,60)
+		assert (people.health(covered.h.people,1)==100)==wall
+	}
+}
+
+fn _grid(m:fps.Match,delta:num.Num) -> int {
+	let units = m.r.g.unit
+	let row = pools.row(units,_body(m))
+	units.data[row].hp += delta
+	assert run.step(m.r)
+	return people.health(m.h.people,1)
+}
+
+test "shared damage preserves fractional hits healing and simultaneous writes" {
+	let m = _arena(false,false)?
+	assert run.step(m.r)
+	let part = num.ratio(-3,10)
+	for _ in 0..3 { assert _grid(m,part)==100 }
+	assert _grid(m,part)==99
+	assert _grid(m,num.of(-20))==79
+	assert _grid(m,num.of(10))==89
+	people.set_health(m.h.people,1,40)
+	let units = m.r.g.unit
+	units.data[pools.row(units,_body(m))].hp = num.of(40)
+	assert run.step(m.r)
+	assert _hp(m,_body(m))==num.of(40)&&people.health(m.h.people,1)==40
+}
+
+test "shared damage uses the current grid queue after refresh load and rollback" {
+	let m = _arena(false,false)?
+	let e = _place(m,"porter",2,10)
+	_fire(m)
+	assert _hp(m,e)==num.of(75)
+	let words: [long] = []
+	crossing.save(m.r.g,words,[])
+	let row = crossing.Row { w:words,at:0 }
+	crossing.refresh(m.r.g,row)
+	assert row.at==len(words)
+	let bytes = run.write(m.r)
+	let snap = run.moment(m.r)
+	for pass in 0..3 {
+		if pass==1 { run.go_back(m.r,snap) }
+		if pass==2 { assert run.read(m.r,bytes)=="" }
+		assert _hp(m,e)==num.of(75)
+		for _ in 0..4 { _fire(m) }
+		assert _hp(m,e)==num.of(50)&&len(pairs.the(m.r.g.grid_hits).queue)==0
+	}
+}

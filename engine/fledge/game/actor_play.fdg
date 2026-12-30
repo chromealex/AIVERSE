@@ -448,7 +448,12 @@ fn _answer(t: _Turn, kind, a, b: int) -> bool {
 		m.ASK_MOVED => actor_regions.person_moved(h, a)
 		m.ASK_CAR_MOVED => actor_regions.car_moved(h, a)
 		m.ASK_CAR_CHANGED => return true
-		m.ASK_HIT_BODY => push(h.hits, host_systems.GridHit { target_: h.g.grid_body.owner[a], slot: int(t.w[1]), amount: int(t.w[0]), damage_type: b>=0 ? h.harms[b] : host_systems.NO_DAMAGE_TYPE })
+		m.ASK_HIT_BODY => {
+			let hit = host_systems.GridHit { target_: h.g.grid_body.owner[a], slot: int(t.w[1]), amount: int(t.w[0]), damage_type: b>=0 ? h.harms[b] : host_systems.NO_DAMAGE_TYPE }
+			// A shared match drains its own queue after the actor tick.
+			// Isolated actor recordings supply bodies without that resource.
+			if let grid = h.g.grid_hits { push(grid.queue, hit) } else { push(h.hits, hit) }
+		}
 		m.ASK_PAST => return _seen_then(t)
 		m.ASK_CHANCE => t.q[0] = chance.unit(h.g.chance)
 		m.ASK_BULLET => return _bullet(t, a, b)
