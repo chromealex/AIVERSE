@@ -10,24 +10,41 @@ from pathlib import Path
 PROJECT = Path(__file__).resolve().parents[2] / "examples/native/universal_ai_gather"
 
 
-def mismatches(record):
-    # Replay.cpp encode, after the magic, version and three length-prefixed paths.
+def inspect_record(record, ticks):
+    # Replay.cpp encode. No provider means no commands before the checkpoints.
+    assert struct.unpack_from("<II", record) == (0x50525452, 3)
     offset = 8
-    for _ in range(3):
-        offset += 4 + struct.unpack_from("<I", record, offset)[0]
-    _, seed, rate, delay, end, _, interval, count, checkpoints, tick = struct.unpack_from(
-        "<QQIIIQIIII", record, offset
+    for name in (b"game", b"rules.json", b"map.json"):
+        size, = struct.unpack_from("<I", record, offset)
+        offset += 4
+        assert record[offset:offset + size] == name
+        offset += size
+    _, seed, rate, delay, end, _, interval, count, checkpoints = struct.unpack_from(
+        "<QQIIIQIII", record, offset
     )
-    assert (seed, rate, delay, end, interval, count, checkpoints, tick) == (29, 20, 2, 21, 20, 0, 1, 20)
+    assert (seed, rate, delay, end, interval, count, checkpoints) == (29, 20, 2, ticks, 20, 0, ticks // 20)
     final = offset + struct.calcsize("<QQIII")
-    checkpoint = offset + struct.calcsize("<QQIIIQIIII")
+    start = offset + struct.calcsize("<QQIIIQIII")
+    for index in range(checkpoints):
+        tick, = struct.unpack_from("<I", record, start + index * 12)
+        assert tick == (index + 1) * interval
+    trailer = start + checkpoints * 12
+    mode, size = struct.unpack_from("<BI", record, trailer)
+    build = record[trailer + 5:]
+    assert mode in (0, 1) and len(build) == size
+    assert build.endswith(b"|float" if mode else b"|deterministic")
+    return record[:trailer + 1], build, mode, final, start + 4
+
+
+def mismatches(record):
+    _, _, _, final, checkpoint = inspect_record(record, 21)
     for at in (final, checkpoint):
         copy = bytearray(record)
         copy[at] ^= 1
         yield copy
 
 
-def check(games, root):
+def check(games, root, numeric_mode=None):
     def run(game, *args, expected=0, error=""):
         proc = subprocess.run([game, *args], cwd=root, capture_output=True,
                               text=True, timeout=90)
@@ -35,6 +52,26 @@ def check(games, root):
         if error:
             assert error in proc.stderr, proc.stderr[-250:]
         return proc.stdout.splitlines()
+
+    captures = {}
+
+    def playback(name, path, ticks, case):
+        payload, build, mode, _, _ = inspect_record((root / path).read_bytes(), ticks)
+        if numeric_mode is not None:
+            assert mode == int(numeric_mode == "float")
+        if case in captures:
+            baseline, identity = captures[case]
+            assert payload == baseline, (case, "native and Fledge replay data differ")
+            assert identity != build, "expected independent compiler build IDs"
+        else:
+            captures[case] = payload, build
+        for other, binary in games.items():
+            if mode and other != name:
+                # Replay::playableHere requires the exact producer in float.
+                assert run(binary, "--replay", path, expected=2,
+                           error="Replay input refused: float replay from another build") == []
+            else:
+                assert run(binary, "--replay", path) == [f"Replay OK: {ticks} ticks"]
 
     rules = json.loads((PROJECT / "rules.json").read_text(encoding="utf-8"))
     cfg = rules["nativeModules"][0]["config"]["community"]
@@ -67,9 +104,8 @@ def check(games, root):
             assert lines[0] == "Spool ready: " + json.dumps(folder)
             assert lines[-1] == "Recorded 0 commands, submitted 0; replay: " + path
             assert not (root / folder).exists()
-            for other in games.values():
-                assert run(other, "--replay", path) == ["Replay OK: 21 ticks"]
-                assert not (root / folder).exists()
+            playback(name, path, 21, mode)
+            assert not (root / folder).exists()
             if mode == "both":
                 final, checkpoint = mismatches((root / path).read_bytes())
                 bad = root / "bad.rpl"
@@ -90,18 +126,18 @@ def check(games, root):
                 "Recorded 0 commands, submitted 0; replay: " + path,
             ]
             assert not spool.exists()
-            for other in games.values():
-                assert run(other, "--replay", path) == [f"Replay OK: {ticks} ticks"]
-                assert not spool.exists()
+            playback(name, path, ticks, ticks)
+            assert not spool.exists()
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("fledge", type=Path)
     parser.add_argument("native", type=Path, nargs="?")
+    parser.add_argument("--numeric-mode", choices=("deterministic", "float"))
     args = parser.parse_args()
     binaries = {"fledge": args.fledge.resolve(strict=True)}
     if args.native:
         binaries["native"] = args.native.resolve(strict=True)
     with tempfile.TemporaryDirectory() as work:
-        check(binaries, Path(work))
+        check(binaries, Path(work), args.numeric_mode)

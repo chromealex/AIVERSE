@@ -3,6 +3,8 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/community_replay_test.fdg",
+    "docs/agent-handoffs/fledge-sim-community-float.md",
     "engine/fledge/game/system_access.fdg",
     "engine/fledge/game/match_audit.fdg",
     "engine/fledge/game/actor_audit.fdg",

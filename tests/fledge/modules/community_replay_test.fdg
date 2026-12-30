@@ -102,3 +102,17 @@ test "community replay refuses unrelated input and unsequenced or out of range c
 	assert mode.code==2&&starts_with(mode.error,"Replay input refused: replay was recorded in the ")
 	fs.remove(root)?
 }
+
+test "community replay keeps foreign build refusal specific to float" {
+	let root = fs.temp_dir()?
+	let file = root+"/other.rpl"
+	let rep = _record(file)?
+	let reply = files.play(file,"another-build")
+	if rep.floats {
+		assert reply.code==2&&reply.out==""
+		assert reply.error=="Replay input refused: float replay from another build ("+BUILD+"); float results are only reproducible on the same build"
+	} else {
+		assert reply.code==0&&reply.out=="Replay OK: 21 ticks"&&reply.error==""
+	}
+	fs.remove(root)?
+}
