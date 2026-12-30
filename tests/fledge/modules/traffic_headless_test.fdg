@@ -157,3 +157,17 @@ test "traffic headless keeps the driver aboard on a bridge until forced out and 
 	else why { assert why=="map decks: too many" }
 	assert len(decks)==32000
 }
+
+test "traffic headless disabled driving skips all signal callbacks" {
+	let m = _open(true,"right")?
+	let g = m.g
+	_car(g,m.placed[2])
+	let ids:[u64] = []
+	let out:[int] = []
+	let d = pairs.the(drive.driving_data(g))
+	d.rules.enabled = false
+	priority.sync_traffic_signals(g,(id,b,s)=>_emit(ids,out,id,b,s))
+	g.driving_config = none
+	priority.sync_traffic_signals(g,(id,b,s)=>_emit(ids,out,id,b,s))
+	assert len(ids)==0&&len(out)==0
+}

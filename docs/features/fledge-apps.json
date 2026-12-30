@@ -3,6 +3,10 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-traffic-header.md",
+    "engine/game/Traffic.cpp",
+    "engine/game/TrafficPriority.h",
+    "tests/fledge/modules/traffic_headless_test.fdg",
     "docs/agent-handoffs/fledge-apps-replay-hpa.md",
     "docs/agent-handoffs/fledge-apps-map-scripts.md",
     "tests/tools/fledge_headless_map_rules.py",
