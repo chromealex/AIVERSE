@@ -1325,3 +1325,10 @@ for user copies. See [catalog checks](../agent-handoffs/fledge-apps-catalog-auto
 Select the Fledge installer in deterministic and float modes only for the paired project without
 the optional forest physics host. Verify changes of project, arithmetic and
 native directory in one cache. See [planet selection](../agent-handoffs/fledge-apps-planet-auto.md).
+
+### Standalone projects with Fledge views
+
+Select AUTO by validating the local Fledge view sources declared in rules
+and maps, including copies outside the repository. Compare C++ and Fledge
+saves and cross-loads in both modes. Keep simulation scripts, native
+extensions and untracked files out of the view-only selection.

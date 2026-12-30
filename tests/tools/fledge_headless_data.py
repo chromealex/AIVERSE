@@ -7,7 +7,6 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-from unittest.mock import patch
 
 from fledge_headless_actor_content import pack
 
@@ -62,19 +61,30 @@ def view_inputs(base, repo):
             return
         raise AssertionError("accepted an unapproved demo or extension")
 
-    rejected()  # A same-named external copy cannot opt in.
-    with patch.object(headless_data, "_DEMOS", demo.parent):
-        if view not in headless_data.inputs(demo, view_only=True):
-            raise AssertionError("view script missing from dependencies")
-        second = demo / "maps/b.json"
-        second.write_text('{"scripts":["scripts/logic.lua"]}')
-        rejected()
-        second.write_text("{}")
-        rules.write_text('{"viewScripts":["scripts/view/another.fdg"]}')
-        rejected()
-        rules.write_text(json.dumps({"viewScripts": [view]}))
-        (scripts / "extra.lua").write_text("-- unrelated")
-        rejected()
+    if view not in headless_data.inputs(demo, view_only=True):
+        raise AssertionError("view script missing from dependencies")
+    second = demo / "maps/b.json"
+    second.write_text('{"scripts":["scripts/logic.lua"]}')
+    rejected()
+    second.write_text("{}")
+    rules.write_text('{"viewScripts":["scripts/view/another.fdg"]}')
+    rejected()
+    rules.write_text(json.dumps({"viewScripts": [view]}))
+    extra = "scripts/view/another.fdg"
+    (demo / extra).write_text("// second")
+    rejected()
+    second.write_text(json.dumps({"viewScripts": [view, extra]}))
+    if extra not in headless_data.inputs(demo, view_only=True):
+        raise AssertionError("second map view missing from dependencies")
+    (demo / extra).write_text('require("logic")')
+    rejected()
+    (demo / extra).write_text("// restored")
+    unlisted = demo / "maps/hidden.json"
+    unlisted.write_text('{"scripts":["scripts/logic.lua"]}')
+    rejected()
+    unlisted.write_text("{}")
+    (scripts / "extra.lua").write_text("-- unrelated")
+    rejected()
 
 
 def exercise(base, source):
@@ -93,10 +103,20 @@ def exercise(base, source):
         verify(expected, "-S", Path(__file__).with_name("fledge_headless_targets"), "-B", build,
                "-DEXPECT=TRACK", f"-DNEMI_CONTENT_DIR={project}", f"-DNEMI_FLEDGE_SOURCE={source}", *extra)
 
-    # Only the checked-in projects have approved view scripts. Configure
+    # Check local view dependencies independently of project names. Configure
     # their real manifests and exercise the same-time build guard too.
     repo = Path(__file__).resolve().parents[2]
     view_inputs(base, repo)
+    external = base / "external game"
+    fixture(external)
+    views = external / "scripts/view"
+    views.mkdir(parents=True)
+    (views / "scene.fdg").write_text("// local view")
+    (external / "maps/b.json").write_text('{"viewScripts":["scripts/view/scene.fdg"]}')
+    configure("ON", f"-DNEMI_CONTENT_DIR={external}", "-DNEMI_NATIVE_DIR=")
+    verify("ON", "--build", build, "--target", "nemi_headless_data_check")
+    (views / "unexpected.lua").write_text("-- unexpected")
+    configure("OFF", f"-DNEMI_CONTENT_DIR={external}")
     for name in ("client-command-controls", "material-techniques", "model-triplanar", "voce-speech"):
         actual = repo / "demos" / name
         for mode in ("deterministic", "float"):

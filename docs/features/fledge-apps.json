@@ -202,6 +202,7 @@
     "engine/fledge/game/gather_views.fdg",
     "tests/fledge/modules/gather_views_test.fdg",
     "docs/agent-handoffs/fledge-apps-gather-views.md",
+    "docs/agent-handoffs/fledge-apps-project-views.md",
     "docs/agent-handoffs/fledge-apps-voxel-staging.md",
     "engine/fledge/game/ai_llm_spool.fdg",
     "engine/fledge/game/server_session.fdg",

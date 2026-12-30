@@ -9,37 +9,27 @@ import sys
 from tools.fledge.build_battle import _document, _registrations, rule_fragments
 
 
-# Script.cpp reads these files as viewScripts only. Keep the exception
-# local to the checked-in projects, including during build-time rechecks.
-_DEMOS = Path(__file__).resolve().parents[2] / "demos"
-_VIEWS = {
-    "client-command-controls": "controls.fdg",
-    "material-techniques": "distance.fdg",
-    "model-triplanar": "gallery.fdg",
-    "voce-speech": "speech.fdg",
-}
-
-
 def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, lab=False, catalog=False):
-    view_name = None
-    if view_only:
-        if (bound or root.parent != _DEMOS or root.name not in _VIEWS
-                or root.resolve(strict=True) != root):
-            raise ValueError("unapproved view project")
-        view_name = "scripts/view/" + _VIEWS[root.name]
+    if view_only and (bound or root.resolve(strict=True) != root):
+        raise ValueError("unexpected view project")
     root = root.resolve(strict=True)
     if index is not None and (not bound or rules_map is not None):
         raise ValueError("invalid project rules index")
     if rules_map is not None and not bound:
         raise ValueError("map without binding")
     scripts = root / "scripts"
+    view_files = set()
     if view_only:
+        # Script.cpp scriptFiles keeps views separate from simulation hooks.
         view = scripts / "view"
-        file = root / view_name
-        if (scripts.is_symlink() or view.is_symlink() or file.is_symlink()
-                or not file.is_file() or list(scripts.iterdir()) != [view]
-                or list(view.iterdir()) != [file] or (root / "native").exists()):
-            raise ValueError("unexpected view demo inputs")
+        if (scripts.is_symlink() or view.is_symlink() or not view.is_dir()
+                or list(scripts.iterdir()) != [view] or (root / "native").exists()):
+            raise ValueError("unexpected view project inputs")
+        for file in view.iterdir():
+            if (file.is_symlink() or not file.is_file() or file.suffix != ".fdg"
+                    or re.search(r"""require[ (]*["']""", file.read_text(encoding="utf-8"))):
+                raise ValueError("unsupported view dependency")
+            view_files.add(file.relative_to(root).as_posix())
     elif not bound and scripts.exists():
         raise ValueError("project extensions")
     native = root / "native"
@@ -99,14 +89,13 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
             raise ValueError("requires additional project inputs")
         if doc.get("viewScripts"):
             views = doc["viewScripts"]
-            if view_only:
-                if name != "rules.json" or views != [view_name]:
-                    raise ValueError("unexpected view entry")
-            elif not bound or not isinstance(views, list):
+            if not (bound or (view_only and name != "game.json")) or not isinstance(views, list):
                 raise ValueError("untracked view scripts")
             for view in views:
                 if not isinstance(view, str) or not re.fullmatch(r"scripts/[\w./ -]+[.](lua|fdg)", view):
                     raise ValueError("unsupported view input")
+                if view_only and view not in view_files:
+                    raise ValueError("untracked view source")
                 if ".." in Path(view).parts or not (root / view).is_file():
                     raise ValueError("missing view input")
                 names[view] = None
@@ -141,8 +130,8 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
         raise ValueError("missing rules name")
     fragments = rule_fragments(Path(first), lambda path: read(path.as_posix(), rules=True))
     docs = [doc for _, doc in fragments]
-    if view_only and (manifest.get("module") != "game" or view_name not in names):
-        raise ValueError("expected the demo view")
+    if view_only and manifest.get("module", "game") != "game":
+        raise ValueError("expected game views")
     base = [name for doc in docs for name in doc.get("scripts") or []]
     sequences = {}
     for entry in maps:
@@ -152,7 +141,7 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
         doc = read(name, map_entry=rules_map is not None or index is not None)
         # Script.cpp scriptFiles keeps the first occurrence across both lists.
         sequences[name] = tuple(dict.fromkeys(base + (doc.get("scripts") or [])))
-    if lab or catalog:
+    if lab or catalog or view_only:
         if manifest.get("module", "game") != "game":
             raise ValueError("unexpected scripted module")
         # game.json need not list every CLI map. Check any extra map before
@@ -166,6 +155,8 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
             name = path.relative_to(root).as_posix()
             if path.suffix == ".json" and name not in sequences:
                 read(name)
+    if view_only and (not view_files or view_sources != view_files):
+        raise ValueError("unreferenced or missing views")
     if rules_map is not None:
         if rules_map not in sequences or len(set(sequences.values())) != 1:
             raise ValueError("maps need different bindings")
