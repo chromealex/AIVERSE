@@ -1,0 +1,19 @@
+// ScriptApi.cpp kCommands. Script orders are visible to observers only.
+use game/components as c
+
+fn _names() -> [str] = ["other", "move", "attack", "stop", "hold", "patrol", "gather", "build", "train", "cancel", "rally", "smart", "send", "research", "place", "sell", "deploy", "ability", "reinforce", "claim", "auto_build", "upgrade", "surrender", "dig", "paint_room", "pick_up", "drop", "slap", "possess", "direct", "player_ability", "build_road", "connect_road", "transit", "stance", "retreat", "load", "unload", "guard", "follow", "formation", "build_line", "merge", "split", "trade", "trade_route", "tribute", "diplomacy", "buy_item", "use_item", "drop_item", "pick_item", "learn", "bounty", "rotate", "lock", "end_turn", "script", "raid", "progression", "topdown_enter", "commerce", "topdown_weapon", "career", "prompt"]
+
+fn name(kind:int)->str {
+	if kind==c.CMD_DIRECT_CONTROL { return "topdown" }
+	if kind==c.CMD_DIRECT_CONTROL_ABILITY { return "topdown_ability" }
+	if kind<1||kind>c.CMD_PROMPT { return "other" }
+	return _names()[kind]
+}
+
+fn code(text:str)->int {
+	if text=="topdown" {return c.CMD_DIRECT_CONTROL}
+	if text=="topdown_ability" {return c.CMD_DIRECT_CONTROL_ABILITY}
+	let names=_names()
+	for i in 1..len(names) {if i!=c.CMD_SCRIPT&&names[i]==text {return i}}
+	return -1
+}

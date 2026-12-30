@@ -3,6 +3,11 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/script_command_names.fdg",
+    "engine/fledge/game/wizard_tutorial.fdg",
+    "tests/fledge/modules/script_command_names_test.fdg",
+    "tests/fledge/modules/wizard_tutorial_test.fdg",
+    "docs/agent-handoffs/fledge-clients-wizard-tutorial.md",
     "engine/fledge/game/script_actions.fdg",
     "engine/fledge/game/triggers.fdg",
     "tests/fledge/modules/script_actions_test.fdg",

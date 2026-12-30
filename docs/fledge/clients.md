@@ -2,6 +2,8 @@
 
 Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Wizard tutorial](../agent-handoffs/fledge-clients-wizard-tutorial.md) uses the match script state for the panel, command gate, event counters and automatic play.
+
 [Shared match registration](../agent-handoffs/fledge-clients-shared-registration.md) routes character queries, commands and host persistence through callbacks bound to each match. The grid keeps its existing external host path.
 
 [Shared match cars](../agent-handoffs/fledge-clients-shared-cars.md) checks vehicle ownership across actor and grid saves.
@@ -281,7 +283,7 @@ scripts, read anew only when it may have changed. `scripts.py` puts the scripts 
 - 7500 clicks and events by chance leave the same profile, values and requests as the Lua before, once two faults of it are mended there too: the button
   that doubles a reward stayed after it had, and two clicks before the ad had answered gave the reward twice.
 - A change of the profile takes 32 us (Lua 86), a screen and back 62 us (90), a frame of the hints 80 ns (283), of the tutorial 55 ns (130).
-- Still Lua: `tutorial.lua` and `meta_bonus.lua`. They run in the simulation and move with its scripts.
+- The kit ships `tutorial.lua` and `meta_bonus.lua` as simulation scripts. The [compiled tutorial](../agent-handoffs/fledge-clients-wizard-tutorial.md) reads the step table emitted by the wizard.
 
 `fledge_game_menus` compares the kit when its third argument is the folder of the old one.
 
