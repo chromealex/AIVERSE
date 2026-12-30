@@ -216,3 +216,14 @@ Fit the exported Nobody jersey to the changing Iris and Omar neckline.
 Join the two open rings with an age-aware skin surface. Keep facial
 bounds and UVs intact. Check seam positions, topology, camera framing,
 browser interactions and linked Studio save/load on both portraits.
+
+### Measured scalp strands on catalog heads
+
+Project Nobody scalp roots onto the catalog skin with stable triangle
+coordinates. Preserve age-dependent shape, flow and optical transmission
+and fit the root shadow to each recipient. Check root attachment,
+visibility, native shader and tangent handling, Studio and HTML5.
+
+The initial Iris strand build submitted warm cheek edits in about
+81 ms. Extend the shared face brush snapshot to catalog identities
+and verify parity with the full pass at rest and under deformation.

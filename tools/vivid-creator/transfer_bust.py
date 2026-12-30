@@ -22,7 +22,7 @@ class Mesh:
     def read(self, index):
         a = self.doc['accessors'][index]
         view = self.doc['bufferViews'][a['bufferView']]
-        n = {'VEC3': 3, 'VEC2': 2, 'SCALAR': 1}[a['type']]
+        n = {'VEC4': 4, 'VEC3': 3, 'VEC2': 2, 'SCALAR': 1}[a['type']]
         dtype = np.dtype({5126: '<f4', 5125: '<u4', 5123: '<u2'}[a['componentType']])
         if 'sparse' in a or view.get('byteStride', n*dtype.itemsize) != n*dtype.itemsize:
             raise ValueError('Expected a dense portrait accessor')

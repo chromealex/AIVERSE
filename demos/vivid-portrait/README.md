@@ -274,3 +274,29 @@ Verify each build using the corresponding skin and bust directories.
 VIVID_REQUIRE_LIGHT=1 VIVID_REQUIRE_BUST=1 node tests/vivid/portrait_bench.cjs "$WEB/portrait" "$FRAMES"
 python3 -B tests/vivid/portrait_bust.py "$IRIS_SKIN" "$IRIS_BUST" "$FRAMES"
 ```
+
+### Transfer the measured haircut
+
+Use the Nobody live export with `--groom --strand-light --age-groom`
+and its age tables. This step follows the bust fit and uses the same
+Python dependencies. Keep the original licenses in each new pack.
+
+```sh
+python3 -B tools/vivid-creator/transfer_strands.py "$ANCHORS/live" "$IRIS_BUST" "$IRIS_HAIR"
+python3 -B tests/vivid/portrait_strands.py "$IRIS_HAIR" "$IRIS_BUST"
+python3 -B tools/vivid-creator/transfer_strands.py "$ANCHORS/live" "$OMAR_BUST" "$OMAR_HAIR"
+python3 -B tests/vivid/portrait_strands.py "$OMAR_HAIR" "$OMAR_BUST"
+```
+
+The transfer selects the three-segment scalp ribbons and five-segment
+late-life curls by topology and root position. It replaces the hair
+cards while retaining catalog lashes and brows. The two actors share
+the source haircut and pattern of thinning. Each root follows one
+triangle of its recipient across all four ages. Optical transmission
+is stored per age in the four vertex colour channels. The corresponding
+skin tiles contain baked root shadows. The exporter assumes the paired
+VIVID Heads UV layout and the same age curve as vivid_face.fdg.
+
+Use the output as NEMI_VIVID_DEMO_ASSETS with the same browser checks
+as the bust. Changing age captures a new neutral mesh for the brush
+preview. Gaze and cheek edits reuse it until the next age edit.

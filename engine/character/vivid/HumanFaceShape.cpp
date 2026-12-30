@@ -258,11 +258,12 @@ std::vector<ModelVertex> blendIdentities(const Model& model,const HumanFaceShape
    }
    if(mesh.name=="VividHead" && part.material>=0 && size_t(part.material)<model.materials.size() &&
       model.materials[part.material].name=="Eyes")projectCornea(model,part,vertices);
-   if(!shape.ageTargets.empty() && mesh.name=="VividHead" && part.material>=0 &&
-      size_t(part.material)<model.materials.size() && model.findMaterial("VIVID_AGE_Skin")>=0){
+   if(mesh.name=="VividHead" && part.material>=0 && size_t(part.material)<model.materials.size()){
+    const bool measured=!shape.ageTargets.empty() && model.findMaterial("VIVID_AGE_Skin")>=0;
+    const bool catalog=model.findMaterial("VIVID_TRANSFER_Skin")>=0;
     const auto& name=model.materials[part.material].name;
-    if(name=="Chestnut" || name=="Ash" ||
-       name=="VIVID_AGE_Chestnut" || name=="VIVID_AGE_Ash"){
+    if((measured && (name=="Chestnut" || name=="Ash")) ||
+       ((measured || catalog) && (name=="VIVID_AGE_Chestnut" || name=="VIVID_AGE_Ash"))){
      // Both edge normals rotate with the strand. Their ordered cross
      // product recovers the new fibre axis without a tangent morph stream.
      // Flat brow pairs keep their projected bind tangent.
@@ -485,7 +486,7 @@ struct HumanFaceBrushPreview::Snapshot {
 // SIMD: exempt — indexed points and a variable list of brush supports.
 void HumanFaceBrushPreview::capture(const Model& model,const HumanFaceShape& regions){
     require(regions.isPortraitLibrary() && !regions.landmarks.empty() &&
-            regions.landmarks.size()<=32 && regions.values.empty() && regions.identities.empty(),
+            regions.landmarks.size()<=32 && regions.values.empty(),
             "Expected portrait brush regions");
     (void)HumanFaceShape::fromJson(regions.toJson());
     const mat4* bind=nullptr;
@@ -501,7 +502,8 @@ void HumanFaceBrushPreview::capture(const Model& model,const HumanFaceShape& reg
     next->regions=regions;
     next->bind=*bind;
     next->inverse=bind->inverse();
-    next->neutral=regions.ageTargets.empty()?model.vertices:blendIdentities(model,regions);
+    next->neutral=regions.ageTargets.empty() && regions.identities.empty()
+        ?model.vertices:blendIdentities(model,regions);
     RigidSelection selection{next->neutral,{}};
     selection.ids.reserve(model.vertices.size());
     auto& patch=next->patch;

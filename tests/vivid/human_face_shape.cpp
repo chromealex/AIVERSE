@@ -157,13 +157,13 @@ int main(){try{
    }
    auto resolved=vivid::resolveHumanAge(actor,&look,&source);
    check(resolved.toJson()==actor.toJson() && resolved.ageTargets.size()==1,"age polluted sculpt");
-   {
+   for(bool catalog:{false,true}){
     auto groom=source;
     auto& p=groom.meshes.front().primitives.front();
     groom.materials.resize(groom.materials.size()+2);
     p.material=int(groom.materials.size())-1;
-    groom.materials[p.material].name="Chestnut";
-    groom.materials[p.material-1].name="VIVID_AGE_Skin";
+    groom.materials[p.material].name=catalog?"VIVID_AGE_Chestnut":"Chestnut";
+    groom.materials[p.material-1].name=catalog?"VIVID_TRANSFER_Skin":"VIVID_AGE_Skin";
     for(size_t i=0;i<4;i++){
      auto& v=groom.vertices.at(p.firstVertex+i);
      v.uv={0.f,i%2?.51f:.5f};
@@ -206,8 +206,8 @@ int main(){try{
     }
     auto coverage=region;
     if(mask==2)coverage.landmarks.erase(coverage.landmarks.begin());
-    coverage.ageTargets=resolved.ageTargets;
-    sample.ageTargets=resolved.ageTargets;
+    if(mask==3 || mask==0)coverage.identities=sample.identities=actor.identities;
+    if(mask!=0)coverage.ageTargets=sample.ageTargets=resolved.ageTargets;
     preview.capture(source,coverage);
     auto full=source;
     vivid::applyHumanFaceShape(full,sample);

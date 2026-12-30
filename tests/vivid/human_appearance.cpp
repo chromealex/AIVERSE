@@ -255,26 +255,31 @@ void test() {
                            "Measured hair pigment or shader twin missing");
                 }
             }
-            auto aged=source;
-            auto sample=look;
-            for(int i:{1,2}) {
-                auto& name=aged.materials[i].name;
-                sample.materials.erase(name);
-                name="VIVID_AGE_"+name;
-                sample.materials[name]="hair";
-            }
-            for(float years:{8.f,24.f,34.f,58.f,90.f}) {
-                sample.values["portrait.age"]=years;
-                applyHumanAppearance(aged,sample);
+            for(const auto* skinName:{"VIVID_AGE_Skin","VIVID_TRANSFER_Skin"}) {
+                auto aged=source;
+                auto sample=look;
+                sample.materials.erase(aged.materials[0].name);
+                aged.materials[0].name=skinName;
+                sample.materials[skinName]="skin";
                 for(int i:{1,2}) {
-                    const auto& m=aged.materials[i];
-                    const auto w=m.eyeOptics;
-                    expect(m.shading==render::ShadingModel::Hair && !m.vertexColors &&
-                           m.shaderGraph && m.shaderGraph->glsl.find("sg_color")!=std::string::npos &&
-                           m.shaderGraph->msl.find("sg_color")!=std::string::npos &&
-                           std::abs(w.x+w.y+w.z+w.w-1.f)<.0001f &&
-                           (years==8?w.x==1:years==24?w.y==1:years==58?w.z==1:
-                            years==90?w.w==1:w.y>0 && w.z>0),"Age hair transmission weights or shader");
+                    auto& name=aged.materials[i].name;
+                    sample.materials.erase(name);
+                    name="VIVID_AGE_"+name;
+                    sample.materials[name]="hair";
+                }
+                for(float years:{8.f,24.f,34.f,58.f,90.f}) {
+                    sample.values["portrait.age"]=years;
+                    applyHumanAppearance(aged,sample);
+                    for(int i:{1,2}) {
+                        const auto& m=aged.materials[i];
+                        const auto w=m.eyeOptics;
+                        expect(m.shading==render::ShadingModel::Hair && !m.vertexColors &&
+                               m.shaderGraph && m.shaderGraph->glsl.find("sg_color")!=std::string::npos &&
+                               m.shaderGraph->msl.find("sg_color")!=std::string::npos &&
+                               std::abs(w.x+w.y+w.z+w.w-1.f)<.0001f &&
+                               (years==8?w.x==1:years==24?w.y==1:years==58?w.z==1:
+                                years==90?w.w==1:w.y>0 && w.z>0),"Age hair transmission weights or shader");
+                    }
                 }
             }
             auto other=source;

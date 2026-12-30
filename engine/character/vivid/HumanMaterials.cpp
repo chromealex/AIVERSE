@@ -788,9 +788,10 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
             }
             alpha=g.scalarOp("clamp",mul(alpha,c(look.get(role+".coverage"))));
             if(!bakeSize){m.shading=render::ShadingModel::Hair;m.humanProfile={.08f,.65f};}
-        } else if(role=="hair" && library && look.materials.contains("VIVID_AGE_Skin") &&
-                  (name=="Chestnut" || name=="Ash" ||
-                   name=="VIVID_AGE_Chestnut" || name=="VIVID_AGE_Ash")) {
+        } else if(role=="hair" && library &&
+                  ((look.materials.contains("VIVID_AGE_Skin") && (name=="Chestnut" || name=="Ash")) ||
+                   ((look.materials.contains("VIVID_AGE_Skin") || look.materials.contains("VIVID_TRANSFER_Skin")) &&
+                    (name=="VIVID_AGE_Chestnut" || name=="VIVID_AGE_Ash")))) {
             // Measured ribbons already encode age-dependent grey coverage
             // in geometry. U is distance along the fibre, V its stable seed.
             // Retain the source pigment instead of using a card texture as

@@ -40,22 +40,23 @@ struct Settings { float age=34,pressure=0,wetness=0,light=0,celsius=20; int expr
 };
 struct Contact {
     vivid::HumanPortraitBlink lids;
-    bool bust=false;
+    bool bust=false, fitted=studioPortrait;
     double elapsed=0;
-#ifdef NEMI_PORTRAIT_MEASURED
     vivid::HumanFaceBrushPreview brushes;
     std::array<vivid::HumanFaceShape,3> sculpts;
     void capture(const render::Model& head,float age,const vivid::HumanFaceShape& shape,int sculpt){
         vivid::HumanFaceShape regions;
         regions.meshes={"VividHead"};
+        regions.identities=shape.identities;
         regions.ageTargets=shape.ageTargets;
         regions.landmarks=sculpts.at(sculpt).landmarks;
-        for(bool left:{false,true})vivid::appendCheekContact(regions,{},left,age);
+        for(bool left:{false,true})vivid::appendCheekContact(regions,{},left,studioPortrait?age:0.f);
         brushes.capture(head,regions);
+#ifdef NEMI_PORTRAIT_MEASURED
         const bool available=lids.bind(head,shape.ageTargets);
         EM_ASM({document.getElementById("lids").hidden=!$0;},available);
-    }
 #endif
+    }
     std::array<vivid::CheekMotion,2> cheeks;
     std::array<render::float3,2> uploaded{};
     std::array<bool,2> present{};
@@ -116,15 +117,15 @@ void refresh(render::float3 viewer){
         auto images=std::move(original->images);
         visible=std::make_unique<render::Model>(*original);
         visible->images=std::move(images);
-#ifdef NEMI_PORTRAIT_MEASURED
-        auto initial=vivid::resolveHumanAge(selection,&look,original.get());
-        contact.capture(*original,settings.age,initial,settings.sculpt);
-        const auto bounds=contact.brushes.sample(initial.landmarks,visible->vertices);
-        visible->boundsMin=bounds.first;
-        visible->boundsMax=bounds.second;
-#else
-        vivid::applyHumanFaceShape(*visible,vivid::resolveHumanAge(selection,&look,original.get()));
-#endif
+        if(contact.fitted){
+            auto initial=vivid::resolveHumanAge(selection,&look,original.get());
+            contact.capture(*original,settings.age,initial,settings.sculpt);
+            const auto bounds=contact.brushes.sample(initial.landmarks,visible->vertices);
+            visible->boundsMin=bounds.first;
+            visible->boundsMax=bounds.second;
+        }else{
+            vivid::applyHumanFaceShape(*visible,vivid::resolveHumanAge(selection,&look,original.get()));
+        }
         if(!vivid::aimHumanPortraitEyes(*visible,viewer,settings.gaze))throw std::runtime_error("Missing portrait sockets");
         vivid::applyHumanAppearance(*visible,look);
         overrides.bind(*visible);
@@ -142,20 +143,20 @@ void refresh(render::float3 viewer){
                 contact.present[i]=stream.remaining!=0;
                 contact.uploaded[i]=stream.sample.offset;
             }
-#ifdef NEMI_PORTRAIT_MEASURED
-            if(settings.age!=applied.age || settings.sculpt!=applied.sculpt)
-                contact.capture(*original,settings.age,shape,settings.sculpt);
-            const auto bounds=contact.brushes.sample(shape.landmarks,visible->vertices);
-            visible->boundsMin=bounds.first;
-            visible->boundsMax=bounds.second;
-#else
-            // Catalog proportion fields and pressure share one nonlinear pass.
-            auto work=std::make_unique<render::Model>(*original);
-            vivid::applyHumanFaceShape(*work,shape);
-            visible->vertices.swap(work->vertices);
-            visible->boundsMin=work->boundsMin;
-            visible->boundsMax=work->boundsMax;
-#endif
+            if(contact.fitted){
+                if(settings.age!=applied.age || settings.sculpt!=applied.sculpt)
+                    contact.capture(*original,settings.age,shape,settings.sculpt);
+                const auto bounds=contact.brushes.sample(shape.landmarks,visible->vertices);
+                visible->boundsMin=bounds.first;
+                visible->boundsMax=bounds.second;
+            }else{
+                // Catalog proportion fields and pressure share one nonlinear pass.
+                auto work=std::make_unique<render::Model>(*original);
+                vivid::applyHumanFaceShape(*work,shape);
+                visible->vertices.swap(work->vertices);
+                visible->boundsMin=work->boundsMin;
+                visible->boundsMax=work->boundsMax;
+            }
             if(!vivid::aimHumanPortraitEyes(*visible,viewer,settings.gaze))throw std::runtime_error("Missing shaped sockets");
             if(!device->waitForResourceIdle())device->waitIdle();
             device->updateBuffer(visible->vb,visible->vertices.data(),
@@ -226,7 +227,9 @@ int nemiMain(int,char**){
 #endif
         original=render::loadModel("portrait.gltf",readFile);
         if(!original||!renderer.init(dev))throw std::runtime_error("Portrait initialization failed");
-        scene.get<Contact>(subject).bust=original->findMaterial("Jersey")>=0;
+        auto& contact=scene.get<Contact>(subject);
+        contact.bust=original->findMaterial("Jersey")>=0;
+        contact.fitted=studioPortrait || original->findMaterial("VIVID_TRANSFER_Skin")>=0;
         render::prepareModelUpload(*original);
         renderer.lighting.fogDensity=0;
 #ifdef NEMI_PORTRAIT_STUDIO_LIGHT
