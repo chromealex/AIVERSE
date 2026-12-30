@@ -7,6 +7,7 @@ use game/components
 use game/digest
 use game/match_letters as letters
 use game/match_run as run
+use game/system_registration as systems
 use game/num
 use hero_duel as duel
 use hero_input
@@ -123,4 +124,19 @@ test "hero and bullet rows, pending commands and result rewind with the match" {
 	}
 	assert str(battle.result_blob(d))==str(done)
 	assert len(run.write(r))==0&&run.read(r, [])!=""
+}
+
+test "hero duel is a direct simulation module and keeps its owner on rewind" {
+	let d=battle.create(duel.map(2,45,50),7,20,2,none,run.Role.Offline)?
+	let r=d.match_
+	assert run.nested_binding(r)==none&&systems.get_if(run.module_binding(r),run.as_game)==none
+	let owner=systems.require_as(run.module_binding(r),battle.as_duel)?
+	let saved=run.moment(r)
+	let original=run.checksum(r)
+	battle.corrupt(owner,1)
+	assert run.checksum(r)!=original
+	run.go_back(r,saved)
+	assert run.checksum(r)==original
+	battle.corrupt(owner,2)
+	assert run.checksum(r)!=original
 }

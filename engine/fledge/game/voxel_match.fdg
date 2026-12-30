@@ -6,6 +6,7 @@ use game/digest
 use game/game
 use game/match_new
 use game/match_run as run
+use game/system_registration as systems
 use game/match_setup as setup
 use game/num as n
 use game/pairs
@@ -21,6 +22,18 @@ use match_bytes
 use voxel_maker as gen
 
 struct Host { s: stream.Stream, w: world.World, r: roster.Roster, q: turns.State }
+
+// The registration variant needs its own name when another project
+// also registers a type called Host. Keep the actual mutable host by reference.
+struct VoxelSystems { host:Host }
+impl systems.Owner for VoxelSystems {}
+
+fn as_voxel(value:systems.Owner) -> Host? {
+	match value {
+		VoxelSystems(v) => { return v.host }
+		_ => { return none }
+	}
+}
 
 struct Session { m: run.Run, h: Host }
 
@@ -116,10 +129,12 @@ fn open(wish:setup.Wish) -> Session! {
 	g.core.grid = false
 	g.core.gameplay_run = true
 	let m = run.run_of(g,wish.seed,wish.delay,wish.record,wish.role)
-	m.shared[1] = cmd=>actions.apply(h.r,cmd)
+	let callbacks=run.module_callbacks(cmd=>actions.apply(h.r,cmd))
 	run.add(m,"voxel",false,game_=>_tick(h,game_))
-	m.module = run.MatchModule { hash:d=>_hash(h,d), result:()=>0,keep:words=>_keep(h,words),restore:row=>_restore(h,row) }
-	m.module_archive = run.ModuleArchive { minimum:()=>long(9),through:a=>_through(h,a) }
+	let module=run.MatchModule { hash:d=>_hash(h,d), result:()=>0,keep:words=>_keep(h,words),restore:row=>_restore(h,row) }
+	let files=run.ModuleArchive { minimum:()=>long(9),through:a=>_through(h,a) }
+	run.register_module(m,module,files,callbacks)?
+	m.hosted=systems.bind(VoxelSystems {host:h})
 	run.finish_setup(m)
 	return Session { m,h }
 }

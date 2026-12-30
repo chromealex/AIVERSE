@@ -1,5 +1,6 @@
 use game/match_setup as setup
 use game/match_run as run
+use game/system_registration as systems
 use game/num as n
 use game/voxel_match as host
 use game/voxel_player as motor
@@ -10,6 +11,9 @@ test "voxel host replays native movement and resumes from a save" {
 		map_: "{\"players\":[{}],\"spawn\":[-1,4]}", seed: 1, rate: 20, ways: -1, host: none, script: none, delay: 2, record: true, role: run.Role.Offline
 	}
 	var m = host.begin(wish)?
+	let core=systems.require_as(run.module_binding(m),run.as_game)?
+	assert !core.core.grid&&systems.get_if(run.module_binding(m),host.as_voxel)==none
+	var active=systems.require_as(run.nested_binding(m),host.as_voxel)?
 	let fixed: [u64] = [3885408878737749491,9432944557034604936,11042567723509565707,3168224805828182691]
 	let floating: [u64] = [14543053112375121967,8720267371810213293,61894766812049427,1079575125271987821]
 	let expected = n.FLOAT ? floating : fixed
@@ -21,6 +25,7 @@ test "voxel host replays native movement and resumes from a save" {
 			run.inject(m,c)
 		}
 		assert run.step(m)
+		assert active.r.time==u64(i+1)
 		if i==0||i==19||i==49||i==99 {
 			let sum = unchecked(u64(run.checksum(m)))
 			assert sum==expected[at]
@@ -32,6 +37,9 @@ test "voxel host replays native movement and resumes from a save" {
 			assert len(bytes)>0&&run.read(other,bytes)==""
 			assert run.checksum(other)==run.checksum(m)
 			m = other
+			let next=systems.require_as(run.nested_binding(m),host.as_voxel)?
+			assert next.r.time==active.r.time
+			active=next
 		}
 	}
 }

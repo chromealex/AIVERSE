@@ -15,6 +15,7 @@ use game/game
 use game/match_letters as letters
 use game/match_new
 use game/match_run as run
+use game/system_registration as systems
 use game/num
 use game/pools
 use game/simulation
@@ -29,6 +30,15 @@ struct Duel {
 	heroes, bullets: pools.Pool[Body]
 	places, shots: [num.Num]
 	facts, shot_facts: [int]
+}
+
+impl systems.Owner for Duel {}
+
+fn as_duel(value:systems.Owner) -> Duel? {
+	match value {
+		Duel(d) => { return d }
+		_ => { return none }
+	}
 }
 
 fn _hero() -> Body = Body { at: array(duel.PLACES, num.zero()), facts: array(duel.FACTS, 0) }
@@ -197,11 +207,12 @@ fn create(map_json: str, seed: u64, rate, delay: long, payload: letters.Payload?
 		f[duel.MOST] = f[duel.HP]
 		pools.put(d.heroes, game.create(g), h)
 	}
-	r.module = run.MatchModule {
+	let module=run.MatchModule {
 		hash: h => _hash(d, h), result: () => verdict(d), keep: o => _keep(d, o), restore: row => _restore(d, row)
 	}
-	r.shared[components.CMD_DIRECT_CONTROL] = c => _apply(d, c)
-	r.shared[components.CMD_DIRECT_CONTROL_ABILITY] = c => _apply(d, c)
+	let callbacks=run.module_callbacks(c=>_apply(d,c))
+	callbacks.binding=systems.bind(d)
+	run.register_module(r,module,none,callbacks)?
 	run.add(r, "heroes", true, g => _step(d, g))
 	run.finish_setup(r)
 	return d
