@@ -2,7 +2,6 @@
 import argparse
 import json
 from pathlib import Path
-import re
 import socket
 import subprocess
 import tempfile
@@ -34,7 +33,7 @@ def baseline(exe, root):
                           cwd=root, text=True, capture_output=True, timeout=120)
     assert proc.returncode == 0, (proc.returncode, proc.stderr[-250:])
     last = proc.stdout.splitlines()[-1]
-    assert re.fullmatch(r"ticks=60 checksum=[0-9]+ rejected=0", last), last
+    assert last == "ticks=60 checksum=8766335436372162831 rejected=0", last
     print(last, flush=True)
     return last
 

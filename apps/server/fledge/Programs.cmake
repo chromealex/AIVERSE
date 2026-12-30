@@ -29,3 +29,17 @@ if(NEMI_BUILD_TESTS)
     add_test(NAME nemi_battle_tests COMMAND ${_battle_suite})
     set_tests_properties(nemi_battle_tests PROPERTIES RUN_SERIAL TRUE TIMEOUT 1200)
 endif()
+
+# The native target still supports other snapshot types and persistent worlds.
+option(NEMI_FLEDGE_ACTOR_ARENA "Build standalone character-only deathmatch and its session probe" OFF)
+if(NEMI_FLEDGE_ACTOR_ARENA)
+    foreach(_role IN ITEMS server probe)
+        nemi_fledge_program(nemi_fledge_actor_${_role} actor-${_role} actor/${_role} actor_${_role})
+    endforeach()
+    if(NEMI_BUILD_TESTS)
+        add_test(NAME fledge_actor_arena COMMAND "${Python3_EXECUTABLE}" -B
+            "${PROJECT_SOURCE_DIR}/tests/tools/fledge_actor_server.py"
+            $<TARGET_FILE:nemi_fledge_actor_server> --probe $<TARGET_FILE:nemi_fledge_actor_probe>)
+        set_tests_properties(fledge_actor_arena PROPERTIES TIMEOUT 180)
+    endif()
+endif()

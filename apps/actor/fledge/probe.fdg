@@ -1,0 +1,64 @@
+// SessionProbe.cpp remote. A real admitted player waits for confirmed
+// snapshots. GPU-TWIN and SIMD exempt for host files and socket polling.
+use actor_project
+use cli
+use fs
+use game/actor_authority as authority
+use game/actor_wire as wire
+use game_data as data
+use net_admission as admission
+use net_conn as net
+use net_ways
+use time
+
+link "SocketHost.c"
+link "NativeCall.c"
+link "AppleCalls.c"
+extern fn _stderr(text:str) = "fdg_cli_eprint"
+
+fn _read(file:str) -> str! {
+	let info = fs.info(file)?
+	if !info.is_file { fail("expected a file") }
+	return fs.read(file,0,info.size)?
+}
+
+fn _token(path:str) -> str! {
+	let text = fs.read(path,0,257)?
+	let token = split(text,"\n")[0]
+	if !admission._token(token) { fail("invalid local ticket") }
+	return token
+}
+
+fn _now() -> long = long(time.monotonic()/1000000)
+
+fn _remote(argv:[str]) -> ! {
+	if len(argv)<3||len(argv)>4||len(argv)==4&&argv[3]!="--expect-revoke" {
+		fail("usage: actor-probe PROJECT ADDRESS TICKET_FILE [--expect-revoke]")
+	}
+	let project = actor_project.read_project(name=>_read(fs.join(argv[0],name)),0)?
+	let id = wire.content(data.parse(project.rules)?,data.parse(project.map_)?)
+	let token = _token(argv[2])?
+	if let link = net_ways.connect(argv[1]) {
+		let c = authority.client(admission.client(link,token),id)
+		let start = _now()
+		while _now()-start<4000 {
+			authority.update(c,_now())
+			if c.latest!=none { authority.submit(c,[0,50,0,0,0,0,0,0]) }
+			time.sleep(5)
+		}
+		let connected = c.conn.state()==net.ConnState.Connected
+		c.conn.close()
+		if let view = c.latest {
+			if view.slot!=1||view.ack<=20 { fail("missing slot 1 input acknowledgements") }
+			if connected!=(len(argv)==3) { fail("unexpected connection state") }
+			print("Local profile ticket: authority slot 1, acknowledged inputs OK")
+			return
+		}
+		fail("no confirmed actor snapshot")
+	}
+	fail("cannot connect to actor server")
+}
+
+fn main() {
+	if let _ = _remote(args()) {} else why { _stderr(why+"\n"); exit(1) }
+}
