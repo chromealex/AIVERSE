@@ -1290,3 +1290,11 @@ only supplies some handlers. Check read-only command declarations, the
 mutable built-in command copy and the hook mask across linked versions.
 Compare the script command refusal with the Lua source location.
 See [fallback checks](../agent-handoffs/fledge-clients-native-fallback.md).
+
+### Preserve copied NativeState arrays until writeback
+
+Compare NativeLua arraysIndex and arraysNewIndex with Lua in both numeric
+modes. Keep dense integer rows fast. Allow temporary mixed and sparse
+edits through aliases, preserve direct writes to a throwaway copy and
+report missing array errors after evaluating index expressions. Check
+[writeback and iteration](../agent-handoffs/fledge-clients-twin-array-copy.md).

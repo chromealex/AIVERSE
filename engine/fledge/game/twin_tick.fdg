@@ -562,18 +562,24 @@ fn _row(v:Value) -> Row! {
 	fail("integer array expected")
 }
 
-// Only dense integer tables can enter NativeState. Allow replacement,
-// append and removal of the last element, never sparse allocation.
+// Dense integer rows stay compact. A mixed or sparse edit changes
+// this table in place so every alias sees the same sequence and fields.
+// The original NativeState and earlier snapshots keep the integer row.
+fn _expand(h:Hook,table:Value,row:Row) -> ! {
+	_slots(h,len(row.items))?
+	if row.named<0 { row.named = int(_record(h,{}).n) }
+	let record = h.records[row.named]
+	record.border = len(row.items)
+	for i in 0..len(row.items) { record.sequence[long(i)+1] = _number(row.items[i]) }
+	table.kind = RECORD
+	table.n = row.named
+	table.items = none
+}
+
 fn _edit(row:Row,index:long,value:Value) -> ! {
 	let n = len(row.items)
-	if index<1||index>long(n)+1 { fail("dense array index expected") }
-	if value.kind==NIL {
-		if index>n { return }
-		if index!=n { fail("cannot leave a hole in a dense array") }
-	} else {
-		if value.kind!=INTEGER { fail("integer expected") }
-		if index>1048576 { fail("more than 1048576 values") }
-	}
+	if value.kind==NIL&&index>n { return }
+	if index>1048576 { fail("more than 1048576 values") }
 	if row.shared {
 		row.items = row.items[..]
 		row.shared = false
@@ -626,12 +632,8 @@ fn _command(h:Hook,g:game.Game,node:syntax.Node,c:command.Command) -> Value! {
 	let units = name=="units"
 	let cached = units ? h.units : h.args
 	if let table = cached {
-		let row = _row(table)?
-		if node.op=="cmd_size" { return _number(len(row.items)) }
-		if node.op=="cmd_item" {
-			let i = _integer(_expr(h,g,node.args[0])?)?
-			return i>=1&&i<=len(row.items) ? _number(row.items[int(i)-1]) : _nil()
-		}
+		if node.op=="cmd_size" { return _number(_length(h,table)?) }
+		if node.op=="cmd_item" { return _index(h,table,_expr(h,g,node.args[0])?)? }
 		return table
 	}
 	let n = units ? len(c.units) : len(c.args_)
@@ -851,16 +853,24 @@ fn _index(h:Hook,table,key:Value) -> Value! {
 		return key.kind==INTEGER ? get(seq,key.n,_nil()) : _nil()
 	}
 	let row = _row(table)?
-	let i = _integer(key)?
+	if key.kind!=INTEGER { return _nil() }
+	let i = key.n
 	return i>=1&&i<=len(row.items) ? _number(row.items[int(i)-1]) : _nil()
 }
 
 fn _put(h:Hook,table,key,value:Value) -> ! {
 	if table.kind!=RECORD {
 		let row = _row(table)?
-		if key.kind!=STRING { _edit(row,_integer(key)?,value)?; return }
-		if row.named<0 { row.named = int(_record(h,{}).n) }
-	} else if key.kind==INTEGER {
+		if key.kind==INTEGER {
+			let n = len(row.items)
+			if key.n>=1&&(value.kind==INTEGER&&key.n<=long(n)+1||value.kind==NIL&&key.n>=n) {
+				_edit(row,key.n,value)?
+				return
+			}
+			_expand(h,table,row)?
+		} else if row.named<0 { row.named = int(_record(h,{}).n) }
+	}
+	if key.kind==INTEGER {
 		let sequence = h.records[int(table.n)].sequence
 		if value.kind==NIL {
 			if has(sequence,key.n) { remove(sequence,key.n) }
@@ -1001,13 +1011,16 @@ fn _evaluate(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 		let key = node.text!="" ? node.text : (_key(_expr(h,g,node.args[0])?,"s.a")?)
 		if !has(h.arrays,key) {
 			if op=="array" { return _nil() }
-			fail("s.a."+key+": missing array")
+			if op=="item" { _expr(h,g,node.args[len(node.args)-1])? }
+			let action = op=="size" ? "get length of" : "index"
+			let label = node.text=="" ? "?" : key
+			fail("attempt to "+action+" a nil value (field '"+label+"')")
 		}
 		let items = h.arrays[key]
 		if op=="size" { return _number(len(items)) }
 		if op=="item" {
-			let index = _integer(_expr(h,g,node.args[len(node.args)-1])?)?
-			return index>=1&&index<=len(items) ? _number(items[int(index-1)]) : _nil()
+			let index = _expr(h,g,node.args[len(node.args)-1])?
+			return index.kind==INTEGER&&index.n>=1&&index.n<=len(items) ? _number(items[int(index.n-1)]) : _nil()
 		}
 		// A fresh identity per read. Detach the contents only on mutation.
 		return _list(items,h.budget,true)
@@ -1108,14 +1121,20 @@ fn _range(h:Hook,g:game.Game,node:syntax.Node) -> bool! {
 fn _each(h:Hook,g:game.Game,node:syntax.Node) -> bool! {
 	let strict = node.op=="for"
 	let source = strict ? _players(h,g) : (_expr(h,g,node.args[0])?)
-	let records = source.kind==RECORD
-	let seq:{long:Value} = records ? h.records[int(source.n)].sequence : {}
+	var records = source.kind==RECORD
+	var seq:{long:Value} = records ? h.records[int(source.n)].sequence : {}
 	let row = records ? Row {items:[],shared:false,named:-1} : (_row(source)?)
 	let body = strict ? node.args[0] : node.args[2]
 	let value = strict ? node.text : node.args[1].text
 	let mark = len(h.locals)
 	var i = 0
-	while (records ? has(seq,long(i)+1) : i<len(row.items)) {
+	while true {
+		// A dense list may have become mixed during the last iteration.
+		if !records&&source.kind==RECORD {
+			records = true
+			seq = h.records[int(source.n)].sequence
+		}
+		if records ? !has(seq,long(i)+1) : i>=len(row.items) { break }
 		_spend(h)?
 		if !strict { push(h.locals,Local {name:node.text,value:_number(long(i)+1)}) }
 		if value!="" { push(h.locals,Local {name:value,value:records ? seq[long(i)+1] : _number(row.items[i])}) }
@@ -1210,6 +1229,7 @@ fn _multiple(h:Hook,g:game.Game,node:syntax.Node) -> ! {
 		if place.target.op=="assign" { _assign(h,place.target.text,value)? }
 		else if let row = place.row {
 			let key = place.index??_nil()
+			if row.kind==NIL&&place.target.text!="" { fail("attempt to index a nil value (field '"+place.target.text+"')") }
 			let owner = len(h.meta)>0 ? (base.access(h,row,key,true)?) : row
 			_put(h,owner,key,value)?
 		} else { _store(h,place.target,place.index,value)? }
@@ -1261,6 +1281,7 @@ fn _block(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
 			let table = _expr(h,g,node.args[0])?
 			let key = _expr(h,g,node.args[1])?
 			let value = _expr(h,g,node.args[2])?
+			if table.kind==NIL&&node.text!="" { fail("attempt to index a nil value (field '"+node.text+"')") }
 			let owner = len(h.meta)>0 ? (base.access(h,table,key,true)?) : table
 			_put(h,owner,key,value)?
 		} else if node.op=="store"||node.op=="set" {

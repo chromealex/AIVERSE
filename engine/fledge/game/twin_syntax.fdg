@@ -464,6 +464,12 @@ fn _target(r:_Reader,depth:int,local:bool) -> Node! {
 		let owner = _peek(r)
 		let state = _state(r,depth)?
 		if state.op=="module" { fail("twin: module id is read-only") }
+		// NativeLua returns a fresh table. Editing it still evaluates
+		// the index and RHS but does not publish to NativeState.
+		if r.extended&&state.op=="array"&&(_peek(r)=="["||_peek(r)==".") {
+			let row = _proxy(r,owner,"state",state)
+			return Node {line:0,op:"edit",text:state.text=="" ? "?" : state.text,args:[row,_index(r,depth)?]}
+		}
 		let op = state.op=="array" ? "store" : "set"
 		return _proxy(r,owner,"state",Node {line:0,op,text:state.text,args:state.args})
 	}

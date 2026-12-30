@@ -3,6 +3,8 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/twin_array_copy_test.fdg",
+    "docs/agent-handoffs/fledge-clients-twin-array-copy.md",
     "engine/fledge/game/native_registry.fdg",
     "engine/fledge/game/native_code.fdg",
     "tests/fledge/modules/native_fallback_test.fdg",

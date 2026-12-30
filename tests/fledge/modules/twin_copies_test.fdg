@@ -43,8 +43,14 @@ test "twin copies share command arrays only inside one call" {
 	}
 }
 
-test "twin copies reject sparse or invalid edits without changing state" {
-	for body in ["a[0]=1","a[999999999]=1","a[1]=nil","a[1]=false","a[1]=fx.raw(5)","a[1]=7 error('oops')"] {
+test "twin copies validate only the raw sequence on writeback" {
+	for body in ["a[0]=1","a[999999999]=1"] {
+		let h = _hook("function tick(s) local a=s.a.r "+body+" s.a.r=a end")?
+		h.arrays["r"]=[4,5]
+		twin.tick(h,game.new_game())
+		assert h.errors==0&&len(h.arrays["r"])==2&&h.arrays["r"][0]==4&&h.arrays["r"][1]==5
+	}
+	for body in ["a[1]=nil","a[1]=false","a[1]=fx.raw(5)","a[1]=7 error('oops')"] {
 		let h = _hook("function tick(s) local a=s.a.r "+body+" s.a.r=a end")?
 		h.arrays["r"]=[4,5]
 		twin.tick(h,game.new_game())
