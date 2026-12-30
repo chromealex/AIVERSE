@@ -2,6 +2,7 @@
 // and value formatting live in desync. GPU-TWIN and SIMD exempt for serial replay and I/O.
 use desync as d
 use game/digest
+use game/hash_sections
 use game/headless_project as projects
 use game/headless_replay as files
 use game/match_run as sim
@@ -23,41 +24,12 @@ fn _bad(error: str) -> files.Reply = files.Reply { code: 2, out: "", error }
 fn _sum(h: d.DesyncHead) -> str = relaunch.hex16(unchecked(long(h.checksum)))
 fn _text(r: Report, at, size: int) -> str = str(bytes.slice(r.text, at, size))
 
-// Hash.h closes a section only on marks at the selected detail or coarser.
-// match_run.hash always begins with sim.tick. Labels carry no bytes in this pass.
-fn _sections(words: [long], detail: int, names: [u8]) -> [d.DesyncPart] {
-	let rows: [d.DesyncPart] = []
-	var h = digest.new_hasher()
-	var i = 0
-	while i<len(words) {
-		let k = words[i]
-		let v = words[i+1]
-		i += 2
-		if k==digest.SECTION||k==digest.LABEL||k==digest.TEXT||k==digest.RAW {
-			let n = int(v)
-			let at = i
-			i += (n+7)/8
-			if k==digest.SECTION {
-				let id = unchecked(u64(words[i]))
-				let level = int(words[i+1])
-				i += 2
-				if level>detail { continue }
-				if len(rows)>0 { rows[len(rows)-1].hash = unchecked(u64(h.at)) }
-				h = digest.new_hasher()
-				push(rows, d.DesyncPart {id, hash: 0, name: len(names), size: n, level: max(level, 1), first: 0, count: 0 })
-				for j in 0..n { push(names, int((words[at+j/8]>>(8*(j&7)))&255)) }
-			} else if k!=digest.LABEL {
-				if k==digest.TEXT { digest.narrow(h, n) }
-				for j in at..i { digest._fold(h, words[j], min(8, n-(j-at)*8)) }
-			}
-		} else if k==digest.NARROW||k==digest.SIGNED_NARROW { digest.narrow(h, v) }
-		else { digest.wide(h, v) }
-	}
-	if len(rows)>0 { rows[len(rows)-1].hash = unchecked(u64(h.at)) }
-	return rows
-}
+fn _sections(words:[long],detail:int,names:[u8])->[d.DesyncPart] =
+	hash_sections.collect(words,detail,false,names).parts
 
-fn _capture(a: options.Args, rep: replay.Replay, build: str, read: fn(str) -> str!, write: fn(str, [u8]) -> bool) -> files.Reply! {
+fn capture(a: options.Args, rep: replay.Replay, build: str, with_values:bool, read: fn(str) -> str!, write: fn(str, [u8]) -> bool) -> files.Reply! {
+	let why = replay.why_not_here(rep,build)
+	if why!="" { fail(why) }
 	let r = projects.restore_diagnostic(rep, read, -1, a.planet_hpa, a.vision_debug)?
 	for c in rep.commands { sim.inject(r, c) }
 	let target = min(a.desync_at, rep.end)
@@ -67,17 +39,18 @@ fn _capture(a: options.Args, rep: replay.Replay, build: str, read: fn(str) -> st
 	raw.by_parts = true
 	sim.hash(r, raw, true)
 	let text: [u8] = []
-	let rows = _sections(raw.said, a.desync_detail, text)
+	let captured = hash_sections.collect(raw.said,a.desync_detail,with_values,text)
+	let rows = captured.parts
 	let pieces = split(a.replay, "/")
 	let name = pieces[len(pieces)-1]
 	let state: [u8] = a.desync_state ? sim.write(r) : []
 	let h = d.DesyncHead {checksum, data_hash: unchecked(u64(rep.data_sum)), seed: rep.seed, tick: r.g.tick, fate: 0,
 		detail: a.desync_detail, build: len(text), build_size: len(build), label: len(text)+len(build), label_size: len(name),
-		state: 0, state_size: len(state), entries: len(rows), labels: 0, values: 0, has_values: false }
+		state: 0, state_size: len(state), entries: len(rows), labels: len(captured.labels), values: len(captured.values), has_values: with_values }
 	pairs.append(text, bytes.letters(build))
 	pairs.append(text, bytes.letters(name))
-	let out: [u8] = array(int(d.size_of(h, rows, [])), 0)
-	d.write(h, text, rows, [], [], state, out)
+	let out: [u8] = array(int(d.size_of(h, rows, captured.labels)), 0)
+	d.write(h, text, rows, captured.labels, captured.values, state, out)
 	if !write(a.desync_report, out) { fail("cannot write "+a.desync_report) }
 	return files.Reply { code: 0, out: $"Desync report: tick {h.tick}, checksum {_sum(h)}, {h.entries} sections -> {a.desync_report}", error: "" }
 }
@@ -159,7 +132,7 @@ fn run(a: options.Args, build: str, read: fn(str) -> [u8]!, write: fn(str, [u8])
 	let text: fn(str) -> str! = name => str(read(name)?)
 	if let data = read(a.replay) {
 		if let rep = files.validated(data, build, text) {
-			if let reply = _capture(a, rep, build, text, write) { return reply } else why { return _bad("desync report: "+why) }
+			if let reply = capture(a, rep, build, false, text, write) { return reply } else why { return _bad("desync report: "+why) }
 		} else why { return _bad("replay: "+why) }
 	}
 	return _bad("replay: cannot open "+a.replay)

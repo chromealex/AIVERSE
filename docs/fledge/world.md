@@ -767,3 +767,10 @@ See [observed run completion](../agent-handoffs/fledge-world-playtest-finish.md)
 Keep sampling the same seeded stream until flat path benchmarks have all
 requested pairs. Retain the navigation and local tile budgets and the
 fully blocked map diagnostic. See [sparse paths](../agent-handoffs/fledge-world-bench-sparse.md).
+
+### Match checksum sections and optional values
+
+Collect per-section hashes and optional primitive values from the same
+digest stream for replay diagnostics. Preserve labels, skipped detail
+marks and the initial unnamed bytes. The headless CLI retains compact
+reports by default. See [checksum sections](../agent-handoffs/fledge-world-hash-sections.md).

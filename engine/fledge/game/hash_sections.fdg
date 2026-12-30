@@ -1,0 +1,112 @@
+// engine/core/Hash.h: consume a trusted digest.Hasher.said stream.
+// GPU-TWIN and SIMD exempt for serial FNV and diagnostic value ordering.
+use desync as d
+use encoding
+use game/digest
+use game/num
+use game/pairs
+use match_bytes as bytes
+
+struct Sections {
+	text:[u8]
+	parts:[d.DesyncPart]
+	labels:[d.DesyncLabel]
+	values:[d.DesyncValue]
+}
+
+fn _part(s:Sections,id:u64,level,size:int) {
+	push(s.parts,d.DesyncPart {id,hash:0,name:len(s.text),size,level:max(1,min(255,level)),first:len(s.values),count:0})
+}
+
+fn _close(s:Sections,h:digest.Hasher) {
+	if len(s.parts)==0 {
+		// Native closeSection discards pending values if no bytes were fed.
+		if h.at==digest._START { pairs.clear(s.values); return }
+		_part(s,0,1,7)
+		s.parts[0].first = 0
+		pairs.append(s.text,bytes.letters("(start)"))
+	}
+	let i = len(s.parts)-1
+	s.parts[i].hash = unchecked(u64(h.at))
+	s.parts[i].count = len(s.values)-s.parts[i].first
+}
+
+fn _copy(dst:[u8],words:[long],at,n:int) {
+	for j in 0..n { push(dst,int((words[at+j/8]>>(8*(j&7)))&255)) }
+}
+
+fn _label(s:Sections,ids:{str:int},words:[long],at,n,previous:int)->int {
+	let name:[u8] = []
+	_copy(name,words,at,n)
+	let key = str(name)
+	if has(ids,key) { return ids[key] }
+	if len(s.labels)>=65535 { return previous }
+	let id = len(s.labels)
+	ids[key] = id
+	push(s.labels,d.DesyncLabel {at:len(s.text),size:n})
+	pairs.append(s.text,name)
+	return id
+}
+
+fn _record(s:Sections,label,kind:int,v:long,number:f64) {
+	push(s.values,d.DesyncValue {kind,label,bits:unchecked(u64(v)),number:encoding.f64_bits(number)})
+}
+
+fn _scalar(s:Sections,label:int,k,v:long) {
+	let bits = unchecked(u64(v))
+	if k==digest.NUMBER {
+		_record(s,label,num.FLOAT ? 'd' : 'x',v,num.float(num.of_bits(bits)))
+	} else if k==digest.SIGNED_WIDE||k==digest.SIGNED_NARROW {
+		let signed = k==digest.SIGNED_NARROW ? long(unchecked(int(v))) : v
+		_record(s,label,'i',signed,f64(signed))
+	} else {
+		_record(s,label,'u',v,f64(bits))
+	}
+}
+
+fn collect(words:[long],detail:int,with_values:bool,text:[u8])->Sections {
+	let s = Sections {text,parts:[],labels:[],values:[]}
+	let ids:{str:int} = {}
+	var label = 0
+	if with_values { label = _label(s,ids,words,0,0,0) }
+	let h = digest.new_hasher()
+	var i = 0
+	while i<len(words) {
+		let k = words[i]
+		let v = words[i+1]
+		i += 2
+		if k==digest.SECTION||k==digest.LABEL||k==digest.TEXT||k==digest.RAW {
+			let n = int(v)
+			let at = i
+			i += (n+7)/8
+			if k==digest.SECTION {
+				let id = unchecked(u64(words[i]))
+				let level = int(words[i+1])
+				i += 2
+				if level>detail { continue }
+				_close(s,h)
+				h.at = digest._START
+				label = 0
+				_part(s,id,level,n)
+				_copy(text,words,at,n)
+			} else if k==digest.LABEL {
+				if with_values { label = _label(s,ids,words,at,n,label) }
+			} else {
+				if k==digest.TEXT { digest.narrow(h,n) }
+				for j in at..i { digest._fold(h,words[j],min(8,n-(j-at)*8)) }
+				if with_values {
+					// A string's value omits the length prefix used by the section hash.
+					let value = digest.new_hasher()
+					for j in at..i { digest._fold(value,words[j],min(8,n-(j-at)*8)) }
+					_record(s,label,k==digest.TEXT ? 's' : 'b',value.at,f64(n))
+				}
+			}
+		} else {
+			if k==digest.NARROW||k==digest.SIGNED_NARROW { digest.narrow(h,v) }
+			else { digest.wide(h,v) }
+			if with_values { _scalar(s,label,k,v) }
+		}
+	}
+	_close(s,h)
+	return s
+}
