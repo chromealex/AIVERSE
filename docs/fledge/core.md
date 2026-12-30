@@ -620,3 +620,9 @@ a restored in-flight job and the cache eviction and invalidation cases.
 Compare cube and geodesic cells against the original spatial API, including
 Q16 centres, seam neighbours, chords, Q32 areas and rotation at antipodes.
 Reuse the existing geodesic and cube math. See [topology checks](../agent-handoffs/fledge-core-sphere-topology.md).
+
+### Compiler and Box3D package
+
+Raise every generated library together. Refresh all direct git dependency
+locks from a clean home, including box3d in the engine, check locked fetch,
+regenerate all targets and run module tests before switching physics callers.

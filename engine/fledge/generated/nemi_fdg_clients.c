@@ -1641,8 +1641,8 @@ struct S_random_Pcg { uint64_t f0; uint64_t f1; };
 _Static_assert((sizeof(struct S_random_Pcg) + 7) / 8 == 2, "layout");
 _Static_assert(__builtin_offsetof(struct S_random_Pcg, f0) == 0, "layout");
 _Static_assert(__builtin_offsetof(struct S_random_Pcg, f1) == 8, "layout");
-struct S_0globals { tn_arr * f0; tn_arr * f1; tn_arr * f2; tn_arr * f3; tn_arr * f4; tn_arr * f5; tn_arr * f6; tn_arr * f7; tn_arr * f8; tn_arr * f9; tn_arr * f10; tn_arr * f11; tn_arr * f12; tn_arr * f13; tn_arr * f14; tn_arr * f15; tn_arr * f16; tn_arr * f17; tn_arr * f18; tn_arr * f19; tn_map * f20; tn_arr * f21; tn_arr * f22; tn_arr * f23; tn_arr * f24; tn_arr * f25; tn_arr * f26; tn_arr * f27; tn_arr * f28; tn_arr * f29; tn_arr * f30; tn_arr * f31; tn_arr * f32; tn_arr * f33; tn_arr * f34; tn_arr * f35; tn_arr * f36; tn_arr * f37; tn_arr * f38; tn_arr * f39; tn_arr * f40; tn_arr * f41; tn_arr * f42; tn_arr * f43; tn_arr * f44; tn_arr * f45; tn_arr * f46; tn_arr * f47; tn_arr * f48; tn_arr * f49; tn_arr * f50; tn_arr * f51; tn_arr * f52; S_city_CityTold f53; tn_arr * f54; tn_arr * f55; tn_arr * f56; tn_arr * f57; tn_arr * f58; tn_arr * f59; tn_arr * f60; tn_arr * f61; tn_arr * f62; tn_arr * f63; tn_arr * f64; tn_arr * f65; tn_arr * f66; tn_arr * f67; tn_arr * f68; tn_arr * f69; tn_arr * f70; tn_arr * f71; tn_arr * f72; tn_arr * f73; tn_arr * f74; tn_arr * f75; tn_arr * f76; tn_arr * f77; tn_arr * f78; tn_arr * f79; tn_arr * f80; tn_arr * f81; tn_arr * f82; tn_arr * f83; tn_arr * f84; tn_arr * f85; tn_arr * f86; tn_arr * f87; tn_arr * f88; S_replica_layout_ReplicaValue f89; S_replica_server_ReplicaThing f90; S_replica_host_ReplicaMore f91; S_replica_server_ReplicaTrack f92; S_replica_host_ReplicaPeerCounts f93; S_replica_server_ReplicaPick f95; S_replica_server_ReplicaEvent f97; S_replica_layout_ReplicaValue f98; tn_arr * f99; tn_arr * f100; tn_arr * f101; S_sound_mixer_MixField f103; tn_arr * f104; tn_arr * f105; tn_arr * f106; tn_arr * f107; tn_arr * f108; tn_arr * f109; tn_arr * f110; tn_arr * f111; tn_arr * f112; tn_arr * f113; tn_arr * f114; tn_arr * f115; tn_arr * f116; tn_arr * f117; tn_arr * f118; tn_arr * f119; tn_arr * f120; tn_arr * f121; tn_arr * f122; tn_arr * f123; tn_arr * f124; tn_arr * f125; tn_arr * f126; tn_arr * f127; tn_arr * f128; tn_arr * f129; tn_arr * f130; tn_arr * f131; tn_arr * f132; tn_arr * f133; tn_arr * f134; tn_arr * f135; tn_arr * f136; tn_arr * f137; tn_arr * f138; tn_arr * f139; tn_arr * f140; tn_arr * f142; tn_arr * f143; tn_arr * f144; tn_arr * f145; tn_arr * f146; tn_arr * f147; tn_arr * f148; tn_arr * f149; tn_arr * f150; tn_arr * f151; tn_arr * f152; tn_arr * f153; double f157; double f158; double f159; double f160; double f161; tn_str * f163; tn_arr * f165; tn_arr * f166; tn_arr * f167; tn_arr * f168; tn_arr * f169; tn_arr * f170; tn_str * f171; double f172; tn_arr * f173; tn_arr * f174; tn_arr * f175; int64_t f176; tn_arr * f177; tn_arr * f178; tn_arr * f179; tn_arr * f180; tn_arr * f181; tn_arr * f182; tn_arr * f183; tn_arr * f184; tn_arr * f185; tn_arr * f188; S_trees_Spot f189; tn_arr * f190; tn_arr * f191; tn_arr * f192; tn_arr * f193; tn_arr * f194; tn_arr * f195; tn_arr * f196; tn_arr * f197; tn_arr * f198; tn_arr * f199; tn_arr * f200; tn_arr * f201; S_real_Float f202; tn_arr * f203; tn_arr * f204; tn_arr * f205; tn_arr * f206; tn_arr * f207; tn_arr * f208; tn_arr * f209; tn_map * f210; tn_arr * f211; tn_arr * f212; tn_arr * f213; tn_arr * f214; tn_arr * f215; tn_arr * f216; tn_arr * f217; tn_arr * f218; tn_arr * f219; tn_arr * f220; tn_arr * f221; tn_arr * f222; tn_arr * f223; tn_arr * f224; tn_arr * f225; tn_arr * f226; tn_arr * f227; tn_arr * f228; tn_arr * f229; tn_arr * f230; tn_arr * f231; tn_arr * f232; tn_arr * f233; tn_arr * f234; tn_arr * f235; tn_arr * f236; tn_arr * f237; tn_arr * f238; tn_arr * f239; tn_map * f240; tn_arr * f241; tn_arr * f242; tn_arr * f243; tn_arr * f244; tn_arr * f245; tn_arr * f246; tn_arr * f247; tn_arr * f248; tn_arr * f249; tn_arr * f250; tn_arr * f251; int64_t f252; tn_u128 f254 TN_WIDE_MEMBER; tn_u128 f255 TN_WIDE_MEMBER; tn_arr * f256; tn_arr * f257; tn_arr * f258; tn_arr * f259; tn_arr * f260; tn_arr * f261; tn_arr * f262; tn_arr * f263; tn_arr * f264; tn_arr * f265; tn_arr * f266; tn_arr * f267; tn_arr * f268; tn_arr * f269; tn_arr * f270; tn_map * f271; tn_map * f272; tn_map * f273; tn_map * f274; tn_arr * f275; tn_arr * f276; S_replica_server_ReplicaSpot f94; S_replica_server_ReplicaRank f96; S_sound_space_SoundGrid f102; int32_t f141; int32_t f154; int32_t f155; int32_t f156; int32_t f162; int32_t f164; int32_t f186; int32_t f187; int32_t f253; float f277; };
-_Static_assert((sizeof(struct S_0globals) + 7) / 8 == 325, "layout");
+struct S_0globals { tn_arr * f0; tn_arr * f1; tn_arr * f2; tn_arr * f3; tn_arr * f4; tn_arr * f5; tn_arr * f6; tn_arr * f7; tn_arr * f8; tn_arr * f9; tn_arr * f10; tn_arr * f11; tn_arr * f12; tn_arr * f13; tn_arr * f14; tn_arr * f15; tn_arr * f16; tn_arr * f17; tn_arr * f18; tn_arr * f19; tn_map * f20; tn_arr * f21; tn_arr * f22; tn_arr * f23; tn_arr * f24; tn_arr * f25; tn_arr * f26; tn_arr * f27; tn_arr * f28; tn_arr * f29; tn_arr * f30; tn_arr * f31; tn_arr * f32; tn_arr * f33; tn_arr * f34; tn_arr * f35; tn_arr * f36; tn_arr * f37; tn_arr * f38; tn_arr * f39; tn_arr * f40; tn_arr * f41; tn_arr * f42; tn_arr * f43; tn_arr * f44; tn_arr * f45; tn_arr * f46; tn_arr * f47; tn_arr * f48; tn_arr * f49; tn_arr * f50; tn_arr * f51; tn_arr * f52; S_city_CityTold f53; tn_arr * f54; tn_arr * f55; tn_arr * f56; tn_arr * f57; tn_arr * f58; tn_arr * f59; tn_arr * f60; tn_arr * f61; tn_arr * f62; tn_arr * f63; tn_arr * f64; tn_arr * f65; tn_arr * f66; tn_arr * f67; tn_arr * f68; tn_arr * f69; tn_arr * f70; tn_arr * f71; tn_arr * f72; tn_arr * f73; tn_arr * f74; tn_arr * f75; tn_arr * f76; tn_arr * f77; tn_arr * f78; tn_arr * f79; tn_arr * f80; tn_arr * f81; tn_arr * f82; tn_arr * f83; tn_arr * f84; tn_arr * f85; tn_arr * f86; tn_arr * f87; tn_arr * f88; S_replica_layout_ReplicaValue f89; S_replica_server_ReplicaThing f90; S_replica_host_ReplicaMore f91; S_replica_server_ReplicaTrack f92; S_replica_host_ReplicaPeerCounts f93; S_replica_server_ReplicaPick f95; S_replica_server_ReplicaEvent f97; S_replica_layout_ReplicaValue f98; tn_arr * f99; tn_arr * f100; tn_arr * f101; S_sound_mixer_MixField f103; tn_arr * f104; tn_arr * f105; tn_arr * f106; tn_arr * f107; tn_arr * f108; tn_arr * f109; tn_arr * f110; tn_arr * f111; tn_arr * f112; tn_arr * f113; tn_arr * f114; tn_arr * f115; tn_arr * f116; tn_arr * f117; tn_arr * f118; tn_arr * f119; tn_arr * f120; tn_arr * f121; tn_arr * f122; tn_arr * f123; tn_arr * f124; tn_arr * f125; tn_arr * f126; tn_arr * f127; tn_arr * f128; tn_arr * f129; tn_arr * f130; tn_arr * f131; tn_arr * f132; tn_arr * f133; tn_arr * f134; tn_arr * f135; tn_arr * f136; tn_arr * f137; tn_arr * f138; tn_arr * f139; tn_arr * f140; tn_arr * f142; tn_arr * f143; tn_arr * f144; tn_arr * f145; tn_arr * f146; tn_arr * f147; tn_arr * f148; tn_arr * f149; tn_arr * f150; tn_arr * f151; tn_arr * f152; tn_arr * f153; double f157; double f158; double f159; double f160; double f161; tn_str * f163; tn_arr * f165; tn_arr * f166; tn_arr * f167; tn_arr * f168; tn_arr * f169; tn_arr * f170; tn_str * f171; double f172; tn_arr * f173; tn_arr * f174; tn_arr * f175; int64_t f176; tn_arr * f177; tn_arr * f178; tn_arr * f179; tn_arr * f180; tn_arr * f181; tn_arr * f182; tn_arr * f183; tn_arr * f184; tn_arr * f185; tn_arr * f188; S_trees_Spot f189; tn_arr * f190; tn_arr * f191; tn_arr * f192; tn_arr * f193; tn_arr * f194; tn_arr * f195; tn_arr * f196; tn_arr * f197; tn_arr * f198; tn_arr * f199; tn_arr * f200; tn_arr * f201; S_real_Float f202; tn_arr * f203; tn_arr * f204; tn_arr * f205; tn_arr * f206; tn_arr * f207; tn_arr * f208; tn_arr * f209; tn_map * f210; tn_arr * f211; tn_arr * f212; tn_arr * f213; tn_arr * f214; tn_arr * f215; tn_arr * f216; tn_arr * f217; tn_arr * f218; tn_arr * f219; tn_arr * f220; tn_arr * f221; tn_arr * f222; tn_arr * f223; tn_arr * f224; tn_arr * f225; tn_arr * f226; tn_arr * f227; tn_arr * f228; tn_arr * f229; tn_arr * f230; tn_arr * f231; tn_arr * f232; tn_arr * f233; tn_arr * f234; tn_arr * f235; tn_arr * f236; tn_arr * f237; tn_arr * f238; tn_arr * f239; tn_arr * f240; tn_arr * f241; tn_map * f242; tn_arr * f243; tn_arr * f244; tn_arr * f245; tn_arr * f246; tn_arr * f247; tn_arr * f248; tn_arr * f249; tn_arr * f250; tn_arr * f251; tn_arr * f252; tn_arr * f253; int64_t f254; tn_u128 f256 TN_WIDE_MEMBER; tn_u128 f257 TN_WIDE_MEMBER; tn_arr * f258; tn_arr * f259; tn_arr * f260; tn_arr * f261; tn_arr * f262; tn_arr * f263; tn_arr * f264; tn_arr * f265; tn_arr * f266; tn_arr * f267; tn_arr * f268; tn_arr * f269; tn_arr * f270; tn_arr * f271; tn_arr * f272; tn_map * f273; tn_map * f274; tn_map * f275; tn_map * f276; tn_arr * f277; tn_arr * f278; S_replica_server_ReplicaSpot f94; S_replica_server_ReplicaRank f96; S_sound_space_SoundGrid f102; int32_t f141; int32_t f154; int32_t f155; int32_t f156; int32_t f162; int32_t f164; int32_t f186; int32_t f187; int32_t f255; float f279; };
+_Static_assert((sizeof(struct S_0globals) + 7) / 8 == 327, "layout");
 _Static_assert(__builtin_offsetof(struct S_0globals, f0) == 0, "layout");
 _Static_assert(__builtin_offsetof(struct S_0globals, f1) == 8, "layout");
 _Static_assert(__builtin_offsetof(struct S_0globals, f2) == 16, "layout");
@@ -1885,10 +1885,10 @@ _Static_assert(__builtin_offsetof(struct S_0globals, f249) == 2256, "layout");
 _Static_assert(__builtin_offsetof(struct S_0globals, f250) == 2264, "layout");
 _Static_assert(__builtin_offsetof(struct S_0globals, f251) == 2272, "layout");
 _Static_assert(__builtin_offsetof(struct S_0globals, f252) == 2280, "layout");
-_Static_assert(__builtin_offsetof(struct S_0globals, f254) == 2288, "layout");
-_Static_assert(__builtin_offsetof(struct S_0globals, f255) == 2304, "layout");
-_Static_assert(__builtin_offsetof(struct S_0globals, f256) == 2320, "layout");
-_Static_assert(__builtin_offsetof(struct S_0globals, f257) == 2328, "layout");
+_Static_assert(__builtin_offsetof(struct S_0globals, f253) == 2288, "layout");
+_Static_assert(__builtin_offsetof(struct S_0globals, f254) == 2296, "layout");
+_Static_assert(__builtin_offsetof(struct S_0globals, f256) == 2304, "layout");
+_Static_assert(__builtin_offsetof(struct S_0globals, f257) == 2320, "layout");
 _Static_assert(__builtin_offsetof(struct S_0globals, f258) == 2336, "layout");
 _Static_assert(__builtin_offsetof(struct S_0globals, f259) == 2344, "layout");
 _Static_assert(__builtin_offsetof(struct S_0globals, f260) == 2352, "layout");
@@ -1908,19 +1908,21 @@ _Static_assert(__builtin_offsetof(struct S_0globals, f273) == 2456, "layout");
 _Static_assert(__builtin_offsetof(struct S_0globals, f274) == 2464, "layout");
 _Static_assert(__builtin_offsetof(struct S_0globals, f275) == 2472, "layout");
 _Static_assert(__builtin_offsetof(struct S_0globals, f276) == 2480, "layout");
-_Static_assert(__builtin_offsetof(struct S_0globals, f94) == 2488, "layout");
-_Static_assert(__builtin_offsetof(struct S_0globals, f96) == 2520, "layout");
-_Static_assert(__builtin_offsetof(struct S_0globals, f102) == 2532, "layout");
-_Static_assert(__builtin_offsetof(struct S_0globals, f141) == 2560, "layout");
-_Static_assert(__builtin_offsetof(struct S_0globals, f154) == 2564, "layout");
-_Static_assert(__builtin_offsetof(struct S_0globals, f155) == 2568, "layout");
-_Static_assert(__builtin_offsetof(struct S_0globals, f156) == 2572, "layout");
-_Static_assert(__builtin_offsetof(struct S_0globals, f162) == 2576, "layout");
-_Static_assert(__builtin_offsetof(struct S_0globals, f164) == 2580, "layout");
-_Static_assert(__builtin_offsetof(struct S_0globals, f186) == 2584, "layout");
-_Static_assert(__builtin_offsetof(struct S_0globals, f187) == 2588, "layout");
-_Static_assert(__builtin_offsetof(struct S_0globals, f253) == 2592, "layout");
-_Static_assert(__builtin_offsetof(struct S_0globals, f277) == 2596, "layout");
+_Static_assert(__builtin_offsetof(struct S_0globals, f277) == 2488, "layout");
+_Static_assert(__builtin_offsetof(struct S_0globals, f278) == 2496, "layout");
+_Static_assert(__builtin_offsetof(struct S_0globals, f94) == 2504, "layout");
+_Static_assert(__builtin_offsetof(struct S_0globals, f96) == 2536, "layout");
+_Static_assert(__builtin_offsetof(struct S_0globals, f102) == 2548, "layout");
+_Static_assert(__builtin_offsetof(struct S_0globals, f141) == 2576, "layout");
+_Static_assert(__builtin_offsetof(struct S_0globals, f154) == 2580, "layout");
+_Static_assert(__builtin_offsetof(struct S_0globals, f155) == 2584, "layout");
+_Static_assert(__builtin_offsetof(struct S_0globals, f156) == 2588, "layout");
+_Static_assert(__builtin_offsetof(struct S_0globals, f162) == 2592, "layout");
+_Static_assert(__builtin_offsetof(struct S_0globals, f164) == 2596, "layout");
+_Static_assert(__builtin_offsetof(struct S_0globals, f186) == 2600, "layout");
+_Static_assert(__builtin_offsetof(struct S_0globals, f187) == 2604, "layout");
+_Static_assert(__builtin_offsetof(struct S_0globals, f255) == 2608, "layout");
+_Static_assert(__builtin_offsetof(struct S_0globals, f279) == 2612, "layout");
 typedef struct { int32_t tag; tn_str * f0; } V_93a359bc_2;
 _Static_assert((sizeof(V_93a359bc_2) + 7) / 8 == 2, "layout");
 _Static_assert(__builtin_offsetof(V_93a359bc_2, f0) == 8, "layout");
@@ -1931,7 +1933,7 @@ typedef struct { int32_t tag; tn_str * f0; } V_93a359bc_10;
 _Static_assert((sizeof(V_93a359bc_10) + 7) / 8 == 2, "layout");
 _Static_assert(__builtin_offsetof(V_93a359bc_10, f0) == 8, "layout");
 #else
-struct S_0globals { S_city_CityTold f53; S_replica_layout_ReplicaValue f89; S_replica_server_ReplicaThing f90; S_replica_host_ReplicaMore f91; S_replica_server_ReplicaTrack f92; S_replica_host_ReplicaPeerCounts f93; S_replica_server_ReplicaPick f95; S_replica_server_ReplicaEvent f97; S_replica_layout_ReplicaValue f98; S_sound_mixer_MixField f103; double f157; double f158; double f159; double f160; double f161; double f172; int64_t f176; S_trees_Spot f189; S_real_Float f202; int64_t f252; tn_u128 f254 TN_WIDE_MEMBER; tn_u128 f255 TN_WIDE_MEMBER; tn_arr * f0; tn_arr * f1; tn_arr * f2; tn_arr * f3; tn_arr * f4; tn_arr * f5; tn_arr * f6; tn_arr * f7; tn_arr * f8; tn_arr * f9; tn_arr * f10; tn_arr * f11; tn_arr * f12; tn_arr * f13; tn_arr * f14; tn_arr * f15; tn_arr * f16; tn_arr * f17; tn_arr * f18; tn_arr * f19; tn_map * f20; tn_arr * f21; tn_arr * f22; tn_arr * f23; tn_arr * f24; tn_arr * f25; tn_arr * f26; tn_arr * f27; tn_arr * f28; tn_arr * f29; tn_arr * f30; tn_arr * f31; tn_arr * f32; tn_arr * f33; tn_arr * f34; tn_arr * f35; tn_arr * f36; tn_arr * f37; tn_arr * f38; tn_arr * f39; tn_arr * f40; tn_arr * f41; tn_arr * f42; tn_arr * f43; tn_arr * f44; tn_arr * f45; tn_arr * f46; tn_arr * f47; tn_arr * f48; tn_arr * f49; tn_arr * f50; tn_arr * f51; tn_arr * f52; tn_arr * f54; tn_arr * f55; tn_arr * f56; tn_arr * f57; tn_arr * f58; tn_arr * f59; tn_arr * f60; tn_arr * f61; tn_arr * f62; tn_arr * f63; tn_arr * f64; tn_arr * f65; tn_arr * f66; tn_arr * f67; tn_arr * f68; tn_arr * f69; tn_arr * f70; tn_arr * f71; tn_arr * f72; tn_arr * f73; tn_arr * f74; tn_arr * f75; tn_arr * f76; tn_arr * f77; tn_arr * f78; tn_arr * f79; tn_arr * f80; tn_arr * f81; tn_arr * f82; tn_arr * f83; tn_arr * f84; tn_arr * f85; tn_arr * f86; tn_arr * f87; tn_arr * f88; S_replica_server_ReplicaSpot f94; S_replica_server_ReplicaRank f96; tn_arr * f99; tn_arr * f100; tn_arr * f101; S_sound_space_SoundGrid f102; tn_arr * f104; tn_arr * f105; tn_arr * f106; tn_arr * f107; tn_arr * f108; tn_arr * f109; tn_arr * f110; tn_arr * f111; tn_arr * f112; tn_arr * f113; tn_arr * f114; tn_arr * f115; tn_arr * f116; tn_arr * f117; tn_arr * f118; tn_arr * f119; tn_arr * f120; tn_arr * f121; tn_arr * f122; tn_arr * f123; tn_arr * f124; tn_arr * f125; tn_arr * f126; tn_arr * f127; tn_arr * f128; tn_arr * f129; tn_arr * f130; tn_arr * f131; tn_arr * f132; tn_arr * f133; tn_arr * f134; tn_arr * f135; tn_arr * f136; tn_arr * f137; tn_arr * f138; tn_arr * f139; tn_arr * f140; int32_t f141; tn_arr * f142; tn_arr * f143; tn_arr * f144; tn_arr * f145; tn_arr * f146; tn_arr * f147; tn_arr * f148; tn_arr * f149; tn_arr * f150; tn_arr * f151; tn_arr * f152; tn_arr * f153; int32_t f154; int32_t f155; int32_t f156; int32_t f162; tn_str * f163; int32_t f164; tn_arr * f165; tn_arr * f166; tn_arr * f167; tn_arr * f168; tn_arr * f169; tn_arr * f170; tn_str * f171; tn_arr * f173; tn_arr * f174; tn_arr * f175; tn_arr * f177; tn_arr * f178; tn_arr * f179; tn_arr * f180; tn_arr * f181; tn_arr * f182; tn_arr * f183; tn_arr * f184; tn_arr * f185; int32_t f186; int32_t f187; tn_arr * f188; tn_arr * f190; tn_arr * f191; tn_arr * f192; tn_arr * f193; tn_arr * f194; tn_arr * f195; tn_arr * f196; tn_arr * f197; tn_arr * f198; tn_arr * f199; tn_arr * f200; tn_arr * f201; tn_arr * f203; tn_arr * f204; tn_arr * f205; tn_arr * f206; tn_arr * f207; tn_arr * f208; tn_arr * f209; tn_map * f210; tn_arr * f211; tn_arr * f212; tn_arr * f213; tn_arr * f214; tn_arr * f215; tn_arr * f216; tn_arr * f217; tn_arr * f218; tn_arr * f219; tn_arr * f220; tn_arr * f221; tn_arr * f222; tn_arr * f223; tn_arr * f224; tn_arr * f225; tn_arr * f226; tn_arr * f227; tn_arr * f228; tn_arr * f229; tn_arr * f230; tn_arr * f231; tn_arr * f232; tn_arr * f233; tn_arr * f234; tn_arr * f235; tn_arr * f236; tn_arr * f237; tn_arr * f238; tn_arr * f239; tn_map * f240; tn_arr * f241; tn_arr * f242; tn_arr * f243; tn_arr * f244; tn_arr * f245; tn_arr * f246; tn_arr * f247; tn_arr * f248; tn_arr * f249; tn_arr * f250; tn_arr * f251; int32_t f253; tn_arr * f256; tn_arr * f257; tn_arr * f258; tn_arr * f259; tn_arr * f260; tn_arr * f261; tn_arr * f262; tn_arr * f263; tn_arr * f264; tn_arr * f265; tn_arr * f266; tn_arr * f267; tn_arr * f268; tn_arr * f269; tn_arr * f270; tn_map * f271; tn_map * f272; tn_map * f273; tn_map * f274; tn_arr * f275; tn_arr * f276; float f277; };
+struct S_0globals { S_city_CityTold f53; S_replica_layout_ReplicaValue f89; S_replica_server_ReplicaThing f90; S_replica_host_ReplicaMore f91; S_replica_server_ReplicaTrack f92; S_replica_host_ReplicaPeerCounts f93; S_replica_server_ReplicaPick f95; S_replica_server_ReplicaEvent f97; S_replica_layout_ReplicaValue f98; S_sound_mixer_MixField f103; double f157; double f158; double f159; double f160; double f161; double f172; int64_t f176; S_trees_Spot f189; S_real_Float f202; int64_t f254; tn_u128 f256 TN_WIDE_MEMBER; tn_u128 f257 TN_WIDE_MEMBER; tn_arr * f0; tn_arr * f1; tn_arr * f2; tn_arr * f3; tn_arr * f4; tn_arr * f5; tn_arr * f6; tn_arr * f7; tn_arr * f8; tn_arr * f9; tn_arr * f10; tn_arr * f11; tn_arr * f12; tn_arr * f13; tn_arr * f14; tn_arr * f15; tn_arr * f16; tn_arr * f17; tn_arr * f18; tn_arr * f19; tn_map * f20; tn_arr * f21; tn_arr * f22; tn_arr * f23; tn_arr * f24; tn_arr * f25; tn_arr * f26; tn_arr * f27; tn_arr * f28; tn_arr * f29; tn_arr * f30; tn_arr * f31; tn_arr * f32; tn_arr * f33; tn_arr * f34; tn_arr * f35; tn_arr * f36; tn_arr * f37; tn_arr * f38; tn_arr * f39; tn_arr * f40; tn_arr * f41; tn_arr * f42; tn_arr * f43; tn_arr * f44; tn_arr * f45; tn_arr * f46; tn_arr * f47; tn_arr * f48; tn_arr * f49; tn_arr * f50; tn_arr * f51; tn_arr * f52; tn_arr * f54; tn_arr * f55; tn_arr * f56; tn_arr * f57; tn_arr * f58; tn_arr * f59; tn_arr * f60; tn_arr * f61; tn_arr * f62; tn_arr * f63; tn_arr * f64; tn_arr * f65; tn_arr * f66; tn_arr * f67; tn_arr * f68; tn_arr * f69; tn_arr * f70; tn_arr * f71; tn_arr * f72; tn_arr * f73; tn_arr * f74; tn_arr * f75; tn_arr * f76; tn_arr * f77; tn_arr * f78; tn_arr * f79; tn_arr * f80; tn_arr * f81; tn_arr * f82; tn_arr * f83; tn_arr * f84; tn_arr * f85; tn_arr * f86; tn_arr * f87; tn_arr * f88; S_replica_server_ReplicaSpot f94; S_replica_server_ReplicaRank f96; tn_arr * f99; tn_arr * f100; tn_arr * f101; S_sound_space_SoundGrid f102; tn_arr * f104; tn_arr * f105; tn_arr * f106; tn_arr * f107; tn_arr * f108; tn_arr * f109; tn_arr * f110; tn_arr * f111; tn_arr * f112; tn_arr * f113; tn_arr * f114; tn_arr * f115; tn_arr * f116; tn_arr * f117; tn_arr * f118; tn_arr * f119; tn_arr * f120; tn_arr * f121; tn_arr * f122; tn_arr * f123; tn_arr * f124; tn_arr * f125; tn_arr * f126; tn_arr * f127; tn_arr * f128; tn_arr * f129; tn_arr * f130; tn_arr * f131; tn_arr * f132; tn_arr * f133; tn_arr * f134; tn_arr * f135; tn_arr * f136; tn_arr * f137; tn_arr * f138; tn_arr * f139; tn_arr * f140; int32_t f141; tn_arr * f142; tn_arr * f143; tn_arr * f144; tn_arr * f145; tn_arr * f146; tn_arr * f147; tn_arr * f148; tn_arr * f149; tn_arr * f150; tn_arr * f151; tn_arr * f152; tn_arr * f153; int32_t f154; int32_t f155; int32_t f156; int32_t f162; tn_str * f163; int32_t f164; tn_arr * f165; tn_arr * f166; tn_arr * f167; tn_arr * f168; tn_arr * f169; tn_arr * f170; tn_str * f171; tn_arr * f173; tn_arr * f174; tn_arr * f175; tn_arr * f177; tn_arr * f178; tn_arr * f179; tn_arr * f180; tn_arr * f181; tn_arr * f182; tn_arr * f183; tn_arr * f184; tn_arr * f185; int32_t f186; int32_t f187; tn_arr * f188; tn_arr * f190; tn_arr * f191; tn_arr * f192; tn_arr * f193; tn_arr * f194; tn_arr * f195; tn_arr * f196; tn_arr * f197; tn_arr * f198; tn_arr * f199; tn_arr * f200; tn_arr * f201; tn_arr * f203; tn_arr * f204; tn_arr * f205; tn_arr * f206; tn_arr * f207; tn_arr * f208; tn_arr * f209; tn_map * f210; tn_arr * f211; tn_arr * f212; tn_arr * f213; tn_arr * f214; tn_arr * f215; tn_arr * f216; tn_arr * f217; tn_arr * f218; tn_arr * f219; tn_arr * f220; tn_arr * f221; tn_arr * f222; tn_arr * f223; tn_arr * f224; tn_arr * f225; tn_arr * f226; tn_arr * f227; tn_arr * f228; tn_arr * f229; tn_arr * f230; tn_arr * f231; tn_arr * f232; tn_arr * f233; tn_arr * f234; tn_arr * f235; tn_arr * f236; tn_arr * f237; tn_arr * f238; tn_arr * f239; tn_arr * f240; tn_arr * f241; tn_map * f242; tn_arr * f243; tn_arr * f244; tn_arr * f245; tn_arr * f246; tn_arr * f247; tn_arr * f248; tn_arr * f249; tn_arr * f250; tn_arr * f251; tn_arr * f252; tn_arr * f253; int32_t f255; tn_arr * f258; tn_arr * f259; tn_arr * f260; tn_arr * f261; tn_arr * f262; tn_arr * f263; tn_arr * f264; tn_arr * f265; tn_arr * f266; tn_arr * f267; tn_arr * f268; tn_arr * f269; tn_arr * f270; tn_arr * f271; tn_arr * f272; tn_map * f273; tn_map * f274; tn_map * f275; tn_map * f276; tn_arr * f277; tn_arr * f278; float f279; };
 typedef struct { int32_t tag; tn_str * f0; } V_ea9277c9_2;
 typedef struct { int32_t tag; tn_arr * f0; } V_9cbc26ad_10;
 typedef struct { int32_t tag; tn_str * f0; } V_ea9277c9_10;
@@ -2112,11 +2114,11 @@ typedef struct { int32_t tag; S_real_Fix f0; } V_26353413;
 #if __SIZEOF_POINTER__ == 8
 _Static_assert((sizeof(V_26353413) + 7) / 8 == 2, "layout");
 _Static_assert(__builtin_offsetof(V_26353413, f0) == 8, "layout");
-typedef struct { int32_t tag; tn_str * f0; } V_93a359bc_380;
-_Static_assert((sizeof(V_93a359bc_380) + 7) / 8 == 2, "layout");
-_Static_assert(__builtin_offsetof(V_93a359bc_380, f0) == 8, "layout");
+typedef struct { int32_t tag; tn_str * f0; } V_93a359bc_381;
+_Static_assert((sizeof(V_93a359bc_381) + 7) / 8 == 2, "layout");
+_Static_assert(__builtin_offsetof(V_93a359bc_381, f0) == 8, "layout");
 #else
-typedef struct { int32_t tag; tn_str * f0; } V_ea9277c9_380;
+typedef struct { int32_t tag; tn_str * f0; } V_ea9277c9_381;
 #endif
 static const tn_enum tags[] = { {0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9}, {10}, {11}, {12}, {13}, {14}, {15}, {16}, {17}, {18}, {19}, {20}, {21}, {22}, {23}, {24}, {25}, {26}, {27}, {28}, {29}, {30}, {31}, {32}, {33}, {34}, {35}, {36}, {37}, {38}, {39}, {40}, {41}, {42}, {43}, {44}, {45} };
 #define TN_S2(x) #x
@@ -2972,17 +2974,17 @@ t_124 += t_125;
 }
 *acc = t_124;
 }
-struct c_mesh_reduce_48 { int32_t * p_207; tn_u8 *o_207; tn_arr * v0; };
+struct c_mesh_reduce_48 { int32_t * p_197; tn_u8 *o_197; tn_arr * v0; };
 static void w_mesh_reduce_48(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
 struct c_mesh_reduce_48 *c = c_;
-int32_t * p_207 = c->p_207; tn_u8 *o_207 = c->o_207;
+int32_t * p_197 = c->p_197; tn_u8 *o_197 = c->o_197;
 tn_arr * v0 = c->v0;
 int32_t v2;
-for (int64_t i_207 = lo; i_207 < hi; i_207++) {
-v2 = p_207[i_207];
-int32_t t_208 = v0->len;
-uint8_t t_209 = f__ok_graphs(v2, t_208);
-if (!t_209) { *acc = 1; return; }
+for (int64_t i_197 = lo; i_197 < hi; i_197++) {
+v2 = p_197[i_197];
+int32_t t_198 = v0->len;
+uint8_t t_199 = f__ok_graphs(v2, t_198);
+if (!t_199) { *acc = 1; return; }
 }
 }
 struct c_mesh_reduce_104 { tn_str * * p_162; tn_str * *o_162; };
@@ -3400,14 +3402,14 @@ int64_t v2;
 int32_t v3;
 int32_t v4;
 int32_t v5;
-tn_arr * t_1 = tn_arr_fill((8 * 256), &(int32_t){ 0 }, 4, 115024593029);
+tn_arr * t_1 = tn_del_arr_fill((8 * 256), &(int32_t){ 0 }, 4, 5153, 115024593029);
 v0 = t_1;
 int64_t l_2 = v0->len; void *d_2 = (void *)v0->p;
 {
-for (v1 = 0; v1 < 256; v1++) { 
+for (v1 = 0; v1 < 256; v1++) {
 v2 = ((int64_t)((int64_t)v1));
 {
-for (v3 = 0; v3 < 8; v3++) { 
+for (v3 = 0; v3 < 8; v3++) {
 int64_t t_3;
 uint8_t t_4 = ((v2 & INT64_C(1)) == INT64_C(1));
 switch (t_4) {
@@ -3437,8 +3439,8 @@ int32_t t_6 = (8 * 256);
 int64_t l_7 = v0->len; void *d_7 = (void *)v0->p;
 int64_t t_8 = 256;
 int64_t t_9 = INT64_C(0) - t_8;
-if (__builtin_expect_with_probability(tn_fits(t_9, 256, t_6, l_7) && tn_fits(INT64_C(0), 256, t_6, l_7), 1, 1.0)) {
-for (v4 = 256; v4 < t_6; v4++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(t_9, 256, t_6, l_7) && tn_fits(INT64_C(0), 256, t_6, l_7), 1), 1, 1.0)) {
+for (v4 = 256; v4 < t_6; v4++) {
 int32_t t_10 = ((int32_t *)d_7)[((int64_t)v4 - (int64_t)256)];
 v5 = t_10;
 int64_t t_11 = (int64_t)v4;
@@ -3448,7 +3450,7 @@ int32_t t_13 = ((int32_t *)d_7)[t_12];
 ((int32_t *)d_7)[t_11] = (((v5 >> (8 & 31)) & 16777215) ^ t_13);
 }
 } else {
-for (v4 = 256; v4 < t_6; v4++) { 
+for (v4 = 256; v4 < t_6; v4++) {
 int64_t t_14 = ((int64_t)v4 - (int64_t)256);
 if (__builtin_expect((uint64_t)t_14 >= (uint64_t)l_7, 0)) tn_panic(1, 115024593036, t_14, l_7);
 int32_t t_15 = ((int32_t *)d_7)[t_14];
@@ -3483,7 +3485,7 @@ v3 = (-1);
 v4 = 0;
 int64_t l_3 = v0->len; void *d_3 = (void *)v0->p;
 int64_t l_4 = v2->len; void *d_4 = (void *)v2->p;
-for (;;) { 
+for (;;) {
 int32_t t_5; if (__builtin_expect(__builtin_add_overflow(v4, 8, &t_5), 0)) tn_panic(217, 115024593049, 0, 0);
 if (!(t_5 <= v1)) break;
 int64_t t_6 = (int64_t)v4;
@@ -3540,7 +3542,7 @@ v4 = t_37;
 
 int64_t l_38 = v0->len; void *d_38 = (void *)v0->p;
 int64_t l_39 = v2->len; void *d_39 = (void *)v2->p;
-for (;;) { 
+for (;;) {
 if (!(v4 < v1)) break;
 int64_t t_40 = (int64_t)v4;
 if (__builtin_expect((uint64_t)t_40 >= (uint64_t)l_38, 0)) tn_panic(1, 115024593055, t_40, l_38);
@@ -4104,7 +4106,7 @@ static tn_arr * f__then_clients(tn_arr * v0, tn_arr * v1) {
 tn_str * v2;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 tn_arr * t_1 = v1;
-for (int64_t it_1 = 0; it_1 < t_1->len; it_1++) { 
+for (int64_t it_1 = 0; it_1 < t_1->len; it_1++) {
 v2 = ((tn_str * *)t_1->p)[it_1];
 tn_str * t_2 = tn_keep_ks(v2, ks);
 #if __SIZEOF_POINTER__ == 8
@@ -4255,7 +4257,7 @@ int32_t t_6 = v7->len;
 if (__builtin_expect((uint64_t)t_5 >= (uint64_t)v6->len, 0)) tn_panic(1, 64592281988, t_5, v6->len);
 ((int32_t *)v6->p)[t_5] = t_6;
 tn_arr * t_7 = v8;
-for (int64_t it_7 = 0; it_7 < t_7->len; it_7++) { 
+for (int64_t it_7 = 0; it_7 < t_7->len; it_7++) {
 v9 = ((S_bag_rules_BagStack *)t_7->p)[it_7];
 if (__builtin_expect(v7->len == v7->cap, 0)) tn_grow(v7, sizeof(S_bag_rules_BagStack));
 ((S_bag_rules_BagStack *)v7->p)[v7->len++] = v9;
@@ -4399,11 +4401,11 @@ v4 = t_1;
 S_player_access_AccessSettings * t_2 = f_of_host(v0, v1, v2, v3);
 tn_arr * t_3 = f_conflicts_player_access(t_2);
 tn_arr * t_4 = t_3;
-for (int64_t it_4 = 0; it_4 < t_4->len; it_4++) { 
+for (int64_t it_4 = 0; it_4 < t_4->len; it_4++) {
 v5 = ((S_player_access_AccessConflict * *)t_4->p)[it_4];
 tn_arr * t_5 = v5->f1;
 tn_arr * t_6 = t_5;
-for (int64_t it_6 = 0; it_6 < t_6->len; it_6++) { 
+for (int64_t it_6 = 0; it_6 < t_6->len; it_6++) {
 v6 = ((tn_str * *)t_6->p)[it_6];
 tn_str * t_7 = v5->f0;
 #if __SIZEOF_POINTER__ == 8
@@ -4573,15 +4575,15 @@ tn_arr * t_1 = v0->f2;
 int32_t t_2 = t_1->len;
 int32_t t_3 = t_2;
 tn_arr *r_4 = v0->f2; int64_t l_4 = r_4 ? r_4->len : 0; void *d_4 = r_4 ? r_4->p : 0;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_3, l_4), 1, 1.0)) {
-for (v2 = 0; v2 < t_3; v2++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_3, l_4), 1), 1, 1.0)) {
+for (v2 = 0; v2 < t_3; v2++) {
 tn_str * t_5 = ((tn_str * *)d_4)[(int64_t)v2];
 if (((uint8_t)tn_streq(t_5, v1))) {
 return v2;
 }
 }
 } else {
-for (v2 = 0; v2 < t_3; v2++) { 
+for (v2 = 0; v2 < t_3; v2++) {
 tn_arr * t_6 = v0->f2;
 int64_t t_7 = (int64_t)v2;
 if (__builtin_expect((uint64_t)t_7 >= (uint64_t)t_6->len, 0)) tn_panic(1, 9395241015, t_7, t_6->len);
@@ -4689,7 +4691,7 @@ tn_arr * t_3 = v0->f2;
 int32_t t_4 = t_3->len;
 int32_t t_5 = t_4;
 {
-for (v4 = 0; v4 < t_5; v4++) { 
+for (v4 = 0; v4 < t_5; v4++) {
 if ((v4 != v2)) {
 tn_arr * t_6 = v3->f2;
 tn_arr * t_7 = v0->f2;
@@ -4739,8 +4741,8 @@ int32_t t_5 = t_4->len;
 int32_t t_6 = t_5 < t_3 ? t_5 : t_3;
 int32_t t_7 = t_6;
 tn_arr *r_8 = v0->f0; int64_t l_8 = r_8 ? r_8->len : 0; void *d_8 = r_8 ? r_8->p : 0;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_7, l_8) && tn_counts_in(v2, INT64_C(1), 0, t_7), 1, 1.0)) {
-for (v4 = 0; v4 < t_7; v4++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_7, l_8) && tn_counts_in(v2, INT64_C(1), 0, t_7), 1), 1, 1.0)) {
+for (v4 = 0; v4 < t_7; v4++) {
 int32_t t_9 = ((tn_u8 *)d_8)[(int64_t)v4];
 if ((t_9 == 10)) {
 v2 = (v2 + 1);
@@ -4751,7 +4753,7 @@ v3 = t_10;
 }
 }
 } else {
-for (v4 = 0; v4 < t_7; v4++) { 
+for (v4 = 0; v4 < t_7; v4++) {
 tn_arr * t_11 = v0->f0;
 int64_t t_12 = (int64_t)v4;
 if (__builtin_expect((uint64_t)t_12 >= (uint64_t)t_11->len, 0)) tn_panic(1, 9395241075, t_12, t_11->len);
@@ -4805,7 +4807,7 @@ v1 = t_1;
 int32_t t_2 = v0->f1;
 v2 = t_2;
 int64_t l_3 = v1->len; void *d_3 = (void *)v1->p;
-for (;;) { 
+for (;;) {
 int32_t t_4 = v1->len;
 if (!(v2 < t_4)) break;
 int64_t t_5 = (int64_t)v2;
@@ -4840,7 +4842,7 @@ int32_t t_14 = ((tn_u8 *)d_3)[t_13];
 t_12 = (t_14 == 47);
 }
 if (t_12) {
-for (;;) { 
+for (;;) {
 int32_t t_15 = v1->len;
 uint8_t t_16 = (v2 < t_15);
 if (t_16) {
@@ -4925,7 +4927,7 @@ int32_t t_2 = v0->f1;
 int32_t t_3; if (__builtin_expect(__builtin_add_overflow(t_2, 1, &t_3), 0)) tn_panic(217, 9395241124, 0, 0);
 v3 = t_3;
 v4 = v3;
-for (;;) { 
+for (;;) {
 int32_t t_4 = v2->len;
 uint8_t t_5 = (v4 < t_4);
 if (t_5) {
@@ -4995,8 +4997,8 @@ v7 = v6;
 int32_t t_4 = v3;
 int64_t l_5 = v5->len; void *d_5 = (void *)v5->p;
 int64_t l_6 = v4->len; void *d_6 = (void *)v4->p;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), v2, t_4, l_6) && tn_counts_in(v7, INT64_C(1), v2, t_4), 1, 1.0)) {
-for (v8 = v2; v8 < t_4; v8++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), v2, t_4, l_6) && tn_counts_in(v7, INT64_C(1), v2, t_4), 1), 1, 1.0)) {
+for (v8 = v2; v8 < t_4; v8++) {
 int64_t t_7 = (int64_t)v7;
 int32_t t_8 = ((tn_u8 *)d_6)[(int64_t)v8];
 if (__builtin_expect((uint64_t)t_7 >= (uint64_t)l_5, 0)) tn_panic(1, 9395241143, t_7, l_5);
@@ -5004,7 +5006,7 @@ if (__builtin_expect((uint64_t)t_7 >= (uint64_t)l_5, 0)) tn_panic(1, 9395241143,
 v7 = (v7 + 1);
 }
 } else {
-for (v8 = v2; v8 < t_4; v8++) { 
+for (v8 = v2; v8 < t_4; v8++) {
 int64_t t_9 = (int64_t)v7;
 int64_t t_10 = (int64_t)v8;
 if (__builtin_expect((uint64_t)t_10 >= (uint64_t)l_6, 0)) tn_panic(1, 9395241143, t_10, l_6);
@@ -5140,7 +5142,7 @@ char *m_41 = tn_mark();
 int64_t dr_42 = tn_del_in();
 int64_t t_43 = v9;
 int64_t t_44 = INT64_C(0) + t_43;
-if (__builtin_expect_with_probability(tn_fits_int(t_44, 0, 4) && tn_fits(t_44, 0, 4, l_13), 1, 1.0)) {
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits_int(t_44, 0, 4) && tn_fits(t_44, 0, 4, l_13), 1), 1, 1.0)) {
 for (v13 = 0; v13 < 4; v13++) { tn_release(m_41); tn_del_round(dr_42);
 int32_t t_45;
 int32_t t_46; if (__builtin_expect(__builtin_add_overflow(v9, 4, &t_46), 0)) tn_panic(217, 9395241168, 0, 0);
@@ -5289,7 +5291,7 @@ int32_t t_6 = v1->len;
 int32_t t_7 = t_6;
 int64_t l_8 = v1->len; void *d_8 = (void *)v1->d;
 {
-for (v2 = 0; v2 < t_7; v2++) { 
+for (v2 = 0; v2 < t_7; v2++) {
 tn_arr * t_9 = v0->f0;
 int32_t t_10 = v0->f1;
 int32_t t_11; if (__builtin_expect(__builtin_add_overflow(t_10, v2, &t_11), 0)) tn_panic(217, 9395241195, 0, 0);
@@ -5375,7 +5377,7 @@ v3 = t_18;
 int32_t t_19; if (__builtin_expect(__builtin_add_overflow(v2, 1, &t_19), 0)) tn_panic(217, 9395241210, 0, 0);
 v4 = t_19;
 int64_t l_20 = v3->len; void *d_20 = (void *)v3->p;
-for (;;) { 
+for (;;) {
 int32_t t_21 = v3->len;
 if (!(v4 < t_21)) break;
 int64_t t_22 = (int64_t)v4;
@@ -5615,14 +5617,14 @@ static tn_arr * f_bytes_of_game_data(tn_str * v0) {
 tn_arr * v1;
 int32_t v2;
 int32_t t_1 = v0->len;
-tn_arr * t_2 = tn_arr_fill(t_1, &(uint8_t){ 0 }, 1, 9395241266);
+tn_arr * t_2 = tn_del_arr_fill(t_1, &(uint8_t){ 0 }, 1, 5148, 9395241266);
 v1 = t_2;
 int32_t t_3 = v0->len;
 int32_t t_4 = t_3;
 int64_t l_5 = v1->len; void *d_5 = (void *)v1->p;
 int64_t l_6 = v0->len; void *d_6 = (void *)v0->d;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_4, l_5), 1, 1.0)) {
-for (v2 = 0; v2 < t_4; v2++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_4, l_5), 1), 1, 1.0)) {
+for (v2 = 0; v2 < t_4; v2++) {
 int64_t t_7 = (int64_t)v2;
 int64_t t_8 = (int64_t)v2;
 if (__builtin_expect((uint64_t)t_8 >= (uint64_t)l_6, 0)) tn_panic(1, 9395241267, t_8, l_6);
@@ -5630,7 +5632,7 @@ int32_t t_9 = (uint8_t)((char *)d_6)[t_8];
 ((tn_u8 *)d_5)[t_7] = t_9;
 }
 } else {
-for (v2 = 0; v2 < t_4; v2++) { 
+for (v2 = 0; v2 < t_4; v2++) {
 int64_t t_10 = (int64_t)v2;
 int64_t t_11 = (int64_t)v2;
 if (__builtin_expect((uint64_t)t_11 >= (uint64_t)l_6, 0)) tn_panic(1, 9395241267, t_11, l_6);
@@ -5704,7 +5706,7 @@ break;
 }
 int32_t t_12 = v1.f1;
 int32_t t_13 = v1.f2;
-tn_arr * t_14 = tn_arr_slice(t_7, t_12, (int64_t)t_13, 1, 9395241290);
+tn_arr * t_14 = tn_arr_slice(t_7, t_12, (int64_t)t_13, 1, 5148, 9395241290);
 tn_str * t_15 = tn_str_bytes(t_14);
 return t_15;
 }
@@ -5735,7 +5737,7 @@ v2 = t_13;
 int32_t t_14 = v1.f3;
 int32_t t_15 = t_14;
 {
-for (v3 = 0; v3 < t_15; v3++) { 
+for (v3 = 0; v3 < t_15; v3++) {
 int32_t t_16 = v1.f0;
 if ((t_16 == 5)) {
 tn_arr * t_17 = v2->f2;
@@ -5788,7 +5790,7 @@ v2 = t_13;
 int32_t t_14 = v1.f3;
 int32_t t_15 = t_14;
 {
-for (v3 = 0; v3 < t_15; v3++) { 
+for (v3 = 0; v3 < t_15; v3++) {
 int32_t t_16 = v1.f0;
 if ((t_16 == 5)) {
 tn_arr * t_17 = v2->f2;
@@ -5841,7 +5843,7 @@ v2 = t_13;
 int32_t t_14 = v1.f3;
 int32_t t_15 = t_14;
 {
-for (v3 = 0; v3 < t_15; v3++) { 
+for (v3 = 0; v3 < t_15; v3++) {
 int32_t t_16 = v1.f0;
 if ((t_16 == 5)) {
 tn_arr * t_17 = v2->f2;
@@ -5894,7 +5896,7 @@ v2 = t_13;
 int32_t t_14 = v1.f3;
 int32_t t_15 = t_14;
 {
-for (v3 = 0; v3 < t_15; v3++) { 
+for (v3 = 0; v3 < t_15; v3++) {
 int32_t t_16 = v1.f0;
 if ((t_16 == 5)) {
 tn_arr * t_17 = v2->f2;
@@ -5947,7 +5949,7 @@ v2 = t_13;
 int32_t t_14 = v1.f3;
 int32_t t_15 = t_14;
 {
-for (v3 = 0; v3 < t_15; v3++) { 
+for (v3 = 0; v3 < t_15; v3++) {
 int32_t t_16 = v1.f0;
 if ((t_16 == 5)) {
 tn_arr * t_17 = v2->f2;
@@ -6000,7 +6002,7 @@ v2 = t_13;
 int32_t t_14 = v1.f3;
 int32_t t_15 = t_14;
 {
-for (v3 = 0; v3 < t_15; v3++) { 
+for (v3 = 0; v3 < t_15; v3++) {
 int32_t t_16 = v1.f0;
 if ((t_16 == 5)) {
 tn_arr * t_17 = v2->f2;
@@ -6053,7 +6055,7 @@ v2 = t_13;
 int32_t t_14 = v1.f3;
 int32_t t_15 = t_14;
 {
-for (v3 = 0; v3 < t_15; v3++) { 
+for (v3 = 0; v3 < t_15; v3++) {
 int32_t t_16 = v1.f0;
 if ((t_16 == 5)) {
 tn_arr * t_17 = v2->f2;
@@ -6107,7 +6109,7 @@ v1 = t_3;
 tn_arr * t_4 = f_bytes_of_game_data(v0);
 v2 = t_4;
 int32_t t_5 = v2->len;
-tn_arr * t_6 = tn_arr_fill(t_5, &(uint8_t){ 0 }, 1, 9395241316);
+tn_arr * t_6 = tn_del_arr_fill(t_5, &(uint8_t){ 0 }, 1, 5148, 9395241316);
 v3 = t_6;
 tn_str * t_7 = f_scan_game_data(v2, v1, v3);
 v4 = t_7;
@@ -6158,8 +6160,8 @@ int64_t l_8 = v2->len; void *d_8 = (void *)v2->p;
 int64_t l_9 = v1->len; void *d_9 = (void *)v1->d;
 int64_t t_10 = v3;
 int64_t t_11 = INT64_C(0) + t_10;
-if (__builtin_expect_with_probability(tn_fits_int(t_11, 0, t_7) && tn_fits(t_11, 0, t_7, l_8), 1, 1.0)) {
-for (v4 = 0; v4 < t_7; v4++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits_int(t_11, 0, t_7) && tn_fits(t_11, 0, t_7, l_8), 1), 1, 1.0)) {
+for (v4 = 0; v4 < t_7; v4++) {
 int64_t t_12 = ((int64_t)v3 + (int64_t)v4);
 int64_t t_13 = (int64_t)v4;
 if (__builtin_expect((uint64_t)t_13 >= (uint64_t)l_9, 0)) tn_panic(1, 9395241331, t_13, l_9);
@@ -6167,7 +6169,7 @@ int32_t t_14 = (uint8_t)((char *)d_9)[t_13];
 ((tn_u8 *)d_8)[t_12] = t_14;
 }
 } else {
-for (v4 = 0; v4 < t_7; v4++) { 
+for (v4 = 0; v4 < t_7; v4++) {
 int32_t t_15; if (__builtin_expect(__builtin_add_overflow(v3, v4, &t_15), 0)) tn_panic(217, 9395241331, 0, 0);
 int64_t t_16 = (int64_t)t_15;
 int64_t t_17 = (int64_t)v4;
@@ -6201,14 +6203,14 @@ int64_t l_7 = v4->len; void *d_7 = (void *)v4->p;
 int64_t l_8 = v1->len; void *d_8 = (void *)v1->p;
 int64_t t_9 = v5;
 int64_t t_10 = INT64_C(0) + t_9;
-if (__builtin_expect_with_probability(tn_fits_int(t_10, v2, t_6) && tn_fits(t_10, v2, t_6, l_7) && tn_fits(INT64_C(0), v2, t_6, l_8), 1, 1.0)) {
-for (v6 = v2; v6 < t_6; v6++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits_int(t_10, v2, t_6) && tn_fits(t_10, v2, t_6, l_7) && tn_fits(INT64_C(0), v2, t_6, l_8), 1), 1, 1.0)) {
+for (v6 = v2; v6 < t_6; v6++) {
 int64_t t_11 = ((int64_t)v6 + (int64_t)v5);
 int32_t t_12 = ((tn_u8 *)d_8)[(int64_t)v6];
 ((tn_u8 *)d_7)[t_11] = t_12;
 }
 } else {
-for (v6 = v2; v6 < t_6; v6++) { 
+for (v6 = v2; v6 < t_6; v6++) {
 int32_t t_13; if (__builtin_expect(__builtin_add_overflow(v6, v5, &t_13), 0)) tn_panic(217, 9395241340, 0, 0);
 int64_t t_14 = (int64_t)t_13;
 int64_t t_15 = (int64_t)v6;
@@ -6337,8 +6339,8 @@ int64_t l_4 = v2->len; void *d_4 = (void *)v2->p;
 int64_t l_5 = v0->len; void *d_5 = (void *)v0->p;
 int64_t t_6 = v5;
 int64_t t_7 = INT64_C(0) + t_6;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), v3, t_3, l_4) && tn_fits_int(t_7, v3, t_3) && tn_fits(t_7, v3, t_3, l_5), 1, 1.0)) {
-for (v6 = v3; v6 < t_3; v6++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), v3, t_3, l_4) && tn_fits_int(t_7, v3, t_3) && tn_fits(t_7, v3, t_3, l_5), 1), 1, 1.0)) {
+for (v6 = v3; v6 < t_3; v6++) {
 int32_t t_8 = ((tn_u8 *)d_4)[(int64_t)v6];
 v7 = t_8;
 uint8_t t_9 = f__is_marked(v7);
@@ -6349,7 +6351,7 @@ int64_t t_10 = ((int64_t)v6 + (int64_t)v5);
 ((tn_u8 *)d_5)[t_10] = v7;
 }
 } else {
-for (v6 = v3; v6 < t_3; v6++) { 
+for (v6 = v3; v6 < t_3; v6++) {
 int64_t t_11 = (int64_t)v6;
 if (__builtin_expect((uint64_t)t_11 >= (uint64_t)l_4, 0)) tn_panic(1, 9395241369, t_11, l_4);
 int32_t t_12 = ((tn_u8 *)d_4)[t_11];
@@ -6374,8 +6376,8 @@ int64_t l_17 = v2->len; void *d_17 = (void *)v2->p;
 int64_t l_18 = v0->len; void *d_18 = (void *)v0->p;
 int64_t t_19 = v5;
 int64_t t_20 = INT64_C(0) + t_19;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), v3, t_16, l_17) && tn_fits_int(t_20, v3, t_16) && tn_fits(t_20, v3, t_16, l_18), 1, 1.0)) {
-for (v9 = v3; v9 < t_16; v9++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), v3, t_16, l_17) && tn_fits_int(t_20, v3, t_16) && tn_fits(t_20, v3, t_16, l_18), 1), 1, 1.0)) {
+for (v9 = v3; v9 < t_16; v9++) {
 int32_t t_21 = ((tn_u8 *)d_17)[(int64_t)v9];
 v10 = t_21;
 int64_t t_22 = ((int64_t)v9 + (int64_t)v5);
@@ -6404,7 +6406,7 @@ break;
 v8 = (v8 | t_23);
 }
 } else {
-for (v9 = v3; v9 < t_16; v9++) { 
+for (v9 = v3; v9 < t_16; v9++) {
 int64_t t_27 = (int64_t)v9;
 if (__builtin_expect((uint64_t)t_27 >= (uint64_t)l_17, 0)) tn_panic(1, 9395241377, t_27, l_17);
 int32_t t_28 = ((tn_u8 *)d_17)[t_27];
@@ -6475,8 +6477,8 @@ return;
 f__say_byte(v0, 34);
 int32_t t_12 = v3;
 int64_t l_13 = v1->len; void *d_13 = (void *)v1->p;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), v2, t_12, l_13), 1, 1.0)) {
-for (v7 = v2; v7 < t_12; v7++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), v2, t_12, l_13), 1), 1, 1.0)) {
+for (v7 = v2; v7 < t_12; v7++) {
 int32_t t_14 = ((tn_u8 *)d_13)[(int64_t)v7];
 v8 = t_14;
 uint8_t t_15 = f__is_marked(v8);
@@ -6487,7 +6489,7 @@ f__say_byte(v0, v8);
 }
 }
 } else {
-for (v7 = v2; v7 < t_12; v7++) { 
+for (v7 = v2; v7 < t_12; v7++) {
 int64_t t_16 = (int64_t)v7;
 if (__builtin_expect((uint64_t)t_16 >= (uint64_t)l_13, 0)) tn_panic(1, 9395241397, t_16, l_13);
 int32_t t_17 = ((tn_u8 *)d_13)[t_16];
@@ -6504,32 +6506,46 @@ f__say_byte(v0, v8);
 
 f__say_byte(v0, 34);
 }
-static inline tn_str * f__written_game_data(void * v0) {
+static tn_str * f__written_game_data(void * v0) {
 S_game_data__Out * v1;
 S_game_data__Out * v2;
-tn_arr * t_1 = tn_arr_fill(4096, &(uint8_t){ 0 }, 1, 9395241405);
+int32_t v3;
+int32_t v4;
+tn_arr * t_1 = tn_del_arr_fill(4096, &(uint8_t){ 0 }, 1, 5148, 9395241405);
 S_game_data__Out * t_2 = tn_alloc(sizeof(S_game_data__Out));
 t_2->f0 = t_1;
 t_2->f1 = 0;
 v1 = t_2;
+{
+for (v3 = 0; v3 < 1; v3++) {
 ((void (*)(void *, S_game_data__Out *))*(void **)v0)(v0, v1);
+}
+
+}
+
 int32_t t_3 = v1->f1;
 tn_arr * t_4 = v1->f0;
 int32_t t_5 = t_4->len;
 if ((t_3 <= t_5)) {
 tn_arr * t_6 = v1->f0;
 int32_t t_7 = v1->f1;
-tn_arr * t_8 = tn_arr_slice(t_6, 0, (int64_t)t_7, 1, 9395241407);
+tn_arr * t_8 = tn_arr_slice(t_6, 0, (int64_t)t_7, 1, 5148, 9395241407);
 tn_str * t_9 = tn_str_bytes(t_8);
 return t_9;
 }
 int32_t t_10 = v1->f1;
-tn_arr * t_11 = tn_arr_fill(t_10, &(uint8_t){ 0 }, 1, 9395241408);
+tn_arr * t_11 = tn_del_arr_fill(t_10, &(uint8_t){ 0 }, 1, 5148, 9395241408);
 S_game_data__Out * t_12 = tn_alloc(sizeof(S_game_data__Out));
 t_12->f0 = t_11;
 t_12->f1 = 0;
 v2 = t_12;
+{
+for (v4 = 0; v4 < 1; v4++) {
 ((void (*)(void *, S_game_data__Out *))*(void **)v0)(v0, v2);
+}
+
+}
+
 tn_arr * t_13 = v2->f0;
 tn_str * t_14 = tn_str_bytes(t_13);
 return t_14;
@@ -6590,7 +6606,7 @@ tn_arr * t_10 = v1->f3;
 int32_t t_11 = t_10->len;
 int32_t t_12 = t_11;
 {
-for (v2 = 0; v2 < t_12; v2++) { 
+for (v2 = 0; v2 < t_12; v2++) {
 if ((v2 > 0)) {
 f__say_byte(v0, 44);
 }
@@ -6667,7 +6683,7 @@ tn_arr * t_10 = v1->f3;
 int32_t t_11 = t_10->len;
 int32_t t_12 = t_11;
 {
-for (v2 = 0; v2 < t_12; v2++) { 
+for (v2 = 0; v2 < t_12; v2++) {
 if ((v2 > 0)) {
 f__say_byte(v0, 44);
 }
@@ -6744,7 +6760,7 @@ tn_arr * t_10 = v1->f3;
 int32_t t_11 = t_10->len;
 int32_t t_12 = t_11;
 {
-for (v2 = 0; v2 < t_12; v2++) { 
+for (v2 = 0; v2 < t_12; v2++) {
 if ((v2 > 0)) {
 f__say_byte(v0, 44);
 }
@@ -6821,7 +6837,7 @@ tn_arr * t_10 = v1->f3;
 int32_t t_11 = t_10->len;
 int32_t t_12 = t_11;
 {
-for (v2 = 0; v2 < t_12; v2++) { 
+for (v2 = 0; v2 < t_12; v2++) {
 if ((v2 > 0)) {
 f__say_byte(v0, 44);
 }
@@ -6898,7 +6914,7 @@ tn_arr * t_10 = v1->f3;
 int32_t t_11 = t_10->len;
 int32_t t_12 = t_11;
 {
-for (v2 = 0; v2 < t_12; v2++) { 
+for (v2 = 0; v2 < t_12; v2++) {
 if ((v2 > 0)) {
 f__say_byte(v0, 44);
 }
@@ -6975,7 +6991,7 @@ tn_arr * t_10 = v1->f3;
 int32_t t_11 = t_10->len;
 int32_t t_12 = t_11;
 {
-for (v2 = 0; v2 < t_12; v2++) { 
+for (v2 = 0; v2 < t_12; v2++) {
 if ((v2 > 0)) {
 f__say_byte(v0, 44);
 }
@@ -7052,7 +7068,7 @@ tn_arr * t_10 = v1->f3;
 int32_t t_11 = t_10->len;
 int32_t t_12 = t_11;
 {
-for (v2 = 0; v2 < t_12; v2++) { 
+for (v2 = 0; v2 < t_12; v2++) {
 if ((v2 > 0)) {
 f__say_byte(v0, 44);
 }
@@ -7129,13 +7145,13 @@ if (__builtin_expect((uint64_t)t_10 >= (uint64_t)v2->len, 0)) tn_panic(1, 939524
 int32_t t_11; if (__builtin_expect(__builtin_add_overflow(v3, 1, &t_11), 0)) tn_panic(217, 9395241458, 0, 0);
 int32_t t_12 = v4;
 int64_t l_13 = v2->len; void *d_13 = (void *)v2->p;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), t_11, t_12, l_13), 1, 1.0)) {
-for (v5 = t_11; v5 < t_12; v5++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), t_11, t_12, l_13), 1), 1, 1.0)) {
+for (v5 = t_11; v5 < t_12; v5++) {
 int64_t t_14 = (int64_t)v5;
 ((tn_u8 *)d_13)[t_14] = 32;
 }
 } else {
-for (v5 = t_11; v5 < t_12; v5++) { 
+for (v5 = t_11; v5 < t_12; v5++) {
 int64_t t_15 = (int64_t)v5;
 if (__builtin_expect((uint64_t)t_15 >= (uint64_t)l_13, 0)) tn_panic(1, 9395241458, t_15, l_13);
 ((tn_u8 *)d_13)[t_15] = 32;
@@ -7167,8 +7183,8 @@ v4 = 0;
 int32_t t_5; if (__builtin_expect(__builtin_add_overflow(v1, v2, &t_5), 0)) tn_panic(217, 9395241468, 0, 0);
 int32_t t_6 = t_5;
 int64_t l_7 = v3->len; void *d_7 = (void *)v3->p;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), v1, t_6, l_7), 1, 1.0)) {
-for (v5 = v1; v5 < t_6; v5++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), v1, t_6, l_7), 1), 1, 1.0)) {
+for (v5 = v1; v5 < t_6; v5++) {
 S_game_data_ShortRow t_8 = ((S_game_data_ShortRow *)d_7)[(int64_t)v5];
 v6 = t_8;
 int32_t t_9;
@@ -7199,7 +7215,7 @@ return 0;
 }
 }
 } else {
-for (v5 = v1; v5 < t_6; v5++) { 
+for (v5 = v1; v5 < t_6; v5++) {
 int64_t t_17 = (int64_t)v5;
 if (__builtin_expect((uint64_t)t_17 >= (uint64_t)l_7, 0)) tn_panic(1, 9395241469, t_17, l_7);
 S_game_data_ShortRow t_18 = ((S_game_data_ShortRow *)d_7)[t_17];
@@ -7239,8 +7255,8 @@ return 1;
 int32_t t_27; if (__builtin_expect(__builtin_add_overflow(v1, v2, &t_27), 0)) tn_panic(217, 9395241475, 0, 0);
 int32_t t_28 = t_27;
 int64_t l_29 = v3->len; void *d_29 = (void *)v3->p;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), v1, t_28, l_29), 1, 1.0)) {
-for (v7 = v1; v7 < t_28; v7++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), v1, t_28, l_29), 1), 1, 1.0)) {
+for (v7 = v1; v7 < t_28; v7++) {
 int64_t t_30 = (int64_t)v7;
 int32_t t_31 = ((S_game_data_ShortRow *)d_29)[t_30].f0;
 if ((t_31 >= 4)) {
@@ -7248,7 +7264,7 @@ return 0;
 }
 }
 } else {
-for (v7 = v1; v7 < t_28; v7++) { 
+for (v7 = v1; v7 < t_28; v7++) {
 int64_t t_32 = (int64_t)v7;
 if (__builtin_expect((uint64_t)t_32 >= (uint64_t)l_29, 0)) tn_panic(1, 9395241476, t_32, l_29);
 int32_t t_33 = ((S_game_data_ShortRow *)d_29)[t_32].f0;
@@ -7278,7 +7294,7 @@ v5 = v1;
 int32_t t_2 = v2;
 int64_t l_3 = v3->len; void *d_3 = (void *)v3->p;
 {
-for (v6 = 0; v6 < t_2; v6++) { 
+for (v6 = 0; v6 < t_2; v6++) {
 int32_t t_4; if (__builtin_expect(__builtin_add_overflow(v5, 1, &t_4), 0)) tn_panic(217, 9395241488, 0, 0);
 int64_t t_5 = (int64_t)t_4;
 if (__builtin_expect((uint64_t)t_5 >= (uint64_t)l_3, 0)) tn_panic(1, 9395241488, t_5, l_3);
@@ -7331,8 +7347,8 @@ int32_t t_24 = v7.f0;
 if ((t_24 == 4)) {
 int32_t t_25 = v7.f1;
 int32_t t_26 = t_25;
-if (tn_counts_in(v5, INT64_C(1), 0, t_26)) {
-for (v8 = 0; v8 < t_26; v8++) { 
+if (__builtin_expect(tn_counts_in(v5, INT64_C(1), 0, t_26), 1)) {
+for (v8 = 0; v8 < t_26; v8++) {
 int64_t t_27 = (int64_t)v5;
 if (__builtin_expect((uint64_t)t_27 >= (uint64_t)l_3, 0)) tn_panic(1, 9395241494, t_27, l_3);
 int32_t t_28 = ((S_game_data_ShortRow *)d_3)[t_27].f0;
@@ -7342,7 +7358,7 @@ return 0;
 v5 = (v5 + 1);
 }
 } else {
-for (v8 = 0; v8 < t_26; v8++) { 
+for (v8 = 0; v8 < t_26; v8++) {
 int64_t t_29 = (int64_t)v5;
 if (__builtin_expect((uint64_t)t_29 >= (uint64_t)l_3, 0)) tn_panic(1, 9395241494, t_29, l_3);
 int32_t t_30 = ((S_game_data_ShortRow *)d_3)[t_29].f0;
@@ -7458,7 +7474,7 @@ v9 = 0;
 int64_t l_9 = v3->len; void *d_9 = (void *)v3->p;
 int64_t l_10 = v5->len; void *d_10 = (void *)v5->p;
 int64_t l_11 = v4->len; void *d_11 = (void *)v4->p;
-for (;;) { 
+for (;;) {
 if (!(v9 < v1)) break;
 int32_t t_12; if (__builtin_expect(__builtin_add_overflow(v6, v9, &t_12), 0)) tn_panic(217, 9395241524, 0, 0);
 int64_t t_13 = (int64_t)t_12;
@@ -7503,7 +7519,7 @@ int32_t t_30 = v10.f1;
 int32_t t_31; if (__builtin_expect(__builtin_add_overflow(t_30, 7, &t_31), 0)) tn_panic(217, 9395241535, 0, 0);
 int32_t t_32 = (t_31 / 8);
 {
-for (v11 = 0; v11 < t_32; v11++) { 
+for (v11 = 0; v11 < t_32; v11++) {
 int64_t t_33 = v7;
 int64_t t_34 = 8;
 int64_t t_35 = v11;
@@ -7516,14 +7532,14 @@ int64_t t_41 = v11;
 int64_t t_42 = t_40 * t_41;
 int64_t t_43 = t_39 + t_42;
 int64_t t_44 = INT64_C(0) + t_43;
-if (__builtin_expect_with_probability(t_37 == (int32_t)t_37 && tn_fits_int(t_38, 0, 8) && tn_fits(t_38, 0, 8, l_10) && t_43 == (int32_t)t_43 && tn_fits_int(t_44, 0, 8) && tn_fits(t_44, 0, 8, l_11), 1, 1.0)) {
-for (v12 = 0; v12 < 8; v12++) { 
+if (__builtin_expect_with_probability(__builtin_expect(t_37 == (int32_t)t_37 && tn_fits_int(t_38, 0, 8) && tn_fits(t_38, 0, 8, l_10) && t_43 == (int32_t)t_43 && tn_fits_int(t_44, 0, 8) && tn_fits(t_44, 0, 8, l_11), 1), 1, 1.0)) {
+for (v12 = 0; v12 < 8; v12++) {
 int64_t t_45 = (((int64_t)v7 + ((int64_t)8 * (int64_t)v11)) + (int64_t)v12);
 int32_t t_46 = ((tn_u8 *)d_11)[(((int64_t)v8 + ((int64_t)8 * (int64_t)v11)) + (int64_t)v12)];
 ((tn_u8 *)d_10)[t_45] = t_46;
 }
 } else {
-for (v12 = 0; v12 < 8; v12++) { 
+for (v12 = 0; v12 < 8; v12++) {
 int32_t t_47; if (__builtin_expect(__builtin_add_overflow(v7, (8 * v11), &t_47), 0)) tn_panic(217, 9395241536, 0, 0);
 int32_t t_48; if (__builtin_expect(__builtin_add_overflow(t_47, v12, &t_48), 0)) tn_panic(217, 9395241536, 0, 0);
 int64_t t_49 = (int64_t)t_48;
@@ -7659,7 +7675,7 @@ int32_t t_29 = v4.f1;
 int32_t t_30 = t_29;
 int64_t l_31 = v3->len; void *d_31 = (void *)v3->p;
 {
-for (v9 = t_24; v9 < t_30; v9++) { 
+for (v9 = t_24; v9 < t_30; v9++) {
 if ((v9 > 0)) {
 f__say_byte(v5, 44);
 if (v7) {
@@ -7824,7 +7840,7 @@ int32_t t_29 = v4.f1;
 int32_t t_30 = t_29;
 int64_t l_31 = v3->len; void *d_31 = (void *)v3->p;
 {
-for (v9 = t_24; v9 < t_30; v9++) { 
+for (v9 = t_24; v9 < t_30; v9++) {
 if ((v9 > 0)) {
 f__say_byte(v5, 44);
 if (v7) {
@@ -7989,7 +8005,7 @@ int32_t t_29 = v4.f1;
 int32_t t_30 = t_29;
 int64_t l_31 = v3->len; void *d_31 = (void *)v3->p;
 {
-for (v9 = t_24; v9 < t_30; v9++) { 
+for (v9 = t_24; v9 < t_30; v9++) {
 if ((v9 > 0)) {
 f__say_byte(v5, 44);
 if (v7) {
@@ -8154,7 +8170,7 @@ int32_t t_29 = v4.f1;
 int32_t t_30 = t_29;
 int64_t l_31 = v3->len; void *d_31 = (void *)v3->p;
 {
-for (v9 = t_24; v9 < t_30; v9++) { 
+for (v9 = t_24; v9 < t_30; v9++) {
 if ((v9 > 0)) {
 f__say_byte(v5, 44);
 if (v7) {
@@ -8282,8 +8298,8 @@ int64_t l_9 = v3->len; void *d_9 = (void *)v3->p;
 int64_t l_10 = v2->len; void *d_10 = (void *)v2->d;
 int64_t t_11 = v4;
 int64_t t_12 = INT64_C(0) + t_11;
-if (__builtin_expect_with_probability(tn_fits_int(t_12, 0, t_8) && tn_fits(t_12, 0, t_8, l_9), 1, 1.0)) {
-for (v5 = 0; v5 < t_8; v5++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits_int(t_12, 0, t_8) && tn_fits(t_12, 0, t_8, l_9), 1), 1, 1.0)) {
+for (v5 = 0; v5 < t_8; v5++) {
 int64_t t_13 = ((int64_t)v4 + (int64_t)v5);
 int64_t t_14 = (int64_t)v5;
 if (__builtin_expect((uint64_t)t_14 >= (uint64_t)l_10, 0)) tn_panic(1, 9395241604, t_14, l_10);
@@ -8291,7 +8307,7 @@ int32_t t_15 = (uint8_t)((char *)d_10)[t_14];
 ((tn_u8 *)d_9)[t_13] = t_15;
 }
 } else {
-for (v5 = 0; v5 < t_8; v5++) { 
+for (v5 = 0; v5 < t_8; v5++) {
 int32_t t_16; if (__builtin_expect(__builtin_add_overflow(v4, v5, &t_16), 0)) tn_panic(217, 9395241604, 0, 0);
 int64_t t_17 = (int64_t)t_16;
 int64_t t_18 = (int64_t)v5;
@@ -8322,7 +8338,7 @@ tn_arr * t_5 = v1->f3;
 int32_t t_6 = t_5->len;
 int32_t t_7 = t_6;
 {
-for (v2 = 0; v2 < t_7; v2++) { 
+for (v2 = 0; v2 < t_7; v2++) {
 int32_t t_8 = v1->f0;
 if ((t_8 == 5)) {
 tn_arr * t_9 = v1->f2;
@@ -8395,7 +8411,7 @@ tn_arr * t_5 = v1->f3;
 int32_t t_6 = t_5->len;
 int32_t t_7 = t_6;
 {
-for (v2 = 0; v2 < t_7; v2++) { 
+for (v2 = 0; v2 < t_7; v2++) {
 int32_t t_8 = v1->f0;
 if ((t_8 == 5)) {
 tn_arr * t_9 = v1->f2;
@@ -8468,7 +8484,7 @@ tn_arr * t_5 = v1->f3;
 int32_t t_6 = t_5->len;
 int32_t t_7 = t_6;
 {
-for (v2 = 0; v2 < t_7; v2++) { 
+for (v2 = 0; v2 < t_7; v2++) {
 int32_t t_8 = v1->f0;
 if ((t_8 == 5)) {
 tn_arr * t_9 = v1->f2;
@@ -8541,7 +8557,7 @@ tn_arr * t_5 = v1->f3;
 int32_t t_6 = t_5->len;
 int32_t t_7 = t_6;
 {
-for (v2 = 0; v2 < t_7; v2++) { 
+for (v2 = 0; v2 < t_7; v2++) {
 int32_t t_8 = v1->f0;
 if ((t_8 == 5)) {
 tn_arr * t_9 = v1->f2;
@@ -8614,7 +8630,7 @@ tn_arr * t_5 = v1->f3;
 int32_t t_6 = t_5->len;
 int32_t t_7 = t_6;
 {
-for (v2 = 0; v2 < t_7; v2++) { 
+for (v2 = 0; v2 < t_7; v2++) {
 int32_t t_8 = v1->f0;
 if ((t_8 == 5)) {
 tn_arr * t_9 = v1->f2;
@@ -8687,7 +8703,7 @@ tn_arr * t_5 = v1->f3;
 int32_t t_6 = t_5->len;
 int32_t t_7 = t_6;
 {
-for (v2 = 0; v2 < t_7; v2++) { 
+for (v2 = 0; v2 < t_7; v2++) {
 int32_t t_8 = v1->f0;
 if ((t_8 == 5)) {
 tn_arr * t_9 = v1->f2;
@@ -8760,7 +8776,7 @@ tn_arr * t_5 = v1->f3;
 int32_t t_6 = t_5->len;
 int32_t t_7 = t_6;
 {
-for (v2 = 0; v2 < t_7; v2++) { 
+for (v2 = 0; v2 < t_7; v2++) {
 int32_t t_8 = v1->f0;
 if ((t_8 == 5)) {
 tn_arr * t_9 = v1->f2;
@@ -8827,7 +8843,7 @@ tn_arr * v5;
 int32_t v6;
 tn_arr * v7;
 tn_arr * t_1 = tn_arr_new(0, sizeof(S_game_data_ShortRow), 9395241625);
-tn_arr * t_2 = tn_del_arr_new(0, 0, 1, 5146, 9395241625);
+tn_arr * t_2 = tn_del_arr_new(0, 0, 1, 5148, 9395241625);
 S_game_data__Listing * t_3 = tn_alloc(sizeof(S_game_data__Listing));
 t_3->f0 = t_1;
 t_3->f1 = t_2;
@@ -8839,7 +8855,7 @@ int32_t t_4 = v2->f2;
 tn_arr * t_5 = tn_arr_fill(t_4, (S_game_data_ShortRow[]){ ((S_game_data_ShortRow){ .f0 = 0, .f1 = 0 }) }, sizeof(S_game_data_ShortRow), 9395241627);
 v3 = t_5;
 int32_t t_6 = v2->f3;
-tn_arr * t_7 = tn_arr_fill(t_6, &(uint8_t){ 0 }, 1, 9395241628);
+tn_arr * t_7 = tn_del_arr_fill(t_6, &(uint8_t){ 0 }, 1, 5148, 9395241628);
 v4 = t_7;
 S_game_data__Listing * t_8 = tn_alloc(sizeof(S_game_data__Listing));
 t_8->f0 = v3;
@@ -8855,17 +8871,17 @@ int32_t t_13; if (__builtin_expect(__builtin_mul_overflow(3, v1, &t_13), 0)) tn_
 int32_t t_14; if (__builtin_expect(__builtin_add_overflow(8, t_13, &t_14), 0)) tn_panic(217, 9395241631, 0, 0);
 int32_t t_15; if (__builtin_expect(__builtin_mul_overflow(t_12, t_14, &t_15), 0)) tn_panic(217, 9395241631, 0, 0);
 int32_t t_16; if (__builtin_expect(__builtin_add_overflow(t_11, t_15, &t_16), 0)) tn_panic(217, 9395241631, 0, 0);
-tn_arr * t_17 = tn_arr_fill(t_16, &(uint8_t){ 0 }, 1, 9395241631);
+tn_arr * t_17 = tn_del_arr_fill(t_16, &(uint8_t){ 0 }, 1, 5148, 9395241631);
 v5 = t_17;
 int32_t t_18 = f_dump(v3, v4, v1, v5);
 v6 = t_18;
 int32_t t_19 = v5->len;
 if ((v6 <= t_19)) {
-tn_arr * t_20 = tn_arr_slice(v5, 0, (int64_t)v6, 1, 9395241633);
+tn_arr * t_20 = tn_arr_slice(v5, 0, (int64_t)v6, 1, 5148, 9395241633);
 tn_str * t_21 = tn_str_bytes(t_20);
 return t_21;
 }
-tn_arr * t_22 = tn_arr_fill(v6, &(uint8_t){ 0 }, 1, 9395241634);
+tn_arr * t_22 = tn_del_arr_fill(v6, &(uint8_t){ 0 }, 1, 5148, 9395241634);
 v7 = t_22;
 int32_t t_23 = f_dump(v3, v4, v1, v7);
 tn_str * t_24 = tn_str_bytes(v7);
@@ -9031,7 +9047,7 @@ static tn_str * f_folder_of(tn_str * v0) {
 int32_t v1;
 int32_t t_1 = v0->len;
 v1 = t_1;
-for (;;) { 
+for (;;) {
 uint8_t t_2 = (v1 > 0);
 if (t_2) {
 int64_t t_3 = ((int64_t)v1 - (int64_t)1);
@@ -9100,8 +9116,8 @@ int32_t t_19 = v3->len;
 int32_t t_20 = t_19;
 int64_t l_21 = v2->len; void *d_21 = (void *)v2->p;
 int64_t l_22 = v3->len; void *d_22 = (void *)v3->p;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_20, l_21) && tn_fits(INT64_C(0), 0, t_20, l_22), 1, 1.0)) {
-for (v4 = 0; v4 < t_20; v4++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_20, l_21) && tn_fits(INT64_C(0), 0, t_20, l_22), 1), 1, 1.0)) {
+for (v4 = 0; v4 < t_20; v4++) {
 tn_str * t_23 = ((tn_str * *)d_21)[(int64_t)v4];
 tn_str * t_24 = ((tn_str * *)d_22)[(int64_t)v4];
 if (((uint8_t)!tn_streq(t_23, t_24))) {
@@ -9110,7 +9126,7 @@ tn_release(mark); tn_del_out(dr_1); return t_25;
 }
 }
 } else {
-for (v4 = 0; v4 < t_20; v4++) { 
+for (v4 = 0; v4 < t_20; v4++) {
 int64_t t_26 = (int64_t)v4;
 if (__builtin_expect((uint64_t)t_26 >= (uint64_t)l_21, 0)) tn_panic(1, 9395241675, t_26, l_21);
 tn_str * t_27 = ((tn_str * *)d_21)[t_26];
@@ -9589,9 +9605,9 @@ int32_t t_18 = v2->f0;
 static const struct { int32_t len; char d[1]; } s_19 = { 0, { 0 } };
 S_game_data_Node * t_20 = f__plain_game_data(t_18, ((tn_str *)&s_19));
 #if __SIZEOF_POINTER__ == 8
-static const int32_t D_21[] = { 0, 3, 28, 3, 0, 10, 8, 11, 16, 14, 1, 2, 8, 10, 2, 8, 1 };
+static const int32_t D_21[] = { 0, 3, 28, 3, 0, 11, 8, 12, 16, 16, -1, 1, 2, 8, 11, -1, 2, 8, 1, -1 };
 #else
-static const int32_t D_21[] = { 0, 3, 16, 3, 4, 10, 8, 11, 12, 14, 1, 2, 4, 10, 2, 4, 1 };
+static const int32_t D_21[] = { 0, 3, 16, 3, 4, 11, 8, 12, 12, 16, -1, 1, 2, 4, 11, -1, 2, 4, 1, -1 };
 #endif
 S_game_data_Node * t_22 = tn_keep_made(t_20, ks, D_21);
 #if __SIZEOF_POINTER__ == 8
@@ -9744,370 +9760,6 @@ if (__builtin_expect(t_62->len == t_62->cap, 0)) tn_grow_in(t_62, 4, (ks ? ks : 
 tn_release(m_32); tn_del_round(dr_33);
 }
 tn_side_exit(&sv0); tn_del_out(dr_33);
-return ((tn_enum *)&tags[0]);
-}
-static __attribute__((always_inline)) inline tn_enum * f__add_game_data__4(S_game_data_Composed * v0, tn_str * v1) {
-tn_str * v2;
-tn_str * v3;
-S_game_data_Node * v4;
-tn_str * v5;
-S_game_data_Node * v6;
-int32_t v7;
-tn_str * v8;
-tn_arr * v9;
-tn_arr * v10;
-int32_t v11;
-tn_str * v12;
-tn_str * v13;
-tn_str * v14;
-tn_str * v15;
-tn_str * v16;
-tn_str * v17;
-tn_str * t_1;
-tn_arr * t_2 = v0->f6;
-int32_t t_3 = t_2->len;
-uint8_t t_4 = (t_3 == 0);
-switch (t_4) {
-case INT64_C(1):
-{
-static const struct { int32_t len; char d[1]; } s_5 = { 0, { 0 } };
-t_1 = ((tn_str *)&s_5);
-break;
-}
-default: {
-tn_arr * t_6 = v0->f6;
-tn_arr * t_7 = v0->f6;
-int32_t t_8 = t_7->len;
-int64_t t_9 = ((int64_t)t_8 - (int64_t)1);
-if (__builtin_expect((uint64_t)t_9 >= (uint64_t)t_6->len, 0)) tn_panic(1, 9395241770, t_9, t_6->len);
-tn_str * t_10 = ((tn_str * *)t_6->p)[t_9];
-t_1 = t_10;
-break;
-}
-}
-v2 = t_1;
-tn_arr * t_11 = v0->f6;
-tn_arr * t_12 = t_11;
-int32_t t_13 = t_12->len;
-char *m_14 = tn_mark();
-int64_t dr_15 = tn_del_in();
-for (int64_t it_12 = 0; it_12 < t_13; it_12++) { tn_release(m_14); tn_del_round(dr_15);
-v3 = ((tn_str * *)t_12->p)[it_12];
-if (((uint8_t)tn_streq(v3, v1))) {
-static const struct { int32_t len; char d[25]; } s_16 = { 24, { 58,32,105,110,99,108,117,100,101,100,32,102,114,111,109,32,105,116,115,101,108,102,32,40,0 } };
-static const struct { int32_t len; char d[2]; } s_17 = { 1, { 41,0 } };
-tn_str * t_18 = tn_concat_n((tn_str *[]){ v1, ((tn_str *)&s_16), v2, ((tn_str *)&s_17) }, 4);
-#if __SIZEOF_POINTER__ == 8
-tn_enum * t_19 = tn_alloc(sizeof(V_93a359bc_13));
-#else
-tn_enum * t_19 = tn_alloc(sizeof(V_ea9277c9_13));
-#endif
-t_19->tag = 1;
-#if __SIZEOF_POINTER__ == 8
-((V_93a359bc_13 *)t_19)->f0 = t_18;
-#else
-((V_ea9277c9_13 *)t_19)->f0 = t_18;
-#endif
-tn_enum * t_20 = t_19;
-tn_del_out(dr_15);
-return t_20;
-}
-}
-tn_release(m_14); tn_del_round(dr_15);
- tn_del_out(dr_15);
-tn_map * t_21 = v0->f4;
-uint8_t t_22 = tn_map_find(t_21, (int64_t)v1, 1) != 0;
-if ((!t_22)) {
-tn_str * t_23;
-static const struct { int32_t len; char d[1]; } s_24 = { 0, { 0 } };
-uint8_t t_25 = ((uint8_t)tn_streq(v2, ((tn_str *)&s_24)));
-switch (t_25) {
-case INT64_C(1):
-{
-static const struct { int32_t len; char d[13]; } s_26 = { 12, { 99,97,110,110,111,116,32,111,112,101,110,32,0 } };
-tn_str * t_27 = tn_concat(((tn_str *)&s_26), v1);
-t_23 = t_27;
-break;
-}
-default: {
-static const struct { int32_t len; char d[12]; } s_28 = { 11, { 58,32,105,110,99,108,117,100,101,32,39,0 } };
-static const struct { int32_t len; char d[12]; } s_29 = { 11, { 39,32,110,111,116,32,102,111,117,110,100,0 } };
-tn_str * t_30 = tn_concat_n((tn_str *[]){ v2, ((tn_str *)&s_28), v1, ((tn_str *)&s_29) }, 4);
-t_23 = t_30;
-break;
-}
-}
-#if __SIZEOF_POINTER__ == 8
-tn_enum * t_31 = tn_alloc(sizeof(V_93a359bc_13));
-#else
-tn_enum * t_31 = tn_alloc(sizeof(V_ea9277c9_13));
-#endif
-t_31->tag = 1;
-#if __SIZEOF_POINTER__ == 8
-((V_93a359bc_13 *)t_31)->f0 = t_23;
-#else
-((V_ea9277c9_13 *)t_31)->f0 = t_23;
-#endif
-return t_31;
-}
-S_game_data_Node * t_32;
-tn_map * t_33 = v0->f4;
-tn_str * t_34 = *(tn_str * *)tn_map_at(t_33, (int64_t)v1, 1, 9395241775);
-tn_enum * t_35 = f_parse_game_data(t_34);
-tn_enum * t_36 = t_35;
-switch (t_36->tag) {
-case INT64_C(0):
-{
-#if __SIZEOF_POINTER__ == 8
-v4 = ((V_f198052d *)t_36)->f0;
-#else
-v4 = ((V_f8039ef8 *)t_36)->f0;
-#endif
-t_32 = v4;
-break;
-}
-case INT64_C(1):
-{
-#if __SIZEOF_POINTER__ == 8
-v5 = ((V_93a359bc_78 *)t_36)->f0;
-#else
-v5 = ((V_ea9277c9_78 *)t_36)->f0;
-#endif
-static const struct { int32_t len; char d[3]; } s_37 = { 2, { 58,32,0 } };
-tn_str * t_38 = tn_concat_n((tn_str *[]){ v1, ((tn_str *)&s_37), v5 }, 3);
-#if __SIZEOF_POINTER__ == 8
-tn_enum * t_39 = tn_alloc(sizeof(V_93a359bc_13));
-#else
-tn_enum * t_39 = tn_alloc(sizeof(V_ea9277c9_13));
-#endif
-t_39->tag = 1;
-#if __SIZEOF_POINTER__ == 8
-((V_93a359bc_13 *)t_39)->f0 = t_38;
-#else
-((V_ea9277c9_13 *)t_39)->f0 = t_38;
-#endif
-return t_39;
-__builtin_unreachable();
-break;
-}
-default: __builtin_unreachable();
-}
-v6 = t_32;
-int32_t t_40 = v6->f0;
-if ((t_40 != 5)) {
-static const struct { int32_t len; char d[26]; } s_41 = { 25, { 58,32,109,117,115,116,32,104,111,108,100,32,97,32,74,83,79,78,32,111,98,106,101,99,116,0 } };
-tn_str * t_42 = tn_concat(v1, ((tn_str *)&s_41));
-#if __SIZEOF_POINTER__ == 8
-tn_enum * t_43 = tn_alloc(sizeof(V_93a359bc_13));
-#else
-tn_enum * t_43 = tn_alloc(sizeof(V_ea9277c9_13));
-#endif
-t_43->tag = 1;
-#if __SIZEOF_POINTER__ == 8
-((V_93a359bc_13 *)t_43)->f0 = t_42;
-#else
-((V_ea9277c9_13 *)t_43)->f0 = t_42;
-#endif
-return t_43;
-}
-tn_arr * t_44 = v0->f1;
-int32_t t_45 = t_44->len;
-v7 = t_45;
-tn_arr * t_46 = v0->f1;
-#if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(t_46->len == t_46->cap, 0)) tn_grow(t_46, 8);
-#else
-if (__builtin_expect(t_46->len == t_46->cap, 0)) tn_grow(t_46, 4);
-#endif
-((tn_str * *)t_46->p)[t_46->len++] = v1;
-tn_arr * t_47;
-tn_enum * t_48 = f__included(v1, v6);
-tn_enum * t_49 = t_48;
-switch (t_49->tag) {
-case INT64_C(0):
-{
-#if __SIZEOF_POINTER__ == 8
-v9 = ((V_caa9cd69_14 *)t_49)->f0;
-#else
-v9 = ((V_9cbc26ad_14 *)t_49)->f0;
-#endif
-t_47 = v9;
-break;
-}
-case INT64_C(1):
-{
-#if __SIZEOF_POINTER__ == 8
-v8 = ((V_93a359bc_23 *)t_49)->f0;
-tn_enum * t_50 = tn_alloc(sizeof(V_93a359bc_13));
-#else
-v8 = ((V_ea9277c9_23 *)t_49)->f0;
-tn_enum * t_50 = tn_alloc(sizeof(V_ea9277c9_13));
-#endif
-t_50->tag = 1;
-#if __SIZEOF_POINTER__ == 8
-((V_93a359bc_13 *)t_50)->f0 = v8;
-#else
-((V_ea9277c9_13 *)t_50)->f0 = v8;
-#endif
-return t_50;
-__builtin_unreachable();
-break;
-}
-default: __builtin_unreachable();
-}
-v10 = t_47;
-static const struct { int32_t len; char d[8]; } s_51 = { 7, { 105,110,99,108,117,100,101,0 } };
-uint8_t t_52 = f_has_name_game_data(v6, ((tn_str *)&s_51));
-if (t_52) {
-tn_map * t_53 = v0->f3;
-tn_str * t_54 = tn_str_int(v7);
-static const struct { int32_t len; char d[8]; } s_55 = { 7, { 105,110,99,108,117,100,101,0 } };
-S_game_data_Node * t_56 = f_member(v6, ((tn_str *)&s_55));
-*(S_game_data_Node * *)tn_map_put(t_53, (int64_t)t_54, 1) = t_56;
-}
-tn_arr * t_57 = v6->f2;
-int32_t t_58 = t_57->len;
-int32_t t_59 = t_58;
-tn_side sv0; tn_side_enter(&sv0);
-char *m_60 = tn_mark();
-int64_t dr_61 = tn_del_in();
-{
-for (v11 = 0; v11 < t_59; v11++) { tn_release(m_60); tn_del_round(dr_61);
-tn_arr * t_62 = v6->f2;
-int64_t t_63 = (int64_t)v11;
-if (__builtin_expect((uint64_t)t_63 >= (uint64_t)t_62->len, 0)) tn_panic(1, 9395241785, t_63, t_62->len);
-tn_str * t_64 = ((tn_str * *)t_62->p)[t_63];
-static const struct { int32_t len; char d[8]; } s_65 = { 7, { 105,110,99,108,117,100,101,0 } };
-if (((uint8_t)!tn_streq(t_64, ((tn_str *)&s_65)))) {
-tn_arr * t_66 = v6->f2;
-int64_t t_67 = (int64_t)v11;
-if (__builtin_expect((uint64_t)t_67 >= (uint64_t)t_66->len, 0)) tn_panic(1, 9395241785, t_67, t_66->len);
-tn_str * t_68 = ((tn_str * *)t_66->p)[t_67];
-tn_arr * t_69 = v6->f3;
-int64_t t_70 = (int64_t)v11;
-if (__builtin_expect((uint64_t)t_70 >= (uint64_t)t_69->len, 0)) tn_panic(1, 9395241785, t_70, t_69->len);
-S_game_data_Node * t_71 = ((S_game_data_Node * *)t_69->p)[t_70];
-tn_ks = &sv0; tn_ksd = 0;
-tn_enum * t_72 = f__merge_game_data(v0, t_68, t_71, v7);
-tn_enum * t_73 = t_72;
-switch (t_73->tag) {
-case INT64_C(0):
-{
-break;
-}
-case INT64_C(1):
-{
-#if __SIZEOF_POINTER__ == 8
-v12 = ((V_93a359bc_13 *)t_73)->f0;
-#else
-v12 = ((V_ea9277c9_13 *)t_73)->f0;
-#endif
-tn_str * t_74 = tn_keep_str(v12, &sv0);
-#if __SIZEOF_POINTER__ == 8
-tn_enum * t_75 = tn_alloc_in(&sv0, sizeof(V_93a359bc_13));
-#else
-tn_enum * t_75 = tn_alloc_in(&sv0, sizeof(V_ea9277c9_13));
-#endif
-t_75->tag = 1;
-#if __SIZEOF_POINTER__ == 8
-((V_93a359bc_13 *)t_75)->f0 = t_74;
-#else
-((V_ea9277c9_13 *)t_75)->f0 = t_74;
-#endif
-tn_enum * t_76 = t_75;
-tn_side_exit(&sv0);
-tn_enum * t_77 = t_76;
-tn_del_out(dr_61);
-return t_77;
-break;
-}
-default: __builtin_unreachable();
-}
-}
-}
-tn_release(m_60); tn_del_round(dr_61);
-}
-tn_side_exit(&sv0); tn_del_out(dr_61);
-tn_arr * t_78 = v0->f6;
-#if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(t_78->len == t_78->cap, 0)) tn_grow(t_78, 8);
-#else
-if (__builtin_expect(t_78->len == t_78->cap, 0)) tn_grow(t_78, 4);
-#endif
-((tn_str * *)t_78->p)[t_78->len++] = v1;
-tn_arr * t_79 = v10;
-for (int64_t it_79 = 0; it_79 < t_79->len; it_79++) { 
-v13 = ((tn_str * *)t_79->p)[it_79];
-tn_str * t_80;
-tn_str * t_81 = v0->f5;
-tn_enum * t_82 = f__joined_game_data(v1, v13, t_81);
-tn_enum * t_83 = t_82;
-switch (t_83->tag) {
-case INT64_C(0):
-{
-#if __SIZEOF_POINTER__ == 8
-v15 = ((V_93a359bc_21 *)t_83)->f0;
-#else
-v15 = ((V_ea9277c9_21 *)t_83)->f0;
-#endif
-t_80 = v15;
-break;
-}
-case INT64_C(1):
-{
-#if __SIZEOF_POINTER__ == 8
-v14 = ((V_93a359bc_22 *)t_83)->f0;
-tn_enum * t_84 = tn_alloc(sizeof(V_93a359bc_13));
-#else
-v14 = ((V_ea9277c9_22 *)t_83)->f0;
-tn_enum * t_84 = tn_alloc(sizeof(V_ea9277c9_13));
-#endif
-t_84->tag = 1;
-#if __SIZEOF_POINTER__ == 8
-((V_93a359bc_13 *)t_84)->f0 = v14;
-#else
-((V_ea9277c9_13 *)t_84)->f0 = v14;
-#endif
-return t_84;
-__builtin_unreachable();
-break;
-}
-default: __builtin_unreachable();
-}
-tn_enum * t_85 = f__add_game_data(v0, t_80);
-tn_enum * t_86 = t_85;
-switch (t_86->tag) {
-case INT64_C(0):
-{
-break;
-}
-case INT64_C(1):
-{
-#if __SIZEOF_POINTER__ == 8
-v16 = ((V_93a359bc_13 *)t_86)->f0;
-tn_enum * t_87 = tn_alloc(sizeof(V_93a359bc_13));
-#else
-v16 = ((V_ea9277c9_13 *)t_86)->f0;
-tn_enum * t_87 = tn_alloc(sizeof(V_ea9277c9_13));
-#endif
-t_87->tag = 1;
-#if __SIZEOF_POINTER__ == 8
-((V_93a359bc_13 *)t_87)->f0 = v16;
-#else
-((V_ea9277c9_13 *)t_87)->f0 = v16;
-#endif
-return t_87;
-break;
-}
-default: __builtin_unreachable();
-}
-}
-
-
-tn_arr * t_88 = v0->f6;
-if (__builtin_expect(t_88->len == 0, 0)) tn_panic(4, 9395241789, 0, 0);
-tn_str * t_89 = ((tn_str * *)t_88->p)[--t_88->len];
-v17 = t_89;
 return ((tn_enum *)&tags[0]);
 }
 static __attribute__((always_inline)) inline tn_enum * f__add_game_data__3(S_game_data_Composed * v0, tn_str * v1) {
@@ -10400,7 +10052,7 @@ if (__builtin_expect(t_78->len == t_78->cap, 0)) tn_grow(t_78, 4);
 #endif
 ((tn_str * *)t_78->p)[t_78->len++] = v1;
 tn_arr * t_79 = v10;
-for (int64_t it_79 = 0; it_79 < t_79->len; it_79++) { 
+for (int64_t it_79 = 0; it_79 < t_79->len; it_79++) {
 v13 = ((tn_str * *)t_79->p)[it_79];
 tn_str * t_80;
 tn_str * t_81 = v0->f5;
@@ -10438,7 +10090,7 @@ break;
 }
 default: __builtin_unreachable();
 }
-tn_enum * t_85 = f__add_game_data__4(v0, t_80);
+tn_enum * t_85 = f__add_game_data(v0, t_80);
 tn_enum * t_86 = t_85;
 switch (t_86->tag) {
 case INT64_C(0):
@@ -10764,7 +10416,7 @@ if (__builtin_expect(t_78->len == t_78->cap, 0)) tn_grow(t_78, 4);
 #endif
 ((tn_str * *)t_78->p)[t_78->len++] = v1;
 tn_arr * t_79 = v10;
-for (int64_t it_79 = 0; it_79 < t_79->len; it_79++) { 
+for (int64_t it_79 = 0; it_79 < t_79->len; it_79++) {
 v13 = ((tn_str * *)t_79->p)[it_79];
 tn_str * t_80;
 tn_str * t_81 = v0->f5;
@@ -11128,7 +10780,7 @@ if (__builtin_expect(t_78->len == t_78->cap, 0)) tn_grow(t_78, 4);
 #endif
 ((tn_str * *)t_78->p)[t_78->len++] = v1;
 tn_arr * t_79 = v10;
-for (int64_t it_79 = 0; it_79 < t_79->len; it_79++) { 
+for (int64_t it_79 = 0; it_79 < t_79->len; it_79++) {
 v13 = ((tn_str * *)t_79->p)[it_79];
 tn_str * t_80;
 tn_str * t_81 = v0->f5;
@@ -11492,7 +11144,7 @@ if (__builtin_expect(t_78->len == t_78->cap, 0)) tn_grow(t_78, 4);
 #endif
 ((tn_str * *)t_78->p)[t_78->len++] = v1;
 tn_arr * t_79 = v10;
-for (int64_t it_79 = 0; it_79 < t_79->len; it_79++) { 
+for (int64_t it_79 = 0; it_79 < t_79->len; it_79++) {
 v13 = ((tn_str * *)t_79->p)[it_79];
 tn_str * t_80;
 tn_str * t_81 = v0->f5;
@@ -11599,15 +11251,15 @@ int32_t t_10 = v1->len;
 int32_t t_11 = t_10;
 int64_t l_12 = v1->len; void *d_12 = (void *)v1->p;
 int64_t l_13 = v2->len; void *d_13 = (void *)v2->p;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_11, l_12) && tn_fits(INT64_C(0), 0, t_11, l_13), 1, 1.0)) {
-for (v4 = 0; v4 < t_11; v4++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_11, l_12) && tn_fits(INT64_C(0), 0, t_11, l_13), 1), 1, 1.0)) {
+for (v4 = 0; v4 < t_11; v4++) {
 tn_map * t_14 = v3->f4;
 tn_str * t_15 = ((tn_str * *)d_12)[(int64_t)v4];
 tn_str * t_16 = ((tn_str * *)d_13)[(int64_t)v4];
 *(tn_str * *)tn_map_put(t_14, (int64_t)t_15, 1) = t_16;
 }
 } else {
-for (v4 = 0; v4 < t_11; v4++) { 
+for (v4 = 0; v4 < t_11; v4++) {
 tn_map * t_17 = v3->f4;
 int64_t t_18 = (int64_t)v4;
 if (__builtin_expect((uint64_t)t_18 >= (uint64_t)l_12, 0)) tn_panic(1, 9395241795, t_18, l_12);
@@ -11712,7 +11364,7 @@ tn_arr * t_10 = v1->f2;
 int32_t t_11 = t_10->len;
 int32_t t_12 = t_11;
 {
-for (v3 = 0; v3 < t_12; v3++) { 
+for (v3 = 0; v3 < t_12; v3++) {
 tn_arr * t_13 = v1->f2;
 int64_t t_14 = (int64_t)v3;
 if (__builtin_expect((uint64_t)t_14 >= (uint64_t)t_13->len, 0)) tn_panic(1, 9395241860, t_14, t_13->len);
@@ -11769,7 +11421,7 @@ tn_arr * t_10 = v1->f2;
 int32_t t_11 = t_10->len;
 int32_t t_12 = t_11;
 {
-for (v3 = 0; v3 < t_12; v3++) { 
+for (v3 = 0; v3 < t_12; v3++) {
 tn_arr * t_13 = v1->f2;
 int64_t t_14 = (int64_t)v3;
 if (__builtin_expect((uint64_t)t_14 >= (uint64_t)t_13->len, 0)) tn_panic(1, 9395241860, t_14, t_13->len);
@@ -11826,7 +11478,7 @@ tn_arr * t_10 = v1->f2;
 int32_t t_11 = t_10->len;
 int32_t t_12 = t_11;
 {
-for (v3 = 0; v3 < t_12; v3++) { 
+for (v3 = 0; v3 < t_12; v3++) {
 tn_arr * t_13 = v1->f2;
 int64_t t_14 = (int64_t)v3;
 if (__builtin_expect((uint64_t)t_14 >= (uint64_t)t_13->len, 0)) tn_panic(1, 9395241860, t_14, t_13->len);
@@ -11883,7 +11535,7 @@ tn_arr * t_10 = v1->f2;
 int32_t t_11 = t_10->len;
 int32_t t_12 = t_11;
 {
-for (v3 = 0; v3 < t_12; v3++) { 
+for (v3 = 0; v3 < t_12; v3++) {
 tn_arr * t_13 = v1->f2;
 int64_t t_14 = (int64_t)v3;
 if (__builtin_expect((uint64_t)t_14 >= (uint64_t)t_13->len, 0)) tn_panic(1, 9395241860, t_14, t_13->len);
@@ -11940,7 +11592,7 @@ tn_arr * t_10 = v1->f2;
 int32_t t_11 = t_10->len;
 int32_t t_12 = t_11;
 {
-for (v3 = 0; v3 < t_12; v3++) { 
+for (v3 = 0; v3 < t_12; v3++) {
 tn_arr * t_13 = v1->f2;
 int64_t t_14 = (int64_t)v3;
 if (__builtin_expect((uint64_t)t_14 >= (uint64_t)t_13->len, 0)) tn_panic(1, 9395241860, t_14, t_13->len);
@@ -11997,7 +11649,7 @@ tn_arr * t_10 = v1->f2;
 int32_t t_11 = t_10->len;
 int32_t t_12 = t_11;
 {
-for (v3 = 0; v3 < t_12; v3++) { 
+for (v3 = 0; v3 < t_12; v3++) {
 tn_arr * t_13 = v1->f2;
 int64_t t_14 = (int64_t)v3;
 if (__builtin_expect((uint64_t)t_14 >= (uint64_t)t_13->len, 0)) tn_panic(1, 9395241860, t_14, t_13->len);
@@ -12054,7 +11706,7 @@ tn_arr * t_10 = v1->f2;
 int32_t t_11 = t_10->len;
 int32_t t_12 = t_11;
 {
-for (v3 = 0; v3 < t_12; v3++) { 
+for (v3 = 0; v3 < t_12; v3++) {
 tn_arr * t_13 = v1->f2;
 int64_t t_14 = (int64_t)v3;
 if (__builtin_expect((uint64_t)t_14 >= (uint64_t)t_13->len, 0)) tn_panic(1, 9395241860, t_14, t_13->len);
@@ -12213,7 +11865,7 @@ break;
 }
 }
 tn_arr * t_42 = t_37;
-for (int64_t it_42 = 0; it_42 < t_42->len; it_42++) { 
+for (int64_t it_42 = 0; it_42 < t_42->len; it_42++) {
 v6 = ((S_game_data_Node * *)t_42->p)[it_42];
 tn_str * t_43;
 int32_t t_44 = v6->f0;
@@ -12380,7 +12032,7 @@ char *m_12 = tn_mark();
 int64_t dr_13 = tn_del_in();
 tn_arr *r_14 = v1->f3; int64_t l_14 = r_14 ? r_14->len : 0; void *d_14 = r_14 ? r_14->p : 0;
 tn_arr *r_15 = v1->f2; int64_t l_15 = r_15 ? r_15->len : 0; void *d_15 = r_15 ? r_15->p : 0;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_11, l_14) && tn_fits(INT64_C(0), 0, t_11, l_15), 1, 1.0)) {
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_11, l_14) && tn_fits(INT64_C(0), 0, t_11, l_15), 1), 1, 1.0)) {
 for (v4 = 0; v4 < t_11; v4++) { tn_release(m_12); tn_del_round(dr_13);
 S_game_data_Node * t_16 = ((S_game_data_Node * *)d_14)[(int64_t)v4];
 v5 = t_16;
@@ -12499,7 +12151,7 @@ tn_arr * t_66 = v1->f3;
 int32_t t_67 = t_66->len;
 int32_t t_68 = t_67;
 {
-for (v9 = 0; v9 < t_68; v9++) { 
+for (v9 = 0; v9 < t_68; v9++) {
 tn_arr * t_69 = v1->f3;
 int64_t t_70 = (int64_t)v9;
 if (__builtin_expect((uint64_t)t_70 >= (uint64_t)t_69->len, 0)) tn_panic(1, 9395241905, t_70, t_69->len);
@@ -12704,7 +12356,7 @@ tn_arr * t_6 = v0->f3;
 int32_t t_7 = t_6->len;
 int32_t t_8 = t_7;
 {
-for (v2 = 0; v2 < t_8; v2++) { 
+for (v2 = 0; v2 < t_8; v2++) {
 tn_arr * t_9 = v0->f3;
 int64_t t_10 = (int64_t)v2;
 if (__builtin_expect((uint64_t)t_10 >= (uint64_t)t_9->len, 0)) tn_panic(1, 9395241931, t_10, t_9->len);
@@ -12798,7 +12450,7 @@ int32_t t_1 = v2->len;
 int32_t t_2 = t_1;
 int64_t l_3 = v2->len; void *d_3 = (void *)v2->d;
 {
-for (v3 = 0; v3 < t_2; v3++) { 
+for (v3 = 0; v3 < t_2; v3++) {
 int32_t t_4; if (__builtin_expect(__builtin_add_overflow(v1, v3, &t_4), 0)) tn_panic(217, 80195092519, 0, 0);
 int32_t t_5 = f_byte_cff(v0, t_4);
 int64_t t_6 = (int64_t)v3;
@@ -12820,7 +12472,7 @@ int32_t t_1; if (__builtin_expect(__builtin_add_overflow(v1, 4, &t_1), 0)) tn_pa
 int32_t t_2 = f_word_cff(v0, t_1);
 int32_t t_3 = t_2;
 {
-for (v3 = 0; v3 < t_3; v3++) { 
+for (v3 = 0; v3 < t_3; v3++) {
 int32_t t_4; if (__builtin_expect(__builtin_add_overflow(v1, 12, &t_4), 0)) tn_panic(217, 80195092526, 0, 0);
 int32_t t_5; if (__builtin_expect(__builtin_mul_overflow(16, v3, &t_5), 0)) tn_panic(217, 80195092526, 0, 0);
 int32_t t_6; if (__builtin_expect(__builtin_add_overflow(t_4, t_5, &t_6), 0)) tn_panic(217, 80195092526, 0, 0);
@@ -13102,7 +12754,7 @@ int32_t t_1; if (__builtin_expect(__builtin_add_overflow(v1, 2, &t_1), 0)) tn_pa
 int32_t t_2 = f_word_cff(v0, t_1);
 int32_t t_3 = t_2;
 {
-for (v3 = 0; v3 < t_3; v3++) { 
+for (v3 = 0; v3 < t_3; v3++) {
 int32_t t_4; if (__builtin_expect(__builtin_add_overflow(v1, 4, &t_4), 0)) tn_panic(217, 80195092578, 0, 0);
 int32_t t_5; if (__builtin_expect(__builtin_mul_overflow(8, v3, &t_5), 0)) tn_panic(217, 80195092578, 0, 0);
 int32_t t_6; if (__builtin_expect(__builtin_add_overflow(t_4, t_5, &t_6), 0)) tn_panic(217, 80195092578, 0, 0);
@@ -13385,7 +13037,7 @@ int32_t v3;
 int32_t v4;
 v2 = 0;
 v3 = v0;
-for (;;) { 
+for (;;) {
 if (!(v2 < v3)) break;
 int32_t t_1; if (__builtin_expect(__builtin_add_overflow(v2, v3, &t_1), 0)) tn_panic(217, 80195092624, 0, 0);
 v4 = (t_1 / 2);
@@ -13535,7 +13187,7 @@ v4 = t_3;
 int32_t t_4 = f_word_cff(v0, v4);
 int32_t t_5 = t_4;
 {
-for (v5 = 0; v5 < t_5; v5++) { 
+for (v5 = 0; v5 < t_5; v5++) {
 int32_t t_6; if (__builtin_expect(__builtin_add_overflow(v4, 2, &t_6), 0)) tn_panic(217, 80195092696, 0, 0);
 int32_t t_7; if (__builtin_expect(__builtin_mul_overflow(2, v5, &t_7), 0)) tn_panic(217, 80195092696, 0, 0);
 int32_t t_8; if (__builtin_expect(__builtin_add_overflow(t_6, t_7, &t_8), 0)) tn_panic(217, 80195092696, 0, 0);
@@ -13578,7 +13230,7 @@ int32_t t_3; if (__builtin_expect(__builtin_add_overflow(v1, 4, &t_3), 0)) tn_pa
 int32_t t_4 = f_word_cff(v0, t_3);
 int32_t t_5 = t_4;
 {
-for (v5 = 0; v5 < t_5; v5++) { 
+for (v5 = 0; v5 < t_5; v5++) {
 int32_t t_6; if (__builtin_expect(__builtin_add_overflow(v1, 6, &t_6), 0)) tn_panic(217, 80195092707, 0, 0);
 int32_t t_7; if (__builtin_expect(__builtin_mul_overflow(2, v5, &t_7), 0)) tn_panic(217, 80195092707, 0, 0);
 int32_t t_8; if (__builtin_expect(__builtin_add_overflow(t_6, t_7, &t_8), 0)) tn_panic(217, 80195092707, 0, 0);
@@ -13934,8 +13586,8 @@ return t_1;
 }
 static inline S_graphs_Paths * f__paths_graphs(int32_t v0, int32_t v1) {
 S_graphs_Paths * v2;
-tn_arr * t_1 = tn_arr_fill(v0, &(int64_t){ INT64_C(9223372036854775807) }, 8, 49106911271);
-tn_arr * t_2 = tn_arr_fill(v0, &(int32_t){ (-1) }, 4, 49106911271);
+tn_arr * t_1 = tn_del_arr_fill(v0, &(int64_t){ INT64_C(9223372036854775807) }, 8, 5157, 49106911271);
+tn_arr * t_2 = tn_del_arr_fill(v0, &(int32_t){ (-1) }, 4, 5153, 49106911271);
 S_graphs_Paths * t_3 = tn_alloc(sizeof(S_graphs_Paths));
 t_3->f0 = t_1;
 t_3->f1 = t_2;
@@ -13964,17 +13616,17 @@ return ((tn_enum *)&tags[1]);
 int32_t t_5 = v0->len;
 S_graphs_Paths * t_6 = f__paths_graphs(t_5, v1);
 v2 = t_6;
-tn_arr * t_7 = tn_del_arr_new(0, 1, 4, 5151, 49106911280);
+tn_arr * t_7 = tn_del_arr_new(0, 1, 4, 5153, 49106911280);
 ((int32_t *)t_7->p)[0] = v1;
 v3 = t_7;
 tn_arr * t_8 = v3;
-for (int64_t it_8 = 0; it_8 < t_8->len; it_8++) { 
+for (int64_t it_8 = 0; it_8 < t_8->len; it_8++) {
 v4 = ((int32_t *)t_8->p)[it_8];
 int64_t t_9 = (int64_t)v4;
 if (__builtin_expect((uint64_t)t_9 >= (uint64_t)v0->len, 0)) tn_panic(1, 49106911282, t_9, v0->len);
 tn_arr * t_10 = ((tn_arr * *)v0->p)[t_9];
 tn_arr * t_11 = t_10;
-for (int64_t it_11 = 0; it_11 < t_11->len; it_11++) { 
+for (int64_t it_11 = 0; it_11 < t_11->len; it_11++) {
 v5 = ((int32_t *)t_11->p)[it_11];
 tn_arr * t_12 = v2->f0;
 int64_t t_13 = (int64_t)v5;
@@ -14029,7 +13681,7 @@ int32_t t_1 = v0->len;
 int32_t t_2 = t_1;
 int64_t l_3 = v0->len; void *d_3 = (void *)v0->d;
 {
-for (v3 = v2; v3 < t_2; v3++) { 
+for (v3 = v2; v3 < t_2; v3++) {
 int64_t t_4 = (int64_t)v3;
 if (__builtin_expect((uint64_t)t_4 >= (uint64_t)l_3, 0)) tn_panic(1, 129151008789, t_4, l_3);
 int32_t t_5 = (uint8_t)((char *)d_3)[t_4];
@@ -14049,7 +13701,7 @@ tn_arr * v3;
 tn_str * v4;
 tn_str * v5;
 v1 = 0;
-for (;;) { 
+for (;;) {
 int32_t t_1 = v0->len;
 uint8_t t_2 = (v1 < t_1);
 if (t_2) {
@@ -14774,7 +14426,7 @@ tn_arr * t_1 = tn_arr_new(0, 4, 129151008891);
 #endif
 v1 = t_1;
 v2 = 0;
-for (;;) { 
+for (;;) {
 int32_t t_2 = v0->len;
 if (!(v2 < t_2)) break;
 uint8_t t_3 = f__doubled(v0, v2);
@@ -14817,7 +14469,7 @@ int32_t v3;
 v1 = 0;
 v2 = 0;
 int64_t l_1 = v0->len; void *d_1 = (void *)v0->d;
-for (;;) { 
+for (;;) {
 int32_t t_2 = v0->len;
 if (!(v2 < t_2)) break;
 int64_t t_3 = (int64_t)v2;
@@ -14862,7 +14514,7 @@ own1 = 0;
 v2 = 0;
 v3 = 0;
 int64_t l_2 = v0->len; void *d_2 = (void *)v0->d;
-for (;;) { 
+for (;;) {
 int32_t t_3 = v0->len;
 if (!(v3 < t_3)) break;
 uint8_t t_4 = f__doubled(v0, v3);
@@ -14937,7 +14589,7 @@ return t_6;
 static inline int32_t f__after_spaces_locale_text(tn_str * v0, int32_t v1) {
 int32_t v2;
 v2 = v1;
-for (;;) { 
+for (;;) {
 int32_t t_1 = v0->len;
 uint8_t t_2 = (v2 < t_1);
 if (t_2) {
@@ -15159,7 +14811,7 @@ v5 = t_4;
 v6 = v5;
 v7 = INT64_C(0);
 int64_t l_11 = v0->len; void *d_11 = (void *)v0->p;
-for (;;) { 
+for (;;) {
 uint8_t t_12 = (v6 < v2);
 if (t_12) {
 int32_t t_13; if (__builtin_expect(__builtin_add_overflow(v5, 18, &t_13), 0)) tn_panic(217, 124000403597, 0, 0);
@@ -15194,7 +14846,7 @@ if ((v6 == t_22)) {
 v8 = (0.0);
 v6 = v5;
 int64_t l_23 = v0->len; void *d_23 = (void *)v0->p;
-for (;;) { 
+for (;;) {
 uint8_t t_24 = (v6 < v2);
 if (t_24) {
 int64_t t_25 = (int64_t)v6;
@@ -15234,7 +14886,7 @@ if (t_33) {
 v6 = (v6 + 1);
 v12 = v6;
 int64_t l_36 = v0->len; void *d_36 = (void *)v0->p;
-for (;;) { 
+for (;;) {
 uint8_t t_37 = (v6 < v2);
 if (t_37) {
 int64_t t_38 = (int64_t)v6;
@@ -15416,8 +15068,8 @@ int32_t t_8 = t_7;
 tn_arr *r_9 = v0->f2; int64_t l_9 = r_9 ? r_9->len : 0; void *d_9 = r_9 ? r_9->p : 0;
 tn_arr *r_10 = v0->f3; int64_t l_10 = r_10 ? r_10->len : 0; void *d_10 = r_10 ? r_10->p : 0;
 tn_arr *r_11 = v0->f3; int64_t l_11 = r_11 ? r_11->len : 0; void *d_11 = r_11 ? r_11->p : 0;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_8, l_9) && tn_fits(INT64_C(0), 0, t_8, l_10) && tn_fits(INT64_C(0), 0, t_8, l_11), 1, 1.0)) {
-for (v4 = 0; v4 < t_8; v4++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_8, l_9) && tn_fits(INT64_C(0), 0, t_8, l_10) && tn_fits(INT64_C(0), 0, t_8, l_11), 1), 1, 1.0)) {
+for (v4 = 0; v4 < t_8; v4++) {
 tn_str * t_12 = ((tn_str * *)d_9)[(int64_t)v4];
 int32_t t_13 = (int32_t)tn_index_str(v1, (int64_t)t_12);
 v5 = t_13;
@@ -15441,7 +15093,7 @@ v3 = 1;
 }
 }
 } else {
-for (v4 = 0; v4 < t_8; v4++) { 
+for (v4 = 0; v4 < t_8; v4++) {
 tn_arr * t_21 = v0->f2;
 int64_t t_22 = (int64_t)v4;
 if (__builtin_expect((uint64_t)t_22 >= (uint64_t)t_21->len, 0)) tn_panic(1, 55901683747, t_22, t_21->len);
@@ -15556,7 +15208,7 @@ tn_arr * t_1 = v1->f2;
 int32_t t_2 = t_1->len;
 int32_t t_3 = t_2;
 {
-for (v3 = 0; v3 < t_3; v3++) { 
+for (v3 = 0; v3 < t_3; v3++) {
 tn_arr * t_4 = v1->f2;
 int64_t t_5 = (int64_t)v3;
 if (__builtin_expect((uint64_t)t_5 >= (uint64_t)t_4->len, 0)) tn_panic(1, 55901683765, t_5, t_4->len);
@@ -15701,7 +15353,7 @@ tn_arr * t_1 = v1->f2;
 int32_t t_2 = t_1->len;
 int32_t t_3 = t_2;
 {
-for (v3 = 0; v3 < t_3; v3++) { 
+for (v3 = 0; v3 < t_3; v3++) {
 tn_arr * t_4 = v1->f2;
 int64_t t_5 = (int64_t)v3;
 if (__builtin_expect((uint64_t)t_5 >= (uint64_t)t_4->len, 0)) tn_panic(1, 55901683765, t_5, t_4->len);
@@ -15846,7 +15498,7 @@ tn_arr * t_1 = v1->f2;
 int32_t t_2 = t_1->len;
 int32_t t_3 = t_2;
 {
-for (v3 = 0; v3 < t_3; v3++) { 
+for (v3 = 0; v3 < t_3; v3++) {
 tn_arr * t_4 = v1->f2;
 int64_t t_5 = (int64_t)v3;
 if (__builtin_expect((uint64_t)t_5 >= (uint64_t)t_4->len, 0)) tn_panic(1, 55901683765, t_5, t_4->len);
@@ -15991,7 +15643,7 @@ tn_arr * t_1 = v1->f2;
 int32_t t_2 = t_1->len;
 int32_t t_3 = t_2;
 {
-for (v3 = 0; v3 < t_3; v3++) { 
+for (v3 = 0; v3 < t_3; v3++) {
 tn_arr * t_4 = v1->f2;
 int64_t t_5 = (int64_t)v3;
 if (__builtin_expect((uint64_t)t_5 >= (uint64_t)t_4->len, 0)) tn_panic(1, 55901683765, t_5, t_4->len);
@@ -16136,7 +15788,7 @@ tn_arr * t_1 = v1->f2;
 int32_t t_2 = t_1->len;
 int32_t t_3 = t_2;
 {
-for (v3 = 0; v3 < t_3; v3++) { 
+for (v3 = 0; v3 < t_3; v3++) {
 tn_arr * t_4 = v1->f2;
 int64_t t_5 = (int64_t)v3;
 if (__builtin_expect((uint64_t)t_5 >= (uint64_t)t_4->len, 0)) tn_panic(1, 55901683765, t_5, t_4->len);
@@ -16281,7 +15933,7 @@ tn_arr * t_1 = v1->f2;
 int32_t t_2 = t_1->len;
 int32_t t_3 = t_2;
 {
-for (v3 = 0; v3 < t_3; v3++) { 
+for (v3 = 0; v3 < t_3; v3++) {
 tn_arr * t_4 = v1->f2;
 int64_t t_5 = (int64_t)v3;
 if (__builtin_expect((uint64_t)t_5 >= (uint64_t)t_4->len, 0)) tn_panic(1, 55901683765, t_5, t_4->len);
@@ -16426,7 +16078,7 @@ tn_arr * t_1 = v1->f2;
 int32_t t_2 = t_1->len;
 int32_t t_3 = t_2;
 {
-for (v3 = 0; v3 < t_3; v3++) { 
+for (v3 = 0; v3 < t_3; v3++) {
 tn_arr * t_4 = v1->f2;
 int64_t t_5 = (int64_t)v3;
 if (__builtin_expect((uint64_t)t_5 >= (uint64_t)t_4->len, 0)) tn_panic(1, 55901683765, t_5, t_4->len);
@@ -16719,7 +16371,7 @@ for (int64_t it_3 = 0; it_3 < t_3->len; it_3++) { tn_release(m_4); tn_del_round(
 v2 = ((tn_str * *)t_3->p)[it_3];
 tn_arr * t_6 = f_placeholders_locale_text(v2);
 tn_arr * t_7 = t_6;
-for (int64_t it_7 = 0; it_7 < t_7->len; it_7++) { 
+for (int64_t it_7 = 0; it_7 < t_7->len; it_7++) {
 v3 = ((tn_str * *)t_7->p)[it_7];
 tn_str * t_8 = tn_keep_str(v3, &sv0);
 #if __SIZEOF_POINTER__ == 8
@@ -16813,7 +16465,7 @@ static inline uint8_t f__has_letter(tn_str * v0) {
 int32_t v1;
 tn_str * t_1 = v0;
 int32_t t_2 = t_1->len;
-for (int64_t it_1 = 0; it_1 < t_2; it_1++) { 
+for (int64_t it_1 = 0; it_1 < t_2; it_1++) {
 v1 = (uint8_t)t_1->d[it_1];
 uint8_t t_3 = (v1 >= 97);
 if (t_3) {
@@ -17001,7 +16653,7 @@ if ((!t_62)) {
 continue;
 }
 tn_arr * t_63 = v6;
-for (int64_t it_63 = 0; it_63 < t_63->len; it_63++) { 
+for (int64_t it_63 = 0; it_63 < t_63->len; it_63++) {
 v14 = ((int32_t *)t_63->p)[it_63];
 tn_arr * t_64 = v10->f2;
 int64_t t_65 = (int64_t)v14;
@@ -17065,7 +16717,7 @@ tn_map * t_89 = v2->f0;
 S_string_table_Entry * t_90 = *(S_string_table_Entry * *)tn_map_at(t_89, (int64_t)v15, 1, 55901683867);
 tn_arr * t_91 = f__patterns_string_table(t_90);
 tn_arr * t_92 = t_91;
-for (int64_t it_92 = 0; it_92 < t_92->len; it_92++) { 
+for (int64_t it_92 = 0; it_92 < t_92->len; it_92++) {
 v16 = ((tn_str * *)t_92->p)[it_92];
 uint8_t t_93 = f_balanced(v16);
 if ((!t_93)) {
@@ -17108,7 +16760,7 @@ int32_t v2;
 v1 = 0;
 int32_t t_1 = v0->len;
 v2 = t_1;
-for (;;) { 
+for (;;) {
 uint8_t t_2 = (v1 < v2);
 if (t_2) {
 int64_t t_3 = (int64_t)v1;
@@ -17122,7 +16774,7 @@ v1 = (v1 + 1);
 }
 
 
-for (;;) { 
+for (;;) {
 uint8_t t_6 = (v2 > v1);
 if (t_6) {
 int32_t t_7; if (__builtin_expect(__builtin_sub_overflow(v2, 1, &t_7), 0)) tn_panic(217, 55901683886, 0, 0);
@@ -17208,7 +16860,7 @@ int32_t v1;
 tn_str * v2;
 int own2 = 0;
 v1 = 0;
-for (;;) { 
+for (;;) {
 int32_t t_1 = v0->len;
 uint8_t t_2 = (v1 < t_1);
 if (t_2) {
@@ -17246,7 +16898,7 @@ v2 = ((tn_str *)&s_13);
 own2 = 0;
 v1 = (v1 + 1);
 int64_t l_14 = v0->len; void *d_14 = (void *)v0->d;
-for (;;) { 
+for (;;) {
 int32_t t_15 = v0->len;
 uint8_t t_16 = (v1 < t_15);
 if (t_16) {
@@ -17281,7 +16933,7 @@ v1 = t_26;
 
 int32_t t_27; if (__builtin_expect(__builtin_add_overflow(v1, 1, &t_27), 0)) tn_panic(217, 55901683919, 0, 0);
 v1 = t_27;
-for (;;) { 
+for (;;) {
 int32_t t_28 = v0->len;
 uint8_t t_29 = (v1 < t_28);
 if (t_29) {
@@ -17403,7 +17055,7 @@ v4 = 0;
 int32_t t_6 = v1->len;
 int32_t t_7 = t_6;
 {
-for (v3 = 0; v3 < t_7; v3++) { 
+for (v3 = 0; v3 < t_7; v3++) {
 tn_arr * t_8 = v0->f2;
 int64_t t_9 = (int64_t)v3;
 if (__builtin_expect((uint64_t)t_9 >= (uint64_t)t_8->len, 0)) tn_panic(1, 55901683939, t_9, t_8->len);
@@ -17447,7 +17099,7 @@ tn_map * t_1 = tn_map_new(0);
 v1 = t_1;
 tn_arr * t_2 = v0;
 int32_t t_3 = t_2->len;
-for (int64_t it_2 = 0; it_2 < t_3; it_2++) { 
+for (int64_t it_2 = 0; it_2 < t_3; it_2++) {
 v2 = ((tn_str * *)t_2->p)[it_2];
 *(uint8_t *)tn_map_put(v1, (int64_t)v2, 1) = 1;
 }
@@ -17639,9 +17291,9 @@ v2 = ((tn_str * *)t_2->p)[it_2];
 tn_arr * t_5 = v1->f3;
 S_game_data_Node * t_6 = f_text_of_game_data(v2);
 #if __SIZEOF_POINTER__ == 8
-static const int32_t D_7[] = { 0, 3, 28, 3, 0, 10, 8, 11, 16, 14, 1, 2, 8, 10, 2, 8, 1 };
+static const int32_t D_7[] = { 0, 3, 28, 3, 0, 11, 8, 12, 16, 16, -1, 1, 2, 8, 11, -1, 2, 8, 1, -1 };
 #else
-static const int32_t D_7[] = { 0, 3, 16, 3, 4, 10, 8, 11, 12, 14, 1, 2, 4, 10, 2, 4, 1 };
+static const int32_t D_7[] = { 0, 3, 16, 3, 4, 11, 8, 12, 12, 16, -1, 1, 2, 4, 11, -1, 2, 4, 1, -1 };
 #endif
 S_game_data_Node * t_8 = tn_keep_made(t_6, &sv0, D_7);
 #if __SIZEOF_POINTER__ == 8
@@ -17809,12 +17461,12 @@ v13 = t_18;
 S_game_data_Node * t_23 = f_new_list();
 v14 = t_23;
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_24 = tn_arr_slice(v9, 0, (int64_t)v13, 8, 55901684019);
+tn_arr * t_24 = tn_arr_slice(v9, 0, (int64_t)v13, 8, -1, 55901684019);
 #else
-tn_arr * t_24 = tn_arr_slice(v9, 0, (int64_t)v13, 4, 55901684019);
+tn_arr * t_24 = tn_arr_slice(v9, 0, (int64_t)v13, 4, -1, 55901684019);
 #endif
 tn_arr * t_25 = t_24;
-for (int64_t it_25 = 0; it_25 < t_25->len; it_25++) { 
+for (int64_t it_25 = 0; it_25 < t_25->len; it_25++) {
 v15 = ((tn_str * *)t_25->p)[it_25];
 tn_map * t_26 = v0->f0;
 S_string_table_Entry * t_27 = *(S_string_table_Entry * *)tn_map_at(t_26, (int64_t)v15, 1, 55901684020);
@@ -17855,293 +17507,318 @@ S_game_data_Node * t_38 = f_new_object();
 v18 = t_38;
 int32_t t_39 = v10->len;
 int32_t t_40 = t_39;
+tn_side sv0; tn_side_enter(&sv0);
+char *m_41 = tn_mark();
+int64_t dr_42 = tn_del_in();
 {
-for (v19 = 0; v19 < t_40; v19++) { 
-tn_arr * t_41 = v16->f2;
-int64_t t_42 = (int64_t)v19;
-if (__builtin_expect((uint64_t)t_42 >= (uint64_t)t_41->len, 0)) tn_panic(1, 55901684026, t_42, t_41->len);
-tn_str * t_43 = ((tn_str * *)t_41->p)[t_42];
-static const struct { int32_t len; char d[1]; } s_44 = { 0, { 0 } };
-if (((uint8_t)!tn_streq(t_43, ((tn_str *)&s_44)))) {
+for (v19 = 0; v19 < t_40; v19++) { tn_release(m_41); tn_del_round(dr_42);
+tn_arr * t_43 = v16->f2;
+int64_t t_44 = (int64_t)v19;
+if (__builtin_expect((uint64_t)t_44 >= (uint64_t)t_43->len, 0)) tn_panic(1, 55901684026, t_44, t_43->len);
+tn_str * t_45 = ((tn_str * *)t_43->p)[t_44];
+static const struct { int32_t len; char d[1]; } s_46 = { 0, { 0 } };
+if (((uint8_t)!tn_streq(t_45, ((tn_str *)&s_46)))) {
 v26 = v18;
-int64_t t_45 = (int64_t)v19;
-if (__builtin_expect((uint64_t)t_45 >= (uint64_t)v10->len, 0)) tn_panic(1, 55901684026, t_45, v10->len);
-tn_str * t_46 = ((tn_str * *)v10->p)[t_45];
-v27 = t_46;
-tn_arr * t_47 = v16->f2;
-int64_t t_48 = (int64_t)v19;
-if (__builtin_expect((uint64_t)t_48 >= (uint64_t)t_47->len, 0)) tn_panic(1, 55901684026, t_48, t_47->len);
-tn_str * t_49 = ((tn_str * *)t_47->p)[t_48];
-S_game_data_Node * t_50 = f_text_of_game_data(t_49);
-v28 = t_50;
-int32_t t_51 = f_place_game_data(v26, v27);
-v29 = t_51;
+int64_t t_47 = (int64_t)v19;
+if (__builtin_expect((uint64_t)t_47 >= (uint64_t)v10->len, 0)) tn_panic(1, 55901684026, t_47, v10->len);
+tn_str * t_48 = ((tn_str * *)v10->p)[t_47];
+v27 = t_48;
+tn_arr * t_49 = v16->f2;
+int64_t t_50 = (int64_t)v19;
+if (__builtin_expect((uint64_t)t_50 >= (uint64_t)t_49->len, 0)) tn_panic(1, 55901684026, t_50, t_49->len);
+tn_str * t_51 = ((tn_str * *)t_49->p)[t_50];
+S_game_data_Node * t_52 = f_text_of_game_data(t_51);
+v28 = t_52;
+int32_t t_53 = f_place_game_data(v26, v27);
+v29 = t_53;
 if ((v29 >= 0)) {
-tn_arr * t_52 = v26->f3;
-int64_t t_53 = (int64_t)v29;
-if (__builtin_expect((uint64_t)t_53 >= (uint64_t)t_52->len, 0)) tn_panic(1, 9395241037, t_53, t_52->len);
-((S_game_data_Node * *)t_52->p)[t_53] = v28;
+tn_arr * t_54 = v26->f3;
+int64_t t_55 = (int64_t)v29;
+#if __SIZEOF_POINTER__ == 8
+static const int32_t D_56[] = { 0, 3, 28, 3, 0, 11, 8, 12, 16, 16, -1, 1, 2, 8, 11, -1, 2, 8, 1, -1 };
+#else
+static const int32_t D_56[] = { 0, 3, 16, 3, 4, 11, 8, 12, 12, 16, -1, 1, 2, 4, 11, -1, 2, 4, 1, -1 };
+#endif
+S_game_data_Node * t_57 = tn_keep_made(v28, &sv0, D_56);
+if (__builtin_expect((uint64_t)t_55 >= (uint64_t)t_54->len, 0)) tn_panic(1, 9395241037, t_55, t_54->len);
+((S_game_data_Node * *)t_54->p)[t_55] = t_57;
 } else {
-tn_arr * t_54 = v26->f2;
+tn_arr * t_58 = v26->f2;
+tn_str * t_59 = tn_keep_str(v27, &sv0);
 #if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(t_54->len == t_54->cap, 0)) tn_grow(t_54, 8);
+if (__builtin_expect(t_58->len == t_58->cap, 0)) tn_grow_in(t_58, 8, &sv0);
 #else
-if (__builtin_expect(t_54->len == t_54->cap, 0)) tn_grow(t_54, 4);
+if (__builtin_expect(t_58->len == t_58->cap, 0)) tn_grow_in(t_58, 4, &sv0);
 #endif
-((tn_str * *)t_54->p)[t_54->len++] = v27;
-tn_arr * t_55 = v26->f3;
+((tn_str * *)t_58->p)[t_58->len++] = t_59;
+tn_arr * t_60 = v26->f3;
 #if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(t_55->len == t_55->cap, 0)) tn_grow(t_55, 8);
+static const int32_t D_61[] = { 0, 3, 28, 3, 0, 11, 8, 12, 16, 16, -1, 1, 2, 8, 11, -1, 2, 8, 1, -1 };
 #else
-if (__builtin_expect(t_55->len == t_55->cap, 0)) tn_grow(t_55, 4);
+static const int32_t D_61[] = { 0, 3, 16, 3, 4, 11, 8, 12, 12, 16, -1, 1, 2, 4, 11, -1, 2, 4, 1, -1 };
 #endif
-((S_game_data_Node * *)t_55->p)[t_55->len++] = v28;
+S_game_data_Node * t_62 = tn_keep_made(v28, &sv0, D_61);
+#if __SIZEOF_POINTER__ == 8
+if (__builtin_expect(t_60->len == t_60->cap, 0)) tn_grow_in(t_60, 8, &sv0);
+#else
+if (__builtin_expect(t_60->len == t_60->cap, 0)) tn_grow_in(t_60, 4, &sv0);
+#endif
+((S_game_data_Node * *)t_60->p)[t_60->len++] = t_62;
 }
 }
 }
-
+tn_release(m_41); tn_del_round(dr_42);
 }
-
+tn_side_exit(&sv0); tn_del_out(dr_42);
 v30 = v17;
-static const struct { int32_t len; char d[7]; } s_56 = { 6, { 115,111,117,114,99,101,0 } };
-int32_t t_57 = f_place_game_data(v30, ((tn_str *)&s_56));
-v33 = t_57;
+static const struct { int32_t len; char d[7]; } s_63 = { 6, { 115,111,117,114,99,101,0 } };
+int32_t t_64 = f_place_game_data(v30, ((tn_str *)&s_63));
+v33 = t_64;
 if ((v33 >= 0)) {
-tn_arr * t_58 = v30->f3;
-int64_t t_59 = (int64_t)v33;
-if (__builtin_expect((uint64_t)t_59 >= (uint64_t)t_58->len, 0)) tn_panic(1, 9395241037, t_59, t_58->len);
-((S_game_data_Node * *)t_58->p)[t_59] = v18;
-} else {
-tn_arr * t_60 = v30->f2;
-static const struct { int32_t len; char d[7]; } s_61 = { 6, { 115,111,117,114,99,101,0 } };
-#if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(t_60->len == t_60->cap, 0)) tn_grow(t_60, 8);
-#else
-if (__builtin_expect(t_60->len == t_60->cap, 0)) tn_grow(t_60, 4);
-#endif
-((tn_str * *)t_60->p)[t_60->len++] = ((tn_str *)&s_61);
-tn_arr * t_62 = v30->f3;
-#if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(t_62->len == t_62->cap, 0)) tn_grow(t_62, 8);
-#else
-if (__builtin_expect(t_62->len == t_62->cap, 0)) tn_grow(t_62, 4);
-#endif
-((S_game_data_Node * *)t_62->p)[t_62->len++] = v18;
-}
-v34 = v17;
-static const struct { int32_t len; char d[6]; } s_63 = { 5, { 102,111,114,109,115,0 } };
-int32_t t_64 = f_place_game_data(v34, ((tn_str *)&s_63));
-v37 = t_64;
-if ((v37 >= 0)) {
-tn_arr * t_65 = v34->f3;
-int64_t t_66 = (int64_t)v37;
+tn_arr * t_65 = v30->f3;
+int64_t t_66 = (int64_t)v33;
 if (__builtin_expect((uint64_t)t_66 >= (uint64_t)t_65->len, 0)) tn_panic(1, 9395241037, t_66, t_65->len);
-((S_game_data_Node * *)t_65->p)[t_66] = v12;
+((S_game_data_Node * *)t_65->p)[t_66] = v18;
 } else {
-tn_arr * t_67 = v34->f2;
-static const struct { int32_t len; char d[6]; } s_68 = { 5, { 102,111,114,109,115,0 } };
+tn_arr * t_67 = v30->f2;
+static const struct { int32_t len; char d[7]; } s_68 = { 6, { 115,111,117,114,99,101,0 } };
 #if __SIZEOF_POINTER__ == 8
 if (__builtin_expect(t_67->len == t_67->cap, 0)) tn_grow(t_67, 8);
 #else
 if (__builtin_expect(t_67->len == t_67->cap, 0)) tn_grow(t_67, 4);
 #endif
 ((tn_str * *)t_67->p)[t_67->len++] = ((tn_str *)&s_68);
-tn_arr * t_69 = v34->f3;
+tn_arr * t_69 = v30->f3;
 #if __SIZEOF_POINTER__ == 8
 if (__builtin_expect(t_69->len == t_69->cap, 0)) tn_grow(t_69, 8);
 #else
 if (__builtin_expect(t_69->len == t_69->cap, 0)) tn_grow(t_69, 4);
 #endif
-((S_game_data_Node * *)t_69->p)[t_69->len++] = v12;
+((S_game_data_Node * *)t_69->p)[t_69->len++] = v18;
 }
+v34 = v17;
+static const struct { int32_t len; char d[6]; } s_70 = { 5, { 102,111,114,109,115,0 } };
+int32_t t_71 = f_place_game_data(v34, ((tn_str *)&s_70));
+v37 = t_71;
+if ((v37 >= 0)) {
+tn_arr * t_72 = v34->f3;
+int64_t t_73 = (int64_t)v37;
+if (__builtin_expect((uint64_t)t_73 >= (uint64_t)t_72->len, 0)) tn_panic(1, 9395241037, t_73, t_72->len);
+((S_game_data_Node * *)t_72->p)[t_73] = v12;
 } else {
-v38 = v17;
-tn_str * t_70 = v16->f1;
-S_game_data_Node * t_71 = f_text_of_game_data(t_70);
-v40 = t_71;
-static const struct { int32_t len; char d[7]; } s_72 = { 6, { 115,111,117,114,99,101,0 } };
-int32_t t_73 = f_place_game_data(v38, ((tn_str *)&s_72));
-v41 = t_73;
-if ((v41 >= 0)) {
-tn_arr * t_74 = v38->f3;
-int64_t t_75 = (int64_t)v41;
-if (__builtin_expect((uint64_t)t_75 >= (uint64_t)t_74->len, 0)) tn_panic(1, 9395241037, t_75, t_74->len);
-((S_game_data_Node * *)t_74->p)[t_75] = v40;
-} else {
-tn_arr * t_76 = v38->f2;
-static const struct { int32_t len; char d[7]; } s_77 = { 6, { 115,111,117,114,99,101,0 } };
+tn_arr * t_74 = v34->f2;
+static const struct { int32_t len; char d[6]; } s_75 = { 5, { 102,111,114,109,115,0 } };
+#if __SIZEOF_POINTER__ == 8
+if (__builtin_expect(t_74->len == t_74->cap, 0)) tn_grow(t_74, 8);
+#else
+if (__builtin_expect(t_74->len == t_74->cap, 0)) tn_grow(t_74, 4);
+#endif
+((tn_str * *)t_74->p)[t_74->len++] = ((tn_str *)&s_75);
+tn_arr * t_76 = v34->f3;
 #if __SIZEOF_POINTER__ == 8
 if (__builtin_expect(t_76->len == t_76->cap, 0)) tn_grow(t_76, 8);
 #else
 if (__builtin_expect(t_76->len == t_76->cap, 0)) tn_grow(t_76, 4);
 #endif
-((tn_str * *)t_76->p)[t_76->len++] = ((tn_str *)&s_77);
-tn_arr * t_78 = v38->f3;
-#if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(t_78->len == t_78->cap, 0)) tn_grow(t_78, 8);
-#else
-if (__builtin_expect(t_78->len == t_78->cap, 0)) tn_grow(t_78, 4);
-#endif
-((S_game_data_Node * *)t_78->p)[t_78->len++] = v40;
+((S_game_data_Node * *)t_76->p)[t_76->len++] = v12;
 }
-}
-tn_arr * t_79 = f__names_in(v16);
-v20 = t_79;
-int32_t t_80 = v20->len;
-if ((t_80 > 0)) {
-v42 = v17;
-S_game_data_Node * t_81 = f__texts_string_table(v20);
-v44 = t_81;
-static const struct { int32_t len; char d[13]; } s_82 = { 12, { 112,108,97,99,101,104,111,108,100,101,114,115,0 } };
-int32_t t_83 = f_place_game_data(v42, ((tn_str *)&s_82));
-v45 = t_83;
-if ((v45 >= 0)) {
-tn_arr * t_84 = v42->f3;
-int64_t t_85 = (int64_t)v45;
-if (__builtin_expect((uint64_t)t_85 >= (uint64_t)t_84->len, 0)) tn_panic(1, 9395241037, t_85, t_84->len);
-((S_game_data_Node * *)t_84->p)[t_85] = v44;
 } else {
-tn_arr * t_86 = v42->f2;
-static const struct { int32_t len; char d[13]; } s_87 = { 12, { 112,108,97,99,101,104,111,108,100,101,114,115,0 } };
+v38 = v17;
+tn_str * t_77 = v16->f1;
+S_game_data_Node * t_78 = f_text_of_game_data(t_77);
+v40 = t_78;
+static const struct { int32_t len; char d[7]; } s_79 = { 6, { 115,111,117,114,99,101,0 } };
+int32_t t_80 = f_place_game_data(v38, ((tn_str *)&s_79));
+v41 = t_80;
+if ((v41 >= 0)) {
+tn_arr * t_81 = v38->f3;
+int64_t t_82 = (int64_t)v41;
+if (__builtin_expect((uint64_t)t_82 >= (uint64_t)t_81->len, 0)) tn_panic(1, 9395241037, t_82, t_81->len);
+((S_game_data_Node * *)t_81->p)[t_82] = v40;
+} else {
+tn_arr * t_83 = v38->f2;
+static const struct { int32_t len; char d[7]; } s_84 = { 6, { 115,111,117,114,99,101,0 } };
 #if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(t_86->len == t_86->cap, 0)) tn_grow(t_86, 8);
+if (__builtin_expect(t_83->len == t_83->cap, 0)) tn_grow(t_83, 8);
 #else
-if (__builtin_expect(t_86->len == t_86->cap, 0)) tn_grow(t_86, 4);
+if (__builtin_expect(t_83->len == t_83->cap, 0)) tn_grow(t_83, 4);
 #endif
-((tn_str * *)t_86->p)[t_86->len++] = ((tn_str *)&s_87);
-tn_arr * t_88 = v42->f3;
+((tn_str * *)t_83->p)[t_83->len++] = ((tn_str *)&s_84);
+tn_arr * t_85 = v38->f3;
 #if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(t_88->len == t_88->cap, 0)) tn_grow(t_88, 8);
+if (__builtin_expect(t_85->len == t_85->cap, 0)) tn_grow(t_85, 8);
 #else
-if (__builtin_expect(t_88->len == t_88->cap, 0)) tn_grow(t_88, 4);
+if (__builtin_expect(t_85->len == t_85->cap, 0)) tn_grow(t_85, 4);
 #endif
-((S_game_data_Node * *)t_88->p)[t_88->len++] = v44;
+((S_game_data_Node * *)t_85->p)[t_85->len++] = v40;
 }
 }
-tn_arr * t_89 = v14->f3;
+tn_arr * t_86 = f__names_in(v16);
+v20 = t_86;
+int32_t t_87 = v20->len;
+if ((t_87 > 0)) {
+v42 = v17;
+S_game_data_Node * t_88 = f__texts_string_table(v20);
+v44 = t_88;
+static const struct { int32_t len; char d[13]; } s_89 = { 12, { 112,108,97,99,101,104,111,108,100,101,114,115,0 } };
+int32_t t_90 = f_place_game_data(v42, ((tn_str *)&s_89));
+v45 = t_90;
+if ((v45 >= 0)) {
+tn_arr * t_91 = v42->f3;
+int64_t t_92 = (int64_t)v45;
+if (__builtin_expect((uint64_t)t_92 >= (uint64_t)t_91->len, 0)) tn_panic(1, 9395241037, t_92, t_91->len);
+((S_game_data_Node * *)t_91->p)[t_92] = v44;
+} else {
+tn_arr * t_93 = v42->f2;
+static const struct { int32_t len; char d[13]; } s_94 = { 12, { 112,108,97,99,101,104,111,108,100,101,114,115,0 } };
 #if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(t_89->len == t_89->cap, 0)) tn_grow(t_89, 8);
+if (__builtin_expect(t_93->len == t_93->cap, 0)) tn_grow(t_93, 8);
 #else
-if (__builtin_expect(t_89->len == t_89->cap, 0)) tn_grow(t_89, 4);
+if (__builtin_expect(t_93->len == t_93->cap, 0)) tn_grow(t_93, 4);
 #endif
-((S_game_data_Node * *)t_89->p)[t_89->len++] = v17;
+((tn_str * *)t_93->p)[t_93->len++] = ((tn_str *)&s_94);
+tn_arr * t_95 = v42->f3;
+#if __SIZEOF_POINTER__ == 8
+if (__builtin_expect(t_95->len == t_95->cap, 0)) tn_grow(t_95, 8);
+#else
+if (__builtin_expect(t_95->len == t_95->cap, 0)) tn_grow(t_95, 4);
+#endif
+((S_game_data_Node * *)t_95->p)[t_95->len++] = v44;
+}
+}
+tn_arr * t_96 = v14->f3;
+#if __SIZEOF_POINTER__ == 8
+if (__builtin_expect(t_96->len == t_96->cap, 0)) tn_grow(t_96, 8);
+#else
+if (__builtin_expect(t_96->len == t_96->cap, 0)) tn_grow(t_96, 4);
+#endif
+((S_game_data_Node * *)t_96->p)[t_96->len++] = v17;
 }
 
 
-S_game_data_Node * t_90 = f_new_object();
-v21 = t_90;
-static const struct { int32_t len; char d[9]; } s_91 = { 8, { 108,97,110,103,117,97,103,101,0 } };
-S_game_data_Node * t_92 = f_text_of_game_data(v3);
-f_put_game_data(v21, ((tn_str *)&s_91), t_92);
-tn_str * t_93 = f_self_name(v3);
-static const struct { int32_t len; char d[1]; } s_94 = { 0, { 0 } };
-if (((uint8_t)!tn_streq(t_93, ((tn_str *)&s_94)))) {
-static const struct { int32_t len; char d[13]; } s_95 = { 12, { 108,97,110,103,117,97,103,101,78,97,109,101,0 } };
-tn_str * t_96 = f_self_name(v3);
-S_game_data_Node * t_97 = f_text_of_game_data(t_96);
-f_put_game_data(v21, ((tn_str *)&s_95), t_97);
-}
-static const struct { int32_t len; char d[15]; } s_98 = { 14, { 115,111,117,114,99,101,76,97,110,103,117,97,103,101,0 } };
-S_game_data_Node * t_99 = f_text_of_game_data(v1);
+S_game_data_Node * t_97 = f_new_object();
+v21 = t_97;
+static const struct { int32_t len; char d[9]; } s_98 = { 8, { 108,97,110,103,117,97,103,101,0 } };
+S_game_data_Node * t_99 = f_text_of_game_data(v3);
 f_put_game_data(v21, ((tn_str *)&s_98), t_99);
-static const struct { int32_t len; char d[10]; } s_100 = { 9, { 100,105,114,101,99,116,105,111,110,0 } };
-tn_str * t_101;
-uint8_t t_102 = f_is_rtl_language(v3);
-uint8_t t_103 = t_102;
-switch (t_103) {
+tn_str * t_100 = f_self_name(v3);
+static const struct { int32_t len; char d[1]; } s_101 = { 0, { 0 } };
+if (((uint8_t)!tn_streq(t_100, ((tn_str *)&s_101)))) {
+static const struct { int32_t len; char d[13]; } s_102 = { 12, { 108,97,110,103,117,97,103,101,78,97,109,101,0 } };
+tn_str * t_103 = f_self_name(v3);
+S_game_data_Node * t_104 = f_text_of_game_data(t_103);
+f_put_game_data(v21, ((tn_str *)&s_102), t_104);
+}
+static const struct { int32_t len; char d[15]; } s_105 = { 14, { 115,111,117,114,99,101,76,97,110,103,117,97,103,101,0 } };
+S_game_data_Node * t_106 = f_text_of_game_data(v1);
+f_put_game_data(v21, ((tn_str *)&s_105), t_106);
+static const struct { int32_t len; char d[10]; } s_107 = { 9, { 100,105,114,101,99,116,105,111,110,0 } };
+tn_str * t_108;
+uint8_t t_109 = f_is_rtl_language(v3);
+uint8_t t_110 = t_109;
+switch (t_110) {
 case INT64_C(1):
 {
-static const struct { int32_t len; char d[4]; } s_104 = { 3, { 114,116,108,0 } };
-t_101 = ((tn_str *)&s_104);
+static const struct { int32_t len; char d[4]; } s_111 = { 3, { 114,116,108,0 } };
+t_108 = ((tn_str *)&s_111);
 break;
 }
 default: {
-static const struct { int32_t len; char d[4]; } s_105 = { 3, { 108,116,114,0 } };
-t_101 = ((tn_str *)&s_105);
+static const struct { int32_t len; char d[4]; } s_112 = { 3, { 108,116,114,0 } };
+t_108 = ((tn_str *)&s_112);
 break;
 }
 }
-S_game_data_Node * t_106 = f_text_of_game_data(t_101);
-f_put_game_data(v21, ((tn_str *)&s_100), t_106);
-static const struct { int32_t len; char d[12]; } s_107 = { 11, { 112,108,117,114,97,108,70,111,114,109,115,0 } };
-f_put_game_data(v21, ((tn_str *)&s_107), v12);
-static const struct { int32_t len; char d[6]; } s_108 = { 5, { 114,117,108,101,115,0 } };
-tn_arr * t_109 = f__rules_string_table();
-S_game_data_Node * t_110 = f__texts_string_table(t_109);
-f_put_game_data(v21, ((tn_str *)&s_108), t_110);
-static const struct { int32_t len; char d[8]; } s_111 = { 7, { 115,116,114,105,110,103,115,0 } };
-f_put_game_data(v21, ((tn_str *)&s_111), v14);
-static const struct { int32_t len; char d[6]; } s_112 = { 5, { 99,111,117,110,116,0 } };
-S_game_data_Node * t_113 = f_number_of_game_data(v13);
-f_put_game_data(v21, ((tn_str *)&s_112), t_113);
-static const struct { int32_t len; char d[10]; } s_114 = { 9, { 114,101,109,97,105,110,105,110,103,0 } };
-int32_t t_115 = v9->len;
-int32_t t_116; if (__builtin_expect(__builtin_sub_overflow(t_115, v13, &t_116), 0)) tn_panic(217, 55901684046, 0, 0);
-S_game_data_Node * t_117 = f_number_of_game_data(t_116);
-f_put_game_data(v21, ((tn_str *)&s_114), t_117);
+S_game_data_Node * t_113 = f_text_of_game_data(t_108);
+f_put_game_data(v21, ((tn_str *)&s_107), t_113);
+static const struct { int32_t len; char d[12]; } s_114 = { 11, { 112,108,117,114,97,108,70,111,114,109,115,0 } };
+f_put_game_data(v21, ((tn_str *)&s_114), v12);
+static const struct { int32_t len; char d[6]; } s_115 = { 5, { 114,117,108,101,115,0 } };
+tn_arr * t_116 = f__rules_string_table();
+S_game_data_Node * t_117 = f__texts_string_table(t_116);
+f_put_game_data(v21, ((tn_str *)&s_115), t_117);
+static const struct { int32_t len; char d[8]; } s_118 = { 7, { 115,116,114,105,110,103,115,0 } };
+f_put_game_data(v21, ((tn_str *)&s_118), v14);
+static const struct { int32_t len; char d[6]; } s_119 = { 5, { 99,111,117,110,116,0 } };
+S_game_data_Node * t_120 = f_number_of_game_data(v13);
+f_put_game_data(v21, ((tn_str *)&s_119), t_120);
+static const struct { int32_t len; char d[10]; } s_121 = { 9, { 114,101,109,97,105,110,105,110,103,0 } };
+int32_t t_122 = v9->len;
+int32_t t_123; if (__builtin_expect(__builtin_sub_overflow(t_122, v13, &t_123), 0)) tn_panic(217, 55901684046, 0, 0);
+S_game_data_Node * t_124 = f_number_of_game_data(t_123);
+f_put_game_data(v21, ((tn_str *)&s_121), t_124);
 return v21;
 }
 static tn_arr * f_status_string_table(S_string_table_Table * v0, S_string_table_Table * v1, tn_arr * v2) {
 tn_map * v3;
 tn_arr * v4;
 tn_str * v5;
+int32_t v6;
 tn_map * t_1 = f__set_of(v2);
 v3 = t_1;
-tn_arr * t_2 = tn_del_arr_new(0, 4, 4, 5151, 55901684053);
+tn_arr * t_2 = tn_del_arr_new(0, 4, 4, 5153, 55901684053);
 ((int32_t *)t_2->p)[0] = 0;
 ((int32_t *)t_2->p)[1] = 0;
 ((int32_t *)t_2->p)[2] = 0;
 ((int32_t *)t_2->p)[3] = 0;
 v4 = t_2;
-tn_map * t_3 = v0->f0;
-tn_arr * t_4 = tn_map_keys(t_3, 10, 55901684054);
-tn_arr * t_5 = t_4;
-int32_t t_6 = t_5->len;
-int64_t l_7 = v4->len; void *d_7 = (void *)v4->p;
-for (int64_t it_5 = 0; it_5 < t_6; it_5++) { 
-v5 = ((tn_str * *)t_5->p)[it_5];
-int64_t t_8 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_8 >= (uint64_t)l_7, 0)) tn_panic(1, 55901684055, t_8, l_7);
-int32_t t_9 = ((int32_t *)d_7)[t_8];
-int32_t t_10; if (__builtin_expect(__builtin_add_overflow(t_9, 1, &t_10), 0)) tn_panic(217, 55901684055, 0, 0);
-((int32_t *)d_7)[t_8] = t_10;
-int32_t t_11;
-tn_map * t_12 = v1->f0;
-uint8_t t_13 = tn_map_find(t_12, (int64_t)v5, 1) != 0;
-uint8_t t_14 = (!t_13);
-switch (t_14) {
+int64_t l_3 = v4->len; void *d_3 = (void *)v4->p;
+char *m_4 = tn_mark();
+int64_t dr_5 = tn_del_in();
+{
+for (v6 = 0; v6 < 1; v6++) { tn_release(m_4); tn_del_round(dr_5);
+tn_map * t_6 = v0->f0;
+tn_arr * t_7 = tn_map_keys(t_6, 10, 55901684054);
+tn_arr * t_8 = t_7;
+int32_t t_9 = t_8->len;
+for (int64_t it_8 = 0; it_8 < t_9; it_8++) {
+v5 = ((tn_str * *)t_8->p)[it_8];
+int64_t t_10 = (int64_t)0;
+if (__builtin_expect((uint64_t)t_10 >= (uint64_t)l_3, 0)) tn_panic(1, 55901684055, t_10, l_3);
+int32_t t_11 = ((int32_t *)d_3)[t_10];
+int32_t t_12; if (__builtin_expect(__builtin_add_overflow(t_11, 1, &t_12), 0)) tn_panic(217, 55901684055, 0, 0);
+((int32_t *)d_3)[t_10] = t_12;
+int32_t t_13;
+tn_map * t_14 = v1->f0;
+uint8_t t_15 = tn_map_find(t_14, (int64_t)v5, 1) != 0;
+uint8_t t_16 = (!t_15);
+switch (t_16) {
 case INT64_C(1):
 {
-t_11 = 3;
+t_13 = 3;
 break;
 }
 default: {
-int32_t t_15;
-uint8_t t_16 = tn_map_find(v3, (int64_t)v5, 1) != 0;
-uint8_t t_17 = t_16;
-switch (t_17) {
+int32_t t_17;
+uint8_t t_18 = tn_map_find(v3, (int64_t)v5, 1) != 0;
+uint8_t t_19 = t_18;
+switch (t_19) {
 case INT64_C(1):
 {
-t_15 = 2;
+t_17 = 2;
 break;
 }
 default: {
-t_15 = 1;
+t_17 = 1;
 break;
 }
 }
-t_11 = t_15;
+t_13 = t_17;
 break;
 }
 }
-int64_t t_18 = (int64_t)t_11;
-if (__builtin_expect((uint64_t)t_18 >= (uint64_t)l_7, 0)) tn_panic(1, 55901684056, t_18, l_7);
-int32_t t_19 = ((int32_t *)d_7)[t_18];
-int32_t t_20; if (__builtin_expect(__builtin_add_overflow(t_19, 1, &t_20), 0)) tn_panic(217, 55901684056, 0, 0);
-((int32_t *)d_7)[t_18] = t_20;
+int64_t t_20 = (int64_t)t_13;
+if (__builtin_expect((uint64_t)t_20 >= (uint64_t)l_3, 0)) tn_panic(1, 55901684056, t_20, l_3);
+int32_t t_21 = ((int32_t *)d_3)[t_20];
+int32_t t_22; if (__builtin_expect(__builtin_add_overflow(t_21, 1, &t_22), 0)) tn_panic(217, 55901684056, 0, 0);
+((int32_t *)d_3)[t_20] = t_22;
 }
 
 
+}
+tn_release(m_4); tn_del_round(dr_5);
+}
+ tn_del_out(dr_5);
 return v4;
 }
 static inline void f__wrong_string_table(S_string_table_Applied * v0, tn_str * v1, tn_str * v2) {
@@ -18504,7 +18181,7 @@ int32_t t_7 = v7->f0;
 if ((t_7 == 4)) {
 tn_arr * t_8 = v7->f3;
 tn_arr * t_9 = t_8;
-for (int64_t it_9 = 0; it_9 < t_9->len; it_9++) { 
+for (int64_t it_9 = 0; it_9 < t_9->len; it_9++) {
 v8 = ((S_game_data_Node * *)t_9->p)[it_9];
 static const struct { int32_t len; char d[12]; } s_10 = { 11, { 116,114,97,110,115,108,97,116,105,111,110,0 } };
 uint8_t t_11 = f_has_name_game_data(v8, ((tn_str *)&s_10));
@@ -18538,7 +18215,7 @@ tn_arr * t_19 = v4->f2;
 int32_t t_20 = t_19->len;
 int32_t t_21 = t_20;
 {
-for (v9 = 0; v9 < t_21; v9++) { 
+for (v9 = 0; v9 < t_21; v9++) {
 tn_arr * t_22 = v4->f2;
 int64_t t_23 = (int64_t)v9;
 if (__builtin_expect((uint64_t)t_23 >= (uint64_t)t_22->len, 0)) tn_panic(1, 55901684137, t_23, t_22->len);
@@ -18643,7 +18320,7 @@ int64_t l_62 = v10->len; void *d_62 = (void *)v10->p;
 tn_side sv0; tn_side_enter(&sv0);
 char *m_63 = tn_mark();
 int64_t dr_64 = tn_del_in();
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_61, l_62), 1, 1.0)) {
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_61, l_62), 1), 1, 1.0)) {
 for (v13 = 0; v13 < t_61; v13++) { tn_release(m_63); tn_del_round(dr_64);
 tn_str * t_65 = ((tn_str * *)d_62)[(int64_t)v13];
 tn_str * t_66 = f__line_key(t_65);
@@ -18694,7 +18371,7 @@ tn_arr * t_78 = v6->f2;
 int32_t t_79 = t_78->len;
 int32_t t_80 = t_79;
 {
-for (v17 = 0; v17 < t_80; v17++) { 
+for (v17 = 0; v17 < t_80; v17++) {
 tn_arr * t_81 = v6->f2;
 int64_t t_82 = (int64_t)v17;
 if (__builtin_expect((uint64_t)t_82 >= (uint64_t)t_81->len, 0)) tn_panic(1, 55901684155, t_82, t_81->len);
@@ -18754,7 +18431,7 @@ if (__builtin_expect((uint64_t)t_104 >= (uint64_t)v10->len, 0)) tn_panic(1, 5590
 tn_str * t_105 = ((tn_str * *)v10->p)[t_104];
 v21 = t_105;
 v22 = 0;
-for (;;) { 
+for (;;) {
 int64_t t_106 = (int64_t)v22;
 if (__builtin_expect((uint64_t)t_106 >= (uint64_t)v21->len, 0)) tn_panic(1, 55901684169, t_106, v21->len);
 int32_t t_107 = (uint8_t)v21->d[t_106];
@@ -18844,21 +18521,21 @@ return v5;
 }
 f__end_with_comma(v10, v23);
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_136 = tn_arr_slice(v10, v23, INT64_MAX, 8, 55901684182);
+tn_arr * t_136 = tn_arr_slice(v10, v23, INT64_MAX, 8, -1, 55901684182);
 #else
-tn_arr * t_136 = tn_arr_slice(v10, v23, INT64_MAX, 4, 55901684182);
+tn_arr * t_136 = tn_arr_slice(v10, v23, INT64_MAX, 4, -1, 55901684182);
 #endif
 v24 = t_136;
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_137 = tn_arr_slice(v10, 0, (int64_t)v23, 8, 55901684183);
+tn_arr * t_137 = tn_arr_slice(v10, 0, (int64_t)v23, 8, -1, 55901684183);
 #else
-tn_arr * t_137 = tn_arr_slice(v10, 0, (int64_t)v23, 4, 55901684183);
+tn_arr * t_137 = tn_arr_slice(v10, 0, (int64_t)v23, 4, -1, 55901684183);
 #endif
 v10 = t_137;
 int32_t t_138 = v15->len;
 int32_t t_139 = t_138;
 {
-for (v25 = 0; v25 < t_139; v25++) { 
+for (v25 = 0; v25 < t_139; v25++) {
 int64_t t_140 = (int64_t)v25;
 if (__builtin_expect((uint64_t)t_140 >= (uint64_t)v15->len, 0)) tn_panic(1, 55901684184, t_140, v15->len);
 tn_str * t_141 = ((tn_str * *)v15->p)[t_140];
@@ -18890,7 +18567,7 @@ if (__builtin_expect(v10->len == v10->cap, 0)) tn_grow(v10, 4);
 }
 
 tn_arr * t_148 = v24;
-for (int64_t it_148 = 0; it_148 < t_148->len; it_148++) { 
+for (int64_t it_148 = 0; it_148 < t_148->len; it_148++) {
 v26 = ((tn_str * *)t_148->p)[it_148];
 #if __SIZEOF_POINTER__ == 8
 if (__builtin_expect(v10->len == v10->cap, 0)) tn_grow(v10, 8);
@@ -18902,7 +18579,7 @@ if (__builtin_expect(v10->len == v10->cap, 0)) tn_grow(v10, 4);
 
 
 tn_arr * t_149 = v16;
-for (int64_t it_149 = 0; it_149 < t_149->len; it_149++) { 
+for (int64_t it_149 = 0; it_149 < t_149->len; it_149++) {
 v27 = ((tn_str * *)t_149->p)[it_149];
 tn_arr * t_150 = v5->f1;
 #if __SIZEOF_POINTER__ == 8
@@ -19088,7 +18765,7 @@ tn_arr * t_18 = tn_map_keys(t_17, 10, 55901684220);
 v11 = t_18;
 tn_sort(v11, 10);
 tn_arr * t_19 = v11;
-for (int64_t it_19 = 0; it_19 < t_19->len; it_19++) { 
+for (int64_t it_19 = 0; it_19 < t_19->len; it_19++) {
 v12 = ((tn_str * *)t_19->p)[it_19];
 static const struct { int32_t len; char d[10]; } s_20 = { 9, { 64,108,97,110,103,117,97,103,101,0 } };
 if (((uint8_t)!tn_streq(v12, ((tn_str *)&s_20)))) {
@@ -19117,7 +18794,7 @@ tn_arr * t_28 = tn_arr_copy(v3, 4, 55901684225);
 v13 = t_28;
 tn_arr * t_29 = v3;
 int32_t t_30 = t_29->len;
-for (int64_t it_29 = 0; it_29 < t_30; it_29++) { 
+for (int64_t it_29 = 0; it_29 < t_30; it_29++) {
 v14 = ((S_string_table_Source * *)t_29->p)[it_29];
 tn_str * t_31 = v14->f0;
 *(uint8_t *)tn_map_put(v8, (int64_t)t_31, 1) = 1;
@@ -19127,7 +18804,7 @@ tn_str * t_31 = v14->f0;
 tn_map * t_32 = v4->f0;
 tn_arr * t_33 = f_sorted_keys_string_table(t_32);
 tn_arr * t_34 = t_33;
-for (int64_t it_34 = 0; it_34 < t_34->len; it_34++) { 
+for (int64_t it_34 = 0; it_34 < t_34->len; it_34++) {
 v15 = ((tn_str * *)t_34->p)[it_34];
 uint8_t t_35 = tn_map_find(v8, (int64_t)v15, 1) != 0;
 if ((!t_35)) {
@@ -19153,7 +18830,7 @@ v16 = 0;
 static const struct { int32_t len; char d[1]; } s_41 = { 0, { 0 } };
 v17 = ((tn_str *)&s_41);
 tn_arr * t_42 = v13;
-for (int64_t it_42 = 0; it_42 < t_42->len; it_42++) { 
+for (int64_t it_42 = 0; it_42 < t_42->len; it_42++) {
 v18 = ((S_string_table_Source * *)t_42->p)[it_42];
 tn_str * t_43 = v18->f0;
 *(uint8_t *)tn_map_put(v8, (int64_t)t_43, 1) = 1;
@@ -19273,7 +18950,7 @@ v22 = 0;
 tn_map * t_90 = v5->f0;
 tn_arr * t_91 = f_sorted_keys_string_table(t_90);
 tn_arr * t_92 = t_91;
-for (int64_t it_92 = 0; it_92 < t_92->len; it_92++) { 
+for (int64_t it_92 = 0; it_92 < t_92->len; it_92++) {
 v23 = ((tn_str * *)t_92->p)[it_92];
 uint8_t t_93 = tn_map_find(v8, (int64_t)v23, 1) != 0;
 if (t_93) {
@@ -19317,7 +18994,7 @@ int64_t l_107 = v9->len; void *d_107 = (void *)v9->p;
 tn_side sv0; tn_side_enter_f(&sv0);
 char *m_108 = tn_mark();
 int64_t dr_109 = tn_del_in();
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_106, l_107), 1, 1.0)) {
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_106, l_107), 1), 1, 1.0)) {
 for (v24 = 0; v24 < t_106; v24++) { tn_release(m_108); tn_del_round(dr_109); tn_side_round(&sv0);
 int32_t t_110;
 tn_str * t_111 = ((tn_str * *)d_107)[(int64_t)v24];
@@ -19444,7 +19121,7 @@ int32_t v1;
 int32_t v2;
 int32_t t_1 = v0->len;
 v1 = t_1;
-for (;;) { 
+for (;;) {
 uint8_t t_2 = (v1 > 0);
 if (t_2) {
 int64_t t_3 = ((int64_t)v1 - (int64_t)1);
@@ -19466,7 +19143,7 @@ v1 = (v1 - 1);
 
 int32_t t_8 = v0->len;
 v2 = t_8;
-for (;;) { 
+for (;;) {
 uint8_t t_9 = (v2 > v1);
 if (t_9) {
 int64_t t_10 = ((int64_t)v2 - (int64_t)1);
@@ -19819,7 +19496,7 @@ int32_t v1;
 char *mark = tn_mark();
 int64_t dr_1 = tn_del_in();
 v1 = 0;
-for (;;) { 
+for (;;) {
 int32_t t_2 = v0->len;
 uint8_t t_3 = (v1 < t_2);
 if (t_3) {
@@ -19883,12 +19560,12 @@ uint8_t v6;
 int32_t v7;
 int32_t v8;
 int32_t v9;
-tn_arr * t_1 = tn_del_arr_new(0, 0, 4, 5151, 93314875429);
+tn_arr * t_1 = tn_del_arr_new(0, 0, 4, 5153, 93314875429);
 v1 = t_1;
 int32_t t_2 = v0->len;
 v2 = t_2;
 v3 = 0;
-for (;;) { 
+for (;;) {
 if (!(v3 < v2)) break;
 int64_t t_3 = (int64_t)v3;
 if (__builtin_expect((uint64_t)t_3 >= (uint64_t)v0->len, 0)) tn_panic(1, 93314875433, t_3, v0->len);
@@ -19951,7 +19628,7 @@ int32_t t_13 = 0 > v5 ? 0 : v5;
 v7 = (v4 & (63 >> (t_13 & 31)));
 v8 = 1;
 int64_t l_14 = v0->len; void *d_14 = (void *)v0->p;
-for (;;) { 
+for (;;) {
 uint8_t t_15 = v6;
 if (t_15) {
 t_15 = (v8 <= v5);
@@ -20009,10 +19686,10 @@ return v1;
 static tn_arr * f_encode_text_direction(tn_arr * v0) {
 tn_arr * v1;
 int32_t v2;
-tn_arr * t_1 = tn_del_arr_new(0, 0, 1, 5146, 93314875456);
+tn_arr * t_1 = tn_del_arr_new(0, 0, 1, 5148, 93314875456);
 v1 = t_1;
 tn_arr * t_2 = v0;
-for (int64_t it_2 = 0; it_2 < t_2->len; it_2++) { 
+for (int64_t it_2 = 0; it_2 < t_2->len; it_2++) {
 v2 = ((int32_t *)t_2->p)[it_2];
 uint8_t t_3 = (v2 >= 0);
 if (t_3) {
@@ -20488,13 +20165,13 @@ int32_t v8;
 uint8_t v9;
 int32_t v10;
 uint8_t v11;
-tn_arr * t_1 = tn_del_arr_new(0, 0, 4, 5151, 93314875552);
+tn_arr * t_1 = tn_del_arr_new(0, 0, 4, 5153, 93314875552);
 v1 = t_1;
 int32_t t_2 = v0->len;
 v2 = t_2;
 v3 = 0;
 v4 = 0;
-for (;;) { 
+for (;;) {
 if (!(v4 < v2)) break;
 int64_t t_3 = (int64_t)v4;
 if (__builtin_expect((uint64_t)t_3 >= (uint64_t)v0->len, 0)) tn_panic(1, 93314875557, t_3, v0->len);
@@ -20514,7 +20191,7 @@ v4 = (v4 + 1);
 continue;
 }
 v7 = (v4 + 1);
-for (;;) { 
+for (;;) {
 uint8_t t_7 = (v7 < v2);
 if (t_7) {
 int64_t t_8 = (int64_t)v7;
@@ -20999,7 +20676,7 @@ int32_t v1;
 int32_t v2;
 tn_arr * t_1 = v0;
 int32_t t_2 = t_1->len;
-for (int64_t it_1 = 0; it_1 < t_2; it_1++) { 
+for (int64_t it_1 = 0; it_1 < t_2; it_1++) {
 v1 = ((int32_t *)t_1->p)[it_1];
 int32_t t_3 = f__class_text_direction(v1);
 v2 = t_3;
@@ -21029,7 +20706,7 @@ v3 = v1;
 int32_t t_1; if (__builtin_expect(__builtin_sub_overflow(v2, 1, &t_1), 0)) tn_panic(217, 93314875637, 0, 0);
 v4 = t_1;
 int64_t l_2 = v0->len; void *d_2 = (void *)v0->p;
-for (;;) { 
+for (;;) {
 if (!(v3 < v4)) break;
 int64_t t_3 = (int64_t)v3;
 if (__builtin_expect((uint64_t)t_3 >= (uint64_t)l_2, 0)) tn_panic(1, 93314875639, t_3, l_2);
@@ -21075,12 +20752,13 @@ tn_arr * v22;
 int32_t v23;
 int32_t v24;
 int32_t v25;
-tn_arr * t_1 = tn_del_arr_new(0, 0, 4, 5151, 93314875649);
+int32_t v26;
+tn_arr * t_1 = tn_del_arr_new(0, 0, 4, 5153, 93314875649);
 v2 = t_1;
-tn_arr * t_2 = tn_del_arr_new(0, 0, 4, 5151, 93314875650);
+tn_arr * t_2 = tn_del_arr_new(0, 0, 4, 5153, 93314875650);
 v3 = t_2;
 tn_arr * t_3 = v0;
-for (int64_t it_3 = 0; it_3 < t_3->len; it_3++) { 
+for (int64_t it_3 = 0; it_3 < t_3->len; it_3++) {
 v4 = ((int32_t *)t_3->p)[it_3];
 int32_t t_4 = f__class_text_direction(v4);
 v5 = t_4;
@@ -21128,8 +20806,8 @@ break;
 v8 = t_9;
 int32_t t_11 = v6;
 int64_t l_12 = v3->len; void *d_12 = (void *)v3->p;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_11, l_12), 1, 1.0)) {
-for (v9 = 0; v9 < t_11; v9++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_11, l_12), 1), 1, 1.0)) {
+for (v9 = 0; v9 < t_11; v9++) {
 int32_t t_13 = ((int32_t *)d_12)[(int64_t)v9];
 if ((t_13 == 7)) {
 int64_t t_14 = (int64_t)v9;
@@ -21153,7 +20831,7 @@ break;
 }
 }
 } else {
-for (v9 = 0; v9 < t_11; v9++) { 
+for (v9 = 0; v9 < t_11; v9++) {
 int64_t t_19 = (int64_t)v9;
 if (__builtin_expect((uint64_t)t_19 >= (uint64_t)l_12, 0)) tn_panic(1, 93314875663, t_19, l_12);
 int32_t t_20 = ((int32_t *)d_12)[t_19];
@@ -21184,8 +20862,8 @@ if (__builtin_expect((uint64_t)t_21 >= (uint64_t)l_12, 0)) tn_panic(1, 933148756
 
 int32_t t_26 = (v6 - 1);
 int64_t l_27 = v3->len; void *d_27 = (void *)v3->p;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 1, t_26, l_27), 1, 1.0)) {
-for (v10 = 1; v10 < t_26; v10++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 1, t_26, l_27), 1), 1, 1.0)) {
+for (v10 = 1; v10 < t_26; v10++) {
 int32_t t_28 = ((int32_t *)d_27)[(int64_t)v10];
 uint8_t t_29 = (t_28 == 3);
 if (t_29) {
@@ -21207,7 +20885,7 @@ int64_t t_35 = (int64_t)v10;
 }
 }
 } else {
-for (v10 = 1; v10 < t_26; v10++) { 
+for (v10 = 1; v10 < t_26; v10++) {
 int64_t t_36 = (int64_t)v10;
 if (__builtin_expect((uint64_t)t_36 >= (uint64_t)l_27, 0)) tn_panic(1, 93314875667, t_36, l_27);
 int32_t t_37 = ((int32_t *)d_27)[t_36];
@@ -21236,14 +20914,14 @@ if (__builtin_expect((uint64_t)t_44 >= (uint64_t)l_27, 0)) tn_panic(1, 933148756
 
 v11 = 0;
 int64_t l_45 = v3->len; void *d_45 = (void *)v3->p;
-for (;;) { 
+for (;;) {
 if (!(v11 < v6)) break;
 v12 = (v11 + 1);
 int64_t t_46 = (int64_t)v11;
 if (__builtin_expect((uint64_t)t_46 >= (uint64_t)l_45, 0)) tn_panic(1, 93314875673, t_46, l_45);
 int32_t t_47 = ((int32_t *)d_45)[t_46];
 if ((t_47 == 4)) {
-for (;;) { 
+for (;;) {
 uint8_t t_48 = (v12 < v6);
 if (t_48) {
 int64_t t_49 = (int64_t)v12;
@@ -21277,8 +20955,8 @@ t_55 = t_56;
 }
 v13 = t_55;
 int32_t t_59 = v12;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), v11, t_59, l_45), 1, 1.0)) {
-for (v14 = v11; v14 < t_59; v14++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), v11, t_59, l_45), 1), 1, 1.0)) {
+for (v14 = v11; v14 < t_59; v14++) {
 int64_t t_60 = (int64_t)v14;
 int32_t t_61;
 uint8_t t_62 = v13;
@@ -21296,7 +20974,7 @@ break;
 ((int32_t *)d_45)[t_60] = t_61;
 }
 } else {
-for (v14 = v11; v14 < t_59; v14++) { 
+for (v14 = v11; v14 < t_59; v14++) {
 int64_t t_63 = (int64_t)v14;
 int32_t t_64;
 uint8_t t_65 = v13;
@@ -21325,8 +21003,8 @@ v11 = v12;
 v15 = v8;
 int32_t t_66 = v6;
 int64_t l_67 = v3->len; void *d_67 = (void *)v3->p;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_66, l_67), 1, 1.0)) {
-for (v16 = 0; v16 < t_66; v16++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_66, l_67), 1), 1, 1.0)) {
+for (v16 = 0; v16 < t_66; v16++) {
 int32_t t_68 = ((int32_t *)d_67)[(int64_t)v16];
 if ((t_68 == 3)) {
 int64_t t_69 = (int64_t)v16;
@@ -21354,7 +21032,7 @@ int64_t t_76 = (int64_t)v16;
 }
 }
 } else {
-for (v16 = 0; v16 < t_66; v16++) { 
+for (v16 = 0; v16 < t_66; v16++) {
 int64_t t_77 = (int64_t)v16;
 if (__builtin_expect((uint64_t)t_77 >= (uint64_t)l_67, 0)) tn_panic(1, 93314875683, t_77, l_67);
 int32_t t_78 = ((int32_t *)d_67)[t_77];
@@ -21398,7 +21076,7 @@ if (__builtin_expect((uint64_t)t_90 >= (uint64_t)l_67, 0)) tn_panic(1, 933148756
 
 v11 = 0;
 int64_t l_91 = v3->len; void *d_91 = (void *)v3->p;
-for (;;) { 
+for (;;) {
 if (!(v11 < v6)) break;
 v17 = (v11 + 1);
 int64_t t_92 = (int64_t)v11;
@@ -21406,7 +21084,7 @@ if (__builtin_expect((uint64_t)t_92 >= (uint64_t)l_91, 0)) tn_panic(1, 933148756
 int32_t t_93 = ((int32_t *)d_91)[t_92];
 uint8_t t_94 = f__is_neutral(t_93);
 if (t_94) {
-for (;;) { 
+for (;;) {
 uint8_t t_95 = (v17 < v6);
 if (t_95) {
 int64_t t_96 = (int64_t)v17;
@@ -21482,8 +21160,8 @@ break;
 }
 v19 = t_106;
 int32_t t_112 = v17;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), v11, t_112, l_91), 1, 1.0)) {
-for (v20 = v11; v20 < t_112; v20++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), v11, t_112, l_91), 1), 1, 1.0)) {
+for (v20 = v11; v20 < t_112; v20++) {
 int64_t t_113 = (int64_t)v20;
 int32_t t_114;
 uint8_t t_115 = (v18 == v19);
@@ -21501,7 +21179,7 @@ break;
 ((int32_t *)d_91)[t_113] = t_114;
 }
 } else {
-for (v20 = v11; v20 < t_112; v20++) { 
+for (v20 = v11; v20 < t_112; v20++) {
 int64_t t_116 = (int64_t)v20;
 int32_t t_117;
 uint8_t t_118 = (v18 == v19);
@@ -21527,138 +21205,142 @@ v11 = v17;
 }
 
 
-tn_arr *x_119 = v3;
-int64_t n_119 = x_119->len;
-int32_t *p_119 = x_119->p;
-tn_arr *t_119 = tn_arr_new(n_119, 4, 93314875702);
-int32_t *o_119 = t_119->p;
-struct c_mesh_reduce_112 c_mesh_reduce_112 = { p_119, o_119, v7 };
-if (tn_par(w_mesh_reduce_111, &c_mesh_reduce_112, sizeof c_mesh_reduce_112, n_119, 11, 0)) {
-} else {
-for (int64_t i_119 = 0; i_119 < n_119; i_119++) {
-v21 = p_119[i_119];
-int32_t t_120;
-uint8_t t_121 = (v21 == 1);
-switch (t_121) {
-case INT64_C(1):
+int64_t l_119 = v2->len; void *d_119 = (void *)v2->p;
+char *m_120 = tn_mark();
+int64_t dr_121 = tn_del_in();
 {
-t_120 = 1;
-break;
-}
-default: {
-int32_t t_122;
-uint8_t t_123 = (v21 == 0);
-if (t_123) {
-t_123 = (!v7);
-}
-uint8_t t_124 = t_123;
+for (v26 = 0; v26 < 1; v26++) { tn_release(m_120); tn_del_round(dr_121);
+tn_arr *x_122 = v3;
+int64_t n_122 = x_122->len;
+int32_t *p_122 = x_122->p;
+tn_arr *t_122 = tn_arr_new(n_122, 4, 93314875702);
+int32_t *o_122 = t_122->p;
+struct c_mesh_reduce_112 c_mesh_reduce_112 = { p_122, o_122, v7 };
+if (tn_par(w_mesh_reduce_111, &c_mesh_reduce_112, sizeof c_mesh_reduce_112, n_122, 11, 0)) {
+} else {
+for (int64_t i_122 = 0; i_122 < n_122; i_122++) {
+v21 = p_122[i_122];
+int32_t t_123;
+uint8_t t_124 = (v21 == 1);
 switch (t_124) {
 case INT64_C(1):
 {
-t_122 = 0;
+t_123 = 1;
 break;
 }
 default: {
-t_122 = 2;
-break;
-}
-}
-t_120 = t_122;
-break;
-}
-}
-o_119[i_119] = t_120;
-}
-}
-v22 = t_119;
-v11 = (v6 - 1);
-int64_t l_125 = v22->len; void *d_125 = (void *)v22->p;
-for (;;) { 
-uint8_t t_126 = (v11 >= 0);
+int32_t t_125;
+uint8_t t_126 = (v21 == 0);
 if (t_126) {
-int64_t t_127 = (int64_t)v11;
-if (__builtin_expect((uint64_t)t_127 >= (uint64_t)v2->len, 0)) tn_panic(1, 93314875705, t_127, v2->len);
-int32_t t_128 = ((int32_t *)v2->p)[t_127];
-int32_t t_129 = f__class_text_direction(t_128);
-t_126 = (t_129 == 5);
+t_126 = (!v7);
 }
-if (!t_126) break;
-int64_t t_130 = (int64_t)v11;
-int32_t t_131;
-uint8_t t_132 = v7;
-switch (t_132) {
+uint8_t t_127 = t_126;
+switch (t_127) {
 case INT64_C(1):
 {
-t_131 = 1;
+t_125 = 0;
 break;
 }
 default: {
-t_131 = 0;
+t_125 = 2;
 break;
 }
 }
-if (__builtin_expect((uint64_t)t_130 >= (uint64_t)l_125, 0)) tn_panic(1, 93314875706, t_130, l_125);
-((int32_t *)d_125)[t_130] = t_131;
+t_123 = t_125;
+break;
+}
+}
+o_122[i_122] = t_123;
+}
+}
+v22 = t_122;
+v11 = (v6 - 1);
+int64_t l_128 = v22->len; void *d_128 = (void *)v22->p;
+for (;;) {
+uint8_t t_129 = (v11 >= 0);
+if (t_129) {
+int64_t t_130 = (int64_t)v11;
+if (__builtin_expect((uint64_t)t_130 >= (uint64_t)l_119, 0)) tn_panic(1, 93314875705, t_130, l_119);
+int32_t t_131 = ((int32_t *)d_119)[t_130];
+int32_t t_132 = f__class_text_direction(t_131);
+t_129 = (t_132 == 5);
+}
+if (!t_129) break;
+int64_t t_133 = (int64_t)v11;
+int32_t t_134;
+uint8_t t_135 = v7;
+switch (t_135) {
+case INT64_C(1):
+{
+t_134 = 1;
+break;
+}
+default: {
+t_134 = 0;
+break;
+}
+}
+if (__builtin_expect((uint64_t)t_133 >= (uint64_t)l_128, 0)) tn_panic(1, 93314875706, t_133, l_128);
+((int32_t *)d_128)[t_133] = t_134;
 v11 = (v11 - 1);
 }
 
 
-int32_t t_133 = v6;
-int64_t l_134 = v22->len; void *d_134 = (void *)v22->p;
-int64_t l_135 = v2->len; void *d_135 = (void *)v2->p;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_133, l_134) && tn_fits(INT64_C(0), 0, t_133, l_135), 1, 1.0)) {
-for (v23 = 0; v23 < t_133; v23++) { 
-int32_t t_136 = ((int32_t *)d_134)[(int64_t)v23];
-if ((t_136 == 1)) {
-int64_t t_137 = (int64_t)v23;
-int32_t t_138 = ((int32_t *)d_135)[(int64_t)v23];
-int32_t t_139 = f__mirrored_text_direction(t_138);
-((int32_t *)d_135)[t_137] = t_139;
+int32_t t_136 = v6;
+int64_t l_137 = v22->len; void *d_137 = (void *)v22->p;
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_136, l_137) && tn_fits(INT64_C(0), 0, t_136, l_119), 1), 1, 1.0)) {
+for (v23 = 0; v23 < t_136; v23++) {
+int32_t t_138 = ((int32_t *)d_137)[(int64_t)v23];
+if ((t_138 == 1)) {
+int64_t t_139 = (int64_t)v23;
+int32_t t_140 = ((int32_t *)d_119)[(int64_t)v23];
+int32_t t_141 = f__mirrored_text_direction(t_140);
+((int32_t *)d_119)[t_139] = t_141;
 }
 }
 } else {
-for (v23 = 0; v23 < t_133; v23++) { 
-int64_t t_140 = (int64_t)v23;
-if (__builtin_expect((uint64_t)t_140 >= (uint64_t)l_134, 0)) tn_panic(1, 93314875711, t_140, l_134);
-int32_t t_141 = ((int32_t *)d_134)[t_140];
-if ((t_141 == 1)) {
+for (v23 = 0; v23 < t_136; v23++) {
 int64_t t_142 = (int64_t)v23;
-int64_t t_143 = (int64_t)v23;
-if (__builtin_expect((uint64_t)t_143 >= (uint64_t)l_135, 0)) tn_panic(1, 93314875711, t_143, l_135);
-int32_t t_144 = ((int32_t *)d_135)[t_143];
-int32_t t_145 = f__mirrored_text_direction(t_144);
-if (__builtin_expect((uint64_t)t_142 >= (uint64_t)l_135, 0)) tn_panic(1, 93314875711, t_142, l_135);
-((int32_t *)d_135)[t_142] = t_145;
+if (__builtin_expect((uint64_t)t_142 >= (uint64_t)l_137, 0)) tn_panic(1, 93314875711, t_142, l_137);
+int32_t t_143 = ((int32_t *)d_137)[t_142];
+if ((t_143 == 1)) {
+int64_t t_144 = (int64_t)v23;
+int64_t t_145 = (int64_t)v23;
+if (__builtin_expect((uint64_t)t_145 >= (uint64_t)l_119, 0)) tn_panic(1, 93314875711, t_145, l_119);
+int32_t t_146 = ((int32_t *)d_119)[t_145];
+int32_t t_147 = f__mirrored_text_direction(t_146);
+if (__builtin_expect((uint64_t)t_144 >= (uint64_t)l_119, 0)) tn_panic(1, 93314875711, t_144, l_119);
+((int32_t *)d_119)[t_144] = t_147;
 }
 }
 
 }
 
-tn_arr * t_146 = tn_del_arr_new(0, 2, 4, 5151, 93314875714);
-((int32_t *)t_146->p)[0] = 2;
-((int32_t *)t_146->p)[1] = 1;
-tn_arr * t_147 = t_146;
-int32_t t_148 = t_147->len;
-int64_t l_149 = v22->len; void *d_149 = (void *)v22->p;
-for (int64_t it_147 = 0; it_147 < t_148; it_147++) { 
-v24 = ((int32_t *)t_147->p)[it_147];
+tn_arr * t_148 = tn_del_arr_new(0, 2, 4, 5153, 93314875714);
+((int32_t *)t_148->p)[0] = 2;
+((int32_t *)t_148->p)[1] = 1;
+tn_arr * t_149 = t_148;
+int32_t t_150 = t_149->len;
+int64_t l_151 = v22->len; void *d_151 = (void *)v22->p;
+for (int64_t it_149 = 0; it_149 < t_150; it_149++) {
+v24 = ((int32_t *)t_149->p)[it_149];
 v11 = 0;
-for (;;) { 
+for (;;) {
 if (!(v11 < v6)) break;
 v25 = (v11 + 1);
-int64_t t_150 = (int64_t)v11;
-if (__builtin_expect((uint64_t)t_150 >= (uint64_t)l_149, 0)) tn_panic(1, 93314875718, t_150, l_149);
-int32_t t_151 = ((int32_t *)d_149)[t_150];
-if ((t_151 >= v24)) {
-for (;;) { 
-uint8_t t_152 = (v25 < v6);
-if (t_152) {
-int64_t t_153 = (int64_t)v25;
-if (__builtin_expect((uint64_t)t_153 >= (uint64_t)l_149, 0)) tn_panic(1, 93314875719, t_153, l_149);
-int32_t t_154 = ((int32_t *)d_149)[t_153];
-t_152 = (t_154 >= v24);
+int64_t t_152 = (int64_t)v11;
+if (__builtin_expect((uint64_t)t_152 >= (uint64_t)l_151, 0)) tn_panic(1, 93314875718, t_152, l_151);
+int32_t t_153 = ((int32_t *)d_151)[t_152];
+if ((t_153 >= v24)) {
+for (;;) {
+uint8_t t_154 = (v25 < v6);
+if (t_154) {
+int64_t t_155 = (int64_t)v25;
+if (__builtin_expect((uint64_t)t_155 >= (uint64_t)l_151, 0)) tn_panic(1, 93314875719, t_155, l_151);
+int32_t t_156 = ((int32_t *)d_151)[t_155];
+t_154 = (t_156 >= v24);
 }
-if (!t_152) break;
+if (!t_154) break;
 v25 = (v25 + 1);
 }
 
@@ -21673,6 +21355,10 @@ v11 = v25;
 }
 
 
+}
+tn_release(m_120); tn_del_round(dr_121);
+}
+ tn_del_out(dr_121);
 return v2;
 }
 static tn_arr * f_drawn_text_direction(tn_arr * v0, int32_t v1) {
@@ -21752,7 +21438,7 @@ v2 = t_3;
 v3 = 1;
 int32_t t_4 = v1;
 {
-for (v4 = 0; v4 < t_4; v4++) { 
+for (v4 = 0; v4 < t_4; v4++) {
 int32_t t_5; if (__builtin_expect(__builtin_mul_overflow(v3, 10, &t_5), 0)) tn_panic(217, 108078825482, 0, 0);
 v3 = t_5;
 }
@@ -21856,7 +21542,7 @@ v2 = t_3;
 v3 = 1;
 int32_t t_4 = v1;
 {
-for (v4 = 0; v4 < t_4; v4++) { 
+for (v4 = 0; v4 < t_4; v4++) {
 int32_t t_5; if (__builtin_expect(__builtin_mul_overflow(v3, 10, &t_5), 0)) tn_panic(217, 108078825482, 0, 0);
 v3 = t_5;
 }
@@ -21960,7 +21646,7 @@ v2 = t_3;
 v3 = 1;
 int32_t t_4 = v1;
 {
-for (v4 = 0; v4 < t_4; v4++) { 
+for (v4 = 0; v4 < t_4; v4++) {
 int32_t t_5; if (__builtin_expect(__builtin_mul_overflow(v3, 10, &t_5), 0)) tn_panic(217, 108078825482, 0, 0);
 v3 = t_5;
 }
@@ -22064,7 +21750,7 @@ v2 = t_3;
 v3 = 1;
 int32_t t_4 = v1;
 {
-for (v4 = 0; v4 < t_4; v4++) { 
+for (v4 = 0; v4 < t_4; v4++) {
 int32_t t_5; if (__builtin_expect(__builtin_mul_overflow(v3, 10, &t_5), 0)) tn_panic(217, 108078825482, 0, 0);
 v3 = t_5;
 }
@@ -22168,7 +21854,7 @@ v2 = t_3;
 v3 = 1;
 int32_t t_4 = v1;
 {
-for (v4 = 0; v4 < t_4; v4++) { 
+for (v4 = 0; v4 < t_4; v4++) {
 int32_t t_5; if (__builtin_expect(__builtin_mul_overflow(v3, 10, &t_5), 0)) tn_panic(217, 108078825482, 0, 0);
 v3 = t_5;
 }
@@ -22258,7 +21944,7 @@ tn_str * t_1 = f_decimal_amounts(v0, v1);
 v2 = t_1;
 int32_t t_2 = v2->len;
 v3 = t_2;
-for (;;) { 
+for (;;) {
 uint8_t t_3 = (v1 > 0);
 if (t_3) {
 int32_t t_4; if (__builtin_expect(__builtin_sub_overflow(v3, 1, &t_4), 0)) tn_panic(217, 108078825505, 0, 0);
@@ -22360,7 +22046,7 @@ int32_t t_14 = t_13;
 int64_t l_15 = v4->len; void *d_15 = (void *)v4->p;
 int64_t l_16 = v2->len; void *d_16 = (void *)v2->d;
 {
-for (v5 = 0; v5 < t_14; v5++) { 
+for (v5 = 0; v5 < t_14; v5++) {
 int32_t t_17 = v3.f1;
 int32_t t_18; if (__builtin_expect(__builtin_add_overflow(t_17, v5, &t_18), 0)) tn_panic(217, 81570824222, 0, 0);
 int64_t t_19 = (int64_t)t_18;
@@ -22403,7 +22089,7 @@ break;
 }
 int32_t t_9 = v2.f1;
 int32_t t_10 = v2.f2;
-tn_arr * t_11 = tn_arr_slice(t_4, t_9, (int64_t)t_10, 1, 81570824228);
+tn_arr * t_11 = tn_arr_slice(t_4, t_9, (int64_t)t_10, 1, 5148, 81570824228);
 tn_str * t_12 = tn_str_bytes(t_11);
 return t_12;
 }
@@ -22432,7 +22118,7 @@ return t_7;
 v4 = v1;
 v5 = 1;
 int64_t l_8 = v2->len; void *d_8 = (void *)v2->p;
-for (;;) { 
+for (;;) {
 if (!(v5 > 0)) break;
 int64_t t_9 = (int64_t)v4;
 if (__builtin_expect((uint64_t)t_9 >= (uint64_t)l_8, 0)) tn_panic(1, 81570824240, t_9, l_8);
@@ -22491,15 +22177,15 @@ v3 = t_4;
 int32_t t_5 = v2->len;
 int32_t t_6 = t_5;
 int64_t l_7 = v2->len; void *d_7 = (void *)v2->p;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_6, l_7), 1, 1.0)) {
-for (v4 = 0; v4 < t_6; v4++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_6, l_7), 1), 1, 1.0)) {
+for (v4 = 0; v4 < t_6; v4++) {
 int64_t t_8 = (int64_t)v4;
 ((S_game_rows_At *)d_7)[t_8] = ((S_game_rows_At){ .f0 = v3 });
 int32_t t_9 = f_after_game_rows(v0, v3);
 v3 = t_9;
 }
 } else {
-for (v4 = 0; v4 < t_6; v4++) { 
+for (v4 = 0; v4 < t_6; v4++) {
 int64_t t_10 = (int64_t)v4;
 if (__builtin_expect((uint64_t)t_10 >= (uint64_t)l_7, 0)) tn_panic(1, 81570824255, t_10, l_7);
 ((S_game_rows_At *)d_7)[t_10] = ((S_game_rows_At){ .f0 = v3 });
@@ -22519,7 +22205,7 @@ int32_t v5;
 int32_t v6;
 int32_t t_1 = f__count_game_rows(v0, v1, 5);
 v2 = t_1;
-tn_arr * t_2 = tn_arr_fill(v2, &(int32_t){ 0 }, 4, 81570824266);
+tn_arr * t_2 = tn_del_arr_fill(v2, &(int32_t){ 0 }, 4, 5153, 81570824266);
 v3 = t_2;
 tn_arr * t_3 = tn_arr_fill(v2, (S_game_rows_At[]){ v1 }, sizeof(S_game_rows_At), 81570824267);
 v4 = t_3;
@@ -22529,8 +22215,8 @@ v5 = t_5;
 int32_t t_6 = v2;
 int64_t l_7 = v3->len; void *d_7 = (void *)v3->p;
 int64_t l_8 = v4->len; void *d_8 = (void *)v4->p;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_6, l_7) && tn_fits(INT64_C(0), 0, t_6, l_8), 1, 1.0)) {
-for (v6 = 0; v6 < t_6; v6++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_6, l_7) && tn_fits(INT64_C(0), 0, t_6, l_8), 1), 1, 1.0)) {
+for (v6 = 0; v6 < t_6; v6++) {
 int64_t t_9 = (int64_t)v6;
 ((int32_t *)d_7)[t_9] = v5;
 int64_t t_10 = (int64_t)v6;
@@ -22541,7 +22227,7 @@ int32_t t_13 = f_after_game_rows(v0, t_12);
 v5 = t_13;
 }
 } else {
-for (v6 = 0; v6 < t_6; v6++) { 
+for (v6 = 0; v6 < t_6; v6++) {
 int64_t t_14 = (int64_t)v6;
 if (__builtin_expect((uint64_t)t_14 >= (uint64_t)l_7, 0)) tn_panic(1, 81570824270, t_14, l_7);
 ((int32_t *)d_7)[t_14] = v5;
@@ -22609,7 +22295,7 @@ int32_t t_14 = t_13;
 int64_t l_15 = v3->len; void *d_15 = (void *)v3->p;
 int64_t l_16 = v6->len; void *d_16 = (void *)v6->p;
 {
-for (v8 = 0; v8 < t_14; v8++) { 
+for (v8 = 0; v8 < t_14; v8++) {
 int64_t t_17 = (int64_t)v7;
 if (__builtin_expect((uint64_t)t_17 >= (uint64_t)l_15, 0)) tn_panic(1, 81570824296, t_17, l_15);
 S_game_data_TextSpot t_18 = ((S_game_data_TextSpot *)d_15)[t_17];
@@ -22763,8 +22449,8 @@ int32_t t_12 = v2.f1;
 int32_t t_13 = v2.f2;
 int32_t t_14 = t_13;
 int64_t l_15 = v3->len; void *d_15 = (void *)v3->p;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), t_12, t_14, l_15), 1, 1.0)) {
-for (v7 = t_12; v7 < t_14; v7++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), t_12, t_14, l_15), 1), 1, 1.0)) {
+for (v7 = t_12; v7 < t_14; v7++) {
 int32_t t_16 = ((tn_u8 *)d_15)[(int64_t)v7];
 v8 = t_16;
 uint8_t t_17 = (v8 >= 48);
@@ -22789,7 +22475,7 @@ v6 = 0;
 }
 }
 } else {
-for (v7 = t_12; v7 < t_14; v7++) { 
+for (v7 = t_12; v7 < t_14; v7++) {
 int64_t t_19 = (int64_t)v7;
 if (__builtin_expect((uint64_t)t_19 >= (uint64_t)l_15, 0)) tn_panic(1, 81570824366, t_19, l_15);
 int32_t t_20 = ((tn_u8 *)d_15)[t_19];
@@ -22999,6 +22685,7 @@ tn_arr * t_23 = t_22->f35;
 int64_t t_24 = ((int64_t)v1 - (int64_t)11);
 if (__builtin_expect((uint64_t)t_24 >= (uint64_t)t_23->len, 0)) tn_panic(1, 105931341893, t_24, t_23->len);
 int32_t t_25 = ((int32_t *)t_23->p)[t_24];
+if (__builtin_expect((uint64_t)t_21 >= (uint64_t)v0->len, 0)) tn_panic(1, 105931341893, t_21, v0->len);
 ((S_actor_hands_ActorHands *)v0->p)[t_21].f2 = t_25;
 }
 }
@@ -23063,7 +22750,7 @@ tn_arr * t_8 = t_7->f36;
 int32_t t_9 = t_8->len;
 int32_t t_10 = t_9;
 {
-for (v7 = 0; v7 < t_10; v7++) { 
+for (v7 = 0; v7 < t_10; v7++) {
 if ((((v5 >> (v7 & 31)) & 1) != 0)) {
 S_0globals * t_11 = ((S_0globals *) tn_globals(sizeof(S_0globals)));
 tn_arr * t_12 = t_11->f36;
@@ -23416,8 +23103,8 @@ int64_t t_41 = INT64_C(0) * 2;
 int64_t t_42 = INT64_C(0) * 2;
 int64_t t_43 = 1;
 int64_t t_44 = t_42 + t_43;
-if (__builtin_expect_with_probability(tn_fits(t_41, (int64_t)(0) * 2, ((int64_t)(t_39) - 1) * 2 + 1, l_40) && tn_fits(t_44, (int64_t)(0) * 2, ((int64_t)(t_39) - 1) * 2 + 1, l_40), 1, 1.0)) {
-for (v12 = 0; v12 < t_39; v12++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(t_41, (int64_t)(0) * 2, ((int64_t)(t_39) - 1) * 2 + 1, l_40) && tn_fits(t_44, (int64_t)(0) * 2, ((int64_t)(t_39) - 1) * 2 + 1, l_40), 1), 1, 1.0)) {
+for (v12 = 0; v12 < t_39; v12++) {
 double t_45 = ((double *)d_40)[((int64_t)v12 * (int64_t)2)];
 double t_46 = v1.f0;
 float t_47 = f__on_actor_screen((t_45 - t_46), v10, v8, v7);
@@ -23431,7 +23118,7 @@ tn_ks = ks; tn_ksd = 0;
 f__rect_actor_screen(v0, (v13 - (3.0f)), (v14 - (3.0f)), (v13 + (3.0f)), (v14 + (3.0f)), t_51, (0.0f));
 }
 } else {
-for (v12 = 0; v12 < t_39; v12++) { 
+for (v12 = 0; v12 < t_39; v12++) {
 int64_t t_52 = ((int64_t)v12 * (int64_t)2);
 if (__builtin_expect((uint64_t)t_52 >= (uint64_t)l_40, 0)) tn_panic(1, 89288343775, t_52, l_40);
 double t_53 = ((double *)d_40)[t_52];
@@ -23597,7 +23284,7 @@ int32_t t_116 = v2->len;
 int32_t t_117 = t_116;
 int64_t l_118 = v2->len; void *d_118 = (void *)v2->p;
 {
-for (v21 = 0; v21 < t_117; v21++) { 
+for (v21 = 0; v21 < t_117; v21++) {
 int32_t t_119 = v2->len;
 int64_t t_120 = (((int64_t)t_119 - (int64_t)1) - (int64_t)v21);
 if (__builtin_expect((uint64_t)t_120 >= (uint64_t)l_118, 0)) tn_panic(1, 89288343795, t_120, l_118);
@@ -23808,7 +23495,7 @@ if ((!t_20)) {
 int32_t t_21 = v3.f5;
 int32_t t_22 = t_21;
 {
-for (v5 = 0; v5 < t_22; v5++) { 
+for (v5 = 0; v5 < t_22; v5++) {
 int64_t t_23;
 int32_t t_24 = v3.f4;
 uint8_t t_25 = (v5 == t_24);
@@ -23912,15 +23599,15 @@ int64_t t_50 = INT64_C(0) * 2;
 int64_t t_51 = INT64_C(0) * 2;
 int64_t t_52 = 1;
 int64_t t_53 = t_51 + t_52;
-if (__builtin_expect_with_probability(tn_fits(t_50, (int64_t)(0) * 2, ((int64_t)(t_48) - 1) * 2 + 1, l_49) && tn_fits(t_53, (int64_t)(0) * 2, ((int64_t)(t_48) - 1) * 2 + 1, l_49), 1, 1.0)) {
-for (v6 = 0; v6 < t_48; v6++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(t_50, (int64_t)(0) * 2, ((int64_t)(t_48) - 1) * 2 + 1, l_49) && tn_fits(t_53, (int64_t)(0) * 2, ((int64_t)(t_48) - 1) * 2 + 1, l_49), 1), 1, 1.0)) {
+for (v6 = 0; v6 < t_48; v6++) {
 int32_t t_54 = ((int32_t *)d_49)[((int64_t)v6 * (int64_t)2)];
 int32_t t_55 = ((int32_t *)d_49)[(((int64_t)v6 * (int64_t)2) + (int64_t)1)];
 tn_ks = ks; tn_ksd = 0;
 f__row_actor_screen(v4, 15, INT64_C(0), (0.0f), t_54, t_55, 0, 0);
 }
 } else {
-for (v6 = 0; v6 < t_48; v6++) { 
+for (v6 = 0; v6 < t_48; v6++) {
 int64_t t_56 = ((int64_t)v6 * (int64_t)2);
 if (__builtin_expect((uint64_t)t_56 >= (uint64_t)l_49, 0)) tn_panic(1, 89288343872, t_56, l_49);
 int32_t t_57 = ((int32_t *)d_49)[t_56];
@@ -23988,8 +23675,8 @@ int32_t t_15; if (__builtin_expect(__builtin_add_overflow(v7, 1, &t_15), 0)) tn_
 int32_t t_16 = t_15;
 int64_t l_17 = v0->len; void *d_17 = (void *)v0->p;
 int32_t t_18 = (- v7);
-if (tn_counts_in(v8, INT64_C(1), t_18, t_16)) {
-for (v11 = t_18; v11 < t_16; v11++) { 
+if (__builtin_expect(tn_counts_in(v8, INT64_C(1), t_18, t_16), 1)) {
+for (v11 = t_18; v11 < t_16; v11++) {
 v12 = (v5 + ((v6 * ((double)(v11 + 1))) / ((double)v7)));
 double t_19 = v1.f0;
 double t_20 = v1.f2;
@@ -24016,7 +23703,7 @@ v9 = v13;
 v10 = v14;
 }
 } else {
-for (v11 = t_18; v11 < t_16; v11++) { 
+for (v11 = t_18; v11 < t_16; v11++) {
 v12 = (v5 + ((v6 * ((double)(v11 + 1))) / ((double)v7)));
 double t_27 = v1.f0;
 double t_28 = v1.f2;
@@ -24277,8 +23964,8 @@ v3 = t_32;
 if ((v3 > 1)) {
 int32_t t_33 = v3;
 int64_t l_34 = v0->len; void *d_34 = (void *)v0->p;
-if (tn_counts_in(v2, INT64_C(1), 0, t_33)) {
-for (v4 = 0; v4 < t_33; v4++) { 
+if (__builtin_expect(tn_counts_in(v2, INT64_C(1), 0, t_33), 1)) {
+for (v4 = 0; v4 < t_33; v4++) {
 int64_t t_35 = (int64_t)v2;
 S_actor_touch_TouchSpot t_36 = f__spot_actor_touch((10 + v4), ((((float)v4) - (((float)(v3 - 1)) / (2.0f))) * (52.0f)), (34.0f), (22.0f));
 if (__builtin_expect((uint64_t)t_35 >= (uint64_t)l_34, 0)) tn_panic(1, 118396813380, t_35, l_34);
@@ -24292,7 +23979,7 @@ if (__builtin_expect((uint64_t)t_38 >= (uint64_t)l_34, 0)) tn_panic(1, 118396813
 v2 = (v2 + 1);
 }
 } else {
-for (v4 = 0; v4 < t_33; v4++) { 
+for (v4 = 0; v4 < t_33; v4++) {
 int64_t t_39 = (int64_t)v2;
 S_actor_touch_TouchSpot t_40 = f__spot_actor_touch((10 + v4), ((((float)v4) - (((float)(v3 - 1)) / (2.0f))) * (52.0f)), (34.0f), (22.0f));
 if (__builtin_expect((uint64_t)t_39 >= (uint64_t)l_34, 0)) tn_panic(1, 118396813380, t_39, l_34);
@@ -24312,8 +23999,8 @@ v2 = t_43;
 }
 v5 = 0;
 int64_t l_44 = v0->len; void *d_44 = (void *)v0->p;
-if (tn_counts_in(v2, INT64_C(1), 0, 13) && tn_counts_in(v5, INT64_C(1), 0, 13)) {
-for (v6 = 0; v6 < 13; v6++) { 
+if (__builtin_expect(tn_counts_in(v2, INT64_C(1), 0, 13) && tn_counts_in(v5, INT64_C(1), 0, 13), 1)) {
+for (v6 = 0; v6 < 13; v6++) {
 uint8_t t_45;
 uint8_t t_46 = (v6 < 6);
 switch (t_46) {
@@ -24390,7 +24077,7 @@ v5 = (v5 + 1);
 }
 }
 } else {
-for (v6 = 0; v6 < 13; v6++) { 
+for (v6 = 0; v6 < 13; v6++) {
 uint8_t t_63;
 uint8_t t_64 = (v6 < 6);
 switch (t_64) {
@@ -24481,8 +24168,8 @@ int32_t v2;
 int32_t t_1 = v0->len;
 int32_t t_2 = t_1;
 int64_t l_3 = v0->len; void *d_3 = (void *)v0->p;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_2, l_3), 1, 1.0)) {
-for (v2 = 0; v2 < t_2; v2++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_2, l_3), 1), 1, 1.0)) {
+for (v2 = 0; v2 < t_2; v2++) {
 int64_t t_4 = (int64_t)v2;
 int64_t t_5 = ((S_bag_rules_BagKind *)d_3)[t_4].f0;
 if ((t_5 == v1)) {
@@ -24490,7 +24177,7 @@ return v2;
 }
 }
 } else {
-for (v2 = 0; v2 < t_2; v2++) { 
+for (v2 = 0; v2 < t_2; v2++) {
 int64_t t_6 = (int64_t)v2;
 if (__builtin_expect((uint64_t)t_6 >= (uint64_t)l_3, 0)) tn_panic(1, 62998446117, t_6, l_3);
 int64_t t_7 = ((S_bag_rules_BagKind *)d_3)[t_6].f0;
@@ -24542,7 +24229,7 @@ v3 = INT64_C(0);
 tn_arr * t_10 = v0;
 int32_t t_11 = t_10->len;
 int64_t l_12 = v2->len; void *d_12 = (void *)v2->p;
-for (int64_t it_10 = 0; it_10 < t_11; it_10++) { 
+for (int64_t it_10 = 0; it_10 < t_11; it_10++) {
 v4 = ((S_bag_rules_BagStack *)t_10->p)[it_10];
 int64_t t_13 = v4.f0;
 int32_t t_14 = f__kind_bag_rules(v2, t_13);
@@ -24644,8 +24331,8 @@ v7 = t_15;
 int32_t t_16 = v0->len;
 int32_t t_17 = t_16;
 int64_t l_18 = v0->len; void *d_18 = (void *)v0->p;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_17, l_18), 1, 1.0)) {
-for (v8 = 0; v8 < t_17; v8++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_17, l_18), 1), 1, 1.0)) {
+for (v8 = 0; v8 < t_17; v8++) {
 int64_t t_19 = (int64_t)v8;
 int64_t t_20 = ((S_bag_rules_BagStack *)d_18)[t_19].f0;
 int64_t t_21 = v3.f0;
@@ -24665,7 +24352,7 @@ int64_t t_29 = ((S_bag_rules_BagStack *)d_18)[t_28].f1;
 v7 = (v7 - v9);
 }
 } else {
-for (v8 = 0; v8 < t_17; v8++) { 
+for (v8 = 0; v8 < t_17; v8++) {
 int64_t t_30 = (int64_t)v8;
 if (__builtin_expect((uint64_t)t_30 >= (uint64_t)l_18, 0)) tn_panic(1, 62998446147, t_30, l_18);
 int64_t t_31 = ((S_bag_rules_BagStack *)d_18)[t_30].f0;
@@ -24691,7 +24378,7 @@ v7 = (v7 - v9);
 
 }
 
-for (;;) { 
+for (;;) {
 if (!(v7 > INT64_C(0))) break;
 int32_t t_41 = v0->len;
 int64_t t_42 = v1.f0;
@@ -24729,7 +24416,7 @@ int64_t t_3 = v1.f1;
 v2 = t_3;
 tn_arr * t_4 = v0;
 int32_t t_5 = t_4->len;
-for (int64_t it_4 = 0; it_4 < t_5; it_4++) { 
+for (int64_t it_4 = 0; it_4 < t_5; it_4++) {
 v3 = ((S_bag_rules_BagStack *)t_4->p)[it_4];
 int64_t t_6 = v3.f0;
 int64_t t_7 = v1.f0;
@@ -24759,8 +24446,8 @@ v4 = 0;
 int32_t t_16 = v0->len;
 int32_t t_17 = t_16;
 int64_t l_18 = v0->len; void *d_18 = (void *)v0->p;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_17, l_18) && tn_counts_in(v4, INT64_C(1), 0, t_17), 1, 1.0)) {
-for (v5 = 0; v5 < t_17; v5++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_17, l_18) && tn_counts_in(v4, INT64_C(1), 0, t_17), 1), 1, 1.0)) {
+for (v5 = 0; v5 < t_17; v5++) {
 S_bag_rules_BagStack t_19 = ((S_bag_rules_BagStack *)d_18)[(int64_t)v5];
 v6 = t_19;
 int64_t t_20 = v6.f0;
@@ -24784,7 +24471,7 @@ if (__builtin_expect((uint64_t)t_27 >= (uint64_t)l_18, 0)) tn_panic(1, 629984461
 v4 = (v4 + 1);
 }
 } else {
-for (v5 = 0; v5 < t_17; v5++) { 
+for (v5 = 0; v5 < t_17; v5++) {
 int64_t t_28 = (int64_t)v5;
 if (__builtin_expect((uint64_t)t_28 >= (uint64_t)l_18, 0)) tn_panic(1, 62998446173, t_28, l_18);
 S_bag_rules_BagStack t_29 = ((S_bag_rules_BagStack *)d_18)[t_28];
@@ -24813,7 +24500,7 @@ v4 = t_38;
 
 }
 
-for (;;) { 
+for (;;) {
 int32_t t_39 = v0->len;
 if (!(t_39 > v4)) break;
 if (__builtin_expect(v0->len == 0, 0)) tn_panic(4, 62998446183, 0, 0);
@@ -24855,7 +24542,7 @@ S_bag_rules_BagStack v7;
 S_bag_rules_BagSaid v8;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 tn_arr * t_1 = v3;
-for (int64_t it_1 = 0; it_1 < t_1->len; it_1++) { 
+for (int64_t it_1 = 0; it_1 < t_1->len; it_1++) {
 v5 = ((S_bag_rules_BagStack *)t_1->p)[it_1];
 tn_ks = ks; tn_ksd = 0;
 S_bag_rules_BagSaid t_2 = f_remove_from(v0, v5);
@@ -25649,8 +25336,8 @@ v3 = v1;
 int32_t t_1 = v0->len;
 int32_t t_2 = t_1;
 int64_t l_3 = v0->len; void *d_3 = (void *)v0->p;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_2, l_3), 1, 1.0)) {
-for (v4 = 0; v4 < t_2; v4++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_2, l_3), 1), 1, 1.0)) {
+for (v4 = 0; v4 < t_2; v4++) {
 int64_t t_4 = ((int64_t *)d_3)[(int64_t)v4];
 if ((t_4 > v3)) {
 continue;
@@ -25660,7 +25347,7 @@ v3 = t_5;
 v2 = v4;
 }
 } else {
-for (v4 = 0; v4 < t_2; v4++) { 
+for (v4 = 0; v4 < t_2; v4++) {
 int64_t t_6 = (int64_t)v4;
 if (__builtin_expect((uint64_t)t_6 >= (uint64_t)l_3, 0)) tn_panic(1, 28353495195, t_6, l_3);
 int64_t t_7 = ((int64_t *)d_3)[t_6];
@@ -25711,6 +25398,7 @@ return 0;
 int64_t t_3 = (int64_t)0;
 if (__builtin_expect((uint64_t)t_3 >= (uint64_t)v0->len, 0)) tn_panic(1, 23639097372, t_3, v0->len);
 int64_t t_4 = f__roll_city_load(v0, INT64_C(2000));
+if (__builtin_expect((uint64_t)t_3 >= (uint64_t)v0->len, 0)) tn_panic(1, 23639097372, t_3, v0->len);
 ((S_city_load_CityThumb *)v0->p)[t_3].f0 = (v1 + ((uint64_t)(INT64_C(500) + t_4)));
 int64_t t_5 = f__roll_city_load(v0, INT64_C(65536));
 if (__builtin_expect((int32_t)t_5 != t_5, 0)) tn_panic(17, 23639097373, t_5, 4);
@@ -25774,7 +25462,7 @@ tn_sort(v0, 9);
 v2 = (0.0);
 tn_arr * t_2 = v0;
 int32_t t_3 = t_2->len;
-for (int64_t it_2 = 0; it_2 < t_3; it_2++) { 
+for (int64_t it_2 = 0; it_2 < t_3; it_2++) {
 v3 = ((double *)t_2->p)[it_2];
 v2 = (v2 + v3);
 }
@@ -26022,7 +25710,7 @@ int32_t v6;
 int32_t v7;
 int own4 = 0;
 int32_t t_1 = v0->len;
-tn_arr * t_2 = tn_arr_fill(t_1, &(uint8_t){ 0 }, 1, 23639097416);
+tn_arr * t_2 = tn_del_arr_fill(t_1, &(uint8_t){ 0 }, 1, 5160, 23639097416);
 v3 = t_2;
 static const struct { int32_t len; char d[26]; } s_3 = { 25, { 115,110,97,112,115,104,111,116,32,101,110,116,114,105,101,115,32,98,121,32,116,121,112,101,58,0 } };
 v4 = ((tn_str *)&s_3);
@@ -26041,8 +25729,8 @@ for (v5 = 0; v5 < t_6; v5++) { tn_release(m_10); tn_del_round(dr_11);
 v6 = (-1);
 int32_t t_12 = v0->len;
 int32_t t_13 = t_12;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_13, l_7) && tn_fits(INT64_C(0), 0, t_13, l_8), 1, 1.0)) {
-for (v7 = 0; v7 < t_13; v7++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_13, l_7) && tn_fits(INT64_C(0), 0, t_13, l_8), 1), 1, 1.0)) {
+for (v7 = 0; v7 < t_13; v7++) {
 uint8_t t_14 = ((tn_u8 *)d_7)[(int64_t)v7];
 uint8_t t_15 = (!t_14);
 if (t_15) {
@@ -26061,7 +25749,7 @@ v6 = v7;
 }
 }
 } else {
-for (v7 = 0; v7 < t_13; v7++) { 
+for (v7 = 0; v7 < t_13; v7++) {
 int64_t t_20 = (int64_t)v7;
 if (__builtin_expect((uint64_t)t_20 >= (uint64_t)l_7, 0)) tn_panic(1, 23639097421, t_20, l_7);
 uint8_t t_21 = ((tn_u8 *)d_7)[t_20];
@@ -26395,7 +26083,7 @@ static inline uint8_t f__has_client_card(tn_arr * v0, tn_str * v1) {
 tn_str * v2;
 tn_arr * t_1 = v0;
 int32_t t_2 = t_1->len;
-for (int64_t it_1 = 0; it_1 < t_2; it_1++) { 
+for (int64_t it_1 = 0; it_1 < t_2; it_1++) {
 v2 = ((tn_str * *)t_1->p)[it_1];
 if (((uint8_t)tn_streq(v2, v1))) {
 return 1;
@@ -26427,15 +26115,15 @@ v3 = (t_3 / 2);
 int32_t t_4 = v3;
 int64_t l_5 = v1->len; void *d_5 = (void *)v1->p;
 int64_t t_6 = INT64_C(0) * 2;
-if (__builtin_expect_with_probability(tn_fits(t_6, (int64_t)(0) * 2, ((int64_t)(t_4) - 1) * 2 + 1, l_5), 1, 1.0)) {
-for (v4 = 0; v4 < t_4; v4++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(t_6, (int64_t)(0) * 2, ((int64_t)(t_4) - 1) * 2 + 1, l_5), 1), 1, 1.0)) {
+for (v4 = 0; v4 < t_4; v4++) {
 int32_t t_7 = ((int32_t *)d_5)[((int64_t)v4 * (int64_t)2)];
 int32_t t_8; if (__builtin_expect(__builtin_add_overflow(t_7, 1, &t_8), 0)) tn_panic(217, 42798678069, 0, 0);
 int32_t t_9 = t_8 > v2 ? t_8 : v2;
 v2 = t_9;
 }
 } else {
-for (v4 = 0; v4 < t_4; v4++) { 
+for (v4 = 0; v4 < t_4; v4++) {
 int64_t t_10 = ((int64_t)v4 * (int64_t)2);
 if (__builtin_expect((uint64_t)t_10 >= (uint64_t)l_5, 0)) tn_panic(1, 42798678069, t_10, l_5);
 int32_t t_11 = ((int32_t *)d_5)[t_10];
@@ -26446,15 +26134,15 @@ v2 = t_13;
 
 }
 
-tn_arr * t_14 = tn_del_arr_new(0, 2, 4, 5151, 42798678070);
+tn_arr * t_14 = tn_del_arr_new(0, 2, 4, 5153, 42798678070);
 ((int32_t *)t_14->p)[0] = v2;
 ((int32_t *)t_14->p)[1] = 0;
 v5 = t_14;
-tn_arr * t_15 = tn_del_arr_new(0, 0, 4, 5151, 42798678071);
+tn_arr * t_15 = tn_del_arr_new(0, 0, 4, 5153, 42798678071);
 v6 = t_15;
 int32_t t_16 = v3;
 {
-for (v7 = 0; v7 < t_16; v7++) { 
+for (v7 = 0; v7 < t_16; v7++) {
 int32_t t_17;
 int64_t t_18 = ((int64_t)v7 * (int64_t)2);
 if (__builtin_expect((uint64_t)t_18 >= (uint64_t)v1->len, 0)) tn_panic(1, 42798678073, t_18, v1->len);
@@ -26523,12 +26211,12 @@ if (__builtin_expect(v5->len == v5->cap, 0)) tn_grow(v5, 4);
 v9 = 0;
 int32_t t_36 = v3;
 {
-for (v10 = 0; v10 < t_36; v10++) { 
+for (v10 = 0; v10 < t_36; v10++) {
 int64_t t_37 = ((int64_t)2 + ((int64_t)v10 * (int64_t)2));
 if (__builtin_expect((uint64_t)t_37 >= (uint64_t)v5->len, 0)) tn_panic(1, 42798678085, t_37, v5->len);
 int32_t t_38 = ((int32_t *)v5->p)[t_37];
 if ((t_38 < 0)) {
-for (;;) { 
+for (;;) {
 uint8_t t_39 = f__in_client_card(v6, v9);
 if (!t_39) break;
 int32_t t_40; if (__builtin_expect(__builtin_add_overflow(v9, 1, &t_40), 0)) tn_panic(217, 42798678086, 0, 0);
@@ -26567,7 +26255,7 @@ static inline uint8_t f__in_client_card(tn_arr * v0, int32_t v1) {
 int32_t v2;
 tn_arr * t_1 = v0;
 int32_t t_2 = t_1->len;
-for (int64_t it_1 = 0; it_1 < t_2; it_1++) { 
+for (int64_t it_1 = 0; it_1 < t_2; it_1++) {
 v2 = ((int32_t *)t_1->p)[it_1];
 if ((v2 == v1)) {
 return 1;
@@ -27284,7 +26972,7 @@ int32_t v2;
 int32_t t_1 = v0->len;
 int32_t t_2 = t_1;
 {
-for (v2 = 0; v2 < t_2; v2++) { 
+for (v2 = 0; v2 < t_2; v2++) {
 int64_t t_3 = (int64_t)v2;
 if (__builtin_expect((uint64_t)t_3 >= (uint64_t)v0->len, 0)) tn_panic(1, 93700751397, t_3, v0->len);
 tn_str * t_4 = ((tn_str * *)v0->p)[t_3];
@@ -27328,7 +27016,7 @@ o_1[i_1] = t_2;
 v4 = t_1;
 tn_arr * t_3 = f_tags_game_texts(v0);
 tn_arr * t_4 = t_3;
-for (int64_t it_4 = 0; it_4 < t_4->len; it_4++) { 
+for (int64_t it_4 = 0; it_4 < t_4->len; it_4++) {
 v5 = ((tn_str * *)t_4->p)[it_4];
 tn_str * t_5 = f_base_of(v5);
 v6 = t_5;
@@ -27450,7 +27138,7 @@ break;
 }
 }
 tn_arr * t_12 = t_8;
-for (int64_t it_12 = 0; it_12 < t_12->len; it_12++) { 
+for (int64_t it_12 = 0; it_12 < t_12->len; it_12++) {
 v6 = ((tn_str * *)t_12->p)[it_12];
 #if __SIZEOF_POINTER__ == 8
 if (__builtin_expect(v5->len == v5->cap, 0)) tn_grow(v5, 8);
@@ -27524,7 +27212,7 @@ v2 = pt_5;
 v3 = 0;
 int32_t t_10 = v2->len;
 v4 = t_10;
-for (;;) { 
+for (;;) {
 uint8_t t_11 = (v3 < v4);
 if (t_11) {
 int64_t t_12 = (int64_t)v3;
@@ -27537,7 +27225,7 @@ v3 = (v3 + 1);
 }
 
 
-for (;;) { 
+for (;;) {
 uint8_t t_14 = (v4 > v3);
 if (t_14) {
 int32_t t_15; if (__builtin_expect(__builtin_sub_overflow(v4, 1, &t_15), 0)) tn_panic(217, 93700751439, 0, 0);
@@ -27590,9 +27278,9 @@ int64_t dr_8 = tn_del_in();
 for (v4 = 0; v4 < t_6; v4++) { tn_release(m_7); tn_del_round(dr_8);
 int32_t t_9 = v3->len;
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_10 = tn_arr_slice(v3, 0, (int64_t)(t_9 - v4), 8, 93700751449);
+tn_arr * t_10 = tn_arr_slice(v3, 0, (int64_t)(t_9 - v4), 8, -1, 93700751449);
 #else
-tn_arr * t_10 = tn_arr_slice(v3, 0, (int64_t)(t_9 - v4), 4, 93700751449);
+tn_arr * t_10 = tn_arr_slice(v3, 0, (int64_t)(t_9 - v4), 4, -1, 93700751449);
 #endif
 static const struct { int32_t len; char d[2]; } s_11 = { 1, { 45,0 } };
 tn_str * t_12 = tn_join(t_10, ((tn_str *)&s_11));
@@ -27645,7 +27333,7 @@ tn_arr * t_1 = tn_arr_new(0, 4, 93700751458);
 #endif
 v1 = t_1;
 tn_arr * t_2 = v0;
-for (int64_t it_2 = 0; it_2 < t_2->len; it_2++) { 
+for (int64_t it_2 = 0; it_2 < t_2->len; it_2++) {
 v2 = ((tn_str * *)t_2->p)[it_2];
 static const struct { int32_t len; char d[1]; } s_3 = { 0, { 0 } };
 uint8_t t_4 = ((uint8_t)!tn_streq(v2, ((tn_str *)&s_3)));
@@ -27674,15 +27362,15 @@ tn_str * t_2 = tn_keep_ks(t_1, ks);
 v0->f1 = t_2;
 tn_arr * t_3 = f_chain_of(v1, v2);
 #if __SIZEOF_POINTER__ == 8
-static const int32_t D_4[] = { 0, 2, 8, 4, 1 };
+static const int32_t D_4[] = { 0, 2, 8, 5, -1, 1 };
 #else
-static const int32_t D_4[] = { 0, 2, 4, 4, 1 };
+static const int32_t D_4[] = { 0, 2, 4, 5, -1, 1 };
 #endif
 tn_arr * t_5 = tn_keep_made(t_3, ks, D_4);
 #if __SIZEOF_POINTER__ == 8
-{ static const int32_t D[] = { 0, 2, 8, 4, 1 }; tn_drop_ks(ks, ksd, (void *)(v0->f2), D); }
+{ static const int32_t D[] = { 0, 2, 8, 5, -1, 1 }; tn_drop_ks(ks, ksd, (void *)(v0->f2), D); }
 #else
-{ static const int32_t D[] = { 0, 2, 4, 4, 1 }; tn_drop_ks(ks, ksd, (void *)(v0->f2), D); }
+{ static const int32_t D[] = { 0, 2, 4, 5, -1, 1 }; tn_drop_ks(ks, ksd, (void *)(v0->f2), D); }
 #endif
 v0->f2 = t_5;
 }
@@ -27752,7 +27440,7 @@ tn_map * t_14 = v6->f0;
 tn_arr * t_15 = tn_map_keys(t_14, 10, 93700751481);
 tn_arr * t_16 = t_15;
 int32_t t_17 = t_16->len;
-for (int64_t it_16 = 0; it_16 < t_17; it_16++) { 
+for (int64_t it_16 = 0; it_16 < t_17; it_16++) {
 v8 = ((tn_str * *)t_16->p)[it_16];
 tn_map * t_18 = v7->f0;
 tn_map * t_19 = v6->f0;
@@ -27765,7 +27453,7 @@ tn_map * t_21 = v6->f1;
 tn_arr * t_22 = tn_map_keys(t_21, 10, 93700751482);
 tn_arr * t_23 = t_22;
 int32_t t_24 = t_23->len;
-for (int64_t it_23 = 0; it_23 < t_24; it_23++) { 
+for (int64_t it_23 = 0; it_23 < t_24; it_23++) {
 v9 = ((tn_str * *)t_23->p)[it_23];
 tn_map * t_25 = v7->f1;
 tn_map * t_26 = v6->f1;
@@ -27973,7 +27661,7 @@ int64_t v6;
 int32_t v7;
 v6 = INT64_C(0);
 {
-for (v7 = 0; v7 < 1; v7++) { 
+for (v7 = 0; v7 < 1; v7++) {
 int64_t t_1 = f__operate_game_texts(v0, v1, v2, v3, v4, v5);
 v6 = t_1;
 }
@@ -28101,8 +27789,8 @@ tn_arr * t_1 = v0->f1;
 int32_t t_2 = t_1->len;
 int32_t t_3 = t_2;
 tn_arr *r_4 = v0->f1; int64_t l_4 = r_4 ? r_4->len : 0; void *d_4 = r_4 ? r_4->p : 0;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_3, l_4), 1, 1.0)) {
-for (v2 = 0; v2 < t_3; v2++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_3, l_4), 1), 1, 1.0)) {
+for (v2 = 0; v2 < t_3; v2++) {
 S_gameplay_settings__Setting * t_5 = ((S_gameplay_settings__Setting * *)d_4)[(int64_t)v2];
 tn_str * t_6 = t_5->f0;
 if (((uint8_t)tn_streq(t_6, v1))) {
@@ -28110,7 +27798,7 @@ return v2;
 }
 }
 } else {
-for (v2 = 0; v2 < t_3; v2++) { 
+for (v2 = 0; v2 < t_3; v2++) {
 tn_arr * t_7 = v0->f1;
 int64_t t_8 = (int64_t)v2;
 if (__builtin_expect((uint64_t)t_8 >= (uint64_t)t_7->len, 0)) tn_panic(1, 7784628246, t_8, t_7->len);
@@ -28179,7 +27867,7 @@ tn_arr * t_11 = tn_arr_new_in(&sv0, 0, 8, 7784628258);
 #else
 tn_arr * t_11 = tn_arr_new_in(&sv0, 0, 4, 7784628258);
 #endif
-tn_arr * t_12 = tn_del_arr_new(&sv0, 0, 4, 5151, 7784628258);
+tn_arr * t_12 = tn_del_arr_new(&sv0, 0, 4, 5153, 7784628258);
 S_gameplay_settings__Section * t_13 = tn_alloc_in(&sv0, sizeof(S_gameplay_settings__Section));
 t_13->f0 = t_10;
 t_13->f1 = t_11;
@@ -28223,7 +27911,7 @@ if (__builtin_expect(t_26->len == t_26->cap, 0)) tn_grow_in(t_26, 4, &sv0);
 ((int32_t *)t_26->p)[t_26->len++] = t_29;
 continue;
 }
-tn_arr * t_30 = tn_del_arr_new(0, 0, 8, 5155, 7784628268);
+tn_arr * t_30 = tn_del_arr_new(0, 0, 8, 5157, 7784628268);
 v5 = t_30;
 int32_t t_31 = v4->len;
 int32_t t_32 = t_31;
@@ -28374,7 +28062,7 @@ int32_t t_5 = v0->len;
 int32_t t_6 = t_5;
 int64_t l_7 = v0->len; void *d_7 = (void *)v0->d;
 {
-for (v2 = v1; v2 < t_6; v2++) { 
+for (v2 = v1; v2 < t_6; v2++) {
 int64_t t_8 = (int64_t)v2;
 if (__builtin_expect((uint64_t)t_8 >= (uint64_t)l_7, 0)) tn_panic(1, 7784628280, t_8, l_7);
 int32_t t_9 = (uint8_t)((char *)d_7)[t_8];
@@ -28535,7 +28223,7 @@ break;
 default: __builtin_unreachable();
 }
 v4 = t_2;
-tn_arr * t_6 = tn_del_arr_new(0, 0, 8, 5155, 7784628309);
+tn_arr * t_6 = tn_del_arr_new(0, 0, 8, 5157, 7784628309);
 v5 = t_6;
 tn_arr * t_7;
 tn_enum * t_8 = f__table_gameplay_settings(v5);
@@ -28570,14 +28258,14 @@ int32_t t_13 = t_12 < t_11 ? t_12 : t_11;
 int32_t t_14 = t_13;
 int64_t l_15 = v1->len; void *d_15 = (void *)v1->p;
 int64_t l_16 = v5->len; void *d_16 = (void *)v5->p;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_14, l_15) && tn_fits(INT64_C(0), 0, t_14, l_16), 1, 1.0)) {
-for (v8 = 0; v8 < t_14; v8++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_14, l_15) && tn_fits(INT64_C(0), 0, t_14, l_16), 1), 1, 1.0)) {
+for (v8 = 0; v8 < t_14; v8++) {
 int64_t t_17 = (int64_t)v8;
 int64_t t_18 = ((int64_t *)d_16)[(int64_t)v8];
 ((int64_t *)d_15)[t_17] = t_18;
 }
 } else {
-for (v8 = 0; v8 < t_14; v8++) { 
+for (v8 = 0; v8 < t_14; v8++) {
 int64_t t_19 = (int64_t)v8;
 int64_t t_20 = (int64_t)v8;
 if (__builtin_expect((uint64_t)t_20 >= (uint64_t)l_16, 0)) tn_panic(1, 7784628311, t_20, l_16);
@@ -28611,7 +28299,7 @@ tn_arr * t_28 = tn_arr_new(1, 4, 7784628313);
 ((tn_str * *)t_28->p)[0] = ((tn_str *)&s_27);
 return t_28;
 }
-tn_arr * t_29 = tn_del_arr_new(0, 1, 8, 5155, 7784628314);
+tn_arr * t_29 = tn_del_arr_new(0, 1, 8, 5157, 7784628314);
 ((int64_t *)t_29->p)[0] = INT64_C(0);
 v9 = t_29;
 static const struct { int32_t len; char d[14]; } s_30 = { 13, { 115,99,104,101,109,97,86,101,114,115,105,111,110,0 } };
@@ -28627,7 +28315,7 @@ static const struct { int32_t len; char d[14]; } s_34 = { 13, { 115,99,104,101,1
 f__number_gameplay_settings(t_31, t_33, ((tn_str *)&s_34), v9, v2);
 tn_arr * t_35 = v4->f2;
 tn_arr * t_36 = t_35;
-for (int64_t it_36 = 0; it_36 < t_36->len; it_36++) { 
+for (int64_t it_36 = 0; it_36 < t_36->len; it_36++) {
 v10 = ((tn_str * *)t_36->p)[it_36];
 static const struct { int32_t len; char d[14]; } s_37 = { 13, { 115,99,104,101,109,97,86,101,114,115,105,111,110,0 } };
 uint8_t t_38 = ((uint8_t)!tn_streq(v10, ((tn_str *)&s_37)));
@@ -28691,7 +28379,7 @@ continue;
 }
 tn_arr * t_55 = v13->f2;
 tn_arr * t_56 = t_55;
-for (int64_t it_56 = 0; it_56 < t_56->len; it_56++) { 
+for (int64_t it_56 = 0; it_56 < t_56->len; it_56++) {
 v14 = ((tn_str * *)t_56->p)[it_56];
 int32_t t_57 = f__find_gameplay_settings(v12, v14);
 if ((t_57 < 0)) {
@@ -28746,7 +28434,7 @@ tn_arr * t_78 = v12->f2;
 int32_t t_79 = t_78->len;
 int32_t t_80 = (t_79 / 2);
 {
-for (v17 = 0; v17 < t_80; v17++) { 
+for (v17 = 0; v17 < t_80; v17++) {
 tn_arr * t_81 = v12->f1;
 tn_arr * t_82 = v12->f2;
 int64_t t_83 = ((int64_t)v17 * (int64_t)2);
@@ -28944,7 +28632,7 @@ return t_65;
 static inline int32_t f_row_headless_report(double v0) {
 int32_t v1;
 {
-for (v1 = 0; v1 < 8; v1++) { 
+for (v1 = 0; v1 < 8; v1++) {
 S_0globals * t_1 = ((S_0globals *) tn_globals(sizeof(S_0globals)));
 tn_arr * t_2 = t_1->f37;
 int64_t t_3 = (int64_t)v1;
@@ -28985,7 +28673,7 @@ int64_t t_9 = INT64_C(0) * 2;
 int64_t t_10 = INT64_C(0) * 2;
 int64_t t_11 = INT64_C(0) * 2;
 int64_t t_12 = INT64_C(0) * 2;
-if (__builtin_expect_with_probability(tn_fits(t_8, (int64_t)(0) * 2, ((int64_t)(9) - 1) * 2 + 1, l_2) && tn_fits(t_9, (int64_t)(0) * 2, ((int64_t)(9) - 1) * 2 + 1, l_3) && tn_fits(t_10, (int64_t)(0) * 2, ((int64_t)(9) - 1) * 2 + 1, l_2) && tn_fits(t_11, (int64_t)(0) * 2, ((int64_t)(9) - 1) * 2 + 1, l_2) && tn_fits(t_12, (int64_t)(0) * 2, ((int64_t)(9) - 1) * 2 + 1, l_3), 1, 1.0)) {
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(t_8, (int64_t)(0) * 2, ((int64_t)(9) - 1) * 2 + 1, l_2) && tn_fits(t_9, (int64_t)(0) * 2, ((int64_t)(9) - 1) * 2 + 1, l_3) && tn_fits(t_10, (int64_t)(0) * 2, ((int64_t)(9) - 1) * 2 + 1, l_2) && tn_fits(t_11, (int64_t)(0) * 2, ((int64_t)(9) - 1) * 2 + 1, l_2) && tn_fits(t_12, (int64_t)(0) * 2, ((int64_t)(9) - 1) * 2 + 1, l_3), 1), 1, 1.0)) {
 for (v4 = 0; v4 < 9; v4++) { tn_release(m_4); tn_del_round(dr_5);
 int64_t t_13 = ((int64_t *)d_2)[(((int64_t)v4 * (int64_t)2) + (int64_t)1)];
 v5 = t_13;
@@ -29212,18 +28900,18 @@ int own9 = 0;
 v3 = ((int64_t)INT64_C(0));
 tn_arr * t_1 = v1;
 int32_t t_2 = t_1->len;
-for (int64_t it_1 = 0; it_1 < t_2; it_1++) { 
+for (int64_t it_1 = 0; it_1 < t_2; it_1++) {
 v4 = ((int64_t *)t_1->p)[it_1];
 v3 = (v3 + v4);
 }
 
 
-tn_arr * t_3 = tn_del_arr_new(0, 0, 4, 5151, 469762104);
+tn_arr * t_3 = tn_del_arr_new(0, 0, 4, 5153, 469762104);
 v5 = t_3;
 int32_t t_4 = v1->len;
 int32_t t_5 = t_4;
 {
-for (v6 = 0; v6 < t_5; v6++) { 
+for (v6 = 0; v6 < t_5; v6++) {
 tn_del_alive(v5, 0, 469762105);
 if (__builtin_expect(v5->len == v5->cap, 0)) tn_grow(v5, 4);
 ((int32_t *)v5->p)[v5->len++] = v6;
@@ -29506,8 +29194,8 @@ int64_t l_20 = v2->len; void *d_20 = (void *)v2->p;
 int64_t l_21 = v1->len; void *d_21 = (void *)v1->p;
 int64_t t_22 = 4;
 int64_t t_23 = INT64_C(0) + t_22;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_19, l_20) && tn_fits_int(t_23, 0, t_19) && tn_fits(t_23, 0, t_19, l_21), 1, 1.0)) {
-for (v4 = 0; v4 < t_19; v4++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_19, l_20) && tn_fits_int(t_23, 0, t_19) && tn_fits(t_23, 0, t_19, l_21), 1), 1, 1.0)) {
+for (v4 = 0; v4 < t_19; v4++) {
 static const struct { int32_t len; char d[2]; } s_24 = { 1, { 32,0 } };
 tn_str * t_25 = ((tn_str * *)d_20)[(int64_t)v4];
 static const struct { int32_t len; char d[2]; } s_26 = { 1, { 61,0 } };
@@ -29520,7 +29208,7 @@ v3 = tn_append(v3, own3, ((tn_str *)&s_26)); own3 = 1;
 v3 = tn_append(v3, own3, t_29); own3 = 1;
 }
 } else {
-for (v4 = 0; v4 < t_19; v4++) { 
+for (v4 = 0; v4 < t_19; v4++) {
 static const struct { int32_t len; char d[2]; } s_30 = { 1, { 32,0 } };
 int64_t t_31 = (int64_t)v4;
 if (__builtin_expect((uint64_t)t_31 >= (uint64_t)l_20, 0)) tn_panic(1, 469762134, t_31, l_20);
@@ -29568,15 +29256,15 @@ int64_t l_2 = v0->len; void *d_2 = (void *)v0->p;
 int64_t t_3 = INT64_C(0) * 14;
 int64_t t_4 = 1;
 int64_t t_5 = t_3 + t_4;
-if (__builtin_expect_with_probability(tn_fits_int(t_3, (int64_t)(0) * 14, ((int64_t)(t_1) - 1) * 14 + 1) && tn_fits_int(t_5, (int64_t)(0) * 14, ((int64_t)(t_1) - 1) * 14 + 1) && tn_fits(t_5, (int64_t)(0) * 14, ((int64_t)(t_1) - 1) * 14 + 1, l_2), 1, 1.0)) {
-for (v3 = 0; v3 < t_1; v3++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits_int(t_3, (int64_t)(0) * 14, ((int64_t)(t_1) - 1) * 14 + 1) && tn_fits_int(t_5, (int64_t)(0) * 14, ((int64_t)(t_1) - 1) * 14 + 1) && tn_fits(t_5, (int64_t)(0) * 14, ((int64_t)(t_1) - 1) * 14 + 1, l_2), 1), 1, 1.0)) {
+for (v3 = 0; v3 < t_1; v3++) {
 int32_t t_6 = ((int32_t *)d_2)[(((int64_t)v3 * (int64_t)14) + (int64_t)1)];
 if ((t_6 == v2)) {
 return 1;
 }
 }
 } else {
-for (v3 = 0; v3 < t_1; v3++) { 
+for (v3 = 0; v3 < t_1; v3++) {
 int32_t t_7; if (__builtin_expect(__builtin_mul_overflow(v3, 14, &t_7), 0)) tn_panic(217, 9797894200, 0, 0);
 int32_t t_8; if (__builtin_expect(__builtin_add_overflow(t_7, 1, &t_8), 0)) tn_panic(217, 9797894200, 0, 0);
 int64_t t_9 = (int64_t)t_8;
@@ -29606,7 +29294,7 @@ int32_t t_1 = v0->len;
 int32_t t_2 = (t_1 / 14);
 int64_t l_3 = v0->len; void *d_3 = (void *)v0->p;
 {
-for (v6 = 0; v6 < t_2; v6++) { 
+for (v6 = 0; v6 < t_2; v6++) {
 int64_t t_4 = (((int64_t)v6 * (int64_t)14) + (int64_t)1);
 if (__builtin_expect((uint64_t)t_4 >= (uint64_t)l_3, 0)) tn_panic(1, 9797894210, t_4, l_3);
 int32_t t_5 = ((int32_t *)d_3)[t_4];
@@ -29621,8 +29309,8 @@ int32_t t_8 = (t_7 / 14);
 int64_t t_9 = INT64_C(0) * 14;
 int64_t t_10 = 1;
 int64_t t_11 = t_9 + t_10;
-if (__builtin_expect_with_probability(tn_fits(t_11, (int64_t)(v6) * 14, ((int64_t)(t_8) - 1) * 14 + 1, l_3), 1, 1.0)) {
-for (v9 = v6; v9 < t_8; v9++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(t_11, (int64_t)(v6) * 14, ((int64_t)(t_8) - 1) * 14 + 1, l_3), 1), 1, 1.0)) {
+for (v9 = v6; v9 < t_8; v9++) {
 int32_t t_12 = ((int32_t *)d_3)[(((int64_t)v9 * (int64_t)14) + (int64_t)1)];
 if ((t_12 == v7)) {
 int64_t t_13 = (((int64_t)v9 * (int64_t)14) + (int64_t)8);
@@ -29633,7 +29321,7 @@ v8 = t_15;
 }
 }
 } else {
-for (v9 = v6; v9 < t_8; v9++) { 
+for (v9 = v6; v9 < t_8; v9++) {
 int64_t t_16 = (((int64_t)v9 * (int64_t)14) + (int64_t)1);
 if (__builtin_expect((uint64_t)t_16 >= (uint64_t)l_3, 0)) tn_panic(1, 9797894213, t_16, l_3);
 int32_t t_17 = ((int32_t *)d_3)[t_16];
@@ -29771,15 +29459,15 @@ int64_t l_3 = v0->len; void *d_3 = (void *)v0->p;
 int64_t t_4 = INT64_C(0) * 14;
 int64_t t_5 = 0;
 int64_t t_6 = t_4 + t_5;
-if (__builtin_expect_with_probability(tn_fits(t_6, (int64_t)(0) * 14, ((int64_t)(t_2) - 1) * 14 + 1, l_3), 1, 1.0)) {
-for (v2 = 0; v2 < t_2; v2++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(t_6, (int64_t)(0) * 14, ((int64_t)(t_2) - 1) * 14 + 1, l_3), 1), 1, 1.0)) {
+for (v2 = 0; v2 < t_2; v2++) {
 int32_t t_7 = ((int32_t *)d_3)[(((int64_t)v2 * (int64_t)14) + (int64_t)0)];
 if ((t_7 == v1)) {
 return v2;
 }
 }
 } else {
-for (v2 = 0; v2 < t_2; v2++) { 
+for (v2 = 0; v2 < t_2; v2++) {
 int64_t t_8 = (((int64_t)v2 * (int64_t)14) + (int64_t)0);
 if (__builtin_expect((uint64_t)t_8 >= (uint64_t)l_3, 0)) tn_panic(1, 9797894269, t_8, l_3);
 int32_t t_9 = ((int32_t *)d_3)[t_8];
@@ -29803,7 +29491,7 @@ own3 = 0;
 v5 = 0;
 int32_t t_2 = v0;
 {
-for (v4 = 0; v4 < t_2; v4++) { 
+for (v4 = 0; v4 < t_2; v4++) {
 if (1) {
 if (v5) {
 static const struct { int32_t len; char d[2]; } s_3 = { 1, { 44,0 } };
@@ -29862,7 +29550,7 @@ v1 = (v1 + 1);
 }
 v3 = v1;
 int64_t l_9 = v0->len; void *d_9 = (void *)v0->d;
-for (;;) { 
+for (;;) {
 int32_t t_10 = v0->len;
 uint8_t t_11 = (v1 < t_10);
 if (t_11) {
@@ -29979,7 +29667,7 @@ t_8->f9 = 0;
 v2 = t_8;
 v3 = 1;
 int64_t l_9 = v0->len; void *d_9 = (void *)v0->p;
-for (;;) { 
+for (;;) {
 int32_t t_10 = v0->len;
 if (!(v3 < t_10)) break;
 int64_t t_11 = (int64_t)v3;
@@ -31076,7 +30764,7 @@ tn_arr * t_10 = v6->f1;
 int32_t t_11 = t_10->len;
 int32_t t_12 = t_11;
 {
-for (v7 = 0; v7 < t_12; v7++) { 
+for (v7 = 0; v7 < t_12; v7++) {
 tn_arr * t_13 = v0->f3;
 tn_arr * t_14 = v6->f1;
 int64_t t_15 = (int64_t)v7;
@@ -31254,7 +30942,7 @@ uint8_t t_1 = v1->f9;
 tn_str * t_2 = v1->f3;
 tn_arr * t_3 = f_targets_project_texts(v2, t_1, t_2);
 tn_arr * t_4 = t_3;
-for (int64_t it_4 = 0; it_4 < t_4->len; it_4++) { 
+for (int64_t it_4 = 0; it_4 < t_4->len; it_4++) {
 v3 = ((tn_str * *)t_4->p)[it_4];
 S_project_texts_Opened * t_5;
 uint8_t t_6 = v1->f9;
@@ -31386,7 +31074,7 @@ uint8_t t_1 = v1->f9;
 tn_str * t_2 = v1->f3;
 tn_arr * t_3 = f_targets_project_texts(v2, t_1, t_2);
 tn_arr * t_4 = t_3;
-for (int64_t it_4 = 0; it_4 < t_4->len; it_4++) { 
+for (int64_t it_4 = 0; it_4 < t_4->len; it_4++) {
 v4 = ((tn_str * *)t_4->p)[it_4];
 S_project_texts_Opened * t_5;
 uint8_t t_6 = v1->f9;
@@ -32218,9 +31906,9 @@ v2 = ((tn_str * *)t_2->p)[it_2];
 tn_arr * t_5 = v1->f3;
 S_game_data_Node * t_6 = f_text_of_game_data(v2);
 #if __SIZEOF_POINTER__ == 8
-static const int32_t D_7[] = { 0, 3, 28, 3, 0, 10, 8, 11, 16, 14, 1, 2, 8, 10, 2, 8, 1 };
+static const int32_t D_7[] = { 0, 3, 28, 3, 0, 11, 8, 12, 16, 16, -1, 1, 2, 8, 11, -1, 2, 8, 1, -1 };
 #else
-static const int32_t D_7[] = { 0, 3, 16, 3, 4, 10, 8, 11, 12, 14, 1, 2, 4, 10, 2, 4, 1 };
+static const int32_t D_7[] = { 0, 3, 16, 3, 4, 11, 8, 12, 12, 16, -1, 1, 2, 4, 11, -1, 2, 4, 1, -1 };
 #endif
 S_game_data_Node * t_8 = tn_keep_made(t_6, &sv0, D_7);
 #if __SIZEOF_POINTER__ == 8
@@ -32292,7 +31980,7 @@ S_game_data_Node * t_2 = f_new_list();
 v3 = t_2;
 tn_arr * t_3 = f_all_languages(v0, v1);
 tn_arr * t_4 = t_3;
-for (int64_t it_4 = 0; it_4 < t_4->len; it_4++) { 
+for (int64_t it_4 = 0; it_4 < t_4->len; it_4++) {
 v4 = ((tn_str * *)t_4->p)[it_4];
 S_game_data_Node * t_5 = f_new_object();
 v5 = t_5;
@@ -32409,91 +32097,107 @@ tn_arr * t_38 = tn_arr_new(4, 4, 88550146090);
 v10 = t_38;
 int32_t t_39 = v10->len;
 int32_t t_40 = t_39;
+tn_side sv0; tn_side_enter(&sv0);
+char *m_41 = tn_mark();
+int64_t dr_42 = tn_del_in();
 {
-for (v11 = 0; v11 < t_40; v11++) { 
-int64_t t_41 = (int64_t)v11;
-if (__builtin_expect((uint64_t)t_41 >= (uint64_t)v10->len, 0)) tn_panic(1, 88550146091, t_41, v10->len);
-tn_str * t_42 = ((tn_str * *)v10->p)[t_41];
-v15 = t_42;
+for (v11 = 0; v11 < t_40; v11++) { tn_release(m_41); tn_del_round(dr_42);
 int64_t t_43 = (int64_t)v11;
-if (__builtin_expect((uint64_t)t_43 >= (uint64_t)v9->len, 0)) tn_panic(1, 88550146091, t_43, v9->len);
-int32_t t_44 = ((int32_t *)v9->p)[t_43];
-v16 = t_44;
+if (__builtin_expect((uint64_t)t_43 >= (uint64_t)v10->len, 0)) tn_panic(1, 88550146091, t_43, v10->len);
+tn_str * t_44 = ((tn_str * *)v10->p)[t_43];
+v15 = t_44;
+int64_t t_45 = (int64_t)v11;
+if (__builtin_expect((uint64_t)t_45 >= (uint64_t)v9->len, 0)) tn_panic(1, 88550146091, t_45, v9->len);
+int32_t t_46 = ((int32_t *)v9->p)[t_45];
+v16 = t_46;
 v17 = v5;
-S_game_data_Node * t_45 = f_number_of_game_data(v16);
-v19 = t_45;
-int32_t t_46 = f_place_game_data(v17, v15);
-v20 = t_46;
+S_game_data_Node * t_47 = f_number_of_game_data(v16);
+v19 = t_47;
+int32_t t_48 = f_place_game_data(v17, v15);
+v20 = t_48;
 if ((v20 >= 0)) {
-tn_arr * t_47 = v17->f3;
-int64_t t_48 = (int64_t)v20;
-if (__builtin_expect((uint64_t)t_48 >= (uint64_t)t_47->len, 0)) tn_panic(1, 9395241037, t_48, t_47->len);
-((S_game_data_Node * *)t_47->p)[t_48] = v19;
+tn_arr * t_49 = v17->f3;
+int64_t t_50 = (int64_t)v20;
+#if __SIZEOF_POINTER__ == 8
+static const int32_t D_51[] = { 0, 3, 28, 3, 0, 11, 8, 12, 16, 16, -1, 1, 2, 8, 11, -1, 2, 8, 1, -1 };
+#else
+static const int32_t D_51[] = { 0, 3, 16, 3, 4, 11, 8, 12, 12, 16, -1, 1, 2, 4, 11, -1, 2, 4, 1, -1 };
+#endif
+S_game_data_Node * t_52 = tn_keep_made(v19, &sv0, D_51);
+if (__builtin_expect((uint64_t)t_50 >= (uint64_t)t_49->len, 0)) tn_panic(1, 9395241037, t_50, t_49->len);
+((S_game_data_Node * *)t_49->p)[t_50] = t_52;
 } else {
-tn_arr * t_49 = v17->f2;
+tn_arr * t_53 = v17->f2;
+tn_str * t_54 = tn_keep_str(v15, &sv0);
 #if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(t_49->len == t_49->cap, 0)) tn_grow(t_49, 8);
+if (__builtin_expect(t_53->len == t_53->cap, 0)) tn_grow_in(t_53, 8, &sv0);
 #else
-if (__builtin_expect(t_49->len == t_49->cap, 0)) tn_grow(t_49, 4);
+if (__builtin_expect(t_53->len == t_53->cap, 0)) tn_grow_in(t_53, 4, &sv0);
 #endif
-((tn_str * *)t_49->p)[t_49->len++] = v15;
-tn_arr * t_50 = v17->f3;
+((tn_str * *)t_53->p)[t_53->len++] = t_54;
+tn_arr * t_55 = v17->f3;
 #if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(t_50->len == t_50->cap, 0)) tn_grow(t_50, 8);
+static const int32_t D_56[] = { 0, 3, 28, 3, 0, 11, 8, 12, 16, 16, -1, 1, 2, 8, 11, -1, 2, 8, 1, -1 };
 #else
-if (__builtin_expect(t_50->len == t_50->cap, 0)) tn_grow(t_50, 4);
+static const int32_t D_56[] = { 0, 3, 16, 3, 4, 11, 8, 12, 12, 16, -1, 1, 2, 4, 11, -1, 2, 4, 1, -1 };
 #endif
-((S_game_data_Node * *)t_50->p)[t_50->len++] = v19;
+S_game_data_Node * t_57 = tn_keep_made(v19, &sv0, D_56);
+#if __SIZEOF_POINTER__ == 8
+if (__builtin_expect(t_55->len == t_55->cap, 0)) tn_grow_in(t_55, 8, &sv0);
+#else
+if (__builtin_expect(t_55->len == t_55->cap, 0)) tn_grow_in(t_55, 4, &sv0);
+#endif
+((S_game_data_Node * *)t_55->p)[t_55->len++] = t_57;
 }
 }
-
+tn_release(m_41); tn_del_round(dr_42);
 }
-
-static const struct { int32_t len; char d[9]; } s_51 = { 8, { 104,97,115,84,97,98,108,101,0 } };
-tn_str * t_52 = v8->f3;
-static const struct { int32_t len; char d[1]; } s_53 = { 0, { 0 } };
-S_game_data_Node * t_54 = f__truth_language_answers(((uint8_t)!tn_streq(t_52, ((tn_str *)&s_53))));
-f_put_game_data(v5, ((tn_str *)&s_51), t_54);
-S_project_texts_Lacking * t_55 = f_lacking_project_texts(v0, v8);
-v12 = t_55;
-static const struct { int32_t len; char d[14]; } s_56 = { 13, { 109,105,115,115,105,110,103,71,108,121,112,104,115,0 } };
-tn_arr * t_57 = v12->f0;
-int32_t t_58 = t_57->len;
-f__put_whole(v5, ((tn_str *)&s_56), t_58);
-tn_str * t_59 = v12->f3;
+tn_side_exit(&sv0); tn_del_out(dr_42);
+static const struct { int32_t len; char d[9]; } s_58 = { 8, { 104,97,115,84,97,98,108,101,0 } };
+tn_str * t_59 = v8->f3;
 static const struct { int32_t len; char d[1]; } s_60 = { 0, { 0 } };
-if (((uint8_t)!tn_streq(t_59, ((tn_str *)&s_60)))) {
-static const struct { int32_t len; char d[14]; } s_61 = { 13, { 115,117,103,103,101,115,116,101,100,70,111,110,116,0 } };
-tn_str * t_62 = v12->f3;
-f__put_text_language_answers(v5, ((tn_str *)&s_61), t_62);
+S_game_data_Node * t_61 = f__truth_language_answers(((uint8_t)!tn_streq(t_59, ((tn_str *)&s_60))));
+f_put_game_data(v5, ((tn_str *)&s_58), t_61);
+S_project_texts_Lacking * t_62 = f_lacking_project_texts(v0, v8);
+v12 = t_62;
+static const struct { int32_t len; char d[14]; } s_63 = { 13, { 109,105,115,115,105,110,103,71,108,121,112,104,115,0 } };
+tn_arr * t_64 = v12->f0;
+int32_t t_65 = t_64->len;
+f__put_whole(v5, ((tn_str *)&s_63), t_65);
+tn_str * t_66 = v12->f3;
+static const struct { int32_t len; char d[1]; } s_67 = { 0, { 0 } };
+if (((uint8_t)!tn_streq(t_66, ((tn_str *)&s_67)))) {
+static const struct { int32_t len; char d[14]; } s_68 = { 13, { 115,117,103,103,101,115,116,101,100,70,111,110,116,0 } };
+tn_str * t_69 = v12->f3;
+f__put_text_language_answers(v5, ((tn_str *)&s_68), t_69);
 }
 }
 
 
-S_game_data_Node * t_63 = f_new_object();
-v13 = t_63;
-static const struct { int32_t len; char d[15]; } s_64 = { 14, { 115,111,117,114,99,101,76,97,110,103,117,97,103,101,0 } };
-f__put_text_language_answers(v13, ((tn_str *)&s_64), v2);
-static const struct { int32_t len; char d[10]; } s_65 = { 9, { 108,97,110,103,117,97,103,101,115,0 } };
-f_put_game_data(v13, ((tn_str *)&s_65), v3);
-static const struct { int32_t len; char d[14]; } s_66 = { 13, { 115,105,116,101,76,97,110,103,117,97,103,101,115,0 } };
-static const struct { int32_t len; char d[33]; } s_67 = { 32, { 101,110,32,114,117,32,122,104,45,67,78,32,106,97,32,107,111,32,101,115,32,112,116,45,66,82,32,100,101,32,102,114,0 } };
-static const struct { int32_t len; char d[2]; } s_68 = { 1, { 32,0 } };
-tn_arr * t_69 = tn_split(((tn_str *)&s_67), ((tn_str *)&s_68), 88550146100);
-S_game_data_Node * t_70 = f__words_language_answers(t_69);
-f_put_game_data(v13, ((tn_str *)&s_66), t_70);
+S_game_data_Node * t_70 = f_new_object();
+v13 = t_70;
+static const struct { int32_t len; char d[15]; } s_71 = { 14, { 115,111,117,114,99,101,76,97,110,103,117,97,103,101,0 } };
+f__put_text_language_answers(v13, ((tn_str *)&s_71), v2);
+static const struct { int32_t len; char d[10]; } s_72 = { 9, { 108,97,110,103,117,97,103,101,115,0 } };
+f_put_game_data(v13, ((tn_str *)&s_72), v3);
+static const struct { int32_t len; char d[14]; } s_73 = { 13, { 115,105,116,101,76,97,110,103,117,97,103,101,115,0 } };
+static const struct { int32_t len; char d[33]; } s_74 = { 32, { 101,110,32,114,117,32,122,104,45,67,78,32,106,97,32,107,111,32,101,115,32,112,116,45,66,82,32,100,101,32,102,114,0 } };
+static const struct { int32_t len; char d[2]; } s_75 = { 1, { 32,0 } };
+tn_arr * t_76 = tn_split(((tn_str *)&s_74), ((tn_str *)&s_75), 88550146100);
+S_game_data_Node * t_77 = f__words_language_answers(t_76);
+f_put_game_data(v13, ((tn_str *)&s_73), t_77);
 #if __SIZEOF_POINTER__ == 8
-tn_enum * t_71 = tn_alloc(sizeof(V_f198052d));
+tn_enum * t_78 = tn_alloc(sizeof(V_f198052d));
 #else
-tn_enum * t_71 = tn_alloc(sizeof(V_f8039ef8));
+tn_enum * t_78 = tn_alloc(sizeof(V_f8039ef8));
 #endif
-t_71->tag = 0;
+t_78->tag = 0;
 #if __SIZEOF_POINTER__ == 8
-((V_f198052d *)t_71)->f0 = v13;
+((V_f198052d *)t_78)->f0 = v13;
 #else
-((V_f8039ef8 *)t_71)->f0 = v13;
+((V_f8039ef8 *)t_78)->f0 = v13;
 #endif
-return t_71;
+return t_78;
 }
 static S_game_data_Node * f__game(S_project_texts_Project * v0, S_game_data_Node * v1) {
 S_game_data_Node * v2;
@@ -32554,9 +32258,9 @@ break;
 }
 S_game_data_Node * t_28 = f__words_language_answers(t_18);
 #if __SIZEOF_POINTER__ == 8
-static const int32_t D_29[] = { 0, 3, 28, 3, 0, 10, 8, 11, 16, 14, 1, 2, 8, 10, 2, 8, 1 };
+static const int32_t D_29[] = { 0, 3, 28, 3, 0, 11, 8, 12, 16, 16, -1, 1, 2, 8, 11, -1, 2, 8, 1, -1 };
 #else
-static const int32_t D_29[] = { 0, 3, 16, 3, 4, 10, 8, 11, 12, 14, 1, 2, 4, 10, 2, 4, 1 };
+static const int32_t D_29[] = { 0, 3, 16, 3, 4, 11, 8, 12, 12, 16, -1, 1, 2, 4, 11, -1, 2, 4, 1, -1 };
 #endif
 S_game_data_Node * t_30 = tn_keep_made(t_28, &sv0, D_29);
 #if __SIZEOF_POINTER__ == 8
@@ -32601,7 +32305,7 @@ S_game_data_Node * t_1 = f_new_list();
 v2 = t_1;
 tn_arr * t_2 = v1->f3;
 tn_arr * t_3 = t_2;
-for (int64_t it_3 = 0; it_3 < t_3->len; it_3++) { 
+for (int64_t it_3 = 0; it_3 < t_3->len; it_3++) {
 v3 = ((S_game_data_Node * *)t_3->p)[it_3];
 S_string_table_Extracted * t_4;
 tn_str * t_5 = v3->f1;
@@ -32887,7 +32591,7 @@ int32_t v24;
 S_game_data_Node * t_1 = f_new_list();
 v1 = t_1;
 tn_arr * t_2 = v0;
-for (int64_t it_2 = 0; it_2 < t_2->len; it_2++) { 
+for (int64_t it_2 = 0; it_2 < t_2->len; it_2++) {
 v2 = ((S_string_table_Issue * *)t_2->p)[it_2];
 S_game_data_Node * t_3 = f_new_object();
 v3 = t_3;
@@ -33177,7 +32881,7 @@ S_game_data_Node * t_1 = f_new_list();
 v3 = t_1;
 tn_arr * t_2 = f__asked_language_answers(v0, v1, v2);
 tn_arr * t_3 = t_2;
-for (int64_t it_3 = 0; it_3 < t_3->len; it_3++) { 
+for (int64_t it_3 = 0; it_3 < t_3->len; it_3++) {
 v4 = ((tn_str * *)t_3->p)[it_3];
 S_project_texts_Opened * t_4;
 tn_enum * t_5 = f_open_project_texts(v0, v4, v1);
@@ -33335,7 +33039,7 @@ S_game_data_Node * t_8 = f_new_list();
 v5 = t_8;
 tn_arr * t_9 = f__asked_language_answers(v0, v1, v2);
 tn_arr * t_10 = t_9;
-for (int64_t it_10 = 0; it_10 < t_10->len; it_10++) { 
+for (int64_t it_10 = 0; it_10 < t_10->len; it_10++) {
 v6 = ((tn_str * *)t_10->p)[it_10];
 S_project_texts_Opened * t_11;
 tn_enum * t_12 = f_open_project_texts(v0, v6, v1);
@@ -33374,7 +33078,7 @@ default: __builtin_unreachable();
 }
 tn_arr * t_15 = f_wide_project_texts(v0, t_11, v4, 30);
 tn_arr * t_16 = t_15;
-for (int64_t it_16 = 0; it_16 < t_16->len; it_16++) { 
+for (int64_t it_16 = 0; it_16 < t_16->len; it_16++) {
 v9 = ((S_project_texts_Wide * *)t_16->p)[it_16];
 S_game_data_Node * t_17 = f_new_object();
 v10 = t_17;
@@ -33987,7 +33691,7 @@ tn_arr * t_2 = v0;
 int32_t t_3 = t_2->len;
 int64_t l_4 = v6->len; void *d_4 = (void *)v6->p;
 int64_t l_5 = v1->len; void *d_5 = (void *)v1->p;
-for (int64_t it_2 = 0; it_2 < t_3; it_2++) { 
+for (int64_t it_2 = 0; it_2 < t_3; it_2++) {
 v8 = ((S_load_plan_LoadThing *)t_2->p)[it_2];
 int32_t t_6 = v8.f2;
 uint8_t t_7 = (t_6 < 0);
@@ -34048,8 +33752,8 @@ int32_t t_2 = t_1;
 int64_t l_3 = v5->len; void *d_3 = (void *)v5->p;
 int64_t l_4 = v0->len; void *d_4 = (void *)v0->p;
 int64_t l_5 = v1->len; void *d_5 = (void *)v1->p;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_2, l_3) && tn_fits(INT64_C(0), 0, t_2, l_4) && tn_fits(INT64_C(0), 0, t_2, l_5), 1, 1.0)) {
-for (v6 = 0; v6 < t_2; v6++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_2, l_3) && tn_fits(INT64_C(0), 0, t_2, l_4) && tn_fits(INT64_C(0), 0, t_2, l_5), 1), 1, 1.0)) {
+for (v6 = 0; v6 < t_2; v6++) {
 int64_t t_6 = (int64_t)v6;
 ((int32_t *)d_3)[t_6] = 0;
 int32_t t_7 = ((int32_t *)d_4)[(int64_t)v6];
@@ -34096,7 +33800,7 @@ int64_t t_17 = (int64_t)v6;
 }
 }
 } else {
-for (v6 = 0; v6 < t_2; v6++) { 
+for (v6 = 0; v6 < t_2; v6++) {
 int64_t t_18 = (int64_t)v6;
 if (__builtin_expect((uint64_t)t_18 >= (uint64_t)l_3, 0)) tn_panic(1, 52277805113, t_18, l_3);
 ((int32_t *)d_3)[t_18] = 0;
@@ -34162,13 +33866,13 @@ int32_t v7;
 char *mark = tn_mark();
 int64_t dr_1 = tn_del_in();
 int32_t t_2 = v1->len;
-tn_arr * t_3 = tn_arr_fill(t_2, &(float){ (3.4028235e38f) }, 4, 52277805122);
+tn_arr * t_3 = tn_del_arr_fill(t_2, &(float){ (3.4028235e38f) }, 4, 5156, 52277805122);
 v4 = t_3;
 tn_arr * t_4 = v0;
 int32_t t_5 = t_4->len;
 int64_t l_6 = v4->len; void *d_6 = (void *)v4->p;
 int64_t l_7 = v1->len; void *d_7 = (void *)v1->p;
-for (int64_t it_4 = 0; it_4 < t_5; it_4++) { 
+for (int64_t it_4 = 0; it_4 < t_5; it_4++) {
 v5 = ((S_load_plan_LoadThing *)t_4->p)[it_4];
 int32_t t_8 = v5.f2;
 uint8_t t_9 = (t_8 < 0);
@@ -34206,8 +33910,8 @@ int32_t t_26 = v3->len;
 int32_t t_27 = t_26;
 int64_t l_28 = v3->len; void *d_28 = (void *)v3->p;
 int64_t l_29 = v4->len; void *d_29 = (void *)v4->p;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_27, l_28), 1, 1.0)) {
-for (v7 = 0; v7 < t_27; v7++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_27, l_28), 1), 1, 1.0)) {
+for (v7 = 0; v7 < t_27; v7++) {
 uint8_t t_30 = (v6 < 0);
 if (!t_30) {
 int32_t t_31 = ((int32_t *)d_28)[(int64_t)v7];
@@ -34227,7 +33931,7 @@ v6 = v7;
 }
 }
 } else {
-for (v7 = 0; v7 < t_27; v7++) { 
+for (v7 = 0; v7 < t_27; v7++) {
 uint8_t t_38 = (v6 < 0);
 if (!t_38) {
 int64_t t_39 = (int64_t)v7;
@@ -34364,7 +34068,7 @@ v3 = 0;
 int32_t t_2 = v0->len;
 int32_t t_3 = t_2;
 {
-for (v4 = 0; v4 < t_3; v4++) { 
+for (v4 = 0; v4 < t_3; v4++) {
 int64_t t_4 = (int64_t)v4;
 if (__builtin_expect((uint64_t)t_4 >= (uint64_t)v0->len, 0)) tn_panic(1, 125376135176, t_4, v0->len);
 int32_t t_5 = (uint8_t)v0->d[t_4];
@@ -34440,7 +34144,7 @@ int32_t t_2 = 16 < t_1 ? 16 : t_1;
 int32_t t_3 = t_2;
 int64_t l_4 = v0->len; void *d_4 = (void *)v0->d;
 {
-for (v2 = 0; v2 < t_3; v2++) { 
+for (v2 = 0; v2 < t_3; v2++) {
 int64_t t_5 = (int64_t)v2;
 if (__builtin_expect((uint64_t)t_5 >= (uint64_t)l_4, 0)) tn_panic(1, 125376135190, t_5, l_4);
 int32_t t_6 = (uint8_t)((char *)d_4)[t_5];
@@ -34672,7 +34376,7 @@ v7 = 0;
 int32_t t_2 = v2->len;
 int32_t t_3 = t_2;
 {
-for (v8 = 0; v8 < t_3; v8++) { 
+for (v8 = 0; v8 < t_3; v8++) {
 int64_t t_4 = (int64_t)v8;
 if (__builtin_expect((uint64_t)t_4 >= (uint64_t)v2->len, 0)) tn_panic(1, 125376135265, t_4, v2->len);
 S_lobby_LobbySeat t_5 = ((S_lobby_LobbySeat *)v2->p)[t_4];
@@ -34993,7 +34697,7 @@ int32_t t_4 = v0->len;
 int32_t t_5 = t_4;
 int64_t l_6 = v0->len; void *d_6 = (void *)v0->d;
 {
-for (v1 = 0; v1 < t_5; v1++) { 
+for (v1 = 0; v1 < t_5; v1++) {
 int64_t t_7 = (int64_t)v1;
 if (__builtin_expect((uint64_t)t_7 >= (uint64_t)l_6, 0)) tn_panic(1, 18035507235, t_7, l_6);
 int32_t t_8 = (uint8_t)((char *)d_6)[t_7];
@@ -35092,7 +34796,7 @@ static void f__long_match_file(tn_arr * v0, uint64_t v1) {
 int32_t v2;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 {
-for (v2 = 0; v2 < 8; v2++) { 
+for (v2 = 0; v2 < 8; v2++) {
 uint64_t t_1 = ((v1 >> ((8 * v2) & 63)) & UINT64_C(255));
 if (__builtin_expect(t_1 > INT32_MAX, 0)) tn_panic(117, 18035507247, t_1, 4);
 int32_t t_2 = ((int32_t)t_1);
@@ -35109,7 +34813,7 @@ static void f__size_match_file(tn_arr * v0, int32_t v1) {
 int32_t v2;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 {
-for (v2 = 0; v2 < 4; v2++) { 
+for (v2 = 0; v2 < 4; v2++) {
 tn_del_alive(v0, 0, 18035507250);
 if (__builtin_expect(v0->len == v0->cap, 0)) tn_grow_in(v0, 1, ks);
 ((tn_u8 *)v0->p)[v0->len++] = ((v1 >> ((8 * v2) & 31)) & 255);
@@ -35127,7 +34831,7 @@ f__size_match_file(v0, t_1);
 int32_t t_2 = v1->len;
 int32_t t_3 = t_2;
 {
-for (v2 = 0; v2 < t_3; v2++) { 
+for (v2 = 0; v2 < t_3; v2++) {
 int64_t t_4 = (int64_t)v2;
 if (__builtin_expect((uint64_t)t_4 >= (uint64_t)v1->len, 0)) tn_panic(1, 18035507254, t_4, v1->len);
 int32_t t_5 = (uint8_t)v1->d[t_4];
@@ -35141,7 +34845,7 @@ if (__builtin_expect(v0->len == v0->cap, 0)) tn_grow_in(v0, 1, ks);
 }
 static tn_arr * f_head_match_file(tn_str * v0, tn_str * v1, uint64_t v2, uint64_t v3, uint8_t v4, int32_t v5) {
 tn_arr * v6;
-tn_arr * t_1 = tn_del_arr_new(0, 0, 1, 5146, 18035507259);
+tn_arr * t_1 = tn_del_arr_new(0, 0, 1, 5148, 18035507259);
 v6 = t_1;
 f__size_match_file(v6, 1179473473);
 tn_del_alive(v6, 0, 18035507261);
@@ -35360,8 +35064,8 @@ int64_t t_36 = t_34 + t_35;
 int64_t t_37 = INT64_C(0) * 3;
 int64_t t_38 = 2;
 int64_t t_39 = t_37 + t_38;
-if (__builtin_expect_with_probability(tn_fits_int(t_33, (int64_t)(0) * 3, ((int64_t)(t_31) - 1) * 3 + 1) && tn_fits(t_33, (int64_t)(0) * 3, ((int64_t)(t_31) - 1) * 3 + 1, l_32) && tn_fits_int(t_34, (int64_t)(0) * 3, ((int64_t)(t_31) - 1) * 3 + 1) && tn_fits_int(t_36, (int64_t)(0) * 3, ((int64_t)(t_31) - 1) * 3 + 1) && tn_fits(t_36, (int64_t)(0) * 3, ((int64_t)(t_31) - 1) * 3 + 1, l_32) && tn_fits_int(t_37, (int64_t)(0) * 3, ((int64_t)(t_31) - 1) * 3 + 1) && tn_fits_int(t_39, (int64_t)(0) * 3, ((int64_t)(t_31) - 1) * 3 + 1) && tn_fits(t_39, (int64_t)(0) * 3, ((int64_t)(t_31) - 1) * 3 + 1, l_32), 1, 1.0)) {
-for (v9 = 0; v9 < t_31; v9++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits_int(t_33, (int64_t)(0) * 3, ((int64_t)(t_31) - 1) * 3 + 1) && tn_fits(t_33, (int64_t)(0) * 3, ((int64_t)(t_31) - 1) * 3 + 1, l_32) && tn_fits_int(t_34, (int64_t)(0) * 3, ((int64_t)(t_31) - 1) * 3 + 1) && tn_fits_int(t_36, (int64_t)(0) * 3, ((int64_t)(t_31) - 1) * 3 + 1) && tn_fits(t_36, (int64_t)(0) * 3, ((int64_t)(t_31) - 1) * 3 + 1, l_32) && tn_fits_int(t_37, (int64_t)(0) * 3, ((int64_t)(t_31) - 1) * 3 + 1) && tn_fits_int(t_39, (int64_t)(0) * 3, ((int64_t)(t_31) - 1) * 3 + 1) && tn_fits(t_39, (int64_t)(0) * 3, ((int64_t)(t_31) - 1) * 3 + 1, l_32), 1), 1, 1.0)) {
+for (v9 = 0; v9 < t_31; v9++) {
 uint8_t t_40 = v4->f2;
 if ((!t_40)) {
 break;
@@ -35378,7 +35082,7 @@ int64_t t_46 = (((int64_t)v9 * (int64_t)3) + (int64_t)2);
 ((int32_t *)d_32)[t_46] = v10;
 }
 } else {
-for (v9 = 0; v9 < t_31; v9++) { 
+for (v9 = 0; v9 < t_31; v9++) {
 uint8_t t_47 = v4->f2;
 if ((!t_47)) {
 break;
@@ -35504,7 +35208,7 @@ tn_arr * t_19 = tn_arr_new(4, 4, 86419439714);
 ((tn_str * *)t_19->p)[3] = ((tn_str *)&s_18);
 tn_arr * t_20 = t_19;
 int32_t t_21 = t_20->len;
-for (int64_t it_20 = 0; it_20 < t_21; it_20++) { 
+for (int64_t it_20 = 0; it_20 < t_21; it_20++) {
 v1 = ((tn_str * *)t_20->p)[it_20];
 uint8_t t_22 = tn_starts(v0, v1);
 if (t_22) {
@@ -35550,8 +35254,8 @@ int64_t t_4 = INT64_C(0) * 2;
 int64_t t_5 = INT64_C(0) * 2;
 int64_t t_6 = 1;
 int64_t t_7 = t_5 + t_6;
-if (__builtin_expect_with_probability(tn_fits(t_4, (int64_t)(0) * 2, ((int64_t)(t_2) - 1) * 2 + 1, l_3) && tn_fits(t_7, (int64_t)(0) * 2, ((int64_t)(t_2) - 1) * 2 + 1, l_3), 1, 1.0)) {
-for (v6 = 0; v6 < t_2; v6++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(t_4, (int64_t)(0) * 2, ((int64_t)(t_2) - 1) * 2 + 1, l_3) && tn_fits(t_7, (int64_t)(0) * 2, ((int64_t)(t_2) - 1) * 2 + 1, l_3), 1), 1, 1.0)) {
+for (v6 = 0; v6 < t_2; v6++) {
 float t_8 = ((float *)d_3)[((int64_t)v6 * (int64_t)2)];
 float t_9 = v0.f0;
 v7 = (t_8 - t_9);
@@ -35574,7 +35278,7 @@ v4 = v6;
 }
 }
 } else {
-for (v6 = 0; v6 < t_2; v6++) { 
+for (v6 = 0; v6 < t_2; v6++) {
 int64_t t_13 = ((int64_t)v6 * (int64_t)2);
 if (__builtin_expect((uint64_t)t_13 >= (uint64_t)l_3, 0)) tn_panic(1, 86419439723, t_13, l_3);
 float t_14 = ((float *)d_3)[t_13];
@@ -35623,8 +35327,8 @@ int64_t t_8 = t_6 + t_7;
 int64_t t_9 = INT64_C(0) * 2;
 int64_t t_10 = 1;
 int64_t t_11 = t_9 + t_10;
-if (__builtin_expect_with_probability(tn_fits(t_4, (int64_t)(0) * 2, ((int64_t)(t_2) - 1) * 2 + 1, l_3) && tn_fits(t_5, (int64_t)(0) * 2, ((int64_t)(t_2) - 1) * 2 + 1, l_3) && tn_fits(t_8, (int64_t)(0) * 2, ((int64_t)(t_2) - 1) * 2 + 1, l_3) && tn_fits(t_11, (int64_t)(0) * 2, ((int64_t)(t_2) - 1) * 2 + 1, l_3), 1, 1.0)) {
-for (v5 = 0; v5 < t_2; v5++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(t_4, (int64_t)(0) * 2, ((int64_t)(t_2) - 1) * 2 + 1, l_3) && tn_fits(t_5, (int64_t)(0) * 2, ((int64_t)(t_2) - 1) * 2 + 1, l_3) && tn_fits(t_8, (int64_t)(0) * 2, ((int64_t)(t_2) - 1) * 2 + 1, l_3) && tn_fits(t_11, (int64_t)(0) * 2, ((int64_t)(t_2) - 1) * 2 + 1, l_3), 1), 1, 1.0)) {
+for (v5 = 0; v5 < t_2; v5++) {
 float t_12 = ((float *)d_3)[((int64_t)v5 * (int64_t)2)];
 float t_13 = v0.f0;
 float t_14 = ((float *)d_3)[((int64_t)v5 * (int64_t)2)];
@@ -35640,7 +35344,7 @@ v3 = v5;
 }
 }
 } else {
-for (v5 = 0; v5 < t_2; v5++) { 
+for (v5 = 0; v5 < t_2; v5++) {
 int64_t t_20 = ((int64_t)v5 * (int64_t)2);
 if (__builtin_expect((uint64_t)t_20 >= (uint64_t)l_3, 0)) tn_panic(1, 86419439742, t_20, l_3);
 float t_21 = ((float *)d_3)[t_20];
@@ -35784,8 +35488,8 @@ int64_t t_4 = INT64_C(0) * 4;
 int64_t t_5 = 1;
 int64_t t_6 = t_4 + t_5;
 int64_t t_7 = INT64_C(0) * 4;
-if (__builtin_expect_with_probability(tn_fits(t_6, (int64_t)(0) * 4, ((int64_t)(t_2) - 1) * 4 + 1, l_3) && tn_fits(t_7, (int64_t)(0) * 4, ((int64_t)(t_2) - 1) * 4 + 1, l_3), 1, 1.0)) {
-for (v5 = 0; v5 < t_2; v5++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(t_6, (int64_t)(0) * 4, ((int64_t)(t_2) - 1) * 4 + 1, l_3) && tn_fits(t_7, (int64_t)(0) * 4, ((int64_t)(t_2) - 1) * 4 + 1, l_3), 1), 1, 1.0)) {
+for (v5 = 0; v5 < t_2; v5++) {
 int32_t t_8 = ((int32_t *)d_3)[(((int64_t)v5 * (int64_t)4) + (int64_t)1)];
 if ((t_8 != v1)) {
 continue;
@@ -35813,7 +35517,7 @@ v4 = v5;
 }
 }
 } else {
-for (v5 = 0; v5 < t_2; v5++) { 
+for (v5 = 0; v5 < t_2; v5++) {
 int64_t t_14 = (((int64_t)v5 * (int64_t)4) + (int64_t)1);
 if (__builtin_expect((uint64_t)t_14 >= (uint64_t)l_3, 0)) tn_panic(1, 86419439785, t_14, l_3);
 int32_t t_15 = ((int32_t *)d_3)[t_14];
@@ -35855,8 +35559,8 @@ int32_t t_1 = v0->len;
 int32_t t_2 = (t_1 / 4);
 int64_t l_3 = v0->len; void *d_3 = (void *)v0->p;
 int64_t t_4 = INT64_C(0) * 4;
-if (__builtin_expect_with_probability(tn_fits(t_4, (int64_t)(0) * 4, ((int64_t)(t_2) - 1) * 4 + 1, l_3), 1, 1.0)) {
-for (v2 = 0; v2 < t_2; v2++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(t_4, (int64_t)(0) * 4, ((int64_t)(t_2) - 1) * 4 + 1, l_3), 1), 1, 1.0)) {
+for (v2 = 0; v2 < t_2; v2++) {
 int32_t t_5 = ((int32_t *)d_3)[((int64_t)v2 * (int64_t)4)];
 uint8_t t_6 = (t_5 == v1);
 if (t_6) {
@@ -35870,7 +35574,7 @@ return 1;
 }
 }
 } else {
-for (v2 = 0; v2 < t_2; v2++) { 
+for (v2 = 0; v2 < t_2; v2++) {
 int64_t t_9 = ((int64_t)v2 * (int64_t)4);
 if (__builtin_expect((uint64_t)t_9 >= (uint64_t)l_3, 0)) tn_panic(1, 86419439794, t_9, l_3);
 int32_t t_10 = ((int32_t *)d_3)[t_9];
@@ -36080,7 +35784,7 @@ int64_t l_64 = v9->len; void *d_64 = (void *)v9->p;
 int64_t l_65 = v10->len; void *d_65 = (void *)v10->p;
 int64_t l_66 = v8->len; void *d_66 = (void *)v8->p;
 {
-for (v24 = 0; v24 < 17; v24++) { 
+for (v24 = 0; v24 < 17; v24++) {
 int64_t t_67 = (int64_t)v24;
 int64_t t_68 = (int64_t)v24;
 if (__builtin_expect((uint64_t)t_68 >= (uint64_t)l_63, 0)) tn_panic(1, 86419439830, t_68, l_63);
@@ -36315,8 +36019,8 @@ v2 = (-1);
 int32_t t_1 = v0->len;
 int32_t t_2 = t_1;
 int64_t l_3 = v0->len; void *d_3 = (void *)v0->p;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_2, l_3), 1, 1.0)) {
-for (v3 = 0; v3 < t_2; v3++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_2, l_3), 1), 1, 1.0)) {
+for (v3 = 0; v3 < t_2; v3++) {
 S_picks_PickBinding t_4 = ((S_picks_PickBinding *)d_3)[(int64_t)v3];
 v4 = t_4;
 uint8_t t_5 = v4.f7;
@@ -36376,7 +36080,7 @@ v2 = v3;
 }
 }
 } else {
-for (v3 = 0; v3 < t_2; v3++) { 
+for (v3 = 0; v3 < t_2; v3++) {
 int64_t t_30 = (int64_t)v3;
 if (__builtin_expect((uint64_t)t_30 >= (uint64_t)l_3, 0)) tn_panic(1, 91502936083, t_30, l_3);
 S_picks_PickBinding t_31 = ((S_picks_PickBinding *)d_3)[t_30];
@@ -36495,10 +36199,10 @@ int64_t v3;
 tn_arr * t_1 = tn_arr_copy(v0, 8, 91502936103);
 v1 = t_1;
 tn_sort(v1, 6);
-tn_arr * t_2 = tn_del_arr_new(0, 0, 8, 5155, 91502936105);
+tn_arr * t_2 = tn_del_arr_new(0, 0, 8, 5157, 91502936105);
 v2 = t_2;
 tn_arr * t_3 = v1;
-for (int64_t it_3 = 0; it_3 < t_3->len; it_3++) { 
+for (int64_t it_3 = 0; it_3 < t_3->len; it_3++) {
 v3 = ((int64_t *)t_3->p)[it_3];
 int32_t t_4 = v2->len;
 uint8_t t_5 = (t_4 == 0);
@@ -36531,7 +36235,7 @@ uint8_t t_2 = (v2 == 0);
 switch (t_2) {
 case INT64_C(1):
 {
-tn_arr * t_3 = tn_del_arr_new(0, 0, 8, 5155, 91502936114);
+tn_arr * t_3 = tn_del_arr_new(0, 0, 8, 5157, 91502936114);
 t_1 = t_3;
 break;
 }
@@ -36544,13 +36248,13 @@ tn_arr * t_4 = f__once_picks(t_1);
 v3 = t_4;
 tn_arr * t_5 = f__once_picks(v1);
 v4 = t_5;
-tn_arr * t_6 = tn_del_arr_new(0, 0, 8, 5155, 91502936116);
+tn_arr * t_6 = tn_del_arr_new(0, 0, 8, 5157, 91502936116);
 v5 = t_6;
 v6 = 0;
 tn_arr * t_7 = v4;
-for (int64_t it_7 = 0; it_7 < t_7->len; it_7++) { 
+for (int64_t it_7 = 0; it_7 < t_7->len; it_7++) {
 v7 = ((int64_t *)t_7->p)[it_7];
-for (;;) { 
+for (;;) {
 int32_t t_8 = v3->len;
 uint8_t t_9 = (v6 < t_8);
 if (t_9) {
@@ -36595,7 +36299,7 @@ if (__builtin_expect(v5->len == v5->cap, 0)) tn_grow(v5, 8);
 }
 
 
-for (;;) { 
+for (;;) {
 int32_t t_20 = v3->len;
 if (!(v6 < t_20)) break;
 int64_t t_21 = (int64_t)v6;
@@ -36659,11 +36363,13 @@ v1 = t_4;
 int64_t t_5 = (int64_t)0;
 if (__builtin_expect((uint64_t)t_5 >= (uint64_t)v0->len, 0)) tn_panic(1, 130275082287, t_5, v0->len);
 float t_6 = f__between_place_bot(v1, (-3.14f), (3.14f));
+if (__builtin_expect((uint64_t)t_5 >= (uint64_t)v0->len, 0)) tn_panic(1, 130275082287, t_5, v0->len);
 ((S_place_bot_PlaceBot *)v0->p)[t_5].f5 = t_6;
 int64_t t_7 = (int64_t)0;
 if (__builtin_expect((uint64_t)t_7 >= (uint64_t)v0->len, 0)) tn_panic(1, 130275082288, t_7, v0->len);
 int64_t t_8 = f_draw_random(v1);
 int64_t t_9 = INT64_C(600);
+if (__builtin_expect((uint64_t)t_7 >= (uint64_t)v0->len, 0)) tn_panic(1, 130275082288, t_7, v0->len);
 ((S_place_bot_PlaceBot *)v0->p)[t_7].f4 = ((uint64_t)(INT64_C(300) + (t_8 % t_9)));
 f__keep_place_bot(v0, v1);
 tn_release(mark); tn_del_out(dr_1);
@@ -36727,11 +36433,13 @@ if (__builtin_expect((uint64_t)t_10 >= (uint64_t)v0->len, 0)) tn_panic(1, 130275
 uint64_t t_11 = ((S_place_bot_PlaceBot *)v0->p)[t_10].f2;
 int64_t t_12 = f_draw_random(v2);
 int64_t t_13 = INT64_C(360);
+if (__builtin_expect((uint64_t)t_9 >= (uint64_t)v0->len, 0)) tn_panic(1, 130275082304, t_9, v0->len);
 ((S_place_bot_PlaceBot *)v0->p)[t_9].f3 = (t_11 + ((uint64_t)(INT64_C(240) + (t_12 % t_13))));
 int64_t t_14 = (int64_t)0;
 if (__builtin_expect((uint64_t)t_14 >= (uint64_t)v0->len, 0)) tn_panic(1, 130275082305, t_14, v0->len);
 int64_t t_15 = f_draw_random(v2);
 int64_t t_16 = INT64_C(3);
+if (__builtin_expect((uint64_t)t_14 >= (uint64_t)v0->len, 0)) tn_panic(1, 130275082305, t_14, v0->len);
 ((S_place_bot_PlaceBot *)v0->p)[t_14].f7 = ((t_15 % t_16) == INT64_C(0));
 f__keep_place_bot(v0, v2);
 int32_t t_17 = v3;
@@ -36740,13 +36448,13 @@ tn_release(mark); tn_del_out(dr_1); return t_17;
 static inline float f__wrap_place_bot(float v0) {
 float v1;
 v1 = v0;
-for (;;) { 
+for (;;) {
 if (!(v1 > (3.1415927f))) break;
 v1 = (v1 - (6.2831855f));
 }
 
 
-for (;;) { 
+for (;;) {
 if (!(v1 < (-3.1415927f))) break;
 v1 = (v1 + (6.2831855f));
 }
@@ -37058,7 +36766,7 @@ t_6->tag = 1;
 #endif
 return t_6;
 }
-tn_arr * t_7 = tn_del_arr_new(0, 3, 4, 5154, 42513465388);
+tn_arr * t_7 = tn_del_arr_new(0, 3, 4, 5156, 42513465388);
 ((float *)t_7->p)[0] = (0.0f);
 ((float *)t_7->p)[1] = (0.0f);
 ((float *)t_7->p)[2] = (0.0f);
@@ -37069,7 +36777,7 @@ int64_t l_9 = v4->len; void *d_9 = (void *)v4->p;
 int64_t l_10 = v3->len; void *d_10 = (void *)v3->p;
 char *m_11 = tn_mark();
 int64_t dr_12 = tn_del_in();
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, 3, l_9) && tn_fits(INT64_C(0), 0, 3, l_10), 1, 1.0)) {
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, 3, l_9) && tn_fits(INT64_C(0), 0, 3, l_10), 1), 1, 1.0)) {
 for (v5 = 0; v5 < 3; v5++) { tn_release(m_11); tn_del_round(dr_12);
 S_game_rows_At t_13 = ((S_game_rows_At *)d_9)[(int64_t)v5];
 double t_14 = f_number_game_rows(v0, t_13);
@@ -37222,7 +36930,7 @@ tn_str * v45;
 S_vec3 v46;
 tn_str * v47;
 float v48;
-tn_arr * t_1 = tn_del_arr_new(0, 18, 4, 5154, 42513465405);
+tn_arr * t_1 = tn_del_arr_new(0, 18, 4, 5156, 42513465405);
 ((float *)t_1->p)[0] = (200.0f);
 ((float *)t_1->p)[1] = (-40.0f);
 ((float *)t_1->p)[2] = (0.8f);
@@ -38163,7 +37871,7 @@ tn_str * v9;
 int32_t v10;
 tn_str * v11;
 int32_t v12;
-tn_arr * t_1 = tn_del_arr_new(0, 3, 4, 5151, 42513465465);
+tn_arr * t_1 = tn_del_arr_new(0, 3, 4, 5153, 42513465465);
 ((int32_t *)t_1->p)[0] = (-1);
 ((int32_t *)t_1->p)[1] = (-1);
 ((int32_t *)t_1->p)[2] = (-1);
@@ -38210,20 +37918,22 @@ int32_t t_12 = t_11;
 int64_t l_13 = v2->len; void *d_13 = (void *)v2->p;
 char *m_14 = tn_mark();
 int64_t dr_15 = tn_del_in();
-tn_arr *r_16 = v4->f1; int64_t l_16 = r_16 ? r_16->len : 0; void *d_16 = r_16 ? r_16->p : 0;
-tn_arr *r_17 = v4->f2; int64_t l_17 = r_17 ? r_17->len : 0; void *d_17 = r_17 ? r_17->p : 0;
-tn_arr *r_18 = v4->f2; int64_t l_18 = r_18 ? r_18->len : 0; void *d_18 = r_18 ? r_18->p : 0;
-tn_arr *r_19 = v4->f2; int64_t l_19 = r_19 ? r_19->len : 0; void *d_19 = r_19 ? r_19->p : 0;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_12, l_16) && tn_fits(INT64_C(0), 0, t_12, l_17) && tn_fits(INT64_C(0), 0, t_12, l_18) && tn_fits(INT64_C(0), 0, t_12, l_19), 1, 1.0)) {
+{
 for (v5 = 0; v5 < t_12; v5++) { tn_release(m_14); tn_del_round(dr_15);
-int32_t t_20 = ((int32_t *)d_16)[(int64_t)v5];
-tn_str * t_21 = f_text_of_game_rows(v0, t_20);
-v6 = t_21;
-static const struct { int32_t len; char d[13]; } s_22 = { 12, { 115,110,97,112,115,104,111,116,82,97,116,101,0 } };
-if (((uint8_t)tn_streq(v6, ((tn_str *)&s_22)))) {
-int64_t t_23 = (int64_t)0;
-int32_t t_24;
-S_game_rows_At t_25 = ((S_game_rows_At *)d_17)[(int64_t)v5];
+tn_arr * t_16 = v4->f1;
+int64_t t_17 = (int64_t)v5;
+if (__builtin_expect((uint64_t)t_17 >= (uint64_t)t_16->len, 0)) tn_panic(1, 42513465471, t_17, t_16->len);
+int32_t t_18 = ((int32_t *)t_16->p)[t_17];
+tn_str * t_19 = f_text_of_game_rows(v0, t_18);
+v6 = t_19;
+static const struct { int32_t len; char d[13]; } s_20 = { 12, { 115,110,97,112,115,104,111,116,82,97,116,101,0 } };
+if (((uint8_t)tn_streq(v6, ((tn_str *)&s_20)))) {
+int64_t t_21 = (int64_t)0;
+int32_t t_22;
+tn_arr * t_23 = v4->f2;
+int64_t t_24 = (int64_t)v5;
+if (__builtin_expect((uint64_t)t_24 >= (uint64_t)t_23->len, 0)) tn_panic(1, 42513465473, t_24, t_23->len);
+S_game_rows_At t_25 = ((S_game_rows_At *)t_23->p)[t_24];
 static const struct { int32_t len; char d[9]; } s_26 = { 8, { 110,101,116,119,111,114,107,46,0 } };
 tn_str * t_27 = tn_concat(((tn_str *)&s_26), v6);
 tn_enum * t_28 = f__whole_place_config(v0, t_25, t_27, 1, 120);
@@ -38232,7 +37942,7 @@ switch (t_29->tag) {
 case INT64_C(0):
 {
 v8 = ((V_c7488975 *)t_29)->f0;
-t_24 = v8;
+t_22 = v8;
 break;
 }
 case INT64_C(1):
@@ -38258,44 +37968,47 @@ break;
 }
 default: __builtin_unreachable();
 }
-int32_t t_32 = t_24 < v1 ? t_24 : v1;
-if (__builtin_expect((uint64_t)t_23 >= (uint64_t)l_13, 0)) tn_panic(1, 42513465473, t_23, l_13);
-((int32_t *)d_13)[t_23] = t_32;
+int32_t t_32 = t_22 < v1 ? t_22 : v1;
+if (__builtin_expect((uint64_t)t_21 >= (uint64_t)l_13, 0)) tn_panic(1, 42513465473, t_21, l_13);
+((int32_t *)d_13)[t_21] = t_32;
 } else {
 static const struct { int32_t len; char d[15]; } s_33 = { 14, { 98,121,116,101,115,80,101,114,83,101,99,111,110,100,0 } };
 if (((uint8_t)tn_streq(v6, ((tn_str *)&s_33)))) {
 int64_t t_34 = (int64_t)1;
 int32_t t_35;
-S_game_rows_At t_36 = ((S_game_rows_At *)d_18)[(int64_t)v5];
-static const struct { int32_t len; char d[9]; } s_37 = { 8, { 110,101,116,119,111,114,107,46,0 } };
-tn_str * t_38 = tn_concat(((tn_str *)&s_37), v6);
-tn_enum * t_39 = f__whole_place_config(v0, t_36, t_38, 4096, 10000000);
-tn_enum * t_40 = t_39;
-switch (t_40->tag) {
+tn_arr * t_36 = v4->f2;
+int64_t t_37 = (int64_t)v5;
+if (__builtin_expect((uint64_t)t_37 >= (uint64_t)t_36->len, 0)) tn_panic(1, 42513465475, t_37, t_36->len);
+S_game_rows_At t_38 = ((S_game_rows_At *)t_36->p)[t_37];
+static const struct { int32_t len; char d[9]; } s_39 = { 8, { 110,101,116,119,111,114,107,46,0 } };
+tn_str * t_40 = tn_concat(((tn_str *)&s_39), v6);
+tn_enum * t_41 = f__whole_place_config(v0, t_38, t_40, 4096, 10000000);
+tn_enum * t_42 = t_41;
+switch (t_42->tag) {
 case INT64_C(0):
 {
-v10 = ((V_c7488975 *)t_40)->f0;
+v10 = ((V_c7488975 *)t_42)->f0;
 t_35 = v10;
 break;
 }
 case INT64_C(1):
 {
 #if __SIZEOF_POINTER__ == 8
-v9 = ((V_93a359bc_11 *)t_40)->f0;
-tn_enum * t_41 = tn_alloc(sizeof(V_93a359bc_12));
+v9 = ((V_93a359bc_11 *)t_42)->f0;
+tn_enum * t_43 = tn_alloc(sizeof(V_93a359bc_12));
 #else
-v9 = ((V_ea9277c9_11 *)t_40)->f0;
-tn_enum * t_41 = tn_alloc(sizeof(V_ea9277c9_12));
+v9 = ((V_ea9277c9_11 *)t_42)->f0;
+tn_enum * t_43 = tn_alloc(sizeof(V_ea9277c9_12));
 #endif
-t_41->tag = 1;
+t_43->tag = 1;
 #if __SIZEOF_POINTER__ == 8
-((V_93a359bc_12 *)t_41)->f0 = v9;
+((V_93a359bc_12 *)t_43)->f0 = v9;
 #else
-((V_ea9277c9_12 *)t_41)->f0 = v9;
+((V_ea9277c9_12 *)t_43)->f0 = v9;
 #endif
-tn_enum * t_42 = t_41;
+tn_enum * t_44 = t_43;
 tn_del_out(dr_15);
-return t_42;
+return t_44;
 __builtin_unreachable();
 break;
 }
@@ -38304,226 +38017,66 @@ default: __builtin_unreachable();
 if (__builtin_expect((uint64_t)t_34 >= (uint64_t)l_13, 0)) tn_panic(1, 42513465475, t_34, l_13);
 ((int32_t *)d_13)[t_34] = t_35;
 } else {
-static const struct { int32_t len; char d[17]; } s_43 = { 16, { 109,97,120,83,110,97,112,115,104,111,116,66,121,116,101,115,0 } };
-if (((uint8_t)tn_streq(v6, ((tn_str *)&s_43)))) {
-int64_t t_44 = (int64_t)2;
-int32_t t_45;
-S_game_rows_At t_46 = ((S_game_rows_At *)d_19)[(int64_t)v5];
-static const struct { int32_t len; char d[9]; } s_47 = { 8, { 110,101,116,119,111,114,107,46,0 } };
-tn_str * t_48 = tn_concat(((tn_str *)&s_47), v6);
-tn_enum * t_49 = f__whole_place_config(v0, t_46, t_48, 512, 120000);
-tn_enum * t_50 = t_49;
-switch (t_50->tag) {
+static const struct { int32_t len; char d[17]; } s_45 = { 16, { 109,97,120,83,110,97,112,115,104,111,116,66,121,116,101,115,0 } };
+if (((uint8_t)tn_streq(v6, ((tn_str *)&s_45)))) {
+int64_t t_46 = (int64_t)2;
+int32_t t_47;
+tn_arr * t_48 = v4->f2;
+int64_t t_49 = (int64_t)v5;
+if (__builtin_expect((uint64_t)t_49 >= (uint64_t)t_48->len, 0)) tn_panic(1, 42513465477, t_49, t_48->len);
+S_game_rows_At t_50 = ((S_game_rows_At *)t_48->p)[t_49];
+static const struct { int32_t len; char d[9]; } s_51 = { 8, { 110,101,116,119,111,114,107,46,0 } };
+tn_str * t_52 = tn_concat(((tn_str *)&s_51), v6);
+tn_enum * t_53 = f__whole_place_config(v0, t_50, t_52, 512, 120000);
+tn_enum * t_54 = t_53;
+switch (t_54->tag) {
 case INT64_C(0):
 {
-v12 = ((V_c7488975 *)t_50)->f0;
-t_45 = v12;
+v12 = ((V_c7488975 *)t_54)->f0;
+t_47 = v12;
 break;
 }
 case INT64_C(1):
 {
 #if __SIZEOF_POINTER__ == 8
-v11 = ((V_93a359bc_11 *)t_50)->f0;
-tn_enum * t_51 = tn_alloc(sizeof(V_93a359bc_12));
+v11 = ((V_93a359bc_11 *)t_54)->f0;
+tn_enum * t_55 = tn_alloc(sizeof(V_93a359bc_12));
 #else
-v11 = ((V_ea9277c9_11 *)t_50)->f0;
-tn_enum * t_51 = tn_alloc(sizeof(V_ea9277c9_12));
+v11 = ((V_ea9277c9_11 *)t_54)->f0;
+tn_enum * t_55 = tn_alloc(sizeof(V_ea9277c9_12));
 #endif
-t_51->tag = 1;
+t_55->tag = 1;
 #if __SIZEOF_POINTER__ == 8
-((V_93a359bc_12 *)t_51)->f0 = v11;
+((V_93a359bc_12 *)t_55)->f0 = v11;
 #else
-((V_ea9277c9_12 *)t_51)->f0 = v11;
+((V_ea9277c9_12 *)t_55)->f0 = v11;
 #endif
-tn_enum * t_52 = t_51;
+tn_enum * t_56 = t_55;
 tn_del_out(dr_15);
-return t_52;
+return t_56;
 __builtin_unreachable();
 break;
 }
 default: __builtin_unreachable();
 }
-if (__builtin_expect((uint64_t)t_44 >= (uint64_t)l_13, 0)) tn_panic(1, 42513465477, t_44, l_13);
-((int32_t *)d_13)[t_44] = t_45;
+if (__builtin_expect((uint64_t)t_46 >= (uint64_t)l_13, 0)) tn_panic(1, 42513465477, t_46, l_13);
+((int32_t *)d_13)[t_46] = t_47;
 } else {
-static const struct { int32_t len; char d[25]; } s_53 = { 24, { 117,110,107,110,111,119,110,32,110,101,116,119,111,114,107,32,112,114,111,112,101,114,116,121,0 } };
+static const struct { int32_t len; char d[25]; } s_57 = { 24, { 117,110,107,110,111,119,110,32,110,101,116,119,111,114,107,32,112,114,111,112,101,114,116,121,0 } };
 #if __SIZEOF_POINTER__ == 8
-tn_enum * t_54 = tn_alloc(sizeof(V_93a359bc_12));
+tn_enum * t_58 = tn_alloc(sizeof(V_93a359bc_12));
 #else
-tn_enum * t_54 = tn_alloc(sizeof(V_ea9277c9_12));
+tn_enum * t_58 = tn_alloc(sizeof(V_ea9277c9_12));
 #endif
-t_54->tag = 1;
+t_58->tag = 1;
 #if __SIZEOF_POINTER__ == 8
-((V_93a359bc_12 *)t_54)->f0 = ((tn_str *)&s_53);
+((V_93a359bc_12 *)t_58)->f0 = ((tn_str *)&s_57);
 #else
-((V_ea9277c9_12 *)t_54)->f0 = ((tn_str *)&s_53);
+((V_ea9277c9_12 *)t_58)->f0 = ((tn_str *)&s_57);
 #endif
-tn_enum * t_55 = t_54;
+tn_enum * t_59 = t_58;
 tn_del_out(dr_15);
-return t_55;
-}
-}
-}
-}
-} else {
-for (v5 = 0; v5 < t_12; v5++) { tn_release(m_14); tn_del_round(dr_15);
-tn_arr * t_56 = v4->f1;
-int64_t t_57 = (int64_t)v5;
-if (__builtin_expect((uint64_t)t_57 >= (uint64_t)t_56->len, 0)) tn_panic(1, 42513465471, t_57, t_56->len);
-int32_t t_58 = ((int32_t *)t_56->p)[t_57];
-tn_str * t_59 = f_text_of_game_rows(v0, t_58);
-v6 = t_59;
-static const struct { int32_t len; char d[13]; } s_60 = { 12, { 115,110,97,112,115,104,111,116,82,97,116,101,0 } };
-if (((uint8_t)tn_streq(v6, ((tn_str *)&s_60)))) {
-int64_t t_61 = (int64_t)0;
-int32_t t_62;
-tn_arr * t_63 = v4->f2;
-int64_t t_64 = (int64_t)v5;
-if (__builtin_expect((uint64_t)t_64 >= (uint64_t)t_63->len, 0)) tn_panic(1, 42513465473, t_64, t_63->len);
-S_game_rows_At t_65 = ((S_game_rows_At *)t_63->p)[t_64];
-static const struct { int32_t len; char d[9]; } s_66 = { 8, { 110,101,116,119,111,114,107,46,0 } };
-tn_str * t_67 = tn_concat(((tn_str *)&s_66), v6);
-tn_enum * t_68 = f__whole_place_config(v0, t_65, t_67, 1, 120);
-tn_enum * t_69 = t_68;
-switch (t_69->tag) {
-case INT64_C(0):
-{
-v8 = ((V_c7488975 *)t_69)->f0;
-t_62 = v8;
-break;
-}
-case INT64_C(1):
-{
-#if __SIZEOF_POINTER__ == 8
-v7 = ((V_93a359bc_11 *)t_69)->f0;
-tn_enum * t_70 = tn_alloc(sizeof(V_93a359bc_12));
-#else
-v7 = ((V_ea9277c9_11 *)t_69)->f0;
-tn_enum * t_70 = tn_alloc(sizeof(V_ea9277c9_12));
-#endif
-t_70->tag = 1;
-#if __SIZEOF_POINTER__ == 8
-((V_93a359bc_12 *)t_70)->f0 = v7;
-#else
-((V_ea9277c9_12 *)t_70)->f0 = v7;
-#endif
-tn_enum * t_71 = t_70;
-tn_del_out(dr_15);
-return t_71;
-__builtin_unreachable();
-break;
-}
-default: __builtin_unreachable();
-}
-int32_t t_72 = t_62 < v1 ? t_62 : v1;
-if (__builtin_expect((uint64_t)t_61 >= (uint64_t)l_13, 0)) tn_panic(1, 42513465473, t_61, l_13);
-((int32_t *)d_13)[t_61] = t_72;
-} else {
-static const struct { int32_t len; char d[15]; } s_73 = { 14, { 98,121,116,101,115,80,101,114,83,101,99,111,110,100,0 } };
-if (((uint8_t)tn_streq(v6, ((tn_str *)&s_73)))) {
-int64_t t_74 = (int64_t)1;
-int32_t t_75;
-tn_arr * t_76 = v4->f2;
-int64_t t_77 = (int64_t)v5;
-if (__builtin_expect((uint64_t)t_77 >= (uint64_t)t_76->len, 0)) tn_panic(1, 42513465475, t_77, t_76->len);
-S_game_rows_At t_78 = ((S_game_rows_At *)t_76->p)[t_77];
-static const struct { int32_t len; char d[9]; } s_79 = { 8, { 110,101,116,119,111,114,107,46,0 } };
-tn_str * t_80 = tn_concat(((tn_str *)&s_79), v6);
-tn_enum * t_81 = f__whole_place_config(v0, t_78, t_80, 4096, 10000000);
-tn_enum * t_82 = t_81;
-switch (t_82->tag) {
-case INT64_C(0):
-{
-v10 = ((V_c7488975 *)t_82)->f0;
-t_75 = v10;
-break;
-}
-case INT64_C(1):
-{
-#if __SIZEOF_POINTER__ == 8
-v9 = ((V_93a359bc_11 *)t_82)->f0;
-tn_enum * t_83 = tn_alloc(sizeof(V_93a359bc_12));
-#else
-v9 = ((V_ea9277c9_11 *)t_82)->f0;
-tn_enum * t_83 = tn_alloc(sizeof(V_ea9277c9_12));
-#endif
-t_83->tag = 1;
-#if __SIZEOF_POINTER__ == 8
-((V_93a359bc_12 *)t_83)->f0 = v9;
-#else
-((V_ea9277c9_12 *)t_83)->f0 = v9;
-#endif
-tn_enum * t_84 = t_83;
-tn_del_out(dr_15);
-return t_84;
-__builtin_unreachable();
-break;
-}
-default: __builtin_unreachable();
-}
-if (__builtin_expect((uint64_t)t_74 >= (uint64_t)l_13, 0)) tn_panic(1, 42513465475, t_74, l_13);
-((int32_t *)d_13)[t_74] = t_75;
-} else {
-static const struct { int32_t len; char d[17]; } s_85 = { 16, { 109,97,120,83,110,97,112,115,104,111,116,66,121,116,101,115,0 } };
-if (((uint8_t)tn_streq(v6, ((tn_str *)&s_85)))) {
-int64_t t_86 = (int64_t)2;
-int32_t t_87;
-tn_arr * t_88 = v4->f2;
-int64_t t_89 = (int64_t)v5;
-if (__builtin_expect((uint64_t)t_89 >= (uint64_t)t_88->len, 0)) tn_panic(1, 42513465477, t_89, t_88->len);
-S_game_rows_At t_90 = ((S_game_rows_At *)t_88->p)[t_89];
-static const struct { int32_t len; char d[9]; } s_91 = { 8, { 110,101,116,119,111,114,107,46,0 } };
-tn_str * t_92 = tn_concat(((tn_str *)&s_91), v6);
-tn_enum * t_93 = f__whole_place_config(v0, t_90, t_92, 512, 120000);
-tn_enum * t_94 = t_93;
-switch (t_94->tag) {
-case INT64_C(0):
-{
-v12 = ((V_c7488975 *)t_94)->f0;
-t_87 = v12;
-break;
-}
-case INT64_C(1):
-{
-#if __SIZEOF_POINTER__ == 8
-v11 = ((V_93a359bc_11 *)t_94)->f0;
-tn_enum * t_95 = tn_alloc(sizeof(V_93a359bc_12));
-#else
-v11 = ((V_ea9277c9_11 *)t_94)->f0;
-tn_enum * t_95 = tn_alloc(sizeof(V_ea9277c9_12));
-#endif
-t_95->tag = 1;
-#if __SIZEOF_POINTER__ == 8
-((V_93a359bc_12 *)t_95)->f0 = v11;
-#else
-((V_ea9277c9_12 *)t_95)->f0 = v11;
-#endif
-tn_enum * t_96 = t_95;
-tn_del_out(dr_15);
-return t_96;
-__builtin_unreachable();
-break;
-}
-default: __builtin_unreachable();
-}
-if (__builtin_expect((uint64_t)t_86 >= (uint64_t)l_13, 0)) tn_panic(1, 42513465477, t_86, l_13);
-((int32_t *)d_13)[t_86] = t_87;
-} else {
-static const struct { int32_t len; char d[25]; } s_97 = { 24, { 117,110,107,110,111,119,110,32,110,101,116,119,111,114,107,32,112,114,111,112,101,114,116,121,0 } };
-#if __SIZEOF_POINTER__ == 8
-tn_enum * t_98 = tn_alloc(sizeof(V_93a359bc_12));
-#else
-tn_enum * t_98 = tn_alloc(sizeof(V_ea9277c9_12));
-#endif
-t_98->tag = 1;
-#if __SIZEOF_POINTER__ == 8
-((V_93a359bc_12 *)t_98)->f0 = ((tn_str *)&s_97);
-#else
-((V_ea9277c9_12 *)t_98)->f0 = ((tn_str *)&s_97);
-#endif
-tn_enum * t_99 = t_98;
-tn_del_out(dr_15);
-return t_99;
+return t_59;
 }
 }
 }
@@ -38532,17 +38085,17 @@ tn_release(m_14); tn_del_round(dr_15);
 }
  tn_del_out(dr_15);
 #if __SIZEOF_POINTER__ == 8
-tn_enum * t_100 = tn_alloc(sizeof(V_caa9cd69_12));
+tn_enum * t_60 = tn_alloc(sizeof(V_caa9cd69_12));
 #else
-tn_enum * t_100 = tn_alloc(sizeof(V_9cbc26ad_12));
+tn_enum * t_60 = tn_alloc(sizeof(V_9cbc26ad_12));
 #endif
-t_100->tag = 0;
+t_60->tag = 0;
 #if __SIZEOF_POINTER__ == 8
-((V_caa9cd69_12 *)t_100)->f0 = v2;
+((V_caa9cd69_12 *)t_60)->f0 = v2;
 #else
-((V_9cbc26ad_12 *)t_100)->f0 = v2;
+((V_9cbc26ad_12 *)t_60)->f0 = v2;
 #endif
-return t_100;
+return t_60;
 }
 static inline void f_head_place_door(int32_t v0, tn_arr * v1) {
 int64_t t_1 = (int64_t)0;
@@ -38589,7 +38142,7 @@ tn_arr * t_1 = v0;
 int32_t t_2 = t_1->len;
 int64_t l_3 = v1->len; void *d_3 = (void *)v1->p;
 if (tn_counts(v2, INT64_C(1), t_2)) {
-for (int64_t it_1 = 0; it_1 < t_2; it_1++) { 
+for (int64_t it_1 = 0; it_1 < t_2; it_1++) {
 v3 = ((tn_u8 *)t_1->p)[it_1];
 if ((v2 == 24)) {
 break;
@@ -38631,7 +38184,7 @@ v2 = (v2 + 1);
 }
 
 } else
-for (int64_t it_1 = 0; it_1 < t_2; it_1++) { 
+for (int64_t it_1 = 0; it_1 < t_2; it_1++) {
 v3 = ((tn_u8 *)t_1->p)[it_1];
 if ((v2 == 24)) {
 break;
@@ -38688,7 +38241,7 @@ f_head_place_door(72, v2);
 int64_t t_2 = (int64_t)3;
 if (__builtin_expect((uint64_t)t_2 >= (uint64_t)v2->len, 0)) tn_panic(1, 108364038185, t_2, v2->len);
 ((tn_u8 *)v2->p)[t_2] = 1;
-tn_arr * t_3 = tn_arr_fill(24, &(uint8_t){ 0 }, 1, 108364038186);
+tn_arr * t_3 = tn_del_arr_fill(24, &(uint8_t){ 0 }, 1, 5148, 108364038186);
 v3 = t_3;
 int32_t t_4 = f_guest(v0, v3);
 v4 = t_4;
@@ -38701,14 +38254,14 @@ int64_t l_7 = v2->len; void *d_7 = (void *)v2->p;
 int64_t l_8 = v3->len; void *d_8 = (void *)v3->p;
 int64_t t_9 = 5;
 int64_t t_10 = INT64_C(0) + t_9;
-if (__builtin_expect_with_probability(tn_fits_int(t_10, 0, t_6) && tn_fits(t_10, 0, t_6, l_7) && tn_fits(INT64_C(0), 0, t_6, l_8), 1, 1.0)) {
-for (v5 = 0; v5 < t_6; v5++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits_int(t_10, 0, t_6) && tn_fits(t_10, 0, t_6, l_7) && tn_fits(INT64_C(0), 0, t_6, l_8), 1), 1, 1.0)) {
+for (v5 = 0; v5 < t_6; v5++) {
 int64_t t_11 = ((int64_t)5 + (int64_t)v5);
 int32_t t_12 = ((tn_u8 *)d_8)[(int64_t)v5];
 ((tn_u8 *)d_7)[t_11] = t_12;
 }
 } else {
-for (v5 = 0; v5 < t_6; v5++) { 
+for (v5 = 0; v5 < t_6; v5++) {
 int32_t t_13; if (__builtin_expect(__builtin_add_overflow(5, v5, &t_13), 0)) tn_panic(217, 108364038189, 0, 0);
 int64_t t_14 = (int64_t)t_13;
 int64_t t_15 = (int64_t)v5;
@@ -38732,14 +38285,14 @@ int64_t t_23 = 7;
 int64_t t_24 = v4;
 int64_t t_25 = t_23 + t_24;
 int64_t t_26 = INT64_C(0) + t_25;
-if (__builtin_expect_with_probability(t_25 == (int32_t)t_25 && tn_fits_int(t_26, 0, t_20) && tn_fits(t_26, 0, t_20, l_21) && tn_fits(INT64_C(0), 0, t_20, l_22), 1, 1.0)) {
-for (v7 = 0; v7 < t_20; v7++) { 
+if (__builtin_expect_with_probability(__builtin_expect(t_25 == (int32_t)t_25 && tn_fits_int(t_26, 0, t_20) && tn_fits(t_26, 0, t_20, l_21) && tn_fits(INT64_C(0), 0, t_20, l_22), 1), 1, 1.0)) {
+for (v7 = 0; v7 < t_20; v7++) {
 int64_t t_27 = (((int64_t)7 + (int64_t)v4) + (int64_t)v7);
 int32_t t_28 = ((tn_u8 *)d_22)[(int64_t)v7];
 ((tn_u8 *)d_21)[t_27] = t_28;
 }
 } else {
-for (v7 = 0; v7 < t_20; v7++) { 
+for (v7 = 0; v7 < t_20; v7++) {
 int32_t t_29; if (__builtin_expect(__builtin_add_overflow(7, v4, &t_29), 0)) tn_panic(217, 108364038192, 0, 0);
 int32_t t_30; if (__builtin_expect(__builtin_add_overflow(t_29, v7, &t_30), 0)) tn_panic(217, 108364038192, 0, 0);
 int64_t t_31 = (int64_t)t_30;
@@ -38880,15 +38433,15 @@ static inline int32_t f__next_place_door(tn_arr * v0, int32_t v1, int32_t v2, in
 int32_t v4;
 int32_t t_1 = v3;
 int64_t l_2 = v0->len; void *d_2 = (void *)v0->p;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), v2, t_1, l_2), 1, 1.0)) {
-for (v4 = v2; v4 < t_1; v4++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), v2, t_1, l_2), 1), 1, 1.0)) {
+for (v4 = v2; v4 < t_1; v4++) {
 int32_t t_3 = ((tn_u8 *)d_2)[(int64_t)v4];
 if ((t_3 == v1)) {
 return v4;
 }
 }
 } else {
-for (v4 = v2; v4 < t_1; v4++) { 
+for (v4 = v2; v4 < t_1; v4++) {
 int64_t t_4 = (int64_t)v4;
 if (__builtin_expect((uint64_t)t_4 >= (uint64_t)l_2, 0)) tn_panic(1, 108364038232, t_4, l_2);
 int32_t t_5 = ((tn_u8 *)d_2)[t_4];
@@ -39167,11 +38720,11 @@ return t_30;
 if (__builtin_expect((int32_t)v4 != v4, 0)) tn_panic(17, 117557952560, v4, 4);
 int32_t t_31 = ((int32_t)v4);
 {
-for (v5 = 0; v5 < t_31; v5++) { 
+for (v5 = 0; v5 < t_31; v5++) {
 if (__builtin_expect((int32_t)v3 != v3, 0)) tn_panic(17, 117557952561, v3, 4);
 int32_t t_32 = ((int32_t)v3);
 {
-for (v6 = 0; v6 < t_32; v6++) { 
+for (v6 = 0; v6 < t_32; v6++) {
 int64_t t_33 = v0.f0;
 int64_t t_34 = v0.f1;
 ((void (*)(void *, int64_t, int64_t))*(void **)v1)(v1, (t_33 + ((int64_t)v6)), (t_34 + ((int64_t)v5)));
@@ -39595,7 +39148,7 @@ int64_t t_3 = v0.f12;
 int64_t t_4 = v0.f13;
 int64_t t_5 = v0.f14;
 int64_t t_6 = v0.f15;
-tn_arr * t_7 = tn_del_arr_new(0, 5, 8, 5155, 76806094991);
+tn_arr * t_7 = tn_del_arr_new(0, 5, 8, 5157, 76806094991);
 ((int64_t *)t_7->p)[0] = t_2;
 ((int64_t *)t_7->p)[1] = t_3;
 ((int64_t *)t_7->p)[2] = t_4;
@@ -39603,7 +39156,7 @@ tn_arr * t_7 = tn_del_arr_new(0, 5, 8, 5155, 76806094991);
 ((int64_t *)t_7->p)[4] = t_6;
 tn_arr * t_8 = t_7;
 int32_t t_9 = t_8->len;
-for (int64_t it_8 = 0; it_8 < t_9; it_8++) { 
+for (int64_t it_8 = 0; it_8 < t_9; it_8++) {
 v2 = ((int64_t *)t_8->p)[it_8];
 uint8_t t_10 = (v2 > INT64_C(0));
 if (t_10) {
@@ -40219,7 +39772,7 @@ break;
 }
 case INT64_C(1):
 {
-tn_arr * t_4 = tn_del_arr_new(0, 9, 4, 5154, 56203673648);
+tn_arr * t_4 = tn_del_arr_new(0, 9, 4, 5156, 56203673648);
 ((float *)t_4->p)[0] = (0.152286f);
 ((float *)t_4->p)[1] = (1.052583f);
 ((float *)t_4->p)[2] = (-0.204868f);
@@ -40235,7 +39788,7 @@ break;
 }
 case INT64_C(2):
 {
-tn_arr * t_6 = tn_del_arr_new(0, 9, 4, 5154, 56203673649);
+tn_arr * t_6 = tn_del_arr_new(0, 9, 4, 5156, 56203673649);
 ((float *)t_6->p)[0] = (0.367322f);
 ((float *)t_6->p)[1] = (0.860646f);
 ((float *)t_6->p)[2] = (-0.227968f);
@@ -40251,7 +39804,7 @@ break;
 }
 case INT64_C(3):
 {
-tn_arr * t_8 = tn_del_arr_new(0, 9, 4, 5154, 56203673650);
+tn_arr * t_8 = tn_del_arr_new(0, 9, 4, 5156, 56203673650);
 ((float *)t_8->p)[0] = (1.255528f);
 ((float *)t_8->p)[1] = (-0.076749f);
 ((float *)t_8->p)[2] = (-0.178779f);
@@ -40572,10 +40125,10 @@ uint8_t t_13 = tn_map_find(v1, (int64_t)v3, 1) != 0;
 if ((!t_13)) {
 #if __SIZEOF_POINTER__ == 8
 tn_arr * t_14 = tn_arr_new_in(&sv0, 0, 8, 56203673701);
-static const int32_t D_15[] = { 0, 2, 8, 4, 1 };
+static const int32_t D_15[] = { 0, 2, 8, 5, -1, 1 };
 #else
 tn_arr * t_14 = tn_arr_new_in(&sv0, 0, 4, 56203673701);
-static const int32_t D_15[] = { 0, 2, 4, 4, 1 };
+static const int32_t D_15[] = { 0, 2, 4, 5, -1, 1 };
 #endif
 *(tn_arr * *)tn_map_put_drop(v1, (int64_t)v3, 1, &sv0, D_15) = t_14;
 }
@@ -40746,7 +40299,7 @@ if (__builtin_expect((uint64_t)t_28 >= (uint64_t)l_22, 0)) tn_panic(1, 562036737
 int32_t t_29 = ((int32_t *)d_22)[t_28];
 int32_t t_30 = t_29;
 {
-for (v8 = 0; v8 < t_30; v8++) { 
+for (v8 = 0; v8 < t_30; v8++) {
 int64_t t_31 = (int64_t)v5;
 if (__builtin_expect((uint64_t)t_31 >= (uint64_t)l_23, 0)) tn_panic(1, 56203673746, t_31, l_23);
 tn_str * t_32 = ((tn_str * *)d_23)[t_31];
@@ -40768,9 +40321,9 @@ int64_t t_36 = (int64_t)v6;
 if (__builtin_expect((uint64_t)t_36 >= (uint64_t)l_24, 0)) tn_panic(1, 56203673749, t_36, l_24);
 tn_str * t_37 = ((tn_str * *)d_24)[t_36];
 #if __SIZEOF_POINTER__ == 8
-static const int32_t D_38[] = { 0, 2, 8, 4, 1 };
+static const int32_t D_38[] = { 0, 2, 8, 5, -1, 1 };
 #else
-static const int32_t D_38[] = { 0, 2, 4, 4, 1 };
+static const int32_t D_38[] = { 0, 2, 4, 5, -1, 1 };
 #endif
 *(tn_arr * *)tn_map_put_drop(t_35, (int64_t)t_37, 1, &sv0, D_38) = v7;
 }
@@ -40799,8 +40352,8 @@ int32_t t_6 = t_5;
 int64_t l_7 = v2->len; void *d_7 = (void *)v2->p;
 int64_t l_8 = v0->len; void *d_8 = (void *)v0->p;
 int64_t l_9 = v1->len; void *d_9 = (void *)v1->p;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_6, l_7) && tn_fits(INT64_C(0), 0, t_6, l_8) && tn_fits(INT64_C(0), 0, t_6, l_9), 1, 1.0)) {
-for (v4 = 0; v4 < t_6; v4++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_6, l_7) && tn_fits(INT64_C(0), 0, t_6, l_8) && tn_fits(INT64_C(0), 0, t_6, l_9), 1), 1, 1.0)) {
+for (v4 = 0; v4 < t_6; v4++) {
 int32_t t_10 = ((tn_u8 *)d_7)[(int64_t)v4];
 if ((t_10 != 0)) {
 tn_map * t_11 = v3->f0;
@@ -40814,7 +40367,7 @@ tn_str * t_15 = ((tn_str * *)d_8)[(int64_t)v4];
 }
 }
 } else {
-for (v4 = 0; v4 < t_6; v4++) { 
+for (v4 = 0; v4 < t_6; v4++) {
 int64_t t_16 = (int64_t)v4;
 if (__builtin_expect((uint64_t)t_16 >= (uint64_t)l_7, 0)) tn_panic(1, 39678115860, t_16, l_7);
 int32_t t_17 = ((tn_u8 *)d_7)[t_16];
@@ -41119,7 +40672,7 @@ if (__builtin_expect(v3->len == v3->cap, 0)) tn_grow_in(v3, 4, &sv0);
 ((tn_str * *)v3->p)[v3->len++] = t_15;
 tn_arr * t_16 = f_wanted_game_data(v6, v7, v1);
 tn_arr * t_17 = t_16;
-for (int64_t it_17 = 0; it_17 < t_17->len; it_17++) { 
+for (int64_t it_17 = 0; it_17 < t_17->len; it_17++) {
 v8 = ((tn_str * *)t_17->p)[it_17];
 tn_str * t_18 = tn_keep_str(v8, &sv0);
 #if __SIZEOF_POINTER__ == 8
@@ -41570,7 +41123,7 @@ static const struct { int32_t len; char d[5]; } s_41 = { 4, { 109,97,112,115,0 }
 S_game_data_Node * t_42 = f_member(t_40, ((tn_str *)&s_41));
 tn_arr * t_43 = t_42->f3;
 tn_arr * t_44 = t_43;
-for (int64_t it_44 = 0; it_44 < t_44->len; it_44++) { 
+for (int64_t it_44 = 0; it_44 < t_44->len; it_44++) {
 v14 = ((S_game_data_Node * *)t_44->p)[it_44];
 static const struct { int32_t len; char d[5]; } s_45 = { 4, { 102,105,108,101,0 } };
 static const struct { int32_t len; char d[1]; } s_46 = { 0, { 0 } };
@@ -41693,9 +41246,9 @@ t_80->f0 = 0;
 t_80->f1 = t_78;
 t_80->f2 = t_79;
 #if __SIZEOF_POINTER__ == 8
-static const int32_t D_81[] = { 0, 3, 17, 2, 0, 8, 8, 9, 1, 2, 8, 8 };
+static const int32_t D_81[] = { 0, 3, 17, 2, 0, 9, 8, 10, -1, 1, 2, 8, 9, -1 };
 #else
-static const int32_t D_81[] = { 0, 3, 9, 2, 0, 8, 4, 9, 1, 2, 4, 8 };
+static const int32_t D_81[] = { 0, 3, 9, 2, 0, 9, 4, 10, -1, 1, 2, 4, 9, -1 };
 #endif
 *(S_string_table_Entry * *)tn_map_put_drop(t_75, (int64_t)t_76, 1, &sv0, D_81) = t_80;
 }
@@ -41796,7 +41349,7 @@ static const struct { int32_t len; char d[6]; } s_10 = { 5, { 46,106,115,111,110
 tn_ks = ks; tn_ksd = 0;
 tn_arr * t_11 = f_listed_project_texts(t_6, t_9, ((tn_str *)&s_10));
 tn_arr * t_12 = t_11;
-for (int64_t it_12 = 0; it_12 < t_12->len; it_12++) { 
+for (int64_t it_12 = 0; it_12 < t_12->len; it_12++) {
 v3 = ((tn_str * *)t_12->p)[it_12];
 static const struct { int32_t len; char d[8]; } s_13 = { 7, { 101,110,46,106,115,111,110,0 } };
 if (((uint8_t)!tn_streq(v3, ((tn_str *)&s_13)))) {
@@ -42288,7 +41841,7 @@ tn_arr * t_33 = tn_arr_copy(t_32, 4, 39678116032);
 #endif
 v7 = t_33;
 tn_arr * t_34 = v2;
-for (int64_t it_34 = 0; it_34 < t_34->len; it_34++) { 
+for (int64_t it_34 = 0; it_34 < t_34->len; it_34++) {
 v8 = ((tn_str * *)t_34->p)[it_34];
 uint8_t t_35 = tn_index_str(v7, (int64_t)v8) >= 0;
 if (t_35) {
@@ -42324,9 +41877,9 @@ v10 = ((tn_str * *)t_40->p)[it_40];
 tn_arr * t_43 = v9->f3;
 S_game_data_Node * t_44 = f_text_of_game_data(v10);
 #if __SIZEOF_POINTER__ == 8
-static const int32_t D_45[] = { 0, 3, 28, 3, 0, 10, 8, 11, 16, 14, 1, 2, 8, 10, 2, 8, 1 };
+static const int32_t D_45[] = { 0, 3, 28, 3, 0, 11, 8, 12, 16, 16, -1, 1, 2, 8, 11, -1, 2, 8, 1, -1 };
 #else
-static const int32_t D_45[] = { 0, 3, 16, 3, 4, 10, 8, 11, 12, 14, 1, 2, 4, 10, 2, 4, 1 };
+static const int32_t D_45[] = { 0, 3, 16, 3, 4, 11, 8, 12, 12, 16, -1, 1, 2, 4, 11, -1, 2, 4, 1, -1 };
 #endif
 S_game_data_Node * t_46 = tn_keep_made(t_44, &sv2, D_45);
 #if __SIZEOF_POINTER__ == 8
@@ -42378,7 +41931,7 @@ S_project_texts_Languages * t_67 = f_languages_of(t_66);
 v0->f4 = t_67;
 }
 tn_arr * t_68 = v2;
-for (int64_t it_68 = 0; it_68 < t_68->len; it_68++) { 
+for (int64_t it_68 = 0; it_68 < t_68->len; it_68++) {
 v11 = ((tn_str * *)t_68->p)[it_68];
 S_project_texts_Languages * t_69 = v0->f4;
 tn_str * t_70 = t_69->f0;
@@ -42503,7 +42056,7 @@ int32_t v2;
 int32_t t_1 = v0->len;
 int32_t t_2 = t_1;
 {
-for (v2 = 0; v2 < t_2; v2++) { 
+for (v2 = 0; v2 < t_2; v2++) {
 int64_t t_3 = (int64_t)v2;
 if (__builtin_expect((uint64_t)t_3 >= (uint64_t)v0->len, 0)) tn_panic(1, 39678116073, t_3, v0->len);
 S_project_texts_Face * t_4 = ((S_project_texts_Face * *)v0->p)[t_3];
@@ -42583,7 +42136,7 @@ uint8_t t_3 = f_has_rtl(v2);
 if (t_3) {
 tn_arr * t_4 = f_shape_text_direction(v3);
 tn_arr * t_5 = t_4;
-for (int64_t it_5 = 0; it_5 < t_5->len; it_5++) { 
+for (int64_t it_5 = 0; it_5 < t_5->len; it_5++) {
 v4 = ((int32_t *)t_5->p)[it_5];
 tn_del_alive(v3, 0, 39678116086);
 if (__builtin_expect(v3->len == v3->cap, 0)) tn_grow(v3, 4);
@@ -42651,7 +42204,7 @@ v5 = (0.0f);
 v6 = (-1);
 v7 = 0;
 tn_arr * t_8 = v4;
-for (int64_t it_8 = 0; it_8 < t_8->len; it_8++) { 
+for (int64_t it_8 = 0; it_8 < t_8->len; it_8++) {
 v8 = ((int32_t *)t_8->p)[it_8];
 int32_t t_9 = f_face_for(v0, v8);
 int32_t t_10 = 0 > t_9 ? 0 : t_9;
@@ -42686,7 +42239,7 @@ tn_str * t_1 = v1;
 static const struct { int32_t len; char d[2]; } s_2 = { 1, { 10,0 } };
 tn_str * t_3 = ((tn_str *)&s_2);
 int64_t att_1 = 0;
-for (;;) { 
+for (;;) {
 tn_str *pt_1 = tn_split_next(t_1, t_3, &att_1, 39678116115);
 if (!pt_1) break;
 v3 = pt_1;
@@ -42795,7 +42348,7 @@ break;
 }
 }
 tn_arr * t_24 = t_20;
-for (int64_t it_24 = 0; it_24 < t_24->len; it_24++) { 
+for (int64_t it_24 = 0; it_24 < t_24->len; it_24++) {
 v5 = ((tn_str * *)t_24->p)[it_24];
 tn_arr * t_25;
 tn_str * t_26 = v0->f1;
@@ -42829,7 +42382,7 @@ break;
 }
 }
 tn_arr * t_34 = t_25;
-for (int64_t it_34 = 0; it_34 < t_34->len; it_34++) { 
+for (int64_t it_34 = 0; it_34 < t_34->len; it_34++) {
 v6 = ((tn_str * *)t_34->p)[it_34];
 tn_str * t_35;
 S_project_texts_Files * t_36 = v0->f0;
@@ -42897,7 +42450,7 @@ tn_str * t_56 = t_55;
 static const struct { int32_t len; char d[2]; } s_57 = { 1, { 44,0 } };
 tn_str * t_58 = ((tn_str *)&s_57);
 int64_t att_56 = 0;
-for (;;) { 
+for (;;) {
 tn_str *pt_56 = tn_split_next(t_56, t_58, &att_56, 39678116136);
 if (!pt_56) break;
 v11 = pt_56;
@@ -42963,7 +42516,7 @@ int32_t v2;
 v1 = 0;
 int32_t t_1 = v0->len;
 v2 = t_1;
-for (;;) { 
+for (;;) {
 uint8_t t_2 = (v1 < v2);
 if (t_2) {
 int64_t t_3 = (int64_t)v1;
@@ -42976,7 +42529,7 @@ v1 = (v1 + 1);
 }
 
 
-for (;;) { 
+for (;;) {
 uint8_t t_5 = (v2 > v1);
 if (t_5) {
 int32_t t_6; if (__builtin_expect(__builtin_sub_overflow(v2, 1, &t_6), 0)) tn_panic(217, 39678116155, 0, 0);
@@ -43006,7 +42559,7 @@ return;
 }
 tn_arr * t_5 = v3;
 int32_t t_6 = t_5->len;
-for (int64_t it_5 = 0; it_5 < t_6; it_5++) { 
+for (int64_t it_5 = 0; it_5 < t_6; it_5++) {
 v4 = ((int32_t *)t_5->p)[it_5];
 tn_map * t_7 = v0->f1;
 tn_str * t_8 = tn_str_int(v4);
@@ -43039,7 +42592,7 @@ tn_str * v5;
 tn_map * t_1 = v1->f0;
 tn_arr * t_2 = f_sorted_keys_string_table(t_1);
 tn_arr * t_3 = t_2;
-for (int64_t it_3 = 0; it_3 < t_3->len; it_3++) { 
+for (int64_t it_3 = 0; it_3 < t_3->len; it_3++) {
 v3 = ((tn_str * *)t_3->p)[it_3];
 tn_map * t_4 = v1->f0;
 S_string_table_Entry * t_5 = *(S_string_table_Entry * *)tn_map_at(t_4, (int64_t)v3, 1, 39678116176);
@@ -43052,7 +42605,7 @@ f__scan_project_texts(v0, t_7, t_8);
 }
 tn_arr * t_9 = v4->f2;
 tn_arr * t_10 = t_9;
-for (int64_t it_10 = 0; it_10 < t_10->len; it_10++) { 
+for (int64_t it_10 = 0; it_10 < t_10->len; it_10++) {
 v5 = ((tn_str * *)t_10->p)[it_10];
 static const struct { int32_t len; char d[1]; } s_11 = { 0, { 0 } };
 if (((uint8_t)!tn_streq(v5, ((tn_str *)&s_11)))) {
@@ -43131,12 +42684,12 @@ break;
 default: __builtin_unreachable();
 }
 }
-tn_arr * t_26 = tn_del_arr_new(0, 0, 4, 5151, 39678116190);
+tn_arr * t_26 = tn_del_arr_new(0, 0, 4, 5153, 39678116190);
 v4 = t_26;
 tn_map * t_27 = v2->f1;
 tn_arr * t_28 = tn_map_keys(t_27, 10, 39678116191);
 tn_arr * t_29 = t_28;
-for (int64_t it_29 = 0; it_29 < t_29->len; it_29++) { 
+for (int64_t it_29 = 0; it_29 < t_29->len; it_29++) {
 v5 = ((tn_str * *)t_29->p)[it_29];
 tn_map * t_30 = v2->f1;
 int32_t t_31 = *(int32_t *)tn_map_at(t_30, (int64_t)v5, 1, 39678116191);
@@ -43194,7 +42747,7 @@ return t_42;
 static tn_str * f_shown_project_texts(tn_arr * v0, int32_t v1) {
 int32_t t_1 = v0->len;
 int32_t t_2 = v1 < t_1 ? v1 : t_1;
-tn_arr * t_3 = tn_arr_slice(v0, 0, (int64_t)t_2, 4, 39678116197);
+tn_arr * t_3 = tn_arr_slice(v0, 0, (int64_t)t_2, 4, 5153, 39678116197);
 tn_arr * t_4 = f_encode_text_direction(t_3);
 tn_str * t_5 = tn_str_bytes(t_4);
 return t_5;
@@ -43344,7 +42897,7 @@ S_string_table_Table * t_7 = v1->f5;
 tn_map * t_8 = t_7->f0;
 tn_arr * t_9 = f_sorted_keys_string_table(t_8);
 tn_arr * t_10 = t_9;
-for (int64_t it_10 = 0; it_10 < t_10->len; it_10++) { 
+for (int64_t it_10 = 0; it_10 < t_10->len; it_10++) {
 v7 = ((tn_str * *)t_10->p)[it_10];
 S_string_table_Table * t_11 = v1->f5;
 tn_map * t_12 = t_11->f0;
@@ -43426,9 +42979,9 @@ tn_release(m_38); tn_del_round(dr_39);
 int32_t t_41 = v4->len;
 int32_t t_42 = v3 < t_41 ? v3 : t_41;
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_43 = tn_arr_slice(v4, 0, (int64_t)t_42, 8, 39678116246);
+tn_arr * t_43 = tn_arr_slice(v4, 0, (int64_t)t_42, 8, -1, 39678116246);
 #else
-tn_arr * t_43 = tn_arr_slice(v4, 0, (int64_t)t_42, 4, 39678116246);
+tn_arr * t_43 = tn_arr_slice(v4, 0, (int64_t)t_42, 4, -1, 39678116246);
 #endif
 return t_43;
 }
@@ -43552,7 +43105,7 @@ return (v4 == v3);
 static inline int32_t f__digits_pulse_route(tn_str * v0, int32_t v1, int32_t v2) {
 int32_t v3;
 v3 = v1;
-for (;;) { 
+for (;;) {
 uint8_t t_1 = (v3 < v2);
 if (t_1) {
 int64_t t_2 = (int64_t)v3;
@@ -43662,7 +43215,7 @@ int32_t t_11 = v3.f2;
 int32_t t_12 = t_11;
 int64_t l_13 = v2->len; void *d_13 = (void *)v2->d;
 {
-for (v4 = 0; v4 < t_12; v4++) { 
+for (v4 = 0; v4 < t_12; v4++) {
 tn_str * t_14 = v0->f0;
 int32_t t_15 = v3.f1;
 int32_t t_16; if (__builtin_expect(__builtin_add_overflow(t_15, v4, &t_16), 0)) tn_panic(217, 1493172289, 0, 0);
@@ -43705,7 +43258,7 @@ if (__builtin_expect((uint64_t)t_7 >= (uint64_t)t_6->len, 0)) tn_panic(1, 149317
 int32_t t_8 = ((S_plugin_text_PlugPart *)t_6->p)[t_7].f3;
 int32_t t_9 = t_8;
 {
-for (v4 = 0; v4 < t_9; v4++) { 
+for (v4 = 0; v4 < t_9; v4++) {
 uint8_t t_10 = f__is_pulse_route(v0, v3, v2);
 if (t_10) {
 int32_t t_11; if (__builtin_expect(__builtin_add_overflow(v3, 1, &t_11), 0)) tn_panic(217, 1493172298, 0, 0);
@@ -43769,7 +43322,7 @@ int32_t t_22 = v4.f2;
 int32_t t_23 = v7.f2;
 if ((t_22 == t_23)) {
 v8 = 0;
-for (;;) { 
+for (;;) {
 int32_t t_24 = v4.f2;
 uint8_t t_25 = (v8 < t_24);
 if (t_25) {
@@ -43830,7 +43383,7 @@ tn_arr * t_1 = v0->f1;
 int32_t t_2 = t_1->len;
 int32_t t_3 = t_2;
 {
-for (v1 = 0; v1 < t_3; v1++) { 
+for (v1 = 0; v1 < t_3; v1++) {
 tn_arr * t_4 = v0->f1;
 int64_t t_5 = (int64_t)v1;
 if (__builtin_expect((uint64_t)t_5 >= (uint64_t)t_4->len, 0)) tn_panic(1, 1493172327, t_5, t_4->len);
@@ -43920,7 +43473,7 @@ v5 = UINT64_C(0);
 int32_t t_6 = v4.f2;
 int32_t t_7 = t_6;
 {
-for (v6 = 0; v6 < t_7; v6++) { 
+for (v6 = 0; v6 < t_7; v6++) {
 tn_str * t_8 = v0->f0;
 int32_t t_9 = v4.f1;
 int32_t t_10; if (__builtin_expect(__builtin_add_overflow(t_9, v6, &t_10), 0)) tn_panic(217, 1493172344, 0, 0);
@@ -44022,7 +43575,7 @@ int32_t t_6; if (__builtin_expect(__builtin_add_overflow(v1, 1, &t_6), 0)) tn_pa
 v5 = t_6;
 int32_t t_7 = v2;
 {
-for (v6 = 0; v6 < t_7; v6++) { 
+for (v6 = 0; v6 < t_7; v6++) {
 int32_t t_8; if (__builtin_expect(__builtin_add_overflow(v4, v6, &t_8), 0)) tn_panic(217, 1493172369, 0, 0);
 uint8_t t_9 = f__scalar_pulse_route(v0, v5, v3, t_8);
 if ((!t_9)) {
@@ -44048,8 +43601,8 @@ int32_t v2;
 int64_t l_1 = v0->len; void *d_1 = (void *)v0->p;
 int64_t t_2 = v1;
 int64_t t_3 = INT64_C(0) + t_2;
-if (__builtin_expect_with_probability(tn_fits_int(t_3, 0, 3) && tn_fits(t_3, 0, 3, l_1), 1, 1.0)) {
-for (v2 = 0; v2 < 3; v2++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits_int(t_3, 0, 3) && tn_fits(t_3, 0, 3, l_1), 1), 1, 1.0)) {
+for (v2 = 0; v2 < 3; v2++) {
 float t_4 = ((float *)d_1)[((int64_t)v1 + (int64_t)v2)];
 float t_5 = fabsf(t_4);
 if ((!(t_5 <= (100000000.0f)))) {
@@ -44057,7 +43610,7 @@ return 0;
 }
 }
 } else {
-for (v2 = 0; v2 < 3; v2++) { 
+for (v2 = 0; v2 < 3; v2++) {
 int32_t t_6; if (__builtin_expect(__builtin_add_overflow(v1, v2, &t_6), 0)) tn_panic(217, 1493172378, 0, 0);
 int64_t t_7 = (int64_t)t_6;
 if (__builtin_expect((uint64_t)t_7 >= (uint64_t)l_1, 0)) tn_panic(1, 1493172378, t_7, l_1);
@@ -44245,7 +43798,7 @@ if (t_24) {
 uint8_t t_28 = 0;
 tn_release(mark); tn_del_out(dr_1); return t_28;
 }
-tn_arr * t_29 = tn_del_arr_new(0, 2, 8, 5152, 1493172393);
+tn_arr * t_29 = tn_del_arr_new(0, 2, 8, 5154, 1493172393);
 ((uint64_t *)t_29->p)[0] = UINT64_C(0);
 ((uint64_t *)t_29->p)[1] = UINT64_C(0);
 v9 = t_29;
@@ -44267,8 +43820,8 @@ int64_t t_38 = v4;
 int64_t t_39 = 3;
 int64_t t_40 = t_38 * t_39;
 int64_t t_41 = INT64_C(0) + t_40;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, 2, l_36) && t_40 == (int32_t)t_40 && tn_fits_int(t_41, 0, 2) && tn_fits(t_41, 0, 2, l_37), 1, 1.0)) {
-for (v10 = 0; v10 < 2; v10++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, 2, l_36) && t_40 == (int32_t)t_40 && tn_fits_int(t_41, 0, 2) && tn_fits(t_41, 0, 2, l_37), 1), 1, 1.0)) {
+for (v10 = 0; v10 < 2; v10++) {
 uint64_t t_42 = ((uint64_t *)d_36)[(int64_t)v10];
 uint8_t t_43 = (t_42 < UINT64_C(1));
 if (!t_43) {
@@ -44285,7 +43838,7 @@ if (__builtin_expect(t_47 > INT32_MAX, 0)) tn_panic(117, 1493172397, t_47, 4);
 ((int32_t *)d_37)[t_46] = ((int32_t)t_47);
 }
 } else {
-for (v10 = 0; v10 < 2; v10++) { 
+for (v10 = 0; v10 < 2; v10++) {
 int64_t t_48 = (int64_t)v10;
 if (__builtin_expect((uint64_t)t_48 >= (uint64_t)l_36, 0)) tn_panic(1, 1493172396, t_48, l_36);
 uint64_t t_49 = ((uint64_t *)d_36)[t_48];
@@ -44345,7 +43898,7 @@ uint8_t t_71 = 0;
 tn_release(mark); tn_del_out(dr_1); return t_71;
 }
 {
-for (v12 = 0; v12 < 8; v12++) { 
+for (v12 = 0; v12 < 8; v12++) {
 S_0globals * t_72 = ((S_0globals *) tn_globals(sizeof(S_0globals)));
 tn_arr * t_73 = t_72->f38;
 int64_t t_74 = (int64_t)v12;
@@ -44376,7 +43929,7 @@ if (t_85) {
 uint8_t t_87 = 0;
 tn_release(mark); tn_del_out(dr_1); return t_87;
 }
-tn_arr * t_88 = tn_del_arr_new(0, 4, 4, 5154, 1493172405);
+tn_arr * t_88 = tn_del_arr_new(0, 4, 4, 5156, 1493172405);
 ((float *)t_88->p)[0] = (0.0f);
 ((float *)t_88->p)[1] = (0.0f);
 ((float *)t_88->p)[2] = (0.0f);
@@ -44530,7 +44083,7 @@ int32_t t_16 = f__kind_pulse_route(v5, t_15);
 if ((t_16 != 2)) {
 return 0;
 }
-tn_arr * t_17 = tn_del_arr_new(0, 1, 8, 5152, 1493172432);
+tn_arr * t_17 = tn_del_arr_new(0, 1, 8, 5154, 1493172432);
 ((uint64_t *)t_17->p)[0] = UINT64_C(0);
 v6 = t_17;
 static const struct { int32_t len; char d[2]; } s_18 = { 1, { 102,0 } };
@@ -44648,7 +44201,7 @@ if (__builtin_expect((uint64_t)t_60 >= (uint64_t)t_59->len, 0)) tn_panic(1, 1493
 int32_t t_61 = ((S_plugin_text_PlugPart *)t_59->p)[t_60].f3;
 int32_t t_62 = t_61;
 {
-for (v16 = 0; v16 < t_62; v16++) { 
+for (v16 = 0; v16 < t_62; v16++) {
 tn_arr * t_63 = v5->f1;
 int64_t t_64 = (int64_t)v15;
 if (__builtin_expect((uint64_t)t_64 >= (uint64_t)t_63->len, 0)) tn_panic(1, 1493172449, t_64, t_63->len);
@@ -44713,7 +44266,7 @@ for (;;) { tn_release(m_3); tn_del_round(dr_4); tn_side_round(&sv0);
 int32_t t_5 = v0->len;
 if (!(v5 < t_5)) break;
 v7 = v5;
-for (;;) { 
+for (;;) {
 int32_t t_6 = v0->len;
 uint8_t t_7 = (v7 < t_6);
 if (t_7) {
@@ -44810,12 +44363,12 @@ return t_7;
 static tn_arr * f__ints_softlock_report(S_softlock_report__Row * v0) {
 tn_arr * v1;
 int32_t v2;
-tn_arr * t_1 = tn_del_arr_new(0, 0, 4, 5151, 128463142963);
+tn_arr * t_1 = tn_del_arr_new(0, 0, 4, 5153, 128463142963);
 v1 = t_1;
 int32_t t_2 = f__int_softlock_report(v0);
 int32_t t_3 = t_2;
 {
-for (v2 = 0; v2 < t_3; v2++) { 
+for (v2 = 0; v2 < t_3; v2++) {
 int32_t t_4 = f__int_softlock_report(v0);
 tn_del_alive(v1, 0, 128463142964);
 if (__builtin_expect(v1->len == v1->cap, 0)) tn_grow(v1, 4);
@@ -44838,7 +44391,7 @@ v1 = t_1;
 int32_t t_2 = f__int_softlock_report(v0);
 int32_t t_3 = t_2;
 {
-for (v2 = 0; v2 < t_3; v2++) { 
+for (v2 = 0; v2 < t_3; v2++) {
 tn_str * t_4 = f__name_softlock_report(v0);
 #if __SIZEOF_POINTER__ == 8
 if (__builtin_expect(v1->len == v1->cap, 0)) tn_grow(v1, 8);
@@ -44863,7 +44416,7 @@ v1 = t_1;
 int32_t t_2 = f__int_softlock_report(v0);
 int32_t t_3 = t_2;
 {
-for (v2 = 0; v2 < t_3; v2++) { 
+for (v2 = 0; v2 < t_3; v2++) {
 int32_t t_4 = f__int_softlock_report(v0);
 v3 = t_4;
 int32_t t_5 = f__int_softlock_report(v0);
@@ -44897,7 +44450,7 @@ v1 = t_5;
 int32_t t_6 = f__int_softlock_report(v0);
 int32_t t_7 = t_6;
 {
-for (v2 = 0; v2 < t_7; v2++) { 
+for (v2 = 0; v2 < t_7; v2++) {
 int32_t t_8 = f__int_softlock_report(v0);
 v3 = t_8;
 int32_t t_9 = f__int_softlock_report(v0);
@@ -44950,8 +44503,8 @@ tn_arr * t_16 = tn_arr_new(0, 4, 128463142996);
 tn_arr * t_17 = tn_arr_new(0, 4, 128463142996);
 #endif
 tn_arr * t_18 = tn_arr_new(0, sizeof(S_softlock_report__Move), 128463142996);
-tn_arr * t_19 = tn_del_arr_new(0, 0, 4, 5151, 128463142996);
-tn_arr * t_20 = tn_del_arr_new(0, 0, 4, 5151, 128463142996);
+tn_arr * t_19 = tn_del_arr_new(0, 0, 4, 5153, 128463142996);
+tn_arr * t_20 = tn_del_arr_new(0, 0, 4, 5153, 128463142996);
 #if __SIZEOF_POINTER__ == 8
 tn_arr * t_21 = tn_arr_new(0, 8, 128463142996);
 tn_arr * t_22 = tn_arr_new(0, 8, 128463142996);
@@ -44999,9 +44552,9 @@ t_32->f0 = t_29;
 t_32->f1 = (t_30 != 0);
 t_32->f2 = t_31;
 #if __SIZEOF_POINTER__ == 8
-static const int32_t D_33[] = { 0, 3, 17, 2, 0, 8, 8, 9, 1, 2, 4, 0 };
+static const int32_t D_33[] = { 0, 3, 17, 2, 0, 9, 8, 10, -1, 1, 2, 4, 0, 5153 };
 #else
-static const int32_t D_33[] = { 0, 3, 9, 2, 0, 8, 4, 9, 1, 2, 4, 0 };
+static const int32_t D_33[] = { 0, 3, 9, 2, 0, 9, 4, 10, -1, 1, 2, 4, 0, 5153 };
 #endif
 S_softlock_report__Gate * t_34 = tn_keep_made(t_32, &sv0, D_33);
 #if __SIZEOF_POINTER__ == 8
@@ -45026,9 +44579,9 @@ for (v5 = 0; v5 < t_37; v5++) { tn_release(m_38); tn_del_round(dr_39);
 tn_arr * t_40 = v3->f15;
 S_softlock_report__Act * t_41 = f__act(v2);
 #if __SIZEOF_POINTER__ == 8
-static const int32_t D_42[] = { 0, 3, 25, 3, 0, 10, 8, 11, 16, 14, 1, 2, 4, 0, 2, 16, 0 };
+static const int32_t D_42[] = { 0, 3, 25, 3, 0, 11, 8, 12, 16, 16, -1, 1, 2, 4, 0, 5153, 2, 16, 0, -1 };
 #else
-static const int32_t D_42[] = { 0, 3, 13, 3, 0, 10, 4, 11, 8, 14, 1, 2, 4, 0, 2, 16, 0 };
+static const int32_t D_42[] = { 0, 3, 13, 3, 0, 11, 4, 12, 8, 16, -1, 1, 2, 4, 0, 5153, 2, 16, 0, -1 };
 #endif
 S_softlock_report__Act * t_43 = tn_keep_made(t_41, &sv1, D_42);
 #if __SIZEOF_POINTER__ == 8
@@ -45050,9 +44603,9 @@ int64_t dr_47 = tn_del_in();
 for (v6 = 0; v6 < t_45; v6++) { tn_release(m_46); tn_del_round(dr_47);
 tn_arr * t_48 = f__moves_softlock_report(v2);
 tn_arr * t_49 = f__ints_softlock_report(v2);
-tn_arr * t_50 = tn_del_arr_new(0, 0, 8, 5155, 128463143001);
-tn_arr * t_51 = tn_del_arr_new(0, 0, 4, 5151, 128463143001);
-tn_arr * t_52 = tn_del_arr_new(0, 0, 4, 5151, 128463143001);
+tn_arr * t_50 = tn_del_arr_new(0, 0, 8, 5157, 128463143001);
+tn_arr * t_51 = tn_del_arr_new(0, 0, 4, 5153, 128463143001);
+tn_arr * t_52 = tn_del_arr_new(0, 0, 4, 5153, 128463143001);
 S_softlock_report__Finding * t_53 = tn_alloc(sizeof(S_softlock_report__Finding));
 t_53->f0 = t_48;
 t_53->f1 = t_49;
@@ -45060,16 +44613,16 @@ t_53->f2 = t_50;
 t_53->f3 = t_51;
 t_53->f4 = t_52;
 #if __SIZEOF_POINTER__ == 8
-static const int32_t D_54[] = { 0, 3, 40, 5, 0, 14, 8, 17, 16, 20, 24, 17, 32, 17, 2, 16, 0, 2, 4, 0, 2, 8, 0 };
+static const int32_t D_54[] = { 0, 3, 40, 5, 0, 15, 8, 19, 16, 23, 24, 19, 32, 19, -1, 2, 16, 0, -1, 2, 4, 0, 5153, 2, 8, 0, 5157 };
 #else
-static const int32_t D_54[] = { 0, 3, 20, 5, 0, 14, 4, 17, 8, 20, 12, 17, 16, 17, 2, 16, 0, 2, 4, 0, 2, 8, 0 };
+static const int32_t D_54[] = { 0, 3, 20, 5, 0, 15, 4, 19, 8, 23, 12, 19, 16, 19, -1, 2, 16, 0, -1, 2, 4, 0, 5153, 2, 8, 0, 5157 };
 #endif
 S_softlock_report__Finding * t_55 = tn_keep_made(t_53, &sv2, D_54);
 v7 = t_55;
 int32_t t_56 = f__int_softlock_report(v2);
 int32_t t_57 = t_56;
 {
-for (v8 = 0; v8 < t_57; v8++) { 
+for (v8 = 0; v8 < t_57; v8++) {
 tn_arr * t_58 = v7->f2;
 int64_t t_59 = f__long_softlock_report(v2);
 tn_del_alive(t_58, 0, 128463143002);
@@ -45080,11 +44633,11 @@ if (__builtin_expect(t_58->len == t_58->cap, 0)) tn_grow_in(t_58, 8, &sv2);
 }
 
 tn_arr * t_60 = f__ints_softlock_report(v2);
-static const int32_t D_61[] = { 0, 2, 4, 0 };
+static const int32_t D_61[] = { 0, 2, 4, 0, 5153 };
 tn_arr * t_62 = tn_keep_made(t_60, &sv2, D_61);
 v7->f3 = t_62;
 tn_arr * t_63 = f__ints_softlock_report(v2);
-static const int32_t D_64[] = { 0, 2, 4, 0 };
+static const int32_t D_64[] = { 0, 2, 4, 0, 5153 };
 tn_arr * t_65 = tn_keep_made(t_63, &sv2, D_64);
 v7->f4 = t_65;
 tn_arr * t_66 = v3->f16;
@@ -45173,9 +44726,9 @@ v2 = ((tn_str * *)t_2->p)[it_2];
 tn_arr * t_5 = v1->f3;
 S_game_data_Node * t_6 = f_text_of_game_data(v2);
 #if __SIZEOF_POINTER__ == 8
-static const int32_t D_7[] = { 0, 3, 28, 3, 0, 10, 8, 11, 16, 14, 1, 2, 8, 10, 2, 8, 1 };
+static const int32_t D_7[] = { 0, 3, 28, 3, 0, 11, 8, 12, 16, 16, -1, 1, 2, 8, 11, -1, 2, 8, 1, -1 };
 #else
-static const int32_t D_7[] = { 0, 3, 16, 3, 4, 10, 8, 11, 12, 14, 1, 2, 4, 10, 2, 4, 1 };
+static const int32_t D_7[] = { 0, 3, 16, 3, 4, 11, 8, 12, 12, 16, -1, 1, 2, 4, 11, -1, 2, 4, 1, -1 };
 #endif
 S_game_data_Node * t_8 = tn_keep_made(t_6, &sv0, D_7);
 #if __SIZEOF_POINTER__ == 8
@@ -45222,7 +44775,7 @@ int32_t v4;
 S_game_data_Node * t_1 = f_new_list();
 v3 = t_1;
 {
-for (v4 = 0; v4 < 3; v4++) { 
+for (v4 = 0; v4 < 3; v4++) {
 uint8_t t_2 = (v4 == 1);
 if (t_2) {
 int32_t t_3 = v0->f7;
@@ -45353,7 +44906,7 @@ S_game_data_Node * v5;
 S_game_data_Node * t_1 = f_new_list();
 v3 = t_1;
 tn_arr * t_2 = v1;
-for (int64_t it_2 = 0; it_2 < t_2->len; it_2++) { 
+for (int64_t it_2 = 0; it_2 < t_2->len; it_2++) {
 v4 = ((S_softlock_report__Move *)t_2->p)[it_2];
 S_game_data_Node * t_3 = f_new_object();
 v5 = t_3;
@@ -45632,7 +45185,7 @@ v5 = 0;
 v6 = 0;
 tn_arr * t_10 = v1;
 int32_t t_11 = t_10->len;
-for (int64_t it_10 = 0; it_10 < t_11; it_10++) { 
+for (int64_t it_10 = 0; it_10 < t_11; it_10++) {
 v7 = ((int32_t *)t_10->p)[it_10];
 int32_t t_12 = v0->f7;
 if (__builtin_expect(t_12 == 0, 0)) tn_panic(2, 128463143089, 0, 0);
@@ -45667,7 +45220,7 @@ int32_t t_25; if (__builtin_expect(__builtin_sub_overflow(v5, v3, &t_25), 0)) tn
 int32_t t_26; if (__builtin_expect(__builtin_add_overflow(t_25, 1, &t_26), 0)) tn_panic(217, 128463143095, 0, 0);
 int32_t t_27; if (__builtin_expect(__builtin_sub_overflow(v6, v4, &t_27), 0)) tn_panic(217, 128463143095, 0, 0);
 int32_t t_28; if (__builtin_expect(__builtin_add_overflow(t_27, 1, &t_28), 0)) tn_panic(217, 128463143095, 0, 0);
-tn_arr * t_29 = tn_del_arr_new(0, 4, 4, 5151, 128463143095);
+tn_arr * t_29 = tn_del_arr_new(0, 4, 4, 5153, 128463143095);
 ((int32_t *)t_29->p)[0] = v3;
 ((int32_t *)t_29->p)[1] = v4;
 ((int32_t *)t_29->p)[2] = t_26;
@@ -45681,9 +45234,9 @@ v9 = ((int32_t *)t_30->p)[it_30];
 tn_arr * t_33 = v8->f3;
 S_game_data_Node * t_34 = f__number_softlock_report(((int64_t)v9));
 #if __SIZEOF_POINTER__ == 8
-static const int32_t D_35[] = { 0, 3, 28, 3, 0, 10, 8, 11, 16, 14, 1, 2, 8, 10, 2, 8, 1 };
+static const int32_t D_35[] = { 0, 3, 28, 3, 0, 11, 8, 12, 16, 16, -1, 1, 2, 8, 11, -1, 2, 8, 1, -1 };
 #else
-static const int32_t D_35[] = { 0, 3, 16, 3, 4, 10, 8, 11, 12, 14, 1, 2, 4, 10, 2, 4, 1 };
+static const int32_t D_35[] = { 0, 3, 16, 3, 4, 11, 8, 12, 12, 16, -1, 1, 2, 4, 11, -1, 2, 4, 1, -1 };
 #endif
 S_game_data_Node * t_36 = tn_keep_made(t_34, &sv0, D_35);
 #if __SIZEOF_POINTER__ == 8
@@ -45737,210 +45290,226 @@ v4 = t_8;
 tn_arr * t_9 = v1->f2;
 int32_t t_10 = t_9->len;
 int32_t t_11 = t_10;
+tn_side sv0; tn_side_enter(&sv0);
+char *m_12 = tn_mark();
+int64_t dr_13 = tn_del_in();
 {
-for (v5 = 0; v5 < t_11; v5++) { 
-tn_arr * t_12 = v1->f2;
-int64_t t_13 = (int64_t)v5;
-if (__builtin_expect((uint64_t)t_13 >= (uint64_t)t_12->len, 0)) tn_panic(1, 128463143106, t_13, t_12->len);
-int64_t t_14 = ((int64_t *)t_12->p)[t_13];
-if ((t_14 != INT64_C(0))) {
+for (v5 = 0; v5 < t_11; v5++) { tn_release(m_12); tn_del_round(dr_13);
+tn_arr * t_14 = v1->f2;
+int64_t t_15 = (int64_t)v5;
+if (__builtin_expect((uint64_t)t_15 >= (uint64_t)t_14->len, 0)) tn_panic(1, 128463143106, t_15, t_14->len);
+int64_t t_16 = ((int64_t *)t_14->p)[t_15];
+if ((t_16 != INT64_C(0))) {
 v13 = v4;
-tn_arr * t_15 = v0->f12;
-int64_t t_16 = (int64_t)v5;
-if (__builtin_expect((uint64_t)t_16 >= (uint64_t)t_15->len, 0)) tn_panic(1, 128463143106, t_16, t_15->len);
-tn_str * t_17 = ((tn_str * *)t_15->p)[t_16];
-v14 = t_17;
-tn_arr * t_18 = v1->f2;
-int64_t t_19 = (int64_t)v5;
-if (__builtin_expect((uint64_t)t_19 >= (uint64_t)t_18->len, 0)) tn_panic(1, 128463143106, t_19, t_18->len);
-int64_t t_20 = ((int64_t *)t_18->p)[t_19];
-S_game_data_Node * t_21 = f__number_softlock_report(t_20);
-v15 = t_21;
-int32_t t_22 = f_place_game_data(v13, v14);
-v16 = t_22;
+tn_arr * t_17 = v0->f12;
+int64_t t_18 = (int64_t)v5;
+if (__builtin_expect((uint64_t)t_18 >= (uint64_t)t_17->len, 0)) tn_panic(1, 128463143106, t_18, t_17->len);
+tn_str * t_19 = ((tn_str * *)t_17->p)[t_18];
+v14 = t_19;
+tn_arr * t_20 = v1->f2;
+int64_t t_21 = (int64_t)v5;
+if (__builtin_expect((uint64_t)t_21 >= (uint64_t)t_20->len, 0)) tn_panic(1, 128463143106, t_21, t_20->len);
+int64_t t_22 = ((int64_t *)t_20->p)[t_21];
+S_game_data_Node * t_23 = f__number_softlock_report(t_22);
+v15 = t_23;
+int32_t t_24 = f_place_game_data(v13, v14);
+v16 = t_24;
 if ((v16 >= 0)) {
-tn_arr * t_23 = v13->f3;
-int64_t t_24 = (int64_t)v16;
-if (__builtin_expect((uint64_t)t_24 >= (uint64_t)t_23->len, 0)) tn_panic(1, 9395241037, t_24, t_23->len);
-((S_game_data_Node * *)t_23->p)[t_24] = v15;
+tn_arr * t_25 = v13->f3;
+int64_t t_26 = (int64_t)v16;
+#if __SIZEOF_POINTER__ == 8
+static const int32_t D_27[] = { 0, 3, 28, 3, 0, 11, 8, 12, 16, 16, -1, 1, 2, 8, 11, -1, 2, 8, 1, -1 };
+#else
+static const int32_t D_27[] = { 0, 3, 16, 3, 4, 11, 8, 12, 12, 16, -1, 1, 2, 4, 11, -1, 2, 4, 1, -1 };
+#endif
+S_game_data_Node * t_28 = tn_keep_made(v15, &sv0, D_27);
+if (__builtin_expect((uint64_t)t_26 >= (uint64_t)t_25->len, 0)) tn_panic(1, 9395241037, t_26, t_25->len);
+((S_game_data_Node * *)t_25->p)[t_26] = t_28;
 } else {
-tn_arr * t_25 = v13->f2;
+tn_arr * t_29 = v13->f2;
+tn_str * t_30 = tn_keep_str(v14, &sv0);
 #if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(t_25->len == t_25->cap, 0)) tn_grow(t_25, 8);
+if (__builtin_expect(t_29->len == t_29->cap, 0)) tn_grow_in(t_29, 8, &sv0);
 #else
-if (__builtin_expect(t_25->len == t_25->cap, 0)) tn_grow(t_25, 4);
+if (__builtin_expect(t_29->len == t_29->cap, 0)) tn_grow_in(t_29, 4, &sv0);
 #endif
-((tn_str * *)t_25->p)[t_25->len++] = v14;
-tn_arr * t_26 = v13->f3;
+((tn_str * *)t_29->p)[t_29->len++] = t_30;
+tn_arr * t_31 = v13->f3;
 #if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(t_26->len == t_26->cap, 0)) tn_grow(t_26, 8);
+static const int32_t D_32[] = { 0, 3, 28, 3, 0, 11, 8, 12, 16, 16, -1, 1, 2, 8, 11, -1, 2, 8, 1, -1 };
 #else
-if (__builtin_expect(t_26->len == t_26->cap, 0)) tn_grow(t_26, 4);
+static const int32_t D_32[] = { 0, 3, 16, 3, 4, 11, 8, 12, 12, 16, -1, 1, 2, 4, 11, -1, 2, 4, 1, -1 };
 #endif
-((S_game_data_Node * *)t_26->p)[t_26->len++] = v15;
-}
-}
-}
-
-}
-
-static const struct { int32_t len; char d[5]; } s_27 = { 4, { 104,97,118,101,0 } };
-f_put_game_data(v3, ((tn_str *)&s_27), v4);
-S_game_data_Node * t_28 = f_new_list();
-v6 = t_28;
-tn_arr * t_29 = v1->f3;
-tn_arr * t_30 = t_29;
-for (int64_t it_30 = 0; it_30 < t_30->len; it_30++) { 
-v7 = ((int32_t *)t_30->p)[it_30];
-S_game_data_Node * t_31 = f_new_object();
-v8 = t_31;
-static const struct { int32_t len; char d[5]; } s_32 = { 4, { 103,97,116,101,0 } };
-tn_arr * t_33 = v0->f13;
-int64_t t_34 = (int64_t)v7;
-if (__builtin_expect((uint64_t)t_34 >= (uint64_t)t_33->len, 0)) tn_panic(1, 128463143112, t_34, t_33->len);
-S_softlock_report__Gate * t_35 = ((S_softlock_report__Gate * *)t_33->p)[t_34];
-tn_str * t_36 = t_35->f0;
-S_game_data_Node * t_37 = f_text_of_game_data(t_36);
-f_put_game_data(v8, ((tn_str *)&s_32), t_37);
-static const struct { int32_t len; char d[3]; } s_38 = { 2, { 97,116,0 } };
-tn_arr * t_39 = v0->f13;
-int64_t t_40 = (int64_t)v7;
-if (__builtin_expect((uint64_t)t_40 >= (uint64_t)t_39->len, 0)) tn_panic(1, 128463143113, t_40, t_39->len);
-S_softlock_report__Gate * t_41 = ((S_softlock_report__Gate * *)t_39->p)[t_40];
-tn_arr * t_42 = t_41->f2;
-int64_t t_43 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_43 >= (uint64_t)t_42->len, 0)) tn_panic(1, 128463143113, t_43, t_42->len);
-int32_t t_44 = ((int32_t *)t_42->p)[t_43];
-S_game_data_Node * t_45 = f__point_softlock_report(v0, t_44, v2);
-f_put_game_data(v8, ((tn_str *)&s_38), t_45);
-tn_arr * t_46 = v6->f3;
+S_game_data_Node * t_33 = tn_keep_made(v15, &sv0, D_32);
 #if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(t_46->len == t_46->cap, 0)) tn_grow(t_46, 8);
+if (__builtin_expect(t_31->len == t_31->cap, 0)) tn_grow_in(t_31, 8, &sv0);
 #else
-if (__builtin_expect(t_46->len == t_46->cap, 0)) tn_grow(t_46, 4);
+if (__builtin_expect(t_31->len == t_31->cap, 0)) tn_grow_in(t_31, 4, &sv0);
 #endif
-((S_game_data_Node * *)t_46->p)[t_46->len++] = v8;
+((S_game_data_Node * *)t_31->p)[t_31->len++] = t_33;
+}
+}
+}
+tn_release(m_12); tn_del_round(dr_13);
+}
+tn_side_exit(&sv0); tn_del_out(dr_13);
+static const struct { int32_t len; char d[5]; } s_34 = { 4, { 104,97,118,101,0 } };
+f_put_game_data(v3, ((tn_str *)&s_34), v4);
+S_game_data_Node * t_35 = f_new_list();
+v6 = t_35;
+tn_arr * t_36 = v1->f3;
+tn_arr * t_37 = t_36;
+for (int64_t it_37 = 0; it_37 < t_37->len; it_37++) {
+v7 = ((int32_t *)t_37->p)[it_37];
+S_game_data_Node * t_38 = f_new_object();
+v8 = t_38;
+static const struct { int32_t len; char d[5]; } s_39 = { 4, { 103,97,116,101,0 } };
+tn_arr * t_40 = v0->f13;
+int64_t t_41 = (int64_t)v7;
+if (__builtin_expect((uint64_t)t_41 >= (uint64_t)t_40->len, 0)) tn_panic(1, 128463143112, t_41, t_40->len);
+S_softlock_report__Gate * t_42 = ((S_softlock_report__Gate * *)t_40->p)[t_41];
+tn_str * t_43 = t_42->f0;
+S_game_data_Node * t_44 = f_text_of_game_data(t_43);
+f_put_game_data(v8, ((tn_str *)&s_39), t_44);
+static const struct { int32_t len; char d[3]; } s_45 = { 2, { 97,116,0 } };
+tn_arr * t_46 = v0->f13;
+int64_t t_47 = (int64_t)v7;
+if (__builtin_expect((uint64_t)t_47 >= (uint64_t)t_46->len, 0)) tn_panic(1, 128463143113, t_47, t_46->len);
+S_softlock_report__Gate * t_48 = ((S_softlock_report__Gate * *)t_46->p)[t_47];
+tn_arr * t_49 = t_48->f2;
+int64_t t_50 = (int64_t)0;
+if (__builtin_expect((uint64_t)t_50 >= (uint64_t)t_49->len, 0)) tn_panic(1, 128463143113, t_50, t_49->len);
+int32_t t_51 = ((int32_t *)t_49->p)[t_50];
+S_game_data_Node * t_52 = f__point_softlock_report(v0, t_51, v2);
+f_put_game_data(v8, ((tn_str *)&s_45), t_52);
+tn_arr * t_53 = v6->f3;
+#if __SIZEOF_POINTER__ == 8
+if (__builtin_expect(t_53->len == t_53->cap, 0)) tn_grow(t_53, 8);
+#else
+if (__builtin_expect(t_53->len == t_53->cap, 0)) tn_grow(t_53, 4);
+#endif
+((S_game_data_Node * *)t_53->p)[t_53->len++] = v8;
 }
 
 
-static const struct { int32_t len; char d[12]; } s_47 = { 11, { 99,108,111,115,101,100,71,97,116,101,115,0 } };
-f_put_game_data(v3, ((tn_str *)&s_47), v6);
-S_game_data_Node * t_48 = f_new_list();
-v9 = t_48;
-tn_arr * t_49 = v1->f4;
-tn_arr * t_50 = t_49;
-for (int64_t it_50 = 0; it_50 < t_50->len; it_50++) { 
-v10 = ((int32_t *)t_50->p)[it_50];
-S_game_data_Node * t_51 = f_new_object();
-v11 = t_51;
+static const struct { int32_t len; char d[12]; } s_54 = { 11, { 99,108,111,115,101,100,71,97,116,101,115,0 } };
+f_put_game_data(v3, ((tn_str *)&s_54), v6);
+S_game_data_Node * t_55 = f_new_list();
+v9 = t_55;
+tn_arr * t_56 = v1->f4;
+tn_arr * t_57 = t_56;
+for (int64_t it_57 = 0; it_57 < t_57->len; it_57++) {
+v10 = ((int32_t *)t_57->p)[it_57];
+S_game_data_Node * t_58 = f_new_object();
+v11 = t_58;
 v17 = v11;
-tn_arr * t_52 = v0->f15;
-int64_t t_53 = (int64_t)v10;
-if (__builtin_expect((uint64_t)t_53 >= (uint64_t)t_52->len, 0)) tn_panic(1, 128463143120, t_53, t_52->len);
-S_softlock_report__Act * t_54 = ((S_softlock_report__Act * *)t_52->p)[t_53];
-tn_str * t_55 = t_54->f0;
-S_game_data_Node * t_56 = f_text_of_game_data(t_55);
-v19 = t_56;
-static const struct { int32_t len; char d[4]; } s_57 = { 3, { 102,111,114,0 } };
-int32_t t_58 = f_place_game_data(v17, ((tn_str *)&s_57));
-v20 = t_58;
+tn_arr * t_59 = v0->f15;
+int64_t t_60 = (int64_t)v10;
+if (__builtin_expect((uint64_t)t_60 >= (uint64_t)t_59->len, 0)) tn_panic(1, 128463143120, t_60, t_59->len);
+S_softlock_report__Act * t_61 = ((S_softlock_report__Act * *)t_59->p)[t_60];
+tn_str * t_62 = t_61->f0;
+S_game_data_Node * t_63 = f_text_of_game_data(t_62);
+v19 = t_63;
+static const struct { int32_t len; char d[4]; } s_64 = { 3, { 102,111,114,0 } };
+int32_t t_65 = f_place_game_data(v17, ((tn_str *)&s_64));
+v20 = t_65;
 if ((v20 >= 0)) {
-tn_arr * t_59 = v17->f3;
-int64_t t_60 = (int64_t)v20;
-if (__builtin_expect((uint64_t)t_60 >= (uint64_t)t_59->len, 0)) tn_panic(1, 9395241037, t_60, t_59->len);
-((S_game_data_Node * *)t_59->p)[t_60] = v19;
+tn_arr * t_66 = v17->f3;
+int64_t t_67 = (int64_t)v20;
+if (__builtin_expect((uint64_t)t_67 >= (uint64_t)t_66->len, 0)) tn_panic(1, 9395241037, t_67, t_66->len);
+((S_game_data_Node * *)t_66->p)[t_67] = v19;
 } else {
-tn_arr * t_61 = v17->f2;
-static const struct { int32_t len; char d[4]; } s_62 = { 3, { 102,111,114,0 } };
+tn_arr * t_68 = v17->f2;
+static const struct { int32_t len; char d[4]; } s_69 = { 3, { 102,111,114,0 } };
 #if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(t_61->len == t_61->cap, 0)) tn_grow(t_61, 8);
+if (__builtin_expect(t_68->len == t_68->cap, 0)) tn_grow(t_68, 8);
 #else
-if (__builtin_expect(t_61->len == t_61->cap, 0)) tn_grow(t_61, 4);
+if (__builtin_expect(t_68->len == t_68->cap, 0)) tn_grow(t_68, 4);
 #endif
-((tn_str * *)t_61->p)[t_61->len++] = ((tn_str *)&s_62);
-tn_arr * t_63 = v17->f3;
+((tn_str * *)t_68->p)[t_68->len++] = ((tn_str *)&s_69);
+tn_arr * t_70 = v17->f3;
 #if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(t_63->len == t_63->cap, 0)) tn_grow(t_63, 8);
+if (__builtin_expect(t_70->len == t_70->cap, 0)) tn_grow(t_70, 8);
 #else
-if (__builtin_expect(t_63->len == t_63->cap, 0)) tn_grow(t_63, 4);
+if (__builtin_expect(t_70->len == t_70->cap, 0)) tn_grow(t_70, 4);
 #endif
-((S_game_data_Node * *)t_63->p)[t_63->len++] = v19;
+((S_game_data_Node * *)t_70->p)[t_70->len++] = v19;
 }
 v21 = v11;
-tn_arr * t_64 = v0->f15;
-int64_t t_65 = (int64_t)v10;
-if (__builtin_expect((uint64_t)t_65 >= (uint64_t)t_64->len, 0)) tn_panic(1, 128463143121, t_65, t_64->len);
-S_softlock_report__Act * t_66 = ((S_softlock_report__Act * *)t_64->p)[t_65];
-tn_arr * t_67 = t_66->f3;
-tn_arr *x_68 = t_67;
-int64_t n_68 = x_68->len;
-S_softlock_report__Need *p_68 = x_68->p;
+tn_arr * t_71 = v0->f15;
+int64_t t_72 = (int64_t)v10;
+if (__builtin_expect((uint64_t)t_72 >= (uint64_t)t_71->len, 0)) tn_panic(1, 128463143121, t_72, t_71->len);
+S_softlock_report__Act * t_73 = ((S_softlock_report__Act * *)t_71->p)[t_72];
+tn_arr * t_74 = t_73->f3;
+tn_arr *x_75 = t_74;
+int64_t n_75 = x_75->len;
+S_softlock_report__Need *p_75 = x_75->p;
 #if __SIZEOF_POINTER__ == 8
-tn_arr *t_68 = tn_arr_new(n_68, 8, 128463143121);
+tn_arr *t_75 = tn_arr_new(n_75, 8, 128463143121);
 #else
-tn_arr *t_68 = tn_arr_new(n_68, 4, 128463143121);
+tn_arr *t_75 = tn_arr_new(n_75, 4, 128463143121);
 #endif
-tn_str * *o_68 = t_68->p;
-struct c_mesh_reduce_305 c_mesh_reduce_305 = { p_68, o_68, v0 };
-if (tn_par(w_mesh_reduce_288, &c_mesh_reduce_305, sizeof c_mesh_reduce_305, n_68, 624, 0)) {
+tn_str * *o_75 = t_75->p;
+struct c_mesh_reduce_305 c_mesh_reduce_305 = { p_75, o_75, v0 };
+if (tn_par(w_mesh_reduce_288, &c_mesh_reduce_305, sizeof c_mesh_reduce_305, n_75, 624, 0)) {
 } else {
-for (int64_t i_68 = 0; i_68 < n_68; i_68++) {
-v12 = p_68[i_68];
-tn_arr * t_69 = v0->f12;
-int32_t t_70 = v12.f0;
-int64_t t_71 = (int64_t)t_70;
-if (__builtin_expect((uint64_t)t_71 >= (uint64_t)t_69->len, 0)) tn_panic(1, 128463143121, t_71, t_69->len);
-tn_str * t_72 = ((tn_str * *)t_69->p)[t_71];
-static const struct { int32_t len; char d[2]; } s_73 = { 1, { 32,0 } };
-int32_t t_74 = v12.f1;
-tn_str * t_75 = f__sign_softlock_report(t_74);
-static const struct { int32_t len; char d[2]; } s_76 = { 1, { 32,0 } };
-int64_t t_77 = v12.f2;
-_Alignas(8) char b_78[72];
-tn_str * t_79 = tn_str_int_at(b_78, t_77);
-tn_str * t_80 = tn_concat_n((tn_str *[]){ t_72, ((tn_str *)&s_73), t_75, ((tn_str *)&s_76), t_79 }, 5);
-o_68[i_68] = t_80;
+for (int64_t i_75 = 0; i_75 < n_75; i_75++) {
+v12 = p_75[i_75];
+tn_arr * t_76 = v0->f12;
+int32_t t_77 = v12.f0;
+int64_t t_78 = (int64_t)t_77;
+if (__builtin_expect((uint64_t)t_78 >= (uint64_t)t_76->len, 0)) tn_panic(1, 128463143121, t_78, t_76->len);
+tn_str * t_79 = ((tn_str * *)t_76->p)[t_78];
+static const struct { int32_t len; char d[2]; } s_80 = { 1, { 32,0 } };
+int32_t t_81 = v12.f1;
+tn_str * t_82 = f__sign_softlock_report(t_81);
+static const struct { int32_t len; char d[2]; } s_83 = { 1, { 32,0 } };
+int64_t t_84 = v12.f2;
+_Alignas(8) char b_85[72];
+tn_str * t_86 = tn_str_int_at(b_85, t_84);
+tn_str * t_87 = tn_concat_n((tn_str *[]){ t_79, ((tn_str *)&s_80), t_82, ((tn_str *)&s_83), t_86 }, 5);
+o_75[i_75] = t_87;
 }
 }
-S_game_data_Node * t_81 = f__texts_softlock_report(t_68);
-v23 = t_81;
-static const struct { int32_t len; char d[6]; } s_82 = { 5, { 110,101,101,100,115,0 } };
-int32_t t_83 = f_place_game_data(v21, ((tn_str *)&s_82));
-v24 = t_83;
+S_game_data_Node * t_88 = f__texts_softlock_report(t_75);
+v23 = t_88;
+static const struct { int32_t len; char d[6]; } s_89 = { 5, { 110,101,101,100,115,0 } };
+int32_t t_90 = f_place_game_data(v21, ((tn_str *)&s_89));
+v24 = t_90;
 if ((v24 >= 0)) {
-tn_arr * t_84 = v21->f3;
-int64_t t_85 = (int64_t)v24;
-if (__builtin_expect((uint64_t)t_85 >= (uint64_t)t_84->len, 0)) tn_panic(1, 9395241037, t_85, t_84->len);
-((S_game_data_Node * *)t_84->p)[t_85] = v23;
+tn_arr * t_91 = v21->f3;
+int64_t t_92 = (int64_t)v24;
+if (__builtin_expect((uint64_t)t_92 >= (uint64_t)t_91->len, 0)) tn_panic(1, 9395241037, t_92, t_91->len);
+((S_game_data_Node * *)t_91->p)[t_92] = v23;
 } else {
-tn_arr * t_86 = v21->f2;
-static const struct { int32_t len; char d[6]; } s_87 = { 5, { 110,101,101,100,115,0 } };
+tn_arr * t_93 = v21->f2;
+static const struct { int32_t len; char d[6]; } s_94 = { 5, { 110,101,101,100,115,0 } };
 #if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(t_86->len == t_86->cap, 0)) tn_grow(t_86, 8);
+if (__builtin_expect(t_93->len == t_93->cap, 0)) tn_grow(t_93, 8);
 #else
-if (__builtin_expect(t_86->len == t_86->cap, 0)) tn_grow(t_86, 4);
+if (__builtin_expect(t_93->len == t_93->cap, 0)) tn_grow(t_93, 4);
 #endif
-((tn_str * *)t_86->p)[t_86->len++] = ((tn_str *)&s_87);
-tn_arr * t_88 = v21->f3;
+((tn_str * *)t_93->p)[t_93->len++] = ((tn_str *)&s_94);
+tn_arr * t_95 = v21->f3;
 #if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(t_88->len == t_88->cap, 0)) tn_grow(t_88, 8);
+if (__builtin_expect(t_95->len == t_95->cap, 0)) tn_grow(t_95, 8);
 #else
-if (__builtin_expect(t_88->len == t_88->cap, 0)) tn_grow(t_88, 4);
+if (__builtin_expect(t_95->len == t_95->cap, 0)) tn_grow(t_95, 4);
 #endif
-((S_game_data_Node * *)t_88->p)[t_88->len++] = v23;
+((S_game_data_Node * *)t_95->p)[t_95->len++] = v23;
 }
-tn_arr * t_89 = v9->f3;
+tn_arr * t_96 = v9->f3;
 #if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(t_89->len == t_89->cap, 0)) tn_grow(t_89, 8);
+if (__builtin_expect(t_96->len == t_96->cap, 0)) tn_grow(t_96, 8);
 #else
-if (__builtin_expect(t_89->len == t_89->cap, 0)) tn_grow(t_89, 4);
+if (__builtin_expect(t_96->len == t_96->cap, 0)) tn_grow(t_96, 4);
 #endif
-((S_game_data_Node * *)t_89->p)[t_89->len++] = v11;
+((S_game_data_Node * *)t_96->p)[t_96->len++] = v11;
 }
 
 
-static const struct { int32_t len; char d[8]; } s_90 = { 7, { 109,105,115,115,105,110,103,0 } };
-f_put_game_data(v3, ((tn_str *)&s_90), v9);
+static const struct { int32_t len; char d[8]; } s_97 = { 7, { 109,105,115,115,105,110,103,0 } };
+f_put_game_data(v3, ((tn_str *)&s_97), v9);
 return v3;
 }
 static S_game_data_Node * f_report_softlock_report(S_softlock_report_Look * v0, tn_str * v1, void * v2) {
@@ -46007,7 +45576,7 @@ S_game_data_Node * t_38 = f_new_list();
 v4 = t_38;
 tn_arr * t_39 = v0->f16;
 tn_arr * t_40 = t_39;
-for (int64_t it_40 = 0; it_40 < t_40->len; it_40++) { 
+for (int64_t it_40 = 0; it_40 < t_40->len; it_40++) {
 v5 = ((S_softlock_report__Finding * *)t_40->p)[it_40];
 tn_arr * t_41 = v4->f3;
 S_game_data_Node * t_42 = f__finding(v0, v5, v2);
@@ -46033,7 +45602,7 @@ uint8_t t_50 = (t_49 == 3);
 switch (t_50) {
 case INT64_C(1):
 {
-tn_arr * t_51 = tn_del_arr_new(0, 0, 4, 5151, 128463143144);
+tn_arr * t_51 = tn_del_arr_new(0, 0, 4, 5153, 128463143144);
 t_48 = t_51;
 break;
 }
@@ -46105,12 +45674,12 @@ int32_t t_1 = v0->f3;
 int32_t t_2; if (__builtin_expect(__builtin_sub_overflow(t_1, v3, &t_2), 0)) tn_panic(217, 128463143164, 0, 0);
 int32_t t_3 = t_2;
 {
-for (v4 = v3; v4 < t_3; v4++) { 
+for (v4 = v3; v4 < t_3; v4++) {
 int32_t t_4 = v0->f3;
 int32_t t_5; if (__builtin_expect(__builtin_sub_overflow(t_4, v3, &t_5), 0)) tn_panic(217, 128463143165, 0, 0);
 int32_t t_6 = t_5;
 {
-for (v5 = v3; v5 < t_6; v5++) { 
+for (v5 = v3; v5 < t_6; v5++) {
 int32_t t_7 = v0->f4;
 if (__builtin_expect(t_7 == 0, 0)) tn_panic(2, 128463143165, 0, 0);
 if (__builtin_expect(t_7 == -1 && v1 == INT32_MIN, 0)) tn_panic(3, 128463143165, 0, 0);
@@ -46179,17 +45748,17 @@ v7 = t_15;
 int32_t t_16; if (__builtin_expect(__builtin_add_overflow(v7, 1, &t_16), 0)) tn_panic(217, 128463143177, 0, 0);
 int32_t t_17 = t_16;
 {
-for (v8 = 0; v8 < t_17; v8++) { 
+for (v8 = 0; v8 < t_17; v8++) {
 int32_t t_18 = tn_f2i32((v3 + (((v5 - v3) * ((double)v8)) / ((double)v7))));
 v9 = t_18;
 int32_t t_19 = tn_f2i32((v4 + (((v6 - v4) * ((double)v8)) / ((double)v7))));
 v10 = t_19;
 int32_t t_20 = (-1);
 {
-for (v11 = t_20; v11 < 2; v11++) { 
+for (v11 = t_20; v11 < 2; v11++) {
 int32_t t_21 = (-1);
 {
-for (v12 = t_21; v12 < 2; v12++) { 
+for (v12 = t_21; v12 < 2; v12++) {
 int32_t t_22; if (__builtin_expect(__builtin_add_overflow(v9, v11, &t_22), 0)) tn_panic(217, 128463143181, 0, 0);
 int32_t t_23; if (__builtin_expect(__builtin_add_overflow(v10, v12, &t_23), 0)) tn_panic(217, 128463143181, 0, 0);
 f__dot_softlock_report(v0, t_22, t_23, 16777215);
@@ -46231,11 +45800,11 @@ v5 = t_9;
 int32_t t_10 = (v3 + 1);
 int32_t t_11 = (- v3);
 {
-for (v6 = t_11; v6 < t_10; v6++) { 
+for (v6 = t_11; v6 < t_10; v6++) {
 int32_t t_12 = (v3 + 1);
 int32_t t_13 = (- v3);
 {
-for (v7 = t_13; v7 < t_12; v7++) { 
+for (v7 = t_13; v7 < t_12; v7++) {
 int32_t t_14; if (__builtin_expect(__builtin_mul_overflow(v7, v7, &t_14), 0)) tn_panic(217, 128463143192, 0, 0);
 int32_t t_15; if (__builtin_expect(__builtin_mul_overflow(v6, v6, &t_15), 0)) tn_panic(217, 128463143192, 0, 0);
 int32_t t_16; if (__builtin_expect(__builtin_add_overflow(t_14, t_15, &t_16), 0)) tn_panic(217, 128463143192, 0, 0);
@@ -46280,7 +45849,7 @@ int32_t t_4 = t_3->len;
 t_2 = (v2 >= t_4);
 }
 if (t_2) {
-tn_arr * t_5 = tn_del_arr_new(0, 0, 1, 5146, 128463143201);
+tn_arr * t_5 = tn_del_arr_new(0, 0, 1, 5148, 128463143201);
 S_softlock_report_Picture * t_6 = tn_alloc(sizeof(S_softlock_report_Picture));
 t_6->f0 = t_5;
 t_6->f1 = 0;
@@ -46309,7 +45878,7 @@ int32_t t_19; if (__builtin_expect(__builtin_mul_overflow(t_18, v5, &t_19), 0)) 
 v7 = t_19;
 int32_t t_20; if (__builtin_expect(__builtin_mul_overflow(v6, v7, &t_20), 0)) tn_panic(217, 128463143206, 0, 0);
 int32_t t_21; if (__builtin_expect(__builtin_mul_overflow(t_20, 4, &t_21), 0)) tn_panic(217, 128463143206, 0, 0);
-tn_arr * t_22 = tn_arr_fill(t_21, &(uint8_t){ 255 }, 1, 128463143206);
+tn_arr * t_22 = tn_del_arr_fill(t_21, &(uint8_t){ 255 }, 1, 5148, 128463143206);
 v8 = t_22;
 int32_t t_23 = v0->f7;
 S_softlock_report__Sheet * t_24 = tn_alloc(sizeof(S_softlock_report__Sheet));
@@ -46322,8 +45891,8 @@ v9 = t_24;
 int32_t t_25 = v0->f9;
 int32_t t_26 = t_25;
 int64_t l_27 = v1->len; void *d_27 = (void *)v1->p;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_26, l_27), 1, 1.0)) {
-for (v10 = 0; v10 < t_26; v10++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_26, l_27), 1), 1, 1.0)) {
+for (v10 = 0; v10 < t_26; v10++) {
 int32_t t_28;
 int32_t t_29 = ((tn_u8 *)d_27)[(int64_t)v10];
 uint8_t t_30 = (t_29 != 0);
@@ -46341,7 +45910,7 @@ break;
 f__cell_softlock_report(v9, v10, t_28, 0);
 }
 } else {
-for (v10 = 0; v10 < t_26; v10++) { 
+for (v10 = 0; v10 < t_26; v10++) {
 int32_t t_31;
 int64_t t_32 = (int64_t)v10;
 if (__builtin_expect((uint64_t)t_32 >= (uint64_t)l_27, 0)) tn_panic(1, 128463143208, t_32, l_27);
@@ -46366,7 +45935,7 @@ f__cell_softlock_report(v9, v10, t_31, 0);
 tn_arr * t_35 = v0->f13;
 tn_arr * t_36 = t_35;
 int32_t t_37 = t_36->len;
-for (int64_t it_36 = 0; it_36 < t_37; it_36++) { 
+for (int64_t it_36 = 0; it_36 < t_37; it_36++) {
 v11 = ((S_softlock_report__Gate * *)t_36->p)[it_36];
 uint8_t t_38 = v11->f1;
 if (t_38) {
@@ -46375,7 +45944,7 @@ continue;
 tn_arr * t_39 = v11->f2;
 tn_arr * t_40 = t_39;
 int32_t t_41 = t_40->len;
-for (int64_t it_40 = 0; it_40 < t_41; it_40++) { 
+for (int64_t it_40 = 0; it_40 < t_41; it_40++) {
 v12 = ((int32_t *)t_40->p)[it_40];
 f__cell_softlock_report(v9, v12, 14715436, 0);
 }
@@ -46387,7 +45956,7 @@ f__cell_softlock_report(v9, v12, 14715436, 0);
 tn_arr * t_42 = v4->f1;
 tn_arr * t_43 = t_42;
 int32_t t_44 = t_43->len;
-for (int64_t it_43 = 0; it_43 < t_44; it_43++) { 
+for (int64_t it_43 = 0; it_43 < t_44; it_43++) {
 v13 = ((int32_t *)t_43->p)[it_43];
 f__cell_softlock_report(v9, v13, 11745327, 0);
 }
@@ -46396,7 +45965,7 @@ f__cell_softlock_report(v9, v13, 11745327, 0);
 tn_arr * t_45 = v4->f3;
 tn_arr * t_46 = t_45;
 int32_t t_47 = t_46->len;
-for (int64_t it_46 = 0; it_46 < t_47; it_46++) { 
+for (int64_t it_46 = 0; it_46 < t_47; it_46++) {
 v14 = ((int32_t *)t_46->p)[it_46];
 tn_arr * t_48 = v0->f13;
 int64_t t_49 = (int64_t)v14;
@@ -46405,7 +45974,7 @@ S_softlock_report__Gate * t_50 = ((S_softlock_report__Gate * *)t_48->p)[t_49];
 tn_arr * t_51 = t_50->f2;
 tn_arr * t_52 = t_51;
 int32_t t_53 = t_52->len;
-for (int64_t it_52 = 0; it_52 < t_53; it_52++) { 
+for (int64_t it_52 = 0; it_52 < t_53; it_52++) {
 v15 = ((int32_t *)t_52->p)[it_52];
 f__cell_softlock_report(v9, v15, 14715436, 0);
 }
@@ -46417,7 +45986,7 @@ f__cell_softlock_report(v9, v15, 14715436, 0);
 tn_arr * t_54 = v0->f15;
 tn_arr * t_55 = t_54;
 int32_t t_56 = t_55->len;
-for (int64_t it_55 = 0; it_55 < t_56; it_55++) { 
+for (int64_t it_55 = 0; it_55 < t_56; it_55++) {
 v16 = ((S_softlock_report__Act * *)t_55->p)[it_55];
 uint8_t t_57 = v16->f1;
 if ((!t_57)) {
@@ -46426,7 +45995,7 @@ continue;
 tn_arr * t_58 = v16->f2;
 tn_arr * t_59 = t_58;
 int32_t t_60 = t_59->len;
-for (int64_t it_59 = 0; it_59 < t_60; it_59++) { 
+for (int64_t it_59 = 0; it_59 < t_60; it_59++) {
 v17 = ((int32_t *)t_59->p)[it_59];
 int32_t t_61;
 uint8_t t_62 = (v5 > 4);
@@ -46452,7 +46021,7 @@ v18 = (-1);
 tn_arr * t_63 = v4->f0;
 tn_arr * t_64 = t_63;
 int32_t t_65 = t_64->len;
-for (int64_t it_64 = 0; it_64 < t_65; it_64++) { 
+for (int64_t it_64 = 0; it_64 < t_65; it_64++) {
 v19 = ((S_softlock_report__Move *)t_64->p)[it_64];
 int32_t t_66 = v19.f2;
 if ((t_66 >= 0)) {
@@ -46476,7 +46045,7 @@ v18 = t_71;
 tn_arr * t_72 = v4->f0;
 tn_arr * t_73 = t_72;
 int32_t t_74 = t_73->len;
-for (int64_t it_73 = 0; it_73 < t_74; it_73++) { 
+for (int64_t it_73 = 0; it_73 < t_74; it_73++) {
 v20 = ((S_softlock_report__Move *)t_73->p)[it_73];
 int32_t t_75 = v20.f2;
 if ((t_75 >= 0)) {
@@ -46516,8 +46085,8 @@ tn_arr * t_1 = v0->f1;
 int32_t t_2 = t_1->len;
 v1 = t_2;
 tn_arr * t_3 = tn_arr_new(0, sizeof(S_touch_screen_TouchTrack), 26591887441);
-tn_arr * t_4 = tn_arr_fill(v1, &(uint8_t){ 0 }, 1, 26591887441);
-tn_arr * t_5 = tn_arr_fill(v1, &(uint8_t){ 0 }, 1, 26591887441);
+tn_arr * t_4 = tn_del_arr_fill(v1, &(uint8_t){ 0 }, 1, 5160, 26591887441);
+tn_arr * t_5 = tn_del_arr_fill(v1, &(uint8_t){ 0 }, 1, 5160, 26591887441);
 S_touch_screen_TouchMemory * t_6 = tn_alloc(sizeof(S_touch_screen_TouchMemory));
 t_6->f0 = t_3;
 t_6->f1 = t_4;
@@ -46561,232 +46130,236 @@ float t_6 = tn_max_f32((0.0f), v3);
 v1->f3 = (t_5 + t_6);
 tn_arr * t_7 = v0->f1;
 int32_t t_8 = t_7->len;
-tn_arr * t_9 = tn_arr_fill(t_8, &(uint8_t){ 0 }, 1, 26591887456);
+tn_arr * t_9 = tn_del_arr_fill(t_8, &(uint8_t){ 0 }, 1, 5160, 26591887456);
 v5 = t_9;
 tn_arr * t_10 = v2;
-for (int64_t it_10 = 0; it_10 < t_10->len; it_10++) { 
+tn_side sv0; tn_side_enter(&sv0);
+char *m_11 = tn_mark();
+int64_t dr_12 = tn_del_in();
+for (int64_t it_10 = 0; it_10 < t_10->len; it_10++) { tn_release(m_11); tn_del_round(dr_12);
 v6 = ((S_touch_screen_ScreenFinger *)t_10->p)[it_10];
 v7 = 0;
-for (;;) { 
-tn_arr * t_11 = v1->f0;
-int32_t t_12 = t_11->len;
-uint8_t t_13 = (v7 < t_12);
-if (t_13) {
-tn_arr * t_14 = v1->f0;
-int64_t t_15 = (int64_t)v7;
-if (__builtin_expect((uint64_t)t_15 >= (uint64_t)t_14->len, 0)) tn_panic(1, 26591887459, t_15, t_14->len);
-int64_t t_16 = ((S_touch_screen_TouchTrack *)t_14->p)[t_15].f0;
-int64_t t_17 = v6.f0;
-t_13 = (t_16 < t_17);
+for (;;) {
+tn_arr * t_13 = v1->f0;
+int32_t t_14 = t_13->len;
+uint8_t t_15 = (v7 < t_14);
+if (t_15) {
+tn_arr * t_16 = v1->f0;
+int64_t t_17 = (int64_t)v7;
+if (__builtin_expect((uint64_t)t_17 >= (uint64_t)t_16->len, 0)) tn_panic(1, 26591887459, t_17, t_16->len);
+int64_t t_18 = ((S_touch_screen_TouchTrack *)t_16->p)[t_17].f0;
+int64_t t_19 = v6.f0;
+t_15 = (t_18 < t_19);
 }
-if (!t_13) break;
+if (!t_15) break;
 v7 = (v7 + 1);
 }
 
 
-tn_arr * t_18 = v1->f0;
-int32_t t_19 = t_18->len;
-uint8_t t_20 = (v7 == t_19);
-if (!t_20) {
-tn_arr * t_21 = v1->f0;
-int64_t t_22 = (int64_t)v7;
-if (__builtin_expect((uint64_t)t_22 >= (uint64_t)t_21->len, 0)) tn_panic(1, 26591887460, t_22, t_21->len);
-int64_t t_23 = ((S_touch_screen_TouchTrack *)t_21->p)[t_22].f0;
-int64_t t_24 = v6.f0;
-t_20 = (t_23 != t_24);
+tn_arr * t_20 = v1->f0;
+int32_t t_21 = t_20->len;
+uint8_t t_22 = (v7 == t_21);
+if (!t_22) {
+tn_arr * t_23 = v1->f0;
+int64_t t_24 = (int64_t)v7;
+if (__builtin_expect((uint64_t)t_24 >= (uint64_t)t_23->len, 0)) tn_panic(1, 26591887460, t_24, t_23->len);
+int64_t t_25 = ((S_touch_screen_TouchTrack *)t_23->p)[t_24].f0;
+int64_t t_26 = v6.f0;
+t_22 = (t_25 != t_26);
 }
-if (t_20) {
-uint8_t t_25 = v6.f3;
-if ((!t_25)) {
+if (t_22) {
+uint8_t t_27 = v6.f3;
+if ((!t_27)) {
 continue;
-}
-tn_arr * t_26 = v1->f0;
-S_touch_screen_TouchTrack t_27 = f__start_touch_screen(v0, v1, v6);
-if (__builtin_expect(t_26->len == t_26->cap, 0)) tn_grow_in(t_26, sizeof(S_touch_screen_TouchTrack), ks);
-*(S_touch_screen_TouchTrack *)tn_insert(t_26, v7, sizeof(S_touch_screen_TouchTrack), 26591887462) = t_27;
 }
 tn_arr * t_28 = v1->f0;
-int64_t t_29 = (int64_t)v7;
-if (__builtin_expect((uint64_t)t_29 >= (uint64_t)t_28->len, 0)) tn_panic(1, 26591887464, t_29, t_28->len);
-S_touch_screen_TouchTrack t_30 = ((S_touch_screen_TouchTrack *)t_28->p)[t_29];
-v8 = t_30;
-float t_31 = v6.f1;
-v8.f3 = t_31;
-float t_32 = v6.f2;
-v8.f4 = t_32;
-tn_arr * t_33 = v1->f0;
-int64_t t_34 = (int64_t)v7;
-if (__builtin_expect((uint64_t)t_34 >= (uint64_t)t_33->len, 0)) tn_panic(1, 26591887467, t_34, t_33->len);
-((S_touch_screen_TouchTrack *)t_33->p)[t_34] = v8;
-int32_t t_35 = v8.f6;
-uint8_t t_36 = (t_35 < 0);
-if (t_36) {
-int32_t t_37 = v8.f7;
-t_36 = (t_37 < 0);
+S_touch_screen_TouchTrack t_29 = f__start_touch_screen(v0, v1, v6);
+if (__builtin_expect(t_28->len == t_28->cap, 0)) tn_grow_in(t_28, sizeof(S_touch_screen_TouchTrack), (ks ? ks : &sv0));
+*(S_touch_screen_TouchTrack *)tn_insert(t_28, v7, sizeof(S_touch_screen_TouchTrack), 26591887462) = t_29;
 }
-v9 = t_36;
-uint8_t t_38 = v6.f3;
-if ((!t_38)) {
+tn_arr * t_30 = v1->f0;
+int64_t t_31 = (int64_t)v7;
+if (__builtin_expect((uint64_t)t_31 >= (uint64_t)t_30->len, 0)) tn_panic(1, 26591887464, t_31, t_30->len);
+S_touch_screen_TouchTrack t_32 = ((S_touch_screen_TouchTrack *)t_30->p)[t_31];
+v8 = t_32;
+float t_33 = v6.f1;
+v8.f3 = t_33;
+float t_34 = v6.f2;
+v8.f4 = t_34;
+tn_arr * t_35 = v1->f0;
+int64_t t_36 = (int64_t)v7;
+if (__builtin_expect((uint64_t)t_36 >= (uint64_t)t_35->len, 0)) tn_panic(1, 26591887467, t_36, t_35->len);
+((S_touch_screen_TouchTrack *)t_35->p)[t_36] = v8;
+int32_t t_37 = v8.f6;
+uint8_t t_38 = (t_37 < 0);
+if (t_38) {
+int32_t t_39 = v8.f7;
+t_38 = (t_39 < 0);
+}
+v9 = t_38;
+uint8_t t_40 = v6.f3;
+if ((!t_40)) {
 if (v9) {
-tn_arr * t_39 = v4->f2;
-f__lift_touch_screen(v0, v1, v8, t_39);
+tn_arr * t_41 = v4->f2;
+tn_ks = &sv0; tn_ksd = 0;
+f__lift_touch_screen(v0, v1, v8, t_41);
 }
-tn_arr * t_40 = v1->f0;
-int64_t t_41 = (int64_t)v7;
-if (__builtin_expect((uint64_t)t_41 >= (uint64_t)t_40->len, 0)) tn_panic(1, 26591887471, t_41, t_40->len);
-S_touch_screen_TouchTrack t_42 = ((S_touch_screen_TouchTrack *)t_40->p)[t_41];
-tn_remove_at(t_40, t_41, sizeof(S_touch_screen_TouchTrack));
+tn_arr * t_42 = v1->f0;
+int64_t t_43 = (int64_t)v7;
+if (__builtin_expect((uint64_t)t_43 >= (uint64_t)t_42->len, 0)) tn_panic(1, 26591887471, t_43, t_42->len);
+S_touch_screen_TouchTrack t_44 = ((S_touch_screen_TouchTrack *)t_42->p)[t_43];
+tn_remove_at(t_42, t_43, sizeof(S_touch_screen_TouchTrack));
 continue;
 }
-uint8_t t_43 = v9;
-if (t_43) {
-uint8_t t_44 = v8.f8;
-t_43 = (!t_44);
-}
-uint8_t t_45 = t_43;
+uint8_t t_45 = v9;
 if (t_45) {
-float t_46 = v1->f3;
-float t_47 = v8.f5;
-float t_48 = v0->f3;
-t_45 = ((t_46 - t_47) >= t_48);
+uint8_t t_46 = v8.f8;
+t_45 = (!t_46);
 }
-uint8_t t_49 = t_45;
-if (t_49) {
-float t_50 = v8.f3;
-float t_51 = v8.f4;
-float t_52 = v8.f1;
-float t_53 = v8.f2;
-float t_54 = v0->f5;
-uint8_t t_55 = f__near_touch_screen(t_50, t_51, t_52, t_53, t_54);
-t_49 = t_55;
+uint8_t t_47 = t_45;
+if (t_47) {
+float t_48 = v1->f3;
+float t_49 = v8.f5;
+float t_50 = v0->f3;
+t_47 = ((t_48 - t_49) >= t_50);
 }
-if (t_49) {
+uint8_t t_51 = t_47;
+if (t_51) {
+float t_52 = v8.f3;
+float t_53 = v8.f4;
+float t_54 = v8.f1;
+float t_55 = v8.f2;
+float t_56 = v0->f5;
+uint8_t t_57 = f__near_touch_screen(t_52, t_53, t_54, t_55, t_56);
+t_51 = t_57;
+}
+if (t_51) {
 v8.f8 = 1;
-tn_arr * t_56 = v1->f0;
-int64_t t_57 = (int64_t)v7;
-if (__builtin_expect((uint64_t)t_57 >= (uint64_t)t_56->len, 0)) tn_panic(1, 26591887476, t_57, t_56->len);
-((S_touch_screen_TouchTrack *)t_56->p)[t_57] = v8;
-tn_arr * t_58 = v4->f2;
-float t_59 = v8.f3;
-float t_60 = v8.f4;
-S_touch_screen_TouchGesture t_61 = f__gesture(2, t_59, t_60);
-if (__builtin_expect(t_58->len == t_58->cap, 0)) tn_grow(t_58, sizeof(S_touch_screen_TouchGesture));
-((S_touch_screen_TouchGesture *)t_58->p)[t_58->len++] = t_61;
+tn_arr * t_58 = v1->f0;
+int64_t t_59 = (int64_t)v7;
+if (__builtin_expect((uint64_t)t_59 >= (uint64_t)t_58->len, 0)) tn_panic(1, 26591887476, t_59, t_58->len);
+((S_touch_screen_TouchTrack *)t_58->p)[t_59] = v8;
+tn_arr * t_60 = v4->f2;
+float t_61 = v8.f3;
+float t_62 = v8.f4;
+S_touch_screen_TouchGesture t_63 = f__gesture(2, t_61, t_62);
+if (__builtin_expect(t_60->len == t_60->cap, 0)) tn_grow_in(t_60, sizeof(S_touch_screen_TouchGesture), &sv0);
+((S_touch_screen_TouchGesture *)t_60->p)[t_60->len++] = t_63;
 }
-int32_t t_62 = v8.f6;
-if ((t_62 >= 0)) {
-int32_t t_63 = v8.f6;
-int64_t t_64 = (int64_t)t_63;
-if (__builtin_expect((uint64_t)t_64 >= (uint64_t)v5->len, 0)) tn_panic(1, 26591887479, t_64, v5->len);
-((tn_u8 *)v5->p)[t_64] = 1;
+int32_t t_64 = v8.f6;
+if ((t_64 >= 0)) {
+int32_t t_65 = v8.f6;
+int64_t t_66 = (int64_t)t_65;
+if (__builtin_expect((uint64_t)t_66 >= (uint64_t)v5->len, 0)) tn_panic(1, 26591887479, t_66, v5->len);
+((tn_u8 *)v5->p)[t_66] = 1;
 }
 }
-
-
-tn_arr * t_65 = v0->f0;
-int32_t t_66 = t_65->len;
-int32_t t_67 = t_66;
+tn_release(m_11); tn_del_round(dr_12);
+tn_side_exit(&sv0); tn_del_out(dr_12);
+tn_arr * t_67 = v0->f0;
+int32_t t_68 = t_67->len;
+int32_t t_69 = t_68;
 {
-for (v10 = 0; v10 < t_67; v10++) { 
-tn_arr * t_68 = v4->f0;
-tn_arr * t_69 = v0->f0;
-int64_t t_70 = (int64_t)v10;
-if (__builtin_expect((uint64_t)t_70 >= (uint64_t)t_69->len, 0)) tn_panic(1, 26591887481, t_70, t_69->len);
-S_touch_screen_TouchStick t_71 = ((S_touch_screen_TouchStick *)t_69->p)[t_70];
-S_touch_screen_TouchWay t_72 = f__stick_touch_screen(t_71, v1, v10);
-if (__builtin_expect(t_68->len == t_68->cap, 0)) tn_grow(t_68, sizeof(S_touch_screen_TouchWay));
-((S_touch_screen_TouchWay *)t_68->p)[t_68->len++] = t_72;
+for (v10 = 0; v10 < t_69; v10++) {
+tn_arr * t_70 = v4->f0;
+tn_arr * t_71 = v0->f0;
+int64_t t_72 = (int64_t)v10;
+if (__builtin_expect((uint64_t)t_72 >= (uint64_t)t_71->len, 0)) tn_panic(1, 26591887481, t_72, t_71->len);
+S_touch_screen_TouchStick t_73 = ((S_touch_screen_TouchStick *)t_71->p)[t_72];
+S_touch_screen_TouchWay t_74 = f__stick_touch_screen(t_73, v1, v10);
+if (__builtin_expect(t_70->len == t_70->cap, 0)) tn_grow(t_70, sizeof(S_touch_screen_TouchWay));
+((S_touch_screen_TouchWay *)t_70->p)[t_70->len++] = t_74;
 }
 
 }
 
-int32_t t_73 = v5->len;
-int32_t t_74 = t_73;
+int32_t t_75 = v5->len;
+int32_t t_76 = t_75;
 {
-for (v11 = 0; v11 < t_74; v11++) { 
-int64_t t_75 = (int64_t)v11;
-if (__builtin_expect((uint64_t)t_75 >= (uint64_t)v5->len, 0)) tn_panic(1, 26591887483, t_75, v5->len);
-uint8_t t_76 = ((tn_u8 *)v5->p)[t_75];
-uint8_t t_77 = t_76;
-if (t_77) {
-tn_arr * t_78 = v1->f2;
-int64_t t_79 = (int64_t)v11;
-if (__builtin_expect((uint64_t)t_79 >= (uint64_t)t_78->len, 0)) tn_panic(1, 26591887483, t_79, t_78->len);
-uint8_t t_80 = ((tn_u8 *)t_78->p)[t_79];
-t_77 = (!t_80);
-}
-v12 = t_77;
+for (v11 = 0; v11 < t_76; v11++) {
+int64_t t_77 = (int64_t)v11;
+if (__builtin_expect((uint64_t)t_77 >= (uint64_t)v5->len, 0)) tn_panic(1, 26591887483, t_77, v5->len);
+uint8_t t_78 = ((tn_u8 *)v5->p)[t_77];
+uint8_t t_79 = t_78;
+if (t_79) {
+tn_arr * t_80 = v1->f2;
 int64_t t_81 = (int64_t)v11;
-if (__builtin_expect((uint64_t)t_81 >= (uint64_t)v5->len, 0)) tn_panic(1, 26591887484, t_81, v5->len);
-uint8_t t_82 = ((tn_u8 *)v5->p)[t_81];
-uint8_t t_83 = (!t_82);
-if (t_83) {
-tn_arr * t_84 = v1->f2;
-int64_t t_85 = (int64_t)v11;
-if (__builtin_expect((uint64_t)t_85 >= (uint64_t)t_84->len, 0)) tn_panic(1, 26591887484, t_85, t_84->len);
-uint8_t t_86 = ((tn_u8 *)t_84->p)[t_85];
-t_83 = t_86;
+if (__builtin_expect((uint64_t)t_81 >= (uint64_t)t_80->len, 0)) tn_panic(1, 26591887483, t_81, t_80->len);
+uint8_t t_82 = ((tn_u8 *)t_80->p)[t_81];
+t_79 = (!t_82);
 }
-v13 = t_83;
-tn_arr * t_87 = v1->f2;
-int64_t t_88 = (int64_t)v11;
-int64_t t_89 = (int64_t)v11;
-if (__builtin_expect((uint64_t)t_89 >= (uint64_t)v5->len, 0)) tn_panic(1, 26591887485, t_89, v5->len);
-uint8_t t_90 = ((tn_u8 *)v5->p)[t_89];
-if (__builtin_expect((uint64_t)t_88 >= (uint64_t)t_87->len, 0)) tn_panic(1, 26591887485, t_88, t_87->len);
-((tn_u8 *)t_87->p)[t_88] = t_90;
-tn_arr * t_91 = v0->f1;
-int64_t t_92 = (int64_t)v11;
-if (__builtin_expect((uint64_t)t_92 >= (uint64_t)t_91->len, 0)) tn_panic(1, 26591887486, t_92, t_91->len);
-uint8_t t_93 = ((S_touch_screen_TouchButton *)t_91->p)[t_92].f3;
-if (t_93) {
+v12 = t_79;
+int64_t t_83 = (int64_t)v11;
+if (__builtin_expect((uint64_t)t_83 >= (uint64_t)v5->len, 0)) tn_panic(1, 26591887484, t_83, v5->len);
+uint8_t t_84 = ((tn_u8 *)v5->p)[t_83];
+uint8_t t_85 = (!t_84);
+if (t_85) {
+tn_arr * t_86 = v1->f2;
+int64_t t_87 = (int64_t)v11;
+if (__builtin_expect((uint64_t)t_87 >= (uint64_t)t_86->len, 0)) tn_panic(1, 26591887484, t_87, t_86->len);
+uint8_t t_88 = ((tn_u8 *)t_86->p)[t_87];
+t_85 = t_88;
+}
+v13 = t_85;
+tn_arr * t_89 = v1->f2;
+int64_t t_90 = (int64_t)v11;
+int64_t t_91 = (int64_t)v11;
+if (__builtin_expect((uint64_t)t_91 >= (uint64_t)v5->len, 0)) tn_panic(1, 26591887485, t_91, v5->len);
+uint8_t t_92 = ((tn_u8 *)v5->p)[t_91];
+if (__builtin_expect((uint64_t)t_90 >= (uint64_t)t_89->len, 0)) tn_panic(1, 26591887485, t_90, t_89->len);
+((tn_u8 *)t_89->p)[t_90] = t_92;
+tn_arr * t_93 = v0->f1;
+int64_t t_94 = (int64_t)v11;
+if (__builtin_expect((uint64_t)t_94 >= (uint64_t)t_93->len, 0)) tn_panic(1, 26591887486, t_94, t_93->len);
+uint8_t t_95 = ((S_touch_screen_TouchButton *)t_93->p)[t_94].f3;
+if (t_95) {
 if (v12) {
-tn_arr * t_94 = v1->f1;
-int64_t t_95 = (int64_t)v11;
 tn_arr * t_96 = v1->f1;
 int64_t t_97 = (int64_t)v11;
+tn_arr * t_98 = v1->f1;
+int64_t t_99 = (int64_t)v11;
+if (__builtin_expect((uint64_t)t_99 >= (uint64_t)t_98->len, 0)) tn_panic(1, 26591887487, t_99, t_98->len);
+uint8_t t_100 = ((tn_u8 *)t_98->p)[t_99];
 if (__builtin_expect((uint64_t)t_97 >= (uint64_t)t_96->len, 0)) tn_panic(1, 26591887487, t_97, t_96->len);
-uint8_t t_98 = ((tn_u8 *)t_96->p)[t_97];
-if (__builtin_expect((uint64_t)t_95 >= (uint64_t)t_94->len, 0)) tn_panic(1, 26591887487, t_95, t_94->len);
-((tn_u8 *)t_94->p)[t_95] = (!t_98);
+((tn_u8 *)t_96->p)[t_97] = (!t_100);
 }
-tn_arr * t_99 = v4->f1;
-tn_arr * t_100 = v1->f1;
-int64_t t_101 = (int64_t)v11;
-if (__builtin_expect((uint64_t)t_101 >= (uint64_t)t_100->len, 0)) tn_panic(1, 26591887488, t_101, t_100->len);
-uint8_t t_102 = ((tn_u8 *)t_100->p)[t_101];
-uint8_t t_103 = v12;
-if (t_103) {
-tn_arr * t_104 = v1->f1;
-int64_t t_105 = (int64_t)v11;
-if (__builtin_expect((uint64_t)t_105 >= (uint64_t)t_104->len, 0)) tn_panic(1, 26591887488, t_105, t_104->len);
-uint8_t t_106 = ((tn_u8 *)t_104->p)[t_105];
-t_103 = t_106;
+tn_arr * t_101 = v4->f1;
+tn_arr * t_102 = v1->f1;
+int64_t t_103 = (int64_t)v11;
+if (__builtin_expect((uint64_t)t_103 >= (uint64_t)t_102->len, 0)) tn_panic(1, 26591887488, t_103, t_102->len);
+uint8_t t_104 = ((tn_u8 *)t_102->p)[t_103];
+uint8_t t_105 = v12;
+if (t_105) {
+tn_arr * t_106 = v1->f1;
+int64_t t_107 = (int64_t)v11;
+if (__builtin_expect((uint64_t)t_107 >= (uint64_t)t_106->len, 0)) tn_panic(1, 26591887488, t_107, t_106->len);
+uint8_t t_108 = ((tn_u8 *)t_106->p)[t_107];
+t_105 = t_108;
 }
-uint8_t t_107 = v12;
-if (t_107) {
-tn_arr * t_108 = v1->f1;
-int64_t t_109 = (int64_t)v11;
-if (__builtin_expect((uint64_t)t_109 >= (uint64_t)t_108->len, 0)) tn_panic(1, 26591887488, t_109, t_108->len);
-uint8_t t_110 = ((tn_u8 *)t_108->p)[t_109];
-t_107 = (!t_110);
+uint8_t t_109 = v12;
+if (t_109) {
+tn_arr * t_110 = v1->f1;
+int64_t t_111 = (int64_t)v11;
+if (__builtin_expect((uint64_t)t_111 >= (uint64_t)t_110->len, 0)) tn_panic(1, 26591887488, t_111, t_110->len);
+uint8_t t_112 = ((tn_u8 *)t_110->p)[t_111];
+t_109 = (!t_112);
 }
-if (__builtin_expect(t_99->len == t_99->cap, 0)) tn_grow(t_99, sizeof(S_touch_screen_TouchPress));
-((S_touch_screen_TouchPress *)t_99->p)[t_99->len++] = ((S_touch_screen_TouchPress){ .f0 = t_102, .f1 = t_103, .f2 = t_107 });
+if (__builtin_expect(t_101->len == t_101->cap, 0)) tn_grow(t_101, sizeof(S_touch_screen_TouchPress));
+((S_touch_screen_TouchPress *)t_101->p)[t_101->len++] = ((S_touch_screen_TouchPress){ .f0 = t_104, .f1 = t_105, .f2 = t_109 });
 } else {
-tn_arr * t_111 = v4->f1;
-int64_t t_112 = (int64_t)v11;
-if (__builtin_expect((uint64_t)t_112 >= (uint64_t)v5->len, 0)) tn_panic(1, 26591887489, t_112, v5->len);
-uint8_t t_113 = ((tn_u8 *)v5->p)[t_112];
-if (__builtin_expect(t_111->len == t_111->cap, 0)) tn_grow(t_111, sizeof(S_touch_screen_TouchPress));
-((S_touch_screen_TouchPress *)t_111->p)[t_111->len++] = ((S_touch_screen_TouchPress){ .f0 = t_113, .f1 = v12, .f2 = v13 });
+tn_arr * t_113 = v4->f1;
+int64_t t_114 = (int64_t)v11;
+if (__builtin_expect((uint64_t)t_114 >= (uint64_t)v5->len, 0)) tn_panic(1, 26591887489, t_114, v5->len);
+uint8_t t_115 = ((tn_u8 *)v5->p)[t_114];
+if (__builtin_expect(t_113->len == t_113->cap, 0)) tn_grow(t_113, sizeof(S_touch_screen_TouchPress));
+((S_touch_screen_TouchPress *)t_113->p)[t_113->len++] = ((S_touch_screen_TouchPress){ .f0 = t_115, .f1 = v12, .f2 = v13 });
 }
 }
 
 }
 
-tn_arr * t_114 = v4->f2;
-f__move_touch_screen(v0, v1, t_114);
+tn_arr * t_116 = v4->f2;
+f__move_touch_screen(v0, v1, t_116);
 return v4;
 }
 static inline S_touch_screen_TouchTrack f__start_touch_screen(S_touch_screen_TouchLayout * v0, S_touch_screen_TouchMemory * v1, S_touch_screen_ScreenFinger v2) {
@@ -46810,8 +46383,8 @@ int32_t t_10 = t_9;
 tn_arr *r_11 = v0->f1; int64_t l_11 = r_11 ? r_11->len : 0; void *d_11 = r_11 ? r_11->p : 0;
 tn_arr *r_12 = v0->f1; int64_t l_12 = r_12 ? r_12->len : 0; void *d_12 = r_12 ? r_12->p : 0;
 tn_arr *r_13 = v0->f1; int64_t l_13 = r_13 ? r_13->len : 0; void *d_13 = r_13 ? r_13->p : 0;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_10, l_11) && tn_fits(INT64_C(0), 0, t_10, l_12) && tn_fits(INT64_C(0), 0, t_10, l_13), 1, 1.0)) {
-for (v4 = 0; v4 < t_10; v4++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_10, l_11) && tn_fits(INT64_C(0), 0, t_10, l_12) && tn_fits(INT64_C(0), 0, t_10, l_13), 1), 1, 1.0)) {
+for (v4 = 0; v4 < t_10; v4++) {
 float t_14 = v2.f1;
 float t_15 = v2.f2;
 int64_t t_16 = (int64_t)v4;
@@ -46827,7 +46400,7 @@ return v3;
 }
 }
 } else {
-for (v4 = 0; v4 < t_10; v4++) { 
+for (v4 = 0; v4 < t_10; v4++) {
 float t_23 = v2.f1;
 float t_24 = v2.f2;
 tn_arr * t_25 = v0->f1;
@@ -46855,7 +46428,7 @@ tn_arr * t_35 = v0->f0;
 int32_t t_36 = t_35->len;
 int32_t t_37 = t_36;
 {
-for (v5 = 0; v5 < t_37; v5++) { 
+for (v5 = 0; v5 < t_37; v5++) {
 tn_arr * t_38 = v0->f0;
 int64_t t_39 = (int64_t)v5;
 if (__builtin_expect((uint64_t)t_39 >= (uint64_t)t_38->len, 0)) tn_panic(1, 26591887504, t_39, t_38->len);
@@ -47027,7 +46600,7 @@ float v9;
 tn_arr * t_1 = v1->f0;
 tn_arr * t_2 = t_1;
 int32_t t_3 = t_2->len;
-for (int64_t it_2 = 0; it_2 < t_3; it_2++) { 
+for (int64_t it_2 = 0; it_2 < t_3; it_2++) {
 v3 = ((S_touch_screen_TouchTrack *)t_2->p)[it_2];
 int32_t t_4 = v3.f7;
 if ((t_4 != v2)) {
@@ -47257,7 +46830,7 @@ if (__builtin_expect((uint64_t)t_4 >= (uint64_t)v2->len, 0)) tn_panic(1, 2659188
 int32_t t_5 = ((int32_t *)v2->p)[t_4];
 int32_t t_6 = t_5;
 {
-for (v12 = 0; v12 < t_6; v12++) { 
+for (v12 = 0; v12 < t_6; v12++) {
 tn_arr * t_7 = v11->f0;
 int64_t t_8 = (int64_t)v12;
 if (__builtin_expect((uint64_t)t_8 >= (uint64_t)v1->len, 0)) tn_panic(1, 26591887580, t_8, v1->len);
@@ -47276,8 +46849,8 @@ tn_arr *r_14 = v11->f2; int64_t l_14 = r_14 ? r_14->len : 0; void *d_14 = r_14 ?
 int64_t t_15 = INT64_C(0) * 2;
 int64_t t_16 = 1;
 int64_t t_17 = t_15 + t_16;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_10, l_12) && tn_fits_int(t_13, (int64_t)(0) * 2, ((int64_t)(t_10) - 1) * 2 + 1) && tn_fits(t_13, (int64_t)(0) * 2, ((int64_t)(t_10) - 1) * 2 + 1, l_11) && tn_fits(INT64_C(0), 0, t_10, l_14) && tn_fits_int(t_15, (int64_t)(0) * 2, ((int64_t)(t_10) - 1) * 2 + 1) && tn_fits_int(t_17, (int64_t)(0) * 2, ((int64_t)(t_10) - 1) * 2 + 1) && tn_fits(t_17, (int64_t)(0) * 2, ((int64_t)(t_10) - 1) * 2 + 1, l_11), 1, 1.0)) {
-for (v13 = 0; v13 < t_10; v13++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_10, l_12) && tn_fits_int(t_13, (int64_t)(0) * 2, ((int64_t)(t_10) - 1) * 2 + 1) && tn_fits(t_13, (int64_t)(0) * 2, ((int64_t)(t_10) - 1) * 2 + 1, l_11) && tn_fits(INT64_C(0), 0, t_10, l_14) && tn_fits_int(t_15, (int64_t)(0) * 2, ((int64_t)(t_10) - 1) * 2 + 1) && tn_fits_int(t_17, (int64_t)(0) * 2, ((int64_t)(t_10) - 1) * 2 + 1) && tn_fits(t_17, (int64_t)(0) * 2, ((int64_t)(t_10) - 1) * 2 + 1, l_11), 1), 1, 1.0)) {
+for (v13 = 0; v13 < t_10; v13++) {
 int64_t t_18 = (int64_t)v13;
 int32_t t_19 = ((tn_u8 *)d_11)[((int64_t)v13 * (int64_t)2)];
 ((tn_u8 *)d_12)[t_18] = (t_19 != 0);
@@ -47286,7 +46859,7 @@ int32_t t_21 = ((tn_u8 *)d_11)[(((int64_t)v13 * (int64_t)2) + (int64_t)1)];
 ((tn_u8 *)d_14)[t_20] = (t_21 != 0);
 }
 } else {
-for (v13 = 0; v13 < t_10; v13++) { 
+for (v13 = 0; v13 < t_10; v13++) {
 tn_arr * t_22 = v11->f1;
 int64_t t_23 = (int64_t)v13;
 int32_t t_24; if (__builtin_expect(__builtin_mul_overflow(v13, 2, &t_24), 0)) tn_panic(217, 26591887582, 0, 0);
@@ -47344,14 +46917,14 @@ int32_t t_50 = t_49->len;
 int32_t t_51 = t_50;
 int64_t l_52 = v1->len; void *d_52 = (void *)v1->p;
 tn_arr *r_53 = v11->f0; int64_t l_53 = r_53 ? r_53->len : 0; void *d_53 = r_53 ? r_53->p : 0;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_51, l_52) && tn_fits(INT64_C(0), 0, t_51, l_53), 1, 1.0)) {
-for (v15 = 0; v15 < t_51; v15++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_51, l_52) && tn_fits(INT64_C(0), 0, t_51, l_53), 1), 1, 1.0)) {
+for (v15 = 0; v15 < t_51; v15++) {
 int64_t t_54 = (int64_t)v15;
 S_touch_screen_TouchTrack t_55 = ((S_touch_screen_TouchTrack *)d_53)[(int64_t)v15];
 ((S_touch_screen_TouchTrack *)d_52)[t_54] = t_55;
 }
 } else {
-for (v15 = 0; v15 < t_51; v15++) { 
+for (v15 = 0; v15 < t_51; v15++) {
 int64_t t_56 = (int64_t)v15;
 tn_arr * t_57 = v11->f0;
 int64_t t_58 = (int64_t)v15;
@@ -47373,8 +46946,8 @@ int64_t t_66 = 1;
 int64_t t_67 = t_65 + t_66;
 tn_arr *r_68 = v11->f2; int64_t l_68 = r_68 ? r_68->len : 0; void *d_68 = r_68 ? r_68->p : 0;
 tn_arr *r_69 = v14->f1; int64_t l_69 = r_69 ? r_69->len : 0; void *d_69 = r_69 ? r_69->p : 0;
-if (__builtin_expect_with_probability(tn_fits_int(t_63, (int64_t)(0) * 2, ((int64_t)(t_60) - 1) * 2 + 1) && tn_fits(t_63, (int64_t)(0) * 2, ((int64_t)(t_60) - 1) * 2 + 1, l_61) && tn_fits(INT64_C(0), 0, t_60, l_64) && tn_fits_int(t_65, (int64_t)(0) * 2, ((int64_t)(t_60) - 1) * 2 + 1) && tn_fits_int(t_67, (int64_t)(0) * 2, ((int64_t)(t_60) - 1) * 2 + 1) && tn_fits(t_67, (int64_t)(0) * 2, ((int64_t)(t_60) - 1) * 2 + 1, l_61) && tn_fits(INT64_C(0), 0, t_60, l_68) && tn_fits(INT64_C(0), 0, t_60, l_62) && tn_fits(INT64_C(0), 0, t_60, l_69), 1, 1.0)) {
-for (v16 = 0; v16 < t_60; v16++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits_int(t_63, (int64_t)(0) * 2, ((int64_t)(t_60) - 1) * 2 + 1) && tn_fits(t_63, (int64_t)(0) * 2, ((int64_t)(t_60) - 1) * 2 + 1, l_61) && tn_fits(INT64_C(0), 0, t_60, l_64) && tn_fits_int(t_65, (int64_t)(0) * 2, ((int64_t)(t_60) - 1) * 2 + 1) && tn_fits_int(t_67, (int64_t)(0) * 2, ((int64_t)(t_60) - 1) * 2 + 1) && tn_fits(t_67, (int64_t)(0) * 2, ((int64_t)(t_60) - 1) * 2 + 1, l_61) && tn_fits(INT64_C(0), 0, t_60, l_68) && tn_fits(INT64_C(0), 0, t_60, l_62) && tn_fits(INT64_C(0), 0, t_60, l_69), 1), 1, 1.0)) {
+for (v16 = 0; v16 < t_60; v16++) {
 int64_t t_70 = ((int64_t)v16 * (int64_t)2);
 int32_t t_71;
 uint8_t t_72 = ((tn_u8 *)d_64)[(int64_t)v16];
@@ -47414,7 +46987,7 @@ S_touch_screen_TouchPress t_79 = ((S_touch_screen_TouchPress *)d_69)[(int64_t)v1
 ((S_touch_screen_TouchPress *)d_62)[t_78] = t_79;
 }
 } else {
-for (v16 = 0; v16 < t_60; v16++) { 
+for (v16 = 0; v16 < t_60; v16++) {
 int32_t t_80; if (__builtin_expect(__builtin_mul_overflow(v16, 2, &t_80), 0)) tn_panic(217, 26591887595, 0, 0);
 int64_t t_81 = (int64_t)t_80;
 int32_t t_82;
@@ -47500,14 +47073,14 @@ int32_t t_112 = t_111->len;
 int32_t t_113 = t_112;
 int64_t l_114 = v7->len; void *d_114 = (void *)v7->p;
 tn_arr *r_115 = v14->f0; int64_t l_115 = r_115 ? r_115->len : 0; void *d_115 = r_115 ? r_115->p : 0;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_113, l_114) && tn_fits(INT64_C(0), 0, t_113, l_115), 1, 1.0)) {
-for (v17 = 0; v17 < t_113; v17++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_113, l_114) && tn_fits(INT64_C(0), 0, t_113, l_115), 1), 1, 1.0)) {
+for (v17 = 0; v17 < t_113; v17++) {
 int64_t t_116 = (int64_t)v17;
 S_touch_screen_TouchWay t_117 = ((S_touch_screen_TouchWay *)d_115)[(int64_t)v17];
 ((S_touch_screen_TouchWay *)d_114)[t_116] = t_117;
 }
 } else {
-for (v17 = 0; v17 < t_113; v17++) { 
+for (v17 = 0; v17 < t_113; v17++) {
 int64_t t_118 = (int64_t)v17;
 tn_arr * t_119 = v14->f0;
 int64_t t_120 = (int64_t)v17;
@@ -47524,14 +47097,14 @@ int32_t t_123 = t_122->len;
 int32_t t_124 = t_123;
 int64_t l_125 = v9->len; void *d_125 = (void *)v9->p;
 tn_arr *r_126 = v14->f2; int64_t l_126 = r_126 ? r_126->len : 0; void *d_126 = r_126 ? r_126->p : 0;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_124, l_125) && tn_fits(INT64_C(0), 0, t_124, l_126), 1, 1.0)) {
-for (v18 = 0; v18 < t_124; v18++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_124, l_125) && tn_fits(INT64_C(0), 0, t_124, l_126), 1), 1, 1.0)) {
+for (v18 = 0; v18 < t_124; v18++) {
 int64_t t_127 = (int64_t)v18;
 S_touch_screen_TouchGesture t_128 = ((S_touch_screen_TouchGesture *)d_126)[(int64_t)v18];
 ((S_touch_screen_TouchGesture *)d_125)[t_127] = t_128;
 }
 } else {
-for (v18 = 0; v18 < t_124; v18++) { 
+for (v18 = 0; v18 < t_124; v18++) {
 int64_t t_129 = (int64_t)v18;
 tn_arr * t_130 = v14->f2;
 int64_t t_131 = (int64_t)v18;
@@ -47551,7 +47124,7 @@ static void f__put_zip_store(S_zip_store__Out * v0, int64_t v1, int32_t v2) {
 int32_t v3;
 int32_t t_1 = v2;
 {
-for (v3 = 0; v3 < t_1; v3++) { 
+for (v3 = 0; v3 < t_1; v3++) {
 tn_arr * t_2 = v0->f0;
 int32_t t_3 = v0->f1;
 int32_t t_4; if (__builtin_expect(__builtin_add_overflow(t_3, v3, &t_4), 0)) tn_panic(217, 91972698124, 0, 0);
@@ -47582,14 +47155,14 @@ int64_t t_6 = v5;
 int64_t t_7 = INT64_C(0) + t_6;
 int64_t t_8 = v2;
 int64_t t_9 = INT64_C(0) + t_8;
-if (__builtin_expect_with_probability(tn_fits_int(t_7, 0, t_3) && tn_fits(t_7, 0, t_3, l_4) && tn_fits_int(t_9, 0, t_3) && tn_fits(t_9, 0, t_3, l_5), 1, 1.0)) {
-for (v6 = 0; v6 < t_3; v6++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits_int(t_7, 0, t_3) && tn_fits(t_7, 0, t_3, l_4) && tn_fits_int(t_9, 0, t_3) && tn_fits(t_9, 0, t_3, l_5), 1), 1, 1.0)) {
+for (v6 = 0; v6 < t_3; v6++) {
 int64_t t_10 = ((int64_t)v5 + (int64_t)v6);
 int32_t t_11 = ((tn_u8 *)d_5)[((int64_t)v2 + (int64_t)v6)];
 ((tn_u8 *)d_4)[t_10] = t_11;
 }
 } else {
-for (v6 = 0; v6 < t_3; v6++) { 
+for (v6 = 0; v6 < t_3; v6++) {
 int32_t t_12; if (__builtin_expect(__builtin_add_overflow(v5, v6, &t_12), 0)) tn_panic(217, 91972698131, 0, 0);
 int64_t t_13 = (int64_t)t_12;
 int32_t t_14; if (__builtin_expect(__builtin_add_overflow(v2, v6, &t_14), 0)) tn_panic(217, 91972698131, 0, 0);
@@ -47636,15 +47209,15 @@ v4 = INT64_C(22);
 int32_t t_2 = v3;
 int64_t l_3 = v0->len; void *d_3 = (void *)v0->p;
 int64_t l_4 = v2->len; void *d_4 = (void *)v2->p;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_2, l_3) && tn_fits(INT64_C(0), 0, t_2, l_4), 1, 1.0)) {
-for (v5 = 0; v5 < t_2; v5++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_2, l_3) && tn_fits(INT64_C(0), 0, t_2, l_4), 1), 1, 1.0)) {
+for (v5 = 0; v5 < t_2; v5++) {
 tn_str * t_5 = ((tn_str * *)d_3)[(int64_t)v5];
 int32_t t_6 = t_5->len;
 int32_t t_7 = ((int32_t *)d_4)[(int64_t)v5];
 v4 = (v4 + ((INT64_C(76) + (INT64_C(2) * ((int64_t)t_6))) + ((int64_t)t_7)));
 }
 } else {
-for (v5 = 0; v5 < t_2; v5++) { 
+for (v5 = 0; v5 < t_2; v5++) {
 int64_t t_8 = (int64_t)v5;
 if (__builtin_expect((uint64_t)t_8 >= (uint64_t)l_3, 0)) tn_panic(1, 91972698151, t_8, l_3);
 tn_str * t_9 = ((tn_str * *)d_3)[t_8];
@@ -47662,18 +47235,18 @@ if (!t_13) {
 t_13 = (v4 > INT64_C(2147483647));
 }
 if (t_13) {
-tn_arr * t_14 = tn_del_arr_new(0, 0, 1, 5146, 91972698152);
+tn_arr * t_14 = tn_del_arr_new(0, 0, 1, 5148, 91972698152);
 return t_14;
 }
 if (__builtin_expect((int32_t)v4 != v4, 0)) tn_panic(17, 91972698153, v4, 4);
-tn_arr * t_15 = tn_arr_fill(((int32_t)v4), &(uint8_t){ 0 }, 1, 91972698153);
+tn_arr * t_15 = tn_del_arr_fill(((int32_t)v4), &(uint8_t){ 0 }, 1, 5148, 91972698153);
 S_zip_store__Out * t_16 = tn_alloc(sizeof(S_zip_store__Out));
 t_16->f0 = t_15;
 t_16->f1 = 0;
 v6 = t_16;
-tn_arr * t_17 = tn_arr_fill(v3, &(int32_t){ 0 }, 4, 91972698154);
+tn_arr * t_17 = tn_del_arr_fill(v3, &(int32_t){ 0 }, 4, 5153, 91972698154);
 v7 = t_17;
-tn_arr * t_18 = tn_arr_fill(v3, &(int64_t){ ((int64_t)INT64_C(0)) }, 8, 91972698155);
+tn_arr * t_18 = tn_del_arr_fill(v3, &(int64_t){ ((int64_t)INT64_C(0)) }, 8, 5157, 91972698155);
 v8 = t_18;
 v9 = 0;
 int32_t t_19 = v3;
@@ -47694,7 +47267,7 @@ int64_t t_29 = (int64_t)v10;
 if (__builtin_expect((uint64_t)t_29 >= (uint64_t)l_22, 0)) tn_panic(1, 91972698159, t_29, l_22);
 int32_t t_30 = ((int32_t *)d_22)[t_29];
 int32_t t_31; if (__builtin_expect(__builtin_add_overflow(v9, t_30, &t_31), 0)) tn_panic(217, 91972698159, 0, 0);
-tn_arr * t_32 = tn_arr_slice(v1, v9, (int64_t)t_31, 1, 91972698159);
+tn_arr * t_32 = tn_arr_slice(v1, v9, (int64_t)t_31, 1, 5148, 91972698159);
 int32_t t_33 = f_crc32_digests(t_32);
 if (__builtin_expect((uint64_t)t_28 >= (uint64_t)l_21, 0)) tn_panic(1, 91972698159, t_28, l_21);
 ((int64_t *)d_21)[t_28] = (((int64_t)((int64_t)t_33)) & INT64_C(4294967295));
@@ -47716,7 +47289,7 @@ tn_str * t_42 = ((tn_str * *)d_23)[t_41];
 int32_t t_43 = t_42->len;
 int32_t t_44 = t_43;
 {
-for (v11 = 0; v11 < t_44; v11++) { 
+for (v11 = 0; v11 < t_44; v11++) {
 int64_t t_45 = (int64_t)v10;
 if (__builtin_expect((uint64_t)t_45 >= (uint64_t)l_23, 0)) tn_panic(1, 91972698162, t_45, l_23);
 tn_str * t_46 = ((tn_str * *)d_23)[t_45];
@@ -47749,7 +47322,7 @@ int64_t l_57 = v2->len; void *d_57 = (void *)v2->p;
 int64_t l_58 = v0->len; void *d_58 = (void *)v0->p;
 int64_t l_59 = v7->len; void *d_59 = (void *)v7->p;
 {
-for (v13 = 0; v13 < t_55; v13++) { 
+for (v13 = 0; v13 < t_55; v13++) {
 f__put_zip_store(v6, INT64_C(33639248), 4);
 f__put_zip_store(v6, INT64_C(20), 2);
 int64_t t_60 = (int64_t)v13;
@@ -47774,7 +47347,7 @@ tn_str * t_70 = ((tn_str * *)d_58)[t_69];
 int32_t t_71 = t_70->len;
 int32_t t_72 = t_71;
 {
-for (v14 = 0; v14 < t_72; v14++) { 
+for (v14 = 0; v14 < t_72; v14++) {
 int64_t t_73 = (int64_t)v13;
 if (__builtin_expect((uint64_t)t_73 >= (uint64_t)l_58, 0)) tn_panic(1, 91972698173, t_73, l_58);
 tn_str * t_74 = ((tn_str * *)d_58)[t_73];
@@ -47824,10 +47397,10 @@ if (t_5) {
 uint8_t t_7 = 0;
 tn_release(mark); tn_del_out(dr_1); return t_7;
 }
-tn_arr * t_8 = tn_del_arr_new(0, 0, 4, 5151, 92023029787);
+tn_arr * t_8 = tn_del_arr_new(0, 0, 4, 5153, 92023029787);
 v2 = t_8;
 tn_arr * t_9 = v1;
-for (int64_t it_9 = 0; it_9 < t_9->len; it_9++) { 
+for (int64_t it_9 = 0; it_9 < t_9->len; it_9++) {
 v3 = ((S_zone_graph_ZoneDoor *)t_9->p)[it_9];
 int32_t t_10 = v3.f0;
 uint8_t t_11 = (t_10 < 0);
@@ -47873,8 +47446,8 @@ int32_t t_28 = t_27;
 int64_t l_29 = v2->len; void *d_29 = (void *)v2->p;
 int64_t t_30 = 1;
 int64_t t_31 = INT64_C(0) - t_30;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 1, t_28, l_29) && tn_fits(t_31, 1, t_28, l_29), 1, 1.0)) {
-for (v4 = 1; v4 < t_28; v4++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 1, t_28, l_29) && tn_fits(t_31, 1, t_28, l_29), 1), 1, 1.0)) {
+for (v4 = 1; v4 < t_28; v4++) {
 int32_t t_32 = ((int32_t *)d_29)[(int64_t)v4];
 int32_t t_33 = ((int32_t *)d_29)[((int64_t)v4 - (int64_t)1)];
 if ((t_32 == t_33)) {
@@ -47883,7 +47456,7 @@ tn_release(mark); tn_del_out(dr_1); return t_34;
 }
 }
 } else {
-for (v4 = 1; v4 < t_28; v4++) { 
+for (v4 = 1; v4 < t_28; v4++) {
 int64_t t_35 = (int64_t)v4;
 if (__builtin_expect((uint64_t)t_35 >= (uint64_t)l_29, 0)) tn_panic(1, 92023029794, t_35, l_29);
 int32_t t_36 = ((int32_t *)d_29)[t_35];
@@ -47919,8 +47492,8 @@ v2 = 0;
 int32_t t_4 = v0->len;
 int32_t t_5 = t_4;
 int64_t l_6 = v0->len; void *d_6 = (void *)v0->p;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 3, t_5, l_6), 1, 1.0)) {
-for (v3 = 3; v3 < t_5; v3++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 3, t_5, l_6), 1), 1, 1.0)) {
+for (v3 = 3; v3 < t_5; v3++) {
 int32_t t_7 = ((int32_t *)d_6)[(int64_t)v3];
 uint8_t t_8 = (t_7 < 0);
 if (!t_8) {
@@ -47958,7 +47531,7 @@ v2 = 1;
 }
 }
 } else {
-for (v3 = 3; v3 < t_5; v3++) { 
+for (v3 = 3; v3 < t_5; v3++) {
 int64_t t_21 = (int64_t)v3;
 if (__builtin_expect((uint64_t)t_21 >= (uint64_t)l_6, 0)) tn_panic(1, 92023029804, t_21, l_6);
 int32_t t_22 = ((int32_t *)d_6)[t_21];
@@ -48050,8 +47623,8 @@ int32_t t_14 = v2->len;
 int32_t t_15 = t_14;
 int64_t l_16 = v2->len; void *d_16 = (void *)v2->p;
 int64_t l_17 = v0->len; void *d_17 = (void *)v0->p;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 3, t_15, l_16), 1, 1.0)) {
-for (v4 = 3; v4 < t_15; v4++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 3, t_15, l_16), 1), 1, 1.0)) {
+for (v4 = 3; v4 < t_15; v4++) {
 int32_t t_18 = ((int32_t *)d_16)[(int64_t)v4];
 int64_t t_19 = (int64_t)t_18;
 if (__builtin_expect((uint64_t)t_19 >= (uint64_t)l_17, 0)) tn_panic(1, 92023029814, t_19, l_17);
@@ -48059,7 +47632,7 @@ int32_t t_20 = ((S_zone_graph_ZoneRoom *)d_17)[t_19].f0;
 v3 = (v3 | t_20);
 }
 } else {
-for (v4 = 3; v4 < t_15; v4++) { 
+for (v4 = 3; v4 < t_15; v4++) {
 int64_t t_21 = (int64_t)v4;
 if (__builtin_expect((uint64_t)t_21 >= (uint64_t)l_16, 0)) tn_panic(1, 92023029814, t_21, l_16);
 int32_t t_22 = ((int32_t *)d_16)[t_21];
@@ -48106,7 +47679,7 @@ int64_t t_8 = (int64_t)2;
 if (__builtin_expect((uint64_t)t_8 >= (uint64_t)v1->len, 0)) tn_panic(1, 92023029820, t_8, v1->len);
 int32_t t_9 = ((int32_t *)v1->p)[t_8];
 int32_t t_10 = v3.f0;
-tn_arr * t_11 = tn_del_arr_new(0, 3, 4, 5151, 92023029820);
+tn_arr * t_11 = tn_del_arr_new(0, 3, 4, 5153, 92023029820);
 ((int32_t *)t_11->p)[0] = v2;
 ((int32_t *)t_11->p)[1] = t_3;
 ((int32_t *)t_11->p)[2] = (t_9 | t_10);
@@ -48115,7 +47688,7 @@ v5 = 0;
 int32_t t_12 = v1->len;
 int32_t t_13 = t_12;
 {
-for (v6 = 3; v6 < t_13; v6++) { 
+for (v6 = 3; v6 < t_13; v6++) {
 uint8_t t_14 = (!v5);
 if (t_14) {
 int64_t t_15 = (int64_t)v6;
@@ -48170,10 +47743,10 @@ uint8_t t_7 = ((S_zone_graph_ZoneRoom *)v0->p)[t_6].f1;
 t_5 = (!t_7);
 }
 if (t_5) {
-tn_arr * t_8 = tn_del_arr_new(0, 0, 4, 5151, 92023029835);
+tn_arr * t_8 = tn_del_arr_new(0, 0, 4, 5153, 92023029835);
 return t_8;
 }
-tn_arr * t_9 = tn_del_arr_new(0, 3, 4, 5151, 92023029836);
+tn_arr * t_9 = tn_del_arr_new(0, 3, 4, 5153, 92023029836);
 ((int32_t *)t_9->p)[0] = v2;
 ((int32_t *)t_9->p)[1] = v2;
 ((int32_t *)t_9->p)[2] = v3;
@@ -48203,7 +47776,7 @@ uint8_t t_9 = ((S_zone_graph_ZoneRoom *)v0->p)[t_8].f2;
 t_5 = t_9;
 }
 if (t_5) {
-tn_arr * t_10 = tn_del_arr_new(0, 0, 4, 5151, 92023029840);
+tn_arr * t_10 = tn_del_arr_new(0, 0, 4, 5153, 92023029840);
 return t_10;
 }
 tn_arr * t_11 = v1;
@@ -48240,7 +47813,7 @@ return t_27;
 }
 tn_release(m_14); tn_del_round(dr_15);
  tn_del_out(dr_15);
-tn_arr * t_28 = tn_del_arr_new(0, 0, 4, 5151, 92023029844);
+tn_arr * t_28 = tn_del_arr_new(0, 0, 4, 5153, 92023029844);
 return t_28;
 }
 static tn_arr * f_respawn(tn_arr * v0, tn_arr * v1, tn_arr * v2) {
@@ -48257,7 +47830,7 @@ uint8_t t_6 = ((S_zone_graph_ZoneRoom *)v0->p)[t_5].f2;
 t_2 = t_6;
 }
 if (t_2) {
-tn_arr * t_7 = tn_del_arr_new(0, 0, 4, 5151, 92023029848);
+tn_arr * t_7 = tn_del_arr_new(0, 0, 4, 5153, 92023029848);
 return t_7;
 }
 tn_arr * t_8 = tn_arr_copy(v2, 4, 92023029849);
@@ -48315,7 +47888,7 @@ if (!t_3) {
 t_3 = (v4 > INT64_C(100000));
 }
 if (t_3) {
-tn_arr * t_4 = tn_del_arr_new(0, 2, 4, 5151, 92023029869);
+tn_arr * t_4 = tn_del_arr_new(0, 2, 4, 5153, 92023029869);
 ((int32_t *)t_4->p)[0] = 3;
 ((int32_t *)t_4->p)[1] = 0;
 return t_4;
@@ -48333,14 +47906,14 @@ v5 = ((S_zone_graph__Spot){ .f0 = t_6, .f1 = t_8, .f2 = t_10 });
 tn_arr * t_11 = tn_arr_new(1, sizeof(S_zone_graph__Spot), 92023029871);
 ((S_zone_graph__Spot *)t_11->p)[0] = v5;
 v6 = t_11;
-tn_arr * t_12 = tn_del_arr_new(0, 1, 4, 5151, 92023029872);
+tn_arr * t_12 = tn_del_arr_new(0, 1, 4, 5153, 92023029872);
 ((int32_t *)t_12->p)[0] = 0;
 v7 = t_12;
 tn_map * t_13 = tn_map_new(0);
 v8 = t_13;
 int64_t t_14 = f__key_zone_graph(v5);
 *(int32_t *)tn_map_put(v8, (int64_t)t_14, 0) = 0;
-tn_arr * t_15 = tn_del_arr_new(0, 0, 4, 5151, 92023029875);
+tn_arr * t_15 = tn_del_arr_new(0, 0, 4, 5153, 92023029875);
 #if __SIZEOF_POINTER__ == 8
 tn_arr * t_16 = tn_arr_new(1, 8, 92023029875);
 #else
@@ -48355,9 +47928,9 @@ tn_arr * t_17 = tn_arr_new(0, 4, 92023029876);
 #endif
 v10 = t_17;
 tn_arr * t_18 = v0;
-for (int64_t it_18 = 0; it_18 < t_18->len; it_18++) { 
+for (int64_t it_18 = 0; it_18 < t_18->len; it_18++) {
 v11 = ((S_zone_graph_ZoneRoom *)t_18->p)[it_18];
-tn_arr * t_19 = tn_del_arr_new(0, 0, 4, 5151, 92023029877);
+tn_arr * t_19 = tn_del_arr_new(0, 0, 4, 5153, 92023029877);
 #if __SIZEOF_POINTER__ == 8
 if (__builtin_expect(v10->len == v10->cap, 0)) tn_grow(v10, 8);
 #else
@@ -48370,7 +47943,7 @@ if (__builtin_expect(v10->len == v10->cap, 0)) tn_grow(v10, 4);
 int32_t t_20 = v1->len;
 int32_t t_21 = t_20;
 {
-for (v12 = 0; v12 < t_21; v12++) { 
+for (v12 = 0; v12 < t_21; v12++) {
 int64_t t_22 = (int64_t)v12;
 if (__builtin_expect((uint64_t)t_22 >= (uint64_t)v1->len, 0)) tn_panic(1, 92023029878, t_22, v1->len);
 int32_t t_23 = ((S_zone_graph_ZoneDoor *)v1->p)[t_22].f0;
@@ -48385,164 +47958,175 @@ if (__builtin_expect(t_25->len == t_25->cap, 0)) tn_grow(t_25, 4);
 }
 
 v13 = 0;
-for (;;) { 
-int32_t t_26 = v6->len;
-if (!(v13 < t_26)) break;
-int64_t t_27 = (int64_t)v13;
-if (__builtin_expect((uint64_t)t_27 >= (uint64_t)v6->len, 0)) tn_panic(1, 92023029881, t_27, v6->len);
-S_zone_graph__Spot t_28 = ((S_zone_graph__Spot *)v6->p)[t_27];
-v14 = t_28;
-int32_t t_29 = v14.f0;
-int64_t t_30 = (int64_t)t_29;
-if (__builtin_expect((uint64_t)t_30 >= (uint64_t)v0->len, 0)) tn_panic(1, 92023029882, t_30, v0->len);
-uint8_t t_31 = ((S_zone_graph_ZoneRoom *)v0->p)[t_30].f2;
-if ((!t_31)) {
-tn_arr * t_32 = tn_del_arr_new(0, 0, 4, 5151, 92023029883);
-v15 = t_32;
-int32_t t_33 = v14.f0;
-int64_t t_34 = (int64_t)t_33;
-if (__builtin_expect((uint64_t)t_34 >= (uint64_t)v10->len, 0)) tn_panic(1, 92023029884, t_34, v10->len);
-tn_arr * t_35 = ((tn_arr * *)v10->p)[t_34];
-tn_arr * t_36 = t_35;
-for (int64_t it_36 = 0; it_36 < t_36->len; it_36++) { 
-v16 = ((int32_t *)t_36->p)[it_36];
-int32_t t_37 = v14.f1;
-int64_t t_38 = (int64_t)v16;
-if (__builtin_expect((uint64_t)t_38 >= (uint64_t)v1->len, 0)) tn_panic(1, 92023029885, t_38, v1->len);
-int32_t t_39 = ((S_zone_graph_ZoneDoor *)v1->p)[t_38].f2;
+tn_side sv0; tn_side_enter(&sv0);
+char *m_26 = tn_mark();
+int64_t dr_27 = tn_del_in();
+for (;;) { tn_release(m_26); tn_del_round(dr_27);
+int32_t t_28 = v6->len;
+if (!(v13 < t_28)) break;
+int64_t t_29 = (int64_t)v13;
+if (__builtin_expect((uint64_t)t_29 >= (uint64_t)v6->len, 0)) tn_panic(1, 92023029881, t_29, v6->len);
+S_zone_graph__Spot t_30 = ((S_zone_graph__Spot *)v6->p)[t_29];
+v14 = t_30;
+int32_t t_31 = v14.f0;
+int64_t t_32 = (int64_t)t_31;
+if (__builtin_expect((uint64_t)t_32 >= (uint64_t)v0->len, 0)) tn_panic(1, 92023029882, t_32, v0->len);
+uint8_t t_33 = ((S_zone_graph_ZoneRoom *)v0->p)[t_32].f2;
+if ((!t_33)) {
+tn_arr * t_34 = tn_del_arr_new(0, 0, 4, 5153, 92023029883);
+v15 = t_34;
+int32_t t_35 = v14.f0;
+int64_t t_36 = (int64_t)t_35;
+if (__builtin_expect((uint64_t)t_36 >= (uint64_t)v10->len, 0)) tn_panic(1, 92023029884, t_36, v10->len);
+tn_arr * t_37 = ((tn_arr * *)v10->p)[t_36];
+tn_arr * t_38 = t_37;
+for (int64_t it_38 = 0; it_38 < t_38->len; it_38++) {
+v16 = ((int32_t *)t_38->p)[it_38];
+int32_t t_39 = v14.f1;
 int64_t t_40 = (int64_t)v16;
 if (__builtin_expect((uint64_t)t_40 >= (uint64_t)v1->len, 0)) tn_panic(1, 92023029885, t_40, v1->len);
 int32_t t_41 = ((S_zone_graph_ZoneDoor *)v1->p)[t_40].f2;
-if (((t_37 & t_39) == t_41)) {
 int64_t t_42 = (int64_t)v16;
 if (__builtin_expect((uint64_t)t_42 >= (uint64_t)v1->len, 0)) tn_panic(1, 92023029885, t_42, v1->len);
-int32_t t_43 = ((S_zone_graph_ZoneDoor *)v1->p)[t_42].f1;
+int32_t t_43 = ((S_zone_graph_ZoneDoor *)v1->p)[t_42].f2;
+if (((t_39 & t_41) == t_43)) {
+int64_t t_44 = (int64_t)v16;
+if (__builtin_expect((uint64_t)t_44 >= (uint64_t)v1->len, 0)) tn_panic(1, 92023029885, t_44, v1->len);
+int32_t t_45 = ((S_zone_graph_ZoneDoor *)v1->p)[t_44].f1;
 tn_del_alive(v15, 0, 92023029885);
 if (__builtin_expect(v15->len == v15->cap, 0)) tn_grow(v15, 4);
-((int32_t *)v15->p)[v15->len++] = t_43;
+((int32_t *)v15->p)[v15->len++] = t_45;
 }
 }
 
 
-uint8_t t_44 = v3;
-if (t_44) {
-int32_t t_45 = v14.f0;
-int32_t t_46 = v14.f2;
-t_44 = (t_45 != t_46);
+uint8_t t_46 = v3;
+if (t_46) {
+int32_t t_47 = v14.f0;
+int32_t t_48 = v14.f2;
+t_46 = (t_47 != t_48);
 }
-if (t_44) {
-int32_t t_47 = v14.f2;
+if (t_46) {
+int32_t t_49 = v14.f2;
 tn_del_alive(v15, 0, 92023029887);
 if (__builtin_expect(v15->len == v15->cap, 0)) tn_grow(v15, 4);
-((int32_t *)v15->p)[v15->len++] = t_47;
+((int32_t *)v15->p)[v15->len++] = t_49;
 }
 tn_sort(v15, 4);
-int32_t t_48 = v15->len;
-int32_t t_49 = t_48;
+int32_t t_50 = v15->len;
+int32_t t_51 = t_50;
+tn_side sv1; tn_side_enter(&sv1);
+char *m_52 = tn_mark();
+int64_t dr_53 = tn_del_in();
 {
-for (v17 = 0; v17 < t_49; v17++) { 
-uint8_t t_50 = (v17 > 0);
-if (t_50) {
-int64_t t_51 = (int64_t)v17;
-if (__builtin_expect((uint64_t)t_51 >= (uint64_t)v15->len, 0)) tn_panic(1, 92023029890, t_51, v15->len);
-int32_t t_52 = ((int32_t *)v15->p)[t_51];
-int64_t t_53 = ((int64_t)v17 - (int64_t)1);
-if (__builtin_expect((uint64_t)t_53 >= (uint64_t)v15->len, 0)) tn_panic(1, 92023029890, t_53, v15->len);
-int32_t t_54 = ((int32_t *)v15->p)[t_53];
-t_50 = (t_52 == t_54);
+for (v17 = 0; v17 < t_51; v17++) { tn_release(m_52); tn_del_round(dr_53);
+uint8_t t_54 = (v17 > 0);
+if (t_54) {
+int64_t t_55 = (int64_t)v17;
+if (__builtin_expect((uint64_t)t_55 >= (uint64_t)v15->len, 0)) tn_panic(1, 92023029890, t_55, v15->len);
+int32_t t_56 = ((int32_t *)v15->p)[t_55];
+int64_t t_57 = ((int64_t)v17 - (int64_t)1);
+if (__builtin_expect((uint64_t)t_57 >= (uint64_t)v15->len, 0)) tn_panic(1, 92023029890, t_57, v15->len);
+int32_t t_58 = ((int32_t *)v15->p)[t_57];
+t_54 = (t_56 == t_58);
 }
-if (t_50) {
+if (t_54) {
 continue;
 }
-int64_t t_55 = (int64_t)v17;
-if (__builtin_expect((uint64_t)t_55 >= (uint64_t)v15->len, 0)) tn_panic(1, 92023029891, t_55, v15->len);
-int32_t t_56 = ((int32_t *)v15->p)[t_55];
-int64_t t_57 = (int64_t)t_56;
-if (__builtin_expect((uint64_t)t_57 >= (uint64_t)v0->len, 0)) tn_panic(1, 92023029891, t_57, v0->len);
-S_zone_graph_ZoneRoom t_58 = ((S_zone_graph_ZoneRoom *)v0->p)[t_57];
-v18 = t_58;
 int64_t t_59 = (int64_t)v17;
-if (__builtin_expect((uint64_t)t_59 >= (uint64_t)v15->len, 0)) tn_panic(1, 92023029892, t_59, v15->len);
+if (__builtin_expect((uint64_t)t_59 >= (uint64_t)v15->len, 0)) tn_panic(1, 92023029891, t_59, v15->len);
 int32_t t_60 = ((int32_t *)v15->p)[t_59];
-int32_t t_61 = v14.f1;
-int32_t t_62 = v18.f0;
-int32_t t_63;
-uint8_t t_64 = v18.f1;
-uint8_t t_65 = t_64;
-switch (t_65) {
+int64_t t_61 = (int64_t)t_60;
+if (__builtin_expect((uint64_t)t_61 >= (uint64_t)v0->len, 0)) tn_panic(1, 92023029891, t_61, v0->len);
+S_zone_graph_ZoneRoom t_62 = ((S_zone_graph_ZoneRoom *)v0->p)[t_61];
+v18 = t_62;
+int64_t t_63 = (int64_t)v17;
+if (__builtin_expect((uint64_t)t_63 >= (uint64_t)v15->len, 0)) tn_panic(1, 92023029892, t_63, v15->len);
+int32_t t_64 = ((int32_t *)v15->p)[t_63];
+int32_t t_65 = v14.f1;
+int32_t t_66 = v18.f0;
+int32_t t_67;
+uint8_t t_68 = v18.f1;
+uint8_t t_69 = t_68;
+switch (t_69) {
 case INT64_C(1):
 {
-int64_t t_66 = (int64_t)v17;
-if (__builtin_expect((uint64_t)t_66 >= (uint64_t)v15->len, 0)) tn_panic(1, 92023029892, t_66, v15->len);
-int32_t t_67 = ((int32_t *)v15->p)[t_66];
-t_63 = t_67;
+int64_t t_70 = (int64_t)v17;
+if (__builtin_expect((uint64_t)t_70 >= (uint64_t)v15->len, 0)) tn_panic(1, 92023029892, t_70, v15->len);
+int32_t t_71 = ((int32_t *)v15->p)[t_70];
+t_67 = t_71;
 break;
 }
 default: {
-int32_t t_68 = v14.f2;
-t_63 = t_68;
+int32_t t_72 = v14.f2;
+t_67 = t_72;
 break;
 }
 }
-v19 = ((S_zone_graph__Spot){ .f0 = t_60, .f1 = (t_61 | t_62), .f2 = t_63 });
-int64_t t_69 = f__key_zone_graph(v19);
-int32_t *p_70 = tn_map_find(v8, (int64_t)t_69, 0);
-int32_t t_71 = p_70 ? *p_70 : (-1);
-v20 = t_71;
-if ((v20 < 0)) {
-int32_t t_72 = v6->len;
-if ((((int64_t)((int64_t)t_72)) == v4)) {
-int32_t t_73 = v6->len;
-tn_arr * t_74 = tn_del_arr_new(0, 2, 4, 5151, 92023029895);
-((int32_t *)t_74->p)[0] = 4;
-((int32_t *)t_74->p)[1] = t_73;
-return t_74;
-}
-int32_t t_75 = v6->len;
+v19 = ((S_zone_graph__Spot){ .f0 = t_64, .f1 = (t_65 | t_66), .f2 = t_67 });
+int64_t t_73 = f__key_zone_graph(v19);
+int32_t *p_74 = tn_map_find(v8, (int64_t)t_73, 0);
+int32_t t_75 = p_74 ? *p_74 : (-1);
 v20 = t_75;
-int64_t t_76 = f__key_zone_graph(v19);
-*(int32_t *)tn_map_put(v8, (int64_t)t_76, 0) = v20;
-if (__builtin_expect(v6->len == v6->cap, 0)) tn_grow(v6, sizeof(S_zone_graph__Spot));
+if ((v20 < 0)) {
+int32_t t_76 = v6->len;
+if ((((int64_t)((int64_t)t_76)) == v4)) {
+int32_t t_77 = v6->len;
+tn_arr * t_78 = tn_del_arr_new(&sv0, 2, 4, 5153, 92023029895);
+((int32_t *)t_78->p)[0] = 4;
+((int32_t *)t_78->p)[1] = t_77;
+tn_arr * t_79 = t_78;
+tn_side_exit(&sv1);
+tn_side_exit(&sv0);
+tn_arr * t_80 = t_79;
+tn_del_out(dr_27);
+return t_80;
+}
+int32_t t_81 = v6->len;
+v20 = t_81;
+int64_t t_82 = f__key_zone_graph(v19);
+*(int32_t *)tn_map_put_in(v8, (int64_t)t_82, 0, &sv0) = v20;
+if (__builtin_expect(v6->len == v6->cap, 0)) tn_grow_in(v6, sizeof(S_zone_graph__Spot), &sv0);
 ((S_zone_graph__Spot *)v6->p)[v6->len++] = v19;
 tn_del_alive(v7, 0, 92023029899);
-if (__builtin_expect(v7->len == v7->cap, 0)) tn_grow(v7, 4);
+if (__builtin_expect(v7->len == v7->cap, 0)) tn_grow_in(v7, 4, &sv0);
 ((int32_t *)v7->p)[v7->len++] = v13;
-tn_arr * t_77 = tn_del_arr_new(0, 0, 4, 5151, 92023029900);
+tn_arr * t_83 = tn_del_arr_new(&sv0, 0, 4, 5153, 92023029900);
 #if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(v9->len == v9->cap, 0)) tn_grow(v9, 8);
+if (__builtin_expect(v9->len == v9->cap, 0)) tn_grow_in(v9, 8, &sv0);
 #else
-if (__builtin_expect(v9->len == v9->cap, 0)) tn_grow(v9, 4);
+if (__builtin_expect(v9->len == v9->cap, 0)) tn_grow_in(v9, 4, &sv0);
 #endif
-((tn_arr * *)v9->p)[v9->len++] = t_77;
+((tn_arr * *)v9->p)[v9->len++] = t_83;
 }
-int64_t t_78 = (int64_t)v20;
-if (__builtin_expect((uint64_t)t_78 >= (uint64_t)v9->len, 0)) tn_panic(1, 92023029902, t_78, v9->len);
-tn_arr * t_79 = ((tn_arr * *)v9->p)[t_78];
-tn_del_alive(t_79, 0, 92023029902);
-if (__builtin_expect(t_79->len == t_79->cap, 0)) tn_grow(t_79, 4);
-((int32_t *)t_79->p)[t_79->len++] = v13;
+int64_t t_84 = (int64_t)v20;
+if (__builtin_expect((uint64_t)t_84 >= (uint64_t)v9->len, 0)) tn_panic(1, 92023029902, t_84, v9->len);
+tn_arr * t_85 = ((tn_arr * *)v9->p)[t_84];
+tn_del_alive(t_85, 0, 92023029902);
+if (__builtin_expect(t_85->len == t_85->cap, 0)) tn_grow_in(t_85, 4, &sv0);
+((int32_t *)t_85->p)[t_85->len++] = v13;
 }
-
+tn_release(m_52); tn_del_round(dr_53);
 }
-
+tn_side_exit(&sv1); tn_del_out(dr_53);
 }
 v13 = (v13 + 1);
 }
-
-
-tn_arr * t_80 = tn_del_arr_new(0, 0, 4, 5151, 92023029908);
-v21 = t_80;
-int32_t t_81 = v6->len;
-int32_t t_82 = t_81;
+tn_release(m_26); tn_del_round(dr_27);
+tn_side_exit(&sv0); tn_del_out(dr_27);
+tn_arr * t_86 = tn_del_arr_new(0, 0, 4, 5153, 92023029908);
+v21 = t_86;
+int32_t t_87 = v6->len;
+int32_t t_88 = t_87;
 {
-for (v22 = 0; v22 < t_82; v22++) { 
-int64_t t_83 = (int64_t)v22;
-if (__builtin_expect((uint64_t)t_83 >= (uint64_t)v6->len, 0)) tn_panic(1, 92023029910, t_83, v6->len);
-int32_t t_84 = ((S_zone_graph__Spot *)v6->p)[t_83].f0;
-int64_t t_85 = (int64_t)t_84;
-if (__builtin_expect((uint64_t)t_85 >= (uint64_t)v0->len, 0)) tn_panic(1, 92023029910, t_85, v0->len);
-uint8_t t_86 = ((S_zone_graph_ZoneRoom *)v0->p)[t_85].f2;
-if (t_86) {
+for (v22 = 0; v22 < t_88; v22++) {
+int64_t t_89 = (int64_t)v22;
+if (__builtin_expect((uint64_t)t_89 >= (uint64_t)v6->len, 0)) tn_panic(1, 92023029910, t_89, v6->len);
+int32_t t_90 = ((S_zone_graph__Spot *)v6->p)[t_89].f0;
+int64_t t_91 = (int64_t)t_90;
+if (__builtin_expect((uint64_t)t_91 >= (uint64_t)v0->len, 0)) tn_panic(1, 92023029910, t_91, v0->len);
+uint8_t t_92 = ((S_zone_graph_ZoneRoom *)v0->p)[t_91].f2;
+if (t_92) {
 tn_del_alive(v21, 0, 92023029910);
 if (__builtin_expect(v21->len == v21->cap, 0)) tn_grow(v21, 4);
 ((int32_t *)v21->p)[v21->len++] = v22;
@@ -48551,13 +48135,13 @@ if (__builtin_expect(v21->len == v21->cap, 0)) tn_grow(v21, 4);
 
 }
 
-int32_t t_87 = v21->len;
-if ((t_87 == 0)) {
-int32_t t_88 = v6->len;
-tn_arr * t_89 = tn_del_arr_new(0, 2, 4, 5151, 92023029912);
-((int32_t *)t_89->p)[0] = 2;
-((int32_t *)t_89->p)[1] = t_88;
-return t_89;
+int32_t t_93 = v21->len;
+if ((t_93 == 0)) {
+int32_t t_94 = v6->len;
+tn_arr * t_95 = tn_del_arr_new(0, 2, 4, 5153, 92023029912);
+((int32_t *)t_95->p)[0] = 2;
+((int32_t *)t_95->p)[1] = t_94;
+return t_95;
 }
 #if __SIZEOF_POINTER__ == 8
 if (__builtin_expect(v9->len == v9->cap, 0)) tn_grow(v9, 8);
@@ -48565,22 +48149,22 @@ if (__builtin_expect(v9->len == v9->cap, 0)) tn_grow(v9, 8);
 if (__builtin_expect(v9->len == v9->cap, 0)) tn_grow(v9, 4);
 #endif
 ((tn_arr * *)v9->p)[v9->len++] = v21;
-int32_t t_90 = v6->len;
-tn_enum * t_91 = f_bfs(v9, t_90);
-v23 = t_91;
-tn_arr * t_92 = tn_del_arr_new(0, 0, 8, 5155, 92023029915);
-v24 = t_92;
-tn_enum * t_93 = v23;
-switch (t_93->tag) {
+int32_t t_96 = v6->len;
+tn_enum * t_97 = f_bfs(v9, t_96);
+v23 = t_97;
+tn_arr * t_98 = tn_del_arr_new(0, 0, 8, 5157, 92023029915);
+v24 = t_98;
+tn_enum * t_99 = v23;
+switch (t_99->tag) {
 case INT64_C(0):
 {
 #if __SIZEOF_POINTER__ == 8
-v25 = ((V_50a6cd30 *)t_93)->f0;
+v25 = ((V_50a6cd30 *)t_99)->f0;
 #else
-v25 = ((V_f09ca78f *)t_93)->f0;
+v25 = ((V_f09ca78f *)t_99)->f0;
 #endif
-tn_arr * t_94 = v25->f0;
-v24 = t_94;
+tn_arr * t_100 = v25->f0;
+v24 = t_100;
 break;
 }
 case INT64_C(1):
@@ -48589,25 +48173,25 @@ break;
 }
 default: __builtin_unreachable();
 }
-int32_t t_95 = v24->len;
-int32_t t_96 = (t_95 - 1);
-int64_t l_97 = v24->len; void *d_97 = (void *)v24->p;
-int64_t l_98 = v7->len; void *d_98 = (void *)v7->p;
-int64_t l_99 = v6->len; void *d_99 = (void *)v6->p;
-char *m_100 = tn_mark();
-int64_t dr_101 = tn_del_in();
+int32_t t_101 = v24->len;
+int32_t t_102 = (t_101 - 1);
+int64_t l_103 = v24->len; void *d_103 = (void *)v24->p;
+int64_t l_104 = v7->len; void *d_104 = (void *)v7->p;
+int64_t l_105 = v6->len; void *d_105 = (void *)v6->p;
+char *m_106 = tn_mark();
+int64_t dr_107 = tn_del_in();
 {
-for (v26 = 0; v26 < t_96; v26++) { tn_release(m_100); tn_del_round(dr_101);
-int64_t t_102 = (int64_t)v26;
-if (__builtin_expect((uint64_t)t_102 >= (uint64_t)l_97, 0)) tn_panic(1, 92023029918, t_102, l_97);
-int64_t t_103 = ((int64_t *)d_97)[t_102];
-if ((t_103 != INT64_C(9223372036854775807))) {
+for (v26 = 0; v26 < t_102; v26++) { tn_release(m_106); tn_del_round(dr_107);
+int64_t t_108 = (int64_t)v26;
+if (__builtin_expect((uint64_t)t_108 >= (uint64_t)l_103, 0)) tn_panic(1, 92023029918, t_108, l_103);
+int64_t t_109 = ((int64_t *)d_103)[t_108];
+if ((t_109 != INT64_C(9223372036854775807))) {
 continue;
 }
-tn_arr * t_104 = tn_del_arr_new(0, 0, 4, 5151, 92023029919);
-v27 = t_104;
+tn_arr * t_110 = tn_del_arr_new(0, 0, 4, 5153, 92023029919);
+v27 = t_110;
 v28 = v26;
-for (;;) { 
+for (;;) {
 if (!1) break;
 tn_del_alive(v27, 0, 92023029922);
 if (__builtin_expect(v27->len == v27->cap, 0)) tn_grow(v27, 4);
@@ -48615,58 +48199,58 @@ if (__builtin_expect(v27->len == v27->cap, 0)) tn_grow(v27, 4);
 if ((v28 == 0)) {
 break;
 }
-int64_t t_105 = (int64_t)v28;
-if (__builtin_expect((uint64_t)t_105 >= (uint64_t)l_98, 0)) tn_panic(1, 92023029924, t_105, l_98);
-int32_t t_106 = ((int32_t *)d_98)[t_105];
-v28 = t_106;
+int64_t t_111 = (int64_t)v28;
+if (__builtin_expect((uint64_t)t_111 >= (uint64_t)l_104, 0)) tn_panic(1, 92023029924, t_111, l_104);
+int32_t t_112 = ((int32_t *)d_104)[t_111];
+v28 = t_112;
 }
 
 
-int32_t t_107 = v6->len;
-tn_arr * t_108 = tn_del_arr_new(0, 2, 4, 5151, 92023029926);
-((int32_t *)t_108->p)[0] = 1;
-((int32_t *)t_108->p)[1] = t_107;
-v29 = t_108;
-int32_t t_109 = v27->len;
-int32_t t_110 = t_109;
+int32_t t_113 = v6->len;
+tn_arr * t_114 = tn_del_arr_new(0, 2, 4, 5153, 92023029926);
+((int32_t *)t_114->p)[0] = 1;
+((int32_t *)t_114->p)[1] = t_113;
+v29 = t_114;
+int32_t t_115 = v27->len;
+int32_t t_116 = t_115;
 {
-for (v30 = 0; v30 < t_110; v30++) { 
-int32_t t_111 = v27->len;
-int64_t t_112 = (((int64_t)t_111 - (int64_t)1) - (int64_t)v30);
-if (__builtin_expect((uint64_t)t_112 >= (uint64_t)v27->len, 0)) tn_panic(1, 92023029928, t_112, v27->len);
-int32_t t_113 = ((int32_t *)v27->p)[t_112];
-int64_t t_114 = (int64_t)t_113;
-if (__builtin_expect((uint64_t)t_114 >= (uint64_t)l_99, 0)) tn_panic(1, 92023029928, t_114, l_99);
-S_zone_graph__Spot t_115 = ((S_zone_graph__Spot *)d_99)[t_114];
-v31 = t_115;
-int32_t t_116 = v31.f0;
+for (v30 = 0; v30 < t_116; v30++) {
+int32_t t_117 = v27->len;
+int64_t t_118 = (((int64_t)t_117 - (int64_t)1) - (int64_t)v30);
+if (__builtin_expect((uint64_t)t_118 >= (uint64_t)v27->len, 0)) tn_panic(1, 92023029928, t_118, v27->len);
+int32_t t_119 = ((int32_t *)v27->p)[t_118];
+int64_t t_120 = (int64_t)t_119;
+if (__builtin_expect((uint64_t)t_120 >= (uint64_t)l_105, 0)) tn_panic(1, 92023029928, t_120, l_105);
+S_zone_graph__Spot t_121 = ((S_zone_graph__Spot *)d_105)[t_120];
+v31 = t_121;
+int32_t t_122 = v31.f0;
 tn_del_alive(v29, 0, 92023029929);
 if (__builtin_expect(v29->len == v29->cap, 0)) tn_grow(v29, 4);
-((int32_t *)v29->p)[v29->len++] = t_116;
-int32_t t_117 = v31.f1;
+((int32_t *)v29->p)[v29->len++] = t_122;
+int32_t t_123 = v31.f1;
 tn_del_alive(v29, 0, 92023029930);
 if (__builtin_expect(v29->len == v29->cap, 0)) tn_grow(v29, 4);
-((int32_t *)v29->p)[v29->len++] = t_117;
-int32_t t_118 = v31.f2;
+((int32_t *)v29->p)[v29->len++] = t_123;
+int32_t t_124 = v31.f2;
 tn_del_alive(v29, 0, 92023029931);
 if (__builtin_expect(v29->len == v29->cap, 0)) tn_grow(v29, 4);
-((int32_t *)v29->p)[v29->len++] = t_118;
+((int32_t *)v29->p)[v29->len++] = t_124;
 }
 
 }
 
-tn_arr * t_119 = v29;
-tn_del_out(dr_101);
-return t_119;
+tn_arr * t_125 = v29;
+tn_del_out(dr_107);
+return t_125;
 }
-tn_release(m_100); tn_del_round(dr_101);
+tn_release(m_106); tn_del_round(dr_107);
 }
- tn_del_out(dr_101);
-int32_t t_120 = v6->len;
-tn_arr * t_121 = tn_del_arr_new(0, 2, 4, 5151, 92023029935);
-((int32_t *)t_121->p)[0] = 0;
-((int32_t *)t_121->p)[1] = t_120;
-return t_121;
+ tn_del_out(dr_107);
+int32_t t_126 = v6->len;
+tn_arr * t_127 = tn_del_arr_new(0, 2, 4, 5153, 92023029935);
+((int32_t *)t_127->p)[0] = 0;
+((int32_t *)t_127->p)[1] = t_126;
+return t_127;
 }
 static inline uint8_t f__wrong_plugin_text(S_plugin_text__Text * v0, int32_t v1) {
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
@@ -48687,7 +48271,7 @@ tn_str * t_1 = v0->f0;
 v1 = t_1;
 int32_t t_2 = v0->f1;
 v2 = t_2;
-for (;;) { 
+for (;;) {
 int32_t t_3 = v1->len;
 uint8_t t_4 = (v2 < t_3);
 if (t_4) {
@@ -48795,7 +48379,7 @@ int32_t t_3; if (__builtin_expect(__builtin_add_overflow(v1, 4, &t_3), 0)) tn_pa
 int32_t t_4 = t_3;
 int64_t l_5 = v0->len; void *d_5 = (void *)v0->d;
 {
-for (v3 = v1; v3 < t_4; v3++) { 
+for (v3 = v1; v3 < t_4; v3++) {
 int64_t t_6 = (int64_t)v3;
 if (__builtin_expect((uint64_t)t_6 >= (uint64_t)l_5, 0)) tn_panic(1, 44778389567, t_6, l_5);
 int32_t t_7 = (uint8_t)((char *)d_5)[t_6];
@@ -48826,7 +48410,7 @@ uint8_t t_4 = f__wrong_plugin_text(v0, 8);
 return t_4;
 }
 v2 = v1;
-for (;;) { 
+for (;;) {
 tn_str * t_5 = v0->f0;
 int64_t t_6 = (int64_t)v2;
 if (__builtin_expect((uint64_t)t_6 >= (uint64_t)t_5->len, 0)) tn_panic(1, 44778389580, t_6, t_5->len);
@@ -49013,7 +48597,7 @@ int32_t t_6 = v1->len;
 int32_t t_7 = t_6;
 int64_t l_8 = v1->len; void *d_8 = (void *)v1->d;
 {
-for (v2 = 0; v2 < t_7; v2++) { 
+for (v2 = 0; v2 < t_7; v2++) {
 tn_str * t_9 = v0->f0;
 int32_t t_10 = v0->f1;
 int32_t t_11; if (__builtin_expect(__builtin_add_overflow(t_10, v2, &t_11), 0)) tn_panic(217, 44778389623, 0, 0);
@@ -49282,7 +48866,7 @@ t_11 = t_12;
 }
 if (t_11) {
 v5 = (v3 + 1);
-for (;;) { 
+for (;;) {
 int32_t t_13 = v2->len;
 uint8_t t_14 = (v5 < t_13);
 if (t_14) {
@@ -49452,7 +49036,7 @@ int32_t v2;
 int32_t v3;
 int32_t v4;
 int32_t v5;
-tn_arr * t_1 = tn_del_arr_new(0, 0, 1, 5146, 44778389733);
+tn_arr * t_1 = tn_del_arr_new(0, 0, 1, 5148, 44778389733);
 v1 = t_1;
 v2 = 0;
 tn_side sv0; tn_side_enter(&sv0);
@@ -49703,7 +49287,7 @@ v3 = ((int64_t)INT64_C(0));
 int32_t t_1 = v1.f2;
 int32_t t_2 = t_1;
 {
-for (v4 = 0; v4 < t_2; v4++) { 
+for (v4 = 0; v4 < t_2; v4++) {
 int32_t t_3 = v1.f0;
 int32_t t_4 = v1.f2;
 int32_t t_5; if (__builtin_expect(__builtin_mul_overflow(v2, t_4, &t_5), 0)) tn_panic(217, 18975031350, 0, 0);
@@ -49782,7 +49366,7 @@ tn_arr * v3;
 int32_t v4;
 int32_t v5;
 int32_t v6;
-tn_arr * t_1 = tn_del_arr_new(0, 0, 4, 5151, 18975031367);
+tn_arr * t_1 = tn_del_arr_new(0, 0, 4, 5153, 18975031367);
 v3 = t_1;
 int32_t t_2 = v1.f0;
 v4 = t_2;
@@ -49812,7 +49396,7 @@ int32_t t_10; if (__builtin_expect(__builtin_add_overflow(v4, 4, &t_10), 0)) tn_
 v4 = t_10;
 } else {
 if ((v5 == 30)) {
-for (;;) { 
+for (;;) {
 int32_t t_11 = v1.f1;
 uint8_t t_12 = (v4 < t_11);
 if (t_12) {
@@ -49871,7 +49455,7 @@ tn_arr * t_28 = t_27;
 tn_del_out(dr_4);
 return t_28;
 }
-tn_arr * t_29 = tn_del_arr_new(&sv0, 0, 4, 5151, 18975031395);
+tn_arr * t_29 = tn_del_arr_new(&sv0, 0, 4, 5153, 18975031395);
 v3 = t_29;
 }
 }
@@ -49882,7 +49466,7 @@ v3 = t_29;
 }
 tn_release(m_3); tn_del_round(dr_4);
 tn_side_exit(&sv0); tn_del_out(dr_4);
-tn_arr * t_30 = tn_del_arr_new(0, 0, 4, 5151, 18975031398);
+tn_arr * t_30 = tn_del_arr_new(0, 0, 4, 5153, 18975031398);
 return t_30;
 }
 static inline int32_t f__value_cff(tn_arr * v0, S_cff__Part v1, int32_t v2, int32_t v3) {
@@ -50117,7 +49701,7 @@ if (__builtin_expect(v1 == -1 && t_4 == INT64_MIN, 0)) tn_panic(3, 19310575627, 
 v3 = (t_4 % v1);
 int64_t t_5 = f_draw_random(v2);
 v4 = t_5;
-for (;;) { 
+for (;;) {
 if (!(v4 < v3)) break;
 int64_t t_6 = f_draw_random(v2);
 v4 = t_6;
@@ -50157,7 +49741,7 @@ v3 = t_4;
 double t_5 = floor(v2);
 v4 = (v2 - t_5);
 S_0globals * t_6 = ((S_0globals *) tn_globals(sizeof(S_0globals)));
-tn_arr * t_7 = t_6->f261;
+tn_arr * t_7 = t_6->f263;
 int64_t t_8 = (int64_t)v1;
 if (__builtin_expect((uint64_t)t_8 >= (uint64_t)t_7->len, 0)) tn_panic(1, 19344130064, t_8, t_7->len);
 int32_t t_9 = ((int32_t *)t_7->p)[t_8];
@@ -50279,7 +49863,7 @@ return t_14;
 int32_t t_15 = v2.f1;
 v4 = t_15;
 v5 = v1;
-for (;;) { 
+for (;;) {
 if (!((v4 % 10) == 0)) break;
 v4 = (v4 / 10);
 int32_t t_16; if (__builtin_expect(__builtin_sub_overflow(v5, 1, &t_16), 0)) tn_panic(217, 19344130099, 0, 0);
@@ -50357,7 +49941,7 @@ v1 = ((tn_str *)&s_1);
 own1 = 0;
 int32_t t_2 = v0;
 {
-for (v2 = 0; v2 < t_2; v2++) { 
+for (v2 = 0; v2 < t_2; v2++) {
 static const struct { int32_t len; char d[2]; } s_3 = { 1, { 32,0 } };
 v1 = tn_append(v1, own1, ((tn_str *)&s_3)); own1 = 1;
 }
@@ -50395,7 +49979,7 @@ break;
 }
 }
 v4 = t_3;
-for (;;) { 
+for (;;) {
 int32_t t_6; if (__builtin_expect(__builtin_sub_overflow(v2, 1, &t_6), 0)) tn_panic(217, 19444793362, 0, 0);
 uint8_t t_7 = (v4 < t_6);
 if (t_7) {
@@ -50413,7 +49997,7 @@ v5 = v4;
 v6 = INT64_C(0);
 v7 = 1;
 int64_t l_10 = v0->len; void *d_10 = (void *)v0->p;
-for (;;) { 
+for (;;) {
 uint8_t t_11 = (v4 < v2);
 if (t_11) {
 int64_t t_12 = (int64_t)v4;
@@ -50505,10 +50089,10 @@ break;
 case INT64_C(1):
 {
 #if __SIZEOF_POINTER__ == 8
-v9 = ((V_93a359bc_380 *)t_33)->f0;
+v9 = ((V_93a359bc_381 *)t_33)->f0;
 tn_enum * t_34 = tn_alloc(sizeof(V_93a359bc_20));
 #else
-v9 = ((V_ea9277c9_380 *)t_33)->f0;
+v9 = ((V_ea9277c9_381 *)t_33)->f0;
 tn_enum * t_34 = tn_alloc(sizeof(V_ea9277c9_20));
 #endif
 t_34->tag = 1;
@@ -50531,7 +50115,7 @@ return t_36;
 }
 if ((!v7)) {
 static const struct { int32_t len; char d[10]; } s_37 = { 9, { 105,110,116,101,103,101,114,32,39,0 } };
-tn_arr * t_38 = tn_arr_slice(v0, v1, (int64_t)v2, 1, 19444793376);
+tn_arr * t_38 = tn_arr_slice(v0, v1, (int64_t)v2, 1, 5148, 19444793376);
 tn_str * t_39 = tn_str_bytes(t_38);
 static const struct { int32_t len; char d[18]; } s_40 = { 17, { 39,32,105,115,32,111,117,116,32,111,102,32,114,97,110,103,101,0 } };
 tn_str * t_41 = tn_concat_n((tn_str *[]){ ((tn_str *)&s_37), t_39, ((tn_str *)&s_40) }, 3);
@@ -50831,8 +50415,8 @@ int64_t l_6 = v0->len; void *d_6 = (void *)v0->p;
 int64_t l_7 = v2->len; void *d_7 = (void *)v2->d;
 int64_t t_8 = v1;
 int64_t t_9 = INT64_C(0) + t_8;
-if (__builtin_expect_with_probability(tn_fits_int(t_9, 0, t_5) && tn_fits(t_9, 0, t_5, l_6), 1, 1.0)) {
-for (v3 = 0; v3 < t_5; v3++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits_int(t_9, 0, t_5) && tn_fits(t_9, 0, t_5, l_6), 1), 1, 1.0)) {
+for (v3 = 0; v3 < t_5; v3++) {
 int32_t t_10 = ((tn_u8 *)d_6)[((int64_t)v1 + (int64_t)v3)];
 int64_t t_11 = (int64_t)v3;
 if (__builtin_expect((uint64_t)t_11 >= (uint64_t)l_7, 0)) tn_panic(1, 19495124998, t_11, l_7);
@@ -50842,7 +50426,7 @@ return 0;
 }
 }
 } else {
-for (v3 = 0; v3 < t_5; v3++) { 
+for (v3 = 0; v3 < t_5; v3++) {
 int32_t t_13; if (__builtin_expect(__builtin_add_overflow(v1, v3, &t_13), 0)) tn_panic(217, 19495124998, 0, 0);
 int64_t t_14 = (int64_t)t_13;
 if (__builtin_expect((uint64_t)t_14 >= (uint64_t)l_6, 0)) tn_panic(1, 19495124998, t_14, l_6);
@@ -50913,7 +50497,7 @@ return;
 v2 = 0;
 tn_arr * t_2 = v1;
 int32_t t_3 = t_2->len;
-for (int64_t it_2 = 0; it_2 < t_3; it_2++) { 
+for (int64_t it_2 = 0; it_2 < t_3; it_2++) {
 v3 = ((tn_u8 *)t_2->p)[it_2];
 uint8_t t_4 = f__letter_markup_words(v3);
 if (t_4) {
@@ -50955,7 +50539,7 @@ tn_arr * t_1 = tn_arr_new(0, 8, 19495125016);
 tn_arr * t_1 = tn_arr_new(0, 4, 19495125016);
 #endif
 v1 = t_1;
-tn_arr * t_2 = tn_del_arr_new(0, 0, 1, 5146, 19495125017);
+tn_arr * t_2 = tn_del_arr_new(0, 0, 1, 5148, 19495125017);
 v2 = t_2;
 v3 = 0;
 v4 = 0;
@@ -50970,7 +50554,7 @@ v6 = 0;
 static const struct { int32_t len; char d[5]; } s_6 = { 4, { 60,33,45,45,0 } };
 uint8_t t_7 = f__is_markup_words(v0, v4, ((tn_str *)&s_6));
 if (t_7) {
-for (;;) { 
+for (;;) {
 int32_t t_8 = v0->len;
 uint8_t t_9 = (v5 < t_8);
 if (t_9) {
@@ -51002,7 +50586,7 @@ v3 = 0;
 }
 v7 = 0;
 int64_t l_19 = v0->len; void *d_19 = (void *)v0->p;
-for (;;) { 
+for (;;) {
 int32_t t_20 = v0->len;
 uint8_t t_21 = (v5 < t_20);
 if (t_21) {
@@ -51048,7 +50632,7 @@ continue;
 static const struct { int32_t len; char d[3]; } s_29 = { 2, { 123,123,0 } };
 uint8_t t_30 = f__is_markup_words(v0, v4, ((tn_str *)&s_29));
 if (t_30) {
-for (;;) { 
+for (;;) {
 int32_t t_31 = v0->len;
 uint8_t t_32 = (v5 < t_31);
 if (t_32) {
@@ -51085,7 +50669,7 @@ if (__builtin_expect(v2->len == v2->cap, 0)) tn_grow_in(v2, 1, &sv0);
 if (v6) {
 tn_ks = &sv0; tn_ksd = 0;
 f__add_markup_words(v1, v2);
-tn_arr * t_41 = tn_del_arr_new(&sv0, 0, 1, 5146, 19495125054);
+tn_arr * t_41 = tn_del_arr_new(&sv0, 0, 1, 5148, 19495125054);
 v2 = t_41;
 }
 v4 = v5;
@@ -51422,7 +51006,7 @@ int64_t l_12 = v0->len; void *d_12 = (void *)v0->p;
 int64_t l_13 = v2->len; void *d_13 = (void *)v2->p;
 int64_t l_14 = v3->len; void *d_14 = (void *)v3->p;
 {
-for (v12 = 0; v12 < t_10; v12++) { 
+for (v12 = 0; v12 < t_10; v12++) {
 v13 = (v12 * 14);
 int64_t t_15 = ((int64_t)v13 + (int64_t)7);
 if (__builtin_expect((uint64_t)t_15 >= (uint64_t)l_11, 0)) tn_panic(1, 9797894284, t_15, l_11);
@@ -51586,7 +51170,7 @@ int64_t l_97 = v2->len; void *d_97 = (void *)v2->p;
 int64_t l_98 = v3->len; void *d_98 = (void *)v3->p;
 int64_t l_99 = v1->len; void *d_99 = (void *)v1->p;
 {
-for (v17 = 0; v17 < t_96; v17++) { 
+for (v17 = 0; v17 < t_96; v17++) {
 int32_t t_100; if (__builtin_expect(__builtin_mul_overflow(v17, 4, &t_100), 0)) tn_panic(217, 9797894314, 0, 0);
 v18 = t_100;
 int64_t t_101 = (int64_t)v18;
@@ -51763,6 +51347,7 @@ t_6 = (f_cos2f(v7));
 break;
 }
 }
+if (__builtin_expect((uint64_t)t_5 >= (uint64_t)v0->len, 0)) tn_panic(1, 9797894360, t_5, v0->len);
 ((S_hero_duel_DuelThumbs *)v0->p)[t_5].f3 = t_6;
 int64_t t_8 = (int64_t)0;
 if (__builtin_expect((uint64_t)t_8 >= (uint64_t)v0->len, 0)) tn_panic(1, 9797894361, t_8, v0->len);
@@ -51779,10 +51364,12 @@ t_9 = (f_sin2f(v7));
 break;
 }
 }
+if (__builtin_expect((uint64_t)t_8 >= (uint64_t)v0->len, 0)) tn_panic(1, 9797894361, t_8, v0->len);
 ((S_hero_duel_DuelThumbs *)v0->p)[t_8].f4 = t_9;
 int64_t t_11 = (int64_t)0;
 if (__builtin_expect((uint64_t)t_11 >= (uint64_t)v0->len, 0)) tn_panic(1, 9797894362, t_11, v0->len);
 int64_t t_12 = f_below_chances(v1, INT64_C(1200));
+if (__builtin_expect((uint64_t)t_11 >= (uint64_t)v0->len, 0)) tn_panic(1, 9797894362, t_11, v0->len);
 ((S_hero_duel_DuelThumbs *)v0->p)[t_11].f0 = ((v3 + UINT64_C(300)) + ((uint64_t)t_12));
 int64_t t_13 = f_below_chances(v1, INT64_C(6));
 if ((t_13 == INT64_C(0))) {
@@ -51817,8 +51404,8 @@ int64_t t_27 = t_25 + t_26;
 int64_t t_28 = INT64_C(0) * 4;
 int64_t t_29 = 1;
 int64_t t_30 = t_28 + t_29;
-if (__builtin_expect_with_probability(tn_fits(t_24, (int64_t)(0) * 14, ((int64_t)(t_19) - 1) * 14 + 1, l_20) && tn_fits(t_27, (int64_t)(0) * 4, ((int64_t)(t_19) - 1) * 4 + 1, l_21) && tn_fits(t_30, (int64_t)(0) * 4, ((int64_t)(t_19) - 1) * 4 + 1, l_21), 1, 1.0)) {
-for (v13 = 0; v13 < t_19; v13++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(t_24, (int64_t)(0) * 14, ((int64_t)(t_19) - 1) * 14 + 1, l_20) && tn_fits(t_27, (int64_t)(0) * 4, ((int64_t)(t_19) - 1) * 4 + 1, l_21) && tn_fits(t_30, (int64_t)(0) * 4, ((int64_t)(t_19) - 1) * 4 + 1, l_21), 1), 1, 1.0)) {
+for (v13 = 0; v13 < t_19; v13++) {
 int32_t t_31 = ((int32_t *)d_20)[(((int64_t)v13 * (int64_t)14) + (int64_t)1)];
 int32_t t_32; if (__builtin_expect(__builtin_mul_overflow(v12, 14, &t_32), 0)) tn_panic(217, 9797894373, 0, 0);
 int32_t t_33; if (__builtin_expect(__builtin_add_overflow(t_32, 1, &t_33), 0)) tn_panic(217, 9797894373, 0, 0);
@@ -51860,7 +51447,7 @@ v10 = v15;
 }
 }
 } else {
-for (v13 = 0; v13 < t_19; v13++) { 
+for (v13 = 0; v13 < t_19; v13++) {
 int64_t t_52 = (((int64_t)v13 * (int64_t)14) + (int64_t)1);
 if (__builtin_expect((uint64_t)t_52 >= (uint64_t)l_20, 0)) tn_panic(1, 9797894373, t_52, l_20);
 int32_t t_53 = ((int32_t *)d_20)[t_52];
@@ -52089,7 +51676,7 @@ int64_t l_12 = v0->len; void *d_12 = (void *)v0->p;
 int64_t l_13 = v2->len; void *d_13 = (void *)v2->p;
 int64_t l_14 = v3->len; void *d_14 = (void *)v3->p;
 {
-for (v12 = 0; v12 < t_10; v12++) { 
+for (v12 = 0; v12 < t_10; v12++) {
 v13 = (v12 * 14);
 int64_t t_15 = ((int64_t)v13 + (int64_t)7);
 if (__builtin_expect((uint64_t)t_15 >= (uint64_t)l_11, 0)) tn_panic(1, 9797894284, t_15, l_11);
@@ -52253,7 +51840,7 @@ int64_t l_97 = v2->len; void *d_97 = (void *)v2->p;
 int64_t l_98 = v3->len; void *d_98 = (void *)v3->p;
 int64_t l_99 = v1->len; void *d_99 = (void *)v1->p;
 {
-for (v17 = 0; v17 < t_96; v17++) { 
+for (v17 = 0; v17 < t_96; v17++) {
 int32_t t_100; if (__builtin_expect(__builtin_mul_overflow(v17, 4, &t_100), 0)) tn_panic(217, 9797894314, 0, 0);
 v18 = t_100;
 int64_t t_101 = (int64_t)v18;
@@ -52430,6 +52017,7 @@ t_6 = (f_cos2f(v7));
 break;
 }
 }
+if (__builtin_expect((uint64_t)t_5 >= (uint64_t)v0->len, 0)) tn_panic(1, 9797894360, t_5, v0->len);
 ((S_hero_duel_DuelThumbs *)v0->p)[t_5].f3 = t_6;
 int64_t t_8 = (int64_t)0;
 if (__builtin_expect((uint64_t)t_8 >= (uint64_t)v0->len, 0)) tn_panic(1, 9797894361, t_8, v0->len);
@@ -52446,10 +52034,12 @@ t_9 = (f_sin2f(v7));
 break;
 }
 }
+if (__builtin_expect((uint64_t)t_8 >= (uint64_t)v0->len, 0)) tn_panic(1, 9797894361, t_8, v0->len);
 ((S_hero_duel_DuelThumbs *)v0->p)[t_8].f4 = t_9;
 int64_t t_11 = (int64_t)0;
 if (__builtin_expect((uint64_t)t_11 >= (uint64_t)v0->len, 0)) tn_panic(1, 9797894362, t_11, v0->len);
 int64_t t_12 = f_below_chances(v1, INT64_C(1200));
+if (__builtin_expect((uint64_t)t_11 >= (uint64_t)v0->len, 0)) tn_panic(1, 9797894362, t_11, v0->len);
 ((S_hero_duel_DuelThumbs *)v0->p)[t_11].f0 = ((v3 + UINT64_C(300)) + ((uint64_t)t_12));
 int64_t t_13 = f_below_chances(v1, INT64_C(6));
 if ((t_13 == INT64_C(0))) {
@@ -52484,8 +52074,8 @@ int64_t t_27 = t_25 + t_26;
 int64_t t_28 = INT64_C(0) * 4;
 int64_t t_29 = 1;
 int64_t t_30 = t_28 + t_29;
-if (__builtin_expect_with_probability(tn_fits(t_24, (int64_t)(0) * 14, ((int64_t)(t_19) - 1) * 14 + 1, l_20) && tn_fits(t_27, (int64_t)(0) * 4, ((int64_t)(t_19) - 1) * 4 + 1, l_21) && tn_fits(t_30, (int64_t)(0) * 4, ((int64_t)(t_19) - 1) * 4 + 1, l_21), 1, 1.0)) {
-for (v13 = 0; v13 < t_19; v13++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(t_24, (int64_t)(0) * 14, ((int64_t)(t_19) - 1) * 14 + 1, l_20) && tn_fits(t_27, (int64_t)(0) * 4, ((int64_t)(t_19) - 1) * 4 + 1, l_21) && tn_fits(t_30, (int64_t)(0) * 4, ((int64_t)(t_19) - 1) * 4 + 1, l_21), 1), 1, 1.0)) {
+for (v13 = 0; v13 < t_19; v13++) {
 int32_t t_31 = ((int32_t *)d_20)[(((int64_t)v13 * (int64_t)14) + (int64_t)1)];
 int32_t t_32; if (__builtin_expect(__builtin_mul_overflow(v12, 14, &t_32), 0)) tn_panic(217, 9797894373, 0, 0);
 int32_t t_33; if (__builtin_expect(__builtin_add_overflow(t_32, 1, &t_33), 0)) tn_panic(217, 9797894373, 0, 0);
@@ -52527,7 +52117,7 @@ v10 = v15;
 }
 }
 } else {
-for (v13 = 0; v13 < t_19; v13++) { 
+for (v13 = 0; v13 < t_19; v13++) {
 int64_t t_52 = (((int64_t)v13 * (int64_t)14) + (int64_t)1);
 if (__builtin_expect((uint64_t)t_52 >= (uint64_t)l_20, 0)) tn_panic(1, 9797894373, t_52, l_20);
 int32_t t_53 = ((int32_t *)d_20)[t_52];
@@ -52637,20 +52227,20 @@ break;
 default: __builtin_unreachable();
 }
 static const struct { int32_t len; char d[9]; } s_4 = { 8, { 110,117,109,98,101,114,32,39,0 } };
-tn_arr * t_5 = tn_arr_slice(v0, v1, (int64_t)v2, 1, 19444793355);
+tn_arr * t_5 = tn_arr_slice(v0, v1, (int64_t)v2, 1, 5148, 19444793355);
 tn_str * t_6 = tn_str_bytes(t_5);
 static const struct { int32_t len; char d[66]; } s_7 = { 65, { 39,32,105,115,32,110,111,116,32,97,32,112,108,97,105,110,32,100,101,99,105,109,97,108,32,40,101,120,112,111,110,101,110,116,115,32,97,114,101,32,110,111,116,32,97,108,108,111,119,101,100,32,105,110,32,103,97,109,101,32,100,97,116,97,41,0 } };
 tn_str * t_8 = tn_concat_n((tn_str *[]){ ((tn_str *)&s_4), t_6, ((tn_str *)&s_7) }, 3);
 #if __SIZEOF_POINTER__ == 8
-tn_enum * t_9 = tn_alloc(sizeof(V_93a359bc_380));
+tn_enum * t_9 = tn_alloc(sizeof(V_93a359bc_381));
 #else
-tn_enum * t_9 = tn_alloc(sizeof(V_ea9277c9_380));
+tn_enum * t_9 = tn_alloc(sizeof(V_ea9277c9_381));
 #endif
 t_9->tag = 1;
 #if __SIZEOF_POINTER__ == 8
-((V_93a359bc_380 *)t_9)->f0 = t_8;
+((V_93a359bc_381 *)t_9)->f0 = t_8;
 #else
-((V_ea9277c9_380 *)t_9)->f0 = t_8;
+((V_ea9277c9_381 *)t_9)->f0 = t_8;
 #endif
 return t_9;
 }
@@ -52706,8 +52296,8 @@ int64_t t_10 = t_8 + t_9;
 int64_t t_11 = INT64_C(0) * 4;
 int64_t t_12 = 1;
 int64_t t_13 = t_11 + t_12;
-if (__builtin_expect_with_probability(tn_fits(t_7, (int64_t)(0) * 14, ((int64_t)(t_2) - 1) * 14 + 1, l_3) && tn_fits(t_10, (int64_t)(0) * 4, ((int64_t)(t_2) - 1) * 4 + 1, l_4) && tn_fits(t_13, (int64_t)(0) * 4, ((int64_t)(t_2) - 1) * 4 + 1, l_4), 1, 1.0)) {
-for (v6 = 0; v6 < t_2; v6++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(t_7, (int64_t)(0) * 14, ((int64_t)(t_2) - 1) * 14 + 1, l_3) && tn_fits(t_10, (int64_t)(0) * 4, ((int64_t)(t_2) - 1) * 4 + 1, l_4) && tn_fits(t_13, (int64_t)(0) * 4, ((int64_t)(t_2) - 1) * 4 + 1, l_4), 1), 1, 1.0)) {
+for (v6 = 0; v6 < t_2; v6++) {
 int32_t t_14 = ((int32_t *)d_3)[(((int64_t)v6 * (int64_t)14) + (int64_t)1)];
 uint8_t t_15 = (t_14 == v5);
 if (!t_15) {
@@ -52734,7 +52324,7 @@ return v6;
 }
 }
 } else {
-for (v6 = 0; v6 < t_2; v6++) { 
+for (v6 = 0; v6 < t_2; v6++) {
 int64_t t_26 = (((int64_t)v6 * (int64_t)14) + (int64_t)1);
 if (__builtin_expect((uint64_t)t_26 >= (uint64_t)l_3, 0)) tn_panic(1, 9797894260, t_26, l_3);
 int32_t t_27 = ((int32_t *)d_3)[t_26];
@@ -52823,8 +52413,8 @@ int64_t t_10 = t_8 + t_9;
 int64_t t_11 = INT64_C(0) * 4;
 int64_t t_12 = 1;
 int64_t t_13 = t_11 + t_12;
-if (__builtin_expect_with_probability(tn_fits(t_7, (int64_t)(0) * 14, ((int64_t)(t_2) - 1) * 14 + 1, l_3) && tn_fits(t_10, (int64_t)(0) * 4, ((int64_t)(t_2) - 1) * 4 + 1, l_4) && tn_fits(t_13, (int64_t)(0) * 4, ((int64_t)(t_2) - 1) * 4 + 1, l_4), 1, 1.0)) {
-for (v6 = 0; v6 < t_2; v6++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(t_7, (int64_t)(0) * 14, ((int64_t)(t_2) - 1) * 14 + 1, l_3) && tn_fits(t_10, (int64_t)(0) * 4, ((int64_t)(t_2) - 1) * 4 + 1, l_4) && tn_fits(t_13, (int64_t)(0) * 4, ((int64_t)(t_2) - 1) * 4 + 1, l_4), 1), 1, 1.0)) {
+for (v6 = 0; v6 < t_2; v6++) {
 int32_t t_14 = ((int32_t *)d_3)[(((int64_t)v6 * (int64_t)14) + (int64_t)1)];
 uint8_t t_15 = (t_14 == v5);
 if (!t_15) {
@@ -52851,7 +52441,7 @@ return v6;
 }
 }
 } else {
-for (v6 = 0; v6 < t_2; v6++) { 
+for (v6 = 0; v6 < t_2; v6++) {
 int64_t t_26 = (((int64_t)v6 * (int64_t)14) + (int64_t)1);
 if (__builtin_expect((uint64_t)t_26 >= (uint64_t)l_3, 0)) tn_panic(1, 9797894260, t_26, l_3);
 int32_t t_27 = ((int32_t *)d_3)[t_26];

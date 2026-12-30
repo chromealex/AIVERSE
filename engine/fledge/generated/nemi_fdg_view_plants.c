@@ -221,7 +221,7 @@ static tn_arr * f_orb_plants(int32_t v0, int32_t v1, float v2, tn_arr * v3, tn_a
 S_view_planet_Orb * v7;
 tn_arr * t_1 = tn_arr_new(0, sizeof(S_vec3), 49408901126);
 tn_arr * t_2 = tn_arr_new(0, sizeof(S_vec3), 49408901126);
-tn_arr * t_3 = tn_del_arr_new(0, 0, 4, 5151, 49408901126);
+tn_arr * t_3 = tn_del_arr_new(0, 0, 4, 5153, 49408901126);
 S_view_planet_Orb * t_4 = tn_alloc(sizeof(S_view_planet_Orb));
 t_4->f0 = v0;
 t_4->f1 = v1;
@@ -653,13 +653,13 @@ int32_t t_27 = tn_f2i32(((t_26 * (1000.0f)) + (0.5f)));
 v14 = t_27;
 v15 = ((float)v11);
 {
-for (v16 = 0; v16 < 6; v16++) { 
+for (v16 = 0; v16 < 6; v16++) {
 int32_t t_28 = v6;
 {
-for (v17 = 0; v17 < t_28; v17++) { 
+for (v17 = 0; v17 < t_28; v17++) {
 int32_t t_29 = v6;
 {
-for (v18 = 0; v18 < t_29; v18++) { 
+for (v18 = 0; v18 < t_29; v18++) {
 int32_t t_30; if (__builtin_expect(__builtin_mul_overflow(v16, v6, &t_30), 0)) tn_panic(217, 16441671748, 0, 0);
 int32_t t_31; if (__builtin_expect(__builtin_add_overflow(t_30, v17, &t_31), 0)) tn_panic(217, 16441671748, 0, 0);
 int32_t t_32; if (__builtin_expect(__builtin_mul_overflow(t_31, v6, &t_32), 0)) tn_panic(217, 16441671748, 0, 0);
@@ -869,7 +869,7 @@ t_5 = (-1);
 break;
 }
 default: {
-tn_arr * t_8 = tn_del_arr_new(0, 0, 4, 5151, 17582522427);
+tn_arr * t_8 = tn_del_arr_new(0, 0, 4, 5153, 17582522427);
 uint64_t t_9 = f_mix_trees((v9 ^ UINT64_C(6173645484463755247)));
 int32_t t_10 = f_pick_land(v7, t_8, v8, v3, v4, t_9);
 t_5 = t_10;
@@ -1080,7 +1080,7 @@ int32_t v10;
 v6 = UINT64_C(0);
 tn_arr * t_1 = v0;
 int32_t t_2 = t_1->len;
-for (int64_t it_1 = 0; it_1 < t_2; it_1++) { 
+for (int64_t it_1 = 0; it_1 < t_2; it_1++) {
 v7 = ((S_land2_LandSpecies *)t_1->p)[it_1];
 uint8_t t_3 = f__grows_land(v7, v2, v3, v4);
 if (t_3) {
@@ -1099,8 +1099,8 @@ int32_t t_5 = v0->len;
 int32_t t_6 = t_5;
 int64_t l_7 = v1->len; void *d_7 = (void *)v1->p;
 int64_t l_8 = v0->len; void *d_8 = (void *)v0->p;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_6, l_7), 1, 1.0)) {
-for (v9 = 0; v9 < t_6; v9++) { 
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_6, l_7), 1), 1, 1.0)) {
+for (v9 = 0; v9 < t_6; v9++) {
 int32_t t_9;
 int32_t t_10 = v1->len;
 uint8_t t_11 = (t_10 > 0);
@@ -1136,7 +1136,7 @@ int64_t t_19 = ((S_land2_LandSpecies *)d_8)[t_18].f6;
 v8 = (v8 - ((uint64_t)t_19));
 }
 } else {
-for (v9 = 0; v9 < t_6; v9++) { 
+for (v9 = 0; v9 < t_6; v9++) {
 int32_t t_20;
 int32_t t_21 = v1->len;
 uint8_t t_22 = (t_21 > 0);

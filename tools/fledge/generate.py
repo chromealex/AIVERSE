@@ -375,6 +375,10 @@ def main():
     with ThreadPoolExecutor(4) as several:
         results = several.map(made, libraries)
     for library, files in zip(libraries, results):
+        # Keep the checked-in C reproducible across compiler formatting changes.
+        for name in files:
+            if name.endswith((".c", ".h")):
+                files[name] = re.sub(r"[ \t]+\n", "\n", files[name])
         out = OWNERS[library] / "generated"
         old = {name: (out / name).read_text(encoding="utf-8") if (out / name).is_file() else "" for name in files}
         if options.check:
