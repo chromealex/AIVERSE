@@ -43,7 +43,7 @@ test "community server rejects swapped seats changed rates foreign content and a
 	c.rules.ticks = 30
 	assert !extension.accepts(c)
 	c.rules.ticks = 20
-	let d = server_data.MatchData {manifest:data.new_object(),rules:data.new_object(),map_:data.new_object(),module:"game",sum:41}
+	let d = server_data.MatchData {manifest:data.new_object(),rules:data.new_object(),map_:data.new_object(),module:"game",sum:41,asset:_read}
 	if let _ = extension.reference(d,c) { assert false } else why { assert contains(why,"room") }
 	d.sum = 42
 	if let _ = extension.reference(d,c) { assert false } else why { assert contains(why,"modules") }

@@ -807,3 +807,10 @@ Compare the match digests with native actors on both sides of the steering
 change in 404e3c7734. Check the exact yaw of an untyped car on the first input tick
 and after applying the opposite steering input. The existing vehicle tests
 cover both car types over longer drives.
+
+### Host selection for network games
+
+Use the shared project launcher for both a network peer and the arbiter
+in [server host selection](../agent-handoffs/fledge-world-server-hosts.md).
+Compare actor-only, shared actor and grid, and ordinary grid matches
+with GameData.cpp, including command playback and checkpoint checks.

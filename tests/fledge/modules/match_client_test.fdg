@@ -35,6 +35,8 @@ const RULES = "{\"ai\":{\"controller\":\"scripted\"},\"victory\":\"keyUnits\",\"
 const SUM: u64 = 77
 const WALL: u64 = 1700000000000
 
+fn _no_asset(name: str) -> str! { fail("missing "+name) }
+
 fn _map() -> str {
 	let who: [str] = []
 	for i in 0..6 {
@@ -90,7 +92,7 @@ fn _settings() -> host.Settings {
 	s.logs = false
 	s.surrender = components.CMD_SURRENDER
 	push(s.queues, host.QueueSettings { id: "1v1", title: "@net.queue.1v1", teams: 2, size: 1, rules: host.usual_rules(), bots_after: 0, range: 150, widen: 10 })
-	s.judge = match_judge.judge((game, file) => match_judge.Files { rules: RULES, map_: _map(), sum: game=="g" ? SUM : 0, script: none }, 4)
+	s.judge = match_judge.judge((game, file) => match_judge.Files { rules: RULES, map_: _map(), sum: game=="g" ? SUM : 0, script: none, asset: _no_asset }, 4)
 	return s
 }
 

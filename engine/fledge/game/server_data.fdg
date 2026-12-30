@@ -4,6 +4,7 @@ use actor_project
 use game/battle_map
 use game/battle_project
 use game/headless_rules
+use game/headless_project
 use game/match_judge as judge
 use game/match_run as run
 use game/match_setup as setup
@@ -15,6 +16,7 @@ use match_host as host
 struct MatchData {
 	manifest, rules, map_: data.Node
 	module: str
+	asset: fn(str) -> str!
 	sum: u64
 }
 
@@ -32,18 +34,18 @@ fn load(dir, map_file: str, read: fn(str) -> str!) -> MatchData! {
 	battle_project.embed_scripts(rules, map_, asset)?
 	// hashGameData hashes the original bytes in inclusion order, then the raw map.
 	// Use exactly the files read for this simulation, without reopening them.
-	return MatchData { manifest, rules, map_, module, sum: unchecked(u64(headless_replay.composed_sum(docs, raw))) }
+	return MatchData { manifest, rules, map_, module, asset, sum: unchecked(u64(headless_replay.composed_sum(docs, raw))) }
 }
 
 fn _files(d: MatchData) -> judge.Files! {
 	if d.module!="game" { fail("unknown module "+d.module) }
 	let script = headless_rules.bind(d.rules, d.map_, headless_binding.compiled())?.script
-	return judge.Files {rules:data.write(d.rules),map_:data.write(d.map_),sum:d.sum,script}
+	return judge.Files {rules:data.write(d.rules),map_:data.write(d.map_),sum:d.sum,script,asset:d.asset}
 }
 
 fn create(d: MatchData, seed: u64, rate, delay: long, record: bool, role: run.Role) -> run.Run! {
 	let f = _files(d)?
-	return setup.begin(setup.Wish { rules: f.rules, map_: f.map_, seed, rate, delay, record, role, script: f.script, ways: -1, host: none })?.run
+	return headless_project.start(setup.Wish { rules: f.rules, map_: f.map_, seed, rate, delay, record, role, script: f.script, ways: -1, host: none },f.asset)?
 }
 
 fn _checked(c: host.Case, dirs: {str:str}, read: fn(str) -> str!) -> judge.Files! {

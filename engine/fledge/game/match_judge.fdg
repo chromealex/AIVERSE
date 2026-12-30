@@ -5,6 +5,7 @@
 // SIMD: exempt — the same.
 use game/archive
 use game/command
+use game/headless_project
 use game/match_run
 use game/match_setup
 use game/replay
@@ -13,7 +14,7 @@ use match_host as host
 use time
 
 // What a match is made of. `sum` is that of the data as map_info.sum_of_game gives it.
-struct Files { rules, map_: str, sum: u64, script: rule_scripts.Scripts? }
+struct Files { rules, map_: str, sum: u64, script: rule_scripts.Scripts?, asset: fn(str) -> str! }
 
 fn _failed(c: host.Case, error: str) -> host.Judgement = host.Judgement { good: false, result: 0, tick: c.end, sum: 0, differs: 0, error }
 
@@ -47,10 +48,11 @@ fn begin(c: host.Case, files: fn(str, str) -> Files!) -> Trial {
 			return t
 		}
 		let w = match_setup.Wish { rules: f.rules, map_: f.map_, seed: c.seed, rate: c.ticks, ways: -1, host: none, script: f.script, delay: c.delay, record: true, role: match_run.Role.Replay }
-		if let m = match_setup.begin(w) {
+		// GameCore chooses the same host as the peer from the project data.
+		if let r = headless_project.start(w, f.asset) {
 			if let commands = _commands(c) {
-				for x in commands { match_run.inject(m.run, x) }
-				t.run = m.run
+				for x in commands { match_run.inject(r, x) }
+				t.run = r
 			} else why { push(t.out, _failed(c, why)) }
 		} else why { push(t.out, _failed(c, why)) }
 	} else why { push(t.out, _failed(c, why)) }

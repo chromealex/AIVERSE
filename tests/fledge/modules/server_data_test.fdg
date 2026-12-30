@@ -7,6 +7,8 @@ use game/headless_rules
 use game/rule_scripts
 use game/tables
 use game/match_run as run
+use game/match_peer as peer
+use game/num
 use game/replay
 use game/server_data as server
 use game_data as data
@@ -122,3 +124,61 @@ test "server data binds embedded sources afresh for each simulation" {
 		assert why=="headless: changed rule script: logic.lua"
 	}
 }
+
+// GameData.cpp loadMatchData, makeSimulation and makeArbiter, seed 9,
+// rate 20, delay 2. One ActorMotor.cpp command at tick zero drives slot 1.
+fn _network_host(mixed: bool) -> ! {
+	let rules = mixed ? @"{""actor"":{""tickRate"":20,""maxPlayers"":2,""worldLimit"":128,""mode"":""deathmatch"",""roundTicks"":7200},""types"":{""character"":{""health"":{""max"":100}},""scout"":{""health"":{""max"":40},""move"":{""speed"":3,""radius"":0.4}}},""victory"":{""mode"":""survive"",""seconds"":600}}" : @"{""actor"":{""tickRate"":20,""maxPlayers"":2,""worldLimit"":128,""mode"":""deathmatch"",""roundTicks"":7200}}"
+	let start = mixed ? @"{""size"":[16,16],""entities"":[{""type"":""scout"",""owner"":1,""pos"":[2,2]},{""type"":""scout"",""owner"":2,""pos"":[13,13]}]," : "{"
+	let map_ = start+@"""players"":[{""team"":1},{""team"":2}],""spawns"":[[8,0.01,6],[8,0.01,10]],""colliders"":[{""id"":1,""min"":[0,-2,0],""max"":[16,0,16]}]}"
+	let files = {"tiny/game.json":"{}","tiny/rules.json":rules,"tiny/maps/m.json":map_}
+	let read: fn(str) -> str! = name => has(files,name) ? files[name] : fail("missing "+name)
+	let d = server.load("tiny","maps/m.json",read)?
+	if mixed { assert d.sum==10352684387347628025 } else { assert d.sum==10347756027290225846 }
+	// The arena loader retains the same project-relative reader for collision files.
+	files["tiny/world/piece"] = "geometry"
+	assert d.asset("world/piece")?=="geometry"
+	let source = server._files(d)?
+	assert source.asset("world/piece")?=="geometry"
+	let c = _case(d.sum)
+	c.end = 4
+	let cmd = command.new_command()
+	cmd.player = 1
+	cmd.seq = 1
+	cmd.type_ = 1
+	cmd.args_ = [1000,0,0,0,0,0,0,0]
+	let a = archive.writer()
+	replay.command_io(a,cmd)
+	c.commands = a.data
+	c.count = 1
+	let j = server.arbiter({"arena":"tiny"},read,0)
+	let role = num.FLOAT ? run.Role.Offline : run.Role.LockstepPeer
+	let r = server.create(d,c.seed,c.ticks,c.delay,true,role)?
+	if mixed { assert r.g.core.grid&&r.g.core.systems!=none&&r.module==none }
+	else { assert r.module!=none }
+	var joined: peer.Peer? = none
+	if num.FLOAT { run.inject(r,cmd) } else {
+		joined = peer.join(r,peer.usual(),[1],peer.Wire {
+			frame:(tick,commands)=>peer._nothing(false), sum:(tick,sum)=>peer._nothing(false),
+			rate:(tick,rate)=>peer._nothing(false), rates:false
+		})?
+		assert run.inject_session(r,cmd)
+	}
+	let expected: [u64] = mixed ? [6313197962632433751,8993062898701738825,15844729406333374611,7915662013724078002] :
+		[13437155170413009885,1618109011451704548,2328151625009189987,7508486442573807240]
+	for i in 0..4 {
+		assert run.step(r)
+		let sum = unchecked(u64(run.checksum(r)))
+		if !num.FLOAT { assert sum==expected[i] }
+		push(c.sums,host.Agreed { tick:r.g.tick, sum })
+	}
+	if let p = joined { peer.leave(p) }
+	let ok = _verdict(j,c)?
+	assert ok.good&&ok.tick==4&&ok.result==0&&ok.differs==0&&ok.sum==c.sums[3].sum
+	c.sums[1] = host.Agreed {tick:2,sum:c.sums[1].sum^1}
+	let changed = _verdict(j,c)?
+	assert changed.good&&changed.differs==2&&changed.sum==ok.sum
+}
+
+test "server data selects a world-space host for peer and arbiter" { _network_host(false)? }
+test "server data selects a shared host for peer and arbiter" { _network_host(true)? }
