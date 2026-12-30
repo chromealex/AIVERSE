@@ -6814,3 +6814,15 @@ the identity via --identity. Captured original iris-short and omar-short with ma
 at 8 and 90 in Metal. Both eyes now visible. Age differences too weak, especially gray.
 Next improve age response, correct catalog cheek UVs and build the web adapter. No HTML5
 interaction, release, visual approval, end-to-end live action or merged quick claim.
+
+### Portrait calibration and WebAssembly · f22a9604e3
+
+Vivid_face age controls now include proportions, eyelids, pigment and gray brightness.
+The first revision compressed younger faces too strongly and washed out eyebrows.
+Reduced compression and split eyebrow gray. HumanMaterials uses catalog cheek UVs.
+7 Fledge tests passed, then 3/3 Mac CTests (vivid_human_appearance, vivid_face_shape,
+studio_facial_gpu) in 13.97 s. Iris and Omar named portrait captures inspected in progress.
+Earlier Emscripten 6.0.13 wasm32-emscripten output passed a Node age, pressure and film
+smoke. The VIVID web asset library built with two macro redefinition warnings and one
+unused variable in generated code. Browser checks pending. Next run the rendered web demo
+and verify the last age calibration there. Neither age endpoint is artist-approved.
