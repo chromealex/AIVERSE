@@ -1,0 +1,25 @@
+use game/headless_twins as twins
+use game/twin_syntax as syntax
+use game/twin_tick as twin
+use headless_options as cli
+
+const MAP = @"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""pawn"",""pos"":[2,2],""owner"":1},{""type"":""pawn"",""pos"":[6,2],""owner"":2}]}"
+const RULES = @"{""types"":{""pawn"":{""health"":{""max"":40}}},""resources"":{""gold"":{""kind"":""stock"",""start"":0}},""nativeModules"":[{""id"":""income""}],""victory"":{""mode"":""survive"",""seconds"":600}}"
+
+fn _read(path,source:str) -> str! {
+	if path=="p/game.json" { return @"{""maps"":[{""file"":""a.json""}]}" }
+	if path=="p/rules.json" { return RULES }
+	if path=="p/a.json" { return MAP }
+	if path=="income.lua" { return source }
+	fail("unexpected "+path)
+}
+
+fn run(source:str,code:int) -> [str]! {
+	let a=cli.parse(["--lua-twin-parity","--require-twins","--quiet","--seed","37","--twin-ticks","5"],"p")?
+	let lines:[str]=[]
+	let reply=twins.compare_logging(a,path=>_read(path,source)?,{"income":"income.lua"},line=>push(lines,line))?
+	if reply.code!=code||len(lines)==0||!contains(reply.out,"\"firstDivergence\":-1") { fail(reply.out) }
+	return lines
+}
+
+fn hook(s:str) -> twin.Hook! = twin.prepare_all(syntax.hooks(s)?,{})?

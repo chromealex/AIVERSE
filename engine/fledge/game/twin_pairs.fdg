@@ -115,6 +115,7 @@ fn generic_loop(h:vm.Hook,g:game.Game,node:syntax.Node) -> bool! {
 	if vm._truth(vm._at(inputs,3)) { fail("twin: closing iterators are unsupported") }
 	let mark = len(h.locals)
 	let name = node.args[1].text
+	let extra = node.args[1].args
 	while true {
 		vm._spend(h)?
 		if h.depth>=vm.MAX_CALLS { fail("twin call depth exceeded") }
@@ -124,6 +125,14 @@ fn generic_loop(h:vm.Hook,g:game.Game,node:syntax.Node) -> bool! {
 		if control.kind==vm.NIL { return false }
 		push(h.locals,vm.Local {name:node.text,value:control})
 		if name!="" { push(h.locals,vm.Local {name,value:vm._at(row,1)}) }
+		// OP_TFORCALL adjusts results to the number of visible names.
+		// Missing values must not retain locals from the preceding row.
+		if len(extra)>0 {
+			vm._slots(h,len(extra))?
+			for i in 0..len(extra) {
+				push(h.locals,vm.Local {name:extra[i].text,value:vm._at(row,i+2)})
+			}
+		}
 		let flow = vm._block(h,g,node.args[2])?
 		while len(h.locals)>mark { pop(h.locals) }
 		if flow!=vm.Flow.Next { return flow==vm.Flow.Returned }

@@ -1,12 +1,6 @@
-use game/headless_twins as twins
-use game/twin_syntax as syntax
+use twin_loop_fixture as fixture
 use game/twin_tick as twin
-use game/command
 use game/game
-use headless_options as cli
-
-const MAP = @"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""pawn"",""pos"":[2,2],""owner"":1},{""type"":""pawn"",""pos"":[6,2],""owner"":2}]}"
-const RULES = @"{""types"":{""pawn"":{""health"":{""max"":40}}},""resources"":{""gold"":{""kind"":""stock"",""start"":0}},""nativeModules"":[{""id"":""income""}],""victory"":{""mode"":""survive"",""seconds"":600}}"
 
 const GOOD=@"local ordered,each=pairs,ipairs
 function tick(s)
@@ -36,38 +30,20 @@ const BAD=@"function tick(s)
  for k in walk(false) do end
 end"
 
-fn _read(path,source:str) -> str! {
-	if path=="p/game.json" { return @"{""maps"":[{""file"":""a.json""}]}" }
-	if path=="p/rules.json" { return RULES }
-	if path=="p/a.json" { return MAP }
-	if path=="income.lua" { return source }
-	fail("unexpected "+path)
-}
-
-fn _run(source:str,code:int) -> [str]! {
-	let a=cli.parse(["--lua-twin-parity","--require-twins","--quiet","--seed","37","--twin-ticks","5"],"p")?
-	let lines:[str]=[]
-	let reply=twins.compare_logging(a,path=>_read(path,source)?,{"income":"income.lua"},line=>push(lines,line))?
-	if reply.code!=code||len(lines)==0||!contains(reply.out,"\"firstDivergence\":-1") { fail(reply.out) }
-	return lines
-}
-
 test "twin iterators reproduce NativeLua iterator triples and live values" {
-	let lines=_run(GOOD,0)?
+	let lines=fixture.run(GOOD,0)?
 	let expected=["function\ttrue\tfalse","function\ttrue\tnil","false\t7","-2\t12","b\tnil","0",
 		"false\t7","-2\t12","a\t1","1\t21","1\tnil","1\t21","2\t22"]
 	if len(lines)!=len(expected) { fail(join(lines,"")) }
 	for i in 0..len(expected) {
 		if lines[i]!="[lua:income] "+expected[i]+"\n" { fail(lines[i]) }
 	}
-	let errors=_run(BAD,1)?
+	let errors=fixture.run(BAD,1)?
 	assert len(errors)==1&&errors[0]=="[lua:income] tick: income.twin.lua:5: pairs: table expected, got boolean\n"
 }
 
-fn _hook(s:str) -> twin.Hook! = twin.prepare_all(syntax.hooks(s)?,{})?
-
 test "twin iterators obey local shadowing and release cursors at hook exit" {
-	let h=_hook(@"function tick(s)
+	let h=fixture.hook(@"function tick(s)
 		local pairs=ipairs
 		for k,v in pairs({3,nil,9}) do s.v.n=v end
 		local ipairs=sorted_pairs
@@ -75,13 +51,13 @@ test "twin iterators obey local shadowing and release cursors at hook exit" {
 	end")?
 	twin.tick(h,game.new_game())
 	assert h.errors==0&&h.fields["n"]==3&&h.fields["x"]==2&&len(h.walks)==0
-	let bad=_hook("function tick(s) local pairs=5 for k in pairs({}) do end end")?
+	let bad=fixture.hook("function tick(s) local pairs=5 for k in pairs({}) do end end")?
 	twin.tick(bad,game.new_game())
 	assert bad.errors==1
 }
 
 test "twin iterators bound custom steps including empty loops" {
-	let h=_hook("function tick(s) local function step() return false end for k in step do end end")?
+	let h=fixture.hook("function tick(s) local function step() return false end for k in step do end end")?
 	h.budget=40
 	if let _ = twin._block(h,game.new_game(),h.bodies["tick"]) { assert false }
 	else why { assert why=="tick instruction limit exceeded" }

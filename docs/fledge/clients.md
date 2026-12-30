@@ -2,6 +2,8 @@
 
 Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[NativeLua iterator results](../agent-handoffs/fledge-clients-twin-loop-results.md) extend generic for to additional visible names. Check Lua result adjustment, hidden control and lexical scope against C++ Income, then run fixed and float regressions.
+
 [NativeLua iterator aliases](../agent-handoffs/fledge-clients-twin-iterators.md) cover file and hook locals, returned iterator triples, live lookup, exhaustion and generic loops under the hook budget. Compare income with the C++ sandbox in both number modes.
 
 [Mixed NativeLua constructors](../agent-handoffs/fledge-clients-twin-constructors.md) combine positional, named and computed keys, preserving Lua field evaluation, list writes and sparse lengths during hook execution.

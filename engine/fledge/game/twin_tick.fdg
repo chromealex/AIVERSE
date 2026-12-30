@@ -161,7 +161,7 @@ fn _check(node:syntax.Node,names:[str],depth:int) -> ! {
 		for i in 0..count { _check(node.args[i],names,depth+1)? }
 		// Lower direct, unshadowed calls once. In particular a local
 		// named pairs must still be looked up at the point of use.
-		if node.op=="generic"&&len(node.args[0].args)==1 {
+		if node.op=="generic"&&len(node.args[1].args)==0&&len(node.args[0].args)==1 {
 			let call = node.args[0].args[0]
 			if call.op=="apply"&&syntax.iterator(call.text)&&_resolve(names,call.text)=="" {
 				if call.text!="ipairs" {
@@ -174,7 +174,10 @@ fn _check(node:syntax.Node,names:[str],depth:int) -> ! {
 			}
 		}
 		push(names,node.text)
-		if each&&node.args[1].text!="" { push(names,node.args[1].text) }
+		if each&&node.args[1].text!="" {
+			push(names,node.args[1].text)
+			for extra in node.args[1].args { push(names,extra.text) }
+		}
 		_check(node.args[len(node.args)-1],names,depth+1)?
 		while len(names)>mark { pop(names) }
 		return

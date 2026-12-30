@@ -405,7 +405,7 @@ fn _loop_body(r: _Reader, depth: int) -> Node! {
 }
 
 // Expressions run in the surrounding scope. Only the loop body can use
-// the new index and optional value binding.
+// the visible bindings. Keep the two common names inline for direct loops.
 fn _loop(r: _Reader, depth: int) -> Node! {
 	let index = _loop_name(r)?
 	if _take(r,"=") {
@@ -417,10 +417,16 @@ fn _loop(r: _Reader, depth: int) -> Node! {
 		return Node {line:0,op:"range",text:index,args:[first,last,step,body]}
 	}
 	let value = _take(r,",") ? (_loop_name(r)?) : ""
+	let binding = Node {line:0,op:"binding",text:value,args:[]}
+	while _take(r,",") {
+		// Lua 5.4 also needs four hidden locals for the iterator.
+		if len(binding.args)>=194 { fail("twin: too many loop variables") }
+		push(binding.args,Node {line:0,op:"binding",text:_loop_name(r)?,args:[]})
+	}
 	_need(r,"in")?
 	let inputs = Node {line:r.lines[r.at],op:"inputs",text:"",args:_values(r,depth)?}
 	let body = _loop_body(r,depth)?
-	return Node {line:0,op:"generic",text:index,args:[inputs,Node {line:0,op:"binding",text:value,args:[]},body]}
+	return Node {line:0,op:"generic",text:index,args:[inputs,binding,body]}
 }
 
 fn _literal(r:_Reader) -> bool = _peek(r)!=""&&r.tokens[r.at+1]=="="&&r.tokens[r.at+2]=="function"
