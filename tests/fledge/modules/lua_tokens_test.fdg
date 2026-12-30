@@ -1,0 +1,47 @@
+use game/lua_tokens as lex
+use game/game
+use game/twin_syntax as syntax
+use game/twin_tick as twin
+
+fn _value(source:str) -> str! {
+	let tokens = lex.scan(source,true)?
+	assert len(tokens)==2&&tokens[1]==""
+	return tokens[0][1..len(tokens[0])-1]
+}
+
+test "lua tokens byte escapes and whitespace" {
+	assert _value(@"'\a\b\f\n\r\t\v'")?==chr(7)+chr(8)+chr(12)+"\n\r\t"+chr(11)
+	assert _value(@"'a\0b\x41\065\2559'")?=="a\0bAA"+chr(255)+"9"
+	assert _value("'a\\z \t\n\r  b\\\r\nc'")?=="ab\nc"
+	assert _value("'\\'\\\"\\\\'")?=="'\"\\"
+}
+
+test "lua tokens unicode matches luaO_utf8esc including extended code points" {
+	assert _value(@"'\u{0}\u{7F}\u{80}\u{20ac}\u{1F600}'")?=="\0"+chr(127)+chr(194)+chr(128)+"€😀"
+	assert _value(@"'\u{7fffffff}'")?==chr(253)+join(array(5,chr(191)),"")
+}
+
+test "lua tokens bracket levels skip comments and normalize literal newlines" {
+	assert _value("[==[\r\none\r\ntwo\n\rthree\rfour]=]x]==]")?=="one\ntwo\nthree\nfour]=]x"
+	assert _value("--[=[error('bad') ]] \n]=] [=[--hi]=] -- tail")?=="--hi"
+	assert _value("--[=not a bracket\r'x'")?=="x"
+	assert _value("[[\n\n]]")?=="\n"
+}
+
+test "lua tokens hook executes decoded keys with escaped quotes" {
+	let source = @"--[==[ end ]=] function bogus() end ]==]
+	function tick(s)
+		local k='g\x6Fld'
+		if k==[=[gold]=] then s.v['a\'b']=7 end
+		s.v[ [==[count]==] ]=s.v['a\039b']+1
+	end"
+	let h = twin.prepare_all(syntax.hooks(source)?,{})?
+	twin.tick(h,game.new_game())
+	assert h.errors==0&&h.fields["a'b"]==7&&h.fields["count"]==8
+}
+
+test "lua tokens reject malformed escapes and unclosed delimiters" {
+	for s in [@"'\u{}'",@"'\u{80000000}'",@"'\u{12'",@"'\u12'",@"'\xAB\x2'",@"'\q'",@"'\256'","'a\nb'","--[=[ ]]", "[==[]]", "'trailing\\"] {
+		if let _ = lex.scan(s,true) { assert false } else why { assert starts_with(why,"twin:") }
+	}
+}

@@ -1,5 +1,7 @@
 // The supported subset of NativeLua.cpp hooks, including the income and pulse twins.
 // Only a complete function produces a tree. No expression runs during parsing.
+use game/lua_tokens
+
 struct Node { op: str, text: str, args: [Node] }
 
 const _DEPTH = 32
@@ -14,52 +16,6 @@ fn _parameter(r: _Reader, name: str) -> bool = name==r.state||name==r.command||n
 
 fn _digit(c: int) -> bool = c>='0'&&c<='9'
 fn _letter(c: int) -> bool = c=='_'||c>='a'&&c<='z'||c>='A'&&c<='Z'
-
-fn _lex(s: str) -> [str]! {
-	if len(s)>16384 { fail("twin: source exceeds 16384 bytes") }
-	let out: [str] = []
-	var i = 0
-	while i<len(s) {
-		let from = i
-		let c = int(s[i])
-		i++
-		if c==' '||c>=9&&c<=13 { continue }
-		if c=='-'&&i<len(s)&&s[i]=='-' {
-			i++
-			// A long comment must never be treated as a line comment.
-			if i<len(s)&&s[i]=='[' {
-				var j = i+1
-				while j<len(s)&&s[j]=='=' { j++ }
-				if j<len(s)&&s[j]=='[' { fail("twin: long comments are unsupported") }
-			}
-			while i<len(s)&&s[i]!='\r'&&s[i]!='\n' { i++ }
-			continue
-		}
-		if len(out)>=1024 { fail("twin: too many tokens") }
-		if _letter(c) {
-			while i<len(s)&&(_letter(s[i])||_digit(s[i])) { i++ }
-			if i-from>128 { fail("twin: identifier too long") }
-		} else if _digit(c) {
-			while i<len(s)&&_digit(s[i]) { i++ }
-			if i<len(s)&&(_letter(s[i])||s[i]=='.') { fail("twin: expected decimal integer") }
-			if i-from>19||!is_long(s[from..i]) { fail("twin: integer out of range") }
-		} else if c==34||c==39 {
-			while i<len(s)&&s[i]!=c {
-				if s[i]<32||s[i]==92 { fail("twin: unsupported character or escape in string") }
-				i++
-			}
-			if i==len(s) { fail("twin: unfinished string") }
-			i++
-		} else if (c=='='||c=='<'||c=='>'||c=='~')&&i<len(s)&&s[i]=='=' {
-			i++
-		} else if !contains("().,[]{}#=+-*%<>",s[from..i]) {
-			fail("twin: unsupported character")
-		}
-		push(out,s[from..i])
-	}
-	push(out,"")
-	return out
-}
 
 fn _peek(r: _Reader) -> str = r.tokens[r.at]
 
@@ -255,7 +211,7 @@ fn _branch(r: _Reader, depth: int) -> Node! {
 	return Node { op:"if",text:"",args }
 }
 
-fn _end_block(r: _Reader) -> bool = _peek(r)=="end"||_peek(r)=="else"||r.extended&&_peek(r)=="elseif"
+fn _end_block(r: _Reader) -> bool = _peek(r)=="end"||_peek(r)=="else"||r.extended&&(_peek(r)=="elseif"||_peek(r)=="until")
 
 fn _loop_name(r: _Reader) -> str! {
 	if !_parameter(r,"_")&&_take(r,"_") { return "_" }
@@ -297,6 +253,22 @@ fn _statement(r: _Reader, depth: int) -> Node! {
 		let branch = _branch(r,depth)?
 		_need(r,"end")?
 		return branch
+	}
+	if r.extended&&_take(r,"while") {
+		let condition = _expr(r,1,depth+1)?
+		let body = _loop_body(r,depth)?
+		return Node {op:"while",text:"",args:[condition,body]}
+	}
+	if r.extended&&_take(r,"repeat") {
+		r.loops++
+		let body = _block(r,depth+1)?
+		r.loops--
+		_need(r,"until")?
+		// Lua 5.4 repeatstat tests the condition inside the body's scope.
+		// Keep it last so a break or return skips the test entirely.
+		let condition = _expr(r,1,depth+1)?
+		push(body.args,Node {op:"until",text:"",args:[condition]})
+		return Node {op:"repeat",text:"",args:[body]}
 	}
 	if r.extended&&_take(r,"break") {
 		if r.loops==0 { fail("twin: break outside loop") }
@@ -377,7 +349,7 @@ fn _body(r: _Reader) -> Node! {
 }
 
 fn parse(source: str) -> Node! {
-	let r = _Reader { tokens:_lex(source)?,at:0,loops:0,extended:false,state:"s",command:"",definition:"" }
+	let r = _Reader { tokens:lua_tokens.scan(source,false)?,at:0,loops:0,extended:false,state:"s",command:"",definition:"" }
 	for word in ["function","tick","(","s",")"] { _need(r,word)? }
 	let root = _body(r)?
 	if _peek(r)!="" { fail("twin: trailing input") }
@@ -387,7 +359,7 @@ fn parse(source: str) -> Node! {
 // The state and command parameters resolve directly to their field
 // operations. The evaluator binds script_command's second argument as id.
 fn hooks(source: str) -> {str:Node}! {
-	let r = _Reader { tokens:_lex(source)?,at:0,loops:0,extended:true,state:"",command:"",definition:"" }
+	let r = _Reader { tokens:lua_tokens.scan(source,true)?,at:0,loops:0,extended:true,state:"",command:"",definition:"" }
 	let out: {str:Node} = {}
 	while _peek(r)!="" {
 		_need(r,"function")?

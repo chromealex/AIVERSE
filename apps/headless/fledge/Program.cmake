@@ -100,6 +100,8 @@ if(NEMI_BUILD_TESTS)
             add_test(NAME fledge_headless_binding COMMAND "${Python3_EXECUTABLE}"
                 "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_binding.py" $<TARGET_FILE:nemi_headless>)
         endif()
+        add_test(NAME fledge_headless_income COMMAND "${Python3_EXECUTABLE}" -B
+            "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_income.py" $<TARGET_FILE:nemi_headless>)
         add_test(NAME fledge_headless_modules COMMAND "${Python3_EXECUTABLE}"
             "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_modules.py" $<TARGET_FILE:nemi_headless>)
     endif()

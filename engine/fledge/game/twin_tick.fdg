@@ -346,11 +346,29 @@ fn _each(h:Hook,g:game.Game,node:syntax.Node) -> bool! {
 	return false
 }
 
+// End each iteration's scope even if a nested branch exits the body.
+// A repeat loop evaluates its condition as the final statement.
+fn _conditional(h:Hook,g:game.Game,node:syntax.Node) -> bool! {
+	let mark = len(h.locals)
+	let body = node.args[len(node.args)-1]
+	while node.op=="repeat"||_truth(_expr(h,g,node.args[0])?) {
+		_spend(h)?
+		let flow = _block(h,g,body)?
+		while len(h.locals)>mark { pop(h.locals) }
+		if flow!=Flow.Next { return flow==Flow.Returned }
+	}
+	return false
+}
+
 fn _block(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
 	let mark = len(h.locals)
 	for node in body.args {
 		_spend(h)?
 		if node.op=="break" { return Flow.Broke }
+		if node.op=="until" {
+			if _truth(_expr(h,g,node.args[0])?) { return Flow.Broke }
+			continue
+		}
 		if node.op=="return" {
 			if len(node.args)>0 { h.answer = _expr(h,g,node.args[0])? }
 			return Flow.Returned
@@ -361,6 +379,8 @@ fn _block(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
 				let flow = _block(h,g,node.args[branch])?
 				if flow!=Flow.Next { return flow }
 			}
+		} else if node.op=="while"||node.op=="repeat" {
+			if _conditional(h,g,node)? { return Flow.Returned }
 		} else if node.op=="range" {
 			if _range(h,g,node)? { return Flow.Returned }
 		} else if node.op=="for"||node.op=="each" {

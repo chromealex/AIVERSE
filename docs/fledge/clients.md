@@ -1070,6 +1070,12 @@ twin needs a source-independent Fledge entry for the original example while
 retaining import of edited sources. The planet installer still needs an owner
 for the optional forest physics authority.
 
+### Bound conditional loops in native twins
+
+Imported `while` and `repeat … until` loops share the invocation budget.
+A repeat condition can read that iteration's locals. Nested breaks stop
+the nearest loop. See [conditional loop checks](../agent-handoffs/fledge-clients-twin-loops.md).
+
 ### Read twin command hooks
 
 Accept the four current NativeLua hook signatures in one bounded source.

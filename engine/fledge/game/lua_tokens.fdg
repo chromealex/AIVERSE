@@ -1,0 +1,185 @@
+// Lua 5.4 llex.c and luaO_utf8esc. The parser sees one quoted token
+// per literal even when the decoded bytes contain quotes or a newline.
+// GPU-TWIN and SIMD exempt for serial scanning of a bounded hook source.
+struct Literal { word:str, next:int }
+
+fn _line(c:int) -> bool = c==10||c==13
+fn _space(c:int) -> bool = c==32||c>=9&&c<=13
+fn _digit(c:int) -> bool = c>='0'&&c<='9'
+fn _letter(c:int) -> bool = c=='_'||c>='a'&&c<='z'||c>='A'&&c<='Z'
+
+fn _after_line(s:str,i:int) -> int {
+	if i+1<len(s)&&_line(s[i+1])&&s[i]!=s[i+1] { return i+2 }
+	return i+1
+}
+
+fn _width(s:str,i:int) -> int {
+	if i>=len(s)||s[i]!='[' { return 0 }
+	var j = i+1
+	while j<len(s)&&s[j]=='=' { j++ }
+	return j<len(s)&&s[j]=='[' ? j+1-i : 0
+}
+
+fn _long(s:str,from,width:int) -> Literal! {
+	var i = from+width
+	if i<len(s)&&_line(s[i]) { i = _after_line(s,i) }
+	let parts:[str] = []
+	var start = i
+	while i<len(s) {
+		if s[i]==']' {
+			var j = i+1
+			while j<len(s)&&s[j]=='=' { j++ }
+			if j<len(s)&&s[j]==']'&&j+1-i==width {
+				push(parts,s[start..i])
+				return Literal {word:"\""+join(parts,"")+"\"",next:j+1}
+			}
+			i = j
+		} else if _line(s[i]) {
+			push(parts,s[start..i])
+			push(parts,"\n")
+			i = _after_line(s,i)
+			start = i
+		} else { i++ }
+	}
+	fail("twin: unfinished long bracket")
+}
+
+fn _hex(s:str,i:int) -> int! {
+	if i<len(s) {
+		let c = int(s[i])
+		if _digit(c) { return c-'0' }
+		if c>='A'&&c<='F' { return c-'A'+10 }
+		if c>='a'&&c<='f' { return c-'a'+10 }
+	}
+	fail("twin: hexadecimal digit expected")
+}
+
+// Lua permits up to 31 bits, including the historic five and six byte forms.
+fn _unicode(code:int) -> str {
+	if code<128 { return chr(code) }
+	var n = code
+	var mask = 63
+	var tail = ""
+	while true {
+		tail = chr(128|(n&63))+tail
+		n = n>>6
+		mask = mask>>1
+		if n<=mask { break }
+	}
+	return chr((254-2*mask)|n)+tail
+}
+
+fn _escape(s:str,at:int) -> Literal! {
+	if at>=len(s) { fail("twin: unfinished string") }
+	let c = int(s[at])
+	var i = at+1
+	if _line(c) { return Literal {word:"\n",next:_after_line(s,at)} }
+	if c=='z' {
+		while i<len(s)&&_space(s[i]) { i++ }
+		return Literal {word:"",next:i}
+	}
+	if c=='x' {
+		let hi = _hex(s,i)?
+		let lo = _hex(s,i+1)?
+		return Literal {word:chr(16*hi+lo),next:i+2}
+	}
+	if c=='u' {
+		if i>=len(s)||s[i]!='{' { fail("twin: missing {") }
+		i++
+		var n = _hex(s,i)?
+		i++
+		while i<len(s)&&s[i]!='}' {
+			if n>0x07ffffff { fail("twin: UTF-8 value too large") }
+			n = n*16+_hex(s,i)?
+			i++
+		}
+		if i==len(s) { fail("twin: missing }") }
+		return Literal {word:_unicode(n),next:i+1}
+	}
+	if _digit(c) {
+		var n = c-'0'
+		while i<len(s)&&i-at<3&&_digit(s[i]) {
+			n = 10*n+(int(s[i])-'0')
+			i++
+		}
+		if n>255 { fail("twin: decimal escape too large") }
+		return Literal {word:chr(n),next:i}
+	}
+	if c==34||c==39||c==92 { return Literal {word:chr(c),next:i} }
+	let keys = "abfnrtv"
+	for k in 0..len(keys) {
+		if keys[k]==c { return Literal {word:chr([7,8,12,10,13,9,11][k]),next:i} }
+	}
+	fail("twin: invalid escape sequence")
+}
+
+fn _short(s:str,from:int,extended:bool) -> Literal! {
+	var i = from+1
+	var start = i
+	let parts:[str] = []
+	while i<len(s) {
+		if s[i]==s[from] {
+			push(parts,s[start..i])
+			return Literal {word:"\""+join(parts,"")+"\"",next:i+1}
+		}
+		if _line(s[i]) { break }
+		if !extended&&(s[i]<32||s[i]==92) { fail("twin: unsupported character or escape in string") }
+		if s[i]==92 {
+			push(parts,s[start..i])
+			let e = _escape(s,i+1)?
+			push(parts,e.word)
+			i = e.next
+			start = i
+		} else { i++ }
+	}
+	fail("twin: unfinished string")
+}
+
+fn scan(s: str, extended:bool) -> [str]! {
+	if len(s)>16384 { fail("twin: source exceeds 16384 bytes") }
+	let out: [str] = []
+	var i = 0
+	while i<len(s) {
+		let from = i
+		let c = int(s[i])
+		i++
+		if c==' '||c>=9&&c<=13 { continue }
+		if c=='-'&&i<len(s)&&s[i]=='-' {
+			i++
+			let width = _width(s,i)
+			if width>0 {
+				if !extended { fail("twin: long comments are unsupported") }
+				i = _long(s,i,width)?.next
+				continue
+			}
+			while i<len(s)&&s[i]!='\r'&&s[i]!='\n' { i++ }
+			continue
+		}
+		if len(out)>=1024 { fail("twin: too many tokens") }
+		if _letter(c) {
+			while i<len(s)&&(_letter(s[i])||_digit(s[i])) { i++ }
+			if i-from>128 { fail("twin: identifier too long") }
+		} else if _digit(c) {
+			while i<len(s)&&_digit(s[i]) { i++ }
+			if i<len(s)&&(_letter(s[i])||s[i]=='.') { fail("twin: expected decimal integer") }
+			if i-from>19||!is_long(s[from..i]) { fail("twin: integer out of range") }
+		} else if c==34||c==39 {
+			let lit = _short(s,from,extended)?
+			push(out,lit.word)
+			i = lit.next
+			continue
+		} else if c=='['&&extended&&_width(s,from)>0 {
+			let lit = _long(s,from,_width(s,from))?
+			push(out,lit.word)
+			i = lit.next
+			continue
+		} else if (c=='='||c=='<'||c=='>'||c=='~')&&i<len(s)&&s[i]=='=' {
+			i++
+		} else if !contains("().,[]{}#=+-*%<>",s[from..i]) {
+			fail("twin: unsupported character")
+		}
+		push(out,s[from..i])
+	}
+	push(out,"")
+	return out
+}

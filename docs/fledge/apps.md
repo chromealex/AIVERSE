@@ -893,3 +893,8 @@ a linked test while preserving the game module.
 Gather Lab selection. Build the original GatherModule registrar and
 compare commands, replay and resumed checksums against standalone
 Fledge before selecting the repository project automatically.
+
+Lua sources in headless. Compare imported hook strings and comments with
+the bundled Lua lexer, including byte escapes and newline normalization.
+Keep legacy single-tick validation strict. Exercise the real hook parser
+and evaluator with computed keys and invalid inputs.

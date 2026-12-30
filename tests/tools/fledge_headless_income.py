@@ -1,0 +1,74 @@
+"""Run original and edited Income twins. Native comparison needs createIncomeModule."""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+EDIT = r"""--[==[ invalid Lua must stay in the comment ]=] end ]==]
+function tick(s)
+    local k = 'am\x6f\117nt'
+    if k ~= [=[amount]=] then error('wrong key') end
+    local i = 0
+    repeat
+        i = i + 1
+        local done = i == 3
+    until done
+    while i > 0 do
+        i = i - 1
+        if i == 1 then break end
+    end
+    if '\u{20ac}' == '€' and 'go\z
+       ld' == 'gold' then s.v[k] = s.v[k] + i end
+end
+"""
+
+
+def check(project, runner, source, cap):
+    (project / "native/income.twin.lua").write_text(source, encoding="utf-8")
+    rules = {"types": {"pawn": {"health": {"max": 40}}},
+             "victory": {"mode": "survive", "seconds": 600},
+             "resources": {"gold": {"kind": "stock", "start": 0, "capped": cap, "storage": 7}},
+             "nativeModules": [{"id": "income"}]}
+    (project / "rules.json").write_text(json.dumps(rules), encoding="utf-8")
+    run = subprocess.run([runner, "--project", ".", "--lua-twin-parity", "--require-twins",
+                          "--seed", "37", "--twin-ticks", "42"], cwd=project, timeout=30,
+                         capture_output=True, text=True)
+    prefix = "LUA TWIN PARITY "
+    assert run.stdout.startswith(prefix), (run.returncode, run.stderr)
+    report = json.loads(run.stdout[len(prefix):])
+    assert report["twinned"] == ["income"] and not report["refused"] and not report["errors"], report
+    divergence = 1 if source == EDIT else 21 if cap else -1
+    assert report["firstDivergence"] == divergence and report["ok"] == (divergence < 0), report
+    assert report["ticks"] == (42 if divergence < 0 else divergence), report
+    assert run.returncode == int(divergence > 0), report
+    if source == EDIT:
+        assert report["differences"] == [{"module": "income", "key": "amount",
+                                          "cpp": "327680", "lua": "327681"}], report
+    else:
+        assert not report["differences"], report
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("runner", type=Path, nargs="+")
+    args = parser.parse_args()
+    original = (ROOT / "examples/native/income/income.twin.lua").read_text(encoding="utf-8")
+    with tempfile.TemporaryDirectory() as temp:
+        project = Path(temp)
+        (project / "native").mkdir()
+        (project / "game.json").write_text('{"maps":[{"file":"a.json"}]}', encoding="utf-8")
+        (project / "a.json").write_text(json.dumps({
+            "size": [12, 12], "players": [{"name": "Ann"}, {"name": "Bob"}],
+            "entities": [{"type": "pawn", "pos": [3, 3], "owner": 1}]}), encoding="utf-8")
+        for source, cap in ((original, False), (original, True), (EDIT, False)):
+            reports = [check(project, p.resolve(), source, cap) for p in args.runner]
+            assert all(row == reports[0] for row in reports), reports
+            print("Income", "edited" if source == EDIT else "original", "cap", cap,
+                  "first divergence", reports[0]["firstDivergence"], flush=True)
+
+
+if __name__ == "__main__":
+    main()
