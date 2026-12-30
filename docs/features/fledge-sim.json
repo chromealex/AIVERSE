@@ -3,6 +3,8 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/shared_result_test.fdg",
+    "docs/agent-handoffs/fledge-sim-shared-result.md",
     "tests/fledge/modules/shared_snapshot_test.fdg",
     "docs/agent-handoffs/fledge-sim-shared-snapshot.md",
     "apps/headless/fledge/community.fdg",

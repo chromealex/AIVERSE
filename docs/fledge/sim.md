@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Shared events and results](../agent-handoffs/fledge-sim-shared-result.md) | `tests/fledge/modules/shared_result_test.fdg` | Shared match death trigger, actor elimination and grid surrender |
 | [Additional snapshot owners](../agent-handoffs/fledge-sim-shared-snapshot.md) | `game/match_run.fdg` | Simulation snapshot support for actor state coexisting with grid rules |
 | [Community host command line](../agent-handoffs/fledge-sim-community-cli.md) | `apps/headless/fledge/community.fdg` | Gather Lab live mode, quoted spool paths and local replay checks |
 | [Script state rollback](../agent-handoffs/fledge-sim-script-moment.md) | `game/script_moment.fdg` | ScriptStore, entity ScriptData, timers and area membership in Simulation snapshots |
