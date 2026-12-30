@@ -1,6 +1,7 @@
 // ScriptStd.cpp. Definition and subentry numbers start at one, slots at zero.
 use game/campaign
 use game/game
+use game/script_std as stdlib
 use game/game_core as core
 use game/game_state as state
 use game/game_data as kinds
@@ -162,11 +163,11 @@ fn definitions(g:game.Game) -> [Definition] {
 		"setResource", "resetCooldowns", "setProduction", "timeScale"]
 	for d in set.defs {
 		let f = d.filter_
-		let item = Definition {id:d.id,once:d.once,for_each_player:d.for_each_player,event:names[t.ordinal_trig_event(d.event)],
+		let item = Definition {id:stdlib.text(d.id),once:d.once,for_each_player:d.for_each_player,event:names[t.ordinal_trig_event(d.event)],
 			seconds:d.seconds,area:d.area,filter_:Filter {type_:f.type_==kinds.NO_TYPE ? none : f.type_,tags:f.tags,structures:f.structures,units:f.units},
-			player:_player(d.player),index:d.index,name:d.name,cmp:cmp[t.ordinal_trig_cmp(d.cmp)],value:d.value_,conditions:[],actions:[]}
+			player:_player(d.player),index:d.index,name:stdlib.text(d.name),cmp:cmp[t.ordinal_trig_cmp(d.cmp)],value:d.value_,conditions:[],actions:[]}
 		for c in d.conditions {
-			push(item.conditions,Condition {kind:checks[c.kind],player:_player(c.player),index:c.index,name:c.name,
+			push(item.conditions,Condition {kind:checks[c.kind],player:_player(c.player),index:c.index,name:stdlib.text(c.name),
 				cmp:cmp[t.ordinal_trig_cmp(c.cmp)],value:c.value_,negate:c.negate})
 		}
 		for a in d.actions {
@@ -174,7 +175,7 @@ fn definitions(g:game.Game) -> [Definition] {
 			push(item.actions,Action {kind:actions[a.kind],player:_player(a.player),area:a.area,triggering_unit:a.triggering_unit,
 				type_:a.type_==kinds.NO_TYPE ? none : a.type_,count_:a.count_,index:a.index,amount:a.amount,duration:a.duration,
 				stat:kinds.ordinal_stat(a.mod.stat),add:a.mod.add,mul:a.mod.mul,has_at:a.has_at,at_x:a.at.x,at_z:a.at.z,
-				attack_move:a.attack_move,text:a.text,name:a.name,trigger:ref ? t.find_trigger(set,a.name) : -1})
+				attack_move:a.attack_move,text:stdlib.text(a.text),name:stdlib.text(a.name),trigger:ref ? t.find_trigger(set,a.name) : -1})
 		}
 		push(out,item)
 	}

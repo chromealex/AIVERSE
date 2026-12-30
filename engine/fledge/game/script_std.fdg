@@ -1,0 +1,40 @@
+// Named constants of the compiled standard rule library (ScriptStd.cpp).
+use game/components as unit
+use game/game_data as kinds
+use game/match_rules as flags
+use game/triggers
+use game/texts
+
+const PRES_ANY = flags.ANY
+const PRES_BUILT = flags.BUILT
+const PRES_UNIT = flags.UNITS
+const PRES_KEY = flags.KEY
+const PRES_STRUCTURE = flags.STRUCTURE
+const PRES_DEPLOYER = flags.DEPLOYER
+const EV_WAVE = unit.EV_WAVE
+const EV_TRAIN_DONE = unit.EV_TRAIN_DONE
+const EV_PLAYER_DEFEATED = unit.EV_PLAYER_DEFEATED
+const EV_MESSAGE = unit.EV_MESSAGE
+const EV_PLAYER_ABILITY = unit.EV_PLAYER_ABILITY
+const EV_DIED = unit.EV_DIED
+const EV_BUILD_DONE = unit.EV_BUILD_DONE
+const EV_RESEARCHED = unit.EV_RESEARCHED
+const EV_CAPTURED = unit.EV_CAPTURED
+const EV_REGION_CLAIMED = unit.EV_REGION_CLAIMED
+const EV_ABILITY = unit.EV_ABILITY
+const EV_LEVEL_UP = unit.EV_LEVEL_UP
+const UNIT_SILENT = unit.UNIT_SILENT
+const EV_NOT_ENOUGH = unit.EV_NOT_ENOUGH
+const EV_TRIGGER_FIRED = triggers.FIRED
+const EV_SOLD = unit.EV_SOLD
+const HOSTILE_NEUTRAL = kinds.HOSTILE_NEUTRAL
+const STAT_MAX_HP = kinds.Stat.MaxHp
+const ORDER_MOVE = unit.OrderType.Move
+const ORDER_ATTACK_MOVE = unit.OrderType.AttackMove
+const ORDER_ATTACK = unit.OrderType.Attack
+
+// Only at the old C string boundary. Do not truncate serialized data.
+fn text(value:str) -> str {
+	let at = texts.at(value,chr(0))
+	return at<0 ? value : value[..at]
+}

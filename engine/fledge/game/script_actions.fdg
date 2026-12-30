@@ -2,6 +2,7 @@
 // Optional writes distinguish a query from setting a value to zero.
 use game/combat
 use game/game
+use game/script_std as stdlib
 use game/game_core as core
 use game/game_data as kinds
 use game/game_state as state
@@ -12,7 +13,8 @@ use game/triggers
 use game/vec
 
 fn variable(g: game.Game,name: str?,write: num.Num?) -> num.Num? {
-	if let key = name {
+	if let raw = name {
+		let key = stdlib.text(raw)
 		if let v = write { triggers._set_var(g,key,v) }
 		return triggers._var(g,key)
 	}
@@ -20,7 +22,7 @@ fn variable(g: game.Game,name: str?,write: num.Num?) -> num.Num? {
 }
 
 fn add_var(g: game.Game,name: str?,amount: num.Num) {
-	let key = name??""
+	let key = stdlib.text(name??"")
 	triggers._set_var(g,key,triggers._var(g,key)+amount)
 }
 
@@ -86,7 +88,7 @@ fn set_owner(g: game.Game,e: pools.Entity,player: int) {
 }
 
 // Intern the text only. The caller decides when to emit the event.
-fn message_index(g: game.Game,text: str?) -> long = triggers._message(g,text??"")
+fn message_index(g: game.Game,text: str?) -> long = triggers._message(g,stdlib.text(text??""))
 
 fn add_score(g: game.Game,team: long,amount: num.Num) {
 	let list = core.state(g).score
@@ -99,7 +101,7 @@ fn set_tickets(g: game.Game,team: long,amount: num.Num) {
 }
 
 fn set_region_owner_by_name(g: game.Game,name: str?,owner: int) {
-	triggers.set_region_owner_by_name(g,name??"",owner&255)
+	triggers.set_region_owner_by_name(g,stdlib.text(name??""),owner&255)
 }
 fn regions_owned(g: game.Game,player: long) -> int = player>=0&&player<=255 ? state.regions_owned(g,int(player)) : 0
 fn nearest_enemy_structure(g: game.Game,owner: int,from: vec.V3) -> vec.V3? = triggers._nearest_structure(g,owner&255,from)

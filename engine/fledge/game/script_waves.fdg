@@ -1,5 +1,7 @@
 // ScriptStd.cpp rRngUnit through rWaveObjective. No separate script clock or RNG.
 use game/chance
+use game/clones
+use game/pairs
 use game/components
 use game/events
 use game/game
@@ -58,10 +60,22 @@ fn order(g:game.Game,e:pools.Entity,kind:components.OrderType,x,z:num.Num,param:
 }
 fn wave_flow(g:game.Game) -> bool = core.rules(g).movement.flow.waves
 
-fn waves(g:game.Game) -> [state.WaveDef] {
+struct Wave {
+	tick,every:long
+	player,repeats:int
+	at:vec.V3
+	growth,spread:num.Num
+	spawn_:[pairs.Pair[int,int]]
+}
+
+fn waves(g:game.Game) -> [Wave] {
 	let s = core.state(g)
-	let out:[state.WaveDef] = []
-	for i in 0..len(s.waves) { push(out,state.clone_wave_def(state.map_wave(g,s,i))) }
+	let out:[Wave] = []
+	for i in 0..len(s.waves) {
+		let w = state.map_wave(g,s,i)
+		push(out,Wave {tick:w.tick,every:w.every,player:w.player,repeats:w.repeats,at:w.at,
+			growth:w.growth,spread:w.spread,spawn_:clones.clone_list_pair_int_int(w.spawn_)})
+	}
 	return out
 }
 

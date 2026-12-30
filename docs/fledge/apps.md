@@ -210,6 +210,8 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
 
 ## Ready, waits for its callers
 
+- `engine/game/ScriptStd.cpp`: 88 typed operations for compiled rules in game/script_players, script_waves, script_triggers, script_actions and script_build. Dynamic Lua callers still use the old registration.
+
 - `engine/game/UnitVitals.h`: rule_api checks the unit type before HP and energy writes.
 - `engine/game/Helpers.h`: game/helpers, game_data.weapon_target_matches, num.one and num.times.
 
@@ -797,3 +799,7 @@ event narrowing and stale handles against ScriptStd.cpp.
 Compiled trigger access. Share handler flags and areas with the normal
 scheduler. Check snapshots, one-based script indices, masks, player
 relations, owner changes, and entry and exit order against ScriptStd.cpp.
+
+Standard script surface. Audit all 88 operations and the 27 library
+identifiers. Preserve string termination, optional types, and the static
+wave view without exposing runtime counters or routes.
