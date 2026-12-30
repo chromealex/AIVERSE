@@ -7,6 +7,27 @@ import tempfile
 from pathlib import Path
 
 
+def rejected_sidecars(games, root):
+    (root / "broken.sav").write_bytes((root / "native.sav").read_bytes())
+    for bad, message in (('{"1":"a"}', "Load failed: bot 1 encoding"),
+                         ('{"1":"00"}', "Load failed: bot 1 state"),
+                         ("{", "error: JSON error at 1:2: expected key")):
+        (root / "broken.sav.ai").write_text(bad, encoding="ascii")
+        for quiet in ([], ["--quiet"]):
+            streams = []
+            for program in games.values():
+                result = subprocess.run([program, "--project", "game", "--seed", "7",
+                                         "--load", "broken.sav", "--record", "invalid.rpl",
+                                         "--max-seconds", "15", *quiet], cwd=root,
+                                        capture_output=True, text=True, timeout=90)
+                assert result.returncode == 2 and not (root / "invalid.rpl").exists()
+                assert message in (result.stderr if bad == "{" else result.stdout)
+                assert ("Loaded broken.sav: t=8s" in result.stdout) == (not quiet)
+                streams.append((result.stdout, result.stderr))
+            assert streams[0] == streams[1], streams
+    print("AI load errors agree for encoding, state and malformed JSON")
+
+
 def compare(native, fledge, project, root, numeric_mode="deterministic"):
     (root / "game").symlink_to(project, target_is_directory=True)
     options = ["--project", "game", "--seed", "7", "--quiet", "--max-seconds", "15"]
@@ -30,6 +51,7 @@ def compare(native, fledge, project, root, numeric_mode="deterministic"):
     for ext in (".log", ".sav", ".sav.ai"):
         expected = (root / ("native" + ext)).read_bytes()
         assert expected and (root / ("fledge" + ext)).read_bytes() == expected, ext
+    rejected_sidecars(games, root)
     # In v3 the last field is the build ID. Different compilers have distinct IDs.
     replays = [(root / (name + ".rpl")).read_bytes() for name in games]
     prefixes = []
