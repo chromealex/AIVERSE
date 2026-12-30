@@ -67,6 +67,7 @@
     "engine/fledge/game/lua_tokens.fdg",
     "engine/fledge/game/twin_syntax.fdg",
     "tests/fledge/modules/lua_tokens_test.fdg",
+    "docs/agent-handoffs/fledge-apps-hook-size.md",
     "tests/fledge/modules/twin_integer_test.fdg",
     "docs/agent-handoffs/fledge-apps-twin-integer.md",
     "tests/tools/fledge_headless_income.py",

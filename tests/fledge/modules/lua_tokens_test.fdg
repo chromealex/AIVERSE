@@ -45,3 +45,20 @@ test "lua tokens reject malformed escapes and unclosed delimiters" {
 		if let _ = lex.scan(s,true) { assert false } else why { assert starts_with(why,"twin:") }
 	}
 }
+
+test "lua tokens extended hooks retain byte and grammar limits" {
+	for extended in [false,true] {
+		let n = extended ? 4096 : 1024
+		let src = join(array(n,"1 "),"")
+		assert len(lex.scan(src+"-- comment",extended)?)==n+1
+		if let _ = lex.scan(src+"2",extended) { assert false } else why { assert why=="twin: too many tokens" }
+	}
+	if let _ = lex.scan(join(array(16385," "),""),true) { assert false } else why { assert contains(why,"16384") }
+}
+
+test "lua tokens execute long flat hooks" {
+	let src = "function tick(s) local n=0 "+join(array(300,"n=n+1 "),"")+"s.v.result=n end"
+	let h = twin.prepare_all(syntax.hooks(src)?,{})?
+	twin.tick(h,game.new_game())
+	assert h.errors==0&&h.fields["result"]==300
+}

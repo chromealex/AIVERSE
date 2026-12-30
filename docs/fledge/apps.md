@@ -1153,3 +1153,10 @@ of installed packages.
 Bind the ScriptIeee binary32 and binary64 tables to the same arithmetic
 and traversal as compiled rules. Check the original vectors, raw owner
 identity, multiple results and malformed arguments against the Lua host.
+
+### Larger imported hook bodies
+
+Allow the arithmetic probes and Income to run together in a single hook.
+Keep the legacy grammar at 1,024 tokens and preserve byte, tree depth and
+execution bounds. Exercise both limits in lua_tokens and the combined
+script against NativeLua.

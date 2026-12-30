@@ -166,7 +166,7 @@ fn scan(s: str, extended:bool) -> [str]! {
 			while i<len(s)&&s[i]!='\r'&&s[i]!='\n' { i++ }
 			continue
 		}
-		if len(out)>=1024 { fail("twin: too many tokens") }
+		if len(out)>=(extended ? 4096 : 1024) { fail("twin: too many tokens") }
 		if _letter(c) {
 			while i<len(s)&&(_letter(s[i])||_digit(s[i])) { i++ }
 			if i-from>128 { fail("twin: identifier too long") }
