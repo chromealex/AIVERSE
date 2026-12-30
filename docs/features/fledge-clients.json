@@ -3,6 +3,12 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/routes_data.fdg",
+    "engine/fledge/game/route_setup.fdg",
+    "engine/fledge/game/lanes.fdg",
+    "engine/fledge/game/skill_objects.fdg",
+    "tests/fledge/modules/route_queries_test.fdg",
+    "docs/agent-handoffs/fledge-clients-route-queries.md",
     "engine/fledge/game/battle_duel_host.fdg",
     "engine/fledge/game/battle_duel.fdg",
     "apps/battle/fledge/main.fdg",

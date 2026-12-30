@@ -8,6 +8,8 @@ Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. R
 
 [Example AI proposals](../agent-handoffs/fledge-clients-example-intents.md) use the existing planning trees, command definitions and encounter gates.
 
+[Route and game queries](../agent-handoffs/fledge-clients-route-queries.md) cover the route packet, lane order, ability slots and diplomacy fields.
+
 [Strategic campaigns](../agent-handoffs/fledge-clients-strategic.md) keep provinces, armies and factions in a separate world and play simulated battles through the shared match.
 
 [Tile layers](../agent-handoffs/fledge-clients-tile-layers.md) share the same layer reader for map preparation, editing and display.
@@ -86,6 +88,12 @@ rules as the systems of the match hold them: `encounters_reader`, `arsenal_reade
 for Studio. For the end of the port: reading takes 1.5 times as long as the C++ (traffic, 60,000 rules with their JSON: 1.27 s instead of 0.83 s).
 
 ## Ready, waits for its callers
+
+- `engine/game/StrategicDiplomacy.h`: `campaign_treaties.fdg` and `campaign.fdg` expose the treaty state and operations.
+- `engine/game/StrategicDiplomacy.cpp`: `campaign_treaties.fdg` owns orders, trade, passage, validation, serialization and turn changes.
+- `engine/game/RoutesData.cpp`: `routes_data.fdg`, `game/routes_data.fdg` and `game/route_setup.fdg` share route definitions, packets and geometry.
+- `engine/game/Lanes.cpp`: `game/lanes.fdg` matches endpoints and orders lanes stably by absolute offset.
+- `engine/game/GameQueries.h`: the standalone game stores optional rules in `core.rules` and uses the existing [query owners](../agent-handoffs/fledge-clients-route-queries.md).
 
 - `apps/battle/HeroDuel.h`: `game/battle_duel.fdg` and `hero_duel.fdg` own setup, commands, state, rollback and results.
 - `apps/battle/UnitBattle.h`: `game/battle_project.fdg` exposes the project, map overrides, patch and bot periods. Scripts use compiled rule bindings.
