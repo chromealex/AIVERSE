@@ -2,6 +2,8 @@
 
 Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Native actor timeline](../agent-handoffs/fledge-world-actor-timeline.md) shares validation, post-step verification and save boundaries, collision timeout and result formatting between the native and standalone runners.
+
 [Streamed actor setup](../agent-handoffs/fledge-world-actor-stream-nature.md) binds collision content only after successful map and PHYSIS setup. Compare tracked storms and streamed climate through save and continuation.
 
 [Arena map environment](../agent-handoffs/fledge-world-actor-nature.md) runs the common PHYSIS map installer before sealing the actor match, with native archive and restore checks.

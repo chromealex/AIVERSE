@@ -3,6 +3,11 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "apps/headless/ActorRunner.h",
+    "engine/fledge/headless_options.fdg",
+    "engine/fledge/nemi_game_fdg.fdg",
+    "docs/agent-handoffs/fledge-world-actor-timeline.md",
+    "tests/fledge/modules/actor_timeline_test.fdg",
     "docs/agent-handoffs/fledge-world-actor-stream-nature.md",
     "tests/fledge/modules/actor_stream_nature_test.fdg",
     "engine/fledge/map_ways.fdg",
