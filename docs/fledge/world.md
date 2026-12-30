@@ -2,6 +2,8 @@
 
 Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Native command dispatch](../agent-handoffs/fledge-world-native-dispatch.md) runs declared filters in project order and delivers a custom command to its first matching module.
+
 [NativeState fields and arrays](../agent-handoffs/fledge-world-native-fields.md) use the native checksum and save order. Restore validates both maps before replacing any live data.
 
 [Imported twin API](../agent-handoffs/fledge-world-twin-api.md) exposes the match roster, resource names and Q16 grants to imported tick hooks. Grants follow the same economy rules as Lua game.give.

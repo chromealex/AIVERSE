@@ -3,6 +3,10 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/outside.fdg",
+    "engine/fledge/game/native.fdg",
+    "tests/fledge/modules/native_dispatch_test.fdg",
+    "docs/agent-handoffs/fledge-world-native-dispatch.md",
     "engine/fledge/game/native_fields.fdg",
     "tests/fledge/modules/native_fields_test.fdg",
     "docs/agent-handoffs/fledge-world-native-fields.md",

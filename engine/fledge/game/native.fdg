@@ -1,4 +1,5 @@
 use game/archive as ar
+use game/command as orders
 use game/digest
 use game/pairs
 use game/native_fields
@@ -21,6 +22,9 @@ struct NativeModules {
 	legacy: {str:{str:[long]}}
 	legacy_ticks: {str:bool}
 	hooks: long
+	declared: {str: long}
+	commands: {str: fn(orders.Command)}
+	filters: {str: fn(orders.Command) -> bool}
 	entries: [Entry]
 	// Opt-in validators for native:<id> owners. The expected configs exist
 	// only during a load and come from folding the recorded commands.
@@ -28,7 +32,30 @@ struct NativeModules {
 	expected: {str:str}
 }
 
-fn new_native_modules() -> NativeModules = NativeModules { legacy:{}, legacy_ticks:{}, hooks: 0, entries: [], reload:{}, expected:{} }
+fn new_native_modules() -> NativeModules = NativeModules { legacy:{}, legacy_ticks:{}, hooks: 0, declared: {}, commands: {}, filters: {}, entries: [], reload:{}, expected:{} }
+
+// Native.cpp takes the command as const. A handler cannot change the
+// caller's queued order, even through its units or arguments.
+fn command(me: NativeModules, cmd: orders.Command) {
+	for e in me.entries {
+		if e.command==0||e.command!=cmd.type_ { continue }
+		if has(me.commands,e.id) {
+			let run = me.commands[e.id]
+			run(orders.clone_command(cmd))
+		}
+		return
+	}
+}
+
+// Filters see each earlier edit on the same working copy from GameCore.
+fn filter_command(me: NativeModules, cmd: orders.Command) -> bool {
+	for e in me.entries {
+		if !has(me.declared,e.id)||(me.declared[e.id]&NATIVE_HOOK_COMMAND)==0||!has(me.filters,e.id) { continue }
+		let accept = me.filters[e.id]
+		if !accept(cmd) { return false }
+	}
+	return true
+}
 
 fn hash_state(me: NativeModules, h: digest.Hasher) {
 	if len(me.entries)==0 { return }

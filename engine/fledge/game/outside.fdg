@@ -800,6 +800,7 @@ fn script_engine_queue_effect(g: game.Game, me: script.ScriptEngine, e: ability_
 }
 // The module may change the command: the numbers come back in place.
 fn native_filter_command(g: game.Game, me: native.NativeModules, cmd: command.Command) -> bool {
+	if len(me.entries)>0 { return native.filter_command(me,cmd) }
 	if g.core.script==none { return true }
 	let o = script.order(cmd)
 	if script.ask(pairs.the(g.core.script), script.FILTER, o)==0 { return false }
@@ -812,7 +813,10 @@ fn native_filter_command(g: game.Game, me: native.NativeModules, cmd: command.Co
 	for i in 0..int(o[10]) { push(cmd.units, pools.unpacked(unchecked(u64(o[11+i])))) }
 	return true
 }
-fn native_native_modules_command(g: game.Game, me: native.NativeModules, cmd: command.Command) { if g.core.script!=none { script.ask(pairs.the(g.core.script), script.MODULE, script.order(cmd)) } }
+fn native_native_modules_command(g: game.Game, me: native.NativeModules, cmd: command.Command) {
+	if len(me.entries)>0 { native.command(me,cmd); return }
+	if g.core.script!=none { script.ask(pairs.the(g.core.script), script.MODULE, script.order(cmd)) }
+}
 
 // Values of Json that are made here.
 fn json_object() -> json_values.Json = json_values.of_tree(json_tree.object([], []))
