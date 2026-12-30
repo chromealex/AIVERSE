@@ -5,6 +5,7 @@ use game/match_run as run
 use game/native
 use game/native_fields as wire
 use game/command
+use game/script_commands as cards
 use game/game
 use game/system_access as access
 use game/live_command
@@ -82,6 +83,26 @@ fn legacy(x:Context,version:long,a:access.Access?,setup:fn(game.Game,wire.Projec
 	// A legacy factory without a tick still reserves the system for overlays.
 	push(x.r.systems,run.System {name:"native."+id,always:false,access:a,run:world=>_step(tick,world,state)})
 	return native.Entry {id,version,command:x.command,config:data.write(x.config),fields:state.fields,valid:(old,next)=>true}
+}
+
+// NativeModule::bind keeps these alongside the direct command. The
+// overlay captures them at the end of setup, including partial twins.
+// Only filterCommand receives the mutable working copy from GameCore.
+fn legacy_orders(x:Context,e:native.Entry,
+		scripted:(fn(game.Game,wire.Projection,cards.ScriptCommandDef,command.Command)->bool)?,
+		filter_:(fn(game.Game,wire.Projection,command.Command)->bool)?) -> ! {
+	let g = x.r.g
+	let n = g.core.native
+	let id = x.id
+	if x.r.ready||id!=e.id||!get(n.open_state,id,false)||!has(n.legacy,id) {
+		fail("native module '"+id+"': commands require legacy state during setup")
+	}
+	if scripted!=none&&has(x.s.native_orders,id)||filter_!=none&&has(n.filters,id) {
+		fail("native module '"+id+"': duplicate legacy command handler")
+	}
+	let state = wire.Projection {fields:e.fields,arrays:n.legacy[id]}
+	if let call = scripted { x.s.native_orders[id] = (d,c)=>call(g,state,cards.detached(d),c) }
+	if let allow = filter_ { n.filters[id] = c=>allow(g,state,c) }
 }
 
 fn _step(tick:(fn(game.Game,wire.Projection))?,g:game.Game,state:wire.Projection) {

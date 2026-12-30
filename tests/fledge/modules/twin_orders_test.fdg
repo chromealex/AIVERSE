@@ -65,7 +65,7 @@ test "twin orders validate before dispatch and pay once on acceptance" {
 	_batch(r)
 	assert run.step(r)
 	assert len(calls)==0&&fields["trace"]==1342
-	assert any(s.said,x=>x.wrong&&contains(x.text,"script_command: refused"))
+	assert any(s.said,x=>x.wrong&&contains(x.text,"script_command: income.twin.lua:1: refused"))
 	assert _gold(r)==num.of(7)&&s.ready[0][0]==10
 	while r.g.tick<10 { assert run.step(r) }
 	_send(r,components.CMD_SCRIPT,7,1)

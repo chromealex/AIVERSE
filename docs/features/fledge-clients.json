@@ -3,6 +3,11 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/native_registry.fdg",
+    "engine/fledge/game/native_code.fdg",
+    "tests/fledge/modules/native_fallback_test.fdg",
+    "tests/fledge/modules/twin_orders_test.fdg",
+    "docs/agent-handoffs/fledge-clients-native-fallback.md",
     "docs/agent-handoffs/fledge-clients-path-reuse.md",
     "tests/fledge/modules/path_reuse_test.fdg",
     "docs/agent-handoffs/fledge-clients-twin-redefine.md",

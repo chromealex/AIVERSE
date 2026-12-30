@@ -1282,3 +1282,11 @@ against the original BW headers and the compiled project acceptance.
 Port the unedited example as an independent Fledge callback using the
 script economy API. Match its file after line ending normalization,
 keep edited Lua in the importer and check both paths against Income.cpp.
+
+### Legacy command fallback in partial module overlays
+
+Preserve the registered compiled script command and filter if a Lua twin
+only supplies some handlers. Check read-only command declarations, the
+mutable built-in command copy and the hook mask across linked versions.
+Compare the script command refusal with the Lua source location.
+See [fallback checks](../agent-handoffs/fledge-clients-native-fallback.md).
