@@ -6977,3 +6977,15 @@ The one-off browser adapter is local only. This does not verify installed
 plugin discovery or the combined desktop viewport. The catalog package
 declares Studio >=4.1.0 <5.0.0. Verify compatibility with the plugin owner
 before release. Next check full host loading, performance and platforms.
+
+### Native VIVID Appearance window · b49f92a0eb
+
+The MCP panel inventory omitted installed plugin windows. Studio now
+includes registered IDs, refreshes the list on plugin and locale changes
+and respects the native limit of 512, built-ins first. See
+docs/handoff/studio-html5/vivid-portrait-desktop.md and the command in
+docs/evidence/vivid-living-face-desktop-check.json. Linked Studio and MCP passed,
+9 Mac CTests in 28.38 s, layers, catalog, Studio typecheck, 124 dock tests
+and 3 facade tests passed. Two existing Python Windows workflow assertions
+still fail. Next check frame timing, age detail and wider platform coverage.
+No release, main integration or site publication.
