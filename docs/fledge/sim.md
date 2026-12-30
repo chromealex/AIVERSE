@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Simulation command and host contracts](../agent-handoffs/fledge-sim-headers.md) | `game/command.fdg`, `game/host_systems.fdg`, `game/native.fdg` | Live command equality, server seat changes, shared event IDs, grid targets and legacy state |
 | [Headless map grid and fields](../agent-handoffs/fledge-sim-grid-host.md) | `game/map_grid.fdg`, `field_start.fdg`, `game/grid_fields.fdg` | Signed corners, field layer parsing, blocking, hooks and saves |
 | [Gather Lab public snapshot](../agent-handoffs/fledge-sim-gather-presentation.md) | `game/gather_presentation.fdg` | CommunityPresentation spectator data and visibility checks |
 | [Voxel host clock and public helpers](../agent-handoffs/fledge-sim-voxel-host.md) | `game/voxel_match.fdg` and player, action and roster modules | VoxelGame host access, action deadlines, motor step, daylight and archive helpers |
@@ -389,6 +390,10 @@ Slow for now, to be tuned at the end (600 steps, seconds, C scalar / SSE / Fledg
 plate 0.304 / 0.176 / 0.417. One thread only.
 
 ## Ready, waits for its callers
+
+- `engine/sim/Command.h`: `game/command.fdg`, `game/live_command.fdg`, `game/replay.fdg`, `game/match_letters.fdg`, `match_bytes.fdg`
+- `engine/sim/HostSystems.h`: `game/host_systems.fdg`, `game/shared_match.fdg`, `game/actor_host.fdg`, `people_places.fdg`
+- `engine/sim/NativeState.h`: `game/native.fdg`, `game/native_fields.fdg`, `game/match_run.fdg`
 
 - `engine/game/MapGrid.cpp`: `game/map_grid.fdg`, `game/battle_map.fdg`, `game/ground_setup.fdg`, `map_cells.fdg`, `map_ways.fdg`
 - `engine/game/GridFields.cpp`: `game/grid_fields.fdg`, `game/grid_field_setup.fdg`, `map_fields.fdg`

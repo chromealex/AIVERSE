@@ -214,7 +214,7 @@ fn seats(r: Run) -> [simulation.PlayerInfo] {
 	return o
 }
 
-fn usual_controller(slot: int) -> command.SeatController = slot==1 ? command.SeatController.Human : command.SeatController.Computer
+fn usual_controller(slot: int) -> command.SeatController = command.default_controller(slot)
 
 fn _fill_seat(to, from: simulation.PlayerInfo) {
 	to.slot = from.slot
@@ -584,17 +584,7 @@ fn boundary_edits(r: Run) -> [command.Command] {
 	return o
 }
 
-fn _same_edit(a, b: command.Command) -> bool {
-	if a.player!=b.player||a.flags!=b.flags||a.type_!=b.type_||a.target_!=b.target_||a.param!=b.param||len(a.units)!=len(b.units)||len(a.args_)!=len(b.args_) { return false }
-	if a.point.x!=b.point.x||a.point.y!=b.point.y||a.point.z!=b.point.z { return false }
-	for i in 0..len(a.units) {
-		if a.units[i]!=b.units[i] { return false }
-	}
-	for i in 0..len(a.args_) {
-		if a.args_[i]!=b.args_[i] { return false }
-	}
-	return true
-}
+fn _same_edit(a, b: command.Command) -> bool = command.same_live_command(a,b)
 
 fn _check_edit(r: Run, e: live_command.LiveEdit) -> EditResult {
 	let g = r.g

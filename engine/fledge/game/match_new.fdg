@@ -58,7 +58,7 @@ fn resources(g: game.Game) {
 }
 
 fn _controller(name: str, slot: int) -> command.SeatController {
-	let usual = slot==1 ? command.SeatController.Human : command.SeatController.Computer
+	let usual = command.default_controller(slot)
 	return name=="" ? usual : name=="human" ? command.SeatController.Human : name=="computer" ? command.SeatController.Computer : command.SeatController.Empty
 }
 

@@ -3,6 +3,7 @@ use game/pools
 use game/vec
 
 const CMD_QUEUE = 1
+const CMD_HAS_ARGS = 2
 const SET_SEAT_CONTROLLER: int = 0x7fff
 const CMD_AT_POINT = 4
 
@@ -70,4 +71,36 @@ fn command_with(units_: [pools.Entity], args_: [long]) -> Command {
 	it.units = units_
 	it.args_ = args_
 	return it
+}
+
+fn default_controller(slot: int) -> SeatController = slot==1 ? SeatController.Human : SeatController.Computer
+
+fn controller_name(c: SeatController) -> str {
+	return match c {
+		Empty => "empty"
+		Human => "human"
+		Computer => "computer"
+	}
+}
+
+fn seat_controller_command(slot: int, c: SeatController, initial: bool) -> Command {
+	let out = new_command()
+	out.type_ = SET_SEAT_CONTROLLER
+	out.param = slot
+	out.args_ = [long(ordinal_seat_controller(c)), initial ? long(1) : long(0)]
+	return out
+}
+
+// Compare the live edit at a tick boundary to its replay, ignoring log position and the wire-only bit.
+fn same_live_command(a, b: Command) -> bool {
+	let without_args = 255-CMD_HAS_ARGS
+	if a.player!=b.player||(a.flags&without_args)!=(b.flags&without_args)||a.type_!=b.type_||a.target_!=b.target_||a.param!=b.param||len(a.units)!=len(b.units)||len(a.args_)!=len(b.args_) { return false }
+	if a.point.x!=b.point.x||a.point.y!=b.point.y||a.point.z!=b.point.z { return false }
+	for i in 0..len(a.units) {
+		if a.units[i]!=b.units[i] { return false }
+	}
+	for i in 0..len(a.args_) {
+		if a.args_[i]!=b.args_[i] { return false }
+	}
+	return true
 }
