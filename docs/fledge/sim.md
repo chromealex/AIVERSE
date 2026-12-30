@@ -845,3 +845,8 @@ and candidate metadata, and keep the first component owner authoritative.
 Headless actor streaming. Compare ActorRunner.h and makeContentReader.
 Check relative content paths and cap reads at 32 MiB for collision assets.
 Test valid paths, traversal and size boundaries in actor_content.
+
+Headless actor streaming on disk. Compare the native and Fledge CLI with
+one collision cell in a loose project, a stored pack and a local split pack.
+[The disk check](../agent-handoffs/fledge-sim-actor-content-disk.md) must
+prefer packed bytes to a corrupt loose cell during play and verification.

@@ -116,6 +116,13 @@ if(NEMI_BUILD_TESTS)
         add_test(NAME fledge_headless_modules COMMAND "${Python3_EXECUTABLE}"
             "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_modules.py" $<TARGET_FILE:nemi_headless>)
     endif()
+    set(_actor_content_args)
+    if(NEMI_NUMERIC_MODE STREQUAL "float")
+        list(APPEND _actor_content_args --float)
+    endif()
+    add_test(NAME fledge_headless_actor_content COMMAND "${Python3_EXECUTABLE}" -B
+        "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_actor_content.py"
+        $<TARGET_FILE:nemi_headless> ${_actor_content_args})
     add_test(NAME fledge_headless_cli COMMAND "${Python3_EXECUTABLE}"
         "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_test.py" $<TARGET_FILE:nemi_headless>
         --numeric-mode "${NEMI_NUMERIC_MODE}" --target-arch "${_headless_arch}")

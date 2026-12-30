@@ -3,6 +3,8 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "tests/tools/fledge_headless_actor_content.py",
+    "docs/agent-handoffs/fledge-sim-actor-content-disk.md",
     "engine/fledge/game/actor_content.fdg",
     "tests/fledge/modules/actor_content_test.fdg",
     "docs/agent-handoffs/fledge-sim-actor-content.md",
