@@ -36,7 +36,7 @@ fn server(m:run.Run,h:host.Host,content:u64) -> Server =
 // A portable world owns its directory before peers can join. Streamed
 // levels require a separate asset integrity gate and identity.
 fn _enable(s:Server,id:[u8],budget:long,async_io:bool) -> journal.World? {
-	if s.world!=none||s.m.g.tick!=0||len(s.peers)!=0||s.h.regions==none||s.h.land!=none||s.m.role!=run.Role.Authority { return none }
+	if s.world!=none||s.m.g.tick!=0||len(s.peers)!=0||s.h.regions==none||s.m.role!=run.Role.Authority { return none }
 	let w=journal.world(s.m,s.h,s.content,id,budget,async_io)
 	s.world=w
 	return w
@@ -60,6 +60,27 @@ fn finalized(s:Server) -> long {
 fn _stop(s:Server,w:journal.World) {
 	w.k.failed=true
 	for p in s.peers { p.conn.close() }
+}
+
+fn _content_ok(s:Server,w:journal.World) -> bool {
+	if let l=s.h.land {
+		w.content_error=land.admission_error(l)
+		if w.content_error!="" { _stop(s,w); return false }
+	}
+	return true
+}
+
+// Prepare the actual restored locations before accepting any connection.
+// A pending load never advances simulation time.
+fn poll_content(s:Server) -> bool {
+	if let w=s.world {
+		if w.k.failed||w.loading { return false }
+		if !w.preparing { return true }
+		let ready=run.is_ready_to_step(s.m)
+		if !_content_ok(s,w)||!ready { return false }
+		w.preparing=false
+	}
+	return true
 }
 
 fn checkpoint(s:Server,retain:u64) -> bool {
@@ -213,10 +234,12 @@ fn _publish(s:Server) {
 
 fn step(s:Server) -> bool {
 	if let w=s.world {
-		if journal.blocked(w)||!poll_checkpoint(s) { return false }
+		if !poll_content(s)||!poll_checkpoint(s) { return false }
 	}
 	if !s.staged {
-		if !run.is_ready_to_step(s.m) { return false }
+		let ready=run.is_ready_to_step(s.m)
+		if let w=s.world { if !_content_ok(s,w) { return false } }
+		if !ready { return false }
 		if let f = s.feed {
 			for release in f.released { _give(s,release) }
 			f.released = []
@@ -241,7 +264,7 @@ fn step(s:Server) -> bool {
 	let before = finalized(s)
 	if let w=s.world {
 		if !journal.advance(w) {
-			if w.k.failed { _stop(s,w) }
+			if w.k.failed { _stop(s,w) } else if !w.k.writes { _content_ok(s,w) }
 			return false
 		}
 	} else if !run.step(s.m) { return false }

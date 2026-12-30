@@ -17,7 +17,7 @@ fn _read(name:str) -> str! {
 }
 
 fn _stream(name:str) -> str! {
-	if name=="map.json" { return @"{""world"":{""async"":true}}" }
+	if name=="map.json" { return @"{""players"":[{""team"":1},{""team"":2}],""spawns"":[[4,2,4],[8,2,4]],""colliders"":[],""world"":{""async"":true}}" }
 	return _read(name)?
 }
 
@@ -76,9 +76,9 @@ test "world CLI creates checkpoints, resumes to a handoff, then opens as standby
 	assert logs[len(logs)-1]=="Persistent world: recovered at tick 7"
 }
 
-test "world CLI rejects streamed content before creating files and requires an existing standby" {
+test "world CLI rejects malformed streaming manifests before creating files and requires an existing standby" {
 	let dir=fs.join(fs.temp_dir()?,"missing")
-	if let _=server.open(_args(dir,[])?,_stream) { assert false } else why { assert contains(why,"integrity verification") }
+	if let _=server.open(_args(dir,[])?,_stream) { assert false } else why { assert contains(why,"world.assets") }
 	assert !fs.exists(dir)
 	if let _=server.open(_args(dir,["--world-min-tick","0"])?,_read) { assert false } else why { assert contains(why,"prepare persistent") }
 	assert !fs.exists(dir)

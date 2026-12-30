@@ -3,6 +3,10 @@
   "id": "fledge-media",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/actor.fdg",
+    "engine/fledge/game/actor_land.fdg",
+    "tests/fledge/modules/actor_stream_world_test.fdg",
+    "docs/agent-handoffs/fledge-media-authority-stream.md",
     "engine/fledge/game/actor_durable.fdg",
     "engine/fledge/game/actor_region_archive.fdg",
     "apps/actor/fledge/server.fdg",

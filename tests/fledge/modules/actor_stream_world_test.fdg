@@ -1,0 +1,87 @@
+// tests/actor/tests.cpp::streamedPersistenceContent and standalone authority.
+use fs
+use game/actor_authority as auth
+use game/actor_content as content
+use game/actor_server as server
+use game/actor_wire as wire
+use game/match_run as run
+use game/num
+use game/pairs
+use net_conn as net
+
+const RULES=@"{""actor"":{""tickRate"":60,""maxPlayers"":2,""mode"":""deathmatch"",""weapon"":{""range"":20}},""regionOwnership"":{}}"
+const ASSET=@"{""terrain"":{""resolution"":2,""heights"":[0,0,0,0]}}"
+const OTHER=@"{""terrain"":{""resolution"":2,""heights"":[1,1,1,1]}}"
+const GOOD="351d0c70e6c253d6c6f763e9d628b42c41bf5173c8dcf34932dc6cc1430ae77b"
+const CHANGED="fc0f1e87f1690e121dbd9c3a089ecb473356e094e8346ea4fd01bfb689f7cb42"
+const BAD="2f05d4b689d270cafb02285f35f44866f7dc8a2d368a3f9d1124373eeab31fb1"
+const ID="27000000000000000000000000000000"
+
+fn _read(name,near,far:str) -> str! {
+	if name=="rules.json" { return RULES }
+	if name=="map.json" {
+		return @"{""players"":[{""team"":1},{""team"":2}],""spawns"":[[4,2,4],[8,2,4]],""colliders"":[],""world"":{""async"":true,""version"":1,""cellSize"":16,""maxResidentBytes"":4194304,""maxResidentChunks"":2,""maxStagingBytes"":4194304,""assets"":{""near.json"":"""+near+@""",""far.json"":"""+far+@"""},""chunks"":[{""file"":""near.json"",""cell"":[0,0,0],""reservedBytes"":1048576},{""file"":""far.json"",""cell"":[20,0,0],""reservedBytes"":1048576}]}}"
+	}
+	fail("missing file")
+}
+
+fn _args(dir:str) -> server.Args! = server.parse(["--world-dir",dir,"--world-id",ID])?
+fn _normal(name:str) -> str! = _read(name,GOOD,GOOD)?
+fn _file(name:str) -> str! = ASSET
+
+test "streamed journal verifies unpinned files and the original identity before recovery" {
+	let root=fs.temp_dir()?
+	let a=_args(fs.join(root,"world"))?
+	let read=content.reader(content.disk(),root)
+	fs.write(fs.join(root,"near.json"),ASSET)?
+	if let s=server.open_with_reader(a,_normal,read) { server.close(s); assert false } else why { assert contains(why,"persistence refused") }
+	assert !fs.exists(fs.join(a.world.dir,"manifest.bin"))
+	fs.write(fs.join(root,"far.json"),ASSET)?
+	let s=server.open_with_reader(a,_normal,read)?
+	let w=pairs.the(s.game.world)
+	assert w.k.content=="aiverse.actor.portable.stream.v1:93b8ce48a0cb851f010434841f54c5d53d8e56b8eed1a09e6a84100a39432e3d"
+	assert !w.preparing&&auth.finalized(s.game)==0
+	assert auth.step(s.game)
+	if !num.FLOAT { assert unchecked(u64(run.checksum(s.game.m)))==17639093423438001785 }
+	server.close(s)
+	fs.write(fs.join(root,"far.json"),OTHER)?
+	if let b=server.open_with_reader(a,_normal,read) { server.close(b); assert false } else why { assert contains(why,"persistence refused") }
+	if let b=server.open_with_reader(a,name=>_read(name,GOOD,CHANGED),read) { server.close(b); assert false } else why { assert contains(why,"persistence refused") }
+	a.world.background=true
+	if let b=server.open_with_reader(a,_normal,read) { server.close(b); assert false } else why { assert contains(why,"recovery refused") }
+	fs.write(fs.join(root,"far.json"),ASSET)?
+	let back=server.open_with_reader(a,_normal,read)?
+	assert auth.finalized(back.game)==1&&auth.step(back.game)
+	if !num.FLOAT { assert unchecked(u64(run.checksum(back.game.m)))==10434653981775898414 }
+	server.close(back)
+}
+
+fn _swapped(name:str,reads:[int]) -> str! {
+	if name=="near.json" {
+		reads[0]+=1
+		if reads[0]>1 { return OTHER }
+	}
+	return ASSET
+}
+
+test "streamed journal gates seats and refuses changed or malformed collision after verification" {
+	let dir=fs.temp_dir()?
+	let count=[0]
+	let s=server.open_with_reader(server.parse([])?,_normal,name=>_swapped(name,count))?
+	let game=s.game
+	assert auth.enable_persistence(game,dir,pairs.the(wire.world_id(ID)),false,64*1024*1024,false)
+	let w=pairs.the(game.world)
+	assert count[0]==1&&w.preparing&&!w.k.failed
+	let pair=net.pair(net.usual_pair())
+	assert !auth.attach(game,1,pair[0])&&!auth.checkpoint(game,1)
+	assert !auth.poll_content(game)
+	assert w.k.failed&&w.content_error=="persistent world asset read/hash failure"
+	assert !auth.step(game)&&game.m.g.tick==0
+	server.close(s)
+	let path=fs.temp_dir()?
+	let wrong:fn(str)->str! = name=>name=="near.json" ? "bad" : ASSET
+	if let b=server.open_with_reader(_args(path)?,name=>_read(name,BAD,GOOD),wrong) {
+		server.close(b)
+		assert false
+	} else why { assert contains(why,"persistent content admission refused") }
+}

@@ -1,7 +1,6 @@
 // apps/actor/server.cpp. GPU-TWIN and SIMD exempt for serial CLI validation,
 // connection routing and the real-time step budget.
 use actor_project
-use data_fields
 use game/actor_world_cli as worlds
 use game/actor_persistence as journal
 use game/actor_admission as admission
@@ -97,9 +96,6 @@ fn open_reporting(a:Args,read,world:fn(str)->str!,report:fn(str)) -> Server! {
 	let p = actor_project.read_project(read,0)?
 	let rules = data.parse(p.rules)?
 	let level = data.parse(p.map_)?
-	if a.world.dir!=""&&data_fields.flag_in(data.member(level,"world"),"async",false) {
-		fail("persistent streamed worlds require asset integrity verification")
-	}
 	let config = actor_rules.read(p.rules)?
 	let shared = setup.grid_content(rules,level)
 	if shared&&len(headless_rules.entries(rules,level))>0 {

@@ -1,8 +1,13 @@
 # Fledge in the engine: media
 
+[Streamed authority worlds](../agent-handoffs/fledge-media-authority-stream.md)
+must verify all listed assets before journal creation and recovery, bind
+the journal to the rules and map and prepare restored collision and
+navigation before the first peer or tick.
+
 Wire [portable authority CLI options](../agent-handoffs/fledge-media-authority-cli.md)
 to the journal. Recover before opening listeners, wait for the owner lock
-and flush the final checkpoint. Reject unverified streamed content. Match
+and flush the final checkpoint. Match
 the restored standalone entity layout and hash the recovered ledger.
 
 The [authority world journal](../agent-handoffs/fledge-media-authority-journal.md)

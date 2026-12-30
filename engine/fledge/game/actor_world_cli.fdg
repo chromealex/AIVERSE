@@ -100,6 +100,11 @@ fn start(s:auth.Server,o:Options,report:fn(str)) -> ! {
 	let tick=auth.finalized(s)
 	if tick<o.minimum { fail("world is older than minimum handoff tick") }
 	if o.handoff!=0&&tick>=o.handoff { fail("handoff tick already reached") }
+	while !auth.poll_content(s) {
+		let w=pairs.the(s.world)
+		if w.k.failed { fail("persistent content admission refused: "+w.content_error) }
+		time.sleep(2)
+	}
 	let action=resume ? "recovered" : "created"
 	report($"Persistent world: {action} at tick {tick}")
 	return

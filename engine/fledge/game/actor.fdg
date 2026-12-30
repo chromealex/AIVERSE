@@ -95,6 +95,7 @@ fn begin(g: game.Game, rules_text, map_text: str, teams: [int], shared: host_sys
 	actor_vehicles.begin_race(h, all, b)?
 	actor_bots.begin(h)?
 	actor_regions.begin(h, all)?
+	if h.regions!=none&&h.land!=none { actor_land.bind_identity(h,rules_text,map_text)? }
 	if r.melee.enabled&&!combat.sound_blows(h.blows) { fail("actor.melee: invalid attack timing") }
 	_lists(h)
 	h.content = _content(rules_text, map_text, h.land!=none)?
