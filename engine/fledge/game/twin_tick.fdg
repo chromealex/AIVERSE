@@ -12,6 +12,7 @@ use game/twin_api as api
 use game/twin_map as map_queries
 use game/twin_actions as unit_actions
 use game/twin_orders as player_orders
+use game/twin_descriptors as descriptors
 use game/twin_syntax as syntax
 
 const NIL = 0
@@ -539,6 +540,7 @@ fn _proxy(h:Hook,g:game.Game,node:syntax.Node) -> syntax.Node! {
 fn _at(values:[Value],i:int) -> Value = i<len(values) ? values[i] : _nil()
 
 fn _query(h:Hook,g:game.Game,name:str,args:[Value]) -> [Value]! {
+	if syntax.descriptor(name) { return [descriptors.read(h,g,name,args)?] }
 	if syntax.player_order(name) { return player_orders.call(h,g,name,args)? }
 	if syntax.unit_control(name) { return unit_actions.call(h,g,name,args)? }
 	return map_queries.query(h,g,name,args)?

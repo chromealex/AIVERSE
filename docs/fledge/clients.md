@@ -1144,6 +1144,11 @@ Read the simulation seed, clock, player and economy snapshots. Compare
 resource transfers, team queries and snapshot isolation against
 [the original Lua game API](../agent-handoffs/fledge-clients-twin-economy.md).
 
+### Read script commands and player ability cards in imported Lua hooks
+
+Check ordered command arguments, live cooldowns, ability availability and
+match mode snapshots against [the C++ Lua API](../agent-handoffs/fledge-clients-twin-descriptors.md).
+
 ### Issue player commands from imported Lua hooks
 
 Decode named command fields and use shared order, cast, side and outcome

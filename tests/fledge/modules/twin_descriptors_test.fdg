@@ -1,0 +1,109 @@
+use game/command
+use game/game_core as core
+use game/match_run as run
+use game/match_setup as setup
+use game/modes_data as modes
+use game/num
+use game/pools
+use game/rule_scripts as scripts
+use game/sides
+use game/twin_syntax as syntax
+use game/twin_tick as twin
+
+const MAP = @"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""pawn"",""pos"":[2,2],""owner"":1},{""type"":""pawn"",""pos"":[6,2],""owner"":2}]}"
+const RULES = @"{""types"":{""pawn"":{""health"":{""max"":40}}},""commands"":{""zap"":{""label"":""Zap"",""icon"":""wand"",""tip"":""Fire"",""hotkey"":""Z"",""cooldown"":2,""cost"":{""gold"":4},""args"":[{""name"":""size"",""min"":-2,""max"":3,""default"":2},{""name"":""mode"",""type"":""enum"",""values"":[""low"",""high""]},{""name"":""on"",""type"":""bool""},{""name"":""at"",""type"":""point""},{""name"":""who"",""type"":""unit""},{""name"":""what"",""type"":""entity""}]},""buy"":{""cooldown"":1.5}},""playerAbilities"":[{""id"":""storm"",""cost"":{""gold"":2},""cooldown"":3,""levels"":[{""cooldown"":4}]},{""id"":""auto"",""autoEvery"":60}],""resources"":{""gold"":{""kind"":""stock"",""start"":10,""levels"":[{""at"":1}]}},""modes"":{""timeLimit"":{""seconds"":120},""suddenDeath"":{""at"":90},""kingOfTheHill"":{""score"":100}},""victory"":{""mode"":""survive"",""seconds"":600}}"
+
+fn _match() -> setup.Played! {
+	let w=setup._small(MAP)
+	w.rules=RULES
+	w.seed=37
+	let s=scripts.scripts()
+	scripts.on_order(s,"on_command",(g,o)=>true)
+	w.script=s
+	return setup.begin(w)?
+}
+fn _hook(source:str) -> twin.Hook! = twin.prepare_all(syntax.hooks(source)?,{})?
+
+test "twin descriptors query ordered command arguments and mode tables under native Income" {
+	let h=_hook(@"function tick(s)
+		local commands=game.commands()
+		if #commands~=2 or commands[1].id~='buy' or commands[2].id~='zap' then error('order') end
+		local d=commands[2]
+		if d.label~='Zap' or d.icon~='wand' or d.tip~='Fire' or d.hotkey~='Z' then error('label') end
+		if d.cost.gold~=fx(4) or d.cooldown~=fx(2) or game.command_cooldown(1,'zap')~=fx(0) then error('cost') end
+		local a=d.args
+		if #a~=6 or a[1].name~='size' or a[1].type~='int' or a[1].min~=-2 or a[1].max~=3 or a[1].default~=2 then error('int') end
+		if a[2].type~='enum' or a[2].values[2]~='high' or a[2].default~=nil then error('enum') end
+		if a[3].type~='bool' or a[4].type~='point' or a[5].type~='unit' or a[6].type~='entity' then error('kinds') end
+		local cards=game.player_abilities(1)
+		local c=cards[1]
+		if #cards~=2 or c.id~='storm' or c.index~=0 or c.automatic or not cards[2].automatic then error('cards') end
+		if not c.owned or not c.usable or c.ready_in~=fx(0) or c.cooldown~=fx(3) or c.cost.gold~=fx(2) then error('ready') end
+		local m=game.modes()
+		if not fx.is(m.real_time) or not fx.is(m.time_left) or m.sudden_death_at~=fx(90) then error('time') end
+		if m.outcome[0]==nil or m.levels.gold[1]==nil or m.koh[0]==nil then error('slot') end
+		if game.tick()%game.tick_rate()==0 then
+			for _,p in ipairs(game.players()) do
+				if game.player_alive(p) then game.give(p,twin.resource_name(s.v.resource),fx.raw(s.v.amount)) end
+			end
+		end
+	end")?
+	let m=_match()?
+	h.fields={"resource":0,"amount":327680}
+	for i in 0..42 { m.g.tick=i; twin.tick(h,m.g) }
+	if h.errors!=0 { fail(h.last) }
+}
+
+test "twin descriptors reflect per seat timers and active ability levels" {
+	let m=_match()?
+	let c=command.new_command()
+	c.player=1
+	c.param=0
+	if let s=scripts.of(m.g) { scripts.give(m.g,s,c) } else { fail("missing scripts") }
+	let state=sides.of(m.g,m.g.side_abilities,1).list[0]
+	state.ready_at=40
+	state.level=2
+	state.charges=7
+	m.g.tick=10
+	let before=run.checksum(m.run)
+	let h=_hook(@"function tick(s)
+		local c=game.player_abilities(1)[1]
+		if c.level~=2 or c.charges~=7 or c.cooldown~=fx(4) or c.usable or c.ready_in~=fx(3)/2 then error('card') end
+		if game.command_cooldown(1,'buy')~=fx(1) or game.command_cooldown(2,'buy')~=fx(0) then error('seat') end
+		local cost=c.cost
+		cost.gold=fx(100)
+		if game.player_abilities(1)[1].cost.gold~=fx(2) then error('alias') end
+	end")?
+	twin.tick(h,m.g)
+	if h.errors!=0 { fail(h.last) }
+	assert run.checksum(m.run)==before
+}
+
+test "twin descriptors expose actual mode points and skip stale handles" {
+	let m=_match()?
+	let points=core.state(m.g).modes.points
+	push(points,modes.ModePoint {e:m.placed[0],kind:1,last_owner:0,hold:num.one()})
+	push(points,modes.ModePoint {e:pools.nobody(),kind:2,last_owner:0,hold:num.zero()})
+	let h=_hook(@"function tick(s)
+		local p=game.modes().points
+		local a=p[#p-1]
+		if a.unit~=game.units()[1] or a.kind~='domination' or a.hold~=fx(1) then error('point') end
+		if p[#p].unit~=nil or p[#p].kind~='koh' then error('stale') end
+	end")?
+	twin.tick(h,m.g)
+	if h.errors!=0 { fail(h.last) }
+}
+
+test "twin descriptors handle absent features and reject invalid players and command names" {
+	let m=setup.begin(setup._small(@"{""size"":[8,8],""players"":[{}]}"))?
+	let h=_hook(@"function tick(s)
+		if game.modes()~=nil or #game.commands()~=0 or #game.player_abilities(1)~=0 then error('empty') end
+	end")?
+	twin.tick(h,m.g)
+	if h.errors!=0 { fail(h.last) }
+	for expr in ["game.command_cooldown(1,'bad')","game.command_cooldown(1,false)","game.command_cooldown(0,'bad')","game.player_abilities(255)"] {
+		let bad=_hook("function tick(s) "+expr+" end")?
+		twin.tick(bad,m.g)
+		assert bad.errors==1
+	}
+}
