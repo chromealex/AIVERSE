@@ -1,0 +1,41 @@
+// The same graph and failure priority as tests/softlock_check_test.cpp.
+use softlock as proof
+
+fn _star(row: [int], cell: int) -> [int] {
+	while len(row)>0 { pop(row) }
+	if cell!=0 {
+		push(row,0)
+		push(row,-1)
+		push(row,-1)
+	} else {
+		for next in 1..66 {
+			push(row,next)
+			push(row,-1)
+			push(row,-1)
+		}
+	}
+	return row
+}
+
+test "softlock boundary reads all 65 steps before reusing the provider row" {
+	let row: [int] = []
+	let walk: [u8] = array(66,1)
+	let m = proof.read([1,0,0,0,0,0],[],walk,c=>_star(row,c))
+	let result = proof.validated(m,18446744073709551615,18446744073709551615,true)?
+	assert result.status==proof.SAFE&&result.places==1&&result.comes_back
+	let expected: [long] = [0,1,1,1,0,0,0,0]
+	let actual = proof.written(result)
+	assert len(actual)==len(expected)
+	for i in 0..len(expected) { assert actual[i]==expected[i] }
+	let names = ["safe","stuck","no-goal","budget-exceeded","invalid","?"]
+	for i in 0..len(names) { assert proof.status_name(i)==names[i] }
+	assert proof.status_name(-1)=="?"&&proof.status_name(255)=="?"
+}
+
+test "softlock boundary checks cells before budget and budget before starts" {
+	let m = proof.read([0,0,0,0,0],[],[],_=>[])
+	if let _ = proof.validated(m,0,0,true) { assert false } else why { assert why=="the map has no cells" }
+	push(m.walkable,1)
+	if let _ = proof.validated(m,0,0,true) { assert false } else why { assert why=="budget must be positive" }
+	if let _ = proof.validated(m,1,0,true) { assert false } else why { assert why=="no start" }
+}

@@ -136,24 +136,20 @@ fn solve(text:str) -> str {
 	} else why { return why }
 }
 
-fn _steps(m: grid.MapGrid, layer: int, step: [int], cell, from: int) -> int {
-	var n = 0
+fn _steps(m: grid.MapGrid, layer: int, step: [int], cell: int) -> [int] {
+	while len(step)>0 { pop(step) }
 	for dy in -1..2 {
 		for dx in -1..2 {
 			if dx==0&&dy==0 { continue }
 			let to = grid.offset_cell(m, cell, dx, dy)
 			if to<0||!sphere.can_move_cells(m, cell, to, layer) { continue }
-			if n>=from {
-				let at = 3*(n-from)
-				let diagonal = dx!=0&&dy!=0
-				step[at] = to
-				step[at+1] = diagonal ? grid.offset_cell(m, cell, dx, 0) : -1
-				step[at+2] = diagonal ? grid.offset_cell(m, cell, 0, dy) : -1
-			}
-			n++
+			let diagonal = dx!=0&&dy!=0
+			push(step,to)
+			push(step,diagonal ? grid.offset_cell(m, cell, dx, 0) : -1)
+			push(step,diagonal ? grid.offset_cell(m, cell, 0, dy) : -1)
 		}
 	}
-	return n
+	return step
 }
 
 fn _need(n: model.Need) -> search.Need = search.Need { item: n.variable, how: n.cmp, value: n.value }
@@ -165,7 +161,7 @@ fn _action(a: model.Action) -> search.Action = search.Action {
 }
 
 fn _map(m: grid.MapGrid, s: model.Maker[num.Num]) -> search.Map {
-	let step = array(24, 0)
+	let step: [int] = []
 	let walkable: [u8] = []
 	for x in s.walkable { push(walkable, x ? 1 : 0) }
 	let stock: [u8] = []
@@ -174,7 +170,7 @@ fn _map(m: grid.MapGrid, s: model.Maker[num.Num]) -> search.Map {
 		walkable, starts: s.starts, first: map(s.vars, x => x.initial),
 		stock, gates: map(s.gates, x => search.Gate { name: x.name, cells: x.cells, open: x.open }),
 		actions: map(s.actions, _action), links: map(s.links, x => search.Link { name: x.name, from: x.from, to: x.to, needs: map(x.needs, _need) }),
-		step, steps: (cell, from) => _steps(m, s.layer, step, cell, from)
+		steps: cell => _steps(m, s.layer, step, cell)
 	}
 }
 
@@ -254,7 +250,7 @@ fn prepare(r:sim.Run,text:str,o:Options) -> Model! {
 }
 
 fn verdict(m:Model,result:search.Result) -> data.Node {
-	let status = ["safe","stuck","no-goal","budget-exceeded"][result.status]
+	let status = search.status_name(result.status)
 	return report.report(_look(m.scene,result),status,(cell,axis)=>_place(m.grid,cell,axis))
 }
 
@@ -265,9 +261,7 @@ fn frame(m:Model,result:search.Result,finding,size:int) -> [u8]! {
 
 fn inspect(r:sim.Run,text:str,o:Options,frames:bool) -> Outcome! {
 	let m = prepare(r,text,o)?
-	let error = search.wrong(m.map_)
-	if error!="" { fail(error) }
-	let result = search.check(m.map_,o.budget,o.max_findings,o.reduce)
+	let result = search.validated(m.map_,u64(max(o.budget,0)),u64(max(o.max_findings,0)),o.reduce)?
 	let pictures:[[u8]] = []
 	if frames {
 		for i in 0..len(result.findings) { push(pictures,frame(m,result,i,512)?) }

@@ -271,13 +271,15 @@ use process_forms
 }
 
 // Whether the player of a map can get stuck (softlock.fdg): the map and the answer are rows of whole numbers.
+@export(nemi_fdg_softlock_statuses) fn softlock_statuses() -> [str] = softlock.status_names()
+
 @export(nemi_fdg_softlock) fn softlock_check(
-	row: [long], names: [str], walkable: [u8], step: [int], steps: fn(int, int) -> int, budget: long, most: int, reduce: bool
+	row: [long], names: [str], walkable: [u8], cells: int, available: bool, steps: fn(int) -> [int], budget, most: u64, reduce: bool
 ) -> [long]! {
-	let m = softlock.read(row, names, walkable, step, steps)
-	let wrong = softlock.wrong(m)
-	if wrong!="" { fail(wrong) }
-	return softlock.written(softlock.check(m, budget, most, reduce))
+	if !available||cells!=len(walkable) { fail(softlock.NO_CELLS) }
+	let m = softlock.read(row, names, walkable, steps)
+	let result = softlock.validated(m, budget, most, reduce)?
+	return softlock.written(result)
 }
 
 // The report of a playtest (playtest_report.fdg): the summary takes a list of runs and gives JSON, the pages take a list of the
