@@ -3,6 +3,11 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/matter_skins.fdg",
+    "engine/fledge/heat.fdg",
+    "engine/fledge/heat_world.fdg",
+    "tests/fledge/modules/heat_field_test.fdg",
+    "docs/agent-handoffs/fledge-world-heat-field.md",
     "engine/fledge/game/map_made.fdg",
     "tests/fledge/modules/map_generation_test.fdg",
     "docs/agent-handoffs/fledge-world-map-generation.md",

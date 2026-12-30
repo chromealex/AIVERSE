@@ -136,7 +136,15 @@ fn _flow(v: f64, rate: int) -> int = _rounded(v, 1, min(MOST_FLOW, 33554432/(6*r
 fn outside(c: Config) -> int = _rounded(f64(c.ambient)*16.0, 0, 64000)
 
 fn index(c: Config, x, y, z: int) -> int = x+c.nx*(y+c.ny*z)
-fn _inside(c: Config, x, y, z: int) -> bool = x>=0&&y>=0&&z>=0&&x<c.nx&&y<c.ny&&z<c.nz
+fn inside(c: Config, x, y, z: int) -> bool = x>=0&&y>=0&&z>=0&&x<c.nx&&y<c.ny&&z<c.nz
+fn melted(f: Field, i: int) -> f32 {
+	if f.matter[i]==0 { return 0.0 }
+	let l = f.laws[f.matter[i]]
+	let e = f.energy[i]
+	if l.melt_to<=l.melt_from { return e>=l.melt_to ? 1.0 : 0.0 }
+	return min(max(f32(e-l.melt_from)/f32(l.melt_to-l.melt_from), 0.0), 1.0)
+}
+
 fn _middle(l: Law) -> int = l.melt_from+(l.melt_to-l.melt_from)/2
 fn liquid(f: Field, i: int) -> bool = f.matter[i]!=0&&f.energy[i]>=_middle(f.laws[f.matter[i]])
 
@@ -424,7 +432,7 @@ fn _fall(f: Field, r: Report) {
 	}
 }
 
-fn _free(f: Field, x, y, z: int) -> bool = _inside(f.c, x, y, z)&&f.matter[index(f.c, x, y, z)]==0
+fn _free(f: Field, x, y, z: int) -> bool = inside(f.c, x, y, z)&&f.matter[index(f.c, x, y, z)]==0
 
 // Liquid cells fall, else step towards the nearest edge within reach (an open side is one), else spread when more liquid stands on them.
 fn _run(f: Field, tick: long, r: Report) {
@@ -454,7 +462,7 @@ fn _run(f: Field, tick: long, r: Report) {
 						let dx = d==0 ? 1 : d==2 ? -1 : 0
 						let dz = d==1 ? 1 : d==3 ? -1 : 0
 						for s in 1..best {
-							let out = c.drains&&!_inside(c, x+dx*s, y, z+dz*s)
+							let out = c.drains&&!inside(c, x+dx*s, y, z+dz*s)
 							if !out&&!_free(f, x+dx*s, y, z+dz*s) { break }
 							if out||_free(f, x+dx*s, y-1, z+dz*s) {
 								best = s
