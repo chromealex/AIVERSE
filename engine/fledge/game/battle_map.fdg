@@ -2,6 +2,7 @@
 // applyTilesToMap in engine/game/Tiles.cpp: heights, generator, tile layers.
 use data_fields as fields
 use game/num
+use game/tile_layers as layers
 use game_data as data
 use game_rows as doc
 use map_request
@@ -29,29 +30,18 @@ fn _file(read: fn(str) -> str!, path: str) -> str {
 fn _doc(x: data.Node) -> doc.Doc! = doc.read(data.bytes_of(data.write(x)))
 
 fn _size(size: data.Node, i: int) -> int! {
-	return size.kind==data.LIST&&i<len(size.items) ? fields.narrow(fields.whole(size.items[i], 64)?) : 64
+	return size.kind==data.LIST&&i<len(size.items) ? layers.integer(size.items[i], 64)? : 64
 }
 
-fn _rows(bytes: [u8], offset, w, h: int) -> data.Node {
-	let rows = data.new_list()
-	for i in 0..h {
-		let at = offset+w*i
-		push(rows.items, data.text_of(str(bytes[at..at+w])))
-	}
-	return rows
-}
-
-fn _apply(map_, layer: data.Node, t: tiles.Tiles) -> ! {
+fn apply(map_: data.Node, t: tiles.Tiles) -> ! {
+	let layer = data.member(map_, "tiles")
+	if layer.kind!=data.OBJECT { return }
 	let size = data.member(map_, "size")
 	let w = _size(size, 0)?
 	let h = _size(size, 1)?
 	if w<1||h<1||w>1024||h>1024 { return }
 	let cells = w*h
-	let sorts: [u8] = array(cells, 0)
-	let both = data.new_list()
-	push(both.items, data.member(layer, "rows"))
-	push(both.items, data.member(layer, "fixed"))
-	tiles.layer(t.set, _doc(both)?, w, h, sorts, array(cells, -1))?
+	let sorts = layers.load(layer,t.set,w,h)?.grid.sorts
 	let resources: [str] = []
 	var levels = false
 	for i in 0..t.set[tiles.SORTS] {
@@ -64,7 +54,7 @@ fn _apply(map_, layer: data.Node, t: tiles.Tiles) -> ! {
 	let before = data.new_list()
 	push(before.items, data.member(terrain, "levels"))
 	let kept = data.new_list()
-	if len(resources)>0 {
+	if len(resources)>0&&data.member(map_, "fields").kind==data.LIST {
 		for f in data.member(map_, "fields").items {
 			if fields.flag_in(f, "fromTiles", false) { continue }
 			push(kept.items, f)
@@ -72,16 +62,17 @@ fn _apply(map_, layer: data.Node, t: tiles.Tiles) -> ! {
 		}
 	}
 	let bytes = tiles.bake(t.set, _doc(before)?, sorts, w, h)
-	data.put(terrain, "rows", _rows(bytes, 0, w, h))
-	if levels { data.put(terrain, "levels", _rows(bytes, cells, w, h)) }
+	data.put(terrain, "rows", layers.rows_of(bytes, 0, w, h))
+	if levels { data.put(terrain, "levels", layers.rows_of(bytes, cells, w, h)) }
 	if len(resources)==0 { return }
 	let first = cells*(levels ? 2 : 1)
 	var at = first+cells*len(resources)
 	for f in kept.items {
 		if !data.has_name(f, "rows") { continue }
 		let rows = data.new_list()
-		for row in data.member(f, "rows").items {
-			let n = row.kind==data.TEXT ? len(row.text) : 0
+		let original = data.member(f, "rows")
+		for row in original.items {
+			let n = original.kind==data.LIST&&row.kind==data.TEXT ? len(row.text) : 0
 			push(rows.items, data.text_of(str(bytes[at..at+n])))
 			at += n
 		}
@@ -91,7 +82,7 @@ fn _apply(map_, layer: data.Node, t: tiles.Tiles) -> ! {
 		let f = data.new_object()
 		data.put(f, "resource", data.text_of(resources[i]))
 		data.put(f, "fromTiles", map_request.truth(true))
-		data.put(f, "rows", _rows(bytes, first+i*cells, w, h))
+		data.put(f, "rows", layers.rows_of(bytes, first+i*cells, w, h))
 		push(kept.items, f)
 	}
 	data.put(map_, "fields", kept)
@@ -118,7 +109,7 @@ fn prepare(text: str, read: fn(str) -> str!) -> data.Node! {
 			ok(x) => x
 			err(_) => fail("map tiles: tileset not found: "+path)
 		}
-		_apply(m, layer, tiles.read(doc.read(data.bytes_of(source))?, num.one())?)?
+		apply(m, tiles.read(doc.read(data.bytes_of(source))?, num.one())?)?
 	}
 	return m
 }

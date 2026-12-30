@@ -3,6 +3,9 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/tile_layers.fdg",
+    "tests/fledge/modules/tile_layers_test.fdg",
+    "docs/agent-handoffs/fledge-clients-tile-layers.md",
     "docs/agent-handoffs/fledge-clients-bw-ready.md",
     "tools/fledge/module_tests.py",
     "tests/tools/fledge_module_tests_test.py",

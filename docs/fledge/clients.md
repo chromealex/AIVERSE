@@ -6,6 +6,8 @@ Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. R
 
 [Shared match cars](../agent-handoffs/fledge-clients-shared-cars.md) checks vehicle ownership across actor and grid saves.
 
+[Tile layers](../agent-handoffs/fledge-clients-tile-layers.md) share the same layer reader for map preparation, editing and display.
+
 [Careers and commerce](../agent-handoffs/fledge-clients-town-accounts.md) preserve player progress, external accounts and property through match archives and JSON transfers.
 
 [Voxel server](../agent-handoffs/fledge-clients-voxel-server.md) reads the project and admits UDP and WebSocket players to the voxel session.
@@ -80,6 +82,8 @@ rules as the systems of the match hold them: `encounters_reader`, `arsenal_reade
 for Studio. For the end of the port: reading takes 1.5 times as long as the C++ (traffic, 60,000 rules with their JSON: 1.27 s instead of 0.83 s).
 
 ## Ready, waits for its callers
+
+- `engine/game/Tiles.cpp`: `tile_maps.fdg`, `game/tiles.fdg`, `game/tile_layers.fdg` and `game/battle_map.fdg`.
 
 - `engine/game/Commerce.cpp`: `game/commerce.fdg`, `game/commerce_reader.fdg`, `game/town_setup.fdg` and `game/carrying_over.fdg`.
 - `engine/game/Career.cpp`: `game/career.fdg`, `game/career_reader.fdg`, `game/town_setup.fdg` and `game/carrying_over.fdg`.
