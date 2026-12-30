@@ -3,6 +3,10 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "apps/headless/fledge/Default.cmake",
+    "tests/tools/fledge_headless_auto.cmake",
+    "tests/tools/fledge_headless_targets/CMakeLists.txt",
+    "docs/agent-handoffs/fledge-world-planet-headless-physics.md",
     "engine/fledge/crowd_rules.fdg",
     "engine/fledge/game/units.fdg",
     "engine/fledge/game/mech_crowd.fdg",

@@ -4,6 +4,8 @@ Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`
 
 [Planar movement](../agent-handoffs/fledge-world-planar-movement.md) now collects separation bodies alongside movement weights, checks pushes without temporary coordinate arrays and reuses ORCA projections per lane. Both numeric modes preserve the previous crowd trajectories through rollback.
 
+[Planet headless selection](../agent-handoffs/fledge-world-planet-headless-physics.md) uses the ordinary Fledge demo installer even when the native build includes Box3D. Only the explicitly selected host can run forest physics. Both numeric modes preserve the command-line rejection and save compatibility.
+
 [Optional planet forest physics](../agent-handoffs/fledge-world-forest-physics.md) connects the explicitly selected single-authority demo to rigid scenes. Tests cover contact with the terrain, selective tile replacement, natural falls and checkpoint recovery. Default headless still rejects the option and requires no rigid package.
 
 [Large CPU heat fields](../agent-handoffs/fledge-world-heat-speed.md) now reuse material spans across matching rows and prepare air only where a face can exchange heat. ARM64 release measurements and the original C++ results cover both heat and soft ground.
