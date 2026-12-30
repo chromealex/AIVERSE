@@ -30,7 +30,7 @@ set(_work "${CMAKE_CURRENT_BINARY_DIR}/headless-fledge/${NEMI_NUMERIC_MODE}/${_h
 file(GLOB _modules CONFIGURE_DEPENDS "${_engine}/*.fdg" "${_engine}/game/*.fdg")
 # Module test runners can briefly link test cases into the import root.
 list(FILTER _modules EXCLUDE REGEX "/([^/]+_test|test_process_[^/]+)[.]fdg$")
-set(NEMI_FLEDGE_RULES "" CACHE FILEPATH "Fledge register(s) module for the scripts in NEMI_CONTENT_DIR")
+set(NEMI_FLEDGE_RULES "" CACHE FILEPATH "Fledge register(s) module or JSON map-to-module index")
 set(NEMI_FLEDGE_RULES_MAP "" CACHE STRING "Project-relative map with additional ported scripts")
 if(NEMI_FLEDGE_RULES_MAP AND NOT NEMI_FLEDGE_RULES)
     message(FATAL_ERROR "NEMI_FLEDGE_RULES_MAP needs NEMI_FLEDGE_RULES")
@@ -39,16 +39,16 @@ set(_script_args)
 set(_script_inputs)
 if(NEMI_FLEDGE_RULES)
     if(NOT EXISTS "${NEMI_FLEDGE_RULES}" OR IS_DIRECTORY "${NEMI_FLEDGE_RULES}")
-        message(FATAL_ERROR "NEMI_FLEDGE_RULES must name an existing Fledge file")
+        message(FATAL_ERROR "NEMI_FLEDGE_RULES must name a Fledge module or rule index")
     endif()
     # Read the same commented game.json and custom rules path as the builder.
     execute_process(COMMAND "${Python3_EXECUTABLE}" -B -c
-        "import sys, pathlib; from tools.fledge.build_battle import rules_documents; print(';'.join(p.as_posix() for p in rules_documents(pathlib.Path(sys.argv[1]))))"
-        "${NEMI_CONTENT_DIR}" WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+        "import sys, pathlib; from tools.fledge.build_battle import rule_inputs; print(';'.join(p.as_posix() for p in rule_inputs(pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]))))"
+        "${NEMI_CONTENT_DIR}" "${NEMI_FLEDGE_RULES}" WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
         OUTPUT_VARIABLE _rules_documents OUTPUT_STRIP_TRAILING_WHITESPACE
         COMMAND_ERROR_IS_FATAL ANY)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-        "${NEMI_CONTENT_DIR}/game.json" ${_rules_documents} "${_builder}" "${PROJECT_SOURCE_DIR}/tools/pkg/asset_packs.py")
+        "${NEMI_CONTENT_DIR}/game.json" "${NEMI_FLEDGE_RULES}" ${_rules_documents} "${_builder}" "${PROJECT_SOURCE_DIR}/tools/pkg/asset_packs.py")
     file(GLOB_RECURSE _rules_scripts CONFIGURE_DEPENDS "${NEMI_CONTENT_DIR}/scripts/*.lua")
     set(_script_inputs "${NEMI_FLEDGE_RULES}" "${NEMI_CONTENT_DIR}/game.json"
         ${_rules_documents} "${PROJECT_SOURCE_DIR}/tools/pkg/asset_packs.py" ${_rules_scripts})

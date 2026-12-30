@@ -165,7 +165,7 @@ fn _library_match(id:str) -> run.Run! {
 	let defs = [reg.Definition {id:"luaprobe",version:1,create:x=>reg.legacy(x,1,none,_empty,none,none)},
 		reg.Definition {id:"probe",version:1,create:x=>_factory(x,1)}]
 	let register = reg.rule_binding(rules,defs,{"luaprobe":_library},_fresh,_register)
-	let binding = head.Binding {names:["test.lua"],hashes:{"test.lua":"ca9f17e1bc211dc3313dd251c6ee639176abcc24890b19fcb667f71e4ae43156"},register}
+	let binding = head.Binding {alternatives:[],names:["test.lua"],hashes:{"test.lua":"ca9f17e1bc211dc3313dd251c6ee639176abcc24890b19fcb667f71e4ae43156"},register}
 	wish.script = head.bind(rules,data.parse(wish.map_)?,binding)?.script
 	return setup.begin_with(wish,(r,s,doc,level,placed)=>mods.attach_registered(r,s,doc,level,placed,defs))?.run
 }

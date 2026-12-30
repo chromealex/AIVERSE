@@ -555,6 +555,24 @@ to the project-relative map file (or pass --rules-map to build_battle.py).
 The compiled installer must cover the ordered union of rules and map entries.
 Check the Lua lab against the old runtime.
 
+For several registrations pass a JSON file as NEMI_FLEDGE_RULES or
+`--rules` and leave NEMI_FLEDGE_RULES_MAP unset. A project with two
+scripted maps can use the following index.
+
+```json
+{
+  "maps/valley.json": "valley.fdg",
+  "maps/harbor.json": "harbor.fdg"
+}
+```
+
+Each module exports `fn register(s:rule_scripts.Scripts)` for the
+entire sequence, including rules shared across maps. Preserve the
+number and order of registered handlers, since their state contributes
+to saves and checksums. Direct constructors of `headless_rules.Binding`
+supply `alternatives:[]` for a single registration. A replay selects
+by ordered script names. Pass the original `--map` when loading a save.
+
 ### Waypoint planning
 
 Check three planner-controlled actors against the native waypoint installer.
@@ -1188,3 +1206,16 @@ Compare the four optional script timing files with the native runner.
 Check ordered split rows, shared step durations, disabled collection
 and append behavior across processes. Cover a game with no Lua frames
 so that all sampled time belongs to the tail.
+
+### Different compiled rules for each map
+
+For projects with different gameplay scripts per map, NEMI_FLEDGE_RULES
+can name a JSON object mapping project-relative map files to Fledge
+register(s) modules relative to the JSON file. Use the same ordered,
+deduplicated entry names as Script.cpp for runtime selection. Require
+a single module per distinct script sequence and verify every loaded
+source. A map with no simulation scripts needs no registration.
+
+Compare two maps in one executable against C++ including playback,
+restore, missing registrations and stale script content. Keep the
+existing single-module and explicit rules-map options.

@@ -28,7 +28,7 @@ fn _register(s: scripts.Scripts) {
 	scripts.action(s,"pilot",(g,call)=>tables.set_whole(scripts.state(g),"pilot",1))
 }
 
-fn _binding(files:{str:str}) -> attached.Binding = attached.Binding {
+fn _binding(files:{str:str}) -> attached.Binding = attached.Binding {alternatives:[],
 	names:["scripts/one.lua","scripts/two.lua"],
 	hashes:{"scripts/one.lua":_hash(files["scripts/one.lua"]),"scripts/two.lua":_hash(files["scripts/two.lua"]),
 		"scripts/lib/extra.lua":_hash(files["scripts/lib/extra.lua"])},

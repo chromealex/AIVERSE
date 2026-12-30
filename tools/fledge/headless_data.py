@@ -1,15 +1,18 @@
 """CMake AUTO eligibility for a project with data and an optional Fledge installer."""
 from pathlib import Path
 import argparse
+import hashlib
 import re
 import struct
 import sys
 
-from tools.fledge.build_battle import _document, rule_fragments
+from tools.fledge.build_battle import _document, _registrations, rule_fragments
 
 
-def inputs(root, *, bound=False, rules_map=None):
+def inputs(root, *, bound=False, rules_map=None, index=None):
     root = root.resolve(strict=True)
+    if index is not None and (not bound or rules_map is not None):
+        raise ValueError("invalid project rules index")
     if rules_map is not None and not bound:
         raise ValueError("map without binding")
     scripts = root / "scripts"
@@ -114,13 +117,15 @@ def inputs(root, *, bound=False, rules_map=None):
         if not isinstance(entry, dict):
             raise ValueError("expected a map entry")
         name = entry.get("file")
-        doc = read(name, map_entry=rules_map is not None)
+        doc = read(name, map_entry=rules_map is not None or index is not None)
         # Script.cpp scriptFiles keeps the first occurrence across both lists.
         sequences[name] = tuple(dict.fromkeys(base + (doc.get("scripts") or [])))
     if rules_map is not None:
         if rules_map not in sequences or len(set(sequences.values())) != 1:
             raise ValueError("maps need different bindings")
-    if bound and not all(sequences.values()):
+    if index is not None:
+        _registrations(index, sequences)
+    elif bound and not all(sequences.values()):
         raise ValueError("missing script entries")
     return list(names)
 
@@ -129,12 +134,16 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("project", type=Path)
     parser.add_argument("--rules-map")
+    parser.add_argument("--index", type=Path)
+    parser.add_argument("--index-hash")
     for flag in ("bound", "check", "installer", "ai"):
         parser.add_argument("--" + flag, action="store_true")
     args = parser.parse_args()
     try:
         project = args.project
-        names = inputs(project, bound=args.bound, rules_map=args.rules_map)
+        if args.index_hash and (not args.index or hashlib.sha256(args.index.read_bytes()).hexdigest() != args.index_hash):
+            raise ValueError("rule index changed")
+        names = inputs(project, bound=args.bound, rules_map=args.rules_map, index=args.index)
         if args.check:
             for name, enabled in (("project_native.fdg", args.installer), ("project_ai.fdg", args.ai)):
                 if (project / "native" / name).is_file() != enabled:

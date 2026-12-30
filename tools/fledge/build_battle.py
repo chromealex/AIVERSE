@@ -116,39 +116,110 @@ def rules_documents(project):
     return dict(rule_fragments(first, read))
 
 
-def stage_rules(folder, module, project, rules_map=None):
-    """Bind the compiled module to the ordered rules entries and their source bytes."""
-    root = project.resolve()
-    docs = list(rules_documents(root).values())
-    if rules_map is not None:
-        path = (root / rules_map).resolve()
-        if not path.is_relative_to(root):
-            raise ValueError("rule map outside project")
-        docs.append(_document(path))
+def _entries(docs):
     names = []
     for doc in docs:
         entries = doc.get("scripts", [])
         if isinstance(entries, list):
             names.extend(n for n in entries if isinstance(n, str))
-    names = list(dict.fromkeys(names))
-    if not names:
-        raise ValueError("expected an ordered scripts list in the project rules or map")
+    return tuple(dict.fromkeys(names))
+
+
+def _registrations(index, sequences):
+    # A replay carries script entries and bytes. It cannot disambiguate
+    # two different ports of the same entries by project file name.
+    files = _document(index)
+    expected = {name for name, entries in sequences.items() if entries}
+    if not expected or not isinstance(files, dict) or set(files) != expected:
+        raise ValueError("register exactly the maps with simulation scripts")
+    choices = {}
+    for name in sorted(expected):
+        value = files[name]
+        if not isinstance(value, str) or Path(value).is_absolute():
+            raise ValueError("expected relative Fledge module")
+        module = (index.parent / value).resolve()
+        if (not module.is_relative_to(index.parent.resolve()) or module.suffix != ".fdg"
+                or not module.is_file() or any(c in str(module) for c in ";\r\n")):
+            raise ValueError("invalid indexed Fledge module")
+        entries = sequences[name]
+        if choices.setdefault(entries, module) != module:
+            raise ValueError("conflicting ports for identical scripts")
+    return choices
+
+
+def _map_documents(project):
+    root = project.resolve()
+    maps = _document(root / "game.json").get("maps")
+    if not isinstance(maps, list):
+        raise ValueError("expected project maps")
+    for item in maps:
+        name = item.get("file") if isinstance(item, dict) else None
+        if not isinstance(name, str) or Path(name).is_absolute() or any(c in name for c in ";\r\n"):
+            raise ValueError("expected project map file")
+        path = (root / name).resolve()
+        if not path.is_relative_to(root):
+            raise ValueError("rule map outside project")
+        yield name, path, _document(path)
+
+
+def rule_inputs(project, module):
+    docs = rules_documents(project)
+    yield from docs
+    if module.suffix == ".json":
+        sequences = {}
+        for name, path, doc in _map_documents(project):
+            yield path
+            sequences[name] = _entries([*docs.values(), doc])
+        yield from _registrations(module, sequences).values()
+
+
+def stage_rules(folder, module, project, rules_map=None):
+    """Bind the compiled module to the ordered rules entries and their source bytes."""
+    root = project.resolve()
+    docs = list(rules_documents(root).values())
+    if module.suffix == ".json":
+        if rules_map is not None:
+            raise ValueError("rules index cannot be combined with a single rules map")
+        sequences = {name: _entries([*docs, doc]) for name, _, doc in _map_documents(root)}
+        choices = _registrations(module, sequences)
+    else:
+        if rules_map is not None:
+            path = (root / rules_map).resolve()
+            if not path.is_relative_to(root):
+                raise ValueError("rule map outside project")
+            docs.append(_document(path))
+        entries = _entries(docs)
+        if not entries:
+            raise ValueError("expected an ordered scripts list in the project rules or map")
+        choices = {entries: module}
     hashes = {}
     for source in sorted((root / "scripts").rglob("*.lua")):
         if not source.resolve().is_relative_to(root):
             raise ValueError("rule source outside project")
         hashes[source.relative_to(root).as_posix()] = hashlib.sha256(source.read_bytes()).hexdigest()
-    if any(n not in hashes for n in names):
+    if any(n not in hashes for names in choices for n in names):
         raise ValueError("missing Lua entry under scripts/")
     # Never overwrite the generic source through a staging symlink.
     with (folder / "headless_binding.fdg").open("x", encoding="utf-8") as out:
-        out.write("use game/headless_rules\nuse project_rules\n\n")
-        out.write("fn compiled() -> headless_rules.Binding? {\n")
+        out.write("use game/headless_rules\n")
+        imports = {}
+        variants = []
+        for names, source in choices.items():
+            if source not in imports:
+                name = "project_rules" if not imports else f"project_rules_{len(imports)}"
+                imports[source] = name
+                out.write(f"use {name}\n")
+                with (folder / (name + ".fdg")).open("xb") as target:
+                    target.write(source.read_bytes())
+            variants.append("names: " + json.dumps(names, ensure_ascii=False) +
+                            "\n\t\tregister: " + imports[source] + ".register")
+        out.write("\nfn compiled() -> headless_rules.Binding? {\n")
         out.write("\treturn headless_rules.Binding {\n")
-        out.write("\t\tnames: " + json.dumps(names, ensure_ascii=False) + "\n")
+        out.write("\t\t" + variants[0] + "\n")
         out.write("\t\thashes: " + json.dumps(hashes, ensure_ascii=False) + "\n")
-        out.write("\t\tregister: project_rules.register\n\t}\n}\n")
-    shutil.copyfile(module, folder / "project_rules.fdg")
+        out.write("\t\talternatives: [")
+        out.write(", ".join("headless_rules.Registration {" + variant + "}" for variant in variants[1:]))
+        out.write("]\n\t}\n}\n")
 
 
 NETWORK = ("battle", "server", "netbot", "voxel-server", "actor-server", "actor-probe")
@@ -180,7 +251,7 @@ def main():
     parser.add_argument("--emit-c-only", action="store_true", help="keep generated C for a standalone CMake target")
     parser.add_argument("--target-arch", help="architecture of the CMake executable for replay compatibility")
     parser.add_argument("--release", action="store_true", help="enable native optimizations")
-    parser.add_argument("--rules", type=Path, help="Fledge file defining register(s: rule_scripts.Scripts)")
+    parser.add_argument("--rules", type=Path, help="Fledge register(s) module or JSON map-to-module index")
     parser.add_argument("--pulse-v2", action="store_true", help="use the second Pulse test installer")
     parser.add_argument("--native", type=Path, help="Fledge project installer, compiled into the headless runner")
     parser.add_argument("--server-extensions", type=Path, help="Fledge server extension registry for --app server")

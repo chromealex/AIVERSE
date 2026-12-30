@@ -110,7 +110,7 @@ test "server data binds embedded sources afresh for each simulation" {
 	files["tiny/logic.lua"] = "return 1"
 	let d = server.load("tiny", "maps/m.json", read)?
 	let digest = str(digests.hex(digests.sha256(data.bytes_of("return 1")), false))
-	let b = headless_rules.Binding { names: ["logic.lua"], hashes: {"logic.lua": digest}, register: _init }
+	let b = headless_rules.Binding {alternatives:[], names: ["logic.lua"], hashes: {"logic.lua": digest}, register: _init }
 	files["tiny/logic.lua"] = "return 2"
 	for i in 0..2 {
 		if let s = headless_rules.bind(d.rules,d.map_,b)?.script {

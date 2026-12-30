@@ -73,9 +73,13 @@ function(nemi_headless_default result)
         file(GLOB actor_pack CONFIGURE_DEPENDS "${NEMI_CONTENT_DIR}/content.rpak")
         set(binding)
         if(NEMI_FLEDGE_RULES AND IS_ABSOLUTE "${NEMI_FLEDGE_RULES}"
-           AND EXISTS "${NEMI_FLEDGE_RULES}" AND "${NEMI_FLEDGE_RULES}" MATCHES "[.]fdg$"
+           AND EXISTS "${NEMI_FLEDGE_RULES}" AND "${NEMI_FLEDGE_RULES}" MATCHES "[.](fdg|json)$"
            AND NOT IS_DIRECTORY "${NEMI_FLEDGE_RULES}")
             set(binding --bound)
+            if("${NEMI_FLEDGE_RULES}" MATCHES "[.]json$")
+                file(SHA256 "${NEMI_FLEDGE_RULES}" index_hash)
+                list(APPEND binding "--index=${NEMI_FLEDGE_RULES}" "--index-hash=${index_hash}")
+            endif()
             if(NEMI_FLEDGE_RULES_MAP)
                 list(APPEND binding "--rules-map=${NEMI_FLEDGE_RULES_MAP}")
             endif()

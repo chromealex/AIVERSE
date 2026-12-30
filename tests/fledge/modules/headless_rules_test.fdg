@@ -16,7 +16,7 @@ fn _hash(text: str) -> str = str(digests.hex(digests.sha256(data.bytes_of(text))
 test "headless rules verify the source and reject a changed import" {
 	let sources = {"scripts/one.lua": "require('lib.two')", "scripts/lib/two.lua": "return 2"}
 	let read: fn(str) -> str! = name => has(sources, name) ? sources[name] : fail("missing file")
-	let b = attached.Binding { names: ["scripts/one.lua"], hashes: {"scripts/one.lua": _hash(sources["scripts/one.lua"]), "scripts/lib/two.lua": _hash("return 2")}, register: _register }
+	let b = attached.Binding {alternatives:[], names: ["scripts/one.lua"], hashes: {"scripts/one.lua": _hash(sources["scripts/one.lua"]), "scripts/lib/two.lua": _hash("return 2")}, register: _register }
 	let rules = data.parse("{\"scripts\":[\"scripts/one.lua\"]}")?
 	let m = data.new_object()
 	let loaded = attached.load(rules, m, read, b)?
@@ -74,7 +74,7 @@ test "map binding merges duplicate rules and map entries once in native order" {
 	let b = "scripts/b.lua"
 	let r = data.parse(@"{""scripts"":[""scripts/a.lua"",4,""scripts/a.lua""]}")?
 	let m = data.parse(@"{""scripts"":[""scripts/b.lua"",""scripts/a.lua""],""viewScripts"":[""ui""]}")?
-	let binding = attached.Binding {names:[a,b],hashes:{a:_hash(a),b:_hash(b)},register:_register}
+	let binding = attached.Binding {alternatives:[],names:[a,b],hashes:{a:_hash(a),b:_hash(b)},register:_register}
 	assert attached.load(r,m,name=>name,binding)?.script!=none
 	assert attached.bind(r,m,binding)?.script!=none
 	assert data.text_in(data.member(r,"$scriptSources"),"ui","")=="ui"
@@ -87,4 +87,29 @@ test "map binding retains available sources after a missing listed file" {
 	if let _ = attached.load(r,data.new_object(),read,none) { assert false }
 	else why { assert why=="scripts: script not found: gone" }
 	assert data.text_in(data.member(r,"$scriptSources"),"present","")=="require 'optional'"
+}
+
+fn _other(s:rule_scripts.Scripts) {
+	rule_scripts.action(s,"second",(g,call)=>tables.set_whole(rule_scripts.state(g),"second",1))
+}
+
+test "headless rules dispatch by ordered entries and verify the selected source" {
+	let a="scripts/a.lua"
+	let b="scripts/b.lua"
+	let attached_=attached.Binding {names:[a,b],register:_register,hashes:{a:_hash(a),b:_hash(b)},
+		alternatives:[attached.Registration {names:[b,a],register:_other}]}
+	let first=data.parse(@"{""scripts"":[""scripts/a.lua"",""scripts/b.lua""]}")?
+	let second=data.parse(@"{""scripts"":[""scripts/b.lua"",""scripts/a.lua"",""scripts/b.lua""]}")?
+	let empty=data.new_object()
+	if let s=attached.load(empty,second,x=>x,attached_)?.script {
+		assert rule_scripts.has_function(s,"second")&&!rule_scripts.has_function(s,"bonus")
+	} else { assert false }
+	if let s=attached.load(data.new_object(),first,x=>x,attached_)?.script {
+		assert rule_scripts.has_function(s,"bonus")&&!rule_scripts.has_function(s,"second")
+	} else { assert false }
+	if let _=attached.load(data.new_object(),second,x=>x+"!",attached_) { assert false }
+	else why { assert why=="headless: changed rule script: scripts/b.lua" }
+	let unknown=data.parse(@"{""scripts"":[""scripts/b.lua""]}")?
+	if let _=attached.load(data.new_object(),unknown,x=>x,attached_) { assert false }
+	else why { assert why=="headless: rule script list changed" }
 }

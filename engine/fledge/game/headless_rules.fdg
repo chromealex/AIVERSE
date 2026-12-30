@@ -11,7 +11,13 @@ use game_data as data
 
 struct Selection { script: rule_scripts.Scripts? }
 
+struct Registration {
+	names:[str]
+	register:fn(rule_scripts.Scripts)
+}
+
 struct Binding {
+	alternatives:[Registration]
 	names: [str]
 	hashes: {str: str}
 	register: fn(rule_scripts.Scripts)
@@ -47,16 +53,28 @@ fn _verify(b: Binding, scripts: [str], sources: data.Node) -> ! {
 // Only exact ordered scripts and their imported sources select these ports.
 // An explicit project module is authoritative for its own executable.
 fn select_binding(names:[str], binding: Binding?) -> Binding? {
-	if binding!=none||len(names)==0 { return binding }
+	if let b = binding {
+		for extra in b.alternatives {
+			if len(extra.names)!=len(names) { continue }
+			var same = true
+			for i in 0..len(names) { if names[i]!=extra.names[i] { same = false; break } }
+			if same {
+				return Binding {alternatives:[],names:extra.names,hashes:b.hashes,register:extra.register}
+			}
+		}
+		// The primary binding still passes through _verify on mismatch.
+		return b
+	}
+	if len(names)==0 { return none }
 	let first = names[0]
 	if len(names)==1 {
-		if first=="scripts/bench.lua" { return Binding {names,hashes:{first:"13177fe64132993480b1603d7656bc2d644647f2839cde2bd4ac1cde82dc1676|fa0bac0ef1b247ca794c557c17934361b7a5d87c8feccf9fedd363a0df817788"},register:lab_bench.register} }
-		if first=="scripts/boss.lua" { return Binding { names, hashes:{first:"876fc08833b3c45b28a69b294c983bfc8d89e3cb1b291151cd303380cd06405f"}, register:standard.boss_arena } }
-		if first=="scripts/raid.lua" { return Binding { names, hashes:{first:"12a1e275ce2c6d1abca9e32fbdc833171f9268bf565dde164e62a46171d156ac"}, register:standard.extraction } }
-		if first=="scripts/perks.lua" { return Binding { names, hashes:{first:"abb0df52f973908947faaf10d098933acefe0f50e6129da86e85b56fe1a6904c"}, register:standard.perk_arena } }
+		if first=="scripts/bench.lua" { return Binding {alternatives:[],names,hashes:{first:"13177fe64132993480b1603d7656bc2d644647f2839cde2bd4ac1cde82dc1676|fa0bac0ef1b247ca794c557c17934361b7a5d87c8feccf9fedd363a0df817788"},register:lab_bench.register} }
+		if first=="scripts/boss.lua" { return Binding {alternatives:[], names, hashes:{first:"876fc08833b3c45b28a69b294c983bfc8d89e3cb1b291151cd303380cd06405f"}, register:standard.boss_arena } }
+		if first=="scripts/raid.lua" { return Binding {alternatives:[], names, hashes:{first:"12a1e275ce2c6d1abca9e32fbdc833171f9268bf565dde164e62a46171d156ac"}, register:standard.extraction } }
+		if first=="scripts/perks.lua" { return Binding {alternatives:[], names, hashes:{first:"abb0df52f973908947faaf10d098933acefe0f50e6129da86e85b56fe1a6904c"}, register:standard.perk_arena } }
 	}
 	if len(names)==2&&first=="scripts/rules.lua"&&names[1]=="scripts/abilities.lua" {
-		return Binding { names, hashes:{
+		return Binding {alternatives:[], names, hashes:{
 			"scripts/rules.lua":"08145672ddcfdbd110e9762c4e7fa01af30aa09098c7d06608a5eee47803d197",
 			"scripts/abilities.lua":"ef9f170127cd93499719046b7b3af28834decf5e0ee7f53468b304918b7e4cdb",
 			"scripts/lib/util.lua":"ca38ad8f7b979447063746694a5380b961ecf21f94ec1f456312000a77a5cb0a"
@@ -67,7 +85,7 @@ fn select_binding(names:[str], binding: Binding?) -> Binding? {
 	if len(names)==6&&first=="scripts/abilities.lua" {
 		let ordered = ["scripts/abilities.lua", "scripts/fire.lua", "scripts/attrition.lua", "scripts/programs.lua", "scripts/rewind.lua", "scripts/bounty.lua"]
 		for i in 0..len(names) { if names[i]!=ordered[i] { return none } }
-		return Binding {names:ordered,hashes:{
+		return Binding {alternatives:[],names:ordered,hashes:{
 			"scripts/abilities.lua":"ef9f170127cd93499719046b7b3af28834decf5e0ee7f53468b304918b7e4cdb|bfb4b2ab79132f5ec318e07466ed3dee1683798a373f9b85c10439f81ab7dc1b",
 			"scripts/fire.lua":"b3b4e08feaaffc0aecd6e756d0823f6c5c6051ae346e5d4e6bbbb04e8af471c7|07978791b1aadb74de508b284483ae9ca571502fd90f0424227a2057e2da7f35",
 			"scripts/attrition.lua":"50d25dd991f9ef3683f94adbf8a61feebf12eb9a36fbd993b8d801629b29a68a|f780bfd91bef3ede99d96f1c6d342fd28fd54e31f29eb2311cd34319d8e74050",

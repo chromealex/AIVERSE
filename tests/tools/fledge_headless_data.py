@@ -140,6 +140,23 @@ def exercise(base, source):
     first.write_text('{"scripts":["scripts/extra.lua","scripts/logic.lua"]}')
     second.write_text('{"scripts":["scripts/logic.lua","scripts/extra.lua"]}')
     configure("OFF")
+    index = base / "ports.json"
+    (base / "one.fdg").write_bytes(binding.read_bytes())
+    (base / "two.fdg").write_bytes(binding.read_bytes())
+    index.write_text('{"maps/a.json":"one.fdg","maps/b.json":"two.fdg"}')
+    configure("OFF", f"-DNEMI_FLEDGE_RULES={index}")
+    configure("ON", "-DNEMI_FLEDGE_RULES_MAP=")
+    verify("ON", "--build", build, "--target", "nemi_headless_data_check")
+    stamp = index.stat().st_mtime_ns
+    index.write_text('{"maps/a.json":"two.fdg","maps/b.json":"one.fdg"}')
+    os.utime(index, ns=(stamp, stamp))
+    stale = subprocess.run(["cmake", "--build", build, "--target", "nemi_headless_data_check"],
+                           capture_output=True, text=True, timeout=90)
+    if stale.returncode == 0 or "Project inputs changed" not in stale.stderr:
+        raise AssertionError("same-time registration change escaped the build check")
+    configure("ON")
+    verify("ON", "--build", build, "--target", "nemi_headless_data_check")
+    configure("OFF", f"-DNEMI_FLEDGE_RULES={binding}")
     first.write_bytes(old_first)
     second.write_text(original)
     configure("OFF", "-DNEMI_FLEDGE_RULES_MAP=")
