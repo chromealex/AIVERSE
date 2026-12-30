@@ -489,7 +489,8 @@ void HumanGroomRuntime::generate(const HumanDNA& dna,GroomQuality quality,const 
     segmentWorkspace_.reset();
 }
 bool HumanGroomRuntime::stepAttached(float dt,std::span<const render::float3> rest,
-        std::size_t points,std::span<const GroomCapsule> contacts) {
+        std::size_t points,std::span<const GroomCapsule> contacts,render::float3 wind) {
+    if(!good(wind))return false;
     using namespace render;
     if(!std::isfinite(dt)||dt<0||dt>.05f||points<2||points>32||rest.empty()||
        rest.size()%points||rest.size()/points>128||contacts.size()>16)return false;
@@ -516,7 +517,7 @@ bool HumanGroomRuntime::stepAttached(float dt,std::span<const render::float3> re
         if(reset)g.previous=g.position=g.rest;
         g.position[0]=g.previous[0]=g.root;
     }
-    return integrate(dt,{},contacts);
+    return integrate(dt,wind,contacts);
 }
 
 bool HumanGroomRuntime::step(float dt,render::float3 wind) {

@@ -19,7 +19,17 @@
     "engine/character/vivid/FaceContact.h",
     "engine/character/vivid/FaceContact.cpp",
     "tools/layers/subsystems.json",
-    "apps/studio-native/tests/StudioFacialGpuTests.mm"
+    "apps/studio-native/tests/StudioFacialGpuTests.mm",
+    "engine/character/vivid/ActorHair.h",
+    "engine/character/vivid/HumanGroom.cpp",
+    "engine/character/vivid/HumanGroom.h",
+    "engine/character/vivid/FaceWeather.h",
+    "engine/character/vivid/FaceWeather.cpp",
+    "tests/vivid/portrait_mcp.py",
+    "tools/vivid-creator/main.cpp",
+    "tools/vivid-creator/age-8.json",
+    "tools/vivid-creator/age-90.json",
+    "engine/character/vivid/HumanImport.cpp"
   ],
   "traits": {
     "editable": true,
@@ -35,7 +45,7 @@
     },
     "architecture": {
       "status": "not_run",
-      "note": "Contact stage uses the existing optional cloth volume solver and FaceFrame. No independent integrator or saved derived landmarks.",
+      "note": "Read PHYSIS and LIQUA samples only. Presentation state belongs to the caller. Reuse attached guides and existing skin and eye graphs.",
       "evidence": []
     },
     "native_api": {

@@ -2319,3 +2319,27 @@ front-facing selection. Use sampleCheek for a 1–240 tick history with a FaceFr
 optional compute device. Offset is in metres. Call outside an open render frame.
 The preview uses a neutral expression. It does not implement a pointer grab or sustained
 tangential traction. Zero pressures are omitted when writing the profile.
+
+### Face exposure and Creator captures
+
+At 120 Hz pass the last FaceWeather, the local PHYSIS EnvironmentalResponse,
+a LIQUA LiquaMeshSample at the face and the liquid grid iso threshold to stepFaceWeather.
+Keep the returned state on the presentation entity. Use weatherLook on the original appearance
+and pass the returned wind vector to ActorHair::apply. Reuse prepared materials between
+authoring changes. No simulation component is written by the adapter. This is a uniform
+film with evaporation, runoff and sweat. Droplet transport and frost are still outstanding.
+
+The appearance fields portrait.temperature (Celsius), portrait.wind (signed crosswind in m/s)
+and portrait.light (normalized light stimulus) allow controlled comparisons. Light adjusts
+procedural pupils. Painted irises retain their baked colour. Temperature affects skin
+redness, wind affects the tear film and attached guide bundles, and wet hair changes roughness.
+The host must supply changing samples. The Studio preview is manual.
+
+Use the standalone nemi_vivid_creator with --smoke --still --appearance tools/vivid-creator/age-8.json
+and the matching age-90.json to check the procedural figure. For a catalog portrait use
+--asset with a v1 manifest pointing to a VividHead glTF, authoredHair true, and --appearance
+with its matching look from vivid-heads. Use --closeup --camera-distance .5 --still.
+Keep the same mesh and appearance and vary only portrait.age. Single-node Head catalog
+portraits without a custom DNA get a synthetic identity parent during import.
+For a named head pass --identity iris or --identity omar to match its catalog look.
+The named morph also aligns the optical UV islands of the two eyes.

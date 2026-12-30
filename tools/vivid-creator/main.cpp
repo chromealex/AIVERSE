@@ -7,6 +7,7 @@
 // MotionWeave animation systems; no duplicate game simulation.
 #include "engine/character/vivid/HumanCreatorSession.h"
 #include "engine/character/vivid/HumanPreview.h"
+#include "engine/character/vivid/HumanFaceShape.h"
 #include "engine/character/vivid/VividPresentationSettings.h"
 #include "engine/character/vivid/VividRendererQuality.h"
 #include "engine/character/vivid/HumanImport.h"
@@ -130,6 +131,7 @@ struct CreatorApp {
     std::string importedManifest;
     HumanImportManifest importedPackage;
     std::optional<HumanAppearance> appearance, appearanceOverride;
+    std::string portraitIdentity;
     std::unique_ptr<MorphAuthoring> morphDraft;
     std::size_t morphSourceVertices=0;
     std::vector<MorphVec3> morphSourcePositions;
@@ -230,6 +232,15 @@ struct CreatorApp {
         retiredHumans=std::make_unique<HumanRetirementQueue>(dev);
         if(commandLineAsset)loadExternal(manifestFile);
         regenerate();
+        if(portraitCapture && externalMode && human.head &&
+           std::any_of(human.head->meshes.begin(),human.head->meshes.end(),
+                       [](const auto& mesh){return mesh.name=="VividHead";})) {
+            // The head library uses metres and puts the eye midpoint at the origin.
+            camera.target=human.head->bindWorld.at(size_t(human.rig.head)).transformPoint({0,-.015f,0});
+            camera.zNear=.01f;
+            camera.pitch=0;
+            camera.yaw=0;
+        }
         MeshBuilder ground;
         if(studioLightingEnabled&&human.head){const auto& m=*human.head;studioHeight=std::max(.01f,m.boundsMax.y-m.boundsMin.y);studioFoot={(m.boundsMin.x+m.boundsMax.x)*.5f,m.boundsMin.y,(m.boundsMin.z+m.boundsMax.z)*.5f};ground=vivid::humanStudioCyclorama(studioFoot,studioHeight);}
         else ground.box({0,-2.78f,0},{12,0.16f,12});
@@ -553,7 +564,16 @@ struct CreatorApp {
                             proposed.head->materials[std::size_t(index)],
                             presentation.materialQuality);
                 }
-                if(appearance)applyHumanAppearance(*proposed.head,*appearance);
+                if(appearance) {
+                    if(std::any_of(proposed.head->meshes.begin(),proposed.head->meshes.end(),
+                                   [](const auto& mesh){return mesh.name=="VividHead";})) {
+                        HumanFaceShape shape;
+                        shape.meshes={"VividHead"};
+                        if(!portraitIdentity.empty())shape.identities[portraitIdentity]=1.f;
+                        applyHumanFaceShape(*proposed.head,resolveHumanAge(shape,&*appearance));
+                    }
+                    applyHumanAppearance(*proposed.head,*appearance);
+                }
                 const bool hasAuthoredHair=manifest.authoredHair || std::any_of(
                     manifest.materials.begin(),manifest.materials.end(),
                     [](const auto& pair) {
@@ -572,6 +592,12 @@ struct CreatorApp {
                 // humanMaterialFromSource. Never overlay a second wig.
             } else {
                 proposed=generateHumanPreview(session.dna(),presentation);
+                if(appearanceOverride) {
+                    HumanFaceShape shape;
+                    shape.meshes={"head","jaw","cheek.L","cheek.R","nose","upperLip","lowerLip","teeth"};
+                    applyHumanFaceShape(*proposed.head,resolveHumanAge(shape,&*appearanceOverride));
+                    applyHumanAppearance(*proposed.head,*appearanceOverride);
+                }
             }
             SkinSeamSplit::Result seamSplit;
             if(!skinWeightEdits.edits().empty()) {
@@ -2407,6 +2433,8 @@ int nemiMain(int argc,char** argv) {
             application->smoke=true;
             if(const char* path=std::getenv("NEMI_VIVID_CREATOR_CAPTURE"))
                 application->smokePath=path;
+        }else if(std::strcmp(argv[i],"--identity")==0 && i+1<argc) {
+            application->portraitIdentity=argv[++i];
         }else if(std::strcmp(argv[i],"--appearance")==0 && i+1<argc) {
             try {
                 std::ifstream file(argv[++i],std::ios::binary);

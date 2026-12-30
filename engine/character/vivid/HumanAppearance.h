@@ -13,6 +13,9 @@
 namespace nemi::vivid {
 struct AppearanceField {const char* key;const char* label;float min,max,initial;};
 inline constexpr AppearanceField appearanceFields[]={
+ {"portrait.temperature","Air temperature (C)",-50,60,20},
+ {"portrait.wind","Crosswind (m/s)",-35,35,0},
+ {"portrait.light","Eye light response",-1,1,0},
  {"portrait.pressLeft","Left cheek pressure",0,1,0},{"portrait.pressRight","Right cheek pressure",0,1,0},
  {"portrait.age","Appearance age",8,90,34},{"portrait.lockGray","Keep manual gray",0,1,0},
  {"brows.melanin","Brow pigment",0,1,.65f},{"brows.gray","Gray brows",0,1,0},{"brows.coverage","Brow density",0,1.5f,1},
@@ -149,7 +152,9 @@ struct HumanAppearance {
  Json toJson() const {
   auto j=Json::object(),v=Json::object(),m=Json::object();j.set("version",Json::number(int64_t(1)));
   for(const auto& f:appearanceFields){
-   if(std::string_view(f.key).starts_with("portrait.press") && get(f.key)==0)continue;
+   const std::string_view key=f.key;
+   if((key.starts_with("portrait.press") || key=="portrait.temperature" || key=="portrait.wind" ||
+       key=="portrait.light") && get(f.key)==f.initial)continue;
    v.set(f.key,Json::number(double(get(f.key)),6));
   }
   for(const auto& [key,role]:materials)m.set(key,Json::string(role));

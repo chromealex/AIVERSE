@@ -1,4 +1,9 @@
 #include "engine/character/vivid/HumanPreview.h"
+#if NEMI_VIVID_AGE
+#include "engine/character/vivid/FaceWeather.h"
+#include "engine/physis/PhysisEnvironment.h"
+#include "engine/fluid/LiquaMesh.h"
+#endif
 #include "engine/character/vivid/HumanPreviewAnimation.h"
 #include "engine/character/vivid/ActorHair.h"
 #include "engine/character/vivid/ActorMouth.h"
@@ -342,6 +347,20 @@ void test() {
         expect(refused&&graphModel.images.size()==1,"offline appearance bake accepted live graph texture");
     }
     {
+#if NEMI_VIVID_AGE
+        physis::EnvironmentalResponse air;
+        air.temperature=Real::fromInt(20);
+        air.wind.x=Real::fromInt(3);
+        fluid::LiquaMeshSample splash{};
+        splash.density=.3f;
+        FaceWeather exposure;
+        for(int i=0;i<60;++i)exposure=stepFaceWeather(exposure,air,splash,.3f);
+        const auto wet=weatherLook({},exposure);
+        expect(wet.get("skin.wetness")>.85f && wet.get("portrait.wind")==3,"face exposure lost samples");
+        const auto dry=stepFaceWeather(exposure,air,{},.3f);
+        expect(dry.film<exposure.film,"film did not dry");
+        expect(HumanAppearance::fromJson(wet.toJson()).toJson()==wet.toJson(),"exposure round trip");
+#endif
         HumanAppearance pressure;
         expect(!pressure.toJson()["values"].has("portrait.pressLeft"),"default contact changed saved profiles");
         pressure.values["portrait.pressLeft"]=.65f;

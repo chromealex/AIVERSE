@@ -110,3 +110,57 @@ test "press and release at volume tick rate" {
 	for _ in 0..120 { pale = vivid_blanch(pale, 0.0) }
 	assert pale<0.02
 }
+
+// Presentation samples, independent of the authoritative weather/particle state.
+// Each step is 1/120 s. Coverage is a fraction of the surface at this sample.
+@export fn vivid_film_step(old, celsius, airspeed, humidity, rain, coverage: f64) -> f64 {
+	let wet = math.clamp(old, 0.0, 1.0)
+	let heat = math.clamp((celsius-28.0)/12.0, 0.0, 1.0)
+	let sweat = heat*heat*0.18
+	let water = 1.2*math.clamp(rain, 0.0, 1.0)+14.0*math.clamp(coverage, 0.0, 1.0)
+	let air = 1.0+math.clamp(airspeed, 0.0, 35.0)*0.4
+	let evaporation = air*(0.01+0.08*(1.0-math.clamp(humidity, 0.0, 1.0)))*(1.0+heat)
+	let runoff = max(0.0, wet-0.65)*1.5
+	return math.clamp(wet+((1.0-wet)*(water+sweat)-evaporation*wet-runoff)/120.0, 0.0, 1.0)
+}
+
+// Studio supplies controlled exposure in the absence of a scene sample.
+// Neutral inputs leave authored makeup, pupil size and optical depth untouched.
+@export fn vivid_response(channel: i32, base, celsius, wetness, wind, light: f64) -> f64 {
+	let cold = math.clamp((10.0-celsius)/25.0, 0.0, 1.0)
+	let heat = math.clamp((celsius-28.0)/12.0, 0.0, 1.0)
+	let wet = math.clamp(wetness, 0.0, 1.0)
+	let air = math.clamp(wind/14.0, 0.0, 1.0)
+	return match channel {
+		0 => base+(1.0-base)*wet
+		1 => base+(1.0-base)*(0.26*cold+0.19*heat)
+		2 => base+(1.0-base)*min(1.0, 0.5*cold+0.4*air+wet)
+		3 => math.clamp(base*(1.0-0.62*math.clamp(light, -1.0, 1.0)), 0.008, 0.075)
+		4 => max(0.15, base*(1.0-0.48*wet))
+		_ => base
+	}
+}
+
+test "rain, heat and air alter a surface film independently" {
+	var splash = 0.0
+	var sweat = 0.0
+	for _ in 0..120 {
+		splash = vivid_film_step(splash, 20.0, 0.0, 0.5, 0.0, 1.0)
+		sweat = vivid_film_step(sweat, 40.0, 0.0, 0.5, 0.0, 0.0)
+	}
+	assert splash>0.9&&sweat>0.1&&sweat<splash
+	var dry = splash
+	for _ in 0..600 {
+		splash = vivid_film_step(splash, 20.0, 0.0, 0.5, 0.0, 0.0)
+		dry = vivid_film_step(dry, 20.0, 12.0, 0.5, 0.0, 0.0)
+	}
+	assert dry>=0.0&&dry<splash
+	assert vivid_film_step(0.0, 20.0, 0.0, 0.5, 0.0, 0.0)==0.0
+}
+
+test "eye adapts to light and wind without changing neutral controls" {
+	assert vivid_response(3, 0.05, 20.0, 0.0, 0.0, 0.0)==0.05
+	assert vivid_response(3, 0.05, 20.0, 0.0, 0.0, 1.0)<0.03
+	assert vivid_response(3, 0.05, 20.0, 0.0, 0.0, -1.0)==0.075
+	assert vivid_response(2, 0.5, -12.0, 0.0, 10.0, 0.0)>0.8
+}

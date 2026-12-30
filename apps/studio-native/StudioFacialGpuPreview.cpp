@@ -479,7 +479,8 @@ bool StudioFacialGpuPreview::submit(
         try {vivid::applyHumanBody(*model_,*binding.appearance(),nodeWorld_);}
         catch(const std::exception& ex){error=ex.what();return false;}
     }
-    if(!actorHair_.apply(nodeWorld_,clipChanged?1.f/60.f:animation.playing?std::min(frameDt,.05f):0.f)) {
+    const float wind=binding.appearance() && !binding.compareOriginal()?binding.appearance()->get("portrait.wind"):0.f;
+    if(!actorHair_.apply(nodeWorld_,clipChanged?1.f/60.f:animation.playing?std::min(frameDt,.05f):0.f,{wind,0,0})) {
         error="Invalid animated hair guides or shoulder pose";
         return false;
     }

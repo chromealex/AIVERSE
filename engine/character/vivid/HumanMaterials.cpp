@@ -403,6 +403,15 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
 #if NEMI_VIVID_AGE
     auto look=source;
     const auto age=source.get("portrait.age");
+    const auto temperature=source.get("portrait.temperature"),speed=std::abs(source.get("portrait.wind"));
+    const auto wetness=source.get("skin.wetness"),light=source.get("portrait.light");
+    const auto response=[&](int channel,const char* key){
+        look.values[key]=float(vivid_response(channel,source.get(key),temperature,wetness,speed,light));
+    };
+    response(1,"skin.redness");
+    response(2,"eyes.tearFilm");
+    response(3,"eyes.pupilSize");
+    response(4,"hair.roughness");
     look.values["skin.wrinkles"]=float(vivid_age_control(7,age,source.get("skin.wrinkles"),0,1));
     if(source.get("portrait.lockGray")==0)
         for(const auto* key:{"hair.gray","beard.gray","brows.gray"})

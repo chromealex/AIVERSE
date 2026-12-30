@@ -233,3 +233,8 @@ For the 6.0.0 native Fledge and cloth build select head meshes, map the skin mat
 portrait.pressLeft=0.8 followed by 0. Calibrate makeup.faceU, makeup.blushOffset, makeup.blushV
 and makeup.blushSize to the cheek UVs. These are static pressure previews. Validate the build
 configuration before using them. A saved field alone does not demonstrate a visible response.
+
+For a controlled light comparison, keep the same head, set eyes.bakedIris to 0 and compare
+portrait.light at -1, 0 and 1. On the Fledge build, portrait.temperature is in degrees Celsius
+and portrait.wind is the signed crosswind in m/s. Set skin.wetness for a static surface sample.
+The weather adapter takes a separate dynamic film sample. Always start from the original profile.
