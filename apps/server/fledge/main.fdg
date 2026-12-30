@@ -84,7 +84,7 @@ fn _open(p:State,a:options.Args,status:[int]) -> session.Listeners! {
 }
 
 fn _listen(s:host.Server,a:options.Args,status:[int]) -> session.Listeners! {
-	let player = match ports.listen(s,false) { ok(p)=>p,err(why)=>fail("error: "+why) }
+	let player = match ports.listen(s,a.loopback) { ok(p)=>p,err(why)=>fail("error: "+why) }
 	let state = State {player,desk:none,server_key:[],control_key:[]}
 	if let l = _open(state,a,status) { return l } else why {
 		_close(state)
