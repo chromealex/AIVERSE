@@ -156,17 +156,25 @@ fn update_streaming(c:Client) {
 fn _accept(c:Client,b:[u8]) {
 	if len(b)<9||len(b)>wire.MAX_BYTES { return }
 	let a = io.reader(b)
-	if wire.header(a,0)!=wire.SNAPSHOT_DELTA||!a.ok { return }
-	if let packet = delta.receive(c.receiver,b[9..]) {
-		if let v = wire.snapshot(packet.state) {
-			if let p = c.predicted { if v.slot>p.h.people.count { return } }
-			if let old = c.latest {
-				if v.tick<=old.tick||v.slot!=old.slot||v.ack<old.ack||v.ack>c.seq { return }
-			} else { c.seq = v.ack }
-			c.latest = v
-			if let p = c.predicted { prediction.reconcile(p,v,packet.state) }
+	let kind = wire.header(a,0)
+	if !a.ok { return }
+	if kind==wire.SNAPSHOT {
+		let local = delta.no_records()
+		if let v = wire.classic(a,local) { _admit(c,v,local) }
+	} else if kind==wire.SNAPSHOT_DELTA {
+		if let packet = delta.receive(c.receiver,b[9..]) {
+			if let v = wire.snapshot(packet.state) { _admit(c,v,packet.state) }
 		}
 	}
+}
+
+fn _admit(c:Client,v:wire.Snapshot,r:delta.Records) {
+	if let p = c.predicted { if v.slot>p.h.people.count { return } }
+	if let old = c.latest {
+		if v.tick<=old.tick||v.slot!=old.slot||v.ack<old.ack||v.ack>c.seq { return }
+	} else { c.seq = v.ack }
+	c.latest = v
+	if let p = c.predicted { prediction.reconcile(p,v,r) }
 }
 
 fn update(c:Client,now:long) {

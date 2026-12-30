@@ -877,3 +877,8 @@ Streamed collision for client prediction. Prepare both predicted and confirmed
 regions via the existing actor land loader. Verify [prediction at the coverage
 edge](../agent-handoffs/fledge-sim-actor-prediction-stream.md) and walk the
 streamed example through the doorway and into the wall.
+
+Classic protocol 6 snapshots. Reuse existing character, entity and round
+codecs, preserve vector order, and feed the same client reconciliation path
+as deltas. Verify [classic packets](../agent-handoffs/fledge-sim-actor-wire-classic.md)
+against the native encoder including sparse traversal and malformed tails.

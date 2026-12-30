@@ -26,6 +26,8 @@
     "tests/fledge/modules/actor_prediction_test.fdg",
     "docs/agent-handoffs/fledge-sim-actor-prediction.md",
     "engine/fledge/game/actor_wire.fdg",
+    "tests/fledge/modules/actor_wire_classic_test.fdg",
+    "docs/agent-handoffs/fledge-sim-actor-wire-classic.md",
     "engine/fledge/game/strategy_demo.fdg",
     "engine/fledge/game/strategy_state.fdg",
     "engine/fledge/game/strategy_wire.fdg",

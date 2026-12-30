@@ -28,6 +28,7 @@ use snapshot_delta as delta
 
 const HELLO = 1
 const INPUT = 2
+const SNAPSHOT = 3
 const SNAPSHOT_DELTA = 4
 const CHAR = 268435456
 const SHOT = 2*CHAR
@@ -370,95 +371,189 @@ fn _valid(p:people.Crowd,k:int) -> bool {
 	return true
 }
 
+// Classic packets store characters and object vectors between the header
+// and round. Delta packets keep the latter in record zero. The validators
+// and compact field layouts are common to both.
+fn _start_view(a:io.Archive,count:int) -> Snapshot? {
+	let tick = io.wide(a,0,4)
+	let ack = io.wide(a,0,4)
+	let slot = int(io.wide(a,0,1))
+	let winner = io.signed(a,0,4)
+	let n = count==0 ? io.count(a,0,1) : count
+	if !a.ok||n<1||n>200||slot<1||slot>200 { return none }
+	return Snapshot {tick,ack,slot,winner,round:0,match_:array(8,num.zero()),match4:array(16,0),match1:array(64,0),
+		standing:none,gear:actor_gear.bare(),race:race_session.new_race_view(),characters:people.crowd(n),
+		shots:[],loot:[],cars:host.cars(),locomotion:none,traversal:array(201,0),grid:[]}
+}
+
+fn _tail(a:io.Archive,v:Snapshot) -> bool {
+	actor.round_bytes(a,v.match_,v.match4,v.match1)
+	v.round = io.signed(a,v.round,4)
+	v.standing = _standing(a,v.standing)
+	if !a.ok { return false }
+	actor_gear.bytes(a,v.gear)
+	_race(a,v.race)
+	return a.ok&&len(v.gear.pieces)<=16
+}
+
+fn _character(a:io.Archive,v:Snapshot,k:int) -> int {
+	let c = v.characters
+	people.person(a,c,k)
+	let id = int(c.id1[(k-1)*m.ID1])
+	if !a.ok||id<1||id>200||k>1&&id<=c.id1[(k-2)*m.ID1]||!_valid(c,k) { return 0 }
+	return id
+}
+
+// Classic vectors have no record key. Their order and repeated ids matter.
+fn _object(a:io.Archive,v:Snapshot,kind,key:long) -> bool {
+	if kind==SHOT {
+		if len(v.shots)>=MAX_SHOTS { return false }
+		let p = host.empty_shot()
+		actor.shot_bytes(a,p)
+		if !a.ok||key>=0&&(people.as_long(p.w[0])&MASK)!=(key&MASK)||p.b[m.F_KIND]>4||p.b[m.F_GUN]>=4||p.b[m.F_OWNER]>200||p.b[m.F_COUNT]>8||!_inside(people.three(p.n,m.F_AT)) { return false }
+		push(v.shots,p)
+	} else if kind==LOOT {
+		if len(v.loot)>=MAX_LOOT { return false }
+		let t = host.blank_thing()
+		actor.thing_bytes(a,t)
+		if !a.ok||key>=0&&(t.id&MASK)!=(key&MASK)||t.count<1||t.count>20||!_inside(t.pos) { return false }
+		push(v.loot,t)
+	} else {
+		if len(v.cars.owner)>=MAX_CARS { return false }
+		let c = host.blank_car()
+		actor.car_bytes(a,c,0)
+		if !a.ok||key>=0&&(host.car_id(c,0)&MASK)!=(key&MASK)||host.car_driver(c,0)>200||host.car_health(c,0)<0||host.car_health(c,0)>500||!_inside(host.car_pos(c,0)) { return false }
+		push(v.cars.owner,pools.nobody())
+		pairs.append(v.cars.n,c.n)
+		pairs.append(v.cars.w,c.w)
+		pairs.append(v.cars.b,c.b)
+	}
+	return true
+}
+
+fn _pose(v:Snapshot,at,k:int,pose:long) -> int {
+	if k<1||k>200||k==v.slot||(pose!=WALL_RUN&&pose!=GRAPPLE) { return 0 }
+	let c = v.characters
+	var i = at
+	while i<=c.count&&c.id1[(i-1)*m.ID1]<k { i+=1 }
+	if i>c.count||c.id1[(i-1)*m.ID1]!=k||people.health(c,i)<=0 { return 0 }
+	v.traversal[k] = int(pose)
+	return i
+}
+
+fn encode_snapshot(v:Snapshot) -> [u8] {
+	let a = io.writer()
+	header(a,SNAPSHOT)
+	io.wide(a,v.tick,4)
+	io.wide(a,v.ack,4)
+	io.wide(a,v.slot,1)
+	io.signed(a,v.winner,4)
+	io.count(a,v.characters.count,1)
+	for k in 1..v.characters.count+1 { people.person(a,v.characters,k) }
+	io.count(a,len(v.shots),1)
+	for shot in v.shots { actor.shot_bytes(a,shot) }
+	io.count(a,len(v.loot),1)
+	for item in v.loot { actor.thing_bytes(a,item) }
+	io.count(a,len(v.cars.owner),1)
+	for i in 0..len(v.cars.owner) { actor.car_bytes(a,v.cars,i) }
+	if !_tail(a,v) { return [] }
+	for k in 1..len(v.traversal) {
+		if v.traversal[k]==0 { continue }
+		io.wide(a,k,1)
+		io.wide(a,v.traversal[k],1)
+	}
+	return a.data
+}
+
+fn decode_snapshot(b:[u8]) -> Snapshot? {
+	if len(b)>MAX_BYTES { return none }
+	let a = io.reader(b)
+	if header(a,0)!=SNAPSHOT||!a.ok { return none }
+	return classic(a,none)
+}
+
+// Save only the local character slice for prediction. A classic snapshot
+// can never become a base in the delta receiver.
+fn classic(a:io.Archive,local:delta.Records?) -> Snapshot? {
+	let start = _start_view(a,0)
+	if start==none { return none }
+	let v = pairs.the(start)
+	var own = false
+	for k in 1..v.characters.count+1 {
+		let from = a.at
+		let id = _character(a,v,k)
+		if id==0 { return none }
+		if id==v.slot {
+			own = true
+			if let r = local { delta.add(r,CHAR+id,a.data,from,a.at) }
+		}
+	}
+	if !own { return none }
+	for kind in [SHOT,LOOT,VEHICLE] {
+		let count = io.count(a,0,1)
+		if !a.ok||count>(kind==SHOT ? MAX_SHOTS : kind==LOOT ? MAX_LOOT : MAX_CARS) { return none }
+		for _ in 0..count { if !_object(a,v,kind,-1) { return none } }
+	}
+	if !_tail(a,v) { return none }
+	var previous = 0
+	var visible = 1
+	while io.left(a)>0 {
+		let k = int(io.wide(a,0,1))
+		let pose = io.wide(a,0,1)
+		if !a.ok||k<=previous { return none }
+		visible = _pose(v,visible,k,pose)
+		if visible==0 { return none }
+		previous = k
+	}
+	return v
+}
+
 fn snapshot(r:delta.Records) -> Snapshot? {
 	if len(r.ids)<2||len(r.ids)>401+MAX_SHOTS+MAX_LOOT+MAX_CARS+MAX_GRID||r.ids[0]!=0||len(r.bytes)>MAX_BYTES { return none }
 	var end = 1
 	while end<len(r.ids)&&r.ids[end]<SHOT { end+=1 }
 	if end<2||end>201 { return none }
 	let a = io.reader(r.bytes[0..r.ends[0]])
-	let tick = io.wide(a,0,4)
-	let ack = io.wide(a,0,4)
-	let slot = int(io.wide(a,0,1))
-	let winner = io.signed(a,0,4)
-	let n = array(8,num.zero())
-	let w:[int] = array(16,0)
-	let b:[u8] = array(64,0)
-	actor.round_bytes(a,n,w,b)
-	let round = io.signed(a,0,4)
-	let standing = _standing(a,none)
-	if !a.ok { return none }
-	let gear = actor_gear.bare()
-	actor_gear.bytes(a,gear)
-	let race = race_session.new_race_view()
-	_race(a,race)
-	if len(gear.pieces)>16||!a.ok||io.left(a)!=0 { return none }
-	let characters = people.crowd(end-1)
+	let start = _start_view(a,end-1)
+	if start==none { return none }
+	let v = pairs.the(start)
+	if !_tail(a,v)||io.left(a)!=0 { return none }
 	var own = false
-	var previous = 0
 	for k in 1..end {
 		let record = io.reader(r.bytes[r.ends[k-1]..r.ends[k]])
-		people.person(record,characters,k)
-		let id = int(characters.id1[(k-1)*m.ID1])
-		if !record.ok||io.left(record)!=0||id<=previous||id>200||r.ids[k]!=CHAR+id||!_valid(characters,k) { return none }
-		previous = id
-		if id==slot { own = true }
+		let id = _character(record,v,k)
+		if id==0||io.left(record)!=0||r.ids[k]!=CHAR+id { return none }
+		if id==v.slot { own = true }
 	}
 	if !own { return none }
-	let shots:[host.Shot] = []
-	let loot:[host.Lying] = []
-	let cars = host.cars()
-	var locomotion:actor_modes.Ways? = none
-	let traversal:[u8] = array(201,0)
-	let grid:[shared.GridObject] = []
 	var visible = 1
 	for i in end..len(r.ids) {
 		let row = io.reader(r.bytes[r.ends[i-1]..r.ends[i]])
 		let key = r.ids[i]
 		if key<=r.ids[i-1] { return none }
 		let kind = key&~MASK
-		if kind==SHOT {
-			if len(shots)>=MAX_SHOTS { return none }
-			let p = host.empty_shot()
-			actor.shot_bytes(row,p)
-			if (people.as_long(p.w[0])&MASK)!=(key&MASK)||p.b[m.F_KIND]>4||p.b[m.F_GUN]>=4||p.b[m.F_OWNER]>200||p.b[m.F_COUNT]>8||!_inside(people.three(p.n,m.F_AT)) { return none }
-			push(shots,p)
-		} else if kind==LOOT {
-			if len(loot)>=MAX_LOOT { return none }
-			let t = host.blank_thing()
-			actor.thing_bytes(row,t)
-			if (t.id&MASK)!=(key&MASK)||t.count<1||t.count>20||!_inside(t.pos) { return none }
-			push(loot,t)
-		} else if kind==VEHICLE {
-			if len(cars.owner)>=MAX_CARS { return none }
-			let c = host.blank_car()
-			actor.car_bytes(row,c,0)
-			if (host.car_id(c,0)&MASK)!=(key&MASK)||host.car_driver(c,0)>200||host.car_health(c,0)<0||host.car_health(c,0)>500||!_inside(host.car_pos(c,0)) { return none }
-			push(cars.owner,pools.nobody())
-			pairs.append(cars.n,c.n)
-			pairs.append(cars.w,c.w)
-			pairs.append(cars.b,c.b)
+		if kind==SHOT||kind==LOOT||kind==VEHICLE {
+			if !_object(row,v,kind,key) { return none }
 		} else if key==MOVEMENT {
 			let body = actor_modes.new_ways()
 			actor_modes.bytes(row,body)
 			if !row.ok||!actor_save.sound_ways(body) { return none }
-			locomotion = body
+			v.locomotion = body
 		} else if kind==POSE {
 			let k = int(key&MASK)
 			let pose = io.wide(row,0,1)
-			if k<1||k>200||k==slot||(pose!=WALL_RUN&&pose!=GRAPPLE) { return none }
-			while visible<end&&r.ids[visible]<CHAR+k { visible+=1 }
-			if visible>=end||r.ids[visible]!=CHAR+k||people.health(characters,visible)<=0 { return none }
-			traversal[k] = int(pose)
+			visible = _pose(v,visible,k,pose)
+			if visible==0 { return none }
 		} else if kind==GRID {
-			if len(grid)>=MAX_GRID { return none }
+			if len(v.grid)>=MAX_GRID { return none }
 			let part = grid_io.reader(row.data)
 			let o = shared.new_grid_object()
 			_grid_object(part,o)
 			if !part.ok||grid_io.left(part)!=0||o.entity.index!=(key&MASK)||!_valid_grid(o) { return none }
-			push(grid,o)
+			push(v.grid,o)
 			continue
 		} else { return none }
 		if !row.ok||io.left(row)!=0 { return none }
 	}
-	return Snapshot {tick,ack,slot,winner,round,match_:n,match4:w,match1:b,standing,gear,race,characters,shots,loot,cars,locomotion,traversal,grid}
+	return v
 }

@@ -1,0 +1,157 @@
+// Session.cpp encodeSnapshot/decodeSnapshot and tests/actor/tests.cpp::traversalSnapshots.
+use archive as io
+use game/actor_authority as auth
+use game/actor_host as host
+use game/actor_people as people
+use game/actor_wire as wire
+use game/headless_actor as arena
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game_data as data
+use hashes
+use match_people as m
+use net_conn as net
+
+fn _open(role:run.Role) -> arena.Match! {
+	let rules = @"{""actor"":{""mode"":""deathmatch"",""maxPlayers"":2,""tickRate"":60,""snapshotRate"":20,""interestRadius"":200}}"
+	let map_ = @"{""players"":[{""team"":1},{""team"":2}],""spawns"":[[0,1,0],[10,1,0]],""colliders"":[{""id"":1,""min"":[-100,-2,-100],""max"":[100,0,100]}]}"
+	let w = setup.Wish {rules,map_,seed:1,rate:60,delay:0,ways:-1,host:none,script:none,record:false,role}
+	return arena.arena(w,data.parse(map_)?,name=>"")?
+}
+
+fn _view() -> wire.Snapshot! {
+	let game = _open(run.Role.Authority)?
+	let s = auth.server(game.r,game.h,1)
+	for _ in 0..6 { assert auth.step(s) }
+	return pairs.the(wire.snapshot(pairs.the(wire.records(s.h,1,run.result(s.m)))))
+}
+
+fn _same(a,b:[u8]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) { if a[i]!=b[i] { return false } }
+	return true
+}
+
+fn _native(b:[u8],size:int,sum:u64) {
+	assert len(b)==size
+	if !num.FLOAT { assert hashes.fnv64_bytes(hashes.FNV64,b)==sum }
+	let v = pairs.the(wire.decode_snapshot(b))
+	assert _same(wire.encode_snapshot(v),b)
+}
+
+fn _crowd(v:wire.Snapshot,n:int) {
+	let a = io.writer()
+	people.person(a,v.characters,1)
+	v.characters = people.crowd(n)
+	for k in 1..n+1 {
+		people.person(io.reader(a.data),v.characters,k)
+		v.characters.id1[(k-1)*m.ID1] = k
+	}
+}
+
+test "classic actor snapshots match C++ for two and two hundred characters" {
+	let v = _view()?
+	let plain = wire.encode_snapshot(v)
+	_native(plain,646,12923381227803788543)
+	for n in 0..len(plain) { assert wire.decode_snapshot(plain[..n])==none }
+	push(plain,0)
+	assert wire.decode_snapshot(plain)==none
+	for id in [99,5,5] {
+		let p = host.empty_shot()
+		p.w[0] = id
+		push(v.shots,p)
+	}
+	let item = host.blank_thing()
+	item.id = 4
+	push(v.loot,item)
+	v.cars = host.blank_car()
+	v.cars.w[0] = 6
+	v.cars.w[m.C_HEALTH] = 500
+	v.cars.n[m.C_SPEED] = num.of(15)
+	v.traversal[2] = wire.GRAPPLE
+	let full = wire.encode_snapshot(v)
+	_native(full,1102,11305479785365693308)
+	let decoded = pairs.the(wire.decode_snapshot(full))
+	assert len(decoded.shots)==3&&decoded.shots[0].w[0]==99&&decoded.shots[1].w[0]==5&&decoded.shots[2].w[0]==5
+	v.traversal[2] = 0
+	_crowd(v,200)
+	_native(wire.encode_snapshot(v),55352,2956932259134523022)
+	_crowd(v,201)
+	assert wire.decode_snapshot(wire.encode_snapshot(v))==none
+}
+
+test "classic actor snapshots reject corrupt vectors and invalid remote poses" {
+	let v = _view()?
+	_crowd(v,4)
+	let plain = wire.encode_snapshot(v)
+	v.traversal[2] = wire.WALL_RUN
+	v.traversal[3] = wire.GRAPPLE
+	let packet = wire.encode_snapshot(v)
+	assert len(packet)==len(plain)+4&&_same(packet[..len(plain)],plain)
+	assert _same(pairs.the(wire.decode_snapshot(packet)).traversal,v.traversal)
+	let bad:[[u8]] = [[1,2],[5,1],[3,1,2,1],[2,1,2,1],[2,0],[2,3],[2]]
+	for tail in bad {
+		let b = plain[..]
+		for x in tail { push(b,x) }
+		assert wire.decode_snapshot(b)==none
+	}
+	people.set_health(v.characters,2,0)
+	assert wire.decode_snapshot(wire.encode_snapshot(v))==none
+	v.traversal[2] = 0
+	v.characters.id1[m.ID1] = 1
+	assert wire.decode_snapshot(wire.encode_snapshot(v))==none
+	v.characters.id1[m.ID1] = 2
+	let shot = host.empty_shot()
+	push(v.shots,shot)
+	shot.b[m.F_GUN] = 4
+	assert wire.decode_snapshot(wire.encode_snapshot(v))==none
+	shot.b[m.F_GUN] = 0
+	let item = host.blank_thing()
+	push(v.loot,item)
+	item.count = 0
+	assert wire.decode_snapshot(wire.encode_snapshot(v))==none
+	item.count = 1
+	v.cars = host.blank_car()
+	v.cars.w[m.C_HEALTH] = 501
+	assert wire.decode_snapshot(wire.encode_snapshot(v))==none
+	v.cars.w[m.C_HEALTH] = 500
+	assert wire.decode_snapshot(wire.encode_snapshot(v))!=none
+	for _ in 0..128 { push(v.shots,shot) }
+	assert wire.decode_snapshot(wire.encode_snapshot(v))==none
+}
+
+test "classic actor snapshots share the client acknowledgement floor and prediction" {
+	let local = _open(run.Role.ReplicaClient)?
+	let link = net.pair(net.usual_pair())
+	let c = auth.replica(link[0],1,local)?
+	let v = _view()?
+	v.ack = 71
+	net.say(link[1],wire.encode_snapshot(v))
+	auth.update(c,1)
+	assert c.seq==71&&pairs.the(c.latest).tick==6
+	assert auth.submit(c,[1000,0,0,0,0,0,0,0])
+	let p = pairs.the(c.predicted)
+	let advanced = people.pos(p.h.people,1)
+	assert advanced!=people.pos(v.characters,1)
+	v.tick = 7
+	for ack in [70,73,71] {
+		v.ack = ack
+		v.slot = ack==71 ? 2 : 1
+		net.say(link[1],wire.encode_snapshot(v))
+	}
+	auth.update(c,2)
+	assert pairs.the(c.latest).tick==6&&len(p.pending)==1
+	v.slot = 1
+	net.say(link[1],wire.encode_snapshot(v))
+	auth.update(c,3)
+	assert pairs.the(c.latest).tick==7&&people.pos(p.h.people,1)==advanced
+	v.tick = 8
+	v.ack = 72
+	net.say(link[1],wire.encode_snapshot(v))
+	auth.update(c,4)
+	assert len(p.pending)==0&&people.pos(p.h.people,1)==people.pos(v.characters,1)
+	link[0].close()
+	link[1].close()
+}
