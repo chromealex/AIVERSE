@@ -197,16 +197,22 @@ fn normalize(v: vec.V2) -> vec.V2 {
 // Feed the same ORCA solver directly from this lane's neighbour list.
 // The flat-row entry remains available for packed callers and comparisons.
 fn steer(local_: Neighbours, a: Agent, ahead, step: num.Num) -> vec.V2 {
-	pairs.clear(local_.lines)
-	for i in 0..len(local_.others) {
-		let b = local_.others[i]
+	// Adjacent rows usually have similar lengths. Keep the active prefix
+	// bound to the lane's own slots and overwrite every constraint.
+	let n = len(local_.others)
+	while len(local_.lines)>n { pop(local_.lines) }
+	while len(local_.lines)<n {
+		let i = len(local_.lines)
 		if i==len(local_.reserved) { push(local_.reserved,orca.empty_line(num.zero())) }
-		let line = local_.reserved[i]
-		orca.boundary_into(line,a.v.x,a.v.y,b.place.x-a.p.x,b.place.y-a.p.y,
-			a.v.x-b.velocity.x,a.v.y-b.velocity.y,a.r+b.radius,ahead,step,b.share)
-		push(local_.lines,line)
+		push(local_.lines,local_.reserved[i])
 	}
-	let result = orca.nearest_into(local_.lines, a.speed, orca.Two { x:a.pref.x, y:a.pref.y }, local_.out,local_.projected)
+	for i in 0..n {
+		let b = local_.others[i]
+		orca.boundary_into(local_.lines[i],a.v.x,a.v.y,b.place.x-a.p.x,b.place.y-a.p.y,
+			a.v.x-b.velocity.x,a.v.y-b.velocity.y,a.r+b.radius,ahead,step,b.share)
+	}
+	let result = local_.out[0]
+	orca.nearest_slot(local_.lines,a.speed,a.pref.x,a.pref.y,result,local_.projected)
 	return vec.V2 { x:result.x, y:result.y }
 }
 
