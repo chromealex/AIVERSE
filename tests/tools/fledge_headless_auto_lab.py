@@ -22,6 +22,12 @@ def test_auto(base, compiler):
     root = base / "copy"
     shutil.copytree(LAB, root)
 
+    for copy in (root, root / "bench"):
+        subprocess.run(["cmake", "-S", repo / "tests/tools/fledge_headless_targets",
+                        "-B", build, f"-DNEMI_CONTENT_DIR={copy}", "-DEXPECT=TRACK",
+                        f"-DNEMI_FLEDGE_SOURCE={compiler}"], check=True, stdout=subprocess.DEVNULL)
+        assert (build / "selection.txt").read_text() == "ON", copy.name
+
     def verify(expected):
         p = subprocess.run([sys.executable, "-B", "-m", "tools.fledge.headless_data", root,
                             "--bound", "--lab", "--check"], cwd=repo, capture_output=True)

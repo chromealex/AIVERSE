@@ -78,6 +78,14 @@ if(NEMI_BUILD_TESTS)
         -P "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_auto.cmake")
     add_test(NAME fledge_headless_data COMMAND "${Python3_EXECUTABLE}" -B
         "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_data.py" "${NEMI_FLEDGE_SOURCE}")
+    if(EXISTS "${NEMI_TEMPLATES_DIR}/scripted/scripts/lib/util.lua" AND
+       EXISTS "${NEMI_TEMPLATES_DIR}/boss_arena/game.json" AND
+       EXISTS "${NEMI_TEMPLATES_DIR}/extraction/game.json" AND
+       EXISTS "${NEMI_TEMPLATES_DIR}/perk_arena/game.json")
+        add_test(NAME fledge_headless_catalog_auto COMMAND "${Python3_EXECUTABLE}" -B
+            "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_catalog_auto.py"
+            "${NEMI_FLEDGE_SOURCE}" "${NEMI_TEMPLATES_DIR}")
+    endif()
     add_test(NAME fledge_headless_speed_checks COMMAND "${Python3_EXECUTABLE}" -B
         "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_speed.py")
     add_test(NAME fledge_headless_auto_lab COMMAND "${Python3_EXECUTABLE}" -B
