@@ -14,6 +14,7 @@
     "engine/fledge/exports/pack.fdg",
     "engine/fledge/pack_compression.fdg",
     "tests/fledge/compare/pack_compression.cpp",
+    "tests/tools/fledge_pack_compression.py",
     "engine/fledge/pack_writer.fdg",
     "engine/fledge/chunk_store.fdg",
     "tests/fledge/modules/pack_writer_test.fdg",
