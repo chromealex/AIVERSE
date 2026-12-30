@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Bunker Wars battle view](../agent-handoffs/fledge-sim-bw-ai-world.md) | `game/bw_ai_world.fdg` | BwAIWorld route cache, points, players and groups in transit |
 | [Bunker Wars AI profiles](../agent-handoffs/fledge-sim-bw-ai-profile.md) | `game/bw_ai_profile.fdg` | BwAIData profiles, attack timeouts and rank curves |
 | [Project AI selection](../agent-handoffs/fledge-sim-project-ai.md) | `project_ai.fdg` and `game/match_setup.fdg` | GameCore policy selection after map generation, before setupMap |
 | [Shared events and results](../agent-handoffs/fledge-sim-shared-result.md) | `tests/fledge/modules/shared_result_test.fdg` | Shared match death trigger, actor elimination and grid surrender |

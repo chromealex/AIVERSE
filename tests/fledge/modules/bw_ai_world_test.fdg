@@ -1,0 +1,155 @@
+use battle
+use game/bw_ai_config as config
+use game/bw_ai_state as state
+use game/bw_ai_world as view
+use game/components as unit
+use game/game_state
+use game/match_run as run
+use game/match_setup as setup
+use game/modes_data
+use game/num
+use game/pairs
+use game/pools
+use game/routes as roads
+use game/vec
+use game_data as data
+
+struct Scene { m:setup.Played,c:config.Config,ai:state.State,rt:view.Routes }
+
+fn _scene() -> Scene! {
+	let wish = setup._small(@"{""size"":[16,16],""players"":[{""team"":1},{""team"":2},{""team"":1}],""entities"":[
+	{""type"":""house"",""pos"":[2,4],""owner"":1,""garrison"":11},
+	{""type"":""tower"",""pos"":[10,4],""owner"":2,""garrison"":6},
+	{""type"":""man"",""pos"":[6,4],""owner"":1}]}")
+	wish.rules = @"{""types"":{
+	""house"":{""health"":{""max"":100},""structure"":{""footprint"":[2,2]},""garrison"":{""max"":30,""interval"":2,""unit"":""man""}},
+	""tower"":{""health"":{""max"":100},""structure"":{""footprint"":[2,2]},""garrison"":{""defense"":2},""weapons"":[{""range"":7,""damage"":8,""cooldown"":2}]},
+	""man"":{""health"":{""max"":4},""move"":{""speed"":2},""entersGarrison"":true}}}"
+	let m = setup.begin(wish)?
+	let c = config.load(data.nothing(),data.nothing(),pairs.the(m.g.core.rules))?
+	return Scene {m,c,ai:state.create(1,7),rt:view.routes()}
+}
+
+fn _build(x:Scene) -> view.World = view.build(x.m.g,x.c,x.ai,x.rt)
+
+test "BW world projects spots, alliances, stats and unexecuted orders without changing the simulation" {
+	let x = _scene()?
+	let g = x.m.g
+	let a = x.m.placed[0]
+	let b = x.m.placed[1]
+	g.tick = 20
+	pools.put(g.mode_point_stats,a,modes_data.ModePointStats {produced:8,kills:3})
+	push(pairs.the(g.state).modes.points,modes_data.ModePoint {e:b,kind:2,last_owner:0,hold:num.zero()})
+	push(x.ai.pending,state.Pending {e:a,units:4,until:20,upgrade:true})
+	push(x.ai.pending,state.Pending {e:a,units:3,until:19,upgrade:false})
+	let start = run.checksum(x.m.run)
+	let w = _build(x)
+	assert run.checksum(x.m.run)==start
+	assert len(w.points)==2&&view.point_of(w,b)==1&&view.point_of(w,x.m.placed[2])== -1
+	assert w.b.slots==4&&battle.ally(w.b,1,3)&&!battle.ally(w.b,1,2)
+	assert w.b.sides[1].units==11&&w.b.sides[1].room==30&&w.b.sides[1].speed==num.of(2)
+	assert w.b.spots[0].units==7&&w.b.spots[0].role==battle.HOUSE&&w.b.plans[0].upgrading==1
+	assert w.b.spots[0].production==num.ratio(1,2)&&w.b.spots[0].screen_time==num.one()
+	assert w.produced[0]==8&&w.kills[0]==3&&w.b.plans[1].hill==1
+	assert w.b.spots[1].defense==num.of(2)&&w.b.guns[1].shoots==1&&w.tower_kills[1]==num.of(2)
+	assert battle.distance(w.b,0,1)==num.of(8)&&battle.can_go(w.b,1,0)
+}
+
+fn _send(x:Scene) {
+	let g = x.m.g
+	let a = x.m.placed[0]
+	let b = x.m.placed[1]
+	let e = x.m.placed[2]
+	let order = unit.new_order()
+	order.type_ = unit.OrderType.Enter
+	order.target_ = b
+	pools.put(g.orders,e,unit.Orders {queue:[order]})
+	let i = pools.row(g.garrison,a)
+	g.garrison.data[i].pending_out = 3
+	g.garrison.data[i].pending_target = b
+}
+
+test "BW world joins an untagged march to units still inside its source" {
+	let x = _scene()?
+	_send(x)
+	let w = _build(x)
+	assert len(w.b.marches)==1&&w.b.sides[1].units==15
+	let m = w.b.marches[0]
+	assert m.id==0&&m.from==0&&m.to==1&&m.outside==1&&m.inside==3
+	assert m.length==num.of(8)&&m.nearest==num.of(4)&&m.farthest==num.of(4)+num.ratio(6,40)
+	assert w.ents[0][0]==x.m.placed[2]&&len(w.units[0])==1
+}
+
+fn _at(x,z:int) -> vec.V3 = vec.V3 {x:num.of(x),y:num.zero(),z:num.of(z)}
+
+test "BW world selects the central lane, counts spawning rows and invalidates derived coverage" {
+	let x = _scene()?
+	let g = x.m.g
+	let r = pairs.the(g.core.rules)
+	let a = x.m.placed[0]
+	let b = x.m.placed[1]
+	let e = x.m.placed[2]
+	_send(x)
+	r.lanes.enabled = true
+	r.routes.groups = true
+	r.routes.lines = 2
+	r.routes.row_spacing = num.of(3)
+	let net = game_state.lane_network(g)
+	net.lanes = [unit.Lane {a,b,offset:2,points:[_at(2,4),_at(10,4)]},
+		unit.Lane {a,b,offset:0,points:[_at(2,4),_at(2,6),_at(10,6),_at(10,4)]}]
+	pools.put(g.lane_walker,e,unit.LaneWalker {lane:1,pos:1,reverse_:true})
+	pools.put(g.group_tag,e,unit.GroupTag {id:12,from:a,to:b})
+	g.garrison.data[pools.row(g.garrison,a)].pending_group = 12
+	let group = roads.new_send_group()
+	group.id = 12
+	group.from = a
+	group.to = b
+	group.owner = 1
+	group.need = 5
+	group.spawned = 3
+	push(pairs.the(g.state).routes.groups,group)
+	let w = _build(x)
+	assert len(w.b.marches)==1&&w.b.marches[0].inside==5&&w.b.marches[0].id==12
+	assert w.b.marches[0].nearest==num.of(2)&&w.b.marches[0].farthest==num.of(11)
+	assert x.rt.geo[1]==num.of(12)&&len(w.b.ways.corners)==4
+	w.b.ways.cover[1] = 77
+	w.b.ways.beside[1] = 8
+	var gate = unit.new_send_gate()
+	gate.refuse_outgoing = 1
+	pools.put(g.send_gate,a,gate)
+	let blocked = _build(x)
+	assert !battle.can_go(blocked.b,0,1)&&battle.can_go(blocked.b,1,0)
+	assert blocked.b.ways.cover[1]==77&&blocked.b.ways.beside[1]==8
+	r.types[w.b.spots[1].kind].weapons[0].range_ += num.one()
+	let changed = _build(x)
+	assert changed.b.ways.cover[1]== -1&&changed.b.ways.beside[1]== -1
+	net.lanes[1].offset = 3
+	net.lane_signature++
+	assert battle.distance(_build(x).b,0,1)==num.of(8)
+}
+
+test "BW world restarts screen age on return and retains a pending-only march" {
+	let x = _scene()?
+	let g = x.m.g
+	let d = roads.new_routes_data()
+	d.screen.enabled = true
+	d.screen.size = vec.V2 {x:num.of(6),y:num.of(6)}
+	g.routes_config = roads.RoutesConfig {data:d}
+	let screen = pairs.the(g.state).routes
+	screen.screen_center = _at(2,4)
+	let i = pools.row(g.garrison,x.m.placed[0])
+	g.garrison.data[i].pending_out = 2
+	g.garrison.data[i].pending_target = x.m.placed[1]
+	g.tick = 1
+	let b = _build(x).b
+	assert b.time==num.part(num.one(),20)&&b.spots[0].screen_time==num.zero()
+	assert b.spots[0].on_screen==1&&b.spots[1].on_screen==0
+	assert b.marches[0].outside==0&&b.marches[0].inside==2&&b.marches[0].nearest==num.of(8)
+	g.tick++
+	assert _build(x).b.spots[0].screen_time==b.time
+	screen.screen_center = _at(10,4)
+	assert _build(x).b.spots[0].on_screen==0&&len(x.ai.screen_since)==1
+	screen.screen_center = _at(2,4)
+	g.tick++
+	assert _build(x).b.spots[0].screen_time==num.zero()&&len(x.ai.screen_since)==1
+}
