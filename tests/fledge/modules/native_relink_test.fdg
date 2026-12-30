@@ -1,0 +1,137 @@
+use game/game
+use game/match_run as run
+use game/match_setup as setup
+use game/native
+use game/native_code as code
+use game/native_fields as wire
+use game/native_registry as reg
+use game/native_views as views
+use game/num
+use game/pairs
+use game/project_modules as mods
+use game_data as data
+
+const KEY = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+const BARE = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+const TWIN = "function tick(s) s.v.count = 8 end"
+
+// NativeBodies from tests/game/scene_history.cpp appends x=3 and x=5.
+fn _scene(x:int,out:[views.Body]) {
+	for i in [x,x+2] {
+		let b = views.body()
+		b.pos.x = num.of(i)
+		push(out,b)
+	}
+}
+fn _node(x:int) -> data.Node {
+	let d = data.new_object()
+	data.put(d,"x",data.number_of(x))
+	return d
+}
+fn _report(x:int,fields,schemas:data.Node) {
+	data.put(fields,"Meter",_node(x))
+	data.put(schemas,"Meter",_node(x))
+}
+fn _edit(x:int,out:data.Node) -> bool {
+	data.put(out,"Meter",_node(x))
+	return true
+}
+fn _init(g:game.Game,s:wire.Projection,cfg:data.Node) -> ! { s.fields["count"] = 1 }
+fn _accept(s:wire.Projection) -> bool {
+	s.fields["count"]++
+	return s.fields["count"]<8
+}
+fn _factory(x:reg.Context) -> native.Entry! {
+	let e = reg.legacy(x,1,none,_init,none,none)?
+	let n = x.r.g.core.native
+	n.scene.legacy[x.id] = out=>_scene(3,out)
+	n.views.snapshots[x.id] = viewer=>_node(3)
+	n.views.inspectors[x.id] = (entity,c,s)=>_report(3,c,s)
+	n.views.edits[x.id] = (k,f,v,old,out)=>_edit(3,out)
+	n.adopters[x.id] = _accept
+	return e
+}
+fn _change(v:code.Version,bare:bool) {
+	v.adopt = none
+	if bare {
+		v.scene = out=>_scene(9,out)
+		v.snapshot = none
+		v.inspect = none
+		v.writeback = none
+	} else {
+		v.scene = out=>_scene(7,out)
+		v.snapshot = viewer=>_node(7)
+		v.inspect = (entity,c,s)=>_report(7,c,s)
+		v.writeback = (k,f,value,old,out)=>_edit(7,out)
+	}
+}
+fn _drop(v:code.Version) { v.scene = none }
+fn _match() -> run.Run! {
+	let w = setup._small(@"{""size"":[8,8],""players"":[{""team"":1}],""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[1,1]}]}")
+	w.rules = @"{""types"":{""pawn"":{""move"":{""speed"":1}}},""victory"":{""mode"":""survive"",""seconds"":600},""nativeModules"":[{""id"":""meter""}]}"
+	let d = reg.Definition {id:"meter",version:1,create:_factory}
+	let r = setup.begin_with(w,(r,s,rules,level,placed)=>mods.attach_registered(r,s,rules,level,placed,[d]))?.run
+	if let _ = code.offer(r,"meter",KEY,_drop) { assert false }
+	else why { assert contains(why,"hooks") }
+	code.offer(r,"meter",KEY,v=>_change(v,false))?
+	code.offer(r,"meter",BARE,v=>_change(v,true))?
+	return r
+}
+fn _swap(r:run.Run,key:str) -> run.EditResult =
+	run.apply_data(r,"code:meter",data.bytes_of("{\"code\":\""+key+"\"}"))
+
+fn _check(r:run.Run,x:int) {
+	let hash = run.checksum(r)
+	let n = r.g.core.native
+	assert (n.hooks&native.HOOK_SCENE)!=0
+	let bodies = [views.body()]
+	views.scene_bodies(n,0,run.seats(r),bodies)
+	assert len(bodies)==3&&num.bits(bodies[1].pos.x)==num.bits(num.of(x))&&num.bits(bodies[2].pos.x)==num.bits(num.of(x+2))
+	let snapshot = views.snapshot(n,n.views,1,run.seats(r),"meter")
+	let fields = data.new_object()
+	let schemas = data.new_object()
+	views.components(n,n.views,r.g.living,r.g.unit.owner[0],fields,schemas)
+	let old = data.new_object()
+	let result = views.writeback(n,n.views,"Meter","x",data.number_of(42),old)
+	assert len(old.names)==0&&data.write(schemas)==data.write(fields)
+	if x==9 {
+		assert snapshot.kind==data.NOTHING&&len(fields.names)==0&&result==none
+	} else {
+		assert data.write(snapshot)==data.write(_node(x))
+		assert data.write(data.member(fields,"Meter"))==data.write(snapshot)
+		assert data.write(pairs.the(result))==data.write(fields)
+	}
+	assert hash==run.checksum(r)
+}
+
+test "native relink changes projections together and removes stale optional hooks" {
+	let r = _match()?
+	_check(r,3)
+	let m = run.share_moment(r)
+	assert _swap(r,KEY)==run.EditResult.Ok&&run.step(r)
+	_check(r,7)
+	let saved = run.write(r)
+	assert _swap(r,BARE)==run.EditResult.Ok
+	_check(r,9)
+	run.go_back(r,m)
+	_check(r,3)
+	let other = _match()?
+	assert run.read(other,saved)==""
+	_check(other,7)
+	assert _swap(other,"static")==run.EditResult.Ok
+	_check(other,3)
+	assert other.g.core.native.entries[0].fields["count"]==2
+}
+
+test "native relink preserves static views under a twin and isolates adoption probes" {
+	let r = _match()?
+	let fields = r.g.core.native.entries[0].fields
+	assert run.apply_data(r,"lua:meter",data.bytes_of(TWIN))==run.EditResult.Ok
+	assert fields["count"]==1&&run.step(r)&&fields["count"]==8
+	_check(r,3)
+	assert run.apply_data(r,"lua:meter",data.bytes_of("static"))==run.EditResult.Ok
+	assert run.apply_data(r,"lua:meter",data.bytes_of(TWIN))==run.EditResult.Refused&&fields["count"]==8
+	assert _swap(r,KEY)==run.EditResult.Ok
+	assert _swap(r,"static")==run.EditResult.Refused&&fields["count"]==8
+	_check(r,7)
+}

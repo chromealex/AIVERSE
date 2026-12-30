@@ -3,6 +3,8 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/native_relink_test.fdg",
+    "docs/agent-handoffs/fledge-world-native-relink.md",
     "engine/fledge/game/native_views.fdg",
     "tests/fledge/modules/native_installer_test.fdg",
     "engine/fledge/game/match_audit.fdg",

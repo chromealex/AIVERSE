@@ -877,3 +877,9 @@ Observe each resource under its declared access key. See
 The installer check covers its viewer bodies, bounded snapshots, live
 entity inspection, script command access and typed library initialization
 from a registered factory.
+
+### Presentation callbacks across code changes
+
+Keep the scene, snapshot and inspection hooks bound to the selected
+linked version through edits, rollback and archive restoration.
+See [relink checks](../agent-handoffs/fledge-world-native-relink.md).

@@ -26,6 +26,7 @@ struct Entry {
 struct LegacySetup { fields: {str: long}, modded: bool }
 
 struct NativeModules {
+	adopters:{str:fn(native_fields.Projection)->bool}
 	scene:native_views.Scene[native_views.Body]
 	views:native_views.Views
 	live_fields:[live_edits.Binding]
@@ -58,7 +59,7 @@ struct NativeModules {
 	expected: {str:str}
 }
 
-fn new_native_modules() -> NativeModules = NativeModules { scene:native_views.scene[native_views.Body](),views:native_views.views(),live_fields:[],resources:{},persistent:{},encoded:{},legacy:{}, open_state:{}, legacy_ticks:{}, can_tick:{}, bindings:{}, code:{}, setup:{}, twin_history:{}, hooks: 0, declared: {}, commands: {}, filters: {}, entries: [], reload:{}, expected:{} }
+fn new_native_modules() -> NativeModules = NativeModules { adopters:{},scene:native_views.scene[native_views.Body](),views:native_views.views(),live_fields:[],resources:{},persistent:{},encoded:{},legacy:{}, open_state:{}, legacy_ticks:{}, can_tick:{}, bindings:{}, code:{}, setup:{}, twin_history:{}, hooks: 0, declared: {}, commands: {}, filters: {}, entries: [], reload:{}, expected:{} }
 
 fn loaded(me:NativeModules,id:str) -> bool = any(me.entries,e=>e.id==id)
 fn ids(me:NativeModules) -> [str] = map(me.entries,e=>e.id)

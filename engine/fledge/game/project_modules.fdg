@@ -188,6 +188,7 @@ fn attach_registered(r:match_run.Run,s:rule_scripts.Scripts,rules,map_:data.Node
 		game.flush(r.g)
 		let modules = r.g.core.native
 		var mask = get(modules.declared,id,long(0))
+		if has(modules.scene.legacy,id) { mask |= native.HOOK_SCENE }
 		if has(modules.filters,id) { mask |= native.NATIVE_HOOK_COMMAND }
 		modules.declared[id] = mask
 		modules.hooks |= mask

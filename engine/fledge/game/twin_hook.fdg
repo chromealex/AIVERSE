@@ -7,6 +7,7 @@ use game/game
 use game/income_twin
 use game/native
 use game/native_code
+use game/native_fields as wire
 use game/pairs
 use game/rule_scripts
 use game/match_run as sim
@@ -96,8 +97,22 @@ fn _parse(g:game.Game,b:Binding,source:str) -> tick.Hook! {
 	return h
 }
 
+// A Lua twin inherits the static adopter. Probe a detached state on
+// each fold. Never migrate the borrowed tables during twin admission.
+fn _admitted(g:game.Game,b:Binding,source:str) -> tick.Hook! {
+	let h = _parse(g,b,source)?
+	let n = g.core.native
+	if has(n.adopters,b.id) {
+		let adopt = n.adopters[b.id]
+		if !adopt(wire.clone(wire.Projection {fields:b.fields,arrays:n.legacy[b.id]})) {
+			fail("the module refuses the current state")
+		}
+	}
+	return h
+}
+
 fn _fold(g:game.Game,b:Binding,source:str) -> str! {
-	if source!="static" { _parse(g,b,source)? }
+	if source!="static" { _admitted(g,b,source)? }
 	return source
 }
 
@@ -173,7 +188,13 @@ fn _version(r:sim.Run,b:Binding) -> native_code.Version {
 	let me = r.g.core.native
 	let v = native_code.Version {id:b.id,hooks:get(me.declared,b.id,long(0)),access:none,tick:none,
 		command:b.base_command,filter_:b.base_filter,scripted:b.base_script,adopt:none,
+		scene:none,snapshot:none,inspect:none,writeback:none,
 		fields:filter(me.live_fields,f=>f.id==b.id),config:none}
+	if has(me.scene.legacy,b.id) { v.scene = me.scene.legacy[b.id] }
+	if has(me.views.snapshots,b.id) { v.snapshot = me.views.snapshots[b.id] }
+	if has(me.views.inspectors,b.id) { v.inspect = me.views.inspectors[b.id] }
+	if has(me.views.edits,b.id) { v.writeback = me.views.edits[b.id] }
+	if has(me.adopters,b.id) { v.adopt = me.adopters[b.id] }
 	if let base = b.base { v.access = base.access; v.tick = base.run }
 	for o in r.owners { if o.target=="native:"+b.id { v.config = o } }
 	return v
@@ -195,13 +216,14 @@ fn register(r:sim.Run,e:native.Entry,source:str) -> ! {
 	let b = _base(r,e.id,e.fields)?
 	let g = r.g
 	g.core.native.bindings[e.id] = b
+	if !has(g.core.native.legacy,e.id) { g.core.native.legacy[e.id] = {} }
 	native_code.register(r,e,_version(r,b),v=>_link(r,b,v))?
 	if !sim.own(r,sim.Owner {target:"lua:"+e.id,most:262144,save:()=>b.current,
 		fold:(previous,next)=>_fold(g,b,next),install:(next,live)=>_replace(r,b,next)}) {
 		fail("invalid Lua twin target "+e.id)
 	}
 	if source!="" {
-		if let h = _parse(g,b,source) {
+		if let h = _admitted(g,b,source) {
 			_apply(r,b,h,source)
 			rule_scripts.say(g,"[mods] native module '"+e.id+"' runs the logic of a mod")
 		} else why {

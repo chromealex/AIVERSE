@@ -52,6 +52,11 @@ fn bodies[T](m:native.NativeModules,v:Scene[T],viewer:int,seats:[simulation.Play
 	}
 }
 
+// Every loaded entry has a native store slot, including typed entries.
+fn scene_bodies(m:native.NativeModules,viewer:int,seats:[simulation.PlayerInfo],out:[Body]) {
+	bodies(m,m.scene,viewer,seats,len(m.entries),out)
+}
+
 fn snapshot(m:native.NativeModules,v:Views,viewer:int,seats:[simulation.PlayerInfo],id:str) -> data.Node {
 	if id==""||len(id)>128||viewer<=0||!any(seats,p=>p.slot==viewer)||!native.loaded(m,id)||!has(v.snapshots,id) { return data.nothing() }
 	let read = v.snapshots[id]
