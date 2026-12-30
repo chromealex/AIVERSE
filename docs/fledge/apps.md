@@ -785,3 +785,7 @@ state and compare the square viewer mask and both world geometries.
 Unit vitals and rule helpers. Validate entity generations and type bounds
 before accessing stats. Exercise native clamps, tag exclusions, flat
 distance and time conversion on the standalone game owner.
+
+Standard script players and victory. Expose typed snapshots to project
+rules, preserve team indexing and share the guarded defeat event with
+standard victory evaluation. Keep the explicit game API separate.
