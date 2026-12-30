@@ -106,7 +106,11 @@ local function payout(player, resource, amount)
     return player, resource, fx.lerp(amount - one, amount + one, ratio)
 end
 """ + original.replace("game.give(p, resource, amount)", "game.give(payout(p, resource, amount))")
-    assert all("game.give(payout(" in source for source in (multiple, variadic, scoped, methods))
+    text = methods.replace("    return player, resource, fx.lerp", """
+    if 'value=' .. amount ~= 'value=5' or tostring(HALF) ~= '0.5' then error('fx text') end
+    return player, resource, fx.lerp""")
+    assert text != methods
+    assert all("game.give(payout(" in source for source in (multiple, variadic, scoped, methods, text))
     with tempfile.TemporaryDirectory() as temp:
         project = Path(temp)
         (project / "native").mkdir()
@@ -120,7 +124,7 @@ end
             assert all(row == reports[0] for row in reports), reports
             if source == original:
                 for runner in args.runner:
-                    for helper in (multiple, variadic, scoped, methods):
+                    for helper in (multiple, variadic, scoped, methods, text):
                         assert check(project, runner.resolve(), helper, cap) == reports[0]
             if reference is None:
                 reference = reports[0]
