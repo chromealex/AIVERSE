@@ -117,7 +117,17 @@ int main(int argc, char**) {
         std::printf("rules of a match: %.0f us\n", best);
         return 0;
     }
+#if defined(__APPLE__) && defined(__x86_64__) && defined(__clang__) && !NEMI_NUMERIC_FLOAT
+    // Original ActorModule.cpp (197aaa39a2^), fixed-point Apple Clang.
+    // Compared the trace of all 60000 inputs, including errors and key reads.
+    const uint64_t before = 0x9ef27e9f13541ace;
+    constexpr struct { uint64_t seed, sum; } checkpoints[] = {
+        {1, 0x9f8bba5bc49f51b7}, {7, 0xf4ddadf47469ffba}, {1000, 0x2e9d5529c43e2b9d},
+        {10000, 0xe078a659c45a0a60}, {30000, 0x47fe233ae17c5407},
+    };
+#else
     const uint64_t before = 0xd9e56cfe4124102b; // of the C++
+#endif
     Digest d;
     int good = 0, wrong = 0;
     std::vector<std::string> reasons;
@@ -148,6 +158,14 @@ int main(int argc, char**) {
         for (const auto& u : log.defaults) asked.push_back(u.key + "=" + u.def);
         std::sort(asked.begin(), asked.end()), asked.erase(std::unique(asked.begin(), asked.end()), asked.end());
         for (const auto& key : asked) d.add(key);
+#if defined(__APPLE__) && defined(__x86_64__) && defined(__clang__) && !NEMI_NUMERIC_FLOAT
+        for (const auto& point : checkpoints) {
+            if (seed == point.seed && d.h != point.sum) {
+                std::fprintf(stderr, "actor config differs at seed %llu\n", (unsigned long long)seed);
+                return 1;
+            }
+        }
+#endif
         if (std::getenv("TR")) std::printf("%llu %016llx\n", (unsigned long long)seed, (unsigned long long)d.h);
     }
     std::printf("%s: 0x%016llx (%d good, %d wrong for %zu reasons)\n", d.h == before ? "ok" : "DIFFERS", (unsigned long long)d.h, good, wrong, reasons.size());
