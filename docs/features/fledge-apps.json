@@ -3,6 +3,9 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/playtest_output.fdg",
+    "tests/fledge/modules/playtest_output_test.fdg",
+    "docs/agent-handoffs/fledge-apps-playtest-output.md",
     "engine/fledge/playtest_run.fdg",
     "engine/fledge/game/playtest.fdg",
     "tests/fledge/modules/playtest_run_test.fdg",

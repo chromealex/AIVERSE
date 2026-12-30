@@ -37,6 +37,8 @@ use game/vision
 use game/world
 use headless_options as cli
 use game/twin_parity
+use playtest_output as output
+use game_data as data
 
 let _KEPT = std_c.is_null(std_c.null()) // the module of C has to be in use, for _longs_at
 
@@ -229,3 +231,21 @@ fn _run_at(g: game.Game, i: int) {
 
 @export(nemi_game_fdg_twin_report) fn twin_report(report:str,seed:u64,require_twins:bool,code:[long]) -> str =
 	twin_parity.native_answer(report,seed,require_twins,code)
+
+// Native project hosts retain the files and simulation. The same Fledge
+// owner supplies the augmented run document and the command-line verdict.
+@export(nemi_game_fdg_playtest_output) fn playtest_output(json,id,path,project,map_file,relative,dir,saved:str,seed:u64,seconds:long,code:[long]) -> [str] {
+	if let run = data.parse(json) {
+		let answer = output.observed(run,id,path,project,map_file,relative,dir,saved,seed,seconds)
+		code[0] = answer.code
+		return [data.indented(run,2),answer.out]
+	} else why { return [why] }
+}
+
+@export(nemi_game_fdg_softlock_output) fn softlock_output(json,path:str,code:[long]) -> str {
+	if let doc = data.parse(json) {
+		let answer = output.softlock(doc,path)
+		code[0] = answer.code
+		return answer.out
+	} else why { code[0] = 2; return why }
+}

@@ -247,28 +247,16 @@ static int runPlaytest(Simulation& sim, const Args& a, const SimConfig& cfg, con
     if (res.replay.save(replay.string())) res.run.set("replay", Json::string("replays/" + id + ".rpl"));
     std::error_code ec;
     fs::remove(partial, ec);
-    res.run.set("id", Json::string(id));
-    res.run.set("map", Json::string(fs::relative(mapPath, a.project, ec).generic_string()));
-    res.run.set("maxSeconds", Json::number(int64_t(a.maxSeconds)));
-    std::string repro = "nemi_headless --project " + a.project + (a.map.empty() ? "" : " --map " + a.map) + " --seed " + std::to_string(a.seed) +
-                        " --max-seconds " + std::to_string(a.maxSeconds) + " --playtest " + a.playtest;
-    res.run.set("repro", Json::string(repro));
-    res.run.set("replayCommand", Json::string("nemi_headless --replay " + (dir / "replays" / (id + ".rpl")).generic_string()));
-    std::ofstream(dir / "runs" / (id + ".json")) << res.run.dump();
-    // the runner's usual lines (tools/bots/sweep.py parses them)
-    std::printf("Result: winner=%s  %.0f game-s  commands=%lld\n", res.run.getStr("winner").c_str(), res.run["seconds"].toDouble(), (long long)res.run.getInt("commands"));
-    for (auto& p : res.run["players"].items())
-        std::printf("Player: slot=%lld name=%s team=%lld alive=%d commands=%lld\n", (long long)p.getInt("slot"), p.getStr("name").c_str(), (long long)p.getInt("team"),
-                    int(p.getBool("alive")), (long long)p.getInt("commands"));
-    std::printf("Checksum: %s\n", res.run.getStr("checksum").c_str());
-    bool failed = false;
-    for (auto& i : res.run["incidents"].items()) {
-        std::printf("Incident: %s t=%.1fs %s\n", i.getStr("kind").c_str(), i["second"].toDouble(), i.getStr("detail").c_str());
-        failed = failed || i.getBool("failure");
-    }
-    std::printf("Playtest: %s class=%s incidents=%zu frames=%zu run=%s\n", id.c_str(), playtest::classify(res.run).c_str(), res.run["incidents"].size(),
-                res.frames.size(), (dir / "runs" / (id + ".json")).generic_string().c_str());
-    return failed ? 1 : 0;
+    const auto path = dir / "runs" / (id + ".json");
+    int64_t code = 2;
+    const auto result = nemi_game_fdg_playtest_output(fl_cstr(res.run.dump(-1).c_str()), fl_cstr(id.c_str()),
+        fl_cstr(path.generic_string().c_str()), fl_cstr(a.project.c_str()), fl_cstr(a.map.c_str()),
+        fl_cstr(fs::relative(mapPath, a.project, ec).generic_string().c_str()), fl_cstr(a.playtest.c_str()),
+        fl_cstr(replay.generic_string().c_str()), a.seed, a.maxSeconds, {&code, 1});
+    if (result.len != 2) throw std::runtime_error(std::string(result.ptr[0].ptr, size_t(result.ptr[0].len)));
+    std::ofstream(path).write(result.ptr[0].ptr, result.ptr[0].len);
+    std::puts(std::string(result.ptr[1].ptr, size_t(result.ptr[1].len)).c_str());
+    return int(code);
 }
 
 // Exit code 0: no way to get stuck found, 1: stuck or no way to win, 2: not decided (budget, no start).
@@ -283,12 +271,13 @@ static int runSoftlock(Simulation& sim, const Args& a, const Json& mapJson) {
         const std::string name = "frames/softlock-" + std::to_string(i + 1) + ".png";
         if (!run.frames[i].empty() && writeBytes(dir / name, run.frames[i])) found[i].set("frame", Json::string(name));
     }
-    std::ofstream(dir / "softlock.json") << run.report.dump();
-    const std::string status = run.report.getStr("status");
-    std::printf("Softlock: %s proof=%d findings=%zu report=%s\n%s\n", status.c_str(), int(run.report.getBool("proof")), found.size(),
-                (dir / "softlock.json").generic_string().c_str(), run.report.getStr("summary").c_str());
-    for (auto& n : run.report["notModelled"].items()) std::printf("  not modelled: %s\n", n.str().c_str());
-    return status == "safe" ? 0 : status == "stuck" || status == "no-goal" ? 1 : 2;
+    const auto path = dir / "softlock.json";
+    const auto json = run.report.dump();
+    std::ofstream(path) << json;
+    int64_t code = 2;
+    const auto text = nemi_game_fdg_softlock_output(fl_cstr(json.c_str()), fl_cstr(path.generic_string().c_str()), {&code, 1});
+    std::puts(std::string(text.ptr, size_t(text.len)).c_str());
+    return int(code);
 }
 
 static int playtestReport(const Args& a) {
