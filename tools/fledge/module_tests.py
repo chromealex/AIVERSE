@@ -69,6 +69,14 @@ def waiting():
     return sorted(names)
 
 
+def waiting_tests(compiler, staged, modules):
+    for home, name in modules:
+        # Project decisions are available only in the staged package.
+        folder = staged if name.startswith("game/bw_ai_") else ROOT / home
+        for options in [(), ("--feature", "float")] if name.startswith("game/") else [()]:
+            yield test(compiler, folder, name, *options, discovered=True)
+
+
 def main():
     compiler = shutil.which(os.environ.get("FLEDGE", "fledge"))
     if not compiler:
@@ -91,9 +99,9 @@ def main():
         subprocess.run([compiler, "fetch"], cwd=folder, check=True, stdout=subprocess.DEVNULL)
         for name in names:
             failed |= not test(compiler, folder, IN_PLACE.get(name, f"{name}_test.fdg"))
-    for home, name in [] if sys.argv[1:] else waiting():
-        for options in [(), ("--feature", "float")] if name.startswith("game/") else [()]:
-            failed |= not test(compiler, ROOT / home, name, *options, discovered=True)
+        if not sys.argv[1:]:
+            for passed in waiting_tests(compiler, Path(folder), waiting()):
+                failed |= not passed
     sys.exit(failed)
 
 

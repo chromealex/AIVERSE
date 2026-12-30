@@ -75,6 +75,13 @@ for Studio. For the end of the port: reading takes 1.5 times as long as the C++ 
 
 ## Ready, waits for its callers
 
+- `games/bunker-wars/native/bw-ai/BwAI.cpp`: `game/bw_ai_controller.fdg`, `game/bw_ai_worker.fdg`, `game/bw_ai_state.fdg`
+- `games/bunker-wars/native/bw-ai/BwAIData.cpp`: `game/bw_ai_json.fdg`, `game/bw_ai_profile.fdg`, `game/bw_ai_scripts.fdg`, `game/bw_ai_config.fdg`
+- `games/bunker-wars/native/bw-ai/BwAIScript.cpp`: `game/bw_ai_script_run.fdg`
+- `games/bunker-wars/native/bw-ai/BwAIBots.cpp`: `game/bw_ai_bots.fdg`
+- `games/bunker-wars/native/bw-ai/BwAISkills.cpp`: `game/bw_ai_skills.fdg`
+- `games/bunker-wars/native/bw-ai/BwAIWorld.cpp`: `game/bw_ai_world.fdg`, `game/bw_ai_environment.fdg`, `game/bw_ai_commands.fdg`, `game/bw_ai_rank.fdg`
+
 - `demos/selection-targeting/native/SelectionRules.cpp` uses `game/selection_rules.fdg` in standalone matches. Native project builds still link the factory.
 - `demos/campaign-encounter/native/EncounterRules.cpp` uses `game/outpost_rules.fdg` in standalone matches. Native project builds still link the factory.
 - `demos/fog-memory/native/FogTour.cpp` uses `game/fog_tour.fdg` in standalone matches. Native project builds still link the factory.
@@ -240,6 +247,8 @@ two and their time. Requests are the same. One frame, Linux x64, GCC, Release:
 - The memory of a script grows by about 14 bytes a frame, 3 MB in an hour at 60 frames, and is freed at the end of the match.
 
 ## Bunker Wars
+
+[Standalone controller](../agent-handoffs/fledge-apps-bw-controller.md) now reads the project binding and supplies battle rows in Fledge. Native builds still need the old controller and ABI declarations. Compare both builds with [Twin Valleys](../agent-handoffs/fledge-sim-headless-bw.md) before deleting the native sources.
 
 The game has a library of its own, `nemi_bunker_wars_fdg` (`games/bunker-wars/fledge`, target `nemi_bunker_wars_fledge`), as its player
 is a native module and not a part of the engine. `BwAIWorld.cpp` reads the battle from the simulation and gives it as rows; the Fledge code

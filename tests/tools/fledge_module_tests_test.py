@@ -51,6 +51,15 @@ class ModuleTests(unittest.TestCase):
                 self.assertFalse(good)
                 self.assertNotIn("skipped", log)
 
+    def test_project_decisions_stay_in_staging(self):
+        staged = Path("staged")
+        modules = [("engine/fledge", "game/bw_ai_controller.fdg"), ("engine/fledge", "game/other.fdg")]
+        with patch.object(module_tests, "test", return_value=True) as call:
+            self.assertEqual(list(module_tests.waiting_tests("compiler", staged, modules)), [True] * 4)
+        self.assertEqual([x.args[1] for x in call.call_args_list],
+                         [staged, staged, module_tests.ROOT / "engine/fledge", module_tests.ROOT / "engine/fledge"])
+        self.assertEqual(call.call_args_list[1].args[3:], ("--feature", "float"))
+
     def test_pass(self):
         good, log = self.run_case(0, 'test output\n{"ok":true,"passed":1,"failed":0}', discovered=True)
         self.assertTrue(good)
