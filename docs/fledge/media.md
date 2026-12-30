@@ -423,6 +423,7 @@ the Studio. `SoundDevice.c` joins the build (`platform/cmake/Fledge.cmake`, libr
 - `engine/audio/speech/Speech.h`: `speech.fdg`
 - `engine/audio/fledge/Speech.cpp`: `speech.fdg`
 - `libraries/include/nemilib/net/Admission.h`: `net_admission.fdg` wraps `net_conn.fdg` with the host verifier, authorization lifetime and admission queue.
+- `libraries/include/nemilib/net/LocalTickets.h`: `net_local_tickets.fdg` validates trusted local tables and translates UTC expiry to the connection clock.
 - `examples/native/strategy/AdmissionConsumer.cpp`: `tests/fledge/modules/net_admission_test.fdg` exercises the original acceptance exchange and revocation.
 - `engine/net/Conn.h`: `net_conn.fdg`
 - `engine/net/Loopback.cpp`: `net_conn.fdg`
@@ -500,3 +501,8 @@ Strategy session admission. Port the host-side connection decorators and
 bounded pending queue from nemilib/net/Admission.h using net_conn. Match
 the positive admission consumer and rejection cases from SessionProbe
 before switching the host. Player identity comes from the verifier.
+
+Local strategy tickets. Port the trusted local table from LocalTickets.h
+and the server's admission reload and lease logic. Check invalid and
+duplicate entries, slot reservation, expiry and revocation against the
+original SessionProbe and actor server before using it with an authority.

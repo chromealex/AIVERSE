@@ -3,6 +3,9 @@
   "id": "fledge-media",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-media-local-tickets.md",
+    "engine/fledge/net_local_tickets.fdg",
+    "tests/fledge/modules/net_local_tickets_test.fdg",
     "docs/agent-handoffs/fledge-media-strategy-admission.md",
     "engine/fledge/net_admission.fdg",
     "tests/fledge/modules/net_admission_test.fdg",
