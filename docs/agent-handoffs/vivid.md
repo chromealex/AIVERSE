@@ -7279,3 +7279,34 @@ Warm pressure submission on Nobody was 98–99 ms at 8, 34 and 90.
 Generated models and captures remain local. Next address skin relief,
 hairline and source lighting. Full integration and merged-tree gates
 remain open.
+
+## Nobody skin relief and Studio discovery · 2026-12-30
+
+On feature/vivid60-nobody, 6b2257baf4 and 4ff962076d add optional
+`--skin --relief` to tools/vivid-creator/nobody.mjs. Use the full
+portrait command in tools/vivid-creator/README.md. The measured mark
+fields now affect pigment and head normals. The first displaced mesh
+flipped thin triangles at 58 (minimum dot −0.9983). Projecting onto the
+original tangent plane and limiting tilt to 22 degrees gave a minimum
+dot of 0.96481 across four anchors. tests/vivid/nobody_relief.mjs
+checked unchanged positions, other geometry and clay exports. The
+first adult preview had overly dark spots. Restored nasal weighting,
+compressed overlapping pigment and reduced preview contrast. Chrome
+captures at 8, 24 and 90 stayed byte-identical across this correction.
+
+Studio expects appearance.json next to head.gltf. Early exports only
+provided numbered looks. Tested a copy of 34.json first, then exported
+from scratch. The new default, 34.json, glTF, binary, both eye textures
+and pigment atlas matched the tested files byte for byte. Verified
+nine primitives and seven looks. tests/vivid/portrait_studio.py now
+checks the measured material binding after loading the saved look.
+See docs/evidence/vivid-living-face-relief.json for the signed panel
+on both identities, nine Mac tests, MCP, layer, catalog, Creator plugin
+and Chrome checks. In a separate Chrome run cold readiness took 1306 ms,
+warm 499 ms and warm median pressure submission 98.2–98.6 ms.
+Generated assets and measured captures stay local.
+
+Only one measured identity. The default pack still opens Iris. Next
+compare scalp coverage, eye direction and studio highlights with the
+source reference. Live strand and tool simulation, additional identities,
+performance and integration gates remain open.

@@ -64,8 +64,11 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Per-actor contact and wet colour, moving cheek paths and freeze checked. Youthful chin, cheek and lower lid controls and local skin filtering compared on Iris and Omar. Perceived age remains approximate. Free droplets and wider review pending.",
-      "evidence": []
+      "note": "Per-actor contact and wet colour, moving cheek paths and freeze checked. Youthful chin, cheek and lower lid controls and local skin filtering compared on Iris and Omar. Perceived age remains approximate. Free droplets and wider review pending. The optional Nobody import now carries measured age shapes, pigments and surface detail for one identity. Source lighting, hair dynamics and visual parity remain open.",
+      "evidence": [
+        "tools/vivid-creator/nobody.mjs",
+        "docs/evidence/vivid-living-face-relief.json"
+      ]
     },
     "architecture": {
       "status": "not_run",
@@ -93,7 +96,8 @@
       "note": "Look schema, save and get round trip in the standalone host.",
       "evidence": [
         "tests/vivid/portrait_mcp.py",
-        "docs/agent-handoffs/vivid.md"
+        "docs/agent-handoffs/vivid.md",
+        "docs/evidence/vivid-living-face-relief.json"
       ]
     },
     "studio": {
@@ -102,7 +106,8 @@
       "evidence": [
         "tests/vivid/portrait_studio.py",
         "docs/evidence/vivid-living-face-youth.json",
-        "docs/handoff/studio-html5/vivid-portrait-desktop.md"
+        "docs/handoff/studio-html5/vivid-portrait-desktop.md",
+        "docs/evidence/vivid-living-face-relief.json"
       ]
     },
     "inspector": {
@@ -164,7 +169,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "Chrome mouse and emulated touch, both cheeks, nose miss, release outside, cancel, six controls, warm repeat and reset.",
+      "note": "Chrome mouse and emulated touch, both cheeks, nose miss, release outside, cancel, six controls, warm repeat and reset. Measured Nobody cold and warm runs include pupil and fold edits with reset.",
       "evidence": [
         "demos/vivid-portrait/README.md",
         "demos/vivid-portrait/main.cpp",
@@ -175,14 +180,16 @@
         "docs/evidence/vivid-living-face-web.png",
         "docs/evidence/vivid-living-face-playback.json",
         "docs/evidence/vivid-living-face-wet-contact.json",
-        "docs/evidence/vivid-living-face-youth.json"
+        "docs/evidence/vivid-living-face-youth.json",
+        "docs/evidence/vivid-living-face-relief.json"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "Nine Mac CTests, MCP, layers, catalog, Studio typecheck and 127 web tests, linked Studio and Chrome edit benchmark on 083634eb18.",
+      "note": "On 4ff962076d, compared four relief anchors, exercised signed Studio editing and persistence on Nobody and Iris, and ran nine Mac CTests, MCP, layer, catalog, Creator plugin and Chrome portrait checks.",
       "evidence": [
-        "docs/evidence/vivid-living-face-youth.json"
+        "docs/evidence/vivid-living-face-youth.json",
+        "docs/evidence/vivid-living-face-relief.json"
       ]
     },
     "handoff": {
@@ -225,6 +232,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-youth.json"
+    "docs/evidence/vivid-living-face-relief.json"
   ]
 }
