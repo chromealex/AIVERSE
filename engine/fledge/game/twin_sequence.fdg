@@ -1,0 +1,140 @@
+// Lua 5.4 ltablib.c in NativeLua's integer sandbox. Serial table updates
+// and observable result counts are outside the GPU and SIMD owners.
+use game/twin_tick as vm
+use game/twin_base as base
+use game/twin_pairs as pairs
+
+const MAX:long = 9223372036854775807
+
+fn _bad(name:str,i:int,why:str) -> str = "bad argument #"+str(i+1)+" to '"+name+"' ("+why+")"
+
+fn _expected(name:str,args:[vm.Value],i:int,expected:str) -> str {
+	let actual = i>=len(args) ? "no value" : base.kind(args[i])
+	return _bad(name,i,expected+" expected, got "+actual)
+}
+
+fn _table(name:str,args:[vm.Value],i:int) -> vm.Value! {
+	let t = vm._at(args,i)
+	if !base._table(t) { fail(_expected(name,args,i,"table")) }
+	return t
+}
+
+fn _int(name:str,args:[vm.Value],i:int,fallback:long?) -> long! {
+	let v = vm._at(args,i)
+	if v.kind==vm.NIL { if let n = fallback { return n } }
+	if v.kind==vm.INTEGER { return v.n }
+	if v.kind==vm.STRING {
+		let parsed = base._parse(v.text,0,true)?
+		if parsed.kind==vm.INTEGER { return parsed.n }
+	}
+	fail(_expected(name,args,i,"number"))
+}
+
+fn _get(h:vm.Hook,t:vm.Value,i:long) -> vm.Value! = pairs._lookup(h,t,vm._number(i))?
+
+fn _set(h:vm.Hook,t:vm.Value,i:long,v:vm.Value) -> ! {
+	let key = vm._number(i)
+	let dest = len(h.meta)>0 ? (base.access(h,t,key,true)?) : t
+	vm._put(h,dest,key,v)?
+}
+
+// Charge by range before traversing it. Compare in unsigned space so
+// even the interval from mininteger to maxinteger never wraps to zero.
+fn _width(h:vm.Hook,first,last:long,unpack:bool) -> int! {
+	if first>last { return 0 }
+	let delta = unchecked(u64(last)-u64(first))
+	if unpack&&delta>=999999 { fail("too many results to unpack") }
+	if delta>=u64(h.budget) { fail("tick instruction limit exceeded") }
+	let n = int(delta)+1
+	vm._slots(h,n)?
+	return n
+}
+
+fn _pack(h:vm.Hook,args:[vm.Value]) -> vm.Value! {
+	vm._slots(h,len(args)+1)?
+	let t = vm._record(h,{"n":vm._number(long(len(args)))})
+	let row = h.records[int(t.n)]
+	row.border = len(args)
+	for i in 0..len(args) {
+		if args[i].kind!=vm.NIL { row.sequence[long(i)+1] = args[i] }
+	}
+	return t
+}
+
+fn _unpack(h:vm.Hook,args:[vm.Value],name:str) -> [vm.Value]! {
+	let first = _int(name,args,1,1)?
+	let t = vm._at(args,0)
+	let last = vm._at(args,2).kind==vm.NIL ? (vm._length(h,t)?) : (_int(name,args,2,none)?)
+	let count = _width(h,first,last,true)?
+	let out:[vm.Value] = []
+	for i in 0..count { push(out,_get(h,t,first+i)?) }
+	return out
+}
+
+fn _move(h:vm.Hook,args:[vm.Value],name:str) -> vm.Value! {
+	let first = _int(name,args,1,none)?
+	let last = _int(name,args,2,none)?
+	let start = _int(name,args,3,none)?
+	let t = _table(name,args,0)?
+	let dst = vm._at(args,4).kind==vm.NIL ? t : (_table(name,args,4)?)
+	if first>last { return dst }
+	if first<=0&&last>=MAX+first { fail(_bad(name,2,"too many elements to move")) }
+	if start>MAX-(last-first) { fail(_bad(name,3,"destination wrap around")) }
+	let n = _width(h,first,last,false)?
+	let reverse = start>first&&start<=last&&vm._op("==",t,dst)?.n!=0
+	for i in 0..n {
+		let offset = reverse ? n-1-i : i
+		_set(h,dst,start+offset,_get(h,t,first+offset)?)?
+	}
+	return dst
+}
+
+fn _concat(h:vm.Hook,t:vm.Value,size:long,args:[vm.Value],name:str) -> vm.Value! {
+	let sep = vm._at(args,1)
+	if sep.kind!=vm.NIL&&sep.kind!=vm.STRING&&sep.kind!=vm.INTEGER { fail(_expected(name,args,1,"string")) }
+	let separator = sep.kind==vm.NIL ? "" : vm._display(sep,false)
+	let first = _int(name,args,2,1)?
+	let last = _int(name,args,3,size)?
+	let n = _width(h,first,last,false)?
+	let text:[str] = []
+	for i in 0..n {
+		let v = _get(h,t,first+i)?
+		if v.kind!=vm.STRING&&v.kind!=vm.INTEGER {
+			fail("invalid value ("+base.kind(v)+") at index "+str(first+i)+" in table for 'concat'")
+		}
+		let part = vm._display(v,false)
+		let bytes = len(part)+(i==0 ? 0 : len(separator))
+		if bytes>h.strings.left { fail("twin string budget exceeded") }
+		h.strings.left-=bytes
+		push(text,part)
+	}
+	return vm._text(join(text,separator))
+}
+
+fn call(h:vm.Hook,op,alias:str,args:[vm.Value]) -> [vm.Value]! {
+	let name = starts_with(alias,"table.") ? alias[6..] : alias
+	if op=="table.pack" { return [_pack(h,args)?] }
+	if op=="table.unpack" { return _unpack(h,args,name)? }
+	if op=="table.move" { return [_move(h,args,name)?] }
+	let t = _table(name,args,0)?
+	let size = vm._length(h,t)?
+	if op=="table.concat" { return [_concat(h,t,size,args,name)?] }
+	if op=="table.insert" {
+		// A sparse sequence can have MAX as its border with very few keys.
+		if size==MAX { fail("tick instruction limit exceeded") }
+		if len(args)!=2&&len(args)!=3 { fail("wrong number of arguments to 'insert'") }
+		let pos = len(args)==2 ? size+1 : (_int(name,args,1,none)?)
+		if pos<1||pos>size+1 { fail(_bad(name,1,"position out of bounds")) }
+		let n = _width(h,pos,size,false)?
+		for i in 0..n { _set(h,t,size-i+1,_get(h,t,size-i)?)? }
+		_set(h,t,pos,args[len(args)-1])?
+		return []
+	}
+	let pos = _int(name,args,1,size)?
+	if pos!=size&&(pos<1||size<MAX&&pos>size+1) { fail(_bad(name,1,"position out of bounds")) }
+	let removed = _get(h,t,pos)?
+	let n = _width(h,pos,size-1,false)?
+	for i in 0..n { _set(h,t,pos+i,_get(h,t,pos+i+1)?)? }
+	_set(h,t,pos+n,vm._nil())?
+	return [removed]
+}
