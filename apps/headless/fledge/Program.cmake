@@ -70,7 +70,7 @@ if(NEMI_BUILD_TESTS)
     if(_nemi_headless_kit)
         add_test(NAME fledge_headless_kit_verify COMMAND ${_nemi_kit_verify})
     endif()
-    if(_nemi_headless_kit AND NOT _project_fledge)
+    if(_nemi_headless_kit AND NOT _project_fledge AND NOT NEMI_FLEDGE_RULES)
         add_test(NAME fledge_headless_kit COMMAND "${Python3_EXECUTABLE}" -B
             "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_kit_auto.py" "${_nemi_headless_kit}"
             --arch "${_headless_arch}" --mode "${NEMI_NUMERIC_MODE}")
@@ -176,6 +176,11 @@ if(NEMI_BUILD_TESTS)
                 "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_binding.py" $<TARGET_FILE:nemi_headless> --builtin --mapped)
         elseif(NEMI_FLEDGE_RULES STREQUAL "${PROJECT_SOURCE_DIR}/tests/fledge/rules/lab_rules.fdg"
            AND NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/tests/checksums/games/lua_lab")
+            if(_nemi_headless_kit)
+                add_test(NAME fledge_headless_binding_kit COMMAND "${Python3_EXECUTABLE}" -B
+                    "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_kit_auto.py" "${_nemi_headless_kit}"
+                    --arch "${_headless_arch}" --mode "${NEMI_NUMERIC_MODE}" --lab)
+            endif()
             add_test(NAME fledge_headless_binding COMMAND "${Python3_EXECUTABLE}"
                 "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_binding.py" $<TARGET_FILE:nemi_headless>)
         endif()

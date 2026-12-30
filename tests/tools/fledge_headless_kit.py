@@ -27,6 +27,7 @@ class Kit(unittest.TestCase):
             path.write_text(text, encoding="utf-8")
 
         for name in ("tools/fledge/headless_kit.py", "tools/fledge/build_battle.py",
+                     "tools/fledge/headless_data.py", "tools/pkg/asset_packs.py",
                      "tools/release/release_assets.py", "tools/release/package_engine.py"):
             (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(REPO / name, self.repo / name)
@@ -72,6 +73,27 @@ else:
         self.assertNotIn(str(self.root), output)
         self.assertNotIn("Traceback", output)
         self.assertEqual(result.returncode == 0, success, output)
+
+    def test_map_rule_kit(self):
+        from fledge_headless_rule_sets import create
+        game = self.root / "rule project"
+        create(game)
+        args = ["--rules-project", game, "--rules", game / "ports.json"]
+        self.call(flags=args, success=False)
+        self.kit = self.root / "map kit"
+        self.call("create", flags=args)
+        self.call(flags=args)
+        self.call(success=False)
+        self.call(flags=[*args, "--rules-map", "a.json"], success=False)
+        for name in ("b.fdg", "a.json", "scripts/b.lua", "ports.json", "rules.json"):
+            path = game / name
+            original = path.read_bytes()
+            path.write_bytes(original + b" ")
+            self.call(flags=args, success=False)
+            path.write_bytes(original)
+        relocated = self.root / "relocated"
+        game.rename(relocated)
+        self.call(flags=["--rules-project", relocated, "--rules", relocated / "ports.json"])
 
     def test_bound_project(self):
         project = self.root / "example project"

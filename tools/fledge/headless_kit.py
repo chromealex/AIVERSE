@@ -101,6 +101,34 @@ def bindings(native, pulse_v2):
     return {"project": sources, "pulse_v2": pulse_v2}, args
 
 
+def selection(options):
+    project, flags = bindings(options.native_dir, options.pulse_v2)
+    root, module, name = options.rules_project, options.rules, options.rules_map
+    if not (root or module or name):
+        return project, flags
+    if not root or not module or module.suffix not in (".fdg", ".json"):
+        raise KitError("pair --rules-project with --rules")
+    root = root.resolve(strict=True)
+    if (root / "native").exists() and (not options.native_dir or
+            options.native_dir.resolve() != root / "native"):
+        raise KitError("include the project installers")
+    from tools.fledge.headless_data import inputs
+    from tools.fledge.build_battle import rule_inputs
+
+    index = module if module.suffix == ".json" else None
+    names = inputs(root, bound=True, rules_map=name, index=index)
+    # Store only digests. The same kit works after moving a complete project.
+    # Preserve the registration order and repeated module contents.
+    records = [(entry, digest(root / entry)) for entry in sorted(names)]
+    ports = [digest(path) for path in rule_inputs(root, module)] if index else []
+    identity = [name, module.suffix, digest(module), records, ports]
+    project["rules"] = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+    flags.extend(["--rules-project", root, "--rules", module])
+    if name:
+        flags.extend(["--rules-map", name])
+    return project, flags
+
+
 def metadata(arch, mode):
     # Mirror build_battle.stage_sources and stage_host without staging or
     # importing the compiler. Replay build identity uses the CMake version.
@@ -130,7 +158,7 @@ def payload(directory):
     return result
 
 
-def create(directory, arch, mode, native, pulse_v2):
+def create(directory, arch, mode, options):
     executable = shutil.which(os.environ.get("FLEDGE", ""))
     if not executable:
         raise KitError("set FLEDGE to the pinned release compiler")
@@ -140,7 +168,7 @@ def create(directory, arch, mode, native, pulse_v2):
         raise KitError("expected the release compiler in a Fledge checkout")
     if directory.exists() or directory.is_symlink():
         raise FileExistsError
-    project, flags = bindings(native, pulse_v2)
+    project, flags = selection(options)
     before = metadata(arch, mode) | project
     directory.parent.mkdir(parents=True, exist_ok=True)
     # The compiler writes scratch data adjacent to its output. Only expose
@@ -162,7 +190,7 @@ def create(directory, arch, mode, native, pulse_v2):
             target = directory / path.relative_to(checkout)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, target)
-    if before != (metadata(arch, mode) | bindings(native, pulse_v2)[0]):
+    if before != (metadata(arch, mode) | selection(options)[0]):
         raise KitError("headless inputs changed during generation")
     before["files"] = payload(directory)
     release("scan-paths", "--root", ROOT, "--root", checkout, "--root", directory, directory)
@@ -172,12 +200,12 @@ def create(directory, arch, mode, native, pulse_v2):
         out.write("\n")
 
 
-def verify(directory, arch, mode, native, pulse_v2):
+def verify(directory, arch, mode, options):
     path = directory / "manifest.json"
     if directory.is_symlink() or path.is_symlink() or not path.is_file():
         raise KitError("missing or linked manifest")
     manifest = json.loads(path.read_text(encoding="utf-8"))
-    expected = metadata(arch, mode) | bindings(native, pulse_v2)[0]
+    expected = metadata(arch, mode) | selection(options)[0]
     if not isinstance(manifest, dict) or set(manifest) != set(expected) | {"files"}:
         raise KitError("unexpected manifest structure")
     for key, value in expected.items():
@@ -200,10 +228,18 @@ def main():
     parser.add_argument("--mode", required=True, choices=("deterministic", "float"))
     parser.add_argument("--native-dir", type=Path, help="project native folder with Fledge installers")
     parser.add_argument("--pulse-v2", action="store_true", help="use the alternate Pulse test logic")
+    parser.add_argument("--rules-project", type=Path, help="project with the original simulation scripts")
+    parser.add_argument("--rules", type=Path, help="Fledge registration module or JSON map index")
+    parser.add_argument("--rules-map", help="relative map adding script entries")
     args = parser.parse_args()
+    sys.path.insert(0, str(ROOT))
+    for key in ("native_dir", "rules", "rules_project"):
+        path = getattr(args, key)
+        if path:
+            setattr(args, key, path.absolute())
     try:
         action = create if args.command == "create" else verify
-        action(args.directory.absolute(), args.arch, args.mode, args.native_dir, args.pulse_v2)
+        action(args.directory.absolute(), args.arch, args.mode, args)
     except KitError as error:
         sys.exit("Headless kit: " + str(error))
     except FileExistsError:

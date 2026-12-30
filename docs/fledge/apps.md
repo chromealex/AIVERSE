@@ -2,6 +2,8 @@
 
 Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` and the other `apps`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Compiled rule kits](../agent-handoffs/fledge-apps-rules-kit.md) verify ordered Lua sources, composed rules and per-map Fledge registrations before compiler-free selection.
+
 [Project-specific source kits](../agent-handoffs/fledge-apps-project-kit.md) bind compiled installers, AI modules and Pulse version to the compiler-free headless build.
 
 [Local headless source kit](../agent-handoffs/fledge-apps-headless-kit.md) prepares a generic release translation unit with codec sources and licences, then verifies it against the engine checkout without invoking Fledge. Only trusted local inputs are supported.

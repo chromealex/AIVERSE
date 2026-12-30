@@ -12,7 +12,7 @@ FIXTURE = Path(__file__).resolve().with_name("fledge_headless_targets")
 ROOT = FIXTURE.parents[2]
 
 
-def exercise(kit, mode, arch, work, pulse=None):
+def exercise(kit, mode, arch, work, pulse=None, lab=False):
     for name in ("program.c", "manifest.json"):
         if not (kit / name).is_file():
             raise AssertionError(f"Missing kit file {name}")
@@ -36,7 +36,7 @@ def exercise(kit, mode, arch, work, pulse=None):
     # Change only a private copy. A stale input after configuration must
     # fail the actual target before compiling any of the executable sources.
     copy = work / "stale kit"
-    if not pulse:
+    if not pulse and not lab:
         shutil.copytree(kit, copy)
 
     other_mode = "float" if mode == "deterministic" else "deterministic"
@@ -52,6 +52,30 @@ def exercise(kit, mode, arch, work, pulse=None):
         override = work / "processor.cmake"
         override.write_text('set(CMAKE_SYSTEM_PROCESSOR "${TEST_PROCESSOR}")\n', encoding="utf-8")
         settings = [f"-DCMAKE_PROJECT_HeadlessSelection_INCLUDE={override}"]
+
+    if lab:
+        project = work / "lab project"
+        shutil.copytree(ROOT / "tests/checksums/games/lua_lab", project)
+        rules = work / "rules.fdg"
+        shutil.copyfile(ROOT / "tests/fledge/rules/lab_rules.fdg", rules)
+        configure("ON", f"-DNEMI_FLEDGE_HEADLESS_KIT:PATH={kit}", f"-DNEMI_CONTENT_DIR={project}",
+                  f"-DNEMI_NUMERIC_MODE={mode}", f"-D{processor}={arch}",
+                  f"-DNEMI_FLEDGE_RULES:FILEPATH={rules}", *settings)
+        configure("OFF", "-DNEMI_FLEDGE_RULES=")
+        configure("ON", f"-DNEMI_FLEDGE_RULES:FILEPATH={rules}")
+        for path in (rules, project / "scripts/lib/grid.lua"):
+            saved = path.stat()
+            original = path.read_bytes()
+            path.write_bytes(original + b" ")
+            os.utime(path, ns=(saved.st_atime_ns, saved.st_mtime_ns))
+            checked = subprocess.run(["cmake", "--build", build, "--target", "nemi_headless_kit_check"],
+                                     env=env, text=True, capture_output=True, timeout=120)
+            if not checked.returncode or "incompatible rules" not in checked.stdout + checked.stderr:
+                raise AssertionError("stale project binding passed the kit check")
+            configure("OFF")
+            path.write_bytes(original)
+            configure("ON")
+        return
 
     if pulse:
         project = ROOT / "tests/fledge/pulse"
@@ -105,9 +129,10 @@ def main():
     parser.add_argument("--mode", choices=("deterministic", "float"), required=True)
     parser.add_argument("--arch", choices=("arm64", "x86_64"), required=True)
     parser.add_argument("--pulse", type=int, choices=(1, 2))
+    parser.add_argument("--lab", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="headless-kit-") as directory:
-        exercise(args.kit.resolve(), args.mode, args.arch, Path(directory), args.pulse)
+        exercise(args.kit.resolve(), args.mode, args.arch, Path(directory), args.pulse, args.lab)
 
 
 if __name__ == "__main__":
