@@ -265,17 +265,27 @@ fn heal(g: game.Game, e: pools.Entity, amount: num.Num) -> bool {
 	return true
 }
 
+// UnitVitals.h reads the unit row even when there is no transform.
+fn _vital_row(g: game.Game, e: pools.Entity) -> int {
+	let row = pools.row(g.unit,e)
+	if row<0||!pools.alive(g.living,e) { return -1 }
+	let kind = pools.at(g.unit,row).type_
+	return kind>=0&&kind<len(game_core.rules(g).types) ? row : -1
+}
+
 // 0 kills, as a death of the game does.
 fn set_hp(g: game.Game, e: pools.Entity, hp: num.Num) -> bool {
-	if !lives(g, e) { return false }
+	let row = _vital_row(g,e)
+	if row<0 { return false }
 	let most = game_core.stat(g, e, game_data.Stat.MaxHp)
-	g.unit.data[pools.row(g.unit, e)].hp = num.within(hp, num.zero(), most)
+	g.unit.data[row].hp = num.within(hp, num.zero(), most)
 	return true
 }
 fn set_energy(g: game.Game, e: pools.Entity, energy: num.Num) -> bool {
-	if !lives(g, e) { return false }
+	let row = _vital_row(g,e)
+	if row<0 { return false }
 	let most = type_of(g, e).max_energy
-	g.unit.data[pools.row(g.unit, e)].energy = num.within(energy, num.zero(), most>num.zero() ? most : energy)
+	g.unit.data[row].energy = num.within(energy, num.zero(), most>num.zero() ? most : energy)
 	return true
 }
 // May be more than the building grows to.
