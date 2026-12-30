@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create or verify an unbound headless source kit for a trusted local build.
+"""Create or verify a generic or project-specific headless source kit for a trusted local build.
 
 The manifest detects stale inputs and accidental changes. It does not authenticate
 the producer. Never use an untrusted kit as a build input.
@@ -70,6 +70,37 @@ def source_digest(path):
     return digest(target)
 
 
+def bindings(native, pulse_v2):
+    if native is None:
+        if pulse_v2:
+            raise KitError("Pulse v2 requires the test installer")
+        return {}, []
+    if native.name != "native" or native.is_symlink() or not native.is_dir():
+        raise KitError("expected a project native directory")
+    sources = {}
+    args = []
+    for kind in ("native", "ai"):
+        path = native / f"project_{kind}.fdg"
+        if path.exists() or path.is_symlink():
+            sources[path.name] = digest(path)
+            args.extend(["--" + kind, path])
+    if not sources:
+        raise KitError("no project installers")
+    if "project_ai.fdg" in sources:
+        # Match build_battle.stage_ai_modules, including additions and removals.
+        shared = native.resolve().parent / "fledge"
+        if shared.is_symlink():
+            raise KitError("linked AI directory")
+        for path in shared.glob("*.fdg"):
+            if path.name != "real.fdg" and not path.name.endswith("_fdg.fdg"):
+                sources["fledge/" + path.name] = digest(path)
+    if pulse_v2:
+        if native.resolve() != ROOT / "tests/fledge/pulse/native" or "project_native.fdg" not in sources:
+            raise KitError("Pulse v2 requires the test installer")
+        args.append("--pulse-v2")
+    return {"project": sources, "pulse_v2": pulse_v2}, args
+
+
 def metadata(arch, mode):
     # Mirror build_battle.stage_sources and stage_host without staging or
     # importing the compiler. Replay build identity uses the CMake version.
@@ -99,7 +130,7 @@ def payload(directory):
     return result
 
 
-def create(directory, arch, mode):
+def create(directory, arch, mode, native, pulse_v2):
     executable = shutil.which(os.environ.get("FLEDGE", ""))
     if not executable:
         raise KitError("set FLEDGE to the pinned release compiler")
@@ -109,14 +140,15 @@ def create(directory, arch, mode):
         raise KitError("expected the release compiler in a Fledge checkout")
     if directory.exists() or directory.is_symlink():
         raise FileExistsError
-    before = metadata(arch, mode)
+    project, flags = bindings(native, pulse_v2)
+    before = metadata(arch, mode) | project
     directory.parent.mkdir(parents=True, exist_ok=True)
     # The compiler writes scratch data adjacent to its output. Only expose
     # the translation unit after a successful locked build.
     with tempfile.TemporaryDirectory(dir=directory.parent, prefix=".nemi-kit-") as work:
         program = Path(work) / "program.c"
         subprocess.run([sys.executable, "-B", BUILDER, "--app", "headless", "--emit-c-only",
-                        "--release", "--numeric-mode", mode, "--target-arch", arch, program],
+                        "--release", "--numeric-mode", mode, "--target-arch", arch, *flags, program],
                        cwd=ROOT, env=dict(os.environ, FLEDGE=str(compiler)), check=True,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         directory.mkdir()
@@ -130,7 +162,7 @@ def create(directory, arch, mode):
             target = directory / path.relative_to(checkout)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, target)
-    if before != metadata(arch, mode):
+    if before != (metadata(arch, mode) | bindings(native, pulse_v2)[0]):
         raise KitError("headless inputs changed during generation")
     before["files"] = payload(directory)
     release("scan-paths", "--root", ROOT, "--root", checkout, "--root", directory, directory)
@@ -140,12 +172,12 @@ def create(directory, arch, mode):
         out.write("\n")
 
 
-def verify(directory, arch, mode):
+def verify(directory, arch, mode, native, pulse_v2):
     path = directory / "manifest.json"
     if directory.is_symlink() or path.is_symlink() or not path.is_file():
         raise KitError("missing or linked manifest")
     manifest = json.loads(path.read_text(encoding="utf-8"))
-    expected = metadata(arch, mode)
+    expected = metadata(arch, mode) | bindings(native, pulse_v2)[0]
     if not isinstance(manifest, dict) or set(manifest) != set(expected) | {"files"}:
         raise KitError("unexpected manifest structure")
     for key, value in expected.items():
@@ -166,10 +198,12 @@ def main():
     parser.add_argument("directory", type=Path)
     parser.add_argument("--arch", required=True, choices=("arm64", "x86_64"))
     parser.add_argument("--mode", required=True, choices=("deterministic", "float"))
+    parser.add_argument("--native-dir", type=Path, help="project native folder with Fledge installers")
+    parser.add_argument("--pulse-v2", action="store_true", help="use the alternate Pulse test logic")
     args = parser.parse_args()
     try:
         action = create if args.command == "create" else verify
-        action(args.directory.absolute(), args.arch, args.mode)
+        action(args.directory.absolute(), args.arch, args.mode, args.native_dir, args.pulse_v2)
     except KitError as error:
         sys.exit("Headless kit: " + str(error))
     except FileExistsError:

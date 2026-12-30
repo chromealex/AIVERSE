@@ -2,6 +2,8 @@
 
 Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` and the other `apps`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Project-specific source kits](../agent-handoffs/fledge-apps-project-kit.md) bind compiled installers, AI modules and Pulse version to the compiler-free headless build.
+
 [Local headless source kit](../agent-handoffs/fledge-apps-headless-kit.md) prepares a generic release translation unit with codec sources and licences, then verifies it against the engine checkout without invoking Fledge. Only trusted local inputs are supported.
 
 [Explicit native directory for Fledge projects](../agent-handoffs/fledge-apps-headless-explicit-native.md) accepts exactly the checked project native directory under AUTO. Keep C++ factories, unverified paths and incomplete projects on the existing native or refusal path.

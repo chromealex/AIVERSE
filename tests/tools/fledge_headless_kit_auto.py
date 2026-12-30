@@ -12,7 +12,7 @@ FIXTURE = Path(__file__).resolve().with_name("fledge_headless_targets")
 ROOT = FIXTURE.parents[2]
 
 
-def exercise(kit, mode, arch, work):
+def exercise(kit, mode, arch, work, pulse=None):
     for name in ("program.c", "manifest.json"):
         if not (kit / name).is_file():
             raise AssertionError(f"Missing kit file {name}")
@@ -36,7 +36,8 @@ def exercise(kit, mode, arch, work):
     # Change only a private copy. A stale input after configuration must
     # fail the actual target before compiling any of the executable sources.
     copy = work / "stale kit"
-    shutil.copytree(kit, copy)
+    if not pulse:
+        shutil.copytree(kit, copy)
 
     other_mode = "float" if mode == "deterministic" else "deterministic"
     other_arch = "arm64" if arch == "x86_64" else "x86_64"
@@ -51,6 +52,17 @@ def exercise(kit, mode, arch, work):
         override = work / "processor.cmake"
         override.write_text('set(CMAKE_SYSTEM_PROCESSOR "${TEST_PROCESSOR}")\n', encoding="utf-8")
         settings = [f"-DCMAKE_PROJECT_HeadlessSelection_INCLUDE={override}"]
+
+    if pulse:
+        project = ROOT / "tests/fledge/pulse"
+        configure("ON", f"-DNEMI_FLEDGE_HEADLESS_KIT:PATH={kit}", f"-DNEMI_CONTENT_DIR={project}",
+                  f"-DNEMI_NUMERIC_MODE={mode}", f"-D{processor}={arch}",
+                  f"-DNEMI_TEST_PULSE_V2={pulse - 1}", *settings)
+        configure("OFF", f"-DNEMI_TEST_PULSE_V2={2 - pulse}")
+        configure("ON", f"-DNEMI_TEST_PULSE_V2={pulse - 1}", f"-DNEMI_NATIVE_DIR={project / 'native'}")
+        configure("OFF", "-DNEMI_CONTENT_DIR=templates/skirmish", "-DNEMI_NATIVE_DIR=")
+        configure("ON", f"-DNEMI_CONTENT_DIR={project}")
+        return
 
     # Start with AUTO's uncached default. Every subsequent invocation uses
     # the very same build directory and changes only the option under test.
@@ -92,9 +104,10 @@ def main():
     parser.add_argument("kit", type=Path)
     parser.add_argument("--mode", choices=("deterministic", "float"), required=True)
     parser.add_argument("--arch", choices=("arm64", "x86_64"), required=True)
+    parser.add_argument("--pulse", type=int, choices=(1, 2))
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="headless-kit-") as directory:
-        exercise(args.kit.resolve(), args.mode, args.arch, Path(directory))
+        exercise(args.kit.resolve(), args.mode, args.arch, Path(directory), args.pulse)
 
 
 if __name__ == "__main__":

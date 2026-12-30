@@ -1,5 +1,5 @@
 include("${CMAKE_CURRENT_LIST_DIR}/Runtime.cmake")
-set(NEMI_FLEDGE_HEADLESS_KIT "" CACHE PATH "Trusted generic headless source kit created by tools/fledge/headless_kit.py")
+set(NEMI_FLEDGE_HEADLESS_KIT "" CACHE PATH "Trusted headless source kit created by tools/fledge/headless_kit.py")
 
 # Only switch standard builds. A project can provide its own C++
 # factories and Lua sources, neither of which the standalone compiler reads.
@@ -133,15 +133,16 @@ endfunction()
 function(nemi_headless_kit result)
     set(${result} "" PARENT_SCOPE)
     if(NOT NEMI_FLEDGE_HEADLESS_KIT OR NOT Python3_EXECUTABLE OR CMAKE_SCRIPT_MODE_FILE
-       OR NEMI_FLEDGE_RULES OR NEMI_FLEDGE_RULES_MAP OR NEMI_NATIVE_DIR OR NEMI_NATIVE_HOT_RELOAD
+       OR NEMI_FLEDGE_RULES OR NEMI_FLEDGE_RULES_MAP OR NEMI_NATIVE_HOT_RELOAD
        OR NEMI_PROTECTED_KEY OR NEMI_PROTECT_CONTENT OR NEMI_PROTECT_SERVER_URL)
         return()
     endif()
+    set(installers)
     if(_native_dir)
         file(GLOB installers CONFIGURE_DEPENDS "${_native_dir}/project_native.fdg" "${_native_dir}/project_ai.fdg")
-        if(installers)
-            return()
-        endif()
+    endif()
+    if(NEMI_NATIVE_DIR AND NOT installers)
+        return()
     endif()
     set(_kit_candidate ON)
     nemi_headless_default(eligible)
@@ -152,6 +153,12 @@ function(nemi_headless_kit result)
     get_filename_component(kit "${NEMI_FLEDGE_HEADLESS_KIT}" ABSOLUTE)
     set(verify "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tools/fledge/headless_kit.py"
         verify "${kit}" --arch "${arch}" --mode "${NEMI_NUMERIC_MODE}")
+    if(installers)
+        list(APPEND verify --native-dir "${_native_dir}")
+        if(_native_dir STREQUAL "${PROJECT_SOURCE_DIR}/tests/fledge/pulse/native" AND NEMI_TEST_PULSE_V2)
+            list(APPEND verify --pulse-v2)
+        endif()
+    endif()
     execute_process(COMMAND ${verify} RESULT_VARIABLE status TIMEOUT 90 OUTPUT_QUIET)
     if(status STREQUAL "0")
         set(${result} "${kit}" PARENT_SCOPE)

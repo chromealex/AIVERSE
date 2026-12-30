@@ -34,7 +34,7 @@ class Kit(unittest.TestCase):
         write(self.repo / "apps/headless/fledge/main.fdg", "test entry")
         self.engine = self.repo / "engine/fledge"
         write(self.engine / "generated/VERSION", "test pin")
-        for name in ("fledge.toml", "fledge.lock", "game/system.fdg", "gpu.c", "shared.fdg"):
+        for name in ("fledge.toml", "fledge.lock", "game/system.fdg", "gpu.c", "shared.fdg", "project_native.fdg", "project_ai.fdg"):
             write(self.engine / name, name)
         (self.engine / "alias.fdg").symlink_to("shared.fdg")
         for name in ("LICENSE", "THIRD-PARTY-NOTICES", "std/lib/jpeg.c", "std/lib/png.c",
@@ -54,21 +54,56 @@ else:
     assert sys.argv[6:8] == ["x86_64", "main.fdg"]
     assert Path("locked").exists() and Path("main.fdg").read_text() == "test entry"
     assert "nemi-1.2.3|test_pin|" in Path("standalone_build.fdg").read_text()
+    if Path("project_ai.fdg").read_text() == "policy":
+        assert Path("project_native.fdg").read_text() == "install"
+        assert Path("decision.fdg").read_text() == "plan"
     Path(os.environ["FLEDGE_EMIT_C"]).write_text("int main(void){return 0;}")
 """)
         self.compiler.chmod(0o755)
         self.call("create")
 
-    def call(self, cmd="verify", arch="x86_64", mode="float", success=True):
+    def call(self, cmd="verify", arch="x86_64", mode="float", success=True, flags=()):
         env = dict(os.environ, FLEDGE_HOME=str(self.root / "empty"))
         env["FLEDGE"] = str(self.compiler if cmd == "create" else self.root / "missing")
         result = subprocess.run([sys.executable, "-B", self.repo / "tools/fledge/headless_kit.py",
-                                 cmd, self.kit, "--arch", arch, "--mode", mode],
+                                 cmd, self.kit, "--arch", arch, "--mode", mode, *flags],
                                 capture_output=True, text=True, env=env, timeout=90)
         output = result.stdout + result.stderr
         self.assertNotIn(str(self.root), output)
         self.assertNotIn("Traceback", output)
         self.assertEqual(result.returncode == 0, success, output)
+
+    def test_bound_project(self):
+        project = self.root / "example project"
+        native = project / "native"
+        native.mkdir(parents=True)
+        shared = project / "fledge"
+        shared.mkdir()
+        args = ["--native-dir", native]
+        self.call(flags=args, success=False)
+        installer = native / "project_native.fdg"
+        installer.write_text("install")
+        ai = native / "project_ai.fdg"
+        ai.write_text("policy")
+        decision = shared / "decision.fdg"
+        decision.write_text("plan")
+        self.call(flags=args, success=False)
+        self.kit = self.root / "bound"
+        self.call("create", flags=args)
+        self.call(success=False)
+        self.call(flags=args)
+        self.call(flags=[*args, "--pulse-v2"], success=False)
+        for path in (installer, ai, decision):
+            original = path.read_bytes()
+            path.write_text("changed")
+            self.call(flags=args, success=False)
+            path.write_bytes(original)
+        (shared / "extra.fdg").touch()
+        self.call(flags=args, success=False)
+        (shared / "extra.fdg").rename(shared / "extra_fdg.fdg")
+        self.call(flags=args)
+        ai.rename(native / "disabled")
+        self.call(flags=args, success=False)
 
     def test_local_reuse(self):
         self.call("create", success=False)

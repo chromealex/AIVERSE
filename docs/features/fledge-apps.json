@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-project-kit.md",
     "docs/agent-handoffs/fledge-apps-installer-reconfigure.md",
     "docs/agent-handoffs/fledge-apps-catalog-map-bindings.md",
     "docs/agent-handoffs/fledge-apps-view-closure.md",
