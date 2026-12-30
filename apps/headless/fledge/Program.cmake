@@ -65,6 +65,11 @@ if(NEMI_BUILD_TESTS)
             add_test(NAME fledge_headless_pulse COMMAND "${Python3_EXECUTABLE}" -B
                 "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_pulse.py"
                 --version "${_pulse_version}" $<TARGET_FILE:nemi_headless>)
+        elseif(_native_dir STREQUAL "${PROJECT_SOURCE_DIR}/examples/native/strategy"
+               AND EXISTS "${NEMI_TEMPLATES_DIR}/skirmish/game.json")
+            add_test(NAME fledge_headless_strategy COMMAND "${Python3_EXECUTABLE}" -B
+                "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_strategy.py"
+                $<TARGET_FILE:nemi_headless> "${NEMI_TEMPLATES_DIR}/skirmish")
         elseif(_native_dir STREQUAL "${PROJECT_SOURCE_DIR}/games/bunker-wars/native"
            AND EXISTS "${NEMI_TEMPLATES_DIR}/shroomwars/game.json")
             add_test(NAME fledge_headless_bw_finish COMMAND "${Python3_EXECUTABLE}" -B

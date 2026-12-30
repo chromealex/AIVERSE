@@ -1,0 +1,58 @@
+"""Check the staged strategy_demo project against Strategy.cpp and its saved games."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from fledge_headless_interop import compare
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from tools.libraries.gameplay import read_json
+
+
+def project(template, dest):
+    # tests/libraries/strategy_native.py stages the same project-owned factory.
+    shutil.copytree(template, dest, ignore=shutil.ignore_patterns("native"))
+    shutil.copytree(ROOT / "examples/native/strategy", dest / "native")
+    rules = read_json(dest / "rules.json")
+    rules["nativeModules"] = [{"id": "strategy_demo", "command": 32768, "config": {"rate": 1}}]
+    (dest / "rules.json").write_text(json.dumps(rules), encoding="utf-8")
+
+
+def check(program, root):
+    def run(*options):
+        result = subprocess.run([program, "--project", "skirmish", "--quiet", "--seed", "3",
+                                 "--max-seconds", "12", *options], cwd=root,
+                                timeout=120, text=True, capture_output=True)
+        assert result.returncode == 0, (options, result.stderr[-400:])
+        return result.stdout.splitlines()
+
+    lines = run("--record", "strategy.rpl", "--save", "strategy.sav", "--save-at", "5",
+                "--checksum-log", "strategy.log")
+    log = (root / "strategy.log").read_text(encoding="ascii")
+    assert log.splitlines()[5] == "100 7b44b8fb7e67385f"
+    assert hashlib.sha256(log.encode("ascii")).hexdigest() == (
+        "c1a248f32a3637ab7fc668af48cd0f8a5e10f0711af14a37ed27e6ccae34c819")
+    final = "Checksum: 4897042b5c5d3b07"
+    assert final in lines and final in run("--load", "strategy.sav")
+    assert "Replay OK: 240 ticks, 18 commands, 12 checkpoints" in run("--replay", "strategy.rpl")
+    print("Strategy v4, seed 3, 240 ticks, replay and save OK", flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("runner", type=Path)
+    parser.add_argument("skirmish", type=Path)
+    parser.add_argument("--native", type=Path)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        project(args.skirmish, folder / "skirmish")
+        check(args.runner.resolve(), folder)
+        if args.native:
+            compare(args.native.resolve(), args.runner.resolve(), folder / "skirmish", folder)
