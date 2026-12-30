@@ -29,6 +29,7 @@ use game/fixed
 use game/fog_memory
 use game/game
 use game/game_data
+use game_data as document
 use game/game_state
 use game/grid_fields
 use game/helpers
@@ -107,6 +108,29 @@ struct DeathSpawn {
 struct Item {
 	unit: pools.Entity
 	job: map_grid.MapPathJob
+}
+
+// GameCore::matchMap and MapPlacement belong to the setup, outside
+// snapshots and archives. Keep immutable JSON, never a module's mutable tree.
+struct MapSource { text:str, generated:bool, placed:[pools.Entity] }
+
+fn match_map(g:game.Game) -> str {
+	if let source=g.core.map_source { return source.text }
+	return "null"
+}
+
+fn map_data(g:game.Game) -> document.Node! = document.parse(match_map(g))?
+
+fn generated_map(g:game.Game) -> str? {
+	if let source=g.core.map_source {
+		if source.generated { return source.text }
+	}
+	return none
+}
+
+fn map_placed(g:game.Game) -> [pools.Entity] {
+	if let source=g.core.map_source { return source.placed[..] }
+	return []
 }
 
 struct PathBatch {

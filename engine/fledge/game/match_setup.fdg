@@ -95,7 +95,7 @@ fn _book(text: str) -> rules_doc.Book[num.Num]! {
 	return rules_doc.Book { doc: d, one: num.one(), hears: false, tell: _heard, given: len(d.rows) }
 }
 
-fn _both(rules_, map_: data.Node) -> rules_doc.Book[num.Num]! = _book("{\"rules\":"+data.write(rules_)+",\"map\":"+data.write(map_)+"}")?
+fn _both(rules_: data.Node, map_text:str) -> rules_doc.Book[num.Num]! = _book("{\"rules\":"+data.write(rules_)+",\"map\":"+map_text+"}")?
 
 struct _Rules { book: rules_doc.Book[num.Num], read: rules_data.Rules[num.Num], whole: game_data.Rules }
 
@@ -283,14 +283,19 @@ fn _begin(g: game.Game, w: Wish, rules_, map_: data.Node, policies: [ai_controll
 	g.core.grid = true
 	g.core.gameplay_run = true
 	match_new.resources(g)
-	var both = _both(rules_, map_)?
+	if w.host!=none&&data.member(data.member(map_, "world"), "bodies").kind==data.LIST { fail("map world: planets cannot share a match with actor or voxel systems") }
+	let original=data.write(map_)
+	var text=original
+	var both = _both(rules_, text)?
 	var whole = map_
 	if map_made.wanted(map_) {
-		if w.host!=none&&data.member(data.member(map_, "world"), "bodies").kind==data.LIST { fail("map world: planets cannot share a match with actor or voxel systems") }
 		let own = map_made.made(both, made.whole, w.seed, len(g.side_roster.by_slot)-1, text => _planet(rules_, text, policies))?
 		if own.kind!=data.NOTHING {
-			both = _both(rules_, own)?
-			whole = own
+			// The generator keeps arbitrary project blocks as raw JSON
+			// tokens. Decode them before AI and project hooks inspect them.
+			text=data.write(own)
+			both = _both(rules_, text)?
+			whole = _node(text,"generated map")?
 		}
 	}
 	// GameCore loads the controller against the final generated map before setupMap.
@@ -299,7 +304,10 @@ fn _begin(g: game.Game, w: Wish, rules_, map_: data.Node, policies: [ai_controll
 	let top = doc.At { row: 0 }
 	let s = start.Start { g, r: book.Reader { b: both, names, rate: w.rate }, rules: rules_doc.at(both, top, "rules"), map_: rules_doc.at(both, top, "map"), seed: w.seed, read: made.read }
 	_bodies(s, made.book)?
+	let source=game_core.MapSource {text,generated:text!=original,placed:[]}
+	g.core.map_source=source
 	let placed = map_setup.setup(s, w.host!=none)?
+	source.placed=placed[..]
 	story_setup.triggers_and_zones(s)?
 	story_setup.machines(s)?
 	raid_setup.setup(s)?

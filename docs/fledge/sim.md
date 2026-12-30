@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [GameCore map and placement](../agent-handoffs/fledge-sim-core-map.md) | `game/game.fdg`, `game/game_core.fdg`, `game/match_setup.fdg` | Preserve the resolved match document and authored entity indices at setup, expose generated data to project modules and reject planet arrays for shared hosts |
 | [Worker path searches](../agent-handoffs/fledge-sim-path-workers.md) | `game/map_grid.fdg` | Apply the native lane bound to two and three deferred searches, observe actual concurrent path solves and compare the mixed match with serial execution |
 | [Voxel and HeroDuel registration](../agent-handoffs/fledge-sim-voxel-duel-services.md) | `game/voxel_match.fdg`, `game/battle_duel.fdg` | Nested VoxelHost and top-level HeroDuelModule lookup, command dispatch, rollback and save continuity |
 | [Simulation owners and frame timing](../agent-handoffs/fledge-sim-module-services.md) | `game/system_registration.fdg`, `game/match_run.fdg`, `game/actor_run.fdg` | Typed module and explicit service lookup, isolation of nested hosts and automatic step capture for standalone main-thread frames |

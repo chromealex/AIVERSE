@@ -3,6 +3,10 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-sim-core-map.md",
+    "tests/fledge/modules/core_map_test.fdg",
+    "engine/fledge/game/game_core.fdg",
+    "engine/fledge/game/game.fdg",
     "docs/agent-handoffs/fledge-sim-path-workers.md",
     "tests/fledge/modules/path_workers_test.fdg",
     "docs/agent-handoffs/fledge-sim-voxel-duel-services.md",
