@@ -1,0 +1,114 @@
+// Local Renderer3D edit latency, measured inside Chrome. Observe uploads only.
+// No drawing or changes to the engine's resources or presentation clock.
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const http = require('node:http');
+const path = require('node:path');
+const root = process.argv[2];
+const frames = process.argv[3];
+const types = new Map([
+  ['index.html', 'text/html; charset=utf-8'], ['portrait.js', 'text/javascript'],
+  ['portrait.wasm', 'application/wasm'], ['portrait.data', 'application/octet-stream']
+]);
+for (const name of types.keys()) assert(fs.statSync(path.join(root, name)).isFile());
+if (frames) fs.mkdirSync(frames, {recursive: true});
+
+const server = http.createServer((req, res) => {
+  const name = req.url.slice(1) || 'index.html';
+  if (!types.has(name)) return res.writeHead(404).end();
+  const file = path.join(root, name);
+  res.writeHead(200, {
+    'Content-Type': types.get(name), 'Content-Length': fs.statSync(file).size,
+    'Cache-Control': 'public,max-age=600'
+  });
+  fs.createReadStream(file).pipe(res);
+});
+
+function observeUploads() {
+  const proto = WebGL2RenderingContext.prototype;
+  const upload = proto.bufferSubData;
+  proto.bufferSubData = function(target, ...args) {
+    const sample = window.editSample;
+    if (sample && target === this.ARRAY_BUFFER && !sample.buffer) sample.buffer = performance.now();
+    return upload.call(this, target, ...args);
+  };
+}
+
+function edit([id, value]) {
+  return new Promise((resolve, reject) => {
+    const control = document.getElementById(id);
+    const ready = window.portraitReady;
+    const timeout = setTimeout(() => reject(Error('Missing Renderer3D submission')), 15000);
+    window.portraitReady = (age, side) => {
+      const end = performance.now();
+      window.portraitReady = ready;
+      ready(age, side);
+      const {begin, buffer} = window.editSample;
+      window.editSample = null;
+      requestAnimationFrame(() => {
+        clearTimeout(timeout);
+        resolve({id, value, age: Math.round(age), buffer: buffer ? buffer - begin : null,
+          submit: end - begin, raf: performance.now() - begin});
+      });
+    };
+    control.value = value;
+    window.editSample = {begin: performance.now()};
+    control.dispatchEvent(new Event('input', {bubbles: true}));
+  });
+}
+
+function median(rows, key) {
+  const times = rows.map(r => r[key]).sort((a, b) => a - b);
+  return ((times[Math.floor((times.length - 1) / 2)] + times[Math.floor(times.length / 2)]) / 2).toFixed(1);
+}
+
+async function run(browser) {
+  const page = await browser.newPage({viewport: {width: 1160, height: 860}});
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.addInitScript(observeUploads);
+  for (const visit of ['cold', 'warm']) {
+    const start = Date.now();
+    if (visit === 'cold') await page.goto('http://127.0.0.1:' + server.address().port);
+    else await page.reload();
+    await page.waitForSelector('fieldset:not([disabled])', {timeout: 60000});
+    console.log(visit, 'ready ms', Date.now() - start);
+    const samples = [];
+    for (const [id, values] of [['age', [8, 90, 16, 24, 58, 45, 80, 34]],
+                                 ['press', [30, 80, 0]], ['light', [50, 0]]]) {
+      for (const value of values) {
+        const row = await page.evaluate(edit, [id, value]);
+        assert.equal(row.age, id === 'age' ? value : 34);
+        assert(row.raf >= row.submit && row.submit > 0);
+        if (id !== 'light') assert(row.buffer > 0 && row.buffer <= row.submit);
+        samples.push(row);
+        if (visit === 'cold' && [8, 90, 80, 34].includes(value)) {
+          // Keep the same capture workload with and without a destination.
+          await page.locator('canvas').screenshot(frames ? {path: path.join(frames, id+'-'+value+'.png')} : {});
+        }
+      }
+    }
+    const age = samples.filter(r => r.id === 'age' && r.value !== 34);
+    const press = samples.filter(r => r.id === 'press' && r.value !== 0);
+    console.log(visit, 'age n=7 median ms to upload', median(age,'buffer'),
+      'to submit', median(age,'submit'), 'to next RAF', median(age,'raf'),
+      'first age edit', age[0].submit.toFixed(1), 'pressure n=2 to submit', median(press,'submit'));
+  }
+  assert.equal(errors.length, 0);
+}
+
+server.listen(0, '127.0.0.1', async () => {
+  let browser;
+  try {
+    browser = await chromium.launch({channel: 'chrome', headless: true,
+      args: ['--enable-webgl', '--use-gl=angle', '--use-angle=metal']});
+    await run(browser);
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  } finally {
+    await browser?.close();
+    server.close();
+  }
+});

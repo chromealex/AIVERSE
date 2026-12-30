@@ -47,7 +47,8 @@
     "apps/studio-web/src/App.tsx",
     "apps/studio-web/src/nestedDock.ts",
     "apps/studio-web/tests/pluginWindows.test.mjs",
-    "tests/vivid/portrait_studio.py"
+    "tests/vivid/portrait_studio.py",
+    "tests/vivid/portrait_bench.cjs"
   ],
   "traits": {
     "editable": true,

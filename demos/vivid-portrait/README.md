@@ -41,3 +41,20 @@ At 20 °C set the initial moisture to maximum and watch the cheeks. The three
 second sample sets the film level. Individual beads continue moving at that
 level until another exposure is selected. Compare two frames at −20 °C and
 again after reset. Neither frozen nor dry skin should show moving highlights.
+
+## Edit latency
+
+With Chrome and Playwright installed, run from the engine root.
+
+```sh
+node tests/vivid/portrait_bench.cjs "$BUILD_ROOT/portrait"
+```
+
+An optional second argument names a local output directory for five PNG
+captures. Use the same Chrome and hardware on both revisions. The test
+starts a loopback server and repeats the edits after reload. It samples
+8, 90, 16, 24, 58, 45 and 80 years, then resets to 34. Timings start at
+the range input event. Upload is the first WebGL array buffer update,
+submit is the engine callback after the render pass, and RAF is the
+next browser animation callback. None measures GPU completion. Startup
+uses local files and does not predict download time on a public host.

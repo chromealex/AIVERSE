@@ -2431,3 +2431,23 @@ transient beads. Use the original appearance when starting another character.
 | Work | Reference | GPU or exemption |
 | --- | --- | --- |
 | Bead motion | engine/fledge/vivid_face.fdg via FaceWeather.cpp | GPU-TWIN and SIMD exempt for three fixed scalar paths per entity. Drawing runs as a four-lane material graph compiled to GLSL and MSL. |
+
+### Interactive face shape cost
+
+In HumanFaceShape.cpp, the existing authoring field resolves its 29
+named controls once per edit. A visited bit per source vertex preserves
+first-use ordering across shared primitives and LODs. A point needs only
+its own original vertex while applying the bind-space field. The same
+Jacobian still drives positions, normals, tangents and morph deltas.
+
+| Operation | CPU source | GPU or SIMD scope |
+| --- | --- | --- |
+| Face shape authoring | engine/character/vivid/HumanFaceShape.cpp | GPU-TWIN exempt for CPU bind mesh edits used in picking and export. SIMD exempt for first-visit ordering, scattered skin bindings and sparse brush neighborhoods. |
+
+Run tests/vivid/portrait_bench.cjs as described in the portrait demo.
+On Apple M3 Ultra, Chrome with ANGLE Metal and Release WebAssembly, the
+seven warm age edits had median input-to-upload 249.9 to 55.2 ms and
+input-to-submit 338.8 to 143.1 ms. The two pressure edits went from
+182.2 to 98.4 ms. This compares local samples with the previous build.
+Other activity affected cold timings. Five PNG captures were byte-identical.
+The remaining delay is still noticeable when dragging.
