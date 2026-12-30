@@ -35,6 +35,7 @@ use game/units
 use game/vec
 use game/vision
 use game/world
+use headless_bot_file as sidecar
 use headless_options as cli
 use game/twin_parity
 use playtest_output as output
@@ -249,3 +250,9 @@ fn _run_at(g: game.Game, i: int) {
 		return answer.out
 	} else why { code[0] = 2; return why }
 }
+
+@export(nemi_game_fdg_bot_save) fn bot_save(slots:[long],states:[str]) -> str =
+	sidecar.archive(slots,states)
+
+@export(nemi_game_fdg_bot_load) fn bot_load(text:str,slots:[long],apply:fn(int,str)->bool) -> str! =
+	sidecar.restore(text,slots,apply)

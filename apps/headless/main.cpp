@@ -372,6 +372,10 @@ static int play(const Args& a) {
     rep.dataHash = hashGameData(rulesPath, mapPath);
     rep.seed = a.seed; rep.tickRate = cfg.tickRate; rep.inputDelay = cfg.inputDelayTicks;
 
+    std::vector<int64_t> slots;
+    if (!a.loadFile.empty() || !a.saveFile.empty())
+        for (const auto& bot : bots) slots.push_back(bot.player());
+    const fl_arr_long seats{slots.data(), int64_t(slots.size())};
     if (!a.loadFile.empty()) {
         std::ifstream f(a.loadFile, std::ios::binary);
         std::string bytes((std::istreambuf_iterator<char>(f)), {}), err;
@@ -379,17 +383,17 @@ static int play(const Args& a) {
         if (!a.quiet) std::printf("Loaded %s: t=%us\n", a.loadFile.c_str(), sim.tick() / sim.tickRate());
         // the bots' own state (waves, routes, timers), saved next to the simulation (agent-ai-terrain)
         if (std::ifstream af(a.loadFile + ".ai", std::ios::binary); af) {
-            Json st = Json::parse(std::string((std::istreambuf_iterator<char>(af)), {}));
-            for (auto& b : bots) {
-                const std::string hex = st.getStr(std::to_string(b.player()), "");
-                std::string raw;
-                if (hex.size() % 2 || hex.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) {
-                    std::printf("Load failed: bot %u encoding\n", unsigned(b.player()));
-                    return 2;
-                }
-                for (size_t i = 0; i + 1 < hex.size(); i += 2) raw.push_back(char(std::stoi(hex.substr(i, 2), nullptr, 16)));
-                if (!hex.empty() && !b.loadState(sim,raw)) { std::printf("Load failed: bot %d state\n", int(b.player())); return 2; }
-            }
+            const std::string text((std::istreambuf_iterator<char>(af)), {});
+            struct Host { Simulation& sim; const std::vector<game::ComputerPlayer>& bots; } host{sim, bots};
+            auto apply = [](void* ctx, int32_t i, fl_str raw) noexcept {
+                auto& h = *static_cast<Host*>(ctx);
+                try { return h.bots[size_t(i)].loadState(h.sim, std::string(raw.ptr, size_t(raw.len))); }
+                catch (...) { return false; } // no exception may cross a Fledge callback
+            };
+            fl_str failure{};
+            if (nemi_game_fdg_bot_load({text.data(), int64_t(text.size())}, seats, {apply, &host}, &failure))
+                throw std::runtime_error(nemi_game_fdg_error());
+            if (failure.len) { std::puts(failure.ptr); return 2; }
         }
     }
     std::map<uint16_t, int> ev;
@@ -433,15 +437,13 @@ static int play(const Args& a) {
         if (a.saveAt && sim.tick() == a.saveAt * sim.tickRate() && !a.saveFile.empty()) {
             std::string bytes = sim.serialize();
             std::ofstream(a.saveFile, std::ios::binary) << bytes;
-            Json st = Json::object();
-            for (auto& b : bots) {
-                const std::string raw = b.saveState(sim);
-                std::string hex;
-                static const char* d = "0123456789abcdef";
-                for (unsigned char ch : raw) { hex.push_back(d[ch >> 4]); hex.push_back(d[ch & 15]); }
-                st.set(std::to_string(b.player()), Json::string(hex));
-            }
-            std::ofstream(a.saveFile + ".ai", std::ios::binary) << st.dump();
+            std::vector<std::string> states;
+            for (const auto& bot : bots) states.push_back(bot.saveState(sim));
+            std::vector<fl_str> raw;
+            for (const auto& state : states) raw.push_back({state.data(), int64_t(state.size())});
+            const auto ai = nemi_game_fdg_bot_save(seats, {raw.data(), int64_t(raw.size())});
+            if (!ai.ptr) throw std::runtime_error(nemi_game_fdg_error());
+            std::ofstream(a.saveFile + ".ai", std::ios::binary).write(ai.ptr, ai.len);
             std::printf("Saved %s: t=%us, %zu bytes, checksum %016llx\n", a.saveFile.c_str(), a.saveAt, bytes.size(), (unsigned long long)sim.checksum());
         }
     }

@@ -3,6 +3,9 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/headless_bot_file.fdg",
+    "tests/fledge/modules/headless_save_test.fdg",
+    "docs/agent-handoffs/fledge-apps-headless-bot-file.md",
     "docs/agent-handoffs/fledge-apps-headless-only.md",
     "tests/tools/fledge_headless_only.py",
     "apps/headless/fledge/Only.cmake",

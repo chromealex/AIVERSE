@@ -1,6 +1,6 @@
 // --save, --load and the optional .ai file in apps/headless/main.cpp.
 // GPU-TWIN and SIMD exempt for serial file and seat archive handling.
-use encoding
+use headless_bot_file as sidecar
 use game/computer_player as bot
 use game/computer_player_host as host
 use game/match_run
@@ -17,9 +17,8 @@ fn _sidecar(r: match_run.Run) -> str! {
 	for p in match_run.seats(r) {
 		let raw = host.save_state(r.g, _bot(r, p.slot))
 		if raw=="" { fail($"Save failed: bot {p.slot} state") }
-		data.put(st, str(p.slot), data.text_of(encoding.hex(raw)))
 		let extra = host.continuation(r.g,_bot(r,p.slot))?
-		if extra!="" { data.put(st,"continuation."+str(p.slot),data.text_of(encoding.hex(extra))) }
+		sidecar.put(st,p.slot,raw,extra)
 	}
 	return data.indented(st, 2)
 }
@@ -37,20 +36,10 @@ fn save(r: match_run.Run, path: str, write: fn(str, [u8]) -> bool) -> str! {
 
 fn _restore(r: match_run.Run, st: data.Node) -> ! {
 	for p in match_run.seats(r) {
-		let text = data.text_in(st, str(p.slot), "")
-		if text=="" { continue }
-		if let raw = encoding.from_hex(text) {
-			let key = "continuation."+str(p.slot)
-			var extra = ""
-			if data.has_name(st,key) {
-				let encoded = data.text_in(st,key,"")
-				extra = encoding.from_hex(encoded)??""
-				if extra=="" { fail($"Load failed: bot {p.slot} encoding") }
-			}
-			if !host.load_with_continuation(r.g, _bot(r, p.slot), raw,extra) {
-				fail($"Load failed: bot {p.slot} state")
-			}
-		} else { fail($"Load failed: bot {p.slot} encoding") }
+		let seat = sidecar.read(st,p.slot,true)?
+		if seat.raw!=""&&!host.load_with_continuation(r.g,_bot(r,p.slot),seat.raw,seat.extra) {
+			fail($"Load failed: bot {p.slot} state")
+		}
 	}
 }
 

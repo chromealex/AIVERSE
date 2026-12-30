@@ -2,6 +2,8 @@
 
 Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` and the other `apps`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Bot sidecars](../agent-handoffs/fledge-apps-headless-bot-file.md) share JSON and binary seat formatting with native headless. Check older numeric slot files, optional controller continuations, diagnostics and resumed runs.
+
 [Headless without C++](../agent-handoffs/fledge-apps-headless-only.md) builds the production runner from the repository root with only C and the pinned compiler or verified kit. Exercise project selection, rejected inputs and the same match checks as the desktop build.
 
 [Runtime template lookup](../agent-handoffs/fledge-apps-runtime-templates.md) allows standalone selection for the relative templates fallback and an empty custom setting. Verify environment and project precedence against TemplatesDir.h. Keep other custom install paths on the native host.
