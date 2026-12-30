@@ -52,7 +52,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Check tangential grip and recovery through the shared volume contact projection on CPU and Metal.",
+      "note": "CPU and Metal tangential movement and release tested. Web holds a pose per edit. Further work on age cues and individual droplets.",
       "evidence": []
     },
     "architecture": {
@@ -105,14 +105,14 @@
       "status": "pass",
       "note": "Material detail binding compiled for GLSL and MSL. Verified asymmetric and resting overrides, layered graph budget, neutral bake, native Metal portrait and isolated browser pixel changes.",
       "evidence": [
-        "docs/evidence/vivid-living-face-expression.json",
+        "docs/evidence/vivid-living-face-grip.json",
         "tests/vivid/human_appearance.cpp",
         "docs/agent-handoffs/vivid.md"
       ]
     },
     "performance": {
       "status": "not_run",
-      "note": "Local Chrome first age edit after expressions 1087 ms cold and 314 ms warm. First frost edit 1789 ms. No full performance suite.",
+      "note": "Local Chrome cold and warm age edit 337/327 ms after pointer checks. Full performance suite outstanding.",
       "evidence": []
     },
     "platforms": {
@@ -122,20 +122,22 @@
     },
     "dependencies": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Required vivid-layers-facade has outstanding Studio, inspector, performance and platform checks.",
+      "evidence": [
+        "docs/features/vivid-layers-facade.json"
+      ]
     },
     "headless": {
       "status": "pass",
       "note": "Standalone MCP schema, save, rejected overwrite and reopen with --no-editor. Fledge scalar tests and CPU volume recovery exercised separately.",
       "evidence": [
-        "docs/evidence/vivid-living-face-expression.json",
+        "docs/evidence/vivid-living-face-grip.json",
         "tests/vivid/portrait_mcp.py"
       ]
     },
     "examples": {
       "status": "pass",
-      "note": "Chrome six cold controls including the isolated expression response. Warm age and expression edits and pixel-exact reset checked.",
+      "note": "Chrome mouse and emulated touch, both cheeks, nose miss, release outside, cancel, six controls, warm repeat and reset.",
       "evidence": [
         "demos/vivid-portrait/README.md",
         "demos/vivid-portrait/main.cpp",
@@ -148,9 +150,9 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Seven Mac CTests, MCP, layer edges and catalog on 5ac2ed4d4e.",
+      "note": "Eight Mac CTests, MCP, layer edges and catalog on 54fc148f16.",
       "evidence": [
-        "docs/evidence/vivid-living-face-expression.json"
+        "docs/evidence/vivid-living-face-grip.json"
       ]
     },
     "handoff": {
@@ -185,6 +187,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-expression.json"
+    "docs/evidence/vivid-living-face-grip.json"
   ]
 }

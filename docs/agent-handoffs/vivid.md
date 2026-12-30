@@ -6891,3 +6891,24 @@ channel vs rest were 1651 smile, 1165 anger, 1121 surprise. All changes within
 the face. Surprise affected only forehead rows 160–186. Reset byte-identical.
 Web does not animate the mouth shape. Studio already drives matching actor
 morph channels. Next check tangential cheek motion and interactive recovery.
+
+### Cheek grip · 54fc148f16
+
+The shared cloth volume contact step accepts a kinematic attachment. CPU
+and Metal use the same constraint. FaceContact passes Fledge tangent limits
+and exposes 1–240 tick histories, including free recovery. Max travel 5 mm.
+Fledge handles fixed portrait camera picking. HTML5 uses InputFlow normalized
+coordinates, one captured pointer, held samples on edits and restore on release.
+It does not replay the native free-recovery trajectory. Studio remains slider based.
+
+11 Fledge tests passed. Eight clean Mac CTests in 36.84 s, standalone MCP,
+layers and 354 skills passed. See docs/evidence/vivid-living-face-grip.log.txt.
+CPU diagonal pull recovered within 1 mm. CPU vs Metal on a 72-tick gesture
+within 0.1 mm, positive minimum volume. Chrome local ready 852/647 ms.
+Both cheeks pressed and pulled in cold and warm runs. Nose miss unchanged.
+At fixed pressure the pull changed only the selected half of the canvas.
+Pixel-exact restoration on release, off-canvas release and emulated touch
+end and cancel at 390x844. Chrome warned of a non-cancelable touchcancel event.
+No physical phone check. The required vivid-layers-facade manifest still has
+four open checks. Next verify actual Studio and inspector coverage, appearance
+quality, droplet transport and performance. No release or site publication.
