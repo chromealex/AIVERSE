@@ -6826,3 +6826,16 @@ Earlier Emscripten 6.0.13 wasm32-emscripten output passed a Node age, pressure a
 smoke. The VIVID web asset library built with two macro redefinition warnings and one
 unused variable in generated code. Browser checks pending. Next run the rendered web demo
 and verify the last age calibration there. Neither age endpoint is artist-approved.
+
+### HTML5 portrait · f30c7d912d
+
+Optional nemi_vivid_portrait built with Emscripten 6.0.13 and the verified CC0
+catalog pack. See demos/vivid-portrait/README.md. Initially Chrome captured
+keyboard events before range edits. Scoped form propagation fixed this. Reusing
+the uploaded textures reduced the measured first age edit from 2097 ms to 341 ms
+on this host. Final Chrome local first load 858 ms, reload 616 ms, first age edit
+after reload 321 ms. All four cold edits changed the canvas and reset produced
+a byte-identical initial PNG. Warm age edit changed the frame. Single samples,
+not network budgets. Structural gate passed. No site publish. Web still loads a
+large shared mesh buffer, has one identity and only static control edits.
+Next refine age cues across identities and recheck visual evidence.
