@@ -701,3 +701,10 @@ replay. See [Planet runner](../agent-handoffs/fledge-world-planet-runner.md).
 Keep host, authored map and bank checks in native order. Check that bad
 settings on the same project yield the same first rejection independently
 of component key order. See [process admission](../agent-handoffs/fledge-world-process-admission.md).
+
+### Planet physics checkpoints
+
+Validate the full terrain of each active planet and publish forest motion
+to the existing ECS resource in one transaction. Keep the physics option
+unavailable until the actual Box3D scenes can supply the checkpoints.
+See [planet checkpoints](../agent-handoffs/fledge-world-planet-checkpoints.md).

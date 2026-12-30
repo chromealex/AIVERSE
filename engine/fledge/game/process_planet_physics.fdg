@@ -1,0 +1,81 @@
+// WorldProcessesPlanetPhysicsHost.h and PlanetConsequenceOwner.h.
+// GPU-TWIN and SIMD exempt for serial admission and the ECS commit.
+// No scene handles, contact caches or float state enter the checkpoint.
+use game/num
+use game/pairs
+use game/process_consequences as bodies
+use game/process_frame as frames
+use game/surface
+use game/vec
+use planet_tiles
+use processes
+
+struct Terrain { id:str, index:int, tiles:[int] }
+value struct Checkpoint { key:bodies.Key, motion:bodies.Motion }
+struct Batch { id:str, poses:[Checkpoint] }
+
+// Full-body PlanetTerrainResidency. A standing forest can own a scene
+// with no moving bodies. The caller supplies IDs with nonempty sources.
+fn plan(r:bodies.Runtime,s:surface.Surface,tick,rate:long,standing:[str]) -> [Terrain]? {
+	if s.tab==none||tick<0||tick>=processes.NEVER||rate<10||rate>240||r.value==none { return none }
+	let records = pairs.the(r.value)
+	if len(records.bodies)>bodies.LIMIT { return none }
+	let ids = copy(standing)
+	for b in records.bodies {
+		if b.key.kind!=bodies.PLANT||!bodies.valid(b)||b.key.tick>tick||
+			(b.last!=processes.NEVER&&b.last>=tick) { return none }
+		if !contains(ids,b.body) { push(ids,b.body) }
+	}
+	sort(ids)
+	let out:[Terrain] = []
+	for id in ids {
+		if len(out)>0&&out[len(out)-1].id==id { continue }
+		let index = surface.find_body(s,id)
+		if index<0 { return none }
+		let side = s.bodies[index].face_size
+		if side<2||side>96 { return none }
+		let tiles = planet_tiles.whole(side,256)
+		if len(tiles)==0 { return none }
+		push(out,Terrain {id,index,tiles})
+	}
+	return out
+}
+
+// The coordinate test for a fully resident body. The scene publisher
+// must separately check live tile handles before and after the step.
+fn inside(s:surface.Surface,index:int,p:vec.V3) -> bool {
+	if let f = frames.frame(s,p) {
+		let d = p-surface.anchor(index)
+		let bound = num.of(planet_tiles.LARGEST)
+		return f.body==index&&num.size(d.x)<=bound&&num.size(d.y)<=bound&&num.size(d.z)<=bound
+	}
+	return false
+}
+
+// One batch per active scene in publication order. Captured bodies can
+// arrive in any order. Resolve against the durable, sorted key list.
+fn publish(r:bodies.Runtime,s:surface.Surface,tick,rate:long,standing:[str],output:[Batch]) -> bool {
+	let terrain = plan(r,s,tick,rate,standing)
+	if terrain==none { return false }
+	let active = pairs.the(terrain)
+	if len(output)!=len(active) { return false }
+	let next = bodies.clone(pairs.the(r.value))
+	let seen = array(len(next.bodies),false)
+	for i in 0..len(active) {
+		let batch = output[i]
+		if batch.id!=active[i].id||len(batch.poses)>bodies.LIMIT { return false }
+		for pose in batch.poses {
+			let row = bodies._at(next,pose.key)
+			if row>=len(next.bodies)||seen[row] { return false }
+			let b = next.bodies[row]
+			if !bodies.same(b.key,pose.key)||b.body!=batch.id||!inside(s,active[i].index,pose.motion.position) { return false }
+			b.motion = pose.motion
+			b.last = tick
+			if !bodies.valid(b) { return false }
+			seen[row] = true
+		}
+	}
+	if contains(seen,false) { return false }
+	r.value = next
+	return true
+}

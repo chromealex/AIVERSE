@@ -1,0 +1,89 @@
+use game/archive as ar
+use game/match_run as run
+use game/num
+use game/pairs
+use game/process_consequences as bodies
+use game/process_planet_physics as host
+use game/surface
+use game/vec
+use processes
+
+struct Fixture { s:surface.Surface,r:bodies.Runtime }
+
+fn _setup() -> Fixture! {
+	let terra = surface.BodyDef {
+		id:"terra",kind:surface.BodyKind.Planet,radius:num.of(64),face_size:8,
+		sea_level:num.zero(),orbit_altitude:num.zero(),parent:-1,orbit_radius:num.zero(),
+		orbit_period:num.zero(),orbit_phase:num.zero(),pos:vec.new_v3(),row_base:0,corner_base:0
+	}
+	let moon = surface.clone_body_def(terra)
+	moon.id = "moon"
+	moon.kind = surface.BodyKind.Moon
+	let s = surface.Surface {bodies:[terra,moon],start_body:0,w:0,h:0,corners:[],tab:none}
+	surface.surface_build(s)
+	let r = bodies.install(run.new_run(1,20,0,false,run.Role.Offline))?
+	for i in 0..3 {
+		let b = bodies.blank()
+		b.body = s.bodies[i%2].id
+		b.key = bodies.Key {kind:bodies.PLANT,source:u64(i+1),event:0,revision:1,species:1,tick:7}
+		b.shape = bodies.CAPSULE
+		b.motion.position = surface.cell_center(s,surface.grid_cell(s,i%2,0,3+i,3))
+		assert bodies.stage(pairs.the(r.value),s,b)
+	}
+	return Fixture {s,r}
+}
+
+fn _pose(b:bodies.Body) -> host.Checkpoint {
+	var m = b.motion
+	m.linear.y = num.of(-2)
+	m.position.y = m.position.y-num.one()
+	return host.Checkpoint {key:b.key,motion:m}
+}
+
+test "planet checkpoints require an admitted plant scene on each active body" {
+	let f = _setup()?
+	let a = pairs.the(host.plan(f.r,f.s,7,10,["terra"]))
+	assert len(a)==2&&a[0].id=="moon"&&a[1].id=="terra"&&len(a[1].tiles)==18
+	assert host.plan(f.r,f.s,7,240,[])!=none&&host.plan(f.r,f.s,7,241,[])==none
+	assert host.plan(f.r,f.s,7,9,[])==none&&host.plan(f.r,f.s,6,20,[])==none
+	assert host.plan(f.r,f.s,processes.NEVER,20,[])==none&&host.plan(f.r,f.s,7,20,["other"])==none
+	let b = pairs.the(f.r.value).bodies[0]
+	b.key = bodies.Key {kind:bodies.STRUCTURE,source:1,event:1,revision:0,species:0,tick:7}
+	assert bodies.valid(b)&&host.plan(f.r,f.s,7,20,[])==none
+	f.r.value = bodies.fresh()
+	assert len(pairs.the(host.plan(f.r,f.s,7,20,["moon"])))==1
+	f.s.bodies[1].face_size = 97
+	assert host.plan(f.r,f.s,7,20,["moon"])==none
+}
+
+// checkConsequenceOwner in tests/world_processes_planet_host_test.cpp,
+// extended to two scenes with a failed second commit and a durable reload.
+test "planet checkpoints commit all scenes once and reject partial output" {
+	let f = _setup()?
+	let original = pairs.the(f.r.value)
+	let rows = original.bodies
+	let moon = host.Batch {id:"moon",poses:[_pose(rows[1])]}
+	let a = _pose(rows[0])
+	let b = _pose(rows[2])
+	let terra = host.Batch {id:"terra",poses:[b,a]}
+	var wrong = a
+	wrong.motion.position = rows[1].motion.position
+	var distant = a
+	distant.motion.position = surface.anchor(0)+vec.V3 {x:num.of(1501),y:num.zero(),z:num.zero()}
+	var fast = a
+	fast.motion.linear.x = num.of(1001)
+	for bad in [[a],[a,a],[b,wrong],[b,distant],[b,fast],[b,moon.poses[0]]] {
+		assert !host.publish(f.r,f.s,7,20,[],[moon,host.Batch {id:"terra",poses:bad}])
+		assert pairs.the(f.r.value).bodies[1].last==processes.NEVER
+	}
+	assert host.publish(f.r,f.s,7,20,[],[moon,terra])
+	assert rows[1].last==processes.NEVER&&rows[1].motion.linear.y==num.zero()
+	let saved = ar.writer()
+	bodies.io(saved,pairs.the(f.r.value))
+	let reader = ar.reader(saved.data)
+	f.r.value = bodies.io(reader,bodies.fresh())
+	assert saved.ok&&reader.ok
+	for row in pairs.the(f.r.value).bodies { assert row.last==7&&row.motion.linear.y==num.of(-2) }
+	assert !host.publish(f.r,f.s,7,20,[],[moon,terra])
+	assert host.publish(f.r,f.s,8,20,[],[moon,terra])
+}
