@@ -6,6 +6,7 @@ use game/match_run
 use game/replay
 use game_data as data
 use match_bytes
+use replay_checks as checks
 
 struct Reply { code: int, out, error: str }
 
@@ -53,6 +54,13 @@ fn validated(bytes: [u8], build: str, read: fn(str) -> str!) -> replay.Replay! {
 	fail(decoded.why)
 }
 
+fn _advance(r: match_run.Run, tick: long) -> checks.ReplayMark {
+	while r.g.tick<tick {
+		if !match_run.step(r) { return checks.ReplayMark { tick:-1, value:0 } }
+	}
+	return checks.ReplayMark { tick:r.g.tick, value:match_run.checksum(r) }
+}
+
 fn play(bytes: [u8], build: str, read: fn(str) -> str!, setup: fn(replay.Replay) -> match_run.Run!) -> Reply {
 	if let rep = validated(bytes, build, read) {
 		if let r = setup(rep) {
@@ -62,17 +70,10 @@ fn play(bytes: [u8], build: str, read: fn(str) -> str!, setup: fn(replay.Replay)
 				// Explicit replay worlds consume exact frame stamps.
 				for c in rep.commands { match_run.inject(r,c) }
 			}
-			var at = 0
-			while r.g.tick<rep.end {
-				if !match_run.step(r) { return _bad("cannot step match") }
-				if at<len(rep.sums)&&rep.sums[at].tick==r.g.tick {
-					if match_run.checksum(r)!=rep.sums[at].value { return Reply { code: 1, out: $"DESYNC at tick {r.g.tick}", error: "" } }
-					at++
-				}
-			}
-			let ok = match_run.checksum(r)==rep.last_sum
-			let status = ok ? "OK" : "MISMATCH"
-			return Reply { code: ok ? 0 : 1, out: $"Replay {status}: {r.g.tick} ticks, {len(rep.commands)} commands, {at} checkpoints", error: "" }
+			let result = checks.play(r.g.tick,sums.last(rep),len(rep.commands),len(rep.sums),
+				i=>sums.mark(rep.sums[i]),tick=>_advance(r,tick))
+			if result.code==2 { return Reply { code:2, out:"", error:result.line } }
+			return Reply { code:result.code, out:result.line, error:"" }
 		} else error { return Reply { code: 2, out: "", error: "error: "+error } }
 	} else error { return _bad(error) }
 }

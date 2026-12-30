@@ -12,6 +12,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -297,6 +298,12 @@ static int playtestReport(const Args& a) {
     return summary.getBool("failed") ? 1 : 0;
 }
 
+static ReplayMark replayMark(void* context, int32_t i) {
+    auto& rep = *static_cast<Replay*>(context);
+    auto [tick, sum] = i < 0 ? std::pair{rep.endTick, rep.finalChecksum} : rep.checksums[size_t(i)];
+    return {tick, std::bit_cast<int64_t>(sum)};
+}
+
 static int play(const Args& a) {
     Json manifest = Json::parseFile(a.project + "/game.json");
     std::string rulesPath = a.project + "/" + manifest.getStr("rules", "rules.json");
@@ -470,11 +477,8 @@ static int play(const Args& a) {
         for (auto& [t, us] : stepTimes) f << t << ' ' << us << '\n';
     }
     if (!a.checksumLog.empty()) {
-        std::ofstream f(a.checksumLog);
-        f << "# tickRate " << sim.tickRate() << '\n';
-        char line[48];
-        for (auto& [t, h] : rep.checksums) { std::snprintf(line, sizeof line, "%u %016llx\n", t, (unsigned long long)h); f << line; }
-        std::snprintf(line, sizeof line, "%u %016llx\n", rep.endTick, (unsigned long long)rep.finalChecksum); f << line;
+        const auto text = nemi_game_fdg_checkpoint_log(sim.tickRate(), replayMark(&rep, -1), int32_t(rep.checksums.size()), {replayMark, &rep});
+        std::ofstream(a.checksumLog).write(text.ptr, text.len);
     }
     std::printf("Checksum: %016llx\n", (unsigned long long)rep.finalChecksum);
     if (!a.record.empty()) {
@@ -529,20 +533,23 @@ static int replay(const Args& a) {
     if (hashGameData(rep.rulesPath, rep.mapPath) != rep.dataHash) { std::fprintf(stderr, "replay: data files changed\n"); return 2; }
     if (!rep.playableHere(&err)) { std::fprintf(stderr, "replay: %s\n", err.c_str()); return 2; }
     if (!a.desyncReport.empty()) return desyncReport(a, rep);
-    auto simPtr = replaySimulation(rep);
-    Simulation& sim = *simPtr;
-    for (auto& c : rep.commands) sim.submit(c);
-    size_t ci = 0;
-    while (sim.tick() < rep.endTick) {
-        sim.step();
-        if (ci < rep.checksums.size() && rep.checksums[ci].first == sim.tick()) {
-            if (sim.checksum() != rep.checksums[ci].second) { std::printf("DESYNC at tick %u\n", sim.tick()); return 1; }
-            ++ci;
-        }
-    }
-    bool ok = sim.checksum() == rep.finalChecksum;
-    std::printf("Replay %s: %u ticks, %zu commands, %zu checkpoints\n", ok ? "OK" : "MISMATCH", sim.tick(), rep.commands.size(), ci);
-    return ok ? 0 : 1;
+    auto sim = replaySimulation(rep);
+    for (auto& c : rep.commands) sim->submit(c);
+    // Keep exceptions inside the C++ host while Fledge owns the checkpoint cursor.
+    struct Playback { Simulation& sim; std::exception_ptr error; } host{*sim, {}};
+    auto advance = [](void* context, int64_t tick) -> ReplayMark {
+        auto& h = *static_cast<Playback*>(context);
+        try {
+            while (h.sim.tick() < tick) h.sim.step();
+            return {h.sim.tick(), std::bit_cast<int64_t>(h.sim.checksum())};
+        } catch (...) { h.error = std::current_exception(); return {-1, 0}; }
+    };
+    int64_t code = 2;
+    const auto text = nemi_game_fdg_play_recording(sim->tick(), replayMark(&rep, -1), rep.commands.size(),
+        int32_t(rep.checksums.size()), {replayMark, &rep}, {advance, &host}, {&code, 1});
+    if (host.error) std::rethrow_exception(host.error);
+    std::fprintf(code == 2 ? stderr : stdout, "%.*s\n", int(text.len), text.ptr);
+    return int(code);
 }
 
 #include "ActorRunner.h"

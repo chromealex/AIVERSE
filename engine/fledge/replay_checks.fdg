@@ -1,0 +1,40 @@
+// The offline replay cursor and the --checksum-log format of apps/headless.
+// GPU-TWIN and SIMD exempt: ordered input, stop on the first mismatch.
+use relaunch
+
+struct ReplayMark { tick, value: long }
+struct Verdict { code: int, line: str }
+
+fn _line(m: ReplayMark) -> str = str(m.tick)+" "+relaunch.hex16(m.value)+"\n"
+
+fn log(rate: long, last: ReplayMark, count: int, get_mark: fn(int) -> ReplayMark) -> str {
+	let rows = ["# tickRate "+str(rate)+"\n"]
+	for i in 0..count { push(rows,_line(get_mark(i))) }
+	// The final row is unconditional, even when it repeats the last checkpoint.
+	push(rows,_line(last))
+	return join(rows,"")
+}
+
+// Subscribers supply an already initialized simulation with submitted commands.
+// Advance only as far as the next checkpoint. A stale (including duplicate)
+// checkpoint blocks the cursor in the old per-tick loop. Never sort or skip it.
+fn play(start: long, last: ReplayMark, commands: long, count: int,
+	get_mark: fn(int) -> ReplayMark, advance: fn(long) -> ReplayMark) -> Verdict {
+	var at = 0
+	var current = ReplayMark { tick:start, value:0 }
+	while at<count&&current.tick<last.tick {
+		let mark = get_mark(at)
+		if mark.tick<=current.tick||mark.tick>last.tick { break }
+		current = advance(mark.tick)
+		if current.tick!=mark.tick { return Verdict { code:2, line:"replay: cannot step match" } }
+		if current.value!=mark.value { return Verdict { code:1, line:$"DESYNC at tick {mark.tick}" } }
+		at++
+	}
+	// A final checkpoint already sampled the terminal state.
+	let target_tick = max(start,last.tick)
+	let end = at>0&&current.tick==target_tick ? current : advance(target_tick)
+	if end.tick!=target_tick { return Verdict { code:2, line:"replay: cannot step match" } }
+	let ok = end.value==last.value
+	let status = ok ? "OK" : "MISMATCH"
+	return Verdict { code:ok ? 0 : 1, line:$"Replay {status}: {end.tick} ticks, {commands} commands, {at} checkpoints" }
+}

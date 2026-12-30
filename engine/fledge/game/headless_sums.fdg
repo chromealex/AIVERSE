@@ -6,6 +6,7 @@ use game/match_run
 use game/replay
 use match_bytes
 use relaunch
+use replay_checks as checks
 
 fn begin(r: match_run.Run, build: str) -> replay.Replay {
 	let rep = replay.new_replay(build)
@@ -30,15 +31,11 @@ fn finish(rep: replay.Replay, r: match_run.Run) {
 	rep.commands = map(r.executed, c => command.clone_command(c))
 }
 
-fn _line(tick, sum: long) -> str = str(tick)+" "+relaunch.hex16(sum)+"\n"
+fn mark(m: replay.Sum) -> checks.ReplayMark = checks.ReplayMark { tick:m.tick, value:m.value }
+fn last(rep: replay.Replay) -> checks.ReplayMark = checks.ReplayMark { tick:rep.end, value:rep.last_sum }
 
-// The final row is unconditional, even when it repeats the last checkpoint.
-fn log(rep: replay.Replay) -> str {
-	let rows = ["# tickRate "+str(rep.tick_rate)+"\n"]
-	for s in rep.sums { push(rows, _line(s.tick, s.value)) }
-	push(rows, _line(rep.end, rep.last_sum))
-	return join(rows, "")
-}
+fn log(rep: replay.Replay) -> str =
+	checks.log(rep.tick_rate,last(rep),len(rep.sums),i=>mark(rep.sums[i]))
 
 // The line sent to stdout even in quiet mode. The host appends the newline.
 fn summary(rep: replay.Replay) -> str = "Checksum: "+relaunch.hex16(rep.last_sum)

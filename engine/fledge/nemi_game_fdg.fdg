@@ -18,6 +18,7 @@ use game/game
 use game/game_core
 use game/grid_fields
 use game/headless_bench
+use replay_checks as checks
 use game/heat_map
 use game/lanes
 use game/mech
@@ -206,6 +207,16 @@ fn _run_at(g: game.Game, i: int) {
 	headless_bench.describe(s,tick,rate,lines)
 	near[0] = s.near
 	return join(lines,"\n")
+}
+
+@export(nemi_game_fdg_checkpoint_log) fn checkpoint_log(rate:long, last:checks.ReplayMark, count:int,
+	get_mark:fn(int)->checks.ReplayMark) -> str = checks.log(rate,last,count,get_mark)
+
+@export(nemi_game_fdg_play_recording) fn play_recording(start:long, last:checks.ReplayMark, commands:long, count:int,
+	get_mark:fn(int)->checks.ReplayMark, advance:fn(long)->checks.ReplayMark, code:[long]) -> str {
+	let result = checks.play(start,last,commands,count,get_mark,advance)
+	code[0] = result.code
+	return result.line
 }
 
 // The native host retains its own simulation, snapshots and file handles.
