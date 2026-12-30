@@ -1470,7 +1470,13 @@ fn solve_path(me: MapGrid, j: MapPathJob, s: PathSearch) {
 	}
 	let plane = _flat_plane(me,s)
 	if !found {
-		let result = outside.flat_way(s.cells,plane,j.gx,j.gy,j.end_a,index(me,j.gx,j.gy),j.max_nodes)
+		let guess = engine_ways.Straight {width:me.w,x:j.gx,y:j.gy}
+		let result = outside.flat_search(s.cells,plane,guess,j.end_a,index(me,j.gx,j.gy),j.max_nodes)
+		if !j.goal_ok&&j.end_b>=0&&j.end_b<len(plane.open)&&plane.open[j.end_b]==0 {
+			engine_ways.finish_blocked(result,plane,guess)
+		} else {
+			engine_ways.finish_flat(result,plane.land,plane.body,guess)
+		}
 		found = result.state==engine_ways.FOUND
 		cells2 = engine_ways.cells(result)
 	}
