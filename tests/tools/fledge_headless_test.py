@@ -85,6 +85,17 @@ def exercise(program, root, numeric_mode="deterministic", target_arch=None):
         else:
             assert "replay" not in report and "replayCommand" in report
             assert (run_dir / "replays/arena-s7.rpl").is_dir()
+    sparse = {
+        "size": [8, 8],
+        "terrain": {"rows": ["########"] * 3 + ["####..##"] + ["########"] * 4},
+        "players": [{"team": 1}, {"team": 2}], "entities": [],
+    }
+    (root / project / "sparse.json").write_text(json.dumps(sparse))
+    bench = [*options, "--quiet", "--map", "sparse.json"]
+    paths = invoke(*bench, "--bench-paths", "2")
+    nav = invoke(*bench, "--bench-nav", "2")
+    assert paths.count("2 queries: found=2 ") == 4, paths
+    assert "Map 8x8, 1 queries (ground layer)" in nav, nav
     playback = invoke("--replay", "one.rpl")
     assert playback == "Replay OK: 60 ticks, 0 commands, 3 checkpoints\n"
     (root / project / "base.json").write_text("{}")
