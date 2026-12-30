@@ -105,14 +105,45 @@ fn call(h:vm.Hook,callee:vm.Value,args:[vm.Value],name:str) -> [vm.Value]! {
 	return [key,_lookup(h,walk.source,key)?]
 }
 
-// The control value survives assignments to visible loop locals. Only nil
-// ends the loop. Each callback consumes budget even with an empty body.
+// Lua checks the fourth value before the first step, then reads the raw
+// method again at scope exit, even with a protected metatable.
+fn _close_method(h:vm.Hook,token:vm.Value) -> vm.Value! {
+	let meta = base._meta(h,token)
+	if meta.kind==vm.NIL { return vm._nil() }
+	return vm._index(h,meta,vm._text("__close"))?
+}
+
 fn generic_loop(h:vm.Hook,g:game.Game,node:syntax.Node) -> bool! {
 	let inputs = vm._values(h,g,node.args[0].args,0)?
+	let token = vm._at(inputs,3)
+	if !vm._truth(token) { return _iterate(h,g,node,inputs)? }
+	if _close_method(h,token)?.kind==vm.NIL {
+		fail("variable '(for state)' got a non-closable value")
+	}
+	let mark = len(h.locals)
+	var returned = false
+	var error:str? = none
+	if let result = _iterate(h,g,node,inputs) { returned = result }
+	else why { error = why }
+	while len(h.locals)>mark { pop(h.locals) }
+	let line = h.line
+	var reason = vm._nil()
+	if let why = error { reason = vm._text(vm.located(h,why)) }
+	vm._spend(h)?
+	if h.depth>=vm.MAX_CALLS { fail("twin call depth exceeded") }
+	let method = _close_method(h,token)?
+	vm._call_value(h,g,method,[token,reason],"__close")?
+	h.line = line
+	if let why = error { fail(why) }
+	return returned
+}
+
+// The control value survives assignments to visible loop locals. Only nil
+// ends the loop. Each callback consumes budget even with an empty body.
+fn _iterate(h:vm.Hook,g:game.Game,node:syntax.Node,inputs:[vm.Value]) -> bool! {
 	let step = vm._at(inputs,0)
 	let state = vm._at(inputs,1)
 	var control = vm._at(inputs,2)
-	if vm._truth(vm._at(inputs,3)) { fail("twin: closing iterators are unsupported") }
 	let mark = len(h.locals)
 	let name = node.args[1].text
 	let extra = node.args[1].args
