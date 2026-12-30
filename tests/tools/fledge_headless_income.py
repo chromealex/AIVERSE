@@ -97,7 +97,16 @@ local function payout(player, resource, amount)
     return player, resource, extract()
 end
 """ + original.replace("game.give(p, resource, amount)", "game.give(payout(p, resource, amount))")
-    assert all("game.give(payout(" in source for source in (multiple, variadic, scoped))
+    methods = """local HALF <const> = fx('0.5')
+local function payout(player, resource, amount)
+    local ratio = fx.new(1, 2)
+    if not fx.is(amount) or HALF:rawof() ~= ratio:rawof() then error('fx') end
+    local one = fx(-4):abs():sqrt():min(1)
+    if one:rawof() ~= fx.ONE_RAW then error('unit') end
+    return player, resource, fx.lerp(amount - one, amount + one, ratio)
+end
+""" + original.replace("game.give(p, resource, amount)", "game.give(payout(p, resource, amount))")
+    assert all("game.give(payout(" in source for source in (multiple, variadic, scoped, methods))
     with tempfile.TemporaryDirectory() as temp:
         project = Path(temp)
         (project / "native").mkdir()
@@ -111,7 +120,7 @@ end
             assert all(row == reports[0] for row in reports), reports
             if source == original:
                 for runner in args.runner:
-                    for helper in (multiple, variadic, scoped):
+                    for helper in (multiple, variadic, scoped, methods):
                         assert check(project, runner.resolve(), helper, cap) == reports[0]
             if reference is None:
                 reference = reports[0]
