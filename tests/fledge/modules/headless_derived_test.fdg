@@ -1,5 +1,6 @@
 // tests/game/ecs_derived.cpp flat. Observe the actual match scratch, not
 // the C++ mirror of data that no longer crosses the language boundary.
+use game/vision
 use game/components as unit
 use game/game
 use game/game_data as kinds
@@ -159,3 +160,18 @@ fn _drift(height:bool) -> ! {
 
 test "derived planet shell drift" { _drift(false)? }
 test "derived planet conserved water drift" { _drift(true)? }
+
+fn _compare_vision(a,b:setup.Played) {
+	a.run.g.core.vision_debug = vision.debug_mode("check")
+	b.run.g.core.vision_debug = vision.debug_mode("ref")
+	assert a.run.g.core.vision_debug==2&&b.run.g.core.vision_debug==1
+	assert vision.debug_mode("REF")==0&&vision.debug_mode("")==0
+	for i in 0..12 {
+		assert run.step(a.run)&&run.step(b.run)
+		assert run.checksum(a.run)==run.checksum(b.run)
+	}
+	assert str(run.write(a.run))==str(run.write(b.run))
+}
+
+test "vision diagnostics flat" { _compare_vision(_match()?,_match()?) }
+test "vision diagnostics planet" { _compare_vision(_planet(false)?,_planet(false)?) }

@@ -58,7 +58,7 @@ fn _sections(words: [long], detail: int, names: [u8]) -> [d.DesyncPart] {
 }
 
 fn _capture(a: options.Args, rep: replay.Replay, build: str, read: fn(str) -> str!, write: fn(str, [u8]) -> bool) -> files.Reply! {
-	let r = projects.restore_configured(rep, read, -1, a.planet_hpa)?
+	let r = projects.restore_diagnostic(rep, read, -1, a.planet_hpa, a.vision_debug)?
 	for c in rep.commands { sim.inject(r, c) }
 	let target = min(a.desync_at, rep.end)
 	while r.g.tick<target { if !sim.step(r) { fail("cannot step match") } }

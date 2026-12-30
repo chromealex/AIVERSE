@@ -18,7 +18,6 @@ use game/planet_sight
 use game/pools
 use game/sides
 use game/surface
-use game/texts
 use game/vec
 
 const TILE: int = 16
@@ -253,7 +252,7 @@ fn vision_pass(g: game.Game, rules: game_data.Rules) {
 		}
 		pairs.clear(sides.of(g, g.side_visible_cells, p).cells)
 	}
-	let dbg = game_core.vision_reference(g) ? 1 : vision_debug_mode()
+	let dbg = game_core.vision_reference(g) ? 1 : g.core.vision_debug
 	if dbg==1 {
 		if gs.grid.surf!=none {
 			vision_sphere_ref(g, rules)
@@ -839,15 +838,8 @@ fn vision_flat_fast(g: game.Game, rules: game_data.Rules) {
 	}
 }
 
-fn _step_vision_debug_mode() -> int {
-	let v = ""
-	return v=="" ? 0 : (texts.order(v, "ref")==0 ? 1 : (texts.order(v, "check")==0 ? 2 : 0))
-}
-
-fn vision_debug_mode() -> int {
-	// NEMI_VISION=ref: reference only, NEMI_VISION=check: both, abort on a difference
-	return _step_vision_debug_mode()
-}
+// Host diagnostics are local to the run, outside saves and checksums.
+fn debug_mode(value: str) -> int = value=="ref" ? 1 : (value=="check" ? 2 : 0)
 
 fn clear_dirty(me: VisionCache) {
 	for t in me.dirty_list {

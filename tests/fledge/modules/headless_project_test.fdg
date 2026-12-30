@@ -70,3 +70,14 @@ test "headless project: planet path override reaches replay and explicit CLI win
 	let on = project.restore_configured(rep,read,0,b.planet_hpa)?
 	assert pairs.the(on.g.state).grid.sphere_hpa_min_cells==0
 }
+
+test "headless project: vision diagnostics survive host dispatch only" {
+	let read = _read(_files())
+	let a = cli.usual("p")
+	a.vision_debug = 2
+	let p = project.open(a,read)?
+	let rep = headless_replay.recording(p.run,"test",p.module,p.rules_path,p.map_path,read)
+	assert p.run.g.core.vision_debug==2
+	assert project.restore_diagnostic(rep,read,0,-1,1)?.g.core.vision_debug==1
+	assert project.restore(rep,read)?.g.core.vision_debug==0
+}

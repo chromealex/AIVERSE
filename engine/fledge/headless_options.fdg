@@ -17,7 +17,7 @@ struct Args {
 	save_file, load_file: str
 	save_at, restore_at, restore_ticks: long
 	verify_restore, cow_snapshots: bool
-	bench_paths, bench_clear, bench_nav, bench_body, bench_group, bench_flow, planet_hpa: int
+	bench_paths, bench_clear, bench_nav, bench_body, bench_group, bench_flow, planet_hpa, vision_debug: int
 	bench_ratio: num.Num
 	checksum_log, tick_times: str
 	workers: int
@@ -34,7 +34,7 @@ fn usual(default_project: str) -> Args = Args {
 	desync_report: "", desync_diff_a: "", desync_diff_b: "", desync_at: 4294967295, desync_detail: 2, desync_state: false
 	generate: "", symmetry: "auto", gen_out: "", gen_params: "", generated_path: "", players: 0, seed: 1, max_seconds: 1800
 	save_file: "", load_file: "", save_at: 0, restore_at: 0, restore_ticks: 100, verify_restore: false, cow_snapshots: false
-	bench_paths: 0, bench_clear: 0, bench_nav: 0, bench_body: -1, bench_group: 0, bench_flow: -1, planet_hpa: -1, bench_ratio: num.zero()
+	bench_paths: 0, bench_clear: 0, bench_nav: 0, bench_body: -1, bench_group: 0, bench_flow: -1, planet_hpa: -1, vision_debug: 0, bench_ratio: num.zero()
 	checksum_log: "", tick_times: "", workers: -1, profile: false, quiet: false, dump: false
 	lua_twin_parity: false, require_twins: false, twin_ticks: 1200
 	playtest: "", playtest_report: "", softlock: "", difficulty: 1

@@ -118,6 +118,7 @@ struct Core {
 	systems: system_registration.SystemRegistration?
 	triggers: triggers.TriggerSet?
 	vision_ref: bool
+	vision_debug: int
 	vision_token: long
 }
 
@@ -527,7 +528,7 @@ fn _empty(world: ecs_world.World) -> Game {
 		events: [],
 		sent: [],
 		side_roster: sides.Roster { by_slot: [] },
-		core: Core { ai_kind: none, ai_factory: none, async_device: none, async_stats: game_core.new_async_compute_stats(), avoidance_job: none, avoidance_job_seq: 0, compute: compute_choice.Context { profiler: none, policy: none }, compute_device: none, gameplay_run: false, generic_separation: false, grid: false, modes: none, native: native.new_native_modules(), native_filtering: false, orca_async: none, orca_gpu: none, path_batch: game_core.new_path_batch(), rules: none, script: none, systems: none, triggers: none, vision_ref: false, vision_token: 0 },
+		core: Core { ai_kind: none, ai_factory: none, async_device: none, async_stats: game_core.new_async_compute_stats(), avoidance_job: none, avoidance_job_seq: 0, compute: compute_choice.Context { profiler: none, policy: none }, compute_device: none, gameplay_run: false, generic_separation: false, grid: false, modes: none, native: native.new_native_modules(), native_filtering: false, orca_async: none, orca_gpu: none, path_batch: game_core.new_path_batch(), rules: none, script: none, systems: none, triggers: none, vision_ref: false, vision_debug: 0, vision_token: 0 },
 		ability_state: pools.pool(() => components.new_ability_state()),
 		advancer: pools.pool(() => components.new_advancer()),
 		altitude: pools.pool(() => mech.new_altitude()),

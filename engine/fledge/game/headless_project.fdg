@@ -77,6 +77,7 @@ fn start(w:match_setup.Wish, asset:fn(str)->str!) -> match_run.Run! = _launch(w,
 fn open(a: cli.Args, read: fn(str) -> str!) -> Project! {
 	let p = prepare(a, read)?
 	let game = _launch(p.wish,name=>read(a.project+"/"+name))?
+	game.run.g.core.vision_debug = a.vision_debug
 	match_run.set_path_workers(game.run, a.workers)
 	return Project {run:game.run,module:p.module,rules_path:p.rules_path,map_path:p.map_path,generated:game.generated}
 }
@@ -85,10 +86,14 @@ fn open(a: cli.Args, read: fn(str) -> str!) -> Project! {
 // parent of the recorded rules path, without consulting the current manifest.
 fn restore(rep: replay.Replay, read: fn(str) -> str!) -> match_run.Run! = restore_configured(rep, read, -1, -1)
 
-fn restore_configured(rep: replay.Replay, read: fn(str) -> str!, workers, ways: int) -> match_run.Run! {
+fn restore_configured(rep: replay.Replay, read: fn(str) -> str!, workers, ways: int) -> match_run.Run! =
+	restore_diagnostic(rep, read, workers, ways, 0)
+
+fn restore_diagnostic(rep: replay.Replay, read: fn(str) -> str!, workers, ways, debug: int) -> match_run.Run! {
 	let wish = _wish(rep.module, rep.rules_path, rep.map_path, data.folder_of(rep.rules_path), read, rep.seed, rep.tick_rate==0 ? 20 : rep.tick_rate, rep.delay, match_run.Role.Replay, -1, ways)?
 	let root = data.folder_of(rep.rules_path)
 	let run = start(wish,name=>read(root+name))?
+	run.g.core.vision_debug = debug
 	match_run.set_path_workers(run, workers)
 	return run
 }

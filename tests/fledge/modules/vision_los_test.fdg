@@ -1,0 +1,17 @@
+use game/vision_los as los
+use game/fog_sight as viewer
+
+test "viewer mask clips edges and respects blockers" {
+	let eye = viewer.SightEye {x:0,y:0,r:2,height:1}
+	let box = los.cells([0,5,0,0,0,0],[0,0,0,0,0,0],[],3,2,1,1,eye,0)
+	assert len(box)==25&&box[11]==0&&box[12]==1&&box[13]==1&&box[14]==0
+	assert box[17]==1&&box[18]==1&&box[19]==0
+}
+
+test "viewer level ellipse and negative radius" {
+	let eye = viewer.SightEye {x:0,y:0,r:2,height:1}
+	let box = los.cells([],[],[1,2,0,1,0,0],3,2,4,0,eye,2)
+	assert box[12]==1&&box[13]==0&&box[14]==1&&box[17]==1&&box[18]==0
+	eye.r = -1
+	assert len(los.cells([],[],[],0,0,1,0,eye,0))==0
+}
