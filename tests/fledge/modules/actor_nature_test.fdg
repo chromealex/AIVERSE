@@ -1,0 +1,58 @@
+use digests
+use game/headless_cli as cli
+use game/num
+use match_bytes
+
+// Native ActorRunner.h on the same loose files with NEMI_SIM_PHYSIS on.
+// Keep field order: ActorHost hashes the compact JSON.
+const MAP = @"{""players"":[{""team"":1},{""team"":2}],""spawns"":[[0,1,0],[10,1,0]],""colliders"":[{""id"":1,""min"":[-900,-2,-900],""max"":[900,0,900]}]"
+const CLIMATE = @"{""grid"":{""originX"":0,""originZ"":0,""width"":4,""height"":3,""cellSizeMeters"":2,""seed"":62},""climate"":{""baseTemperature"":-8,""baseHumidity"":0.67}"
+
+fn _project(block:str) -> {str:[u8]} {
+	let extra = block=="" ? "" : ",\"physis\":"+block
+	return {
+		"p/game.json":match_bytes.letters(@"{""module"":""actor"",""maps"":[{""file"":""map.json""}]}"),
+		"p/rules.json":match_bytes.letters(@"{""actor"":{""tickRate"":20,""worldLimit"":900,""mode"":""deathmatch""}}"),
+		"p/map.json":match_bytes.letters(MAP+extra+"}")
+	}
+}
+
+fn _write(files:{str:[u8]},name:str,b:[u8]) -> bool {
+	files[name] = b
+	return true
+}
+fn _cli(files:{str:[u8]},args_:[str]) -> cli.Reply {
+	return cli.run(args_,"p","test",name=>has(files,name) ? files[name] : fail("missing"),(name,b)=>_write(files,name,b))
+}
+
+test "actor nature automatic setup validates the same map block as grid matches" {
+	let bad = ["true","{}",@"{""autoInstall"":""yes""}",@"{""trackedFields"":1}"]
+	let errors = ["map 'physis' must be an object","grid and climate objects required","autoInstall must be boolean","trackedFields must be boolean"]
+	for i in 0..len(bad) {
+		let reply = _cli(_project(bad[i]),["--max-seconds","0"])
+		assert reply.code==2&&reply.error=="error: PHYSIS "+errors[i]
+	}
+}
+
+test "actor nature saves the native weather and tracked state before restoring both worlds" {
+	for tracked in [false,true] {
+		let files = _project(CLIMATE+(tracked ? ",\"trackedFields\":true}" : "}"))
+		let result = _cli(files,["--seed","1","--max-seconds","1","--verify-restore-at","0","--verify-restore-ticks","3","--save-at","0","--save","first"])
+		let sum = num.FLOAT ? (tracked ? "11127322652693447720" : "6457937612525747556") : (tracked ? "7287474529877159297" : "6645755463259976445")
+		let hash = num.FLOAT ? (tracked ? "a6897a35b632e39ce329a3532ba7825bd2e795512228baaba92594ca0be9ee7a" : "2811558885ce8a5c203000ef2b0e1cc636e26c81234ea914a75fd636131c7e58") : (tracked ? "2b44da4f5523b102e015b5cdc3bea0b3a38316eb0037adb2f527ecb0fd06c385" : "c9a5c8baf1cf8822a2b934bd6ebeaed4d085dba82cb9ee855f62f2568c222804")
+		assert result.code==0&&ends_with(result.out,"Checksum: "+sum)
+		assert str(digests.hex(digests.sha256(files["first"]),false))==hash
+		let loaded = _cli(files,["--seed","1","--max-seconds","1","--load","first"])
+		assert loaded.code==0&&ends_with(loaded.out,"Checksum: "+sum)
+	}
+}
+
+test "actor nature keeps absent disabled and manual installation paths" {
+	let blocks = ["",@"{""enabled"":false}",@"{""autoInstall"":false}"]
+	let fixed = ["4748298846710507892","16288340945376992812","9147383356573121585"]
+	let floats = ["13526628519184427948","9177085183598764676","10484837938932874969"]
+	for i in 0..len(blocks) {
+		let reply = _cli(_project(blocks[i]),["--seed","1","--max-seconds","1"])
+		assert reply.code==0&&ends_with(reply.out,"Checksum: "+(num.FLOAT ? floats[i] : fixed[i]))
+	}
+}

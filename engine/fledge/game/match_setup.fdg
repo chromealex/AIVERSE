@@ -370,7 +370,7 @@ fn _begin(g: game.Game, w: Wish, rules_, map_: data.Node, policies: [ai_controll
 	game.flush(g)
 	_ways(g, w.ways)
 	_kept(run, s, made.book)
-	if start.has_part(s, "physis") { nature_setup.setup(s, run, _book(data.write(whole))?)? }
+	if start.has_part(s, "physis") { nature_setup.setup(run, _book(data.write(whole))?)? }
 	transmute_setup.install(run, whole, placed)?
 	if w.host==none||pairs.the(w.host).characters {
 		let built_in = run.parts.all[..]
