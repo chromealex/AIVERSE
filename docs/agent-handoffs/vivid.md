@@ -7129,3 +7129,20 @@ See docs/evidence/vivid-living-face-youth.json for the clean command.
 Linked Studio, nine Mac CTests, MCP, layer edges, catalog, Studio typecheck,
 127 web tests and cold and warm Chrome age and contact checks passed.
 Next measure native gesture and deformation cost and review platform gaps.
+
+### Nobody reference geometry · 550697c24f
+
+Visual comparison failed. The existing controls retain adult features
+and the portrait demo does not reproduce Nobody's lighting or tools.
+See tools/vivid-creator/README.md for the offline import. The first
+Node sandbox run denied writes to age subfolders. Scoped output access
+fixed it. Node 22.23.5 and Creator on Metal rendered all four ages at
+1500 × 920 with the same camera. Compared glTF binary sections for
+four different position buffers and identical UVs and indices. Each
+has 165855 vertices and 329984 triangles. License copies match upstream.
+Clay renders at 8 and 90 show open eye sockets and no hair. Keep local.
+Structural manifest passed. tests/vivid/portrait_bench.cjs ran cold
+and warm against the existing web build and captured 8, 24, 58 and 90.
+These web captures still use the old shapes. No full readiness rerun.
+Next connect age targets to VIVID and bind eyes, skin and hair before
+visual review. Preserve other identities and compare movement and tools.
