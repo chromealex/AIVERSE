@@ -86,7 +86,18 @@ end
     return select(-3, ...)
 end
 """ + original.replace("game.give(p, resource, amount)", "game.give(payout(0, p, resource, amount))")
-    assert all("game.give(payout(" in source for source in (multiple, variadic))
+    scoped = """local bump <const>, scale <const> = 2, 1
+local function payout(player, resource, amount)
+    local extract
+    do
+        local amount <const> = amount * scale + bump
+        local function read() return amount - bump end
+        extract = read
+    end
+    return player, resource, extract()
+end
+""" + original.replace("game.give(p, resource, amount)", "game.give(payout(p, resource, amount))")
+    assert all("game.give(payout(" in source for source in (multiple, variadic, scoped))
     with tempfile.TemporaryDirectory() as temp:
         project = Path(temp)
         (project / "native").mkdir()
@@ -100,7 +111,7 @@ end
             assert all(row == reports[0] for row in reports), reports
             if source == original:
                 for runner in args.runner:
-                    for helper in (multiple, variadic):
+                    for helper in (multiple, variadic, scoped):
                         assert check(project, runner.resolve(), helper, cap) == reports[0]
             if reference is None:
                 reference = reports[0]
