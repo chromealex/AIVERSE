@@ -3,6 +3,7 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-core-compiler-build-mac.md",
     "engine/fledge/sprite_draw.fdg",
     "apps/editor/fledge/fledge.lock",
     "apps/editor/fledge/fledge.toml",
