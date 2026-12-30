@@ -11225,7 +11225,9 @@ if(EMSCRIPTEN AND NEMI_VIVID_DEMO_ASSETS)
         set(portrait_url "https://github.com/EddizEge/nobody")
         set(portrait_credit "Nobody · Ediz Ege Mercan · MIT")
         set(portrait_assets "${portrait_file}@/portrait.gltf" "${portrait_root}/34.json@/look.json"
-            "${portrait_root}/LICENSE@/Nobody-LICENSE")
+            "${portrait_root}/LICENSE@/Nobody-LICENSE"
+            "${CMAKE_CURRENT_SOURCE_DIR}/demos/vivid-portrait/roman.json@/roman.json"
+            "${CMAKE_CURRENT_SOURCE_DIR}/demos/vivid-portrait/miron.json@/miron.json")
         target_compile_definitions(nemi_vivid_portrait PRIVATE NEMI_PORTRAIT_MEASURED=1)
     else()
         set(portrait_root "${NEMI_VIVID_DEMO_ASSETS}/VividHeads/Female")

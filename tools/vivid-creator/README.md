@@ -1653,3 +1653,21 @@ with the body scale and translation at each anchor,
 including the child pattern correction. The shirt follows age morphs in
 the same eye-centred coordinates as the head. It uses a plain dark knit
 material without the original yarn shader, wind or cloth simulation.
+
+### Compare authored face shapes
+
+Pass a version 1 HumanFaceShape document with a single VividHead
+selection. Its normalized landmarks and proportions are applied with
+the selected appearance age. Supply any named morph weights inside the
+document when using this mode. The separate `--identity` flag selects
+one catalog morph and cannot be combined with `--face-shape`.
+
+```sh
+base=build/nb-aged/live
+"$BUILD_ROOT/nemi_vivid_creator" --portrait --camera-distance .52 \
+  --asset "$base/asset.json" --appearance "$base/24.json" \
+  --face-shape demos/vivid-portrait/roman.json
+```
+
+Repeat with `miron.json` or omit the option for the original face.
+These two sculpts share the same source identity and textures.

@@ -178,3 +178,21 @@ python3 tests/vivid/portrait_light.py "$NOBODY_SOURCE/docs/ages.jpg" "$BEFORE" "
 This checks brightness in seven patches per age. The reference
 framing differs slightly. Inspect the nose, neck and hairline visually
 as well. The score cannot establish material or geometry parity.
+
+## Individual face shapes
+
+The measured build has a face selector. The default is the source
+portrait. Roman and Miron are original landmark sculpts on that same
+mesh. They share its textures, groom, clothing and measured age targets.
+The two version 1 HumanFaceShape documents are also suitable for
+Creator and the Studio humanAppearanceApply face field. To reproduce
+a comparison use the same head, camera, age and light for each face.
+The catalog Iris demo keeps its named identity and hides the selector.
+
+The HTML5 benchmark exercises both faces, switching back to the
+original and reapplying age, blink, pressure and gaze. Compare the
+resulting captures with Pillow.
+
+```sh
+python3 -B tests/vivid/portrait_identities.py "$FRAMES"
+```

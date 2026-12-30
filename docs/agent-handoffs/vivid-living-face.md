@@ -183,3 +183,10 @@ Evaluate the pinned source age compute pass offline. Import root
 direction, inclination, length, radius and curvature into portable
 morphs for scalp and brows. Retain the unmodified adult roots, facial
 surface, gaze and eyelid animation. Verify four ages in Creator and web.
+
+### Measured portrait variants
+
+Use authored HumanFaceShape documents on the measured portrait in
+Creator, Studio and HTML5. Keep age, blink and pressure live. Exercise
+named variants across ages and check resets against the original.
+These are sculpts on one measured head, not additional scans.

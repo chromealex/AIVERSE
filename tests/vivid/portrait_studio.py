@@ -25,7 +25,7 @@ PANEL = 'plugin:human-creator/appearance'
 # React handles field changes and commands in the installed plugin.
 SCRIPT = """
 export function activate(studio) {
-  studio.ops.register('portrait_probe', async ({action}) => {
+  studio.ops.register('portrait_probe', async ({action,sculpt}) => {
     document.querySelector('.tour__close')?.click();
     const invoke=(m,p={})=>studio.invoke("studio."+m,p);
     if(action==="bind"){
@@ -35,7 +35,7 @@ export function activate(studio) {
       const {look}=await invoke('humanAppearanceFromAsset',{guid:entry.guid});
       const {preview}=await invoke("humanAppearanceInfo");
       const result=await invoke("humanAppearanceApply",{guid:entry.guid,revision:preview.revision,look,
-        face:{version:1,meshes:["VividHead"],values:{},identities:look.materials.VIVID_AGE_Skin?{}:{iris:1},landmarks:[]}});
+        face:sculpt??{version:1,meshes:["VividHead"],values:{},identities:look.materials.VIVID_AGE_Skin?{}:{iris:1},landmarks:[]}});
       return {bound:result.preview.bound};
     }
     const age=document.querySelector('#human-portrait-age');
@@ -60,8 +60,8 @@ export function activate(studio) {
     if(action==="save")btn("Save profile").click();
     if(action==="reset")btn("Reset values").click();
     if(action==="load")btn("Load profile").click();
-    const {preview,look}=await invoke("humanAppearanceInfo");
-    return {measured:look.materials.VIVID_AGE_Skin==="skin",revision:preview.revision,visible:!!age,age:age?.value,ready:preview.runtimeReady,bound:preview.bound,
+    const {preview,look,face}=await invoke("humanAppearanceInfo");
+    return {landmarks:face?.landmarks??[],measured:look.materials.VIVID_AGE_Skin==="skin",revision:preview.revision,visible:!!age,age:age?.value,ready:preview.runtimeReady,bound:preview.bound,
       applied:look.values["portrait.age"],pressure:look.values["portrait.pressLeft"],wet:look.values["skin.wetness"],
       canApply:!!btn('Apply to preview')&&!btn('Apply to preview').disabled,
       canLoad:!!btn('Load profile')&&!btn('Load profile').disabled,
@@ -116,7 +116,7 @@ def fixture(project, head, look):
     return measured
 
 
-def exercise(mcp, frames, measured):
+def exercise(mcp, frames, measured, sculpt):
     call = mcp.call
     mcp.request('tools/list')
 
@@ -126,7 +126,20 @@ def exercise(mcp, frames, measured):
         return all(states.get(k) == 'running' for k in ('human-creator', 'portrait'))
 
     def probe(action='read'):
-        return call('portrait_probe', action=action)
+        extra = {'sculpt': sculpt} if sculpt and action == 'bind' else {}
+        return call('portrait_probe', action=action, **extra)
+
+    def verify_sculpt():
+        if not sculpt:
+            return
+        actual = probe()['landmarks']
+        assert len(actual) == len(sculpt['landmarks'])
+        for a, b in zip(actual, sculpt['landmarks']):
+            for key in ('from', 'to'):
+                assert len(a[key]) == 3 and all(abs(x-y)<1e-6 for x,y in zip(a[key], b[key]))
+            for key in ('radius', 'weight'):
+                assert abs(a[key]-b[key])<1e-6
+        print('PASS authored landmarks', len(actual), flush=True)
 
     def state(**expected):
         def check():
@@ -169,10 +182,12 @@ def exercise(mcp, frames, measured):
     ui()
     state(visible=True, ready=True, bound=True, canApply=True, measured=measured)
     print('PASS native appearance window and first frame', flush=True)
+    verify_sculpt()
     frame('first')
     for action in ('edit', 'pressure', 'wet'):
         probe(action)
     apply(8, .875, .8)
+    verify_sculpt()
     frame('edited')
     probe('save')
     state(saved=True)
@@ -184,6 +199,7 @@ def exercise(mcp, frames, measured):
     probe('load')
     apply(8, .875, .8)
     state(measured=measured)
+    verify_sculpt()
     print('PASS linked age, cheek pressure, wetness, save, reset, load and apply')
 
 
@@ -211,7 +227,7 @@ def run(args, root, stack):
     until(listening, 'Studio', 240)
     proc, mcp = start_mcp(args.mcp.resolve(), ROOT, port=port, env=env)
     stack.callback(stop, proc)
-    exercise(mcp, args.frames, measured)
+    exercise(mcp, args.frames, measured, json.loads(args.sculpt.read_text()) if args.sculpt else None)
 
 
 if __name__ == '__main__':
@@ -219,5 +235,6 @@ if __name__ == '__main__':
     for key in ('studio', 'mcp', 'head', 'look', 'archive'):
         parser.add_argument('--' + key, type=Path, required=True)
     parser.add_argument('--frames', type=Path)
+    parser.add_argument('--sculpt', type=Path)
     with tempfile.TemporaryDirectory(prefix='vivid-studio-') as tmp, ExitStack() as cleanup:
         run(parser.parse_args(), Path(tmp).resolve(), cleanup)

@@ -133,6 +133,7 @@ struct CreatorApp {
     HumanImportManifest importedPackage;
     std::optional<HumanAppearance> appearance, appearanceOverride;
     std::string portraitIdentity;
+    std::optional<HumanFaceShape> portraitSculpt;
     vivid::ActorMouth portraitMaterials;
     std::unique_ptr<MorphAuthoring> morphDraft;
     std::size_t morphSourceVertices=0;
@@ -566,10 +567,12 @@ struct CreatorApp {
                             proposed.head->materials[std::size_t(index)],
                             presentation.materialQuality);
                 }
+                if(portraitSculpt && (!appearance || !portraitSelection(*proposed.head,nullptr)))
+                    throw std::invalid_argument("Face shape needs a single VividHead and an appearance");
                 if(appearance) {
                     if(std::any_of(proposed.head->meshes.begin(),proposed.head->meshes.end(),
                                    [](const auto& mesh){return mesh.name=="VividHead";})) {
-                        HumanFaceShape shape;
+                        auto shape=portraitSculpt.value_or(HumanFaceShape{});
                         shape.meshes={"VividHead"};
                         if(!portraitIdentity.empty())shape.identities[portraitIdentity]=1.f;
                         applyHumanFaceShape(*proposed.head,resolveHumanAge(shape,&*appearance,proposed.head.get()));
@@ -2445,6 +2448,18 @@ int nemiMain(int argc,char** argv) {
                 application->smokePath=path;
         }else if(std::strcmp(argv[i],"--identity")==0 && i+1<argc) {
             application->portraitIdentity=argv[++i];
+        }else if(std::strcmp(argv[i],"--face-shape")==0 && i+1<argc) {
+            try {
+                std::ifstream file(argv[++i],std::ios::binary|std::ios::ate);
+                if(!file || file.tellg()<1 || file.tellg()>256*1024)
+                    throw std::invalid_argument("Missing or oversized face recipe");
+                std::string bytes(size_t(file.tellg()),'\0');
+                file.seekg(0);
+                if(!file.read(bytes.data(),bytes.size()))throw std::runtime_error("Incomplete face recipe");
+                auto face=HumanFaceShape::fromJson(Json::parse(bytes));
+                if(!face.isPortraitLibrary())throw std::invalid_argument("Expected VividHead face recipe");
+                application->portraitSculpt=std::move(face);
+            }catch(const std::exception& e){std::fprintf(stderr,"VIVID face: %s\n",e.what());return 2;}
         }else if(std::strcmp(argv[i],"--appearance")==0 && i+1<argc) {
             try {
                 std::ifstream file(argv[++i],std::ios::binary);
@@ -2547,6 +2562,10 @@ int nemiMain(int argc,char** argv) {
             std::fprintf(stderr,"VIVID Creator: unsupported argument %s\n",argv[i]);
             return 2;
         }
+    }
+    if(application->portraitSculpt && (!application->commandLineAsset || !application->portraitIdentity.empty())) {
+        std::fprintf(stderr,"VIVID: --face-shape requires --asset and replaces --identity\n");
+        return 2;
     }
     if(application->previewLightSweep&&(!application->sequenceFrames||!application->studioLightingEnabled)){std::fprintf(stderr,"preview-light-sweep requires preview-sequence and studio-lighting\n");return 2;}
     if(application->previewHeadSweep&&!application->sequenceFrames){std::fprintf(stderr,"preview-head-sweep requires preview-sequence\n");return 2;}

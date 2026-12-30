@@ -18,6 +18,8 @@ canvas:active{cursor:grabbing}
 #loading{position:absolute;inset:0;display:grid;place-content:center;background:#101420;color:#b8c5e0;text-align:center;padding:24px}
 #loading[hidden]{display:none}
 fieldset{border:0;min-width:0;margin:0;padding:clamp(20px,3vw,44px);align-self:center}
+.heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+select{font:inherit;font-size:14px;color:#d7e8ff;background:#202a3b;border:1px solid #455371;border-radius:8px;padding:7px;cursor:pointer}
 h1{font-size:38px;letter-spacing:-.05em;line-height:1;margin:0}
 p{margin:10px 0 14px}
 label{margin-top:10px;font-weight:500;font-size:15px}
@@ -37,7 +39,10 @@ a{color:inherit}
 <header>VIVID <small>Nemi 6.0.0 · Предпросмотр</small></header>
 <article>
 <figure><canvas id="canvas" width="640" height="640" tabindex="-1" aria-label="Портрет @portrait_label@"></canvas><div id="loading" role="status">Загружаем модель @portrait_label@…</div></figure>
-<fieldset disabled><h1>@portrait_label@</h1><p>Потяните за щёку мышью или пальцем. Температура влияет на кожу в течение 3 секунд.</p>
+<fieldset disabled><div class="heading"><h1>@portrait_label@</h1>
+<select id="identity" aria-label="Форма лица" hidden>
+<option value="0">Исходное лицо</option><option value="1">Роман</option><option value="2">Мирон</option>
+</select></div><p>Потяните за щёку мышью или пальцем. Температура влияет на кожу в течение 3 секунд.</p>
 <label for="age">Возраст <output>34</output></label><input id="age" type="range" min="8" max="90" value="34">
 <div class="ticks"><span>8</span><span>90</span></div>
 <label for="press">Давление на щёку <output>0%</output></label><input id="press" type="range" value="0">
@@ -72,11 +77,14 @@ keyLight.oninput=()=>{
  document.querySelector('#keyValue').value=keyLight.value+'°';
  Module._portraitInput(14,(Number(keyLight.value)+60)/120);
 };
+const identity=document.querySelector('#identity');
+identity.oninput=()=>Module._portraitInput(15,Number(identity.value)/2);
 const idle=document.querySelector('#idle');
 idle.oninput=()=>Module._portraitInput(13,Number(idle.checked));
 panel.querySelector('button').onclick=()=>{
  keyLight.value=keyLight.defaultValue;keyLight.oninput();
  idle.checked=false;idle.oninput();
+ identity.value="0";identity.oninput();
  controls.forEach((el,i)=>{el.value=el.defaultValue;change(el,i)});
 };
 const face=document.querySelector('#canvas');

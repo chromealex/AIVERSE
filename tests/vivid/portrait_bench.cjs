@@ -231,6 +231,39 @@ async function run(browser) {
       assert(rest.equals(await surface.screenshot()),'preview did not recover its neutral pose');
       console.log(visit,'active pressure and gaze round trip across ages passed');
     }
+    assert.equal(await page.locator('#identity').isVisible(),measured);
+    if(measured) {
+      const canvas=page.locator('canvas');
+      const initial=await canvas.screenshot();
+      for(const age of [8,24,58,90]) {
+        await page.evaluate(edit,['age',age]);
+        const original=await canvas.screenshot();
+        let other=original;
+        for(const [id,name] of [[1,'roman'],[2,'miron']]){
+          const row=await page.evaluate(edit,['identity',id]);
+          assert.equal(row.age,age);
+          assert.equal(row.links,0,'identity recompiled material');
+          const sculpt=await canvas.screenshot(frames && visit==='cold' ?
+            {path:path.join(frames,name+'-'+age+'.png')} : {});
+          assert(!sculpt.equals(original) && !sculpt.equals(other),'missing identity '+name);
+          other=sculpt;
+          if(age===24){
+            for(const [control,value] of [['blink',100],['press',80],['gaze',8]]){
+              if(control==='blink'&&!eyelids)continue;
+              await page.evaluate(edit,[control,value]);
+              assert(!sculpt.equals(await canvas.screenshot()),control+' inactive for '+name);
+              await page.evaluate(edit,[control,0]);
+              assert(sculpt.equals(await canvas.screenshot()),control+' reset lost '+name);
+            }
+          }
+        }
+        await page.evaluate(edit,['identity',0]);
+        assert(original.equals(await canvas.screenshot()),'identity changed original');
+      }
+      await page.evaluate(edit,['age',34]);
+      assert(initial.equals(await canvas.screenshot()),'identity round trip changed neutral');
+      console.log(visit,'two sculpts across four ages and neutral reset passed');
+    }
     if(eyelids){
       const canvas=page.locator('canvas');
       for(const age of [8,24,58,90,34]){
