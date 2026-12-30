@@ -5,6 +5,8 @@
   "changed_paths": [
     "tests/fledge/modules/direct_paths_test.fdg",
     "docs/agent-handoffs/fledge-world-front.md",
+    "tests/fledge/modules/movement_sparse_test.fdg",
+    "docs/agent-handoffs/fledge-world-movement-sparse.md",
     "apps/headless/ActorRunner.h",
     "engine/fledge/headless_options.fdg",
     "engine/fledge/nemi_game_fdg.fdg",

@@ -1,0 +1,127 @@
+use game/map_grid as grid
+use game/vec
+use game/avoidance
+use game/components
+use game/dense_cell_lists as cells
+use game/game_core as core
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pools
+use game/units
+
+test "movement sparse windows keep row and member order through resize and collisions" {
+	let c = cells.new_dense_cell_lists()
+	for w in [64,33,64] {
+		for n in [0,1,16,48,49,120,5] {
+			// Duplicate positions preserve insertion order even for identical discs.
+			cells.build(c,w,24,n,i=>i<3 ? w*7+6 : (i*73+57)%(w*24))
+			avoidance.order_occupied(c)
+			for y in [-3,0,5,11,20,24] {
+				for x in [-2,1,7,30,61] {
+					for reach in [1,5,12,70] {
+						let r = cells.clamped_rect(c,x-reach,y-reach,x+reach,y+reach)
+						let expected:[int] = []
+						let actual:[int] = []
+						cells.visit(c,r,i=>push(expected,i))
+						avoidance.visit_near(c,r,i=>push(actual,i))
+						assert len(expected)==len(actual)
+						for i in 0..len(expected) { assert expected[i]==actual[i] }
+					}
+				}
+			}
+		}
+	}
+}
+
+test "movement sparse indices recover defaults through missing and restored mobile rows" {
+	let p = setup.begin(setup.Wish {
+		rules:"{\"types\":{\"pawn\":{\"move\":{\"speed\":1}}},\"victory\":{\"mode\":\"survive\",\"seconds\":600}}",
+		map_:"{\"size\":[16,16],\"players\":[{\"team\":1},{\"team\":2}],\"entities\":[{\"type\":\"pawn\",\"owner\":1,\"pos\":[1,1]},{\"type\":\"pawn\",\"owner\":2,\"pos\":[4,4]}]}",
+		seed:1,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+	})?
+	let g = p.run.g
+	let first = g.mobile.owner[0]
+	let last = g.mobile.owner[1]
+	let unit = pools.row(g.unit,first)
+	g.unit.data[unit].flags = g.unit.data[unit].flags|components.UNIT_HOLD
+	let saved = run.write(p.run)
+	let scratch = core.core_scratch(g)
+	let work = scratch.separation
+	units.sys_movement(g)
+	assert work.anchored[first.index]==1
+	pools.drop(g.mobile,first)
+	units.sys_movement(g)
+	assert work.anchored[first.index]==0&&work.weight[first.index]==num.one()
+	assert scratch.avoidance_work.by_index[first.index]== -1
+	pools.drop(g.mobile,last)
+	units.sys_movement(g)
+	assert len(work.weight)==0&&len(work.anchored)==0&&len(scratch.avoidance_work.by_index)==0
+	assert run.read(p.run,saved)==""
+	units.sys_movement(g)
+	assert work.anchored[first.index]==1&&scratch.avoidance_work.by_index[last.index]==1
+}
+
+fn _check(r:run.Run,w,height:int) {
+	let g = r.g
+	let ref = grid.SpatialHash {cell:0,w:0,h:0,buckets:[],used:[],surf:none}
+	grid.spatial_hash_reset(ref,w,height,4)
+	for i in 0..len(g.unit.owner) {
+		let e = g.unit.owner[i]
+		let t = pools.row_at(g.transform,e.index)
+		if t>=0&&(g.unit.data[i].flags&components.UNIT_OFF_MAP)==0 {
+			grid.insert_(ref,e,g.transform.data[t].pos)
+		}
+	}
+	let h = core.state(g).hash_
+	units.movement_hash(g,h,w,height)
+	assert h.w==ref.w&&h.h==ref.h&&h.cell==ref.cell
+	assert len(h.used)==len(ref.used)&&len(h.buckets)==len(ref.buckets)
+	for i in 0..len(h.used) { assert h.used[i]==ref.used[i] }
+	for i in 0..len(h.buckets) {
+		let a = h.buckets[i]
+		let b = ref.buckets[i]
+		assert len(a)==len(b)
+		for j in 0..len(a) { assert a[j]==b[j] }
+	}
+	for e in g.unit.owner {
+		let t = pools.row_at(g.transform,e.index)
+		if t>=0 { assert g.transform.data[t].prev_pos==g.transform.data[t].pos }
+	}
+}
+
+test "movement spatial hash matches a fresh native-order rebuild through edits and restore" {
+	let rows:[str] = []
+	for i in 0..36 {
+		push(rows,@"{""type"":""pawn"",""owner"":1,""pos"":["+str(1+i%9)+","+str(1+i/9)+"]}")
+	}
+	let w = setup._small(@"{""size"":[24,16],""players"":[{""team"":1},{""team"":2}],""entities"":["+join(rows,",")+"]}")
+	w.rules = @"{""types"":{""pawn"":{""move"":{""speed"":3}}},""victory"":{""mode"":""survive"",""seconds"":600}}"
+	let r = setup.begin(w)?.run
+	_check(r,24,16)
+	let saved = run.write(r)
+	let point = run.moment(r)
+	for width in [24,16,56,4,24] {
+		for count in [36,1,15,0,36] {
+			for i in 0..len(r.g.unit.owner) {
+				let t = pools.row(r.g.transform,r.g.unit.owner[i])
+				r.g.transform.data[t].pos = vec.V3 {
+					x:num.of(count==1 ? 3 : (i*13)%width-4),y:num.zero(),z:num.of((i*3)%23-2)
+				}
+				r.g.unit.data[i].flags = i<count ? 0 : components.UNIT_OFF_MAP
+			}
+			_check(r,width,width==16 ? 24 : 16)
+			_check(r,width,width==16 ? 24 : 16)
+		}
+	}
+	run.go_back(r,point)
+	_check(r,24,16)
+	let prior = core.state(r.g).hash_
+	let before = prior.used[..]
+	core.state(r.g).hash_ = grid.SpatialHash {cell:0,w:0,h:0,buckets:[],used:[],surf:none}
+	_check(r,24,16)
+	assert len(prior.used)==len(before)
+	for i in 0..len(before) { assert prior.used[i]==before[i] }
+	assert run.read(r,saved)==""
+	_check(r,24,16)
+}

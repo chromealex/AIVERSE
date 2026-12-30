@@ -6,6 +6,7 @@ use game/colliders
 use game/combat
 use game/components
 use game/deformation_collision
+use game/dense_buckets
 use game/direct_control
 use game/driving
 use game/dungeon
@@ -1325,22 +1326,63 @@ fn _planar_step(grid:map_grid.MapGrid,old,next:vec.V3,layer:int,waypoint:bool) -
 	return x==u&&y==v||waypoint&&!map_grid.passable(grid,x,y,layer)||map_grid.can_step(grid,x,y,u,v,layer)
 }
 
+// Movement owns this rebuild. Keep the existing bucket arrays, rewriting
+// every occupied prefix in ECS order. No reference into the hash survives
+// in scratch, including across saved games or a map resize.
+fn movement_hash(g: game.Game, h: map_grid.SpatialHash, w, height: int) {
+	let plane = h.surf==none
+	if !plane||h.cell!=4||h.w!=(w+3)/4+1||h.h!=(height+3)/4+1||len(h.buckets)!=h.w*h.h {
+		map_grid.spatial_hash_reset(h,w,height,4)
+	}
+	let work = game_core.core_scratch(g).separation
+	let filled = work.filled
+	let order = work.order
+	if plane&&len(filled)!=len(h.buckets) { work.filled = array(len(h.buckets),0) }
+	let counts = work.filled
+	var used = 0
+	let transform = g.transform
+	let unit = g.unit
+	for i in 0..len(unit.owner) {
+		let e = unit.owner[i]
+		let t = pools.row_at(transform,e.index)
+		if t<0 { continue }
+		let p = transform.data[t].pos
+		transform.data[t].prev_pos = p
+		if (unit.data[i].flags&components.UNIT_OFF_MAP)!=0 { continue }
+		if !plane {
+			map_grid.insert_(h,e,p)
+			continue
+		}
+		let cell = dense_buckets.clamped_planar_bucket(num.floored(p.x),num.floored(p.z),4,h.w,h.h)
+		let id = cell.y*h.w+cell.x
+		let at = counts[id]
+		if at==0 {
+			if used<len(order) { order[used] = id } else { push(order,id) }
+			used++
+		}
+		let members = h.buckets[id]
+		if at<len(members) { members[at] = e } else { push(members,e) }
+		counts[id] = at+1
+	}
+	if !plane { return }
+	for id in h.used {
+		let members = h.buckets[id]
+		while len(members)>counts[id] { pop(members) }
+	}
+	pairs.resize(h.used,used,0)
+	for i in 0..used {
+		let id = order[i]
+		h.used[i] = id
+		counts[id] = 0
+	}
+}
+
 fn sys_movement(g: game.Game) {
 	let rules = pairs.the(g.core.rules)
 	let gs = pairs.the(g.state)
 	let g_ = gs.grid
 	let dt = g.dt
-	map_grid.spatial_hash_reset(gs.hash_, g_.w, g_.h, 4)
-	for i in 0..len(g.unit.owner) {
-		if i>=len(g.unit.owner) { break }
-		let e = g.unit.owner[i]
-		let t = pools.row_at(g.transform, e.index)
-		if t<0 { continue }
-		g.transform.data[t].prev_pos = g.transform.data[t].pos
-		if (g.unit.data[i].flags&components.UNIT_OFF_MAP)==0 {
-			map_grid.insert_(gs.hash_, e, g.transform.data[t].pos)
-		}
-	}
+	movement_hash(g,gs.hash_,g_.w,g_.h)
 	serve_path_waits(g)
 	// async unit paths (rules movement.pathRequests)
 	sys_flow_fields(g)
@@ -1455,8 +1497,11 @@ fn sys_movement(g: game.Game) {
 		let dense = !g.core.generic_separation&&g.deformation_contacts==none
 		var max_r = num.zero()
 		if dense { pairs.clear(work.bodies) }
-		pairs.clear(weight)
-		pairs.clear(anchored)
+		// Retain the allocated span between ticks. Restore defaults in
+		// holes left by off-map or destroyed units before filling rows.
+		pairs.fill(weight,num.one())
+		pairs.fill(anchored,0)
+		var active = 0
 		for i in 0..len(g.mobile.owner) {
 			if i>=len(g.mobile.owner) { break }
 			let e = g.mobile.owner[i]
@@ -1465,20 +1510,21 @@ fn sys_movement(g: game.Game) {
 			if u<0 { continue }
 			let c = pools.row_at(g.transform, e.index)
 			if c<0 { continue }
+			active = max(active,int(e.index+1))
 			if len(weight)<=e.index {
 				pairs.resize(weight, int(e.index+1), num.one())
 				pairs.resize(anchored, int(e.index+1), 0)
 			}
 			var anchor = (g.unit.data[u].flags&components.UNIT_HOLD)!=0
-			let ord = pools.find(g.orders, e)
-			if ord!=none&&len(pairs.the(ord).queue)>0 {
-				let o = pairs.the(ord).queue[0]
+			let ord = pools.row(g.orders,e)
+			if ord>=0&&len(pools.at(g.orders,ord).queue)>0 {
+				let o = pools.at(g.orders,ord).queue[0]
 				if o.state==2&&(o.type_==components.OrderType.Gather||o.type_==components.OrderType.Build||o.type_==components.OrderType.Dig||o.type_==components.OrderType.ClaimCell||o.type_==components.OrderType.Need) {
 					anchor = true
 				}
 			}
-			let c2 = pools.find(g.combat, e)
-			if c2!=none&&!m.moving&&pools.alive(g.living, pairs.the(c2).target_) {
+			let c2 = pools.row(g.combat,e)
+			if c2>=0&&!m.moving&&pools.alive(g.living,pools.at(g.combat,c2).target_) {
 				anchor = true
 			}
 			// standing and fighting
@@ -1496,6 +1542,8 @@ fn sys_movement(g: game.Game) {
 				max_r = num.most(max_r,t.radius)
 			}
 		}
+		pairs.resize(weight,active,num.one())
+		pairs.resize(anchored,active,0)
 		let dead_zone = num.ratio(3, 100)
 		if dense {
 			mech_crowd.mech_separation(g, work, max_r, dead_zone, (p1, p2) => _step_sys_movement(g, pushes, p1, p2))

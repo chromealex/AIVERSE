@@ -22,6 +22,8 @@ value struct Body {
 
 // Per game, outside snapshots. Worker i writes only sums[i] and pushed[i].
 struct Workspace {
+	filled: [int]
+	order: [int]
 	cells: dense_cell_lists.DenseCellLists
 	bodies: [Body]
 	weight: [num.Num]
@@ -31,7 +33,7 @@ struct Workspace {
 }
 
 fn workspace() -> Workspace = Workspace {
-	cells:dense_cell_lists.new_dense_cell_lists(), bodies:[], weight:[], anchored:[], sums:[], pushed:[]
+	filled:[], order:[], cells:dense_cell_lists.new_dense_cell_lists(), bodies:[], weight:[], anchored:[], sums:[], pushed:[]
 }
 
 fn _step_mech_separation(i: int, bodies: [Body], candidate_window: dense_buckets.BucketRect, a: Body, dead_zone: num.Num, weight: [num.Num], we: num.Num, sums: [vec.V3], pushed: [u8], j: int) {
