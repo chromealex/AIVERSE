@@ -1,0 +1,94 @@
+use cube_sphere as cube
+use game/num as n
+use sphere_topology as topo
+use space
+
+fn _add(h:u64, v:long) -> u64 = unchecked((h^u64(v))*1099511628211)
+fn _put(h:u64,d:space.Three[n.Num]) -> u64 = _add(_add(_add(h,n.steps(d.x)),n.steps(d.y)),n.steps(d.z))
+
+fn _visit(s:topo.Topology[n.Num]) -> u64 {
+	let steps = topo.bake(s)
+	var h:u64 = 14695981039346656037
+	h = _add(_add(h,topo.count(s)),topo.max_neighbours(s))
+	for i in 0..topo.count(s) {
+		let p = s.cells.centres[i]
+		h = _add(_add(_add(h,p.x),p.y),p.z)
+		h = _add(h,s.cells.areas[i])
+		h = _add(h,topo.cell_from_dir(s,space.Three {x:n.from_steps(p.x),y:n.from_steps(p.y),z:n.from_steps(p.z)}))
+		h = _add(h,steps.first[i])
+		let near = topo.neighbours(s,i)
+		assert len(near)==steps.first[i+1]-steps.first[i]
+		for k in 0..len(near) {
+			let j = steps.first[i]+k
+			assert near[k]==steps.to[j]&&steps.cost[j]==topo.step_chord(s,i,near[k])
+			h = _add(_add(h,steps.to[j]),steps.cost[j])
+		}
+	}
+	h = _add(h,steps.first[topo.count(s)])
+	return _add(h,topo.cell_from_dir(s,space.Three {x:n.zero(),y:n.zero(),z:n.zero()}))
+}
+
+fn _turns(size:int) -> u64 {
+	let b = cube.sphere(size,n.zero())
+	var h:u64 = 14695981039346656037
+	let total:int = 6*b.side*b.side
+	for i in 0..total {
+		let d = cube.cell_way(b,i)
+		let other:int = (i+13)%total
+		let t = cube.cell_way(b,other)
+		let a = cube.cell_of(b,i)
+		assert cube.valid_cell(b,a.face,a.x,a.y)
+		h = _add(h,cube.canonical_corner(b,a.face,a.x,a.y))
+		h = _add(h,n.steps(cube.edge(b,a.x-1)))
+		for dest in [d,t,space.scaled(d,n.of(-1))] {
+			let r = cube.rotate_toward(d,dest,n.ratio(1,16))
+			h = _put(h,cube.tangent_toward(d,dest))
+			h = _put(h,r.direction)
+			h = _add(h,r.reached ? 1 : 0)
+		}
+	}
+	return h
+}
+
+test "sphere topology matches native Q16 directions, areas and ordered chord tables" {
+	let sizes = [0,3,8,17]
+	let cubes:[u64] = n.FLOAT ? [10513347004537735722,16998508447756246766,15708866372905400417,11777756187690614014] : [10513347004537735722,1637581900997504838,14341763367788484417,15988237663996031166]
+	let grids:[u64] = [439096957361074823,15931527938891356577,322538805006240264,16457599655365305935]
+	for k in 0..len(sizes) {
+		let hash = _visit(topo.cubed(sizes[k],n.zero()))
+		assert hash==cubes[k]
+		assert _visit(topo.geodesic(sizes[k],n.zero()))==grids[k]
+	}
+}
+
+test "sphere turns match native tangents and antipodal tie breaking" {
+	let sizes = [0,3,8,17]
+	let sums:[u64] = n.FLOAT ? [8330398217747724976,15558549455017410537,3533883133911344155,13887486685360770254] : [8330398217747724976,15305317068846854725,10116654423162621932,10128521272593831569]
+	for k in 0..len(sizes) {
+		let hash = _turns(sizes[k])
+		assert hash==sums[k]
+	}
+}
+
+test "sphere windows cross seams in native order and reuse output" {
+	let sizes = [0,3,8,17]
+	let sums:[u64] = n.FLOAT ? [13774186736191819457,15647990152868443865,16594511478743279363,12923672484109929347] : [13774186736191819457,226229356104873761,14525674375762632947,12808576694396500003]
+	let out = [-1]
+	for index in 0..len(sizes) {
+		let size = sizes[index]
+		let b = cube.sphere(size,n.zero())
+		var h:u64 = 14695981039346656037
+		for i in 0..cube.cells(b) {
+			if i%3!=0 { continue }
+			for k in [0,1,2,size] {
+				cube.cells_around(b,i,k,37,out)
+				h = _add(h,len(out))
+				for item in out { h = _add(h,item) }
+			}
+			let face = cube.cell_of(b,i).face
+			let d = cube.cell_way(b,i)
+			h = _put(_put(h,cube.along(face,1,d)),cube.along(face,2,d))
+		}
+		assert h==sums[index]
+	}
+}

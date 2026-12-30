@@ -3,6 +3,11 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-core-sphere-topology.md",
+    "tests/fledge/modules/sphere_topology_test.fdg",
+    "engine/fledge/sphere_topology.fdg",
+    "engine/fledge/game/cube_sphere.fdg",
+    "engine/fledge/cube_sphere.fdg",
     "docs/fledge/port-notes.md",
     "engine/fledge/game/path_request_queue.fdg",
     "engine/fledge/game/map_grid.fdg",

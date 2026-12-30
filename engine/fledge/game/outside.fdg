@@ -966,39 +966,13 @@ fn cube_sphere_corner_duplicates(s: cube_sphere.CubeSphere, face, i, j: int, out
 	for k in 0..len(same) { out[k] = same[k] }
 	return len(same)
 }
-// Of each face the direction of x and then that of y.
-let _SIDES: [int] = [0, 0, -1, 0, -1, 0, 0, 0, 1, 0, -1, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, -1, 1, 0, 0, 0, -1, 0, -1, 0, 0, 0, -1, 0]
-fn _ground_way(dir: vec.V3, face, k: int) -> vec.V3 {
-	let i = face*6+k
-	let v = vec.V3 { x: num.of(_SIDES[i]), y: num.of(_SIDES[i+1]), z: num.of(_SIDES[i+2]) }
-	return fixed_math_fx_normalize(v-dir*vec.dot(dir, v))
-}
 fn cube_sphere_face_tangents(face: int, dir: vec.V3, east, south: [vec.V3]) {
-	let f = face<0||face>5 ? 0 : face
-	east[0] = _ground_way(dir, f, 0)
-	south[0] = _ground_way(dir, f, 3)
+	let d = _three(dir)
+	east[0] = _of_three(engine_sphere.along(face,1,d))
+	south[0] = _of_three(engine_sphere.along(face,2,d))
 }
 fn cube_sphere_cube_sphere_cells_around(s: cube_sphere.CubeSphere, c, k, base: int, out: [int]) {
-	pairs.clear(out)
-	let ball = _cube(s)
-	if k>=s.n {
-		for i in 0..6*s.n*s.n { push(out, base+i) }
-		return
-	}
-	for dy in -k..k+1 {
-		for dx in -k..k+1 {
-			var o = engine_sphere.beside(ball, c, dx, dy)
-			if o<0 {
-				let mid = engine_sphere.beside(ball, c, 0, dy)
-				o = mid<0 ? -1 : engine_sphere.beside(ball, mid, dx, 0)
-			}
-			if o>=0 { push(out, base+o) }
-		}
-	}
-	sort(out)
-	let all = out[..]
-	pairs.clear(out)
-	for i in 0..len(all) { if i==0||all[i]!=all[i-1] { push(out, all[i]) } }
+	engine_sphere.cells_around(_cube(s),c,k,base,out)
 }
 
 fn grid_field_data_any_(f: grid_field_data.FieldFuelDef) -> bool = f.field>=0||len(f.materials)>0||len(f.terrain)>0||f.tags!=0

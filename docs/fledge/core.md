@@ -348,6 +348,9 @@ The code is in Fledge and gives what the C++ gives (the digests in the tests of 
 - `engine/spatial/BoundedRanking.h`: `game/bounded_ranking.fdg`
 - `engine/spatial/DenseBuckets.h`: `game/dense_buckets.fdg`
 - `engine/spatial/DenseCellLists.h`: `game/dense_cell_lists.fdg`
+- `engine/spatial/CubeSphere.h`: `cube_sphere.fdg` and `game/cube_sphere.fdg`
+- `engine/spatial/CubeSphere.cpp`: `cube_sphere.fdg`
+- `engine/spatial/SphereTopology.h`: `sphere_topology.fdg`, `geodesic.fdg` and `cube_sphere.fdg`
 - `engine/spatial/Surface.h`: `game/surface.fdg`
 - `engine/spatial/GpuComputeKernel.h`: `box_gpu.fdg`
 - `engine/spatial/FloatVector.h`: `vec3` and `vec4` of the language
@@ -611,3 +614,9 @@ outside persistence and the C++ word layout.
 Measure repeated requests separately from empty-cache runs. Retain the
 A* frontier between service ticks and pack it only for snapshots. Validate
 a restored in-flight job and the cache eviction and invalidation cases.
+
+### Spherical navigation tables
+
+Compare cube and geodesic cells against the original spatial API, including
+Q16 centres, seam neighbours, chords, Q32 areas and rotation at antipodes.
+Reuse the existing geodesic and cube math. See [topology checks](../agent-handoffs/fledge-core-sphere-topology.md).
