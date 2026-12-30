@@ -123,7 +123,9 @@ async function checkRecovery(page, visit) {
 }
 
 async function run(browser) {
-  const page = await browser.newPage({viewport: {width: 1160, height: 860}});
+  const deviceScaleFactor=Number(process.env.VIVID_DPR || 1);
+  assert([1,2,3].includes(deviceScaleFactor));
+  const page = await browser.newPage({deviceScaleFactor,viewport: {width: 1160, height: 860}});
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.addInitScript(observeUploads);
@@ -135,6 +137,10 @@ async function run(browser) {
     console.log(visit, 'ready ms', Date.now() - start);
     const measured = await page.locator('h1').innerText() === 'Nobody';
     const coverage = await page.evaluate(() => window.canvasCoverage);
+    const [css,pixels]=await page.locator('canvas').evaluate(el=>[el.getBoundingClientRect().width,el.width]);
+    const target=Math.min(1280,css*(measured ? deviceScaleFactor : 1));
+    assert(Math.abs(pixels-target)<=1,'unexpected portrait render size '+pixels+' for '+css);
+    console.log(visit,'portrait width',pixels,'DPR',deviceScaleFactor);
     assert.equal(coverage.requested, measured, 'unexpected canvas antialias request');
     const eyelids=await page.locator('#blink').isVisible();
     if(!measured)assert(!eyelids,'Iris has no eyelid targets');

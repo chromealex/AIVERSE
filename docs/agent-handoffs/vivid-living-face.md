@@ -141,3 +141,10 @@ adult pigment landmarks in the optional high-resolution export. Preserve
 shape, hair roots, normal and blink channels, UV coordinates and the
 compact export. Compare four ages, portrait exposure, local skin detail,
 Chrome edits, native Creator and Studio.
+
+### Measured hair curvature and coverage
+
+Evaluate scalp, brow and beard centre lines with the source arc and
+brow inflection. Preserve lash closure and scalp selection. Compare all
+beard roots at original width with the sampled export. Test high density
+HTML5 output, four ages, appearance edits, Creator and Studio.

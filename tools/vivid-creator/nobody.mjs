@@ -410,7 +410,7 @@ async function groomForExport() {
       const young=extra && i<youngScalp;
       const cluster=tel[o+11];
       const stubble=extra && beard && (cluster===2 || cluster===3);
-      const elder=extra && !young && cluster===4 && (hair || beard);
+      const elder=extra && !young && cluster===4 && (hair || beard || brow);
       if (extra && !young && !stubble && !elder) continue;
       const tri=3*tel[o], a=indices[tri], b=indices[tri+1], c=indices[tri+2];
       const u=(tel[o+1]&65535)/65535, v=(tel[o+1]>>>16)/65535;
@@ -423,17 +423,17 @@ async function groomForExport() {
       // Retain more of the visible hairline than the back of the head.
       // Select by the packed seed, independent of the source sort order.
       const seed=tel[o+7]>>>16;
-      const stride=elder ? 1 : hair ? (z>0 ? 5 : 12) : beard ? 2 : 1;
+      const stride=elder ? 1 : hair ? (z>0 ? 5 : 12) : 1;
       if (seed%stride) continue;
-      const grey=elder ? (beard || half[f+12]<0.16) :
+      const grey=elder ? (brow || beard || half[f+12]<0.16) :
         !extra && !lash && Boolean(roots.kok.ak[i]);
       // One ribbon represents several subpixel hairs. Preserve projected
       // coverage as roots are decimated for the preview.
-      const radius=half[f+9]*1e-6*(elder ? 2.1 : hair ? Math.min(stride,8) : beard ? 2 : lash ? 3.2 : 2.4);
+      const radius=half[f+9]*1e-6*(elder ? 2.1 : hair ? Math.min(stride,8) : beard ? 1 : lash ? 3.2 : 2.4);
       const length=half[f+8]*0.001;
       if (!(length>0 && radius>0)) continue;
       // Submillimetre stubble needs only one segment at portrait scale.
-      const steps=lash ? 8 : elder ? 5 : brow ? 4 : beard ? (length<0.0018 ? 1 : 2) : 3;
+      const steps=lash ? 8 : brow ? (elder ? 6 : 4) : elder ? 5 : beard ? (length<0.0018 ? 1 : 2) : 3;
       const falloff=Math.max(0,Math.min(1,(0.108-y-0.014*Math.max(0,z/0.05))/0.03));
       function trace(age,points,normals,pose) {
         const [p,n] = pose;
@@ -451,11 +451,38 @@ async function groomForExport() {
           age===90 ? falloff*(grey ? 1 : 0.25) : (grey && age<=24 ? 0.15 : 1);
         const size=Math.max(0.001,visibility);
         const span=length*size;
-        let pos=top(origin,kat(normal,Math.max(0,half[f+7])*0.001-0.00004));
+        // kil.wgsl integrates a constant curvature vector in the plane
+        // through the initial tangent and the direction of bending.
+        const tilt=half[f+6], bend=half[f+10], twist=half[f+11];
+        const start=top(origin,kat(normal,half[f+7]*.001));
+        const first=top(kat(axis,Math.cos(tilt)),kat(normal,Math.sin(tilt)));
+        const up=top(kat(axis,-Math.sin(tilt)),kat(normal,Math.cos(tilt)));
+        const reverse=brow && bend>0;
+        const rate=Math.max(.001,Math.hypot(bend,twist));
+        const curve=kat(top(kat(up,reverse ? -bend : bend),kat(side,twist)),1/rate);
+        function arc(root,heading,turn,speed,distance) {
+          const angle=speed*distance, c=Math.cos(angle), s=Math.sin(angle);
+          return {
+            pos:top(root,top(kat(heading,s/speed),kat(turn,(1-c)/speed))),
+            dir:bir(top(kat(heading,c),kat(turn,s))),
+            back:cik(kat(heading,s),kat(turn,c))
+          };
+        }
+        const elbow=reverse && arc(start,first,curve,rate,.45*span);
+        let pos=top(origin,kat(normal,Math.max(0,half[f+7])*.001-.00004));
         for (let k=0;k<=steps;k++) {
-          const t=k/steps, angle=half[f+6]+span*t*half[f+10];
-          const dir=bir(top(top(kat(axis,Math.cos(angle)),kat(normal,Math.sin(angle))),kat(side,span*t*half[f+11])));
-          if (k) pos=top(pos,kat(dir,span/steps));
+          const t=k/steps;
+          let dir;
+          if(lash) {
+            // The closed-lid register uses the same discrete lash path.
+            const angle=tilt+span*t*bend;
+            dir=bir(top(top(kat(axis,Math.cos(angle)),kat(normal,Math.sin(angle))),kat(side,span*t*twist)));
+            if(k)pos=top(pos,kat(dir,span/steps));
+          } else {
+            ({pos,dir}=reverse && t>.45 ?
+              arc(elbow.pos,elbow.dir,elbow.back,1.25*rate,(t-.45)*span) :
+              arc(start,first,curve,rate,t*span));
+          }
           // kil.wgsl yaricapi keeps scalp fibres cylindrical.
           const width=radius*size*(hair ? 1 : 1-(beard ? 0.72 : 0.78)*t*t);
           const across=bir(vek(dir,Math.abs(dir[2])<0.98 ? [0,0,1] : normal));

@@ -84,7 +84,10 @@ again after reset. Neither frozen nor dry skin should show moving highlights.
 ## Edit latency
 
 The measured portrait requests WebGL canvas MSAA for subpixel hair.
-This applies to the direct Renderer3D pass. The browser chooses the
+The direct Renderer3D pass also uses device pixel density with a default
+1280² pixel budget. The web host retains its mobile limits. Normalized
+pointer coordinates stay relative to the CSS rectangle. Use `VIVID_DPR=2`
+for the desktop high-density benchmark or `VIVID_DPR=3` to check the cap. The browser chooses the
 sample count and can decline it. Iris retains the single-sample default.
 Set `NEMI_WEB_CANVAS_MSAA=0` in the Emscripten environment before startup
 to compare coverage. The benchmark expects the default settings.

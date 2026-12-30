@@ -1563,11 +1563,18 @@ directories, omitting `--blink` on the first run. Compare with
 Run the separate relief comparison without eyelid targets.
 
 The optional groom samples scalp roots by their packed seed. It takes
-roughly one in five in front and one in twelve behind, half of the beard,
-the base brows and lashes and the elder scalp curls and moustache.
+roughly one in five in front and one in twelve behind, all valid beard roots,
+the base brows and lashes and the elder scalp curls, white brow hairs and moustache.
 The 24-year stubble comes from its own source roots. The 8-year face
 has no visible beard. Each ribbon follows the source triangle, root
 coordinates, direction, length, radius and curvature through age morphs.
+The preview integrates the scalp and beard arcs from the two measured
+curvature components. For brows with positive bend, curvature reverses
+after 45% of the length and increases by a factor of 1.25. Lashes
+retain their discrete path for the closed-lid register. Compare the
+previous sampled beard with this export using
+`node tests/vivid/nobody_strands.mjs build/sampled build/nb-portrait`.
+
 The preview keeps the scalp width along the fibre, tapers beard tips
 and approximates rounded strands with two edge normals. The young
 hairline casts a diffuse shadow into the atlas using the full set of

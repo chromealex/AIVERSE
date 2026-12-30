@@ -170,12 +170,15 @@ extern "C" EMSCRIPTEN_KEEPALIVE void portraitInput(int slot,float value){
     dirty=true;
 }
 int nemiMain(int,char**){
+    platform::AppConfig cfg;
+    cfg.width=640;cfg.height=640;cfg.highDpi=false;cfg.title="VIVID";
 #ifdef NEMI_PORTRAIT_MEASURED
     // This portrait draws subpixel strand ribbons directly to the canvas.
     setenv("NEMI_WEB_CANVAS_MSAA","1",0);
+    // Resolve fine strands at device density within the Web host budget.
+    cfg.highDpi=true;
+    setenv("NEMI_WEB_MAX_PIXELS","1638400",0);
 #endif
-    platform::AppConfig cfg;
-    cfg.width=640;cfg.height=640;cfg.highDpi=false;cfg.title="VIVID";
     platform::AppCallbacks cb;
     cb.init=[](gfx::Device& dev){
         device=&dev;
