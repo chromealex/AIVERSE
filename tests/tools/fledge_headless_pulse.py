@@ -1,5 +1,6 @@
 """Check both staged Pulse installers or compare matching C++ and Fledge runners.
 
+Use --float with two same-platform runners to check float replay and saves.
 Use --modules for installer tests, --parity for CLI twin checks or --live
 for live edits and restore. With two desktop binaries, build C++ with
 NEMI_FLEDGE_HEADLESS=OFF and NEMI_NATIVE_DIR=tests/fledge/pulse/native.
@@ -104,6 +105,7 @@ def compare(native, fledge):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--float", action="store_true")
     mode.add_argument("--modules", action="store_true")
     mode.add_argument("--parity", action="store_true")
     mode.add_argument("--version", type=int, choices=(1, 2))
@@ -111,7 +113,13 @@ if __name__ == "__main__":
     parser.add_argument("native", type=Path, nargs="?")
     parser.add_argument("fledge", type=Path, nargs="?")
     a = parser.parse_args()
-    if a.version and a.native and not a.fledge:
+    if a.float:
+        if not (a.native and a.fledge):
+            parser.error("--float requires the native and standalone executables")
+        from fledge_headless_float_catalog import compare as compare_float
+        with tempfile.TemporaryDirectory() as work:
+            print("Pulse float", compare_float(a.native.resolve(), a.fledge.resolve(), PROJECT, Path(work)))
+    elif a.version and a.native and not a.fledge:
         compiled(a.native.resolve(), a.version)
     elif a.version:
         parser.error("--version needs one compiled runner")

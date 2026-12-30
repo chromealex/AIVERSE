@@ -45,8 +45,7 @@ function(nemi_headless_default result)
     elseif(EXISTS "${_native_dir}/CMakeLists.txt"
            AND EXISTS "${_native_dir}/project_native.fdg"
            AND NOT EXISTS "${_native_dir}/project_ai.fdg"
-           AND ((NEMI_NUMERIC_MODE STREQUAL "deterministic"
-                 AND NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/tests/fledge/pulse"
+           AND ((NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/tests/fledge/pulse"
                  AND _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native")
                 OR (NEMI_CONTENT_DIR STREQUAL "${NEMI_TEMPLATES_DIR}/skirmish"
                     AND _native_dir STREQUAL "${PROJECT_SOURCE_DIR}/examples/native/strategy"

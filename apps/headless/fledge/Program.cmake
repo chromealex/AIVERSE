@@ -89,7 +89,7 @@ if(NEMI_BUILD_TESTS)
             $<TARGET_FILE:nemi_headless> "${NEMI_TEMPLATES_DIR}")
     endif()
     if(NOT NEMI_FLEDGE_RULES)
-        if(_pulse_version AND NEMI_NUMERIC_MODE STREQUAL "deterministic")
+        if(_pulse_version)
             add_test(NAME fledge_headless_pulse COMMAND "${Python3_EXECUTABLE}" -B
                 "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_pulse.py"
                 --version "${_pulse_version}" $<TARGET_FILE:nemi_headless>)
