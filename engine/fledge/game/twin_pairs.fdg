@@ -117,15 +117,25 @@ fn generic_loop(h:vm.Hook,g:game.Game,node:syntax.Node) -> bool! {
 	let inputs = vm._values(h,g,node.args[0].args,0)?
 	let token = vm._at(inputs,3)
 	if !vm._truth(token) { return _iterate(h,g,node,inputs)? }
-	if _close_method(h,token)?.kind==vm.NIL {
-		fail("variable '(for state)' got a non-closable value")
-	}
+	check_close(h,token,"(for state)")?
 	let mark = len(h.locals)
 	var returned = false
 	var error:str? = none
 	if let result = _iterate(h,g,node,inputs) { returned = result }
 	else why { error = why }
 	while len(h.locals)>mark { pop(h.locals) }
+	close_value(h,g,token,error)?
+	if let why = error { fail(why) }
+	return returned
+}
+
+fn check_close(h:vm.Hook,token:vm.Value,name:str) -> ! {
+	if _close_method(h,token)?.kind==vm.NIL {
+		fail("variable '"+name+"' got a non-closable value")
+	}
+}
+
+fn close_value(h:vm.Hook,g:game.Game,token:vm.Value,error:str?) -> ! {
 	let line = h.line
 	var reason = vm._nil()
 	if let why = error { reason = vm._text(vm.located(h,why)) }
@@ -134,8 +144,6 @@ fn generic_loop(h:vm.Hook,g:game.Game,node:syntax.Node) -> bool! {
 	let method = _close_method(h,token)?
 	vm._call_value(h,g,method,[token,reason],"__close")?
 	h.line = line
-	if let why = error { fail(why) }
-	return returned
 }
 
 // The control value survives assignments to visible loop locals. Only nil

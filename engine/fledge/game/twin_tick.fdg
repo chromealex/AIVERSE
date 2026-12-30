@@ -69,6 +69,7 @@ struct Hook {
 	locals:[Local]
 	closures:[Closure]
 	walks:[twin_pairs.Walk]
+	closing:[Value]
 	constants:{str:Value}
 	depth,line:int
 	budget:int
@@ -91,11 +92,11 @@ fn _integer(x:Value) -> long! {
 fn _truth(x:Value) -> bool = x.kind!=NIL&&(x.kind!=BOOLEAN||x.n!=0)
 
 fn _global(f:syntax.Node) -> bool = f.op=="global"||f.op=="global_constant"
-fn _constant(f:syntax.Node) -> bool = f.op=="constant"||f.op=="global_constant"
+fn _constant(f:syntax.Node) -> bool = f.op=="constant"||f.op=="global_constant"||f.op=="file_close"
 
 // '#' cannot occur in an identifier. Keep a constant distinct
 // from a parameter or an ordinary local that shadows it.
-fn _binding(f:syntax.Node) -> str = _constant(f)||f.op=="const" ? "#"+f.text : f.text
+fn _binding(f:syntax.Node) -> str = _constant(f)||f.op=="const"||f.op=="close" ? "#"+f.text : f.text
 fn _resolve(names:[str],name:str) -> str {
 	let key = "#"+name
 	var i = len(names)
@@ -106,7 +107,7 @@ fn _resolve(names:[str],name:str) -> str {
 	return ""
 }
 
-fn _check(node:syntax.Node,names:[str],depth:int) -> ! {
+fn _check(node:syntax.Node,names:[str],depth:int,id:str) -> ! {
 	if depth>64 { fail("tick expression too deep") }
 	if node.op=="int"&&!is_long(node.text) { fail("integer out of range") }
 	if contains(["field","set","array","size","item","store"],node.op) {
@@ -114,16 +115,19 @@ fn _check(node:syntax.Node,names:[str],depth:int) -> ! {
 		if len(node.text)>128||len(node.args)!=tail+(node.text=="" ? 1 : 0) { fail("invalid state key") }
 	}
 	if node.op=="var"&&node.text!="select"&&node.text!="tostring"&&node.text!="print"&&node.text!="assert"&&!syntax.builtin(node.text)&&_resolve(names,node.text)=="" { fail("unknown local "+node.text) }
-	if node.op=="assign"&&_resolve(names,node.text)=="#"+node.text { fail("cannot reassign constant "+node.text) }
+	if node.op=="assign"&&_resolve(names,node.text)=="#"+node.text {
+		if id!=""&&node.line>0 { fail(syntax.source_name(id)+":"+str(node.line)+": attempt to assign to const variable '"+node.text+"'") }
+		fail("cannot reassign constant "+node.text)
+	}
 	let mark = len(names)
 	if node.op=="targets" {
 		for place in node.args {
 			let target = place.op=="proxy" ? place.args[1] : place
-			if place.op=="proxy" { _check(place.args[0],names,depth+1)? }
+			if place.op=="proxy" { _check(place.args[0],names,depth+1,id)? }
 			if target.op=="store"||target.op=="set" {
 				// A destination has the same key as a read without a RHS.
-				_check(syntax.Node {line:0,op:"field",text:target.text,args:target.args},names,depth+1)?
-			} else { _check(target,names,depth+1)? }
+				_check(syntax.Node {line:0,op:"field",text:target.text,args:target.args},names,depth+1,id)?
+			} else { _check(target,names,depth+1,id)? }
 		}
 		return
 	}
@@ -134,7 +138,7 @@ fn _check(node:syntax.Node,names:[str],depth:int) -> ! {
 		let before = int(node.text)
 		for i in 0..len(node.args) {
 			let f = node.args[i]
-			_check(f,file,depth+1)?
+			_check(f,file,depth+1,id)?
 			if !_global(f) { push(file,_binding(f)) }
 			if _global(f)||i<before { push(names,_binding(f)) }
 		}
@@ -144,7 +148,7 @@ fn _check(node:syntax.Node,names:[str],depth:int) -> ! {
 		if node.op!="lambda" { push(names,node.text) }
 		let end = len(node.args)-1
 		for i in 0..end { push(names,node.args[i].text) }
-		_check(node.args[end],names,depth+1)?
+		_check(node.args[end],names,depth+1,id)?
 		while len(names)>mark { pop(names) }
 		return
 	}
@@ -158,7 +162,7 @@ fn _check(node:syntax.Node,names:[str],depth:int) -> ! {
 	if node.op=="each"||node.op=="ordered"||node.op=="generic"||node.op=="range" {
 		let each = node.op!="range"
 		let count = each ? 1 : 3
-		for i in 0..count { _check(node.args[i],names,depth+1)? }
+		for i in 0..count { _check(node.args[i],names,depth+1,id)? }
 		// Lower direct, unshadowed calls once. In particular a local
 		// named pairs must still be looked up at the point of use.
 		if node.op=="generic"&&len(node.args[1].args)==0&&len(node.args[0].args)==1 {
@@ -178,16 +182,23 @@ fn _check(node:syntax.Node,names:[str],depth:int) -> ! {
 			push(names,node.args[1].text)
 			for extra in node.args[1].args { push(names,extra.text) }
 		}
-		_check(node.args[len(node.args)-1],names,depth+1)?
+		_check(node.args[len(node.args)-1],names,depth+1,id)?
 		while len(names)>mark { pop(names) }
 		return
 	}
 	if node.op=="for" { push(names,node.text) }
 	for child in node.args {
-		_check(child,names,depth+1)?
+		_check(child,names,depth+1,id)?
+		if child.op=="close" {
+			node.op = "cleanup"
+			push(names,_binding(child))
+		}
 		if child.op=="local"||child.op=="const"||child.op=="function"||child.op=="lambda" { push(names,_binding(child)) }
 		if child.op=="declare" {
-			for target in child.args[0].args { push(names,_binding(target)) }
+			for target in child.args[0].args {
+				if target.op=="close" { node.op = "cleanup" }
+				push(names,_binding(target))
+			}
 		}
 	}
 	while len(names)>mark { pop(names) }
@@ -211,14 +222,14 @@ fn prepare_all(bodies:{str:syntax.Node},fields:{str:long}) -> Hook! {
 fn _prepare(bodies:{str:syntax.Node},fields:{str:long},declarations:[syntax.Node],id:str) -> Hook! {
 	let constants:{str:Value} = {}
 	let strings = Strings {left:TWIN_MEMORY}
-	let hook = Hook {profiler:none,remaining:profile.STEP,compiled:none,module_id:id,stderr:none,seed:0,records:[],meta:{},logged:{},bodies,cmd:none,copy:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],walks:[],constants,depth:0,line:0,budget:0,strings,available:strings.left,errors:0,last:""}
+	let hook = Hook {profiler:none,remaining:profile.STEP,compiled:none,module_id:id,stderr:none,seed:0,records:[],meta:{},logged:{},bodies,cmd:none,copy:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],walks:[],closing:[],constants,depth:0,line:0,budget:0,strings,available:strings.left,errors:0,last:""}
 	for name in keys(bodies) {
 		let names:[str] = []
 		if name=="script_command"&&bodies[name].text!="unnamed_id" { push(names,"id") }
-		_check(bodies[name],names,0)?
+		_check(bodies[name],names,0,id)?
 	}
 	if len(bodies)==0&&len(declarations)>0 {
-		_check(syntax.Node {line:0,op:"file",text:"0",args:declarations},[],0)?
+		_check(syntax.Node {line:0,op:"file",text:"0",args:declarations},[],0,id)?
 	}
 	let scope = Initializers {hook,shadowed:{}}
 	for i in 0..len(declarations) {
@@ -239,7 +250,13 @@ fn _prepare(bodies:{str:syntax.Node},fields:{str:long},declarations:[syntax.Node
 		}
 		hook.records = []
 		for j in 0..int(init.text) {
-			constants[declarations[i+j].text] = _at(values,j)
+			let decl = declarations[i+j]
+			let value = _at(values,j)
+			if decl.op=="file_close"&&_truth(value) {
+				let prefix = id=="" ? "" : "top level: "+syntax.source_name(id)+":"+str(decl.line)+": "
+				fail(prefix+"variable '"+decl.text+"' got a non-closable value")
+			}
+			constants[decl.text] = value
 		}
 	}
 	hook.available = strings.left
@@ -291,7 +308,7 @@ fn prepare_module(source,id:str,fields:{str:long}) -> Hook! {
 				i++
 			}
 			if d.name=="script_command"&&d.body.text!="unnamed_id" { push(names,"id") }
-			_check(d.body,names,0)?
+			_check(d.body,names,0,id)?
 			if d.name=="script_command"&&d.body.text!="unnamed_id" { pop(names) }
 		}
 	}
@@ -1348,7 +1365,11 @@ fn _multiple(h:Hook,g:game.Game,node:syntax.Node) -> ! {
 	_slots(h,len(targets))?
 	if node.op=="declare" {
 		let values = _values(h,g,node.args[1].args,0)?
-		for i in 0..len(targets) { push(h.locals,Local {name:targets[i].text,value:_at(values,i)}) }
+		for i in 0..len(targets) {
+			let value = _at(values,i)
+			if targets[i].op=="close" { _guard(h,targets[i].text,value)? }
+			push(h.locals,Local {name:targets[i].text,value})
+		}
 		return
 	}
 	let places:[Place] = []
@@ -1379,7 +1400,31 @@ fn _multiple(h:Hook,g:game.Game,node:syntax.Node) -> ! {
 	}
 }
 
+fn _guard(h:Hook,name:str,value:Value) -> ! {
+	if !_truth(value) { return }
+	twin_pairs.check_close(h,value,name)?
+	push(h.closing,value)
+}
+
+// Only blocks declaring guards need protected execution. Each new error
+// replaces the pending reason while older guards still run in reverse.
 fn _block(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
+	if body.op!="cleanup" { return _statements(h,g,body)? }
+	let start = len(h.closing)
+	let mark = len(h.locals)
+	var error:str? = none
+	var flow = Flow.Next
+	if let result = _statements(h,g,body) { flow = result } else why { error = why }
+	while len(h.locals)>mark { pop(h.locals) }
+	while len(h.closing)>start {
+		let guard = pop(h.closing)
+		if let _ = twin_pairs.close_value(h,g,guard,error) {} else why { error = why }
+	}
+	if let why = error { fail(why) }
+	return flow
+}
+
+fn _statements(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
 	let mark = len(h.locals)
 	for statement in body.args {
 		if statement.line>0 { h.line = statement.line }
@@ -1399,7 +1444,7 @@ fn _block(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
 			h.results = _values(h,g,node.args,0)?
 			return Flow.Returned
 		}
-		if node.op=="block" {
+		if node.op=="block"||node.op=="cleanup" {
 			let flow = _block(h,g,node)?
 			if flow!=Flow.Next { return flow }
 		} else if node.op=="if" {
@@ -1422,8 +1467,9 @@ fn _block(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
 			_define(h,node)?
 		} else if node.op=="parallel"||node.op=="declare" {
 			_multiple(h,g,node)?
-		} else if node.op=="local"||node.op=="const" {
+		} else if node.op=="local"||node.op=="const"||node.op=="close" {
 			let value = _expr(h,g,node.args[0])?
+			if node.op=="close" { _guard(h,node.text,value)? }
 			push(h.locals,Local {name:node.text,value})
 		} else if node.op=="assign" {
 			let value = _expr(h,g,node.args[0])?

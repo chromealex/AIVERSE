@@ -6,6 +6,7 @@ struct Node { line:int, op: str, text: str, args: [Node] }
 
 const _DEPTH = 32
 struct _Reader {
+	id:str
 	tokens: [str]
 	lines:[int]
 	at, loops: int
@@ -478,18 +479,23 @@ fn _values(r:_Reader,depth:int) -> [Node]! {
 	return values
 }
 
-fn _attribute(r:_Reader) -> bool! {
-	if !r.extended||!_take(r,"<") { return false }
-	_need(r,"const")?
+fn _attribute(r:_Reader) -> str! {
+	if !r.extended||!_take(r,"<") { return "local" }
+	let close = _take(r,"close")
+	if !close { _need(r,"const")? }
 	_need(r,">")?
-	return true
+	return close ? "close" : "const"
+}
+
+fn _duplicate_close(r:_Reader) -> ! {
+	let prefix = r.id=="" ? "" : source_name(r.id)+":"+str(r.lines[r.at])+": "
+	fail(prefix+"multiple to-be-closed variables in local list")
 }
 
 fn _target(r:_Reader,depth:int,local:bool) -> Node! {
 	if local {
 		let name = r.extended ? (_loop_name(r)?) : (_local(r)?)
-		let immutable = _attribute(r)?
-		return Node {line:0,op:immutable ? "const" : "local",text:name,args:[]}
+		return Node {line:0,op:_attribute(r)?,text:name,args:[]}
 	}
 	if _peek(r)==r.state||contains(["a","v","id"],_member(r)) {
 		let owner = _peek(r)
@@ -520,13 +526,21 @@ fn _target(r:_Reader,depth:int,local:bool) -> Node! {
 		return Node {line:0,op:"edit",text:"",args:[row,index]}
 	}
 	if command { fail("twin: cannot replace a command parameter") }
-	return Node {line:0,op:"assign",text:name,args:[]}
+	return Node {line:r.lines[r.at-1],op:"assign",text:name,args:[]}
 }
 
 fn _assignment(r:_Reader,depth:int,local:bool) -> Node! {
 	let targets = [_target(r,depth,local)?]
 	if r.extended {
-		while _take(r,",") { push(targets,_target(r,depth,local)?) }
+		var closing = targets[0].op=="close"
+		while _take(r,",") {
+			let next = _target(r,depth,local)?
+			if next.op=="close" {
+				if closing { _duplicate_close(r)? }
+				closing = true
+			}
+			push(targets,next)
+		}
 	}
 	let no_values = local&&r.extended&&_peek(r)!="="
 	let values:[Node] = []
@@ -650,7 +664,7 @@ fn _body(r: _Reader) -> Node! {
 
 fn parse(source: str) -> Node! {
 	let lines:[int] = []
-	let r = _Reader { lines,tokens:lua_tokens.located(source,false,lines)?,at:0,loops:0,helper:false,variadic:false,extended:false,state:"s",command:"",definition:"" }
+	let r = _Reader { id:"",lines,tokens:lua_tokens.located(source,false,lines)?,at:0,loops:0,helper:false,variadic:false,extended:false,state:"s",command:"",definition:"" }
 	for word in ["function","tick","(","s",")"] { _need(r,word)? }
 	let root = _body(r)?
 	if _peek(r)!="" { fail("twin: trailing input") }
@@ -692,13 +706,17 @@ fn _bindings(r:_Reader,local:bool,names:{str:bool},declarations:[Node],g:_Global
 		helpers:{str:int},definitions:[Definition]) -> ! {
 	let targets:[str] = []
 	let seen:{str:bool} = {}
+	var closing = -1
 	while true {
 		let name = !local&&_hook_name(_peek(r)) ? (_name(r)?) : (_local(r)?)
 		if local&&_hook_name(name) { fail("twin: reserved hook name "+name) }
 		let replace = !local&&_replaceable(g,name)
 		if (!local&&has(names,name)||has(seen,name))&&!replace { fail("twin: duplicate declaration "+name) }
 		seen[name] = true
-		if local { _attribute(r)? }
+		if local&&_attribute(r)?=="close" {
+			if closing>=0 { _duplicate_close(r)? }
+			closing = len(targets)
+		}
 		push(targets,name)
 		if !_take(r,",") { break }
 	}
@@ -767,10 +785,14 @@ fn _bindings(r:_Reader,local:bool,names:{str:bool},declarations:[Node],g:_Global
 	// after validation. Pure function lists need no scalar frame.
 	let start = len(declarations)
 	let count = len(targets)
+	if closing>=0&&has(slots,closing) {
+		let prefix = g.id=="" ? "" : "top level: "+source_name(g.id)+":"+str(r.lines[r.at-1])+": "
+		fail(prefix+"variable '"+targets[closing]+"' got a non-closable value")
+	}
 	if len(values)>count||len(slots)+len(hooks)<count {
 		for i in 0..count {
 			let key = has(slots,i)||has(hooks,i) ? "@"+str(start+i) : targets[i]
-			push(declarations,Node {line:0,op:local ? "constant" : "global_constant",text:key,args:[]})
+			push(declarations,Node {line:i==closing ? r.lines[r.at-1] : 0,op:i==closing ? "file_close" : (local ? "constant" : "global_constant"),text:key,args:[]})
 		}
 		push(declarations[start].args,Node {line:0,op:"initializers",text:str(count),args:values})
 	}
@@ -911,7 +933,7 @@ fn _alias_definition(name:str,index:int,declarations:[Node]) -> Definition {
 
 fn _chunk(source:str,replacing:bool,id:str) -> Chunk! {
 	let lines:[int] = []
-	let r = _Reader { lines,tokens:lua_tokens.located(source,true,lines)?,at:0,loops:0,helper:false,variadic:false,extended:true,state:"",command:"",definition:"" }
+	let r = _Reader { id,lines,tokens:lua_tokens.located(source,true,lines)?,at:0,loops:0,helper:false,variadic:false,extended:true,state:"",command:"",definition:"" }
 	let out: {str:Node} = {}
 	let declarations:[Node] = []
 	let names:{str:bool} = {}
