@@ -9,6 +9,7 @@ use game/bw_ai_environment as env
 use game/bw_ai_profile as profiles
 use game/bw_ai_rank as rank
 use game/bw_ai_script_run as script_
+use game/bw_ai_scan as scan
 use game/bw_ai_skills as skills
 use game/bw_ai_state as bw
 use game/bw_ai_worker as worker
@@ -154,7 +155,8 @@ fn _seat(c:config.Config,s:bw.State) -> ai.Seat {
 }
 
 fn _bind(a:Controller) -> ai.Seat {
-	return ai.Seat {update:(g,t)=>_update(g,a,t),through:io=>_through(a,io),copy:()=>_copy(a)}
+	return ai.Seat {update:(g,t)=>_update(g,a,t),through:io=>_through(a,io),copy:()=>_copy(a),
+		continuation:(g,io)=>scan.through(g,a.s,a.x,io)}
 }
 
 fn _load(g:game.Game,rules,level:data.Node) -> ai.Factory! {

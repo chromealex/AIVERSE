@@ -32,6 +32,7 @@ fn _update(g:game.Game,c:Counter) {
 }
 
 fn _seat(c:Counter) -> ai.Seat = ai.Seat {
+	continuation:none,
 	update:(g,t)=>_update(g,c), through:a=>_io(a,c),
 	copy:()=>_seat(Counter {slot:c.slot,ticks:c.ticks,start:c.start})
 }
@@ -139,6 +140,7 @@ fn _order(t:ai.Turn,seen:[long]) {
 	push(seen,t.submit(c))
 }
 fn _sender(seen:[long]) -> ai.Seat = ai.Seat {
+	continuation:none,
 	update:(g,t)=>_order(t,seen),through:a=>true,copy:()=>_sender(seen)
 }
 

@@ -71,6 +71,7 @@ fn _turn(t:ai.Turn,seen:[long]) {
 }
 
 fn _seat(seen:[long]) -> ai.Seat = ai.Seat {
+	continuation:none,
 	update:(g,t)=>_turn(t,seen),through:a=>true,copy:()=>_seat(seen)
 }
 

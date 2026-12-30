@@ -22,6 +22,8 @@ struct Seat {
 	update: fn(game.Game,Turn)
 	through: fn(archive.Archive) -> bool
 	copy: fn() -> Seat
+	// Optional state omitted by the old controller format. Never part of the match hash.
+	continuation: (fn(game.Game,archive.Archive)->bool)?
 }
 
 struct Factory { create: fn(int,u64) -> Seat }

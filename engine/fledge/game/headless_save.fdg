@@ -18,6 +18,8 @@ fn _sidecar(r: match_run.Run) -> str! {
 		let raw = host.save_state(r.g, _bot(r, p.slot))
 		if raw=="" { fail($"Save failed: bot {p.slot} state") }
 		data.put(st, str(p.slot), data.text_of(encoding.hex(raw)))
+		let extra = host.continuation(r.g,_bot(r,p.slot))?
+		if extra!="" { data.put(st,"continuation."+str(p.slot),data.text_of(encoding.hex(extra))) }
 	}
 	return data.indented(st, 2)
 }
@@ -39,7 +41,14 @@ fn _restore(r: match_run.Run, bytes: [u8]) -> ! {
 		let text = data.text_in(st, str(p.slot), "")
 		if text=="" { continue }
 		if let raw = encoding.from_hex(text) {
-			if !host.load_state(r.g, _bot(r, p.slot), raw) {
+			let key = "continuation."+str(p.slot)
+			var extra = ""
+			if data.has_name(st,key) {
+				let encoded = data.text_in(st,key,"")
+				extra = encoding.from_hex(encoded)??""
+				if extra=="" { fail($"Load failed: bot {p.slot} encoding") }
+			}
+			if !host.load_with_continuation(r.g, _bot(r, p.slot), raw,extra) {
 				fail($"Load failed: bot {p.slot} state")
 			}
 		} else { fail($"Load failed: bot {p.slot} encoding") }

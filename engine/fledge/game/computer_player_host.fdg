@@ -240,6 +240,23 @@ fn state_io(a: archive.Archive, player: int, memory: computer_player.ComputerPla
 }
 
 fn load_state(g: game.Game, me: computer_player.ComputerPlayer, bytes: str) -> bool {
+	return load_with_continuation(g,me,bytes,"")
+}
+
+fn continuation(g:game.Game,me:computer_player.ComputerPlayer) -> str! {
+	if let memory = pools.look(g.computer_player_state,outside.simulation_player_entity(g,me.player)) {
+		if let seat = memory.ctl {
+			if let transfer = seat.continuation {
+				let a = archive.writer()
+				if !transfer(g,a)||!a.ok { fail("invalid bot continuation") }
+				return str(a.data)
+			}
+		}
+	}
+	return ""
+}
+
+fn load_with_continuation(g:game.Game,me:computer_player.ComputerPlayer,bytes,extra:str) -> bool {
 	let seat = outside.simulation_player_entity(g, me.player)
 	if seat.index==4294967295 {
 		return false
@@ -249,6 +266,13 @@ fn load_state(g: game.Game, me: computer_player.ComputerPlayer, bytes: str) -> b
 	state_io(a, me.player, candidate, game_core.ai_kind(g), g.core.ai_factory)
 	if !a.ok||archive.left(a)!=0 {
 		return false
+	}
+	if extra!="" {
+		if candidate.ctl==none { return false }
+		if let transfer = pairs.the(candidate.ctl).continuation {
+			let more = outside.archive_of_text(extra)
+			if !transfer(g,more)||!more.ok||archive.left(more)!=0 { return false }
+		} else { return false }
 	}
 	if game_core.has_grid(g)&&!game_core.rules(g).scripted_ai {
 		install(g, seat, candidate)

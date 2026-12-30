@@ -852,3 +852,17 @@ native builds. Existing cached boolean choices remain explicit. Use
 -DNEMI_FLEDGE_HEADLESS:STRING=AUTO to opt a previous build directory
 into project-based selection. The old native reference cannot restore
 road_race at tick zero. The Fledge runner does so in both modes.
+
+Compiled BW headless acceptance. Run the four official Twin Valleys
+seat pairs for up to 24,000 ticks with seed 3. Check the original
+finish and command criteria, replay playback and save continuation.
+Keep cross-build comparison separate from standalone checks.
+
+Project runner verification. Exercise CMake through the public native
+directory setting. Register the deterministic BW and planet acceptance
+tests only for the corresponding repository project bindings.
+
+Bishop continuation. The 12-second hard/bishop save lost the running
+planner's observations and reservations. Preserve the C++ bot bytes
+and store optional controller continuation data separately in the AI
+JSON. Verify the same data in memory and on disk during restore.

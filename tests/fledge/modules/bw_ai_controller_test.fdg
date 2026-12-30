@@ -70,3 +70,33 @@ test "bw controller shared moment does not trigger an extra Bishop scan" {
 	_advance(a)
 	assert _save(a,2)==_save(b,2)
 }
+
+test "bw controller Bishop scan survives a fresh restore between scans" {
+	let a = _play(true)?.run
+	let b = _play(true)?.run
+	for _ in 0..3 { _advance(a) }
+	let bytes = run.write(a)
+	assert run.read(b,bytes)==""
+	for p in [1,2] {
+		let raw = _save(a,p)
+		let extra = host.continuation(a.g,disk._bot(a,p))?
+		let bot = disk._bot(b,p)
+		assert host.load_state(b.g,bot,raw)
+		assert _save(b,p)==raw
+		if p==2 {
+			assert len(extra)>0
+			for bad in [extra[..len(extra)-1],extra+"x","x"+extra] {
+				assert !host.load_with_continuation(b.g,bot,raw,bad)
+				assert _save(b,p)==raw&&host.continuation(b.g,bot)?==""
+			}
+		} else { assert extra=="" }
+		assert host.load_with_continuation(b.g,bot,raw,extra)
+		assert host.continuation(b.g,bot)?==extra
+	}
+	for _ in 0..6 {
+		_advance(a)
+		_advance(b)
+		assert run.checksum(a)==run.checksum(b)&&_save(a,2)==_save(b,2)
+		assert host.continuation(a.g,disk._bot(a,2))?==host.continuation(b.g,disk._bot(b,2))?
+	}
+}
