@@ -6,6 +6,9 @@ use game/vec
 
 const _START = -3750763034362895579 // of FNV-1a
 const _STEP = 1099511628211
+// Powers of the FNV step modulo 2^64, for trailing zero bytes.
+const _STEP3 = 624165263380053675
+const _STEP7 = -4228181266138934565
 
 const WIDE = 0 // the kinds in `said`
 const NARROW = 1
@@ -39,6 +42,11 @@ fn _feed(h: Hasher, kind: int, v: long, bytes: int) {
 	if h.by_parts {
 		push(h.said, kind)
 		push(h.said, v)
+	} else if (bytes==4||bytes==8)&&v>>16==0 {
+		// Slots, flags, counts and many packed entities fit in two bytes.
+		// After byte two each remaining zero contributes just a multiply.
+		let first = unchecked((h.at^(v&255))*_STEP)
+		h.at = unchecked((first^(v>>8))*(bytes==4 ? _STEP3 : _STEP7))
 	} else {
 		_fold(h, v, bytes)
 	}
