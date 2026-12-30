@@ -19,22 +19,34 @@ function(nemi_headless_default result)
             underlord wildfire)
     endif()
     get_filename_component(name "${NEMI_CONTENT_DIR}" NAME)
-    # A project may supply arbitrary native factories. Only the exact
-    # tested source and content pair has a complete installer and AI.
-    if(NEMI_NATIVE_DIR OR EXISTS "${_native_dir}/CMakeLists.txt")
-        if(NOT NEMI_NUMERIC_MODE STREQUAL "deterministic" OR NOT name STREQUAL "shroomwars"
-           OR NOT _native_dir STREQUAL "${PROJECT_SOURCE_DIR}/games/bunker-wars/native"
-           OR NOT NEMI_NATIVE_DIR STREQUAL _native_dir
-           OR NOT EXISTS "${_native_dir}/project_native.fdg"
-           OR NOT EXISTS "${_native_dir}/project_ai.fdg")
-            return()
+    # Match the exact checked-in source and content pairs. A same-named
+    # project elsewhere may supply unrelated native factories.
+    set(genres action-rpg city-builder colony idle moba survival survivors tower-defense)
+    set(labs universal_ai universal_ai_director)
+    set(supported OFF)
+    if(((name IN_LIST genres AND NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/examples/genres/rts/${name}")
+        OR (name IN_LIST labs AND NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/examples/native/${name}"))
+       AND NEMI_NUMERIC_MODE STREQUAL "deterministic"
+       AND _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native"
+       AND EXISTS "${_native_dir}/CMakeLists.txt"
+       AND NOT EXISTS "${_native_dir}/project_ai.fdg"
+       AND NOT EXISTS "${_native_dir}/project_native.fdg")
+        set(supported ON)
+    elseif(name IN_LIST templates AND NEMI_CONTENT_DIR STREQUAL "${NEMI_TEMPLATES_DIR}/${name}")
+        if(NOT NEMI_NATIVE_DIR AND NOT EXISTS "${_native_dir}/CMakeLists.txt")
+            set(supported ON)
+        elseif(NEMI_NUMERIC_MODE STREQUAL "deterministic" AND name STREQUAL "shroomwars"
+               AND _native_dir STREQUAL "${PROJECT_SOURCE_DIR}/games/bunker-wars/native"
+               AND NEMI_NATIVE_DIR STREQUAL _native_dir
+               AND EXISTS "${_native_dir}/project_native.fdg"
+               AND EXISTS "${_native_dir}/project_ai.fdg")
+            set(supported ON)
         endif()
     endif()
     list(LENGTH CMAKE_OSX_ARCHITECTURES arch_count)
     if(NEMI_DESKTOP AND NEMI_FLEDGE_SOURCE AND NOT CMAKE_CROSSCOMPILING AND NOT MSVC
        AND CMAKE_C_COMPILER_ID MATCHES "^(AppleClang|Clang|GNU)$" AND arch_count LESS 2
-       AND NOT NEMI_NATIVE_HOT_RELOAD
-       AND name IN_LIST templates AND NEMI_CONTENT_DIR STREQUAL "${NEMI_TEMPLATES_DIR}/${name}")
+       AND NOT NEMI_NATIVE_HOT_RELOAD AND supported)
         set(${result} ON PARENT_SCOPE)
     endif()
 endfunction()
