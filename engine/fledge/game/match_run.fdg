@@ -110,6 +110,7 @@ struct ModuleArchive {
 // SystemRegistration<false>. The installer supplies operations bound to a
 // single module instance. Like the gate list, these stay outside snapshots.
 struct ModuleCallbacks {
+	name: fn()->str
 	binding:registration.Binding?
 	apply: fn(command.Command)
 	archived: (fn(digest.Hasher,long))?
@@ -120,7 +121,7 @@ struct ModuleCallbacks {
 }
 
 fn module_callbacks(apply:fn(command.Command)) -> ModuleCallbacks =
-	ModuleCallbacks {binding:none,apply,archived:none,prepare:none,speed:none,damage:none,depth:none}
+	ModuleCallbacks {name:()=>"game",binding:none,apply,archived:none,prepare:none,speed:none,damage:none,depth:none}
 
 impl registration.Owner for game.Game {}
 
@@ -136,6 +137,12 @@ fn module_binding(r:Run) -> registration.Binding? {
 	if r.g.core.grid||r.hosted!=none { return registration.bind(r.g) }
 	if let callbacks=r.callbacks { return callbacks.binding }
 	return none
+}
+
+// GameCore is the outer module even for standalone nested systems.
+fn module_name(r:Run) -> str {
+	if let callbacks=r.callbacks { return callbacks.name() }
+	return "game"
 }
 
 fn nested_binding(r:Run) -> registration.Binding? {

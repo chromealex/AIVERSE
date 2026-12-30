@@ -211,6 +211,7 @@ fn create(map_json: str, seed: u64, rate, delay: long, payload: letters.Payload?
 		hash: h => _hash(d, h), result: () => verdict(d), keep: o => _keep(d, o), restore: row => _restore(d, row)
 	}
 	let callbacks=run.module_callbacks(c=>_apply(d,c))
+	callbacks.name=()=>"heroduel"
 	callbacks.binding=systems.bind(d)
 	run.register_module(r,module,none,callbacks)?
 	run.add(r, "heroes", true, g => _step(d, g))

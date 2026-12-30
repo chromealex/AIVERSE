@@ -75,9 +75,13 @@ fn setup(s: start.Start, run: match_run.Run, map_: rules_doc.Book[num.Num]) -> !
 	let named = field_changes.tracked()
 	let all = field_changes.auto_install(n, named, map_, g.tick_rate, (x, z) => match_run.environment_water_depth(run, x, z))?
 	if !all.there { return }
-	g.nature = n
-	for p in nature_parts.parts(n, nature_world.kept(all.options)) { persistent_ecs.part(run.parts, p, contains(_WHOLE, p.name) ? persistent_ecs.RESOURCE : persistent_ecs.COMPONENT) }
+	publish(run, n, all)
 	if all.tracked { persistent_ecs.part(run.parts, field_changes.tracked_part(named), persistent_ecs.RESOURCE) }
+}
+
+fn publish(run: match_run.Run, n: nature_parts.Nature[num.Num], all: nature_map.Installed[num.Num]) {
+	run.g.nature = n
+	for p in nature_parts.parts(n, nature_world.kept(all.options)) { persistent_ecs.part(run.parts, p, contains(_WHOLE, p.name) ? persistent_ecs.RESOURCE : persistent_ecs.COMPONENT) }
 	let host = _host(run)
 	match_run.add(run, "physis", true, g => _step(g, n, all, host))
 	return
