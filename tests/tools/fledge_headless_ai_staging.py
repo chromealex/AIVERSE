@@ -1,4 +1,5 @@
 """Check project overrides up to the host staging boundary, without running Fledge."""
+import errno
 import io
 import sys
 import tempfile
@@ -25,6 +26,24 @@ class PolicyStaging(unittest.TestCase):
         self.native = self.root / "installers.fdg"
         self.ai.write_bytes(b"// custom policies\n")
         self.native.write_bytes(b"// custom installers\n")
+
+    def test_only_finder_metadata_after_success_is_tolerated(self):
+        for name in (".DS_Store", "unfinished.c"):
+            path = self.root / ("stage-" + name)
+            path.mkdir()
+            (path / name).write_bytes(b"data")
+            with patch.object(builder.sys, "platform", "darwin"), patch.object(
+                    builder.tempfile, "TemporaryDirectory") as temp:
+                temp.return_value.__enter__.return_value = str(path)
+                temp.return_value.__exit__.side_effect = OSError(errno.ENOTEMPTY, "busy", str(path))
+                if name == ".DS_Store":
+                    with redirect_stderr(io.StringIO()), builder.staging_directory(self.root) as folder:
+                        self.assertEqual(folder, path)
+                else:
+                    with self.assertRaises(OSError), builder.staging_directory(self.root):
+                        pass
+                with self.assertRaises(OSError), builder.staging_directory(self.root):
+                    raise OSError(errno.EIO, "build failed")
 
     def invoke(self, *args):
         argv = ["build_battle.py", str(self.root / "headless"), *map(str, args)]

@@ -1350,3 +1350,9 @@ route, including reused search rows and existing output prefixes.
 Verify that the Debug test executable links without a platform window
 when it uses FlatDraw for explicit viewport sizes. Keep real client
 window dependencies intact.
+
+### Mac standalone generation
+
+Keep completed output when Finder recreates only its metadata in the
+temporary root during cleanup. Propagate compiler failures, other filesystem
+errors and unexpected leftovers.
