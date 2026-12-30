@@ -36,6 +36,7 @@ use game/vec
 use game/vision
 use game/world
 use headless_options as cli
+use game/twin_parity
 
 let _KEPT = std_c.is_null(std_c.null()) // the module of C has to be in use, for _longs_at
 
@@ -204,3 +205,15 @@ fn _run_at(g: game.Game, i: int) {
 	near[0] = s.near
 	return join(lines,"\n")
 }
+
+// Native projects still construct Simulation instances and run their C++
+// factories. The host copies every returned string before another call.
+
+@export(nemi_game_fdg_twin_plan) fn twin_plan(project,override_,manifest:str) -> [str] =
+	twin_parity.native_plan(project,override_,manifest)
+
+@export(nemi_game_fdg_twin_ids) fn twin_ids(modules:str) -> [str] =
+	twin_parity.native_ids(modules)
+
+@export(nemi_game_fdg_twin_report) fn twin_report(report:str,seed:u64,require_twins:bool,code:[long]) -> str =
+	twin_parity.native_answer(report,seed,require_twins,code)

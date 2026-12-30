@@ -1,0 +1,63 @@
+// CLI policy shared by the standalone runner and native compatibility
+// host. Project metadata and report formatting are serial, outside SIMD/GPU.
+use game_data as data
+
+struct Plan { module, rules_path, map_path:str }
+struct Answer { code:int, out:str }
+
+fn plan(project,override_:str,manifest:data.Node) -> Plan {
+	let root = project+"/"
+	let maps = data.member(manifest,"maps")
+	let first = maps.kind==data.LIST&&len(maps.items)>0 ? data.text_in(maps.items[0],"file","") : ""
+	return Plan {
+		module:data.text_in(manifest,"module","game")
+		rules_path:root+data.text_in(manifest,"rules","rules.json")
+		map_path:root+(override_=="" ? first : override_)
+	}
+}
+
+// Discovery precedes native setup. Invalid declarations still reach the
+// native module validator and duplicate ids retain declaration order.
+fn declared(modules:data.Node) -> [str] {
+	let ids:[str] = []
+	if modules.kind==data.LIST {
+		for item in modules.items {
+			let id = data.text_in(item,"id","")
+			if item.kind==data.OBJECT&&id!="" { push(ids,id) }
+		}
+	}
+	return ids
+}
+
+// A clean unmodified pair is valid for the library. The CLI additionally
+// needs a loaded twin, with full coverage only when explicitly required.
+fn answer(report:data.Node,seed:u64,require_twins:bool) -> Answer! {
+	let accepted = data.member(report,"ok").text=="true"&&len(data.member(report,"twinned").items)>0&&
+		(!require_twins||len(data.member(report,"missing").items)==0)
+	if !accepted { data.put(report,"ok",data.parse("false")?) }
+	data.put(report,"seed",data.parse(str(unchecked(long(seed))))?)
+	return Answer {code:accepted ? 0 : 1,out:"LUA TWIN PARITY "+data.write(report)}
+}
+
+fn native_plan(project,override_,manifest:str) -> [str] {
+	if let doc = data.parse(manifest) {
+		let p = plan(project,override_,doc)
+		return [p.module,p.rules_path,p.map_path]
+	} else why { return [why] }
+}
+
+fn native_ids(modules:str) -> [str] {
+	if let doc = data.parse(modules) { return declared(doc) }
+	else why { return ["",why] }
+}
+
+fn native_answer(report:str,seed:u64,require_twins:bool,code:[long]) -> str {
+	if len(code)==0 { return "missing twin report status" }
+	code[0] = 2
+	if let doc = data.parse(report) {
+		if let result = answer(doc,seed,require_twins) {
+			code[0] = long(result.code)
+			return result.out
+		} else why { return why }
+	} else why { return why }
+}

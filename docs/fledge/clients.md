@@ -2,6 +2,8 @@
 
 Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Shared headless Lua parity](../agent-handoffs/fledge-clients-twin-parity.md) moves project selection, source selection and command acceptance into Fledge. Preserve the compatibility host for native setup, bot ownership and native module execution. Compare the CLI with native Income, including refusals and timing.
+
 [NativeLua table.sort](../agent-handoffs/fledge-clients-twin-sort.md) matches the simulation pivot, callback order and failures for native and custom comparisons. Exercise an edited Income project with compiled binaries and compare both numeric modes.
 
 [NativeLua sequence library](../agent-handoffs/fledge-clients-twin-sequence.md) adds table.pack, unpack, insert, remove, move and concat to imported hooks using the existing hook table storage. Check an edited Income twin and native failures, compare timing and run both modes.
