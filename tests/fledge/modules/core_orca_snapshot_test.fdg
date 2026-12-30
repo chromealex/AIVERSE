@@ -1,0 +1,63 @@
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pools
+use game/units
+use game/vec
+
+fn _match() -> run.Run! {
+	let w=setup._small(@"{""size"":[12,12],""victory"":{""mode"":""score"",""seconds"":600,""keyLoses"":false},""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""scout"",""owner"":1,""pos"":[3,5]},{""type"":""scout"",""owner"":2,""pos"":[5,5]}]}")
+	w.rules=@"{""movement"":{""avoidanceTiming"":""pipelined""},""types"":{""scout"":{""health"":{""max"":40},""move"":{""speed"":3,""radius"":0.4}}}}"
+	let m=setup.begin(w)?
+	units.move_to(m.g,m.placed[0],vec.V3 {x:num.of(9),y:num.zero(),z:num.of(5)},num.zero())
+	assert run.step(m.run)
+	assert m.g.core.avoidance_job!=none&&m.g.core.async_stats.cpu_solved==0
+	return m.run
+}
+
+fn _plan(r:run.Run) -> vec.V2 {
+	let mover=pools.get(r.g.mobile,r.g.mobile.owner[0])
+	assert mover.plan_tick==r.g.tick
+	return mover.plan
+}
+
+test "GameCore prepares the ORCA plan at shared publication without materializing the world" {
+	let eager=_match()?
+	let shared=_match()?
+	let first=run.moment(eager)
+	let a=run.share_moment(shared)
+	assert eager.g.core.avoidance_job==none&&eager.g.core.async_stats.cpu_solved==1
+	assert shared.g.core.avoidance_job==none&&shared.g.core.async_stats.cpu_solved==1
+	assert len(first.words)>0&&a.shared&&len(a.words)==0
+	let expected=_plan(eager)
+	assert _plan(shared)==expected
+	let b=run.share_moment(shared)
+	assert len(a.words)==0&&len(b.words)==0
+	assert shared.g.core.async_stats.cpu_solved==1
+	assert run.step(eager)&&run.step(shared)
+	assert len(a.words)>0&&len(a.words)==len(b.words)
+	assert run.checksum(eager)==run.checksum(shared)
+	let sum=run.checksum(shared)
+	for checkpoint in [a,b] {
+		run.go_back(shared,checkpoint)
+		assert _plan(shared)==expected
+		assert run.step(shared)&&run.checksum(shared)==sum
+	}
+}
+
+test "GameCore prepared ORCA plans survive an intervening disk archive" {
+	let r=_match()?
+	let peer=_match()?
+	let snap=run.share_moment(r)
+	let v=_plan(r)
+	let bytes=run.write(r)
+	assert len(snap.words)==0&&r.g.core.async_stats.cpu_solved==1
+	assert run.read(peer,bytes)==""
+	assert _plan(peer)==v
+	for i in 0..4 {
+		assert run.step(r)&&run.step(peer)
+		assert run.checksum(r)==run.checksum(peer)
+	}
+	run.go_back(r,snap)
+	assert _plan(r)==v
+}

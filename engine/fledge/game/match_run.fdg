@@ -1185,6 +1185,9 @@ fn _capture(r:Run,m:Moment) {
 // No writable reference may outlive the tick boundary.
 fn share_moment(r: Run) -> Moment {
 	_prepare_capture(r)
+	// GameCore::prepareSnapshot settles the batch at publication. Only
+	// copying the world is deferred. The eager path does this in _keep_world.
+	avoidance.collect_avoidance(r.g)
 	return _share(r)
 }
 
