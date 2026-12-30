@@ -255,24 +255,34 @@ fn _primary(r: _Reader, depth: int) -> Node! {
 	}
 	if _take(r,"nil") { return Node {line:0,op:"nil",text:"",args:[] } }
 	if _take(r,"{") {
-		let items: [Node] = []
-		if r.extended&&_peek(r)!=""&&(_peek(r)=="["||r.tokens[r.at+1]=="=") {
-			while _peek(r)!="}" {
+		let list:[Node] = []
+		let fields:[Node] = []
+		var mixed = false
+		while _peek(r)!="}" {
+			let explicit = r.extended&&_peek(r)!=""&&(_peek(r)=="["||r.tokens[r.at+1]=="=")
+			if explicit {
+				if len(list)>0&&!mixed {
+					// Keep the dense-list node unless a record key occurs.
+					for v in list {
+						push(fields,Node {line:v.line,op:"implicit",text:"",args:[]})
+						push(fields,v)
+					}
+					mixed = true
+				}
 				let key = _peek(r)=="[" ? (_index(r,depth)?) : Node {line:0,op:"string",text:_name(r)?,args:[]}
 				_need(r,"=")?
-				push(items,key)
-				push(items,_expr(r,1,depth+1)?)
-				if !_take(r,",") { break }
-			}
-			_need(r,"}")?
-			return Node {line:0,op:"record",text:"",args:items}
-		}
-		while _peek(r)!="}" {
-			push(items,_expr(r,1,depth+1)?)
-			if !_take(r,",") { break }
+				push(fields,key)
+				push(fields,_expr(r,1,depth+1)?)
+			} else if len(fields)>0 {
+				mixed = true
+				push(fields,Node {line:r.lines[r.at],op:"implicit",text:"",args:[]})
+				push(fields,_expr(r,1,depth+1)?)
+			} else { push(list,_expr(r,1,depth+1)?) }
+			if !_take(r,",")&&!(r.extended&&_take(r,";")) { break }
 		}
 		_need(r,"}")?
-		return Node {line:0,op:"list",text:"",args:items }
+		if len(fields)>0 { return Node {line:0,op:mixed ? "mixed" : "record",text:"",args:fields} }
+		return Node {line:0,op:"list",text:"",args:list}
 	}
 	if _take(r,"#") {
 		if r.extended&&_peek(r)!=r.state&&_peek(r)!=r.command&&_member(r)=="" {
