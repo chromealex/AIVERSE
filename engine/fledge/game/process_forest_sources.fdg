@@ -47,19 +47,24 @@ fn _retire(rows:[roots.Binding],off:[bool],id:soil.PlantId,name:str) {
 	if at<len(rows)&&roots._same(rows[at].id,id)&&rows[at].body_id==name { off[at] = true }
 }
 
-fn collect(s:surface.Surface,land:terra.Land,d:roots.Delivery,v:wood.Resource,cfg:policy.Config,
-	records:bodies.Resource,harvested:fn(soil.PlantId)->bool) -> {str:[Collider]}? {
-	let n = len(land.plants)
-	if s.tab==none||n!=len(d.bindings)||n>roots.MAX_BINDINGS||!wood.valid(v,s) { return none }
-	let rows = roots._sorted(d.bindings)
-	for i in 1..n { if roots._same(rows[i-1].id,rows[i].id) { return none } }
-	let off = array(n,false)
+fn retired(rows:[roots.Binding],d:roots.Delivery,records:bodies.Resource) -> [bool] {
+	let off = array(len(rows),false)
 	for b in records.bodies {
 		if b.key.kind==bodies.PLANT&&b.key.species>0&&b.key.species<=4294967295 {
 			_retire(rows,off,soil.PlantId {key:b.key.source,species:u32(b.key.species)},b.body)
 		}
 	}
 	for e in d.events { if e.acknowledged { _retire(rows,off,e.fall.id,e.fall.body_id) } }
+	return off
+}
+
+fn collect(s:surface.Surface,land:terra.Land,d:roots.Delivery,v:wood.Resource,cfg:policy.Config,
+	records:bodies.Resource,harvested:fn(soil.PlantId)->bool) -> {str:[Collider]}? {
+	let n = len(land.plants)
+	if s.tab==none||n!=len(d.bindings)||n>roots.MAX_BINDINGS||!wood.valid(v,s) { return none }
+	let rows = roots._sorted(d.bindings)
+	for i in 1..n { if roots._same(rows[i-1].id,rows[i].id) { return none } }
+	let off = retired(rows,d,records)
 	let seen = array(n,false)
 	let result:{str:[Collider]} = {}
 	for p in land.plants {

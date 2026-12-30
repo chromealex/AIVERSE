@@ -3,6 +3,9 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/process_source_publisher.fdg",
+    "tests/fledge/modules/process_source_publisher_test.fdg",
+    "docs/agent-handoffs/fledge-world-source-publisher.md",
     "engine/fledge/game/process_forest_sources.fdg",
     "tests/fledge/modules/process_forest_sources_test.fdg",
     "docs/agent-handoffs/fledge-world-forest-sources.md",

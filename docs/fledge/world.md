@@ -715,3 +715,10 @@ Collect standing capsules from rooted plants and feed their planet IDs to
 scene planning. Preserve a pending tree until its replacement or terminal
 receipt, and size ARBOR trunks from current growth and remaining mass.
 See [forest sources](../agent-handoffs/fledge-world-forest-sources.md).
+
+### Planet forest source publication
+
+Apply the complete standing capsule set to a scene owner. Preserve existing
+handles through preflight and creation, roll back partial additions, and
+retire only the publisher's previous handles after success.
+See [source publisher](../agent-handoffs/fledge-world-source-publisher.md).

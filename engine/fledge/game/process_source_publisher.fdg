@@ -1,0 +1,145 @@
+// PlanetSourcePublisher.h, static capsules from PlanetForestStaticSources.
+// GPU-TWIN and SIMD exempt for serial handle ownership and rollback.
+use body_rules as rules
+use game/num
+use game/pairs
+use game/process_consequences as bodies
+use game/process_forest_sources as sources
+use game/process_frame as frames
+use game/process_roots as roots
+use game/surface
+use game/vec
+use math
+use plant_soil as soil
+
+// The scene owns generation checks and creates actual bodies. Its stable
+// token must be unique for its lifetime. Handle 0 means creation failed.
+value struct Capsule { body:rules.BodyAsked,rotation:vec4 }
+struct Owner {
+	token:u64
+	available:fn()->int
+	valid:fn(long)->bool
+	create:fn(Capsule)->long!
+	destroy:fn(long)
+}
+struct Entry { id:soil.PlantId,desc:Capsule,handle:long }
+struct Publisher { token:u64, entries:[Entry] }
+
+fn fresh() -> Publisher = Publisher {token:0,entries:[]}
+
+fn _at(rows:[Entry],id:soil.PlantId) -> int =
+	pairs.lower_by(rows,id,(a,b)=>a.id.key==b.key ? a.id.species<b.species : a.id.key<b.key)
+
+fn _handle(rows:[Entry],id:soil.PlantId) -> long {
+	let i = _at(rows,id)
+	if i<len(rows)&&roots._same(rows[i].id,id) { return rows[i].handle }
+	return 0
+}
+
+fn handle(p:Publisher,id:soil.PlantId) -> long = _handle(p.entries,id)
+
+fn reset(p:Publisher,owner:Owner) -> bool {
+	if p.token!=0&&p.token!=owner.token { return false }
+	for e in p.entries { if owner.valid(e.handle) { owner.destroy(e.handle) } }
+	p.token = 0
+	p.entries = []
+	return true
+}
+
+fn _f(a:num.Num) -> f32 = f32(num.float(a))
+
+fn _desc(c:sources.Collider) -> Capsule {
+	let v = c.position
+	let q = c.rotation
+	let shape = c.shape
+	let body = rules.BodyAsked {
+		size:vec3(1.0,1.0,1.0),place:vec3(_f(v.x),_f(v.y),_f(v.z)),speed:vec3(0.0,0.0,0.0),spin:vec3(0.0,0.0,0.0),
+		radius:_f(shape.radius),half:_f(shape.half_height),density:_f(shape.density),friction:_f(shape.friction),
+		bounce:0.0,slows:0.05,turns_slower:0.05,falls:1.0,mass:0.0,inertia:0.0,
+		motion:rules.STILL,shape:rules.CAPSULE,limit:16,policy:1,bullet:false,sensor:false
+	}
+	return Capsule {body,rotation:vec4(_f(q.x),_f(q.y),_f(q.z),_f(q.w))}
+}
+
+// Compare the published floats. Static density is deliberately absent
+// from PlanetSourcePublisher::same, and all filter fields are constant.
+fn _same(a,b:Capsule) -> bool {
+	let v = a.body.place
+	let w = b.body.place
+	let q = a.rotation
+	let t = b.rotation
+	return v.x==w.x&&v.y==w.y&&v.z==w.z&&q.x==t.x&&q.y==t.y&&q.z==t.z&&q.w==t.w&&
+		a.body.radius==b.body.radius&&a.body.half==b.body.half&&a.body.friction==b.body.friction
+}
+
+// physisFixed rounds even a float simulation to Q16 at the scene boundary.
+fn _fixed(x:f32) -> num.Num = num.from_steps(long(math.round(f64(x)*65536.0)))
+
+fn _placed(s:surface.Surface,index:int,v:vec3) -> bool {
+	if !rules.within(v,1000000.0) { return false }
+	let p = vec.V3 {x:_fixed(v.x),y:_fixed(v.y),z:_fixed(v.z)}
+	if let f = frames.frame(s,p+surface.anchor(index)) { return f.body==index }
+	return false
+}
+
+fn _discard(owner:Owner,made:[long]) {
+	for h in made { owner.destroy(h) }
+}
+
+// Plant sources are static, non-sensor capsules by construction. A changed
+// collider needs a spare slot until all additions have succeeded.
+fn publish(p:Publisher,owner:Owner,s:surface.Surface,scene:sources.Scene,d:roots.Delivery,
+	records:bodies.Resource,replace:bool) -> bool! {
+	let id = scene.terrain.id
+	let index = surface.find_body(s,id)
+	if index<0||index!=scene.terrain.index||owner.token==0||(p.token!=0&&p.token!=owner.token)||
+		len(scene.sources)>bodies.LIMIT||len(d.bindings)>roots.MAX_BINDINGS { return false }
+	let rows = roots._sorted(d.bindings)
+	let retired = sources.retired(rows,d,records)
+	let seen = array(len(rows),false)
+	let next:[Entry] = []
+	let additions:[Entry] = []
+	for c in scene.sources {
+		let k = sources._index(rows,c.id)
+		if k>=len(rows)||seen[k]||c.id.species==0||c.id.key==0||!roots._same(rows[k].id,c.id)||rows[k].body_id!=id { return false }
+		seen[k] = true
+		let desc = _desc(c)
+		if !_placed(s,index,desc.body.place) { return false }
+		if retired[k] { continue }
+		let i = _at(p.entries,c.id)
+		if i<len(p.entries)&&roots._same(p.entries[i].id,c.id) {
+			let old = p.entries[i]
+			if !owner.valid(old.handle) { return false }
+			if _same(old.desc,desc) {
+				push(next,old)
+				continue
+			}
+			if !replace { return false }
+		}
+		let e = Entry {id:c.id,desc,handle:0}
+		push(additions,e)
+		push(next,e)
+	}
+	if len(additions)>owner.available() { return false }
+	let made:[long] = []
+	for e in additions {
+		if let h = owner.create(e.desc) {
+			if h<=0||h>4294967295 {
+				_discard(owner,made)
+				return false
+			}
+			e.handle = h
+			push(made,h)
+		} else why {
+			_discard(owner,made)
+			fail(why)
+		}
+	}
+	sort_by(next,(a,b)=>a.id.key==b.id.key ? a.id.species<b.id.species : a.id.key<b.id.key)
+	for old in p.entries {
+		if _handle(next,old.id)!=old.handle&&owner.valid(old.handle) { owner.destroy(old.handle) }
+	}
+	p.entries = next
+	p.token = owner.token
+	return true
+}
