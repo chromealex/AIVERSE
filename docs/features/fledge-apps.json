@@ -98,6 +98,8 @@
     "tests/tools/fledge_bw_suite.py",
     "docs/agent-handoffs/fledge-apps-bw-acceptance.md",
     "docs/agent-handoffs/fledge-apps-bw-float.md",
+    "docs/agent-handoffs/fledge-apps-parallel-target.md",
+    "tests/tools/fledge_match_suite.py",
     "tests/tools/fledge_network_targets/CMakeLists.txt",
     "docs/agent-handoffs/fledge-apps-network-targets.md",
     "docs/agent-handoffs/fledge-apps-community-loop.md",

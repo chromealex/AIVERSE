@@ -1064,3 +1064,8 @@ Keep the separate mind suite and verify test registration in CMake.
 
 Float Bunker Wars standalone runner. Require complete matches, same-build
 replays, all checkpoint continuations and Bishop rollback before AUTO.
+
+Parallel acceptance. For standalone headless run the complete original
+parallel_tick workloads through match_run, including eight scenes and two
+templates. Run the native suite when the C++ runner is selected. Verify
+that the project-level test uses the full matrix in both numeric modes.

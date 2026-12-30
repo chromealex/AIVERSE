@@ -854,11 +854,6 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME ecs_derived COMMAND nemi_ecs_derived_test)
     set_tests_properties(ecs_derived PROPERTIES ENVIRONMENT "NEMI_VISION=check")
 
-    add_executable(nemi_parallel_tick_test tests/game/parallel_tick.cpp)
-    target_include_directories(nemi_parallel_tick_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(nemi_parallel_tick_test PRIVATE nemi_game)
-    add_test(NAME parallel_tick COMMAND nemi_parallel_tick_test)
-
     add_executable(nemi_map_waves_test tests/game/map_waves.cpp)
     target_include_directories(nemi_map_waves_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(nemi_map_waves_test PRIVATE nemi_game)
@@ -3853,6 +3848,24 @@ if(NEMI_BUILD_HEADLESS)
             apps/headless/CommunityLlmHost.cpp
             examples/native/universal_ai_gather/native/GatherModule.cpp)
         target_link_libraries(nemi_community_llm_host PRIVATE nemi_game NEMI::lib_behavior)
+    endif()
+endif()
+
+# Inspect the path batches owned by the selected simulation. The Fledge
+# test uses the complete grid, crowd, rollback and template workloads.
+if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
+    if(NEMI_BUILD_HEADLESS AND _use_fledge_headless)
+        set(_parallel_suite "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/tools/fledge_match_suite.py"
+            --compiler "${_compiler}" --templates "${NEMI_TEMPLATES_DIR}" --work "${_work}"
+            --numeric-mode "${NEMI_NUMERIC_MODE}" parallel_tick)
+        add_custom_target(nemi_parallel_tick_test COMMAND ${_parallel_suite} VERBATIM)
+        add_test(NAME parallel_tick COMMAND ${_parallel_suite})
+        set_tests_properties(parallel_tick PROPERTIES RUN_SERIAL TRUE TIMEOUT 1200)
+    else()
+        add_executable(nemi_parallel_tick_test tests/game/parallel_tick.cpp)
+        target_include_directories(nemi_parallel_tick_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_link_libraries(nemi_parallel_tick_test PRIVATE nemi_game)
+        add_test(NAME parallel_tick COMMAND nemi_parallel_tick_test)
     endif()
 endif()
 
