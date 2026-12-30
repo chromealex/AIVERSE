@@ -2,6 +2,8 @@
 
 Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Restore inputs](../agent-handoffs/fledge-world-restore-inputs.md) preserve the initial map and composed rules for fresh verification. Both snapshot modes rebuild independent script state from the embedded sources.
+
 [Offline replay submission](../agent-handoffs/fledge-world-replay-submit.md) applies native input delay and sequence assignment to ordinary headless playback and desync reports. Replay-only worlds retain direct injection.
 
 [Playtest and softlock map files](../agent-handoffs/fledge-world-headless-map-files.md) use native file diagnostics before generation or tile preparation. Map syntax errors carry the source name, while tile and parameter errors retain their own messages.

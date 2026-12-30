@@ -1,3 +1,5 @@
+use game/headless_cli as cli
+use match_bytes as bytes
 use game/command
 use game/computer_player_host as host
 use game/headless_restore as check
@@ -81,4 +83,37 @@ test "restore errors stop at first mismatch" {
 		let want=["Restore FAILED (snapshot): initial checksum","Restore DESYNC (snapshot) at tick 1","Restore FAILED (serialized): not a save state","Restore FAILED (serialized): bot 2 state","Restore FAILED (fresh serialized): no project"]
 		assert lines[len(lines)-1]==want[mode]
 	}
+}
+
+fn _save_mid_check(files:{str:[u8]},name:str,raw:[u8]) -> bool {
+	files[name] = raw
+	// A second export replaces the project while the running match is saved.
+	if name=="checkpoint" {
+		for path in ["game.json","rules.json","map.json"] { files["p/"+path] = bytes.letters("{") }
+	}
+	return true
+}
+
+test "restore reuses the initial project when the files change between snapshot and verification" {
+	let checks:[str] = []
+	for cow in [false,true] {
+		let files = {
+			"p/game.json":bytes.letters(@"{""maps"":[{""file"":""map.json""}]}"),
+			"p/map.json":bytes.letters(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],
+				""entities"":[{""type"":""hall"",""owner"":1,""pos"":[3,3]},{""type"":""hall"",""owner"":2,""pos"":[8,8]}]}"),
+			"p/rules.json":bytes.letters(@"{""victory"":{""mode"":""score"",""seconds"":100000,""keyLoses"":false},
+				""types"":{""hall"":{""structure"":true,""health"":{""max"":500},""footprint"":[2,2]}}}")
+		}
+		let args = ["--quiet","--max-seconds","3","--verify-restore-ticks","30","--save","checkpoint","--save-at","1"]
+		if cow { push(args,"--cow-snapshots") }
+		let reply = cli.run(args,"p","test",name=>has(files,name) ? files[name] : fail(name),
+			(name,raw)=>_save_mid_check(files,name,raw))
+		assert str(files["p/game.json"])=="{"&&len(files["checkpoint"])>0
+		assert reply.code==0&&reply.error==""
+		for name in ["snapshot","serialized","fresh serialized"] {
+			assert contains(reply.out,$"Restore OK ({name}): 30 per-tick checks, from tick 0")
+		}
+		push(checks,split(reply.out,"Checksum: ")[1])
+	}
+	assert checks[0]==checks[1]
 }

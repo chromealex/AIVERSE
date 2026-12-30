@@ -43,3 +43,24 @@ test "headless lab checks both checkout formats and rejects changes" {
 	let names = ["scripts/abilities.lua","scripts/fire.lua","scripts/attrition.lua","scripts/programs.lua","scripts/bounty.lua","scripts/rewind.lua"]
 	assert attached.select_binding(names,none)==none
 }
+
+fn _no_asset(name:str) -> str! { fail("unexpected read: "+name) }
+
+test "restore builds fresh lab scripts from the original embedded sources" {
+	let a = cli.parse(["--seed","1"],_root())?
+	let prepared = projects.prepare(a,_read)?
+	let current = projects.open_prepared(a,prepared,_read)?.run
+	let initial = run.checksum(current)
+	rule_scripts.say(current.g,"live match only")
+	assert run.step(current)
+	let fresh = projects.restart(prepared.wish,_no_asset)?
+	assert fresh.g.tick==0&&run.checksum(fresh)==initial
+	if let scripts = rule_scripts.of(fresh.g) {
+		assert rule_scripts.has_function(scripts,"chain_heal")
+		assert !any(scripts.said,x=>x.text=="live match only")
+		rule_scripts.say(fresh.g,"verification only")
+	} else { assert false }
+	if let live = prepared.wish.script {
+		assert any(live.said,x=>x.text=="live match only")&&!any(live.said,x=>x.text=="verification only")
+	} else { assert false }
+}

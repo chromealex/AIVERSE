@@ -191,7 +191,8 @@ fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, w
 	}
 	if mode!="play" { fail("unknown headless mode "+mode) }
 	let setup = time.monotonic()
-	let project = projects.open(a, text)?
+	let prepared = projects.prepare(a, text)?
+	let project = projects.open_prepared(a, prepared, text)?
 	let lines: [str] = []
 	let r = project.run
 	twin_hook.diagnostics(r,stderr)
@@ -220,7 +221,7 @@ fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, w
 			return Reply { code: 2, out: join(lines, "\n"), error }
 		}
 	}
-	let verification = match restore.begin(a, r, () => projects.open(a, text)?.run) {
+	let verification = match restore.begin(a, r, () => projects.restart(prepared.wish,name=>text(a.project+"/"+name))) {
 		ok(value) => value
 		err(why) => return Reply { code: 2, out: join(lines, "\n"), error: why }
 	}
