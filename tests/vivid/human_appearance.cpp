@@ -299,6 +299,31 @@ void test() {
         applyHumanAppearance(portrait,profile);
         expect(!portrait.materials[0].shaderGraph->outputs.count("roughness") &&
                portrait.materials[0].normalScale>.8f,"mapped skin detail overridden");
+#if NEMI_VIVID_AGE
+        ActorMouth skinOverride;
+        skinOverride.bind(portrait);
+        const auto graph=portrait.materials[0].shaderGraph;
+        expect(graph->glsl.find("m_eyeOptics")!=std::string::npos &&
+               graph->msl.find("m.eyeOptics")!=std::string::npos,"missing detail uniform twin");
+        auto left=humanPreviewExpressionFrame("smile",0);
+        left.values[size_t(Channel::MouthSmileRight)]=0;
+        left.values[size_t(Channel::CheekSquintRight)]=0;
+        const auto* animated=skinOverride.overrideFor(portrait,{},profile,&left);
+        expect(animated && animated->front().eyeOptics.x>.5f && animated->front().eyeOptics.y==0 &&
+               animated->front().eyeOptics.z>0 && animated->front().eyeOptics.w==0,"asymmetric smile");
+        const auto brow=humanPreviewExpressionFrame("surprise",0);
+        animated=skinOverride.overrideFor(portrait,{},profile,&brow);
+        expect(animated && animated->front().eyeOptics.x==0 && animated->front().eyeOptics.w>.8f &&
+               animated->front().shaderGraph==graph,"brow control rebuilt graph or retained smile");
+        const FaceFrame rest{};
+        expect(!skinOverride.overrideFor(portrait,{},profile,&rest) &&
+               portrait.materials.front().eyeOptics.x==0,"rest modified bind material");
+        auto invalid=left;
+        invalid.values[0]=std::numeric_limits<float>::quiet_NaN();
+        auto testSkin=portrait.materials[0];
+        expect(!applyExpressionSkin(testSkin,invalid) && testSkin.eyeOptics.x==0,"invalid expression accepted");
+        profile.values["skin.wrinkles"]=.55f;
+#endif
         bakeHumanAppearance(portrait,profile,64);
         expect(portrait.materials[0].mrTex==0 && portrait.materials[0].normalTex==1,"skin bake lost surface maps");
         skin.values["skinGen.seed"]=65535;
@@ -326,6 +351,13 @@ void test() {
         m.materials[0].name="Skin";skin.materials={{"Skin","skin"}};
         applyHumanAppearance(m,skin);
         expect(m.materials[0].shaderGraph->nodes<=192 && m.materials[0].baseTex==0,"layered skin graph");
+        auto layered=skin;
+        layered.values["portrait.age"]=90;
+        layered.values["portrait.frost"]=.7f;
+        layered.values["portrait.pressLeft"]=.8f;
+        layered.values["portrait.pressRight"]=.45f;
+        applyHumanAppearance(m,layered);
+        expect(m.materials[0].shaderGraph->nodes<=192,"contact, makeup and frost overflow");
         for(float seed:{-.1f,.5f,65536.f}) {
             skin.values["skinGen.seed"]=seed;
             bool invalid=false;

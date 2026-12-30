@@ -6,6 +6,10 @@
 #include "engine/render/graph/ShaderGraph.h"
 
 namespace nemi::vivid {
+struct FaceFrame;
+// Fill the shared detail uniform of an already bound VividHead skin override.
+// The rest look and immutable shader graph stay unchanged.
+bool applyExpressionSkin(render::Material&,const FaceFrame&) noexcept;
 enum class HumanSurface : std::uint8_t {
     Skin, Iris, Sclera, Cornea, Hair, Eyelash, Teeth
 };

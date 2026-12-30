@@ -2359,3 +2359,16 @@ the catalog head shades tapered folds on the forehead, under the eyes and
 around the mouth using skin.wrinkles. These are art controls for the shared
 atlas. The two endpoints are approximate and require artist review.
 See [the HTML5 portrait](../demos/vivid-portrait/README.md) for a browser check.
+
+### Expression-driven portrait folds
+
+Feed the blended FaceFrame to ActorMouth::overrideFor after binding the actor.
+Use one instance per actor until the renderer flushes. VividHead Skin uses the
+existing model material detail row (eyeOptics on eye materials) to hold left and
+right cheek compression, combined lower-lid tension and brow lift. The material
+fragment graph reads this row through materialDetail. These channels are
+transient. Expression-only changes keep the same shader graph, vertex buffers
+and textures. HumanMaterials is the bridge between Fledge vivid_fold_gain and
+the model graph. Static baking retains the authored age and neutral expression.
+The HTML5 control isolates shading on a fixed mesh. Studio feeds the same
+preview frame to the expression morphs and the material override.

@@ -33,7 +33,11 @@
     "CMakeLists.txt",
     "demos/vivid-portrait/main.cpp",
     "demos/vivid-portrait/index.html",
-    "demos/vivid-portrait/README.md"
+    "demos/vivid-portrait/README.md",
+    "engine/render/graph/ShaderGraph.cpp",
+    "engine/render/graph/ShaderGraphNodes.h",
+    "engine/character/vivid/ActorMouth.h",
+    "engine/character/vivid/HumanMaterials.h"
   ],
   "traits": {
     "editable": true,
@@ -95,7 +99,7 @@
     },
     "graphs": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Check live material detail binding in Renderer3D, baked neutral appearance, budget and restoration after expression.",
       "evidence": []
     },
     "performance": {

@@ -1,6 +1,7 @@
 #include <map>
 #include "HumanMaterials.h"
 #include "HumanAppearance.h"
+#include "Face.h"
 #if NEMI_VIVID_CONTACT
 #include "FaceContact.h"
 #endif
@@ -41,7 +42,8 @@ struct Nodes {
             for(const auto& input:inputs)source.push(Json::string(input));
             item.set("inputs",std::move(source));
         }
-        if(!value.isNull())item.set("value",std::move(value));
+        if(value.isString())item.set("expr",std::move(value));
+        else if(!value.isNull())item.set("value",std::move(value));
         list.push(std::move(item));
         return name;
     }
@@ -69,6 +71,7 @@ struct Nodes {
         bool high=false) {
         graph.set("version",Json::number(std::int64_t(1)));
         graph.set("domain",Json::string("material"));
+        if(list.size()>192)throw std::runtime_error("VIVID appearance exceeds 192 graph nodes: "+std::to_string(list.size()));
         if(list.size()>128)graph.set("nodeBudget",Json::number(int64_t(192)));
         graph.set("nodes",std::move(list));
         if(high)graph.set("minQuality",Json::string("high"));
@@ -398,6 +401,28 @@ HumanSurfaceMaterials humanMaterials(const HumanDNA& dna) {
     return humanMaterials(dna,HumanMaterialQuality::High);
 }
 
+bool applyExpressionSkin(render::Material& skin,const FaceFrame& frame) noexcept {
+#if NEMI_VIVID_AGE
+    if(skin.shading!=render::ShadingModel::Skin || skin.name!="Skin" || !skin.shaderGraph)return false;
+    for(float x:frame.values)if(!std::isfinite(x))return false;
+    using C=Channel;
+    const auto f=[&](C c){return frame.value(c);};
+    const auto gain=[&](int zone,C a,C b,C c,C d){
+        return float(vivid_fold_gain(zone,f(a),f(b),f(c),f(d)));
+    };
+    skin.eyeOptics={
+        gain(0,C::MouthSmileLeft,C::NoseSneerLeft,C::CheekSquintLeft,C::MouthUpperUpLeft),
+        gain(0,C::MouthSmileRight,C::NoseSneerRight,C::CheekSquintRight,C::MouthUpperUpRight),
+        gain(1,C::EyeSquintLeft,C::CheekSquintLeft,C::EyeSquintRight,C::CheekSquintRight),
+        float(vivid_fold_gain(2,f(C::BrowInnerUp),f(C::BrowOuterUpLeft),f(C::BrowOuterUpRight),
+                             std::max(f(C::BrowDownLeft),f(C::BrowDownRight))))};
+    return true;
+#else
+    (void)skin;(void)frame;
+    return false;
+#endif
+}
+
 static void appearanceImpl(render::Model& model,const HumanAppearance& source,int bakeSize) {
     (void)HumanAppearance::fromJson(source.toJson());
 #if NEMI_VIVID_AGE
@@ -490,6 +515,11 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
                 const float amount=value("skinGen.amount");
                 auto skinDetail=[&](std::string base,const std::string& coords,float gain,float density,float poreGain) {
                     const auto noise=g.scalarOp("gradientNoise",mul(coords,c(value("skin.freckleScale"))));
+                    if(!bakeSize) {
+                        const auto pores=g.scalarOp("gradientNoise",mul(coords,c(value("skin.poreScale"))));
+                        return g.add("expression",{base,noise,pores,g.vec(1.f-density*.45f,gain,poreGain,0)},
+                            Json::string("a*(1-smoothstep(0,1,(b-d.x)/(1-d.x))*d.y)*(1+(c-0.5)*d.z)"));
+                    }
                     const auto freckles=smooth(1.f-density*.45f,1.f,noise);
                     base=mul(base,sub(c(1),mul(freckles,c(gain))));
                     const auto pores=g.scalarOp("gradientNoise",mul(coords,c(value("skin.poreScale"))));
@@ -525,6 +555,8 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
                 } else color=original;
                 // Makeup layers: soft UV ellipses (mask 1 inside, 0 outside).
                 auto ellipse=[&](float u,float v,float w,float h){
+                    if(!bakeSize)return g.add("expression",{uv,g.vec(u,v,1.f/w,1.f/h)},
+                        Json::string("1-smoothstep(0.55,1,length(vec4((a.x-b.x)*b.z,(a.y-b.y)*b.w,0,0)))"));
                     const auto d=g.scalarOp("length3",mul(sub(uv,g.vec(u,v,0,1)),g.vec(1.f/w,1.f/h,0,0)));
                     return sub(c(1),smooth(.55f,1.f,d));};
                 // Preserve the source undertone. Warm and cool patches vary at
@@ -542,24 +574,47 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
                     const auto lips=ellipse(.906f,.51684f,.016f,.024f);
                     color=mul(color,add(c(1),mul(lips,g.color({.15f*gain,-.34f*gain,-.24f*gain}))));
                 }
-                // Fold shadows on the VividHead atlas. The lateral coordinate
-                // mirrors both sides. Taper along each arc to avoid painted seams.
-                if(const float gain=value("skin.wrinkles");portrait && gain>0) {
-                    const auto down=g.scalarOp("red",uv);
-                    const auto side=g.scalarOp("length3",mul(sub(uv,g.vec(0,.51684f,0,1)),g.vec(0,1,0,0)));
-                    auto arc=[&](const std::string& axis,const std::string& across,float mid,float span,
-                                 float center,float slope,float bend,float width){
-                        const auto t=mul(sub(axis,c(mid)),c(1.f/span));
-                        const auto line=add(c(center),mul(t,add(c(slope),mul(c(bend),t))));
-                        const auto d=mul(sub(across,line),c(1.f/width));
-                        return sub(c(1),smooth(0,1,add(mul(t,t),mul(d,d))));
-                    };
-                    const auto fold=arc(down,side,.893f,.028f,.024f,.008f,-.004f,.0028f);
-                    const auto lid=arc(side,down,.033f,.021f,.850f,-.002f,-.009f,.003f);
-                    const auto brow=arc(side,down,0,.057f,.786f,0,-.004f,.0019f);
-                    const auto upper=arc(side,down,0,.049f,.778f,0,-.005f,.0017f);
-                    const auto lines=add(add(mul(fold,c(.5f)),mul(lid,c(.36f))),mul(add(brow,upper),c(.24f)));
-                    color=mul(color,sub(c(1),mul(lines,c(gain))));
+                // Pack the mouth, lower lid and two brow arcs into the four
+                // lanes of the material DAG. The baked look stays at rest.
+                bool dynamicFolds=false;
+#if NEMI_VIVID_AGE
+                dynamicFolds=portrait && !bakeSize;
+#endif
+                if(const float gain=value("skin.wrinkles");portrait && (gain>0 || dynamicFolds)) {
+                    const auto mid=g.vec(.893f,.033f,0,0),span=g.vec(.028f,.021f,.057f,.049f);
+                    const auto center=g.vec(.024f,.850f,.786f,.778f),slope=g.vec(.008f,-.002f,0,0);
+                    const auto bend=g.vec(-.004f,-.009f,-.004f,-.005f),width=g.vec(.0028f,.003f,.0019f,.0017f);
+                    std::string arcs,strength=c(gain);
+                    if(dynamicFolds) {
+                        // Bounded graph expressions fuse lane packing and arc math.
+                        // Both backends receive the same compiler-owned operations.
+                        m.eyeOptics={};
+                        auto expr=[&](const char* body,std::initializer_list<std::string> args){
+                            return g.add("expression",args,Json::string(body));
+                        };
+                        const auto t=expr("(vec4(a.x,abs(a.y-0.51684),abs(a.y-0.51684),abs(a.y-0.51684))-b)/c",{uv,mid,span});
+                        const auto line=expr("b+a*(c+a*d)",{t,center,slope,bend});
+                        const auto dist=expr("(vec4(abs(a.y-0.51684),a.x,a.x,a.x)-b)/c",{uv,line,width});
+                        arcs=expr("1-smoothstep(0,1,a*a+b*b)",{t,dist});
+                        strength=expr("c+(1-0.7*c)*vec4(mix(a.x,a.y,smoothstep(0.514,0.520,b.y)),a.z,a.w,a.w)",
+                                      {g.add("materialDetail"),uv,strength});
+                    } else {
+                        const auto down=g.scalarOp("red",uv);
+                        const auto side=g.scalarOp("length3",mul(sub(uv,g.vec(0,.51684f,0,1)),g.vec(0,1,0,0)));
+                        const auto first=g.vec(1,0,0,0);
+                        const auto t=g.binary("divide",sub(mix(side,down,first),mid),span);
+                        const auto line=add(center,mul(t,add(slope,mul(t,bend))));
+                        const auto dist=g.binary("divide",sub(mix(down,side,first),line),width);
+                        arcs=sub(c(1),smooth(0,1,add(mul(t,t),mul(dist,dist))));
+                    }
+                    if(dynamicFolds) {
+                        color=g.add("expression",{color,arcs,strength},
+                            Json::string("a*(1-dot(b*c,vec4(0.5,0.36,0.24,0.24)))"));
+                    } else {
+                        const auto lines=mul(arcs,strength);
+                        const auto shadows=add(g.binary("dot3",lines,g.vec(.5f,.36f,.24f,0)),mul(g.scalarOp("alpha",lines),c(.24f)));
+                        color=mul(color,sub(c(1),shadows));
+                    }
                 }
                 const float fu=value("makeup.faceU");
 #if NEMI_VIVID_CONTACT
@@ -572,7 +627,7 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
                     const auto area=portrait?ellipse(.865f,.51684f+(left?-.038f:.038f),.017f,.015f):
                                             ellipse(fu+(left?1.f:-1.f)*value("makeup.blushOffset"),
                                             value("makeup.blushV"),radius,radius);
-                    color=mix(color,mul(color,g.color({1.02f,1.14f,1.12f})),mul(area,c(pale)));
+                    color=mul(color,add(c(1),mul(area,g.color({.02f*pale,.14f*pale,.12f*pale}))));
                 }
 #endif
                 if(value("makeup.stubble")>0) {
@@ -789,9 +844,14 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
            (role=="skin" || role=="brows" || role=="hair" || role=="beard")) {
             const auto grain=g.scalarOp("gradientNoise",mul(uv,c(1150)));
             const auto fleck=g.scalarOp("gradientNoise",mul(uv,c(309)));
-            const auto clusters=mul(smooth(.45f,.78f,grain),add(c(.18f),mul(c(.82f),fleck)));
-            const auto coverage=mul(clusters,c(ice*(role=="skin"?.33f:.92f)));
-            color=mix(color,g.color({.74f,.85f,.96f}),coverage);
+            if(!bakeSize) {
+                color=g.add("expression",{color,grain,fleck,c(ice*(role=="skin"?.33f:.92f))},
+                    Json::string("mix(a,vec4(0.74,0.85,0.96,1),smoothstep(0.45,0.78,b)*(0.18+0.82*c)*d)"));
+            } else {
+                const auto clusters=mul(smooth(.45f,.78f,grain),add(c(.18f),mul(c(.82f),fleck)));
+                const auto coverage=mul(clusters,c(ice*(role=="skin"?.33f:.92f)));
+                color=mix(color,g.color({.74f,.85f,.96f}),coverage);
+            }
             rough=std::lerp(rough,.82f,ice);
         }
         m.roughness=rough;

@@ -241,3 +241,7 @@ Compare portrait.frost at 0 and 0.75 with the same skin, brows and hair. For
 scene weather retain FaceWeather per actor, advance at 120 Hz and sample
 weatherLook from the original profile. Do not feed the result back as a base.
 The weather adapter takes a separate dynamic film sample. Always start from the original profile.
+
+For VividHead Skin compare the preview expressions idle, smile, anger and
+surprise with identical age and lighting. Check folds at each cheek, under
+the eyes and on the forehead. Return to idle before evaluating a static bake.

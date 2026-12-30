@@ -19,6 +19,8 @@ inline std::string nodeExpression(const Json& n,const std::function<std::string(
     }
     if(op=="uv")return wrap("sg_uv,0.0,1.0");
     if(op=="input")return "sg_input";
+    // Existing U2 detail row, in the model fragment pass only. No extra binding.
+    if(op=="materialDetail")return metal?"m.eyeOptics":"m_eyeOptics";
     if(op=="time")return wrap("sg_time");
     if(op=="worldPosition")return wrap("sg_world,1.0");
     if(op=="objectPosition")return wrap("sg_object,1.0");

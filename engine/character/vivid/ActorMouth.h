@@ -1,5 +1,7 @@
 #pragma once
 #include "HumanAppearance.h"
+#include "HumanMaterials.h"
+#include "Face.h"
 #include "engine/render/Animation.h"
 #include <algorithm>
 #include <array>
@@ -17,7 +19,7 @@ class ActorMouth {
         std::array<float,render::kMaxMorphTargets> delta{};
     };
     std::array<Gap,3> gaps_{};
-    int node_=-1, count_=0, teeth_=-1, tongue_=-1;
+    int skin_=-1,node_=-1, count_=0, teeth_=-1, tongue_=-1;
     uint64_t revision_=0;
     std::vector<render::Material> materials_;
 
@@ -56,6 +58,8 @@ public:
     void bind(const render::Model& model) {
         *this=ActorMouth{};
         const int skin=model.findMaterial("Skin");
+        if(skin>=0 && std::any_of(model.meshes.begin(),model.meshes.end(),
+            [](const auto& mesh){return mesh.name=="VividHead";}))skin_=skin;
         if(skin<0 || model.findMaterial("Teeth")<0 || model.findMaterial("Tongue")<0)return;
         for(size_t n=0;n<model.nodes.size();++n) {
             const int index=model.nodes[n].mesh;
@@ -83,9 +87,11 @@ public:
 
     // One instance per preview. The renderer borrows this vector until flush.
     const std::vector<render::Material>* overrideFor(const render::Model& model,
-            std::span<const render::NodePose> pose,const HumanAppearance& look) {
+            std::span<const render::NodePose> pose,const HumanAppearance& look,const FaceFrame* expression=nullptr) {
         const float gap=opening(pose);
-        if(gap<0)return nullptr;
+        const bool folds=expression && skin_>=0 && size_t(skin_)<model.materials.size() &&
+            std::any_of(expression->values.begin(),expression->values.end(),[](float x){return x>0;});
+        if(gap<0 && !folds)return nullptr;
         if(revision_!=model.materialRevision || materials_.size()!=model.materials.size()) {
             materials_=model.materials;
             revision_=model.materialRevision;
@@ -95,6 +101,13 @@ public:
         const float t=std::clamp(gap/.016f,0.f,1.f);
         const float exposure=t*t*(3-2*t);
         bool active=false;
+        // Combine both overrides in one per-actor material vector until flush.
+        if(skin_>=0 && size_t(skin_)<materials_.size()) {
+            auto& skin=materials_[skin_];
+            skin.eyeOptics=model.materials[skin_].eyeOptics;
+            if(folds)active=applyExpressionSkin(skin,*expression);
+        }
+        if(gap<0)return active?&materials_:nullptr;
         for(const int slot:{teeth_,tongue_}) {
             if(slot<0)continue;
             auto& dst=materials_[slot];

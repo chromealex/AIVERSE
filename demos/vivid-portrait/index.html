@@ -18,8 +18,8 @@ canvas{display:block;width:100%;aspect-ratio:1}
 #loading[hidden]{display:none}
 fieldset{border:0;min-width:0;margin:0;padding:clamp(20px,3vw,44px);align-self:center}
 h1{font-size:38px;letter-spacing:-.05em;line-height:1;margin:0}
-p{margin:10px 0 28px}
-label{margin-top:16px;font-weight:500;font-size:15px}
+p{margin:10px 0 14px}
+label{margin-top:10px;font-weight:500;font-size:15px}
 output{color:#bbd9fe;font-variant-numeric:tabular-nums}
 input{cursor:pointer;accent-color:#b4d5ff;width:100%;margin:0;height:32px}
 button{color:#f3f2ee;background:#252e41;cursor:pointer;border:1px solid #455371;border-radius:9px;padding:12px;width:100%;margin-top:20px;font:inherit}
@@ -39,6 +39,7 @@ a{color:inherit}
 <label for="wet">Начальная влажность <output>0%</output></label><input id="wet" type="range" value="0">
 <label for="light">Свет для зрачка <output>0</output></label><input id="light" type="range" min="-100" max="100" value="0">
 <label for="temp">Температура воздуха <output>20 °C</output></label><input id="temp" type="range" min="-20" max="40" value="20">
+<label for="expression">Складки от мимики <output>Покой</output></label><input id="expression" type="range" min="0" max="3" value="0" step="1">
 <button type="button">Сбросить</button></fieldset>
 </article>
 <footer><span id="state" role="status">Запуск Renderer3D</span><a href="https://github.com/chromealex/AIVERSE-PACKAGES/tree/main/characters/vivid-heads">VIVID Heads · CC0</a></footer>
@@ -52,7 +53,7 @@ for(const type of ['keydown','keyup'])window.addEventListener(type,event=>{
 },true);
 function change(el,i){
  const lo=Number(el.min),hi=Number(el.max||100);
- values[i].value=el.value+(i===1||i===2?'%':i===4?' °C':'');
+ values[i].value=i===5?['Покой','Улыбка','Гнев','Удивление'][el.value]:el.value+(i===1||i===2?'%':i===4?' °C':'');
  Module._portraitInput(i,(Number(el.value)-lo)/(hi-lo));
 }
 controls.forEach((el,i)=>el.oninput=()=>change(el,i));

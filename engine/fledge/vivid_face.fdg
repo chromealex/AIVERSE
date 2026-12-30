@@ -217,3 +217,36 @@ test "dry cold stays clear and thaw returns water" {
 	}
 	assert ice<0.01&&abs(water+ice-0.8)<1e-10
 }
+
+// FaceFrame is sampled after blending. Outputs are dynamic gains above rest.
+// The host supplies homologous muscles for each side in the same order.
+@export fn vivid_fold_gain(zone: i32, a, b, c, d: f64) -> f64 {
+	let x = math.clamp(a, 0.0, 1.0)
+	let y = math.clamp(b, 0.0, 1.0)
+	let z = math.clamp(c, 0.0, 1.0)
+	let w = math.clamp(d, 0.0, 1.0)
+	let compression = match zone {
+		0 => 0.78*x+0.52*y+0.3*z+0.22*w
+		1 => max(0.75*x+0.55*y, 0.75*z+0.55*w)
+		2 => 0.7*x+0.42*max(y,z)+0.25*w
+		_ => 0.0
+	}
+	return _blend(0.0, 0.85, compression)
+}
+
+test "fold response follows smile, squint and brow compression independently" {
+	for i in 0..3 {
+		assert vivid_fold_gain(i32(i), 0.0, 0.0, 0.0, 0.0)==0.0
+		assert vivid_fold_gain(i32(i), 8.0, 8.0, 8.0, 8.0)==0.85
+		var previous = 0.0
+		for j in 0..101 {
+			let x = f64(j)/100.0
+			let response = vivid_fold_gain(i32(i), x, x, x, x)
+			assert response>=previous&&response<=0.85
+			previous = response
+		}
+	}
+	assert vivid_fold_gain(0, 0.75, 0.0, 0.4, 0.0)>0.5
+	assert vivid_fold_gain(1, 0.0, 0.0, 0.8, 0.4)==vivid_fold_gain(1, 0.8, 0.4, 0.0, 0.0)
+	assert vivid_fold_gain(2, 0.9, 0.8, 0.8, 0.0)>0.8
+}

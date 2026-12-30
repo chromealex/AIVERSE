@@ -3,6 +3,8 @@
 #include "engine/character/vivid/HumanFaceShape.h"
 #include "engine/core/ECS.h"
 #include "engine/character/vivid/FaceWeather.h"
+#include "engine/character/vivid/ActorMouth.h"
+#include "engine/character/vivid/HumanPreviewAnimation.h"
 #include "engine/physis/PhysisEnvironment.h"
 #include "engine/fluid/LiquaMesh.h"
 #include "engine/platform/input/InputFlowCore.h"
@@ -15,14 +17,15 @@ using namespace nemi;
 namespace flow=nemi::lib::gameplay::inputflow;
 namespace {
 flow::InputFlow inputs;
-constexpr const char* actions[]={"Age","Cheek","Wetness","Light","Temperature"};
-struct Settings { float age=34,pressure=0,wetness=0,light=0,celsius=20; };
+constexpr const char* actions[]={"Age","Cheek","Wetness","Light","Temperature","Expression"};
+struct Settings { float age=34,pressure=0,wetness=0,light=0,celsius=20; int expression=0; };
 World scene;
 Entity subject;
 render::Renderer3D renderer;
 gfx::Device* device=nullptr;
 std::unique_ptr<render::Model> original,visible;
 vivid::HumanAppearance profile;
+vivid::ActorMouth overrides;
 bool dirty=true;
 bool readFile(const std::string& path,std::string& bytes){
     std::ifstream file("/"+path,std::ios::binary|std::ios::ate);
@@ -33,6 +36,12 @@ bool readFile(const std::string& path,std::string& bytes){
 }
 void refresh(){
     auto& settings=scene.get<Settings>(subject);
+    static Settings applied;
+    if(visible && settings.age==applied.age && settings.pressure==applied.pressure &&
+       settings.wetness==applied.wetness && settings.light==applied.light && settings.celsius==applied.celsius){
+        dirty=false;
+        return;
+    }
     auto look=profile;
     look.values["portrait.age"]=settings.age;
     look.values["portrait.pressLeft"]=settings.pressure;
@@ -46,12 +55,12 @@ void refresh(){
     look.values["skin.wetness"]=0;
     look=vivid::weatherLook(look,surface);
     look.values["portrait.light"]=settings.light;
-    static Settings applied;
     if(!visible){
         auto images=std::move(original->images);
         visible=std::make_unique<render::Model>(*original);
         visible->images=std::move(images);
         vivid::applyHumanAppearance(*visible,look);
+        overrides.bind(*visible);
         if(!render::uploadModel(*device,*visible) || !visible->vb.valid() || visible->geometryPoolPage)
             throw std::runtime_error("Dedicated portrait upload failed");
     }else{
@@ -120,7 +129,7 @@ int nemiMain(int,char**){
         if(changed){
             inputs.update(float(dt));
             auto axis=[](int i){return inputs.state(actions[i])->value.x;};
-            scene.get<Settings>(subject)={8+82*axis(0),axis(1),axis(2),2*axis(3)-1,60*axis(4)-20};
+            scene.get<Settings>(subject)={8+82*axis(0),axis(1),axis(2),2*axis(3)-1,60*axis(4)-20,int(std::round(3*axis(5)))};
             refresh();
         }
         render::Camera camera;
@@ -130,6 +139,9 @@ int nemiMain(int,char**){
         render::ModelDraw draw;
         draw.model=visible.get();
         draw.world=render::mat4::identity();
+        constexpr const char* expressions[]={"idle","smile","anger","surprise"};
+        const auto frame=vivid::humanPreviewExpressionFrame(expressions[scene.get<Settings>(subject).expression],0);
+        draw.materials=overrides.overrideFor(*visible,{},profile,&frame);
         renderer.drawModel(draw);
         gfx::PassDesc pass;
         pass.clearColor[0]=.012f;pass.clearColor[1]=.018f;pass.clearColor[2]=.032f;
