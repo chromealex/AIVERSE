@@ -102,7 +102,7 @@ def stage_rules(folder, module, project):
     shutil.copyfile(module, folder / "project_rules.fdg")
 
 
-NETWORK = ("battle", "server", "netbot")
+NETWORK = ("battle", "server", "netbot", "voxel-server")
 
 
 def stage_host(folder, app):
@@ -113,6 +113,8 @@ def stage_host(folder, app):
         for name in ("SocketHost.c", "NativeCall.c", "AppleCalls.c"):
             stage(SYSTEM / name, folder)
     entry = ROOT / "apps" / app / "fledge/main.fdg"
+    if app == "voxel-server":
+        entry = ROOT / "games/voxel-sandbox/apps/fledge/server.fdg"
     if app == "community":
         entry = ROOT / "apps/headless/fledge/community.fdg"
     shutil.copyfile(entry, folder / "main.fdg")
@@ -133,8 +135,8 @@ def main():
     parser.add_argument("--ai", type=Path, help="Fledge module defining policies() for the headless runner")
     parser.add_argument("--rules-project", type=Path, help="project whose Lua scripts were ported by --rules")
     args = parser.parse_args()
-    if args.app in NETWORK and args.numeric_mode == "float":
-        parser.error("float mode requires --app headless or community")
+    if args.app in NETWORK and args.app != "voxel-server" and args.numeric_mode == "float":
+        parser.error("float mode requires --app headless, community or voxel-server")
     if args.emit_c_only and (args.app in NETWORK or not args.release):
         parser.error("--emit-c-only requires --app headless or community with --release")
     if args.target_arch and not args.emit_c_only:
@@ -169,7 +171,7 @@ def main():
             except (OSError, ValueError) as error:
                 parser.error(str(error))
         stage_host(folder, args.app)
-        if args.app not in ("battle", "netbot"):
+        if args.app not in ("battle", "netbot", "voxel-server"):
             # Replay::currentBuildId takes the same engine version as the CMake project.
             release = ROOT / "tools/release/release_assets.py"
             engine = subprocess.check_output([sys.executable, "-B", release, "version"], text=True).strip()

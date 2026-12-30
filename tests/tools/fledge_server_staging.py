@@ -27,11 +27,13 @@ def main():
                 (folder / "standalone_build.fdg").write_text('const PREFIX = "check|"\n', encoding="utf-8")
             assert (folder / "match_ports.fdg").exists() == (name == "server")
             assert (folder / "SocketHost.c").is_file()
-            proc = subprocess.run([os.environ.get("FLEDGE", "fledge"), "check", "main.fdg"],
+            modes = ([], ["--feature", "float"]) if name == "voxel-server" else ([],)
+            for flags in modes:
+                proc = subprocess.run([os.environ.get("FLEDGE", "fledge"), "check", *flags, "main.fdg"],
                                   cwd=folder, capture_output=True, text=True)
-            print(name if not binding else "community server", proc.returncode, (proc.stdout + proc.stderr)[:900])
-            if proc.returncode:
-                failed = True
+                print(name if not binding else "community server", flags, proc.returncode, (proc.stdout + proc.stderr)[:900])
+                if proc.returncode:
+                    failed = True
     if failed:
         raise SystemExit(1)
 

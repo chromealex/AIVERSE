@@ -715,3 +715,7 @@ Voxel session transport. Preserve VM wire bytes, per-peer revisions, snapshot bu
 Gather Lab confirmed-input machine. Supply a separate nonrecording reference match for final relay batches, preserving checksums and single-use replies without changing the reserved input types.
 
 Gather server extension. Opt in at standalone server staging. Check dedicated game, private spool, room lease, rules hash, cast and replay requirements. Keep the existing live-edit reservation.
+
+Stage the dedicated voxel server against the same network libraries as the other standalone programs and check both numeric modes.
+
+Gather Lab sessions. Keep the bare planning module available to local inspection and route public snapshots through visibility checks in the project presentation.
