@@ -1,0 +1,122 @@
+use game/bw_ai_commands as actions
+use game/bw_ai_config as config
+use game/bw_ai_profile as profiles
+use game/bw_ai_state as bw
+use game/bw_ai_worker as worker
+use game/bw_ai_world as world
+use game/chance
+use game/command
+use game/components
+use game/computer_player
+use game/game
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/pools
+use game_data as data
+use script
+
+fn _game() -> game.Game! {
+	let wish = setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2},{""team"":3},{""team"":4},{""team"":5}],
+		""entities"":[{""type"":""base"",""owner"":1,""pos"":[2,2],""garrison"":12},{""type"":""base"",""owner"":2,""pos"":[9,9],""garrison"":4}]}")
+	wish.rules = @"{""types"":{""base"":{""hp"":20,""structure"":{""footprint"":[2,2]},""garrison"":{""max"":30}}}}"
+	return setup.begin(wish)?.g
+}
+
+fn _cfg(g:game.Game) -> config.Config! = config.load(data.nothing(),data.nothing(),pairs.the(g.core.rules))?
+
+fn _cmd(player,kind:int) -> command.Command {
+	let c = command.new_command()
+	c.player = player
+	c.type_ = kind
+	return c
+}
+
+test "bw worker measures only the fastest human across non-overlapping windows" {
+	let g = _game()?
+	let c = _cfg(g)?
+	c.bot_slots = [3]
+	pools.put(g.computer_player_state,g.side_roster.by_slot[4],computer_player.new_computer_player_state())
+	let s = bw.create(1,7)
+	let send = components.CMD_SEND
+	let executed = [_cmd(1,send),_cmd(2,send),_cmd(2,components.CMD_UPGRADE),_cmd(2,components.CMD_MOVE),
+		_cmd(3,send),_cmd(4,send),_cmd(5,send)]
+	worker.action_detector(g,s,c,executed,num.of(14))
+	assert s.cmd_cursor==7&&s.action_clock==num.of(14)&&len(s.action_counts)==256
+	assert s.action_counts[1]==0&&s.action_counts[2]==2&&s.action_counts[3]==0&&s.action_counts[4]==0&&s.action_counts[5]==1
+	worker.action_detector(g,s,c,executed,num.of(2))
+	assert s.action_clock==num.zero()&&s.action_counts[2]==0&&s.avg_action_time==num.ratio(15,2)
+	worker.action_detector(g,s,c,[],num.zero())
+	assert s.cmd_cursor==0
+	worker.action_detector(g,s,c,[_cmd(5,send)],num.of(15))
+	assert s.avg_action_time==num.ratio(45,4)&&s.last_avg_action_time==num.of(15)
+	worker.action_detector(g,s,c,[],num.of(15))
+	assert s.avg_action_time==num.zero()&&s.last_avg_action_time==num.zero()
+}
+
+test "bw worker clamps AI6 delays and only draws random time for other algorithms" {
+	let s = bw.create(1,7)
+	let p = profiles.builtin("normal")
+	p.min_delay = num.of(2)
+	p.max_delay = num.of(8)
+	let rng = chance.clone_random(s.rng)
+	assert worker.calc_timeout(s,p)==num.of(5)
+	s.avg_action_time = num.of(12)
+	assert worker.calc_timeout(s,p)==num.of(8)
+	s.avg_action_time = num.one()
+	assert worker.calc_timeout(s,p)==num.of(2)
+	p.ignore_average_action_time = true
+	assert worker.calc_timeout(s,p)==num.of(5)&&chance.state(s.rng)==chance.state(rng)
+	p.algorithm = 1
+	assert worker.calc_timeout(s,p)==num.one()+num.times(chance.unit(rng),2)
+	assert chance.state(s.rng)==chance.state(rng)
+}
+
+fn _queue(cs:[command.Command],c:command.Command) -> long {
+	push(cs,c)
+	return long(len(cs))+7
+}
+fn _host(s:bw.State,w:world.World,cs:[command.Command]) -> actions.Host {
+	let events:[int] = []
+	return actions.Host {state:s,b:w.b,points:w.points,submit:c=>_queue(cs,c),blocked:()=>false,prepare:(a,b)=>push(events,b),cost:k=>0,usable:k=>false}
+}
+fn _row(w:world.World,batch,units,left:int) -> bw.Deferred {
+	return bw.Deferred {batch,from:w.points[0],to:w.points[1],units,left:num.of(left),dead:false}
+}
+
+test "bw worker cancels a whole delayed batch after an earlier send and releases its reservations" {
+	let g = _game()?
+	let s = bw.create(1,7)
+	let w = world.build(g,_cfg(g)?,s,world.routes())
+	let cs:[command.Command] = []
+	let h = _host(s,w,cs)
+	s.reserved = [18,0]
+	s.deferred = [_row(w,1,2,2),_row(w,2,4,1),_row(w,1,9,1),_row(w,1,1,1),_row(w,3,2,2)]
+	worker.ai6_worker(s,w,h,num.one())
+	assert len(cs)==1&&cs[0].param== -4&&w.b.spots[0].units==8
+	assert len(s.deferred)==1&&s.deferred[0].batch==3&&s.deferred[0].left==num.one()&&s.reserved[0]==2
+	worker.ai6_worker(s,w,h,num.one())
+	assert len(cs)==2&&cs[1].param== -2&&len(s.deferred)==0&&s.reserved[0]==0
+	assert len(s.pending)==2&&s.pending[1].units==2&&s.pending[1].until==9
+}
+
+test "bw worker shares the defeat clock and consumes rolls even at zero chance" {
+	let g = _game()?
+	let s = bw.create(1,7)
+	let w = world.build(g,_cfg(g)?,s,world.routes())
+	let cs:[command.Command] = []
+	let h = _host(s,w,cs)
+	let p = profiles.builtin("normal")
+	let checks = [profiles.Check {kind:script.SECONDS,cmp:3,delta:0}]
+	p.defeat = [profiles.Defeat {time_to_check:num.of(2),chance:0,checks},
+		profiles.Defeat {time_to_check:num.of(2),chance:100,checks}]
+	let rng = chance.clone_random(s.rng)
+	worker.check_defeat(s,w,p,h,num.one())
+	chance.below(rng,100)
+	assert len(cs)==1&&cs[0].type_==components.CMD_SURRENDER&&cs[0].player==1
+	assert s.defeat_clock==num.zero()&&chance.state(s.rng)==chance.state(rng)
+	s.defeat_clock = num.one()
+	worker.check_defeat(s,w,p,h,num.one())
+	chance.below(rng,100)
+	assert len(cs)==1&&s.defeat_clock==num.one()&&chance.state(s.rng)==chance.state(rng)
+}

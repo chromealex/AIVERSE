@@ -587,3 +587,9 @@ Select casters from the current ability level and its payloads. Apply
 project overrides and profile slot delays before asking the existing
 Bunker Wars algorithms for targets. See the
 [skill host checks](../agent-handoffs/fledge-world-bw-ai-skills.md).
+
+### Bunker Wars AI6 scheduling
+
+Measure human commands in 15-second windows, reserve delayed group
+attacks, and evaluate surrender through the shared bot command host.
+See [AI6 timing checks](../agent-handoffs/fledge-world-bw-ai-worker.md).
