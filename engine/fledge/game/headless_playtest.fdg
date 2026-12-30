@@ -15,6 +15,7 @@ use game/playtest
 use game/replay
 use game/rule_scripts
 use game_data as data
+use game/headless_json
 use game_rows as rows
 use headless_binding
 use headless_options as cli
@@ -32,12 +33,6 @@ fn _text(x: data.Node, k: str) -> str = data.text_in(x, k, "")
 fn _value(x: data.Node, k: str) -> str = data.member(x, k).text
 fn _flag(x: data.Node, k: str) -> bool = _value(x, k)=="true"
 
-fn _run_file(path:str,read:fn(str)->[u8]!) -> data.Node! {
-	if let bytes = read(path) {
-		if let doc = data.parse(str(bytes)) { return doc } else why { fail(path+": "+why) }
-	} else _ { fail("cannot open "+path) }
-}
-
 fn _report(dir: str, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool) -> Reply! {
 	return _report_files(dir,fs.list(fs.join(dir,"runs"))??[],read,write)?
 }
@@ -48,7 +43,7 @@ fn _report_files(dir:str,entries:[str],read:fn(str)->[u8]!,write:fn(str,[u8])->b
 	sort(names)
 	if len(names)==0 { return Reply { code: 2, out: "", error: "--playtest-report: no runs in "+folder } }
 	let runs = data.new_list()
-	for name in names { push(runs.items, _run_file(fs.join(folder,name),read)?) }
+	for name in names { push(runs.items, headless_json.parse_file(fs.join(folder,name),read)?) }
 	let list = data.write(runs)
 	let summary = reports.summary(rows.read(data.bytes_of(list))?)?
 	let info = data.parse(summary)?

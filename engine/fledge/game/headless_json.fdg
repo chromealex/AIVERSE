@@ -1,0 +1,8 @@
+// Json::parseFile diagnostics for the standalone runner. Serial file I/O.
+use game_data as data
+
+fn parse_file(path:str,read:fn(str)->[u8]!) -> data.Node! {
+	if let bytes = read(path) {
+		if let doc = data.parse(str(bytes)) { return doc } else why { fail(path+": "+why) }
+	} else _ { fail("cannot open "+path) }
+}

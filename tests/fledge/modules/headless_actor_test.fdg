@@ -1,5 +1,6 @@
 use actor_project
 use game/command
+use game/num
 use game/pairs
 use game/headless_actor as fps
 use game/headless_cli as cli
@@ -70,7 +71,7 @@ test "actor map override accepts absolute and project-relative names before a ze
 	let absolute = _play(files,["--map","/fixture-one.json","--max-seconds","0","--save","unused"])?
 	assert starts_with(absolute,"Result: winner=0 ticks=0 sim=")&&!has(files,"unused")
 	assert ends_with(absolute,split(relative," ms\nChecksum: ")[1])
-	if let _ = _play(files,["--map","/missing.json","--generate","x"]) { assert false } else why { assert why=="missing" }
+	if let _ = _play(files,["--map","/missing.json","--generate","x"]) { assert false } else why { assert why=="cannot open /missing.json" }
 	if let _ = _play(files,["--map","/fixture-one.json","--generate","x"]) { assert false } else why {
 		assert why=="FPS runner: recording and RTS map generation are not supported"
 	}
@@ -176,7 +177,10 @@ test "actor shared validation requires both rule types and grid size" {
 	let map_ = data.parse(str(files["p/mixed.json"]))?
 	files["p/mixed.json"] = match_bytes.letters(data.write(data.without(map_,"colliders")))
 	let missing = _cli(files, ["--map","mixed.json","--max-seconds","0"])
-	assert missing.code==2&&contains(missing.error,"does not run a world-space map")
+	assert missing.code==2&&missing.error=="error: rules: no types defined"
+	files["p/rules.json"] = _mixed()["p/rules.json"]
+	let grid = _cli(files, ["--map","mixed.json","--max-seconds","0"])
+	assert grid.code==2&&grid.error=="error: actor::host: the simulation does not run a world-space map"
 }
 
 test "actor shared planet override survives the verification world" {
@@ -190,5 +194,41 @@ test "actor shared planet override survives the verification world" {
 		assert pairs.the(m.r.g.state).grid.sphere_hpa_min_cells==expected
 		fps._verify(m.r,p,1,ways,read)?
 		assert m.r.g.tick==0&&pairs.the(m.r.g.state).grid.sphere_hpa_min_cells==expected
+	}
+}
+
+test "actor CLI preserves file diagnostics and native setup precedence" {
+	let files = _files()
+	let path = fps._map_path("p","override")
+	let absent = _cli(files,["--map","override","--record","bad"])
+	assert absent.code==2&&absent.out==""&&absent.error=="error: cannot open "+path
+	files[path] = match_bytes.letters("{")
+	let broken = _cli(files,["--map","override","--generate","bad"])
+	assert broken.code==2&&broken.error=="error: "+path+": JSON error at 1:2: expected key"
+	files[path] = []
+	assert _cli(files,["--map","override"]).error=="error: "+path+": JSON error at 1:1: unexpected end"
+	for text in ["{}","[]"] {
+		files[path] = match_bytes.letters(text)
+		assert _cli(files,["--map","override"]).error=="error: rules: no types defined"
+	}
+	files["p/game.json"] = match_bytes.letters("{")
+	assert _cli(files,[]).error=="error: p/game.json: JSON error at 1:2: expected key"
+	assert _cli(files,["--project","absent"]).error=="error: cannot open absent/game.json"
+	files["p/game.json"] = match_bytes.letters(@"{""module"":""actor"",""maps"":[{""file"":""other""}]}")
+	assert _cli(files,["--map","override"]).error=="error: actor project: cannot read other"
+}
+
+test "actor CLI workers leave native save and continuation unchanged" {
+	let files = _files()
+	files["p/rules.json"] = match_bytes.letters(@"{""actor"":{""mode"":""deathmatch"",""tickRate"":20,""worldLimit"":900}}")
+	files["p/map.json"] = match_bytes.letters(@"{""players"":[{""team"":1},{""team"":2}],""spawns"":[[1,1,1],[10,1,1]],
+		""colliders"":[{""id"":1,""min"":[-900,-2,-900],""max"":[900,0,900]}]}")
+	for workers in ["0","1","4"] {
+		let first = _cli(files,["--seed","1","--max-seconds","1","--workers",workers,"--save",workers,"--save-at","0","--verify-restore-at","0","--verify-restore-ticks","0"])
+		assert first.code==0&&starts_with(first.out,"Result: winner=0 ticks=20 sim=")
+		if !num.FLOAT { assert ends_with(first.out,"Checksum: 17287851311236580630") }
+		assert match_bytes.same(files["0"],files[workers])
+		let back = _cli(files,["--seed","1","--max-seconds","1","--load",workers,"--workers","1"])
+		assert back.code==0&&ends_with(back.out,split(first.out," ms\nChecksum: ")[1])
 	}
 }
