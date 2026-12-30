@@ -1082,6 +1082,13 @@ Local functions capture lexical variables for one invocation. Calls bind
 positional arguments, return a single result and share the instruction
 budget. See [local function checks](../agent-handoffs/fledge-clients-twin-functions.md).
 
+### Share functions across native twin hooks
+
+Named helpers at file scope receive ordinary arguments or the state and
+command tables of a hook. Preserve declaration order for local functions,
+bind global helpers after parsing the file and prevent hidden mutable
+state. See [file function checks](../agent-handoffs/fledge-clients-twin-file.md).
+
 ### Read twin command hooks
 
 Accept the four current NativeLua hook signatures in one bounded source.

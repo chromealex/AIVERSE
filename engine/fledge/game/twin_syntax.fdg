@@ -8,7 +8,7 @@ const _DEPTH = 32
 struct _Reader {
 	tokens: [str]
 	at, loops: int
-	extended: bool
+	extended, helper: bool
 	state, command, definition: str
 }
 
@@ -59,7 +59,7 @@ fn _key(r: _Reader) -> str! {
 }
 
 fn _state(r: _Reader, depth: int) -> Node! {
-	_need(r,r.state)?
+	_name(r)?
 	_need(r,".")?
 	if r.extended&&_take(r,"id") { return Node {op:"module",text:"",args:[]} }
 	let arrays = _take(r,"a")
@@ -81,7 +81,7 @@ fn _state(r: _Reader, depth: int) -> Node! {
 // NativeLua.cpp pushCommand creates a fresh table. Units and args are
 // one-based lists. Preserve the index expression for the evaluator.
 fn _command(r: _Reader, depth: int, size: bool) -> Node! {
-	_need(r,r.command)?
+	_name(r)?
 	_need(r,".")?
 	let key = _name(r)?
 	if key=="args"||key=="units" {
@@ -108,6 +108,41 @@ fn _power(op: str) -> int {
 	if op=="and" { return 2 }
 	if op=="or" { return 1 }
 	return 0
+}
+
+// A file helper has no implicit module or command. An argument used as
+// a proxy must resolve to one of the tables supplied by the current hook.
+fn _member(r:_Reader) -> str {
+	let owner = _peek(r)
+	if !r.helper||owner==""||r.tokens[r.at+1]!="."||contains(["game","fx","twin"],owner) { return "" }
+	return r.tokens[r.at+2]
+}
+
+fn _proxy(r:_Reader,owner,kind:str,operation:Node) -> Node {
+	if !r.helper { return operation }
+	return Node {op:"proxy",text:kind,args:[Node {op:"var",text:owner,args:[]},operation]}
+}
+
+fn _access(r:_Reader,depth:int,size:bool) -> Node! {
+	let name = _peek(r)
+	let member = _member(r)
+	let state = name==r.state||contains(["a","v","id"],member)
+	if !state {
+		if !r.helper&&name!=r.command { fail("twin: expected state or command") }
+		return _proxy(r,name,"command",_command(r,depth,size)?)
+	}
+	let st = _state(r,depth)?
+	if size {
+		if st.op!="array" { fail("twin: length requires an array") }
+		return _proxy(r,name,"state",Node {op:"size",text:st.text,args:st.args})
+	}
+	if st.op=="array"&&_take(r,"[") {
+		let index = _expr(r,1,depth+1)?
+		_need(r,"]")?
+		push(st.args,index)
+		return _proxy(r,name,"state",Node {op:"item",text:st.text,args:st.args})
+	}
+	return _proxy(r,name,"state",st)
 }
 
 fn _atom(r: _Reader, depth: int) -> Node! {
@@ -146,25 +181,19 @@ fn _atom(r: _Reader, depth: int) -> Node! {
 		return Node { op:"list",text:"",args:items }
 	}
 	if _take(r,"#") {
-		if r.command!=""&&_peek(r)==r.command { return _command(r,depth,true)? }
-		if r.extended&&_peek(r)!=r.state {
+		if r.extended&&_peek(r)!=r.state&&_peek(r)!=r.command&&_member(r)=="" {
 			return Node {op:"length",text:"",args:[Node {op:"var",text:_local(r)?,args:[]}]}
 		}
-		let state = _state(r,depth)?
-		if state.op!="array" { fail("twin: length requires an array") }
-		return Node { op:"size",text:state.text,args:state.args }
+		return _access(r,depth,true)?
 	}
-	if r.command!=""&&word==r.command { return _command(r,depth,false)? }
-	if word==r.state {
-		let state = _state(r,depth)?
-		if state.op=="array"&&_take(r,"[") {
-			let index = _expr(r,1,depth+1)?
-			_need(r,"]")?
-			push(state.args,index)
-			return Node { op:"item",text:state.text,args:state.args }
+	if word!=""&&(word==r.command||word==r.state) {
+		if r.extended&&r.tokens[r.at+1]!="." {
+			r.at++
+			return Node {op:"reference",text:word==r.state ? "state" : "command",args:[]}
 		}
-		return state
+		return _access(r,depth,false)?
 	}
+	if _member(r)!="" { return _access(r,depth,false)? }
 	if r.definition!="" {
 		if _take(r,r.definition) { return Node { op:"var",text:"id",args:[] } }
 		if word=="id" { fail("twin: unbound id") }
@@ -338,13 +367,14 @@ fn _statement(r: _Reader, depth: int) -> Node! {
 		_need(r,"=")?
 		return Node { op:"local",text:name,args:[_expr(r,1,depth+1)?] }
 	}
-	if _peek(r)==r.state {
+	if _peek(r)==r.state||contains(["a","v","id"],_member(r)) {
+		let owner = _peek(r)
 		// NativeLua returns a copy. Only a whole-array store changes state.
 		let state = _state(r,depth)?
 		if state.op=="module" { fail("twin: module id is read-only") }
 		_need(r,"=")?
 		push(state.args,_expr(r,1,depth+1)?)
-		return Node { op:state.op=="array" ? "store" : "set",text:state.text,args:state.args }
+		return _proxy(r,owner,"state",Node { op:state.op=="array" ? "store" : "set",text:state.text,args:state.args })
 	}
 	if r.extended&&_peek(r)!=""&&r.tokens[r.at+1]=="[" {
 		let row = Node {op:"var",text:_local(r)?,args:[]}
@@ -389,23 +419,52 @@ fn _body(r: _Reader) -> Node! {
 }
 
 fn parse(source: str) -> Node! {
-	let r = _Reader { tokens:lua_tokens.scan(source,false)?,at:0,loops:0,extended:false,state:"s",command:"",definition:"" }
+	let r = _Reader { tokens:lua_tokens.scan(source,false)?,at:0,loops:0,helper:false,extended:false,state:"s",command:"",definition:"" }
 	for word in ["function","tick","(","s",")"] { _need(r,word)? }
 	let root = _body(r)?
 	if _peek(r)!="" { fail("twin: trailing input") }
 	return root
 }
 
-// The state and command parameters resolve directly to their field
-// operations. The evaluator binds script_command's second argument as id.
+// Reject rebinding shared functions. Otherwise assignments could act
+// as mutable upvalues across invocations, outside NativeState.
+fn _frozen(n:Node,names:{str:bool}) -> ! {
+	if n.op=="assign"&&has(names,n.text) { fail("twin: cannot replace file helper "+n.text) }
+	for child in n.args { _frozen(child,names)? }
+}
+
+fn _retired(name:str) -> bool = contains(["unit_speed","allow_send","damage","unit_died","assault","allow_defeat","garrison_growth","upgrade_order"],name)
+
+// Global functions are resolved after loading the chunk. A file-local
+// helper is visible only to itself and declarations that follow it.
 fn hooks(source: str) -> {str:Node}! {
-	let r = _Reader { tokens:lua_tokens.scan(source,true)?,at:0,loops:0,extended:true,state:"",command:"",definition:"" }
+	let r = _Reader { tokens:lua_tokens.scan(source,true)?,at:0,loops:0,helper:false,extended:true,state:"",command:"",definition:"" }
 	let out: {str:Node} = {}
+	let helpers:[Node] = []
+	let names:{str:bool} = {}
+	let before:{str:int} = {}
 	while _peek(r)!="" {
+		let local = _take(r,"local")
 		_need(r,"function")?
-		let name = _name(r)?
-		if !contains(["tick","command","script_command","filter_command"],name) { fail("twin: unsupported hook "+name) }
+		let name = _peek(r)
+		if !contains(["tick","command","script_command","filter_command"],name) {
+			if !local&&_retired(name) { fail("twin: retired hook "+name) }
+			if has(names,name) { fail("twin: duplicate helper "+name) }
+			r.state = ""
+			r.definition = ""
+			r.command = ""
+			r.helper = true
+			let fn_ = _function(r,1)?
+			r.helper = false
+			_check(fn_,1)?
+			names[name] = true
+			push(helpers,Node {op:local ? "function" : "global",text:name,args:fn_.args})
+			continue
+		}
+		if local { fail("twin: hook must be global") }
+		r.at++
 		if has(out,name) { fail("twin: duplicate hook "+name) }
+		before[name] = len(helpers)
 		_need(r,"(")?
 		r.state = _name(r)?
 		r.definition = ""
@@ -424,5 +483,15 @@ fn hooks(source: str) -> {str:Node}! {
 		out[name] = _body(r)?
 	}
 	if len(out)==0 { fail("twin: expected a hook") }
+	if len(helpers)>0 {
+		for f in helpers { _frozen(f,names)? }
+		for name in keys(out) {
+			if name=="script_command"&&has(names,"id") { fail("twin: reserved name id") }
+			_frozen(out[name],names)?
+			let args = [Node {op:"file",text:str(before[name]),args:helpers}]
+			for statement in out[name].args { push(args,statement) }
+			out[name] = Node {op:"block",text:"",args}
+		}
+	}
 	return out
 }

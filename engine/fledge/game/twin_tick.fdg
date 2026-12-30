@@ -15,6 +15,8 @@ const STRING = 3
 const FIXED = 4
 const LIST = 5
 const FUNCTION = 6
+const STATE = 7
+const COMMAND = 8
 const MAX_CALLS = 24
 
 // A Lua table has identity independently of its backing row. A local
@@ -63,7 +65,20 @@ fn _check(node:syntax.Node,names:[str],depth:int) -> ! {
 	}
 	if node.op=="var"&&!contains(names,node.text) { fail("unknown local "+node.text) }
 	let mark = len(names)
-	if node.op=="function" {
+	if node.op=="file" {
+		// Declarations see no hook arguments, including script_command's id.
+		let file:[str] = []
+		for f in node.args { if f.op=="global" { push(file,f.text) } }
+		let before = int(node.text)
+		for i in 0..len(node.args) {
+			let f = node.args[i]
+			_check(f,file,depth+1)?
+			if f.op=="function" { push(file,f.text) }
+			if f.op=="global"||i<before { push(names,f.text) }
+		}
+		return
+	}
+	if node.op=="function"||node.op=="global" {
 		push(names,node.text)
 		let end = len(node.args)-1
 		for i in 0..end { push(names,node.args[i].text) }
@@ -249,6 +264,35 @@ fn _define(h:Hook,node:syntax.Node) -> ! {
 	push(h.closures,Closure {declaration:node,captured:h.locals[..]})
 }
 
+// File helpers have immutable bindings and no persistent environment.
+// Allocate their indices first so global references can point forward.
+fn _file(h:Hook,node:syntax.Node) -> ! {
+	let file:[Local] = []
+	let all:[Local] = []
+	let before = int(node.text)
+	for i in 0..len(node.args) {
+		let f = node.args[i]
+		let value = Value {kind:FUNCTION,n:long(i),text:"",items:none}
+		let cell = Local {name:f.text,value}
+		push(all,cell)
+		if f.op=="global" { push(file,cell) }
+		if f.op=="global"||i<before { push(h.locals,cell) }
+	}
+	for i in 0..len(node.args) {
+		let f = node.args[i]
+		if f.op=="function" { push(file,all[i]) }
+		_slots(h,len(file)+1)?
+		push(h.closures,Closure {declaration:f,captured:file[..]})
+	}
+}
+
+fn _proxy(h:Hook,g:game.Game,node:syntax.Node) -> syntax.Node! {
+	let value = _expr(h,g,node.args[0])?
+	let kind = node.text=="state" ? STATE : COMMAND
+	if value.kind!=kind { fail("expected hook "+node.text+" table") }
+	return node.args[1]
+}
+
 fn _apply(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 	if h.depth>=MAX_CALLS { fail("twin call depth exceeded") }
 	let callee = _expr(h,g,node.args[0])?
@@ -281,6 +325,8 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 	_spend(h)?
 	let name = node.text
 	let op = node.op
+	if op=="reference" { return Value {kind:name=="state" ? STATE : COMMAND,n:0,text:"",items:none} }
+	if op=="proxy" { return _expr(h,g,_proxy(h,g,node)?)? }
 	if op=="module" { return _text(h.module_id) }
 	if op=="bool" { return _bool(name=="true") }
 	if op=="cmd"||op=="cmd_size"||op=="cmd_item" {
@@ -438,8 +484,10 @@ fn _conditional(h:Hook,g:game.Game,node:syntax.Node) -> bool! {
 
 fn _block(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
 	let mark = len(h.locals)
-	for node in body.args {
+	for statement in body.args {
 		_spend(h)?
+		if statement.op=="file" { _file(h,statement)?; continue }
+		let node = statement.op=="proxy" ? (_proxy(h,g,statement)?) : statement
 		if node.op=="break" { return Flow.Broke }
 		if node.op=="until" {
 			if _truth(_expr(h,g,node.args[0])?) { return Flow.Broke }
