@@ -291,7 +291,30 @@ def exercise(base, source):
     rules.write_text("{}")
     configure("ON", "-DNEMI_FLEDGE_RULES=")
     pack(project, False)
-    configure("OFF")
+    configure("ON")
+    archive = project / "content.rpak"
+    for module in ("game", "voxel"):
+        manifest.write_text(json.dumps({**json.loads(original.split("\n", 1)[1]), "module": module}))
+        for split in (False, True):
+            pack(project, split)
+            configure("ON")
+            verify("ON", "--build", build, "--target", "nemi_headless_data_check")
+        content = archive.read_bytes()
+        stamp = archive.stat().st_mtime_ns
+        for offset, value in ((0, 0), (4, 3), (8, 2), (8, 4), (8, 8), (8, 12), (8, 16),
+                              (12, 0xffffffff), (16, len(content)), (24, 0), (32, 0)):
+            archive.write_bytes(content[:offset] + value.to_bytes(4, "little") + content[offset + 4:])
+            os.utime(archive, ns=(stamp, stamp))
+            if not subprocess.run(check, cwd=repo, capture_output=True).returncode:
+                raise AssertionError((module, "accepted invalid pack header", offset, value))
+        archive.write_bytes(content)
+        other = base / (module + ".rpak")
+        archive.rename(other)
+        if os.name == "posix":  # Windows symlinks may require elevated privileges.
+            archive.symlink_to(other)
+            configure("OFF")
+            archive.rename(base / (module + "-link.rpak"))
+    pack(project, False)
     manifest.write_text(json.dumps({**json.loads(original.split("\n", 1)[1]), "module": "actor"}))
     configure("ON")
     pack(project, True)
