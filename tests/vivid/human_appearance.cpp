@@ -272,6 +272,33 @@ void test() {
             return model.images.back().rgba;
         };
         const auto original=pixels(skin);
+#if NEMI_VIVID_AGE
+        {
+            auto sample=[](float age) {
+                render::Model model;
+                model.meshes.resize(1);
+                model.meshes[0].name="VividHead";
+                model.materials.resize(1);
+                model.materials[0].name="VIVID_AGE_Skin";
+                model.materials[0].baseTex=0;
+                model.images.resize(1);
+                auto& tex=model.images[0];
+                tex.width=tex.height=2;
+                tex.rgba={190,20,20,255,20,190,20,255,20,20,190,255,190,190,20,255};
+                HumanAppearance look;
+                look.materials["VIVID_AGE_Skin"]="skin";
+                look.values["portrait.age"]=age;
+                bakeHumanAppearance(model,look,64);
+                return model.images.back().rgba;
+            };
+            const auto a=sample(8),b=sample(24),c=sample(58),d=sample(90),e=sample(42);
+            for(size_t i=0;i<a.size();i+=4) {
+                expect(a[i]>150 && b[i+1]>150 && c[i+2]>150 && d[i]>150 && d[i+1]>150,
+                       "age atlas selected wrong tile");
+                expect(e[i+1]>90 && e[i+2]>90 && e[i]<70,"age atlas blend missing");
+            }
+        }
+#endif
 #if NEMI_VIVID_CONTACT
         {
             auto pressed=skin;

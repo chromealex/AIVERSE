@@ -462,6 +462,7 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
         [](const auto& mesh){return mesh.name=="VividHead";});
     for(const auto& [name,role]:look.materials) {
         const bool portrait=library && name=="Skin" && role=="skin";
+        const bool ageAtlas=library && name=="VIVID_AGE_Skin" && role=="skin";
         auto& m=materials[std::size_t(model.findMaterial(name))];
         const auto value=[&](const char* key){return look.get(key);};
         Nodes g;
@@ -500,6 +501,21 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
             // Accentuate authored fine creases without imposing a face UV layout on body skin.
             if(skin)m.normalScale=std::min(2.f,m.normalScale*(1.f+.55f*value("skin.wrinkles")));
 #if NEMI_VIVID_AGE
+            // A measured portrait packs the anchor colours in chronological
+            // row-major order. Both live and portable graphs sample the same
+            // adjacent tiles. The original UV stays available for detail.
+            if(ageAtlas) {
+                if(m.baseTex<0)throw std::invalid_argument("Age atlas needs a base texture");
+                constexpr int anchors[]={8,24,58,90};
+                auto tile=[&](int i){
+                    const auto origin=g.vec(.5f*(i%2),.5f*(i/2),0,0);
+                    const auto coords=add(mul(uv,c(.5f)),origin);
+                    return g.scalarOp("texture",coords);
+                };
+                const int lo=age<24?0:age<58?1:2;
+                const auto t=c(float(vivid_age_weight(anchors[lo+1],age)));
+                color=mix(tile(lo),tile(lo+1),t);
+            }
             // Base texture taps follow atlas U across painted creases. The
             // live and exported appearances use the same material graph.
             if(portrait && age<24 && m.baseTex>=0 && value("skin.texture")>0){
@@ -604,7 +620,7 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
                 // The CPU baker expands live expression nodes into scalar
                 // operations. Validate each pass against the same DAG limit
                 // and carry the linear pixel without an intermediate texture.
-                if(bakeSize && portrait){
+                if(bakeSize && (portrait || ageAtlas)){
                     g.finish(g.binary("setAlpha",color,alpha),{});
                     pigmentPass=std::make_unique<detail::BakeGraph>(g.graph);
                     g=Nodes{};

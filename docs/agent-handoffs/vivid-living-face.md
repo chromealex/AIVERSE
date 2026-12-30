@@ -42,3 +42,9 @@ Verify the reference poses in Creator and keep ordinary heads unchanged.
 Extend the registered offline bridge with the upstream implicit globe
 and iris generator. Carry eye centres and corner geometry through
 all three age morphs. Check both eyes in the existing Creator capture.
+
+### Measured skin pigment
+The registered offline importer will sample Nobody's age-specific colour
+fields and spectral reflectance. Use one four-tile texture for the live
+portrait. HumanMaterials binds the adjacent samples with the existing
+Fledge slider weights. Verify CPU export and Creator on the original mesh.

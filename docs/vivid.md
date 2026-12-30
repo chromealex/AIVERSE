@@ -2534,3 +2534,10 @@ The Fledge slider curve is adapted from [Nobody](https://github.com/EddizEge/nob
 by Ediz Ege Mercan under MIT. See tools/vivid-creator/README.md for generation.
 Normals interpolate between endpoint normals. Intermediate poses do not
 include the original runtime eyelid correction or physical deformation.
+
+A VividHead skin named VIVID_AGE_Skin stores four opaque pigment tiles
+in its base colour image, in row-major order 8, 24, 58 and 90. Use the
+skin role. The native graph and CPU export blend adjacent colours in
+linear space using the same Fledge weights as the geometry. The original
+UV set continues to drive the other surface layers. Keep this reserved
+name off ordinary single-age materials.

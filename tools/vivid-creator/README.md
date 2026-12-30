@@ -1499,3 +1499,9 @@ meshes. Each eye uses its own seeded polar iris map baked into a glTF
 base colour texture. The pupil is fixed at the source rest radius.
 There is no optical refraction, iris relief, active gaze or tear film
 in this export. The skin is still a neutral material.
+
+Add `--skin` after the output directory to attach the measured pigment
+atlas to the live head. The default look is 58. Each age preset binds
+the skin role. The exporter uses upstream melanin, blood, oxygenation,
+lip contours and spectral reflectance. The freckles use simplified spot
+falloff. This omits the original microrelief and optical lighting passes.

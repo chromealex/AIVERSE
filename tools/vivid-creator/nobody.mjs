@@ -39,22 +39,100 @@ function normals(p) {
   return n;
 }
 
+const upstream = file => import(pathToFileURL(resolve(source, 'src', file)));
+const { deflateSync, crc32 } = await import('node:zlib');
+const u32 = n => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; };
+function chunk(name, data) {
+  const body = Buffer.concat([Buffer.from(name), data]);
+  return Buffer.concat([u32(data.length), body, u32(crc32(body))]);
+}
+function rgbPng(w,pixels) {
+  const header = Buffer.concat([u32(w),u32(w),Buffer.from([8,2,0,0,0])]);
+  return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),
+    chunk('IHDR',header),chunk('IDAT',deflateSync(pixels)),chunk('IEND',Buffer.alloc(0))]);
+}
+
+// Bake upstream pigment fields once. All four tiles use the original
+// 400 mm UV domain. The renderer interpolates their linear reflectances.
+async function skinForExport() {
+  const { yasAc } = await upstream('doku/yasboya.ts');
+  const { YAS_BOYA, YAS_KUTU, YAS_ORTA, YAS_BENEK } = await upstream('doku/yasharita.ts');
+  const { KOD64, ornekle } = await upstream('doku/yasogrenci.ts');
+  const { ogrenciAc, ortaAc } = await upstream('doku/ogrencikur.ts');
+  const { BOLGE } = await upstream('doku/bolge.ts');
+  const { yuzKur } = await upstream('doku/basta.ts');
+  const { ten } = await upstream('doku/ten.ts');
+  const { ADAM } = await upstream('sozlesme/kisi.ts');
+  const { deriRengi, srgb, TABLO } = await upstream('cizici/renk.ts');
+  const surface = yuzKur(kafaKur(), ADAM);
+  const adult = ogrenciAc(), detail = ortaAc();
+  const lip = ten(ADAM).dudak;
+  const lipFields = [Math.log(ADAM.melanin*BOLGE.dudak.mel*lip[1]),
+    Math.log(ADAM.kan*BOLGE.dudak.kan*lip[0]), lip[2]];
+  const n = 512, w = 2*n, stride = w*3+1;
+  const pixels = Buffer.alloc(w*stride);
+  const clamp = (x, [lo, hi]) => Math.max(lo, Math.min(hi, x));
+  const unit = x => Math.max(0, Math.min(1, x));
+  function resample(fields, [x,y,width,height]) {
+    return fields.map(f => ornekle(yasAc(f), f[0], n, n,
+      [-x/width, -y/height, 1/width, 1/height]));
+  }
+  function spots(fields, encoded) {
+    const digit = i => KOD64[encoded.charCodeAt(i)];
+    const fraction = i => (64*digit(i)+digit(i+1))/4095;
+    const [u,v,width,height] = YAS_BENEK;
+    assert(encoded.length%7===0);
+    for (let i=0; i<encoded.length; i+=7) {
+      const x = (u+width*fraction(i))*n-0.5;
+      const y = (v+height*fraction(i+2))*n-0.5;
+      const r = Math.max(1.1,(0.35+6.65*(digit(i+4)/63)**2)*1.25*n/surface.mm);
+      for (let j=Math.max(0,Math.ceil(y-r)); j<=Math.min(n-1,y+r); j++) {
+        for (let k=Math.max(0,Math.ceil(x-r)); k<=Math.min(n-1,x+r); k++) {
+          const gain = unit(1-((x-k)**2+(y-j)**2)/(r*r))**2;
+          for (let c=0;c<2;c++) fields[c][j*n+k] += gain*(digit(i+5+c)-24)/32;
+        }
+      }
+    }
+  }
+  for (const [tile,age] of [8,24,58,90].entries()) {
+    const data = YAS_BOYA[age];
+    const base = data && resample(data.taban, YAS_KUTU);
+    const mid = data && resample(data.orta, YAS_ORTA);
+    if (data) spots(base, data.leke);
+    const lipAtAge = lipFields.map((v,i) => v+(data?.dudak[i] ?? 0));
+    for (let y=0;y<n;y++) for (let x=0;x<n;x++) {
+      const u=(x+0.5)/n, v=(y+0.5)/n, i=y*n+x;
+      const amount=unit(0.5+surface.dudak(u,v)/1.5);
+      let fields;
+      if (data) {
+        const [a,b,du,dv]=YAS_ORTA;
+        const edge=unit(40*Math.min(u-a,a+du-u,v-b,b+dv-v));
+        fields=base.map((channel,k) => channel[i]+edge*mid[k][i]);
+      } else {
+        const local=detail(u,v);
+        fields=['mel','kan','ok'].map((key,k) => adult.oku(key,u,v)+(local?.[k] ?? 0));
+      }
+      const [m,h,o]=fields.map((f,k) => f+amount*(lipAtAge[k]-f));
+      const rgb=deriRengi(clamp(Math.exp(m),TABLO.mel),clamp(Math.exp(h),TABLO.kan),clamp(o,TABLO.oks));
+      const offset=((tile>>1)*n+y)*stride+1+3*((tile%2)*n+x);
+      for (let k=0;k<3;k++) {
+        assert(Number.isFinite(rgb[k]));
+        pixels[offset+k]=Math.round(255*unit(srgb(rgb[k])));
+      }
+    }
+  }
+  return rgbPng(w,pixels);
+}
+
 // Bake upstream polar iris colour into each eye's own UV space. The
 // height field is not sampled here. The base glTF material uses PBR.
 async function eyesForExport() {
-  const upstream = file => import(pathToFileURL(resolve(source, 'src', file)));
   const { agEgri } = await upstream('goz/kapak_oynat.ts');
   const { pinarAg } = await upstream('goz/kapak.ts');
   const { irisKur, IRIS } = await upstream('goz/iris.ts');
   const { ADAM } = await upstream('sozlesme/kisi.ts');
   const { gozKisi } = await upstream('goz/kisilik.ts');
   const { OLCU, yuzeyR, yuzey, bir } = await upstream('goz/olcu.ts');
-  const { deflateSync, crc32 } = await import('node:zlib');
-  const u32 = n => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; };
-  function chunk(name, data) {
-    const body = Buffer.concat([Buffer.from(name), data]);
-    return Buffer.concat([u32(data.length), body, u32(crc32(body))]);
-  }
   function eyeTexture(left) {
     const iris = irisKur(ADAM.tohum + (left ? 11 : 23), {
       lekeli: !left, iris: gozKisi(ADAM).iris
@@ -77,9 +155,7 @@ async function eyesForExport() {
         pixels.set([194,186,175], off);
       }
     }
-    const header = Buffer.concat([u32(w),u32(w),Buffer.from([8,2,0,0,0])]);
-    return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),
-      chunk('IHDR',header),chunk('IDAT',deflateSync(pixels)),chunk('IEND',Buffer.alloc(0))]);
+    return rgbPng(w,pixels);
   }
   // Sample the original implicit cornea and sclera in millimetres.
   const xyz = [], normal = [], tex = [], tri = [];
@@ -123,6 +199,7 @@ async function eyesForExport() {
   });
 }
 
+const skin = process.argv.includes('--skin') ? await skinForExport() : null;
 const includeEyes = process.argv.includes('--eyes');
 if (includeEyes) assert(typeof Float16Array === 'function', 'Node 22 requires --js-float16array');
 const eyes = includeEyes ? await eyesForExport() : [];
@@ -165,13 +242,14 @@ for (const age of [8, 24, 90, 58]) {
     }}],
     buffers: [{uri: 'head.bin', byteLength: size}], bufferViews, accessors
   };
-  function writeAsset(dir) {
+  function writeAsset(dir, withSkin = false) {
     writeFileSync(join(dir, 'LICENSE'), license);
     writeFileSync(join(dir, 'head.bin'), Buffer.concat(chunks.map(a =>
       Buffer.from(a.buffer, a.byteOffset, a.byteLength))));
     writeFileSync(join(dir, 'head.gltf'), JSON.stringify(gltf));
     writeFileSync(join(dir, 'asset.json'), JSON.stringify({
-      version: 1, model: 'head.gltf', authoredHair: true
+      version: 1, model: 'head.gltf', authoredHair: true,
+      ...(withSkin && {appearance: '58.json'})
     }));
   }
   writeAsset(dir);
@@ -251,11 +329,23 @@ for (const age of [8, 24, 90, 58]) {
         });
       }
     }
+    if (skin) {
+      gltf.images ??= [];
+      gltf.textures ??= [];
+      const uri = 'pigment.png';
+      writeFileSync(join(live,uri),skin);
+      const index = gltf.textures.length;
+      gltf.textures.push({source: gltf.images.length});
+      gltf.images.push({uri});
+      gltf.materials[0] = {name: 'VIVID_AGE_Skin', pbrMetallicRoughness: {
+        baseColorTexture: {index}, metallicFactor: 0, roughnessFactor: 0.62
+      }};
+    }
     gltf.buffers[0].byteLength = size;
-    writeAsset(live);
+    writeAsset(live, Boolean(skin));
     for (const years of [8, 16, 24, 34, 58, 70, 90]) {
       writeFileSync(join(live, years + '.json'), JSON.stringify({
-        version: 1, materials: {}, values: {'portrait.age': years}
+        version: 1, materials: skin ? {VIVID_AGE_Skin: 'skin'} : {}, values: {'portrait.age': years}
       }));
     }
   }
