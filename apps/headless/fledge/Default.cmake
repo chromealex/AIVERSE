@@ -47,6 +47,11 @@ function(nemi_headless_default result)
            AND NOT EXISTS "${_native_dir}/project_ai.fdg"
            AND ((NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/tests/fledge/pulse"
                  AND _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native")
+                # The optional forest physics host still requires Box3D.
+                OR (NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/examples/native/world_processes/planet-demo"
+                    AND _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native"
+                    AND NEMI_NUMERIC_MODE STREQUAL "deterministic"
+                    AND NOT NEMI_ENABLE_PHYSICS AND NOT TARGET NEMI::physics)
                 OR (NEMI_CONTENT_DIR STREQUAL "${NEMI_TEMPLATES_DIR}/skirmish"
                     AND _native_dir STREQUAL "${PROJECT_SOURCE_DIR}/examples/native/strategy"
                     AND NEMI_NATIVE_DIR STREQUAL _native_dir)))

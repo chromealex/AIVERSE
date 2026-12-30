@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-planet-auto.md",
     "docs/agent-handoffs/fledge-apps-catalog-auto.md",
     "tests/tools/fledge_headless_catalog_auto.py",
     "docs/agent-handoffs/fledge-apps-report-submit.md",

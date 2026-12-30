@@ -1319,3 +1319,9 @@ Check the ordered simulation entries and every imported source against the
 built-in Fledge registrations on configure and build. Exercise altered maps,
 libraries, views and native extensions before enabling standalone headless
 for user copies. See [catalog checks](../agent-handoffs/fledge-apps-catalog-auto.md).
+
+### Planet demo default runner
+
+Select the deterministic Fledge installer only for the paired project without
+the optional forest physics host. Verify changes of project, arithmetic and
+native directory in one cache. See [planet selection](../agent-handoffs/fledge-apps-planet-auto.md).

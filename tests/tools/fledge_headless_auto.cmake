@@ -87,6 +87,17 @@ configure(ON -DNEMI_NATIVE_HOT_RELOAD=OFF)
 configure(OFF -DNEMI_NUMERIC_MODE=deterministic -DNEMI_CONTENT_DIR=templates/skirmish)
 configure(ON -DNEMI_NATIVE_DIR=)
 
+# Only the repository installer without the optional forest physics host
+# has passed cross-loading against the pre-switch deterministic executable.
+set(planet "${root}/examples/native/world_processes/planet-demo")
+configure(ON "-DNEMI_CONTENT_DIR=${planet}" -DNEMI_NATIVE_DIR= -DNEMI_ENABLE_PHYSICS=OFF)
+configure(ON "-DNEMI_NATIVE_DIR:PATH=${planet}/native")
+configure(OFF -DNEMI_ENABLE_PHYSICS=ON)
+configure(OFF -DNEMI_ENABLE_PHYSICS=OFF -DNEMI_NUMERIC_MODE=float)
+configure(OFF -DNEMI_NUMERIC_MODE=deterministic "-DNEMI_NATIVE_DIR:PATH=${root}/tests/fledge/pulse/native")
+configure(OFF "-DNEMI_NATIVE_DIR:PATH=${planet}/native" -DNEMI_CONTENT_DIR=other/planet-demo)
+configure(ON -DNEMI_NATIVE_DIR= -DNEMI_CONTENT_DIR=templates/skirmish)
+
 # The documented port environment sets only FLEDGE. Do not retain an
 # implicit source after it changes, or override a configured source.
 unset(ENV{NEMI_FLEDGE_SOURCE})
