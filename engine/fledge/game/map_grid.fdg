@@ -147,6 +147,7 @@ struct RoadGraph {
 }
 
 struct PathSearch {
+	peak_overlap: int // diagnostic, only measured with --feature path_workers
 	clear: int
 	end_a: int
 	end_b: int
@@ -328,6 +329,7 @@ fn new_step_mask_cache() -> StepMaskCache {
 
 fn new_path_search() -> PathSearch {
 	return PathSearch {
+		peak_overlap: 0,
 		clear: 0,
 		end_a: -1,
 		end_b: -1,
@@ -1318,7 +1320,7 @@ struct _Answer { out: [vec.V3], found: bool, hpa: int }
 
 struct _Lane { answers: [_Answer], search: PathSearch }
 
-fn _solve_lane(me: MapGrid, jobs: [MapPathJob?], lane, width: int) -> _Lane {
+fn _solve_lane(me: MapGrid, jobs: [MapPathJob?], lane, width: int, active:atomic?) -> _Lane {
 	let search = new_path_search()
 	let answers: [_Answer] = []
 	var i = lane
@@ -1343,7 +1345,12 @@ fn _solve_lane(me: MapGrid, jobs: [MapPathJob?], lane, width: int) -> _Lane {
 		j.path_soft = from.path_soft
 		j.steps = from.steps
 		j.open = from.open
+		if feature("path_workers") {
+			let now=atomic_add(pairs.the(active),1)
+			search.peak_overlap=max(search.peak_overlap,int(now))
+		}
 		solve_path(me, j, search)
+		if feature("path_workers") { atomic_add(pairs.the(active),-1) }
 		push(answers, _Answer { out: j.out, found: j.found, hpa: j.hpa })
 		i += width
 	}
@@ -1363,16 +1370,22 @@ fn solve_paths(me: MapGrid, jobs: [MapPathJob?], width: int, lanes_: [PathSearch
 		pairs.the(j).steps = t.steps
 		pairs.the(j).open = t.open
 	}
-	// Three words per cell, as in MapGrid.cpp. A few requests stay local.
+	// Three words per cell, as in MapGrid.cpp. Two long searches can also overlap.
 	let per_lane = max(long(me.w)*me.h*12, 1)
-	let count_ = len(jobs)<4 ? 1 : min(min(width, len(jobs)), max(int((128<<20)/per_lane), 1))
+	let count_ = min(min(width, len(jobs)), max(int((128<<20)/per_lane), 1))
 	if count_<=1 {
 		if len(lanes_)==0 { push(lanes_, new_path_search()) }
+		if feature("path_workers") {
+			for lane in lanes_ { pairs.the(lane).peak_overlap=0 }
+		}
 		for j in jobs { solve_path(me, pairs.the(j), pairs.the(lanes_[0])) }
 	} else {
 		pairs.clear(lanes_)
 		let rows: [_Lane?] = array(count_, none)
-		parallel for lane in 0..count_ { rows[lane] = _solve_lane(me, jobs, lane, count_) }
+		var active:atomic?=none
+		if feature("path_workers") { active=atomic(0) }
+		parallel for lane in 0..count_ { rows[lane] = _solve_lane(me, jobs, lane, count_,active) }
+		if feature("path_workers") { assert atomic_get(pairs.the(active))==0 }
 		for row in rows { push(lanes_, pairs.the(row).search) }
 		for i in 0..len(jobs) {
 			let answer = pairs.the(rows[i%count_]).answers[i/count_]

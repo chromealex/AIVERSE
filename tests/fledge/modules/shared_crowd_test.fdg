@@ -88,6 +88,7 @@ fn _crowd(workers:int,changing:bool) -> [long]! {
 	var died = 0
 	var fell:long = 0
 	var widest = 0
+	var peak = 0
 	for t in 0..240 {
 		if changing { run.set_path_workers(r,t/30%2==1 ? 0 : workers) }
 		if t==120 {
@@ -102,6 +103,9 @@ fn _crowd(workers:int,changing:bool) -> [long]! {
 		assert run.step(r)
 		push(sums,run.checksum(r))
 		widest = max(widest,len(r.g.core.path_batch.lanes))
+		if feature("path_workers") {
+			for lane in r.g.core.path_batch.lanes { peak=max(peak,pairs.the(lane).peak_overlap) }
+		}
 		for ev in r.g.events { if ev.type_==components.EV_DIED { died+=1 } }
 		fell = max(fell,people.life(a.h.people,1))
 	}
@@ -110,6 +114,10 @@ fn _crowd(workers:int,changing:bool) -> [long]! {
 	else {
 		assert r.g.core.path_batch.solved>100
 		assert widest==workers+1
+		if feature("path_workers") {
+			print($"shared crowd workers {workers} concurrent solves {peak}")
+			assert peak>=1&&peak<=widest
+		}
 	}
 	if !num.FLOAT {
 		assert died==13&&fell==4
