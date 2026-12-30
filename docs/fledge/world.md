@@ -2,6 +2,8 @@
 
 Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Optional planet forest physics](../agent-handoffs/fledge-world-forest-physics.md) connects the explicitly selected single-authority demo to rigid scenes. Tests cover contact with the terrain, selective tile replacement, natural falls and checkpoint recovery. Default headless still rejects the option and requires no rigid package.
+
 [Large CPU heat fields](../agent-handoffs/fledge-world-heat-speed.md) now reuse material spans across matching rows and prepare air only where a face can exchange heat. ARM64 release measurements and the original C++ results cover both heat and soft ground.
 
 [Soft ground and bodies](../agent-handoffs/fledge-world-ground-field.md) share construction, individual saves, step state and field observations with the headless ECS. Both trajectories match the seven original C++ material pairs.
