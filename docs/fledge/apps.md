@@ -1242,3 +1242,29 @@ for modified projects. Compare the replay and tick log with the native fixture.
 
 Compare native and Fledge income fallback and refusal reports including
 the exact module prefix, ordering and refusal before tick zero.
+
+### Headless speed comparisons
+
+Compare paired optimized builds before enabling a new project by default.
+Run the same input, workers, seed and numeric mode on the same host. Verify
+the ordered tick stream and all checkpoint hashes. Compare median cost per
+step and whole simulation loop across alternating runs after warmup. Report
+slow cases individually and retain the original project selection if slower.
+
+For example, build the native and standalone targets in separate Release
+directories and set `NATIVE` and `STANDALONE` to the two executables.
+Use a pre-switch native build as well as today's mixed native target when
+comparing across the migration. Keep the hardware and build flags fixed.
+
+```sh
+python3 tools/fledge/headless_speed.py "$NATIVE" "$STANDALONE" \
+  tests/checksums/games/lua_lab/bench --seconds 15 --repeats 6 \
+  --map maps/n100_idle.json --map maps/n100_order.json --map maps/n1000_near.json
+```
+
+The first pair warms both binaries. Later pairs alternate order. Each run
+uses the ordinary match loop for `loop_ms`, then repeats with tick timing
+for `step_us` and `p95_us`. Compare medians of the per-run means and loop
+times. A speedup above one is faster. A single slower case fails the run.
+The percentile describes long ticks separately. See [the initial
+comparison](../agent-handoffs/fledge-apps-speed-check.md).
