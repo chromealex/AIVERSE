@@ -48,7 +48,7 @@ def stage_ai_modules(folder, ai):
 def stage_sources(folder, rules=None, native=None, ai=None, server=None):
     overrides = {"project_native.fdg": native, "project_ai.fdg": ai, "project_server.fdg": server}
     for source in [*ENGINE.glob("*.fdg"), *ENGINE.glob("*.c"), ENGINE / "game"]:
-        if source.name.endswith("_test.fdg"):
+        if source.name.endswith("_test.fdg") or source.match("test_process_*.fdg"):
             continue
         if rules and source.name == "headless_binding.fdg":
             continue

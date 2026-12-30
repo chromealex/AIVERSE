@@ -965,3 +965,16 @@ compiled logic, malformed input, payload limits and runtime diagnostics.
 Reusable twin parity. Compare two fresh simulations using optional
 per-side drivers. Preserve the difference between the library report
 and the CLI requirement that at least one twin was selected.
+
+Actor catalog. Compare 60-tick native authority checksums for training,
+arena, tactical, survival and racing. Use the same bounded content reader
+as the offline headless actor runner. Test the live arena protocol against
+native peers, including race and last standing visibility. Preserve the
+guard on shared grids and unsupported snapshots.
+
+Standalone build input stability. A temporary test_process_*.fdg import
+disappeared after CMake configuration and broke the actor probe build.
+Exclude those scratch imports in both source staging and target dependencies.
+
+Compiled save diagnostics. Compare both streams for invalid AI sidecars
+under quiet and normal loading. Verify no replay is created on failure.

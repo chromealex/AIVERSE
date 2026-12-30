@@ -29,7 +29,7 @@ endif()
 set(_work "${CMAKE_CURRENT_BINARY_DIR}/headless-fledge/${NEMI_NUMERIC_MODE}/${_headless_arch}")
 file(GLOB _modules CONFIGURE_DEPENDS "${_engine}/*.fdg" "${_engine}/game/*.fdg")
 # Module test runners can briefly link test cases into the import root.
-list(FILTER _modules EXCLUDE REGEX "/[^/]+_test[.]fdg$")
+list(FILTER _modules EXCLUDE REGEX "/([^/]+_test|test_process_[^/]+)[.]fdg$")
 set(NEMI_FLEDGE_RULES "" CACHE FILEPATH "Fledge register(s) module for the scripts in NEMI_CONTENT_DIR")
 set(NEMI_FLEDGE_RULES_MAP "" CACHE STRING "Project-relative map with additional ported scripts")
 if(NEMI_FLEDGE_RULES_MAP AND NOT NEMI_FLEDGE_RULES)

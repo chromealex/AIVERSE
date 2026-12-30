@@ -59,6 +59,7 @@ class PolicyStaging(unittest.TestCase):
         imports.mkdir()
         (imports / "game").mkdir()
         (imports / "demo.fdg").touch()
+        (imports / "test_process__148bj9j.fdg").touch()
         builder.stage(self.ai, imports)
         (imports / self.ai.name).rename(imports / "demo_test.fdg")
         with patch.object(builder, "ENGINE", imports):
@@ -66,6 +67,7 @@ class PolicyStaging(unittest.TestCase):
         self.assertTrue((self.root / "demo.fdg").is_file())
         self.assertFalse((self.root / "demo_test.fdg").is_symlink())
         self.assertFalse((self.root / "demo_test.fdg").exists())
+        self.assertFalse((self.root / "test_process__148bj9j.fdg").exists())
 
     def test_pulse_feature_requires_its_installer(self):
         for args in ([], ["--native", self.native]):

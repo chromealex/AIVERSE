@@ -3,6 +3,11 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-parallel-imports.md",
+    "docs/agent-handoffs/fledge-apps-load-streams.md",
+    "docs/agent-handoffs/fledge-apps-actor-catalog.md",
+    "tests/tools/fledge_actor_catalog.py",
+    "engine/fledge/game/actor_content.fdg",
     "docs/agent-handoffs/fledge-apps-parity-driver.md",
     "docs/agent-handoffs/fledge-apps-parity-install.md",
     "docs/agent-handoffs/fledge-apps-twin-order.md",
