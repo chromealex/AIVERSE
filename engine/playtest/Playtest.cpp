@@ -28,21 +28,13 @@ namespace nemi::playtest {
 using namespace fledge::detail;
 
 const char* incidentKindName(IncidentKind k) {
-    switch (k) {
-        case IncidentKind::Crash: return "crash";
-        case IncidentKind::ScriptError: return "script-error";
-        case IncidentKind::Stuck: return "stuck";
-        case IncidentKind::DeadEnd: return "dead-end";
-        case IncidentKind::Idle: return "idle";
-        case IncidentKind::Frozen: return "frozen";
-        case IncidentKind::Timeout: return "timeout";
-        case IncidentKind::Nondeterministic: return "nondeterministic";
-    }
-    return "?";
+    // Keep the C strings alive independently of Fledge thread memory.
+    static const auto names = [] { const ThreadMemory memory; return texts(nemi_fdg_playtest_kind_names()); }();
+    return size_t(k) < names.size() ? names[size_t(k)].c_str() : "?";
 }
 
 bool incidentIsFailure(IncidentKind k) {
-    return k == IncidentKind::Crash || k == IncidentKind::ScriptError || k == IncidentKind::Nondeterministic;
+    return nemi_fdg_playtest_failure(int32_t(k));
 }
 
 std::vector<uint8_t> encodePng(int w, int h, const std::vector<uint8_t>& rgba) {
@@ -134,14 +126,9 @@ void Observer::sample(Simulation& sim) {
         if (w.found & 2) tell(sim, IncidentKind::Idle, s.slot, text(nemi_fdg_playtest_idle_text(given(s.name), double(tick - w.command) / tickRate_)));
     }
     if (intent_) sampleStuck(sim);   // needs the module's intent source
-    if (sim.result() == 0) {         // the whole world froze
-        const double quiet = double(tick - lastActivityTick_) / tickRate_;
-        if (quiet < cfg_.frozenSeconds) frozenReported_ = false;
-        else if (!frozenReported_) {
-            tell(sim, IncidentKind::Frozen, 0, text(nemi_fdg_playtest_frozen_text(quiet)));
-            frozenReported_ = true;
-        }
-    }
+    const auto freeze = nemi_fdg_playtest_freeze(tick, lastActivityTick_, tickRate_, cfg_.frozenSeconds, frozenReported_, sim.result() != 0);
+    frozenReported_ = freeze.reported;
+    if (freeze.tell) tell(sim, IncidentKind::Frozen, 0, text(nemi_fdg_playtest_frozen_text(freeze.quiet)));
 }
 
 void Observer::sampleStuck(Simulation& sim) {
@@ -159,32 +146,28 @@ void Observer::sampleStuck(Simulation& sim) {
     const auto now = nemi_fdg_playtest_follow(items(std::span(movers_)), items(std::span(ids)), items(std::span(rows)), sim.tick(), limits, items(std::span(stuck)));
     static_assert(sizeof(Mover) == sizeof(PlaytestMover));
     movers_ = copiedAs<Mover>(now);
-    std::vector<size_t> hits;
-    std::vector<double> spots;
-    for (size_t i = 0; i < ids.size(); ++i)
-        if (stuck[i]) { hits.push_back(i); spots.insert(spots.end(), {rows[4 * i], rows[4 * i + 1]}); }
-    if (hits.empty()) return;
+    static_assert(sizeof(Cell) == sizeof(PlaytestCell));
+    const auto groups = nemi_fdg_playtest_episodes(items(std::span(ids)), items(std::span(rows)), items(std::span(stuck)),
+                                                   cfg_.stuckClusterCell, items(std::span(stuckCells_)));
     const World& world = static_cast<const Simulation&>(sim).world();
-    for (const PlaytestStuck& group : copiedAs<PlaytestStuck>(nemi_fdg_playtest_groups(items(std::span(spots)), std::max(1.0, cfg_.stuckClusterCell)))) {   // one incident per cluster cell
-        const std::pair key{group.cell_x, group.cell_z};
+    for (const auto& g : copiedAs<PlaytestEpisode>(groups)) {
         const auto detail = [&](const Incident& st) { return text(nemi_fdg_playtest_stuck_text(st.count, st.repeats, st.x, st.z, cfg_.stuckSeconds, st.goalX, st.goalZ)); };
-        if (auto seen = stuckCells_.find(key); seen != stuckCells_.end() && seen->second < incidents_.size()) {   // same spot again
-            Incident& st = incidents_[seen->second];
-            st.count += uint32_t(group.count);
+        if (g.incident >= 0) {
+            Incident& st = incidents_[size_t(g.incident)];
+            st.count += uint32_t(g.count);
             st.repeats += 1;
             st.detail = detail(st);
             continue;
         }
-        const size_t first = hits[size_t(group.first)];
-        Incident st; st.kind = IncidentKind::Stuck;
-        st.entity = uint64_t(ids[first]); st.count = uint32_t(group.count);
+        Incident st;
+        st.kind = IncidentKind::Stuck; st.entity = uint64_t(g.entity); st.count = uint32_t(g.count);
         if (const auto* o = world.tryGetConst<Owner>(Entity::fromPacked(st.entity))) st.player = o->player;
-        st.x = group.x; st.z = group.z; st.hasPos = true;
-        st.goalX = rows[4 * first + 2]; st.goalZ = rows[4 * first + 3]; st.hasGoal = true;
+        st.x = g.x; st.z = g.z; st.hasPos = true;
+        st.goalX = g.goal_x; st.goalZ = g.goal_z; st.hasGoal = true;
         st.detail = detail(st);
         const size_t before = incidents_.size();
-        addIncident(sim, st);
-        if (incidents_.size() > before) stuckCells_[key] = before;
+        addIncident(sim, std::move(st));
+        if (incidents_.size() > before) stuckCells_.push_back({g.cell_x, g.cell_z, int64_t(before)});
     }
 }
 

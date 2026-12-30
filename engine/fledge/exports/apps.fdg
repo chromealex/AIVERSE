@@ -21,6 +21,15 @@ use softlock
 use telemetry
 use process_forms
 
+@export(nemi_fdg_playtest_kind_names) fn playtest_kind_names() -> [str] = watch.kind_names()
+@export(nemi_fdg_playtest_failure) fn playtest_failure(kind:int) -> bool = watch.failure(kind)
+
+@export(nemi_fdg_playtest_episodes) fn playtest_episodes(ids:[long], rows:[f64], stuck:[u8], size:f64, cells:[watch.PlaytestCell]) -> [watch.PlaytestEpisode] =
+	watch.episodes(ids,rows,stuck,size,cells)
+
+@export(nemi_fdg_playtest_freeze) fn playtest_freeze(tick,active,rate:long, seconds:f64, reported,ended:bool) -> watch.PlaytestFreeze =
+	watch.freeze(tick,active,rate,seconds,reported,ended)
+
 // Rules of a match (StdRules of engine/game, MatchRules.h), for both numbers of the simulation.
 @export(nemi_fdg_match_lost) fn match_lost(r: rules.MatchRules, sides: [rules.MatchSide], tickets: [real.Fix]) -> [int] {
 	return rules.lost(r, sides, tickets)

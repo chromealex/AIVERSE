@@ -26,18 +26,19 @@ use playtest_watch as watch
 
 enum Kind { Crash, ScriptError, Stuck, DeadEnd, Idle, Frozen, Timeout, Nondeterministic }
 
-fn kind_name(k: Kind) -> str = match k {
-	Crash => "crash"
-	ScriptError => "script-error"
-	Stuck => "stuck"
-	DeadEnd => "dead-end"
-	Idle => "idle"
-	Frozen => "frozen"
-	Timeout => "timeout"
-	Nondeterministic => "nondeterministic"
+fn _kind_index(k: Kind) -> int = match k {
+	Crash => 0
+	ScriptError => 1
+	Stuck => 2
+	DeadEnd => 3
+	Idle => 4
+	Frozen => 5
+	Timeout => 6
+	Nondeterministic => 7
 }
 
-fn is_failure(k: Kind) -> bool = k==Kind.Crash||k==Kind.ScriptError||k==Kind.Nondeterministic
+fn kind_name(k: Kind) -> str = watch.kind_names()[_kind_index(k)]
+fn is_failure(k: Kind) -> bool = watch.failure(_kind_index(k))
 
 // Seconds and units of the world.
 struct Limits {
@@ -92,7 +93,7 @@ struct Watcher {
 	pictures: [Picture]
 	players: [Player]
 	movers: [watch.PlaytestMover]
-	cells: {str: int} // of the stuck: which incident
+	cells: [watch.PlaytestCell] // of the stuck: which incident
 	commands: int // seen of those that were done
 	active, next_picture: long
 	frozen, finished: bool
@@ -133,7 +134,7 @@ fn begin(limits: Limits, r: match_run.Run) -> Watcher {
 	let rate = max(long(1), g.tick_rate)
 	let w = Watcher {
 		limits, every: limits.sample_ticks>0 ? limits.sample_ticks : rate, rate, bounds: [], rock: [], wide: 0, incidents: [], pictures: [], players: []
-		movers: [], cells: {}, commands: len(r.executed), active: g.tick, next_picture: -1, frozen: false, finished: false, dropped: 0, end: 0, result: 0
+		movers: [], cells: [], commands: len(r.executed), active: g.tick, next_picture: -1, frozen: false, finished: false, dropped: 0, end: 0, result: 0
 	}
 	if limits.timeline_seconds>0.0 { w.next_picture = g.tick+long(limits.timeline_seconds*f64(rate)) }
 	for p in match_run.seats(r) {
@@ -200,12 +201,9 @@ fn _sample(w: Watcher, r: match_run.Run) {
 		if (p.seen.found&watch.IDLE)!=0 { _tell(w, g, Kind.Idle, p.slot, watch.idle_text(p.name, f64(tick-p.seen.command)/f64(w.rate))) }
 	}
 	_sample_stuck(w, g)
-	if match_run.result(r)!=0 { return }
-	let quiet = f64(tick-w.active)/f64(w.rate)
-	if quiet<w.limits.frozen_seconds { w.frozen = false } else if !w.frozen {
-		_tell(w, g, Kind.Frozen, 0, watch.frozen_text(quiet))
-		w.frozen = true
-	}
+	let freeze = watch.freeze(tick,w.active,w.rate,w.limits.frozen_seconds,w.frozen,match_run.result(r)!=0)
+	w.frozen = freeze.reported
+	if freeze.tell { _tell(w,g,Kind.Frozen,0,watch.frozen_text(freeze.quiet)) }
 }
 
 // As the old intents gave them: with two places behind the point.
@@ -226,36 +224,25 @@ fn _sample_stuck(w: Watcher, g: game.Game) {
 	let stuck: [u8] = array(len(ids), 0)
 	let limits = watch.PlaytestLimits { ticks: long(w.limits.stuck_seconds*f64(w.rate)), distance: w.limits.stuck_distance, arrived: w.limits.arrived }
 	w.movers = watch.follow(w.movers, ids, rows, g.tick, limits, stuck)
-	let hits: [int] = []
-	let spots: [f64] = []
-	for i in 0..len(ids) {
-		if stuck[i]==0 { continue }
-		push(hits, i)
-		pairs.append(spots, [rows[4*i], rows[4*i+1]])
-	}
-	if len(hits)==0 { return }
-	for group in watch.groups(spots, max(1.0, w.limits.stuck_cell)) {
-		let key = $"{group.cell_x} {group.cell_z}"
-		if has(w.cells, key) {
-			let old = w.incidents[w.cells[key]]
+	for group in watch.episodes(ids,rows,stuck,w.limits.stuck_cell,w.cells) {
+		if group.incident>=0 {
+			let old = w.incidents[group.incident]
 			old.count += group.count
 			old.repeats += 1
 			old.detail = _stuck_text(w, old)
 			continue
 		}
-		let first = hits[group.first]
-		let id = unchecked(u64(ids[first]))
-		let e = pools.unpacked(id)
-		let it = _incident(Kind.Stuck, _owner(g, e), "")
+		let id = unchecked(u64(group.entity))
+		let it = _incident(Kind.Stuck, _owner(g, pools.unpacked(id)), "")
 		it.entity = id
 		it.count = group.count
-		it.at = group
-		it.goal_x = rows[4*first+2]
-		it.goal_z = rows[4*first+3]
+		it.at = watch.PlaytestStuck { cell_x:group.cell_x, cell_z:group.cell_z, first:group.first, count:group.count, x:group.x, z:group.z }
+		it.goal_x = group.goal_x
+		it.goal_z = group.goal_z
 		it.detail = _stuck_text(w, it)
 		let before = len(w.incidents)
 		add(w, g, it)
-		if len(w.incidents)>before { w.cells[key] = before }
+		if len(w.incidents)>before { push(w.cells,watch.PlaytestCell {x:group.cell_x,z:group.cell_z,incident:before}) }
 	}
 }
 
