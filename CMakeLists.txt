@@ -10893,9 +10893,11 @@ endif()
 # The producer is Debug-only; a Release (NDEBUG) build exits 77 (skipped).
 if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "macos")
     add_executable(nemi_markup_causes_metal tests/markup/markup_causes.cpp tests/markup/markup_causes_metal.mm)
-    target_compile_definitions(nemi_markup_causes_metal PRIVATE NEMI_CAUSES_METAL=1)
+    target_compile_definitions(nemi_markup_causes_metal PRIVATE NEMI_CAUSES_METAL=1 nemiMain=main)
     set_source_files_properties(tests/markup/markup_causes_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-    target_link_libraries(nemi_markup_causes_metal PRIVATE nemi_runtime nemi_i18n_tables
+    # The fixture supplies the platform surface. Use only the shared Metal device.
+    target_sources(nemi_markup_causes_metal PRIVATE $<TARGET_OBJECTS:nemi_metal>)
+    target_link_libraries(nemi_markup_causes_metal PRIVATE nemi_engine nemi_fledge nemi_i18n_tables Threads::Threads
         "-framework Metal" "-framework QuartzCore" "-framework Foundation")
     add_test(NAME markup_causes_metal COMMAND nemi_markup_causes_metal)
     set_tests_properties(markup_causes_metal PROPERTIES LABELS "MARKUP;GPU;Metal" SKIP_RETURN_CODE 77
