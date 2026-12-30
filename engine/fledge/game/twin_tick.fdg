@@ -21,6 +21,7 @@ use game/twin_syntax as syntax
 use game/twin_profile as profile
 use game/twin_base as base
 use game/twin_pairs
+use game/twin_sequence
 
 const NIL = 0
 const INTEGER = 1
@@ -152,12 +153,13 @@ fn _check(node:syntax.Node,names:[str],depth:int,id:str) -> ! {
 		while len(names)>mark { pop(names) }
 		return
 	}
-	if node.op=="var"&&node.text=="table.count"&&_resolve(names,"table")!="" {
-		// An ordinary local named table still owns its count field.
+	if node.op=="var"&&syntax.table_call(node.text)&&_resolve(names,"table")!="" {
+		// An ordinary local named table still owns its fields.
+		let field = node.text[6..]
 		node.op = "index"
 		node.text = ""
 		node.args = [syntax.Node {line:node.line,op:"var",text:"table",args:[]},
-			syntax.Node {line:node.line,op:"string",text:"count",args:[]}]
+			syntax.Node {line:node.line,op:"string",text:field,args:[]}]
 	}
 	if node.op=="each"||node.op=="ordered"||node.op=="generic"||node.op=="range" {
 		let each = node.op!="range"
@@ -616,6 +618,9 @@ fn _initial_scalar(node:syntax.Node,scope:Initializers) -> Value! {
 	}
 	if op=="query"&&syntax.ieee(name) { return _at(_initial_ieee(node,scope)?,0) }
 	if op=="var"&&has(scope.hook.constants,name) { return scope.hook.constants[name] }
+	if op=="var"&&syntax.table_call(name)&&!has(scope.hook.constants,"table")&&!has(scope.shadowed,"table") {
+		return Value {kind:FUNCTION,n:-5,text:name,items:none}
+	}
 	if op=="var"&&syntax.iterator(name)&&!has(scope.shadowed,name) { return twin_pairs.factory(name) }
 	if op=="apply"&&name=="table.count"&&!has(scope.shadowed,"table")&&!has(scope.hook.constants,"table") {
 		return twin_pairs.count(scope.hook,_initial_values(node.args,1,scope,true)?)?
@@ -868,6 +873,7 @@ fn _call_value(h:Hook,g:game.Game,callee:Value,arguments:[Value],name:str) -> [V
 	if callee.n<= -6 { return twin_pairs.call(h,callee,arguments,name)? }
 	if callee.n== -5 {
 		if callee.text=="table.count" { return [twin_pairs.count(h,arguments)?] }
+		if starts_with(callee.text,"table.") { return twin_sequence.call(h,callee.text,name,arguments)? }
 		if callee.text=="math.random" { return [sandbox.draw(g,arguments)?] }
 		if callee.text=="setmetatable"||callee.text=="getmetatable" {
 			return [base.metatable(h,callee.text,arguments)?]

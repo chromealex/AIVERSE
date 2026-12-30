@@ -204,7 +204,11 @@ fn numeric(name:str) -> bool = contains(["tonumber","type","math.abs","math.min"
 	"math.floor","math.ceil","math.sqrt","math.tointeger","math.type"],name)
 fn iterator(name:str) -> bool = name=="ipairs"||name=="pairs"||name=="sorted_pairs"
 
-fn builtin(name:str) -> bool = iterator(name)||numeric(name)||name=="table.count"||name=="setmetatable"||name=="getmetatable"||name=="math.random"
+fn _table_method(key:str) -> bool = contains(["count","pack","unpack","insert","remove","move","concat"],key)
+
+fn table_call(name:str) -> bool = starts_with(name,"table.")&&_table_method(name[6..])
+
+fn builtin(name:str) -> bool = iterator(name)||numeric(name)||table_call(name)||name=="setmetatable"||name=="getmetatable"||name=="math.random"
 
 fn traffic(name:str) -> bool = contains(["game.traffic_light","game.traffic_kind","game.traffic_gang","game.traffic_clock",
 	"game.traffic_citizen","game.traffic_incidents","game.traffic_report"],name)
@@ -306,7 +310,7 @@ fn _primary(r: _Reader, depth: int) -> Node! {
 		if word=="id" { fail("twin: unbound id") }
 	}
 	var name = _name(r)?
-	if r.extended&&_peek(r)=="."&&!(name=="table"&&r.tokens[r.at+1]=="count")&&!contains(["fx","game","twin","math","f32","f64"],name) {
+	if r.extended&&_peek(r)=="."&&!(name=="table"&&_table_method(r.tokens[r.at+1]))&&!contains(["fx","game","twin","math","f32","f64"],name) {
 		return Node {line:0,op:"var",text:name,args:[]}
 	}
 	if _take(r,".") { name = name+"."+_name(r)? }
@@ -340,7 +344,7 @@ fn _primary(r: _Reader, depth: int) -> Node! {
 	var count = 0
 	if name=="game.give" { count = 3 }
 	else if r.extended&&name=="twin.type_name"||contains(["game.player_alive","twin.resource_name","fx.raw","error"],name) { count = 1 }
-	else if r.extended&&(!contains(name,".")||numeric(name)||name=="table.count") {
+	else if r.extended&&(!contains(name,".")||numeric(name)||table_call(name)) {
 		// The binder must resolve this variable before installation.
 		let parts = [Node {line:0,op:"var",text:name,args:[]}]
 		if !_take(r,")") {
@@ -618,7 +622,7 @@ fn _statement(r: _Reader, depth: int) -> Node! {
 		if r.extended&&_literal(r) { return _function(r,depth,true)? }
 		return _assignment(r,depth,true)?
 	}
-	if r.extended&&_peek(r)!=""&&r.tokens[r.at+1]=="."&&!(_peek(r)=="table"&&r.tokens[r.at+2]=="count"&&r.tokens[r.at+3]=="(")&&!contains(["game","fx","twin","math","f32","f64"],_peek(r)) {
+	if r.extended&&_peek(r)!=""&&r.tokens[r.at+1]=="."&&!(_peek(r)=="table"&&_table_method(r.tokens[r.at+2])&&r.tokens[r.at+3]=="(")&&!contains(["game","fx","twin","math","f32","f64"],_peek(r)) {
 		return _assignment(r,depth,false)?
 	}
 	if _peek(r)==r.state||contains(["a","v","id"],_member(r))||

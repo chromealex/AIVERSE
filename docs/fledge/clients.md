@@ -2,6 +2,8 @@
 
 Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[NativeLua sequence library](../agent-handoffs/fledge-clients-twin-sequence.md) adds table.pack, unpack, insert, remove, move and concat to imported hooks using the existing hook table storage. Check an edited Income twin and native failures, compare timing and run both modes.
+
 [NativeLua local cleanup](../agent-handoffs/fledge-clients-twin-local-close.md) binds immutable local guards, checks declaration lists and closes in reverse order on scope exit. Check native traces and both Fledge modes.
 
 [NativeLua generic for cleanup](../agent-handoffs/fledge-clients-twin-loop-close.md) checks the fourth iterator result and runs its __close method on exhaustion, early exits and errors. Compare native sandbox diagnostics and verify both number modes.

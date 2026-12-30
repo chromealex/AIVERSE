@@ -1,0 +1,88 @@
+use twin_loop_fixture as fixture
+use game/twin_tick as twin
+use game/game
+
+const GOOD=@"function tick(s)
+ if game.tick() % game.tick_rate() ~= 0 then return end
+ local resource = twin.resource_name(s.v.resource)
+ local amount = fx.raw(s.v.amount)
+ for _,p in ipairs({table.unpack(game.players())}) do
+  if game.player_alive(p) then game.give(p,resource,amount) end
+ end
+ local values=table.pack(nil,9,false,'end',nil)
+ print(values.n,table.count(values),table.unpack(values,1,values.n))
+ local row={10,20,30}
+ print(select('#',table.insert(row,2,15)))
+ table.insert(row,40)
+ print(table.remove(row,3),table.concat(row,'/'))
+ print(table.move(row,1,3,2)==row,table.concat(row,':'))
+ print(table.concat(table.move(row,2,4,1),',',1,3))
+ local dst=table.move(row,1,3,-1,{})
+ print(table.concat(dst,0,-1,1))
+ print(select('#',table.unpack({},3,2)),table.remove({}))
+ local unpack=table.unpack
+ print(unpack(setmetatable({},{__index={8,7}}),1,2))
+end"
+
+const BAD=@"function tick(s)
+ local t=game.tick()
+ if t==0 then
+  for _,p in ipairs(game.players()) do game.give(p,twin.resource_name(s.v.resource),fx.raw(s.v.amount)) end
+  table.insert({},0,1)
+ elseif t==1 then table.remove({1},3)
+ elseif t==2 then table.move({1,2},1,2,math.maxinteger)
+ elseif t==3 then table.concat({1,false},',')
+ elseif t==4 then table.unpack({},math.mininteger,math.maxinteger)
+ end
+end"
+
+test "twin sequence library matches native Income, pack holes, overlap and metatables" {
+	let lines=fixture.run(GOOD,0)?
+	let expected=["5\t4\tnil\t9\tfalse\tend\tnil","0","20\t10/15/30/40","true\t10:10:15:30","10,15,30","10015030","0\tnil","8\t7"]
+	if len(lines)!=len(expected) { fail(join(lines,"")) }
+	for i in 0..len(expected) {
+		if lines[i]!="[lua:income] "+expected[i]+"\n" { fail(lines[i]) }
+	}
+}
+
+test "twin sequence library reproduces native positional errors and integer wrap checks" {
+	let lines=fixture.run(BAD,1)?
+	let expected=["bad argument #2 to 'insert' (position out of bounds)","bad argument #2 to 'remove' (position out of bounds)",
+		"bad argument #4 to 'move' (destination wrap around)","invalid value (boolean) at index 2 in table for 'concat'","too many results to unpack"]
+	assert len(lines)==len(expected)
+	for i in 0..len(expected) {
+		if lines[i]!="[lua:income] tick: income.twin.lua:"+str(i+5)+": "+expected[i]+"\n" { fail(lines[i]) }
+	}
+}
+
+test "twin sequence library preserves NativeState copy semantics, aliases and local fields" {
+	let h=fixture.hook(@"local copy=table.move
+	function tick(s)
+		s.a.row={11,12,13}
+		local t=s.a.row
+		local original=s.a.row
+		copy(t,1,2,2)
+		table.remove(t,1)
+		s.a.saved=t
+		local table={remove=7}
+		s.v.n=original[2]+table.remove
+	end")?
+	twin.tick(h,game.new_game())
+	assert h.errors==0&&h.fields["n"]==19&&h.arrays["row"][1]==12
+	assert len(h.arrays["saved"])==2&&h.arrays["saved"][0]==11&&h.arrays["saved"][1]==12
+	let bad=fixture.hook("function tick(s) table.move({},1,900000,1) end")?
+	twin.tick(bad,game.new_game())
+	assert bad.errors==1&&contains(bad.last,"tick instruction limit exceeded")
+}
+
+test "twin sequence library bounds sparse borders before adding one" {
+	let h=fixture.hook(@"function tick(s)
+		local t={}
+		local i=1
+		while i>0 do t[i]=1 i=i<<1 end
+		t[math.maxinteger]=1
+		table.insert(t,9)
+	end")?
+	twin.tick(h,game.new_game())
+	assert h.errors==1&&contains(h.last,"tick instruction limit exceeded")
+}
