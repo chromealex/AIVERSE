@@ -214,7 +214,7 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
             raise ValueError("maps need different bindings")
     if index is not None:
         _registrations(index, sequences)
-    elif bound and not all(sequences.values()):
+    elif bound and not catalog and not all(sequences.values()):
         raise ValueError("missing script entries")
     if lab or catalog:
         from tools.fledge.headless_lab import check_lab, check_catalog

@@ -21,7 +21,7 @@ def check_lab(root, names, sequences):
 def _lab_pins(text, sequence):
     if sequence == ("scripts/bench.lua",):
         ordered = ["scripts/bench.lua"]
-        match = re.search(r'if first=="scripts/bench[.]lua" [^\n]*hashes:\{first:"([^"]+)"\},register:lab_bench.register', text)
+        match = re.search(r'if len[(]names[)]==1&&first=="scripts/bench[.]lua" [^\n]*hashes:\{first:"([^"]+)"\},register:lab_bench.register', text)
         if not match:
             raise ValueError("missing benchmark registration")
         hashes = {ordered[0]: match[1]}
@@ -38,7 +38,7 @@ def _lab_pins(text, sequence):
 def check_catalog(root, names, sequences, views):
     """Match the built-in simulation, never the project directory name."""
     text = _registrations()
-    if not sequences:
+    if not any(sequences.values()):
         raise ValueError("missing catalog entries")
     # Match the binding for each map independently. A helper shared by
     # multiple registrations must satisfy every pin, even across CRLF variants.
@@ -55,6 +55,22 @@ def _catalog_pins(text, ordered):
     # disables AUTO until both sides agree on the new registration.
     if ordered == ("scripts/bench.lua",) or ordered[:1] == ("scripts/abilities.lua",):
         return _lab_pins(text, ordered)
+    # As in select_binding, keep the scripted pair contiguous. Both
+    # scripted and raid define the global on_start, so they cannot coexist.
+    if len(ordered) > 4 or ("scripts/raid.lua" in ordered and "scripts/rules.lua" in ordered):
+        raise ValueError("conflicting script registrations")
+    hashes = {}
+    while ordered:
+        size = 2 if ordered[0] == "scripts/rules.lua" else 1
+        part = _standard_pins(text, ordered[:size])
+        if hashes.keys() & part.keys():
+            raise ValueError("duplicate script registration")
+        hashes.update(part)
+        ordered = ordered[size:]
+    return hashes
+
+
+def _standard_pins(text, ordered):
     if ordered == ("scripts/rules.lua", "scripts/abilities.lua"):
         start = text.index('if len(names)==2&&first=="scripts/rules.lua"&&names[1]=="scripts/abilities.lua"')
         end = text.index("}, register:standard.scripted", start)

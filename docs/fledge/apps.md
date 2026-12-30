@@ -2,6 +2,8 @@
 
 Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` and the other `apps`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Combined catalog scripts](../agent-handoffs/fledge-apps-catalog-layers.md) match independent pinned handlers in native order, preserving maps without scripts. Check imports, line endings and conflicting global names.
+
 [Playtest CLI output](../agent-handoffs/fledge-apps-playtest-output.md) shares reproduction commands and terminal verdicts for observed matches and softlocks.
 
 [Playtest run documents](../agent-handoffs/fledge-apps-playtest-run.md) share player, incident and frame JSON between the standalone runner, native headless and editor. Verify counters, position flags and picture indices.

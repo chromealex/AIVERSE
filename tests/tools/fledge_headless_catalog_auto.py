@@ -51,8 +51,32 @@ def exercise(base, compiler, templates):
     configure("OFF")
     raid.write_bytes(original)
     configure("ON")
-    (project / "maps/extraction.json").write_text('{"scripts":["scripts/raid.lua","scripts/boss.lua"]}')
+    combined = project / "maps/extraction.json"
+    combined.write_text('{"scripts":["scripts/raid.lua","scripts/boss.lua"]}')
+    configure("ON")
+    # A third map with no simulation must not receive the other maps' hooks.
+    (project / "maps/empty.json").write_text("{}")
+    (project / "game.json").write_text(json.dumps({"maps": maps + [{"file": "maps/empty.json"}]}))
+    configure("ON")
+    combined.write_text('{"scripts":["scripts/raid.lua","scripts/missing.lua"]}')
     configure("OFF")
+    combined.write_text('{"scripts":["scripts/raid.lua","scripts/boss.lua"]}')
+    shutil.copyfile(templates / "perk_arena/scripts/perks.lua", project / "scripts/perks.lua")
+    combined.write_text('{"scripts":["scripts/raid.lua","scripts/boss.lua","scripts/perks.lua"]}')
+    for path in (project / "scripts").glob("*.lua"):
+        path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+    configure("ON")
+    verify(True)
+    for file in ("rules.lua", "abilities.lua", "lib/util.lua"):
+        target = project / "scripts" / file
+        target.parent.mkdir(exist_ok=True)
+        shutil.copyfile(templates / "scripted/scripts" / file, target)
+    combined.write_text('{"scripts":["scripts/raid.lua","scripts/rules.lua","scripts/abilities.lua","scripts/perks.lua"]}')
+    configure("OFF")
+    (project / "maps/boss_arena.json").write_text('{"scripts":["scripts/raid.lua"]}')
+    combined.write_text('{"scripts":["scripts/perks.lua","scripts/rules.lua","scripts/abilities.lua","scripts/boss.lua"]}')
+    configure("ON", "float")
+    verify(True)
 
     for name in ("boss_arena", "extraction", "perk_arena", "scripted"):
         project = base / ("custom " + name)
