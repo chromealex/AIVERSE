@@ -251,6 +251,13 @@ fn _zones(s: start.Start, j: doc.At, t: vehicle_surfaces.VehicleSurfaceTable) ->
 	return out
 }
 
+// Driving.cpp checks the cap after parsing each deck, before reading
+// the following paths. Explicit and spline decks share one index space.
+fn _add_deck(decks: [driving.DrivingDeck], d: driving.DrivingDeck) -> ! {
+	if len(decks)>=_MOST_DECKS { fail("map decks: too many") }
+	push(decks, d)
+}
+
 fn ways(s: start.Start) -> ! {
 	let g = s.g
 	if g.driving_config==none { return }
@@ -268,9 +275,8 @@ fn ways(s: start.Start) -> ! {
 		let kinds = map_roads.kinds_of(s.r.b, start.rule(s, "roadTypes"))?
 		for d in map_roads.decks(map_roads.read(s.r.b, roads, kinds, num.ratio(1, 2), num.of(4))?) { push(more, d) }
 	}
-	for j in rules_doc.items(s.r.b, list) { push(to.decks, _deck(s, j)?) }
-	for d in more { push(to.decks, _laid(d.id, "map decks '"+d.id+"'", d.width, d.path)?) }
-	if len(to.decks)>_MOST_DECKS { fail("map decks: too many") }
+	for j in rules_doc.items(s.r.b, list) { _add_deck(to.decks, _deck(s, j)?)? }
+	for d in more { _add_deck(to.decks, _laid(d.id, "map decks '"+d.id+"'", d.width, d.path)?)? }
 	return
 }
 

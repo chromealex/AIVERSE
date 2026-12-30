@@ -3932,7 +3932,7 @@ fn traffic_junction_at(t: TrafficData, x: num.Num, z: num.Num) -> int {
 		let jn = t.net.junctions[i]
 		let dx = cx<jn.x0 ? jn.x0-cx : (cx>jn.x1 ? cx-jn.x1 : 0)
 		let dz = cz<jn.z0 ? jn.z0-cz : (cz>jn.z1 ? cz-jn.z1 : 0)
-		let d = dx*dx+dz*dz
+		let d = long(dx)*dx+long(dz)*dz
 		if d>9 {
 			continue
 		}

@@ -1,0 +1,159 @@
+// Driving.cpp, Traffic.cpp and TrafficPriority.h on a small crossroads.
+use game/driving as drive
+use game/drive_setup
+use game/game
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/pools
+use game/service_state as service
+use game/traffic as tr
+use game/traffic_priority as priority
+use game/vec
+use game/vehicle_controllers as controls
+use game/vehicles
+use game_data as data
+
+fn _open(traffic:bool,side:str) -> setup.Played! {
+	let rules = data.parse(@"{""types"":{""hero"":{""health"":{""max"":100},""move"":{""speed"":4,""radius"":0.3}},
+	""sedan"":{""health"":{""max"":400},""move"":{""speed"":0,""radius"":0.5}}},""victory"":{""mode"":""survive"",""seconds"":600},
+	""topDown"":{""heroes"":[""hero""]},""driving"":{""metersPerCell"":4,""vehicles"":{""sedan"":{""length"":1.1,""width"":0.5}}},
+	""traffic"":{""roads"":{""tiles"":""R""},""cars"":{""types"":[""sedan""],""max"":2},""signals"":{""green"":2,""offset"":""none""}}}")?
+	data.put(data.member(data.member(rules,"traffic"),"roads"),"side",data.text_of(side))
+	let map_ = data.parse(@"{""size"":[16,16],""players"":[{""team"":1},{""team"":2}],
+	""entities"":[{""type"":""hero"",""owner"":1,""pos"":[6,6]},{""type"":""hero"",""owner"":2,""pos"":[13,13]},
+	{""type"":""sedan"",""owner"":0,""pos"":[6,7]},{""type"":""sedan"",""owner"":0,""pos"":[6,5]}],
+	""decks"":[{""id"":""over"",""width"":2,""path"":[[2,7,0],[10,7,4],[12,7,0]]}],
+	""tiles"":{""rows"":[]}}")?
+	let rows = data.member(data.member(map_,"tiles"),"rows")
+	for i in 0..16 { push(rows.items,data.text_of(i==7||i==8 ? "RRRRRRRRRRRRRRRR" : ".......RR.......")) }
+	if !traffic { data.put(map_,"traffic",data.parse("false")?) }
+	return setup.begin(setup.Wish {rules:data.write(rules),map_:data.write(map_),seed:7,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline})?
+}
+
+fn _car(g:game.Game,e:pools.Entity) -> tr.TrafficCar {
+	let c = tr.new_traffic_car()
+	c.e = e
+	c.kind = tr.TRAFFIC_EMERGENCY
+	pools.put(g.traffic_car,e,c)
+	return c
+}
+
+fn _emit(ids:[u64],out:[int],id:u64,beacon,siren:bool) {
+	push(ids,id)
+	push(out,(beacon ? 1 : 0)+(siren ? 2 : 0))
+}
+
+fn _lights(g:game.Game) -> [int] {
+	let ids:[u64] = []
+	let out:[int] = []
+	priority.sync_traffic_signals(g,(id,beacon,siren)=>_emit(ids,out,id,beacon,siren))
+	let cars = vehicles.vehicle_entities(g)
+	assert len(ids)==len(cars)
+	for i in 0..len(cars) { assert ids[i]==pools.packed(cars[i]) }
+	return out
+}
+
+test "traffic headless signals apply beacon overrides before automatic sirens" {
+	let m = _open(true,"right")?
+	let g = m.g
+	let e = m.placed[2]
+	let c = _car(g,e)
+	assert _lights(g)[0]==3&&_lights(g)[1]==0
+	c.task = tr.TASK_GOING
+	assert _lights(g)[0]==3
+	c.task = tr.TASK_HOME
+	assert _lights(g)[0]==0
+	var carry = service.new_carry_car()
+	carry.owned = true
+	pools.put(g.carry_car,e,carry)
+	assert _lights(g)[0]==3
+	let car = pairs.the(drive.driving_car(g,e))
+	car.player = 1
+	assert _lights(g)[0]==0
+	pools.put(g.vehicle_signals,e,service.VehicleSignals { beacon:1,siren:0 })
+	assert _lights(g)[0]==1
+	pools.put(g.vehicle_signals,e,service.VehicleSignals { beacon:1,siren:1 })
+	assert _lights(g)[0]==3
+	car.player = 0
+	pools.put(g.vehicle_signals,e,service.VehicleSignals { beacon:-1,siren:1 })
+	assert _lights(g)[0]==0
+	pools.put(g.vehicle_signals,e,service.VehicleSignals { beacon:0,siren:-1 })
+	assert _lights(g)[0]==1
+	g.unit.data[pools.row(g.unit,e)].hp = num.zero()
+	assert _lights(g)[0]==0
+}
+
+test "traffic headless setup resolves roads, clamps fleet scaling and bypasses disabled maps" {
+	let m = _open(true,"left")?
+	let t = pairs.the(tr.traffic_data(m.g))
+	assert t.rules.net.left_hand&&t.rules.timing.green==40&&t.mpc==num.of(4)
+	assert tr.traffic_on_road(t,vec.V2 { x:num.of(6),y:num.of(7) })
+	assert tr.traffic_junction_at(t,num.of(7),num.of(7))>=0
+	assert tr.traffic_junction_at(t,num.zero(),num.zero())== -1
+	let j = t.net.junctions[0]
+	assert tr.traffic_junction_at(t,num.of(j.x1+65536),num.of(j.z1))== -1
+	tr.traffic_scale_limits2(m.g,250)
+	assert t.rules.max_cars==5
+	tr.traffic_scale_limits(t,7000)
+	assert t.rules.max_cars==100
+	tr.traffic_scale_limits(t,0)
+	assert t.rules.max_cars==2
+	if let _ = _open(true,"other") { assert false }
+	else why { assert why=="traffic.roads.side: 'right' or 'left' (got 'other')" }
+	let off = _open(false,"other")?
+	assert tr.traffic_data(off.g)==none&&tr.traffic_store(off.g)==none
+	assert run.step(m.run)
+}
+
+test "traffic headless deck height, tied entry and saved emergency state" {
+	let m = _open(true,"right")?
+	let g = m.g
+	let e = m.placed[2]
+	assert drive.driving_enter_target(g,m.placed[0])==e
+	assert drive.driving_deck_index(g,"over")==0
+	assert drive.driving_set_deck(g,e,0)
+	assert drive.driving_height(g,e)==num.of(2)
+	assert drive.driving_enter_target(g,m.placed[0])==m.placed[3]
+	assert drive.driving_set_locked(g,e,true)&&drive.driving_locked(g,e)
+	assert drive.driving_set_autopilot(g,e,controls.new_vehicle_input())
+	let c = _car(g,e)
+	c.task = tr.TASK_GOING
+	pools.put(g.vehicle_signals,e,service.VehicleSignals { beacon:1,siren:-1 })
+	pools.put(g.traffic_used_car,e,tr.TrafficUsedCar { since:17 })
+	let bytes = run.write(m.run)
+	let next = _open(true,"right")?
+	let why = run.read(next.run,bytes)
+	if why!="" { fail(why) }
+	assert run.checksum(next.run)==run.checksum(m.run)
+	let after = run.write(next.run)
+	assert len(after)==len(bytes)
+	for i in 0..len(bytes) { assert after[i]==bytes[i] }
+	assert drive.driving_height(next.g,e)==num.of(2)&&drive.driving_locked(next.g,e)
+	assert drive.driving_clear_autopilot(next.g,e)
+	assert tr.traffic_kind_of(next.g,e)==tr.TRAFFIC_EMERGENCY&&_lights(next.g)[0]==1
+	assert pools.get(next.g.traffic_used_car,e).since==17
+}
+
+test "traffic headless keeps the driver aboard on a bridge until forced out and caps decks on insertion" {
+	let m = _open(true,"right")?
+	let g = m.g
+	let e = m.placed[2]
+	let hero = m.placed[0]
+	drive.dr_enter(g,1,hero)
+	assert drive.driving_is_driving(g,hero)&&drive.driving_vehicle_of(g,hero)==e
+	assert drive.driving_set_deck(g,e,0)
+	assert !drive.dr_leave(g,e,hero,false)
+	assert drive.driving_vehicle_of(g,hero)==e
+	g.unit.data[pools.row(g.unit,e)].hp = num.zero()
+	drive.dr_adopt_and_drop(g)
+	assert !drive.driving_is_driving(g,hero)&&drive.driving_car(g,e)==none
+	assert !pools.has(g.vehicle_occupant,hero)
+	let deck = pairs.the(drive.driving_decks(g))[0]
+	let decks = map(range(0,31999),_=>deck)
+	drive_setup._add_deck(decks,deck)?
+	if let _ = drive_setup._add_deck(decks,deck) { assert false }
+	else why { assert why=="map decks: too many" }
+	assert len(decks)==32000
+}

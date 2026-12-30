@@ -412,6 +412,9 @@ reads or writes a save in Fledge takes this module instead of a reader of their 
 - `engine/game/GameData.h`: `game/game_data.fdg`
 - `engine/game/Encounters.cpp`: `game/encounters.fdg`
 - `engine/game/Components.h`: `game/components.fdg`
+- `engine/game/Traffic.cpp`: `game/traffic_reader.fdg`, `game/traffic_setup.fdg`, `game/traffic.fdg`, `game/saved_parts.fdg`
+- `engine/game/TrafficPriority.h`: `game/traffic_priority.fdg`
+- `engine/game/Driving.cpp`: `game/drive_setup.fdg`, `game/driving.fdg`, `game/vehicles.fdg`, `game/vehicle_race.fdg`
 - `engine/game/Traffic.h`: `game/traffic.fdg`
 - `engine/game/Planets.cpp`: `game/planets.fdg`
 - `engine/game/DirectControl.cpp`: `game/direct_control.fdg`
@@ -614,3 +617,10 @@ See [Gather Lab headless coverage](../agent-handoffs/fledge-world-gather-headles
 Read the six native component views and their field schemas from existing
 ECS columns. Keep this local developer query independent of player snapshots.
 See [Gather component inspection](../agent-handoffs/fledge-world-gather-inspector.md).
+
+### Headless traffic and driving
+
+The grid match keeps vehicle and traffic state across a save. Junction queries
+square distances in 64 bits. Vehicle hosts receive both enabled and disabled
+signals in entity order, with explicit beacon and siren overrides.
+See [Headless traffic checks](../agent-handoffs/fledge-world-traffic-headless.md).
