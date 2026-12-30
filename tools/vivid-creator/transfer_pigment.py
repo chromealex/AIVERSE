@@ -14,6 +14,15 @@ def smooth(x):
     return t*t*(3-2*t)
 
 
+def face_chart(u, v):
+    side = .51684-v
+    down = np.interp(u, [.73, .78, .834, .88, .906, .95, .99],
+                     [.95, .836, .682, .567, .487, .39, .30])
+    across = .5+side*np.interp(u, [.78, .834, .88, .906, .95], [2.16, 2.64, 2.52, 2.19, 2.05])
+    width = np.interp(u, [.74, .82, .88, .945, .975], [.064, .084, .081, .06, .04])
+    return across, down, side, width
+
+
 def project(base, atlas):
     # The catalog face is a rotated island. Match the forehead, eyes,
     # nose tip, vermilion and chin in both UV charts. Fade before seams.
@@ -23,12 +32,8 @@ def project(base, atlas):
     region = (int(.73*size), int(.39*size), int(.99*size), int(.65*size))
     x0, y0, x1, y1 = region
     v, u = (np.mgrid[y0:y1, x0:x1]+.5)/size
-    side = .51684-v
-    down = np.interp(u, [.73, .78, .834, .88, .906, .95, .99],
-                     [.95, .836, .682, .567, .487, .39, .30])
-    across = .5+side*np.interp(u, [.78, .834, .88, .906, .95], [2.16, 2.64, 2.52, 2.19, 2.05])
+    across, down, side, width = face_chart(u, v)
     coords = np.array([down, across])*1024-.5
-    width = np.interp(u, [.74, .82, .88, .945, .975], [.064, .084, .081, .06, .04])
     mask = smooth((width-abs(side))/.022)*smooth((u-.75)/.025)*smooth((.973-u)/.021)
     # Exclude source brows, lids, nostrils, lips and beard shadow.
     for center, offset, length, radius in [

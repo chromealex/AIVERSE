@@ -9,11 +9,9 @@ from PIL import Image
 from scipy.ndimage import gaussian_filter
 from scipy.spatial import cKDTree
 
-from transfer_bust import Mesh
+from transfer_bust import MATURE, Mesh
 
 AGES = (8, 24, 58, 90)
-# Adult bind from the vivid_age_weight(24,34) regression in vivid_face.fdg.
-MATURE = 1-.7541036990928056
 
 
 def unit(x):

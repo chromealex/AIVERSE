@@ -235,3 +235,11 @@ Preserve separate iris maps, editable recipient pigment, age-dependent
 socket motion, pupil remapping and the studio window reflection.
 Verify gaze, optical response, cold and warm runs, native appearance
 and linked Studio persistence with both characters.
+
+### Catalog face relief
+
+Recover the local shape and shading changes lost by filtering the
+age field over the volume. Reproject Nobody age residuals over the
+catalog face while preserving eye contact, jaw seams, hair and the
+authored bind at 34. Check local normal direction, shape, folds,
+other primitives and rendered age response for both recipients.

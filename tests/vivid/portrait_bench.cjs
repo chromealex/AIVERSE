@@ -187,6 +187,24 @@ async function run(browser) {
         if (id !== 'light') assert(row.buffer > 0 && row.buffer <= row.submit);
         assert(row.links <= (id === 'age' ? (coverage.caster?2:1) : 0), id + ' linked ' + row.links + ' programs');
         samples.push(row);
+        if (id === 'age' && value === 90 && process.env.VIVID_REQUIRE_RELIEF) {
+          const canvas = page.locator('canvas');
+          const start = await canvas.screenshot();
+          const lit = [];
+          for (const angle of [-60, 60]) {
+            const change = await page.evaluate(edit, ['key', angle]);
+            assert.equal(change.links, 0);
+            assert(change.bytes < 4096, 'relighting uploaded geometry');
+            const image = await canvas.screenshot(frames && visit === 'cold' ?
+              {path: path.join(frames, 'relief-90-'+(angle < 0 ? 'left' : 'right')+'.png')} : {});
+            assert(!image.equals(start), 'age 90 light direction had no effect');
+            lit.push(image);
+          }
+          assert(!lit[0].equals(lit[1]), 'identical left and right lighting');
+          await page.evaluate(edit, ['key', 0]);
+          assert(start.equals(await canvas.screenshot()), 'age 90 lighting failed to reset');
+          console.log(visit, 'age 90 relighting and reset passed');
+        }
         if (visit === 'cold' && [8, 24, 58, 90, 80, 34].includes(value)) {
           // Keep the same capture workload with and without a destination.
           await page.locator('canvas').screenshot(frames ? {path: path.join(frames, id+'-'+value+'.png')} : {});

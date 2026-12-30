@@ -323,3 +323,29 @@ python3 -B tests/vivid/portrait_eyes.py "$ANCHORS/live" "$OMAR_HAIR" "$OMAR_EYES
 The measured globes follow the catalog sockets through the age curve.
 They retain the measured iris diameter and use the recipient's RGB
 pigment. Eyelids, brows and lashes still use catalog geometry.
+
+### Catalog face relief
+
+Use live anchors exported with `--relief`. Keep the benchmark captures
+from the eye transfer above as a baseline. Each command creates a new
+pack with signed positions and normals on the existing skin targets.
+
+```sh
+python3 -B tools/vivid-creator/transfer_relief.py "$ANCHORS/live" "$IRIS_EYES" "$IRIS_RELIEF"
+python3 -B tools/vivid-creator/transfer_relief.py "$ANCHORS/live" "$OMAR_EYES" "$OMAR_RELIEF"
+```
+
+Build each new pack as `NEMI_VIVID_DEMO_ASSETS` and repeat the same
+browser benchmark with unchanged viewport, lighting and DPR. Set
+`VIVID_REQUIRE_RELIEF=1` for two additional age 90 light directions.
+
+```sh
+python3 -B tests/vivid/portrait_relief.py "$IRIS_EYES" "$IRIS_RELIEF" "$IRIS_CAPTURES" "$IRIS_RELIEF_CAPTURES"
+python3 -B tests/vivid/portrait_relief.py "$OMAR_EYES" "$OMAR_RELIEF" "$OMAR_CAPTURES" "$OMAR_RELIEF_CAPTURES"
+```
+
+The two-scale filter extracts changes around the lower lids, cheeks,
+forehead and chin in the pigment chart. The child anchor uses a wider
+filter and compensates for the signed neutral pose. The face at 34,
+inner lid margins and lip seam retain the original shape. Fine lines
+below the vertex spacing still depend on texture detail.

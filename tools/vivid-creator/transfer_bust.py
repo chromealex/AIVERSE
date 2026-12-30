@@ -6,6 +6,9 @@ import shutil
 
 import numpy as np
 
+# Adult bind from the vivid_age_weight(24,34) regression in vivid_face.fdg.
+MATURE = 1-.7541036990928056
+
 
 class Mesh:
     def __init__(self, path):
