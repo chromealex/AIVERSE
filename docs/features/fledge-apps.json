@@ -17,6 +17,7 @@
     "docs/agent-handoffs/fledge-apps-ai-auto.md",
     "docs/agent-handoffs/fledge-apps-rules-auto.md",
     "docs/agent-handoffs/fledge-apps-queue-repeat.md",
+    "docs/agent-handoffs/fledge-apps-scripted-room.md",
     "docs/agent-handoffs/fledge-apps-twin-sandbox.md",
     "docs/agent-handoffs/fledge-apps-community-auto-float.md",
     "tests/tools/fledge_headless_data.py",

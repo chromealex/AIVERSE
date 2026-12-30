@@ -1138,3 +1138,10 @@ desyncs or errors, a bounded exit and clean shutdown of the local server.
 Capture stderr from the original Income Lua sandbox in normal and quiet
 modes. Compare the standalone program on the same mixed stream of random
 draws, print values and game.log arguments, including the divergence report.
+
+### Scripted matches over loopback
+
+Exercise the port of the scripted template with a native Lua peer,
+the Fledge peer and the two replay readers. Use real template sources
+including the imported library. Keep a plain transport test independent
+of installed packages.

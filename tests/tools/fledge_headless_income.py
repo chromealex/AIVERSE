@@ -34,6 +34,34 @@ end
 """
 
 
+DRAWS = """function tick(s)
+    local x=game.random()
+    print('draw',fx.rawof(x),x,math.random(7),game.random(-12,19),math.random(1,4294967295))
+    game.log('extra',math.random(fx(7,2),fx(17,2),0),game.random(0,0),fx.rawof(math.random()))
+    print(true,false,nil,s,{},fx(-1,3))
+    game.log(true,false,nil,s,{},fx(-1,3))
+end
+"""
+# Income's native Lua sandbox writes diagnostics to stderr even under --quiet.
+DIAGNOSTICS = (b"[lua:income] draw\t14423\t0.2201\t1\t2\t2502330789\n"
+               b"[lua:income] extra 6 0 41966\n"
+               b"[lua:income] true\tfalse\tnil\ttable\ttable\t-0.3333\n"
+               b"[lua:income] boolean boolean nil table table -0.3333\n")
+
+
+def draws(project, runner, quiet):
+    (project / "native/income.twin.lua").write_text(DRAWS, encoding="utf-8")
+    run = subprocess.run([runner, "--project", ".", "--lua-twin-parity", "--require-twins",
+                          "--seed", "37", "--twin-ticks", "42", *quiet],
+                         cwd=project, capture_output=True, timeout=30)
+    assert run.stderr == DIAGNOSTICS, run.stderr[:512]
+    assert run.returncode == 1 and run.stdout.startswith(b"LUA TWIN PARITY "), run.returncode
+    result = json.loads(run.stdout[len(b"LUA TWIN PARITY "):])
+    # Drawing from the match RNG changes the world relative to unmodified Income.
+    assert result["firstDivergence"] == result["ticks"] == 1 and not result["errors"], result
+    return result
+
+
 def check(project, runner, source, cap, duplicate=False, refusal=None):
     first = project / "native"
     if duplicate:
@@ -130,6 +158,9 @@ end
                 reference = reports[0]
             print("Income", "edited" if source == EDIT else "original", "cap", cap,
                   "first divergence", reports[0]["firstDivergence"], flush=True)
+        logged = [draws(project, p.resolve(), flags) for p in args.runner for flags in ([], ["--quiet"])]
+        assert all(result == logged[0] for result in logged)
+        print("Income sandbox diagnostics and random draws OK", flush=True)
         for source, refusal in (("static", None), ("", "refused"),
                                 ("function tick(s) end" + " " * 262145, "payload size")):
             reports = [check(project, p.resolve(), source, False, refusal=refusal) for p in args.runner]
