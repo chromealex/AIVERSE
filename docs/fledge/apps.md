@@ -1287,3 +1287,9 @@ For the radius queries, compare against the original ScriptApi count
 including structures and the centre. Narrow planar buckets for small maps,
 preserve exact distance evaluation, and retain the original grid on large
 maps and spheres.
+
+### Skirmish ground targets
+
+Keep the native per-decision cardinal flood and blocked home semantics.
+Check cliffs and sealed cells, then compare the ordinary match loop and
+step timing with the same C++ match and all checkpoint hashes.

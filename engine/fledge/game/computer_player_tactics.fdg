@@ -925,12 +925,34 @@ fn _body_ok(g: game.Game, s: surface.Surface?, e: pools.Entity, p: vec.V3) -> bo
 	return s==none||surface.body_at(pairs.the(s), g.transform.data[pools.row(g.transform, e)].pos)==surface.body_at(pairs.the(s), p)
 }
 
+// Flat maps only. Use the same cardinal edges as can_step, including
+// departures from a blocked home. Only the edge mask survives a decision.
+fn ground_reach(grid: map_grid.MapGrid, start: int, reach: [u8]) {
+	pairs.resize(reach, len(grid.flags), 0)
+	let steps = map_grid.steps_for(grid, game_data.LAYER_GROUND).steps
+	let offset = [1, -1, grid.w, -grid.w]
+	let q = [start]
+	reach[start] = 1
+	var qi = 0
+	while qi<len(q) {
+		let cell = q[qi]
+		let mask = int(steps[cell])
+		for k in 0..4 {
+			if (mask&(1<<k))==0 { continue }
+			let next = cell+offset[k]
+			if reach[next]!=0 { continue }
+			reach[next] = 1
+			push(q, next)
+		}
+		qi += 1
+	}
+}
+
 fn _reachable(g: game.Game, s: surface.Surface?, reach: [u8], g_: map_grid.MapGrid, me: computer_player_system.ComputerPlayerSystem, p: vec.V3, t: game_data.UnitType) -> bool {
 	if s!=none||(t.layer&game_data.LAYER_AIR)!=0 {
 		return true
 	}
 	if len(reach)==0 {
-		pairs.assign(reach, len(g_.flags), 0)
 		let hx: [int] = [0]
 		let hy: [int] = [0]
 		map_grid.cell_xy(g_, me.memory.home, hx, hy)
@@ -939,23 +961,7 @@ fn _reachable(g: game.Game, s: surface.Surface?, reach: [u8], g_: map_grid.MapGr
 			pairs.assign(reach, len(g_.flags), 1)
 			return true
 		}
-		let q = [map_grid.index(g_, hx[0], hy[0])][..]
-		reach[q[0]] = 1
-		var qi = 0
-		while qi<len(q) {
-			let x = q[qi]%g_.w
-			let y = q[qi]/g_.w
-			for k in 0..4 {
-				let nx = x+[1, -1, 0, 0][k]
-				let ny = y+[0, 0, 1, -1][k]
-				if !map_grid.inside(g_, nx, ny)||reach[map_grid.index(g_, nx, ny)]!=0||!map_grid.can_step(g_, x, y, nx, ny, game_data.LAYER_GROUND) {
-					continue
-				}
-				reach[map_grid.index(g_, nx, ny)] = 1
-				push(q, map_grid.index(g_, nx, ny))
-			}
-			qi += 1
-		}
+		ground_reach(g_, map_grid.index(g_, hx[0], hy[0]), reach)
 	}
 	// a structure stands on blocked cells: any reachable cell next to it will do
 	let cx: [int] = [0]
