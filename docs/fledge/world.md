@@ -2,6 +2,8 @@
 
 Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Direct map generation](../agent-handoffs/fledge-world-map-generation.md) uses the same generation rules and navigation host for standalone requests and match startup, including optional visual layers, seed literals and symmetry.
+
 [Legacy save validation](../agent-handoffs/fledge-world-native-legacy-load.md) checks unmodified saves against setup fields and permits dynamic maps for validated twins, including a recorded return to static code.
 
 [Native command dispatch](../agent-handoffs/fledge-world-native-dispatch.md) runs declared filters in project order and delivers a custom command to its first matching module.
@@ -355,6 +357,13 @@ C++ that calls these moves soon itself, so nothing in C++ calls them yet. The ol
 `engine/fledge/archive.fdg` is the bytes of a save, for `engine/core/Archive.h`. Its test holds the bytes that the C++ gave. Everyone who
 reads or writes a save in Fledge takes this module instead of a reader of their own.
 
+- `engine/game/gen/MapGen.h`: `game/match_setup.fdg`, `game/map_made.fdg`, `game/battle_map.fdg`, `map_request.fdg`, `map_maker.fdg`, `hashes.fdg`
+- `engine/game/gen/GenDistance.h`: `map_ground.fdg`
+- `engine/game/gen/GenField.h`: `map_ground.fdg`, `map_build.fdg`, `map_shape.fdg`
+- `engine/game/gen/GenField.cpp`: `map_ground.fdg`, `map_build.fdg`, `map_join.fdg`
+- `engine/game/gen/GenNoise.h`: `map_noise.fdg`, `hashes.fdg`, `soft_ground.fdg`
+- `engine/game/gen/GenNoise.cpp`: `map_noise.fdg`, `hashes.fdg`, `soft_ground.fdg`
+- `engine/game/gen/GenSeed.h`: `map_request.fdg`, `rules_doc.fdg`
 - `examples/native/universal_ai_gather/native/GatherModule.h`: `game/gather_module.fdg`, `game/gather_slots.fdg`
 - `examples/native/universal_ai_gather/native/CommunityInspector.h`: `game/gather_inspector.fdg`, `game/gather_journal.fdg`
 - `examples/native/universal_ai_gather/native/Community.h`: `game/gather_community.fdg`, `game/gather_culture.fdg`, `game/gather_society.fdg`, `game/gather_offices.fdg`, `game/gather_lab.fdg`

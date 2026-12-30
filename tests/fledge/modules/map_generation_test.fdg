@@ -1,0 +1,153 @@
+// tests/tests_view.cpp genHash fixtures. Constants from tests/UnitTests.h.
+use game/match_setup as setup
+use game/map_made as maker
+use game/battle_map as maps
+use game/num
+use game_data as data
+use hashes
+use map_build
+use map_ground as ground
+use map_noise as noise
+use map_request as request
+use game_rows as doc
+use rules_doc
+use relaunch
+
+const RULES = @"{
+  ""resources"": {""gold"": {""start"": 500}, ""wood"": {""start"": 200}, ""ore"": {""field"": true, ""cellMax"": 100}},
+  ""types"": {
+    ""hall"":   {""structure"": {""footprint"": [4, 4]}, ""health"": {""max"": 1500}, ""produces"": [""worker""], ""dropoff"": [""gold"", ""wood"", ""ore""]},
+    ""worker"": {""move"": {""speed"": 2.4, ""radius"": 0.35}, ""gather"": {""gold"": {}, ""wood"": {}, ""ore"": {}}, ""builds"": [""hall""], ""cost"": {""gold"": 50, ""time"": 10}},
+    ""mine"":   {""structure"": {""footprint"": [3, 3]}, ""invulnerable"": true, ""resourceNode"": {""resource"": ""gold"", ""amount"": 10000}},
+    ""tree"":   {""structure"": {""footprint"": [1, 1]}, ""invulnerable"": true, ""resourceNode"": {""resource"": ""wood"", ""amount"": 80}},
+    ""ogre"":   {""health"": {""max"": 300}, ""move"": {""speed"": 2}, ""neutral"": {""leash"": 8}, ""weapons"": [{""range"": 1, ""damage"": 10, ""cooldown"": 1}]},
+    ""spot"":   {""structure"": {""footprint"": [2, 2]}, ""invulnerable"": true},
+    ""drill"":  {""structure"": {""footprint"": [2, 2], ""on"": ""spot""}, ""income"": {""gold"": 1}}
+  }
+}"
+const CAVES = @"{""resources"": {""gold"": {""start"": 100}},
+      ""diggable"": {""D"": {""hardness"": 3}, ""G"": {""hardness"": 5, ""yields"": {""gold"": 100}}, ""J"": {""hardness"": 8, ""yields"": {""gold"": 20}, ""infinite"": true}},
+      ""types"": {""heart"": {""key"": true, ""structure"": {""footprint"": [3, 3]}, ""produces"": [""imp""]},
+                ""imp"": {""move"": {""speed"": 3}, ""digs"": {""rate"": 1}, ""cost"": {""gold"": 10}}}}"
+
+fn _generate(rules_:data.Node,name:str,seed:u64,players:int) -> data.Node! {
+	let template=data.parse(@"{""name"":""g"",""size"":[48,48],""players"":[]}")?
+	let q=data.new_object()
+	data.put(q,"preset",data.text_of(name))
+	return setup.generate_map(rules_,template,q,data.nothing(),seed,players)?
+}
+
+test "generation direct request keeps the C++ classic golden" {
+	let m=_generate(data.parse(RULES)?,"classic",7,2)?
+	assert len(data.member(m,"players").items)==2
+	let hash=relaunch.hex16(unchecked(long(hashes.fnv64(data.write(m)))))
+	if !num.FLOAT&&hash!="bca2c83d9c0791c8" { fail(hash) }
+}
+
+test "generation direct presets agree with genHash across shapes, caves and heightfields" {
+	let rules_=data.parse(RULES)?
+	let names=["continents","islands","highlands","canyons","lanes","caves","metal"]
+	let seats=[4,2,3,2,2,2,2]
+	let gold=["169af2ca325ff112","954d027fe4f6f9f7","9e9e30de7fecd4e7","7fcf37e9490ffb17","6010e5d33a6a8fdb","d348fb3d9f4d2f55","5e11afce218433b2"]
+	for i in 0..len(names) {
+		let rules=i==5 ? data.parse(CAVES)? : rules_
+		if i==6 { data.put(rules,"terrain",data.parse(@"{""model"":""heightfield"",""maxSlope"":0.8}")?) }
+		let m=_generate(rules,names[i],i>=5 ? 5 : 7,seats[i])?
+		assert len(data.member(m,"players").items)==seats[i]
+		let hash=relaunch.hex16(unchecked(long(hashes.fnv64(data.write(m)))))
+		if !num.FLOAT&&hash!=gold[i] { fail(names[i]+" "+hash) }
+		if i==6 { assert len(data.member(data.member(m,"terrain"),"corners").items)==49*49 }
+	}
+}
+
+test "generation uses a separate request, material layer IDs and preserves project metadata" {
+	let m=data.parse(@"{""size"":[16,16],""players"":[{""name"":""Ann""}],""extra"":{""words"":[1,2]}}")?
+	let request_=data.parse(@"{""preset"":""classic"",""players"":2,""seed"":""match"",""params"":{""connect"":""none""}}")?
+	let visual=data.parse(@"{""layers"":[{""id"":""earth""},{""id"":""rock""}]}")?
+	let made=setup.generate_map(data.parse(RULES)?,m,request_,visual,29,1)?
+	assert !data.has_name(m,"terrain")&&len(data.member(m,"players").items)==1
+	assert len(data.member(made,"players").items)==2
+	assert data.text_in(data.member(made,"players").items[0],"name","")=="Ann"
+	assert data.member(data.member(made,"generated"),"seed").text=="29"
+	assert len(data.member(data.member(made,"extra"),"words").items)==2
+	assert data.has_name(made,"terrainMaterial")
+	data.put(request_,"preset",data.text_of("no-such-map"))
+	if let _=setup.generate_map(data.parse(RULES)?,m,request_,visual,29,1) { assert false }
+	else why { assert starts_with(why,"generate: unknown preset 'no-such-map'") }
+}
+
+test "generation noise matches the integer corpus in tests_view" {
+	let f=noise.NoiseForm {octaves:5,gain:32768,warp:32768,ridged:16384,blocky:false}
+	var h:u64=1469598103934665603
+	for i in 0..64 {
+		let a=noise.layered(long(i)*40503,long(i)*91233-400000,7,f)
+		let b=noise.slope3(long(i)*30011,-long(i)*12345,long(i)*777,9)
+		let c=noise.value(long(i)*70001,long(i)*3,3)
+		for v in [a,b,c] { h=hashes.mix64(h,unchecked(u64(v))&0xffffffff) }
+	}
+	assert h==0xb63f6f508d85105f
+}
+
+test "generation exact symmetry maps all 8000 cell centres back to themselves" {
+	for name in ["point","mirror","mirror-y","rot4","mirror4"] {
+		let n=name=="rot4"||name=="mirror4" ? 4 : 2
+		let k=map_build.symmetry(name,n,40,40)?
+		let m=ground.MapFold {kind:k,n,wide:40,high:40,exact:!num.FLOAT}
+		assert map_build.symmetry_name(k)==name
+		for i in 0..1600 {
+			let f=ground.fold_cell(m,i%40,i/40)
+			let x=int(f.point.x)
+			let y=int(f.point.y)
+			let back=ground.image_cell(m,f.part,x,y)
+			assert back.x==i%40&&back.y==i/40&&ground.fold_cell(m,x,y).part==0
+		}
+	}
+}
+
+test "generation seeds retain integer precision and distances use eight neighbours" {
+	let b=setup._book("[9223372036854775807,-9223372036854775808,-2.75,null]")?
+	let top=doc.At {row:0}
+	let want:[long]=[9223372036854775807,-9223372036854775807-1,-2,37]
+	for i in 0..4 { assert request.whole_seed(b,rules_doc.item(b,top,i),37)?==want[i] }
+	let d=ground.distances(4,3,[true,false,false,false,false,false,false,false,false,false,false,false],2)
+	for i in 0..12 { assert d[i]==min(2,max(i%4,i/4)) }
+}
+
+fn _files(path:str) -> str! {
+	if path=="game.json" { return @"{""terrain"":{""layers"":[{""id"":""rock""}]}}" }
+	if path=="base.json" { return @"{""name"":""Base""}" }
+	fail("file not found")
+}
+
+test "generation loader prepares template and layers, and rules supply custom presets" {
+	let m=maps.prepare(@"{""generate"":{""players"":3,""template"":""base.json""}}",_files)?
+	let g=data.member(m,"generate")
+	assert len(data.member(m,"players").items)==3
+	assert data.text_in(data.member(g,"templateData"),"name","")=="Base"
+	assert data.member(g,"layerIds").items[0].text=="rock"
+	let b=setup._book(@"{""mapgen"":{""presets"":{""area"":{""base"":""classic"",""params"":{""connect"":""none""}}}}}")?
+	let top=doc.At {row:0}
+	assert any(request.preset_list(b,top).items,x=>data.text_in(x,"id","")=="area")
+	let params=request.preset(b,top,"area")?
+	assert rules_doc.text(b,params,"connect","")=="none"
+	let out=setup._book("9223372036854775808")?
+	if let _=request.whole_seed(out,top,5) { assert false }
+	else why { assert why=="integer '9223372036854775808' is out of range" }
+}
+
+fn _no_match(text:str) -> maker.Begun! { fail("unexpected planet match") }
+
+test "generation body-only request matches the C++ planet seed independent of the match" {
+	let rules_=data.parse(RULES)?
+	let map_ = @"{""size"":[16,16],""players"":[{},{},{}],""world"":{""bodies"":[{""id"":""terra"",""kind"":""planet"",""radius"":64,""faceSize"":12,""generate"":{""preset"":""rocky"",""seed"":3,""players"":3}}]}}"
+	let r=setup.rules_of(rules_)?
+	let a=maker.made(setup._both(rules_,map_)?,r.whole,1,3,_no_match)?
+	let b=maker.made(setup._both(rules_,map_)?,r.whole,99,3,_no_match)?
+	assert data.write(a)==data.write(b)
+	// Decode raw numeric row tokens at the same boundary as GameCore setup.
+	let decoded=data.parse(data.write(a))?
+	let body=data.member(data.member(decoded,"world"),"bodies").items[0]
+	let terrain=data.member(body,"terrain")
+	assert len(data.member(terrain,"faces").items)==6&&len(data.member(terrain,"corners").items)==6*13*13
+	if !num.FLOAT { assert hashes.fnv64(data.write(a))==0x88818babb637e26f }
+}

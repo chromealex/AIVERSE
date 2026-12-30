@@ -130,7 +130,7 @@ fn _facts(r: game_data.Rules) -> map_request.MapFacts {
 	}
 }
 
-fn _thing(r: game_data.Rules, i: int) -> map_request.MapThing {
+fn _thing(r: game_data.Rules, i: int, below: bool) -> map_request.MapThing {
 	let u = r.types[i]
 	var worker = -1
 	for p in u.produces {
@@ -139,7 +139,7 @@ fn _thing(r: game_data.Rules, i: int) -> map_request.MapThing {
 	let doors = u.portal_interval>num.zero()
 	return map_request.MapThing {
 		tags: unchecked(long(u.tags)), amount: num.steps(u.resource_amount), wide: u.footprint_w, high: u.footprint_h, resource: u.resource_node, field: u.field_spawn_res,
-		garrison: u.garrison_max, worker, building: u.structure, key: u.key, below: any(r.types, t => t.place_on==i), wanders: u.wanders,
+		garrison: u.garrison_max, worker, building: u.structure, key: u.key, below, wanders: u.wanders,
 		yard: u.garrison_max>0||doors||u.claimed_by_territory, neutral: u.capture_time>num.zero()||u.garrison_max>0||u.capturable||u.claimed_by_territory||doors,
 		rock: u.terrain_req==game_data.TerrainReq.Rock, orbit: (u.layer&game_data.LAYER_ORBIT)!=0
 	}
@@ -151,16 +151,35 @@ fn wanted(map_: data.Node) -> bool {
 	return bodies.kind==data.LIST&&any(bodies.items, b => data.member(b, "generate").kind==data.OBJECT)
 }
 
-// `both` is a document with "rules" and "map"; the map as it is played, or nothing if it stays as it is.
-fn made(both: rules_doc.Book[num.Num], r: game_data.Rules, seed: u64, players: int, begin: fn(str) -> Begun!) -> data.Node! {
+// MapGen::Facts marks all foundation types in a single pass.
+fn _rules(both: rules_doc.Book[num.Num], r: game_data.Rules, begin: fn(str) -> Begun!) -> map_request.Rules[num.Num] {
+	let below = array(len(r.types),false)
+	for t in r.types {
+		if t.place_on>=0&&t.place_on<len(below) { below[t.place_on] = true }
+	}
 	let h = _Host { rules: r, grid: map_grid.new_map_grid(), planet: false, starts: [], begin }
 	let root = doc.At { row: 0 }
 	let letters: [u8] = []
 	for d in r.diggables { push(letters, d.ch) }
-	let all = map_request.Rules {
-		b: both, rules: rules_doc.at(both, root, "rules"), facts: _facts(r), things: map(range(0, len(r.types)), i => _thing(r, i)), names: map(r.types, t => t.id),
+	return map_request.Rules {
+		b: both, rules: rules_doc.at(both, root, "rules"), facts: _facts(r), things: map(range(0, len(r.types)), i => _thing(r, i, below[i])), names: map(r.types, t => t.id),
 		resources: map(r.resources, x => x.id), fields: map(r.resources, x => x.field), tags: r.tag_names, letters,
 		ask: (what, a, b, c, d) => _answer(h, what, a, b, c, d), tell: text => _started(h, text)
 	}
+}
+
+// Direct generateMap takes its own request and optional terrain layer IDs.
+// It keeps the requested seat count even if the template has fewer players.
+fn generate(b: rules_doc.Book[num.Num], r: game_data.Rules, seed: u64, players: int, begin: fn(str) -> Begun!) -> data.Node! {
+	let root = doc.At { row: 0 }
+	let request = map_request.request(b,rules_doc.at(b,root,"request"),seed,players)?
+	let made = map_maker.make(_rules(b,r,begin), rules_doc.at(b,root,"map"), request, rules_doc.at(b,root,"visual"))?
+	return data.parse(data.write(made))?
+}
+
+// `both` is a document with "rules" and "map"; the map as it is played, or nothing if it stays as it is.
+fn made(both: rules_doc.Book[num.Num], r: game_data.Rules, seed: u64, players: int, begin: fn(str) -> Begun!) -> data.Node! {
+	let root = doc.At { row: 0 }
+	let all = _rules(both,r,begin)
 	return map_maker.apply(all, rules_doc.at(both, root, "map"), seed, players)?
 }

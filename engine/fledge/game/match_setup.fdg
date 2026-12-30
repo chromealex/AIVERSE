@@ -377,6 +377,19 @@ fn _seated(seed: u64, rate: long, map_: data.Node) -> game.Game {
 	return g
 }
 
+// Standalone MapGen.h entry for tools that generate before starting a match.
+// visual is game.json's terrain object or data.nothing().
+fn generate_map(rules_, template, request, visual: data.Node, seed: u64, players: int) -> data.Node! {
+	let policies = project_ai.policies()
+	let made = _rules_with(rules_,policies)?
+	let input = data.new_object()
+	data.put(input,"rules",rules_)
+	data.put(input,"map",template)
+	data.put(input,"request",request)
+	if visual.kind!=data.NOTHING { data.put(input,"visual",visual) }
+	return map_made.generate(_book(data.write(input))?,made.whole,seed,players,text=>_planet(rules_,text,policies))?
+}
+
 // A match for the makers of maps: on a planet that they ask about.
 fn _planet(rules_: data.Node, text: str, policies: [ai_controllers.Policy]) -> map_made.Begun! {
 	let map_ = _node(text, "map")?

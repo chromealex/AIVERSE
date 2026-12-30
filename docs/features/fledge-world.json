@@ -3,6 +3,9 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/map_made.fdg",
+    "tests/fledge/modules/map_generation_test.fdg",
+    "docs/agent-handoffs/fledge-world-map-generation.md",
     "tests/fledge/modules/script_leaf_test.fdg",
     "docs/agent-handoffs/fledge-world-script-leaf.md",
     "tests/fledge/modules/script_flush_test.fdg",
