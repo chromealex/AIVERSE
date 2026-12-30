@@ -7826,3 +7826,20 @@ key light reversal, linked Studio MCP persistence and nine Mac tests.
 Next address age-specific brows and youthful skin. Some jaw shadow
 boundaries remain. Platform and release checks are open. No new
 generated packs or captures uploaded.
+
+### 2026-12-31 · Catalog brow transfer · 74bef1702b
+
+tools/vivid-creator/transfer_strands.py --brows projects the measured
+ribbons around each recipient arch onto the final skin. The first
+trial duplicated the pigment material slots and rendered dark elder
+brows. Reusing the existing scalp slots restored the optical controls.
+The scalp-only shadow exclusion now has a separate brow region check.
+
+tests/vivid/portrait_brows.py and portrait_strands.py verify the 5,255
+root positions per actor across five poses, original segment lengths,
+optical channels, tangent frame and elderly highlights on both sides.
+docs/evidence/vivid-living-face-catalog-brows.json records 38 repeat
+frames, relighting, linked Studio MCP persistence and nine Mac tests.
+Next address childhood skin texture, remaining adult proportions and
+eyelid motion. Brow density remains high in youth. No generated packs
+or additional frames uploaded. Platform and release gates remain open.
