@@ -41,6 +41,9 @@ if(UNIX AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)
     endif()
 endif()
 if(NEMI_BUILD_TESTS)
+    add_test(NAME fledge_headless_auto COMMAND "${CMAKE_COMMAND}"
+        "-DSOURCE=${NEMI_FLEDGE_SOURCE}" "-DBUILD=${CMAKE_CURRENT_BINARY_DIR}/headless-auto-test"
+        -P "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_auto.cmake")
     add_test(NAME fledge_headless_default COMMAND "${CMAKE_COMMAND}" -P
         "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_default.cmake")
     if(NEMI_NUMERIC_MODE STREQUAL "deterministic")

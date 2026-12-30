@@ -3,6 +3,9 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-headless-auto.md",
+    "tests/tools/fledge_headless_targets/CMakeLists.txt",
+    "tests/tools/fledge_headless_auto.cmake",
     "docs/agent-handoffs/fledge-apps-rule-names.md",
     "engine/fledge/game/localize.fdg",
     "tests/fledge/modules/localize_test.fdg",
@@ -211,6 +214,7 @@
     "engine/fledge/game/voxel_match.fdg",
     "tests/fledge/modules/voxel_match_test.fdg",
     "tests/tools/fledge_headless_voxel.py",
+    "docs/agent-handoffs/fledge-apps-voxel-float.md",
     "docs/agent-handoffs/fledge-apps-voxel-match.md",
     "engine/fledge/game/voxel_stream.fdg",
     "tests/fledge/modules/voxel_stream_test.fdg",

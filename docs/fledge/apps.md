@@ -825,3 +825,11 @@ vision enabled. Keep the historical end-state suite separate.
 Standalone server acceptance. Exercise one private UDP and WebSocket
 room from the two compiled programs. Check slot assignment, the winner
 and a graceful shutdown with no changes to native build selection.
+
+Headless build selection. Recompute AUTO on every configure with the
+pinned source checkout supplied by cache or environment. Keep explicit
+ON and OFF choices and protect custom native projects on reconfigure.
+
+Voxel float parity. Require same-architecture recordings with matching
+inputs and build-specific playback, byte-identical saves and reciprocal
+loads before expanding automatic voxel selection to float.
