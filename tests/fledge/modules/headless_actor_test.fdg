@@ -1,4 +1,5 @@
 use actor_project
+use game/command
 use game/headless_actor as fps
 use game/match_run as run
 use headless_options as options
@@ -93,4 +94,35 @@ test "actor map override keeps actor dispatch separate from replay, report and d
 	assert options.mode(options.parse(["--replay","x"],"p")?,true)=="replay"
 	assert options.mode(options.parse(["--playtest-report","x"],"p")?,true)=="playtest-report"
 	assert options.mode(options.parse(["--desync-diff","x","y"],"p")?,true)=="desync-diff"
+}
+
+test "actor save retains consumed commands across load verify and save" {
+	let files = _files()
+	let read: fn(str) -> str! = name => str(files["p/"+name])
+	let p = actor_project.read_project(read,0)?
+	let original = fps._open(p,1,read)?
+	for i in 0..2 {
+		let c = command.new_command()
+		c.type_ = 1
+		c.tick = i
+		c.player = 1
+		c.seq = i+1
+		c.args_ = [500,0,0,0,0,long(i),0,0]
+		run.inject(original.r,c)
+	}
+	files["queued"] = run.write(original.r)
+	let result = _play(files,["--load","queued","--max-seconds","1","--save","first","--verify-restore-at","0","--verify-restore-ticks","2",
+		"--quiet","--profile","--tick-times","times","--checksum-log","sums"])?
+	assert starts_with(result,"Result: winner=0 ticks=20 sim=")&&len(split(result,"\n"))==2
+	assert !has(files,"times")&&!has(files,"sums")
+	let resumed = fps._open(p,1,read)?
+	let r = resumed.r
+	assert run.read(r,files["first"])==""
+	assert r.g.tick==1&&len(r.executed)==1&&len(r.pending)==1
+	assert r.executed[0].seq==1&&r.executed[0].args_[0]==500
+	assert r.pending[1][0].seq==2
+	assert run.step(r)&&len(r.executed)==2&&len(r.pending)==0
+	assert r.executed[1].tick==1&&r.executed[1].args_[5]==1
+	for _ in 2..20 { assert run.step(r) }
+	assert ends_with(result,"Checksum: "+str(unchecked(u64(run.checksum(r)))))
 }

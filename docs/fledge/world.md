@@ -542,3 +542,10 @@ capacity-five example in both numeric modes, including restore.
 [Optional AI advice](../agent-handoffs/fledge-world-ai-llm-bridge.md) persists bounded requests and replies. The owner approves disclosure and checks the current context before using a choice. Expiration uses simulation ticks. The module performs no provider I/O.
 
 [AI advice host](../agent-handoffs/fledge-world-ai-llm-host.md) exports approved labels at a completed match tick. A valid response can only propose a future command through the application's submission callback. The host resets routing after rollback, load, scope or authority changes and calls close on shutdown.
+
+### Headless actor command history
+
+Keep the command history of an actor save when a loaded order runs,
+including restore verification before the next save. The external
+`--record` switch remains unsupported. See
+[the actor command handoff](../agent-handoffs/fledge-world-actor-commands.md).

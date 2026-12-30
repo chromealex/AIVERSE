@@ -17,7 +17,9 @@ struct Match { r: run.Run, h: host.Host }
 
 fn _open(p: actor_project.Project, seed: u64, read: fn(str)->str!) -> Match! {
 	let rate = actor_rules.read(p.rules)?.rate
-	let r = run.new_run(seed, rate, 0, false, run.Role.Offline)
+	// ActorRunner's SimConfig keeps executed orders in saves, even though
+	// exporting an external replay with --record is unsupported.
+	let r = run.new_run(seed, rate, 0, true, run.Role.Offline)
 	r.g.chance = chance.make_random(seed, 0xda3e39cb94b95bdb)
 	match_new.seats(r.g, data.member(data.parse(p.map_)?,"players"))
 	let h = actor.begin(r.g, p.rules, p.map_, map(run.seats(r), s => s.team), none)?
