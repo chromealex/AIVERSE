@@ -213,6 +213,23 @@ end
             for runner in args.runner:
                 check(project, runner.resolve(), prefix + literal + "\nend", False, refusal=refusal)
         print("Income decimal and hexadecimal simulation diagnostics OK", flush=True)
+        # NativeLua.cpp runs top-level initializers before inspecting globals.
+        for source, reason in (
+                ("tick=nil", None), ("-- no overrides", None),
+                ("tick=false", "tick: must be a function"),
+                ("command=42", "command: must be a function"),
+                ("function filter_command(s,c) end",
+                 "filter_command: the C++ module does not declare this hook in hooks(), the engine never calls it"),
+                ("function damage(s) end function unit_speed(s) end",
+                 "unit_speed: this hook is gone since 5.0: write SpeedModifier"),
+                ("local n=1//0 function damage() end",
+                 "top level: income.twin.lua:1: attempt to divide by zero")):
+            refusal = "lua:income: " + reason if reason else None
+            reports = [check(project, p.resolve(), source, False, refusal=refusal) for p in args.runner]
+            assert all(row == reports[0] for row in reports), reports
+            if not refusal:
+                assert reports[0] == reference
+        print("Income hook fallback and admission order OK", flush=True)
         # "a" precedes both "a.b" and the existing file at native's root.
         for runner in args.runner:
             assert check(project, runner.resolve(), original, False, duplicate=True) == reference

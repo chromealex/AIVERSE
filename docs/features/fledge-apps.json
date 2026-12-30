@@ -72,6 +72,7 @@
     "tests/fledge/modules/lua_tokens_test.fdg",
     "docs/agent-handoffs/fledge-apps-lua-numbers.md",
     "docs/agent-handoffs/fledge-apps-auto-lab.md",
+    "docs/agent-handoffs/fledge-apps-income-admission.md",
     "tools/fledge/headless_lab.py",
     "tests/tools/fledge_headless_auto_lab.py",
     "docs/agent-handoffs/fledge-apps-hook-size.md",

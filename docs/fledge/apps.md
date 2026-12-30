@@ -1237,3 +1237,8 @@ Enable deterministic lua_lab without a separate project registration.
 Require the ordered entry list and both library and entry bytes pinned in
 game/headless_rules, including the build-time recheck. Keep native fallback
 for modified projects. Compare the replay and tick log with the native fixture.
+
+### Native hook admission through the CLI
+
+Compare native and Fledge income fallback and refusal reports including
+the exact module prefix, ordering and refusal before tick zero.
