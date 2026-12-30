@@ -6989,3 +6989,30 @@ docs/evidence/vivid-living-face-desktop-check.json. Linked Studio and MCP passed
 and 3 facade tests passed. Two existing Python Windows workflow assertions
 still fail. Next check frame timing, age detail and wider platform coverage.
 No release, main integration or site publication.
+
+### Interactive face edit cost · 922ca89e1f
+
+The shared authoring adapter resolves all 29 controls once per edit.
+Surface selection deduplicates vertex indices with a visited bitset.
+Only the vertex being edited needs a source snapshot. Fledge age and
+contact behavior, CPU Jacobian and morph processing are unchanged.
+GPU-TWIN exempt for CPU authoring, picking and export. SIMD exempt for
+first-visit ordering, scattered bind data and sparse brush neighborhoods.
+
+Compared 170beeb86d with 922ca89e1f in local Chrome on Apple M3 Ultra,
+ANGLE Metal, Release WebAssembly at 1160x860. Age sequence 8, 90, 16,
+24, 58, 45, 80 then reset to 34. Seven non-reset edits per visit.
+Warm medians in ms to first array upload, render submission and next
+animation callback were 249.9/338.8/339.3 before, 55.2/143.1/143.7 after.
+Cold submissions 820.8 to 147.8 ms were affected by concurrent work.
+Warm pressure edits 30 and 80 percent took median 182.2 to 98.4 ms.
+No GPU completion or download timing claim. Five canvas PNGs at ages
+8, 90, 80, 34 and 80 percent pressure were byte-identical across builds.
+Fresh cold and warm runs passed the six controls, wet motion, freeze,
+dry reset, both grips and nose miss. No new captures published.
+
+See docs/evidence/vivid-living-face-edit-cost.json for the clean command.
+Linked Studio, 9 Mac CTests in 119.74 s, MCP, layer edges, catalog, Studio typecheck,
+127 web tests and browser benchmark passed. Warm submission median 142.6 ms.
+Next investigate material
+rebuilds and drag latency, native frame cost and platform coverage.
