@@ -709,3 +709,5 @@ BW controller. Register only for the project binding and verify the actual comma
 Support an explicit bw_ai v1 entry beside the controller in a project build. Retain the typed empty state for native archives.
 
 Voxel session transport. Preserve VM wire bytes, per-peer revisions, snapshot budgets, unload order and gap recovery before connecting the Fledge client mirror.
+
+Gather Lab confirmed-input machine. Supply a separate nonrecording reference match for final relay batches, preserving checksums and single-use replies without changing the reserved input types.

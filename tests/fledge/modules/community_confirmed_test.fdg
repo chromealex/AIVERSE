@@ -1,0 +1,61 @@
+use fs
+use game/ai_llm_bridge as llm
+use game/ai_llm_host as host
+use game/archive
+use game/command
+use game/community_session as session
+use game/community_confirmed as confirmed
+use game/gather_lab
+use game/match_run as run
+use game/pairs
+use game/replay
+use game_data as data
+use process
+
+fn _read(name:str) -> str! {
+	let path = (process.env("CPATH")??"../..")+"/examples/native/universal_ai_gather/"+name
+	return fs.read(path,0,fs.info(path)?.size)?
+}
+
+fn _input() -> confirmed.Input! {
+	let rules = data.parse(_read("rules.json")?)?
+	let cfg = data.member(data.member(rules,"nativeModules").items[0],"config")
+	data.put(data.member(cfg,"community"),"llmReplyTicks",data.number_of(2))
+	let s = session.start(data.write(rules),_read("maps/gather.json")?,29,20,2)?
+	let log:[u64] = []
+	let transport = host.Transport {enqueue:j=>false,poll:()=>none,cancel:id=>push(log,id)}
+	return confirmed.input(s,host.create(transport),1)?
+}
+
+test "confirmed Gather consumes only complete relay batches and remembers 256 checkpoints" {
+	let i = _input()?
+	let machine = confirmed.machine(i)
+	let m = i.lab.c.l.m
+	assert len(machine.slots)==1&&machine.slots[0]==2&&!m.record
+	assert !machine.hear(1,[],0)&&!machine.hear(0,[],257)&&!machine.hear(0,[0],0)
+	let cmd = command.new_command()
+	let a = archive.writer()
+	replay.command_io(a,cmd)
+	assert !machine.hear(0,a.data,1)&&m.g.tick==0&&len(m.pending)==0
+	assert machine.hear(0,[],0)&&m.g.tick==1&&!machine.hear(0,[],0)
+	assert pairs.the(machine.sum(1))==unchecked(u64(run.checksum(m)))
+	for n in 2..258 { confirmed._remember(i,n,u64(n)) }
+	assert machine.sum(1)==none&&pairs.the(machine.sum(2))==2&&len(i.checks)==256
+}
+
+test "confirmed Gather replies are restricted to the speaker and the exact tick" {
+	let i = _input()?
+	let speaker = i.lab.c.l.agents[0].actor
+	let c = pairs.the(llm.reply(gather_lab.REPLY,speaker,1,1,0,1))
+	c.seq = 1
+	assert !confirmed._queue(i,c)
+	c.seq = 0
+	assert confirmed._queue(i,c)&&!confirmed._queue(i,c)
+	assert confirmed.take(i,0)==none
+	let r = archive.reader(pairs.the(confirmed.take(i,1)))
+	let out = command.new_command()
+	replay.command_io(r,out)
+	assert r.ok&&archive.left(r)==0&&out.units[0]==speaker&&out.tick==1&&out.seq==0
+	assert confirmed.take(i,1)==none&&confirmed._queue(i,c)
+	assert confirmed.take(i,2)==none&&i.pending==none
+}

@@ -3,6 +3,9 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/community_confirmed.fdg",
+    "tests/fledge/modules/community_confirmed_test.fdg",
+    "docs/agent-handoffs/fledge-apps-community-confirmed.md",
     "engine/fledge/game/voxel_replication.fdg",
     "tests/fledge/modules/voxel_replication_test.fdg",
     "docs/agent-handoffs/fledge-apps-voxel-replication.md",
