@@ -964,3 +964,10 @@ numeric modes and both compiled versions. See
 [the live data checks](../agent-handoffs/fledge-clients-pulse-live.md).
 Check command-only twins that remove or zero the compiled period,
 then restore a valid configuration through the native owner.
+
+### Standard float headless builds
+
+Use the same-architecture native save and resume comparison for the five
+actor templates to extend the desktop default. Keep voxel and remaining
+RTS templates gated on their own float results. Compare the RTS catalog
+against the native runner with the same compiler target before expanding.
