@@ -55,3 +55,19 @@ configure(ON "-DNEMI_NATIVE_DIR:PATH=${root}/tests/fledge/pulse/native" -DNEMI_T
 configure(OFF -DNEMI_NUMERIC_MODE=float)
 configure(OFF -DNEMI_NUMERIC_MODE=deterministic -DNEMI_CONTENT_DIR=templates/skirmish)
 configure(ON -DNEMI_NATIVE_DIR=)
+
+# The documented port environment sets only FLEDGE. Do not retain an
+# implicit source after it changes, or override a configured source.
+unset(ENV{NEMI_FLEDGE_SOURCE})
+set(ENV{FLEDGE} "${SOURCE}/target/release/fledge")
+configure(ON -DNEMI_FLEDGE_SOURCE:PATH=)
+configure(OFF "-DNEMI_FLEDGE_SOURCE:PATH=${BUILD}/missing")
+set(ENV{NEMI_FLEDGE_SOURCE} "${BUILD}/missing")
+configure(OFF -DNEMI_FLEDGE_SOURCE:PATH=)
+unset(ENV{NEMI_FLEDGE_SOURCE})
+configure(OFF -DNEMI_FLEDGE_HEADLESS=OFF)
+configure(ON -DNEMI_FLEDGE_HEADLESS=AUTO)
+set(ENV{FLEDGE} "target/release/fledge")
+configure(OFF)
+unset(ENV{FLEDGE})
+configure(OFF)

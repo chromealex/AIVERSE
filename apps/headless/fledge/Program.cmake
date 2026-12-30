@@ -34,7 +34,7 @@ endif()
 # script or returning to the generic build with an older source timestamp.
 string(SHA256 _rules_key "${_rules_args};${_rules_inputs};${NEMI_NUMERIC_MODE}")
 file(GENERATE OUTPUT "${_work}/binding.key" CONTENT "${_rules_key}\n")
-nemi_fledge_program(nemi_headless headless headless/main program)
+nemi_fledge_standalone_program(nemi_headless headless headless/main program)
 if(UNIX AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)
     # Do not cache a platform-dependent default when reusing a build tree.
     set(_community_host OFF)
@@ -48,7 +48,7 @@ if(UNIX AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)
                 (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND _headless_arch MATCHES "^(arm64|x86_64)$")))
             message(FATAL_ERROR "The Fledge job spool requires macOS arm64 or Linux arm64/x86_64")
         endif()
-        nemi_fledge_program(nemi_community_llm_host community headless/community community)
+        nemi_fledge_standalone_program(nemi_community_llm_host community headless/community community)
         if(NEMI_BUILD_TESTS)
             add_test(NAME fledge_community_host COMMAND "${Python3_EXECUTABLE}"
                 "${PROJECT_SOURCE_DIR}/tests/tools/fledge_community_host.py" $<TARGET_FILE:nemi_community_llm_host>)

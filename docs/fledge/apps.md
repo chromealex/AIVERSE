@@ -937,3 +937,21 @@ standalone selection before configuring a target without protected assets.
 Use the standalone community host by default for fresh deterministic
 macOS arm64 builds with standalone headless. Keep explicit choices and
 recompute the implicit value when changing numeric mode or architecture.
+
+Deathmatch objects. Exercise the extended snapshot records against the
+original remote SessionProbe and actor server. Verify item quantities and
+vehicle visibility for one near and one distant spawn on each transport.
+
+Headless compiler discovery. The port setup exports FLEDGE as the absolute
+path to the release compiler. When NEMI_FLEDGE_SOURCE is absent, recover
+that checkout and run the existing version and runtime source checks.
+Avoid PATH discovery and preserve explicit source or native choices.
+
+Twin source discovery. Match the component-wise ordering used by
+std::filesystem::path in LuaTwinParity.h when two directories have a
+common prefix. Compare both Income twins against native for 42 ticks.
+
+Root integration. Preserve the two-argument nemi_fledge_program from
+platform/cmake/Fledge.cmake for the existing tools after enabling headless
+and network programs. Check its availability after both fixture includes
+and configure the complete engine.

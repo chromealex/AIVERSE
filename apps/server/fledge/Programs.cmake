@@ -8,7 +8,7 @@ if(NEMI_FLEDGE_SERVER_EXTENSIONS AND NOT EXISTS "${NEMI_FLEDGE_SERVER_EXTENSIONS
     message(FATAL_ERROR "NEMI_FLEDGE_SERVER_EXTENSIONS must name a Fledge file")
 endif()
 foreach(_app IN ITEMS server netbot battle)
-    nemi_fledge_program(nemi_${_app} ${_app} ${_app}/main ${_app})
+    nemi_fledge_standalone_program(nemi_${_app} ${_app} ${_app}/main ${_app})
 endforeach()
 if(NEMI_BUILD_TESTS)
     add_test(NAME fledge_battle_cli COMMAND "${Python3_EXECUTABLE}" -B
@@ -31,10 +31,10 @@ if(NEMI_BUILD_TESTS)
 endif()
 
 # The native target still supports other snapshot types and persistent worlds.
-option(NEMI_FLEDGE_ACTOR_ARENA "Build standalone character-only deathmatch and its session probe" OFF)
+option(NEMI_FLEDGE_ACTOR_ARENA "Build standalone deathmatch and its session probe" OFF)
 if(NEMI_FLEDGE_ACTOR_ARENA)
     foreach(_role IN ITEMS server probe)
-        nemi_fledge_program(nemi_fledge_actor_${_role} actor-${_role} actor/${_role} actor_${_role})
+        nemi_fledge_standalone_program(nemi_fledge_actor_${_role} actor-${_role} actor/${_role} actor_${_role})
     endforeach()
     if(NEMI_BUILD_TESTS)
         add_test(NAME fledge_actor_arena COMMAND "${Python3_EXECUTABLE}" -B

@@ -1,6 +1,11 @@
 # Reuse one build directory across project and numeric-mode changes.
 cmake_minimum_required(VERSION 3.22)
 project(HeadlessSelection LANGUAGES C)
+# Root builds declare the tool wrapper in platform/cmake/Fledge.cmake
+# before loading any standalone programs. Its signature must survive.
+function(nemi_fledge_program target tool)
+    set(tool_after_include "${target}/${tool}" PARENT_SCOPE)
+endfunction()
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 get_filename_component(PROJECT_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
 set(NEMI_DESKTOP ON)
@@ -39,4 +44,8 @@ if(DEFINED EXPECT_COMMUNITY)
     elseif(TARGET nemi_community_llm_host)
         message(FATAL_ERROR "Unexpected standalone community host")
     endif()
+endif()
+nemi_fledge_program(nemi_meta_service meta_service)
+if(NOT tool_after_include STREQUAL "nemi_meta_service/meta_service")
+    message(FATAL_ERROR "Standalone target registration replaced the tool wrapper")
 endif()
