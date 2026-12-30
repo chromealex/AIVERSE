@@ -116,6 +116,14 @@ const USAGE = "usage: nemi_headless --project DIR [--map FILE] [--seed N] [--rec
 const MISSING = "missing option value"
 const CONFLICT = "restore verification requires a normal match"
 
+// Keep stdout (usage) separate from stderr, even for the compatibility host.
+fn diagnostic(why:str) -> [str] {
+	if why==MISSING { return ["",""] }
+	if starts_with(why,"unknown option: ") { return [USAGE,""] }
+	if why==CONFLICT { return ["",why] }
+	return ["","error: "+why]
+}
+
 fn _value(args:[str],i:int) -> str! {
 	if i>=len(args) { fail(MISSING) }
 	return args[i]

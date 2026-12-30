@@ -299,9 +299,7 @@ fn run_profiled(args:[str],default_project,build:str,read:fn(str)->[u8]!,write:f
 		a.vision_debug = vision.debug_mode(sight)
 		if let reply = _play(a, build, histogram, read, write, sources, stderr, profiler) { return reply } else why { return _error(why) }
 	} else why {
-		if why==options.MISSING { return Reply {code:2,out:"",error:""} }
-		if starts_with(why,"unknown option: ") { return Reply {code:2,out:options.USAGE,error:""} }
-		if why==options.CONFLICT { return Reply {code:2,out:"",error:why} }
-		return _error(why)
+		let streams = options.diagnostic(why)
+		return Reply {code:2,out:streams[0],error:streams[1]}
 	}
 }

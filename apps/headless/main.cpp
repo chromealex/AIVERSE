@@ -3,6 +3,8 @@
 //   nemi_headless --replay m.rpl
 //   nemi_headless --project templates/skirmish --seed 3 --playtest out/   (agent playtest run; --playtest-report out/)
 #include "engine/fledge/MatchReport.h"
+#include "engine/game/fledge/generated/nemi_game_fdg.h"
+#include <bit>
 #include "engine/net/lockstep/Desync.h"
 #include "engine/platform/TemplatesDir.h"
 #include <algorithm>
@@ -81,40 +83,10 @@ static void attachScriptLog(Simulation& sim, bool quiet) {
     };
 }
 
-struct Args {
-    std::string project = nemi::platform::templatesDir(".") + "/skirmish", map, replay, record;
-    std::string desyncReport, desyncDiffA, desyncDiffB; uint32_t desyncAt = UINT32_MAX; int desyncDetail = 2; bool desyncState = false;   // lockstep-module L2
-    std::string generate, symmetry = "auto", genOut, genParams;   // --generate PRESET: a generated map (template = the map)
-    int players = 0;
-    uint64_t seed = 1;
-    uint32_t maxSeconds = 1800;
-    std::string saveFile, loadFile;   // save states (Simulation::serialize)
-    uint32_t saveAt = 0;              // seconds
-    bool verifyRestore = false;
-    bool cowSnapshots = false; // opt-in COW storage during headless rollback validation
-    uint32_t restoreAt = 0, restoreTicks = 100; // bounded forward interval, then both restoration paths
-    int benchPaths = 0;   // >0: time that many path queries (HPA* vs plain A*) and exit
-    int benchClear = 0;   // --bench-nav: clearance (cells) of the queries
-    Real benchRatio;     // --bench-ratio: hybrid maze ratio for --bench-nav (default: rules)
-    int benchNav = 0;     // >0: compare path modes (grid / navmesh / hybrid) on that many queries + per-tile solver report
-    int benchBody = -1;
-    std::string checksumLog; // --checksum-log FILE: "tick checksum" every checksum interval (tools/determinism/diff.py)
-    std::string tickTimes;  // --tick-times FILE: wall time of every simulation step, "tick microseconds" per line
-    bool profile = false;   // --profile: per-system wall time at the end of the match
-    int workers = -1;       // --workers N: simulation worker threads besides the stepping one (-1: the hardware's, 0: none)
-    int benchGroup = 0;   // >0: spawn that many units of player 1, order them to one far goal, time movement (--bench-flow on|off)
-    int benchFlow = -1;   // -1: rules default, 0: off, 1: on (minGroup 1)   // planets: body index for --bench-paths (default: first surface body)
-    bool quiet = false;
-    bool dump = false;    // print every player's objects by type at the end (data debugging)
-    bool luaTwinParity = false;   // --lua-twin-parity: C++ modules against their Lua twins (LivePatch Stage 39)
-    uint64_t twinTicks = 1200;    // --twin-ticks N: ticks of the parity run
-    bool requireTwins = false;    // --require-twins: a module without native/**/<id>.twin.lua fails the run
-    // agent playtest (docs/playtest.md): --playtest DIR plays one observed bot match into DIR; --playtest-report DIR folds DIR/runs
-    std::string playtest, playtestReport;
-    int difficulty = 1;
-    double stuckSeconds = -1, deadEndSeconds = -1, idleSeconds = -1, frozenSeconds = -1;
-    bool playtestFrames = true, playtestTwin = true;
-    std::string softlock;   // --softlock DIR: prove that the player of the map cannot get stuck (docs/softlock-check.md)
+struct Args : HeadlessFlags {
+    std::string project, map, replay, record, desyncReport, desyncDiffA, desyncDiffB;
+    std::string generate, symmetry, genOut, genParams, saveFile, loadFile, checksumLog, tickTimes, playtest, playtestReport, softlock;
+    Real benchRatio;
 };
 
 static void dumpTypes(Simulation& sim) {
@@ -879,68 +851,28 @@ static int luaTwinParity(const Args& a) {
 }
 
 int main(int argc, char** argv) {
-    Args a;
-    for (int i = 1; i < argc; ++i) {
-        std::string k = argv[i];
-        auto next = [&]() -> std::string { if (i + 1 >= argc) std::exit(2); return argv[++i]; };
-        if (k == "--project") a.project = next();
-        else if (k == "--map") a.map = next();
-        else if (k == "--seed") a.seed = std::stoull(next());
-        else if (k == "--max-seconds") a.maxSeconds = uint32_t(std::stoul(next()));
-        else if (k == "--record") a.record = next();
-        else if (k == "--save") a.saveFile = next();
-        else if (k == "--save-at") a.saveAt = uint32_t(std::stoul(next()));
-        else if (k == "--load") a.loadFile = next();
-        else if (k == "--cow-snapshots") a.cowSnapshots = true;
-        else if (k == "--verify-restore-at") { a.verifyRestore=true;a.restoreAt=uint32_t(std::stoul(next())); }
-        else if (k == "--verify-restore-ticks") { a.verifyRestore=true;a.restoreTicks=uint32_t(std::stoul(next())); }
-        else if (k == "--replay") a.replay = next();
-        else if (k == "--desync-report") a.desyncReport = next();
-        else if (k == "--at") a.desyncAt = uint32_t(std::stoul(next()));
-        else if (k == "--detail") a.desyncDetail = std::stoi(next()) >= 2 ? 2 : 1;
-        else if (k == "--with-state") a.desyncState = true;
-        else if (k == "--desync-diff") { a.desyncDiffA = next(); a.desyncDiffB = next(); }
-        else if (k == "--quiet") a.quiet = true;
-        else if (k == "--lua-twin-parity") a.luaTwinParity = true;
-        else if (k == "--twin-ticks") a.twinTicks = std::stoull(next());
-        else if (k == "--require-twins") a.requireTwins = true;
-        else if (k == "--profile") a.profile = true;
-        else if (k == "--workers") a.workers = std::stoi(next());
-        else if (k == "--tick-times") a.tickTimes = next();
-        else if (k == "--checksum-log") a.checksumLog = next();
-        else if (k == "--dump") a.dump = true;
-        else if (k == "--bench-paths") a.benchPaths = std::stoi(next());
-        else if (k == "--bench-nav") a.benchNav = std::stoi(next());
-        else if (k == "--bench-clear") a.benchClear = std::stoi(next());
-        else if (k == "--bench-ratio") a.benchRatio = Real::parse(next());
-        else if (k == "--bench-body") a.benchBody = std::stoi(next());
-        else if (k == "--bench-group") a.benchGroup = std::stoi(next());
-        else if (k == "--bench-flow") a.benchFlow = next() == "on" ? 1 : 0;
-        else if (k == "--planet-hpa") {
-#if defined(_WIN32)
-            _putenv_s("NEMI_PLANET_HPA", next() == "off" ? "0" : "1");
-#else
-            setenv("NEMI_PLANET_HPA", next() == "off" ? "0" : "1", 1);
-#endif
-        }   // force planet HPA* on / off
-        else if (k == "--generate") a.generate = next();
-        else if (k == "--players") a.players = std::stoi(next());
-        else if (k == "--symmetry") a.symmetry = next();
-        else if (k == "--gen-params") a.genParams = next();
-        else if (k == "--gen-out") a.genOut = next();
-        else if (k == "--playtest") a.playtest = next();
-        else if (k == "--softlock") a.softlock = next();
-        else if (k == "--playtest-report") a.playtestReport = next();
-        else if (k == "--difficulty") a.difficulty = std::stoi(next());
-        else if (k == "--stuck-seconds") a.stuckSeconds = std::stod(next());
-        else if (k == "--dead-end-seconds") a.deadEndSeconds = std::stod(next());
-        else if (k == "--idle-seconds") a.idleSeconds = std::stod(next());
-        else if (k == "--frozen-seconds") a.frozenSeconds = std::stod(next());
-        else if (k == "--no-frames") a.playtestFrames = false;
-        else if (k == "--no-twin") a.playtestTwin = false;
-        else { std::printf("usage: nemi_headless --project DIR [--map FILE] [--seed N] [--record F] [--save F --save-at S] [--load F] [--tick-times F] [--workers N] [--checksum-log F] [--verify-restore-at S --verify-restore-ticks N] [--generate PRESET [--players N] [--symmetry S] [--gen-params JSON] [--gen-out F]] [--lua-twin-parity [--twin-ticks N] [--require-twins]] [--playtest DIR [--difficulty 0|1|2] [--stuck-seconds S] [--dead-end-seconds S] [--idle-seconds S] [--frozen-seconds S] [--no-frames] [--no-twin]] [--softlock DIR [--no-frames]] | --playtest-report DIR | --replay F [--desync-report OUT [--at TICK] [--detail 1|2] [--with-state]] | --desync-diff A B\n"); return 2; }
+    std::vector<fl_str> words;
+    for (int i = 1; i < argc; ++i) words.push_back(fl_cstr(argv[i]));
+    const auto project = nemi::platform::templatesDir(".") + "/skirmish";
+    HeadlessFlags flags{};
+    const auto strings = nemi_game_fdg_options({words.data(), int64_t(words.size())}, fl_cstr(project.c_str()), {&flags, 1});
+    auto text = [&](int i) { return std::string(strings.ptr[i].ptr, size_t(strings.ptr[i].len)); };
+    if (strings.len == 2) {
+        if (strings.ptr[0].len) std::puts(text(0).c_str());
+        if (strings.ptr[1].len) std::fprintf(stderr, "%s\n", text(1).c_str());
+        return 2;
     }
-    if (a.verifyRestore && (!a.replay.empty() || a.benchPaths>0 || a.benchNav>0 || a.benchGroup>0 || a.maxSeconds==0)) { std::fprintf(stderr,"restore verification requires a normal match\n");return 2; }
+    if (strings.len != 18) return 2;
+    const Args a{flags, text(0), text(1), text(2), text(3), text(4), text(5), text(6), text(7), text(8),
+                 text(9), text(10), text(11), text(12), text(13), text(14), text(15), text(16), text(17),
+                 std::bit_cast<Real>(flags.ratioBits)};
+    if (a.planetHpa >= 0) {
+#if defined(_WIN32)
+        _putenv_s("NEMI_PLANET_HPA", a.planetHpa ? "1" : "0");
+#else
+        setenv("NEMI_PLANET_HPA", a.planetHpa ? "1" : "0", 1);
+#endif
+    }
     if (!a.desyncDiffA.empty()) return desyncDiff(a);
     if (!a.playtestReport.empty()) { try { return playtestReport(a); } catch (const std::exception& e) { std::fprintf(stderr, "error: %s\n", e.what()); return 2; } }
     try {

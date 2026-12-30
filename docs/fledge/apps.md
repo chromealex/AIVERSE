@@ -2,6 +2,8 @@
 
 Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` and the other `apps`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Shared headless options](../agent-handoffs/fledge-apps-shared-options.md) moves compatibility builds to the same Fledge argument parser. Compare native defaults, error streams and all argument groups before retiring the duplicate loop.
+
 [Community kit](../agent-handoffs/fledge-apps-community-kit.md) selects the independent compiled Gather host without a Fledge checkout.
 
 [Compiled rule kits](../agent-handoffs/fledge-apps-rules-kit.md) verify ordered Lua sources, composed rules and per-map Fledge registrations before compiler-free selection.

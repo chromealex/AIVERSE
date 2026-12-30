@@ -34,6 +34,7 @@ use game/units
 use game/vec
 use game/vision
 use game/world
+use headless_options as cli
 
 let _KEPT = std_c.is_null(std_c.null()) // the module of C has to be in use, for _longs_at
 
@@ -160,4 +161,30 @@ fn _run_at(g: game.Game, i: int) {
 	if i==38 { heat_map.update_walls(g) }
 	if i==39 { game_core.freeze_outcome(g) }
 	if i==40 { game_core.gameplay_clock(g) }
+}
+
+// Native project factories still need a C++ host. Numbers cross by value,
+// strings are copied by the host before the next game library call.
+@c value struct HeadlessFlags {
+	seed, twinTicks, ratioBits: u64
+	stuckSeconds, deadEndSeconds, idleSeconds, frozenSeconds: f64
+	desyncAt, maxSeconds, saveAt, restoreAt, restoreTicks: u32
+	desyncDetail, players, benchPaths, benchClear, benchNav, benchBody, benchGroup, benchFlow, planetHpa, workers, difficulty: int
+	desyncState, verifyRestore, cowSnapshots, profile, quiet, dump, luaTwinParity, requireTwins, playtestFrames, playtestTwin: bool
+}
+
+@export(nemi_game_fdg_options) fn headless_args(argv:[str], project:str, flags:[HeadlessFlags]) -> [str] {
+	if let a = cli.parse(argv,project) {
+		flags[0] = HeadlessFlags {
+			seed:a.seed, twinTicks:a.twin_ticks, ratioBits:num.bits(a.bench_ratio)
+			stuckSeconds:a.stuck_seconds, deadEndSeconds:a.dead_end_seconds, idleSeconds:a.idle_seconds, frozenSeconds:a.frozen_seconds
+			desyncAt:u32(a.desync_at), maxSeconds:u32(a.max_seconds), saveAt:u32(a.save_at), restoreAt:u32(a.restore_at), restoreTicks:u32(a.restore_ticks)
+			desyncDetail:a.desync_detail, players:a.players, benchPaths:a.bench_paths, benchClear:a.bench_clear, benchNav:a.bench_nav
+			benchBody:a.bench_body, benchGroup:a.bench_group, benchFlow:a.bench_flow, planetHpa:a.planet_hpa, workers:a.workers, difficulty:a.difficulty
+			desyncState:a.desync_state, verifyRestore:a.verify_restore, cowSnapshots:a.cow_snapshots, profile:a.profile, quiet:a.quiet
+			dump:a.dump, luaTwinParity:a.lua_twin_parity, requireTwins:a.require_twins, playtestFrames:a.playtest_frames, playtestTwin:a.playtest_twin
+		}
+		return [a.project,a.map_file,a.replay,a.record,a.desync_report,a.desync_diff_a,a.desync_diff_b,
+			a.generate,a.symmetry,a.gen_out,a.gen_params,a.save_file,a.load_file,a.checksum_log,a.tick_times,a.playtest,a.playtest_report,a.softlock]
+	} else why { return cli.diagnostic(why) }
 }

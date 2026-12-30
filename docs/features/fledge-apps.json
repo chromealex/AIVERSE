@@ -3,6 +3,10 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "apps/headless/main.cpp",
+    "engine/fledge/nemi_game_fdg.fdg",
+    "tests/fledge/compare/headless_options.cpp",
+    "docs/agent-handoffs/fledge-apps-shared-options.md",
     "docs/agent-handoffs/fledge-apps-community-kit.md",
     "docs/agent-handoffs/fledge-apps-rules-kit.md",
     "docs/agent-handoffs/fledge-apps-project-kit.md",
