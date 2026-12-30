@@ -1126,6 +1126,12 @@ Apply the Lua fx arithmetic and comparison methods to mixed integer and fx
 operands. Keep the simulation value through payment and convert to Q16 at
 explicit raw boundaries. See [the scoped Income checks](../agent-handoffs/fledge-clients-twin-fx.md).
 
+### Construct fx values and call numeric methods
+
+Share the simulation fx API between file constants and live hooks. Compare
+decimal input, rounding, helper functions and method dispatch with
+[the original Lua bindings](../agent-handoffs/fledge-clients-twin-fx-api.md).
+
 ### Read twin command hooks
 
 Accept the four current NativeLua hook signatures in one bounded source.

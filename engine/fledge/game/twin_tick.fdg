@@ -2,6 +2,8 @@
 // reaches this evaluator. No host eval, library loading or ambient globals.
 // GPU-TWIN and SIMD exempt for serial scripted game updates.
 use game/command
+use game_data
+use real
 use game/num
 use game/pools
 use game/game
@@ -225,8 +227,6 @@ fn _amount(x:Value) -> num.Num! {
 	return num.of(n)
 }
 
-fn _raw(x:Value) -> long! = num.steps(_amount(x)?)
-
 extern fn fmod(x:f64,y:f64) -> f64
 
 fn _fx_op(op:str,a,b:num.Num) -> Value! {
@@ -261,6 +261,59 @@ fn _unary(op:str,x:Value) -> Value! {
 	return _op("-",_number(0),x)?
 }
 
+// Script.cpp fxNew passes lua_tostring to Real::parse. An embedded NUL
+// terminates that C string even if more bytes follow in the Lua string.
+fn _decimal(text:str) -> Value! {
+	let bytes = game_data.bytes_of(text)
+	var end = 0
+	while end<len(bytes)&&bytes[end]!=0 { end++ }
+	if let value = real.read(num.zero(),bytes,0,end) { return _fx(value) }
+	// The shared data reader reserves the last Q16 unit for rounding.
+	// Fixed::parse accepts it when its rounded fraction still fits.
+	if !num.FLOAT {
+		if let d = real._digits(bytes,0,end,9) {
+			if d.large==140737488355327.0 {
+				let fraction = (d.rest*65536+d.scale/2)/d.scale
+				if fraction<65536 {
+					let raw = d.whole*65536+fraction
+					return _fixed(d.below ? -raw : raw)
+				}
+			}
+		}
+	}
+	fail("fx: not a decimal number: '"+text+"'")
+}
+
+fn _fx_call(name:str,args:[Value]) -> Value! {
+	let first = _at(args,0)
+	if name=="fx.is" { return _bool(first.kind==FIXED) }
+	if name=="fx.num" { fail("fx.num: floats are only available in view scripts") }
+	if name=="fx.new"&&first.kind==STRING { return _decimal(first.text)? }
+	if name=="fx.raw" {
+		if first.kind==FIXED { return _fixed(num.floored(_amount(first)?)) }
+		return _fixed(_integer(first)?)
+	}
+	let a = _amount(first)?
+	if name=="fx.rawof" { return _number(num.steps(a)) }
+	if name=="fx.int" { return _number(num.cut(a)) }
+	if name=="fx.floor" { return _number(num.floored(a)) }
+	if name=="fx.ceil" { return _number(num.ceiled(a)) }
+	if name=="fx.round" { return _number(num.floored(a+num.ratio(1,2))) }
+	if name=="fx.sqrt" { return _fx(num.root(a)) }
+	if name=="fx.abs" { return _fx(num.size(a)) }
+	let second = _at(args,1)
+	if name=="fx.new"&&second.kind==NIL { return _fx(a) }
+	let b = _amount(second)?
+	if name=="fx.new" {
+		if b==num.zero() { fail("fx: division by zero") }
+		return _fx(a/b)
+	}
+	if name=="fx.min" { return _fx(num.least(a,b)) }
+	if name=="fx.max" { return _fx(num.most(a,b)) }
+	if name=="fx.lerp" { return _fx(a+(b-a)*(_amount(_at(args,2))?)) }
+	fail("unsupported fx call "+name)
+}
+
 // NativeLua hides the world during chunk loading. Evaluate only pure
 // scalar expressions in declaration order, without a Game or a hook.
 fn _initializer(node:syntax.Node,constants:{str:Value}) -> Value! {
@@ -271,8 +324,12 @@ fn _initializer(node:syntax.Node,constants:{str:Value}) -> Value! {
 	if op=="nil" { return _nil() }
 	if op=="string" { return _text(name) }
 	if op=="var"&&has(constants,name) { return constants[name] }
-	if op=="call"&&name=="fx.raw" { return _fixed(_integer(_initializer(node.args[0],constants)?)?) }
-	if op=="call"&&name=="fx.rawof" { return _number(_raw(_initializer(node.args[0],constants)?)?) }
+	if op=="method"||op=="call"&&starts_with(name,"fx.") {
+		let args:[Value] = []
+		for child in node.args { push(args,_initializer(child,constants)?) }
+		if op=="method"&&args[0].kind!=FIXED { fail("expected fx receiver") }
+		return _fx_call(name,args)?
+	}
 	if op=="not"||op=="invert"||op=="neg" { return _unary(op,_initializer(node.args[0],constants)?)? }
 	if syntax._power(op)==0 { fail("twin: expected a scalar constant") }
 	let left = _initializer(node.args[0],constants)?
@@ -536,7 +593,17 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 	if op=="rest" { return _at(h.extra,0) }
 	if op=="single" { return _expr(h,g,node.args[0])? }
 	if op=="apply" { return _at(_apply(h,g,node)?,0) }
+	if op=="method" {
+		// Lua evaluates the receiver once and looks up the method before
+		// evaluating arguments. Only the argument tail can expand.
+		let receiver = _expr(h,g,node.args[0])?
+		if receiver.kind!=FIXED { fail("expected fx receiver") }
+		let args = [receiver]
+		for v in _values(h,g,node.args,1)? { push(args,v) }
+		return _fx_call(name,args)?
+	}
 	if op=="call" {
+		if starts_with(name,"fx.") { return _fx_call(name,_values(h,g,node.args,0)?)? }
 		if name=="game.players" { return _players(h,g) }
 		if name=="game.tick" { return _number(g.tick) }
 		if name=="game.tick_rate" { return _number(g.tick_rate) }
@@ -550,7 +617,6 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 		}
 		let arg = _expr(h,g,node.args[0])?
 		if name=="error" { fail(arg.kind==STRING ? arg.text : "twin error") }
-		if name=="fx.rawof" { return _number(_raw(arg)?) }
 		let n = _integer(arg)?
 		if name=="game.player_alive" { return _bool(api.player_alive(g,n)?) }
 		if name=="twin.type_name" {
@@ -561,7 +627,6 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 			if let id = api.resource_name(g,n) { return _text(id) }
 			return _nil()
 		}
-		if name=="fx.raw" { return _fixed(n) }
 		fail("unsupported call "+name)
 	}
 	let left = _expr(h,g,node.args[0])?
@@ -750,7 +815,7 @@ fn _block(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
 			let index:Value? = node.text=="" ? (_expr(h,g,node.args[0])?) : none
 			let value = _expr(h,g,node.args[len(node.args)-1])?
 			_store(h,node,index,value)?
-		} else if node.op=="call"||node.op=="apply" {
+		} else if node.op=="call"||node.op=="apply"||node.op=="method" {
 			_expr(h,g,node)?
 		} else { fail("unsupported tick statement") }
 	}

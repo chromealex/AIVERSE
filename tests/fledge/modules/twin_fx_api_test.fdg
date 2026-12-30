@@ -1,0 +1,76 @@
+use game/game
+use game/num
+use game/twin_syntax as syntax
+use game/twin_tick as twin
+
+fn _hook(source:str) -> twin.Hook! = twin.prepare_all(syntax.hooks(source)?,{})?
+
+test "twin fx api constructors fold and round negative values like Lua" {
+	let h=_hook(@"local X,Y,Z=fx('-1.5'),fx.new(3,4),fx('+.5')
+		local FLOOR=X:floor()
+		function tick(s)
+			local n=fx(X,nil)
+			s.v.floor,s.v.ceil,s.v.round,s.v.int=FLOOR,fx.ceil(n),n:round(),fx.int(n)
+			s.v.a,s.v.b,s.v.c=Y:rawof(),fx.rawof(Z),fx.ONE_RAW
+			s.v.d,s.v.e=fx.raw(X):rawof(),fx('4.',0):int()
+			if fx.is(n) and Y:is() and not fx.is(2) and not fx.is() then s.v.ok=1 end
+		end")?
+	twin.tick(h,game.new_game())
+	assert h.errors==0&&h.fields["ok"]==1
+	assert h.fields["floor"]== -2&&h.fields["ceil"]== -1&&h.fields["round"]== -1&&h.fields["int"]== -1
+	assert h.fields["a"]==49152&&h.fields["b"]==32768&&h.fields["c"]==65536
+	assert h.fields["d"]== -2&&h.fields["e"]==4
+}
+
+test "twin fx api methods chain and preserve fractional intermediates" {
+	let h=_hook(@"function tick(s)
+		local x=fx(-9)
+		s.v.a=x:abs():sqrt():max(2):min(4):int()
+		s.v.b=fx.rawof(fx.sqrt(x))
+		s.v.c=fx.lerp(2,5,fx(1,2)):rawof()
+		s.v.d=fx(2):lerp(5,fx(3,2)):rawof()
+		s.v.e=fx.max(fx.min(-2,-3),fx.abs(-4)):round()
+		s.v.f=(fx.new(1,3)*3):rawof()
+	end")?
+	twin.tick(h,game.new_game())
+	assert h.errors==0&&h.fields["a"]==3&&h.fields["b"]==0
+	assert h.fields["c"]==229376&&h.fields["d"]==425984&&h.fields["e"]==4
+	assert h.fields["f"]==(num.FLOAT ? 65536 : 65535)
+}
+
+test "twin fx api evaluates a receiver once and expands only the argument tail" {
+	let h=_hook(@"function tick(s)
+		local count=0
+		local function step() count=count+1 return fx(2),99 end
+		local function tail() return 6,fx(1,4) end
+		local function pair() return 9,2 end
+		s.v.a=step():lerp(tail()):int()
+		s.v.b=fx(pair()):round()
+		s.v.c=count
+		s.v.d=fx('1.25\0junk'):rawof()
+	end")?
+	twin.tick(h,game.new_game())
+	assert h.errors==0&&h.fields["a"]==3&&h.fields["b"]==5&&h.fields["c"]==1&&h.fields["d"]==81920
+}
+
+test "twin fx api rejects invalid decimal syntax and view access" {
+	for expr in ["fx('')","fx('.')","fx('1e2')","fx(' 2')","fx(1,0)","fx(false)","fx.num(3)","fx(3):num()",
+		"fx.new(1<<47)","fx.max(1)","fx.lerp(1,2,nil)","n:floor()"] {
+		let h=_hook("function tick(s) local n=3 local y="+expr+" end")?
+		twin.tick(h,game.new_game())
+		assert h.errors==1
+	}
+	for source in ["local x=fx('1e2')","local x=fx(3):num()","local x=fx(1,0)","local x=fx.unknown(3)"] {
+		if let _=_hook(source+" function tick(s) end") { assert false } else _ {}
+	}
+	if let _=syntax.parse("function tick(s) local n=fx(3) end") { assert false } else _ {}
+}
+
+test "twin fx api accepts the last representable fixed unit" {
+	let h=_hook("function tick(s) local x=fx('140737488355327.5') s.v.x=x:floor() end")?
+	twin.tick(h,game.new_game())
+	assert h.errors==0&&h.fields["x"]==140737488355327
+	let bad=_hook("function tick(s) local x=fx('140737488355327.999999999') end")?
+	twin.tick(bad,game.new_game())
+	assert bad.errors==(num.FLOAT ? 0 : 1)
+}

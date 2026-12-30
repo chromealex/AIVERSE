@@ -8,6 +8,8 @@
     "docs/agent-handoffs/fledge-clients-income-callback.md",
     "engine/fledge/game/lua_tokens.fdg",
     "engine/fledge/game/twin_api.fdg",
+    "tests/fledge/modules/twin_fx_api_test.fdg",
+    "docs/agent-handoffs/fledge-clients-twin-fx-api.md",
     "tests/fledge/modules/twin_fx_test.fdg",
     "docs/agent-handoffs/fledge-clients-twin-fx.md",
     "tests/fledge/modules/twin_scope_test.fdg",

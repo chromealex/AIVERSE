@@ -145,7 +145,35 @@ fn _access(r:_Reader,depth:int,size:bool) -> Node! {
 	return _proxy(r,name,"state",st)
 }
 
+fn _fx_call(r:_Reader,depth:int,name:str,receiver:Node?) -> Node! {
+	if !contains(["fx.new","fx.raw","fx.sqrt","fx.abs","fx.min","fx.max","fx.floor","fx.ceil",
+		"fx.round","fx.int","fx.rawof","fx.is","fx.num","fx.lerp"],name) {
+		fail("twin: unsupported fx method "+name)
+	}
+	let args:[Node] = []
+	if let self = receiver { push(args,self) }
+	if !_take(r,")") {
+		for arg in _values(r,depth)? { push(args,arg) }
+		_need(r,")")?
+	}
+	if (name=="fx.rawof"||name=="fx.raw")&&len(args)!=1 { fail("twin: expected one argument to "+name) }
+	return Node {op:receiver==none ? "call" : "method",text:name,args}
+}
+
 fn _atom(r: _Reader, depth: int) -> Node! {
+	var node = _primary(r,depth)?
+	var nested = depth
+	while r.extended&&_take(r,":") {
+		nested++
+		if nested>_DEPTH { fail("twin: method chain too deep") }
+		let name = _name(r)?
+		_need(r,"(")?
+		node = _fx_call(r,nested,"fx."+name,node)?
+	}
+	return node
+}
+
+fn _primary(r: _Reader, depth: int) -> Node! {
 	let word = _peek(r)
 	if r.extended&&(_take(r,"not")||_take(r,"-")||_take(r,"~")) {
 		return Node { op:word=="-" ? "neg" : (word=="~" ? "invert" : "not"),text:"",args:[_expr(r,12,depth+1)?] }
@@ -208,6 +236,7 @@ fn _atom(r: _Reader, depth: int) -> Node! {
 	var name = _name(r)?
 	if _take(r,".") { name = name+"."+_name(r)? }
 	if !_take(r,"(") {
+		if r.extended&&name=="fx.ONE_RAW" { return Node {op:"int",text:"65536",args:[]} }
 		if contains(name,".") { fail("twin: unsupported field") }
 		let value = Node {op:"var",text:name,args:[]}
 		if r.extended&&_take(r,"[") {
@@ -217,9 +246,12 @@ fn _atom(r: _Reader, depth: int) -> Node! {
 		}
 		return value
 	}
+	if r.extended&&(name=="fx"||starts_with(name,"fx.")) {
+		return _fx_call(r,depth,name=="fx" ? "fx.new" : name,none)?
+	}
 	var count = 0
 	if name=="game.give" { count = 3 }
-	else if r.extended&&(name=="fx.rawof"||name=="twin.type_name")||contains(["game.player_alive","twin.resource_name","fx.raw","error"],name) { count = 1 }
+	else if r.extended&&name=="twin.type_name"||contains(["game.player_alive","twin.resource_name","fx.raw","error"],name) { count = 1 }
 	else if r.extended&&!contains(name,".") {
 		// The binder must resolve this variable before installation.
 		let parts = [Node {op:"var",text:name,args:[]}]
@@ -456,7 +488,7 @@ fn _statement(r: _Reader, depth: int) -> Node! {
 	}
 	if _peek(r)=="(" { fail("twin: unsupported statement") }
 	let n = _atom(r,depth)?
-	if n.op!="call"&&n.op!="apply" { fail("twin: expected a call or assignment") }
+	if n.op!="call"&&n.op!="apply"&&n.op!="method" { fail("twin: expected a call or assignment") }
 	return n
 }
 
