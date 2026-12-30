@@ -123,7 +123,7 @@ fn _member(r:_Reader) -> str {
 }
 
 fn _proxy(r:_Reader,owner,kind:str,operation:Node) -> Node {
-	if !r.helper { return operation }
+	if !r.helper||owner==r.state||owner==r.command { return operation }
 	return Node {line:0,op:"proxy",text:kind,args:[Node {line:0,op:"var",text:owner,args:[]},operation]}
 }
 
@@ -703,6 +703,53 @@ fn retired(declarations:[Node]) -> str {
 // helper is visible only to itself and declarations that follow it.
 fn chunk(source:str) -> Chunk! = _chunk(source,true)?
 
+// NativeLua::Scope pushes a fixed tuple. Lua drops unbound arguments,
+// pads extra parameters with nil and exposes only the remaining tuple
+// through ... . Keep exact signatures on the original direct path.
+fn _hook_body(r:_Reader,name:str) -> Node! {
+	_need(r,"(")?
+	let supplied = name=="tick" ? 1 : (name=="script_command" ? 3 : 2)
+	let params:[str] = []
+	if !_take(r,")") {
+		while true {
+			if _take(r,"...") { r.variadic = true; break }
+			let param = len(params)<supplied ? (_name(r)?) : (_loop_name(r)?)
+			if len(params)>=200 { fail("twin: too many hook parameters") }
+			if contains(params,param) { fail("twin: repeated parameter") }
+			push(params,param)
+			if !_take(r,",") { break }
+		}
+		_need(r,")")?
+	}
+	let count = len(params)
+	if count>0 { r.state = params[0] }
+	if name=="script_command"&&count>=2 { r.definition = params[1] }
+	if name!="tick"&&count>=supplied { r.command = params[supplied-1] }
+	let tail = r.variadic&&count<supplied
+	// With unnamed arguments, require lexical bindings for any aliases.
+	// A local bound from ... can name the state or the command.
+	r.helper = count<supplied
+	let body = _body(r)?
+	r.helper = false
+	r.variadic = false
+	if name=="script_command"&&count<2 { body.text = "unnamed_id" }
+	if !tail&&count<=supplied { return body }
+	let prefix:[Node] = []
+	if tail {
+		let args:[Node] = []
+		if count==0 { push(args,Node {line:0,op:"reference",text:"state",args:[]}) }
+		if name=="script_command"&&count<2 { push(args,Node {line:0,op:"reference",text:"definition",args:[]}) }
+		if name!="tick" { push(args,Node {line:0,op:"reference",text:"command",args:[]}) }
+		push(prefix,Node {line:0,op:"hook_tail",text:"",args})
+	}
+	for i in supplied..count {
+		push(prefix,Node {line:0,op:"local",text:params[i],args:[Node {line:0,op:"nil",text:"",args:[]}]})
+	}
+	for statement in body.args { push(prefix,statement) }
+	body.args = prefix
+	return body
+}
+
 fn _chunk(source:str,replacing:bool) -> Chunk! {
 	let lines:[int] = []
 	let r = _Reader { lines,tokens:lua_tokens.located(source,true,lines)?,at:0,loops:0,helper:false,variadic:false,extended:true,state:"",command:"",definition:"" }
@@ -738,30 +785,9 @@ fn _chunk(source:str,replacing:bool) -> Chunk! {
 		r.at++
 		if !replacing&&has(globals.latest,name) { fail("twin: duplicate hook "+name) }
 		_bind(globals,name,-1-len(definitions),declarations)
-		_need(r,"(")?
-		r.state = _name(r)?
-		r.definition = ""
-		r.command = ""
-		if name=="script_command" {
-			_need(r,",")?
-			r.definition = _name(r)?
-			if r.definition==r.state { fail("twin: repeated parameter") }
-		}
-		if name!="tick" {
-			_need(r,",")?
-			r.command = _name(r)?
-			if r.command==r.state||r.command==r.definition { fail("twin: repeated parameter") }
-		}
-		// NativeLua always supplies the named hook parameters exactly.
-		if _take(r,",") {
-			_need(r,"...")?
-			r.variadic = true
-		}
-		_need(r,")")?
-		let body = _body(r)?
+		let body = _hook_body(r,name)?
 		body.line = line
 		push(definitions,Definition {name,body,before:len(declarations)})
-		r.variadic = false
 	}
 	let previous:[Definition] = []
 	for f in declarations { _frozen(f,names)? }
@@ -769,7 +795,7 @@ fn _chunk(source:str,replacing:bool) -> Chunk! {
 		let d = definitions[i]
 		let name = d.name
 		if !replacing&&has(names,name) { fail("twin: duplicate hook "+name) }
-		if name=="script_command"&&has(names,"id") { fail("twin: reserved name id") }
+		if name=="script_command"&&d.body.text!="unnamed_id"&&has(names,"id") { fail("twin: reserved name id") }
 		_frozen(d.body,names)?
 		if globals.latest[name]!=-1-i {
 			push(previous,d)
@@ -778,7 +804,7 @@ fn _chunk(source:str,replacing:bool) -> Chunk! {
 		if len(declarations)>0 {
 			let args = [Node {line:0,op:"file",text:str(d.before),args:declarations}]
 			for statement in d.body.args { push(args,statement) }
-			out[name] = Node {line:d.body.line,op:"block",text:"",args}
+			out[name] = Node {line:d.body.line,op:"block",text:d.body.text,args}
 		} else { out[name] = d.body }
 	}
 	return Chunk {bodies:out,declarations,previous}

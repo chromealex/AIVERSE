@@ -1298,3 +1298,11 @@ modes. Keep dense integer rows fast. Allow temporary mixed and sparse
 edits through aliases, preserve direct writes to a throwaway copy and
 report missing array errors after evaluating index expressions. Check
 [writeback and iteration](../agent-handoffs/fledge-clients-twin-array-copy.md).
+
+### Adjust arguments at the native hook boundary
+
+Compare the four NativeLua hook signatures with short and extended
+declarations. Pass only the remaining state, definition ID and command
+to variadic hooks, pad extra named arguments with nil and restore the
+call frame after failure. Keep the strict tick parser separate.
+See the [hook argument comparison](../agent-handoffs/fledge-clients-twin-arity.md).

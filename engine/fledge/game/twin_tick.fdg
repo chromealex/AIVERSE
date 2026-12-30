@@ -187,7 +187,7 @@ fn _prepare(bodies:{str:syntax.Node},fields:{str:long},declarations:[syntax.Node
 	let hook = Hook {profiler:none,remaining:profile.STEP,compiled:none,module_id:id,stderr:none,seed:0,records:[],meta:{},logged:{},bodies,cmd:none,copy:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],constants,depth:0,line:0,budget:0,strings,available:strings.left,errors:0,last:""}
 	for name in keys(bodies) {
 		let names:[str] = []
-		if name=="script_command" { push(names,"id") }
+		if name=="script_command"&&bodies[name].text!="unnamed_id" { push(names,"id") }
 		_check(bodies[name],names,0)?
 	}
 	if len(bodies)==0&&len(declarations)>0 {
@@ -259,9 +259,9 @@ fn prepare_module(source,id:str,fields:{str:long}) -> Hook! {
 				if !_global(f) { push(names,_binding(f)) }
 				i++
 			}
-			if d.name=="script_command" { push(names,"id") }
+			if d.name=="script_command"&&d.body.text!="unnamed_id" { push(names,"id") }
 			_check(d.body,names,0)?
-			if d.name=="script_command" { pop(names) }
+			if d.name=="script_command"&&d.body.text!="unnamed_id" { pop(names) }
 		}
 	}
 	let hook = _prepare(file.bodies,fields,file.declarations,id)?
@@ -949,6 +949,7 @@ fn _evaluate(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 	let op = node.op
 	if op=="reference" {
 		if name=="command" { return _copy(h,g)? }
+		if name=="definition" { return h.locals[0].value }
 		return Value {kind:STATE,n:0,text:"",items:none}
 	}
 	if op=="proxy" {
@@ -1242,6 +1243,10 @@ fn _block(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
 		if statement.line>0 { h.line = statement.line }
 		_spend(h)?
 		if statement.op=="file" { _file(h,statement)?; continue }
+		if statement.op=="hook_tail" {
+			for arg in statement.args { push(h.extra,_expr(h,g,arg)?) }
+			continue
+		}
 		let node = statement.op=="proxy" ? (_proxy(h,g,statement)?) : statement
 		if node.op=="break" { return Flow.Broke }
 		if node.op=="until" {
@@ -1313,7 +1318,10 @@ fn invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?) -> bool {
 	h.strings.left = h.available
 	h.cmd = c
 	h.results = []
-	if name=="script_command" { push(h.locals,Local {name:"id",value:_text(id)}) }
+	if name=="script_command" {
+		let key = h.bodies[name].text=="unnamed_id" ? "@id" : "id"
+		push(h.locals,Local {name:key,value:_text(id)})
+	}
 	var accepted = default_
 	if let p = h.profiler {
 		if has(h.bodies,name) { profile.enter(p,"?",h.bodies[name].line,0) }
@@ -1342,6 +1350,7 @@ fn invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?) -> bool {
 	while len(h.locals)>0 { pop(h.locals) }
 	while len(h.closures)>0 { pop(h.closures) }
 	h.cmd = none
+	if len(h.extra)>0 { h.extra = [] }
 	h.copy = none
 	h.records = []
 	h.meta = {}
