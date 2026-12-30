@@ -36,10 +36,11 @@ fn _remote(argv:[str]) -> ! {
 	let expect = len(argv)>3 ? argv[3] : ""
 	let objects = expect=="--expect-objects"
 	let race = expect=="--expect-race"
+	let grid = expect=="--expect-grid"
 	let traversal = expect=="--expect-traversal"
 	let standing = expect=="--expect-standing"
-	if len(argv)!=3+(objects||race||standing||traversal ? 1 : 0)+(revoke ? 1 : 0) {
-		fail("usage: actor-probe PROJECT ADDRESS TICKET_FILE [--expect-objects|--expect-race|--expect-standing|--expect-traversal] [--expect-revoke]")
+	if len(argv)!=3+(objects||race||standing||traversal||grid ? 1 : 0)+(revoke ? 1 : 0) {
+		fail("usage: actor-probe PROJECT ADDRESS TICKET_FILE [--expect-objects|--expect-race|--expect-standing|--expect-traversal|--expect-grid] [--expect-revoke]")
 	}
 	let project = actor_project.read_project(name=>_read(fs.join(argv[0],name)),0)?
 	let id = wire.content(data.parse(project.rules)?,data.parse(project.map_)?)
@@ -58,6 +59,11 @@ fn _remote(argv:[str]) -> ! {
 			if view.slot!=1||view.ack<=20 { fail("missing slot 1 input acknowledgements") }
 			if race&&(!view.race.enabled||view.race.racers<1||view.race.checkpoints<1) {
 				fail("missing race progress")
+			}
+			if grid {
+				if len(view.grid)!=1 { fail($"expected one visible unit, received {len(view.grid)}") }
+				let unit = view.grid[0]
+				if unit.owner!=1||unit.hp!=255 { fail($"unexpected unit owner={unit.owner} health={unit.hp}") }
 			}
 			if traversal&&view.locomotion==none { fail("missing locomotion state") }
 			if standing&&view.standing==none { fail("missing last standing view") }

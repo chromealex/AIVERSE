@@ -995,3 +995,9 @@ select and compare against native Lua with and without a resource cap.
 Standalone selection for data examples. Check the three projectile maps,
 picture stones, the streamed world and forwardtest against native saves,
 then enable their exact repository roots in deterministic AUTO builds.
+
+Shared actor server. Use the existing mixed simulation for ordinary
+grid maps. Check owner-visible units through native and standalone sessions.
+
+Compiled Lua scopes. Verify a payout which captures a local constant in
+a nested block and combines it with a pair of immutable file bindings.

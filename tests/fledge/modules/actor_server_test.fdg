@@ -48,3 +48,32 @@ test "actor server verifies credentials before binding the seat and supports rev
 	assert !authority.occupied(s.game,1)&&c.conn.state()==net.ConnState.Closed
 	server.close(s)
 }
+
+fn _mixed(name,extra:str) -> str! {
+	if name=="rules.json" {
+		return @"{""actor"":{""mode"":""deathmatch"",""maxPlayers"":2,""tickRate"":60,""snapshotRate"":20,""interestRadius"":200},""types"":{""pawn"":{""health"":{""max"":40},""sight"":8}},""victory"":{""mode"":""survive"",""seconds"":600}"+extra+"}"
+	}
+	if name=="map.json" {
+		return @"{""players"":[{""name"":""Alice"",""team"":1},{""name"":""Bob"",""team"":2}],""spawns"":[[0,1,0],[10,1,0]],""colliders"":[{""id"":1,""min"":[-100,-2,-100],""max"":[100,0,100]}],""size"":[32,32],""entities"":[{""type"":""pawn"",""pos"":[4,4],""owner"":1}]}"
+	}
+	fail("no file")
+}
+
+test "actor server shares grid units with a connected player" {
+	let a = server.parse(["--audience","match","--admission-file","tickets"])?
+	let s = server.open(a,name=>_mixed(name,"")?)?
+	assert admission.reload(s.gate,0,1000,_tickets)
+	let p = net.pair(net.usual_pair())
+	let c = authority.client(auth.client(p[0],"a"),s.game.content)
+	authority.update(c,0)
+	server.update(s,0,1000,0,[p[1]],[])?
+	for i in 1..21 {
+		authority.update(c,i*10)
+		server.update(s,i*10,1000,10,[],[])?
+	}
+	if let view = c.latest {
+		assert len(view.grid)==1&&view.grid[0].owner==1&&view.grid[0].hp==255
+	} else { assert false }
+	server.close(s)
+	if let _ = server.open(a,name=>_mixed(name,@", ""scripts"":[""unknown.lua""]")?) { assert false } else _ {}
+}

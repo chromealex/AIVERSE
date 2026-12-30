@@ -7,6 +7,7 @@ use game/actor_rules
 use game/actor_land
 use game/actor_wire as wire
 use game/headless_actor as arena
+use game/headless_rules
 use game/match_run as run
 use game/match_setup as setup
 use game_data as data
@@ -68,12 +69,13 @@ fn open_with_reader(a:Args,read,world:fn(str)->str!) -> Server! {
 	let rules = data.parse(p.rules)?
 	let level = data.parse(p.map_)?
 	let config = actor_rules.read(p.rules)?
-	if setup.grid_content(rules,level) {
-		fail("actor server does not support shared grids")
+	let shared = setup.grid_content(rules,level)
+	if shared&&(config.commanders||len(headless_rules.entries(rules,level))>0) {
+		fail("actor server does not support shared commanders or rule scripts")
 	}
 	let wish = setup.Wish {rules:p.rules,map_:p.map_,seed:a.seed,rate:config.rate,
 		delay:0,ways:-1,host:none,script:none,record:false,role:run.Role.Authority}
-	let m = arena.arena(wish,level,world)?
+	let m = shared ? arena.mixed(wish,level,world)? : arena.arena(wish,level,world)?
 	if !wire.supported(m.h) {
 		actor_land.close_land(m.h)
 		fail("unsupported actor snapshot content")
