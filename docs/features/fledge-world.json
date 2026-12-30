@@ -3,6 +3,8 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-world-actor-stream-nature.md",
+    "tests/fledge/modules/actor_stream_nature_test.fdg",
     "docs/agent-handoffs/fledge-world-actor-nature.md",
     "tests/fledge/modules/actor_nature_test.fdg",
     "engine/fledge/game/nature_setup.fdg",

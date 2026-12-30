@@ -1,0 +1,63 @@
+use digests
+use game/actor_content as content
+use game/headless_cli as cli
+use game/num
+use match_bytes
+use pack_writer as pw
+
+// ActorRunner.h on an async world with one cell containing "{}". Compare
+// C++ with loose files to the same map with content.rpak plus one chunk.
+const MAP = @"{""players"":[{""team"":1},{""team"":2}],""spawns"":[[0,1,0],[10,1,0]],""colliders"":[{""id"":1,""min"":[-900,-2,-900],""max"":[900,0,900]}],""world"":{""async"":true,""assets"":{""cell.json"":""44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a""},""chunks"":[{""cell"":[0,0,0],""file"":""cell.json"",""reservedBytes"":1024}]},""physis"":"
+const STORM = @"{""grid"":{""originX"":0,""originZ"":0,""width"":4,""height"":3,""cellSizeMeters"":2,""seed"":62},""climate"":{""baseTemperature"":-8,""baseHumidity"":0.67},""enableStorms"":true,""storms"":[{""id"":""s"",""kind"":""Hurricane"",""center"":[5,0,5],""eyeRadiusMeters"":2,""outerRadiusMeters"":12}],""trackedFields"":true"
+const STREAM = @",""streaming"":{""chunkCells"":4,""anchors"":[{""center"":[1,1],""radiusMeters"":2}]}"
+
+fn _files(block:str) -> {str:[u8]}! {
+	let w = pw.writer()
+	pw.add_data(w,"cell.json","{}")?
+	let b = pw.build(w,pw.options(),pw.split_options())?
+	return {
+		"p/game.json":match_bytes.letters(@"{""module"":""actor"",""maps"":[{""file"":""map.json""}]}"),
+		"p/rules.json":match_bytes.letters(@"{""actor"":{""tickRate"":20,""worldLimit"":900,""mode"":""deathmatch""}}"),
+		"p/map.json":match_bytes.letters(MAP+block+"}"),
+		"p/content.rpak":b.base,"p/content.001.rpkc":b.chunks[0].data
+	}
+}
+
+fn _read(files:{str:[u8]},name:str) -> [u8]! {
+	if has(files,name) { return files[name] }
+	fail("missing")
+}
+fn _open(files:{str:[u8]},opens:[str],name:str) -> [u8]! {
+	push(opens,name)
+	return _read(files,name)?
+}
+fn _write(files:{str:[u8]},name:str,b:[u8]) -> bool {
+	files[name] = b
+	return true
+}
+fn _run(files:{str:[u8]},opens:[str],args_:[str]) -> cli.Reply {
+	let src = content.memory(path=>_open(files,opens,path))
+	return cli.run_with_files(args_,"p","test",name=>_read(files,name),(name,b)=>_write(files,name,b),false,"","",src)
+}
+
+test "actor stream nature rejects malformed PHYSIS before opening the collision pack" {
+	let opens:[str] = []
+	let r = _run(_files(STORM+replace(STREAM,":4",":2")+"}")?,opens,["--max-seconds","0"])
+	assert r.code==2&&r.error=="error: PHYSIS grid bounds: chunkCells"
+	assert len(opens)==0
+}
+
+test "actor stream nature shares one pack across restore with active storm chunks" {
+	for streamed in [false,true] {
+		let files = _files(STORM+(streamed ? STREAM : "")+"}")?
+		let opens:[str] = []
+		let r = _run(files,opens,["--seed","1","--max-seconds","1","--verify-restore-at","0","--verify-restore-ticks","3","--save-at","0","--save","first"])
+		let sum = num.FLOAT ? (streamed ? "1124883583779314913" : "16586043943274666996") : (streamed ? "5607024993575066650" : "998542982200939971")
+		let hash = num.FLOAT ? (streamed ? "e392cce77eeb32f9be6b7c3b2a6eab9a42002d9f349dd57c67d63299c9bb7702" : "857d451e26f12ef7b502f862abaf7bcec2106fca67216bf22defaf991093b555") : (streamed ? "97e19053fb7cc97e18c33d5d060a2670a43587d4c4f6f8a5e52dae38b325f026" : "e0434617953759b2f95c724c725b6517474c19bc5492088c3509425a68d25ebb")
+		assert r.code==0&&ends_with(r.out,"Checksum: "+sum)
+		assert len(opens)==2&&opens[0]=="p/content.rpak"&&opens[1]=="p/content.001.rpkc"
+		assert str(digests.hex(digests.sha256(files["first"]),false))==hash
+		let loaded = _run(files,[],["--seed","1","--max-seconds","1","--load","first"])
+		assert loaded.code==0&&ends_with(loaded.out,"Checksum: "+sum)
+	}
+}
