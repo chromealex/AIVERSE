@@ -1,6 +1,9 @@
 // NativeLua.cpp tick import. Only the syntax accepted by twin_syntax
 // reaches this evaluator. No host eval, library loading or ambient globals.
 // GPU-TWIN and SIMD exempt for serial scripted game updates.
+use game/command
+use game/num
+use game/pools
 use game/game
 use game/twin_api as api
 use game/twin_syntax as syntax
@@ -15,7 +18,9 @@ const LIST = 5
 struct Value { kind:int, n:long, text:str, items:[long]? }
 struct Local { name:str, value:Value }
 struct Hook {
-	body:syntax.Node
+	bodies:{str:syntax.Node}
+	cmd:command.Command?
+	answer:Value
 	fields:{str:long}
 	arrays:{str:[long]}
 	locals:[Local]
@@ -51,8 +56,16 @@ fn _check(node:syntax.Node,names:[str],depth:int) -> ! {
 }
 
 fn prepare(tree:syntax.Node,fields:{str:long}) -> Hook! {
-	_check(tree,[],0)?
-	return Hook {body:tree,fields,arrays:{},locals:[],budget:0,errors:0,last:""}
+	return prepare_all({"tick":tree},fields)?
+}
+
+fn prepare_all(bodies:{str:syntax.Node},fields:{str:long}) -> Hook! {
+	for name in keys(bodies) {
+		let names:[str] = []
+		if name=="script_command" { push(names,"id") }
+		_check(bodies[name],names,0)?
+	}
+	return Hook {bodies,cmd:none,answer:_nil(),fields,arrays:{},locals:[],budget:0,errors:0,last:""}
 }
 
 fn _spend(h:Hook) -> ! {
@@ -83,10 +96,53 @@ fn _op(op:str,a,b:Value) -> Value! {
 	fail("unsupported operator "+op)
 }
 
+fn _fixed(raw:long) -> Value = Value {kind:FIXED,n:raw,text:"",items:none}
+
+fn _raw(x:Value) -> long! {
+	if x.kind==FIXED { return x.n }
+	let n = _integer(x)?
+	if n< -(long(1)<<46)||n>(long(1)<<46) { fail("number out of range") }
+	return num.steps(num.of(n))
+}
+
+// NativeLua.cpp pushCommand builds a read-only view for this call.
+// Entity bits are preserved even when the generation sets the sign bit.
+fn _command(h:Hook,g:game.Game,node:syntax.Node,c:command.Command) -> Value! {
+	let name = node.text
+	if name=="type" { return _number(c.type_) }
+	if name=="player" { return _number(c.player) }
+	if name=="param" { return _number(c.param) }
+	if name=="flags" { return _number(c.flags) }
+	if name=="tick" { return _number(c.tick) }
+	if name=="seq" { return _number(c.seq) }
+	if name=="target" { return _number(unchecked(long(pools.packed(c.target_)))) }
+	if name=="x" { return _fixed(num.steps(c.point.x)) }
+	if name=="y" { return _fixed(num.steps(c.point.y)) }
+	if name=="z" { return _fixed(num.steps(c.point.z)) }
+	if name!="args"&&name!="units" { fail("unknown command field "+name) }
+	let units = name=="units"
+	let n = units ? len(c.units) : len(c.args_)
+	if node.op=="cmd_size" { return _number(n) }
+	if node.op=="cmd_item" {
+		let i = _integer(_expr(h,g,node.args[0])?)?
+		if i<1||i>n { return _nil() }
+		let at = int(i-1)
+		return _number(units ? unchecked(long(pools.packed(c.units[at]))) : c.args_[at])
+	}
+	// The command table holds one list for each field throughout the call.
+	let items = units ? map(c.units,e=>unchecked(long(pools.packed(e)))) : c.args_[..]
+	return Value {kind:LIST,n:units ? -1 : -2,text:"",items}
+}
+
 fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 	_spend(h)?
 	let name = node.text
 	let op = node.op
+	if op=="bool" { return _bool(name=="true") }
+	if op=="cmd"||op=="cmd_size"||op=="cmd_item" {
+		if let c = h.cmd { return _command(h,g,node,c)? }
+		fail("command unavailable")
+	}
 	if op=="int" { return _number(long(name)) }
 	if op=="string" { return _text(name) }
 	if op=="nil" { return _nil() }
@@ -127,18 +183,19 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 		if name=="game.tick_rate" { return _number(g.tick_rate) }
 		let arg = _expr(h,g,node.args[0])?
 		if name=="error" { fail(arg.kind==STRING ? arg.text : "twin error") }
+		if name=="fx.rawof" { return _number(_raw(arg)?) }
 		let n = _integer(arg)?
 		if name=="game.player_alive" { return _bool(api.player_alive(g,n)?) }
 		if name=="twin.resource_name" {
 			if let id = api.resource_name(g,n) { return _text(id) }
 			return _nil()
 		}
-		if name=="fx.raw" { return Value {kind:FIXED,n,text:"",items:none} }
+		if name=="fx.raw" { return _fixed(n) }
 		if name=="game.give" {
 			let resource = _expr(h,g,node.args[1])?
 			let amount = _expr(h,g,node.args[2])?
-			if resource.kind!=STRING||amount.kind!=FIXED { fail("game.give: resource and fx expected") }
-			api.give(g,n,resource.text,amount.n)?
+			if resource.kind!=STRING { fail("game.give: resource expected") }
+			api.give(g,n,resource.text,_raw(amount)?)?
 			return _nil()
 		}
 		fail("unsupported call "+name)
@@ -152,7 +209,10 @@ fn _block(h:Hook,g:game.Game,body:syntax.Node) -> bool! {
 	let mark = len(h.locals)
 	for node in body.args {
 		_spend(h)?
-		if node.op=="return" { return true }
+		if node.op=="return" {
+			if len(node.args)>0 { h.answer = _expr(h,g,node.args[0])? }
+			return true
+		}
 		if node.op=="if" {
 			let branch = _truth(_expr(h,g,node.args[0])?) ? 1 : 2
 			if branch<len(node.args)&&_block(h,g,node.args[branch])? { return true }
@@ -186,11 +246,25 @@ fn _block(h:Hook,g:game.Game,body:syntax.Node) -> bool! {
 	return false
 }
 
-fn tick(h:Hook,g:game.Game) {
+// A failed script_command refuses payment. A failed filter permits
+// the command. Neither error discards earlier state writes by the hook.
+fn invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?) -> bool {
+	let default_ = name=="filter_command"
 	h.budget = 100000
-	if let _ = _block(h,g,h.body) {} else why {
+	h.cmd = c
+	h.answer = _nil()
+	if name=="script_command" { push(h.locals,Local {name:"id",value:_text(id)}) }
+	var accepted = default_
+	if let _ = _block(h,g,h.bodies[name]) {
+		if h.answer.kind!=NIL { accepted = _truth(h.answer) }
+	} else why {
 		h.errors++
-		h.last = "tick: "+why
+		h.last = name+": "+why
 	}
 	while len(h.locals)>0 { pop(h.locals) }
+	h.cmd = none
+	h.answer = _nil()
+	return accepted
 }
+
+fn tick(h:Hook,g:game.Game) { invoke(h,g,"tick","",none) }

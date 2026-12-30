@@ -638,3 +638,9 @@ Use the imported hook installer for both headless comparisons and
 modTwin entries in composed rules. Accept only modules declaring legacy
 tick access. Broken mod logic must leave the original module in place,
 and import errors must remain visible in script diagnostics.
+
+### Imported command hooks
+
+Check legacy command fields, packed entities, point conversion and Lua
+truth values against NativeLua.cpp. Keep a single set of native state
+maps per module. Only the script command passes a definition name.

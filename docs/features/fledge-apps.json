@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/twin_commands_test.fdg",
+    "docs/agent-handoffs/fledge-apps-twin-commands.md",
     "engine/fledge/game/twin_hook.fdg",
     "tests/fledge/modules/mod_tick_test.fdg",
     "tests/fledge/pulse/native/project_native.fdg",
