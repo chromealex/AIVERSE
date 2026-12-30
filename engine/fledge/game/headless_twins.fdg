@@ -177,7 +177,7 @@ fn sources_for(found:{str:str},ids:[str],read:fn(str)->str!) -> {str:str} {
 	return sources
 }
 
-fn _project(a:cli.Args,read:fn(str)->str!,found:{str:str}) -> data.Node! {
+fn _project(a:cli.Args,read:fn(str)->str!,found:{str:str},stderr:(fn(str))?) -> data.Node! {
 	let manifest = data.parse(read(a.project+"/game.json")?)?
 	let module = data.text_in(manifest,"module","game")
 	if module!="game"&&module!="voxel" {
@@ -188,12 +188,18 @@ fn _project(a:cli.Args,read:fn(str)->str!,found:{str:str}) -> data.Node! {
 	let left = _baseline(a,manifest,read)?
 	let sources = sources_for(found,map(left.g.core.native.entries,e=>e.id),read)
 	let right = _baseline(a,manifest,read)?
+	twin_hook.diagnostics(left,stderr)
+	twin_hook.diagnostics(right,stderr)
 	let slots = [map(sim.seats(left),p=>p.slot),map(sim.seats(right),p=>p.slot)]
 	return _pair(left,right,sources,a.twin_ticks,(r,side)=>_bots(r,slots[side]))?
 }
 
 fn compare_sources(a: cli.Args, read: fn(str) -> str!, found:{str:str}) -> Reply! {
-	let report = _project(a,read,found)?
+	return compare_logging(a,read,found,none)?
+}
+
+fn compare_logging(a:cli.Args,read:fn(str)->str!,found:{str:str},stderr:(fn(str))?) -> Reply! {
+	let report = _project(a,read,found,stderr)?
 	let ok_ = data.member(report,"ok").text=="true"&&len(data.member(report,"twinned").items)>0&&
 		(!a.require_twins||len(data.member(report,"missing").items)==0)
 	if !ok_ { data.put(report,"ok",data.parse("false")?) }

@@ -13,6 +13,7 @@ use game/twin_syntax as syntax
 use game/twin_tick as tick
 
 struct Binding {
+	stderr:(fn(str))?
 	id:str
 	fields:{str:long}
 	current:str
@@ -22,6 +23,17 @@ struct Binding {
 	base_command:(fn(command.Command))?
 	base_filter:(fn(command.Command)->bool)?
 	base_script:(fn(script_commands.ScriptCommandDef,command.Command)->bool)?
+}
+
+// Attach after setup, including mods already installed. Future live
+// replacements inherit the same sink without putting it in the archive.
+fn diagnostics(r:sim.Run,write:(fn(str))?) {
+	let bindings = r.g.core.native.bindings
+	for id in keys(bindings) {
+		let b = bindings[id]
+		b.stderr = write
+		if let h = b.active { h.stderr = write }
+	}
 }
 
 fn status(g:game.Game,id:str) -> tick.Hook? {
@@ -35,7 +47,7 @@ fn _base(r:sim.Run,id:str,fields:{str:long}) -> Binding! {
 	if !get(me.legacy_ticks,id,false) {
 		fail("legacy twins require NativeState, this system owns typed ECS state")
 	}
-	let b = Binding {id,fields,current:"static",cache:{},active:none,base:none,base_command:none,base_filter:none,base_script:none}
+	let b = Binding {stderr:none,id,fields,current:"static",cache:{},active:none,base:none,base_command:none,base_filter:none,base_script:none}
 	for system in r.systems {
 		if system.name!="native."+id { continue }
 		if b.base!=none { fail("ambiguous native tick") }
@@ -99,6 +111,7 @@ fn _apply(r:sim.Run,b:Binding,h:tick.Hook,source:str) {
 	let id = b.id
 	let me = g.core.native
 	h.seed = r.seed
+	h.stderr = b.stderr
 	if b.active!=none { _reset(r,b) }
 	if has(me.legacy,id) { h.arrays = me.legacy[id] } else { me.legacy[id] = h.arrays }
 	if let base = b.base {

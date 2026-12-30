@@ -1144,6 +1144,12 @@ Read the simulation seed, clock, player and economy snapshots. Compare
 resource transfers, team queries and snapshot isolation against
 [the original Lua game API](../agent-handoffs/fledge-clients-twin-economy.md).
 
+### Use the simulation RNG and report imported Lua hook output
+
+Check shared RNG consumption and separate native twin stderr from the
+normal script log. Compare values and byte separators against
+[the original sandbox](../agent-handoffs/fledge-clients-twin-sandbox.md).
+
 ### Change gameplay modifiers and read traffic from imported Lua hooks
 
 Preserve base deformation recipes for hooks even when contacts are disabled.

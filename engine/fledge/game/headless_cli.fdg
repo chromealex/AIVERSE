@@ -24,6 +24,7 @@ use game_data as data
 use game/headless_replay as files
 use game/headless_desync as diagnose
 use game/headless_twins as twins
+use game/twin_hook
 use game/headless_save as saves
 use game/headless_sums as sums
 use game/match_run as sim
@@ -161,12 +162,12 @@ fn _dump(lines: [str], r: sim.Run) {
 	}
 }
 
-fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool, sources:actor_content.Files) -> Reply! {
+fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool, sources:actor_content.Files, stderr:(fn(str))?) -> Reply! {
 	let text: fn(str) -> str! = path => str(read(path)?)
 	let actor = options.needs_project(a)&&data.text_in(data.parse(text(a.project+"/game.json")?)?, "module", "game")=="actor"
 	let mode = options.mode(a, actor)
 	if mode=="lua-twin-parity" {
-		let reply = twins.run(a, text)?
+		let reply = twins.compare_logging(a,text,twins.find(a.project),stderr)?
 		return Reply { code: reply.code, out: reply.out, error: reply.error }
 	}
 	if mode=="actor" { return Reply { code: 0, out: actors.play_with_files(a,read,write,sources)?, error: "" } }
@@ -191,6 +192,7 @@ fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, w
 	let project = projects.open(a, text)?
 	let lines: [str] = []
 	let r = project.run
+	twin_hook.diagnostics(r,stderr)
 	script_log.attach(r,a.quiet,lines)
 	if !a.quiet&&(a.bench_paths>0||data.member(data.parse(text(project.map_path)?)?, "world").kind==data.OBJECT) {
 		let cost = places.fixed(f64(time.monotonic()-setup)/1000000.0, 0)
@@ -275,9 +277,13 @@ fn run_with_env(args:[str],default_project,build:str,read:fn(str)->[u8]!,write:f
 }
 
 fn run_with_files(args:[str],default_project,build:str,read:fn(str)->[u8]!,write:fn(str,[u8])->bool,histogram:bool,hpa,sight:str,sources:actor_content.Files) -> Reply {
+	return run_logging(args,default_project,build,read,write,histogram,hpa,sight,sources,none)
+}
+
+fn run_logging(args:[str],default_project,build:str,read:fn(str)->[u8]!,write:fn(str,[u8])->bool,histogram:bool,hpa,sight:str,sources:actor_content.Files,stderr:(fn(str))?) -> Reply {
 	if let a = options.parse_with_hpa(args,default_project,hpa) {
 		a.vision_debug = vision.debug_mode(sight)
-		if let reply = _play(a, build, histogram, read, write, sources) { return reply } else why { return _error(why) }
+		if let reply = _play(a, build, histogram, read, write, sources, stderr) { return reply } else why { return _error(why) }
 	} else why {
 		if why==options.MISSING { return Reply {code:2,out:"",error:""} }
 		if starts_with(why,"unknown option: ") { return Reply {code:2,out:options.USAGE,error:""} }

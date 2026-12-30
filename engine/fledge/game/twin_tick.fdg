@@ -15,6 +15,7 @@ use game/twin_orders as player_orders
 use game/twin_descriptors as descriptors
 use game/twin_traffic as traffic_hooks
 use game/twin_modifiers as modifiers
+use game/twin_sandbox as sandbox
 use game/twin_syntax as syntax
 
 const NIL = 0
@@ -47,6 +48,7 @@ struct Closure { declaration:syntax.Node, captured:[Local] }
 struct Hook {
 	compiled:(fn(game.Game,{str:long})->!)?
 	module_id:str
+	stderr:(fn(str))?
 	seed:u64
 	records:[Record]
 	logged:{str:bool}
@@ -102,7 +104,7 @@ fn _check(node:syntax.Node,names:[str],depth:int) -> ! {
 		let tail = node.op=="item"||node.op=="set"||node.op=="store" ? 1 : 0
 		if len(node.text)>128||len(node.args)!=tail+(node.text=="" ? 1 : 0) { fail("invalid state key") }
 	}
-	if node.op=="var"&&node.text!="select"&&node.text!="tostring"&&_resolve(names,node.text)=="" { fail("unknown local "+node.text) }
+	if node.op=="var"&&node.text!="select"&&node.text!="tostring"&&node.text!="print"&&_resolve(names,node.text)=="" { fail("unknown local "+node.text) }
 	if node.op=="assign"&&_resolve(names,node.text)=="#"+node.text { fail("cannot reassign constant "+node.text) }
 	let mark = len(names)
 	if node.op=="targets" {
@@ -190,7 +192,7 @@ fn prepare_all(bodies:{str:syntax.Node},fields:{str:long}) -> Hook! {
 			}
 		}
 	}
-	return Hook {compiled:none,module_id:"",seed:0,records:[],logged:{},bodies,cmd:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],constants,depth:0,budget:0,strings,available:strings.left,errors:0,last:""}
+	return Hook {compiled:none,module_id:"",stderr:none,seed:0,records:[],logged:{},bodies,cmd:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],constants,depth:0,budget:0,strings,available:strings.left,errors:0,last:""}
 }
 
 fn _spend(h:Hook) -> ! {
@@ -541,7 +543,15 @@ fn _proxy(h:Hook,g:game.Game,node:syntax.Node) -> syntax.Node! {
 
 fn _at(values:[Value],i:int) -> Value = i<len(values) ? values[i] : _nil()
 
+fn _emit(h:Hook,args:[Value],tabs:bool) -> [Value]! {
+	let line = sandbox.line(h,args,tabs)?
+	if let write = h.stderr { write(line) }
+	return []
+}
+
 fn _query(h:Hook,g:game.Game,name:str,args:[Value]) -> [Value]! {
+	if name=="game.log" { return _emit(h,args,false)? }
+	if name=="game.random"||name=="math.random" { return [sandbox.draw(g,args)?] }
 	if syntax.traffic(name) { return traffic_hooks.call(h,g,name,args)? }
 	if syntax.modifier(name) { return modifiers.call(h,g,name,args)? }
 	if syntax.descriptor(name) { return [descriptors.read(h,g,name,args)?] }
@@ -591,6 +601,7 @@ fn _apply(h:Hook,g:game.Game,node:syntax.Node) -> [Value]! {
 	let callee = _expr(h,g,node.args[0])?
 	let arguments = _values(h,g,node.args,1)?
 	if callee.kind!=FUNCTION { fail("attempt to call a non-function "+node.text) }
+	if callee.n== -3 { return _emit(h,arguments,true)? }
 	if callee.n== -1 { return _select(arguments)? }
 	if callee.n== -2 { return [_text(_display(_at(arguments,0),false))] }
 	let closure = h.closures[int(callee.n)]
@@ -807,6 +818,7 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 			i--
 			if h.locals[i].name==name { return h.locals[i].value }
 		}
+		if name=="print" { return Value {kind:FUNCTION,n:-3,text:"",items:none} }
 		if name=="select" { return Value {kind:FUNCTION,n:-1,text:"",items:none} }
 		if name=="tostring" { return Value {kind:FUNCTION,n:-2,text:"",items:none} }
 		fail("unknown local "+name)
