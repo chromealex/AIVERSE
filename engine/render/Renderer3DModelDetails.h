@@ -28,6 +28,9 @@ inline MaterialUniforms packGpuPbrMaterialU2(const Material& mt,bool linearEmiss
         mu.misc[0] = mt.alpha == AlphaMode::Mask ? mt.alphaCutoff :
             (mt.alpha == AlphaMode::Blend && mt.coverageFringe && mt.alphaCutoff > 0.0f ? -std::min(mt.alphaCutoff, 1.0f) : 0.0f);
         mu.misc[1] = float(int(mt.team)); mu.misc[2] = mt.teamStrength; mu.misc[3] = (mt.vertexColors ? 1.0f : 0.0f) + (mt.vertexOcclusion ? 2.0f : 0.0f) + (mt.vertexOcclusion && mt.backOcclusion ? 4.0f : 0.0f) + (linearEmissive?8.0f:0.0f) + (linearBaseColor?16.0f:0.0f)+(bc5Normal?32.0f:0.0f);
+        // Bit 6 selects ordinary normal-map gradients for skin with
+        // prefiltered relief. The light.w GPU lane is reserved for SSS.
+        if(mt.shading==ShadingModel::Skin && mt.fixedLight.w<0.f)mu.misc[3]+=64.f;
         mu.uv0[0] = mt.uvOffset.x; mu.uv0[1] = mt.uvOffset.y; mu.uv0[2] = mt.uvScale.x; mu.uv0[3] = mt.uvScale.y;
         mu.uv1[0] = mt.uvRotation;
         mu.uv1[1] = float(int(mt.shading));  // 0 PBR, 1 Unlit, 2 Skin, 3 Eye, 4 Hair, 5 Cloth (VIVID)

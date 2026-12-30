@@ -1552,7 +1552,7 @@ reading the large hair tables. The command keeps that optimisation off.
 node --no-opt --js-float16array --experimental-transform-types --permission \
   --allow-fs-read="$PWD/tools/vivid-creator/nobody.mjs" \
   --allow-fs-read="$NOBODY_SOURCE" --allow-fs-write="$PWD/build/nb-portrait*" \
-  tools/vivid-creator/nobody.mjs "$NOBODY_SOURCE" build/nb-portrait --eyes --skin --groom --shirt --relief --blink --complexion --strand-light
+  tools/vivid-creator/nobody.mjs "$NOBODY_SOURCE" build/nb-portrait --eyes --skin --groom --shirt --relief --blink --complexion --strand-light --pores
 base=build/nb-portrait/live
 "$BUILD_ROOT/nemi_vivid_creator" --portrait --camera-distance .52 \
   --asset "$base/asset.json" --appearance "$base/24.json"
@@ -1567,6 +1567,14 @@ Creator opens at rest. For regression, run the full export twice in fresh
 directories, omitting `--blink` on the first run. Compare with
 `node tests/vivid/nobody_blink.mjs build/open build/blinking`.
 Run the separate relief comparison without eyelid targets.
+
+Add `--pores` with `--skin` to sample the source UV metric, groove
+orientation, regional pore density, diameter, depth and elongation.
+The offline bridge generates one deterministic 2048² tangent normal
+texture and one 256² roughness texture from regional oiliness. The
+same UVs follow the moving face. This approximates the resting skin
+surface and does not simulate strain-dependent pore deformation.
+VIVID uses the normal strength and pore controls on the live material.
 
 Add `--strand-light` with `--groom --skin` to export glTF tangent frames
 for Chestnut and Ash. In these two materials U follows the strand and

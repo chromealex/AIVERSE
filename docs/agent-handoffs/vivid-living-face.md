@@ -169,3 +169,10 @@ and test both densities, rotated key, face controls and reset.
 Match the measured portrait's finite studio reflection from Nobody.
 Preserve existing unmarked eyes, eyelid closure and the catalog rig.
 Check GLSL and Metal, rotation of the key, gaze, blink and four ages.
+
+### Skin surface sampling
+
+Use the source region weights, pore dimensions and oiliness to bake
+a tangent normal and a glTF roughness map. Keep UV detail registered
+across morphs. Check the source measurements, deterministic output,
+light response and the rendered difference on four ages.

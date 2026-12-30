@@ -1027,9 +1027,12 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
         m.roughness=rough;
         // SG_SURFACE assigns roughness after PBR sampling. Leave that output
         // unset for mapped skin so the native factor multiplies the atlas.
-        const bool mapped=portrait && m.mrTex>=0;
+        const bool mapped=(portrait || ageAtlas) && m.mrTex>=0;
+        // The pore baker integrates a texel footprint. Signal standard
+        // mip filtering in the skin-only spare component. Contact uses xyz.
+        if(ageAtlas)m.fixedLight.w=mapped && m.normalTex>=0 && !bakeSize ? -1.f : 0.f;
         if(mapped && m.normalTex>=0)
-            m.normalScale=std::min(2.f,m.normalScale*(.35f+value("skin.pores")));
+            m.normalScale=std::min(2.f,m.normalScale*((ageAtlas?1.35f:.35f)+value("skin.pores")));
         m.shaderGraph=g.finish(g.binary("setAlpha",g.scalarOp("clamp",color),alpha),mapped?std::string{}:surfaceRoughness.empty()?c(rough):surfaceRoughness);
         if(bakeSize)detail::bakeMaterial(model,m,g.graph,bakeSize,pigmentPass.get());
     }

@@ -223,6 +223,7 @@ void test() {
             head.meshes.resize(1);head.meshes[0].name="VividHead";
             head.materials.resize(3);
             head.materials[0].name="VIVID_AGE_Skin";head.materials[0].baseTex=0;
+            head.materials[0].normalTex=1;head.materials[0].mrTex=2;
             head.materials[1].name="Chestnut";head.materials[1].baseColor={.038f,.021f,.014f,1};
             head.materials[2].name="Ash";head.materials[2].baseColor={.26f,.226f,.187f,1};
             HumanAppearance look;
@@ -232,6 +233,17 @@ void test() {
             for(float years:{8.f,24.f,58.f,90.f}) {
                 look.values["portrait.age"]=years;
                 applyHumanAppearance(head,look);
+                const auto& skin=head.materials[0];
+                auto plain=source;
+                plain.materials[0].mrTex=-1;
+                applyHumanAppearance(plain,look);
+                const auto& base=plain.materials[0];
+                expect(base.shaderGraph->outputs.count("roughness") && base.normalScale>0 &&
+                       skin.normalTex==1 && skin.mrTex==2 &&
+                       skin.normalScale>base.normalScale && skin.fixedLight.w<0 && base.fixedLight.w==0 &&
+                       skin.normalScale<=2.f && skin.shaderGraph &&
+                       !skin.shaderGraph->outputs.count("roughness"),
+                       "Measured skin lost pore normals or replaced regional oil map");
                 for(int i:{1,2}) {
                     const auto& m=head.materials[i];
                     expect(m.shading==render::ShadingModel::Hair && m.humanProfile.x==.36f &&

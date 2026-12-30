@@ -147,6 +147,74 @@ function reliefNormals(positions, directions, height) {
 
 // Bake upstream pigment fields once. All four tiles use the original
 // 400 mm UV domain. The renderer interpolates their linear reflectances.
+// Region measurements from doku/bolge.ts are per square centimetre,
+// millimetres and micrometres. Sample the source metric in small cells,
+// then integrate an elliptical depression with a finite texel footprint.
+// One resting field follows the mesh through every age and expression.
+function skinSurface(surface, regions) {
+  const size=2048, q=256, pitch=surface.mm/size, cell=surface.mm/q;
+  const stride=1+3*size, normal=Buffer.alloc(size*stride);
+  const oil=new Float32Array(q*q), dx=new Float32Array(size*size), dy=new Float32Array(size*size);
+  let seed=0x73555246, count=0;
+  function random() {
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+    return seed/4294967296;
+  }
+  for(let j=0;j<q;j++) for(let i=0;i<q;i++) {
+    const u=(i+.5)/q,v=(j+.5)/q,weights=surface.agirlik(u,v);
+    // Padding around UV islands may contain overlapping region votes.
+    const total=weights.reduce((s,w)=>s+w,0);
+    assert(total>0 && weights.every(w=>w>=0));
+    const mean=key=>regions.reduce((s,r,k)=>s+weights[k]*r[key],0)/total;
+    oil[j*q+i]=mean('yag');
+    const [a,b,c]=surface.olcek(u,v);
+    const area=Math.max(0,a*c-b*b);
+    const expected=mean('nG')*.01*area*cell*cell;
+    assert(Number.isFinite(expected) && expected<100);
+    const pores=Math.floor(expected+random());
+    if(!pores) continue;
+    const [cos2,sin2]=surface.yonu(u,v);
+    const theta=.5*Math.atan2(sin2,cos2), co=Math.cos(theta), si=Math.sin(theta);
+    const stretch=Math.sqrt(mean('uz')), radius=mean('d')/2.6, depth=mean('Dg')*.001;
+    for(let k=0;k<pores;k++) {
+      const x=(i+random())*size/q-.5,y=(j+random())*size/q-.5;
+      const r=radius*(.75+.5*random());
+      const blur=pitch*pitch*(a*a+2*b*b+c*c)/24;
+      const sx=r*r*stretch*stretch+blur, sy=r*r/(stretch*stretch)+blur;
+      const h=depth*r*r/Math.sqrt(sx*sy);
+      const reach=Math.min(12,Math.ceil(3*Math.sqrt(sx)*(a+c)/(area*pitch)));
+      for(let t=Math.max(0,Math.ceil(y-reach));t<=Math.min(size-1,y+reach);t++)
+        for(let s=Math.max(0,Math.ceil(x-reach));s<=Math.min(size-1,x+reach);s++) {
+          const X=pitch*(a*(s-x)+b*(t-y)),Y=pitch*(b*(s-x)+c*(t-y));
+          const U=X*co+Y*si,V=Y*co-X*si;
+          const d=U*U/sx+V*V/sy;
+          if(d>9)continue;
+          const slope=-h*Math.exp(-.5*d);
+          const gx=slope*(U*co/sx-V*si/sy),gy=slope*(U*si/sx+V*co/sy);
+          // Project into the orthonormal tangent frame of the UV chart.
+          const len=Math.hypot(a,b);
+          dx[t*size+s]+=(a*gx+b*gy)/len;
+          dy[t*size+s]+=(a*gy-b*gx)/len;
+        }
+      count++;
+    }
+  }
+  for(let i=0;i<size*size;i++) {
+    const pos=1+3*i+Math.floor(i/size), scale=127.5/Math.hypot(1,dx[i],dy[i]);
+    normal[pos]=Math.round(127.5+scale*dx[i]);
+    normal[pos+1]=Math.round(127.5+scale*dy[i]);
+    normal[pos+2]=Math.round(127.5+scale);
+  }
+  const mr=Buffer.alloc((3*q+1)*q);
+  for(let i=0;i<q*q;i++) {
+    const pos=1+3*i+Math.floor(i/q);
+    mr[pos]=255;
+    mr[pos+1]=Math.round(255*Math.max(0,Math.min(1,1-.32*oil[i])));
+  }
+  console.log('regional pores',count);
+  return {normal:rgbPng(size,normal),roughness:rgbPng(q,mr)};
+}
+
 async function skinForExport() {
   const { yasAc } = await upstream('doku/yasboya.ts');
   const { YAS_BOYA, YAS_KUTU, YAS_ORTA, YAS_BENEK } = await upstream('doku/yasharita.ts');
@@ -158,6 +226,7 @@ async function skinForExport() {
   const { ADAM } = await upstream('sozlesme/kisi.ts');
   const { deriRengi, srgb, TABLO } = await upstream('cizici/renk.ts');
   const surface = yuzKur(kafaKur(), ADAM);
+  if(process.argv.includes('--pores'))maps=skinSurface(surface,ADLAR.map(name=>BOLGE[name]));
   const adult = ogrenciAc(), detail = ortaAc();
   const layers=includeRelief ? await measuredMarks(adult) : null;
   const nose = ['burunsirti','burunucu','burunkanadi'].map(key=>ADLAR.indexOf(key));
@@ -675,6 +744,8 @@ assert(!strandLight || (process.argv.includes('--groom') && process.argv.include
 const includeGroom = process.argv.includes('--groom');
 if (includeGroom) assert(typeof Float16Array === 'function', 'Node 22 requires --js-float16array');
 const groom = includeGroom ? await groomForExport() : null;
+let maps;
+assert(!process.argv.includes('--pores') || process.argv.includes('--skin'),'--pores requires --skin');
 const skin = process.argv.includes('--skin') ? await skinForExport() : null;
 const includeEyes = process.argv.includes('--eyes');
 if (includeEyes) assert(typeof Float16Array === 'function', 'Node 22 requires --js-float16array');
@@ -854,6 +925,15 @@ for (const age of [8, 24, 90, 58]) {
       gltf.materials[0] = {name: 'VIVID_AGE_Skin', pbrMetallicRoughness: {
         baseColorTexture: {index}, metallicFactor: 0, roughnessFactor: 0.62
       }};
+    }
+    if(maps) {
+      function texture(uri,bytes) {
+        writeFileSync(join(live,uri),bytes);
+        const source=gltf.images.push({uri})-1;
+        return {index:gltf.textures.push({source})-1};
+      }
+      gltf.materials[0].normalTexture=texture('pores.png',maps.normal);
+      gltf.materials[0].pbrMetallicRoughness.metallicRoughnessTexture=texture('oil.png',maps.roughness);
     }
     if(process.argv.includes('--blink'))await exportBlinks(gltf,mesh,data=>{
       const view=bufferViews.push({buffer:0,byteOffset:size,byteLength:data.byteLength})-1;
