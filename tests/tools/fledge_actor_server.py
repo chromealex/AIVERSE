@@ -28,17 +28,17 @@ def port():
     raise RuntimeError("no adjacent UDP and TCP ports")
 
 
-def baseline(exe, root):
+def baseline(exe, root, checksum):
     proc = subprocess.run([exe, "--project", ".", "--loopback", "--port", str(port()), "--ticks", "60"],
                           cwd=root, text=True, capture_output=True, timeout=120)
     assert proc.returncode == 0, (proc.returncode, proc.stderr[-250:])
     last = proc.stdout.splitlines()[-1]
-    assert last == "ticks=60 checksum=8766335436372162831 rejected=0", last
+    assert last == f"ticks=60 checksum={checksum} rejected=0", last
     print(last, flush=True)
     return last
 
 
-def exchange(exe, root, probe):
+def exchange(exe, root, probe, objects):
     token = "local-probe"
     (root / "ticket.txt").write_text(token + "\n", encoding="ascii")
     table = root / "tickets.json"
@@ -64,6 +64,8 @@ def exchange(exe, root, probe):
         for protocol, number in (("udp", n), ("ws", n + 1)):
             revoke = protocol == "ws"
             command = [probe, ".", f"{protocol}://127.0.0.1:{number}", "ticket.txt"]
+            if objects:
+                command.append("--expect-objects")
             if revoke:
                 command.append("--expect-revoke")
             with subprocess.Popen(command, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -94,13 +96,21 @@ if __name__ == "__main__":
     parser.add_argument("runner", type=Path)
     parser.add_argument("--native", type=Path)
     parser.add_argument("--probe", type=Path)
+    parser.add_argument("--native-probe", action="store_true", help="SessionProbe lacks --expect-objects")
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory() as folder:
-        root = Path(folder)
-        for name, doc in (("rules", RULES), ("map", MAP)):
-            (root / (name + ".json")).write_text(json.dumps(doc), encoding="utf-8")
-        result = baseline(args.runner.resolve(), root)
-        if args.native:
-            assert baseline(args.native.resolve(), root) == result
-        if args.probe:
-            exchange(args.runner.resolve(), root, args.probe.resolve())
+    gear = {"actor": dict(RULES["actor"], mechanics={"enabled": True})}
+    objects = dict(MAP, loot=[{"pos": [8, 1, 7], "type": 1, "count": 3},
+                              {"pos": [410, 1, 4], "type": 2, "count": 1}],
+                   vehicles=[{"pos": [18, 1, 15]}, {"pos": [470, 1, 9]}])
+    for rules, level, digest in ((RULES, MAP, 8766335436372162831),
+                                 (gear, objects, 7949285123188010324)):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name, doc in (("rules", rules), ("map", level)):
+                (root / (name + ".json")).write_text(json.dumps(doc), encoding="utf-8")
+            result = baseline(args.runner.resolve(), root, digest)
+            if args.native:
+                assert baseline(args.native.resolve(), root, digest) == result
+            if args.probe:
+                exchange(args.runner.resolve(), root, args.probe.resolve(),
+                         level is objects and not args.native_probe)

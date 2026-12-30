@@ -64,7 +64,7 @@ fn open(a:Args,read:fn(str)->str!) -> Server! {
 	let level = data.parse(p.map_)?
 	let config = actor_rules.read(p.rules)?
 	if config.mode!="deathmatch"||setup.grid_content(rules,level)||data.has_name(level,"world") {
-		fail("actor server requires a nonpersistent character-only deathmatch")
+		fail("actor server requires a nonpersistent deathmatch")
 	}
 	let wish = setup.Wish {rules:p.rules,map_:p.map_,seed:a.seed,rate:config.rate,
 		delay:0,ways:-1,host:none,script:none,record:false,role:run.Role.Authority}

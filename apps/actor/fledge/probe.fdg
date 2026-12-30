@@ -32,8 +32,10 @@ fn _token(path:str) -> str! {
 fn _now() -> long = long(time.monotonic()/1000000)
 
 fn _remote(argv:[str]) -> ! {
-	if len(argv)<3||len(argv)>4||len(argv)==4&&argv[3]!="--expect-revoke" {
-		fail("usage: actor-probe PROJECT ADDRESS TICKET_FILE [--expect-revoke]")
+	let revoke = len(argv)>3&&argv[len(argv)-1]=="--expect-revoke"
+	let objects = len(argv)>3&&argv[3]=="--expect-objects"
+	if len(argv)!=3+(objects ? 1 : 0)+(revoke ? 1 : 0) {
+		fail("usage: actor-probe PROJECT ADDRESS TICKET_FILE [--expect-objects] [--expect-revoke]")
 	}
 	let project = actor_project.read_project(name=>_read(fs.join(argv[0],name)),0)?
 	let id = wire.content(data.parse(project.rules)?,data.parse(project.map_)?)
@@ -50,7 +52,12 @@ fn _remote(argv:[str]) -> ! {
 		c.conn.close()
 		if let view = c.latest {
 			if view.slot!=1||view.ack<=20 { fail("missing slot 1 input acknowledgements") }
-			if connected!=(len(argv)==3) { fail("unexpected connection state") }
+			if objects {
+				if len(view.loot)!=1||view.loot[0].kind!=1||view.loot[0].count!=3||len(view.cars.owner)!=1 {
+					fail("unexpected items or vehicles inside interest radius")
+				}
+			}
+			if connected==revoke { fail("unexpected connection state") }
 			print("Local profile ticket: authority slot 1, acknowledged inputs OK")
 			return
 		}
