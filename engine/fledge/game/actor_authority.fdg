@@ -3,6 +3,8 @@
 // gameplay and movement. Bind only an already admitted connection to a slot.
 use archive as io
 use game/actor
+use game/actor_commander as commander
+use lockstep_mode
 use game/actor_host as host
 use game/actor_land as land
 use game/actor_people as people
@@ -17,16 +19,17 @@ use snapshot_delta as delta
 
 struct Peer {
 	slot:int, conn:net.Conn, inputs:[command.Command]
-	last_received,born:long, ready:bool, sender:delta.Sender
+	last_received,born:long, ready:bool, sender:delta.Sender, observer:commander.Seat?
 }
 
 struct Server {
 	m:run.Run, h:host.Host, content:u64, peers:[Peer]
-	rejected:long, staged:bool
+	rejected:long, staged:bool, feed:commander.Feed?
 }
 
 fn server(m:run.Run,h:host.Host,content:u64) -> Server =
-	Server {m,h,content,peers:[],rejected:0,staged:false}
+	Server {m,h,content,peers:[],rejected:0,staged:false,
+		feed:h.rules.commanders&&lockstep_mode.SUPPORTED&&h.land==none&&h.regions==none ? commander.feed() : none}
 
 fn occupied(s:Server,slot:int) -> bool =
 	any(s.peers,p=>p.slot==slot&&p.conn.state()!=net.ConnState.Closed)
@@ -36,14 +39,28 @@ fn attach(s:Server,slot:int,c:net.Conn) -> bool {
 		c.close()
 		return false
 	}
-	push(s.peers,Peer {slot,conn:c,inputs:[],last_received:wire.last(s.h.people,slot),born:0,ready:false,sender:delta.new_sender(32)})
+	push(s.peers,Peer {slot,conn:c,inputs:[],last_received:wire.last(s.h.people,slot),born:0,ready:false,sender:delta.new_sender(32),observer:none})
 	return true
 }
 
 fn _message(s:Server,p:Peer,bytes:[u8]) -> bool {
 	let a = io.reader(bytes)
 	let kind = wire.header(a,0)
-	if !p.ready&&(kind==wire.HELLO||kind==5||kind==6) {
+	if let seat = p.observer {
+		if let f = s.feed { return a.ok&&commander.message(f,s.m,p.conn,seat,p.slot,s.h.rules.snapshots,kind,bytes) }
+		return false
+	}
+	if !p.ready&&kind==commander.HELLO {
+		let id = io.unsigned(a,0)
+		if !a.ok||io.left(a)!=0||id!=s.content||s.feed==none||!commander.send_match(s.m,p.conn,p.slot,s.h.rules.snapshots) {
+			p.conn.close()
+			return false
+		}
+		p.observer = commander.seat(s.m.g.tick)
+		p.ready = true
+		return true
+	}
+	if !p.ready&&(kind==wire.HELLO||kind==5) {
 		let id = io.unsigned(a,0)
 		if kind!=wire.HELLO||!a.ok||io.left(a)!=0||id!=s.content { p.conn.close(); return false }
 		p.ready = true
@@ -64,6 +81,7 @@ fn _message(s:Server,p:Peer,bytes:[u8]) -> bool {
 
 fn _give(s:Server,c:command.Command) {
 	c.tick = s.m.g.tick
+	if let f = s.feed { push(f.staged,command.clone_command(c)) }
 	run.inject(s.m,c)
 }
 
@@ -73,7 +91,7 @@ fn poll(s:Server,now:long) {
 		p.conn.update(now)
 		if !p.ready&&now+1-p.born>10000 { p.conn.close() }
 		for _ in 0..64 {
-			if p.conn.size()>256 { s.rejected+=1; p.conn.close(); break }
+			if p.conn.size()>(p.observer==none ? 256 : commander.MAX_ORDER) { s.rejected+=1; p.conn.close(); break }
 			if let b = net.hear(p.conn) {
 				if !_message(s,p,b) { s.rejected+=1 }
 			} else { break }
@@ -84,11 +102,12 @@ fn poll(s:Server,now:long) {
 		if p.conn.state()!=net.ConnState.Closed { continue }
 		p.conn.close()
 		lost = true
-		if p.ready {
+		if p.ready&&p.observer==none {
 			let actors = s.h.people
 			let k = p.slot
 			let args:[long] = [0,0,num.steps(people.yaw(actors,k)),num.steps(people.pitch(actors,k)),0,0,0,0]
-			_give(s,wire.keys(k,(wire.last(actors,k)+1)&4294967295,args))
+			let release = wire.keys(k,(wire.last(actors,k)+1)&4294967295,args)
+			if let f = s.feed { push(f.released,release) } else { _give(s,release) }
 		}
 	}
 	if lost { s.peers = filter(s.peers,p=>p.conn.state()!=net.ConnState.Closed) }
@@ -96,10 +115,15 @@ fn poll(s:Server,now:long) {
 
 fn broadcast(s:Server) {
 	if !any(s.peers,p=>p.ready) { return }
+	if let f = s.feed {
+		for payload in commander.take_frames(f) {
+			for p in s.peers { if p.observer!=none { net.say(p.conn,payload) } }
+		}
+	}
 	let all_ = wire.objects(s.h)
 	let winner = run.result(s.m)
 	for p in s.peers {
-		if !p.ready { continue }
+		if !p.ready||p.observer!=none { continue }
 		if let records = wire.view(s.h,all_,p.slot,winner) {
 			let bytes = delta.packet(p.sender,s.m.g.tick,records)
 			if len(bytes)==0||len(bytes)+9>wire.MAX_BYTES { continue }
@@ -114,18 +138,40 @@ fn broadcast(s:Server) {
 fn step(s:Server) -> bool {
 	if !s.staged {
 		if !run.is_ready_to_step(s.m) { return false }
+		if let f = s.feed {
+			for release in f.released { _give(s,release) }
+			f.released = []
+		}
 		for p in s.peers {
 			if p.ready&&len(p.inputs)>0 {
 				_give(s,p.inputs[0])
 				p.inputs = p.inputs[1..]
 			}
 		}
+		if s.feed!=none {
+			for p in s.peers {
+				if let seat = p.observer {
+					let n = min(len(seat.orders),commander.PER_TICK)
+					for i in 0..n { _give(s,seat.orders[i]) }
+					if n>0 { seat.orders = seat.orders[n..] }
+				}
+			}
+		}
 		s.staged = true
 	}
+	let before = s.m.g.tick
 	if !run.step(s.m) { return false }
 	s.staged = false
 	let tick = s.m.g.tick
 	let r = s.h.rules
+	if let f = s.feed {
+		commander.executed(f,s.m,before,any(s.peers,p=>p.observer!=none))
+		for p in s.peers {
+			if let seat = p.observer {
+				if tick-seat.confirmed>commander.SILENCE*s.m.g.tick_rate { p.conn.close() }
+			}
+		}
+	}
 	if tick*r.snapshots/r.rate!=(tick-1)*r.snapshots/r.rate { broadcast(s) }
 	return true
 }

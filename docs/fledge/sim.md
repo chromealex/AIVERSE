@@ -886,3 +886,8 @@ against the native encoder including sparse traversal and malformed tails.
 Shared combat and path workers. Follow the [shared arena fixture](../agent-handoffs/fledge-sim-shared-crowd.md)
 for 240 guards, changing worker counts and rollback. Exercise projectile,
 blade, grenade, body, character type and save checks against native results.
+
+Commander seats in deterministic shared arenas. Send a full match and
+tick commands using the protocol 6 [commander channel](../agent-handoffs/fledge-sim-actor-commander.md).
+Test joining during play, identity checks, restarts on checksum mismatch,
+walker release and commander silence. Keep streamed and persistent maps out.

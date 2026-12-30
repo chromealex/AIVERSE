@@ -1,5 +1,6 @@
 // tests/shared_match_test.cpp arena and crowdOnWorkers.
 use game/actor_wire as wire
+use shared_arena_fixture as scene
 use match_people as keys
 use game/system_access as access
 use game/actor_people as people
@@ -16,28 +17,16 @@ use game/vec
 use game_data as data
 use game/pairs
 
-const RULES = @"{""victory"":{""mode"":""survive"",""seconds"":3000},""resources"":{""gold"":{""kind"":""stock""}},
-	""armorTypes"":[""flesh"",""stone""],""damageTable"":{""bullet"":{""stone"":0.5},""arrow"":{""flesh"":1}},
-	""types"":{
-		""guard"":{""health"":{""max"":100,""armorType"":""flesh""},""move"":{""speed"":2,""radius"":0.4},""sight"":8,
-			""weapons"":[{""id"":""bow"",""range"":6,""damage"":10,""cooldown"":1,""damageType"":""arrow""}]},
-		""porter"":{""health"":{""max"":100,""armorType"":""flesh""},""move"":{""speed"":2,""radius"":0.4},""sight"":8},
-		""keep"":{""health"":{""max"":200,""armorType"":""stone""},""structure"":{""footprint"":[4,2]}}},
-	""actor"":{""tickRate"":20,""mode"":""deathmatch"",""worldLimit"":128,""roundTicks"":1000000,""respawnTicks"":40,
-		""weapon"":{""damage"":25,""intervalTicks"":4,""damageType"":""bullet""}}}"
-const MAP = @"{""size"":[32,32],""players"":[{""team"":1},{""team"":2}],""spawns"":[[8.5,0.01,4.5],[28.5,0.01,28.5]],
-	""colliders"":[{""id"":1,""min"":[-64,-2,-64],""max"":[96,0,96]}]}"
-
 fn _missing(name:str) -> str! { fail(name) }
 
 fn _extra(text:str) -> data.Node! {
-	let rules = data.parse(RULES)?
+	let rules = data.parse(scene.RULES)?
 	let more = data.parse(text)?
 	for i in 0..len(more.names) { data.put(data.member(rules,"actor"),more.names[i],more.items[i]) }
 	return rules
 }
 
-fn _arena(text:str) -> fps.Match! = fps._shared(_extra(text)?,data.parse(MAP)?,7,20,-1,_missing)?
+fn _arena(text:str) -> fps.Match! = fps._shared(_extra(text)?,data.parse(scene.MAP)?,7,20,-1,_missing)?
 
 fn _at(x,z:int) -> vec.V3 = vec.V3 {x:num.of(x),y:num.zero(),z:num.of(z)}
 fn _ahead(z:int) -> vec.V3 = vec.V3 {x:num.ratio(17,2),y:num.zero(),z:num.of(z)}
@@ -66,7 +55,7 @@ fn _input(a:fps.Match,seat,ahead:int,yaw:num.Num,buttons,action:int) {
 
 fn _crowd(workers:int,changing:bool) -> [long]! {
 	let rules = _extra(@"{""respawnTicks"":10}")?
-	let doc = data.parse(MAP)?
+	let doc = data.parse(scene.MAP)?
 	data.put(doc,"size",data.parse("[64,64]")?)
 	data.put(doc,"spawns",data.parse("[[24.5,0.01,32.5],[40.5,0.01,32.5]]")?)
 	push(data.member(doc,"colliders").items,data.parse(@"{""id"":2,""min"":[28,0,24],""max"":[36,4,25]}")?)
@@ -201,9 +190,9 @@ test "shared crowd authored character type has a separate HP scale and cannot dr
 	if let _ = _arena(@"{""unitType"":""porter""}") { assert false }
 	else why { refused = contains(why,"unitType") }
 	assert refused
-	let rules = data.parse(RULES)?
+	let rules = data.parse(scene.RULES)?
 	data.put(data.member(rules,"types"),"character",data.parse(@"{""health"":{""max"":350,""armorType"":""flesh""},""move"":{""speed"":0,""radius"":0.3}}")?)
-	let a = fps._shared(rules,data.parse(MAP)?,7,20,-1,_missing)?
+	let a = fps._shared(rules,data.parse(scene.MAP)?,7,20,-1,_missing)?
 	_place(a,"guard",2,_ahead(9))
 	for _ in 0..15 { assert run.step(a.r) }
 	let self = shared_match.character_units(a.r.g,2)[0]
