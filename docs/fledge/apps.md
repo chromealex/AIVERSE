@@ -982,3 +982,6 @@ under quiet and normal loading. Verify no replay is created on failure.
 Compiled Lua return values. Compare a payout that passes three values
 from a helper into game.give against the unmodified Income report in
 both capped and uncapped matches.
+
+Headless fallback linkage. Exercise the actor and streamed-content dependencies
+of the selected program across AUTO cache changes, including a missing compiler.

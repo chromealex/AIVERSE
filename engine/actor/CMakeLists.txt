@@ -75,8 +75,8 @@ if(NEMI_BUILD_TESTS AND TARGET nemi_editor_core AND NOT EMSCRIPTEN)
     set_tests_properties(world_operator_jobs PROPERTIES LABELS "EDITOR;PERSISTENCE" TIMEOUT 30)
 endif()
 
-if(TARGET nemi_headless AND NOT NEMI_FLEDGE_HEADLESS)
-    target_link_libraries(nemi_headless PRIVATE nemi_actor nemi_content_reader)
+if(TARGET nemi_headless)
+    nemi_link_headless_actor(${_use_fledge_headless})
 endif()
 
 if(NEMI_BUILD_TESTS)

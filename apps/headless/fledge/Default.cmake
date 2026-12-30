@@ -131,3 +131,10 @@ function(nemi_select_headless result)
         message(FATAL_ERROR "Set NEMI_FLEDGE_SOURCE to the complete source checkout with release compiler ${pin}")
     endif()
 endfunction()
+
+# ActorRunner.h installs the project's content reader. Only main.cpp uses it.
+function(nemi_link_headless_actor standalone)
+    if(NOT standalone)
+        target_link_libraries(nemi_headless PRIVATE nemi_actor nemi_content_reader)
+    endif()
+endfunction()
