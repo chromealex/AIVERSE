@@ -1,4 +1,4 @@
-"""Automatic deterministic lab selection and stale-input rejection."""
+"""Automatic fixed and float lab selection and stale-input rejection."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -12,8 +12,8 @@ def test_auto(base, compiler):
     repo = LAB.parents[3]
     build = base / "selection"
     for project, mode, expected in (
-            (LAB, "deterministic", "ON"), (LAB, "float", "OFF"),
-            (LAB / "bench", "deterministic", "ON"), (LAB / "bench", "float", "OFF")):
+            (LAB, "deterministic", "ON"), (LAB, "float", "ON"),
+            (LAB / "bench", "deterministic", "ON"), (LAB / "bench", "float", "ON")):
         subprocess.run(["cmake", "-S", repo / "tests/tools/fledge_headless_targets",
                         "-B", build, f"-DNEMI_CONTENT_DIR={project}", "-DEXPECT=TRACK",
                         f"-DNEMI_FLEDGE_SOURCE={compiler}", f"-DNEMI_NUMERIC_MODE={mode}"],

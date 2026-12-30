@@ -76,7 +76,7 @@ function(nemi_headless_default result)
         if(extensions AND NOT NEMI_FLEDGE_RULES AND _content_parent STREQUAL "${PROJECT_SOURCE_DIR}/demos")
             # headless_data checks the exact project, single view and all maps.
             set(binding --view-only)
-        elseif(extensions AND NOT NEMI_FLEDGE_RULES AND NEMI_NUMERIC_MODE STREQUAL "deterministic"
+        elseif(extensions AND NOT NEMI_FLEDGE_RULES
                AND (NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/tests/checksums/games/lua_lab"
                     OR NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/tests/checksums/games/lua_lab/bench"))
             set(binding --bound --lab)
