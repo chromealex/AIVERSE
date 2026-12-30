@@ -3,6 +3,8 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-clients-path-reuse.md",
+    "tests/fledge/modules/path_reuse_test.fdg",
     "docs/agent-handoffs/fledge-clients-twin-redefine.md",
     "tests/fledge/modules/twin_redefine_test.fdg",
     "docs/agent-handoffs/fledge-clients-twin-admission.md",

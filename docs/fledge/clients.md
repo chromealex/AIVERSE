@@ -992,6 +992,13 @@ through `match_host.load` before applying overrides and the default
 desk after the secure listener reports its port. The four focused cases
 passed in fixed and float modes, with no network or key access.
 
+### Reuse path masks and moving orders
+
+Keep the flat and planetary masks read-only during a batch, refresh
+dirty cells before dispatch, and reuse the output buffer on the
+synchronous path. Check ongoing moves, blocked paths and lane parity
+in the [path reuse tests](../agent-handoffs/fledge-clients-path-reuse.md).
+
 ### Avoidance workspace
 
 Reuse the alliance table and cell grid across movement ticks of one game.

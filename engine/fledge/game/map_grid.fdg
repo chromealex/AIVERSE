@@ -1038,6 +1038,9 @@ fn steps_for(me: MapGrid, layer: int) -> Steps {
 	var c: StepMaskCache? = none
 	for e in me.step_masks {
 		if e.layer==layer&&e.slope_limit==limit {
+			// A clean flat cache has no rectangle to refresh. Avoid building
+			// the terrain and walker descriptors for another line test.
+			if me.surf==none&&e.dx0>e.dx1 { return Steps {steps:e.mask,open:e.pass} }
 			c = e
 			break
 		}
@@ -1187,8 +1190,10 @@ fn land(me: MapGrid, steps: [u8], open: [u8], body: int) -> map_ways.MapLand {
 	let l = map_ways.new_map_land()
 	l.width = me.w
 	l.height = me.h
-	l.steps = steps[0..(len(steps)>0 ? n : 0)]
-	l.open = open[0..(len(open)>0 ? n : 0)]
+	// MapGrid::land borrows the masks. The solver only reads them and
+	// solve_paths refreshes all masks before starting its parallel loop.
+	l.steps = len(steps)==n||len(steps)==0 ? steps : steps[0..n]
+	l.open = len(open)==n||len(open)==0 ? open : open[0..n]
 	if me.surf==none {
 		return l
 	}
@@ -1795,11 +1800,13 @@ fn find_path(me: MapGrid, from: vec.V3, to: vec.V3, layer: int, out: [vec.V3], m
 	j.max_nodes = max_nodes
 	j.clear = clear
 	j.soft = use_soft
+	// Synchronous open_job clears this path even on early return.
+	// Deferred jobs keep their own results until the batch joins.
+	j.out = out
 	if !open_job(me, j) {
 		solve_path(me, j, me.search)
 		count_path(me, j)
 	}
-	pairs.become(out, j.out)
 	_end_path(me, start)
 	return j.found
 }

@@ -1596,11 +1596,12 @@ fn sys_orders(g: game.Game) {
 		if i>=len(g.mobile.owner) { break }
 		let e = g.mobile.owner[i]
 		let m = pools.at(g.mobile, i)
+		if m.moving { continue }
 		let u = pools.row_at(g.unit, e.index)
 		if u<0 { continue }
 		let tr = pools.row_at(g.transform, e.index)
 		if tr<0 { continue }
-		if m.moving||(g.unit.data[u].flags&components.UNIT_OFF_MAP)!=0||(rules.types[g.unit.data[u].type_].layer&game_data.LAYER_GROUND)==0 {
+		if (g.unit.data[u].flags&components.UNIT_OFF_MAP)!=0||(rules.types[g.unit.data[u].type_].layer&game_data.LAYER_GROUND)==0 {
 			continue
 		}
 		map_grid.cell_xy(g_, g.transform.data[tr].pos, x, y)
@@ -1654,8 +1655,14 @@ fn sys_orders(g: game.Game) {
 		if len(q0)==0 {
 			continue
 		}
-		let o = components.clone_order(q0[0])
-		let move_order = o.type_==components.OrderType.Move
+		let first = q0[0]
+		let move_order = first.type_==components.OrderType.Move
+		// A started Move only tests Mobile.moving. No order writes or
+		// flush barrier while it continues (Move is paths_may_wait).
+		if move_order&&first.state!=0 {
+			if let m = pools.find(g.mobile,e) { if m.moving { continue } }
+		}
+		let o = components.clone_order(first)
 		batch.collecting = parallel_paths&&paths_may_wait(o.type_)
 		if !batch.collecting {
 			flush_paths(g)
