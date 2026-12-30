@@ -210,9 +210,13 @@ fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, w
 	if a.profile { r.clock = [time.monotonic] }
 	let rep = files.recording(r, build, project.module, project.rules_path, project.map_path, text)
 	if a.load_file!="" {
-		if let note = saves.load(r, a.load_file, read) {
-			if !a.quiet { push(lines, note) }
-		} else why { return Reply { code: 2, out: why, error: "" } }
+		let loaded = saves.load_report(r, a.load_file, read)
+		if !a.quiet&&loaded.note!="" { push(lines, loaded.note) }
+		if loaded.failure!="" { push(lines, loaded.failure) }
+		if loaded.failure!=""||loaded.error!="" {
+			let error = loaded.error=="" ? "" : "error: "+loaded.error
+			return Reply { code: 2, out: join(lines, "\n"), error }
+		}
 	}
 	let verification = match restore.begin(a, r, () => projects.open(a, text)?.run) {
 		ok(value) => value

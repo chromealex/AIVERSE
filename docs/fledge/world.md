@@ -736,3 +736,9 @@ Publish the active forest's moving bodies before retiring standing source
 colliders. Read body-local snapshots, sample PHYSIS with the correct world
 offset and prepare motion checkpoints for the existing atomic commit.
 See [consequence publisher](../agent-handoffs/fledge-world-consequence-publisher.md).
+
+### Headless save loading diagnostics
+
+Preserve the native sequence of setup, match load, optional AI restore
+and exit. Test malformed AI JSON, invalid encodings and state failures
+in both output modes. See [headless load](../agent-handoffs/fledge-world-headless-load.md).

@@ -35,8 +35,7 @@ fn save(r: match_run.Run, path: str, write: fn(str, [u8]) -> bool) -> str! {
 	return $"Saved {path}: t={seconds}s, {len(bytes)} bytes, checksum {sum}"
 }
 
-fn _restore(r: match_run.Run, bytes: [u8]) -> ! {
-	let st = data.parse(str(bytes))?
+fn _restore(r: match_run.Run, st: data.Node) -> ! {
 	for p in match_run.seats(r) {
 		let text = data.text_in(st, str(p.slot), "")
 		if text=="" { continue }
@@ -55,17 +54,30 @@ fn _restore(r: match_run.Run, bytes: [u8]) -> ! {
 	}
 }
 
-fn load(r: match_run.Run, path: str, read: fn(str) -> [u8]!) -> str! {
-	// As with the old streams, absent main data goes to the archive reader as
-	// an empty file. Missing bot data is allowed, malformed bot data is not.
+// main.cpp announces the loaded simulation before reading the optional AI
+// file. A JSON exception goes to stderr, while archive failures go to stdout.
+struct Load { note, failure, error: str }
+
+fn load_report(r: match_run.Run, path: str, read: fn(str) -> [u8]!) -> Load {
+	let report = Load { note:"", failure:"", error:"" }
 	let why = match_run.read(r, read(path)??[])
-	if why!="" { fail("Load failed: "+why) }
-	if let bytes = read(path+".ai") {
-		if let _ = _restore(r, bytes) {} else error {
-			if starts_with(error, "Load failed: ") { fail(error) }
-			fail("Load failed: "+error)
-		}
+	if why!="" {
+		report.failure = "Load failed: "+why
+		return report
 	}
 	let seconds = r.g.tick/r.g.tick_rate
-	return $"Loaded {path}: t={seconds}s"
+	report.note = $"Loaded {path}: t={seconds}s"
+	if let bytes = read(path+".ai") {
+		if let st = data.parse(str(bytes)) {
+			if let _ = _restore(r,st) {} else problem { report.failure = problem }
+		} else problem { report.error = problem }
+	}
+	return report
+}
+
+fn load(r: match_run.Run, path: str, read: fn(str) -> [u8]!) -> str! {
+	let report = load_report(r,path,read)
+	if report.failure!="" { fail(report.failure) }
+	if report.error!="" { fail("Load failed: "+report.error) }
+	return report.note
 }
