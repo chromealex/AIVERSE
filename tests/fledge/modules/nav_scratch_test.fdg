@@ -1,0 +1,74 @@
+use game/map_grid as grid
+use game/nav_mesh as mesh
+use game/num
+use game/pairs
+use game/vec
+
+fn _map() -> grid.MapGrid {
+	let g = grid.new_map_grid()
+	grid.map_grid_init(g,32,16)
+	grid.block(g,12,4,3,7,1)
+	grid.block(g,18,0,2,7,1)
+	return g
+}
+
+test "nav scratch discards unfinished rooms and door samples on a new query" {
+	let g = _map()
+	let a = grid.cell_center(g,1,7)
+	let b = grid.cell_center(g,29,7)
+	let m = grid.nav_for(g,1)
+	let path:[vec.V3] = []
+	let corridor:[u32] = []
+	let via:[u32] = []
+	let q = mesh.new_query()
+	q.margin = num.zero()
+	for best in [false,true,false] {
+		q.best_corridor = best
+		q.max_visits = 0
+		assert !mesh.find_path(m,a,b,q,path,corridor,via)
+		assert len(path)==0&&len(corridor)==0&&len(via)==0
+		q.max_visits = 100
+		let cold = grid.nav_for(_map(),1)
+		let points:[vec.V3] = []
+		let rooms:[u32] = []
+		let doors:[u32] = []
+		assert mesh.find_path(cold,b,a,q,points,rooms,doors)
+		for j in 0..3 {
+			assert mesh.find_path(m,b,a,q,path,corridor,via)
+			assert len(path)==len(points)&&len(corridor)==len(rooms)&&len(via)==len(doors)
+			for i in 0..len(path) { assert path[i]==points[i] }
+			for i in 0..len(rooms) { assert corridor[i]==rooms[i]&&via[i]==doors[i] }
+		}
+		assert len(pairs.the(m.prepared).frontier.slots)>0
+		q.area_mask = 0
+		assert !mesh.find_path(m,b,a,q,path,corridor,via)
+		q.area_mask = ~0
+	}
+}
+
+test "nav scratch preserves jump IDs and a previous result across failed routes" {
+	let g = _map()
+	grid.block(g,16,0,1,16,1)
+	let m = grid.nav_for(g,1)
+	let a = grid.cell_center(g,1,7)
+	let b = grid.cell_center(g,29,7)
+	let q = mesh.new_query()
+	let r = mesh.new_route()
+	assert !mesh.find_route(m,a,b,q,r)
+	let link = mesh.new_mesh_link()
+	link.from = a
+	link.to = b
+	link.enabled = true
+	link.bidirectional = true
+	mesh.set_links(m,[link])
+	assert mesh.find_route(m,a,b,q,r)
+	assert len(r.legs)==3&&r.legs[1].link==0&&!r.legs[1].reverse
+	assert r.via[1]==mesh.VIA_LINK
+	let next = mesh.new_route()
+	assert mesh.find_route(m,b,a,q,next)
+	assert next.via[1]==(mesh.VIA_LINK|mesh.VIA_REVERSE)
+	mesh.set_link_enabled(m,0,false)
+	assert !mesh.find_route(m,b,a,q,next)
+	assert r.legs[1].points[0]==a&&r.legs[1].points[1]==b
+	assert r.via[1]==mesh.VIA_LINK
+}

@@ -65,6 +65,7 @@ struct SearchData {
 	crossings: composite_planner.Crossings?
 	rooms: [engine_path.Room]
 	doors: [engine_path.Door[num.Num]]
+	frontier: engine_path.Frontier[num.Num]
 	book: engine_path.Book[num.Num]
 	row, ways: [int]
 }
@@ -500,7 +501,7 @@ fn _prepare(me: Mesh) -> SearchData {
 	let rooms = map(me.rooms, r => engine_path.Room { x0: r.x0, z0: r.z0, x1: r.x1, z1: r.z1, area: r.area, first: r.first })
 	let doors = map(me.doors, d => engine_path.Door { line: d.line, low: d.low, high: d.high, y: d.y, owner: d.owner, to: d.to, marks: d.marks, push_low: d.push_low, push_high: d.push_high })
 	let marks: [engine_path.Mark[num.Num]] = []
-	let data = SearchData {rooms, doors, crossings:none, book:engine_path.Book {marks, state:[], turn:0}, row:[], ways:[]}
+	let data = SearchData {rooms, doors, crossings:none, frontier:engine_path.Frontier {slots:[],count:0}, book:engine_path.Book {marks, state:[], turn:0}, row:[], ways:[]}
 	me.prepared = data
 	return data
 }
@@ -528,7 +529,7 @@ fn _search(me: Mesh, from, to: vec.V3, start, end: int, q: Query, hops: [engine_
 	}
 	let row = data.row
 	let ways = data.ways
-	let stops = engine_path.find(net, _stop(from), _stop(to), start, end, hops, q.max_visits, best, book, row, ways, answer)
+	let stops = engine_path.find_in(net, _stop(from), _stop(to), start, end, hops, q.max_visits, best, book, row, ways, answer,data.frontier)
 	for i in 0..answer[0].rooms {
 		if let c = corridor { push(c, row[i]) }
 		if let v = via { push(v, long(ways[i])&0xFFFFFFFF) }
