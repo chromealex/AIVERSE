@@ -122,3 +122,14 @@ Renderer3D directional shadows to the portrait and test rotating the
 key independently from the pupil control. Compare the original and new
 renders at four ages including face and neck exposure, eyelids and
 contact reset. Keep the existing Iris preview unchanged.
+
+### First blink latency
+
+Keep the morph shader selected through a zero-weight pose for actors
+that opt in. Verify the first closure before any other edit and after
+age changes, program link counts, startup cost and pixel equality with
+the previous portrait. Preserve static models and the default draw path.
+
+Route measured eyelids through Studio's existing face idle and Animator
+clock. Rebind the age blend on edits and clear it on model replacement.
+Protect authored clips and the comparison view.

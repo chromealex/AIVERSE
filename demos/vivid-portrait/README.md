@@ -96,6 +96,12 @@ submit is the engine callback after the render pass, and RAF is the
 next browser animation callback. None measures GPU completion. Startup
 uses local files and does not predict download time on a public host.
 
+For a full export, set `VIVID_REQUIRE_BLINK=1` for the benchmark.
+It closes and opens the eyes before editing any material. Both this
+first blink and subsequent closures after changing age must reuse
+the morph programs. Compare the first ready time as well, since these
+programs are selected at initial draw.
+
 The benchmark counts WebGL program links between input and submission
 on each visit. Each age edit can link one program per pass
 (colour and, on Nobody, shadow). Dry

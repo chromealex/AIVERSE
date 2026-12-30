@@ -6,6 +6,7 @@
 #include "engine/character/vivid/HumanCreatorWorkbench.h"
 #include "engine/character/vivid/ActorHair.h"
 #include "engine/character/vivid/ActorMouth.h"
+#include "engine/character/vivid/HumanPortraitGaze.h"
 #include "engine/character/vivid/MetaHumanAdapter.h"
 #include "engine/render/RenderDeviceLifetime.h"
 #include "engine/render/ModelAssetProvider.h"
@@ -101,6 +102,7 @@ private:
     render::Pose pose_;
     vivid::ActorHair actorHair_;
     vivid::ActorMouth mouth_;
+    vivid::HumanPortraitBlink lids_;
     int previewClipBase_=-1,activePreviewClip_=-1;
     std::vector<render::mat4> nodeWorld_;
     std::string projectRoot_,guid_;

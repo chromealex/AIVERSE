@@ -40,11 +40,17 @@ public:
         }
         return false;
     }
-    const render::Pose* sample(float amount) {
-        if(pose.empty() || !std::isfinite(amount) || amount<=0)return nullptr;
+    bool available() const { return !pose.empty(); }
+    // Only the four measured channels belong to this overlay. Keep the
+    // animator's transforms, identity, other expressions and rig corrections.
+    bool apply(render::Pose& target,float amount) const {
+        if(!available() || target.size()!=pose.size() || !std::isfinite(amount))return false;
         for(size_t i=0;i<slots.size();++i)
-            pose[node].w[slots[i]]=std::min(amount,1.f)*factors[i];
-        return &pose;
+            target[node].w[slots[i]]=std::clamp(amount,0.f,1.f)*factors[i];
+        return true;
+    }
+    const render::Pose* sample(float amount) {
+        return amount>0 && apply(pose,amount)?&pose:nullptr;
     }
 };
 

@@ -65,6 +65,23 @@ int nemiMain(int,char**) {
             const float data[18]={-1,-1,0,1,-1,0,0,1,.25f, 0,0,0,0,0,0,0,.2f,0};
             {std::ofstream file(root/"content/face.bin",std::ios::binary);
              file.write(reinterpret_cast<const char*>(data),sizeof(data));}
+#if NEMI_VIVID_AGE
+            // A single visible triangle. Only the 58-year blink moves its
+            // tip. All age deltas and other blinks have zero accessors.
+            {std::ofstream file(root/"content/lids.gltf");file<<R"({
+              "asset":{"version":"2.0"},"buffers":[{"uri":"face.bin","byteLength":72}],
+              "bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":36}],
+              "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},
+                           {"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"},
+                           {"componentType":5126,"count":3,"type":"VEC3"}],
+              "materials":[{"name":"Skin","doubleSided":true}],
+              "meshes":[{"name":"VividHead","primitives":[{"material":0,"attributes":{"POSITION":0},
+                "targets":[{"POSITION":2},{"POSITION":2},{"POSITION":2},{"POSITION":2},
+                           {"POSITION":2},{"POSITION":1},{"POSITION":2}]}],
+                "extras":{"targetNames":["VIVID_AGE_8","VIVID_AGE_24","VIVID_AGE_90",
+                  "VIVID_BLINK_8","VIVID_BLINK_24","VIVID_BLINK_58","VIVID_BLINK_90"]}}],
+              "nodes":[{"name":"Face","mesh":0}],"scenes":[{"nodes":[0]}],"scene":0})";}
+#endif
             studio::StudioAssetCatalog catalog(root);
             catalog.rebuild();
             const auto asset=catalog.byPath("face.gltf");
@@ -198,6 +215,42 @@ int nemiMain(int,char**) {
                 renderer.render(gfx::PassDesc{});device->endPass();device->endFrame();
                 NEMI_TEST_CHECK(preview.model()->materials.front().shaderGraph==shader);
             }
+            binding.reset();
+            const auto lids=catalog.byPath("lids.gltf");
+            NEMI_TEST_CHECK(lids.has_value());
+            look={};
+            look.values["portrait.age"]=58;
+            binding.bindAppearance(catalog,lids->guid,binding.revision(),look.toJson());
+            NEMI_TEST_CHECK(waitReady());
+            gfx::TextureDesc td{};
+            td.width=td.height=64;td.renderTarget=true;td.format=gfx::PixelFormat::RGBA8;
+            auto color=device->createTexture(td);
+            td.format=gfx::PixelFormat::Depth;
+            auto depth=device->createTexture(td);
+            NEMI_TEST_CHECK(color.valid() && depth.valid());
+            auto sample=[&](float dt){
+                auto read=preview.acquireRead();
+                device->beginFrame(64,64);
+                render::Camera camera;camera.distance=4;camera.pitch=camera.yaw=0;
+                renderer.beginScene(camera,64,64);
+                NEMI_TEST_CHECK(preview.submit(renderer,binding,dt,error));
+                gfx::PassDesc pass;pass.colorTarget=color;pass.depthTarget=depth;
+                renderer.render(pass);device->endPass();device->endFrame();
+                std::vector<uint8_t> pixels;
+                NEMI_TEST_CHECK(device->readColorRGBA8(color,pixels));
+                return pixels;
+            };
+            const auto open=sample(0);
+            for(int i=0;i<16;++i)sample(.1f);
+            const auto closed=sample(.1f);
+            NEMI_TEST_CHECK(open!=closed);
+            binding.previewAnimation.playing=false;
+            NEMI_TEST_CHECK(sample(.1f)==closed);
+            look.values["portrait.age"]=8;
+            binding.bindAppearance(catalog,lids->guid,binding.revision(),look.toJson());
+            NEMI_TEST_CHECK(waitReady() && sample(0)==open);
+            device->waitIdle();device->destroyTexture(color);device->destroyTexture(depth);
+            std::cout<<"Metal measured blink, pause and age rebind PASS\n";
 #endif
             NEMI_TEST_CHECK(preview.clear(*device,renderer));
             NEMI_TEST_CHECK(!preview.ready());

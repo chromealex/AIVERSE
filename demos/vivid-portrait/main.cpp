@@ -294,6 +294,7 @@ int nemiMain(int,char**){
 #endif
         render::ModelDraw draw;
         draw.model=visible.get();
+        if(contact.lids.available())draw.flags|=render::kDrawKeepMorphPipeline;
         draw.pose=contact.lids.sample(blink);
         draw.world=render::mat4::identity();
         auto& weather=scene.get<vivid::FaceWeather>(subject);

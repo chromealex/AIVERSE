@@ -247,6 +247,10 @@ enum DrawFlags : uint32_t {
     kDrawRtFoliage = 1024,
     // excluded from the seasonal snow coat (Lighting::snowCoat): animals, characters, anything that shakes snow off
     kDrawNoSnowCoat = 2048,
+    // Use the same morph shader at rest and in motion on animated models.
+    // Requires an uploaded morph stream. Trades rigid batching for stable
+    // colour and shadow pipelines across zero-weight poses.
+    kDrawKeepMorphPipeline = 4096,
 };
 
 } // namespace nemi::render

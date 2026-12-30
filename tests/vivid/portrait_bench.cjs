@@ -136,6 +136,9 @@ async function run(browser) {
     const measured = await page.locator('h1').innerText() === 'Nobody';
     const coverage = await page.evaluate(() => window.canvasCoverage);
     assert.equal(coverage.requested, measured, 'unexpected canvas antialias request');
+    const eyelids=await page.locator('#blink').isVisible();
+    if(!measured)assert(!eyelids,'Iris has no eyelid targets');
+    if(measured && process.env.VIVID_REQUIRE_BLINK)assert(eyelids,'measured eyelid targets missing');
     const key=await page.locator('#key').isVisible();
     assert.equal(key,measured);
     assert.equal(!!coverage.caster,measured,'portrait shadow draw');
@@ -143,6 +146,18 @@ async function run(browser) {
     {
       const canvas = page.locator('canvas');
       const neutral = await canvas.screenshot();
+      // Exercise the first morph before age or material edits can warm it.
+      if(eyelids){
+        const first=await page.evaluate(edit,['blink',100]);
+        console.log(visit,'first blink links',first.links,'submit ms',first.submit);
+        assert.equal(first.links,0,'first blink linked a new shader');
+        assert(first.bytes<4096,'first blink uploaded geometry');
+        const closed=await canvas.screenshot();
+        assert(!neutral.equals(closed),'first blink stayed open');
+        const open=await page.evaluate(edit,['blink',0]);
+        assert.equal(open.links,0,'reopening linked a new shader');
+        assert(neutral.equals(await canvas.screenshot()),'first blink changed bind pose');
+      }
       for (const [id,value] of (measured ? [['key',-60],['key',60],['light',100],['expression',1],['gaze',-12],['gaze',12]] : [['gaze',-12],['gaze',12]])) {
         const sample = await page.evaluate(edit,[id,value]);
         assert.equal(sample.links,0,id+' changed program');
@@ -210,9 +225,6 @@ async function run(browser) {
       assert(rest.equals(await surface.screenshot()),'preview did not recover its neutral pose');
       console.log(visit,'active pressure and gaze round trip across ages passed');
     }
-    const eyelids=await page.locator('#blink').isVisible();
-    if(!measured)assert(!eyelids,'Iris has no eyelid targets');
-    if(measured && process.env.VIVID_REQUIRE_BLINK)assert(eyelids,'measured eyelid targets missing');
     if(eyelids){
       const canvas=page.locator('canvas');
       for(const age of [8,24,58,90,34]){
@@ -223,7 +235,7 @@ async function run(browser) {
           console.log(visit,'blink',age,value,'links',row.links,'submit',row.submit);
           // Renderer3D also streams per-draw records through ARRAY_BUFFER.
           assert(row.bytes<4096,'blink uploaded a mesh');
-          if(age===34 && value===100)assert.equal(row.links,0,'relinked during blink');
+          assert.equal(row.links,0,'relinked during blink at age '+age);
           const capture=await canvas.screenshot(frames && visit==='cold' ?
             {path:path.join(frames,'blink-'+(value===50?'partial':age)+'.png')} : {});
           assert(!capture.equals(rest),'lids stationary at '+age);

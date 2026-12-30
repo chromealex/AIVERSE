@@ -96,6 +96,7 @@ bool StudioFacialGpuPreview::clear(
     facial_.clear();
     animator_.setModel(nullptr);
     pose_.clear();
+    lids_={};
     expressionTransition_={};
     nodeWorld_.clear();
     mouth_={};
@@ -201,6 +202,7 @@ bool StudioFacialGpuPreview::sync(
                 });
             appearanceOnly_=true;facial_=lib::animation::FacialPreviewSession{};
             mouth_={};
+            lids_={};
             model_=head;hair_=hair;
             modelKey_="studio-creator-head/"+serial;hairKey_=hair?"studio-creator-hair/"+serial:std::string();
             creatorRig_=creator.rigCorrections();
@@ -303,7 +305,12 @@ bool StudioFacialGpuPreview::sync(
         }
         const auto* selection=binding.face()?&*binding.face():nullptr;
         if(binding.appearance())selection=vivid::portraitSelection(*prepared.model,selection);
-        if(selection)vivid::applyHumanFaceShape(*prepared.model,vivid::resolveHumanAge(*selection,binding.appearance()?&*binding.appearance():nullptr,prepared.model.get()));
+        vivid::HumanPortraitBlink nextLids;
+        if(selection) {
+            const auto resolved=vivid::resolveHumanAge(*selection,binding.appearance()?&*binding.appearance():nullptr,prepared.model.get());
+            nextLids.bind(*prepared.model,resolved.ageTargets);
+            vivid::applyHumanFaceShape(*prepared.model,resolved);
+        }
         // Sculpt picking needs CPU triangles; GPU publication may drop them.
         vivid::HumanFacePickSurface nextPick;
         if(binding.face() && !binding.face()->meshes.empty()) {
@@ -353,6 +360,7 @@ bool StudioFacialGpuPreview::sync(
         metaRig_=std::move(nextRig);
         appliedReload_=binding.reloadSerial();
         mouth_=std::move(nextMouth);
+        lids_=std::move(nextLids);
         model_=published;
         modelKey_=key;
         facial_=std::move(newSession);
@@ -389,7 +397,12 @@ bool StudioFacialGpuPreview::editInPlace(gfx::Device& device,render::Renderer3D&
         if(faceChanged) {
             if(!model_->vb.valid() || model_->geometryPoolPage)return false; // pooled: full reload
             render::Model work=*pristine_;
-            if(shape)vivid::applyHumanFaceShape(work,vivid::resolveHumanAge(*shape,appearance,&work));
+            vivid::HumanPortraitBlink nextLids;
+            if(shape) {
+                const auto resolved=vivid::resolveHumanAge(*shape,appearance,&work);
+                nextLids.bind(work,resolved.ageTargets);
+                vivid::applyHumanFaceShape(work,resolved);
+            }
             if(work.vertices.size()*sizeof(render::ModelVertex)==0 ||
                work.vertices.size()!=pristine_->vertices.size())return false;
             vivid::HumanFacePickSurface nextPick;
@@ -402,6 +415,7 @@ bool StudioFacialGpuPreview::editInPlace(gfx::Device& device,render::Renderer3D&
             model_->markGeometryChanged();
             renderer.invalidateModelCachesFor(model_);
             mouth_.bind(work);
+            lids_=std::move(nextLids);
             pickSurface_=std::move(nextPick);
             appliedFace_=face;
         }
@@ -489,6 +503,11 @@ bool StudioFacialGpuPreview::submit(
     }
     render::ModelDraw draw;
     draw.model=model_;
+    // Generated face idle uses the same clock as standard eyeBlink
+    // channels. The compare view and imported animation own their poses.
+    if(!binding.compareOriginal() && animation.faceIdle && animation.clip.empty() &&
+       lids_.apply(pose_,vivid::humanIdleBlink(animator_.time(0))))
+        draw.flags|=render::kDrawKeepMorphPipeline;
     draw.pose=&pose_;
     if(!binding.compareOriginal() && binding.appearance())
         draw.materials=mouth_.overrideFor(*model_,pose_,*binding.appearance(),&expression,animation.playing?frameDt:0.f);

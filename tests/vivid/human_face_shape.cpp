@@ -20,6 +20,15 @@ int main(){try{
   auto w=lids.sample(.5f)->front().w;
   check(w[0]==0&&w[1]==.33f&&w[2]==.125f&&w[3]==0&&w[4]==.375f,"relative blink blend");
   check(!lids.sample(0)&&lids.sample(1)->front().w[4]==.75f,"blink reset");
+  render::Pose animated(1);
+  animated[0].w[1]=.9f;
+  animated[0].t.x=.5f;
+  check(lids.apply(animated,1)&&animated[0].w[4]==.75f&&animated[0].w[2]==.25f,"animated eyelids");
+  check(lids.apply(animated,0)&&animated[0].w[4]==0&&animated[0].w[2]==0,"animated eyes reopen");
+  check(animated[0].t.x==.5f&&animated[0].w[1]==.9f,"overlay changed animation");
+  check(lids.bind(head,{{"VIVID_AGE_8",1}})&&lids.apply(animated,1)&&animated[0].w[3]==1&&animated[0].w[4]==0,"rebind after age edit");
+  animated.clear();
+  check(!lids.apply(animated,1),"stale actor pose");
   mesh.morphTargetNames.pop_back();
   check(!lids.bind(head,{})&&!lids.sample(1),"incomplete blink anchors");
  }

@@ -2535,6 +2535,22 @@ by Ediz Ege Mercan under MIT. See tools/vivid-creator/README.md for generation.
 Normals interpolate between endpoint normals. Intermediate poses do not
 include the original runtime eyelid correction or physical deformation.
 
+The optional `--blink` export adds relative `VIVID_BLINK_8`,
+`VIVID_BLINK_24`, `VIVID_BLINK_58` and `VIVID_BLINK_90` channels.
+Studio applies the current age weights after the generated face idle
+pose using the same Animator clock. Pause holds the current closure.
+Importing an animation clip, disabling face idle or comparing the
+original suppresses the overlay. The HTML5 host uses the same four
+weights with its manual control and optional natural blink timing.
+Standalone Creator opens the head at rest.
+
+For frequently animated morphs, opt in to
+`render::kDrawKeepMorphPipeline` on a ModelDraw to keep the colour
+and shadow variants selected at zero weights. Both shaders receive
+a zero active count and skip all delta fetches at rest. The draw
+continues to pay for a morph palette and forgoes rigid batching.
+Keep the default for static models and incompatible vertex overrides.
+
 A VividHead skin named VIVID_AGE_Skin stores four opaque pigment tiles
 in its base colour image, in row-major order 8, 24, 58 and 90. Use the
 skin role. The native graph and CPU export blend adjacent colours in
