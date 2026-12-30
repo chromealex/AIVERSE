@@ -62,7 +62,7 @@ fn _claims(args: [str], now: u64) -> tickets.Claims? {
 	let player = options._value(args, "--player", "")
 	let build = options._value(args, "--compat", "")
 	if id==0||player==""||build=="" { return none }
-	let ttl = control._unsigned(options._value(args, "--ttl", "3600"), 10)
+	let ttl = options._signed_bits(options._value(args, "--ttl", "3600"))
 	return tickets.Claims {
 		game: id, player, slot: int(options._word(options._value(args, "--slot", "1"))&255)
 		until: unchecked(now+ttl*1000), build: tickets.compat_hash(build), to_server: [], to_client: []

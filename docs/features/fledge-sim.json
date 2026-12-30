@@ -3,6 +3,10 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/battle_options.fdg",
+    "engine/fledge/battle_commands.fdg",
+    "tests/fledge/modules/battle_numbers_test.fdg",
+    "docs/agent-handoffs/fledge-sim-battle-numbers.md",
     "engine/fledge/game/avoidance.fdg",
     "engine/fledge/game/dense_cell_lists.fdg",
     "engine/fledge/game/crowd.fdg",

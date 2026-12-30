@@ -32,8 +32,21 @@ fn _value(args: [str], key, other: str) -> str {
 	return at>=0&&at+1<len(args) ? args[at+1] : other
 }
 
-// The original CLI keeps the low 32 bits of the decimal prefix.
-fn _word(text: str) -> long = long(battle_control._unsigned(text, 10)&0xFFFFFFFF)
+// apps/battle/main.cpp uses atoi and atoll for these options. On the
+// LP64 hosts both clamp a signed decimal prefix before the caller narrows
+// it. Preserve the bits for unsigned ticket-clock arithmetic.
+fn _signed_bits(text: str) -> u64 {
+	var i = 0
+	while i<len(text)&&(text[i]==' '||text[i]>=9&&text[i]<=13) { i++ }
+	let negative = i<len(text)&&text[i]=='-'
+	if i<len(text)&&(text[i]=='+'||negative) { i++ }
+	if i==len(text)||text[i]<'0'||text[i]>'9' { return 0 }
+	let n = battle_control._unsigned(i==0 ? text : text[i..], 10)
+	let limit: u64 = 0x8000000000000000
+	return negative ? unchecked(u64(0)-min(n,limit)) : min(n,limit-1)
+}
+
+fn _word(text: str) -> long = long(_signed_bits(text)&0xFFFFFFFF)
 
 fn load(args: [str]) -> LoadOptions! {
 	let cfg = usual()
