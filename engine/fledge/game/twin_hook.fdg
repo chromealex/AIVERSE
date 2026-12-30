@@ -14,6 +14,7 @@ struct Binding {
 	id:str
 	fields:{str:long}
 	current:str
+	cache:{str:tick.Hook}
 	active:tick.Hook?
 	base:sim.System?
 	base_command:(fn(command.Command))?
@@ -32,7 +33,7 @@ fn _base(r:sim.Run,id:str,fields:{str:long}) -> Binding! {
 	if !get(me.legacy_ticks,id,false) {
 		fail("legacy twins require NativeState, this system owns typed ECS state")
 	}
-	let b = Binding {id,fields,current:"static",active:none,base:none,base_command:none,base_filter:none,base_script:none}
+	let b = Binding {id,fields,current:"static",cache:{},active:none,base:none,base_command:none,base_filter:none,base_script:none}
 	for system in r.systems {
 		if system.name!="native."+id { continue }
 		if b.base!=none { fail("ambiguous native tick") }
@@ -47,12 +48,21 @@ fn _base(r:sim.Run,id:str,fields:{str:long}) -> Binding! {
 }
 
 fn _parse(g:game.Game,b:Binding,source:str) -> tick.Hook! {
+	if has(b.cache,source) { return b.cache[source] }
 	let h = tick.prepare_all(syntax.hooks(source)?,b.fields)?
 	if has(h.bodies,"filter_command")&&(get(g.core.native.declared,b.id,long(0))&native.NATIVE_HOOK_COMMAND)==0 {
 		fail("filter_command: module does not declare this hook")
 	}
 	if has(h.bodies,"script_command")&&rule_scripts.of(g)==none { fail("missing script host") }
 	if has(h.bodies,"tick")&&b.base==none { fail("no replaceable native tick") }
+	// NativeModules::luaTwinFor keeps only the active twin on overflow.
+	// Diagnostics belong to the imported source, outside the world archive.
+	h.module_id = b.id
+	if len(b.cache)>=16 {
+		b.cache = {}
+		if let active = b.active { b.cache[b.current] = active }
+	}
+	b.cache[source] = h
 	return h
 }
 
@@ -153,10 +163,16 @@ fn install(r:sim.Run,id,source:str,fields:{str:long}) -> tick.Hook! {
 	_apply(r,b,h,source)
 	return h
 }
+fn _report(h:tick.Hook,g:game.Game,id:str) {
+	if len(h.logged)>=64||has(h.logged,h.last) { return }
+	h.logged[h.last] = true
+	rule_scripts.mistake(g,"[lua:"+id+"] "+h.last)
+}
+
 fn _call(h:tick.Hook,g:game.Game,id,name,definition:str,c:command.Command?) -> bool {
 	let before = h.errors
 	let accepted = tick.invoke(h,g,name,definition,c)
-	if h.errors!=before&&h.errors<=64 { rule_scripts.mistake(g,"[lua:"+id+"] "+h.last) }
+	if h.errors!=before { _report(h,g,id) }
 	return accepted
 }
 
@@ -167,7 +183,7 @@ fn _step(h:tick.Hook,g:game.Game,b:Binding) {
 	if !_can_tick(g,b) {
 		h.errors++
 		h.last = "tick: invalid state for the compiled module"
-		rule_scripts.mistake(g,"[lua:"+b.id+"] "+h.last)
+		_report(h,g,b.id)
 		return
 	}
 	let run = pairs.the(b.base).run

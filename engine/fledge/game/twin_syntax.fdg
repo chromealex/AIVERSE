@@ -105,6 +105,7 @@ fn _key(r: _Reader) -> str! {
 fn _state(r: _Reader) -> Node! {
 	_need(r,r.state)?
 	_need(r,".")?
+	if r.extended&&_take(r,"id") { return Node {op:"module",text:"",args:[]} }
 	let arrays = _take(r,"a")
 	if !arrays { _need(r,"v")? }
 	return Node { op:arrays ? "array" : "field",text:_key(r)?,args:[] }
@@ -267,6 +268,7 @@ fn _statement(r: _Reader, depth: int) -> Node! {
 	if _peek(r)==r.state {
 		// NativeLua returns a copy. Only a whole-array store changes state.
 		let state = _state(r)?
+		if state.op=="module" { fail("twin: module id is read-only") }
 		_need(r,"=")?
 		return Node { op:state.op=="array" ? "store" : "set",text:state.text,args:[_expr(r,1,depth+1)?] }
 	}

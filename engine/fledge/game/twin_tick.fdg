@@ -18,6 +18,8 @@ const LIST = 5
 struct Value { kind:int, n:long, text:str, items:[long]? }
 struct Local { name:str, value:Value }
 struct Hook {
+	module_id:str
+	logged:{str:bool}
 	bodies:{str:syntax.Node}
 	cmd:command.Command?
 	answer:Value
@@ -65,7 +67,7 @@ fn prepare_all(bodies:{str:syntax.Node},fields:{str:long}) -> Hook! {
 		if name=="script_command" { push(names,"id") }
 		_check(bodies[name],names,0)?
 	}
-	return Hook {bodies,cmd:none,answer:_nil(),fields,arrays:{},locals:[],budget:0,errors:0,last:""}
+	return Hook {module_id:"",logged:{},bodies,cmd:none,answer:_nil(),fields,arrays:{},locals:[],budget:0,errors:0,last:""}
 }
 
 fn _spend(h:Hook) -> ! {
@@ -138,6 +140,7 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 	_spend(h)?
 	let name = node.text
 	let op = node.op
+	if op=="module" { return _text(h.module_id) }
 	if op=="bool" { return _bool(name=="true") }
 	if op=="cmd"||op=="cmd_size"||op=="cmd_item" {
 		if let c = h.cmd { return _command(h,g,node,c)? }

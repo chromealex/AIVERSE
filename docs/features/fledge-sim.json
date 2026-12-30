@@ -3,6 +3,11 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/twin_hook.fdg",
+    "engine/fledge/game/twin_syntax.fdg",
+    "engine/fledge/game/twin_tick.fdg",
+    "tests/fledge/modules/twin_identity_test.fdg",
+    "docs/agent-handoffs/fledge-sim-twin-identity.md",
     "engine/fledge/game/command.fdg",
     "engine/fledge/game/actor_host.fdg",
     "engine/fledge/game/actor_shots.fdg",
