@@ -1,10 +1,12 @@
 use game/map_grid as grid
 use game/map_ways as ways
 use game/outside
+use map_ways as engine_ways
 
 test "direct and time sliced search agree with budgets, detours and reused rows" {
 	let direct = ways.new_map_rows()
 	let sliced = ways.new_map_rows()
+	let flat = ways.new_map_rows()
 	for w in [12, 21, 12] {
 		let g = grid.new_map_grid()
 		grid.map_grid_init(g,w,12)
@@ -23,6 +25,12 @@ test "direct and time sliced search agree with budgets, detours and reused rows"
 					outside.map_ways_map_search_begin(s,sliced,l,body,aim,start,goal,budget)
 					while !outside.map_ways_map_search_step(s,l,body,aim,3) {}
 					let expected = outside.map_ways_cells(s)
+					let plane = outside._plane(l,body)
+					let raw = outside.flat_way(flat,plane,goal%w,goal/w,start,goal,budget)
+					let route = engine_ways.cells(raw)
+					assert found==(raw.state==engine_ways.FOUND)&&flat.now==direct.now
+					assert len(route)==len(expected)
+					for i in 0..len(expected) { assert route[i]==expected[i] }
 					assert found==(s.state[0]==2)&&direct.now==sliced.now
 					assert cells[0]==-1&&len(cells)==len(expected)+1
 					for i in 0..len(expected) { assert cells[i+1]==expected[i] }

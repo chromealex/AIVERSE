@@ -452,8 +452,7 @@ fn map_ways_map_search_step(me: map_ways.MapSearch, l: map_ways.MapLand, b: map_
 	return me.state[0]!=0
 }
 
-fn _begin_rows(rows: map_ways.MapRows, l: map_ways.MapLand) {
-	let cells = len(l.steps)
+fn _begin_rows(rows: map_ways.MapRows, cells: int) {
 	if len(rows.cost)!=cells {
 		rows.cost = array(cells, 0)
 		rows.round = array(cells, 0)
@@ -463,7 +462,7 @@ fn _begin_rows(rows: map_ways.MapRows, l: map_ways.MapLand) {
 }
 
 fn map_ways_map_search_begin(me: map_ways.MapSearch, rows: map_ways.MapRows, l: map_ways.MapLand, b: map_ways.MapBody, a: map_ways.MapAim, start, goal, most: int) {
-	_begin_rows(rows, l)
+	_begin_rows(rows, len(l.steps))
 	me.rows = rows
 	me.live = none
 	me.state = [rows.now, long(start), long(goal), long(most)]
@@ -475,15 +474,25 @@ fn map_ways_cells(me: map_ways.MapSearch) -> [int] = map(me.state[8..], x => int
 
 // A synchronous request cannot be resumed. Skip the pause record and its
 // integer conversions, keeping the same heap, tie breaking and partial path.
-fn _direct_way[G: engine_ways.Guess](r: map_ways.MapRows, l: map_ways.MapLand, b: map_ways.MapBody, guess: G, start, goal, most: int, cells: [int]) -> bool {
+fn _solve_way[G: engine_ways.Guess](r: map_ways.MapRows, l: map_steps.Land, b: map_steps.Body, guess: G, start, goal, most: int) -> engine_ways.Search {
+	_begin_rows(r, len(l.steps))
 	let s = engine_ways.search(r.cost, r.round, r.before, r.now, start, goal, most, guess)
-	engine_ways.go_on(s, _land(l), _walker(b), guess, 2147483647)
+	engine_ways.go_on(s, l, b, guess, 2147483647)
+	return s
+}
+
+fn flat_way(r: map_ways.MapRows, plane: map_steps.Plane, x,y,start,goal,most:int) -> engine_ways.Search {
+	let straight = engine_ways.Straight {width:plane.land.width,x,y}
+	return _solve_way(r,plane.land,plane.body,straight,start,goal,most)
+}
+
+fn _direct_way[G: engine_ways.Guess](r: map_ways.MapRows, l: map_ways.MapLand, b: map_ways.MapBody, guess: G, start, goal, most: int, cells: [int]) -> bool {
+	let s = _solve_way(r,_land(l),_walker(b),guess,start,goal,most)
 	for c in engine_ways.cells(s) { push(cells, c) }
 	return s.state==engine_ways.FOUND
 }
 
 fn map_ways_map_way(rows: map_ways.MapRows, l: map_ways.MapLand, b: map_ways.MapBody, a: map_ways.MapAim, start, goal, most: int, cells: [int]) -> bool {
-	_begin_rows(rows, l)
 	if len(l.beside)==0 { return _direct_way(rows, l, b, _straight(l, a), start, goal, most, cells) }
 	return _direct_way(rows, l, b, _through(l, a), start, goal, most, cells)
 }

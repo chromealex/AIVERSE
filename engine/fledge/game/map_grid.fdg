@@ -13,6 +13,8 @@ use game/map_cells
 use game/map_grid_sphere
 use game/map_hpa
 use game/map_ways
+use map_steps
+use map_ways as engine_ways
 use game/nav_mesh
 use game/num
 use game/outside
@@ -713,6 +715,10 @@ fn finish_path(me: MapGrid, s: PathSearch, j: MapPathJob, cells: [int], found: b
 	let window = big_map(me) ? 48 : len(cells)
 	// bounded look-ahead keeps long paths O(n)
 	let pts = outside.map_ways_map_pull(land(me, s.steps, s.open, -1), walker(me, s), cells, window)
+	_emit_path(me,j,pts,found)
+}
+
+fn _emit_path(me: MapGrid, j: MapPathJob, pts: [int], found: bool) {
 	let out = j.out
 	for k in 0..len(pts) {
 		let last = k+1==len(pts)
@@ -1169,7 +1175,18 @@ fn flow_tile_count(me: MapGrid) -> int {
 	return me.surf!=none ? (me.sphere_tiles!=none ? map_ways.map_tiles_count(pairs.the(me.sphere_tiles)) : 0) : map_ways.map_tiles_count(map_hpa.map_grid_tiles(me))
 }
 
+// Use the same borrowed masks for search and string pulling. Spherical
+// jobs still supply their own body table and great-circle heuristic.
+fn _flat_plane(me: MapGrid, s: PathSearch) -> map_steps.Plane {
+	let n = me.w*me.h
+	let steps = len(s.steps)==n||len(s.steps)==0 ? s.steps : s.steps[0..n]
+	let open = len(s.open)==n||len(s.open)==0 ? s.open : s.open[0..n]
+	let body = map_steps.Body {size:s.clear,start:s.end_a,goal:s.end_b,room:me.clearance,taken:s.soft ? me.soft : []}
+	return map_steps.Plane {land:map_steps.land(me.w,steps,[]),body,open}
+}
+
 fn sees(me: MapGrid, s: PathSearch, from: int, to: int) -> bool {
+	if me.surf==none { return map_steps.sees(_flat_plane(me,s),from,to) }
 	return outside.map_ways_map_sees(land(me, s.steps, s.open, me.surf!=none ? surface.body_of_cell(pairs.the(me.surf), from) : -1), walker(me, s), from, to)
 }
 
@@ -1429,7 +1446,7 @@ fn solve_path(me: MapGrid, j: MapPathJob, s: PathSearch) {
 		map_grid_sphere.solve_sphere(me, j, s)
 		return
 	}
-	let cells2: [int] = []
+	var cells2: [int] = []
 	var found = false
 	if j.stage==Stage.Route {
 		found = map_hpa.tile_path(me, s, j.end_a, j.end_b, j.layer, cells2)
@@ -1438,10 +1455,13 @@ fn solve_path(me: MapGrid, j: MapPathJob, s: PathSearch) {
 			pairs.clear(cells2)
 		}
 	}
+	let plane = _flat_plane(me,s)
 	if !found {
-		found = outside.map_ways_map_way(s.cells, land(me, s.steps, s.open, -1), walker(me, s), aim_at(me, -1, j.gx, j.gy), j.end_a, index(me, j.gx, j.gy), j.max_nodes, cells2)
+		let result = outside.flat_way(s.cells,plane,j.gx,j.gy,j.end_a,index(me,j.gx,j.gy),j.max_nodes)
+		found = result.state==engine_ways.FOUND
+		cells2 = engine_ways.cells(result)
 	}
-	finish_path(me, s, j, cells2, found)
+	_emit_path(me,j,map_steps.pull(plane,cells2,big_map(me) ? 48 : len(cells2)),found)
 }
 
 // MapGrid.cpp PathTimer. Only an observing host installs this diagnostic clock.
