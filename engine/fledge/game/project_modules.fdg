@@ -4,6 +4,7 @@ use game/director_module
 use game/fog_tour
 use game/gather_lab
 use game/gather_module
+use game/game_core
 use game/match_run
 use game/outpost_rules
 use game/pools
@@ -61,7 +62,11 @@ fn _install(r: match_run.Run, s: rule_scripts.Scripts, id: str, config,map_: dat
 		match_run.add(r, "native."+id, false, g => wave_rules.tick(g, id, fields))
 	} else {
 		fields = resource_goal.setup(r.g, id, config)?
-		if id=="income" { r.g.core.native.legacy_ticks[id] = true }
+		if id=="income" {
+			r.g.core.native.legacy_ticks[id] = true
+			let count = len(game_core.rules(r.g).resources)
+			r.g.core.native.can_tick[id] = ()=>has(fields,"amount")&&has(fields,"resource")&&fields["resource"]>=0&&fields["resource"]<count
+		}
 		match_run.add(r, "native."+id, false, g => resource_goal.tick(g, id, fields))
 	}
 	push(r.g.core.native.entries, native.Entry {
@@ -110,12 +115,11 @@ fn attach_with(r: match_run.Run, s: rule_scripts.Scripts, rules,map_: data.Node,
 	// Resolve overlays after all module setup, as in NativeModules::load.
 	for i in 0..len(list.items) {
 		let source = data.text_in(list.items[i],"modTwin","")
-		if source=="" { continue }
 		let e = r.g.core.native.entries[start+i]
-		if let _ = twin_hook.install(r,e.id,source,e.fields) {
-			rule_scripts.say(r.g,"[mods] native module '"+e.id+"' runs the logic of a mod")
-		} else why {
-			rule_scripts.wrong(s,r.g.tick,"[mods] native module '"+e.id+"': mod logic skipped: "+why)
+		if get(r.g.core.native.legacy_ticks,e.id,false) {
+			twin_hook.register(r,e,source)?
+		} else if source!="" {
+			rule_scripts.wrong(s,r.g.tick,"[mods] native module '"+e.id+"': mod logic skipped: typed ECS state")
 		}
 	}
 	for c in s.commands {

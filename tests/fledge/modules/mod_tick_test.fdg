@@ -4,6 +4,7 @@ use game/num
 use game/pairs
 use game/rule_scripts as script
 use game/sides
+use game/twin_hook
 use game_data as data
 
 fn _match(id,source:str) -> run.Run! {
@@ -47,7 +48,7 @@ test "mod tick leaves broken sources and typed systems on their original hooks" 
 	for id in ["income","idle_rules"] {
 		let r = _match(id,id=="income" ? "function tick(s)" : "function tick(s) error('bad') end")?
 		let plain = _match(id,"")?
-		assert !has(r.g.core.native.legacy,id)
+		assert twin_hook.status(r.g,id)==none&&has(r.g.core.native.legacy,id)==(id=="income")
 		assert any(pairs.the(script.of(r.g)).said,x=>x.wrong&&contains(x.text,"mod logic skipped"))
 		for _ in 0..3 {
 			assert run.step(r)&&run.step(plain)&&run.state_checksum(r)==run.state_checksum(plain)

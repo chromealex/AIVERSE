@@ -226,6 +226,12 @@ fn _block(h:Hook,g:game.Game,body:syntax.Node) -> bool! {
 		} else if node.op=="local" {
 			let value = _expr(h,g,node.args[0])?
 			push(h.locals,Local {name:node.text,value})
+		} else if node.op=="assign" {
+			let value = _expr(h,g,node.args[0])?
+			var at = len(h.locals)-1
+			while at>=0&&h.locals[at].name!=node.text { at-- }
+			if at<0 { fail("global '"+node.text+"': a Lua twin keeps no state of its own, store it in s.v / s.a") }
+			h.locals[at].value = value
 		} else if node.op=="store" {
 			let value = _expr(h,g,node.args[0])?
 			if value.kind==NIL {

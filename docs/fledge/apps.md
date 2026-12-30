@@ -644,3 +644,9 @@ and import errors must remain visible in script diagnostics.
 Check legacy command fields, packed entities, point conversion and Lua
 truth values against NativeLua.cpp. Keep a single set of native state
 maps per module. Only the script command passes a definition name.
+
+### Live source replacement
+
+Register lua:<id> only for modules implementing the legacy state contract.
+Capture compiled handlers before applying project overlays. Test replacement,
+return to static, rollback, replay and restoration into a fresh match.

@@ -24,6 +24,7 @@ struct NativeModules {
 	// Imported modules keep open scalar and array maps, unlike typed systems.
 	legacy: {str:{str:[long]}}
 	legacy_ticks: {str:bool}
+	can_tick: {str:fn()->bool}
 	bindings: {str: twin_hook.Binding}
 	// Keyed by live target. The original projection survives edits and loads.
 	setup: {str: LegacySetup}
@@ -40,7 +41,7 @@ struct NativeModules {
 	expected: {str:str}
 }
 
-fn new_native_modules() -> NativeModules = NativeModules { legacy:{}, legacy_ticks:{}, bindings:{}, setup:{}, twin_history:{}, hooks: 0, declared: {}, commands: {}, filters: {}, entries: [], reload:{}, expected:{} }
+fn new_native_modules() -> NativeModules = NativeModules { legacy:{}, legacy_ticks:{}, can_tick:{}, bindings:{}, setup:{}, twin_history:{}, hooks: 0, declared: {}, commands: {}, filters: {}, entries: [], reload:{}, expected:{} }
 
 // Keep the same snapshot layout before, during and after a code swap.
 fn prepare_legacy(me: NativeModules, e: Entry, modded: bool) {

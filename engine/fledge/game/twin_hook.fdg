@@ -1,6 +1,7 @@
 // Native.cpp module installation and LuaTwinParity.h use the same
 // legacy hook replacement. No world edits until validation succeeds.
 use game/command
+use game/script_commands
 use game/game
 use game/native
 use game/pairs
@@ -9,31 +10,87 @@ use game/match_run as sim
 use game/twin_syntax as syntax
 use game/twin_tick as tick
 
-fn install(r:sim.Run,id,source:str,fields:{str:long}) -> tick.Hook! {
-	let g = r.g
+struct Binding {
+	id:str
+	fields:{str:long}
+	current:str
+	active:tick.Hook?
+	base:sim.System?
+	base_command:(fn(command.Command))?
+	base_filter:(fn(command.Command)->bool)?
+	base_script:(fn(script_commands.ScriptCommandDef,command.Command)->bool)?
+}
+
+fn status(g:game.Game,id:str) -> tick.Hook? {
 	let me = g.core.native
+	if has(me.bindings,id) { return me.bindings[id].active }
+	return none
+}
+
+fn _base(r:sim.Run,id:str,fields:{str:long}) -> Binding! {
+	let me = r.g.core.native
 	if !get(me.legacy_ticks,id,false) {
 		fail("legacy twins require NativeState, this system owns typed ECS state")
 	}
-	let h = tick.prepare_all(syntax.hooks(source)?,fields)?
-	if has(h.bodies,"filter_command")&&(get(me.declared,id,long(0))&native.NATIVE_HOOK_COMMAND)==0 {
+	let b = Binding {id,fields,current:"static",active:none,base:none,base_command:none,base_filter:none,base_script:none}
+	for system in r.systems {
+		if system.name!="native."+id { continue }
+		if b.base!=none { fail("ambiguous native tick") }
+		b.base = system
+	}
+	if has(me.commands,id) { b.base_command = me.commands[id] }
+	if has(me.filters,id) { b.base_filter = me.filters[id] }
+	if let s = rule_scripts.of(r.g) {
+		if has(s.native_orders,id) { b.base_script = s.native_orders[id] }
+	}
+	return b
+}
+
+fn _parse(g:game.Game,b:Binding,source:str) -> tick.Hook! {
+	let h = tick.prepare_all(syntax.hooks(source)?,b.fields)?
+	if has(h.bodies,"filter_command")&&(get(g.core.native.declared,b.id,long(0))&native.NATIVE_HOOK_COMMAND)==0 {
 		fail("filter_command: module does not declare this hook")
 	}
 	if has(h.bodies,"script_command")&&rule_scripts.of(g)==none { fail("missing script host") }
-	var at = -1
-	if has(h.bodies,"tick") {
-		for i in 0..len(r.systems) {
-			if r.systems[i].name!="native."+id { continue }
-			if at>=0 { fail("ambiguous native tick") }
-			at = i
-		}
-		if at<0 { fail("no replaceable native tick") }
+	if has(h.bodies,"tick")&&b.base==none { fail("no replaceable native tick") }
+	return h
+}
+
+fn _fold(g:game.Game,b:Binding,source:str) -> str! {
+	if source!="static" { _parse(g,b,source)? }
+	return source
+}
+
+// The command and filter registries remain in module order. Their
+// compiled handlers must be recoverable even after several replacements.
+fn _reset(r:sim.Run,b:Binding) {
+	let id = b.id
+	let me = r.g.core.native
+	if let base = b.base {
+		for i in 0..len(r.systems) { if r.systems[i].name==base.name { r.systems[i] = base; break } }
 	}
-	// Preserve the compiled implementation of each omitted hook.
+	if let f = b.base_command { me.commands[id] = f } else { if has(me.commands,id) { remove(me.commands,id) } }
+	if let f = b.base_filter { me.filters[id] = f } else { if has(me.filters,id) { remove(me.filters,id) } }
+	if let s = rule_scripts.of(r.g) {
+		if let f = b.base_script { s.native_orders[id] = f } else { if has(s.native_orders,id) { remove(s.native_orders,id) } }
+	}
+	b.active = none
+	b.current = "static"
+}
+
+fn _apply(r:sim.Run,b:Binding,h:tick.Hook,source:str) {
+	let g = r.g
+	let id = b.id
+	let me = g.core.native
+	if b.active!=none { _reset(r,b) }
 	if has(me.legacy,id) { h.arrays = me.legacy[id] } else { me.legacy[id] = h.arrays }
-	if at>=0 {
-		let before = r.systems[at]
-		r.systems[at] = sim.System {name:before.name,always:before.always,run:world=>_step(h,world,id)}
+	if let base = b.base {
+		for i in 0..len(r.systems) {
+			if r.systems[i].name==base.name {
+				r.systems[i] = sim.System {name:base.name,always:base.always,run:world=>_step(h,world,b)}
+				break
+			}
+		}
 	}
 	if has(h.bodies,"command") { me.commands[id] = c=>_command(h,g,id,c) }
 	if has(h.bodies,"filter_command") { me.filters[id] = c=>_call(h,g,id,"filter_command","",c) }
@@ -41,9 +98,61 @@ fn install(r:sim.Run,id,source:str,fields:{str:long}) -> tick.Hook! {
 		let s = pairs.the(rule_scripts.of(g))
 		s.native_orders[id] = (def,c)=>_call(h,g,id,"script_command",def.id,c)
 	}
-	return h
+	b.active = h
+	b.current = source
+	me.bindings[id] = b
 }
 
+fn _can_tick(g:game.Game,b:Binding) -> bool {
+	let checks = g.core.native.can_tick
+	if !has(checks,b.id) { return true }
+	let valid = checks[b.id]
+	return valid()
+}
+
+fn _replace(r:sim.Run,b:Binding,source:str) -> bool {
+	if source=="static" {
+		if !_can_tick(r.g,b) { return false }
+		_reset(r,b)
+		return true
+	}
+	if let h = _parse(r.g,b,source) {
+		if !has(h.bodies,"tick")&&!_can_tick(r.g,b) { return false }
+		_apply(r,b,h,source)
+		return true
+	}
+	return false
+}
+
+// A legacy module always uses the same moment layout, even before
+// the first edit. The initial mod source is the base of its replay log.
+fn register(r:sim.Run,e:native.Entry,source:str) -> ! {
+	let b = _base(r,e.id,e.fields)?
+	let g = r.g
+	g.core.native.bindings[e.id] = b
+	if !sim.own(r,sim.Owner {target:"lua:"+e.id,most:262144,save:()=>b.current,
+		fold:(previous,next)=>_fold(g,b,next),install:(next,live)=>_replace(r,b,next)}) {
+		fail("invalid Lua twin target "+e.id)
+	}
+	if source!="" {
+		if let h = _parse(g,b,source) {
+			_apply(r,b,h,source)
+			rule_scripts.say(g,"[mods] native module '"+e.id+"' runs the logic of a mod")
+		} else why {
+			rule_scripts.mistake(g,"[mods] native module '"+e.id+"': mod logic skipped: "+why)
+		}
+	}
+	native.prepare_legacy(g.core.native,e,b.active!=none)
+}
+
+// Direct import for the independent parity runner.
+fn install(r:sim.Run,id,source:str,fields:{str:long}) -> tick.Hook! {
+	let me = r.g.core.native
+	let b = has(me.bindings,id) ? me.bindings[id] : _base(r,id,fields)?
+	let h = _parse(r.g,b,source)?
+	_apply(r,b,h,source)
+	return h
+}
 fn _call(h:tick.Hook,g:game.Game,id,name,definition:str,c:command.Command?) -> bool {
 	let before = h.errors
 	let accepted = tick.invoke(h,g,name,definition,c)
@@ -51,5 +160,17 @@ fn _call(h:tick.Hook,g:game.Game,id,name,definition:str,c:command.Command?) -> b
 	return accepted
 }
 
-fn _step(h:tick.Hook,g:game.Game,id:str) { _call(h,g,id,"tick","",none) }
+// Even a command-only hook can change fields consumed by the base
+// tick. Do not index the stock table with a removed or invalid resource.
+fn _step(h:tick.Hook,g:game.Game,b:Binding) {
+	if has(h.bodies,"tick") { _call(h,g,b.id,"tick","",none); return }
+	if !_can_tick(g,b) {
+		h.errors++
+		h.last = "tick: invalid state for the compiled module"
+		rule_scripts.mistake(g,"[lua:"+b.id+"] "+h.last)
+		return
+	}
+	let run = pairs.the(b.base).run
+	run(g)
+}
 fn _command(h:tick.Hook,g:game.Game,id:str,c:command.Command) { _call(h,g,id,"command","",c) }

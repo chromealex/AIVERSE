@@ -254,6 +254,11 @@ fn _statement(r: _Reader, depth: int) -> Node! {
 		_need(r,"=")?
 		return Node { op:state.op=="array" ? "store" : "set",text:state.text,args:[_expr(r,1,depth+1)?] }
 	}
+	if r.extended&&_peek(r)!=""&&r.tokens[r.at+1]=="=" {
+		let name = _local(r)?
+		r.at++
+		return Node { op:"assign",text:name,args:[_expr(r,1,depth+1)?] }
+	}
 	if _peek(r)=="(" { fail("twin: unsupported statement") }
 	let n = _atom(r,depth)?
 	if n.op!="call" { fail("twin: expected a call or assignment") }

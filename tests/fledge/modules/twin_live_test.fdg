@@ -1,0 +1,84 @@
+use game/command
+use game/match_run as run
+use game/match_setup as setup
+use game/native
+use game/num
+use game/sides
+use game/twin_hook
+use game_data as data
+
+fn _match(source:str) -> run.Run! {
+	let rules = data.parse(@"{""resources"":{""gold"":{""kind"":""stock"",""start"":17}},""types"":{""pawn"":{""health"":{""max"":40}}},""victory"":{""mode"":""survive"",""seconds"":600},""nativeModules"":[{""id"":""income"",""command"":40000}]}")?
+	if source!="" { data.put(data.member(rules,"nativeModules").items[0],"modTwin",data.text_of(source)) }
+	let m = setup.begin(setup.Wish {
+		rules:data.write(rules),map_:@"{""size"":[8,8],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[1,1]}]}",
+		seed:1,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+	})?
+	return m.run
+}
+
+fn _edit(r:run.Run,text:str) -> run.EditResult = run.apply_data(r,"lua:income",data.bytes_of(text))
+
+test "live twin returns to compiled logic and restores original overlay on rollback" {
+	let mod = "function tick(s) s.v.last=game.tick() end"
+	let r = _match(mod)?
+	assert run.data_state(r,"lua:income")==mod
+	let before = run.moment(r)
+	let original = run.checksum(r)
+	let source = "function command(s,c) s.a.args=c.args end"
+	assert _edit(r,source)==run.EditResult.Ok
+	let c = command.new_command()
+	c.type_ = 40000
+	c.args_ = [54]
+	native.command(r.g.core.native,c)
+	assert run.step(r)
+	assert sides.of(r.g,r.g.player_economy,1).stock[0]==num.of(22)
+	let me = r.g.core.native
+	assert !has(me.entries[0].fields,"last")&&me.legacy["income"]["args"][0]==54
+	assert _edit(r,"static")==run.EditResult.Ok
+	assert twin_hook.status(r.g,"income")==none&&!has(me.commands,"income")
+	let fresh = _match(mod)?
+	assert run.read(fresh,run.write(r))==""&&run.checksum(fresh)==run.checksum(r)
+	assert fresh.g.core.native.legacy["income"]["args"][0]==54
+	run.go_back(r,before)
+	assert run.checksum(r)==original&&run.data_state(r,"lua:income")==mod
+	assert run.step(r)&&me.entries[0].fields["last"]==0&&len(me.legacy["income"])==0
+}
+
+test "live twin rejects invalid compiled state without recording the swap" {
+	let r = _match("")?
+	let source = "function tick(s) s.v.resource = nil end"
+	assert _edit(r,source)==run.EditResult.Ok&&run.step(r)
+	let count = len(r.executed)
+	let before = run.checksum(r)
+	assert _edit(r,"static")==run.EditResult.Refused
+	assert run.checksum(r)==before&&len(r.executed)==count&&run.data_state(r,"lua:income")==source
+	assert _edit(r,"function tick(s) s.v.resource=0 end")==run.EditResult.Ok
+	assert run.step(r)&&_edit(r,"static")==run.EditResult.Ok
+}
+
+test "live twin assignments use local scope and freeze undeclared names" {
+	let r = _match("")?
+	let source = "function tick(s) local count=0 count=count+2 s.v.before=count counter=1 s.v.after=1 end"
+	assert _edit(r,source)==run.EditResult.Ok
+	for _ in 0..3 { assert run.step(r) }
+	if let h = twin_hook.status(r.g,"income") {
+		assert h.errors==3&&contains(h.last,"keeps no state")
+		assert h.fields["before"]==2&&!has(h.fields,"after")
+	} else { assert false }
+}
+
+test "live twin invalid command edits cannot index compiled income stock" {
+	let r = _match("function command(s,c) s.v.resource = c.param end")?
+	let c = command.new_command()
+	c.type_ = 40000
+	c.param = 9000
+	native.command(r.g.core.native,c)
+	assert run.step(r)
+	if let h = twin_hook.status(r.g,"income") { assert h.errors==1 } else { assert false }
+	assert sides.of(r.g,r.g.player_economy,1).stock[0]==num.of(17)
+	assert _edit(r,"static")==run.EditResult.Refused
+	c.param = 0
+	native.command(r.g.core.native,c)
+	assert _edit(r,"static")==run.EditResult.Ok
+}
