@@ -834,3 +834,9 @@ rules. Preserve the server's clock on joins, queues and resumption.
 Finish a bot session at MatchEnd before asking for the next game.
 Rejoin matchmade queues, retain manual room seats and stop at
 the configured count. See [repeated games](../agent-handoffs/fledge-world-netbot-repeat.md).
+
+### Live fields of project modules
+
+Allow a legacy project factory to declare its object fields in the
+current match. Reuse the built-in edit and trace paths, including
+validation, replay and rollback. See [field registration](../agent-handoffs/fledge-world-native-edit.md).

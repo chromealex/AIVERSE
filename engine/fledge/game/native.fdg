@@ -4,6 +4,7 @@ use game/command as orders
 use game/digest
 use game/pairs
 use game/native_fields
+use game/live_edits
 use game/twin_hook
 
 const NATIVE_HOOK_COMMAND = 1
@@ -23,6 +24,7 @@ struct Entry {
 struct LegacySetup { fields: {str: long}, modded: bool }
 
 struct NativeModules {
+	live_fields:[live_edits.Binding]
 	// create() serializes only in persistent ECS. encoded() projects its
 	// own typed owner for v1 wire compatibility.
 	persistent:{str:bool}
@@ -47,7 +49,7 @@ struct NativeModules {
 	expected: {str:str}
 }
 
-fn new_native_modules() -> NativeModules = NativeModules { persistent:{},encoded:{},legacy:{}, legacy_ticks:{}, can_tick:{}, bindings:{}, setup:{}, twin_history:{}, hooks: 0, declared: {}, commands: {}, filters: {}, entries: [], reload:{}, expected:{} }
+fn new_native_modules() -> NativeModules = NativeModules { live_fields:[],persistent:{},encoded:{},legacy:{}, legacy_ticks:{}, can_tick:{}, bindings:{}, setup:{}, twin_history:{}, hooks: 0, declared: {}, commands: {}, filters: {}, entries: [], reload:{}, expected:{} }
 
 fn loaded(me:NativeModules,id:str) -> bool = any(me.entries,e=>e.id==id)
 fn ids(me:NativeModules) -> [str] = map(me.entries,e=>e.id)

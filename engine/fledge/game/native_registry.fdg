@@ -3,6 +3,8 @@
 // its own registry and hand independent copies to simultaneous matches.
 use game/match_run as run
 use game/native
+use game/live_command
+use game/live_edits as edits
 use game/pools
 use game/rule_scripts
 use game_data as data
@@ -42,4 +44,17 @@ fn resolve(defs:[Definition],id:str) -> Definition! {
 		if d.create!=none { return d }
 	}
 	fail(prefix+"not compiled into this build")
+}
+
+
+// The project opts into the legacy store before declaring writable fields.
+// As in Simulation::registerLiveEditField, built-ins and earlier modules win.
+fn live_field(x:Context,f:edits.Field,write:fn(pools.Entity,[long])->bool,read:(fn(pools.Entity)->[long]?)?) -> ! {
+	let g = x.r.g
+	if x.r.ready||!get(g.core.native.legacy_ticks,x.id,false)||
+		!live_command.is_name(f.component)||!live_command.is_name(f.name)||
+		any(edits.fields_for(g),v=>v.component==f.component&&v.name==f.name) {
+		fail("native module '"+x.id+"': live edit field "+f.component+"."+f.name+" is invalid or already registered")
+	}
+	push(g.core.native.live_fields,edits.Binding {id:x.id,field:edits.copy_field(f),write,read})
 }

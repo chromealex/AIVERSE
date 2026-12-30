@@ -620,7 +620,7 @@ fn take_pause(r: Run) -> bool {
 // Watches one value from now on; false when there is no such value.
 fn trace_field(r: Run, e: pools.Entity, component, field: str) -> bool {
 	if !r.ready||r.session||!pools.alive(r.g.living, e) { return false }
-	let found = filter(live_edits.fields(), f => f.component==component&&f.name==field)
+	let found = filter(live_edits.fields_for(r.g), f => f.component==component&&f.name==field)
 	if len(found)==0 { return false }
 	let t = execution_trace.new_trace(e, found[0], () => pools.alive(r.g.living, e) ? live_edits.value(r.g, e, component, field) : none, r.g.tick, len(r.g.events))
 	if !execution_trace.is_recording(t) { return false }
@@ -662,7 +662,7 @@ fn _check_edit(r: Run, e: live_command.LiveEdit) -> EditResult {
 	let g = r.g
 	let lives = pools.alive(g.living, e.entity)
 	if e.op==live_command.SET_FIELD {
-		let found = filter(live_edits.fields(), f => f.component==e.component&&f.name==e.field)
+		let found = filter(live_edits.fields_for(r.g), f => f.component==e.component&&f.name==e.field)
 		if len(found)==0 { return EditResult.UnknownField }
 		if len(e.value)!=(found[0].kind==live_edits.ValueKind.Three ? 3 : 1) { return EditResult.Malformed }
 		return lives ? EditResult.Ok : EditResult.StaleEntity

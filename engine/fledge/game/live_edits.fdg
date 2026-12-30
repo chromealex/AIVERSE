@@ -18,6 +18,23 @@ enum ValueKind { Whole, Number, Three }
 
 struct Field { component: str, name: str, title: str, kind: ValueKind }
 
+// Native.cpp binds these callbacks per match. A module owns its ECS
+// data. Only its declarations and handlers belong to the registry.
+struct Binding {
+	id:str
+	field:Field
+	write:fn(pools.Entity,[long])->bool
+	read:(fn(pools.Entity)->[long]?)?
+}
+
+fn copy_field(f:Field) -> Field = Field {component:f.component,name:f.name,title:f.title,kind:f.kind}
+
+fn fields_for(g:game.Game) -> [Field] {
+	let all_ = fields()
+	for b in g.core.native.live_fields { push(all_,copy_field(b.field)) }
+	return all_
+}
+
 fn fields() -> [Field] = [
 	Field { component: "Transform", name: "pos", title: "Position", kind: ValueKind.Three },
 	Field { component: "Transform", name: "yaw", title: "Yaw (turns)", kind: ValueKind.Number },
@@ -33,6 +50,12 @@ fn _steps(v: vec.V3) -> [long] = [num.steps(v.x), num.steps(v.y), num.steps(v.z)
 
 // Whole numbers, or numbers in 1/65536; three of a place.
 fn set(g: game.Game, e: pools.Entity, component, field: str, v: [long]) -> bool {
+	for b in g.core.native.live_fields {
+		if b.field.component!=component||b.field.name!=field { continue }
+		if !has(g.core.native.legacy,b.id)||len(v)!=(b.field.kind==ValueKind.Three ? 3 : 1) { return false }
+		let write = b.write
+		return write(e,v[..])
+	}
 	return match component+"."+field {
 		"Transform.pos" => _move(g, e, _vec(v))
 		"Transform.yaw" => _turn(g, e, v[0])
@@ -46,6 +69,12 @@ fn set(g: game.Game, e: pools.Entity, component, field: str, v: [long]) -> bool 
 }
 
 fn value(g: game.Game, e: pools.Entity, component, field: str) -> [long]? {
+	for b in g.core.native.live_fields {
+		if b.field.component!=component||b.field.name!=field { continue }
+		if !has(g.core.native.legacy,b.id) { return none }
+		if let read = b.read { if let v = read(e) { return v[..] } }
+		return none
+	}
 	let t = pools.row(g.transform, e)
 	let u = pools.row(g.unit, e)
 	let o = pools.row(g.owner, e)
