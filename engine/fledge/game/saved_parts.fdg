@@ -192,17 +192,7 @@ fn _pose(a: archive.Archive, x: components.AuthoredPose) -> components.AuthoredP
 }
 
 // A dent that no surface could have is a broken save.
-fn is_sound(s: object_deformation.DeformationShape) -> bool {
-	if s.columns<2||s.columns>48||s.rows<2||s.rows>48 { return false }
-	for p in s.points {
-		for v in [p.x, p.y, p.z, p.radius, p.dx, p.dy, p.dz, p.strength] {
-			let n = num.float(v)
-			if !(n>=-32767.0&&n<=32767.0) { return false }
-		}
-		if p.radius<=num.zero()||p.strength<num.zero() { return false }
-	}
-	return true
-}
+fn is_sound(s: object_deformation.DeformationShape) -> bool = object_deformation.valid(s, false)
 
 fn _deformation(a: archive.Archive, x: object_deformation.ObjectDeformation) -> object_deformation.ObjectDeformation {
 	var s = object_deformation.DeformationShape { columns: 12, rows: 8, by_health: false, points: [] }

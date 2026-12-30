@@ -1,0 +1,121 @@
+use game/archive
+use game/deformation_collision as contact
+use game/deformation_reader as controls
+use game/game
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/object_deformation as dents
+use game/pairs
+use game/pools
+use game/rule_api as api
+use game/rule_book as book
+use game/saved_parts as saves
+use game/vec
+use game_rows as doc
+
+fn _shape(sprite: bool) -> dents.DeformationShape {
+	let one = num.one()
+	let half = num.part(one, 2)
+	let s = controls.usual()
+	push(s.points, dents.DeformationPoint {
+		x: sprite ? one : half, y: sprite ? half : num.zero(), z: num.zero(), radius: half,
+		dx: -one, dy: num.zero(), dz: num.zero(), strength: sprite ? one : num.part(one, 4)
+	})
+	return s
+}
+
+fn _body(g: game.Game, a: pools.Entity) -> contact.DeformedContact = contact.deformation_contact(g,pairs.the(g.core.rules),a,none)
+
+// tests/render/object_deformation.cpp, the two plates and the hit from the right.
+fn _plates(sprite, enabled, runtime: bool) -> ! {
+	let wish = setup._small(@"{""size"":[8,8],""players"":[{""name"":""A"",""team"":1},{""name"":""B"",""team"":2}],
+		""entities"":[{""type"":""plate"",""owner"":1,""pos"":[3,3]},{""type"":""plate"",""owner"":2,""pos"":[3.85,3]}]}")
+	let recipe = @"""deformation"":{""points"":[],""collision"":"+(enabled ? "true" : "false")+"}"
+	let view = sprite ? @"""sprite"":{""sheet"":""plate.png"""+(runtime ? "" : ","+recipe)+"}" : @"""view"":{"+recipe+"}"
+	wish.rules = @"{""objectDeformation"":"+(runtime ? "true" : "false")+@",""types"":{""plate"":{""move"":{""speed"":2,""radius"":0.5},""health"":{""max"":10},"+view+"}}}"
+	let m = setup.begin(wish)?.run
+	let g = m.g
+	let a = g.unit.owner[0]
+	let one = num.one()
+	let base = num.part(one,2)
+	let right = vec.V3 { x: one, y: num.zero(), z: num.zero() }
+	let left = right*num.of(-1)
+	g.unit.data[pools.row(g.unit,a)].facing = right
+	assert contact.radius(_body(g,a),right,base)==base
+	let shape = _shape(sprite)
+	let clean = run.checksum(m)
+	assert api.set_deformation(g,a,shape,sprite)
+	let changed = run.checksum(m)
+	assert clean!=changed
+	let dent = _body(g,a)
+	let depth = sprite ? num.ratio(44,100)*base : num.part(one,4)
+	assert contact.radius(dent,left,base)==base&&contact.radius(dent,right,base)==(enabled ? base-depth : base)
+	assert contact.contact_span(g,one,base)==one+num.times(num.ratio(6,10),enabled ? 2 : 1)
+	shape.by_health = true
+	shape.points[0].dx = one
+	assert run.checksum(m)==changed
+	if enabled {
+		assert contact.swept_deformation(dent,right,left,num.ratio(6,10),base,num.zero(),num.zero())==none
+		let hit = contact.swept_deformation(dent,right,left,num.of(2),base,num.zero(),num.zero())
+		assert hit!=none&&pairs.the(hit)>num.ratio(69,100)
+	}
+	let bytes = run.write(m)
+	assert api.set_deformation(g,a,none,sprite)&&run.checksum(m)==clean
+	assert contact.radius(_body(g,a),right,base)==base
+	assert run.read(m,bytes)==""&&run.checksum(m)==changed
+	assert contact.radius(_body(g,a),right,base)==(enabled ? base-depth : base)
+	let start = pools.get(g.transform,a).pos.x
+	assert run.step(m)
+	assert (pools.get(g.transform,a).pos.x==start)==enabled
+	dents.clear_object_deformation(g,a)
+	if enabled {
+		assert run.step(m)&&pools.get(g.transform,a).pos.x<start
+		g.unit.data[pools.row(g.unit,a)].facing = right
+		assert dents.set_object_deformation(g,a,shape,sprite)
+		assert contact.radius(_body(g,a),right,base)==base
+		g.unit.data[pools.row(g.unit,a)].hp = num.of(5)
+		assert contact.radius(_body(g,a),right,base)>base
+	}
+	return
+}
+
+test "object deformation model, sprite and contact opt out" {
+	_plates(false,true,false)?
+	_plates(true,true,false)?
+	_plates(true,false,false)?
+	_plates(true,true,true)?
+}
+
+test "object deformation controls have value semantics on any living entity" {
+	let g = game.new_game()
+	let e = pools.born(g.living)
+	let shape = _shape(true)
+	assert dents.set_object_deformation(g,e,shape,true)
+	shape.points[0].strength = num.of(2)
+	assert !dents.set_object_deformation(g,e,shape,true)&&dents.valid(shape,false)
+	let old = pairs.the(pools.get(g.object_deformation,e).shape)
+	assert old.points[0].strength==num.one()
+	shape.columns = 49
+	assert !dents.set_object_deformation(g,e,shape,false)&&old.columns==12
+	dents.clear_object_deformation(g,e)
+	dents.clear_object_deformation(g,e)
+	assert !pools.has(g.object_deformation,e)
+	pools.gone(g.living,e)
+	assert !dents.set_object_deformation(g,e,old,true)
+}
+
+test "object deformation rejects bad archive and interior coordinates" {
+	let x = dents.ObjectDeformation { shape: _shape(false) }
+	let a = archive.writer()
+	saves._deformation(a,x)
+	assert a.ok&&len(a.data)==13+8*8
+	a.data[0] = 1
+	let bad = archive.reader(a.data)
+	saves._deformation(bad,x)
+	assert !bad.ok&&pairs.the(x.shape).columns==12
+	for text in [@"{""interiors"":[{""node"":""rim"",""threshold"":-1}]}",@"{""interiors"":[{""node"":""rim"",""x"":false}]}",@"{""columns"":2.5}"] {
+		let r = book.over(text,[])?
+		if let _ = controls.read(r,doc.At { row: 0 },false) { assert false } else why { assert len(why)>0 }
+	}
+}

@@ -21,7 +21,6 @@ use game/outside
 use game/pairs
 use game/pools
 use game/rule_scripts
-use game/saved_parts
 use game/sides
 use game/simulation
 use game/skills
@@ -533,17 +532,14 @@ fn set_defeat_guard(g: game.Game, player: int, on: bool) {
 fn set_deformation(g: game.Game, e: pools.Entity, s: object_deformation.DeformationShape?, flat_picture: bool) -> bool {
 	if !lives(g, e) { return false }
 	if let shape = s {
-		if !saved_parts.is_sound(shape)||flat_picture&&any(shape.points, p => !_on_picture(p)) {
+		if !object_deformation.set_object_deformation(g, e, shape, flat_picture) {
 			rule_scripts.mistake(g, "set_deformation: invalid control")
 			return false
 		}
-		return _own(g, g.object_deformation, e, object_deformation.ObjectDeformation { shape })
+	} else {
+		object_deformation.clear_object_deformation(g, e)
 	}
-	return _own(g, g.object_deformation, e, none)
-}
-fn _on_picture(p: object_deformation.DeformationPoint) -> bool {
-	let one = num.of(1)
-	return p.x>=num.zero()&&p.y>=num.zero()&&p.x<=one&&p.y<=one&&p.radius>=num.ratio(15, 100)&&p.radius<=one&&num.size(p.dx)<=one&&num.size(p.dy)<=one&&p.strength<=one
+	return true
 }
 
 // --- land that belongs to players, on flat maps

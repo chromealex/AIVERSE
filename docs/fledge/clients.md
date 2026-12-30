@@ -8,6 +8,8 @@ Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. R
 
 [Example AI proposals](../agent-handoffs/fledge-clients-example-intents.md) use the existing planning trees, command definitions and encounter gates.
 
+[Object deformation](../agent-handoffs/fledge-clients-object-deformation.md) shares immutable control snapshots between match queries, collision and persistence.
+
 [Route and game queries](../agent-handoffs/fledge-clients-route-queries.md) cover the route packet, lane order, ability slots and diplomacy fields.
 
 [Strategic campaigns](../agent-handoffs/fledge-clients-strategic.md) keep provinces, armies and factions in a separate world and play simulated battles through the shared match.
@@ -88,6 +90,9 @@ rules as the systems of the match hold them: `encounters_reader`, `arsenal_reade
 for Studio. For the end of the port: reading takes 1.5 times as long as the C++ (traffic, 60,000 rules with their JSON: 1.27 s instead of 0.83 s).
 
 ## Ready, waits for its callers
+
+- `engine/game/ObjectDeformation.h`: `game/object_deformation.fdg`, `game/deformation_reader.fdg` and `game/saved_parts.fdg` validate, publish and persist control snapshots.
+- `engine/game/DeformationCollision.h`: `game/match_setup.fdg` and `game/deformation_collision.fdg` prepare bodies and sample directional and swept contact.
 
 - `engine/game/StrategicDiplomacy.h`: `campaign_treaties.fdg` and `campaign.fdg` expose the treaty state and operations.
 - `engine/game/StrategicDiplomacy.cpp`: `campaign_treaties.fdg` owns orders, trade, passage, validation, serialization and turn changes.

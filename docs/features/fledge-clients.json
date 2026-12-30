@@ -3,6 +3,12 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/object_deformation.fdg",
+    "engine/fledge/game/deformation_reader.fdg",
+    "engine/fledge/game/rule_api.fdg",
+    "engine/fledge/game/saved_parts.fdg",
+    "tests/fledge/modules/object_deformation_test.fdg",
+    "docs/agent-handoffs/fledge-clients-object-deformation.md",
     "engine/fledge/game/routes_data.fdg",
     "engine/fledge/game/route_setup.fdg",
     "engine/fledge/game/lanes.fdg",
