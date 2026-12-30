@@ -106,7 +106,7 @@ test "twin pairs charges key snapshots and rejects invalid bindings" {
 	if let _ = twin._block(h,game.new_game(),h.bodies["tick"]) { assert false }
 	else why { assert why=="tick instruction limit exceeded" }
 	for body in ["for k in pairs(k) do end","for k in pairs({}) do end s.v.n=k",
-		"local pairs=5 for k in pairs({}) do end","for i in illegal({}) do end"] {
+		"local pairs=unknown for k in pairs({}) do end","for i in illegal({}) do end"] {
 		if let _ = _hook("function tick(s) "+body+" end") { assert false } else _ {}
 	}
 }
