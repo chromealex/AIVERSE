@@ -1,0 +1,231 @@
+// PackWriter.cpp for open content. Host file admission and file layout are
+// GPU-TWIN/SIMD exempt. Compression work is independent for each unique blob.
+use amounts
+use digests
+use fs
+use hashes
+use pack_file as pack
+use pack_folder as folder
+use zstd
+
+struct Input { path,disk:str, data:str? }
+struct Writer { inputs:[Input], index:{str:int}, external:bool }
+struct Rule { pattern:str, level:int }
+struct Options { level,threads:int, compress,external:bool, rules:[Rule] }
+struct Split {
+	chunk_size,base_size,total_budget:long, fill_base:bool
+	base,priority:[str], prefix:str
+}
+struct Chunk { name:str, data:[u8], files:int, sha256:str }
+struct Built {
+	base:[u8], chunks:[Chunk], names:[str], entries:[pack.PackEntry], copies:[u8]
+	raw,total,content:long, duplicates:int, warnings:[str]
+}
+
+fn writer() -> Writer = Writer {inputs:[],index:{},external:false}
+fn options() -> Options = Options {level:9,threads:0,compress:true,external:false,rules:[]}
+fn split_options() -> Split = Split {chunk_size:8<<20,base_size:0,total_budget:0,fill_base:false,base:[],priority:[],prefix:"content"}
+fn defaults() -> [str] = ["*.rpl","*.rpak","*~","Thumbs.db","desktop.ini","*.tmp","*.swp"]
+
+fn _add(w:Writer,name,disk:str,data:str?) -> ! {
+	let path = pack.plain_path(name)
+	if path=="" { fail("empty pack path for "+disk) }
+	if len(path)>65535 { fail("path too long: "+path) }
+	if has(w.index,path) { fail("duplicate path in pack: "+path) }
+	w.index[path] = len(w.inputs)
+	push(w.inputs,Input {path,disk,data})
+}
+
+fn add_file(w:Writer,name,disk:str) -> ! { _add(w,name,disk,none)? }
+fn add_data(w:Writer,name,data:str) -> ! { _add(w,name,"<memory>",data)? }
+fn paths(w:Writer) -> [str] = map(w.inputs,i=>i.path)
+
+fn _read(i:Input) -> str! {
+	if let data = i.data { return data }
+	if let info = fs.info(i.disk) {
+		if info.is_file&&info.size<=2147483647 {
+			if let data = fs.read(i.disk,0,info.size) {
+				if len(data)==info.size { return data }
+			}
+		}
+	}
+	fail("cannot read "+i.disk)
+}
+
+fn read_input(w:Writer,name:str) -> str! {
+	let path = pack.plain_path(name)
+	if !has(w.index,path) { fail("missing pack path: "+path) }
+	return _read(w.inputs[w.index[path]])?
+}
+
+fn remove(w:Writer,names:[str]) -> int {
+	let before = len(w.inputs)
+	let drop:{str:bool} = {}
+	for name in names { drop[pack.plain_path(name)] = true }
+	w.inputs = filter(w.inputs,i=>!has(drop,i.path))
+	w.index = {}
+	for i in 0..len(w.inputs) { w.index[w.inputs[i].path] = i }
+	return before-len(w.inputs)
+}
+
+fn add_directory(w:Writer,dir,prefix:str,patterns:[str],links:bool) -> int! {
+	if !fs.is_dir(dir) { fail("not a directory: "+dir) }
+	let rules:[str] = []
+	for p in patterns {
+		let rule = pack.ignore_pattern(p)
+		if rule!="" { push(rules,rule) }
+	}
+	for rule in folder.patterns(fs.join(dir,".rpakignore")) { push(rules,rule) }
+	let names = folder.files(dir,rules,links)
+	for name in names { add_file(w,prefix=="" ? name : prefix+"/"+name,fs.join(dir,name))? }
+	return len(names)
+}
+
+// The source pack supplies its ordered entries and its verified entry reader.
+fn add_pack(w:Writer,prefix:str,names:[str],read:fn(str)->str!,external:bool) -> int! {
+	for name in names { add_data(w,prefix=="" ? name : prefix+"/"+name,read(name)?)? }
+	if external { w.external = true }
+	return len(names)
+}
+
+fn _smaller(raw:str,level,margin:int) -> str {
+	if len(raw)>2000000000 { return "" }
+	let z = zstd.encode(raw,max(1,min(9,level)))
+	return len(z)+margin<len(raw) ? z : ""
+}
+
+fn _compress(raw:[str],levels,same:[int],threads:int) -> [str] {
+	let out = array(len(raw),"")
+	let jobs:[int] = []
+	for i in 0..len(raw) { if same[i]<0&&levels[i]!=0 { push(jobs,i) } }
+	let width = threads==0 ? len(jobs) : max(threads,1)
+	var done = 0
+	while done<len(jobs) {
+		let start = done
+		let n = min(width,len(jobs)-start)
+		if n==1 {
+			let i = jobs[start]
+			out[i] = _smaller(raw[i],levels[i],len(raw[i])/32)
+		} else {
+			let row = array(n,"")
+			parallel for lane in 0..n {
+				let i = jobs[start+lane]
+				row[lane] = _smaller(raw[i],levels[i],len(raw[i])/32)
+			}
+			for lane in 0..n { out[jobs[start+lane]] = row[lane] }
+		}
+		done += n
+	}
+	return out
+}
+
+fn _write(dst:[u8],at:int,s:str) {
+	var pos = at
+	for c in s {
+		dst[pos] = c
+		pos += 1
+	}
+}
+
+fn build(w:Writer,opt:Options,split_:Split?) -> Built! {
+	let n = len(w.inputs)
+	let names:[str] = []
+	let raw:[str] = []
+	let sizes:[long] = []
+	let sums:[long] = []
+	var bytes:long = 0
+	for i in pack.order(paths(w)) {
+		let input = w.inputs[i]
+		push(names,input.path)
+		let data = _read(input)?
+		push(raw,data)
+		push(sizes,len(data))
+		push(sums,unchecked(long(hashes.fnv64(data))))
+		bytes += len(data)
+	}
+	let warnings = pack.alike(names)
+	let same = pack.same(raw,sizes,sums)
+	let levels = opt.compress ? pack.levels(names,sizes,opt.level,map(opt.rules,r=>r.pattern),map(opt.rules,r=>r.level)) : array(n,0)
+	let compressed = _compress(raw,levels,same,opt.threads)
+	let places:[pack.PackBlob] = []
+	for i in 0..n {
+		let stored = compressed[i]=="" ? sizes[i] : long(len(compressed[i]))
+		push(places,pack.PackBlob {stored,same:same[i],chunk:0})
+	}
+	var prefix = ""
+	var budget:long = 0
+	if let s = split_ {
+		let notes = pack.place(names,places,s.base,s.priority,s.chunk_size,s.base_size,s.fill_base)
+		if notes[0]!="" { fail(notes[0]) }
+		for i in 1..len(notes) { push(warnings,notes[i]) }
+		prefix = s.prefix
+		budget = s.total_budget
+	}
+	let offsets = pack.offsets(places)
+	let content = pack.content_hash(names,sums)
+	let data:[[u8]] = []
+	for i in n..len(offsets) {
+		if offsets[i]>2147483647 { fail("pack output too large") }
+		let buffer:[u8] = array(int(offsets[i]),0)
+		push(data,buffer)
+	}
+	let entries:[pack.PackEntry] = []
+	let copies:[u8] = array(n,0)
+	let counts = array(len(data),0)
+	var duplicates = 0
+	for i in 0..n {
+		let owner = same[i]<0 ? i : same[i]
+		let chunk = places[i].chunk
+		let codec = compressed[owner]=="" ? pack.STORED : pack.ZSTD
+		push(entries,pack.PackEntry {offset:offsets[i],stored:places[owner].stored,size:sizes[i],content:sums[i],path_at:0,path_size:0,codec,chunk})
+		if owner!=i {
+			duplicates += 1
+			copies[i] = 1
+			continue
+		}
+		counts[chunk] += 1
+		_write(data[chunk],int(offsets[i]),codec==pack.STORED ? raw[i] : compressed[i])
+	}
+	let base = data[0]
+	let toc = pack.table(names,entries)
+	let chunks:[Chunk] = []
+	var table_at:long = 0
+	var extra:long = 0
+	if len(data)>1 {
+		table_at = len(toc)
+		let files:[str] = []
+		let lengths:[long] = []
+		let shas:[u8] = []
+		for i in 1..len(data) {
+			let name = pack.chunk_name(prefix,i)
+			let part = data[i]
+			_write(part,0,str(pack.chunk_head(i,content)))
+			let digest = digests.sha256(part)
+			for b in digest { push(shas,b) }
+			push(files,name)
+			push(lengths,len(part))
+			extra += len(part)
+			push(chunks,Chunk {name,data:part,files:counts[i],sha256:str(digests.hex(digest,false))})
+		}
+		for b in pack.chunk_table(files,lengths,shas) { push(toc,b) }
+	}
+	var flags = opt.external||w.external ? 2 : 0
+	let raw_table = str(toc)
+	let small = opt.compress&&len(toc)>=64 ? _smaller(raw_table,opt.level,0) : ""
+	if small!="" { flags = flags|pack.TOC_ZSTD }
+	let stored = small=="" ? raw_table : small
+	if long(len(base))+15+len(stored)>2147483647 { fail("pack output too large") }
+	while len(base)%16!=0 { push(base,0) }
+	let h = pack.PackHead {toc_at:len(base),toc_stored:len(stored),toc_raw:len(toc),
+		toc_hash:unchecked(long(hashes.fnv64_bytes(hashes.FNV64,toc))),content,chunk_table:table_at,
+		version:len(chunks)==0 ? 1 : 2,flags,count:n}
+	for b in stored { push(base,b) }
+	_write(base,0,str(pack.head(h)))
+	let total = extra+len(base)
+	if budget!=0&&total>budget {
+		fail("split: the whole content takes "+amounts.bytes_text(total)+", more than the limit "+amounts.bytes_text(budget))
+	}
+	return Built {base,chunks,names,entries,copies,raw:bytes,total,content,duplicates,warnings}
+}
+
+fn report(b:Built,top:int) -> str = pack.report(b.names,b.entries,b.copies,len(b.base),top)
