@@ -1,3 +1,6 @@
+#ifdef NEMI_CAPTURE_RIG_ONLY
+#include "engine/animation/capture/FingerSolver.h"
+#else
 #include "engine/animation/capture/CaptureVideo.h"
 #include "engine/animation/capture/FaceJson.h"
 #include "engine/animation/capture/FootContacts.h"
@@ -6,6 +9,7 @@
 #include "engine/animation/capture/LiveCapture.h"
 #include "engine/animation/capture/NeuralPoseEstimator.h"
 #include "engine/animation/capture/GpuCapture.h"
+#endif
 #include <bit>
 #include <cstdio>
 using namespace nemi; using namespace nemi::animation::capture; using render::float3; using render::quat; using std::string; using std::vector;
@@ -17,7 +21,9 @@ void add(Dice&d,int64_t v){d.sum=(d.sum^uint64_t(v&0xffffffff))*1099511628211ull
 int64_t bits(float x){return std::bit_cast<uint32_t>(x);}
 void addf(Dice&d,const float*p,size_t n){add(d,int64_t(n));for(size_t i=0;i<n;i++)add(d,p[i]==p[i]?bits(p[i]):1);}
 void addv(Dice&d,const vector<float>&v){addf(d,v.data(),v.size());}
+#ifndef NEMI_CAPTURE_RIG_ONLY
 void addv4(Dice&d,const vector<GpuVec4>&v){addf(d,(const float*)v.data(),v.size()*4);}
+#endif
 void text(Dice&d,const string&s){for(char c:s)add(d,uint8_t(c));}
 const float STAND[]={0.0, 0.95, 0.0, 0.0, 1.45, 0.0, 0.0, 1.65, 0.02, 0.1, 0.92, 0.0, 0.11, 0.5, 0.03, 0.11, 0.09, 0.0, 0.11, 0.03, -0.05, 0.12, 0.02, 0.15, -0.1, 0.92,
 	0.0, -0.11, 0.5, 0.03, -0.11, 0.09, 0.0, -0.11, 0.03, -0.05, -0.12, 0.02, 0.15, 0.18, 1.42, 0.0, 0.22, 1.15, -0.02, 0.24, 0.9, 0.05, 0.25, 0.82, 0.08,
@@ -35,6 +41,7 @@ CaptureTrack take(Dice&d,bool image,int frames,bool hands){
   for(int p=0;p<21;p++){int f=p==0?0:(p-1)/4,k=p==0?0:(p-1)%4+1;float x=float(f-2)/32.f+float(pick(d,17))/2048.f;float y=-float(k)/16.f-(flat==p?0.f:float(pick(d,33))/1024.f);float z=float(pick(d,65)-32)/1024.f;o.point[p]={x,y,z};}
   for(float&c:o.confidence)c=gone?0.125f:0.75f;}}
  return t;}
+#ifndef NEMI_CAPTURE_RIG_ONLY
 void add_take(Dice&d,const CaptureTrack&t){add(d,t.space==CaptureSpace::Image);add(d,t.handSpace==CaptureSpace::Image);add(d,t.imageWidth);add(d,t.imageHeight);text(d,t.source);addf(d,&t.fps,1);add(d,int64_t(t.frames.size()));
  for(auto&f:t.frames){const float*p=(const float*)&f;for(int k=0;k<105;k++)add(d,bits(p[k]));for(auto m:f.flags)add(d,m);}
  addf(d,(const float*)t.hands.data(),t.hands.size()*168);}
@@ -53,6 +60,7 @@ void takes(){Dice d=dice(1);
  vector<float>times;for(int i=0;i<30;i++)times.push_back(float(i)/32.f);
  auto t=faceFromLandmarks68(list,times,30);auto dump=[&](FaceTrack&t){addf(d,(float*)t.frames.data(),t.frames.size()*54);};dump(t);smoothFace(t,0.05f);dump(t);auto again=parseFaceJson(toJson(t),10.f);dump(again.track);addf(d,&again.track.fps,1);
  auto v=faceParameters(t.frames[3]);for(auto*n:kFaceChannelNames)addf(d,&v[n],1);printf("SUM_FACE %llu\n",(unsigned long long)d.sum);}
+#endif
 const int UPS[]={-1, 0, 1, 2, 3, 4, 3, 6, 7, 8, 3, 10, 11, 12, 0, 14, 15, 16, 0, 18, 19, 20};
 const float WAYS[]={0.0, 0.95, 0.0, 0.0, 0.1, 0.0, 0.0, 0.15, 0.0, 0.0, 0.1, 0.0, 0.0, 0.15, 0.0, 0.0, 0.1, 0.0, 0.05, 0.1, 0.0, 0.12, 0.0, 0.0, 0.05, -0.27, 0.0, 0.02, -0.25, 0.0,
 	-0.05, 0.1, 0.0, -0.12, 0.0, 0.0, -0.05, -0.27, 0.0, -0.02, -0.25, 0.0, 0.1, -0.03, 0.0, 0.0, -0.42, 0.0, 0.0, -0.41, 0.0, 0.0, -0.06, 0.15, -0.1, -0.03, 0.0, 0.0, -0.42, 0.0, 0.0,
@@ -76,6 +84,10 @@ void rigs(){Dice d=dice(3);for(int k=0;k<42;k++){Bones b=bones(d,k%7);int n=12+p
   for(auto&p:r.poses)for(auto&n:p)addf(d,(const float*)&n,10);
   for(auto&c:r.clip.channels){add(d,c.node);add(d,c.path==render::AnimChannel::Translation?0:c.path==render::AnimChannel::Rotation?1:2);addv(d,c.times);addv(d,c.values);}}
  printf("SUM_RIG %llu\n",(unsigned long long)d.sum);
+#ifdef NEMI_CAPTURE_RIG_ONLY
+}
+int main() { rigs(); }
+#else
  d=dice(4);const int K[]={0,1,2,5,6};for(int k=0;k<14;k++){Bones b=bones(d,K[k%5]);auto rb=bindRig(b.m,b.roles);CaptureTrack t=take(d,false,k==5?0:9,true);auto rows=gpuPackTrack(t);addv4(d,rows);addv(d,gpuPackTimes(t));
   if(t.frames.size()){for(auto&r:rows)for(float&x:r)x+=1.f;gpuUnpackTrack(t,rows);add_take(d,t);}
   std::array<float,26>L;for(int j=0;j<26;j++)L[j]=float(j)/8.f;addv4(d,gpuPackBones(L));auto g=gpuPackRig(*rb);addv4(d,g.rig);addv4(d,g.nodeRot);for(auto&n:g.nodes)for(auto x:n)add(d,x);
@@ -122,3 +134,4 @@ void lives(){Dice d=dice(6);for(int k=0;k<8;k++){PoseEstimator e;open(d,k,e);Liv
  printf("SUM_FILM %llu\n",(unsigned long long)d.sum);}
 int main(){setvbuf(stdout,0,_IONBF,0);takes();rigs();eyes();lives();}
 bool nemi::video::VideoFrame::makeRgba(){return false;}
+#endif
