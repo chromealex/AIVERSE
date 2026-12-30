@@ -16,7 +16,7 @@ struct Chunk {
 }
 struct Edit { x,y,z,id,carried:int, revision, sequence:long }
 struct World {
-	low, high, known, limit: int
+	low, high, known, limit, edge: int
 	chunks: {long: Chunk}
 	parked: {long: [u8]}
 	sequence: long
@@ -27,7 +27,7 @@ struct World {
 fn world(low,high,known:int) -> World! {
 	// VoxelGame::readContent permits up to 33 layers, counting both ends.
 	if low>high||long(high)-low>32||known<1||known>65536 { fail("invalid voxel world bounds or block count") }
-	return World { low, high, known, limit:65536, chunks:{}, parked:{}, sequence:0, overflow:false, edits:[] }
+	return World { low, high, known, limit:65536, edge:EDGE, chunks:{}, parked:{}, sequence:0, overflow:false, edits:[] }
 }
 
 fn empty(x,y,z:int) -> Chunk = Chunk {
@@ -36,7 +36,7 @@ fn empty(x,y,z:int) -> Chunk = Chunk {
 
 // A key sorts the same way as ChunkPos (x, y, z), with signed coordinates.
 fn key_of(w: World,x,y,z:int) -> long {
-	if x<=-EDGE||x>=EDGE||z<=-EDGE||z>=EDGE||y<w.low||y>w.high { return -1 }
+	if x<=-w.edge||x>=w.edge||z<=-w.edge||z>=w.edge||y<w.low||y>w.high { return -1 }
 	return (long(x+EDGE)<<29)|(long(y-w.low)<<23)|long(z+EDGE)
 }
 fn chunk(w:World,x,y,z:int) -> Chunk? {
@@ -165,14 +165,20 @@ fn save(w:World) -> [long] {
 		pairs.append(bytes,changed[k])
 		push(ends,len(bytes))
 	}
-	return saves.pack_world([long(w.low),long(w.high),long(EDGE),w.sequence],here,places,ends,bytes)
+	return saves.pack_world([long(w.low),long(w.high),long(w.edge),w.sequence],here,places,ends,bytes)
 }
 
 fn load(d:[long],known:int, generate:fn(int,int,int)->Chunk) -> World! {
-	let rows = saves.unpack_world(d,known,65536)??[]
+	return load_columns(d,known,generate,none)
+}
+
+// Chunks are stored in (x,y,z) order. The native host restores a whole
+// (x,z) column, lights it top-down, then makes the next column resident.
+fn load_columns(d:[long],known:int, generate:fn(int,int,int)->Chunk, light:(fn(World,Chunk))?) -> World! {
+	let rows = saves.unpack_world(d,known,1<<20)??[]
 	if len(rows)==0 { fail("invalid voxel world") }
-	if d[4]!=EDGE { fail("unexpected voxel world width") }
 	let w = world(int(d[2]),int(d[3]),known)?
+	w.edge = int(d[4])
 	w.sequence = d[5]
 	var i = 1+3*rows[0]
 	while i<len(rows) {
@@ -181,12 +187,24 @@ fn load(d:[long],known:int, generate:fn(int,int,int)->Chunk) -> World! {
 		w.parked[k] = saves._bytes(d,rows[i+3],rows[i+4])
 		i += 5
 	}
-	for j in 0..rows[0] {
-		let x = rows[1+j*3]
-		let y = rows[2+j*3]
-		let z = rows[3+j*3]
+	let order:[int] = []
+	for j in 0..rows[0] { push(order,1+j*3) }
+	if light!=none {
+		pairs.sort_with(order,(a,b)=>rows[a]!=rows[b] ? rows[a]<rows[b] : rows[a+2]!=rows[b+2] ? rows[a+2]<rows[b+2] : rows[a+1]>rows[b+1])
+	}
+	var start = 0
+	for j in 0..len(order) {
+		let off = order[j]
+		let x = rows[off]
+		let y = rows[off+1]
+		let z = rows[off+2]
 		let c = unpark(w,x,y,z)??generate(x,y,z)
 		if c.x!=x||c.y!=y||c.z!=z||!insert(w,c) { fail("invalid generated voxel chunk") }
+		if let arrive = light {
+			if j+1<len(order)&&rows[order[j+1]]==x&&rows[order[j+1]+2]==z { continue }
+			for k in start..j+1 { arrive(w,w.chunks[key_of(w,x,rows[order[k]+1],z)]) }
+			start = j+1
+		}
 	}
 	return w
 }

@@ -39,7 +39,7 @@ fn mob() -> Mob {
 	return Mob { id: 0, pos: vec.new_v3(), velocity: vec.new_v3(), yaw: num.zero(), health: 20, grounded: false, target: 0, path: [], path_index: 0, repath_at: 0, attack_at: 0, hurt_at: 0 }
 }
 
-fn _player(c: content.Content, spawn: vec.V3, slot: int) -> Player {
+fn player(c: content.Content, spawn: vec.V3, slot: int) -> Player {
 	let hotbar: [Item] = []
 	for i in 0..HOTBAR {
 		push(hotbar, Item { block: i<len(c.start_ids) ? c.start_ids[i] : 0, count: i<len(c.start_counts) ? c.start_counts[i] : 0 })
@@ -55,7 +55,7 @@ fn _player(c: content.Content, spawn: vec.V3, slot: int) -> Player {
 
 fn start(c: content.Content, spawn: vec.V3, players: int) -> Roster {
 	let r = Roster { players: [], mobs: [], next_mob: 1, time: 0, spawn }
-	for i in 0..max(1, min(c.max_players, players)) { push(r.players, _player(c, spawn, i+1)) }
+	for i in 0..max(1, min(c.max_players, players)) { push(r.players, player(c, spawn, i+1)) }
 	return r
 }
 
@@ -65,7 +65,7 @@ fn _spot(a: ar.Archive, p: ticks.Spot) -> ticks.Spot {
 	return ticks.Spot { x, y, z: ar.signed(a, p.z, 4) }
 }
 
-fn _io_player(a: ar.Archive, p: Player) {
+fn io_player(a: ar.Archive, p: Player) {
 	p.slot = ar.small(a, p.slot, 1)
 	p.active = ar.flag(a, p.active)
 	let b = p.body
@@ -80,10 +80,7 @@ fn _io_player(a: ar.Archive, p: Player) {
 	p.respawn_at = ar.half(a, p.respawn_at)
 	p.deaths = ar.half(a, p.deaths)
 	p.hurt_at = ar.half(a, p.hurt_at)
-	for item in p.hotbar {
-		item.block = ar.small(a, item.block, 2)
-		item.count = ar.signed(a, item.count, 4)
-	}
+	for item in p.hotbar { io_stack(a,item) }
 	p.selected = ar.small(a, p.selected, 1)
 	p.breaking = _spot(a, p.breaking)
 	p.has_breaking = ar.flag(a, p.has_breaking)
@@ -92,7 +89,15 @@ fn _io_player(a: ar.Archive, p: Player) {
 	p.place_ready_at = ar.half(a, p.place_ready_at)
 	p.attack_ready_at = ar.half(a, p.attack_ready_at)
 	p.last_sequence = ar.half(a, p.last_sequence)
-	let input = p.input
+	io_input(a,p.input)
+}
+
+fn io_stack(a: ar.Archive, item: Item) {
+	item.block = ar.small(a, item.block, 2)
+	item.count = ar.signed(a, item.count, 4)
+}
+
+fn io_input(a: ar.Archive, input: motor.Input) {
 	input.forward = ar.signed(a, input.forward, 4)
 	input.right = ar.signed(a, input.right, 4)
 	input.yaw = ar.number(a, input.yaw)
@@ -102,7 +107,7 @@ fn _io_player(a: ar.Archive, p: Player) {
 	input.sequence = ar.half(a, input.sequence)
 }
 
-fn _io_mob(a: ar.Archive, m: Mob) {
+fn io_mob(a: ar.Archive, m: Mob) {
 	m.id = ar.half(a, m.id)
 	m.pos = ar.point(a, m.pos)
 	m.velocity = ar.point(a, m.velocity)
@@ -127,7 +132,7 @@ fn io(a: ar.Archive, r: Roster, c: content.Content) -> bool {
 	let next = a.writing ? r : start(c, r.spawn, n)
 	for i in 0..n {
 		let p = next.players[i]
-		_io_player(a, p)
+		io_player(a, p)
 		if !a.writing {
 			if !a.ok||p.slot!=i+1||p.selected>=HOTBAR { return false }
 			for item in p.hotbar {
@@ -138,7 +143,7 @@ fn io(a: ar.Archive, r: Roster, c: content.Content) -> bool {
 	let count = ar.count(a, len(r.mobs), 86)
 	for i in 0..count {
 		if !a.writing { push(next.mobs, mob()) }
-		_io_mob(a, next.mobs[i])
+		io_mob(a, next.mobs[i])
 		if !a.ok { return false }
 	}
 	next.next_mob = ar.half(a, next.next_mob)
@@ -161,7 +166,7 @@ fn hash(h: digest.Hasher, r: Roster) {
 	digest.narrow(h, r.next_mob)
 	digest.point(h, r.spawn)
 	let a = ar.writer()
-	for p in r.players { _io_player(a, p) }
-	for m in r.mobs { _io_mob(a, m) }
+	for p in r.players { io_player(a, p) }
+	for m in r.mobs { io_mob(a, m) }
 	digest.raw(h, a.data)
 }

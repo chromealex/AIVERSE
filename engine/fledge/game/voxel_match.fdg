@@ -22,6 +22,8 @@ use voxel_maker as gen
 
 struct Host { s: stream.Stream, w: world.World, r: roster.Roster, q: turns.State }
 
+struct Session { m: run.Run, h: Host }
+
 fn _hash(h:Host,d:digest.Hasher) {
 	digest.section(d,"game.hostSystems",0,1)
 	digest.wide(d,unchecked(long(world.hash(h.w))))
@@ -51,9 +53,7 @@ fn _through(h:Host,a:ar.Archive) -> bool {
 	let next = roster.start(c,h.r.spawn,len(h.r.players))
 	if !roster.io(a,next,c)||!a.ok { return false }
 	if let q = turns.load(queue) {
-		if let w = world.load(chunks,len(c.solid),(x,y,z)=>stream.generate(h.s,x,y,z)) {
-			if w.low!=c.low||w.high!=c.high { return false }
-			stream.relight(h.s,w)
+		if let w = stream.restore(h.s,chunks) {
 			h.w = w
 			h.q = q
 			h.r = next
@@ -75,14 +75,16 @@ fn _restore(h:Host,row:crossing.Row) {
 
 fn _tick(h:Host,g:game.Game) {
 	let r = h.r
-	r.time += 1
+	r.time = unchecked(r.time+1)
 	let centres = [r.spawn]
 	for p in r.players { if p.active { push(centres,p.body.pos) } }
 	if stream.step(h.s,h.w,centres) {
 		r.mobs = filter(r.mobs,m=>world.chunk(h.w,int(n.floored(m.pos.x)>>4),int(n.floored(m.pos.y)>>4),int(n.floored(m.pos.z)>>4))!=none)
 	}
+	// VoxelHost advances world time before players. Its motor has its own rate.
+	let dt = n.ratio(1,h.s.c.tick_rate)
 	for p in r.players {
-		if p.active { actions.tick(r,p,h.w,h.s,h.q,g.dt,g.tick) }
+		if p.active { actions.tick(r,p,h.w,h.s,h.q,dt,r.time) }
 	}
 	if let report = turns.step(h.q,h.w,h.s.c,r.time,g.chance.state) {
 		for at in report.changed { stream.change(h.s,h.w,at.x,at.y,at.z) }
@@ -91,6 +93,11 @@ fn _tick(h:Host,g:game.Game) {
 }
 
 fn begin(wish:setup.Wish) -> run.Run! {
+	let session = open(wish)?
+	return session.m
+}
+
+fn open(wish:setup.Wish) -> Session! {
 	let map_ = data.parse(wish.map_)?
 	let rules = data.parse(wish.rules)?
 	if setup.grid_content(rules,map_) {
@@ -114,5 +121,5 @@ fn begin(wish:setup.Wish) -> run.Run! {
 	m.module = run.MatchModule { hash:d=>_hash(h,d), result:()=>0,keep:words=>_keep(h,words),restore:row=>_restore(h,row) }
 	m.module_archive = run.ModuleArchive { minimum:()=>long(9),through:a=>_through(h,a) }
 	run.finish_setup(m)
-	return m
+	return Session { m,h }
 }

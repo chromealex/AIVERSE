@@ -56,11 +56,10 @@ fn column(s:Stream,w:v.World,x,z:int) {
 	for p in added { _lit(s,w,p) }
 }
 
-fn relight(s:Stream,w:v.World) {
-	let chunks = v.ordered(w)
-	pairs.sort_with(chunks,(a,b)=>a.x!=b.x ? a.x<b.x : a.z!=b.z ? a.z<b.z : a.y>b.y)
-	for p in chunks { _lit(s,w,p) }
-	for p in chunks { p.render_dirty=false }
+fn restore(s:Stream,d:[long]) -> v.World! {
+	let w = v.load_columns(d,len(s.c.solid),(x,y,z)=>generate(s,x,y,z),(world,p)=>_lit(s,world,p))?
+	for key in keys(w.chunks) { w.chunks[key].render_dirty = false }
+	return w
 }
 
 fn spawn(s:Stream,w:v.World,x,z:int) -> vec.V3 {

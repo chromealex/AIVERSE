@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Voxel host clock and public helpers](../agent-handoffs/fledge-sim-voxel-host.md) | `game/voxel_match.fdg` and player, action and roster modules | VoxelGame host access, action deadlines, motor step, daylight and archive helpers |
 | [Bunker Wars headless comparison](../agent-handoffs/fledge-sim-headless-bw.md) | `tests/tools/fledge_headless_bw.py` | Twin Valleys bot commands, checksums and exchanged save files |
 | [Bunker Wars battle view](../agent-handoffs/fledge-sim-bw-ai-world.md) | `game/bw_ai_world.fdg` | BwAIWorld route cache, points, players and groups in transit |
 | [Bunker Wars AI profiles](../agent-handoffs/fledge-sim-bw-ai-profile.md) | `game/bw_ai_profile.fdg` | BwAIData profiles, attack timeouts and rank curves |
@@ -386,6 +387,9 @@ Slow for now, to be tuned at the end (600 steps, seconds, C scalar / SSE / Fledg
 plate 0.304 / 0.176 / 0.417. One thread only.
 
 ## Ready, waits for its callers
+
+- `games/voxel-sandbox/native/VoxelGame.cpp`: `game/voxel_match.fdg`, `game/voxel_actions.fdg`, `game/voxel_player.fdg`, `game/voxel_roster.fdg`, `game/voxel_turns.fdg`, `game/voxel_stream.fdg`, `game/voxel_nav.fdg`, `game/voxel_mobs.fdg`
+- `games/voxel-sandbox/native/VoxelGame.h`: `game/voxel_content.fdg`, `game/voxel_world.fdg`, `game/voxel_match.fdg`
 
 States and saves of fights, matches, ways to move, trains, stories and of a body carried by a shadow (`*_states.fdg`, `shadow_rider.fdg`): old and new ran the same
 1,200 random matches in each number mode, about 125,000 ticks; answers, states, events, sums and every byte of the saves were equal. The old code refused by not

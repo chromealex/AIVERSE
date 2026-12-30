@@ -43,7 +43,7 @@ test "VoxelHost native target, dig through water, place sand, strike and cooldow
 		let t = actions.target(r,p,w,c)
 		assert t.block==(i<5)&&t.mob==(i<5 ? 0 : 1)
 		assert t.pos.z==(i==3 ? 6 : 5)&&t.before.z==t.pos.z-1&&t.face==4
-		actions.tick(r,p,w,s,q,n.ratio(1,20),i)
+		actions.tick(r,p,w,s,q,n.ratio(1,20),u64(i))
 		assert p.break_progress==(i==1 ? 1 : 0)&&p.has_breaking==(i==1)
 		assert p.hotbar[0].count==(i==1 ? 0 : 1)&&p.hotbar[1].count==(i<3 ? 2 : 1)
 		assert p.place_ready_at==(i<3 ? 0 : 8)&&p.attack_ready_at==(i<5 ? 0 : 15)

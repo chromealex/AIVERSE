@@ -16,6 +16,7 @@ use world_solids as boxes
 const BREAK = 8
 const PLACE = 16
 const _MASK: long = 4294967295
+fn _now(tick: u64) -> long = long(tick&4294967295)
 
 struct Target {
 	block: bool
@@ -67,6 +68,9 @@ fn _box(p: vec.V3, height: int) -> boxes.Sides[n.Num] {
 	let rad = n.ratio(3,10)
 	return boxes.Sides { low: boxes.point(p.x-rad,p.y,p.z-rad), high: boxes.point(p.x+rad,p.y+n.ratio(height,10),p.z+rad) }
 }
+fn player_box(p: vec.V3) -> boxes.Sides[n.Num] = _box(p,18)
+fn mob_box(p: vec.V3) -> boxes.Sides[n.Num] = _box(p,19)
+
 fn target(r: roster.Roster, p: roster.Player, w: world.World, c: rules.Content) -> Target {
 	let b = p.body
 	let eye = b.pos+vec.V3 { x: n.zero(), y: n.ratio(162,100), z: n.zero() }
@@ -85,7 +89,7 @@ fn target(r: roster.Roster, p: roster.Player, w: world.World, c: rules.Content) 
 	let origin = boxes.point(eye.x,eye.y,eye.z)
 	let direction = boxes.point(ray.x,ray.y,ray.z)
 	for m in r.mobs {
-		if let hit = boxes.against_box(origin,direction,_box(m.pos,19),m.id) {
+		if let hit = boxes.against_box(origin,direction,mob_box(m.pos),m.id) {
 			if hit.part<best {
 				best = hit.part
 				out.mob = m.id
@@ -102,17 +106,17 @@ fn _inside(p: ticks.Spot, box: boxes.Sides[n.Num]) -> bool {
 	return n.of(p.x)<box.high.x&&n.of(p.x+1)>box.low.x&&n.of(p.y)<box.high.y&&n.of(p.y+1)>box.low.y&&n.of(p.z)<box.high.z&&n.of(p.z+1)>box.low.z
 }
 fn _blocked(r: roster.Roster, at: ticks.Spot) -> bool {
-	for o in r.players { if o.health>0&&_inside(at,_box(o.body.pos,18)) { return true } }
-	for m in r.mobs { if _inside(at,_box(m.pos,19)) { return true } }
+	for o in r.players { if o.health>0&&_inside(at,player_box(o.body.pos)) { return true } }
+	for m in r.mobs { if _inside(at,mob_box(m.pos)) { return true } }
 	return false
 }
-fn _change(w: world.World, s: stream.Stream, q: turns.State, at: ticks.Spot, id: int, tick: long) -> bool {
+fn _change(w: world.World, s: stream.Stream, q: turns.State, at: ticks.Spot, id: int, tick: u64) -> bool {
 	if world.set(w,at.x,at.y,at.z,id,0)<0 { return false }
 	stream.change(s,w,at.x,at.y,at.z)
-	turns.notify(q,w,s.c,at.x,at.y,at.z,u64(tick))
+	turns.notify(q,w,s.c,at.x,at.y,at.z,tick)
 	return true
 }
-fn _place(r: roster.Roster, p: roster.Player, w: world.World, s: stream.Stream, q: turns.State, at: ticks.Spot, tick: long) {
+fn _place(r: roster.Roster, p: roster.Player, w: world.World, s: stream.Stream, q: turns.State, at: ticks.Spot, tick: u64) {
 	let item = p.hotbar[p.selected]
 	if item.count==0||item.block==0 { return }
 	let old = world.block(w,at.x,at.y,at.z)
@@ -122,9 +126,9 @@ fn _place(r: roster.Roster, p: roster.Player, w: world.World, s: stream.Stream, 
 		item.count--
 		if item.count==0 { item.block = 0 }
 	}
-	p.place_ready_at = (tick+5)&_MASK
+	p.place_ready_at = (_now(tick)+5)&_MASK
 }
-fn _dig(p: roster.Player, w: world.World, s: stream.Stream, q: turns.State, at: ticks.Spot, tick: long) {
+fn _dig(p: roster.Player, w: world.World, s: stream.Stream, q: turns.State, at: ticks.Spot, tick: u64) {
 	let id = world.block(w,at.x,at.y,at.z)
 	let c = s.c
 	if id<0||c.unbreakable[id] { return }
@@ -142,14 +146,14 @@ fn _dig(p: roster.Player, w: world.World, s: stream.Stream, q: turns.State, at: 
 	p.has_breaking = false
 	p.break_progress = 0
 }
-fn _attack(r: roster.Roster, p: roster.Player, id, tick: long) {
-	if tick<p.attack_ready_at { return }
-	p.attack_ready_at = (tick+10)&_MASK
+fn _attack(r: roster.Roster, p: roster.Player, id: long, tick: u64) {
+	if tick<u64(p.attack_ready_at) { return }
+	p.attack_ready_at = (_now(tick)+10)&_MASK
 	p.has_breaking = false
 	for m in r.mobs {
 		if m.id!=id { continue }
 		m.health -= 5
-		m.hurt_at = tick&_MASK
+		m.hurt_at = _now(tick)
 		let impulse = look(p.body.yaw,n.zero())*n.of(6)
 		m.velocity = vec.V3 { x: impulse.x, y: n.of(4), z: impulse.z }
 	}
@@ -162,11 +166,11 @@ fn cells(w: world.World, c: rules.Content) -> motor.Cells = motor.Cells {
 	fluid: (x,y,z)=>_fluid(c,world.block(w,x,y,z))
 }
 
-fn tick(r: roster.Roster, p: roster.Player, w: world.World, s: stream.Stream, q: turns.State, dt: n.Num, tick: long) {
+fn tick(r: roster.Roster, p: roster.Player, w: world.World, s: stream.Stream, q: turns.State, dt: n.Num, tick: u64) {
 	let c = s.c
 	let b = p.body
 	if p.health<=0 {
-		if tick>=p.respawn_at {
+		if tick>=u64(p.respawn_at) {
 			p.health = c.player_health
 			b.pos = r.spawn
 			b.velocity = vec.new_v3()
@@ -182,7 +186,7 @@ fn tick(r: roster.Roster, p: roster.Player, w: world.World, s: stream.Stream, q:
 	let safe = n.ratio(108,10)
 	if b.fall_from>safe&&!c.creative {
 		p.health -= int(n.floored((b.fall_from-safe)/n.of(3)))+1
-		p.hurt_at = tick&_MASK
+		p.hurt_at = _now(tick)
 	}
 	let buttons = input.buttons
 	let place_pressed = (p.last_buttons&PLACE)==0
@@ -196,7 +200,7 @@ fn tick(r: roster.Roster, p: roster.Player, w: world.World, s: stream.Stream, q:
 		p.has_breaking = false
 		p.break_progress = 0
 	}
-	if (buttons&PLACE)!=0&&t.block&&t.face>=0&&(place_pressed||tick>=p.place_ready_at) {
+	if (buttons&PLACE)!=0&&t.block&&t.face>=0&&(place_pressed||tick>=u64(p.place_ready_at)) {
 		_place(r,p,w,s,q,t.before,tick)
 	}
 }

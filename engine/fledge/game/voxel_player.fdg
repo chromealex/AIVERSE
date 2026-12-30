@@ -3,6 +3,7 @@
 use game/command
 use game/num as n
 use game/vec
+use game/pools
 use voxel_ways as query
 
 struct Input { forward, right, buttons, slot: int, yaw, pitch: n.Num, sequence: long }
@@ -12,6 +13,10 @@ struct Body {
 	grounded, in_fluid: bool
 }
 struct Cells { solid, fluid: fn(int, int, int) -> bool }
+
+// Only mixed hosts need to discriminate input from unit orders. A
+// standalone host, like GameCore, calls decode directly.
+fn owns(c: command.Command) -> bool = c.type_==1&&len(c.args_)==7&&len(c.units)==0&&c.target_.index==pools.NONE
 
 fn encode(player: int, input: Input) -> command.Command {
 	let c = command.new_command()
@@ -39,6 +44,8 @@ fn dark(time: u64, day: int) -> int {
 	if t<day-ramp/2 { return 11 }
 	return 11-(t-(day-ramp/2))*11/ramp
 }
+
+fn daylight(time: u64, day: int) -> f32 = f32(1.0)-f32(0.8)*f32(dark(time,day))/f32(11.0)
 
 fn _v(x, y, z: n.Num) -> vec.V3 = vec.V3 { x, y, z }
 fn _box(p: vec.V3, height: n.Num) -> [n.Num] {
