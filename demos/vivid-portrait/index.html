@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VIVID · Iris</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0b0e15;color:#f3f2ee;font:16px/1.45 system-ui,sans-serif;display:grid;place-items:center;min-height:100svh}
+main{width:min(1040px,94vw);padding:24px 0}
+header,footer,label,.ticks{display:flex;align-items:center;justify-content:space-between}
+header{margin-bottom:20px;letter-spacing:.14em;font-size:13px;font-weight:650}
+small,footer,.ticks,p{color:#a7afc1;font-size:13px;letter-spacing:normal}
+article{display:grid;grid-template-columns:1.55fr 1fr;border:1px solid #303746;border-radius:20px;overflow:hidden;background:#151a26}
+figure{margin:0;position:relative;background:#101420;align-self:center}
+canvas{display:block;width:100%;aspect-ratio:1}
+#loading{position:absolute;inset:0;display:grid;place-content:center;background:#101420;color:#b8c5e0;text-align:center;padding:24px}
+#loading[hidden]{display:none}
+fieldset{border:0;min-width:0;margin:0;padding:clamp(20px,3vw,44px);align-self:center}
+h1{font-size:38px;letter-spacing:-.05em;line-height:1;margin:0}
+p{margin:10px 0 28px}
+label{margin-top:16px;font-weight:500;font-size:15px}
+output{color:#bbd9fe;font-variant-numeric:tabular-nums}
+input{cursor:pointer;accent-color:#b4d5ff;width:100%;margin:0;height:32px}
+button{color:#f3f2ee;background:#252e41;cursor:pointer;border:1px solid #455371;border-radius:9px;padding:12px;width:100%;margin-top:20px;font:inherit}
+button:hover{background:#32415b}
+footer{margin-top:15px;gap:14px;flex-wrap:wrap}
+a{color:inherit}
+@media(max-width:700px){article{grid-template-columns:1fr}figure{width:min(100%,46svh);justify-self:center}h1{font-size:28px}p{margin-bottom:10px}label{margin-top:8px}}
+</style>
+<main>
+<header>VIVID <small>Nemi 6.0.0 · Предпросмотр</small></header>
+<article>
+<figure><canvas id="canvas" width="640" height="640" tabindex="-1" aria-label="Портрет Iris"></canvas><div id="loading" role="status">Загружаем модель Iris…</div></figure>
+<fieldset disabled><h1>Iris</h1><p>Одна модель при неизменном освещении</p>
+<label for="age">Возраст <output>34</output></label><input id="age" type="range" min="8" max="90" value="34">
+<div class="ticks"><span>8</span><span>90</span></div>
+<label for="press">Давление на щёку <output>0%</output></label><input id="press" type="range" value="0">
+<label for="wet">Влажность кожи <output>0%</output></label><input id="wet" type="range" value="0">
+<label for="light">Свет для зрачка <output>0</output></label><input id="light" type="range" min="-100" max="100" value="0">
+<button type="button">Сбросить</button></fieldset>
+</article>
+<footer><span id="state" role="status">Запуск Renderer3D</span><a href="https://github.com/chromealex/AIVERSE-PACKAGES/tree/main/characters/vivid-heads">VIVID Heads · CC0</a></footer>
+</main>
+<script>
+const loading=document.querySelector('#loading'), panel=document.querySelector('fieldset'), state=document.querySelector('#state');
+const controls=[...panel.querySelectorAll('input')], values=panel.querySelectorAll('output');
+// Leave keyboard navigation of native input elements to the browser.
+for(const type of ['keydown','keyup'])window.addEventListener(type,event=>{
+ if(panel.contains(event.target))event.stopImmediatePropagation();
+},true);
+function change(el,i){
+ const lo=Number(el.min),hi=Number(el.max||100);
+ values[i].value=el.value+(i===1||i===2?'%':'');
+ Module._portraitInput(i,(Number(el.value)-lo)/(hi-lo));
+}
+controls.forEach((el,i)=>el.oninput=()=>change(el,i));
+panel.querySelector('button').onclick=()=>controls.forEach((el,i)=>{el.value=el.defaultValue;change(el,i)});
+window.portraitReady=age=>{
+ panel.disabled=false;loading.hidden=true;
+ state.textContent='Renderer3D · Возраст '+Math.round(age);
+};
+var Module={canvas:document.querySelector('#canvas'),onAbort:()=>{loading.hidden=false;loading.textContent='Не удалось запустить портрет. Проверьте поддержку WebGL 2.'}};
+</script>
+<script src="portrait.js"></script>
+</html>

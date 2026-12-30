@@ -1,0 +1,134 @@
+// Web host for the existing VIVID authoring API. The page forwards normalized
+// controls. Renderer3D owns the canvas, meshes, camera and material graphs.
+#include "engine/character/vivid/HumanFaceShape.h"
+#include "engine/core/ECS.h"
+#include "engine/platform/input/InputFlowCore.h"
+#include "engine/platform/Platform.h"
+#include "engine/render/Renderer3D.h"
+#include <emscripten.h>
+#include <fstream>
+#include <stdexcept>
+using namespace nemi;
+namespace flow=nemi::lib::gameplay::inputflow;
+namespace {
+flow::InputFlow inputs;
+constexpr const char* actions[]={"Age","Cheek","Wetness","Light"};
+struct Settings { float age=34,pressure=0,wetness=0,light=0; };
+World scene;
+Entity subject;
+render::Renderer3D renderer;
+gfx::Device* device=nullptr;
+std::unique_ptr<render::Model> original,visible;
+vivid::HumanAppearance profile;
+bool dirty=true;
+bool readFile(const std::string& path,std::string& bytes){
+    std::ifstream file("/"+path,std::ios::binary|std::ios::ate);
+    if(!file)return false;
+    bytes.resize(size_t(file.tellg()));
+    file.seekg(0);
+    return bool(file.read(bytes.data(),bytes.size()));
+}
+void refresh(){
+    auto& settings=scene.get<Settings>(subject);
+    auto look=profile;
+    look.values["portrait.age"]=settings.age;
+    look.values["portrait.pressLeft"]=settings.pressure;
+    look.values["skin.wetness"]=settings.wetness;
+    look.values["portrait.light"]=settings.light;
+    static Settings applied;
+    if(!visible){
+        auto images=std::move(original->images);
+        visible=std::make_unique<render::Model>(*original);
+        visible->images=std::move(images);
+        vivid::applyHumanAppearance(*visible,look);
+        if(!render::uploadModel(*device,*visible) || !visible->vb.valid() || visible->geometryPoolPage)
+            throw std::runtime_error("Dedicated portrait upload failed");
+    }else{
+        // Use the Studio preview contract. Keep the texture and index handles.
+        if(settings.age!=applied.age || settings.pressure!=applied.pressure){
+            auto work=std::make_unique<render::Model>(*original);
+            vivid::HumanFaceShape selection;
+            selection.meshes={"VividHead"};
+            vivid::applyHumanFaceShape(*work,vivid::resolveHumanAge(selection,&look));
+            if(!device->waitForResourceIdle())device->waitIdle();
+            device->updateBuffer(visible->vb,work->vertices.data(),
+                                 work->vertices.size()*sizeof(render::ModelVertex));
+            visible->boundsMin=work->boundsMin;
+            visible->boundsMax=work->boundsMax;
+            visible->markGeometryChanged();
+        }
+        visible->materials=original->materials;
+        vivid::applyHumanAppearance(*visible,look);
+        visible->markMaterialChanged();
+        renderer.invalidateModelCachesFor(visible.get());
+    }
+    applied=settings;
+    dirty=false;
+}
+}
+extern "C" EMSCRIPTEN_KEEPALIVE void portraitInput(int slot,float value){
+    if(!device || slot<0 || slot>=4 || !std::isfinite(value))return;
+    inputs.setControl({flow::Device::Touch,slot},std::clamp(value,0.f,1.f));
+    dirty=true;
+}
+int nemiMain(int,char**){
+    platform::AppConfig cfg;
+    cfg.width=640;cfg.height=640;cfg.highDpi=false;cfg.title="VIVID";
+    platform::AppCallbacks cb;
+    cb.init=[](gfx::Device& dev){
+        device=&dev;
+        subject=scene.create();
+        scene.add<Settings>(subject);
+        flow::InputContext panel{"Portrait"};
+        for(int i=0;i<4;++i){
+            inputs.defineAction({actions[i],flow::ValueType::Axis1D});
+            panel.bind(actions[i],{flow::Device::Touch,i});
+        }
+        if(!inputs.registerContext(panel)||!inputs.activateContext("Portrait"))
+            throw std::runtime_error("InputFlow setup failed");
+        portraitInput(0,26.f/82.f);
+        portraitInput(3,.5f);
+        std::string data;
+        if(!readFile("iris.json",data))throw std::runtime_error("Missing portrait look");
+        profile=vivid::HumanAppearance::fromJson(Json::parse(data));
+        original=render::loadModel("iris-short.gltf",readFile);
+        if(!original||!renderer.init(dev))throw std::runtime_error("Portrait initialization failed");
+        vivid::HumanFaceShape identity;
+        identity.meshes={"VividHead"};
+        identity.identities["iris"]=1.f;
+        vivid::applyHumanFaceShape(*original,identity);
+        render::prepareModelUpload(*original);
+        renderer.setShadowQuality(render::ShadowQuality::Off);
+        renderer.lighting.fogDensity=0;
+        renderer.lighting.sunDir={.25f,.4f,1};
+        renderer.lighting.sunIntensity=1.35f;
+    };
+    cb.frame=[](gfx::Device& dev,double dt){
+        const bool changed=dirty;
+        if(changed){
+            inputs.update(float(dt));
+            auto axis=[](int i){return inputs.state(actions[i])->value.x;};
+            scene.get<Settings>(subject)={8+82*axis(0),axis(1),axis(2),2*axis(3)-1};
+            refresh();
+        }
+        render::Camera camera;
+        camera.target={0,-.015f,0};camera.distance=.42f;camera.zNear=.01f;
+        camera.pitch=0;camera.yaw=0;
+        renderer.beginScene(camera,platform::framebufferWidth(),platform::framebufferHeight());
+        render::ModelDraw draw;
+        draw.model=visible.get();
+        draw.world=render::mat4::identity();
+        renderer.drawModel(draw);
+        gfx::PassDesc pass;
+        pass.clearColor[0]=.012f;pass.clearColor[1]=.018f;pass.clearColor[2]=.032f;
+        renderer.render(pass);
+        dev.endPass();
+        if(changed)EM_ASM({window.portraitReady($0);},scene.get<Settings>(subject).age);
+    };
+    cb.shutdown=[]{
+        renderer.shutdown();
+        if(visible)render::releaseModel(*device,*visible);
+        visible.reset();original.reset();device=nullptr;
+    };
+    return platform::run(cfg,cb);
+}

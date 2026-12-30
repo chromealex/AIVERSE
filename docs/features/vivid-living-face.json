@@ -29,7 +29,11 @@
     "tools/vivid-creator/main.cpp",
     "tools/vivid-creator/age-8.json",
     "tools/vivid-creator/age-90.json",
-    "engine/character/vivid/HumanImport.cpp"
+    "engine/character/vivid/HumanImport.cpp",
+    "CMakeLists.txt",
+    "demos/vivid-portrait/main.cpp",
+    "demos/vivid-portrait/index.html",
+    "demos/vivid-portrait/README.md"
   ],
   "traits": {
     "editable": true,
@@ -40,7 +44,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Native artist preview, pressure samples and exposure adapters on Mac. Next calibrate age controls and web output. Tangential grab and per-droplet transport pending.",
+      "note": "Age, pressure and film preview. Tangential grab and per-droplet transport pending.",
       "evidence": []
     },
     "architecture": {
@@ -49,23 +53,32 @@
       "evidence": []
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "C++ access to age, cheek volumes and exposure samples tested on Mac.",
+      "evidence": [
+        "engine/character/vivid/HumanFaceShape.h",
+        "engine/character/vivid/FaceContact.h",
+        "engine/character/vivid/FaceWeather.h"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Creator guidance updated and catalog checked.",
+      "evidence": [
+        "skills/editor/nemi-human-creator/SKILL.md"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Look schema, save and get round trip in the standalone host.",
+      "evidence": [
+        "tests/vivid/portrait_mcp.py",
+        "docs/agent-handoffs/vivid.md"
+      ]
     },
     "studio": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Preview and session tested. Visual panel coverage pending.",
       "evidence": []
     },
     "inspector": {
@@ -74,9 +87,11 @@
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Existing portrait.age and lockGray keys retained. Derived offsets are transient. Live MCP reload pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Age, gray lock, left and right pressure, light, temperature and signed wind preserved in named looks.",
+      "evidence": [
+        "tests/vivid/portrait_mcp.py"
+      ]
     },
     "graphs": {
       "status": "not_run",
@@ -85,12 +100,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Chrome first age edit 341 ms cold and 321 ms warm. No full performance suite.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Mac Debug with Fledge only. No cross-platform parity claim.",
+      "note": "Mac and HTML5 exercised. No broader parity claim.",
       "evidence": []
     },
     "dependencies": {
@@ -104,24 +119,32 @@
       "evidence": []
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Iris rendered in Chrome on first load and reload. Age, pressure, moisture, illumination and reset checked.",
+      "evidence": [
+        "demos/vivid-portrait/README.md",
+        "demos/vivid-portrait/main.cpp"
+      ]
     },
     "tests": {
       "status": "not_run",
-      "note": "See docs/agent-handoffs/vivid.md for CPU, Metal, import, Studio and MCP results. Web pending.",
+      "note": "Native, MCP and browser smoke runs recorded in the handoff. Formal reports pending.",
       "evidence": []
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Stage history includes native, MCP and browser results.",
+      "evidence": [
+        "docs/agent-handoffs/vivid.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Controls, limitations and build options documented.",
+      "evidence": [
+        "docs/vivid.md",
+        "demos/vivid-portrait/README.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
