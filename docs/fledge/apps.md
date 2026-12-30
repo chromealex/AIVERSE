@@ -399,7 +399,7 @@ python3 tools/fledge/build_battle.py "$BUILD_ROOT/battle-cli/nemi_battle"
 python3 tests/tools/fledge_battle_test.py "$BUILD_ROOT/battle-cli/nemi_battle"
 ```
 
-Add `--loopback` to the test command to exercise UDP ping and TCP control with local peers. Add `--release` to the build command for native optimizations. The separate entry point in `apps/battle/fledge/main.fdg` uses the game and network modules from the engine. CMake continues to build the C++ program. Use a project content directory with `game.json` for `--project`. This standalone build has no per-game compiled rules.
+Add `--loopback` to the test command to exercise UDP ping and TCP control with local peers. Add `--release` to the build command for native optimizations. The separate entry point in `apps/battle/fledge/main.fdg` uses the game and network modules from the engine. CMake selects the Fledge program with NEMI_FLEDGE_NETWORK. Use a project content directory with `game.json` for `--project`. For a project-specific battle, pass --rules and --rules-project to build_battle.py, plus --rules-map if needed.
 
 ## Scene collision integration
 
@@ -756,3 +756,11 @@ Planetary ecs_derived. Check drift for a boat with both components and matching 
 Command-line errors. Preserve the native exit status and output channels for unknown options, incomplete options and conflicting verification modes.
 
 Community host. Exercise the live authority loop, pump timing and replay checkpoints for dialogue, strategy and both features together without an external provider.
+
+### Standalone network targets
+
+Use `-DNEMI_BUILD_SERVER=ON -DNEMI_FLEDGE_NETWORK=ON` with a pinned
+`NEMI_FLEDGE_SOURCE` to build nemi_battle, nemi_server and nemi_netbot
+on native deterministic Linux and macOS desktops. The option is independent
+of the headless runner. Native libraries used in tests and editor builds
+remain available. The network programs use standard project bindings.

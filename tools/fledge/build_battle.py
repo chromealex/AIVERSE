@@ -137,7 +137,7 @@ def main():
     parser.add_argument("--app", choices=(*NETWORK, "headless", "community"), default="battle")
     parser.add_argument("--numeric-mode", choices=("deterministic", "float"), default="deterministic",
                         help="headless simulation number format")
-    parser.add_argument("--emit-c-only", action="store_true", help="keep generated C for the headless CMake target")
+    parser.add_argument("--emit-c-only", action="store_true", help="keep generated C for a standalone CMake target")
     parser.add_argument("--target-arch", help="architecture of the CMake executable for replay compatibility")
     parser.add_argument("--release", action="store_true", help="enable native optimizations")
     parser.add_argument("--rules", type=Path, help="Fledge file defining register(s: rule_scripts.Scripts)")
@@ -149,8 +149,8 @@ def main():
     args = parser.parse_args()
     if args.app in NETWORK and args.app != "voxel-server" and args.numeric_mode == "float":
         parser.error("float mode requires --app headless, community or voxel-server")
-    if args.emit_c_only and (args.app in NETWORK or not args.release):
-        parser.error("--emit-c-only requires --app headless or community with --release")
+    if args.emit_c_only and not args.release:
+        parser.error("--emit-c-only requires --release")
     if args.target_arch and not args.emit_c_only:
         parser.error("--target-arch requires --emit-c-only")
     if args.rules or args.rules_project or args.rules_map:

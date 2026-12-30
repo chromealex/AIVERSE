@@ -3,6 +3,10 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "apps/headless/fledge/Standalone.cmake",
+    "apps/server/fledge/Programs.cmake",
+    "tests/tools/fledge_network_targets/CMakeLists.txt",
+    "docs/agent-handoffs/fledge-apps-network-targets.md",
     "docs/agent-handoffs/fledge-apps-community-loop.md",
     "docs/agent-handoffs/fledge-apps-cli-errors.md",
     "docs/agent-handoffs/fledge-apps-derived.md",
