@@ -8,6 +8,8 @@ import subprocess
 import sys
 import tempfile
 
+from fledge_headless_actor_content import pack
+
 
 def fixture(root):
     root.mkdir()
@@ -146,6 +148,27 @@ def exercise(base, source):
     scripts.rename(base / "scripts")
     rules.write_text("{}")
     configure("ON", "-DNEMI_FLEDGE_RULES=")
+    pack(project, False)
+    configure("OFF")
+    manifest.write_text(json.dumps({**json.loads(original.split("\n", 1)[1]), "module": "actor"}))
+    configure("ON")
+    pack(project, True)
+    configure("ON")
+    verify("ON", "--build", build, "--target", "nemi_headless_data_check")
+    archive = project / "content.rpak"
+    content = archive.read_bytes()
+    stamp = archive.stat().st_mtime_ns
+    for flags in (4, 8, 12, 16):
+        archive.write_bytes(content[:8] + flags.to_bytes(4, "little") + content[12:])
+        os.utime(archive, ns=(stamp, stamp))
+        if not subprocess.run(check, cwd=repo, capture_output=True).returncode:
+            raise AssertionError("unsupported actor pack was accepted")
+    configure("OFF")
+    archive.write_bytes(b"RPAK")
+    configure("OFF")
+    archive.rename(base / "short.rpak")
+    manifest.write_text(original)
+    configure("ON")
     time.sleep(2.1)
     (project / "native").mkdir()
     ai = project / "native/project_ai.fdg"

@@ -1174,3 +1174,10 @@ Use a supplied rules map for an explicit Fledge port when every selectable
 map has the same ordered simulation entries after composition. Compare
 with Script.cpp and replay the compiled Lua lab with a map entry. Reject
 unlisted maps and divergent entry sets before selecting the executable.
+
+### Public actor packs in AUTO
+
+Let data-only actor projects use the existing Fledge reader for plain
+and split public packs. Keep protected-build selection unchanged and
+recheck header eligibility on every build. Compare both layouts with
+the platform content reader and cross-load the saved matches.

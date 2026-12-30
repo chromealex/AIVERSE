@@ -69,8 +69,8 @@ function(nemi_headless_default result)
        AND NOT NEMI_NATIVE_DIR AND _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native"
        AND IS_ABSOLUTE "${NEMI_CONTENT_DIR}" AND EXISTS "${NEMI_CONTENT_DIR}/game.json")
         file(GLOB native_inputs CONFIGURE_DEPENDS "${_native_dir}" "${_native_dir}/*")
-        file(GLOB extensions CONFIGURE_DEPENDS "${NEMI_CONTENT_DIR}/scripts"
-            "${NEMI_CONTENT_DIR}/content.rpak")
+        file(GLOB extensions CONFIGURE_DEPENDS "${NEMI_CONTENT_DIR}/scripts")
+        file(GLOB actor_pack CONFIGURE_DEPENDS "${NEMI_CONTENT_DIR}/content.rpak")
         set(binding)
         if(NEMI_FLEDGE_RULES AND IS_ABSOLUTE "${NEMI_FLEDGE_RULES}"
            AND EXISTS "${NEMI_FLEDGE_RULES}" AND "${NEMI_FLEDGE_RULES}" MATCHES "[.]fdg$"

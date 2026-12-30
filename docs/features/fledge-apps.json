@@ -15,6 +15,7 @@
     "tools/fledge/headless_data.py",
     "docs/agent-handoffs/fledge-apps-composed-scripts.md",
     "docs/agent-handoffs/fledge-apps-map-auto.md",
+    "docs/agent-handoffs/fledge-apps-actor-pack-auto.md",
     "docs/agent-handoffs/fledge-apps-composed-auto.md",
     "docs/agent-handoffs/fledge-apps-ai-auto.md",
     "docs/agent-handoffs/fledge-apps-rules-auto.md",

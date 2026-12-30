@@ -2,6 +2,7 @@
 from pathlib import Path
 import argparse
 import re
+import struct
 import sys
 
 from tools.fledge.build_battle import _document, rule_fragments
@@ -12,7 +13,7 @@ def inputs(root, *, bound=False, rules_map=None):
     if rules_map is not None and not bound:
         raise ValueError("map without binding")
     scripts = root / "scripts"
-    if (root / "content.rpak").exists() or (not bound and scripts.exists()):
+    if not bound and scripts.exists():
         raise ValueError("project extensions")
     native = root / "native"
     installer = native / "project_native.fdg"
@@ -85,6 +86,23 @@ def inputs(root, *, bound=False, rules_map=None):
     maps = manifest.get("maps")
     if manifest.get("module", "game") not in ("game", "voxel", "actor") or not isinstance(maps, list) or not maps:
         raise ValueError("unsupported manifest")
+    # Only the actor world has a standalone pack reader. This is format
+    # selection. The runtime verifies the directory and every payload.
+    pack = root / "content.rpak"
+    if pack.is_symlink():
+        raise ValueError("linked pack")
+    if pack.exists():
+        if manifest.get("module") != "actor" or not pack.is_file():
+            raise ValueError("unsupported content pack")
+        with pack.open("rb") as stream:
+            header = stream.read(64)
+        if len(header) != 64:
+            raise ValueError("short pack header")
+        magic, version, flags = struct.unpack_from("<4sII", header)
+        # Pack.h versions 1 and 2, plain or Zstd directory only.
+        if magic != b"RPAK" or version not in (1, 2) or flags not in (0, 1):
+            raise ValueError("unsupported actor pack")
+        names[pack.name] = None
     first = manifest.get("rules", "rules.json")
     if not isinstance(first, str) or not first:
         raise ValueError("missing rules name")
