@@ -7096,3 +7096,36 @@ changes linked zero programs. Separately tested a smile at full moisture
 with a sustained grip. Droplets moved, then the freeze and dry checks
 passed. No new images published. Next review youthful appearance on Omar,
 mesh upload cost and native timings. Free droplet collision remains open.
+
+### Youthful portrait calibration · 083634eb18
+
+Fledge maps lower lid and cheek volume, crease attenuation and chin
+shape from 8 to 24. HumanFaceShape keeps the existing bind-space field
+and paired landmarks. Weights fade so they do not dilute authored strokes
+near 24. HumanMaterials filters the shared atlas before colour grading.
+HumanAppearanceBake evaluates the same neighbourhood with the existing
+nearest-texel convention. See docs/vivid.md for limits.
+
+The first live layered graph used 210 nodes. Combining the symmetric lid
+masks and tap arithmetic kept the program inside the 192-node cap. The
+first layered export needed 260 scalar nodes. Now two bounded passes
+carry a linear pixel without an intermediate image. Tested with pressure,
+generated pigment, makeup, frost and maximum wrinkle strength. Fledge
+passed 16/16. Native tests check mask locality, alpha, adult identity,
+unrelated imports and the half-strength transition at 16.
+
+Creator Metal captures at distance 0.5. The second trial narrowed both
+jaws too far. Final tuning keeps the jaw control and adds lower cheek
+volume. Refreshed docs/evidence/vivid-living-face-{iris,omar}-8.png.
+Against the prior checked-in PNGs at 640x393, age 90 changed one pixel on
+Omar and three on Iris, maximum delta one level. At age 8, mean absolute
+vertical second difference of 8-bit luma, offsets +/-2 in the central
+forehead rectangle [290,350) x [128,155), went from 3.844 to 2.333 on
+Omar and 2.957 to 1.723 on Iris. This describes texture detail only.
+Omar still has pronounced lower lids. No exact age or artist approval
+claim. Separate Chrome run against 4bdef739d8 kept PNGs for ages 34,
+80 and 90 and 80 percent pressure byte-identical. Age 8 changed.
+See docs/evidence/vivid-living-face-youth.json for the clean command.
+Linked Studio, nine Mac CTests, MCP, layer edges, catalog, Studio typecheck,
+127 web tests and cold and warm Chrome age and contact checks passed.
+Next measure native gesture and deformation cost and review platform gaps.
