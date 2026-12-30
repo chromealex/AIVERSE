@@ -7412,3 +7412,31 @@ First blink after changing age can stall during shader linking.
 Partial closure is linear. Eyelid creases and lighting still differ
 from the source. Next address the skin and hair response under the
 source lighting, shader costs and support for more identities.
+
+## Measured portrait shadows · 2026-12-30
+
+On feature/vivid60-nobody, cbb59bacfc adds a key azimuth control
+through InputFlow in demos/vivid-portrait. The HEYKEL home angles
+drive the Renderer3D key. Local point sources approximate fill and rim.
+The 2048² directional map covers the bust. Skin alone adds 12 mm of
+receiver diffusion. Iris retains its original lighting.
+
+The first cast left a hard triangle under the nose. The previous
+one-link age budget also failed when the shadow pass gained its own
+skin program. tests/vivid/portrait_bench.cjs now observes the indexed
+shadow draw and budgets one link per pass on age edits. Rotating the
+key must neither relink nor upload mesh data. A preliminary exposure
+check ran before the 58-year capture existed and was repeated after
+capture. tests/vivid/portrait_light.py compares seven fixed patches
+at four ages against the same source image. Mean absolute brightness
+error fell from 38.3 to 19.4 on a 0–255 scale. A softer, dimmer setup
+scored 18.61 but lost forehead highlights. The brighter trial scored
+22.07. These patches describe exposure only. The camera, individual
+hair fibres and skin response still differ from the source.
+
+See docs/evidence/vivid-living-face-light.json for nine Mac CTests
+and cold and warm Chrome checks. Reproduced 25 new Nobody frames and
+matched 15 prior Iris frames. In a separate cold capture first blink
+took 1896 ms to submit with six links, then 91 ms after reload.
+The next step at fixed age after partial closure had no links.
+Next address shader variants, skin detail and multiple identities.
