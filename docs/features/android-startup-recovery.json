@@ -11,8 +11,8 @@
     "docs/agents/feature-policy.json",
     "docs/android-startup.md",
     "docs/devlog/systems.json",
-    "docs/evidence/android-startup-522-e2d22333.json",
-    "docs/evidence/android-startup-522-e2d22333.log.txt",
+    "docs/evidence/android-startup-522-293d2cb7.json",
+    "docs/evidence/android-startup-522-293d2cb7.log.txt",
     "docs/features/android-startup-recovery.json",
     "engine/assets/ui/lib/meta.lua",
     "engine/gfx/StartupImage.h",
@@ -88,7 +88,7 @@
       "note": "Host checks cover consent, checkpoint recovery and time limits.",
       "evidence": [
         "docs/agent-handoffs/android-startup-recovery-522.md",
-        "docs/evidence/android-startup-522-e2d22333.json"
+        "docs/evidence/android-startup-522-293d2cb7.json"
       ]
     },
     "graphs": {
@@ -134,7 +134,7 @@
       "note": "Five C++ host checks and Lua screen recovery fixtures passed.",
       "evidence": [
         "docs/agent-handoffs/android-startup-recovery-522.md",
-        "docs/evidence/android-startup-522-e2d22333.json"
+        "docs/evidence/android-startup-522-293d2cb7.json"
       ]
     },
     "handoff": {
@@ -166,6 +166,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/android-startup-522-e2d22333.json"
+    "docs/evidence/android-startup-522-293d2cb7.json"
   ]
 }
