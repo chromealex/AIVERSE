@@ -14,12 +14,17 @@ const BOOLEAN = 2
 const STRING = 3
 const FIXED = 4
 const LIST = 5
+const FUNCTION = 6
+const MAX_CALLS = 24
 
 // A Lua table has identity independently of its backing row. A local
 // assignment aliases this object. Each state read wraps the row afresh.
 struct Row { items:[long], shared:bool }
 struct Value { kind:int, n:long, text:str, items:Row? }
 struct Local { name:str, value:Value }
+// Function values carry an index into this invocation's table. Captured
+// cells can refer to the function itself without an ownership cycle.
+struct Closure { declaration:syntax.Node, captured:[Local] }
 struct Hook {
 	module_id:str
 	logged:{str:bool}
@@ -30,6 +35,8 @@ struct Hook {
 	fields:{str:long}
 	arrays:{str:[long]}
 	locals:[Local]
+	closures:[Closure]
+	depth:int
 	budget:int
 	errors:long
 	last:str
@@ -56,6 +63,14 @@ fn _check(node:syntax.Node,names:[str],depth:int) -> ! {
 	}
 	if node.op=="var"&&!contains(names,node.text) { fail("unknown local "+node.text) }
 	let mark = len(names)
+	if node.op=="function" {
+		push(names,node.text)
+		let end = len(node.args)-1
+		for i in 0..end { push(names,node.args[i].text) }
+		_check(node.args[end],names,depth+1)?
+		while len(names)>mark { pop(names) }
+		return
+	}
 	if node.op=="each"||node.op=="range" {
 		let each = node.op=="each"
 		let count = each ? 1 : 3
@@ -69,7 +84,7 @@ fn _check(node:syntax.Node,names:[str],depth:int) -> ! {
 	if node.op=="for" { push(names,node.text) }
 	for child in node.args {
 		_check(child,names,depth+1)?
-		if child.op=="local" { push(names,child.text) }
+		if child.op=="local"||child.op=="function" { push(names,child.text) }
 	}
 	while len(names)>mark { pop(names) }
 }
@@ -84,7 +99,7 @@ fn prepare_all(bodies:{str:syntax.Node},fields:{str:long}) -> Hook! {
 		if name=="script_command" { push(names,"id") }
 		_check(bodies[name],names,0)?
 	}
-	return Hook {module_id:"",logged:{},bodies,cmd:none,units:none,args:none,answer:_nil(),fields,arrays:{},locals:[],budget:0,errors:0,last:""}
+	return Hook {module_id:"",logged:{},bodies,cmd:none,units:none,args:none,answer:_nil(),fields,arrays:{},locals:[],closures:[],depth:0,budget:0,errors:0,last:""}
 }
 
 fn _spend(h:Hook) -> ! {
@@ -220,6 +235,48 @@ fn _key(value:Value,where:str) -> str! {
 	return value.text
 }
 
+// Copies of lexical frames are proportional to the bindings they retain.
+// Charge these slots against the hook budget before allocating them.
+fn _slots(h:Hook,n:int) -> ! {
+	if h.budget<n { fail("tick instruction limit exceeded") }
+	h.budget -= n
+}
+
+fn _define(h:Hook,node:syntax.Node) -> ! {
+	_slots(h,len(h.locals)+1)?
+	let value = Value {kind:FUNCTION,n:long(len(h.closures)),text:"",items:none}
+	push(h.locals,Local {name:node.text,value})
+	push(h.closures,Closure {declaration:node,captured:h.locals[..]})
+}
+
+fn _apply(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
+	if h.depth>=MAX_CALLS { fail("twin call depth exceeded") }
+	let callee = _expr(h,g,node.args[0])?
+	let arguments:[Value] = []
+	for i in 1..len(node.args) { push(arguments,_expr(h,g,node.args[i])?) }
+	if callee.kind!=FUNCTION { fail("attempt to call a non-function "+node.text) }
+	let closure = h.closures[int(callee.n)]
+	let args = closure.declaration.args
+	let count = len(args)-1
+	_slots(h,len(closure.captured)+count)?
+	let previous = h.locals
+	let answer = h.answer
+	h.locals = closure.captured[..]
+	for i in 0..count {
+		push(h.locals,Local {name:args[i].text,value:i<len(arguments) ? arguments[i] : _nil()})
+	}
+	h.answer = _nil()
+	h.depth++
+	var error:str? = none
+	if let _ = _block(h,g,args[count]) {} else why { error = why }
+	let result = h.answer
+	h.depth--
+	h.locals = previous
+	h.answer = answer
+	if let why = error { fail(why) }
+	return result
+}
+
 fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 	_spend(h)?
 	let name = node.text
@@ -272,6 +329,7 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 		}
 		fail("unknown local "+name)
 	}
+	if op=="apply" { return _apply(h,g,node)? }
 	if op=="call" {
 		if name=="game.players" { return _players(h,g) }
 		if name=="game.tick" { return _number(g.tick) }
@@ -403,6 +461,8 @@ fn _block(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
 			if _range(h,g,node)? { return Flow.Returned }
 		} else if node.op=="for"||node.op=="each" {
 			if _each(h,g,node)? { return Flow.Returned }
+		} else if node.op=="function" {
+			_define(h,node)?
 		} else if node.op=="local" {
 			let value = _expr(h,g,node.args[0])?
 			push(h.locals,Local {name:node.text,value})
@@ -433,7 +493,7 @@ fn _block(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
 				h.arrays[key] = row.items
 				row.shared = true
 			} else { fail("s.a."+key+": table of integers expected") }
-		} else if node.op=="call" {
+		} else if node.op=="call"||node.op=="apply" {
 			_expr(h,g,node)?
 		} else { fail("unsupported tick statement") }
 	}
@@ -457,6 +517,7 @@ fn invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?) -> bool {
 		h.last = name+": "+why
 	}
 	while len(h.locals)>0 { pop(h.locals) }
+	while len(h.closures)>0 { pop(h.closures) }
 	h.cmd = none
 	h.units = none
 	h.args = none

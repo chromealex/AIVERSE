@@ -1076,6 +1076,12 @@ Imported `while` and `repeat … until` loops share the invocation budget.
 A repeat condition can read that iteration's locals. Nested breaks stop
 the nearest loop. See [conditional loop checks](../agent-handoffs/fledge-clients-twin-loops.md).
 
+### Call local functions inside imported hooks
+
+Local functions capture lexical variables for one invocation. Calls bind
+positional arguments, return a single result and share the instruction
+budget. See [local function checks](../agent-handoffs/fledge-clients-twin-functions.md).
+
 ### Read twin command hooks
 
 Accept the four current NativeLua hook signatures in one bounded source.

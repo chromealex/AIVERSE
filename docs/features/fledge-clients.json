@@ -3,6 +3,8 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/twin_functions_test.fdg",
+    "docs/agent-handoffs/fledge-clients-twin-functions.md",
     "tests/fledge/modules/twin_loops_test.fdg",
     "docs/agent-handoffs/fledge-clients-twin-loops.md",
     "tests/fledge/modules/income_twin_cap_test.fdg",
