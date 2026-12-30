@@ -1,0 +1,5 @@
+1/2 Test #594: strata_metal_two_pass_hiz ........   Passed    6.39 sec
+2/2 Test #985: lighting_animated_host ...........   Passed   22.69 sec
+100% tests passed, 0 tests failed out of 2
+Total Test time (real) =  34.82 sec
+gpu 27.346 ms to converge
