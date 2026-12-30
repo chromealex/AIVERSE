@@ -1167,3 +1167,10 @@ Stage explicit project bindings in the same root-first order as the game
 loader, including nested rule fragments. Track all contributing documents
 on reconfiguration. Verify the registration and restore using the Lua lab
 split across several files and compare with the native executable.
+
+### Map-specific registrations in automatic builds
+
+Use a supplied rules map for an explicit Fledge port when every selectable
+map has the same ordered simulation entries after composition. Compare
+with Script.cpp and replay the compiled Lua lab with a map entry. Reject
+unlisted maps and divergent entry sets before selecting the executable.

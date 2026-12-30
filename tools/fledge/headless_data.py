@@ -1,13 +1,16 @@
 """CMake AUTO eligibility for a project with data and an optional Fledge installer."""
 from pathlib import Path
+import argparse
 import re
 import sys
 
 from tools.fledge.build_battle import _document, rule_fragments
 
 
-def inputs(root, *, bound=False):
+def inputs(root, *, bound=False, rules_map=None):
     root = root.resolve(strict=True)
+    if rules_map is not None and not bound:
+        raise ValueError("map without binding")
     scripts = root / "scripts"
     if (root / "content.rpak").exists() or (not bound and scripts.exists()):
         raise ValueError("project extensions")
@@ -40,7 +43,7 @@ def inputs(root, *, bound=False):
             if source.is_file() and source.suffix == ".lua":
                 names[name] = None
 
-    def read(name, *, rules=False):
+    def read(name, *, rules=False, map_entry=False):
         # Output is a CMake list of project-relative dependencies. Never
         # interpolate user-provided CMake syntax or follow external inputs.
         if not isinstance(name, str) or not re.fullmatch(r"[\w./ -]+\.json", name):
@@ -59,7 +62,7 @@ def inputs(root, *, bound=False):
             raise ValueError("only rules use composition")
         if doc.get("scripts"):
             entries = doc["scripts"]
-            if not bound or not rules or not isinstance(entries, list) or any(
+            if not bound or not (rules or map_entry) or not isinstance(entries, list) or any(
                     not isinstance(n, str) or not n.startswith("scripts/") or not n.endswith(".lua") or n not in names
                     for n in entries):
                 raise ValueError("expected bound local Lua entries")
@@ -87,26 +90,40 @@ def inputs(root, *, bound=False):
         raise ValueError("missing rules name")
     fragments = rule_fragments(Path(first), lambda path: read(path.as_posix(), rules=True))
     docs = [doc for _, doc in fragments]
-    if bound and not any(doc.get("scripts") for doc in docs):
-        raise ValueError("missing script entries")
+    base = [name for doc in docs for name in doc.get("scripts") or []]
+    sequences = {}
     for entry in maps:
         if not isinstance(entry, dict):
             raise ValueError("expected a map entry")
-        read(entry.get("file"))
+        name = entry.get("file")
+        doc = read(name, map_entry=rules_map is not None)
+        # Script.cpp scriptFiles keeps the first occurrence across both lists.
+        sequences[name] = tuple(dict.fromkeys(base + (doc.get("scripts") or [])))
+    if rules_map is not None:
+        if rules_map not in sequences or len(set(sequences.values())) != 1:
+            raise ValueError("maps need different bindings")
+    if bound and not all(sequences.values()):
+        raise ValueError("missing script entries")
     return list(names)
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("project", type=Path)
+    parser.add_argument("--rules-map")
+    for flag in ("bound", "check", "installer", "ai"):
+        parser.add_argument("--" + flag, action="store_true")
+    args = parser.parse_args()
     try:
-        project = Path(sys.argv[1])
-        names = inputs(project, bound="--bound" in sys.argv)
-        if "--check" in sys.argv:
-            for name, flag in (("project_native.fdg", "--installer"), ("project_ai.fdg", "--ai")):
-                if (project / "native" / name).is_file() != (flag in sys.argv):
+        project = args.project
+        names = inputs(project, bound=args.bound, rules_map=args.rules_map)
+        if args.check:
+            for name, enabled in (("project_native.fdg", args.installer), ("project_ai.fdg", args.ai)):
+                if (project / "native" / name).is_file() != enabled:
                     raise ValueError("project binding changed")
-        if "--check" not in sys.argv:
+        if not args.check:
             print(";".join(names))
     except (OSError, ValueError, RecursionError, RuntimeError):
-        if "--check" in sys.argv:
+        if args.check:
             print("Project inputs changed. Reconfigure to select the native runner.", file=sys.stderr)
         sys.exit(1)

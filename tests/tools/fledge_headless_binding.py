@@ -25,7 +25,7 @@ NATIVE_LOG = """# tickRate 20
 """
 
 
-def split_entries(game):
+def split_entries(game, mapped=False):
     # Keep the original data and load all scripts from nested fragments.
     rules = game / "rules.json"
     text = rules.read_text(encoding="utf-8")
@@ -37,14 +37,19 @@ def split_entries(game):
     parts.mkdir()
     (parts / "base.json").write_text(json.dumps({"scripts": entries[:2], "include": "more.json"}))
     (parts / "more.json").write_text(json.dumps({"scripts": entries[1:4]}))
-    (parts / "end.json").write_text(json.dumps({"scripts": entries[4:]}))
+    (parts / "end.json").write_text(json.dumps({"scripts": entries[4:5] if mapped else entries[4:]}))
+    if mapped:
+        path = game / "maps/valley.json"
+        text = path.read_text()
+        # The map repeats a rules entry before introducing the final one.
+        path.write_text(text.replace("{", '{"scripts":' + json.dumps(entries[4:]) + ",", 1))
 
 
-def check(fledge, native, root, builtin=False, composed=False):
+def check(fledge, native, root, builtin=False, composed=False, mapped=False):
     game = root / "lab project"
     shutil.copytree(LAB, game)
-    if composed:
-        split_entries(game)
+    if composed or mapped:
+        split_entries(game, mapped)
 
     def invoke(program, *options, status=0):
         proc = subprocess.run([program, "--project", game.name, "--quiet", "--seed", "1",
@@ -77,7 +82,7 @@ def check(fledge, native, root, builtin=False, composed=False):
     library.write_bytes(original + b"\n-- changed library\n")
     assert "changed rule script: scripts/lib/grid.lua" in invoke(fledge, status=2)
     library.write_bytes(original)
-    rules = game / ("parts/base.json" if composed else "rules.json")
+    rules = game / ("parts/base.json" if composed or mapped else "rules.json")
     first, second = b"scripts/abilities.lua", b"scripts/fire.lua"
     text = rules.read_bytes()
     assert first in text and second in text
@@ -93,6 +98,7 @@ if __name__ == "__main__":
     parser.add_argument("native", type=Path, nargs="?")
     parser.add_argument("--builtin", action="store_true")
     parser.add_argument("--composed", action="store_true")
+    parser.add_argument("--mapped", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        check(args.fledge.resolve(), args.native.resolve() if args.native else None, Path(tmp), args.builtin, args.composed)
+        check(args.fledge.resolve(), args.native.resolve() if args.native else None, Path(tmp), args.builtin, args.composed, args.mapped)
