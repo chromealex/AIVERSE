@@ -75,6 +75,26 @@ struct Field {
 	carried: bool
 }
 
+fn tool() -> Tool = Tool { shape: 0, x: 0.0, z: 0.0, ax: 0.0, az: 1.0, width: 0.1, length: 0.3, radius: 0.3, load: 0.0, lowest: 0.0 }
+
+fn inside(f: Field, x, z: int) -> bool = x>=0&&z>=0&&x<f.nx&&z<f.nz
+fn at(f: Field, x, z: int) -> int = inside(f, x, z) ? f.height[x+f.nx*z] : 0
+
+fn pressed(f: Field, x, z: int) -> f32 {
+	if !inside(f, x, z) { return 0.0 }
+	let i = x+f.nx*z
+	return f32(f.top[i]-f.height[i])/f32(METRE)
+}
+
+fn volume(f: Field) -> long {
+	var total: long = 0
+	for h in f.height { total += h }
+	return total
+}
+
+fn tiles(n: int) -> int = (n+TILE-1)/TILE
+fn tile_version(f: Field, x, z: int) -> long = long(f.tiles[x+tiles(f.nx)*z])
+
 fn fixed(metres: f64) -> int = int(min(max(math.round(metres*65536.0), -1073741824.0), 1073741824.0))
 
 // The whole part of the square root.
@@ -100,7 +120,7 @@ fn _touch(f: Field, x0, z0, x1, z1: int) {
 	if a>=c||b>=d { return }
 	let s = f.state
 	s[VERSION] = (s[VERSION]+1)&0xffffffff
-	let across = (f.nx+TILE-1)/TILE
+	let across = tiles(f.nx)
 	for z in b/TILE..(d-1)/TILE+1 {
 		for x in a/TILE..(c-1)/TILE+1 { f.tiles[x+across*z] = s[VERSION] }
 	}
@@ -428,7 +448,7 @@ fn checksum(f: Field) -> u64 {
 
 fn made(nx, nz: int, cell: f32, m: Traits, depth: f64) -> Field {
 	let n = nx*nz
-	return Field { nx, nz, cell, m, height: array(n, fixed(depth)), top: array(n, fixed(depth)), tiles: array((nx+31)/32*((nz+31)/32), 1), state: [0, 0, 1, 0, 0, 0, 0] }
+	return Field { nx, nz, cell, m, height: array(n, fixed(depth)), top: array(n, fixed(depth)), tiles: array(tiles(nx)*tiles(nz), 1), state: [0, 0, 1, 0, 0, 0, 0] }
 }
 
 test "a load is carried and nothing is lost" {
