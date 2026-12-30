@@ -76,6 +76,13 @@ def main():
     parser.add_argument("runner", type=Path, nargs="+")
     args = parser.parse_args()
     original = (ROOT / "examples/native/income/income.twin.lua").read_text(encoding="utf-8")
+    multiple = """local function payout(player, resource, amount)
+    local x,y=amount,resource
+    x,y=y,x
+    return player,x,y
+end
+""" + original.replace("game.give(p, resource, amount)", "game.give(payout(p, resource, amount))")
+    assert "game.give(payout(" in multiple
     with tempfile.TemporaryDirectory() as temp:
         project = Path(temp)
         (project / "native").mkdir()
@@ -87,6 +94,9 @@ def main():
         for source, cap in ((original, False), (original, True), (EDIT, False)):
             reports = [check(project, p.resolve(), source, cap) for p in args.runner]
             assert all(row == reports[0] for row in reports), reports
+            if source == original:
+                for runner in args.runner:
+                    assert check(project, runner.resolve(), multiple, cap) == reports[0]
             if reference is None:
                 reference = reports[0]
             print("Income", "edited" if source == EDIT else "original", "cap", cap,
