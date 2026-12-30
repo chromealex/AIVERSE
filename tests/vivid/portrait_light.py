@@ -18,10 +18,10 @@ PATCHES = {"brow": (0, -.6), "left cheek": (-.64, .48),
            "upper lip": (0, .90), "chin": (0, 1.49), "neck": (.18, 2.05)}
 
 
-def sample(frame, anchor):
+def sample(frame, anchor, patches=PATCHES):
     x, y, spacing = anchor
     values = {}
-    for region, (u, v) in PATCHES.items():
+    for region, (u, v) in patches.items():
         cx, cy = x + u * spacing, y + v * spacing
         radius = .11 * spacing
         box = (round(cx-radius), round(cy-radius), round(cx+radius), round(cy+radius))

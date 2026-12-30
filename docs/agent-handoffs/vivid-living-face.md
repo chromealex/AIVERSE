@@ -155,3 +155,11 @@ Use the shared VIVID hair shading model on measured ribbons with
 exported strand tangents. Keep the two source colour groups separate.
 Compare against the arc export with identical geometry, verify native
 materials, Studio and HTML5 at both display densities.
+
+### Measured studio light balance
+
+Check the home orbit against HEYKEL and compare key, fill and strip
+contributions on the measured portrait. Calibrate a single rig across
+all ages. Verify exposure against the previous hair-light pass and the
+reference, including separate validation regions. Preserve the Iris rig
+and test both densities, rotated key, face controls and reset.

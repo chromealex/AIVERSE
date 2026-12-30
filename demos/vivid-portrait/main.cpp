@@ -228,9 +228,9 @@ int nemiMain(int,char**){
         renderer.lighting.shadowSoftness=.006f;
         EM_ASM({document.getElementById("keyControl").hidden=false;});
         renderer.lighting.sunColor={1.f,.95f,.95f};
-        renderer.lighting.sunIntensity=1.43f;
-        renderer.lighting.skyColor={.28f,.26f,.29f};
-        renderer.lighting.groundColor={.10f,.075f,.08f};
+        renderer.lighting.sunIntensity=1.78f;
+        renderer.lighting.skyColor={.28f,.2604f,.2884f};
+        renderer.lighting.groundColor={.045f,.03375f,.036f};
         renderer.lights.setQuality(render::LightQuality::High);
 #else
         renderer.setShadowQuality(render::ShadowQuality::Off);
@@ -275,10 +275,12 @@ int nemiMain(int,char**){
         constexpr float degree=.01745329252f;
         camera.yaw=16.f*degree;
         camera.pitch=3.f*degree;
-        // HEYKEL key rotated first by camera pitch, then camera yaw.
+        // Match the broad HEYKEL box with a directional source. The
+        // fitted direction is 6 degrees farther out and 1 degree lower.
+        // Rotate first by camera pitch, then camera yaw.
         const float azimuth=camera.yaw*.8f+current.keyDegrees*degree;
-        const float x=-std::sin(44*degree)*std::cos(43*degree);
-        const float y=std::sin(43*degree),z=std::cos(44*degree)*std::cos(43*degree);
+        const float x=-std::sin(50*degree)*std::cos(42*degree);
+        const float y=std::sin(42*degree),z=std::cos(50*degree)*std::cos(42*degree);
         const float pitch=camera.pitch*.2f;
         const float forward=z*std::cos(pitch)-y*std::sin(pitch);
         renderer.lighting.sunDir={x*std::cos(azimuth)+forward*std::sin(azimuth),
@@ -292,8 +294,8 @@ int nemiMain(int,char**){
 #ifdef NEMI_PORTRAIT_MEASURED
         // Fill and strip positions from the studio home orbit, relative
         // to the eye midpoint. Local point gains account for radial falloff.
-        renderer.lights.add({1.61f,.44f,-.33f},3.4f,{1.f,.95f,.93f},.65f);
-        renderer.lights.add({.89f,.59f,-.92f},2.8f,{1.f,.96f,.95f},2.f);
+        renderer.lights.add({1.61f,.44f,-.33f},3.4f,{1.f,.95f,.93f},.15f);
+        renderer.lights.add({.89f,.59f,-.92f},2.8f,{1.f,.96f,.95f},2.4f);
 #endif
         render::ModelDraw draw;
         draw.model=visible.get();

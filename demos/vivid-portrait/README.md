@@ -63,6 +63,22 @@ diffusion. The point fill and rim remain fixed while the key moves.
 Reset returns the light to the home camera setup. Iris keeps the
 original unshadowed key.
 
+The measured demo approximates the broad HEYKEL key with one shadowed
+direction at −50° azimuth and 42° elevation before camera follow.
+The original box centre is at −44° and 43°. The same intensity and
+fill settings apply at every age. To check a new build, use the same
+full export and browser with DPR 1 for both captures. The baseline
+for this calibration is the hair lighting revision 3f9e7bf458.
+
+```sh
+python3 tests/vivid/portrait_balance.py "$NOBODY_SOURCE/docs/ages.jpg" "$PREVIOUS_FRAMES" "$CURRENT_FRAMES"
+```
+
+With Pillow installed, this compares mean luminance at seven landmarks
+and 161 grid positions used for calibration. It reports eight more
+patches separately. Their aggregate can improve while one age gets
+worse. The comparison measures exposure in the home view only.
+
 Open the root URL. Use Home and End on the focused age range. Check both eyes,
 hair and jaw, then compare the left cheek against the other side. Reset returns
 the original 34-year-old profile. Press either cheek, pull diagonally and release.
