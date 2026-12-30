@@ -1,0 +1,157 @@
+// ScriptApi.cpp unit actions and G4 queries. Serial Lua argument checks
+// and table copies are SIMD/GPU-TWIN exempt. Gameplay stays in rule_api.
+use game/components
+use game/game
+use game/game_core as core
+use game/game_data as defs
+use game/gameplay_actions as actions
+use game/num
+use game/pools
+use game/rule_api as rules
+use game/twin_api as api
+use game/twin_tick as vm
+use game/twin_units as units
+
+fn _entity(x:vm.Value) -> pools.Entity = x.kind==vm.INTEGER ? pools.unpacked(unchecked(u64(x.n))) : pools.nobody()
+fn _optional(x:vm.Value,otherwise:num.Num) -> num.Num! {
+	if x.kind==vm.NIL { return otherwise }
+	return vm._amount(x)?
+}
+fn _type(g:game.Game,x:vm.Value) -> int! {
+	let id = units._name(x,"type")?
+	let k = defs.find_type(core.rules(g),id)
+	if k<0 { fail("unknown type '"+id+"'") }
+	return k
+}
+
+fn _order(h:vm.Hook,o:components.Order) -> vm.Value! {
+	vm._slots(h,6)?
+	let names = ["move","attack_move","attack","patrol","gather","return","build","repair","enter","cast",
+		"dig","claim_cell","need","haul","board","unload","follow","rearm","trade","pick_item","merge","reclaim"]
+	let k = components.ordinal_order_type(o.type_)
+	let fields = {"order":vm._text(k<len(names) ? names[k] : "other"),"x":vm._fx(o.point.x),"z":vm._fx(o.point.z),
+		"param":vm._number(o.param),"state":vm._number(o.state)}
+	if o.target_.index!=pools.NONE { fields["target"] = units._handle(o.target_) }
+	return vm._record(h,fields)
+}
+
+fn _read(h:vm.Hook,g:game.Game,name:str,e:pools.Entity) -> [vm.Value]! {
+	if !rules.lives(g,e) { return [vm._nil()] }
+	if name=="game.orders"||name=="game.current_order" {
+		if name=="game.current_order" {
+			if let orders = pools.find(g.orders,e) {
+				if len(orders.queue)>0 { return [_order(h,orders.queue[0])?] }
+			}
+			return [vm._nil()]
+		}
+		let list = vm._record(h,{})
+		if let orders = pools.find(g.orders,e) {
+			for o in orders.queue { units.append(h,list,_order(h,o)?) }
+		}
+		return [list]
+	}
+	if name=="game.target" {
+		let t = rules.target(g,e)
+		return [t.index==pools.NONE ? vm._nil() : units._handle(t)]
+	}
+	if name=="game.idle" { return [vm._bool(rules.idle(g,e))] }
+	if name=="game.path" {
+		let list = vm._record(h,{})
+		for p in rules.path(g,e) {
+			vm._slots(h,3)?
+			units.append(h,list,vm._record(h,{"x":vm._fx(p.x),"z":vm._fx(p.z)}))
+		}
+		return [list]
+	}
+	if name=="game.velocity" {
+		if let m = pools.find(g.mobile,e) { return [vm._fx(m.vel.x),vm._fx(m.vel.z)] }
+		return [vm._fx(num.zero()),vm._fx(num.zero())]
+	}
+	let u = pools.get(g.unit,e)
+	if name=="game.facing" { return [vm._fx(u.facing.x),vm._fx(u.facing.z)] }
+	if name=="game.energy" { return [vm._fx(u.energy),vm._fx(rules.type_of(g,e).max_energy)] }
+	fail("unsupported unit operation "+name)
+}
+
+fn _change(g:game.Game,name:str,e:pools.Entity,args:[vm.Value]) -> bool! {
+	let second = vm._at(args,1)
+	let third = vm._at(args,2)
+	let fourth = vm._at(args,3)
+	if name=="game.attack_event" { return rules.attack_event(g,e,_entity(second)) }
+	if name=="game.kill" { return rules.kill(g,e,vm._truth(second)) }
+	if name=="game.heal" { return rules.heal(g,e,vm._amount(second)?) }
+	if name=="game.damage" {
+		let kind = fourth.kind==vm.STRING||fourth.kind==vm.INTEGER ? units._key(fourth) : ""
+		return rules.damage(g,e,vm._amount(second)?,_entity(third),kind)
+	}
+	if name=="game.set_owner" {
+		let slot = vm._arg_int(second)?
+		if slot!=0&&api.player(g,slot)==none { fail("unknown player "+str(slot)) }
+		if !rules.lives(g,e) { return false }
+		actions.set_unit_owner(g,e,int(slot))
+		return true
+	}
+	if name=="game.add_status" {
+		let id = units._name(second,"status")?
+		let k = defs.find_status(core.rules(g),id)
+		if k<0 { fail("unknown status '"+id+"'") }
+		let seconds = _optional(third,num.zero())?
+		if !core.rules(g).advanced_effects { fail("add_status: the game has no statuses") }
+		return rules.add_status(g,e,k,seconds,_entity(fourth))
+	}
+	if name=="game.buff"||name=="game.set_stat_base" {
+		let id = units._name(second,"stat")?
+		let stat = defs.parse_stat(id)
+		if !stat.known { fail("unknown stat '"+id+"'") }
+		if name=="game.set_stat_base" {
+			if third.kind==vm.NIL { return rules.set_stat_base(g,e,stat.value,none) }
+			return rules.set_stat_base(g,e,stat.value,vm._amount(third)?)
+		}
+		let add = _optional(third,num.zero())?
+		let mul = _optional(fourth,num.one())?
+		let seconds = _optional(vm._at(args,4),num.zero())?
+		if !rules.lives(g,e) { return false }
+		// gBuff returns true for a valid handle even without a Buffs row.
+		actions.add_buff(g,e,stat.value,add,mul,seconds)
+		return true
+	}
+	if name=="game.transform" {
+		let k = _type(g,second)?
+		if !rules.lives(g,e) { return false }
+		if core.rules(g).types[k].structure!=rules.type_of(g,e).structure {
+			fail("transform: a unit can't become a structure (or back)")
+		}
+		actions.transform_unit(g,e,k)
+		return true
+	}
+	let x = vm._amount(second)?
+	if name=="game.set_hp" { return rules.lives(g,e)&&rules.set_hp(g,e,x) }
+	if name=="game.set_energy" { return rules.lives(g,e)&&rules.set_energy(g,e,x) }
+	if name=="game.set_garrison" { return rules.set_garrison(g,e,unchecked(int(num.cut(x)))) }
+	let p = rules.at(x,vm._amount(third)?)
+	if name=="game.set_pos"||name=="game.teleport" { return rules.set_pos(g,e,p,vm._truth(fourth)) }
+	if name=="game.set_facing" { return rules.set_facing(g,e,p) }
+	if name=="game.impulse" { return rules.impulse(g,e,p) }
+	if name=="game.knockback" { return rules.knockback(g,e,p,vm._amount(fourth)?) }
+	fail("unsupported unit operation "+name)
+}
+
+fn call(h:vm.Hook,g:game.Game,name:str,args:[vm.Value]) -> [vm.Value]! {
+	let first = vm._at(args,0)
+	if name=="game.spawn" {
+		let k = _type(g,first)?
+		let owner = vm._arg_int(vm._at(args,1))?
+		let slot = int(owner&255)
+		if owner!=0&&owner!=defs.HOSTILE_NEUTRAL&&api.player(g,slot)==none {
+			fail("spawn: unknown owner "+str(owner))
+		}
+		let at = rules.at(vm._amount(vm._at(args,2))?,vm._amount(vm._at(args,3))?)
+		let e = rules.spawn(g,k,slot,at)
+		return [e.index==pools.NONE ? vm._nil() : units._handle(e)]
+	}
+	let e = _entity(first)
+	if contains(["game.orders","game.current_order","game.target","game.idle","game.path","game.velocity","game.facing","game.energy"],name) {
+		return _read(h,g,name,e)?
+	}
+	return [vm._bool(_change(g,name,e,args)?)]
+}

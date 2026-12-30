@@ -1144,6 +1144,12 @@ Read the simulation seed, clock, player and economy snapshots. Compare
 resource transfers, team queries and snapshot isolation against
 [the original Lua game API](../agent-handoffs/fledge-clients-twin-economy.md).
 
+### Control units from imported Lua hooks
+
+Check spawn, damage, ownership, buffs, movement, order snapshots and
+vital signs through the [shared gameplay actions](../agent-handoffs/fledge-clients-twin-actions.md).
+Compare against NativeLua on a loaded match.
+
 ### Read types, terrain and per-unit data in imported Lua hooks
 
 Use the shared rules, map and trigger state for type information, terrain

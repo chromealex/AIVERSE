@@ -10,6 +10,7 @@ use game/pools
 use game/game
 use game/twin_api as api
 use game/twin_map as map_queries
+use game/twin_actions as unit_actions
 use game/twin_syntax as syntax
 
 const NIL = 0
@@ -536,6 +537,11 @@ fn _proxy(h:Hook,g:game.Game,node:syntax.Node) -> syntax.Node! {
 
 fn _at(values:[Value],i:int) -> Value = i<len(values) ? values[i] : _nil()
 
+fn _query(h:Hook,g:game.Game,name:str,args:[Value]) -> [Value]! {
+	if syntax.unit_control(name) { return unit_actions.call(h,g,name,args)? }
+	return map_queries.query(h,g,name,args)?
+}
+
 // Lua 5.4 explist expands only the final unparenthesized call.
 // The expression after the last comma can supply zero or several values.
 fn _values(h:Hook,g:game.Game,nodes:[syntax.Node],start:int) -> [Value]! {
@@ -547,7 +553,7 @@ fn _values(h:Hook,g:game.Game,nodes:[syntax.Node],start:int) -> [Value]! {
 			for v in h.extra { push(values,v) }
 		} else if i==len(nodes)-1&&n.op=="query" {
 			_spend(h)?
-			for v in map_queries.query(h,g,n.text,_values(h,g,n.args,0)?)? { push(values,v) }
+			for v in _query(h,g,n.text,_values(h,g,n.args,0)?)? { push(values,v) }
 		} else if i==len(nodes)-1&&n.op=="apply" {
 			_spend(h)?
 			for v in _apply(h,g,n)? { push(values,v) }
@@ -751,7 +757,7 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 		}
 		return result
 	}
-	if op=="query" { return _at(map_queries.query(h,g,name,_values(h,g,node.args,0)?)?,0) }
+	if op=="query" { return _at(_query(h,g,name,_values(h,g,node.args,0)?)?,0) }
 	if op=="list" {
 		let items:[long] = []
 		for value in _values(h,g,node.args,0)? { push(items,_integer(value)?) }
