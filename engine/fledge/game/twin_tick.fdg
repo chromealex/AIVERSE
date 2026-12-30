@@ -50,7 +50,10 @@ fn _truth(x:Value) -> bool = x.kind!=NIL&&(x.kind!=BOOLEAN||x.n!=0)
 fn _check(node:syntax.Node,names:[str],depth:int) -> ! {
 	if depth>64 { fail("tick expression too deep") }
 	if node.op=="int"&&!is_long(node.text) { fail("integer out of range") }
-	if (node.op=="field"||node.op=="set")&&(len(node.text)<1||len(node.text)>128) { fail("s.v: key must have 1..128 characters") }
+	if contains(["field","set","array","size","item","store"],node.op) {
+		let tail = node.op=="item"||node.op=="set"||node.op=="store" ? 1 : 0
+		if len(node.text)>128||len(node.args)!=tail+(node.text=="" ? 1 : 0) { fail("invalid state key") }
+	}
 	if node.op=="var"&&!contains(names,node.text) { fail("unknown local "+node.text) }
 	let mark = len(names)
 	if node.op=="for" { push(names,node.text) }
@@ -182,6 +185,14 @@ fn _command(h:Hook,g:game.Game,node:syntax.Node,c:command.Command) -> Value! {
 	return table
 }
 
+// Lua evaluates the index expression before the right side. The proxy
+// checks the actual key when the read or write reaches its metamethod.
+fn _key(value:Value,where:str) -> str! {
+	if value.kind!=STRING { fail(where+": key must be a string") }
+	if len(value.text)==0||len(value.text)>128 { fail(where+": key must have 1..128 characters") }
+	return value.text
+}
+
 fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 	_spend(h)?
 	let name = node.text
@@ -207,22 +218,24 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 		return _list(items,h.budget,false)
 	}
 	if op=="array"||op=="size"||op=="item" {
-		if !has(h.arrays,name) {
+		let key = node.text!="" ? node.text : (_key(_expr(h,g,node.args[0])?,"s.a")?)
+		if !has(h.arrays,key) {
 			if op=="array" { return _nil() }
-			fail("s.a."+name+": missing array")
+			fail("s.a."+key+": missing array")
 		}
-		let items = h.arrays[name]
+		let items = h.arrays[key]
 		if op=="size" { return _number(len(items)) }
 		if op=="item" {
-			let index = _integer(_expr(h,g,node.args[0])?)?
+			let index = _integer(_expr(h,g,node.args[len(node.args)-1])?)?
 			return index>=1&&index<=len(items) ? _number(items[int(index-1)]) : _nil()
 		}
 		// A fresh identity per read. Detach the contents only on mutation.
 		return _list(items,h.budget,true)
 	}
 	if op=="field" {
-		if !has(h.fields,name) { return _nil() }
-		return _number(h.fields[name])
+		let key = node.text!="" ? node.text : (_key(_expr(h,g,node.args[0])?,"s.v")?)
+		if !has(h.fields,key) { return _nil() }
+		return _number(h.fields[key])
 	}
 	if op=="var" {
 		var i = len(h.locals)
@@ -302,19 +315,22 @@ fn _block(h:Hook,g:game.Game,body:syntax.Node) -> bool! {
 			let i = _integer(_expr(h,g,node.args[1])?)?
 			let value = _expr(h,g,node.args[2])?
 			_edit(row,i,value)?
-		} else if node.op=="store" {
-			let value = _expr(h,g,node.args[0])?
-			if value.kind==NIL {
-				if has(h.arrays,node.text) { remove(h.arrays,node.text) }
+		} else if node.op=="store"||node.op=="set" {
+			let index:Value? = node.text=="" ? (_expr(h,g,node.args[0])?) : none
+			let value = _expr(h,g,node.args[len(node.args)-1])?
+			var key = node.text
+			if let dynamic = index { key = _key(dynamic,node.op=="store" ? "s.a" : "s.v")? }
+			if node.op=="set" {
+				if value.kind==NIL { if has(h.fields,key) { remove(h.fields,key) } }
+				else if value.kind==INTEGER { h.fields[key] = value.n }
+				else { fail("s.v."+key+": integer expected (store fx values raw: fx.rawof(x))") }
+			} else if value.kind==NIL {
+				if has(h.arrays,key) { remove(h.arrays,key) }
 			} else if let row = value.items {
-				if len(row.items)>1048576 { fail("s.a."+node.text+": more than 1048576 values") }
-				h.arrays[node.text] = row.items
+				if len(row.items)>1048576 { fail("s.a."+key+": more than 1048576 values") }
+				h.arrays[key] = row.items
 				row.shared = true
-			} else { fail("s.a."+node.text+": table of integers expected") }
-		} else if node.op=="set" {
-			let value = _expr(h,g,node.args[0])?
-			if value.kind==NIL { if has(h.fields,node.text) { remove(h.fields,node.text) } }
-			else { h.fields[node.text] = _integer(value)? }
+			} else { fail("s.a."+key+": table of integers expected") }
 		} else if node.op=="call" {
 			_expr(h,g,node)?
 		} else { fail("unsupported tick statement") }

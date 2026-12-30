@@ -3,6 +3,8 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/twin_keys_test.fdg",
+    "docs/agent-handoffs/fledge-clients-twin-keys.md",
     "engine/fledge/game/twin_tick.fdg",
     "tests/fledge/modules/twin_copies_test.fdg",
     "docs/agent-handoffs/fledge-clients-twin-copies.md",

@@ -1039,6 +1039,12 @@ The hook importer supports length, indexed reads and dense integer edits of
 local arrays. A write to the native state still requires whole-array assignment.
 See [the copy checks](../agent-handoffs/fledge-clients-twin-copies.md).
 
+### Resolve native state keys during a hook
+
+The multi-hook importer can use expressions to select values or arrays in
+`s.v` and `s.a`. It checks the resulting string against the 128-byte native limit.
+See [native state keys](../agent-handoffs/fledge-clients-twin-keys.md).
+
 ### Read twin command hooks
 
 Accept the four current NativeLua hook signatures in one bounded source.
