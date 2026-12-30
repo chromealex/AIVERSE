@@ -1,5 +1,10 @@
 # Fledge in the engine: media
 
+The [lockstep diagnostics](../agent-handoffs/fledge-media-lockstep-diagnostics.md)
+reuse the desync codec, checksum sections, match snapshots and replay
+keyframes. Tests cover explicit numeric mode admission, seek, trace
+exchange, mismatch isolation and snapshot and save continuation.
+
 Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
 The [Mac landing check](../agent-handoffs/fledge-media-land-mac.md) runs with the system Bash and xargs.
@@ -468,6 +473,12 @@ The client of a match is whole in Fledge too (docs/agent-handoffs/fledge-media-m
 - `engine/net/NetClient.cpp`: `match_client.fdg`
 - `engine/net/Rollback.h`: `match_peer.fdg`
 - `engine/net/Rollback.cpp`: `match_peer.fdg`
+- `engine/net/lockstep/Lockstep.h`: `lockstep_mode.fdg`, `project_multiplayer.fdg`, `game/match_peer.fdg`, `game/match_client.fdg`, `game/replay.fdg`, `game/lockstep_reports.fdg` (include-only header)
+- `engine/net/lockstep/ProjectMultiplayer.h`: `project_multiplayer.fdg`
+- `engine/net/lockstep/Desync.h`: `game/lockstep_reports.fdg`, `desync.fdg`
+- `engine/net/lockstep/Desync.cpp`: `game/lockstep_reports.fdg`, `game/hash_sections.fdg`, `desync.fdg`
+- `engine/net/lockstep/TimeTravel.h`: `game/time_travel.fdg`, `game/replay.fdg`
+- `engine/net/lockstep/TimeTravel.cpp`: `game/time_travel.fdg`, `game/lockstep_reports.fdg`, `desync.fdg`
 - `engine/net/lockstep/MatchRecord.h`: `match_peer.fdg` (`record`)
 - `engine/net/lockstep/MatchRecord.cpp`: `match_peer.fdg`
 - `engine/net/BattleJoin.h`: `match_join.fdg`

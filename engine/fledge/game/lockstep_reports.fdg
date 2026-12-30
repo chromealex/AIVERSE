@@ -1,0 +1,159 @@
+// engine/net/lockstep/Desync.cpp. GPU-TWIN and SIMD exempt for on-demand
+// diagnostic snapshots, ordered section comparisons and file I/O.
+use desync as d
+use game/command
+use game/digest
+use game/hash_sections
+use game/match_run as sim
+use game/pairs
+use game/replay
+use match_bytes as bytes
+
+struct Report {
+	head:d.DesyncHead
+	text,state:[u8]
+	parts:[d.DesyncPart]
+	labels:[d.DesyncLabel]
+	values:[d.DesyncValue]
+}
+
+fn text(r:Report,at,size:int) -> str = str(bytes.slice(r.text,at,size))
+fn label(r:Report) -> str = text(r,r.head.label,r.head.label_size)
+fn build_id(r:Report) -> str = text(r,r.head.build,r.head.build_size)
+
+fn capture(r:sim.Run,build,name:str,detail:int,keep,with_values:bool) -> Report {
+	let checksum=unchecked(u64(sim.checksum(r)))
+	let raw=digest.new_hasher()
+	raw.by_parts=true
+	sim.hash(r,raw,true)
+	let names:[u8]=[]
+	let rows=hash_sections.collect(raw.said,detail,with_values,names)
+	let state:[u8]=keep ? sim.write(r) : []
+	let head=d.DesyncHead {checksum,data_hash:0,seed:r.seed,tick:r.g.tick,fate:0,
+		detail,build:len(names),build_size:len(build),label:len(names)+len(build),label_size:len(name),
+		state:0,state_size:len(state),entries:len(rows.parts),labels:len(rows.labels),values:len(rows.values),has_values:with_values}
+	pairs.append(names,bytes.letters(build))
+	pairs.append(names,bytes.letters(name))
+	return Report {head,text:names,state,parts:rows.parts,labels:rows.labels,values:rows.values}
+}
+
+fn identify(r:Report,rep:replay.Replay) {
+	r.head.data_hash=unchecked(u64(rep.data_sum))
+	r.head.seed=rep.seed
+}
+
+// Desync.cpp submits input to the offline simulation. TimeTravel.cpp
+// instead injects recorded frames with their original sequence and tick.
+fn from_replay(rep:replay.Replay,build:str,at:long,make:fn(replay.Replay)->sim.Run!,detail:int,keep,with_values:bool) -> Report! {
+	let why=replay.why_not_here(rep,build)
+	if why!="" { fail(why) }
+	let r=make(rep)?
+	if !r.ready { fail("cannot build the simulation for this replay") }
+	for c in rep.commands { sim.submit(r,command.clone_command(c)) }
+	while r.g.tick<min(at,rep.end) { if !sim.step(r) { fail("cannot step match") } }
+	let report=capture(r,build,"",detail,keep,with_values)
+	identify(report,rep)
+	return report
+}
+
+fn encode(r:Report) -> [u8] {
+	let out:[u8]=array(int(d.size_of(r.head,r.parts,r.labels)),0)
+	d.write(r.head,r.text,r.parts,r.labels,r.values,r.state,out)
+	return out
+}
+
+fn _zero() -> d.DesyncValue = d.DesyncValue {bits:0,number:0,label:0,kind:0}
+
+fn decode(raw:[u8]) -> Report! {
+	let parts:[d.DesyncPart]=[]
+	let labels:[d.DesyncLabel]=[]
+	let values:[d.DesyncValue]=[]
+	var h=d.read(raw,true,parts,labels,values)
+	if h.fate==0||h.fate>2 {
+		pairs.resize(parts,h.entries,d.DesyncPart {id:0,hash:0,name:0,size:0,level:0,first:0,count:0})
+		pairs.resize(labels,h.labels,d.DesyncLabel {at:0,size:0})
+		pairs.resize(values,h.values,_zero())
+		h=d.read(raw,false,parts,labels,values)
+	}
+	if h.fate!=0 {
+		let issues=["","not a desync report","unsupported desync report version","corrupt desync report","truncated desync report"]
+		fail(issues[h.fate])
+	}
+	return Report {head:h,text:raw,state:bytes.slice(raw,h.state,h.state_size),parts,labels,values}
+}
+
+fn save(r:Report,path:str,write:fn(str,[u8])->bool) -> bool = write(path,encode(r))
+fn load(path:str,read:fn(str)->[u8]!) -> Report! {
+	if let raw=read(path) { return decode(raw)? }
+	fail("cannot open desync report")
+}
+
+enum Kind { Changed, OnlyA, OnlyB }
+struct SectionDiff {
+	kind:Kind
+	name,label:str
+	id,hash_a,hash_b:u64
+	has_value:bool
+	index,count_a,count_b:int
+	a,b:d.DesyncValue
+}
+struct Diff { comparable,changed:bool,problem:str,sections:[SectionDiff] }
+
+fn _problem(a,b:d.DesyncHead) -> str {
+	if a.tick!=b.tick { return "reports are for different ticks" }
+	if a.data_hash!=b.data_hash { return "reports are for different game data" }
+	if a.seed!=b.seed { return "reports are for different match seeds" }
+	return ""
+}
+
+fn diff(a,b:Report) -> Diff {
+	let problem=_problem(a.head,b.head)
+	let result=Diff {comparable:problem=="",problem,changed:a.head.checksum!=b.head.checksum,sections:[]}
+	let found:[d.DesyncFound]=array(len(a.parts)+len(b.parts),d.DesyncFound {a:0,b:0,number:0})
+	let values=a.head.has_values&&b.head.has_values
+	let count=d.differences(a.text,a.parts,a.labels,a.values,b.text,b.parts,b.labels,b.values,values,found)
+	for i in 0..count {
+		let f=found[i]
+		let r=f.a>=0 ? a : b
+		let p=r.parts[f.a>=0 ? f.a : f.b]
+		let kind=f.a<0 ? Kind.OnlyB : f.b<0 ? Kind.OnlyA : Kind.Changed
+		let x=SectionDiff {kind,name:text(r,p.name,p.size),label:"",id:p.id,
+			hash_a:f.a>=0 ? p.hash : 0,hash_b:f.b>=0 ? b.parts[f.b].hash : 0,
+			has_value:false,index:0,count_a:0,count_b:0,a:_zero(),b:_zero()}
+		if values&&kind==Kind.Changed {
+			let other=b.parts[f.b]
+			x.count_a=p.count
+			x.count_b=other.count
+			let n=f.number
+			if n>=0 {
+				x.has_value=true
+				x.index=n
+				if n<p.count { x.a=a.values[p.first+n] }
+				if n<other.count { x.b=b.values[other.first+n] }
+				let owner=n<p.count ? a : b
+				let k=n<p.count ? x.a.label : x.b.label
+				if k<len(owner.labels) { x.label=text(owner,owner.labels[k].at,owner.labels[k].size) }
+			}
+		}
+		push(result.sections,x)
+	}
+	return result
+}
+
+fn format(delta:Diff,limit:int) -> str {
+	let out:[str]=[]
+	if !delta.comparable { push(out,"not comparable: "+delta.problem+"\n") }
+	let n=len(delta.sections)
+	if n==0 {
+		push(out,delta.changed ? "checksums differ but no section does (state outside the sectioned pass)\n" : "no difference\n")
+	} else {
+		push(out,$"{n} section(s) differ (in hashing order):\n")
+		for i in 0..min(n,limit) {
+			let x=delta.sections[i]
+			push(out,d.part_text(x.kind==Kind.Changed ? 0 : x.kind==Kind.OnlyA ? 1 : 2,x.name,x.id))
+			if x.has_value { push(out,d.difference_text(x.label,x.index,x.a,x.b,x.index<x.count_a,x.index<x.count_b)) }
+		}
+		if n>limit { push(out,"...\n") }
+	}
+	return join(out,"")
+}

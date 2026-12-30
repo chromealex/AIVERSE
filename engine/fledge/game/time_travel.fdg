@@ -1,0 +1,251 @@
+// engine/net/lockstep/TimeTravel.cpp. Replay owns the keyframe policy,
+// desync owns the search and file format. GPU-TWIN and SIMD exempt for
+// serial diagnostic stepping, comparisons and trace I/O.
+use desync as d
+use game/command
+use game/lockstep_reports as reports
+use game/match_run as sim
+use game/pairs
+use game/replay
+use match_bytes as bytes
+
+const TO_END:long=4294967295
+
+struct Session {
+	build:str
+	rep:replay.Replay
+	run:sim.Run?
+	keys:replay.Keyframes
+}
+
+fn session(build:str) -> Session = Session {build,rep:replay.new_replay(build),run:none,keys:replay.keyframes(100,64)}
+fn is_open(s:Session) -> bool = s.run!=none
+fn close(s:Session) {
+	s.run=none
+	s.keys.all=[]
+	s.rep=replay.new_replay(s.build)
+}
+
+// The caller may edit its replay or a returned command after opening.
+fn _copy(p:replay.Replay) -> replay.Replay = replay.Replay {
+	module:p.module,rules_path:p.rules_path,map_path:p.map_path,data_sum:p.data_sum,seed:p.seed,
+	tick_rate:p.tick_rate,delay:p.delay,end:p.end,last_sum:p.last_sum,sums_every:p.sums_every,
+	commands:map(p.commands,c=>command.clone_command(c)),
+	sums:map(p.sums,c=>replay.Sum {tick:c.tick,value:c.value}),version:p.version,floats:p.floats,build:p.build
+}
+
+fn _start(p:replay.Replay,make:fn(replay.Replay)->sim.Run!) -> sim.Run! {
+	let r=make(p)?
+	if !r.ready { fail("cannot build the simulation for this replay") }
+	for c in p.commands { sim.inject(r,command.clone_command(c)) }
+	return r
+}
+
+fn open(s:Session,p:replay.Replay,make:fn(replay.Replay)->sim.Run!,interval:long,most:int) -> ! {
+	close(s)
+	let problem=replay.why_not_here(p,s.build)
+	if problem!="" { fail(problem) }
+	let r=_start(p,make)?
+	s.rep=_copy(p)
+	s.run=r
+	s.keys=replay.keyframes(interval,most)
+	replay.observe(s.keys,r)
+}
+
+fn tick(s:Session) -> long = s.run==none ? 0 : pairs.the(s.run).g.tick
+fn checksum(s:Session) -> u64 = s.run==none ? 0 : unchecked(u64(sim.checksum(pairs.the(s.run))))
+fn seek(s:Session,at:long) -> bool {
+	if let r=s.run { return replay.seek(s.keys,r,min(max(at,0),s.rep.end)) }
+	return false
+}
+fn step(s:Session,delta:long) -> bool {
+	let here=tick(s)
+	return seek(s,here+min(max(delta,-here),s.rep.end-here))
+}
+
+fn recorded_checksum(s:Session) -> u64? {
+	if !is_open(s) { return none }
+	let at=tick(s)
+	let p=s.rep
+	if at!=0&&at==p.end { return unchecked(u64(p.last_sum)) }
+	var i=0
+	var end=len(p.sums)
+	while i<end {
+		let middle=i+(end-i)/2
+		if p.sums[middle].tick<at { i=middle+1 } else { end=middle }
+	}
+	if i<len(p.sums)&&p.sums[i].tick==at { return unchecked(u64(p.sums[i].value)) }
+	return none
+}
+
+fn capture(s:Session,detail:int,values,keep:bool) -> reports.Report! {
+	if !is_open(s) { fail("open the replay first") }
+	let r=reports.capture(pairs.the(s.run),s.build,"",detail,keep,values)
+	reports.identify(r,s.rep)
+	return r
+}
+
+fn commands_in(s:Session,from,to:long) -> [command.Command] {
+	let out:[command.Command]=[]
+	for c in s.rep.commands { if c.tick>=from&&c.tick<=to { push(out,command.clone_command(c)) } }
+	return out
+}
+
+struct Divergence {
+	comparable,diverged:bool
+	problem:str
+	tick,last_equal,compared:long
+	a,b:u64
+	diff:reports.Diff?
+}
+
+fn _result(problem:str) -> Divergence = Divergence {
+	comparable:problem=="",diverged:false,problem,tick:0,last_equal:0,compared:0,a:0,b:0,diff:none
+}
+
+fn first_divergence(a,b:Session,from,to,stride:long,detail:int) -> Divergence! {
+	if !is_open(a)||!is_open(b) { return _result("open both replays first") }
+	if a.rep.data_sum!=b.rep.data_sum { return _result("the replays are for different game data") }
+	if a.rep.seed!=b.rep.seed { return _result("the replays are for different match seeds") }
+	if a.rep.module!=b.rep.module { return _result("the replays are for different game modules") }
+	let result=_result("")
+	var search=d.search(from,min(to,min(a.rep.end,b.rep.end)),stride)
+	while search.state<2 {
+		if !seek(a,search.next)||!seek(b,search.next) { fail("cannot seek replay") }
+		result.compared++
+		result.a=checksum(a)
+		result.b=checksum(b)
+		search=d.searched(search,result.a==result.b,result.compared==1)
+	}
+	result.tick=search.next
+	result.last_equal=search.equal
+	if search.state!=3 {
+		result.diverged=true
+		result.diff=reports.diff(capture(a,detail,true,false)?,capture(b,detail,true,false)?)
+	}
+	return result
+}
+
+struct Trace { data_hash,seed:u64,build,label:str,start:long,sums:[u64] }
+
+fn encode(t:Trace) -> [u8] {
+	let names=bytes.letters(t.build+t.label)
+	let h=d.DesyncHead {data_hash:t.data_hash,seed:t.seed,tick:t.start,build:0,build_size:len(t.build),
+		label:len(t.build),label_size:len(t.label),checksum:0,fate:0,detail:0,state:0,state_size:0,
+		entries:len(t.sums),labels:0,values:0,has_values:false}
+	let out:[u8]=array(40+len(names)+len(t.sums)*8,0)
+	d.trace_write(h,names,t.sums,out)
+	return out
+}
+
+fn decode(raw:[u8]) -> Trace! {
+	let h=d.trace_read(raw)
+	if h.fate!=0 {
+		let why=["","not a checksum trace","unsupported checksum trace version","corrupt checksum trace","truncated checksum trace"]
+		fail(why[h.fate])
+	}
+	let sums:[u64]=array(h.entries,0)
+	d.trace_sums(raw,h.state,sums)
+	return Trace {data_hash:h.data_hash,seed:h.seed,start:h.tick,sums,
+		build:str(bytes.slice(raw,h.build,h.build_size)),label:str(bytes.slice(raw,h.label,h.label_size))}
+}
+
+fn save(t:Trace,path:str,write:fn(str,[u8])->bool) -> bool = write(path,encode(t))
+fn load(path:str,read:fn(str)->[u8]!) -> Trace! {
+	if let raw=read(path) { return decode(raw)? }
+	fail("cannot open checksum trace")
+}
+
+fn trace(s:Session,from,to:long) -> Trace! {
+	let out=Trace {data_hash:0,seed:0,build:s.build,label:"",start:0,sums:[]}
+	if !is_open(s) { return out }
+	out.data_hash=unchecked(u64(s.rep.data_sum))
+	out.seed=s.rep.seed
+	let end=min(to,s.rep.end)
+	out.start=min(from,end)
+	var i=out.start
+	while i<=end {
+		if !seek(s,i) { fail("cannot seek replay") }
+		push(out.sums,checksum(s))
+		i++
+	}
+	return out
+}
+
+fn compare_trace(s:Session,t:Trace) -> Divergence! {
+	if !is_open(s) { return _result("open the replay first") }
+	if t.data_hash!=unchecked(u64(s.rep.data_sum)) { return _result("the trace is for different game data") }
+	if t.seed!=s.rep.seed { return _result("the trace is for a different match seed") }
+	let result=_result("")
+	for i in 0..len(t.sums) {
+		let at=t.start+i
+		if at>s.rep.end { break }
+		if !seek(s,at) { fail("cannot seek replay") }
+		result.compared++
+		result.a=checksum(s)
+		result.b=t.sums[i]
+		if result.a!=result.b {
+			result.diverged=true
+			result.tick=at
+			if i==0 { result.last_equal=at }
+			return result
+		}
+		result.last_equal=at
+	}
+	result.tick=tick(s)
+	return result
+}
+
+enum RestoreKind { Snapshot, Save }
+struct RestoreCheck { ok:bool,problem:str,restored_at,restores:long,divergence:Divergence }
+
+fn _failed(c:RestoreCheck,why:str) -> RestoreCheck {
+	c.ok=false
+	c.problem=why
+	return c
+}
+
+fn check_restore(p:replay.Replay,build:str,make:fn(replay.Replay)->sim.Run!,kind:RestoreKind,every,window,to:long,detail:int) -> RestoreCheck {
+	let result=_result("")
+	let c=RestoreCheck {ok:true,problem:"",restored_at:0,restores:0,divergence:result}
+	let problem=replay.why_not_here(p,build)
+	if problem!="" { return _failed(c,problem) }
+	let a=match _start(p,make) { ok(r)=>r,err(why)=>{ return _failed(c,why) } }
+	let b=match _start(p,make) { ok(r)=>r,err(why)=>{ return _failed(c,why) } }
+	let width=max(window,1)
+	let interval=max(every,width)
+	let end=min(to,p.end)
+	while a.g.tick<end {
+		let at=a.g.tick
+		if kind==RestoreKind.Snapshot {
+			sim.go_back(b,sim.moment(a))
+		} else {
+			let raw=sim.write(a)
+			if len(raw)==0 { return _failed(c,"this game module does not support save states") }
+			let why=sim.read(b,raw)
+			if why!="" { return _failed(c,"save state did not load: "+why) }
+		}
+		c.restores++
+		while a.g.tick<min(end,at+width) {
+			if !sim.step(a)||!sim.step(b) { return _failed(c,"cannot step match") }
+			result.compared++
+			let left=unchecked(u64(sim.checksum(a)))
+			let right=unchecked(u64(sim.checksum(b)))
+			if left==right { result.last_equal=a.g.tick; continue }
+			c.ok=false
+			c.restored_at=at
+			result.diverged=true
+			result.tick=a.g.tick
+			result.a=left
+			result.b=right
+			result.last_equal=max(result.last_equal,at)
+			result.diff=reports.diff(reports.capture(a,build,"",detail,false,true),reports.capture(b,build,"",detail,false,true))
+			return c
+		}
+		while a.g.tick<min(end,at+interval) {
+			if !sim.step(a) { return _failed(c,"cannot step match") }
+		}
+	}
+	result.tick=a.g.tick
+	return c
+}

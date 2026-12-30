@@ -1,0 +1,210 @@
+// Adapted from tests/net_tests.cpp. A single move on a short match keeps
+// interpreter runs bounded while changing the same ECS components.
+use game/command
+use game/digest
+use game_data as data
+use game/components
+use game/lockstep_reports as reports
+use game/map_grid as grid
+use game/match_run as sim
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/replay
+use game/time_travel as travel
+
+const BUILD="fixture"
+const RULES=@"{""types"":{""scout"":{""health"":{""max"":40},""move"":{""speed"":3,""radius"":0.4}}},""victory"":{""mode"":""survive"",""seconds"":600}}"
+const MAP=@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""scout"",""owner"":1,""pos"":[2,2]},{""type"":""scout"",""owner"":2,""pos"":[8,8]}]}"
+
+// C++ TimeTravel and Desync on the same match with buildId="fixture".
+fn _hash(raw:[u8]) -> u64 {
+	let h=digest.new_hasher()
+	digest.raw(h,raw)
+	return unchecked(u64(h.at))
+}
+
+fn _make(p:replay.Replay) -> sim.Run! {
+	let w=setup._small(MAP)
+	w.rules=RULES
+	w.seed=p.seed
+	w.rate=p.tick_rate
+	w.delay=p.delay
+	return setup.begin(w)?.run
+}
+
+fn _record() -> replay.Replay! {
+	let p=replay.new_replay(BUILD)
+	p.module="game"
+	p.seed=9
+	p.end=12
+	p.data_sum=41
+	let r=_make(p)?
+	let c=command.new_command()
+	c.tick=5
+	c.seq=1
+	c.player=1
+	c.type_=components.CMD_MOVE
+	c.units=[r.g.mobile.owner[0]]
+	c.point=grid.cell_center(pairs.the(r.g.state).grid,7,2)
+	push(p.commands,c)
+	sim.inject(r,command.clone_command(c))
+	for i in 0..12 {
+		push(p.sums,replay.Sum {tick:i,value:sim.checksum(r)})
+		assert sim.step(r)
+	}
+	p.last_sum=sim.checksum(r)
+	push(p.sums,replay.Sum {tick:12,value:0})
+	return p
+}
+
+fn _open(p:replay.Replay) -> travel.Session! {
+	let s=travel.session(BUILD)
+	travel.open(s,p,_make,2,4)?
+	return s
+}
+
+fn _read(fs:{str:[u8]},name:str) -> [u8]! {
+	if has(fs,name) { return fs[name] }
+	fail("missing")
+}
+fn _write(fs:{str:[u8]},name:str,raw:[u8]) -> bool { fs[name]=raw; return true }
+fn _same(a,b:[u8]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) { if a[i]!=b[i] { return false } }
+	return true
+}
+
+test "lockstep travel seeks both directions with a thinned keyframe set and private commands" {
+	let p=_record()?
+	let s=_open(p)?
+	p.commands[0].tick=3
+	let cmds=travel.commands_in(s,5,5)
+	assert len(cmds)==1&&len(travel.commands_in(s,0,4))==0
+	cmds[0].units=[]
+	assert len(travel.commands_in(s,0,12)[0].units)==1
+	for t in [10,1,11,6,0,12,8] {
+		assert travel.seek(s,t)
+		let expected=unchecked(u64(t==12 ? p.last_sum : p.sums[t].value))
+		assert travel.tick(s)==t&&travel.checksum(s)==expected
+		assert (travel.recorded_checksum(s)??0)==expected
+	}
+	assert len(s.keys.all)<=4&&len(s.keys.all)>1
+	assert travel.seek(s,100000)&&travel.tick(s)==12
+	assert travel.step(s,-3)&&travel.tick(s)==9
+	assert travel.step(s,-88)&&travel.tick(s)==0
+	assert travel.step(s,9223372036854775807)&&travel.tick(s)==12
+	travel.close(s)
+	assert !travel.seek(s,1)&&travel.checksum(s)==0&&travel.recorded_checksum(s)==none
+	assert !travel.first_divergence(s,s,0,12,1,2)?.comparable
+}
+
+test "lockstep travel reports capture values, plain v1 and saved state without changing the match" {
+	let p=_record()?
+	let s=_open(p)?
+	assert travel.seek(s,7)
+	let before=travel.checksum(s)
+	let a=travel.capture(s,2,true,true)?
+	let b=travel.capture(s,2,false,false)?
+	assert a.head.checksum==before&&travel.checksum(s)==before&&a.head.seed==9&&a.head.data_hash==41
+	assert a.head.has_values&&len(a.state)>0&&!b.head.has_values
+	assert reports.build_id(a)==BUILD&&reports.label(a)==""
+	let components_:[str]=[]
+	for e in a.parts {
+		if reports.text(a,e.name,e.size)!="game.unit" { continue }
+		for i in e.first..e.first+e.count {
+			let name=a.labels[a.values[i].label]
+			push(components_,reports.text(a,name.at,name.size))
+		}
+	}
+	for name in ["Transform","Owner","Unit"] { assert contains(components_,name) }
+	assert reports.format(reports.diff(a,b),40)=="no difference\n"
+	let fs:{str:[u8]}={}
+	assert reports.save(a,"a",(name,raw)=>_write(fs,name,raw))
+	if !num.FLOAT {
+		assert len(a.state)==4220&&len(a.labels)==6&&len(a.parts)==45
+		assert _hash(fs["a"])==3795841722132256281
+	}
+	let copy=reports.load("a",name=>_read(fs,name))?
+	assert _same(reports.encode(copy),fs["a"])&&_same(copy.state,a.state)
+	let raw=reports.encode(b)
+	let old=raw[..len(raw)-8-len(b.parts)]
+	old[4]=1
+	let v1=reports.decode(old)?
+	assert !v1.head.has_values&&len(v1.parts)==len(b.parts)
+	let from=reports.from_replay(p,BUILD,100,_make,2,false,true)?
+	assert from.head.tick==12&&from.head.checksum==unchecked(u64(p.last_sum))
+}
+
+test "lockstep travel narrows a missing command and checks a remote checksum trace" {
+	let p=_record()?
+	let a=_open(p)?
+	let same=_open(p)?
+	p.commands=[]
+	let b=_open(p)?
+	let exact=travel.first_divergence(a,b,0,travel.TO_END,1,2)?
+	assert exact.comparable&&exact.diverged&&exact.tick==6&&exact.last_equal==5&&exact.a!=exact.b
+	let delta=pairs.the(exact.diff)
+	assert contains(reports.format(delta,40)," value ")&&ends_with(reports.format(delta,0),"...\n")
+	assert any(delta.sections,x=>x.has_value&&x.label!="")
+	let coarse=travel.first_divergence(a,b,0,12,4,2)?
+	assert coarse.tick==6&&coarse.last_equal==5&&coarse.compared==5&&coarse.compared<exact.compared
+	assert travel.tick(a)==6&&travel.tick(b)==6
+	let equal=travel.first_divergence(a,same,0,travel.TO_END,5,2)?
+	assert !equal.diverged&&equal.tick==12
+	let trace=travel.trace(a,2,travel.TO_END)?
+	trace.label="slot 1"
+	let fs:{str:[u8]}={}
+	assert travel.save(trace,"t",(name,raw)=>_write(fs,name,raw))
+	if !num.FLOAT {
+		assert _hash(fs["t"])==13443686910099401090
+		assert _hash(data.bytes_of(reports.format(delta,40)))==13926811667940214164
+	}
+	let read=travel.load("t",name=>_read(fs,name))?
+	assert read.start==2&&len(read.sums)==11&&read.label=="slot 1"&&read.build==BUILD
+	let remote=travel.compare_trace(b,read)?
+	assert remote.diverged&&remote.tick==6&&remote.last_equal==5&&remote.diff==none&&travel.tick(b)==6
+	assert !travel.compare_trace(same,read)?.diverged
+	let short=travel.trace(a,77,6)?
+	assert short.start==6&&len(short.sums)==1&&travel.compare_trace(b,short)?.last_equal==6
+	read.seed=44
+	assert !travel.compare_trace(b,read)?.comparable
+	if let _=travel.decode(fs["t"][..len(fs["t"])-1]) { assert false } else why { assert why=="truncated checksum trace" }
+}
+
+fn _break(r:sim.Run) { r.g.unit.data[0].hp=num.of(1) }
+fn _hidden(p:replay.Replay) -> sim.Run! {
+	let r=_make(p)?
+	push(r.on_restored,()=>_break(r))
+	return r
+}
+
+test "lockstep travel probes snapshot and save continuation including an untracked change" {
+	let p=_record()?
+	for kind in [travel.RestoreKind.Snapshot,travel.RestoreKind.Save] {
+		let ok=travel.check_restore(p,BUILD,_make,kind,4,2,travel.TO_END,2)
+		if !ok.ok { fail(ok.problem+" at "+str(ok.divergence.tick)) }
+		assert ok.restores==3&&ok.divergence.tick==12&&ok.divergence.compared==6
+	}
+	let bad=travel.check_restore(p,BUILD,_hidden,travel.RestoreKind.Snapshot,4,2,12,2)
+	assert !bad.ok&&bad.restores==1&&bad.restored_at==0&&bad.divergence.tick==1&&bad.divergence.diff!=none
+	p.floats=!num.FLOAT
+	let wrong=travel.check_restore(p,BUILD,_make,travel.RestoreKind.Save,1,1,2,2)
+	assert !wrong.ok&&contains(wrong.problem,"numeric mode")
+}
+
+test "lockstep travel rejects incompatible data and closes the old session on failed open" {
+	let p=_record()?
+	let s=_open(p)?
+	let other=_open(p)?
+	other.rep.module="other"
+	assert contains(travel.first_divergence(s,other,0,12,1,1)?.problem,"modules")
+	other.rep.seed++
+	assert contains(travel.first_divergence(s,other,0,12,1,1)?.problem,"seeds")
+	other.rep.data_sum++
+	assert contains(travel.first_divergence(s,other,0,12,1,1)?.problem,"data")
+	p.version=1
+	if let _=travel.open(s,p,_make,2,4) { assert false } else why { assert why=="unsupported replay version" }
+	assert !travel.is_open(s)&&len(s.keys.all)==0&&len(travel.trace(s,0,12)?.sums)==0
+	if let _=travel.load("bad",name=>_read({},name)) { assert false } else why { assert why=="cannot open checksum trace" }
+}

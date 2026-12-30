@@ -3,6 +3,13 @@
   "id": "fledge-media",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/lockstep_reports.fdg",
+    "engine/fledge/game/time_travel.fdg",
+    "engine/fledge/game/headless_desync.fdg",
+    "engine/fledge/project_multiplayer.fdg",
+    "tests/fledge/modules/time_travel_test.fdg",
+    "tests/fledge/modules/project_multiplayer_test.fdg",
+    "docs/agent-handoffs/fledge-media-lockstep-diagnostics.md",
     "docs/agent-handoffs/fledge-media-local-tickets.md",
     "engine/fledge/net_local_tickets.fdg",
     "tests/fledge/modules/net_local_tickets_test.fdg",
