@@ -182,7 +182,7 @@ test "twin syntax rejects malformed hook signatures aliases and unknown fields" 
 		"function tick(s) end function tick(x) end","function command(s,s) end","function script_command(s,i,i) end",
 		"function command(s,c) end local extra=","function command(s,c) end function tick(state) s.v.x=c.type end",
 		"function command(st,cmd) local cmd=0 end","function script_command(st,name,c) return id end",
-		"function filter_command(s,c) return true,false end","function command(s,c) return false s.v.x=1 end",
+		"function filter_command(s,c) return true, end","function command(s,c) return false s.v.x=1 end",
 		"function command(s,c) s.v.x=c.unknown end","function command(s,c) s.v.x=c.player[1] end",
 		"function command(s,c) s.v.x=#c.z end","function command(s,c) s.v.x=c.args[] end",
 		"function command(s,c) c.param=1 end","function command(s,c) c.args[1]=0 end",

@@ -153,6 +153,9 @@ fn _atom(r: _Reader, depth: int) -> Node! {
 	if _take(r,"(") {
 		let n = _expr(r,1,depth+1)?
 		_need(r,")")?
+		if n.op=="apply"||n.op=="call"&&n.text=="game.give" {
+			return Node {op:"single",text:"",args:[n]}
+		}
 		return n
 	}
 	if _quoted(word) {
@@ -230,6 +233,7 @@ fn _atom(r: _Reader, depth: int) -> Node! {
 	for i in 0..count {
 		if i>0 { _need(r,",")? }
 		push(args,_expr(r,1,depth+1)?)
+		if r.extended&&name=="game.give"&&args[i].op=="apply"&&_peek(r)==")" { break }
 	}
 	_need(r,")")?
 	return Node { op:"call",text:name,args }
@@ -316,6 +320,56 @@ fn _function(r: _Reader, depth: int) -> Node! {
 	return Node {op:"function",text:name,args}
 }
 
+fn _values(r:_Reader,depth:int) -> [Node]! {
+	let values = [_expr(r,1,depth+1)?]
+	if r.extended {
+		while _take(r,",") { push(values,_expr(r,1,depth+1)?) }
+	}
+	return values
+}
+
+fn _target(r:_Reader,depth:int,local:bool) -> Node! {
+	if local { return Node {op:"local",text:r.extended ? (_loop_name(r)?) : (_local(r)?),args:[]} }
+	if _peek(r)==r.state||contains(["a","v","id"],_member(r)) {
+		let owner = _peek(r)
+		let state = _state(r,depth)?
+		if state.op=="module" { fail("twin: module id is read-only") }
+		let op = state.op=="array" ? "store" : "set"
+		return _proxy(r,owner,"state",Node {op,text:state.text,args:state.args})
+	}
+	let name = r.extended ? (_loop_name(r)?) : (_local(r)?)
+	if _take(r,"[") {
+		let row = Node {op:"var",text:name,args:[]}
+		let index = _expr(r,1,depth+1)?
+		_need(r,"]")?
+		return Node {op:"edit",text:"",args:[row,index]}
+	}
+	return Node {op:"assign",text:name,args:[]}
+}
+
+fn _assignment(r:_Reader,depth:int,local:bool) -> Node! {
+	let targets = [_target(r,depth,local)?]
+	if r.extended {
+		while _take(r,",") { push(targets,_target(r,depth,local)?) }
+	}
+	let no_values = local&&r.extended&&_peek(r)!="="
+	let values:[Node] = []
+	if !no_values {
+		_need(r,"=")?
+		for v in _values(r,depth)? { push(values,v) }
+	}
+	// Keep the original one-value form, including the strict parser.
+	if len(targets)==1&&len(values)==1 {
+		let t = targets[0]
+		let place = t.op=="proxy" ? t.args[1] : t
+		push(place.args,values[0])
+		return t
+	}
+	return Node {op:local ? "declare" : "parallel",text:"",args:[
+		Node {op:"targets",text:"",args:targets},Node {op:"values",text:"",args:values}
+	]}
+}
+
 fn _statement(r: _Reader, depth: int) -> Node! {
 	if _take(r,"if") {
 		let branch = _branch(r,depth)?
@@ -357,37 +411,19 @@ fn _statement(r: _Reader, depth: int) -> Node! {
 	}
 	if _take(r,"return") {
 		let args: [Node] = []
-		if r.extended&&!_end_block(r) { push(args,_expr(r,1,depth+1)?) }
+		if r.extended&&!_end_block(r) {
+			for arg in _values(r,depth)? { push(args,arg) }
+		}
 		if !_end_block(r) { fail("twin: return must end the block") }
 		return Node { op:"return",text:"",args }
 	}
 	if _take(r,"local") {
 		if r.extended&&_take(r,"function") { return _function(r,depth)? }
-		let name = _local(r)?
-		_need(r,"=")?
-		return Node { op:"local",text:name,args:[_expr(r,1,depth+1)?] }
+		return _assignment(r,depth,true)?
 	}
-	if _peek(r)==r.state||contains(["a","v","id"],_member(r)) {
-		let owner = _peek(r)
-		// NativeLua returns a copy. Only a whole-array store changes state.
-		let state = _state(r,depth)?
-		if state.op=="module" { fail("twin: module id is read-only") }
-		_need(r,"=")?
-		push(state.args,_expr(r,1,depth+1)?)
-		return _proxy(r,owner,"state",Node { op:state.op=="array" ? "store" : "set",text:state.text,args:state.args })
-	}
-	if r.extended&&_peek(r)!=""&&r.tokens[r.at+1]=="[" {
-		let row = Node {op:"var",text:_local(r)?,args:[]}
-		_need(r,"[")?
-		let index = _expr(r,1,depth+1)?
-		_need(r,"]")?
-		_need(r,"=")?
-		return Node {op:"edit",text:"",args:[row,index,_expr(r,1,depth+1)?]}
-	}
-	if r.extended&&_peek(r)!=""&&r.tokens[r.at+1]=="=" {
-		let name = _local(r)?
-		r.at++
-		return Node { op:"assign",text:name,args:[_expr(r,1,depth+1)?] }
+	if _peek(r)==r.state||contains(["a","v","id"],_member(r))||
+		r.extended&&_peek(r)!=""&&contains(["[","=",","],r.tokens[r.at+1]) {
+		return _assignment(r,depth,false)?
 	}
 	if _peek(r)=="(" { fail("twin: unsupported statement") }
 	let n = _atom(r,depth)?

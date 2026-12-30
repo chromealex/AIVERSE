@@ -126,7 +126,7 @@ test "twin functions share the instruction budget and propagate failure" {
 test "twin functions reject unbound calls and breaks into another function" {
 	for body in ["call()","local function f() return x end local x=3","local function f(x) end s.v.y=x",
 		"while true do local function f() break end end","if true then local function f() end end f()",
-		"local function f(x,) end","local function f() return 1,2 end","local function f() return f()",
+		"local function f(x,) end","local function f() return 1,,2 end","local function f() return f()",
 		"local function f() return os.exit() end"] {
 		if let _=_hook("function tick(s) "+body+" end") { assert false } else _ {}
 	}

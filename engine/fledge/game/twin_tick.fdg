@@ -33,7 +33,7 @@ struct Hook {
 	bodies:{str:syntax.Node}
 	cmd:command.Command?
 	units, args:Value?
-	answer:Value
+	results:[Value]
 	fields:{str:long}
 	arrays:{str:[long]}
 	locals:[Local]
@@ -83,6 +83,17 @@ fn _check(node:syntax.Node,names:[str],depth:int) -> ! {
 	if node.op=="var"&&_resolve(names,node.text)=="" { fail("unknown local "+node.text) }
 	if node.op=="assign"&&_resolve(names,node.text)=="#"+node.text { fail("cannot reassign file constant "+node.text) }
 	let mark = len(names)
+	if node.op=="targets" {
+		for place in node.args {
+			let target = place.op=="proxy" ? place.args[1] : place
+			if place.op=="proxy" { _check(place.args[0],names,depth+1)? }
+			if target.op=="store"||target.op=="set" {
+				// A destination has the same key as a read without a RHS.
+				_check(syntax.Node {op:"field",text:target.text,args:target.args},names,depth+1)?
+			} else { _check(target,names,depth+1)? }
+		}
+		return
+	}
 	if node.op=="file" {
 		// Declarations see no hook arguments, including script_command's id.
 		let file:[str] = []
@@ -118,6 +129,9 @@ fn _check(node:syntax.Node,names:[str],depth:int) -> ! {
 	for child in node.args {
 		_check(child,names,depth+1)?
 		if child.op=="local"||child.op=="function" { push(names,child.text) }
+		if child.op=="declare" {
+			for target in child.args[0].args { push(names,target.text) }
+		}
 	}
 	while len(names)>mark { pop(names) }
 }
@@ -141,7 +155,7 @@ fn prepare_all(bodies:{str:syntax.Node},fields:{str:long}) -> Hook! {
 			}
 		}
 	}
-	return Hook {module_id:"",logged:{},bodies,cmd:none,units:none,args:none,answer:_nil(),fields,arrays:{},locals:[],closures:[],constants,depth:0,budget:0,errors:0,last:""}
+	return Hook {module_id:"",logged:{},bodies,cmd:none,units:none,args:none,results:[],fields,arrays:{},locals:[],closures:[],constants,depth:0,budget:0,errors:0,last:""}
 }
 
 fn _spend(h:Hook) -> ! {
@@ -351,30 +365,49 @@ fn _proxy(h:Hook,g:game.Game,node:syntax.Node) -> syntax.Node! {
 	return node.args[1]
 }
 
-fn _apply(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
+fn _at(values:[Value],i:int) -> Value = i<len(values) ? values[i] : _nil()
+
+// Lua 5.4 explist expands only the final unparenthesized call.
+// The expression after the last comma can supply zero or several values.
+fn _values(h:Hook,g:game.Game,nodes:[syntax.Node],start:int) -> [Value]! {
+	let values:[Value] = []
+	for i in start..len(nodes) {
+		let n = nodes[i]
+		if i==len(nodes)-1&&n.op=="apply" {
+			_spend(h)?
+			for v in _apply(h,g,n)? { push(values,v) }
+		} else {
+			let v = _expr(h,g,n)?
+			if i==len(nodes)-1&&n.op=="call"&&n.text=="game.give" { continue }
+			push(values,v)
+		}
+	}
+	return values
+}
+
+fn _apply(h:Hook,g:game.Game,node:syntax.Node) -> [Value]! {
 	if h.depth>=MAX_CALLS { fail("twin call depth exceeded") }
 	let callee = _expr(h,g,node.args[0])?
-	let arguments:[Value] = []
-	for i in 1..len(node.args) { push(arguments,_expr(h,g,node.args[i])?) }
+	let arguments = _values(h,g,node.args,1)?
 	if callee.kind!=FUNCTION { fail("attempt to call a non-function "+node.text) }
 	let closure = h.closures[int(callee.n)]
 	let args = closure.declaration.args
 	let count = len(args)-1
 	_slots(h,len(closure.captured)+count)?
 	let previous = h.locals
-	let answer = h.answer
+	let outer = h.results
 	h.locals = closure.captured[..]
 	for i in 0..count {
 		push(h.locals,Local {name:args[i].text,value:i<len(arguments) ? arguments[i] : _nil()})
 	}
-	h.answer = _nil()
+	h.results = []
 	h.depth++
 	var error:str? = none
 	if let _ = _block(h,g,args[count]) {} else why { error = why }
-	let result = h.answer
+	let result = h.results
 	h.depth--
 	h.locals = previous
-	h.answer = answer
+	h.results = outer
 	if let why = error { fail(why) }
 	return result
 }
@@ -402,7 +435,7 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 	}
 	if op=="list" {
 		let items:[long] = []
-		for arg in node.args { push(items,_integer(_expr(h,g,arg)?)?) }
+		for value in _values(h,g,node.args,0)? { push(items,_integer(value)?) }
 		return _list(items,h.budget,false)
 	}
 	if op=="array"||op=="size"||op=="item" {
@@ -433,11 +466,20 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 		}
 		fail("unknown local "+name)
 	}
-	if op=="apply" { return _apply(h,g,node)? }
+	if op=="single" { return _expr(h,g,node.args[0])? }
+	if op=="apply" { return _at(_apply(h,g,node)?,0) }
 	if op=="call" {
 		if name=="game.players" { return _players(h,g) }
 		if name=="game.tick" { return _number(g.tick) }
 		if name=="game.tick_rate" { return _number(g.tick_rate) }
+		if name=="game.give" {
+			let args = _values(h,g,node.args,0)?
+			let n = _integer(_at(args,0))?
+			let resource = _at(args,1)
+			if resource.kind!=STRING { fail("game.give: resource expected") }
+			api.give(g,n,resource.text,_raw(_at(args,2))?)?
+			return _nil()
+		}
 		let arg = _expr(h,g,node.args[0])?
 		if name=="error" { fail(arg.kind==STRING ? arg.text : "twin error") }
 		if name=="fx.rawof" { return _number(_raw(arg)?) }
@@ -452,13 +494,6 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 			return _nil()
 		}
 		if name=="fx.raw" { return _fixed(n) }
-		if name=="game.give" {
-			let resource = _expr(h,g,node.args[1])?
-			let amount = _expr(h,g,node.args[2])?
-			if resource.kind!=STRING { fail("game.give: resource expected") }
-			api.give(g,n,resource.text,_raw(amount)?)?
-			return _nil()
-		}
 		fail("unsupported call "+name)
 	}
 	let left = _expr(h,g,node.args[0])?
@@ -538,6 +573,66 @@ fn _conditional(h:Hook,g:game.Game,node:syntax.Node) -> bool! {
 	return false
 }
 
+fn _assign(h:Hook,name:str,value:Value) -> ! {
+	var at = len(h.locals)-1
+	while at>=0&&h.locals[at].name!=name { at-- }
+	if at<0 { fail("global '"+name+"': a Lua twin keeps no state of its own, store it in s.v / s.a") }
+	h.locals[at].value = value
+}
+
+fn _store(h:Hook,node:syntax.Node,index:Value?,value:Value) -> ! {
+	var key = node.text
+	if let dynamic = index { key = _key(dynamic,node.op=="store" ? "s.a" : "s.v")? }
+	if node.op=="set" {
+		if value.kind==NIL { if has(h.fields,key) { remove(h.fields,key) } }
+		else if value.kind==INTEGER { h.fields[key] = value.n }
+		else { fail("s.v."+key+": integer expected (store fx values raw: fx.rawof(x))") }
+	} else if value.kind==NIL {
+		if has(h.arrays,key) { remove(h.arrays,key) }
+	} else if let row = value.items {
+		if len(row.items)>1048576 { fail("s.a."+key+": more than 1048576 values") }
+		h.arrays[key] = row.items
+		row.shared = true
+	} else { fail("s.a."+key+": table of integers expected") }
+}
+
+struct Place { target:syntax.Node, row:Value?, index:Value? }
+
+// lparser.c restassign saves indexed destinations before the RHS, then
+// stores from the right. Earlier successful stores survive a later error.
+fn _multiple(h:Hook,g:game.Game,node:syntax.Node) -> ! {
+	let targets = node.args[0].args
+	_slots(h,len(targets))?
+	if node.op=="declare" {
+		let values = _values(h,g,node.args[1].args,0)?
+		for i in 0..len(targets) { push(h.locals,Local {name:targets[i].text,value:_at(values,i)}) }
+		return
+	}
+	let places:[Place] = []
+	for raw in targets {
+		let target = raw.op=="proxy" ? (_proxy(h,g,raw)?) : raw
+		let place = Place {target,row:none,index:none}
+		if target.op=="edit" {
+			place.row = _expr(h,g,target.args[0])?
+			place.index = _expr(h,g,target.args[1])?
+		} else if target.text=="" {
+			place.index = _expr(h,g,target.args[0])?
+		}
+		push(places,place)
+	}
+	let values = _values(h,g,node.args[1].args,0)?
+	var i = len(places)
+	while i>0 {
+		i--
+		let place = places[i]
+		let value = _at(values,i)
+		if place.target.op=="assign" { _assign(h,place.target.text,value)? }
+		else if let row = place.row {
+			_edit(_row(row)?,_integer(place.index??_nil())?,value)?
+		} else { _store(h,place.target,place.index,value)? }
+	}
+}
+
 fn _block(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
 	let mark = len(h.locals)
 	for statement in body.args {
@@ -550,7 +645,7 @@ fn _block(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
 			continue
 		}
 		if node.op=="return" {
-			if len(node.args)>0 { h.answer = _expr(h,g,node.args[0])? }
+			h.results = _values(h,g,node.args,0)?
 			return Flow.Returned
 		}
 		if node.op=="if" {
@@ -567,15 +662,14 @@ fn _block(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
 			if _each(h,g,node)? { return Flow.Returned }
 		} else if node.op=="function" {
 			_define(h,node)?
+		} else if node.op=="parallel"||node.op=="declare" {
+			_multiple(h,g,node)?
 		} else if node.op=="local" {
 			let value = _expr(h,g,node.args[0])?
 			push(h.locals,Local {name:node.text,value})
 		} else if node.op=="assign" {
 			let value = _expr(h,g,node.args[0])?
-			var at = len(h.locals)-1
-			while at>=0&&h.locals[at].name!=node.text { at-- }
-			if at<0 { fail("global '"+node.text+"': a Lua twin keeps no state of its own, store it in s.v / s.a") }
-			h.locals[at].value = value
+			_assign(h,node.text,value)?
 		} else if node.op=="edit" {
 			let row = _row(_expr(h,g,node.args[0])?)?
 			let i = _integer(_expr(h,g,node.args[1])?)?
@@ -584,19 +678,7 @@ fn _block(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
 		} else if node.op=="store"||node.op=="set" {
 			let index:Value? = node.text=="" ? (_expr(h,g,node.args[0])?) : none
 			let value = _expr(h,g,node.args[len(node.args)-1])?
-			var key = node.text
-			if let dynamic = index { key = _key(dynamic,node.op=="store" ? "s.a" : "s.v")? }
-			if node.op=="set" {
-				if value.kind==NIL { if has(h.fields,key) { remove(h.fields,key) } }
-				else if value.kind==INTEGER { h.fields[key] = value.n }
-				else { fail("s.v."+key+": integer expected (store fx values raw: fx.rawof(x))") }
-			} else if value.kind==NIL {
-				if has(h.arrays,key) { remove(h.arrays,key) }
-			} else if let row = value.items {
-				if len(row.items)>1048576 { fail("s.a."+key+": more than 1048576 values") }
-				h.arrays[key] = row.items
-				row.shared = true
-			} else { fail("s.a."+key+": table of integers expected") }
+			_store(h,node,index,value)?
 		} else if node.op=="call"||node.op=="apply" {
 			_expr(h,g,node)?
 		} else { fail("unsupported tick statement") }
@@ -611,11 +693,12 @@ fn invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?) -> bool {
 	let default_ = name=="filter_command"
 	h.budget = 100000
 	h.cmd = c
-	h.answer = _nil()
+	h.results = []
 	if name=="script_command" { push(h.locals,Local {name:"id",value:_text(id)}) }
 	var accepted = default_
 	if let _ = _block(h,g,h.bodies[name]) {
-		if h.answer.kind!=NIL { accepted = _truth(h.answer) }
+		let answer = _at(h.results,0)
+		if answer.kind!=NIL { accepted = _truth(answer) }
 	} else why {
 		h.errors++
 		h.last = name+": "+why
@@ -625,7 +708,7 @@ fn invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?) -> bool {
 	h.cmd = none
 	h.units = none
 	h.args = none
-	h.answer = _nil()
+	h.results = []
 	return accepted
 }
 

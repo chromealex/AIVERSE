@@ -1095,6 +1095,12 @@ Local and global scalar declarations use the existing integer and fixed
 operations during preparation. Initializers cannot read match data.
 See [constant checks](../agent-handoffs/fledge-clients-twin-constants.md).
 
+### Assign and return multiple values in imported hooks
+
+Imported functions expand the last bare call in a value list. The hook
+dispatcher still consumes only the first result. Check assignment order,
+aliasing and missing values in [the multiple-result tests](../agent-handoffs/fledge-clients-twin-multiple.md).
+
 ### Read twin command hooks
 
 Accept the four current NativeLua hook signatures in one bounded source.
