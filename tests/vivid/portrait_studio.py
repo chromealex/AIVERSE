@@ -35,7 +35,7 @@ export function activate(studio) {
       const {look}=await invoke('humanAppearanceFromAsset',{guid:entry.guid});
       const {preview}=await invoke("humanAppearanceInfo");
       const result=await invoke("humanAppearanceApply",{guid:entry.guid,revision:preview.revision,look,
-        face:{version:1,meshes:["VividHead"],values:{},identities:{iris:1},landmarks:[]}});
+        face:{version:1,meshes:["VividHead"],values:{},identities:look.materials.VIVID_AGE_Skin?{}:{iris:1},landmarks:[]}});
       return {bound:result.preview.bound};
     }
     const age=document.querySelector('#human-portrait-age');
@@ -61,7 +61,7 @@ export function activate(studio) {
     if(action==="reset")btn("Reset values").click();
     if(action==="load")btn("Load profile").click();
     const {preview,look}=await invoke("humanAppearanceInfo");
-    return {revision:preview.revision,visible:!!age,age:age?.value,ready:preview.runtimeReady,bound:preview.bound,
+    return {measured:look.materials.VIVID_AGE_Skin==="skin",revision:preview.revision,visible:!!age,age:age?.value,ready:preview.runtimeReady,bound:preview.bound,
       applied:look.values["portrait.age"],pressure:look.values["portrait.pressLeft"],wet:look.values["skin.wetness"],
       canApply:!!btn('Apply to preview')&&!btn('Apply to preview').disabled,
       canLoad:!!btn('Load profile')&&!btn('Load profile').disabled,
@@ -96,7 +96,8 @@ def install(plugins, archive):
 
 
 def fixture(project, head, look):
-    target = project / 'content/Iris'
+    measured = json.loads(look.read_text())['materials'].get('VIVID_AGE_Skin') == 'skin'
+    target = project / 'content' / ('Nobody' if measured else 'Iris')
     target.mkdir(parents=True)
     (project / 'game.json').write_text('{"name":"Portrait","module":"game","rules":"rules.json"}')
     (project / 'rules.json').write_text('{"types":{"unit":{"health":{"max":100}}}}')
@@ -108,10 +109,14 @@ def fixture(project, head, look):
             raise ValueError('Expected local catalog textures and geometry')
         shutil.copyfile(head.parent / name, target / name)
     shutil.copyfile(head, target / 'head.gltf')
+    if measured:
+        assert look == head.with_name('appearance.json'), 'Studio needs the neighbouring profile'
+        assert look.read_bytes() == head.with_name('34.json').read_bytes()
     shutil.copyfile(look, target / 'appearance.json')
+    return measured
 
 
-def exercise(mcp, frames):
+def exercise(mcp, frames, measured):
     call = mcp.call
     mcp.request('tools/list')
 
@@ -162,7 +167,7 @@ def exercise(mcp, frames):
     bound = probe('bind')
     assert bound.get('bound'), 'catalog head not bound'
     ui()
-    state(visible=True, ready=True, bound=True, canApply=True)
+    state(visible=True, ready=True, bound=True, canApply=True, measured=measured)
     print('PASS native appearance window and first frame', flush=True)
     frame('first')
     for action in ('edit', 'pressure', 'wet'):
@@ -178,6 +183,7 @@ def exercise(mcp, frames):
     state(canLoad=True)
     probe('load')
     apply(8, .875, .8)
+    state(measured=measured)
     print('PASS linked age, cheek pressure, wetness, save, reset, load and apply')
 
 
@@ -185,7 +191,7 @@ def run(args, root, stack):
     home, project, plugins, links = (root / part for part in ('profile', 'Portrait', 'plugins', 'links'))
     home.mkdir()
     (root / 'templates').mkdir()
-    fixture(project, args.head, args.look)
+    measured = fixture(project, args.head, args.look)
     install(plugins, args.archive)
     env = dict(os.environ, HOME=str(home), CFFIXED_USER_HOME=str(home), USERPROFILE=str(home),
                NEMI_PACKAGES_OFFLINE='1', NEMI_NO_FOCUS='1', NEMI_AUDIO='off',
@@ -205,7 +211,7 @@ def run(args, root, stack):
     until(listening, 'Studio', 240)
     proc, mcp = start_mcp(args.mcp.resolve(), ROOT, port=port, env=env)
     stack.callback(stop, proc)
-    exercise(mcp, args.frames)
+    exercise(mcp, args.frames, measured)
 
 
 if __name__ == '__main__':

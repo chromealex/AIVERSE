@@ -1502,7 +1502,10 @@ There is no optical refraction, iris relief, active gaze or tear film
 in this export. Without `--skin` the skin stays neutral.
 
 Add `--skin` after the output directory to attach the measured pigment
-atlas to the live head. The default look is 58. Each age preset binds
+atlas to the live head. Creator uses the 58-year bind pose by default.
+Studio discovers `live/appearance.json` beside `head.gltf`. This is the
+34-year look used by HTML5. Keep all referenced buffers, images and the
+license alongside the model. Each age preset binds
 the skin role. The exporter uses upstream melanin, blood, oxygenation,
 lip contours and spectral reflectance. The freckles use simplified spot
 falloff. Add `--relief` to include measured short grooves, ridges and
@@ -1516,6 +1519,8 @@ Tilt is limited to 22° relative to the original surface. The original
 positions and the hair roots remain in place. These normals interpolate
 with the same age weights as the geometry. The portable approximation
 does not reproduce subpixel pores or the full optical lighting passes.
+At 58 the exporter applies the source nose mask and colour compression,
+with a 0.55 contrast gain for overlapping marks at preview resolution.
 
 For an offline regression, export the same head twice with `--skin`,
 adding `--relief` only to the second run. Keep all other options equal.

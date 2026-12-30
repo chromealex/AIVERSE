@@ -82,3 +82,8 @@ Decode the four source sets of oriented colour and relief marks. Keep
 geometry, groom attachments and clay baselines identical. Check the
 live normals and atlas against the plain export, then compare Creator
 and HTML5 in matching poses and light.
+
+### Studio profile discovery
+Export a neighbouring appearance.json for Studio and exercise the
+signed panel on both the procedural catalog and measured anchor head.
+Test the measured material roles through edit, save and reload.

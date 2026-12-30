@@ -152,7 +152,7 @@ async function skinForExport() {
   const { YAS_BOYA, YAS_KUTU, YAS_ORTA, YAS_BENEK } = await upstream('doku/yasharita.ts');
   const { KOD64, ornekle } = await upstream('doku/yasogrenci.ts');
   const { ogrenciAc, ortaAc } = await upstream('doku/ogrencikur.ts');
-  const { BOLGE } = await upstream('doku/bolge.ts');
+  const { BOLGE, ADLAR } = await upstream('doku/bolge.ts');
   const { yuzKur } = await upstream('doku/basta.ts');
   const { ten } = await upstream('doku/ten.ts');
   const { ADAM } = await upstream('sozlesme/kisi.ts');
@@ -160,6 +160,8 @@ async function skinForExport() {
   const surface = yuzKur(kafaKur(), ADAM);
   const adult = ogrenciAc(), detail = ortaAc();
   const layers=includeRelief ? await measuredMarks(adult) : null;
+  const nose = ['burunsirti','burunucu','burunkanadi'].map(key=>ADLAR.indexOf(key));
+  assert(nose.every(index=>index>=0));
   const lip = ten(ADAM).dudak;
   const lipFields = [Math.log(ADAM.melanin*BOLGE.dudak.mel*lip[1]),
     Math.log(ADAM.kan*BOLGE.dudak.kan*lip[0]), lip[2]];
@@ -211,8 +213,27 @@ async function skinForExport() {
         fields=['mel','kan','ok'].map((key,k) => adult.oku(key,u,v)+0.45*(local?.[k] ?? 0));
       }
       if(pigment) {
-        fields[0]+=pigment[0][i];
-        fields[1]+=pigment[1][i];
+        let mel=pigment[0][i], blood=pigment[1][i];
+        if(age===58 && (mel || blood)) {
+          // The adult source has stronger marks. Follow deri.ts for
+          // the nasal mask and ogrR for the optical density shoulder.
+          const weights=surface.agirlik(u,v);
+          const mask=1-.65*unit(weights[nose[0]]+weights[nose[1]]+weights[nose[2]]);
+          // Limit the contrast at preview resolution, where several
+          // separate pigment marks can occupy the same texel.
+          const gain=.55*mask*unit(adult.oku('pr',u,v));
+          mel*=gain;
+          blood*=gain;
+          const density=8.4*mel+8*blood;
+          if(density>0) {
+            const compression=-12*Math.expm1(-density/12)/density;
+            const transfer=.2*Math.max(0,mel);
+            mel=(mel-transfer)*compression;
+            blood=(blood+1.05*transfer)*compression;
+          }
+        }
+        fields[0]+=mel;
+        fields[1]+=blood;
       }
       const [m,h,o]=fields.map((f,k) => f+amount*(lipAtAge[k]-f));
       const rgb=deriRengi(clamp(Math.exp(m),TABLO.mel),clamp(Math.exp(h),TABLO.kan),clamp(o,TABLO.oks));
@@ -648,7 +669,7 @@ for (const age of [8, 24, 90, 58]) {
     gltf.buffers[0].byteLength = size;
     writeAsset(live, Boolean(skin));
     for (const years of [8, 16, 24, 34, 58, 70, 90]) {
-      writeFileSync(join(live, years + '.json'), JSON.stringify({
+      const look = JSON.stringify({
         version: 1, materials: {
           ...(skin && {VIVID_AGE_Skin: 'skin'}),
           ...(skin && eyes.length && {LeftEye: 'eyes', RightEye: 'eyes'})
@@ -662,7 +683,10 @@ for (const age of [8, 24, 90, 58]) {
             'eyes.centerV':0.5, 'eyes.roughness':0.22, 'eyes.lidShadow':0.92
           })
         }
-      }));
+      });
+      writeFileSync(join(live, years + '.json'),look);
+      // Studio discovers a neighbouring look by filename.
+      if(skin && years===34)writeFileSync(join(live,'appearance.json'),look);
     }
   }
   console.log(age, seam.length, indices.length / 3, 'eye spacing mm',
