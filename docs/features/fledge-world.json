@@ -3,6 +3,9 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/native_fields.fdg",
+    "tests/fledge/modules/native_fields_test.fdg",
+    "docs/agent-handoffs/fledge-world-native-fields.md",
     "engine/fledge/game/twin_api.fdg",
     "tests/fledge/modules/twin_api_test.fdg",
     "docs/agent-handoffs/fledge-world-twin-api.md",
