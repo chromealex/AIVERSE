@@ -6,6 +6,7 @@ Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18
 | --- | --- | --- |
 | [Open pack publication](../agent-handoffs/fledge-core-pack-publication.md) | `engine/fledge/pack_writer.fdg` | Publish an ordinary pack or a base and chunks with per-file replacement |
 | [Open pack writer](../agent-handoffs/fledge-core-pack-writer.md) | `engine/fledge/pack_writer.fdg` | Collect inputs and build ordinary or split packs. Compare bytes, budgets and compression across worker counts |
+| [Native writer compression](../agent-handoffs/fledge-core-pack-compression.md) | `engine/fledge/pack_compression.fdg` | Compute checksums, level rules and independent compression jobs for PackWriter |
 | [Apple presentation checks](../agent-handoffs/fledge-core-presentation-sums-mac.md) | `bake.fdg`, `capture_rig.fdg`, `road_view.fdg` | Compare native adapter sums for light probes, captured motion and road uploads. Track earlier kernels separately |
 | [GameCore ORCA snapshots](../agent-handoffs/fledge-core-orca-snapshot.md) | `game/match_run.fdg` | Finish pending movement plans before publishing a shared checkpoint, keeping the copy of the world deferred until its first write |
 | Pictures of roads: tiles of the materials, painted marks, strips over edges and seams, carriageways with their lines | `engine/fledge/road_paint.fdg` | C++ of `engine/roads/RoadKit.cpp` |

@@ -1,0 +1,94 @@
+// Compression policy of the Nemi pack format. Only unique owners become
+// jobs. A lane can take another file without waiting for a slow neighbour.
+use hashes
+use pack_file as pack
+use zstd
+
+// The parallel runtime times the first iterations serially at width 64.
+// A queue consumer would drain all work in that probe. Bound the number
+// of consumers, never the number of files they may claim.
+fn _width(n,threads:int) -> int = min(n,threads==0 ? 32 : max(1,min(threads,63)))
+
+fn checksums(raw:[str],threads:int) -> [long] {
+	let width = _width(len(raw),threads)
+	let sums = array(len(raw),long(0))
+	if width<=1 {
+		// Interleave two independent byte streams on the single worker.
+		// Each byte is one FNV step. Neither stream changes order.
+		var i = 0
+		while i+1<len(raw) {
+			let a = raw[i]
+			let b = raw[i+1]
+			var x = hashes.FNV64
+			var y = hashes.FNV64
+			let n = min(len(a),len(b))
+			for j in 0..n {
+				x = hashes.mix64(x,u64(a[j]))
+				y = hashes.mix64(y,u64(b[j]))
+			}
+			for j in n..len(a) { x = hashes.mix64(x,u64(a[j])) }
+			for j in n..len(b) { y = hashes.mix64(y,u64(b[j])) }
+			sums[i] = unchecked(long(x))
+			sums[i+1] = unchecked(long(y))
+			i += 2
+		}
+		if i<len(raw) { sums[i] = unchecked(long(hashes.fnv64(raw[i]))) }
+		return sums
+	}
+	let rows:[[long]] = array(width,[])
+	parallel for lane in 0..width {
+		let row:[long] = []
+		var i = lane
+		while i<len(raw) {
+			push(row,unchecked(long(hashes.fnv64(raw[i]))))
+			i += width
+		}
+		rows[lane] = row
+	}
+	for i in 0..len(raw) { sums[i] = rows[i%width][i/width] }
+	return sums
+}
+
+struct _Result { index:int, data:str }
+
+fn _take(raw:[str],levels,jobs:[int],next:atomic) -> [_Result] {
+	let batch:[_Result] = []
+	while true {
+		let k = atomic_add(next,1)-1
+		if k>=len(jobs) { break }
+		let i = jobs[int(k)]
+		let data = smaller(raw[i],levels[i],len(raw[i])/32)
+		if data!="" { push(batch,_Result {index:i,data}) }
+	}
+	return batch
+}
+
+fn smaller(raw:str,level,margin:int) -> str {
+	if len(raw)>2000000000 { return "" }
+	let z = zstd.encode(raw,max(1,min(9,level)))
+	return len(z)+margin<len(raw) ? z : ""
+}
+
+// Shared by the standalone writer and native pack tools. An empty result
+// leaves the original bytes in place, including out-of-range host inputs.
+fn compress_files(raw,names:[str],sizes:[long],same:[int],threads,level:int,patterns:[str],efforts:[int]) -> [str] {
+	let levels = pack.levels(names,sizes,level,patterns,efforts)
+	let out = array(len(raw),"")
+	let jobs:[int] = []
+	for i in 0..len(raw) { if same[i]<0&&levels[i]!=0&&len(raw[i])==sizes[i] { push(jobs,i) } }
+	if len(jobs)==0 { return out }
+	let width = _width(len(jobs),threads)
+	if width==1 {
+		for i in jobs { out[i] = smaller(raw[i],levels[i],len(raw[i])/32) }
+		return out
+	}
+	let next = atomic(0)
+	let batches:[[_Result]] = array(width,[])
+	parallel for lane in 0..width {
+		batches[lane] = _take(raw,levels,jobs,next)
+	}
+	for batch in batches {
+		for result in batch { out[result.index] = result.data }
+	}
+	return out
+}

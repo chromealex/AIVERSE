@@ -6,7 +6,7 @@ use fs
 use hashes
 use pack_file as pack
 use pack_folder as folder
-use zstd
+use pack_compression
 
 struct Input { path,disk:str, data:str? }
 struct Writer { inputs:[Input], index:{str:int}, external:bool }
@@ -88,37 +88,6 @@ fn add_pack(w:Writer,prefix:str,names:[str],read:fn(str)->str!,external:bool) ->
 	return len(names)
 }
 
-fn _smaller(raw:str,level,margin:int) -> str {
-	if len(raw)>2000000000 { return "" }
-	let z = zstd.encode(raw,max(1,min(9,level)))
-	return len(z)+margin<len(raw) ? z : ""
-}
-
-fn _compress(raw:[str],levels,same:[int],threads:int) -> [str] {
-	let out = array(len(raw),"")
-	let jobs:[int] = []
-	for i in 0..len(raw) { if same[i]<0&&levels[i]!=0 { push(jobs,i) } }
-	let width = threads==0 ? len(jobs) : max(threads,1)
-	var done = 0
-	while done<len(jobs) {
-		let start = done
-		let n = min(width,len(jobs)-start)
-		if n==1 {
-			let i = jobs[start]
-			out[i] = _smaller(raw[i],levels[i],len(raw[i])/32)
-		} else {
-			let row = array(n,"")
-			parallel for lane in 0..n {
-				let i = jobs[start+lane]
-				row[lane] = _smaller(raw[i],levels[i],len(raw[i])/32)
-			}
-			for lane in 0..n { out[jobs[start+lane]] = row[lane] }
-		}
-		done += n
-	}
-	return out
-}
-
 fn _write(dst:[u8],at:int,s:str) {
 	var pos = at
 	for c in s {
@@ -132,7 +101,6 @@ fn build(w:Writer,opt:Options,split_:Split?) -> Built! {
 	let names:[str] = []
 	let raw:[str] = []
 	let sizes:[long] = []
-	let sums:[long] = []
 	var bytes:long = 0
 	for i in pack.order(paths(w)) {
 		let input = w.inputs[i]
@@ -140,13 +108,13 @@ fn build(w:Writer,opt:Options,split_:Split?) -> Built! {
 		let data = _read(input)?
 		push(raw,data)
 		push(sizes,len(data))
-		push(sums,unchecked(long(hashes.fnv64(data))))
 		bytes += len(data)
 	}
 	let warnings = pack.alike(names)
+	let sums = pack_compression.checksums(raw,opt.threads)
 	let same = pack.same(raw,sizes,sums)
-	let levels = opt.compress ? pack.levels(names,sizes,opt.level,map(opt.rules,r=>r.pattern),map(opt.rules,r=>r.level)) : array(n,0)
-	let compressed = _compress(raw,levels,same,opt.threads)
+	let compressed = opt.compress ? pack_compression.compress_files(raw,names,sizes,same,opt.threads,opt.level,
+		map(opt.rules,r=>r.pattern),map(opt.rules,r=>r.level)) : array(n,"")
 	let places:[pack.PackBlob] = []
 	for i in 0..n {
 		let stored = compressed[i]=="" ? sizes[i] : long(len(compressed[i]))
@@ -211,7 +179,7 @@ fn build(w:Writer,opt:Options,split_:Split?) -> Built! {
 	}
 	var flags = opt.external||w.external ? 2 : 0
 	let raw_table = str(toc)
-	let small = opt.compress&&len(toc)>=64 ? _smaller(raw_table,opt.level,0) : ""
+	let small = opt.compress&&len(toc)>=64 ? pack_compression.smaller(raw_table,opt.level,0) : ""
 	if small!="" { flags = flags|pack.TOC_ZSTD }
 	let stored = small=="" ? raw_table : small
 	if long(len(base))+15+len(stored)>2147483647 { fail("pack output too large") }
