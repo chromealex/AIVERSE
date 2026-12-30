@@ -16,6 +16,7 @@ use game/match_run as run
 use game/match_setup as setup
 use game/match_start
 use game_data as data
+use game/headless_json
 use headless_binding
 use rules_doc
 use headless_options as options
@@ -85,14 +86,20 @@ fn _configured(p:actor_project.Project,seed:u64,ways:int,read:fn(str)->str!) -> 
 
 fn _sources(p:actor_project.Project,seed:u64,ways:int,read,world:fn(str)->str!) -> Match! {
 	let map_ = data.parse(p.map_)?
-	let rate = match_tick_rate(true,p.rules,map_)?
-	if !setup.world_space(map_) { fail("actor::host: the simulation does not run a world-space map") }
+	let rate = actor_rules.read(p.rules)?.rate
 	let rules = data.parse(p.rules)?
-	if setup.grid_content(rules,map_) { return _shared_sources(rules,map_,seed,rate,ways,read,world)? }
-	return arena(setup.Wish {
+	let space = setup.world_space(map_)
+	if space&&setup.grid_content(rules,map_) { return _shared_sources(rules,map_,seed,rate,ways,read,world)? }
+	let wish = setup.Wish {
 		rules:p.rules,map_:p.map_,seed,rate,ways,host:none,script:none,
 		delay:0,record:true,role:run.Role.Offline
-	},map_,world)?
+	}
+	if !space {
+		// ActorRunner calls GameCore::setup before looking up the actor host.
+		setup.begin(wish)?
+		fail("actor::host: the simulation does not run a world-space map")
+	}
+	return arena(wish,map_,world)?
 }
 
 fn _step(r: run.Run) -> ! {
@@ -192,7 +199,7 @@ fn play_with_files(a:options.Args,read:fn(str)->[u8]!,write:fn(str,[u8])->bool,f
 	let p = actor_project.read_project(asset, 0)?
 	if a.map_file!="" {
 		let path = _map_path(a.project,a.map_file)
-		p.map_ = data.write(data.parse(str(read(path)?))?)
+		p.map_ = data.write(headless_json.parse_file(path,read)?)
 	}
 	if a.record!=""||a.generate!="" { fail("FPS runner: recording and RTS map generation are not supported") }
 	// The manifest, rules and explicit map remain ordinary project files.

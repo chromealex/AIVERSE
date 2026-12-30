@@ -3,6 +3,8 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/headless_json.fdg",
+    "docs/agent-handoffs/fledge-world-actor-errors.md",
     "tests/fledge/modules/actor_commander_test.fdg",
     "tests/fledge/modules/matter_setup_test.fdg",
     "engine/fledge/game/actor_commander.fdg",

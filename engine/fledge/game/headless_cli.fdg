@@ -21,6 +21,7 @@ use game/headless_restore as restore
 use game/headless_playtest as observed
 use game/pairs
 use game_data as data
+use game/headless_json
 use game/headless_replay as files
 use game/headless_desync as diagnose
 use game/headless_twins as twins
@@ -165,7 +166,7 @@ fn _dump(lines: [str], r: sim.Run) {
 
 fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool, sources:actor_content.Files, stderr:(fn(str))?, profiler:sampling.Profile?) -> Reply! {
 	let text: fn(str) -> str! = path => str(read(path)?)
-	let actor = options.needs_project(a)&&data.text_in(data.parse(text(a.project+"/game.json")?)?, "module", "game")=="actor"
+	let actor = options.needs_project(a)&&data.text_in(headless_json.parse_file(a.project+"/game.json",read)?, "module", "game")=="actor"
 	let mode = options.mode(a, actor)
 	if mode=="lua-twin-parity" {
 		let reply = twins.compare_logging(a,text,twins.find(a.project),stderr)?

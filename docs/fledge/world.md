@@ -2,6 +2,8 @@
 
 Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Actor CLI failures](../agent-handoffs/fledge-world-actor-errors.md) restores native filename diagnostics and setup order for explicit maps. CLI tests cover saved matches, worker settings, invalid saves and optional modes against ActorRunner.h.
+
 [Deformation motion](../agent-handoffs/fledge-world-deformation-authority.md) registers the motion component and its migrations only for dynamic mesh recipes in an explicitly authorized simulation. Tests cover six world roles, session admission, rollback and ordinary headless matter saves with zero, one and four workers.
 
 [PHYSIS wind falls](../agent-handoffs/fledge-world-nature-rigid.md) connect the fall ledger to a host-owned rigid scene. Tests compare C++ bytes for the wind ledger and post-step frame and cover shrubs, rollback, repair and delayed physics creation.
