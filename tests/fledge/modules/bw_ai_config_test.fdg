@@ -1,0 +1,45 @@
+use game/bw_ai_config as bw
+use game/game_data as rules
+use game/match_setup as setup
+use game/num
+use game_data as data
+
+fn _rules() -> rules.Rules! {
+	return setup.rules_of(data.parse(@"{""types"":{""base"":{""hp"":20,""tags"":[""home""]}},""playerAbilities"":[{""id"":""freeze""}]}")?)?.whole
+}
+
+test "bw config applies profiles before openings and per player bots last" {
+	let r = _rules()?
+	let a = data.parse(@"{""controller"":""bw"",""bw"":{""difficulty"":""expert"",""players"":{""2"":""easy""},
+		""bots"":[2],""mode"":""domination"",""skills"":{""freeze"":""Freeze""},""roles"":{""tower"":[""absent"",""home""]},
+		""objectives"":{""kingOfTheHill"":""home""},""profiles"":{""boss"":{""base"":""expert"",""minGroupSize"":8}}}}")?
+	let m = data.parse(@"{""ai"":{""difficulty"":""boss"",""profiles"":{""boss"":{""complexity"":9}},
+		""players"":{""2"":""bishop"",""3"":""easy""},""debuts"":[{""difficulty"":""boss"",""actions"":[{""tick"":5,""send"":[0,99,3]}]}],
+		""triggers"":[{""elements"":[{""conditions"":[{""type"":""time"",""cmp"":"">="",""value"":2}],""actions"":[{""type"":""botAttack"",""targets"":[3]}]}]}]},
+		""players"":[{""bot"":{}},{""bot"":""ashley""},{}]}")?
+	let c = bw.load(a,m,r)?
+	assert bw.profile_for(c,1).min_group_size==8&&bw.profile_for(c,4).name=="boss"
+	assert bw.profile_for(c,2).name=="ashley"&&bw.profile_for(c,3).name=="easy"
+	assert c.debuts[0].complexity==9&&c.debuts[0].actions[0].to==99&&len(c.triggers.deed_rows)==1
+	assert !c.mode_auto&&c.mode==1&&c.px_per_cell==num.of(40)&&bw.role_of(r,c,0)==2
+	assert c.koth_tags!=0&&c.koth_tags==c.role_tags[2]&&c.skills[0].ability==0&&c.skills[0].kind==7
+	assert len(c.bot_slots)==3&&c.bot_slots[0]==2&&c.bot_slots[1]==1&&c.bot_slots[2]==2
+}
+
+test "bw config rejects bad roles skills and slot references at their native paths" {
+	let r = _rules()?
+	let empty = data.new_object()
+	let c = bw.load(empty,empty,r)?
+	assert c.mode_auto&&bw.profile_for(c,1).name=="normal"&&len(c.profiles)==6
+	assert bw.skill_by_name("IncreaseDefense")==11&&bw.skill_by_name("Fortification")==36
+	let cases = data.parse(@"[{""typo"":1},{""difficulty"":""godlike""},{""skills"":{""freeze"":""Nope""}},{""skills"":{""nope"":""Freeze""}},
+		{""profiles"":{""x"":{""algorithm"":""neural""}}},{""roles"":{""tower"":[0]}},{""players"":{""255"":""easy""}},{""pxPerCell"":0}]")?
+	let paths = ["",".difficulty",".skills.freeze",".skills.nope",".profiles.x.algorithm",".roles.tower",".players.255",".pxPerCell"]
+	for i in 0..len(paths) {
+		let ai = data.with_member(empty,"bw",cases.items[i])
+		if let _ = bw.load(ai,empty,r) { assert false }
+		else why { assert starts_with(why,"ai.bw"+paths[i]+": ") }
+	}
+	if let _ = bw.load(empty,data.parse(@"{""players"":[{""bot"":""impossible""}]}")?,r) { assert false }
+	else why { assert why=="map player 1 bot: unknown profile 'impossible'" }
+}
