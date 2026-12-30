@@ -1,0 +1,70 @@
+// Units.cpp runGather and Return, including the value-copy boundary at sysOrders.
+use game/ability_data
+use game/components as unit
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/pools
+use game/units
+
+test "worker harvest keeps queued copies isolated and retargets a foreign depot" {
+	let w = setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],
+		""entities"":[{""type"":""worker"",""owner"":1,""pos"":[5,4]},
+		{""type"":""mine"",""pos"":[6,4]},{""type"":""worker"",""owner"":2,""pos"":[10,4]}]}")
+	w.rules = @"{""victory"":{""mode"":""survive"",""seconds"":120},""resources"":{""gold"":{""kind"":""stock""}},
+		""types"":{""worker"":{""health"":{""max"":100},""move"":{""speed"":3},
+		""gather"":{""gold"":{""carry"":10,""time"":10}}},
+		""mine"":{""resourceNode"":{""resource"":""gold"",""amount"":1000,""maxGatherers"":1},""invulnerable"":true}}}"
+	let p = setup.begin(w)?
+	let g = p.g
+	let e = p.placed[0]
+	let mine = p.placed[1]
+	let o = unit.new_order()
+	o.type_ = unit.OrderType.Gather
+	o.target_ = mine
+	o.state = 2
+	o.timer = g.dt+g.dt
+	let q = pools.get(g.orders,e).queue
+	push(q,o)
+	push(q,o)
+	let rules = pairs.the(g.core.rules)
+	rules.advanced_effects = false
+	let b = unit.new_buffs()
+	b.stun_until = g.tick+1
+	pools.put(g.buffs,e,b)
+	units.sys_orders(g)
+	assert q[0].timer==g.dt+g.dt
+	rules.advanced_effects = true
+	units.sys_orders(g)
+	assert q[0].timer==g.dt+g.dt
+	b.stun_until = g.tick
+	let st = unit.new_statuses()
+	st.flags = ability_data.ST_STUN
+	pools.put(g.statuses,e,st)
+	units.sys_orders(g)
+	assert q[0].timer==g.dt+g.dt
+	st.flags = 0
+	let ab = unit.new_ability_state()
+	ab.busy_until = g.tick+1
+	pools.put(g.ability_state,e,ab)
+	units.sys_orders(g)
+	assert q[0].timer==g.dt+g.dt
+	ab.busy_until = g.tick
+	units.sys_orders(g)
+	assert q[0].timer==g.dt&&q[1].timer==g.dt+g.dt
+	units.sys_orders(g)
+	assert q[0].type_==unit.OrderType.Return&&q[1].type_==unit.OrderType.Gather
+	assert pools.get(g.cargo,e).amount==num.of(10)
+	assert pools.get(g.resource_stock,mine).amount==num.of(990)
+	let t = pairs.the(g.core.rules).types[pools.get(g.unit,e).type_]
+	t.dropoff_mask = 1<<pools.get(g.cargo,e).res
+	q[0].target_ = p.placed[2]
+	units.sys_orders(g)
+	assert pools.get(g.cargo,e).amount==num.zero()
+	assert q[0].type_==unit.OrderType.Gather&&q[0].target_==mine&&q[0].state==0
+	t.dropoff_mask = 0
+	q[0].target_ = e
+	q[0].param = unit.GATHER_ONCE_PARAM
+	units.sys_orders(g)
+	assert len(q)==1&&q[0].timer==g.dt+g.dt
+}

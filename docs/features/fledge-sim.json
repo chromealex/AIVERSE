@@ -24,6 +24,8 @@
     "tests/fledge/modules/match_compute_device_test.fdg",
     "docs/agent-handoffs/fledge-sim-match-compute-device.md",
     "engine/fledge/game/units.fdg",
+    "docs/agent-handoffs/fledge-sim-orders-workers.md",
+    "tests/fledge/modules/orders_workers_test.fdg",
     "tests/fledge/modules/orders_hot_test.fdg",
     "docs/agent-handoffs/fledge-sim-orders-hot.md",
     "engine/fledge/battle_options.fdg",

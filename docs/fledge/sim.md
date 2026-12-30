@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Gather and return dispatch](../agent-handoffs/fledge-sim-orders-workers.md) | `game/units.fdg` | Reduce redundant component reads and temporary storage during order dispatch. Keep queue isolation, ordered target selection and path barriers. Compare fixed, float and Release Skirmish. |
 | [Order dispatch and melee slots](../agent-handoffs/fledge-sim-orders-hot.md) | `game/units.fdg` | Reuse the native direction table, skip unchanged patrol and attack-move orders, and avoid redundant copies while retaining path barriers and isolated queues |
 | [Battle CLI numeric arguments](../agent-handoffs/fledge-sim-battle-numbers.md) | `battle_options.fdg`, `battle_commands.fdg` | Preserve signed decimal prefixes, narrowing and overflow at ticket, address and load boundaries, while keeping match identifiers and seeds unsigned |
 | [Unit movement and ORCA](../agent-handoffs/fledge-sim-movement-hot.md) | `game/avoidance.fdg`, `game/dense_cell_lists.fdg` | Reduce per-agent storage and dispatch in the grid, neighbour ordering and integration while retaining the shared ORCA solver |
