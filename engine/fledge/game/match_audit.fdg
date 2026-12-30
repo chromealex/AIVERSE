@@ -1,6 +1,8 @@
 // Local diagnostic for the game columns. Use the same field writers as
 // the snapshot owner. Read through g every time, including after restore.
 use game/crossing as io
+use game/archive
+use game/persistent_ecs as kept
 use game/match_run as run
 use game/pools
 use game/script_moment
@@ -27,10 +29,21 @@ fn _side[T](a:access.Audit,name:str,pool:fn()->pools.Pool[T],one:fn([long],T)) {
 	access.observe(a,"NeutralSideOf<"+name+">",true,o=>_neutral(o,pool(),one))
 }
 
+fn _transmute(a:access.Audit,s:kept.Schema) {
+	access.observe(a,s.id,false,o=>_sample_schema(o,s))
+}
+
+fn _sample_schema(o:[long],s:kept.Schema) {
+	let w=archive.writer()
+	s.write(w)
+	for x in w.data { push(o,x) }
+}
+
 fn watch(r:run.Run) -> access.Audit {
 	let g = r.g
 	let a = access.audit()
 	r.audit = a
+	for s in r.parts.all { if starts_with(s.id,"transmute.") { _transmute(a,s) } }
 	access.observe(a,"AbilityState",false,o=>io.give_pool(o,g.ability_state,(w,x)=>io.give_components_ability_state(w,x)))
 	access.observe(a,"Advancer",false,o=>io.give_pool(o,g.advancer,(w,x)=>io.give_components_advancer(w,x)))
 	access.observe(a,"Altitude",false,o=>io.give_pool(o,g.altitude,(w,x)=>io.give_mech_altitude(w,x)))

@@ -1,3 +1,5 @@
+const TRANSMUTE = 0xF102 // TransmuteMap.h
+
 enum BodyField { Mass, Restitution }
 
 fn ordinal_body_field(x: BodyField) -> int {

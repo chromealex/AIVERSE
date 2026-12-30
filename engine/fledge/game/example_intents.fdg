@@ -9,7 +9,7 @@ use game/script_commands as cards
 use game/workshop_actions as actions
 use mind_plans as mind
 
-const TRANSMUTE = 0xF102 // TransmuteMap.h
+const TRANSMUTE = body.TRANSMUTE
 struct Transfer { source, target_: pools.Entity, amount: num.Num, sequence: u64 }
 
 fn _choose(tree: mind.MindPlan, facts: u64) -> long {

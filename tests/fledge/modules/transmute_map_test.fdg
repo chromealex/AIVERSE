@@ -1,0 +1,139 @@
+use game/command
+use game/match_audit as audit
+use game/persistent_ecs as kept
+use game/archive as wire
+use game/num
+use game/pools
+use archive
+use ecs
+use transmute as tx
+use game/match_setup as setup
+use game/match_run as run
+
+fn _map(body:str) -> setup.Wish {
+	let w=setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""scout"",""owner"":1,""pos"":[2,2],""components"":{" +body+ "}}]}")
+	w.delay=0
+	w.seed=29
+	return w
+}
+
+fn _schemas(r:run.Run) -> int = len(filter(r.parts.all,s=>starts_with(s.id,"transmute.")))
+
+test "transmute map installs the command and schemas only on authored endpoints" {
+	let plain=setup.begin(_map(""))?
+	assert _schemas(plain.run)==0&&!has(plain.run.shared,0xF102)
+	assert !any(plain.run.systems,s=>s.name=="transmute.return")
+	let m=setup.begin(_map(@"""TransmuteBody"":{}"))?
+	assert _schemas(m.run)==7&&has(m.run.shared,0xF102)
+	assert any(m.run.systems,s=>s.name=="transmute.return"&&s.always)
+	if let _=setup.begin(_map(@"""TransmuteBody"":{""massKg"":1,""minMassKg"":2}")) { assert false }
+	else why { assert why=="Invalid TransmuteBody or missing ECS entity at map index 0" }
+}
+
+test "transmute map rejects an authored body on a static collider without an entity" {
+	let w=setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],
+	""entities"":[{""type"":""rock"",""pos"":[4,4],""components"":{""TransmuteBody"":{}}}]}")
+	w.rules=@"{""types"":{""rock"":{""collider"":true,""move"":{""radius"":0.4}}}}"
+	if let _=setup.begin(w) { assert false }
+	else why { assert why=="Invalid TransmuteBody or missing ECS entity at map index 0" }
+}
+
+// Same three endpoints and host policy as ecs_transmute_gamecore_test.cpp.
+fn _arena() -> setup.Wish {
+	let w=setup._small(@"{""size"":[12,12],""victory"":{""mode"":""score"",""seconds"":100000,""keyLoses"":false},""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""scout"",""owner"":1,""pos"":[2,2],""components"":{""TransmuteBody"":{""massKg"":9,""send"":true,""credits"":4,""cost"":2,""maxDurationTicks"":2,""restitution"":1,""allowCopy"":true}}},{""type"":""scout"",""owner"":1,""pos"":[3,3],""components"":{""TransmuteBody"":{""massKg"":1,""receive"":true,""allowCopy"":true}}},{""type"":""scout"",""owner"":2,""pos"":[9,9],""components"":{""TransmuteBody"":{""massKg"":2,""receive"":true}}},{""type"":""hall"",""owner"":1,""pos"":[1,7]},{""type"":""hall"",""owner"":2,""pos"":[8,1]}]}")
+	w.delay=0
+	w.seed=29
+	return w
+}
+
+fn _move(m:setup.Played) -> command.Command {
+	let c=command.new_command()
+	c.type_=0xF102
+	c.player=1
+	c.units=[m.placed[0]]
+	c.target_=m.placed[1]
+	c.param=tx.TRANSFER
+	c.args_=[tx.MASS,long(num.bits(num.of(3))),1,2]
+	return c
+}
+
+fn _column(m:setup.Played,name:str,n:int) -> archive.Archive {
+	let out=wire.writer()
+	let part=m.run.parts.all[kept._find(m.run.parts,"transmute."+name)]
+	part.write(out)
+	assert out.ok
+	let a=archive.reader(out.data)
+	assert archive.count(a,0,8)==n
+	return a
+}
+
+fn _state(m:setup.Played,leased:bool,credits:long) {
+	let a=_column(m,"body",3)
+	let expected=leased ? [6,4,2] : [9,1,2]
+	for i in 0..3 {
+		assert ecs.same(archive.entity(a,ecs.nobody()),pools.in_world(m.placed[i]))
+		assert archive.number(a,num.zero())==num.of(expected[i])
+		assert archive.number(a,num.zero())==num.of(i==0||i==1&&leased ? 1 : 0)
+	}
+	assert a.ok&&archive.left(a)==0
+	let b=_column(m,"budget",1)
+	assert ecs.same(archive.entity(b,ecs.nobody()),pools.in_world(m.placed[0]))
+	assert archive.unsigned(b,0)==u64(credits)&&archive.unsigned(b,0)==2&&archive.wide(b,0,4)==2&&b.ok
+}
+
+test "transmute map checks authority and independent sequences before charges then restores active leases" {
+	let m=setup.begin(_arena())?
+	let r=m.run
+	assert _schemas(r)==8
+	audit.watch(r)
+	for i in 0..5 {
+		let c=_move(m)
+		if i<2 { c.args_[3]=i*3 }
+		if i==2 { c.player=2 }
+		if i==3 { c.target_=m.placed[2] }
+		if i==4 { c.args_[2]=0x7fffffffffffffff }
+		run.submit(r,c)
+	}
+	assert run.step(r)
+	audit.check(r)
+	_state(m,false,4)
+	let before=run.share_moment(r)
+	let copy=_move(m)
+	copy.param=tx.COPY
+	copy.args_=[tx.BOUNCE,0,1,2]
+	run.submit(r,_move(m))
+	run.submit(r,copy)
+	assert run.step(r)
+	audit.check(r)
+	_state(m,true,0)
+	let active=run.share_moment(r)
+	let bytes=run.write(r)
+	let peer=setup.begin(_arena())?
+	assert run.read(peer.run,bytes)==""
+	assert run.checksum(peer.run)==run.checksum(r)
+	run.go_back(r,before)
+	_state(m,false,4)
+	run.go_back(r,active)
+	_state(m,true,0)
+	for i in 0..4 {
+		if i>=2 {
+			for side in [m,peer] {
+				let c=_move(side)
+				c.args_[2]=i-1
+				run.submit(side.run,c)
+			}
+		}
+		assert run.step(r)&&run.step(peer.run)
+		audit.check(r)
+		assert run.checksum(peer.run)==run.checksum(r)
+		_state(m,i==0,0)
+	}
+}
+
+// Native nemi_headless with the same arena, seed 29 and --max-seconds 1.
+test "transmute map matches the native one-second checksum" {
+	let m=setup.begin(_arena())?
+	for _ in 0..20 { assert run.step(m.run) }
+	_state(m,false,4)
+	if !num.FLOAT { assert unchecked(u64(run.checksum(m.run)))==0xcd3e52b22c4114f1 }
+}

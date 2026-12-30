@@ -34,6 +34,7 @@ use game/liquid_setup
 use game/matter_setup
 use game/modes_setup
 use game/nature_setup
+use game/transmute_setup
 use game/num
 use game/pairs
 use game/planet_setup
@@ -355,6 +356,7 @@ fn _begin(g: game.Game, w: Wish, rules_, map_: data.Node, policies: [ai_controll
 	_ways(g, w.ways)
 	_kept(run, s)
 	if start.has_part(s, "physis") { nature_setup.setup(s, run, _book(data.write(whole))?)? }
+	transmute_setup.install(run, whole, placed)?
 	if w.host==none||pairs.the(w.host).characters {
 		let built_in = run.parts.all[..]
 		attach(run, own, rules_, whole, placed)?
