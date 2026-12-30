@@ -4,6 +4,9 @@ use encoding
 use game/headless_desync as tool
 use game/headless_replay as files
 use game/command
+use game/headless_cli as cli
+use game/match_run as sim
+use game/pairs
 use game/replay
 use game/digest
 use game/num
@@ -152,4 +155,35 @@ test "headless desync schedules unstamped commands using the recorded input dela
 		assert _diff(fs,"early","before")?.code==0
 		assert _diff(fs,"raw","empty")?.code==1
 	} else { fail("missing fixture replay") }
+}
+
+test "headless replay uses the same offline schedule as its desync report" {
+	let fs = _fixture()
+	let path = "demo/sample.rpl"
+	let rep = pairs.the(replay.decode(fs[path]).replay)
+	rep.end = 4
+	rep.delay = 3
+	let c = command.seat_controller_command(1,command.SeatController.Computer,false)
+	rep.commands = [c]
+	let r = sim.new_run(7,20,rep.delay,true,sim.Role.Offline)
+	replay.submit_recorded(r,rep)
+	assert c.tick==0&&c.seq==0
+	assert r.pending[3][0].tick==3&&r.pending[3][0].seq==1
+	fs[path] = replay.encode(rep)
+	assert _capture(fs,"early","2","1")?.code==0
+	assert _capture(fs,"end","2","4")?.code==0
+	let read:fn(str)->[u8]! = name=>_read(fs,name)
+	rep.sums = [replay.Sum {tick:1,value:unchecked(long(tool._load("early",read)?.head.checksum))}]
+	rep.last_sum = unchecked(long(tool._load("end",read)?.head.checksum))
+	for tick in [0,3] {
+		c.tick = tick
+		c.seq = tick==0 ? 0 : 1
+		fs[path] = replay.encode(rep)
+		let reply = cli.run(["--replay",path],"missing","fixture",read,(name,b)=>false)
+		assert reply.code==0&&reply.out=="Replay OK: 4 ticks, 1 commands, 1 checkpoints"
+	}
+	c.tick = 4
+	fs[path] = replay.encode(rep)
+	let late = cli.run(["--replay",path],"missing","fixture",read,(name,b)=>false)
+	assert late.code==1&&starts_with(late.out,"Replay MISMATCH:")
 }

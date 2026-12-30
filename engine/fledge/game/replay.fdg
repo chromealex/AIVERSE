@@ -35,6 +35,12 @@ struct Read { replay: Replay?, why: str }
 
 fn new_replay(build: str) -> Replay = Replay { module: "", rules_path: "", map_path: "", data_sum: 0, seed: 0, tick_rate: 20, delay: 2, end: 0, last_sum: 0, sums_every: 20, commands: [], sums: [], version: VERSION, floats: num.FLOAT, build: build }
 
+// Offline replaySimulation submits by value. Assign missing ticks and sequences
+// through the simulation without changing the recording used by other readers.
+fn submit_recorded(r:match_run.Run, rep:Replay) {
+	for c in rep.commands { match_run.submit(r,command.clone_command(c)) }
+}
+
 // A command as files and messages have it: only one with numbers of its own has a count for them.
 fn command_io(a: archive.Archive, c: command.Command) {
 	c.tick = archive.half(a, c.tick)

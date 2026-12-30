@@ -179,7 +179,7 @@ fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, w
 	}
 	if mode=="replay" {
 		if let bytes = read(a.replay) {
-			let answer = files.play(bytes, build, text, rep => projects.restore_diagnostic(rep, text, a.workers, a.planet_hpa, a.vision_debug))
+			let answer = files.play(bytes, build, text, rep => projects.restore_role(rep, text, a.workers, a.planet_hpa, a.vision_debug, sim.Role.Offline))
 			return Reply { code: answer.code, out: answer.out, error: answer.error }
 		} else _ { return Reply { code: 2, out: "", error: "replay: cannot open "+a.replay } }
 	}

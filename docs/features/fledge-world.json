@@ -3,6 +3,10 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/lockstep_reports.fdg",
+    "engine/fledge/game/replay.fdg",
+    "tests/fledge/modules/headless_desync_test.fdg",
+    "docs/agent-handoffs/fledge-world-replay-submit.md",
     "engine/fledge/game/battle_map.fdg",
     "docs/agent-handoffs/fledge-world-headless-map-files.md",
     "engine/fledge/game/headless_json.fdg",

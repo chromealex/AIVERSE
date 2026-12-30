@@ -56,7 +56,12 @@ fn validated(bytes: [u8], build: str, read: fn(str) -> str!) -> replay.Replay! {
 fn play(bytes: [u8], build: str, read: fn(str) -> str!, setup: fn(replay.Replay) -> match_run.Run!) -> Reply {
 	if let rep = validated(bytes, build, read) {
 		if let r = setup(rep) {
-			for c in rep.commands { match_run.inject(r, c) }
+			if r.role==match_run.Role.Offline {
+				replay.submit_recorded(r,rep)
+			} else {
+				// Explicit replay worlds consume exact frame stamps.
+				for c in rep.commands { match_run.inject(r,c) }
+			}
 			var at = 0
 			while r.g.tick<rep.end {
 				if !match_run.step(r) { return _bad("cannot step match") }
