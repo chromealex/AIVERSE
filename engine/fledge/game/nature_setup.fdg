@@ -7,7 +7,6 @@ use game/game
 use game/game_core
 use game/map_grid
 use game/match_run
-use game/match_start as start
 use game/num
 use game/pairs
 use game/persistent_ecs
@@ -69,8 +68,8 @@ fn kelvins(g: game.Game, at: space.Three[num.Num]) -> f32? {
 }
 
 // `map_`: a book of the map alone.
-fn setup(s: start.Start, run: match_run.Run, map_: rules_doc.Book[num.Num]) -> ! {
-	let g = s.g
+fn setup(run: match_run.Run, map_: rules_doc.Book[num.Num]) -> ! {
+	let g = run.g
 	let n = nature_parts.nature(g.world, num.zero())
 	let named = field_changes.tracked()
 	let all = field_changes.auto_install(n, named, map_, g.tick_rate, (x, z) => match_run.environment_water_depth(run, x, z))?

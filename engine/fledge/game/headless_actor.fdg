@@ -15,6 +15,7 @@ use game/match_new
 use game/match_run as run
 use game/match_setup as setup
 use game/match_start
+use game/nature_setup
 use game_data as data
 use game/headless_json
 use headless_binding
@@ -65,6 +66,9 @@ fn arena(w:setup.Wish, map_:data.Node, read:fn(str)->str!) -> Match! {
 	match_new.seats(r.g, data.member(map_, "players"))
 	let h = actor.begin(r.g, w.rules, w.map_, map(run.seats(r), s => s.team), none)?
 	actor_run.standalone(r, h)?
+	// Simulation::setup installs the map environment after the module
+	// registers its systems and before the save registry is sealed.
+	if data.has_name(map_,"physis") { nature_setup.setup(r,actor_rules.book(w.map_)?)? }
 	run.finish_setup(r)
 	actor_land.reads(h, read, false)?
 	return Match{r, h, generated:""}

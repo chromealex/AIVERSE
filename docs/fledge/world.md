@@ -2,6 +2,8 @@
 
 Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Arena map environment](../agent-handoffs/fledge-world-actor-nature.md) runs the common PHYSIS map installer before sealing the actor match, with native archive and restore checks.
+
 [Prepared grid setup](../agent-handoffs/fledge-world-restore-parsing.md) uses the parsed map and rules from host selection for both ordinary and fresh matches.
 
 [Restore inputs](../agent-handoffs/fledge-world-restore-inputs.md) preserve the initial map and composed rules for fresh verification. Both snapshot modes rebuild independent script state from the embedded sources.
