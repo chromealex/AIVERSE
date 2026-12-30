@@ -601,3 +601,14 @@ suite because it samples the host process.
 
 Compare queued moves and the soft obstacle grid before reducing
 temporary order copies in the headless match. Recheck Lua Lab tick 5000.
+
+### Imported twin ticks
+
+Run the legacy scalar tick sources as data in Fledge and compare them
+against ported systems. Cover Pulse v1/v2, Income, changed payments,
+runtime faults and unsupported constructs. Keep native project builds
+for custom factories and scripts beyond the importer.
+
+Use the headless parity command for scalar tick comparisons. Only
+replace a named tick on the second match. An empty set of replacements
+must fail, as must a parse failure or runtime error.

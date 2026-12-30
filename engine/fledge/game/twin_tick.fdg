@@ -1,0 +1,165 @@
+// NativeLua.cpp tick import. Only the syntax accepted by twin_syntax
+// reaches this evaluator. No host eval, library loading or ambient globals.
+// GPU-TWIN and SIMD exempt for serial scripted game updates.
+use game/game
+use game/twin_api as api
+use game/twin_syntax as syntax
+
+const NIL = 0
+const INTEGER = 1
+const BOOLEAN = 2
+const STRING = 3
+const FIXED = 4
+
+struct Value { kind:int, n:long, text:str }
+struct Local { name:str, value:Value }
+struct Hook {
+	body:syntax.Node
+	fields:{str:long}
+	locals:[Local]
+	budget:int
+	errors:long
+	last:str
+}
+
+fn _number(n:long) -> Value = Value {kind:INTEGER,n,text:""}
+fn _bool(b:bool) -> Value = Value {kind:BOOLEAN,n:b ? 1 : 0,text:""}
+fn _nil() -> Value = Value {kind:NIL,n:0,text:""}
+fn _text(s:str) -> Value = Value {kind:STRING,n:0,text:s}
+
+fn _integer(x:Value) -> long! {
+	if x.kind!=INTEGER { fail("integer expected") }
+	return x.n
+}
+
+fn _truth(x:Value) -> bool = x.kind!=NIL&&(x.kind!=BOOLEAN||x.n!=0)
+
+fn _check(node:syntax.Node,names:[str],depth:int) -> ! {
+	if depth>64 { fail("tick expression too deep") }
+	if node.op=="int"&&!is_long(node.text) { fail("integer out of range") }
+	if (node.op=="field"||node.op=="set")&&(len(node.text)<1||len(node.text)>128) { fail("s.v: key must have 1..128 characters") }
+	if node.op=="var"&&!contains(names,node.text) { fail("unknown local "+node.text) }
+	let mark = len(names)
+	if node.op=="for" { push(names,node.text) }
+	for child in node.args {
+		_check(child,names,depth+1)?
+		if child.op=="local" { push(names,child.text) }
+	}
+	while len(names)>mark { pop(names) }
+}
+
+fn prepare(tree:syntax.Node,fields:{str:long}) -> Hook! {
+	_check(tree,[],0)?
+	return Hook {body:tree,fields,locals:[],budget:0,errors:0,last:""}
+}
+
+fn _spend(h:Hook) -> ! {
+	if h.budget<=0 { fail("tick instruction limit exceeded") }
+	h.budget--
+}
+
+fn _op(op:str,a,b:Value) -> Value! {
+	if op=="=="||op=="~=" {
+		let equal = a.kind==b.kind&&a.n==b.n&&a.text==b.text
+		return _bool(op=="==" ? equal : !equal)
+	}
+	let x = _integer(a)?
+	let y = _integer(b)?
+	if op=="+" { return _number(unchecked(x+y)) }
+	if op=="-" { return _number(unchecked(x-y)) }
+	if op=="*" { return _number(unchecked(x*y)) }
+	if op=="%" {
+		if y==0 { fail("attempt to perform modulo by zero") }
+		if y== -1 { return _number(0) }
+		let r = x%y
+		return _number(r!=0&&(r<0)!=(y<0) ? r+y : r)
+	}
+	if op=="<" { return _bool(x<y) }
+	if op==">" { return _bool(x>y) }
+	if op=="<=" { return _bool(x<=y) }
+	if op==">=" { return _bool(x>=y) }
+	fail("unsupported operator "+op)
+}
+
+fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
+	_spend(h)?
+	let name = node.text
+	let op = node.op
+	if op=="int" { return _number(long(name)) }
+	if op=="string" { return _text(name) }
+	if op=="field" {
+		if !has(h.fields,name) { return _nil() }
+		return _number(h.fields[name])
+	}
+	if op=="var" {
+		var i = len(h.locals)
+		while i>0 {
+			i--
+			if h.locals[i].name==name { return h.locals[i].value }
+		}
+		fail("unknown local "+name)
+	}
+	if op=="call" {
+		if name=="game.tick" { return _number(g.tick) }
+		if name=="game.tick_rate" { return _number(g.tick_rate) }
+		let arg = _expr(h,g,node.args[0])?
+		if name=="error" { fail(arg.kind==STRING ? arg.text : "twin error") }
+		let n = _integer(arg)?
+		if name=="game.player_alive" { return _bool(api.player_alive(g,n)?) }
+		if name=="twin.resource_name" {
+			if let id = api.resource_name(g,n) { return _text(id) }
+			return _nil()
+		}
+		if name=="fx.raw" { return Value {kind:FIXED,n,text:""} }
+		if name=="game.give" {
+			let resource = _expr(h,g,node.args[1])?
+			let amount = _expr(h,g,node.args[2])?
+			if resource.kind!=STRING||amount.kind!=FIXED { fail("game.give: resource and fx expected") }
+			api.give(g,n,resource.text,amount.n)?
+			return _nil()
+		}
+		fail("unsupported call "+name)
+	}
+	let left = _expr(h,g,node.args[0])?
+	let right = _expr(h,g,node.args[1])?
+	return _op(op,left,right)?
+}
+
+fn _block(h:Hook,g:game.Game,body:syntax.Node) -> bool! {
+	let mark = len(h.locals)
+	for node in body.args {
+		_spend(h)?
+		if node.op=="return" { return true }
+		if node.op=="if" {
+			let branch = _truth(_expr(h,g,node.args[0])?) ? 1 : 2
+			if branch<len(node.args)&&_block(h,g,node.args[branch])? { return true }
+		} else if node.op=="for" {
+			for p in api.players(g) {
+				_spend(h)?
+				push(h.locals,Local {name:node.text,value:_number(p)})
+				if _block(h,g,node.args[0])? { return true }
+				pop(h.locals)
+			}
+		} else if node.op=="local" {
+			let value = _expr(h,g,node.args[0])?
+			push(h.locals,Local {name:node.text,value})
+		} else if node.op=="set" {
+			let value = _expr(h,g,node.args[0])?
+			if value.kind==NIL { remove(h.fields,node.text) }
+			else { h.fields[node.text] = _integer(value)? }
+		} else if node.op=="call" {
+			_expr(h,g,node)?
+		} else { fail("unsupported tick statement") }
+	}
+	while len(h.locals)>mark { pop(h.locals) }
+	return false
+}
+
+fn tick(h:Hook,g:game.Game) {
+	h.budget = 100000
+	if let _ = _block(h,g,h.body) {} else why {
+		h.errors++
+		h.last = "tick: "+why
+	}
+	while len(h.locals)>0 { pop(h.locals) }
+}
