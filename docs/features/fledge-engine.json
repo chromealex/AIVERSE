@@ -3,6 +3,10 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-core-pack-writer.md",
+    "engine/fledge/pack_writer.fdg",
+    "tests/fledge/modules/pack_writer_test.fdg",
+    "tests/fledge/compare/old_sums/pack_writer.cpp",
     "docs/agent-handoffs/fledge-core-presentation-sums-mac.md",
     "engine/fledge/bake.fdg",
     "engine/fledge/capture_rig.fdg",
