@@ -11,10 +11,11 @@
     "docs/agents/feature-policy.json",
     "docs/android-startup.md",
     "docs/devlog/systems.json",
-    "docs/evidence/android-startup-522-293d2cb7.json",
-    "docs/evidence/android-startup-522-293d2cb7.log.txt",
+    "docs/evidence/android-startup-522-5653360f.json",
+    "docs/evidence/android-startup-522-5653360f.log.txt",
     "docs/features/android-startup-recovery.json",
     "engine/assets/ui/lib/meta.lua",
+    "engine/compute/ComputeTwinCatalog.h",
     "engine/gfx/StartupImage.h",
     "engine/platform/android/PlatformAndroid.cpp",
     "engine/platform/android/StartupTrace.h",
@@ -49,7 +50,7 @@
     },
     "architecture": {
       "status": "pass",
-      "note": "Platform and UI lifecycle changes only. Shared GLES and splash owners retain their existing roles.",
+      "note": "Register the Android checkpoint writer as diagnostic file I/O in the compute catalog. No per-element workload.",
       "evidence": [
         "docs/android-startup.md"
       ]
@@ -88,7 +89,7 @@
       "note": "Host checks cover consent, checkpoint recovery and time limits.",
       "evidence": [
         "docs/agent-handoffs/android-startup-recovery-522.md",
-        "docs/evidence/android-startup-522-293d2cb7.json"
+        "docs/evidence/android-startup-522-5653360f.json"
       ]
     },
     "graphs": {
@@ -134,7 +135,7 @@
       "note": "Five C++ host checks and Lua screen recovery fixtures passed.",
       "evidence": [
         "docs/agent-handoffs/android-startup-recovery-522.md",
-        "docs/evidence/android-startup-522-293d2cb7.json"
+        "docs/evidence/android-startup-522-5653360f.json"
       ]
     },
     "handoff": {
@@ -166,6 +167,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/android-startup-522-293d2cb7.json"
+    "docs/evidence/android-startup-522-5653360f.json"
   ]
 }

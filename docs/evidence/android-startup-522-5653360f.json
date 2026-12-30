@@ -1,0 +1,11 @@
+{
+  "sha": "5653360f0af3e5b5d1bcbde95458e8d8743ae2cd",
+  "argv": [
+    "bash",
+    "-c",
+    "set -e; python3 tools/compute/check_twin_catalog.py .; bash tests/android_startup_checks.sh"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/android-startup-522-5653360f.log.txt",
+  "sha256": "798c8deab3b484fe0ea3e62a326e2754918107bd99665053b45ec142918fbb5b"
+}
