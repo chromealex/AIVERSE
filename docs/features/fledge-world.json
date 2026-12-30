@@ -3,6 +3,9 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/process_consequence_publisher.fdg",
+    "tests/fledge/modules/process_consequence_publisher_test.fdg",
+    "docs/agent-handoffs/fledge-world-consequence-publisher.md",
     "engine/fledge/game/process_structure_sources.fdg",
     "docs/agent-handoffs/fledge-world-structure-sources.md",
     "engine/fledge/game/process_source_publisher.fdg",

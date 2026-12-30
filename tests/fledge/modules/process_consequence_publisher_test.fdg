@@ -1,0 +1,126 @@
+use body_rules as rules
+use ecs
+use ecs_world as world
+use fs
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/pools
+use game/process_consequence_publisher as moving
+use game/process_consequences as bodies
+use game/process_forest as trees
+use game/process_forest_sources as sources
+use game/process_planet_physics as host
+use game/process_source_publisher as statics
+use game/surface
+use game_data as data
+use process
+
+// Descriptor ownership only. No replacement integration or contact solver.
+struct Store { w:world.World,pool:world.Pool[statics.Descriptor],created:[ecs.Entity] }
+fn _create(a:Store,d:statics.Descriptor) -> long! {
+	if !rules.possible(d.body)||!rules.straight([d.rotation]) { return 0 }
+	let e = world.create(a.w.entities)
+	world.put(a.pool,e,d)
+	push(a.created,e)
+	return long(len(a.created))
+}
+fn _owner(a:Store) -> statics.Owner = statics.Owner {
+	token:1,available:()=>8-len(a.pool.data),
+	valid:h=>world.alive(a.w.entities,a.created[int(h)-1]),
+	create:d=>_create(a,d),destroy:h=>world.destroy(a.w,a.created[int(h)-1])
+}
+fn _file(name:str) -> str! {
+	let path = (process.env("CPATH")??"../..")+"/examples/native/world_processes/planet-demo/"+name
+	return fs.read(path,0,fs.info(path)?.size)?
+}
+fn _trees(r:run.Run,m:data.Node,placed:[pools.Entity],out:[trees.Runtime]) -> ! {
+	let doc = data.parse(@"{""growthInterval"":1,""decayInterval"":1,""nutrientInterval"":4,""naturalFallPermille"":1000,"+
+		@"""species"":[{""id"":1,""matureTicks"":1,""lifespanTicks"":2,""naturalFallBody"":{""radiusCm"":15,""halfHeightCm"":100}}],"+
+		@"""plants"":[{""entity"":""local_slot"",""species"":1,""key"":1}]}")?
+	// PlanetDemoModule.h sets a zero common gravity before installation.
+	let n = pairs.the(r.g.nature)
+	n.has_common = true
+	n.common = [num.zero(),num.zero(),num.zero(),num.of(200)]
+	push(out,trees.install(r,doc,m,placed,none,none)?)
+}
+fn _demo(out:[trees.Runtime]) -> setup.Played! {
+	let w = setup._small(_file("maps/planet.json")?)
+	let rules_ = data.parse(_file("rules.json")?)?
+	data.put(rules_,"terrain",data.parse(@"{""model"":""heightfield""}")?)
+	w.rules = data.write(rules_)
+	w.seed = 1
+	w.delay = 0
+	return setup.begin_with(w,(r,s,defs,map_,placed)=>_trees(r,map_,placed,out))?
+}
+fn _pose(d:statics.Descriptor) -> moving.Pose = moving.Pose {
+	position:d.body.place,linear:d.body.speed,angular:d.body.spin,rotation:d.rotation,awake:true
+}
+
+fn _record(loads:[vec3],v:vec3) -> bool {
+	push(loads,v)
+	return true
+}
+
+test "consequence publisher switches the real demo tree and commits a captured checkpoint" {
+	let all:[trees.Runtime] = []
+	let m = _demo(all)?
+	let f = all[0]
+	let s = pairs.the(pairs.the(m.g.state).grid.surf)
+	let w = world.world()
+	let a = Store {w,pool:world.member(w),created:[]}
+	let o = _owner(a)
+	let p = moving.fresh()
+	assert run.step(m.run)
+	let standing = pairs.the(sources.scenes(f,s,1,20,id=>false))[0]
+	assert moving.publish_forest(p,o,s,standing,f,h=>false)?
+	assert len(p.entries)==0&&len(p.standing.entries)==1&&a.pool.data[0].body.motion==rules.STILL
+	for _ in 0..5 { assert run.step(m.run) }
+	let scene = pairs.the(sources.scenes(f,s,6,20,id=>false))[0]
+	let r = pairs.the(f.physical)
+	let record = pairs.the(r.value).bodies[0]
+	record.motion.awake = false
+	assert !moving.publish_forest(p,o,s,scene,f,h=>false)?
+	assert o.valid(1)&&!o.valid(2)&&len(p.entries)==0
+	record.motion.awake = true
+	assert moving.publish_forest(p,o,s,scene,f,h=>false)?
+	assert !o.valid(1)&&o.valid(3)&&len(p.entries)==1&&len(p.standing.entries)==0
+	assert moving.publish_forest(p,o,s,scene,f,h=>false)?&&len(a.created)==3
+	let d = a.pool.data[0]
+	assert d.body.shape==rules.CAPSULE&&d.body.motion==rules.FREE
+	let loads:[vec3] = []
+	let receiver = moving.Receiver {position:d.body.place,linear:d.body.speed,mass:2.0,scale:1.0}
+	let owner = moving.Owner {
+		scene:o,dynamic:h=>a.pool.data[0].body.motion==rules.FREE,receiver:h=>receiver,
+		gravity:()=>vec3(0.0,0.0,0.0),apply:(h,v)=>_record(loads,v)
+	}
+	assert moving.apply_gravity(p,owner,m.g)&&len(loads)==1
+	owner.dynamic = h=>false
+	assert !moving.apply_gravity(p,owner,m.g)&&len(loads)==1
+	let id = scene.terrain.id
+	let batch = pairs.the(moving.capture(p,o,s,id,h=>_pose(d)))
+	assert len(batch.poses)==1&&bodies.same(batch.poses[0].key,record.key)
+	assert host.publish(r,s,6,20,[],[batch])&&pairs.the(r.value).bodies[0].last==6
+	d.rotation = vec4(0.0,0.0,0.0,0.0)
+	assert moving.capture(p,o,s,id,h=>_pose(d))==none
+	assert moving.reset(p,o)&&len(a.pool.data)==0
+}
+
+test "consequence publisher samples the demo gravity fields at translated positions" {
+	let all:[trees.Runtime] = []
+	let m = _demo(all)?
+	let zero = vec3(0.0,0.0,0.0)
+	var receiver = moving.Receiver {position:vec3(32.0,0.0,0.0),linear:zero,mass:2.0,scale:1.0}
+	let terra = pairs.the(moving.force(m.g,surface.anchor(0),receiver,zero))
+	let moon = pairs.the(moving.force(m.g,surface.anchor(1),receiver,zero))
+	// 2 kg at 32 m. Linear falloff from 12 at radius 256 and 3 at 128.
+	assert terra.x== -21.0&&moon.x== -4.5
+	let adjusted = pairs.the(moving.force(m.g,surface.anchor(1),receiver,vec3(0.0,-10.0,0.0)))
+	assert adjusted.x==moon.x&&moon.y==0.0&&adjusted.y==20.0
+	receiver.linear = vec3(10.0,0.0,0.0)
+	let drag = pairs.the(moving.force(m.g,surface.anchor(1),receiver,zero))
+	assert abs(drag.x-moon.x+30.625)<0.002
+	receiver.mass = 0.0
+	assert moving.force(m.g,surface.anchor(0),receiver,zero)==none
+}

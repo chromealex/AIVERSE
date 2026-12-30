@@ -729,3 +729,10 @@ Bind structural colliders to live FRACTURE members. Check planetary
 ownership, stable identity, mesh budgets, acknowledged collapse and
 repair in the same complete-set publication as standing trees.
 See [structure sources](../agent-handoffs/fledge-world-structure-sources.md).
+
+### Planet consequence publication
+
+Publish the active forest's moving bodies before retiring standing source
+colliders. Read body-local snapshots, sample PHYSIS with the correct world
+offset and prepare motion checkpoints for the existing atomic commit.
+See [consequence publisher](../agent-handoffs/fledge-world-consequence-publisher.md).
