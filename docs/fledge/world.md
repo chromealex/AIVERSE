@@ -796,3 +796,14 @@ Keep computer-player memory and orders together across immediate and
 shared snapshots. Preserve queued inputs through rollback without sending
 them twice to an attached session. See
 [snapshot orders](../agent-handoffs/fledge-world-snapshot-orders.md).
+
+### Reproducible actor matches
+
+Sequence random draws in the original fixture order before building rules
+and maps. Check the first sampled inputs separately from match results.
+See [actor match inputs](../agent-handoffs/fledge-world-match-people-order.md).
+
+Compare the match digests with native actors on both sides of the steering
+change in 404e3c7734. Check the exact yaw of an untyped car on the first input tick
+and after applying the opposite steering input. The existing vehicle tests
+cover both car types over longer drives.

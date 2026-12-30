@@ -48,9 +48,17 @@ const char* const kCar =
     R"(seats":[{"id":1,"role":"driver","entryMilli":[-1200,0,300],"enterRadiusMilli":1500,"exitsMilli":[[-2000,0,300],[2000,0,300]]},{"id)"
     R"(":2,"role":"passenger","entryMilli":[1200,0,300],"enterRadiusMilli":1500,"exitsMilli":[[2000,0,300]]}]})";
 
+// Draw in the order used to record the C++ matches. The operands of a string
+// concatenation can be evaluated in either order, even with the same seed.
 std::string flightOf(Dice& d) { // a chain of up to seven changes
-    std::string s = "{\"radius\":" + d.part(0, 40) + ",\"maxDistance\":" + d.part(500, 9000) + ",\"lifetime\":" + d.part(5, 400) + "," + number("splitBudget", d.in(0, 40));
-    if (d.one(3)) s += ",\"gravity\":" + d.part(0, 2000) + ",\"verticalSpeed\":" + d.part(-200, 900);
+    const auto splitBudget = d.in(0, 40);
+    const auto lifetime = d.part(5, 400);
+    const auto maxDistance = d.part(500, 9000);
+    std::string s = "{\"radius\":" + d.part(0, 40) + ",\"maxDistance\":" + maxDistance + ",\"lifetime\":" + lifetime + "," + number("splitBudget", splitBudget);
+    if (d.one(3)) {
+        const auto verticalSpeed = d.part(-200, 900);
+        s += ",\"gravity\":" + d.part(0, 2000) + ",\"verticalSpeed\":" + verticalSpeed;
+    }
     if (d.one(2)) s += ",\"homing\":true";
     if (d.one(4)) s += ",\"blockTerrain\":false";
     s += ",\"modifiers\":[";
@@ -60,10 +68,26 @@ std::string flightOf(Dice& d) { // a chain of up to seven changes
             case 0: s += R"({"kind":"damage","factor":)" + d.part(50, 250); break;
             case 1: s += R"({"kind":"speed","factor":)" + d.part(20, 200); break;
             case 2: s += R"({"kind":"radius","factor":)" + d.part(50, 300); break;
-            case 3: s += R"({"kind":"split","count":)" + std::to_string(d.in(2, 5)) + ",\"angle\":" + d.part(0, 36000); break;
-            case 4: s += R"({"kind":"split","trigger":"time","count":)" + std::to_string(d.in(2, 5)) + ",\"angle\":" + d.part(500, 9000) + ",\"after\":" + d.part(0, 60); break;
-            case 5: s += R"({"kind":"ricochet","count":)" + std::to_string(d.in(1, 4)) + ",\"radius\":" + d.part(200, 3000); break;
-            default: s += R"({"kind":"flyThrough","count":)" + std::to_string(d.in(1, 4)) + ",\"falloff\":" + d.part(20, 100);
+            case 3: {
+                const auto angle = d.part(0, 36000);
+                s += R"({"kind":"split","count":)" + std::to_string(d.in(2, 5)) + ",\"angle\":" + angle;
+                break;
+            }
+            case 4: {
+                const auto after = d.part(0, 60);
+                const auto angle = d.part(500, 9000);
+                s += R"({"kind":"split","trigger":"time","count":)" + std::to_string(d.in(2, 5)) + ",\"angle\":" + angle + ",\"after\":" + after;
+                break;
+            }
+            case 5: {
+                const auto radius = d.part(200, 3000);
+                s += R"({"kind":"ricochet","count":)" + std::to_string(d.in(1, 4)) + ",\"radius\":" + radius;
+                break;
+            }
+            default: {
+                const auto falloff = d.part(20, 100);
+                s += R"({"kind":"flyThrough","count":)" + std::to_string(d.in(1, 4)) + ",\"falloff\":" + falloff;
+            }
         }
         s += "}";
     }
@@ -81,35 +105,70 @@ std::string rulesOf(Dice& d, Kind as) {
     const int guns = int(d.in(1, 4));
     for (int i = 0; i < guns; ++i) {
         if (i) s += ",";
-        s += "{" + number("damage", d.in(5, 45)) + "," + number("magazine", d.in(3, 30)) + "," + number("reserve", d.in(0, 60)) + "," + number("intervalTicks", d.in(1, 6)) +
-             "," + number("reloadTicks", d.in(1, 20)) + "," + number("switchTicks", d.in(1, 8)) + "," + number("price", d.in(0, 900)) + ",\"range\":" + d.part(1000, 9000);
-        if (d.one(2)) s += ",\"spread\":" + d.part(0, 5) + ",\"hipSpread\":" + d.part(0, 4) + ",\"moveSpread\":" + d.part(0, 4);
+        const auto range = d.part(1000, 9000);
+        const auto price = d.in(0, 900);
+        const auto switchTime = d.in(1, 8);
+        const auto reload = d.in(1, 20);
+        const auto interval = d.in(1, 6);
+        const auto reserve = d.in(0, 60);
+        const auto magazine = d.in(3, 30);
+        s += "{" + number("damage", d.in(5, 45)) + "," + number("magazine", magazine) + "," + number("reserve", reserve) + "," + number("intervalTicks", interval) +
+             "," + number("reloadTicks", reload) + "," + number("switchTicks", switchTime) + "," + number("price", price) + ",\"range\":" + range;
+        if (d.one(2)) {
+            const auto moveSpread = d.part(0, 4);
+            const auto hipSpread = d.part(0, 4);
+            s += ",\"spread\":" + d.part(0, 5) + ",\"hipSpread\":" + hipSpread + ",\"moveSpread\":" + moveSpread;
+        }
         if (d.one(2)) s += ",\"recoil\":" + d.part(0, 2);
         if (d.one(3)) s += "," + number("pellets", d.in(2, 9));
         if (d.one(3)) s += ",\"automatic\":false";
         if (d.one(3)) s += ",\"penetration\":" + d.part(10, 300);
-        if (kind == Programs) s += ",\"bulletSpeed\":" + d.part(300, 12000) + ",\"flight\":" + flightOf(d);
-        else if (d.one(3)) {
-            s += ",\"bulletSpeed\":" + d.part(3000, 30000) + ",\"bulletGravity\":" + d.part(0, 2000);
+        if (kind == Programs) {
+            const auto flight = flightOf(d);
+            s += ",\"bulletSpeed\":" + d.part(300, 12000) + ",\"flight\":" + flight;
+        } else if (d.one(3)) {
+            const auto gravity = d.part(0, 2000);
+            s += ",\"bulletSpeed\":" + d.part(3000, 30000) + ",\"bulletGravity\":" + gravity;
             if (d.one(3)) s += R"(,"flight":{"modifiers":[{"kind":"flyThrough","count":2,"falloff":0.5}]})";
         }
         s += "}";
     }
-    s += "]," + number("respawnTicks", d.in(3, 40)) + "," + number("roundTicks", kind == LastStanding ? 20000 : d.in(200, 900)) + "," + number("rewindTicks", d.in(0, 12)) + "," +
-         number("inputTimeout", d.in(2, 15));
+    const auto inputTimeout = d.in(2, 15);
+    const auto rewindTicks = d.in(0, 12);
+    const auto roundTicks = kind == LastStanding ? 20000 : d.in(200, 900);
+    s += "]," + number("respawnTicks", d.in(3, 40)) + "," + number("roundTicks", roundTicks) + "," + number("rewindTicks", rewindTicks) + "," +
+         number("inputTimeout", inputTimeout);
     if (d.one(3)) s += ",\"friendlyFire\":true";
     if (kind == Ring) s += R"(,"zone":{"radius":60,"endRadius":2,"startTick":30,"durationTicks":300,"damagePerSecond":9,"center":[4,0,4]})";
     if (kind == Blades || (kind == Mechanics && d.one(3))) {
-        s += ",\"melee\":{\"enabled\":true," + number("damage", d.in(10, 70)) + "," + number("windupTicks", d.in(0, 3)) + "," + number("activeTicks", d.in(1, 4)) + "," +
-             number("recoveryTicks", d.in(0, 5)) + "," + number("parryTicks", d.in(0, 6)) + "," + number("staggerTicks", d.in(0, 12)) + ",\"range\":" + d.part(100, 400) +
-             ",\"radius\":" + d.part(0, 80) + ",\"guardTurns\":" + d.part(5, 25) + ",\"lockRange\":" + d.part(500, 2000) + "}";
+        const auto lockRange = d.part(500, 2000);
+        const auto guardTurns = d.part(5, 25);
+        const auto radius = d.part(0, 80);
+        const auto range = d.part(100, 400);
+        const auto stagger = d.in(0, 12);
+        const auto parry = d.in(0, 6);
+        const auto recovery = d.in(0, 5);
+        const auto active = d.in(1, 4);
+        const auto windup = d.in(0, 3);
+        s += ",\"melee\":{\"enabled\":true," + number("damage", d.in(10, 70)) + "," + number("windupTicks", windup) + "," + number("activeTicks", active) + "," +
+             number("recoveryTicks", recovery) + "," + number("parryTicks", parry) + "," + number("staggerTicks", stagger) + ",\"range\":" + range +
+             ",\"radius\":" + radius + ",\"guardTurns\":" + guardTurns + ",\"lockRange\":" + lockRange + "}";
     }
     if (kind != Plain && kind != Ring && !(kind == Blades && d.one(2))) {
         s += R"(,"mechanics":{"enabled":true)";
         for (const char* key : {"healTicks", "reviveTicks", "grenadeFuse", "freezeTicks", "plantTicks", "defuseTicks"}) s += "," + number(key, d.in(1, 6));
-        s += "," + number("bleedTicks", d.in(10, 80)) + "," + number("buyTicks", d.in(20, 200)) + "," + number("smokeTicks", d.in(5, 60)) + "," + number("flashTicks", d.in(5, 60)) +
-             "," + number("bombTicks", d.in(20, 80)) + "," + number("roundsToWin", d.in(2, 6)) + "," + number("startArmor", d.in(0, 1) * d.in(0, 100)) + "," +
-             number("startMoney", d.in(0, 3000)) + ",\"knockdown\":" + (d.one(2) ? "true" : "false") + "}";
+        const auto knockdown = d.one(2);
+        const auto money = d.in(0, 3000);
+        const auto armored = d.in(0, 1);
+        const auto armor = d.in(0, 100);
+        const auto rounds = d.in(2, 6);
+        const auto bomb = d.in(20, 80);
+        const auto flash = d.in(5, 60);
+        const auto smoke = d.in(5, 60);
+        const auto buy = d.in(20, 200);
+        s += "," + number("bleedTicks", d.in(10, 80)) + "," + number("buyTicks", buy) + "," + number("smokeTicks", smoke) + "," + number("flashTicks", flash) +
+             "," + number("bombTicks", bomb) + "," + number("roundsToWin", rounds) + "," + number("startArmor", armored * armor) + "," +
+             number("startMoney", money) + ",\"knockdown\":" + (knockdown ? "true" : "false") + "}";
         if (d.one(2) || kind == Houses) {
             s += R"(,"gear":[{"id":1,"slot":0,"tier":2,"durability":60,"reduction":400,"zones":1},{"id":2,"slot":1,"tier":2,"durability":40,"reduction":500,"zones":2},)"
                  R"({"id":3,"slot":1,"tier":3,"durability":150,"reduction":550,"zones":2},{"id":4,"slot":2,"tier":1,"durability":1,"wear":0,"capacity":4}])";
@@ -147,12 +206,17 @@ std::string mapOf(Dice& d, Kind as, int people) {
         bool free = true;
         for (const auto& p : starts) free &= p.first < x - 250 || p.first > x + 550 || p.second < z - 250 || p.second > z + 550;
         if (!free) continue;
-        boxes += R"(,{"id":)" + std::to_string(i + 2) + ",\"min\":[" + at(x) + ",0," + at(z) + "],\"max\":[" + at(x + d.in(20, 300)) + "," + d.part(40, 350) + "," +
-                 at(z + d.in(20, 300)) + "]" + (d.one(2) ? ",\"penetration\":" + d.part(10, 200) : "") + "}";
+        const auto penetration = d.one(2) ? ",\"penetration\":" + d.part(10, 200) : "";
+        const auto depth = d.in(20, 300);
+        const auto height = d.part(40, 350);
+        boxes += R"(,{"id":)" + std::to_string(i + 2) + ",\"min\":[" + at(x) + ",0," + at(z) + "],\"max\":[" + at(x + d.in(20, 300)) + "," + height + "," +
+                 at(z + depth) + "]" + penetration + "}";
     }
     for (int i = 0; i < 30; ++i) {
         const int64_t type = d.one(3) ? 100 : d.in(1, 9);
-        loot += std::string(i ? "," : "") + "{\"pos\":[" + d.part(-1500, 1500) + ",0.01," + d.part(-1500, 1500) + "]," + number("type", type) + "," + number("count", d.in(1, 4)) + "}";
+        const auto count = d.in(1, 4);
+        const auto z = d.part(-1500, 1500);
+        loot += std::string(i ? "," : "") + "{\"pos\":[" + d.part(-1500, 1500) + ",0.01," + z + "]," + number("type", type) + "," + number("count", count) + "}";
     }
     std::string s = "{\"players\":[" + players + "],\"spawns\":[" + spawns + "],\"colliders\":[" + boxes + "]";
     if (kind != Plain && kind != Ring && kind != Blades)
@@ -160,12 +224,61 @@ std::string mapOf(Dice& d, Kind as, int people) {
     if (kind == Houses) {
         s += ",\"buildings\":[";
         const char* places[] = {"[19,0,-20]", "[19,0,4]", "[-33,0,-20]", "[-33,0,6]"};
-        for (int i = 0; i < 4; ++i)
-            s += std::string(i ? "," : "") + "{\"pos\":" + places[i] + "," + number("yaw", d.in(0, 3)) + "," + number("seed", d.in(1, 90)) + ",\"building\":{" + number("floors", d.in(2, 4)) +
+        for (int i = 0; i < 4; ++i) {
+            const auto floors = d.in(2, 4);
+            const auto seed = d.in(1, 90);
+            s += std::string(i ? "," : "") + "{\"pos\":" + places[i] + "," + number("yaw", d.in(0, 3)) + "," + number("seed", seed) + ",\"building\":{" + number("floors", floors) +
                  "},\"loot\":[1,2,9,1,2,9,201,202,203,204,1,2,9]}";
+        }
         s += "]";
     }
     return s + "}";
+}
+
+// Inspect the inputs from the first two records of modules/actor_matches.txt
+// before attributing a changed digest to the simulation.
+bool fixtureOrder() {
+    Dice plain{std::mt19937_64(77)}, mechanics{std::mt19937_64(78)};
+    const auto rules = Json::parse(rulesOf(plain, Plain));
+    const auto& gun = rules["actor"]["weapons"][0];
+    const auto extra = Json::parse(rulesOf(mechanics, Mechanics));
+    const auto& start = extra["actor"]["mechanics"];
+    const auto map = Json::parse(mapOf(mechanics, Mechanics, 4));
+    const auto& box = map["colliders"][1]["max"];
+    const auto& loot = map["loot"][0];
+    return gun.getInt("damage") == 40 && gun.getInt("reserve") == 43 && gun.getInt("price") == 441 &&
+           gun.getFx("range") == Real::fromRatio(7317, 100) &&
+           start.getInt("startArmor") == 85 && start.getInt("startMoney") == 914 && start.getBool("knockdown") &&
+           box[0].fx() == Real::fromRatio(-1257, 100) && box[2].fx() == Real::fromRatio(55, 100) &&
+           loot.getInt("count") == 3 && loot["pos"][0].fx() == Real::fromRatio(-874, 100);
+}
+
+// 404e3c7734 changed a positive right input to a negative turn.
+// Check the per-tick value independently of the long match digests.
+bool steering() {
+    const auto rules = Json::parse(R"({"actor":{"tickRate":20,"mode":"deathmatch","mechanics":{"enabled":true}}})");
+    const auto map = Json::parse(R"({"players":[{"team":1}],"spawns":[[-1.5,0.01,5]],"vehicles":[{"pos":[0,0.01,5]}],
+                                      "colliders":[{"id":1,"min":[-200,-2,-200],"max":[200,0,200]}]})");
+    auto sim = std::make_unique<Simulation>(SimConfig{77, 20, 0}, std::make_unique<game::GameCore>());
+    sim->setup(rules, map);
+    auto& host = actor::host(*sim);
+    const auto send = [&](actor::Action action, int right) {
+        actor::Input i;
+        i.sequence = sim->tick() + 1;
+        i.viewTick = sim->tick();
+        i.action = action;
+        i.right = right;
+        auto c = actor::command(1, i);
+        c.tick = sim->tick();
+        sim->inject(c);
+        sim->step();
+    };
+    send(actor::Action::Interact, 0);
+    if (!host.character(*sim, 1).vehicle || host.vehicles(*sim).size() != 1) return false;
+    send(actor::Action::None, 1000);
+    if (host.vehicles(*sim)[0].yaw != Real{} - sim->dt() / 4) return false;
+    send(actor::Action::None, -1000);
+    return host.vehicles(*sim)[0].yaw == Real{};
 }
 
 struct Seen {
@@ -362,9 +475,31 @@ int main(int argc, char**) {
         }
         return 0;
     }
-    const uint64_t before[Kinds] = {0xfc992195edb11428, 0xc273e991a93a0651, 0xd26d0541cdc12af8, 0xc648c668aedb582c, 0x635206b43663f756, 0xab5a8f8ea9a3911c, 0xd982622f304d120c, 0xc3bce7b340e338c7,
-                                    0x16c01a65da9ca265, 0xf12d47d1d5820f85, 0x2eda45bbed48b496, 0x2be695831167e95e, 0x9a216723baa23257,
-                                    0xd955962188893211}; // of the C++
+    if (!fixtureOrder()) {
+        std::fprintf(stderr, "Actor inputs differ from actor_matches.txt at seeds 77/78\n");
+        return 1;
+    }
+    if (!steering()) {
+        std::fprintf(stderr, "Actor vehicle yaw differs from the native steering convention\n");
+        return 1;
+    }
+    // C++ actors at 2b2a783bbe, including the steering fix in 404e3c7734.
+    const uint64_t before[Kinds] = {
+        0xfc992195edb11428, // Plain
+        0x6487d53d32b20b90, // Mechanics
+        0xb458629c9476413e, // Bomb
+        0xc648c668aedb582c, // Ring
+        0xf8f200cf97db0ba1, // LastStanding
+        0xab5a8f8ea9a3911c, // Blades
+        0x4f04954a5b91fc3c, // Houses
+        0x519ea90053b15a07, // Cars
+        0xb4165b5f04bbf971, // Crowd
+        0x06b8f807e5ed9ab7, // Programs
+        0x2eda45bbed48b496, // Alone
+        0x5c9a620dffe342d4, // Hunters
+        0x200899e833b5acae, // Homes
+        0x15bd97a47d46fa39, // Placed
+    };
     int wrong = 0;
     for (int kind = 0; kind < Kinds; ++kind) {
         Digest all;
