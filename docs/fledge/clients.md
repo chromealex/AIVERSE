@@ -8,6 +8,8 @@ Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. R
 
 [Example AI proposals](../agent-handoffs/fledge-clients-example-intents.md) use the existing planning trees, command definitions and encounter gates.
 
+[Camera assets](../agent-handoffs/fledge-clients-camera-scene.md) load project cameras into the scene hierarchy and serialize the authored ECS components.
+
 [Object deformation](../agent-handoffs/fledge-clients-object-deformation.md) shares immutable control snapshots between match queries, collision and persistence.
 
 [Route and game queries](../agent-handoffs/fledge-clients-route-queries.md) cover the route packet, lane order, ability slots and diplomacy fields.
@@ -90,6 +92,10 @@ rules as the systems of the match hold them: `encounters_reader`, `arsenal_reade
 for Studio. For the end of the port: reading takes 1.5 times as long as the C++ (traffic, 60,000 rules with their JSON: 1.27 s instead of 0.83 s).
 
 ## Ready, waits for its callers
+
+- `engine/sim/CameraComponents.h`: `world_cameras.fdg` and `game/camera_scene.fdg` supply camera, output, update and texture dependencies for `camera_order.fdg`.
+- `engine/sim/CameraSceneAsset.h`: `game/camera_scene.fdg` validates and publishes version 1 assets through `game/scene_hierarchy.fdg` and writes authored data.
+- `engine/sim/CameraProjectLoader.h`: `game/camera_scene.fdg` reads the project camera file through `fs` at the caller's request.
 
 - `engine/game/ObjectDeformation.h`: `game/object_deformation.fdg`, `game/deformation_reader.fdg` and `game/saved_parts.fdg` validate, publish and persist control snapshots.
 - `engine/game/DeformationCollision.h`: `game/match_setup.fdg` and `game/deformation_collision.fdg` prepare bodies and sample directional and swept contact.

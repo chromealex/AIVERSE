@@ -3,6 +3,9 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/camera_scene.fdg",
+    "tests/fledge/modules/camera_scene_test.fdg",
+    "docs/agent-handoffs/fledge-clients-camera-scene.md",
     "engine/fledge/game/object_deformation.fdg",
     "engine/fledge/game/deformation_reader.fdg",
     "engine/fledge/game/rule_api.fdg",
