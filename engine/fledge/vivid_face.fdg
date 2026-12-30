@@ -184,3 +184,36 @@ test "older portraits reach silver even on an atlas with black seeds" {
 	assert vivid_age_control(9, 8.0, 0.0, -0.25, 0.25)<-0.02
 	assert vivid_age_control(14, 90.0, 0.0, -0.035, 0.035)>0.0
 }
+
+// Net change in the frozen fraction of a facial surface sample at 120 Hz.
+// Snow fills free area. Freezing and thawing only exchange the two phases.
+@export fn vivid_snow_deposit(water, ice, snow, celsius: f64) -> f64 {
+	let free = max(0.0, 1.0-water-ice)
+	return free*math.clamp(snow, 0.0, 1.0)*math.clamp(-celsius/4.0, 0.0, 1.0)/120.0
+}
+
+@export fn vivid_phase_transfer(water, ice, celsius: f64) -> f64 {
+	let freeze = math.clamp(-celsius/12.0, 0.0, 1.0)
+	let melt = math.clamp(celsius/8.0, 0.0, 1.0)
+	return (water*freeze-ice*melt*1.6)/120.0
+}
+
+test "dry cold stays clear and thaw returns water" {
+	assert vivid_phase_transfer(0.0, 0.0, -30.0)==0.0
+	assert vivid_snow_deposit(0.0, 0.0, 1.0, 8.0)==0.0
+	assert vivid_snow_deposit(0.3, 0.7, 1.0, -8.0)==0.0
+	var water = 0.8
+	var ice = 0.0
+	for _ in 0..360 {
+		let shift = vivid_phase_transfer(water, ice, -15.0)
+		water -= shift
+		ice += shift
+	}
+	assert ice>0.75&&abs(water+ice-0.8)<1e-10
+	for _ in 0..360 {
+		let shift = vivid_phase_transfer(water, ice, 15.0)
+		water -= shift
+		ice += shift
+	}
+	assert ice<0.01&&abs(water+ice-0.8)<1e-10
+}

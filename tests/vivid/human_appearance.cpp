@@ -359,6 +359,21 @@ void test() {
         expect(wet.get("skin.wetness")>.85f && wet.get("portrait.wind")==3,"face exposure lost samples");
         const auto dry=stepFaceWeather(exposure,air,{},.3f);
         expect(dry.film<exposure.film,"film did not dry");
+        air.temperature=Real::fromInt(-15);
+        air.wind.x=Real::fromInt(-3);
+        auto frozen=exposure;
+        for(int i=0;i<360;++i)frozen=stepFaceWeather(frozen,air,{},.3f);
+        const auto icy=weatherLook({},frozen);
+        expect(icy.get("portrait.frost")>.65f && icy.get("portrait.wind")==-3 &&
+               icy.get("skin.wetness")<.1f,"frost or signed crosswind lost");
+        expect(HumanAppearance::fromJson(icy.toJson()).toJson()==icy.toJson(),"frost round trip");
+        air.snow=Real::fromInt(1);
+        FaceWeather snow;
+        for(int i=0;i<360;++i)snow=stepFaceWeather(snow,air,{},.3f);
+        expect(snow.frost>.94f && snow.film==0,"dry snow deposition");
+        air.temperature=Real::fromInt(15);
+        for(int i=0;i<240;++i)snow=stepFaceWeather(snow,air,{},.3f);
+        expect(snow.film>.55f && snow.frost<.05f,"thaw lost surface water");
         expect(HumanAppearance::fromJson(wet.toJson()).toJson()==wet.toJson(),"exposure round trip");
 #endif
         HumanAppearance pressure;

@@ -14,7 +14,7 @@ with tempfile.TemporaryDirectory() as tmp:
     look = dict(name="Portrait", hairstyle=guid, materials={"Eyebrows__coverage_core": "hair",
                 "Top": "hair", "Beard": "hair", "Incisors": "teeth", "Tongue": "oral"},
                 values={"skinGen.seed": 173, "skinGen.amount": .75, "skinGen.tone": .54, "portrait.age": 90, "portrait.pressLeft": .65, "portrait.wind": -3.2,
-                        "portrait.temperature": -10, "portrait.light": .8, "portrait.lockGray": 1, "hair.gray": .7518,
+                        "portrait.frost": .72, "portrait.temperature": -10, "portrait.light": .8, "portrait.lockGray": 1, "hair.gray": .7518,
                         "brows.gray": .05, "beard.gray": .1, "skin.wrinkles": .4,
                         "eyes.scleraDetail": .3, "mouth.wetness": .6})
     face = dict(version=1, meshes=["Head"], identities={"iris":.65,"sol":.35}, values={"noseTip": .02, "chinWidth": -.08},

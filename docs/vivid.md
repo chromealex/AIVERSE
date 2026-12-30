@@ -2327,7 +2327,11 @@ a LIQUA LiquaMeshSample at the face and the liquid grid iso threshold to stepFac
 Keep the returned state on the presentation entity. Use weatherLook on the original appearance
 and pass the returned wind vector to ActorHair::apply. Reuse prepared materials between
 authoring changes. No simulation component is written by the adapter. This is a uniform
-film with evaporation, runoff and sweat. Droplet transport and frost are still outstanding.
+film with evaporation, runoff and sweat. Each 120 Hz step also exchanges water and frost, and accepts snow from PHYSIS.
+Frost only occupies free surface area. Ice thaws into water before evaporation.
+The portrait.frost control shades skin, brows, beard and hair while preserving
+cutout coverage. The wind vector remains available to the guide solver and the
+portrait.wind control uses signed X. Individual droplets are still outstanding.
 
 The appearance fields portrait.temperature (Celsius), portrait.wind (signed crosswind in m/s)
 and portrait.light (normalized light stimulus) allow controlled comparisons. Light adjusts

@@ -237,4 +237,7 @@ configuration before using them. A saved field alone does not demonstrate a visi
 For a controlled light comparison, keep the same head, set eyes.bakedIris to 0 and compare
 portrait.light at -1, 0 and 1. On the Fledge build, portrait.temperature is in degrees Celsius
 and portrait.wind is the signed crosswind in m/s. Set skin.wetness for a static surface sample.
+Compare portrait.frost at 0 and 0.75 with the same skin, brows and hair. For
+scene weather retain FaceWeather per actor, advance at 120 Hz and sample
+weatherLook from the original profile. Do not feed the result back as a base.
 The weather adapter takes a separate dynamic film sample. Always start from the original profile.

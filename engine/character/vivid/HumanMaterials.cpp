@@ -784,6 +784,16 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
                 color=mul(color,mix(c(1),occlusion,c(value("eyes.lidShadow"))));
             }
         }
+        // Preserve the alpha silhouette and source texture details under ice.
+        if(const float ice=value("portrait.frost");ice>0 &&
+           (role=="skin" || role=="brows" || role=="hair" || role=="beard")) {
+            const auto grain=g.scalarOp("gradientNoise",mul(uv,c(1150)));
+            const auto fleck=g.scalarOp("gradientNoise",mul(uv,c(309)));
+            const auto clusters=mul(smooth(.45f,.78f,grain),add(c(.18f),mul(c(.82f),fleck)));
+            const auto coverage=mul(clusters,c(ice*(role=="skin"?.33f:.92f)));
+            color=mix(color,g.color({.74f,.85f,.96f}),coverage);
+            rough=std::lerp(rough,.82f,ice);
+        }
         m.roughness=rough;
         // SG_SURFACE assigns roughness after PBR sampling. Leave that output
         // unset for mapped skin so the native factor multiplies the atlas.

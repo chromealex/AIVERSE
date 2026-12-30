@@ -2,6 +2,9 @@
 // controls. Renderer3D owns the canvas, meshes, camera and material graphs.
 #include "engine/character/vivid/HumanFaceShape.h"
 #include "engine/core/ECS.h"
+#include "engine/character/vivid/FaceWeather.h"
+#include "engine/physis/PhysisEnvironment.h"
+#include "engine/fluid/LiquaMesh.h"
 #include "engine/platform/input/InputFlowCore.h"
 #include "engine/platform/Platform.h"
 #include "engine/render/Renderer3D.h"
@@ -12,8 +15,8 @@ using namespace nemi;
 namespace flow=nemi::lib::gameplay::inputflow;
 namespace {
 flow::InputFlow inputs;
-constexpr const char* actions[]={"Age","Cheek","Wetness","Light"};
-struct Settings { float age=34,pressure=0,wetness=0,light=0; };
+constexpr const char* actions[]={"Age","Cheek","Wetness","Light","Temperature"};
+struct Settings { float age=34,pressure=0,wetness=0,light=0,celsius=20; };
 World scene;
 Entity subject;
 render::Renderer3D renderer;
@@ -33,7 +36,15 @@ void refresh(){
     auto look=profile;
     look.values["portrait.age"]=settings.age;
     look.values["portrait.pressLeft"]=settings.pressure;
-    look.values["skin.wetness"]=settings.wetness;
+    // Preview the same three-second exposure from the original sample on every edit.
+    physis::EnvironmentalResponse air;
+    air.temperature=Real::fromInt(int(std::round(settings.celsius)));
+    air.humidity=Real::fromRatio(1,2);
+    vivid::FaceWeather surface;
+    surface.film=settings.wetness;
+    for(int tick=0;tick<360;++tick)surface=vivid::stepFaceWeather(surface,air,{},1);
+    look.values["skin.wetness"]=0;
+    look=vivid::weatherLook(look,surface);
     look.values["portrait.light"]=settings.light;
     static Settings applied;
     if(!visible){
@@ -67,7 +78,7 @@ void refresh(){
 }
 }
 extern "C" EMSCRIPTEN_KEEPALIVE void portraitInput(int slot,float value){
-    if(!device || slot<0 || slot>=4 || !std::isfinite(value))return;
+    if(!device || slot<0 || slot>=int(std::size(actions)) || !std::isfinite(value))return;
     inputs.setControl({flow::Device::Touch,slot},std::clamp(value,0.f,1.f));
     dirty=true;
 }
@@ -80,7 +91,7 @@ int nemiMain(int,char**){
         subject=scene.create();
         scene.add<Settings>(subject);
         flow::InputContext panel{"Portrait"};
-        for(int i=0;i<4;++i){
+        for(int i=0;i<int(std::size(actions));++i){
             inputs.defineAction({actions[i],flow::ValueType::Axis1D});
             panel.bind(actions[i],{flow::Device::Touch,i});
         }
@@ -88,6 +99,7 @@ int nemiMain(int,char**){
             throw std::runtime_error("InputFlow setup failed");
         portraitInput(0,26.f/82.f);
         portraitInput(3,.5f);
+        portraitInput(4,40.f/60.f);
         std::string data;
         if(!readFile("iris.json",data))throw std::runtime_error("Missing portrait look");
         profile=vivid::HumanAppearance::fromJson(Json::parse(data));
@@ -108,7 +120,7 @@ int nemiMain(int,char**){
         if(changed){
             inputs.update(float(dt));
             auto axis=[](int i){return inputs.state(actions[i])->value.x;};
-            scene.get<Settings>(subject)={8+82*axis(0),axis(1),axis(2),2*axis(3)-1};
+            scene.get<Settings>(subject)={8+82*axis(0),axis(1),axis(2),2*axis(3)-1,60*axis(4)-20};
             refresh();
         }
         render::Camera camera;

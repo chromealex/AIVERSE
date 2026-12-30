@@ -8,6 +8,7 @@ namespace nemi::vivid {
 struct FaceWeather {
     float film=0, celsius=20;
     render::float3 wind{};
+    float frost=0;
 };
 FaceWeather stepFaceWeather(const FaceWeather&,const physis::EnvironmentalResponse&,
                             const fluid::LiquaMeshSample&,float iso);

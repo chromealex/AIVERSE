@@ -32,12 +32,13 @@ a{color:inherit}
 <header>VIVID <small>Nemi 6.0.0 · Предпросмотр</small></header>
 <article>
 <figure><canvas id="canvas" width="640" height="640" tabindex="-1" aria-label="Портрет Iris"></canvas><div id="loading" role="status">Загружаем модель Iris…</div></figure>
-<fieldset disabled><h1>Iris</h1><p>Одна модель при неизменном освещении</p>
+<fieldset disabled><h1>Iris</h1><p>Кожа через 3 секунды при выбранной температуре</p>
 <label for="age">Возраст <output>34</output></label><input id="age" type="range" min="8" max="90" value="34">
 <div class="ticks"><span>8</span><span>90</span></div>
 <label for="press">Давление на щёку <output>0%</output></label><input id="press" type="range" value="0">
-<label for="wet">Влажность кожи <output>0%</output></label><input id="wet" type="range" value="0">
+<label for="wet">Начальная влажность <output>0%</output></label><input id="wet" type="range" value="0">
 <label for="light">Свет для зрачка <output>0</output></label><input id="light" type="range" min="-100" max="100" value="0">
+<label for="temp">Температура воздуха <output>20 °C</output></label><input id="temp" type="range" min="-20" max="40" value="20">
 <button type="button">Сбросить</button></fieldset>
 </article>
 <footer><span id="state" role="status">Запуск Renderer3D</span><a href="https://github.com/chromealex/AIVERSE-PACKAGES/tree/main/characters/vivid-heads">VIVID Heads · CC0</a></footer>
@@ -51,7 +52,7 @@ for(const type of ['keydown','keyup'])window.addEventListener(type,event=>{
 },true);
 function change(el,i){
  const lo=Number(el.min),hi=Number(el.max||100);
- values[i].value=el.value+(i===1||i===2?'%':'');
+ values[i].value=el.value+(i===1||i===2?'%':i===4?' °C':'');
  Module._portraitInput(i,(Number(el.value)-lo)/(hi-lo));
 }
 controls.forEach((el,i)=>el.oninput=()=>change(el,i));

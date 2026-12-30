@@ -1,9 +1,12 @@
 # Iris · VIVID portrait
 
 One portrait entity using Renderer3D and the VIVID asset library. InputFlow routes
-four normalized controls to individual settings. The original bind model remains
+five normalized controls to individual settings. The original bind model remains
 unchanged while the renderer receives a private copy. The demo shows static edits
-of age, left cheek pressure, wetness and pupil illumination.
+of age, left cheek pressure, initial moisture, pupil illumination and air temperature.
+Each edit samples three seconds at 120 Hz, starting from the specified moisture
+and 50% humidity. Set high moisture and move air temperature to −20 °C to see
+frost on skin and strands. Compare against dry skin at the same temperature.
 
 Use Fledge with wasm32-emscripten library output, Emscripten 6.0.13 and the
 [CC0 vivid-heads 1.0.0 pack](https://github.com/chromealex/AIVERSE-PACKAGES/tree/main/characters/vivid-heads).
