@@ -28,7 +28,7 @@ fn monitor(s:run.System,tot:[long],i:int,buf:[long],g:game.Game) {
 }
 
 fn wrap(s:run.System,tot:[long],i:int,buf:[long])->run.System {
-	return run.System {name:s.name,always:s.always,run:g => monitor(s,tot,i,buf,g)}
+	return run.System {name:s.name,access:s.access,always:s.always,run:g => monitor(s,tot,i,buf,g)}
 }
 
 fn main() {

@@ -87,7 +87,7 @@ fn _apply(r:sim.Run,b:Binding,h:tick.Hook,source:str) {
 	if let base = b.base {
 		for i in 0..len(r.systems) {
 			if r.systems[i].name==base.name {
-				r.systems[i] = sim.System {name:base.name,always:base.always,run:world=>_step(h,world,b)}
+				r.systems[i] = sim.System {name:base.name,access:base.access,always:base.always,run:world=>_step(h,world,b)}
 				break
 			}
 		}

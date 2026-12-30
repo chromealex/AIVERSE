@@ -402,6 +402,8 @@ reads or writes a save in Fledge takes this module instead of a reader of their 
 - `engine/sim/ScenarioTimeline.cpp`: `game/timeline.fdg`
 - `engine/sim/TimelinePrefix.h`: `game/timeline.fdg`
 - `engine/sim/ExecutionTrace.h`: `game/execution_trace.fdg`
+- `engine/game/GameCoreAccess.cpp`: `game/core_access.fdg`, `game/system_access.fdg`, `game/match_run.fdg`
+- `engine/game/GameState.h`: `game/game_state.fdg`, `game/sides.fdg`, `game/pools.fdg`
 - `engine/sim/SystemAccess.h`: `game/system_access.fdg`
 - `engine/sim/PresentationEventQueue.h`: `game/held_events.fdg`
 - `engine/sim/SharedStaticComponents.h`: `game/shared_values.fdg`
@@ -532,7 +534,7 @@ Rules of a game are Fledge files now, see [rule-scripts.md](rule-scripts.md). `S
 `match_run.fdg` is the match itself. Whoever sets one up makes it by `match_run.new_run`, adds its systems by `add_core` and `add`, and ends by
 `finish_setup`. What it does not do yet:
 
-- the sources of diagnostics; the systems do not say yet what they read and write (`system_access.fdg` has the words for it);
+- automatic observation of ECS writes for diagnostics. Core declarations are available on each registered core system and on the command phase.
 - the systems of shared matches (bodies, characters, harm), of heat, ground, LIQUA, PHYSIS and native modules: their setup adds them by `add`;
 - the parts of a game that a save keeps by name are in `saved_parts.fdg`: services of the traffic, dents, poses, fights of a campaign, rests of
   waves, the sea of a planet. `planet_water.fdg` has those of swimming things. The setup calls those that the game uses. Still without one:
@@ -624,3 +626,10 @@ The grid match keeps vehicle and traffic state across a save. Junction queries
 square distances in 64 bits. Vehicle hosts receive both enabled and disabled
 signals in entity order, with explicit beacon and siren overrides.
 See [Headless traffic checks](../agent-handoffs/fledge-world-traffic-headless.md).
+
+### Access declarations for core systems
+
+Core systems and commands carry their declared component and resource dependencies.
+The table also exposes the damage callback declaration. Incomplete archive rows
+are discarded and invalid weapon slots return no estimate.
+See [Core declarations and state](../agent-handoffs/fledge-world-core-access.md).

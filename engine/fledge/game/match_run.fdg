@@ -10,6 +10,8 @@ use game/chance
 use game/clones
 use game/combat
 use game/command
+use game/core_access
+use game/system_access
 use game/commerce
 use game/crossing
 use game/digest
@@ -64,7 +66,7 @@ fn routes_input(r: Role) -> bool = r==Role.LockstepPeer||r==Role.ReplicaClient||
 fn runs(r: Role) -> bool = r!=Role.ReplicaClient&&r!=Role.Mirror
 
 // `always`: runs in steps in which the clock of the game stands still, too.
-struct System { name: str, run: fn(game.Game), always: bool }
+struct System { name: str, run: fn(game.Game), always: bool, access: system_access.Access? }
 
 // An owner of data that may be replaced while the match runs. `fold` gives the state after a payload, `install` takes it on.
 struct Owner {
@@ -116,6 +118,7 @@ struct Run {
 	session_edits: bool // the session agreed on edits
 	edits_held: bool
 	systems: [System]
+	command_access: system_access.Access?
 	shared: {int: fn(command.Command)} // commands of parts that every game may have
 	parts: persistent_ecs.Registry
 	project_parts: persistent_ecs.Registry
@@ -179,6 +182,7 @@ fn run_of(g: game.Game, seed: u64, delay: long, record: bool, role: Role) -> Run
 	session_edits: false,
 	edits_held: false,
 	systems: [],
+	command_access: none,
 	shared: {},
 	parts: persistent_ecs.registry(), project_parts: persistent_ecs.registry(), moment_parts: persistent_ecs.registry(),
 	gates: [],
@@ -269,9 +273,10 @@ fn _restore_seats(r: Run, all: [simulation.PlayerInfo]) -> bool {
 
 // Systems. Setup adds them; what a map brings of its own comes before or after those of every match.
 
-fn add(r: Run, name: str, always: bool, run: fn(game.Game)) { push(r.systems, System { name: name, run: run, always: always }) }
+fn add(r: Run, name: str, always: bool, run: fn(game.Game)) { push(r.systems, System { name: name, run: run, always: always, access: none }) }
 
-fn add_core(r: Run) {
+fn add_core(r: Run) -> ! {
+	let first = len(r.systems)
 	let g = r.g
 	let rules = pairs.the(g.core.rules)
 	let modes_ = pairs.the(g.core.modes)
@@ -324,7 +329,10 @@ fn add_core(r: Run) {
 	}
 	if traffic.traffic_data(g)!=none { add(r, "traffic", false, g => traffic.tick_traffic_collect(g)) }
 	add(r, "outcome", true, g => game_core.freeze_outcome(g))
-	insert(r.systems, 0, System { name: "gameplayClock", run: g => game_core.gameplay_clock(g), always: true })
+	// Keep project systems independent even if a project reuses a core label.
+	for i in first..len(r.systems) { r.systems[i].access = core_access.declared(r.systems[i].name)? }
+	r.command_access = core_access.declared("commands")?
+	insert(r.systems, 0, System { name: "gameplayClock", run: g => game_core.gameplay_clock(g), always: true, access: core_access.declared("gameplayClock")? })
 }
 
 fn _has_fog(d: environment.EnvDef) -> bool = !d.fog.memory||d.fog.start_time>num.zero()

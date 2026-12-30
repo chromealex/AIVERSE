@@ -380,7 +380,7 @@ fn core_scratch(g: game.Game) -> CoreScratch {
 // Called only by the existing kill reward owners after eligibility checks.
 // Report actual stock changes after conversion, caps and goods storage.
 fn pay_unit_bounty(g: game.Game, victim: pools.Entity, recipient: int) {
-	if recipient==0||recipient>=sides.slots(g)||!pools.alive(g.living, victim) {
+	if recipient<=0||recipient>=sides.slots(g)||!pools.alive(g.living, victim) {
 		return
 	}
 	let unit = pools.row(g.unit, victim)
@@ -539,7 +539,7 @@ fn current_weapon_damage(g: game.Game, caster: pools.Entity, slot: int) -> num.N
 		return none
 	}
 	let weapons_ = rules(g).types[g.unit.data[unit].type_].weapons
-	if slot>=len(weapons_) {
+	if slot<0||slot>=len(weapons_) {
 		return none
 	}
 	return num.most(num.zero(), weapons_[slot].damage*stat(g, caster, game_data.Stat.Damage))

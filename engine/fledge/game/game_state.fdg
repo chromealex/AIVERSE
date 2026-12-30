@@ -561,6 +561,12 @@ fn map_wave(g: game.Game, gs: GameState, slot: int) -> WaveDef {
 	return pairs.the(wave).definition
 }
 
+// Const overload. Looking at a map without roads must not allocate a resource.
+fn settler_roads2(g: game.Game) -> SettlerRoads {
+	if let r = g.settler_roads { return r }
+	return new_settler_roads()
+}
+
 fn settler_roads(g: game.Game) -> SettlerRoads {
 	let r = g.settler_roads
 	if r!=none {
@@ -1058,34 +1064,37 @@ fn resurface_queue2(g: game.Game) -> ResurfaceQueue {
 
 // Save stream of the T components in entity index order: count, then (entity, fields) per entity; the layout of the
 // former sorted store vectors. Loading replaces every T. fields(T&) reads / writes the members with the archive.
-fn io_by_index(g: game.Game, a: archive.Archive, fields: fn(int)) {
+fn _indexed[T](g: game.Game, a: archive.Archive, pool: pools.Pool[T], make: fn() -> T, fields: fn(int)) {
+	let list = pools.by_index(pool)
 	if a.writing {
-		let list = pools.by_index(g.mode_point_stats)
 		archive.count(a, len(list), 1)
 		for e in list {
-			var key = e
-			key = archive.entity(a, key)
-			fields(pools.row(g.mode_point_stats, e))
+			archive.entity(a, e)
+			fields(pools.row(pool, e))
 		}
 		return
 	}
-	for e in pools.by_index(g.mode_point_stats) {
-		pools.drop(g.mode_point_stats, e)
-	}
+	for e in list { pools.drop(pool, e) }
 	let n = archive.count(a, 0, 1)
-	var i: long = 0
-	while i<n&&a.ok {
-		var e = pools.new_entity()
-		e = archive.entity(a, e)
-		if !a.ok||!pools.alive(g.living, e)||pools.has(g.mode_point_stats, e) {
+	for _ in 0..n {
+		let e = archive.entity(a, pools.new_entity())
+		if !a.ok||!pools.alive(g.living, e)||pools.has(pool, e) {
 			archive.fail(a)
 			return
 		}
-		pools.put(g.mode_point_stats, e, modes_data.new_mode_point_stats())
-		fields(pools.row(g.mode_point_stats, e))
-		if !a.ok { return }
-		i += 1
+		// Native ioByIndex commits a row only after reading every field.
+		// The field callbacks address the pool by index, so roll back the
+		// tentative insertion on a refused or truncated record.
+		fields(pools.put(pool, e, make()))
+		if !a.ok {
+			pools.drop(pool, e)
+			return
+		}
 	}
+}
+
+fn io_by_index(g: game.Game, a: archive.Archive, fields: fn(int)) {
+	_indexed(g, a, g.mode_point_stats, () => modes_data.new_mode_point_stats(), fields)
 }
 
 fn scatter_by_index2(g: game.Game, list: [traffic.TrafficPerson]) -> bool {
@@ -1142,132 +1151,20 @@ fn gather_by_index(g: game.Game) -> [traffic.TrafficCar] {
 	return out
 }
 
-// Save stream of the T components in entity index order: count, then (entity, fields) per entity; the layout of the
-// former sorted store vectors. Loading replaces every T. fields(T&) reads / writes the members with the archive.
 fn io_by_index4(g: game.Game, a: archive.Archive, fields: fn(int)) {
-	if a.writing {
-		let list = pools.by_index(g.field_attack_run)
-		archive.count(a, len(list), 1)
-		for e in list {
-			var key = e
-			key = archive.entity(a, key)
-			fields(pools.row(g.field_attack_run, e))
-		}
-		return
-	}
-	for e in pools.by_index(g.field_attack_run) {
-		pools.drop(g.field_attack_run, e)
-	}
-	let n = archive.count(a, 0, 1)
-	var i: long = 0
-	while i<n&&a.ok {
-		var e = pools.new_entity()
-		e = archive.entity(a, e)
-		if !a.ok||!pools.alive(g.living, e)||pools.has(g.field_attack_run, e) {
-			archive.fail(a)
-			return
-		}
-		pools.put(g.field_attack_run, e, field_ops.field_attack_run_with(pools.new_entity()))
-		fields(pools.row(g.field_attack_run, e))
-		if !a.ok { return }
-		i += 1
-	}
+	_indexed(g, a, g.field_attack_run, () => field_ops.field_attack_run_with(pools.new_entity()), fields)
 }
 
-// Save stream of the T components in entity index order: count, then (entity, fields) per entity; the layout of the
-// former sorted store vectors. Loading replaces every T. fields(T&) reads / writes the members with the archive.
 fn io_by_index3(g: game.Game, a: archive.Archive, fields: fn(int)) {
-	if a.writing {
-		let list = pools.by_index(g.field_stockpile)
-		archive.count(a, len(list), 1)
-		for e in list {
-			var key = e
-			key = archive.entity(a, key)
-			fields(pools.row(g.field_stockpile, e))
-		}
-		return
-	}
-	for e in pools.by_index(g.field_stockpile) {
-		pools.drop(g.field_stockpile, e)
-	}
-	let n = archive.count(a, 0, 1)
-	var i: long = 0
-	while i<n&&a.ok {
-		var e = pools.new_entity()
-		e = archive.entity(a, e)
-		if !a.ok||!pools.alive(g.living, e)||pools.has(g.field_stockpile, e) {
-			archive.fail(a)
-			return
-		}
-		pools.put(g.field_stockpile, e, field_ops.new_field_stockpile())
-		fields(pools.row(g.field_stockpile, e))
-		if !a.ok { return }
-		i += 1
-	}
+	_indexed(g, a, g.field_stockpile, () => field_ops.new_field_stockpile(), fields)
 }
 
-// Save stream of the T components in entity index order: count, then (entity, fields) per entity; the layout of the
-// former sorted store vectors. Loading replaces every T. fields(T&) reads / writes the members with the archive.
 fn io_by_index2(g: game.Game, a: archive.Archive, fields: fn(int)) {
-	if a.writing {
-		let list = pools.by_index(g.field_self_destruct)
-		archive.count(a, len(list), 1)
-		for e in list {
-			var key = e
-			key = archive.entity(a, key)
-			fields(pools.row(g.field_self_destruct, e))
-		}
-		return
-	}
-	for e in pools.by_index(g.field_self_destruct) {
-		pools.drop(g.field_self_destruct, e)
-	}
-	let n = archive.count(a, 0, 1)
-	var i: long = 0
-	while i<n&&a.ok {
-		var e = pools.new_entity()
-		e = archive.entity(a, e)
-		if !a.ok||!pools.alive(g.living, e)||pools.has(g.field_self_destruct, e) {
-			archive.fail(a)
-			return
-		}
-		pools.put(g.field_self_destruct, e, field_ops.new_field_self_destruct())
-		fields(pools.row(g.field_self_destruct, e))
-		if !a.ok { return }
-		i += 1
-	}
+	_indexed(g, a, g.field_self_destruct, () => field_ops.new_field_self_destruct(), fields)
 }
 
-// Save stream of the T components in entity index order: count, then (entity, fields) per entity; the layout of the
-// former sorted store vectors. Loading replaces every T. fields(T&) reads / writes the members with the archive.
 fn io_by_index5(g: game.Game, a: archive.Archive, fields: fn(int)) {
-	if a.writing {
-		let list = pools.by_index(g.env_blizzard)
-		archive.count(a, len(list), 1)
-		for e in list {
-			var key = e
-			key = archive.entity(a, key)
-			fields(pools.row(g.env_blizzard, e))
-		}
-		return
-	}
-	for e in pools.by_index(g.env_blizzard) {
-		pools.drop(g.env_blizzard, e)
-	}
-	let n = archive.count(a, 0, 1)
-	var i: long = 0
-	while i<n&&a.ok {
-		var e = pools.new_entity()
-		e = archive.entity(a, e)
-		if !a.ok||!pools.alive(g.living, e)||pools.has(g.env_blizzard, e) {
-			archive.fail(a)
-			return
-		}
-		pools.put(g.env_blizzard, e, environment.new_env_blizzard())
-		fields(pools.row(g.env_blizzard, e))
-		if !a.ok { return }
-		i += 1
-	}
+	_indexed(g, a, g.env_blizzard, () => environment.new_env_blizzard(), fields)
 }
 
 // Inverse of gatherSides: an empty list deactivates the feature; otherwise it must have one entry per side.
@@ -1300,36 +1197,8 @@ fn trigger_state2(g: game.Game) -> triggers.TriggerState {
 	return t!=none ? pairs.the(t) : triggers.new_trigger_state()
 }
 
-// Save stream of the T components in entity index order: count, then (entity, fields) per entity; the layout of the
-// former sorted store vectors. Loading replaces every T. fields(T&) reads / writes the members with the archive.
 fn io_by_index6(g: game.Game, a: archive.Archive, fields: fn(int)) {
-	if a.writing {
-		let list = pools.by_index(g.arsenal_crate)
-		archive.count(a, len(list), 1)
-		for e in list {
-			var key = e
-			key = archive.entity(a, key)
-			fields(pools.row(g.arsenal_crate, e))
-		}
-		return
-	}
-	for e in pools.by_index(g.arsenal_crate) {
-		pools.drop(g.arsenal_crate, e)
-	}
-	let n = archive.count(a, 0, 1)
-	var i: long = 0
-	while i<n&&a.ok {
-		var e = pools.new_entity()
-		e = archive.entity(a, e)
-		if !a.ok||!pools.alive(g.living, e)||pools.has(g.arsenal_crate, e) {
-			archive.fail(a)
-			return
-		}
-		pools.put(g.arsenal_crate, e, arsenal.new_arsenal_crate())
-		fields(pools.row(g.arsenal_crate, e))
-		if !a.ok { return }
-		i += 1
-	}
+	_indexed(g, a, g.arsenal_crate, () => arsenal.new_arsenal_crate(), fields)
 }
 
 fn sides_with_range_size(g: game.Game, _: bool) -> int {

@@ -1,0 +1,493 @@
+// GameCoreAccess.cpp. Component and resource names use the native type
+// spelling. Access sets are local diagnostics and never enter a save.
+// GPU-TWIN and SIMD exempt for serial setup metadata.
+use game/system_access as access
+
+// Native.cpp nativeOpsAccess(All), including the World operations.
+// Commands can invoke every such operation through a script or a filter.
+fn _commands(a:access.Access) -> ! {
+	access.write(a,["PlayerInfo"])
+	access.read_world(a,["PlayerRoster"])
+	access.write_world(a,["GameState","SettlerRoads","LaneNetwork","DungeonRooms","ResurfaceQueue","TriggerState"])
+	access.write(a,["PlayerEconomy"])
+	access.read_world(a,["SideRoster"])
+	access.read(a,["Unit","Owner","Transform"])
+	for op in ["orders","scripts","triggers","weapons","projectiles","death"] {
+		access.include(a,declared(op)?)
+	}
+	access.write_world(a,["NativeStore"])
+}
+
+// A fresh set per caller so host additions cannot affect another match.
+fn _base(a:access.Access) -> ! {
+	let name = a.name
+	a.ordered = true
+	if name=="gameplayClock" {
+		access.read_world(a,["ProgressionConfig"])
+		access.write_world(a,["GameState","ProgressionStore"])
+		return
+	}
+	if name=="economy" {
+		access.read_world(a,["RulesConfig"])
+		access.write(a,["Buffs","Capture","Hero","Inventory","Owner","PlayerEconomy","Production","SideRoomCells",
+			"SideTerritory","Statuses","Transform","Transport","Unit"])
+		access.read_world(a,["EncounterConfig","FieldOpsRules","NeutralSideOf<SideTerritory>","ProgressionConfig",
+			"SideRoster"])
+		access.write_world(a,["FieldOpsStore","GameState","NeutralSide","NeutralSideOf<SideRoomCells>"])
+		return
+	}
+	if name=="fields" {
+		access.read_world(a,["RulesConfig"])
+		access.write(a,["Transform","Unit"])
+		access.write_world(a,["GameState"])
+		return
+	}
+	if name=="production" {
+		access.read_world(a,["RulesConfig"])
+		access.read(a,["Garrison"])
+		access.write(a,["AbilityState","Buffs","Cargo","Carrier","ClaimState","Combat","Footprint","Hero","Mobile",
+			"Needs","Orders","Owner","PlayerEconomy","PlayerInfo","Production","RallyPath","Shield","Squad","Statuses",
+			"Transform","Unit"])
+		access.read_world(a,["DirectControlConfig","DrivingConfig","EncounterConfig","FieldOpsRules","PlayerRoster",
+			"ProgressionConfig","SideRoster"])
+		access.write_world(a,["GameState","ScriptStore"])
+		a.structural = true
+		return
+	}
+	if name=="construction" {
+		access.read_world(a,["RulesConfig"])
+		access.write(a,["Construction","Footprint","Inventory","Orders","Owner","PlayerEconomy","Transform","Unit"])
+		access.read_world(a,["SideRoster"])
+		access.write_world(a,["GameState"])
+		a.structural = true
+		return
+	}
+	if name=="settlers" {
+		access.read_world(a,["RulesConfig"])
+		access.read(a,["Construction"])
+		access.write(a,["Buffs","Carrier","Footprint","Inventory","Mobile","Orders","Owner","PlayerEconomy",
+			"ResourceStock","Transform","Unit","Workshop"])
+		access.read_world(a,["EncounterConfig","ProgressionConfig","SideRoster"])
+		access.write_world(a,["GameState"])
+		return
+	}
+	if name=="lanes" {
+		access.read(a,["LaneWalker"])
+		access.write(a,["Footprint","Garrison","Transform"])
+		access.read_world(a,["RoutesConfig"])
+		access.write_world(a,["GameState"])
+		return
+	}
+	if name=="garrison" {
+		access.read_world(a,["RulesConfig"])
+		access.read(a,["GarrisonGrowthMod"])
+		access.write(a,["Buffs","Footprint","Garrison","GroupTag","LaneWalker","Mobile","ModePointStats","Orders",
+			"Owner","PlayerEconomy","Statuses","Transform","Unit"])
+		access.read_world(a,["EncounterConfig","NeutralSideOf<SideMatch>","ProgressionConfig","RoutesConfig",
+			"SideRoster"])
+		access.write_world(a,["GameState","NativeStore"])
+		a.structural = true
+		return
+	}
+	if name=="waves" {
+		access.write(a,["Buffs","Combat","Footprint","Mobile","Orders","Owner","PlayerEconomy","PlayerInfo","Statuses",
+			"Transform","Unit"])
+		access.read_world(a,["PlayerRoster","SideRoster"])
+		access.write_world(a,["GameState","NeutralSide","ScriptStore"])
+		a.structural = true
+		return
+	}
+	if name=="neutrals" {
+		access.read_world(a,["RulesConfig"])
+		access.write(a,["Buffs","Combat","Guard","Mobile","Owner","Transform","Unit"])
+		access.read_world(a,["EncounterConfig","ProgressionConfig","SideRoster"])
+		access.write_world(a,["GameState"])
+		return
+	}
+	if name=="dungeon" {
+		access.read_world(a,["RulesConfig"])
+		access.write(a,["Advancer","AutoTrainState","Buffs","CampaignFight","ClaimState","Combat","Footprint","Mobile",
+			"Needs","Orders","Owner","PlayerEconomy","PlayerInfo","PortalState","Possessed","Production","SideAbilities",
+			"SidePossessed","SideRoomCells","SideTerritory","Statuses","Transform","Unit"])
+		access.read_world(a,["EncounterConfig","NeutralSideOf<SideAbilities>","NeutralSideOf<SidePossessed>",
+			"NeutralSideOf<SideRoomCells>","PlayerRoster","ProgressionConfig","SideRoster"])
+		access.write_world(a,["GameState","NeutralSideOf<SideTerritory>"])
+		a.structural = true
+		return
+	}
+	if name=="orders" {
+		access.read_world(a,["RulesConfig"])
+		access.read(a,["DamageTaken","SendGate","SpeedModifier","UpgradeModifier"])
+		access.read(a,["CharacterUnit","EnvBlizzard","SideFogMemory"])
+		access.write(a,["AbilityState","Ammo","Area","Boarded","Buffs","Cargo","Carrier","Channel","Combat",
+			"Construction","Extractor","Footprint","Garrison","Hero","Inventory","ItemBag","LaneWalker","Merging","Mobile",
+			"Morale","Needs","Orders","Owner","PlayerEconomy","PlayerInfo","Production","ProgUnit","Projectile","Pulled",
+			"ResourceStock","Shield","SideTerritory","SideVision","Statuses","Trader","Transform","Transport","Unit",
+			"Veteran","Workshop"])
+		access.read_world(a,["EncounterConfig","EnvironmentConfig","FieldOpsRules","GridFieldsConfig",
+			"NeutralSideOf<SideFogMemory>","NeutralSideOf<SideVision>","PlayerRoster","ProgressionConfig","SideRoster"])
+		access.write_world(a,["CoreScratch","EnvState","GameState","NativeStore","NeutralSide",
+			"NeutralSideOf<SideTerritory>","ProgressionStore"])
+		a.structural = true
+		return
+	}
+	if name=="mech" {
+		access.read_world(a,["RulesConfig"])
+		access.read(a,["DamageTaken"])
+		access.write(a,["Altitude","Ammo","Belt","Boarded","BridgeLaid","Buffs","Combat","Crafter","Footprint",
+			"Formation","GrowState","ItemBag","Mobile","Morale","Orders","Owner","PlayerEconomy","PlayerInfo","Retreating",
+			"SideVision","Stance","Statuses","Suppression","Transform","Transport","TurnBudget","Turret","Unit","Veteran"])
+		access.read_world(a,["EncounterConfig","NeutralSideOf<SideVision>","PlayerRoster","ProgressionConfig",
+			"SideRoster"])
+		access.write_world(a,["GameState"])
+		a.structural = true
+		return
+	}
+	if name=="abilities" {
+		access.read_world(a,["RulesConfig"])
+		access.read(a,["DamageTaken"])
+		access.read(a,["FieldStockpile","Retreating"])
+		access.write(a,["AbilityState","Buffs","Combat","Hero","Orders","Owner","PlayerEconomy","PlayerInfo",
+			"Production","Statuses","Summon","Transform","Unit"])
+		access.read_world(a,["EncounterConfig","FieldOpsRules","PlayerRoster","ProgressionConfig","SideRoster"])
+		access.write_world(a,["FieldOpsStore","GameState"])
+		return
+	}
+	if name=="effects" {
+		access.read(a,["DamageTaken"])
+		access.write(a,["Area","Buffs","Channel","Footprint","Garrison","GroupTag","Hero","LaneWalker","Mobile","Orders",
+			"Owner","PlayerEconomy","PlayerInfo","Production","ProgUnit","Pulled","SideAbilities","Statuses","Summon",
+			"Transfer","Transform","Unit"])
+		access.read_world(a,["EncounterConfig","NeutralSideOf<SideAbilities>","PlayerRoster","ProgressionConfig",
+			"SideRoster"])
+		access.write_world(a,["GameState","ProgressionStore"])
+		a.structural = true
+		return
+	}
+	if name=="originals" {
+		access.read_world(a,["RulesConfig"])
+		access.write(a,["Buffs","Combat","Eater","Guard","Mobile","Orders","Owner","PlayerEconomy","PlayerInfo","Shield",
+			"SideTerritory","Statuses","Transform","Unit"])
+		access.read_world(a,["EncounterConfig","PlayerRoster","ProgressionConfig","SideRoster"])
+		access.write_world(a,["GameState","NeutralSideOf<SideTerritory>"])
+		a.structural = true
+		return
+	}
+	if name=="fidelity" {
+		access.read_world(a,["RulesConfig"])
+		access.read(a,["DamageTaken"])
+		access.write(a,["Buffs","Combat","Mobile","Orders","Owner","PlayerEconomy","PlayerInfo","Statuses",
+			"TeleportBack","Transform","TrapState","Unit","Weathering"])
+		access.read_world(a,["EncounterConfig","PlayerRoster","ProgressionConfig","SideRoster"])
+		access.write_world(a,["GameState"])
+		a.structural = true
+		return
+	}
+	if name=="targeting" {
+		access.read_world(a,["RulesConfig"])
+		access.read(a,["Possessed","Retreating"])
+		access.write(a,["Boarded","Buffs","CampaignFight","Combat","Guard","Hero","ItemBag","Mobile","Morale","Orders",
+			"Owner","PlayerEconomy","PlayerInfo","Projectile","SideVision","Stance","Statuses","Suppression","Transform",
+			"Unit","Veteran"])
+		access.read_world(a,["EncounterConfig","NeutralSideOf<SideVision>","PlayerRoster","ProgressionConfig",
+			"SensorRules","SideRoster"])
+		access.write_world(a,["GameState","SensorContacts"])
+		return
+	}
+	if name=="fieldops" {
+		access.read(a,["Construction"])
+		access.write(a,["Buffs","Combat","FieldAttackRun","FieldSelfDestruct","FieldStockpile","Mobile","Orders","Owner",
+			"PlayerEconomy","PlayerInfo","Projectile","Statuses","Transform","Unit"])
+		access.read_world(a,["EncounterConfig","FieldOpsRules","PlayerRoster","ProgressionConfig","SideRoster"])
+		access.write_world(a,["FieldOpsStore","GameState"])
+		a.structural = true
+		return
+	}
+	if name=="weapon.cadence" {
+		access.read_world(a,["RulesConfig"])
+		access.write(a,["Buffs","Combat","Hero","ItemBag","Morale","Owner","PlayerEconomy","ProgUnit","Statuses",
+			"Suppression","Transform","Unit","Veteran"])
+		access.read_world(a,["EncounterConfig","ProgressionConfig","SideRoster"])
+		access.write_world(a,["GameState","NeutralSide","ProgressionStore"])
+		return
+	}
+	if name=="movement" {
+		access.read(a,["ObjectDeformation"])
+		access.read_world(a,["DeformationContacts"])
+		access.read_world(a,["RulesConfig"])
+		access.read(a,["CharacterUnit"])
+		access.read(a,["DamageTaken","SpeedModifier"])
+		access.read(a,["EncBossState","LaneWalker","Retreating","ServiceHold","Transport"])
+		access.write(a,["AbilityState","ArsenalCrate","Buffs","CampaignFight","Combat","CrossingWait","CustodyCar",
+			"DirectControlPilot","Footprint","Formation","Hero","InCustody","ItemBag","Mobile","Morale","Orders","Owner",
+			"PlayerEconomy","PlayerInfo","Possessed","ProgUnit","Projectile","ServiceCrew","ServicePassenger","SideVision",
+			"StandIn","Statuses","Suppression","TrafficCar","TrafficPerson","Transform","TurnBudget","Unit","Veteran",
+			"vehicles::VehicleDrive","vehicles::VehicleOccupant"])
+		access.read_world(a,["ArsenalRules","DirectControlConfig","DrivingConfig","EncounterConfig","EnvironmentConfig",
+			"FieldOpsRules","GridFieldsConfig","NeutralSideOf<SideVision>","PlayerRoster","ProgressionConfig","SideRoster",
+			"TrafficConfig"])
+		access.write_world(a,["ArsenalStore","DirectControlStore","DrivingDecks","EncounterCasts","EncounterStore",
+			"GameState","GridFieldStore","NeutralSide","NeutralSideOf<DirectControlPilot>","ProgressionStore",
+			"ServiceLedger","TrafficStore","vehicles::RaceState"])
+		a.structural = true
+		return
+	}
+	if name=="transit" {
+		access.write(a,["Owner","Transform","Transit","Unit"])
+		a.structural = true
+		return
+	}
+	if name=="weapons" {
+		access.read_world(a,["RulesConfig"])
+		access.read(a,["CharacterUnit"])
+		access.read(a,["DamageTaken"])
+		access.read(a,["EncBossState","Possessed","Retreating"])
+		access.write(a,["Ammo","Buffs","CampaignFight","Combat","Eater","Footprint","Guard","Hero","ItemBag","Mobile",
+			"Morale","Orders","Owner","PlayerEconomy","PlayerInfo","ProgUnit","Projectile","Shield","Stance","Statuses",
+			"Suppression","Transform","TurnBudget","Turret","Unit","Veteran"])
+		access.read_world(a,["EncounterConfig","PlayerRoster","ProgressionConfig","SensorRules","SideRoster"])
+		access.write_world(a,["EncounterCasts","EncounterStore","GameState","NeutralSide","ProgressionStore",
+			"ScriptStore"])
+		a.structural = true
+		return
+	}
+	if name=="projectiles" {
+		access.read(a,["ObjectDeformation"])
+		access.read_world(a,["DeformationContacts"])
+		access.read_world(a,["RulesConfig"])
+		access.read(a,["DamageTaken"])
+		access.read(a,["Retreating"])
+		access.write(a,["Buffs","Garrison","Mobile","Owner","PlayerEconomy","PlayerInfo","ProgUnit","Projectile",
+			"Statuses","Transform","Unit"])
+		access.read_world(a,["EncounterConfig","PlayerRoster","ProgressionConfig","SideRoster"])
+		access.write_world(a,["GameState","NeutralSide","ProgressionStore"])
+		a.structural = true
+		return
+	}
+	if name=="encounters" {
+		access.read(a,["DamageTaken"])
+		access.write(a,["Buffs","Combat","EncAdd","EncBossState","EncMobState","Mobile","Orders","Owner","PlayerEconomy",
+			"PlayerInfo","Statuses","Transform","Unit"])
+		access.read_world(a,["DirectControlConfig","EncounterConfig","PlayerRoster","ProgressionConfig","SideRoster"])
+		access.write_world(a,["EncPreferred","EncounterCasts","EncounterStore","GameState"])
+		a.structural = true
+		return
+	}
+	if name=="commerce" {
+		access.write(a,["DirectControlPilot","PlayerEconomy","Transform"])
+		access.read_world(a,["CommerceRules","DirectControlConfig","NeutralSideOf<DirectControlPilot>","SideRoster"])
+		access.write_world(a,["CommerceStore","DirectControlStore"])
+		return
+	}
+	if name=="raid" {
+		access.write(a,["ItemBag","Owner","PlayerInfo","RaidPlayer","RaidUse","Transform","Unit"])
+		access.read_world(a,["PlayerRoster","RaidRules","SideRoster"])
+		access.write_world(a,["GameState","RaidStore","ScriptStore"])
+		a.structural = true
+		return
+	}
+	if name=="progression" {
+		access.write(a,["Buffs","Combat","Mobile","Orders","Owner","PlayerEconomy","PlayerInfo","ProgUnit",
+			"SideProgression","Statuses","Transform","Unit"])
+		access.read_world(a,["DirectControlConfig","EncounterConfig","PlayerRoster","ProgressionConfig","SideRoster"])
+		access.write_world(a,["GameState","NeutralSideOf<SideProgression>","ProgressionStore","ScriptStore"])
+		a.structural = true
+		return
+	}
+	if name=="environmentDamage" {
+		access.read(a,["DamageTaken","Retreating"])
+		access.write(a,["Unit","Owner","Transform","Guard","Shield","Statuses","Hero","Buffs","ScriptStats",
+			"PlayerEconomy","ProgUnit","Veteran","Morale","ItemBag","Suppression"])
+		access.read_world(a,["EncounterConfig","SideRoster","ProgressionConfig"])
+		access.write_world(a,["GameState","NeutralSide","ProgressionStore"])
+		return
+	}
+	if name=="environment" {
+		access.read(a,["LaneWalker"])
+		access.write(a,["Buffs","EnvBlizzard","Garrison","Owner","Statuses","Transform","Unit"])
+		access.read_world(a,["EnvironmentConfig","GridFieldsConfig","RoutesConfig"])
+		access.write_world(a,["EnvState","GameState"])
+		a.structural = true
+		return
+	}
+	if name=="death" {
+		access.read_world(a,["RulesConfig"])
+		access.read(a,["DamageTaken"])
+		access.read(a,["TrafficCar"])
+		access.write(a,["Area","Boarded","BridgeLaid","Buffs","CharacterUnit","Combat","Footprint","GridBody","Hero",
+			"ItemBag","Mobile","Morale","Orders","Owner","PlayerEconomy","PlayerInfo","Projectile","ResourceStock",
+			"Statuses","Transform","Transport","Unit","Veteran"])
+		access.read_world(a,["ArsenalRules","EncounterConfig","PlayerRoster","ProgressionConfig","SideRoster",
+			"TrafficConfig"])
+		access.write_world(a,["CoreScratch","GameState","NativeStore","NeutralSide","TrafficStore"])
+		a.structural = true
+		return
+	}
+	if name=="capture" {
+		access.read_world(a,["RulesConfig"])
+		access.read(a,["Mobile"])
+		access.write(a,["Capture","Owner","PlayerInfo","Production","Transform","Unit"])
+		access.read_world(a,["PlayerRoster"])
+		access.write_world(a,["GameState"])
+		return
+	}
+	if name=="creep" {
+		access.read_world(a,["RulesConfig"])
+		access.write(a,["Transform","Unit"])
+		access.write_world(a,["GameState"])
+		return
+	}
+	if name=="gridfields" {
+		access.read(a,["DamageTaken"])
+		access.write(a,["Buffs","Owner","PlayerEconomy","Statuses","Transform","Unit"])
+		access.read_world(a,["EncounterConfig","GridFieldsConfig","ProgressionConfig","SideRoster"])
+		access.write_world(a,["GameState","GridFieldStore","NeutralSide"])
+		return
+	}
+	if name=="vision" {
+		access.read(a,["Construction"])
+		access.read_world(a,["RulesConfig"])
+		access.write(a,["Area","Buffs","Footprint","Hero","ItemBag","Morale","Owner","PlayerEconomy","PlayerInfo",
+			"SideFogMemory","SideVisibleCells","SideVision","Statuses","Suppression","Transform","Unit","Veteran"])
+		access.read_world(a,["EncounterConfig","GridFieldsConfig","NeutralSideOf<SideVision>","PlayerRoster",
+			"ProgressionConfig","SideRoster"])
+		access.write_world(a,["GameState","GridFieldStore","NeutralSideOf<SideFogMemory>",
+			"NeutralSideOf<SideVisibleCells>","VisionScratch"])
+		a.structural = true
+		return
+	}
+	if name=="environment3" {
+		access.write(a,["Garrison","Owner","SideFogSeen","SideVisibleCells","SideVision","Transform"])
+		access.read_world(a,["EnvironmentConfig","NeutralSideOf<SideFogSeen>","NeutralSideOf<SideVisibleCells>",
+			"NeutralSideOf<SideVision>","SideRoster"])
+		access.write_world(a,["EnvState","GameState"])
+		return
+	}
+	if name=="modes" {
+		access.read_world(a,["RulesConfig"])
+		access.read_world(a,["ModesConfig"])
+		access.read(a,["DefeatGuard"])
+		access.read(a,["Garrison"])
+		access.write(a,["Footprint","Owner","PlayerEconomy","PlayerInfo","SideMatch","Transform","Unit"])
+		access.read_world(a,["NeutralSideOf<SideMatch>","PlayerRoster","RoutesConfig","SideRoster"])
+		access.write_world(a,["GameState","NeutralSide"])
+		return
+	}
+	if name=="victory" {
+		access.write(a,["Owner","PlayerInfo","SideTerritory","Unit"])
+		access.read_world(a,["NeutralSideOf<SideTerritory>","PlayerRoster","RaidRules","SideRoster"])
+		access.write_world(a,["GameState","RaidStore","ScriptStore"])
+		return
+	}
+	if name=="triggers" {
+		access.write(a,["Buffs","Owner","PlayerEconomy","PlayerInfo","SideAbilities","Transform","Unit"])
+		access.read_world(a,["NeutralSideOf<SideAbilities>","PlayerRoster","SideRoster"])
+		access.write_world(a,["GameState","ScriptStore"])
+		return
+	}
+	if name=="scripts.flush" {
+		access.write(a,["ScriptData"])
+		access.write_world(a,["ScriptStore"])
+		return
+	}
+	if name=="scripts" {
+		access.write(a,["ObjectDeformation"])
+		access.read(a,["DamageTaken","DefeatGuard","SendGate","SpeedModifier"])
+		access.read(a,["ResourceStock","Retreating"])
+		access.write(a,["AbilityState","Buffs","Cargo","Combat","Mobile","Orders","Owner","PlayerEconomy","PlayerInfo",
+			"Production","RaidPlayer","ScriptData","ScriptStats","SideCareer","SidePrompt","SideTerritory","Stance",
+			"Statuses","Transform","Unit"])
+		access.read_world(a,["CareerRules","CommerceRules","DirectControlConfig","DrivingConfig","EncounterConfig",
+			"FieldOpsRules","GridFieldsConfig","NeutralSideOf<SideCareer>","NeutralSideOf<SidePrompt>","PlayerRoster",
+			"ProgressionConfig","RaidRules","SideRoster"])
+		access.write_world(a,["CommerceStore","GameState","GridFieldStore","NeutralSide","NeutralSideOf<SideTerritory>",
+			"ProgressionStore","PromptStore","RaidStore","ScriptStore"])
+		a.structural = true
+		return
+	}
+	if name=="matchstats" {
+		access.read_world(a,["RulesConfig","ModesConfig"])
+		access.write(a,["ModePointStats"])
+		access.read(a,["Garrison"])
+		access.write(a,["Owner","PlayerInfo","SideMatch","Unit"])
+		access.read_world(a,["NeutralSideOf<SideMatch>","PlayerRoster","SideRoster"])
+		access.write_world(a,["GameState"])
+		a.structural = true
+		return
+	}
+	if name=="traffic" {
+		access.read_world(a,["TrafficConfig"])
+		access.write_world(a,["TrafficStore"])
+		return
+	}
+	if name=="commands" {
+		_commands(a)?
+		access.write(a,["Owner","PlayerInfo","Transform","AbilityState","Altitude","Area","Belt","Boarded","BridgeLaid",
+			"Buffs","CampaignFight","Cargo","Combat","Construction","DirectControlPilot","FieldSelfDestruct",
+			"FieldStockpile","Footprint","Formation","Garrison","GroupTag","Hero","Inventory","ItemBag","LaneWalker",
+			"Merging","Mobile","Needs","Orders","PlayerEconomy","Possessed","Production","ProgUnit","Projectile",
+			"RaidPlayer","RallyPath","Retreating","SideAbilities","SideAllyRequests","SideAutoBuilt","SideCareer",
+			"SideDeck","SideHand","SidePossessed","SidePrompt","SideVision","Squad","Stance","Statuses","Summon",
+			"TeleportBack","Trader","Transfer","Transit","Transport","TrapState","Unit","Weathering",
+			"vehicles::VehicleDrive","vehicles::VehicleOccupant"])
+		access.write_world(a,["NeutralSide","ArsenalStore","CommerceStore","DirectControlStore","DrivingDecks",
+			"FieldOpsStore","GameState","GridFieldStore","NativeStore","ProgressionStore","PromptStore","RaidStore",
+			"ScriptStore"])
+		a.structural = true
+		return
+	}
+	if name=="outcome" {
+		access.read_world(a,["RulesConfig"])
+		access.write(a,["Owner","PlayerInfo","Unit"])
+		access.read_world(a,["PlayerRoster","RaidRules"])
+		access.write_world(a,["GameState","MatchOutcome"])
+		return
+	}
+	fail("GameCore system without an access declaration: "+name)
+}
+
+fn declared(name:str) -> access.Access! {
+	let a = access.named(name)
+	_base(a)?
+	let store = access.may_write_world(a,"ScriptStore")
+	let hooks = store&&name!="scripts.flush"
+	if hooks {
+		access.write(a,["ScriptTimers"])
+		access.write_world(a,["ScriptTimers"])
+		access.read_world(a,["RulesConfig","TriggersConfig","ModesConfig","ScriptCommandsConfig","TrafficConfig","RoutesConfig","TrafficStore"])
+		access.read(a,["ScriptCooldowns","SideDeck","SideMatch","SideAbilities","Hero","Garrison","TrafficCar","TrafficPerson"])
+		access.read_world(a,["NeutralSideOf<SideMatch>","NeutralSideOf<SideAbilities>","NeutralSideOf<SideDeck>"])
+	}
+	if hooks||name=="abilities"||name=="commands" {
+		access.read_world(a,["EncounterConfig"])
+		access.write_world(a,["EncounterCasts","EncounterStore"])
+	}
+	if name=="commands" {
+		access.write(a,["ScriptCooldowns"])
+		// Prompts.cpp promptCommandAccess
+		access.read_world(a,["SideRoster","NeutralSideOf<SidePrompt>"])
+		access.write(a,["SidePrompt"])
+		access.write_world(a,["PromptStore"])
+	}
+	if name=="waves" { access.write(a,["MapWave"]) }
+	if contains(["commands","capture","originals","triggers"],name) {
+		access.write(a,["MapRegion"])
+	} else if contains(["economy","production","orders","scripts","victory"],name) {
+		access.read(a,["MapRegion"])
+	}
+	if store||contains(["mech","abilities","effects","fidelity","targeting","weapons","projectiles"],name) {
+		access.read(a,["MapZone"])
+		access.read_world(a,["MapZoneIndex"])
+	}
+	if name=="scripts" {
+		access.write(a,["ScriptAreaMembership"])
+		access.write_world(a,["ScriptAreaMembership"])
+	}
+	let parts = ["SettlerRoads","LaneNetwork","DungeonRooms","ResurfaceQueue","TriggerState"]
+	if access.may_write_world(a,"GameState") {
+		access.write_world(a,parts)
+	} else if contains(a.world_reads,"GameState") {
+		access.read_world(a,parts)
+	}
+	return a
+}

@@ -178,12 +178,12 @@ fn _systems(run: match_run.Run, s: start.Start, host: Host?) -> ! {
 		more(s, run)?
 		if h.characters { match_run.add(run, "shared.characters", false, g => shared_match.sys_shared_characters(g)) }
 	}
-	match_run.add_core(run)
+	match_run.add_core(run)?
 	if host!=none&&pairs.the(host).characters {
 		// The last hits of a step reach the characters before "death" takes what has no health.
 		var at = 0
 		for i in 0..len(run.systems) { if run.systems[i].name=="death" { at = i } }
-		insert(run.systems, at, match_run.System { name: "shared.damage", run: g => shared_match.sys_shared_damage(g), always: false })
+		insert(run.systems, at, match_run.System { name: "shared.damage", access: none, run: g => shared_match.sys_shared_damage(g), always: false })
 	}
 	return
 }

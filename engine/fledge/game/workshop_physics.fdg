@@ -301,9 +301,9 @@ fn actions(r: Runtime, bindings: [fields.Binding]) -> ! {
 	if len(r.grips.owner)+len(r.drives.owner)+len(r.pins.owner)==0 { return }
 	for i in 0..len(m.systems) {
 		if m.systems[i].name!="movement" { continue }
-		insert(m.systems,i,run.System { name:"project.physics.prepare",always:false,run:g=>_step(r) })
+		insert(m.systems,i,run.System { access:none, name:"project.physics.prepare",always:false,run:g=>_step(r) })
 		if len(r.grips.owner)>0 {
-			insert(m.systems,i+2,run.System { name:"project.physics.finish",always:false,run:g=>_finish(r) })
+			insert(m.systems,i+2,run.System { access:none, name:"project.physics.finish",always:false,run:g=>_finish(r) })
 		}
 		return
 	}
