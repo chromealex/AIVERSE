@@ -1,31 +1,25 @@
 // ContentReader.cpp for the headless actor world. GPU-TWIN and SIMD exempt
 // for file admission, table lookup and ordered reads. Only open packs here.
 use chunk_store as chunks
-use encoding
-use fs
-use hashes
 use pack_file as pack
+use pack_reader as packs
 use world_papers
-use zstd
 
 const LIMIT:long = 32*1024*1024
 const _BASE = "content.rpak"
-const _SEALED = "world: protected content requires a protected reader"
+const _STORED:long = LIMIT+1024*1024
 
 // A real file can be larger than an addressable array. The executable supplies
 // stat and bounded range reads. Tests and embedded users can supply a blob.
 struct Source { size:long, read:fn(long,long)->str! }
 struct Files { open:fn(str)->Source? }
-struct Index {
-	base:Source, entries:{str:pack.PackEntry}, mount:chunks.Mount
-}
 
 fn _source(path:str) -> Source? {
-	if let info = fs.info(path) {
-		if info.is_file { return Source {size:info.size,read:(at,n)=>fs.read(path,at,n)} }
-	}
+	if let s = packs.file(path) { return Source {size:s.size,read:s.read} }
 	return none
 }
+
+fn _pack_source(s:Source) -> packs.Source = packs.Source {size:s.size,read:s.read}
 
 fn disk() -> Files = Files {open:_source}
 
@@ -37,59 +31,28 @@ fn _memory(read:fn(str)->[u8]!,path:str) -> Source? {
 fn memory(read:fn(str)->[u8]!) -> Files = Files {open:path=>_memory(read,path)}
 
 fn _read(s:Source,at,n:long) -> str! {
-	if at<0||at>s.size||n<0||n>s.size-at||n>LIMIT+1024*1024 { fail("world: invalid content range") }
+	if at<0||at>s.size||n<0||n>s.size-at||n>_STORED { fail("world: invalid content range") }
 	let value = s.read(at,n)?
 	if len(value)!=n { fail("world: short content read") }
 	return value
 }
 
-fn _decode(s:Source,at,stored,size,hash:long,compressed:bool) -> str! {
-	if size<0||size>LIMIT { fail("world: oversized content") }
-	let raw = _read(s,at,stored)?
-	var value = raw
-	if compressed {
-		if let decoded = zstd.bytes(raw,size) { value = str(decoded) }
-		else { fail("world: corrupt compressed content") }
-	}
-	if len(value)!=size||hashes.fnv64(value)!=unchecked(u64(hash)) { fail("world: corrupt content") }
-	return value
-}
-
-fn _directory(s:Source) -> Index! {
-	let blank = pack.PackHead {toc_at:0,toc_stored:0,toc_raw:0,toc_hash:0,content:0,chunk_table:0,version:0,flags:0,count:0}
-	let row = [blank]
-	let why = pack.read_head(encoding.bytes(_read(s,0,pack.HEAD)?),s.size,row)
-	if why!="" { fail(why) }
-	let h = row[0]
-	if h.flags&(pack.ENCRYPTED|pack.TOC_ENCRYPTED)!=0 { fail(_SEALED) }
-	let t = encoding.bytes(_decode(s,h.toc_at,h.toc_stored,h.toc_raw,h.toc_hash,h.flags&pack.TOC_ZSTD!=0)?)
-	let rows = array(int(h.count),pack.PackEntry {offset:0,stored:0,size:0,content:0,path_at:0,path_size:0,codec:0,chunk:0})
-	let error = pack.read_entries(t,h,s.size,rows)
-	if error!="" { fail(error) }
-	let entries:{str:pack.PackEntry} = {}
-	for e in rows { entries[str(t[e.path_at..e.path_at+e.path_size])] = e }
-	return Index {base:s,entries,mount:chunks.directory(h.content,t,h.chunk_table)}
-}
-
-fn _part(files:Files,root:str,index:Index,chunk:int) -> Source! {
-	if chunk==0 { return index.base }
+fn _part(files:Files,root:str,index:packs.Pack,chunk:int) -> packs.Source! {
 	let name = index.mount.parts[chunk-1].name
-	if !world_papers.safe_path(name) { fail("world: invalid chunk path") }
+	if !world_papers.safe_path(name)||!pack.safe_chunk_name(name) { fail("world: invalid chunk path") }
 	let path = get(index.mount.paths,chunk,root+name)
-	if let s = files.open(path) {
-		let why = chunks.check(index.mount,chunk,s.size,encoding.bytes(_read(s,0,pack.CHUNK_HEAD)?))
-		if why!="" { fail(why) }
-		return s
-	}
+	if let s = files.open(path) { return _pack_source(s) }
 	fail("world: missing content chunk")
 }
 
-fn _asset(files:Files,root:str,index:Index?,name:str) -> str! {
+fn _asset(files:Files,root:str,index:packs.Pack?,name:str) -> str! {
 	if !world_papers.safe_path(name) { fail("world: invalid content path") }
 	if let p = index {
 		if has(p.entries,name) {
 			let e = p.entries[name]
-			return _decode(_part(files,root,p,e.chunk)?,e.offset,e.stored,e.size,e.content,e.codec==pack.ZSTD)?
+			if e.size>LIMIT { fail("world: oversized content") }
+			if e.stored>_STORED { fail("world: invalid content range") }
+			return packs.read_current(p,name,chunk=>_part(files,root,p,chunk))?
 		}
 	}
 	if let s = files.open(root+name) {
@@ -108,14 +71,14 @@ fn reader(files:Files,project:str) -> fn(str)->str! {
 fn reader_with_cache(files:Files,project:str,cache:chunks.Manager?) -> fn(str)->str! {
 	let root = project+"/"
 	if let s = files.open(root+_BASE) {
-		if let index = _directory(s) {
+		if let index = packs.directory(_pack_source(s),LIMIT,_STORED) {
 			if let manager = cache { chunks.add(manager,index.mount) }
 			return name=>_asset(files,root,index,name)
 		}
 		else why {
 			// A failed open of an ordinary pack leaves the loose reader active.
 			// Once an entry is found, any read failure is final for that entry.
-			if why==_SEALED { return name=>_unavailable(why) }
+			if why==packs.SEALED { return name=>_unavailable(why) }
 		}
 	}
 	return name=>_asset(files,root,none,name)
