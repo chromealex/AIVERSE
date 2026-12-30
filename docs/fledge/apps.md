@@ -1293,3 +1293,20 @@ maps and spheres.
 Keep the native per-decision cardinal flood and blocked home semantics.
 Check cliffs and sealed cells, then compare the ordinary match loop and
 step timing with the same C++ match and all checkpoint hashes.
+
+### Float simulation lab and benchmarks
+
+Compare the compiled registrations on ARM64 Release against Lua in
+the original C++ host. Require matching checkpoints on every map.
+Exercise saves, restores and replay on the lab and each benchmark handler
+before extending automatic selection to float. Keep script digest checks
+and explicit overrides for both numeric modes.
+
+### JSON in match snapshots
+
+Preserve the standalone script argument trees during saveState and
+rollback. MatchCrossing.cpp holds native JSON by address. Keep that
+one-word format for borrowed values, and exercise both readers on
+an owned effect with nested arguments, including a changed reward.
+Verify the lab with a rollback at tick zero through the bounty at tick
+120. Compare the checkpoints and resumed matches in both formats.

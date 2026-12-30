@@ -1,0 +1,36 @@
+use game/ability_data as ability
+use game/crossing as wire
+use game/json_values as values
+use json_tree as tree
+
+test "snapshot JSON restores the original typed arguments on refresh and new rows" {
+	let e = ability.new_effect_def()
+	let text = "{\"reward\":60,\"extra\":[1.00,true,null,{\"x\":\"a\"}]}"
+	e.script_args = values.of_tree(tree.read(text)?)
+	e.field_name = "after"
+	let words:[long] = []
+	wire.give_ability_data_effect_def(words,e)
+	e.script_args = values.of_tree(tree.read("{\"reward\":50}")?)
+	let row = wire.Row {w:words,at:0}
+	wire.fill_ability_data_effect_def(row,e)
+	assert row.at==len(words)&&e.field_name=="after"
+	assert tree.write(e.script_args.tree)==text
+	row.at = 0
+	let copy = wire.take_ability_data_effect_def(row)
+	assert row.at==len(words)&&copy.field_name=="after"
+	assert tree.write(copy.script_args.tree)==text
+}
+
+test "snapshot JSON leaves empty and native addresses one word wide" {
+	let e = ability.new_effect_def()
+	let words:[long] = []
+	wire.give_ability_data_effect_def(words,e)
+	let n = len(words)
+	e.script_args = values.at_address(4096)
+	wire.give_ability_data_effect_def(words,e)
+	assert len(words)==2*n
+	let row = wire.Row {w:words,at:0}
+	assert wire.take_ability_data_effect_def(row).script_args.at==0
+	assert wire.take_ability_data_effect_def(row).script_args.at==4096
+	assert row.at==len(words)
+}

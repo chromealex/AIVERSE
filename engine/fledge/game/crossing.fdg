@@ -38,6 +38,7 @@ use game/heat_ecs
 use game/heat_field
 use game/hero_input
 use game/host_systems
+use json_tree
 use game/json_values
 use game/local_input_history
 use game/map_grid
@@ -118,6 +119,23 @@ fn give_str(o: [long], x: str) {
 		for k in 0..min(8, len(x)-8*i) { v = v|u64(x[8*i+k])<<8*k }
 		push(o, unchecked(long(v)))
 	}
+}
+
+// MatchCrossing.cpp lends an aligned Json address, never -1. Only a
+// standalone match owns trees. Its internal moments must carry the data
+// because there is no native object to refer back to on rollback.
+fn give_json(o: [long], j: json_values.Json) {
+	if j.at!=0||j.tree.kind==json_tree.NOTHING { push(o, j.at); return }
+	push(o, -1)
+	give_str(o, json_tree.write(j.tree))
+}
+
+fn take_json(r: Row) -> json_values.Json {
+	let at = next(r)
+	if at!=-1 { return json_values.at_address(at) }
+	if let tree = json_tree.read(take_str(r)) { return json_values.of_tree(tree) }
+	pairs.stop("invalid JSON in match snapshot")
+	return json_values.new_json()
 }
 
 fn bytes_of(a: [long]) -> [u8] {
@@ -11527,8 +11545,8 @@ fn take_progression_data_progression_rules(r: Row) -> progression_data.Progressi
 	let a23 = next(r)!=0
 	let a24 = next(r)!=0
 	let a25 = take_map_u64_int(r)
-	let a26 = json_values.at_address(next(r))
-	let a27 = json_values.at_address(next(r))
+	let a26 = take_json(r)
+	let a27 = take_json(r)
 	let a28 = unchecked(u64(next(r)))
 	let a29 = unchecked(u64(next(r)))
 	return progression_data.ProgressionRules { enabled: a0, defs: a1, perk: a2, pickup: a3, summon: a4, points: a5, unit_type: a6, type_unit: a7, players: a8, kill_xp: a9, orbs: a10, orbs_for_killer: a11, auto_open: a12, offer_at_circles: a13, ally_follow: a14, ally_lifetime: a15, ally_lifetime_seconds: a16, crit_damage_milli: a17, bullet_perks: a18, ext: a19, variants: a20, bullet_mask_of: a21, restricted_variants: a22, any_nth: a23, pause_on_offer: a24, variant_of: a25, decks: a26, default_deck: a27, defs_hash: a28, config_hash: a29 }
@@ -11560,8 +11578,8 @@ fn give_progression_data_progression_rules(o: [long], x: progression_data.Progre
 	push(o, x.any_nth ? 1 : 0)
 	push(o, x.pause_on_offer ? 1 : 0)
 	give_map_u64_int(o, x.variant_of)
-	push(o, x.decks.at)
-	push(o, x.default_deck.at)
+	give_json(o, x.decks)
+	give_json(o, x.default_deck)
 	push(o, unchecked(long(x.defs_hash)))
 	push(o, unchecked(long(x.config_hash)))
 }
@@ -11592,8 +11610,8 @@ fn fill_progression_data_progression_rules(r: Row, x: progression_data.Progressi
 	x.any_nth = next(r)!=0
 	x.pause_on_offer = next(r)!=0
 	fill_map_u64_int(r, x.variant_of)
-	x.decks = json_values.at_address(next(r))
-	x.default_deck = json_values.at_address(next(r))
+	x.decks = take_json(r)
+	x.default_deck = take_json(r)
 	x.defs_hash = unchecked(u64(next(r)))
 	x.config_hash = unchecked(u64(next(r)))
 }
@@ -13293,8 +13311,8 @@ fn take_game_data_unit_type(r: Row) -> game_data.UnitType {
 	let a157 = next(r)!=0
 	let a158 = int(next(r))
 	let a159 = take_list_grid_field_data_field_emit_def(r)
-	let a160 = json_values.at_address(next(r))
-	let a161 = json_values.at_address(next(r))
+	let a160 = take_json(r)
+	let a161 = take_json(r)
 	let a162 = take_str(r)
 	return game_data.UnitType { mech: a0, id: a1, name: a2, tags: a3, structure: a4, walls: a5, collider: a6, max_hp: a7, armor: a8, armor_type: a9, regen: a10, invulnerable: a11, selectable: a12, radius: a13, vision_block: a14, eye_height: a15, sees_over: a16, mass: a17, layer: a18, path_layer: a19, max_slope: a20, speed: a21, transit_speed: a22, footprint_w: a23, footprint_h: a24, body_height: a25, sight: a26, weapons: a27, max_energy: a28, energy_regen: a29, start_energy: a30, abilities: a31, statuses: a32, level: a33, blocks_lanes: a34, hero: a35, xp_levels: a36, per_level: a37, xp_value: a38, bounty: a39, unique_: a40, members: a41, reinforce_cost: a42, reinforce_time: a43, cost: a44, build_time: a45, supply_used: a46, supply_provided: a47, income: a48, storage: a49, provides: a50, consumes: a51, produces: a52, researches: a53, builds: a54, build_mode: a55, build_power: a56, gathers: a57, resource_node: a58, resource_amount: a59, owner_only: a60, dropoff_mask: a61, requires: a62, charges_max: a63, charge_interval: a64, warp_field: a65, warp_time: a66, place_on: a67, takes_over_node: a68, terrain_req: a69, extends_base: a70, creep_radius: a71, field_spawn_rate: a72, field_spawn_res: a73, field_spawn_radius: a74, deploys_to: a75, wreck: a76, sellable: a77, garrison_max: a78, spawn_unit: a79, spawn_interval: a80, capturable: a81, garrison_defense: a82, garrison_decay: a83, enters_garrison: a84, capture_time: a85, capture_radius: a86, victory_point: a87, captures_region: a88, leash: a89, wanders: a90, wander_radius: a91, worker: a92, counts_for_victory: a93, key: a94, wave_unit: a95, wave_count: a96, upgrades: a97, score: a98, dig_rate: a99, claimer_time: a100, claim_radius: a101, claim_rate: a102, claimed_by_territory: a103, has_needs: a104, needs: a105, attractable: a106, attract: a107, portal_interval: a108, portal_pool: a109, store_capacity: a110, recipe: a111, carrier_capacity: a112, train_from: a113, auto_train_unit: a114, auto_train_interval: a115, armor2: a116, class_armors: a117, class_mask: a118, shield_max: a119, shield_regen: a120, shield_delay: a121, shield_armor: a122, max_gatherers: a123, field_id: a124, field_radius: a125, needs_field: a126, queue_slots: a127, crewed: a128, crew: a129, crew_open: a130, crew_accepts: a131, crews: a132, infect_by: a133, infect_spawn: a134, infect_count: a135, eats: a136, resurface: a137, on_death: a138, upgrade_garrison: a139, capture_as: a140, garrison_keep: a141, clash: a142, player_mods: a143, player_mods_max: a144, player_mods_by_count: a145, learn_at: a146, cost_growth: a147, crush_tags: a148, faction_mask: a149, auto_train_advance: a150, requires_regions: a151, owns_region: a152, death_field_res: a153, death_field_radius: a154, death_field_amount: a155, foundation: a156, weathers: a157, trap: a158, field_emit: a159, view: a160, card_slot: a161, hotkey: a162 }
 }
@@ -13459,8 +13477,8 @@ fn give_game_data_unit_type(o: [long], x: game_data.UnitType) {
 	push(o, x.weathers ? 1 : 0)
 	push(o, x.trap)
 	give_list_grid_field_data_field_emit_def(o, x.field_emit)
-	push(o, x.view.at)
-	push(o, x.card_slot.at)
+	give_json(o, x.view)
+	give_json(o, x.card_slot)
 	give_str(o, x.hotkey)
 }
 fn fill_game_data_unit_type(r: Row, x: game_data.UnitType) {
@@ -13624,8 +13642,8 @@ fn fill_game_data_unit_type(r: Row, x: game_data.UnitType) {
 	x.weathers = next(r)!=0
 	x.trap = int(next(r))
 	fill_list_grid_field_data_field_emit_def(r, x.field_emit)
-	x.view = json_values.at_address(next(r))
-	x.card_slot = json_values.at_address(next(r))
+	x.view = take_json(r)
+	x.card_slot = take_json(r)
 	x.hotkey = take_str(r)
 }
 
@@ -13640,7 +13658,7 @@ fn take_game_data_tech_def(r: Row) -> game_data.TechDef {
 	let a7 = take_list_pair_game_data_mod_target_game_data_stat_mod(r)
 	let a8 = int(next(r))
 	let a9 = take_list_u16(r)
-	let a10 = json_values.at_address(next(r))
+	let a10 = take_json(r)
 	let a11 = take_str(r)
 	return game_data.TechDef { id: a0, name: a1, cost: a2, levels: a3, cost_growth: a4, time: a5, requires: a6, effects: a7, requires_any_count: a8, requires_any: a9, card_slot: a10, hotkey: a11 }
 }
@@ -13655,7 +13673,7 @@ fn give_game_data_tech_def(o: [long], x: game_data.TechDef) {
 	give_list_pair_game_data_mod_target_game_data_stat_mod(o, x.effects)
 	push(o, x.requires_any_count)
 	give_list_u16(o, x.requires_any)
-	push(o, x.card_slot.at)
+	give_json(o, x.card_slot)
 	give_str(o, x.hotkey)
 }
 fn fill_game_data_tech_def(r: Row, x: game_data.TechDef) {
@@ -13669,7 +13687,7 @@ fn fill_game_data_tech_def(r: Row, x: game_data.TechDef) {
 	fill_list_pair_game_data_mod_target_game_data_stat_mod(r, x.effects)
 	x.requires_any_count = int(next(r))
 	fill_list_u16(r, x.requires_any)
-	x.card_slot = json_values.at_address(next(r))
+	x.card_slot = take_json(r)
 	x.hotkey = take_str(r)
 }
 
@@ -13758,7 +13776,7 @@ fn take_game_data_room_def(r: Row) -> game_data.RoomDef {
 	let a7 = take_list_game_data_amount(r)
 	let a8 = take_list_game_data_amount(r)
 	let a9 = num.of_bits(unchecked(u64(next(r))))
-	let a10 = json_values.at_address(next(r))
+	let a10 = take_json(r)
 	return game_data.RoomDef { id: a0, name: a1, cost: a2, supply: a3, income: a4, storage: a5, provides: a6, work_yield: a7, work_cost: a8, work_xp: a9, view: a10 }
 }
 fn give_game_data_room_def(o: [long], x: game_data.RoomDef) {
@@ -13772,7 +13790,7 @@ fn give_game_data_room_def(o: [long], x: game_data.RoomDef) {
 	give_list_game_data_amount(o, x.work_yield)
 	give_list_game_data_amount(o, x.work_cost)
 	push(o, unchecked(long(num.bits(x.work_xp))))
-	push(o, x.view.at)
+	give_json(o, x.view)
 }
 fn fill_game_data_room_def(r: Row, x: game_data.RoomDef) {
 	x.id = take_str(r)
@@ -13785,7 +13803,7 @@ fn fill_game_data_room_def(r: Row, x: game_data.RoomDef) {
 	fill_list_game_data_amount(r, x.work_yield)
 	fill_list_game_data_amount(r, x.work_cost)
 	x.work_xp = num.of_bits(unchecked(u64(next(r))))
-	x.view = json_values.at_address(next(r))
+	x.view = take_json(r)
 }
 
 fn take_ability_data_player_ability_def(r: Row) -> ability_data.PlayerAbilityDef {
@@ -13886,7 +13904,7 @@ fn take_ability_data_status_def(r: Row) -> ability_data.StatusDef {
 	let a16 = num.of_bits(unchecked(u64(next(r))))
 	let a17 = num.of_bits(unchecked(u64(next(r))))
 	let a18 = next(r)!=0
-	let a19 = json_values.at_address(next(r))
+	let a19 = take_json(r)
 	let a20 = num.of_bits(unchecked(u64(next(r))))
 	let a21 = next(r)
 	let a22 = int(next(r))
@@ -13926,7 +13944,7 @@ fn give_ability_data_status_def(o: [long], x: ability_data.StatusDef) {
 	push(o, unchecked(long(num.bits(x.garrison_per_second))))
 	push(o, unchecked(long(num.bits(x.send_share))))
 	push(o, x.capture_sent ? 1 : 0)
-	push(o, x.view.at)
+	give_json(o, x.view)
 	push(o, unchecked(long(num.bits(x.spread_chance))))
 	push(o, x.slots)
 	push(o, x.on_spawn)
@@ -13965,7 +13983,7 @@ fn fill_ability_data_status_def(r: Row, x: ability_data.StatusDef) {
 	x.garrison_per_second = num.of_bits(unchecked(u64(next(r))))
 	x.send_share = num.of_bits(unchecked(u64(next(r))))
 	x.capture_sent = next(r)!=0
-	x.view = json_values.at_address(next(r))
+	x.view = take_json(r)
 	x.spread_chance = num.of_bits(unchecked(u64(next(r))))
 	x.slots = next(r)
 	x.on_spawn = int(next(r))
@@ -14056,8 +14074,8 @@ fn take_grid_field_data_grid_field_def(r: Row) -> grid_field_data.GridFieldDef {
 	let a6 = next(r)!=0
 	let a7 = take_list_grid_field_data_field_kernel_def(r)
 	let a8 = take_list_grid_field_data_field_effect_def(r)
-	let a9 = json_values.at_address(next(r))
-	let a10 = json_values.at_address(next(r))
+	let a9 = take_json(r)
+	let a10 = take_json(r)
 	return grid_field_data.GridFieldDef { id: a0, fixed: a1, resolution: a2, def: a3, min_: a4, max_: a5, per_player: a6, kernels: a7, effects: a8, view: a9, initial: a10 }
 }
 fn give_grid_field_data_grid_field_def(o: [long], x: grid_field_data.GridFieldDef) {
@@ -14070,8 +14088,8 @@ fn give_grid_field_data_grid_field_def(o: [long], x: grid_field_data.GridFieldDe
 	push(o, x.per_player ? 1 : 0)
 	give_list_grid_field_data_field_kernel_def(o, x.kernels)
 	give_list_grid_field_data_field_effect_def(o, x.effects)
-	push(o, x.view.at)
-	push(o, x.initial.at)
+	give_json(o, x.view)
+	give_json(o, x.initial)
 }
 fn fill_grid_field_data_grid_field_def(r: Row, x: grid_field_data.GridFieldDef) {
 	x.id = take_str(r)
@@ -14083,8 +14101,8 @@ fn fill_grid_field_data_grid_field_def(r: Row, x: grid_field_data.GridFieldDef) 
 	x.per_player = next(r)!=0
 	fill_list_grid_field_data_field_kernel_def(r, x.kernels)
 	fill_list_grid_field_data_field_effect_def(r, x.effects)
-	x.view = json_values.at_address(next(r))
-	x.initial = json_values.at_address(next(r))
+	x.view = take_json(r)
+	x.initial = take_json(r)
 }
 
 fn take_triggers_trigger_def(r: Row) -> triggers.TriggerDef {
@@ -17032,7 +17050,7 @@ fn take_ability_data_effect_def(r: Row) -> ability_data.EffectDef {
 	let a36 = int(next(r))
 	let a37 = int(next(r))
 	let a38 = take_str(r)
-	let a39 = json_values.at_address(next(r))
+	let a39 = take_json(r)
 	let a40 = take_str(r)
 	let a41 = int(next(r))
 	let a42 = int(next(r))
@@ -17091,7 +17109,7 @@ fn give_ability_data_effect_def(o: [long], x: ability_data.EffectDef) {
 	push(o, x.tp_from)
 	push(o, x.tp_to)
 	give_str(o, x.script_fn)
-	push(o, x.script_args.at)
+	give_json(o, x.script_args)
 	give_str(o, x.field_name)
 	push(o, x.field)
 	push(o, x.field_op)
@@ -17149,7 +17167,7 @@ fn fill_ability_data_effect_def(r: Row, x: ability_data.EffectDef) {
 	x.tp_from = int(next(r))
 	x.tp_to = int(next(r))
 	x.script_fn = take_str(r)
-	x.script_args = json_values.at_address(next(r))
+	x.script_args = take_json(r)
 	x.field_name = take_str(r)
 	x.field = int(next(r))
 	x.field_op = int(next(r))
@@ -19442,7 +19460,7 @@ fn take_ability_data_ability_def(r: Row) -> ability_data.AbilityDef {
 	let a20 = int(next(r))
 	let a21 = ability_data.smart_rule_of(int(next(r)))
 	let a22 = take_list_ability_data_ability_def(r)
-	let a23 = json_values.at_address(next(r))
+	let a23 = take_json(r)
 	return ability_data.AbilityDef { id: a0, name: a1, target_: a2, range_: a3, cooldown: a4, initial_cooldown: a5, energy_cost: a6, cost: a7, required_level: a8, requires: a9, autocast: a10, effects: a11, payload: a12, aura: a13, aura_radius: a14, cast_time: a15, backswing: a16, channel: a17, channel_time: a18, channel_interval: a19, charges_max: a20, smart: a21, levels: a22, card_slot: a23 }
 }
 fn give_ability_data_ability_def(o: [long], x: ability_data.AbilityDef) {
@@ -19469,7 +19487,7 @@ fn give_ability_data_ability_def(o: [long], x: ability_data.AbilityDef) {
 	push(o, x.charges_max)
 	push(o, ability_data.ordinal_smart_rule(x.smart))
 	give_list_ability_data_ability_def(o, x.levels)
-	push(o, x.card_slot.at)
+	give_json(o, x.card_slot)
 }
 fn fill_ability_data_ability_def(r: Row, x: ability_data.AbilityDef) {
 	x.id = take_str(r)
@@ -19495,7 +19513,7 @@ fn fill_ability_data_ability_def(r: Row, x: ability_data.AbilityDef) {
 	x.charges_max = int(next(r))
 	x.smart = ability_data.smart_rule_of(int(next(r)))
 	fill_list_ability_data_ability_def(r, x.levels)
-	x.card_slot = json_values.at_address(next(r))
+	x.card_slot = take_json(r)
 }
 
 fn take_game_data_gather_def(r: Row) -> game_data.GatherDef {
@@ -19876,7 +19894,7 @@ fn take_triggers_trig_condition(r: Row) -> triggers.TrigCondition {
 	let a6 = triggers.trig_cmp_of(int(next(r)))
 	let a7 = num.of_bits(unchecked(u64(next(r))))
 	let a8 = next(r)!=0
-	let a9 = json_values.at_address(next(r))
+	let a9 = take_json(r)
 	return triggers.TrigCondition { kind: a0, player: a1, filter_: a2, area: a3, index: a4, name: a5, cmp: a6, value_: a7, negate: a8, args_: a9 }
 }
 fn give_triggers_trig_condition(o: [long], x: triggers.TrigCondition) {
@@ -19889,7 +19907,7 @@ fn give_triggers_trig_condition(o: [long], x: triggers.TrigCondition) {
 	push(o, triggers.ordinal_trig_cmp(x.cmp))
 	push(o, unchecked(long(num.bits(x.value_))))
 	push(o, x.negate ? 1 : 0)
-	push(o, x.args_.at)
+	give_json(o, x.args_)
 }
 fn fill_triggers_trig_condition(r: Row, x: triggers.TrigCondition) {
 	x.kind = int(next(r))
@@ -19901,7 +19919,7 @@ fn fill_triggers_trig_condition(r: Row, x: triggers.TrigCondition) {
 	x.cmp = triggers.trig_cmp_of(int(next(r)))
 	x.value_ = num.of_bits(unchecked(u64(next(r))))
 	x.negate = next(r)!=0
-	x.args_ = json_values.at_address(next(r))
+	x.args_ = take_json(r)
 }
 
 fn take_triggers_trig_action(r: Row) -> triggers.TrigAction {
@@ -19926,7 +19944,7 @@ fn take_triggers_trig_action(r: Row) -> triggers.TrigAction {
 	let a18 = take_str(r)
 	let a19 = take_str(r)
 	let a20 = next(r)!=0
-	let a21 = json_values.at_address(next(r))
+	let a21 = take_json(r)
 	return triggers.TrigAction { kind: a0, player: a1, filter_: a2, area: a3, triggering_unit: a4, type_: a5, count_: a6, index: a7, amount: a8, duration: a9, mod: a10, at: a11, has_at: a12, attack_move: a13, text: a14, name: a15, op: a16, speaker: a17, portrait: a18, voice: a19, flag: a20, args_: a21 }
 }
 fn give_triggers_trig_action(o: [long], x: triggers.TrigAction) {
@@ -19951,7 +19969,7 @@ fn give_triggers_trig_action(o: [long], x: triggers.TrigAction) {
 	give_str(o, x.portrait)
 	give_str(o, x.voice)
 	push(o, x.flag ? 1 : 0)
-	push(o, x.args_.at)
+	give_json(o, x.args_)
 }
 fn fill_triggers_trig_action(r: Row, x: triggers.TrigAction) {
 	x.kind = int(next(r))
@@ -19975,7 +19993,7 @@ fn fill_triggers_trig_action(r: Row, x: triggers.TrigAction) {
 	x.portrait = take_str(r)
 	x.voice = take_str(r)
 	x.flag = next(r)!=0
-	x.args_ = json_values.at_address(next(r))
+	x.args_ = take_json(r)
 }
 
 fn take_senses_search_point(r: Row) -> senses.SearchPoint {

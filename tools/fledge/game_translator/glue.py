@@ -40,7 +40,7 @@ class Glue:
         if k=="num": s.rt("num.bits");return f"push(o, unchecked(long(num.bits({x}))))"
         if k in("f32","f64"): s.uses["crossing"].add("encoding");return f"push(o, unchecked(long(encoding.f64_bits(f64({x})))))"
         if k=="str": return f"give_str(o, {x})"
-        if k=="json": s.uses["crossing"].add("json_values");return f"push(o, {x}.at)"
+        if k=="json": s.uses["crossing"].update(("json_values","json_tree","pairs"));return f"give_json(o, {x})"
         if k=="enum": m,c,_,_=s.used_types[y.rec["q"]];s.uses["crossing"].add(m);return f"push(o, {m}.ordinal_{snake(c)}({x}))"
         return f"give_{g.want(y)}(o, {x})"
     def take(g,y):
@@ -52,7 +52,7 @@ class Glue:
         if k=="num": s.rt("num.bits");return "num.of_bits(unchecked(u64(next(r))))"
         if k in("f32","f64"): s.uses["crossing"].add("encoding");v="encoding.f64_from_bits(unchecked(u64(next(r))))";return v if k=="f64" else f"f32({v})"
         if k=="str": return "take_str(r)"
-        if k=="json": s.uses["crossing"].add("json_values");return "json_values.at_address(next(r))"
+        if k=="json": s.uses["crossing"].add("json_values");return "take_json(r)"
         if k=="enum": m,c,_,_=s.used_types[y.rec["q"]];s.uses["crossing"].add(m);return f"{m}.{snake(c)}_of(int(next(r)))"
         return f"take_{g.want(y)}(r)"
     def fill(g,y,at,ptr=None):
@@ -178,6 +178,23 @@ fn give_str(o: [long], x: str) {
 		for k in 0..min(8, len(x)-8*i) { v = v|u64(x[8*i+k])<<8*k }
 		push(o, unchecked(long(v)))
 	}
+}
+
+// MatchCrossing.cpp lends an aligned Json address, never -1. Only a
+// standalone match owns trees. Its internal moments must carry the data
+// because there is no native object to refer back to on rollback.
+fn give_json(o: [long], j: json_values.Json) {
+	if j.at!=0||j.tree.kind==json_tree.NOTHING { push(o, j.at); return }
+	push(o, -1)
+	give_str(o, json_tree.write(j.tree))
+}
+
+fn take_json(r: Row) -> json_values.Json {
+	let at = next(r)
+	if at!=-1 { return json_values.at_address(at) }
+	if let tree = json_tree.read(take_str(r)) { return json_values.of_tree(tree) }
+	pairs.stop("invalid JSON in match snapshot")
+	return json_values.new_json()
 }
 
 fn bytes_of(a: [long]) -> [u8] {
