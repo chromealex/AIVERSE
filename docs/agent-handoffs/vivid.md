@@ -7192,3 +7192,30 @@ real anchors. The lip boundary and age spots follow the UVs. The
 58-year medium-scale detail is too strong and frontal lighting looks
 glossy. No original microrelief, optical parity or web recheck yet.
 Next add measured roots, brows and lashes and review colour in context.
+
+### Nobody groom and live portrait · efa0b377e9
+
+Creator's nobody.mjs now exports sampled scalp, beard, lash and brow
+ribbons with age deltas. The measured portrait uses HumanMaterials and
+ActorMouth for pupil response, pressure and expression. Select the live
+folder as described in demos/vivid-portrait/README.md. Generated glTF,
+web packages and new captures remain local.
+
+Checked eight primitives and 522119 vertices for bounds and indices.
+Captured the four ages in Creator. Fledge 17/17 and Mac vivid_face_shape
+and vivid_human_appearance 2/2 passed. Structural feature check passed.
+Chrome initially relinked on pressure and light. Uniform updates fixed
+both. Expression initially produced no pixel change until rebuilding the
+web consumer of the binding header. Chrome cold and warm then passed
+including exact pupil and expression resets and both dry and damp cheek
+releases (build/bench-nobody-v5.log). Changed CMake to pass a relative
+Fledge source for runtime diagnostics. Rescanned the rebuilt package and
+compared build/output/playwright/nobody-v6 with nobody-v5. All four age
+PNGs are byte-identical. Cold median age submission was 63 ms on v6,
+warm 65 ms. Pressure still takes about 465 ms, with 1 ms in GL uploads.
+
+The imported identity still has stippled strands, fixed gaze, coarse
+skin relief and different lighting. No simulated exported strands.
+Next compare coverage and shading at the reference camera, then profile
+the pressure deformation. Other identities, full Studio and merged-tree
+gates remain open.
