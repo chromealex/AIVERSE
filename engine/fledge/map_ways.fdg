@@ -89,7 +89,9 @@ interface _Queue {
 }
 
 struct _Wide { heap: collections.Heap[u128] }
-struct _Small { heap: collections.Heap[u64] }
+// Keep the cheapest new arrival outside the heap. Along a clear segment
+// it is often the next cell, so no heap repair is needed in either direction.
+struct _Small { heap: collections.Heap[u64], pending: u64, ready: bool }
 
 impl _Queue for _Wide {
 	fn empty_(q: _Wide) -> bool = len(q.heap.a)==0
@@ -98,12 +100,26 @@ impl _Queue for _Wide {
 }
 
 impl _Queue for _Small {
-	fn empty_(q: _Small) -> bool = len(q.heap.a)==0
+	fn empty_(q: _Small) -> bool = !q.ready&&len(q.heap.a)==0
 	fn offer_(q: _Small, total, h: long, cell: int) {
-		collections.heap_push(q.heap,u64(total)<<32|u64(h)<<16|u64(cell))
+		let key = u64(total)<<32|u64(h)<<16|u64(cell)
+		if !q.ready {
+			q.pending = key
+			q.ready = true
+		} else if key<q.pending {
+			collections.heap_push(q.heap,q.pending)
+			q.pending = key
+		} else {
+			collections.heap_push(q.heap,key)
+		}
 	}
 	fn take_(q: _Small) -> u128 {
-		let value = collections.heap_pop(q.heap)??0
+		var value = q.pending
+		if q.ready&&(len(q.heap.a)==0||value<=q.heap.a[0]) {
+			q.ready = false
+		} else {
+			value = collections.heap_pop(q.heap)??0
+		}
 		return _entry(long(value>>32),long((value>>16)&65535),int(value&65535))
 	}
 }
@@ -116,7 +132,7 @@ fn finish_flat(s: Search, l: map_steps.Land, b: map_steps.Body, g: Straight) {
 	let n = len(l.steps)
 	if n<=65536&&l.width>0&&l.width<=4096&&n<=l.width*4096&&g.width==l.width&&
 		g.x>=0&&g.x<g.width&&g.y>=0&&g.y<4096&&b.size<=1024&&map_steps.is_flat(l) {
-		let q = _Small {heap:collections.heap[u64]()}
+		let q = _Small {heap:collections.heap[u64](),pending:0,ready:false}
 		offer_(q,s.nearest,s.nearest,s.start)
 		_scan(s,l,b,g,2147483647,q)
 	} else {

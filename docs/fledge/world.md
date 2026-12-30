@@ -9,6 +9,8 @@ Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`
 [Arena map environment](../agent-handoffs/fledge-world-actor-nature.md) runs the common PHYSIS map installer before sealing the actor match, with native archive and restore checks.
 [Mesh scratch](../agent-handoffs/fledge-world-nav-scratch.md) reuses the search frontier for room and door queries and compares routes against the native Release path owner.
 
+[Flat search queue](../agent-handoffs/fledge-world-front.md) compares bounded grid search against the resumable solver, including blocked destinations and soft occupancy.
+
 [Path search costs](../agent-handoffs/fledge-world-nav-topology.md) compares a bounded flat A* frontier, funnel work and reused hybrid crossings against the Release Skirmish host with 1024 requests per mode.
 
 [Restore checksum cost](../agent-handoffs/fledge-world-restore-digest.md) reduces repeated work on small integer fields in ordinary simulation checksums. Tests compare against the native accumulator and verify section traces.

@@ -489,15 +489,10 @@ fn flat_way(r: map_ways.MapRows, plane: map_steps.Plane, x,y,start,goal,most:int
 	return s
 }
 
-fn _direct_way[G: engine_ways.Guess](r: map_ways.MapRows, l: map_ways.MapLand, b: map_ways.MapBody, guess: G, start, goal, most: int, cells: [int]) -> bool {
-	let s = _solve_way(r,_land(l),_walker(b),guess,start,goal,most)
+fn map_ways_map_way(rows: map_ways.MapRows, l: map_ways.MapLand, b: map_ways.MapBody, a: map_ways.MapAim, start, goal, most: int, cells: [int]) -> bool {
+	let s = len(l.beside)==0 ? flat_way(rows,_plane(l,b),a.x,a.y,start,goal,most) : _solve_way(rows,_land(l),_walker(b),_through(l,a),start,goal,most)
 	for c in engine_ways.cells(s) { push(cells, c) }
 	return s.state==engine_ways.FOUND
-}
-
-fn map_ways_map_way(rows: map_ways.MapRows, l: map_ways.MapLand, b: map_ways.MapBody, a: map_ways.MapAim, start, goal, most: int, cells: [int]) -> bool {
-	if len(l.beside)==0 { return _direct_way(rows, l, b, _straight(l, a), start, goal, most, cells) }
-	return _direct_way(rows, l, b, _through(l, a), start, goal, most, cells)
 }
 
 fn _across(n: int) -> int = (n+15)/16

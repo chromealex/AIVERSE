@@ -40,3 +40,38 @@ test "direct and time sliced search agree with budgets, detours and reused rows"
 		}
 	}
 }
+
+test "direct frontier preserves every wide search label through penalties and ties" {
+	let a = ways.new_map_rows()
+	let b = ways.new_map_rows()
+	let g = grid.new_map_grid()
+	grid.map_grid_init(g,19,13)
+	grid.block(g,9,1,1,11,1)
+	let l = grid.map_grid_land(g,1,-1)
+	let n = len(l.steps)
+	let room: [u8] = array(n,0)
+	let taken: [u8] = array(n,0)
+	for i in 0..n {
+		room[i] = (i*37+i/19)%4
+		taken[i] = (i%7==1||i%11==3) ? 1 : 0
+	}
+	for goal in [0,18,123,246] {
+		let guess = engine_ways.Straight {width:19,x:goal%19,y:goal/19}
+		for size in [0,2] {
+			let body = ways.MapBody {size,start:115,goal,room,taken}
+			let plane = outside._plane(l,body)
+			for budget in [0,1,2,7,23,92,500] {
+				let fast = outside.flat_way(a,plane,guess.x,guess.y,115,goal,budget)
+				outside._begin_rows(b,n)
+				let slow = engine_ways.search(b.cost,b.round,b.before,b.now,115,goal,budget,guess)
+				engine_ways.go_on(slow,plane.land,plane.body,guess,2147483647)
+				assert fast.state==slow.state&&fast.best==slow.best&&fast.left==slow.left
+				assert fast.nearest==slow.nearest
+				for i in 0..n {
+					assert a.round[i]==b.round[i]
+					assert a.cost[i]==b.cost[i]&&a.before[i]==b.before[i]
+				}
+			}
+		}
+	}
+}
