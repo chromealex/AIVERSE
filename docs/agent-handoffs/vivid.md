@@ -7440,3 +7440,37 @@ matched 15 prior Iris frames. In a separate cold capture first blink
 took 1896 ms to submit with six links, then 91 ms after reload.
 The next step at fixed age after partial closure had no links.
 Next address shader variants, skin detail and multiple identities.
+
+## Stable blink pipelines · 2026-12-30
+
+On feature/vivid60-nobody, a2e14ecaa8 adds the opt-in
+kDrawKeepMorphPipeline in ModelDraw.h and Renderer3DModelQueue.cpp.
+Valid empty palettes keep the same colour and shadow shader variants.
+The existing Metal and GLSL loops stop at zero active channels. Other
+models keep the default batching policy. The measured HTML5 preview
+opts in at rest. StudioFacialGpuPreview applies the same four-channel
+overlay to generated facial idle from the Animator clock, reserving
+authored clips and compare mode. Rebind on age edits and clear on
+replacement. The first scripted edit stopped on a heredoc delimiter
+before code changes. Reapplied the edit and rebuilt.
+
+The Metal fixture uses a triangle that only moves for the 58-year
+blink. Actual pixel readback changed at the peak, held during pause
+and returned to the original image with the 8-year selection.
+After rebuilding Studio and its session tests, reran the three Studio
+CTests successfully. tests/vivid/portrait_studio.py also passed with
+the full measured model and signed Human Creator 0.2.0. Checked window,
+first frame, age, wetness, cheek pressure, save, reset, load and apply.
+The initial HTML5 build preceded the shared Animator overlay, so the
+browser test and capture comparison were repeated after rebuilding.
+See docs/evidence/vivid-living-face-morph.json. Nine Mac tests passed.
+Chrome first closure and the six subsequent test poses per visit used
+zero new links. All 25 measured and 15 Iris captures matched the light
+stage. Local submit timings exclude GPU completion. Age edits still
+link two programs. First blink before edits submitted in 4.4 ms cold and 13.7 ms warm
+in the evidence run. First ready took 3457 and 637 ms while native
+builds ran. A separate local capture had 1135 and 641 ms startup.
+The optimization moves shader selection to initial draw and does
+not establish an improvement in startup time.
+Next address age shader reuse and measured face
+detail. More identities and release gates remain open.
