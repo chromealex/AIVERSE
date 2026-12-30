@@ -86,7 +86,7 @@ fn open_with_reader(a:Args,read,world:fn(str)->str!) -> Server! {
 	return Server {game:s,gate,slots,limit:a.ticks,accumulated:0.0,interval:1000.0/f64(config.rate)}
 }
 
-fn running(s:Server) -> bool = s.limit==0||s.game.m.g.tick<s.limit
+fn running(s:Server) -> bool = s.limit==0||authority.finalized(s.game)<s.limit
 
 fn update(s:Server,now,utc,elapsed:long,udp,ws:[net.Conn]) -> ! {
 	admission.poll(s.gate,s.slots,now,utc,udp,ws)
@@ -101,6 +101,6 @@ fn update(s:Server,now,utc,elapsed:long,udp,ws:[net.Conn]) -> ! {
 
 fn close(s:Server) {
 	for p in s.gate.gate.pending { p.pipe.close() }
-	for p in s.game.peers { p.conn.close() }
+	authority.close(s.game)
 	actor_land.close_land(s.game.h)
 }

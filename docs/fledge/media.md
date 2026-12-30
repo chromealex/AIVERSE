@@ -1,5 +1,10 @@
 # Fledge in the engine: media
 
+The [authority world journal](../agent-handoffs/fledge-media-authority-journal.md)
+allows a returning replica to join or a snapshot to be published only at a
+durable tick. Tests cover checkpoints, recovery, rejected inputs and
+continuation through the same checkpoint in C++ and Fledge.
+
 Restore the [persistent authority connection](../agent-handoffs/fledge-media-authority-failover.md)
 after losing a world owner. Verify the world greeting and preserve the
 confirmed slot, tick and input sequence when a standby takes over.

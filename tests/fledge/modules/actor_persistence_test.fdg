@@ -1,0 +1,146 @@
+// tests/actor/tests.cpp. Commit three ticks, checkpoint and restore two
+// later frames from the real world journal.
+use fs
+use archive
+use hashes
+use game/actor_people as people
+use game/chance
+use game/actor_authority as auth
+use game/actor_persistence as journal
+use game/actor_wire as wire
+use game/command
+use game/headless_actor as arena
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game_data as data
+use net_conn as net
+
+const LIMIT=64*1024*1024
+const ID="11000000000000000000000000000000"
+
+fn _server(seed:u64) -> auth.Server! {
+	let rules=@"{""actor"":{""tickRate"":60,""maxPlayers"":2,""mode"":""deathmatch""},""regionOwnership"":{}}"
+	let map_=@"{""players"":[{""team"":1},{""team"":2}],""spawns"":[[4,2,4],[8,2,4]],""colliders"":[]}"
+	let w=setup.Wish {rules,map_,seed,rate:60,delay:0,ways:-1,host:none,script:none,record:false,role:run.Role.Authority}
+	let doc=data.parse(map_)?
+	let m=arena.arena(w,doc,name=>"")?
+	return auth.server(m.r,m.h,wire.content(data.parse(rules)?,doc))
+}
+
+fn _advance(s:auth.Server,async_io:bool) {
+	let w=pairs.the(s.world)
+	let before=auth.finalized(s)
+	if async_io {
+		assert !auth.step(s)&&w.k.writes&&s.m.g.tick==before+1
+		assert auth.finalized(s)==before&&!auth.checkpoint(s,0)
+		let rejected=net.pair(net.usual_pair())
+		assert !auth.attach(s,2,rejected[0])
+		auth.poll(s,10)
+		auth.broadcast(s)
+		while !auth.step(s) { assert !w.k.failed&&auth.finalized(s)==before }
+	} else { assert auth.step(s) }
+	assert auth.finalized(s)==before+1
+}
+
+// Native recovery remaps process-local region handles. Compare the
+// portable character and RNG as in tests/actor/tests.cpp.
+fn _confirmed(s:auth.Server) {
+	let a=archive.writer()
+	people.person(a,s.h.people,1)
+	if !num.FLOAT {
+		assert len(a.data)==274&&hashes.fnv64_bytes(hashes.FNV64,a.data)==11320421160607707872
+		assert unchecked(u64(chance.state(s.m.g.chance)))==6087631261375482639
+	}
+}
+
+fn _play(async_io:bool) -> ! {
+	let dir=fs.temp_dir()?
+	let id=pairs.the(wire.world_id(ID))
+	let s=_server(1)?
+	assert s.content==11243441892557205492
+	assert auth.enable_persistence(s,dir,id,false,LIMIT,async_io)
+	assert !auth.enable_persistence(s,dir,id,false,LIMIT,async_io)
+	let sums:[u64]=[15188003057436284275,3705399054596751544,7267182239834196860,3600426283117701436,6006660316061133972]
+	for i in 0..5 {
+		if i==3 {
+			assert auth.checkpoint(s,65536)
+			while !auth.poll_checkpoint(s) { assert !pairs.the(s.world).k.failed }
+			let c=wire.keys(1,1,[1000,0,0,0,0,3,0,0])
+			c.tick=3
+			run.inject(s.m,c)
+		}
+		_advance(s,async_io)
+		if !num.FLOAT { assert unchecked(u64(run.checksum(s.m)))==sums[i] }
+	}
+	_confirmed(s)
+	let before=run.checksum(s.m)
+	let duplicate=_server(1)?
+	assert !auth.enable_persistence(duplicate,dir,id,true,LIMIT,false)
+	auth.close(duplicate)
+	auth.close(s)
+	let wrong=_server(2)?
+	assert !auth.enable_persistence(wrong,dir,id,true,LIMIT,false)
+	auth.close(wrong)
+	if async_io {
+		let stopped=_server(1)?
+		assert auth.begin_recovery(stopped,dir,id,LIMIT,false)==journal.Status.Loading
+		let k=pairs.the(stopped.world)
+		assert !auth.step(stopped)
+		let rival=_server(1)?
+		assert auth.begin_recovery(rival,dir,id,LIMIT,false)==journal.Status.Busy
+		auth.close(rival)
+		journal.cancel(k)
+		var status=journal.Status.Loading
+		while status==journal.Status.Loading { status=journal.poll(k) }
+		assert status==journal.Status.Cancelled&&stopped.m.g.tick==0
+		auth.close(stopped)
+	}
+	let back=_server(1)?
+	if async_io {
+		assert auth.begin_recovery(back,dir,id,LIMIT,true)==journal.Status.Loading
+		let w=pairs.the(back.world)
+		assert !auth.step(back)
+		var status=journal.Status.Loading
+		while status==journal.Status.Loading { status=journal.poll(w) }
+		assert status==journal.Status.Ready&&journal.progress(w).frames==2
+	} else { assert auth.enable_persistence(back,dir,id,true,LIMIT,false) }
+	assert auth.finalized(back)==5&&wire.last(back.h.people,1)==1
+	_confirmed(back)
+	assert run.checksum(back.m)==before
+	for i in 0..3 {
+		let bad=net.pair(net.usual_pair())
+		assert auth.attach(back,1,bad[0])
+		let who=id[..]
+		if i==0 { who[1]=7 }
+		net.say(bad[1],wire.world_hello(back.content,who,i==1 ? 6 : 5,i==2 ? 2 : 1))
+		auth.poll(back,1)
+		assert !auth.occupied(back,1)
+	}
+	assert back.rejected==3
+	let pair=net.pair(net.usual_pair())
+	assert auth.attach(back,1,pair[0])
+	net.say(pair[1],wire.world_hello(back.content,id,5,1))
+	auth.poll(back,1)
+	assert back.peers[0].ready
+	auth.broadcast(back)
+	assert net.hear(pair[1])==none
+	_advance(back,async_io)
+	assert auth.finalized(back)==6
+	assert net.hear(pair[1])!=none
+	let invalid=command.new_command()
+	invalid.tick=6
+	run.inject(back.m,invalid)
+	assert !auth.step(back)&&pairs.the(back.world).k.failed&&auth.finalized(back)==6
+	assert pair[1].state()==net.ConnState.Closed
+	auth.close(back)
+}
+
+test "authority journal checkpoints and recovers a confirmed seat" {
+	_play(false)?
+}
+
+test "authority journal gates unfinished writes and pending recovery" {
+	_play(true)?
+}

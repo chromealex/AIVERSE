@@ -183,11 +183,16 @@ fn _take(k: Keeper) -> bool {
 }
 
 // The same while the program does something else; sessions.progress(k.s) says how far it is, sessions.cancel(k.s) stops it.
-fn begin_open(k: Keeper, dir: str, world: [u8]) -> bool {
-	if !_may_begin(k) { return false }
+fn begin_open(k: Keeper, dir: str, world: [u8]) -> bool =
+	begin_status(k, dir, world)==sessions.SessionStep.Wait
+
+// A standby must distinguish a live owner from a failed journal.
+fn begin_status(k: Keeper, dir: str, world: [u8]) -> sessions.SessionStep {
+	if !_may_begin(k) { return sessions.SessionStep.Bad }
 	k.begun = true
-	k.failed = sessions.begin_open(k.s, dir, world)!=sessions.SessionStep.Wait
-	return !k.failed
+	let status = sessions.begin_open(k.s, dir, world)
+	k.failed = status!=sessions.SessionStep.Wait
+	return status
 }
 
 // Ok: the match goes on where it was; Wait: not yet.

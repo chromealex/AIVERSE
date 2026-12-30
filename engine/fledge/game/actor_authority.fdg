@@ -1,4 +1,4 @@
-// Session.cpp character authority for non-persistent arenas. GPU-TWIN and SIMD
+// Session.cpp character authority for arenas and portable worlds. GPU-TWIN and SIMD
 // exempt for serial transport callbacks and command admission. The host owns
 // gameplay and movement. Bind only an already admitted connection to a slot.
 use archive as io
@@ -10,6 +10,7 @@ use game/actor_land as land
 use game/actor_people as people
 use game/actor_wire as wire
 use game/actor_prediction as prediction
+use game/actor_persistence as journal
 use game/headless_actor as arena
 use game/command
 use game/match_run as run
@@ -23,18 +24,74 @@ struct Peer {
 }
 
 struct Server {
+	world:journal.World?
 	m:run.Run, h:host.Host, content:u64, peers:[Peer]
 	rejected:long, staged:bool, feed:commander.Feed?
 }
 
 fn server(m:run.Run,h:host.Host,content:u64) -> Server =
-	Server {m,h,content,peers:[],rejected:0,staged:false,
+	Server {m,h,content,world:none,peers:[],rejected:0,staged:false,
 		feed:h.rules.commanders&&lockstep_mode.SUPPORTED&&h.land==none&&h.regions==none ? commander.feed() : none}
+
+// A portable world owns its directory before peers can join. Streamed
+// levels require a separate asset integrity gate and identity.
+fn _enable(s:Server,id:[u8],budget:long,async_io:bool) -> journal.World? {
+	if s.world!=none||s.m.g.tick!=0||len(s.peers)!=0||s.h.regions==none||s.h.land!=none||s.m.role!=run.Role.Authority { return none }
+	let w=journal.world(s.m,s.h,s.content,id,budget,async_io)
+	s.world=w
+	return w
+}
+
+fn enable_persistence(s:Server,dir:str,id:[u8],resume:bool,budget:long,async_io:bool) -> bool {
+	if let w=_enable(s,id,budget,async_io) { return journal.start(w,dir,resume) }
+	return false
+}
+
+fn begin_recovery(s:Server,dir:str,id:[u8],budget:long,async_io:bool) -> journal.Status {
+	if let w=_enable(s,id,budget,async_io) { return journal.begin(w,dir) }
+	return journal.Status.Busy
+}
+
+fn finalized(s:Server) -> long {
+	if let w=s.world { return w.finalized }
+	return s.m.g.tick
+}
+
+fn _stop(s:Server,w:journal.World) {
+	w.k.failed=true
+	for p in s.peers { p.conn.close() }
+}
+
+fn checkpoint(s:Server,retain:u64) -> bool {
+	if let w=s.world {
+		if journal.blocked(w)||s.staged { return false }
+		if journal.checkpoint(w,retain) { return true }
+		_stop(s,w)
+	}
+	return false
+}
+
+fn poll_checkpoint(s:Server) -> bool {
+	if let w=s.world {
+		if w.k.failed { return false }
+		if !w.k.rests { return true }
+		if journal.rested(w) { return true }
+		if w.k.failed { _stop(s,w) }
+		return false
+	}
+	return true
+}
+
+fn close(s:Server) {
+	for p in s.peers { p.conn.close() }
+	if let w=s.world { journal.close(w) }
+}
 
 fn occupied(s:Server,slot:int) -> bool =
 	any(s.peers,p=>p.slot==slot&&p.conn.state()!=net.ConnState.Closed)
 
 fn attach(s:Server,slot:int,c:net.Conn) -> bool {
+	if let w=s.world { if journal.blocked(w)||w.k.writes { c.close(); return false } }
 	if slot<=0||slot>s.h.people.count||occupied(s,slot)||!wire.supported(s.h) {
 		c.close()
 		return false
@@ -62,7 +119,15 @@ fn _message(s:Server,p:Peer,bytes:[u8]) -> bool {
 	}
 	if !p.ready&&(kind==wire.HELLO||kind==wire.WORLD_HELLO) {
 		let id = io.unsigned(a,0)
-		if kind!=wire.HELLO||!a.ok||io.left(a)!=0||id!=s.content { p.conn.close(); return false }
+		if kind==wire.WORLD_HELLO {
+			if let w=s.world {
+				for b in w.id { if io.wide(a,0,1)!=b { a.ok=false } }
+				let tick=io.wide(a,0,4)
+				let ack=io.wide(a,0,4)
+				if tick>w.finalized||ack>p.last_received { a.ok=false }
+			} else { a.ok=false }
+		}
+		if !a.ok||io.left(a)!=0||id!=s.content { p.conn.close(); return false }
 		p.ready = true
 		return true
 	}
@@ -86,6 +151,13 @@ fn _give(s:Server,c:command.Command) {
 }
 
 fn poll(s:Server,now:long) {
+	if let w=s.world {
+		if journal.blocked(w) { return }
+		if w.k.writes {
+			for p in s.peers { p.conn.update(now) }
+			return
+		}
+	}
 	for p in s.peers {
 		if p.born==0 { p.born = now+1 }
 		p.conn.update(now)
@@ -114,6 +186,10 @@ fn poll(s:Server,now:long) {
 }
 
 fn broadcast(s:Server) {
+	if s.world==none { _publish(s) }
+}
+
+fn _publish(s:Server) {
 	if !any(s.peers,p=>p.ready) { return }
 	if let f = s.feed {
 		for payload in commander.take_frames(f) {
@@ -136,6 +212,9 @@ fn broadcast(s:Server) {
 }
 
 fn step(s:Server) -> bool {
+	if let w=s.world {
+		if journal.blocked(w)||!poll_checkpoint(s) { return false }
+	}
 	if !s.staged {
 		if !run.is_ready_to_step(s.m) { return false }
 		if let f = s.feed {
@@ -159,8 +238,13 @@ fn step(s:Server) -> bool {
 		}
 		s.staged = true
 	}
-	let before = s.m.g.tick
-	if !run.step(s.m) { return false }
+	let before = finalized(s)
+	if let w=s.world {
+		if !journal.advance(w) {
+			if w.k.failed { _stop(s,w) }
+			return false
+		}
+	} else if !run.step(s.m) { return false }
 	s.staged = false
 	let tick = s.m.g.tick
 	let r = s.h.rules
@@ -172,7 +256,7 @@ fn step(s:Server) -> bool {
 			}
 		}
 	}
-	if tick*r.snapshots/r.rate!=(tick-1)*r.snapshots/r.rate { broadcast(s) }
+	if tick*r.snapshots/r.rate!=(tick-1)*r.snapshots/r.rate { _publish(s) }
 	return true
 }
 

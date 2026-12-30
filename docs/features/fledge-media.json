@@ -3,6 +3,11 @@
   "id": "fledge-media",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/actor_persistence.fdg",
+    "engine/fledge/game/actor_server.fdg",
+    "engine/fledge/game/actor_keeper.fdg",
+    "tests/fledge/modules/actor_persistence_test.fdg",
+    "docs/agent-handoffs/fledge-media-authority-journal.md",
     "engine/fledge/game/actor_prediction.fdg",
     "tests/fledge/modules/actor_failover_test.fdg",
     "docs/agent-handoffs/fledge-media-authority-failover.md",
