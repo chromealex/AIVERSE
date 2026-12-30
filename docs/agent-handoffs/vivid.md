@@ -6948,3 +6948,32 @@ Chrome cold/warm age edits at 8 took 1361/333 ms and at 90 took 355/358 ms.
 Both runs covered cheek drags, nose miss, wet motion, freeze and reset.
 First input latency remains variable. Next check age detail in the source
 atlas, Studio and inspector, performance and platform coverage.
+
+### Appearance-only catalog profiles · c678e3e413
+
+Studio initial import, in-place changes and wardrobe assembly now infer
+one VividHead node when the profile has no face selection. Explicit sculpts
+win. Generic bodies and ambiguous heads are left alone. This is a fix to
+the existing native Model adapter. Age and pressure still use the same
+Fledge controls. No inferred face is persisted.
+
+See docs/evidence/vivid-living-face-studio-profile.json for the exact
+command. 9 Mac CTests in 29.20 s including wardrobe implicit/explicit
+parity and Metal age 34 to 8 to 34 without a sculpt. A fresh StudioSession
+reopened the saved profile. MCP, layer edges, 354 skills, Studio typecheck,
+123 dock and 3 Human Creator facade tests passed. Initial web tests lacked
+React. Installed declared packages locally without scripts or lock changes.
+
+Inspected Human Creator 0.2.0 against the catalog SHA-256. Mounted its
+actual appearance window with Studio UI components and bridge in Chrome.
+An ephemeral test adapter forwarded allowlisted calls to StudioSession
+in an isolated character project. First attempt missed two status calls
+and used multiline replies. Added the read calls and compact JSON framing.
+Playwright passed wetness 0.875 undo/redo, save, page reload and Load profile.
+Verified age 12.5, temperature -10, wind -5, frost 0.5, light -0.25,
+left/right pressure 0.25/0.75 and wetness after reload. Reset restored age
+34 and dry skin. Inspected local controls.png. No additional image shipped.
+The one-off browser adapter is local only. This does not verify installed
+plugin discovery or the combined desktop viewport. The catalog package
+declares Studio >=4.1.0 <5.0.0. Verify compatibility with the plugin owner
+before release. Next check full host loading, performance and platforms.

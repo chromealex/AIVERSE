@@ -88,13 +88,20 @@
     },
     "studio": {
       "status": "not_run",
-      "note": "Preview and session tested. Visual panel coverage pending.",
-      "evidence": []
+      "note": "Native sessions, Metal and panel checked separately. Combined desktop viewport and plugin installation pending.",
+      "evidence": [
+        "docs/evidence/vivid-living-face-studio-profile.json",
+        "apps/studio-native/tests/StudioFacialGpuTests.mm"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Human Creator 0.2.0 VIVID Appearance inspector in Chrome with StudioSession. Edited seven portrait values and wetness, checked undo, redo, save, reload and reset. Native Metal preview verified separately.",
+      "evidence": [
+        "docs/agent-handoffs/vivid.md",
+        "apps/studio-native/tests/StudioHumanLookSessionTests.cpp",
+        "docs/evidence/vivid-living-face-studio-profile.json"
+      ]
     },
     "persistence": {
       "status": "pass",
@@ -107,7 +114,7 @@
       "status": "pass",
       "note": "Material detail binding compiled for GLSL and MSL. Verified asymmetric and resting overrides, layered graph budget, neutral bake, native Metal portrait and isolated browser pixel changes.",
       "evidence": [
-        "docs/evidence/vivid-living-face-age-pivot.json",
+        "docs/evidence/vivid-living-face-studio-profile.json",
         "tests/vivid/human_appearance.cpp",
         "docs/agent-handoffs/vivid.md"
       ]
@@ -133,7 +140,7 @@
       "status": "pass",
       "note": "Standalone MCP schema, save, rejected overwrite and reopen with --no-editor. Fledge scalar tests and CPU volume recovery exercised separately.",
       "evidence": [
-        "docs/evidence/vivid-living-face-age-pivot.json",
+        "docs/evidence/vivid-living-face-studio-profile.json",
         "tests/vivid/portrait_mcp.py"
       ]
     },
@@ -152,9 +159,9 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Eight Mac CTests, MCP, layer edges and catalog on f79a9a2c43.",
+      "note": "Nine Mac CTests, MCP, layers, catalog, Studio typecheck and 126 web tests on c678e3e413.",
       "evidence": [
-        "docs/evidence/vivid-living-face-age-pivot.json"
+        "docs/evidence/vivid-living-face-studio-profile.json"
       ]
     },
     "handoff": {
@@ -197,6 +204,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-age-pivot.json"
+    "docs/evidence/vivid-living-face-studio-profile.json"
   ]
 }
