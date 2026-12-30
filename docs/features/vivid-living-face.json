@@ -169,7 +169,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "65da2f7dea records cold and warm Chrome age, gaze and cheek input with studio lighting. Each age edit still links two programs. Full platform coverage pending.",
+      "note": "734d9cc1ce compares 19 identical Iris frames with and without the cached brush pose. Cold age 34 pressure median submission fell from 82 to 22.5 ms in that comparison. Each age edit still links two programs. Full platform coverage pending.",
       "evidence": [
         "tests/vivid/portrait_bench.cjs",
         "docs/evidence/vivid-living-face-material.json",
@@ -191,7 +191,9 @@
         "docs/evidence/vivid-living-face-sculpts.json",
         "docs/evidence/vivid-living-face-transfer-runtime.json",
         "docs/evidence/vivid-living-face-pigment.json",
-        "docs/evidence/vivid-living-face-bust.json"
+        "docs/evidence/vivid-living-face-bust.json",
+        "docs/evidence/vivid-living-face-brush-parity.json",
+        "docs/evidence/vivid-living-face-catalog-strands.json"
       ]
     },
     "platforms": {
@@ -216,7 +218,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "Use transfer_bust.py after transfer_pigment.py to fit the Nobody jersey to the changing Iris or Omar neck. The demo automatically frames the shoulders. The cloth uses baked age targets.",
+      "note": "Use transfer_strands.py after transfer_bust.py for Iris and Omar. The haircut and thinning pattern are shared. Root positions and scalp shadows are fitted per character.",
       "evidence": [
         "demos/vivid-portrait/README.md",
         "demos/vivid-portrait/main.cpp",
@@ -245,12 +247,13 @@
         "docs/evidence/vivid-living-face-sculpts.json",
         "docs/evidence/vivid-living-face-transfer-runtime.json",
         "docs/evidence/vivid-living-face-pigment.json",
-        "docs/evidence/vivid-living-face-bust.json"
+        "docs/evidence/vivid-living-face-bust.json",
+        "docs/evidence/vivid-living-face-catalog-strands.json"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "65da2f7dea verified the two fitted neck rings, closed seams and cloth topology, 38 reproduced Chrome frames, nine Mac tests and signed Studio save/load through linked MCP for both transferred actors.",
+      "note": "734d9cc1ce verified 32,065 scalp roots per actor at five ages, bind normals and tangents, 38 reproduced Chrome frames, nine Mac tests and signed Studio save/load through linked MCP for both transferred actors.",
       "evidence": [
         "docs/evidence/vivid-living-face-youth.json",
         "docs/evidence/vivid-living-face-relief.json",
@@ -271,7 +274,8 @@
         "docs/evidence/vivid-living-face-transfer.json",
         "docs/evidence/vivid-living-face-transfer-runtime.json",
         "docs/evidence/vivid-living-face-pigment.json",
-        "docs/evidence/vivid-living-face-bust.json"
+        "docs/evidence/vivid-living-face-bust.json",
+        "docs/evidence/vivid-living-face-catalog-strands.json"
       ]
     },
     "handoff": {
@@ -314,6 +318,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-bust.json"
+    "docs/evidence/vivid-living-face-catalog-strands.json",
+    "docs/evidence/vivid-living-face-brush-parity.json"
   ]
 }

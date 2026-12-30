@@ -1,0 +1,11 @@
+{
+  "sha": "734d9cc1ceac4a02da4f17a0b983c8d0b4da29a9",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; python3 tests/vivid/portrait_pigment.py build/nb-flow3/live build/age2-iris build/tone-iris build/age2-omar build/tone-omar; export VIVID_REQUIRE_LIGHT=1 VIVID_REQUIRE_BUST=1; for actor in iris omar; do echo \"$actor\"; node tests/vivid/portrait_bench.cjs \"build/nb-preview-v5/$actor-hair\" \"build/output/playwright/$actor-fiber-check\"; python3 -B tests/vivid/portrait_strands.py \"build/fiber-$actor\" \"build/fit-$actor\"; python3 -B tests/vivid/portrait_bust.py \"build/tone-$actor\" \"build/fit-$actor\" \"build/output/playwright/$actor-fiber-check\"; n=0; for img in build/output/playwright/\"$actor-fiber\"/*.png;do cmp \"$img\" \"build/output/playwright/$actor-fiber-check/${img##*/}\";n=$((n+1));done; echo \"$n matching captures $actor\";done; python3 -B -u tests/vivid/portrait_studio.py --studio build/debug/apps/studio-native/NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5 --mcp build/debug/nemimcp --head build/fiber-iris/VividHeads/Female/iris-short.gltf --look build/fiber-iris/looks/iris.json --archive build/portrait-panel/plugin.zip; python3 -B -u tests/vivid/portrait_studio.py --studio build/debug/apps/studio-native/NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5 --mcp build/debug/nemimcp --head build/fiber-omar/VividHeads/Male/omar-short.gltf --look build/fiber-omar/looks/omar.json --archive build/portrait-panel/plugin.zip; ctest -V --test-dir build/debug -R \"^(vivid_face_shape|vivid_human_appearance|vivid_human_import|vivid_human_wardrobe|studio_human_creator|studio_human_appearance_session|studio_facial_gpu|cloth_runtime|shader_graph)$\" --no-tests=error 2>&1 | grep -E \"Test +#|Metal measured blink|tests passed|Total Test time\"; "
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-catalog-strands.log.txt",
+  "sha256": "d4177f9f41e04f733be6d7d45affb9f73918531c1fca9ffdc73cd393b5025ba4"
+}

@@ -7748,3 +7748,26 @@ cold and warm interactions, both profiles via linked Studio MCP and
 nine Mac tests. Next improve the hairline, eye detail and neck shading.
 Platform, performance and release checks remain open. No new frames
 or generated packs uploaded.
+
+### 2026-12-31 · Catalog scalp strands · 734d9cc1ce
+
+tools/vivid-creator/transfer_strands.py binds 32,065 sampled scalp
+ribbons per head to stable barycentric coordinates, reorients the
+source curves, retains four optical samples per vertex and shades
+the recipient scalp tiles. Both portraits share the same haircut
+and thinning pattern. Source topology and position distinguish
+scalp fibres from facial hair. The original brows and lashes remain.
+The first bind mixed two unit normals into a shorter vector. The
+final export rescales all corresponding morph directions together.
+
+The initial dense groom submitted Iris cheek edits at age 34 in
+82 ms median on cold Chrome. Sharing HumanFaceBrushPreview for
+catalog identities lowered that to 22.5 ms with 19 matching frames.
+This comparison preceded the normal correction. The final packs
+still add about 40 MiB each and age changes link two programs.
+
+The initial recording collided with an existing evidence ID. Reran with a unique ID.\ndocs/evidence/vivid-living-face-catalog-strands.json covers five ages per head,
+root distance, tangent frame, collar, 38 reproduced Chrome frames,
+two linked Studio profile round trips and nine Mac tests.
+Next improve eyes, brows and neck shading. Platform, performance and
+release checks remain open. No generated packs or new frames uploaded.
