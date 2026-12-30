@@ -43,7 +43,11 @@
     "engine/cloth/VolumeTypes.inc",
     "engine/cloth/VolumeStep.inc",
     "tests/vivid/human_wardrobe.cpp",
-    "apps/studio-native/tests/StudioHumanLookSessionTests.cpp"
+    "apps/studio-native/tests/StudioHumanLookSessionTests.cpp",
+    "apps/studio-web/src/App.tsx",
+    "apps/studio-web/src/nestedDock.ts",
+    "apps/studio-web/tests/pluginWindows.test.mjs",
+    "tests/vivid/portrait_studio.py"
   ],
   "traits": {
     "editable": true,

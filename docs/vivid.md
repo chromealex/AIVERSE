@@ -2370,6 +2370,17 @@ Other meshes require an explicit facial selection. The inferred selection
 is transient. Saving the profile keeps it portable and preserves manual
 sculpts when supplied. Each age edit starts from the original mesh.
 
+The MCP window ID is `plugin:human-creator/appearance`. With the plugin
+enabled, query `editor_windows`, open the panel through `editor_ui` and
+poll `editor_ui_state` before interacting. The linked desktop test uses a
+temporary project, the signed archive from the Studio catalog and a local
+Iris head with its referenced textures and binary beside it.
+
+```sh
+python3 tests/vivid/portrait_studio.py --studio "$STUDIO" --mcp "$MCP" \
+  --archive "$HUMAN_CREATOR_ZIP" --head "$IRIS_HEAD" --look "$IRIS_LOOK"
+```
+
 From 8 to 24 the lowerFaceHeight control shortens the lower face around
 the eye line and fades out at the collar. orbitalScale adjusts the eye area
 and lids together. The juvenile offsets on these controls, mouth width,

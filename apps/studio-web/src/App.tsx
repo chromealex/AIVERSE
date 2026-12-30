@@ -10,7 +10,7 @@ import { ChevronDown, Search, Settings2 } from 'lucide-react';
 import { invoke, nativeConnected, nativeWindowAction, nativeWindowResize, onNativeEvent } from './bridge';
 import { parseUiAutomation, runUiAutomation } from './uiAutomation';
 import {
-  STUDIO_PANEL_TITLES, STUDIO_PANEL_HOME, isStudioPanel, availableStudioPanels, gatedPanels, setPanelAvailable, pluginPanels, DOCK_PRESET_EVENT, closeTab, dockStacks, panelStack, reopenTab
+  STUDIO_PANEL_TITLES, STUDIO_PANEL_HOME, isStudioPanel, availableStudioPanels, studioPanelInventory, gatedPanels, setPanelAvailable, pluginPanels, DOCK_PRESET_EVENT, closeTab, dockStacks, panelStack, reopenTab
 } from './nestedDock';
 import {
   WORKSPACES, WORKSPACE_INFO, readActiveWorkspace, readWorkspaceDock, saveActiveWorkspace,
@@ -164,7 +164,7 @@ export default function App() {
   }, [connected, projectPath]);
   useEffect(() => {
     if (!connected || FLOAT) return;
-    const windows=availableStudioPanels().map(id=>{
+    const windows=studioPanelInventory().map(id=>{
       const group=WORKSPACES.find(key=>{
         const {left,center,right,bottom}=WORKSPACE_INFO[key];
         return [...left,...center,...right,...bottom].includes(id);
@@ -172,7 +172,7 @@ export default function App() {
       return {id,title:STUDIO_PANEL_TITLES[id],group,open:!!(panelStack(dock,id)||floatOwner(floating,id))};
     });
     void invoke('studio.panelInventory',{windows}).catch(console.warn);
-  },[connected,dock,floating,panelGate]);
+  },[connected,dock,floating,panelGate,pluginWindows,locale]);
   const panelIds = useMemo(() => treePanels(dock), [dock]);
   const watchPlay = !FLOAT || panelIds.some(id => ['hierarchy','inspector','scripts','console'].includes(id));
   const [game,setGame] = useStudioGameState(connected && !!snapshot?.project.path && watchPlay,
