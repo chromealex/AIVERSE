@@ -178,6 +178,22 @@ async function run(browser) {
         'in GL upload calls', median(steps,'uploadMs'), 'to submit', median(steps,'submit'));
     }
     await page.evaluate(edit, ['age', 34]);
+    if (measured) {
+      // Switching age with the brush and eye pose already active must
+      // resolve exactly as editing the same pose on a fresh age bind.
+      const surface=page.locator('canvas');
+      const rest=await surface.screenshot();
+      await page.evaluate(edit,['press',75]);
+      await page.evaluate(edit,['gaze',-9]);
+      const reference=await surface.screenshot();
+      assert(!rest.equals(reference));
+      for(const age of [8,90,58,34])await page.evaluate(edit,['age',age]);
+      assert(reference.equals(await surface.screenshot()),'stale cheek or eye pose after changing age');
+      await page.evaluate(edit,['gaze',0]);
+      await page.evaluate(edit,['press',0]);
+      assert(rest.equals(await surface.screenshot()),'preview did not recover its neutral pose');
+      console.log(visit,'active pressure and gaze round trip across ages passed');
+    }
     await checkRecovery(page, visit+' dry');
     // Nine percent at 20 C leaves film above the wet threshold but below
     // sliding onset, so a moving droplet cannot satisfy the recovery check.

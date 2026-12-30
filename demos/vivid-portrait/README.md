@@ -95,3 +95,12 @@ the three-second sample the beads adhere, so they cannot account for
 frame changes during release. Pressure must reuse the wet program too.
 At maximum moisture hold either cheek while smiling and watch the
 beads continue moving as the colour returns after release.
+
+For the measured head, a per-actor brush snapshot retains the resolved
+age vertices and the set of vertices near each cheek. A drag reuses
+the authoring field for these vertices, including hair and points whose
+normal samples reach the contact. Gaze runs on the sampled pose.
+Changing age rebuilds both contact regions. The catalog face still uses
+the full authoring pass because its proportions and brush displacement
+are evaluated together. The benchmark checks a round trip through ages
+8, 90, 58 and 34 with pressure and gaze active, then exact release.

@@ -35,6 +35,16 @@ struct Settings { float age=34,pressure=0,wetness=0,light=0,celsius=20; int expr
     vivid::CheekTouch grip{};
 };
 struct Contact {
+#ifdef NEMI_PORTRAIT_MEASURED
+    vivid::HumanFaceBrushPreview brushes;
+    void capture(const render::Model& head,float age,const vivid::HumanFaceShape& shape){
+        vivid::HumanFaceShape regions;
+        regions.meshes={"VividHead"};
+        regions.ageTargets=shape.ageTargets;
+        for(bool left:{false,true})vivid::appendCheekContact(regions,{},left,age);
+        brushes.capture(head,regions);
+    }
+#endif
     std::array<vivid::CheekMotion,2> cheeks;
     std::array<render::float3,2> uploaded{};
     std::array<bool,2> present{};
@@ -91,7 +101,11 @@ void refresh(render::float3 viewer){
 #ifdef NEMI_PORTRAIT_MEASURED
         vivid::HumanFaceShape selection;
         selection.meshes={"VividHead"};
-        vivid::applyHumanFaceShape(*visible,vivid::resolveHumanAge(selection,&look,original.get()));
+        auto initial=vivid::resolveHumanAge(selection,&look,original.get());
+        contact.capture(*original,settings.age,initial);
+        const auto bounds=contact.brushes.sample(initial.landmarks,visible->vertices);
+        visible->boundsMin=bounds.first;
+        visible->boundsMax=bounds.second;
 #endif
         if(!vivid::aimHumanPortraitEyes(*visible,viewer,settings.gaze))throw std::runtime_error("Missing portrait sockets");
         vivid::applyHumanAppearance(*visible,look);
@@ -101,25 +115,34 @@ void refresh(render::float3 viewer){
     }else{
         // Use the Studio preview contract. Keep the texture and index handles.
         if(moved || settings.gaze!=applied.gaze || settings.age!=applied.age || settings.pressure!=applied.pressure){
-            auto work=std::make_unique<render::Model>(*original);
             vivid::HumanFaceShape selection;
             selection.meshes={"VividHead"};
             auto geometry=look;
             if(contact.cheeks[0].remaining)geometry.values["portrait.pressLeft"]=0;
-            auto shape=vivid::resolveHumanAge(selection,&geometry,work.get());
+            auto shape=vivid::resolveHumanAge(selection,&geometry,original.get());
             for(int i=0;i<2;++i){
                 const auto& stream=contact.cheeks[i];
                 if(stream.remaining)vivid::appendCheekContact(shape,stream.sample,i==0,studioPortrait?settings.age:0.f);
                 contact.present[i]=stream.remaining!=0;
                 contact.uploaded[i]=stream.sample.offset;
             }
+#ifdef NEMI_PORTRAIT_MEASURED
+            if(settings.age!=applied.age)contact.capture(*original,settings.age,shape);
+            const auto bounds=contact.brushes.sample(shape.landmarks,visible->vertices);
+            visible->boundsMin=bounds.first;
+            visible->boundsMax=bounds.second;
+#else
+            // Catalog proportion fields and pressure share one nonlinear pass.
+            auto work=std::make_unique<render::Model>(*original);
             vivid::applyHumanFaceShape(*work,shape);
-            if(!vivid::aimHumanPortraitEyes(*work,viewer,settings.gaze))throw std::runtime_error("Missing shaped sockets");
-            if(!device->waitForResourceIdle())device->waitIdle();
-            device->updateBuffer(visible->vb,work->vertices.data(),
-                                 work->vertices.size()*sizeof(render::ModelVertex));
+            visible->vertices.swap(work->vertices);
             visible->boundsMin=work->boundsMin;
             visible->boundsMax=work->boundsMax;
+#endif
+            if(!vivid::aimHumanPortraitEyes(*visible,viewer,settings.gaze))throw std::runtime_error("Missing shaped sockets");
+            if(!device->waitForResourceIdle())device->waitIdle();
+            device->updateBuffer(visible->vb,visible->vertices.data(),
+                                 visible->vertices.size()*sizeof(render::ModelVertex));
             visible->markGeometryChanged();
         }
         if(settings.age!=applied.age || settings.pressure!=applied.pressure ||

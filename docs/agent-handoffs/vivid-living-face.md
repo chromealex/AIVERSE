@@ -100,3 +100,10 @@ Read the auxiliary Nobody root sets beyond the initial hair prefix.
 Check the 24-year stubble, elder curls and moustache, plus front and
 temple coverage. Compare the four anchors against the gaze pass, check
 geometry outside the groom, payload size and cold and warm interaction.
+
+### Measured contact preview
+
+Reuse the age-resolved bind pose for cheek edits in the HTML5 viewer.
+Share the authoring deformation field and derivative samples. Compare
+full and sparse output, reset, two simultaneous contacts, age changes,
+cold and warm latency against the dense groom.

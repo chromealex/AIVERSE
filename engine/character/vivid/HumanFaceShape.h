@@ -1,5 +1,6 @@
 #pragma once
 #include "HumanAppearance.h"
+#include <memory>
 namespace nemi::vivid {
 // Topology-preserving identity edits in the selected head's world bind frame.
 // Landmarks use normalized head bounds; photo XY landmarks preserve depth.
@@ -35,6 +36,20 @@ struct HumanLookPreset {
 const HumanFaceShape* portraitSelection(const render::Model&,const HumanFaceShape* authored);
 // Resolve from the original profile on each edit. Never save derived offsets.
 HumanFaceShape resolveHumanAge(HumanFaceShape shape,const HumanAppearance* look,const render::Model* source=nullptr);
+// A static preview of a single unskinned portrait. Capture from the bind
+// model with resolved age targets before applying gaze. Up to 32 regions
+// share one mask. Only landmark destinations and strengths can vary
+// until the next capture. Does not edit export morphs.
+class HumanFaceBrushPreview {
+    struct Snapshot;
+    std::shared_ptr<const Snapshot> snapshot_;
+public:
+    void capture(const render::Model&,const HumanFaceShape& regions);
+    // Returns conservative world bind bounds for the sampled stream.
+    std::pair<render::float3,render::float3> sample(
+                const std::vector<HumanFaceShape::Landmark>&,
+                std::vector<render::ModelVertex>& output) const;
+};
 void applyHumanFaceShape(render::Model&,const HumanFaceShape&);
 // A scan supplies sparse surface correspondences in aligned world coordinates.
 // This is bounded template fitting, not topology/rig generation from a scan.

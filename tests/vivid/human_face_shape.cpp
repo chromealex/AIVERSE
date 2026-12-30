@@ -120,6 +120,69 @@ int main(){try{
    vivid::applyHumanFaceShape(source,resolved);
    const auto delta=source.vertices.front().pos-before;
    check(std::abs(delta.x-.02f)<1e-5f && std::abs(delta.y-.03f)<1e-5f,"identity and age must coexist");
+   // Static preview must use the export field, including derivative-only
+   // taps, simultaneous brushes, a release and a new identity capture.
+   const auto frame=vivid::humanFacePickSurface(source,portrait);
+   const auto id=*std::max_element(source.indices.begin(),source.indices.end(),
+       [&](auto a,auto b){return source.vertices[a].pos.y<source.vertices[b].pos.y;});
+   const auto v=source.vertices.at(id).pos;
+   const auto extent=frame.hi-frame.lo;
+   const render::float3 center{(v.x-frame.lo.x)/extent.x,(v.y-frame.lo.y)/extent.y,(v.z-frame.lo.z)/extent.z};
+   auto region=portrait;
+   const auto edge=center+render::float3{.01001f,0,0};
+   region.landmarks={{center,center,.15f,1},{edge,edge,.01f,1}};
+   vivid::HumanFaceBrushPreview preview;
+   preview.capture(source,region);
+   std::vector<render::ModelVertex> output;
+   for(int mask:{1,2,3,0}){
+    auto sample=portrait;
+    for(int i=0;i<2;++i)if(mask&(1<<i)){
+     auto l=region.landmarks[i];
+     l.to.z-=.03f;
+     sample.landmarks.push_back(l);
+    }
+    auto coverage=region;
+    if(mask==2)coverage.landmarks.erase(coverage.landmarks.begin());
+    coverage.ageTargets=resolved.ageTargets;
+    sample.ageTargets=resolved.ageTargets;
+    preview.capture(source,coverage);
+    auto full=source;
+    vivid::applyHumanFaceShape(full,sample);
+    const auto [low,high]=preview.sample(sample.landmarks,output);
+    check(low.z<=output[id].pos.z && high.z>=output[id].pos.z,"contact bounds");
+    check(output.size()==full.vertices.size(),"preview size");
+    if(mask==1)check(output[id].pos.z<v.z,"brush did not move the selected point");
+    for(size_t i=0;i<output.size();++i){
+     const auto& a=full.vertices[i];const auto& b=output[i];
+     check(length(a.pos-b.pos)<1e-7f && length(a.nrm-b.nrm)<1e-7f &&
+           a.tangent.x==b.tangent.x && a.tangent.y==b.tangent.y &&
+           a.tangent.z==b.tangent.z && a.tangent.w==b.tangent.w,"sparse brush drift");
+    }
+   }
+   auto last=region;
+   last.landmarks.resize(32,region.landmarks.front());
+   last.landmarks.back()=region.landmarks.front();
+   for(size_t i=0;i<31;++i)last.landmarks[i].from={.5f,.5f,.5f};
+   preview.capture(source,last);
+   auto stroke=last.landmarks.back();
+   stroke.to.z-=.03f;
+   preview.sample({stroke},output);
+   check(output[id].pos.z<v.z,"highest brush bit ignored");
+   auto invalid=last;
+   invalid.landmarks.push_back(stroke);
+   bool overflow=false;
+   try{preview.capture(source,invalid);}catch(const std::invalid_argument&){overflow=true;}
+   check(overflow,"portrait mask overflow");
+   preview.sample({stroke},output);
+   auto outside=region.landmarks.front();
+   outside.radius+=.01f;
+   bool rejected=false;
+   try{preview.sample({outside},output);}catch(const std::invalid_argument&){rejected=true;}
+   check(rejected,"stale brush cache");
+   source.vertices[id].pos.z+=.02f;
+   preview.capture(source,region);
+   preview.sample({},output);
+   check(output[id].pos.z==source.vertices[id].pos.z,"stale neutral pose");
    source.meshes.front().morphTargetNames.pop_back();
    bool missing=false;
    try{(void)vivid::resolveHumanAge(actor,&look,&source);}catch(const std::invalid_argument&){missing=true;}

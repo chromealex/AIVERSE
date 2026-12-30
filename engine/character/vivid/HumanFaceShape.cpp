@@ -36,11 +36,20 @@ float3 vector(const Json& j){require(j.isArray()&&j.size()==3,"Facial landmark r
 Json json(float3 v){auto a=Json::array();for(float f:{v.x,v.y,v.z})a.push(Json::number(double(f),8));return a;}
 struct Point {uint32_t vertex;mat4 bind;};
 struct Surface {std::vector<Point> points;float3 lo{1e30f,1e30f,1e30f},hi{-1e30f,-1e30f,-1e30f};};
+// Use the resolved vertex stream without copying the model or its morph
+// tables. All vertices in this selection share the same rigid bind matrix.
+struct RigidSelection {
+ const std::vector<ModelVertex>& vertices;
+ std::vector<uint32_t> ids;
+};
 // SIMD: exempt — shared indices require first-visit ordering across LODs and skin palettes.
-Surface surface(const Model& m,const std::vector<std::string>& names,bool includeLods=false){Surface out;std::set<std::string> found;std::vector<bool> seen(m.vertices.size());
+Surface surface(const Model& m,const std::vector<std::string>& names,bool includeLods=false,
+                RigidSelection* rigid=nullptr){
+ const auto& vertices=rigid?rigid->vertices:m.vertices;
+ Surface out;std::set<std::string> found;std::vector<bool> seen(m.vertices.size());
  for(size_t ni=0;ni<m.nodes.size();++ni){const auto& n=m.nodes[ni];if(n.mesh<0)continue;const auto& mesh=m.meshes.at(size_t(n.mesh));if(!names.empty()&&std::find(names.begin(),names.end(),mesh.name)==names.end())continue;found.insert(mesh.name);
   std::vector<int> levels{n.mesh};if(includeLods)for(const auto& lod:mesh.lods)levels.push_back(lod.mesh);
-  for(int level:levels){for(const auto& p:m.meshes.at(size_t(level)).primitives)for(uint32_t ii=0;ii<p.indexCount;++ii){const auto id=m.indices.at(p.firstIndex+ii);if(seen.at(id))continue;seen[id]=true;const auto& v=m.vertices[id];auto bind=m.bindWorld.at(ni);
+  for(int level:levels){for(const auto& p:m.meshes.at(size_t(level)).primitives)for(uint32_t ii=0;ii<p.indexCount;++ii){const auto id=m.indices.at(p.firstIndex+ii);if(seen.at(id))continue;seen[id]=true;const auto& v=vertices[id];auto bind=m.bindWorld.at(ni);
    if(n.skin>=0&&!p.jointPalette.empty()){for(auto& x:bind.m)x=0;const auto& skin=m.skins.at(size_t(n.skin));const float total=float(v.weights[0])+v.weights[1]+v.weights[2]+v.weights[3];require(total>0,"Unweighted face vertex");for(int k=0;k<4;++k)if(v.weights[k]){const auto j=p.jointPalette.at(v.joints[k]);auto b=m.bindWorld.at(size_t(skin.joints.at(j)))*skin.inverseBind.at(j);for(int c=0;c<16;++c)bind.m[c]+=b.m[c]*v.weights[k]/total;}}
    // The portrait library stores the skin first. Fitted hair follows edits
    // without changing the frame used to locate the mouth, eyes and nose.
@@ -48,7 +57,8 @@ Surface surface(const Model& m,const std::vector<std::string>& names,bool includ
     const auto world=bind.transformPoint(v.pos);
     out.lo=min3(out.lo,world);out.hi=max3(out.hi,world);
    }
-   out.points.push_back({id,bind});
+   if(rigid)rigid->ids.push_back(id);
+   else out.points.push_back({id,bind});
   }}
   // The fitted shirt culls covered skin triangles on unskinned age
   // meshes. Their bind span still defines the normalized sculpt frame.
@@ -59,12 +69,12 @@ Surface surface(const Model& m,const std::vector<std::string>& names,bool includ
    for(size_t i=0;i<skin.vertexCount;++i){
     const size_t id=skin.firstVertex+i;
     if(seen.at(id))continue;
-    const auto world=m.bindWorld.at(ni).transformPoint(m.vertices.at(id).pos);
+    const auto world=m.bindWorld.at(ni).transformPoint(vertices.at(id).pos);
     out.lo=min3(out.lo,world);out.hi=max3(out.hi,world);
    }
   }
  }
- for(const auto& name:names)require(found.contains(name),"Selected facial mesh missing");require(!out.points.empty(),"Empty facial surface");return out;
+ for(const auto& name:names)require(found.contains(name),"Selected facial mesh missing");require(rigid?!rigid->ids.empty():!out.points.empty(),"Empty facial surface");return out;
 }
 float3 normalized(float3 p,const Surface& s){return {(p.x-s.lo.x)/(s.hi.x-s.lo.x),(p.y-s.lo.y)/(s.hi.y-s.lo.y),(p.z-s.lo.z)/(s.hi.z-s.lo.z)};}
 }
@@ -182,7 +192,7 @@ void projectCornea(const Model& model,const Primitive& part,std::vector<ModelVer
  }
 }
 
-void applyIdentities(Model& model,const HumanFaceShape& shape) {
+std::vector<ModelVertex> blendIdentities(const Model& model,const HumanFaceShape& shape) {
  // Resolve all targets and vertex ranges before publishing a single change.
  std::set<int> levels;
  for(const auto& name:shape.meshes){
@@ -250,7 +260,10 @@ void applyIdentities(Model& model,const HumanFaceShape& shape) {
       model.materials[part.material].name=="Eyes")projectCornea(model,part,vertices);
   }
  }
- model.vertices.swap(vertices);
+ return vertices;
+}
+void applyIdentities(Model& model,const HumanFaceShape& shape) {
+ model.vertices=blendIdentities(model,shape);
  model.markGeometryChanged();
  model.finalize();
 }
@@ -344,18 +357,16 @@ HumanFaceShape resolveHumanAge(HumanFaceShape shape,const HumanAppearance* look,
 #endif
  return shape;
 }
-// GPU-TWIN: exempt — editor recipe application needs the CPU bind mesh for picking and export.
-// SIMD: exempt — scattered skin bindings and sparse landmark neighborhoods vary per selected point.
-void applyHumanFaceShape(Model& model,const HumanFaceShape& recipe){
- auto checked=HumanFaceShape::fromJson(recipe.toJson());
- checked.ageTargets=recipe.ageTargets;
- if(!checked.identities.empty() || !checked.ageTargets.empty())applyIdentities(model,checked);
- bool active=false;for(const auto& [k,v]:recipe.values)active|=v!=0;
- const bool proportions=active;
- for(const auto& l:recipe.landmarks)active|=l.weight>0&&length(l.to-l.from)>0;if(!active)return;const auto s=surface(model,recipe.meshes,true);const auto extent=s.hi-s.lo;require(extent.x>1e-5f&&extent.y>1e-5f&&extent.z>1e-5f,"Facial mesh has degenerate bounds");
+namespace {
+// Both the export path and the transient preview use exactly the same
+// displacement, four derivative samples and tangent frame transform.
+template<class Visit,class Record>
+void deformSurface(std::vector<ModelVertex>& vertices,const Surface& s,
+                   const HumanFaceShape& recipe,bool proportions,Visit visit,Record record){
+ const auto extent=s.hi-s.lo;
  auto value=[&](const char* key){auto i=recipe.values.find(key);return i==recipe.values.end()?0.f:i->second;};
  // Four field samples per vertex share the same controls and mesh selection.
- const bool portrait=checked.isPortraitLibrary();
+ const bool portrait=recipe.isPortraitLibrary();
  const float lowerFaceHeight=value("lowerFaceHeight"), orbitalScale=value("orbitalScale"), width=value("width");
  const float jawWidth=value("jawWidth"), cheekWidth=value("cheekWidth"), noseWidth=value("noseWidth");
  const float mouthWidth=value("mouthWidth"), earWidth=value("earWidth"), height=value("height");
@@ -406,16 +417,143 @@ void applyHumanFaceShape(Model& model,const HumanFaceShape& recipe){
   touched|=offset.x!=0 || offset.y!=0 || offset.z!=0;
   r+=offset;return float3{s.lo.x+r.x*extent.x,s.lo.y+r.y*extent.y,s.lo.z+r.z*extent.z};
  };
- // surface emits each vertex once, even across primitives and LODs.
- std::vector<mat4> transforms(model.vertices.size());std::vector<bool> changed(model.vertices.size());
- for(const auto& point:s.points){auto& out=model.vertices[point.vertex];const auto v=out;bool touched=proportions;
-  const auto p=point.bind.transformPoint(v.pos),q=field(p,touched);const float epsilon=extent.y*.0001f;mat4 local;
-  for(int c=0;c<3;++c){const auto axis=point.bind.transformDir({c==0?1.f:0,c==1?1.f:0,c==2?1.f:0});const auto delta=(field(p+axis*epsilon,touched)-q)*(1/epsilon);local.at(0,c)=delta.x;local.at(1,c)=delta.y;local.at(2,c)=delta.z;}
+ visit([&](uint32_t id,const mat4& bind,const mat4* inverse){
+  auto& out=vertices[id];
+  const auto v=out;
+  bool touched=proportions;
+  const auto p=bind.transformPoint(v.pos),q=field(p,touched);
+  const float epsilon=extent.y*.0001f;
+  mat4 local;
+  for(int c=0;c<3;++c){
+   const auto axis=bind.transformDir({c==0?1.f:0,c==1?1.f:0,c==2?1.f:0});
+   const auto delta=(field(p+axis*epsilon,touched)-q)*(1/epsilon);
+   local.at(0,c)=delta.x;local.at(1,c)=delta.y;local.at(2,c)=delta.z;
+  }
   // Check all four taps first. A brush just outside the vertex can
   // still change its derivative, hence its normal and morph frame.
-  if(!touched)continue;
-  const auto inv=point.bind.inverse();auto jacobian=inv*local;out.pos=inv.transformPoint(q);out.nrm=normalize(jacobian.normalMatrix().transformDir(v.nrm));const auto tangent=normalize(jacobian.transformDir({v.tangent.x,v.tangent.y,v.tangent.z}));out.tangent={tangent.x,tangent.y,tangent.z,v.tangent.w};transforms[point.vertex]=jacobian;changed[point.vertex]=true;
- }
+  if(!touched)return;
+  const auto inv=inverse?*inverse:bind.inverse();
+  const auto jacobian=inv*local;
+  out.pos=inv.transformPoint(q);
+  out.nrm=normalize(jacobian.normalMatrix().transformDir(v.nrm));
+  const auto tangent=normalize(jacobian.transformDir({v.tangent.x,v.tangent.y,v.tangent.z}));
+  out.tangent={tangent.x,tangent.y,tangent.z,v.tangent.w};
+  record(id,jacobian);
+ });
+}
+}
+
+struct HumanFaceBrushPreview::Snapshot {
+    std::vector<ModelVertex> neutral;
+    HumanFaceShape regions;
+    Surface patch;
+    mat4 bind,inverse;
+    // Keep an overlap vertex once even during a simultaneous grip.
+    struct Candidate {uint32_t id,mask;};
+    std::vector<Candidate> candidates;
+    float3 lo{1e30f,1e30f,1e30f},hi{-1e30f,-1e30f,-1e30f};
+};
+
+// GPU-TWIN: exempt — constructs the CPU bind selection for an editor pose.
+// SIMD: exempt — indexed points and a variable list of brush supports.
+void HumanFaceBrushPreview::capture(const Model& model,const HumanFaceShape& regions){
+    require(regions.isPortraitLibrary() && !regions.landmarks.empty() &&
+            regions.landmarks.size()<=32 && regions.values.empty() && regions.identities.empty(),
+            "Expected portrait brush regions");
+    (void)HumanFaceShape::fromJson(regions.toJson());
+    const mat4* bind=nullptr;
+    for(size_t i=0;i<model.nodes.size();++i){
+        const auto& node=model.nodes[i];
+        if(node.mesh<0)continue;
+        require(model.meshes.at(node.mesh).name=="VividHead","Expected standalone head");
+        require(!bind && node.skin<0,"Preview requires one unskinned portrait");
+        bind=&model.bindWorld.at(i);
+    }
+    require(bind,"Missing portrait mesh");
+    auto next=std::make_shared<Snapshot>();
+    next->regions=regions;
+    next->bind=*bind;
+    next->inverse=bind->inverse();
+    next->neutral=regions.ageTargets.empty()?model.vertices:blendIdentities(model,regions);
+    RigidSelection selection{next->neutral,{}};
+    selection.ids.reserve(model.vertices.size());
+    auto& patch=next->patch;
+    patch=surface(model,regions.meshes,true,&selection);
+    const auto extent=patch.hi-patch.lo;
+    require(extent.x>1e-5f&&extent.y>1e-5f&&extent.z>1e-5f,"Degenerate portrait");
+    // A vertex outside the brush can still have a derivative tap inside.
+    // Enlarge the normalized support by the longest transformed tap.
+    float margin=0;
+    for(int c=0;c<3;++c){
+        const auto d=bind->transformDir({c==0?1.f:0,c==1?1.f:0,c==2?1.f:0})*(extent.y*.0001f);
+        margin=std::max(margin,length(float3{d.x/extent.x,d.y/extent.y,d.z/extent.z}));
+    }
+    for(const auto id:selection.ids){
+        const auto world=bind->transformPoint(next->neutral[id].pos);
+        next->lo=min3(next->lo,world);
+        next->hi=max3(next->hi,world);
+        const auto q=normalized(world,patch);
+        uint32_t mask=0;
+        for(size_t i=0;i<regions.landmarks.size();++i){
+            const auto& region=regions.landmarks[i];
+            const auto delta=q-region.from;
+            const float radius=region.radius+margin+.00001f;
+            if(dot(delta,delta)<=radius*radius)mask|=uint32_t(1)<<i;
+        }
+        if(mask)next->candidates.push_back({id,mask});
+    }
+    snapshot_=std::move(next);
+}
+
+std::pair<float3,float3> HumanFaceBrushPreview::sample(const std::vector<HumanFaceShape::Landmark>& strokes,
+                                  std::vector<ModelVertex>& output) const{
+    require(bool(snapshot_),"Missing portrait snapshot");
+    const auto& snap=*snapshot_;
+    auto shape=snap.regions;
+    shape.landmarks=strokes;
+    (void)HumanFaceShape::fromJson(shape.toJson());
+    const auto& regions=snap.regions.landmarks;
+    uint32_t active=0;
+    for(const auto& l:strokes){
+        const auto match=std::find_if(regions.begin(),regions.end(),
+            [&](const auto& region){
+                return region.radius==l.radius && region.from.x==l.from.x &&
+                       region.from.y==l.from.y && region.from.z==l.from.z;
+            });
+        require(match!=regions.end(),"Brush outside captured regions");
+        active|=uint32_t(1)<<(match-regions.begin());
+    }
+    output=snap.neutral;
+    auto lo=snap.lo,hi=snap.hi;
+    auto visit=[&](auto apply){
+        for(const auto& point:snap.candidates)
+            if(point.mask&active)apply(point.id,snap.bind,&snap.inverse);
+    };
+    if(active)deformSurface(output,snap.patch,shape,false,visit,[&](uint32_t id,const mat4&){
+        const auto world=snap.bind.transformPoint(output[id].pos);
+        lo=min3(lo,world);
+        hi=max3(hi,world);
+    });
+    return {lo,hi};
+}
+
+// GPU-TWIN: exempt — editor recipe application needs the CPU bind mesh for picking and export.
+// SIMD: exempt — scattered skin bindings and sparse landmark neighborhoods vary per selected point.
+void applyHumanFaceShape(Model& model,const HumanFaceShape& recipe){
+ auto checked=HumanFaceShape::fromJson(recipe.toJson());
+ checked.ageTargets=recipe.ageTargets;
+ if(!checked.identities.empty() || !checked.ageTargets.empty())applyIdentities(model,checked);
+ bool active=false;for(const auto& [k,v]:recipe.values)active|=v!=0;
+ const bool proportions=active;
+ for(const auto& l:recipe.landmarks)active|=l.weight>0&&length(l.to-l.from)>0;if(!active)return;const auto s=surface(model,recipe.meshes,true);const auto extent=s.hi-s.lo;require(extent.x>1e-5f&&extent.y>1e-5f&&extent.z>1e-5f,"Facial mesh has degenerate bounds");
+ // surface emits each vertex once, even across primitives and LODs.
+ std::vector<mat4> transforms(model.vertices.size());std::vector<bool> changed(model.vertices.size());
+ auto visit=[&](auto apply){
+  for(const auto& point:s.points)apply(point.vertex,point.bind,nullptr);
+ };
+ deformSurface(model.vertices,s,recipe,proportions,visit,[&](uint32_t id,const mat4& jacobian){
+  transforms[id]=jacobian;changed[id]=true;
+ });
  for(auto& mesh:model.meshes)for(auto& p:mesh.primitives)if(p.morphAliasMesh<0)for(int target=0;target<p.morphTargets;++target)for(uint32_t i=0;i<p.vertexCount;++i)if(changed.at(p.firstVertex+i)){const size_t offset=(size_t(target)*p.vertexCount+i)*6;require(offset+6<=p.morphDeltas.size(),"Facial CPU morph deltas missing");auto& d=p.morphDeltas;const auto& t=transforms[p.firstVertex+i];const auto a=t.transformDir({d[offset],d[offset+1],d[offset+2]}),b=t.normalMatrix().transformDir({d[offset+3],d[offset+4],d[offset+5]});d[offset]=a.x;d[offset+1]=a.y;d[offset+2]=a.z;d[offset+3]=b.x;d[offset+4]=b.y;d[offset+5]=b.z;}
  model.markGeometryChanged();model.finalize();
 }

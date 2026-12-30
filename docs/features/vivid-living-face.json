@@ -140,7 +140,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Chrome on M3 Ultra, seven warm age edits. Profiling showed 16 to 7 program links and median submission from 137.9 to 81.9 ms. Dry pressure and light reuse programs. Native frame costs and wider performance coverage pending.",
+      "note": "Chrome on M3 Ultra, seven warm age edits. Profiling showed 16 to 7 program links and median submission from 137.9 to 81.9 ms. Dry pressure and light reuse programs. Compare local contact edits to full age and groom rebuilds at 8, 34 and 90. Native frame costs and wider performance coverage pending.",
       "evidence": [
         "tests/vivid/portrait_bench.cjs",
         "docs/evidence/vivid-living-face-material.json",
