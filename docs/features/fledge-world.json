@@ -8,6 +8,8 @@
     "engine/fledge/nemi_game_fdg.fdg",
     "docs/agent-handoffs/fledge-world-actor-timeline.md",
     "tests/fledge/modules/actor_timeline_test.fdg",
+    "tests/fledge/modules/nav_scratch_test.fdg",
+    "docs/agent-handoffs/fledge-world-nav-scratch.md",
     "docs/agent-handoffs/fledge-world-actor-stream-nature.md",
     "tests/fledge/modules/actor_stream_nature_test.fdg",
     "engine/fledge/map_ways.fdg",
