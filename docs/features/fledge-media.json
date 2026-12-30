@@ -3,6 +3,8 @@
   "id": "fledge-media",
   "owner": "engine",
   "changed_paths": [
+    "skills/world/nemi-terraweave-caverns/SKILL.md",
+    "docs/agent-handoffs/fledge-media-cave-mask.md",
     "engine/fledge/game/actor.fdg",
     "engine/fledge/game/actor_land.fdg",
     "tests/fledge/modules/actor_stream_world_test.fdg",
