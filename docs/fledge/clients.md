@@ -6,6 +6,8 @@ Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. R
 
 [Shared match cars](../agent-handoffs/fledge-clients-shared-cars.md) checks vehicle ownership across actor and grid saves.
 
+[Voxel sessions](../agent-handoffs/fledge-clients-voxel-session.md) handle the protocol handshake, authoritative steps, world replication and movement prediction over the shared connection interface.
+
 [AI6 map state and orders](../agent-handoffs/fledge-clients-bw-ai-rank.md) feed the current battle into the game ranker and apply its direct and synchronized orders.
 
 [Ashley and Bishop](../agent-handoffs/fledge-clients-bw-ai-bots.md) use the Bunker Wars decision modules with saved controller clocks, tasks and pending targets.
@@ -74,6 +76,9 @@ rules as the systems of the match hold them: `encounters_reader`, `arsenal_reade
 for Studio. For the end of the port: reading takes 1.5 times as long as the C++ (traffic, 60,000 rules with their JSON: 1.27 s instead of 0.83 s).
 
 ## Ready, waits for its callers
+
+- `games/voxel-sandbox/native/VoxelSession.cpp`: `game/voxel_session.fdg`, `game/voxel_replication.fdg`
+- `games/voxel-sandbox/native/VoxelSession.h`: `game/voxel_session.fdg`
 
 - `games/bunker-wars/native/bw-ai/BwAI.cpp`: `game/bw_ai_controller.fdg`, `game/bw_ai_worker.fdg`, `game/bw_ai_state.fdg`
 - `games/bunker-wars/native/bw-ai/BwAIData.cpp`: `game/bw_ai_json.fdg`, `game/bw_ai_profile.fdg`, `game/bw_ai_scripts.fdg`, `game/bw_ai_config.fdg`
