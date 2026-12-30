@@ -9,7 +9,7 @@ use game/components
 use game/match_client as client
 use game/match_letters as letters
 use game/match_run
-use game/num
+use lockstep_mode
 use game/rule_scripts
 use hashes
 use map_info
@@ -114,7 +114,7 @@ struct _Bot {
 }
 
 fn _allocate(cfg: battle_options.Config, h: Host, n: net_sim.Network, home, key: [u8], random: fn([u8]), s: server.Server, text: str, bots: [_Bot], r: Result) {
-	let compat = net_tickets.compat_key("load-1.0", letters.PROTOCOL, h.id, true)
+	let compat = net_tickets.compat_key("load-1.0", letters.PROTOCOL, h.id, lockstep_mode.SUPPORTED)
 	let chart = map_info.MapInfo { file: h.id, title: h.id, sum: hashes.fnv64(text), teams: [] }
 	for i in 0..cfg.players { push(chart.teams, i%2+1) }
 	for m in 0..cfg.matches {
@@ -320,7 +320,7 @@ fn _play(cfg: battle_options.Config, n: net_sim.Network, s: server.Server, bots:
 // Random bytes for tickets and the server come from the caller. The link
 // and bot seeds only control the simulated network and game inputs.
 fn run(cfg: battle_options.Config, h: Host, random: fn([u8])) -> Result! {
-	if num.FLOAT { fail("battle: lockstep requires fixed numbers") }
+	if !lockstep_mode.SUPPORTED { fail("battle: lockstep requires fixed numbers") }
 	// The virtual address uses two octets after 10.1, with 200 matches per subnet.
 	if cfg.matches<0||cfg.matches>256*200||cfg.players<0||cfg.players>64 { fail("battle: invalid dimensions") }
 	if cfg.step_ms<=0||cfg.seconds<=0||cfg.tick_rate<=0 { fail("battle: invalid clock") }

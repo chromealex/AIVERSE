@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Reliable transport and lockstep mode](../agent-handoffs/fledge-sim-lockstep-mode.md) | `lockstep_mode.fdg`, `net_channel.fdg`, `net_link.fdg` | Numeric admission at the server, client, peer and battle host, and ordered packet delivery |
 | [Standalone server and bot parity](../agent-handoffs/fledge-sim-server-parity.md) | `game/server_session.fdg`, `game/match_judge.fdg`, `game/netbot.fdg` | Extension cleanup, default command recording and the registered bot turn |
 | [Opt-in scene hierarchy](../agent-handoffs/fledge-sim-scene-hierarchy.md) | `game/scene_hierarchy.fdg`, `scene_tree.fdg` | ECS parent and transform columns, system registration, dirty updates and rollback |
 | [Headless static module edits](../agent-handoffs/fledge-sim-static-code.md) | `game/twin_hook.fdg`, `game/match_run.fdg` | Native.cpp code owner for linked legacy modules, with replay ordering and save preflight |
@@ -394,6 +395,9 @@ Slow for now, to be tuned at the end (600 steps, seconds, C scalar / SSE / Fledg
 plate 0.304 / 0.176 / 0.417. One thread only.
 
 ## Ready, waits for its callers
+
+- `engine/net/Reliable.h`: `net_link.fdg`, `net_channel.fdg`, `net_end.fdg`, `net_udp.fdg`, `net_air.fdg`
+- `engine/net/LockstepMode.h`: `lockstep_mode.fdg`, `game/match_peer.fdg`, `game/match_client.fdg`, `match_host.fdg`, `net_tickets.fdg`
 
 - `engine/sim/SceneHierarchy.h`: `scene_tree.fdg`, `game/scene_hierarchy.fdg`, `ecs_world.fdg`
 - `engine/sim/SceneHierarchySystem.h`: `game/scene_hierarchy.fdg`, `game/match_run.fdg`, `game/system_access.fdg`

@@ -13,7 +13,7 @@ use game/command
 use game/computer_player
 use game/match_run
 use game/modes
-use game/num
+use lockstep_mode
 use game/pools
 use game/replay
 use net_pace
@@ -66,7 +66,7 @@ struct Peer {
 fn _nothing(before: bool) {}
 
 fn why_not(r: match_run.Run) -> str {
-	if num.FLOAT { return "lockstep needs the deterministic numeric mode (NEMI_NUMERIC_MODE=deterministic, game.json simulation.numericMode \"deterministic\"); this build is float" }
+	if !lockstep_mode.SUPPORTED { return lockstep_mode.refusal(lockstep_mode.SUPPORTED) }
 	return r.role!=match_run.Role.LockstepPeer||r.session ? "incompatible rollback simulation" : ""
 }
 

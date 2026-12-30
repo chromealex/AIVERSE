@@ -13,7 +13,7 @@ use game/live_command
 use game/match_letters as letters
 use game/match_peer
 use game/match_run
-use game/num
+use lockstep_mode
 use map_info
 use match_bytes as bytes
 use match_house as house
@@ -301,7 +301,7 @@ fn _is_recovered(c: Client) -> bool {
 // `run` was made from `c.start` just now, with the role LockstepPeer.
 fn attach(c: Client, run: match_run.Run) {
 	if let s = c.start {
-		if num.FLOAT {
+		if !lockstep_mode.SUPPORTED {
 			_refuse(c, "net.error.numeric_mode", house.NUMERIC_MODE)
 			return
 		}

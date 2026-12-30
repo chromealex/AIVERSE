@@ -3,6 +3,12 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/lockstep_mode.fdg",
+    "engine/fledge/game/match_client.fdg",
+    "engine/fledge/match_host.fdg",
+    "engine/fledge/game/battle_load.fdg",
+    "tests/fledge/modules/lockstep_mode_test.fdg",
+    "docs/agent-handoffs/fledge-sim-lockstep-mode.md",
     "engine/fledge/game/server_session.fdg",
     "tests/fledge/modules/server_parity_test.fdg",
     "docs/agent-handoffs/fledge-sim-server-parity.md",
