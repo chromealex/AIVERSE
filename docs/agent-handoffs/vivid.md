@@ -6793,3 +6793,24 @@ Temporary arm64 O3 harness, 100 previews of 12 ticks, mean 0.799 ms each. This a
 replays the batch for each call. Do not treat it as a crowd benchmark.
 No drag, full facial muscle field, GPU visual acceptance, HTML5 or merged quick yet.
 Next connect exposure samples and check the Studio test with cloth enabled.
+
+### Exposure and catalog portraits · bc328161fa
+
+Branch feature/vivid60-nobody. FaceWeather bridges PHYSIS EnvironmentalResponse and
+LIQUA mesh density to the film update. Fledge also maps light, wind and temperature.
+HumanGroom and ActorHair pass crosswind to the existing attached runtime. The host still
+needs to provide moving samples. Paths in docs/features/vivid-living-face.json.
+Mac Debug Fledge and cloth. Fledge 6/6. vivid_face_shape, vivid_human_appearance,
+studio_facial_gpu 3/3 including the 48-tick contact comparison. studio_human_creator and
+studio_human_appearance_session 2/2. tests/vivid/portrait_mcp.py against nemimcp passed.
+Layer and catalog checks passed. Ready check on dirty checkout refused, rerun after commit.
+
+Initial procedural captures unsuitable for realism review. Catalog vivid-heads 1.0.0 CC0
+archive hash verified. First import failed on missing parent and temporary fixture showed
+near-plane clipping. HumanImport now supplies the identity parent only for a single
+unskinned library Head without DNA. Creator sets a portrait near plane of .01 m.
+vivid_human_import passed after change. Missing iris on the base mesh fixed by selecting
+the identity via --identity. Captured original iris-short and omar-short with matching looks
+at 8 and 90 in Metal. Both eyes now visible. Age differences too weak, especially gray.
+Next improve age response, correct catalog cheek UVs and build the web adapter. No HTML5
+interaction, release, visual approval, end-to-end live action or merged quick claim.
