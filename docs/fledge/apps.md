@@ -985,3 +985,9 @@ both capped and uncapped matches.
 
 Headless fallback linkage. Exercise the actor and streamed-content dependencies
 of the selected program across AUTO cache changes, including a missing compiler.
+
+Actor locomotion over the network. Exercise a dash-enabled deathmatch
+with the native and standalone server and check owner state after reconnect.
+
+Compiled Income variadic helper. Forward the last three arguments with
+select and compare against native Lua with and without a resource cap.

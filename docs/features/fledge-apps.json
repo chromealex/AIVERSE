@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-income-varargs.md",
+    "docs/agent-handoffs/fledge-apps-actor-traversal.md",
     "docs/agent-handoffs/fledge-apps-auto-link.md",
     "docs/agent-handoffs/fledge-apps-income-multiple.md",
     "docs/agent-handoffs/fledge-apps-parallel-imports.md",

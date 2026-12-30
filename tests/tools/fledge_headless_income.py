@@ -82,7 +82,11 @@ def main():
     return player,x,y
 end
 """ + original.replace("game.give(p, resource, amount)", "game.give(payout(p, resource, amount))")
-    assert "game.give(payout(" in multiple
+    variadic = """local function payout(...)
+    return select(-3, ...)
+end
+""" + original.replace("game.give(p, resource, amount)", "game.give(payout(0, p, resource, amount))")
+    assert all("game.give(payout(" in source for source in (multiple, variadic))
     with tempfile.TemporaryDirectory() as temp:
         project = Path(temp)
         (project / "native").mkdir()
@@ -96,7 +100,8 @@ end
             assert all(row == reports[0] for row in reports), reports
             if source == original:
                 for runner in args.runner:
-                    assert check(project, runner.resolve(), multiple, cap) == reports[0]
+                    for helper in (multiple, variadic):
+                        assert check(project, runner.resolve(), helper, cap) == reports[0]
             if reference is None:
                 reference = reports[0]
             print("Income", "edited" if source == EDIT else "original", "cap", cap,
