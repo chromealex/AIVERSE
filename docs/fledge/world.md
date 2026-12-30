@@ -2,6 +2,8 @@
 
 Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[PHYSIS wind falls](../agent-handoffs/fledge-world-nature-rigid.md) connect the fall ledger to a host-owned rigid scene. Tests compare C++ bytes for the wind ledger and post-step frame and cover shrubs, rollback, repair and delayed physics creation.
+
 [Planar movement](../agent-handoffs/fledge-world-planar-movement.md) now collects separation bodies alongside movement weights, checks pushes without temporary coordinate arrays and reuses ORCA projections per lane. Both numeric modes preserve the previous crowd trajectories through rollback.
 
 [Planet headless selection](../agent-handoffs/fledge-world-planet-headless-physics.md) uses the ordinary Fledge demo installer even when the native build includes Box3D. Only the explicitly selected host can run forest physics. Both numeric modes preserve the command-line rejection and save compatibility.

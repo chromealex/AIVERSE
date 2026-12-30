@@ -3,6 +3,9 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/nature_rigid.fdg",
+    "tests/fledge/modules/nature_rigid_test.fdg",
+    "docs/agent-handoffs/fledge-world-nature-rigid.md",
     "apps/headless/fledge/Default.cmake",
     "tests/tools/fledge_headless_auto.cmake",
     "tests/tools/fledge_headless_targets/CMakeLists.txt",

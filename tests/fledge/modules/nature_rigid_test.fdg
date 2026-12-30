@@ -1,0 +1,239 @@
+// tests/physis_terraweave_fall_bridge_test.cpp, native tree frame after one step.
+use archive
+use ecs
+use ecs_world as world
+use encoding
+use fallen_tree as tree
+use game/process_forest_authority as authority
+use nature_falls as falls
+use nature_parts as parts
+use nature_rigid as bridge
+use nature_touch as touch
+use nature_world as climate
+use plant_soil as soil
+use real
+use rigid_scene as rigid
+use rigid_step
+use nature_tornadoes as tornadoes
+use space
+
+const FRAME = "0100000000000000010000000e0000002702000000000000aee7ede6f89e3f09266385c0fe25bd4000004041000000000000000036fee7bd2b5a7e3f00000000225727be00000000000000000000000096f065bf"
+
+fn _spec(species: long) -> tree.ToppledForm? {
+	if species!=14&&species!=15 { return none }
+	return tree.ToppledForm { height: species==14 ? 800 : 140, radius: species==14 ? 24 : 12, size: 1000, tilt: 12000, spin: 0.9, density: 650.0, friction: 0.8 }
+}
+
+fn _tree() -> falls.Rooted {
+	var p = authority.fresh()
+	p.id = soil.PlantId { species: 14, key: 551 }
+	p.x = -500
+	p.z = 1200
+	p.planted = 200
+	return p
+}
+
+fn _news(e: ecs.Entity, tick: u64) -> touch.NatureNews = touch.NatureNews {
+	key: touch.news_key(e, tick), tick, push_x: 0, push_y: 0, push_z: 0, moment: 0, damage: 0, state: touch.WAITING
+}
+
+fn _wind[T: real.Real](zero: T) -> ! {
+	let w = world.world()
+	let n = parts.nature(w, zero)
+	let o = climate.options(zero)
+	o.grid.wide = 1
+	o.grid.deep = 1
+	climate.begin(n, o, 60)?
+	n.tick = 17
+	let f = falls.falls(w)
+	let e = world.create(w.entities)
+	let t = _tree()
+	let land = falls.Land { revision: 0, ground: 47, plants: [t] }
+	assert falls.bind(f, e, t.id)?
+	let news = _news(e, 17)
+	world.put(n.news, e, news)
+	let scene = rigid.scene(rigid.usual_rules())
+	let visible: [bool] = []
+	let h = bridge.host(scene, _spec, (p, show) => push(visible, show))
+	let pending = world.keep(n.news)
+	let before = archive.writer()
+	falls.save_parts(f)[0].go(before)
+	let first = bridge.advance(h, f, n, land, 64)?
+	assert first.delivery.taken==1&&first.delivery.left==0&&first.physics.made==1
+	let record = falls.fall_of(f.records, 0)
+	assert record.to_x==0&&record.to_z==0&&record.ground==47&&land.plants[0].fallen&&land.revision==1
+	assert bridge.reconcile(h, f, land).kept==1&&rigid.count(scene)==1
+	rigid_step.step(scene)
+	let writer = archive.writer()
+	falls.save_poses(writer, bridge.capture(h))
+	assert writer.ok&&len(writer.data)==84
+	assert encoding.hex(str(writer.data))==FRAME
+	let saved = falls.PoseFrame { tick: 0, poses: [] }
+	let reader = archive.reader(writer.data)
+	falls.save_poses(reader, saved)
+	assert reader.ok&&saved.tick==1
+	rigid_step.step(scene)
+
+	// Restore the pre-commit ECS state. The scene itself keeps its clock.
+	let back = archive.reader(before.data)
+	falls.save_parts(f)[0].go(back)
+	assert back.ok
+	world.restore(n.news, pending)
+	world.release(n.news, pending)
+	land.plants[0] = t
+	land.revision = 0
+	assert bridge.reconcile(h, f, land).gone==1&&rigid.count(scene)==0
+	assert visible[len(visible)-1]
+	assert bridge.advance(h, f, n, land, 64)?.physics.made==1
+	assert bridge.restore(h, saved)&&scene.tick==2
+	let pose = bridge.capture(h).poses[0].pose
+	assert abs(pose.place.y-saved.poses[0].pose.place.y)<0.001
+	assert pose.speed.y==saved.poses[0].pose.speed.y&&pose.spin.z==saved.poses[0].pose.spin.z
+	var broken = parts.no_strain()
+	broken.broken = true
+	world.put(n.strain, e, broken)
+	n.tick = 18
+	assert falls.repair(f, n, land, e, news.key, 17, t)?
+	assert !falls.repair(f, n, land, e, news.key, 17, t)?
+	assert bridge.reconcile(h, f, land).gone==1&&rigid.count(scene)==0
+	world.put(n.news, e, _news(e, 18))
+	assert bridge.advance(h, f, n, land, 64)?.physics.made==1
+	assert !bridge.restore(h, saved)
+	let shrub = world.create(w.entities)
+	var p = authority.fresh()
+	p.id = soil.PlantId { species: 15, key: 552 }
+	p.roots = authority.profile(soil.SHRUB)?
+	push(land.plants, p)
+	assert falls.bind(f, shrub, p.id)?
+	world.put(n.news, shrub, _news(shrub, 19))
+	let next = bridge.advance(h, f, n, land, 64)?
+	assert next.delivery.taken==1&&next.physics.made==1&&next.physics.kept==1&&rigid.count(scene)==2
+	p.roots = authority.profile(soil.GRASS)?
+	assert falls.fall_from(shrub, _news(shrub, 19), p, 47, zero)==none
+	let bad = bridge.capture(h)
+	bad.poses[1].event = 0
+	rigid_step.step(scene)
+	let y = rigid.place(scene, bridge.body(h, t.id)).y
+	assert !bridge.restore(h, bad)&&rigid.place(scene, bridge.body(h, t.id)).y==y
+	bridge.forget(h)
+	assert len(bridge.capture(h).poses)==0&&rigid.count(scene)==2
+	assert bridge.reconcile(h, f, land).kept==2&&len(h.mine)==0
+}
+
+test "nature rigid native wind fall, motion, rollback and repair" {
+	_wind(real.Fix { raw: 0 })?
+	_wind(real.Float { v: 0.0 })?
+}
+
+test "nature rigid failure retries and external bodies stay outside wind saves" {
+	let w = world.world()
+	let n = parts.nature(w, real.Fix { raw: 0 })
+	let e = world.create(w.entities)
+	let f = falls.falls(w)
+	let t = _tree()
+	let land = falls.Land { revision: 0, ground: 47, plants: [t] }
+	assert falls.bind(f, e, t.id)?
+	var news = _news(e, 17)
+	news.push_z = real.bits(real.whole(n.zero, 6))
+	world.put(n.news, e, news)
+	let scene = rigid.scene(rigid.usual_rules())
+	let visible: [bool] = []
+	let h = bridge.host(scene, id => none, (p, show) => push(visible, show))
+	let first = bridge.advance(h, f, n, land, 64)?
+	assert first.delivery.taken==1&&first.physics.failed==1&&rigid.count(scene)==0
+	assert len(visible)==0&&land.plants[0].fallen
+	h.spec = _spec
+	assert bridge.reconcile(h, f, land).made==1
+	let id = bridge.body(h, t.id)
+	assert rigid.place(scene, id).z>12.0
+	assert rigid.destroy(scene, id)
+	assert bridge.reconcile(h, f, land).made==1&&bridge.body(h, t.id)!=id
+	assert len(bridge.capture(h).poses)==1
+	let empty = falls.falls(w)
+	assert bridge.reconcile(h, empty, land).gone==1
+	assert !visible[len(visible)-1]
+	let record = falls.fall_of(f.records, 0)
+	if let spec = _spec(14) {
+		assert bridge.create_body(h, record, spec)
+	} else { assert false }
+	assert bridge.reconcile(h, f, land).kept==1&&len(bridge.capture(h).poses)==0
+	assert bridge.reconcile(h, empty, land).gone==0&&rigid.count(scene)==1
+}
+
+// The v2 resource payload from nativeWindCausesRealTreeFall, both COW modes.
+const BOOK = "0200000000000000010000000100000000000000050000000000000067f21a98d8fc248215000000c702000000000000000000000000000000000000000000000000000000e803000000000000e803000000000000000000000000000001"
+fn _nothing() {}
+
+test "nature rigid real PHYSIS wind commits the native ledger before physics" {
+	let z = real.Fix { raw: 0 }
+	let w = world.world()
+	let n = parts.nature(w, z)
+	let o = climate.options(z)
+	o.grid.wide = 1
+	o.grid.deep = 1
+	o.forces = true
+	o.winds = true
+	o.contacts = true
+	o.strains = true
+	o.news = true
+	climate.begin(n, o, 20)?
+	n.tick = 4
+	let f = falls.falls(w)
+	let e = world.create(w.entities)
+	var t = authority.fresh()
+	t.id = soil.PlantId { species: 21, key: 711 }
+	let land = falls.Land { revision: 0, ground: 0, plants: [t] }
+	assert falls.bind(f, e, t.id)?
+	let value: fn(long) -> long = k => real.bits(real.whole(z, k))
+	var wind = parts.no_gust()
+	wind.radius = value(100)
+	wind.speed_x = value(40)
+	world.put(n.gust, world.create(w.entities), wind)
+	var receiver = parts.no_body()
+	receiver.area = value(2)
+	receiver.air = value(1)
+	receiver.drag = value(1)
+	receiver.mass = value(10)
+	world.put(n.body, e, receiver)
+	world.put(n.force, e, parts.no_force())
+	world.put(n.probe, e, touch.NatureProbe { x: 0, y: 0, z: 0, on: true })
+	world.put(n.contact, e, touch.nothing(0))
+	var material = parts.no_fibre()
+	material.arm = value(2)
+	material.force = value(10)
+	material.bend = value(10)
+	material.snaps = value(2)
+	world.put(n.fibre, e, material)
+	world.put(n.strain, e, parts.no_strain())
+	world.put(n.news, e, parts.no_news())
+	let idle = tornadoes.Host {
+		seconds: real.ratio(z, 1, 20), things: () => [], place: id => space.Three { x: z, y: z, z }
+		move: (id, p) => _nothing(), harms: false, hurt: (id, damage, by) => _nothing(), depth: (x, y) => z
+	}
+	let h = bridge.host(rigid.scene(rigid.usual_rules()), id => id==21 ? _spec(14) : none, (p, show) => _nothing())
+	let snapshot = archive.writer()
+	let saved = parts.parts(n, climate.kept(o))
+	for p in saved { p.go(snapshot) }
+	falls.save_parts(f)[0].go(snapshot)
+	assert snapshot.ok
+	for i in 0..2 {
+		if i==1 {
+			let back = archive.reader(snapshot.data)
+			for p in saved { p.go(back) }
+			falls.save_parts(f)[0].go(back)
+			assert back.ok&&back.at==len(back.data)
+			land.plants[0] = t
+			land.revision = 0
+			assert bridge.reconcile(h, f, land).gone==1&&rigid.count(h.scene)==0
+		}
+		climate.tick(n, o, idle, 20, 0)?
+		assert len(climate.waiting(n))==1&&n.news.data[0].push_x>0
+		let r = bridge.advance(h, f, n, land, 64)?
+		assert r.delivery.taken==1&&r.physics.made==1&&rigid.count(h.scene)==1
+		assert land.plants[0].fallen&&h.scene.tick==0
+		let a = archive.writer()
+		falls.save_parts(f)[0].go(a)
+		assert a.ok&&a.data[0]==1
+		assert encoding.hex(str(a.data[1..]))==BOOK
+	}
+}
