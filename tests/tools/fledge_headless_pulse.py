@@ -1,6 +1,6 @@
 """Check both staged Pulse installers or compare matching C++ and Fledge runners.
 
-Use --modules for the Fledge tests. With two desktop binaries, build C++ with
+Use --modules for the installer tests or --parity for the CLI twin checks. With two desktop binaries, build C++ with
 NEMI_FLEDGE_HEADLESS=OFF and NEMI_NATIVE_DIR=tests/fledge/pulse/native.
 Use --app headless --native tests/fledge/pulse/native/project_native.fdg for
 Fledge. Version 2 uses NEMI_TEST_PULSE_V2=ON and Fledge feature pulse_v2.
@@ -17,20 +17,26 @@ ROOT = Path(__file__).resolve().parents[2]
 PROJECT = ROOT / "tests/fledge/pulse"
 
 
-def modules():
+def modules(parity=False):
     sys.path.insert(0, str(ROOT))
-    from tools.fledge.build_battle import stage, stage_sources
+    from tools.fledge.build_battle import ENGINE, stage, stage_sources
 
     with tempfile.TemporaryDirectory() as temp:
         stage_dir = Path(temp)
         stage_sources(stage_dir, native=PROJECT / "native/project_native.fdg")
+        for manifest in ("fledge.toml", "fledge.lock"):
+            stage(ENGINE / manifest, stage_dir)
         stage(PROJECT, stage_dir)
-        stage(PROJECT / "pulse_test.fdg", stage_dir)
+        if parity:
+            stage(ROOT / "tests/livepatch/twins", stage_dir)
+        case = "parity_test.fdg" if parity else "pulse_test.fdg"
+        test = "pulse parity command" if parity else "pulse project"
+        stage(PROJECT / case, stage_dir)
         for numeric in ([], ["--feature", "float"]):
             for logic in ([], ["--feature", "pulse_v2"]):
                 subprocess.run([os.environ.get("FLEDGE", "fledge"), "test", "--interpret",
-                                "--filter", "pulse project", *numeric, *logic, "pulse_test.fdg"],
-                               cwd=stage_dir, check=True)
+                                "--filter", test, *numeric, *logic, case],
+                               cwd=stage_dir, env={**os.environ, "TMPDIR": temp}, check=True)
 
 
 def compare(native, fledge):
@@ -64,13 +70,15 @@ def compare(native, fledge):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--modules", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--modules", action="store_true")
+    mode.add_argument("--parity", action="store_true")
     parser.add_argument("native", type=Path, nargs="?")
     parser.add_argument("fledge", type=Path, nargs="?")
     a = parser.parse_args()
-    if a.modules and a.native is None:
-        modules()
-    elif not a.modules and a.native and a.fledge:
+    if (a.modules or a.parity) and a.native is None:
+        modules(a.parity)
+    elif not (a.modules or a.parity) and a.native and a.fledge:
         compare(a.native.resolve(), a.fledge.resolve())
     else:
-        parser.error("use --modules or pass the native and Fledge binaries")
+        parser.error("use --modules, --parity or pass the native and Fledge binaries")

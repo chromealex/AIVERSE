@@ -3,6 +3,9 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/pulse/parity_test.fdg",
+    "tests/tools/fledge_headless_pulse.py",
+    "docs/agent-handoffs/fledge-apps-pulse-parity.md",
     "docs/agent-handoffs/fledge-apps-twin-comparison.md",
     "engine/fledge/game/twin_tick.fdg",
     "tests/fledge/modules/twin_tick_test.fdg",

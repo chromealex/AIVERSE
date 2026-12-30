@@ -1,0 +1,39 @@
+// Stage with tests/tools/fledge_headless_pulse.py --parity.
+use encoding
+use fs
+use game/headless_cli as cli
+use game_data as data
+use map_info
+use project_native as pulse
+
+fn _read(name:str) -> [u8]! = encoding.bytes(map_info._read(name)?)
+
+test "pulse parity command compares both original Lua twins tick by tick" {
+	let project = fs.temp_dir()?
+	fs.make_dir(project+"/native")?
+	for name in ["game.json","rules.json","map.json"] {
+		fs.write(project+"/"+name,map_info._read("pulse/"+name)?)?
+	}
+	for version in 1..3 {
+		let filename = version==1 ? "pulse.twin.lua" : "pulse_v2.twin.lua"
+		fs.write(project+"/native/pulse.twin.lua",map_info._read("twins/"+filename)?)?
+		let args = ["--project",project,"--lua-twin-parity","--require-twins","--seed","5","--twin-ticks","300"]
+		let reply = cli.run(args,"","test",_read,(p,b)=>false)
+		if !starts_with(reply.out,"LUA TWIN PARITY ") { fail(reply.error) }
+		let r = data.parse(reply.out[len("LUA TWIN PARITY ")..])?
+		assert len(data.member(r,"errors").items)==0&&len(data.member(r,"refused").items)==0
+		assert data.member(r,"twinned").items[0].text=="pulse"
+		if version==pulse.FACTOR {
+			assert reply.code==0&&data.member(r,"ok").text=="true"
+			assert data.member(r,"ticks").text=="300"&&data.member(r,"firstDivergence").text=="-1"
+		} else {
+			assert reply.code==1&&data.member(r,"ok").text=="false"
+			assert data.member(r,"ticks").text=="1"&&data.member(r,"firstDivergence").text=="1"
+			let diff = data.member(r,"differences").items
+			assert len(diff)==1&&data.member(diff[0],"key").text=="pulse"
+			assert data.member(diff[0],"cpp").text==str(98304*pulse.FACTOR)
+			assert data.member(diff[0],"lua").text==str(98304*version)
+		}
+	}
+	fs.remove(project)?
+}

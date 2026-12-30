@@ -619,3 +619,7 @@ when attesting a C++ factory. The importer accepts a single tick(s)
 with scalar s.v fields, integer expressions, conditional and local
 statements, roster iteration and the Income game API. Other hooks and
 state arrays require the native runner.
+
+Exercise the parity command with both Pulse versions and both number
+formats using `python3 tests/tools/fledge_headless_pulse.py --parity`.
+The test reads the original twins and expects failure on crossed versions.
