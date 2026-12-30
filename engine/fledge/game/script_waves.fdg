@@ -5,6 +5,7 @@ use game/events
 use game/game
 use game/game_core as core
 use game/game_state as state
+use game/mech_units
 use game/num
 use game/pools
 use game/simulation
@@ -80,3 +81,14 @@ fn next_wave_tick(g:game.Game,write:long?) -> long {
 	return s.next_wave_tick
 }
 fn wave_objective(g:game.Game,slot:int,from:vec.V3) -> vec.V3? = standard.wave_objective(g,slot&255,from)
+
+fn has_route(g:game.Game,index:long) -> bool {
+	let s = core.state(g)
+	return index>0&&index<=len(s.waves)&&len(state.map_wave(g,s,int(index-1)).route)>0
+}
+fn route(g:game.Game,e:pools.Entity,index:long) {
+	let s = core.state(g)
+	if index>0&&index<=len(s.waves)&&pools.alive(g.living,e) {
+		mech_units.mech_wave_route(g,e,state.map_wave(g,s,int(index-1)).route)
+	}
+}

@@ -793,3 +793,7 @@ standard victory evaluation. Keep the explicit game API separate.
 Standard wave scripts. Reuse ECS map waves, lane spawners, order queues,
 match RNG and spawn queries. Verify detached definitions, indexed counters,
 event narrowing and stale handles against ScriptStd.cpp.
+
+Compiled trigger access. Share handler flags and areas with the normal
+scheduler. Check snapshots, one-based script indices, masks, player
+relations, owner changes, and entry and exit order against ScriptStd.cpp.

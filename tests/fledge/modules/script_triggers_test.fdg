@@ -1,0 +1,100 @@
+use game/game
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/pools
+use game/rule_api as api
+use game/script_triggers as script
+use game/script_waves as wave
+use game/triggers
+use game/vec
+
+fn _match() -> setup.Played! {
+	let w = setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],
+		""entities"":[{""type"":""scout"",""owner"":1,""pos"":[3,3]},{""type"":""scout"",""owner"":2,""pos"":[5,5]}],
+		""triggers"":[{""id"":""in"",""event"":{""type"":""enterArea"",""area"":[2,2,6,6]},
+		""conditions"":[{""type"":""count"",""player"":""enemies"",""value"":1}],
+		""actions"":[{""type"":""damage"",""amount"":2,""player"":""all""}]},
+		{""id"":""out"",""event"":{""type"":""leaveArea"",""area"":[2,2,6,6]},
+		""actions"":[{""type"":""kill"",""target"":""triggeringUnit""}]}]}")
+	return setup.begin(w)?
+}
+
+test "script triggers definitions, relations and target order" {
+	let p = _match()?
+	let g = p.run.g
+	let defs = script.definitions(g)
+	assert len(defs)==2&&defs[0].event=="enterArea"&&defs[0].conditions[0].kind=="count"
+	assert defs[0].actions[0].kind=="damage"&&defs[1].actions[0].triggering_unit
+	assert defs[0].filter_.type_==none&&defs[0].actions[0].type_==none
+	defs[0].player.rel = 5
+	assert script.matches(g,1,1,2)&&!script.matches(g,1,0,1)
+	let areas = script.areas(g)
+	areas[0].w = num.zero()
+	assert script.areas(g)[0].w==num.of(6)&&len(script.type_flags(g).structure)==2
+	let enemies = script.resolve(g,1,"c",1,1)
+	assert len(enemies)==1&&enemies[0]==2&&script.count(g,1,1,1)==1
+	let all = script.targets(g,1,1,1,pools.nobody())
+	assert len(all)==2&&all[0]==p.placed[0]&&all[1]==p.placed[1]
+	assert api.set_hp(g,p.placed[1],num.zero())
+	assert len(script.targets(g,1,1,1,pools.nobody()))==1&&script.count(g,1,1,1)==0
+	assert len(script.owner_targets(g,1,1))==2&&script.targets(g,2,1,1,p.placed[1])[0]==p.placed[1]
+}
+
+test "script triggers mask includes bit 63 and excludes 64" {
+	let p = _match()?
+	let g = p.run.g
+	for kind in [63,64,63] { wave.emit(g,kind,1,p.placed[0],pools.nobody(),kind,vec.new_v3()) }
+	let seen = script.events(g,u64(1)<<63)
+	assert len(seen)==2&&seen[0].kind==63&&pairs.the(seen[1].unit)==p.placed[0]
+	assert len(script.events(g,0))==0
+}
+
+test "script triggers per-slot flags survive initialization and rollback" {
+	let p = _match()?
+	let g = p.run.g
+	script.init(g)
+	assert script.enabled(g,1,none)&&!script.enabled(g,1,false)
+	assert !script.enabled(g,0,true)&&!script.enabled(g,3,true)
+	assert script.fired(g,1,255,true)&&!script.fired(g,1,256,true)
+	assert script.edge(g,2,0,true)&&!script.edge(g,2,-1,true)
+	assert script.started(g,true)
+	script.init(g)
+	let m = run.moment(p.run)
+	assert script.enabled(g,1,true)&&!script.fired(g,1,255,false)
+	assert !script.started(g,false)&&!script.edge(g,2,0,false)
+	run.go_back(p.run,m)
+	assert !script.enabled(g,1,none)&&script.fired(g,1,255,none)
+	assert script.started(g,none)&&script.edge(g,2,0,none)
+}
+
+test "script triggers record sorted entries and stale exits once" {
+	let p = _match()?
+	let g = p.run.g
+	script.init(g)
+	assert len(script.area_update(g,-1))==0&&len(script.area_update(g,3))==0
+	let enter = script.area_update(g,1)
+	assert len(enter)==2&&enter[0].unit==p.placed[0]&&pairs.the(enter[1].owner)==2
+	assert len(script.area_update(g,1))==0&&len(script.area_update(g,2))==0
+	game.destroy(g,p.placed[0])
+	let leave = script.area_update(g,2)
+	assert len(leave)==1&&leave[0].unit==p.placed[0]&&leave[0].owner==none
+	assert !script.alive_entity(g,leave[0].unit)&&script.is_unit(g,p.placed[1])
+	assert len(script.area_update(g,2))==0
+	assert !wave.has_route(g,1)&&!wave.has_route(g,0)
+	wave.route(g,p.placed[1],1)
+}
+
+test "script triggers area changes reach standard actions only once" {
+	let p = _match()?
+	let g = p.run.g
+	let e = p.placed[0]
+	let hp = pools.get(g.unit,e).hp
+	triggers.sys_triggers(g)
+	let after = pools.get(g.unit,e).hp
+	assert after<hp
+	triggers.sys_triggers(g)
+	assert pools.get(g.unit,e).hp==after
+	assert len(script.area_update(g,1))==0
+}

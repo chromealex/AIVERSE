@@ -663,22 +663,41 @@ fn _hears(g: game.Game, d: TriggerDef, kind: TrigEvent, ev: simulation.SimEvent)
 
 fn _by(owner: int) -> int = owner==game_data.HOSTILE_NEUTRAL ? 0 : owner
 
-fn _ways_in(g: game.Game, i: int) {
+struct Crossing { unit:pools.Entity, owner:int? }
+
+// Capture owners before actions run. A leave record can contain a stale
+// handle. The scheduler checks liveness when it dispatches that record.
+fn area_update(g: game.Game, i: int) -> [Crossing] {
 	let d = game_core.trigger_set(g).defs[i]
 	let me = game_state.trigger_state(g).handlers[i]
 	let now = _units(g, d.filter_, d.area, false, x => _about(g, d.player, x, x))
 	pairs.sort_with(now, (a, b) => pools.packed(a)<pools.packed(b))
 	let before = me.inside
 	me.inside = map(now, e => pools.packed(e))
+	let changes:[Crossing] = []
 	if d.event==TrigEvent.EnterArea {
-		let new_ = filter(now, e => !pairs.in_order(before, pools.packed(e)))
-		let owners = map(new_, e => g.owner.data[pools.row(g.owner, e)].player)
-		for k in 0..len(new_) { _fire(g, i, _by(owners[k]), new_[k], pools.get(g.transform, new_[k]).pos) }
-		return
+		for e in now {
+			if !pairs.in_order(before,pools.packed(e)) {
+				push(changes,Crossing {unit:e,owner:pools.get(g.owner,e).player})
+			}
+		}
+	} else {
+		for key in before {
+			if !pairs.in_order(me.inside,key) { push(changes,Crossing {unit:pools.unpacked(key),owner:none}) }
+		}
 	}
-	for key in filter(before, x => !pairs.in_order(me.inside, x)) {
-		let e = pools.unpacked(key)
-		if pools.alive(g.living, e) { _fire(g, i, _by(g.owner.data[pools.row(g.owner, e)].player), e, pools.get(g.transform, e).pos) }
+	return changes
+}
+
+fn _ways_in(g: game.Game, i: int) {
+	for change in area_update(g,i) {
+		let e = change.unit
+		if !pools.alive(g.living,e)||!pools.has(g.transform,e) { continue }
+		if let owner = change.owner {
+			_fire(g,i,_by(owner),e,pools.get(g.transform,e).pos)
+		} else if pools.has(g.owner,e) {
+			_fire(g,i,_by(pools.get(g.owner,e).player),e,pools.get(g.transform,e).pos)
+		}
 	}
 }
 
@@ -692,12 +711,18 @@ fn _set_edge(g: game.Game, i, slot: int, now: bool) {
 }
 
 // The triggers of a step: the last system, it sees every event of the step.
-fn sys_triggers(g: game.Game) {
+fn init_handlers(g: game.Game) {
 	let defs = game_core.trigger_set(g).defs
 	let me = game_state.trigger_state(g)
 	if len(me.handlers)!=len(defs) {
 		me.handlers = map(defs, d => TriggerRuntime { enabled: d.enabled ? 1 : 0, fired: array(PLAYERS, false), edge: array(PLAYERS, false), inside: [] })
 	}
+}
+
+fn sys_triggers(g: game.Game) {
+	init_handlers(g)
+	let defs = game_core.trigger_set(g).defs
+	let me = game_state.trigger_state(g)
 	let started = me.started
 	for i in 0..len(defs) {
 		let d = defs[i]

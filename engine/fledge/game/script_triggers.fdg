@@ -1,0 +1,188 @@
+// ScriptStd.cpp. Definition and subentry numbers start at one, slots at zero.
+use game/campaign
+use game/game
+use game/game_core as core
+use game/game_state as state
+use game/game_data as kinds
+use game/num
+use game/map_zone
+use game/outside
+use game/pairs
+use game/pools
+use game/triggers as t
+use game/vec
+
+struct TypeFlags { tags:[u64], structure:[bool] }
+struct Event { kind,player:int, unit:pools.Entity?, value:long, at:vec.V3 }
+
+fn areas(g:game.Game) -> [t.TrigArea] {
+	let out:[t.TrigArea] = []
+	for i in 0..len(core.trigger_set(g).areas) { push(out,t.clone_trig_area(map_zone.map_zone2(g,i).bounds)) }
+	return out
+}
+
+fn type_flags(g:game.Game) -> TypeFlags {
+	let types = core.rules(g).types
+	return TypeFlags {tags:map(types,x=>x.tags),structure:map(types,x=>x.structure)}
+}
+
+fn _row(g:game.Game,def:long) -> t.TriggerRuntime? {
+	let rows = state.trigger_state(g).handlers
+	if def<=0||def>len(rows) { return none }
+	return rows[int(def-1)]
+}
+
+fn enabled(g:game.Game,def:long,write:bool?) -> bool {
+	if let r = _row(g,def) {
+		if let v = write { r.enabled = v ? 1 : 0 }
+		return r.enabled!=0
+	}
+	return false
+}
+
+fn _flag(flags:[bool],slot:long,write:bool?) -> bool {
+	if slot<0||slot>=len(flags) { return false }
+	if let v = write { flags[int(slot)] = v }
+	return flags[int(slot)]
+}
+
+fn fired(g:game.Game,def,slot:long,write:bool?) -> bool {
+	if let r = _row(g,def) { return _flag(r.fired,slot,write) }
+	return false
+}
+fn edge(g:game.Game,def,slot:long,write:bool?) -> bool {
+	if let r = _row(g,def) { return _flag(r.edge,slot,write) }
+	return false
+}
+fn started(g:game.Game,write:bool?) -> bool {
+	let s = state.trigger_state(g)
+	if let v = write { s.started = v }
+	return s.started
+}
+
+fn events(g:game.Game,mask:u64) -> [Event] {
+	let out:[Event] = []
+	for ev in g.events {
+		if ev.type_<0||ev.type_>=64||((mask>>ev.type_)&1)==0 { continue }
+		let unit:pools.Entity? = ev.a.index==4294967295 ? none : ev.a
+		push(out,Event {kind:ev.type_,player:ev.player,unit,value:ev.value_,at:ev.pos})
+	}
+	return out
+}
+
+fn _def(g:game.Game,def:int) -> t.TriggerDef = core.trigger_set(g).defs[def-1]
+fn resolve(g:game.Game,def:int,kind:str,index,by:int) -> [int] {
+	let d = _def(g,def)
+	let p = starts_with(kind,"c") ? d.conditions[index-1].player : (starts_with(kind,"a") ? d.actions[index-1].player : d.player)
+	return t._players(g,p,by&255)
+}
+
+fn matches(g:game.Game,def,slot,by:int) -> bool = t._about(g,_def(g,def).player,slot&255,by&255)
+fn count(g:game.Game,def,index,by:int) -> int {
+	let c = _def(g,def).conditions[index-1]
+	return len(t._units(g,c.filter_,c.area,false,p=>t._about(g,c.player,p,by&255)))
+}
+fn targets(g:game.Game,def,index,by:int,unit:pools.Entity) -> [pools.Entity] =
+	t._targets(g,_def(g,def).actions[index-1],by&255,unit)
+
+fn owner_targets(g:game.Game,def,index:int) -> [pools.Entity] {
+	let a = _def(g,def).actions[index-1]
+	return t._units(g,a.filter_,a.area,true,p=>true)
+}
+fn campaign_action(g:game.Game,def,index,by:int,unit:pools.Entity,at:vec.V3) {
+	let a = _def(g,def).actions[index-1]
+	campaign.campaign_action(g,a,t._bytes(t._players(g,a.player,by&255)),unit,at)
+}
+fn alive_entity(g:game.Game,e:pools.Entity) -> bool = pools.alive(g.living,e)
+fn is_unit(g:game.Game,e:pools.Entity) -> bool = alive_entity(g,e)&&pools.has(g.unit,e)
+fn script_condition(g:game.Game,def,index,by:int) -> bool {
+	if g.core.script==none { return false }
+	let c = _def(g,def).conditions[index-1]
+	return outside.script_engine_call_condition(g,pairs.the(g.core.script),c.name,c.args_,by&255,pools.nobody(),vec.new_v3())
+}
+fn script_action(g:game.Game,def,index,by:int,unit:pools.Entity,at:vec.V3) {
+	if g.core.script==none { return }
+	let d = _def(g,def)
+	let a = d.actions[index-1]
+	outside.script_engine_call_action(g,pairs.the(g.core.script),a.name,a.args_,by&255,unit,at,d.id)
+}
+
+// Copy the public fields only. Script arguments and runtime flags stay
+// on the simulation, as in rTriggerDefs.
+struct Filter { type_:int?, tags:u64, structures,units:bool }
+struct Definition {
+	id:str
+	once,for_each_player:bool
+	event:str
+	seconds:num.Num
+	area:int
+	filter_:Filter
+	player:t.TrigPlayer
+	index:int
+	name,cmp:str
+	value:num.Num
+	conditions:[Condition]
+	actions:[Action]
+}
+struct Condition {
+	kind:str
+	player:t.TrigPlayer
+	index:int
+	name,cmp:str
+	value:num.Num
+	negate:bool
+}
+struct Action {
+	kind:str
+	player:t.TrigPlayer
+	area:int
+	triggering_unit:bool
+	type_:int?
+	count_,index:int
+	amount,duration:num.Num
+	stat:int
+	add,mul:num.Num
+	has_at:bool
+	at_x,at_z:num.Num
+	attack_move:bool
+	text,name:str
+	trigger:int
+}
+fn _player(p:t.TrigPlayer) -> t.TrigPlayer = t.TrigPlayer {slot:p.slot&255,rel:p.rel}
+fn definitions(g:game.Game) -> [Definition] {
+	let set = core.trigger_set(g)
+	let out:[Definition] = []
+	let names = ["start", "time", "every", "enterArea", "leaveArea", "unitDied", "built", "trained", "researched", "captured",
+		"resource", "variable", "wave", "regionClaimed", "playerDefeated", "ability", "levelUp"]
+	let cmp = [">=", ">", "<=", "<", "==", "!="]
+	let checks = ["count", "resource", "variable", "researched", "random", "time", "alive", "regions", "script"]
+	let actions = ["spawn", "give", "take", "setOwner", "kill", "remove", "damage", "heal", "buff", "message", "setVariable",
+		"addVariable", "research", "enableType", "disableType", "victory", "defeat", "enableTrigger", "disableTrigger", "addScore",
+		"setRegionOwner", "attackMove", "move", "setTickets", "castAbility", "objective", "dialog", "camera", "endMission", "script",
+		"setResource", "resetCooldowns", "setProduction", "timeScale"]
+	for d in set.defs {
+		let f = d.filter_
+		let item = Definition {id:d.id,once:d.once,for_each_player:d.for_each_player,event:names[t.ordinal_trig_event(d.event)],
+			seconds:d.seconds,area:d.area,filter_:Filter {type_:f.type_==kinds.NO_TYPE ? none : f.type_,tags:f.tags,structures:f.structures,units:f.units},
+			player:_player(d.player),index:d.index,name:d.name,cmp:cmp[t.ordinal_trig_cmp(d.cmp)],value:d.value_,conditions:[],actions:[]}
+		for c in d.conditions {
+			push(item.conditions,Condition {kind:checks[c.kind],player:_player(c.player),index:c.index,name:c.name,
+				cmp:cmp[t.ordinal_trig_cmp(c.cmp)],value:c.value_,negate:c.negate})
+		}
+		for a in d.actions {
+			let ref = a.kind==t.ENABLE_TRIGGER||a.kind==t.DISABLE_TRIGGER
+			push(item.actions,Action {kind:actions[a.kind],player:_player(a.player),area:a.area,triggering_unit:a.triggering_unit,
+				type_:a.type_==kinds.NO_TYPE ? none : a.type_,count_:a.count_,index:a.index,amount:a.amount,duration:a.duration,
+				stat:kinds.ordinal_stat(a.mod.stat),add:a.mod.add,mul:a.mod.mul,has_at:a.has_at,at_x:a.at.x,at_z:a.at.z,
+				attack_move:a.attack_move,text:a.text,name:a.name,trigger:ref ? t.find_trigger(set,a.name) : -1})
+		}
+		push(out,item)
+	}
+	return out
+}
+
+fn init(g:game.Game) { t.init_handlers(g) }
+fn area_update(g:game.Game,def:long) -> [t.Crossing] {
+	if _row(g,def)==none||def>len(core.trigger_set(g).defs) { return [] }
+	return t.area_update(g,int(def-1))
+}
