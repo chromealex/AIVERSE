@@ -7547,3 +7547,28 @@ The reference exposure error rose from 19.29 to 19.62. No claim
 of a closer overall match. Next address the remaining sparse crown,
 skin detail and softbox balance. Additional identities, tool coverage
 and release gates remain open.
+
+## Measured portrait light balance · 2026-12-30
+
+On feature/vivid60-nobody, c2365ec6ac adjusts the HTML5 portrait
+in demos/vivid-portrait/main.cpp. A local calibration build tested
+the same lamps across ages 8, 24, 58 and 90. Removed the temporary
+probe and rebuilt before recording evidence. A 56 degree candidate
+left the wrong cheek brighter at the right slider limit. Another
+candidate regressed the child grid by 0.014. The selected key
+sits 50 degrees left and 42 degrees up before camera follow.
+The two point gains, ambient colours and key strength are fixed.
+The renderer still approximates the three HEYKEL area sources.
+
+See tests/vivid/portrait_balance.py and
+docs/evidence/vivid-living-face-balance.json. Relative to the
+hair lighting build at 3f9e7bf458, mean absolute luminance error
+fell from 19.62 to 17.38 across seven patches and 22.84 to 20.76
+across a 161-position grid. Both improved on all four poses. Eight
+additional patches selected after the fit improved from 20.23 to
+18.87 overall but regressed from 13.575 to 14.463 at age 8.
+These are same-view luminance checks only. Chrome reproduced
+50 measured and 15 catalog frames. Nine Mac tests passed.
+No changes to native rendering or the Iris rig. Next address the
+temple and hairline, eye reflections and skin microdetail. Additional
+identities, tool coverage and release gates remain open.

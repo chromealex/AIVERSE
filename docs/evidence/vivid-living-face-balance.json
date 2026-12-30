@@ -1,0 +1,11 @@
+{
+  "sha": "c2365ec6acf9e5e46a58ad969ee6140377754cbe",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; node tests/vivid/nobody_strand_light.mjs build/nb-arc2 build/nb-fiber1; node tests/vivid/nobody_strands.mjs build/nb-complexion1 build/nb-arc2; node tests/vivid/nobody_complexion.mjs build/nb-blink2 build/nb-complexion1;  export VIVID_REQUIRE_BLINK=1; node tests/vivid/nobody_blink.mjs build/nb-hair9 build/nb-blink2; node tests/vivid/nobody_groom.mjs build/nb-fiber1;  node tests/vivid/portrait_bench.cjs build/nb-preview-v5 build/output/playwright/nobody-balance-check; VIVID_DPR=2 node tests/vivid/portrait_bench.cjs build/nb-preview-v5 build/output/playwright/nobody-balance-retina; node tests/vivid/portrait_bench.cjs build/nb-preview-v5/iris build/output/playwright/iris-balance-check; python3 tests/vivid/portrait_light.py build/nb-reference-ages.jpg build/output/playwright/nobody-blink2 build/output/playwright/nobody-balance-check; python3 -B tests/vivid/portrait_balance.py build/nb-reference-ages.jpg build/output/playwright/nobody-fiber1 build/output/playwright/nobody-balance-check; for pair in nobody-balance1:nobody-balance-check nobody-balance2x:nobody-balance-retina iris-morph:iris-balance-check; do before=build/output/playwright/${pair%:*}; after=build/output/playwright/${pair#*:}; n=0; for img in \"$before\"/*.png; do cmp \"$img\" \"$after/${img##*/}\"; n=$((n+1)); done; echo \"$n matching captures $pair\"; done; ctest -V --test-dir build/debug -R \"^(vivid_face_shape|vivid_human_appearance|vivid_human_import|vivid_human_wardrobe|studio_human_creator|studio_human_appearance_session|studio_facial_gpu|cloth_runtime|shader_graph)$\" --no-tests=error 2>&1 | grep -E \"Test +#|Metal measured blink|tests passed|Total Test time\"; "
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-balance.log.txt",
+  "sha256": "21fe5eb5216e0afce9a6e3747ca76ce5ef78365f713e886dd41334cf7c0ef18e"
+}
