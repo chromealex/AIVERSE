@@ -91,6 +91,15 @@ int nemiMain(int,char**) {
                     NEMI_TEST_CHECK(std::abs(ref[i].blanch-gpu[i].blanch)<.01f);
                     NEMI_TEST_CHECK(gpu[i].minVolumeRatio>0);
                 }
+                std::array<vivid::CheekTouch,72> gesture{};
+                for(int i=0;i<24;++i)gesture[i]={.85f,-i/23.f,i/46.f,true};
+                const auto drag=vivid::sampleCheekGesture(gesture,{},false);
+                const auto metal=vivid::sampleCheekGesture(gesture,{},false,device.get());
+                NEMI_TEST_CHECK(metal.size()==drag.size() && metal[23].offset.x<-.003f);
+                for(size_t i=0;i<drag.size();++i){
+                    NEMI_TEST_CHECK(length(drag[i].offset-metal[i].offset)<.0001f);
+                    NEMI_TEST_CHECK(metal[i].minVolumeRatio>0);
+                }
             }
 #endif
             render::RenderDeviceLifetime epoch(*device);

@@ -27,9 +27,12 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory "$BUILD_ROOT/portrait"
 
 Open the root URL. Use Home and End on the focused age range. Check both eyes,
 hair and jaw, then compare the left cheek against the other side. Reset returns
-the original 34-year-old profile. Repeat after reloading the same tab.
+the original 34-year-old profile. Press either cheek, pull diagonally and release.
+The first contact selects a side until pointer release, capture loss or blur.
+Dragging from the nose must leave the image unchanged. Repeat after reloading.
 
 The build embeds just the requested model and its referenced files. The catalog
 stores mesh data for multiple appearances in a shared binary, so the preload
-is large. Keep generated files out of source control. The current demo rebuilds
-a preview on an edit. It is not a continuous runtime contact solver.
+is large. Keep generated files out of source control. The demo samples a held pose
+at 12 ticks per edit and restores the authored profile on release. The native
+gesture API also accepts a time history including free recovery ticks.

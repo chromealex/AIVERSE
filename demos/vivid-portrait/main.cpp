@@ -3,6 +3,7 @@
 #include "engine/character/vivid/HumanFaceShape.h"
 #include "engine/core/ECS.h"
 #include "engine/character/vivid/FaceWeather.h"
+#include "engine/character/vivid/FaceContact.h"
 #include "engine/character/vivid/ActorMouth.h"
 #include "engine/character/vivid/HumanPreviewAnimation.h"
 #include "engine/physis/PhysisEnvironment.h"
@@ -17,8 +18,13 @@ using namespace nemi;
 namespace flow=nemi::lib::gameplay::inputflow;
 namespace {
 flow::InputFlow inputs;
-constexpr const char* actions[]={"Age","Cheek","Wetness","Light","Temperature","Expression"};
-struct Settings { float age=34,pressure=0,wetness=0,light=0,celsius=20; int expression=0; };
+constexpr const char* actions[]={"Age","Cheek","Wetness","Light","Temperature","Expression",
+                                "StartX","StartY","PointerX","PointerY","Hold"};
+constexpr const char* expressions[]={"idle","smile","anger","surprise"};
+struct Settings { float age=34,pressure=0,wetness=0,light=0,celsius=20; int expression=0;
+    int side=0;
+    vivid::CheekTouch grip{};
+};
 World scene;
 Entity subject;
 render::Renderer3D renderer;
@@ -37,7 +43,9 @@ bool readFile(const std::string& path,std::string& bytes){
 void refresh(){
     auto& settings=scene.get<Settings>(subject);
     static Settings applied;
-    if(visible && settings.age==applied.age && settings.pressure==applied.pressure &&
+    const bool moved=settings.side!=applied.side || settings.grip.x!=applied.grip.x ||
+                     settings.grip.y!=applied.grip.y;
+    if(visible && !moved && settings.age==applied.age && settings.pressure==applied.pressure &&
        settings.wetness==applied.wetness && settings.light==applied.light && settings.celsius==applied.celsius){
         dirty=false;
         return;
@@ -65,11 +73,20 @@ void refresh(){
             throw std::runtime_error("Dedicated portrait upload failed");
     }else{
         // Use the Studio preview contract. Keep the texture and index handles.
-        if(settings.age!=applied.age || settings.pressure!=applied.pressure){
+        if(moved || settings.age!=applied.age || settings.pressure!=applied.pressure){
             auto work=std::make_unique<render::Model>(*original);
             vivid::HumanFaceShape selection;
             selection.meshes={"VividHead"};
-            vivid::applyHumanFaceShape(*work,vivid::resolveHumanAge(selection,&look));
+            if(settings.side>0)look.values["portrait.pressLeft"]=0;
+            auto shape=vivid::resolveHumanAge(selection,&look);
+            if(settings.side){
+                const auto frame=vivid::humanPreviewExpressionFrame(expressions[settings.expression],0);
+                std::array<vivid::CheekTouch,12> held;
+                held.fill(settings.grip);
+                const auto sampled=vivid::sampleCheekGesture(held,frame,settings.side>0);
+                vivid::appendCheekContact(shape,sampled.back(),settings.side>0);
+            }
+            vivid::applyHumanFaceShape(*work,shape);
             if(!device->waitForResourceIdle())device->waitIdle();
             device->updateBuffer(visible->vb,work->vertices.data(),
                                  work->vertices.size()*sizeof(render::ModelVertex));
@@ -77,9 +94,13 @@ void refresh(){
             visible->boundsMax=work->boundsMax;
             visible->markGeometryChanged();
         }
-        visible->materials=original->materials;
-        vivid::applyHumanAppearance(*visible,look);
-        visible->markMaterialChanged();
+        if(settings.side!=applied.side || settings.age!=applied.age || settings.pressure!=applied.pressure ||
+           settings.wetness!=applied.wetness || settings.light!=applied.light || settings.celsius!=applied.celsius){
+            if(settings.side)look.values[settings.side>0?"portrait.pressLeft":"portrait.pressRight"]=1;
+            visible->materials=original->materials;
+            vivid::applyHumanAppearance(*visible,look);
+            visible->markMaterialChanged();
+        }
         renderer.invalidateModelCachesFor(visible.get());
     }
     applied=settings;
@@ -130,6 +151,8 @@ int nemiMain(int,char**){
             inputs.update(float(dt));
             auto axis=[](int i){return inputs.state(actions[i])->value.x;};
             scene.get<Settings>(subject)={8+82*axis(0),axis(1),axis(2),2*axis(3)-1,60*axis(4)-20,int(std::round(3*axis(5)))};
+            auto& current=scene.get<Settings>(subject);
+            if(axis(10)>.5f)current.side=vivid::portraitTouch({axis(6),axis(7)},{axis(8),axis(9)},current.grip);
             refresh();
         }
         render::Camera camera;
@@ -139,7 +162,6 @@ int nemiMain(int,char**){
         render::ModelDraw draw;
         draw.model=visible.get();
         draw.world=render::mat4::identity();
-        constexpr const char* expressions[]={"idle","smile","anger","surprise"};
         const auto frame=vivid::humanPreviewExpressionFrame(expressions[scene.get<Settings>(subject).expression],0);
         draw.materials=overrides.overrideFor(*visible,{},profile,&frame);
         renderer.drawModel(draw);
@@ -147,7 +169,7 @@ int nemiMain(int,char**){
         pass.clearColor[0]=.012f;pass.clearColor[1]=.018f;pass.clearColor[2]=.032f;
         renderer.render(pass);
         dev.endPass();
-        if(changed)EM_ASM({window.portraitReady($0);},scene.get<Settings>(subject).age);
+        if(changed)EM_ASM({window.portraitReady($0,$1);},scene.get<Settings>(subject).age,scene.get<Settings>(subject).side);
     };
     cb.shutdown=[]{
         renderer.shutdown();

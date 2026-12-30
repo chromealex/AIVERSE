@@ -37,7 +37,11 @@
     "engine/render/graph/ShaderGraph.cpp",
     "engine/render/graph/ShaderGraphNodes.h",
     "engine/character/vivid/ActorMouth.h",
-    "engine/character/vivid/HumanMaterials.h"
+    "engine/character/vivid/HumanMaterials.h",
+    "engine/cloth/Volume.h",
+    "engine/cloth/Volume.cpp",
+    "engine/cloth/VolumeTypes.inc",
+    "engine/cloth/VolumeStep.inc"
   ],
   "traits": {
     "editable": true,
@@ -48,7 +52,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Age, pressure and film preview. Tangential grab and per-droplet transport pending.",
+      "note": "Check tangential grip and recovery through the shared volume contact projection on CPU and Metal.",
       "evidence": []
     },
     "architecture": {

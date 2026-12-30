@@ -245,3 +245,8 @@ The weather adapter takes a separate dynamic film sample. Always start from the 
 For VividHead Skin compare the preview expressions idle, smile, anger and
 surprise with identical age and lighting. Check folds at each cheek, under
 the eyes and on the forehead. Return to idle before evaluating a static bake.
+
+For the fixed frontal HTML5 portrait press either cheek and pull diagonally.
+Release inside and outside the canvas. Check that the selected cheek follows
+the drag, the opposite side stays still and the previous look returns on release.
+For a simulated release use sampleCheekGesture with free ticks after the hold.

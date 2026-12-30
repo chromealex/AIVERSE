@@ -16,6 +16,17 @@ int main(){try{
   check(held.offset.z<-.003f && held.forceN>0 && held.blanch>.9f,"missing cheek contact");
   check(std::abs(samples.back().offset.z)<.001f && samples.back().blanch<.1f,"cheek did not recover");
   for(auto& step:samples)check(step.minVolumeRatio>0,"cheek inversion");
+  std::array<vivid::CheekTouch,144> gesture{};
+  for(int i=0;i<24;++i)gesture[i]={1.f,i/23.f,-i/23.f,true};
+  const auto pulled=vivid::sampleCheekGesture(gesture,{},true);
+  const auto shift=pulled[23].offset;
+  check(shift.x>.003f && shift.y<-.003f && shift.z<-.0049f,"grip lost direction");
+  check(length(pulled.back().offset)<.001f && pulled.back().blanch<.1f,"grip failed to release");
+  for(auto& step:pulled)check(step.minVolumeRatio>0,"grip inverted tissue");
+  gesture[7].x=std::numeric_limits<float>::quiet_NaN();
+  bool rejected=false;
+  try{(void)vivid::sampleCheekGesture(gesture,{},true);}catch(const std::invalid_argument&){rejected=true;}
+  check(rejected,"invalid grip accepted");
   vivid::HumanAppearance look;
   look.values["portrait.pressLeft"]=.8f;
   auto pressed=vivid::resolveHumanAge({},&look);

@@ -2317,8 +2317,17 @@ from 0 to 1 on a selected head. The static preview takes the last of 12 pressure
 A different UV layout needs calibration. The shape assumes a 20 cm reference head and a
 front-facing selection. Use sampleCheek for a 1–240 tick history with a FaceFrame and
 optional compute device. Offset is in metres. Call outside an open render frame.
-The preview uses a neutral expression. It does not implement a pointer grab or sustained
-tangential traction. Zero pressures are omitted when writing the profile.
+The static look uses a neutral expression. Zero pressures are omitted when saving.
+
+For a grab use sampleCheekGesture with 1–240 CheekTouch samples and the actor's
+current FaceFrame. Signed x and y are tangent controls, right and up in the face
+frame. Fledge limits their combined travel to 5 mm at full pressure. The shared
+CPU and Metal volume step attaches one free surface node to the probe while held.
+Feed zero pressure ticks to simulate recovery. Apply the chosen sample with
+appendCheekContact to a fresh pose before deforming the mesh. Contact history
+belongs to the caller. Only static pressure is persisted. The HTML5 camera maps
+a normalized pointer start to either cheek with portraitTouch. Other cameras
+must pick in their own view. Studio still uses the saved pressure controls.
 
 ### Face exposure and Creator captures
 

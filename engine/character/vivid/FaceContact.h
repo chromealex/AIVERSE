@@ -11,6 +11,14 @@ struct CheekSample {
     render::float3 offset{};
     float blanch=0, forceN=0, minVolumeRatio=1;
 };
+// Tangent controls in [-1,1], positive X to screen right and Y up.
+// A zero pressure tick releases the attachment regardless of tangent input.
+struct CheekTouch { float pressure=0,x=0,y=0; bool held=false; };
+std::vector<CheekSample> sampleCheekGesture(std::span<const CheekTouch>,const FaceFrame&,
+                                           bool left,gfx::Device* device=nullptr);
+void appendCheekContact(HumanFaceShape&,const CheekSample&,bool left);
+// Only for the square, front-facing HTML5 portrait with a fixed camera.
+int portraitTouch(render::float2 start,render::float2 current,CheekTouch& touch);
 CheekSample previewCheek(float pressure,bool left);
 std::vector<CheekSample> sampleCheek(std::span<const float> pressure,const FaceFrame& expression,
                                      bool left,gfx::Device* device=nullptr);

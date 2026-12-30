@@ -13,7 +13,8 @@ header{margin-bottom:20px;letter-spacing:.14em;font-size:13px;font-weight:650}
 small,footer,.ticks,p{color:#a7afc1;font-size:13px;letter-spacing:normal}
 article{display:grid;grid-template-columns:1.55fr 1fr;border:1px solid #303746;border-radius:20px;overflow:hidden;background:#151a26}
 figure{margin:0;position:relative;background:#101420;align-self:center}
-canvas{display:block;width:100%;aspect-ratio:1}
+canvas{display:block;touch-action:none;cursor:grab;width:100%;aspect-ratio:1}
+canvas:active{cursor:grabbing}
 #loading{position:absolute;inset:0;display:grid;place-content:center;background:#101420;color:#b8c5e0;text-align:center;padding:24px}
 #loading[hidden]{display:none}
 fieldset{border:0;min-width:0;margin:0;padding:clamp(20px,3vw,44px);align-self:center}
@@ -32,7 +33,7 @@ a{color:inherit}
 <header>VIVID <small>Nemi 6.0.0 · Предпросмотр</small></header>
 <article>
 <figure><canvas id="canvas" width="640" height="640" tabindex="-1" aria-label="Портрет Iris"></canvas><div id="loading" role="status">Загружаем модель Iris…</div></figure>
-<fieldset disabled><h1>Iris</h1><p>Кожа через 3 секунды при выбранной температуре</p>
+<fieldset disabled><h1>Iris</h1><p>Потяните за щёку мышью или пальцем. Температура влияет на кожу в течение 3 секунд.</p>
 <label for="age">Возраст <output>34</output></label><input id="age" type="range" min="8" max="90" value="34">
 <div class="ticks"><span>8</span><span>90</span></div>
 <label for="press">Давление на щёку <output>0%</output></label><input id="press" type="range" value="0">
@@ -58,9 +59,30 @@ function change(el,i){
 }
 controls.forEach((el,i)=>el.oninput=()=>change(el,i));
 panel.querySelector('button').onclick=()=>controls.forEach((el,i)=>{el.value=el.defaultValue;change(el,i)});
-window.portraitReady=age=>{
+const face=document.querySelector('#canvas');
+let pointer=null;
+function position(event,slot){
+ const box=face.getBoundingClientRect();
+ Module._portraitInput(slot,(event.clientX-box.left)/box.width);
+ Module._portraitInput(slot+1,(event.clientY-box.top)/box.height);
+}
+face.addEventListener('pointerdown',event=>{
+ if(panel.disabled||pointer!==null||event.button!==0)return;
+ pointer=event.pointerId;face.setPointerCapture(pointer);
+ position(event,6);position(event,8);Module._portraitInput(10,1);
+});
+face.addEventListener('pointermove',event=>{
+ if(event.pointerId===pointer)position(event,8);
+});
+function release(event){
+ if(pointer===null||(event.type!=='blur'&&event.pointerId!==pointer))return;
+ pointer=null;Module._portraitInput(10,0);
+}
+for(const type of ['pointerup','pointercancel','lostpointercapture'])face.addEventListener(type,release);
+window.addEventListener('blur',release);
+window.portraitReady=(age,side)=>{
  panel.disabled=false;loading.hidden=true;
- state.textContent='Renderer3D · Возраст '+Math.round(age);
+ state.textContent='Renderer3D · Возраст '+Math.round(age)+(side>0?' · Левая щека':side<0?' · Правая щека':'');
 };
 var Module={canvas:document.querySelector('#canvas'),onAbort:()=>{loading.hidden=false;loading.textContent='Не удалось запустить портрет. Проверьте поддержку WebGL 2.'}};
 </script>

@@ -260,9 +260,7 @@ HumanFaceShape resolveHumanAge(HumanFaceShape shape,const HumanAppearance* look)
  if(look && shape.landmarks.size()<=1022)for(bool left:{false,true}){
   const float pressure=look->get(left?"portrait.pressLeft":"portrait.pressRight");
   if(pressure==0)continue;
-  const auto contact=previewCheek(pressure,left);
-  const float3 point{left?.7f:.3f,.48f,.86f};
-  shape.landmarks.push_back({point,point+contact.offset*(1.f/.2f),.21f,1.f});
+  appendCheekContact(shape,previewCheek(pressure,left),left);
  }
 #endif
  return shape;

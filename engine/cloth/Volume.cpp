@@ -12,7 +12,7 @@ namespace {
 using uint=unsigned;
 using Packed=Vec;
 #include "VolumeTypes.inc"
-static_assert(sizeof(Node)==84&&sizeof(Constraint)==28&&sizeof(Sample)==28&&sizeof(Control)==48);
+static_assert(sizeof(Node)==84&&sizeof(Constraint)==28&&sizeof(Sample)==28&&sizeof(Control)==64);
 struct Mesh {
     std::vector<Node> nodes;
     std::vector<Constraint> rules;
@@ -102,6 +102,7 @@ void cpu(Mesh& mesh,Sample* output,SphereCorrection contact){
 }
 void bindProbe(Control& u,Probe p,uint frame){
     u.frame=frame;u.x=p.center.x;u.y=p.center.y;u.z=p.center.z;u.radius=p.radius;
+    u.attached=p.attached;u.tx=p.target.x;u.ty=p.target.y;u.tz=p.target.z;
 }
 void compute(gfx::Device& device,Mesh& mesh,std::span<const Probe> probes,std::vector<Sample>& samples){
     if(!device.supportsCompute()||!device.supportsOffscreenFrames())throw std::runtime_error("Offscreen compute unavailable");
@@ -141,6 +142,9 @@ VolumeRun simulateVolume(const Lattice& l,std::span<const Probe> probes,SphereCo
     VolumeRun run;
     auto mesh=prepare(l,run,initial);
     auto count=mesh.ctrl.count;
+    for(const auto& p:probes)if(p.attached>=0 &&
+       (uint(p.attached)>=count || mesh.nodes[p.attached].w==0 || !(length(p.target)<1) || p.radius<=0))
+        throw std::invalid_argument("Invalid probe attachment");
     std::vector<Sample> samples(count*probes.size());
     if(device)compute(*device,mesh,probes,samples);
     else for(uint i=0;i<probes.size();++i){

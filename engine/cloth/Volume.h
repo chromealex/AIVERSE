@@ -15,7 +15,14 @@ struct Lattice {
     Layer lower,upper;
     bool pinBase=true,selfContact=true;
 };
-struct Probe { Vec center; float radius; };
+// An optional kinematic attachment moves one free node with the probe.
+// The contact point is in patch coordinates. Negative node releases it.
+struct Probe {
+    Vec center;
+    float radius;
+    int attached=-1;
+    Vec target{};
+};
 struct VolumeFrame {
     std::vector<Vec> positions;
     float reactionN=0,volumeRatio=1,minRatio=1,peakSpeed=0;
