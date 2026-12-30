@@ -689,3 +689,5 @@ Match AIControllers.cpp and ComputerPlayerHost.cpp for project policies.
 Keep controller state local to a seat. Verify the v4 sidecar, seat
 identity, update clock, rollback and error handling. The controller
 factory is fixed at match setup and stays outside the saved world.
+
+BW controller data. Port the shared scalar and enum readers, then merge map and rules profiles before installing the policy. Keep validation outside the tick.

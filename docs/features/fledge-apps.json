@@ -3,6 +3,9 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/bw_ai_json.fdg",
+    "tests/fledge/modules/bw_ai_json_test.fdg",
+    "docs/agent-handoffs/fledge-apps-bw-json.md",
     "docs/agent-handoffs/fledge-apps-registered-bots.md",
     "engine/fledge/game/ai_controllers.fdg",
     "engine/fledge/game/game.fdg",

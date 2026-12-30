@@ -1,0 +1,96 @@
+// Configuration readers shared by profiles, triggers and the map (BwAIData.cpp).
+use game_data as data
+use game/num
+use real
+
+fn nil(v:data.Node) -> bool = v.kind==data.NOTHING
+fn text(v:data.Node) -> str = v.kind==data.TEXT ? v.text : ""
+fn flag(v:data.Node,other:bool) -> bool = v.kind==data.TRUTH ? v.text=="true" : other
+fn fx(v:data.Node,other:num.Num) -> num.Num! {
+	if v.kind==data.NUMBER {
+		if let n = real.read(num.one(),data.bytes_of(v.text),0,len(v.text)) { return n }
+		fail("number '"+v.text+"' is not a plain decimal (exponents are not allowed in game data)")
+	}
+	return other
+}
+
+// Decimal prefix, including the optional sign, as in std::stol on the native host.
+fn _prefix(key:str) -> long! {
+	let s = data.bytes_of(key)
+	var i = 0
+	while i<len(s)&&(s[i]==32||(s[i]>=9&&s[i]<=13)) { i += 1 }
+	let neg = i<len(s)&&s[i]=='-'
+	if neg||(i<len(s)&&s[i]=='+') { i += 1 }
+	let start = i
+	var n = u64(0)
+	let limit = u64(9223372036854775807)+(neg ? u64(1) : u64(0))
+	while i<len(s)&&s[i]>='0'&&s[i]<='9' {
+		let d = u64(int(s[i])-'0')
+		if n>(limit-d)/u64(10) { fail("stol") }
+		n = n*u64(10)+d
+		i += 1
+	}
+	if i==start { fail("stol") }
+	let bits = unchecked(neg ? u64(0)-n : n)
+	return unchecked(long(bits))
+}
+fn stol(key:str) -> int! = unchecked(int(_prefix(key)?))
+fn _whole(v:data.Node,other:long) -> long! {
+	if v.kind!=data.NUMBER { return other }
+	for c in data.bytes_of(v.text) {
+		if c=='.'||c=='E'||c=='e' { return num.cut(fx(v,num.zero())?) }
+	}
+	if let n = _prefix(v.text) { return n } else why { fail("integer '"+v.text+"' is out of range") }
+}
+fn integer(v:data.Node,other:int) -> int! = unchecked(int(_whole(v,long(other))?))
+fn allow(v:data.Node,w:str,keys:[str]) -> ! {
+	if v.kind!=data.OBJECT { fail(w+": expected object") }
+	for k in v.names {
+		var ok = false
+		for a in keys { if a==k { ok = true } }
+		if !ok {
+			var list = ""
+			for a in keys { list += (list=="" ? "" : ", ")+a }
+			fail(w+": unknown key '"+k+"' ("+list+")")
+		}
+	}
+}
+fn cmp(w,s:str) -> int! {
+	if s=="<"||s=="less" { return 0 }
+	if s=="<="||s=="lessOrEqual" { return 1 }
+	if s=="=="||s=="="||s=="equal" { return 2 }
+	if s==">="||s=="greaterOrEqual" { return 3 }
+	if s==">"||s=="greater" { return 4 }
+	if s=="!="||s=="notEqual" { return 5 }
+	fail(w+": unknown comparison '"+s+"' (<, <=, ==, >=, >, !=)")
+}
+fn algo(w,s:str) -> int! {
+	if s=="ai6" { return 3 }
+	if s=="bishop" { return 2 }
+	if s=="ashley" { return 1 }
+	if s=="none" { return 0 }
+	fail(w+": unknown algorithm '"+s+"' (ai6, bishop, ashley, none)")
+}
+fn role(w,s:str) -> int! {
+	if s=="house"||s=="village" { return 1 }
+	if s=="tower" { return 2 }
+	if s=="smithy"||s=="forge" { return 3 }
+	fail(w+": unknown role '"+s+"' (house, tower, smithy)")
+}
+fn mode(w,s:str) -> int! {
+	if s=="auto"||s=="standard" { return 0 }
+	if s=="domination" { return 1 }
+	if s=="kingOfTheHill" { return 2 }
+	fail(w+": unknown mode '"+s+"' (auto, standard, domination, kingOfTheHill)")
+}
+fn point(w:str,v:data.Node) -> int! {
+	let n = _whole(v,-1)?
+	if n<0 { fail(w+": expected a point index (n-th garrison structure of the map, from 0)") }
+	return unchecked(int(n))
+}
+fn points(w:str,v:data.Node) -> [int]! {
+	var out:[int] = []
+	if v.kind!=data.LIST { fail(w+": expected a list of point indexes") }
+	for x in v.items { push(out,point(w,x)?) }
+	return out
+}
