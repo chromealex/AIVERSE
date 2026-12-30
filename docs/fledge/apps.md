@@ -1338,3 +1338,9 @@ extensions and untracked files out of the view-only selection.
 Avoid empty command batches and unnecessary per-unit expiry work. Preserve
 submission order, buff expiry boundaries and summon processing when no
 caster exists. Compare skirmish against the pre-switch Release executable.
+
+### Synchronous path queries
+
+Use the shared path solver directly when no caller can suspend a query.
+Compare complete, blocked and budget-limited paths with the resumable
+route, including reused search rows and existing output prefixes.

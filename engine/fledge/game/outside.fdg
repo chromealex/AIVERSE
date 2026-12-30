@@ -452,15 +452,19 @@ fn map_ways_map_search_step(me: map_ways.MapSearch, l: map_ways.MapLand, b: map_
 	return me.state[0]!=0
 }
 
-fn map_ways_map_search_begin(me: map_ways.MapSearch, rows: map_ways.MapRows, l: map_ways.MapLand, b: map_ways.MapBody, a: map_ways.MapAim, start, goal, most: int) {
+fn _begin_rows(rows: map_ways.MapRows, l: map_ways.MapLand) {
 	let cells = len(l.steps)
 	if len(rows.cost)!=cells {
 		rows.cost = array(cells, 0)
 		rows.round = array(cells, 0)
 		rows.before = array(cells, -1)
 	}
-	me.rows = rows
 	rows.now += 1
+}
+
+fn map_ways_map_search_begin(me: map_ways.MapSearch, rows: map_ways.MapRows, l: map_ways.MapLand, b: map_ways.MapBody, a: map_ways.MapAim, start, goal, most: int) {
+	_begin_rows(rows, l)
+	me.rows = rows
 	me.live = none
 	me.state = [rows.now, long(start), long(goal), long(most)]
 	me.looked = 0
@@ -469,12 +473,19 @@ fn map_ways_map_search_begin(me: map_ways.MapSearch, rows: map_ways.MapRows, l: 
 
 fn map_ways_cells(me: map_ways.MapSearch) -> [int] = map(me.state[8..], x => int(x))
 
+// A synchronous request cannot be resumed. Skip the pause record and its
+// integer conversions, keeping the same heap, tie breaking and partial path.
+fn _direct_way[G: engine_ways.Guess](r: map_ways.MapRows, l: map_ways.MapLand, b: map_ways.MapBody, guess: G, start, goal, most: int, cells: [int]) -> bool {
+	let s = engine_ways.search(r.cost, r.round, r.before, r.now, start, goal, most, guess)
+	engine_ways.go_on(s, _land(l), _walker(b), guess, 2147483647)
+	for c in engine_ways.cells(s) { push(cells, c) }
+	return s.state==engine_ways.FOUND
+}
+
 fn map_ways_map_way(rows: map_ways.MapRows, l: map_ways.MapLand, b: map_ways.MapBody, a: map_ways.MapAim, start, goal, most: int, cells: [int]) -> bool {
-	let search = map_ways.MapSearch { live: none, rows: none, state: [], looked: 0 }
-	map_ways_map_search_begin(search, rows, l, b, a, start, goal, most)
-	map_ways_map_search_step(search, l, b, a, 2147483647)
-	for c in map_ways_cells(search) { push(cells, c) }
-	return search.state[0]==2
+	_begin_rows(rows, l)
+	if len(l.beside)==0 { return _direct_way(rows, l, b, _straight(l, a), start, goal, most, cells) }
+	return _direct_way(rows, l, b, _through(l, a), start, goal, most, cells)
 }
 
 fn _across(n: int) -> int = (n+15)/16

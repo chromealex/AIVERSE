@@ -1,0 +1,34 @@
+use game/map_grid as grid
+use game/map_ways as ways
+use game/outside
+
+test "direct and time sliced search agree with budgets, detours and reused rows" {
+	let direct = ways.new_map_rows()
+	let sliced = ways.new_map_rows()
+	for w in [12, 21, 12] {
+		let g = grid.new_map_grid()
+		grid.map_grid_init(g,w,12)
+		for height in [10, 12] {
+			grid.block(g,6,0,1,height,1)
+			let l = grid.map_grid_land(g,1,-1)
+			for k in 0..12 {
+				let start = k*w+1
+				let goal = (11-k)*w+w-2
+				let aim = grid.aim_at(g,goal,goal%w,goal/w)
+				let body = ways.MapBody {size:0,start,goal,room:[],taken:[]}
+				for budget in [0,1,7,500] {
+					let cells = [-1]
+					let found = outside.map_ways_map_way(direct,l,body,aim,start,goal,budget,cells)
+					let s = ways.new_map_search()
+					outside.map_ways_map_search_begin(s,sliced,l,body,aim,start,goal,budget)
+					while !outside.map_ways_map_search_step(s,l,body,aim,3) {}
+					let expected = outside.map_ways_cells(s)
+					assert found==(s.state[0]==2)&&direct.now==sliced.now
+					assert cells[0]==-1&&len(cells)==len(expected)+1
+					for i in 0..len(expected) { assert cells[i+1]==expected[i] }
+				}
+			}
+			grid.block(g,6,0,1,height,-1)
+		}
+	}
+}
