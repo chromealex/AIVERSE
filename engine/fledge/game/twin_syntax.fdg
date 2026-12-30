@@ -116,7 +116,9 @@ fn _power(op: str) -> int {
 fn _member(r:_Reader) -> str {
 	let owner = _peek(r)
 	if !r.helper||owner==""||r.tokens[r.at+1]!="."||contains(["game","fx","twin"],owner) { return "" }
-	return r.tokens[r.at+2]
+	let key = r.tokens[r.at+2]
+	if contains(["a","v","id","type","player","param","flags","tick","seq","target","x","y","z","args","units"],key) { return key }
+	return ""
 }
 
 fn _proxy(r:_Reader,owner,kind:str,operation:Node) -> Node {
@@ -164,14 +166,30 @@ fn _fx_call(r:_Reader,depth:int,name:str,receiver:Node?) -> Node! {
 fn _atom(r: _Reader, depth: int) -> Node! {
 	var node = _primary(r,depth)?
 	var nested = depth
-	while r.extended&&_take(r,":") {
+	while r.extended {
+		if _take(r,":") {
+			nested++
+			if nested>_DEPTH { fail("twin: method chain too deep") }
+			let name = _name(r)?
+			_need(r,"(")?
+			node = _fx_call(r,nested,"fx."+name,node)?
+			continue
+		}
+		if !contains(["call","apply","index","var"],node.op) { break }
+		if _peek(r)!="."&&_peek(r)!="[" { break }
 		nested++
-		if nested>_DEPTH { fail("twin: method chain too deep") }
-		let name = _name(r)?
-		_need(r,"(")?
-		node = _fx_call(r,nested,"fx."+name,node)?
+		if nested>_DEPTH { fail("twin: field chain too deep") }
+		node = Node {op:"index",text:"",args:[node,_index(r,nested)?]}
 	}
 	return node
+}
+
+fn _index(r:_Reader,depth:int) -> Node! {
+	if _take(r,".") { return Node {op:"string",text:_name(r)?,args:[]} }
+	_need(r,"[")?
+	let key = _expr(r,1,depth+1)?
+	_need(r,"]")?
+	return key
 }
 
 fn _primary(r: _Reader, depth: int) -> Node! {
@@ -235,6 +253,9 @@ fn _primary(r: _Reader, depth: int) -> Node! {
 		if word=="id" { fail("twin: unbound id") }
 	}
 	var name = _name(r)?
+	if r.extended&&_peek(r)=="."&&!contains(["fx","game","twin"],name) {
+		return Node {op:"var",text:name,args:[]}
+	}
 	if _take(r,".") { name = name+"."+_name(r)? }
 	if !_take(r,"(") {
 		if r.extended&&name=="fx.ONE_RAW" { return Node {op:"int",text:"65536",args:[]} }
@@ -246,6 +267,14 @@ fn _primary(r: _Reader, depth: int) -> Node! {
 			return Node {op:"index",text:"",args:[value,i]}
 		}
 		return value
+	}
+	if r.extended&&contains(["game.api_version","game.seed","game.time","game.player","game.team","game.hostile","game.resource","game.resources","game.take"],name) {
+		let args:[Node] = []
+		if !_take(r,")") {
+			for arg in _values(r,depth)? { push(args,arg) }
+			_need(r,")")?
+		}
+		return Node {op:"call",text:name,args}
 	}
 	if r.extended&&(name=="fx"||starts_with(name,"fx.")) {
 		return _fx_call(r,depth,name=="fx" ? "fx.new" : name,none)?
@@ -395,10 +424,9 @@ fn _target(r:_Reader,depth:int,local:bool) -> Node! {
 		return _proxy(r,owner,"state",Node {op,text:state.text,args:state.args})
 	}
 	let name = r.extended ? (_loop_name(r)?) : (_local(r)?)
-	if _take(r,"[") {
+	if _peek(r)=="["||_peek(r)=="." {
 		let row = Node {op:"var",text:name,args:[]}
-		let index = _expr(r,1,depth+1)?
-		_need(r,"]")?
+		let index = _index(r,depth)?
 		return Node {op:"edit",text:"",args:[row,index]}
 	}
 	return Node {op:"assign",text:name,args:[]}
@@ -482,6 +510,9 @@ fn _statement(r: _Reader, depth: int) -> Node! {
 	if _take(r,"local") {
 		if r.extended&&_take(r,"function") { return _function(r,depth)? }
 		return _assignment(r,depth,true)?
+	}
+	if r.extended&&_peek(r)!=""&&r.tokens[r.at+1]=="."&&!contains(["game","fx","twin",r.command],_peek(r)) {
+		return _assignment(r,depth,false)?
 	}
 	if _peek(r)==r.state||contains(["a","v","id"],_member(r))||
 		r.extended&&_peek(r)!=""&&contains(["[","=",","],r.tokens[r.at+1]) {

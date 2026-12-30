@@ -1138,6 +1138,12 @@ Match the sandbox's address-free `tostring`, Q16 decimal formatting and
 right-associative `..` expressions. Compare with
 [the original string bindings](../agent-handoffs/fledge-clients-twin-text.md).
 
+### Query a match and update player resources in imported hooks
+
+Read the simulation seed, clock, player and economy snapshots. Compare
+resource transfers, team queries and snapshot isolation against
+[the original Lua game API](../agent-handoffs/fledge-clients-twin-economy.md).
+
 ### Read twin command hooks
 
 Accept the four current NativeLua hook signatures in one bounded source.

@@ -1,6 +1,7 @@
 // NativeLua.cpp tick import. Only the syntax accepted by twin_syntax
 // reaches this evaluator. No host eval, library loading or ambient globals.
 // GPU-TWIN and SIMD exempt for serial scripted game updates.
+use api_version
 use game/command
 use game_data
 use real
@@ -19,6 +20,7 @@ const LIST = 5
 const FUNCTION = 6
 const STATE = 7
 const COMMAND = 8
+const RECORD = 9
 const MAX_CALLS = 24
 const TWIN_MEMORY = 64*1024*1024
 
@@ -38,6 +40,8 @@ struct Closure { declaration:syntax.Node, captured:[Local] }
 struct Hook {
 	compiled:(fn(game.Game,{str:long})->!)?
 	module_id:str
+	seed:u64
+	records:[{str:Value}]
 	logged:{str:bool}
 	bodies:{str:syntax.Node}
 	cmd:command.Command?
@@ -179,7 +183,7 @@ fn prepare_all(bodies:{str:syntax.Node},fields:{str:long}) -> Hook! {
 			}
 		}
 	}
-	return Hook {compiled:none,module_id:"",logged:{},bodies,cmd:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],constants,depth:0,budget:0,strings,available:strings.left,errors:0,last:""}
+	return Hook {compiled:none,module_id:"",seed:0,records:[],logged:{},bodies,cmd:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],constants,depth:0,budget:0,strings,available:strings.left,errors:0,last:""}
 }
 
 fn _spend(h:Hook) -> ! {
@@ -599,6 +603,75 @@ fn _apply(h:Hook,g:game.Game,node:syntax.Node) -> [Value]! {
 	return result
 }
 
+// Game queries return new Lua tables per call. Keep their string fields
+// inside the invocation, so aliases share edits but the ECS never sees them.
+fn _record(h:Hook,fields:{str:Value}) -> Value {
+	let n = len(h.records)
+	push(h.records,fields)
+	return Value {kind:RECORD,n,text:"",items:none}
+}
+
+fn _put(h:Hook,table,key,value:Value) -> ! {
+	if table.kind!=RECORD {
+		_edit(_row(table)?,_integer(key)?,value)?
+		return
+	}
+	if key.kind!=STRING { fail("expected string field") }
+	let fields = h.records[int(table.n)]
+	if value.kind==NIL {
+		if has(fields,key.text) { remove(fields,key.text) }
+	} else { fields[key.text] = value }
+}
+
+fn _arg_int(v:Value) -> long! {
+	if v.kind==FIXED { return num.floored(_amount(v)?) }
+	return _integer(v)?
+}
+
+fn _game(h:Hook,g:game.Game,name:str,args:[Value]) -> Value! {
+	if name=="game.api_version" { return _text(api_version.TEXT) }
+	if name=="game.seed" { return _number(unchecked(long(h.seed))) }
+	if name=="game.time" { return _fx(num.ratio(g.tick,g.tick_rate)) }
+	let slot = _arg_int(_at(args,0))?
+	if name=="game.player_alive" { return _bool(api.player_alive(g,slot)?) }
+	if name=="game.hostile" { return _bool(api.hostile(g,slot,_arg_int(_at(args,1))?)?) }
+	if name=="game.team" { return _number(api.team(g,slot)?) }
+	if name=="game.player" {
+		if let p = api.player(g,slot) {
+			_slots(h,8)?
+			let fields = {"controller":_text(command.controller_name(p.controller)),"name":_text(p.name),
+				"slot":_number(p.slot),"team":_number(p.team),"alive":_bool(p.alive)}
+			if let side = api.economy(g,slot) {
+				fields["faction"] = _text(side.faction)
+				fields["supply"] = _fx(side.supply_used)
+				fields["supply_cap"] = _fx(side.supply_cap)
+			}
+			return _record(h,fields)
+		}
+		return _nil()
+	}
+	if api.player(g,slot)==none { fail($"unknown player {slot}") }
+	if name=="game.resources" {
+		let n = api.resource_count(g)
+		_slots(h,n+1)?
+		let fields:{str:Value} = {}
+		for i in 0..n { fields[api.resource_name(g,i)?] = _fx(api.stock(g,slot,i)) }
+		return _record(h,fields)
+	}
+	let resource = _at(args,1)
+	if resource.kind!=STRING { fail("resource: string expected") }
+	let id = split(resource.text,"\0")[0]
+	let index = api.resource_index(g,slot,id)?
+	if name=="game.resource" { return _fx(api.stock(g,slot,index)) }
+	let amount = _amount(_at(args,2))?
+	if name=="game.take" { return _fx(api.take(g,slot,index,amount)) }
+	if name=="game.give" {
+		api.deposit(g,slot,index,amount)
+		return _nil()
+	}
+	fail("unsupported game call "+name)
+}
+
 fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 	_spend(h)?
 	let name = node.text
@@ -615,7 +688,13 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 	if op=="string" { return _text(name) }
 	if op=="nil" { return _nil() }
 	if op=="length"||op=="index" {
-		let row = _row(_expr(h,g,node.args[0])?)?
+		let table = _expr(h,g,node.args[0])?
+		if table.kind==RECORD {
+			if op=="length" { return _number(0) }
+			let key = _expr(h,g,node.args[1])?
+			return key.kind==STRING ? get(h.records[int(table.n)],key.text,_nil()) : _nil()
+		}
+		let row = _row(table)?
 		if op=="length" { return _number(len(row.items)) }
 		let i = _integer(_expr(h,g,node.args[1])?)?
 		return i>=1&&i<=len(row.items) ? _number(row.items[int(i)-1]) : _nil()
@@ -672,18 +751,10 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 		if name=="game.players" { return _players(h,g) }
 		if name=="game.tick" { return _number(g.tick) }
 		if name=="game.tick_rate" { return _number(g.tick_rate) }
-		if name=="game.give" {
-			let args = _values(h,g,node.args,0)?
-			let n = _integer(_at(args,0))?
-			let resource = _at(args,1)
-			if resource.kind!=STRING { fail("game.give: resource expected") }
-			api.give_amount(g,n,resource.text,_amount(_at(args,2))?)?
-			return _nil()
-		}
+		if starts_with(name,"game.") { return _game(h,g,name,_values(h,g,node.args,0)?)? }
 		let arg = _expr(h,g,node.args[0])?
 		if name=="error" { fail(arg.kind==STRING ? arg.text : "twin error") }
-		let n = _integer(arg)?
-		if name=="game.player_alive" { return _bool(api.player_alive(g,n)?) }
+		let n = _arg_int(arg)?
 		if name=="twin.type_name" {
 			if let id = api.type_name(g,n) { return _text(id) }
 			return _nil()
@@ -827,7 +898,7 @@ fn _multiple(h:Hook,g:game.Game,node:syntax.Node) -> ! {
 		let value = _at(values,i)
 		if place.target.op=="assign" { _assign(h,place.target.text,value)? }
 		else if let row = place.row {
-			_edit(_row(row)?,_integer(place.index??_nil())?,value)?
+			_put(h,row,place.index??_nil(),value)?
 		} else { _store(h,place.target,place.index,value)? }
 	}
 }
@@ -873,10 +944,10 @@ fn _block(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
 			let value = _expr(h,g,node.args[0])?
 			_assign(h,node.text,value)?
 		} else if node.op=="edit" {
-			let row = _row(_expr(h,g,node.args[0])?)?
-			let i = _integer(_expr(h,g,node.args[1])?)?
+			let table = _expr(h,g,node.args[0])?
+			let key = _expr(h,g,node.args[1])?
 			let value = _expr(h,g,node.args[2])?
-			_edit(row,i,value)?
+			_put(h,table,key,value)?
 		} else if node.op=="store"||node.op=="set" {
 			let index:Value? = node.text=="" ? (_expr(h,g,node.args[0])?) : none
 			let value = _expr(h,g,node.args[len(node.args)-1])?
@@ -918,6 +989,7 @@ fn invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?) -> bool {
 	while len(h.locals)>0 { pop(h.locals) }
 	while len(h.closures)>0 { pop(h.closures) }
 	h.cmd = none
+	h.records = []
 	h.units = none
 	h.args = none
 	h.results = []

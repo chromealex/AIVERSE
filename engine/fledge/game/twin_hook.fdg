@@ -98,6 +98,7 @@ fn _apply(r:sim.Run,b:Binding,h:tick.Hook,source:str) {
 	let g = r.g
 	let id = b.id
 	let me = g.core.native
+	h.seed = r.seed
 	if b.active!=none { _reset(r,b) }
 	if has(me.legacy,id) { h.arrays = me.legacy[id] } else { me.legacy[id] = h.arrays }
 	if let base = b.base {
