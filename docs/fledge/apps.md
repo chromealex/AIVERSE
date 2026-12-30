@@ -210,6 +210,9 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
 
 ## Ready, waits for its callers
 
+- `tools/wizard/kit/scripts/wizard/meta_bonus.lua`: `game/wizard_bonus.fdg` for games built with the wizard.
+- `tools/wizard/kit/scripts/wizard/tutorial.lua`: `game/wizard_tutorial.fdg` with typed step data and command checks.
+
 - `engine/game/ScriptStd.cpp`: 88 typed operations for compiled rules in game/script_players, script_waves, script_triggers, script_actions and script_build. Dynamic Lua callers still use the old registration.
 
 - `engine/game/UnitVitals.h`: rule_api checks the unit type before HP and energy writes.
@@ -808,3 +811,9 @@ Standalone hosted battle acceptance. Keep the 21-case nemi_battle_tests
 CTest and build target when NEMI_FLEDGE_NETWORK is enabled. Run the Fledge
 suite without linking the removed native bot entry point. Leave the C++
 suite in place for configurations that do not request the network switch.
+
+Wizard and benchmark bindings. Verify the installed Lua entry points and
+imports, read wizard data tables without evaluating Lua, then compose
+fresh handlers in rules and map order for every headless and hosted run.
+Test both source line endings, mixed template and wizard projects, and
+rejection of changed handlers and invalid configurations.

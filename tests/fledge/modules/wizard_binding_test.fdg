@@ -1,0 +1,26 @@
+use game/headless_rules as attached
+use game/wizard_binding as wizard
+use game_data as data
+
+fn _unexpected(name:str) -> str! { fail("unexpected access") }
+
+test "wizard binding allows an ordered suffix only" {
+	assert wizard.prefix([])==0
+	assert wizard.prefix([wizard.BONUS,wizard.TUTORIAL])==0
+	assert wizard.prefix(["scripts/raid.lua",wizard.TUTORIAL])==1
+	assert wizard.prefix([wizard.BONUS,"scripts/raid.lua"])==2
+	assert wizard.prefix([wizard.TUTORIAL,wizard.BONUS])==1
+	let m = data.new_object()
+	let r = data.parse(@"{""scripts"":[""scripts/wizard/tutorial.lua"",""scripts/wizard/meta_bonus.lua""]}")?
+	if let _ = attached.load(r,m,_unexpected,none) { assert false }
+	else why { assert why=="headless: the project needs compiled rule scripts" }
+}
+
+test "wizard binding rejects a changed runtime and missing data" {
+	let sources = data.new_object()
+	if let _ = wizard.read(wizard.BONUS,sources) { assert false }
+	else why { assert why=="headless: missing rule script: "+wizard.BONUS }
+	data.put(sources,wizard.BONUS,data.text_of("return {}"))
+	if let _ = wizard.read(wizard.BONUS,sources) { assert false }
+	else why { assert why=="headless: changed rule script: "+wizard.BONUS }
+}

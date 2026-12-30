@@ -50,11 +50,8 @@ fn _host(o: battle_options.LoadOptions, read: fn(str, str) -> str!, scripts: fn(
 	let rules = data.parse(p.rules)?
 	let names = attached.entries(rules, data.parse(p.map_json)?)
 	if len(names)==0 { return battle.unit(p, () => none) }
-	if let chosen = attached.select_binding(names, scripts(o.project)) {
-		attached._verify(chosen, names[..], data.member(rules, "$scriptSources"))?
-		return battle.unit(p, () => attached.fresh(chosen))
-	}
-	fail("battle: the project needs compiled rule scripts")
+	let f = attached.factory(names,scripts(o.project),data.member(rules,"$scriptSources"),"battle")?
+	return battle.unit(p, () => attached.make(f))
 }
 
 // Arguments follow "load". The host resolves content names relative to the

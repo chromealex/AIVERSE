@@ -1,0 +1,46 @@
+// The wizard appends its rule handler before the tutorial map handler.
+// Only the generated data tables vary. Never evaluate them as Lua.
+use digests
+use game/rule_scripts
+use game/wizard_bonus
+use game/wizard_data
+use game/wizard_tutorial
+use game_data as data
+
+const BONUS = "scripts/wizard/meta_bonus.lua"
+const TUTORIAL = "scripts/wizard/tutorial.lua"
+
+struct Layer { bonus:bool, config:data.Node }
+
+// Return the length of the ordered template prefix. A misplaced wizard
+// handler remains in the prefix and fails standard binding selection.
+fn prefix(names:[str]) -> int {
+	var n = len(names)
+	if n>0&&names[n-1]==TUTORIAL { n-- }
+	if n>0&&names[n-1]==BONUS { n-- }
+	return n
+}
+
+fn read(name:str,sources:data.Node) -> Layer! {
+	let bonus = name==BONUS
+	if !bonus&&name!=TUTORIAL { fail("headless: unknown wizard script") }
+	let hashes = bonus ? "30ed1d37c89bf31a0a0c49098f6e6b7fcbc8bfd0b36598810461ab40375f4466|e05b85c9841e92f730bc7b21ecb1532c57fab5b10130c531f24302d0908a6af9" : "d8776f6502930e3d4aef96257060cad7861991e22aebc2465d5bf6271f42e6a1|806df24e2ad8a7113628a1e44cc7cc155473c05234e6511b6b432ebc38adfe0a"
+	if !data.has_name(sources,name) { fail("headless: missing rule script: "+name) }
+	let bytes = data.bytes_of(data.text_in(sources,name,""))
+	let hash = str(digests.hex(digests.sha256(bytes),false))
+	if !contains(split(hashes,"|"),hash) { fail("headless: changed rule script: "+name) }
+	let file = bonus ? "scripts/wizard/meta_config.lua" : "scripts/wizard/tutorial_steps.lua"
+	if !data.has_name(sources,file) { fail("headless: missing rule script: "+file) }
+	let config = wizard_data.parse(data.text_in(sources,file,""))?
+	let ok = bonus ? wizard_bonus.valid(config) : wizard_tutorial.valid(config)
+	if !ok { fail("headless: invalid wizard data: "+file) }
+	return Layer {bonus,config}
+}
+
+fn install(s:rule_scripts.Scripts,layers:[Layer]) {
+	for layer in layers {
+		let cfg = data.twin(layer.config)
+		if layer.bonus { wizard_bonus.register(s,cfg) }
+		else { wizard_tutorial.register(s,cfg) }
+	}
+}

@@ -3,6 +3,8 @@
 use digests
 use game/battle_project
 use game/lab_rules
+use game/lab_bench
+use game/wizard_binding as wizard
 use game/rule_scripts
 use game/template_rules as standard
 use game_data as data
@@ -48,6 +50,7 @@ fn select_binding(names:[str], binding: Binding?) -> Binding? {
 	if binding!=none||len(names)==0 { return binding }
 	let first = names[0]
 	if len(names)==1 {
+		if first=="scripts/bench.lua" { return Binding {names,hashes:{first:"13177fe64132993480b1603d7656bc2d644647f2839cde2bd4ac1cde82dc1676|fa0bac0ef1b247ca794c557c17934361b7a5d87c8feccf9fedd363a0df817788"},register:lab_bench.register} }
 		if first=="scripts/boss.lua" { return Binding { names, hashes:{first:"876fc08833b3c45b28a69b294c983bfc8d89e3cb1b291151cd303380cd06405f"}, register:standard.boss_arena } }
 		if first=="scripts/raid.lua" { return Binding { names, hashes:{first:"12a1e275ce2c6d1abca9e32fbdc833171f9268bf565dde164e62a46171d156ac"}, register:standard.extraction } }
 		if first=="scripts/perks.lua" { return Binding { names, hashes:{first:"abb0df52f973908947faaf10d098933acefe0f50e6129da86e85b56fe1a6904c"}, register:standard.perk_arena } }
@@ -80,28 +83,49 @@ fn select_binding(names:[str], binding: Binding?) -> Binding? {
 
 fn entries(rules,map_:data.Node) -> [str] = battle_project.script_files(rules,map_,"scripts")
 
+// A verified factory is reusable, but each replay or peer has its own state.
+struct Factory { base:Binding?, layers:[wizard.Layer] }
+
+fn make(f:Factory) -> rule_scripts.Scripts {
+	let s = rule_scripts.scripts()
+	if let b = f.base {
+		let register = b.register
+		register(s)
+	}
+	wizard.install(s,f.layers)
+	return s
+}
+
+fn _prefix(names:[str],binding:Binding?) -> int = binding==none ? wizard.prefix(names) : len(names)
+
+fn factory(names:[str],binding:Binding?,sources:data.Node,host:str) -> Factory! {
+	let n = _prefix(names,binding)
+	let initial = names[..n]
+	let base = select_binding(initial,binding)
+	if n>0 {
+		if let b = base { _verify(b,initial[..],sources)? }
+		else { fail(host+": the project needs compiled rule scripts") }
+	}
+	let layers:[wizard.Layer] = []
+	for i in n..len(names) { push(layers,wizard.read(names[i],sources)?) }
+	return Factory {base,layers}
+}
+
 // A script-free project stays script-free even in a project-specific executable.
 fn load(rules, map_: data.Node, read: fn(str) -> str!, binding: Binding?) -> Selection! {
 	let scripts = entries(rules,map_)
-	let chosen = select_binding(scripts,binding)
-	if len(scripts)>0&&chosen==none { fail("headless: the project needs compiled rule scripts") }
+	let n = _prefix(scripts,binding)
+	if n>0&&select_binding(scripts[..n],binding)==none { fail("headless: the project needs compiled rule scripts") }
 	battle_project._embed(rules, map_, read)?
-	return _bound(rules, scripts, chosen)
+	return _bound(rules,scripts,binding)
 }
 
-// A network game already carries its sources. Create an independent script state for each simulation.
 fn bind(rules, map_: data.Node, binding: Binding?) -> Selection! {
-	let scripts = entries(rules, map_)
-	return _bound(rules, scripts, select_binding(scripts, binding))
+	return _bound(rules,entries(rules,map_),binding)
 }
 
-fn _bound(rules: data.Node, scripts: [str], chosen: Binding?) -> Selection! {
-	if len(scripts)>0 {
-		if let b = chosen {
-			_verify(b, scripts[..], data.member(rules, "$scriptSources"))?
-			return Selection { script: fresh(b) }
-		}
-		fail("headless: the project needs compiled rule scripts")
-	}
-	return Selection { script: none }
+fn _bound(rules:data.Node,scripts:[str],binding:Binding?) -> Selection! {
+	if len(scripts)==0 { return Selection {script:none} }
+	let f = factory(scripts,binding,data.member(rules,"$scriptSources"),"headless")?
+	return Selection {script:make(f)}
 }
