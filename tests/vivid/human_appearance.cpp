@@ -267,6 +267,20 @@ void test() {
             return model.images.back().rgba;
         };
         const auto original=pixels(skin);
+#if NEMI_VIVID_CONTACT
+        {
+            auto pressed=skin;
+            pressed.values["skinGen.amount"]=1;
+            const auto idle=pixels(pressed);
+            pressed.values["portrait.pressLeft"]=1;
+            const auto left=pixels(pressed);
+            pressed.values["portrait.pressLeft"]=0;
+            pressed.values["portrait.pressRight"]=1;
+            const auto right=pixels(pressed);
+            expect(left!=right && left!=idle && right!=idle,"pressure lost local colour response");
+            expect(std::equal(left.begin(),left.begin()+16,idle.begin()),"pressure leaked to atlas border");
+        }
+#endif
         auto profile=skin;
         profile.values["skin.vividLips"]=1;
         expect(pixels(profile)==original,"VIVID lips applied to arbitrary UVs");
@@ -328,6 +342,10 @@ void test() {
         expect(refused&&graphModel.images.size()==1,"offline appearance bake accepted live graph texture");
     }
     {
+        HumanAppearance pressure;
+        expect(!pressure.toJson()["values"].has("portrait.pressLeft"),"default contact changed saved profiles");
+        pressure.values["portrait.pressLeft"]=.65f;
+        expect(HumanAppearance::fromJson(pressure.toJson()).get("portrait.pressLeft")==.65f,"contact round trip");
         auto old=Json::parse(R"({"version":1,"values":{"hair.gray":0.75},"materials":{"Eyebrows__coverage_core":"hair","Beard":"hair","Scalp":"hair"}})");
         auto profile=HumanAppearance::fromJson(old);
         expect(profile.materials.at("Eyebrows__coverage_core")=="brows"&&profile.materials.at("Beard")=="beard","legacy strands");

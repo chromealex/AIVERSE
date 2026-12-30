@@ -228,3 +228,8 @@ For individual brows, use the matching glTF and <identity>-browNNN.png together.
 For regional skin colour, keep the matching <identity>-skin-colour.png in sRGB and normal and roughness maps in linear space. In Studio compare forehead, nose and cheeks in neutral and dramatic light before tuning skin.complexion. The base atlas already includes local pigment. Preserve existing skin controls and custom looks.
 
 Request studio.humanCamera with view face after the preview is ready. VIVID actors and imports with FACIAL_L_Eye and FACIAL_R_Eye use the bind pair for framing. Do not apply a second import-specific zoom. Use tests/vivid/REFERENCE.md for paired profile and detail captures in an isolated fixture.
+
+For the 6.0.0 native Fledge and cloth build select head meshes, map the skin material and try
+portrait.pressLeft=0.8 followed by 0. Calibrate makeup.faceU, makeup.blushOffset, makeup.blushV
+and makeup.blushSize to the cheek UVs. These are static pressure previews. Validate the build
+configuration before using them. A saved field alone does not demonstrate a visible response.

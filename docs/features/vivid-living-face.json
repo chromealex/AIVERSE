@@ -15,7 +15,11 @@
     "apps/studio-native/StudioFacialGpuPreview.cpp",
     "skills/editor/nemi-human-creator/SKILL.md",
     "tests/vivid/human_face_shape.cpp",
-    "tests/vivid/human_appearance.cpp"
+    "tests/vivid/human_appearance.cpp",
+    "engine/character/vivid/FaceContact.h",
+    "engine/character/vivid/FaceContact.cpp",
+    "tools/layers/subsystems.json",
+    "apps/studio-native/tests/StudioFacialGpuTests.mm"
   ],
   "traits": {
     "editable": true,
@@ -31,7 +35,7 @@
     },
     "architecture": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Contact stage uses the existing optional cloth volume solver and FaceFrame. No independent integrator or saved derived landmarks.",
       "evidence": []
     },
     "native_api": {

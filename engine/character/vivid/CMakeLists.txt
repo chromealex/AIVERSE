@@ -49,7 +49,15 @@ if((APPLE OR UNIX) AND NOT CMAKE_CROSSCOMPILING AND CMAKE_SIZEOF_VOID_P EQUAL 8)
             BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/libvivid_face.a"
             COMMAND "${NEMI_VIVID_FLEDGE}" build --release --lib static --emit-c "${face_c}" "${face_src}" -o "${CMAKE_CURRENT_BINARY_DIR}/libvivid_face.a"
             DEPENDS "${face_src}" "${NEMI_VIVID_FLEDGE}" VERBATIM)
+        # Only the compiler-generated runtime has these warnings.
+        set_source_files_properties("${face_c}" PROPERTIES COMPILE_OPTIONS
+            "-Wno-unused-function;-Wno-missing-field-initializers;-Wno-unused-but-set-variable;$<$<C_COMPILER_ID:AppleClang,Clang>:-Wno-logical-op-parentheses>")
         target_sources(nemi_vivid_asset PRIVATE "${face_header}" "${face_c}")
+        if(NEMI_ENABLE_CLOTH)
+            target_sources(nemi_vivid_asset PRIVATE FaceContact.cpp)
+            target_link_libraries(nemi_vivid_asset PRIVATE nemi_cloth)
+            target_compile_definitions(nemi_vivid_asset PUBLIC NEMI_VIVID_CONTACT=1)
+        endif()
         target_include_directories(nemi_vivid_asset PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
         target_compile_definitions(nemi_vivid_asset PUBLIC NEMI_VIVID_AGE=1)
     endif()

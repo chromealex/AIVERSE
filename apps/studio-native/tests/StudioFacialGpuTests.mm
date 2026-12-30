@@ -5,6 +5,9 @@
 #import <Metal/Metal.h>
 #include "apps/studio-native/StudioFacialGpuPreview.h"
 #include "tests/AlwaysCheck.h"
+#if NEMI_VIVID_CONTACT
+#include "engine/character/vivid/FaceContact.h"
+#endif
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -76,6 +79,20 @@ int nemiMain(int,char**) {
             layer.drawableSize=CGSizeMake(64,64);
             auto device=gfx::createMetalDevice((__bridge void*)layer);
             NEMI_TEST_CHECK(bool(device));
+#if NEMI_VIVID_CONTACT
+            {
+                std::array<float,48> press{};
+                std::fill_n(press.begin(),16,.75f);
+                const auto ref=vivid::sampleCheek(press,{},true);
+                const auto gpu=vivid::sampleCheek(press,{},true,device.get());
+                NEMI_TEST_CHECK(gpu.size()==ref.size());
+                for(size_t i=0;i<ref.size();++i){
+                    NEMI_TEST_CHECK(length(ref[i].offset-gpu[i].offset)<.0001f);
+                    NEMI_TEST_CHECK(std::abs(ref[i].blanch-gpu[i].blanch)<.01f);
+                    NEMI_TEST_CHECK(gpu[i].minVolumeRatio>0);
+                }
+            }
+#endif
             render::RenderDeviceLifetime epoch(*device);
             render::Renderer3D renderer;
             renderer.setGpuDeviceLease(epoch.lease());

@@ -377,7 +377,9 @@ bool StudioFacialGpuPreview::editInPlace(gfx::Device& device,render::Renderer3D&
         const Json face=original?Json::string("original"):shape?shape->toJson():Json();
         const Json look=original?Json::string("original"):appearance?appearance->toJson():Json();
         const bool faceChanged=!(face==appliedFace_) ||
-            (shape && !(look["values"]["portrait.age"]==appliedLook_["values"]["portrait.age"]));
+            (shape && (!(look["values"]["portrait.age"]==appliedLook_["values"]["portrait.age"]) ||
+                       !(look["values"]["portrait.pressLeft"]==appliedLook_["values"]["portrait.pressLeft"]) ||
+                       !(look["values"]["portrait.pressRight"]==appliedLook_["values"]["portrait.pressRight"])));
         const bool lookChanged=!(look==appliedLook_);
         // Material roles (which source material is skin/hair/...) can change
         // the shader graph set; looks only change factors. Both are in-place.

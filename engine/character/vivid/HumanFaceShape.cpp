@@ -1,4 +1,7 @@
 #include "HumanFaceShape.h"
+#if NEMI_VIVID_CONTACT
+#include "FaceContact.h"
+#endif
 #if NEMI_VIVID_AGE
 #include "vivid_face.h"
 #endif
@@ -232,6 +235,7 @@ void applyIdentities(Model& model,const HumanFaceShape& shape) {
 }
 HumanFaceShape resolveHumanAge(HumanFaceShape shape,const HumanAppearance* look){
 #if NEMI_VIVID_AGE
+ if(look && !std::isfinite(look->get("portrait.age")))throw std::invalid_argument("Invalid portrait age");
  if(look && look->get("portrait.age")!=34.f){
   const char* keys[]={"jawWidth","chinLength","cheekWidth","cheekForward","noseLength","lipVolume","browHeight"};
   int channel=0;
@@ -243,6 +247,15 @@ HumanFaceShape resolveHumanAge(HumanFaceShape shape,const HumanAppearance* look)
  }
 #else
  (void)look;
+#endif
+#if NEMI_VIVID_CONTACT
+ if(look)for(bool left:{false,true}){
+  const float pressure=look->get(left?"portrait.pressLeft":"portrait.pressRight");
+  if(pressure==0)continue;
+  const auto contact=previewCheek(pressure,left);
+  const float3 point{left?.7f:.3f,.48f,.86f};
+  shape.landmarks.push_back({point,point+contact.offset*(1.f/.2f),.21f,1.f});
+ }
 #endif
  return shape;
 }

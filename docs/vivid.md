@@ -2308,3 +2308,14 @@ to 1 to retain the authored gray levels for hair, brows and beard. Wrinkle contr
 Check with `fledge test engine/fledge/vivid_face.fdg` and the vivid_face_shape and
 vivid_human_appearance CTests. These are artistic effects. The rest of the facial response plan
 is tracked in docs/agent-handoffs/vivid-living-face-initial.md.
+
+### Cheek contact
+
+Enable NEMI_ENABLE_CLOTH alongside Fledge. Set portrait.pressLeft or portrait.pressRight
+from 0 to 1 on a selected head. The static preview takes the last of 12 pressure samples at
+120 Hz. The material uses the configured blush UV centres and radius to locate each cheek.
+A different UV layout needs calibration. The shape assumes a 20 cm reference head and a
+front-facing selection. Use sampleCheek for a 1–240 tick history with a FaceFrame and
+optional compute device. Offset is in metres. Call outside an open render frame.
+The preview uses a neutral expression. It does not implement a pointer grab or sustained
+tangential traction. Zero pressures are omitted when writing the profile.

@@ -67,3 +67,46 @@ test "knots are continuous and extremes saturate" {
 	assert vivid_age_control(3, 8.0, 0.0, -0.15, 0.15)>0.0
 	assert vivid_age_control(3, 90.0, 0.0, -0.15, 0.15)<0.0
 }
+
+// Map a VIVID cheek patch to the pinned, two-layer cloth volume. In patch
+// coordinates +Y is the outward normal, X is lateral and Z points up.
+// A sphere touches the surface at 60 mm and indents by at most 5 mm.
+// Contact history is sampled by the host at the volume owner's 120 Hz.
+@export fn vivid_probe_height(pressure: f64) -> f64 {
+	return 0.06-0.005*math.clamp(pressure, 0.0, 1.0)
+}
+
+// Match VolumeMetal's projection. The owner calls this on the CPU only.
+@export fn vivid_contact_scale(distance, radius: f64) -> f64 {
+	if distance<=1e-12 { return 0.0 }
+	return max(0.0, radius-distance)/distance
+}
+
+// Expression input tightens the deep layer. Fat above it remains softer.
+// These are presentation presets, not measured elastic moduli.
+@export fn vivid_cheek_stiffness(smile, squint, puff: f64) -> f64 {
+	let tension = math.clamp(0.5*smile+0.3*squint+0.2*puff, 0.0, 1.0)
+	return 23000.0+32000.0*tension
+}
+
+// Local compression drives blanching. A released patch gains colour back
+// gradually rather than switching abruptly when the last contact ends.
+@export fn vivid_blanch(previous, indentation: f64) -> f64 {
+	let target = math.clamp(indentation/0.005, 0.0, 1.0)
+	let before = math.clamp(previous, 0.0, 1.0)
+	let rate = target>before ? 0.32 : 0.035
+	return before+(target-before)*rate
+}
+
+test "press and release at volume tick rate" {
+	assert vivid_probe_height(0.0)==0.06
+	assert abs(vivid_probe_height(1.0)-0.055)<1e-9
+	assert vivid_contact_scale(0.03, 0.02)==0.0
+	assert vivid_contact_scale(0.01, 0.02)==1.0
+	assert vivid_cheek_stiffness(1.0, 0.0, 0.0)>vivid_cheek_stiffness(0.0, 0.0, 0.0)
+	var pale = 0.0
+	for _ in 0..12 { pale = vivid_blanch(pale, 0.005) }
+	assert pale>0.98
+	for _ in 0..120 { pale = vivid_blanch(pale, 0.0) }
+	assert pale<0.02
+}

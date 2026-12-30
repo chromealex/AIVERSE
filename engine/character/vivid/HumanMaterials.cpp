@@ -1,6 +1,9 @@
 #include <map>
 #include "HumanMaterials.h"
 #include "HumanAppearance.h"
+#if NEMI_VIVID_CONTACT
+#include "FaceContact.h"
+#endif
 #if NEMI_VIVID_AGE
 #include "vivid_face.h"
 #endif
@@ -396,6 +399,7 @@ HumanSurfaceMaterials humanMaterials(const HumanDNA& dna) {
 }
 
 static void appearanceImpl(render::Model& model,const HumanAppearance& source,int bakeSize) {
+    (void)HumanAppearance::fromJson(source.toJson());
 #if NEMI_VIVID_AGE
     auto look=source;
     const auto age=source.get("portrait.age");
@@ -407,7 +411,6 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
     const auto& look=source;
 #endif
     // Validate the entire recipe and all mappings before modifying the candidate.
-    (void)HumanAppearance::fromJson(look.toJson());
     for(const auto& [name,role]:look.materials)
         if(model.findMaterial(name)<0)throw std::invalid_argument("Appearance material missing: "+name);
     auto materials=model.materials;
@@ -524,6 +527,18 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
                     color=mul(color,add(c(1),mul(lips,g.color({.15f*gain,-.34f*gain,-.24f*gain}))));
                 }
                 const float fu=value("makeup.faceU");
+#if NEMI_VIVID_CONTACT
+                // Reuse the character's calibrated cheek UVs for the local response.
+                for(bool left:{false,true}){
+                    const float pressure=value(left?"portrait.pressLeft":"portrait.pressRight");
+                    if(pressure==0)continue;
+                    const float pale=previewCheek(pressure,left).blanch;
+                    const float radius=value("makeup.blushSize")*.65f;
+                    const auto area=ellipse(fu+(left?1.f:-1.f)*value("makeup.blushOffset"),
+                                            value("makeup.blushV"),radius,radius);
+                    color=mix(color,mul(color,g.color({1.02f,1.14f,1.12f})),mul(area,c(pale)));
+                }
+#endif
                 if(value("makeup.stubble")>0) {
                     const float sz=value("makeup.stubbleSize");
                     const auto dots=g.binary("step",c(1.f-value("makeup.stubbleDensity")*.5f),g.scalarOp("gradientNoise",mul(uv,c(900))));

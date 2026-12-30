@@ -1,9 +1,27 @@
 #include "engine/character/vivid/HumanFaceShape.h"
 #include <nemilib/modeling/Modeling.h>
 #include <iostream>
+#if NEMI_VIVID_CONTACT
+#include "engine/character/vivid/FaceContact.h"
+#endif
 using namespace nemi;
 void check(bool v,const char* why){if(!v)throw std::runtime_error(why);}
 int main(){try{
+#if NEMI_VIVID_CONTACT
+ {
+  std::array<float,144> pressure{};
+  std::fill_n(pressure.begin(),24,1.f);
+  const auto samples=vivid::sampleCheek(pressure,{},true);
+  const auto& held=samples.at(23);
+  check(held.offset.z<-.003f && held.forceN>0 && held.blanch>.9f,"missing cheek contact");
+  check(std::abs(samples.back().offset.z)<.001f && samples.back().blanch<.1f,"cheek did not recover");
+  for(auto& step:samples)check(step.minVolumeRatio>0,"cheek inversion");
+  vivid::HumanAppearance look;
+  look.values["portrait.pressLeft"]=.8f;
+  auto pressed=vivid::resolveHumanAge({},&look);
+  check(pressed.landmarks.size()==1 && pressed.landmarks[0].to.z<pressed.landmarks[0].from.z,"missing cheek landmark");
+ }
+#endif
  auto doc=modeling::emptyDocument();doc.set("nodes",Json::parse(R"([{"id":"head","geometry":{"kind":"box"}}])"));
  auto base=modeling::build(doc),edited=modeling::build(doc);vivid::HumanFaceShape shape;shape.meshes={base.model->meshes[0].name};
  check(vivid::HumanFaceShape::fromJson(shape.toJson()).toJson()==shape.toJson(),"face recipe roundtrip");
