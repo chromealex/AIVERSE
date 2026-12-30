@@ -7166,3 +7166,18 @@ wardrobe, shape, import, Studio appearance session, Creator and facial
 GPU). Rebuild all consumers after the layout change. Web build and
 Chrome cold/warm portrait_bench passed with Iris. No measured web asset
 or full readiness rerun. Next attach age-aware corneas and irises.
+
+### Nobody eye surfaces · 541693b853
+
+The optional --eyes path in tools/vivid-creator/nobody.mjs uses the
+upstream eye surface, iris and corner generators in Node 22.23.5.
+Bare globes exposed background at the outer corners at age 8.
+A solid PBR overlay for the wet rim produced pink bands. Kept only
+the original corner meshes and globes. Verified five primitives,
+195839 vertices in total, finite attributes, index bounds
+and three targets per primitive on the local export. Creator on Metal
+captured 8, 24, 58 and 90. Inspected 8 and 90 front views. Iris colour
+and corneal highlights visible, pupils fixed. No active gaze, refraction
+or wet rim. Keep generated portraits local. Structural manifest passed.
+Next integrate the age-dependent skin data, lashes and hair. Check the
+lid seam again in motion before judging the final portrait.
