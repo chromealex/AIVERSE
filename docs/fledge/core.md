@@ -50,6 +50,7 @@ Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18
 | The open sea: amplitudes of its waves a few rows at a time, the largest waves, the height at one place | `engine/fledge/sea_waves.fdg`, `engine/render/fledge/SeaWaves.cpp` | the algorithms in `NereidSeaSpectrum.h` and `NereidSeaHeight.h` of `engine/render` |
 | The land near the horizon as the bytes of a file | `engine/fledge/horizon_archive.fdg`, `engine/world/fledge/HorizonArchive.cpp` | the format code of `engine/world/TerraWeaveHorizonArchive.h` |
 | Content packs: names and patterns, the table of contents read and written, what goes to which file of a split pack, the report of sizes | `engine/fledge/pack_file.fdg` | the format code of `engine/pack/Pack.cpp` and `PackWriter.cpp`; files, keys, sealing and open packs are still C++ |
+| [Local package files](../agent-handoffs/fledge-media-pack-cache.md) and [verified split packs](../agent-handoffs/fledge-media-chunk-store.md) | `pack_cache.fdg`, `chunk_store.fdg` | Native hosts still use Pack and the platform transfer callbacks |
 | Chunks that a game fetches: addresses, what happens to each file in a round, mirrors after a fault, progress; the newest cached package | `chunk_loads.fdg` | the state machine of `engine/pack/Chunks.cpp`, `Packages.h`; transfers, hashing and moving files are asked of the host |
 | The key of a protected build: its masks and order in the program, requests and answers of the key server | `key_lock.fdg` | `engine/pack/ProtectedKey.cpp`; what is compiled in and the system stay there. Keys are only written into memory of the host |
 | Files of a folder for a pack | `pack_folder.fdg` (`fs` of std) | the walk of `PackWriter::addDirectory` |
@@ -157,6 +158,9 @@ processor keeps; `StrataPortableRender.cpp` has the buffers, the models and the 
 triangles. `tests/fledge/strata_draw.cpp` has the result of the old C++; 12,000 more models with 116,000 prepared draws gave the same bits.
 
 ## Ready, waits for its callers
+
+- `engine/pack/FileCopy.h`: `pack_cache.fdg` for replacing and copying package files.
+- `engine/pack/Packages.h`: `pack_cache.fdg`, `chunk_loads.fdg` for installed versions and package roots.
 
 - `engine/nav/MapGrid.h`: `game/map_grid.fdg`, `game/map_grid_sphere.fdg`, `game/map_hpa.fdg` and `game/flow_field.fdg` for the grid, telemetry, modes and queued ways.
 - `engine/nav/PathRequestQueue.h`: `game/path_request_queue.fdg` for immediate mobile requests and budgeted MapPathJob searches. The Fledge interfaces are specialized to the two engine uses.

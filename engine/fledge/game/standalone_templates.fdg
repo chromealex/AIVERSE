@@ -1,6 +1,7 @@
 // GPU-TWIN and SIMD exempt for file and environment lookups.
 use fs
 use process
+use pack_cache
 
 // TemplatesDir.h and UserData.h. A standalone build has no CMake install path.
 fn folder() -> str {
@@ -11,11 +12,6 @@ fn folder() -> str {
 			if info.is_file { return "./templates" }
 		}
 	}
-	let packages = process.env("NEMI_PACKAGES_HOME")??""
-	if packages!="" { return fs.join(packages, "templates") }
-	let user = process.env(target.os=="windows" ? "USERPROFILE" : "HOME")??""
-	let home = user=="" ? "." : user
-	let current = fs.join(home, ".nemi/packages")
-	let legacy = fs.join(home, ".aiverse/packages")
-	return fs.join(!fs.exists(current)&&fs.exists(legacy) ? legacy : current, "templates")
+	let packages = pack_cache.packages_home()
+	return fs.join(packages=="" ? pack_cache.home("",".") : packages,"templates")
 }
