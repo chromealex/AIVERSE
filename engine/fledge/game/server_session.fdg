@@ -1,5 +1,6 @@
 // apps/server/main.cpp. GPU-TWIN and SIMD exempt for host orchestration.
 use game/server_data
+use game/pairs
 use game_data as data
 use match_host as host
 use server_options as options
@@ -30,15 +31,17 @@ struct Session {
 	closed:bool
 }
 
-fn _configure(a:options.Args,registry:[Factory],read:fn(str)->str!) -> [Extension]! {
-	let all:[Extension] = []
+fn _configure(a:options.Args,registry:[Factory],read:fn(str)->str!,all:[Extension]) -> ! {
+	// ServerExtension.cpp uses a map. Re-registration replaces a factory
+	// and diagnostics list each available name once in lexical order.
+	let factories:{str:Factory} = {}
+	for f in registry { factories[f.name] = f }
 	for arg in a.extensions {
-		let factories = filter(registry,x=>x.name==arg.name)
-		if len(factories)==0 {
-			let known = len(registry)==0 ? "none" : join(map(registry,x=>x.name),", ")
+		if !has(factories,arg.name) {
+			let known = len(registry)==0 ? "none" : join(pairs.in_order_of_keys(factories),", ")
 			fail($"error: no server extension '{arg.name}' in this build (have: {known})")
 		}
-		let configure = factories[0].configure
+		let configure = factories[arg.name].configure
 		let prefix = "extension "+arg.name+": "
 		var config = data.parse("null")?
 		if arg.file!="" {
@@ -47,13 +50,16 @@ fn _configure(a:options.Args,registry:[Factory],read:fn(str)->str!) -> [Extensio
 		}
 		if let ext = configure(config,a.settings) { push(all,ext) } else why { fail(prefix+why) }
 	}
-	return all
+}
+
+fn _release(all:[Extension]) {
+	for e in all { e.close() }
 }
 
 fn close(s:Session) {
 	if s.closed { return }
 	s.closed = true
-	for e in s.all { e.close() }
+	_release(s.all)
 	host.close(s.server)
 	s.ports.close()
 }
@@ -65,12 +71,19 @@ fn open(a:options.Args,registry:[Factory],read:fn(str)->str!,build:str,now:long,
 	cfg.build = build
 	cfg.judge = server_data.arbiter(cfg.games,read,4)
 	cfg.log = out
-	let all = _configure(a,registry,read)?
+	// Match the native extension owners on partial configuration and
+	// listener failure, before a Session exists to own the cleanup.
+	let all:[Extension] = []
+	if let _ = _configure(a,registry,read,all) {} else why {
+		_release(all)
+		fail(why)
+	}
 	let server = host.new_server(cfg)
 	status[0] = 1
 	let ports = match listen(server,a) {
 		ok(p)=>p
 		err(why)=>{
+			_release(all)
 			host.close(server)
 			fail(why)
 		}

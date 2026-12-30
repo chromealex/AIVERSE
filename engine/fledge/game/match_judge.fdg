@@ -44,7 +44,7 @@ fn begin(c: host.Case, files: fn(str, str) -> Files!) -> Trial {
 			push(t.out, _failed(c, "game data differs from the players'"))
 			return t
 		}
-		let w = match_setup.Wish { rules: f.rules, map_: f.map_, seed: c.seed, rate: c.ticks, ways: -1, host: none, script: f.script, delay: c.delay, record: false, role: match_run.Role.Replay }
+		let w = match_setup.Wish { rules: f.rules, map_: f.map_, seed: c.seed, rate: c.ticks, ways: -1, host: none, script: f.script, delay: c.delay, record: true, role: match_run.Role.Replay }
 		if let m = match_setup.begin(w) {
 			for x in _commands(c) { match_run.inject(m.run, x) }
 			t.run = m.run

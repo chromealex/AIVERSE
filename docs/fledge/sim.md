@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Standalone server and bot parity](../agent-handoffs/fledge-sim-server-parity.md) | `game/server_session.fdg`, `game/match_judge.fdg`, `game/netbot.fdg` | Extension cleanup, default command recording and the registered bot turn |
 | [Opt-in scene hierarchy](../agent-handoffs/fledge-sim-scene-hierarchy.md) | `game/scene_hierarchy.fdg`, `scene_tree.fdg` | ECS parent and transform columns, system registration, dirty updates and rollback |
 | [Headless static module edits](../agent-handoffs/fledge-sim-static-code.md) | `game/twin_hook.fdg`, `game/match_run.fdg` | Native.cpp code owner for linked legacy modules, with replay ordering and save preflight |
 | [Headless twin identity](../agent-handoffs/fledge-sim-twin-identity.md) | `game/twin_syntax.fdg`, `game/twin_tick.fdg`, `game/twin_hook.fdg` | NativeLua module IDs, per-source diagnostics and bounded reuse across live edits |

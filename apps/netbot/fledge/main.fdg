@@ -1,4 +1,5 @@
 // GPU-TWIN and SIMD exempt for console, environment and socket access.
+use c
 use cli
 use fs
 use game/netbot
@@ -13,6 +14,13 @@ link "NativeCall.c"
 link "AppleCalls.c"
 
 extern fn _stderr(text: str) = "fdg_cli_eprint"
+
+extern fn _flush(stream:ptr) -> int = "fflush"
+
+fn _out(text:str) {
+	print(text)
+	_flush(c.null())
+}
 
 fn _random() -> u64 {
 	let bytes: [u8] = array(8, 0)
@@ -69,5 +77,5 @@ fn _languages() -> [str] {
 
 fn main() {
 	let project = fs.join(standalone_templates.folder(), "skirmish")
-	exit(netbot.run(args(), project, _languages(), net_ways.connect, _random, s => print(s), s => _stderr(s+"\n")))
+	exit(netbot.run(args(), project, _languages(), net_ways.connect, _random, _out, s => _stderr(s+"\n")))
 }

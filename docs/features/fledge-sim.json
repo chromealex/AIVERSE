@@ -3,6 +3,9 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/server_session.fdg",
+    "tests/fledge/modules/server_parity_test.fdg",
+    "docs/agent-handoffs/fledge-sim-server-parity.md",
     "engine/fledge/game/scene_hierarchy.fdg",
     "tests/fledge/modules/scene_hierarchy_test.fdg",
     "docs/agent-handoffs/fledge-sim-scene-hierarchy.md",

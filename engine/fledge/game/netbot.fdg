@@ -144,7 +144,7 @@ fn _players(s: State, slots: [int]) -> [ai.ComputerPlayer] {
 
 fn _attach(s: State, b: Bot, m: letters.Start) -> ! {
 	let d = projects.load(s.a.project,m.chart.file,s.read)?
-	let r = projects.create(d,m.seed,m.rules.ticks,m.rules.delay,false,simulation.Role.LockstepPeer)?
+	let r = projects.create(d,m.seed,m.rules.ticks,m.rules.delay,true,simulation.Role.LockstepPeer)?
 	client.attach(b.net,r)
 	b.players = _players(s,m.slots)
 	let action = m.goes_on ? "resumed" : "match started"
@@ -167,7 +167,7 @@ fn _advance(s: State, b: Bot, now: long, seconds: f64) {
 			b.players = _players(s,p.slots)
 		}
 		if p.now[0].result==0 {
-			for bot in b.players { brain.computer_player_update(g,bot.player,unchecked(long(bot.seed))) }
+			for bot in b.players { simulation.update_bot(p.run,bot.player,unchecked(long(bot.seed))) }
 		}
 		client.advance(b.net,seconds)
 		if now-b.last_status>30000&&!s.a.quiet {
