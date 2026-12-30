@@ -27,10 +27,17 @@ test "pack writer matches native ordinary and split bytes and loads them as worl
 	s.chunk_size = 1024
 	s.base = ["ui/Z.txt"]
 	s.priority = ["ui/*"]
+	let out = fs.temp_dir()?
+	let path = fs.join(out,"game/content.rpak")
+	let dir = fs.join(out,"game/chunks")
 	for threads in [1,3] {
 		opt.threads = threads
 		assert str(digests.hex(pw.build(w,opt,none)?.base,false))==FULL
-		let b = pw.build(w,opt,s)?
+		let plain = pw.write(w,path,opt)?
+		assert fs.read(path,0,4096)?==str(plain.base)
+		let b = pw.write_split_files(w,path,dir,opt,s)?
+		assert fs.read(path,0,4096)?==str(b.base)
+		assert fs.read(fs.join(dir,"data.001.rpkc"),0,4096)?==str(b.chunks[0].data)
 		assert str(digests.hex(b.base,false))==BASE&&len(b.chunks)==1
 		let c = b.chunks[0]
 		assert str(digests.hex(c.data,false))==PART
@@ -47,6 +54,7 @@ test "pack writer matches native ordinary and split bytes and loads them as worl
 		assert str(digests.hex(pw.build(merged,opt,none)?.base,false))==FULL
 		opt.external = true
 	}
+	fs.remove(out)?
 	s.total_budget = 429
 	if let _ = pw.build(w,opt,s) { assert false } else why { assert starts_with(why,"split: the whole content takes ") }
 	s.chunk_size = 1023
@@ -88,4 +96,42 @@ test "pack writer parallel compression preserves serial order across multiple bl
 	o.compress = false
 	let stored = pw.build(w,o,none)?
 	assert stored.total>b.total&&stored.content==b.content
+}
+
+test "pack publication replaces individual files and preserves the previous build on failure" {
+	let root = fs.temp_dir()?
+	let game = fs.join(root,"game")
+	let path = fs.join(game,"content.rpak")
+	let w = pw.writer()
+	let opt = pw.options()
+	let s = pw.split_options()
+	s.chunk_size = 1024
+	s.prefix = "data"
+	pw.add_data(w,"a","A"+chr(0)+"B")?
+	let plain = pw.write(w,path,opt)?
+	assert fs.read(path,0,4096)?==str(plain.base)
+	let stale = fs.join(root,"other")
+	fs.write(stale,"keep")?
+	fs.link(stale,path+".tmp")?
+	if let _ = pw.write(w,path,opt) { assert false } else why { assert why=="cannot write "+path+".tmp" }
+	assert fs.read(stale,0,4)?=="keep"
+	fs.remove(path+".tmp")?
+	s.total_budget = 1
+	if let _ = pw.write_split_files(w,path,game,opt,s) { assert false } else why { assert starts_with(why,"split:") }
+	assert fs.read(path,0,4096)?==str(plain.base)
+	s.total_budget = 0
+	s.prefix = "../outside"
+	if let _ = pw.write_split_files(w,path,game,opt,s) { assert false } else why { assert why=="invalid chunk name" }
+	assert !fs.exists(fs.join(root,"outside.001.rpkc"))
+	s.prefix = "data"
+	if let _ = pw.write_split_files(w,path,stale,opt,s) { assert false } else why { assert starts_with(why,"cannot write ") }
+	assert fs.read(stale,0,4)?=="keep"&&fs.read(path,0,4096)?==str(pw.build(w,opt,s)?.base)
+	let split = pw.write_split_files(w,path,game,opt,s)?
+	assert len(split.chunks)==1
+	let part = fs.join(game,split.chunks[0].name)
+	assert fs.read(part,0,4096)?==str(split.chunks[0].data)
+	assert !fs.exists(part+".tmp")&&!fs.exists(path+".tmp")
+	let read = content.reader(content.disk(),game)
+	assert read("a")?=="A"+chr(0)+"B"
+	fs.remove(root)?
 }

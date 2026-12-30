@@ -24,14 +24,10 @@ fn directory(content:long,table:[u8],offset:long) -> Mount {
 	return mount(content,parts)
 }
 
-fn _safe(name:str) -> bool {
-	return name!=""&&name!="."&&!contains(name,"..")&&!contains(name,"/")&&!contains(name,"\\")&&!contains(name,":")&&!contains(name,chr(0))
-}
-
 fn check(m:Mount,index:int,size:long,head:[u8]) -> str {
 	if index<1||index>len(m.parts) { return "invalid chunk index" }
 	let p = m.parts[index-1]
-	if !_safe(p.name) { return "world: invalid chunk path" }
+	if !pack.safe_chunk_name(p.name) { return "world: invalid chunk path" }
 	return pack.check_chunk(head,size,p.size,index,m.content,p.name)
 }
 
@@ -110,7 +106,7 @@ fn add(m:Manager,pkg:Mount) -> int {
 		push(m.items,it)
 		push(m.names,part.name)
 		var state = loads.LoadState.ABSENT
-		if m.cache!=""&&_safe(part.name) {
+		if m.cache!=""&&pack.safe_chunk_name(part.name) {
 			let path = cache_path(m.cache,pkg,i+1)
 			if !fs.is_link(fs.dir(path))&&files.file(path)&&!fs.is_link(path) {
 				if let _ = attach(pkg,i+1,path) { state = loads.LoadState.READY }
@@ -150,7 +146,7 @@ fn status(m:Manager,id,index:int) -> loads.LoadState {
 
 fn _start(m:Manager,it:Item,source:int) -> ! {
 	if m.cache=="" { fail("no cache folder for downloads") }
-	if !_safe(it.part.name) { fail("invalid chunk name") }
+	if !pack.safe_chunk_name(it.part.name) { fail("invalid chunk name") }
 	let path = cache_path(m.cache,it.pkg,it.index)
 	if fs.is_link(fs.dir(path)) { fail("linked chunk cache") }
 	fs.make_dir(fs.dir(path))?
@@ -239,7 +235,7 @@ fn next_to(pkg:Mount,base:str,problems:[str]) -> int {
 	var count = 0
 	for i in 0..len(pkg.parts) {
 		let p = pkg.parts[i]
-		if !_safe(p.name) { push(problems,"invalid chunk name"); continue }
+		if !pack.safe_chunk_name(p.name) { push(problems,"invalid chunk name"); continue }
 		var path = fs.join(fs.join(dir,"chunks"),p.name)
 		if !fs.exists(path) { path = fs.join(dir,p.name) }
 		if !fs.exists(path) { push(problems,p.name+": not found next to the pack"); continue }

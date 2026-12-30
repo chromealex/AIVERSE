@@ -229,3 +229,44 @@ fn build(w:Writer,opt:Options,split_:Split?) -> Built! {
 }
 
 fn report(b:Built,top:int) -> str = pack.report(b.names,b.entries,b.copies,len(b.base),top)
+
+// A single publisher owns each output. Keep the staging file on the same
+// filesystem. Both POSIX rename and the Windows fs backend replace files.
+fn _publish(path:str,bytes:[u8]) -> ! {
+	if path==""||contains(path,chr(0))||fs.is_dir(path) { fail("cannot write "+path) }
+	let parent = fs.dir(path)
+	if let _ = fs.make_dir(parent) {} else _ { fail("cannot write "+path+".tmp") }
+	let tmp = path+".tmp"
+	// Never truncate an unrelated file through a stale hard link or symlink.
+	if fs.exists(tmp)||fs.is_link(tmp) { fail("cannot write "+tmp) }
+	if let _ = fs.write(tmp,str(bytes)) {
+		if let _ = fs.rename(tmp,path) { return }
+		if let _ = fs.remove(tmp) {} else _ {}
+		fail("cannot write "+path)
+	} else _ {
+		if !fs.is_link(tmp)&&!fs.is_dir(tmp) {
+			if let _ = fs.remove(tmp) {} else _ {}
+		}
+		fail("cannot write "+tmp)
+	}
+}
+
+fn write(w:Writer,path:str,opt:Options) -> Built! {
+	let b = build(w,opt,none)?
+	_publish(path,b.base)?
+	return b
+}
+
+// As in writeSplitFiles the base is published first, then each part.
+// Atomic replacement applies per file, not to the set of outputs.
+fn write_split_files(w:Writer,path,dir:str,opt:Options,s:Split) -> Built! {
+	let b = build(w,opt,s)?
+	for part in b.chunks {
+		if !pack.safe_chunk_name(part.name) { fail("invalid chunk name") }
+	}
+	_publish(path,b.base)?
+	for part in b.chunks {
+		_publish(fs.join(dir,part.name),part.data)?
+	}
+	return b
+}

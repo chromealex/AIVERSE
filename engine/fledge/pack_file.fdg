@@ -427,6 +427,10 @@ fn _hashed(from: u64, v: long, bytes: int) -> u64 {
 	return h
 }
 
+fn safe_chunk_name(name:str) -> bool {
+	return name!=""&&name!="."&&!contains(name,"..")&&!contains(name,"/")&&!contains(name,"\\")&&!contains(name,":")&&!contains(name,chr(0))
+}
+
 fn chunk_name(prefix: str, index: int) -> str {
 	return $"{prefix}.{index<10 ? "00" : index<100 ? "0" : ""}{index}.rpkc"
 }

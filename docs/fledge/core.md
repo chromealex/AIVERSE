@@ -4,6 +4,7 @@ Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Open pack publication](../agent-handoffs/fledge-core-pack-publication.md) | `engine/fledge/pack_writer.fdg` | Publish an ordinary pack or a base and chunks with per-file replacement |
 | [Open pack writer](../agent-handoffs/fledge-core-pack-writer.md) | `engine/fledge/pack_writer.fdg` | Collect inputs and build ordinary or split packs. Compare bytes, budgets and compression across worker counts |
 | [Apple presentation checks](../agent-handoffs/fledge-core-presentation-sums-mac.md) | `bake.fdg`, `capture_rig.fdg`, `road_view.fdg` | Compare native adapter sums for light probes, captured motion and road uploads. Track earlier kernels separately |
 | [GameCore ORCA snapshots](../agent-handoffs/fledge-core-orca-snapshot.md) | `game/match_run.fdg` | Finish pending movement plans before publishing a shared checkpoint, keeping the copy of the world deferred until its first write |
@@ -51,7 +52,7 @@ Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18
 | Rocks, levels of a square of ground, bodies of trunks | `engine/fledge/rock_model.fdg`, `ground_levels.fdg`, `trunks.fdg` | the bodies of `TerraWeaveRockModel.h`, `TerraWeaveTerrainLod.h` in `engine/render`, `TerraWeaveTreeColliders.h` in `engine/world` |
 | The open sea: amplitudes of its waves a few rows at a time, the largest waves, the height at one place | `engine/fledge/sea_waves.fdg`, `engine/render/fledge/SeaWaves.cpp` | the algorithms in `NereidSeaSpectrum.h` and `NereidSeaHeight.h` of `engine/render` |
 | The land near the horizon as the bytes of a file | `engine/fledge/horizon_archive.fdg`, `engine/world/fledge/HorizonArchive.cpp` | the format code of `engine/world/TerraWeaveHorizonArchive.h` |
-| Content packs: names and patterns, the table of contents read and written, what goes to which file of a split pack, the report of sizes | `engine/fledge/pack_file.fdg` | the format code of `engine/pack/Pack.cpp` and `PackWriter.cpp`; files, keys, sealing and open packs are still C++ |
+| Content packs: names and patterns, the table of contents read and written, what goes to which file of a split pack, the report of sizes | `engine/fledge/pack_file.fdg` | the format code of `engine/pack/Pack.cpp` and `PackWriter.cpp`; native callers, keys and sealing still use C++ |
 | [Local package files](../agent-handoffs/fledge-media-pack-cache.md) and [verified split packs](../agent-handoffs/fledge-media-chunk-store.md) | `pack_cache.fdg`, `chunk_store.fdg` | Native hosts still use Pack and the platform transfer callbacks |
 | Chunks that a game fetches: addresses, what happens to each file in a round, mirrors after a fault, progress; the newest cached package | `chunk_loads.fdg` | the state machine of `engine/pack/Chunks.cpp`, `Packages.h`; chunk_store handles local transfers, hashing and moving files. The host supplies network access |
 | The key of a protected build: its masks and order in the program, requests and answers of the key server | `key_lock.fdg` | `engine/pack/ProtectedKey.cpp`; what is compiled in and the system stay there. Keys are only written into memory of the host |
