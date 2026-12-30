@@ -1,9 +1,36 @@
 """Verify the shipped rules against native Lua, including transitive source checks."""
 import argparse
+import json
+import sys
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+
+
+def combined(templates, root):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from tools.fledge.build_battle import _document
+    from tools.fledge.headless_data import inputs
+
+    for source, extra in (("boss_arena", "raid.lua"), ("scripted", "boss.lua")):
+        name = "mixed_" + source
+        game = root / name
+        game.mkdir()
+        shutil.copyfile(templates / source / "game.json", game / "game.json")
+        shutil.copyfile(templates / source / "rules.json", game / "rules.json")
+        for folder in ("maps", "scripts"):
+            shutil.copytree(templates / source / folder, game / folder)
+        additions = ["scripts/" + extra, "scripts/perks.lua"]
+        for script, origin in zip(additions, ("extraction" if extra == "raid.lua" else "boss_arena", "perk_arena")):
+            text = (templates / origin / script).read_bytes().replace(b"\r\n", b"\n")
+            (game / script).write_bytes(text.replace(b"\n", b"\r\n"))
+        first = game / _document(game / "game.json")["maps"][0]["file"]
+        doc = _document(first)
+        doc["scripts"] = additions + [additions[0]]
+        first.write_text(json.dumps(doc), encoding="utf-8")
+        assert set(additions) <= set(inputs(game, bound=True, catalog=True))
+        yield name
 
 
 def check(native, fledge, templates, root):
@@ -14,8 +41,10 @@ def check(native, fledge, templates, root):
         assert proc.returncode == status, (name, proc.returncode, proc.stdout[-512:], proc.stderr[-512:])
         return proc.stdout + proc.stderr
 
-    for name in ("boss_arena", "extraction", "perk_arena", "scripted"):
-        shutil.copytree(templates / name, root / name)
+    standard = ("boss_arena", "extraction", "perk_arena", "scripted")
+    for name in (*standard, *combined(templates, root)):
+        if name in standard:
+            shutil.copytree(templates / name, root / name)
         results = []
         for program, key in [(native, "old"), (fledge, "new")]:
             text = run(program, name, "--checksum-log", key + ".log", "--record", key + ".rpl")

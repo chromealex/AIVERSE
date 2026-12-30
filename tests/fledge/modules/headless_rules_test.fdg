@@ -135,3 +135,30 @@ test "headless rules embedded imports in comments are not loaded chunks" {
 	let doc=data.parse(@"{""scripts"":[""scripts/main.lua""]}")?
 	assert attached.load(doc,data.new_object(),x=>x==a ? source : other,b)?.script!=none
 }
+
+test "standard rule layers preserve independent callbacks and refuse conflicting globals" {
+	let boss="scripts/boss.lua"
+	let raid="scripts/raid.lua"
+	let perks="scripts/perks.lua"
+	let a="scripts/rules.lua"
+	let b="scripts/abilities.lua"
+	assert attached.select_binding([raid,a,b],none)==none
+	assert attached.select_binding([a,b,boss,raid],none)==none
+	assert attached.select_binding([boss,boss],none)==none
+	assert attached.select_binding([a,perks,b],none)==none
+	assert attached.select_binding([boss,"scripts/bench.lua"],none)==none
+	if let binding=attached.select_binding([raid,boss,perks],none) {
+		let first=attached.fresh(binding)
+		assert rule_scripts.has_function(first,"on_robot_freed")
+		assert rule_scripts.has_function(first,"progression_can_offer")
+		tables.set_whole(first.state,"burning",13)
+		assert tables.whole(attached.fresh(binding).state,"burning")==0
+		assert len(first.handlers)==12
+	} else { assert false }
+	if let binding=attached.select_binding([perks,a,b,boss],none) {
+		let first=attached.fresh(binding)
+		assert rule_scripts.has_function(first,"chain_heal")
+		assert rule_scripts.has_function(first,"on_burning_hits")
+		assert has(binding.hashes,"scripts/lib/util.lua")
+	} else { assert false }
+}

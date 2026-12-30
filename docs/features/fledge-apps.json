@@ -11,6 +11,7 @@
     "platform/cmake/PortablePaths.cmake",
     "docs/agent-handoffs/fledge-apps-runtime-templates.md",
     "tests/tools/fledge_headless_template_lookup.py",
+    "docs/agent-handoffs/fledge-apps-catalog-layers.md",
     "engine/fledge/playtest_output.fdg",
     "tests/fledge/modules/playtest_output_test.fdg",
     "docs/agent-handoffs/fledge-apps-playtest-output.md",
