@@ -154,8 +154,8 @@ def main():
     if args.target_arch and not args.emit_c_only:
         parser.error("--target-arch requires --emit-c-only")
     if args.rules or args.rules_project or args.rules_map:
-        if args.app not in ("headless", "battle") or not args.rules or not args.rules_project:
-            parser.error("--rules and --rules-project must be paired with --app headless or battle")
+        if args.app not in ("headless", "battle", "server", "netbot") or not args.rules or not args.rules_project:
+            parser.error("--rules and --rules-project must be paired with --app headless, battle, server or netbot")
         sys.path.insert(0, str(ROOT))
     if args.native and (args.app != "headless" or not args.native.is_file() or args.native.suffix != ".fdg"):
         parser.error("--native requires --app headless and an existing .fdg installer")

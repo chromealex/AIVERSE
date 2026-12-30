@@ -1,33 +1,6 @@
 include("${CMAKE_CURRENT_LIST_DIR}/Standalone.cmake")
-set(NEMI_FLEDGE_RULES "" CACHE FILEPATH "Fledge register(s) module for the scripts in NEMI_CONTENT_DIR")
-set(NEMI_FLEDGE_RULES_MAP "" CACHE STRING "Project-relative map with additional ported scripts")
-if(NEMI_FLEDGE_RULES_MAP AND NOT NEMI_FLEDGE_RULES)
-    message(FATAL_ERROR "NEMI_FLEDGE_RULES_MAP needs NEMI_FLEDGE_RULES")
-endif()
-set(_rules_args)
-set(_rules_inputs)
-if(NEMI_FLEDGE_RULES)
-    if(NOT EXISTS "${NEMI_FLEDGE_RULES}" OR IS_DIRECTORY "${NEMI_FLEDGE_RULES}")
-        message(FATAL_ERROR "NEMI_FLEDGE_RULES must name an existing Fledge file")
-    endif()
-    # Read the same commented game.json and custom rules path as the builder.
-    execute_process(COMMAND "${Python3_EXECUTABLE}" -B -c
-        "import sys, pathlib; from tools.fledge.build_battle import rules_document; print(rules_document(pathlib.Path(sys.argv[1])).as_posix())"
-        "${NEMI_CONTENT_DIR}" WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
-        OUTPUT_VARIABLE _rules_document OUTPUT_STRIP_TRAILING_WHITESPACE
-        COMMAND_ERROR_IS_FATAL ANY)
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-        "${NEMI_CONTENT_DIR}/game.json" "${_builder}" "${PROJECT_SOURCE_DIR}/tools/pkg/asset_packs.py")
-    file(GLOB_RECURSE _rules_scripts CONFIGURE_DEPENDS "${NEMI_CONTENT_DIR}/scripts/*.lua")
-    set(_rules_inputs "${NEMI_FLEDGE_RULES}" "${NEMI_CONTENT_DIR}/game.json"
-        "${_rules_document}" "${PROJECT_SOURCE_DIR}/tools/pkg/asset_packs.py" ${_rules_scripts})
-    set(_rules_args --rules "${NEMI_FLEDGE_RULES}" --rules-project "${NEMI_CONTENT_DIR}")
-    if(NEMI_FLEDGE_RULES_MAP)
-        get_filename_component(_rules_map "${NEMI_FLEDGE_RULES_MAP}" ABSOLUTE BASE_DIR "${NEMI_CONTENT_DIR}")
-        list(APPEND _rules_args --rules-map "${_rules_map}")
-        list(APPEND _rules_inputs "${_rules_map}")
-    endif()
-endif()
+set(_rules_args ${_script_args})
+set(_rules_inputs ${_script_inputs})
 # Stage optional installers and AI policies independently. Watching both
 # exact names also catches files added after the initial configuration.
 set(_project_fledge)

@@ -763,4 +763,7 @@ Use `-DNEMI_BUILD_SERVER=ON -DNEMI_FLEDGE_NETWORK=ON` with a pinned
 `NEMI_FLEDGE_SOURCE` to build nemi_battle, nemi_server and nemi_netbot
 on native deterministic Linux and macOS desktops. The option is independent
 of the headless runner. Native libraries used in tests and editor builds
-remain available. The network programs use standard project bindings.
+remain available. The network programs use standard bindings unless NEMI_FLEDGE_RULES
+is set. Pass the same NEMI_CONTENT_DIR, NEMI_FLEDGE_RULES and optional
+NEMI_FLEDGE_RULES_MAP for the host and peers. The community authority
+remains independent. Only the server consumes NEMI_FLEDGE_SERVER_EXTENSIONS.
