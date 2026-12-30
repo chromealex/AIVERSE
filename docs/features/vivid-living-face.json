@@ -123,13 +123,20 @@
       "note": "Iris rendered in Chrome on first load and reload. Age, pressure, moisture, illumination and reset checked.",
       "evidence": [
         "demos/vivid-portrait/README.md",
-        "demos/vivid-portrait/main.cpp"
+        "demos/vivid-portrait/main.cpp",
+        "docs/evidence/vivid-living-face-iris-8.png",
+        "docs/evidence/vivid-living-face-iris-90.png",
+        "docs/evidence/vivid-living-face-omar-8.png",
+        "docs/evidence/vivid-living-face-omar-90.png",
+        "docs/evidence/vivid-living-face-web.png"
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Native, MCP and browser smoke runs recorded in the handoff. Formal reports pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Six Mac CTests and live named look MCP round trip passed on c37782a5c1.",
+      "evidence": [
+        "docs/evidence/vivid-living-face-native.json"
+      ]
     },
     "handoff": {
       "status": "pass",
@@ -162,5 +169,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/vivid-living-face-native.json"
+  ]
 }

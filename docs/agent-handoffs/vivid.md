@@ -6839,3 +6839,16 @@ a byte-identical initial PNG. Warm age edit changed the frame. Single samples,
 not network budgets. Structural gate passed. No site publish. Web still loads a
 large shared mesh buffer, has one identity and only static control edits.
 Next refine age cues across identities and recheck visual evidence.
+
+### Cheek descent and local folds · c37782a5c1
+
+Observed overly narrow eyes at the lower end. Adjusted socket depth, lid opening
+and eye height. Iris and Omar Creator PNGs in docs/evidence/vivid-living-face-*
+show improved eye visibility and matching fold placement at the upper end.
+Elder captures precede the young-only tuning. Both young portraits still read
+too old. Hair cards need review. No visual acceptance claim.
+Fledge 7/7. Mac six CTests in 25.77 s and live MCP round trip recorded against
+the clean commit. Chrome cold/warm 838/641 ms and age response 336/312 ms.
+Cold reset byte-identical. An earlier shader rebuild took 1087 ms for the
+first age edit. Three generated web compiler warnings remain. Next address
+dynamic expression response and exposure, plus release readiness review.
