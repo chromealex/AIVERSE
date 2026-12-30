@@ -821,3 +821,7 @@ rejection of changed handlers and invalid configurations.
 Compiled opening checks. Exercise every installed deterministic template
 and both local fixtures against the C++ tick-20 sums with differential
 vision enabled. Keep the historical end-state suite separate.
+
+Standalone server acceptance. Exercise one private UDP and WebSocket
+room from the two compiled programs. Check slot assignment, the winner
+and a graceful shutdown with no changes to native build selection.

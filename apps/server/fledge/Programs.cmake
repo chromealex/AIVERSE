@@ -13,6 +13,10 @@ endforeach()
 if(NEMI_BUILD_TESTS)
     add_test(NAME fledge_battle_cli COMMAND "${Python3_EXECUTABLE}" -B
         "${PROJECT_SOURCE_DIR}/tests/tools/fledge_battle_test.py" $<TARGET_FILE:nemi_battle>)
+    add_test(NAME fledge_server_netbot COMMAND "${Python3_EXECUTABLE}" -B
+        "${PROJECT_SOURCE_DIR}/tests/tools/fledge_server_netbot.py"
+        $<TARGET_FILE:nemi_server> $<TARGET_FILE:nemi_netbot>)
+    set_tests_properties(fledge_server_netbot PROPERTIES TIMEOUT 50)
 endif()
 
 # Preserve the acceptance name without pulling UnitBattle.cpp back into
