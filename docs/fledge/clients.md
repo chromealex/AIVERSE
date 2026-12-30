@@ -1320,3 +1320,10 @@ Import global hook assignments to anonymous functions or previously
 declared helpers. Preserve declaration scope and source locations when
 selecting the last binding. Exercise all four hooks, reset to nil,
 live replacement and save/load against [NativeLua](../agent-handoffs/fledge-clients-twin-assignment.md).
+
+### Capture locals when assigning NativeLua helpers
+
+Support local function literals inside hooks and at file scope, preserve
+function identity through aliases and resolve parallel hook assignments
+in Lua order. Compare shadowing and captures against the original VM
+in [local helper checks](../agent-handoffs/fledge-clients-twin-local-functions.md).

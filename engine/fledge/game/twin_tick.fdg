@@ -137,8 +137,8 @@ fn _check(node:syntax.Node,names:[str],depth:int) -> ! {
 		}
 		return
 	}
-	if node.op=="function"||node.op=="global" {
-		push(names,node.text)
+	if node.op=="function"||node.op=="global"||node.op=="lambda" {
+		if node.op!="lambda" { push(names,node.text) }
 		let end = len(node.args)-1
 		for i in 0..end { push(names,node.args[i].text) }
 		_check(node.args[end],names,depth+1)?
@@ -158,7 +158,7 @@ fn _check(node:syntax.Node,names:[str],depth:int) -> ! {
 	if node.op=="for" { push(names,node.text) }
 	for child in node.args {
 		_check(child,names,depth+1)?
-		if child.op=="local"||child.op=="const"||child.op=="function" { push(names,_binding(child)) }
+		if child.op=="local"||child.op=="const"||child.op=="function"||child.op=="lambda" { push(names,_binding(child)) }
 		if child.op=="declare" {
 			for target in child.args[0].args { push(names,_binding(target)) }
 		}
@@ -229,6 +229,10 @@ fn _compact(h:Hook,declarations:[syntax.Node]) {
 		if !starts_with(d.text,"@") { push(live,d) }
 		else if has(h.constants,d.text) { remove(h.constants,d.text) }
 		push(offsets,len(live))
+	}
+	// Rebase helper references once, alongside the lexical offsets.
+	for d in live {
+		if d.op=="reuse" { d.args[0].text = str(offsets[int(d.args[0].text)]) }
 	}
 	for name in keys(h.bodies) {
 		let body = h.bodies[name]
@@ -669,8 +673,10 @@ fn _slots(h:Hook,n:int) -> ! {
 fn _define(h:Hook,node:syntax.Node) -> ! {
 	_slots(h,len(h.locals)+1)?
 	let value = Value {kind:FUNCTION,n:long(len(h.closures)),text:"",items:none}
-	push(h.locals,Local {name:node.text,value})
+	let cell = Local {name:node.text,value}
+	if node.op!="lambda" { push(h.locals,cell) }
 	push(h.closures,Closure {declaration:node,captured:h.locals[..]})
+	if node.op=="lambda" { push(h.locals,cell) }
 }
 
 // File helpers have immutable bindings and no persistent environment.
@@ -682,8 +688,9 @@ fn _file(h:Hook,node:syntax.Node) -> ! {
 	var index = 0
 	for i in 0..len(node.args) {
 		let f = node.args[i]
-		let value = _constant(f) ? h.constants[f.text] : Value {kind:FUNCTION,n:long(index),text:"",items:none}
-		if !_constant(f) { index++ }
+		let value = _constant(f) ? h.constants[f.text] : (f.op=="reuse" ? all[int(f.args[0].text)].value :
+			Value {kind:FUNCTION,n:long(index),text:"",items:none})
+		if !_constant(f)&&f.op!="reuse" { index++ }
 		let cell = Local {name:f.text,value}
 		push(all,cell)
 		if _global(f) { push(file,cell) }
@@ -691,10 +698,11 @@ fn _file(h:Hook,node:syntax.Node) -> ! {
 	}
 	for i in 0..len(node.args) {
 		let f = node.args[i]
-		if !_global(f) { push(file,all[i]) }
-		if _constant(f) { continue }
+		if !_global(f)&&f.op!="lambda" { push(file,all[i]) }
+		if _constant(f)||f.op=="reuse" { continue }
 		_slots(h,len(file)+1)?
 		push(h.closures,Closure {declaration:f,captured:file[..]})
+		if f.op=="lambda" { push(file,all[i]) }
 	}
 }
 
@@ -1272,7 +1280,7 @@ fn _block(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
 			if _range(h,g,node)? { return Flow.Returned }
 		} else if node.op=="for"||node.op=="each" {
 			if _each(h,g,node)? { return Flow.Returned }
-		} else if node.op=="function" {
+		} else if node.op=="function"||node.op=="lambda" {
 			_define(h,node)?
 		} else if node.op=="parallel"||node.op=="declare" {
 			_multiple(h,g,node)?

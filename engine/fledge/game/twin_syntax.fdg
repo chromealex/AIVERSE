@@ -410,9 +410,12 @@ fn _loop(r: _Reader, depth: int) -> Node! {
 	return Node {line:0,op:"each",text:index,args:[source,Node {line:0,op:"binding",text:value,args:[]},body]}
 }
 
-fn _function(r: _Reader, depth: int) -> Node! {
-	let line = r.lines[r.at-1]
+fn _literal(r:_Reader) -> bool = _peek(r)!=""&&r.tokens[r.at+1]=="="&&r.tokens[r.at+2]=="function"
+
+fn _function(r: _Reader, depth: int, literal:bool) -> Node! {
 	let name = _local(r)?
+	if literal { r.at+=2 }
+	let line = r.lines[literal ? r.at-1 : r.at-2]
 	_need(r,"(")?
 	let args:[Node] = []
 	let outer = r.variadic
@@ -431,12 +434,17 @@ fn _function(r: _Reader, depth: int) -> Node! {
 	}
 	// A break cannot jump into a loop outside the function.
 	let loops = r.loops
+	let helper = r.helper
 	r.loops = 0
+	// A nested literal can receive the caller's state and command
+	// under different parameter names. Resolve these via checked proxies.
+	if literal { r.helper = true }
 	push(args,_block(r,depth+1)?)
+	r.helper = helper
 	r.loops = loops
 	r.variadic = outer
 	_need(r,"end")?
-	return Node {line,op:"function",text:name,args}
+	return Node {line,op:literal ? "lambda" : "function",text:name,args}
 }
 
 fn _values(r:_Reader,depth:int) -> [Node]! {
@@ -567,7 +575,8 @@ fn _statement(r: _Reader, depth: int) -> Node! {
 		return Node {line:0,op:"return",text:"",args }
 	}
 	if _take(r,"local") {
-		if r.extended&&_take(r,"function") { return _function(r,depth)? }
+		if r.extended&&_take(r,"function") { return _function(r,depth,false)? }
+		if r.extended&&_literal(r) { return _function(r,depth,true)? }
 		return _assignment(r,depth,true)?
 	}
 	if r.extended&&_peek(r)!=""&&r.tokens[r.at+1]=="."&&!contains(["game","fx","twin","math","f32","f64"],_peek(r)) {
@@ -781,6 +790,41 @@ fn _hook_body(r:_Reader,name:str) -> Node! {
 	return body
 }
 
+fn _alias_definition(name:str,index:int,declarations:[Node]) -> Definition {
+	let body = Node {line:declarations[index].line,op:"alias",text:"",args:[]}
+	return Definition {name,body,before:index+1}
+}
+
+// Lua evaluates the RHS before writing destinations from right to left.
+// Keep scalar assignments on their original initializer path.
+fn _aliases(r:_Reader,helpers:{str:int},g:_Globals,declarations:[Node],definitions:[Definition]) -> bool! {
+	let start = r.at
+	let names:[str] = []
+	while _hook_name(_peek(r)) {
+		push(names,_peek(r))
+		r.at++
+		if !_take(r,",") { break }
+		if !_hook_name(_peek(r)) { r.at = start; return false }
+	}
+	if !_take(r,"=")||!has(helpers,_peek(r)) { r.at = start; return false }
+	let targets:[int] = []
+	for i in 0..len(names) {
+		if i>0 { _need(r,",")? }
+		let helper = _name(r)?
+		if !has(helpers,helper) { fail("twin: expected a declared helper") }
+		push(targets,helpers[helper])
+	}
+	var i = len(names)
+	while i>0 {
+		i--
+		let name = names[i]
+		if !g.replacing&&has(g.latest,name) { fail("twin: duplicate hook "+name) }
+		_bind(g,name,-1-len(definitions),declarations)
+		push(definitions,_alias_definition(name,targets[i],declarations))
+	}
+	return true
+}
+
 fn _chunk(source:str,replacing:bool) -> Chunk! {
 	let lines:[int] = []
 	let r = _Reader { lines,tokens:lua_tokens.located(source,true,lines)?,at:0,loops:0,helper:false,variadic:false,extended:true,state:"",command:"",definition:"" }
@@ -797,22 +841,35 @@ fn _chunk(source:str,replacing:bool) -> Chunk! {
 		let local = _take(r,"local")
 		let named = _take(r,"function")
 		let name = _peek(r)
-		let rhs = !local&&!named&&_hook_name(name)&&r.tokens[r.at+1]=="=" ? r.tokens[r.at+2] : ""
-		if !named&&rhs!="function"&&!has(helpers,rhs) {
+		if !named&&!local&&_hook_name(name)&&_aliases(r,helpers,globals,declarations,definitions)? { continue }
+		let literal = !named&&_literal(r)&&(local||_hook_name(name))
+		if !named&&!literal {
+			if local&&name!=""&&r.tokens[r.at+1]=="="&&has(helpers,r.tokens[r.at+2]) {
+				let alias = _local(r)?
+				if _hook_name(alias) { fail("twin: reserved hook name "+alias) }
+				r.at++
+				let original = _name(r)?
+				names[alias] = true
+				helpers[alias] = helpers[original]
+				// Flatten alias chains while all declaration slots are known.
+				let source_ = Node {line:0,op:"slot",text:str(helpers[original]),args:[]}
+				push(declarations,Node {line:r.lines[r.at-1],op:"reuse",text:alias,args:[source_]})
+				continue
+			}
 			_constants(r,local,names,declarations,globals)?
 			continue
 		}
 		if !_hook_name(name) {
 			if !local&&_replaceable(globals,name)&&(!has(names,name)||has(globals.latest,name)) {
 				_bind(globals,name,len(declarations),declarations)
-			} else if has(names,name) { fail("twin: duplicate helper "+name) }
+			} else if has(names,name)&&!literal { fail("twin: duplicate helper "+name) }
 			r.helper = true
-			let fn_ = _function(r,1)?
+			let fn_ = _function(r,1,literal)?
 			r.helper = false
 			_check(fn_,1)?
 			names[name] = true
 			if _retired(name)=="" { helpers[name] = len(declarations) }
-			push(declarations,Node {line:fn_.line,op:local ? "function" : "global",text:name,args:fn_.args})
+			push(declarations,Node {line:fn_.line,op:local ? fn_.op : "global",text:name,args:fn_.args})
 			continue
 		}
 		if local { fail("twin: hook must be global") }
@@ -820,14 +877,6 @@ fn _chunk(source:str,replacing:bool) -> Chunk! {
 		_bind(globals,name,-1-len(definitions),declarations)
 		let line = named ? r.lines[r.at-1] : r.lines[r.at+2]
 		r.at+=named ? 1 : 3
-		if has(helpers,rhs) {
-			// Expand only surviving aliases. The declaration itself
-			// is validated once even if aliased repeatedly.
-			let index = helpers[rhs]
-			let body = Node {line:declarations[index].line,op:"alias",text:"",args:[]}
-			push(definitions,Definition {name,body,before:index+1})
-			continue
-		}
 		let body = _hook_body(r,name)?
 		body.line = line
 		push(definitions,Definition {name,body,before:len(declarations)})
@@ -840,7 +889,10 @@ fn _chunk(source:str,replacing:bool) -> Chunk! {
 		if !replacing&&has(names,name) { fail("twin: duplicate hook "+name) }
 		if d.body.op=="alias" {
 			if globals.latest[name]!=-1-i { continue }
-			d.body = _alias(name,declarations[d.before-1])
+			let f = declarations[d.before-1]
+			d.body = _alias(name,f)
+			// local f = function() captures the scope before f.
+			if f.op=="lambda" { d.before-- }
 		}
 		if name=="script_command"&&d.body.text!="unnamed_id"&&has(names,"id") { fail("twin: reserved name id") }
 		_frozen(d.body,names)?
