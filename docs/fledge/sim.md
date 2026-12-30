@@ -872,3 +872,8 @@ Client prediction in non-streamed arenas. Keep a replica host, reconcile
 structure colliders from accepted views and run the existing motor with
 unacknowledged inputs. Verify [client motion](../agent-handoffs/fledge-sim-actor-prediction.md)
 against the shared authority before and after removing a wall.
+
+Streamed collision for client prediction. Prepare both predicted and confirmed
+regions via the existing actor land loader. Verify [prediction at the coverage
+edge](../agent-handoffs/fledge-sim-actor-prediction-stream.md) and walk the
+streamed example through the doorway and into the wall.

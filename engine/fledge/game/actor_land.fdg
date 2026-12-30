@@ -54,6 +54,17 @@ fn is_open(h: host.Host) -> bool {
 	return false
 }
 
+// A replica needs two regions, independently of server bots, respawns and
+// weapons. Keep confirmed ground for reconciliation while looking ahead.
+fn prepare_client(h:host.Host,predicted,confirmed:vec.V3) {
+	if let l = h.land {
+		if let w = l.walls {
+			let radius = num.most(num.of(32),h.rules.motor.sprint*num.ratio(256,h.rules.rate)+num.of(16))
+			walls.bring(w,[walls.around(predicted,radius),walls.around(confirmed,radius)],[])
+		}
+	}
+}
+
 // All of it from low to high.
 fn covers(h: host.Host, low, high: vec.V3) -> bool {
 	if let l = h.land {

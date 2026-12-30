@@ -4,6 +4,7 @@
 use archive as io
 use game/actor
 use game/actor_host as host
+use game/actor_land as land
 use game/actor_people as people
 use game/actor_wire as wire
 use game/actor_prediction as prediction
@@ -140,10 +141,16 @@ fn client(conn:net.Conn,content:u64) -> Client =
 	Client {conn,content,sent:false,latest:none,seq:0,receiver:delta.new_receiver(32),predicted:none}
 
 fn replica(conn:net.Conn,content:u64,m:arena.Match) -> Client! {
-	if m.r.role!=run.Role.ReplicaClient||m.h.land!=none { fail("prediction requires a non-streamed replica") }
+	if m.r.role!=run.Role.ReplicaClient { fail("prediction requires a replica") }
+	if m.h.land!=none&&!land.is_open(m.h) { fail("world: client content reader required") }
 	let c = client(conn,content)
 	c.predicted = prediction.begin(m.h)
 	return c
+}
+
+// Once per frame before the first poll, not on every network update.
+fn update_streaming(c:Client) {
+	if let p = c.predicted { prediction.prepare(p,c.latest) }
 }
 
 fn _accept(c:Client,b:[u8]) {

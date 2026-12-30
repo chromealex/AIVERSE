@@ -2,6 +2,7 @@
 // an authority tick. Only the local seat and its collision world are advanced.
 use archive as io
 use game/actor_host as host
+use game/actor_land as land
 use game/actor_modes as modes
 use game/actor_people as people
 use game/actor_play as play
@@ -16,6 +17,21 @@ struct Input { seq:long, args:[long] }
 struct State { h:host.Host, buildings:[long], pending:[Input] }
 
 fn begin(h:host.Host) -> State = State { h, buildings:[], pending:[] }
+
+fn prepare(p:State,latest:wire.Snapshot?) {
+	let h = p.h
+	if h.land==none { return }
+	if let v = latest {
+		for k in 1..v.characters.count+1 {
+			if v.characters.id1[(k-1)*m.ID1]==v.slot {
+				land.prepare_client(h,people.pos(h.people,v.slot),people.pos(v.characters,k))
+				return
+			}
+		}
+	}
+	let spawn = people.three(h.spawns,0)
+	land.prepare_client(h,spawn,spawn)
+}
 
 // Both lists are sorted by entity index. Retire missing ids before new
 // inserts so a removed building cannot obstruct the next predicted step.
@@ -44,6 +60,10 @@ fn sync(p:State,grid:[shared.GridObject]) {
 }
 
 fn _predict(h:host.Host,v:wire.Snapshot,args:[long]) {
+	if h.land!=none {
+		let radius = h.rules.motor.sprint/num.of(h.rules.rate)+num.of(8)
+		if !land.covers_around(h,people.pos(h.people,v.slot),radius) { return }
+	}
 	if let s = v.standing { if s.dive!=3 { return } }
 	let k = v.slot
 	let c = h.people
