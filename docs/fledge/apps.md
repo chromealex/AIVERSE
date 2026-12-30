@@ -2,6 +2,8 @@
 
 Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` and the other `apps`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Income on standalone headless](../agent-handoffs/fledge-apps-income-auto.md) selects the built-in version 1 owner for Skirmish with the checked-in Income factory. Verify both numeric modes, explicit overrides and real project stock changes against the native host.
+
 [Offline headless distribution](../agent-handoffs/fledge-apps-headless-distribution.md) selects the generic source kit pinned in a trusted source tree. Check cache changes, explicit overrides and input drift before compiling with just the C toolchain.
 
 [Generated game maps](../agent-handoffs/fledge-apps-generated-auto.md) selects standalone for local procedural maps and tracks generation templates through configure and build.

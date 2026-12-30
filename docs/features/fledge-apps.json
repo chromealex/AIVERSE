@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-income-auto.md",
     "docs/agent-handoffs/fledge-apps-generated-auto.md",
     "docs/agent-handoffs/fledge-apps-headless-distribution.md",
     "engine/game/fledge/MatchSession.cpp",
