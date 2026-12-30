@@ -1,0 +1,236 @@
+// examples/native/strategy/Definitions.h and Strategy.cpp. The same Fledge
+// kernels back RuleKits.cpp, Puzzles.cpp and Growth.cpp. GPU-TWIN and SIMD
+// exempt for serial commands and the ten dependent state transitions.
+use bignum
+use card_stack as cards
+use factory
+use game/chance
+use growth
+use puzzle_boxes as boxes
+use puzzle_machine as machine
+use rhythm
+use room_run as rooms
+use turn_order as turns
+use zone_graph as zones
+
+struct Position { player:int, boxes:[int] }
+struct State {
+	rate:long
+	origin,reward:long?
+	now:machine.MachineNow
+	registers,memory,input,output:[int]
+	run:rooms.Run
+	run_last,zone_last:u64
+	zone:[int]
+	beat:rhythm.RhythmCount
+	held,results,heads:[u8]
+	actors:[turns.TurnRow]
+	order:[long]
+	pending:[turns.TurnDeed]
+	place:turns.TurnPlace
+	deck:cards.Game
+	position:Position
+	past,future:[Position]
+	built,offline:u64
+	nodes,stock,capacity:[long]
+	amounts:[bignum.Big]
+	number:bignum.Big
+}
+
+fn board() -> boxes.Level = boxes.Level { width:5,height:3,walls:array(15,0),goals:[8] }
+fn _zones() -> [zones.ZoneRoom] = [
+	zones.ZoneRoom {grants:0,checkpoint:true,final:false},
+	zones.ZoneRoom {grants:1,checkpoint:false,final:false},
+	zones.ZoneRoom {grants:0,checkpoint:false,final:true}]
+fn _doors() -> [zones.ZoneDoor] = [
+	zones.ZoneDoor {from:0,to:1,needs:0},zones.ZoneDoor {from:1,to:0,needs:0},zones.ZoneDoor {from:0,to:2,needs:1}]
+fn _chart() -> rhythm.RhythmChartRow = rhythm.RhythmChartRow {lanes:1,perfect:25000,good:80000}
+fn _notes() -> [rhythm.RhythmMark] = [rhythm.RhythmMark {lane:0,start:1000000,end:2000000}]
+fn _program() -> [machine.PuzzleOrder] = [
+	machine.PuzzleOrder {head:machine.READ,n:0},machine.PuzzleOrder {head:machine.PUT|256,n:2},
+	machine.PuzzleOrder {head:machine.MULTIPLY|65536,n:0},machine.PuzzleOrder {head:machine.WRITE,n:0},
+	machine.PuzzleOrder {head:machine.YIELD,n:0},machine.PuzzleOrder {head:machine.JUMP,n:0}]
+fn _rules() -> [cards.StackRule] = [
+	cards.StackRule {id:1,cost:1,effects:1,instant:false,permanent:false},
+	cards.StackRule {id:2,cost:1,effects:1,instant:true,permanent:false}]
+fn _effects() -> [cards.StackEffect] = [
+	cards.StackEffect {kind:cards.DAMAGE,amount:4,target:1},cards.StackEffect {kind:cards.GUARD,amount:2,target:0}]
+
+fn empty_frame() -> cards.StackFrame = cards.StackFrame {card:0,by:0,target:0}
+fn _cards() -> cards.Game {
+	let g = cards.Game {cards:[],seats:array(2,cards.StackSeat {health:30,guard:0,energy:3}),
+		held:array(6,u64(0)),ends:array(10,0),stack:array(cards.MOST_STACK,empty_frame()),
+		t:cards.StackTurn {turn:1,last:0,active:0,priority:0,passes:0,waiting:0}}
+	let decks = [1,1,1,2,2,2]
+	for i in 0..6 { push(g.cards,cards.StackCard {id:u64(i+1),rule:decks[i],owner:i/3}) }
+	cards.deal(_rules(),_effects(),decks,[3,3],2,g.held,g.ends)
+	return g
+}
+
+fn _run(draw:fn(long)->long) -> rooms.Run {
+	let r = rooms.Run {rooms:[],offers:[],doors:[],path:[0],claims:[],phase:rooms.ENCOUNTER}
+	let all_ = rooms.generate([1,2,1],[3,5,3],[rooms.RunFoe {id:1,weight:3,cost:1},rooms.RunFoe {id:2,weight:1,cost:3}],
+		[rooms.RunPrize {id:10,weight:1},rooms.RunPrize {id:20,weight:1},rooms.RunPrize {id:30,weight:1}],2,draw)
+	if len(all_)==0 { return r }
+	var at = 1
+	for i in 0..int(all_[0]) {
+		let row = rooms.RunSpot {layer:int(all_[at]),cost:int(all_[at+1]),encounter:all_[at+2],offers:int(all_[at+3]),doors:int(all_[at+4])}
+		push(r.rooms,row)
+		at += 5
+		for j in 0..row.offers { push(r.offers,all_[at]); at += 1 }
+		for j in 0..row.doors { push(r.doors,int(all_[at])); at += 1 }
+	}
+	return r
+}
+
+fn initial(rate:long,draw:fn(long)->long) -> State {
+	let actors = [turns.TurnRow {id:1,owner:1,initiative:10,most:3,points:0,alive:true},
+		turns.TurnRow {id:2,owner:2,initiative:5,most:3,points:0,alive:true}]
+	let order = turns.begin(actors)
+	return State {rate,origin:none,reward:none,now:machine.MachineNow {steps:0,at:0,read:0,output:0,fault:0,stop:0,halted:false},
+		registers:array(machine.REGISTERS,0),memory:array(16,0),input:[],output:[],run:_run(draw),run_last:0,zone_last:0,
+		zone:zones.begin(_zones(),_doors(),0,0),beat:rhythm.RhythmCount {time:rhythm.EARLY,delay:0,last:0,score:0,combo:0,best:0},
+		held:[0],results:[0],heads:[0],actors,order:order[1..],pending:[],place:turns.TurnPlace {round:1,last:0,at:int(order[0])},
+		deck:_cards(),position:Position {player:6,boxes:[7]},past:[],future:[],built:0,offline:0,nodes:[1,2],
+		stock:[10000,0,0,0],capacity:[10000,10000,10000,10000],amounts:[bignum.of(0),bignum.of(0)],number:bignum.of(1)}
+}
+
+fn start(rate:long,rng:chance.Random) -> State! {
+	if rate<1||rate>1000 { fail("strategy_demo.rate: expected 1..1000") }
+	let s = initial(rate,n=>chance.below(rng,n)+1)
+	if !rooms.valid(s.run)||len(s.zone)==0||!cards.valid(s.deck)||!rhythm.valid_chart(_chart(),_notes())||
+		!turns.valid(s.actors,s.order,s.pending,s.place)||!machine.valid(_program(),16) { fail("strategy_demo: state initialization failed") }
+	return s
+}
+
+fn tick(s:State,at:long) {
+	let wrote = [0]
+	let next = machine.run(_program(),16,s.now,s.registers,s.memory,s.input,wrote,1)
+	if next.output>s.now.output { push(s.output,wrote[0]) }
+	s.now = next
+	if let origin = s.origin {
+		let after = [s.beat]
+		if rhythm.advance(_chart(),_notes(),s.beat,s.held,s.results,s.heads,1000000+(at-origin)*50000,after) { s.beat = after[0] }
+	}
+	let to = u64(at)+1
+	if to<=s.built||to-s.built!=1||to<s.offline||to-s.offline>1000000000||len(s.amounts)!=2 { return }
+	let limbs = [1,1,1,int(s.rate)]
+	let ends = [1,2,2,3,3,4]
+	for n in s.amounts {
+		for v in n.limbs { push(limbs,v) }
+		push(ends,len(limbs))
+	}
+	let amounts = growth.after(limbs,ends,2,to-s.offline)
+	if len(amounts)<2 { return }
+	let stock = s.stock[..]
+	if !factory.step(s.nodes,stock,s.capacity,[factory.FactoryMaking {node:1,inputs:1,outputs:1}],
+		[factory.FactoryGood {resource:0,amount:1},factory.FactoryGood {resource:1,amount:1}],
+		[factory.FactoryBelt {id:1,from:1,to:2,resource:1,rate:1}]) { return }
+	if let number = bignum.plus(s.number,bignum.of(1)) {
+		s.number = number
+		s.stock = stock
+		s.built = to
+		s.offline = to
+		s.amounts = [bignum.Big {limbs:amounts[2..amounts[0]]},bignum.Big {limbs:amounts[amounts[0]..amounts[1]]}]
+	}
+}
+
+const _MAX:u64 = 18446744073709551615
+
+fn _room(s:State,action:long) {
+	let r = s.run
+	if s.run_last==_MAX||len(r.path)==0 { return }
+	let here = r.path[len(r.path)-1]
+	if here<0||here>=len(r.rooms) { return }
+	var phase = -1
+	if action==10 { phase = rooms.finish(r,true) }
+	else if action==11 {
+		if r.rooms[here].offers<1 { return }
+		var index = 0
+		for i in 0..here { index += r.rooms[i].offers }
+		if index<0||index>=len(r.offers) { return }
+		let id = r.offers[index]
+		phase = rooms.claim(r,id)
+		if phase<0 { return }
+		let total = s.reward??long(0)
+		if total>9223372036854775807-id { return }
+		s.reward = total+id
+		push(r.claims,rooms.RunClaim {reward:id,room:here})
+		sort_by(r.claims,item=>item.room)
+	} else if action==12&&r.rooms[here].doors>0 {
+		var index = 0
+		for i in 0..here { index += r.rooms[i].doors }
+		if index<0||index>=len(r.doors) { return }
+		let to = r.doors[index]
+		if !rooms.may_travel(r,to) { return }
+		push(r.path,to)
+		phase = rooms.ENCOUNTER
+	}
+	if phase>=0 { r.phase = phase; s.run_last += 1 }
+}
+
+fn _push(s:State) {
+	if len(s.past)>256||len(s.future)>256 { return }
+	let moved = s.position.boxes[..]
+	let step = boxes.step(board(),s.position.player,moved,1)
+	if step.player<0 { return }
+	if len(s.past)==256 { s.past = s.past[1..] }
+	push(s.past,s.position)
+	s.position = Position {player:step.player,boxes:moved}
+	s.future = []
+}
+
+fn _play(s:State,player:int,pass_:bool) {
+	let g = s.deck
+	if g.t.last==_MAX { return }
+	let k = player*cards.PLACES+cards.HAND
+	if !pass_&&g.ends[k]<=g.ends[k-1] { return }
+	// RuleKits.cpp commits Table::into only on success. Card effects may
+	// already have altered the temporary seat when a guard overflows.
+	let copy_ = cards.Game {cards:g.cards,seats:g.seats[..],held:g.held[..],ends:g.ends[..],stack:g.stack[..],t:g.t}
+	let ok = pass_ ? cards.pass(_rules(),_effects(),copy_,player,g.t.last+1) :
+		cards.play(_rules(),_effects(),copy_,player,g.held[g.ends[k]-1],1-player,g.t.last+1)
+	if ok { s.deck = copy_ }
+}
+
+fn _queue(s:State,player:int) {
+	if s.place.last==_MAX { return }
+	let turn = turns.TurnDeed {sequence:s.place.last+1,actor:player,target:3-player,kind:1,cost:1,reaction:false}
+	let i = turns.may(s.actors,s.order,s.pending,s.place,player,turn)
+	if i<0 { return }
+	var actor = s.actors[i]
+	actor.points -= turn.cost
+	s.actors[i] = actor
+	var place = s.place
+	place.last = turn.sequence
+	s.place = place
+	push(s.pending,turn)
+}
+
+fn command(s:State,at:long,player:int,action:long) {
+	if player<1||player>2 { return }
+	if action==2||action==3 { _play(s,player-1,action==3); return }
+	if action==4 { _queue(s,player); return }
+	if player!=1 { return }
+	if action==13 {
+		var now = s.now
+		if !machine.valid_state(now,len(s.memory),len(s.input))||now.halted||now.fault!=0||len(s.input)-now.read>machine.MOST-2 { return }
+		s.input = s.input[now.read..]
+		now.read = 0
+		s.now = now
+		push(s.input,3)
+		push(s.input,4)
+	} else if action>=10&&action<=12 { _room(s,action) }
+	else if action>=6&&action<=8 {
+		if s.zone_last==_MAX { return }
+		let zone = action==7 ? zones.respawn(_zones(),_doors(),s.zone) : zones.move(_zones(),_doors(),s.zone,action==6 ? 1 : 2)
+		if len(zone)>0 { s.zone = zone; s.zone_last += 1 }
+	} else if action==9&&s.origin==none {
+		let after = [s.beat]
+		if rhythm.press(_chart(),_notes(),s.beat,s.held,s.results,s.heads,0,true,1000000,1,after) {
+			s.origin = at
+			s.beat = after[0]
+		}
+	} else if action==1 { _push(s) }
+	else if action==5&&len(s.pending)>0&&turns.valid(s.actors,s.order,s.pending,s.place) { pop(s.pending) }
+}

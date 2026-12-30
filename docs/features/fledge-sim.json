@@ -3,6 +3,12 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "examples/native/strategy/project_native.fdg",
+    "engine/fledge/game/strategy_demo.fdg",
+    "engine/fledge/game/strategy_state.fdg",
+    "engine/fledge/game/strategy_wire.fdg",
+    "tests/fledge/modules/strategy_demo_test.fdg",
+    "docs/agent-handoffs/fledge-sim-strategy-demo.md",
     "docs/agent-handoffs/fledge-sim-native-views.md",
     "engine/fledge/game/native_views.fdg",
     "engine/fledge/game/gather_views.fdg",

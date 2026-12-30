@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Strategy demonstration](../agent-handoffs/fledge-sim-strategy-demo.md) | `examples/native/strategy/project_native.fdg`, `game/strategy_demo.fdg`, `game/strategy_state.fdg`, `game/strategy_wire.fdg` | Opt-in strategy_demo v4 typed project combining ten strategy libraries with headless commands and saves |
 | [Script bit-pattern grids](../agent-handoffs/fledge-sim-script-ieee-grid.md) | `game/script_ieee_grid.fdg`, `script_ieee.fdg` | ScriptIeee point fields, walkability, burning and owner checks over the shared segment traversal |
 | [Native code staging](../agent-handoffs/fledge-sim-native-hot-stage.md) | `game/native_hot.fdg` | NativeHotReload proposal validation, platform naming, candidate selection and byte checks before the host loader |
 | [Standalone server and netbot](../agent-handoffs/fledge-sim-server-netbot.md) | `apps/server/fledge/main.fdg`, `tests/tools/fledge_server_netbot.py` | Loopback for ordinary listeners and one mixed UDP/WebSocket room through shutdown |
@@ -405,6 +406,9 @@ Slow for now, to be tuned at the end (600 steps, seconds, C scalar / SSE / Fledg
 plate 0.304 / 0.176 / 0.417. One thread only.
 
 ## Ready, waits for its callers
+
+- `examples/native/strategy/Strategy.cpp`: `game/strategy_demo.fdg`, `game/strategy_state.fdg`, `game/strategy_wire.fdg`, `examples/native/strategy/project_native.fdg`
+- `examples/native/strategy/Definitions.h`: `game/strategy_state.fdg`, `game/strategy_wire.fdg`
 
 - `engine/game/HeatMap.h`: `game/matter_setup.fdg`, `game/nature_setup.fdg`, `heat_world.fdg`
 - `engine/game/GroundMap.h`: `game/matter_setup.fdg`, `ground_world.fdg`
