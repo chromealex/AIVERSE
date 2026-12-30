@@ -1,0 +1,253 @@
+// tests/game/parallel_tick.cpp. The full matrix also needs installed game templates.
+use fs
+use game/chance
+use game/command
+use game/components as unit
+use game/game_core as core
+use game/game_data as rules
+use game/headless_project as projects
+use game/map_grid as grid
+use game/match_run as sim
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/pools
+use game/vec
+use headless_options as options
+use process
+use relaunch
+
+fn _full()->bool = (process.env("NEMI_PARALLEL_TICK")??"")=="full"
+fn _rng(seed:u64)->chance.Random = chance.make_random(seed,0xda3e39cb94b95bdb)
+fn _at(r:chance.Random,n:int)->int = int(chance.below(r,n))
+fn _cell(g:grid.MapGrid,r:chance.Random)->vec.V3 {
+	let x = _at(r,g.w)
+	return grid.cell_center(g,x,_at(r,g.h))
+}
+
+fn _grids(n,count,rounds:int) {
+	let g = grid.new_map_grid()
+	grid.map_grid_init(g,n,n)
+	let rng = _rng(u64(n))
+	for i in 0..n*n/9 {
+		let x = _at(rng,n)
+		g.flags[grid.index(g,x,_at(rng,n))] = grid.CELL_WATER
+	}
+	grid.invalidate_pathing(g)
+	for i in 0..n {
+		let x = _at(rng,n)
+		grid.mark_soft(g,x,_at(rng,n))
+	}
+	for round in 0..rounds {
+		g.blocked_goal_nearest = round%2==1
+		let x = _at(rng,n)/2
+		grid.block(g,x,_at(rng,n)/2,5,3,1)
+		let jobs:[grid.MapPathJob] = []
+		let open:[grid.MapPathJob?] = []
+		let lanes:[grid.PathSearch?] = []
+		let expected:[[vec.V3]] = []
+		let found:[bool] = []
+		for i in 0..count {
+			let j = grid.new_map_path_job()
+			j.from = _cell(g,rng)
+			j.to = _cell(g,rng)
+			j.layer = rules.LAYER_GROUND
+			j.clear = i%3
+			j.soft = i%4==1
+			j.max_nodes = i%7==0 ? 90 : 40000
+			let path:[vec.V3] = []
+			push(found,grid.find_path(g,j.from,j.to,j.layer,path,j.max_nodes,j.clear,j.soft))
+			push(expected,path)
+			push(jobs,j)
+		}
+		let before = g.hpa_stats[0]+g.hpa_stats[1]
+		for j in jobs { if !grid.open_path(g,j) { push(open,j) } }
+		grid.solve_paths(g,open,7,lanes)
+		assert len(open)>count/4
+		assert len(lanes)==7
+		for i in 0..7 {
+			// Each actual scratch holds the last request in its strided lane.
+			let last = pairs.the(open[i+7*((len(open)-1-i)/7)])
+			let search = pairs.the(lanes[i])
+			assert search.end_a==last.end_a&&search.end_b==last.end_b
+			assert len(search.cells.cost)==0&&len(search.steps)==0&&len(search.open)==0
+		}
+		assert (n==300)==(g.hpa_stats[0]+g.hpa_stats[1]>before)
+		for i in 0..count {
+			assert jobs[i].found==found[i]&&len(jobs[i].out)==len(expected[i])
+			for j in 0..len(expected[i]) { assert jobs[i].out[j]==expected[i][j] }
+		}
+	}
+}
+
+test "parallel tick mixed grid jobs match individual searches on seven lanes" {
+	if _full() { for n in [60,300] { _grids(n,200,4) } }
+	else { _grids(32,64,2) }
+}
+
+struct Scene { size,units,ticks,together:int, movement,extra:str }
+
+fn _rules(s:Scene)->str {
+	let types = @"{""hall"":{""structure"":true,""footprint"":[4,4],""health"":{""max"":1500}},""sword"":{""health"":{""max"":90},""move"":{""speed"":3,""radius"":0.35},""sight"":8,""weapons"":[{""id"":""cut"",""range"":0.6,""damage"":9,""cooldown"":1}]},""bow"":{""health"":{""max"":50},""move"":{""speed"":2.7,""radius"":0.3},""sight"":10,""weapons"":[{""id"":""arrow"",""range"":6,""damage"":6,""cooldown"":1.5}]},""wagon"":{""health"":{""max"":200},""move"":{""speed"":2,""radius"":0.9},""sight"":7,""weapons"":[{""id"":""shot"",""range"":8,""damage"":15,""cooldown"":3}]},""bird"":{""health"":{""max"":60},""move"":{""speed"":4,""layer"":""air"",""radius"":0.4},""sight"":9,""weapons"":[{""id"":""dive"",""range"":3,""damage"":8,""cooldown"":2}]}}}"
+	return @"{""victory"":{""mode"":""survive"",""seconds"":600},""movement"":"+s.movement+s.extra+@",""types"":"+types
+}
+
+fn _map(n:int)->str {
+	let rng = _rng(11)
+	let cells:[u8] = array(n*n,'.')
+	for _ in 0..n*n/60 {
+		let y = _at(rng,n)
+		cells[y*n+_at(rng,n)] = '#'
+	}
+	let rows:[str] = []
+	for y in 0..n {
+		if y%17>3 { cells[y*n+n/2] = '#' }
+		push(rows,"\""+str(cells[y*n..(y+1)*n])+"\"")
+	}
+	let prefix = @"{""name"":""parallel"",""size"":["+str(n)+","+str(n)+@"],""players"":[{""name"":""A"",""team"":1},{""name"":""B"",""team"":2},{""name"":""C"",""team"":1}],""terrain"":{""rows"":["
+	let hall = @"]},""entities"":[{""type"":""hall"",""owner"":1,""pos"":[6,6]},{""type"":""hall"",""owner"":2,""pos"":["
+	return prefix+join(rows,",")+hall+str(n-6)+","+str(n-6)+"]}]}"
+}
+
+fn _start(s:Scene)->sim.Run! {
+	let n = s.size
+	let wish = setup.Wish {rules:_rules(s),map_:_map(n),seed:5,rate:20,ways:-1,host:none,script:none,delay:2,record:true,role:sim.Role.Offline}
+	let r = setup.begin(wish)?.run
+	let g = core.state(r.g).grid
+	let types = ["sword","bow","sword","wagon","bow","bird","sword"]
+	let rng = _rng(23)
+	let sides:[[pools.Entity]] = [[],[],[],[]]
+	var made = 0
+	while made<s.units {
+		let owner = 1+made%3
+		let x = 3+_at(rng,n/2-5)+(owner==2 ? n/2+1 : 0)
+		let y = 3+_at(rng,n-6)
+		if !grid.passable(g,x,y,rules.LAYER_GROUND) { continue }
+		let kind = rules.find_type(core.rules(r.g),types[made%len(types)])
+		push(sides[owner],core.spawn_(r.g,kind,owner,grid.cell_center(g,x,y),false))
+		made++
+	}
+	for owner in 1..4 {
+		for i in 0..len(sides[owner]) {
+			let c = command.new_command()
+			c.player = owner
+			c.units = [sides[owner][i]]
+			let x = owner==2 ? 4+_at(rng,n/3) : n-4-_at(rng,n/3)
+			c.point = grid.cell_center(g,x,3+_at(rng,n-6))
+			c.type_ = i%5==0 ? unit.CMD_MOVE : i%5==1 ? unit.CMD_PATROL : unit.CMD_ATTACK
+			sim.submit(r,c)
+		}
+	}
+	return r
+}
+
+fn _orders(r:sim.Run,n:int) {
+	if r.g.tick%25!=10 { return }
+	let rng = _rng(u64(r.g.tick))
+	let selected:[pools.Entity] = []
+	for e in r.g.mobile.owner {
+		if _at(rng,4)==0 { push(selected,e) }
+	}
+	for e in selected {
+		let c = command.new_command()
+		c.player = pools.get(r.g.owner,e).player
+		c.units = [e]
+		c.type_ = _at(rng,3)==0 ? unit.CMD_MOVE : unit.CMD_ATTACK
+		let x = _at(rng,n)
+		c.point = vec.V3 {x:num.of(x),y:num.zero(),z:num.of(_at(rng,n))}
+		sim.submit(r,c)
+	}
+}
+
+fn _tick(r:sim.Run,s:Scene)->long {
+	_orders(r,s.size)
+	assert sim.step(r)
+	return sim.checksum(r)
+}
+
+fn _scene(s:Scene)->! {
+	let serial = _start(s)?
+	sim.set_path_workers(serial,0)
+	let want:[long] = []
+	for i in 0..s.ticks { push(want,_tick(serial,s)) }
+	assert serial.g.core.path_batch.solved==0
+	if !num.FLOAT&&s.size==32 {
+		// Native start, orders and step, with only Scene dimensions reduced.
+		let expected = split("51289895dabf976b 1721084bb538fbb9 f96ac0d6cbd14108 f23ab2bd17869296 2c28d6f130d0a90b 66d53119ce4cc891 98c52ed68d55f3a1 d992b45cc2017a81 0d4ac03680e88884 15bba483c95a58b1 e24d1b2a175fc93a d18fcd9d645f098b 1eacadc045061957 e8d361a08001193e"," ")
+		for i in 0..s.ticks { assert relaunch.hex16(want[i])==expected[i] }
+	}
+	for workers in [1,3,7] {
+		let r = _start(s)?
+		sim.set_path_workers(r,workers)
+		for i in 0..s.ticks { assert _tick(r,s)==want[i] }
+		assert r.g.core.path_batch.solved>=u64(s.together)
+	}
+	for cow in [false,true] {
+		let r = _start(s)?
+		sim.set_path_workers(r,3)
+		let half = s.ticks/2
+		for i in 0..half { assert _tick(r,s)==want[i] }
+		let snap = cow ? sim.share_moment(r) : sim.moment(r)
+		for round in 0..2 {
+			for i in half..s.ticks {
+				sim.set_path_workers(r,round==1&&i%3==0 ? 0 : 3)
+				assert _tick(r,s)==want[i]
+			}
+			sim.go_back(r,snap)
+			assert r.g.tick==half&&sim.checksum(r)==want[half-1]
+		}
+	}
+}
+
+test "parallel tick mixed orders survive worker changes and both snapshot modes" {
+	if !_full() {
+		_scene(Scene {size:32,units:24,ticks:14,together:8,movement:"{}",extra:""})?
+		return
+	}
+	let s = Scene {size:72,units:320,ticks:160,together:500,movement:"{}",extra:""}
+	_scene(s)?
+	s.extra = @",""heights"":{""blockVision"":true},""fogOfWar"":{""lineOfSight"":true}"
+	_scene(s)?
+	s.extra = @",""targeting"":{""overkill"":true}"
+	_scene(s)?
+	s.extra = ""
+	s.movement = @"{""blockedGoals"":""nearest""}"
+	_scene(s)?
+	s.movement = @"{""avoidanceTiming"":""pipelined""}"
+	_scene(s)?
+	s.together = 0
+	s.movement = @"{""pathfinding"":""navmesh""}"
+	_scene(s)?
+	s.movement = @"{""pathRequests"":""async"",""pathBudget"":24}"
+	_scene(s)?
+	_scene(Scene {size:270,units:200,ticks:80,together:100,movement:"{}",extra:""})?
+	_templates()?
+}
+
+fn _read(name:str)->str! = fs.read(name,0,fs.info(name)?.size)?
+
+fn _template(root,name,file:str,ticks:int)->! {
+	let want:[long] = []
+	for workers in [0,5] {
+		let a = options.usual(root+"/"+name)
+		a.seed = 3
+		a.map_file = file
+		a.workers = workers
+		let r = projects.open(a,_read)?.run
+		let seats = sim.seats(r)
+		for i in 0..ticks {
+			for seat in seats { sim.update_bot(r,seat.slot,3) }
+			assert sim.step(r)
+			if i%20!=0 { continue }
+			if workers==0 { push(want,sim.checksum(r)) }
+			else { assert sim.checksum(r)==want[i/20] }
+		}
+	}
+}
+
+fn _templates()->! {
+	let root = process.env("NEMI_TEMPLATES_DIR")??""
+	assert root!=""
+	_template(root,"skirmish","maps/valley.json",1200)?
+	_template(root,"planets","maps/two_worlds.json",600)?
+}

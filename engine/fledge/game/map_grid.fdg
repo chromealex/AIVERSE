@@ -1316,9 +1316,11 @@ fn nav_mesh_for(me: MapGrid, layer: int) -> nav_mesh.Mesh? {
 // masks have been prepared on the caller before any lane starts.
 struct _Answer { out: [vec.V3], found: bool, hpa: int }
 
-fn _solve_lane(me: MapGrid, jobs: [MapPathJob?], lane, width: int) -> [_Answer] {
-	let answers: [_Answer] = []
+struct _Lane { answers: [_Answer], search: PathSearch }
+
+fn _solve_lane(me: MapGrid, jobs: [MapPathJob?], lane, width: int) -> _Lane {
 	let search = new_path_search()
+	let answers: [_Answer] = []
 	var i = lane
 	while i<len(jobs) {
 		let from = pairs.the(jobs[i])
@@ -1345,7 +1347,12 @@ fn _solve_lane(me: MapGrid, jobs: [MapPathJob?], lane, width: int) -> [_Answer] 
 		push(answers, _Answer { out: j.out, found: j.found, hpa: j.hpa })
 		i += width
 	}
-	return answers
+	// Parallel lanes cannot borrow mutable scratch from an earlier batch.
+	// Keep the actual last request but release the per-cell arrays and masks.
+	search.cells = map_ways.new_map_rows()
+	search.steps = []
+	search.open = []
+	return _Lane {answers,search}
 }
 
 fn solve_paths(me: MapGrid, jobs: [MapPathJob?], width: int, lanes_: [PathSearch?]) {
@@ -1363,10 +1370,12 @@ fn solve_paths(me: MapGrid, jobs: [MapPathJob?], width: int, lanes_: [PathSearch
 		if len(lanes_)==0 { push(lanes_, new_path_search()) }
 		for j in jobs { solve_path(me, pairs.the(j), pairs.the(lanes_[0])) }
 	} else {
-		let rows: [[_Answer]] = array(count_, [])
+		pairs.clear(lanes_)
+		let rows: [_Lane?] = array(count_, none)
 		parallel for lane in 0..count_ { rows[lane] = _solve_lane(me, jobs, lane, count_) }
+		for row in rows { push(lanes_, pairs.the(row).search) }
 		for i in 0..len(jobs) {
-			let answer = rows[i%count_][i/count_]
+			let answer = pairs.the(rows[i%count_]).answers[i/count_]
 			let j = pairs.the(jobs[i])
 			j.out = answer.out
 			j.found = answer.found

@@ -774,3 +774,10 @@ Collect per-section hashes and optional primitive values from the same
 digest stream for replay diagnostics. Preserve labels, skipped detail
 marks and the initial unnamed bytes. The headless CLI retains compact
 reports by default. See [checksum sections](../agent-handoffs/fledge-world-hash-sections.md).
+
+### Parallel gameplay tick
+
+Compare mixed orders and repeated eager and copy-on-write rollback with
+workers enabled, disabled and switched during a match. Verify path batches
+against individual grid queries and retain each lane's actual search
+scratch for inspection. See [parallel tick](../agent-handoffs/fledge-world-parallel-tick.md).

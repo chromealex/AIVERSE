@@ -3,6 +3,9 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/map_grid.fdg",
+    "tests/fledge/modules/parallel_tick_test.fdg",
+    "docs/agent-handoffs/fledge-world-parallel-tick.md",
     "engine/fledge/game/headless_desync.fdg",
     "engine/fledge/game/hash_sections.fdg",
     "tests/fledge/modules/hash_sections_test.fdg",
