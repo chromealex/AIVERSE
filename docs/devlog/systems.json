@@ -10929,7 +10929,8 @@
         },
         {
           "id": "android-startup-recovery",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-30",
           "target": "5.2.2",
           "title": "Восстановление запуска и диагностика Android",
           "titleEn": "Android startup recovery and diagnostics",
