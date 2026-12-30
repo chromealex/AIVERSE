@@ -146,7 +146,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "On a2e14ecaa8 the first Chrome closure and every measured blink after age edits reused the linked programs. Two links per age change remain. No device-independent timing claim.",
+      "note": "On 0f51fb41d8 Chrome reused blink programs. The detailed atlas adds 9 MiB of raw RGB8 before mipmaps. Age changes still link programs.",
       "evidence": [
         "tests/vivid/portrait_bench.cjs",
         "docs/evidence/vivid-living-face-material.json",
@@ -157,7 +157,8 @@
         "docs/evidence/vivid-living-face-brush.json",
         "docs/evidence/vivid-living-face-blink.json",
         "docs/evidence/vivid-living-face-light.json",
-        "docs/evidence/vivid-living-face-morph.json"
+        "docs/evidence/vivid-living-face-morph.json",
+        "docs/evidence/vivid-living-face-complexion.json"
       ]
     },
     "platforms": {
@@ -182,7 +183,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "Optional measured idle blinks share the Studio Animator and the HTML5 portrait blend. Chrome checks first blink, release and five ages.",
+      "note": "The portrait example opens the generated Nobody asset with --complexion. The optional Iris pack remains supported.",
       "evidence": [
         "demos/vivid-portrait/README.md",
         "demos/vivid-portrait/main.cpp",
@@ -200,12 +201,13 @@
         "docs/evidence/vivid-living-face-brush.json",
         "docs/evidence/vivid-living-face-blink.json",
         "docs/evidence/vivid-living-face-light.json",
-        "docs/evidence/vivid-living-face-morph.json"
+        "docs/evidence/vivid-living-face-morph.json",
+        "docs/evidence/vivid-living-face-complexion.json"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "On a2e14ecaa8 nine Mac tests plus cold and warm Chrome edits on Nobody and Iris passed. Compared 25 measured and 15 catalog frames with the preceding lighting revision.",
+      "note": "On 0f51fb41d8 nine Mac tests plus cold and warm Chrome edits on Nobody and Iris passed. Reproduced 25 measured and 15 catalog frames. Compact and detailed geometry, eye maps and appearance match byte for byte.",
       "evidence": [
         "docs/evidence/vivid-living-face-youth.json",
         "docs/evidence/vivid-living-face-relief.json",
@@ -214,7 +216,8 @@
         "docs/evidence/vivid-living-face-brush.json",
         "docs/evidence/vivid-living-face-blink.json",
         "docs/evidence/vivid-living-face-light.json",
-        "docs/evidence/vivid-living-face-morph.json"
+        "docs/evidence/vivid-living-face-morph.json",
+        "docs/evidence/vivid-living-face-complexion.json"
       ]
     },
     "handoff": {
@@ -257,6 +260,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-morph.json"
+    "docs/evidence/vivid-living-face-complexion.json"
   ]
 }

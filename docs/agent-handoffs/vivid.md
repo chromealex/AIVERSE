@@ -7474,3 +7474,27 @@ The optimization moves shader selection to initial draw and does
 not establish an improvement in startup time.
 Next address age shader reuse and measured face
 detail. More identities and release gates remain open.
+
+## Age complexion · 2026-12-30
+
+On feature/vivid60-nobody, 0f51fb41d8 adds --complexion to
+tools/vivid-creator/nobody.mjs. The bridge exhausts the pinned MIT
+yasBoyaKur generator for the 8, 24 and 90 pigment layers and uses
+the adult fields at 58. The 256² surface metric guides the small
+marks. The four RGB tiles are 1024² each. See demos/vivid-portrait/README.md
+for the measured build. Existing builds need reconfiguration.
+
+Compared the full export with and without --complexion in
+tests/vivid/nobody_complexion.mjs. The mesh, blink channels, eye maps
+and appearance matched byte for byte. Mean absolute change on a reduced
+cheek region ranged from 0.41 to 1.35 levels. Captured four Creator
+views. Signed Human Creator 0.2.0 passed Studio window, first frame,
+linked edits, save, reset, load and apply. Chrome gallery loaded all
+13 images. See docs/evidence/vivid-living-face-complexion.json for the
+two browser visits per asset, capture reproducibility and nine Mac tests.
+
+The detail gain is modest. Absolute exposure error across sampled patches
+against the source rose from 19.4 to 19.46. No visual parity claim.
+The local comparison retains both compact and detailed frames.
+Next work on hair coverage, lid shadows and directional highlights.
+The extra identities, tool parity and delivery gates remain open.
