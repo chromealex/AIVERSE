@@ -25,3 +25,13 @@ configure(OFF -DNEMI_FLEDGE_HEADLESS:BOOL=OFF -DNEMI_NATIVE_DIR=)
 configure(OFF -DNEMI_FLEDGE_HEADLESS:STRING=AUTO "-DNEMI_FLEDGE_SOURCE:PATH=${BUILD}/missing")
 configure(ERROR -DNEMI_FLEDGE_HEADLESS=ON)
 configure(ON -DNEMI_FLEDGE_HEADLESS=AUTO "-DNEMI_FLEDGE_SOURCE:PATH=${SOURCE}")
+
+# Explicitly linked project AI, then reuse the cache with different content.
+get_filename_component(root "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
+configure(ON "-DNEMI_NATIVE_DIR:PATH=${root}/games/bunker-wars/native"
+    -DNEMI_CONTENT_DIR=templates/shroomwars -DNEMI_NUMERIC_MODE=deterministic)
+configure(OFF -DNEMI_CONTENT_DIR=templates/skirmish)
+configure(OFF -DNEMI_CONTENT_DIR=templates/shroomwars -DNEMI_NUMERIC_MODE=float)
+configure(OFF -DNEMI_NUMERIC_MODE=deterministic -DNEMI_NATIVE_HOT_RELOAD=ON)
+configure(OFF -DNEMI_NATIVE_HOT_RELOAD=OFF "-DNEMI_NATIVE_DIR:PATH=${root}/tests/fledge/pulse/native")
+configure(ON -DNEMI_NATIVE_DIR= -DNEMI_CONTENT_DIR=templates/skirmish)

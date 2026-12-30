@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-headless-bw-auto.md",
     "docs/agent-handoffs/fledge-apps-bishop-restore.md",
     "engine/fledge/game/bw_ai_scan.fdg",
     "tests/fledge/modules/project_ai_test.fdg",

@@ -866,3 +866,7 @@ Bishop continuation. The 12-second hard/bishop save lost the running
 planner's observations and reservations. Preserve the C++ bot bytes
 and store optional controller continuation data separately in the AI
 JSON. Verify the same data in memory and on disk during restore.
+
+Automatic project selection. Match the repository BW installer and AI
+policy only with the verified deterministic Shroom Wars template.
+Keep explicit overrides, native hot reload and other source trees intact.
