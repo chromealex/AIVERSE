@@ -11,7 +11,7 @@ fn _match(s:script.Scripts,source:str) -> run.Run! {
 	let rules = data.parse(@"{""resources"":{""gold"":{""kind"":""stock"",""start"":17}},""types"":{""pawn"":{""hp"":40}},""victory"":{""mode"":""survive"",""seconds"":600},""nativeModules"":[{""id"":""income"",""command"":40000}],""commands"":{""buy"":{""native"":""income"",""args"":{""choice"":{""min"":0,""max"":3}},""cost"":{""gold"":10},""cooldown"":0.5}}}")?
 	data.put(data.member(rules,"nativeModules").items[0],"modTwin",data.text_of(source))
 	let m = setup.begin(setup.Wish {
-		rules:data.write(rules),map_:@"{""size"":[8,8],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[1,1]}]}",
+		rules:data.write(rules),map_:@"{""size"":[8,8],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[1,1]},{""type"":""pawn"",""owner"":2,""pos"":[6,6]}]}",
 		seed:1,rate:20,ways:-1,host:none,script:s,delay:0,record:true,role:run.Role.Offline
 	})?
 	return m.run
@@ -80,4 +80,34 @@ test "twin orders reject the whole income twin if it declares an unsupported fil
 	assert any(s.said,x=>x.wrong&&contains(x.text,"filter_command"))
 	_send(r,40000,1,1)
 	assert run.step(r)&&_gold(r)==num.of(22)&&!has(r.g.core.native.entries[0].fields,"hit")
+}
+
+test "twin orders restore empty and active player cooldowns in shared and ordinary moments" {
+	for user in [false,true] {
+		let s = script.scripts()
+		if user { script.on_order(s,"income",(g,o)=>false) }
+		let r = _match(s,"function tick(s) end function script_command(s,id,c) s.v.last=c.player return true end")?
+		let fields = r.g.core.native.entries[0].fields
+		let before = run.moment(r)
+		_send(r,components.CMD_SCRIPT,1,1)
+		assert run.step(r)&&_gold(r)==num.of(7)&&s.ready[0][0]==10
+		let after = run.checksum(r)
+		run.go_back(r,before)
+		assert !has(fields,"last")&&_gold(r)==num.of(17)
+		assert len(s.ready)==0&&script.cooldown(r.g,1,0)==num.zero()
+		_send(r,components.CMD_SCRIPT,1,1)
+		assert run.step(r)&&run.checksum(r)==after
+		let bought = run.share_moment(r)
+		let c = command.new_command()
+		c.player = 2
+		c.type_ = components.CMD_SCRIPT
+		c.args_ = [1]
+		c.seq = 1
+		c.tick = r.g.tick
+		run.inject(r,c)
+		assert run.step(r)&&fields["last"]==2&&s.ready[1][0]==11
+		run.go_back(r,bought)
+		assert fields["last"]==1&&s.ready[0][0]==10&&s.ready[1][0]==0
+		assert run.checksum(r)==after
+	}
 }
