@@ -930,3 +930,9 @@ of hashing and access audits. See [flush checks](../agent-handoffs/fledge-world-
 Skip scalar-only leaves while retaining depth tracking for later group
 insertion. Compare generation-aware dirty tracking and the native script
 diagnostics. See [leaf checks](../agent-handoffs/fledge-world-script-leaf.md).
+
+### Cost of planet bank edits
+
+Compare mixed-width planet rows, slopes and bank restoration with Surface.cpp
+and MapGridSphere.cpp. Check all four process scenarios and time each
+against the original native runner. See [bank timings](../agent-handoffs/fledge-world-bank-cost.md).

@@ -156,7 +156,7 @@ struct Undo {
 fn _remember(g: game.Game,p: Runtime) -> Undo {
 	let gs = pairs.the(g.state)
 	let words: [long] = []
-	crossing.give_map_grid_map_grid(words,gs.grid)
+	crossing.give_grid_payload(words,gs.grid)
 	let out = Undo {words,surf:gs.grid.surf,revision:state.planet_surface_state2(g).revision,token:gs.vision_token,
 		lanes:g.lane_network,dirty:g.lane_network!=none&&pairs.the(g.lane_network).lanes_dirty,
 		sea:copy(g.water_sphere_component.data),volumes:copy(g.planet_sea_volume_component.data),
@@ -170,7 +170,7 @@ fn _remember(g: game.Game,p: Runtime) -> Undo {
 
 fn _undo(g: game.Game,p: Runtime,u: Undo) {
 	let gs = pairs.the(g.state)
-	crossing.fill_map_grid_map_grid(crossing.Row {w:u.words,at:0},gs.grid)
+	crossing.fill_grid_payload(crossing.Row {w:u.words,at:0},gs.grid)
 	terrain.bind_planet_surface(g,gs,u.surf,u.revision)
 	gs.vision_token = u.token
 	g.lane_network = u.lanes

@@ -3,6 +3,12 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-world-bank-cost.md",
+    "tests/fledge/modules/planet_height_rows_test.fdg",
+    "engine/fledge/game/process_banks.fdg",
+    "engine/fledge/game/crossing.fdg",
+    "engine/fledge/game/map_grid_sphere.fdg",
+    "engine/fledge/game/surface.fdg",
     "engine/fledge/matter_skins.fdg",
     "engine/fledge/heat.fdg",
     "engine/fledge/heat_world.fdg",

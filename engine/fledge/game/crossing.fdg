@@ -8718,6 +8718,12 @@ fn give_map_grid_map_grid(o: [long], x: map_grid.MapGrid) {
 	push(o, x.w)
 	push(o, x.h)
 	give_maybe_surface_surface(o, x.surf)
+	give_grid_payload(o,x)
+}
+
+// A bank transaction keeps the original surface alive. Its dimensions and
+// topology stay fixed, so rollback needs only the mutable grid payload.
+fn give_grid_payload(o: [long], x: map_grid.MapGrid) {
 	give_list_num(o, x.planet_sea_radii)
 	give_list_u8(o, x.flags)
 	give_list_i8(o, x.level)
@@ -8777,6 +8783,10 @@ fn fill_map_grid_map_grid(r: Row, x: map_grid.MapGrid) {
 	x.w = int(next(r))
 	x.h = int(next(r))
 	x.surf = fill_maybe_surface_surface(r, x.surf)
+	fill_grid_payload(r,x)
+}
+
+fn fill_grid_payload(r: Row, x: map_grid.MapGrid) {
 	fill_list_num(r, x.planet_sea_radii)
 	fill_bytes(r, x.flags)
 	fill_list_i8(r, x.level)
