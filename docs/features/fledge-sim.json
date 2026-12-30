@@ -3,6 +3,9 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/scene_hierarchy.fdg",
+    "tests/fledge/modules/scene_hierarchy_test.fdg",
+    "docs/agent-handoffs/fledge-sim-scene-hierarchy.md",
     "tests/fledge/modules/static_code_test.fdg",
     "docs/agent-handoffs/fledge-sim-static-code.md",
     "engine/fledge/game/twin_hook.fdg",

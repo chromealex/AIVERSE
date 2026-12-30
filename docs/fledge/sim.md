@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Opt-in scene hierarchy](../agent-handoffs/fledge-sim-scene-hierarchy.md) | `game/scene_hierarchy.fdg`, `scene_tree.fdg` | ECS parent and transform columns, system registration, dirty updates and rollback |
 | [Headless static module edits](../agent-handoffs/fledge-sim-static-code.md) | `game/twin_hook.fdg`, `game/match_run.fdg` | Native.cpp code owner for linked legacy modules, with replay ordering and save preflight |
 | [Headless twin identity](../agent-handoffs/fledge-sim-twin-identity.md) | `game/twin_syntax.fdg`, `game/twin_tick.fdg`, `game/twin_hook.fdg` | NativeLua module IDs, per-source diagnostics and bounded reuse across live edits |
 | [Simulation command and host contracts](../agent-handoffs/fledge-sim-headers.md) | `game/command.fdg`, `game/host_systems.fdg`, `game/native.fdg` | Live command equality, server seat changes, shared event IDs, grid targets and legacy state |
@@ -392,6 +393,9 @@ Slow for now, to be tuned at the end (600 steps, seconds, C scalar / SSE / Fledg
 plate 0.304 / 0.176 / 0.417. One thread only.
 
 ## Ready, waits for its callers
+
+- `engine/sim/SceneHierarchy.h`: `scene_tree.fdg`, `game/scene_hierarchy.fdg`, `ecs_world.fdg`
+- `engine/sim/SceneHierarchySystem.h`: `game/scene_hierarchy.fdg`, `game/match_run.fdg`, `game/system_access.fdg`
 
 - `engine/sim/Command.h`: `game/command.fdg`, `game/live_command.fdg`, `game/replay.fdg`, `game/match_letters.fdg`, `match_bytes.fdg`
 - `engine/sim/HostSystems.h`: `game/host_systems.fdg`, `game/shared_match.fdg`, `game/actor_host.fdg`, `people_places.fdg`
