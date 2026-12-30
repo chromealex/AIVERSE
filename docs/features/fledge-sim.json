@@ -3,6 +3,9 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/bw_ai_profile.fdg",
+    "tests/fledge/modules/bw_ai_profile_test.fdg",
+    "docs/agent-handoffs/fledge-sim-bw-ai-profile.md",
     "engine/fledge/project_ai.fdg",
     "tests/fledge/modules/project_ai_test.fdg",
     "docs/agent-handoffs/fledge-sim-project-ai.md",
