@@ -7498,3 +7498,28 @@ against the source rose from 19.4 to 19.46. No visual parity claim.
 The local comparison retains both compact and detailed frames.
 Next work on hair coverage, lid shadows and directional highlights.
 The extra identities, tool parity and delivery gates remain open.
+
+## Strand arcs and device density · 2026-12-30
+
+On feature/vivid60-nobody, 5133395650 integrates the curvature plane
+from Nobody kil.wgsl in tools/vivid-creator/nobody.mjs. The first
+export failed the inflection test. The base brow roots all have
+negative bend. Included cluster 4 from kil/yas.ts and checked its
+90-year geometry in tests/vivid/nobody_strands.mjs. Counted 44 extra
+white brow hairs and 14 inflections, 46,300 adult beard fibres
+at 31.33 micrometres mean width and 11,199 young stubble roots.
+The age 8 beard is hidden. Sparse closure buffers outside the groom
+and pigment did not change. The larger live head.bin adds 13,793,952
+bytes. Export remains offline and scalp selection is still reduced.
+
+Captured all four corrected Creator anchors. Signed Human Creator
+0.2.0 passed Studio first frame, reset, age, wetness, cheek pressure,
+save, load and apply. Chrome DPR 1 and 2 passed cold and warm edits.
+Before changing the asset, a DPR 3 run verified the 1280 pixel cap.
+The local comparison loaded all 17 images including four 1262²
+screenshots. See docs/evidence/vivid-living-face-strands.json for
+the repeated 50 measured and 15 Iris captures and nine Mac tests.
+Exposure patch error moved from 19.46 to 19.29. The crown remains
+visibly sparse. Next evaluate strand tangents and VIVID hair lighting
+while retaining the dark and grey colour groups. Additional identities,
+tool coverage and the release gates remain open.
