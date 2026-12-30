@@ -74,8 +74,10 @@ fn prepare(a: cli.Args, read: fn(str) -> str!) -> Prepared! {
 
 // HostSystems.cpp checks the map before it consults registered modules.
 fn _launch(w:match_setup.Wish, asset:fn(str)->str!) -> hosts.Started! {
-	let m = data.parse(w.map_)?
-	let rules = data.parse(w.rules)?
+	return _from_nodes(w,data.parse(w.map_)?,data.parse(w.rules)?,asset)
+}
+
+fn _from_nodes(w:match_setup.Wish,m,rules:data.Node,asset:fn(str)->str!) -> hosts.Started! {
 	if let found = hosts.make(hosts.registry(true,true),w,rules,m,asset)?.found { return found }
 	let played = match_setup.begin(w)?
 	let generated = map_made.wanted(m) ? rules_doc.json(played.s.r.b, played.s.map_) : ""
@@ -84,8 +86,23 @@ fn _launch(w:match_setup.Wish, asset:fn(str)->str!) -> hosts.Started! {
 
 fn start(w:match_setup.Wish, asset:fn(str)->str!) -> match_run.Run! = _launch(w,asset)?.run
 
-fn open(a: cli.Args, read: fn(str) -> str!) -> Project! {
-	let p = prepare(a, read)?
+// verifyRestore constructs its third world from the original setup documents.
+// Recreate the scripts from embedded sources without sharing live callbacks.
+fn restart(w:match_setup.Wish,asset:fn(str)->str!) -> match_run.Run! {
+	if w.script==none { return start(w,asset) }
+	let m = data.parse(w.map_)?
+	let rules = data.parse(w.rules)?
+	let scripts = headless_rules.bind(rules,m,headless_binding.compiled())?
+	let fresh = match_setup.Wish {
+		rules:w.rules,map_:w.map_,seed:w.seed,rate:w.rate,ways:w.ways,host:w.host,
+		script:scripts.script,delay:w.delay,record:w.record,role:w.role
+	}
+	return _from_nodes(fresh,m,rules,asset)?.run
+}
+
+fn open(a: cli.Args, read: fn(str) -> str!) -> Project! = open_prepared(a,prepare(a,read)?,read)
+
+fn open_prepared(a:cli.Args,p:Prepared,read:fn(str)->str!) -> Project! {
 	let game = _launch(p.wish,name=>read(a.project+"/"+name))?
 	game.run.g.core.vision_debug = a.vision_debug
 	match_run.set_path_workers(game.run, a.workers)

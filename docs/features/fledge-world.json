@@ -3,6 +3,8 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/headless_lab_test.fdg",
+    "docs/agent-handoffs/fledge-world-restore-inputs.md",
     "engine/fledge/game/lockstep_reports.fdg",
     "engine/fledge/game/replay.fdg",
     "tests/fledge/modules/headless_desync_test.fdg",
