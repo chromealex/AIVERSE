@@ -33,3 +33,26 @@ mesh answers, fallbacks and tile counts. All agreed. Median grid time
 was 15, 15 and 14 microseconds. Navmesh remained at 7 versus 6 for C++.
 Simulation alone was 94, 99 and 99 ms with identical reports and checksums.
 Check movement and order costs together before claiming tick parity.
+
+## Combined verification at 58a3e4d6e4
+
+Combined the frontier with 940fa4d505 worker orders, 97dbef0c41 movement,
+8abd182af6 offline distribution kits and c9a82a64fa generated map selection.
+Regenerated both native libraries and checked the changed C files with
+clang. direct_paths, nav_topology, nav_scratch, path_reuse, headless_bench,
+headless_cli, orders_workers, movement_sparse, movement_planar and
+headless_generate passed in module_tests.py. The eight scenarios in
+fledge-apps-roster.md matched 10ba777d43 native and standalone after
+masking time and speed, including restore and the final dump.
+
+Skirmish arm64 Release with dump, seed 7 and zero workers. Median wall
+and simulation ms after warmup, rotating C++ 257968fad3, standalone
+10ba777d43 and the combined standalone build.
+
+| Duration and samples | C++ | Before | Combined | Checksum |
+| --- | ---: | ---: | ---: | --- |
+| 60 s, 51 each | 114.05 / 96 | 108.39 / 100 | 105.79 / 98 | 640ddf7bef24bc00 |
+| 120 s, 21 each | 263.96 / 245 | 277.05 / 268 | 270.24 / 261 | e3ecb1b0cd5666b8 |
+
+The longer case remains slower than C++. Profile its second minute
+before generalizing from the 60-second run. The whole engine was not rebuilt.
