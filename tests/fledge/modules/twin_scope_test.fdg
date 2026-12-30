@@ -88,7 +88,7 @@ test "twin scope refuses reassignment at load including unreachable and captured
 		"local x <const> = {} x={}","do break end","local x <bad> = 1","do local n=3"] {
 		if let _=_hook("function tick(s) "+body+" end") { assert false } else _ {}
 	}
-	for body in ["do local x=1 end s.v.x=x","local x <close> = nil"] {
+	for body in ["do local x=1 end s.v.x=x","local x <close> = nil x=false"] {
 		if let _=_hook("function tick(s) "+body+" end") { assert false } else _ {}
 	}
 	for body in ["do end","local x <const> = 4"] {
