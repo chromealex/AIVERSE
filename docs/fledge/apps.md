@@ -1356,3 +1356,8 @@ window dependencies intact.
 Keep completed output when Finder recreates only its metadata in the
 temporary root during cleanup. Propagate compiler failures, other filesystem
 errors and unexpected leftovers.
+
+### MARKUP offscreen Metal acceptance
+
+Use the Fledge Metal device objects directly for the offscreen fixture.
+Keep its deterministic platform and avoid linking the native window host.
