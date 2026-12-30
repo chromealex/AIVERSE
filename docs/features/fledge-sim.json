@@ -3,6 +3,11 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/server_data.fdg",
+    "engine/fledge/game/battle_project.fdg",
+    "tests/fledge/modules/server_data_test.fdg",
+    "tests/fledge/modules/server_arbiter_test.fdg",
+    "docs/agent-handoffs/fledge-sim-server-arbiter.md",
     "engine/fledge/game/matter_setup.fdg",
     "tests/fledge/modules/matter_setup_test.fdg",
     "docs/agent-handoffs/fledge-sim-matter-setup.md",

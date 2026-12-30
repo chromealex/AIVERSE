@@ -29,7 +29,7 @@ fn load(dir, map_file: str, read: fn(str) -> str!) -> MatchData! {
 		ok(x) => x
 		err(why) => fail(map_file+": "+why)
 	}
-	battle_project._embed(rules, map_, asset)?
+	battle_project.embed_scripts(rules, map_, asset)?
 	// hashGameData hashes the original bytes in inclusion order, then the raw map.
 	// Use exactly the files read for this simulation, without reopening them.
 	return MatchData { manifest, rules, map_, module, sum: unchecked(u64(headless_replay.composed_sum(docs, raw))) }
@@ -55,5 +55,8 @@ fn _checked(c: host.Case, dirs: {str:str}, read: fn(str) -> str!) -> judge.Files
 }
 
 fn arbiter(dirs: {str:str}, read: fn(str) -> str!, ms: int) -> host.Judge {
-	return host.Judge { begin: c => judge._judging(judge.begin(c,(game,file)=>_checked(c,dirs,read)), ms) }
+	// makeArbiter takes gameDirs by value. Extensions may still edit the host's map.
+	let captured: {str:str} = {}
+	for id in keys(dirs) { captured[id] = dirs[id] }
+	return host.Judge { begin: c => judge._judging(judge.begin(c,(game,file)=>_checked(c,captured,read)), ms) }
 }

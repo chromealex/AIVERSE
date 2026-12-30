@@ -88,7 +88,7 @@ test "server data reports missing games and checks the hash before the module" {
 	assert _verdict(j,c)?.error=="unknown module actor"
 	files["tiny/game.json"] = "{}"
 	files["tiny/rules.json"] = "{\"scripts\":[\"scripts/raid.lua\"]}"
-	assert _verdict(j,c)?.error=="scripts: script not found: scripts/raid.lua"
+	assert _verdict(j,c)?.error=="script not found: scripts/raid.lua"
 	files["tiny/scripts/raid.lua"] = "require('lib.extra')"
 	files["tiny/scripts/lib/extra.lua"] = "return 2"
 	let d = server.load("tiny",c.map_file,read)?

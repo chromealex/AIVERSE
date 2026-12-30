@@ -17,7 +17,7 @@ struct Files { rules, map_: str, sum: u64, script: rule_scripts.Scripts? }
 
 fn _failed(c: host.Case, error: str) -> host.Judgement = host.Judgement { good: false, result: 0, tick: c.end, sum: 0, differs: 0, error }
 
-fn _commands(c: host.Case) -> [command.Command] {
+fn _commands(c: host.Case) -> [command.Command]! {
 	let a = archive.reader(c.commands)
 	let all: [command.Command] = []
 	while archive.left(a)>0&&a.ok {
@@ -25,6 +25,8 @@ fn _commands(c: host.Case) -> [command.Command] {
 		replay.command_io(a, x)
 		if a.ok { push(all, x) }
 	}
+	// The native job is a typed vector. Never adjudicate a partial decoding.
+	if !a.ok||long(len(all))!=c.count { fail("invalid arbiter command stream") }
 	return all
 }
 
@@ -46,8 +48,10 @@ fn begin(c: host.Case, files: fn(str, str) -> Files!) -> Trial {
 		}
 		let w = match_setup.Wish { rules: f.rules, map_: f.map_, seed: c.seed, rate: c.ticks, ways: -1, host: none, script: f.script, delay: c.delay, record: true, role: match_run.Role.Replay }
 		if let m = match_setup.begin(w) {
-			for x in _commands(c) { match_run.inject(m.run, x) }
-			t.run = m.run
+			if let commands = _commands(c) {
+				for x in commands { match_run.inject(m.run, x) }
+				t.run = m.run
+			} else why { push(t.out, _failed(c, why)) }
 		} else why { push(t.out, _failed(c, why)) }
 	} else why { push(t.out, _failed(c, why)) }
 	return t

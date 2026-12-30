@@ -56,7 +56,7 @@ fn script_files(rules,map_:data.Node,key:str) -> [str] {
 	return files
 }
 
-fn _embed(rules, map_: data.Node, read: fn(str) -> str!) -> ! {
+fn embed_scripts(rules, map_: data.Node, read: fn(str) -> str!) -> ! {
 	let todo = script_files(rules,map_,"scripts")
 	for file in script_files(rules,map_,"viewScripts") { push(todo,file) }
 	let count = len(todo)
@@ -76,7 +76,11 @@ fn _embed(rules, map_: data.Node, read: fn(str) -> str!) -> ! {
 		}
 	}
 	data.put(rules, "$scriptSources", sources)
-	if missing!="" { fail("scripts: script not found: "+missing) }
+	if missing!="" { fail("script not found: "+missing) }
+}
+
+fn _embed(rules, map_: data.Node, read: fn(str) -> str!) -> ! {
+	if let _ = embed_scripts(rules,map_,read) {} else why { fail("scripts: "+why) }
 }
 
 fn _has_scripts(x: data.Node) -> bool {
