@@ -3,6 +3,12 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-world-sea-environment.md",
+    "docs/nereid/HANDOFF.md",
+    "tests/fledge/modules/sea_environment_test.fdg",
+    "engine/fledge/game/environment.fdg",
+    "engine/fledge/game/planet_setup.fdg",
+    "engine/fledge/game/planet_sea_volume.fdg",
     "engine/fledge/project_keys.fdg",
     "engine/fledge/game/wave_rules.fdg",
     "engine/fledge/game/rules_ready.fdg",

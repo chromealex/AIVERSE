@@ -11,6 +11,7 @@ use game/nereid_water
 use game/num
 use game/num_packet
 use game/pairs
+use game/planet_sea_grid
 use game/planet_sea_volume as volumes
 use game/pools
 use game/rule_book as book
@@ -108,22 +109,6 @@ fn sea(s: start.Start, j: doc.At, center: vec.V3, radius: num.Num, where: str) -
 	return out
 }
 
-// Volume of the sea as it is now: later the level follows the ground, the volume stays. False if it can not be counted.
-fn _conserve(g: game.Game, on: surface.Surface, e: pools.Entity) -> bool {
-	let row = pools.row(g.water_sphere_component, e)
-	let sea = pools.get(g.water_sphere_component, e)
-	if pools.has(g.water_sphere_waves_component, e)&&pools.get(g.water_sphere_waves_component, e).amplitude!=num.zero()||sea.surface_radius>num.of(volumes.MAX_RADIUS_CM/100) { return false }
-	let columns = volumes.build_columns(on, volumes.sea_body(g, on, row), sea.floor_radius)
-	if columns==none { return false }
-	let level = int((num.steps(sea.surface_radius)*100+32768)>>16)
-	if level<pairs.the(columns).minimum_level||level>volumes.MAX_RADIUS_CM { return false }
-	let target_cm3 = volumes.volume(pairs.the(columns), level)
-	if target_cm3==0 { return false }
-	pools.put(g.planet_sea_volume_component, e, volumes.PlanetSeaVolumeComponent { target_cm3, unresolved_cm3: 0 })
-	g.water_sphere_component.data[row].surface_radius = num.ratio(level, 100)
-	return true
-}
-
 fn _seas(s: start.Start, world: doc.At, on: surface.Surface) -> bool! {
 	let g = s.g
 	let all = book.items(s.r, world, "bodies")
@@ -144,41 +129,15 @@ fn _seas(s: start.Start, world: doc.At, on: surface.Surface) -> bool! {
 		if let w = water.waves { pools.put(g.water_sphere_waves_component, e, w) }
 		if !water.conserved { continue }
 		if start.rules_of(s).terrain.model!=game_data.TerrainModel.Heightfield { fail(where+": conserveVolume requires heightfield terrain") }
-		if !_conserve(g, on, e) { fail(where+": invalid conserved sea (wet volume, <=128 face size, no gameplay waves)") }
+		if !volumes.initialize_planet_sea_volume(g, on, e) { fail(where+": invalid conserved sea (wet volume, <=128 face size, no gameplay waves)") }
 		conserved = true
 	}
 	return conserved
 }
 
 // Cells under the level of a sea that keeps its volume are water, the others are land. False if the seas do not fit the bodies.
-fn refresh_seas(g: game.Game, on: surface.Surface, grid: map_grid.MapGrid) -> bool {
-	if grid.w!=on.w||grid.h!=on.h||len(grid.flags)!=grid.w*grid.h { return false }
-	let radii = map(on.bodies, _ => num.zero())
-	for e in g.planet_sea_volume_component.owner {
-		let row = pools.row(g.water_sphere_component, e)
-		let body = row>=0 ? volumes.sea_body(g, on, row) : -1
-		if body<0||radii[body]>num.zero()||g.water_sphere_component.data[row].surface_radius>num.of(volumes.MAX_RADIUS_CM/100) { return false }
-		radii[body] = g.water_sphere_component.data[row].surface_radius
-	}
-	let either = map_grid.CELL_GROUND|map_grid.CELL_WATER
-	var changed = false
-	for i in 0..len(radii) {
-		if radii[i]<=num.zero() { continue }
-		let b = on.bodies[i]
-		for f in 0..6 { for y in 0..b.face_size { for x in 0..b.face_size {
-			let c = surface.grid_cell(on, i, f, x, y)
-			let old = int(grid.flags[c])
-			if old&either==0 { continue }
-			let next = old&(255^either)|(b.radius+surface.cell_height(on, c)<radii[i] ? map_grid.CELL_WATER : map_grid.CELL_GROUND)
-			if old==next { continue }
-			grid.flags[c] = next
-			changed = true
-			} } }
-	}
-	grid.planet_sea_radii = radii
-	if changed { map_grid.invalidate_sphere_terrain(grid) }
-	return true
-}
+fn refresh_seas(g: game.Game, on: surface.Surface, grid: map_grid.MapGrid) -> bool =
+	planet_sea_grid.refresh_planet_sea_grid(g,on,grid)
 
 fn setup(s: start.Start) -> ! {
 	let g = s.g

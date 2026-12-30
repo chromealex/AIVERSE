@@ -428,6 +428,7 @@ reads or writes a save in Fledge takes this module instead of a reader of their 
 - `engine/game/lua/triggers.lua`: `game/triggers.fdg`
 - `engine/game/FlowField.cpp`: `game/flow_field.fdg`
 - `engine/game/Surface.cpp`: `game/surface.fdg`
+- `engine/game/Environment.h`: `game/environment.fdg`, `game/weather_setup.fdg`, `game/match_run.fdg`, `rules_environment.fdg`
 - `engine/game/Environment.cpp`: `game/environment.fdg`
 - `engine/game/Arsenal.cpp`: `game/arsenal.fdg`
 - `engine/game/FieldOps.cpp`: `game/field_ops.fdg`
@@ -482,6 +483,7 @@ reads or writes a save in Fledge takes this module instead of a reader of their 
 - `engine/game/MechUnits.cpp`: `game/mech_units.fdg`
 - `engine/game/ServiceCustody.h`: `game/service_custody.fdg`
 - `engine/game/SkillObjects.cpp`: `game/skill_objects.fdg`
+- `engine/game/PlanetSeaVolume.h`: `game/planet_sea_volume.fdg`, `game/planet_setup.fdg`, `game/saved_parts.fdg`
 - `engine/game/PlanetSeaGrid.h`: `game/planet_sea_grid.fdg`
 - `engine/world/nereid/NereidBuoyancySystems.h`: `game/nereid_buoyancy_systems.fdg`
 - `engine/world/nereid/NereidInteractions.h`: `game/nereid_interactions.fdg`
@@ -653,3 +655,10 @@ World-space maps select the actor host first. Other hosts match in
 registration order. Chat commands share word packing with live edits.
 Menus own their text. Rules validate controller settings before setup,
 and grid fields inherit their views unless a map supplies an override. See [Host and game data](../agent-handoffs/fledge-world-host-data.md).
+
+### Planet sea volume and environment zones
+
+Keep a single mean sea level per body, validate opt-in before writing its
+target volume and apply terrain changes atomically. Preserve custom zone
+tags and their slowdown independently of rainfall.
+See [Sea and environment checks](../agent-handoffs/fledge-world-sea-environment.md).

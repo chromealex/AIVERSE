@@ -1,0 +1,152 @@
+// tests/world_processes_gamecore_native_test.cpp::checkPlanetSeaVolume
+use game/archive
+use game/environment as env
+use game/game
+use game/map_grid as grids
+use game/match_run as run
+use game/match_setup as setup
+use game/nereid_sphere_water as water
+use game/num
+use game/pairs
+use game/persistent_ecs as saved
+use game/planet_sea_grid
+use game/planet_sea_volume as sea
+use game/planet_setup as planets
+use game/pools
+use game/saved_parts
+use game/surface
+use game/vec
+
+fn _surface() -> surface.Surface {
+	let a = surface.BodyDef {
+		id:"terra",kind:surface.BodyKind.Planet,radius:num.of(64),face_size:8,
+		sea_level:num.zero(),orbit_altitude:num.zero(),parent:-1,orbit_radius:num.zero(),
+		orbit_period:num.zero(),orbit_phase:num.zero(),pos:vec.new_v3(),row_base:0,corner_base:0
+	}
+	let b = surface.clone_body_def(a)
+	b.id = "moon"
+	let s = surface.Surface {bodies:[a,b],start_body:0,w:0,h:0,corners:[],tab:none}
+	surface.surface_build(s)
+	return s
+}
+
+fn _add(g:game.Game,body:int) -> pools.Entity {
+	let e = game.create(g)
+	var ocean = water.new_water_sphere_component()
+	ocean.center = surface.anchor(body)
+	ocean.surface_radius = num.of(70)
+	ocean.floor_radius = num.of(50)
+	pools.put(g.water_sphere_component,e,ocean)
+	return e
+}
+
+fn _radius(g:game.Game,e:pools.Entity) -> num.Num = pools.get(g.water_sphere_component,e).surface_radius
+
+test "sea environment conserved volume follows only edited bodies and rejects partial changes" {
+	let s = _surface()
+	let g = game.new_game()
+	let a = _add(g,0)
+	let b = _add(g,1)
+	assert sea.initialize_planet_sea_volume(g,s,a)&&sea.initialize_planet_sea_volume(g,s,b)
+	let grid = grids.new_map_grid()
+	grids.map_grid_init(grid,s.w,s.h)
+	let wet = surface.grid_cell(s,0,0,3,3)
+	let blocked = surface.grid_cell(s,0,0,3,4)
+	grid.flags[blocked] = 0
+	assert planets.refresh_seas(g,s,grid)
+	assert grids.live_sea_radius(grid,0)==num.of(70)&&grid.flags[wet]==grids.CELL_WATER&&grid.flags[blocked]==0
+	assert surface.altitude(s,planet_sea_grid.place_planet_naval(s,grid,surface.cell_center(s,wet)))>num.of(5)
+	let target = pools.get(g.planet_sea_volume_component,a).target_cm3
+	assert target>0
+	let raised = surface.clone_surface(s)
+	for i in 0..s.bodies[1].corner_base { raised.corners[i] = 32 }
+	let invalid = surface.clone_surface(raised)
+	for i in s.bodies[1].corner_base..len(invalid.corners) { invalid.corners[i] = -2048 }
+	assert !sea.reconcile_planet_sea_volumes(g,s,invalid)
+	assert _radius(g,a)==num.of(70)&&_radius(g,b)==num.of(70)
+	assert sea.reconcile_planet_sea_volumes(g,s,raised)
+	let level = _radius(g,a)
+	assert planets.refresh_seas(g,raised,grid)&&grids.live_sea_radius(grid,0)==level
+	assert level>num.of(70)&&_radius(g,b)==num.of(70)
+	let result = pairs.the(sea.solve_planet_sea_volume(raised,0,num.of(50),target))
+	assert result.radius==level&&result.represented_cm3+pools.get(g.planet_sea_volume_component,a).unresolved_cm3==target
+	assert sea.reconcile_planet_sea_volumes(g,raised,s)
+	assert _radius(g,a)==num.of(70)&&pools.get(g.planet_sea_volume_component,a).unresolved_cm3==0
+	let lowered = surface.clone_surface(s)
+	for i in 0..s.bodies[1].corner_base { lowered.corners[i] = -32 }
+	assert sea.reconcile_planet_sea_volumes(g,s,lowered)&&_radius(g,a)<num.of(70)
+}
+
+fn _payload(target,rest:u64) -> [u8] {
+	let a = archive.writer()
+	archive.unsigned(a,target)
+	archive.unsigned(a,rest)
+	return a.data
+}
+
+test "sea environment stores the original target once and validates the v1 volume record" {
+	let s = _surface()
+	let g = game.new_game()
+	let a = _add(g,0)
+	assert !sea.initialize_planet_sea_volume(g,s,game.create(g))
+	var waves = water.new_water_sphere_waves_component()
+	waves.amplitude = num.one()
+	pools.put(g.water_sphere_waves_component,a,waves)
+	assert !sea.initialize_planet_sea_volume(g,s,a)
+	pools.drop(g.water_sphere_waves_component,a)
+	assert sea.initialize_planet_sea_volume(g,s,a)
+	let registry = saved.registry()
+	saved_parts.planet_seas(registry,g)
+	let schema = registry.all[0]
+	let read = schema.value
+	let set = schema.put
+	assert schema.id=="nereid.planet_sea_volume"&&schema.version==1
+	assert len(read(a).bytes)==16&&set(a,_payload(900,2))==""
+	assert !sea.initialize_planet_sea_volume(g,s,a)&&str(read(a).bytes)==str(_payload(900,2))
+	for bytes in [_payload(0,0),_payload(10,11),_payload(30000000000000001,0)] { assert set(a,bytes)!="" }
+	assert str(read(a).bytes)==str(_payload(900,2))
+	let other = _add(g,0)
+	assert sea.initialize_planet_sea_volume(g,s,other)&&!sea.reconcile_planet_sea_volumes(g,s,s)
+	assert !sea.reconcile_planet_sea_volumes(g,s,_surface())
+}
+
+test "sea environment custom zones retain their slowdown when rain starts dry" {
+	let w = setup._small(@"{""size"":[8,8],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""scout"",""owner"":1,""pos"":[2,2]}],
+		""environment"":{""zones"":[{""kind"":""mud"",""circle"":[2,2,1],""slowdown"":2},{""kind"":""water"",""rect"":[0,0,4,4]},{""kind"":""road"",""rect"":[4,4,3,3]}]}}")
+	w.rules = @"{""types"":{""scout"":{""health"":{""max"":40},""move"":{""speed"":3,""radius"":0.4}}},
+		""environment"":{""weather"":[""rain""],""fog"":{""memory"":false},""splines"":[{""id"":""path"",""points"":[[0,0],[1,1],[3,1]]}]}}"
+	let m = setup.begin(w)?
+	let d = pairs.the(env.environment_def(m.g))
+	let state = pairs.the(env.env_state(m.g))
+	assert d.active&&d.weather.rain&&state.puddles==num.zero()&&!d.fog.memory
+	assert any(m.run.systems,x=>x.name=="environment3")
+	assert d.zones[0].tag=="mud"&&d.zones[0].kind==env.EnvZoneKind.Other&&env.ordinal_env_zone_kind(d.zones[0].kind)==3
+	assert d.zones[1].kind==env.EnvZoneKind.Water&&d.zones[2].kind==env.EnvZoneKind.Road
+	let mul = [num.one()]
+	env.env_speed(m.g,m.placed[0],[num.zero()],mul)
+	assert mul[0]==num.ratio(1,2)
+	let line = d.splines[0]
+	assert len(line.nodes)==21&&len(line.cum)==21&&line.length>num.zero()
+	assert env.env_spline_at(line,line.length)==line.points[2]&&state.autos[0].timer==num.of(10)
+	let h = run.checksum(m.run)
+	let moment = run.moment(m.run)
+	assert run.step(m.run)
+	run.go_back(m.run,moment)
+	assert pairs.the(env.environment_def(m.g)).zones[0].kind==env.EnvZoneKind.Other&&run.checksum(m.run)==h
+	let bytes = run.write(m.run)
+	assert run.step(m.run)&&run.read(m.run,bytes)==""&&run.checksum(m.run)==h
+}
+
+test "sea environment disabled defaults add no state or serialized bytes" {
+	let m = setup.begin(setup._small(@"{""size"":[8,8],""players"":[{""team"":1},{""team"":2}]}"))?
+	assert env.environment_config(m.g)==none&&env.environment_def(m.g)==none&&env.env_state(m.g)==none
+	assert !any(m.run.systems,x=>x.name=="environment3")
+	let a = archive.writer()
+	env.io_environment(m.g,a)
+	assert len(a.data)==0
+	let d = env.new_env_def()
+	assert !d.active&&d.fog.memory&&d.scale==num.one()&&!d.wind.enabled
+	assert d.weather.blizzard_var=="blizzard"&&d.weather.rain_spread==num.ratio(1,2)
+	assert d.weather.lightning_kill_chance==70&&d.weather.lightning_structure_kill==10
+	assert env.ENV_WEATHER==1&&env.ENV_LIGHTNING==2&&env.ENV_WIND==3
+}
