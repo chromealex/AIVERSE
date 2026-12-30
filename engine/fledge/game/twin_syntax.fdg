@@ -115,7 +115,7 @@ fn _power(op: str) -> int {
 // a proxy must resolve to one of the tables supplied by the current hook.
 fn _member(r:_Reader) -> str {
 	let owner = _peek(r)
-	if !r.helper||owner==""||r.tokens[r.at+1]!="."||contains(["game","fx","twin","math"],owner) { return "" }
+	if !r.helper||owner==""||r.tokens[r.at+1]!="."||contains(["game","fx","twin","math","f32","f64"],owner) { return "" }
 	let key = r.tokens[r.at+2]
 	if contains(["a","v","id","type","player","param","flags","tick","seq","target","x","y","z","args","units"],key) { return key }
 	return ""
@@ -282,7 +282,7 @@ fn _primary(r: _Reader, depth: int) -> Node! {
 		if word=="id" { fail("twin: unbound id") }
 	}
 	var name = _name(r)?
-	if r.extended&&_peek(r)=="."&&!contains(["fx","game","twin","math"],name) {
+	if r.extended&&_peek(r)=="."&&!contains(["fx","game","twin","math","f32","f64"],name) {
 		return Node {op:"var",text:name,args:[]}
 	}
 	if _take(r,".") { name = name+"."+_name(r)? }
@@ -297,7 +297,7 @@ fn _primary(r: _Reader, depth: int) -> Node! {
 		}
 		return value
 	}
-	let query = contains(["game.log","game.random","math.random"],name)||traffic(name)||modifier(name)||descriptor(name)||player_order(name)||unit_control(name)||contains(["game.units","game.count","game.nearest","game.unit","game.alive","game.owner","game.type_of","game.pos","game.hp","game.stat","game.has_status",
+	let query = ieee(name)||contains(["game.log","game.random","math.random"],name)||traffic(name)||modifier(name)||descriptor(name)||player_order(name)||unit_control(name)||contains(["game.units","game.count","game.nearest","game.unit","game.alive","game.owner","game.type_of","game.pos","game.hp","game.stat","game.has_status",
 		"game.types","game.type_info","game.map_size","game.passable","game.level","game.height","game.area","game.var",
 		"game.data","game.has_data","game.set_var","game.add_var"],name)
 	if r.extended&&(query||contains(["game.api_version","game.seed","game.time","game.player","game.team","game.hostile","game.resource","game.resources","game.take"],name)) {
@@ -552,7 +552,7 @@ fn _statement(r: _Reader, depth: int) -> Node! {
 		if r.extended&&_take(r,"function") { return _function(r,depth)? }
 		return _assignment(r,depth,true)?
 	}
-	if r.extended&&_peek(r)!=""&&r.tokens[r.at+1]=="."&&!contains(["game","fx","twin","math"],_peek(r)) {
+	if r.extended&&_peek(r)!=""&&r.tokens[r.at+1]=="."&&!contains(["game","fx","twin","math","f32","f64"],_peek(r)) {
 		return _assignment(r,depth,false)?
 	}
 	if _peek(r)==r.state||contains(["a","v","id"],_member(r))||
@@ -704,4 +704,11 @@ fn hooks(source: str) -> {str:Node}! {
 		}
 	}
 	return out
+}
+
+fn ieee(name:str) -> bool {
+	if !starts_with(name,"f32.")&&!starts_with(name,"f64.") { return false }
+	return contains(["add","sub","mul","div","sqrt","fromint","lt","le","eq"],name[4..])||
+		contains(["f32.tof64","f64.tof32","f32.dot2","f32.fdot2","f32.floorint","f32.cellat","f32.sqdist",
+			"f32.atan2","f32.sincos","f32.segment"],name)
 }

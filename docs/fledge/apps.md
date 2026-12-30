@@ -227,6 +227,8 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
 
 - `apps/netbot/main.cpp`: `apps/netbot/fledge/main.fdg`, `game/netbot.fdg` and `game/netbot_random.fdg` implement the desktop CLI, locale, queues, rooms, AI stream and match loop. See [native comparison](../agent-handoffs/fledge-sim-server-parity.md), [MT](../agent-handoffs/fledge-sim-netbot-random.md), [map selection](../agent-handoffs/fledge-world-server-hosts.md) and [mixed peers](../agent-handoffs/fledge-apps-network-replay.md). Projects with unported rules and other toolchains retain the native executable.
 - `apps/battle/main.cpp`: `apps/battle/fledge/main.fdg` runs keygen, ticket, control, ping and load. See [CLI](../agent-handoffs/fledge-apps-battle-main.md), [loopback](../agent-handoffs/fledge-apps-battle-loopback.md) and [desktop selection](../agent-handoffs/fledge-apps-battle-default.md). Native fallback remains for other platforms and arbitrary project scripts.
+- `engine/game/ScriptIeee.cpp`: `script_ieee.fdg` and `game/twin_ieee.fdg` supply all 28 operations for compiled rules and imported hooks. The old Lua VM still uses its C registration.
+- `engine/game/ScriptIeee.h`: `game/twin_syntax.fdg` recognizes both operation tables and `game/twin_tick.fdg` dispatches them. See `tests/fledge/modules/twin_ieee_test.fdg`.
 - `apps/headless/main.cpp`: `apps/headless/fledge/main.fdg`, `headless_options.fdg`, `game/headless_cli.fdg` and `game/headless_script_log.fdg` own command dispatch, project setup, script output, the match loop and all 49 options. The compatibility target still needs the C++ entry point for arbitrary Lua and native modules, protected content and builds without the Fledge toolchain. See [comparison and limits](../agent-handoffs/fledge-apps-script-log.md).
 
 - `apps/headless/CommunityLlmHost.cpp`: `apps/headless/fledge/community.fdg`, `game/community_host.fdg`, `game/community_session.fdg`, `game/community_replay.fdg`. Standalone deterministic macOS arm64 and x86_64 builds use the Fledge host by default after native replay comparison. Other supported POSIX builds remain opt-in.
@@ -1145,3 +1147,9 @@ Exercise the port of the scripted template with a native Lua peer,
 the Fledge peer and the two replay readers. Use real template sources
 including the imported library. Keep a plain transport test independent
 of installed packages.
+
+### Bit-pattern operations in imported hooks
+
+Bind the ScriptIeee binary32 and binary64 tables to the same arithmetic
+and traversal as compiled rules. Check the original vectors, raw owner
+identity, multiple results and malformed arguments against the Lua host.

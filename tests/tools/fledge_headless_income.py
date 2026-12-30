@@ -1,5 +1,6 @@
 """Run original and edited Income twins. Native comparison needs createIncomeModule."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -49,6 +50,35 @@ DIAGNOSTICS = (b"[lua:income] draw\t14423\t0.2201\t1\t2\t2502330789\n"
                b"[lua:income] boolean boolean nil table table -0.3333\n")
 
 
+# 40 ticks x 500 operand pairs. Compare per-tick digests from the original
+# ScriptIeee Lua bindings, including subnormal operands and infinities.
+IEEE_SWEEP = """
+    local t=game.tick()
+    if t<40 then
+        local x,y=12345+t,23456-t
+        local hash=0
+        for i=1,500 do
+            x=x*6364136223846793005+1442695040888963407
+            y=y*2862933555777941757+3037000493
+            local a,b=x>>32,y>>32
+            if i%7==0 then a=a&0x807fffff end
+            if i%11==0 then b=0x7f800000 end
+            hash=hash*31+f32.add(a,b)
+            hash=hash*31+f32.sub(a,b)
+            hash=hash*31+f32.mul(a,b)
+            hash=hash*31+f32.div(a,b)
+            hash=hash*31+f32.sqrt(a)
+            hash=hash*31+f64.add(x,y)
+            hash=hash*31+f64.sub(x,y)
+            hash=hash*31+f64.mul(x,y)
+            hash=hash*31+f64.div(x,y)
+            hash=hash*31+f64.sqrt(x)
+        end
+        print(t,hash)
+    end
+"""
+
+
 def draws(project, runner, quiet):
     (project / "native/income.twin.lua").write_text(DRAWS, encoding="utf-8")
     run = subprocess.run([runner, "--project", ".", "--lua-twin-parity", "--require-twins",
@@ -62,7 +92,7 @@ def draws(project, runner, quiet):
     return result
 
 
-def check(project, runner, source, cap, duplicate=False, refusal=None):
+def check(project, runner, source, cap, duplicate=False, refusal=None, sweep=False):
     first = project / "native"
     if duplicate:
         other = first / "a.b"
@@ -79,6 +109,10 @@ def check(project, runner, source, cap, duplicate=False, refusal=None):
     run = subprocess.run([runner, "--project", ".", "--lua-twin-parity", "--require-twins",
                           "--seed", "37", "--twin-ticks", "42"], cwd=project, timeout=30,
                          capture_output=True, text=True)
+    if sweep:
+        assert len(run.stderr.splitlines()) == 40, run.stderr[:250]
+        digest = hashlib.sha256(run.stderr.encode("utf-8")).hexdigest()
+        assert digest == "5de3eafb37cc6766926e3932f21cdda07af64389d6185929dfef2874cae22d3c", digest
     prefix = "LUA TWIN PARITY "
     assert run.stdout.startswith(prefix), (run.returncode, run.stderr)
     report = json.loads(run.stdout[len(prefix):])
@@ -158,6 +192,10 @@ end
                 reference = reports[0]
             print("Income", "edited" if source == EDIT else "original", "cap", cap,
                   "first divergence", reports[0]["firstDivergence"], flush=True)
+        sweep = original.replace("function tick(s)", "function tick(s)" + IEEE_SWEEP)
+        for runner in args.runner:
+            assert check(project, runner.resolve(), sweep, False, sweep=True) == reference
+        print("Income f32/f64 20000 operand pairs OK", flush=True)
         logged = [draws(project, p.resolve(), flags) for p in args.runner for flags in ([], ["--quiet"])]
         assert all(result == logged[0] for result in logged)
         print("Income sandbox diagnostics and random draws OK", flush=True)

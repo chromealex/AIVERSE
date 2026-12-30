@@ -1,0 +1,112 @@
+// ScriptIeee.cpp: marshal Lua values, leaving all numerical work to
+// script_ieee. GPU-TWIN and SIMD exempt for serial script dispatch.
+use game/twin_tick as vm
+use script_ieee as fp
+
+fn _integer(a:[vm.Value],i:int,name:str) -> long! {
+	let v = vm._at(a,i-1)
+	if v.kind!=vm.INTEGER { fail($"{name}: argument {i} is not an integer") }
+	return v.n
+}
+
+fn _bits(a:[vm.Value],i:int,single:bool) -> long! {
+	let v = vm._at(a,i-1)
+	if v.kind==vm.INTEGER&&(!single||fp._valid(v.n)) { return v.n }
+	if single { fail($"f32: argument {i} is not a binary32 bit pattern (integer 0..0xffffffff)") }
+	fail($"f64: argument {i} is not a binary64 bit pattern (integer)")
+}
+
+fn _table(a:[vm.Value],i:int) -> vm.Value! {
+	let v = vm._at(a,i-1)
+	if v.kind!=vm.RECORD&&v.kind!=vm.LIST { fail($"bad argument #{i} (table expected)") }
+	return v
+}
+
+fn _field(fields:{str:vm.Value},key:str) -> long! {
+	let v = get(fields,key,vm._nil())
+	return fp.field(v.kind==vm.INTEGER ? v.n : -1,key)?
+}
+
+fn _point(h:vm.Hook,v:vm.Value) -> fp.Point! {
+	let fields = vm._fields(h,v)?
+	return fp.Point {x:_field(fields,"x")?,y:_field(fields,"y")?}
+}
+
+fn _get(h:vm.Hook,t:vm.Value,c:long) -> vm.Value {
+	if t.kind==vm.NIL { return vm._nil() }
+	return vm._index(h,t,vm._number(c))??vm._nil()
+}
+
+// lua_rawequal does not call fx.__eq. The VM represents each new fx
+// userdata by a fresh Value object. Probe aliasing synchronously, with
+// no callbacks, allocation or fallible operations before restoration.
+fn _same(a,b:vm.Value) -> bool {
+	if a.kind!=b.kind||a.n!=b.n||a.text!=b.text { return false }
+	if a.kind!=vm.FIXED { return true }
+	a.kind = -1
+	let shared = b.kind == -1
+	a.kind = vm.FIXED
+	return shared
+}
+
+fn _allowed(h:vm.Hook,a:[vm.Value],c:long) -> bool {
+	let w = _get(h,a[0],c)
+	if w.kind!=vm.BOOLEAN||w.n==0||vm._truth(_get(h,a[1],c)) { return false }
+	let owner = _get(h,a[2],c)
+	return _same(owner,a[5])||a[6].kind!=vm.NIL&&_same(owner,a[6])
+}
+
+fn _segment(h:vm.Hook,a:[vm.Value]) -> bool! {
+	_table(a,1)?
+	if vm._at(a,1).kind!=vm.NIL { _table(a,2)? }
+	_table(a,3)?
+	let w = _integer(a,4,"f32.segment")?
+	let height = _integer(a,5,"f32.segment")?
+	let start = _table(a,8)?
+	let end = _table(a,9)?
+	return fp.segment(w,height,_point(h,start)?,_point(h,end)?,c=>_allowed(h,a,c))?
+}
+
+fn call(h:vm.Hook,name:str,a:[vm.Value]) -> [vm.Value]! {
+	let single = starts_with(name,"f32.")
+	let op = name[4..]
+	if !contains(["lt","le","eq","cellat","floorint"],op) { fp.require_environment()? }
+	if op=="fromint" {
+		let n = _integer(a,1,name)?
+		return [vm._number(single ? fp.from_int32(n) : fp.from_int64(n))]
+	}
+	if name=="f32.segment" { return [vm._bool(_segment(h,a)?)] }
+	if name=="f32.cellat" {
+		let p = _point(h,_table(a,1)?)?
+		return [vm._number(fp.cell(p,_integer(a,2,name)?,_integer(a,3,name)?)?)]
+	}
+	if name=="f32.sqdist" {
+		let p = _table(a,1)?
+		let q = _table(a,2)?
+		return [vm._number(fp.sqdist(_point(h,p)?,_point(h,q)?)?)]
+	}
+	let x = _bits(a,1,single)?
+	if name=="f32.tof64" { return [vm._number(fp.widen(x)?)] }
+	if name=="f64.tof32" { return [vm._number(fp.narrow(x))] }
+	if name=="f32.floorint" { return [vm._number(fp.floor_int(x)?)] }
+	if name=="f32.sincos" {
+		let pair = fp.sincos(x)?
+		return [vm._number(pair.x),vm._number(pair.y)]
+	}
+	if op=="sqrt" { return [vm._number(single ? fp.sqrt32(x)? : fp.sqrt64(x))] }
+	let y = _bits(a,2,single)?
+	if name=="f32.atan2" { return [vm._number(fp.atan2(x,y)?)] }
+	if name=="f32.dot2"||name=="f32.fdot2" {
+		let z = _bits(a,3,true)?
+		let w = _bits(a,4,true)?
+		return [vm._number(op=="dot2" ? fp.dot2(x,y,z,w)? : fp.finite_dot2(x,y,z,w)?)]
+	}
+	if op=="add" { return [vm._number(single ? fp.add32(x,y)? : fp.add64(x,y))] }
+	if op=="sub" { return [vm._number(single ? fp.sub32(x,y)? : fp.sub64(x,y))] }
+	if op=="mul" { return [vm._number(single ? fp.mul32(x,y)? : fp.mul64(x,y))] }
+	if op=="div" { return [vm._number(single ? fp.div32(x,y)? : fp.div64(x,y))] }
+	if op=="lt" { return [vm._bool(single ? fp.lt32(x,y)? : fp.lt64(x,y))] }
+	if op=="le" { return [vm._bool(single ? fp.le32(x,y)? : fp.le64(x,y))] }
+	if op=="eq" { return [vm._bool(single ? fp.eq32(x,y)? : fp.eq64(x,y))] }
+	fail("unknown bit operation "+name)
+}
