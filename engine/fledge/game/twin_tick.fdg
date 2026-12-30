@@ -61,9 +61,9 @@ fn _truth(x:Value) -> bool = x.kind!=NIL&&(x.kind!=BOOLEAN||x.n!=0)
 fn _global(f:syntax.Node) -> bool = f.op=="global"||f.op=="global_constant"
 fn _constant(f:syntax.Node) -> bool = f.op=="constant"||f.op=="global_constant"
 
-// '#' cannot occur in an identifier. Keep a file constant distinct
+// '#' cannot occur in an identifier. Keep a constant distinct
 // from a parameter or an ordinary local that shadows it.
-fn _binding(f:syntax.Node) -> str = _constant(f) ? "#"+f.text : f.text
+fn _binding(f:syntax.Node) -> str = _constant(f)||f.op=="const" ? "#"+f.text : f.text
 fn _resolve(names:[str],name:str) -> str {
 	let key = "#"+name
 	var i = len(names)
@@ -82,7 +82,7 @@ fn _check(node:syntax.Node,names:[str],depth:int) -> ! {
 		if len(node.text)>128||len(node.args)!=tail+(node.text=="" ? 1 : 0) { fail("invalid state key") }
 	}
 	if node.op=="var"&&node.text!="select"&&_resolve(names,node.text)=="" { fail("unknown local "+node.text) }
-	if node.op=="assign"&&_resolve(names,node.text)=="#"+node.text { fail("cannot reassign file constant "+node.text) }
+	if node.op=="assign"&&_resolve(names,node.text)=="#"+node.text { fail("cannot reassign constant "+node.text) }
 	let mark = len(names)
 	if node.op=="targets" {
 		for place in node.args {
@@ -129,9 +129,9 @@ fn _check(node:syntax.Node,names:[str],depth:int) -> ! {
 	if node.op=="for" { push(names,node.text) }
 	for child in node.args {
 		_check(child,names,depth+1)?
-		if child.op=="local"||child.op=="function" { push(names,child.text) }
+		if child.op=="local"||child.op=="const"||child.op=="function" { push(names,_binding(child)) }
 		if child.op=="declare" {
-			for target in child.args[0].args { push(names,target.text) }
+			for target in child.args[0].args { push(names,_binding(target)) }
 		}
 	}
 	while len(names)>mark { pop(names) }
@@ -681,7 +681,10 @@ fn _block(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
 			h.results = _values(h,g,node.args,0)?
 			return Flow.Returned
 		}
-		if node.op=="if" {
+		if node.op=="block" {
+			let flow = _block(h,g,node)?
+			if flow!=Flow.Next { return flow }
+		} else if node.op=="if" {
 			let branch = _truth(_expr(h,g,node.args[0])?) ? 1 : 2
 			if branch<len(node.args) {
 				let flow = _block(h,g,node.args[branch])?
@@ -697,7 +700,7 @@ fn _block(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
 			_define(h,node)?
 		} else if node.op=="parallel"||node.op=="declare" {
 			_multiple(h,g,node)?
-		} else if node.op=="local" {
+		} else if node.op=="local"||node.op=="const" {
 			let value = _expr(h,g,node.args[0])?
 			push(h.locals,Local {name:node.text,value})
 		} else if node.op=="assign" {
