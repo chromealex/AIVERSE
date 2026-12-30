@@ -1,0 +1,45 @@
+// NativeRegistry.cpp. Registrars append. NativeModules::load, which knows
+// the requested id, diagnoses duplicate factories. A project can retain
+// its own registry and hand independent copies to simultaneous matches.
+use game/match_run as run
+use game/native
+use game/pools
+use game/rule_scripts
+use game_data as data
+
+struct Context {
+	r:run.Run
+	s:rule_scripts.Scripts
+	id:str
+	config,map_:data.Node
+	placed:[pools.Entity]
+	command:int
+}
+
+struct Definition {
+	id:str
+	version:long
+	create:(fn(Context)->native.Entry!)?
+}
+struct Registry { definitions:[Definition] }
+
+fn registry() -> Registry = Registry {definitions:[]}
+fn _copy(d:Definition) -> Definition = Definition {id:d.id,version:d.version,create:d.create}
+fn register(r:Registry,batch:[Definition]) {
+	for d in batch { push(r.definitions,_copy(d)) }
+}
+fn compiled(r:Registry) -> [Definition] = map(r.definitions,d=>_copy(d))
+
+fn resolve(defs:[Definition],id:str) -> Definition! {
+	let prefix = "native module '"+id+"': "
+	var found:Definition? = none
+	for d in defs {
+		if d.id!=id { continue }
+		if found!=none { fail(prefix+"duplicate factory") }
+		found = d
+	}
+	if let d = found {
+		if d.create!=none { return d }
+	}
+	fail(prefix+"not compiled into this build")
+}

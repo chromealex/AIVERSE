@@ -3,6 +3,9 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-world-native-registry.md",
+    "tests/fledge/modules/native_registry_test.fdg",
+    "engine/fledge/game/native_registry.fdg",
     "docs/agent-handoffs/fledge-world-sea-environment.md",
     "docs/nereid/HANDOFF.md",
     "tests/fledge/modules/sea_environment_test.fdg",

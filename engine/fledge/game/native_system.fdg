@@ -1,7 +1,16 @@
 // NativeSystem.h and Native.cpp. Typed modules own their setup state,
 // legacy modules always write NativeStore. A setup-only installer has
 // no implicit tick. GPU-TWIN and SIMD exempt for serial setup metadata.
+use game/archive as ar
 use game/core_access as ops
+use game/crossing
+use game/digest
+use game/game
+use game/native
+use game/native_fields as wire
+use game/pairs
+use game/persistent_ecs as saved
+use match_bytes
 use game/match_run as run
 use game/system_access as access
 
@@ -50,4 +59,102 @@ fn tick(id:str,configured,waves:bool) -> access.Access! {
 	}
 	let a = ops.native_ops(waves ? ops.MATCH : ops.MATCH|ops.UNITS|ops.WORLD)?
 	return access.write_world(a,[state])
+}
+
+// Always fetch the current owner. Persistent ECS replaces it on load.
+struct Slot[T] { value:T? }
+
+fn _assign[T](slot:Slot[T],v:T?) { slot.value = v }
+
+fn _validate[T](slot:Slot[T],check:fn(T)->str) -> str {
+	if let x = slot.value { return check(x) }
+	return "missing native system state"
+}
+
+fn create[T](r:run.Run,id,schema:str,version:long,initial:T,fresh:fn()->T,
+		io:fn(ar.Archive,T)->T,check:fn(T)->str) -> Slot[T]! {
+	let me = r.g.core.native
+	if has(me.persistent,id)||has(me.encoded,id)||any(r.parts.all,s=>s.id==schema) {
+		fail("native system already owns this resource type")
+	}
+	let slot = Slot {value:initial}
+	saved.resource(r.parts,schema,version,()=>slot.value,x=>_assign(slot,x),fresh,io)
+	saved.validator(r.parts,schema,()=>_validate(slot,check))
+	me.persistent[id] = true
+	return slot
+}
+
+fn step[T](r:run.Run,id,key:str,a:access.Access,slot:Slot[T],tick_:fn(game.Game,T)) {
+	let label = "native."+id
+	let declared = access.named(label)
+	access.include(declared,a)
+	access.write_world(declared,[key])
+	push(r.systems,run.System {name:label,always:false,access:declared,run:g=>tick_(g,pairs.the(slot.value))})
+}
+
+// The decoder builds a detached candidate. Pass it its own maps so even
+// a decoder that consumes its input cannot erase unrecognized wire fields.
+fn _stage[T](slot:Slot[T],v:wire.Projection,clone:fn(T)->T,encode:fn(T)->wire.Projection,
+		decode:fn(wire.Projection,T)->bool) -> (fn())? {
+	let candidate = clone(pairs.the(slot.value))
+	if decode(wire.clone(v),candidate)&&wire.same(v,encode(candidate)) { return ()=>_assign(slot,candidate) }
+	return none
+}
+
+fn _keep(c:wire.Codec,words:[long]) {
+	let project = c.project
+	let x = project()
+	let a = ar.writer()
+	if !wire.write(a,x.fields,x.arrays) { pairs.stop("invalid native snapshot") }
+	crossing.give_str(words,str(a.data))
+}
+
+fn _restore(c:wire.Codec,row:crossing.Row) {
+	let a = ar.reader(match_bytes.letters(crossing.take_str(row)))
+	let x = wire.empty()
+	if wire.read(a,x.fields,x.arrays)&&ar.left(a)==0 {
+		let stage = c.stage
+		if let apply = stage(x) { apply(); return }
+	}
+	pairs.stop("invalid native snapshot")
+}
+
+fn encoded[T](r:run.Run,id:str,initial:T,clone:fn(T)->T,encode:fn(T)->wire.Projection,
+		decode:fn(wire.Projection,T)->bool,hash_encoded:(fn(T,digest.Hasher))?) -> Slot[T]! {
+	let me = r.g.core.native
+	if has(me.persistent,id)||has(me.encoded,id) { fail("native system already owns this resource type") }
+	let slot = Slot {value:initial}
+	let codec = wire.Codec {
+		project:()=>encode(pairs.the(slot.value)),stage:v=>_stage(slot,v,clone,encode,decode),hash_encoded:none
+	}
+	if let custom = hash_encoded { codec.hash_encoded = h=>custom(pairs.the(slot.value),h) }
+	me.encoded[id] = codec
+	run.add_snapshot(r,words=>_keep(codec,words),row=>_restore(codec,row))
+	return slot
+}
+
+// Two-argument declarations pin a setting. Counters have inclusive limits.
+struct Scalar { key:str, value,low,high:long }
+fn setting(key:str,value:long) -> Scalar = Scalar {key,value,low:value,high:value}
+
+fn _valid(rows:[Scalar],incoming:{str:long}) -> bool {
+	if len(rows)!=len(incoming) { return false }
+	for x in rows {
+		if !has(incoming,x.key)||incoming[x.key]<x.low||incoming[x.key]>x.high { return false }
+	}
+	return true
+}
+
+fn scalars(id,config:str,version:long,cmd:int,fields:[Scalar],configured:bool) -> native.Entry! {
+	let out:{str:long} = {}
+	let rows:[Scalar] = []
+	var last = ""
+	for x in fields {
+		if x.key<=last { fail((configured ? "legacy" : "v1")+" scalar keys must be unique and sorted") }
+		if x.value<x.low||x.value>x.high { fail("invalid v1 scalar default") }
+		last = x.key
+		out[x.key] = x.value
+		push(rows,configured ? setting(x.key,x.value) : Scalar {key:x.key,value:x.value,low:x.low,high:x.high})
+	}
+	return native.Entry {id,config,version,command:cmd,fields:out,valid:(old,incoming)=>_valid(rows,incoming)}
 }

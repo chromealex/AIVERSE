@@ -11,7 +11,8 @@ use game_data as data
 use game_rows as doc
 use rules_doc as book
 
-fn handles(id: str) -> bool = contains(["city_builder_rules", "colony_rules", "idle_rules", "survival_rules", "income"], id)
+fn ids() -> [str] = ["city_builder_rules", "colony_rules", "idle_rules", "survival_rules", "income"]
+fn handles(id: str) -> bool = contains(ids(),id)
 
 fn _ignore(a, b: int, k, v: str) {}
 

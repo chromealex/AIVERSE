@@ -7,6 +7,7 @@ use game/native_fields
 use game/twin_hook
 
 const NATIVE_HOOK_COMMAND = 1
+const HOOK_SCENE = 512
 
 // State projected by the configured and ported systems in NativeSystem.h.
 // The callbacks retain the fields table across restores.
@@ -22,6 +23,10 @@ struct Entry {
 struct LegacySetup { fields: {str: long}, modded: bool }
 
 struct NativeModules {
+	// create() serializes only in persistent ECS. encoded() projects its
+	// own typed owner for v1 wire compatibility.
+	persistent:{str:bool}
+	encoded:{str:native_fields.Codec}
 	// Imported modules keep open scalar and array maps, unlike typed systems.
 	legacy: {str:{str:[long]}}
 	legacy_ticks: {str:bool}
@@ -42,7 +47,18 @@ struct NativeModules {
 	expected: {str:str}
 }
 
-fn new_native_modules() -> NativeModules = NativeModules { legacy:{}, legacy_ticks:{}, can_tick:{}, bindings:{}, setup:{}, twin_history:{}, hooks: 0, declared: {}, commands: {}, filters: {}, entries: [], reload:{}, expected:{} }
+fn new_native_modules() -> NativeModules = NativeModules { persistent:{},encoded:{},legacy:{}, legacy_ticks:{}, can_tick:{}, bindings:{}, setup:{}, twin_history:{}, hooks: 0, declared: {}, commands: {}, filters: {}, entries: [], reload:{}, expected:{} }
+
+fn loaded(me:NativeModules,id:str) -> bool = any(me.entries,e=>e.id==id)
+fn ids(me:NativeModules) -> [str] = map(me.entries,e=>e.id)
+fn loaded_configuration(me:NativeModules,id:str) -> data.Node? {
+	for e in me.entries {
+		if e.id==id { if let cfg = data.parse(e.config) { return cfg }; break }
+	}
+	return none
+}
+fn has_hook(me:NativeModules,mask:long) -> bool = (me.hooks&mask)!=0
+fn lua_twin_active(me:NativeModules,id:str) -> bool = has(me.bindings,id)&&me.bindings[id].current!="static"
 
 // Keep the same snapshot layout before, during and after a code swap.
 fn prepare_legacy(me: NativeModules, e: Entry, modded: bool) {
@@ -84,6 +100,17 @@ fn hash_state(me: NativeModules, h: digest.Hasher) {
 		digest.narrow(h, e.version)
 		digest.text(h, e.config)
 		digest.narrow(h, e.command)
+		if has(me.persistent,e.id) { continue }
+		if has(me.encoded,e.id) {
+			let codec = me.encoded[e.id]
+			if let custom = codec.hash_encoded { custom(h) }
+			else {
+				let project = codec.project
+				let x = project()
+				native_fields.hash(h,x.fields,x.arrays)
+			}
+			continue
+		}
 		if has(me.legacy,e.id) {
 			native_fields.hash(h,e.fields,me.legacy[e.id])
 			continue
@@ -100,7 +127,8 @@ fn hash_state(me: NativeModules, h: digest.Hasher) {
 fn _transfer(me: NativeModules, a: ar.Archive) -> bool {
 	if len(me.entries)==0 { return a.ok }
 	if ar.half(a, len(me.entries))!=len(me.entries) { return false }
-	let loaded: [{str: long}] = []
+	let loaded:{str:{str:long}} = {}
+	let staged:{str:fn()} = {}
 	let arrays:{str:{str:[long]}} = {}
 	for e in me.entries {
 		let target = "native:"+e.id
@@ -108,6 +136,21 @@ fn _transfer(me: NativeModules, a: ar.Archive) -> bool {
 		let expected = reload ? me.expected[target] : e.config
 		if ar.text(a, e.id)!=e.id||ar.half(a, e.version)!=e.version||
 			ar.text(a, e.config)!=expected||ar.small(a, e.command, 2)!=e.command { return false }
+		if has(me.persistent,e.id) { continue }
+		if has(me.encoded,e.id) {
+			let codec = me.encoded[e.id]
+			if a.writing {
+				let project = codec.project
+				let x = project()
+				if !native_fields.write(a,x.fields,x.arrays) { return false }
+			} else {
+				let x = native_fields.empty()
+				if !native_fields.read(a,x.fields,x.arrays) { return false }
+				let stage = codec.stage
+				if let apply = stage(x) { staged[e.id] = apply } else { return false }
+			}
+			continue
+		}
 		let owner = "lua:"+e.id
 		let ordinary = !a.writing&&has(me.setup,owner)&&!me.setup[owner].modded&&!has(me.twin_history,owner)
 		if has(me.legacy,e.id)&&!ordinary {
@@ -134,7 +177,7 @@ fn _transfer(me: NativeModules, a: ar.Archive) -> bool {
 						if !validate(expected,projected) { return false }
 					} else if !validate(expected,fields) { return false }
 				}
-				push(loaded,fields)
+				loaded[e.id] = fields
 			}
 			continue
 		}
@@ -155,12 +198,14 @@ fn _transfer(me: NativeModules, a: ar.Archive) -> bool {
 				let validate = me.reload[target]
 				if !validate(expected,saved) { return false }
 			} else if !e.valid(baseline, saved) { return false }
-			push(loaded, saved)
+			loaded[e.id] = saved
 		}
 	}
-	for i in 0..len(loaded) {
-		let e = me.entries[i]
-		pairs.become_map(e.fields,loaded[i])
+	if !a.ok||a.writing { return a.ok }
+	for e in me.entries {
+		if has(staged,e.id) { let apply = staged[e.id]; apply(); continue }
+		if !has(loaded,e.id) { continue }
+		pairs.become_map(e.fields,loaded[e.id])
 		if has(arrays,e.id) { pairs.become_map(me.legacy[e.id],arrays[e.id]) }
 	}
 	return a.ok

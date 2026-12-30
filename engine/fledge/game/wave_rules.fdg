@@ -14,7 +14,8 @@ use game_data as data
 use game_rows as doc
 use rule_rows as rows
 
-fn handles(id: str) -> bool = contains(["survivors_rules","moba_rules","action_rpg_rules","tower_defense_rules"],id)
+fn ids() -> [str] = ["survivors_rules","moba_rules","action_rpg_rules","tower_defense_rules"]
+fn handles(id: str) -> bool = contains(ids(),id)
 
 fn setup(g: game.Game, id: str, config: data.Node) -> {str: long}! {
 	let s = rows.sheet(doc.read(data.bytes_of(data.write(config)))?, !feature("float"))

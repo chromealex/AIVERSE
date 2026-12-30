@@ -65,3 +65,31 @@ fn read(a: ar.Archive, fields: {str: long}, arrays: {str: [long]}) -> bool {
 	for key in keys(next_arrays) { arrays[key] = next_arrays[key] }
 	return true
 }
+
+// NativeSystem::encoded. The codec returns a commit closure only for a
+// complete canonical projection. No candidate becomes live during parsing.
+struct Projection { fields:{str:long}, arrays:{str:[long]} }
+struct Codec {
+	project:fn()->Projection
+	stage:fn(Projection)->(fn())?
+	hash_encoded:(fn(digest.Hasher))?
+}
+
+fn empty() -> Projection = Projection {fields:{},arrays:{}}
+
+fn clone(x:Projection) -> Projection {
+	let out = empty()
+	pairs.become_map(out.fields,x.fields)
+	for key in keys(x.arrays) { out.arrays[key] = x.arrays[key][..] }
+	return out
+}
+
+fn same(a,b:Projection) -> bool {
+	if len(a.fields)!=len(b.fields)||len(a.arrays)!=len(b.arrays) { return false }
+	for k in keys(a.fields) { if !has(b.fields,k)||a.fields[k]!=b.fields[k] { return false } }
+	for k in keys(a.arrays) {
+		if !has(b.arrays,k)||len(a.arrays[k])!=len(b.arrays[k]) { return false }
+		for i in 0..len(a.arrays[k]) { if a.arrays[k][i]!=b.arrays[k][i] { return false } }
+	}
+	return true
+}

@@ -472,6 +472,7 @@ reads or writes a save in Fledge takes this module instead of a reader of their 
 - `engine/game/HeatMap.cpp`: `game/heat_map.fdg`
 - `engine/game/Career.h`: `game/career.fdg`
 - `engine/game/Routes.h`: `game/routes.fdg`
+- `engine/game/NativeRegistry.cpp`: `game/native_registry.fdg`, `game/project_modules.fdg`
 - `engine/game/HostSystems.h`: `game/headless_hosts.fdg`
 - `engine/game/HostSystems.cpp`: `game/headless_hosts.fdg`, `game/headless_project.fdg`, `game/headless_actor.fdg`
 - `engine/game/MatchChat.h`: `game/match_chat.fdg`, `game/command.fdg`
@@ -662,3 +663,9 @@ Keep a single mean sea level per body, validate opt-in before writing its
 target volume and apply terrain changes atomically. Preserve custom zone
 tags and their slowdown independently of rainfall.
 See [Sea and environment checks](../agent-handoffs/fledge-world-sea-environment.md).
+
+### Native registration and typed resources
+
+Collect compiled declarations in order, reject ambiguous factories at
+admission and restore encoded module state only after checking its full
+wire representation. See [Native registry and codecs](../agent-handoffs/fledge-world-native-registry.md).
