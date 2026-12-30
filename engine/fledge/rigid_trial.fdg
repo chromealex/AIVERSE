@@ -1,0 +1,189 @@
+// Scenes by chance over rigid_scene.fdg and what stands on it. The sums are those of runs in which the C++ of engine/physics over the C library, without
+// SIMD, gave the same bits for thousands of other scenes (docs/agent-handoffs/fledge-sim-rigid-scenes.md).
+use box3d/types
+use body_rules as rules
+use capsule_walk
+use capture_trial as trial
+use ecs
+use ecs_world
+use json_tree as jt
+use magnets
+use nature_parts as parts
+use real
+use rigid_files as files
+use rigid_forces as forces
+use rigid_rays as rays
+use rigid_scene as scenes
+use rigid_step
+use rigid_world as worlds
+use space
+
+fn _far(d: trial.Dice, r: f32) -> f32 = (trial.part(d)*2.0-1.0)*r
+
+fn _vec(d: trial.Dice, r: f32) -> vec3 {
+	let x = _far(d, r)
+	let y = _far(d, r)
+	return vec3(x, y, _far(d, r))
+}
+
+fn _add(d: trial.Dice, v: vec3) { trial.add_all(d, [v.x, v.y, v.z]) }
+
+// A die with eight corners that are not quite where they belong.
+fn _lump(d: trial.Dice, w: scenes.SolidWish) {
+	for i in 0..8 {
+		let at = vec3(f32(i&1), f32(i>>1&1), f32(i>>2))*0.8-vec3(0.4, 0.4, 0.4)
+		push(w.points, at+_vec(d, 0.05))
+	}
+	w.corners = [0, 4, 6, 0, 6, 2, 1, 3, 7, 1, 7, 5, 0, 1, 5, 0, 5, 4, 2, 6, 7, 2, 7, 3, 0, 2, 3, 0, 3, 1, 4, 5, 7, 4, 7, 6]
+	w.shape = rules.MESH
+	w.mass = 2.0
+	w.inertia = 0.4
+	w.sweeps = true
+	w.pairs = true
+	w.speed = _vec(d, 40.0)
+}
+
+fn _body(d: trial.Dice, s: scenes.Solids) -> long {
+	let w = scenes.wish(rules.FREE, [rules.BOX, rules.BALL, rules.CAPSULE][trial.pick(d, 3)])
+	w.size = vec3(0.3+trial.part(d), 0.3+trial.part(d), 0.3+trial.part(d))
+	w.radius = 0.1+trial.part(d)*0.5
+	w.half = 0.1+trial.part(d)*0.5
+	w.place = _vec(d, 3.0)+vec3(0.0, 4.0, 0.0)
+	w.speed = _vec(d, 5.0)
+	w.density = 1.0+trial.part(d)*500.0
+	w.tells_hits = true
+	w.user = trial.pick(d, 1000)
+	if trial.pick(d, 3)==0 { _lump(d, w) }
+	return scenes.create(s, w)
+}
+
+fn _seen(d: trial.Dice, s: scenes.Solids) {
+	for x in s.met { trial.add(d, x.a^x.b) }
+	for x in s.hits { trial.add_all(d, [x.speed]) }
+	for x in s.impacts { _add(d, x.impulse) }
+	for x in s.visits { trial.add(d, x.sensor) }
+	for r in 0..scenes.count(s) {
+		let h = scenes.handle_of(s, s.bodies.data[r].id)
+		_add(d, scenes.place(s, h))
+		_add(d, scenes.spin(s, h))
+	}
+}
+
+fn _round(seed: int) -> u64 {
+	let d = trial.dice(seed)
+	let s = scenes.scene(scenes.usual_rules())
+	let ground = scenes.wish(rules.STILL, rules.BOX)
+	ground.size = vec3(20.0, 1.0, 20.0)
+	let zone = scenes.wish(rules.STILL, rules.BALL)
+	zone.radius = 3.0
+	zone.sensor = true
+	let all = [scenes.create(s, ground), scenes.create(s, zone)]
+	for _ in 0..9 { push(all, _body(d, s)) }
+	push(all, scenes.create_walker(s, [0.35, 1.8, 4.0, 7.0, 40.0, 0.3, 6.0, 20.0, 0.8726646, 0.35, 20.0, 60.0], vec3(4.0, 0.5, 0.0), 5))
+	let tied = scenes.hold_together(s, all[2], all[3])
+	for t in 0..50 {
+		rigid_step.step(s)
+		_seen(d, s)
+		let h = all[trial.pick(d, len(all))]
+		if t%7==0 { trial.add(d, scenes.hit(s, h, _vec(d, 300.0)) ? 1 : 0) }
+		if t%9==0 {
+			for x in rays.rays(s, vec3(-9.0, 0.6, 0.0), vec3(18.0, _far(d, 1.0), 0.0), rays.all()) { trial.add_all(d, [x.part]) }
+			for x in rays.in_ball(s, _vec(d, 3.0), 2.0, rays.all()) { trial.add(d, x) }
+			for x in rays.touches(s, h, 4) { trial.add_all(d, [x.force]) }
+		}
+		if t==20 { scenes.let_go(s, tied) }
+		if t%16==15 {
+			trial.add(d, scenes.destroy(s, h) ? 1 : 0)
+			push(all, _body(d, s))
+		}
+	}
+	return d.sum
+}
+
+test "scenes by chance" {
+	assert _round(1)==9123887192818580734&&_round(2)==573762973378204388&&_round(3)==5665089418220814483
+}
+
+let _FILE = "{\"bodies\": [{\"id\": \"ground\", \"motion\": \"static\", \"position\": [0, -0.5, 0], \"size\": [20, 1, 20]}, {\"id\": \"a\", \"position\": [0, 3, 0], \"velocity\": [1, 0, 0.5]}, {\"id\": \"b\", \"shape\": \"capsule\", \"position\": [1.5, 3, 0]}], \"joints\": [{\"a\": \"a\", \"b\": \"b\", \"kind\": \"hinge\", \"axis\": [0, 0, 1], \"motor\": {\"speed\": 1, \"maxTorque\": 50}}]}"
+
+test "a world is put back as it was" {
+	let w = worlds.open(jt.read(_FILE)?, true)?
+	for _ in 0..30 { worlds.step(w) }
+	let kept = worlds.save(w)
+	assert worlds.hit(w, "a", vec3(200.0, 0.0, 0.0))&&!worlds.hit(w, "ground", vec3(1.0, 0.0, 0.0))
+	for _ in 0..30 { worlds.step(w) }
+	let hit = worlds.trail(w)
+	worlds.restore(w, kept)?
+	assert w.tick==30&&worlds.trail(w)!=hit
+	worlds.hit(w, "a", vec3(200.0, 0.0, 0.0))
+	for _ in 0..30 { worlds.step(w) }
+	assert worlds.trail(w)==hit&&worlds.joint_value(w, 0)!=0.0
+	kept[len(kept)-1] ^= 1
+	if let _ = worlds.restore(w, kept) { assert false } else e { assert e=="corrupt physics snapshot" }
+	assert worlds.trail(w)==hit
+}
+
+test "a scene from a file" {
+	let s = files.scene_of(files.paper(_FILE, true)?, false)?
+	assert scenes.count(s)==3&&len(s.joints.data)==1&&scenes.find_body(s, "b")!=0
+	if let _ = files.load(s, files.paper(_FILE, true)?, false) { assert false } else e { assert contains(e, "duplicate id") }
+	assert scenes.count(s)==3
+	scenes.destroy(s, scenes.find_body(s, "a"))
+	assert len(s.joints.data)==0&&scenes.find_body(s, "a")==0
+	assert scenes.count(files.scene_of(files.paper(_FILE, true)?, true)?)==1
+}
+
+fn _ball(s: scenes.Solids, x: f32) -> long {
+	let w = scenes.wish(rules.FREE, rules.BALL)
+	w.place = vec3(x, 0.0, 0.0)
+	w.density = 10.0
+	w.slows = 0.0
+	return scenes.create(s, w)
+}
+
+test "magnets, wind and a shared hit" {
+	let r = scenes.usual_rules()
+	r.gravity = vec3(0.0, 0.0, 0.0)
+	let s = scenes.scene(r)
+	let zero = real.Fix { raw: 0 }
+	let one = real.Fix { raw: 65536 }
+	let w = ecs_world.world()
+	let of: ecs_world.Pool[magnets.Magnet[real.Fix]] = ecs_world.member(w)
+	let links: ecs_world.Pool[forces.HitLink] = ecs_world.member(w)
+	let holds: [forces.MagnetHold] = []
+	for i in 0..2 {
+		let e = ecs_world.create(w.entities)
+		ecs_world.put(of, e, magnets.Magnet { answer: one, reach: real.whole(zero, 4), strongest: real.whole(zero, 60), pole: i==0 ? 1 : -1 })
+		push(holds, forces.MagnetHold { owner: e, body: _ball(s, f32(2*i)), turned: false, fastest: 0.0 })
+	}
+	let pass = forces.MagnetPass { last: 0, done: false }
+	assert forces.pull_magnets(zero, w, of, s, pass, 1, holds)==none
+	if let did = forces.pull_magnets(zero, w, of, s, pass, 0, holds) { assert did.near==1&&did.pairs==1&&did.hits==2 } else { assert false }
+	let a = scenes.speed(s, holds[0].body)
+	assert a.x>0.0&&scenes.speed(s, holds[1].body).x==-a.x&&forces.pull_magnets(zero, w, of, s, pass, 0, holds)==none
+
+	let n = parts.nature(ecs_world.world(), zero)
+	assert forces.blow(n, s, holds[0].body, forces.sail(zero), space.Three { x: zero, y: zero, z: zero })
+	rigid_step.step(s)
+	assert scenes.speed(s, holds[0].body).y<0.0 // the pull of the world of PHYSIS
+
+	ecs_world.put(links, holds[0].owner, forces.HitLink { peer: holds[1].owner, share: 2500 })
+	let cursor = forces.HitCursor { last: 0 }
+	let body_of: fn(ecs.Entity) -> long = e => holds[e.index].body
+	let before = scenes.speed(s, holds[1].body)
+	assert forces.share_hit(w, links, s, cursor, holds[0].owner, vec3(0.0, 0.0, 40.0), 1, body_of)==forces.HitDone.Shared
+	assert scenes.speed(s, holds[1].body).z>before.z&&forces.share_hit(w, links, s, cursor, holds[0].owner, vec3(0.0, 0.0, 40.0), 1, body_of)==forces.HitDone.Again
+	assert forces.share_hit(w, links, s, cursor, holds[1].owner, vec3(0.0, 0.0, 40.0), 2, body_of)==forces.HitDone.Alone&&cursor.last==2
+}
+
+test "wrecks have bodies as long as they are there" {
+	let s = scenes.scene(scenes.usual_rules())
+	let k = forces.wrecks()
+	let wreck: fn(long) -> forces.Wreck = id => forces.Wreck { id, middle: vec3(f32(id)*3.0, 5.0, 0.0), half: vec3(0.5, 0.5, 0.5), mass: 2.0 }
+	forces.sync_wrecks(k, s, [wreck(1), wreck(2)])
+	let second = k.bodies[1]
+	rigid_step.step(s)
+	forces.sync_wrecks(k, s, [wreck(2), wreck(3)])
+	let now = forces.wreck_poses(k, s)
+	assert scenes.count(s)==2&&k.bodies[0]==second&&now[0].middle.y<5.0&&now[1].middle.y==5.0&&now[1].turn[3]==1.0
+}

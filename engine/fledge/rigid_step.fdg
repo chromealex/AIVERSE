@@ -1,0 +1,386 @@
+// One tick of a scene of rigid bodies: the package solves it, then meshes that are swept go through their ways (mesh_sweep.fdg), and what happened is kept
+// until the next tick with the handles of the scene.
+// GPU-TWIN: exempt: a scene lives on the processor.
+use body_rules as rules
+use box3d/bodies
+use box3d/contacts
+use box3d/distances
+use box3d/maths
+use box3d/pairs
+use box3d/shapes
+use box3d/types
+use box3d/worlds
+use ecs
+use ecs_world
+use mesh_sweep
+use rigid_scene as scenes
+
+const _SLOP: f32 = 0.005
+const _FINER = 4 // so many times more parts of a tick if a body that turns could pass a mesh
+
+// Where simple bodies were in each part of the tick, by their number in the package. Empty if no mesh needs it.
+struct _Ways {
+	places: [[types.Transform]]
+	bends: [[types.CurveSample]]
+	starts: [types.Transform]
+	parts: int
+}
+
+fn _simple(s: scenes.Solids, c: scenes.SolidCell) -> int {
+	let r = ecs_world.row(s.bodies, c.entity)
+	return r<0||c.mesh!=none||s.bodies.data[r].motion==rules.STILL ? -1 : r
+}
+
+fn _swept(s: scenes.Solids, c: scenes.SolidCell) -> int {
+	let r = ecs_world.row(s.sweeps, c.entity)
+	return r<0||len(s.sweeps.data[r].corners)==0||!ecs_world.has(s.bodies, c.entity) ? -1 : r
+}
+
+fn _id(s: scenes.Solids, c: scenes.SolidCell) -> types.BodyId = s.bodies.data[ecs_world.row(s.bodies, c.entity)].id
+
+fn _proxy() -> types.ShapeProxy = types.ShapeProxy { points: [vec3(0.0, 0.0, 0.0)], count: 1, radius: 0.0 }
+
+fn _turns_near(s: scenes.Solids, b: scenes.Solid, guards: [types.ShapeId]) -> bool {
+	if b.motion!=rules.FREE||!bodies.body_is_enabled(s.world, b.id) { return false }
+	let shape = scenes.only_shape(s, b.id)
+	if shape.index1==0||shapes.shape_is_sensor(s.world, shape) { return false }
+	for g in guards {
+		if pairs.shape_get_mesh_guard_proxy(s.world, g, shape, _proxy()) { return true }
+	}
+	return false
+}
+
+fn _ways(s: scenes.Solids) -> _Ways {
+	let out = _Ways { places: [], bends: [], starts: [], parts: s.steps }
+	let guards: [types.ShapeId] = []
+	var many = 0
+	for c in s.cells {
+		let r = _swept(s, c)
+		if r<0||!bodies.body_is_enabled(s.world, _id(s, c)) { continue }
+		many++
+		if s.sweeps.data[r].policy!=mesh_sweep.GO_ON { continue }
+		let shape = scenes.only_shape(s, _id(s, c))
+		if shape.index1!=0 { push(guards, shape) }
+	}
+	if many<2||len(guards)==0 { return out }
+	var size = 0
+	for c in s.cells {
+		let r = _simple(s, c)
+		if r<0 { continue }
+		// Only a body that moves freely can turn while the tick is solved.
+		if out.parts==s.steps&&_turns_near(s, s.bodies.data[r], guards) { out.parts *= _FINER }
+		size = max(size, s.bodies.data[r].id.index1)
+	}
+	if out.parts<2 { return out }
+	for _ in 0..size {
+		push(out.places, [])
+		push(out.starts, types.new_transform())
+	}
+	if out.parts>s.steps {
+		for _ in 0..size { push(out.bends, []) }
+	}
+	for c in s.cells {
+		let r = _simple(s, c)
+		if r<0 { continue }
+		let b = s.bodies.data[r]
+		let k = b.id.index1-1
+		out.starts[k] = bodies.body_get_transform(s.world, b.id)
+		out.places[k] = array(out.parts, out.starts[k])
+		if len(out.bends)>0&&b.motion==rules.FREE { out.bends[k] = array(out.parts, types.new_curve_sample()) }
+	}
+	return out
+}
+
+fn step(s: scenes.Solids) {
+	let ways = _ways(s)
+	for c in s.cells {
+		let r = _swept(s, c)
+		if r<0 { continue }
+		let w = s.sweeps.data[r]
+		let id = _id(s, c)
+		if len(w.later)>0 {
+			let target = w.later
+			w.later = []
+			if !scenes.reshape(s, scenes.handle_of(s, id), target, w.corners) { w.later = target }
+		}
+		w.start = bodies.body_get_transform(s.world, id)
+	}
+	worlds.world_step_with_curve_trace(s.world, scenes.seconds(s), ways.parts, ways.places, ways.bends, len(ways.places))
+	s.tick++
+	_tell(s)
+	_finish(s, ways)
+	sort_by(s.moved, (a, b) => a.body<b.body)
+}
+
+fn _tell(s: scenes.Solids) {
+	s.met = []
+	s.hits = []
+	s.moved = []
+	s.visits = s.left // of bodies that went since the last tick
+	s.left = []
+	let told = worlds.world_get_contact_events(s.world)
+	for i in 0..told.begin_count {
+		let e = told.begin_events[i]
+		let m = scenes.SolidMeeting { a: scenes.owner_of(s, e.shape_id_a), b: scenes.owner_of(s, e.shape_id_b), point: vec3(0.0, 0.0, 0.0), normal: vec3(0.0, 0.0, 0.0) }
+		if m.a==scenes.NO_BODY||m.b==scenes.NO_BODY { continue }
+		if worlds.contact_is_valid(s.world, e.contact_id) {
+			let d = contacts.contact_get_data(s.world, e.contact_id)
+			if d.manifold_count>0&&d.manifolds[0].point_count>0 {
+				m.normal = d.manifolds[0].normal
+				m.point = bodies.body_get_world_center(s.world, scenes.native(s, m.a))+d.manifolds[0].points[0].anchor_a
+			}
+		}
+		push(s.met, m)
+	}
+	for i in 0..told.hit_count {
+		let e = told.hit_events[i]
+		let h = scenes.SolidHit { a: scenes.owner_of(s, e.shape_id_a), b: scenes.owner_of(s, e.shape_id_b), point: e.point, normal: e.normal, speed: e.approach_speed }
+		if h.a!=scenes.NO_BODY&&h.b!=scenes.NO_BODY { push(s.hits, h) }
+	}
+	let seen = worlds.world_get_sensor_events(s.world)
+	for i in 0..seen.begin_count {
+		let e = seen.begin_events[i]
+		_visit(s, scenes.owner_of(s, e.sensor_shape_id), scenes.owner_of(s, e.visitor_shape_id), true)
+	}
+	for i in 0..seen.end_count {
+		let e = seen.end_events[i]
+		_visit(s, scenes.owner_of(s, e.sensor_shape_id), scenes.owner_of(s, e.visitor_shape_id), false)
+	}
+	let gone = worlds.world_get_body_events(s.world)
+	for i in 0..gone.move_count {
+		let body = long(gone.move_events[i].user_data&0xffffffff)
+		if scenes.lives(s, body) { push(s.moved, scenes.SolidMove { body, sleeps: gone.move_events[i].fell_asleep }) }
+	}
+}
+
+// Only two that live end here: those of a body that goes have ended with it.
+fn _visit(s: scenes.Solids, sensor, visitor: long, begins: bool) {
+	if sensor==scenes.NO_BODY||visitor==scenes.NO_BODY { return }
+	let key = scenes.visit_key(sensor, visitor)
+	let v = scenes.SolidVisit { sensor, visitor, begins }
+	if begins {
+		s.inside[key] = v
+	} else {
+		if !has(s.inside, key) { return }
+		remove(s.inside, key)
+	}
+	push(s.visits, v)
+}
+
+// ---- meshes that are swept
+
+struct _Mesh {
+	id: types.BodyId
+	shape: types.ShapeId
+	sweep: scenes.SolidSweep
+}
+
+// A simple body that moved in this tick.
+struct _Mover {
+	id: types.BodyId
+	shape: types.ShapeId
+	start: types.Transform
+	places: [types.Transform]
+	bends: [types.CurveSample]
+}
+
+struct _Host {
+	s: scenes.Solids
+	ways: _Ways
+	meshes: [_Mesh]
+	movers: [_Mover]
+	still: [types.ShapeId]
+	firsts: [int] // corner of each mesh in `from`
+	from, to: [vec3]
+	proxy: types.ShapeProxy
+	talk: [f32]
+}
+
+fn _vec(h: _Host, at: int) -> vec3 = vec3(h.talk[at], h.talk[at+1], h.talk[at+2])
+
+fn _quat(h: _Host, at: int) -> types.Quat = types.Quat { v: _vec(h, at), s: h.talk[at+3] }
+
+fn _put(h: _Host, at: int, v: vec3) {
+	h.talk[at] = v.x
+	h.talk[at+1] = v.y
+	h.talk[at+2] = v.z
+}
+
+fn _put_place(h: _Host, at: int, t: types.Transform) {
+	_put(h, at, t.p)
+	_put(h, at+3, t.q.v)
+	h.talk[at+6] = t.q.s
+}
+
+fn _movers(h: _Host) {
+	let s = h.s
+	for c in s.cells {
+		let r = _simple(s, c)
+		if r<0 { continue }
+		let id = s.bodies.data[r].id
+		if !bodies.body_is_enabled(s.world, id) { continue }
+		let shape = scenes.only_shape(s, id)
+		if shape.index1==0||shapes.shape_is_sensor(s.world, shape) { continue }
+		let k = id.index1-1
+		push(h.movers, _Mover { id, shape, start: k<len(h.ways.starts) ? h.ways.starts[k] : bodies.body_get_transform(s.world, id),
+			places: len(h.ways.places)==0 ? [] : h.ways.places[k], bends: len(h.ways.bends)==0 ? [] : h.ways.bends[k] })
+	}
+}
+
+fn _tell_mover(h: _Host, m: _Mover) {
+	let box = shapes.shape_get_aabb(h.s.world, m.shape)
+	_put(h, 0, bodies.body_get_local_center(h.s.world, m.id))
+	_put_place(h, 3, m.start)
+	_put_place(h, 10, bodies.body_get_transform(h.s.world, m.id))
+	_put(h, 17, box.lower_bound)
+	_put(h, 20, box.upper_bound)
+	h.talk[23] = len(m.places)>0 ? f32(h.ways.parts) : 0.0
+	h.talk[24] = len(m.bends)>0&&len(m.places)>0 ? m.bends[0].stop_fraction : 0.0
+	h.talk[25] = len(m.bends)>0 ? 1.0 : 0.0
+}
+
+fn _closest(h: _Host, points: int) {
+	let q = types.DistanceInput { proxy_a: types.ShapeProxy { points: [_vec(h, 0), _vec(h, 3), _vec(h, 6)], count: 3, radius: 0.0 },
+		proxy_b: types.ShapeProxy { points: [_vec(h, 9), _vec(h, 12), _vec(h, 15)], count: points, radius: 0.0 }, transform: maths.make_transform_identity(), use_radii: false }
+	let found = distances.shape_distance(q, types.new_simplex_cache(), [], 0)
+	h.talk[0] = found.distance
+	_put(h, 1, found.point_a)
+	_put(h, 4, found.point_b)
+}
+
+fn _meet(h: _Host) -> int {
+	let zero = vec3(0.0, 0.0, 0.0)
+	let found = distances.time_of_impact(types.TOIInput { proxy_a: h.proxy, proxy_b: types.ShapeProxy { points: [_vec(h, 31), _vec(h, 34), _vec(h, 37)], count: 3, radius: h.talk[40] },
+		sweep_a: types.Sweep { local_center: _vec(h, 0), c1: _vec(h, 3), c2: _vec(h, 6), q1: _quat(h, 9), q2: _quat(h, 13) },
+		sweep_b: types.Sweep { local_center: zero, c1: _vec(h, 17), c2: _vec(h, 20), q1: _quat(h, 23), q2: _quat(h, 27) }, max_fraction: h.talk[41] })
+	h.talk[42] = found.fraction
+	return found.state==types.TOI_STATE_SEPARATED ? 0 : found.state==types.TOI_STATE_HIT ? 1 : 2
+}
+
+fn _publish(s: scenes.Solids, id: types.BodyId, at: types.Transform) {
+	bodies.body_set_transform(s.world, id, at.p, at.q)
+	bodies.body_set_awake(s.world, id, true)
+	let body = scenes.handle_of(s, id)
+	for m in s.moved {
+		if m.body==body {
+			m.sleeps = false
+			return
+		}
+	}
+	push(s.moved, scenes.SolidMove { body, sleeps: false })
+}
+
+// The shape goes only as far as `from` has it now; the next tick tries the rest.
+fn _shorten(h: _Host, k: int) {
+	let w = h.meshes[k].sweep
+	let first = h.firsts[k]
+	let short = h.from[first..first+len(w.points)]
+	let before = w.before
+	let target = w.points
+	let body = scenes.handle_of(h.s, h.meshes[k].id)
+	if scenes.reshape(h.s, body, short, w.corners)||scenes.reshape(h.s, body, before, w.corners) { w.later = target }
+}
+
+fn _guards(h: _Host, mesh: int, other: types.ShapeId) -> bool {
+	h.proxy = _proxy()
+	return pairs.shape_get_mesh_guard_proxy(h.s.world, h.meshes[mesh].shape, other, h.proxy)
+}
+
+fn _found(h: _Host, shape: types.ShapeId) -> bool {
+	push(h.still, shape)
+	return true
+}
+
+// The questions are in mesh_sweep.fdg.
+fn _answer(h: _Host, what, a, b: int) -> int {
+	let world = h.s.world
+	match what {
+		0 => {
+			_put(h, 0, bodies.body_get_linear_velocity(world, h.meshes[a].id))
+			_put(h, 3, bodies.body_get_angular_velocity(world, h.meshes[a].id))
+			h.talk[6] = bodies.body_get_world_inverse_rotational_inertia(world, h.meshes[a].id).cx.x
+		}
+		1 => bodies.body_set_transform(world, h.meshes[a].id, _vec(h, 0), _quat(h, 3))
+		2 => bodies.body_apply_linear_impulse(world, h.meshes[a].id, _vec(h, 0), _vec(h, 3), true)
+		3 => {
+			bodies.body_set_linear_velocity(world, h.meshes[a].id, vec3(0.0, 0.0, 0.0))
+			bodies.body_set_angular_velocity(world, h.meshes[a].id, vec3(0.0, 0.0, 0.0))
+		}
+		4 => return pairs.shape_can_sweep_mesh_pair(world, h.meshes[a].shape, h.meshes[b].shape) ? 1 : 0
+		5 => _closest(h, b)
+		6 => {
+			_movers(h)
+			return len(h.movers)
+		}
+		7 => _tell_mover(h, h.movers[a])
+		8 => {
+			let m = h.movers[a]
+			_put_place(h, 0, m.places[b])
+			_put(h, 7, len(m.bends)>0 ? m.bends[b].bend : vec3(0.0, 0.0, 0.0))
+		}
+		9 => return _guards(h, a, h.movers[b].shape) ? 1 : 0
+		10 => {
+			let f = shapes.shape_get_filter(world, h.meshes[a].shape)
+			h.still = []
+			worlds.world_overlap_aabb_static(world, types.AABB { lower_bound: _vec(h, 0), upper_bound: _vec(h, 3) },
+				types.QueryFilter { category_bits: f.category_bits, mask_bits: f.mask_bits, id: 0, name: "" }, x => _found(h, x))
+			return len(h.still)
+		}
+		11 => {
+			_put_place(h, 0, bodies.body_get_transform(world, shapes.shape_get_body(world, h.still[b])))
+			return _guards(h, a, h.still[b]) ? 1 : 0
+		}
+		12 => return _meet(h)
+		13 => _publish(h.s, h.movers[a].id, distances.get_sweep_transform(types.Sweep { local_center: _vec(h, 0), c1: _vec(h, 3), c2: _vec(h, 6), q1: _quat(h, 9), q2: _quat(h, 13) }, 0.0))
+		14 => _publish(h.s, h.meshes[a].id, types.Transform { p: _vec(h, 0), q: _quat(h, 3) })
+		15 => _shorten(h, a)
+		_ => {
+			let turn = maths.compute_cos_sin(h.talk[0])
+			h.talk[0] = turn.sine
+			h.talk[1] = turn.cosine
+		}
+	}
+	return 0
+}
+
+fn _finish(s: scenes.Solids, ways: _Ways) {
+	s.impacts = []
+	let h = _Host { s, ways, meshes: [], movers: [], still: [], firsts: [], from: [], to: [], proxy: _proxy(), talk: array(mesh_sweep.TALK, 0.0) }
+	let numbers: [f32] = []
+	let counts: [int] = []
+	let corners: [int] = []
+	for c in s.cells {
+		let r = _swept(s, c)
+		if r<0 { continue }
+		let id = _id(s, c)
+		let w = s.sweeps.data[r]
+		if !bodies.body_is_enabled(s.world, id) { continue }
+		let shape = scenes.only_shape(s, id)
+		if shape.index1==0 { continue }
+		let end = bodies.body_get_transform(s.world, id)
+		let v = bodies.body_get_linear_velocity(s.world, id)
+		let spin = bodies.body_get_angular_velocity(s.world, id)
+		let a = w.start
+		let free = s.bodies.data[ecs_world.row(s.bodies, c.entity)].motion==rules.FREE
+		for x in [a.p.x, a.p.y, a.p.z, a.q.v.x, a.q.v.y, a.q.v.z, a.q.s, end.p.x, end.p.y, end.p.z, end.q.v.x, end.q.v.y, end.q.v.z, end.q.s,
+			free ? 1.0/bodies.body_get_mass(s.world, id) : 0.0, shapes.shape_get_restitution(s.world, shape), shapes.shape_get_friction(s.world, shape), v.x, v.y, v.z, spin.x, spin.y, spin.z] {
+			push(numbers, x)
+		}
+		let edited = len(w.before)>0
+		for x in [len(h.to), len(w.points), len(corners), len(w.corners), edited ? 1 : 0, w.limit, w.policy] { push(counts, x) }
+		push(h.firsts, len(h.to))
+		for p in edited ? w.before : w.points { push(h.from, p) }
+		for p in w.points { push(h.to, p) }
+		for i in w.corners { push(corners, i) }
+		push(h.meshes, _Mesh { id, shape, sweep: w })
+	}
+	if len(h.meshes)>1 {
+		let f = mesh_sweep.sweep((what, a, b) => _answer(h, what, a, b), h.talk, numbers, counts, h.from, h.to, corners, worlds.world_get_restitution_threshold(s.world), scenes.seconds(s), _SLOP)
+		for i in 0..len(f)/mesh_sweep.IMPACT_NUMBERS {
+			let k = i*mesh_sweep.IMPACT_NUMBERS
+			push(s.impacts, scenes.SolidImpact { a: scenes.handle_of(s, h.meshes[int(f[k])].id), b: scenes.handle_of(s, h.meshes[int(f[k+1])].id),
+				point: vec3(f[k+2], f[k+3], f[k+4]), normal: vec3(f[k+5], f[k+6], f[k+7]), impulse: vec3(f[k+8], f[k+9], f[k+10]), part: f[k+11], ended_a: int(f[k+12]), ended_b: int(f[k+13]) })
+		}
+	}
+	for w in s.sweeps.data { w.before = [] }
+}
