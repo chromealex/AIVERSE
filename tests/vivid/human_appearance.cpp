@@ -360,6 +360,19 @@ void test() {
         applyHumanAppearance(m,layered);
         expect(m.materials[0].shaderGraph->nodes<=192,"contact, makeup and frost overflow");
 #if NEMI_VIVID_AGE
+        auto young=layered;
+        young.values["portrait.age"]=8;
+        young.values["skin.wrinkles"]=1;
+        applyHumanAppearance(m,young);
+        expect(m.materials[0].shaderGraph->samples==4 && m.materials[0].shaderGraph->nodes<=192,
+               "juvenile sampling or graph budget");
+        auto exportModel=m;
+        auto& src=exportModel.images.emplace_back();
+        src.width=src.height=16;
+        src.rgba.assign(16*16*4,170);
+        bakeHumanAppearance(exportModel,young,16);
+        expect(exportModel.images.size()==2 && exportModel.images.back().rgba[3]==170,
+               "layered juvenile bake lost source alpha");
         layered.values["portrait.frost"]=0;
         layered.values["skin.wetness"]=.95f;
         applyHumanAppearance(m,layered);
@@ -432,6 +445,31 @@ void test() {
         }
     }
 #if NEMI_VIVID_AGE
+    {
+        auto forehead=[](float age,const char* mesh){
+            render::Model m;
+            m.meshes.resize(1);m.meshes[0].name=mesh;
+            m.materials.resize(1);m.materials[0].name="Skin";m.materials[0].baseTex=0;
+            auto& image=m.images.emplace_back();
+            image.width=512;image.height=32;
+            image.rgba.assign(512*32*4,160);
+            for(int y=0;y<32;++y)for(int x:{400,464}){
+                const auto k=(y*512+x)*4;
+                image.rgba[k]=image.rgba[k+1]=image.rgba[k+2]=72;
+            }
+            HumanAppearance look;
+            look.materials["Skin"]="skin";
+            look.values={{"portrait.age",age},{"skin.pores",0},{"skin.freckles",0},
+                         {"skin.complexion",0},{"skin.vividLips",0},{"skin.wrinkles",0}};
+            bakeHumanAppearance(m,look,512);
+            return m.images.back().rgba;
+        };
+        auto child=forehead(8,"VividHead"),adult=forehead(24,"VividHead"),other=forehead(8,"Imported");
+        const int brow=(16*512+400)*4,mouth=(16*512+464)*4;
+        expect(child[brow]>adult[brow]+40 && child[brow]>other[brow]+40,"forehead crease remained");
+        expect(child[brow+3]==160 && child[mouth]==other[mouth] && child[0]==other[0],
+               "age filter changed alpha, mouth or unrelated texels");
+    }
     {
         render::Model head;
         head.meshes.resize(1);

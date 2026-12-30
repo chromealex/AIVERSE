@@ -465,7 +465,8 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
         auto& m=materials[std::size_t(model.findMaterial(name))];
         const auto value=[&](const char* key){return look.get(key);};
         Nodes g;
-        const auto input=g.add("input"),uv=g.add("uv");
+        std::unique_ptr<detail::BakeGraph> pigmentPass;
+        auto input=g.add("input"),uv=g.add("uv");
         auto alpha=g.scalarOp("alpha",input),color=input;
         float rough=.65f;
         std::string surfaceRoughness;
@@ -498,8 +499,40 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
             m.normalScale=look.get(group+"normal");
             // Accentuate authored fine creases without imposing a face UV layout on body skin.
             if(skin)m.normalScale=std::min(2.f,m.normalScale*(1.f+.55f*value("skin.wrinkles")));
-            auto luminance=g.binary("dot3",input,g.color({.2126f,.7152f,.0722f}));
-            color=mix(luminance,input,c(look.get(group+"saturation")));
+#if NEMI_VIVID_AGE
+            // Base texture taps follow atlas U across painted creases. The
+            // live and exported appearances use the same material graph.
+            if(portrait && age<24 && m.baseTex>=0 && value("skin.texture")>0){
+                const float gain=float(vivid_age_control(32,age,0,0,1));
+                auto tap=[&](float delta){
+                    const auto coord=bakeSize?add(uv,g.vec(delta,0,0,0)):
+                        g.add("expression",{uv},Json::string("a+vec4("+std::to_string(delta)+",0,0,0)"));
+                    return g.scalarOp("texture",coord);
+                };
+                const auto a=tap(-.0025f),b=tap(.0025f),d=tap(-.005f),e=tap(.005f);
+                const auto tint=m.baseColor;
+                const auto factor=g.vec(.25f*tint.x,.25f*tint.y,.25f*tint.z,gain);
+                if(!bakeSize){
+                    // Evaluate both symmetric lower lids with one distance.
+                    const auto sum=g.add("expression",{a,b,d,e},Json::string("a+b+c+d"));
+                    const auto mask=g.add("expression",{uv},Json::string(
+                        "2-smoothstep(0.45,1,length(vec4((a.x-0.781)/0.031,(a.y-0.51684)/0.076,0,0)))"
+                        "-smoothstep(0.45,1,length(vec4((a.x-0.855)/0.012,(abs(a.y-0.51684)-0.03684)/0.026,0,0)))"));
+                    color=g.add("expression",{color,sum,factor,mask},Json::string("mix(a,b*c,c.w*d)"));
+                }else{
+                    auto region=[&](float u,float v,float w,float h){
+                        const auto centered=sub(uv,g.vec(u,v,0,1));
+                        const auto dist=g.scalarOp("length3",mul(centered,g.vec(1/w,1/h,0,0)));
+                        return sub(c(1),smooth(.45f,1.f,dist));
+                    };
+                    const auto forehead=region(.781f,.51684f,.031f,.076f);
+                    const auto lids=add(region(.855f,.48f,.012f,.026f),region(.855f,.55368f,.012f,.026f));
+                    color=mix(color,mul(add(add(a,b),add(d,e)),factor),mul(c(gain),add(forehead,lids)));
+                }
+            }
+#endif
+            auto luminance=g.binary("dot3",color,g.color({.2126f,.7152f,.0722f}));
+            color=mix(luminance,color,c(look.get(group+"saturation")));
             color=mul(color,c(std::exp2(look.get(group+"exposure"))));
             if(!skin) {
                 color=mul(color,rgb("cloth.tintR","cloth.tintG","cloth.tintB"));
@@ -568,6 +601,18 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
                     color=mix(original,generated,c(amount));
                     rough=std::lerp(rough,.78f-.41f*value("skinGen.sheen"),amount);
                 } else color=original;
+                // The CPU baker expands live expression nodes into scalar
+                // operations. Validate each pass against the same DAG limit
+                // and carry the linear pixel without an intermediate texture.
+                if(bakeSize && portrait){
+                    g.finish(g.binary("setAlpha",color,alpha),{});
+                    pigmentPass=std::make_unique<detail::BakeGraph>(g.graph);
+                    g=Nodes{};
+                    input=g.add("input");
+                    uv=g.add("uv");
+                    alpha=g.scalarOp("alpha",input);
+                    color=input;
+                }
                 // Makeup layers: soft UV ellipses (mask 1 inside, 0 outside).
                 auto ellipse=[&](float u,float v,float w,float h){
                     if(!bakeSize)return g.add("expression",{uv,g.vec(u,v,1.f/w,1.f/h)},
@@ -920,7 +965,7 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
         if(mapped && m.normalTex>=0)
             m.normalScale=std::min(2.f,m.normalScale*(.35f+value("skin.pores")));
         m.shaderGraph=g.finish(g.binary("setAlpha",g.scalarOp("clamp",color),alpha),mapped?std::string{}:surfaceRoughness.empty()?c(rough):surfaceRoughness);
-        if(bakeSize)detail::bakeMaterial(model,m,g.graph,bakeSize);
+        if(bakeSize)detail::bakeMaterial(model,m,g.graph,bakeSize,pigmentPass.get());
     }
     model.materials=std::move(materials);
     model.markMaterialChanged();

@@ -58,6 +58,25 @@ int main(){try{
   check(vivid::resolveHumanAge(shape,&look).toJson()==shape.toJson(),"age changed neutral recipe");
   look.values["portrait.age"]=8;
   auto child=vivid::resolveHumanAge(shape,&look);
+  vivid::HumanFaceShape portrait;
+  portrait.meshes={"VividHead"};
+  portrait.values["chinWidth"]=.05f;
+  auto young=vivid::resolveHumanAge(portrait,&look);
+  check(young.landmarks.size()==6 && young.landmarks[2].to.z>young.landmarks[2].from.z &&
+        young.landmarks[2].to.z==young.landmarks[3].to.z,"missing paired lid relief");
+  check(young.values.at("chinWidth")<0 && young.values.at("chinForward")<0,"missing chin taper");
+  check(young.landmarks[4].to.x<young.landmarks[4].from.x &&
+        young.landmarks[5].to.x>young.landmarks[5].from.x &&
+        young.landmarks[4].to.z>young.landmarks[4].from.z,"missing lower cheek volume");
+  check(!child.values.count("chinWidth"),"catalog correction leaked to generic mesh");
+  look.values["portrait.age"]=16;
+  const auto middle=vivid::resolveHumanAge(portrait,&look);
+  check(middle.landmarks.at(2).weight==.5f && middle.landmarks.at(4).weight==.5f,
+        "juvenile landmarks diluted overlapping brushes");
+  look.values["portrait.age"]=24;
+  auto adult=vivid::resolveHumanAge(portrait,&look);
+  check(adult.landmarks.size()==2 && adult.values.at("chinWidth")==.05f &&
+        !adult.values.count("chinForward"),"juvenile adjustment changed adult identity");
   look.values["portrait.age"]=90;
   auto elder=vivid::resolveHumanAge(shape,&look);
   check(child.landmarks.size()==2 && elder.landmarks.size()==2 &&

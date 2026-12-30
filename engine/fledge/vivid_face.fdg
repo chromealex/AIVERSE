@@ -58,14 +58,32 @@ fn _offset(age, young, adult, mature, elder: f64) -> f64 {
 		28 => _offset(age, 0.23, 0.0, 0.0, 0.0)
 		29 => _offset(age, -0.45, 0.0, 0.0, 0.0)
 		30 => _offset(age, -0.32, 0.0, 0.0, 0.0)
+		// Suborbital padding, local crease attenuation, chin taper and cheek fullness.
+		31 => _offset(age, 0.014, 0.0, 0.0, 0.0)
+		32 => _offset(age, 0.87, 0.0, 0.0, 0.0)
+		33 => _offset(age, -0.13, 0.0, 0.0, 0.0)
+		34 => _offset(age, -0.016, 0.0, 0.0, 0.0)
+		35 => _offset(age, 0.024, 0.0, 0.0, 0.0)
 		_ => 0.0
 	}
 	return math.clamp(base+d, low, high)
 }
 
 test "neutral look preserves every authored identity" {
-	for i in 0..31 {
+	for i in 0..36 {
 		assert vivid_age_control(i32(i), 34.0, 0.07, -0.3, 0.3)==0.07
+	}
+}
+
+test "youthful relief fades without changing adult portraits" {
+	for i in 31..36 {
+		let k = i32(i)
+		let young = vivid_age_control(k, 8.0, 0.0, -1.0, 1.0)
+		assert abs(young)>0.0
+		assert abs(vivid_age_control(k, 16.0, 0.0, -1.0, 1.0)-young*0.5)<1e-8
+		for age in [24.0, 34.0, 58.0, 90.0] {
+			assert vivid_age_control(k, age, 0.12, -1.0, 1.0)==0.12
+		}
 	}
 }
 
@@ -79,7 +97,7 @@ test "two identities retain jaw spacing at fractional ages" {
 }
 
 test "knots are continuous and extremes saturate" {
-	for i in 0..31 {
+	for i in 0..36 {
 		for age in [8.0, 24.0, 58.0, 90.0] {
 			let a = vivid_age_control(i32(i), age-0.001, 0.0, -1.0, 1.0)
 			let b = vivid_age_control(i32(i), age+0.001, 0.0, -1.0, 1.0)

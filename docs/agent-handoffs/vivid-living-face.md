@@ -17,3 +17,10 @@ Mac Debug, Fledge enabled, on the source committed as fce18a7e7a:
 
 Studio GPU build in progress. Next check Studio, then use cloth::simulateVolume for cheek response.
 No live MCP, saved asset reopening, characters, GPU parity, perf, HTML5 or merged quick verification yet.
+
+### Youthful portrait calibration
+
+The age and anatomy stage includes local under-eye relief and filtering
+of painted forehead and lower-lid creases on the shared VividHead atlas.
+Compare Iris and Omar with a fixed camera and preserve adult appearances.
+Exercise the live material, offline appearance bake and HTML5 age edits.

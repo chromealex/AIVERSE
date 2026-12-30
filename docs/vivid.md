@@ -2385,8 +2385,22 @@ From 8 to 24 the lowerFaceHeight control shortens the lower face around
 the eye line and fades out at the collar. orbitalScale adjusts the eye area
 and lids together. The juvenile offsets on these controls, mouth width,
 bridge, brow projection, forehead, normal strength and cavity fade to zero
-at 24. Age 34 retains the authored shape. Texture detail already present
-in the base color can still read as adult, particularly on Omar.
+at 24. Age 34 retains the authored shape. On VividHead the same fade
+also controls chin width and projection, paired lower-lid relief and
+lower cheek volume. Each landmark pair leaves room for both contacts.
+Fading the weights keeps overlapping sculpt strokes continuous at 24.
+
+The VividHead Skin graph uses four neighbouring samples along atlas U
+to reduce painted horizontal creases on the forehead and below the eyes.
+The filter blends in linear colour before exposure, saturation, procedural
+detail, expression and cosmetics. It keeps the original alpha and does
+not apply to other UV layouts. Desktop and WebGL use the existing material
+texture node. The CPU exporter samples the original authored image at the
+same coordinates with its nearest-texel convention. Pigment and cosmetics
+run as two validated graphs sharing a linear pixel, with no intermediate
+image. Each pass stays within the 192-node material limit. The resulting
+portrait still depends on the source anatomy and texture. Age controls
+are artistic and do not establish an exact apparent age.
 
 Age also samples two symmetric cheek landmarks. Existing facial edits take
 priority when a sculpt is near the 1024-landmark limit. The skin graph for

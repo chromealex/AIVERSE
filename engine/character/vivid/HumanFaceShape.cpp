@@ -261,11 +261,37 @@ HumanFaceShape resolveHumanAge(HumanFaceShape shape,const HumanAppearance* look)
    auto& value=shape.values[key];
    value=float(vivid_age_control(channel,look->get("portrait.age"),value,field.min,field.max));
   }
+  const bool juvenile=shape.isPortraitLibrary() && look->get("portrait.age")<24;
+  if(juvenile){
+   const auto age=look->get("portrait.age");
+   auto& width=shape.values["chinWidth"];
+   auto& depth=shape.values["chinForward"];
+   width=float(vivid_age_control(33,age,width,-.18,.18));
+   depth=float(vivid_age_control(34,age,depth,-.2,.2));
+  }
   const float drop=float(vivid_age_control(22,look->get("portrait.age"),0,-.04,.01));
   // Keep authored landmarks intact. Reserve both pressure slots as a pair.
   if(shape.landmarks.size()<=1020)for(float x:{.275f,.725f}){
    const float3 cheek{x,.425f,.83f};
    shape.landmarks.push_back({cheek,cheek+float3{0,drop,0},.225f,1.f});
+  }
+  if(juvenile && shape.landmarks.size()<=1020){
+   // Fade the weights as well as the resulting displacement. A zero
+   // offset with full weight would still dilute an overlapping brush.
+   const float pad=float(vivid_age_control(31,8,0,0,.03));
+   const float weight=float(vivid_age_control(31,look->get("portrait.age"),0,0,.03))/pad;
+   for(float x:{.32f,.68f}){
+    const float3 lid{x,.536f,.85f};
+    shape.landmarks.push_back({lid,lid+float3{0,0,pad},.105f,weight});
+   }
+  }
+  if(juvenile && shape.landmarks.size()<=1020){
+   const float volume=float(vivid_age_control(35,8,0,0,.04));
+   const float weight=float(vivid_age_control(35,look->get("portrait.age"),0,0,.04))/volume;
+   for(float sign:{-1.f,1.f}){
+    const float3 cheek{.5f+sign*.275f,.398f,.738f};
+    shape.landmarks.push_back({cheek,cheek+float3{sign*volume,0,volume},.205f,weight});
+   }
   }
  }
 #else

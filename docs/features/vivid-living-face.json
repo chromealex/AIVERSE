@@ -11,6 +11,7 @@
     "engine/character/vivid/HumanFaceShape.cpp",
     "engine/character/vivid/HumanFaceShape.h",
     "engine/character/vivid/HumanMaterials.cpp",
+    "engine/character/vivid/HumanAppearanceBake.h",
     "engine/character/vivid/HumanWardrobe.cpp",
     "apps/studio-native/StudioFacialGpuPreview.cpp",
     "skills/editor/nemi-human-creator/SKILL.md",
