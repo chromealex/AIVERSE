@@ -3,6 +3,13 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-core-presentation-sums-mac.md",
+    "engine/fledge/bake.fdg",
+    "engine/fledge/capture_rig.fdg",
+    "engine/fledge/road_view.fdg",
+    "tests/fledge/compare/old_sums/bake.cpp",
+    "tests/fledge/compare/old_sums/capture.cpp",
+    "tests/fledge/compare/old_sums/presentation.py",
     "docs/agent-handoffs/fledge-core-compiler-build-mac.md",
     "engine/fledge/sprite_draw.fdg",
     "apps/editor/fledge/fledge.lock",

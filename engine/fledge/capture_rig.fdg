@@ -185,6 +185,14 @@ fn clip(name: str, rate: f32, rest: [pose.Row], poses: [[pose.Row]]) -> model_dr
 
 // ---- tests
 
+// PoseSolver and FingerSolver before 4c99e9b998 already use capture_pose.
+// Native references and kernel differences: docs/agent-handoffs/fledge-core-presentation-sums-mac.md.
+if target.os=="macos"&&target.arch=="arm64" {
+	const _RIG_SUM: u64 = 14915220186235164867
+} else {
+	const _RIG_SUM: u64 = 2096134931520412391
+}
+
 test "the same as before" {
 	let d = trial.dice(3)
 	for k in 0..42 {
@@ -214,5 +222,5 @@ test "the same as before" {
 			trial.add_all(d, c.values)
 		}
 	}
-	assert $"{d.sum}"=="2096134931520412391"
+	assert d.sum==_RIG_SUM
 }

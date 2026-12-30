@@ -1009,6 +1009,14 @@ fn _open_map(v: View[real.Fix], text: str) {
 	if let d = rows.open(data.bytes_of(text)) { set_map(v, d, rows.value_of(d, rows.At { row: 0 }, "roadNetwork")) }
 }
 
+// RoadView.cpp before 1196bb2b5e already uses the Fledge mesh and paint kernels.
+// Native references and kernel differences: docs/agent-handoffs/fledge-core-presentation-sums-mac.md.
+if target.os=="macos"&&target.arch=="arm64" {
+	const _MAP_SUM: u64 = 13682045470441107284
+} else {
+	const _MAP_SUM: u64 = 2048604370621841076
+}
+
 test "roads of random maps" {
 	let c = _new_card()
 	let t = c.sum
@@ -1040,7 +1048,7 @@ test "roads of random maps" {
 		}
 		_add(t, long(len(v.warnings)))
 	}
-	assert t.sum==2048604370621841076
+	assert t.sum==_MAP_SUM
 }
 
 const _STREET = "{\"roadNetwork\":{\"nodes\":[{\"id\":1,\"x\":4,\"z\":5},{\"id\":2,\"x\":60,\"z\":9}],\"edges\":[{\"id\":1,\"a\":1,\"b\":2,\"type\":\"mine\"}]}}"
