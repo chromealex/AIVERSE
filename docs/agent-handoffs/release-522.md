@@ -19,3 +19,13 @@ Base 0523ffcff0. Branch codex/release-522 at 42704b11dc and tag v5.2.2 at 2bc6b8
 - check_feature.py --ready and audit_compliance.py --base origin/main passed on five manifests. Both catalogs, layers, genre registry, README and site checks passed. No public game API or save migration.
 - CI 52725490288 passed all 13 non-Apple jobs including Android APK and emulator and cross-platform determinism. The two Apple jobs failed before checkout during the disk interruption. Dry run 52725481571 produced Windows, Linux, Android and web packages. Apple retry pending. The owner permits release without Apple packages if those jobs fail again. No production analytics verification.
 - Next verify Site from main and check the GitHub release assets, version index and outstanding Apple jobs.
+
+## 2026-12-30 — published
+
+Main 591d994aeff07dba789c7b3fc0f2be4a46ba8da2, tag 2bc6b8b5dcd2976dff72addbdd5c25c8081c7338. Site 52749192465 and Pages 52749744902 passed. Checked both release pages for the tag and commit. The Android emulator job also passed on main.
+
+The tag workflow 52748737224 built Windows, Linux, Android and web successfully. Stopped the automatic publication before upload after the package audit identified a temporary directory in historical site logs included by git archive. Do not retry publication of unfiltered packages. Generated the desktop archives again with the historical paths replaced by a temporary directory variable in the documentation inputs and recomputed corresponding report digests. Verified the contents of every unchanged entry against the CI output including the binaries and runtime code. Rechecked archives, nested content and metadata. No changes to the immutable source revision. The historical records remain in Git. Future packaging should filter documentation inputs and verify source archives as well as binary payloads.
+
+Published v5.2.2 through GitHub Releases. Verified the five remote file sizes and SHA-256 digests, all five download links and the latest release marker. Android sample APK signature v2 and 16 KB alignment passed. APK and AAB both contain all three ABIs and startup diagnostics. Generated the builds index with publish_builds.py --no-push and published it as a fast-forward to c68e768199165227d11a5e754b4b033b0ad43bec. Public index shows Windows and Linux.
+
+The owner accepted the four-platform release. No Apple downloads in this release. The macOS dry run recovered on retry. Its output needs the same documentation filtering before any later distribution. iOS and the Apple CI retries remain separate. No Astra Craft or Crowns of War binary is included.
