@@ -3,6 +3,7 @@
 // tick imported from the project. Reject unsupported source before stepping.
 use game/clones
 use game/twin_hook
+use game/twin_parity as policy
 use game/twin_tick as tick
 use game/headless_project as projects
 use game/match_run as sim
@@ -42,9 +43,9 @@ fn find(project: str) -> {str: str} {
 // is missing. In that case the CLI reports ticks but cannot succeed.
 fn _baseline(a:cli.Args,manifest:data.Node,read:fn(str)->str!) -> sim.Run! {
 	let root = a.project+"/"
-	let rules_path = root+data.text_in(manifest,"rules","rules.json")
-	let map_path = projects._source(a,manifest)?
-	let w = projects._wish(data.text_in(manifest,"module","game"),rules_path,map_path,root,read,a.seed,20,2,sim.Role.Offline,-1,-1)?
+	let p = policy.plan(a.project,a.map_file,manifest)
+	if p.map_path==root { fail("headless: missing map file") }
+	let w = projects._wish(p.module,p.rules_path,p.map_path,root,read,a.seed,20,2,sim.Role.Offline,-1,-1)?
 	return projects.start(w,name=>read(root+name))?
 }
 
@@ -200,11 +201,8 @@ fn compare_sources(a: cli.Args, read: fn(str) -> str!, found:{str:str}) -> Reply
 
 fn compare_logging(a:cli.Args,read:fn(str)->str!,found:{str:str},stderr:(fn(str))?) -> Reply! {
 	let report = _project(a,read,found,stderr)?
-	let ok_ = data.member(report,"ok").text=="true"&&len(data.member(report,"twinned").items)>0&&
-		(!a.require_twins||len(data.member(report,"missing").items)==0)
-	if !ok_ { data.put(report,"ok",data.parse("false")?) }
-	data.put(report, "seed", data.parse(str(unchecked(long(a.seed))))?)
-	return Reply {code:ok_ ? 0 : 1,out:"LUA TWIN PARITY "+data.write(report),error:""}
+	let result = policy.answer(report,a.seed,a.require_twins)?
+	return Reply {code:result.code,out:result.out,error:""}
 }
 
 fn run(a: cli.Args, read: fn(str) -> str!) -> Reply! = compare_sources(a,read,find(a.project))?

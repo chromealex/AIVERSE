@@ -561,15 +561,19 @@ static int replay(const Args& a) {
 // LivePatch Stage 39: every project module with a Lua twin (native/**/<id>.twin.lua) against its C++, same seed and
 // bots on both sides; prints "LUA TWIN PARITY {json}" and exits 0 only when the state hash stayed equal every tick.
 static int luaTwinParity(const Args& a) {
-    Json manifest = Json::parseFile(a.project + "/game.json");
-    const std::string rulesPath = a.project + "/" + manifest.getStr("rules", "rules.json");
-    const std::string mapPath = a.project + "/" + (a.map.empty() ? manifest["maps"][size_t(0)].getStr("file") : a.map);
-    const std::string module = manifest.getStr("module", "game");
+    const auto manifest = Json::parseFile(a.project + "/game.json").dump(-1);
+    const auto plan = nemi_game_fdg_twin_plan(fl_cstr(a.project.c_str()), fl_cstr(a.map.c_str()), fl_cstr(manifest.c_str()));
+    auto copy = [](fl_str s) { return std::string(s.ptr, size_t(s.len)); };
+    if (plan.len != 3) throw std::runtime_error(copy(plan.ptr[0]));
+    // Copy before map composition can enter the game library again.
+    const auto module = copy(plan.ptr[0]), rulesPath = copy(plan.ptr[1]), mapPath = copy(plan.ptr[2]);
     const Json mapJson = loadMap(mapPath, a.project);
     const Json rulesJson = loadRules(rulesPath, mapJson, a.project);
+    const auto modules = rulesJson["nativeModules"].dump(-1);
+    const auto requested = nemi_game_fdg_twin_ids(fl_cstr(modules.c_str()));
+    if (requested.len == 2 && !requested.ptr[0].len) throw std::runtime_error(copy(requested.ptr[1]));
     std::vector<std::string> ids;
-    for (const auto& item : rulesJson["nativeModules"].items())
-        if (item.isObject() && !item.getStr("id").empty()) ids.push_back(item.getStr("id"));
+    for (int64_t i = 0; i < requested.len; ++i) ids.push_back(copy(requested.ptr[i]));
     const auto twins = livepatch::findLuaTwins(a.project, ids);
     SimConfig cfg;
     cfg.seed = a.seed;
@@ -588,12 +592,12 @@ static int luaTwinParity(const Args& a) {
         for (auto& b : bots[side]) b.update(sim);
     };
     const auto report = livepatch::runLuaTwinParity(make, twins, a.twinTicks, drive);
-    const bool ok = report.ok() && (!a.requireTwins || report.missing.empty()) && !report.twinned.empty();
-    Json j = report.toJson();
-    j.set("ok", Json::fromBool(ok));
-    j.set("seed", Json::number(int64_t(a.seed)));
-    std::printf("LUA TWIN PARITY %s\n", j.dump(-1).c_str());
-    return ok ? 0 : 1;
+    int64_t code = 2;
+    const auto json = report.toJson().dump(-1);
+    const auto line = nemi_game_fdg_twin_report(fl_cstr(json.c_str()), a.seed, a.requireTwins, {&code, 1});
+    if (code == 2) throw std::runtime_error(copy(line));
+    std::printf("%.*s\n", int(line.len), line.ptr);
+    return int(code);
 }
 
 int main(int argc, char** argv) {

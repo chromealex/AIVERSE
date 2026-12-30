@@ -1,0 +1,37 @@
+use game/twin_parity as policy
+use game/headless_twins as twins
+use headless_options as cli
+
+test "twin parity policy keeps default module, map override and declaration order" {
+	let p=policy.native_plan("p","", @"{""maps"":[{""file"":""a""},{""file"":""b""}]}")
+	assert len(p)==3&&p[0]=="game"&&p[1]=="p/rules.json"&&p[2]=="p/a"
+	let q=policy.native_plan("p","custom", @"{""module"":""voxel"",""rules"":""r"",""maps"":[]}")
+	assert q[0]=="voxel"&&q[1]=="p/r"&&q[2]=="p/custom"
+	let ids=policy.native_ids(@"[{},3,{""id"":""z""},{""id"":""""},{""id"":7},{""id"":""a""},{""id"":""z""}]")
+	assert len(ids)==3&&ids[0]=="z"&&ids[1]=="a"&&ids[2]=="z"
+	assert len(policy.native_ids("null"))==0
+}
+
+test "twin parity policy applies CLI coverage to successful library reports and preserves failures" {
+	let report=@"{""ok"":true,""twinned"":[""a""],""missing"":[""b""]}"
+	let code=[long(0)]
+	let loose=policy.native_answer(report,0xffffffffffffffff,false,code)
+	assert code[0]==0&&loose==@"LUA TWIN PARITY {""ok"":true,""twinned"":[""a""],""missing"":[""b""],""seed"":-1}"
+	let strict=policy.native_answer(report,37,true,code)
+	assert code[0]==1&&strict==@"LUA TWIN PARITY {""ok"":false,""twinned"":[""a""],""missing"":[""b""],""seed"":37}"
+	for text in [@"{""ok"":true,""twinned"":[]}",@"{""ok"":false,""twinned"":[""a""]}"] {
+		let line=policy.native_answer(text,1,false,code)
+		assert code[0]==1&&contains(line,"\"ok\":false")
+	}
+	let invalid=policy.native_answer("{",1,true,code)
+	assert code[0]==2&&len(invalid)>0
+}
+
+test "twin parity policy feeds a standalone match from the same manifest override" {
+	let a=cli.parse(["--lua-twin-parity","--map","alternate","--twin-ticks","0"],"p")?
+	let files={"p/game.json":@"{""rules"":""custom"",""maps"":[{""file"":""unused""}]}",
+		"p/custom":@"{""types"":{""pawn"":{""health"":{""max"":40}}}}",
+		"p/alternate":@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}]}"}
+	let result=twins.compare_sources(a,path=>get(files,path,""),{})?
+	assert result.code==1&&contains(result.out,"\"ticks\":0")&&contains(result.out,"\"seed\":1")
+}
