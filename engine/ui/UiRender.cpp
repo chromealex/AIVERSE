@@ -30,12 +30,15 @@ out vec4 v_col;
 void main() { v_uv = vec2(a_uv.x, u_tr.w > 0.5 ? 1.0 - a_uv.y : a_uv.y); v_col = a_col; gl_Position = u_mvp * vec4(a_pos + u_tr.xy, 0.0, 1.0); }
 )";
 const char* kFS = R"(
+layout(std140) uniform U0 { mat4 u_mvp; vec4 u_tr; };
 uniform sampler2D tex0;
 in vec2 v_uv;
 in vec4 v_col;
 out vec4 o_color;
 void main() {
-    vec4 c = v_col * texture(tex0, v_uv);
+    vec4 t = texture(tex0, v_uv);
+    if (u_tr.z > 1.5) t.rgb *= t.a; // shared straight-alpha splash
+    vec4 c = v_col * t;
     o_color = c.a > 0.0 ? vec4(c.rgb / c.a, c.a) : vec4(0.0);
 }
 )";
@@ -83,7 +86,8 @@ out vec4 o_color;
 vec3 toLinear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
 void main() {
     vec4 t = texture(tex0, v_uv);
-    if (u_tr.z > 0.5) {
+    if (u_tr.z > 1.5) t.rgb = toLinear(t.rgb) * t.a;
+    else if (u_tr.z > 0.5) {
         vec3 s = t.a > 0.0 ? clamp(t.rgb / t.a, 0.0, 1.0) : vec3(0.0);
         t.rgb = toLinear(s) * t.a;
     }
@@ -294,6 +298,7 @@ void UiRenderer::RenderGeometry(Rml::CompiledGeometryHandle handle, Rml::Vector2
     else std::memcpy(u.mvp, proj_, sizeof u.mvp);
     u.tr[0] = translation.x; u.tr[1] = translation.y;
     u.tr[2] = linear_ && decode ? 1.0f : 0.0f;
+    if (texture && texture <= texs_.size() && texs_[texture-1].splash) u.tr[2] = 2.0f;
     u.tr[3] = texture && texture <= texs_.size() && texs_[texture-1].flipY ? 1.f : 0.f;
     ++draws_;
 #if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
@@ -321,6 +326,17 @@ void UiRenderer::ReleaseGeometry(Rml::CompiledGeometryHandle handle) {
 }
 
 Rml::TextureHandle UiRenderer::LoadTexture(Rml::Vector2i& dims, const Rml::String& source) {
+#ifdef __ANDROID__
+    const auto path = source.rfind("engine/ui/",0) == 0 ? source.substr(7) : source;
+    if (auto image = gfx::StartupImage::find(*dev_,path)) {
+        Texture t;
+        dims = {image->width,image->height};
+        t.tex = image->texture;
+        t.splash = std::move(image);
+        std::printf("[startup] reused splash texture %dx%d\n",dims.x,dims.y);
+        return put(texs_,freeTexs_,std::move(t));
+    }
+#endif
     if (!source.empty() && source[0] == '#') {
         Texture t;
         t.dynamicName = source.substr(1);
