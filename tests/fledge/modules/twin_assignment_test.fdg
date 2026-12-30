@@ -1,0 +1,122 @@
+use fs
+use process
+use game/command
+use game/game
+use game/match_run as run
+use game/match_setup as setup
+use game/native
+use game/native_fields as wire
+use game/native_registry as reg
+use game/project_modules as mods
+use game/rule_scripts as script
+use game/twin_tick as twin
+use game_data as data
+
+fn _setup(g:game.Game,s:wire.Projection,cfg:data.Node) -> ! {}
+fn _direct(g:game.Game,s:wire.Projection,c:command.Command) {
+	s.fields["direct"] = c.param
+}
+fn _filter(g:game.Game,s:wire.Projection,c:command.Command) -> bool {
+	s.fields["filters"] = 1
+	c.args_[0]++
+	return true
+}
+fn _factory(x:reg.Context) -> native.Entry! {
+	let e = reg.legacy(x,1,none,_setup,none,_direct)?
+	reg.legacy_orders(x,e,none,_filter)?
+	return e
+}
+
+fn _match(s:script.Scripts) -> run.Run! {
+	let w = setup._small(@"{""size"":[8,8],""players"":[{""team"":1}],""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[1,1]}]}")
+	w.rules = @"{""types"":{""pawn"":{""hp"":40}},""victory"":{""mode"":""survive"",""seconds"":600},""nativeModules"":[{""id"":""meter"",""command"":40000}],""commands"":{""buy"":{""native"":""meter""}}}"
+	w.script = s
+	let d = reg.Definition {id:"meter",version:1,create:_factory}
+	return setup.begin_with(w,(r,s,rules,level,placed)=>mods.attach_registered(r,s,rules,level,placed,[d]))?.run
+}
+
+test "twin assignment matches the four native callbacks and nil fallback after a live edit" {
+	let sources = [
+		"local n=11 tick = function(state) state.v.tick=n end command=function(s,c) s.v.direct=c.param end filter_command=function(s,c) s.v.filters=c.args[1] return false end script_command=function(s,id,c) if id=='buy' then s.v.card=c.param+1 end return true end",
+		"local n=9 local function step(s) s.v.tick=n end local function issue(s,c) s.v.direct=c.param end local function buy(s,id,c) if id=='buy' then s.v.card=c.args[1] end return true end local function test(s,c) s.v.filters=c.param return c.param==4 end tick=step command=issue script_command=buy filter_command=test",
+		"function common(s,c) if c==nil then s.v.tick=13 else s.v.direct=c.param end end tick=common command=common local function handle(s,...) local id,c=... if id=='buy' then s.v.card=select('#',...)+c.param end return true end script_command=handle filter_command=function() return false end",
+		"local function first(s) s.v.tick=10 end tick=first tick=function(s) s.v.tick=30 end command=function(s,c) error('bad') end command=nil script_command=function(s,id,c) return false end filter_command=function(s,c) return false end filter_command=nil",
+		"local function first(s) s.v.tick=42 end tick=function(s) error('discarded') end tick=first command=function(s,c) s.v.direct=c.param end filter_command=function() return false end script_command=function() return true end",
+		"local function apply(s,c) s.v.direct=c.param error('oops') end command=apply filter_command=function(s,c) return true end script_command=function(s,id,c) return false end"
+	]
+	// NativeLua probe, both numeric modes. Tick, direct, filters,
+	// card, allowed, accepted and reported errors.
+	let expected:[[long]] = [
+		[11,3,1,4,0,1,0],
+		[9,3,3,1,0,1,0],
+		[13,3,0,5,0,1,0],
+		[30,3,1,0,1,0,0],
+		[42,3,0,0,0,1,0],
+		[0,3,0,0,1,0,1]
+	]
+	for i in 0..len(sources) {
+		let s = script.scripts()
+		let r = _match(s)?
+		let why = run.check_data(r,"lua:meter",sources[i])
+		if why!="" { fail(str(i)+" "+why) }
+		assert run.apply_data(r,"lua:meter",data.bytes_of(sources[i]))==run.EditResult.Ok
+		assert run.step(r)
+		let n = r.g.core.native
+		let c = command.new_command()
+		c.type_ = 40000
+		c.param = 3
+		c.args_ = [1]
+		native.command(n,c)
+		let allow = native.filter_command(n,c)
+		let script_ = s.native_orders["meter"]
+		let accepted = script_(s.commands[0],c)
+		let row = expected[i]
+		let keys_ = ["tick","direct","filters","card"]
+		let errors = native.lua_twin_errors(n,"meter")
+		for k in 0..4 {
+			if get(n.entries[0].fields,keys_[k],long(0))!=row[k] { fail(str(i)+" "+keys_[k]+" "+errors.last) }
+		}
+		assert allow==(row[4]==1)&&accepted==(row[5]==1)&&errors.count==row[6]
+		if i==5 { assert errors.last=="command: meter.twin.lua:1: oops" }
+		if i==1 {
+			let restored = _match(script.scripts())?
+			assert run.read(restored,run.write(r))==""&&run.checksum(restored)==run.checksum(r)
+			assert run.step(restored)&&run.step(r)&&run.checksum(restored)==run.checksum(r)
+		}
+	}
+}
+
+test "twin assignment uses the declared scope and location of the helper" {
+	let h = twin.prepare_module(@"local n=9
+local function apply(s)
+ s.v.seen=n
+ error('broken')
+end
+tick=apply","meter",{})?
+	twin.tick(h,game.new_game())
+	assert h.fields["seen"]==9&&h.last=="tick: meter.twin.lua:4: broken"
+	for source in ["local function f(s) s.v.x=later end local later=3 tick=f",
+		"tick=function(s) s.v.n= end tick=nil","tick=function(s) end,0",
+		"local function f(s) end tick=f()","tick=function(s) end trailing"] {
+		if let _ = twin.prepare_module(source,"meter",{}) { fail(source) } else _ {}
+	}
+}
+
+test "twin assignment runs the two actual Pulse bodies by helper and anonymous assignment" {
+	let g = game.new_game()
+	for id in ["pulse","pulse_v2"] {
+		let path = (process.env("CPATH")??"../..")+"/tests/livepatch/twins/"+id+".twin.lua"
+		let src = fs.read(path,0,fs.info(path)?.size)?
+		let parts = split(src,"function tick(s)")
+		assert len(parts)==2
+		for source in [join(parts,"local function update(s)")+"\ntick=update",join(parts,"tick=function(s)")] {
+			let h = twin.prepare_module(source,id,{"cfg.amount":98304,"cfg.period":7,"pulse":0})?
+			let delta:long = id=="pulse" ? 98304 : 196608
+			for i in 0..22 {
+				g.tick=i
+				twin.tick(h,g)
+				assert h.errors==0&&h.fields["pulse"]==delta*(i/7+1)
+			}
+		}
+	}
+}

@@ -706,6 +706,35 @@ fn chunk(source:str) -> Chunk! = _chunk(source,true)?
 // NativeLua::Scope pushes a fixed tuple. Lua drops unbound arguments,
 // pads extra parameters with nil and exposes only the remaining tuple
 // through ... . Keep exact signatures on the original direct path.
+fn _inputs(name:str,count:int) -> [Node] {
+	let args:[Node] = []
+	if count==0 { push(args,Node {line:0,op:"reference",text:"state",args:[]}) }
+	if name=="script_command"&&count<2 { push(args,Node {line:0,op:"reference",text:"definition",args:[]}) }
+	let supplied = name=="tick" ? 1 : (name=="script_command" ? 3 : 2)
+	if name!="tick"&&count<supplied { push(args,Node {line:0,op:"reference",text:"command",args:[]}) }
+	return args
+}
+
+// NativeLua takes the actual function stored in the final global. Bind
+// its parameters to the hook tuple without adding a Lua call frame.
+// Use the helper's lexical scope and source line, not the assignment's.
+fn _alias(name:str,f:Node) -> Node {
+	let inputs = _inputs(name,0)
+	let args:[Node] = []
+	let last = len(f.args)-1
+	for i in 0..last {
+		let p = f.args[i]
+		if p.op=="rest" {
+			if i<len(inputs) { push(args,Node {line:0,op:"hook_tail",text:"",args:inputs[i..]}) }
+			break
+		}
+		let initial = i<len(inputs) ? inputs[i] : Node {line:0,op:"nil",text:"",args:[]}
+		push(args,Node {line:0,op:"local",text:p.text,args:[initial]})
+	}
+	for statement in f.args[last].args { push(args,statement) }
+	return Node {line:f.line,op:"block",text:name=="script_command" ? "unnamed_id" : "",args}
+}
+
 fn _hook_body(r:_Reader,name:str) -> Node! {
 	_need(r,"(")?
 	let supplied = name=="tick" ? 1 : (name=="script_command" ? 3 : 2)
@@ -741,11 +770,7 @@ fn _hook_body(r:_Reader,name:str) -> Node! {
 	if !tail&&count<=supplied { return body }
 	let prefix:[Node] = []
 	if tail {
-		let args:[Node] = []
-		if count==0 { push(args,Node {line:0,op:"reference",text:"state",args:[]}) }
-		if name=="script_command"&&count<2 { push(args,Node {line:0,op:"reference",text:"definition",args:[]}) }
-		if name!="tick" { push(args,Node {line:0,op:"reference",text:"command",args:[]}) }
-		push(prefix,Node {line:0,op:"hook_tail",text:"",args})
+		push(prefix,Node {line:0,op:"hook_tail",text:"",args:_inputs(name,count)})
 	}
 	for i in supplied..count {
 		if params[i]=="" { continue }
@@ -764,17 +789,19 @@ fn _chunk(source:str,replacing:bool) -> Chunk! {
 	let names:{str:bool} = {}
 	let globals = _Globals {replacing,latest:{}}
 	let definitions:[Definition] = []
+	let helpers:{str:int} = {}
 	while _peek(r)!="" {
 		r.state = ""
 		r.definition = ""
 		r.command = ""
 		let local = _take(r,"local")
-		if !_take(r,"function") {
+		let named = _take(r,"function")
+		let name = _peek(r)
+		let rhs = !local&&!named&&_hook_name(name)&&r.tokens[r.at+1]=="=" ? r.tokens[r.at+2] : ""
+		if !named&&rhs!="function"&&!has(helpers,rhs) {
 			_constants(r,local,names,declarations,globals)?
 			continue
 		}
-		let line = r.lines[r.at-1]
-		let name = _peek(r)
 		if !_hook_name(name) {
 			if !local&&_replaceable(globals,name)&&(!has(names,name)||has(globals.latest,name)) {
 				_bind(globals,name,len(declarations),declarations)
@@ -784,13 +811,23 @@ fn _chunk(source:str,replacing:bool) -> Chunk! {
 			r.helper = false
 			_check(fn_,1)?
 			names[name] = true
+			if _retired(name)=="" { helpers[name] = len(declarations) }
 			push(declarations,Node {line:fn_.line,op:local ? "function" : "global",text:name,args:fn_.args})
 			continue
 		}
 		if local { fail("twin: hook must be global") }
-		r.at++
 		if !replacing&&has(globals.latest,name) { fail("twin: duplicate hook "+name) }
 		_bind(globals,name,-1-len(definitions),declarations)
+		let line = named ? r.lines[r.at-1] : r.lines[r.at+2]
+		r.at+=named ? 1 : 3
+		if has(helpers,rhs) {
+			// Expand only surviving aliases. The declaration itself
+			// is validated once even if aliased repeatedly.
+			let index = helpers[rhs]
+			let body = Node {line:declarations[index].line,op:"alias",text:"",args:[]}
+			push(definitions,Definition {name,body,before:index+1})
+			continue
+		}
 		let body = _hook_body(r,name)?
 		body.line = line
 		push(definitions,Definition {name,body,before:len(declarations)})
@@ -801,6 +838,10 @@ fn _chunk(source:str,replacing:bool) -> Chunk! {
 		let d = definitions[i]
 		let name = d.name
 		if !replacing&&has(names,name) { fail("twin: duplicate hook "+name) }
+		if d.body.op=="alias" {
+			if globals.latest[name]!=-1-i { continue }
+			d.body = _alias(name,declarations[d.before-1])
+		}
 		if name=="script_command"&&d.body.text!="unnamed_id"&&has(names,"id") { fail("twin: reserved name id") }
 		_frozen(d.body,names)?
 		if globals.latest[name]!=-1-i {

@@ -1313,3 +1313,10 @@ Compare duplicate names and repeated underscores with Lua's reverse
 local lookup in NativeLua hooks. Preserve argument positions for varargs
 and nil padding, and check that hidden state or command parameters
 cannot leak through an alias. See the [shadowing comparison](../agent-handoffs/fledge-clients-twin-shadow.md).
+
+### Register hook functions by assignment
+
+Import global hook assignments to anonymous functions or previously
+declared helpers. Preserve declaration scope and source locations when
+selecting the last binding. Exercise all four hooks, reset to nil,
+live replacement and save/load against [NativeLua](../agent-handoffs/fledge-clients-twin-assignment.md).
