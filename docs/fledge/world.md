@@ -676,3 +676,10 @@ Expose the typed build and sale queries from ScriptStd, keeping payment,
 placement and completion with the match ECS. Check returned costs for
 isolation and rejected purchases for the event visible to the player.
 See [Script build commands](../agent-handoffs/fledge-world-script-build.md).
+
+### Wizard simulation data and upgrades
+
+Read the data tables emitted by the game wizard. Apply starting resources
+and permanent upgrades through the existing match components, once per
+unit. Check generated data, rejected code, and repeated delivery of events.
+See [Wizard upgrades](../agent-handoffs/fledge-world-wizard-bonus.md).

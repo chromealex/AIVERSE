@@ -3,6 +3,10 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/wizard_data.fdg",
+    "engine/fledge/game/wizard_bonus.fdg",
+    "tests/fledge/modules/wizard_bonus_test.fdg",
+    "docs/agent-handoffs/fledge-world-wizard-bonus.md",
     "engine/fledge/game/script_build.fdg",
     "tests/fledge/modules/script_build_test.fdg",
     "docs/agent-handoffs/fledge-world-script-build.md",
