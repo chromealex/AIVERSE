@@ -28,6 +28,7 @@ struct Local { name:str, value:Value }
 // cells can refer to the function itself without an ownership cycle.
 struct Closure { declaration:syntax.Node, captured:[Local] }
 struct Hook {
+	compiled:(fn(game.Game,{str:long})->!)?
 	module_id:str
 	logged:{str:bool}
 	bodies:{str:syntax.Node}
@@ -155,7 +156,7 @@ fn prepare_all(bodies:{str:syntax.Node},fields:{str:long}) -> Hook! {
 			}
 		}
 	}
-	return Hook {module_id:"",logged:{},bodies,cmd:none,units:none,args:none,results:[],fields,arrays:{},locals:[],closures:[],constants,depth:0,budget:0,errors:0,last:""}
+	return Hook {compiled:none,module_id:"",logged:{},bodies,cmd:none,units:none,args:none,results:[],fields,arrays:{},locals:[],closures:[],constants,depth:0,budget:0,errors:0,last:""}
 }
 
 fn _spend(h:Hook) -> ! {
@@ -687,6 +688,8 @@ fn _block(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
 	return Flow.Next
 }
 
+fn has_tick(h:Hook) -> bool = h.compiled!=none||has(h.bodies,"tick")
+
 // A failed script_command refuses payment. A failed filter permits
 // the command. Neither error discards earlier state writes by the hook.
 fn invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?) -> bool {
@@ -696,7 +699,14 @@ fn invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?) -> bool {
 	h.results = []
 	if name=="script_command" { push(h.locals,Local {name:"id",value:_text(id)}) }
 	var accepted = default_
-	if let _ = _block(h,g,h.bodies[name]) {
+	if name=="tick"&&h.compiled!=none {
+		if let apply = h.compiled {
+			if let _ = apply(g,h.fields) {} else why {
+				h.errors++
+				h.last = name+": "+why
+			}
+		}
+	} else if let _ = _block(h,g,h.bodies[name]) {
 		let answer = _at(h.results,0)
 		if answer.kind!=NIL { accepted = _truth(answer) }
 	} else why {

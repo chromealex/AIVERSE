@@ -4,6 +4,7 @@ use game/command
 use game_data as data
 use game/script_commands
 use game/game
+use game/income_twin
 use game/native
 use game/pairs
 use game/rule_scripts
@@ -50,12 +51,16 @@ fn _base(r:sim.Run,id:str,fields:{str:long}) -> Binding! {
 
 fn _parse(g:game.Game,b:Binding,source:str) -> tick.Hook! {
 	if has(b.cache,source) { return b.cache[source] }
-	let h = tick.prepare_all(syntax.hooks(source)?,b.fields)?
+	let built_in = b.id=="income"&&income_twin.matches(source)
+	var bodies:{str:syntax.Node} = {}
+	if !built_in { bodies = syntax.hooks(source)? }
+	let h = tick.prepare_all(bodies,b.fields)?
+	if built_in { h.compiled = income_twin.tick }
 	if has(h.bodies,"filter_command")&&(get(g.core.native.declared,b.id,long(0))&native.NATIVE_HOOK_COMMAND)==0 {
 		fail("filter_command: module does not declare this hook")
 	}
 	if has(h.bodies,"script_command")&&rule_scripts.of(g)==none { fail("missing script host") }
-	if has(h.bodies,"tick")&&b.base==none { fail("no replaceable native tick") }
+	if tick.has_tick(h)&&b.base==none { fail("no replaceable native tick") }
 	// NativeModules::luaTwinFor keeps only the active twin on overflow.
 	// Diagnostics belong to the imported source, outside the world archive.
 	h.module_id = b.id
@@ -128,7 +133,7 @@ fn _replace(r:sim.Run,b:Binding,source:str) -> bool {
 		return true
 	}
 	if let h = _parse(r.g,b,source) {
-		if !has(h.bodies,"tick")&&!_can_tick(r.g,b) { return false }
+		if !tick.has_tick(h)&&!_can_tick(r.g,b) { return false }
 		_apply(r,b,h,source)
 		return true
 	}
@@ -196,7 +201,7 @@ fn _call(h:tick.Hook,g:game.Game,id,name,definition:str,c:command.Command?) -> b
 // Even a command-only hook can change fields consumed by the base
 // tick. Do not index the stock table with a removed or invalid resource.
 fn _step(h:tick.Hook,g:game.Game,b:Binding) {
-	if has(h.bodies,"tick") { _call(h,g,b.id,"tick","",none); return }
+	if tick.has_tick(h) { _call(h,g,b.id,"tick","",none); return }
 	if !_can_tick(g,b) {
 		h.errors++
 		h.last = "tick: invalid state for the compiled module"

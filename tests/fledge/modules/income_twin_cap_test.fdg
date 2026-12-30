@@ -1,4 +1,9 @@
 use fs
+use game/income_twin
+use game/match_run as run
+use game/twin_hook
+use game/sides
+use game/num
 use process
 use game/headless_twins as twins
 use game_data as data
@@ -35,4 +40,32 @@ test "income twin cap surfaces in headless parity on the second payout" {
 	assert data.member(report,"ticks").text=="21"&&data.member(report,"firstDivergence").text=="21"
 	assert len(data.member(report,"differences").items)==0
 	assert data.text_in(report,"note","")=="module state is equal: the twin changed the world or players differently"
+}
+
+test "income callback runs without source and the importer keeps edited twins" {
+	let a = cli.parse(["--lua-twin-parity","--seed","37"],"p")?
+	let m = data.parse(_read("p/game.json")?)?
+	let plain = twins._baseline(a,m,_read)?
+	let fields:{str:long} = {"amount":327680,"resource":0}
+	income_twin.tick(plain.g,fields)?
+	assert sides.of(plain.g,plain.g.player_economy,1).stock[0]==num.of(5)
+	plain.g.tick = 19
+	income_twin.tick(plain.g,fields)?
+	assert sides.of(plain.g,plain.g.player_economy,1).stock[0]==num.of(5)
+	plain.g.tick = 20
+	income_twin.tick(plain.g,fields)?
+	assert sides.of(plain.g,plain.g.player_economy,1).stock[0]==num.of(7)
+
+	let original = replace(_read("income.twin.lua")?,"\r\n","\n")
+	assert income_twin.matches(original)&&income_twin.matches(replace(original,"\n","\r\n"))
+	let left = twins._baseline(a,m,_read)?
+	let right = twins._baseline(a,m,_read)?
+	assert run.apply_data(left,"lua:income",data.bytes_of(original))==run.EditResult.Ok
+	assert run.apply_data(right,"lua:income",data.bytes_of(original+"\n-- edit"))==run.EditResult.Ok
+	if let h = twin_hook.status(left.g,"income") { assert h.compiled!=none&&len(h.bodies)==0 } else { assert false }
+	if let h = twin_hook.status(right.g,"income") { assert h.compiled==none&&has(h.bodies,"tick") } else { assert false }
+	for i in 0..42 {
+		assert run.step(left)&&run.step(right)
+		assert run.state_checksum(left)==run.state_checksum(right)
+	}
 }

@@ -114,6 +114,7 @@ for Studio. For the end of the port: reading takes 1.5 times as long as the C++ 
 - `apps/battle/UnitBattle.h`: `game/battle_project.fdg` exposes the project, map overrides, patch and bot periods. Scripts use compiled rule bindings.
 - `apps/battle/BattleLoad.h`: `battle_options.fdg`, `game/battle_load.fdg` and `game/battle_duel_host.fdg` expose the host, settings, metrics and reports for fixed lockstep.
 
+- `examples/native/income/income.twin.lua`: `game/income_twin.fdg` for the authored callback and `game/twin_hook.fdg` for live selection.
 - `examples/native/income/Income.cpp`: `game/resource_goal.fdg`, `game/native_system.fdg` and `game/project_modules.fdg` for the static and live settings.
 - `examples/native/mechanics520/native/Workshop.cpp`: `game/workshop_module.fdg` in the project registry.
 - `examples/native/mechanics520/WorkshopIntent.h`: `game/example_intents.fdg` selects among offered script commands.
@@ -1065,9 +1066,9 @@ See [integer loop checks](../agent-handoffs/fledge-clients-twin-ranges.md).
 
 [Source and runner checks](../agent-handoffs/fledge-clients-income-twin-cap.md)
 cover the income twin's storage limit and the boundary of the planet installer's
-optional single-authority physics mode. Keep both files out of Ready. The income
-twin needs a source-independent Fledge entry for the original example while
-retaining import of edited sources. The planet installer still needs an owner
+optional single-authority physics mode. The [compiled Income callback](../agent-handoffs/fledge-clients-income-callback.md)
+now handles the original and keeps edited sources in the importer.
+The planet installer still needs an owner
 for the optional forest physics authority.
 
 ### Bound conditional loops in native twins
@@ -1131,3 +1132,9 @@ for the 30 standard RTS projects. Use --self-test to check just the comparison l
 BW project interface. Check all public skill names in both directions
 and validate the explicit installer, controller and battle data contracts
 against the original BW headers and the compiled project acceptance.
+
+### Compile the Income twin
+
+Port the unedited example as an independent Fledge callback using the
+script economy API. Match its file after line ending normalization,
+keep edited Lua in the importer and check both paths against Income.cpp.

@@ -3,6 +3,9 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/income_twin.fdg",
+    "engine/fledge/game/twin_hook.fdg",
+    "docs/agent-handoffs/fledge-clients-income-callback.md",
     "tests/fledge/modules/twin_multiple_test.fdg",
     "docs/agent-handoffs/fledge-clients-twin-multiple.md",
     "tests/fledge/modules/twin_constants_test.fdg",
