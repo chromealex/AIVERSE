@@ -22,6 +22,7 @@ use game/twin_profile as profile
 use game/twin_base as base
 use game/twin_pairs
 use game/twin_sequence
+use game/twin_sort
 
 const NIL = 0
 const INTEGER = 1
@@ -145,8 +146,8 @@ fn _check(node:syntax.Node,names:[str],depth:int,id:str) -> ! {
 		}
 		return
 	}
-	if node.op=="function"||node.op=="global"||node.op=="lambda" {
-		if node.op!="lambda" { push(names,node.text) }
+	if node.op=="function"||node.op=="global"||node.op=="lambda"||node.op=="anonymous" {
+		if node.op!="lambda"&&node.op!="anonymous" { push(names,node.text) }
 		let end = len(node.args)-1
 		for i in 0..end { push(names,node.args[i].text) }
 		_check(node.args[end],names,depth+1,id)?
@@ -340,6 +341,12 @@ fn _op(op:str,a,b:Value) -> Value! {
 	if op=="=="||op=="~=" {
 		let equal = a.kind==b.kind&&a.n==b.n&&a.text==b.text
 		return _bool(op=="==" ? equal : !equal)
+	}
+	if a.kind==STRING&&b.kind==STRING {
+		if op=="<" { return _bool(twin_sort.less_string(a.text,b.text)) }
+		if op==">" { return _bool(twin_sort.less_string(b.text,a.text)) }
+		if op=="<=" { return _bool(!twin_sort.less_string(b.text,a.text)) }
+		if op==">=" { return _bool(!twin_sort.less_string(a.text,b.text)) }
 	}
 	if a.kind==FIXED||b.kind==FIXED { return _fx_op(op,_amount(a)?,_amount(b)?)? }
 	if op=="/" { fail("float arithmetic is not allowed in simulation scripts") }
@@ -873,6 +880,7 @@ fn _call_value(h:Hook,g:game.Game,callee:Value,arguments:[Value],name:str) -> [V
 	if callee.n<= -6 { return twin_pairs.call(h,callee,arguments,name)? }
 	if callee.n== -5 {
 		if callee.text=="table.count" { return [twin_pairs.count(h,arguments)?] }
+		if callee.text=="table.sort" { return twin_sort.run(h,g,name,arguments)? }
 		if starts_with(callee.text,"table.") { return twin_sequence.call(h,callee.text,name,arguments)? }
 		if callee.text=="math.random" { return [sandbox.draw(g,arguments)?] }
 		if callee.text=="setmetatable"||callee.text=="getmetatable" {
@@ -1106,6 +1114,12 @@ fn _evaluate(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 	_spend(h)?
 	let name = node.text
 	let op = node.op
+	if op=="anonymous" {
+		_slots(h,len(h.locals)+1)?
+		let id = long(len(h.closures))
+		push(h.closures,Closure {declaration:node,captured:h.locals[..]})
+		return Value {kind:FUNCTION,n:id,text:"",items:none}
+	}
 	if op=="reference" {
 		if name=="command" { return _copy(h,g)? }
 		if name=="definition" { return h.locals[0].value }

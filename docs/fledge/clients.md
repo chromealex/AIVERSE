@@ -2,6 +2,8 @@
 
 Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[NativeLua table.sort](../agent-handoffs/fledge-clients-twin-sort.md) matches the simulation pivot, callback order and failures for native and custom comparisons. Exercise an edited Income project with compiled binaries and compare both numeric modes.
+
 [NativeLua sequence library](../agent-handoffs/fledge-clients-twin-sequence.md) adds table.pack, unpack, insert, remove, move and concat to imported hooks using the existing hook table storage. Check an edited Income twin and native failures, compare timing and run both modes.
 
 [NativeLua local cleanup](../agent-handoffs/fledge-clients-twin-local-close.md) binds immutable local guards, checks declaration lists and closes in reverse order on scope exit. Check native traces and both Fledge modes.
