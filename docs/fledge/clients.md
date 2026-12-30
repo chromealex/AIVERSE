@@ -1306,3 +1306,10 @@ declarations. Pass only the remaining state, definition ID and command
 to variadic hooks, pad extra named arguments with nil and restore the
 call frame after failure. Keep the strict tick parser separate.
 See the [hook argument comparison](../agent-handoffs/fledge-clients-twin-arity.md).
+
+### Bind the last repeated hook parameter
+
+Compare duplicate names and repeated underscores with Lua's reverse
+local lookup in NativeLua hooks. Preserve argument positions for varargs
+and nil padding, and check that hidden state or command parameters
+cannot leak through an alias. See the [shadowing comparison](../agent-handoffs/fledge-clients-twin-shadow.md).

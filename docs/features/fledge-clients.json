@@ -3,6 +3,8 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/twin_shadow_test.fdg",
+    "docs/agent-handoffs/fledge-clients-twin-shadow.md",
     "tests/fledge/modules/twin_arity_test.fdg",
     "docs/agent-handoffs/fledge-clients-twin-arity.md",
     "tests/fledge/modules/twin_array_copy_test.fdg",

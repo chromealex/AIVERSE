@@ -424,7 +424,7 @@ fn _function(r: _Reader, depth: int) -> Node! {
 				push(args,Node {line:0,op:"rest",text:"",args:[]})
 				break
 			}
-			push(args,Node {line:0,op:"binding",text:_local(r)?,args:[]})
+			push(args,Node {line:0,op:"binding",text:_loop_name(r)?,args:[]})
 			if !_take(r,",") { break }
 		}
 		_need(r,")")?
@@ -715,7 +715,12 @@ fn _hook_body(r:_Reader,name:str) -> Node! {
 			if _take(r,"...") { r.variadic = true; break }
 			let param = len(params)<supplied ? (_name(r)?) : (_loop_name(r)?)
 			if len(params)>=200 { fail("twin: too many hook parameters") }
-			if contains(params,param) { fail("twin: repeated parameter") }
+			// Lua parlist counts every parameter. searchvar resolves
+			// the last spelling, even for underscores. Keep hidden
+			// slots in the tuple but never give them a binding.
+			for i in 0..len(params) {
+				if params[i]==param { params[i] = ""; break }
+			}
 			push(params,param)
 			if !_take(r,",") { break }
 		}
@@ -732,7 +737,7 @@ fn _hook_body(r:_Reader,name:str) -> Node! {
 	let body = _body(r)?
 	r.helper = false
 	r.variadic = false
-	if name=="script_command"&&count<2 { body.text = "unnamed_id" }
+	if name=="script_command"&&r.definition=="" { body.text = "unnamed_id" }
 	if !tail&&count<=supplied { return body }
 	let prefix:[Node] = []
 	if tail {
@@ -743,6 +748,7 @@ fn _hook_body(r:_Reader,name:str) -> Node! {
 		push(prefix,Node {line:0,op:"hook_tail",text:"",args})
 	}
 	for i in supplied..count {
+		if params[i]=="" { continue }
 		push(prefix,Node {line:0,op:"local",text:params[i],args:[Node {line:0,op:"nil",text:"",args:[]}]})
 	}
 	for statement in body.args { push(prefix,statement) }
