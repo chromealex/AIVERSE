@@ -1322,6 +1322,6 @@ for user copies. See [catalog checks](../agent-handoffs/fledge-apps-catalog-auto
 
 ### Planet demo default runner
 
-Select the deterministic Fledge installer only for the paired project without
+Select the Fledge installer in deterministic and float modes only for the paired project without
 the optional forest physics host. Verify changes of project, arithmetic and
 native directory in one cache. See [planet selection](../agent-handoffs/fledge-apps-planet-auto.md).
