@@ -87,6 +87,13 @@ struct MatchModule {
 	restore: fn(crossing.Row)
 }
 
+// An additional owner of in-memory World state. Only MatchModule
+// replaces the grid command, hash and result paths.
+struct SnapshotPart {
+	keep: fn([long])
+	restore: fn(crossing.Row)
+}
+
 struct ModuleArchive {
 	minimum: fn() -> long
 	through: fn(archive.Archive) -> bool
@@ -95,6 +102,7 @@ struct ModuleArchive {
 struct Run {
 	module: MatchModule?
 	module_archive: ModuleArchive?
+	snapshots: [SnapshotPart]
 	sharing: [long]? // pending tick-boundary world shared by one or more snapshots
 	g: game.Game
 	seed: u64
@@ -156,7 +164,7 @@ fn new_run(seed: u64, tick_rate, delay: long, record: bool, role: Role) -> Run {
 }
 
 fn run_of(g: game.Game, seed: u64, delay: long, record: bool, role: Role) -> Run = Run {
-	module: none, module_archive: none, sharing: none,
+	module: none, module_archive: none, snapshots: [], sharing: none,
 	g: g,
 	seed: seed,
 	delay: delay,
@@ -909,6 +917,12 @@ fn state_checksum(r: Run) -> long {
 
 // Moments.
 
+// Register during setup, before the first snapshot. Each owner appends
+// its section once and reads it back in the same order, after the pools.
+fn add_snapshot(r: Run, keep: fn([long]), restore: fn(crossing.Row)) {
+	push(r.snapshots, SnapshotPart { keep, restore })
+}
+
 fn new_moment() -> Moment = Moment { shared: false, words: [], pending: {}, executed: 0, sequence: {}, reloaded: {} }
 
 fn moment(r: Run) -> Moment {
@@ -993,6 +1007,7 @@ fn _keep_world(r: Run, words: [long]) {
 		crossing.give_str(words, str(a.data))
 	}
 	if let part = r.module { part.keep(words) }
+	for extra in r.snapshots { extra.keep(words) }
 }
 
 fn _keep_commands(r: Run, m: Moment) {
@@ -1031,6 +1046,7 @@ fn _put_back(r: Run, m: Moment) {
 		if why!="" { pairs.stop(why) }
 	}
 	if let part = r.module { part.restore(row) }
+	for extra in r.snapshots { extra.restore(row) }
 	_drop_pending(r.pending)
 	_copy_pending(m.pending, r.pending)
 	r.sequence = {}
