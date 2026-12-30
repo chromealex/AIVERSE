@@ -8,6 +8,8 @@ Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. R
 
 [Example AI proposals](../agent-handoffs/fledge-clients-example-intents.md) use the existing planning trees, command definitions and encounter gates.
 
+[Script state actions](../agent-handoffs/fledge-clients-script-actions.md) expose trigger variables, team values, unit controls and player casts to compiled rules.
+
 [Camera assets](../agent-handoffs/fledge-clients-camera-scene.md) load project cameras into the scene hierarchy and serialize the authored ECS components.
 
 [Object deformation](../agent-handoffs/fledge-clients-object-deformation.md) shares immutable control snapshots between match queries, collision and persistence.

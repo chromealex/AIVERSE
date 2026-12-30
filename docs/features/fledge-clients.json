@@ -3,6 +3,10 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/script_actions.fdg",
+    "engine/fledge/game/triggers.fdg",
+    "tests/fledge/modules/script_actions_test.fdg",
+    "docs/agent-handoffs/fledge-clients-script-actions.md",
     "engine/fledge/game/camera_scene.fdg",
     "tests/fledge/modules/camera_scene_test.fdg",
     "docs/agent-handoffs/fledge-clients-camera-scene.md",

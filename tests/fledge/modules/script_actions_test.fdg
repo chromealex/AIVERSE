@@ -1,0 +1,129 @@
+use game/components
+use game/game
+use game/game_core as core
+use game/game_data as kinds
+use game/game_state as state
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/pools
+use game/rule_api as api
+use game/script_actions as r
+use game/script_players as players
+use game/sides
+use game/vec
+
+fn _match() -> game.Game! {
+	let wish = setup._small(@"{""size"":[16,12],""players"":[{""team"":2},{""team"":1}],
+		""entities"":[{""type"":""scout"",""owner"":1,""pos"":[8,6]},
+		{""type"":""hall"",""owner"":2,""pos"":[3,6]},{""type"":""hall"",""owner"":2,""pos"":[13,6]}]}")
+	wish.rules = @"{""resources"":{""wood"":{""capped"":true,""storage"":10}},
+		""types"":{""scout"":{""health"":{""max"":40},""move"":{""speed"":3}},""hall"":{""structure"":{""footprint"":[2,2]},""health"":{""max"":500}}},
+		""techs"":{""boots"":{""effects"":[{""type"":""scout"",""stat"":""speed"",""add"":1}]}},
+		""playerAbilities"":[{""id"":""storm""},{""id"":""dash""}]}"
+	return setup.begin(wish)?.g
+}
+
+test "script actions variables uncapped stock and research" {
+	let g = _match()?
+	assert r.variable(g,none,num.one())==none
+	assert pairs.the(r.variable(g,"x",none))==num.zero()&&!has(state.trigger_state(g).vars,"x")
+	assert pairs.the(r.variable(g,"x",num.of(3)))==num.of(3)
+	r.add_var(g,"x",num.one())
+	r.add_var(g,none,num.of(8))
+	assert api.variable(g,"x")==num.of(4)&&api.variable(g,"")==num.of(8)
+	assert r.player_slots(g)==3&&r.stock(g,1,0,num.of(20))==num.of(20)
+	assert r.stock(g,-1,0,num.one())==num.zero()&&r.stock(g,4294967297,0,num.one())==num.zero()
+	assert r.stock(g,1,0,none)==num.of(20)
+	r.add_resource(g,257,65536,num.one())
+	assert r.stock(g,1,0,none)==num.of(10)
+	assert !r.researched(g,1,0)&&!r.researched(g,-1,0)&&!r.researched(g,1,-1)
+	let e = g.unit.owner[0]
+	assert r.stat(g,e,kinds.Stat.Speed)==num.of(3)
+	r.research(g,1,0)
+	assert r.researched(g,1,0)&&r.stat(g,e,kinds.Stat.Speed)==num.of(4)
+	r.set_type_disabled(g,1,0,true)
+	r.set_type_disabled(g,1,4294967296,false)
+	assert sides.of(g,g.player_economy,1).type_disabled[0]==1
+}
+
+test "script actions raw unit state and tagged production replacement" {
+	let g = _match()?
+	let e = g.unit.owner[0]
+	assert r.hp(g,pools.nobody(),num.one())==none
+	assert pairs.the(r.hp(g,e,num.of(80)))==num.of(80)
+	assert api.set_hp(g,e,num.of(80))&&pairs.the(r.hp(g,e,none))==num.of(40)
+	r.deal_damage(g,e,num.of(3),65536,none,258)
+	assert pairs.the(r.hp(g,e,none))==num.of(37)
+	r.add_unit_flags(g,e,256+components.UNIT_SILENT)
+	assert (pools.get(g.unit,e).flags&components.UNIT_SILENT)!=0
+	r.set_owner(g,e,258)
+	assert api.owner(g,e)==2
+	pools.put(g.buffs,e,components.new_buffs())
+	r.add_buff(g,e,kinds.Stat.ProductionSpeed,num.one(),num.one(),-1)
+	r.set_production(g,e,num.of(2))
+	r.set_production(g,e,num.of(3))
+	let buffs = pools.get(g.buffs,e).list
+	assert len(buffs)==2&&buffs[0].source_type==kinds.NO_TYPE&&buffs[0].until==4294967295
+	assert buffs[1].source_type==65534&&buffs[1].mul==num.of(3)&&buffs[1].until==4294967295
+}
+
+test "script actions use team indices, all matching regions and ECS tie order" {
+	let g = _match()?
+	let gs = core.state(g)
+	gs.score = array(3,num.zero())
+	gs.tickets = array(3,num.zero())
+	r.add_score(g,1,num.of(9))
+	r.set_tickets(g,1,num.of(-2))
+	r.add_score(g,4294967297,num.one())
+	api.add_score(g,1,num.of(5))
+	assert gs.score[1]==num.of(9)&&gs.score[2]==num.of(5)&&gs.tickets[1]==num.of(-2)
+	let n = len(g.events)
+	assert r.message_index(g,"A")==r.message_index(g,"A")&&r.message_index(g,none)==r.message_index(g,"")
+	assert len(g.events)==n
+	for name in ["x","z","x"] {
+		let area = state.new_map_region()
+		area.name = name
+		pools.put(g.map_region,pools.born(g.living),area)
+	}
+	r.set_region_owner_by_name(g,"x",257)
+	assert r.regions_owned(g,1)==2&&r.regions_owned(g,257)==0
+	assert r.hostile(g,257,258)&&!r.hostile(g,0,1)
+	let a = g.unit.owner[1]
+	let b = g.unit.owner[2]
+	let from = (api.place(g,a)+api.place(g,b))/num.of(2)
+	r.hp(g,a,num.of(-2))
+	assert pairs.the(r.nearest_enemy_structure(g,1,from)).x==api.place(g,a).x
+	r.set_owner(g,a,kinds.HOSTILE_NEUTRAL)
+	assert pairs.the(r.nearest_enemy_structure(g,1,from)).x==api.place(g,b).x
+	r.set_owner(g,b,1)
+	assert r.nearest_enemy_structure(g,1,from)==none
+}
+
+test "script actions free casting preserves the target and flattens the point" {
+	let g = _match()?
+	g.tick = 20
+	let list = sides.of(g,g.side_abilities,1).list
+	list[0].ready_at = 55
+	list[1].ready_at = 6
+	let e = g.unit.owner[0]
+	let at = vec.V3 { x:num.of(4),y:num.of(3),z:num.of(2) }
+	let n = len(g.events)
+	r.cast_player_ability(g,1,0,at,e,false)
+	assert len(g.events)==n
+	r.cast_player_ability(g,257,0,at,e,true)
+	assert len(g.events)==n+1&&g.events[n].type_==components.EV_PLAYER_ABILITY&&g.events[n].player==1
+	assert g.events[n].b==e&&g.events[n].pos.y==num.zero()&&g.events[n].pos.x==at.x
+	r.cast_player_ability(g,1,0,at,pools.nobody(),true)
+	assert g.events[n+1].b==pools.nobody()&&list[0].ready_at==55
+	r.reset_cooldowns(g,4294967297)
+	assert list[0].ready_at==55
+	r.reset_cooldowns(g,1)
+	assert list[0].ready_at==20&&list[1].ready_at==6
+	r.cast_player_ability(g,1,0,at,none,false)
+	assert len(g.events)>n+2&&g.events[n+2].type_==components.EV_PLAYER_ABILITY
+	api.set_defeat_guard(g,1,true)
+	assert !players.defeat(g,1,4)&&players.alive(g,1)
+	api.defeat(g,1)
+	assert !players.alive(g,1)
+}

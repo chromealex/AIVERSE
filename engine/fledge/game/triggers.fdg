@@ -464,9 +464,9 @@ fn _message(g: game.Game, text: str) -> long {
 	return len(all)-1
 }
 
-fn _cast(g: game.Game, a: TrigAction, player: int, at: vec.V3, unit: pools.Entity) {
-	if !a.attack_move {
-		skills.cast_player_ability(g, player, a.index, at, unit)
+fn cast_player_ability(g: game.Game, player, index: int, at: vec.V3, unit: pools.Entity, free: bool) {
+	if !free {
+		skills.cast_player_ability(g, player, index, at, unit)
 		return
 	}
 	let ctx = game_state.new_effect_ctx()
@@ -474,8 +474,8 @@ fn _cast(g: game.Game, a: TrigAction, player: int, at: vec.V3, unit: pools.Entit
 	ctx.point = helpers.flat(at)
 	ctx.origin = ctx.point
 	ctx.target_ = pools.alive(g.living, unit) ? unit : pools.nobody()
-	events.emit(g, simulation.sim_event_with(components.EV_PLAYER_ABILITY, player, pools.nobody(), ctx.target_, a.index, ctx.point))
-	effects.apply_payload(g, skills.player_ability_for(g, player, a.index).payload, ctx)
+	events.emit(g, simulation.sim_event_with(components.EV_PLAYER_ABILITY, player, pools.nobody(), ctx.target_, index, ctx.point))
+	effects.apply_payload(g, skills.player_ability_for(g, player, index).payload, ctx)
 }
 
 fn _set_hp(g: game.Game, e: pools.Entity, hp: num.Num) {
@@ -492,6 +492,25 @@ fn _buff(g: game.Game, e: pools.Entity, stat: game_data.Stat, add, mul: num.Num,
 		x.until = until
 		x.source_type = source
 		push(b.list, x)
+	}
+}
+
+fn set_region_owner_by_name(g: game.Game, name: str, owner: int) {
+	for i in 0..len(g.map_region.owner) {
+		let r = pools.look_at(g.map_region, i)
+		if r.name==name { r.owner = owner }
+	}
+}
+
+fn reset_cooldowns(g: game.Game, player: int) {
+	if player<0||player>=sides.sides_of(g, g.side_abilities) { return }
+	for st in sides.of(g, g.side_abilities, player).list { st.ready_at = min(st.ready_at, g.tick) }
+}
+
+fn set_production(g: game.Game, e: pools.Entity, amount: num.Num) {
+	if let b = pools.look(g.buffs, e) {
+		pairs.drop_where(b.list, x => x.stat==game_data.Stat.ProductionSpeed&&x.source_type==PRODUCTION_TAG)
+		_buff(g, e, game_data.Stat.ProductionSpeed, num.zero(), amount, FOREVER, PRODUCTION_TAG)
 	}
 }
 
@@ -564,27 +583,16 @@ fn _action(g: game.Game, a: TrigAction, by: int, unit: pools.Entity, at: vec.V3,
 			if t>=0&&t<len(list) { list[t] = k==ADD_SCORE ? list[t]+a.amount : a.amount }
 		}
 	} else if k==SET_REGION_OWNER {
-		for i in 0..len(g.map_region.owner) {
-			let r = pools.look_at(g.map_region, i)
-			if r.name==a.name { r.owner = len(who)>0 ? who[0] : 0 }
-		}
+		set_region_owner_by_name(g, a.name, len(who)>0 ? who[0] : 0)
 	} else if k==ATTACK_MOVE||k==MOVE_UNITS {
 		for e in _targets(g, a, by, unit) { _order(g, e, k==ATTACK_MOVE ? components.OrderType.AttackMove : components.OrderType.Move, at.x, at.z, 8) }
-	} else if k==CAST_ABILITY { for p in who { _cast(g, a, p, at, unit) } }
+	} else if k==CAST_ABILITY { for p in who { cast_player_ability(g, p, a.index, at, unit, a.attack_move) } }
 	else if k==OBJECTIVE||k==DIALOG||k==CAMERA||k==END_MISSION { campaign.campaign_action(g, a, _bytes(who), unit, at) }
 	else if k==SET_RESOURCE { for p in who { _set_stock(g, p, a.index, a.amount) } }
 	else if k==RESET_COOLDOWNS {
-		for p in who {
-			if p>=sides.sides_of(g, g.side_abilities) { continue }
-			for st in sides.of(g, g.side_abilities, p).list { st.ready_at = min(st.ready_at, g.tick) }
-		}
+		for p in who { reset_cooldowns(g, p) }
 	} else if k==SET_PRODUCTION {
-		for e in _targets(g, a, by, unit) {
-			if let b = pools.look(g.buffs, e) {
-				pairs.drop_where(b.list, x => x.stat==game_data.Stat.ProductionSpeed&&x.source_type==PRODUCTION_TAG)
-				_buff(g, e, game_data.Stat.ProductionSpeed, num.zero(), a.amount, FOREVER, PRODUCTION_TAG)
-			}
-		}
+		for e in _targets(g, a, by, unit) { set_production(g, e, a.amount) }
 	} else if k==TIME_SCALE { _set_var(g, "timeScale", a.amount) }
 	else { outside.script_engine_call_action(g, pairs.the(g.core.script), a.name, a.args_, by, unit, at, id) }
 }

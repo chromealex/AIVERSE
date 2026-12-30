@@ -1,0 +1,114 @@
+// ScriptStd.cpp rVar through rHostile, for compiled rules with resolved indices.
+// Optional writes distinguish a query from setting a value to zero.
+use game/combat
+use game/game
+use game/game_core as core
+use game/game_data as kinds
+use game/game_state as state
+use game/num
+use game/pools
+use game/sides
+use game/triggers
+use game/vec
+
+fn variable(g: game.Game,name: str?,write: num.Num?) -> num.Num? {
+	if let key = name {
+		if let v = write { triggers._set_var(g,key,v) }
+		return triggers._var(g,key)
+	}
+	return none
+}
+
+fn add_var(g: game.Game,name: str?,amount: num.Num) {
+	let key = name??""
+	triggers._set_var(g,key,triggers._var(g,key)+amount)
+}
+
+fn player_slots(g: game.Game) -> int = sides.slots(g)
+
+// A size_t index outside the array never wraps into a valid entry.
+fn _index(x: long) -> int = x<0||x>2147483647 ? -1 : int(x)
+
+// Raw stock bypasses storage limits. The additive action goes through the full economy.
+fn stock(g: game.Game,player,res: long,write: num.Num?) -> num.Num {
+	if let amount = write { triggers._set_stock(g,_index(player),_index(res),amount) }
+	return triggers._stock(g,_index(player),_index(res))
+}
+
+fn add_resource(g: game.Game,player,res: int,amount: num.Num) {
+	let index = res&65535
+	if index<len(core.rules(g).resources) { core.add_resource(g,player&255,index,amount) }
+}
+
+fn researched(g: game.Game,player,tech: long) -> bool =
+	player>=0&&player<player_slots(g)&&triggers._researched(g,int(player),_index(tech))
+
+fn research(g: game.Game,player,tech: long) {
+	if player<0||player>=player_slots(g) { return }
+	let known = sides.of(g,g.player_economy,player).researched
+	if tech<0||tech>=len(known) { return }
+	known[int(tech)] = 1
+	core.recompute_mods(g,int(player)&255)
+}
+
+fn set_type_disabled(g: game.Game,player,kind: long,off: bool) {
+	if player<0||player>=player_slots(g) { return }
+	let disabled = sides.of(g,g.player_economy,player).type_disabled
+	if kind>=0&&kind<len(disabled) { disabled[int(kind)] = off ? 1 : 0 }
+}
+
+// A trigger may set negative HP or raise it above the type maximum.
+fn hp(g: game.Game,e: pools.Entity,write: num.Num?) -> num.Num? {
+	let i = pools.row(g.unit,e)
+	if i<0 { return none }
+	if let amount = write { g.unit.data[i].hp = amount }
+	return g.unit.data[i].hp
+}
+
+fn add_unit_flags(g: game.Game,e: pools.Entity,flags: int) {
+	let i = pools.row(g.unit,e)
+	if i>=0 { g.unit.data[i].flags = g.unit.data[i].flags|(flags&255) }
+}
+
+fn stat(g: game.Game,e: pools.Entity,kind: kinds.Stat) -> num.Num = core.stat(g,e,kind)
+
+fn deal_damage(g: game.Game,e: pools.Entity,amount: num.Num,kind: int,source: pools.Entity?,source_owner: int) {
+	combat.deal_damage(g,e,amount,kind&65535,source??pools.nobody(),source_owner&255,none)
+}
+
+fn add_buff(g: game.Game,e: pools.Entity,kind: kinds.Stat,add,mul: num.Num,until: long) {
+	triggers._buff(g,e,kind,add,mul,until&4294967295,kinds.NO_TYPE)
+}
+
+fn set_owner(g: game.Game,e: pools.Entity,player: int) {
+	let i = pools.row(g.owner,e)
+	if i>=0 { g.owner.data[i].player = player&255 }
+}
+
+// Intern the text only. The caller decides when to emit the event.
+fn message_index(g: game.Game,text: str?) -> long = triggers._message(g,text??"")
+
+fn add_score(g: game.Game,team: long,amount: num.Num) {
+	let list = core.state(g).score
+	if team>=0&&team<len(list) { list[int(team)] += amount }
+}
+
+fn set_tickets(g: game.Game,team: long,amount: num.Num) {
+	let list = core.state(g).tickets
+	if team>=0&&team<len(list) { list[int(team)] = amount }
+}
+
+fn set_region_owner_by_name(g: game.Game,name: str?,owner: int) {
+	triggers.set_region_owner_by_name(g,name??"",owner&255)
+}
+fn regions_owned(g: game.Game,player: long) -> int = player>=0&&player<=255 ? state.regions_owned(g,int(player)) : 0
+fn nearest_enemy_structure(g: game.Game,owner: int,from: vec.V3) -> vec.V3? = triggers._nearest_structure(g,owner&255,from)
+
+fn cast_player_ability(g: game.Game,player,index: int,at: vec.V3,unit: pools.Entity?,free: bool) {
+	if index<0||index>=len(core.rules(g).player_abilities) { return }
+	triggers.cast_player_ability(g,player&255,index,at,unit??pools.nobody(),free)
+}
+
+fn reset_cooldowns(g: game.Game,player: long) { triggers.reset_cooldowns(g,_index(player)) }
+fn set_production(g: game.Game,e: pools.Entity,amount: num.Num) { triggers.set_production(g,e,amount) }
+fn hostile(g: game.Game,a,b: int) -> bool = core.hostile(g,a&255,b&255)
