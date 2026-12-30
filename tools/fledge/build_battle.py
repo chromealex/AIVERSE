@@ -115,7 +115,7 @@ def stage_rules(folder, module, project, rules_map=None):
     shutil.copyfile(module, folder / "project_rules.fdg")
 
 
-NETWORK = ("battle", "server", "netbot", "voxel-server")
+NETWORK = ("battle", "server", "netbot", "voxel-server", "actor-server")
 
 
 def stage_host(folder, app):
@@ -126,6 +126,8 @@ def stage_host(folder, app):
         for name in ("SocketHost.c", "NativeCall.c", "AppleCalls.c"):
             stage(SYSTEM / name, folder)
     entry = ROOT / "apps" / app / "fledge/main.fdg"
+    if app == "actor-server":
+        entry = ROOT / "apps/actor/fledge/server.fdg"
     if app == "voxel-server":
         entry = ROOT / "games/voxel-sandbox/apps/fledge/server.fdg"
     if app == "community":

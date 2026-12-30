@@ -3,6 +3,13 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-actor-probe.md",
+    "apps/actor/fledge/probe.fdg",
+    "docs/agent-handoffs/fledge-apps-actor-server.md",
+    "apps/actor/fledge/server.fdg",
+    "engine/fledge/game/actor_server.fdg",
+    "tests/fledge/modules/actor_server_test.fdg",
+    "tests/tools/fledge_actor_server.py",
     "docs/agent-handoffs/fledge-apps-actor-admission.md",
     "engine/fledge/game/actor_admission.fdg",
     "tests/fledge/modules/actor_admission_test.fdg",

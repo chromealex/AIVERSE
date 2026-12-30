@@ -1,0 +1,95 @@
+// apps/actor/server.cpp. GPU-TWIN and SIMD exempt for serial CLI validation,
+// connection routing and the real-time step budget.
+use actor_project
+use game/actor_admission as admission
+use game/actor_authority as authority
+use game/actor_rules
+use game/actor_wire as wire
+use game/headless_actor as arena
+use game/match_run as run
+use game/match_setup as setup
+use game_data as data
+use headless_options as decimal
+use net_conn as net
+
+struct Args {
+	project,file,audience:str
+	port:int
+	ticks:long
+	seed:u64
+	loopback:bool
+}
+
+fn _number(s:str,limit:u64,why:str) -> u64! {
+	if len(s)==0||decimal._digits(s,0)!=len(s) { fail(why) }
+	if let n = decimal._integer("",s,false) { if n<=limit { return n } }
+	fail(why)
+}
+
+fn parse(words:[str]) -> Args! {
+	let a = Args {project:"examples/actor/arena",file:"",audience:"",port:27100,ticks:0,seed:1,loopback:false}
+	var i = 0
+	while i<len(words) {
+		let k = words[i]
+		i++
+		if k=="--loopback" { a.loopback = true; continue }
+		if i>=len(words) { fail("missing argument for "+k) }
+		let v = words[i]
+		i++
+		if k=="--project" { a.project = v }
+		else if k=="--admission-file" { a.file = v }
+		else if k=="--audience" { a.audience = v }
+		else if k=="--world-seed" { a.seed = _number(v,0xffffffffffffffff,"invalid simulation seed")? }
+		else if k=="--ticks" { a.ticks = long(_number(v,4294967295,"invalid numeric argument")?) }
+		else if k=="--port" {
+			a.port = int(_number(v,65534,"invalid numeric argument")?)
+			if a.port==0 { fail("invalid numeric argument") }
+		} else { fail("unsupported actor server option "+k) }
+	}
+	return a
+}
+
+struct Server {
+	game:authority.Server
+	gate:admission.Host
+	slots:admission.Slots
+	limit:long
+	accumulated,interval:f64
+}
+
+fn open(a:Args,read:fn(str)->str!) -> Server! {
+	let gate = admission.host(a.file,a.audience)?
+	let p = actor_project.read_project(read,0)?
+	let rules = data.parse(p.rules)?
+	let level = data.parse(p.map_)?
+	let config = actor_rules.read(p.rules)?
+	if config.mode!="deathmatch"||setup.grid_content(rules,level)||data.has_name(level,"world") {
+		fail("actor server requires a nonpersistent character-only deathmatch")
+	}
+	let wish = setup.Wish {rules:p.rules,map_:p.map_,seed:a.seed,rate:config.rate,
+		delay:0,ways:-1,host:none,script:none,record:false,role:run.Role.Authority}
+	let m = arena.arena(wish,level,read)?
+	if !wire.supported(m.h) { fail("unsupported actor snapshot content") }
+	let s = authority.server(m.r,m.h,wire.content(rules,level))
+	let slots = admission.Slots {count:s.h.people.count,occupied:i=>authority.occupied(s,i),
+		attach:(i,c)=>authority.attach(s,i,c),poll:now=>authority.poll(s,now)}
+	return Server {game:s,gate,slots,limit:a.ticks,accumulated:0.0,interval:1000.0/f64(config.rate)}
+}
+
+fn running(s:Server) -> bool = s.limit==0||s.game.m.g.tick<s.limit
+
+fn update(s:Server,now,utc,elapsed:long,udp,ws:[net.Conn]) -> ! {
+	admission.poll(s.gate,s.slots,now,utc,udp,ws)
+	s.accumulated += f64(max(long(0),elapsed))
+	for _ in 0..8 {
+		if !running(s)||s.accumulated<s.interval { break }
+		if !authority.step(s.game) { s.accumulated = 0.0; break }
+		if !wire.supported(s.game.h) { fail("unsupported actor snapshot content") }
+		s.accumulated -= s.interval
+	}
+}
+
+fn close(s:Server) {
+	for p in s.gate.gate.pending { p.pipe.close() }
+	for p in s.game.peers { p.conn.close() }
+}

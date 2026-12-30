@@ -911,3 +911,13 @@ replays and rollback in the compiled headless runners.
 Actor server admission. Match apps/actor/server.cpp's one-second table
 reload, revocation, per-poll reservations and open-server allocation.
 Use the same gate on both transports and check lease expiry after edits.
+
+Standalone actor server. Stage an explicit actor-server entry through
+build_battle.py. Connect both listeners, admission reload and the actor
+authority for nonpersistent character-only deathmatch. Refuse projects
+outside that protocol. Verify a real native client, renewal and revocation.
+
+Actor client acceptance. Port SessionProbe.cpp remote for the supported
+deathmatch arena. Run the Fledge client against the native host and
+the Fledge host on UDP and WebSocket. Add explicit CMake targets to the
+standalone network build without changing the existing actor defaults.
