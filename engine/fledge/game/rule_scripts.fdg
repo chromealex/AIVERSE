@@ -242,8 +242,9 @@ fn data(g: game.Game, e: pools.Entity) -> tables.Table {
 	return pools.alive(g.living, e) ? pools.place(p, e, tables.table()) : tables.table()
 }
 fn has_data(g: game.Game, e: pools.Entity, key: str) -> bool {
+	if !pools.alive(g.living,e) { return false }
 	if let s = of(g) {
-		if let t = pools.find(s.data, e) { return tables.holds(t, key) }
+		if let t = pools.find(s.data, e) { return tables.holds(t, tables.lookup_name(key)) }
 	}
 	return false
 }
@@ -252,7 +253,12 @@ fn clear_data(g: game.Game, e: pools.Entity) { pools.drop(_of(g).data, e) }
 // The action `name` after some seconds, at least a tick from now. It survives a save.
 fn after(g: game.Game, seconds: num.Num, name: str, arg: tables.Value) {
 	let s = _of(g)
-	let t = Timer { tick: g.tick+max(1, num.cut(num.times(seconds, g.tick_rate))), seq: s.next_seq, name, arg: str(tables.bytes(arg)) }
+	var encoded = ""
+	if !tables.is_nothing(arg) {
+		if let bytes = tables.strict_bytes(arg) { encoded = bytes }
+		else why { mistake(g,"after: argument can't be stored: "+why); return }
+	}
+	let t = Timer { tick: g.tick+max(1, num.cut(num.times(seconds, g.tick_rate))), seq: s.next_seq, name, arg: encoded }
 	s.next_seq += 1
 	var i = 0
 	while i<len(s.timers)&&s.timers[i].tick<=t.tick { i += 1 }
@@ -591,16 +597,21 @@ fn new_call(g: game.Game) -> Call {
 }
 fn call_with(g: game.Game, args: json_tree.Tree, player: int, unit: pools.Entity, at: vec.V3, trigger: str) -> Call {
 	let c = new_call(g)
-	c.args = _args(args)
+	c.args = _args(g,args)
 	c.player = player
 	c.unit = pools.alive(g.living, unit) ? unit : pools.nobody()
 	c.at = at
 	c.trigger = trigger
 	return c
 }
-fn _args(j: json_tree.Tree) -> tables.Table = match tables.of_json(j) {
-	Group(t) => t
-	_ => tables.table()
+fn _args(g:game.Game,j:json_tree.Tree) -> tables.Table {
+	if let v = tables.push_json(j) {
+		match v {
+			Group(t) => return t
+			_ => {}
+		}
+	} else why { mistake(g,why) }
+	return tables.table()
 }
 
 fn _unknown(s: Scripts, name: str, tick: long) {
@@ -634,7 +645,7 @@ fn queue_effect(g: game.Game, s: Scripts, name: str, args: json_tree.Tree, ctx: 
 	c.unit = ctx.caster
 	c.target = ctx.target_
 	c.at = ctx.point
-	c.args = _args(args)
+	c.args = _args(g,args)
 	c.scale = ctx.scale
 	c.source_type = ctx.source_type<len(types) ? types[ctx.source_type].id : ""
 	c.targets = targets
@@ -871,7 +882,7 @@ fn io(a: archive.Archive, s: Scripts, seats: int, own: bool) {
 		return
 	}
 	let bytes = archive.text(a, a.writing ? tables.as_bytes(s.state) : "")
-	if !a.writing { s.state = tables.table_of(bytes) }
+	if !a.writing { tables.restore(s.state,tables.table_of(bytes)) }
 	s.started = archive.flag(a, s.started)
 	s.disabled = _list(a, s.disabled, 1, () => 0, x => archive.small(a, x, 1))
 	s.unknown = _list(a, s.unknown, 8, () => "", x => archive.text(a, x))
@@ -924,6 +935,8 @@ fn io_data(g: game.Game, a: archive.Archive, s: Scripts) {
 		}
 		return
 	}
+	let previous:{u64:tables.Table} = {}
+	for i in 0..len(s.data.owner) { previous[pools.packed(s.data.owner[i])] = s.data.data[i] }
 	pools.empty(s.data)
 	for _ in 0..n {
 		let e = archive.entity(a, pools.nobody())
@@ -933,6 +946,10 @@ fn io_data(g: game.Game, a: archive.Archive, s: Scripts) {
 			archive.fail(a)
 			return
 		}
-		pools.place(s.data, e, t)
+		if has(previous,pools.packed(e)) {
+			let old = previous[pools.packed(e)]
+			tables.restore(old,t)
+			pools.place(s.data,e,old)
+		} else { pools.place(s.data,e,t) }
 	}
 }

@@ -9,28 +9,6 @@ use game/tables
 fn _give(words:[long],t:tables.Table) { wire.give_str(words,tables.as_bytes(t)) }
 fn _take(row:wire.Row) -> tables.Table = tables.table_of(wire.take_str(row))
 
-// Existing handlers can retain a table or one of its children. Refresh
-// surviving groups at the same path and discard keys added after capture.
-fn _restore(t,from:tables.Table) {
-	_restore_keys(t.by_number,from.by_number)
-	_restore_keys(t.by_name,from.by_name)
-}
-
-fn _restore_keys[K:key](dest,src:{K:tables.Value}) {
-	for k in keys(dest) { if !has(src,k) { remove(dest,k) } }
-	for k in keys(src) {
-		match src[k] {
-			Group(fresh) => {
-				match get(dest,k,tables.Nothing) {
-					Group(old) => _restore(old,fresh)
-					_ => dest[k] = src[k]
-				}
-			}
-			_ => dest[k] = src[k]
-		}
-	}
-}
-
 // Keep the same ownership split as rule_scripts.hash and hash_data.
 // The player clocks exist even when only native commands are present.
 fn keep(g:game.Game,words:[long]) {
@@ -60,7 +38,7 @@ fn restore(g:game.Game,row:wire.Row) {
 	if let s = script.of(g) {
 		wire.fill_list_list_long(row,s.ready)
 		if pairs.the(g.core.script).user {
-			_restore(s.state,_take(row))
+			tables.restore(s.state,_take(row))
 			s.started = wire.next(row)!=0
 			wire.fill_list_int(row,s.disabled)
 			wire.fill_list_str(row,s.unknown)
@@ -77,6 +55,6 @@ fn restore(g:game.Game,row:wire.Row) {
 			}
 			s.next_seq = wire.next(row)
 		}
-		wire.fill_pool(row,s.data,_take,(r,items,i)=>_restore(items[i],_take(r)))
+		wire.fill_pool(row,s.data,_take,(r,items,i)=>tables.restore(items[i],_take(r)))
 	}
 }

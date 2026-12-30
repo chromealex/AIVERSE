@@ -892,3 +892,9 @@ Register native configuration migrations on the legacy module's own
 state. Fold archived changes against the corresponding linked version.
 Cover refusals, shared rollback and load without duplicate migration.
 See [configuration checks](../agent-handoffs/fledge-world-native-config.md).
+
+### Script data tables
+
+Match Script.cpp ordering, nesting limits, boolean keys and direct key
+probes in serialized tables. Preserve nested references through snapshot
+and archive restoration. See [script data checks](../agent-handoffs/fledge-world-script-blob.md).
