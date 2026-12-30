@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Headless map grid and fields](../agent-handoffs/fledge-sim-grid-host.md) | `game/map_grid.fdg`, `field_start.fdg`, `game/grid_fields.fdg` | Signed corners, field layer parsing, blocking, hooks and saves |
 | [Gather Lab public snapshot](../agent-handoffs/fledge-sim-gather-presentation.md) | `game/gather_presentation.fdg` | CommunityPresentation spectator data and visibility checks |
 | [Voxel host clock and public helpers](../agent-handoffs/fledge-sim-voxel-host.md) | `game/voxel_match.fdg` and player, action and roster modules | VoxelGame host access, action deadlines, motor step, daylight and archive helpers |
 | [Bunker Wars headless comparison](../agent-handoffs/fledge-sim-headless-bw.md) | `tests/tools/fledge_headless_bw.py` | Twin Valleys bot commands, checksums and exchanged save files |
@@ -388,6 +389,10 @@ Slow for now, to be tuned at the end (600 steps, seconds, C scalar / SSE / Fledg
 plate 0.304 / 0.176 / 0.417. One thread only.
 
 ## Ready, waits for its callers
+
+- `engine/game/MapGrid.cpp`: `game/map_grid.fdg`, `game/battle_map.fdg`, `game/ground_setup.fdg`, `map_cells.fdg`, `map_ways.fdg`
+- `engine/game/GridFields.cpp`: `game/grid_fields.fdg`, `game/grid_field_setup.fdg`, `map_fields.fdg`
+- `engine/game/GridFieldData.cpp`: `game/outside.fdg`, `rules_fields.fdg`, `field_start.fdg`, `map_fields.fdg`
 
 - `examples/native/universal_ai_gather/native/CommunityPresentation.h`: `game/gather_presentation.fdg`
 

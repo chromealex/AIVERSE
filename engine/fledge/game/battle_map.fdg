@@ -99,8 +99,11 @@ fn _apply(map_, layer: data.Node, t: tiles.Tiles) -> ! {
 
 fn prepare(text: str, read: fn(str) -> str!) -> data.Node! {
 	var m = data.parse(text)?
-	for body in data.member(data.member(m, "world"), "bodies").items {
-		_corners(body, "world body '"+data.text_in(body, "id", "")+"' ", read)?
+	let bodies = data.member(data.member(m, "world"), "bodies")
+	if bodies.kind==data.LIST {
+		for body in bodies.items {
+			_corners(body, "world body '"+data.text_in(body, "id", "")+"' ", read)?
+		}
 	}
 	_corners(m, "", read)?
 	if data.member(m, "generate").kind==data.OBJECT {

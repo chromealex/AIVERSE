@@ -3,6 +3,10 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/battle_map.fdg",
+    "engine/fledge/field_start.fdg",
+    "tests/fledge/modules/grid_host_test.fdg",
+    "docs/agent-handoffs/fledge-sim-grid-host.md",
     "engine/fledge/game/gather_presentation.fdg",
     "engine/fledge/game/gather_module.fdg",
     "tests/fledge/modules/gather_presentation_test.fdg",

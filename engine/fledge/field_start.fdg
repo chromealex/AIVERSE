@@ -1,5 +1,6 @@
 // What a field of a grid holds when a match starts, out of the description of the field in the document of a map: "values", then "fill".
 use game_data as data
+use data_fields
 use game_rows as doc
 use map_fields
 use real
@@ -15,6 +16,25 @@ struct Start {
 
 fn _raw[T: real.Real](s: Start, v: T) -> int = int(min(max(s.fixed ? real.steps(v) : real.floored(v), -2147483648), 2147483647))
 
+// GridFieldData.cpp casts strtol's result to int only after consuming
+// the signed decimal prefix. Missing digits select layer zero.
+fn _index(key: str) -> int {
+	let bytes = data.bytes_of(key)
+	var i = 0
+	while i<len(bytes)&&(bytes[i]==' '||bytes[i]>=9&&bytes[i]<=13) { i++ }
+	let negative = i<len(bytes)&&bytes[i]=='-'
+	if negative||i<len(bytes)&&bytes[i]=='+' { i++ }
+	let start = i
+	while i<len(bytes)&&bytes[i]>='0'&&bytes[i]<='9' { i++ }
+	if i==start { return 0 }
+	let small = target.os=="windows"||target.arch=="wasm32"||target.arch=="x86"||target.arch=="arm"
+	if let v = data_fields._whole(bytes,negative ? start-1 : start,i) {
+		return rules.int_of(small ? max(-2147483648,min(v,2147483647)) : v)
+	}
+	if small { return negative ? -2147483648 : 2147483647 }
+	return negative ? 0 : -1
+}
+
 // All numbers, layer after layer. `own`: the description, `wide` and `high`: cells of the map.
 fn values[T: real.Real](b: rules.Book[T], s: Start, own: doc.At, wide, high: int) -> [int]! {
 	let w = (wide+s.resolution-1)/s.resolution
@@ -26,7 +46,7 @@ fn values[T: real.Real](b: rules.Book[T], s: Start, own: doc.At, wide, high: int
 	let given = rules.at(b, own, "values")
 	if rules.is_text(b, given) { _layer(s, 0, rules.as_text(b, given, ""), cells, out, where)? }
 	if rules.is_object(b, given) {
-		for m in rules.members(b, given) { _layer(s, rules.leading(m.name), rules.as_text(b, m.value, ""), cells, out, where)? }
+		for m in rules.members(b, given) { _layer(s, _index(m.name), rules.as_text(b, m.value, ""), cells, out, where)? }
 	}
 	let f = map_fields.MapField { w, h, layers: s.layers, across: 0, down: 0, usual: s.usual, least: s.least, most: s.most, stops: 0 }
 	let board = map_fields.board(f, -1, out, [], [], [], [], map_fields.start())

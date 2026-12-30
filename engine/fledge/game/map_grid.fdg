@@ -20,7 +20,6 @@ use game/path_request_queue
 use game/pools
 use game/search_frontier
 use game/surface
-use game/texts
 use game/vec
 
 const CELL_GROUND = 1
@@ -1696,12 +1695,13 @@ fn slope_units(rise: num.Num) -> int {
 }
 
 fn encode_corners(c: [i16]) -> str {
-	var out = texts.many(len(c)*2, 0)
+	let out:[u8] = array(len(c)*2,0)
 	for i in 0..len(c) {
-		out = texts.with_byte(out, 2*i, c[i]&0xff)
-		out = texts.with_byte(out, 2*i+1, c[i]>>8)
+		let value = int(c[i])&65535
+		out[2*i] = value&255
+		out[2*i+1] = value>>8
 	}
-	return out
+	return str(out)
 }
 
 fn cell_flags_from_char(c: int) -> int {
