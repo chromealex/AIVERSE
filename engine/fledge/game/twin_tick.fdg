@@ -15,13 +15,17 @@ const STRING = 3
 const FIXED = 4
 const LIST = 5
 
-struct Value { kind:int, n:long, text:str, items:[long]? }
+// A Lua table has identity independently of its backing row. A local
+// assignment aliases this object. Each state read wraps the row afresh.
+struct Row { items:[long], shared:bool }
+struct Value { kind:int, n:long, text:str, items:Row? }
 struct Local { name:str, value:Value }
 struct Hook {
 	module_id:str
 	logged:{str:bool}
 	bodies:{str:syntax.Node}
 	cmd:command.Command?
+	units, args:Value?
 	answer:Value
 	fields:{str:long}
 	arrays:{str:[long]}
@@ -67,7 +71,7 @@ fn prepare_all(bodies:{str:syntax.Node},fields:{str:long}) -> Hook! {
 		if name=="script_command" { push(names,"id") }
 		_check(bodies[name],names,0)?
 	}
-	return Hook {module_id:"",logged:{},bodies,cmd:none,answer:_nil(),fields,arrays:{},locals:[],budget:0,errors:0,last:""}
+	return Hook {module_id:"",logged:{},bodies,cmd:none,units:none,args:none,answer:_nil(),fields,arrays:{},locals:[],budget:0,errors:0,last:""}
 }
 
 fn _spend(h:Hook) -> ! {
@@ -107,7 +111,37 @@ fn _raw(x:Value) -> long! {
 	return num.steps(num.of(n))
 }
 
-// NativeLua.cpp pushCommand builds a read-only view for this call.
+fn _list(items:[long],id:long,shared:bool) -> Value {
+	return Value {kind:LIST,n:id,text:"",items:Row {items,shared}}
+}
+
+fn _row(v:Value) -> Row! {
+	if let r = v.items { return r }
+	fail("integer array expected")
+}
+
+// Only dense integer tables can enter NativeState. Allow replacement,
+// append and removal of the last element, never sparse allocation.
+fn _edit(row:Row,index:long,value:Value) -> ! {
+	let n = len(row.items)
+	if index<1||index>long(n)+1 { fail("dense array index expected") }
+	if value.kind==NIL {
+		if index>n { return }
+		if index!=n { fail("cannot leave a hole in a dense array") }
+	} else {
+		if value.kind!=INTEGER { fail("integer expected") }
+		if index>1048576 { fail("more than 1048576 values") }
+	}
+	if row.shared {
+		row.items = row.items[..]
+		row.shared = false
+	}
+	if value.kind==NIL { pop(row.items) }
+	else if index>n { push(row.items,value.n) }
+	else { row.items[int(index)-1] = value.n }
+}
+
+// NativeLua.cpp pushCommand builds a private table for this call.
 // Entity bits are preserved even when the generation sets the sign bit.
 fn _command(h:Hook,g:game.Game,node:syntax.Node,c:command.Command) -> Value! {
 	let name = node.text
@@ -123,6 +157,16 @@ fn _command(h:Hook,g:game.Game,node:syntax.Node,c:command.Command) -> Value! {
 	if name=="z" { return _fixed(num.steps(c.point.z)) }
 	if name!="args"&&name!="units" { fail("unknown command field "+name) }
 	let units = name=="units"
+	let cached = units ? h.units : h.args
+	if let table = cached {
+		let row = _row(table)?
+		if node.op=="cmd_size" { return _number(len(row.items)) }
+		if node.op=="cmd_item" {
+			let i = _integer(_expr(h,g,node.args[0])?)?
+			return i>=1&&i<=len(row.items) ? _number(row.items[int(i)-1]) : _nil()
+		}
+		return table
+	}
 	let n = units ? len(c.units) : len(c.args_)
 	if node.op=="cmd_size" { return _number(n) }
 	if node.op=="cmd_item" {
@@ -133,7 +177,9 @@ fn _command(h:Hook,g:game.Game,node:syntax.Node,c:command.Command) -> Value! {
 	}
 	// The command table holds one list for each field throughout the call.
 	let items = units ? map(c.units,e=>unchecked(long(pools.packed(e)))) : c.args_[..]
-	return Value {kind:LIST,n:units ? -1 : -2,text:"",items}
+	let table = _list(items,units ? -1 : -2,false)
+	if units { h.units = table } else { h.args = table }
+	return table
 }
 
 fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
@@ -149,10 +195,16 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 	if op=="int" { return _number(long(name)) }
 	if op=="string" { return _text(name) }
 	if op=="nil" { return _nil() }
+	if op=="length"||op=="index" {
+		let row = _row(_expr(h,g,node.args[0])?)?
+		if op=="length" { return _number(len(row.items)) }
+		let i = _integer(_expr(h,g,node.args[1])?)?
+		return i>=1&&i<=len(row.items) ? _number(row.items[int(i)-1]) : _nil()
+	}
 	if op=="list" {
 		let items:[long] = []
 		for arg in node.args { push(items,_integer(_expr(h,g,arg)?)?) }
-		return Value {kind:LIST,n:h.budget,text:"",items}
+		return _list(items,h.budget,false)
 	}
 	if op=="array"||op=="size"||op=="item" {
 		if !has(h.arrays,name) {
@@ -165,9 +217,8 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 			let index = _integer(_expr(h,g,node.args[0])?)?
 			return index>=1&&index<=len(items) ? _number(items[int(index-1)]) : _nil()
 		}
-		// NativeLua returns a fresh table. Values are immutable here, so
-		// only the identity is fresh. Each expression spends a budget unit.
-		return Value {kind:LIST,n:h.budget,text:"",items}
+		// A fresh identity per read. Detach the contents only on mutation.
+		return _list(items,h.budget,true)
 	}
 	if op=="field" {
 		if !has(h.fields,name) { return _nil() }
@@ -246,13 +297,19 @@ fn _block(h:Hook,g:game.Game,body:syntax.Node) -> bool! {
 			while at>=0&&h.locals[at].name!=node.text { at-- }
 			if at<0 { fail("global '"+node.text+"': a Lua twin keeps no state of its own, store it in s.v / s.a") }
 			h.locals[at].value = value
+		} else if node.op=="edit" {
+			let row = _row(_expr(h,g,node.args[0])?)?
+			let i = _integer(_expr(h,g,node.args[1])?)?
+			let value = _expr(h,g,node.args[2])?
+			_edit(row,i,value)?
 		} else if node.op=="store" {
 			let value = _expr(h,g,node.args[0])?
 			if value.kind==NIL {
 				if has(h.arrays,node.text) { remove(h.arrays,node.text) }
-			} else if let items = value.items {
-				if len(items)>1048576 { fail("s.a."+node.text+": more than 1048576 values") }
-				h.arrays[node.text] = items
+			} else if let row = value.items {
+				if len(row.items)>1048576 { fail("s.a."+node.text+": more than 1048576 values") }
+				h.arrays[node.text] = row.items
+				row.shared = true
 			} else { fail("s.a."+node.text+": table of integers expected") }
 		} else if node.op=="set" {
 			let value = _expr(h,g,node.args[0])?
@@ -283,6 +340,8 @@ fn invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?) -> bool {
 	}
 	while len(h.locals)>0 { pop(h.locals) }
 	h.cmd = none
+	h.units = none
+	h.args = none
 	h.answer = _nil()
 	return accepted
 }

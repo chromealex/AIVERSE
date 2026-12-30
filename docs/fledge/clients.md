@@ -1033,6 +1033,12 @@ Represent `s.a` reads, indexed expressions, length, list literals and
 whole-array assignments in the tick tree. Keep key limits and reject
 unsupported writes as covered by [the array syntax checks](../agent-handoffs/fledge-clients-twin-arrays.md).
 
+### Edit local copies of twin arrays
+
+The hook importer supports length, indexed reads and dense integer edits of
+local arrays. A write to the native state still requires whole-array assignment.
+See [the copy checks](../agent-handoffs/fledge-clients-twin-copies.md).
+
 ### Read twin command hooks
 
 Accept the four current NativeLua hook signatures in one bounded source.
