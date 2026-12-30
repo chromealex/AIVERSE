@@ -832,3 +832,7 @@ Cover components and resources installed by project modules outside the
 built-in world snapshot. Use the existing schema readers after restoring
 entities, both for ordinary moments and on the first write to a shared one.
 Check the checksum after rewind and after rejecting a damaged save.
+
+Native presentation callbacks. Follow Native.cpp in registration order,
+separate typed viewer authorization from legacy state, isolate snapshots
+and candidate metadata, and keep the first component owner authoritative.

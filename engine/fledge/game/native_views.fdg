@@ -1,0 +1,72 @@
+// Native.cpp read-only module projections. GPU-TWIN and SIMD exempt
+// for ordered host callbacks and detached metadata.
+use game/native
+use game/simulation
+use game/pools
+use game_data as data
+use ecs_world as world
+
+// Producers close over the actual match. The viewer argument is only
+// meaningful for typed producers. The legacy callback receives no seat.
+struct Scene[T] {
+	viewers:{str:fn(int,[T])}
+	legacy:{str:fn([T])}
+}
+fn scene[T]() -> Scene[T] = Scene[T] { viewers:{}, legacy:{} }
+
+struct Views {
+	snapshots:{str:fn(int)->data.Node}
+	inspectors:{str:fn(pools.Entity,data.Node,data.Node)}
+	edits:{str:fn(str,str,data.Node,data.Node,data.Node)->bool}
+}
+
+fn views() -> Views = Views { snapshots:{}, inspectors:{}, edits:{} }
+
+fn bodies[T](m:native.NativeModules,v:Scene[T],viewer:int,seats:[simulation.PlayerInfo],store_count:int,out:[T]) {
+	for i in 0..len(m.entries) {
+		let id = m.entries[i].id
+		if !has(m.declared,id)||(m.declared[id]&native.HOOK_SCENE)==0 { continue }
+		if has(v.viewers,id) {
+			if viewer>0&&any(seats,p=>p.slot==viewer) {
+				let show = v.viewers[id]
+				show(viewer,out)
+			}
+		} else if i<store_count&&has(v.legacy,id) {
+			let show = v.legacy[id]
+			show(out)
+		}
+	}
+}
+
+fn snapshot(m:native.NativeModules,v:Views,viewer:int,seats:[simulation.PlayerInfo],id:str) -> data.Node {
+	if id==""||len(id)>128||viewer<=0||!any(seats,p=>p.slot==viewer)||!native.loaded(m,id)||!has(v.snapshots,id) { return data.nothing() }
+	let read = v.snapshots[id]
+	return data.twin(native.bounded_view(read(viewer)))
+}
+
+fn components(m:native.NativeModules,v:Views,living:world.Entities,e:pools.Entity,fields,schemas:data.Node) {
+	if !pools.alive(living,e)||fields.kind!=data.OBJECT||schemas.kind!=data.OBJECT { return }
+	for entry in m.entries {
+		if !has(v.inspectors,entry.id) { continue }
+		let inspect = v.inspectors[entry.id]
+		let reported = data.new_object()
+		let declared = data.new_object()
+		inspect(e,reported,declared)
+		native.append_components(fields,schemas,reported,declared)
+	}
+}
+
+// A declining handler cannot leak its partial edits into the next
+// candidate. The first accepting handler owns the result, even on error.
+fn writeback(m:native.NativeModules,v:Views,component,field:str,value,current:data.Node) -> data.Node? {
+	if component==""||field==""||current.kind!=data.OBJECT { return none }
+	for entry in m.entries {
+		if !has(v.edits,entry.id) { continue }
+		let update = v.edits[entry.id]
+		let candidate = data.twin(current)
+		if !update(component,field,data.twin(value),data.twin(current),candidate) { continue }
+		if candidate.kind!=data.OBJECT { return none }
+		return candidate
+	}
+	return none
+}
