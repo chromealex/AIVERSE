@@ -3,6 +3,9 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/bw_ai_state.fdg",
+    "tests/fledge/modules/bw_ai_state_test.fdg",
+    "docs/agent-handoffs/fledge-clients-bw-ai-state.md",
     "engine/fledge/game/actor_save.fdg",
     "engine/fledge/game/actor_vehicles.fdg",
     "tests/fledge/modules/shared_cars_test.fdg",
