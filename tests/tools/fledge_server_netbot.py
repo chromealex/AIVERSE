@@ -75,7 +75,31 @@ def wait_for(root, name, pattern, processes):
     raise RuntimeError(f"timed out waiting for {name}")
 
 
-def check_match(root, server, netbot, joiner=None, readers=()):
+def check_queue(root, netbot, udp):
+    args = [netbot, "--project", "game", "--server", f"udp://127.0.0.1:{udp}",
+            "--clients", "2", "--queue", "1v1", "--matches", "2"]
+    with child(root, "players", args) as pair:
+        code = pair.wait(timeout=30)
+    text = log(root, "players")
+    if code or "DESYNC:" in text or "error:" in text:
+        raise RuntimeError(f"queue clients failed with status {code}")
+    slots = []
+    for name in ("Bot1", "Bot2"):
+        events = re.findall(rf"^\[{name}\] (match .*?)$", text, re.MULTILINE)
+        if len(events) != 4 or events[1::2] != ["match over, winner team 1"] * 2:
+            raise RuntimeError(f"expected exactly two results for {name}")
+        taken = []
+        for start in events[::2]:
+            match = re.fullmatch(r"match started on Island, slot ([12])", start)
+            if not match:
+                raise RuntimeError(f"missing start for {name}")
+            taken.append(match[1])
+        slots.append(taken)
+    if any(set(round_slots) != {"1", "2"} for round_slots in zip(*slots)):
+        raise RuntimeError("duplicate match slot")
+
+
+def check_match(root, server, netbot, joiner=None, readers=(), repeat=False):
     udp, web = ports()
     args = [server, "--loopback", "--udp-port", str(udp), "--ws-port", str(web)]
     common = ["--project", "game", "--server"]
@@ -86,6 +110,8 @@ def check_match(root, server, netbot, joiner=None, readers=()):
     with child(root, "server", args) as host:
         try:
             wait_for(root, "server", rf": udp {udp}, websocket {web}, ", [host])
+            if repeat:
+                check_queue(root, netbot, udp)
             with ExitStack() as stack:
                 first = stack.enter_context(child(root, "Udp", [
                     netbot, *common, f"udp://127.0.0.1:{udp}", "--name", "Udp", "--create", "Island"]))
@@ -139,18 +165,21 @@ def main():
     parser.add_argument("netbot", type=Path)
     parser.add_argument("--joiner", type=Path)
     parser.add_argument("--headless", type=Path, action="append", default=[])
+    parser.add_argument("--repeat", action="store_true", help="run two queue rounds before the mixed room")
     args = parser.parse_args()
+    if args.repeat and args.headless:
+        parser.error("--repeat needs a separate room from the single-recording test")
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)
         project(root, tiled=bool(args.headless))
         try:
             readers = [program.resolve() for program in args.headless]
             check_match(root, args.server.resolve(), args.netbot.resolve(),
-                        args.joiner.resolve() if args.joiner else None, readers)
+                        args.joiner.resolve() if args.joiner else None, readers, args.repeat)
             if readers:
                 playback(root, readers)
         except (RuntimeError, subprocess.TimeoutExpired) as exc:
-            for name in ("server", "Udp", "Web"):
+            for name in ("server", "players", "Udp", "Web"):
                 if (root / name).exists():
                     print(f"[{name}]\n" + log(root, name)[-3000:].replace(work, "."))
             raise SystemExit("match timed out" if isinstance(exc, subprocess.TimeoutExpired) else str(exc))

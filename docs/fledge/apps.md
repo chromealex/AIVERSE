@@ -1132,3 +1132,9 @@ and compare replay and resume with the Lua reference.
 Reproduce the native netbot stall on a private UDP queue with two
 clients requesting two matches. Require two ordered result pairs, no
 desyncs or errors, a bounded exit and clean shutdown of the local server.
+
+### Lua twin diagnostics from the executable
+
+Capture stderr from the original Income Lua sandbox in normal and quiet
+modes. Compare the standalone program on the same mixed stream of random
+draws, print values and game.log arguments, including the divergence report.
