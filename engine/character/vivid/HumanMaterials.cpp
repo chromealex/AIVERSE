@@ -854,6 +854,24 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
             }
             rough=std::lerp(rough,.82f,ice);
         }
+#if NEMI_VIVID_AGE
+        if(portrait && !bakeSize && value("skin.wetness")>.06f) {
+            // Three lanes in the shared UV frame, with a damp rim and a small
+            // convex glint. Keep the underlying mapped roughness and normal.
+            m.fixedLight.x=m.fixedLight.y=m.fixedLight.z=0;
+            const auto drops=g.add("skinRunoff");
+            const auto dx=g.add("expression",{uv,drops},Json::string(
+                "(a.x-0.84-floor(b/1024)*0.0001)/(0.0014+0.0026*b.w)"));
+            const auto dy=g.add("expression",{uv,drops},Json::string(
+                "(a.y-0.44-(b-floor(b/1024)*1024)/7500)/(0.001+0.0019*b.w)"));
+            const auto mask=g.add("expression",{dx,dy,drops},Json::string(
+                "(1-smoothstep(0.62,1,a*a+b*b))*step(1,c)*vec4(1,1,1,0)"));
+            const auto shine=g.add("expression",{dx,dy,mask},Json::string(
+                "dot(c,0.82*(1-smoothstep(0,0.19,(a+0.38)*(a+0.38)+(b+0.25)*(b+0.25)))+0.21*smoothstep(0.33,0.86,a))"));
+            color=g.add("expression",{color,mask,shine,drops},Json::string(
+                "a*(1-0.27*dot(b,1)*d.w)+c*d.w"));
+        }
+#endif
         m.roughness=rough;
         // SG_SURFACE assigns roughness after PBR sampling. Leave that output
         // unset for mapped skin so the native factor multiplies the atlas.

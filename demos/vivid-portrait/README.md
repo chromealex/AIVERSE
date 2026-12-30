@@ -36,3 +36,8 @@ stores mesh data for multiple appearances in a shared binary, so the preload
 is large. Keep generated files out of source control. The demo samples a held pose
 at 12 ticks per edit and restores the authored profile on release. The native
 gesture API also accepts a time history including free recovery ticks.
+
+At 20 °C set the initial moisture to maximum and watch the cheeks. The three
+second sample sets the film level. Individual beads continue moving at that
+level until another exposure is selected. Compare two frames at −20 °C and
+again after reset. Neither frozen nor dry skin should show moving highlights.

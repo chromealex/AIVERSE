@@ -354,10 +354,31 @@ void test() {
         auto layered=skin;
         layered.values["portrait.age"]=90;
         layered.values["portrait.frost"]=.7f;
+        layered.values["skin.wetness"]=.3f;
         layered.values["portrait.pressLeft"]=.8f;
         layered.values["portrait.pressRight"]=.45f;
         applyHumanAppearance(m,layered);
         expect(m.materials[0].shaderGraph->nodes<=192,"contact, makeup and frost overflow");
+#if NEMI_VIVID_AGE
+        layered.values["portrait.frost"]=0;
+        layered.values["skin.wetness"]=.95f;
+        applyHumanAppearance(m,layered);
+        ActorMouth drops;
+        drops.bind(m);
+        const auto immutable=m.materials[0].shaderGraph;
+        const auto* start=drops.overrideFor(m,{},layered,nullptr,0);
+        expect(start && immutable->glsl.find("m_light.xyz")!=std::string::npos &&
+               immutable->msl.find("m.light.xyz")!=std::string::npos,"missing surface runoff");
+        const auto before=start->front().fixedLight;
+        const auto* running=drops.overrideFor(m,{},layered,&brow,.5);
+        expect(running && running->front().fixedLight.x!=before.x && running->front().eyeOptics.w>.8f &&
+               running->front().shaderGraph==immutable && m.materials[0].fixedLight.x==0,"beads lost expression or changed graph");
+        const auto pos=running->front().fixedLight.x;
+        expect(drops.overrideFor(m,{},layered,nullptr,0)->front().fixedLight.x==pos,"paused runoff advanced");
+        layered.values["skin.wetness"]=0;
+        applyHumanAppearance(m,layered);
+        expect(!drops.overrideFor(m,{},layered,nullptr,.1),"dry skin retained runoff");
+#endif
         for(float seed:{-.1f,.5f,65536.f}) {
             skin.values["skinGen.seed"]=seed;
             bool invalid=false;
@@ -388,6 +409,19 @@ void test() {
         FaceWeather exposure;
         for(int i=0;i<60;++i)exposure=stepFaceWeather(exposure,air,splash,.3f);
         const auto wet=weatherLook({},exposure);
+        expect(exposure.runoff.progress[0]>exposure.runoff.progress[1] &&
+               exposure.runoff.drift[0]>0,"LIQUA did not start wind-driven runoff");
+        FaceRunoff continuous{},split{};
+        advanceFaceRunoff(continuous,.85f,0,-8,1.);
+        for(int i=0;i<60;++i)advanceFaceRunoff(split,.85f,0,-8,1./60.);
+        expect(continuous.progress==split.progress && continuous.drift==split.drift &&
+               split.drift[2]<0,"frame-rate dependent runoff");
+        const auto intact=split;
+        bool invalidStep=false;
+        try{advanceFaceRunoff(split,.85f,0,-8,-.01);}catch(const std::invalid_argument&){invalidStep=true;}
+        expect(invalidStep && split.progress==intact.progress,"invalid runoff mutated state");
+        advanceFaceRunoff(split,0,0,-8,.1);
+        expect(length(faceBeadCoordinates(split,0,0))==0 && split.progress[1]==0,"dried beads survived");
         expect(wet.get("skin.wetness")>.85f && wet.get("portrait.wind")==3,"face exposure lost samples");
         const auto dry=stepFaceWeather(exposure,air,{},.3f);
         expect(dry.film<exposure.film,"film did not dry");

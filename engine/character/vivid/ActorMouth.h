@@ -2,6 +2,7 @@
 #include "HumanAppearance.h"
 #include "HumanMaterials.h"
 #include "Face.h"
+#include "FaceWeather.h"
 #include "engine/render/Animation.h"
 #include <algorithm>
 #include <array>
@@ -22,6 +23,7 @@ class ActorMouth {
     int skin_=-1,node_=-1, count_=0, teeth_=-1, tongue_=-1;
     uint64_t revision_=0;
     std::vector<render::Material> materials_;
+    FaceRunoff runoff_;
 
     bool sample(const render::Model& model,const render::Primitive& p) {
         if(p.morphTargets<=0 || p.morphTargets>render::kMaxMorphTargets ||
@@ -87,11 +89,28 @@ public:
 
     // One instance per preview. The renderer borrows this vector until flush.
     const std::vector<render::Material>* overrideFor(const render::Model& model,
-            std::span<const render::NodePose> pose,const HumanAppearance& look,const FaceFrame* expression=nullptr) {
+            std::span<const render::NodePose> pose,const HumanAppearance& look,const FaceFrame* expression=nullptr,
+            double seconds=0,const FaceWeather* sampled=nullptr) {
         const float gap=opening(pose);
         const bool folds=expression && skin_>=0 && size_t(skin_)<model.materials.size() &&
             std::any_of(expression->values.begin(),expression->values.end(),[](float x){return x>0;});
-        if(gap<0 && !folds)return nullptr;
+        bool beads=false;
+        render::float3 coordinates{};
+#if NEMI_VIVID_AGE
+        if(skin_>=0 && size_t(skin_)<model.materials.size() &&
+           model.materials[skin_].shading==render::ShadingModel::Skin) {
+            const float wet=model.materials[skin_].humanProfile.y;
+            const float frost=sampled?sampled->frost:look.get("portrait.frost");
+            if(!sampled)advanceFaceRunoff(runoff_,wet,frost,look.get("portrait.wind"),seconds);
+            if(wet>.06f) {
+                coordinates=faceBeadCoordinates(sampled?sampled->runoff:runoff_,wet,frost);
+                beads=coordinates.x>0 || coordinates.y>0 || coordinates.z>0;
+            }
+        }
+#else
+        (void)seconds;(void)sampled;
+#endif
+        if(gap<0 && !folds && !beads)return nullptr;
         if(revision_!=model.materialRevision || materials_.size()!=model.materials.size()) {
             materials_=model.materials;
             revision_=model.materialRevision;
@@ -106,6 +125,11 @@ public:
             auto& skin=materials_[skin_];
             skin.eyeOptics=model.materials[skin_].eyeOptics;
             if(folds)active=applyExpressionSkin(skin,*expression);
+            skin.fixedLight=model.materials[skin_].fixedLight;
+            if(beads){
+                skin.fixedLight={coordinates.x,coordinates.y,coordinates.z,skin.fixedLight.w};
+                active=true;
+            }
         }
         if(gap<0)return active?&materials_:nullptr;
         for(const int slot:{teeth_,tongue_}) {

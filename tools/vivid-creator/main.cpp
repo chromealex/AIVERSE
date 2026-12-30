@@ -8,6 +8,7 @@
 #include "engine/character/vivid/HumanCreatorSession.h"
 #include "engine/character/vivid/HumanPreview.h"
 #include "engine/character/vivid/HumanFaceShape.h"
+#include "engine/character/vivid/ActorMouth.h"
 #include "engine/character/vivid/VividPresentationSettings.h"
 #include "engine/character/vivid/VividRendererQuality.h"
 #include "engine/character/vivid/HumanImport.h"
@@ -132,6 +133,7 @@ struct CreatorApp {
     HumanImportManifest importedPackage;
     std::optional<HumanAppearance> appearance, appearanceOverride;
     std::string portraitIdentity;
+    vivid::ActorMouth portraitMaterials;
     std::unique_ptr<MorphAuthoring> morphDraft;
     std::size_t morphSourceVertices=0;
     std::vector<MorphVec3> morphSourcePositions;
@@ -694,6 +696,8 @@ struct CreatorApp {
             // Phase 1: allocate and validate the replacement while the
             // old character remains drawable. The unique_ptr<Model> address
             // remains stable when HumanPreviewAsset ownership is moved.
+            vivid::ActorMouth nextMaterials;
+            if(appearance)nextMaterials.bind(*proposed.head);
             std::unique_ptr<GpuActorStream> nextActor;
             std::unique_ptr<CpuActorStream> nextCpuActor;
             std::unique_ptr<World> nextWorld;
@@ -813,6 +817,7 @@ struct CreatorApp {
                 retired->human=std::move(human);
             }
             human=std::move(proposed);
+            portraitMaterials=std::move(nextMaterials);
             walkClip=proposedWalkClip;
             sequenceAnimator.setModel(human.head.get());sequenceSampled=-1;
             sculptSourceIds=std::move(proposedSculptSourceIds);
@@ -1855,6 +1860,7 @@ struct CreatorApp {
         const auto& sourcePose=world->get<motionweave::AnimationPoseComponent>(entity);
         const auto* poseSource=&sourcePose;
         if(previewMotion&&previewTime>=0&&!sequenceFrames){previewCapturePose=sourcePose;bindPose(*human.head,previewCapturePose.local);sampleClip(human.head->clips.back(),previewTime,previewCapturePose.local);worldMatrices(*human.head,previewCapturePose.local,previewCapturePose.matrices);poseSource=&previewCapturePose;}
+        const bool advanceSequence=sequenceFrames && sequenceSampled>=0 && sequenceSampled!=sequenceFrame;
         if(sequenceFrames){
             if(sequenceSampled!=sequenceFrame){
                 if(sequenceSampled<0&&!previewWalk)sequenceAnimator.setModel(human.head.get());
@@ -2205,6 +2211,10 @@ struct CreatorApp {
         if(previewMotion)draw.pose=&pose.local;
         const bool headSubmitted=previewMotion || (actor&&actor->attach(draw))||
                                  (cpuActor&&cpuActor->attach(draw));
+        if(headSubmitted && appearance) {
+            const double seconds=sequenceFrames?(advanceSequence?1./24.:0.):(animate?step:0.f);
+            draw.materials=portraitMaterials.overrideFor(*human.head,pose.local,*appearance,&controller.frame(),seconds);
+        }
         if(headSubmitted)
             renderer.drawModel(draw);
         const int headIndex=human.rig.head;

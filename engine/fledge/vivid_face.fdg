@@ -289,3 +289,72 @@ test "fixed portrait touch misses eyes, nose, mouth and background" {
 	assert vivid_portrait_pick(0.2, 0.5)==0
 	assert vivid_portrait_pull(-0.2)==-1.0
 }
+
+// Presentation-only liquid streaks on the VividHead cheek atlas. A lane has
+// a waiting interval below zero, one downward pass and a new nucleation delay.
+// GPU-TWIN: exempt — three scalar distances per actor, no particle simulation.
+// SIMD: exempt — three heterogeneous paths feed one vector material operation.
+@export fn vivid_bead_step(lane: i32, progress, film, frost: f64) -> f64 {
+	let load = math.clamp(film, 0.0, 1.0)*(1.0-math.clamp(frost, 0.0, 1.0))
+	if load<=0.06 { return 0.0 }
+	let speed = match lane {
+		0 => 0.71
+		1 => 0.47
+		_ => 0.35
+	}
+	let slide = _blend(0.0, 1.0, (load-0.09)/0.55)
+	let next = progress+slide*speed/120.0
+	if next>=1.0 { return next-1.28 }
+	return next
+}
+
+@export fn vivid_bead_drift(old, progress, crosswind, film: f64) -> f64 {
+	if progress<=0.0||film<=0.06 { return 0.0 }
+	let push = math.clamp(crosswind/14.0, -1.0, 1.0)
+	return math.clamp(old+(push*film-old*0.55)/120.0, -1.0, 1.0)
+}
+
+// Pack UV within a small face rectangle into one exactly representable f32
+// integer per lane (two 10-bit components). Zero means no visible bead.
+@export fn vivid_bead_uv(lane: i32, progress, drift, film, frost: f64) -> f64 {
+	if film*(1.0-frost)<=0.06||progress<0.0||progress>=1.0 { return 0.0 }
+	let start = match lane {
+		0 => 0.849
+		1 => 0.856
+		_ => 0.878
+	}
+	let side = match lane {
+		0 => 0.481
+		1 => 0.553
+		_ => 0.466
+	}
+	let u = start+(0.927-start)*progress
+	let bend = progress*(1.0-progress)*0.024
+	let v = side+(lane==1 ? bend : -bend)-0.011*math.clamp(drift, -1.0, 1.0)
+	return math.floor((u-0.84)*10000.0+0.5)*1024.0+math.floor((v-0.44)*7500.0+0.5)
+}
+
+test "beads dry, adhere, slide, turn in wind and shed" {
+	assert vivid_bead_uv(0, 0.2, 0.0, 0.02, 0.0)==0.0
+	assert vivid_bead_uv(0, 0.2, 0.0, 0.95, 1.0)==0.0
+	assert vivid_bead_step(1, 0.22, 0.08, 0.0)==0.22
+	assert vivid_bead_step(2, 0.88, 0.0, 0.0)==0.0
+	var a = 0.0
+	var b = 0.0
+	var drift = 0.0
+	for _ in 0..120 {
+		a = vivid_bead_step(0, a, 0.9, 0.0)
+		b = vivid_bead_step(1, b, 0.9, 0.0)
+		drift = vivid_bead_drift(drift, a, 7.0, 0.9)
+	}
+	assert a>b&&b>0.4&&drift>0.2
+	assert vivid_bead_uv(0, a, drift, 0.9, 0.0)<vivid_bead_uv(0, a, -drift, 0.9, 0.0)
+	assert vivid_bead_step(0, 0.999, 1.0, 0.0)<0.0
+	assert vivid_bead_drift(drift, -0.01, 7.0, 0.9)==0.0
+	for lane in 0..3 {
+		for i in 0..100 {
+			let pos = vivid_bead_uv(i32(lane), f64(i)/100.0, -1.0, 1.0, 0.0)
+			assert pos>0.0&&pos<1048576.0
+		}
+	}
+}

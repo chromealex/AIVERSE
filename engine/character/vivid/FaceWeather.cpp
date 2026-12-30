@@ -3,6 +3,34 @@
 #include "engine/fluid/LiquaMesh.h"
 #include "vivid_face.h"
 namespace nemi::vivid {
+namespace {
+void validateRunoff(const FaceRunoff& state,float film,float frost){
+    if(!(film>=0 && film<=1 && frost>=0 && frost<=1 &&
+         state.remainder>=0 && state.remainder<1))
+        throw std::invalid_argument("Invalid face runoff state");
+    for(size_t i=0;i<state.progress.size();++i)
+        if(!(state.progress[i]>=-.29f && state.progress[i]<=1 && std::abs(state.drift[i])<=1))
+            throw std::invalid_argument("Invalid surface bead");
+}
+}
+void advanceFaceRunoff(FaceRunoff& state,float film,float frost,float crosswind,double seconds){
+    validateRunoff(state,film,frost);
+    if(!(seconds>=0 && seconds<=1 && std::isfinite(crosswind)))
+        throw std::invalid_argument("Invalid runoff sample");
+    if(film*(1-frost)<=.06f){state={};return;}
+    const double frames=state.remainder+seconds*120;
+    const int ticks=int(frames);
+    state.remainder=frames-ticks;
+    for(int tick=0;tick<ticks;++tick)for(int i=0;i<3;++i){
+        state.progress[i]=float(vivid_bead_step(i,state.progress[i],film,frost));
+        state.drift[i]=float(vivid_bead_drift(state.drift[i],state.progress[i],crosswind,film));
+    }
+}
+render::float3 faceBeadCoordinates(const FaceRunoff& state,float film,float frost){
+    validateRunoff(state,film,frost);
+    auto packed=[&](int i){return float(vivid_bead_uv(i,state.progress[i],state.drift[i],film,frost));};
+    return {packed(0),packed(1),packed(2)};
+}
 FaceWeather stepFaceWeather(const FaceWeather& previous,const physis::EnvironmentalResponse& air,
                             const fluid::LiquaMeshSample& water,float iso){
     if(!(previous.film>=0 && previous.film<=1 && previous.frost>=0 && previous.frost<=1 &&
@@ -22,6 +50,8 @@ FaceWeather stepFaceWeather(const FaceWeather& previous,const physis::Environmen
     const double transfer=vivid_phase_transfer(liquid,ice,next.celsius);
     next.film=float(liquid-transfer);
     next.frost=float(ice+transfer);
+    next.runoff=previous.runoff;
+    advanceFaceRunoff(next.runoff,next.film,next.frost,next.wind.x,1.0/120.0);
     return next;
 }
 HumanAppearance weatherLook(const HumanAppearance& source,const FaceWeather& sample){

@@ -1,14 +1,23 @@
 #pragma once
 #include "HumanAppearance.h"
+#include <array>
 namespace nemi::physis {struct EnvironmentalResponse;}
 namespace nemi::fluid {struct LiquaMeshSample;}
 namespace nemi::vivid {
 // Per-entity presentation state. Feed only the local sample at the face.
 // Never write presentation floats back to PHYSIS or LIQUA.
+struct FaceRunoff {
+    std::array<float,3> progress{},drift{};
+    double remainder=0;
+};
+// Authored (fixed moisture) previews and sampled weather use the same clock.
+void advanceFaceRunoff(FaceRunoff&,float film,float frost,float crosswind,double seconds);
+render::float3 faceBeadCoordinates(const FaceRunoff&,float film,float frost);
 struct FaceWeather {
     float film=0, celsius=20;
     render::float3 wind{};
     float frost=0;
+    FaceRunoff runoff;
 };
 FaceWeather stepFaceWeather(const FaceWeather&,const physis::EnvironmentalResponse&,
                             const fluid::LiquaMeshSample&,float iso);

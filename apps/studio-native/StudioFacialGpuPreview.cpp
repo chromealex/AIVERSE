@@ -488,7 +488,7 @@ bool StudioFacialGpuPreview::submit(
     draw.model=model_;
     draw.pose=&pose_;
     if(!binding.compareOriginal() && binding.appearance())
-        draw.materials=mouth_.overrideFor(*model_,pose_,*binding.appearance(),&expression);
+        draw.materials=mouth_.overrideFor(*model_,pose_,*binding.appearance(),&expression,animation.playing?frameDt:0.f);
     draw.nodeWorld=&nodeWorld_;
     draw.world=portraitTransform(*model_);
     drawWorld_=draw.world;framed_=true;

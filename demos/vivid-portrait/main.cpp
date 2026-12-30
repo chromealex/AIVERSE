@@ -60,6 +60,8 @@ void refresh(){
     vivid::FaceWeather surface;
     surface.film=settings.wetness;
     for(int tick=0;tick<360;++tick)surface=vivid::stepFaceWeather(surface,air,{},1);
+    if(!visible || applied.wetness!=settings.wetness || applied.celsius!=settings.celsius)
+        scene.get<vivid::FaceWeather>(subject)=surface;
     look.values["skin.wetness"]=0;
     look=vivid::weatherLook(look,surface);
     look.values["portrait.light"]=settings.light;
@@ -120,6 +122,7 @@ int nemiMain(int,char**){
         device=&dev;
         subject=scene.create();
         scene.add<Settings>(subject);
+        scene.add<vivid::FaceWeather>(subject);
         flow::InputContext panel{"Portrait"};
         for(int i=0;i<int(std::size(actions));++i){
             inputs.defineAction({actions[i],flow::ValueType::Axis1D});
@@ -163,7 +166,9 @@ int nemiMain(int,char**){
         draw.model=visible.get();
         draw.world=render::mat4::identity();
         const auto frame=vivid::humanPreviewExpressionFrame(expressions[scene.get<Settings>(subject).expression],0);
-        draw.materials=overrides.overrideFor(*visible,{},profile,&frame);
+        auto& weather=scene.get<vivid::FaceWeather>(subject);
+        vivid::advanceFaceRunoff(weather.runoff,weather.film,weather.frost,weather.wind.x,std::clamp(dt,0.,.1));
+        draw.materials=overrides.overrideFor(*visible,{},profile,&frame,0,&weather);
         renderer.drawModel(draw);
         gfx::PassDesc pass;
         pass.clearColor[0]=.012f;pass.clearColor[1]=.018f;pass.clearColor[2]=.032f;

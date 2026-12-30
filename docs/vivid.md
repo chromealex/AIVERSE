@@ -2340,7 +2340,7 @@ film with evaporation, runoff and sweat. Each 120 Hz step also exchanges water a
 Frost only occupies free surface area. Ice thaws into water before evaporation.
 The portrait.frost control shades skin, brows, beard and hair while preserving
 cutout coverage. The wind vector remains available to the guide solver and the
-portrait.wind control uses signed X. Individual droplets are still outstanding.
+portrait.wind control uses signed X. The VividHead skin graph also reads three mobile beads from the runoff state.
 
 The appearance fields portrait.temperature (Celsius), portrait.wind (signed crosswind in m/s)
 and portrait.light (normalized light stimulus) allow controlled comparisons. Light adjusts
@@ -2381,3 +2381,27 @@ and textures. HumanMaterials is the bridge between Fledge vivid_fold_gain and
 the model graph. Static baking retains the authored age and neutral expression.
 The HTML5 control isolates shading on a fixed mesh. Studio feeds the same
 preview frame to the expression morphs and the material override.
+
+### Surface runoff
+
+Keep FaceWeather on the presentation entity and call stepFaceWeather at
+120 Hz with local air and liquid samples. Its FaceRunoff is a visual proxy
+for the surface film. Each of three beads follows a separate cheek path.
+Moisture above the adhesion threshold allows sliding. Crosswind displaces
+the path continuously, and shedding delays the next bead. Dry or fully
+frozen skin clears the paths. No mass is added to the particle simulation.
+The cosmetic paths assume an upright head and the shared VividHead atlas.
+They do not model free-falling particles, arbitrary gravity or collisions.
+
+Pass the sampled FaceWeather to ActorMouth::overrideFor. Studio and Creator
+use the same fixed-step advanceFaceRunoff with authored humidity on the skin
+and the existing preview animation clock. Paused poses retain their state.
+The material graph reads the three packed cheek UVs through skinRunoff in
+the model fragment pass. Skin has no unlit directional light, so that row's
+XYZ carries two 10-bit coordinates per lane. Its W stays reserved for SSS.
+The draw override preserves source maps and expression gains. Baking excludes
+transient beads. Use the original appearance when starting another character.
+
+| Work | Reference | GPU or exemption |
+| --- | --- | --- |
+| Bead motion | engine/fledge/vivid_face.fdg via FaceWeather.cpp | GPU-TWIN and SIMD exempt for three fixed scalar paths per entity. Drawing runs as a four-lane material graph compiled to GLSL and MSL. |

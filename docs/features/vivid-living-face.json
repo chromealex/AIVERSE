@@ -52,7 +52,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "CPU and Metal tangential movement and release tested. Web holds a pose per edit. Further work on age cues and individual droplets.",
+      "note": "Check face-bound bead runoff, wind response, adhesion, cooling and drying. Age review and Studio acceptance outstanding.",
       "evidence": []
     },
     "architecture": {

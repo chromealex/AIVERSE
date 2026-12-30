@@ -250,3 +250,8 @@ For the fixed frontal HTML5 portrait press either cheek and pull diagonally.
 Release inside and outside the canvas. Check that the selected cheek follows
 the drag, the opposite side stays still and the previous look returns on release.
 For a simulated release use sampleCheekGesture with free ticks after the hold.
+
+To check runoff on a VividHead, assign Skin to skin, set skin.wetness to
+0.9 and run the preview. Compare portrait.wind at -7 and 7. Pause to inspect
+the local highlights, then resume and dry the skin. A static bake excludes
+these transient beads. Check the original eye and mouth expression as well.

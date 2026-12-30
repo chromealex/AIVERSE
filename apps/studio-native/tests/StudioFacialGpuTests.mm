@@ -57,8 +57,8 @@ int nemiMain(int,char**) {
                              {"buffer":0,"byteOffset":36,"byteLength":36}],
               "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},
                            {"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"}],
-              "materials":[{"name":"Fabric"}],
-              "meshes":[{"primitives":[{"material":0,"attributes":{"POSITION":0},"targets":[{"POSITION":1}]}],
+              "materials":[{"name":"Skin"}],
+              "meshes":[{"name":"VividHead","primitives":[{"material":0,"attributes":{"POSITION":0},"targets":[{"POSITION":1}]}],
                          "extras":{"targetNames":["jawOpen"]}}],
               "nodes":[{"name":"Face","mesh":0}],"scenes":[{"nodes":[0]}],"scene":0})";
             {std::ofstream file(root/"content/face.gltf");file<<gltf;}
@@ -161,6 +161,25 @@ int nemiMain(int,char**) {
                 NEMI_TEST_CHECK(preview.submit(renderer,binding,1.f/60.f,error));
                 renderer.render(gfx::PassDesc{});device->endPass();device->endFrame();
             }
+#if NEMI_VIVID_AGE
+            binding.reset();
+            look.materials[materialName]="skin";
+            look.values["skin.wetness"]=.9f;
+            look.values["portrait.wind"]=-4;
+            binding.bindAppearance(catalog,asset->guid,binding.revision(),look.toJson());
+            NEMI_TEST_CHECK(waitReady());
+            const auto shader=preview.model()->materials.front().shaderGraph;
+            NEMI_TEST_CHECK(shader && shader->msl.find("m.light.xyz")!=std::string::npos);
+            for(int i=0;i<3;++i) {
+                auto read=preview.acquireRead();
+                NEMI_TEST_CHECK(bool(read));
+                device->beginFrame(64,64);render::Camera camera;camera.distance=4.f;
+                renderer.beginScene(camera,64,64);
+                NEMI_TEST_CHECK(preview.submit(renderer,binding,1.f/60.f,error));
+                renderer.render(gfx::PassDesc{});device->endPass();device->endFrame();
+                NEMI_TEST_CHECK(preview.model()->materials.front().shaderGraph==shader);
+            }
+#endif
             NEMI_TEST_CHECK(preview.clear(*device,renderer));
             NEMI_TEST_CHECK(!preview.ready());
             renderer.shutdown();epoch.retire();
