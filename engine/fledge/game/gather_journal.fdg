@@ -217,3 +217,45 @@ fn part(a: ar.Archive, old: Journal) -> Journal {
 	if a.ok { _scene(a, j.scene) }
 	return j
 }
+
+// Structural checks from QuestJournal.h and NarrativeScenePersistence.h.
+// An inspector must not reserialize the live components to validate them.
+fn valid(j: Journal) -> bool {
+	let q = j.log.quests
+	if len(q)%quests.PROGRESS!=0||len(j.log.tracked)!=1||len(j.notes)%6!=0||len(j.notes)>512*6 { return false }
+	var tracked = j.log.tracked[0]==0
+	for k in 0..len(q)/quests.PROGRESS {
+		let i = k*quests.PROGRESS
+		if q[i]<=0||q[i+1]<0||q[i+1]>3||q[i+2]<=0||q[i+3]<=0||q[i+6]<0||q[i+7]<q[i+6]||q[i+7]>len(j.log.counts)/2 { return false }
+		if q[i]==j.log.tracked[0] { tracked = true }
+	}
+	let s = j.scene
+	if !tracked||len(s.facts.a)>10000||len(s.meters.a)>3072||len(s.flags.a)>10000||len(s.visits.a)>10000||
+		len(s.read.a)>10000||len(s.pending)>65536||len(s.backlog)>10000||len(s.known.a)>10250000||
+		len(s.taken.a)>1280000||len(s.remarks.a)>4096||len(s.times.a)!=len(s.remarks.a)||len(s.voices.a)>1025 { return false }
+	if s.scene<0||s.node<0||s.chapter<0||s.begun<0||s.seq==0||s.cue==0||s.line>s.tick { return false }
+	if s.inside ? s.node<1||s.scene<1||s.begun==0 : s.node!=0||s.seen||s.skip { return false }
+	if !s.started&&(s.tick!=0||s.command!=0||len(s.backlog)!=0||s.begun!=0) { return false }
+	for id in s.facts.a { if id<=0 { return false } }
+	for i in 0..len(s.meters.a) { if s.meters.a[i]<=0||s.meters.b[i]<0||s.meters.b[i]>=3 { return false } }
+	for i in 0..len(s.known.a) { if s.known.a[i]<0||s.known.b[i]<=0||s.known.v[i]>s.tick { return false } }
+	for i in 0..len(s.flags.a) { if s.flags.a[i]<=0||s.flags.v[i]>s.tick { return false } }
+	for i in 0..len(s.taken.a) { if s.taken.a[i]<=0||s.taken.b[i]<=0||s.taken.v[i]>s.tick { return false } }
+	for t in [s.visits,s.read] { for i in 0..len(t.a) { if t.a[i]<=0||t.v[i]<1 { return false } } }
+	var seq:u64 = 0
+	for p in s.pending {
+		if p.what<=0||p.seq<=seq||p.seq>=s.seq||p.due<0 { return false }
+		seq = p.seq
+	}
+	var last:long = 0
+	for b in s.backlog {
+		if b.node<1||b.speaker<0||b.choice<0||b.scene<0||b.tick<last||b.tick>s.tick { return false }
+		last = b.tick
+	}
+	for i in 0..len(s.remarks.a) {
+		let id = s.remarks.a[i]
+		if id<=0||s.remarks.v[i]>s.tick||keyed.value_or(s.times,id,0,0)<1 { return false }
+	}
+	for i in 0..len(s.voices.a) { if s.voices.a[i]<0||s.voices.v[i]>s.tick { return false } }
+	return true
+}

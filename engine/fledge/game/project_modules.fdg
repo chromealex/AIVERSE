@@ -25,14 +25,14 @@ fn _unchanged(fields, saved: {str: long}) -> bool {
 	return len(fields)==len(saved)
 }
 
-fn _install(r: match_run.Run, s: rule_scripts.Scripts, id: str, config,map_: data.Node, command: int, placed: [pools.Entity], connect: fn(gather_module.Lab) -> gather_module.Hooks!) -> ! {
+fn _install(r: match_run.Run, s: rule_scripts.Scripts, id: str, config,map_: data.Node, command: int, placed: [pools.Entity], connect: fn(gather_module.Lab) -> gather_module.Hooks!, found:[gather_module.Lab]) -> ! {
 	let waves = wave_rules.handles(id)
 	var valid: fn({str:long},{str:long})->bool = _unchanged
 	var fields: {str: long} = {}
 	if id=="ai_director_lab" {
 		director_module.install(r, config, placed)?
 	} else if id=="ai_gather_lab" {
-		gather_module.install(r, placed, config, connect)?
+		push(found,gather_module.install(r, placed, config, connect)?)
 	} else if id=="ai_waypoints" {
 		waypoint_module.install(r, placed, config)?
 	} else if id==process_module.ID {
@@ -80,6 +80,11 @@ fn attach(r: match_run.Run, s: rule_scripts.Scripts, rules,map_: data.Node, plac
 }
 
 fn attach_with(r: match_run.Run, s: rule_scripts.Scripts, rules,map_: data.Node, placed: [pools.Entity], connect: fn(gather_module.Lab) -> gather_module.Hooks!) -> ! {
+	attach_collect(r,s,rules,map_,placed,connect,[])?
+}
+
+// Gathering is always installed. The community hook is optional.
+fn attach_collect(r: match_run.Run, s: rule_scripts.Scripts, rules,map_: data.Node, placed: [pools.Entity], connect: fn(gather_module.Lab) -> gather_module.Hooks!, found:[gather_module.Lab]) -> ! {
 	let list = data.member(rules, "nativeModules")
 	let start = len(r.g.core.native.entries)
 	if data.has_name(rules, "nativeModules")&&list.kind!=data.LIST { fail("nativeModules: expected an array") }
@@ -109,7 +114,7 @@ fn attach_with(r: match_run.Run, s: rule_scripts.Scripts, rules,map_: data.Node,
 			if entry.id!=id||entry.command!=command||entry.version<1||entry.config!=data.write(config) { fail(prefix+"inconsistent project registration") }
 			push(r.g.core.native.entries,entry)
 		} else {
-			_install(r,s,id,config,map_,command,placed,connect)?
+			_install(r,s,id,config,map_,command,placed,connect,found)?
 		}
 	}
 	// Resolve overlays after all module setup, as in NativeModules::load.

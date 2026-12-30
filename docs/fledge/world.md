@@ -356,6 +356,7 @@ C++ that calls these moves soon itself, so nothing in C++ calls them yet. The ol
 reads or writes a save in Fledge takes this module instead of a reader of their own.
 
 - `examples/native/universal_ai_gather/native/GatherModule.h`: `game/gather_module.fdg`, `game/gather_slots.fdg`
+- `examples/native/universal_ai_gather/native/CommunityInspector.h`: `game/gather_inspector.fdg`, `game/gather_journal.fdg`
 - `examples/native/universal_ai_gather/native/Community.h`: `game/gather_community.fdg`, `game/gather_culture.fdg`, `game/gather_society.fdg`, `game/gather_offices.fdg`, `game/gather_lab.fdg`
 - `examples/native/universal_ai_gather/native/CommunityCreativity.h`: `game/gather_creativity.fdg`, `game/gather_module.fdg`
 - `examples/native/universal_ai_gather/native/CommunityEvolution.h`: `game/gather_evolution.fdg`
@@ -607,3 +608,9 @@ The project registry installs the same before-plan stage with or without a commu
 The headless test restores active leases, compares continued matches and checks which
 computer seat can keep an order after a transfer.
 See [Gather Lab headless coverage](../agent-handoffs/fledge-world-gather-headless.md).
+
+### Local Gather Lab inspection
+
+Read the six native component views and their field schemas from existing
+ECS columns. Keep this local developer query independent of player snapshots.
+See [Gather component inspection](../agent-handoffs/fledge-world-gather-inspector.md).

@@ -1,0 +1,185 @@
+use ecs
+use ecs_world as world
+use society
+use fs
+use game/gather_creativity as creative
+use game/gather_module as gather
+use game/gather_reports as reports
+use game/pairs
+use game/gather_inspector as inspect
+use game/gather_lab as lab
+use game/match_run as run
+use game/match_setup as setup
+use game/pools
+use game/project_modules as projects
+use game_data as data
+use keyed
+use process
+use story_scenes as scenes
+
+fn _read(name:str) -> str! {
+	let file = (process.env("CPATH")??"../..")+"/examples/native/universal_ai_gather/"+name
+	return fs.read(file,0,fs.info(file)?.size)?
+}
+
+fn _setup(community:bool,all:[gather.Lab],found:[lab.Lab]) -> ! {
+	let rules = data.parse(_read("rules.json")?)?
+	let entry = data.member(rules,"nativeModules").items[0]
+	let cfg = data.member(entry,"config")
+	if community {
+		data.put(data.member(cfg,"community"),"llmStrategyTicks",data.number_of(2))
+	} else {
+		data.put(data.member(cfg,"actors").items[0],"definition",data.number_of(1))
+		data.put(entry,"config",data.without(cfg,"community"))
+	}
+	let wish = setup.Wish {
+		rules:data.write(rules),map_:_read("maps/gather.json")?,seed:29,rate:20,ways:-1,
+		host:none,script:none,delay:0,record:true,role:run.Role.Offline
+	}
+	let m = setup.begin_with(wish,(r,s,defs,map_,placed)=>projects.attach_collect(r,s,defs,map_,placed,l=>lab.bind(l,found),all))?
+	assert run.step(m.run)&&run.step(m.run)
+	assert len(all)==1
+}
+
+fn _open() -> lab.Lab! {
+	let found:[lab.Lab] = []
+	_setup(true,[],found)?
+	return found[0]
+}
+
+test "gather inspector leaves unrelated components intact in a bare project" {
+	let all:[gather.Lab] = []
+	_setup(false,all,[])?
+	let l = all[0]
+	let c = data.new_object()
+	let schemas = data.new_object()
+	data.put(c,"other",data.number_of(42))
+	inspect.append(l,none,l.agents[0].actor,c,schemas)
+	assert len(c.names)==2&&data.member(c,"other").text=="42"
+	assert len(schemas.names)==1&&schemas.names[0]=="GatherProgress"
+	assert !data.has_name(data.member(c,"GatherProgress"),"depot")
+}
+
+test "gather inspector exposes read-only schemas and exact references without changing the match" {
+	let a = _open()?
+	let l = a.c.l
+	let actor = l.agents[0].actor
+	let components = data.new_object()
+	let schemas = data.new_object()
+	let sum = run.checksum(l.m)
+	inspect.append(l,a,actor,components,schemas)
+	assert run.checksum(l.m)==sum
+	for name in ["GatherProgress","CommunitySociety","CommunityEvidence","CommunityCreativeHistory","CommunityLlmStrategy"] {
+		let v = data.member(components,name)
+		assert v.kind==data.OBJECT
+		let fields = data.member(data.member(schemas,name),"fields")
+		for key in v.names {
+			let f = data.member(fields,key)
+			assert data.member(f,"title").text==key&&data.member(f,"editable").text=="false"
+		}
+	}
+	let p = data.member(components,"GatherProgress")
+	assert data.member(data.member(p,"depot"),"$entityRef").text==str(pools.packed(l.base)+1)
+	assert data.member(p,"revision").kind==data.TEXT
+	assert data.member(p,"leases").kind==data.LIST
+	let gone = pools.Entity { index:actor.index,gen:actor.gen+1 }
+	let untouched = data.write(components)
+	inspect.append(l,a,gone,components,schemas)
+	assert data.write(components)==untouched
+	assert inspect._ref(l,gone).text==str(pools.packed(gone))
+	assert inspect._exact(18446744073709551615).text=="18446744073709551615"
+	assert inspect._topics(9223372036854775809).items[1].text=="64"
+}
+
+test "gather inspector distinguishes line and choice ticks, truncates history and rejects invalid journals" {
+	let a = _open()?
+	let l = a.c.l
+	let j = a.c.narrative.journals.data[0]
+	j.scene.tick = 100
+	j.scene.started = true
+	j.scene.backlog = []
+	j.notes = []
+	j.log.quests = [1,0,1,1,7,0,0,1]
+	j.log.counts = [1,2]
+	for i in 0..65 {
+		push(j.scene.backlog,scenes.Shown { node:1,speaker:1,choice:2,tick:i,scene:1 })
+		for word in [i,1,1,1,3,2] { push(j.notes,word) }
+	}
+	keyed.put(j.scene.taken,1,2,90)
+	let c = data.new_object()
+	inspect.append(l,a,l.base,c,data.new_object())
+	let story = data.member(c,"CommunityStory")
+	assert data.member(story,"valid").text=="true"
+	assert data.member(story,"memberCount").text=="3"
+	let q = data.member(story,"quests").items[0]
+	let goal = data.member(q,"objectives").items[0]
+	assert data.member(q,"stageStart").text=="7"&&data.member(goal,"count").text=="2"&&data.member(goal,"target").text=="3"
+	let lines = data.member(story,"lines")
+	assert len(lines.items)==64&&data.member(lines.items[0],"tick").text=="1"
+	assert data.member(lines.items[0],"choiceKey").text=="community.delivery.review.node1"
+	assert data.member(data.member(story,"taken").items[0],"tick").text=="90"
+	assert len(data.member(story,"journal").items)==64&&data.member(story,"journalCount").text=="65"
+	j.scene.seq = 0
+	inspect.append(l,a,l.base,c,data.new_object())
+	let invalid = data.member(c,"CommunityStory")
+	assert data.member(invalid,"valid").text=="false"&&len(data.member(invalid,"lines").items)==0
+	assert len(data.member(invalid,"members").items)==3
+}
+
+test "gather inspector reads receipt provenance, creative visits and a cached strategy" {
+	let a = _open()?
+	let l = a.c.l
+	let actor = l.agents[0].actor
+	let e = pools.in_world(actor)
+	let receipt = u64(l.m.g.tick+1)*256
+	assert reports.deposit(a.c.intel,actor,1,receipt)
+	let q = pairs.the(a.choices)
+	let choice = q.choices.data[world.row(q.choices,e)]
+	choice.history = pairs.the(creative.record(choice.history,q.model,receipt,1))
+	let s = pairs.the(a.advice)
+	let cache = s.cache.data[world.row(s.cache,e)]
+	cache.last_trip = 1
+	cache.choice = 2
+	cache.expires = 120
+	cache.request = 88
+	cache.model = q.model
+	let c = data.new_object()
+	inspect.append(l,a,actor,c,data.new_object())
+	let evidence = data.member(data.member(c,"CommunityEvidence"),"evidence").items[0]
+	assert data.member(evidence,"firsthand").text=="true"&&data.member(evidence,"root").text==str(receipt)
+	assert data.member(evidence,"sourceHistorical").text==str(pools.packed(actor))
+	let seq = data.member(data.member(c,"CommunityCreativeHistory"),"completedSequences").items[0]
+	assert data.member(seq,"visits").text=="1"&&data.member(seq,"actions").items[0].text=="1"
+	let advice = data.member(c,"CommunityLlmStrategy")
+	assert data.member(advice,"valid").text=="true"&&data.member(advice,"preferredNode").text=="2"
+	assert data.member(advice,"expiresTick").text=="120"
+}
+
+test "gather inspector sorts contacts before limiting them and leaves historical endpoints unlinked" {
+	let a = _open()?
+	let l = a.c.l
+	let actor = l.agents[0].actor
+	let e = pools.in_world(actor)
+	let absent = ecs.Entity { index:e.index,gen:e.gen+1 }
+	let contacts = a.c.s.contacts
+	let before = data.new_object()
+	inspect.append(l,a,actor,before,data.new_object())
+	let existing = len(data.member(data.member(before,"CommunitySociety"),"contacts").items)
+	let ids:[ecs.Entity] = []
+	for i in 0..70 { push(ids,world.create(l.m.g.living)) }
+	for i in 0..70 {
+		let k = 69-i
+		world.put(contacts,ids[k],society.SocietyContact { source:e,target:absent,trust:k,on:true })
+	}
+	let c = data.new_object()
+	inspect.append(l,a,actor,c,data.new_object())
+	let person = data.member(c,"CommunitySociety")
+	assert data.member(person,"contactCount").text==str(70+existing)
+	let rows = data.member(person,"contacts").items
+	assert len(rows)==64
+	for i in existing..64 {
+		assert data.member(rows[i],"trust").text==str(i-existing)
+		assert data.member(rows[i],"endpointsAlive").text=="false"
+		assert data.member(rows[i],"target").kind==data.TEXT
+	}
+}
