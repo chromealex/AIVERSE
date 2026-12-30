@@ -27,7 +27,7 @@ Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18
 | Ways in three dimensions: cheapest, with free turns, over regions, fields of costs, lines, straightening | package `navigation` of Fledge, `engine/fledge/space_ways.fdg`, `SpaceWays.h` | `SparseVolumeHierarchy.h`, `SparseVolumeFlowField.h`, `SparseVolumeAnyAngle.h` and the search of `VolumeNavigation.h` in `engine/nav` |
 | Ways through any graph: the cheapest, costs from everywhere to goals, long ways over groups, a graph that stays and is read again where the world has changed. **Moved, waits for its callers** (caves, a match) | `engine/fledge/graph_ways.fdg`, in a match `engine/fledge/game/graph_search.fdg` | `GraphSearch.h`, `GraphHierarchy.h`, `GraphRegionCache.h` in `engine/nav`, which go with the last C++ that includes them |
 | Ways through air and water: a box of cells from boxes, lines, the cheapest way with few turns, with joins. **Moved, waits for its callers** (`nemilib/bots/VolumeNav.h`) | `engine/fledge/air_ways.fdg` | `engine/nav/VolumeNavigation.h` |
-| The navigation of a match: grid of the map, links, ways over regions, questions for ways. **Moved, waits for the switch of the game layer** | `engine/fledge/game/map_grid.fdg`, `grid_links.fdg`, `composite_planner.fdg`, `path_request_queue.fdg`; what they leave out (cancel, hurry) is in `navigation/queue` | `MapGrid.h`, `GridLinks.h`, `CompositePlanner.h`, `PathRequestQueue.h` in `engine/nav` |
+| The navigation of a match: grid of the map, links, ways over regions, questions for ways. **Moved, waits for the switch of the game layer** | `engine/fledge/game/map_grid.fdg`, `grid_links.fdg`, `composite_planner.fdg`, `path_request_queue.fdg`; cell-only queries use `navigation/queue` separately | `MapGrid.h`, `GridLinks.h`, `CompositePlanner.h`, `PathRequestQueue.h` in `engine/nav` |
 | Ways over a sphere: cheapest, with a coarse search first, fields of costs, straight walks, straightening, round routes, coarser spheres | package `navigation` of Fledge, `engine/fledge/sphere_tables.fdg` for the kernels (`tests/fledge/kernels/cells.fdg`, `sphere_walks.fdg`) | `SphereNavigation.h`, `SphereNavigationLod.h`, `SphereRoute.h`, `GpuSphereNavigation.h` in `engine/nav` |
 | Ways over the cells of the map grid, flat or on bodies in space: possible steps, room, straight lines, cheapest ways in parts, long ways over tiles, fields of costs, tables for the GPU | `engine/fledge/map_steps.fdg`, `map_ways.fdg`, `map_flow.fdg`, `map_tables.fdg`, `MapWays.h` | `CellGridSearch.h`, `CellHpa.h`, `CellClusterHpa.h`, `CellFlowField.h`, `CellRouteGraph.h`, `GridStepMasks.h`, `GpuCellSearch.h` in `engine/nav`, `engine/game/MapHpaSphere.cpp` |
 | Hashes (BLAKE2b, SHA-512), hidden bytes (XChaCha20-Poly1305), signatures (Ed25519) | `engine/fledge/blake.fdg`, `sealing.fdg`, `signing.fdg`, `Secrets.h` | `third_party/monocypher`, SHA-512 and base64 of `engine/mods/Ed25519.cpp` |
@@ -157,6 +157,9 @@ processor keeps; `StrataPortableRender.cpp` has the buffers, the models and the 
 triangles. `tests/fledge/strata_draw.cpp` has the result of the old C++; 12,000 more models with 116,000 prepared draws gave the same bits.
 
 ## Ready, waits for its callers
+
+- `engine/nav/MapGrid.h`: `game/map_grid.fdg`, `game/map_grid_sphere.fdg`, `game/map_hpa.fdg` and `game/flow_field.fdg` for the grid, telemetry, modes and queued ways.
+- `engine/nav/PathRequestQueue.h`: `game/path_request_queue.fdg` for immediate mobile requests and budgeted MapPathJob searches. The Fledge interfaces are specialized to the two engine uses.
 
 - `libraries/include/nemilib/world/WorldProcessesPlanetForestPipeline.h` uses `game/process_forest.fdg` for ordered forest batches.
 - `libraries/include/nemilib/world/EvolvePlanetNaturalFalls.h` uses `game/process_forest_falls.fdg` and `game/process_consequences.fdg`.
@@ -595,3 +598,16 @@ a peer without the single-authority host.
 Configure extensions before creating the server, update control leases
 before simulation, then update extensions. Test the order, startup errors,
 stats cadence and shutdown with in-memory transports.
+
+## Budgeted path requests for a live match
+
+Finish MapGrid request and service entry points on top of begin_path
+and step_path. Preserve the Q16 endpoints, aging, queue order, work
+accounting, soft cells, active restarts and versioned LRU from
+engine/nav/PathRequestQueue.h. Compare against a direct path at
+completion and against native queue traces. Keep the runtime cache
+outside persistence and the C++ word layout.
+
+Measure repeated requests separately from empty-cache runs. Retain the
+A* frontier between service ticks and pack it only for snapshots. Validate
+a restored in-flight job and the cache eviction and invalidation cases.

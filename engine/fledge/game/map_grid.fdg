@@ -1,4 +1,5 @@
 use game/clones
+use time
 use game/composite_planner
 use game/construction_grid
 use game/cube_sphere
@@ -258,9 +259,10 @@ struct MapPathTelemetry {
 	last_hpa_layer: int
 }
 
-struct MapPathKey {
-	from: [long]
-	to: [long]
+@c value struct PathPoint { x,y,z: long }
+
+@c value struct MapPathKey {
+	from,to: PathPoint
 	max_nodes: int
 	layer: int
 	clearance: int
@@ -1125,22 +1127,33 @@ fn step_ok(me: MapGrid, cx: int, cy: int, nx: int, ny: int, layer: int) -> bool 
 	return can_step(me, cx, cy, nx, cy, layer)&&can_step(me, cx, cy, cx, ny, layer)&&can_step(me, nx, cy, nx, ny, layer)&&can_step(me, cx, ny, nx, ny, layer)
 }
 
-fn _add(a: u64, b: u64) -> int {
-	return int(a+min(u64(9223372036854775807)-a, b))
+fn set_path_telemetry_enabled(me: MapGrid, enabled: bool) {
+	me.path_telemetry_enabled = enabled
+	if !enabled { me.path_telemetry = new_map_path_telemetry() }
 }
 
-fn record_path_work(me: MapGrid, work: MapPathWorkCounter, items: int, start: long) {
-	if !me.path_telemetry_enabled {
-		return
+fn dirty_flat_hpa_clusters(me: MapGrid) -> int {
+	var total = 0
+	if me.surf==none {
+		for graph in me.hpa {
+			for dirty in graph.doors.dirty { if dirty==1 { total++ } }
+		}
 	}
-	work.calls = u64(_add(work.calls, 1))
-	work.items = u64(_add(work.items, u64(items)))
-	work.last_ns = u64(max(0-start, 0))
-	work.total_ns = u64(_add(work.total_ns, work.last_ns))
+	return total
+}
+
+fn _add(a: u64, b: u64) -> u64 = a+min(u64(18446744073709551615)-a,b)
+
+fn record_path_work(me: MapGrid, work: MapPathWorkCounter, items: int, start: long) {
+	if !me.path_telemetry_enabled { return }
+	work.calls = _add(work.calls, 1)
+	work.items = _add(work.items, u64(items))
+	work.last_ns = u64(max(time.monotonic()-start, 0))
+	work.total_ns = _add(work.total_ns, work.last_ns)
 }
 
 fn path_work_start(me: MapGrid) -> long {
-	return me.path_telemetry_enabled ? 0 : 0
+	return me.path_telemetry_enabled ? time.monotonic() : 0
 }
 
 fn map_grid_land(me: MapGrid, layer: int, body: int) -> map_ways.MapLand {
@@ -1877,3 +1890,52 @@ fn block(me: MapGrid, x0: int, y0: int, fw: int, fh: int, delta: int) {
 		}
 	}
 }
+
+// engine/nav/MapGrid.h. Queued work uses Q16 even on float builds.
+fn request_path(me: MapGrid,from,to: vec.V3,layer,priority: int,tick: u64,max_nodes,clearance: int,soft: bool) -> long {
+	let key = MapPathKey {
+		from:PathPoint {x:num.steps(from.x),y:num.steps(from.y),z:num.steps(from.z)},
+		to:PathPoint {x:num.steps(to.x),y:num.steps(to.y),z:num.steps(to.z)},
+		max_nodes,layer,clearance:clamp(clearance,0,255),soft:soft ? 1 : 0
+	}
+	return path_request_queue.submit_path(me.path_requests,key,priority,tick)
+}
+
+fn _endpoint(a: PathPoint) -> vec.V3 = vec.V3 {x:num.from_steps(a.x),y:num.from_steps(a.y),z:num.from_steps(a.z)}
+
+fn path_job_of(k: MapPathKey) -> MapPathJob {
+	let j = new_map_path_job()
+	j.from = _endpoint(k.from)
+	j.to = _endpoint(k.to)
+	j.layer = k.layer
+	j.max_nodes = k.max_nodes
+	j.clear = k.clearance
+	j.soft = k.soft!=0
+	return j
+}
+
+fn path_version(me: MapGrid) -> u64 = (u64(me.path_epoch&4294967295)<<32)|u64(me.flow_stamp&4294967295)
+
+fn serve_path_requests(me: MapGrid,tick: u64) -> [path_request_queue.Completion] {
+	let out:[path_request_queue.Completion] = []
+	serve_path_requests_into(me,tick,out)
+	return out
+}
+
+// The caller lends the previous batch and all of its paths for reuse.
+fn serve_path_requests_into(me: MapGrid,tick: u64,out: [path_request_queue.Completion]) {
+	let batch = path_request_queue.Batch {answers:out,used:0}
+	path_request_queue.tick_jobs(me,tick,path_version(me),batch)
+	while len(out)>batch.used { pop(out) }
+}
+
+fn prepare_hpa(me: MapGrid,layer: int) {
+	if big_map(me) { map_hpa.refresh_tiles(me,map_hpa.tiles_for(me,layer)) }
+}
+
+fn has_corners(me: MapGrid) -> bool = len(me.corner)>0
+fn step_allowed(me: MapGrid,cx,cy,nx,ny,layer: int) -> bool = step_ok(me,cx,cy,nx,ny,layer)
+fn flow(me: MapGrid,fi: int) -> FlowField = me.flows[fi]
+fn flow_count(me: MapGrid) -> int = len(me.flows)
+fn flow_drop_all(me: MapGrid) { pairs.clear(me.flows) }
+fn reset_hpa_sphere(me: MapGrid) { pairs.clear(me.hpa) }

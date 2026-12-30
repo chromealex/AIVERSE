@@ -1,4 +1,5 @@
 use game/num
+use map_ways as engine_ways
 
 const MAP_TILE: int = 16
 fn map_right() -> [int] = [1, -1, 0, 0, 1, 1, -1, -1]
@@ -56,6 +57,7 @@ struct MapBody {
 }
 
 struct MapSearch {
+	live: engine_ways.Search?
 	rows: MapRows?
 	state: [long]
 	looked: int
@@ -129,6 +131,7 @@ fn new_map_rows() -> MapRows {
 
 fn new_map_search() -> MapSearch {
 	return MapSearch {
+		live: none,
 		rows: none,
 		state: [],
 		looked: 0
@@ -169,4 +172,11 @@ fn found(me: MapSearch) -> bool {
 
 fn done(me: MapSearch) -> bool {
 	return len(me.state)==0||me.state[0]!=0
+}
+
+// Only a snapshot or a call across the compatibility boundary needs
+// the open heap in the original sequence of words.
+fn saved_search(me: MapSearch) -> [long] {
+	if let active = me.live { return engine_ways.pause(active,int(me.state[1])) }
+	return me.state
 }

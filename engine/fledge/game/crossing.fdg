@@ -12486,7 +12486,7 @@ fn take_path_request_queue_path_request_queue2(r: Row) -> path_request_queue.Pat
 	let a6 = take_list_path_request_queue_active2(r)
 	let a7 = next(r)
 	let a8 = unchecked(u64(next(r)))
-	return path_request_queue.PathRequestQueue2 { hits: a0, misses: a1, evictions: a2, stale: a3, cfg: a4, pending: a5, active: a6, next_id: a7, clock: a8 }
+	return path_request_queue.PathRequestQueue2 { cache: [], spare: [], hits: a0, misses: a1, evictions: a2, stale: a3, cfg: a4, pending: a5, active: a6, next_id: a7, clock: a8 }
 }
 fn give_path_request_queue_path_request_queue2(o: [long], x: path_request_queue.PathRequestQueue2) {
 	push(o, unchecked(long(x.hits)))
@@ -12500,6 +12500,8 @@ fn give_path_request_queue_path_request_queue2(o: [long], x: path_request_queue.
 	push(o, unchecked(long(x.clock)))
 }
 fn fill_path_request_queue_path_request_queue2(r: Row, x: path_request_queue.PathRequestQueue2) {
+	// Derived answers from the discarded future must not survive rollback.
+	path_request_queue.clear_cache(x)
 	x.hits = unchecked(u64(next(r)))
 	x.misses = unchecked(u64(next(r)))
 	x.evictions = unchecked(u64(next(r)))
@@ -15883,7 +15885,7 @@ fn give_list_path_request_queue_request2(o: [long], x: [path_request_queue.Reque
 fn fill_list_path_request_queue_request2(r: Row, x: [path_request_queue.Request2]) {
 	let n = int(next(r))
 	while len(x)>n { pop(x) }
-	for i in 0..len(x) { fill_path_request_queue_request2(r, x[i]) }
+	for i in 0..len(x) { x[i] = take_path_request_queue_request2(r) }
 	while len(x)<n { push(x, take_path_request_queue_request2(r)) }
 }
 
@@ -18654,14 +18656,6 @@ fn give_path_request_queue_request2(o: [long], x: path_request_queue.Request2) {
 	push(o, unchecked(long(x.submit_tick)))
 	push(o, x.cacheable ? 1 : 0)
 }
-fn fill_path_request_queue_request2(r: Row, x: path_request_queue.Request2) {
-	x.id = next(r)
-	fill_map_grid_map_path_key(r, x.key)
-	x.priority = int(next(r))
-	x.submit_tick = unchecked(u64(next(r)))
-	x.cacheable = next(r)!=0
-}
-
 fn take_path_request_queue_active2(r: Row) -> path_request_queue.Active2 {
 	let a0 = take_path_request_queue_request2(r)
 	let a1 = take_maybe_map_grid_map_path_job(r)
@@ -18676,7 +18670,7 @@ fn give_path_request_queue_active2(o: [long], x: path_request_queue.Active2) {
 	push(o, x.work)
 }
 fn fill_path_request_queue_active2(r: Row, x: path_request_queue.Active2) {
-	fill_path_request_queue_request2(r, x.req)
+	x.req = take_path_request_queue_request2(r)
 	x.job = fill_maybe_map_grid_map_path_job(r, x.job)
 	x.version = unchecked(u64(next(r)))
 	x.work = next(r)
@@ -20680,23 +20674,15 @@ fn take_map_grid_map_path_key(r: Row) -> map_grid.MapPathKey {
 	let a3 = int(next(r))
 	let a4 = int(next(r))
 	let a5 = int(next(r))
-	return map_grid.MapPathKey { from: a0, to: a1, max_nodes: a2, layer: a3, clearance: a4, soft: a5 }
+	return map_grid.MapPathKey { from: map_grid.PathPoint {x:a0[0],y:a0[1],z:a0[2]}, to: map_grid.PathPoint {x:a1[0],y:a1[1],z:a1[2]}, max_nodes: a2, layer: a3, clearance: a4, soft: a5 }
 }
 fn give_map_grid_map_path_key(o: [long], x: map_grid.MapPathKey) {
-	give_list_long(o, x.from)
-	give_list_long(o, x.to)
+	give_list_long(o, [x.from.x,x.from.y,x.from.z])
+	give_list_long(o, [x.to.x,x.to.y,x.to.z])
 	push(o, x.max_nodes)
 	push(o, x.layer)
 	push(o, x.clearance)
 	push(o, x.soft)
-}
-fn fill_map_grid_map_path_key(r: Row, x: map_grid.MapPathKey) {
-	fill_list_long(r, x.from)
-	fill_list_long(r, x.to)
-	x.max_nodes = int(next(r))
-	x.layer = int(next(r))
-	x.clearance = int(next(r))
-	x.soft = int(next(r))
 }
 
 fn take_maybe_map_grid_map_path_job(r: Row) -> map_grid.MapPathJob? {
@@ -22214,14 +22200,15 @@ fn take_map_ways_map_search(r: Row) -> map_ways.MapSearch {
 	let a0 = take_maybe_map_ways_map_rows(r)
 	let a1 = take_list_long(r)
 	let a2 = int(next(r))
-	return map_ways.MapSearch { rows: a0, state: a1, looked: a2 }
+	return map_ways.MapSearch { live: none, rows: a0, state: a1, looked: a2 }
 }
 fn give_map_ways_map_search(o: [long], x: map_ways.MapSearch) {
 	give_maybe_map_ways_map_rows(o, x.rows)
-	give_list_long(o, x.state)
+	give_list_long(o, map_ways.saved_search(x))
 	push(o, x.looked)
 }
 fn fill_map_ways_map_search(r: Row, x: map_ways.MapSearch) {
+	x.live = none
 	x.rows = fill_maybe_map_ways_map_rows(r, x.rows)
 	fill_list_long(r, x.state)
 	x.looked = int(next(r))

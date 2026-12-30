@@ -441,8 +441,13 @@ fn _through(l: map_ways.MapLand, a: map_ways.MapAim) -> engine_ways.Through[num.
 fn _searched[G: engine_ways.Guess](me: map_ways.MapSearch, l: map_ways.MapLand, b: map_ways.MapBody, guess: G, work: int) -> [long] {
 	let r = pairs.the(me.rows)
 	let state = me.state
-	let s = len(state)==4 ? engine_ways.search(r.cost, r.round, r.before, state[0], int(state[1]), int(state[2]), int(state[3]), guess) : engine_ways.resume(r.cost, r.round, r.before, state)
+	let s = me.live??(len(state)==4 ? engine_ways.search(r.cost, r.round, r.before, state[0], int(state[1]), int(state[2]), int(state[3]), guess) : engine_ways.resume(r.cost, r.round, r.before, state))
 	let used = engine_ways.go_on(s, _land(l), _walker(b), guess, work)
+	if s.state==engine_ways.GOING {
+		me.live = s
+		return [long(0),long(used)]
+	}
+	me.live = none
 	return engine_ways.pause(s, used)
 }
 
@@ -462,6 +467,7 @@ fn map_ways_map_search_begin(me: map_ways.MapSearch, rows: map_ways.MapRows, l: 
 	}
 	me.rows = rows
 	rows.now += 1
+	me.live = none
 	me.state = [rows.now, long(start), long(goal), long(most)]
 	me.looked = 0
 	map_ways_map_search_step(me, l, b, a, 0)
@@ -470,7 +476,7 @@ fn map_ways_map_search_begin(me: map_ways.MapSearch, rows: map_ways.MapRows, l: 
 fn map_ways_cells(me: map_ways.MapSearch) -> [int] = map(me.state[8..], x => int(x))
 
 fn map_ways_map_way(rows: map_ways.MapRows, l: map_ways.MapLand, b: map_ways.MapBody, a: map_ways.MapAim, start, goal, most: int, cells: [int]) -> bool {
-	let search = map_ways.MapSearch { rows: none, state: [], looked: 0 }
+	let search = map_ways.MapSearch { live: none, rows: none, state: [], looked: 0 }
 	map_ways_map_search_begin(search, rows, l, b, a, start, goal, most)
 	map_ways_map_search_step(search, l, b, a, 2147483647)
 	for c in map_ways_cells(search) { push(cells, c) }
