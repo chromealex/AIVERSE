@@ -100,7 +100,7 @@ def attach_brows(roots, arch, skin, faces, uv):
     return valid, candidates[pick][valid], w[pick][valid]
 
 
-def bind_group(source, part, skin, faces, catalog, uv, shadow, arch=None):
+def bind_group(source, part, skin, faces, catalog, uv, shadow, arch=None, youth=False):
     coords = source.channel(part, None, 'TEXCOORD_0')
     base = source.channel(part, None)
     pairs = np.flatnonzero(coords[::2, 0] == 0)*2
@@ -148,6 +148,11 @@ def bind_group(source, part, skin, faces, catalog, uv, shadow, arch=None):
         new = unit(sample(directions))
         shift = sample(points)
         delta = turn(pos-roots[lane], old[lane], new[lane])
+        if youth and arch is not None and age == 8:
+            # Remove the adult preview width boost while preserving the
+            # measured centreline, curvature and dormant fibre records.
+            center = np.repeat((delta[::2]+delta[1::2])*.5, 2, axis=0)
+            delta = center+.48*(delta-center)
         moved = shift[lane]+delta
         samples[age] = moved, unit(turn(normal, old[lane], new[lane]))
         width = np.linalg.norm(delta[first]-delta[first+1], axis=1)
@@ -228,7 +233,7 @@ def bake(live, pack, output, brows=False):
     for name in ('VIVID_AGE_Chestnut', 'VIVID_AGE_Ash'):
         part, = (p for p in source.mesh['primitives'] if source.doc['materials'][p['material']]['name'] == name)
         coords, pigment, tangent, bind, samples, indices = bind_group(
-            source, part, catalog[58][0], faces, catalog, uv, shadow, arch)
+            source, part, catalog[58][0], faces, catalog, uv, shadow, arch, (path.parent/'youth.bin').exists())
         attributes = dict(POSITION=append(bind[0]), NORMAL=append(bind[1]), TEXCOORD_0=append(coords),
                           TANGENT=append(tangent), COLOR_0=append(pigment))
         zero = append(np.zeros_like(bind[0]))

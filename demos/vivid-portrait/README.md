@@ -387,3 +387,34 @@ relief pass and run the checks on the two capture pairs.
 python3 -B tests/vivid/portrait_brows.py "$ANCHORS/live" "$IRIS_RELIEF" "$IRIS_BROWS" "$IRIS_RELIEF_CAPTURES" "$IRIS_BROW_CAPTURES"
 python3 -B tests/vivid/portrait_brows.py "$ANCHORS/live" "$OMAR_RELIEF" "$OMAR_BROWS" "$OMAR_RELIEF_CAPTURES" "$OMAR_BROW_CAPTURES"
 ```
+
+### Childhood anatomy and skin
+
+For the eight-year profile, insert this pass after relief and before
+brow binding. Keep the ordinary brow output above as the baseline.
+
+```sh
+python3 -B tools/vivid-creator/transfer_youth.py "$ANCHORS/live" "$IRIS_RELIEF" "$IRIS_CHILD"
+python3 -B tools/vivid-creator/transfer_strands.py "$ANCHORS/live" "$IRIS_CHILD" "$IRIS_FINAL" --brows
+python3 -B tools/vivid-creator/transfer_youth.py "$ANCHORS/live" "$OMAR_RELIEF" "$OMAR_CHILD"
+python3 -B tools/vivid-creator/transfer_strands.py "$ANCHORS/live" "$OMAR_CHILD" "$OMAR_FINAL" --brows
+```
+
+The child target registers the mouth landmark and the front envelope
+of the measured head in cylindrical coordinates. The first atlas tile
+takes the measured complexion relative to the recipient forehead.
+The brow pass reduces the preview ribbon width at eight while retaining
+the measured fibre paths. The standard age curve interpolates these
+changes up to 24. Adult targets and pigment tiles remain unchanged.
+
+Build each final pack and repeat the same portrait benchmark. Compare
+against the ordinary brow frames at the same viewport and lighting.
+
+```sh
+python3 -B tests/vivid/portrait_youth.py "$ANCHORS/live" "$IRIS_BROWS" "$IRIS_CHILD" "$IRIS_FINAL" "$IRIS_BROW_CAPTURES" "$IRIS_FINAL_CAPTURES"
+python3 -B tests/vivid/portrait_youth.py "$ANCHORS/live" "$OMAR_BROWS" "$OMAR_CHILD" "$OMAR_FINAL" "$OMAR_BROW_CAPTURES" "$OMAR_FINAL_CAPTURES"
+```
+
+The cheek comparison uses twelve depth windows in the eye-centred
+frame. It measures local fit and cannot establish likeness or age
+perception for the complete portrait.

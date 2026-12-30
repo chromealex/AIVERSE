@@ -258,3 +258,11 @@ arch shape and use the measured age-specific fibre direction, curl,
 width and colour. Share the scalp material and deformation path.
 Verify both brow regions, root attachment through the age curve,
 lighting, signed Studio persistence and HTML5 interactions.
+
+### Childhood facial shape and complexion
+
+Register the measured eight-year cheek volume and lower face against
+each catalog child. Reduce baked adult skin shading and brow coverage
+while preserving measured pigment, eye contact and recipient identity.
+Verify signed transition geometry, individual age tiles, brow attachment
+and unchanged adult frames. Exercise both actors in Chrome and Studio.
