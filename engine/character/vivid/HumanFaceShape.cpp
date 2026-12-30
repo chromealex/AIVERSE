@@ -1,4 +1,7 @@
 #include "HumanFaceShape.h"
+#if NEMI_VIVID_AGE
+#include "vivid_face.h"
+#endif
 #include <set>
 #include <map>
 #include <algorithm>
@@ -226,6 +229,22 @@ void applyIdentities(Model& model,const HumanFaceShape& shape) {
  model.markGeometryChanged();
  model.finalize();
 }
+}
+HumanFaceShape resolveHumanAge(HumanFaceShape shape,const HumanAppearance* look){
+#if NEMI_VIVID_AGE
+ if(look && look->get("portrait.age")!=34.f){
+  const char* keys[]={"jawWidth","chinLength","cheekWidth","cheekForward","noseLength","lipVolume","browHeight"};
+  int channel=0;
+  for(const auto* key:keys){
+   const auto& field=*std::find_if(std::begin(fields),std::end(fields),[&](auto f){return std::string_view(key)==f.key;});
+   auto& value=shape.values[key];
+   value=float(vivid_age_control(channel++,look->get("portrait.age"),value,field.min,field.max));
+  }
+ }
+#else
+ (void)look;
+#endif
+ return shape;
 }
 void applyHumanFaceShape(Model& model,const HumanFaceShape& recipe){
  const auto checked=HumanFaceShape::fromJson(recipe.toJson());

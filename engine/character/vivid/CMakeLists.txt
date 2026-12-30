@@ -36,6 +36,25 @@ target_include_directories(nemi_vivid_asset PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(nemi_vivid_asset PUBLIC nemi_vivid nemi_models nemi_shader_graph)
 target_compile_features(nemi_vivid_asset PUBLIC cxx_std_20)
 
+# Native bridge until the shared Fledge engine build reaches the version branch.
+if((APPLE OR UNIX) AND NOT CMAKE_CROSSCOMPILING AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+    find_program(NEMI_VIVID_FLEDGE NAMES fledge)
+    if(NEMI_VIVID_FLEDGE)
+        set(face_src "${PROJECT_SOURCE_DIR}/engine/fledge/vivid_face.fdg")
+        set(face_c "${CMAKE_CURRENT_BINARY_DIR}/vivid_face.c")
+        set(face_header "${CMAKE_CURRENT_BINARY_DIR}/vivid_face.h")
+        # Fledge emits for the host. Compile its C with the engine toolchain
+        # so a translated build or a universal Mac binary links matching slices.
+        add_custom_command(OUTPUT "${face_c}" "${face_header}"
+            BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/libvivid_face.a"
+            COMMAND "${NEMI_VIVID_FLEDGE}" build --release --lib static --emit-c "${face_c}" "${face_src}" -o "${CMAKE_CURRENT_BINARY_DIR}/libvivid_face.a"
+            DEPENDS "${face_src}" "${NEMI_VIVID_FLEDGE}" VERBATIM)
+        target_sources(nemi_vivid_asset PRIVATE "${face_header}" "${face_c}")
+        target_include_directories(nemi_vivid_asset PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+        target_compile_definitions(nemi_vivid_asset PUBLIC NEMI_VIVID_AGE=1)
+    endif()
+endif()
+
 # Authoring layer: procedural preview figure, Creator session, import,
 # wardrobe assembly, LOD build and the MetaHuman adapter. Studio and the MCP
 # human_* operations use it; game runtime does not need it.

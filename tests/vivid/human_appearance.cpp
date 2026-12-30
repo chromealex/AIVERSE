@@ -347,6 +347,15 @@ void test() {
             const auto i=dark.findMaterial(name);
             expect((dark.images[dark.materials[i].baseTex].rgba==silver.images[silver.materials[i].baseTex].rgba)==(role!="hair"),"independent strand pigment");
         }
+#if NEMI_VIVID_AGE
+        profile.values["portrait.age"]=90;
+        auto locked=baked(0);
+        profile.values["portrait.lockGray"]=0;
+        auto aged=baked(0);
+        const auto scalp=[](const auto& m){return m.images[m.materials[m.findMaterial("Scalp")].baseTex].rgba;};
+        expect(scalp(locked)==scalp(dark)&&scalp(aged)!=scalp(dark),"age gray lock");
+        expect(profile.get("hair.gray")==0,"derived gray was saved");
+#endif
         old.set("hairstyle",Json::string("../invalid"));
         bool rejected=false;try{(void)HumanAppearance::fromJson(old);}catch(const std::invalid_argument&){rejected=true;}
         expect(rejected,"invalid hairstyle");

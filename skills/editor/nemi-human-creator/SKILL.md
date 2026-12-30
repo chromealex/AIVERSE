@@ -137,7 +137,7 @@ Reference: `docs/vivid.md` (Studio Human Creator), `docs/agent-handoffs/vivid.md
 
 ## Imported portrait presets
 
-Read human_look_schema on the target build. For human_look_save the optional hairstyle field is a 32-digit hexadecimal project asset GUID resolved by Studio wardrobe. Set portrait.age (18–85), portrait.lockGray (0 or 1), hair.gray, brows.gray and beard.gray independently. Studio variations respect the age and manual lock. For MCP supply the desired artistic values explicitly. Use brows and beard for separate card materials, teeth for enamel, oral for tongue and gums. The imported skin normal map supplies creases for skin.wrinkles. eyes.scleraDetail uses the source eye texture on unbaked eyes. Check human_look_get after saving. Older hosts reject unfamiliar fields.
+Read human_look_schema on the target build. For human_look_save the optional hairstyle field is a 32-digit hexadecimal project asset GUID resolved by Studio wardrobe. Set portrait.age (8–90 in 6.0.0, 18–85 on older builds), portrait.lockGray (0 or 1), hair.gray, brows.gray and beard.gray independently. On native Mac builds with Fledge, select the head meshes first. Age offsets are relative to 34. Save the original face controls and gray fractions, never the derived preview. Set portrait.lockGray to 1 to keep authored gray fractions. For MCP supply the desired artistic values explicitly. Use brows and beard for separate card materials, teeth for enamel, oral for tongue and gums. The imported skin normal map supplies creases for skin.wrinkles. eyes.scleraDetail uses the source eye texture on unbaked eyes. Check human_look_get after saving. Older hosts reject unfamiliar fields.
 
 ## Imported face and body presets
 

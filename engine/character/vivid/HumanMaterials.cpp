@@ -1,6 +1,9 @@
 #include <map>
 #include "HumanMaterials.h"
 #include "HumanAppearance.h"
+#if NEMI_VIVID_AGE
+#include "vivid_face.h"
+#endif
 #include "engine/render/Subsurface.h"
 #include <algorithm>
 #include <cmath>
@@ -392,7 +395,17 @@ HumanSurfaceMaterials humanMaterials(const HumanDNA& dna) {
     return humanMaterials(dna,HumanMaterialQuality::High);
 }
 
-static void appearanceImpl(render::Model& model,const HumanAppearance& look,int bakeSize) {
+static void appearanceImpl(render::Model& model,const HumanAppearance& source,int bakeSize) {
+#if NEMI_VIVID_AGE
+    auto look=source;
+    const auto age=source.get("portrait.age");
+    look.values["skin.wrinkles"]=float(vivid_age_control(7,age,source.get("skin.wrinkles"),0,1));
+    if(source.get("portrait.lockGray")==0)
+        for(const auto* key:{"hair.gray","beard.gray","brows.gray"})
+            look.values[key]=float(vivid_age_control(8,age,source.get(key),0,1));
+#else
+    const auto& look=source;
+#endif
     // Validate the entire recipe and all mappings before modifying the candidate.
     (void)HumanAppearance::fromJson(look.toJson());
     for(const auto& [name,role]:look.materials)

@@ -301,7 +301,7 @@ bool StudioFacialGpuPreview::sync(
             pristine=std::make_unique<render::Model>(*prepared.model);
             prepared.model->images=std::move(images);
         }
-        if(binding.face())vivid::applyHumanFaceShape(*prepared.model,*binding.face());
+        if(binding.face())vivid::applyHumanFaceShape(*prepared.model,vivid::resolveHumanAge(*binding.face(),binding.appearance()?&*binding.appearance():nullptr));
         // Sculpt picking needs CPU triangles; GPU publication may drop them.
         vivid::HumanFacePickSurface nextPick;
         if(binding.face() && !binding.face()->meshes.empty()) {
@@ -376,14 +376,15 @@ bool StudioFacialGpuPreview::editInPlace(gfx::Device& device,render::Renderer3D&
         const vivid::HumanAppearance* appearance=!original&&binding.appearance()?&*binding.appearance():nullptr;
         const Json face=original?Json::string("original"):shape?shape->toJson():Json();
         const Json look=original?Json::string("original"):appearance?appearance->toJson():Json();
-        const bool faceChanged=!(face==appliedFace_);
+        const bool faceChanged=!(face==appliedFace_) ||
+            (shape && !(look["values"]["portrait.age"]==appliedLook_["values"]["portrait.age"]));
         const bool lookChanged=!(look==appliedLook_);
         // Material roles (which source material is skin/hair/...) can change
         // the shader graph set; looks only change factors. Both are in-place.
         if(faceChanged) {
             if(!model_->vb.valid() || model_->geometryPoolPage)return false; // pooled: full reload
             render::Model work=*pristine_;
-            if(shape)vivid::applyHumanFaceShape(work,*shape);
+            if(shape)vivid::applyHumanFaceShape(work,vivid::resolveHumanAge(*shape,appearance));
             if(work.vertices.size()*sizeof(render::ModelVertex)==0 ||
                work.vertices.size()!=pristine_->vertices.size())return false;
             vivid::HumanFacePickSurface nextPick;

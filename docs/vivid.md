@@ -2291,3 +2291,20 @@ The immutable packed upload records its maximum nonzero-weight joint slot. A ski
 ## VSM integration — Stage 44.5e3 (lighting integration branch)
 
 Actor publication now retains a content revision for identical successful weights and normalization mode, independent from current frame/fence attachment checks. Exact bounded CPU snapshot (up to 256 KiB, larger assets retain per-dispatch invalidation); palette values remain part of the exact VSM roster. Real native renderer fixture consumes VIVID compute output and checks receiver routing and colour parity with ordinary shader deformation. Tests NOT RUN.
+
+
+## Age in 6.0.0 (in progress)
+
+The [Nobody reference](https://github.com/EddizEge/nobody) inspired four age anchors.
+VIVID uses original artistic coefficients for its own normalized controls. There is no imported scan or portrait table.
+For native 64-bit Mac and Linux builds put Fledge on PATH or configure with
+`-DNEMI_VIVID_FLEDGE=$FLEDGE`. Without this compiler the previous presentation stays active.
+
+In Creator choose facial meshes and change `portrait.age` in the appearance profile.
+At 34 the original shape and material values remain unchanged. Other ages add bounded jaw,
+chin, cheek, nose, lip and brow offsets before skinning. The shape stays separate from the
+saved look. Without selected meshes only the mapped materials change. Set `portrait.lockGray`
+to 1 to retain the authored gray levels for hair, brows and beard. Wrinkle contrast still follows age.
+Check with `fledge test engine/fledge/vivid_face.fdg` and the vivid_face_shape and
+vivid_human_appearance CTests. These are artistic effects. The rest of the facial response plan
+is tracked in docs/agent-handoffs/vivid-living-face-initial.md.

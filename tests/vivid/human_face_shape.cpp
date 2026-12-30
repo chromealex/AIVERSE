@@ -7,6 +7,22 @@ int main(){try{
  auto doc=modeling::emptyDocument();doc.set("nodes",Json::parse(R"([{"id":"head","geometry":{"kind":"box"}}])"));
  auto base=modeling::build(doc),edited=modeling::build(doc);vivid::HumanFaceShape shape;shape.meshes={base.model->meshes[0].name};
  check(vivid::HumanFaceShape::fromJson(shape.toJson()).toJson()==shape.toJson(),"face recipe roundtrip");
+#if NEMI_VIVID_AGE
+ {
+  vivid::HumanAppearance look;
+  check(vivid::resolveHumanAge(shape,&look).toJson()==shape.toJson(),"age changed neutral recipe");
+  look.values["portrait.age"]=8;
+  auto child=vivid::resolveHumanAge(shape,&look);
+  look.values["portrait.age"]=90;
+  auto elder=vivid::resolveHumanAge(shape,&look);
+  check(child.values.at("jawWidth")<elder.values.at("jawWidth") && shape.values.empty(),"age bridge lost identity");
+  auto a=modeling::build(doc),b=modeling::build(doc);
+  vivid::applyHumanFaceShape(*a.model,child);
+  vivid::applyHumanFaceShape(*b.model,elder);
+  check(a.model->indices==b.model->indices && a.model->vertices.size()==b.model->vertices.size(),"age changed topology");
+  check(a.model->boundsMax.x!=b.model->boundsMax.x,"age failed to move vertices");
+ }
+#endif
  vivid::applyHumanFaceShape(*edited.model,shape);check(edited.model->vertices[0].pos.x==base.model->vertices[0].pos.x,"neutral shape changed source");
  shape.values["width"]=.2f;vivid::applyHumanFaceShape(*edited.model,shape);check(edited.model->vertices.size()==base.model->vertices.size()&&edited.model->indices==base.model->indices,"face edit changed topology");check(edited.model->boundsMax.x>base.model->boundsMax.x,"width control has no effect");
  for(const auto& key:{"noseBridge","noseTip","browForward","chinWidth"}) {

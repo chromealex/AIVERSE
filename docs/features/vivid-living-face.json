@@ -6,7 +6,16 @@
     "engine/fledge/vivid_face.fdg",
     "docs/agents/feature-policy.json",
     "docs/vivid.md",
-    "engine/character/vivid/HumanAppearance.h"
+    "engine/character/vivid/HumanAppearance.h",
+    "engine/character/vivid/CMakeLists.txt",
+    "engine/character/vivid/HumanFaceShape.cpp",
+    "engine/character/vivid/HumanFaceShape.h",
+    "engine/character/vivid/HumanMaterials.cpp",
+    "engine/character/vivid/HumanWardrobe.cpp",
+    "apps/studio-native/StudioFacialGpuPreview.cpp",
+    "skills/editor/nemi-human-creator/SKILL.md",
+    "tests/vivid/human_face_shape.cpp",
+    "tests/vivid/human_appearance.cpp"
   ],
   "traits": {
     "editable": true,
@@ -17,7 +26,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Age offsets integrated into native Creator preview and wardrobe assembly. Tissue and environmental work pending.",
       "evidence": []
     },
     "architecture": {
@@ -52,7 +61,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Existing portrait.age and lockGray keys retained. Derived offsets are transient. Live MCP reload pending.",
       "evidence": []
     },
     "graphs": {
@@ -67,7 +76,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Mac Debug with Fledge only. No cross-platform parity claim.",
       "evidence": []
     },
     "dependencies": {
@@ -87,7 +96,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Three age curve tests and two native CTests passed. Studio GPU verification pending.",
       "evidence": []
     },
     "handoff": {

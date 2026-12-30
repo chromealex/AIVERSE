@@ -28,6 +28,8 @@ struct HumanLookPreset {
     Json document() const;
     Json result(const std::string& name) const;
 };
+// Resolve from the original profile on each edit. Never save derived offsets.
+HumanFaceShape resolveHumanAge(HumanFaceShape shape,const HumanAppearance* look);
 void applyHumanFaceShape(render::Model&,const HumanFaceShape&);
 // A scan supplies sparse surface correspondences in aligned world coordinates.
 // This is bounded template fitting, not topology/rig generation from a scan.

@@ -1,0 +1,69 @@
+use math
+// VIVID presentation, sampled once per authored look, never per vertex.
+// GPU-TWIN: exempt — bounded scalar control mapping, no mesh processing.
+// SIMD: exempt — one scalar recipe per authoring edit, no hot data loop.
+// Artistic offsets in the normalized bind frame, not biological predictions.
+// Four age anchors inspired by Nobody. No portrait measurements or assets.
+
+fn _curve(age, young, adult, mature, elder: f64) -> f64 {
+	if age<=24.0 { return _blend(young, adult, (age-8.0)/16.0) }
+	if age<=58.0 { return _blend(adult, mature, (age-24.0)/34.0) }
+	return _blend(mature, elder, (age-58.0)/32.0)
+}
+
+fn _blend(a, b, t: f64) -> f64 {
+	let u = math.clamp(t, 0.0, 1.0)
+	return a+(b-a)*u*u*(3.0-2.0*u)
+}
+
+fn _offset(age, young, adult, mature, elder: f64) -> f64 {
+	return _curve(age, young, adult, mature, elder)-_curve(34.0, young, adult, mature, elder)
+}
+
+// The native adapter supplies the authored control and its existing bounds.
+// Shape indices follow jaw width, chin length, cheek width and projection,
+// nose length, lip volume and brow height. 7 is wrinkle contrast, 8 is gray.
+@export fn vivid_age_control(channel: i32, age, base, low, high: f64) -> f64 {
+	let d = match channel {
+		0 => _offset(age, -0.105, -0.012, 0.016, 0.026)
+		1 => _offset(age, -0.052, -0.004, 0.004, -0.006)
+		2 => _offset(age, 0.055, 0.012, -0.012, -0.036)
+		3 => _offset(age, 0.033, 0.009, -0.009, -0.024)
+		4 => _offset(age, -0.038, -0.005, 0.009, 0.018)
+		5 => _offset(age, 0.004, 0.005, -0.006, -0.014)
+		6 => _offset(age, 0.012, 0.003, -0.005, -0.012)
+		7 => _offset(age, 0.0, 0.03, 0.42, 0.92)
+		8 => _offset(age, 0.0, 0.0, 0.38, 0.95)
+		_ => 0.0
+	}
+	return math.clamp(base+d, low, high)
+}
+
+test "neutral look preserves every authored identity" {
+	for i in 0..9 {
+		assert vivid_age_control(i32(i), 34.0, 0.07, -0.3, 0.3)==0.07
+	}
+}
+
+test "two identities retain jaw spacing at fractional ages" {
+	for i in 0..329 {
+		let age = 8.0+f64(i)*0.25
+		let a = vivid_age_control(0, age, 0.08, -0.3, 0.3)
+		let b = vivid_age_control(0, age, -0.05, -0.3, 0.3)
+		assert abs(a-b-0.13)<1e-10
+	}
+}
+
+test "knots are continuous and extremes saturate" {
+	for i in 0..9 {
+		for age in [8.0, 24.0, 58.0, 90.0] {
+			let a = vivid_age_control(i32(i), age-0.001, 0.0, -1.0, 1.0)
+			let b = vivid_age_control(i32(i), age+0.001, 0.0, -1.0, 1.0)
+			assert abs(a-b)<1e-7
+		}
+	}
+	assert vivid_age_control(7, 90.0, 0.8, 0.0, 1.0)==1.0
+	assert vivid_age_control(0, 8.0, -0.29, -0.3, 0.3)==-0.3
+	assert vivid_age_control(3, 8.0, 0.0, -0.15, 0.15)>0.0
+	assert vivid_age_control(3, 90.0, 0.0, -0.15, 0.15)<0.0
+}
