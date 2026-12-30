@@ -1454,3 +1454,26 @@ all eight. These flags do not change saved project lighting or animation setting
 Offline sequences print `footEndpointMaxDrift` and sample count at completion:
 this is displacement of ankle/ball bone origins in model units, not a physical
 shoe-ground collision test. Diagnostic sampling does not run in interactive mode.
+
+## Nobody shape comparison
+
+Use an inspected local checkout of [Nobody](https://github.com/EddizEge/nobody/tree/285b40c7970913da2d9d978711de83ea645ffe45)
+by Ediz Ege Mercan (MIT). The offline importer runs its TypeScript geometry
+builder. Use Node 22.23 or later and a fresh output directory under build.
+
+```sh
+node --experimental-transform-types --permission \
+  --allow-fs-read="$PWD/tools/vivid-creator/nobody.mjs" \
+  --allow-fs-read="$NOBODY_SOURCE" --allow-fs-write="$PWD/build/nb-reference*" \
+  tools/vivid-creator/nobody.mjs "$NOBODY_SOURCE" build/nb-reference
+for age in 8 24 58 90; do
+  "$BUILD_ROOT/nemi_vivid_creator" --portrait --camera-distance .52 \
+    --asset "build/nb-reference/$age/asset.json"
+done
+```
+
+Each folder contains the upstream license and a fixed clay bust with
+original UVs. Coordinates in metres are relative to the midpoint between
+the eyes at that age. Keep Creator controls neutral during comparison.
+The four files do not drive the age slider. Eyes, hair, clothing and
+skin shading require separate passes. Keep generated assets local.

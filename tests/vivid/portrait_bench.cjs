@@ -35,8 +35,15 @@ function observeUploads() {
   const upload = proto.bufferSubData;
   proto.bufferSubData = function(target, ...args) {
     const sample = window.editSample;
-    if (sample && target === this.ARRAY_BUFFER && !sample.buffer) sample.buffer = performance.now();
-    return upload.call(this, target, ...args);
+    if (sample && target === this.ARRAY_BUFFER) {
+      sample.callStart = performance.now();
+      if (!sample.buffer) sample.buffer = sample.callStart;
+    }
+    const result = upload.call(this, target, ...args);
+    if (sample && target === this.ARRAY_BUFFER) {
+      sample.uploadMs += performance.now() - sample.callStart;
+    }
+    return result;
   };
 }
 
@@ -49,16 +56,16 @@ function edit([id, value]) {
       const end = performance.now();
       window.portraitReady = ready;
       ready(age, side);
-      const {begin, buffer, links} = window.editSample;
+      const {begin, buffer, links, uploadMs} = window.editSample;
       window.editSample = null;
       requestAnimationFrame(() => {
         clearTimeout(timeout);
-        resolve({id, value, links, age: Math.round(age), buffer: buffer ? buffer - begin : null,
+        resolve({id, value, links, uploadMs, age: Math.round(age), buffer: buffer ? buffer - begin : null,
           submit: end - begin, raf: performance.now() - begin});
       });
     };
     control.value = value;
-    window.editSample = {begin: performance.now(), links: 0};
+    window.editSample = {begin: performance.now(), links: 0, uploadMs: 0};
     control.dispatchEvent(new Event('input', {bubbles: true}));
   });
 }
@@ -110,7 +117,7 @@ async function run(browser) {
         if (id !== 'light') assert(row.buffer > 0 && row.buffer <= row.submit);
         assert(row.links <= (id === 'age' ? 1 : 0), id + ' linked ' + row.links + ' programs');
         samples.push(row);
-        if (visit === 'cold' && [8, 90, 80, 34].includes(value)) {
+        if (visit === 'cold' && [8, 24, 58, 90, 80, 34].includes(value)) {
           // Keep the same capture workload with and without a destination.
           await page.locator('canvas').screenshot(frames ? {path: path.join(frames, id+'-'+value+'.png')} : {});
         }
@@ -122,6 +129,23 @@ async function run(browser) {
     console.log(visit, 'age n=7 median ms to upload', median(age,'buffer'),
       'to submit', median(age,'submit'), 'to next RAF', median(age,'raf'),
       'first age edit', age[0].submit.toFixed(1), 'pressure n=2 to submit', median(press,'submit'));
+    for (const years of [34, 8, 90]) {
+      if (years !== 34) await page.evaluate(edit, ['age', years]);
+      const steps = [];
+      for (const value of [10, 25, 50, 75, 100, 70, 40, 20, 0]) {
+        const sample = await page.evaluate(edit, ['press', value]);
+        assert.equal(sample.age, years);
+        assert.equal(sample.links, 0);
+        assert(sample.buffer > 0 && sample.buffer <= sample.submit);
+        steps.push(sample);
+        if (frames && visit === 'cold' && [100, 0].includes(value)) {
+          await page.locator('canvas').screenshot({path: path.join(frames, 'pressure-'+years+'-'+value+'.png')});
+        }
+      }
+      console.log(visit, 'pressure age', years, 'n=9 median ms to upload', median(steps,'buffer'),
+        'in GL upload calls', median(steps,'uploadMs'), 'to submit', median(steps,'submit'));
+    }
+    await page.evaluate(edit, ['age', 34]);
     await checkRecovery(page, visit+' dry');
     // Nine percent at 20 C leaves film above the wet threshold but below
     // sliding onset, so a moving droplet cannot satisfy the recovery check.

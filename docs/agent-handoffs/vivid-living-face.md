@@ -24,3 +24,10 @@ The age and anatomy stage includes local under-eye relief and filtering
 of painted forehead and lower-lid creases on the shared VividHead atlas.
 Compare Iris and Omar with a fixed camera and preserve adult appearances.
 Exercise the live material, offline appearance bake and HTML5 age edits.
+
+### Nobody geometry reference
+The current age controls do not reproduce the source portrait. Compare
+the original topology in Creator at 8, 24, 58 and 90 with the generic
+head library. Use an offline Node bridge to the upstream TypeScript mesh
+builder at 285b40c7970913da2d9d978711de83ea645ffe45. Keep reference data
+local. Static geometry cannot establish appearance or interaction parity.
