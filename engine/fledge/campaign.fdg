@@ -258,6 +258,12 @@ fn _take_all[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> Campaign[T] 
 		push(c.kinds, kind)
 		c.power[kind] = packet.real_in(p, one)
 	}
+	_take_changing(p, c, one)
+	return c
+}
+
+// Same tail in the initial document and in each successful order.
+fn _take_changing[T: real.Real+packet.Sent](p: packet.Packet, c: Campaign[T], one: T) {
 	c.turn = packet.number(p)
 	c.current = packet.number(p)
 	c.winner = packet.number(p)
@@ -275,7 +281,6 @@ fn _take_all[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> Campaign[T] 
 	}
 	for _ in 0..packet.number(p) { push(c.pacts, packet.take(p)) }
 	c.battles = _take_battles(p)
-	return c
 }
 
 // ---- a campaign from its document ----

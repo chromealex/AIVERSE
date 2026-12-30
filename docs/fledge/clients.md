@@ -6,6 +6,8 @@ Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. R
 
 [Shared match cars](../agent-handoffs/fledge-clients-shared-cars.md) checks vehicle ownership across actor and grid saves.
 
+[Strategic campaigns](../agent-handoffs/fledge-clients-strategic.md) keep provinces, armies and factions in a separate world and play simulated battles through the shared match.
+
 [Tile layers](../agent-handoffs/fledge-clients-tile-layers.md) share the same layer reader for map preparation, editing and display.
 
 [Careers and commerce](../agent-handoffs/fledge-clients-town-accounts.md) preserve player progress, external accounts and property through match archives and JSON transfers.
@@ -82,6 +84,9 @@ rules as the systems of the match hold them: `encounters_reader`, `arsenal_reade
 for Studio. For the end of the port: reading takes 1.5 times as long as the C++ (traffic, 60,000 rules with their JSON: 1.27 s instead of 0.83 s).
 
 ## Ready, waits for its callers
+
+- `engine/game/Strategic.cpp`: `campaign.fdg`, `game/strategic.fdg` and `game/strategic_match.fdg`.
+- `engine/game/Strategic.h`: `game/strategic.fdg` and `campaign.fdg`.
 
 - `engine/game/Tiles.cpp`: `tile_maps.fdg`, `game/tiles.fdg`, `game/tile_layers.fdg` and `game/battle_map.fdg`.
 
