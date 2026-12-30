@@ -1,0 +1,122 @@
+use game/components
+use game/game
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pools
+use game/rule_api as rules
+use game/rule_scripts
+use game/tables
+use game/twin_syntax as syntax
+use game/twin_tick as twin
+
+const MAP = @"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""areas"":{""west"":[0,0,4,4]},""entities"":[{""type"":""pawn"",""pos"":[2,2],""owner"":1},{""type"":""pawn"",""pos"":[6,2],""owner"":2},{""type"":""hall"",""pos"":[9,9],""owner"":1}]}"
+const RULES = @"{""types"":{""pawn"":{""name"":""Pawn"",""hp"":40,""tags"":[""guard""]},""hall"":{""hp"":90,""structure"":{""footprint"":[2,2]}}},""statuses"":{""slow"":{""duration"":2}},""resources"":{""gold"":{""kind"":""stock"",""start"":0}},""victory"":{""mode"":""survive"",""seconds"":600}}"
+
+fn _match() -> setup.Played! {
+	let w=setup._small(MAP)
+	w.rules=RULES
+	w.seed=37
+	w.script=rule_scripts.scripts()
+	return setup.begin(w)?
+}
+fn _hook(source:str) -> twin.Hook! = twin.prepare_all(syntax.hooks(source)?,{})?
+
+test "twin units native parity reads snapshots filters and deterministic ties" {
+	let h=_hook(@"local function check(u,e)
+		if u.id~=e or u.owner~=1 or u.type~='pawn' or not u.alive then error('identity') end
+		if u.structure or u.under_construction or not fx.is(u.energy) then error('flags') end
+		if #u.tags~=1 or u.tags[1]~='guard' or #u.statuses~=0 then error('tags') end
+	end
+	function tick(s)
+		if game.count()~=3 or game.count({kind='structure'})~=1 or game.count({area='west'})~=1 then error('map') end
+		local f={owner=-1,type='pawn',tag='guard',kind='unit',sort='id'}
+		local list=game.units(f)
+		if #list~=2 or game.owner(list[1])~=1 or game.type_of(list[2])~='pawn' then error('list') end
+		local e=list[1]
+		local x,z=game.pos(e)
+		local x2,z2=game.pos(list[2])
+		local hp,maximum=game.hp(e)
+		local u=game.unit(e)
+		check(u,e)
+		if x~=u.x or z~=u.z or u.hp~=hp or u.max_hp~=maximum or maximum~=game.stat(e,'hp') then error('stats') end
+		if not game.alive(e) or game.has_status(e,'slow') then error('alive') end
+		f.x,f.z,f.radius,f.sort=(x+x2)/2,(z+z2)/2,fx(2),'dist'
+		local tied=game.units(f)
+		if #tied~=2 or tied[1]~=e or game.nearest(x2,z2,f)~=list[2] then error('distance') end
+		f.limit=1
+		if game.nearest(x2,z2,f)~=e then error('limit') end
+		if game.count({owner=255})~=0 or game.nearest(x,z,{owner=0})~=nil then error('empty') end
+		if game.tick()%game.tick_rate()==0 then
+			for _,p in ipairs(game.players()) do
+				if game.player_alive(p) then game.give(p,twin.resource_name(s.v.resource),fx.raw(s.v.amount)) end
+			end
+		end
+	end")?
+	let m=_match()?
+	h.fields={"resource":0,"amount":327680}
+	for i in 0..42 { m.g.tick=i; twin.tick(h,m.g) }
+	if h.errors!=0 { fail(h.last) }
+	assert len(h.records)==0
+}
+
+test "twin units filter script data before limiting and read status names" {
+	let m=_match()?
+	let e=m.placed[1]
+	tables.set_flag(rule_scripts.data(m.g,e),"mark",true)
+	assert rules.add_status(m.g,e,0,num.one(),e)
+	let before=run.checksum(m.run)
+	let h=_hook(@"function tick(s)
+		local f={}
+		f.has='mark'
+		f.limit=1
+		local e=game.units(f)[1]
+		local named={['owner']=2,tag='guard'}
+		if game.has_status(e,'slow') and game.count(named)==1 then s.v.owner=game.owner(e) end
+		local u=game.unit(e)
+		for i,id in ipairs(u.statuses) do if id=='slow' then s.v.index=i end end
+		u.hp=fx(0)
+		local tags=u.tags
+		tags[1]='edit'
+		local fresh=game.unit(e)
+		if fresh.hp>0 and fresh.tags[1]=='guard' then s.v.copy=1 end
+	end")?
+	twin.tick(h,m.g)
+	if h.errors!=0 { fail(h.last) }
+	assert h.fields["owner"]==2&&h.fields["index"]==1&&h.fields["copy"]==1
+	assert run.checksum(m.run)==before
+}
+
+test "twin units reject stale generations and separate zero hp from dead handles" {
+	let m=_match()?
+	let e=m.placed[0]
+	let other=m.placed[1]
+	m.g.unit.data[pools.row(m.g.unit,e)].hp=num.zero()
+	let off=pools.row(m.g.unit,other)
+	m.g.unit.data[off].flags=m.g.unit.data[off].flags|components.UNIT_OFF_MAP
+	let h=_hook(@"function tick(s)
+		local e=s.v.entity
+		local stale=e~(1<<32)
+		if game.unit(stale)==nil and not game.alive(stale) and game.owner(stale)==nil and game.type_of(stale)==nil then s.v.stale=1 end
+		if not game.alive(e) and game.owner(e)==1 and game.unit(e).hp==fx(0) then s.v.zero=1 end
+		if select('#',game.pos(stale))==1 and select('#',game.hp(e))==2 and select('#',(game.hp(e)))==1 then s.v.count=game.count({kind='unit'})+1 end
+		if game.alive(s.v.off) and game.nearest(2,2,{kind='unit'})==nil then s.v.hidden=1 end
+	end")?
+	h.fields={"entity":unchecked(long(pools.packed(e))),"off":unchecked(long(pools.packed(other)))}
+	twin.tick(h,m.g)
+	if h.errors!=0 { fail(h.last) }
+	assert h.fields["stale"]==1&&h.fields["zero"]==1&&h.fields["count"]==1&&h.fields["hidden"]==1
+}
+
+test "twin units validate filters and identifiers before resolving stale handles" {
+	let m=_match()?
+	for expr in ["game.count(false)","game.units({owner=-2})","game.count({owner=256})","game.units({type='bad'})",
+		"game.units({tag='missing'})","game.count({kind='all'})","game.count({area='no'})","game.nearest(0,0,{radius=1})",
+		"game.count({sort='dist',x=1})","game.count({sort='bad'})","game.count({has=false})","game.count({limit=true})",
+		"game.stat(nil,'missing')","game.has_status(nil,'missing')"] {
+		let h=_hook("function tick(s) "+expr+" end")?
+		twin.tick(h,m.g)
+		assert h.errors==1&&len(h.records)==0
+	}
+	if let _=_hook("local list=game.units() function tick(s) end") { assert false } else _ {}
+}

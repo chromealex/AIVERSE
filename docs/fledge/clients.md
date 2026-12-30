@@ -1144,6 +1144,12 @@ Read the simulation seed, clock, player and economy snapshots. Compare
 resource transfers, team queries and snapshot isolation against
 [the original Lua game API](../agent-handoffs/fledge-clients-twin-economy.md).
 
+### Query units in imported Lua hooks
+
+Decode filters into the same unit queries used by compiled rules. Check
+stable ordering, packed handles, snapshots and multiple return values
+against [the native Lua API](../agent-handoffs/fledge-clients-twin-units.md).
+
 ### Read twin command hooks
 
 Accept the four current NativeLua hook signatures in one bounded source.

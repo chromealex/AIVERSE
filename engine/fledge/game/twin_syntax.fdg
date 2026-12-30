@@ -175,7 +175,7 @@ fn _atom(r: _Reader, depth: int) -> Node! {
 			node = _fx_call(r,nested,"fx."+name,node)?
 			continue
 		}
-		if !contains(["call","apply","index","var"],node.op) { break }
+		if !contains(["call","apply","query","index","var"],node.op) { break }
 		if _peek(r)!="."&&_peek(r)!="[" { break }
 		nested++
 		if nested>_DEPTH { fail("twin: field chain too deep") }
@@ -204,7 +204,7 @@ fn _primary(r: _Reader, depth: int) -> Node! {
 	if _take(r,"(") {
 		let n = _expr(r,1,depth+1)?
 		_need(r,")")?
-		if n.op=="rest"||n.op=="apply"||n.op=="call"&&n.text=="game.give" {
+		if n.op=="rest"||n.op=="apply"||n.op=="query"||n.op=="call"&&n.text=="game.give" {
 			return Node {op:"single",text:"",args:[n]}
 		}
 		return n
@@ -227,6 +227,17 @@ fn _primary(r: _Reader, depth: int) -> Node! {
 	if _take(r,"nil") { return Node { op:"nil",text:"",args:[] } }
 	if _take(r,"{") {
 		let items: [Node] = []
+		if r.extended&&_peek(r)!=""&&(_peek(r)=="["||r.tokens[r.at+1]=="=") {
+			while _peek(r)!="}" {
+				let key = _peek(r)=="[" ? (_index(r,depth)?) : Node {op:"string",text:_name(r)?,args:[]}
+				_need(r,"=")?
+				push(items,key)
+				push(items,_expr(r,1,depth+1)?)
+				if !_take(r,",") { break }
+			}
+			_need(r,"}")?
+			return Node {op:"record",text:"",args:items}
+		}
 		while _peek(r)!="}" {
 			push(items,_expr(r,1,depth+1)?)
 			if !_take(r,",") { break }
@@ -236,7 +247,7 @@ fn _primary(r: _Reader, depth: int) -> Node! {
 	}
 	if _take(r,"#") {
 		if r.extended&&_peek(r)!=r.state&&_peek(r)!=r.command&&_member(r)=="" {
-			return Node {op:"length",text:"",args:[Node {op:"var",text:_local(r)?,args:[]}]}
+			return Node {op:"length",text:"",args:[_expr(r,12,depth+1)?]}
 		}
 		return _access(r,depth,true)?
 	}
@@ -268,13 +279,14 @@ fn _primary(r: _Reader, depth: int) -> Node! {
 		}
 		return value
 	}
-	if r.extended&&contains(["game.api_version","game.seed","game.time","game.player","game.team","game.hostile","game.resource","game.resources","game.take"],name) {
+	let query = contains(["game.units","game.count","game.nearest","game.unit","game.alive","game.owner","game.type_of","game.pos","game.hp","game.stat","game.has_status"],name)
+	if r.extended&&(query||contains(["game.api_version","game.seed","game.time","game.player","game.team","game.hostile","game.resource","game.resources","game.take"],name)) {
 		let args:[Node] = []
 		if !_take(r,")") {
 			for arg in _values(r,depth)? { push(args,arg) }
 			_need(r,")")?
 		}
-		return Node {op:"call",text:name,args}
+		return Node {op:query ? "query" : "call",text:name,args}
 	}
 	if r.extended&&(name=="fx"||starts_with(name,"fx.")) {
 		return _fx_call(r,depth,name=="fx" ? "fx.new" : name,none)?
@@ -299,7 +311,7 @@ fn _primary(r: _Reader, depth: int) -> Node! {
 	for i in 0..count {
 		if i>0 { _need(r,",")? }
 		push(args,_expr(r,1,depth+1)?)
-		if r.extended&&name=="game.give"&&(args[i].op=="apply"||args[i].op=="rest")&&_peek(r)==")" { break }
+		if r.extended&&name=="game.give"&&(args[i].op=="apply"||args[i].op=="rest"||args[i].op=="query")&&_peek(r)==")" { break }
 	}
 	_need(r,")")?
 	return Node { op:"call",text:name,args }
@@ -520,7 +532,7 @@ fn _statement(r: _Reader, depth: int) -> Node! {
 	}
 	if _peek(r)=="(" { fail("twin: unsupported statement") }
 	let n = _atom(r,depth)?
-	if n.op!="call"&&n.op!="apply"&&n.op!="method" { fail("twin: expected a call or assignment") }
+	if n.op!="call"&&n.op!="apply"&&n.op!="method"&&n.op!="query" { fail("twin: expected a call or assignment") }
 	return n
 }
 
