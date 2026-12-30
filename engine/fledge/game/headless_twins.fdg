@@ -1,6 +1,7 @@
 // apps/headless/main.cpp luaTwinParity and engine/livepatch/LuaTwinParity.h.
 // Two independent games compare the compiled module to the legacy
 // tick imported from the project. Reject unsupported source before stepping.
+use game/clones
 use game/twin_syntax as syntax
 use game/twin_tick as tick
 use game/computer_player_host as bots
@@ -75,6 +76,22 @@ fn _differences(left,right:sim.Run) -> data.Node {
 			push(out.items,d)
 			if len(out.items)==32 { return out }
 		}
+		let id = a[i].id
+		let ax:{str:[long]} = get(left.g.core.native.legacy,id,{})
+		let ay:{str:[long]} = get(right.g.core.native.legacy,id,{})
+		let arrays:{str:bool} = {}
+		for key in keys(ax) { arrays[key] = true }
+		for key in keys(ay) { arrays[key] = true }
+		for key in pairs.in_order_of_keys(arrays) {
+			if has(ax,key)&&has(ay,key)&&clones.same_list_long(ax[key],ay[key]) { continue }
+			let d = data.new_object()
+			data.put(d,"module",data.text_of(id))
+			data.put(d,"key",data.text_of("[array]"+key))
+			data.put(d,"cpp",data.text_of(has(ax,key) ? "size "+str(len(ax[key])) : "missing"))
+			data.put(d,"lua",data.text_of(has(ay,key) ? "size "+str(len(ay[key])) : "missing"))
+			push(out.items,d)
+			if len(out.items)==32 { return out }
+		}
 	}
 	return out
 }
@@ -111,6 +128,8 @@ fn _install(r:sim.Run,id,source:str,fields:{str:long}) -> tick.Hook! {
 	if at<0 { fail("no replaceable native tick") }
 	// Keep the declared order and pause policy. Replace only the right
 	// match's tick. Setup, command handlers and all other systems stay.
+	if has(r.g.core.native.legacy,id) { h.arrays = r.g.core.native.legacy[id] }
+	else { r.g.core.native.legacy[id] = h.arrays }
 	let before = r.systems[at]
 	r.systems[at] = sim.System {name:before.name,always:before.always,run:g=>tick.tick(h,g)}
 	return h

@@ -10,22 +10,24 @@ const INTEGER = 1
 const BOOLEAN = 2
 const STRING = 3
 const FIXED = 4
+const LIST = 5
 
-struct Value { kind:int, n:long, text:str }
+struct Value { kind:int, n:long, text:str, items:[long]? }
 struct Local { name:str, value:Value }
 struct Hook {
 	body:syntax.Node
 	fields:{str:long}
+	arrays:{str:[long]}
 	locals:[Local]
 	budget:int
 	errors:long
 	last:str
 }
 
-fn _number(n:long) -> Value = Value {kind:INTEGER,n,text:""}
-fn _bool(b:bool) -> Value = Value {kind:BOOLEAN,n:b ? 1 : 0,text:""}
-fn _nil() -> Value = Value {kind:NIL,n:0,text:""}
-fn _text(s:str) -> Value = Value {kind:STRING,n:0,text:s}
+fn _number(n:long) -> Value = Value {kind:INTEGER,n,text:"",items:none}
+fn _bool(b:bool) -> Value = Value {kind:BOOLEAN,n:b ? 1 : 0,text:"",items:none}
+fn _nil() -> Value = Value {kind:NIL,n:0,text:"",items:none}
+fn _text(s:str) -> Value = Value {kind:STRING,n:0,text:s,items:none}
 
 fn _integer(x:Value) -> long! {
 	if x.kind!=INTEGER { fail("integer expected") }
@@ -50,7 +52,7 @@ fn _check(node:syntax.Node,names:[str],depth:int) -> ! {
 
 fn prepare(tree:syntax.Node,fields:{str:long}) -> Hook! {
 	_check(tree,[],0)?
-	return Hook {body:tree,fields,locals:[],budget:0,errors:0,last:""}
+	return Hook {body:tree,fields,arrays:{},locals:[],budget:0,errors:0,last:""}
 }
 
 fn _spend(h:Hook) -> ! {
@@ -87,6 +89,27 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 	let op = node.op
 	if op=="int" { return _number(long(name)) }
 	if op=="string" { return _text(name) }
+	if op=="nil" { return _nil() }
+	if op=="list" {
+		let items:[long] = []
+		for arg in node.args { push(items,_integer(_expr(h,g,arg)?)?) }
+		return Value {kind:LIST,n:h.budget,text:"",items}
+	}
+	if op=="array"||op=="size"||op=="item" {
+		if !has(h.arrays,name) {
+			if op=="array" { return _nil() }
+			fail("s.a."+name+": missing array")
+		}
+		let items = h.arrays[name]
+		if op=="size" { return _number(len(items)) }
+		if op=="item" {
+			let index = _integer(_expr(h,g,node.args[0])?)?
+			return index>=1&&index<=len(items) ? _number(items[int(index-1)]) : _nil()
+		}
+		// NativeLua returns a fresh table. Values are immutable here, so
+		// only the identity is fresh. Each expression spends a budget unit.
+		return Value {kind:LIST,n:h.budget,text:"",items}
+	}
 	if op=="field" {
 		if !has(h.fields,name) { return _nil() }
 		return _number(h.fields[name])
@@ -110,7 +133,7 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 			if let id = api.resource_name(g,n) { return _text(id) }
 			return _nil()
 		}
-		if name=="fx.raw" { return Value {kind:FIXED,n,text:""} }
+		if name=="fx.raw" { return Value {kind:FIXED,n,text:"",items:none} }
 		if name=="game.give" {
 			let resource = _expr(h,g,node.args[1])?
 			let amount = _expr(h,g,node.args[2])?
@@ -143,9 +166,17 @@ fn _block(h:Hook,g:game.Game,body:syntax.Node) -> bool! {
 		} else if node.op=="local" {
 			let value = _expr(h,g,node.args[0])?
 			push(h.locals,Local {name:node.text,value})
+		} else if node.op=="store" {
+			let value = _expr(h,g,node.args[0])?
+			if value.kind==NIL {
+				if has(h.arrays,node.text) { remove(h.arrays,node.text) }
+			} else if let items = value.items {
+				if len(items)>1048576 { fail("s.a."+node.text+": more than 1048576 values") }
+				h.arrays[node.text] = items
+			} else { fail("s.a."+node.text+": table of integers expected") }
 		} else if node.op=="set" {
 			let value = _expr(h,g,node.args[0])?
-			if value.kind==NIL { remove(h.fields,node.text) }
+			if value.kind==NIL { if has(h.fields,node.text) { remove(h.fields,node.text) } }
 			else { h.fields[node.text] = _integer(value)? }
 		} else if node.op=="call" {
 			_expr(h,g,node)?

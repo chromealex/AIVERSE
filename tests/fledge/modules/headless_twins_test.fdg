@@ -143,3 +143,12 @@ test "imported income twin leaves missing modules active and honors require twin
 		assert data.member(report,"firstDivergence").text=="-1"&&data.member(report,"ticks").text=="21"
 	}
 }
+
+test "imported income twin reports array additions even when stock is equal" {
+	let source = join(split(_source()?,"function tick(s)"),"function tick(s) s.a.log={game.tick(),2}")
+	let report = _compare_income(source,3)?
+	let diff = data.member(report,"differences").items
+	assert data.member(report,"firstDivergence").text=="1"&&len(diff)==1
+	assert data.member(diff[0],"key").text=="[array]log"
+	assert data.member(diff[0],"cpp").text=="missing"&&data.member(diff[0],"lua").text=="size 2"
+}
