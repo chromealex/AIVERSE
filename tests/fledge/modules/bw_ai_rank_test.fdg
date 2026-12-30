@@ -1,0 +1,107 @@
+use battle
+use game/bw_ai_commands as actions
+use game/bw_ai_config as config
+use game/bw_ai_profile as profiles
+use game/bw_ai_rank as rank
+use game/bw_ai_state as bw
+use game/bw_ai_world as world
+use game/command
+use game/components
+use game/game
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game_data as data
+
+struct Scene { g:game.Game,s:bw.State,w:world.World,p:profiles.Profile,c:config.Config,h:actions.Host,out:[command.Command] }
+
+fn _record(out:[command.Command],cmd:command.Command) -> long {
+	push(out,cmd)
+	return 77
+}
+
+fn _scene() -> Scene! {
+	let wish = setup._small(@"{""size"":[18,16],""players"":[{""team"":1},{""team"":2}],""entities"":[
+		{""type"":""house"",""pos"":[2,4],""owner"":1,""garrison"":4},
+		{""type"":""house"",""pos"":[6,4],""owner"":1,""garrison"":4},
+		{""type"":""house"",""pos"":[14,4],""owner"":2,""garrison"":2}]}")
+	wish.rules = @"{""types"":{
+		""house"":{""health"":{""max"":100},""structure"":{""footprint"":[2,2]},""garrison"":{""max"":30,""interval"":2,""unit"":""man""}},
+		""man"":{""health"":{""max"":4},""move"":{""speed"":2},""entersGarrison"":true}}}"
+	let g = setup.begin(wish)?.g
+	g.tick = 20
+	let c = config.load(data.nothing(),data.nothing(),pairs.the(g.core.rules))?
+	let s = bw.create(1,7)
+	let w = world.build(g,c,s,world.routes())
+	let p = profiles.builtin("normal")
+	p.custom = "map11001"
+	p.test_attack_target = 2
+	p.player_side_points = [2]
+	let out:[command.Command] = []
+	let calls:[int] = []
+	let h = actions.Host {state:s,b:w.b,points:w.points,submit:cmd=>_record(out,cmd),blocked:()=>false,prepare:(a,b)=>push(calls,a),cost:i=>2,usable:i=>false}
+	return Scene {g,s,w,p,c,h,out}
+}
+
+test "bw rank map state keeps reservations and measures arrivals by player" {
+	let a = _scene()?
+	let s = a.s
+	let w = a.w
+	s.reserved = [9]
+	rank.update_map(s,w,a.c)
+	assert len(s.reserved)==3&&s.reserved[0]==0&&s.own_points==2&&len(s.ms_units)==9
+	s.reserved[0] = 3
+	push(w.b.marches,battle.BwMarch {nearest:num.of(2),farthest:num.of(6),length:num.of(12),id:1,owner:2,from:2,to:0,outside:3,inside:0,fake:0,spare:0})
+	rank.update_map(s,w,a.c)
+	assert s.ms[0].available==num.one()&&s.ms[0].first_enemy==2&&s.ms[0].attackers==3&&s.ms[0].total==3
+	assert s.ms_times[0].min_time_attack==num.one()&&s.ms_times[0].last_time_attack==num.of(3)&&s.ms_units[2]==3
+	w.b.marches = []
+	rank.update_map(s,w,a.c)
+	assert s.ms_units[2]==0&&s.ms[0].first_enemy==-1&&s.ms[0].available==num.one()
+}
+
+test "bw rank immediate send honors the profile limit and switches strategy" {
+	let a = _scene()?
+	rank.update_map(a.s,a.w,a.c)
+	rank.ai6(a.g,a.s,a.w,a.c,a.p,a.h)
+	assert a.s.attack_strategy&&len(a.out)==1&&len(a.s.pending)==1
+	let cmd = a.out[0]
+	assert cmd.type_==components.CMD_SEND&&cmd.player==1&&cmd.target_==a.w.points[2]&&cmd.units[0]==a.w.points[1]&&cmd.param==-4
+	assert a.s.pending[0].until==77&&a.w.b.spots[1].units==0
+	a.s.custom_state = 1
+	a.s.custom_flags = [0]
+	a.w.b.spots[2].owner = 0
+	a.p.player_develop_timeout = a.w.b.time
+	rank.update_map(a.s,a.w,a.c)
+	rank.ai6(a.g,a.s,a.w,a.c,a.p,a.h)
+	assert !a.s.attack_strategy&&a.s.custom_state==2
+}
+
+test "bw rank synchronized attack reserves two sources under one signed batch" {
+	let a = _scene()?
+	a.p.structured_attacks = true
+	a.w.tick = 8388608
+	rank.update_map(a.s,a.w,a.c)
+	rank.ai6(a.g,a.s,a.w,a.c,a.p,a.h)
+	let q = a.s.deferred
+	assert len(q)==2&&len(a.out)==0&&len(a.s.pending)==0
+	assert q[0].batch==-2147483646&&q[1].batch==q[0].batch&&!q[1].dead
+	assert q[0].from==a.w.points[0]&&q[0].to==a.w.points[2]&&q[0].units==1&&q[0].left==num.zero()
+	assert q[1].from==a.w.points[1]&&q[1].units==4&&q[1].left==num.of(2)
+	assert a.s.reserved[0]==1&&a.s.reserved[1]==4
+}
+
+test "bw rank hill with suppressed attack upgrades an eligible house" {
+	let a = _scene()?
+	a.p.custom = "map17005"
+	a.p.attack_timeouts = [profiles.Timeout {point:2,seconds:num.of(30)}]
+	a.w.b.plans[2].hill = 1
+	a.w.b.spots[0].level = 1
+	a.w.b.plans[0].next_level = 1
+	a.w.b.plans[0].upgrade_cost = 2
+	a.c.mode_auto = true
+	rank.update_map(a.s,a.w,a.c)
+	rank.ai6(a.g,a.s,a.w,a.c,a.p,a.h)
+	assert len(a.out)==1&&a.out[0].type_==components.CMD_UPGRADE&&a.out[0].param==1
+	assert a.s.pending[0].upgrade&&a.s.pending[0].units==2&&a.w.b.spots[0].units==2&&a.w.b.plans[0].upgrading==1
+}

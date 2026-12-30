@@ -6,6 +6,8 @@ Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. R
 
 [Shared match cars](../agent-handoffs/fledge-clients-shared-cars.md) checks vehicle ownership across actor and grid saves.
 
+[AI6 map state and orders](../agent-handoffs/fledge-clients-bw-ai-rank.md) feed the current battle into the game ranker and apply its direct and synchronized orders.
+
 [Ashley and Bishop](../agent-handoffs/fledge-clients-bw-ai-bots.md) use the Bunker Wars decision modules with saved controller clocks, tasks and pending targets.
 
 [Bunker Wars script execution](../agent-handoffs/fledge-clients-bw-ai-script-run.md) applies scripted openings and trigger actions to the saved bot state.
