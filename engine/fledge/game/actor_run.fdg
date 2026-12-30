@@ -53,8 +53,12 @@ fn _actor_system(r: run.Run,h: host.Host) {
 }
 
 fn join(r: run.Run, h: host.Host) {
-	r.g.core.gameplay_run = true
 	r.shared[_KEYS] = c => _keys(h, c)
+	_enter(r,h)
+}
+
+fn _enter(r: run.Run, h: host.Host) {
+	r.g.core.gameplay_run = true
 	push(r.gates, () => actor.ready(h))
 	_actor_system(r,h)
 }
@@ -91,13 +95,14 @@ fn shared(r: run.Run, h: host.Host) {
 // A standalone actor match. The keeper has its own durable world format.
 // The ordinary single-file save uses the same Run envelope as other games.
 fn standalone(r: run.Run, h: host.Host) -> ! {
-	regions.register(r.parts, h)
-	join(r, h)
-	r.module = run.MatchModule {
+	let module = run.MatchModule {
 		hash: s => _standalone_hash(h, s), result: () => h.state[1],
 		keep: words => _keep(h, words), restore: row => _restore(h, row)
 	}
-	r.module_archive = run.ModuleArchive { minimum: () => long(actor.least_version(h)), through: a => _through(h, a) }
+	let files = run.ModuleArchive { minimum: () => long(actor.least_version(h)), through: a => _through(h, a) }
+	run.register_module(r,module,files,run.module_callbacks(c=>_keys(h,c)))?
+	regions.register(r.parts,h)
+	_enter(r,h)
 }
 
 // The grid already opens this section in game_core.hash_archived_state.

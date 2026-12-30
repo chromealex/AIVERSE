@@ -3,7 +3,6 @@
 use archive
 use ecs
 use ecs_world
-use game/combat
 use game/game
 use game/game_core
 use game/map_grid
@@ -48,14 +47,17 @@ fn _move(g: game.Game, e: ecs.Entity, to: space.Three[num.Num]) {
 	g.transform.data[r] = t
 }
 
-fn _host(g: game.Game) -> tornadoes.Host[num.Num] = tornadoes.Host {
-	seconds: num.ratio(1, max(long(1), g.tick_rate))
-	things: () => map(g.transform.owner, e => pools.in_world(e))
-	place: e => _place(g, e)
-	move: (e, to) => _move(g, e, to)
-	harms: true
-	hurt: (e, much, by) => combat.environment_damage(g, pools.of_world(e), much, pools.of_world(by))
-	depth: (x, z) => combat.environment_water_depth(g, x, z)
+fn _host(r: match_run.Run) -> tornadoes.Host[num.Num] {
+	let g = r.g
+	return tornadoes.Host {
+		seconds: num.ratio(1, max(long(1), g.tick_rate))
+		things: () => map(g.transform.owner, e => pools.in_world(e))
+		place: e => _place(g, e)
+		move: (e, to) => _move(g, e, to)
+		harms: true
+		hurt: (e, much, by) => match_run.environment_damage(r, pools.of_world(e), much, pools.of_world(by))
+		depth: (x, z) => match_run.environment_water_depth(r, x, z)
+	}
 }
 
 // The kelvins of the air at a place for matter that melts; none outside the grid of the climate.
@@ -95,12 +97,12 @@ fn setup(s: start.Start, run: match_run.Run, map_: rules_doc.Book[num.Num]) -> !
 	let g = s.g
 	let n = nature_parts.nature(g.world, num.zero())
 	let named: [Named] = []
-	let all = nature_map.install(n, map_, g.tick_rate, (x, z) => combat.environment_water_depth(g, x, z), fields => _track(n, fields, named))?
+	let all = nature_map.install(n, map_, g.tick_rate, (x, z) => match_run.environment_water_depth(run, x, z), fields => _track(n, fields, named))?
 	if !all.there { return }
 	g.nature = n
 	for p in nature_parts.parts(n, nature_world.kept(all.options)) { persistent_ecs.part(run.parts, p, contains(_WHOLE, p.name) ? persistent_ecs.RESOURCE : persistent_ecs.COMPONENT) }
 	if all.tracked { persistent_ecs.part(run.parts, _names(named), persistent_ecs.RESOURCE) }
-	let host = _host(g)
+	let host = _host(run)
 	match_run.add(run, "physis", true, g => _step(g, n, all, host))
 	return
 }

@@ -105,7 +105,29 @@ struct ModuleArchive {
 	through: fn(archive.Archive) -> bool
 }
 
+// SystemRegistration<false>. The installer supplies operations bound to a
+// single module instance. Like the gate list, these stay outside snapshots.
+struct ModuleCallbacks {
+	apply: fn(command.Command)
+	archived: (fn(digest.Hasher,long))?
+	prepare: (fn())?
+	speed: (fn()->f64)?
+	damage: (fn(pools.Entity,num.Num,pools.Entity))?
+	depth: (fn(num.Num,num.Num)->num.Num)?
+}
+
+fn module_callbacks(apply:fn(command.Command)) -> ModuleCallbacks =
+	ModuleCallbacks {apply,archived:none,prepare:none,speed:none,damage:none,depth:none}
+
+fn register_module(r:Run,module:MatchModule,files:ModuleArchive?,callbacks:ModuleCallbacks) -> ! {
+	if r.ready||r.module!=none||r.module_archive!=none||r.g.core.grid||r.g.core.systems!=none { fail("simulation already has a host") }
+	r.module = module
+	r.module_archive = files
+	r.callbacks = callbacks
+}
+
 struct Run {
+	callbacks: ModuleCallbacks?
 	module: MatchModule?
 	module_archive: ModuleArchive?
 	snapshots: [SnapshotPart]
@@ -142,6 +164,7 @@ struct Run {
 	pause_asked: bool
 	trace: execution_trace.Trace?
 	timing: StepTiming?
+	scope: TimingScope?
 	clock: [fn() -> long] // one, when the systems are measured
 	times: [long] // of each system, together
 	step_times: [long]
@@ -176,7 +199,7 @@ fn new_run(seed: u64, tick_rate, delay: long, record: bool, role: Role) -> Run {
 }
 
 fn run_of(g: game.Game, seed: u64, delay: long, record: bool, role: Role) -> Run = Run {
-	module: none, module_archive: none, snapshots: [], sharing: none,
+	callbacks: none, module: none, module_archive: none, snapshots: [], sharing: none,
 	g: g,
 	seed: seed,
 	delay: delay,
@@ -205,7 +228,7 @@ fn run_of(g: game.Game, seed: u64, delay: long, record: bool, role: Role) -> Run
 	why: "",
 	pause_asked: false,
 	trace: none,
-	timing: none,
+	timing: none, scope: none,
 	clock: [],
 	times: [],
 	step_times: [],
@@ -445,6 +468,28 @@ fn is_ready_to_step(r: Run) -> bool {
 // thread. Keep this sink out of snapshots and the bounded profiler.
 struct StepTiming { milliseconds: f64, now: fn() -> long }
 
+// A caller that creates runs during a frame shares its own scope with them.
+// Its current sink follows nested calls even for runs first acquired in the
+// inner callback. No mutable global is shared across simulation threads.
+struct TimingScope { current:StepTiming? }
+
+fn with_timing_scope(scope:TimingScope,sink:StepTiming,work:fn()->!) -> ! {
+	let previous = scope.current
+	scope.current = sink
+	if let _ = work() {
+		scope.current = previous
+	} else why {
+		scope.current = previous
+		fail(why)
+	}
+}
+
+fn _timing(r:Run) -> StepTiming? {
+	if let t = r.timing { return t }
+	if let scope = r.scope { return scope.current }
+	return none
+}
+
 fn step_timing() -> StepTiming = StepTiming { milliseconds: 0.0, now: () => time.monotonic() }
 
 fn with_step_timing(matches: [Run], sink: StepTiming, work: fn() -> !) -> ! {
@@ -476,10 +521,17 @@ fn step(r: Run) -> bool {
 	return _after_input(r,_before_input(r))
 }
 
+fn step_with_input(r:Run,prepare:fn()) -> bool {
+	if !is_ready_to_step(r) { return false }
+	let began = _before_input(r)
+	prepare()
+	return _after_input(r,began)
+}
+
 // Simulation::stepWithInput. Both rollback and the timeline prepare their
 // input after admission. Avoid allocating a closure or testing gates twice.
 fn _before_input(r: Run) -> long {
-	if let t = r.timing { return t.now() }
+	if let t = _timing(r) { return t.now() }
 	return 0
 }
 
@@ -515,7 +567,7 @@ fn _after_input(r: Run, began: long) -> bool {
 		if len(r.clock)>0 { r.times[i] += _now(r)-before }
 	}
 	g.tick += 1
-	if let t = r.timing { t.milliseconds += f64(t.now()-began)/1000000.0 }
+	if let t = _timing(r) { t.milliseconds += f64(t.now()-began)/1000000.0 }
 	if len(r.clock)>0&&r.measured>0 {
 		push(r.step_times, _now(r)-start)
 		if len(r.step_times)>=r.measured { r.clock = [] }
@@ -575,6 +627,8 @@ fn _run_command(r: Run, c: command.Command) {
 	} else if has(r.shared, c.type_) {
 		let run = r.shared[c.type_]
 		run(c)
+	} else if let callbacks = r.callbacks {
+		callbacks.apply(c)
 	} else if r.module==none {
 		game_core.apply_command(r.g, c)
 	}
@@ -583,10 +637,34 @@ fn _run_command(r: Run, c: command.Command) {
 
 fn _forget_events(r: Run, n: int) { while len(r.g.events)>n { pop(r.g.events) } }
 
+fn speed_scale(r:Run) -> f64 {
+	if r.module==none { return modes.speed_scale(r.g) }
+	if let h = r.callbacks { if let scale = h.speed { return scale() } }
+	return 1.0
+}
+
+fn environment_water_depth(r:Run,x,z:num.Num) -> num.Num {
+	if r.module==none { return combat.environment_water_depth(r.g,x,z) }
+	if let h = r.callbacks { if let depth = h.depth { return depth(x,z) } }
+	return num.zero()
+}
+
+fn environment_damage(r:Run,e:pools.Entity,amount:num.Num,by:pools.Entity) {
+	if r.module==none {
+		before_write(r)
+		combat.environment_damage(r.g,e,amount,by)
+	} else if let h = r.callbacks {
+		if let hurt = h.damage {
+			before_write(r)
+			hurt(e,amount,by)
+		}
+	}
+}
+
 // Steps for the time that has gone by, at most `most`; how many there were.
 fn advance(r: Run, seconds: f64, most: int, stop_on_pause: bool) -> int {
 	let long_ = 1.0/f64(r.g.tick_rate)
-	r.behind += seconds*modes.speed_scale(r.g)
+	r.behind += seconds*speed_scale(r)
 	if stop_on_pause&&r.pause_asked {
 		r.behind = 0.0
 		return 0
@@ -1010,6 +1088,15 @@ fn add_snapshot(r: Run, keep: fn([long]), restore: fn(crossing.Row)) {
 
 fn new_moment() -> Moment = Moment { controllers:[], shared: false, words: [], staged: [], pending: {}, executed: 0, sequence: {}, reloaded: {} }
 
+fn _prepare_capture(r:Run) {
+	if let h = r.callbacks {
+		if let prepare = h.prepare {
+			before_write(r)
+			prepare()
+		}
+	}
+}
+
 fn moment(r: Run) -> Moment {
 	let m = new_moment()
 	take_moment(r, m)
@@ -1018,6 +1105,11 @@ fn moment(r: Run) -> Moment {
 
 // The moment that is now, in the place of the one that m was. Its memory is used again: who keeps a moment of each step would fill gigabytes else.
 fn take_moment(r: Run, m: Moment) {
+	_prepare_capture(r)
+	_capture(r,m)
+}
+
+fn _capture(r:Run,m:Moment) {
 	if m.shared {
 		m.shared = false
 		m.words = []
@@ -1031,6 +1123,11 @@ fn take_moment(r: Run, m: Moment) {
 // A host that writes directly to r.g must call before_write before doing so.
 // No writable reference may outlive the tick boundary.
 fn share_moment(r: Run) -> Moment {
+	_prepare_capture(r)
+	return _share(r)
+}
+
+fn _share(r:Run) -> Moment {
 	let m = new_moment()
 	m.shared = true
 	if let live = r.sharing { m.words = live } else { r.sharing = m.words }
@@ -1389,7 +1486,10 @@ fn _read(r: Run, a: archive.Archive, version: long, mode: int) -> str {
 	}
 	let history: {str:bool} = {}
 	if (len(configs)>0||len(g.core.native.setup)>0)&&!_fold_record(r,executed,configs,history) { return "invalid native configuration record" }
-	let before = r.sharing!=none ? share_moment(r) : moment(r)
+	// deserializeArchive takes a copy for failure recovery. It does not
+	// run the host's preparation hook for a user-requested snapshot.
+	let before = r.sharing!=none ? _share(r) : new_moment()
+	if !before.shared { _capture(r,before) }
 	before_write(r)
 	let old_executed = r.executed
 	let old_events = g.events
@@ -1439,7 +1539,11 @@ fn _read_rest(r: Run, a: archive.Archive, version: long, mode: int, players: [si
 	if (mode==1)!=num.FLOAT { return "" } // the same match has another checksum with the other numbers
 	let h = digest.new_hasher()
 	_header(r, h, true)
-	if let m = r.module { m.hash(h) } else { game_core.hash_archived_state(g, h, a.module_hash_version) }
+	if let m = r.module {
+		if let callbacks = r.callbacks {
+			if let archived = callbacks.archived { archived(h,a.module_hash_version) } else { m.hash(h) }
+		} else { m.hash(h) }
+	} else { game_core.hash_archived_state(g, h, a.module_hash_version) }
 	if loaded.migrated { persistent_ecs.hash_chunks(loaded.chunks, h) } else { persistent_ecs.hash(r.parts, h) }
 	if digest.value_of(h)==sum { return "" }
 	return loaded.migrated ? "original checksum mismatch during native ECS migration" : "state checksum mismatch after loading (different rules or map?)"
