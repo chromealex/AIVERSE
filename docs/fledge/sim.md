@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Netbot random stream](../agent-handoffs/fledge-sim-netbot-random.md) | `game/netbot_random.fdg`, `apps/netbot/fledge/main.fdg` | One MT19937-64 stream for the CLI rating identities and AI seat seeds |
 | [Reliable transport and lockstep mode](../agent-handoffs/fledge-sim-lockstep-mode.md) | `lockstep_mode.fdg`, `net_channel.fdg`, `net_link.fdg` | Numeric admission at the server, client, peer and battle host, and ordered packet delivery |
 | [Standalone server and bot parity](../agent-handoffs/fledge-sim-server-parity.md) | `game/server_session.fdg`, `game/match_judge.fdg`, `game/netbot.fdg` | Extension cleanup, default command recording and the registered bot turn |
 | [Opt-in scene hierarchy](../agent-handoffs/fledge-sim-scene-hierarchy.md) | `game/scene_hierarchy.fdg`, `scene_tree.fdg` | ECS parent and transform columns, system registration, dirty updates and rollback |

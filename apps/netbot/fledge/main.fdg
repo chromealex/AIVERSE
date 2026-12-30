@@ -3,6 +3,7 @@ use c
 use cli
 use fs
 use game/netbot
+use game/netbot_random
 use game/standalone_templates
 use native
 use net_ways
@@ -20,14 +21,6 @@ extern fn _flush(stream:ptr) -> int = "fflush"
 fn _out(text:str) {
 	print(text)
 	_flush(c.null())
-}
-
-fn _random() -> u64 {
-	let bytes: [u8] = array(8, 0)
-	net_ways.random(bytes)
-	var value: u64 = 0
-	for b in bytes { value = (value<<8)|u64(b) }
-	return value
 }
 
 // SystemLanguage.cpp, through the same CoreFoundation calls as Secure Transport.
@@ -77,5 +70,5 @@ fn _languages() -> [str] {
 
 fn main() {
 	let project = fs.join(standalone_templates.folder(), "skirmish")
-	exit(netbot.run(args(), project, _languages(), net_ways.connect, _random, _out, s => _stderr(s+"\n")))
+	exit(netbot.run(args(), project, _languages(), net_ways.connect, netbot_random.stream(net_ways.random), _out, s => _stderr(s+"\n")))
 }
