@@ -6,6 +6,8 @@ Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. R
 
 [Shared match cars](../agent-handoffs/fledge-clients-shared-cars.md) checks vehicle ownership across actor and grid saves.
 
+[Voxel server](../agent-handoffs/fledge-clients-voxel-server.md) reads the project and admits UDP and WebSocket players to the voxel session.
+
 [Voxel sessions](../agent-handoffs/fledge-clients-voxel-session.md) handle the protocol handshake, authoritative steps, world replication and movement prediction over the shared connection interface.
 
 [AI6 map state and orders](../agent-handoffs/fledge-clients-bw-ai-rank.md) feed the current battle into the game ranker and apply its direct and synchronized orders.
@@ -76,6 +78,9 @@ rules as the systems of the match hold them: `encounters_reader`, `arsenal_reade
 for Studio. For the end of the port: reading takes 1.5 times as long as the C++ (traffic, 60,000 rules with their JSON: 1.27 s instead of 0.83 s).
 
 ## Ready, waits for its callers
+
+- `games/voxel-sandbox/native/Project.h`: `game/voxel_server.fdg`
+- `games/voxel-sandbox/apps/server.cpp`: `game/voxel_server.fdg` and the voxel server Fledge entry point.
 
 - `games/voxel-sandbox/native/VoxelSession.cpp`: `game/voxel_session.fdg`, `game/voxel_replication.fdg`
 - `games/voxel-sandbox/native/VoxelSession.h`: `game/voxel_session.fdg`
