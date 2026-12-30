@@ -1181,3 +1181,10 @@ Let data-only actor projects use the existing Fledge reader for plain
 and split public packs. Keep protected-build selection unchanged and
 recheck header eligibility on every build. Compare both layouts with
 the platform content reader and cross-load the saved matches.
+
+### Script timing output from the headless CLI
+
+Compare the four optional script timing files with the native runner.
+Check ordered split rows, shared step durations, disabled collection
+and append behavior across processes. Cover a game with no Lua frames
+so that all sampled time belongs to the tail.

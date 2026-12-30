@@ -25,6 +25,7 @@ use game/headless_replay as files
 use game/headless_desync as diagnose
 use game/headless_twins as twins
 use game/twin_hook
+use game/twin_profile as sampling
 use game/headless_save as saves
 use game/headless_sums as sums
 use game/match_run as sim
@@ -162,7 +163,7 @@ fn _dump(lines: [str], r: sim.Run) {
 	}
 }
 
-fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool, sources:actor_content.Files, stderr:(fn(str))?) -> Reply! {
+fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool, sources:actor_content.Files, stderr:(fn(str))?, profiler:sampling.Profile?) -> Reply! {
 	let text: fn(str) -> str! = path => str(read(path)?)
 	let actor = options.needs_project(a)&&data.text_in(data.parse(text(a.project+"/game.json")?)?, "module", "game")=="actor"
 	let mode = options.mode(a, actor)
@@ -207,6 +208,7 @@ fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, w
 		return Reply { code: reply.code, out: join(lines, "\n"), error: reply.error }
 	}
 	if a.profile { r.clock = [time.monotonic] }
+	if let p = profiler { twin_hook.profiling(r,p) }
 	let rep = files.recording(r, build, project.module, project.rules_path, project.map_path, text)
 	if a.load_file!="" {
 		let loaded = saves.load_report(r, a.load_file, read)
@@ -231,9 +233,15 @@ fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, w
 		restore.before(verification, r)?
 		sim.before_write(r)
 		for p in seats { sim.update_bot(r, p.slot, unchecked(long(a.seed))) }
-		let before = a.tick_times!="" ? time.monotonic() : long(0)
+		let timed = a.tick_times!=""||profiler!=none
+		if let p = profiler { sampling.begin(p) }
+		let before = timed ? time.monotonic() : long(0)
 		if !sim.step(r) { fail("cannot step match") }
-		if a.tick_times!="" { push(times, $"{r.g.tick} {(time.monotonic()-before)/1000}\n") }
+		if timed {
+			let us = (time.monotonic()-before)/1000
+			if let p = profiler { sampling.finish(p,r.g.tick,us) }
+			if a.tick_times!="" { push(times, $"{r.g.tick} {us}\n") }
+		}
 		for e in r.g.events { events[e.type_] = get(events, e.type_, 0)+1 }
 		if !restore.after(verification, r, lines) { return Reply { code: 1, out: join(lines, "\n"), error: "" } }
 		sums.observe(rep, r)
@@ -253,6 +261,7 @@ fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, w
 		let profile = headless_report.profile(map(r.systems, s => s.name), r.times, r.g.tick)
 		push(lines, profile[..len(profile)-1])
 	}
+	if let p = profiler { sampling.write(p) }
 	if a.tick_times!="" { write(a.tick_times, match_bytes.letters(join(times, ""))) }
 	sums.write_log(rep, a.checksum_log, write)
 	push(lines, sums.summary(rep))
@@ -281,9 +290,13 @@ fn run_with_files(args:[str],default_project,build:str,read:fn(str)->[u8]!,write
 }
 
 fn run_logging(args:[str],default_project,build:str,read:fn(str)->[u8]!,write:fn(str,[u8])->bool,histogram:bool,hpa,sight:str,sources:actor_content.Files,stderr:(fn(str))?) -> Reply {
+	return run_profiled(args,default_project,build,read,write,histogram,hpa,sight,sources,stderr,none)
+}
+
+fn run_profiled(args:[str],default_project,build:str,read:fn(str)->[u8]!,write:fn(str,[u8])->bool,histogram:bool,hpa,sight:str,sources:actor_content.Files,stderr:(fn(str))?,profiler:sampling.Profile?) -> Reply {
 	if let a = options.parse_with_hpa(args,default_project,hpa) {
 		a.vision_debug = vision.debug_mode(sight)
-		if let reply = _play(a, build, histogram, read, write, sources, stderr) { return reply } else why { return _error(why) }
+		if let reply = _play(a, build, histogram, read, write, sources, stderr, profiler) { return reply } else why { return _error(why) }
 	} else why {
 		if why==options.MISSING { return Reply {code:2,out:"",error:""} }
 		if starts_with(why,"unknown option: ") { return Reply {code:2,out:options.USAGE,error:""} }

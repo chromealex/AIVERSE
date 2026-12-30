@@ -18,6 +18,7 @@ use game/twin_modifiers as modifiers
 use game/twin_sandbox as sandbox
 use game/twin_ieee as ieee
 use game/twin_syntax as syntax
+use game/twin_profile as profile
 
 const NIL = 0
 const INTEGER = 1
@@ -49,6 +50,8 @@ struct Closure { declaration:syntax.Node, captured:[Local] }
 struct Hook {
 	compiled:(fn(game.Game,{str:long})->!)?
 	module_id:str
+	profiler:profile.Profile?
+	remaining:int
 	stderr:(fn(str))?
 	seed:u64
 	records:[Record]
@@ -168,7 +171,7 @@ fn prepare(tree:syntax.Node,fields:{str:long}) -> Hook! {
 fn prepare_all(bodies:{str:syntax.Node},fields:{str:long}) -> Hook! {
 	let constants:{str:Value} = {}
 	let strings = Strings {left:TWIN_MEMORY}
-	let hook = Hook {compiled:none,module_id:"",stderr:none,seed:0,records:[],logged:{},bodies,cmd:none,copy:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],constants,depth:0,line:0,budget:0,strings,available:strings.left,errors:0,last:""}
+	let hook = Hook {profiler:none,remaining:profile.STEP,compiled:none,module_id:"",stderr:none,seed:0,records:[],logged:{},bodies,cmd:none,copy:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],constants,depth:0,line:0,budget:0,strings,available:strings.left,errors:0,last:""}
 	for name in keys(bodies) {
 		let names:[str] = []
 		if name=="script_command" { push(names,"id") }
@@ -202,6 +205,13 @@ fn prepare_all(bodies:{str:syntax.Node},fields:{str:long}) -> Hook! {
 fn _spend(h:Hook) -> ! {
 	if h.budget<=0 { fail("tick instruction limit exceeded") }
 	h.budget--
+	if let p = h.profiler {
+		h.remaining--
+		if h.remaining==0 {
+			h.remaining = profile.STEP
+			profile.sample(p,_source(h),h.line)
+		}
+	}
 }
 
 fn _op(op:str,a,b:Value) -> Value! {
@@ -702,7 +712,9 @@ fn _apply(h:Hook,g:game.Game,node:syntax.Node) -> [Value]! {
 	h.results = []
 	h.depth++
 	var error:str? = none
+	if let p = h.profiler { profile.enter(p,node.text,closure.declaration.line,h.line) }
 	if let _ = _block(h,g,args[body]) {} else why { error = why }
+	if let p = h.profiler { profile.leave(p) }
 	let result = h.results
 	h.depth--
 	h.locals = previous
@@ -1168,6 +1180,12 @@ fn _block(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
 
 fn has_tick(h:Hook) -> bool = h.compiled!=none||has(h.bodies,"tick")
 
+// luaO_chunkid drops '@' and keeps the suffix in LUA_IDSIZE.
+fn _source(h:Hook) -> str {
+	let file = h.module_id+".twin.lua"
+	return len(file)>59 ? "..."+file[len(file)-56..] : file
+}
+
 // A failed script_command refuses payment. A failed filter permits
 // the command. Neither error discards earlier state writes by the hook.
 fn invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?) -> bool {
@@ -1179,6 +1197,9 @@ fn invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?) -> bool {
 	h.results = []
 	if name=="script_command" { push(h.locals,Local {name:"id",value:_text(id)}) }
 	var accepted = default_
+	if let p = h.profiler {
+		if has(h.bodies,name) { profile.enter(p,"?",h.bodies[name].line,0) }
+	}
 	if name=="tick"&&h.compiled!=none {
 		if let apply = h.compiled {
 			if let _ = apply(g,h.fields) {} else why {
@@ -1193,11 +1214,12 @@ fn invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?) -> bool {
 		h.errors++
 		var location = ""
 		if h.module_id!=""&&h.line>0 {
-			// luaO_chunkid drops '@' and keeps the suffix in LUA_IDSIZE.
-			let file = h.module_id+".twin.lua"
-			location = (len(file)>59 ? "..."+file[len(file)-56..] : file)+":"+str(h.line)+": "
+			location = _source(h)+":"+str(h.line)+": "
 		}
 		h.last = name+": "+location+why
+	}
+	if let p = h.profiler {
+		if has(h.bodies,name) { profile.leave(p) }
 	}
 	while len(h.locals)>0 { pop(h.locals) }
 	while len(h.closures)>0 { pop(h.closures) }

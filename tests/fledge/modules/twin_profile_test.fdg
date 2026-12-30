@@ -1,0 +1,109 @@
+use game/twin_profile as profile
+use game/twin_syntax as syntax
+use game/twin_tick as twin
+use game/game
+use game_data as data
+use game/headless_cli as cli
+use game/actor_content
+
+struct Counter { ns:long }
+fn _append(o:{str:str},k,v:str) { o[k]=get(o,k,"")+v }
+fn _save(o:{str:str},k:str,v:[u8]) -> bool {
+	o[k]=str(v)
+	return true
+}
+fn _profile(output:{str:str},c:Counter,vars:{str:str}) -> profile.Profile! {
+	let append:fn(str,str) = (key,row)=>_append(output,key,row)
+	if let p=profile.open(k=>has(vars,k) ? vars[k] : none,()=>c.ns,()=>long(91),append) { return p }
+	fail("unexpected disabled profile")
+}
+
+test "twin profile threshold, split and append follow Script.cpp" {
+	let output:{str:str}={}
+	let c=Counter {ns:0}
+	assert profile.open(k=>none,()=>long(0),()=>long(0),(k,v)=>_append(output,k,v))==none
+	let env={"NEMI_LUA_PROFILE":"x","NEMI_LUA_PROFILE_US":"10","NEMI_LUA_PROFILE_SLOW":"0.02",
+		"NEMI_LUA_PROFILE_LINES":"1","NEMI_LUA_PROFILE_SPLIT":"work"}
+	for _ in 0..2 {
+		let p=_profile(output,c,env)?
+		c.ns=0
+		profile.begin(p)
+		profile.enter(p,"?",8,0)
+		profile.enter(p,"work",1,9)
+		c.ns=9999
+		profile.sample(p,"income.twin.lua",2)
+		c.ns=13000
+		profile.sample(p,"income.twin.lua",3)
+		profile.leave(p)
+		profile.leave(p)
+		c.ns=21000
+		profile.finish(p,1,20)
+		profile.begin(p)
+		c.ns=27000
+		profile.finish(p,2,6)
+		profile.write(p)
+	}
+	let key="?@income.twin.lua:8#9;work@income.twin.lua:1#3"
+	assert contains(output["x.all.folded"],key+" 13\n")&&contains(output["x.all.folded"],"[after last sample] 14\n")
+	assert contains(output["x.slow.folded"],"[after last sample] 8\n")
+	assert contains(output["x.ticks.folded"],"tick 1 run 91;"+key+" 13\n")&&!contains(output["x.ticks.folded"],"tick 2")
+	let segment="1 20 21 13 0\n2 6 6 0 0\n"
+	assert output["x.split"]==segment+segment
+}
+
+const SOURCE = @"local function work()
+  local n=0
+  for i=1,3000 do
+    n=n+i
+  end
+  return n
+end
+function tick(s)
+  s.v.sum=work()
+end"
+
+test "twin profile samples the imported stack without changing the result" {
+	let h=twin.prepare_all(syntax.hooks(SOURCE)?,{})?
+	let output:{str:str}={}
+	let c=Counter {ns:0}
+	let p=_profile(output,c,{"NEMI_LUA_PROFILE":"x","NEMI_LUA_PROFILE_US":"0"})?
+	assert p.threshold==50000&&p.period==1
+	h.module_id="income"
+	h.profiler=p
+	profile.begin(p)
+	c.ns=11000
+	twin.tick(h,game.new_game())
+	assert h.errors==0&&h.fields["sum"]==4501500&&len(p.stack)==0
+	profile.finish(p,1,12)
+	profile.write(p)
+	assert output["x.slow.folded"]==""&&output["x.ticks.folded"]==""&&!has(output,"x.split")
+	assert output["x.all.folded"]=="?@income.twin.lua:8;work@income.twin.lua:1 11\n"
+}
+
+const MAP = @"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""pawn"",""pos"":[2,2],""owner"":1},{""type"":""pawn"",""pos"":[6,2],""owner"":2}]}"
+const RULES = @"{""types"":{""pawn"":{""health"":{""max"":40}}},""resources"":{""gold"":{""kind"":""stock"",""start"":0}},""nativeModules"":[{""id"":""income""}],""victory"":{""mode"":""survive"",""seconds"":600}}"
+
+fn _read(path:str) -> [u8]! {
+	if path=="p/game.json" { return data.bytes_of(@"{""maps"":[{""file"":""a.json""}]}") }
+	if path=="p/rules.json" { return data.bytes_of(RULES) }
+	if path=="p/a.json" { return data.bytes_of(MAP) }
+	fail("missing "+path)
+}
+
+test "twin profile follows normal headless step times and skips setup only" {
+	let output:{str:str}={}
+	let c=Counter {ns:0}
+	let p=_profile(output,c,{"NEMI_LUA_PROFILE":"x","NEMI_LUA_PROFILE_SPLIT":"probe"})?
+	let save:fn(str,[u8])->bool = (key,v)=>_save(output,key,v)
+	let args=["--quiet","--workers","0","--tick-times","times","--max-seconds","0"]
+	let files=actor_content.memory(_read)
+	let setup=cli.run_profiled(args,"p","test",_read,save,false,"","",files,none,p)
+	assert setup.code==0&&len(output)==0
+	args[len(args)-1]="1"
+	let play=cli.run_profiled(args,"p","test",_read,save,false,"","",files,none,p)
+	if play.code!=0 { fail(play.error) }
+	let split_=split(trim(output["x.split"]),"\n")
+	let times=split(trim(output["times"]),"\n")
+	assert len(times)==20&&len(split_)==20
+	for i in 0..20 { assert split_[i]==times[i]+" 0 0 0" }
+}

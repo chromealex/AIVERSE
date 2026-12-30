@@ -1144,6 +1144,13 @@ Read the simulation seed, clock, player and economy snapshots. Compare
 resource transfers, team queries and snapshot isolation against
 [the original Lua game API](../agent-handoffs/fledge-clients-twin-economy.md).
 
+### Sample imported hooks during normal matches
+
+Honor NEMI_LUA_PROFILE and its period, threshold, line and split settings.
+Preserve the C++ step boundaries and append folded stack files. Check
+[profile output and limits](../agent-handoffs/fledge-clients-twin-profile.md)
+without adding profiler state to simulation archives or checksums.
+
 ### Evaluate file constants with IEEE bit-pattern operations
 
 Use the existing f32 and f64 implementations before binding a world.

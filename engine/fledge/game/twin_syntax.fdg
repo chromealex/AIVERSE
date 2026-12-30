@@ -405,6 +405,7 @@ fn _loop(r: _Reader, depth: int) -> Node! {
 }
 
 fn _function(r: _Reader, depth: int) -> Node! {
+	let line = r.lines[r.at-1]
 	let name = _local(r)?
 	_need(r,"(")?
 	let args:[Node] = []
@@ -429,7 +430,7 @@ fn _function(r: _Reader, depth: int) -> Node! {
 	r.loops = loops
 	r.variadic = outer
 	_need(r,"end")?
-	return Node {line:0,op:"function",text:name,args}
+	return Node {line,op:"function",text:name,args}
 }
 
 fn _values(r:_Reader,depth:int) -> [Node]! {
@@ -667,6 +668,7 @@ fn hooks(source: str) -> {str:Node}! {
 			_constants(r,local,names,declarations)?
 			continue
 		}
+		let line = r.lines[r.at-1]
 		let name = _peek(r)
 		if !_hook_name(name) {
 			if !local&&_retired(name)!="" { fail("twin: "+name+": this hook is gone since 5.0: "+_retired(name)) }
@@ -676,7 +678,7 @@ fn hooks(source: str) -> {str:Node}! {
 			r.helper = false
 			_check(fn_,1)?
 			names[name] = true
-			push(declarations,Node {line:0,op:local ? "function" : "global",text:name,args:fn_.args})
+			push(declarations,Node {line:fn_.line,op:local ? "function" : "global",text:name,args:fn_.args})
 			continue
 		}
 		if local { fail("twin: hook must be global") }
@@ -704,6 +706,7 @@ fn hooks(source: str) -> {str:Node}! {
 		}
 		_need(r,")")?
 		out[name] = _body(r)?
+		out[name].line = line
 		r.variadic = false
 	}
 	if len(out)==0 { fail("twin: expected a hook") }
@@ -714,7 +717,7 @@ fn hooks(source: str) -> {str:Node}! {
 			_frozen(out[name],names)?
 			let args = [Node {line:0,op:"file",text:str(before[name]),args:declarations}]
 			for statement in out[name].args { push(args,statement) }
-			out[name] = Node {line:0,op:"block",text:"",args}
+			out[name] = Node {line:out[name].line,op:"block",text:"",args}
 		}
 	}
 	return out

@@ -4,6 +4,8 @@ use cli
 use encoding
 use fs
 use game/headless_cli
+use game/twin_profile
+use time
 use game/actor_content
 use game/headless_build
 use game/standalone_templates
@@ -24,8 +26,13 @@ fn _write(file: str, data: [u8]) -> bool {
 	return false
 }
 
+fn _append(path,text:str) {
+	if let _ = fs.append(path,text) {} else _ {}
+}
+
 fn main() {
-	let reply = headless_cli.run_logging(args(), fs.join(standalone_templates.folder(), "skirmish"), headless_build.id(standalone_build.PREFIX), _read, _write, process.env("NEMI_BENCH_HIST")!=none, process.env("NEMI_PLANET_HPA")??"", process.env("NEMI_VISION")??"", actor_content.disk(), line => _stderr(line))
+	let profiler = twin_profile.open(key=>process.env(key),()=>time.monotonic(),()=>time.now(),_append)
+	let reply = headless_cli.run_profiled(args(), fs.join(standalone_templates.folder(), "skirmish"), headless_build.id(standalone_build.PREFIX), _read, _write, process.env("NEMI_BENCH_HIST")!=none, process.env("NEMI_PLANET_HPA")??"", process.env("NEMI_VISION")??"", actor_content.disk(), line => _stderr(line),profiler)
 	if reply.out!="" { print(reply.out) }
 	if reply.error!="" { _stderr(reply.error+"\n") }
 	exit(reply.code)

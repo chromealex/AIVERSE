@@ -27,9 +27,43 @@ def fixture(project):
     (project / "arena.json").write_text(json.dumps(arena))
 
 
+def profile_files(program, root, project):
+    prefix = "step profile"
+    env = dict(os.environ, NEMI_LUA_PROFILE=prefix, NEMI_LUA_PROFILE_SPLIT="after last",
+               NEMI_LUA_PROFILE_US="100", NEMI_LUA_PROFILE_LINES="1", NEMI_LUA_PROFILE_SLOW="0")
+
+    def rows(suffix):
+        return (root / (prefix + suffix)).read_text().splitlines()
+
+    options = [program, "--project", project, "--quiet", "--max-seconds", "1",
+               "--seed", "37", "--workers", "0", "--tick-times", "profile.times"]
+    for run in range(2):
+        result = subprocess.run(options, cwd=root, env=env, text=True, capture_output=True, timeout=90)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        times = (root / "profile.times").read_text().splitlines()
+        split = rows(".split")
+        assert len(times) == 20 and len(split) == 20 * (run + 1)
+        for i, line in enumerate(split[-20:], 1):
+            tick, elapsed, sampled, matching, heap = map(int, line.split())
+            assert tick == i and times[i - 1].split() == [str(i), str(elapsed)]
+            assert sampled == matching and sampled >= 0 and heap == 0
+        assert rows(".all.folded") == rows(".slow.folded")
+        assert len(rows(".all.folded")) == run + 1
+        assert re.fullmatch(r"\[after last sample\] [0-9]+", rows(".all.folded")[-1])
+        slow = rows(".ticks.folded")
+        assert len(slow) == len(split)
+        for i, line in enumerate(slow[-20:], 1):
+            assert re.fullmatch(rf"tick {i} run [0-9]+;\[after last sample\] [0-9]+", line), line
+
+    env["NEMI_LUA_PROFILE"] = ""
+    subprocess.run(options, cwd=root, env=env, capture_output=True, timeout=90, check=True)
+    assert rows(".split") == split
+
+
 def exercise(program, root, numeric_mode="deterministic", target_arch=None):
     project = Path("samples/skirmish")
     fixture(root / project)
+    profile_files(program, root, project)
 
     def invoke(*args, status=0):
         proc = subprocess.run([program, *args], cwd=root, text=True, capture_output=True,
