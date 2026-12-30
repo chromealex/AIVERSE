@@ -748,3 +748,9 @@ in both output modes. See [headless load](../agent-handoffs/fledge-world-headles
 Check the installed host before creating observer output. Preserve setup
 and generation reports and run the same match through the observer.
 See [playtest admission](../agent-handoffs/fledge-world-playtest-admission.md).
+
+### Headless playtest file protocol
+
+Resolve template and generated map names relative to the project. Preserve
+native JSON layout and include the failing run file in report diagnostics.
+See [playtest files](../agent-handoffs/fledge-world-playtest-files.md).

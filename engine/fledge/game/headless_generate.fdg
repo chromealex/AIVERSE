@@ -5,6 +5,7 @@ use game/headless_project as projects
 use game_data as data
 use hashes
 use headless_options as cli
+use process
 use relaunch
 use time
 
@@ -27,11 +28,36 @@ fn _save(write: fn(str, [u8]) -> bool, path: str, m: data.Node) -> ! {
 	if !write(path, data.bytes_of(data.indented(m, 2))) { fail("cannot write "+path) }
 }
 
+// fs::relative on the existing project and map. Injected file readers
+// can also supply virtual names, so keep a lexical fallback.
+fn _absolute(path:str) -> str {
+	let normal = replace(path,"\\","/")
+	let rooted = starts_with(normal,"/")||len(normal)>2&&normal[1]==':'&&normal[2]=='/'
+	let resolved = fs.real(normal)??(rooted ? normal : fs.join(process.cwd(),normal))
+	return data.clean(replace(resolved,"\\","/"))
+}
+
+fn relative(project,path:str) -> str {
+	let root = _absolute(project)
+	let file = _absolute(path)
+	let a = filter(split(root,"/"),x=>x!=""&&x!=".")
+	let b = filter(split(file,"/"),x=>x!=""&&x!=".")
+	var i = 0
+	if len(root)>1&&root[1]==':'||len(file)>1&&file[1]==':' {
+		if len(a)==0||len(b)==0||lower(a[0])!=lower(b[0]) { return "" }
+		i = 1
+	}
+	while i<len(a)&&i<len(b)&&a[i]==b[i] { i++ }
+	let names = array(len(a)-i,"..")
+	for k in i..len(b) { push(names,b[k]) }
+	return len(names)==0 ? "." : join(names,"/")
+}
+
 // A recording refers to this request, not the output of --gen-out.
 fn stage(a: cli.Args, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool) -> ! {
 	if a.generate=="" { return }
 	let source = projects.source(a, file => str(read(file)?))?
-	let name = data.clean(source[len(a.project)+1..])
+	let name = relative(a.project,source)
 	let request = _request(a, str(read(source)?), name)?
 	var path = a.record+".map.json"
 	if a.record=="" {

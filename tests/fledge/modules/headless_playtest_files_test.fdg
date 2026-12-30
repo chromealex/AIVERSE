@@ -1,0 +1,52 @@
+use game/headless_generate as generate
+use game/headless_playtest as observed
+use game_data as data
+use headless_options as cli
+
+fn _write(files:{str:str},name:str,b:[u8]) -> bool {
+	files[name] = str(b)
+	return true
+}
+fn _read(files:{str:str},name:str) -> [u8]! {
+	if !has(files,name) { fail("missing file") }
+	return data.bytes_of(files[name])
+}
+
+test "playtest files preserve the project relative generation template" {
+	let project = "work/demo"
+	let template = "../demo/maps/../maps/base.json"
+	let a = cli.parse(["--generate","field","--record","work/logs/game.rpl","--map",template],project)?
+	let files:{str:str} = {}
+	files["work/demo/game.json"] = "{}"
+	files[project+"/"+template] = "{}"
+	generate.stage(a,key=>_read(files,key),(key,b)=>_write(files,key,b))?
+	let request = data.member(data.parse(files["work/logs/game.rpl.map.json"])?,"generate")
+	assert data.text_in(request,"template","")=="maps/base.json"
+}
+
+test "playtest files name generated maps from the project directory" {
+	assert generate.relative("cases/demo","cases/logs/game.rpl.map.json")=="../logs/game.rpl.map.json"
+	assert generate.relative("demo","demo-two/out.json")=="../demo-two/out.json"
+	assert generate.relative("demo/./","demo/maps/a.json")=="maps/a.json"
+	assert generate.relative("examples/native/world_processes/planet-demo","examples/native/world_processes/planet-demo/maps/planet.json")=="maps/planet.json"
+}
+
+fn _report(files:{str:str}) -> observed.Reply! =
+	observed._report_files("out",["b.json",".json","a.json","other.txt"],key=>_read(files,key),(key,b)=>_write(files,key,b))
+
+test "playtest files sort run names and diagnose the first missing or broken JSON" {
+	let files:{str:str} = {}
+	files["out/runs/b.json"] = "{"
+	if let _ = _report(files) { assert false } else why { assert why=="cannot open out/runs/a.json" }
+	files["out/runs/a.json"] = "{"
+	if let _ = _report(files) { assert false } else why { assert why=="out/runs/a.json: JSON error at 1:2: expected key" }
+	assert !has(files,"out/summary.json")
+	files["out/runs/a.json"] = @"{""map"":""a"",""seed"":1,""result"":1,""seconds"":1,""incidents"":[]}"
+	files["out/runs/b.json"] = @"{""map"":""b"",""seed"":2,""result"":2,""seconds"":2,""incidents"":[]}"
+	let reply = _report(files)?
+	assert reply.code==0&&contains(reply.out,"Playtest report: out/report.html")
+	let summary = files["out/summary.json"]
+	let doc = data.parse(summary)?
+	assert data.member(doc,"runs").text=="2"&&summary==data.indented(doc,2)
+	assert has(files,"out/report.md")&&has(files,"out/report.html")
+}

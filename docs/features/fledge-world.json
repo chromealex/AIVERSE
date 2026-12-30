@@ -3,6 +3,9 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/headless_generate.fdg",
+    "tests/fledge/modules/headless_playtest_files_test.fdg",
+    "docs/agent-handoffs/fledge-world-playtest-files.md",
     "engine/fledge/game/headless_playtest.fdg",
     "engine/fledge/game/playtest.fdg",
     "tests/fledge/modules/headless_playtest_admission_test.fdg",
