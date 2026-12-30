@@ -66,7 +66,7 @@ def checkpoints(text):
     return rate, rows
 
 
-def compare(native, fledge, project, root):
+def compare(native, fledge, project, root, *, native_restore_second=0):
     (root / "game").symlink_to(project, target_is_directory=True)
     programs = {"native": native, "fledge": fledge}
 
@@ -80,11 +80,13 @@ def compare(native, fledge, project, root):
 
     reports = {}
     for name in programs:
+        restore_second = native_restore_second if name == "native" else 0
         lines = run(name, "--record", name+".rpl", "--save", name+".sav", "--save-at", str(SAVE_AT),
                     "--checksum-log", name+".log", "--cow-snapshots",
-                    "--verify-restore-at", "0", "--verify-restore-ticks", "3")
+                    "--verify-restore-at", str(restore_second), "--verify-restore-ticks", "3")
+        rate, _ = checkpoints((root / (name+".log")).read_text())
         require([s for s in lines if s.startswith("Restore OK")] ==
-                [f"Restore OK ({mode}): 3 per-tick checks, from tick 0" for mode in RESTORES],
+                [f"Restore OK ({mode}): 3 per-tick checks, from tick {restore_second * rate}" for mode in RESTORES],
                 f"{name} did not verify all restores")
         reports[name] = [s.partition("  sim=")[0] for s in lines if s.startswith(
             ("Result:", "Player:", "Events:", "Progression:", "Raid receipt:", "Checksum:"))]
@@ -142,6 +144,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("native", "fledge", "templates"):
         parser.add_argument(key, type=Path, nargs="?")
+    parser.add_argument("--legacy-road-race", action="store_true",
+                        help="Use tick 20 for the old native road_race restore only. Fledge always checks tick 0.")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
@@ -153,7 +157,11 @@ def main():
     for name in catalog():
         try:
             with tempfile.TemporaryDirectory(dir=fledge.parent) as tmp:
-                result = compare(native, fledge, (templates / name).resolve(strict=True), Path(tmp))
+                legacy = args.legacy_road_race and name == "road_race"
+                result = compare(native, fledge, (templates / name).resolve(strict=True), Path(tmp),
+                                 native_restore_second=1 if legacy else 0)
+                if legacy:
+                    result += " (legacy native restore at 1s, Fledge at tick 0)"
             print(name, result, flush=True)
         except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
             print(name, "FAIL", exc, flush=True)

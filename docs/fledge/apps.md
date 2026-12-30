@@ -841,3 +841,14 @@ An explicit Fledge launch can pass the runtime template directory.
 Float RTS defaults. Use the same-architecture native comparison of the
 30 installed RTS projects. Enable only passing projects and keep
 road_race separate until its serialized state restores.
+
+Compiled restore gate. Verify all three restore paths from tick zero
+with copy-on-write enabled against installed RTS templates. Cover both
+numeric modes and keep native checksum fixtures unchanged.
+
+With the pinned checkout available through NEMI_FLEDGE_SOURCE, AUTO
+selects all 36 standard templates in either numeric mode on supported
+native builds. Existing cached boolean choices remain explicit. Use
+-DNEMI_FLEDGE_HEADLESS:STRING=AUTO to opt a previous build directory
+into project-based selection. The old native reference cannot restore
+road_race at tick zero. The Fledge runner does so in both modes.

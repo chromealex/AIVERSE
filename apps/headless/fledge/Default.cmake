@@ -14,12 +14,9 @@ function(nemi_headless_default result)
         list(APPEND templates skirmish fps_training fps_arena fps_tactical fps_survival racing voxel_sandbox
             ambersands borderrush boss_arena clanlands extraction flagsectors fourages
             frostcrown hearthhaul holdtheline ironfront km2d laneclash lastcolony
-            metaltide mushrooms perk_arena planets scripted showcase
+            metaltide mushrooms perk_arena planets road_race scripted showcase
             shroomwars spellbunkers sporelanes starfall tiles2d topdown_arena
             underlord wildfire)
-    endif()
-    if(NEMI_NUMERIC_MODE STREQUAL "deterministic")
-        list(APPEND templates road_race)
     endif()
     get_filename_component(name "${NEMI_CONTENT_DIR}" NAME)
     list(LENGTH CMAKE_OSX_ARCHITECTURES arch_count)

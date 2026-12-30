@@ -3,6 +3,9 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-headless-catalog-restore.md",
+    "tests/tools/fledge_headless_catalog_restore.py",
+    "tests/tools/fledge_headless_float_catalog.py",
     "docs/agent-handoffs/fledge-apps-headless-float-selection.md",
     "docs/agent-handoffs/fledge-apps-headless-template-selection.md",
     "docs/agent-handoffs/fledge-apps-headless-auto.md",
