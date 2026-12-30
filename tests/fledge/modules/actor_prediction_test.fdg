@@ -4,6 +4,9 @@ use game/actor_host as host
 use game/actor_people as people
 use game/actor_prediction as prediction
 use game/actor_wire as wire
+use game/archive
+use snapshot_delta as delta
+use shared_arena_fixture as scene
 use game/game_core
 use game/game_data as kinds
 use game/headless_actor as arena
@@ -20,17 +23,8 @@ use world_solids
 struct Pair { s:auth.Server, c:auth.Client }
 
 fn _start(slot:int) -> Pair! {
-	let rules = @"{""victory"":{""mode"":""survive"",""seconds"":3000},""resources"":{""gold"":{""kind"":""stock""}},
-		""armorTypes"":[""flesh"",""stone""],""damageTable"":{""bullet"":{""stone"":0.5},""arrow"":{""flesh"":1}},
-		""types"":{
-			""guard"":{""health"":{""max"":100,""armorType"":""flesh""},""move"":{""speed"":2,""radius"":0.4},""sight"":8,
-				""weapons"":[{""id"":""bow"",""range"":6,""damage"":10,""cooldown"":1,""damageType"":""arrow""}]},
-			""porter"":{""health"":{""max"":100,""armorType"":""flesh""},""move"":{""speed"":2,""radius"":0.4},""sight"":8},
-			""keep"":{""health"":{""max"":200,""armorType"":""stone""},""structure"":{""footprint"":[4,2]}}},
-		""actor"":{""tickRate"":20,""mode"":""deathmatch"",""worldLimit"":128,""roundTicks"":1000000,""respawnTicks"":40,
-			""weapon"":{""damage"":25,""intervalTicks"":4,""damageType"":""bullet""}}}"
-	let map_ = @"{""size"":[32,32],""players"":[{""team"":1},{""team"":2}],""spawns"":[[8.5,0.01,4.5],[28.5,0.01,28.5]],
-		""colliders"":[{""id"":1,""min"":[-64,-2,-64],""max"":[96,0,96]}]}"
+	let rules = scene.RULES
+	let map_ = scene.MAP
 	let doc = data.parse(map_)?
 	let content = wire.content(data.parse(rules)?,doc)
 	let w = setup.Wish {rules,map_,seed:7,rate:20,delay:0,ways:-1,host:none,script:none,record:false,role:run.Role.Authority}
@@ -104,8 +98,51 @@ test "actor prediction follows the shared server around a unit and through a dem
 	let end = people.pos(p.h.people,1)
 	assert end.z>num.of(12)
 	if !num.FLOAT { assert total==33113156661&&num.steps(end.z)==1291033 }
+	// Keep the same session and confirmed delta base for the dense army.
+	let g = s.m.g
+	let kind = kinds.find_type(pairs.the(g.core.rules),"porter")
+	for i in 0..900 {
+		game_core.spawn_(g,kind,1,host.v3(num.of(2+i%28),num.zero(),num.of(14+i/28%16)),false)
+	}
+	assert auth.step(s)
+	for i in 1..4 {
+		let now = 6500+50*i
+		auth.update(c,now)
+		assert auth.submit(c,[0,0,0,0,0,0,0,0])
+		auth.poll(s,now)
+		assert auth.step(s)
+	}
+	let visible = pairs.the(c.latest).grid
+	assert len(visible)>400&&len(visible)<=wire.MAX_GRID
+	let r = c.receiver.got[len(c.receiver.got)-1].state
+	assert len(r.bytes)+5*len(r.ids)<wire.MAX_BYTES
+	let first = delta.place(r,wire.GRID)
+	let checked = delta.no_records()
+	for i in 0..first { delta.add(checked,r.ids[i],r.bytes,delta.start(r,i),r.ends[i]) }
+	for o in visible {
+		let a = archive.writer()
+		wire._grid_object(a,o)
+		delta.add(checked,wire.GRID+o.entity.index,a.data,0,len(a.data))
+	}
+	assert len(checked.bytes)==len(r.bytes)
+	for i in 0..len(r.bytes) { assert checked.bytes[i]==r.bytes[i] }
+	assert len(pairs.the(wire.snapshot(checked)).grid)==len(visible)
+	for i in 0..3 {
+		let bad = pairs.the(wire.snapshot(r)).grid[0]
+		if i==0 { bad.flags = 128 }
+		if i==1 { bad.entity = pools.Entity { index:0x7fffffff,gen:1 } }
+		if i==2 { bad.pos = host.v3(num.of(2000000),num.zero(),num.zero()) }
+		let a = archive.writer()
+		wire._grid_object(a,bad)
+		let broken = delta.no_records()
+		for j in 0..len(r.ids) {
+			if j==first { delta.add(broken,r.ids[j],a.data,0,len(a.data)) }
+			else { delta.add(broken,r.ids[j],r.bytes,delta.start(r,j),r.ends[j]) }
+		}
+		assert wire.snapshot(broken)==none
+	}
 	c.conn.close()
-	auth.poll(s,6600)
+	auth.poll(s,6700)
 }
 
 test "actor prediction replays only unacknowledged input on the second seat" {

@@ -24,6 +24,8 @@
     "tests/fledge/modules/shared_arena_fixture.fdg",
     "docs/agent-handoffs/fledge-sim-actor-commander.md",
     "tests/fledge/modules/shared_crowd_test.fdg",
+    "tests/fledge/modules/shared_triggerlab_test.fdg",
+    "docs/agent-handoffs/fledge-sim-shared-triggerlab.md",
     "docs/agent-handoffs/fledge-sim-shared-crowd.md",
     "engine/fledge/game/actor_prediction.fdg",
     "engine/fledge/game/actor_land.fdg",

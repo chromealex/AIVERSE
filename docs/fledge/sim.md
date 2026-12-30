@@ -891,3 +891,9 @@ Commander seats in deterministic shared arenas. Send a full match and
 tick commands using the protocol 6 [commander channel](../agent-handoffs/fledge-sim-actor-commander.md).
 Test joining during play, identity checks, restarts on checksum mismatch,
 walker release and commander silence. Keep streamed and persistent maps out.
+
+Full [shared triggerlab](../agent-handoffs/fledge-sim-shared-triggerlab.md)
+with both system families. Compare command order, scripted grid AI, actor and
+grid results, save replacement, rollback and replay with the native scenario.
+Include the real typed car and road_race template plus the remaining
+visibility and isolated host checks in the same verification.

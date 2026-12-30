@@ -1,0 +1,301 @@
+// The full tests/shared_match_test.cpp content() scenario and its road_race variant.
+use actor_project
+use fs
+use game/actor_host
+use game/actor_people as people
+use game/actor_wire as wire
+use game/command
+use game/components
+use game/game_core as core
+use game/game_data as kinds
+use game/game_state
+use game/headless_actor as arena
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/pools
+use game/vec
+use game/vehicle_race
+use game_data as data
+use match_people as buttons
+use process
+
+struct Content {rules,doc:data.Node}
+
+fn _read(name:str) -> str! = fs.read(name,0,fs.info(name)?.size)?
+fn _file(name:str) -> data.Node! = data.parse(_read((process.env("CPATH")??"../..")+"/"+name)?)?
+
+fn _content(mode:str) -> Content! {
+	let base = "tests/checksums/games/triggerlab/"
+	let rules = _file(base+"rules.json")?
+	let doc = _file(base+"maps/valley.json")?
+	let actor = data.parse(@"{""tickRate"":20,""snapshotRate"":20,""maxPlayers"":2,""worldLimit"":128,""roundTicks"":7200,
+		""weapon"":{""intervalTicks"":3,""reloadTicks"":40}}")?
+	data.put(actor,"mode",data.text_of(mode))
+	data.put(rules,"actor",actor)
+	data.put(doc,"spawns",data.parse("[[14,0.01,30],[14,0.01,36]]")?)
+	data.put(doc,"colliders",data.parse(@"[{""id"":1,""min"":[0,-2,0],""max"":[64,0,48]}]")?)
+	return Content {rules,doc}
+}
+
+fn _wish(c:Content) -> setup.Wish = setup.Wish {
+	rules:data.write(c.rules),map_:data.write(c.doc),seed:7,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+}
+
+fn _make(c:Content) -> arena.Match! = arena.mixed(_wish(c),c.doc,_read)?
+
+fn _worker(r:run.Run,seat:int) -> pools.Entity {
+	let g = r.g
+	let peasant = kinds.find_type(pairs.the(g.core.rules),"peasant")
+	var found = pools.nobody()
+	for e in g.unit.owner {
+		if e.index<found.index&&pools.get(g.unit,e).type_==peasant&&pools.has(g.owner,e)&&pools.get(g.owner,e).player==seat { found = e }
+	}
+	assert found.index!=pools.NONE
+	return found
+}
+
+fn _at(x,z:int) -> vec.V3 = vec.V3 {x:num.of(x),y:num.zero(),z:num.of(z)}
+
+fn _move(r:run.Run,seat:int,to:vec.V3) -> command.Command {
+	let c = command.new_command()
+	c.player = seat
+	c.type_ = components.CMD_MOVE
+	c.tick = r.g.tick
+	c.seq = 100000+c.tick
+	c.units = [_worker(r,seat)]
+	c.point = to
+	return c
+}
+
+fn _input(r:run.Run,seat:int,forward,yaw,fire,action:long) -> command.Command {
+	let t = r.g.tick
+	let c = wire.keys(seat,t+1,[forward,0,yaw,0,fire,t,action,0])
+	c.tick = t
+	return c
+}
+
+fn _act(r:run.Run,forward,action,fire:long) {
+	run.inject(r,_input(r,1,forward,0,fire,action))
+	assert run.step(r)
+}
+
+fn _drive(r:run.Run,reversed:bool) {
+	let t = int(r.g.tick)
+	let all = [_input(r,1,t%9<5 ? 600 : 0,0,t%6==0 ? 1 : 0,0),_input(r,2,t%7<3 ? 400 : 0,32768,t%11==0 ? 1 : 0,0)]
+	if t%40==5 {
+		push(all,_move(r,1,_at(12+t%3,28)))
+		push(all,_move(r,2,_at(50,22)))
+	}
+	for i in 0..len(all) { run.inject(r,all[reversed ? len(all)-1-i : i]) }
+	assert run.step(r)
+}
+
+test "shared triggerlab system order and separate host activation" {
+	let c = _content("deathmatch")?
+	let a = _make(c)?
+	let r = a.r
+	assert r.g.core.grid&&r.g.core.systems!=none&&r.g.shared_match!=none
+	let names:[str] = []
+	for s in r.systems {
+		assert s.access!=none
+		if contains(["actor","orders","outcome"],s.name) { push(names,s.name) }
+	}
+	assert join(names,",")=="actor,orders,outcome"
+	let worker = _worker(r,1)
+	let from = pools.get(r.g.transform,worker).pos
+	let body = people.pos(a.h.people,1)
+	run.inject(r,_move(r,1,from+_at(4,4)))
+	for _ in 0..30 { _act(r,1000,0,0) }
+	assert vec.length(pools.get(r.g.transform,worker).pos-from)>num.one()
+	assert vec.length(people.pos(a.h.people,1)-body)>num.one()
+	data.put(c.doc,"size",data.nothing())
+	assert setup.world_space(c.doc)&&!setup.grid_content(c.rules,c.doc)
+	let only = arena.arena(_wish(c),c.doc,_read)?
+	assert !only.r.g.core.grid&&only.r.g.shared_match==none&&only.h.people.count==2
+	let grid = _content("deathmatch")?
+	data.put(grid.doc,"spawns",data.nothing())
+	assert setup.grid_content(grid.rules,grid.doc)&&!setup.world_space(grid.doc)
+	let g = setup.begin(_wish(grid))?.run.g
+	assert g.core.grid&&g.core.systems==none&&g.shared_match==none
+}
+
+fn _count(r:run.Run) -> int {
+	let g = r.g
+	var n = 0
+	for e in g.unit.owner { if pools.has(g.owner,e)&&pools.get(g.owner,e).player==2 { n+=1 } }
+	return n
+}
+
+test "shared triggerlab both computer players issue grid orders for a minute" {
+	let r = _make(_content("deathmatch")?)?.r
+	let n = _count(r)
+	for _ in 0..1200 {
+		for seat in [1,2] { run.update_bot(r,seat,7) }
+		assert run.step(r)
+	}
+	assert _count(r)>n
+	if !num.FLOAT { assert n==7&&_count(r)==16&&unchecked(u64(run.checksum(r)))==16238235360681977181 }
+}
+
+test "shared triggerlab detects independent character and unit checksum changes" {
+	let c = _content("deathmatch")?
+	let a = _make(c)?
+	let b = _make(c)?
+	let sum = run.checksum(b.r)
+	assert run.checksum(a.r)==sum
+	people.set_health(a.h.people,1,people.health(a.h.people,1)-1)
+	assert run.checksum(a.r)!=sum
+	let d = _make(c)?
+	let worker = _worker(d.r,1)
+	var u = pools.get(d.r.g.unit,worker)
+	u.hp-=num.one()
+	pools.put(d.r.g.unit,worker,u)
+	assert run.checksum(d.r)!=sum
+}
+
+fn _replay(c:Content,cow:bool) -> long! {
+	let a = _make(c)?.r
+	let b = _make(c)?.r
+	for _ in 0..120 {
+		_drive(a,false)
+		_drive(b,true)
+		assert run.checksum(a)==run.checksum(b)
+	}
+	let bytes = run.write(a)
+	assert len(bytes)>40
+	let snapshot = cow ? run.share_moment(a) : run.moment(a)
+	let at = run.checksum(a)
+	let loaded = _make(c)?.r
+	assert run.read(loaded,bytes)==""&&run.checksum(loaded)==at
+	let again = run.write(loaded)
+	assert len(again)==len(bytes)
+	for i in 0..len(bytes) { assert bytes[i]==again[i] }
+	for _ in 0..120 {
+		_drive(a,false)
+		_drive(loaded,false)
+		assert run.checksum(a)==run.checksum(loaded)
+	}
+	let end = run.checksum(a)
+	assert run.read(a,bytes)==""&&run.checksum(a)==at
+	assert run.read(loaded,bytes[..len(bytes)-40])!=""&&run.checksum(loaded)==end
+	run.go_back(loaded,snapshot)
+	assert run.checksum(loaded)==at
+	for _ in 0..120 { _drive(loaded,false) }
+	assert run.checksum(loaded)==end
+	let replay = _make(c)?.r
+	for cmd in loaded.executed { run.inject(replay,command.clone_command(cmd)) }
+	while replay.g.tick<loaded.g.tick { assert run.step(replay) }
+	assert run.checksum(replay)==end
+	if !num.FLOAT {
+		assert unchecked(u64(at))==8864110242306861147
+		assert unchecked(u64(end))==5571238135091869420
+	}
+	return end
+}
+
+test "shared triggerlab reversed command order, exact save, failed load, rollback and command replay" {
+	let c = _content("deathmatch")?
+	let end = _replay(c,false)?
+	assert end==_replay(c,true)?
+}
+
+fn _dead(r:run.Run) -> num.Num = get(game_state.trigger_state2(r.g).vars,"dead",num.zero())
+
+test "shared triggerlab host shots and deaths stay distinct from grid events" {
+	let r = _make(_content("deathmatch")?)?.r
+	let before = _dead(r)
+	var shot = false
+	var died = false
+	var units = 0
+	while r.g.tick<200&&!died {
+		_act(r,0,0,buttons.FIRE)
+		for e in r.g.events {
+			shot = shot||e.type_==actor_host.HOST_EVENTS+1
+			died = died||e.type_==actor_host.HOST_EVENTS+2
+			if e.type_==components.EV_DIED { units+=1 }
+		}
+	}
+	assert shot&&died&&units==1&&_dead(r)==before+num.one()
+}
+
+test "shared triggerlab either host elimination or grid surrender decides the outcome" {
+	let r = _make(_content("elimination")?)?.r
+	assert run.result(r)==0
+	while r.g.tick<200&&run.result(r)==0 { _act(r,0,0,buttons.FIRE) }
+	assert run.result(r)==1
+	let result = pairs.the(core.outcome(r.g))
+	assert result.result==1&&len(result.blob)>0
+	let other = _make(_content("deathmatch")?)?.r
+	let quit = command.new_command()
+	quit.type_ = components.CMD_SURRENDER
+	quit.player = 1
+	quit.seq = 1
+	run.inject(other,quit)
+	assert run.step(other)
+	assert run.result(other)==2&&pairs.the(core.outcome(other.g)).result==2
+}
+
+fn _typed(c:Content) -> ! {
+	let spec = data.parse(@"{""vehicles"":[]}")?
+	let all = _file("examples/libraries/mechanics/vehicles-sports/vehicles.json")?
+	push(data.member(spec,"vehicles").items,data.member(all,"vehicles").items[0])
+	let actor = data.member(c.rules,"actor")
+	data.put(actor,"vehicleTypes",spec)
+	data.put(actor,"mechanics",data.parse(@"{""enabled"":true}")?)
+}
+
+test "shared triggerlab a typed car stays occupied across save and continuation" {
+	let c = _content("deathmatch")?
+	_typed(c)?
+	data.put(c.doc,"vehicles",data.parse(@"[{""pos"":[16,0.01,30],""type"":1}]")?)
+	let a = _make(c)?
+	_act(a.r,0,buttons.INTERACT,0)
+	assert people.vehicle(a.h.people,1)!=0
+	let from = people.pos(a.h.people,1)
+	for _ in 0..30 { _act(a.r,1000,0,0) }
+	assert vec.length(people.pos(a.h.people,1)-from)>num.one()
+	let bytes = run.write(a.r)
+	let loaded = _make(c)?
+	assert len(bytes)>0&&run.read(loaded.r,bytes)==""
+	assert run.checksum(loaded.r)==run.checksum(a.r)&&len(loaded.r.g.vehicle_drive.owner)==1
+	if !num.FLOAT { assert len(bytes)==201313&&unchecked(u64(run.checksum(a.r)))==4362651328609216634 }
+	for _ in 0..30 {
+		_act(a.r,1000,0,0)
+		_act(loaded.r,1000,0,0)
+		assert run.checksum(a.r)==run.checksum(loaded.r)
+	}
+}
+
+test "shared triggerlab road_race grid cars have a single drive owner" {
+	let root = process.env("NEMI_TEMPLATES_DIR")??""
+	assert root!=""
+	let base = root+"/road_race/"
+	let manifest = data.parse(_read(base+"game.json")?)?
+	let file = data.text_in(data.member(manifest,"maps").items[0],"file","")
+	let rules = actor_project.rules_of("rules.json",name=>_read(base+name)?)?
+	let doc = data.parse(_read(base+file)?)?
+	data.put(rules,"actor",data.parse(@"{""tickRate"":20,""mode"":""deathmatch"",""worldLimit"":512}")?)
+	let spawns = data.new_list()
+	for i in 0..len(data.member(doc,"players").items) {
+		push(spawns.items,data.parse("["+str(4+3*i)+",0.01,4]")?)
+	}
+	data.put(doc,"spawns",spawns)
+	data.put(doc,"colliders",data.parse(@"[{""id"":1,""min"":[-8,-2,-8],""max"":[500,0,500]}]")?)
+	let c = Content {rules,doc}
+	let a = _make(c)?
+	for _ in 0..200 {
+		for seat in run.seats(a.r) { run.update_bot(a.r,seat.slot,7) }
+		_act(a.r,500,0,0)
+	}
+	let count = len(a.r.g.vehicle_drive.owner)
+	assert count>=1&&vehicle_race.state(a.r.g)!=none&&a.h.rides.race==none
+	let bytes = run.write(a.r)
+	let loaded = _make(c)?
+	assert len(bytes)>0&&run.read(loaded.r,bytes)==""
+	assert run.checksum(loaded.r)==run.checksum(a.r)&&len(loaded.r.g.vehicle_drive.owner)==count
+	if !num.FLOAT { assert count==4&&len(bytes)==60941&&unchecked(u64(run.checksum(a.r)))==6136651973690677807 }
+	_typed(c)?
+	if let _ = _make(c) { assert false } else why { assert contains(why,"driving") }
+}

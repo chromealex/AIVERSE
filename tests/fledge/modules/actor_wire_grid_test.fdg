@@ -79,6 +79,11 @@ test "actor grid records apply fog and omit both characters as in the original a
 	for _ in 0..40 { assert auth.step(s) }
 	_native(s,1,[5])
 	_native(s,2,[5,6])
+	let eye = vec.V3 {x:num.ratio(17,2),y:num.zero(),z:num.ratio(9,2)}
+	assert len(shared.grid_objects(s.m.g,1,eye+_v(100,0,0),num.of(10),2048))==0
+	let one = shared.grid_objects(s.m.g,1,eye,num.of(200),1)
+	assert len(one)==1&&one[0].entity==close
+	assert len(shared.grid_objects(s.m.g,0,eye,num.of(200),2048))==0
 }
 
 fn _projectile() -> shared.GridObject {
