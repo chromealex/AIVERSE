@@ -7248,3 +7248,34 @@ differ by at most 13 levels in an RGB channel, mean absolute differences
 under 0.003 levels per channel. Iris Chrome last ran before this change.
 Still too slow for smooth motion. Next reuse the resolved age surface
 across ticks and compare the camera, skin and hairline to the reference.
+
+### Studio view and shirt · bc70d09061
+
+The HTML5 measured view uses Nobody's home orbit and field height in
+demos/vivid-portrait/main.cpp. Directional key and two local lights
+approximate STUDYO. FaceContact, HumanFaceShape and vivid_face.fdg
+follow the cheek UVs and the new pick regions. HumanMaterials applies
+socket occlusion to the separate measured eye maps. The eye bake test
+first lacked its skin material and then used a single texel for a 64 by
+64 comparison. Fixed the fixture and checked both halves of the iris.
+
+tools/vivid-creator/nobody.mjs --eyes --skin --groom --shirt reads the
+CPU fit, child correction and spline rows. The first generation attempt
+had a write grant for the previous output name. Corrected the grant.
+The coarse grid showed shoulder and collar penetration. gorunenDeri hid
+covered triangles, then the rounded collar and clearance fixed a remaining
+24-year spot. Retain the full bind span for the sculpt frame. Checked
+nine primitives and seven looks in build/nb-studio3/live. Captured all
+four anchors in Metal Creator and Chrome. Creator keeps its own front
+camera. In Chrome the changed pose is clearer, but light is still too
+flat on the neck and hair is sparse. Cloth is a static age morph.
+
+Fledge 18/18. Nine Mac CTests passed including cloth_runtime and the
+three Studio tests (build/studio-nine.log). Structural feature check
+passed. Chrome cold/warm on Iris and Nobody passed including nose miss,
+both cheeks, dry and damp recovery, measured pupil and fold reset
+(build/bench-iris-studio.log and build/bench-nobody-studio3.log).
+Warm pressure submission on Nobody was 98–99 ms at 8, 34 and 90.
+Generated models and captures remain local. Next address skin relief,
+hairline and source lighting. Full integration and merged-tree gates
+remain open.
