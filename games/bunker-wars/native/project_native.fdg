@@ -1,0 +1,14 @@
+// BwAIModule.cpp has no per-match setup. An explicit nativeModules entry
+// still contributes its id, config and archive version to a save.
+use game/match_run as run
+use game/native
+use game/pools
+use game/rule_scripts
+use game_data as data
+
+fn handles(id:str) -> bool = id=="bw_ai"
+
+fn install(r:run.Run,s:rule_scripts.Scripts,id:str,cfg,map_:data.Node,placed:[pools.Entity],command:int) -> native.Entry! {
+	if !handles(id) { fail("no compiled project installer for "+id) }
+	return native.Entry {id,version:1,command,config:data.write(cfg),fields:{},valid:(a,b)=>len(b)==0}
+}

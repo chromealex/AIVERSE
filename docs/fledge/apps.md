@@ -703,3 +703,5 @@ Registered controller turns. Bind submission and command history to the active m
 BW environment. Read weather restrictions and hill scoring from match modes with the native trigger fallbacks.
 
 BW controller. Register only for the project binding and verify the actual command queue, per-seat state and replay after rollback.
+
+Support an explicit bw_ai v1 entry beside the controller in a project build. Retain the typed empty state for native archives.
