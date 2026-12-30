@@ -971,3 +971,6 @@ Use the same-architecture native save and resume comparison for the five
 actor templates to extend the desktop default. Keep voxel and remaining
 RTS templates gated on their own float results. Compare the RTS catalog
 against the native runner with the same compiler target before expanding.
+
+Run `python3 -B tests/tools/fledge_headless_float_catalog.py NATIVE_FLOAT FLEDGE_FLOAT TEMPLATES`
+for the 30 standard RTS projects. Use --self-test to check just the comparison logic.

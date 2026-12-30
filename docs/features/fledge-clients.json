@@ -60,6 +60,8 @@
     "docs/agent-handoffs/fledge-clients-twin-syntax.md",
     "docs/agent-handoffs/fledge-clients-twin-arrays.md",
     "docs/agent-handoffs/fledge-clients-twin-hooks.md",
+    "docs/agent-handoffs/fledge-clients-headless-float-catalog.md",
+    "tests/tools/fledge_headless_float_catalog.py",
     "docs/agent-handoffs/fledge-clients-actor-default.md",
     "apps/headless/fledge/Default.cmake",
     "tests/tools/fledge_headless_default.cmake",
