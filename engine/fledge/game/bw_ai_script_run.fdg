@@ -1,0 +1,150 @@
+// BwAIScript.cpp. The controller owns saved state. Movement, skills and reset
+// use the same world operations as the other bot algorithms.
+use battle
+use script as decisions
+use game/bw_ai_scripts as cfg
+use game/bw_ai_state as bw
+use game/bw_ai_profile as profiles
+use game/command
+use game/components
+use game/num
+use game/pools
+use game/vec
+
+struct Host {
+	points: [pools.Entity]
+	submit: fn(command.Command) -> long
+	upgrade: fn(int,int)
+	cast: fn(int,vec.V3) -> bool
+	reset: fn()
+	send_percent: fn(int,int,num.Num)
+}
+
+fn init_debut(s:bw.State, debuts:[cfg.Debut], complexity, mode:int, tick:long) {
+	s.debut = -1
+	s.debut_playing = false
+	s.debut_cursor = 0
+	for i in 0..len(debuts) {
+		let d = debuts[i]
+		if d.complexity!=0&&d.complexity!=complexity||d.slot!=0&&d.slot!=s.player||!d.any_mode&&d.mode!=mode||len(d.actions)==0 { continue }
+		s.debut = i
+		s.debut_playing = true
+		while s.debut_cursor<len(d.actions)&&d.actions[int(s.debut_cursor)].tick<tick { s.debut_cursor += 1 }
+		break
+	}
+}
+
+fn _move(s:bw.State,h:Host,a:cfg.Act) {
+	if a.kind==0 {
+		let src = h.points[a.from]
+		let cmd = command.new_command()
+		cmd.type_ = components.CMD_SEND
+		cmd.player = s.player
+		cmd.units = [src]
+		cmd.target_ = h.points[a.to]
+		cmd.param = -long(max(1,a.count))
+		let at = h.submit(cmd)
+		// The recording tracks the original count even when the command clamps it.
+		push(s.pending,bw.Pending {e:src,units:a.count,until:at,upgrade:false})
+	} else if a.kind==1 { h.upgrade(a.from,a.type_) }
+	else { h.cast(a.ability,a.point) }
+}
+
+fn _deed(s:bw.State,h:Host,a:cfg.Action) {
+	if a.kind==2 {
+		if a.mask&1!=0 { s.obj_sources = a.a[..]; s.has_obj_sources = len(a.a)>0 }
+		if a.mask&2!=0 { s.obj_targets = a.b[..]; s.has_obj_targets = len(a.b)>0 }
+		if a.mask&4!=0 { s.obj_count = a.count }
+		s.attack_testing = a.flag2
+		s.use_all_units_for_attack = a.flag
+	} else if a.kind==3 {
+		s.ignore = a.a[..]
+		s.has_ignore = len(a.a)>0
+	} else if a.kind==4 { s.disabled = a.flag }
+	else if a.kind==5 { h.reset() }
+	else if a.kind==6 {
+		if a.from>=0&&a.to>=0&&a.from<len(s.last_owners)&&a.to<len(s.last_owners)&&int(s.last_owners[a.from])==s.player {
+			h.send_percent(a.from,a.to,a.value/num.of(100))
+		}
+	} else if a.kind==8 {
+		if a.mask&1!=0 { s.enable_attack = contains(a.a,0) }
+		if a.mask&2!=0 { s.enable_relocation = contains(a.a,1) }
+		if a.mask&4!=0 { s.enable_defense = contains(a.a,2) }
+		if a.mask&8!=0 { s.enable_upgrade = contains(a.a,3) }
+	}
+}
+
+fn mode(b:battle.Battle[num.Num],auto:bool,chosen:int) -> int = auto ? decisions.mode(b) : chosen
+
+fn gives_up(b:battle.Battle[num.Num],d:profiles.Defeat) -> bool {
+	return decisions.gives_up(b,map(d.checks,c=>decisions.BwCheck {kind:c.kind,compare:c.cmp,by:c.delta}))
+}
+
+fn _zeros(n:int) -> [u8] {
+	let out:[u8] = []
+	for _ in 0..n { push(out,0) }
+	return out
+}
+
+fn test_attack(s:bw.State,b:battle.Battle[num.Num],p:profiles.Profile,bots:[int]) {
+	let side = p.player_side_points
+	let first = len(s.custom_flags)!=len(side)
+	if first { s.custom_flags = _zeros(len(side)) }
+	s.custom_state = decisions.develops(b,s.custom_state,p.test_attack_target,side,bots,s.custom_flags,first)
+}
+
+fn debut(s:bw.State,b:battle.Battle[num.Num],h:Host,debuts:[cfg.Debut],tick:long) -> bool {
+	if !s.debut_playing||s.debut<0||s.debut>=len(debuts) { return false }
+	let d = debuts[s.debut]
+	let looks = map(d.states,k=>decisions.BwLook {tick:k.tick,point:k.point,kind:k.type_})
+	let moves = map(d.actions,a=>decisions.BwMove {tick:unchecked(int(a.tick)),kind:a.kind,from:a.from,to:a.to})
+	if s.debut_cursor>2147483647 { s.debut_playing = false; return false }
+	let answer = decisions.opening(b,looks,moves,int(s.debut_cursor),unchecked(int(tick)))
+	s.debut_playing = answer[0]==decisions.ON
+	s.debut_cursor = long(answer[1])
+	if answer[0]==decisions.BROKEN { return false }
+	for i in 2..len(answer) { _move(s,h,d.actions[answer[i]]) }
+	// OVER still claims this tick.
+	return true
+}
+
+fn _clock(s:bw.State,name:str) -> decisions.BwClock[num.Num] {
+	let c = decisions.BwClock {left:num.zero(),value:num.zero(),state:0,known:0}
+	if has(s.trig_timers,name) {
+		let t = s.trig_timers[name]
+		c.left = t.left
+		c.state = t.phase
+	}
+	if has(s.trig_values,name) { c.value = s.trig_values[name]; c.known = 1 }
+	return c
+}
+
+fn triggers(s:bw.State,b:battle.Battle[num.Num],h:Host,t:cfg.Triggers,dt:num.Num) {
+	if len(t.groups)==0 { return }
+	let n = len(b.spots)
+	if len(s.last_owners)!=n||len(s.prev_owners)!=n {
+		s.last_owners = []
+		s.prev_owners = []
+		for p in b.spots { push(s.last_owners,p.owner); push(s.prev_owners,254) }
+	}
+	if len(s.trig_group_on)!=len(t.groups) {
+		s.trig_group_on = []
+		for g in t.groups { push(s.trig_group_on,g.enabled ? 1 : 0) }
+	}
+	if len(s.trig_arrived)!=len(t.element_rows)-1 { s.trig_arrived = _zeros(len(t.element_rows)-1) }
+	let script_ = decisions.Script {
+		elements:map(t.element_rows,e=>decisions.BwElement {group:e.group,all:e.all,when:e.when,deeds:e.deeds}),
+		when:map(t.when_rows,k=>decisions.BwWhen {value:k.value,progress:k.progress,kind:k.kind,name:k.name,compare:k.compare,point:k.point,from:k.from,to:k.to,least:k.least,outside:k.outside,who:k.who,spare:k.spare}),
+		deeds:map(t.deed_rows,d=>decisions.BwDeed {value:d.value,kind:d.kind,name:d.name}),
+		switches:map(t.switch_rows,w=>decisions.BwSwitch {deed:w.deed,group:w.group,on:w.on}),
+		groups:s.trig_group_on,done:s.trig_arrived,owners:s.last_owners,before:s.prev_owners,
+		clocks:map(t.names,name=>_clock(s,name))
+	}
+	let deeds = decisions.fire(b,script_,dt)
+	for i in 0..len(t.names) {
+		let c = script_.clocks[i]
+		if c.state!=0 { s.trig_timers[t.names[i]] = bw.Timer {left:c.left,phase:c.state} }
+		if c.known!=0 { s.trig_values[t.names[i]] = c.value }
+	}
+	for i in deeds { _deed(s,h,cfg.action(t,i)) }
+}

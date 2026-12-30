@@ -3,6 +3,9 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/bw_ai_script_run.fdg",
+    "tests/fledge/modules/bw_ai_script_run_test.fdg",
+    "docs/agent-handoffs/fledge-clients-bw-ai-script-run.md",
     "engine/fledge/game/bw_ai_state.fdg",
     "tests/fledge/modules/bw_ai_state_test.fdg",
     "docs/agent-handoffs/fledge-clients-bw-ai-state.md",

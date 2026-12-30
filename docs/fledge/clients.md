@@ -6,6 +6,8 @@ Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. R
 
 [Shared match cars](../agent-handoffs/fledge-clients-shared-cars.md) checks vehicle ownership across actor and grid saves.
 
+[Bunker Wars script execution](../agent-handoffs/fledge-clients-bw-ai-script-run.md) applies scripted openings and trigger actions to the saved bot state.
+
 [Bunker Wars bot state](../agent-handoffs/fledge-clients-bw-ai-state.md) reads both controller archive versions and writes the v2 payload inside a ComputerPlayerHost v4 save.
 
 | Part | In Fledge | It took the place of |
