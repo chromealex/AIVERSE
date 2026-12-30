@@ -37,18 +37,24 @@ target_link_libraries(nemi_vivid_asset PUBLIC nemi_vivid nemi_models nemi_shader
 target_compile_features(nemi_vivid_asset PUBLIC cxx_std_20)
 
 # Native bridge until the shared Fledge engine build reaches the version branch.
-if((APPLE OR UNIX) AND NOT CMAKE_CROSSCOMPILING AND CMAKE_SIZEOF_VOID_P EQUAL 8)
-    find_program(NEMI_VIVID_FLEDGE NAMES fledge)
+if(EMSCRIPTEN OR ((APPLE OR UNIX) AND NOT CMAKE_CROSSCOMPILING AND CMAKE_SIZEOF_VOID_P EQUAL 8))
+    find_program(NEMI_VIVID_FLEDGE NAMES fledge NO_CMAKE_FIND_ROOT_PATH)
     if(NEMI_VIVID_FLEDGE)
         set(face_src "${PROJECT_SOURCE_DIR}/engine/fledge/vivid_face.fdg")
         set(face_c "${CMAKE_CURRENT_BINARY_DIR}/vivid_face.c")
         set(face_header "${CMAKE_CURRENT_BINARY_DIR}/vivid_face.h")
-        # Fledge emits for the host. Compile its C with the engine toolchain
-        # so a translated build or a universal Mac binary links matching slices.
-        add_custom_command(OUTPUT "${face_c}" "${face_header}"
-            BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/libvivid_face.a"
-            COMMAND "${NEMI_VIVID_FLEDGE}" build --release --lib static --emit-c "${face_c}" "${face_src}" -o "${CMAKE_CURRENT_BINARY_DIR}/libvivid_face.a"
-            DEPENDS "${face_src}" "${NEMI_VIVID_FLEDGE}" VERBATIM)
+        if(EMSCRIPTEN)
+            add_custom_command(OUTPUT "${face_c}" "${face_header}"
+                COMMAND "${NEMI_VIVID_FLEDGE}" build --target wasm32-emscripten --lib static "${face_src}" -o "${face_c}"
+                DEPENDS "${face_src}" "${NEMI_VIVID_FLEDGE}" VERBATIM)
+        else()
+            # Fledge emits for the host. Compile its C with the engine toolchain
+            # so a translated build or a universal Mac binary links matching slices.
+            add_custom_command(OUTPUT "${face_c}" "${face_header}"
+                BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/libvivid_face.a"
+                COMMAND "${NEMI_VIVID_FLEDGE}" build --release --lib static --emit-c "${face_c}" "${face_src}" -o "${CMAKE_CURRENT_BINARY_DIR}/libvivid_face.a"
+                DEPENDS "${face_src}" "${NEMI_VIVID_FLEDGE}" VERBATIM)
+        endif()
         # Only the compiler-generated runtime has these warnings.
         set_source_files_properties("${face_c}" PROPERTIES COMPILE_OPTIONS
             "-Wno-unused-function;-Wno-missing-field-initializers;-Wno-unused-but-set-variable;$<$<C_COMPILER_ID:AppleClang,Clang>:-Wno-logical-op-parentheses>")

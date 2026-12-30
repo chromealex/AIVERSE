@@ -413,9 +413,16 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
     response(3,"eyes.pupilSize");
     response(4,"hair.roughness");
     look.values["skin.wrinkles"]=float(vivid_age_control(7,age,source.get("skin.wrinkles"),0,1));
-    if(source.get("portrait.lockGray")==0)
-        for(const auto* key:{"hair.gray","beard.gray","brows.gray"})
+    look.values["skin.complexion"]=float(vivid_age_control(15,age,source.get("skin.complexion"),0,1));
+    look.values["skin.pores"]=float(vivid_age_control(16,age,source.get("skin.pores"),0,1));
+    look.values["skin.freckles"]=float(vivid_age_control(17,age,source.get("skin.freckles"),0,1));
+    look.values["skin.saturation"]=float(vivid_age_control(18,age,source.get("skin.saturation"),0,2));
+    if(source.get("portrait.lockGray")==0) {
+        for(const auto* key:{"hair.gray","beard.gray"})
             look.values[key]=float(vivid_age_control(8,age,source.get(key),0,1));
+        look.values["brows.gray"]=float(vivid_age_control(21,age,source.get("brows.gray"),0,1));
+        look.values["hair.grayLightness"]=float(vivid_age_control(20,age,source.get("hair.grayLightness"),0,1));
+    }
 #else
     const auto& look=source;
 #endif
@@ -543,7 +550,8 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
                     if(pressure==0)continue;
                     const float pale=previewCheek(pressure,left).blanch;
                     const float radius=value("makeup.blushSize")*.65f;
-                    const auto area=ellipse(fu+(left?1.f:-1.f)*value("makeup.blushOffset"),
+                    const auto area=portrait?ellipse(.865f,.51684f+(left?-.038f:.038f),.017f,.015f):
+                                            ellipse(fu+(left?1.f:-1.f)*value("makeup.blushOffset"),
                                             value("makeup.blushV"),radius,radius);
                     color=mix(color,mul(color,g.color({1.02f,1.14f,1.12f})),mul(area,c(pale)));
                 }

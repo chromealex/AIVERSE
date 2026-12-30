@@ -25,22 +25,35 @@ fn _offset(age, young, adult, mature, elder: f64) -> f64 {
 // nose length, lip volume and brow height. 7 is wrinkle contrast, 8 is gray.
 @export fn vivid_age_control(channel: i32, age, base, low, high: f64) -> f64 {
 	let d = match channel {
-		0 => _offset(age, -0.105, -0.012, 0.016, 0.026)
+		0 => _offset(age, -0.06, -0.012, 0.016, 0.026)
 		1 => _offset(age, -0.052, -0.004, 0.004, -0.006)
-		2 => _offset(age, 0.055, 0.012, -0.012, -0.036)
-		3 => _offset(age, 0.033, 0.009, -0.009, -0.024)
-		4 => _offset(age, -0.038, -0.005, 0.009, 0.018)
+		2 => _offset(age, 0.025, 0.012, -0.012, -0.036)
+		3 => _offset(age, 0.019, 0.009, -0.009, -0.024)
+		4 => _offset(age, -0.017, -0.003, 0.004, 0.008)
 		5 => _offset(age, 0.004, 0.005, -0.006, -0.014)
-		6 => _offset(age, 0.012, 0.003, -0.005, -0.012)
+		6 => _offset(age, -0.006, 0.003, -0.005, -0.012)
 		7 => _offset(age, 0.0, 0.03, 0.42, 0.92)
-		8 => _offset(age, 0.0, 0.0, 0.38, 0.95)
+		8 => _offset(age, 0.0, 0.0, 0.38, 1.1)
+		9 => _offset(age, -0.037, -0.008, 0.015, 0.022)
+		10 => _offset(age, 0.028, 0.006, -0.005, -0.02)
+		11 => _offset(age, -0.1, -0.01, 0.008, 0.075)
+		12 => _offset(age, -0.021, -0.006, 0.006, 0.017)
+		13 => _offset(age, 0.004, 0.001, -0.001, -0.003)
+		14 => _offset(age, -0.014, -0.002, 0.003, 0.011)
+		15 => _offset(age, -0.15, -0.02, 0.06, 0.17)
+		16 => _offset(age, -0.34, -0.03, 0.06, 0.23)
+		17 => _offset(age, -0.16, -0.01, 0.08, 0.31)
+		18 => _offset(age, 0.05, 0.01, -0.026, -0.08)
+		19 => _offset(age, -0.012, -0.001, 0.003, 0.004)
+		20 => _offset(age, 0.0, 0.0, -0.12, -0.43)
+		21 => _offset(age, 0.0, 0.0, 0.25, 0.65)
 		_ => 0.0
 	}
 	return math.clamp(base+d, low, high)
 }
 
 test "neutral look preserves every authored identity" {
-	for i in 0..9 {
+	for i in 0..22 {
 		assert vivid_age_control(i32(i), 34.0, 0.07, -0.3, 0.3)==0.07
 	}
 }
@@ -55,7 +68,7 @@ test "two identities retain jaw spacing at fractional ages" {
 }
 
 test "knots are continuous and extremes saturate" {
-	for i in 0..9 {
+	for i in 0..22 {
 		for age in [8.0, 24.0, 58.0, 90.0] {
 			let a = vivid_age_control(i32(i), age-0.001, 0.0, -1.0, 1.0)
 			let b = vivid_age_control(i32(i), age+0.001, 0.0, -1.0, 1.0)
@@ -163,4 +176,10 @@ test "eye adapts to light and wind without changing neutral controls" {
 	assert vivid_response(3, 0.05, 20.0, 0.0, 0.0, 1.0)<0.03
 	assert vivid_response(3, 0.05, 20.0, 0.0, 0.0, -1.0)==0.075
 	assert vivid_response(2, 0.5, -12.0, 0.0, 10.0, 0.0)>0.8
+}
+
+test "older portraits reach silver even on an atlas with black seeds" {
+	assert vivid_age_control(8, 90.0, 0.0, 0.0, 1.0)==1.0
+	assert vivid_age_control(9, 8.0, 0.0, -0.25, 0.25)<-0.02
+	assert vivid_age_control(14, 90.0, 0.0, -0.035, 0.035)>0.0
 }

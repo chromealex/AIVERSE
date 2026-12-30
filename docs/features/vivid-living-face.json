@@ -40,7 +40,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Age offsets integrated into native Creator preview and wardrobe assembly. Tissue and environmental work pending.",
+      "note": "Native artist preview, pressure samples and exposure adapters on Mac. Next calibrate age controls and web output. Tangential grab and per-droplet transport pending.",
       "evidence": []
     },
     "architecture": {
@@ -110,7 +110,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Three age curve tests and two native CTests passed. Studio GPU verification pending.",
+      "note": "See docs/agent-handoffs/vivid.md for CPU, Metal, import, Studio and MCP results. Web pending.",
       "evidence": []
     },
     "handoff": {

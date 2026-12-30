@@ -237,9 +237,12 @@ HumanFaceShape resolveHumanAge(HumanFaceShape shape,const HumanAppearance* look)
 #if NEMI_VIVID_AGE
  if(look && !std::isfinite(look->get("portrait.age")))throw std::invalid_argument("Invalid portrait age");
  if(look && look->get("portrait.age")!=34.f){
-  const char* keys[]={"jawWidth","chinLength","cheekWidth","cheekForward","noseLength","lipVolume","browHeight"};
+  const char* keys[]={"jawWidth","chinLength","cheekWidth","cheekForward","noseLength","lipVolume","browHeight",
+                      "height","width","noseWidth","noseForward","lidOpening","socketDepth","eyeHeight"};
   int channel=0;
   for(const auto* key:keys){
+   if(channel==7)channel=9;
+   if(channel==15)channel=19;
    const auto& field=*std::find_if(std::begin(fields),std::end(fields),[&](auto f){return std::string_view(key)==f.key;});
    auto& value=shape.values[key];
    value=float(vivid_age_control(channel++,look->get("portrait.age"),value,field.min,field.max));

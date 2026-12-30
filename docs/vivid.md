@@ -2343,3 +2343,8 @@ Keep the same mesh and appearance and vary only portrait.age. Single-node Head c
 portraits without a custom DNA get a synthetic identity parent during import.
 For a named head pass --identity iris or --identity omar to match its catalog look.
 The named morph also aligns the optical UV islands of the two eyes.
+
+The catalog UV layout uses U down the face and V across. Contact uses those calibrated
+coordinates on VividHead Skin and the blush controls only on other material layouts.
+With Emscripten, configure NEMI_VIVID_FLEDGE to the host compiler. The asset target
+uses wasm32-emscripten output rather than the native ABI.
