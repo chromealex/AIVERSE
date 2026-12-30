@@ -58,3 +58,7 @@ the range input event. Upload is the first WebGL array buffer update,
 submit is the engine callback after the render pass, and RAF is the
 next browser animation callback. None measures GPU completion. Startup
 uses local files and does not predict download time on a public host.
+
+The benchmark counts WebGL program links between input and submission
+on each visit. Each age edit can link at most one skin program. Dry
+cheek pressure and light edits must reuse the loaded programs.

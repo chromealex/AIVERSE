@@ -23,7 +23,7 @@ const std::vector<Op>& catalog() {
         {"sampleRadiance",1,1,false},{"sampleRadianceLod",2,1,false},
         // Material-only fragment node. Renderer assigns two free slots
         // for physical atlas/page table (no separate graph source path).
-        {"sampleVirtualTexture",1,1,false},{"materialDetail",0,1,false},{"skinRunoff",0,1,false},
+        {"sampleVirtualTexture",1,1,false},{"materialDetail",0,1,false},{"skinRunoff",0,1,false},{"materialSurface",0,1,false},
         {"time",0},{"worldPosition",0,5},{"objectPosition",0,1},{"normal",0,1},{"viewDirection",0,5},
         {"vertexColor",0,5},{"particleAge",0,4},{"particleLifetime",0,4},{"particleAge01",0,4},
         {"particleRandom",0,4},{"screenPosition",0,7,false},

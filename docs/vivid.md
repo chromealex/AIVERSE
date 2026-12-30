@@ -2451,3 +2451,21 @@ input-to-submit 338.8 to 143.1 ms. The two pressure edits went from
 182.2 to 98.4 ms. This compares local samples with the previous build.
 Other activity affected cold timings. Five PNG captures were byte-identical.
 The remaining delay is still noticeable when dragging.
+
+### Live portrait material edits
+
+The existing material rows carry role-specific values on VividHead.
+Hair, brows and beard use materialDetail for gray thresholds, lightness
+and fraction. Eyes use materialSurface for pupil radius, the collarette
+bounds and tear film. Dry skin uses its first two components for left
+and right blanching. Above 0.06 wetness the three runoff paths use the
+same XYZ slots, so wet contact can still require a new program. The
+shader graph emits matching GLSL and MSL without a new buffer layout.
+Offline bakes keep constant parameters.
+
+In a separate Chrome profile on the same machine, seven warm age edits
+linked 16 programs before and seven after. Median submission time was
+137.9 and 81.9 ms respectively. Dry pressure and light required no links.
+The benchmark with only link and upload counters gave 98.5 ms for age
+and 64.7 ms for dry pressure. Four canvas captures matched byte for byte.
+At age 90 five of 398161 pixels differed by one level in an 8-bit channel.

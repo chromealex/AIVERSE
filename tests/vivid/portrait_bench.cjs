@@ -27,6 +27,11 @@ const server = http.createServer((req, res) => {
 
 function observeUploads() {
   const proto = WebGL2RenderingContext.prototype;
+  const link = proto.linkProgram;
+  proto.linkProgram = function(...args) {
+    if (window.editSample) window.editSample.links++;
+    return link.apply(this, args);
+  };
   const upload = proto.bufferSubData;
   proto.bufferSubData = function(target, ...args) {
     const sample = window.editSample;
@@ -44,16 +49,16 @@ function edit([id, value]) {
       const end = performance.now();
       window.portraitReady = ready;
       ready(age, side);
-      const {begin, buffer} = window.editSample;
+      const {begin, buffer, links} = window.editSample;
       window.editSample = null;
       requestAnimationFrame(() => {
         clearTimeout(timeout);
-        resolve({id, value, age: Math.round(age), buffer: buffer ? buffer - begin : null,
+        resolve({id, value, links, age: Math.round(age), buffer: buffer ? buffer - begin : null,
           submit: end - begin, raf: performance.now() - begin});
       });
     };
     control.value = value;
-    window.editSample = {begin: performance.now()};
+    window.editSample = {begin: performance.now(), links: 0};
     control.dispatchEvent(new Event('input', {bubbles: true}));
   });
 }
@@ -82,6 +87,7 @@ async function run(browser) {
         assert.equal(row.age, id === 'age' ? value : 34);
         assert(row.raf >= row.submit && row.submit > 0);
         if (id !== 'light') assert(row.buffer > 0 && row.buffer <= row.submit);
+        assert(row.links <= (id === 'age' ? 1 : 0), id + ' linked ' + row.links + ' programs');
         samples.push(row);
         if (visit === 'cold' && [8, 90, 80, 34].includes(value)) {
           // Keep the same capture workload with and without a destination.
@@ -89,6 +95,7 @@ async function run(browser) {
         }
       }
     }
+    console.log(visit, 'links per edit', samples.map(r => r.links).join(','));
     const age = samples.filter(r => r.id === 'age' && r.value !== 34);
     const press = samples.filter(r => r.id === 'press' && r.value !== 0);
     console.log(visit, 'age n=7 median ms to upload', median(age,'buffer'),

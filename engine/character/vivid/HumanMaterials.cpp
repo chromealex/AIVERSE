@@ -475,6 +475,18 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
         auto mix=[&](std::string a,std::string b,std::string t){return g.ternary("mix",a,b,t);};
         auto rgb=[&](const char* a,const char* b,const char* d){return g.color({value(a),value(b),value(d)});};
         auto smooth=[&](float a,float b,std::string x){return g.ternary("smoothstep",c(a),c(b),x);};
+        // Keep the live catalog shader source independent of the Fledge gray
+        // controls. The Hair BRDF leaves the materialDetail row available.
+        auto strandsWithGray=[&](const std::string& base,const std::string& seed,float gray,float lightness){
+            if(library && !bakeSize){
+                m.eyeOptics={.98f-gray,1.02f-gray,lightness,gray};
+                return g.add("expression",{base,seed,g.add("materialDetail")},Json::string(
+                    "mix(a,c.z,mix(smoothstep(c.x,c.y,b)*(1-step(c.w,0)),1,step(1,c.w)))"));
+            }
+            if(gray<=0)return base;
+            if(gray>=1)return c(lightness);
+            return mix(base,c(lightness),smooth(.98f-gray,1.02f-gray,seed));
+        };
         m.shading=render::ShadingModel::Pbr; // imported PBR, no extra fixed glint lobes
         m.metallic=0;
         if(role=="skin" || role=="cloth") {
@@ -621,15 +633,22 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
                 const float fu=value("makeup.faceU");
 #if NEMI_VIVID_CONTACT
                 // Reuse the character's calibrated cheek UVs for the local response.
+                const bool livePressure=portrait && !bakeSize && value("skin.wetness")<=.06f;
+                const auto pressureRow=livePressure?g.add("materialSurface"):std::string{};
                 for(bool left:{false,true}){
                     const float pressure=value(left?"portrait.pressLeft":"portrait.pressRight");
-                    if(pressure==0)continue;
-                    const float pale=previewCheek(pressure,left).blanch;
+                    if(!livePressure && pressure==0)continue;
+                    const float pale=pressure==0?0:previewCheek(pressure,left).blanch;
                     const float radius=value("makeup.blushSize")*.65f;
                     const auto area=portrait?ellipse(.865f,.51684f+(left?-.038f:.038f),.017f,.015f):
                                             ellipse(fu+(left?1.f:-1.f)*value("makeup.blushOffset"),
                                             value("makeup.blushV"),radius,radius);
-                    color=mul(color,add(c(1),mul(area,g.color({.02f*pale,.14f*pale,.12f*pale}))));
+                    if(livePressure){
+                        // Wet portraits reserve these lanes for moving bead coordinates.
+                        (left?m.fixedLight.x:m.fixedLight.y)=pale;
+                        color=g.add("expression",{color,area,pressureRow},Json::string(left?
+                            "a*(1+b*c.x*vec4(0.02,0.14,0.12,1))":"a*(1+b*c.y*vec4(0.02,0.14,0.12,1))"));
+                    }else color=mul(color,add(c(1),mul(area,g.color({.02f*pale,.14f*pale,.12f*pale}))));
                 }
 #endif
                 if(value("makeup.stubble")>0) {
@@ -671,9 +690,7 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
             const float mel=look.get(role+".melanin"),gray=look.get(role+".gray");
             const auto pigment=g.color({std::exp(-4.6f*mel),std::exp(-6.f*mel),std::exp(-7.f*mel)});
             const auto seed=g.scalarOp(value("hair.attributeAtlas")>.5f?"blue":"green",input);
-            color=mix(pigment,c(.48f),smooth(.98f-gray,1.02f-gray,seed));
-            if(gray==0)color=pigment;
-            if(gray==1)color=c(.48f);
+            color=strandsWithGray(pigment,seed,gray,.48f);
             if(library && name=="Brows" && role=="brows" && value("brows.fibreDetail")>0) {
                 // Some authored brows contain only alpha. Preserve those strands
                 // even when the RGB channels are black, and thin sparse edges.
@@ -703,8 +720,7 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
             color=mul(pigment,rgb("hair.dyeR","hair.dyeG","hair.dyeB"));
             color=mul(color,add(c(1.f-value("hair.variation")*.5f),mul(seed,c(value("hair.variation")))));
             const float fraction=value("hair.gray");
-            const auto gray=fraction<=0?c(0):fraction>=1?c(1):smooth(.98f-fraction,1.02f-fraction,seed);
-            color=mix(color,c(value("hair.grayLightness")),gray);
+            color=strandsWithGray(color,seed,fraction,value("hair.grayLightness"));
             color=mul(color,sub(c(1),mul(sub(c(1),root),c(value("hair.rootDarkening")))));
             const auto tips=mul(smooth(value("hair.ombreStart"),value("hair.ombreStart")+value("hair.ombreSoftness"),root),c(value("hair.ombre")));
             color=mix(color,rgb("hair.tipR","hair.tipG","hair.tipB"),tips);
@@ -748,7 +764,16 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
             const auto radius=mul(g.scalarOp("length3",sub(uv,center)),c(uvScale));
             const float ir=value("eyes.irisSize"),pr=value("eyes.pupilSize");
             const auto iris=smooth(ir-.006f,ir+.006f,radius);
-            const auto pupil=smooth(pr-.004f,pr+.004f,radius);
+            const bool liveEye=library && !bakeSize && name=="Eyes";
+            std::string optics;
+            if(liveEye){
+                // Pupil radius and collarette limits. Tear film is already in uv1.w.
+                const float span=std::max(.001f,ir-pr);
+                m.fixedLight={pr,pr+.23f*span,pr+.47f*span,m.fixedLight.w};
+                optics=g.add("materialSurface");
+            }
+            const auto pupil=liveEye?g.add("expression",{radius,optics},
+                Json::string("smoothstep(b.x-0.004,b.x+0.004,a)")):smooth(pr-.004f,pr+.004f,radius);
             const auto detail=g.binary("dot3",input,g.color({.2126f,.7152f,.0722f}));
             // Iris fibres: the texture's luminance around its mid grey (x2), not saturated (x10 clipped
             // every exported iris map to one flat value).
@@ -774,8 +799,9 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
                 // and limbus, preserving the artist's chosen outer pigment.
                 const auto edge=add(radius,mul(sub(crypts,c(.5f)),c(.43f*ir)));
                 const float span=std::max(.001f,ir-pr);
-                const auto band=mul(smooth(pr,pr+.009f,radius),
-                                    sub(c(1),smooth(pr+.23f*span,pr+.47f*span,edge)));
+                const auto band=liveEye?g.add("expression",{radius,edge,optics},
+                    Json::string("smoothstep(c.x,c.x+0.009,a)*(1-smoothstep(c.y,c.z,b))")):
+                    mul(smooth(pr,pr+.009f,radius),sub(c(1),smooth(pr+.23f*span,pr+.47f*span,edge)));
                 const auto warm=mix(c(1),g.color({1.34f,1.05f,.79f}),band);
                 fibres=mix(c(1),mul(pigment,warm),c(value("eyes.irisTexture")));
                 // Lower meniscus in the shared portrait UV layout. Only the wet band
@@ -786,7 +812,7 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
                 // A broader transition surrounds the narrow wet highlight.
                 // Fade it towards the pupil so the iris keeps its pigment.
                 lidMargin=mul(smooth(.040f,.076f,v),smooth(ir*.91f,ir*1.15f,radius));
-                const auto wet=mul(rim,c(value("eyes.tearFilm")));
+                const auto wet=mul(rim,liveEye?g.scalarOp("alpha",optics):c(value("eyes.tearFilm")));
                 surfaceRoughness=mix(c(rough),c(.08f),wet);
             }
             color=mul(rgb("eyes.irisR","eyes.irisG","eyes.irisB"),fibres);

@@ -386,6 +386,56 @@ void test() {
             expect(invalid,"invalid seed accepted");
         }
     }
+#if NEMI_VIVID_AGE
+    {
+        render::Model head;
+        head.meshes.resize(1);
+        head.meshes[0].name="VividHead";
+        HumanAppearance look;
+        for(const auto& [name,role]:std::initializer_list<std::pair<const char*,const char*>>{
+                {"Hair","hair"},{"Brows","brows"},{"Beard","beard"},{"Eyes","eyes"},{"Skin","skin"}}){
+            head.materials.emplace_back();
+            head.materials.back().name=name;
+            look.materials[name]=role;
+        }
+        look.values["portrait.age"]=8;
+        look.values["portrait.light"]=-1;
+        applyHumanAppearance(head,look);
+        const auto young=head.materials;
+        auto sameProgram=[&](size_t i){
+            const auto& a=*young[i].shaderGraph;
+            const auto& b=*head.materials[i].shaderGraph;
+            return !a.glsl.empty() && !a.msl.empty() && a.glsl==b.glsl && a.msl==b.msl;
+        };
+        look.values["portrait.light"]=1;
+        look.values["portrait.pressRight"]=.75f;
+        applyHumanAppearance(head,look);
+        expect(sameProgram(3) && head.materials[3].fixedLight.x<young[3].fixedLight.x,
+               "pupil uniform did not contract or changed shader source");
+        expect(head.materials[3].fixedLight.y<head.materials[3].fixedLight.z,
+               "invalid collarette limits");
+#if NEMI_VIVID_CONTACT
+        expect(sameProgram(4) && head.materials[4].fixedLight.x==0 && head.materials[4].fixedLight.y>0,
+               "dry pressure relink or wrong side");
+        look.values["portrait.pressRight"]=0;
+        look.values["portrait.pressLeft"]=1;
+        applyHumanAppearance(head,look);
+        expect(sameProgram(4) && head.materials[4].fixedLight.y==0 && head.materials[4].fixedLight.x>0,
+               "stale pressure channel");
+#endif
+        look.values["portrait.age"]=90;
+        applyHumanAppearance(head,look);
+        for(size_t i=0;i<3;++i)
+            expect(sameProgram(i) && head.materials[i].eyeOptics.w>young[i].eyeOptics.w,
+                   "age changed strand shader source or lost gray");
+        look.values["portrait.lockGray"]=1;
+        look.values["hair.gray"]=.375f;
+        look.values["hair.grayLightness"]=.75f;
+        applyHumanAppearance(head,look);
+        expect(sameProgram(0) && head.materials[0].eyeOptics.w==.375f && head.materials[0].eyeOptics.z==.75f,
+               "manual gray did not survive live edit");
+    }
+#endif
     // The offline appearance baker must not consume a live procedural
     // binding even when its CPU pixels and current generation are valid.
     {
