@@ -1,5 +1,6 @@
 use actor_project
 use game/command
+use game/pairs
 use game/headless_actor as fps
 use game/headless_cli as cli
 use game/match_run as run
@@ -176,4 +177,18 @@ test "actor shared validation requires both rule types and grid size" {
 	files["p/mixed.json"] = match_bytes.letters(data.write(data.without(map_,"colliders")))
 	let missing = _cli(files, ["--map","mixed.json","--max-seconds","0"])
 	assert missing.code==2&&contains(missing.error,"does not run a world-space map")
+}
+
+test "actor shared planet override survives the verification world" {
+	let files = _mixed()
+	let read:fn(str)->str! = name=>str(files["p/"+name])
+	let p = actor_project.read_project(read,0)?
+	p.map_ = read("mixed.json")?
+	for ways in [0,1] {
+		let m = fps._configured(p,7,ways,read)?
+		let expected = ways==0 ? 1<<30 : 0
+		assert pairs.the(m.r.g.state).grid.sphere_hpa_min_cells==expected
+		fps._verify(m.r,p,1,ways,read)?
+		assert m.r.g.tick==0&&pairs.the(m.r.g.state).grid.sphere_hpa_min_cells==expected
+	}
 }

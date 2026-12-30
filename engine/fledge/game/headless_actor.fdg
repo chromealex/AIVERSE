@@ -29,10 +29,10 @@ fn _join(s: match_start.Start, r: run.Run, hosts: [host.Host]) -> ! {
 	push(hosts, h)
 }
 
-fn _shared(rules, map_: data.Node, seed: u64, rate: long, read: fn(str)->str!) -> Match! {
+fn _shared(rules, map_: data.Node, seed: u64, rate: long, ways:int, read: fn(str)->str!) -> Match! {
 	let script = headless_rules.load(rules, map_, read, headless_binding.compiled())?.script
 	return mixed(setup.Wish {
-		rules: data.write(rules), map_: data.write(map_), seed, rate, ways: -1,
+		rules: data.write(rules), map_: data.write(map_), seed, rate, ways,
 		host: none, script, delay: 0, record: true, role: run.Role.Offline
 	}, map_, read)?
 }
@@ -64,13 +64,17 @@ fn arena(w:setup.Wish, map_:data.Node, read:fn(str)->str!) -> Match! {
 }
 
 fn _open(p: actor_project.Project, seed: u64, read: fn(str)->str!) -> Match! {
+	return _configured(p,seed,-1,read)?
+}
+
+fn _configured(p:actor_project.Project,seed:u64,ways:int,read:fn(str)->str!) -> Match! {
 	let rate = actor_rules.read(p.rules)?.rate
 	let map_ = data.parse(p.map_)?
 	if !setup.world_space(map_) { fail("actor::host: the simulation does not run a world-space map") }
 	let rules = data.parse(p.rules)?
-	if setup.grid_content(rules,map_) { return _shared(rules,map_,seed,rate,read)? }
+	if setup.grid_content(rules,map_) { return _shared(rules,map_,seed,rate,ways,read)? }
 	return arena(setup.Wish {
-		rules:p.rules,map_:p.map_,seed,rate,ways:-1,host:none,script:none,
+		rules:p.rules,map_:p.map_,seed,rate,ways,host:none,script:none,
 		delay:0,record:true,role:run.Role.Offline
 	},map_,read)?
 }
@@ -96,8 +100,8 @@ fn _continue(r, other: run.Run, ticks: long) -> ! {
 	run.go_back(r, snapshot)
 }
 
-fn _verify(r: run.Run, p: actor_project.Project, ticks: long, read: fn(str)->str!) -> ! {
-	let m = _open(p, r.seed, read)?
+fn _verify(r: run.Run, p: actor_project.Project, ticks: long, ways:int, read: fn(str)->str!) -> ! {
+	let m = _configured(p,r.seed,ways,read)?
 	if let _ = _continue(r, m.r, ticks) { actor_land.close_land(m.h) }
 	else why { actor_land.close_land(m.h); fail(why) }
 }
@@ -116,7 +120,7 @@ fn _play(a: options.Args, p: actor_project.Project, r: run.Run, asset: fn(str)->
 	while r.g.tick<limit&&run.result(r)==0 {
 		_step(r)?
 		if a.verify_restore&&!verified&&r.g.tick>=a.restore_at*r.g.tick_rate {
-			_verify(r, p, a.restore_ticks, asset)?
+			_verify(r,p,a.restore_ticks,a.planet_hpa,asset)?
 			verified = true
 		}
 		if a.save_file!=""&&!saved&&r.g.tick>=a.save_at*r.g.tick_rate {
@@ -167,7 +171,7 @@ fn play(a: options.Args, read: fn(str)->[u8]!, write: fn(str, [u8])->bool) -> st
 		p.map_ = data.write(data.parse(str(read(path)?))?)
 	}
 	if a.record!=""||a.generate!="" { fail("FPS runner: recording and RTS map generation are not supported") }
-	let m = _open(p, a.seed, asset)?
+	let m = _configured(p,a.seed,a.planet_hpa,asset)?
 	if let answer = _play(a, p, m.r, asset, read, write) {
 		actor_land.close_land(m.h)
 		return answer

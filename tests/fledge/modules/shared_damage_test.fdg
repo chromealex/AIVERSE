@@ -33,7 +33,7 @@ fn _arena(friendly, wall: bool) -> fps.Match! {
 	let map_ = data.parse(MAP)?
 	if friendly { data.put(data.member(rules,"actor"),"friendlyFire",data.parse("true")?) }
 	if wall { push(data.member(map_,"colliders").items,data.parse(@"{""id"":2,""min"":[2,0,6],""max"":[15,4,6.5]}")?) }
-	return fps._shared(rules,map_,7,20,_missing)?
+	return fps._shared(rules,map_,7,20,-1,_missing)?
 }
 
 fn _place(m:fps.Match, id:str, owner,z:int) -> pools.Entity {

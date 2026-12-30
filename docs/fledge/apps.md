@@ -742,3 +742,5 @@ Map scripts. Use Script.cpp ordering and deduplication for rules and map entries
 Planet path settings. Preserve the environment override and explicit argument precedence on play, replay and desync capture.
 
 Traffic signal dependencies. Replace the stale Traffic.cpp include with its direct dependencies and check disabled driving hosts against the native priority rules.
+
+Actor grid overrides. Use the same planet routing settings for the original and verification instances of a world-space map with grid content.

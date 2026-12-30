@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-actor-hpa.md",
     "docs/agent-handoffs/fledge-apps-traffic-header.md",
     "engine/game/Traffic.cpp",
     "engine/game/TrafficPriority.h",
