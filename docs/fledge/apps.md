@@ -223,6 +223,8 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
 
 - `engine/game/Localize.cpp`: `game/localize.fdg` uses game_texts and string_table on display rules.
 
+- `engine/livepatch/LuaTwinParity.h`: `game/headless_twins.fdg` discovers sources, drives two independent matches, compares state and reports diagnostics. The Lua interpreter and native factories are separate dependencies.
+
 - `apps/headless/CommunityLlmHost.cpp`: `apps/headless/fledge/community.fdg`, `game/community_host.fdg`, `game/community_session.fdg`, `game/community_replay.fdg`. Standalone deterministic macOS arm64 builds use the Fledge host by default after native replay comparison. Other supported POSIX builds remain opt-in.
 
 - `engine/game/AIControllers.h`: `game/ai_controllers.fdg` factory, registry, seat and copy hooks.
@@ -959,3 +961,7 @@ and configure the complete engine.
 Twin parity installation. Match LuaTwinParity.h and Simulation::applyLiveData
 by routing imports through the registered lua target. Cover restoring the
 compiled logic, malformed input, payload limits and runtime diagnostics.
+
+Reusable twin parity. Compare two fresh simulations using optional
+per-side drivers. Preserve the difference between the library report
+and the CLI requirement that at least one twin was selected.

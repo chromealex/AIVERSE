@@ -1,3 +1,4 @@
+use game/match_run as sim
 use fs
 use process
 use game/headless_twins as twins
@@ -31,7 +32,7 @@ test "twin baseline detects disagreement before the first step" {
 	let second = twins._baseline(a,m,_read)?
 	second.g.tick = 2
 	let report = data.new_object()
-	twins._compare(first,second,3,report)?
+	twins._compare(first,second,3,report,none)?
 	assert data.member(report,"ticks").text=="0"&&data.member(report,"firstDivergence").text=="2"
 }
 
@@ -55,7 +56,7 @@ test "twin baseline reports missing income and limits sorted scalar differences"
 	let second = twins._baseline(a,m,_income)?
 	for i in 0..40 { second.g.core.native.entries[0].fields[str(100-i)] = i }
 	let out = data.new_object()
-	twins._compare(first,second,3,out)?
+	twins._compare(first,second,3,out,none)?
 	let diff = data.member(out,"differences")
 	assert len(diff.items)==32&&!data.has_name(out,"note")
 	assert data.text_in(diff.items[0],"key","")=="100"&&data.text_in(diff.items[0],"cpp","")=="missing"
@@ -162,4 +163,22 @@ test "twin parity uses the module live owner for reset and payload bounds" {
 	let oversized = _compare_income(join(array(257,join(array(1024," "), "")),""),2)?
 	assert data.member(oversized,"ticks").text=="0"
 	assert data.member(oversized,"refused").items[0].text=="income: payload size"
+}
+
+test "twin parity library distinguishes missing sources from CLI failure and calls both drivers before stepping" {
+	let a = cli.parse(["--lua-twin-parity","--seed","37"],"p")?
+	let m = data.parse(_income("p/game.json")?)?
+	let make:fn()->sim.Run! = ()=>twins._baseline(a,m,_income)
+	let missing = twins.parity(make,{},10,none)?
+	assert data.member(missing,"ok").text=="true"&&data.member(missing,"missing").items[0].text=="income"
+	let calls:[long] = []
+	let r = twins.parity(make,{"income":_source()?},3,(game,side)=>push(calls,game.g.tick*2+long(side)))?
+	assert data.member(r,"ok").text=="true"&&len(calls)==6
+	for i in 0..6 { assert calls[i]==long(i) }
+}
+
+test "twin parity source discovery reads only requested modules" {
+	let names = {"income":"p/game.json","unused":"not-a-file","closed":"unreadable"}
+	let sources = twins.sources_for(names,["income","closed","missing"],_read)
+	assert len(sources)==2&&sources["income"]==_read("p/game.json")?&&sources["closed"]==""
 }

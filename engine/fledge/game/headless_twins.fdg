@@ -48,11 +48,6 @@ fn _baseline(a:cli.Args,manifest:data.Node,read:fn(str)->str!) -> sim.Run! {
 	return projects.start(w,name=>read(root+name))?
 }
 
-fn _drive(r:sim.Run,slots:[int]) -> ! {
-	for slot in slots { sim.update_bot(r,slot,unchecked(long(r.seed))) }
-	if !sim.step(r) { fail("cannot step twin match") }
-}
-
 fn _differences(left,right:sim.Run) -> data.Node {
 	let out = data.new_list()
 	let a = left.g.core.native.entries
@@ -93,15 +88,16 @@ fn _differences(left,right:sim.Run) -> data.Node {
 	return out
 }
 
-fn _compare(left,right:sim.Run,limit:u64,report:data.Node) -> ! {
-	let a = map(sim.seats(left),p=>p.slot)
-	let b = map(sim.seats(right),p=>p.slot)
+fn _compare(left,right:sim.Run,limit:u64,report:data.Node,drive:(fn(sim.Run,int))?) -> ! {
 	var ticks:u64 = 0
 	var equal = sim.state_checksum(left)==sim.state_checksum(right)
 	while equal {
 		if ticks==limit { break }
-		_drive(left,a)?
-		_drive(right,b)?
+		if let issue = drive {
+			issue(left,0)
+			issue(right,1)
+		}
+		if !sim.step(left)||!sim.step(right) { fail("cannot step twin match") }
 		ticks += 1
 		equal = sim.state_checksum(left)==sim.state_checksum(right)
 	}
@@ -114,16 +110,15 @@ fn _compare(left,right:sim.Run,limit:u64,report:data.Node) -> ! {
 	}
 }
 
-fn _bind(r:sim.Run,found:{str:str},read:fn(str)->str!,report:data.Node) -> {str:tick.Hook} {
+fn _bind(r:sim.Run,sources:{str:str},report:data.Node) -> {str:tick.Hook} {
 	let hooks:{str:tick.Hook} = {}
 	for e in r.g.core.native.entries {
 		let id = e.id
-		if !has(found,id) {
+		if !has(sources,id) {
 			push(data.member(report,"missing").items,data.text_of(id))
 			continue
 		}
-		// Native findLuaTwins stores an empty payload if the stream fails.
-		let source = read(found[id])??""
+		let source = sources[id]
 		let result = sim.apply_data(r,"lua:"+id,data.bytes_of(source))
 		if result!=sim.EditResult.Ok {
 			let why = result==sim.EditResult.Refused&&r.why!="" ? r.why : "refused"
@@ -137,36 +132,71 @@ fn _bind(r:sim.Run,found:{str:str},read:fn(str)->str!,report:data.Node) -> {str:
 	return hooks
 }
 
-// The left match runs compiled Fledge modules. On the right, import
-// actual project sources without using the compiled logic as a fallback.
-fn compare_sources(a: cli.Args, read: fn(str) -> str!, found:{str:str}) -> Reply! {
-	let manifest = data.parse(read(a.project+"/game.json")?)?
-	let report = data.parse("{\"ok\":false,\"ticks\":0,\"twinned\":[],\"missing\":[],\"refused\":[],\"firstDivergence\":-1,\"differences\":[],\"errors\":{}}")?
-	let refused = data.member(report,"refused")
-	let module = data.text_in(manifest,"module","game")
-	var ok_ = false
-	if module!="game"&&module!="voxel" {
-		push(refused.items,data.text_of("simulation: not a GameCore game"))
-	} else {
-		let left = _baseline(a,manifest,read)?
-		let right = _baseline(a,manifest,read)?
-		let hooks = _bind(right,found,read,report)
-		if len(refused.items)==0 {
-			_compare(left,right,a.twin_ticks,report)?
-			let errors = data.member(report,"errors")
-			for id in pairs.in_order_of_keys(hooks) {
-				let h = hooks[id]
-				if h.errors==0 { continue }
-				let info = data.new_object()
-				data.put(info,"count",data.parse(str(h.errors))?)
-				data.put(info,"last",data.text_of(h.last))
-				data.put(errors,id,info)
-			}
-			ok_ = len(data.member(report,"twinned").items)>0&&a.twin_ticks>0&&len(errors.items)==0&&data.member(report,"firstDivergence").text=="-1"&&
-				(!a.require_twins||len(data.member(report,"missing").items)==0)
-		}
+fn _empty() -> data.Node! = data.parse("{\"ok\":false,\"ticks\":0,\"twinned\":[],\"missing\":[],\"refused\":[],\"firstDivergence\":-1,\"differences\":[],\"errors\":{}}")?
+
+// LuaTwinParity.h accepts an unchanged pair with no matching sources.
+// Only the CLI requires a twin and optionally rejects missing modules.
+fn parity(make:fn()->sim.Run!,sources:{str:str},limit:u64,drive:(fn(sim.Run,int))?) -> data.Node! {
+	let left = make()?
+	let right = make()?
+	return _pair(left,right,sources,limit,drive)?
+}
+
+fn _pair(left,right:sim.Run,sources:{str:str},limit:u64,drive:(fn(sim.Run,int))?) -> data.Node! {
+	let report = _empty()?
+	let hooks = _bind(right,sources,report)
+	if len(data.member(report,"refused").items)>0 { return report }
+	_compare(left,right,limit,report,drive)?
+	if data.member(report,"ticks").text=="0"&&data.member(report,"firstDivergence").text!="-1" { return report }
+	let errors = data.member(report,"errors")
+	for id in pairs.in_order_of_keys(hooks) {
+		let h = hooks[id]
+		if h.errors==0 { continue }
+		let info = data.new_object()
+		data.put(info,"count",data.parse(str(h.errors))?)
+		data.put(info,"last",data.text_of(h.last))
+		data.put(errors,id,info)
 	}
-	if ok_ { data.put(report,"ok",data.parse("true")?) }
+	if limit>0&&len(errors.items)==0&&data.member(report,"firstDivergence").text=="-1" {
+		data.put(report,"ok",data.parse("true")?)
+	}
+	return report
+}
+
+fn _bots(r:sim.Run,slots:[int]) {
+	for slot in slots { sim.update_bot(r,slot,unchecked(long(r.seed))) }
+}
+
+// Read only requested ids, retaining the native distinction between a
+// missing file and a discovered file whose stream could not be opened.
+fn sources_for(found:{str:str},ids:[str],read:fn(str)->str!) -> {str:str} {
+	let sources:{str:str} = {}
+	for id in ids {
+		if has(found,id) { sources[id] = read(found[id])??"" }
+	}
+	return sources
+}
+
+fn _project(a:cli.Args,read:fn(str)->str!,found:{str:str}) -> data.Node! {
+	let manifest = data.parse(read(a.project+"/game.json")?)?
+	let module = data.text_in(manifest,"module","game")
+	if module!="game"&&module!="voxel" {
+		let report = _empty()?
+		push(data.member(report,"refused").items,data.text_of("simulation: not a GameCore game"))
+		return report
+	}
+	let left = _baseline(a,manifest,read)?
+	let sources = sources_for(found,map(left.g.core.native.entries,e=>e.id),read)
+	let right = _baseline(a,manifest,read)?
+	let slots = [map(sim.seats(left),p=>p.slot),map(sim.seats(right),p=>p.slot)]
+	return _pair(left,right,sources,a.twin_ticks,(r,side)=>_bots(r,slots[side]))?
+}
+
+fn compare_sources(a: cli.Args, read: fn(str) -> str!, found:{str:str}) -> Reply! {
+	let report = _project(a,read,found)?
+	let ok_ = data.member(report,"ok").text=="true"&&len(data.member(report,"twinned").items)>0&&
+		(!a.require_twins||len(data.member(report,"missing").items)==0)
+	if !ok_ { data.put(report,"ok",data.parse("false")?) }
 	data.put(report, "seed", data.parse(str(unchecked(long(a.seed))))?)
 	return Reply {code:ok_ ? 0 : 1,out:"LUA TWIN PARITY "+data.write(report),error:""}
 }
