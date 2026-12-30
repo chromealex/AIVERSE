@@ -1,4 +1,4 @@
-# Iris · VIVID portrait
+# VIVID portrait · Iris and Nobody
 
 One portrait entity using Renderer3D and the VIVID asset library. InputFlow routes
 six normalized controls to individual settings. The original bind model remains
@@ -24,6 +24,15 @@ emcmake cmake -S . -B "$BUILD_ROOT" -DCMAKE_BUILD_TYPE=Release \
 cmake --build "$BUILD_ROOT" --target nemi_vivid_portrait
 python3 -m http.server 8080 --bind 127.0.0.1 --directory "$BUILD_ROOT/portrait"
 ```
+
+For the Nobody preview, generate the [live asset](../../tools/vivid-creator/README.md#full-portrait-preview)
+with all three options. In the configuration above set
+`-DNEMI_VIVID_DEMO_ASSETS="$PWD/build/nb-portrait/live"`.
+The same Renderer3D host then preloads that model, its 34-year preset
+and the MIT license. CMake substitutes the model title and credits.
+Reconfigure when changing assets. This preview uses simplified strand
+geometry and baked spectral colour maps. It has no free strand simulation,
+independent gaze or original WebGPU lighting.
 
 Open the root URL. Use Home and End on the focused age range. Check both eyes,
 hair and jaw, then compare the left cheek against the other side. Reset returns

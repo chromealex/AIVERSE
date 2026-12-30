@@ -107,6 +107,20 @@ async function run(browser) {
     else await page.reload();
     await page.waitForSelector('fieldset:not([disabled])', {timeout: 60000});
     console.log(visit, 'ready ms', Date.now() - start);
+    if (await page.locator('h1').innerText() === 'Nobody') {
+      const canvas = page.locator('canvas');
+      const neutral = await canvas.screenshot();
+      for (const [id,value] of [['light',100],['expression',1]]) {
+        const sample = await page.evaluate(edit,[id,value]);
+        assert.equal(sample.links,0,id+' changed program');
+        const capture = await canvas.screenshot(frames && visit === 'cold' ?
+          {path:path.join(frames,id+'-active.png')} : {});
+        assert(!neutral.equals(capture), id+' had no visible effect');
+        await page.evaluate(edit,[id,0]);
+        assert(neutral.equals(await canvas.screenshot()), id+' did not reset');
+      }
+      console.log(visit, 'Nobody pupil and fold edits rendered and reset');
+    }
     const samples = [];
     for (const [id, values] of [['age', [8, 90, 16, 24, 58, 45, 80, 34]],
                                  ['press', [30, 80, 0]], ['light', [50, 0]]]) {

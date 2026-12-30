@@ -95,6 +95,7 @@ async function skinForExport() {
     }
   }
   for (const [tile,age] of [8,24,58,90].entries()) {
+    const shade = groom?.shade(age);
     const data = YAS_BOYA[age];
     const base = data && resample(data.taban, YAS_KUTU);
     const mid = data && resample(data.orta, YAS_ORTA);
@@ -110,14 +111,14 @@ async function skinForExport() {
         fields=base.map((channel,k) => channel[i]+edge*mid[k][i]);
       } else {
         const local=detail(u,v);
-        fields=['mel','kan','ok'].map((key,k) => adult.oku(key,u,v)+(local?.[k] ?? 0));
+        fields=['mel','kan','ok'].map((key,k) => adult.oku(key,u,v)+0.45*(local?.[k] ?? 0));
       }
       const [m,h,o]=fields.map((f,k) => f+amount*(lipAtAge[k]-f));
       const rgb=deriRengi(clamp(Math.exp(m),TABLO.mel),clamp(Math.exp(h),TABLO.kan),clamp(o,TABLO.oks));
       const offset=((tile>>1)*n+y)*stride+1+3*((tile%2)*n+x);
       for (let k=0;k<3;k++) {
         assert(Number.isFinite(rgb[k]));
-        pixels[offset+k]=Math.round(255*unit(srgb(rgb[k])));
+        pixels[offset+k]=Math.round(255*unit(srgb(rgb[k]*(shade ? shade(x,y,k) : 1))));
       }
     }
   }
@@ -199,6 +200,114 @@ async function eyesForExport() {
   });
 }
 
+// Convert Nobody's packed follicle records into portable glTF ribbons.
+// Each root stays attached to the same triangle on all four age targets.
+// The portable preview samples a subset of the full WebGPU strand budget.
+async function groomForExport() {
+  const { kilKur, KELIME, TUR } = await upstream('kil/kok.ts');
+  const { gencTeller, gencSac, yasMaske, deriPay } = await upstream('kil/yas.ts');
+  const { deriHaritasi } = await upstream('kil/deri.ts');
+  const { ADAM } = await upstream('sozlesme/kisi.ts');
+  const { bir, vek, nok, kat, cik, top } = await upstream('goz/olcu.ts');
+  const head = kafaKur(), roots = kilKur(head,ADAM);
+  roots.genc ??= gencTeller(head,ADAM,roots);
+  const mask = yasMaske(roots,head);
+  const shadow = deriHaritasi(head,roots,'hep',512);
+  const groups = [
+    {name:'Chestnut', colour:[0.038,0.021,0.014], strands:[]},
+    {name:'Ash', colour:[0.26,0.226,0.187], strands:[]},
+    {name:'Lashes', colour:[0.018,0.012,0.009], strands:[]}
+  ];
+  const sample = (a,b,c,u,v) => (1-u-v)*a+u*b+v*c;
+  function collect({tel},count,young) {
+    const half = new Float16Array(tel.buffer,tel.byteOffset,tel.byteLength/2);
+    const signed = new Int16Array(tel.buffer,tel.byteOffset,tel.byteLength/2);
+    for (let i=0;i<count;i++) {
+      const o=i*KELIME, f=2*o, type=tel[o+7]&255;
+      const hair=type===TUR.sac, beard=type===TUR.sakal, brow=type===TUR.kas;
+      const lash=type===TUR.kirpikUst || type===TUR.kirpikAlt;
+      if (!(hair || beard || brow || lash)) continue;
+      const stride=hair ? 8 : beard ? 5 : 1;
+      if (i%stride) continue;
+      const tri=3*tel[o], a=indices[tri], b=indices[tri+1], c=indices[tri+2];
+      const u=(tel[o+1]&65535)/65535, v=(tel[o+1]>>>16)/65535;
+      const mixAttr = (array,k) => sample(array[3*a+k],array[3*b+k],array[3*c+k],u,v);
+      const y=mixAttr(head.konum,1), z=mixAttr(head.konum,2);
+      const grey=!young && !lash && Boolean(roots.kok.ak[i]);
+      // One ribbon represents several subpixel hairs. Preserve projected
+      // coverage as roots are decimated for the preview.
+      const radius=half[f+9]*1e-6*(hair ? stride : beard ? 3 : lash ? 3.2 : 2.4);
+      const length=half[f+8]*0.001;
+      if (!(length>0 && radius>0)) continue;
+      const steps=lash ? 8 : brow ? 4 : beard ? 2 : 3;
+      const falloff=Math.max(0,Math.min(1,(0.108-y-0.014*Math.max(0,z/0.05))/0.03));
+      function trace(age,points,normals) {
+        const [p,n] = poses.get(age);
+        const point = id => [p[3*id],p[3*id+1],p[3*id+2]];
+        const origin=[0,1,2].map(k=>mixAttr(p,k));
+        const normal=bir([0,1,2].map(k=>mixAttr(n,k)));
+        const tangent=top(kat(cik(point(b),point(a)),signed[f+4]),kat(cik(point(c),point(a)),signed[f+5]));
+        const axis=bir(cik(tangent,kat(normal,nok(tangent,normal))));
+        const side=vek(normal,axis);
+        // Finer coverage for the young hairline and the sparse elder crown.
+        const visibility=young ? (age<=24 ? 1 : 0) : beard ?
+          ({8:0,24:0.72,58:1,90:0.24})[age] : lash ? 1 : brow ?
+          ({8:0.55,24:1,58:1,90:0.58})[age] :
+          age===90 ? falloff*(grey ? 1 : 0.25) : (grey && age<=24 ? 0.15 : 1);
+        const size=Math.max(0.001,visibility);
+        const span=length*size;
+        let pos=top(origin,kat(normal,Math.max(0,half[f+7])*0.001-0.00004));
+        for (let k=0;k<=steps;k++) {
+          const t=k/steps, angle=half[f+6]+span*t*half[f+10];
+          const dir=bir(top(top(kat(axis,Math.cos(angle)),kat(normal,Math.sin(angle))),kat(side,span*t*half[f+11])));
+          if (k) pos=top(pos,kat(dir,span/steps));
+          const width=radius*size*(1-0.78*t*t);
+          const across=bir(vek(dir,Math.abs(dir[2])<0.98 ? [0,0,1] : normal));
+          for (const sign of [-1,1]) {
+            points.push(...top(pos,kat(across,width*sign)));
+            normals.push(...normal);
+          }
+        }
+      }
+      groups[lash ? 2 : grey ? 1 : 0].strands.push({steps,trace});
+    }
+  }
+  collect(roots,roots.kok.sayi,false);
+  collect(roots.genc,gencSac(roots.genc),true);
+  function geometry(group,age) {
+    const points=[], normals=[], triangles=[];
+    for (const {steps,trace} of group.strands) {
+      const first=points.length/3;
+      trace(age,points,normals);
+      if (age===58) for (let j=0;j<steps;j++) {
+        const v=first+2*j;
+        triangles.push(v,v+1,v+2,v+1,v+3,v+2);
+      }
+    }
+    return {points:Float32Array.from(points),normals:Float32Array.from(normals),
+      indices:Uint32Array.from(triangles)};
+  }
+  function shade(age) {
+    const [beard,brow,tau,grey,,young,child,stubble,elder]=deriPay(age);
+    return (x,y,k) => {
+      const j=4*((y>>2)*128+(x>>2)), second=j+4*128*128;
+      const coverage=mask[child ? second+3 : j+3]/255;
+      const q=4*((y>>1)*256+(x>>1));
+      const density=young ? 1.65*coverage*young : shadow.tau[q]/255*tau;
+      const transmission=young ? 0.02 : grey+(1-grey)*shadow.tau[q+1]/255;
+      const hair=Math.exp(-1.83*density);
+      const dark=1-shadow.kok[4*(y*512+x)+k]/255;
+      const roots=1-dark*(1+(beard-1)*mask[j]/255+(brow-1)*mask[j+1]/255);
+      return Math.max(0.02,roots)*(hair+(1-hair)*transmission)*
+        (1-stubble*mask[second]/255)*(1-elder*mask[second+1]/255);
+    };
+  }
+  return {groups,geometry,shade};
+}
+
+const includeGroom = process.argv.includes('--groom');
+if (includeGroom) assert(typeof Float16Array === 'function', 'Node 22 requires --js-float16array');
+const groom = includeGroom ? await groomForExport() : null;
 const skin = process.argv.includes('--skin') ? await skinForExport() : null;
 const includeEyes = process.argv.includes('--eyes');
 if (includeEyes) assert(typeof Float16Array === 'function', 'Node 22 requires --js-float16array');
@@ -329,6 +438,24 @@ for (const age of [8, 24, 90, 58]) {
         });
       }
     }
+    if (groom) for (const group of groom.groups) {
+      if (!group.strands.length) continue;
+      const material = gltf.materials.length;
+      gltf.materials.push({name:group.name, doubleSided:true, pbrMetallicRoughness:{
+        baseColorFactor:[...group.colour,1], metallicFactor:0, roughnessFactor:0.68
+      }});
+      const rest=groom.geometry(group,58);
+      mesh.primitives.push({
+        attributes:{POSITION:append(rest.points,'VEC3',true),NORMAL:append(rest.normals,'VEC3')},
+        indices:append(rest.indices,'SCALAR'),material,
+        targets:[8,24,90].map(years => {
+          const sample=groom.geometry(group,years);
+          return {POSITION:addDelta(sample.points,rest.points,true),
+            NORMAL:addDelta(sample.normals,rest.normals,false)};
+        })
+      });
+      console.log(group.name,group.strands.length);
+    }
     if (skin) {
       gltf.images ??= [];
       gltf.textures ??= [];
@@ -345,7 +472,19 @@ for (const age of [8, 24, 90, 58]) {
     writeAsset(live, Boolean(skin));
     for (const years of [8, 16, 24, 34, 58, 70, 90]) {
       writeFileSync(join(live, years + '.json'), JSON.stringify({
-        version: 1, materials: skin ? {VIVID_AGE_Skin: 'skin'} : {}, values: {'portrait.age': years}
+        version: 1, materials: {
+          ...(skin && {VIVID_AGE_Skin: 'skin'}),
+          ...(skin && eyes.length && {LeftEye: 'eyes', RightEye: 'eyes'})
+        },
+        values: {
+          'portrait.age': years,
+          ...(skin && {'skin.roughness':0.76,'skin.saturation':0.83}),
+          ...(skin && eyes.length && {
+            'eyes.bakedIris':1, 'eyes.irisUvScale':0.55, 'eyes.irisSize':0.14,
+            'eyes.pupilSize':0.03915, 'eyes.leftU':0.5, 'eyes.rightU':0.5,
+            'eyes.centerV':0.5, 'eyes.roughness':0.22
+          })
+        }
       }));
     }
   }

@@ -1496,12 +1496,36 @@ support omit the V8 flag. The numbered comparison heads remain plain clay.
 
 This samples Nobody's cornea and sclera surface, eye centres and corner
 meshes. Each eye uses its own seeded polar iris map baked into a glTF
-base colour texture. The pupil is fixed at the source rest radius.
+base colour texture. With eyes alone the pupil stays at its rest radius.
+With `--skin --eyes` the VIVID eye material adjusts the pupil with light.
 There is no optical refraction, iris relief, active gaze or tear film
-in this export. The skin is still a neutral material.
+in this export. Without `--skin` the skin stays neutral.
 
 Add `--skin` after the output directory to attach the measured pigment
 atlas to the live head. The default look is 58. Each age preset binds
 the skin role. The exporter uses upstream melanin, blood, oxygenation,
 lip contours and spectral reflectance. The freckles use simplified spot
 falloff. This omits the original microrelief and optical lighting passes.
+
+### Full portrait preview
+
+For the skin, eyes and reduced strand export together, use a fresh output
+directory. Node 22.23's experimental Float16Array optimiser crashed while
+reading the large hair tables. The command keeps that optimisation off.
+
+```sh
+node --no-opt --js-float16array --experimental-transform-types --permission \
+  --allow-fs-read="$PWD/tools/vivid-creator/nobody.mjs" \
+  --allow-fs-read="$NOBODY_SOURCE" --allow-fs-write="$PWD/build/nb-portrait*" \
+  tools/vivid-creator/nobody.mjs "$NOBODY_SOURCE" build/nb-portrait --eyes --skin --groom
+base=build/nb-portrait/live
+"$BUILD_ROOT/nemi_vivid_creator" --portrait --camera-distance .52 \
+  --asset "$base/asset.json" --appearance "$base/24.json"
+```
+
+The optional groom keeps every eighth scalp root and every fifth beard
+root, plus brows and lashes. Each glTF ribbon uses the source triangle,
+barycentric coordinates, tangent, length, radius and curvature. The age
+targets approximate thinning and the atlas includes root shadows.
+The exported geometry has no strand simulation. Use this only for the
+matching topology. Generation can take several minutes.

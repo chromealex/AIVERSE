@@ -2,7 +2,7 @@
 <html lang="ru">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>VIVID · Iris</title>
+<title>VIVID · @portrait_label@</title>
 <link rel="icon" href="data:,">
 <style>
 *{box-sizing:border-box}
@@ -32,8 +32,8 @@ a{color:inherit}
 <main>
 <header>VIVID <small>Nemi 6.0.0 · Предпросмотр</small></header>
 <article>
-<figure><canvas id="canvas" width="640" height="640" tabindex="-1" aria-label="Портрет Iris"></canvas><div id="loading" role="status">Загружаем модель Iris…</div></figure>
-<fieldset disabled><h1>Iris</h1><p>Потяните за щёку мышью или пальцем. Температура влияет на кожу в течение 3 секунд.</p>
+<figure><canvas id="canvas" width="640" height="640" tabindex="-1" aria-label="Портрет @portrait_label@"></canvas><div id="loading" role="status">Загружаем модель @portrait_label@…</div></figure>
+<fieldset disabled><h1>@portrait_label@</h1><p>Потяните за щёку мышью или пальцем. Температура влияет на кожу в течение 3 секунд.</p>
 <label for="age">Возраст <output>34</output></label><input id="age" type="range" min="8" max="90" value="34">
 <div class="ticks"><span>8</span><span>90</span></div>
 <label for="press">Давление на щёку <output>0%</output></label><input id="press" type="range" value="0">
@@ -43,7 +43,7 @@ a{color:inherit}
 <label for="expression">Складки от мимики <output>Покой</output></label><input id="expression" type="range" min="0" max="3" value="0" step="1">
 <button type="button">Сбросить</button></fieldset>
 </article>
-<footer><span id="state" role="status">Запуск Renderer3D</span><a href="https://github.com/chromealex/AIVERSE-PACKAGES/tree/main/characters/vivid-heads">VIVID Heads · CC0</a></footer>
+<footer><span id="state" role="status">Запуск Renderer3D</span><a href="@portrait_url@">@portrait_credit@</a></footer>
 </main>
 <script>
 const loading=document.querySelector('#loading'), panel=document.querySelector('fieldset'), state=document.querySelector('#state');

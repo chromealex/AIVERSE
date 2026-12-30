@@ -40,20 +40,23 @@ target_compile_features(nemi_vivid_asset PUBLIC cxx_std_20)
 if(EMSCRIPTEN OR ((APPLE OR UNIX) AND NOT CMAKE_CROSSCOMPILING AND CMAKE_SIZEOF_VOID_P EQUAL 8))
     find_program(NEMI_VIVID_FLEDGE NAMES fledge NO_CMAKE_FIND_ROOT_PATH)
     if(NEMI_VIVID_FLEDGE)
-        set(face_src "${PROJECT_SOURCE_DIR}/engine/fledge/vivid_face.fdg")
+        # Fledge embeds the input spelling in runtime diagnostics.
+        set(face_src "engine/fledge/vivid_face.fdg")
         set(face_c "${CMAKE_CURRENT_BINARY_DIR}/vivid_face.c")
         set(face_header "${CMAKE_CURRENT_BINARY_DIR}/vivid_face.h")
         if(EMSCRIPTEN)
             add_custom_command(OUTPUT "${face_c}" "${face_header}"
                 COMMAND "${NEMI_VIVID_FLEDGE}" build --target wasm32-emscripten --lib static "${face_src}" -o "${face_c}"
-                DEPENDS "${face_src}" "${NEMI_VIVID_FLEDGE}" VERBATIM)
+                WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+                DEPENDS "${PROJECT_SOURCE_DIR}/${face_src}" "${NEMI_VIVID_FLEDGE}" VERBATIM)
         else()
             # Fledge emits for the host. Compile its C with the engine toolchain
             # so a translated build or a universal Mac binary links matching slices.
             add_custom_command(OUTPUT "${face_c}" "${face_header}"
                 BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/libvivid_face.a"
                 COMMAND "${NEMI_VIVID_FLEDGE}" build --release --lib static --emit-c "${face_c}" "${face_src}" -o "${CMAKE_CURRENT_BINARY_DIR}/libvivid_face.a"
-                DEPENDS "${face_src}" "${NEMI_VIVID_FLEDGE}" VERBATIM)
+                WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+                DEPENDS "${PROJECT_SOURCE_DIR}/${face_src}" "${NEMI_VIVID_FLEDGE}" VERBATIM)
         endif()
         # Only the compiler-generated runtime has these warnings.
         set_source_files_properties("${face_c}" PROPERTIES COMPILE_OPTIONS

@@ -404,7 +404,7 @@ HumanSurfaceMaterials humanMaterials(const HumanDNA& dna) {
 
 bool applyExpressionSkin(render::Material& skin,const FaceFrame& frame) noexcept {
 #if NEMI_VIVID_AGE
-    if(skin.shading!=render::ShadingModel::Skin || skin.name!="Skin" || !skin.shaderGraph)return false;
+    if(skin.shading!=render::ShadingModel::Skin || (skin.name!="Skin" && skin.name!="VIVID_AGE_Skin") || !skin.shaderGraph)return false;
     for(float x:frame.values)if(!std::isfinite(x))return false;
     using C=Channel;
     const auto f=[&](C c){return frame.value(c);};
@@ -469,6 +469,7 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
         std::unique_ptr<detail::BakeGraph> pigmentPass;
         auto input=g.add("input"),uv=g.add("uv");
         auto alpha=g.scalarOp("alpha",input),color=input;
+        std::string faceUV=uv;
         float rough=.65f;
         std::string surfaceRoughness;
         auto c=[&](float x){return g.constant(x);};
@@ -652,11 +653,22 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
                 }
                 // Pack the mouth, lower lid and two brow arcs into the four
                 // lanes of the material DAG. The baked look stays at rest.
+                // Calibrate the 400 mm atlas to the existing cheek, eyelid
+                // and mouth controls. Leave texture and makeup UVs unchanged.
+                if(ageAtlas) {
+                    if(!bakeSize)faceUV=g.add("expression",{uv},Json::string(
+                        "vec4(0.893+(0.47-a.y)*0.27,0.51684+(0.5-a.x)*0.39,0,1)"));
+                    else {
+                        const auto down=mul(g.scalarOp("green",uv),g.vec(-.27f,0,0,0));
+                        const auto side=mul(g.scalarOp("red",uv),g.vec(0,-.39f,0,0));
+                        faceUV=add(g.vec(1.0199f,.71184f,0,1),add(down,side));
+                    }
+                }
                 bool dynamicFolds=false;
 #if NEMI_VIVID_AGE
-                dynamicFolds=portrait && !bakeSize;
+                dynamicFolds=(portrait || ageAtlas) && !bakeSize;
 #endif
-                if(const float gain=value("skin.wrinkles");portrait && (gain>0 || dynamicFolds)) {
+                if(const float gain=ageAtlas?source.get("skin.wrinkles"):value("skin.wrinkles");(portrait || ageAtlas) && (gain>0 || dynamicFolds)) {
                     const auto mid=g.vec(.893f,.033f,0,0),span=g.vec(.028f,.021f,.057f,.049f);
                     const auto center=g.vec(.024f,.850f,.786f,.778f),slope=g.vec(.008f,-.002f,0,0);
                     const auto bend=g.vec(-.004f,-.009f,-.004f,-.005f),width=g.vec(.0028f,.003f,.0019f,.0017f);
@@ -668,15 +680,15 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
                         auto expr=[&](const char* body,std::initializer_list<std::string> args){
                             return g.add("expression",args,Json::string(body));
                         };
-                        const auto t=expr("(vec4(a.x,abs(a.y-0.51684),abs(a.y-0.51684),abs(a.y-0.51684))-b)/c",{uv,mid,span});
+                        const auto t=expr("(vec4(a.x,abs(a.y-0.51684),abs(a.y-0.51684),abs(a.y-0.51684))-b)/c",{faceUV,mid,span});
                         const auto line=expr("b+a*(c+a*d)",{t,center,slope,bend});
                         const auto dist=expr("(vec4(abs(a.y-0.51684),a.x,a.x,a.x)-b)/c",{uv,line,width});
                         arcs=expr("1-smoothstep(0,1,a*a+b*b)",{t,dist});
                         strength=expr("c+(1-0.7*c)*vec4(mix(a.x,a.y,smoothstep(0.514,0.520,b.y)),a.z,a.w,a.w)",
-                                      {g.add("materialDetail"),uv,strength});
+                                      {g.add("materialDetail"),faceUV,strength});
                     } else {
-                        const auto down=g.scalarOp("red",uv);
-                        const auto side=g.scalarOp("length3",mul(sub(uv,g.vec(0,.51684f,0,1)),g.vec(0,1,0,0)));
+                        const auto down=g.scalarOp("red",faceUV);
+                        const auto side=g.scalarOp("length3",mul(sub(faceUV,g.vec(0,.51684f,0,1)),g.vec(0,1,0,0)));
                         const auto first=g.vec(1,0,0,0);
                         const auto t=g.binary("divide",sub(mix(side,down,first),mid),span);
                         const auto line=add(center,mul(t,add(slope,mul(t,bend))));
@@ -695,7 +707,7 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
                 const float fu=value("makeup.faceU");
 #if NEMI_VIVID_CONTACT
                 // Reuse the character's calibrated cheek UVs for the local response.
-                const bool livePressure=portrait && !bakeSize;
+                const bool livePressure=(portrait || ageAtlas) && !bakeSize;
                 render::float2 blanch{};
                 auto pressureRow=livePressure?g.add("materialSurface"):std::string{};
                 if(livePressure && value("skin.wetness")>.06f){
@@ -708,7 +720,8 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
                     if(!livePressure && pressure==0)continue;
                     const float pale=pressure==0?0:previewCheek(pressure,left).blanch;
                     const float radius=value("makeup.blushSize")*.65f;
-                    const auto area=portrait?ellipse(.865f,.51684f+(left?-.038f:.038f),.017f,.015f):
+                    const auto area=ageAtlas?ellipse(left?.598f:.402f,.574f,.038f,.063f):
+                                    portrait?ellipse(.865f,.51684f+(left?-.038f:.038f),.017f,.015f):
                                             ellipse(fu+(left?1.f:-1.f)*value("makeup.blushOffset"),
                                             value("makeup.blushV"),radius,radius);
                     if(livePressure){
@@ -835,7 +848,9 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
             const auto radius=mul(g.scalarOp("length3",sub(uv,center)),c(uvScale));
             const float ir=value("eyes.irisSize"),pr=value("eyes.pupilSize");
             const auto iris=smooth(ir-.006f,ir+.006f,radius);
-            const bool liveEye=library && !bakeSize && name=="Eyes";
+            const bool measuredEye=library && (name=="LeftEye" || name=="RightEye") &&
+                look.materials.contains("VIVID_AGE_Skin") && value("eyes.bakedIris")>0.5f;
+            const bool liveEye=library && !bakeSize && (name=="Eyes" || measuredEye);
             std::string optics;
             if(liveEye){
                 // Pupil radius and collarette limits. Tear film is already in uv1.w.
@@ -917,6 +932,20 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
             const auto painted=mul(input,sub(c(1),mul(mul(smooth(ir-value("eyes.limbusWidth")*2.f,ir,radius),
                                                           sub(c(1),smooth(ir,ir+value("eyes.limbusWidth")*2.f,radius))),c(value("eyes.limbus")*.6f))));
             color=mix(color,painted,c(value("eyes.bakedIris")));
+            if(measuredEye) {
+                // In the measured atlas the resting pupil covers 1.65 of
+                // 5.9 mm. Remap only the iris so its outer edge stays fixed.
+                const float rest=ir*(1.65f/5.9f);
+                const float ratio=(ir-rest)/std::max(.001f,ir-pr);
+                if(liveEye)m.fixedLight.y=ratio;
+                const auto slope=liveEye?g.scalarOp("green",optics):c(ratio);
+                const auto edge=liveEye?g.scalarOp("red",optics):c(pr);
+                const auto remap=add(c(rest),mul(sub(radius,edge),slope));
+                const auto scale=g.binary("divide",remap,add(radius,c(.00001f)));
+                const auto lookup=add(center,mul(sub(uv,center),scale));
+                const auto irisColour=g.scalarOp("texture",lookup);
+                color=mix(c(.003f),mix(irisColour,input,iris),pupil);
+            }
             if(library && name=="Eyes" && value("eyes.lidShadow")>0) {
                 // Soft ocular occlusion beneath the upper lid. Positive V points
                 // down on both canonicalised islands. Leave corneal glints free.
@@ -954,7 +983,7 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
             rough=std::lerp(rough,.82f,ice);
         }
 #if NEMI_VIVID_AGE
-        if(portrait && !bakeSize && value("skin.wetness")>.06f) {
+        if((portrait || ageAtlas) && !bakeSize && value("skin.wetness")>.06f) {
             // Three lanes in the shared UV frame, with a damp rim and a small
             // convex glint. Keep the underlying mapped roughness and normal.
 #if !NEMI_VIVID_CONTACT
@@ -962,9 +991,9 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
 #endif
             const auto drops=g.add("expression",{g.add("skinRunoff")},Json::string(
                 "a-floor(a/1024/1024)*1024*1024"));
-            const auto dx=g.add("expression",{uv,drops},Json::string(
+            const auto dx=g.add("expression",{faceUV,drops},Json::string(
                 "(a.x-0.84-floor(b/1024)*0.0001)/(0.0014+0.0026*b.w)"));
-            const auto dy=g.add("expression",{uv,drops},Json::string(
+            const auto dy=g.add("expression",{faceUV,drops},Json::string(
                 "(a.y-0.44-(b-floor(b/1024)*1024)/7500)/(0.001+0.0019*b.w)"));
             const auto mask=g.add("expression",{dx,dy,drops},Json::string(
                 "(1-smoothstep(0.62,1,a*a+b*b))*step(1,c)*vec4(1,1,1,0)"));

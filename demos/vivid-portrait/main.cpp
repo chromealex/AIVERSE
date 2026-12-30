@@ -79,6 +79,11 @@ void refresh(){
         auto images=std::move(original->images);
         visible=std::make_unique<render::Model>(*original);
         visible->images=std::move(images);
+#ifdef NEMI_PORTRAIT_MEASURED
+        vivid::HumanFaceShape selection;
+        selection.meshes={"VividHead"};
+        vivid::applyHumanFaceShape(*visible,vivid::resolveHumanAge(selection,&look,original.get()));
+#endif
         vivid::applyHumanAppearance(*visible,look);
         overrides.bind(*visible);
         if(!render::uploadModel(*device,*visible) || !visible->vb.valid() || visible->geometryPoolPage)
@@ -144,14 +149,16 @@ int nemiMain(int,char**){
         portraitInput(3,.5f);
         portraitInput(4,40.f/60.f);
         std::string data;
-        if(!readFile("iris.json",data))throw std::runtime_error("Missing portrait look");
+        if(!readFile("look.json",data))throw std::runtime_error("Missing portrait look");
         profile=vivid::HumanAppearance::fromJson(Json::parse(data));
-        original=render::loadModel("iris-short.gltf",readFile);
+        original=render::loadModel("portrait.gltf",readFile);
         if(!original||!renderer.init(dev))throw std::runtime_error("Portrait initialization failed");
+#ifndef NEMI_PORTRAIT_MEASURED
         vivid::HumanFaceShape identity;
         identity.meshes={"VividHead"};
         identity.identities["iris"]=1.f;
         vivid::applyHumanFaceShape(*original,identity);
+#endif
         render::prepareModelUpload(*original);
         renderer.setShadowQuality(render::ShadowQuality::Off);
         renderer.lighting.fogDensity=0;

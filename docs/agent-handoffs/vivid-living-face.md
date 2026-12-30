@@ -48,3 +48,14 @@ The registered offline importer will sample Nobody's age-specific colour
 fields and spectral reflectance. Use one four-tile texture for the live
 portrait. HumanMaterials binds the adjacent samples with the existing
 Fledge slider weights. Verify CPU export and Creator on the original mesh.
+
+### Follicle conversion
+Read the source generator's packed strand records offline. Keep the
+triangle and barycentric binding for age morphs on the same VividHead.
+Use the upstream shadow masks for the pigment atlas and verify the
+reduced preview in Creator. The original shader dynamics remain open.
+
+### HTML5 portrait input
+Let the same Renderer3D target take the generator's live directory or
+the Iris pack. Verify the default age on first upload and cold and warm
+interactions after rebuilding each variant. Keep the upstream license.

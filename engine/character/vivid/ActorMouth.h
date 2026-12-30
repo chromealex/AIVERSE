@@ -59,7 +59,8 @@ class ActorMouth {
 public:
     void bind(const render::Model& model) {
         *this=ActorMouth{};
-        const int skin=model.findMaterial("Skin");
+        int skin=model.findMaterial("Skin");
+        if(skin<0)skin=model.findMaterial("VIVID_AGE_Skin");
         if(skin>=0 && std::any_of(model.meshes.begin(),model.meshes.end(),
             [](const auto& mesh){return mesh.name=="VividHead";}))skin_=skin;
         if(skin<0 || model.findMaterial("Teeth")<0 || model.findMaterial("Tongue")<0)return;
