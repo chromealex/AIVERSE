@@ -1488,3 +1488,14 @@ Coordinates in metres are relative to the midpoint between the eyes at
 each age. Keep sculpt controls neutral during comparison. The clay model
 tests geometry only. Eyes, hair, clothing and skin shading require separate
 passes. Keep generated assets local.
+
+Use the optional eye export to inspect placement on the live mesh. For
+Node 22.23 add `--js-float16array` before the script and `--eyes` after
+the output folder. Use a fresh folder. On versions with native Float16Array
+support omit the V8 flag. The numbered comparison heads remain plain clay.
+
+This samples Nobody's cornea and sclera surface, eye centres and corner
+meshes. Each eye uses its own seeded polar iris map baked into a glTF
+base colour texture. The pupil is fixed at the source rest radius.
+There is no optical refraction, iris relief, active gaze or tear film
+in this export. The skin is still a neutral material.

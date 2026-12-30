@@ -37,3 +37,8 @@ Use the existing registered Creator bridge and native identity baker
 to consume independent VIVID_AGE_8, VIVID_AGE_24 and VIVID_AGE_90
 channels on the 58-year bind pose. Fledge owns slider conversion.
 Verify the reference poses in Creator and keep ordinary heads unchanged.
+
+### Eye placement and colour
+Extend the registered offline bridge with the upstream implicit globe
+and iris generator. Carry eye centres and corner geometry through
+all three age morphs. Check both eyes in the existing Creator capture.

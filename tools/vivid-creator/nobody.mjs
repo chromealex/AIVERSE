@@ -39,6 +39,93 @@ function normals(p) {
   return n;
 }
 
+// Bake upstream polar iris colour into each eye's own UV space. The
+// height field is not sampled here. The base glTF material uses PBR.
+async function eyesForExport() {
+  const upstream = file => import(pathToFileURL(resolve(source, 'src', file)));
+  const { agEgri } = await upstream('goz/kapak_oynat.ts');
+  const { pinarAg } = await upstream('goz/kapak.ts');
+  const { irisKur, IRIS } = await upstream('goz/iris.ts');
+  const { ADAM } = await upstream('sozlesme/kisi.ts');
+  const { gozKisi } = await upstream('goz/kisilik.ts');
+  const { OLCU, yuzeyR, yuzey, bir } = await upstream('goz/olcu.ts');
+  const { deflateSync, crc32 } = await import('node:zlib');
+  const u32 = n => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; };
+  function chunk(name, data) {
+    const body = Buffer.concat([Buffer.from(name), data]);
+    return Buffer.concat([u32(data.length), body, u32(crc32(body))]);
+  }
+  function eyeTexture(left) {
+    const iris = irisKur(ADAM.tohum + (left ? 11 : 23), {
+      lekeli: !left, iris: gozKisi(ADAM).iris
+    }).renk[0];
+    const w = 512, stride = w*3+1;
+    const pixels = Buffer.alloc(w*stride);
+    for (let j = 0; j < w; ++j) for (let i = 0; i < w; ++i) {
+      const x = ((i+0.5)/w-0.5)*2*OLCU.R;
+      const y = (0.5-(j+0.5)/w)*2*OLCU.R/OLCU.dikey;
+      const radius = Math.hypot(x, y);
+      const off = j*stride+1+3*i;
+      if (radius < IRIS.rp0) {
+        pixels.set([7,5,4], off);
+      } else if (radius < OLCU.iris) {
+        const col = Math.floor((Math.atan2(y,x)/(2*Math.PI)+1)%1 * iris.w);
+        const row = Math.floor((radius-IRIS.rp0)/(OLCU.iris-IRIS.rp0)*iris.h);
+        const idx = (row*iris.w+col)*4;
+        pixels.set(iris.v.subarray(idx,idx+3), off);
+      } else {
+        pixels.set([194,186,175], off);
+      }
+    }
+    const header = Buffer.concat([u32(w),u32(w),Buffer.from([8,2,0,0,0])]);
+    return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),
+      chunk('IHDR',header),chunk('IDAT',deflateSync(pixels)),chunk('IEND',Buffer.alloc(0))]);
+  }
+  // Sample the original implicit cornea and sclera in millimetres.
+  const xyz = [], normal = [], tex = [], tri = [];
+  const rings = 80, sectors = 128;
+  for (let ring = 0; ring <= rings; ring++) {
+    const theta = Math.PI*ring/rings;
+    const z = Math.cos(theta), r = yuzeyR(z);
+    for (let j = 0; j < sectors; j++) {
+      const a = 2*Math.PI*j/sectors;
+      const x = r*Math.sin(theta)*Math.cos(a), y = r*Math.sin(theta)*Math.sin(a);
+      const point = [x,y,z*r];
+      xyz.push(...point.map(v => v/1000));
+      normal.push(...bir(yuzey(point).g));
+      tex.push(0.5+x/(2*OLCU.R), 0.5-y/(2*OLCU.R));
+      if (ring === rings) continue;
+      const u = ring*sectors+j, v = ring*sectors+(j+1)%sectors;
+      if (ring > 0) tri.push(u,u+sectors,v);
+      if (ring+1 < rings) tri.push(v,u+sectors,v+sectors);
+    }
+  }
+  const heads = new Map([8,24,58,90].map(age => [age,kafaKur({...ADAM, yas: age})]));
+  return [0,1].map(side => {
+    const rims = new Map();
+    for (const [age, head] of heads) {
+      const curve = agEgri(head, head.konum, side === 0 ? 'L' : 'R');
+      const centers = yasGozler(age);
+      const offset = centers[side].map((x,i) => (x-centers[1-side][i])/2);
+      const part = pinarAg(curve);
+      rims.set(age, {
+        points: part.konum.map((v,i) => v/1000+offset[i%3]),
+        normals: part.normal, indices: part.ucgen
+      });
+    }
+    const pose = age => {
+      const centers = yasGozler(age);
+      const offset = centers[side].map((x,i) => (x-centers[1-side][i])/2);
+      return Float32Array.from(xyz,(v,i) => v+offset[i%3]);
+    };
+    return {pose, rims, normal: Float32Array.from(normal), uv: Float32Array.from(tex),
+      indices: Uint32Array.from(tri), png: eyeTexture(side===0)};
+  });
+}
+
+const includeEyes = process.argv.includes('--eyes');
+if (includeEyes) assert(typeof Float16Array === 'function', 'Node 22 requires --js-float16array');
+const eyes = includeEyes ? await eyesForExport() : [];
 mkdirSync(output);
 const poses = new Map();
 for (const age of [8, 24, 90, 58]) {
@@ -94,10 +181,11 @@ for (const age of [8, 24, 90, 58]) {
     const targets = mesh.primitives[0].targets = [];
     mesh.extras = {targetNames: []};
     mesh.weights = [0, 0, 0];
-    const addDelta = (sample, base, bounds) => {
-      const delta = sample.map((v, i) => v - base[i]);
+    const append = (delta, type, bounds = false) => {
+      assert(delta.every(Number.isFinite), 'Non-finite geometry');
       const bufferView = bufferViews.length;
-      const accessor = {bufferView, componentType: 5126, count: seam.length, type: 'VEC3'};
+      const count = delta.length / ({VEC3: 3, VEC2: 2, SCALAR: 1})[type];
+      const accessor = {bufferView, componentType: type === 'SCALAR' ? 5125 : 5126, count, type};
       if (bounds) {
         accessor.min = [Infinity, Infinity, Infinity];
         accessor.max = accessor.min.map(v => -v);
@@ -112,14 +200,58 @@ for (const age of [8, 24, 90, 58]) {
       chunks.push(delta);
       return bufferView;
     };
+    const addDelta = (sample, base, bounds) =>
+      append(sample.map((v,i) => v - base[i]), 'VEC3', bounds);
     for (const anchor of [8, 24, 90]) {
       const [p, n] = poses.get(anchor);
       mesh.extras.targetNames.push('VIVID_AGE_' + anchor);
       targets.push({POSITION: addDelta(p, positions, true), NORMAL: addDelta(n, directions, false)});
     }
-    gltf.buffers[0].byteLength = size;
     const live = join(output, 'live');
     mkdirSync(live);
+    if (eyes.length) {
+      gltf.images = [];
+      gltf.textures = [];
+      for (const [index, eye] of eyes.entries()) {
+        const name = index === 0 ? 'LeftEye' : 'RightEye';
+        const uri = name + '.png';
+        writeFileSync(join(live, uri), eye.png);
+        gltf.images.push({uri});
+        gltf.textures.push({source: index});
+        const material = gltf.materials.length;
+        gltf.materials.push({name, pbrMetallicRoughness: {
+          baseColorTexture: {index}, metallicFactor: 0, roughnessFactor: 0.19
+        }});
+        {
+          const rim = eye.rims.get(58);
+          const slot = gltf.materials.length;
+          gltf.materials.push({name: name+'Corners', doubleSided: true,
+            pbrMetallicRoughness: {baseColorFactor: [0.44,0.28,0.23,1],
+              metallicFactor: 0, roughnessFactor: 0.35}});
+          mesh.primitives.push({
+            attributes: {POSITION: append(rim.points,'VEC3',true),
+              NORMAL: append(rim.normals,'VEC3')},
+            indices: append(rim.indices,'SCALAR'), material: slot,
+            targets: [8,24,90].map(years => {
+              const sample = eye.rims.get(years);
+              assert.deepEqual(sample.indices, rim.indices);
+              return {POSITION: addDelta(sample.points,rim.points,true),
+                NORMAL: addDelta(sample.normals,rim.normals,false)};
+            })
+          });
+        }
+        const neutral = eye.pose(58);
+        mesh.primitives.push({
+          attributes: {POSITION: append(neutral, 'VEC3', true),
+            NORMAL: append(eye.normal, 'VEC3'), TEXCOORD_0: append(eye.uv, 'VEC2')},
+          indices: append(eye.indices, 'SCALAR'), material,
+          targets: [8,24,90].map(years => ({
+            POSITION: addDelta(eye.pose(years), neutral, true)
+          }))
+        });
+      }
+    }
+    gltf.buffers[0].byteLength = size;
     writeAsset(live);
     for (const years of [8, 16, 24, 34, 58, 70, 90]) {
       writeFileSync(join(live, years + '.json'), JSON.stringify({
