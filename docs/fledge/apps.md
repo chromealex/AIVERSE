@@ -870,3 +870,11 @@ JSON. Verify the same data in memory and on disk during restore.
 Automatic project selection. Match the repository BW installer and AI
 policy only with the verified deterministic Shroom Wars template.
 Keep explicit overrides, native hot reload and other source trees intact.
+
+Genre project selection. Enable AUTO for the eight repository RTS
+examples with ported factories in deterministic mode. Verify full
+checksum logs and cross-load the original native builds' saves.
+
+Project AI defaults. Check the original Director and Waypoint registrars
+with their stock project directories. Test classic and shared snapshots
+plus byte-for-byte saves before enabling deterministic selection.

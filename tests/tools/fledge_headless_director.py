@@ -87,7 +87,10 @@ def check(games, root, waypoints):
         assert final in lines
         for args in ([], ["--cow-snapshots"]):
             result = run(program, *args, "--verify-restore-at", "4", "--verify-restore-ticks", "40")
-            assert final in result and any(line.startswith("Restore OK") for line in result), result
+            assert final in result, result
+            assert [line for line in result if line.startswith("Restore ")] == [
+                f"Restore OK ({mode}): 40 per-tick checks, from tick 80"
+                for mode in ("snapshot", "serialized", "fresh serialized")], result
     if waypoints == "capture":
         assert logs["native"] == logs["fledge"], "capture checkpoint log"
     for name, program in games.items():
