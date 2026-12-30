@@ -1144,6 +1144,12 @@ Read the simulation seed, clock, player and economy snapshots. Compare
 resource transfers, team queries and snapshot isolation against
 [the original Lua game API](../agent-handoffs/fledge-clients-twin-economy.md).
 
+### Read types, terrain and per-unit data in imported Lua hooks
+
+Use the shared rules, map and trigger state for type information, terrain
+queries and variables. Compare the NativeLua snapshot of entity data with
+[the imported hook](../agent-handoffs/fledge-clients-twin-map.md).
+
 ### Query units in imported Lua hooks
 
 Decode filters into the same unit queries used by compiled rules. Check

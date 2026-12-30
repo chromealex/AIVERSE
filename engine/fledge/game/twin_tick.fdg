@@ -9,7 +9,7 @@ use game/num
 use game/pools
 use game/game
 use game/twin_api as api
-use game/twin_units as unit_queries
+use game/twin_map as map_queries
 use game/twin_syntax as syntax
 
 const NIL = 0
@@ -33,7 +33,7 @@ struct Initializers { values:{str:Value}, strings:Strings, custom_text:bool }
 // A Lua table has identity independently of its backing row. A local
 // assignment aliases this object. Each state read wraps the row afresh.
 struct Row { items:[long], shared:bool, named:int }
-struct Record { fields:{str:Value}, sequence:[Value] }
+struct Record { fields:{str:Value}, sequence:{long:Value} }
 struct Value { kind:int, n:long, text:str, items:Row? }
 struct Local { name:str, value:Value }
 // Function values carry an index into this invocation's table. Captured
@@ -547,7 +547,7 @@ fn _values(h:Hook,g:game.Game,nodes:[syntax.Node],start:int) -> [Value]! {
 			for v in h.extra { push(values,v) }
 		} else if i==len(nodes)-1&&n.op=="query" {
 			_spend(h)?
-			for v in unit_queries.query(h,g,n.text,_values(h,g,n.args,0)?)? { push(values,v) }
+			for v in map_queries.query(h,g,n.text,_values(h,g,n.args,0)?)? { push(values,v) }
 		} else if i==len(nodes)-1&&n.op=="apply" {
 			_spend(h)?
 			for v in _apply(h,g,n)? { push(values,v) }
@@ -612,7 +612,7 @@ fn _apply(h:Hook,g:game.Game,node:syntax.Node) -> [Value]! {
 // inside the invocation, so aliases share edits but the ECS never sees them.
 fn _record(h:Hook,fields:{str:Value}) -> Value {
 	let n = len(h.records)
-	push(h.records,Record {fields,sequence:[]})
+	push(h.records,Record {fields,sequence:{}})
 	return Value {kind:RECORD,n,text:"",items:none}
 }
 
@@ -632,13 +632,9 @@ fn _put(h:Hook,table,key,value:Value) -> ! {
 		if row.named<0 { row.named = int(_record(h,{}).n) }
 	} else if key.kind==INTEGER {
 		let sequence = h.records[int(table.n)].sequence
-		if key.n<1||key.n>long(len(sequence))+1 { fail("dense array index expected") }
-		let index = int(key.n)-1
 		if value.kind==NIL {
-			if index<len(sequence)-1 { fail("cannot leave a hole in a dense array") }
-			if index<len(sequence) { pop(sequence) }
-		} else if index==len(sequence) { push(sequence,value) }
-		else { sequence[index] = value }
+			if has(sequence,key.n) { remove(sequence,key.n) }
+		} else { sequence[key.n] = value }
 		return
 	}
 	if key.kind!=STRING { fail("expected string field") }
@@ -725,7 +721,12 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 	if op=="length"||op=="index" {
 		let table = _expr(h,g,node.args[0])?
 		if op=="length" {
-			if table.kind==RECORD { return _number(len(h.records[int(table.n)].sequence)) }
+			if table.kind==RECORD {
+				let seq = h.records[int(table.n)].sequence
+				var n:long = 0
+				while has(seq,n+1) { _spend(h)?; n+=1 }
+				return _number(n)
+			}
 			if table.kind==STRING { return _number(len(table.text)) }
 			return _number(len(_row(table)?.items))
 		}
@@ -733,7 +734,7 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 		if key.kind==STRING { return get(_fields(h,table)?,key.text,_nil()) }
 		if table.kind==RECORD {
 			let seq = h.records[int(table.n)].sequence
-			return key.kind==INTEGER&&key.n>=1&&key.n<=len(seq) ? seq[int(key.n)-1] : _nil()
+			return key.kind==INTEGER ? get(seq,key.n,_nil()) : _nil()
 		}
 		let row = _row(table)?
 		let i = _integer(key)?
@@ -750,7 +751,7 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 		}
 		return result
 	}
-	if op=="query" { return _at(unit_queries.query(h,g,name,_values(h,g,node.args,0)?)?,0) }
+	if op=="query" { return _at(map_queries.query(h,g,name,_values(h,g,node.args,0)?)?,0) }
 	if op=="list" {
 		let items:[long] = []
 		for value in _values(h,g,node.args,0)? { push(items,_integer(value)?) }
@@ -865,16 +866,16 @@ fn _each(h:Hook,g:game.Game,node:syntax.Node) -> bool! {
 	let strict = node.op=="for"
 	let source = strict ? _players(h,g) : (_expr(h,g,node.args[0])?)
 	let records = source.kind==RECORD
-	let seq:[Value] = records ? h.records[int(source.n)].sequence : []
+	let seq:{long:Value} = records ? h.records[int(source.n)].sequence : {}
 	let row = records ? Row {items:[],shared:false,named:-1} : (_row(source)?)
 	let body = strict ? node.args[0] : node.args[2]
 	let value = strict ? node.text : node.args[1].text
 	let mark = len(h.locals)
 	var i = 0
-	while i<(records ? len(seq) : len(row.items)) {
+	while (records ? has(seq,long(i)+1) : i<len(row.items)) {
 		_spend(h)?
 		if !strict { push(h.locals,Local {name:node.text,value:_number(long(i)+1)}) }
-		if value!="" { push(h.locals,Local {name:value,value:records ? seq[i] : _number(row.items[i])}) }
+		if value!="" { push(h.locals,Local {name:value,value:records ? seq[long(i)+1] : _number(row.items[i])}) }
 		let done = _block(h,g,body)?
 		while len(h.locals)>mark { pop(h.locals) }
 		if done!=Flow.Next { return done==Flow.Returned }

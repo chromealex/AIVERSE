@@ -75,6 +75,23 @@ fn _filter(h:vm.Hook,g:game.Game,table:vm.Value) -> rules.Filter! {
 
 fn _handle(e:pools.Entity) -> vm.Value = vm._number(unchecked(long(pools.packed(e))))
 
+// Only for freshly constructed dense result lists.
+fn append(h:vm.Hook,list,value:vm.Value) {
+	let values = h.records[int(list.n)].sequence
+	values[long(len(values))+1] = value
+}
+
+fn type_tags(h:vm.Hook,r:defs.Rules,t:defs.UnitType) -> vm.Value! {
+	let tags = vm._record(h,{})
+	for i in 0..min(64,len(r.tag_names)) {
+		if (t.tags&(u64(1)<<i))!=0 {
+			vm._spend(h)?
+			append(h,tags,vm._text(r.tag_names[i]))
+		}
+	}
+	return tags
+}
+
 // The returned record is a snapshot, including the two nested lists.
 fn _unit(h:vm.Hook,g:game.Game,e:pools.Entity) -> vm.Value! {
 	let r = core.rules(g)
@@ -89,23 +106,16 @@ fn _unit(h:vm.Hook,g:game.Game,e:pools.Entity) -> vm.Value! {
 		"alive":vm._bool(u.hp>num.zero())}
 	if let hero = pools.find(g.hero,e) { fields["level"] = vm._number(hero.level) }
 	if let fort = pools.find(g.garrison,e) { fields["garrison"] = vm._number(fort.count_) }
-	let tags = vm._record(h,{})
 	let statuses = vm._record(h,{})
-	for i in 0..min(64,len(r.tag_names)) {
-		if (t.tags&(u64(1)<<i))!=0 {
-			vm._spend(h)?
-			push(h.records[int(tags.n)].sequence,vm._text(r.tag_names[i]))
-		}
-	}
 	if let st = pools.find(g.statuses,e) {
 		for item in st.list {
 			if item.def<len(r.statuses) {
 				vm._spend(h)?
-				push(h.records[int(statuses.n)].sequence,vm._text(r.statuses[item.def].id))
+				append(h,statuses,vm._text(r.statuses[item.def].id))
 			}
 		}
 	}
-	fields["tags"] = tags
+	fields["tags"] = type_tags(h,r,t)?
 	fields["statuses"] = statuses
 	return vm._record(h,fields)
 }

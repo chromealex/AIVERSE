@@ -1,0 +1,106 @@
+// ScriptApi.cpp gTypeInfo through gHasData and the trigger variable writers.
+// Serial Lua argument conversion and snapshot copies are SIMD/GPU-TWIN exempt.
+// Terrain and gameplay operations stay with their existing simulation owners.
+use game/game
+use game/game_core as core
+use game/game_data as defs
+use game/gameplay_actions as actions
+use game/map_zone
+use game/pools
+use game/rule_api as rules
+use game/rule_scripts as scripts
+use game/tables
+use game/triggers
+use game/twin_tick as vm
+use game/twin_units as units
+
+fn _info(h:vm.Hook,r:defs.Rules,id:str) -> vm.Value! {
+	let index = defs.find_type(r,id)
+	if index<0 { return vm._nil() }
+	let t = r.types[index]
+	vm._slots(h,9+len(t.cost)+len(t.upgrades))?
+	let cost = vm._record(h,{})
+	let fields = h.records[int(cost.n)].fields
+	for c in t.cost {
+		if c.res>=0&&c.res<len(r.resources) { fields[r.resources[c.res].id] = vm._fx(c.value_) }
+	}
+	let upgrades = vm._record(h,{})
+	for k in t.upgrades { units.append(h,upgrades,vm._text(r.types[int(k)].id)) }
+	return vm._record(h,{"id":vm._text(t.id),"name":vm._text(t.name),"structure":vm._bool(t.structure),
+		"max_hp":vm._fx(t.max_hp),"speed":vm._fx(t.speed),"armor":vm._fx(t.armor),
+		"cost":cost,"tags":units.type_tags(h,r,t)?,"upgrades":upgrades})
+}
+
+// NativeLua leaves pushData unset, so even simulation twins receive a
+// detached copy. Do not call scripts.data, which creates a component.
+fn _copy(h:vm.Hook,v:tables.Value,depth:int) -> vm.Value! {
+	if depth>40 { fail("entity data nested too deeply") }
+	match v {
+		Nothing => return vm._nil()
+		Flag(b) => return vm._bool(b)
+		Whole(n) => return vm._number(n)
+		Number(x) => return vm._fx(x)
+		Text(s) => return vm._text(s)
+		Group(t) => {
+			vm._slots(h,1+tables.size(t))?
+			let result = vm._record(h,{})
+			let record = h.records[int(result.n)]
+			for k in tables.names(t) { record.fields[k] = _copy(h,tables.at(t,k),depth+1)? }
+			for k in tables.numbers(t) { record.sequence[k] = _copy(h,tables.of(t,k),depth+1)? }
+			return result
+		}
+	}
+}
+
+// [] is the distinct zero-result Lua call.
+fn query(h:vm.Hook,g:game.Game,name:str,args:[vm.Value]) -> [vm.Value]! {
+	let first = vm._at(args,0)
+	if name=="game.types" {
+		let r = core.rules(g)
+		vm._slots(h,len(r.types))?
+		let list = vm._record(h,{})
+		for t in r.types { units.append(h,list,vm._text(t.id)) }
+		return [list]
+	}
+	if name=="game.type_info" { return [_info(h,core.rules(g),units._name(first,"type")?)?] }
+	if name=="game.map_size" {
+		let grid = core.state(g).grid
+		return [vm._number(grid.w),vm._number(grid.h)]
+	}
+	if name=="game.passable"||name=="game.level"||name=="game.height" {
+		let p = rules.at(vm._amount(first)?,vm._amount(vm._at(args,1))?)
+		if name=="game.level" { return [vm._number(core.map_level(g,p))] }
+		if name=="game.height" { return [vm._fx(core.map_height(g,p))] }
+		let layer = units._key(vm._at(args,2))
+		let mask = layer=="air" ? defs.LAYER_AIR : layer=="naval" ? defs.LAYER_NAVAL : defs.LAYER_GROUND
+		return [vm._bool(rules.passable(g,p,mask))]
+	}
+	if name=="game.area" {
+		let index = triggers.find_area(core.trigger_set(g),units._name(first,"area")?)
+		if index<0 { return [vm._nil()] }
+		let zone = map_zone.map_zone2(g,index).bounds
+		vm._slots(h,4)?
+		return [vm._record(h,{"x":vm._fx(zone.x),"z":vm._fx(zone.z),"w":vm._fx(zone.w),"h":vm._fx(zone.h)})]
+	}
+	if name=="game.var"||name=="game.set_var"||name=="game.add_var" {
+		let key = units._name(first,"variable")?
+		if name=="game.var" { return [vm._fx(rules.variable(g,key))] }
+		let x = vm._amount(vm._at(args,1))?
+		if name=="game.add_var" { return [vm._fx(rules.add_variable(g,key,x))] }
+		actions.set_var(g,key,x)
+		return []
+	}
+	if name=="game.data"||name=="game.has_data" {
+		let e = first.kind==vm.INTEGER ? pools.unpacked(unchecked(u64(first.n))) : pools.nobody()
+		if name=="game.has_data" {
+			let key = units._name(vm._at(args,1),"key")?
+			return [vm._bool(rules.lives(g,e)&&scripts.has_data(g,e,key))]
+		}
+		if !rules.lives(g,e) { return [vm._nil()] }
+		if let s = scripts.of(g) {
+			if let t = pools.find(s.data,e) { return [_copy(h,tables.Group(t),0)?] }
+		}
+		return [vm._record(h,{})]
+	}
+	return units.query(h,g,name,args)?
+}
