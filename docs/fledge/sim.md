@@ -862,3 +862,8 @@ authority's per-seat bytes on the actor match fixtures and check malformed count
 Actor locomotion over protocol 6. Keep [the full body](../agent-handoffs/fledge-sim-actor-wire-modes.md)
 private to its owner. Verify the C++ records, remote wall running and grapple
 poses, life and seat visibility, and refusal of malformed mode records.
+
+Shared arena grid records. Use the existing visibility and nearest-object
+selection, match the C++ packet budget and verify [entity and solid body
+records](../agent-handoffs/fledge-sim-actor-wire-grid.md). Check shared
+damage through the shared match setup with one project reader.

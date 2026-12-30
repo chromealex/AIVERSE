@@ -3,6 +3,9 @@
 use archive as io
 use data_fields
 use game/actor
+use game/archive as grid_io
+use game/saved_parts
+use game/shared_match as shared
 use game/actor_gear
 use game/actor_host as host
 use game/actor_modes
@@ -32,6 +35,8 @@ const LOOT = 3*CHAR
 const VEHICLE = 4*CHAR
 const MOVEMENT = 5*CHAR
 const POSE = 6*CHAR
+const GRID = 7*CHAR
+const MAX_GRID = 512
 const WALL_RUN = 1
 const GRAPPLE = 2
 const MASK = CHAR-1
@@ -118,7 +123,7 @@ fn _hide(p:people.Crowd,k:int) {
 	p.act4[i*m.ACT4+m.A_TARGET] = 0
 }
 
-fn supported(h:host.Host) -> bool = h.shared==none
+fn supported(h:host.Host) -> bool = h.shared==none||h.g.core.grid&&h.g.shared_match!=none
 
 // ActorModule.cpp orders each collection by unsigned object id once per
 // broadcast. The distance test and cap precede truncation to the wire id.
@@ -253,6 +258,48 @@ fn _movement(h:host.Host,modes:actor_modes.Modes,r:delta.Records,slot:int) {
 	}
 }
 
+// The character snapshot takes priority. Session.cpp reserves space for
+// the channel envelope and charges the complete record size plus five bytes.
+fn grid_limit(r:delta.Records) -> int {
+	let room = MAX_BYTES-1024-len(r.bytes)-5*len(r.ids)
+	return min(MAX_GRID,max(0,room)/160)
+}
+
+fn _grid_object(a:grid_io.Archive,o:shared.GridObject) {
+	o.entity = grid_io.entity(a,o.entity)
+	o.type_ = grid_io.small(a,o.type_,2)
+	o.owner = grid_io.small(a,o.owner,1)
+	o.flags = grid_io.small(a,o.flags,1)
+	o.weapon = grid_io.signed(a,o.weapon,1)
+	o.hp = grid_io.small(a,o.hp,1)
+	o.build = grid_io.small(a,o.build,1)
+	o.pos = grid_io.point(a,o.pos)
+	o.facing = grid_io.point(a,o.facing)
+	if o.flags&shared.SOLID!=0 { o.body = saved_parts._grid_body(a,o.body) }
+}
+
+fn _valid_grid(o:shared.GridObject) -> bool {
+	if o.entity.index>MASK||o.flags&~15!=0||!_inside(o.pos) { return false }
+	for x in [o.facing.x,o.facing.y,o.facing.z] {
+		if !(x>=num.of(-2)&&x<=num.of(2)) { return false }
+	}
+	if o.flags&shared.SOLID==0 { return true }
+	let b = o.body
+	return o.flags&shared.PROJECTILE==0&&_inside(b.min_)&&_inside(b.max_)&&
+		b.radius>=num.zero()&&b.radius<=num.of(1000)&&
+		b.min_.x<b.max_.x&&b.min_.y<b.max_.y&&b.min_.z<b.max_.z
+}
+
+fn _grid(r:delta.Records,h:host.Host,slot:int,center:vec.V3,radius:num.Num) {
+	let limit = grid_limit(r)
+	if limit==0 { return }
+	for o in shared.grid_objects(h.g,slot,center,radius,limit) {
+		let row = grid_io.writer()
+		_grid_object(row,o)
+		delta.add(r,GRID|(o.entity.index&MASK),row.data,0,len(row.data))
+	}
+}
+
 fn records(h:host.Host,slot,winner:int) -> delta.Records? {
 	return view(h,objects(h),slot,winner)
 }
@@ -288,6 +335,7 @@ fn view(h:host.Host,all_:Objects,slot,winner:int) -> delta.Records? {
 	_nearby(r,center,radius,all_.loot,LOOT,MAX_LOOT,(out,i)=>actor.thing_bytes(out,pools.at(h.things,i)))
 	_nearby(r,center,radius,all_.cars,VEHICLE,MAX_CARS,(out,i)=>actor.car_bytes(out,h.cars,i))
 	if let modes = h.modes { _movement(h,modes,r,slot) }
+	if h.shared!=none { _grid(r,h,slot,center,radius) }
 	return r
 }
 
@@ -298,6 +346,7 @@ struct Snapshot {
 	standing:actor_standing.View?, gear:actor_gear.Loadout, race:race_session.RaceView
 	shots:[host.Shot], loot:[host.Lying], cars:host.Cars
 	locomotion:actor_modes.Ways?, traversal:[u8] // remote pose indexed by visible slot
+	grid:[shared.GridObject]
 	characters:people.Crowd // packed in visible slot order
 }
 
@@ -322,7 +371,7 @@ fn _valid(p:people.Crowd,k:int) -> bool {
 }
 
 fn snapshot(r:delta.Records) -> Snapshot? {
-	if len(r.ids)<2||len(r.ids)>401+MAX_SHOTS+MAX_LOOT+MAX_CARS||r.ids[0]!=0||len(r.bytes)>MAX_BYTES { return none }
+	if len(r.ids)<2||len(r.ids)>401+MAX_SHOTS+MAX_LOOT+MAX_CARS+MAX_GRID||r.ids[0]!=0||len(r.bytes)>MAX_BYTES { return none }
 	var end = 1
 	while end<len(r.ids)&&r.ids[end]<SHOT { end+=1 }
 	if end<2||end>201 { return none }
@@ -360,6 +409,7 @@ fn snapshot(r:delta.Records) -> Snapshot? {
 	let cars = host.cars()
 	var locomotion:actor_modes.Ways? = none
 	let traversal:[u8] = array(201,0)
+	let grid:[shared.GridObject] = []
 	var visible = 1
 	for i in end..len(r.ids) {
 		let row = io.reader(r.bytes[r.ends[i-1]..r.ends[i]])
@@ -399,8 +449,16 @@ fn snapshot(r:delta.Records) -> Snapshot? {
 			while visible<end&&r.ids[visible]<CHAR+k { visible+=1 }
 			if visible>=end||r.ids[visible]!=CHAR+k||people.health(characters,visible)<=0 { return none }
 			traversal[k] = int(pose)
+		} else if kind==GRID {
+			if len(grid)>=MAX_GRID { return none }
+			let part = grid_io.reader(row.data)
+			let o = shared.new_grid_object()
+			_grid_object(part,o)
+			if !part.ok||grid_io.left(part)!=0||o.entity.index!=(key&MASK)||!_valid_grid(o) { return none }
+			push(grid,o)
+			continue
 		} else { return none }
 		if !row.ok||io.left(row)!=0 { return none }
 	}
-	return Snapshot {tick,ack,slot,winner,round,match_:n,match4:w,match1:b,standing,gear,race,characters,shots,loot,cars,locomotion,traversal}
+	return Snapshot {tick,ack,slot,winner,round,match_:n,match4:w,match1:b,standing,gear,race,characters,shots,loot,cars,locomotion,traversal,grid}
 }
