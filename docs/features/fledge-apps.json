@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-softlock-options.md",
     "engine/fledge/game/gather_views.fdg",
     "tests/fledge/modules/gather_views_test.fdg",
     "docs/agent-handoffs/fledge-apps-gather-views.md",

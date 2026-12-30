@@ -210,6 +210,8 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
 
 ## Ready, waits for its callers
 
+- `engine/game/SoftlockMap.cpp` and `engine/game/SoftlockMap.h`: `game/headless_softlock.fdg` adapts the match to the shared map, search and report modules.
+
 - `examples/native/universal_ai_gather/native/GatherModule.cpp`: `game/gather_module.fdg`, `game/gather_lab.fdg`, `game/gather_views.fdg` for the project setup, systems and read-only views.
 
 - `examples/native/universal_ai_gather/native/CommunityServerExtension.cpp`: `game/community_server.fdg`, `game/community_confirmed.fdg` for the optional server registry. The original reserved command collision remains.
@@ -721,3 +723,5 @@ Gather server extension. Opt in at standalone server staging. Check dedicated ga
 Stage the dedicated voxel server against the same network libraries as the other standalone programs and check both numeric modes.
 
 Gather Lab sessions. Keep the bare planning module available to local inspection and route public snapshots through visibility checks in the project presentation.
+
+Softlock authoring API. Restore the native map options and a query-only grid snapshot. Verify repeated checks against the same match without changing blocked cells.

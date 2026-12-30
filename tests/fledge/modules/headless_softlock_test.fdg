@@ -1,3 +1,7 @@
+use game/game_core as core
+use game/match_run as run
+use game/headless_project as projects
+use softlock as search
 // Same vault as tests/softlock_mcp.py. Sums of the compact native reports without frame paths.
 use game/headless_softlock
 use game_data as data
@@ -53,4 +57,32 @@ test "headless vault triggers, puzzles and PNGs match the native softlock check"
 	}
 	a.map_file = "wrong"
 	if let _ = headless_softlock.check(a, _read) { assert false } else why { assert why=="softlock.goals[0]: unknown area 'nowhere'" }
+}
+
+test "headless vault options leave the authored match unchanged across checks" {
+	let a = headless_options.usual("demo")
+	a.map_file = "stuck"
+	let p = projects.prepare(a,_read)?
+	let r = projects.start(p.wish,name=>_read("demo/"+name))?
+	let g = core.state(r.g).grid
+	let cell = 4*g.w+15
+	let blocked = g.blocked[cell]
+	let before = run.checksum(r)
+	let o = headless_softlock.usual()
+	o.player = 1
+	o.unit = "hero"
+	o.destroy_walls = false
+	let text = p.wish.map_
+	let m = headless_softlock.prepare(r,text,o)?
+	assert blocked>0&&m.grid.blocked[cell]<blocked&&g.blocked[cell]==blocked
+	let result = search.check(m.map_,o.budget,o.max_findings,o.reduce)
+	assert len(headless_softlock.frame(m,result,len(result.findings),256)?)==0
+	let again = headless_softlock.inspect(r,text,o,false)?
+	assert len(again.frames)==0&&data.write(again.report)==data.write(headless_softlock.verdict(m,result))
+	o.player = 8
+	if let _ = headless_softlock.prepare(r,text,o) { assert false } else why { assert why=="player: no such slot" }
+	o.player = 1
+	o.unit = "missing"
+	if let _ = headless_softlock.prepare(r,text,o) { assert false } else why { assert why=="unit: unknown type 'missing'" }
+	assert run.checksum(r)==before&&r.g.tick==0&&g.blocked[cell]==blocked
 }

@@ -128,8 +128,8 @@ fn _ask(g: game.Game, m: grid.MapGrid, what: int, a, b, c, d: long) -> long {
 	return what==9 ? x[0] : y[0]
 }
 
-fn _puzzle(b: doc.Book[num.Num], row: str) -> str {
-	if let item = json.parse(doc.json(b, rows.At { row: int(row) })) {
+fn solve(text:str) -> str {
+	if let item = json.parse(text) {
 		if let verdict = puzzle_levels.verdict(item, 400000) {
 			return verdict<0 ? "is too large to solve within the budget" : str(verdict)
 		} else why { return why }
@@ -202,27 +202,83 @@ fn _frame(pic: report.Picture) -> [u8]! {
 	return image.encode(im, "png", 0)?
 }
 
-// Use a fresh simulation: the search opens potential gates on its private grid.
-fn check(a: cli.Args, read: fn(str) -> str!) -> Outcome! {
-	let p = projects.prepare(a, read)?
-	let r = projects.start(p.wish,name=>read(a.project+"/"+name))?
+// The authoring API accepts an existing match. The model may remove
+// obstacles while finding gates. Isolate that write from the simulation.
+struct Options {
+	player:int
+	unit:str
+	destroy_walls:bool
+	puzzle:(fn(str)->str)?
+	budget:long
+	max_findings:int
+	reduce:bool
+}
+struct Model { grid:grid.MapGrid, scene:model.Maker[num.Num], map_:search.Map }
+
+fn usual() -> Options = Options {player:0,unit:"",destroy_walls:true,puzzle:none,budget:200000,max_findings:16,reduce:true}
+
+fn _grid(x:grid.MapGrid) -> grid.MapGrid {
+	let m = grid.new_map_grid()
+	m.w = x.w
+	m.h = x.h
+	m.surf = x.surf
+	m.air_solid = x.air_solid
+	m.hf = x.hf
+	m.sand_limit = x.sand_limit
+	m.blocked = x.blocked[..]
+	m.flags = x.flags[..]
+	m.level = x.level[..]
+	m.slope = x.slope[..]
+	m.slope_limit = x.slope_limit[..]
+	return m
+}
+
+fn _solve(o:Options,b:doc.Book[num.Num],row:str) -> str {
+	if let f = o.puzzle { return f(doc.json(b,rows.At {row:int(row)})) }
+	return ""
+}
+
+fn prepare(r:sim.Run,text:str,o:Options) -> Model! {
 	if !core.has_grid(r.g) { fail("the check needs a grid map") }
-	let m = core.state(r.g).grid
+	let m = _grid(core.state(r.g).grid)
 	if m.w<=0 { fail("the map has no grid") }
-	let root = actor_rules.book(p.wish.map_)?
+	let root = actor_rules.book(text)?
 	let j = rows.At { row: 0 }
 	let inputs = actor_rules.books(root, [doc.at(root, j, "softlock"), doc.at(root, j, "players")])?
-	let s = model.prepare(inputs, _scene(r, m), (what, x, y, z, w) => _ask(r.g, m, what, x, y, z, w), row => _puzzle(inputs, row))?
-	let game_map = _map(m, s)
-	let error = search.wrong(game_map)
+	let scene = _scene(r,m)
+	scene.player = o.player
+	scene.unit = o.unit
+	scene.walls_break = o.destroy_walls
+	let s = model.prepare(inputs,scene,(what,x,y,z,w)=>_ask(r.g,m,what,x,y,z,w),row=>_solve(o,inputs,row))?
+	return Model {grid:m,scene:s,map_:_map(m,s)}
+}
+
+fn verdict(m:Model,result:search.Result) -> data.Node {
+	let status = ["safe","stuck","no-goal","budget-exceeded"][result.status]
+	return report.report(_look(m.scene,result),status,(cell,axis)=>_place(m.grid,cell,axis))
+}
+
+fn frame(m:Model,result:search.Result,finding,size:int) -> [u8]! {
+	if grid.sphere(m.grid)||finding<0||finding>=len(result.findings) { return [] }
+	return _frame(report.picture(_look(m.scene,result),m.map_.walkable,finding,size))?
+}
+
+fn inspect(r:sim.Run,text:str,o:Options,frames:bool) -> Outcome! {
+	let m = prepare(r,text,o)?
+	let error = search.wrong(m.map_)
 	if error!="" { fail(error) }
-	let result = search.check(game_map, 200000, 16, true)
-	let l = _look(s, result)
-	let status = ["safe", "stuck", "no-goal", "budget-exceeded"][result.status]
-	let out = report.report(l, status, (cell, axis) => _place(m, cell, axis))
-	let frames: [[u8]] = []
-	if a.playtest_frames {
-		for i in 0..len(result.findings) { push(frames, _frame(report.picture(l, game_map.walkable, i, 512))?) }
+	let result = search.check(m.map_,o.budget,o.max_findings,o.reduce)
+	let pictures:[[u8]] = []
+	if frames {
+		for i in 0..len(result.findings) { push(pictures,frame(m,result,i,512)?) }
 	}
-	return Outcome { report: out, frames }
+	return Outcome {report:verdict(m,result),frames:pictures}
+}
+
+fn check(a: cli.Args, read: fn(str) -> str!) -> Outcome! {
+	let p = projects.prepare(a,read)?
+	let r = projects.start(p.wish,name=>read(a.project+"/"+name))?
+	let o = usual()
+	o.puzzle = solve
+	return inspect(r,p.wish.map_,o,a.playtest_frames)?
 }
