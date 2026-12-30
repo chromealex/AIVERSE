@@ -174,6 +174,7 @@ fn scan(s: str, extended:bool) -> [str]! {
 			if extended&&c=='0'&&i<len(s)&&(s[i]=='x'||s[i]=='X') {
 				i++
 				while i<len(s)&&(_digit(s[i])||_letter(s[i])) { i++ }
+				if i<len(s)&&s[i]=='.' { fail("twin: expected hex integer") }
 				push(out,s[from..i])
 				continue
 			}
@@ -194,8 +195,9 @@ fn scan(s: str, extended:bool) -> [str]! {
 			i++
 		} else if extended&&(c=='<'||c=='>'||c=='/')&&i<len(s)&&s[i]==c {
 			i++
-		} else if extended&&c=='.'&&i+1<len(s)&&s[i]=='.'&&s[i+1]=='.' {
-			i+=2
+		} else if extended&&c=='.'&&i<len(s)&&s[i]=='.' {
+			i++
+			if i<len(s)&&s[i]=='.' { i++ }
 		} else if extended&&(c=='&'||c=='|'||c=='~'||c=='/'||c==':') {
 			// Single-character operator.
 		} else if !contains("().,[]{}#=+-*%<>",s[from..i]) {

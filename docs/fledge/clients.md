@@ -1132,6 +1132,12 @@ Share the simulation fx API between file constants and live hooks. Compare
 decimal input, rounding, helper functions and method dispatch with
 [the original Lua bindings](../agent-handoffs/fledge-clients-twin-fx-api.md).
 
+### Format fx values and concatenate Lua strings
+
+Match the sandbox's address-free `tostring`, Q16 decimal formatting and
+right-associative `..` expressions. Compare with
+[the original string bindings](../agent-handoffs/fledge-clients-twin-text.md).
+
 ### Read twin command hooks
 
 Accept the four current NativeLua hook signatures in one bounded source.

@@ -20,6 +20,12 @@ const FUNCTION = 6
 const STATE = 7
 const COMMAND = 8
 const MAX_CALLS = 24
+const TWIN_MEMORY = 64*1024*1024
+
+// NativeLua caps a VM at 64 MiB. Bound allocations from concatenation
+// before joining, including the case where a loop doubles a string.
+struct Strings { left:int }
+struct Initializers { values:{str:Value}, strings:Strings, custom_text:bool }
 
 // A Lua table has identity independently of its backing row. A local
 // assignment aliases this object. Each state read wraps the row afresh.
@@ -44,6 +50,8 @@ struct Hook {
 	constants:{str:Value}
 	depth:int
 	budget:int
+	strings:Strings
+	available:int
 	errors:long
 	last:str
 }
@@ -83,7 +91,7 @@ fn _check(node:syntax.Node,names:[str],depth:int) -> ! {
 		let tail = node.op=="item"||node.op=="set"||node.op=="store" ? 1 : 0
 		if len(node.text)>128||len(node.args)!=tail+(node.text=="" ? 1 : 0) { fail("invalid state key") }
 	}
-	if node.op=="var"&&node.text!="select"&&_resolve(names,node.text)=="" { fail("unknown local "+node.text) }
+	if node.op=="var"&&node.text!="select"&&node.text!="tostring"&&_resolve(names,node.text)=="" { fail("unknown local "+node.text) }
 	if node.op=="assign"&&_resolve(names,node.text)=="#"+node.text { fail("cannot reassign constant "+node.text) }
 	let mark = len(names)
 	if node.op=="targets" {
@@ -145,6 +153,7 @@ fn prepare(tree:syntax.Node,fields:{str:long}) -> Hook! {
 
 fn prepare_all(bodies:{str:syntax.Node},fields:{str:long}) -> Hook! {
 	let constants:{str:Value} = {}
+	let strings = Strings {left:TWIN_MEMORY}
 	for name in keys(bodies) {
 		let names:[str] = []
 		if name=="script_command" { push(names,"id") }
@@ -152,20 +161,25 @@ fn prepare_all(bodies:{str:syntax.Node},fields:{str:long}) -> Hook! {
 		_check(body,names,0)?
 		if len(body.args)>0&&body.args[0].op=="file" {
 			let declarations = body.args[0].args
+			let scope = Initializers {values:constants,strings,custom_text:false}
 			for i in 0..len(declarations) {
 				let f = declarations[i]
-				if !_constant(f)||has(constants,f.text) { continue }
+				if !_constant(f) {
+					if f.text=="tostring" { scope.custom_text = true }
+					continue
+				}
+				if has(constants,f.text) { continue }
 				// Lua evaluates even discarded expressions in the old scope.
 				let init = f.args[0]
 				let values:[Value] = []
-				for expr in init.args { push(values,_initializer(expr,constants)?) }
+				for expr in init.args { push(values,_initializer(expr,scope)?) }
 				for j in 0..int(init.text) {
 					constants[declarations[i+j].text] = _at(values,j)
 				}
 			}
 		}
 	}
-	return Hook {compiled:none,module_id:"",logged:{},bodies,cmd:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],constants,depth:0,budget:0,errors:0,last:""}
+	return Hook {compiled:none,module_id:"",logged:{},bodies,cmd:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],constants,depth:0,budget:0,strings,available:strings.left,errors:0,last:""}
 }
 
 fn _spend(h:Hook) -> ! {
@@ -314,30 +328,79 @@ fn _fx_call(name:str,args:[Value]) -> Value! {
 	fail("unsupported fx call "+name)
 }
 
+// Script.cpp fxText rounds the magnitude of q16(v) to four decimals.
+// Unsigned subtraction also covers the minimum signed Q16 value.
+fn _fx_text(v:num.Num) -> str {
+	let bits = unchecked(u64(num.steps(v)))
+	let negative = v<num.zero()
+	let magnitude = negative ? unchecked(u64(0)-bits) : bits
+	var whole = magnitude>>16
+	var fraction = ((magnitude&65535)*10000+32768)>>16
+	if fraction>=10000 { whole+=1; fraction-=10000 }
+	let sign = negative&&(whole!=0||fraction!=0) ? "-" : ""
+	let digits = sign+str(whole)
+	if fraction==0 { return digits }
+	let padded = str(fraction+10000)
+	var end = len(padded)
+	while padded[end-1]=='0' { end-- }
+	return digits+"."+padded[1..end]
+}
+
+// safe_tostring never prints a pointer. fxConcat uses Lua type names
+// for values that cannot be converted by lua_isstring.
+fn _display(v:Value,concat:bool) -> str {
+	if v.kind==FIXED { return _fx_text(num.of_bits(unchecked(u64(v.n)))) }
+	if v.kind==STRING { return v.text }
+	if v.kind==INTEGER { return str(v.n) }
+	if v.kind==BOOLEAN { return concat ? "boolean" : (v.n==0 ? "false" : "true") }
+	if v.kind==NIL { return "nil" }
+	if v.kind==FUNCTION { return "function" }
+	return "table"
+}
+
+fn _concat(strings:Strings,a,b:Value) -> Value! {
+	if a.kind!=FIXED&&b.kind!=FIXED {
+		if a.kind!=STRING&&a.kind!=INTEGER||b.kind!=STRING&&b.kind!=INTEGER { fail("cannot concatenate these values") }
+	}
+	let left = _display(a,true)
+	let right = _display(b,true)
+	let size = len(left)+len(right)
+	if size>strings.left { fail("twin string budget exceeded") }
+	strings.left-=size
+	return _text(left+right)
+}
+
 // NativeLua hides the world during chunk loading. Evaluate only pure
 // scalar expressions in declaration order, without a Game or a hook.
-fn _initializer(node:syntax.Node,constants:{str:Value}) -> Value! {
+fn _initializer(node:syntax.Node,scope:Initializers) -> Value! {
 	let op = node.op
 	let name = node.text
 	if op=="int" { return _number(long(name)) }
 	if op=="bool" { return _bool(name=="true") }
 	if op=="nil" { return _nil() }
 	if op=="string" { return _text(name) }
-	if op=="var"&&has(constants,name) { return constants[name] }
+	if op=="var"&&has(scope.values,name) { return scope.values[name] }
+	if op=="apply"&&name=="tostring"&&!scope.custom_text&&!has(scope.values,name) {
+		let args:[Value] = []
+		for i in 1..len(node.args) { push(args,_initializer(node.args[i],scope)?) }
+		return _text(_display(_at(args,0),false))
+	}
 	if op=="method"||op=="call"&&starts_with(name,"fx.") {
 		let args:[Value] = []
-		for child in node.args { push(args,_initializer(child,constants)?) }
+		for child in node.args { push(args,_initializer(child,scope)?) }
 		if op=="method"&&args[0].kind!=FIXED { fail("expected fx receiver") }
 		return _fx_call(name,args)?
 	}
-	if op=="not"||op=="invert"||op=="neg" { return _unary(op,_initializer(node.args[0],constants)?)? }
+	if op=="not"||op=="invert"||op=="neg" { return _unary(op,_initializer(node.args[0],scope)?)? }
 	if syntax._power(op)==0 { fail("twin: expected a scalar constant") }
-	let left = _initializer(node.args[0],constants)?
+	let left = _initializer(node.args[0],scope)?
 	if op=="and"||op=="or" {
 		if _truth(left)==(op=="or") { return left }
-		return _initializer(node.args[1],constants)?
+		return _initializer(node.args[1],scope)?
 	}
-	return _op(op,left,_initializer(node.args[1],constants)?)?
+	let right = _initializer(node.args[1],scope)?
+	if op==".." { return _concat(scope.strings,left,right)? }
+	return _op(op,left,right)?
 }
 
 fn _list(items:[long],id:long,shared:bool) -> Value {
@@ -506,6 +569,7 @@ fn _apply(h:Hook,g:game.Game,node:syntax.Node) -> [Value]! {
 	let arguments = _values(h,g,node.args,1)?
 	if callee.kind!=FUNCTION { fail("attempt to call a non-function "+node.text) }
 	if callee.n== -1 { return _select(arguments)? }
+	if callee.n== -2 { return [_text(_display(_at(arguments,0),false))] }
 	let closure = h.closures[int(callee.n)]
 	let args = closure.declaration.args
 	let body = len(args)-1
@@ -588,6 +652,7 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 			if h.locals[i].name==name { return h.locals[i].value }
 		}
 		if name=="select" { return Value {kind:FUNCTION,n:-1,text:"",items:none} }
+		if name=="tostring" { return Value {kind:FUNCTION,n:-2,text:"",items:none} }
 		fail("unknown local "+name)
 	}
 	if op=="rest" { return _at(h.extra,0) }
@@ -637,6 +702,7 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 		return _expr(h,g,node.args[1])?
 	}
 	let right = _expr(h,g,node.args[1])?
+	if op==".." { return _concat(h.strings,left,right)? }
 	return _op(op,left,right)?
 }
 
@@ -830,6 +896,7 @@ fn has_tick(h:Hook) -> bool = h.compiled!=none||has(h.bodies,"tick")
 fn invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?) -> bool {
 	let default_ = name=="filter_command"
 	h.budget = 100000
+	h.strings.left = h.available
 	h.cmd = c
 	h.results = []
 	if name=="script_command" { push(h.locals,Local {name:"id",value:_text(id)}) }
