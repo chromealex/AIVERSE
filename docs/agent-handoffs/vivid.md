@@ -7359,3 +7359,25 @@ readiness. Warm pressure submission regressed from 98.5–98.6 ms to
 114.7–115.8 ms. Next avoid processing the whole groom for local edits,
 then verify image parity. The crown and stubble still show aliasing.
 Material response, dynamic hair, more identities and integration remain open.
+
+## Local cheek preview · 2026-12-30
+
+On feature/vivid60-nobody, 9d0520dabc shares the HumanFaceShape field
+and four derivative taps between export and the unskinned portrait
+preview. The measured HTML5 actor captures the blended pose before
+gaze, retains a mask per nearby vertex and resamples the active regions.
+The full vertex buffer still uploads. Iris uses the original combined
+proportion and landmark pass. No exported channel or save-format change.
+
+The first Mac fast link missed nemi_vivid_asset. Rebuilt that target
+and relinked dependent tests. See docs/evidence/vivid-living-face-brush.json
+for nine Mac CTests and cold and warm Chrome checks, including active
+pressure and gaze through 8, 90, 58 and 34. Compared local browser
+captures against the previous groom and the Iris gaze runs. All 17
+Nobody and 15 Iris captures matched byte for byte. Measured warm median
+pressure submission at 8, 34 and 90 went from 114.7–115.8 ms to
+22.2–23.5 ms in the capture run. Warm median age submission rose
+from 65.3 to 81.6 ms. These are local input-to-submit timings.
+
+Next profile age capture and the remaining upload. Source lighting,
+eye motion, multiple measured heads and integration gates remain open.

@@ -140,14 +140,15 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Chrome on M3 Ultra, seven warm age edits. Profiling showed 16 to 7 program links and median submission from 137.9 to 81.9 ms. Dry pressure and light reuse programs. Compare local contact edits to full age and groom rebuilds at 8, 34 and 90. Native frame costs and wider performance coverage pending.",
+      "note": "On 9d0520dabc measured warm Chrome pressure submission fell from 114.7–115.8 ms to 22.2–23.5 ms in the capture run at 8, 34 and 90. Warm age submission rose from 65.3 to 81.6 ms. Local files, no display latency or native frame-cost claim.",
       "evidence": [
         "tests/vivid/portrait_bench.cjs",
         "docs/evidence/vivid-living-face-material.json",
         "docs/vivid.md",
         "docs/evidence/vivid-living-face-playback.json",
         "docs/evidence/vivid-living-face-wet-contact.json",
-        "docs/evidence/vivid-living-face-youth.json"
+        "docs/evidence/vivid-living-face-youth.json",
+        "docs/evidence/vivid-living-face-brush.json"
       ]
     },
     "platforms": {
@@ -172,7 +173,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "Chrome mouse and emulated touch, both cheeks, nose miss, release outside, cancel, six controls, warm repeat and reset. Measured Nobody cold and warm runs include pupil and fold edits with reset. On b83c311be0 both portraits passed cold and warm Chrome gaze edits and exact reset. On e67eac3649 checked the measured groom, signed Studio edits and cold/warm Chrome portrait.",
+      "note": "Cold and warm Chrome age, gaze, pressure, pupil, expression, wet contact and both cheeks. Measured pressure and gaze remain active and return to the same image across age changes. Iris retains full proportion edits.",
       "evidence": [
         "demos/vivid-portrait/README.md",
         "demos/vivid-portrait/main.cpp",
@@ -186,17 +187,19 @@
         "docs/evidence/vivid-living-face-youth.json",
         "docs/evidence/vivid-living-face-relief.json",
         "docs/evidence/vivid-living-face-gaze.json",
-        "docs/evidence/vivid-living-face-groom.json"
+        "docs/evidence/vivid-living-face-groom.json",
+        "docs/evidence/vivid-living-face-brush.json"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "On 4ff962076d, compared four relief anchors, exercised signed Studio editing and persistence on Nobody and Iris, and ran nine Mac CTests, MCP, layer, catalog, Creator plugin and Chrome portrait checks. On b83c311be0 both portraits passed cold and warm Chrome gaze edits and exact reset. On e67eac3649 checked the measured groom, signed Studio edits and cold/warm Chrome portrait.",
+      "note": "On 9d0520dabc nine Mac CTests and cold and warm Chrome edits on Nobody and Iris passed. Compared 32 browser captures byte for byte. Signed Studio and MCP results cover e67eac3649.",
       "evidence": [
         "docs/evidence/vivid-living-face-youth.json",
         "docs/evidence/vivid-living-face-relief.json",
         "docs/evidence/vivid-living-face-gaze.json",
-        "docs/evidence/vivid-living-face-groom.json"
+        "docs/evidence/vivid-living-face-groom.json",
+        "docs/evidence/vivid-living-face-brush.json"
       ]
     },
     "handoff": {
@@ -239,6 +242,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-groom.json"
+    "docs/evidence/vivid-living-face-brush.json"
   ]
 }
