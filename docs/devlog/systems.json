@@ -1968,6 +1968,25 @@
           "target": "4.1.0"
         },
         {
+          "id": "vivid-living-face",
+          "status": "in-progress",
+          "target": "6.0.0",
+          "title": "Возраст и реакции лица VIVID",
+          "titleEn": "Age and facial responses in VIVID",
+          "text": "Изменение возраста с сохранением черт персонажа, мимика и реакция мягких тканей, кожи, глаз и волос на прикосновения, воду и температуру.",
+          "textEn": "Age a character while retaining identity. Connect expressions, tissue, skin, eyes and hair to touch, water and temperature."
+        },
+        {
+          "id": "accept-vivid-living-face",
+          "acceptanceOf": "vivid-living-face",
+          "status": "planned",
+          "target": "6.0.0",
+          "title": "Проверка лица VIVID в движке и Studio",
+          "titleEn": "VIVID face verification in the engine and Studio",
+          "text": "Сравнить персонажей разного возраста при одинаковом свете, проверить сохранение в Studio и MCP, производительность и демо HTML5.",
+          "textEn": "Compare characters across ages under matching light. Verify Studio and MCP persistence, performance and the HTML5 demo."
+        },
+        {
           "id": "vivid-humanoit",
           "status": "done",
           "target": "5.1.0",
