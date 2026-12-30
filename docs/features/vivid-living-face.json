@@ -59,7 +59,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "CPU and Metal tangential movement and release tested. Web holds a pose per edit. Three cheek paths per actor, freeze and dry controls checked. Juvenile pivot and orbital controls checked. Omar still reads older than intended.",
+      "note": "CPU and Metal tangential movement and release tested. HTML5 keeps both volume histories across frames. Dry skin recovers gradually. Wet colour is static under contact. Three cheek paths per actor, freeze and dry controls checked. Juvenile pivot and orbital controls checked. Omar still reads older than intended.",
       "evidence": []
     },
     "architecture": {
@@ -69,7 +69,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "C++ access to age, cheek volumes and exposure samples tested on Mac.",
+      "note": "Age, volume samples, cross-frame cheek playback and exposure on Mac. CPU and Metal compared to continuous reference.",
       "evidence": [
         "engine/character/vivid/HumanFaceShape.h",
         "engine/character/vivid/FaceContact.h",
@@ -96,7 +96,7 @@
       "note": "Signed Human Creator 0.2.0 installed in isolated Mac Studio. MCP panel discovery, native Metal Iris frames, edit, apply, save, neutral reset and reapply checked. Current branch still embeds version 5.2.1.",
       "evidence": [
         "tests/vivid/portrait_studio.py",
-        "docs/evidence/vivid-living-face-material.json",
+        "docs/evidence/vivid-living-face-playback.json",
         "docs/handoff/studio-html5/vivid-portrait-desktop.md"
       ]
     },
@@ -106,7 +106,7 @@
       "evidence": [
         "docs/agent-handoffs/vivid.md",
         "apps/studio-native/tests/StudioHumanLookSessionTests.cpp",
-        "docs/evidence/vivid-living-face-material.json"
+        "docs/evidence/vivid-living-face-playback.json"
       ]
     },
     "persistence": {
@@ -120,7 +120,7 @@
       "status": "pass",
       "note": "Material detail binding compiled for GLSL and MSL. Verified asymmetric and resting overrides, layered graph budget, neutral bake, native Metal portrait and isolated browser pixel changes.",
       "evidence": [
-        "docs/evidence/vivid-living-face-material.json",
+        "docs/evidence/vivid-living-face-playback.json",
         "tests/vivid/human_appearance.cpp",
         "docs/agent-handoffs/vivid.md"
       ]
@@ -131,7 +131,8 @@
       "evidence": [
         "tests/vivid/portrait_bench.cjs",
         "docs/evidence/vivid-living-face-material.json",
-        "docs/vivid.md"
+        "docs/vivid.md",
+        "docs/evidence/vivid-living-face-playback.json"
       ]
     },
     "platforms": {
@@ -150,7 +151,7 @@
       "status": "pass",
       "note": "Standalone MCP schema, save, rejected overwrite and reopen with --no-editor. Fledge scalar tests and CPU volume recovery exercised separately.",
       "evidence": [
-        "docs/evidence/vivid-living-face-material.json",
+        "docs/evidence/vivid-living-face-playback.json",
         "tests/vivid/portrait_mcp.py"
       ]
     },
@@ -164,14 +165,15 @@
         "docs/evidence/vivid-living-face-iris-90.png",
         "docs/evidence/vivid-living-face-omar-8.png",
         "docs/evidence/vivid-living-face-omar-90.png",
-        "docs/evidence/vivid-living-face-web.png"
+        "docs/evidence/vivid-living-face-web.png",
+        "docs/evidence/vivid-living-face-playback.json"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "Nine Mac CTests, MCP, layers, catalog, Studio typecheck and 127 web tests, linked Studio and Chrome edit benchmark on 6d8135d9b7.",
+      "note": "Nine Mac CTests, MCP, layers, catalog, Studio typecheck and 127 web tests, linked Studio and Chrome edit benchmark on 4056aa15f9.",
       "evidence": [
-        "docs/evidence/vivid-living-face-material.json"
+        "docs/evidence/vivid-living-face-playback.json"
       ]
     },
     "handoff": {
@@ -214,6 +216,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-material.json"
+    "docs/evidence/vivid-living-face-playback.json"
   ]
 }

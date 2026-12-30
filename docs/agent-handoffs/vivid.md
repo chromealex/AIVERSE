@@ -7041,3 +7041,30 @@ See docs/evidence/vivid-living-face-material.json for the clean command.
 Linked Studio, nine Mac CTests, MCP, layer edges, catalog, Studio typecheck,
 127 web tests and browser benchmark passed. Next review the remaining
 age-dependent skin program, native timing and held gesture behavior.
+
+### Continuous cheek recovery · 4056aa15f9
+
+Fledge manages fractional ticks and the recovery window. The existing
+cloth CPU and Metal steps use two stored positions to restore velocity.
+The native FaceContact adapter carries compression and tissue history
+per cheek. The portrait entity owns both streams, including re-grabs.
+See docs/vivid.md and demos/vivid-portrait for timing and pressure limits.
+
+Fledge passed 14/14. Native tick-by-tick against uninterrupted drag and
+release passed, including half ticks and re-grab. Metal batches of eight
+ticks matched CPU within 0.1 mm and 0.01 blanching. Mac cloth_runtime,
+vivid_face_shape and studio_facial_gpu passed. Layer audit passed.
+An early Chrome check during linking loaded mismatched JS and Wasm and
+failed to instantiate. Repeated after linking. Both cheeks differed
+from grip and rest during recovery and matched the original PNG exactly
+afterwards, cold and warm. During pulls all channel differences over
+14 levels were on the selected half. Nose miss, wet motion, freeze, dry
+reset, touchEnd, touchCancel and outside release passed. Chrome warned
+on non-cancelable touchcancel. No new captures published.
+
+See docs/evidence/vivid-living-face-playback.json for the clean command.
+Linked Studio, nine Mac CTests, MCP, layer edges, catalog, Studio typecheck,
+127 web tests and the Chrome edit and release benchmark passed.
+Next address age cues, native timings and mesh upload cost. Wet colour
+uses static pressure while runoff occupies the three material lanes.
+Studio still uses saved pressure. No broader platform claim.
