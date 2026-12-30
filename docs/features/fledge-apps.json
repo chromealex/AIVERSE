@@ -3,6 +3,9 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/combat.fdg",
+    "tests/fledge/modules/match_idle_test.fdg",
+    "docs/agent-handoffs/fledge-apps-match-idle.md",
     "docs/agent-handoffs/fledge-apps-planet-auto.md",
     "docs/agent-handoffs/fledge-apps-planet-float.md",
     "docs/agent-handoffs/fledge-apps-catalog-auto.md",

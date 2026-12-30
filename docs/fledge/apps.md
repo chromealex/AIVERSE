@@ -1332,3 +1332,9 @@ Select AUTO by validating the local Fledge view sources declared in rules
 and maps, including copies outside the repository. Compare C++ and Fledge
 saves and cross-loads in both modes. Keep simulation scripts, native
 extensions and untracked files out of the view-only selection.
+
+### Match step costs without casts or commands
+
+Avoid empty command batches and unnecessary per-unit expiry work. Preserve
+submission order, buff expiry boundaries and summon processing when no
+caster exists. Compare skirmish against the pre-switch Release executable.

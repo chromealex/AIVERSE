@@ -388,7 +388,7 @@ fn sys_abilities(g: game.Game) {
 		for i in 0..len(g.buffs.owner) {
 			if i>=len(g.buffs.owner) { break }
 			let b = pools.at(g.buffs, i)
-			pairs.drop_where(b.list, x => x.until<=tick)
+			if len(b.list)>0 { pairs.drop_where(b.list, x => x.until<=tick) }
 		}
 		for i in 0..len(g.summon.owner) {
 			if i>=len(g.summon.owner) { break }
@@ -401,6 +401,8 @@ fn sys_abilities(g: game.Game) {
 			}
 		}
 	}
+	// Buffs and summons can outlive their caster. The remaining passes only visit casters.
+	if len(g.ability_state.owner)==0 { return }
 	// auras: refreshed buffs around their owner
 	if tick%10==0 {
 		let hits: [AuraHit] = []

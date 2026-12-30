@@ -476,6 +476,7 @@ fn update_bot(r:Run,player:int,seed:long) {
 // What the computer players and the systems have given.
 fn _take_sent(r: Run) {
 	let all = r.g.sent
+	if len(all)==0 { return }
 	r.g.sent = []
 	for c in all { submit(r, c) }
 }
