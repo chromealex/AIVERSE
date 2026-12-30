@@ -8,6 +8,10 @@ from fledge_headless_float_catalog import compare
 
 ROOT = Path(__file__).resolve().parents[2]
 CASES = (
+    ("demos/client-command-controls", "maps/controls.json", "48f9a7453d00f0c3"),
+    ("demos/material-techniques", "maps/gallery.json", "81ce1cf95f14254d"),
+    ("demos/model-triplanar", "maps/gallery.json", "246eb082e553135f"),
+    ("demos/voce-speech", "maps/stage.json", "26d4d6054192410d"),
     ("demos/campaign-encounter", "maps/outpost.json", "b8cc4d4bcbfa29da"),
     ("demos/fog-memory", "maps/valley.json", "2eca384e22d3924e"),
     ("demos/fog-memory", "maps/hills.json", "2eca384e22d3924e"),

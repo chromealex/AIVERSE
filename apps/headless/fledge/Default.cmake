@@ -72,7 +72,11 @@ function(nemi_headless_default result)
         file(GLOB extensions CONFIGURE_DEPENDS "${NEMI_CONTENT_DIR}/scripts")
         file(GLOB actor_pack CONFIGURE_DEPENDS "${NEMI_CONTENT_DIR}/content.rpak")
         set(binding)
-        if(NEMI_FLEDGE_RULES AND IS_ABSOLUTE "${NEMI_FLEDGE_RULES}"
+        get_filename_component(_content_parent "${NEMI_CONTENT_DIR}" DIRECTORY)
+        if(extensions AND NOT NEMI_FLEDGE_RULES AND _content_parent STREQUAL "${PROJECT_SOURCE_DIR}/demos")
+            # headless_data checks the exact project, single view and all maps.
+            set(binding --view-only)
+        elseif(NEMI_FLEDGE_RULES AND IS_ABSOLUTE "${NEMI_FLEDGE_RULES}"
            AND EXISTS "${NEMI_FLEDGE_RULES}" AND "${NEMI_FLEDGE_RULES}" MATCHES "[.](fdg|json)$"
            AND NOT IS_DIRECTORY "${NEMI_FLEDGE_RULES}")
             set(binding --bound)

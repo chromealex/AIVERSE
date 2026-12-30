@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [View-only demo eligibility](../agent-handoffs/fledge-sim-view-only.md) | `apps/headless/fledge/Default.cmake`, `tools/fledge/headless_data.py` | Select standalone headless for four checked-in projects whose only extension is a named view script, with native save comparisons and a build-time guard |
 | [GameCore map and placement](../agent-handoffs/fledge-sim-core-map.md) | `game/game.fdg`, `game/game_core.fdg`, `game/match_setup.fdg` | Preserve the resolved match document and authored entity indices at setup, expose generated data to project modules and reject planet arrays for shared hosts |
 | [Worker path searches](../agent-handoffs/fledge-sim-path-workers.md) | `game/map_grid.fdg` | Apply the native lane bound to two and three deferred searches, observe actual concurrent path solves and compare the mixed match with serial execution |
 | [Voxel and HeroDuel registration](../agent-handoffs/fledge-sim-voxel-duel-services.md) | `game/voxel_match.fdg`, `game/battle_duel.fdg` | Nested VoxelHost and top-level HeroDuelModule lookup, command dispatch, rollback and save continuity |

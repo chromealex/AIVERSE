@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from unittest.mock import patch
 
 from fledge_headless_actor_content import pack
 
@@ -35,6 +36,47 @@ def compose(root):
     rules.write_text('{"include":["parts/base.json","parts/victory.json"]}')
 
 
+def view_inputs(base, repo):
+    # Exercise invalid edits on an isolated project, never the demo sources.
+    sys.path.insert(0, str(repo))
+    try:
+        from tools.fledge import headless_data
+    finally:
+        sys.path.pop(0)
+    demo = base.resolve() / "voce-speech"
+    fixture(demo)
+    scripts = demo / "scripts"
+    (scripts / "view").mkdir(parents=True)
+    view = "scripts/view/speech.fdg"
+    (demo / view).write_text("// view")
+    rules = demo / "rules.json"
+    rules.write_text(json.dumps({"viewScripts": [view]}))
+    manifest = demo / "game.json"
+    manifest.write_text(json.dumps({"module": "game", "rules": "rules.json",
+                                    "maps": [{"file": "maps/a.json"}, {"file": "maps/b.json"}]}))
+
+    def rejected():
+        try:
+            headless_data.inputs(demo, view_only=True)
+        except ValueError:
+            return
+        raise AssertionError("accepted an unapproved demo or extension")
+
+    rejected()  # A same-named external copy cannot opt in.
+    with patch.object(headless_data, "_DEMOS", demo.parent):
+        if view not in headless_data.inputs(demo, view_only=True):
+            raise AssertionError("view script missing from dependencies")
+        second = demo / "maps/b.json"
+        second.write_text('{"scripts":["scripts/logic.lua"]}')
+        rejected()
+        second.write_text("{}")
+        rules.write_text('{"viewScripts":["scripts/view/another.fdg"]}')
+        rejected()
+        rules.write_text(json.dumps({"viewScripts": [view]}))
+        (scripts / "extra.lua").write_text("-- unrelated")
+        rejected()
+
+
 def exercise(base, source):
     project, build = base / "custom game", base / "build"
     fixture(project)
@@ -51,7 +93,18 @@ def exercise(base, source):
         verify(expected, "-S", Path(__file__).with_name("fledge_headless_targets"), "-B", build,
                "-DEXPECT=TRACK", f"-DNEMI_CONTENT_DIR={project}", f"-DNEMI_FLEDGE_SOURCE={source}", *extra)
 
-    configure("ON")
+    # Only the checked-in projects have approved view scripts. Configure
+    # their real manifests and exercise the same-time build guard too.
+    repo = Path(__file__).resolve().parents[2]
+    view_inputs(base, repo)
+    for name in ("client-command-controls", "material-techniques", "model-triplanar", "voce-speech"):
+        actual = repo / "demos" / name
+        for mode in ("deterministic", "float"):
+            configure("ON", f"-DNEMI_CONTENT_DIR={actual}", "-DNEMI_NATIVE_DIR=", f"-DNEMI_NUMERIC_MODE={mode}")
+        verify("ON", "--build", build, "--target", "nemi_headless_data_check")
+        configure("OFF", f"-DNEMI_CONTENT_DIR={actual}", "-DNEMI_NATIVE_DIR=custom")
+    configure("ON", "-DNEMI_NATIVE_DIR=", "-DNEMI_NUMERIC_MODE=deterministic")
+
     configure("ON", "-DNEMI_NUMERIC_MODE=float")
     configure("OFF", "-DNEMI_NATIVE_DIR=custom")
     configure("ON", "-DNEMI_NATIVE_DIR=", "-DNEMI_NUMERIC_MODE=deterministic")
@@ -88,7 +141,6 @@ def exercise(base, source):
     os.utime(unit, ns=(stamp, stamp))
     # Exercise the build-time guard without relying on timestamp resolution.
     check = [sys.executable, "-B", "-m", "tools.fledge.headless_data", project, "--check"]
-    repo = Path(__file__).resolve().parents[2]
     if not subprocess.run(check, cwd=repo, capture_output=True).returncode:
         raise AssertionError("untracked script in included rules was accepted")
     time.sleep(2.1)

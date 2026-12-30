@@ -9,14 +9,38 @@ import sys
 from tools.fledge.build_battle import _document, _registrations, rule_fragments
 
 
-def inputs(root, *, bound=False, rules_map=None, index=None):
+# Script.cpp reads these files as viewScripts only. Keep the exception
+# local to the checked-in projects, including during build-time rechecks.
+_DEMOS = Path(__file__).resolve().parents[2] / "demos"
+_VIEWS = {
+    "client-command-controls": "controls.fdg",
+    "material-techniques": "distance.fdg",
+    "model-triplanar": "gallery.fdg",
+    "voce-speech": "speech.fdg",
+}
+
+
+def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False):
+    view_name = None
+    if view_only:
+        if (bound or root.parent != _DEMOS or root.name not in _VIEWS
+                or root.resolve(strict=True) != root):
+            raise ValueError("unapproved view project")
+        view_name = "scripts/view/" + _VIEWS[root.name]
     root = root.resolve(strict=True)
     if index is not None and (not bound or rules_map is not None):
         raise ValueError("invalid project rules index")
     if rules_map is not None and not bound:
         raise ValueError("map without binding")
     scripts = root / "scripts"
-    if not bound and scripts.exists():
+    if view_only:
+        view = scripts / "view"
+        file = root / view_name
+        if (scripts.is_symlink() or view.is_symlink() or file.is_symlink()
+                or not file.is_file() or list(scripts.iterdir()) != [view]
+                or list(view.iterdir()) != [file] or (root / "native").exists()):
+            raise ValueError("unexpected view demo inputs")
+    elif not bound and scripts.exists():
         raise ValueError("project extensions")
     native = root / "native"
     installer = native / "project_native.fdg"
@@ -74,7 +98,10 @@ def inputs(root, *, bound=False, rules_map=None, index=None):
             raise ValueError("requires additional project inputs")
         if doc.get("viewScripts"):
             views = doc["viewScripts"]
-            if not bound or not isinstance(views, list):
+            if view_only:
+                if name != "rules.json" or views != [view_name]:
+                    raise ValueError("unexpected view entry")
+            elif not bound or not isinstance(views, list):
                 raise ValueError("untracked view scripts")
             for view in views:
                 if not isinstance(view, str) or not re.fullmatch(r"scripts/[\w./ -]+[.](lua|fdg)", view):
@@ -111,6 +138,8 @@ def inputs(root, *, bound=False, rules_map=None, index=None):
         raise ValueError("missing rules name")
     fragments = rule_fragments(Path(first), lambda path: read(path.as_posix(), rules=True))
     docs = [doc for _, doc in fragments]
+    if view_only and (manifest.get("module") != "game" or view_name not in names):
+        raise ValueError("expected the demo view")
     base = [name for doc in docs for name in doc.get("scripts") or []]
     sequences = {}
     for entry in maps:
@@ -136,14 +165,15 @@ if __name__ == "__main__":
     parser.add_argument("--rules-map")
     parser.add_argument("--index", type=Path)
     parser.add_argument("--index-hash")
-    for flag in ("bound", "check", "installer", "ai"):
+    for flag in ("bound", "check", "installer", "ai", "view-only"):
         parser.add_argument("--" + flag, action="store_true")
     args = parser.parse_args()
     try:
         project = args.project
         if args.index_hash and (not args.index or hashlib.sha256(args.index.read_bytes()).hexdigest() != args.index_hash):
             raise ValueError("rule index changed")
-        names = inputs(project, bound=args.bound, rules_map=args.rules_map, index=args.index)
+        names = inputs(project, bound=args.bound, rules_map=args.rules_map, index=args.index,
+                       view_only=args.view_only)
         if args.check:
             for name, enabled in (("project_native.fdg", args.installer), ("project_ai.fdg", args.ai)):
                 if (project / "native" / name).is_file() != enabled:
