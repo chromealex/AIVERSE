@@ -14,10 +14,14 @@ SEND, UPGRADE, ABILITY = 12, 21, 30
 PAIRS = {"normal": ("normal", "normal"), **{k: CASES[k] for k in ("easy", "bishop", "ashley")}}
 
 
-def commands(path):
+def commands(path, floating):
     # Replay v3, game/replay.fdg. Validate the entire boundary between
     # variable-size commands and checksums, including optional arguments.
-    raw = replay_body(path)
+    if floating:
+        from fledge_headless_float_catalog import recording
+        raw, _ = recording(path.read_bytes())
+    else:
+        raw = replay_body(path)
     at = 8
 
     def read(fmt):
@@ -41,14 +45,14 @@ def commands(path):
             args, = read("I")
             at += 8 * args
     sums, = read("I")
-    assert sums == end // period and at + 12 * sums + 1 == len(raw) and raw[-1] == 0
+    assert sums == end // period and at + 12 * sums + 1 == len(raw) and raw[-1] == int(floating)
     for i in range(sums):
         tick, _ = read("IQ")
         assert tick == (i + 1) * period
     return end, f"{digest:016x}", totals
 
 
-def match(exe, templates, root, case, seats):
+def match(exe, templates, root, case, seats, floating):
     prepare(templates / "shroomwars", root, case, seats=seats)
 
     def run(*options):
@@ -62,7 +66,7 @@ def match(exe, templates, root, case, seats):
     lines = run("--record", "match.rpl", "--save", "mid.sav", "--save-at", str(SAVE_AT),
                 "--checksum-log", "match.log")
     result = next(s.split("  ")[0] for s in lines if s.startswith("Result: winner="))
-    end, digest, counts = commands(root / "match.rpl")
+    end, digest, counts = commands(root / "match.rpl", floating)
     print(case, result, end, digest, "sends", counts[SEND], "upgrades", counts[UPGRADE],
           "skills", counts[ABILITY], flush=True)
     assert "time limit" not in result and counts[SEND] > 10, case
@@ -91,12 +95,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("program", type=Path)
     parser.add_argument("templates", type=Path)
+    parser.add_argument("--float", action="store_true")
     args = parser.parse_args()
     exe = args.program.resolve(strict=True)
     total = Counter()
     for case, seats in PAIRS.items():
         with tempfile.TemporaryDirectory(dir=exe.parent) as tmp:
-            total.update(match(exe, args.templates.resolve(), Path(tmp), case, seats))
+            total.update(match(exe, args.templates.resolve(), Path(tmp), case, seats, args.float))
     assert total[UPGRADE] > 0 and total[ABILITY] > 0
     print("All four matches finished, replayed and resumed")
 

@@ -1061,3 +1061,6 @@ Bunker Wars acceptance switch. Run all ten BwAITests.inc cases through
 match_run and the project controller on the original Shroomwars data.
 Preserve the optional external game fixture and corrupt-seat rejection.
 Keep the separate mind suite and verify test registration in CMake.
+
+Float Bunker Wars standalone runner. Require complete matches, same-build
+replays, all checkpoint continuations and Bishop rollback before AUTO.

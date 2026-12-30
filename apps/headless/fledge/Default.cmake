@@ -54,7 +54,7 @@ function(nemi_headless_default result)
     elseif(name IN_LIST templates AND NEMI_CONTENT_DIR STREQUAL "${NEMI_TEMPLATES_DIR}/${name}")
         if(NOT NEMI_NATIVE_DIR AND NOT EXISTS "${_native_dir}/CMakeLists.txt")
             set(supported ON)
-        elseif(NEMI_NUMERIC_MODE STREQUAL "deterministic" AND name STREQUAL "shroomwars"
+        elseif(name STREQUAL "shroomwars"
                AND _native_dir STREQUAL "${PROJECT_SOURCE_DIR}/games/bunker-wars/native"
                AND NEMI_NATIVE_DIR STREQUAL _native_dir
                AND EXISTS "${_native_dir}/project_native.fdg"
