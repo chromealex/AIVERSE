@@ -70,6 +70,12 @@ FL_STATIC_ASSERT(offsetof(HeadlessFlags, luaTwinParity) == 126);
 FL_STATIC_ASSERT(offsetof(HeadlessFlags, requireTwins) == 127);
 FL_STATIC_ASSERT(offsetof(HeadlessFlags, playtestFrames) == 128);
 FL_STATIC_ASSERT(offsetof(HeadlessFlags, playtestTwin) == 129);
+typedef struct ActorBoundary { int64_t tick; bool verify; bool save; } ActorBoundary; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(ActorBoundary) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(ActorBoundary) == 8);
+FL_STATIC_ASSERT(offsetof(ActorBoundary, tick) == 0);
+FL_STATIC_ASSERT(offsetof(ActorBoundary, verify) == 8);
+FL_STATIC_ASSERT(offsetof(ActorBoundary, save) == 9);
 #ifndef FL_TYPE_fl_fn_int_long_ptr_long__long
 #define FL_TYPE_fl_fn_int_long_ptr_long__long
 typedef struct { int64_t (*fn)(void *ctx, int32_t, int64_t, void *, int64_t); void *ctx; } fl_fn_int_long_ptr_long__long;
@@ -95,6 +101,11 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_HeadlessFlags) == FL_ALIGNOF(int64_t));
 typedef struct { int64_t *ptr; int64_t len; } fl_arr_long;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_long) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_arr_ActorBoundary
+#define FL_TYPE_fl_arr_ActorBoundary
+typedef struct { ActorBoundary *ptr; int64_t len; } fl_arr_ActorBoundary;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ActorBoundary) == FL_ALIGNOF(int64_t));
+#endif
 
 /* the library: nemi_game_fdg_init is optional (the first call does it); see spec/export.md */
 #define FLEDGE_NEMI_GAME_FDG_ABI_VERSION 1u
@@ -116,6 +127,20 @@ fl_fn_int_long_ptr_long__long nemi_game_fdg_match(int32_t hooks, int32_t standar
 fl_arr_str nemi_game_fdg_options(fl_arr_str argv, fl_str project, fl_arr_HeadlessFlags flags);
 /* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
 fl_str nemi_game_fdg_group_sample(int32_t n, int64_t tick, int64_t rate, bool mean, bool histogram, fl_arr_long words, fl_arr_long near);
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_str nemi_game_fdg_actor_mode(bool record, bool generate);
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_arr_ActorBoundary nemi_game_fdg_actor_plan(int64_t tick, int64_t rate, int64_t seconds, bool verify, int64_t restore_at, bool save, int64_t save_at);
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_str nemi_game_fdg_actor_stall(int64_t elapsed_ns);
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_str nemi_game_fdg_actor_result(int32_t winner, int64_t tick, int64_t ms, uint64_t sum);
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_arr_str nemi_game_fdg_twin_plan(fl_str project, fl_str override_, fl_str manifest);
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_arr_str nemi_game_fdg_twin_ids(fl_str modules);
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_str nemi_game_fdg_twin_report(fl_str report, uint64_t seed, bool require_twins, fl_arr_long code);
 
 #ifdef __cplusplus
 }

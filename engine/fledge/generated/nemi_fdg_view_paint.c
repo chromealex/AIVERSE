@@ -216,7 +216,7 @@ char *mark = tn_mark();
 int64_t dr_1 = tn_del_in();
 int32_t t_2; if (__builtin_expect(__builtin_mul_overflow(v2, v3, &t_2), 0)) tn_panic(217, 16441671717, 0, 0);
 v5 = t_2;
-tn_arr * t_3 = tn_del_arr_fill(v5, &(uint8_t){ 0 }, 1, 5163, 16441671718);
+tn_arr * t_3 = tn_del_arr_fill(v5, &(uint8_t){ 0 }, 1, 5165, 16441671718);
 v6 = t_3;
 int32_t t_4 = v5;
 int64_t l_5 = v6->len; void *d_5 = (void *)v6->p;
@@ -244,7 +244,7 @@ if (__builtin_expect((uint64_t)t_12 >= (uint64_t)l_5, 0)) tn_panic(1, 1644167171
 
 }
 
-tn_arr * t_17 = tn_del_arr_fill(v5, &(float){ (32.0f) }, 4, 5159, 16441671720);
+tn_arr * t_17 = tn_del_arr_fill(v5, &(float){ (32.0f) }, 4, 5161, 16441671720);
 v8 = t_17;
 int32_t t_18 = v3;
 int64_t l_19 = v6->len; void *d_19 = (void *)v6->p;
