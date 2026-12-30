@@ -1,0 +1,63 @@
+// WorkshopIntent.h and TransmuteIntent.h. Select a proposal only. The game
+// still validates and executes submitted commands at the authoritative tick.
+use game/command
+use game/components
+use game/ecs_transmute_host as body
+use game/num
+use game/pools
+use game/script_commands as cards
+use game/workshop_actions as actions
+use mind_plans as mind
+
+const TRANSMUTE = 0xF102 // TransmuteMap.h
+struct Transfer { source, target_: pools.Entity, amount: num.Num, sequence: u64 }
+
+fn _choose(tree: mind.MindPlan, facts: u64) -> long {
+	let s = mind.no_sight()
+	s.facts = facts
+	let result = mind._decide(tree, s, none)
+	return result[0]==mind.FOUND&&result[3]==0 ? result[1] : 0
+}
+
+fn transmute(tree: mind.MindPlan, needs_mass: bool, player: int, request: Transfer, duration: long) -> command.Command? {
+	if _choose(tree, needs_mass ? 1 : 0)!=1 { return none }
+	let c = command.new_command()
+	c.player = player
+	c.type_ = TRANSMUTE
+	c.units = [request.source]
+	c.target_ = request.target_
+	c.param = body.ordinal_body_action(body.BodyAction.Transfer)
+	c.args_ = [long(body.ordinal_body_field(body.BodyField.Mass)), unchecked(long(num.bits(request.amount))), unchecked(long(request.sequence)), duration]
+	return c
+}
+
+// Graph labels are one-based. Neither sorting the script command table nor
+// changing the order of offers may renumber them.
+let labels = [
+	"chronos_move", "chronos_echo", "nexus_pulse", "oath_equip",
+	"forensics_interview", "glyph_learn", "glyph_toggle", "fold_cross",
+	"polaris_engage", "polaris_release", "resonance_drive", "resonance_stop",
+	"umbra_pin", "umbra_release", "fold_toggle", "palimpsest_break",
+	"palimpsest_restore", "parallax_far", "parallax_near"
+]
+
+fn workshop(tree: mind.MindPlan, defs: [cards.ScriptCommandDef], seat: int, tick: long, offers: [command.Command]) -> command.Command? {
+	if seat==0||len(offers)==0||len(offers)>len(labels) { return none }
+	let slots = array(len(labels), -1)
+	var facts: u64 = 0
+	for k in 0..len(offers) {
+		let c = offers[k]
+		if c.player!=seat||c.tick!=tick||c.type_!=components.CMD_SCRIPT||c.param<0||c.param>=len(defs) { return none }
+		let d = defs[int(c.param)]
+		if d.native!=actions.MODULE { return none }
+		var i = 0
+		while i<len(labels)&&labels[i]!=d.id { i++ }
+		if i==len(labels)||slots[i]>=0 { return none }
+		slots[i] = k
+		facts |= u64(1)<<i
+	}
+	let action = _choose(tree, facts)
+	if action<1||action>len(slots) { return none }
+	let index = slots[int(action)-1]
+	return index<0 ? none : command.clone_command(offers[index])
+}

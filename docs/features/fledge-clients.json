@@ -3,6 +3,10 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/example_intents.fdg",
+    "engine/fledge/game/director_delivery.fdg",
+    "tests/fledge/modules/example_intents_test.fdg",
+    "docs/agent-handoffs/fledge-clients-example-intents.md",
     "engine/fledge/game/strategic.fdg",
     "engine/fledge/game/strategic_match.fdg",
     "tests/fledge/modules/strategic_test.fdg",

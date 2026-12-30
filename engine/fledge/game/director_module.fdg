@@ -11,7 +11,7 @@ use game/ai_policy_parts as policy
 use game/command
 use game/components
 use game/encounters
-use game/events
+use game/director_delivery as delivery
 use game/game
 use game/game_core as core
 use game/game_data as units
@@ -23,7 +23,6 @@ use game/pairs
 use game/persistent_ecs as kept
 use game/pools
 use game/sides
-use game/simulation
 use game/vec
 use game_data as data
 use game_rows as doc
@@ -33,7 +32,7 @@ use rule_rows as rows
 use tension
 use world_saves
 
-const NATIVE = 105 // Components.h kEvNative
+const NATIVE = delivery.NATIVE
 const REST = 8201
 const CHALLENGE = 8202
 const REST_TICKS = 60
@@ -183,13 +182,9 @@ fn _attempt(g: game.Game, l: _Lab, e: ecs.Entity, channel: int, action: u64, act
 	}
 }
 
-fn _request(g: game.Game, l: _Lab, p: _Progress, cue: int) -> bool {
+fn _authorize(g: game.Game, l: _Lab, p: _Progress, cue: int) -> bool {
 	if !_computer(g, 2)||!_owns(g, l.anchor, 2) { return false }
-	if cue==tension.CHALLENGE {
-		if !_computer(g, 4)||!core.hostile(g, 2, 4)||p.spawned>=MOST||pools.alive(g.living, p.challenge)||!encounters.enc_wave_challenge_allowed(g, 2) { return false }
-	} else if cue!=tension.REST||!encounters.enc_request_wave_rest(g, 2, REST_TICKS) { return false }
-	events.emit(g, simulation.sim_event_with3(NATIVE, 2, l.director, pools.nobody(), cue==tension.REST ? REST : CHALLENGE))
-	return true
+	return cue!=tension.CHALLENGE||_computer(g, 4)&&core.hostile(g, 2, 4)&&p.spawned<MOST&&!pools.alive(g.living, p.challenge)
 }
 
 fn _propose(g: game.Game, l: _Lab, p: _Progress, actor: pools.Entity, from, to: int, offer: u64) -> bool {
@@ -227,15 +222,8 @@ fn _alliance(g: game.Game, l: _Lab, p: _Progress, actor: pools.Entity, from, to:
 fn _dispatch(g: game.Game, l: _Lab) {
 	if l.progress==none||encounters.encounter_config(g)==none { return }
 	let p = pairs.the(l.progress)
-	let e = pools.in_world(l.director)
-	let i = world.row(l.policy.intents, e)
-	let j = world.row(l.policy.inputs, e)
-	if i>=0&&j>=0&&l.policy.inputs.data[j].tick==g.tick&&l.policy.inputs.data[j].ready {
-		let out = l.policy.intents.data[i]
-		if out.accepted&&out.tick==g.tick&&out.cue!=0 {
-			_attempt(g, l, e, turns.DIRECTOR, u64(out.cue), () => _request(g, l, p, out.cue))
-		}
-	}
+	delivery.dispatch(g, l.minds, l.policy, l.stamps, l.director, 2, REST_TICKS, REST, CHALLENGE,
+		(actor, participant, cue) => _authorize(g, l, p, cue))
 	_alliance(g, l, p, l.anchor, 2, 3)
 	_alliance(g, l, p, l.partner, 3, 2)
 }

@@ -6,6 +6,8 @@ Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. R
 
 [Shared match cars](../agent-handoffs/fledge-clients-shared-cars.md) checks vehicle ownership across actor and grid saves.
 
+[Example AI proposals](../agent-handoffs/fledge-clients-example-intents.md) use the existing planning trees, command definitions and encounter gates.
+
 [Strategic campaigns](../agent-handoffs/fledge-clients-strategic.md) keep provinces, armies and factions in a separate world and play simulated battles through the shared match.
 
 [Tile layers](../agent-handoffs/fledge-clients-tile-layers.md) share the same layer reader for map preparation, editing and display.
@@ -84,6 +86,15 @@ rules as the systems of the match hold them: `encounters_reader`, `arsenal_reade
 for Studio. For the end of the port: reading takes 1.5 times as long as the C++ (traffic, 60,000 rules with their JSON: 1.27 s instead of 0.83 s).
 
 ## Ready, waits for its callers
+
+- `examples/native/income/Income.cpp`: `game/resource_goal.fdg`, `game/native_system.fdg` and `game/project_modules.fdg` for the static and live settings.
+- `examples/native/mechanics520/native/Workshop.cpp`: `game/workshop_module.fdg` in the project registry.
+- `examples/native/mechanics520/WorkshopIntent.h`: `game/example_intents.fdg` selects among offered script commands.
+- `examples/native/transmute/TransmuteIntent.h`: `game/example_intents.fdg` proposes a mass transfer. Execution remains with the command owner.
+- `examples/native/universal_ai/native/DirectorDelivery.h`: `game/director_delivery.fdg` and the existing encounter gates.
+- `examples/native/universal_ai_director/native/DirectorModule.h`: `game/director_module.fdg` stores and validates challenge and alliance progress.
+- `examples/native/world_processes/WorldProcessesModule.cpp`: `game/process_module.fdg` in the project registry.
+- `examples/native/world_processes/planet-demo/native/WorldProcessesModule.cpp`: the factory delegates to the demo's `project_native.fdg`. The optional physics host in `PlanetDemoModule.h` still requires native code.
 
 - `engine/game/Strategic.cpp`: `campaign.fdg`, `game/strategic.fdg` and `game/strategic_match.fdg`.
 - `engine/game/Strategic.h`: `game/strategic.fdg` and `campaign.fdg`.
