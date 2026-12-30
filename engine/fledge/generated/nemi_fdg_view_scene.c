@@ -505,15 +505,15 @@ char *mark = tn_mark();
 int64_t dr_1 = tn_del_in();
 int32_t t_2 = v0->len;
 v5 = t_2;
-tn_arr * t_3 = tn_del_arr_fill(v5, &(int32_t){ (-1) }, 4, 5160, 15334375770);
+tn_arr * t_3 = tn_del_arr_fill(v5, &(int32_t){ (-1) }, 4, 5163, 15334375770);
 v6 = t_3;
-tn_arr * t_4 = tn_del_arr_fill(v5, &(uint8_t){ 0 }, 1, 5167, 15334375771);
+tn_arr * t_4 = tn_del_arr_fill(v5, &(uint8_t){ 0 }, 1, 5170, 15334375771);
 v7 = t_4;
-tn_arr * t_5 = tn_del_arr_fill(v5, &(int32_t){ 0 }, 4, 5160, 15334375772);
+tn_arr * t_5 = tn_del_arr_fill(v5, &(int32_t){ 0 }, 4, 5163, 15334375772);
 v8 = t_5;
 tn_map * t_6 = tn_map_new(0);
 v9 = t_6;
-tn_arr * t_7 = tn_del_arr_new(0, 0, 4, 5160, 15334375774);
+tn_arr * t_7 = tn_del_arr_new(0, 0, 4, 5163, 15334375774);
 v10 = t_7;
 int32_t t_8 = v5;
 {
@@ -1749,8 +1749,8 @@ static inline void * f__long_at_fx_inbox(tn_arr * v0, int64_t v1) { return x_fdg
 static S_fx_inbox_InboxOfC * f_inbox_of_c(int32_t v0) {
 S_fx_inbox_InboxOfC * v1;
 S_fx_signals_Inbox * t_1 = f_inbox(v0);
-tn_arr * t_2 = tn_del_arr_fill(8, &(int64_t){ INT64_C(0) }, 8, 5164, 16760438809);
-tn_arr * t_3 = tn_del_arr_fill(16, &(int64_t){ INT64_C(0) }, 8, 5164, 16760438809);
+tn_arr * t_2 = tn_del_arr_fill(8, &(int64_t){ INT64_C(0) }, 8, 5167, 16760438809);
+tn_arr * t_3 = tn_del_arr_fill(16, &(int64_t){ INT64_C(0) }, 8, 5167, 16760438809);
 S_fx_inbox_InboxOfC * t_4 = tn_alloc(sizeof(S_fx_inbox_InboxOfC));
 t_4->f0 = t_1;
 t_4->f1 = t_2;
@@ -1923,7 +1923,7 @@ char *mark = tn_mark();
 int64_t dr_1 = tn_del_in();
 int32_t t_2 = v0->len;
 int32_t t_3; if (__builtin_expect(__builtin_mul_overflow(t_2, 8, &t_3), 0)) tn_panic(217, 16760438851, 0, 0);
-tn_arr * t_4 = tn_del_arr_fill(t_3, &(int64_t){ INT64_C(0) }, 8, 5164, 16760438851);
+tn_arr * t_4 = tn_del_arr_fill(t_3, &(int64_t){ INT64_C(0) }, 8, 5167, 16760438851);
 v2 = t_4;
 v3 = 0;
 tn_arr * t_5 = v0;
@@ -2065,7 +2065,7 @@ S_fx_signals_Inbox * t_1 = v0->f0;
 tn_arr * t_2 = t_1->f1;
 int32_t t_3 = t_2->len;
 v4 = t_3;
-tn_arr * t_4 = tn_del_arr_fill(v4, &(double){ (0.0) }, 8, 5165, 16760438870);
+tn_arr * t_4 = tn_del_arr_fill(v4, &(double){ (0.0) }, 8, 5168, 16760438870);
 v5 = t_4;
 if ((v4 > 0)) {
 void * t_5 = f__score_at(v5, INT64_C(0));
@@ -3185,7 +3185,7 @@ tn_arr * t_5 = tn_arr_slice(t_4, 0, (int64_t)v2, sizeof(S_fx_signals_Signal), -1
 v3 = t_5;
 tn_arr * t_6 = v0->f1;
 int32_t t_7 = t_6->len;
-tn_arr * t_8 = tn_del_arr_fill(t_7, &(uint8_t){ 0 }, 1, 5167, 21390950681);
+tn_arr * t_8 = tn_del_arr_fill(t_7, &(uint8_t){ 0 }, 1, 5170, 21390950681);
 v4 = t_8;
 int32_t t_9 = v2;
 int64_t l_10 = v4->len; void *d_10 = (void *)v4->p;
@@ -3232,7 +3232,7 @@ t_4 = (v3 == 0);
 if (t_4) {
 return v4;
 }
-tn_arr * t_5 = tn_del_arr_fill(v3, &(uint8_t){ 0 }, 1, 5155, 21390950693);
+tn_arr * t_5 = tn_del_arr_fill(v3, &(uint8_t){ 0 }, 1, 5158, 21390950693);
 v5 = t_5;
 int32_t t_6 = v3;
 int64_t l_7 = v5->len; void *d_7 = (void *)v5->p;
@@ -3260,7 +3260,7 @@ if (__builtin_expect((uint64_t)t_12 >= (uint64_t)l_7, 0)) tn_panic(1, 2139095069
 }
 
 int32_t t_16 = v3 < v1 ? v3 : v1;
-tn_arr * t_17 = tn_del_arr_fill(t_16, &(int32_t){ 0 }, 4, 5160, 21390950695);
+tn_arr * t_17 = tn_del_arr_fill(t_16, &(int32_t){ 0 }, 4, 5163, 21390950695);
 v7 = t_17;
 tn_arr * t_18 = v0->f1;
 tn_arr *x_19 = t_18;
@@ -3280,7 +3280,7 @@ o_19[i_19] = t_20;
 int32_t t_21 = v7->len;
 int32_t t_22 = f_rank_cue_graph(t_19, v5, v2, t_21, v7);
 v9 = t_22;
-tn_arr * t_23 = tn_del_arr_fill(v3, &(uint8_t){ 0 }, 1, 5167, 21390950697);
+tn_arr * t_23 = tn_del_arr_fill(v3, &(uint8_t){ 0 }, 1, 5170, 21390950697);
 v10 = t_23;
 int32_t t_24 = v9;
 {
