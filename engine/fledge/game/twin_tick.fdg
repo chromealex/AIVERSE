@@ -19,6 +19,7 @@ use game/twin_sandbox as sandbox
 use game/twin_ieee as ieee
 use game/twin_syntax as syntax
 use game/twin_profile as profile
+use game/twin_base as base
 
 const NIL = 0
 const INTEGER = 1
@@ -36,7 +37,7 @@ const TWIN_MEMORY = 64*1024*1024
 // NativeLua caps a VM at 64 MiB. Bound allocations from concatenation
 // before joining, including the case where a loop doubles a string.
 struct Strings { left:int }
-struct Initializers { hook:Hook, custom_text:bool }
+struct Initializers { hook:Hook, shadowed:{str:bool} }
 
 // A Lua table has identity independently of its backing row. A local
 // assignment aliases this object. Each state read wraps the row afresh.
@@ -55,6 +56,7 @@ struct Hook {
 	stderr:(fn(str))?
 	seed:u64
 	records:[Record]
+	meta:{int:Value}
 	logged:{str:bool}
 	bodies:{str:syntax.Node}
 	cmd:command.Command?
@@ -108,7 +110,7 @@ fn _check(node:syntax.Node,names:[str],depth:int) -> ! {
 		let tail = node.op=="item"||node.op=="set"||node.op=="store" ? 1 : 0
 		if len(node.text)>128||len(node.args)!=tail+(node.text=="" ? 1 : 0) { fail("invalid state key") }
 	}
-	if node.op=="var"&&node.text!="select"&&node.text!="tostring"&&node.text!="print"&&node.text!="assert"&&_resolve(names,node.text)=="" { fail("unknown local "+node.text) }
+	if node.op=="var"&&node.text!="select"&&node.text!="tostring"&&node.text!="print"&&node.text!="assert"&&!syntax.builtin(node.text)&&_resolve(names,node.text)=="" { fail("unknown local "+node.text) }
 	if node.op=="assign"&&_resolve(names,node.text)=="#"+node.text { fail("cannot reassign constant "+node.text) }
 	let mark = len(names)
 	if node.op=="targets" {
@@ -171,7 +173,7 @@ fn prepare(tree:syntax.Node,fields:{str:long}) -> Hook! {
 fn prepare_all(bodies:{str:syntax.Node},fields:{str:long}) -> Hook! {
 	let constants:{str:Value} = {}
 	let strings = Strings {left:TWIN_MEMORY}
-	let hook = Hook {profiler:none,remaining:profile.STEP,compiled:none,module_id:"",stderr:none,seed:0,records:[],logged:{},bodies,cmd:none,copy:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],constants,depth:0,line:0,budget:0,strings,available:strings.left,errors:0,last:""}
+	let hook = Hook {profiler:none,remaining:profile.STEP,compiled:none,module_id:"",stderr:none,seed:0,records:[],meta:{},logged:{},bodies,cmd:none,copy:none,units:none,args:none,results:[],extra:[],fields,arrays:{},locals:[],closures:[],constants,depth:0,line:0,budget:0,strings,available:strings.left,errors:0,last:""}
 	for name in keys(bodies) {
 		let names:[str] = []
 		if name=="script_command" { push(names,"id") }
@@ -179,11 +181,11 @@ fn prepare_all(bodies:{str:syntax.Node},fields:{str:long}) -> Hook! {
 		_check(body,names,0)?
 		if len(body.args)>0&&body.args[0].op=="file" {
 			let declarations = body.args[0].args
-			let scope = Initializers {hook,custom_text:false}
+			let scope = Initializers {hook,shadowed:{}}
 			for i in 0..len(declarations) {
 				let f = declarations[i]
 				if !_constant(f) {
-					if f.text=="tostring" { scope.custom_text = true }
+					scope.shadowed[f.text] = true
 					continue
 				}
 				if has(constants,f.text) { continue }
@@ -448,7 +450,8 @@ fn _initializer(node:syntax.Node,scope:Initializers) -> Value! {
 	if op=="single" { return _initializer(node.args[0],scope)? }
 	if op=="query"&&syntax.ieee(name) { return _at(_initial_ieee(node,scope)?,0) }
 	if op=="var"&&has(scope.hook.constants,name) { return scope.hook.constants[name] }
-	if op=="apply"&&name=="tostring"&&!scope.custom_text&&!has(scope.hook.constants,name) {
+	if op=="apply"&&(name=="tostring"||syntax.numeric(name))&&!has(scope.shadowed,name)&&!has(scope.hook.constants,name) {
+		if name!="tostring" { return base.scalar(name,_initial_values(node.args,1,scope,true)?)? }
 		let args = _initial_values(node.args,1,scope,false)?
 		return _text(_display(_at(args,0),false))
 	}
@@ -682,6 +685,13 @@ fn _apply(h:Hook,g:game.Game,node:syntax.Node) -> [Value]! {
 	let callee = _expr(h,g,node.args[0])?
 	let arguments = _values(h,g,node.args,1)?
 	if callee.kind!=FUNCTION { fail("attempt to call a non-function "+node.text) }
+	if callee.n== -5 {
+		if callee.text=="math.random" { return [sandbox.draw(g,arguments)?] }
+		if callee.text=="setmetatable"||callee.text=="getmetatable" {
+			return [base.metatable(h,callee.text,arguments)?]
+		}
+		return [base.scalar(callee.text,arguments)?]
+	}
 	if callee.n== -4 {
 		if len(arguments)==0 { fail("bad argument #1 to 'assert' (value expected)") }
 		if !_truth(arguments[0]) {
@@ -872,7 +882,9 @@ fn _evaluate(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 	if op=="length"||op=="index" {
 		let table = _expr(h,g,node.args[0])?
 		if op=="length" { return _number(_length(h,table)?) }
-		return _index(h,table,_expr(h,g,node.args[1])?)?
+		let key = _expr(h,g,node.args[1])?
+		let owner = len(h.meta)>0 ? (base.access(h,table,key,false)?) : table
+		return _index(h,owner,key)?
 	}
 	if op=="record" {
 		let result = _record(h,{})
@@ -930,6 +942,7 @@ fn _evaluate(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 			i--
 			if h.locals[i].name==name { return h.locals[i].value }
 		}
+		if syntax.builtin(name) { return Value {kind:FUNCTION,n:-5,text:name,items:none} }
 		if name=="assert" { return Value {kind:FUNCTION,n:-4,text:"",items:none} }
 		if name=="print" { return Value {kind:FUNCTION,n:-3,text:"",items:none} }
 		if name=="select" { return Value {kind:FUNCTION,n:-1,text:"",items:none} }
@@ -1115,7 +1128,9 @@ fn _multiple(h:Hook,g:game.Game,node:syntax.Node) -> ! {
 		let value = _at(values,i)
 		if place.target.op=="assign" { _assign(h,place.target.text,value)? }
 		else if let row = place.row {
-			_put(h,row,place.index??_nil(),value)?
+			let key = place.index??_nil()
+			let owner = len(h.meta)>0 ? (base.access(h,row,key,true)?) : row
+			_put(h,owner,key,value)?
 		} else { _store(h,place.target,place.index,value)? }
 	}
 }
@@ -1165,7 +1180,8 @@ fn _block(h:Hook,g:game.Game,body:syntax.Node) -> Flow! {
 			let table = _expr(h,g,node.args[0])?
 			let key = _expr(h,g,node.args[1])?
 			let value = _expr(h,g,node.args[2])?
-			_put(h,table,key,value)?
+			let owner = len(h.meta)>0 ? (base.access(h,table,key,true)?) : table
+			_put(h,owner,key,value)?
 		} else if node.op=="store"||node.op=="set" {
 			let index:Value? = node.text=="" ? (_expr(h,g,node.args[0])?) : none
 			let value = _expr(h,g,node.args[len(node.args)-1])?
@@ -1226,6 +1242,7 @@ fn invoke(h:Hook,g:game.Game,name,id:str,c:command.Command?) -> bool {
 	h.cmd = none
 	h.copy = none
 	h.records = []
+	h.meta = {}
 	h.units = none
 	h.args = none
 	h.results = []

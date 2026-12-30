@@ -1144,6 +1144,13 @@ Read the simulation seed, clock, player and economy snapshots. Compare
 resource transfers, team queries and snapshot isolation against
 [the original Lua game API](../agent-handoffs/fledge-clients-twin-economy.md).
 
+### Import simulation sandbox conversions and math
+
+Compare Script.cpp sbToNumber, openSimMath, sbPrint and the simulation
+metatable restrictions with the [imported hook implementation](../agent-handoffs/fledge-clients-twin-base.md).
+Exercise file constants, multiple results and the exact error stream in
+both numeric modes.
+
 ### Validate the selected headless module before generation
 
 Follow makeModule before reading generation inputs or overwriting a
