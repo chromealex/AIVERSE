@@ -18,7 +18,7 @@ def inputs(root):
         raise ValueError("unsupported native inputs")
     names = {}
 
-    def read(name):
+    def read(name, *, rules=False):
         # Output is a CMake list of project-relative dependencies. Never
         # interpolate user-provided CMake syntax or follow external inputs.
         if not isinstance(name, str) or not re.fullmatch(r"[\w./ -]+\.json", name):
@@ -33,7 +33,9 @@ def inputs(root):
             raise ValueError("expected object")
         if doc.get("nativeModules") and not installer.is_file():
             raise ValueError("missing project installer")
-        if any(doc.get(key) for key in ("scripts", "viewScripts", "include", "extends",
+        if "include" in doc and not rules:
+            raise ValueError("only rules use composition")
+        if any(doc.get(key) for key in ("scripts", "viewScripts", "extends",
                                        "$scriptSources", "plugins", "generate")):
             raise ValueError("requires additional project inputs")
         names[name] = None
@@ -43,7 +45,27 @@ def inputs(root):
     maps = manifest.get("maps")
     if manifest.get("module", "game") not in ("game", "voxel", "actor") or not isinstance(maps, list) or not maps:
         raise ValueError("unsupported manifest")
-    read(manifest.get("rules", "rules.json"))
+    # Match game_data._joined relative to each including document.
+    # Only collect dependencies here. The runtime owns merge and extends.
+    seen = set()
+
+    def visit(name):
+        doc = read(name, rules=True)
+        path = Path(name)
+        if path in seen:
+            raise ValueError("repeated rules fragment")
+        seen.add(path)
+        includes = doc.get("include", [])
+        if isinstance(includes, str):
+            includes = [includes]
+        if not isinstance(includes, list):
+            raise ValueError("expected include list")
+        for item in includes:
+            if not isinstance(item, str) or not item or Path(item).is_absolute():
+                raise ValueError("expected relative include")
+            visit(str(path.parent / item))
+
+    visit(manifest.get("rules", "rules.json"))
     for entry in maps:
         if not isinstance(entry, dict):
             raise ValueError("expected a map entry")

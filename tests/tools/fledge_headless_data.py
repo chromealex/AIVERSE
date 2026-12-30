@@ -23,6 +23,16 @@ def fixture(root):
                          {"type": "hall", "pos": [20, 10], "owner": 2}]}))
 
 
+def compose(root):
+    rules = root / "my rules.json"
+    fragments = root / "parts"
+    fragments.mkdir()
+    (fragments / "units.json").write_bytes(rules.read_bytes())
+    (fragments / "base.json").write_text('// composed rules\n{"include":"units.json"}')
+    (fragments / "victory.json").write_text('{"victory":{"mode":"survive","seconds":60}}')
+    rules.write_text('{"include":["parts/base.json","parts/victory.json"]}')
+
+
 def exercise(base, source):
     project, build = base / "custom game", base / "build"
     fixture(project)
@@ -61,10 +71,33 @@ def exercise(base, source):
     second.write_text(original)
     configure("ON")
     rules = project / "my rules.json"
+    original_rules = rules.read_bytes()
     for text in ('{"include":"more.json"}', '{"nativeModules":[{"id":"extra"}]}',
                  '{"viewScripts":["logic.lua"]}', '{'):
         rules.write_text(text)
         configure("OFF")
+    rules.write_bytes(original_rules)
+    compose(project)
+    configure("ON")
+    unit = project / "parts/units.json"
+    original_unit = unit.read_bytes()
+    stamp = unit.stat().st_mtime_ns
+    unit.write_text('{"scripts":["missing.lua"]}')
+    os.utime(unit, ns=(stamp, stamp))
+    # Exercise the build-time guard without relying on timestamp resolution.
+    check = [sys.executable, "-B", "-m", "tools.fledge.headless_data", project, "--check"]
+    repo = Path(__file__).resolve().parents[2]
+    if not subprocess.run(check, cwd=repo, capture_output=True).returncode:
+        raise AssertionError("untracked script in included rules was accepted")
+    time.sleep(2.1)
+    unit.touch()
+    verify("OFF", "--build", build, "--target", "selection_check")
+    for value in ("base.json", "../maps/a.json", "absent.json", [42], {"file": "units.json"}):
+        unit.write_text(json.dumps({"include": value}))
+        if not subprocess.run(check, cwd=repo, capture_output=True).returncode:
+            raise AssertionError("invalid dependency accepted")
+    unit.write_bytes(original_unit)
+    configure("ON")
     rules.write_text("{}")
     manifest = project / "game.json"
     original = manifest.read_text()

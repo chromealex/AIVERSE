@@ -1098,3 +1098,11 @@ in the Fledge CTest suite. Preserve native mutable-access checks.
 Run a native and a standalone client in the same room. Pass each
 server's recording through both headless executables and compare
 their deterministic final state. Exercise the standalone path in CTest.
+
+### Composed project rules
+
+Allow automatic desktop selection for external projects whose rules
+include other local JSON objects. Track transitive inputs in CMake and
+recheck the entire graph at build time. Keep unknown extensions, cycles,
+out-of-tree links and missing fragments outside AUTO. Compare a composed
+game against the native reader, including saves and replay.
