@@ -19,6 +19,9 @@ fn _log(line: str) {
 	_flush(c.null())
 }
 
+// CommunityLlmHost.cpp streams a filesystem::path through std::quoted.
+fn _ready(path: str) -> str = "Spool ready: \""+replace(replace(path,"\\","\\\\"),"\"","\\\"")+"\""
+
 fn _run(a: [str], build: str) -> files.Reply! {
 	if len(a)==2&&a[0]=="--replay" { return files.play(a[1],build) }
 	if len(a)!=6||a[0]!="--live" { return local.usage() }
@@ -32,7 +35,7 @@ fn _run(a: [str], build: str) -> files.Reply! {
 		spool.close(jobs)
 		fail("Cannot start advice session")
 	}
-	_log("Spool ready: "+jobs.path)
+	_log(_ready(jobs.path))
 	let reply = local.live(lab,pump,a[1],a[2],a[4],build,limit,_log,ms=>time.sleep(ms))
 	host.close(pump)
 	spool.close(jobs)

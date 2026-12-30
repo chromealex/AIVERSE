@@ -3,6 +3,9 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "apps/headless/fledge/community.fdg",
+    "tests/tools/fledge_community_host.py",
+    "docs/agent-handoffs/fledge-sim-community-cli.md",
     "tests/fledge/modules/script_moment_test.fdg",
     "docs/agent-handoffs/fledge-sim-script-moment.md",
     "engine/fledge/game/script_moment.fdg",
