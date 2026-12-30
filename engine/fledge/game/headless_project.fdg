@@ -25,8 +25,14 @@ fn _flow(rules: data.Node, on: int) {
 	data.put(rules, "movement", m)
 }
 
-fn _wish(module, rules_path, map_path, root: str, read: fn(str) -> str!, seed: u64, rate, delay: long, role: match_run.Role, flow, ways: int) -> match_setup.Wish! {
+// makeModule in apps/headless/main.cpp runs before --generate opens
+// the template or creates the map next to the recording.
+fn _require_module(module:str) -> ! {
 	if module!="game"&&module!="voxel" { fail("unknown module "+module) }
+}
+
+fn _wish(module, rules_path, map_path, root: str, read: fn(str) -> str!, seed: u64, rate, delay: long, role: match_run.Role, flow, ways: int) -> match_setup.Wish! {
+	_require_module(module)?
 	let asset: fn(str) -> str! = name => read(root+name)
 	let m = battle_map.prepare(read(map_path)?, asset)?
 	let rules = actor_project.rules_of(rules_path, read)?
@@ -40,6 +46,7 @@ fn _wish(module, rules_path, map_path, root: str, read: fn(str) -> str!, seed: u
 fn source(a: cli.Args, read: fn(str) -> str!) -> str! {
 	let root = a.project+"/"
 	let manifest = data.parse(read(root+"game.json")?)?
+	_require_module(data.text_in(manifest,"module","game"))?
 	return _source(a, manifest)?
 }
 
@@ -56,6 +63,7 @@ fn prepare(a: cli.Args, read: fn(str) -> str!) -> Prepared! {
 	let root = a.project+"/"
 	let manifest = data.parse(read(root+"game.json")?)?
 	let module = data.text_in(manifest, "module", "game")
+	_require_module(module)?
 	let rules_path = root+data.text_in(manifest, "rules", "rules.json")
 	let map_path = a.generated_path!="" ? a.generated_path : _source(a, manifest)?
 	let wish = _wish(module, rules_path, map_path, root, read, a.seed, 20, 2, match_run.Role.Offline, a.bench_flow, a.planet_hpa)?

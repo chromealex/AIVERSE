@@ -1144,6 +1144,12 @@ Read the simulation seed, clock, player and economy snapshots. Compare
 resource transfers, team queries and snapshot isolation against
 [the original Lua game API](../agent-handoffs/fledge-clients-twin-economy.md).
 
+### Validate the selected headless module before generation
+
+Follow makeModule before reading generation inputs or overwriting a
+recording’s map. Check rejection and precedence for [combined CLI
+modes](../agent-handoffs/fledge-clients-headless-generation-guard.md).
+
 ### Sample imported hooks during normal matches
 
 Honor NEMI_LUA_PROFILE and its period, threshold, line and split settings.

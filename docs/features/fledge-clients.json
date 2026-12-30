@@ -3,6 +3,8 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/headless_generation_guard_test.fdg",
+    "docs/agent-handoffs/fledge-clients-headless-generation-guard.md",
     "engine/fledge/game/twin_profile.fdg",
     "tests/fledge/modules/twin_profile_test.fdg",
     "docs/agent-handoffs/fledge-clients-twin-profile.md",

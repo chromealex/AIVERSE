@@ -1,0 +1,55 @@
+use game/headless_cli as cli
+use game/headless_generate as generation
+use game_data as data
+use headless_options as options
+
+fn _read(calls:[str],path:str) -> [u8]! {
+	push(calls,path)
+	if path=="p/game.json" { return data.bytes_of(@"{""module"":""invalid"",""maps"":[{""file"":""map.json""}]}") }
+	if path=="p/map.json" { return data.bytes_of(@"{""size"":[8,8],""players"":[{},{}]}") }
+	fail("missing "+path)
+}
+
+fn _write(files:{str:str},path:str,bytes:[u8]) -> bool {
+	files[path] = str(bytes)
+	return true
+}
+
+fn _args(extra:[str]) -> [str] {
+	let args=["--generate","isles","--record","rep","--max-seconds","0"]
+	for arg in extra { push(args,arg) }
+	return args
+}
+
+test "headless generation guard rejects an unknown module before touching a recording" {
+	let cases:[[str]]=[[],["--softlock","s"],["--playtest","p"],["--gen-params","[].."],["--map","missing"]]
+	for extra in cases {
+		let files={"rep.map.json":"old-map"}
+		let calls:[str]=[]
+		let reply=cli.run(_args(extra),"p","test",path=>_read(calls,path),(path,bytes)=>_write(files,path,bytes))
+		assert reply.code==2&&reply.error=="error: unknown module invalid"&&reply.out==""
+		assert len(files)==1&&files["rep.map.json"]=="old-map"
+		assert len(calls)>0&&!any(calls,s=>s!="p/game.json")
+	}
+}
+
+test "headless generation guard does not change higher priority modes" {
+	let cases=[["--desync-diff","m","n"],["--replay","absent"],["--verify-restore-at","0"],["--desync-diff","m"]]
+	let errors=["desync diff: cannot open desync report","replay: cannot open absent",options.CONFLICT,""]
+	for i in 0..len(cases) {
+		let calls:[str]=[]
+		let files={"rep.map.json":"old-map"}
+		let reply=cli.run(_args(cases[i]),"p","test",path=>_read(calls,path),(path,bytes)=>_write(files,path,bytes))
+		assert reply.code==2&&reply.error==errors[i]&&reply.out==""
+		assert len(files)==1&&files["rep.map.json"]=="old-map"&&!contains(calls,"p/game.json")
+	}
+}
+
+test "headless generation guard keeps both GameCore module names and the omitted default" {
+	for manifest in ["{}",@"{""module"":""game""}",@"{""module"":""voxel""}"] {
+		let files={"rep.map.json":"old-map"}
+		let a=options.parse(_args(["--map","map.json"]),"p")?
+		generation.stage(a,path=>data.bytes_of(path=="p/game.json" ? manifest : "{}"),(path,b)=>_write(files,path,b))?
+		assert a.generated_path=="rep.map.json"&&contains(files[a.generated_path],"isles")
+	}
+}
