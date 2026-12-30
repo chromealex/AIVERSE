@@ -6,6 +6,8 @@ Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. R
 
 [Shared match cars](../agent-handoffs/fledge-clients-shared-cars.md) checks vehicle ownership across actor and grid saves.
 
+[Careers and commerce](../agent-handoffs/fledge-clients-town-accounts.md) preserve player progress, external accounts and property through match archives and JSON transfers.
+
 [Voxel server](../agent-handoffs/fledge-clients-voxel-server.md) reads the project and admits UDP and WebSocket players to the voxel session.
 
 [Voxel sessions](../agent-handoffs/fledge-clients-voxel-session.md) handle the protocol handshake, authoritative steps, world replication and movement prediction over the shared connection interface.
@@ -78,6 +80,9 @@ rules as the systems of the match hold them: `encounters_reader`, `arsenal_reade
 for Studio. For the end of the port: reading takes 1.5 times as long as the C++ (traffic, 60,000 rules with their JSON: 1.27 s instead of 0.83 s).
 
 ## Ready, waits for its callers
+
+- `engine/game/Commerce.cpp`: `game/commerce.fdg`, `game/commerce_reader.fdg`, `game/town_setup.fdg` and `game/carrying_over.fdg`.
+- `engine/game/Career.cpp`: `game/career.fdg`, `game/career_reader.fdg`, `game/town_setup.fdg` and `game/carrying_over.fdg`.
 
 - `games/voxel-sandbox/native/Project.h`: `game/voxel_server.fdg`
 - `games/voxel-sandbox/apps/server.cpp`: `game/voxel_server.fdg` and the voxel server Fledge entry point.
