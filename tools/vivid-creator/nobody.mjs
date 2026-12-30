@@ -341,7 +341,23 @@ async function groomForExport() {
     {name:'Lashes', colour:[0.018,0.012,0.009], strands:[]}
   ];
   const sample = (a,b,c,u,v) => (1-u-v)*a+u*b+v*c;
-  function collect({tel},count,young) {
+  // The extra table begins with the young scalp but also contains
+  // separate stubble and late-life curls after the brow/lash records.
+  const youngScalp=gencSac(roots.genc);
+  // Estimate the shadow of the complete young hairline before reducing
+  // the mesh. The 128px age mask deliberately softens this transition.
+  // Accumulate projected area in the 400mm atlas, smoothing over 1.6mm.
+  const fringe=new Float32Array(512*512);
+  function castRoot(u,v,area) {
+    const x=512*u-0.5,y=512*v-0.5;
+    const gain=area/(8*Math.PI*(400/512)**2);
+    for(let j=Math.max(0,Math.ceil(y-5));j<=Math.min(511,y+5);j++) {
+      const row=gain*Math.exp(-((y-j)**2)/8);
+      for(let k=Math.max(0,Math.ceil(x-5));k<=Math.min(511,x+5);k++)
+        fringe[512*j+k]+=row*Math.exp(-((x-k)**2)/8);
+    }
+  }
+  function collect({tel},count,extra) {
     const half = new Float16Array(tel.buffer,tel.byteOffset,tel.byteLength/2);
     const signed = new Int16Array(tel.buffer,tel.byteOffset,tel.byteLength/2);
     for (let i=0;i<count;i++) {
@@ -349,19 +365,33 @@ async function groomForExport() {
       const hair=type===TUR.sac, beard=type===TUR.sakal, brow=type===TUR.kas;
       const lash=type===TUR.kirpikUst || type===TUR.kirpikAlt;
       if (!(hair || beard || brow || lash)) continue;
-      const stride=hair ? 8 : beard ? 5 : 1;
-      if (i%stride) continue;
+      const young=extra && i<youngScalp;
+      const cluster=tel[o+11];
+      const stubble=extra && beard && (cluster===2 || cluster===3);
+      const elder=extra && !young && cluster===4 && (hair || beard);
+      if (extra && !young && !stubble && !elder) continue;
       const tri=3*tel[o], a=indices[tri], b=indices[tri+1], c=indices[tri+2];
       const u=(tel[o+1]&65535)/65535, v=(tel[o+1]>>>16)/65535;
       const mixAttr = (array,k) => sample(array[3*a+k],array[3*b+k],array[3*c+k],u,v);
       const y=mixAttr(head.konum,1), z=mixAttr(head.konum,2);
-      const grey=!young && !lash && Boolean(roots.kok.ak[i]);
+      if (young) {
+        const coord=k=>sample(uv[2*a+k],uv[2*b+k],uv[2*c+k],u,v);
+        castRoot(coord(0),coord(1),half[f+8]*2*half[f+9]*0.001);
+      }
+      // Retain more of the visible hairline than the back of the head.
+      // Select by the packed seed, independent of the source sort order.
+      const seed=tel[o+7]>>>16;
+      const stride=elder ? 1 : hair ? (z>0 ? 5 : 12) : beard ? 2 : 1;
+      if (seed%stride) continue;
+      const grey=elder ? (beard || half[f+12]<0.16) :
+        !extra && !lash && Boolean(roots.kok.ak[i]);
       // One ribbon represents several subpixel hairs. Preserve projected
       // coverage as roots are decimated for the preview.
-      const radius=half[f+9]*1e-6*(hair ? stride : beard ? 3 : lash ? 3.2 : 2.4);
+      const radius=half[f+9]*1e-6*(elder ? 2.1 : hair ? Math.min(stride,8) : beard ? 2 : lash ? 3.2 : 2.4);
       const length=half[f+8]*0.001;
       if (!(length>0 && radius>0)) continue;
-      const steps=lash ? 8 : brow ? 4 : beard ? 2 : 3;
+      // Submillimetre stubble needs only one segment at portrait scale.
+      const steps=lash ? 8 : elder ? 5 : brow ? 4 : beard ? (length<0.0018 ? 1 : 2) : 3;
       const falloff=Math.max(0,Math.min(1,(0.108-y-0.014*Math.max(0,z/0.05))/0.03));
       function trace(age,points,normals) {
         const [p,n] = poses.get(age);
@@ -372,8 +402,9 @@ async function groomForExport() {
         const axis=bir(cik(tangent,kat(normal,nok(tangent,normal))));
         const side=vek(normal,axis);
         // Finer coverage for the young hairline and the sparse elder crown.
-        const visibility=young ? (age<=24 ? 1 : 0) : beard ?
-          ({8:0,24:0.72,58:1,90:0.24})[age] : lash ? 1 : brow ?
+        const visibility=elder ? Number(age===90) : stubble ? Number(age===24) :
+          young ? Number(age<=24) : beard ?
+          ({8:0,24:0,58:1,90:0.24})[age] : lash ? 1 : brow ?
           ({8:0.55,24:1,58:1,90:0.58})[age] :
           age===90 ? falloff*(grey ? 1 : 0.25) : (grey && age<=24 ? 0.15 : 1);
         const size=Math.max(0.001,visibility);
@@ -383,11 +414,14 @@ async function groomForExport() {
           const t=k/steps, angle=half[f+6]+span*t*half[f+10];
           const dir=bir(top(top(kat(axis,Math.cos(angle)),kat(normal,Math.sin(angle))),kat(side,span*t*half[f+11])));
           if (k) pos=top(pos,kat(dir,span/steps));
-          const width=radius*size*(1-0.78*t*t);
+          // kil.wgsl yaricapi keeps scalp fibres cylindrical.
+          const width=radius*size*(hair ? 1 : 1-(beard ? 0.72 : 0.78)*t*t);
           const across=bir(vek(dir,Math.abs(dir[2])<0.98 ? [0,0,1] : normal));
+          // Approximate a rounded strand with two edge normals.
+          const facing=bir(vek(across,dir));
           for (const sign of [-1,1]) {
             points.push(...top(pos,kat(across,width*sign)));
-            normals.push(...normal);
+            normals.push(...(hair || beard ? bir(top(facing,kat(across,sign*0.65))) : normal));
           }
         }
       }
@@ -395,7 +429,7 @@ async function groomForExport() {
     }
   }
   collect(roots,roots.kok.sayi,false);
-  collect(roots.genc,gencSac(roots.genc),true);
+  collect(roots.genc,roots.genc.kok.sayi,true);
   function geometry(group,age) {
     const points=[], normals=[], triangles=[];
     for (const {steps,trace} of group.strands) {
@@ -415,7 +449,8 @@ async function groomForExport() {
       const j=4*((y>>2)*128+(x>>2)), second=j+4*128*128;
       const coverage=mask[child ? second+3 : j+3]/255;
       const q=4*((y>>1)*256+(x>>1));
-      const density=young ? 1.65*coverage*young : shadow.tau[q]/255*tau;
+      const density=young ? Math.max(1.65*coverage,Math.min(2,fringe[y*512+x]))*young :
+        shadow.tau[q]/255*tau;
       const transmission=young ? 0.02 : grey+(1-grey)*shadow.tau[q+1]/255;
       const hair=Math.exp(-1.83*density);
       const dark=1-shadow.kok[4*(y*512+x)+k]/255;

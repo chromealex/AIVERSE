@@ -1543,12 +1543,23 @@ base=build/nb-portrait/live
   --asset "$base/asset.json" --appearance "$base/24.json"
 ```
 
-The optional groom keeps every eighth scalp root and every fifth beard
-root, plus brows and lashes. Each glTF ribbon uses the source triangle,
-barycentric coordinates, tangent, length, radius and curvature. The age
-targets approximate thinning and the atlas includes root shadows.
-The exported geometry has no strand simulation. Use this only for the
-matching topology. Generation can take several minutes.
+The optional groom samples scalp roots by their packed seed. It takes
+roughly one in five in front and one in twelve behind, half of the beard,
+the base brows and lashes and the elder scalp curls and moustache.
+The 24-year stubble comes from its own source roots. The 8-year face
+has no visible beard. Each ribbon follows the source triangle, root
+coordinates, direction, length, radius and curvature through age morphs.
+The preview keeps the scalp width along the fibre, tapers beard tips
+and approximates rounded strands with two edge normals. The young
+hairline casts a diffuse shadow into the atlas using the full set of
+roots before sampling. Use only with the matching topology. The export
+takes several minutes and the ribbons have no runtime strand simulation.
+
+Run `node tests/vivid/nobody_groom.mjs build/nb-portrait` to check the
+four anchor meshes. An optional second directory selects an earlier
+full export from before the hairline pass. The test compares geometry
+outside the groom, both eye textures and the older pigment tiles byte
+for byte, and checks shadow coverage on the young tiles.
 
 The optional `--shirt` runs the source CPU fitting pass for TISORT.
 It culls covered torso triangles and samples the original spline rows

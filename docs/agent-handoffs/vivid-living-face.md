@@ -93,3 +93,10 @@ Test the measured material roles through edit, save and reload.
 Check camera fixation from the age-adjusted sockets on the measured
 head and the shared Eyes mesh. Keep the lid rims and the rest of the
 face still. Exercise a voluntary glance and exact reset through InputFlow.
+
+### Age-specific hair coverage
+
+Read the auxiliary Nobody root sets beyond the initial hair prefix.
+Check the 24-year stubble, elder curls and moustache, plus front and
+temple coverage. Compare the four anchors against the gaze pass, check
+geometry outside the groom, payload size and cold and warm interaction.
