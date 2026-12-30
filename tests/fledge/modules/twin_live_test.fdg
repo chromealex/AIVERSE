@@ -82,3 +82,30 @@ test "live twin invalid command edits cannot index compiled income stock" {
 	native.command(r.g.core.native,c)
 	assert _edit(r,"static")==run.EditResult.Ok
 }
+
+test "live twin type lookup and lazy conditions follow the Lua hook" {
+	let r = _match("")?
+	let source = "function tick(s) "+
+		"if twin.type_name(-1) then error('negative') "+
+		"elseif twin.type_name(4294967296) then error('large') "+
+		"elseif not s.v.count and twin.type_name(0)=='pawn' then s.v.count=0 "+
+		"else s.v.count=(s.v.count or error('zero'))+1 end "+
+		"s.v.total=false and error('lazy') or s.v.count + -2*3 "+
+		"s.v.value=not false and 0 or 9 end"
+	assert _edit(r,source)==run.EditResult.Ok
+	let fields = r.g.core.native.entries[0].fields
+	for i in 0..3 {
+		assert run.step(r)
+		assert fields["count"]==i&&fields["total"]==i-6&&fields["value"]==0
+	}
+	if let h = twin_hook.status(r.g,"income") { assert h.errors==0 } else { assert false }
+}
+
+test "live twin rejects malformed and excessive conditional chains" {
+	let r = _match("")?
+	for bad in ["if true then else elseif true then end","if true then elseif end","if not then end",
+		"s.v.x=1 and","s.v.x="+join(array(50,"not "),"")+"true",
+		"if false then "+join(array(50,"elseif false then "),"")+"end"] {
+		assert _edit(r,"function tick(s) "+bad+" end")==run.EditResult.Refused
+	}
+}

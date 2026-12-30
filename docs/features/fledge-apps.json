@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-hook-conditions.md",
+    "engine/fledge/game/twin_api.fdg",
     "tests/fledge/modules/twin_live_test.fdg",
     "docs/agent-handoffs/fledge-apps-live-twins.md",
     "tests/fledge/modules/twin_commands_test.fdg",

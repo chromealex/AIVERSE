@@ -186,6 +186,10 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 		if name=="fx.rawof" { return _number(_raw(arg)?) }
 		let n = _integer(arg)?
 		if name=="game.player_alive" { return _bool(api.player_alive(g,n)?) }
+		if name=="twin.type_name" {
+			if let id = api.type_name(g,n) { return _text(id) }
+			return _nil()
+		}
 		if name=="twin.resource_name" {
 			if let id = api.resource_name(g,n) { return _text(id) }
 			return _nil()
@@ -201,6 +205,13 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 		fail("unsupported call "+name)
 	}
 	let left = _expr(h,g,node.args[0])?
+	if op=="not" { return _bool(!_truth(left)) }
+	if op=="neg" { return _op("-",_number(0),left)? }
+	// Lua returns the selected operand, including zero and empty strings.
+	if op=="and"||op=="or" {
+		if _truth(left)==(op=="or") { return left }
+		return _expr(h,g,node.args[1])?
+	}
 	let right = _expr(h,g,node.args[1])?
 	return _op(op,left,right)?
 }

@@ -650,3 +650,9 @@ maps per module. Only the script command passes a definition name.
 Register lua:<id> only for modules implementing the legacy state contract.
 Capture compiled handlers before applying project overlays. Test replacement,
 return to static, rollback, replay and restoration into a fresh match.
+
+### Imported hook conditions
+
+Match NativeLua type lookups and Lua integer conditions in the multi-hook
+importer. Check missing indices, operand selection and skipped expressions
+with the real income owner. Keep the single-tick parser contract unchanged.

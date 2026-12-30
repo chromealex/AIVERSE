@@ -29,6 +29,12 @@ fn resource_name(g: game.Game, index: long) -> str! {
 	return resources[int(index)].id
 }
 
+fn type_name(g: game.Game, index: long) -> str? {
+	let types = core.rules(g).types
+	if index<0||index>=len(types) { return none }
+	return types[int(index)].id
+}
+
 fn give(g: game.Game, slot: long, resource: str, raw: long) -> ! {
 	if slot<1||slot>254||outside.script_player_info_at(g,slot)==none { fail($"unknown player {slot}") }
 	let index = defs.find_resource(core.rules(g),resource)
