@@ -7572,3 +7572,29 @@ These are same-view luminance checks only. Chrome reproduced
 No changes to native rendering or the Iris rig. Next address the
 temple and hairline, eye reflections and skin microdetail. Additional
 identities, tool coverage and release gates remain open.
+
+## Measured corneal window · 2026-12-30
+
+On feature/vivid60-nobody, 80bdc2966b changes HumanMaterials.cpp
+and the GLSL and Metal paths in engine/render/ModelShaders.h.
+Negative eye fixedLight.z carries the studio box half-width divided
+by distance. Measured eyes use xy for pupil remapping. The reflection
+tracks the view and key and softens with footprint and roughness.
+The partial socket factor changed from 0.46 to 0.62. This approximates
+the source window. It does not ray trace lashes or tear fluid.
+
+See tests/vivid/portrait_cornea.py and
+docs/evidence/vivid-living-face-cornea.json. Compared four Metal
+Creator frames to the previous model. Both eye rectangles changed
+and the surrounding image stayed fixed. Chrome at both densities
+showed motion in both highlights for gaze and key rotation, loss of
+the bright core on partial closure and five unchanged closed frames.
+An early comparison ran before the blink files existed. The completed
+captures passed. The first Creator run logged a slow resolve amid
+concurrent links. No startup or throughput improvement claimed.
+Signed Human Creator 0.2.0 passed Studio first frame, reset, age,
+cheek pressure, wetness, save, load and apply. Rebuilt Iris, repeated
+50 measured and 15 catalog frames and ran nine Mac tests.
+Additional patch error averaged 17.46 versus 18.87 in the preceding
+light revision. Next address skin microdetail and hairline coverage.
+Other identities, tool coverage and release gates are still open.

@@ -151,7 +151,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "On c2365ec6ac the measured web rig keeps the same light count and directional shadow map. Chrome blink draws reused programs at both densities. Age edits still link shaders.",
+      "note": "On 80bdc2966b the eye branch reuses the measured material row. No additional light or texture. Blink draws reused programs at both densities. Age edits still link shaders.",
       "evidence": [
         "tests/vivid/portrait_bench.cjs",
         "docs/evidence/vivid-living-face-material.json",
@@ -166,7 +166,8 @@
         "docs/evidence/vivid-living-face-complexion.json",
         "docs/evidence/vivid-living-face-strands.json",
         "docs/evidence/vivid-living-face-hair-light.json",
-        "docs/evidence/vivid-living-face-balance.json"
+        "docs/evidence/vivid-living-face-balance.json",
+        "docs/evidence/vivid-living-face-cornea.json"
       ]
     },
     "platforms": {
@@ -191,7 +192,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "The measured HTML5 demo uses one calibrated three-light rig for all ages. Both key extremes reverse the cheek brightness ordering. Iris retains its own lighting.",
+      "note": "The measured eye coat reflects a viewer-following studio window. Use the existing gaze, light and closure controls. The Iris shader path is unchanged.",
       "evidence": [
         "demos/vivid-portrait/README.md",
         "demos/vivid-portrait/main.cpp",
@@ -213,12 +214,13 @@
         "docs/evidence/vivid-living-face-complexion.json",
         "docs/evidence/vivid-living-face-strands.json",
         "docs/evidence/vivid-living-face-hair-light.json",
-        "docs/evidence/vivid-living-face-balance.json"
+        "docs/evidence/vivid-living-face-balance.json",
+        "docs/evidence/vivid-living-face-cornea.json"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "On c2365ec6ac compared exposure on four measured ages and replayed 50 measured frames plus 15 Iris captures. Nine Mac tests passed. The extra eight checks regressed at age 8.",
+      "note": "On 80bdc2966b checked Creator eye changes on four ages and Chrome reflection motion and occlusion at two densities. Reproduced 50 measured frames and 15 catalog frames. Nine Mac tests passed.",
       "evidence": [
         "docs/evidence/vivid-living-face-youth.json",
         "docs/evidence/vivid-living-face-relief.json",
@@ -231,7 +233,8 @@
         "docs/evidence/vivid-living-face-complexion.json",
         "docs/evidence/vivid-living-face-strands.json",
         "docs/evidence/vivid-living-face-hair-light.json",
-        "docs/evidence/vivid-living-face-balance.json"
+        "docs/evidence/vivid-living-face-balance.json",
+        "docs/evidence/vivid-living-face-cornea.json"
       ]
     },
     "handoff": {
@@ -274,6 +277,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-balance.json"
+    "docs/evidence/vivid-living-face-cornea.json"
   ]
 }
