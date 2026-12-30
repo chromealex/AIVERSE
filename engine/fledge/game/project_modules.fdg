@@ -14,6 +14,7 @@ use game/rule_scripts
 use game/selection_rules
 use game/wave_rules
 use game/waypoint_module
+use game/twin_hook
 use game/workshop_module
 use game_data as data
 use project_native
@@ -60,6 +61,7 @@ fn _install(r: match_run.Run, s: rule_scripts.Scripts, id: str, config,map_: dat
 		match_run.add(r, "native."+id, false, g => wave_rules.tick(g, id, fields))
 	} else {
 		fields = resource_goal.setup(r.g, id, config)?
+		if id=="income" { r.g.core.native.legacy_ticks[id] = true }
 		match_run.add(r, "native."+id, false, g => resource_goal.tick(g, id, fields))
 	}
 	push(r.g.core.native.entries, native.Entry {
@@ -74,6 +76,7 @@ fn attach(r: match_run.Run, s: rule_scripts.Scripts, rules,map_: data.Node, plac
 
 fn attach_with(r: match_run.Run, s: rule_scripts.Scripts, rules,map_: data.Node, placed: [pools.Entity], connect: fn(gather_module.Lab) -> gather_module.Hooks!) -> ! {
 	let list = data.member(rules, "nativeModules")
+	let start = len(r.g.core.native.entries)
 	if data.has_name(rules, "nativeModules")&&list.kind!=data.LIST { fail("nativeModules: expected an array") }
 	let ids: {str: bool} = {}
 	let commands: {int: bool} = {}
@@ -84,7 +87,6 @@ fn attach_with(r: match_run.Run, s: rule_scripts.Scripts, rules,map_: data.Node,
 		if has(ids, id) { fail(prefix+"duplicate id") }
 		ids[id] = true
 		if !project_native.handles(id)&&id!=process_module.ID&&id!="fogtour"&&id!="encounter"&&id!="courtyard"&&id!="selection_range"&&id!=workshop_module.ID&&id!="ai_gather_lab"&&id!="ai_director_lab"&&id!="ai_waypoints"&&!wave_rules.handles(id)&&!resource_goal.handles(id) { fail(prefix+"not compiled into this build") }
-		if data.text_in(item, "modTwin", "")!="" { fail(prefix+"Lua mod twins are unavailable in standalone matches") }
 		let config = data.has_name(item, "config") ? data.member(item, "config") : data.new_object()
 		if config.kind!=data.OBJECT { fail(prefix+"config must be an object") }
 		var command = 0
@@ -103,6 +105,17 @@ fn attach_with(r: match_run.Run, s: rule_scripts.Scripts, rules,map_: data.Node,
 			push(r.g.core.native.entries,entry)
 		} else {
 			_install(r,s,id,config,map_,command,placed,connect)?
+		}
+	}
+	// Resolve overlays after all module setup, as in NativeModules::load.
+	for i in 0..len(list.items) {
+		let source = data.text_in(list.items[i],"modTwin","")
+		if source=="" { continue }
+		let e = r.g.core.native.entries[start+i]
+		if let _ = twin_hook.install(r,e.id,source,e.fields) {
+			rule_scripts.say(r.g,"[mods] native module '"+e.id+"' runs the logic of a mod")
+		} else why {
+			rule_scripts.wrong(s,r.g.tick,"[mods] native module '"+e.id+"': mod logic skipped: "+why)
 		}
 	}
 	for c in s.commands {

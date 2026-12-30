@@ -2,7 +2,7 @@
 // Two independent games compare the compiled module to the legacy
 // tick imported from the project. Reject unsupported source before stepping.
 use game/clones
-use game/twin_syntax as syntax
+use game/twin_hook
 use game/twin_tick as tick
 use game/computer_player_host as bots
 use game/headless_project as projects
@@ -117,24 +117,6 @@ fn _compare(left,right:sim.Run,limit:u64,report:data.Node) -> ! {
 	}
 }
 
-fn _install(r:sim.Run,id,source:str,fields:{str:long}) -> tick.Hook! {
-	let h = tick.prepare(syntax.parse(source)?,fields)?
-	var at = -1
-	for i in 0..len(r.systems) {
-		if r.systems[i].name!="native."+id { continue }
-		if at>=0 { fail("ambiguous native tick") }
-		at = i
-	}
-	if at<0 { fail("no replaceable native tick") }
-	// Keep the declared order and pause policy. Replace only the right
-	// match's tick. Setup, command handlers and all other systems stay.
-	if has(r.g.core.native.legacy,id) { h.arrays = r.g.core.native.legacy[id] }
-	else { r.g.core.native.legacy[id] = h.arrays }
-	let before = r.systems[at]
-	r.systems[at] = sim.System {name:before.name,always:before.always,run:g=>tick.tick(h,g)}
-	return h
-}
-
 fn _bind(r:sim.Run,found:{str:str},read:fn(str)->str!,report:data.Node) -> {str:tick.Hook} {
 	let hooks:{str:tick.Hook} = {}
 	for e in r.g.core.native.entries {
@@ -144,7 +126,7 @@ fn _bind(r:sim.Run,found:{str:str},read:fn(str)->str!,report:data.Node) -> {str:
 			continue
 		}
 		if let source = read(found[id]) {
-			if let h = _install(r,id,source,e.fields) {
+			if let h = twin_hook.install(r,id,source,e.fields) {
 				hooks[id] = h
 				push(data.member(report,"twinned").items,data.text_of(id))
 			} else why {

@@ -2,6 +2,9 @@
 use encoding
 use fs
 use game/headless_cli as cli
+use game/headless_project as projects
+use game/match_run as run
+use headless_options as options
 use game_data as data
 use map_info
 use project_native as pulse
@@ -36,4 +39,31 @@ test "pulse parity command compares both original Lua twins tick by tick" {
 		}
 	}
 	fs.remove(project)?
+}
+
+fn _modded(source:str) -> run.Run! {
+	let rules = data.parse(map_info._read("pulse/rules.json")?)?
+	data.put(data.member(rules,"nativeModules").items[0],"modTwin",data.text_of(source))
+	let text = data.write(rules)
+	return projects.open(options.usual("pulse"),name=>name=="pulse/rules.json" ? text : map_info._read(name)?)?.run
+}
+
+test "pulse parity command uses composed mod logic and retains original on rejection" {
+	let v2 = map_info._read("twins/pulse_v2.twin.lua")?
+	let modded = _modded(v2)?
+	let broken = _modded("function tick(")?
+	let plain = _modded("")?
+	assert has(modded.g.core.native.legacy,"pulse")&&!has(broken.g.core.native.legacy,"pulse")
+	for i in 0..300 {
+		assert run.step(modded)&&run.step(plain)
+		assert modded.g.core.native.entries[0].fields["pulse"]==long(1+i/7)*196608
+		assert (run.state_checksum(modded)==run.state_checksum(plain))==(pulse.FACTOR==2)
+		if i<100 {
+			assert run.step(broken)
+			assert run.state_checksum(broken)==run.state_checksum(plain)
+		}
+	}
+	let fresh = _modded(v2)?
+	assert run.read(fresh,run.write(modded))==""
+	assert run.step(modded)&&run.step(fresh)&&run.checksum(modded)==run.checksum(fresh)
 }

@@ -1,0 +1,63 @@
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/rule_scripts as script
+use game/sides
+use game_data as data
+
+fn _match(id,source:str) -> run.Run! {
+	let rules = data.parse(@"{""resources"":{""gold"":{""kind"":""stock"",""start"":17}},""types"":{""pawn"":{""health"":{""max"":40}}},""victory"":{""mode"":""survive"",""seconds"":600}}")?
+	let entry = data.new_object()
+	data.put(entry,"id",data.text_of(id))
+	if source!="" { data.put(entry,"modTwin",data.text_of(source)) }
+	let modules = data.new_list()
+	push(modules.items,entry)
+	data.put(rules,"nativeModules",modules)
+	let m = setup.begin(setup.Wish {
+		rules:data.write(rules),map_:@"{""size"":[8,8],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[1,1]}]}",
+		seed:1,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+	})?
+	return m.run
+}
+
+test "mod tick replaces only the legacy tick and restores arrays across saves" {
+	let source = "function tick(s) s.a.log={game.tick(),s.v.amount} s.v.last=game.tick() end"
+	let r = _match("income",source)?
+	let plain = _match("income","")?
+	assert run.state_checksum(r)==run.state_checksum(plain)
+	assert run.step(r)&&run.step(plain)
+	assert run.state_checksum(r)!=run.state_checksum(plain)
+	assert sides.of(r.g,r.g.player_economy,1).stock[0]==num.of(17)
+	assert sides.of(plain.g,plain.g.player_economy,1).stock[0]==num.of(22)
+	let row = r.g.core.native.legacy["income"]
+	let fields = r.g.core.native.entries[0].fields
+	assert row["log"][0]==0&&fields["last"]==0
+	let snap = run.moment(r)
+	let fresh = _match("income",source)?
+	assert run.read(fresh,run.write(r))==""
+	assert run.step(r)&&run.step(fresh)&&run.checksum(r)==run.checksum(fresh)
+	assert row["log"][0]==1&&fields["last"]==1
+	run.go_back(r,snap)
+	assert row["log"][0]==0&&fields["last"]==0
+	assert run.step(r)&&run.checksum(r)==run.checksum(fresh)
+}
+
+test "mod tick leaves broken sources and typed systems on their original hooks" {
+	for id in ["income","idle_rules"] {
+		let r = _match(id,id=="income" ? "function tick(s)" : "function tick(s) error('bad') end")?
+		let plain = _match(id,"")?
+		assert !has(r.g.core.native.legacy,id)
+		assert any(pairs.the(script.of(r.g)).said,x=>x.wrong&&contains(x.text,"mod logic skipped"))
+		for _ in 0..3 {
+			assert run.step(r)&&run.step(plain)&&run.state_checksum(r)==run.state_checksum(plain)
+		}
+	}
+}
+
+test "mod tick reports runtime failures without invoking original payouts" {
+	let r = _match("income","function tick(s) error('bad') end")?
+	assert run.step(r)
+	assert sides.of(r.g,r.g.player_economy,1).stock[0]==num.of(17)
+	assert any(pairs.the(script.of(r.g)).said,x=>x.wrong&&contains(x.text,"tick: bad"))
+}

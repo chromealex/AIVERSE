@@ -94,6 +94,7 @@ fn install(r: run.Run,s: rule_scripts.Scripts,id: str,cfg,map_: data.Node,placed
 		fold:(before,payload) => _fold(g,payload), install:(state,live) => _reload(g,e,state,live) }
 	if !run.own(r,owner) { fail("native module 'pulse': live config target is invalid") }
 	g.core.native.reload[owner.target] = (config,saved) => _saved(g,config,saved)
+	g.core.native.legacy_ticks[id] = true
 	run.add(r,"native.pulse",false,world => _tick(world,fields))
 	return e
 }

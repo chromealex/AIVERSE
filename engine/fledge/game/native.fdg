@@ -19,6 +19,7 @@ struct Entry {
 struct NativeModules {
 	// Imported modules keep open scalar and array maps, unlike typed systems.
 	legacy: {str:{str:[long]}}
+	legacy_ticks: {str:bool}
 	hooks: long
 	entries: [Entry]
 	// Opt-in validators for native:<id> owners. The expected configs exist
@@ -27,7 +28,7 @@ struct NativeModules {
 	expected: {str:str}
 }
 
-fn new_native_modules() -> NativeModules = NativeModules { legacy:{}, hooks: 0, entries: [], reload:{}, expected:{} }
+fn new_native_modules() -> NativeModules = NativeModules { legacy:{}, legacy_ticks:{}, hooks: 0, entries: [], reload:{}, expected:{} }
 
 fn hash_state(me: NativeModules, h: digest.Hasher) {
 	if len(me.entries)==0 { return }

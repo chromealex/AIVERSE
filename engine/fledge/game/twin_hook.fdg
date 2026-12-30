@@ -1,0 +1,33 @@
+// Native.cpp module installation and LuaTwinParity.h use the same
+// legacy tick replacement. No world edits until validation succeeds.
+use game/game
+use game/rule_scripts
+use game/match_run as sim
+use game/twin_syntax as syntax
+use game/twin_tick as tick
+
+fn install(r:sim.Run,id,source:str,fields:{str:long}) -> tick.Hook! {
+	if !get(r.g.core.native.legacy_ticks,id,false) {
+		fail("legacy twins require NativeState, this system owns typed ECS state")
+	}
+	let h = tick.prepare(syntax.parse(source)?,fields)?
+	var at = -1
+	for i in 0..len(r.systems) {
+		if r.systems[i].name!="native."+id { continue }
+		if at>=0 { fail("ambiguous native tick") }
+		at = i
+	}
+	if at<0 { fail("no replaceable native tick") }
+	// Keep the declared order and pause policy. Replace only the specified
+	// tick. Setup, command handlers and all other systems stay.
+	r.g.core.native.legacy[id] = h.arrays
+	let before = r.systems[at]
+	r.systems[at] = sim.System {name:before.name,always:before.always,run:g=>_run(h,g,id)}
+	return h
+}
+
+fn _run(h:tick.Hook,g:game.Game,id:str) {
+	let before = h.errors
+	tick.tick(h,g)
+	if h.errors!=before&&h.errors<=64 { rule_scripts.mistake(g,"[lua:"+id+"] "+h.last) }
+}

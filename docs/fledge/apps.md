@@ -633,3 +633,8 @@ compiled modules. Verify atomic load before connecting the mod loader.
 Support legacy s.a reads, whole-list replacement, deletion, and array
 differences in parity reports. Check one-based indexing and distinguish
 an empty list from an absent key.
+
+Use the imported hook installer for both headless comparisons and
+modTwin entries in composed rules. Accept only modules declaring legacy
+tick access. Broken mod logic must leave the original module in place,
+and import errors must remain visible in script diagnostics.
