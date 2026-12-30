@@ -1529,6 +1529,34 @@ FL_STATIC_ASSERT(FL_ALIGNOF(Shove) == 4);
 FL_STATIC_ASSERT(offsetof(Shove, centre) == 0);
 FL_STATIC_ASSERT(offsetof(Shove, ahead) == 12);
 FL_STATIC_ASSERT(offsetof(Shove, way) == 24);
+typedef struct PlaytestSeat { int64_t commands; int64_t events; int64_t most; int64_t last; int32_t slot; int32_t team; int32_t counters; bool alive; bool passive; } PlaytestSeat; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(PlaytestSeat) == 48);
+FL_STATIC_ASSERT(FL_ALIGNOF(PlaytestSeat) == 8);
+FL_STATIC_ASSERT(offsetof(PlaytestSeat, commands) == 0);
+FL_STATIC_ASSERT(offsetof(PlaytestSeat, events) == 8);
+FL_STATIC_ASSERT(offsetof(PlaytestSeat, most) == 16);
+FL_STATIC_ASSERT(offsetof(PlaytestSeat, last) == 24);
+FL_STATIC_ASSERT(offsetof(PlaytestSeat, slot) == 32);
+FL_STATIC_ASSERT(offsetof(PlaytestSeat, team) == 36);
+FL_STATIC_ASSERT(offsetof(PlaytestSeat, counters) == 40);
+FL_STATIC_ASSERT(offsetof(PlaytestSeat, alive) == 44);
+FL_STATIC_ASSERT(offsetof(PlaytestSeat, passive) == 45);
+typedef struct PlaytestFinding { int64_t tick; int64_t entity; int64_t count; int64_t repeats; double x; double z; double goal_x; double goal_z; int32_t player; int32_t picture; bool placed; bool aimed; bool failure; } PlaytestFinding; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(PlaytestFinding) == 80);
+FL_STATIC_ASSERT(FL_ALIGNOF(PlaytestFinding) == 8);
+FL_STATIC_ASSERT(offsetof(PlaytestFinding, tick) == 0);
+FL_STATIC_ASSERT(offsetof(PlaytestFinding, entity) == 8);
+FL_STATIC_ASSERT(offsetof(PlaytestFinding, count) == 16);
+FL_STATIC_ASSERT(offsetof(PlaytestFinding, repeats) == 24);
+FL_STATIC_ASSERT(offsetof(PlaytestFinding, x) == 32);
+FL_STATIC_ASSERT(offsetof(PlaytestFinding, z) == 40);
+FL_STATIC_ASSERT(offsetof(PlaytestFinding, goal_x) == 48);
+FL_STATIC_ASSERT(offsetof(PlaytestFinding, goal_z) == 56);
+FL_STATIC_ASSERT(offsetof(PlaytestFinding, player) == 64);
+FL_STATIC_ASSERT(offsetof(PlaytestFinding, picture) == 68);
+FL_STATIC_ASSERT(offsetof(PlaytestFinding, placed) == 72);
+FL_STATIC_ASSERT(offsetof(PlaytestFinding, aimed) == 73);
+FL_STATIC_ASSERT(offsetof(PlaytestFinding, failure) == 74);
 typedef struct PlaytestMover { int64_t id; double x; double z; int64_t since; bool told; } PlaytestMover; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(PlaytestMover) == 40);
 FL_STATIC_ASSERT(FL_ALIGNOF(PlaytestMover) == 8);
@@ -20904,6 +20932,16 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_MapDot) == FL_ALIGNOF(int64_t));
 typedef struct { int32_t (*fn)(void *ctx, int32_t, int32_t); void *ctx; } fl_fn_int_int__int;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_int__int) == FL_ALIGNOF(void *));
 #endif
+#ifndef FL_TYPE_fl_arr_PlaytestSeat
+#define FL_TYPE_fl_arr_PlaytestSeat
+typedef struct { PlaytestSeat *ptr; int64_t len; } fl_arr_PlaytestSeat;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_PlaytestSeat) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_PlaytestFinding
+#define FL_TYPE_fl_arr_PlaytestFinding
+typedef struct { PlaytestFinding *ptr; int64_t len; } fl_arr_PlaytestFinding;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_PlaytestFinding) == FL_ALIGNOF(int64_t));
+#endif
 #ifndef FL_TYPE_fl_arr_PlaytestMover
 #define FL_TYPE_fl_arr_PlaytestMover
 typedef struct { PlaytestMover *ptr; int64_t len; } fl_arr_PlaytestMover;
@@ -27657,6 +27695,8 @@ fl_str nemi_fdg_session_consent_file(bool yes);
 fl_str nemi_fdg_session_status(fl_str session, fl_arr_bool flags, int32_t queued, double every, fl_arr_f64 row, fl_arr_int steps);
 /* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 int32_t nemi_fdg_softlock(fl_arr_long row, fl_arr_str names, fl_arr_u8 walkable, fl_arr_int step, fl_fn_int_int__int steps, int64_t budget, int32_t most, bool reduce, fl_arr_long *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_playtest_run(int64_t end, int64_t rate, int64_t dropped, int32_t result, bool intent, fl_str folder, fl_arr_PlaytestSeat seats, fl_arr_str names, fl_arr_str keys_, fl_arr_long counts, fl_arr_PlaytestFinding issues, fl_arr_str kinds, fl_arr_str details, fl_arr_long ticks, fl_arr_str labels);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_str nemi_fdg_playtest_class(fl_arr_str kinds, int64_t result);
 /* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */

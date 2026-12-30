@@ -141,6 +141,10 @@ fl_arr_str nemi_game_fdg_twin_plan(fl_str project, fl_str override_, fl_str mani
 fl_arr_str nemi_game_fdg_twin_ids(fl_str modules);
 /* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
 fl_str nemi_game_fdg_twin_report(fl_str report, uint64_t seed, bool require_twins, fl_arr_long code);
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_arr_str nemi_game_fdg_playtest_output(fl_str json, fl_str id, fl_str path, fl_str project, fl_str map_file, fl_str relative, fl_str dir, fl_str saved, uint64_t seed, int64_t seconds, fl_arr_long code);
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_str nemi_game_fdg_softlock_output(fl_str json, fl_str path, fl_arr_long code);
 
 #ifdef __cplusplus
 }
