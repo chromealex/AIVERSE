@@ -854,3 +854,7 @@ prefer packed bytes to a corrupt loose cell during play and verification.
 Actor authority snapshots. Extend [the wire records](../agent-handoffs/fledge-sim-actor-wire-objects.md)
 to projectiles, loot and vehicles. Compare bytes to Session.cpp and exercise
 visibility limits, invalid records, changes and removals through the delta channel.
+
+Actor authority views. Add [the local standing and racing fields](../agent-handoffs/fledge-sim-actor-wire-views.md)
+to the global record through the existing match views. Compare the original
+authority's per-seat bytes on the actor match fixtures and check malformed counts.

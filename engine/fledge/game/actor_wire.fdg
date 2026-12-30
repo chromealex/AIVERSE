@@ -6,6 +6,9 @@ use game/actor
 use game/actor_gear
 use game/actor_host as host
 use game/actor_people as people
+use game/actor_standing
+use game/actor_vehicles
+use game/race_session
 use game/command
 use game/fnv_sum
 use game/match_setup as setup
@@ -109,7 +112,7 @@ fn _hide(p:people.Crowd,k:int) {
 }
 
 fn supported(h:host.Host) -> bool =
-	h.last==none&&h.rides.race==none&&h.modes==none&&h.shared==none
+	h.modes==none&&h.shared==none
 
 // ActorModule.cpp orders each collection by unsigned object id once per
 // broadcast. The distance test and cap precede truncation to the wire id.
@@ -157,6 +160,75 @@ fn _nearby(r:delta.Records,from:vec.V3,radius:num.Num,rows:[Object],kind,limit:i
 	}
 }
 
+// ActorLastStanding.cpp and VehiclePersistence.h. Both views belong to the
+// receiving seat and are separated by the owner's GearLoadout in record 0.
+fn _blank_standing() -> actor_standing.View = actor_standing.View {
+	stage:0,phase:0,dive:3,left:0,alive:0,teams_in:0,place:0,kills:0,teams:0,
+	circle:array(3,num.zero()),target:array(3,num.zero()),strike:array(3,num.zero()),
+	under_fire:false,carrier:vec.new_v3(),crates:[],feed:[],over:false,door:false,outside:false,winner:0
+}
+
+fn _position(a:io.Archive,v:vec.V3) -> vec.V3 = host.of_three(io.point(a,host.three(v)))
+
+fn _standing(a:io.Archive,value:actor_standing.View?) -> actor_standing.View? {
+	if !io.flag(a,value!=none) { return none }
+	let v = value??_blank_standing()
+	v.stage = int(io.wide(a,v.stage,1))
+	v.phase = int(io.wide(a,v.phase,1))
+	v.dive = int(io.wide(a,v.dive,1))
+	if v.dive>3 { a.ok = false; return none }
+	v.left = io.wide(a,v.left,4)
+	v.alive = int(io.wide(a,v.alive,2))
+	v.teams_in = int(io.wide(a,v.teams_in,2))
+	v.place = int(io.wide(a,v.place,2))
+	v.kills = int(io.wide(a,v.kills,2))
+	people.spot(a,v.circle,0)
+	people.spot(a,v.target,0)
+	v.carrier = _position(a,v.carrier)
+	v.under_fire = io.flag(a,v.under_fire)
+	people.spot(a,v.strike,0)
+	let crates = io.count(a,len(v.crates),24)
+	if crates>8 { a.ok = false; return none }
+	if !a.writing { v.crates = array(crates,vec.new_v3()) }
+	for i in 0..crates { v.crates[i] = _position(a,v.crates[i]) }
+	let lines = io.count(a,len(v.feed)/5,29)
+	if lines>6||len(v.feed)%5!=0 { a.ok = false; return none }
+	if !a.writing { v.feed = array(5*lines,long(0)) }
+	for i in 0..lines {
+		let k = 5*i
+		v.feed[k] = io.wide(a,v.feed[k],1)
+		for j in k+1..k+4 { v.feed[j] = io.wide(a,v.feed[j],8) }
+		v.feed[k+4] = io.wide(a,v.feed[k+4],4)
+	}
+	v.over = io.flag(a,v.over)
+	v.door = io.flag(a,v.door)
+	v.outside = io.flag(a,v.outside)
+	v.winner = io.signed(a,unchecked(int(v.winner)),4)
+	v.teams = int(io.wide(a,v.teams,2))
+	return v
+}
+
+fn _race(a:io.Archive,v:race_session.RaceView) {
+	v.enabled = io.flag(a,v.enabled)
+	if !v.enabled { return }
+	v.phase = int(io.wide(a,v.phase,1))
+	v.racer = io.wide(a,v.racer,8)
+	v.place = int(io.wide(a,v.place,2))
+	v.racers = int(io.wide(a,v.racers,2))
+	v.lap = int(io.wide(a,v.lap,2))
+	v.laps = int(io.wide(a,v.laps,2))
+	v.checkpoint = int(io.wide(a,v.checkpoint,2))
+	v.checkpoints = int(io.wide(a,v.checkpoints,2))
+	v.countdown_ticks = io.wide(a,v.countdown_ticks,4)
+	v.wrong_way = io.flag(a,v.wrong_way)
+	v.finished = io.flag(a,v.finished)
+	v.winner = io.wide(a,v.winner,8)
+	let count = io.count(a,len(v.order),8)
+	if count>32 { a.ok = false; return }
+	if !a.writing { v.order = array(count,long(0)) }
+	for i in 0..count { v.order[i] = io.wide(a,v.order[i],8) }
+}
+
 fn records(h:host.Host,slot,winner:int) -> delta.Records? {
 	return view(h,objects(h),slot,winner)
 }
@@ -171,9 +243,10 @@ fn view(h:host.Host,all_:Objects,slot,winner:int) -> delta.Records? {
 	io.signed(a,winner,4)
 	actor.round_bytes(a,h.round,h.round4,h.round1)
 	io.signed(a,h.state[0],4)
-	io.flag(a,false) // disabled LastStandingView
+	_standing(a,actor_standing.view(h,slot))
 	actor_gear.bytes(a,len(h.gear)>0 ? h.gear[slot-1] : actor_gear.bare())
-	io.flag(a,false) // disabled RaceView
+	_race(a,actor_vehicles.race_view(h,slot))
+	if !a.ok { return none }
 	delta.add(r,0,a.data,0,len(a.data))
 	let copy = people.copied(h.people)
 	let radius = h.rules.interest
@@ -197,7 +270,7 @@ struct Snapshot {
 	tick,ack:long
 	slot,winner,round:int
 	match_:[num.Num], match4:[int], match1:[u8]
-	gear:actor_gear.Loadout
+	standing:actor_standing.View?, gear:actor_gear.Loadout, race:race_session.RaceView
 	shots:[host.Shot], loot:[host.Lying], cars:host.Cars
 	characters:people.Crowd // packed in visible slot order
 }
@@ -237,10 +310,13 @@ fn snapshot(r:delta.Records) -> Snapshot? {
 	let b:[u8] = array(64,0)
 	actor.round_bytes(a,n,w,b)
 	let round = io.signed(a,0,4)
-	if io.flag(a,false) { return none }
+	let standing = _standing(a,none)
+	if !a.ok { return none }
 	let gear = actor_gear.bare()
 	actor_gear.bytes(a,gear)
-	if io.flag(a,false)||len(gear.pieces)>16||!a.ok||io.left(a)!=0 { return none }
+	let race = race_session.new_race_view()
+	_race(a,race)
+	if len(gear.pieces)>16||!a.ok||io.left(a)!=0 { return none }
 	let characters = people.crowd(end-1)
 	var own = false
 	var previous = 0
@@ -285,5 +361,5 @@ fn snapshot(r:delta.Records) -> Snapshot? {
 		} else { return none }
 		if !row.ok||io.left(row)!=0 { return none }
 	}
-	return Snapshot {tick,ack,slot,winner,round,match_:n,match4:w,match1:b,gear,characters,shots,loot,cars}
+	return Snapshot {tick,ack,slot,winner,round,match_:n,match4:w,match1:b,standing,gear,race,characters,shots,loot,cars}
 }
