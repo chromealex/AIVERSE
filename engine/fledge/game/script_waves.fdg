@@ -1,0 +1,82 @@
+// ScriptStd.cpp rRngUnit through rWaveObjective. No separate script clock or RNG.
+use game/chance
+use game/components
+use game/events
+use game/game
+use game/game_core as core
+use game/game_state as state
+use game/num
+use game/pools
+use game/simulation
+use game/std_rules as standard
+use game/vec
+
+fn rng_unit(g:game.Game) -> num.Num = chance.unit(g.chance)
+fn rng_below(g:game.Game,n:long) -> long = chance.below(g.chance,n&4294967295)
+
+fn emit(g:game.Game,kind,player:int,a,b:pools.Entity,value:long,at:vec.V3) {
+	events.emit(g,simulation.sim_event_with(kind&65535,player&255,a,b,value,at))
+}
+
+fn spawn(g:game.Game,kind,player:int,at:vec.V3) -> pools.Entity? {
+	if kind<0||kind>=len(core.rules(g).types) { return none }
+	return core.spawn_(g,kind,player&255,at,false)
+}
+
+fn spawn_on_cell(g:game.Game,kind,player:int,at:vec.V3,radius:int) -> pools.Entity? {
+	if kind<0||kind>=len(core.rules(g).types) { return none }
+	let e = standard.spawn_on_cell(g,kind,player&255,at,radius)
+	if e==pools.nobody() { return none }
+	return e
+}
+
+fn pos(g:game.Game,e:pools.Entity) -> vec.V3? {
+	if !pools.alive(g.living,e)||!pools.has(g.transform,e) { return none }
+	return pools.get(g.transform,e).pos
+}
+fn owner(g:game.Game,e:pools.Entity) -> int? {
+	if !pools.alive(g.living,e)||!pools.has(g.owner,e) { return none }
+	return pools.get(g.owner,e).player
+}
+fn free_spot(g:game.Game,e:pools.Entity,kind:int) -> vec.V3? {
+	if kind<0||kind>=len(core.rules(g).types)||pos(g,e)==none { return none }
+	return core.free_spot_near(g,e,core.rules(g).types[kind].path_layer,[])
+}
+
+fn has_orders(g:game.Game,e:pools.Entity) -> bool = pools.has(g.orders,e)
+fn order(g:game.Game,e:pools.Entity,kind:components.OrderType,x,z:num.Num,param:int,target_:pools.Entity,queue,flow:bool) -> bool {
+	if !pools.alive(g.living,e)||!has_orders(g,e) { return false }
+	let o = components.new_order()
+	o.type_ = kind
+	o.point = vec.V3 {x,y:num.zero(),z}
+	o.param = param
+	o.target_ = target_
+	o.flow = flow
+	core.issue(g,e,o,queue)
+	return true
+}
+fn wave_flow(g:game.Game) -> bool = core.rules(g).movement.flow.waves
+
+fn waves(g:game.Game) -> [state.WaveDef] {
+	let s = core.state(g)
+	let out:[state.WaveDef] = []
+	for i in 0..len(s.waves) { push(out,state.clone_wave_def(state.map_wave(g,s,i))) }
+	return out
+}
+
+// Legacy script indices begin at one. Only the ECS component owns progress.
+fn wave_done(g:game.Game,index:long,write:int?) -> int? {
+	let s = core.state(g)
+	if index<1||index>len(s.waves) { return none }
+	let i = int(index-1)
+	if let n = write { pools.get(g.map_wave,s.waves[i]).definition.done = n }
+	return state.map_wave(g,s,i).done
+}
+fn lane_wave_sources(g:game.Game) -> [standard.LaneSpawner] = standard.lane_spawners(g)
+fn wave_clock(g:game.Game) -> long = standard.lane_wave_ticks(g)
+fn next_wave_tick(g:game.Game,write:long?) -> long {
+	let s = core.state(g)
+	if let tick = write { s.next_wave_tick = tick&4294967295 }
+	return s.next_wave_tick
+}
+fn wave_objective(g:game.Game,slot:int,from:vec.V3) -> vec.V3? = standard.wave_objective(g,slot&255,from)

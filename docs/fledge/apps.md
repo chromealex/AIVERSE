@@ -789,3 +789,7 @@ distance and time conversion on the standalone game owner.
 Standard script players and victory. Expose typed snapshots to project
 rules, preserve team indexing and share the guarded defeat event with
 standard victory evaluation. Keep the explicit game API separate.
+
+Standard wave scripts. Reuse ECS map waves, lane spawners, order queues,
+match RNG and spawn queries. Verify detached definitions, indexed counters,
+event narrowing and stale handles against ScriptStd.cpp.
