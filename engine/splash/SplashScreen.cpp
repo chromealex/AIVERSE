@@ -127,7 +127,8 @@ bool SplashScreen::init(gfx::Device& dev, const Json& block, ReadFn read) {
 void SplashScreen::shutdown() {
     if (!dev_) return;
     for (auto& t : tex_) {
-        for (auto& f : t.frames) if (f.valid()) dev_->destroyTexture(f);
+        if (t.shared) t.shared->offered = false;
+        else for (auto& f : t.frames) if (f.valid()) dev_->destroyTexture(f);
         if (t.sheet.valid()) dev_->destroyTexture(t.sheet);
     }
     tex_.clear();
@@ -168,6 +169,12 @@ void SplashScreen::loadImage(int index) {
         t.w = l.frameW; t.h = l.frameH;
     } else {
         t.frames[size_t(fi)] = h;
+#ifdef __ANDROID__
+        // Only original-sized, single-image UI assets have the same UVs.
+        if (h.valid() && l.images.size() == 1 && path.rfind("ui/",0) == 0 &&
+            srcW == img.width && srcH == img.height)
+            t.shared = gfx::StartupImage::offer(*dev_,h,srcW,srcH,path);
+#endif
         if (t.w == 0) { t.w = srcW; t.h = srcH; }
     }
 }

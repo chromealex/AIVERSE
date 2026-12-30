@@ -895,6 +895,11 @@
       },
       "api_paths": []
     },
+    "android-startup-recovery": {
+      "requires": [],
+      "roadmap": {"system": "render", "id": "android-startup-recovery"},
+      "api_paths": []
+    },
     "android-gpu-exit": {
       "requires": [],
       "roadmap": {

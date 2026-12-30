@@ -1,0 +1,5 @@
+1/3 Test #593: compute_profile ..................   Passed    0.52 sec
+2/3 Test #594: compute_policy ...................   Passed    0.57 sec
+3/3 Test #613: compute_twin_catalog .............   Passed    0.73 sec
+100% tests passed, 0 tests failed out of 3
+Total Test time (real) =   1.91 sec
