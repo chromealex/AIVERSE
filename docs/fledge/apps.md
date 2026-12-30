@@ -612,3 +612,10 @@ for custom factories and scripts beyond the importer.
 Use the headless parity command for scalar tick comparisons. Only
 replace a named tick on the second match. An empty set of replacements
 must fail, as must a parse failure or runtime error.
+
+The legacy report keys `cpp` and `lua` describe the compiled Fledge
+module and the imported tick on this runner. Use a native project build
+when attesting a C++ factory. The importer accepts a single tick(s)
+with scalar s.v fields, integer expressions, conditional and local
+statements, roster iteration and the Income game API. Other hooks and
+state arrays require the native runner.

@@ -30,22 +30,29 @@ test "headless rules verify the source and reject a changed import" {
 	assert attached.load(m, m, read, b)?.script==none
 }
 
+fn _project(path:str) -> str! {
+	if ends_with(path,"game.json") { return @"{""maps"":[{""file"":""a.json""}]}" }
+	if ends_with(path,"rules.json") {
+		return @"{""resources"":{""gold"":{""kind"":""stock""}},""types"":{""pawn"":{""health"":{""max"":40}}},""nativeModules"":[{""id"":""income""},{""id"":""idle_rules""}]}"
+	}
+	if ends_with(path,"a.json") { return @"{""size"":[8,8],""players"":[{}],""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[1,1]}]}" }
+	return fs.read(path,0,fs.info(path)?.size)?
+}
+
 test "headless rules report native twins without claiming unexecuted parity" {
 	let dir = fs.temp_dir()?
 	fs.make_dir(dir+"/native/z")?
 	fs.make_dir(dir+"/native/a")?
-	fs.write(dir+"/native/z/pulse.twin.lua", "later")?
-	fs.write(dir+"/native/a/pulse.twin.lua", "first")?
-	assert twins.find(dir)["pulse"]==dir+"/native/a/pulse.twin.lua"
+	fs.write(dir+"/native/z/income.twin.lua", "function tick(s) end")?
+	fs.write(dir+"/native/a/income.twin.lua", "first")?
+	assert twins.find(dir)["income"]==dir+"/native/a/income.twin.lua"
 	let a = cli.parse(["--lua-twin-parity", "--seed", "15", "--require-twins"], dir)?
-	let rule = "{\"nativeModules\":[{\"id\":\"pulse\"},{\"id\":\"other\"}]}"
-	let result = twins.run(a, path => ends_with(path, "game.json") ? "{}" : rule)?
+	let result = twins.run(a,_project)?
 	assert result.code==1&&starts_with(result.out, "LUA TWIN PARITY ")
-	// Exact toJson() output of the C++ report for the same refusal and seed.
-	assert result.out=="LUA TWIN PARITY {\"ok\":false,\"ticks\":0,\"twinned\":[],\"missing\":[\"other\"],\"refused\":[\"pulse: Lua twin parity requires the native C++ and Lua runtimes\"],\"firstDivergence\":-1,\"differences\":[],\"errors\":{},\"seed\":15}"
 	let report = data.parse(result.out[len("LUA TWIN PARITY ")..])?
 	assert data.member(report, "ok").text=="false"&&data.member(report, "ticks").text=="0"
-	assert data.member(report, "missing").items[0].text=="other"&&len(data.member(report, "refused").items)==1
+	assert data.member(report, "missing").items[0].text=="idle_rules"&&len(data.member(report, "refused").items)==1
+	assert starts_with(data.member(report,"refused").items[0].text,"income: twin:")
 	assert len(data.member(report, "twinned").items)==0&&data.member(report, "seed").text=="15"
 	fs.remove(dir)?
 }

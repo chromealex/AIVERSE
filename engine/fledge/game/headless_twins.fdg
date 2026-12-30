@@ -1,7 +1,8 @@
 // apps/headless/main.cpp luaTwinParity and engine/livepatch/LuaTwinParity.h.
-// A compiled rules port cannot attest that a native module and its Lua
-// source agree. Never claim a compared tick without both runtimes.
-use actor_project
+// Two independent games compare the compiled module to the legacy
+// tick imported from the project. Reject unsupported source before stepping.
+use game/twin_syntax as syntax
+use game/twin_tick as tick
 use game/computer_player_host as bots
 use game/headless_project as projects
 use game/match_run as sim
@@ -29,6 +30,7 @@ fn _walk(dir: str, paths: [str]) {
 fn find(project: str) -> {str: str} {
 	let paths: [str] = []
 	_walk(fs.join(project, "native"), paths)
+	sort(paths)
 	let out: {str: str} = {}
 	for path in paths {
 		let name = fs.base(path)
@@ -98,37 +100,76 @@ fn _compare(left,right:sim.Run,limit:u64,report:data.Node) -> ! {
 	}
 }
 
-fn run(a: cli.Args, read: fn(str) -> str!) -> Reply! {
-	let root = a.project+"/"
-	let manifest = data.parse(read(root+"game.json")?)?
-	let rules = actor_project.rules_of(root+data.text_in(manifest, "rules", "rules.json"), read)?
-	let found = find(a.project)
-	let missing = data.new_list()
-	let refused = data.new_list()
-	let why = "Lua twin parity requires the native C++ and Lua runtimes"
-	for m in data.member(rules, "nativeModules").items {
-		let id = data.text_in(m, "id", "")
-		if id=="" { continue }
-		if has(found, id) { push(refused.items, data.text_of(id+": "+why)) }
-		else { push(missing.items, data.text_of(id)) }
+fn _install(r:sim.Run,id,source:str,fields:{str:long}) -> tick.Hook! {
+	let h = tick.prepare(syntax.parse(source)?,fields)?
+	var at = -1
+	for i in 0..len(r.systems) {
+		if r.systems[i].name!="native."+id { continue }
+		if at>=0 { fail("ambiguous native tick") }
+		at = i
 	}
-	let report = data.parse("{\"ok\":false,\"ticks\":0,\"twinned\":[],\"missing\":[],\"refused\":[],\"firstDivergence\":-1,\"differences\":[],\"errors\":{}}")?
-	data.put(report, "missing", missing)
-	data.put(report, "refused", refused)
-	if len(refused.items)==0 {
-		let module = data.text_in(manifest,"module","game")
-		if module!="game"&&module!="voxel" {
-			push(refused.items,data.text_of("simulation: not a GameCore game"))
-		} else {
-			let left = _baseline(a,manifest,read)?
-			let right = _baseline(a,manifest,read)?
-			// LuaTwinParity enumerates loaded modules. Gridless GameCore
-			// returns from host setup before loading nativeModules.
-			pairs.clear(missing.items)
-			for entry in left.g.core.native.entries { push(missing.items,data.text_of(entry.id)) }
-			_compare(left,right,a.twin_ticks,report)?
+	if at<0 { fail("no replaceable native tick") }
+	// Keep the declared order and pause policy. Replace only the right
+	// match's tick. Setup, command handlers and all other systems stay.
+	let before = r.systems[at]
+	r.systems[at] = sim.System {name:before.name,always:before.always,run:g=>tick.tick(h,g)}
+	return h
+}
+
+fn _bind(r:sim.Run,found:{str:str},read:fn(str)->str!,report:data.Node) -> {str:tick.Hook} {
+	let hooks:{str:tick.Hook} = {}
+	for e in r.g.core.native.entries {
+		let id = e.id
+		if !has(found,id) {
+			push(data.member(report,"missing").items,data.text_of(id))
+			continue
+		}
+		if let source = read(found[id]) {
+			if let h = _install(r,id,source,e.fields) {
+				hooks[id] = h
+				push(data.member(report,"twinned").items,data.text_of(id))
+			} else why {
+				push(data.member(report,"refused").items,data.text_of(id+": "+why))
+			}
+		} else why {
+			push(data.member(report,"refused").items,data.text_of(id+": "+why))
 		}
 	}
-	data.put(report, "seed", data.parse(str(unchecked(long(a.seed))))?)
-	return Reply { code: 1, out: "LUA TWIN PARITY "+data.write(report), error: len(refused.items)>0&&data.text_in(manifest,"module","game")=="game" ? why : "" }
+	return hooks
 }
+
+// The left match runs compiled Fledge modules. On the right, import
+// actual project sources without using the compiled logic as a fallback.
+fn compare_sources(a: cli.Args, read: fn(str) -> str!, found:{str:str}) -> Reply! {
+	let manifest = data.parse(read(a.project+"/game.json")?)?
+	let report = data.parse("{\"ok\":false,\"ticks\":0,\"twinned\":[],\"missing\":[],\"refused\":[],\"firstDivergence\":-1,\"differences\":[],\"errors\":{}}")?
+	let refused = data.member(report,"refused")
+	let module = data.text_in(manifest,"module","game")
+	var ok_ = false
+	if module!="game"&&module!="voxel" {
+		push(refused.items,data.text_of("simulation: not a GameCore game"))
+	} else {
+		let left = _baseline(a,manifest,read)?
+		let right = _baseline(a,manifest,read)?
+		let hooks = _bind(right,found,read,report)
+		if len(refused.items)==0 {
+			_compare(left,right,a.twin_ticks,report)?
+			let errors = data.member(report,"errors")
+			for id in pairs.in_order_of_keys(hooks) {
+				let h = hooks[id]
+				if h.errors==0 { continue }
+				let info = data.new_object()
+				data.put(info,"count",data.parse(str(h.errors))?)
+				data.put(info,"last",data.text_of(h.last))
+				data.put(errors,id,info)
+			}
+			ok_ = len(hooks)>0&&a.twin_ticks>0&&len(errors.items)==0&&data.member(report,"firstDivergence").text=="-1"&&
+				(!a.require_twins||len(data.member(report,"missing").items)==0)
+		}
+	}
+	if ok_ { data.put(report,"ok",data.parse("true")?) }
+	data.put(report, "seed", data.parse(str(unchecked(long(a.seed))))?)
+	return Reply {code:ok_ ? 0 : 1,out:"LUA TWIN PARITY "+data.write(report),error:""}
+}
+
+fn run(a: cli.Args, read: fn(str) -> str!) -> Reply! = compare_sources(a,read,find(a.project))?

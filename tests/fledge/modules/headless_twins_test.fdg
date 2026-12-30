@@ -1,3 +1,5 @@
+use fs
+use process
 use game/headless_twins as twins
 use game_data as data
 use headless_options as cli
@@ -6,7 +8,7 @@ fn _read(name:str) -> str! {
 	if name=="p/game.json" { return "{\"maps\":[{\"file\":\"a.json\"}]}" }
 	if name=="p/rules.json" { return "{\"types\":{\"scout\":{\"health\":{\"max\":40}}}}" }
 	if name=="p/a.json" {
-		return "{\"size\":[12,12],\"terrain\":["+join(array(12,"\"............\""),",")+"],\"players\":[{\"name\":\"Ann\"}],\"entities\":[{\"type\":\"scout\",\"pos\":[3,3],\"owner\":1}]}"
+		return "{\"size\":[12,12],\"terrain\":["+join(array(12,"\"............\""),",")+"],\"players\":[{\"name\":\"Ann\"},{\"name\":\"Bob\"}],\"entities\":[{\"type\":\"scout\",\"pos\":[3,3],\"owner\":1}]}"
 	}
 	fail("unknown input "+name)
 }
@@ -36,6 +38,7 @@ test "twin baseline detects disagreement before the first step" {
 fn _income(name:str) -> str! {
 	if name=="p/rules.json" {
 		let rules = data.parse(_read(name)?)?
+		data.put(rules,"victory",data.parse(@"{""mode"":""survive"",""seconds"":600}")?)
 		data.put(rules,"resources",data.parse(@"{""gold"":{""kind"":""stock"",""start"":17}}")?)
 		data.put(rules,"nativeModules",data.parse("[{\"id\":\"income\"}]")?)
 		return data.write(rules)
@@ -76,4 +79,67 @@ test "twin baseline drives voxel GameCore and lists only loaded modules" {
 	let grid = twins.run(a,path=>path=="p/game.json" ? _voxel(path)? : _income(path)?)?
 	assert grid.code==1&&grid.error==""
 	assert contains(grid.out,"\"missing\":[\"income\"]")&&contains(grid.out,"\"ticks\":1")&&contains(grid.out,"\"refused\":[]")
+}
+
+fn _source() -> str! {
+	let path = (process.env("CPATH")??"../..")+"/examples/native/income/income.twin.lua"
+	return fs.read(path,0,fs.info(path)?.size)?
+}
+
+fn _compare_income(source:str,n:int) -> data.Node! {
+	let a = cli.parse(["--lua-twin-parity","--seed","37","--twin-ticks",str(n)],"p")?
+	let reply = twins.compare_sources(a,path=>path=="income-source" ? source : _income(path)?,{"income":"income-source"})?
+	let report = data.parse(reply.out[len("LUA TWIN PARITY ")..])?
+	assert (reply.code==0)==(data.member(report,"ok").text=="true")
+	return report
+}
+
+test "imported income twin matches the compiled module on repeated payouts" {
+	let source = _source()?
+	let good = _compare_income(source,41)?
+	assert data.member(good,"ok").text=="true"&&data.member(good,"ticks").text=="41"
+	assert data.member(good,"twinned").items[0].text=="income"
+	let no_ticks = _compare_income(source,0)?
+	assert data.member(no_ticks,"ok").text=="false"
+	let changed = _compare_income(join(split(source,"fx.raw(s.v.amount)"),"fx.raw(s.v.amount+1)"),41)?
+	assert data.member(changed,"firstDivergence").text=="1"&&data.has_name(changed,"note")
+}
+
+test "imported income twin reports invalid inputs and runtime failures" {
+	let refused = _compare_income(_source()?+" invalid",2)?
+	assert len(data.member(refused,"refused").items)==1&&data.member(refused,"ticks").text=="0"
+	let bad = _compare_income("function tick(s) error('bad hook') end",2)?
+	let err = data.member(data.member(bad,"errors"),"income")
+	assert data.member(err,"count").text=="1"&&data.member(err,"last").text=="tick: bad hook"
+	let changed = _compare_income("function tick(s) s.v.amount = s.v.amount + 1 end",2)?
+	let diff = data.member(changed,"differences").items
+	assert len(diff)==1&&data.member(diff[0],"key").text=="amount"
+}
+
+test "imported income twin errors after payment cannot pass on equal state" {
+	let source = _source()?
+	let bad = join(split(source,"function tick(s)"),"function tick(s) if game.tick() == 1 then error('after') end")
+	let single = _compare_income(bad,3)?
+	assert data.member(single,"firstDivergence").text=="-1"&&data.member(single,"ok").text=="false"
+	assert data.member(data.member(data.member(single,"errors"),"income"),"count").text=="1"
+}
+
+fn _mixed(path:str) -> str! {
+	if path=="source" { return _source()? }
+	if path!="p/rules.json" { return _income(path)? }
+	let r = data.parse(_income(path)?)?
+	push(data.member(r,"nativeModules").items,data.parse(@"{""id"":""idle_rules""}")?)
+	return data.write(r)
+}
+
+test "imported income twin leaves missing modules active and honors require twins" {
+	for strict in [false,true] {
+		let a = cli.parse(["--lua-twin-parity","--twin-ticks","21"],"p")?
+		a.require_twins = strict
+		let reply = twins.compare_sources(a,_mixed,{"income":"source"})?
+		let report = data.parse(reply.out[len("LUA TWIN PARITY ")..])?
+		assert (reply.code==0)==!strict
+		assert data.member(report,"missing").items[0].text=="idle_rules"
+		assert data.member(report,"firstDivergence").text=="-1"&&data.member(report,"ticks").text=="21"
+	}
 }
