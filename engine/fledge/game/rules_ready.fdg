@@ -194,15 +194,15 @@ fn characters(rules_: data.Node) -> data.Node {
 
 let _BLOCKS = ["encounters", "arsenal", "careers", "commerce"]
 
-fn _blocks_of(rules_: data.Node) -> [str] {
+fn _blocks_of(rules_: data.Node) -> [str]! {
 	let out = copy(_BLOCKS)
-	insert(out, 1, data.has_name(rules_, project_keys.OLD_CONTROL) ? project_keys.OLD_CONTROL : project_keys.DIRECT_CONTROL)
+	insert(out, 1, project_keys.key_of(rules_,project_keys.DIRECT_CONTROL,project_keys.OLD_CONTROL)?)
 	return out
 }
 
 // A block that came as a text would switch its part of the game off without a word.
 fn blocks(rules_: data.Node) -> ! {
-	for name in _blocks_of(rules_) {
+	for name in _blocks_of(rules_)? {
 		let v = data.member(rules_, name)
 		if v.kind!=data.NOTHING&&v.kind!=data.OBJECT { fail(name+": expected an object") }
 	}

@@ -28,6 +28,7 @@ fn _load(g:game.Game,block,map_:data.Node,calls:[str],tag:str) -> ai.Factory! {
 }
 
 fn _policy(calls:[str],tag:str) -> ai.Policy = ai.Policy {
+	validate:none,
 	kind:ai.AIControllerKind {name:"scout",point_stats:tag=="chosen"},
 	load:(g,block,map_)=>_load(g,block,map_,calls,tag)
 }
@@ -81,4 +82,20 @@ test "project AI sees the generated terrain before grid setup" {
 	let calls:[str] = []
 	let m = setup.begin_with_policies(w,[_policy(calls,"generated")])?
 	assert len(calls)==1&&pairs.the(m.g.state).grid.w==16
+}
+
+fn _reject(block:data.Node,calls:[str]) -> ! {
+	push(calls,"checked")
+	if data.text_in(data.member(block,"scout"),"plan","")!="guard" { fail("bad rules before setup") }
+}
+
+test "project AI validates the rules without installing a second controller" {
+	let calls:[str] = []
+	let policy = _policy(calls,"chosen")
+	policy.validate = (r,a)=>_reject(a,calls)
+	if let _ = setup.begin_with_policies(_wish(@"{""controller"":""scout""}"),[policy]) { assert false }
+	else why { assert why=="bad rules before setup" }
+	assert join(calls,",")=="checked"
+	setup.begin_with_policies(_wish(@"{""controller"":""scout"",""scout"":{""plan"":""guard""}}"),[policy])?
+	assert join(calls,",")=="checked,checked,chosen"
 }

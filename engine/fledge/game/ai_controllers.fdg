@@ -3,6 +3,7 @@
 use game/archive
 use game/command
 use game/game
+use game/game_data as rules
 use game/pairs
 use game_data as data
 
@@ -27,6 +28,8 @@ struct Factory { create: fn(int,u64) -> Seat }
 
 struct Policy {
 	kind: AIControllerKind
+	// GameData.cpp validates the rules without a simulation or a map.
+	validate: (fn(rules.Rules,data.Node) -> !)?
 	load: fn(game.Game,data.Node,data.Node) -> Factory!
 }
 

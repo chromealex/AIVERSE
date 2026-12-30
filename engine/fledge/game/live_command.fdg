@@ -59,16 +59,6 @@ fn sum_of(b: [u8]) -> long {
 	return digest.value_of(h)
 }
 
-fn _pack(o: [long], b: [u8]) {
-	var i = 0
-	while i<len(b) {
-		var v: u64 = 0
-		for k in 0..min(8, len(b)-i) { v = v|u64(b[i+k])<<8*k }
-		push(o, unchecked(long(v)))
-		i += 8
-	}
-}
-
 fn _bytes(s: str) -> [u8] {
 	let o: [u8] = []
 	for c in s { push(o, c) }
@@ -102,10 +92,10 @@ fn encode(e: LiveEdit) -> command.Command? {
 		if !is_name(e.component)||e.field!=""||len(e.value)>0||e.entity.index==pools.NONE||!_is_zero(e.point)||len(e.bytes)>LONGEST_COMPONENT||!carries&&len(e.bytes)>0 { return none }
 		c.target_ = e.entity
 		c.args_ = [VERSION, e.op, len(e.component), 0]
-		_pack(c.args_, _bytes(e.component))
+		command.pack_bytes(c.args_, _bytes(e.component))
 		if carries {
 			push(c.args_, len(e.bytes))
-			_pack(c.args_, e.bytes)
+			command.pack_bytes(c.args_, e.bytes)
 		}
 		return c
 	}
@@ -115,7 +105,7 @@ fn encode(e: LiveEdit) -> command.Command? {
 	if e.op!=SPAWN { c.target_ = e.entity }
 	if e.op==SPAWN { c.point = e.point }
 	c.args_ = [VERSION, e.op, len(e.component), len(e.field)]
-	_pack(c.args_, _bytes(e.component+e.field))
+	command.pack_bytes(c.args_, _bytes(e.component+e.field))
 	for v in e.value { push(c.args_, v) }
 	return c
 }
@@ -176,10 +166,10 @@ fn pieces(target: str, data: [u8]) -> [command.Command] {
 		c.type_ = EDIT
 		c.param = DATA
 		c.args_ = [VERSION, DATA, len(target), 0]
-		_pack(c.args_, _bytes(target))
+		command.pack_bytes(c.args_, _bytes(target))
 		let part = data[i*PIECE..min(len(data), (i+1)*PIECE)]
 		for v in [long(i), count, len(data), sum, len(part)] { push(c.args_, v) }
-		_pack(c.args_, part)
+		command.pack_bytes(c.args_, part)
 		push(o, c)
 	}
 	return o

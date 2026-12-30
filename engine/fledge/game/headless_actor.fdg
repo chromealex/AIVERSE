@@ -67,9 +67,15 @@ fn _open(p: actor_project.Project, seed: u64, read: fn(str)->str!) -> Match! {
 	return _configured(p,seed,-1,read)?
 }
 
+// Project launches can ask for defaults. Recorded rates take precedence.
+fn match_tick_rate(enabled:bool,rules:str,m:data.Node) -> long! {
+	if enabled&&setup.world_space(m) { return actor_rules.read(rules)?.rate }
+	return 20
+}
+
 fn _configured(p:actor_project.Project,seed:u64,ways:int,read:fn(str)->str!) -> Match! {
-	let rate = actor_rules.read(p.rules)?.rate
 	let map_ = data.parse(p.map_)?
+	let rate = match_tick_rate(true,p.rules,map_)?
 	if !setup.world_space(map_) { fail("actor::host: the simulation does not run a world-space map") }
 	let rules = data.parse(p.rules)?
 	if setup.grid_content(rules,map_) { return _shared(rules,map_,seed,rate,ways,read)? }

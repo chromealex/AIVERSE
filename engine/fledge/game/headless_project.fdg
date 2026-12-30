@@ -1,13 +1,12 @@
 // Initial state only, matching play and replaySimulation in apps/headless/main.cpp.
 use actor_project
 use game/battle_map
-use game/headless_actor as actors
+use game/headless_hosts as hosts
 use game/headless_rules
 use game/map_made
 use game/match_run
 use game/match_setup
 use game/replay
-use game/voxel_match
 use game_data as data
 use headless_binding
 use headless_options as cli
@@ -63,22 +62,14 @@ fn prepare(a: cli.Args, read: fn(str) -> str!) -> Prepared! {
 	return Prepared { wish, module, rules_path, map_path }
 }
 
-struct Started { run:match_run.Run, generated:str }
-
 // HostSystems.cpp checks the map before it consults registered modules.
-fn _launch(w:match_setup.Wish, asset:fn(str)->str!) -> Started! {
+fn _launch(w:match_setup.Wish, asset:fn(str)->str!) -> hosts.Started! {
 	let m = data.parse(w.map_)?
 	let rules = data.parse(w.rules)?
-	if match_setup.world_space(m) {
-		let match_ = match_setup.grid_content(rules,m) ? actors.mixed(w,m,asset)? : actors.arena(w,m,asset)?
-		return Started {run:match_.r,generated:match_.generated}
-	}
-	if data.member(rules,"voxelGame").kind==data.OBJECT {
-		return Started {run:voxel_match.begin(w)?,generated:""}
-	}
+	if let found = hosts.make(hosts.registry(true,true),w,rules,m,asset)?.found { return found }
 	let played = match_setup.begin(w)?
 	let generated = map_made.wanted(m) ? rules_doc.json(played.s.r.b, played.s.map_) : ""
-	return Started {run:played.run,generated}
+	return hosts.Started {run:played.run,generated,actor:none}
 }
 
 fn start(w:match_setup.Wish, asset:fn(str)->str!) -> match_run.Run! = _launch(w,asset)?.run

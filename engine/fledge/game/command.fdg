@@ -104,3 +104,14 @@ fn same_live_command(a, b: Command) -> bool {
 	}
 	return true
 }
+
+// MatchChat.h and live edits share the little-endian argument words.
+fn pack_bytes(o: [long], b: [u8]) {
+	var i = 0
+	while i<len(b) {
+		var v: u64 = 0
+		for k in 0..min(8, len(b)-i) { v = v|u64(b[i+k])<<8*k }
+		push(o, unchecked(long(v)))
+		i += 8
+	}
+}

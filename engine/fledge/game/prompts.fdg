@@ -74,20 +74,20 @@ fn new_prompt() -> Prompt {
 
 fn close_prompt(g: game.Game, player: int) {
 	let st = prompt_store(g)
-	if st!=none&&player<sides.sides_of(g, g.side_prompt) {
+	if st!=none&&player>=0&&player<sides.sides_of(g, g.side_prompt) {
 		sides.of(g, g.side_prompt, player).prompt = Prompt { id: "", title: "", lines: [], options: [] }
 	}
 }
 
 fn show_prompt(g: game.Game, player: int, p: Prompt) -> bool {
 	let st = prompt_store(g)
-	if st==none||player==0||player>=sides.sides_of(g, g.side_prompt)||p.id==""||texts.at(p.id, chr(':'))>=0 {
+	if st==none||player<=0||player>=sides.sides_of(g, g.side_prompt)||p.id==""||texts.at(p.id, chr(':'))>=0 {
 		return false
 	}
 	if len(p.options)==0||len(p.options)>9||len(p.lines)>8 {
 		return false
 	}
-	sides.of(g, g.side_prompt, player).prompt = p
+	sides.of(g, g.side_prompt, player).prompt = clone_prompt(p)
 	return true
 }
 
@@ -106,7 +106,7 @@ fn prompt_picks(g: game.Game) -> [PromptPick] {
 
 fn prompt_of(g: game.Game, player: int) -> Prompt? {
 	let st = prompt_store(g)
-	return st!=none&&player<sides.sides_of(g, g.side_prompt)&&open(sides.of(g, g.side_prompt, player).prompt) ? sides.of(g, g.side_prompt, player).prompt : none
+	return st!=none&&player>=0&&player<sides.sides_of(g, g.side_prompt)&&open(sides.of(g, g.side_prompt, player).prompt) ? sides.of(g, g.side_prompt, player).prompt : none
 }
 
 fn open(me: Prompt) -> bool {
@@ -132,7 +132,7 @@ fn consume_prompt(g: game.Game, cmd: command.Command) -> PromptInvocation? {
 		return none
 	}
 	let st = prompt_store(g)
-	if st==none||cmd.player==0||cmd.player>=sides.sides_of(g, g.side_prompt) {
+	if st==none||cmd.player<=0||cmd.player>=sides.sides_of(g, g.side_prompt) {
 		return none
 	}
 	var p = sides.of(g, g.side_prompt, cmd.player).prompt

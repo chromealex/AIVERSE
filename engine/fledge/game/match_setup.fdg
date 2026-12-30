@@ -38,6 +38,7 @@ use game/planet_setup
 use game/planet_water
 use game/pools
 use game/progression
+use game/progression_data
 use game/progression_loading
 use game/progression_setup
 use game/raid_queries
@@ -113,9 +114,14 @@ fn _rules_with(rules_: data.Node, policies: [ai_controllers.Policy]) -> _Rules! 
 	let top = doc.At { row: 0 }
 	let read = rules_game.load_rules(b, top, ai_controllers.names(policies))?
 	_recipes(b, top)?
+	var growth:progression_data.ProgressionRules? = none
+	if progression_loading.told(b, top) { growth = progression_loading.read(b, top, read)? }
 	if !rules_doc.is_null(b, rules_doc.at(b, top, "raid")) { rules_raid.load_raid_rules(b, read, top)? }
 	let whole = rules_match.rules(b, read)
-	if progression_loading.told(b, top) { whole.progression = progression_loading.read(b, top, read)? }
+	whole.progression = growth
+	if let policy = ai_controllers.find(policies,whole.ai_controller) {
+		if let validate = policy.validate { validate(whole,data.member(rules_,"ai"))? }
+	}
 	return _Rules { book: b, read, whole }
 }
 

@@ -16,6 +16,7 @@ use game/bw_ai_world as world
 use game/chance
 use game/dungeon
 use game/game
+use game/game_data as defs
 use game/game_core as core
 use game/num
 use game/outside
@@ -161,4 +162,8 @@ fn _load(g:game.Game,rules,level:data.Node) -> ai.Factory! {
 	return ai.Factory {create:(player,seed)=>_seat(c,bw.create(player,seed))}
 }
 
-fn policy() -> ai.Policy = ai.Policy {kind:ai.AIControllerKind {name:"bw",point_stats:true},load:_load}
+fn _validate(r:defs.Rules,ai_:data.Node) -> ! {
+	config.load(ai_,data.nothing(),r)?
+}
+
+fn policy() -> ai.Policy = ai.Policy {kind:ai.AIControllerKind {name:"bw",point_stats:true},validate:_validate,load:_load}

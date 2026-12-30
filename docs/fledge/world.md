@@ -471,6 +471,12 @@ reads or writes a save in Fledge takes this module instead of a reader of their 
 - `engine/game/HeatMap.cpp`: `game/heat_map.fdg`
 - `engine/game/Career.h`: `game/career.fdg`
 - `engine/game/Routes.h`: `game/routes.fdg`
+- `engine/game/HostSystems.h`: `game/headless_hosts.fdg`
+- `engine/game/HostSystems.cpp`: `game/headless_hosts.fdg`, `game/headless_project.fdg`, `game/headless_actor.fdg`
+- `engine/game/MatchChat.h`: `game/match_chat.fdg`, `game/command.fdg`
+- `engine/game/GameData.cpp`: `game/game_data.fdg`, `game/rules_ready.fdg`, `game/match_setup.fdg`, `rules_game.fdg`, `rules_read.fdg`
+- `engine/game/GridFieldData.h`: `game/grid_field_data.fdg`, `game/grid_field_setup.fdg`, `rules_data.fdg`, `rules_fields.fdg`, `field_start.fdg`, `map_fields.fdg`
+- `engine/game/Prompts.cpp`: `game/prompts.fdg`, `game/town_setup.fdg`, `game/core_access.fdg`
 - `engine/game/Prompts.h`: `game/prompts.fdg`
 - `engine/game/TransmuteMap.cpp`: `game/transmute_map.fdg`
 - `engine/game/MechUnits.cpp`: `game/mech_units.fdg`
@@ -640,3 +646,10 @@ Validate the whole module list before setup, order module ticks after
 installers and retain their declared access when swapping logic. Bound
 player snapshots separately from local read-only inspection.
 See [Project module registration](../agent-handoffs/fledge-world-native-system.md).
+
+### Host selection and gameplay data
+
+World-space maps select the actor host first. Other hosts match in
+registration order. Chat commands share word packing with live edits.
+Menus own their text. Rules validate controller settings before setup,
+and grid fields inherit their views unless a map supplies an override. See [Host and game data](../agent-handoffs/fledge-world-host-data.md).

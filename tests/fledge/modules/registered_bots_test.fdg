@@ -39,7 +39,7 @@ fn _seat(c:Counter) -> ai.Seat = ai.Seat {
 fn _factory() -> ai.Factory! = ai.Factory {create:(player,seed)=>_seat(Counter {slot:player,ticks:0,start:seed})}
 
 fn _match(kind:str) -> run.Run! {
-	let policy = ai.Policy {kind:ai.AIControllerKind {name:kind,point_stats:true},load:(g,ai_,m)=>_factory()}
+	let policy = ai.Policy {validate:none,kind:ai.AIControllerKind {name:kind,point_stats:true},load:(g,ai_,m)=>_factory()}
 	let w = setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""scout"",""owner"":1,""pos"":[2,2]},{""type"":""scout"",""owner"":2,""pos"":[9,9]}]}")
 	let rules = data.parse(w.rules)?
 	let config = data.new_object()
@@ -163,7 +163,7 @@ test "registered bots replace in order and expose native registry names" {
 	let all:[ai.Policy] = []
 	for name in ["first","second","builtin","first"] {
 		let kind = ai.AIControllerKind {name,point_stats:len(all)==3}
-		ai.register_ai_controller(all,ai.Policy {kind,load:(g,a,m)=>_factory()})
+		ai.register_ai_controller(all,ai.Policy {validate:none,kind,load:(g,a,m)=>_factory()})
 	}
 	assert join(ai.names(all),",")=="builtin,scripted,first,second,builtin"
 	if let found = ai.find(all,"first") { assert found.kind.point_stats } else { assert false }

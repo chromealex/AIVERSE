@@ -13,7 +13,6 @@ use game/tables
 use game_data as data
 use game_rows as doc
 use rule_rows as rows
-use rules_read
 
 fn handles(id: str) -> bool = contains(["survivors_rules","moba_rules","action_rpg_rules","tower_defense_rules"],id)
 
@@ -35,9 +34,9 @@ fn setup(g: game.Game, id: str, config: data.Node) -> {str: long}! {
 	}
 	for name in choices.names {
 		let value = data.text_in(choices,name,"")
-		let stat = rules_read.stat(value)
-		if stat<0 { fail(error+"stat '"+value+"'") }
-		fields["choice."+name] = long(stat)
+		let stat = units.parse_stat(value)
+		if !stat.known { fail(error+"stat '"+value+"'") }
+		fields["choice."+name] = long(units.ordinal_stat(stat.value))
 	}
 	return fields
 }
