@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-shared-fixture.md",
     "docs/agent-handoffs/fledge-apps-shared-actor.md",
     "engine/fledge/game/actor_run.fdg",
     "tests/fledge/modules/shared_actor_test.fdg",

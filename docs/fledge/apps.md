@@ -663,3 +663,9 @@ Route actor inputs and grid orders in the same Run. Compare the system
 order, health synchronization, save and continuation with
 tests/shared_match_test.cpp. Preserve both the grid and actor results
 and include native modules after character setup.
+
+### Mixed map interoperability
+
+Extend the actor CLI save comparison with the triggerlab project and
+the two spawns from tests/shared_match_test.cpp. Use --shared for that
+fixture and compare both directions of continuation on the same CPU.
