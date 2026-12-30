@@ -549,3 +549,10 @@ Keep the command history of an actor save when a loaded order runs,
 including restore verification before the next save. The external
 `--record` switch remains unsupported. See
 [the actor command handoff](../agent-handoffs/fledge-world-actor-commands.md).
+
+### Headless shared actor maps
+
+Use the grid setup for actor maps with a grid size and rules with types.
+Install characters in the same match and restore their save through the
+actor CLI. Keep world-space maps without grid content on the standalone
+path. See [the shared actor handoff](../agent-handoffs/fledge-world-actor-shared.md).

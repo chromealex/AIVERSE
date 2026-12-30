@@ -110,6 +110,7 @@
     "tests/fledge/modules/actor_region_archive_test.fdg",
     "docs/agent-handoffs/fledge-world-headless-actor.md",
     "docs/agent-handoffs/fledge-world-actor-commands.md",
+    "docs/agent-handoffs/fledge-world-actor-shared.md",
     "engine/fledge/game/headless_actor.fdg",
     "engine/fledge/game/actor_run.fdg",
     "engine/fledge/game/match_run.fdg",

@@ -1,7 +1,9 @@
 use actor_project
 use game/command
 use game/headless_actor as fps
+use game/headless_cli as cli
 use game/match_run as run
+use game_data as data
 use headless_options as options
 use match_bytes
 
@@ -125,4 +127,53 @@ test "actor save retains consumed commands across load verify and save" {
 	assert r.executed[1].tick==1&&r.executed[1].args_[5]==1
 	for _ in 2..20 { assert run.step(r) }
 	assert ends_with(result,"Checksum: "+str(unchecked(u64(run.checksum(r)))))
+}
+
+fn _mixed() -> {str:[u8]} {
+	let files = _files()
+	files["p/rules.json"] = match_bytes.letters(@"{""actor"":{""tickRate"":20,""mode"":""deathmatch"",""worldLimit"":128},
+		""types"":{""character"":{""health"":{""max"":100}},""pawn"":{""health"":{""max"":40}}},
+		""resources"":{""gold"":{""kind"":""stock"",""start"":7}},""nativeModules"":[{""id"":""income""}],
+		""victory"":{""mode"":""survive"",""seconds"":600}}")
+	files["p/mixed.json"] = match_bytes.letters(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],
+		""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[2,2]},{""type"":""pawn"",""owner"":2,""pos"":[9,9]}],
+		""spawns"":[[6,0.01,4],[6,0.01,8]],""colliders"":[{""id"":1,""min"":[0,-2,0],""max"":[12,0,12]}]}")
+	return files
+}
+
+fn _cli(files: {str:[u8]}, args:[str]) -> cli.Reply {
+	return cli.run(args, "p", "test", name => has(files, name) ? files[name] : fail("missing"), (name, bytes) => _write(files, name, bytes))
+}
+
+test "actor shared map override saves both grid and characters through the CLI" {
+	let files = _mixed()
+	let checked = _cli(files, ["--map","mixed.json","--seed","7","--max-seconds","1","--save","first","--verify-restore-at","0","--verify-restore-ticks","3"])
+	assert checked.code==0&&starts_with(checked.out,"Result: winner=0 ticks=20 sim=")
+	let read: fn(str) -> str! = name => str(files["p/"+name])
+	let p = actor_project.read_project(read,0)?
+	p.map_ = read("mixed.json")?
+	let m = fps._open(p,7,read)?
+	let g = m.r.g
+	assert g.core.grid&&g.shared_match!=none&&m.h.shared!=none&&m.r.module==none
+	assert run.read(m.r,files["first"])==""
+	assert g.tick==1&&len(g.character_unit.owner)==2&&len(g.unit.owner)==4
+	assert len(g.core.native.entries)==1
+	let resumed = _cli(files, ["--map","mixed.json","--seed","7","--max-seconds","1","--load","first"])
+	assert resumed.code==0&&ends_with(resumed.out,split(checked.out," ms\nChecksum: ")[1])
+}
+
+test "actor shared validation requires both rule types and grid size" {
+	let files = _mixed()
+	let rules = data.parse(str(files["p/rules.json"]))?
+	data.put(data.member(rules,"actor"),"unitType",data.text_of("ghost"))
+	files["p/rules.json"] = match_bytes.letters(data.write(rules))
+	let bad = _cli(files, ["--map","mixed.json","--max-seconds","0"])
+	assert bad.code==2&&bad.error=="error: actor.unitType: unknown type 'ghost'"
+	assert _cli(files, ["--max-seconds","0"]).code==0
+	files["p/rules.json"] = match_bytes.letters(data.write(data.without(rules,"types")))
+	assert _cli(files, ["--map","mixed.json","--max-seconds","0"]).code==0
+	let map_ = data.parse(str(files["p/mixed.json"]))?
+	files["p/mixed.json"] = match_bytes.letters(data.write(data.without(map_,"colliders")))
+	let missing = _cli(files, ["--map","mixed.json","--max-seconds","0"])
+	assert missing.code==2&&contains(missing.error,"does not run a world-space map")
 }
