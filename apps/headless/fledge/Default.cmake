@@ -1,6 +1,30 @@
 include("${CMAKE_CURRENT_LIST_DIR}/Runtime.cmake")
 set(NEMI_FLEDGE_HEADLESS_KIT "" CACHE PATH "Trusted headless source kit created by tools/fledge/headless_kit.py")
 
+# native/Build.cmake loads the project registry after headless selection.
+# Only the version 1 LivePatch factory maps to the built-in resource_goal
+# owner. A different ENTRY (including createTypedIncomeModule) needs C++.
+function(nemi_headless_income_factory result directory)
+    set(${result} OFF PARENT_SCOPE)
+    foreach(input CMakeLists.txt Income.cpp)
+        if(NOT EXISTS "${directory}/${input}" OR IS_DIRECTORY "${directory}/${input}"
+           OR IS_SYMLINK "${directory}/${input}")
+            return()
+        endif()
+    endforeach()
+    file(READ "${directory}/CMakeLists.txt" declaration)
+    string(STRIP "${declaration}" declaration)
+    if(NOT declaration STREQUAL "nemi_native_module(ID income VERSION 1 ENTRY createIncomeModule SOURCES Income.cpp)")
+        return()
+    endif()
+    file(READ "${directory}/Income.cpp" source)
+    string(REPLACE "\r\n" "\n" source "${source}")
+    string(SHA256 fingerprint "${source}")
+    if(fingerprint STREQUAL "59d557a75b31aec5fb5e5e72d128bad660a04438bd925db744c6879aa1ec3572")
+        set(${result} ON PARENT_SCOPE)
+    endif()
+endfunction()
+
 # Only switch standard builds. A project can provide its own C++
 # factories and Lua sources, neither of which the standalone compiler reads.
 function(nemi_headless_default result)
@@ -62,6 +86,15 @@ function(nemi_headless_default result)
     elseif(name IN_LIST templates AND NEMI_CONTENT_DIR STREQUAL "${NEMI_TEMPLATES_DIR}/${name}")
         if(NOT NEMI_NATIVE_DIR AND NOT EXISTS "${_native_dir}/CMakeLists.txt")
             set(supported ON)
+        elseif(name STREQUAL "skirmish" AND NEMI_NATIVE_DIR STREQUAL _native_dir
+               AND _native_dir STREQUAL "${PROJECT_SOURCE_DIR}/examples/native/income"
+               AND NOT IS_SYMLINK "${_native_dir}")
+            file(GLOB replacements CONFIGURE_DEPENDS "${_native_dir}/project_native.fdg" "${_native_dir}/project_ai.fdg")
+            if(NOT replacements)
+                set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+                    "${_native_dir}/CMakeLists.txt" "${_native_dir}/Income.cpp")
+                nemi_headless_income_factory(supported "${_native_dir}")
+            endif()
         elseif(name STREQUAL "shroomwars"
                AND _native_dir STREQUAL "${PROJECT_SOURCE_DIR}/games/bunker-wars/native"
                AND NEMI_NATIVE_DIR STREQUAL _native_dir
