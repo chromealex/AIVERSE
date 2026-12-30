@@ -197,6 +197,7 @@ fn _send_frame(p: Peer, tick: long) {
 fn _step(p: Peer, leaves: bool, tick: long, known: bool, place: int) -> bool {
 	let r = p.run
 	if !match_run.is_ready_to_step(r) { return false }
+	let began = match_run._before_input(r)
 	let s = r.g.tick
 	if leaves { _send_frame(p, tick) } // all that was wished until now
 	if !known { p.ring[place] = match_run.moment(r) }
@@ -204,7 +205,7 @@ fn _step(p: Peer, leaves: bool, tick: long, known: bool, place: int) -> bool {
 	let all: [command.Command] = has(from, s) ? from[s] : []
 	if !known { p.guessed[s] = all }
 	for c in all { match_run.inject_session(r, command.clone_command(c)) }
-	return match_run.step(r)
+	return match_run._after_input(r,began)
 }
 
 // Computer players do not think again about what they have sent: they stay as they are while the match around them goes back.

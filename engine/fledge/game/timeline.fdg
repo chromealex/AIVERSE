@@ -155,8 +155,9 @@ fn step(b: Branch, inputs: [command.Command]) -> bool! {
 	if tick>=LONGEST||len(inputs)>MOST_ENTRIES-len(b.replay.commands) { fail("timeline input limit") }
 	if any(inputs, c => c.tick!=tick||len(c.units)>4096||len(c.args_)>4096||(c.flags&replay.HAS_ARGS)!=0) { fail("invalid input tick or payload") }
 	if !match_run.is_ready_to_step(b.live) { return false }
+	let began = match_run._before_input(b.live)
 	for c in inputs { match_run.inject(b.live, command.clone_command(c)) }
-	match_run.step(b.live)
+	match_run._after_input(b.live,began)
 	for c in inputs {
 		_note(b, tick, "input", str(c.type_))
 		push(b.replay.commands, c)
@@ -191,11 +192,12 @@ fn at(b: Branch, tick: long) -> match_run.Run! {
 	var next = _first_input(b.replay.commands, r.g.tick)
 	while r.g.tick<tick {
 		if !match_run.is_ready_to_step(r) { fail("simulation not ready for replay") }
+		let began = match_run._before_input(r)
 		while next<len(b.replay.commands)&&b.replay.commands[next].tick==r.g.tick {
 			match_run.inject(r, command.clone_command(b.replay.commands[next]))
 			next += 1
 		}
-		match_run.step(r)
+		match_run._after_input(r,began)
 		if match_run.checksum(r)!=b.replay.sums[int(r.g.tick)].value { fail("replay diverged") }
 	}
 	return r

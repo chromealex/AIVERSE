@@ -12,6 +12,7 @@ use game/combat
 use game/command
 use game/core_access
 use game/system_access
+use time
 use game/commerce
 use game/crossing
 use game/digest
@@ -138,6 +139,7 @@ struct Run {
 	why: str // the last edit was refused
 	pause_asked: bool
 	trace: execution_trace.Trace?
+	timing: StepTiming?
 	clock: [fn() -> long] // one, when the systems are measured
 	times: [long] // of each system, together
 	step_times: [long]
@@ -200,6 +202,7 @@ fn run_of(g: game.Game, seed: u64, delay: long, record: bool, role: Role) -> Run
 	why: "",
 	pause_asked: false,
 	trace: none,
+	timing: none,
 	clock: [],
 	times: [],
 	step_times: [],
@@ -422,9 +425,49 @@ fn is_ready_to_step(r: Run) -> bool {
 	return true
 }
 
+// SimulationStepTiming. The caller supplies the simulations running on its
+// thread. Keep this sink out of snapshots and the bounded profiler.
+struct StepTiming { milliseconds: f64, now: fn() -> long }
+
+fn step_timing() -> StepTiming = StepTiming { milliseconds: 0.0, now: () => time.monotonic() }
+
+fn with_step_timing(matches: [Run], sink: StepTiming, work: fn() -> !) -> ! {
+	let runs_ = matches[..]
+	let previous: [StepTiming?] = []
+	for r in runs_ {
+		push(previous,r.timing)
+		r.timing = sink
+	}
+	if let _ = work() {
+		_restore_timing(runs_,previous)
+	} else why {
+		_restore_timing(runs_,previous)
+		fail(why)
+	}
+}
+
+fn _restore_timing(runs_: [Run], previous: [StepTiming?]) {
+	var i = len(previous)
+	while i>0 {
+		i--
+		runs_[i].timing = previous[i]
+	}
+}
+
 // One step; false when it has to wait.
 fn step(r: Run) -> bool {
 	if !is_ready_to_step(r) { return false }
+	return _after_input(r,_before_input(r))
+}
+
+// Simulation::stepWithInput. Both rollback and the timeline prepare their
+// input after admission. Avoid allocating a closure or testing gates twice.
+fn _before_input(r: Run) -> long {
+	if let t = r.timing { return t.now() }
+	return 0
+}
+
+fn _after_input(r: Run, began: long) -> bool {
 	before_write(r)
 	let g = r.g
 	_take_sent(r)
@@ -452,6 +495,7 @@ fn step(r: Run) -> bool {
 		if len(r.clock)>0 { r.times[i] += _now(r)-before }
 	}
 	g.tick += 1
+	if let t = r.timing { t.milliseconds += f64(t.now()-began)/1000000.0 }
 	if len(r.clock)>0&&r.measured>0 {
 		push(r.step_times, _now(r)-start)
 		if len(r.step_times)>=r.measured { r.clock = [] }
