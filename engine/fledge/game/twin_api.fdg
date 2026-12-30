@@ -36,8 +36,12 @@ fn type_name(g: game.Game, index: long) -> str? {
 }
 
 fn give(g: game.Game, slot: long, resource: str, raw: long) -> ! {
+	give_amount(g,slot,resource,num.from_steps(raw))?
+}
+
+fn give_amount(g:game.Game,slot:long,resource:str,amount:num.Num) -> ! {
 	if slot<1||slot>254||outside.script_player_info_at(g,slot)==none { fail($"unknown player {slot}") }
 	let index = defs.find_resource(core.rules(g),resource)
 	if index<0 { fail("unknown resource '"+resource+"'") }
-	core.add_resource(g,int(slot),index,num.from_steps(raw))
+	core.add_resource(g,int(slot),index,amount)
 }

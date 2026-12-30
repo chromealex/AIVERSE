@@ -1120,6 +1120,12 @@ Keep names inside `do … end` lexical and check assignments to `<const>`
 bindings before installing hooks. Compare captures, shadowing and exits
 with Lua in [the scope checks](../agent-handoffs/fledge-clients-twin-scope.md).
 
+### Preserve simulation numbers during twin arithmetic
+
+Apply the Lua fx arithmetic and comparison methods to mixed integer and fx
+operands. Keep the simulation value through payment and convert to Q16 at
+explicit raw boundaries. See [the scoped Income checks](../agent-handoffs/fledge-clients-twin-fx.md).
+
 ### Read twin command hooks
 
 Accept the four current NativeLua hook signatures in one bounded source.

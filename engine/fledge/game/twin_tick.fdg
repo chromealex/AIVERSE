@@ -176,6 +176,8 @@ fn _op(op:str,a,b:Value) -> Value! {
 		let equal = a.kind==b.kind&&a.n==b.n&&a.text==b.text
 		return _bool(op=="==" ? equal : !equal)
 	}
+	if a.kind==FIXED||b.kind==FIXED { return _fx_op(op,_amount(a)?,_amount(b)?)? }
+	if op=="/" { fail("float arithmetic is not allowed in simulation scripts") }
 	let x = _integer(a)?
 	let y = _integer(b)?
 	if op=="+" { return _number(unchecked(x+y)) }
@@ -211,13 +213,46 @@ fn _op(op:str,a,b:Value) -> Value! {
 	fail("unsupported operator "+op)
 }
 
-fn _fixed(raw:long) -> Value = Value {kind:FIXED,n:raw,text:"",items:none}
+// Lua fx userdata carries Real. Converting to Q16 after every operation
+// would also round intermediate results in the float build.
+fn _fx(value:num.Num) -> Value = Value {kind:FIXED,n:unchecked(long(num.bits(value))),text:"",items:none}
+fn _fixed(raw:long) -> Value = _fx(num.from_steps(raw))
 
-fn _raw(x:Value) -> long! {
-	if x.kind==FIXED { return x.n }
+fn _amount(x:Value) -> num.Num! {
+	if x.kind==FIXED { return num.of_bits(unchecked(u64(x.n))) }
 	let n = _integer(x)?
 	if n< -(long(1)<<46)||n>(long(1)<<46) { fail("number out of range") }
-	return num.steps(num.of(n))
+	return num.of(n)
+}
+
+fn _raw(x:Value) -> long! = num.steps(_amount(x)?)
+
+extern fn fmod(x:f64,y:f64) -> f64
+
+fn _fx_op(op:str,a,b:num.Num) -> Value! {
+	if op=="+" { return _fx(a+b) }
+	if op=="-" { return _fx(a-b) }
+	if op=="*" { return _fx(a*b) }
+	if op=="/"||op=="//" {
+		if b==num.zero() { fail("fx division by zero") }
+		let q = a/b
+		return _fx(op=="/" ? q : num.of(num.floored(q)))
+	}
+	if op=="%" {
+		if b==num.zero() { fail("fx modulo by zero") }
+		if num.FLOAT {
+			let m = fmod(num.float(a),num.float(b))
+			return _fx(num.from_float(m!=0.0&&(m<0.0)!=(b<num.zero()) ? m+num.float(b) : m))
+		}
+		let y = num.steps(b)
+		let m = y== -1 ? long(0) : num.steps(a)%y
+		return _fixed(m!=0&&(m<0)!=(y<0) ? m+y : m)
+	}
+	if op=="<" { return _bool(a<b) }
+	if op==">" { return _bool(a>b) }
+	if op=="<=" { return _bool(a<=b) }
+	if op==">=" { return _bool(a>=b) }
+	fail("integer expected")
 }
 
 fn _unary(op:str,x:Value) -> Value! {
@@ -289,9 +324,9 @@ fn _command(h:Hook,g:game.Game,node:syntax.Node,c:command.Command) -> Value! {
 	if name=="tick" { return _number(c.tick) }
 	if name=="seq" { return _number(c.seq) }
 	if name=="target" { return _number(unchecked(long(pools.packed(c.target_)))) }
-	if name=="x" { return _fixed(num.steps(c.point.x)) }
-	if name=="y" { return _fixed(num.steps(c.point.y)) }
-	if name=="z" { return _fixed(num.steps(c.point.z)) }
+	if name=="x" { return _fx(c.point.x) }
+	if name=="y" { return _fx(c.point.y) }
+	if name=="z" { return _fx(c.point.z) }
 	if name!="args"&&name!="units" { fail("unknown command field "+name) }
 	let units = name=="units"
 	let cached = units ? h.units : h.args
@@ -510,7 +545,7 @@ fn _expr(h:Hook,g:game.Game,node:syntax.Node) -> Value! {
 			let n = _integer(_at(args,0))?
 			let resource = _at(args,1)
 			if resource.kind!=STRING { fail("game.give: resource expected") }
-			api.give(g,n,resource.text,_raw(_at(args,2))?)?
+			api.give_amount(g,n,resource.text,_amount(_at(args,2))?)?
 			return _nil()
 		}
 		let arg = _expr(h,g,node.args[0])?

@@ -196,8 +196,8 @@ fn scan(s: str, extended:bool) -> [str]! {
 			i++
 		} else if extended&&c=='.'&&i+1<len(s)&&s[i]=='.'&&s[i+1]=='.' {
 			i+=2
-		} else if extended&&(c=='&'||c=='|'||c=='~') {
-			// Single-character integer operator.
+		} else if extended&&(c=='&'||c=='|'||c=='~'||c=='/') {
+			// Single-character operator.
 		} else if !contains("().,[]{}#=+-*%<>",s[from..i]) {
 			fail("twin: unsupported character")
 		}

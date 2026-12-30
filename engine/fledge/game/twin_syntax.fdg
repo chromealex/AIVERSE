@@ -98,7 +98,7 @@ fn _command(r: _Reader, depth: int, size: bool) -> Node! {
 }
 
 fn _power(op: str) -> int {
-	if op=="*"||op=="%"||op=="//" { return 11 }
+	if op=="*"||op=="%"||op=="//"||op=="/" { return 11 }
 	if op=="+"||op=="-" { return 10 }
 	if op=="<<"||op==">>" { return 7 }
 	if op=="&" { return 6 }
@@ -251,6 +251,7 @@ fn _expr(r: _Reader, minimum, depth: int) -> Node! {
 		let op = _peek(r)
 		r.at++
 		let right = _expr(r,_power(op)+1,depth+1)?
+		if op=="/"&&left.op=="int"&&right.op=="int" { fail("twin: division requires an fx operand") }
 		left = Node { op,text:"",args:[left,right] }
 	}
 	return left

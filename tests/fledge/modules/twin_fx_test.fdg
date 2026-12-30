@@ -1,0 +1,85 @@
+use game/game
+use game/num
+use game/sides
+use game/match_setup as setup
+use game/match_run as run
+use game/twin_syntax as syntax
+use game/twin_tick as twin
+use fs
+use process
+
+fn _hook(source:str) -> twin.Hook! = twin.prepare_all(syntax.hooks(source)?,{})?
+
+fn _match() -> run.Run! {
+	let w=setup._small(@"{""size"":[12,12],""players"":[{""name"":""Ann""},{""name"":""Bob""}],""entities"":[{""type"":""pawn"",""pos"":[3,3],""owner"":1}]}")
+	w.rules=@"{""types"":{""pawn"":{""health"":{""max"":40}}},""resources"":{""gold"":{""kind"":""stock"",""start"":0}}}"
+	w.seed=37
+	return setup.begin(w)?.run
+}
+
+test "twin fx scoped income preserves the payout through a captured variable" {
+	let path=(process.env("CPATH")??"../..")+"/examples/native/income/income.twin.lua"
+	let original=fs.read(path,0,fs.info(path)?.size)?
+	// tests/tools/fledge_headless_income.py scoped
+	let prefix=@"local bump <const>, scale <const> = 2, 1
+local function payout(player, resource, amount)
+    local extract
+    do
+        local amount <const> = amount * scale + bump
+        local function read() return amount - bump end
+        extract = read
+    end
+    return player, resource, extract()
+end
+"
+	let source=prefix+join(split(original,"game.give(p, resource, amount)"),"game.give(payout(p, resource, amount))")
+	assert contains(source,"game.give(payout(")
+	let a=_hook(original)?
+	let b=_hook(source)?
+	let first=_match()?
+	let other=_match()?
+	for h in [a,b] { h.fields={"resource":0,"amount":163840} }
+	for i in [0,1,19,20,40,41] {
+		first.g.tick=i
+		other.g.tick=i
+		twin.tick(a,first.g)
+		twin.tick(b,other.g)
+		assert a.errors==0&&b.errors==0&&run.checksum(first)==run.checksum(other)
+	}
+	assert sides.of(other.g,other.g.player_economy,1).stock[0]==num.from_steps(491520)
+}
+
+test "twin fx mixed arithmetic and ordering keep simulation precision" {
+	let h=_hook(@"local half=fx.raw(32768)
+		local negative= -half-3
+		function tick(s)
+			s.v.a=fx.rawof(3*half+half)
+			s.v.b=fx.rawof(1-half)
+			s.v.c=fx.rawof(negative//2)
+			s.v.d=fx.rawof(negative%2)
+			s.v.e=fx.rawof(7%(-3*half))
+			s.v.f=fx.rawof(1/half)
+			s.v.g=fx.rawof(fx.raw(65536)/3*3)
+			if negative<0 and 1>half and half<=1 and 0>=negative and half+half~=1 and half+half==fx.raw(65536) then s.v.ok=1 end
+		end")?
+	twin.tick(h,game.new_game())
+	assert h.errors==0&&h.fields["ok"]==1
+	assert h.fields["a"]==131072&&h.fields["b"]==32768&&h.fields["c"]== -131072
+	assert h.fields["d"]==32768&&h.fields["e"]== -32768&&h.fields["f"]==131072
+	assert h.fields["g"]==(num.FLOAT ? 65536 : 65535)
+}
+
+test "twin fx give passes float fractions without a Q16 round trip" {
+	let h=_hook("function tick(s) game.give(1,'gold',fx.raw(65536)/3) end")?
+	let m=_match()?
+	twin.tick(h,m.g)
+	assert h.errors==0&&sides.of(m.g,m.g.player_economy,1).stock[0]==num.one()/num.of(3)
+}
+
+test "twin fx rejects zero divisors nonnumeric arguments and implicit floats" {
+	for expr in ["x/0","1//fx.raw(0)","x%0","x+true","x&1","x+(1<<47)","n/2"] {
+		let h=_hook("function tick(s) local x=fx.raw(1) local n=1 s.v.bad=fx.rawof("+expr+") end")?
+		twin.tick(h,game.new_game())
+		assert h.errors==1&&!has(h.fields,"bad")
+	}
+}
