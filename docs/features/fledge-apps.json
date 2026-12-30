@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-derived.md",
+    "tests/fledge/modules/headless_derived_test.fdg",
     "docs/agent-handoffs/fledge-apps-script-ieee.md",
     "engine/fledge/script_ieee.fdg",
     "tests/fledge/modules/script_ieee_test.fdg",

@@ -746,3 +746,7 @@ Traffic signal dependencies. Replace the stale Traffic.cpp include with its dire
 Actor grid overrides. Use the same planet routing settings for the original and verification instances of a world-space map with grid content.
 
 Script arithmetic. Expose the ScriptIeee bit operations to compiled Fledge rules using the existing script_float kernels. Check the original tests_world vectors including rounding, subnormals and invalid inputs.
+
+Derived state in headless. Reproduce the flat ecs_derived observer and harvesting scenario at the Fledge match boundary, including generation reuse, same-tick restores and both snapshot modes.
+
+Planetary ecs_derived. Check drift for a boat with both components and matching debris, as well as native access declarations in shell and conserved-heightfield worlds.
