@@ -39,6 +39,8 @@ fn dents(r: persistent_ecs.Registry, g: game.Game) { persistent_ecs.component(r,
 // Of bodies that physics carries: for a host with physics, if a type of the rules has such a recipe (deformation_motion.carried).
 fn carried_dents(r: persistent_ecs.Registry, g: game.Game) {
 	let id = "game.deformation.motion"
+	// Host motion has no crossing pool. Preserve its schema in rollback moments.
+	r.world_parts[id] = true
 	persistent_ecs.component(r, g.living, g.deformation_motion, id, 3, (a, x) => deformation_motion.save(a, x))
 	persistent_ecs.older_component(r, g.living, g.deformation_motion, id, 2, (a, x) => deformation_motion.save_2(a, x))
 	persistent_ecs.older_component(r, g.living, g.deformation_motion, id, 1, (a, x) => deformation_motion.save_1(a, x))

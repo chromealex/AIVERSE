@@ -6,6 +6,7 @@ use game/commerce
 use game/core_access
 use game/system_access as access
 use game/deformation_collision
+use game/deformation_motion
 use game/deformation_reader
 use game/drive_setup
 use game/driving
@@ -230,10 +231,23 @@ fn _seas_again(g: game.Game) {
 	if grid.surf!=none&&!planet_setup.refresh_seas(g, pairs.the(grid.surf), grid) { pairs.stop("invalid restored conserved sea grid") }
 }
 
-fn _kept(run: match_run.Run, s: start.Start) {
+fn _dynamic(r: book.Reader, t: rules_data.UnitType[num.Num]) -> bool {
+	let sprite = book.at(r, t.view, "sprite")
+	let recipe = book.at(r, book.is_object(r, sprite) ? sprite : t.view, "deformation")
+	return deformation_motion.carried(book.flag(r, recipe, "box3dMesh", false), book.flag(r, recipe, "collision", true),
+		book.flag(r, recipe, "box3dDynamic", false))
+}
+
+fn _kept(run: match_run.Run, s: start.Start, b: rules_doc.Book[num.Num]) {
 	let g = s.g
 	let parts = run.parts
-	if g.deformation_contacts!=none { saved_parts.dents(parts, g) }
+	if g.deformation_contacts!=none {
+		saved_parts.dents(parts, g)
+		if match_run.can_use_single_authority_physics(run) {
+			let own = book.Reader { b, names: s.r.names, rate: s.r.rate }
+			if any(s.read.types, t => _dynamic(own, t)) { saved_parts.carried_dents(parts, g) }
+		}
+	}
 	if len(g.authored_pose.owner)>0 { saved_parts.poses(parts, g) }
 	if pairs.the(g.core.rules).possession.first_person { saved_parts.campaign_fights(parts, g) }
 	if g.wave_pacing_state!=none { saved_parts.wave_pacing(parts, g) }
@@ -277,7 +291,7 @@ fn _node(text, what: str) -> data.Node! {
 }
 
 // The game has its seats and nothing else.
-fn _begin(g: game.Game, w: Wish, rules_, map_: data.Node, policies: [ai_controllers.Policy],
+fn _begin(g: game.Game, w: Wish, rules_, map_: data.Node, policies: [ai_controllers.Policy], physics: bool,
 	attach: fn(match_run.Run,rule_scripts.Scripts,data.Node,data.Node,[pools.Entity]) -> !) -> Played! {
 	let made = _rules_with(rules_,policies)?
 	g.core.rules = made.whole
@@ -343,6 +357,7 @@ fn _begin(g: game.Game, w: Wish, rules_, map_: data.Node, policies: [ai_controll
 	for text in wrong { rule_scripts.wrong(own, 0, text) }
 	g.core.script = script.of_rules(own)
 	let run = match_run.run_of(g, w.seed, w.delay, w.record, w.role)
+	run.single_authority_physics = physics
 	planet_water.setup(s, run)
 	liquid_setup.setup(s, run)?
 	matter_setup.heat_of(s, run, at => nature_setup.kelvins(g, at))?
@@ -354,7 +369,7 @@ fn _begin(g: game.Game, w: Wish, rules_, map_: data.Node, policies: [ai_controll
 	economy.sys_economy(g)
 	game.flush(g)
 	_ways(g, w.ways)
-	_kept(run, s)
+	_kept(run, s, made.book)
 	if start.has_part(s, "physis") { nature_setup.setup(s, run, _book(data.write(whole))?)? }
 	transmute_setup.install(run, whole, placed)?
 	if w.host==none||pairs.the(w.host).characters {
@@ -394,22 +409,26 @@ fn generate_map(rules_, template, request, visual: data.Node, seed: u64, players
 fn _planet(rules_: data.Node, text: str, policies: [ai_controllers.Policy]) -> map_made.Begun! {
 	let map_ = _node(text, "map")?
 	let w = Wish { rules: "", map_: "", seed: 1, rate: 20, ways: -1, host: none, script: none, delay: 2, record: true, role: match_run.Role.Offline }
-	let m = _begin(_seated(w.seed, w.rate, map_), w, rules_, map_, policies, project_modules.attach)?
+	let m = _begin(_seated(w.seed, w.rate, map_), w, rules_, map_, policies, false, project_modules.attach)?
 	let grid = pairs.the(m.g.state).grid
 	return map_made.Begun { grid, starts: map_made.starts(pairs.the(grid.surf), m.s.r.b, start.part(m.s, "players"))? }
 }
 
 fn begin(w: Wish) -> Played! = begin_with_policies(w,project_ai.policies())
 
-fn begin_with_policies(w: Wish, policies: [ai_controllers.Policy]) -> Played! = _play(w,policies,project_modules.attach)
+// SimConfig.singleAuthorityPhysics is opt-in even offline. The host still
+// owns scene creation and publication. Ordinary headless always uses begin.
+fn begin_with_physics(w: Wish) -> Played! = _play(w,project_ai.policies(),true,project_modules.attach)
+
+fn begin_with_policies(w: Wish, policies: [ai_controllers.Policy]) -> Played! = _play(w,policies,false,project_modules.attach)
 
 fn begin_with(w: Wish, attach: fn(match_run.Run,rule_scripts.Scripts,data.Node,data.Node,[pools.Entity]) -> !) -> Played! =
-	_play(w,project_ai.policies(),attach)
+	_play(w,project_ai.policies(),false,attach)
 
-fn _play(w: Wish, policies: [ai_controllers.Policy], attach: fn(match_run.Run,rule_scripts.Scripts,data.Node,data.Node,[pools.Entity]) -> !) -> Played! {
+fn _play(w: Wish, policies: [ai_controllers.Policy], physics: bool, attach: fn(match_run.Run,rule_scripts.Scripts,data.Node,data.Node,[pools.Entity]) -> !) -> Played! {
 	let map_ = _node(w.map_, "map")?
 	let rules_ = rules_ready.for_map(data.resolve(_node(w.rules, "rules")?)?, map_)?
-	return _begin(_seated(w.seed, w.rate, map_), w, rules_, map_, policies, attach)
+	return _begin(_seated(w.seed, w.rate, map_), w, rules_, map_, policies, physics, attach)
 }
 
 fn _small(map_: str) -> Wish = Wish {

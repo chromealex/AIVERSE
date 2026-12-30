@@ -2,6 +2,8 @@
 
 Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Deformation motion](../agent-handoffs/fledge-world-deformation-authority.md) registers the motion component and its migrations only for dynamic mesh recipes in an explicitly authorized simulation. Tests cover six world roles, session admission, rollback and ordinary headless matter saves with zero, one and four workers.
+
 [PHYSIS wind falls](../agent-handoffs/fledge-world-nature-rigid.md) connect the fall ledger to a host-owned rigid scene. Tests compare C++ bytes for the wind ledger and post-step frame and cover shrubs, rollback, repair and delayed physics creation.
 
 [Planar movement](../agent-handoffs/fledge-world-planar-movement.md) now collects separation bodies alongside movement weights, checks pushes without temporary coordinate arrays and reuses ORCA projections per lane. Both numeric modes preserve the previous crowd trajectories through rollback.
