@@ -225,6 +225,7 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
 
 - `engine/livepatch/LuaTwinParity.h`: `game/headless_twins.fdg` discovers sources, drives two independent matches, compares state and reports diagnostics. The Lua interpreter and native factories are separate dependencies.
 
+- `apps/netbot/main.cpp`: `apps/netbot/fledge/main.fdg`, `game/netbot.fdg` and `game/netbot_random.fdg` implement the desktop CLI, locale, queues, rooms, AI stream and match loop. See [native comparison](../agent-handoffs/fledge-sim-server-parity.md), [MT](../agent-handoffs/fledge-sim-netbot-random.md), [map selection](../agent-handoffs/fledge-world-server-hosts.md) and [mixed peers](../agent-handoffs/fledge-apps-network-replay.md). Projects with unported rules and other toolchains retain the native executable.
 - `apps/battle/main.cpp`: `apps/battle/fledge/main.fdg` runs keygen, ticket, control, ping and load. See [CLI](../agent-handoffs/fledge-apps-battle-main.md), [loopback](../agent-handoffs/fledge-apps-battle-loopback.md) and [desktop selection](../agent-handoffs/fledge-apps-battle-default.md). Native fallback remains for other platforms and arbitrary project scripts.
 - `apps/headless/main.cpp`: `apps/headless/fledge/main.fdg`, `headless_options.fdg`, `game/headless_cli.fdg` and `game/headless_script_log.fdg` own command dispatch, project setup, script output, the match loop and all 49 options. The compatibility target still needs the C++ entry point for arbitrary Lua and native modules, protected content and builds without the Fledge toolchain. See [comparison and limits](../agent-handoffs/fledge-apps-script-log.md).
 
@@ -777,6 +778,9 @@ Community host. Exercise the live authority loop, pump timing and replay checkpo
 
 ### Standalone network targets
 
+Fresh configurations default to `NEMI_FLEDGE_NETWORK=AUTO` for standard
+deterministic Skirmish desktop builds. Existing OFF caches keep the native
+server and bot. Battle can switch independently with NEMI_FLEDGE_BATTLE.
 Use `-DNEMI_BUILD_SERVER=ON -DNEMI_FLEDGE_NETWORK=ON` with a pinned
 `NEMI_FLEDGE_SOURCE` to build nemi_battle, nemi_server and nemi_netbot
 on native deterministic Linux and macOS desktops. The option is independent
@@ -1088,3 +1092,9 @@ then compare both directions of native and Fledge room traffic.
 
 Run the three negative audit cases with the six derived-state scenarios
 in the Fledge CTest suite. Preserve native mutable-access checks.
+
+### Network replays in headless
+
+Run a native and a standalone client in the same room. Pass each
+server's recording through both headless executables and compare
+their deterministic final state. Exercise the standalone path in CTest.

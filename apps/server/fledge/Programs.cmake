@@ -15,6 +15,13 @@ if(NEMI_BUILD_TESTS)
         "${PROJECT_SOURCE_DIR}/tests/tools/fledge_server_netbot.py"
         $<TARGET_FILE:nemi_server> $<TARGET_FILE:nemi_netbot>)
     set_tests_properties(fledge_server_netbot PROPERTIES TIMEOUT 50)
+    if(TARGET nemi_headless AND _use_fledge_headless)
+        add_test(NAME fledge_server_replay COMMAND "${Python3_EXECUTABLE}" -B
+            "${PROJECT_SOURCE_DIR}/tests/tools/fledge_server_netbot.py"
+            $<TARGET_FILE:nemi_server> $<TARGET_FILE:nemi_netbot>
+            --headless $<TARGET_FILE:nemi_headless>)
+        set_tests_properties(fledge_server_replay PROPERTIES TIMEOUT 90)
+    endif()
 endif()
 
 include("${PROJECT_SOURCE_DIR}/apps/battle/fledge/Program.cmake")

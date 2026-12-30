@@ -12,7 +12,7 @@ import tempfile
 import time
 
 
-def project(root):
+def project(root, tiled=False):
     # Only team one can survive. Keep the match live for a second so both
     # peers have to exchange inputs before the victory deadline.
     game = root / "game"
@@ -26,6 +26,13 @@ def project(root):
                      "players": [{"team": 1}, {"team": 2}],
                      "entities": [{"type": "hall", "owner": 1, "pos": [3, 3]}]},
     }
+    if tiled:
+        # Keep the plain terrain path in the transport test. Exercise
+        # project-relative tile loading in both peers and replay readers.
+        del files["map.json"]["terrain"]
+        files["map.json"]["tiles"] = {"tileset": "set.json", "rows": ["G" * 12] * 12}
+        files["set.json"] = {"atlas": "a.png", "terrains": [
+            {"id": "grass", "char": "G", "cell": ".", "tiles": [0]}]}
     for name, value in files.items():
         (game / name).write_text(json.dumps(value), encoding="utf-8")
 
@@ -68,20 +75,24 @@ def wait_for(root, name, pattern, processes):
     raise RuntimeError(f"timed out waiting for {name}")
 
 
-def check_match(root, server, netbot):
+def check_match(root, server, netbot, joiner=None, readers=()):
     udp, web = ports()
     args = [server, "--loopback", "--udp-port", str(udp), "--ws-port", str(web)]
-    common = [netbot, "--project", "game", "--server"]
+    common = ["--project", "game", "--server"]
+    if readers:
+        (root / "server.json").write_text(json.dumps({
+            "games": {"arena": "game"}, "replays": "records"}), encoding="utf-8")
+        args.extend(["--config", "server.json"])
     with child(root, "server", args) as host:
         try:
             wait_for(root, "server", rf": udp {udp}, websocket {web}, ", [host])
             with ExitStack() as stack:
                 first = stack.enter_context(child(root, "Udp", [
-                    *common, f"udp://127.0.0.1:{udp}", "--name", "Udp", "--create", "Island"]))
+                    netbot, *common, f"udp://127.0.0.1:{udp}", "--name", "Udp", "--create", "Island"]))
                 room = wait_for(root, "Udp", r"^\[Udp\] room #([1-9][0-9]*) created, waiting for players$",
                                 [host, first]).group(1)
                 second = stack.enter_context(child(root, "Web", [
-                    *common, f"ws://127.0.0.1:{web}/game", "--name", "Web", "--join", room]))
+                    joiner or netbot, *common, f"ws://127.0.0.1:{web}/game", "--name", "Web", "--join", room]))
                 deadline = time.monotonic() + 15
                 for slot, (name, proc) in enumerate([("Udp", first), ("Web", second)], 1):
                     code = proc.wait(timeout=max(0, deadline - time.monotonic()))
@@ -102,16 +113,42 @@ def check_match(root, server, netbot):
             raise RuntimeError("server did not shut down cleanly")
 
 
+def playback(root, readers):
+    files = list((root / "records").glob("*.rpl"))
+    if len(files) != 1 or "desync" in files[0].name:
+        raise RuntimeError("expected one clean server replay")
+    reference = None
+    for program in readers:
+        run = subprocess.run([program, "--project", "game", "--replay", str(files[0].relative_to(root))],
+                             cwd=root, capture_output=True, text=True, timeout=30)
+        # Both replay drivers compare the final checksum to the server
+        # recording before emitting OK. Also require a live checkpoint.
+        result = run.stdout.strip()
+        if run.returncode or not re.fullmatch(
+                r"Replay OK: [1-9][0-9]* ticks, [0-9]+ commands, [1-9][0-9]* checkpoints", result):
+            raise RuntimeError(f"server replay rejected (status {run.returncode})")
+        if reference is not None and reference != result:
+            raise RuntimeError("headless readers disagreed on the server replay")
+        reference = result
+    print(reference)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("server", type=Path)
     parser.add_argument("netbot", type=Path)
+    parser.add_argument("--joiner", type=Path)
+    parser.add_argument("--headless", type=Path, action="append", default=[])
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)
-        project(root)
+        project(root, tiled=bool(args.headless))
         try:
-            check_match(root, args.server.resolve(), args.netbot.resolve())
+            readers = [program.resolve() for program in args.headless]
+            check_match(root, args.server.resolve(), args.netbot.resolve(),
+                        args.joiner.resolve() if args.joiner else None, readers)
+            if readers:
+                playback(root, readers)
         except (RuntimeError, subprocess.TimeoutExpired) as exc:
             for name in ("server", "Udp", "Web"):
                 if (root / name).exists():

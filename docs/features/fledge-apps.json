@@ -93,6 +93,8 @@
     "apps/battle/fledge/Default.cmake",
     "apps/server/fledge/Default.cmake",
     "docs/agent-handoffs/fledge-apps-network-default.md",
+    "docs/agent-handoffs/fledge-apps-network-replay.md",
+    "tests/tools/fledge_server_netbot.py",
     "tests/tools/fledge_battle_auto.cmake",
     "docs/agent-handoffs/fledge-apps-battle-default.md",
     "games/bunker-wars/tests/CMakeLists.txt",
