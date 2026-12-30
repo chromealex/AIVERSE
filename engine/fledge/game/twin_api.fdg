@@ -1,0 +1,37 @@
+// Match operations for imported twin hooks. Serial roster order and individual
+// economy mutations are exempt from SIMD and GPU-TWIN.
+use game/game
+use game/game_core as core
+use game/game_data as defs
+use game/num
+use game/outside
+use game/pools
+
+fn players(g: game.Game) -> [int] {
+	let slots: [int] = []
+	if let roster = g.player_roster {
+		for e in roster.by_slot { push(slots,pools.get(g.player_info,e).slot) }
+	}
+	return slots
+}
+
+fn player_alive(g: game.Game, slot: long) -> bool! {
+	if slot<1||slot>254 { return false }
+	if let p = outside.script_player_info_at(g,slot) { return p.alive }
+	return false
+}
+
+// A missing resource is nil in NativeLua. Imported hooks require a name,
+// so report the failed lookup before narrowing the rules index.
+fn resource_name(g: game.Game, index: long) -> str! {
+	let resources = core.rules(g).resources
+	if index<0||index>=len(resources) { fail($"twin.resource_name: invalid resource index {index}") }
+	return resources[int(index)].id
+}
+
+fn give(g: game.Game, slot: long, resource: str, raw: long) -> ! {
+	if slot<1||slot>254||outside.script_player_info_at(g,slot)==none { fail($"unknown player {slot}") }
+	let index = defs.find_resource(core.rules(g),resource)
+	if index<0 { fail("unknown resource '"+resource+"'") }
+	core.add_resource(g,int(slot),index,num.from_steps(raw))
+}

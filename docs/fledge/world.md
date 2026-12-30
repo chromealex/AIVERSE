@@ -2,6 +2,8 @@
 
 Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Imported twin API](../agent-handoffs/fledge-world-twin-api.md) exposes the match roster, resource names and Q16 grants to imported tick hooks. Grants follow the same economy rules as Lua game.give.
+
 [Script command cooldowns](../agent-handoffs/fledge-world-script-cooldowns.md) convert accepted orders to the same whole-tick deadlines as ScriptEngine in both numeric modes. Game-defined and native commands use the same seat timers.
 
 [Weapon cadence](../agent-handoffs/fledge-world-weapon-cadence.md) reuses the four weapon slots across attackers within a pass and evaluates attack speed only where the phase needs elapsed time.
