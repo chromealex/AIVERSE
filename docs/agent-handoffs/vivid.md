@@ -7598,3 +7598,34 @@ cheek pressure, wetness, save, load and apply. Rebuilt Iris, repeated
 Additional patch error averaged 17.46 versus 18.87 in the preceding
 light revision. Next address skin microdetail and hairline coverage.
 Other identities, tool coverage and release gates are still open.
+
+## Regional pore relief · 2026-12-30
+
+On feature/vivid60-nobody, 89e9b8f747 extends tools/vivid-creator/nobody.mjs
+with --pores. Bake 2048² normals and 256² roughness from the regional
+measurements and UV metric. The first export exposed excess oil at UV
+borders. Normalizing the region weights gave 180–235 in the roughness
+channel on both full and independent bakes. The resting pattern follows
+morphs, with age-dependent strength. Pore placement is deterministic
+and synthetic. Strain and individual pore motion remain open.
+
+HumanMaterials.cpp preserves sampled roughness. The skin-only negative
+fixedLight.w requests standard gradients via bit 6 of the packed flags
+in Renderer3DModelDetails.h. ModelShaders.h consumes it in both backends.
+The original weave filter was smoothing the prefiltered map twice.
+The first test assumed a constant minimum strength across ages. A
+follow-up referenced a private age function and failed to compile.
+The passing test compares with the same age without an oil map.
+
+See docs/evidence/vivid-living-face-surface.json and tests/vivid/portrait_pores.py.
+Compared four Metal Creator ages, including an intermediate build with
+the old filter. Studio exercised the signed panel, age, wetness, cheek
+pressure, save, reload and apply. Reproduced 50 Chrome frames at two
+densities and 15 unchanged Iris frames. Nine Mac tests passed.
+On twelve patches, mean absolute high-frequency RMS difference against
+the source JPEG fell from 2.038 to 1.883. This includes image grain.
+Grid luminance error changed from 20.65 to 20.56. Seven landmark and
+eight extra patch errors increased from 17.38 to 17.97 and 17.46 to
+18.31. Do not infer identity or full appearance parity. Next address
+hairline coverage and residual brightness, then additional identities,
+interactive authoring and outstanding platform and release checks.

@@ -154,7 +154,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "On 80bdc2966b the eye branch reuses the measured material row. No additional light or texture. Blink draws reused programs at both densities. Age edits still link shaders.",
+      "note": "On 89e9b8f747 the optional two textures use existing slots and standard derivatives on measured skin. Cold age edits still link shaders. No throughput improvement claimed.",
       "evidence": [
         "tests/vivid/portrait_bench.cjs",
         "docs/evidence/vivid-living-face-material.json",
@@ -170,7 +170,8 @@
         "docs/evidence/vivid-living-face-strands.json",
         "docs/evidence/vivid-living-face-hair-light.json",
         "docs/evidence/vivid-living-face-balance.json",
-        "docs/evidence/vivid-living-face-cornea.json"
+        "docs/evidence/vivid-living-face-cornea.json",
+        "docs/evidence/vivid-living-face-surface.json"
       ]
     },
     "platforms": {
@@ -195,7 +196,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "The measured eye coat reflects a viewer-following studio window. Use the existing gaze, light and closure controls. The Iris shader path is unchanged.",
+      "note": "The measured example adds --pores to bake a tangent normal and oil-dependent roughness. The catalog example retains the previous normal filter.",
       "evidence": [
         "demos/vivid-portrait/README.md",
         "demos/vivid-portrait/main.cpp",
@@ -218,12 +219,13 @@
         "docs/evidence/vivid-living-face-strands.json",
         "docs/evidence/vivid-living-face-hair-light.json",
         "docs/evidence/vivid-living-face-balance.json",
-        "docs/evidence/vivid-living-face-cornea.json"
+        "docs/evidence/vivid-living-face-cornea.json",
+        "docs/evidence/vivid-living-face-surface.json"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "On 80bdc2966b checked Creator eye changes on four ages and Chrome reflection motion and occlusion at two densities. Reproduced 50 measured frames and 15 catalog frames. Nine Mac tests passed.",
+      "note": "On 89e9b8f747 checked four ages in Creator and Chrome, compared twelve skin patches with the reference, reproduced 50 measured and 15 catalog frames and ran nine Mac tests.",
       "evidence": [
         "docs/evidence/vivid-living-face-youth.json",
         "docs/evidence/vivid-living-face-relief.json",
@@ -237,7 +239,8 @@
         "docs/evidence/vivid-living-face-strands.json",
         "docs/evidence/vivid-living-face-hair-light.json",
         "docs/evidence/vivid-living-face-balance.json",
-        "docs/evidence/vivid-living-face-cornea.json"
+        "docs/evidence/vivid-living-face-cornea.json",
+        "docs/evidence/vivid-living-face-surface.json"
       ]
     },
     "handoff": {
@@ -280,6 +283,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-cornea.json"
+    "docs/evidence/vivid-living-face-surface.json"
   ]
 }
