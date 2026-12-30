@@ -1,0 +1,52 @@
+Signed Human Creator 0.2.0
+PASS native appearance window and first frame
+PASS reset and neutral frame
+PASS linked age, cheek pressure, wetness, save, reset, load and apply
+    Start  122: vivid_human_appearance
+1/9 Test  #122: vivid_human_appearance ............   Passed    4.86 sec
+    Start  538: shader_graph
+2/9 Test  #538: shader_graph ......................   Passed    0.54 sec
+    Start  965: vivid_human_wardrobe
+3/9 Test  #965: vivid_human_wardrobe ..............   Passed    1.73 sec
+    Start  966: vivid_face_shape
+4/9 Test  #966: vivid_face_shape ..................   Passed    3.46 sec
+    Start 1090: vivid_human_import
+5/9 Test #1090: vivid_human_import ................   Passed    1.41 sec
+    Start 1121: cloth_runtime
+6/9 Test #1121: cloth_runtime .....................   Passed   16.30 sec
+    Start 1144: studio_human_appearance_session
+7/9 Test #1144: studio_human_appearance_session ...   Passed   24.46 sec
+    Start 1146: studio_human_creator
+8/9 Test #1146: studio_human_creator ..............   Passed    3.08 sec
+    Start 1158: studio_facial_gpu
+9/9 Test #1158: studio_facial_gpu .................   Passed   12.26 sec
+
+100% tests passed, 0 tests failed out of 9
+
+Label Time Summary:
+EDITOR    =  39.80 sec*proc (3 tests)
+GPU       =  12.26 sec*proc (1 test)
+
+Total Test time (real) =  68.56 sec
+VIVID portrait schema, legacy roles, save, invalid overwrite and reopen passed
+layer edges by debt id: {}
+engine tier inversions: 0 (debt 0)
+layers: OK
+Validated 354 skills, 28 intents and isolated library mappings
+studio-web typecheck OK
+# tests 124
+# pass 124
+# fail 0
+# tests 3
+# pass 3
+# fail 0
+cold ready ms 1164
+cold links per edit 1,1,1,1,1,1,1,0,0,0,0,0,0
+cold age n=7 median ms to upload 54.1 to submit 95.8 to next RAF 96.4 first age edit 105.1 pressure n=2 to submit 59.6
+cold dry both cheeks changed during release and returned to rest
+cold damp both cheeks changed during release and returned to rest
+warm ready ms 664
+warm links per edit 1,1,1,1,1,1,1,0,0,0,0,0,0
+warm age n=7 median ms to upload 60.4 to submit 96.8 to next RAF 97.2 first age edit 98.3 pressure n=2 to submit 64.8
+warm dry both cheeks changed during release and returned to rest
+warm damp both cheeks changed during release and returned to rest

@@ -7068,3 +7068,31 @@ Linked Studio, nine Mac CTests, MCP, layer edges, catalog, Studio typecheck,
 Next address age cues, native timings and mesh upload cost. Wet colour
 uses static pressure while runoff occupies the three material lanes.
 Studio still uses saved pressure. No broader platform claim.
+
+### Wet cheek contact · cd5a93a1d9
+
+Fledge packs two six-bit values above the three twenty-bit UV pairs.
+The existing graph adapter separates colour from droplet visibility in
+GLSL and MSL. ActorMouth combines these with expression on a per-draw
+copy. The HTML5 host supplies both cheek samples and no longer writes
+into the model to draw contact. See docs/vivid.md for field layout.
+
+Fledge passed 15/15. The first native check assumed a zero authored
+light row despite saved pressure. Changed it to verify that the original
+three fields stay intact and both authored pressures survive. All 4096
+pairs retained the UVs, scattering and brow movement. Frozen, one-sided,
+invalid input, neutral shader parity and graph budget checks passed.
+Recompiled the affected preview sources in Studio, its GPU test and
+Creator. The first linked Studio run timed out at the initial Appearance
+state after 150 seconds. The identical run passed without changing the
+timeout or any code. The clean command in docs/evidence/vivid-living-face-wet-contact.json
+passed linked Studio, nine Mac CTests, MCP, layer edges, catalog, Studio
+typecheck, 127 web tests and the Chrome edit and recovery benchmark.
+
+Chrome cold and warm compared dry and 9 percent initial moisture on Iris
+at 20 C. The latter keeps droplets still during release. Both sides
+changed during recovery and restored the exact original PNG. Wet slider
+changes linked zero programs. Separately tested a smile at full moisture
+with a sustained grip. Droplets moved, then the freeze and dry checks
+passed. No new images published. Next review youthful appearance on Omar,
+mesh upload cost and native timings. Free droplet collision remains open.
