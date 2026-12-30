@@ -7310,3 +7310,24 @@ Only one measured identity. The default pack still opens Iris. Next
 compare scalp coverage, eye direction and studio highlights with the
 source reference. Live strand and tool simulation, additional identities,
 performance and integration gates remain open.
+
+## Portrait gaze · 2026-12-30
+
+On feature/vivid60-nobody, b83c311be0 adds HumanPortraitGaze.h for
+unrigged VividHead portrait copies. Estimate the centre from the lateral
+equator of each shaped eye. Rotate the globe and tangent frame towards
+camera.eye() independently. The separate measured pair uses Nobody's
+optical axis offsets. The catalog Eyes primitive uses geometric convergence.
+demos/vivid-portrait forwards a seventh range through InputFlow, ±12°.
+
+Mac vivid_face_shape passed with synthetic single and split primitives.
+Chrome cold and warm passed on Nobody and Iris including both gaze
+directions, exact reset, age, pressure and both cheek recoveries. See
+docs/evidence/vivid-living-face-gaze.json. Compared local 631 px canvas
+captures at 8, 24, 58 and 90 with the previous fixed pose. Differences
+were confined to the eyes, rows 252–272 on Nobody and 287–307 on Iris.
+First run warm pressure median submission on Nobody was 98.5–98.6 ms.
+The previous Studio and broader Mac results apply to 4ff962076d.
+The new control is a static HTML5 preview edit. Automatic eye and lid
+motions, Studio integration, calibrated additional heads and source hair
+density remain open. Next compare the scalp and beard coverage.

@@ -1,0 +1,11 @@
+{
+  "sha": "b83c311be01e41a51185d5a01d1ad411b8c9c45f",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; ctest --test-dir build/debug -R \"^vivid_face_shape$\" --no-tests=error 2>&1 | sed -n \"/Start  *[0-9]/,$ p\"; node tests/vivid/portrait_bench.cjs build/nb-preview-v5; node tests/vivid/portrait_bench.cjs build/web/portrait"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/vivid-living-face-gaze.log.txt",
+  "sha256": "c8c7ea8ec8cb79920114373e90094616b68d5c7b3a3f2d92ddb506b4cdd74500"
+}
