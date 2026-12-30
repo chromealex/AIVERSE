@@ -7146,3 +7146,23 @@ and warm against the existing web build and captured 8, 24, 58 and 90.
 These web captures still use the old shapes. No full readiness rerun.
 Next connect age targets to VIVID and bind eyes, skin and hair before
 visual review. Preserve other identities and compare movement and tools.
+
+### Measured glTF age targets · 2ee41bd931
+
+See tools/vivid-creator/README.md for the generator and Creator commands.
+Fledge initially rejected a conditional and missing match separators.
+After correction 17 tests passed, including upstream slider values.
+The first look JSON lacked materials. Added an empty map. Metal Creator
+rendered one local 58-year base at 8, 16, 24, 34, 58, 70 and 90. Against
+the four static 1500 × 920 RGB captures, counts of differing bytes for
+8, 24, 58 and 90 were 1, 2, 0 and 0. Maximum difference was one level.
+This covers clay geometry. Intermediate eyelid correction remains open.
+
+Fast targets missed the wardrobe library and stale HumanFaceShape users.
+First link failed, then wardrobe and GPU tests crashed and appearance
+session aborted. Recompiled dependent objects from compiler dependencies
+and relinked Studio. Mac Debug CTest passed 7/7 in 43.63 s (appearance,
+wardrobe, shape, import, Studio appearance session, Creator and facial
+GPU). Rebuild all consumers after the layout change. Web build and
+Chrome cold/warm portrait_bench passed with Iris. No measured web asset
+or full readiness rerun. Next attach age-aware corneas and irises.
