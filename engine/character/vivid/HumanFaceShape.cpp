@@ -237,22 +237,27 @@ HumanFaceShape resolveHumanAge(HumanFaceShape shape,const HumanAppearance* look)
 #if NEMI_VIVID_AGE
  if(look && !std::isfinite(look->get("portrait.age")))throw std::invalid_argument("Invalid portrait age");
  if(look && look->get("portrait.age")!=34.f){
-  const char* keys[]={"jawWidth","chinLength","cheekWidth","cheekForward","noseLength","lipVolume","browHeight",
-                      "height","width","noseWidth","noseForward","lidOpening","socketDepth","eyeHeight"};
-  int channel=0;
-  for(const auto* key:keys){
-   if(channel==7)channel=9;
-   if(channel==15)channel=19;
+  static constexpr struct {int index;const char* key;} controls[]={
+   {0,"jawWidth"},{1,"chinLength"},{2,"cheekWidth"},{3,"cheekForward"},{4,"noseLength"},
+   {5,"lipVolume"},{6,"browHeight"},{9,"height"},{10,"width"},{11,"noseWidth"},
+   {12,"noseForward"},{13,"lidOpening"},{14,"socketDepth"},{19,"eyeHeight"}};
+  for(auto [channel,key]:controls){
    const auto& field=*std::find_if(std::begin(fields),std::end(fields),[&](auto f){return std::string_view(key)==f.key;});
    auto& value=shape.values[key];
-   value=float(vivid_age_control(channel++,look->get("portrait.age"),value,field.min,field.max));
+   value=float(vivid_age_control(channel,look->get("portrait.age"),value,field.min,field.max));
+  }
+  const float drop=float(vivid_age_control(22,look->get("portrait.age"),0,-.04,.01));
+  // Keep authored landmarks intact. Reserve both pressure slots as a pair.
+  if(shape.landmarks.size()<=1020)for(float x:{.275f,.725f}){
+   const float3 cheek{x,.425f,.83f};
+   shape.landmarks.push_back({cheek,cheek+float3{0,drop,0},.225f,1.f});
   }
  }
 #else
  (void)look;
 #endif
 #if NEMI_VIVID_CONTACT
- if(look)for(bool left:{false,true}){
+ if(look && shape.landmarks.size()<=1022)for(bool left:{false,true}){
   const float pressure=look->get(left?"portrait.pressLeft":"portrait.pressRight");
   if(pressure==0)continue;
   const auto contact=previewCheek(pressure,left);

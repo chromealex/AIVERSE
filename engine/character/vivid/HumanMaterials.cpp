@@ -542,6 +542,25 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
                     const auto lips=ellipse(.906f,.51684f,.016f,.024f);
                     color=mul(color,add(c(1),mul(lips,g.color({.15f*gain,-.34f*gain,-.24f*gain}))));
                 }
+                // Fold shadows on the VividHead atlas. The lateral coordinate
+                // mirrors both sides. Taper along each arc to avoid painted seams.
+                if(const float gain=value("skin.wrinkles");portrait && gain>0) {
+                    const auto down=g.scalarOp("red",uv);
+                    const auto side=g.scalarOp("length3",mul(sub(uv,g.vec(0,.51684f,0,1)),g.vec(0,1,0,0)));
+                    auto arc=[&](const std::string& axis,const std::string& across,float mid,float span,
+                                 float center,float slope,float bend,float width){
+                        const auto t=mul(sub(axis,c(mid)),c(1.f/span));
+                        const auto line=add(c(center),mul(t,add(c(slope),mul(c(bend),t))));
+                        const auto d=mul(sub(across,line),c(1.f/width));
+                        return sub(c(1),smooth(0,1,add(mul(t,t),mul(d,d))));
+                    };
+                    const auto fold=arc(down,side,.893f,.028f,.024f,.008f,-.004f,.0028f);
+                    const auto lid=arc(side,down,.033f,.021f,.850f,-.002f,-.009f,.003f);
+                    const auto brow=arc(side,down,0,.057f,.786f,0,-.004f,.0019f);
+                    const auto upper=arc(side,down,0,.049f,.778f,0,-.005f,.0017f);
+                    const auto lines=add(add(mul(fold,c(.5f)),mul(lid,c(.36f))),mul(add(brow,upper),c(.24f)));
+                    color=mul(color,sub(c(1),mul(lines,c(gain))));
+                }
                 const float fu=value("makeup.faceU");
 #if NEMI_VIVID_CONTACT
                 // Reuse the character's calibrated cheek UVs for the local response.

@@ -33,6 +33,11 @@ int main(){try{
   auto child=vivid::resolveHumanAge(shape,&look);
   look.values["portrait.age"]=90;
   auto elder=vivid::resolveHumanAge(shape,&look);
+  check(child.landmarks.size()==2 && elder.landmarks.size()==2 &&
+        child.landmarks[0].to.y>elder.landmarks[0].to.y,"age failed to move cheek tissue");
+  auto full=shape;
+  full.landmarks.resize(1024,{{.5f,.5f,.5f},{.5f,.5f,.5f},.2f,1.f});
+  check(vivid::resolveHumanAge(full,&look).landmarks.size()==1024,"age exceeded landmark budget");
   check(child.values.at("jawWidth")<elder.values.at("jawWidth") && shape.values.empty(),"age bridge lost identity");
   auto a=modeling::build(doc),b=modeling::build(doc);
   vivid::applyHumanFaceShape(*a.model,child);

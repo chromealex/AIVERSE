@@ -38,22 +38,23 @@ fn _offset(age, young, adult, mature, elder: f64) -> f64 {
 		10 => _offset(age, 0.028, 0.006, -0.005, -0.02)
 		11 => _offset(age, -0.1, -0.01, 0.008, 0.075)
 		12 => _offset(age, -0.021, -0.006, 0.006, 0.017)
-		13 => _offset(age, 0.004, 0.001, -0.001, -0.003)
-		14 => _offset(age, -0.014, -0.002, 0.003, 0.011)
+		13 => _offset(age, 0.009, 0.001, -0.001, -0.003)
+		14 => _offset(age, 0.003, -0.002, 0.003, 0.011)
 		15 => _offset(age, -0.15, -0.02, 0.06, 0.17)
 		16 => _offset(age, -0.34, -0.03, 0.06, 0.23)
 		17 => _offset(age, -0.16, -0.01, 0.08, 0.31)
 		18 => _offset(age, 0.05, 0.01, -0.026, -0.08)
-		19 => _offset(age, -0.012, -0.001, 0.003, 0.004)
+		19 => _offset(age, 0.001, -0.001, 0.003, 0.004)
 		20 => _offset(age, 0.0, 0.0, -0.12, -0.43)
 		21 => _offset(age, 0.0, 0.0, 0.25, 0.65)
+		22 => _offset(age, 0.005, 0.002, -0.009, -0.036)
 		_ => 0.0
 	}
 	return math.clamp(base+d, low, high)
 }
 
 test "neutral look preserves every authored identity" {
-	for i in 0..22 {
+	for i in 0..23 {
 		assert vivid_age_control(i32(i), 34.0, 0.07, -0.3, 0.3)==0.07
 	}
 }
@@ -68,7 +69,7 @@ test "two identities retain jaw spacing at fractional ages" {
 }
 
 test "knots are continuous and extremes saturate" {
-	for i in 0..22 {
+	for i in 0..23 {
 		for age in [8.0, 24.0, 58.0, 90.0] {
 			let a = vivid_age_control(i32(i), age-0.001, 0.0, -1.0, 1.0)
 			let b = vivid_age_control(i32(i), age+0.001, 0.0, -1.0, 1.0)

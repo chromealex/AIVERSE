@@ -2348,3 +2348,10 @@ The catalog UV layout uses U down the face and V across. Contact uses those cali
 coordinates on VividHead Skin and the blush controls only on other material layouts.
 With Emscripten, configure NEMI_VIVID_FLEDGE to the host compiler. The asset target
 uses wasm32-emscripten output rather than the native ABI.
+
+Age also samples two symmetric cheek landmarks. Existing facial edits take
+priority when a sculpt is near the 1024-landmark limit. The skin graph for
+the catalog head shades tapered folds on the forehead, under the eyes and
+around the mouth using skin.wrinkles. These are art controls for the shared
+atlas. The two endpoints are approximate and require artist review.
+See [the HTML5 portrait](../demos/vivid-portrait/README.md) for a browser check.
