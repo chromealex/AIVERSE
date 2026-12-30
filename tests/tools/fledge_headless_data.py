@@ -83,6 +83,25 @@ def view_inputs(base, repo):
     unlisted.write_text('{"scripts":["scripts/logic.lua"]}')
     rejected()
     unlisted.write_text("{}")
+    # Script.cpp embeds view sources, including transitive requires, but
+    # never registers them as simulation hooks. Cycles must terminate.
+    nested = scripts / "view/ui"
+    nested.mkdir()
+    entry = nested / "screen.lua"
+    helper = nested / "helper.lua"
+    entry.write_text("return require('view.ui.helper')")
+    helper.write_text('return require "scripts/view/ui/screen.lua"')
+    second.write_text(json.dumps({"viewScripts": [extra, "scripts/view/ui/screen.lua"]}))
+    expected = {"scripts/view/ui/screen.lua", "scripts/view/ui/helper.lua"}
+    if not expected.issubset(headless_data.inputs(demo, view_only=True)):
+        raise AssertionError("missing nested view input")
+    for required in ("view.ui.missing", "scripts/view/../logic.lua", "outside"):
+        helper.write_text(f'return require("{required}")')
+        rejected()
+    helper.write_text("return {}")
+    (nested / "unused.lua").write_text("return {}")
+    rejected()
+    (nested / "unused.lua").rename(base / "unused.lua")
     (scripts / "extra.lua").write_text("-- unrelated")
     rejected()
 
@@ -115,6 +134,16 @@ def exercise(base, source):
     (external / "maps/b.json").write_text('{"viewScripts":["scripts/view/scene.fdg"]}')
     configure("ON", f"-DNEMI_CONTENT_DIR={external}", "-DNEMI_NATIVE_DIR=")
     verify("ON", "--build", build, "--target", "nemi_headless_data_check")
+    (views / "scene.fdg").write_text('require("view.hud")')
+    (views / "hud.lua").write_text("return {}")
+    native = external / "native"
+    native.mkdir()
+    (native / "project_native.fdg").write_bytes((repo / "tests/fledge/pulse/native/project_native.fdg").read_bytes())
+    configure("ON", f"-DNEMI_CONTENT_DIR={external}")
+    verify("ON", "--build", build, "--target", "nemi_headless_data_check")
+    (native / "CMakeLists.txt").write_text("# custom native factory")
+    configure("OFF", f"-DNEMI_CONTENT_DIR={external}")
+    native.rename(base / "external-native")
     (views / "unexpected.lua").write_text("-- unexpected")
     configure("OFF", f"-DNEMI_CONTENT_DIR={external}")
     for name in ("client-command-controls", "material-techniques", "model-triplanar", "voce-speech"):

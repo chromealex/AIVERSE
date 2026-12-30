@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-view-closure.md",
     "apps/editor/fledge/game/digest.fdg",
     "apps/editor/fledge/game/pools.fdg",
     "apps/editor/fledge/ecs_world.fdg",

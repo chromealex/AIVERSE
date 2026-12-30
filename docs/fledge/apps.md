@@ -6,6 +6,8 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 
 [Editor checksum dependencies](../agent-handoffs/fledge-apps-editor-digest.md) keep actor and map tests on the shared match hasher.
 
+[Standalone view sources](../agent-handoffs/fledge-apps-view-closure.md) follow local view dependencies independently of compiled project installers.
+
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
 | Links in files of models that move or are replaced: GLB, OBJ, MTL, XML; the order of names | `apps/editor/fledge/resource_repair.fdg` | C++ of `apps/studio-native/{StudioModelRepairBytes,StudioTextResourceRepair,StudioAssetReferences}.h` |

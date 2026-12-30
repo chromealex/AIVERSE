@@ -9,6 +9,32 @@ import sys
 from tools.fledge.build_battle import _document, _registrations, rule_fragments
 
 
+def _view_dependencies(root, declared, files, names):
+    # Match Script.cpp requiredFiles and battle_project._required. The
+    # headless runner embeds these texts, it does not run view code.
+    pending = sorted(declared)
+    seen = set()
+    while pending:
+        name = pending.pop()
+        if name in seen:
+            continue
+        if name not in files:
+            raise ValueError("non-local or missing view dependency")
+        seen.add(name)
+        names[name] = None
+        text = (root / name).read_text(encoding="utf-8")
+        for match in re.finditer(r"""require[ (]*(["'])""", text):
+            end = text.find(match[1], match.end())
+            if end < 0:
+                raise ValueError("unterminated view dependency")
+            path = text[match.end():end]
+            if not path.endswith(".lua"):
+                path = path.replace(".", "/") + ".lua"
+            pending.append(path if path.startswith("scripts/") else "scripts/" + path)
+    if not seen or seen != files:
+        raise ValueError("unreferenced or missing views")
+
+
 def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, lab=False, catalog=False):
     if view_only and (bound or root.resolve(strict=True) != root):
         raise ValueError("unexpected view project")
@@ -23,13 +49,17 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
         # Script.cpp scriptFiles keeps views separate from simulation hooks.
         view = scripts / "view"
         if (scripts.is_symlink() or view.is_symlink() or not view.is_dir()
-                or list(scripts.iterdir()) != [view] or (root / "native").exists()):
+                or list(scripts.iterdir()) != [view]):
             raise ValueError("unexpected view project inputs")
-        for file in view.iterdir():
-            if (file.is_symlink() or not file.is_file() or file.suffix != ".fdg"
-                    or re.search(r"""require[ (]*["']""", file.read_text(encoding="utf-8"))):
-                raise ValueError("unsupported view dependency")
-            view_files.add(file.relative_to(root).as_posix())
+        for file in view.rglob("*"):
+            name = file.relative_to(root).as_posix()
+            if file.is_symlink() or not re.fullmatch(r"[\w./ -]+", name):
+                raise ValueError("unsupported view path")
+            if file.is_dir():
+                continue
+            if not file.is_file() or file.suffix not in (".fdg", ".lua"):
+                raise ValueError("unsupported view source")
+            view_files.add(name)
     elif not bound and scripts.exists():
         raise ValueError("project extensions")
     native = root / "native"
@@ -155,8 +185,8 @@ def inputs(root, *, bound=False, rules_map=None, index=None, view_only=False, la
             name = path.relative_to(root).as_posix()
             if path.suffix == ".json" and name not in sequences:
                 read(name)
-    if view_only and (not view_files or view_sources != view_files):
-        raise ValueError("unreferenced or missing views")
+    if view_only:
+        _view_dependencies(root, view_sources, view_files, names)
     if rules_map is not None:
         if rules_map not in sequences or len(set(sequences.values())) != 1:
             raise ValueError("maps need different bindings")
