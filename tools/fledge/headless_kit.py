@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""Create or verify an unbound headless source kit for a trusted local build.
+
+The manifest detects stale inputs and accidental changes. It does not authenticate
+the producer. Never use an untrusted kit as a build input.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+ENGINE = ROOT / "engine/fledge"
+BUILDER = ROOT / "tools/fledge/build_battle.py"
+RELEASE = ROOT / "tools/release/release_assets.py"
+CODECS = ("std/lib/jpeg.c", "std/lib/png.c", "std/lib/stb.c", "std/lib/deflate.c")
+LICENSES = ("LICENSE", "THIRD-PARTY-NOTICES")
+VENDORS = ("vendor/libdeflate", "vendor/stb")
+REQUIRED = {"program.c", *CODECS, *LICENSES, "vendor/libdeflate/COPYING",
+            "vendor/libdeflate/libdeflate.h", "vendor/stb/LICENSE.txt",
+            "vendor/stb/stb_image.h", "vendor/stb/stb_image_write.h"}
+
+
+class KitError(Exception):
+    """Only fixed, path-free diagnostics are safe for callers."""
+
+
+def digest(path):
+    if path.is_symlink() or not path.is_file():
+        raise KitError("expected a regular file")
+    checksum = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            checksum.update(chunk)
+    return checksum.hexdigest()
+
+
+def files(directory):
+    if directory.is_symlink() or not directory.is_dir():
+        raise KitError("expected a real directory")
+    for path in directory.iterdir():
+        if path.is_symlink():
+            raise KitError("linked inputs are unsupported")
+        if path.is_dir():
+            yield from files(path)
+        elif path.is_file():
+            yield path
+        else:
+            raise KitError("unexpected file type")
+
+
+def release(*args):
+    return subprocess.check_output([sys.executable, "-B", RELEASE, *args], cwd=ROOT,
+                                   stderr=subprocess.DEVNULL, text=True).strip()
+
+
+def source_digest(path):
+    # Several checked-in modules link to a shared source in the repository.
+    target = path.resolve(strict=True)
+    target.relative_to(ROOT)
+    return digest(target)
+
+
+def metadata(arch, mode):
+    # Mirror build_battle.stage_sources and stage_host without staging or
+    # importing the compiler. Replay build identity uses the CMake version.
+    paths = [BUILDER, RELEASE, ROOT / "apps/headless/fledge/main.fdg",
+             ENGINE / "fledge.toml", ENGINE / "fledge.lock", ENGINE / "generated/VERSION"]
+    paths.extend(p for p in ENGINE.glob("*.fdg")
+                 if not p.name.endswith("_test.fdg") and not p.match("test_process_*.fdg"))
+    paths.extend(ENGINE.glob("*.c"))
+    paths.extend(files(ENGINE / "game"))
+    return {"schema": 1, "arch": arch, "mode": mode, "platform": sys.platform,
+            "engine": release("version"),
+            "fledge": (ENGINE / "generated/VERSION").read_text(encoding="utf-8").strip(),
+            "inputs": {p.relative_to(ROOT).as_posix(): source_digest(p) for p in paths}}
+
+
+def payload(directory):
+    result = {}
+    for path in files(directory):
+        name = path.relative_to(directory).as_posix()
+        if name == "manifest.json":
+            continue
+        if name not in REQUIRED and not name.startswith(("vendor/libdeflate/", "vendor/stb/")):
+            raise KitError("unexpected kit file")
+        result[name] = digest(path)
+    if not REQUIRED.issubset(result) or not (directory / "program.c").stat().st_size:
+        raise KitError("incomplete kit")
+    return result
+
+
+def create(directory, arch, mode):
+    executable = shutil.which(os.environ.get("FLEDGE", ""))
+    if not executable:
+        raise KitError("set FLEDGE to the pinned release compiler")
+    compiler = Path(executable).resolve(strict=True)
+    checkout = compiler.parent.parent.parent
+    if compiler.parent != checkout / "target/release":
+        raise KitError("expected the release compiler in a Fledge checkout")
+    before = metadata(arch, mode)
+    directory.mkdir(parents=True, exist_ok=False)
+    for name in (*CODECS, *LICENSES):
+        target = directory / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(checkout / name, target, follow_symlinks=False)
+    for name in VENDORS:
+        for path in files(checkout / name):
+            target = directory / path.relative_to(checkout)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, target)
+    # build_battle verifies the compiler version and fetches the locked packages.
+    subprocess.run([sys.executable, "-B", BUILDER, "--app", "headless", "--emit-c-only",
+                    "--release", "--numeric-mode", mode, "--target-arch", arch, directory / "program.c"],
+                   cwd=ROOT, env=dict(os.environ, FLEDGE=str(compiler)), check=True,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if before != metadata(arch, mode):
+        raise KitError("headless inputs changed during generation")
+    before["files"] = payload(directory)
+    release("scan-paths", "--root", ROOT, "--root", checkout, "--root", directory, directory)
+    # No manifest on a failed or partial generation.
+    with (directory / "manifest.json").open("x", encoding="utf-8", newline="\n") as out:
+        json.dump(before, out, sort_keys=True, indent=2)
+        out.write("\n")
+
+
+def verify(directory, arch, mode):
+    path = directory / "manifest.json"
+    if directory.is_symlink() or path.is_symlink() or not path.is_file():
+        raise KitError("missing or linked manifest")
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    expected = metadata(arch, mode)
+    if not isinstance(manifest, dict) or set(manifest) != set(expected) | {"files"}:
+        raise KitError("unexpected manifest structure")
+    for key, value in expected.items():
+        if type(manifest[key]) is not type(value) or manifest[key] != value:
+            raise KitError("stale or incompatible " + key)
+    if manifest["files"] != payload(directory):
+        raise KitError("kit file mismatch")
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        self.exit(2, "Invalid kit arguments. See --help.\n")
+
+
+def main():
+    parser = Parser(description=__doc__, prog="headless_kit.py")
+    parser.add_argument("command", choices=("create", "verify"))
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("--arch", required=True, choices=("arm64", "x86_64"))
+    parser.add_argument("--mode", required=True, choices=("deterministic", "float"))
+    args = parser.parse_args()
+    try:
+        action = create if args.command == "create" else verify
+        action(args.directory.absolute(), args.arch, args.mode)
+    except KitError as error:
+        sys.exit("Headless kit: " + str(error))
+    except FileExistsError:
+        sys.exit("Headless kit: expected a new directory")
+    except (OSError, ValueError, RecursionError, RuntimeError, subprocess.SubprocessError):
+        sys.exit("Headless kit: cannot " + args.command + " with these inputs")
+
+
+if __name__ == "__main__":
+    main()
