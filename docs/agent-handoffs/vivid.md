@@ -7629,3 +7629,30 @@ eight extra patch errors increased from 17.38 to 17.97 and 17.46 to
 18.31. Do not infer identity or full appearance parity. Next address
 hairline coverage and residual brightness, then additional identities,
 interactive authoring and outstanding platform and release checks.
+
+## Age-specific scalp and brow flow · 2026-12-31
+
+On feature/vivid60-nobody, 44f709284f extends the optional importer.
+See tools/vivid-creator/README.md and age-groom.cjs for the offline
+Chrome compute conversion. Two runs of the pinned age pass produced
+identical tables at 8, 24 and 90. Age 58 uses the source bind table.
+The preview keeps 95,650 ribbons plus 266 lashes. HumanMaterials.cpp
+reads optical transmission from vertex colour and HumanFaceShape.cpp
+updates fibre tangents. Generic glTF viewers cannot interpret that
+colour encoding. Live VIVID uses a single-band pigment approximation.
+Beard and lashes keep their previous portable paths.
+
+See docs/evidence/vivid-living-face-hairflow.json. Early export skipped
+inactive roots but kept the merged shadow. This changed youth pigment
+and left a second stripe. Bake the two young shadows separately from
+the active scalp rows. Test both forehead profiles at two densities
+and preserve the adult tiles exactly. The initial Creator comparison
+included the changing mesh statistics. Check the viewport separately.
+All four Creator ages rendered. Studio verified the signed panel,
+wetness, age, pressure, save, reload and apply. Reproduced 50 measured
+and 15 catalog frames, then ran nine Mac tests. Mean luminance error
+on 16 groom patches changed from 18.821 to 11.502 at 1x and 19.439
+to 12.351 at 2x. Some older brow patches regressed. This measures
+brightness only. Next address the older brow tone, strand aliasing
+and additional character identities. Native tools, platform coverage
+and release integration remain open.

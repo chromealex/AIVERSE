@@ -158,7 +158,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "On 89e9b8f747 the optional two textures use existing slots and standard derivatives on measured skin. Cold age edits still link shaders. No throughput improvement claimed.",
+      "note": "On 44f709284f the age compute runs at export. Live transmission uses the material detail row and vertex colors. Age edits still link shaders. Full performance coverage pending.",
       "evidence": [
         "tests/vivid/portrait_bench.cjs",
         "docs/evidence/vivid-living-face-material.json",
@@ -175,7 +175,8 @@
         "docs/evidence/vivid-living-face-hair-light.json",
         "docs/evidence/vivid-living-face-balance.json",
         "docs/evidence/vivid-living-face-cornea.json",
-        "docs/evidence/vivid-living-face-surface.json"
+        "docs/evidence/vivid-living-face-surface.json",
+        "docs/evidence/vivid-living-face-hairflow.json"
       ]
     },
     "platforms": {
@@ -200,7 +201,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "The measured example adds --pores to bake a tangent normal and oil-dependent roughness. The catalog example retains the previous normal filter.",
+      "note": "Optional --age-groom uses source WebGPU offline to derive sampled scalp and brow geometry and transmission. Web and Creator use the shared morph weights at runtime.",
       "evidence": [
         "demos/vivid-portrait/README.md",
         "demos/vivid-portrait/main.cpp",
@@ -224,12 +225,13 @@
         "docs/evidence/vivid-living-face-hair-light.json",
         "docs/evidence/vivid-living-face-balance.json",
         "docs/evidence/vivid-living-face-cornea.json",
-        "docs/evidence/vivid-living-face-surface.json"
+        "docs/evidence/vivid-living-face-surface.json",
+        "docs/evidence/vivid-living-face-hairflow.json"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "On 89e9b8f747 checked four ages in Creator and Chrome, compared twelve skin patches with the reference, reproduced 50 measured and 15 catalog frames and ran nine Mac tests.",
+      "note": "On 44f709284f checked reproducible source tables, four Creator ages, 16 reference patches at both densities, 50 measured and 15 catalog frames and nine Mac tests.",
       "evidence": [
         "docs/evidence/vivid-living-face-youth.json",
         "docs/evidence/vivid-living-face-relief.json",
@@ -244,7 +246,8 @@
         "docs/evidence/vivid-living-face-hair-light.json",
         "docs/evidence/vivid-living-face-balance.json",
         "docs/evidence/vivid-living-face-cornea.json",
-        "docs/evidence/vivid-living-face-surface.json"
+        "docs/evidence/vivid-living-face-surface.json",
+        "docs/evidence/vivid-living-face-hairflow.json"
       ]
     },
     "handoff": {
@@ -287,6 +290,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-living-face-surface.json"
+    "docs/evidence/vivid-living-face-hairflow.json"
   ]
 }
