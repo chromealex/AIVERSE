@@ -1,0 +1,114 @@
+// PlanetForestStaticSources.h. GPU-TWIN and SIMD exempt for ordered
+// collection of at most MAX_BINDINGS descriptors from existing ECS state.
+use forest
+use game/num
+use game/outside
+use game/pairs
+use game/process_consequences as bodies
+use game/process_deadwood as wood
+use game/process_forest_config as policy
+use game/process_forest as trees
+use game/process_frame as frames
+use game/process_planet_physics as host
+use game/process_roots as roots
+use game/surface
+use game/vec
+use nature_falls as terra
+use plant_soil as soil
+use space
+
+// The key is always a plant. Position is local to the selected body.
+struct Collider { id:soil.PlantId,shape:policy.Capsule,position:vec.V3,rotation:bodies.Rotation }
+struct Scene { terrain:host.Terrain,sources:[Collider] }
+
+fn _cross(a,b:vec.V3) -> vec.V3 = outside._of_three(space.cross(outside._three(a),outside._three(b)))
+
+// fxQuaternionLookRotation, with surface south as forward.
+fn _rotation(f:frames.Frame) -> bodies.Rotation? {
+	if !bodies._bounded(f.south,num.of(1024))||!bodies._bounded(f.up,num.of(1024)) { return none }
+	let a = vec.length(f.south)
+	let b = vec.length(f.up)
+	if num.steps(a)<256||num.steps(b)<256 { return none }
+	let z = f.south/a
+	let right = _cross(f.up/b,z)
+	let n = vec.length(right)
+	if num.steps(n)<256 { return none }
+	let x = right/n
+	return bodies.rotation(x,_cross(z,x),z)
+}
+
+fn _index(rows:[roots.Binding],id:soil.PlantId) -> int =
+	pairs.lower_by(rows,id,(a,b)=>forest.plant_before(a.id,b))
+
+// A receipt survives retirement of the moving body. Suppress only the
+// matching body ID and plant identity, even if key numbers are reused.
+fn _retire(rows:[roots.Binding],off:[bool],id:soil.PlantId,name:str) {
+	let at = _index(rows,id)
+	if at<len(rows)&&roots._same(rows[at].id,id)&&rows[at].body_id==name { off[at] = true }
+}
+
+fn collect(s:surface.Surface,land:terra.Land,d:roots.Delivery,v:wood.Resource,cfg:policy.Config,
+	records:bodies.Resource,harvested:fn(soil.PlantId)->bool) -> {str:[Collider]}? {
+	let n = len(land.plants)
+	if s.tab==none||n!=len(d.bindings)||n>roots.MAX_BINDINGS||!wood.valid(v,s) { return none }
+	let rows = roots._sorted(d.bindings)
+	for i in 1..n { if roots._same(rows[i-1].id,rows[i].id) { return none } }
+	let off = array(n,false)
+	for b in records.bodies {
+		if b.key.kind==bodies.PLANT&&b.key.species>0&&b.key.species<=4294967295 {
+			_retire(rows,off,soil.PlantId {key:b.key.source,species:u32(b.key.species)},b.body)
+		}
+	}
+	for e in d.events { if e.acknowledged { _retire(rows,off,e.fall.id,e.fall.body_id) } }
+	let seen = array(n,false)
+	let result:{str:[Collider]} = {}
+	for p in land.plants {
+		let id = p.id
+		let i = _index(rows,id)
+		if id.species==0||id.key==0||i>=n||seen[i]||!roots._same(rows[i].id,id) { return none }
+		seen[i] = true
+		if id.species>2147483647 { continue }
+		let species = int(id.species)
+		if !has(cfg.bodies,species)||harvested(id) { continue }
+		let b = rows[i]
+		let addr = wood.address(s,b)?
+		if off[i] { continue }
+		var shape = cfg.bodies[species]
+		var fraction = num.one()
+		let j = pairs.lower_by(v.logs,id,(a,b)=>forest.plant_before(a.id,b))
+		if j<len(v.logs)&&roots._same(v.logs[j].id,id) {
+			let log = v.logs[j]
+			if log.x!=addr.x||log.z!=addr.z { return none }
+			if log.left==0 { continue }
+			if log.first==0||log.first>1000000000||log.left>log.first { return none }
+			fraction = num.most(num.from_steps(1),num.ratio(long(log.left),long(log.first)))
+		}
+		if has(cfg.trunks,species) {
+			if !has(cfg.scales,b.body_id) { return none }
+			shape = bodies.derive(cfg.trunks[species],p,cfg.scales[b.body_id],fraction,shape)?
+		}
+		if !bodies._capsule(shape) { return none }
+		let f = roots._frame(s,b)?
+		let rotation = _rotation(f)?
+		let position = b.planted-surface.anchor(f.body)+f.up*(shape.radius+shape.half_height)
+		if !has(result,b.body_id) { result[b.body_id] = [] }
+		push(result[b.body_id],Collider {id,shape,position,rotation})
+	}
+	return result
+}
+
+fn plan(r:bodies.Runtime,s:surface.Surface,tick,rate:long,land:terra.Land,d:roots.Delivery,
+	v:wood.Resource,cfg:policy.Config,harvested:fn(soil.PlantId)->bool) -> [Scene]? {
+	let sources = collect(s,land,d,v,cfg,r.value?,harvested)?
+	let active = host.plan(r,s,tick,rate,keys(sources))?
+	let out:[Scene] = []
+	for t in active { push(out,Scene {terrain:t,sources:get(sources,t.id,[])}) }
+	return out
+}
+
+// Re-read the current resources after a rollback. A scene never retains
+// references to mutable ECS rows from an earlier tick.
+fn scenes(p:trees.Runtime,s:surface.Surface,tick,rate:long,harvested:fn(soil.PlantId)->bool) -> [Scene]? {
+	let authority = p.plants.authority.state?
+	return plan(p.physical?,s,tick,rate,authority.land,p.plants.roots.delivery?,p.dead.value?,p.cfg,harvested)
+}

@@ -3,6 +3,9 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/process_forest_sources.fdg",
+    "tests/fledge/modules/process_forest_sources_test.fdg",
+    "docs/agent-handoffs/fledge-world-forest-sources.md",
     "engine/fledge/game/process_planet_physics.fdg",
     "tests/fledge/modules/process_planet_physics_test.fdg",
     "docs/agent-handoffs/fledge-world-planet-checkpoints.md",

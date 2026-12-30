@@ -708,3 +708,10 @@ Validate the full terrain of each active planet and publish forest motion
 to the existing ECS resource in one transaction. Keep the physics option
 unavailable until the actual Box3D scenes can supply the checkpoints.
 See [planet checkpoints](../agent-handoffs/fledge-world-planet-checkpoints.md).
+
+### Planet forest source colliders
+
+Collect standing capsules from rooted plants and feed their planet IDs to
+scene planning. Preserve a pending tree until its replacement or terminal
+receipt, and size ARBOR trunks from current growth and remaining mass.
+See [forest sources](../agent-handoffs/fledge-world-forest-sources.md).
