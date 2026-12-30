@@ -173,7 +173,24 @@ fn call(g: game.Game, what: int, r: crossing.Row, out: [long]) -> long {
 		crossing.give_str(out, reply.out)
 		return reply.code
 	}
+	if what==30 {
+		let c = command.new_command()
+		if let kind = headless_bench.start_group(g,_int(r),c) {
+			_emit_command(c,out)
+			return kind
+		} else why {
+			crossing.give_str(out,why)
+			return -1
+		}
+	}
 	return 1
+}
+
+fn _emit_command(c: command.Command, out: [long]) {
+	for v in [long(c.player), c.flags, c.type_, unchecked(long(pools.packed(c.target_))), _bits(c.point.x), _bits(c.point.y), _bits(c.point.z), c.param, len(c.units)] { push(out, v) }
+	for u in c.units { push(out, unchecked(long(pools.packed(u)))) }
+	push(out, len(c.args_))
+	for a in c.args_ { push(out, a) }
 }
 
 // What a client and a bot ask about steering a hero by hand.
@@ -185,10 +202,7 @@ fn _hand(g: game.Game, what: int, r: crossing.Row, out: [long]) -> long {
 		let kite = _num(r)
 		let c = command.new_command()
 		if !direct_control.direct_control_steer_command(g, side, goal, stand, c, kite) { return 0 }
-		for v in [long(c.player), c.flags, c.type_, unchecked(long(pools.packed(c.target_))), _bits(c.point.x), _bits(c.point.y), _bits(c.point.z), c.param, len(c.units)] { push(out, v) }
-		for u in c.units { push(out, unchecked(long(pools.packed(u)))) }
-		push(out, len(c.args_))
-		for a in c.args_ { push(out, a) }
+		_emit_command(c,out)
 	}
 	if what==23 { return _bits(direct_control.direct_control_bot_orb_range(g, _int(r))) }
 	if what==24 {

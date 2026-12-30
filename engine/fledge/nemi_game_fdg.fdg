@@ -17,6 +17,7 @@ use game/field_ops
 use game/game
 use game/game_core
 use game/grid_fields
+use game/headless_bench
 use game/heat_map
 use game/lanes
 use game/mech
@@ -187,4 +188,19 @@ fn _run_at(g: game.Game, i: int) {
 		return [a.project,a.map_file,a.replay,a.record,a.desync_report,a.desync_diff_a,a.desync_diff_b,
 			a.generate,a.symmetry,a.gen_out,a.gen_params,a.save_file,a.load_file,a.checksum_log,a.tick_times,a.playtest,a.playtest_report,a.softlock]
 	} else why { return cli.diagnostic(why) }
+}
+
+// Each live unit contributes three Real displacement words and a motion bit.
+// The arrival threshold uses the original group size, even after casualties.
+@export(nemi_game_fdg_group_sample) fn group_sample(n:int, tick,rate:long, mean,histogram:bool, words:[long], near:[long]) -> str {
+	let s = headless_bench.sample(n,mean,histogram)
+	for i in 0..len(words)/4 {
+		let k = 4*i
+		let delta = vec.V3 {x:num.of_bits(unchecked(u64(words[k]))), y:num.of_bits(unchecked(u64(words[k+1]))), z:num.of_bits(unchecked(u64(words[k+2])))}
+		headless_bench.observe(s,delta,words[k+3]!=0)
+	}
+	let lines:[str] = []
+	headless_bench.describe(s,tick,rate,lines)
+	near[0] = s.near
+	return join(lines,"\n")
 }

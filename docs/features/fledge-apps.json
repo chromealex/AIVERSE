@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-group-bench.md",
     "engine/fledge/game/composite_planner.fdg",
     "engine/fledge/game/map_grid.fdg",
     "engine/fledge/game/nav_mesh.fdg",

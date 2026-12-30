@@ -4,6 +4,7 @@ use game/chance
 use game/command
 use game/components
 use game/flow_field
+use game/game
 use game/game_core
 use game/game_data
 use game/map_grid as grid
@@ -230,8 +231,8 @@ fn _nav(g: grid.MapGrid, a: options.Args) -> Reply {
 	return _answer(0, join(lines, "\n"))
 }
 
-fn _combat_type(r: sim.Run) -> int {
-	let types = game_core.rules(r.g).types
+fn _combat_type(g: game.Game) -> int {
+	let types = game_core.rules(g).types
 	for i in 0..len(types) {
 		let t = types[i]
 		if !t.structure&&t.speed>num.zero()&&(t.layer&game_data.LAYER_AIR)==0&&len(t.weapons)>0&&t.radius<=num.ratio(1, 2)&&!t.worker { return i }
@@ -274,46 +275,81 @@ fn _start_cells(g: grid.MapGrid, n, layer: int, cells: [int]) -> int {
 	return -1
 }
 
-fn _near(r: sim.Run, c: command.Command, radius: num.Num, mean: bool, hist: [int], lines: [str], tick: long) -> long {
-	var count = long(0)
-	var alive = 0
-	var sum = num.zero()
-	for e in c.units {
-		if !pools.alive(r.g.living, e) { continue }
-		let distance = vec.length(pools.get(r.g.transform, e).pos-c.point)
-		if distance<radius { count++ }
-		if mean { alive += 1; sum += distance }
-		if len(hist)>0 {
-			let bucket = min(long(11), num.cut(distance)/10)
-			let moving = pools.get(r.g.mobile, e).moving
-			hist[int(bucket)*2+(moving ? 1 : 0)] += 1
-		}
-	}
-	if mean {
-		let avg = alive>0 ? num.float(num.part(sum, alive)) : 0.0
-		let seconds = places.right(str(tick/r.g.tick_rate), 3)
-		push(lines, $"  t={seconds}s mean distance to goal {places.fixed(avg, 1)}")
-	}
-	return count
-}
-
-fn _group(r: sim.Run, g: grid.MapGrid, a: options.Args, histogram: bool) -> Reply {
-	let kind = _combat_type(r)
-	if kind<0 { return _answer(1, "no unit type") }
-	let unit = game_core.rules(r.g).types[kind]
-	let n = a.bench_group
+// A compatibility match borrows the game for this command only. Project
+// systems still run on the host that owns the simulation clock.
+fn start_group(g: game.Game, n: int, c: command.Command) -> int! {
+	let kind = _combat_type(g)
+	if kind<0 { fail("no unit type") }
+	let unit = game_core.rules(g).types[kind]
+	let board = game_core.state(g).grid
 	let cells: [int] = []
-	let goal = _start_cells(g, n, unit.path_layer, cells)
-	if goal<0||len(cells)<n { return _answer(1, $"no room for {n} units") }
-	let c = command.new_command()
+	let goal = _start_cells(board, n, unit.path_layer, cells)
+	if goal<0||len(cells)<n { fail($"no room for {n} units") }
 	c.player = 1
 	c.type_ = components.CMD_MOVE
 	for i in 0..n {
 		let cell = cells[int(long(i)*len(cells)/n)]
-		push(c.units, game_core.spawn_(r.g, kind, 1, grid.center_of(g, cell), false))
+		push(c.units, game_core.spawn_(g, kind, 1, grid.center_of(board, cell), false))
 	}
-	c.point = grid.center_of(g, goal)
+	c.point = grid.center_of(board, goal)
+	return kind
+}
+
+struct Sample {
+	radius, sum: num.Num
+	near, alive: int
+	mean: bool
+	hist: [int]
+}
+
+fn sample(n: int, mean, histogram: bool) -> Sample {
 	let radius = num.ratio(long(sqrt(f64(n))*60.0)+600, 100)
+	return Sample {radius, sum:num.zero(), near:0, alive:0, mean, hist:array(histogram ? 24 : 0, 0)}
+}
+
+fn observe(s: Sample, delta: vec.V3, moving: bool) {
+	let distance = vec.length(delta)
+	if distance<s.radius { s.near += 1 }
+	if s.mean { s.alive += 1; s.sum += distance }
+	if len(s.hist)>0 {
+		let bucket = min(long(11), num.cut(distance)/10)
+		s.hist[int(bucket)*2+(moving ? 1 : 0)] += 1
+	}
+}
+
+fn describe(s: Sample, tick, rate: long, lines: [str]) {
+	if s.mean {
+		let avg = s.alive>0 ? num.float(num.part(s.sum, s.alive)) : 0.0
+		let seconds = places.right(str(tick/rate), 3)
+		push(lines, $"  t={seconds}s mean distance to goal {places.fixed(avg, 1)}")
+	}
+	let hist = s.hist
+	if len(hist)>0 {
+		for b in 0..12 {
+			let low = places.right(str(b*10), 3)
+			let high = places.right(str(b*10+10), 3)
+			push(lines, $"  dist {low}-{high}: stopped {hist[b*2]} moving {hist[b*2+1]}")
+		}
+	}
+}
+
+fn _near(r: sim.Run, c: command.Command, mean, histogram: bool, lines: [str], tick: long) -> long {
+	let s = sample(len(c.units),mean,histogram)
+	for e in c.units {
+		if pools.alive(r.g.living, e) {
+			observe(s, pools.get(r.g.transform, e).pos-c.point, histogram&&pools.get(r.g.mobile, e).moving)
+		}
+	}
+	describe(s,tick,r.g.tick_rate,lines)
+	return s.near
+}
+
+fn _group(r: sim.Run, g: grid.MapGrid, a: options.Args, histogram: bool) -> Reply {
+	let n = a.bench_group
+	let c = command.new_command()
+	var kind = -1
+	if let k = start_group(r.g,n,c) { kind = k } else why { return _answer(1,why) }
+	let unit = game_core.rules(r.g).types[kind]
 	sim.submit(r, c)
 	let ticks = (a.max_seconds*r.g.tick_rate)&4294967295
 	let lines: [str] = []
@@ -334,7 +370,7 @@ fn _group(r: sim.Run, g: grid.MapGrid, a: options.Args, histogram: bool) -> Repl
 		peak_fields = max(peak_fields, len(g.flows))
 		peak_bytes = max(peak_bytes, flow_field.flow_bytes(g))
 		if t%20==0 {
-			let near = _near(r, c, radius, !a.quiet&&t%400==0, [], lines, t)
+			let near = _near(r, c, !a.quiet&&t%400==0, false, lines, t)
 			if near>=long(n)*9/10&&done==0 { done = t }
 		}
 		t++
@@ -342,15 +378,7 @@ fn _group(r: sim.Run, g: grid.MapGrid, a: options.Args, histogram: bool) -> Repl
 	let elapsed = _ms(start)
 	g.clock_ns = old_clock
 	if profiling { r.clock = [] }
-	let hist: [int] = array(histogram ? 24 : 0, 0)
-	let near = _near(r, c, radius, false, hist, lines, t)
-	if histogram {
-		for b in 0..12 {
-			let low = places.right(str(b*10), 3)
-			let high = places.right(str(b*10+10), 3)
-			push(lines, $"  dist {low}-{high}: stopped {hist[b*2]} moving {hist[b*2+1]}")
-		}
-	}
+	let near = _near(r, c, false, histogram, lines, t)
 	if a.profile {
 		let text = report.profile(map(r.systems, s => s.name), r.times, r.g.tick)
 		push(lines, text[0..len(text)-1])

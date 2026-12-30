@@ -10,7 +10,6 @@
 #include <algorithm>
 #include "engine/data/JsonCompose.h"
 #include <chrono>
-#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -158,87 +157,47 @@ static void printProfile(Simulation& sim) {
     std::printf("%s", report::profile(names, ns, sim.tick()).c_str());
 }
 
-// Group movement benchmark: N units of the first mobile combat type of player 1 spread over a block, one move order to
-// the far corner (flat) / the antipode (planet). Reports ticks/s, path ms per tick, arrivals and the field cache size.
+// Keep project systems on their host. Fledge prepares and samples the same
+// group as standalone headless, including units on a planetary surface.
 static int benchGroup(Simulation& sim, const Args& a) {
-    auto* m = sim.module().getIf<game::GameCore>();
-    auto& gs = m->state(sim);
-    game::MapGrid& g = gs.grid;
-    int type = -1;
-    for (size_t t = 0; t < m->rules().types.size() && type < 0; ++t) {
-        const auto& ut = m->rules().types[t];
-        if (!ut.structure && ut.speed > Real{} && !(ut.layer & game::kLayerAir) && !ut.weapons.empty() && ut.radius <= Real::fromRatio(1, 2) && !ut.worker) type = int(t);
-    }
-    if (type < 0) { std::printf("no unit type\n"); return 1; }
-    const uint8_t layer = m->rules().types[size_t(type)].pathLayer;
-    // start block and goal: flat = corners, planet = face 4 centre -> face 5 centre
-    std::vector<int> cells;
-    int goal = -1;
-    const int side = int(std::ceil(std::sqrt(double(a.benchGroup)) * 1.6));
-    if (g.surf) {
-        const int body = gs.grid.surf->startBody, N = g.surf->bodies[size_t(body)].faceSize;
-        for (int y = 0; y < N && int(cells.size()) < a.benchGroup * 3; ++y)
-            for (int x = 0; x < N; ++x) {
-                const int c = g.surf->gridCell(body, 4, (N - std::min(side, N)) / 2 + x % std::min(side, N), (N - std::min(side, N)) / 2 + y);
-                if (x < std::min(side, N) && g.passable(c % g.w, c / g.w, layer)) cells.push_back(c);
-            }
-        for (int r = 0; r < N / 2 && goal < 0; ++r) { const int c = g.surf->gridCell(body, 5, N / 2 + r, N / 2); if (g.passable(c % g.w, c / g.w, layer)) goal = c; }
-    } else {
-        for (int y = 4; y < g.h && int(cells.size()) < a.benchGroup * 3; ++y)
-            for (int x = 4; x < 4 + side && x < g.w; ++x) if (g.passable(x, y, layer)) cells.push_back(g.index(x, y));
-        // goal well inside the map (a crowd needs room around it), the start block in the opposite corner
-        for (int r = g.w / 8; r < g.w / 2 && goal < 0; ++r) if (g.passable(g.w - r, g.h - r, layer)) goal = g.index(g.w - r, g.h - r);
-    }
-    if (goal < 0 || int(cells.size()) < a.benchGroup) { std::printf("no room for %d units\n", a.benchGroup); return 1; }
+    std::vector<int64_t> words;
+    const auto type = game::callMatch(sim, game::MatchCall::GroupBenchmark, game::MatchArgs().add(a.benchGroup), &words);
+    sim.settle();
+    if (type < 0) { std::puts(game::readMatchText(words).c_str()); return 1; }
     Command c;
-    c.player = 1; c.type = game::kCmdMove;
-    for (int i = 0; i < a.benchGroup; ++i) {
-        const int cell = cells[size_t(i) * cells.size() / size_t(a.benchGroup)];
-        c.units.push_back(m->spawn(sim, uint16_t(type), 1, g.centerOf(cell)));
-    }
-    c.point = g.centerOf(goal);
-    const Vec3 goalPos = c.point;
-    // arrived = inside the area a crowd of this size occupies (~0.8 x 0.8 units per body) plus a margin
-    const Real arriveR = Real::fromRatio(int64_t(std::sqrt(double(a.benchGroup)) * 60) + 600, 100);
+    if (!game::readSentCommand(words, c)) return 2;
     sim.submit(c);
+    auto* m = sim.module().getIf<game::GameCore>();
+    auto& g = m->state(sim).grid;
+    game::MatchArgs positions;
+    positions.w.reserve(c.units.size() * 4);
+    auto sample = [&](uint32_t t, bool mean, bool hist) {
+        positions.w.clear();
+        for (Entity e : c.units) if (sim.world().alive(e)) {
+            positions.add(sim.world().get<Transform>(e).pos - c.point).add(hist && sim.world().get<game::Mobile>(e).moving);
+        }
+        int64_t count = 0;
+        const auto text = nemi_game_fdg_group_sample(a.benchGroup, t, sim.tickRate(), mean, hist,
+            {positions.w.data(), int64_t(positions.w.size())}, {&count, 1});
+        if (text.len) std::printf("%.*s\n", int(text.len), text.ptr);
+        return count;
+    };
     auto clock = [] { return int64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()); };
     g.clockNs = clock;
     const uint32_t ticks = a.maxSeconds * sim.tickRate();
     const auto t0 = std::chrono::steady_clock::now();
     size_t peakFields = 0, peakBytes = 0;
     uint32_t done = 0;
-    int64_t peakPathNs = 0, movementNs = 0;
+    int64_t peakPathNs = 0;
     for (uint32_t t = 0; t < ticks; ++t) {
-        const int64_t before = g.pathNs, s0 = clock();
+        const int64_t before = g.pathNs;
         sim.step();
-        movementNs += clock() - s0;
         peakPathNs = std::max(peakPathNs, g.pathNs - before);
         peakFields = std::max(peakFields, g.flowCount()); peakBytes = std::max(peakBytes, g.flowBytes());
-        if (t % 20 == 0 && a.quiet == false && t % 400 == 0) {
-            Real sum{};
-            int alive = 0;
-            for (Entity e : c.units) if (sim.world().alive(e)) { sum += (sim.world().get<Transform>(e).pos - goalPos).length(); ++alive; }
-            std::printf("  t=%3us mean distance to goal %.1f\n", t / sim.tickRate(), alive ? (sum / alive).toDouble() : 0.0);
-        }
-        if (t % 20 == 0) {
-            int near = 0;
-            for (Entity e : c.units) if (sim.world().alive(e) && (sim.world().get<Transform>(e).pos - goalPos).length() < arriveR) ++near;
-            if (near >= a.benchGroup * 9 / 10 && !done) done = t;
-        }
+        if (t % 20 == 0 && sample(t, !a.quiet && t % 400 == 0, false) >= int64_t(a.benchGroup) * 9 / 10 && !done) done = t;
     }
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-    int near = 0;
-    for (Entity e : c.units) if (sim.world().alive(e) && (sim.world().get<Transform>(e).pos - goalPos).length() < arriveR) ++near;
-    if (std::getenv("NEMI_BENCH_HIST")) {   // where the stragglers are: distance histogram, moving / stopped
-        int hist[12][2] = {};
-        for (Entity e : c.units) {
-            if (!sim.world().alive(e)) continue;
-            const int b = std::min(11, int((sim.world().get<Transform>(e).pos - goalPos).length().toInt() / 10));
-            hist[b][sim.world().get<game::Mobile>(e).moving ? 1 : 0]++;
-        }
-        for (int b = 0; b < 12; ++b) std::printf("  dist %3d-%3d: stopped %d moving %d\n", b * 10, b * 10 + 10, hist[b][0], hist[b][1]);
-    }
-    (void)movementNs;
+    const auto near = sample(ticks, false, std::getenv("NEMI_BENCH_HIST") != nullptr);
     if (a.profile) printProfile(sim);
     std::printf("%s | %016llx\n", report::group(m->rules().types[size_t(type)].id, g.surf != nullptr, {a.benchGroup, g.w, g.h, ticks, sim.tickRate(), g.pathNs, peakPathNs, near,
         done, int64_t(peakFields), int64_t(peakBytes)}, ms).c_str(), (unsigned long long)sim.checksum());

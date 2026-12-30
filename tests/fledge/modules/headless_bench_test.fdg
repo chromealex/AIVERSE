@@ -1,8 +1,11 @@
 // Same project and options as the native comparison in fledge-sim-headless-bench.md.
 // The clocks are excluded from comparisons except for the injected path timer.
 use game/calls
+use game/components
+use game/pools
 use game/crossing
 use game/composite_planner as planner
+use game/flow_field
 use game/game_core
 use game/headless_bench as bench
 use game/headless_project as project
@@ -208,4 +211,65 @@ test "headless native grid reuses only completed synchronous jobs" {
 	assert g.hpa_stats[0]==before&&len(path)>1
 	assert grid.find_with_job(g,job,right,right,bench.GROUND,path,40000,0,false)
 	assert len(path)==1
+}
+
+test "headless group match call rejects a full map before spawning and emits one move" {
+	let a = _args("group","off")?
+	let p = project.open(a,_read)?
+	let g = p.run.g
+	let before = sim.checksum(p.run)
+	let error:[long] = []
+	assert calls.call(g,30,crossing.Row {w:[long(500)],at:0},error)==-1
+	assert crossing.take_str(crossing.Row {w:error,at:0})=="no room for 500 units"
+	assert sim.checksum(p.run)==before
+	let words:[long] = []
+	let kind = calls.call(g,30,crossing.Row {w:[long(8)],at:0},words)
+	assert kind>=0&&game_core.rules(g).types[kind].id=="scout"
+	assert len(words)==18&&words[0]==1&&words[2]==components.CMD_MOVE
+	assert words[8]==8&&words[17]==0
+	for i in 9..17 {
+		assert pools.alive(g.living,pools.unpacked(unchecked(u64(words[i]))))
+		for j in 9..i { assert words[j]!=words[i] }
+	}
+}
+
+test "headless group sampling uses original radius and handles empty and clamped bins" {
+	let s = bench.sample(100,true,true)
+	let lines:[str] = []
+	bench.describe(s,400,20,lines)
+	assert starts_with(lines[0],"  t= 20s mean distance to goal 0.0")&&len(lines)==13
+	var v = vec.new_v3()
+	v.x = num.of(11)
+	bench.observe(s,v,false)
+	v.x = num.of(12)
+	bench.observe(s,v,true)
+	v.x = num.of(250)
+	bench.observe(s,v,true)
+	assert s.near==1&&s.alive==3
+	assert s.hist[2]==1&&s.hist[3]==1&&s.hist[23]==1
+}
+
+test "headless group charges full and tiled flow headers at the budget boundary" {
+	let g = grid.new_map_grid()
+	let f = grid.new_flow_field()
+	assert grid.bytes(f)==376
+	f.value_ = array(3072,u32(0))
+	f.dir = array(3072,0)
+	f.seeds = [1]
+	assert grid.bytes(f)==15740
+	push(f.block_val,[u32(8),u32(9)])
+	push(f.block_dir,[2,1])
+	assert grid.bytes(f)==15798
+	push(g.flows,f)
+	g.flow_max_fields = 1
+	g.flow_budget_bytes = 15798
+	flow_field.flow_housekeeping(g)
+	assert len(g.flows)==1
+	g.flow_budget_bytes -= 1
+	f.refs = 1
+	flow_field.flow_housekeeping(g)
+	assert len(g.flows)==1
+	f.refs = 0
+	flow_field.flow_housekeeping(g)
+	assert len(g.flows)==0
 }

@@ -1313,13 +1313,19 @@ fn plain_search(me: MapGrid, layer: int) -> PathSearch {
 	return me.search
 }
 
+// MapGrid.h FlowField::bytes on 64-bit release hosts. Count the fourteen
+// vector descriptors and padded scalar fields. Use logical payload lengths
+// because allocator spare capacity is not exposed by Fledge.
+const VECTOR_HEADER_BYTES = 3*8
+const FLOW_HEADER_BYTES = 40+14*VECTOR_HEADER_BYTES
+
 fn bytes(me: FlowField) -> int {
-	var b = 8+(len(me.value_)+len(me.seeds)+len(me.block_of)+len(me.block_stamp)+len(me.block_built))*4+len(me.dir)+(len(me.doors.base)+len(me.doors.cost))*4+len(me.doors.done)+(len(me.doors.open)+len(me.block_seed_hash))*8
+	var b = FLOW_HEADER_BYTES+(len(me.value_)+len(me.seeds)+len(me.block_of)+len(me.block_stamp)+len(me.block_built))*4+len(me.dir)+(len(me.doors.base)+len(me.doors.cost))*4+len(me.doors.done)+(len(me.doors.open)+len(me.block_seed_hash))*8
 	for v in me.block_val {
-		b += len(v)*4+8
+		b += len(v)*4+VECTOR_HEADER_BYTES
 	}
 	for d in me.block_dir {
-		b += len(d)+8
+		b += len(d)+VECTOR_HEADER_BYTES
 	}
 	return b
 }

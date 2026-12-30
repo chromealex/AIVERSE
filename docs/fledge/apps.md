@@ -2,6 +2,8 @@
 
 Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` and the other `apps`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Group benchmark](../agent-handoffs/fledge-apps-group-bench.md) shares unit creation, the move order and distance sampling with native project builds. Compare both flow modes, surface goals and checksums.
+
 [Grid benchmarks](../agent-handoffs/fledge-apps-grid-bench.md) share the Fledge query sampler and measurements between standalone and native matches. Verify path lengths, tile buckets, surface selection and wall time before retiring native loops.
 
 [Shared headless options](../agent-handoffs/fledge-apps-shared-options.md) moves compatibility builds to the same Fledge argument parser. Compare native defaults, error streams and all argument groups before retiring the duplicate loop.
