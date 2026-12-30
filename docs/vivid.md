@@ -2362,6 +2362,13 @@ coordinates on VividHead Skin and the blush controls only on other material layo
 With Emscripten, configure NEMI_VIVID_FLEDGE to the host compiler. The asset target
 uses wasm32-emscripten output rather than the native ABI.
 
+From 8 to 24 the lowerFaceHeight control shortens the lower face around
+the eye line and fades out at the collar. orbitalScale adjusts the eye area
+and lids together. The juvenile offsets on these controls, mouth width,
+bridge, brow projection, forehead, normal strength and cavity fade to zero
+at 24. Age 34 retains the authored shape. Texture detail already present
+in the base color can still read as adult, particularly on Omar.
+
 Age also samples two symmetric cheek landmarks. Existing facial edits take
 priority when a sculpt is near the 1024-landmark limit. The skin graph for
 the catalog head shades tapered folds on the forehead, under the eyes and

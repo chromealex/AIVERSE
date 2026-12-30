@@ -46,6 +46,21 @@ int main(){try{
   auto elder=vivid::resolveHumanAge(shape,&look);
   check(child.landmarks.size()==2 && elder.landmarks.size()==2 &&
         child.landmarks[0].to.y>elder.landmarks[0].to.y,"age failed to move cheek tissue");
+  check(child.values.at("lowerFaceHeight")<-.15f && elder.values.at("lowerFaceHeight")==0,
+        "juvenile compression leaked into elder recipe");
+  for(float y:{0.f,.2f,.35f,.58f,.8f}){
+   auto sample=modeling::build(doc);
+   auto& m=*sample.model;
+   const auto lo=m.boundsMin,extent=m.boundsMax-lo;
+   const auto id=m.indices.front();
+   const render::float3 start{lo.x+.5f*extent.x,lo.y+y*extent.y,m.boundsMax.z};
+   m.vertices[id].pos=start;
+   auto edit=shape;
+   edit.values["lowerFaceHeight"]=child.values.at("lowerFaceHeight");
+   vivid::applyHumanFaceShape(m,edit);
+   const float lift=(m.vertices[id].pos.y-start.y)/extent.y;
+   check(y>0 && y<.58f ? lift>.04f : std::abs(lift)<1e-5f,"lower face pivot or collar moved");
+  }
   auto full=shape;
   full.landmarks.resize(1024,{{.5f,.5f,.5f},{.5f,.5f,.5f},.2f,1.f});
   check(vivid::resolveHumanAge(full,&look).landmarks.size()==1024,"age exceeded landmark budget");

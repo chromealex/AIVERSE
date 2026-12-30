@@ -15,6 +15,8 @@ using namespace render;
 namespace {
 constexpr AppearanceField fields[]={
  {"width","Ширина лица",-.3f,.3f,0},{"height","Высота лица",-.25f,.25f,0},
+ {"orbitalScale","Размер области глаз",-.25f,.25f,0},
+ {"lowerFaceHeight","Высота нижней части лица",-.25f,.25f,0},
  {"jawWidth","Ширина челюсти",-.3f,.3f,0},{"chinLength","Длина подбородка",-.2f,.2f,0},
  {"chinForward","Выступ подбородка",-.2f,.2f,0},{"cheekWidth","Ширина скул",-.25f,.25f,0},
  {"cheekForward","Выступ скул",-.15f,.15f,0},{"noseWidth","Ширина носа",-.3f,.3f,0},
@@ -240,7 +242,8 @@ HumanFaceShape resolveHumanAge(HumanFaceShape shape,const HumanAppearance* look)
   static constexpr struct {int index;const char* key;} controls[]={
    {0,"jawWidth"},{1,"chinLength"},{2,"cheekWidth"},{3,"cheekForward"},{4,"noseLength"},
    {5,"lipVolume"},{6,"browHeight"},{9,"height"},{10,"width"},{11,"noseWidth"},
-   {12,"noseForward"},{13,"lidOpening"},{14,"socketDepth"},{19,"eyeHeight"}};
+   {12,"noseForward"},{13,"lidOpening"},{14,"socketDepth"},{19,"eyeHeight"},
+   {23,"lowerFaceHeight"},{24,"mouthWidth"},{25,"noseBridge"},{26,"browForward"},{27,"forehead"},{28,"orbitalScale"}};
   for(auto [channel,key]:controls){
    const auto& field=*std::find_if(std::begin(fields),std::end(fields),[&](auto f){return std::string_view(key)==f.key;});
    auto& value=shape.values[key];
@@ -273,6 +276,16 @@ void applyHumanFaceShape(Model& model,const HumanFaceShape& recipe){
  auto field=[&](float3 p){const auto q=normalized(p,s);auto r=q;const float x=q.x-.5f,y=q.y;auto bell=[](float v,float c,float w){const float t=(v-c)/w;return std::exp(-t*t);};
   const float front=std::clamp((q.z-.25f)*2,0.f,1.f),face=[&]{const float t=std::clamp((y-.15f)/.30f,0.f,1.f);return t*t*(3-2*t);}(); // smooth neck falloff: no kink above the collar seam
   const float jaw=bell(y,.30f,.15f),cheek=bell(y,.55f,.13f),nose=bell(x,0,.12f)*bell(y,.53f,.15f)*front,mouth=bell(x,0,.20f)*bell(y,.37f,.07f)*front,eye=bell(std::abs(x),.19f,.10f)*bell(y,.65f,.10f)*front;
+  // Scale below the eyes. Release the chin before reaching the collar.
+  const float lower=std::clamp(y/.18f,0.f,1.f);
+  const float below=std::max(0.f,.58f-y);
+  const float blend=std::min(below/.08f,1.f);
+  r.y-=value("lowerFaceHeight")*below*blend*blend*(3-2*blend)
+       *lower*lower*(3-2*lower)*std::clamp((q.z-.38f)/.42f,0.f,1.f);
+  // Move eyelids and eyes together in the same bind space.
+  const float orbit=value("orbitalScale")*front*bell(std::abs(x),.18f,.155f)*bell(y,.58f,.078f);
+  r.y+=orbit*(y-.58f);
+  r.x+=orbit*.5f*x*(std::abs(x)-.18f)/.18f;
   r.x+=face*x*(value("width")+value("jawWidth")*jaw+value("cheekWidth")*cheek+value("noseWidth")*nose+value("mouthWidth")*mouth+value("earWidth")*bell(std::abs(x),.44f,.10f));
   r.y+=face*((y-.5f)*value("height")-value("chinLength")*bell(y,.23f,.09f)+value("noseLength")*nose+value("mouthHeight")*mouth+value("eyeHeight")*eye+value("browHeight")*bell(y,.74f,.07f)*front);
   r.x+=face*(x<0?-1.f:1.f)*value("eyeSpacing")*eye;

@@ -437,6 +437,8 @@ static void appearanceImpl(render::Model& model,const HumanAppearance& source,in
     response(2,"eyes.tearFilm");
     response(3,"eyes.pupilSize");
     response(4,"hair.roughness");
+    look.values["skin.normal"]=float(vivid_age_control(29,age,source.get("skin.normal"),0,2));
+    look.values["skin.cavity"]=float(vivid_age_control(30,age,source.get("skin.cavity"),0,1));
     look.values["skin.wrinkles"]=float(vivid_age_control(7,age,source.get("skin.wrinkles"),0,1));
     look.values["skin.complexion"]=float(vivid_age_control(15,age,source.get("skin.complexion"),0,1));
     look.values["skin.pores"]=float(vivid_age_control(16,age,source.get("skin.pores"),0,1));
