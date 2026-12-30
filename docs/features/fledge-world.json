@@ -3,6 +3,12 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/map_ways.fdg",
+    "engine/fledge/nav_path.fdg",
+    "engine/fledge/game/nav_mesh.fdg",
+    "engine/fledge/game/composite_planner.fdg",
+    "tests/fledge/modules/nav_topology_test.fdg",
+    "docs/agent-handoffs/fledge-world-nav-topology.md",
     "docs/agent-handoffs/fledge-world-actor-nature.md",
     "tests/fledge/modules/actor_nature_test.fdg",
     "engine/fledge/game/nature_setup.fdg",

@@ -483,7 +483,10 @@ fn _solve_way[G: engine_ways.Guess](r: map_ways.MapRows, l: map_steps.Land, b: m
 
 fn flat_way(r: map_ways.MapRows, plane: map_steps.Plane, x,y,start,goal,most:int) -> engine_ways.Search {
 	let straight = engine_ways.Straight {width:plane.land.width,x,y}
-	return _solve_way(r,plane.land,plane.body,straight,start,goal,most)
+	_begin_rows(r,len(plane.land.steps))
+	let s = engine_ways.search(r.cost,r.round,r.before,r.now,start,goal,most,straight)
+	engine_ways.finish_flat(s,plane.land,plane.body,straight)
+	return s
 }
 
 fn _direct_way[G: engine_ways.Guess](r: map_ways.MapRows, l: map_ways.MapLand, b: map_ways.MapBody, guess: G, start, goal, most: int, cells: [int]) -> bool {

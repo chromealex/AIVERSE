@@ -3,6 +3,7 @@
 // nav_rooms.fdg, the search of nav_path.fdg.
 // GPU-TWIN: engine/compute/shaders/nav_rects.fdg and nav_funnel.fdg. SIMD: exempt, lists of different lengths.
 use game/hash_primitives
+use game/composite_planner
 use nav_path as engine_path
 use game/nav_path
 use nav_rooms as engine_rooms
@@ -61,6 +62,7 @@ struct Query {
 // Derived from one mesh revision. Like NavPath.cpp, the serial query
 // owner reuses its labels. Costs, margins, area masks and links stay per call.
 struct SearchData {
+	crossings: composite_planner.Crossings?
 	rooms: [engine_path.Room]
 	doors: [engine_path.Door[num.Num]]
 	book: engine_path.Book[num.Num]
@@ -498,7 +500,7 @@ fn _prepare(me: Mesh) -> SearchData {
 	let rooms = map(me.rooms, r => engine_path.Room { x0: r.x0, z0: r.z0, x1: r.x1, z1: r.z1, area: r.area, first: r.first })
 	let doors = map(me.doors, d => engine_path.Door { line: d.line, low: d.low, high: d.high, y: d.y, owner: d.owner, to: d.to, marks: d.marks, push_low: d.push_low, push_high: d.push_high })
 	let marks: [engine_path.Mark[num.Num]] = []
-	let data = SearchData {rooms, doors, book:engine_path.Book {marks, state:[], turn:0}, row:[], ways:[]}
+	let data = SearchData {rooms, doors, crossings:none, book:engine_path.Book {marks, state:[], turn:0}, row:[], ways:[]}
 	me.prepared = data
 	return data
 }
