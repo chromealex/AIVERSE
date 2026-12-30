@@ -15,6 +15,7 @@
     "docs/evidence/android-startup-522-293d2cb7.log.txt",
     "docs/features/android-startup-recovery.json",
     "engine/assets/ui/lib/meta.lua",
+    "engine/compute/ComputeTwinCatalog.h",
     "engine/gfx/StartupImage.h",
     "engine/platform/android/PlatformAndroid.cpp",
     "engine/platform/android/StartupTrace.h",
@@ -49,7 +50,7 @@
     },
     "architecture": {
       "status": "pass",
-      "note": "Platform and UI lifecycle changes only. Shared GLES and splash owners retain their existing roles.",
+      "note": "Register the Android checkpoint writer as diagnostic file I/O in the compute catalog. No per-element workload.",
       "evidence": [
         "docs/android-startup.md"
       ]
