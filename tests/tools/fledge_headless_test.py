@@ -37,23 +37,31 @@ def profile_files(program, root, project):
 
     options = [program, "--project", project, "--quiet", "--max-seconds", "1",
                "--seed", "37", "--workers", "0", "--tick-times", "profile.times"]
+    expected_ticks = []
+    expected_totals = []
     for run in range(2):
         result = subprocess.run(options, cwd=root, env=env, text=True, capture_output=True, timeout=90)
         assert result.returncode == 0, (result.stdout, result.stderr)
         times = (root / "profile.times").read_text().splitlines()
         split = rows(".split")
         assert len(times) == 20 and len(split) == 20 * (run + 1)
+        total = 0
         for i, line in enumerate(split[-20:], 1):
             tick, elapsed, sampled, matching, heap = map(int, line.split())
             assert tick == i and times[i - 1].split() == [str(i), str(elapsed)]
-            assert sampled == matching and sampled >= 0 and heap == 0
-        assert rows(".all.folded") == rows(".slow.folded")
-        assert len(rows(".all.folded")) == run + 1
-        assert re.fullmatch(r"\[after last sample\] [0-9]+", rows(".all.folded")[-1])
+            assert sampled == matching and sampled >= elapsed >= 0 and heap == 0
+            # Script.cpp luaProfileTickEnd and twin_profile.finish write
+            # every split row but fold only strictly positive tails.
+            if sampled:
+                expected_ticks.append((tick, sampled))
+                total += sampled
+        if total:
+            expected_totals.append(f"[after last sample] {total}")
+        assert rows(".all.folded") == rows(".slow.folded") == expected_totals
         slow = rows(".ticks.folded")
-        assert len(slow) == len(split)
-        for i, line in enumerate(slow[-20:], 1):
-            assert re.fullmatch(rf"tick {i} run [0-9]+;\[after last sample\] [0-9]+", line), line
+        assert len(slow) == len(expected_ticks)
+        for (tick, sampled), line in zip(expected_ticks, slow):
+            assert re.fullmatch(rf"tick {tick} run [0-9]+;\[after last sample\] {sampled}", line), line
 
     env["NEMI_LUA_PROFILE"] = ""
     subprocess.run(options, cwd=root, env=env, capture_output=True, timeout=90, check=True)
