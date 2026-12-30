@@ -1,3 +1,6 @@
+include("${CMAKE_CURRENT_LIST_DIR}/Runtime.cmake")
+set(NEMI_FLEDGE_HEADLESS_KIT "" CACHE PATH "Trusted generic headless source kit created by tools/fledge/headless_kit.py")
+
 # Only switch standard builds. A project can provide its own C++
 # factories and Lua sources, neither of which the standalone compiler reads.
 function(nemi_headless_default result)
@@ -70,7 +73,7 @@ function(nemi_headless_default result)
     # A user project can supply its own Fledge installer if all its simulation
     # documents are self-contained. Track every map, not only the first.
     if(NOT supported AND NOT CMAKE_SCRIPT_MODE_FILE AND Python3_EXECUTABLE
-       AND NEMI_FLEDGE_SOURCE AND (NOT NEMI_FLEDGE_RULES_MAP OR NEMI_FLEDGE_RULES)
+       AND (NEMI_FLEDGE_SOURCE OR _kit_candidate) AND (NOT NEMI_FLEDGE_RULES_MAP OR NEMI_FLEDGE_RULES)
        AND _native_dir STREQUAL "${NEMI_CONTENT_DIR}/native"
        AND (NOT NEMI_NATIVE_DIR OR (NEMI_NATIVE_DIR STREQUAL _native_dir
             AND NOT EXISTS "${_native_dir}/CMakeLists.txt"
@@ -118,10 +121,41 @@ function(nemi_headless_default result)
         endif()
     endif()
     list(LENGTH CMAKE_OSX_ARCHITECTURES arch_count)
-    if(NEMI_DESKTOP AND NEMI_FLEDGE_SOURCE AND NOT CMAKE_CROSSCOMPILING AND NOT MSVC
+    if(NEMI_DESKTOP AND (NEMI_FLEDGE_SOURCE OR _kit_candidate) AND NOT CMAKE_CROSSCOMPILING AND NOT MSVC
        AND CMAKE_C_COMPILER_ID MATCHES "^(AppleClang|Clang|GNU)$" AND arch_count LESS 2
        AND NOT NEMI_NATIVE_HOT_RELOAD AND supported)
         set(${result} ON PARENT_SCOPE)
+    endif()
+endfunction()
+
+# Only an explicitly trusted kit may supply executable sources. Never pass
+# it as a compiler checkout to the network, community or tool targets.
+function(nemi_headless_kit result)
+    set(${result} "" PARENT_SCOPE)
+    if(NOT NEMI_FLEDGE_HEADLESS_KIT OR NOT Python3_EXECUTABLE OR CMAKE_SCRIPT_MODE_FILE
+       OR NEMI_FLEDGE_RULES OR NEMI_FLEDGE_RULES_MAP OR NEMI_NATIVE_DIR OR NEMI_NATIVE_HOT_RELOAD
+       OR NEMI_PROTECTED_KEY OR NEMI_PROTECT_CONTENT OR NEMI_PROTECT_SERVER_URL)
+        return()
+    endif()
+    if(_native_dir)
+        file(GLOB installers CONFIGURE_DEPENDS "${_native_dir}/project_native.fdg" "${_native_dir}/project_ai.fdg")
+        if(installers)
+            return()
+        endif()
+    endif()
+    set(_kit_candidate ON)
+    nemi_headless_default(eligible)
+    if(NOT eligible)
+        return()
+    endif()
+    nemi_fledge_target_arch(arch)
+    get_filename_component(kit "${NEMI_FLEDGE_HEADLESS_KIT}" ABSOLUTE)
+    set(verify "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tools/fledge/headless_kit.py"
+        verify "${kit}" --arch "${arch}" --mode "${NEMI_NUMERIC_MODE}")
+    execute_process(COMMAND ${verify} RESULT_VARIABLE status TIMEOUT 90 OUTPUT_QUIET)
+    if(status STREQUAL "0")
+        set(${result} "${kit}" PARENT_SCOPE)
+        set(_nemi_kit_verify "${verify}" PARENT_SCOPE)
     endif()
 endfunction()
 
@@ -130,6 +164,7 @@ endfunction()
 # Optional second output is a verified checkout for the independent
 # Gather host when only the game requires a native runner.
 function(nemi_select_headless result)
+    set(_nemi_headless_kit "" PARENT_SCOPE)
     if(ARGC GREATER 1)
         set(${ARGV1} "" PARENT_SCOPE)
     endif()
@@ -153,6 +188,13 @@ function(nemi_select_headless result)
     endif()
     nemi_pinned_checkout(checkout)
     if(NOT checkout)
+        nemi_headless_kit(kit)
+        if(kit)
+            set(_nemi_headless_kit "${kit}" PARENT_SCOPE)
+            set(_nemi_kit_verify "${_nemi_kit_verify}" PARENT_SCOPE)
+            set(${result} ON PARENT_SCOPE)
+            return()
+        endif()
         if(mode STREQUAL "AUTO")
             message(STATUS "Incomplete or mismatched Fledge checkout, using native headless")
             return()

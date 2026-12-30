@@ -1,40 +1,48 @@
-include("${CMAKE_CURRENT_LIST_DIR}/Standalone.cmake")
-set(_rules_args ${_script_args})
-set(_rules_inputs ${_script_inputs})
-# Stage optional installers and AI policies independently. Watching both
-# exact names also catches files added after the initial configuration.
-set(_project_fledge)
-if(_native_dir)
-    foreach(_kind IN ITEMS native ai)
-        file(GLOB _binding CONFIGURE_DEPENDS "${_native_dir}/project_${_kind}.fdg")
-        if(_binding)
-            if(IS_DIRECTORY "${_binding}")
-                message(FATAL_ERROR "project_${_kind}.fdg must be a file")
+if(_nemi_headless_kit)
+    nemi_fledge_target_arch(_headless_arch)
+    set(_project_fledge)
+    add_custom_target(nemi_headless_kit_check COMMAND ${_nemi_kit_verify} VERBATIM)
+    nemi_add_fledge_executable(nemi_headless "${_nemi_headless_kit}/program.c" "${_nemi_headless_kit}")
+    add_dependencies(nemi_headless nemi_headless_kit_check)
+else()
+    include("${CMAKE_CURRENT_LIST_DIR}/Standalone.cmake")
+    set(_rules_args ${_script_args})
+    set(_rules_inputs ${_script_inputs})
+    # Stage optional installers and AI policies independently. Watching both
+    # exact names also catches files added after the initial configuration.
+    set(_project_fledge)
+    if(_native_dir)
+        foreach(_kind IN ITEMS native ai)
+            file(GLOB _binding CONFIGURE_DEPENDS "${_native_dir}/project_${_kind}.fdg")
+            if(_binding)
+                if(IS_DIRECTORY "${_binding}")
+                    message(FATAL_ERROR "project_${_kind}.fdg must be a file")
+                endif()
+                list(APPEND _rules_args "--${_kind}" "${_binding}")
+                list(APPEND _project_fledge "${_binding}")
+                if(_kind STREQUAL "ai")
+                    file(GLOB _decisions CONFIGURE_DEPENDS "${_native_dir}/../fledge/*.fdg")
+                    list(APPEND _project_fledge ${_decisions})
+                endif()
             endif()
-            list(APPEND _rules_args "--${_kind}" "${_binding}")
-            list(APPEND _project_fledge "${_binding}")
-            if(_kind STREQUAL "ai")
-                file(GLOB _decisions CONFIGURE_DEPENDS "${_native_dir}/../fledge/*.fdg")
-                list(APPEND _project_fledge ${_decisions})
-            endif()
-        endif()
-    endforeach()
-    list(APPEND _rules_inputs ${_project_fledge})
-endif()
-set(_pulse_version)
-if(_native_dir STREQUAL "${PROJECT_SOURCE_DIR}/tests/fledge/pulse/native")
-    option(NEMI_TEST_PULSE_V2 "Select the doubled Pulse logic for this test project" OFF)
-    set(_pulse_version 1)
-    if(NEMI_TEST_PULSE_V2)
-        list(APPEND _rules_args --pulse-v2)
-        set(_pulse_version 2)
+        endforeach()
+        list(APPEND _rules_inputs ${_project_fledge})
     endif()
+    set(_pulse_version)
+    if(_native_dir STREQUAL "${PROJECT_SOURCE_DIR}/tests/fledge/pulse/native")
+        option(NEMI_TEST_PULSE_V2 "Select the doubled Pulse logic for this test project" OFF)
+        set(_pulse_version 1)
+        if(NEMI_TEST_PULSE_V2)
+            list(APPEND _rules_args --pulse-v2)
+            set(_pulse_version 2)
+        endif()
+    endif()
+    # Make also needs a changed prerequisite when switching modules, removing a
+    # script or returning to the generic build with an older source timestamp.
+    string(SHA256 _rules_key "${_rules_args};${_rules_inputs};${NEMI_NUMERIC_MODE}")
+    file(GENERATE OUTPUT "${_work}/binding.key" CONTENT "${_rules_key}\n")
+    nemi_fledge_standalone_program(nemi_headless headless headless/main program)
 endif()
-# Make also needs a changed prerequisite when switching modules, removing a
-# script or returning to the generic build with an older source timestamp.
-string(SHA256 _rules_key "${_rules_args};${_rules_inputs};${NEMI_NUMERIC_MODE}")
-file(GENERATE OUTPUT "${_work}/binding.key" CONTENT "${_rules_key}\n")
-nemi_fledge_standalone_program(nemi_headless headless headless/main program)
 get_property(_data_only DIRECTORY PROPERTY NEMI_HEADLESS_DATA_PROJECT)
 if(_data_only)
     # A same-timestamp edit can escape CMake's reconfigure check on
@@ -51,28 +59,36 @@ if(_data_only)
         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" VERBATIM)
     add_dependencies(nemi_headless nemi_headless_data_check)
 endif()
-include("${CMAKE_CURRENT_LIST_DIR}/Community.cmake")
-nemi_add_community("")
+if(NOT _nemi_headless_kit)
+    include("${CMAKE_CURRENT_LIST_DIR}/Community.cmake")
+    nemi_add_community("")
+endif()
 if(NEMI_BUILD_TESTS)
-    add_test(NAME fledge_headless_auto COMMAND "${CMAKE_COMMAND}"
-        "-DSOURCE=${NEMI_FLEDGE_SOURCE}" "-DBUILD=${CMAKE_CURRENT_BINARY_DIR}/headless-auto-test"
-        -P "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_auto.cmake")
-    add_test(NAME fledge_headless_native_dir COMMAND "${Python3_EXECUTABLE}" -B
-        "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_native_dir.py" "${NEMI_FLEDGE_SOURCE}")
-    add_test(NAME fledge_headless_data COMMAND "${Python3_EXECUTABLE}" -B
-        "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_data.py" "${NEMI_FLEDGE_SOURCE}")
-    if(EXISTS "${NEMI_TEMPLATES_DIR}/scripted/scripts/lib/util.lua" AND
-       EXISTS "${NEMI_TEMPLATES_DIR}/boss_arena/game.json" AND
-       EXISTS "${NEMI_TEMPLATES_DIR}/extraction/game.json" AND
-       EXISTS "${NEMI_TEMPLATES_DIR}/perk_arena/game.json")
-        add_test(NAME fledge_headless_catalog_auto COMMAND "${Python3_EXECUTABLE}" -B
-            "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_catalog_auto.py"
-            "${NEMI_FLEDGE_SOURCE}" "${NEMI_TEMPLATES_DIR}")
+    if(_nemi_headless_kit)
+        add_test(NAME fledge_headless_kit COMMAND "${Python3_EXECUTABLE}" -B
+            "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_kit_auto.py" "${_nemi_headless_kit}"
+            --arch "${_headless_arch}" --mode "${NEMI_NUMERIC_MODE}")
+    else()
+        add_test(NAME fledge_headless_auto COMMAND "${CMAKE_COMMAND}"
+            "-DSOURCE=${NEMI_FLEDGE_SOURCE}" "-DBUILD=${CMAKE_CURRENT_BINARY_DIR}/headless-auto-test"
+            -P "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_auto.cmake")
+        add_test(NAME fledge_headless_native_dir COMMAND "${Python3_EXECUTABLE}" -B
+            "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_native_dir.py" "${NEMI_FLEDGE_SOURCE}")
+        add_test(NAME fledge_headless_data COMMAND "${Python3_EXECUTABLE}" -B
+            "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_data.py" "${NEMI_FLEDGE_SOURCE}")
+        if(EXISTS "${NEMI_TEMPLATES_DIR}/scripted/scripts/lib/util.lua" AND
+           EXISTS "${NEMI_TEMPLATES_DIR}/boss_arena/game.json" AND
+           EXISTS "${NEMI_TEMPLATES_DIR}/extraction/game.json" AND
+           EXISTS "${NEMI_TEMPLATES_DIR}/perk_arena/game.json")
+            add_test(NAME fledge_headless_catalog_auto COMMAND "${Python3_EXECUTABLE}" -B
+                "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_catalog_auto.py"
+                "${NEMI_FLEDGE_SOURCE}" "${NEMI_TEMPLATES_DIR}")
+        endif()
+        add_test(NAME fledge_headless_auto_lab COMMAND "${Python3_EXECUTABLE}" -B
+            "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_auto_lab.py" "${NEMI_FLEDGE_SOURCE}")
     endif()
     add_test(NAME fledge_headless_speed_checks COMMAND "${Python3_EXECUTABLE}" -B
         "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_speed.py")
-    add_test(NAME fledge_headless_auto_lab COMMAND "${Python3_EXECUTABLE}" -B
-        "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_auto_lab.py" "${NEMI_FLEDGE_SOURCE}")
     add_test(NAME fledge_headless_rule_sets COMMAND "${Python3_EXECUTABLE}" -B
         "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_rule_sets.py")
     add_test(NAME fledge_headless_default COMMAND "${CMAKE_COMMAND}" -P

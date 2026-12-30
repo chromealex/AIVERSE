@@ -14,6 +14,8 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 
 [Installer discovery](../agent-handoffs/fledge-apps-installer-reconfigure.md) checks automatic reconfiguration separately from rejection of stale bindings.
 
+[Generic headless builds](../agent-handoffs/fledge-apps-compiler-free.md) can compile locally generated Fledge sources without the compiler checkout.
+
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
 | Links in files of models that move or are replaced: GLB, OBJ, MTL, XML; the order of names | `apps/editor/fledge/resource_repair.fdg` | C++ of `apps/studio-native/{StudioModelRepairBytes,StudioTextResourceRepair,StudioAssetReferences}.h` |

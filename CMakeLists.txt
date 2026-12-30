@@ -3859,7 +3859,7 @@ endif()
 # Inspect the path batches owned by the selected simulation. The Fledge
 # test uses the complete grid, crowd, rollback and template workloads.
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
-    if(NEMI_BUILD_HEADLESS AND _use_fledge_headless)
+    if(NEMI_BUILD_HEADLESS AND _use_fledge_headless AND NOT _nemi_headless_kit)
         set(_match_suite "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/tools/fledge_match_suite.py"
             --compiler "${_compiler}" --templates "${NEMI_TEMPLATES_DIR}" --work "${_work}"
             --numeric-mode "${NEMI_NUMERIC_MODE}")

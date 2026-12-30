@@ -1,0 +1,37 @@
+include_guard(GLOBAL)
+
+function(nemi_fledge_target_arch result)
+    # Fledge may run on a different CPU than the C compiler (e.g. Rosetta).
+    # Float replay IDs must describe the final executable.
+    set(_headless_arch "${CMAKE_SYSTEM_PROCESSOR}")
+    if(APPLE AND CMAKE_OSX_ARCHITECTURES)
+        list(LENGTH CMAKE_OSX_ARCHITECTURES _headless_count)
+        if(_headless_count GREATER 1)
+            message(FATAL_ERROR "Fledge embeds one architecture in each replay ID. Build each program separately for each architecture.")
+        endif()
+        set(_headless_arch "${CMAKE_OSX_ARCHITECTURES}")
+    endif()
+    string(TOLOWER "${_headless_arch}" _headless_arch)
+    if(_headless_arch MATCHES "^(amd64|x64)$")
+        set(_headless_arch x86_64)
+    elseif(_headless_arch STREQUAL "aarch64")
+        set(_headless_arch arm64)
+    endif()
+    set(${result} "${_headless_arch}" PARENT_SCOPE)
+endfunction()
+
+# Both a fresh translation unit and a verified local kit need the same codecs.
+function(nemi_add_fledge_executable name program runtime)
+    find_package(Threads REQUIRED)
+    set(_lib "${runtime}/std/lib")
+    add_executable(${name} "${program}" "${PROJECT_SOURCE_DIR}/engine/fledge/gpu.c" ${ARGN}
+        "${_lib}/jpeg.c" "${_lib}/png.c" "${_lib}/stb.c" "${_lib}/deflate.c")
+    target_include_directories(${name} PRIVATE "${runtime}/vendor")
+    target_compile_features(${name} PRIVATE c_std_11)
+    target_compile_options(${name} PRIVATE -w)
+    target_link_libraries(${name} PRIVATE Threads::Threads m ${CMAKE_DL_LIBS})
+    if(WIN32)
+        target_link_libraries(${name} PRIVATE ws2_32)
+        target_link_options(${name} PRIVATE -Wl,--stack,8388608)
+    endif()
+endfunction()
