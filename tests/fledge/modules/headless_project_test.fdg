@@ -1,3 +1,4 @@
+use game_data as data
 use game/headless_project as project
 use game/headless_replay
 use game/match_run
@@ -80,4 +81,27 @@ test "headless project: vision diagnostics survive host dispatch only" {
 	assert p.run.g.core.vision_debug==2
 	assert project.restore_diagnostic(rep,read,0,-1,1)?.g.core.vision_debug==1
 	assert project.restore(rep,read)?.g.core.vision_debug==0
+}
+
+test "prepared grid setup uses host selection documents and validates their map overrides" {
+	let read = _read(_files())
+	let a = cli.parse(["--seed","37"],"p")?
+	let w = project.prepare(a,read)?.wish
+	let expected = project.start(w,read)?
+	let map_ = data.parse(w.map_)?
+	let rules = data.parse(w.rules)?
+	// A second pass over either original text would now fail.
+	w.map_ = "{"
+	w.rules = "["
+	let loaded = project._from_nodes(w,map_,rules,read)?.run
+	assert len(loaded.g.unit.owner)==1
+	assert match_run.checksum(loaded)==match_run.checksum(expected)
+	for _ in 0..10 {
+		assert match_run.step(loaded)&&match_run.step(expected)
+		assert match_run.checksum(loaded)==match_run.checksum(expected)
+	}
+	data.put(map_,"rules",data.parse(@"{""types"":{}}")?)
+	if let _ = project._from_nodes(w,map_,rules,read) { assert false } else why {
+		assert starts_with(why,"map rules.types: this block cannot be overridden")
+	}
 }
