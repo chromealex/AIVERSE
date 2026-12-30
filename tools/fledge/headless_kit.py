@@ -12,6 +12,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 ENGINE = ROOT / "engine/fledge"
@@ -48,6 +49,10 @@ def files(directory):
         if path.is_dir():
             yield from files(path)
         elif path.is_file():
+            # Finder may add metadata while generating or inspecting a local kit.
+            # Never include it in a copy or let it hide a symlink.
+            if sys.platform == "darwin" and path.name == ".DS_Store":
+                continue
             yield path
         else:
             raise KitError("unexpected file type")
@@ -102,8 +107,20 @@ def create(directory, arch, mode):
     checkout = compiler.parent.parent.parent
     if compiler.parent != checkout / "target/release":
         raise KitError("expected the release compiler in a Fledge checkout")
+    if directory.exists() or directory.is_symlink():
+        raise FileExistsError
     before = metadata(arch, mode)
-    directory.mkdir(parents=True, exist_ok=False)
+    directory.parent.mkdir(parents=True, exist_ok=True)
+    # The compiler writes scratch data adjacent to its output. Only expose
+    # the translation unit after a successful locked build.
+    with tempfile.TemporaryDirectory(dir=directory.parent, prefix=".nemi-kit-") as work:
+        program = Path(work) / "program.c"
+        subprocess.run([sys.executable, "-B", BUILDER, "--app", "headless", "--emit-c-only",
+                        "--release", "--numeric-mode", mode, "--target-arch", arch, program],
+                       cwd=ROOT, env=dict(os.environ, FLEDGE=str(compiler)), check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        directory.mkdir()
+        program.rename(directory / "program.c")
     for name in (*CODECS, *LICENSES):
         target = directory / name
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -113,11 +130,6 @@ def create(directory, arch, mode):
             target = directory / path.relative_to(checkout)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, target)
-    # build_battle verifies the compiler version and fetches the locked packages.
-    subprocess.run([sys.executable, "-B", BUILDER, "--app", "headless", "--emit-c-only",
-                    "--release", "--numeric-mode", mode, "--target-arch", arch, directory / "program.c"],
-                   cwd=ROOT, env=dict(os.environ, FLEDGE=str(compiler)), check=True,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if before != metadata(arch, mode):
         raise KitError("headless inputs changed during generation")
     before["files"] = payload(directory)

@@ -904,6 +904,30 @@ native builds. Existing cached boolean choices remain explicit. Use
 into project-based selection. The old native reference cannot restore
 road_race at tick zero. The Fledge runner does so in both modes.
 
+For a generic game build without a Fledge checkout, use a trusted
+local kit from the same sources, OS, target architecture and arithmetic.
+The producer uses the release compiler named by FLEDGE and a new kit
+directory on the build volume. The consumer needs Python, CMake and the
+native toolchain. This example targets an arm64 Mac.
+
+```sh
+python3 -B tools/fledge/headless_kit.py create "$KIT" --arch arm64 --mode deterministic
+python3 -B tools/fledge/headless_kit.py verify "$KIT" --arch arm64 --mode deterministic
+cmake -S . -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
+  -DNEMI_BUILD_HEADLESS=ON -DNEMI_FLEDGE_HEADLESS=AUTO -DNEMI_FLEDGE_HEADLESS_KIT="$KIT"
+cmake --build "$BUILD" --target nemi_headless
+```
+
+A matching checkout takes precedence. Without one, AUTO checks the kit
+at configure time and again before compilation. A failed initial check
+keeps the native runner. A stale kit after configuration stops the build.
+Use ON to require Fledge. Kit manifests detect changes but cannot identify
+the producer. Keep kits local, outside the source tree. Custom compiled
+rules, installers and AI still require the pinned toolchain.
+
+[Profile acceptance](../agent-handoffs/fledge-apps-profile-resolution.md)
+checks split rows and folded counts at microsecond resolution in Release builds.
+
 Compiled BW headless acceptance. Run the four official Twin Valleys
 seat pairs for up to 24,000 ticks with seed 3. Check the original
 finish and command criteria, replay playback and save continuation.

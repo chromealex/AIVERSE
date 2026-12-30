@@ -2,6 +2,7 @@
 import argparse
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -31,6 +32,11 @@ def exercise(kit, mode, arch, work):
         if result.returncode:
             keys = ", ".join(option.split("=", 1)[0] for option in options)
             raise AssertionError(f"Expected {expected} after {keys}\n{result.stdout}\n{result.stderr}")
+
+    # Change only a private copy. A stale input after configuration must
+    # fail the actual target before compiling any of the executable sources.
+    copy = work / "stale kit"
+    shutil.copytree(kit, copy)
 
     other_mode = "float" if mode == "deterministic" else "deterministic"
     other_arch = "arm64" if arch == "x86_64" else "x86_64"
@@ -66,6 +72,19 @@ def exercise(kit, mode, arch, work):
     ):
         configure("OFF", f"-D{option}={blocked}")
         configure("ON", f"-D{option}={restored}")
+
+    configure("ON", f"-DNEMI_FLEDGE_HEADLESS_KIT:PATH={copy}")
+    codec = copy / "std/lib/png.c"
+    saved = codec.stat()
+    with codec.open("ab") as output:
+        output.write(b"\n/* changed */\n")
+    os.utime(codec, ns=(saved.st_atime_ns, saved.st_mtime_ns))
+    checked = subprocess.run(["cmake", "--build", build, "--target", "nemi_headless"],
+                             env=env, text=True, capture_output=True, timeout=120)
+    if not checked.returncode or "kit file mismatch" not in checked.stdout + checked.stderr:
+        raise AssertionError("the headless target did not reject a stale kit")
+    configure("OFF")
+    configure("ON", f"-DNEMI_FLEDGE_HEADLESS_KIT:PATH={kit}")
 
 
 def main():

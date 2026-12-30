@@ -100,6 +100,16 @@ else:
         (self.engine / "added.fdg").touch()
         self.call(success=False)
 
+    def test_metadata(self):
+        finder = self.kit / ".DS_Store"
+        finder.write_bytes(b"fixture")
+        self.call(success=sys.platform == "darwin")
+        finder.rename(self.kit / "unexpected.c")
+        self.call(success=False)
+        finder.symlink_to("program.c")
+        (self.kit / "unexpected.c").rename(self.root / "outside")
+        self.call(success=False)
+
     def test_linked_inputs(self):
         original = self.kit / "vendor/stb/stb_image.h"
         saved = self.root / "outside"

@@ -407,6 +407,7 @@
     "tests/tools/fledge_headless_interop.py",
     "apps/headless/fledge/main.fdg",
     "docs/agent-handoffs/fledge-apps-headless-main.md",
+    "docs/agent-handoffs/fledge-apps-profile-resolution.md",
     "tests/tools/fledge_headless_test.py",
     "docs/agent-handoffs/fledge-clients-twin-profile.md",
     "engine/fledge/game/headless_cli.fdg",
